@@ -138,7 +138,7 @@ PDF_INLINE_MATH = "pdf_inline_math"
 PDF_INPLACE_COLUMN_UNIFORM = "pdf_inplace_column_uniform"
 # Word 只靠文字形状认标题（不是标题样式）时，以句末标点结尾的不算标题（core.word_document._detect_heading_level）。
 # 以前「7 pattes à scellement.」被当成第 7 章，后面整段挂错章。这个判断也决定有序组批怎么分章节、上下文包写的
-# 标题路径、封面保护到哪，会改译文，先默认关等批测（docs/VERIFICATION_BATCHES.md）。复核表的位置显示不跟开关，
+# 标题路径、封面保护到哪，会改译文；批测第 3 批（2026-12-06）不变差后默认开（docs/VERIFICATION_BATCHES.md）。复核表的位置显示不跟开关，
 # 一直用新判定（core/word_positions.py）。
 WORD_HEADING_SENTENCE_RULE = "word_heading_sentence_rule"
 # PDF 段落重排（BabelDOC）的页接进统一翻译核心（core/pdf_reflow_core.py，整体审查 12-05 第 1 条）：BabelDOC 只取段和
@@ -157,7 +157,7 @@ OFFICE_CHARTS = "office_charts"
 TM_FUZZY_EXAMPLES = "tm_fuzzy_examples"
 # 「我的规则」命中的句子不直接复用记忆库里自动存的旧整句（「按要求重译」交接单第 6 条，maple 12-06）：我的规则第一期定过
 # 记忆库直接复用的整句不过规则，用户加了新规则再重新翻译时，这些句子可能不按新规则。开着时这种句子交给模型带着规则重新翻；
-# 用户手动维护的整句照用。会改译文：默认关，等批测（docs/VERIFICATION_BATCHES.md）。
+# 用户手动维护的整句照用。会改译文；批测第 3 批（2026-12-06）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
 USER_RULES_SKIP_MEMORY = "user_rules_skip_memory"
 
 _DEFAULTS: dict[str, bool] = {
@@ -192,11 +192,11 @@ _DEFAULTS: dict[str, bool] = {
     USER_RULES: True,
     PDF_INLINE_MATH: True,
     PDF_INPLACE_COLUMN_UNIFORM: True,
-    WORD_HEADING_SENTENCE_RULE: False,
+    WORD_HEADING_SENTENCE_RULE: True,
     PDF_REFLOW_CORE: False,
     OFFICE_CHARTS: True,
     TM_FUZZY_EXAMPLES: False,
-    USER_RULES_SKIP_MEMORY: False,
+    USER_RULES_SKIP_MEMORY: True,
 }
 
 _TRUE = {"1", "true", "on", "yes"}

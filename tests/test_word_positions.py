@@ -135,10 +135,10 @@ def test_heading_switch_off_keeps_old_rule(tmp_path, monkeypatch):
     doc = Document()
     paragraph = doc.add_paragraph("7 pattes à scellement.")
     labels = _collect_numbering_labels(doc, list(doc.paragraphs))
+    monkeypatch.setenv(env_name(WORD_HEADING_SENTENCE_RULE), "0")
+    assert _detect_heading_level(paragraph, labels) == 1  # 关掉：旧判定
     monkeypatch.delenv(env_name(WORD_HEADING_SENTENCE_RULE), raising=False)
-    assert _detect_heading_level(paragraph, labels) == 1  # 默认关：译文不变
-    monkeypatch.setenv(env_name(WORD_HEADING_SENTENCE_RULE), "1")
-    assert _detect_heading_level(paragraph, labels) is None
+    assert _detect_heading_level(paragraph, labels) is None  # 默认开（批测第 3 批）
     assert _detect_heading_level(paragraph, labels, sentence_rule=True) is None
     heading = doc.add_paragraph("1 概述")
     assert _detect_heading_level(heading, labels, sentence_rule=True) == 1
@@ -212,9 +212,9 @@ def test_switch_on_keeps_numbered_sentences_out_of_the_extracted_section_path(mo
         segments = extract_word_segments(path, target_lang="zh", source_lang="fr")
         return {segment.source: segment.section_path for segment in segments}
 
-    monkeypatch.delenv(env_name(WORD_HEADING_SENTENCE_RULE), raising=False)
+    monkeypatch.setenv(env_name(WORD_HEADING_SENTENCE_RULE), "0")
     old = paths()
-    monkeypatch.setenv(env_name(WORD_HEADING_SENTENCE_RULE), "1")
+    monkeypatch.delenv(env_name(WORD_HEADING_SENTENCE_RULE), raising=False)
     new = paths()
     last = "Les modules sont constitués de lisses horizontales."
     assert "7 pattes" in old[last]
