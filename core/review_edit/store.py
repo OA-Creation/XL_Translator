@@ -19,6 +19,7 @@ import os
 import pickle
 import re
 import shutil
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ KEEP_SOURCE = "\u0000keep-source"
 #: 「没问题」：这条复核是误报，译文不改，只是不再算需复核（输出里的复核底色也去掉）。
 CONFIRMED = "\u0000confirmed"
 
+_REPLACE_ATTEMPTS = 8
 _TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 
@@ -57,7 +59,17 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     staged = path.with_name(f".{path.name}.tmp")
     staged.write_bytes(data)
-    os.replace(staged, path)
+    # Windows 上界面正好在读这份文件时，换名会被拒（WinError 5「拒绝访问」），读完就好；
+    # 和 pip 等的做法一样，短暂重试几次。其他系统上换名不受读的影响，第一次就成。
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            os.replace(staged, path)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_ATTEMPTS - 1:
+                raise
+            logger.debug(f"[复核译文] {path.name} 正被读取，稍后重试换名（第 {attempt + 1} 次）")
+            time.sleep(0.05 * (attempt + 1))
 
 
 def write_json(path: Path, value: Any) -> None:
