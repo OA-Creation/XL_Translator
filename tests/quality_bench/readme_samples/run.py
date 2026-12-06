@@ -121,6 +121,11 @@ def main() -> int:
                 shutil.move(str(dump), OUT / f"{stem}_babeldoc_requests.jsonl")
             for index, found in enumerate(sorted(app_data.rglob("candidates/page_*.pdf"))):
                 shutil.copy2(found, OUT / f"{stem}_reflow_{index}_{found.name}")  # 段落重排没过检查的那一页
+            # 原位替换那页的结果和写回记录（段落重排没过、改走原位替换时，看原位替换为什么也没过）
+            for found in sorted(app_data.rglob("page_inplace.pdf")):
+                for part in ("page_inplace.pdf", "writeback.json", "qa.json"):
+                    if (found.parent / part).is_file():
+                        shutil.copy2(found.parent / part, OUT / f"{stem}_inplace_{found.parent.name}_{part}")
             for index, found in enumerate(sorted(app_data.rglob("*_paragraphs.json"))):
                 shutil.copy2(found, OUT / f"{stem}_paragraphs_{index}.json")
             print(json.dumps(item, ensure_ascii=False))

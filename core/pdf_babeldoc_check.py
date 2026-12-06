@@ -42,6 +42,8 @@ REASON_NUMBERS = "数字和原文对不上"
 REASON_TINY = "字缩得太小"
 REASON_MARKUP = "正文里留下了排版标记"
 REASON_LIST = "列表被并成了一段"
+#: 列表条目真挤到了同一行（不只是行首编号少了）的那条细节的开头；几种方式打平时，有它的那份靠后（core/pdf_route_pick.py）
+LIST_JOINED_DETAIL = "list items on one line"
 REASON_OVERLAP = "文字叠在一起"
 REASON_UNTRANSLATED = "有段落没有翻译"
 REASON_SHORT = "译文明显比原文少"
@@ -340,7 +342,7 @@ def check_pages(source_pdf: Path, output_pdf: Path, pages: list[int], *, target_
             joined = loss.joined_list_items([(line.text, line.rect) for line in source_lines[number]],
                                             [(line.text, line.rect) for line in output_lines[number]])
             if joined:
-                verdict.add(REASON_LIST, f"list items on one line: {joined[:4]}")
+                verdict.add(REASON_LIST, f"{LIST_JOINED_DETAIL}: {joined[:4]}")
             extra_overlaps = _overlaps(output_lines[number]) - _overlaps(source_lines[number])
             if extra_overlaps >= _OVERLAP_EXTRA:
                 verdict.add(REASON_OVERLAP, f"{extra_overlaps} more overlapping lines than the source")

@@ -31,6 +31,7 @@ from typing import Any
 from loguru import logger
 
 from core.pdf_babeldoc_check import (
+    LIST_JOINED_DETAIL,
     REASON_COLUMNS,
     REASON_FIGURES,
     REASON_FRAMES,
@@ -85,9 +86,20 @@ def problem_cost(reasons: list[str]) -> int:
     return sum(REASON_COST.get(reason, _UNKNOWN_COST) for reason in reasons)
 
 
-def least_bad(candidates: dict[str, list[str]]) -> str:
-    """{方式: 没通过检查的原因} → 毛病最轻的方式；一样轻按段落重排、转 Word、原位替换的先后。"""
-    return min(candidates, key=lambda route: (problem_cost(candidates[route]), _ORDER.index(route)))
+def joined_list(details: list[str]) -> bool:
+    """检查细节里有「列表条目挤到了同一行」（core.pdf_babeldoc_check.LIST_JOINED_DETAIL）。"""
+    return any(str(detail).startswith(LIST_JOINED_DETAIL) for detail in details)
+
+
+def least_bad(candidates: dict[str, list[str]], joined: set[str] | frozenset[str] = frozenset()) -> str:
+    """{方式: 没通过检查的原因} → 毛病最轻的方式；一样轻时，``joined`` 里的方式（列表条目真挤到了同一行）靠后，
+    再按段落重排、转 Word、原位替换的先后。
+
+    「列表被并成了一段」只算 1 分，可它有两种：行首编号少了几个，和几条真挤成一段。macOS 论文样本第 2 页
+    （12-06 第 3 批批测）段落重排把结论三条、参考文献挤成一段，原位替换只是行首编号少了、每条还各占一段，
+    两边都是 1 分，按先后用了段落重排。"""
+    return min(candidates, key=lambda route: (problem_cost(candidates[route]), route in joined,
+                                              _ORDER.index(route)))
 
 
 class PdfRoutePickMixin:
@@ -124,7 +136,10 @@ class PdfRoutePickMixin:
                 candidates = self._fallback_candidates(key, page.page_number)
                 options = {route: list(entry["reasons"]) for route, entry in candidates.items()}
                 options[ROUTE_INPLACE] = list(verdict.reasons)
-                choice = least_bad(options)
+                joined = {route for route, entry in candidates.items() if entry.get("joined_list")}
+                if joined_list(verdict.details):
+                    joined.add(ROUTE_INPLACE)
+                choice = least_bad(options, joined)
                 logger.info(f"[PDF] [{record.name}] 第 {page.page_number} 页几种方式都没通过检查："
                             + "；".join(f"{ROUTE_NAMES[route]} {problem_cost(reasons)} 分（{'、'.join(reasons)}）"
                                        for route, reasons in options.items())
