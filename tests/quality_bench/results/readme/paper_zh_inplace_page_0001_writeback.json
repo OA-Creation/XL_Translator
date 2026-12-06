@@ -1,0 +1,1797 @@
+{
+  "source": "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/readme-samples-ckoncwu2/app-data/logs/process/1796592186361958000-pdf-671fe5ac494a4f16978e544ee5eb9d78/_pdf_pages/translated_pages/paper/inplace/page_0001/page.pdf",
+  "source_sha256": "5badfa21c6cbad9dd7faa1d34ecff4d13f950858e13d3c371c490a313f841083",
+  "manifest": "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/readme-samples-ckoncwu2/app-data/logs/process/1796592186361958000-pdf-671fe5ac494a4f16978e544ee5eb9d78/_pdf_pages/translated_pages/paper/inplace/page_0001/manifest.json",
+  "output": "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/readme-samples-ckoncwu2/app-data/logs/process/1796592186361958000-pdf-671fe5ac494a4f16978e544ee5eb9d78/_pdf_pages/translated_pages/paper/inplace/page_0001/page_inplace.pdf",
+  "output_sha256": "4ce359a28dac6b816ca9d2d3ef67b0c2a210fd67662fb7a715ed226196a00f67",
+  "dpi": 200.0,
+  "metrics": {
+    "rows_total": 102,
+    "candidates": 26,
+    "written": 26,
+    "skipped": 76,
+    "drawings_source": 14,
+    "drawings_output": 14,
+    "images_source": 0,
+    "images_output": 0,
+    "paths_restored": 0,
+    "fit_modes": {
+      "fit": 26
+    },
+    "overflow_written": 0,
+    "font_ratio_median": 1.0,
+    "scale_median": 1.0,
+    "fonts": [
+      "Arial Unicode.ttf",
+      "STHeiti Medium.ttc"
+    ],
+    "column_uniform": {
+      "columns": 0,
+      "rows_lowered": 0,
+      "scales": []
+    }
+  },
+  "page": {
+    "rect": [
+      0.0,
+      0.0,
+      612.0,
+      792.0
+    ],
+    "rotation": 0,
+    "images": 0
+  },
+  "written": [
+    {
+      "id": "R0001",
+      "source_text": "Early-Age Thermal Cracking Risk in Mass Concrete Foundations: A Semi-Analytical Model with Creep Relaxation",
+      "translation": "大体积混凝土基础早龄期热裂缝风险：考虑徐变松弛的半解析模型",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 17.22,
+      "target_fontsize": 17.22,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "大体积混凝土基础早龄期热裂缝风险：考虑徐变松弛的半解析模型"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        171.6,
+        229.5,
+        1528.4,
+        338.2
+      ],
+      "line_boxes": [
+        [
+          171.6,
+          229.5,
+          1528.4,
+          277.3
+        ],
+        [
+          357.0,
+          290.4,
+          1343.0,
+          338.2
+        ]
+      ],
+      "written_rects_px": [
+        [
+          171.6,
+          229.5,
+          1558.4,
+          277.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0041",
+      "source_text": "Introduction",
+      "translation": "引言",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 14.35,
+      "target_fontsize": 14.35,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "引言"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        209.8,
+        1154.0,
+        426.0,
+        1193.9
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          209.8,
+          1154.0,
+          289.5,
+          1193.9
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0071",
+      "source_text": "Stress Model",
+      "translation": "应力模型",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 14.35,
+      "target_fontsize": 14.35,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "应力模型"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        923.6,
+        1740.9,
+        1143.1,
+        1780.8
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          923.6,
+          1740.9,
+          1083.0,
+          1780.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0069",
+      "source_text": "Thermal Model",
+      "translation": "热学模型",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 14.35,
+      "target_fontsize": 14.35,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "热学模型"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        209.8,
+        1706.6,
+        476.5,
+        1746.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          209.8,
+          1706.6,
+          369.2,
+          1746.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0005",
+      "source_text": "Abstract",
+      "translation": "摘要",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 14.35,
+      "target_fontsize": 14.35,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "摘要"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        568.3,
+        298.3,
+        608.1
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          150.0,
+          568.3,
+          229.7,
+          608.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0017",
+      "source_text": "so that ̇Q(t) = ρc dTad/dt. The parameters T∞, τ and β are fitted to semi-adiabatic calorimeter tests.",
+      "translation": "因此 ̇Q(t) = ρc dTad/dt。参数 T∞、τ 和 β 根据半绝热量热仪试验拟合。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "因此 ˙Q(t) = ρc dTad/dt。参数 T∞、τ 和 β 根据半绝热量热仪试验",
+        "拟合。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        760.8,
+        1550.0,
+        829.3
+      ],
+      "line_boxes": [
+        [
+          863.8,
+          760.8,
+          1550.0,
+          797.8
+        ],
+        [
+          863.8,
+          801.6,
+          1313.5,
+          829.3
+        ]
+      ],
+      "written_rects_px": [
+        [
+          863.8,
+          765.5,
+          1658.2,
+          793.1
+        ],
+        [
+          863.8,
+          801.6,
+          946.8,
+          829.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0095",
+      "source_text": "where ρ is the density, c the specific heat, k the thermal con- ductivity and ̇Q the rate of heat generation per unit volume.",
+      "translation": "其中 ρ 为密度，c 为比热容，k 为热导率，̇Q 为单位体积的生热速率。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "其中 ρ 为密度，c 为比热容，k 为热导率，˙Q 为单位体积的",
+        "生热速率。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        1995.2,
+        836.2,
+        2056.7
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          1995.2,
+          836.2,
+          2023.5
+        ],
+        [
+          150.0,
+          2021.4,
+          807.8,
+          2056.7
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          1995.5,
+          859.6,
+          2023.2
+        ],
+        [
+          150.0,
+          2025.2,
+          288.4,
+          2052.9
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0045",
+      "source_text": "Series solution",
+      "translation": "级数解",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 11.96,
+      "target_fontsize": 11.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "级数解"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        938.6,
+        1234.2,
+        1144.3,
+        1267.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          938.6,
+          1234.2,
+          1038.2,
+          1267.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0073",
+      "source_text": "Governing equation",
+      "translation": "控制方程",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 11.96,
+      "target_fontsize": 11.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "控制方程"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        224.7,
+        1779.1,
+        506.8,
+        1812.3
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          224.7,
+          1779.1,
+          357.5,
+          1812.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0020",
+      "source_text": "Boundary conditions",
+      "translation": "边界条件",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 11.96,
+      "target_fontsize": 11.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "边界条件"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        938.6,
+        875.2,
+        1234.7,
+        908.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          938.6,
+          875.2,
+          1071.4,
+          908.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0075",
+      "source_text": "Age-dependent stiffness",
+      "translation": "龄期相关刚度",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 11.96,
+      "target_fontsize": 11.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "龄期相关刚度"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        938.6,
+        1813.4,
+        1275.2,
+        1846.6
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          938.6,
+          1813.4,
+          1137.9,
+          1846.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0018",
+      "source_text": "The temperature field is obtained from a Fourier series solu- tion, and the resulting restraint stress is compared with the ten- sile strength through a cracking index. Validation against field measurements from a 4.5 m raft shows that the predicted peak core temperature is within 2.1 ◦C of the measured value. A parametric study indicates that the cracking index falls below the critical value of 1.0 when the placing temperature exceeds 28 ◦C without surface insulation.",
+      "translation": "通过傅里叶级数解得到温度场，并通过开裂指数将由此产生的约束应力与抗拉强度进行比较。采用一座4.5 m筏板的现场测量数据进行验证，结果表明，预测的核心最高温度与实测值相差不超过2.1 ◦C。参数研究表明，当浇筑温度超过28 ◦C且未设置表面保温时，开裂指数低于临界值1.0。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "通过傅里叶级数解得到温度场，并通过开裂指数将由此产",
+        "生的约束应力与抗拉强度进行比较。采用一座4.5 m筏板的",
+        "现场测量数据进行验证，结果表明，预测的核心最高温度",
+        "与实测值相差不超过2.1 ◦C。参数研究表明，当浇筑温度",
+        "超过28 ◦C且未设置表面保温时，开裂指数低于临界值",
+        "1.0。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        839.0,
+        836.2,
+        1099.1
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          839.0,
+          836.2,
+          866.7
+        ],
+        [
+          150.0,
+          872.2,
+          836.2,
+          899.9
+        ],
+        [
+          150.0,
+          905.4,
+          836.2,
+          933.1
+        ],
+        [
+          150.0,
+          938.6,
+          836.2,
+          966.3
+        ],
+        [
+          150.0,
+          967.4,
+          836.2,
+          999.5
+        ],
+        [
+          150.0,
+          1005.0,
+          836.2,
+          1032.7
+        ],
+        [
+          150.0,
+          1038.2,
+          836.2,
+          1065.9
+        ],
+        [
+          150.0,
+          1067.0,
+          516.8,
+          1099.1
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          839.0,
+          841.8,
+          866.7
+        ],
+        [
+          150.0,
+          872.2,
+          855.7,
+          899.9
+        ],
+        [
+          150.0,
+          905.4,
+          841.8,
+          933.1
+        ],
+        [
+          150.0,
+          938.6,
+          836.3,
+          966.3
+        ],
+        [
+          150.0,
+          969.6,
+          800.9,
+          997.3
+        ],
+        [
+          150.0,
+          1006.4,
+          216.1,
+          1034.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0043",
+      "source_text": "Mass concrete is defined by ACI 207 as any volume of con- crete with dimensions large enough to require measures to cope with the generation of heat and the attendant volume change. In foundations thicker than about 1.5 m, the core tem- perature may rise by 30–50 ◦C above the placing temperature, while the surface remains close to the ambient temperature.",
+      "translation": "ACI 207 将大体积混凝土定义为尺寸足够大、需要采取措施应对水化热产生及其伴随体积变化的任意体积混凝土。对于厚度超过约 1.5 m 的基础，核心温度可能比浇筑温度升高 30–50 ◦C，而表面温度则接近环境温度。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "ACI 207 将大体积混凝土定义为尺寸足够大、需要采取措",
+        "施应对水化热产生及其伴随体积变化的任意体积混凝土。",
+        "对于厚度超过约 1.5 m 的基础，核心温度可能比浇筑温度",
+        "升高 30–50 ◦C，而表面温度则接近环境温度。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        1225.5,
+        836.2,
+        1419.2
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          1225.5,
+          836.2,
+          1253.2
+        ],
+        [
+          150.0,
+          1258.7,
+          836.2,
+          1286.4
+        ],
+        [
+          150.0,
+          1291.9,
+          836.2,
+          1319.6
+        ],
+        [
+          150.0,
+          1325.1,
+          836.2,
+          1352.8
+        ],
+        [
+          150.0,
+          1353.9,
+          836.2,
+          1386.0
+        ],
+        [
+          150.0,
+          1391.5,
+          836.2,
+          1419.2
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          1225.5,
+          838.8,
+          1253.2
+        ],
+        [
+          150.0,
+          1258.7,
+          841.8,
+          1286.4
+        ],
+        [
+          150.0,
+          1291.9,
+          843.4,
+          1319.6
+        ],
+        [
+          150.0,
+          1325.1,
+          714.8,
+          1352.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0046",
+      "source_text": "With the Biot number Bi = heqH/k, the eigenvalues λn sat- isfy λn tan λn = Bi. The solution of (1)–(3) for a constant ambient temperature is",
+      "translation": "毕奥数Bi = heqH/k下，特征值λn满足λn tan λn = Bi。环境温度恒定时，方程(1)–(3)的解为",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "毕奥数Bi = heqH/k下，特征值λn满足λn tan λn = Bi。环境温度",
+        "恒定时，方程(1)–(3)的解为"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        1289.9,
+        1550.0,
+        1384.7
+      ],
+      "line_boxes": [
+        [
+          863.8,
+          1289.9,
+          1550.0,
+          1319.9
+        ],
+        [
+          863.8,
+          1323.1,
+          1550.0,
+          1353.2
+        ],
+        [
+          863.8,
+          1357.0,
+          1117.5,
+          1384.7
+        ]
+      ],
+      "written_rects_px": [
+        [
+          863.8,
+          1291.1,
+          1651.6,
+          1318.7
+        ],
+        [
+          863.8,
+          1324.3,
+          1194.3,
+          1352.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0021",
+      "source_text": "At the top surface, heat is lost by convection to the air through an insulation layer of equivalent coefficient heq:",
+      "translation": "在顶面，热量通过保温层以等效系数 heq 向空气对流散失：",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "在顶面，热量通过保温层以等效系数 heq 向空气对流散失："
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        931.6,
+        1550.0,
+        994.2
+      ],
+      "line_boxes": [
+        [
+          863.8,
+          931.6,
+          1550.0,
+          959.3
+        ],
+        [
+          863.8,
+          964.2,
+          1395.4,
+          994.2
+        ]
+      ],
+      "written_rects_px": [
+        [
+          863.8,
+          931.6,
+          1579.8,
+          959.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0062",
+      "source_text": "where αd = k/(ρc) is the thermal diffusivity and",
+      "translation": "其中 αd = k/(ρc) 为热扩散率，且",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "其中 αd = k/(ρc) 为热扩散率，且"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        1522.2,
+        1408.1,
+        1552.2
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          863.8,
+          1523.4,
+          1272.1,
+          1551.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0077",
+      "source_text": "The elastic modulus develops with the equivalent age te ac- cording to",
+      "translation": "弹性模量随等效龄期 te 的变化关系为",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "弹性模量随等效龄期 te 的变化关系为"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        1869.2,
+        1550.0,
+        1930.7
+      ],
+      "line_boxes": [
+        [
+          863.8,
+          1869.2,
+          1550.0,
+          1899.2
+        ],
+        [
+          863.8,
+          1903.0,
+          976.8,
+          1930.7
+        ]
+      ],
+      "written_rects_px": [
+        [
+          863.8,
+          1870.4,
+          1314.7,
+          1898.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0003",
+      "source_text": "1Department of Civil Engineering, Example University",
+      "translation": "1土木工程系，Example University",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": false,
+      "lines": [
+        "1土木工程系，Example University"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        574.6,
+        428.1,
+        1125.4,
+        457.7
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          661.8,
+          430.4,
+          1038.2,
+          455.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0004",
+      "source_text": "2Institute of Structural Materials, Sample Laboratory",
+      "translation": "2结构材料研究所，Sample Laboratory",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": false,
+      "lines": [
+        "2结构材料研究所，Sample Laboratory"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        585.5,
+        466.8,
+        1114.5,
+        496.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          638.2,
+          469.1,
+          1061.8,
+          494.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0067",
+      "source_text": "In practice, five terms give an error below 0.5% for Bi < 20.",
+      "translation": "实际上，当 Bi < 20 时，采用五项的误差小于 0.5%。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "实际上，当 Bi < 20 时，采用五项的误差小于 0.5%。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        1657.6,
+        1534.6,
+        1685.9
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          863.8,
+          1657.9,
+          1511.9,
+          1685.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0076",
+      "source_text": "Neglecting lateral heat flow, the temperature T(z, t) across a slab of thickness H satisfies",
+      "translation": "忽略侧向热流时，厚度为 H 的板中温度 T(z, t) 满足",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "忽略侧向热流时，厚度为 H 的板中温度 T(z, t) 满足"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        1834.8,
+        836.2,
+        1896.3
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          1834.8,
+          836.2,
+          1863.1
+        ],
+        [
+          150.0,
+          1868.0,
+          461.2,
+          1896.3
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          1835.1,
+          779.4,
+          1862.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0006",
+      "source_text": "The heat of hydration is described by the adiabatic temper- ature rise",
+      "translation": "水化热以绝热温升表示",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "水化热以绝热温升表示"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        577.9,
+        1550.0,
+        638.8
+      ],
+      "line_boxes": [
+        [
+          891.5,
+          577.9,
+          1550.0,
+          605.6
+        ],
+        [
+          863.8,
+          611.1,
+          966.0,
+          638.8
+        ]
+      ],
+      "written_rects_px": [
+        [
+          891.5,
+          577.9,
+          1168.2,
+          605.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0007",
+      "source_text": "Thick concrete foundations develop large temperature gradi- ents during the first weeks after casting, because the heat re- leased by cement hydration cannot escape from the core as fast as from the surface. This paper presents a semi-analytical model that couples one-dimensional heat conduction with an age-dependent elastic modulus and a creep relaxation factor.",
+      "translation": "厚混凝土基础在浇筑后的最初几周内会产生较大的温度梯度，因为水泥水化释放的热量从核心散出的速度不及从表面散出的速度。本文提出一种半解析模型，将一维热传导与龄期相关的弹性模量及徐变松弛系数相结合。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "厚混凝土基础在浇筑后的最初几周内会产生较大的温度梯",
+        "度，因为水泥水化释放的热量从核心散出的速度不及从表",
+        "面散出的速度。本文提出一种半解析模型，将一维热传导",
+        "与龄期相关的弹性模量及徐变松弛系数相结合。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        639.7,
+        836.2,
+        833.5
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          639.7,
+          836.2,
+          667.4
+        ],
+        [
+          150.0,
+          672.9,
+          836.2,
+          700.6
+        ],
+        [
+          150.0,
+          706.2,
+          836.2,
+          733.8
+        ],
+        [
+          150.0,
+          739.4,
+          836.2,
+          767.0
+        ],
+        [
+          150.0,
+          772.6,
+          836.2,
+          800.2
+        ],
+        [
+          150.0,
+          805.8,
+          836.2,
+          833.5
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          639.7,
+          841.8,
+          667.4
+        ],
+        [
+          150.0,
+          672.9,
+          841.8,
+          700.6
+        ],
+        [
+          150.0,
+          706.2,
+          841.8,
+          733.8
+        ],
+        [
+          150.0,
+          739.4,
+          731.2,
+          767.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0053",
+      "source_text": "The resulting gradient produces tensile stresses at the surface during heating and in the core during cooling.",
+      "translation": "由此产生的温度梯度会在升温期间使表面产生拉应力，在降温期间使核心区域产生拉应力。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "由此产生的温度梯度会在升温期间使表面产生拉应力，在",
+        "降温期间使核心区域产生拉应力。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        1424.7,
+        836.2,
+        1485.6
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          1424.7,
+          836.2,
+          1452.4
+        ],
+        [
+          150.0,
+          1457.9,
+          657.3,
+          1485.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          1424.7,
+          841.8,
+          1452.4
+        ],
+        [
+          150.0,
+          1457.9,
+          565.1,
+          1485.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0061",
+      "source_text": "Numerical models based on the finite element method are widely used to assess this risk, but they require detailed input that is rarely available at the design stage. A closed-form es- timate that captures the main mechanisms is therefore useful for early decisions on mix design, lift thickness and curing.",
+      "translation": "基于有限元法的数值模型广泛用于评估这一风险，但这类模型需要详细的输入数据，而这些数据在设计阶段通常难以获取。因此，采用能够反映主要机理的闭式估算，有助于早期确定配合比、浇筑层厚度和养护方案。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "基于有限元法的数值模型广泛用于评估这一风险，但这",
+        "类模型需要详细的输入数据，而这些数据在设计阶段通常",
+        "难以获取。因此，采用能够反映主要机理的闭式估算，有",
+        "助于早期确定配合比、浇筑层厚度和养护方案。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        1491.2,
+        836.2,
+        1651.7
+      ],
+      "line_boxes": [
+        [
+          177.7,
+          1491.2,
+          836.2,
+          1518.8
+        ],
+        [
+          150.0,
+          1524.4,
+          836.2,
+          1552.0
+        ],
+        [
+          150.0,
+          1557.6,
+          836.2,
+          1585.2
+        ],
+        [
+          150.0,
+          1590.8,
+          836.2,
+          1618.5
+        ],
+        [
+          150.0,
+          1624.0,
+          805.6,
+          1651.7
+        ]
+      ],
+      "written_rects_px": [
+        [
+          177.7,
+          1491.2,
+          841.9,
+          1518.8
+        ],
+        [
+          150.0,
+          1524.4,
+          841.8,
+          1552.0
+        ],
+        [
+          150.0,
+          1557.6,
+          841.8,
+          1585.2
+        ],
+        [
+          150.0,
+          1590.8,
+          731.2,
+          1618.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0039",
+      "source_text": "The bottom surface rests on soil and is treated as adiabatic,",
+      "translation": "底面置于土体上，按绝热边界处理，",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "底面置于土体上，按绝热边界处理，"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        1127.4,
+        1550.0,
+        1155.0
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          863.8,
+          1127.4,
+          1306.6,
+          1155.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    }
+  ],
+  "skipped": [
+    {
+      "id": "R0002",
+      "reason": "retained_by_model"
+    },
+    {
+      "id": "R0008",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0009",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0010",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0011",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0012",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0013",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0014",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0015",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0016",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0019",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0022",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0023",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0024",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0025",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0026",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0027",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0028",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0029",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0030",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0031",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0032",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0033",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0034",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0035",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0036",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0037",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0038",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0040",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0042",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0044",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0047",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0048",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0049",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0050",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0051",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0052",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0054",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0055",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0056",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0057",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0058",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0059",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0060",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0063",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0064",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0065",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0066",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0068",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0070",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0072",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0074",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0078",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0079",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0080",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0081",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0082",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0083",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0084",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0085",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0086",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0087",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0088",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0089",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0090",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0091",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0092",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0093",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0094",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0096",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0097",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0098",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0099",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0100",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0101",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0102",
+      "reason": "retained_numeric"
+    }
+  ],
+  "replayed_paths": [],
+  "paint_raster": false
+}

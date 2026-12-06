@@ -1,0 +1,2001 @@
+{
+  "source": "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/readme-samples-ckoncwu2/app-data/logs/process/1796592186361958000-pdf-671fe5ac494a4f16978e544ee5eb9d78/_pdf_pages/translated_pages/paper/inplace/page_0002/page.pdf",
+  "source_sha256": "c00a288842574d7e523295f28532f2160347a24cd5a7cf31716b469080b42962",
+  "manifest": "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/readme-samples-ckoncwu2/app-data/logs/process/1796592186361958000-pdf-671fe5ac494a4f16978e544ee5eb9d78/_pdf_pages/translated_pages/paper/inplace/page_0002/manifest.json",
+  "output": "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/readme-samples-ckoncwu2/app-data/logs/process/1796592186361958000-pdf-671fe5ac494a4f16978e544ee5eb9d78/_pdf_pages/translated_pages/paper/inplace/page_0002/page_inplace.pdf",
+  "output_sha256": "726094940f73517e33760c9c34acf9cd7c2c02c91fe6e4a21f1b9f9f9c60055c",
+  "dpi": 200.0,
+  "metrics": {
+    "rows_total": 81,
+    "candidates": 35,
+    "written": 35,
+    "skipped": 46,
+    "drawings_source": 8,
+    "drawings_output": 8,
+    "images_source": 1,
+    "images_output": 1,
+    "paths_restored": 0,
+    "fit_modes": {
+      "fit": 35
+    },
+    "overflow_written": 0,
+    "font_ratio_median": 1.0,
+    "scale_median": 1.0,
+    "fonts": [
+      "Arial Unicode.ttf",
+      "STHeiti Medium.ttc"
+    ],
+    "column_uniform": {
+      "columns": 0,
+      "rows_lowered": 0,
+      "scales": []
+    }
+  },
+  "page": {
+    "rect": [
+      0.0,
+      0.0,
+      612.0,
+      792.0
+    ],
+    "rotation": 0,
+    "images": 1
+  },
+  "written": [
+    {
+      "id": "R0030",
+      "source_text": "Parametric Study",
+      "translation": "参数研究",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 14.35,
+      "target_fontsize": 14.35,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "参数研究"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        923.6,
+        562.5,
+        1225.4,
+        602.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          923.6,
+          562.5,
+          1083.0,
+          602.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0045",
+      "source_text": "Conclusions",
+      "translation": "结论",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 14.35,
+      "target_fontsize": 14.35,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "结论"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        923.6,
+        980.4,
+        1129.6,
+        1020.2
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          923.6,
+          980.4,
+          1003.3,
+          1020.2
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0065",
+      "source_text": "References",
+      "translation": "参考文献",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 14.35,
+      "target_fontsize": 14.35,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "参考文献"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        1412.4,
+        1049.0,
+        1452.2
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          863.8,
+          1412.4,
+          1023.2,
+          1452.2
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0077",
+      "source_text": "Validation",
+      "translation": "验证",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 14.35,
+      "target_fontsize": 14.35,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "验证"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        209.8,
+        1691.9,
+        385.5,
+        1731.7
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          209.8,
+          1691.9,
+          289.5,
+          1731.7
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0039",
+      "source_text": "so that Icr reaches 1.0 at Tp ≈28 ◦C. Adding 50 mm of min- eral wool (ki = 0.04 W/(m·K)) raises the minimum index by 0.35 for all placing temperatures.",
+      "translation": "使 Icr 在 Tp ≈28 ◦C 时达到 1.0。添加 50 mm 矿物棉（ki = 0.04 W/(m·K)）可使所有浇筑温度下的最小指标提高 0.35。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "使 Icr 在 Tp ≈28 ◦C 时达到 1.0。添加 50 mm 矿物棉（",
+        "ki = 0.04 W/(m·K)）可使所有浇筑温度下的最小指标提",
+        "高 0.35。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        825.7,
+        1550.0,
+        924.3
+      ],
+      "line_boxes": [
+        [
+          863.8,
+          825.7,
+          1550.0,
+          859.5
+        ],
+        [
+          863.8,
+          862.4,
+          1550.0,
+          892.7
+        ],
+        [
+          863.8,
+          896.6,
+          1231.2,
+          924.3
+        ]
+      ],
+      "written_rects_px": [
+        [
+          863.8,
+          828.8,
+          1537.7,
+          856.4
+        ],
+        [
+          863.8,
+          863.7,
+          1528.6,
+          891.4
+        ],
+        [
+          863.8,
+          896.6,
+          980.7,
+          924.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0064",
+      "source_text": "Cracking index",
+      "translation": "开裂指数",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 11.96,
+      "target_fontsize": 11.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "开裂指数"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        224.7,
+        1357.7,
+        443.4,
+        1390.9
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          224.7,
+          1357.7,
+          357.5,
+          1390.9
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0041",
+      "source_text": "Restraint stress",
+      "translation": "约束应力",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 11.96,
+      "target_fontsize": 11.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "STHeiti Medium.ttc",
+      "anchor_left": true,
+      "lines": [
+        "约束应力"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        224.7,
+        873.6,
+        444.5,
+        906.8
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          224.7,
+          873.6,
+          357.5,
+          906.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0032",
+      "source_text": "Figure 1: Predicted core temperature for three slab thicknesses H with a placing temperature of 20 ◦C.",
+      "translation": "图1：浇筑温度为20 ◦C时，三种板厚H的预测核心温度。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "图1：浇筑温度为20 ◦C时，三种板厚H的预测核心温度。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        654.1,
+        836.2,
+        715.0
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          654.1,
+          836.2,
+          681.8
+        ],
+        [
+          150.0,
+          682.8,
+          587.6,
+          715.0
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          654.1,
+          839.2,
+          681.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0080",
+      "source_text": "The measured peak core temperature was 71.4 ◦C at an age of 3.2 days, while the model predicted 73.5 ◦C at 3.0 days. The maximum surface-to-core difference reached 27 ◦C, which ex- ceeds the common limit of 25 ◦C. Fig. 1 shows that thicker slabs reach their peak later and cool much more slowly.",
+      "translation": "实测峰值核心温度为 71.4 ◦C，出现在龄期 3.2 days；模型预测为 73.5 ◦C，出现在 3.0 days。表面与核心的最大温差达到 27 ◦C，超过常见限值 25 ◦C。图 1 显示，较厚的板达到峰值的时间较晚，且冷却速度慢得多。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "实测峰值核心温度为 71.4 ◦C，出现在龄期 3.2 days；",
+        "模型预测为 73.5 ◦C，出现在 3.0 days。表面与核心的最",
+        "大温差达到 27 ◦C，超过常见限值 25 ◦C。图 1 显示，较",
+        "厚的板达到峰值的时间较晚，且冷却速度慢得多。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        1891.7,
+        836.2,
+        2056.7
+      ],
+      "line_boxes": [
+        [
+          177.7,
+          1891.7,
+          836.2,
+          1923.9
+        ],
+        [
+          150.0,
+          1924.9,
+          836.2,
+          1957.1
+        ],
+        [
+          150.0,
+          1958.1,
+          836.2,
+          1990.3
+        ],
+        [
+          150.0,
+          1991.4,
+          836.1,
+          2023.5
+        ],
+        [
+          150.0,
+          2029.0,
+          763.9,
+          2056.7
+        ]
+      ],
+      "written_rects_px": [
+        [
+          177.7,
+          1894.0,
+          833.3,
+          1921.6
+        ],
+        [
+          150.0,
+          1927.2,
+          833.3,
+          1954.8
+        ],
+        [
+          150.0,
+          1960.4,
+          833.7,
+          1988.0
+        ],
+        [
+          150.0,
+          1993.6,
+          758.8,
+          2021.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0051",
+      "source_text": "(4) with creep relaxation predicts the core temperature of a 4.5 m raft within 2.1 ◦C.",
+      "translation": "式（4）结合徐变松弛，可预测4.5 m筏板的核心温度，误差在2.1 ◦C以内。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "式（4）结合徐变松弛，可预测4.5 m筏板的核心温",
+        "度，误差在2.1 ◦C以内。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        919.2,
+        1085.0,
+        1550.0,
+        1145.9
+      ],
+      "line_boxes": [
+        [
+          919.2,
+          1085.0,
+          1550.0,
+          1112.7
+        ],
+        [
+          919.2,
+          1113.8,
+          1210.9,
+          1145.9
+        ]
+      ],
+      "written_rects_px": [
+        [
+          919.2,
+          1085.0,
+          1529.6,
+          1112.7
+        ],
+        [
+          919.2,
+          1116.0,
+          1218.0,
+          1143.7
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0060",
+      "source_text": "3. Surface insulation is effective only if it remains in place until the core has cooled to within 20 ◦C of the ambient temperature.",
+      "translation": "3. 只有在核心温度冷却至与环境温度相差不超过20 ◦C之前持续保温，表面保温才有效。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "3. 只有在核心温度冷却至与环境温度相差不超过20 ◦C",
+        "之前持续保温，表面保温才有效。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        884.6,
+        1262.2,
+        1550.0,
+        1356.3
+      ],
+      "line_boxes": [
+        [
+          884.6,
+          1262.2,
+          1550.0,
+          1289.8
+        ],
+        [
+          919.2,
+          1290.9,
+          1550.0,
+          1323.0
+        ],
+        [
+          919.2,
+          1328.6,
+          1058.3,
+          1356.3
+        ]
+      ],
+      "written_rects_px": [
+        [
+          884.6,
+          1262.2,
+          1538.6,
+          1289.8
+        ],
+        [
+          919.2,
+          1293.1,
+          1334.3,
+          1320.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0074",
+      "source_text": "Cracking is considered likely when Icr < 1.0, and a target of Icr ≥1.4 is recommended for water-retaining structures.",
+      "translation": "当Icr < 1.0时，认为可能发生开裂；对于蓄水结构，建议目标值为Icr ≥1.4。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "当Icr < 1.0时，认为可能发生开裂；对于蓄水结构，建议",
+        "目标值为Icr ≥1.4。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        1576.2,
+        836.2,
+        1639.4
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          1576.2,
+          836.2,
+          1606.2
+        ],
+        [
+          150.0,
+          1609.0,
+          781.4,
+          1639.4
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          1577.4,
+          840.2,
+          1605.0
+        ],
+        [
+          150.0,
+          1610.4,
+          394.6,
+          1638.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0049",
+      "source_text": "where αT is the coefficient of thermal expansion, ν the Pois- son's ratio, ∆T the mean temperature change over the section and Kr ∈[0, 1] the external restraint factor. Creep is intro- duced through the relaxation coefficient ψ:",
+      "translation": "其中 αT 为热膨胀系数，ν 为泊松比，∆T 为截面平均温度变化，Kr ∈[0, 1] 为外部约束系数。徐变通过松弛系数 ψ 引入：",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "其中 αT 为热膨胀系数，ν 为泊松比，∆T 为截面平均温度",
+        "变化，Kr ∈[0, 1] 为外部约束系数。徐变通过松弛系数 ψ",
+        "引入："
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        1051.4,
+        836.2,
+        1179.3
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          1051.4,
+          836.2,
+          1081.4
+        ],
+        [
+          150.0,
+          1084.6,
+          836.2,
+          1112.9
+        ],
+        [
+          150.0,
+          1117.4,
+          836.2,
+          1147.8
+        ],
+        [
+          150.0,
+          1151.0,
+          624.1,
+          1179.3
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          1052.6,
+          849.1,
+          1080.2
+        ],
+        [
+          150.0,
+          1084.9,
+          843.1,
+          1112.6
+        ],
+        [
+          150.0,
+          1118.8,
+          233.0,
+          1146.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0037",
+      "source_text": "where Ea is the apparent activation energy, R = 8.314 J/(mol·K) and Tr = 293 K.",
+      "translation": "其中 Ea 为表观活化能，R = 8.314 J/(mol·K)，Tr = 293 K。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "其中 Ea 为表观活化能，R = 8.314 J/(mol·K)，Tr = 293 K。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        767.0,
+        836.2,
+        830.2
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          767.0,
+          836.2,
+          797.0
+        ],
+        [
+          150.0,
+          799.9,
+          522.0,
+          830.2
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          768.2,
+          868.3,
+          795.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0066",
+      "source_text": "The risk of cracking is expressed by the ratio of the splitting tensile strength ft to the maximum tensile stress:",
+      "translation": "开裂风险以劈裂抗拉强度 ft 与最大拉应力之比表示：",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "开裂风险以劈裂抗拉强度 ft 与最大拉应力之比表示："
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        1414.1,
+        836.2,
+        1476.7
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          1414.1,
+          836.2,
+          1441.7
+        ],
+        [
+          150.0,
+          1446.6,
+          692.2,
+          1476.7
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          1414.1,
+          796.0,
+          1441.7
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0031",
+      "source_text": "The minimum cracking index decreases almost linearly with the placing temperature Tp. For the validation case, a least- squares fit gives",
+      "translation": "最小开裂指数随浇筑温度 Tp 几乎线性下降。对于验证案例，最小二乘拟合得出",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "最小开裂指数随浇筑温度 Tp 几乎线性下降。对于验证案",
+        "例，最小二乘拟合得出"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        863.8,
+        634.0,
+        1550.0,
+        728.1
+      ],
+      "line_boxes": [
+        [
+          863.8,
+          634.0,
+          1550.0,
+          661.7
+        ],
+        [
+          863.8,
+          666.6,
+          1550.0,
+          696.6
+        ],
+        [
+          863.8,
+          700.4,
+          1041.1,
+          728.1
+        ]
+      ],
+      "written_rects_px": [
+        [
+          863.8,
+          634.0,
+          1543.2,
+          661.7
+        ],
+        [
+          863.8,
+          667.8,
+          1140.5,
+          695.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0052",
+      "source_text": "2. The cracking index (9) is most sensitive to the placing temperature and the restraint factor Kr.",
+      "translation": "2. 开裂指数（9）对浇筑温度和约束系数Kr最为敏感。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "2. 开裂指数（9）对浇筑温度和约束系数Kr最为敏感。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        884.6,
+        1173.6,
+        1550.0,
+        1236.2
+      ],
+      "line_boxes": [
+        [
+          884.6,
+          1173.6,
+          1550.0,
+          1201.3
+        ],
+        [
+          919.2,
+          1206.2,
+          1357.3,
+          1236.2
+        ]
+      ],
+      "written_rects_px": [
+        [
+          884.6,
+          1173.6,
+          1545.6,
+          1201.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0042",
+      "source_text": "The incremental stress at depth z is",
+      "translation": "深度z处的增量应力为",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "深度z处的增量应力为"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        929.4,
+        540.7,
+        957.7
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          150.0,
+          929.7,
+          411.9,
+          957.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0050",
+      "source_text": "1. A semi-analytical model combining the series solution",
+      "translation": "1. 结合级数解的半解析模型",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "1. 结合级数解的半解析模型"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        884.6,
+        1051.8,
+        1550.0,
+        1079.5
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          884.6,
+          1051.8,
+          1219.8,
+          1079.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0079",
+      "source_text": "The model was applied to a 4.5 m thick raft cast in a single lift with a C35/45 concrete. Table 1 lists the input parame- ters. Thermocouples were placed at the core, at mid-depth and 50 mm below the top surface.",
+      "translation": "该模型应用于一块厚 4.5 m、单层浇筑的 C35/45 混凝土筏板。表 1 列出了输入参数。热电偶布置在核心处、中部深度处以及顶面以下 50 mm 处。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "该模型应用于一块厚 4.5 m、单层浇筑的 C35/45 混凝土筏",
+        "板。表 1 列出了输入参数。热电偶布置在核心处、中部深",
+        "度处以及顶面以下 50 mm 处。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        150.0,
+        1763.3,
+        836.2,
+        1890.6
+      ],
+      "line_boxes": [
+        [
+          150.0,
+          1763.3,
+          836.2,
+          1791.0
+        ],
+        [
+          150.0,
+          1796.6,
+          836.2,
+          1824.2
+        ],
+        [
+          150.0,
+          1829.8,
+          836.2,
+          1857.4
+        ],
+        [
+          150.0,
+          1863.0,
+          478.0,
+          1890.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          150.0,
+          1763.3,
+          857.3,
+          1791.0
+        ],
+        [
+          150.0,
+          1796.6,
+          844.9,
+          1824.2
+        ],
+        [
+          150.0,
+          1829.8,
+          526.7,
+          1857.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0001",
+      "source_text": "Table 1: Input parameters for the validation case.",
+      "translation": "表1：验证案例的输入参数。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.96,
+      "target_fontsize": 9.96,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "表1：验证案例的输入参数。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        935.5,
+        175.6,
+        1478.4,
+        203.2
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          935.5,
+          175.6,
+          1283.0,
+          203.2
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0067",
+      "source_text": "[1] ACI Committee 207, Guide to Mass Concrete, ACI PRC-207.1, American Concrete Institute, 2021.",
+      "translation": "[1] ACI Committee 207，《大体积混凝土指南》，ACI PRC-207.1，美国混凝土协会，2021。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "[1] ACI Committee 207，《大体积混凝土指南》，ACI",
+        "PRC-207.1，美国混凝土协会，2021。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        867.1,
+        1482.7,
+        1550.0,
+        1538.5
+      ],
+      "line_boxes": [
+        [
+          867.1,
+          1482.7,
+          1550.0,
+          1508.1
+        ],
+        [
+          909.9,
+          1513.6,
+          1260.7,
+          1538.5
+        ]
+      ],
+      "written_rects_px": [
+        [
+          867.1,
+          1482.9,
+          1459.4,
+          1507.9
+        ],
+        [
+          909.9,
+          1513.6,
+          1337.6,
+          1538.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0073",
+      "source_text": "[2] H. S. Carslaw and J. C. Jaeger, Conduction of Heat in Solids, 2nd ed., Oxford University Press, 1959.",
+      "translation": "[2] H. S. Carslaw 和 J. C. Jaeger，《固体中的热传导》，第 2 版，Oxford University Press，1959。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "[2] H. S. Carslaw 和 J. C. Jaeger，《固体中的热传导》，第 2",
+        "版，Oxford University Press，1959。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        867.1,
+        1565.7,
+        1550.0,
+        1621.5
+      ],
+      "line_boxes": [
+        [
+          867.1,
+          1565.7,
+          1550.0,
+          1591.1
+        ],
+        [
+          909.9,
+          1596.6,
+          1261.7,
+          1621.5
+        ]
+      ],
+      "written_rects_px": [
+        [
+          867.1,
+          1565.9,
+          1546.6,
+          1590.9
+        ],
+        [
+          909.9,
+          1596.6,
+          1326.5,
+          1621.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0075",
+      "source_text": "[3] Z. P. Baˇzant, “Prediction of concrete creep effects using age- adjusted effective modulus method,” ACI Journal, vol. 69,",
+      "translation": "[3] Z. P. Baˇzant，“采用按龄期调整的有效模量法预测混凝土徐变效应”，ACI Journal，第 69 卷，",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "[3] Z. P. Baˇzant，“采用按龄期调整的有效模量法预测混凝土徐",
+        "变效应”，ACI Journal，第 69 卷，"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        867.1,
+        1649.1,
+        1550.0,
+        1704.6
+      ],
+      "line_boxes": [
+        [
+          867.1,
+          1649.1,
+          1550.0,
+          1674.1
+        ],
+        [
+          909.9,
+          1679.2,
+          1550.0,
+          1704.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          867.1,
+          1649.1,
+          1553.5,
+          1674.1
+        ],
+        [
+          909.9,
+          1679.4,
+          1289.1,
+          1704.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0015",
+      "source_text": "Shape parameter",
+      "translation": "形状参数",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "形状参数"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        932.5,
+        353.3,
+        1099.2,
+        378.3
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          932.5,
+          353.3,
+          1032.1,
+          378.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0012",
+      "source_text": "Time parameter",
+      "translation": "时间参数",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "时间参数"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        932.5,
+        322.9,
+        1090.0,
+        347.8
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          932.5,
+          322.9,
+          1032.1,
+          347.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0022",
+      "source_text": "Equivalent film coefficient",
+      "translation": "等效换热系数",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "等效换热系数"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        932.5,
+        414.2,
+        1196.3,
+        439.1
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          932.5,
+          414.2,
+          1081.9,
+          439.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0025",
+      "source_text": "Thermal expansion",
+      "translation": "热膨胀",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "热膨胀"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        932.5,
+        444.7,
+        1123.7,
+        469.6
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          932.5,
+          444.7,
+          1007.2,
+          469.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0002",
+      "source_text": "Parameter",
+      "translation": "参数",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "参数"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        932.5,
+        217.7,
+        1033.1,
+        242.6
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          932.5,
+          217.7,
+          982.3,
+          242.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0003",
+      "source_text": "Symbol",
+      "translation": "符号",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "符号"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        1229.5,
+        217.7,
+        1307.0,
+        242.6
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1229.5,
+          217.7,
+          1279.3,
+          242.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0004",
+      "source_text": "Value",
+      "translation": "数值",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": false,
+      "lines": [
+        "数值"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        1424.6,
+        217.7,
+        1481.3,
+        242.6
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1428.0,
+          217.7,
+          1477.9,
+          242.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0007",
+      "source_text": "Cement content",
+      "translation": "水泥用量",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "水泥用量"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        932.5,
+        262.0,
+        1089.5,
+        286.9
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          932.5,
+          262.0,
+          1032.1,
+          286.9
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0010",
+      "source_text": "Ultimate adiabatic rise",
+      "translation": "最终绝热温升",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "最终绝热温升"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        932.5,
+        292.5,
+        1158.0,
+        317.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          932.5,
+          292.5,
+          1081.9,
+          317.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0019",
+      "source_text": "Thermal conductivity",
+      "translation": "导热系数",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "导热系数"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        932.5,
+        383.8,
+        1147.0,
+        408.7
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          932.5,
+          383.8,
+          1032.1,
+          408.7
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0027",
+      "source_text": "Restraint factor",
+      "translation": "约束系数",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.97,
+      "target_fontsize": 8.97,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "Arial Unicode.ttf",
+      "anchor_left": true,
+      "lines": [
+        "约束系数"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_box": [
+        932.5,
+        475.1,
+        1086.5,
+        500.0
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          932.5,
+          475.1,
+          1032.1,
+          500.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    }
+  ],
+  "skipped": [
+    {
+      "id": "R0005",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0006",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0008",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0009",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0011",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0013",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0014",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0016",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0017",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0018",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0020",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0021",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0023",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0024",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0026",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0028",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0029",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0033",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0034",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0035",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0036",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0038",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0040",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0043",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0044",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0046",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0047",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0048",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0053",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0054",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0055",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0056",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0057",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0058",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0059",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0061",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0062",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0063",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0068",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0069",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0070",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0071",
+      "reason": "retained_formula"
+    },
+    {
+      "id": "R0072",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0076",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0078",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0081",
+      "reason": "retained_numeric"
+    }
+  ],
+  "replayed_paths": [],
+  "paint_raster": false
+}
