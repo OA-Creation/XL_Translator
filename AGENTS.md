@@ -275,7 +275,8 @@ them or install another runner here; ask that thread for rule changes, which the
   (`uses: ./.github/workflows/mac-route.yml`, `permissions: actions: read`, `want: ${{ vars.MAC_RUNNER }}`, `label:` the
   lane) and `runs-on` taken from its `runs-on` output: the Mac when `MAC_RUNNER` is `self` and this repository's health
   probe (`mac-health.yml`, every 15 minutes on the build lane) passed within the hour and none of our jobs for that
-  lane has waited over 10 minutes, otherwise GitHub's Mac.
+  lane has waited over 10 minutes and none failed in "Set up job" on that lane within the hour (the probe also checks
+  that `launch.actions.githubusercontent.com` answers), otherwise GitHub's Mac.
   `MAC_RUNNER=hosted` forces GitHub; fork PRs always use GitHub. Where we pin a hosted version (macos-15 like the release
   build, macos-26 for actool), the job keeps the pin when the route says GitHub. The route and probe were copied from
   Lantern (PR #245, commit 572916c); copy Lantern's changes only when it announces them.

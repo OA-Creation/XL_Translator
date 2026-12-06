@@ -35,6 +35,11 @@
 #   waited that long, the lane is busy, asleep or offline, so this job goes to
 #   GitHub's Mac. A job already waiting on the Mac is not moved; a re-run of it
 #   picks again.
+# - (this repository only, 2026-12-06) none of this repository's jobs on that
+#   lane failed in "Set up job" within the last hour (a circuit breaker). On
+#   2026-12-06 the probe passed while every job on the Mac died there with
+#   "Failed to resolve action download info" / no DNS for
+#   launch.actions.githubusercontent.com / "lost communication".
 # With no probe on record at all, or GitHub's API unreachable, `want` decides.
 # See AGENTS.md, "maple's Mac as a runner".
 name: Mac route
@@ -110,5 +115,18 @@ jobs:
               stuck=$((stuck + ${n:-0}))
             done
           done
+          # Our jobs on this lane that died while the runner was setting up, within the hour.
+          broken=$(curl -sS -m 20 -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs?status=completed&per_page=20" 2>/dev/null |
+            jq -r --argjson now "$now" '.workflow_runs[]? | select(($now - (.updated_at | fromdateiso8601)) < 3600) | .id' 2>/dev/null |
+            while read -r run; do
+              curl -sS -m 20 -H "Authorization: Bearer $GH_TOKEN" \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" 2>/dev/null |
+                jq --arg l "$LABEL" --argjson now "$now" \
+                  '[.jobs[]? | select((.labels | index($l)) and .conclusion == "failure" and .completed_at != null
+                     and ($now - (.completed_at | fromdateiso8601)) < 3600
+                     and ((.steps | length) == 0 or (.steps[0].name == "Set up job" and .steps[0].conclusion == "failure")))] | length' 2>/dev/null || echo 0
+            done | awk '{ n += $1 } END { print n + 0 }')
+          [ "${broken:-0}" -eq 0 ] || pick "$hosted" "GitHub's Mac: $broken of this repository's jobs on $LABEL failed while setting up in the last hour (the Mac's network to GitHub is broken)."
           [ "$stuck" -eq 0 ] || pick "$hosted" "GitHub's Mac: $stuck of this repository's jobs for $LABEL have waited over $((QUEUE_MAX / 60)) min for the Mac."
           pick "$self" "maple's Mac: health probe passed $((age / 60)) min ago, nothing of ours stuck in its queue."
