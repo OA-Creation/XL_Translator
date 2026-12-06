@@ -1,0 +1,18 @@
+[
+  {
+    "sample": "paper.pdf",
+    "from": "en",
+    "to": "zh",
+    "seconds": 359.3,
+    "exit": 0,
+    "outputs": [
+      "paper_zh.pdf"
+    ],
+    "state": "done",
+    "detail": [
+      "1 页改用原位替换，原因见任务报告"
+    ],
+    "review": null,
+    "api_calls": 8
+  }
+]
