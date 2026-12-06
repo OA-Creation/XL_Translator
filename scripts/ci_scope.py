@@ -138,8 +138,9 @@ class GitHub:
             if run.get("head_branch", "").startswith(prefix) and run["head_sha"] != current
         )
 
-    def pr_head(self, pr: int) -> str:
-        return self.get(f"pulls/{pr}")["head"]["sha"]
+    def pr_head(self, pr: int) -> tuple[str, str]:
+        head = self.get(f"pulls/{pr}")["head"]
+        return head["sha"], head["ref"]
 
 
 def _unique(items) -> list[str]:
@@ -187,7 +188,10 @@ def decide(env: dict[str, str]) -> tuple[dict[str, bool], dict[str, str]]:
                 match = re.search(r"/pr-(\d+)-", env.get("QUEUE_HEAD_REF", ""))
                 if match:
                     pr = int(match.group(1))
-                    candidates.append(github.pr_head(pr))
+                    head_sha, head_ref = github.pr_head(pr)
+                    candidates.append(head_sha)
+                    # A group skipped on the last PR run ("already passed") left its marker on an earlier head.
+                    candidates.extend(github.earlier_pr_heads(head_ref, head_sha))
                     candidates.extend(github.earlier_queue_heads(env.get("QUEUE_BASE_REF", "main"), pr, current))
         except (urllib.error.URLError, OSError, KeyError, ValueError) as error:
             print(f"::notice::Could not list earlier runs ({error}); every touched group runs.")

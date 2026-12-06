@@ -85,7 +85,7 @@ class FakeGitHub:
         return []
 
     def pr_head(self, pr):
-        return self.head
+        return self.head, "branch"
 
 
 def _decide(monkeypatch, fake, **env):
@@ -132,6 +132,22 @@ def test_queue_skips_when_pr_head_passed_and_main_left_the_files_alone(repo, mon
         QUEUE_HEAD_REF=f"refs/heads/gh-readonly-queue/main/pr-12-{queue_head}",
     )
     assert run == {"icon": False, "slow": True}
+
+
+def test_queue_finds_the_pass_on_an_earlier_pr_head(repo, monkeypatch):
+    green = _commit(repo, "icons/a.svg", "2")
+    pr_head = _commit(repo, "README.md", "docs only, group skipped as already passed")
+    queue_head = _commit(repo, "core/x.py", "main moved on elsewhere")
+    fake = FakeGitHub({green: {"Ran and passed: icon"}}, [pr_head, green], pr_head=pr_head)
+    run, _ = _decide(
+        monkeypatch,
+        fake,
+        EVENT="merge_group",
+        CHANGED='["icon"]',
+        QUEUE_HEAD_SHA=queue_head,
+        QUEUE_HEAD_REF=f"refs/heads/gh-readonly-queue/main/pr-12-{queue_head}",
+    )
+    assert run["icon"] is False
 
 
 def test_push_to_main_and_manual_runs(repo, monkeypatch):
