@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import tempfile
 import threading
@@ -422,4 +421,4 @@ class SkipMemorySwitchTests(IsolatedAppDataTestCase):
 
 def test_switch_listed_for_batch() -> None:
     text = Path("docs/VERIFICATION_BATCHES.md").read_text(encoding="utf-8")
-    assert re.search(r"`user_rules_skip_memory`（默认关）", text)
+    assert "`user_rules_skip_memory`" in text  # 批测第 3 批改默认开
