@@ -22,7 +22,7 @@ from typing import Any
 from loguru import logger
 
 from core.pdf_models import PDF_OUTPUT_STATE_FAILED, SOURCE_TYPE_IMAGE, _PreparedPdfFile
-from core.pdf_route_pick import problem_cost
+from core.pdf_route_pick import joined_list, problem_cost
 from core.pdf_routes import KIND_TEXT, ROUTE_BABELDOC, inplace_target_supported, page_route
 from core.task_runner import StatusMsg, user_facing_reason
 
@@ -400,7 +400,7 @@ class PdfBabelDocPagesMixin:
                 if kept and problem_cost(kept["reasons"]) < problem_cost(verdict.reasons):
                     candidate = kept
                 else:
-                    candidate = self._babeldoc_candidate(output_pdf, number, verdict.reasons, extract) or kept
+                    candidate = self._babeldoc_candidate(output_pdf, number, verdict, extract) or kept
                 if candidate:
                     self._babeldoc_pages[(key, number)]["candidate"] = candidate
                 if earlier is None:
@@ -428,9 +428,9 @@ class PdfBabelDocPagesMixin:
         return passed
 
     @staticmethod
-    def _babeldoc_candidate(output_pdf: Path, number: int, reasons: list[str], extract) -> dict[str, Any] | None:
-        """没通过检查的这一页另存成单页 PDF（放在这一次的译文旁边）：{pdf_path, reasons}；存不成返回 None，
-        这一页就不参与比较。"""
+    def _babeldoc_candidate(output_pdf: Path, number: int, verdict: Any, extract) -> dict[str, Any] | None:
+        """没通过检查的这一页另存成单页 PDF（放在这一次的译文旁边）：{pdf_path, reasons, joined_list}；存不成
+        返回 None，这一页就不参与比较。joined_list：列表条目真挤到了同一行（打平时靠后，core/pdf_route_pick.py）。"""
         target = output_pdf.parent / "candidates" / f"page_{number:04d}.pdf"
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -438,7 +438,7 @@ class PdfBabelDocPagesMixin:
         except Exception as exc:  # noqa: BLE001 - the page simply has no reflow copy to compare
             logger.opt(exception=exc).debug(f"[PDF] 段落重排没过检查的第 {number} 页另存失败")
             return None
-        return {"pdf_path": str(target), "reasons": list(reasons)}
+        return {"pdf_path": str(target), "reasons": list(verdict.reasons), "joined_list": joined_list(verdict.details)}
 
     def _babeldoc_second_try(self, name: str, source: Path, work: Path, pages: list[int], translate, workers: int,
                              target: str, glossary: list, *, plain: dict[str, Any] | None = None

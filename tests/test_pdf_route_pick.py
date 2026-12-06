@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.pdf_babeldoc_check import (
+    LIST_JOINED_DETAIL,
     REASON_FRAMES,
     REASON_LIST,
     REASON_NUMBERS,
@@ -67,14 +68,16 @@ def _file(path: Path) -> str:
     return str(path)
 
 
-def _setup(tmp_path: Path, inplace_reasons: list[str], *, reflow: list[str] | None, word: list[str] | None):
+def _setup(tmp_path: Path, inplace_reasons: list[str], *, reflow: list[str] | None, word: list[str] | None,
+           reflow_joined: bool = False, inplace_details: list[str] | None = None):
     source = tmp_path / "source.pdf"
     _file(source)
     key = str(source)
     babeldoc = {}
     if reflow is not None:
         babeldoc[(key, 1)] = {"status": "failed", "message": "x", "note": "", "pdf_path": "",
-                              "candidate": {"pdf_path": _file(tmp_path / "reflow.pdf"), "reasons": reflow}}
+                              "candidate": {"pdf_path": _file(tmp_path / "reflow.pdf"), "reasons": reflow,
+                                            "joined_list": reflow_joined}}
     words = {}
     if word is not None:
         words[(key, 1)] = {"pdf_path": _file(tmp_path / "word.pdf"), "reasons": word, "docx_path": "p1.docx",
@@ -90,8 +93,8 @@ def _setup(tmp_path: Path, inplace_reasons: list[str], *, reflow: list[str] | No
     def check(_source, output, pages, *, target_lang, output_pages=None, kept_layout=True):
         checked.append((Path(output).name, list(pages), dict(output_pages or {}), kept_layout))
         verdict = PageVerdict(1)
-        for reason in inplace_reasons:
-            verdict.add(reason, f"detail {reason}")
+        for index, reason in enumerate(inplace_reasons):
+            verdict.add(reason, (inplace_details or [])[index] if index < len(inplace_details or []) else f"detail {reason}")
         return {1: verdict}
 
     return runner, prepared, record, page, check, checked
@@ -229,7 +232,7 @@ def test_a_failed_reflow_page_is_kept_aside_and_the_lighter_of_two_tries_wins(tm
     assert pages._keep_checked_pages("n", "k", [1], first, first_out, tmp_path / "pages", _extract) == []
     candidate = pages._babeldoc_pages[("k", 1)]["candidate"]
     assert candidate == {"pdf_path": str(tmp_path / "out" / "candidates" / "page_0001.pdf"),
-                         "reasons": [REASON_UNTRANSLATED]}
+                         "reasons": [REASON_UNTRANSLATED], "joined_list": False}
     # 第二次毛病轻：用第二次的
     pages._keep_checked_pages("n", "k", [1], {1: _verdict(REASON_LIST)}, second_out, tmp_path / "pages", _extract,
                               first=first)
@@ -240,3 +243,41 @@ def test_a_failed_reflow_page_is_kept_aside_and_the_lighter_of_two_tries_wins(tm
                               first=first)
     assert pages._babeldoc_pages[("k", 1)]["candidate"]["reasons"] == [REASON_LIST]
     assert pages._babeldoc_pages[("k", 1)]["message"] == f"段落重排没通过检查（{REASON_NUMBERS}）"
+
+
+def test_a_tie_does_not_pick_the_copy_whose_list_items_are_squeezed_together():
+    # 12-06 第 3 批批测，macOS 论文样本第 2 页：段落重排把结论三条和参考文献挤成一段，原位替换只是行首编号
+    # 少了，两边都是「列表被并成了一段」1 分；以前按先后用了段落重排
+    tie = {ROUTE_REFLOW: [REASON_LIST], ROUTE_INPLACE: [REASON_LIST]}
+    assert least_bad(tie) == ROUTE_REFLOW
+    assert least_bad(tie, {ROUTE_REFLOW}) == ROUTE_INPLACE
+    assert least_bad(tie, {ROUTE_REFLOW, ROUTE_INPLACE}) == ROUTE_REFLOW      # 都挤了：照原来的先后
+    assert least_bad(tie, {ROUTE_INPLACE}) == ROUTE_REFLOW
+    # 只在打平时起作用：分数更低的照样选
+    assert least_bad({ROUTE_REFLOW: [REASON_LIST], ROUTE_INPLACE: [REASON_TINY]}, {ROUTE_REFLOW}) == ROUTE_REFLOW
+
+
+def test_squeezed_reflow_list_loses_the_tie_to_in_place(tmp_path):
+    runner, prepared, _record, page, check, _checked = _setup(
+        tmp_path, [REASON_LIST], reflow=[REASON_LIST], word=None, reflow_joined=True,
+        inplace_details=["list markers 7 -> 3"])
+    with patch("core.pdf_babeldoc_check.check_pages", check):
+        runner._pick_least_bad_pages([prepared])
+    assert page.inplace_requested and page.route_note.endswith("，用了问题最少的原位替换")
+
+    # 原位替换也是真挤到同一行：照原来的先后用段落重排
+    runner, prepared, _record, page, check, _checked = _setup(
+        tmp_path, [REASON_LIST], reflow=[REASON_LIST], word=None, reflow_joined=True,
+        inplace_details=[f"{LIST_JOINED_DETAIL}: ['2.']"])
+    with patch("core.pdf_babeldoc_check.check_pages", check):
+        runner._pick_least_bad_pages([prepared])
+    assert not page.inplace_requested and page.babeldoc_status == "done"
+
+
+def test_the_kept_reflow_copy_remembers_whether_list_items_were_squeezed(tmp_path):
+    pages = _Pages()
+    verdict = PageVerdict(1)
+    verdict.add(REASON_LIST, f"{LIST_JOINED_DETAIL}: ['2.', '3.']")
+    pages._keep_checked_pages("n", "k", [1], {1: verdict}, tmp_path / "out" / "mono.pdf", tmp_path / "pages",
+                              _extract)
+    assert pages._babeldoc_pages[("k", 1)]["candidate"]["joined_list"] is True
