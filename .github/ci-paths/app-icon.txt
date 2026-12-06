@@ -1,0 +1,10 @@
+# App 图标：Mac 上编译渲染（PR 上跑，因为要把编译好的 Assets.car 提交回分支）
+#@ when: pr
+src-tauri/icons/**
+assets/branding/**
+scripts/app_icon/**
+scripts/generate_app_icons.py
+ui/src/assets/brand-mark.svg
+.github/workflows/app-icon.yml
+.github/workflows/mac-route.yml
+.github/ci-paths/app-icon.txt

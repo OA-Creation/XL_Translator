@@ -98,8 +98,22 @@ Type errors (maple, 2026-11-02):
 
 The repository lives at `OA-Creation/XL_Translator` and `main` is protected by the ruleset `protect-main` with a merge
 queue. Nobody pushes to `main` directly any more, and nobody merges a PR with the plain merge button or `pulls/{n}/merge`.
-- On a PR the fast checks run (Python, real model, Windows file names, UI TypeScript). The slow UI text fit runs only in
-  the queue. The single required check is the summary job `CI passed`.
+- On a PR the fast checks run (Python, real model, Windows file names, UI TypeScript). The single required check is the
+  summary job `CI passed` (re-actors/alls-green pattern: one required check, so adding or removing a check never needs a
+  ruleset change).
+- Checks that only matter when certain files change are groups in `pr-checks.yml`, one path list each in
+  `.github/ci-paths/<group>.txt` (its `#@ when:` line says `pr` or `queue`). Never put a workflow-level `paths:` filter on
+  a check `CI passed` depends on: GitHub leaves a required check skipped that way "pending" and the queue stalls, while a
+  job skipped by `if:` counts as passed. The `changes` job (dorny/paths-filter + `scripts/ci_scope.py`) decides:
+  - fast groups (app icon on the Mac, which must commit `Assets.car` back to the branch; dependency audit) run on the PR;
+  - slow groups (UI text fit, ODA focus on Mac + Windows, Windows exit, Windows full tests) run once, in the queue. To see
+    one early, run `pr-checks.yml` by hand on the branch (`workflow_dispatch` runs every group);
+  - a group that already passed on a commit whose files under its paths are identical is marked passed and not run again
+    (fkirc/skip-duplicate-actions idea): merging `main` into the branch, or a docs-only commit, does not rerun the Mac
+    checks, and the queue skips them unless `main` changed those files since. The proof is the check run
+    `Ran and passed: <group>`; `Mac checks passed` sums up the Mac groups and always reports.
+- Merge `main` into a branch only to resolve a conflict. The queue already tests every PR on top of the latest `main`;
+  merging it just to stay current reruns checks for nothing.
 - When a PR is ready under the rules above, put it in the queue:
   `gh api -X PUT repos/OA-Creation/XL_Translator/pulls/{n}/ccr/auto_merge -f merge_method=squash`.
   GitHub waits for the PR's checks, adds it to the queue, tests it on top of the latest `main` together with the PRs ahead
@@ -107,6 +121,13 @@ queue. Nobody pushes to `main` directly any more, and nobody merges a PR with th
 - If the queue removes the PR (checks failed on the combined result), fix it on the branch and enable auto-merge again.
 - Threads whose session still points at the old `KlaraGraff/XL_Translator` address can `git push`, but must ask the
   thread on the new address to open PRs, read checks and queue merges.
+
+### Common engineering problems: look up the established practice first (maple, 2026-12-06)
+
+For CI speed, parallel development and conflicts, syncing, caching, performance and the like, first look up how the
+industry solves it (official docs, widely used actions or libraries), recommend that, and only then build. Write the
+practice and its source into the PR description and into any instruction handed to another thread. Do not invent a
+home-grown scheme when an established one fits.
 
 ## 3. Where code goes
 
@@ -214,11 +235,11 @@ Cloud threads cannot reach maple's Mac, so there is no local-machine tier.
    smoke test (a manual run of `build-distributions.yml` builds an unsigned test package and never touches a Release),
    the one-click component installs, the SOCKS proxy check and the Windows file-name tests.
    The full pytest suite also runs on Windows (`.github/workflows/windows-tests.yml`): nightly, and with every test package and formal
-   release (a formal release waits for it). Not on each PR. A failed nightly run opens or comments on the issue
+   release (a formal release waits for it), and in the merge queue when its own workflow changes. Not on each PR. A failed nightly run opens or comments on the issue
    「Windows 完整测试失败（每晚定时）」; whoever sees it open fixes it first. A test that truly only applies to macOS or
    Linux is skipped on Windows with the reason in the skip message, never to make the run green. A weekly dependency audit
    (`.github/workflows/dependency-audit.yml`) runs pip-audit on `constraints-release-py311.txt` and `npm audit` in `ui/`;
-   it also runs on PRs that change those files, and a failed weekly run opens 「依赖有已公开漏洞（每周检查）」. The real-model check
+   it also runs on PRs that change those files (`.github/ci-paths/dependency-audit.txt`), and a failed weekly run opens 「依赖有已公开漏洞（每周检查）」. The real-model check
    (`live-model` in `pr-checks.yml`) translates a tiny synthetic workbook and document with a real model; it reads the
    `ANTHROPIC_API_KEY` Actions secret, never runs for pull requests from forks, and skips with a notice when the secret is missing.
 3. maple's handover list (only what no runner can do): real Microsoft Word and Excel behaviour (accepting or rejecting revisions,
@@ -253,14 +274,18 @@ them or install another runner here; ask that thread for rule changes, which the
 - This repository is public, so GitHub's Macs are free for it. Where a macOS job runs is decided by our `mac-route` job
   (`uses: ./.github/workflows/mac-route.yml`, `permissions: actions: read`, `want: ${{ vars.MAC_RUNNER }}`, `label:` the
   lane) and `runs-on` taken from its `runs-on` output: the Mac when `MAC_RUNNER` is `self` and this repository's health
-  probe (`mac-health.yml`, every 15 minutes on the build lane) passed within the hour, otherwise GitHub's Mac.
+  probe (`mac-health.yml`, every 15 minutes on the build lane) passed within the hour and none of our jobs for that
+  lane has waited over 10 minutes and none failed in "Set up job" on that lane within the hour (the probe also checks
+  that `launch.actions.githubusercontent.com` answers), otherwise GitHub's Mac.
   `MAC_RUNNER=hosted` forces GitHub; fork PRs always use GitHub. Where we pin a hosted version (macos-15 like the release
   build, macos-26 for actool), the job keeps the pin when the route says GitHub. The route and probe were copied from
   Lantern (PR #245, commit 572916c); copy Lantern's changes only when it announces them.
 - Every workflow a PR triggers has `concurrency` with `cancel-in-progress: true` on the branch, so pushes do not pile up
   in the Mac's queue.
-- `timeout-minutes` counts the wait in the Mac's queue too: at least 60 for any job that can land on the Mac. Keep
-  window-lane jobs under 30 minutes (another repository's window job waits for them); split longer ones.
+- Give any job that can land on the Mac at least 60 for `timeout-minutes`. That limit does not bound the wait for a
+  runner (GitHub cancels a queued job only after 24 hours), so `mac-route` also sends a job to GitHub's Mac when one of
+  our jobs for the same lane has waited over 10 minutes. Keep window-lane jobs under 30 minutes (another repository's
+  window job waits for them); split longer ones.
 - Formal releases (tag pushes, `release.yml`) always build on GitHub's Mac. A manual test package (`build-distributions.yml`) follows the route on the build lane; its `mac-route` job runs on every run (a skipped job would skip the formal release with it), and releases ignore its answer.
 - Anything heavy run by hand on that Mac (a local verification, a script, a simulator) takes a place with
   `mac-ci-turn <command>` (ahead of queued CI jobs, released when done; `--wait 600` gives up after 10 minutes with exit

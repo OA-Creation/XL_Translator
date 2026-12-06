@@ -53,10 +53,13 @@ jobs:
           bytes=$({ curl -sS -L -m 12 "$url" 2>/dev/null || true; } | head -c "$want" | wc -c | tr -d ' ' || true)
           case "$bytes" in '' | *[!0-9]*) bytes=0 ;; esac
           echo "probe: $bytes of $want bytes within 12 s"
-          if [ "$bytes" -ge "$want" ]; then
+          # Every job also needs the Actions service itself; on 2026-12-06 the download above worked
+          # while this name did not resolve on the Mac and every job died in "Set up job".
+          if [ "$bytes" -ge "$want" ] && curl -sS -m 12 -o /dev/null https://launch.actions.githubusercontent.com/ 2>/dev/null; then
             echo "healthy"
             exit 0
           fi
+          echo "launch.actions.githubusercontent.com reachable: $(curl -sS -m 12 -o /dev/null -w ok https://launch.actions.githubusercontent.com/ 2>&1 || true)"
           echo "::warning::Mac health probe: only ${bytes} of ${want} bytes in 12 s; macOS jobs go to GitHub's Macs until a probe passes."
           curl -fsS -m 20 -X POST -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" >/dev/null || exit 1

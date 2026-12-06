@@ -2,16 +2,11 @@ name: Windows exit
 
 # 关闭软件时，翻译引擎起的程序（LibreOffice、ODA、文字识别、扩展）要一起结束，临时文件夹要清掉，
 # 马上再开要能用。在真实 Windows 上量（scripts/windows_exit_probe.py），只在改到退出相关的文件时跑。
+# 由 pr-checks.yml 调用：改到 .github/ci-paths/windows-exit-probe.txt 里的文件时，在合并队列里跑一次
+# （慢，PR 上不跑；想提前看结果就手动触发）。结果算进必过的「CI passed」。
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - api/launcher.py
-      - api/task_manager.py
-      - api/routes/maintenance.py
-      - src-tauri/src/main.rs
-      - scripts/windows_exit_probe.py
-      - .github/workflows/windows-exit-probe.yml
+  workflow_call:
 
 permissions:
   contents: read

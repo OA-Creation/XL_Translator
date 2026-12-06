@@ -5,7 +5,7 @@ name: Windows full tests
 # - 每晚定时一次（失败自动开 / 更新 issue「Windows 完整测试失败」，见下面 report 任务）；
 # - 手动测试包和正式发布前各一次（build-distributions.yml 用 workflow_call 调这里，
 #   没过就不打包、不发布）；
-# - 改了这个工作流本身的 PR 也跑一次，确认改法能用。
+# - 改了这个工作流本身时，pr-checks.yml 在合并队列里调它跑一次（路径清单 .github/ci-paths/windows-tests.txt）。
 # 不放进每个 PR：Windows 跑一遍比 Linux 慢得多，会拖慢合并（仓库公开，运行器不收费）。
 # 和发布构建机同一批依赖：Python 3.11 + constraints-release-py311.txt。
 
@@ -15,9 +15,6 @@ on:
     - cron: "17 2 * * *"
   workflow_dispatch:
   workflow_call:
-  pull_request:
-    paths:
-      - .github/workflows/windows-tests.yml
 
 permissions:
   contents: read

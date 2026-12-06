@@ -1,0 +1,6 @@
+# 依赖漏洞检查（快，PR 上跑）
+#@ when: pr
+constraints-release-py311.txt
+ui/package-lock.json
+.github/workflows/dependency-audit.yml
+.github/ci-paths/dependency-audit.txt

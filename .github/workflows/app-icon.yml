@@ -2,15 +2,10 @@ name: App icon
 
 # 只在图标相关文件改动时跑：检查源文件和生成器一致，并在 macOS 上用苹果自己的
 # 工具（actool / ictool / Finder）编译、渲染新图标，渲染图作为 artifact 上传。
+# 由 pr-checks.yml 调用（路径清单 .github/ci-paths/app-icon.txt；PR 上跑，合并队列里
+# 相关文件没变就不重跑），结果算进必过的「CI passed」。也可以手动触发。
 on:
-  pull_request:
-    paths:
-      - "src-tauri/icons/**"
-      - "assets/branding/**"
-      - "scripts/app_icon/**"
-      - "scripts/generate_app_icons.py"
-      - "ui/src/assets/brand-mark.svg"
-      - ".github/workflows/app-icon.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:

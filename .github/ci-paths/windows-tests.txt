@@ -1,0 +1,3 @@
+# Windows 完整 pytest：平时每晚 + 打包前跑；改这个工作流本身时在合并队列里跑一次
+.github/workflows/windows-tests.yml
+.github/ci-paths/windows-tests.txt

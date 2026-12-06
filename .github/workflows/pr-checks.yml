@@ -25,6 +25,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 这次要跑哪些「按改动文件决定」的检查组（路径清单在 .github/ci-paths/<组>.txt，各处共用）。
+  # 业界做法（AGENTS.md §2）：工作流级 paths 过滤会让必过检查一直「等待」，所以不用它；
+  # 改成在这里判断，再用 if: 跳过作业（被 if 跳过的作业算通过），全部汇总到「CI passed」。
+  # - dorny/paths-filter 判断改没改到；scripts/ci_scope.py 再定跑不跑：慢的组 PR 上不跑、
+  #   只在合并队列里跑一次；同一组在相关文件完全相同的提交上已经过了，就标「已通过」不重跑
+  #   （PR 只是合了 main、只改了文档，或队列里 main 没动过这些文件）。
+  changes:
+    name: Which checks this change needs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: read
+    outputs:
+      app-icon: ${{ steps.scope.outputs.app-icon }}
+      dependency-audit: ${{ steps.scope.outputs.dependency-audit }}
+      oda-focus-probe: ${{ steps.scope.outputs.oda-focus-probe }}
+      ui-text-fit: ${{ steps.scope.outputs.ui-text-fit }}
+      windows-exit-probe: ${{ steps.scope.outputs.windows-exit-probe }}
+      windows-tests: ${{ steps.scope.outputs.windows-tests }}
+    steps:
+      - uses: actions/checkout@v6.0.3
+        with:
+          fetch-depth: 0
+      - name: Path lists to filters
+        run: python3 scripts/ci_scope.py --filters > .ci-filters.yml && cat .ci-filters.yml
+      - uses: dorny/paths-filter@v4.0.3
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        with:
+          filters: .ci-filters.yml
+      - name: Decide
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGED: ${{ steps.filter.outputs.changes || '[]' }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          QUEUE_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          QUEUE_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
+        run: python3 scripts/ci_scope.py
+
   python:
     name: Python (ruff + pytest)
     runs-on: ubuntu-latest
@@ -161,6 +208,11 @@ jobs:
   # 字体和本机检查一致：拉丁字母 Inter、中文文泉驿正黑（scripts/ui_text_fit_fonts.conf）。
   ui-text-fit:
     name: UI text fit (${{ matrix.name }})
+    needs: changes
+    # 最慢的一项（约 8 分钟）：PR 上不跑，合并队列里改到界面相关文件（.github/ci-paths/ui-text-fit.txt）
+    # 时跑一次；推到 main 和手动触发时总是跑。改界面的 PR 想提前看：本机跑 scripts/ui_text_fit_check.mjs，
+    # 或手动触发本工作流。
+    if: needs.changes.outputs.ui-text-fit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -183,32 +235,7 @@ jobs:
       - uses: actions/checkout@v6.0.3
         with:
           fetch-depth: 0
-      # 这项最慢（约 8 分钟），按合并队列的通行做法只在队列里跑一次：
-      # PR 上跳过（算通过）；合并队列里只在改到界面相关文件时跑；
-      # 推到 main 和手动触发时总是跑，内核里的提示文字万一放不下也会马上发现。
-      # 改界面的 PR 想提前看结果：本机跑 scripts/ui_text_fit_check.mjs，或手动触发本工作流。
-      - name: Decide whether interface text can have changed
-        id: scope
-        run: |
-          case "${{ github.event_name }}" in
-            pull_request)
-              echo "run=false" >> "$GITHUB_OUTPUT"
-              echo "PR 上不跑文字检查，合并队列里跑。"; exit 0 ;;
-            merge_group)
-              base="${{ github.event.merge_group.base_sha }}" ;;
-            *)
-              echo "run=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
-          esac
-          changed=$(git diff --name-only "$base...HEAD")
-          echo "$changed"
-          if echo "$changed" | grep -qE '^(ui/|api/|settings\.py$|config\.py$|requirements|constraints-|scripts/ui_text_fit|scripts/ui_popup_toggle|\.github/workflows/pr-checks\.yml$)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "没有改到界面相关的文件，跳过文字检查。"
-          fi
       - uses: actions/setup-python@v6.2.0
-        if: steps.scope.outputs.run == 'true'
         with:
           python-version: "3.11"
           cache: pip
@@ -216,17 +243,14 @@ jobs:
             requirements.txt
             constraints-release-py311.txt
       - name: Install Python dependencies
-        if: steps.scope.outputs.run == 'true'
         run: python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt
       - uses: actions/setup-node@v6
-        if: steps.scope.outputs.run == 'true'
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: ui/package-lock.json
       # 浏览器（约 170 MB）按 系统 + Playwright 版本 缓存；命中时 install 只补系统依赖，不再下载。
       - name: Cache Playwright browser
-        if: steps.scope.outputs.run == 'true'
         uses: actions/cache@v5
         with:
           path: ~/.cache/ms-playwright
@@ -234,35 +258,32 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-
       - name: Install UI dependencies and Playwright
-        if: steps.scope.outputs.run == 'true'
         working-directory: ui
         run: |
           npm ci
           npm install --no-save "playwright@$PLAYWRIGHT_VERSION"
           npx playwright install --with-deps chromium
       - name: Fonts (Inter for Latin text, WenQuanYi Zen Hei for Chinese)
-        if: steps.scope.outputs.run == 'true'
         run: |
           sudo apt-get install -y --no-install-recommends fonts-inter fonts-wqy-zenhei
           sudo cp scripts/ui_text_fit_fonts.conf /etc/fonts/conf.d/56-prefer-inter.conf
           fc-cache -f
           fc-match system-ui
       - name: Chinese line breaks between words (real browser)
-        if: steps.scope.outputs.run == 'true' && matrix.name == 'zh'
+        if: matrix.name == 'zh'
         run: node tests/word_wrap.test.mjs
       - name: Check interface text
-        if: steps.scope.outputs.run == 'true'
         env:
           PYTHON: python
         run: node scripts/ui_text_fit_check.mjs --out ui-text-fit-report ${{ matrix.args }}
       # 弹出层「再点收起」+ 动画规范（进出场、减少动效）：只在中文这一份里跑一次（与界面语言无关）。
       - name: Check popups close on second click and animate
-        if: steps.scope.outputs.run == 'true' && matrix.name == 'zh'
+        if: matrix.name == 'zh'
         env:
           PYTHON: python
         run: node scripts/ui_popup_toggle_check.mjs --out ui-text-fit-report/popup-toggle
       - name: Upload report
-        if: always() && steps.scope.outputs.run == 'true'
+        if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
           name: ui-text-fit-report-${{ matrix.name }}
@@ -382,14 +403,127 @@ jobs:
           TRANSLATOR_APP_DATA_DIR: ${{ runner.temp }}/translator-socks
         run: python scripts/socks_proxy_smoke.py
 
+  # 按改动文件决定的检查组：各自的工作流文件不变（也能手动触发），这里按 changes 的结论调用。
+  # 快的在 PR 上跑（图标要把 Mac 上编译的 Assets.car 提交回分支，必须在 PR 上），慢的只在合并队列里跑。
+  app-icon:
+    name: App icon
+    needs: changes
+    if: needs.changes.outputs.app-icon == 'true'
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/app-icon.yml
+
+  dependency-audit:
+    name: Dependency audit
+    needs: changes
+    if: needs.changes.outputs.dependency-audit == 'true'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/dependency-audit.yml
+
+  oda-focus-probe:
+    name: ODA focus
+    needs: changes
+    if: needs.changes.outputs.oda-focus-probe == 'true'
+    uses: ./.github/workflows/oda-focus-probe.yml
+
+  windows-exit-probe:
+    name: Windows exit
+    needs: changes
+    if: needs.changes.outputs.windows-exit-probe == 'true'
+    uses: ./.github/workflows/windows-exit-probe.yml
+
+  windows-tests:
+    name: Windows full tests
+    needs: changes
+    if: needs.changes.outputs.windows-tests == 'true'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/windows-tests.yml
+
+  # 「已通过」标记：某组真的跑了并且全过，才留下这条检查记录；scripts/ci_scope.py 找它判断能不能跳过。
+  # 名字固定为「Ran and passed: <组名>」，改名要同时改 ci_scope.py 的 MARKER_PREFIX。
+  passed-app-icon:
+    name: "Ran and passed: app-icon"
+    needs: [changes, app-icon]
+    if: needs.changes.outputs.app-icon == 'true' && needs.app-icon.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "app-icon 跑过且全部通过。"
+
+  passed-dependency-audit:
+    name: "Ran and passed: dependency-audit"
+    needs: [changes, dependency-audit]
+    if: needs.changes.outputs.dependency-audit == 'true' && needs.dependency-audit.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "dependency-audit 跑过且全部通过。"
+
+  passed-oda-focus-probe:
+    name: "Ran and passed: oda-focus-probe"
+    needs: [changes, oda-focus-probe]
+    if: needs.changes.outputs.oda-focus-probe == 'true' && needs.oda-focus-probe.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "oda-focus-probe 跑过且全部通过。"
+
+  passed-ui-text-fit:
+    name: "Ran and passed: ui-text-fit"
+    needs: [changes, ui-text-fit]
+    if: needs.changes.outputs.ui-text-fit == 'true' && needs.ui-text-fit.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "ui-text-fit 跑过且全部通过。"
+
+  passed-windows-exit-probe:
+    name: "Ran and passed: windows-exit-probe"
+    needs: [changes, windows-exit-probe]
+    if: needs.changes.outputs.windows-exit-probe == 'true' && needs.windows-exit-probe.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "windows-exit-probe 跑过且全部通过。"
+
+  passed-windows-tests:
+    name: "Ran and passed: windows-tests"
+    needs: [changes, windows-tests]
+    if: needs.changes.outputs.windows-tests == 'true' && needs.windows-tests.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "windows-tests 跑过且全部通过。"
+
+  # Mac 检查汇总：总是出结果（没改到 Mac 相关文件、或之前已通过时也是绿的），不会让队列卡住。
+  mac-checks-passed:
+    name: Mac checks passed
+    if: always()
+    needs: [changes, app-icon, oda-focus-probe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mac checks succeeded, were not needed, or already passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")' > /dev/null
+
   # 汇总检查：规则（ruleset）和合并队列只要求这一项，以后增减上面的检查不用改规则。
   # 必须 if: always()：前面失败时它若被跳过，跳过会被当成通过。
-  # 被条件跳过的作业（fork PR 的真模型、没改界面的 UI 文字检查）算通过；失败或取消算不通过。
+  # 被条件跳过的作业（fork PR 的真模型、没改到相关文件或已通过的检查组）算通过；失败或取消算不通过。
+  # changes 自己必须成功：它失败时下游全被跳过，跳过不能当成通过。
   # 手动触发才跑的 Mac/安装检查不在这里，它们不挡合并。
   ci-passed:
     name: CI passed
     if: always()
-    needs: [python, live-model, windows-filenames, ui, ui-text-fit]
+    needs: [changes, python, live-model, windows-filenames, ui, ui-text-fit, app-icon, dependency-audit, oda-focus-probe, windows-exit-probe, windows-tests, mac-checks-passed]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -398,4 +532,4 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null
+          echo "$NEEDS" | jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")' > /dev/null

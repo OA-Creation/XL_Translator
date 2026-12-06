@@ -1,0 +1,8 @@
+# 关软件时子程序一起退出（真 Windows，含 Rust 编译，只在合并队列里跑）
+api/launcher.py
+api/task_manager.py
+api/routes/maintenance.py
+src-tauri/src/main.rs
+scripts/windows_exit_probe.py
+.github/workflows/windows-exit-probe.yml
+.github/ci-paths/windows-exit-probe.txt

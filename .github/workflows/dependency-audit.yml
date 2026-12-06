@@ -4,18 +4,15 @@ name: Dependency audit
 # （ui/package-lock.json）有没有新公开的漏洞。发现了就开 / 更新 issue「依赖有已公开漏洞」，
 # 修法：把有漏洞的包升到能修掉的最小版本，跑完整测试，再打一次不签名测试包冒烟
 # （AGENTS.md §2：依赖锁文件单独验，不进批测）。
-# 改了这个工作流或两份锁文件的 PR 也跑一次，确认升级后已经干净。
+# 改了这个工作流或两份锁文件的 PR 也跑一次（pr-checks.yml 调用，路径清单 .github/ci-paths/dependency-audit.txt），
+# 确认升级后已经干净；结果算进必过的「CI passed」。
 
 on:
   schedule:
     # 每周一 03:41 UTC。
     - cron: "41 3 * * 1"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/dependency-audit.yml
-      - constraints-release-py311.txt
-      - ui/package-lock.json
+  workflow_call:
 
 permissions:
   contents: read

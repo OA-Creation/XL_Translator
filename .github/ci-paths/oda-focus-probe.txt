@@ -1,0 +1,5 @@
+# 转换图纸时 ODA 不抢前台（真 Mac + 真 Windows，从官网下载，只在合并队列里跑）
+core/cad_translation.py
+scripts/oda_focus_probe.py
+.github/workflows/oda-focus-probe.yml
+.github/ci-paths/oda-focus-probe.txt

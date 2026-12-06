@@ -5,7 +5,8 @@
 # (maple, 2026-12-04). Lantern announces changes to the shared Mac rules;
 # copy them over only then. Differences from Lantern's copy: it reads the
 # health probe of this repository (mac-health.yml here), and the default
-# label is xl-translator-mac.
+# label is xl-translator-mac, and it also goes to GitHub when one of our jobs
+# has waited over 10 minutes for the Mac (QUEUE_MAX, 2026-12-06).
 #
 #   jobs:
 #     mac-route:
@@ -24,6 +25,21 @@
 #   download from GitHub at a usable speed) passed, and no more than an hour
 #   ago. On 2026-12-04 the Mac's link to GitHub dropped to about 10 KB/s for
 #   an hour and every job sent to it failed in "Set up job".
+# - (this repository only, 2026-12-06) none of this repository's jobs for the
+#   same lane has been waiting in the queue for more than QUEUE_MAX seconds.
+#   A job's timeout-minutes does not bound its wait for a runner (GitHub
+#   cancels a queued job only after 24 hours), and GitHub has no "fall back to
+#   hosted when the self-hosted runner is busy" switch; the common answer
+#   (runner-fallback-action) asks the runners API, which needs an admin token.
+#   Our own queued jobs show the same thing with the workflow token: if one has
+#   waited that long, the lane is busy, asleep or offline, so this job goes to
+#   GitHub's Mac. A job already waiting on the Mac is not moved; a re-run of it
+#   picks again.
+# - (this repository only, 2026-12-06) none of this repository's jobs on that
+#   lane failed in "Set up job" within the last hour (a circuit breaker). On
+#   2026-12-06 the probe passed while every job on the Mac died there with
+#   "Failed to resolve action download info" / no DNS for
+#   launch.actions.githubusercontent.com / "lost communication".
 # With no probe on record at all, or GitHub's API unreachable, `want` decides.
 # See AGENTS.md, "maple's Mac as a runner".
 name: Mac route
@@ -62,6 +78,7 @@ jobs:
           FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           GH_TOKEN: ${{ github.token }}
           MAX_AGE: 3600
+          QUEUE_MAX: 600
         run: |
           hosted='"macos-latest"'
           self="[\"self-hosted\",\"macOS\",\"ARM64\",\"$LABEL\"]"
@@ -85,4 +102,31 @@ jobs:
           age=$(($(date +%s) - $(date -d "$at" +%s)))
           [ "$conclusion" = success ] || pick "$hosted" "GitHub's Mac: the Mac's last health probe ($at) ended '$conclusion'."
           [ "$age" -le "$MAX_AGE" ] || pick "$hosted" "GitHub's Mac: the Mac's last good health probe is $((age / 60)) min old (busy, asleep or offline)."
-          pick "$self" "maple's Mac: health probe passed $((age / 60)) min ago."
+          # Our own jobs for this lane that have waited too long for a runner.
+          now=$(date +%s); stuck=0
+          for status in queued in_progress; do
+            rurl="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs?status=$status&per_page=30"
+            for run in $(curl -sS -m 20 -H "Authorization: Bearer $GH_TOKEN" "$rurl" 2>/dev/null | jq -r '.workflow_runs[]?.id' 2>/dev/null); do
+              [ "$run" = "$GITHUB_RUN_ID" ] && continue
+              n=$(curl -sS -m 20 -H "Authorization: Bearer $GH_TOKEN" \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" 2>/dev/null |
+                jq --arg l "$LABEL" --argjson now "$now" --argjson max "$QUEUE_MAX" \
+                  '[.jobs[]? | select(.status == "queued" and (.labels | index($l)) and ($now - (.created_at | fromdateiso8601)) > $max)] | length' 2>/dev/null) || n=0
+              stuck=$((stuck + ${n:-0}))
+            done
+          done
+          # Our jobs on this lane that died while the runner was setting up, within the hour.
+          broken=$(curl -sS -m 20 -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs?status=completed&per_page=20" 2>/dev/null |
+            jq -r --argjson now "$now" '.workflow_runs[]? | select(($now - (.updated_at | fromdateiso8601)) < 3600) | .id' 2>/dev/null |
+            while read -r run; do
+              curl -sS -m 20 -H "Authorization: Bearer $GH_TOKEN" \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" 2>/dev/null |
+                jq --arg l "$LABEL" --argjson now "$now" \
+                  '[.jobs[]? | select((.labels | index($l)) and .conclusion == "failure" and .completed_at != null
+                     and ($now - (.completed_at | fromdateiso8601)) < 3600
+                     and ((.steps | length) == 0 or (.steps[0].name == "Set up job" and .steps[0].conclusion == "failure")))] | length' 2>/dev/null || echo 0
+            done | awk '{ n += $1 } END { print n + 0 }')
+          [ "${broken:-0}" -eq 0 ] || pick "$hosted" "GitHub's Mac: $broken of this repository's jobs on $LABEL failed while setting up in the last hour (the Mac's network to GitHub is broken)."
+          [ "$stuck" -eq 0 ] || pick "$hosted" "GitHub's Mac: $stuck of this repository's jobs for $LABEL have waited over $((QUEUE_MAX / 60)) min for the Mac."
+          pick "$self" "maple's Mac: health probe passed $((age / 60)) min ago, nothing of ours stuck in its queue."

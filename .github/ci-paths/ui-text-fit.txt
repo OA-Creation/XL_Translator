@@ -1,0 +1,11 @@
+# 界面文字放不下 + 弹出层检查（慢，约 8 分钟，只在合并队列里跑）
+ui/**
+api/**
+settings.py
+config.py
+requirements*
+constraints-*
+scripts/ui_text_fit*
+scripts/ui_popup_toggle*
+.github/ci-paths/ui-text-fit.txt
+.github/workflows/pr-checks.yml
