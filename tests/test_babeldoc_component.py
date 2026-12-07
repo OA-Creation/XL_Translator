@@ -731,6 +731,26 @@ def test_an_overline_left_behind_by_the_reflow_fails(tmp_path):
     assert REASON_RULES not in _check_ruled(tmp_path, source, kept).reasons
 
 
+def test_an_underline_under_a_date_line_is_not_a_formula_rule(tmp_path):
+    # 报价单（12-07）：「Fès le, 06 décembre 2026」下面分段画的下划线被当成公式横线，三种方式都没过检查
+    from core.pdf_babeldoc_check import REASON_RULES
+
+    underline = [(60.0, 101.6, 95.0, 101.6), (100.0, 101.6, 125.0, 101.6)]
+    source = ([(60, 100, "Fès le,"), (100, 100, "Mardi")], underline)
+    translated = ([(60, 100, "菲斯，"), (100, 100, "星期二")], underline)
+    assert REASON_RULES not in _check_ruled(tmp_path, source, translated).reasons
+
+
+def test_a_fraction_bar_is_still_a_formula_rule(tmp_path):
+    # 分数线下面贴着分母，不算下划线：分子分母挪走、线留在原处照旧报错开
+    from core.pdf_babeldoc_check import REASON_RULES
+
+    bar = (100.0, 101.6, 118.0, 101.6)
+    source = ([(60, 100, "ratio"), (100, 100, "xy"), (100, 112, "2z"), (130, 100, "is small")], [bar])
+    moved = ([(60, 100, "比值很小"), (200, 100, "xy / 2z")], [bar])
+    assert REASON_RULES in _check_ruled(tmp_path, source, moved).reasons
+
+
 def test_the_end_of_proof_box_is_not_a_formula_rule(tmp_path):
     # 证明结束的小方框（□）四条边留在原处是对的，不算横线错开
     from core.pdf_babeldoc_check import REASON_RULES
@@ -1342,3 +1362,23 @@ def test_formula_lines_pictured_from_the_source_are_not_counted_as_lost(tmp_path
     assert REASON_NUMBERS in lost.reasons and REASON_SUBSCRIPTS in lost.reasons, lost
     pictured = check_pages(src, out, [1], target_lang="zh", pictured={1: [(45.0, 112.0, x + 5, 135.0)]})[1]
     assert pictured.ok, pictured
+
+
+def test_an_underline_is_not_removed_as_a_stray_rule():
+    # 用了问题最少的那份、又因别的公式横线去孤立横线时，日期下面的下划线不能跟着删
+    import fitz
+
+    from core.pdf_babeldoc_geometry import stray_rules
+
+    def page_with(text):
+        doc = fitz.open()
+        page = doc.new_page(width=595, height=842)
+        page.insert_text((60, 100), text, fontsize=10, fontname="china-s" if text[0] >= "一" else "helv")
+        page.draw_line((60, 101.6), (95, 101.6), width=0.4)
+        return doc, page
+
+    source_doc, source = page_with("Fès le,")
+    output_doc, output = page_with("菲")
+    assert stray_rules(source, output) == []
+    source_doc.close()
+    output_doc.close()

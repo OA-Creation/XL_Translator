@@ -204,6 +204,7 @@ from core.pdf_screenshot import PdfScreenshotPagesMixin
 from core.pdf_page_text_list import PdfPageTextListMixin
 from core.pdf_page_actions import PdfPageActionsMixin
 from core.pdf_task_report import (  # noqa: F401
+    record_review_reasons,
     _record_is_fully_skipped_oversize,
     _record_translated_nothing,
     fully_skipped_oversize_message,
@@ -1026,27 +1027,7 @@ def _inplace_nothing_written_message(
 
 
 def _record_needs_review(record: PdfFileRecord) -> bool:
-    return bool(
-        record.placeholder_page_count
-        or record.emergency_ratio_normalized_count
-        or record.review_failed_page_count
-        or record.quality_flagged_page_count
-        or _record_is_fully_skipped_oversize(record)
-        or _record_translated_nothing(record)
-        # 原位替换没成功（出错、自检不过、中途停止）的页，输出里是原页，要提醒复核。
-        or any(page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}
-               for page in record.pages)
-        # 原位替换的页里有接口放弃、没拿到译文的文字（与 CAD「未获得译文」一样要复核）。
-        or any(page.inplace_untranslated for page in record.pages)
-        # 空间不足仍写入译文的处数也必须提示复核。
-        or any(page.inplace_overflow for page in record.pages)
-        # 要整页图像翻译、但没有设置图像模型而保留原样的页
-        or any(page.kept_reason for page in record.pages)
-        # 转 Word 翻译后 Word 流程报出的待复核处
-        or record.word_issue_count
-        # 首选方式用不了、改用了保底方式的页
-        or any(page.route_note for page in record.pages)
-    )
+    return bool(record_review_reasons(record))
 
 
 def _with_stop(translate, should_stop):

@@ -198,11 +198,13 @@ def test_a_rule_left_behind_is_removed_and_nothing_else(tmp_path):
     assert _remove_stray_rules(source, 1, output) == 0
 
 
-def test_no_copy_to_compare_means_no_check(tmp_path):
+def test_a_page_not_rerouted_without_copies_is_not_checked(tmp_path):
+    # 不是换过来的原位替换页（没有 route_note、也没有另存的两份）：和以前一样不查
     runner, prepared, _record, page, check, checked = _setup(tmp_path, [REASON_TINY], reflow=None, word=None)
+    page.route_note = ""
     with patch("core.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
-    assert checked == [] and page.route_note == NOTE
+    assert checked == [] and not page.route_review
 
 
 class _Pages(PdfBabelDocPagesMixin):
@@ -281,3 +283,47 @@ def test_the_kept_reflow_copy_remembers_whether_list_items_were_squeezed(tmp_pat
     pages._keep_checked_pages("n", "k", [1], {1: verdict}, tmp_path / "out" / "mono.pdf", tmp_path / "pages",
                               _extract)
     assert pages._babeldoc_pages[("k", 1)]["candidate"]["joined_list"] is True
+
+
+def test_issue_pages_finds_the_page_of_each_word_issue(tmp_path):
+    import fitz
+
+    from core.pdf_word_segments import _issue_pages
+
+    doc = fitz.open()
+    for text in ("Fes le, 06 decembre 2026 Monsieur le Directeur", "Prix Unitaire H.T en Dhs total general"):
+        doc.new_page().insert_text((60, 100), text, fontsize=10)
+    path = tmp_path / "seg.pdf"
+    doc.save(path)
+    issues = [{"snippet": "Prix Unitaire H.T en Dhs"}, {"snippet": "Fes le, 06 decem……Monsieur le Directeur"},
+              {"snippet": "nowhere at all"}, {}]
+    assert _issue_pages(path, issues) == [2, 1, None, None]
+
+
+def test_fallback_in_place_without_other_copies_is_checked_too(tmp_path):
+    # maple 12-07：换了方式、新方式过了检查才不算复核。没有另存的段落重排、Word 可比时，改用的原位替换也查
+    from core.pdf_task_report import record_review_reasons
+
+    runner, prepared, record, page, check, checked = _setup(tmp_path, [], reflow=None, word=None)
+    with patch("core.pdf_babeldoc_check.check_pages", check):
+        runner._pick_least_bad_pages([prepared])
+    assert checked == [("inplace.pdf", [1], {1: 1}, True)]
+    assert not page.route_review and page.route_note == NOTE and record_review_reasons(record) == []
+
+    runner, prepared, record, page, check, _checked = _setup(tmp_path, [REASON_TINY], reflow=None, word=None)
+    with patch("core.pdf_babeldoc_check.check_pages", check):
+        runner._pick_least_bad_pages([prepared])
+    assert page.route_review and page.inplace_requested
+    assert page.route_note.endswith("；改用的原位替换也没通过检查（字缩得太小）"), page.route_note
+    assert record_review_reasons(record) == [f"第 1 页：{page.route_note}"]
+
+
+def test_a_check_that_errors_leaves_the_rerouted_page_for_review(tmp_path):
+    runner, prepared, _record, page, _check, _checked = _setup(tmp_path, [], reflow=[REASON_TINY], word=None)
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    with patch("core.pdf_babeldoc_check.check_pages", broken):
+        runner._pick_least_bad_pages([prepared])
+    assert page.route_review and page.inplace_requested and page.route_note == NOTE

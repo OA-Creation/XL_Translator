@@ -116,9 +116,11 @@ class PdfRoutePickMixin:
             key = str(prepared.item.path)
             # 页面循环可能再走一轮（原位替换失败的页重新排队），查过的页不再查
             picked: set[tuple[str, int]] = self.__dict__.setdefault("_picked_fallback_pages", set())
+            # 改用原位替换的页都查（没有另存的那两份可比时也查：查过了才不算需复核，maple 12-07）
             pages = [page for page in record.pages
                      if page.inplace_requested and page.inplace_status == "done" and page.inplace_pdf_path
-                     and (key, page.page_number) not in picked and self._fallback_candidates(key, page.page_number)]
+                     and (key, page.page_number) not in picked
+                     and (page.route_note or self._fallback_candidates(key, page.page_number))]
             if not pages:
                 continue
             picked.update((key, page.page_number) for page in pages)
@@ -128,12 +130,23 @@ class PdfRoutePickMixin:
                                                str(self._settings.pdf.target_lang or "zh"))
             except Exception:  # noqa: BLE001 - in-place pages stay as they are (logger.exception keeps the traceback)
                 logger.exception("[PDF] 原位替换的逐页检查出错")
-                continue
+                verdicts = {}
             for page in pages:
                 verdict = verdicts.get(page.page_number)
-                if verdict is None or verdict.ok:
+                if verdict is None:
+                    # 没查成：换了方式又不知道新方式行不行，照旧要复核
+                    page.route_review = bool(page.route_note)
+                    continue
+                if verdict.ok:
                     continue
                 candidates = self._fallback_candidates(key, page.page_number)
+                if not candidates:
+                    page.route_review = True
+                    page.route_note = (f"{page.route_note.removesuffix('，改用原位替换')}；改用的原位替换也没通过检查"
+                                       f"（{'、'.join(verdict.reasons)}）")
+                    logger.info(f"[PDF] [{record.name}] 第 {page.page_number} 页改用的原位替换没通过检查："
+                                + "; ".join(verdict.details))
+                    continue
                 options = {route: list(entry["reasons"]) for route, entry in candidates.items()}
                 options[ROUTE_INPLACE] = list(verdict.reasons)
                 joined = {route for route, entry in candidates.items() if entry.get("joined_list")}
@@ -144,6 +157,7 @@ class PdfRoutePickMixin:
                             + "；".join(f"{ROUTE_NAMES[route]} {problem_cost(reasons)} 分（{'、'.join(reasons)}）"
                                        for route, reasons in options.items())
                             + f"；用{ROUTE_NAMES[choice]}。原位替换：{'; '.join(verdict.details)}")
+                page.route_review = True
                 note = (f"{page.route_note.removesuffix('，改用原位替换')}；原位替换也没通过检查"
                         f"（{'、'.join(verdict.reasons)}）")
                 if REASON_RULES in options[choice] and choice != ROUTE_WORD:
@@ -191,7 +205,9 @@ class PdfRoutePickMixin:
         record.word_segments.append({"segment": index, "first_page": page.page_number,
                                      "last_page": page.page_number, "docx_path": str(entry.get("docx_path", "")),
                                      "pdf_path": str(entry["pdf_path"]), "status": "done", "message": "",
-                                     "issue_count": 0, "engine": str(entry.get("engine", "")), "answered": True})
+                                     "issue_count": int(entry.get("issue_count", 0) or 0),
+                                     "engine": str(entry.get("engine", "")), "answered": True})
+        record.word_issue_count += int(entry.get("issue_count", 0) or 0)
         page.word_requested = True
         page.word_status = "done"
         page.word_segment = index

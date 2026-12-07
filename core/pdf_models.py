@@ -272,6 +272,9 @@ class PdfPageRecord:
     # 按页自动选择：首选方式在这一页用不了、改用保底方式时写原因（如「转成 Word 失败，
     # 改用整页图像翻译」）。保留原样的另写在 kept_reason。
     route_note: str = ""
+    # 换了方式、新方式没通过检查（几种都没过、用了问题最少的那一份）或没查成（core/pdf_route_pick.py）：这才要
+    # 复核。换了方式、新方式通过了检查的页只在报告里写 route_note，不算复核（maple 12-07）。
+    route_review: bool = False
     review_enabled: bool = False
     review_status: str = "skipped"
     # 这一页真正送审的轮数（每送审一次 +1），与生成/质检共用的 attempts 无关。

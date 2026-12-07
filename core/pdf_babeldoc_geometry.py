@@ -5,8 +5,9 @@ BabelDOC 只重排文字，原页上画的线（上划线、分数线、表格�
 飘到行尾，第 84 页 q/p 整个没了，横线还留在原处；第 5 页两列的小表（Server 1 | Task 1）排成
 了一段，字横穿中间那条竖线。数字、列表这些检查都看不出来，这里按线来看：
 
-- 公式横线：原文里压在字上方或下方的短横线（上划线、分数线、下划线），原来贴着哪些字，译文里
-  同一个位置还得贴着其中的字；一处也没贴上就算错开。证明结束的小方框（□）四条边不算。
+- 公式横线：原文里压在字上方或下方的短横线（上划线、分数线），原来贴着哪些字，译文里
+  同一个位置还得贴着其中的字；一处也没贴上就算错开。证明结束的小方框（□）四条边不算，
+  一行字下面的下划线（_is_underline）也不算。
 - 表格竖线：原文两边都有字的竖线（表格的列线），原来不穿过字；译文里有字横穿它，多出 3 处以上
   就算压线。框的左右边（只有一边有字）不算。
 - 别的文字：译文里出现了原文这一页和目标语言都不用的文字（讲义第 7、60 页「Convince yourself」
@@ -126,13 +127,51 @@ def _touching(rule, glyphs) -> tuple[set[str], set[str]]:
     return over, under
 
 
+#: 下划线在字框里的位置：从字顶往下算，过了字高的这么多（基线附近或更低）才像下划线；上划线在字顶，分数线在两行字中间。
+_UNDERLINE_LOW = 0.72
+#: 线上方那一行字至少盖住线长的这么多，才算「宽度≈这一行」的下划线。
+_UNDERLINE_COVER = 0.6
+
+
+def _is_underline(rule, glyphs) -> bool:
+    """贴在一行字下方、长短和这行字差不多的线（日期、签名栏、强调的下划线），不是公式横线。
+
+    报价单（12-07）抬头「Fès le, 06 décembre 2026」下的线被当成公式横线：译成「菲斯，2026年12月6日」后
+    原来的字当然不在了，报「横线错开」，三种方式都没过。下划线跟着整行字走，字换了线还在原处是对的。
+    和公式横线分开看三样：线在字的下半截（上划线 Ā 在字顶）；线下面没有紧贴的字（分数线下面是分母）；
+    上方的字连起来盖住大半条线、至少两个字（单个字母下的短线可能是记号，照旧按公式横线查）。"""
+    x0, y0, x1, y1 = rule
+    width = max(x1 - x0, 0.1)
+    covered: list[tuple[float, float]] = []
+    for (gx0, gy0, gx1, gy1), _text in glyphs:
+        if gx1 <= x0 + 0.5 or gx0 >= x1 - 0.5:
+            continue
+        if y1 <= gy0 < y1 + _RULE_GAP_BELOW:
+            return False  # 线下面紧贴着字：分母
+        height = max(gy1 - gy0, 0.1)
+        if gy0 < y0 <= gy1 + _RULE_GAP_ABOVE:
+            if (y0 - gy0) / height < _UNDERLINE_LOW:
+                return False  # 线穿过字的上半截：上划线、删除线
+            covered.append((max(gx0, x0), min(gx1, x1)))
+    if len(covered) < 2:
+        return False
+    covered.sort()
+    total, end = 0.0, x0
+    for left, right in covered:
+        if right > end:
+            total += right - max(left, end)
+            end = right
+    return total / width >= _UNDERLINE_COVER
+
+
 def misplaced_rules(source_page, output_page) -> list[str]:
     """原文贴着字的短横线，译文里同一处已经不贴着原来那些字：返回这些横线原来贴着的字。
 
     上下分开看：分数线上面是分子、下面是分母，两边都得还贴着原来的字。讲义第 84 页 q/p 排成了并排
     的「q p」，分数线还在原处，上方碰巧是另一句「p|q」里的 p，只看「贴着哪些字」就放过了。"""
     source_glyphs = _glyphs(source_page)
-    rules = [(rule, _touching(rule, source_glyphs)) for rule in _short_rules(source_page)]
+    rules = [(rule, _touching(rule, source_glyphs)) for rule in _short_rules(source_page)
+             if not _is_underline(rule, source_glyphs)]
     rules = [(rule, sides) for rule, sides in rules if sides[0] or sides[1]]
     if not rules:
         return []
@@ -182,6 +221,8 @@ def stray_rules(source_page, output_page) -> list[tuple[float, float, float, flo
     drawn = _short_rules(output_page)
     stray = []
     for rule in _short_rules(source_page):
+        if _is_underline(rule, source_glyphs):
+            continue  # 下划线跟着这行字的位置走，字换了线留在原处是对的，不删
         if not any(_touching(rule, source_glyphs)) or any(_touching(rule, output_glyphs)):
             continue
         if any(all(abs(a - b) < 0.5 for a, b in zip(rule, other)) for other in drawn):
