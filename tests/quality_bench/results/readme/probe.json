@@ -1,0 +1,100 @@
+{
+ "space": {
+  "ok": true,
+  "error": "",
+  "answers": [
+   "<style id='1'>法国环境与能源管理署（ADEME）：</style><style id='3'>www.youtube.com/watch?v</style>{v5}<style id='6'>MOELYi5-G7Y www.ademe.fr www.supertaqa.ma</style>"
+  ],
+  "spans": [
+   "www.mem.gov.ma",
+   "www.amee.ma",
+   "www.environnement.gov.ma",
+   "www.youtube.com/watch?v=",
+   "MOELYi5-G7Ywww.ademe.frwww.supertaqa.ma"
+  ]
+ },
+ "newline": {
+  "ok": true,
+  "error": "",
+  "answers": [
+   "<style id='1'>法国环境与能源管理署（ADEME）：</style><style id='3'>www.youtube.com/watch?v</style>{v5}<style id='6'>MOELYi5-G7Y\nwww.ademe.fr\nwww.supertaqa.ma</style>"
+  ],
+  "spans": [
+   "www.mem.gov.ma",
+   "www.amee.ma",
+   "www.environnement.gov.ma",
+   "www.youtube.com/watch?v=",
+   "MOELYi5‑G7Ywww.ademe.frwww.supertaqa.ma"
+  ]
+ },
+ "ideo": {
+  "ok": true,
+  "error": "",
+  "answers": [
+   "<style id='1'>法国环境与能源管理署（ADEME）：</style><style id='3'>www.youtube.com/watch?v</style>{v5}<style id='6'>MOELYi5-G7Y　www.ademe.fr　www.supertaqa.ma</style>"
+  ],
+  "spans": [
+   "www.mem.gov.ma",
+   "www.amee.ma",
+   "www.environnement.gov.ma",
+   "www.youtube.com/watch?v=",
+   "MOELYi5‑G7Y　www.ademe.fr　www.supertaqa.ma"
+  ]
+ },
+ "nbsp": {
+  "ok": true,
+  "error": "",
+  "answers": [
+   "<style id='1'>法国环境与能源管理署（ADEME）：</style><style id='3'>www.youtube.com/watch?v</style>{v5}<style id='6'>MOELYi5-G7Y www.ademe.fr www.supertaqa.ma</style>"
+  ],
+  "spans": [
+   "www.mem.gov.ma",
+   "www.amee.ma",
+   "www.environnement.gov.ma",
+   "www.youtube.com/watch?v=",
+   "MOELYi5‑G7Y www.ademe.fr www.supertaqa.ma"
+  ]
+ },
+ "two": {
+  "ok": true,
+  "error": "",
+  "answers": [
+   "<style id='1'>法国环境与能源管理署（ADEME）：</style><style id='3'>www.youtube.com/watch?v</style>{v5}<style id='6'>MOELYi5-G7Y  www.ademe.fr  www.supertaqa.ma</style>"
+  ],
+  "spans": [
+   "www.mem.gov.ma",
+   "www.amee.ma",
+   "www.environnement.gov.ma",
+   "www.youtube.com/watch?v=",
+   "MOELYi5-G7Ywww.ademe.frwww.supertaqa.ma"
+  ]
+ },
+ "zh_dun": {
+  "ok": true,
+  "error": "",
+  "answers": [
+   "<style id='1'>法国环境与能源管理署（ADEME）：</style><style id='3'>www.youtube.com/watch?v</style>{v5}<style id='6'>MOELYi5-G7Y、www.ademe.fr、www.supertaqa.ma</style>"
+  ],
+  "spans": [
+   "www.mem.gov.ma",
+   "www.amee.ma",
+   "www.environnement.gov.ma",
+   "www.youtube.com/watch?v=",
+   "MOELYi5‑G7Y、www.ademe.fr、www.supertaqa.ma"
+  ]
+ },
+ "semicolon": {
+  "ok": true,
+  "error": "",
+  "answers": [
+   "<style id='1'>法国环境与能源管理署（ADEME）：</style><style id='3'>www.youtube.com/watch?v</style>{v5}<style id='6'>MOELYi5-G7Y; www.ademe.fr; www.supertaqa.ma</style>"
+  ],
+  "spans": [
+   "www.mem.gov.ma",
+   "www.amee.ma",
+   "www.environnement.gov.ma",
+   "www.youtube.com/watch?v=",
+   "MOELYi5‑G7Y; www.ademe.fr; www.supertaqa.ma"
+  ]
+ }
+}
