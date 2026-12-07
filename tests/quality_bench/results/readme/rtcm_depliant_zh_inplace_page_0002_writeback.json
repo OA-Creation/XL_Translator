@@ -1,0 +1,5568 @@
+{
+  "source": "/tmp/readme-samples-cyaajeam/app-data/logs/process/1796658990633413670-pdf-9b7c98b3985748d0b5756cd65eca8cd8/_pdf_pages/translated_pages/rtcm_depliant/inplace/page_0002/page.pdf",
+  "source_sha256": "d04c2a686b26f133d413980db55817ff9afadafb257d78ee6eb53492e5019cec",
+  "manifest": "/tmp/readme-samples-cyaajeam/app-data/logs/process/1796658990633413670-pdf-9b7c98b3985748d0b5756cd65eca8cd8/_pdf_pages/translated_pages/rtcm_depliant/inplace/page_0002/manifest.json",
+  "output": "/tmp/readme-samples-cyaajeam/app-data/logs/process/1796658990633413670-pdf-9b7c98b3985748d0b5756cd65eca8cd8/_pdf_pages/translated_pages/rtcm_depliant/inplace/page_0002/page_inplace.pdf",
+  "output_sha256": "52b6d0bade4ce87c382d1e944c657448ceede53f3e5bd64b59fb23ecf285ba77",
+  "dpi": 200.0,
+  "metrics": {
+    "rows_total": 116,
+    "candidates": 97,
+    "written": 97,
+    "skipped": 19,
+    "drawings_source": 246,
+    "drawings_output": 246,
+    "images_source": 1,
+    "images_output": 1,
+    "paths_restored": 0,
+    "fit_modes": {
+      "fit": 92,
+      "shrunk": 5
+    },
+    "overflow_written": 0,
+    "font_ratio_median": 1.0,
+    "scale_median": 1.0,
+    "fonts": [
+      "NotoSansCJK-Bold.ttc",
+      "NotoSansCJK-Regular.ttc"
+    ],
+    "column_uniform": {
+      "columns": 0,
+      "rows_lowered": 0,
+      "scales": []
+    }
+  },
+  "page": {
+    "rect": [
+      0.0,
+      0.0,
+      1190.550048828125,
+      841.8900146484375
+    ],
+    "rotation": 0,
+    "images": 1
+  },
+  "written": [
+    {
+      "id": "R0037",
+      "source_text": "RÉALISATION",
+      "translation": "施工实施",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 12.04,
+      "target_fontsize": 12.04,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "施工实施"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2576.3,
+        1102.5,
+        2851.3,
+        1145.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          2646.9,
+          1107.2,
+          2780.7,
+          1140.7
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0002",
+      "source_text": "C'EST QUOI LE RÈGLEMENT THERMIQUE DE CONSTRUCTION AU MAROC ?",
+      "translation": "摩洛哥建筑热工规范是什么？",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 12.04,
+      "target_fontsize": 12.04,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "摩洛哥建筑热工规范是什么？"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        141.7,
+        97.1,
+        743.5,
+        233.3
+      ],
+      "line_boxes": [
+        [
+          141.7,
+          97.1,
+          699.9,
+          140.0
+        ],
+        [
+          141.7,
+          143.8,
+          460.5,
+          186.7
+        ],
+        [
+          141.7,
+          190.4,
+          743.5,
+          233.3
+        ]
+      ],
+      "written_rects_px": [
+        [
+          141.7,
+          101.8,
+          576.5,
+          135.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0003",
+      "source_text": "QUI FAIT",
+      "translation": "由谁负责",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 12.04,
+      "target_fontsize": 12.04,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "由谁负责"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        850.4,
+        97.1,
+        1027.9,
+        140.0
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          850.4,
+          101.8,
+          984.2,
+          135.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0004",
+      "source_text": "COMMENT S'APPLIQUE",
+      "translation": "如何实施",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 12.04,
+      "target_fontsize": 12.04,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "如何实施"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1834.6,
+        97.1,
+        2307.2,
+        140.0
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1834.6,
+          101.8,
+          1968.4,
+          135.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0005",
+      "source_text": "QUOI ?",
+      "translation": "什么？",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 12.04,
+      "target_fontsize": 12.04,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "什么？"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        850.4,
+        143.8,
+        993.4,
+        186.7
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          850.4,
+          148.5,
+          950.7,
+          182.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0006",
+      "source_text": "LE RTCM ?",
+      "translation": "RTCM是什么？",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 12.04,
+      "target_fontsize": 12.04,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "RTCM是什么？"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1834.6,
+        143.8,
+        2046.6,
+        186.7
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1834.6,
+          148.5,
+          2062.6,
+          182.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0033",
+      "source_text": "QUELLES ACTIVITÉS MENER POUR METTRE EN ŒUVRE LE RTCM ET AVEC QUELS OUTILS ?",
+      "translation": "为实施 RTCM 需要开展哪些活动并使用哪些工具？",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 12.04,
+      "target_fontsize": 12.04,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "为实施 RTCM 需要开展哪些活动并使用哪些工具？"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        141.7,
+        1004.6,
+        1971.3,
+        1047.5
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          141.7,
+          1009.3,
+          886.5,
+          1042.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0035",
+      "source_text": "PLANIFICATION",
+      "translation": "计划",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 12.04,
+      "target_fontsize": 12.04,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "计划"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        353.8,
+        1102.5,
+        674.6,
+        1145.3
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          480.8,
+          1107.2,
+          547.6,
+          1140.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0036",
+      "source_text": "CONCEPTION",
+      "translation": "设计",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 12.04,
+      "target_fontsize": 12.04,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "设计"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1423.2,
+        1102.5,
+        1698.3,
+        1145.3
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1527.3,
+          1107.2,
+          1594.2,
+          1140.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0027",
+      "source_text": "L'approche prescriptive consiste à fixer les spécifi- cations techniques limites acceptables au niveau de l'enveloppe du bâtiment.",
+      "translation": "规定法是指规定建筑围护结构可接受的技术限值。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.0,
+      "target_fontsize": 9.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "规定法是指规定建筑围护结构可接受的技术限值。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1811.0,
+        722.8,
+        2456.7,
+        817.5
+      ],
+      "line_boxes": [
+        [
+          1811.0,
+          722.8,
+          2456.7,
+          750.9
+        ],
+        [
+          1811.0,
+          756.7,
+          2456.7,
+          784.2
+        ],
+        [
+          1811.0,
+          790.0,
+          2123.5,
+          817.5
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1811.0,
+          724.3,
+          2361.0,
+          749.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0016",
+      "source_text": "L'approche performancielle consiste à fixer les spécifications techniques minimales en termes de performances thermiques du bâtiment, évaluées à travers les besoins énergétiques annuels du bâtiment.",
+      "translation": "性能法是指规定建筑热性能的最低技术指标，并通过建筑年度能源需求进行评估。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.0,
+      "target_fontsize": 9.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "性能法是指规定建筑热性能的最低技术指标，并通过建筑年度",
+        "能源需求进行评估。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1811.0,
+        556.2,
+        2456.7,
+        717.5
+      ],
+      "line_boxes": [
+        [
+          1811.0,
+          556.2,
+          2456.7,
+          584.2
+        ],
+        [
+          1811.0,
+          590.0,
+          2456.7,
+          617.6
+        ],
+        [
+          1811.0,
+          623.4,
+          2456.7,
+          650.9
+        ],
+        [
+          1811.0,
+          656.7,
+          2456.7,
+          684.2
+        ],
+        [
+          1811.0,
+          690.0,
+          1933.8,
+          717.5
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1811.0,
+          557.7,
+          2486.0,
+          582.7
+        ],
+        [
+          1811.0,
+          591.3,
+          2036.0,
+          616.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0012",
+      "source_text": "Le Règlement Thermique de Construction au Maroc (RTCM) a pour objet de fixer les caractéris- tiques thermiques que doivent respecter les bâ- timents par zone climatique, afin de réduire les besoins en chauffage et climatisation, améliorer le confort thermique, participer à la baisse de la facture énergétique et réduire les émissions de gaz à effet de serre. Il s'applique aux constructions neuves de bâtiments résidentiels et tertiaires à l'exception de l'habitat individuel rural.",
+      "translation": "《摩洛哥建筑热工规范》（RTCM）旨在规定各气候区建筑必须遵守的热工特性，以减少供暖和制冷需求、改善热舒适度、降低能源费用并减少温室气体排放。该规范适用于新建住宅及非住宅建筑，但农村独栋住宅除外。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.0,
+      "target_fontsize": 9.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "《摩洛哥建筑热工规范》（RTCM）旨在规定各气候区建筑必须遵守",
+        "的热工特性，以减少供暖和制冷需求、改善热舒适度、降低能源费",
+        "用并减少温室气体排放。该规范适用于新建住宅及非住宅建筑，但",
+        "农村独栋住宅除外。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        118.1,
+        270.1,
+        748.1,
+        597.6
+      ],
+      "line_boxes": [
+        [
+          118.1,
+          270.1,
+          748.1,
+          297.6
+        ],
+        [
+          118.1,
+          303.4,
+          748.1,
+          331.0
+        ],
+        [
+          118.1,
+          336.8,
+          748.0,
+          364.3
+        ],
+        [
+          118.1,
+          370.1,
+          748.1,
+          397.6
+        ],
+        [
+          118.1,
+          403.4,
+          748.1,
+          430.9
+        ],
+        [
+          118.1,
+          436.7,
+          748.0,
+          464.3
+        ],
+        [
+          118.1,
+          470.1,
+          748.0,
+          497.6
+        ],
+        [
+          118.1,
+          503.4,
+          748.0,
+          530.9
+        ],
+        [
+          118.1,
+          536.7,
+          748.0,
+          564.2
+        ],
+        [
+          118.1,
+          570.0,
+          610.0,
+          597.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          118.1,
+          271.4,
+          860.2,
+          296.4
+        ],
+        [
+          118.1,
+          304.7,
+          843.1,
+          329.7
+        ],
+        [
+          118.1,
+          338.1,
+          843.1,
+          363.0
+        ],
+        [
+          118.1,
+          371.4,
+          343.1,
+          396.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0013",
+      "source_text": "Les spécifications techniques minimales des perfor- mances thermiques reposent sur la zone climatique où se situe le bâtiment, sa typologie (résidentiel, en- seignement, santé, tourisme...) et son taux global de baies vitrées (TGBV). Elles s'expriment de deux ma- nières : une approche globale dite performancielle et une approche simplifiée dite prescriptive.",
+      "translation": "热工性能最低技术要求取决于建筑所在的气候区、建筑类型（住宅、教育、医疗、旅游……）以及窗墙面积比（TGBV）。这些要求通过两种方式表达：称为性能法的整体方法，以及称为规定法的简化方法。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.0,
+      "target_fontsize": 9.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "热工性能最低技术要求取决于建筑所在的气候区、建筑类型（",
+        "住宅、教育、医疗、旅游……）以及窗墙面积比（TGBV）。",
+        "这些要求通过两种方式表达：称为性能法的整体方法，以及称",
+        "为规定法的简化方法。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1811.0,
+        290.1,
+        2456.8,
+        517.6
+      ],
+      "line_boxes": [
+        [
+          1811.0,
+          290.1,
+          2456.7,
+          317.6
+        ],
+        [
+          1811.0,
+          323.4,
+          2456.7,
+          350.9
+        ],
+        [
+          1811.0,
+          356.7,
+          2456.6,
+          384.3
+        ],
+        [
+          1811.0,
+          390.1,
+          2456.7,
+          417.6
+        ],
+        [
+          1811.0,
+          423.4,
+          2456.6,
+          450.9
+        ],
+        [
+          1811.0,
+          456.7,
+          2456.8,
+          484.2
+        ],
+        [
+          1811.0,
+          490.0,
+          2361.6,
+          517.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1811.0,
+          291.4,
+          2486.0,
+          316.4
+        ],
+        [
+          1811.0,
+          324.6,
+          2474.0,
+          349.6
+        ],
+        [
+          1811.0,
+          358.0,
+          2486.0,
+          383.0
+        ],
+        [
+          1811.0,
+          391.4,
+          2061.0,
+          416.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0019",
+      "source_text": "Le RTCM relève du décret n° 2-13-874 du 15 octobre 2015, de la loi 47-09 et de la loi 12.90 relative à l'urbanisme. Il a été élaboré grâce à un travail conjoint entre le Ministère de l‘Énergie, des Mines et de l'Environnement et le Ministère de l'Aménagement du Territoire National, de l'Urbanisme, de l'Habitat et de la Politique de la Ville.",
+      "translation": "RTCM依据第 2-13-874 号法令（2015 年 10 月 15 日）、第 47-09 号法律和关于城市规划的第 12.90 号法律制定。该规范由能源、矿业与环境部和国家领土整治、城市规划、住房与城市政策部共同编制。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.0,
+      "target_fontsize": 9.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "RTCM依据第 2-13-874 号法令（2015 年 10 月 15 日）、第 47-09 号",
+        "法律和关于城市规划的第 12.90 号法律制定。该规范由能源、矿业",
+        "与环境部和国家领土整治、城市规划、住房与城市政策部共同编",
+        "制。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        118.1,
+        636.7,
+        748.1,
+        897.5
+      ],
+      "line_boxes": [
+        [
+          118.1,
+          636.7,
+          748.0,
+          664.2
+        ],
+        [
+          118.1,
+          670.0,
+          748.1,
+          697.6
+        ],
+        [
+          118.1,
+          703.4,
+          748.0,
+          730.9
+        ],
+        [
+          118.1,
+          736.7,
+          748.0,
+          764.2
+        ],
+        [
+          118.1,
+          770.0,
+          748.1,
+          797.5
+        ],
+        [
+          118.1,
+          803.3,
+          748.1,
+          830.9
+        ],
+        [
+          118.1,
+          836.7,
+          748.1,
+          864.2
+        ],
+        [
+          118.1,
+          870.0,
+          175.7,
+          897.5
+        ]
+      ],
+      "written_rects_px": [
+        [
+          118.1,
+          638.0,
+          861.4,
+          663.0
+        ],
+        [
+          118.1,
+          671.3,
+          841.8,
+          696.3
+        ],
+        [
+          118.1,
+          704.6,
+          818.1,
+          729.6
+        ],
+        [
+          118.1,
+          738.0,
+          168.1,
+          763.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0011",
+      "source_text": "Le RTCM repose sur l'optimisation de l'enveloppe du bâtiment pour éviter les déperditions thermiques.",
+      "translation": "RTCM 通过优化建筑围护结构来避免热量损失。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.0,
+      "target_fontsize": 9.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "RTCM 通过优化建筑围护结构来避免热量损失。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1811.0,
+        223.4,
+        2456.7,
+        284.3
+      ],
+      "line_boxes": [
+        [
+          1811.0,
+          223.4,
+          2456.7,
+          251.0
+        ],
+        [
+          1811.0,
+          256.8,
+          2435.3,
+          284.3
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1811.0,
+          224.7,
+          2333.7,
+          249.7
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0001",
+      "source_text": "Zones de déperdition énergétique :",
+      "translation": "能量损失区域：",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.0,
+      "target_fontsize": 9.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "能量损失区域："
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.616,
+        0.616,
+        0.612
+      ],
+      "display_box": [
+        2611.4,
+        96.2,
+        3073.7,
+        123.7
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          2611.4,
+          97.5,
+          2786.4,
+          122.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0032",
+      "source_text": "Pour plus de détails sur les deux approches, se reporter au Règlement thermique de construction au Maroc disponible sur le site de l'Agence Marocaine pour l'Efficacité Énergétique (www.amee.ma).",
+      "translation": "有关这两种方法的更多详情，请参阅《摩洛哥建筑热工规范》，该规范可在摩洛哥能源效率署网站获取（www.amee.ma）。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 9.0,
+      "target_fontsize": 9.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "有关这两种方法的更多详情，请参阅《摩洛哥建筑热工规范》，该规范可在摩洛哥能源效率署网站获取（www.amee.ma）。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1811.0,
+        856.7,
+        3189.1,
+        917.5
+      ],
+      "line_boxes": [
+        [
+          1811.0,
+          856.7,
+          3189.1,
+          884.2
+        ],
+        [
+          1811.0,
+          890.0,
+          2938.0,
+          917.5
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1811.0,
+          858.0,
+          3187.2,
+          883.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0038",
+      "source_text": "1.6. Dossier consultation entreprises",
+      "translation": "1.6. 企业招标文件",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "1.6. 企业招",
+        "标文件"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2068.6,
+        1187.1,
+        2215.8,
+        1264.9
+      ],
+      "line_boxes": [
+        [
+          2078.4,
+          1187.1,
+          2205.9,
+          1211.6
+        ],
+        [
+          2068.6,
+          1213.7,
+          2215.8,
+          1238.2
+        ],
+        [
+          2076.4,
+          1240.4,
+          2208.0,
+          1264.9
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2086.0,
+          1201.6,
+          2198.3,
+          1223.8
+        ],
+        [
+          2108.9,
+          1228.2,
+          2175.5,
+          1250.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0039",
+      "source_text": "1.2. Complé- ments études d'exécution",
+      "translation": "1.2. 施工图设计补充",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "1.2. 施工图设",
+        "计补充"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2527.1,
+        1187.1,
+        2687.9,
+        1264.9
+      ],
+      "line_boxes": [
+        [
+          2538.1,
+          1187.1,
+          2676.9,
+          1211.6
+        ],
+        [
+          2527.1,
+          1213.7,
+          2687.9,
+          1238.2
+        ],
+        [
+          2539.6,
+          1240.4,
+          2675.5,
+          1264.9
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2540.2,
+          1201.6,
+          2674.8,
+          1223.8
+        ],
+        [
+          2574.2,
+          1228.2,
+          2640.8,
+          1250.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0041",
+      "source_text": "1.1. Cadrage du projet",
+      "translation": "1.1. 项目界定",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "1.1. 项目界",
+        "定"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        215.0,
+        1200.4,
+        348.3,
+        1251.6
+      ],
+      "line_boxes": [
+        [
+          215.0,
+          1200.4,
+          348.3,
+          1224.9
+        ],
+        [
+          228.3,
+          1227.1,
+          335.0,
+          1251.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          225.5,
+          1201.5,
+          337.8,
+          1223.8
+        ],
+        [
+          270.5,
+          1228.2,
+          292.8,
+          1250.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0042",
+      "source_text": "1.2. Études préliminaires",
+      "translation": "1.2. 前期研究",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "1.2. 前期研",
+        "究"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        437.7,
+        1200.4,
+        590.7,
+        1251.6
+      ],
+      "line_boxes": [
+        [
+          453.7,
+          1200.4,
+          574.8,
+          1224.9
+        ],
+        [
+          437.7,
+          1227.1,
+          590.7,
+          1251.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          458.1,
+          1201.5,
+          570.4,
+          1223.8
+        ],
+        [
+          503.1,
+          1228.2,
+          525.3,
+          1250.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0044",
+      "source_text": "1.1. Sélection",
+      "translation": "1.1. 选择",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "1.1. 选择"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        907.5,
+        1200.4,
+        1051.0,
+        1224.9
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          907.5,
+          1201.5,
+          997.7,
+          1223.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0045",
+      "source_text": "1.2. Avant-projet sommaire",
+      "translation": "1.2. 初步设计方案",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "1.2. 初步设计方案"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1118.7,
+        1200.4,
+        1305.0,
+        1251.6
+      ],
+      "line_boxes": [
+        [
+          1118.7,
+          1200.4,
+          1305.0,
+          1224.9
+        ],
+        [
+          1153.5,
+          1227.1,
+          1270.2,
+          1251.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1122.3,
+          1214.9,
+          1301.4,
+          1237.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0046",
+      "source_text": "1.3. Avant-projet détaillé",
+      "translation": "1.3. 详细设计方案",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "1.3. 详细设计方案"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1351.3,
+        1200.4,
+        1537.5,
+        1251.6
+      ],
+      "line_boxes": [
+        [
+          1351.3,
+          1200.4,
+          1537.5,
+          1224.9
+        ],
+        [
+          1401.0,
+          1227.1,
+          1487.9,
+          1251.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1354.9,
+          1214.9,
+          1533.9,
+          1237.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0047",
+      "source_text": "1.4. Autorisation de construire",
+      "translation": "1.4. 建设许可",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "1.4. 建设许可"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1583.9,
+        1200.4,
+        1770.2,
+        1251.6
+      ],
+      "line_boxes": [
+        [
+          1583.9,
+          1200.4,
+          1770.2,
+          1224.9
+        ],
+        [
+          1599.5,
+          1227.1,
+          1754.5,
+          1251.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1609.8,
+          1214.9,
+          1744.3,
+          1237.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0048",
+      "source_text": "1.5. Études d'exécution",
+      "translation": "1.5. 施工图设计",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "1.5. 施工图",
+        "设计"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1841.7,
+        1200.4,
+        1977.5,
+        1251.6
+      ],
+      "line_boxes": [
+        [
+          1849.2,
+          1200.4,
+          1970.0,
+          1224.9
+        ],
+        [
+          1841.7,
+          1227.1,
+          1977.5,
+          1251.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1853.4,
+          1201.5,
+          1965.8,
+          1223.8
+        ],
+        [
+          1887.4,
+          1228.2,
+          1931.8,
+          1250.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0049",
+      "source_text": "1.1. Passation des marchés",
+      "translation": "1.1. 招标采购",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "1.1. 招标采购"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2300.8,
+        1200.4,
+        2449.0,
+        1251.6
+      ],
+      "line_boxes": [
+        [
+          2300.8,
+          1200.4,
+          2449.0,
+          1224.9
+        ],
+        [
+          2300.8,
+          1227.1,
+          2449.0,
+          1251.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2300.8,
+          1201.5,
+          2435.4,
+          1223.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0050",
+      "source_text": "1.3. Contrôle des travaux",
+      "translation": "1.3. 施工控制",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "1.3. 施工控制"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2770.0,
+        1200.4,
+        2910.1,
+        1251.6
+      ],
+      "line_boxes": [
+        [
+          2770.0,
+          1200.4,
+          2910.1,
+          1224.9
+        ],
+        [
+          2772.5,
+          1227.1,
+          2907.7,
+          1251.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2772.8,
+          1214.9,
+          2907.3,
+          1237.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0051",
+      "source_text": "1.4. Réception des travaux",
+      "translation": "1.4. 工程验收",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "1.4. 工程验收"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2992.0,
+        1200.4,
+        3153.3,
+        1251.6
+      ],
+      "line_boxes": [
+        [
+          2992.0,
+          1200.4,
+          3153.3,
+          1224.9
+        ],
+        [
+          3005.1,
+          1227.1,
+          3140.2,
+          1251.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          3005.4,
+          1214.9,
+          3139.9,
+          1237.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0052",
+      "source_text": "Programmation",
+      "translation": "规划",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "规划"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        654.1,
+        1227.1,
+        839.4,
+        1251.6
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          724.5,
+          1228.2,
+          769.0,
+          1250.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0053",
+      "source_text": "Moe/ Esquisse",
+      "translation": "MOE/方案草图",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 8.0,
+      "target_fontsize": 8.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "MOE/方案草图"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        896.1,
+        1227.1,
+        1062.4,
+        1251.6
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          896.1,
+          1228.2,
+          1043.3,
+          1250.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0074",
+      "source_text": "OUTILS",
+      "translation": "工具",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 6.88,
+      "target_fontsize": 6.88,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "工具"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        462.1,
+        1605.4,
+        546.7,
+        1629.9
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          485.3,
+          1608.1,
+          523.5,
+          1627.2
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0075",
+      "source_text": "OUTILS",
+      "translation": "工具",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 6.88,
+      "target_fontsize": 6.88,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "工具"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1508.6,
+        1605.4,
+        1593.2,
+        1629.9
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1531.8,
+          1608.1,
+          1570.0,
+          1627.2
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0076",
+      "source_text": "OUTILS",
+      "translation": "工具",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 6.88,
+      "target_fontsize": 6.88,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "工具"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2671.5,
+        1605.4,
+        2756.1,
+        1629.9
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          2694.7,
+          1608.1,
+          2732.9,
+          1627.2
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0014",
+      "source_text": "L'architecte (MOE)",
+      "translation": "建筑师（MOE）",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "建筑师（MOE）"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1136.0,
+        294.8,
+        1322.4,
+        316.3
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1136.0,
+          295.8,
+          1276.7,
+          315.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0020",
+      "source_text": "Murs de façade",
+      "translation": "外墙",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "外墙"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        2496.2,
+        683.7,
+        2645.5,
+        705.2
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          2496.2,
+          684.7,
+          2535.1,
+          704.2
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0022",
+      "source_text": "Le Maître d'Ouvrage",
+      "translation": "业主",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "业主"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        931.2,
+        696.6,
+        1037.3,
+        745.8
+      ],
+      "line_boxes": [
+        [
+          936.9,
+          696.6,
+          1031.7,
+          718.1
+        ],
+        [
+          931.2,
+          724.4,
+          1037.3,
+          745.8
+        ]
+      ],
+      "written_rects_px": [
+        [
+          964.9,
+          711.5,
+          1003.7,
+          730.9
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0023",
+      "source_text": "Le bureau d'études techniques - BET (MOE) Il conseille l'architecte dans les choix des matériaux pour atteindre les performances thermiques exigées par le RTCM.",
+      "translation": "技术设计事务所－BET（MOE）为建筑师提供材料选择建议，以达到RTCM要求的热工性能。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "技术设计事务所－BET（MOE）为建筑师提供材",
+        "料选择建议，以达到RTCM要求的热工性能。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1146.8,
+        696.6,
+        1412.3,
+        885.1
+      ],
+      "line_boxes": [
+        [
+          1181.8,
+          696.6,
+          1377.3,
+          718.1
+        ],
+        [
+          1159.6,
+          724.4,
+          1399.4,
+          745.8
+        ],
+        [
+          1146.8,
+          752.6,
+          1412.3,
+          774.0
+        ],
+        [
+          1165.9,
+          780.4,
+          1393.1,
+          801.8
+        ],
+        [
+          1193.4,
+          808.1,
+          1365.6,
+          829.6
+        ],
+        [
+          1151.9,
+          835.9,
+          1407.2,
+          857.3
+        ],
+        [
+          1179.7,
+          863.7,
+          1379.3,
+          885.1
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1037.4,
+          767.2,
+          1448.9,
+          786.7
+        ],
+        [
+          1050.4,
+          795.1,
+          1435.7,
+          814.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0024",
+      "source_text": "Le bureau de contrôle (BCT)",
+      "translation": "建筑控制办公室（BCT）",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "建筑控制办公室（BCT）"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1486.5,
+        696.6,
+        1663.2,
+        745.8
+      ],
+      "line_boxes": [
+        [
+          1523.9,
+          696.6,
+          1625.7,
+          718.1
+        ],
+        [
+          1486.5,
+          724.4,
+          1663.2,
+          745.8
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1468.2,
+          711.5,
+          1681.4,
+          730.9
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0028",
+      "source_text": "Plancher bas",
+      "translation": "底层楼板",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "底层楼板"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        2761.9,
+        750.9,
+        2888.5,
+        772.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          2786.3,
+          751.9,
+          2864.1,
+          771.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0029",
+      "source_text": "C'est le commanditaire du projet.",
+      "translation": "他是项目的委托方。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "他是项目的委托方。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        908.7,
+        752.6,
+        1059.9,
+        829.6
+      ],
+      "line_boxes": [
+        [
+          949.7,
+          752.6,
+          1018.8,
+          774.0
+        ],
+        [
+          908.7,
+          780.4,
+          1059.9,
+          801.8
+        ],
+        [
+          937.5,
+          808.1,
+          1031.0,
+          829.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          859.8,
+          781.4,
+          1034.8,
+          800.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0030",
+      "source_text": "Vérifie le respect de la conformité des plans et/ ou des ouvrages dans les différentes étapes de la réalisation.",
+      "translation": "核查不同施工阶段的图纸和/或工程是否符合要求。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "核查不同施工阶段的图纸和/或工程是否",
+        "符合要求。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1453.1,
+        752.6,
+        1696.5,
+        885.1
+      ],
+      "line_boxes": [
+        [
+          1467.8,
+          752.6,
+          1681.8,
+          774.0
+        ],
+        [
+          1456.8,
+          780.4,
+          1692.8,
+          801.8
+        ],
+        [
+          1453.1,
+          808.1,
+          1696.5,
+          829.6
+        ],
+        [
+          1461.4,
+          835.9,
+          1688.2,
+          857.3
+        ],
+        [
+          1522.5,
+          863.7,
+          1627.0,
+          885.1
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1451.8,
+          795.2,
+          1789.9,
+          814.7
+        ],
+        [
+          1572.2,
+          823.0,
+          1669.4,
+          842.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0034",
+      "source_text": "PHASES",
+      "translation": "阶段",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 6.02,
+      "target_fontsize": 6.02,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "阶段"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        119.4,
+        1081.4,
+        140.9,
+        1163.8
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          121.8,
+          1105.9,
+          138.5,
+          1139.3
+        ]
+      ],
+      "display_rotation": 90,
+      "origin": "native"
+    },
+    {
+      "id": "R0040",
+      "source_text": "ÉTAPES",
+      "translation": "阶段",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 6.02,
+      "target_fontsize": 6.02,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "阶段"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        119.4,
+        1187.6,
+        140.9,
+        1266.3
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          121.8,
+          1232.9,
+          138.5,
+          1266.3
+        ]
+      ],
+      "display_rotation": 90,
+      "origin": "native"
+    },
+    {
+      "id": "R0055",
+      "source_text": "Réaliser une planche de détail de l'isolation de l'enveloppe et des menuiseries extérieures",
+      "translation": "绘制围护结构保温及外部木作的节点详图",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "绘制围护结构保温及外",
+        "部木作的节点详图"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1350.5,
+        1311.1,
+        1519.2,
+        1471.4
+      ],
+      "line_boxes": [
+        [
+          1375.1,
+          1311.1,
+          1494.7,
+          1332.5
+        ],
+        [
+          1350.5,
+          1338.9,
+          1519.2,
+          1360.3
+        ],
+        [
+          1359.1,
+          1366.7,
+          1510.6,
+          1388.1
+        ],
+        [
+          1367.0,
+          1394.5,
+          1502.8,
+          1415.9
+        ],
+        [
+          1355.5,
+          1422.2,
+          1514.3,
+          1443.7
+        ],
+        [
+          1381.1,
+          1450.0,
+          1488.7,
+          1471.4
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1337.7,
+          1367.6,
+          1532.1,
+          1387.1
+        ],
+        [
+          1357.1,
+          1395.4,
+          1512.6,
+          1414.9
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0056",
+      "source_text": "Élaborer un règlement de consultation favorisant les entreprises qui disposent de compétences en efficacité énergétique",
+      "translation": "编制有利于具备能源效率专业能力的企业参与的招标文件",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "编制有利于具备能源效",
+        "率专业能力的企业参与",
+        "的招标文件"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        2060.0,
+        1319.0,
+        2205.5,
+        1562.7
+      ],
+      "line_boxes": [
+        [
+          2075.9,
+          1319.0,
+          2189.5,
+          1340.4
+        ],
+        [
+          2066.2,
+          1346.8,
+          2199.3,
+          1368.2
+        ],
+        [
+          2071.8,
+          1374.5,
+          2193.6,
+          1396.0
+        ],
+        [
+          2069.4,
+          1402.3,
+          2196.0,
+          1423.7
+        ],
+        [
+          2060.0,
+          1430.1,
+          2205.5,
+          1451.5
+        ],
+        [
+          2069.9,
+          1457.9,
+          2195.5,
+          1479.3
+        ],
+        [
+          2066.2,
+          1485.7,
+          2199.2,
+          1507.1
+        ],
+        [
+          2072.9,
+          1513.5,
+          2192.5,
+          1534.9
+        ],
+        [
+          2072.5,
+          1541.3,
+          2192.9,
+          1562.7
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2035.5,
+          1403.3,
+          2229.9,
+          1422.8
+        ],
+        [
+          2035.5,
+          1431.1,
+          2230.0,
+          1450.6
+        ],
+        [
+          2084.1,
+          1458.9,
+          2181.3,
+          1478.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0057",
+      "source_text": "Sélectionner des MOE et un BCT avec de l'expérience en efficacité énergétique",
+      "translation": "选择具备能源效率经验的 MOE 和 BCT",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "选择具备能源效率经验",
+        "的 MOE 和 BCT"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        897.9,
+        1325.0,
+        1041.4,
+        1485.3
+      ],
+      "line_boxes": [
+        [
+          908.2,
+          1325.0,
+          1031.1,
+          1346.4
+        ],
+        [
+          897.9,
+          1352.8,
+          1041.4,
+          1374.2
+        ],
+        [
+          910.2,
+          1380.6,
+          1029.1,
+          1402.0
+        ],
+        [
+          911.7,
+          1408.3,
+          1027.6,
+          1429.8
+        ],
+        [
+          909.9,
+          1436.1,
+          1029.5,
+          1457.5
+        ],
+        [
+          909.4,
+          1463.9,
+          1029.9,
+          1485.3
+        ]
+      ],
+      "written_rects_px": [
+        [
+          872.4,
+          1381.5,
+          1066.9,
+          1401.0
+        ],
+        [
+          904.4,
+          1409.3,
+          1034.9,
+          1428.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0058",
+      "source_text": "Élaborer les compléments d'études d'exécution concernant l'enveloppe et les menuiseries le cas échéant",
+      "translation": "编制有关围护结构及门窗工程（如有）的施工图补充设计",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "编制有关围护结构及门",
+        "窗工程（如有）的施工",
+        "图补充设计"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        2508.8,
+        1332.9,
+        2687.1,
+        1548.8
+      ],
+      "line_boxes": [
+        [
+          2541.1,
+          1332.9,
+          2654.8,
+          1354.3
+        ],
+        [
+          2529.6,
+          1360.6,
+          2666.3,
+          1382.1
+        ],
+        [
+          2556.0,
+          1388.4,
+          2639.9,
+          1409.8
+        ],
+        [
+          2541.7,
+          1416.2,
+          2654.2,
+          1437.6
+        ],
+        [
+          2541.9,
+          1444.0,
+          2654.0,
+          1465.4
+        ],
+        [
+          2514.3,
+          1471.8,
+          2681.6,
+          1493.2
+        ],
+        [
+          2508.8,
+          1499.6,
+          2687.1,
+          1521.0
+        ],
+        [
+          2558.1,
+          1527.4,
+          2637.8,
+          1548.8
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2500.7,
+          1403.3,
+          2695.2,
+          1422.8
+        ],
+        [
+          2500.7,
+          1431.1,
+          2695.2,
+          1450.6
+        ],
+        [
+          2549.3,
+          1458.9,
+          2646.6,
+          1478.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0065",
+      "source_text": "ACTIVITÉS",
+      "translation": "活动",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 6.02,
+      "target_fontsize": 6.02,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "活动"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        119.4,
+        1385.2,
+        140.9,
+        1490.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          121.8,
+          1457.0,
+          138.5,
+          1490.4
+        ]
+      ],
+      "display_rotation": 90,
+      "origin": "native"
+    },
+    {
+      "id": "R0071",
+      "source_text": "Calculer le bilan thermique du projet",
+      "translation": "计算项目的热平衡",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "计算项目的热平衡"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1357.5,
+        1493.5,
+        1512.3,
+        1570.5
+      ],
+      "line_boxes": [
+        [
+          1357.5,
+          1493.5,
+          1512.3,
+          1515.0
+        ],
+        [
+          1367.0,
+          1521.3,
+          1502.7,
+          1542.7
+        ],
+        [
+          1405.9,
+          1549.1,
+          1463.8,
+          1570.5
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1357.1,
+          1522.3,
+          1512.7,
+          1541.7
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0077",
+      "source_text": "M04. Matrice des coûts",
+      "translation": "M04. 成本矩阵",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "M04. 成本矩阵"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        386.2,
+        1655.3,
+        622.5,
+        1676.8
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          440.3,
+          1656.3,
+          568.4,
+          1675.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0078",
+      "source_text": "CL03. Contrôle et suivi de la démarche durable",
+      "translation": "CL03. 可持续方法的控制与跟踪",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "CL03. 可持续方法的控制与跟踪"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1313.4,
+        1655.3,
+        1788.3,
+        1676.8
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1415.1,
+          1656.3,
+          1686.6,
+          1675.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0079",
+      "source_text": "G02. Guide Exploitation durable des bâtiments",
+      "translation": "G02. 建筑可持续运营指南",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "G02. 建筑可持续运营指南"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2476.4,
+        1655.3,
+        2951.1,
+        1676.8
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          2602.4,
+          1656.3,
+          2825.1,
+          1675.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0080",
+      "source_text": "G01. Guide Construction durable",
+      "translation": "G01. 可持续建筑指南",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "G01. 可持续建筑指南"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1386.6,
+        1704.1,
+        1715.1,
+        1725.6
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1459.0,
+          1705.1,
+          1642.7,
+          1724.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0081",
+      "source_text": "M15. Grille d'évaluation entreprises",
+      "translation": "M15. 企业评估表",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "M15. 企业",
+        "评估表"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2302.4,
+        1732.9,
+        2427.5,
+        1801.0
+      ],
+      "line_boxes": [
+        [
+          2314.2,
+          1732.9,
+          2415.7,
+          1754.4
+        ],
+        [
+          2302.4,
+          1756.2,
+          2427.5,
+          1777.7
+        ],
+        [
+          2307.4,
+          1779.6,
+          2422.5,
+          1801.0
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2320.4,
+          1745.6,
+          2409.5,
+          1765.0
+        ],
+        [
+          2335.8,
+          1768.9,
+          2394.1,
+          1788.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0083",
+      "source_text": "M19. Rapport mensuel de suivi de chantier",
+      "translation": "M19. 施工月度跟踪报告",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "M19. 施工月度",
+        "跟踪报告"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2744.4,
+        1732.9,
+        2916.2,
+        1801.0
+      ],
+      "line_boxes": [
+        [
+          2764.4,
+          1732.9,
+          2896.2,
+          1754.4
+        ],
+        [
+          2744.4,
+          1756.2,
+          2916.2,
+          1777.7
+        ],
+        [
+          2772.1,
+          1779.6,
+          2888.6,
+          1801.0
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2766.3,
+          1745.6,
+          2894.3,
+          1765.0
+        ],
+        [
+          2791.4,
+          1768.9,
+          2869.2,
+          1788.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0085",
+      "source_text": "CL01. Choix du terrain",
+      "translation": "CL01. 场地选择",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "CL01. 场地",
+        "选择"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        446.9,
+        1746.5,
+        561.8,
+        1791.3
+      ],
+      "line_boxes": [
+        [
+          446.9,
+          1746.5,
+          561.8,
+          1768.0
+        ],
+        [
+          454.1,
+          1769.9,
+          554.6,
+          1791.3
+        ]
+      ],
+      "written_rects_px": [
+        [
+          456.1,
+          1747.5,
+          552.6,
+          1767.0
+        ],
+        [
+          484.9,
+          1770.9,
+          523.8,
+          1790.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0088",
+      "source_text": "Documentation exécution (par lot)",
+      "translation": "施工文件（按专业）",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "施工文件（按专",
+        "业）"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2504.4,
+        1756.2,
+        2690.8,
+        1801.0
+      ],
+      "line_boxes": [
+        [
+          2517.2,
+          1756.2,
+          2678.0,
+          1777.7
+        ],
+        [
+          2504.4,
+          1779.6,
+          2690.8,
+          1801.0
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2529.5,
+          1757.2,
+          2665.7,
+          1776.7
+        ],
+        [
+          2578.2,
+          1780.6,
+          2617.0,
+          1800.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0089",
+      "source_text": "Suivi réception",
+      "translation": "验收跟进",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "验收跟进"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2986.7,
+        1756.2,
+        3139.3,
+        1777.7
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          3024.1,
+          1757.2,
+          3101.9,
+          1776.7
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0094",
+      "source_text": "Recommandations règlement de consultation entreprises",
+      "translation": "企业咨询招标规则建议",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "企业咨询招标规则建",
+        "议"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        2036.3,
+        1831.7,
+        2229.5,
+        1923.2
+      ],
+      "line_boxes": [
+        [
+          2036.3,
+          1831.7,
+          2229.5,
+          1853.2
+        ],
+        [
+          2063.8,
+          1855.1,
+          2202.0,
+          1876.5
+        ],
+        [
+          2068.5,
+          1878.4,
+          2197.3,
+          1899.8
+        ],
+        [
+          2075.3,
+          1901.7,
+          2190.5,
+          1923.2
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2045.4,
+          1856.1,
+          2220.4,
+          1875.5
+        ],
+        [
+          2123.2,
+          1879.4,
+          2142.6,
+          1898.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0098",
+      "source_text": "Documentation esquisse architecturale",
+      "translation": "建筑方案设计文件",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "建筑方案设计文件"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        889.3,
+        1845.4,
+        1050.1,
+        1913.5
+      ],
+      "line_boxes": [
+        [
+          889.3,
+          1845.4,
+          1050.1,
+          1866.8
+        ],
+        [
+          925.6,
+          1868.7,
+          1013.7,
+          1890.1
+        ],
+        [
+          898.1,
+          1892.0,
+          1041.2,
+          1913.5
+        ]
+      ],
+      "written_rects_px": [
+        [
+          891.9,
+          1869.7,
+          1047.5,
+          1889.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0099",
+      "source_text": "Documentation",
+      "translation": "文件编制",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "文件编制"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1122.1,
+        1857.0,
+        1282.9,
+        1878.5
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1122.1,
+          1858.0,
+          1199.9,
+          1877.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0100",
+      "source_text": "Documentation",
+      "translation": "文件编制",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "文件编制"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1354.7,
+        1857.0,
+        1515.5,
+        1878.5
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1354.7,
+          1858.0,
+          1432.5,
+          1877.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0101",
+      "source_text": "Logiciel Binayate*",
+      "translation": "Binayate* 软件",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "Binayate* 软件"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1576.4,
+        1857.0,
+        1758.9,
+        1878.5
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1598.4,
+          1858.0,
+          1736.9,
+          1877.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0102",
+      "source_text": "Documentation exécution (par lot)",
+      "translation": "施工文件（按专业）",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "施工文件（按专",
+        "业）"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1807.1,
+        1857.0,
+        1993.5,
+        1901.8
+      ],
+      "line_boxes": [
+        [
+          1819.9,
+          1857.0,
+          1980.7,
+          1878.5
+        ],
+        [
+          1807.1,
+          1880.4,
+          1993.5,
+          1901.8
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1832.2,
+          1858.0,
+          1968.4,
+          1877.5
+        ],
+        [
+          1880.9,
+          1881.4,
+          1919.7,
+          1900.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0105",
+      "source_text": "M08. Matrice des risques",
+      "translation": "M08. 风险矩阵",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "M08. 风险矩阵"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        438.2,
+        1902.5,
+        570.5,
+        1947.3
+      ],
+      "line_boxes": [
+        [
+          438.2,
+          1902.5,
+          570.5,
+          1923.9
+        ],
+        [
+          446.6,
+          1925.8,
+          562.0,
+          1947.3
+        ]
+      ],
+      "written_rects_px": [
+        [
+          440.3,
+          1915.2,
+          568.4,
+          1934.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0109",
+      "source_text": "Recommandations règlement de consultation MOE",
+      "translation": "MOE 咨询招标规则建议",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "MOE 咨询招标规则建",
+        "议"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        873.0,
+        1999.0,
+        1066.3,
+        2067.1
+      ],
+      "line_boxes": [
+        [
+          873.0,
+          1999.0,
+          1066.3,
+          2020.4
+        ],
+        [
+          900.6,
+          2022.3,
+          1038.7,
+          2043.7
+        ],
+        [
+          878.5,
+          2045.6,
+          1060.8,
+          2067.1
+        ]
+      ],
+      "written_rects_px": [
+        [
+          877.6,
+          2011.6,
+          1061.7,
+          2031.1
+        ],
+        [
+          959.9,
+          2035.0,
+          979.4,
+          2054.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0110",
+      "source_text": "Documentation",
+      "translation": "文件编制",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "文件编制"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1122.0,
+        2010.6,
+        1282.9,
+        2032.1
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1122.0,
+          2011.6,
+          1199.8,
+          2031.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0111",
+      "source_text": "Documentation",
+      "translation": "文件编制",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "文件编制"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1354.7,
+        2010.6,
+        1515.5,
+        2032.1
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1354.7,
+          2011.6,
+          1432.5,
+          2031.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0112",
+      "source_text": "APS technique",
+      "translation": "技术专业初步设计方案",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "shrunk",
+      "scale": 0.7,
+      "width_factor": 0.7,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "技术专业初步设计方案"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1127.1,
+        2033.9,
+        1277.8,
+        2055.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1127.1,
+          2034.9,
+          1263.2,
+          2054.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0113",
+      "source_text": "APD technique",
+      "translation": "技术专业详细设计方案",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "shrunk",
+      "scale": 0.7,
+      "width_factor": 0.7,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": true,
+      "lines": [
+        "技术专业详细设计方案"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1358.0,
+        2033.9,
+        1512.1,
+        2055.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1358.0,
+          2034.9,
+          1494.1,
+          2054.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0114",
+      "source_text": "M12. Grille d'évaluation MOE",
+      "translation": "M12. MOE 评估表",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "M12. MOE",
+        "评估表"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        880.3,
+        2162.3,
+        1059.0,
+        2207.1
+      ],
+      "line_boxes": [
+        [
+          918.8,
+          2162.3,
+          1020.4,
+          2183.8
+        ],
+        [
+          880.3,
+          2185.7,
+          1059.0,
+          2207.1
+        ]
+      ],
+      "written_rects_px": [
+        [
+          922.7,
+          2164.3,
+          1016.5,
+          2183.7
+        ],
+        [
+          940.5,
+          2186.7,
+          998.8,
+          2206.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0017",
+      "source_text": "Fenêtres",
+      "translation": "窗户",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "窗户"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        3103.0,
+        571.8,
+        3188.3,
+        593.2
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          3103.0,
+          572.8,
+          3141.9,
+          592.2
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0054",
+      "source_text": "Élaborer l'APS en prenant en compte les caractéristiques de l'enveloppe",
+      "translation": "编制 APS，并考虑围护结构的特性",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "编制 APS，并考虑围护",
+        "结构的特性"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1107.6,
+        1309.3,
+        1296.9,
+        1400.7
+      ],
+      "line_boxes": [
+        [
+          1119.3,
+          1309.3,
+          1285.2,
+          1330.7
+        ],
+        [
+          1107.6,
+          1332.7,
+          1296.9,
+          1354.1
+        ],
+        [
+          1109.0,
+          1356.0,
+          1295.5,
+          1377.4
+        ],
+        [
+          1131.7,
+          1379.3,
+          1272.8,
+          1400.7
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1104.4,
+          1333.6,
+          1300.1,
+          1353.1
+        ],
+        [
+          1153.6,
+          1356.9,
+          1250.9,
+          1376.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0059",
+      "source_text": "Choisir un terrain qui permettra l'exploitation de ses atouts pour optimiser l'application du RTCM",
+      "translation": "选择能够发挥场地优势、优化RTCM实施的场地",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "选择能够发挥场地优",
+        "势、优化RTCM实施的",
+        "场地"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        420.4,
+        1346.8,
+        588.4,
+        1534.9
+      ],
+      "line_boxes": [
+        [
+          420.4,
+          1346.8,
+          588.4,
+          1368.2
+        ],
+        [
+          436.3,
+          1374.5,
+          572.5,
+          1395.9
+        ],
+        [
+          442.3,
+          1402.3,
+          566.6,
+          1423.7
+        ],
+        [
+          440.6,
+          1430.1,
+          568.2,
+          1451.5
+        ],
+        [
+          432.0,
+          1457.9,
+          576.8,
+          1479.3
+        ],
+        [
+          445.2,
+          1485.7,
+          563.6,
+          1507.1
+        ],
+        [
+          460.0,
+          1513.5,
+          548.8,
+          1534.9
+        ]
+      ],
+      "written_rects_px": [
+        [
+          416.9,
+          1403.3,
+          591.9,
+          1422.8
+        ],
+        [
+          410.3,
+          1431.1,
+          598.5,
+          1450.6
+        ],
+        [
+          485.0,
+          1458.9,
+          523.9,
+          1478.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0060",
+      "source_text": "Intégrer des recommandations sur l'isolation de l'enveloppe du bâtiment dans le programme du projet",
+      "translation": "在项目计划中纳入建筑围护结构保温建议",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "在项目计划中纳入建筑",
+        "围护结构保温建议"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        646.6,
+        1346.8,
+        827.5,
+        1534.9
+      ],
+      "line_boxes": [
+        [
+          677.9,
+          1346.8,
+          796.2,
+          1368.2
+        ],
+        [
+          646.6,
+          1374.5,
+          827.5,
+          1395.9
+        ],
+        [
+          658.6,
+          1402.3,
+          815.5,
+          1423.7
+        ],
+        [
+          665.8,
+          1430.1,
+          808.3,
+          1451.5
+        ],
+        [
+          654.2,
+          1457.9,
+          819.9,
+          1479.3
+        ],
+        [
+          662.2,
+          1485.7,
+          811.9,
+          1507.1
+        ],
+        [
+          708.1,
+          1513.5,
+          766.0,
+          1534.9
+        ]
+      ],
+      "written_rects_px": [
+        [
+          639.8,
+          1417.2,
+          834.3,
+          1436.7
+        ],
+        [
+          659.3,
+          1445.0,
+          814.8,
+          1464.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0061",
+      "source_text": "Prévoir un budget majoré de minimum",
+      "translation": "预算至少增加",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "预算至少增加"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        198.6,
+        1360.6,
+        345.0,
+        1437.6
+      ],
+      "line_boxes": [
+        [
+          222.1,
+          1360.6,
+          321.5,
+          1382.0
+        ],
+        [
+          198.6,
+          1388.4,
+          345.0,
+          1409.8
+        ],
+        [
+          207.5,
+          1416.2,
+          336.1,
+          1437.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          213.5,
+          1389.4,
+          330.1,
+          1408.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0062",
+      "source_text": "Sélectionner les entreprises qui disposent de compétences en efficacité énergétique",
+      "translation": "选择具备能源效率专业能力的企业",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "选择具备能源效率专业",
+        "能力的企业"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        2288.0,
+        1360.6,
+        2442.6,
+        1521.0
+      ],
+      "line_boxes": [
+        [
+          2288.0,
+          1360.6,
+          2442.6,
+          1382.0
+        ],
+        [
+          2292.6,
+          1388.4,
+          2438.1,
+          1409.8
+        ],
+        [
+          2302.5,
+          1416.2,
+          2428.1,
+          1437.6
+        ],
+        [
+          2298.8,
+          1444.0,
+          2431.8,
+          1465.4
+        ],
+        [
+          2305.5,
+          1471.8,
+          2425.1,
+          1493.2
+        ],
+        [
+          2305.1,
+          1499.6,
+          2425.5,
+          1521.0
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2268.1,
+          1417.2,
+          2462.5,
+          1436.6
+        ],
+        [
+          2316.7,
+          1445.0,
+          2414.0,
+          1464.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0063",
+      "source_text": "Réaliser des contrôles et vérifications sur la construction de l'enveloppe (MOE, BCT et OPC)",
+      "translation": "对围护结构施工进行检查和核验（MOE、BCT 和 OPC）",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "对围护结构施工进行检",
+        "查和核验（MOE、BCT",
+        "和 OPC）"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        2742.7,
+        1360.6,
+        2918.4,
+        1521.0
+      ],
+      "line_boxes": [
+        [
+          2772.5,
+          1360.6,
+          2888.5,
+          1382.0
+        ],
+        [
+          2773.1,
+          1388.4,
+          2888.0,
+          1409.8
+        ],
+        [
+          2753.5,
+          1416.2,
+          2907.6,
+          1437.6
+        ],
+        [
+          2742.7,
+          1444.0,
+          2918.4,
+          1465.4
+        ],
+        [
+          2743.2,
+          1471.8,
+          2917.9,
+          1493.2
+        ],
+        [
+          2770.5,
+          1499.6,
+          2890.6,
+          1521.0
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2733.3,
+          1403.3,
+          2927.7,
+          1422.7
+        ],
+        [
+          2733.0,
+          1431.1,
+          2928.1,
+          1450.5
+        ],
+        [
+          2789.4,
+          1458.9,
+          2871.7,
+          1478.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0064",
+      "source_text": "Vérifier que ce qui a été réalisé est conforme à ce qui a été conçu par une simulation thermique (BCT)",
+      "translation": "核查已完成的工程是否符合通过热工模拟所设计的方案（BCT）",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "核查已完成的工程是否",
+        "符合通过热工模拟所设",
+        "计的方案（BCT）"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        2974.5,
+        1360.6,
+        3151.8,
+        1521.0
+      ],
+      "line_boxes": [
+        [
+          2974.5,
+          1360.6,
+          3151.8,
+          1382.0
+        ],
+        [
+          2988.6,
+          1388.4,
+          3137.7,
+          1409.8
+        ],
+        [
+          2975.4,
+          1416.2,
+          3150.9,
+          1437.6
+        ],
+        [
+          2987.9,
+          1444.0,
+          3138.3,
+          1465.4
+        ],
+        [
+          2989.7,
+          1471.8,
+          3136.5,
+          1493.2
+        ],
+        [
+          2982.2,
+          1499.6,
+          3144.1,
+          1521.0
+        ]
+      ],
+      "written_rects_px": [
+        [
+          2965.9,
+          1403.3,
+          3160.4,
+          1422.7
+        ],
+        [
+          2965.9,
+          1431.1,
+          3160.4,
+          1450.5
+        ],
+        [
+          2986.4,
+          1458.9,
+          3139.9,
+          1478.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0066",
+      "source_text": "Obtenir la fiche technique RTCM sur le logiciel",
+      "translation": "在软件中获取 RTCM 技术说明表",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "在软件中获取 RTCM 技",
+        "术说明表"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1586.4,
+        1388.4,
+        1748.5,
+        1465.4
+      ],
+      "line_boxes": [
+        [
+          1592.0,
+          1388.4,
+          1743.0,
+          1409.8
+        ],
+        [
+          1586.4,
+          1416.2,
+          1748.5,
+          1437.6
+        ],
+        [
+          1604.1,
+          1444.0,
+          1730.8,
+          1465.4
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1569.0,
+          1403.3,
+          1766.0,
+          1422.7
+        ],
+        [
+          1628.6,
+          1431.1,
+          1706.3,
+          1450.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0067",
+      "source_text": "Dessiner une planche de détails des ruptures de ponts thermiques",
+      "translation": "绘制热桥断开节点详图",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "绘制热桥断开节点详图"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1811.0,
+        1388.4,
+        1989.2,
+        1493.2
+      ],
+      "line_boxes": [
+        [
+          1836.1,
+          1388.4,
+          1964.1,
+          1409.8
+        ],
+        [
+          1811.0,
+          1416.2,
+          1989.2,
+          1437.6
+        ],
+        [
+          1823.4,
+          1444.0,
+          1976.8,
+          1465.4
+        ],
+        [
+          1812.6,
+          1471.8,
+          1987.5,
+          1493.2
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1802.9,
+          1431.1,
+          1997.3,
+          1450.5
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0068",
+      "source_text": "Identifier le type d'approche en fonction du TGBV",
+      "translation": "根据TGBV确定方法类型",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "根据TGBV确定方法类",
+        "型"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1116.3,
+        1418.4,
+        1288.2,
+        1486.5
+      ],
+      "line_boxes": [
+        [
+          1122.1,
+          1418.4,
+          1282.4,
+          1439.8
+        ],
+        [
+          1132.0,
+          1441.8,
+          1272.5,
+          1463.2
+        ],
+        [
+          1116.3,
+          1465.1,
+          1288.2,
+          1486.5
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1109.7,
+          1431.1,
+          1294.8,
+          1450.5
+        ],
+        [
+          1192.5,
+          1454.4,
+          1212.0,
+          1473.8
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0069",
+      "source_text": "2,5% pour intégrer le RTCM, idéalement 6%",
+      "translation": "纳入 RTCM 的费用占 2,5%，理想情况下为 6%",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "纳入 RTCM 的费用占",
+        "2,5%，理想情况下为",
+        "6%"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        188.4,
+        1444.0,
+        355.2,
+        1521.0
+      ],
+      "line_boxes": [
+        [
+          225.0,
+          1444.0,
+          318.6,
+          1465.4
+        ],
+        [
+          188.4,
+          1471.8,
+          355.2,
+          1493.2
+        ],
+        [
+          199.6,
+          1499.6,
+          344.0,
+          1521.0
+        ]
+      ],
+      "written_rects_px": [
+        [
+          183.0,
+          1445.0,
+          360.6,
+          1464.4
+        ],
+        [
+          181.3,
+          1472.8,
+          362.3,
+          1492.2
+        ],
+        [
+          257.4,
+          1501.5,
+          286.2,
+          1521.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0072",
+      "source_text": "Élaborer une étude d'impact énergétique",
+      "translation": "编制能源影响评估",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "编制能源影响评估"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1127.5,
+        1504.2,
+        1277.0,
+        1572.2
+      ],
+      "line_boxes": [
+        [
+          1139.6,
+          1504.2,
+          1264.9,
+          1525.6
+        ],
+        [
+          1127.5,
+          1527.5,
+          1277.0,
+          1548.9
+        ],
+        [
+          1142.0,
+          1550.8,
+          1262.5,
+          1572.2
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1124.5,
+          1528.5,
+          1280.0,
+          1547.9
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0087",
+      "source_text": "RD01. Règlement thermique de construction au Maroc",
+      "translation": "RD01. 摩洛哥建筑热工规范",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "RD01. 摩洛哥建筑热工规范"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1273.7,
+        1751.8,
+        1828.0,
+        1773.2
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1432.9,
+          1752.8,
+          1668.8,
+          1772.2
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0091",
+      "source_text": "(par lot)",
+      "translation": "（按标段）",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "shrunk",
+      "scale": 0.8,
+      "width_factor": 0.8,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "（按标段）"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        3023.0,
+        1779.6,
+        3103.1,
+        1801.0
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          3024.2,
+          1780.6,
+          3101.9,
+          1800.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0115",
+      "source_text": "* Le logiciel Binayate existe en trois versions :",
+      "translation": "* Binayate 软件有三个版本：",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "* Binayate 软件有三个版本："
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        118.1,
+        2203.7,
+        550.4,
+        2225.1
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          118.1,
+          2204.7,
+          371.6,
+          2224.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0116",
+      "source_text": "prescriptive, performancielle et 3D.",
+      "translation": "规定性、性能性和 3D。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "规定性、性能性和 3D。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        130.7,
+        2227.0,
+        469.0,
+        2248.4
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          130.7,
+          2228.0,
+          334.2,
+          2247.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0007",
+      "source_text": "Toits",
+      "translation": "屋顶",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "屋顶"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        2726.0,
+        159.2,
+        2770.9,
+        180.6
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          2726.0,
+          160.2,
+          2764.9,
+          179.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0008",
+      "source_text": "Air neuf et fuite",
+      "translation": "新风与渗漏",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "新风与渗漏"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        2962.8,
+        159.2,
+        3113.5,
+        180.6
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          2962.8,
+          160.2,
+          3060.0,
+          179.6
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0015",
+      "source_text": "Il est le garant du respect du RTCM tout au long du projet de construction.",
+      "translation": "他负责确保RTCM在整个建设项目过程中得到遵守。",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "他负责确保RTCM在整个建设项目过程中得到遵守。"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        1136.0,
+        323.0,
+        1522.2,
+        372.2
+      ],
+      "line_boxes": [
+        [
+          1136.0,
+          323.0,
+          1522.2,
+          344.4
+        ],
+        [
+          1136.0,
+          350.8,
+          1467.1,
+          372.2
+        ]
+      ],
+      "written_rects_px": [
+        [
+          1136.0,
+          324.0,
+          1577.1,
+          343.4
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0021",
+      "source_text": "Ponts thermiques",
+      "translation": "热桥",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": true,
+      "lines": [
+        "热桥"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        3000.5,
+        683.7,
+        3175.9,
+        705.1
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          3000.5,
+          684.7,
+          3039.4,
+          704.1
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0073",
+      "source_text": "Élaborer l'esquisse bioclimatique",
+      "translation": "编制生物气候设计草图",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Regular.ttc",
+      "anchor_left": false,
+      "lines": [
+        "编制生物气候设计草图"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        0.114,
+        0.114,
+        0.106
+      ],
+      "display_box": [
+        879.9,
+        1507.4,
+        1059.5,
+        1556.6
+      ],
+      "line_boxes": [
+        [
+          879.9,
+          1507.4,
+          1059.5,
+          1528.8
+        ],
+        [
+          902.1,
+          1535.2,
+          1037.2,
+          1556.6
+        ]
+      ],
+      "written_rects_px": [
+        [
+          872.5,
+          1522.3,
+          1066.9,
+          1541.7
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0090",
+      "source_text": "Programme",
+      "translation": "方案",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 7.0,
+      "target_fontsize": 7.0,
+      "fit": "fit",
+      "scale": 1.0,
+      "width_factor": 1.0,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "方案"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        676.2,
+        1769.9,
+        798.2,
+        1791.3
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          717.8,
+          1770.9,
+          756.6,
+          1790.3
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0103",
+      "source_text": "APS archi",
+      "translation": "建筑专业初步设计方案",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 5.0,
+      "target_fontsize": 7.0,
+      "fit": "shrunk",
+      "scale": 0.5,
+      "width_factor": 0.7,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "建筑专业初步设计方案"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1153.5,
+        1880.4,
+        1251.4,
+        1901.8
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1153.8,
+          1884.2,
+          1251.1,
+          1898.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    },
+    {
+      "id": "R0104",
+      "source_text": "APD archi",
+      "translation": "建筑专业详细设计方案",
+      "translation_source": "model",
+      "decision_reason": "model_translation",
+      "fontsize": 5.0,
+      "target_fontsize": 7.0,
+      "fit": "shrunk",
+      "scale": 0.5,
+      "width_factor": 0.7,
+      "font": "NotoSansCJK-Bold.ttc",
+      "anchor_left": false,
+      "lines": [
+        "建筑专业详细设计方案"
+      ],
+      "residual_ink": 0.0,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "display_box": [
+        1384.4,
+        1880.4,
+        1485.8,
+        1901.8
+      ],
+      "line_boxes": null,
+      "written_rects_px": [
+        [
+          1386.5,
+          1884.2,
+          1483.7,
+          1898.0
+        ]
+      ],
+      "display_rotation": 0,
+      "origin": "native"
+    }
+  ],
+  "skipped": [
+    {
+      "id": "R0009",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0010",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0018",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0025",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0026",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0031",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0043",
+      "reason": "retained_numeric"
+    },
+    {
+      "id": "R0070",
+      "reason": "retained_by_model"
+    },
+    {
+      "id": "R0082",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0084",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0086",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0092",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0093",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0095",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0096",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0097",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0106",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0107",
+      "reason": "retained_identifier"
+    },
+    {
+      "id": "R0108",
+      "reason": "retained_identifier"
+    }
+  ],
+  "replayed_paths": [],
+  "paint_raster": false
+}

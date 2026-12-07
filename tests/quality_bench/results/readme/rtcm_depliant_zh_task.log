@@ -1,0 +1,28 @@
+2026-12-07 15:56:30 [INFO ] [task:20261207_155630] 扫描到 1 个 PDF 文件、0 个图片文件
+2026-12-07 15:56:30 [INFO ] [task:20261207_155630] 输出目录：rtcm_depliant_pdf_翻译输出_20261207_155630
+2026-12-07 15:56:30 [WARNING] [task:20261207_155630] 没有可用的图像翻译模型（图像翻译模型的名称不能为空）：需要图像翻译的页将保留原样。
+2026-12-07 15:56:30 [INFO ] [task:20261207_155630] 将同时生成高清 PDF 和压缩 PDF
+2026-12-07 15:56:30 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 判断为文字文档，按页处理。
+2026-12-07 15:56:36 [INFO ] [task:20261207_155630] 自动识别场景：已读过 247 条文字，文档说明：Ce guide marocain aide les équipes de maîtrise d’ouvrage et de maîtrise d’œuvre à appliquer le règlement thermique de construction (RTCM) aux projets de bâtiments. MOE désigne la maîtrise d’œuvre, BET le bureau d’études techniques, BCT le bureau de contrôle technique, OPC l’ordonnancement, pilotage et coordination, APD l’avant-projet détaillé et APS l’avant-projet sommaire. TGBV signifie taux global de baies vitrées. Binayate est un logiciel de calcul thermique.
+2026-12-07 15:56:36 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 2 页可提取文字，用段落重排组件在原 PDF 上重新排版。
+2026-12-07 15:57:40 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 第 2 页段落重排没通过检查，只拿这几页再排一次。
+2026-12-07 15:58:33 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 1 页已在原 PDF 上重新排版，装配时按原页序放入。
+2026-12-07 15:58:33 [WARNING] [task:20261207_155630] [rtcm_depliant.pdf] 第 2 页段落重排没通过检查（数字和原文对不上、字缩得太小），改经 Word 重新排版。
+2026-12-07 15:58:34 [WARNING] [task:20261207_155630] [rtcm_depliant.pdf] 第 2 页：段落重排没通过检查（数字和原文对不上、字缩得太小）；电脑上没有 Microsoft Word 或 LibreOffice，译好的正文转不回 PDF，改用原位替换。
+2026-12-07 15:58:34 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 第 2 页（297×420 mm）将原位替换，在整份文件翻译完后处理。
+2026-12-07 15:58:34 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 第 2 页：原位替换开始。
+2026-12-07 15:58:35 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 第 2 页：读出 116 处文字，用时 1 秒。
+2026-12-07 15:58:39 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf 第 2 页] 开始翻译 92 处内容（相同内容只翻译一次）：分 7 批发送，每次同时发送 7 批
+2026-12-07 15:58:43 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf 第 2 页] 第 7/7 批已返回：3 处，用时 4.2 秒
+2026-12-07 15:58:45 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf 第 2 页] 第 4/7 批已返回：3 处，用时 5.6 秒
+2026-12-07 15:58:45 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf 第 2 页] 第 3/7 批已返回：7 处，用时 6.1 秒
+2026-12-07 15:58:46 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf 第 2 页] 第 6/7 批已返回：19 处，用时 7.0 秒
+2026-12-07 15:58:47 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf 第 2 页] 第 5/7 批已返回：20 处，用时 7.7 秒
+2026-12-07 15:58:47 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf 第 2 页] 第 1/7 批已返回：20 处，用时 8.0 秒
+2026-12-07 15:58:49 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf 第 2 页] 第 2/7 批已返回：20 处，用时 9.9 秒
+2026-12-07 15:58:59 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf 第 2 页] 模型输入共 51,645 tokens，其中缓存命中 34,176（66%）
+2026-12-07 15:58:59 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 第 2 页：译文已返回，正在写回原位置并自检。
+2026-12-07 15:59:03 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 第 2 页：已替换 97 处，数字和编号等 19 处不需要翻译，0 处认不准保留原文
+2026-12-07 15:59:04 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 已生成压缩 PDF：rtcm_depliant_简体中文_压缩.pdf
+2026-12-07 15:59:04 [INFO ] [task:20261207_155630] [rtcm_depliant.pdf] 已生成高清 PDF：rtcm_depliant_简体中文.pdf
+2026-12-07 15:59:04 [INFO ] [task:20261207_155630] 已写入翻译报告：pdf_translation_report.md
