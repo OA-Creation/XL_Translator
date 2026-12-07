@@ -97,8 +97,9 @@ def test_switch_is_off_by_default():
 
 
 def test_layout_pages_go_in_place_only_into_cjk_with_the_switch(monkeypatch):
-    route = lambda target, layout=True: page_route(_auto(target), oversized_a3=False, oversized=False,
-                                                   page_kind=KIND_TEXT, layout=layout)
+    def route(target: str, layout: bool = True) -> str:
+        return page_route(_auto(target), oversized_a3=False, oversized=False, page_kind=KIND_TEXT, layout=layout)
+
     assert route("zh") == ROUTE_BABELDOC                   # 开关关着：照旧
     for name, value in ON.items():
         monkeypatch.setenv(name, value)
