@@ -512,6 +512,24 @@ class RunLogTests(unittest.TestCase):
             runner._page_text_pairs(self.page, str(self.source), SOURCE_TYPE_PDF, self.root / "w")
         self.assertTrue(any("先读字、翻好再画没有成功" in line for line in _visible_logs(runner)))
 
+    def test_without_a_file_description_the_page_description_goes_to_the_image_model(self) -> None:
+        image_client = _RecordingImageClient(_png_bytes(1224, 1584))
+        hooks = InplaceHooks(translate=_Translator(), profile=lambda texts: "消防门明细表，建筑图纸")
+        runner = PdfImageTranslationRunner(
+            [PdfFileItem(path=self.source, name=self.source.stem, size_kb=1.0, page_count=1)],
+            _settings(self.root, "zh"),
+            source_root=self.root,
+            image_client=image_client,
+            task_logger_enabled=False,
+            page_text_hooks=hooks,
+            # 整份说明没写成（扫描件没有文字层时也是这样）
+            profile_requester=lambda lines, log: "",
+        )
+        with patch("core.model_roles.get_key", return_value="secret"):
+            runner._run()
+        self.assertEqual(image_client.kwargs[0].get("document_context"), "消防门明细表，建筑图纸")
+        self.assertTrue(image_client.kwargs[0].get("page_translations"))
+
     def test_report_names_the_pages_drawn_from_a_list(self) -> None:
         from core.pdf_task_report import _route_summary_lines
 

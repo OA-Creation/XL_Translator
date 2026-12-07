@@ -1615,6 +1615,8 @@ class PdfImageTranslationRunner(
         self._page_text_hooks = page_text_hooks
         self._page_text_lock = threading.Lock()
         self._page_text_cache: dict[tuple[str, int], list[tuple[str, str]]] = {}
+        # 读字后翻译时按这一页写的说明（「自动识别场景」）：扫描件没有整份说明，图像模型就用这一页的
+        self._page_text_scenes: dict[tuple[str, int], str] = {}
         self._page_text_reader_configs: list[tuple[str, Any]] | None = None
         self._page_text_readers_off: set[str] = set()
         self._page_text_component_ok: bool | None = None
@@ -4505,10 +4507,13 @@ class PdfImageTranslationRunner(
             logger.debug(f"[PDF] 读取文字层失败原始错误：{exc!r}")
             lines = []
         if not lines:
-            self._log(
-                "INFO",
-                f"[{path.name}] 自动识别场景：这份 PDF 没有可读的文字层（扫描件或文字已转成线条），不生成文档说明",
-            )
+            hooks = self._inplace_hooks or self._page_text_hooks
+            if getattr(hooks, "profile", None) is not None:
+                # 扫描件现在每页先读字（core/pdf_page_text_list.py、原位替换的文字识别），读出字后按那一页写说明
+                message = "这份 PDF 没有文字层（扫描件或文字已转成线条），每页读出字后按那一页写说明"
+            else:
+                message = "这份 PDF 没有可读的文字层（扫描件或文字已转成线条），不生成文档说明"
+            self._log("INFO", f"[{path.name}] 自动识别场景：{message}")
             return None
         requester = self._profile_requester
 

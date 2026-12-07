@@ -296,7 +296,7 @@ def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask:
 
 def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lang: str, target_lang: str,
                    memory: Any = None, memory_file: Path | str | None = None, memory_location: str = "",
-                   log: Any = None) -> list[tuple[str, str]]:
+                   log: Any = None, on_scene: Any = None) -> list[tuple[str, str]]:
     """和原位替换同一套正式翻译（统一核心），返回「原文 => 译文」清单：只收译好写回的行，同一原文只一条。
 
     没译好的（review）和已是目标语言的字不进清单。数字、编号（keep_source）只在是从图上读出来的（扫描页逐框读、
@@ -304,9 +304,12 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
     文字层页上的照原图就准，不放。"""
     from core.pdf_vector.classify import classify_and_translate
 
-    classify_and_translate(rows, translate=translate, profile=profile, source_lang=source_lang or "fr",
-                           memory=memory, memory_file=memory_file, memory_location=memory_location, log=log,
-                           target_lang=target_lang)
+    summary = classify_and_translate(rows, translate=translate, profile=profile, source_lang=source_lang or "fr",
+                                     memory=memory, memory_file=memory_file, memory_location=memory_location,
+                                     log=log, target_lang=target_lang)
+    # 「自动识别场景」时按这一页写的说明（没开、没写成时为空）
+    if on_scene is not None:
+        on_scene(str((summary or {}).get("scene_profile") or ""))
     pairs: list[tuple[str, str]] = []
     seen: set[str] = set()
     used = 0
@@ -449,6 +452,7 @@ class PdfPageTextListMixin:
             memory_file=source,
             memory_location=f"第 {page.page_number} 页",
             log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
+            on_scene=lambda scene: self._remember_page_scene(source, page, scene),
         )
         how = "文字层" if native == len(rows) and not read_by else read_by or "本地文字识别"
         self._log(
@@ -456,6 +460,16 @@ class PdfPageTextListMixin:
             f"{prefix}先读出 {len(rows)} 处文字（{how}），翻好 {len(pairs)} 处，交给图像模型照着画",
         )
         return pairs
+
+    def _remember_page_scene(self: PdfImageTranslationRunner, source: Path, page: PdfPageRecord, scene: str) -> None:
+        if scene:
+            with self._page_text_lock:
+                self._page_text_scenes[(str(source), int(page.page_number))] = scene
+
+    def page_text_scene(self: PdfImageTranslationRunner, page: PdfPageRecord, page_source: str) -> str:
+        """读字后翻译时为这一页写的说明；没写过为空。"""
+        with self._page_text_lock:
+            return self._page_text_scenes.get((str(page_source), int(page.page_number)), "")
 
     def _read_scanned_rows(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
                            work_dir: Path) -> str:
