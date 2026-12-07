@@ -56,6 +56,10 @@ _VISIBLE_MIN_CHARS = 20
 # 右栏（40 行）10–12%（pypdfium2 会把同一行上的几个标注连成一段，量得略多）。
 _PROSE_LINE_MIN_LETTERS = 20
 _PROSE_MIN_SHARE = 0.15
+# 版式页（开关 pdf_layout_inplace_first）：正文行占页面不到 12%。maple 12-07 的 63 页公开样本（pdf-routes cmp-now /
+# cmp-inplace）：两栏论文 15%–44%，原位替换把段落拆碎、挤小字，段落重排好；幻灯片、宣传页、封面 2%–10%，原位替换
+# 留着原来的字体和位置，更像原文。讲义、清单页 5%–11% 两种方式检查结果一样。
+_LAYOUT_MAX_PROSE = 0.12
 # 整页大图上叠着表格线的页（地勘报告的钻孔柱状图：一张位图铺满大半页，表头和分栏线
 # 画在图上）：pdf2docx 把这张图往表格的每个格子里各复制一遍，一页转出几十页
 # （maple 2026-10-31，322 页的报告转回 2581 页）。图上的字都在位图里，转 Word 也翻
@@ -94,8 +98,12 @@ class PageKind:
     slanted_items: int = 0
     # 文字页里「整页大图上叠着表格线」的页：不转 Word（见 _IMAGE_GRID_MIN_AREA）。
     image_grid: bool = False
-    # 正文行占页面的比例（见 _PROSE_MIN_SHARE）；只在线条密到够判图纸、又放得进 Word 的页上算。
+    # 正文行占页面的比例（见 _PROSE_MIN_SHARE）；只在线条密到够判图纸、又放得进 Word 的页上算
+    # （开关 pdf_layout_inplace_first 开着时文字页都算）。
     prose_share: float = 0.0
+    # 版式页：成段的正文很少（幻灯片、宣传页、封面），见 _LAYOUT_MAX_PROSE。只在开关 pdf_layout_inplace_first
+    # 开着、用 PyMuPDF 判断时才标；按页自动选择译成中日韩时这类页先原位替换（page_route）。
+    layout: bool = False
 
 
 @dataclass
@@ -199,12 +207,17 @@ def classify_page(page, page_number: int, *, oversized: bool) -> PageKind:
             has_ink = False
     words = (sum(1 for word in page.get_text("words") if any(ch.isalpha() for ch in word[4]))
              if visible >= _VISIBLE_MIN_CHARS else 0)
+    from core.internal_switches import PDF_LAYOUT_INPLACE_FIRST, is_enabled
+
     prose_share = 0.0
-    if words and not oversized and _dense_lines(items, slanted):
+    layout_wanted = is_enabled(PDF_LAYOUT_INPLACE_FIRST)
+    if words and not oversized and (_dense_lines(items, slanted) or layout_wanted):
         prose_share = prose_share_of(_text_lines(page), abs(page.rect))
     kind = _kind_from_counts(page_number, oversized=oversized, visible=visible, has_ink=has_ink,
                              words=words, items=items, slanted=slanted, prose_share=prose_share)
     kind.image_grid = image_grid and kind.kind == KIND_TEXT
+    kind.layout = (layout_wanted and kind.kind == KIND_TEXT and not kind.image_grid and not oversized
+                   and prose_share < _LAYOUT_MAX_PROSE)
     return kind
 
 
@@ -367,12 +380,13 @@ def classify_document(path: str | Path, *, is_oversized) -> DocumentKind:
     return DocumentKind(kind, pages)
 
 
-def page_route(pdf_settings, *, oversized_a3: bool, oversized: bool, page_kind: str) -> str:
+def page_route(pdf_settings, *, oversized_a3: bool, oversized: bool, page_kind: str, layout: bool = False) -> str:
     """The preferred route of one page of a file that is handled page by page.
 
     oversized_a3: the fixed A3 test behind the original 「跳过 A3 及更大的页面」.
     oversized:    too large for a Word page (exceeds_word_page).
     page_kind:    classify_page() of this page (text / drawing / scan / blank).
+    layout:       PageKind.layout（版式页，开关 pdf_layout_inplace_first）：译成中日韩时先原位替换。
 
     Whether the preferred route can actually be used on this machine (image
     model set, target language, Word available...) is the runner's call; when it
@@ -384,10 +398,9 @@ def page_route(pdf_settings, *, oversized_a3: bool, oversized: bool, page_kind: 
         if page_kind == KIND_DRAWING or (page_kind == KIND_TEXT and oversized):
             return ROUTE_INPLACE
         if page_kind == KIND_TEXT:
-            from core.internal_switches import PDF_TEXT_INPLACE_ONLY, is_enabled
-
-            if is_enabled(PDF_TEXT_INPLACE_ONLY):
-                return ROUTE_INPLACE  # 实验开关，默认关（core/internal_switches.py）
+            if layout and layout_inplace_first(pdf_settings):
+                # 版式页先原位替换，没过检查再段落重排（PdfLayoutFirstMixin，core/pdf_layout_first.py）
+                return ROUTE_INPLACE
             # 没装段落重排组件、没通过逐页检查的页由 runner 改走转 Word（core/pdf_babeldoc_pages.py）。
             return ROUTE_BABELDOC
         if page_kind == KIND_SCAN:
@@ -397,6 +410,15 @@ def page_route(pdf_settings, *, oversized_a3: bool, oversized: bool, page_kind: 
     if oversized_a3 and bool(getattr(pdf_settings, "skip_oversized_pages", True)):
         return ROUTE_SKIP
     return ROUTE_IMAGE
+
+
+def layout_inplace_first(pdf_settings) -> bool:
+    """版式页先原位替换（开关 pdf_layout_inplace_first）：只在译成中日韩时。拉丁文字比中文长，原位替换只能把字
+    缩到一半左右（12-07 实测中译英约 48%），照旧先段落重排。"""
+    from core.internal_switches import PDF_LAYOUT_INPLACE_FIRST, is_enabled
+    from core.tm_terms import is_cjk_target
+
+    return is_enabled(PDF_LAYOUT_INPLACE_FIRST) and is_cjk_target(str(getattr(pdf_settings, "target_lang", "") or ""))
 
 
 def fallback_route(*, oversized: bool, image_available: bool) -> str:

@@ -492,6 +492,8 @@ def _run_babeldoc(protocol: _Protocol, job: dict[str, Any]) -> dict[str, Any]:
         glossaries=[Glossary("translator-terms", glossary_entries)] if glossary_entries else None,
         # 段落交给统一核心时，统一用词由核心定；BabelDOC 自己的术语提取也要整批问模型，用不上。
         auto_extract_glossary=not probe and not job.get("plain_only"),
+        # 译文字体照原文那一类（黑体 / 宋体），空的交给组件按字体标记选（core/pdf_font_family.py）
+        **({"primary_font_family": job["font_family"]} if job.get("font_family") else {}),
     )
 
     stop_after = TRANSLATE_STAGE if job.get("collect_only") else ""
@@ -664,13 +666,15 @@ def translate_pdf(
     paths: tuple[Path, Path, Path] | None = None,
     plain_only: bool = False,
     collect_only: bool = False,
+    font_family: str = "",
 ) -> BabelDocResult:
     """用 BabelDOC 翻译 ``source`` 的 ``pages``（从 1 数）。输出的 PDF 与原文页数相同，没选的页
     原样留着。``progress`` 收 0–100。
 
     ``plain_only``：BabelDOC 一段一段要译文（``translate`` 收到的 kind 是 "plain"，text 是这一段原文，带
     ``{v1}``、``<style id='1'>`` 占位符），不问模型整批翻、不自己提取术语；取不出段落表的提示词仍按 "llm" 交来。``collect_only``：BabelDOC 走完翻译那一步就停，不排版、不写 PDF，
-    成功时 ``output_pdf`` 为空（只为拿到全部段落，见 core/pdf_reflow_core.py）。"""
+    成功时 ``output_pdf`` 为空（只为拿到全部段落，见 core/pdf_reflow_core.py）。``font_family``：译文用哪一类字体
+    （"serif" 宋体类 / "sans-serif" 黑体类，照原文定，见 core/pdf_font_family.py）；空串交给组件按原文字体的标记自己选。"""
     paths = paths or component_paths()
     if paths is None:
         return BabelDocResult(False, error="未安装「段落重排组件」")
@@ -691,6 +695,7 @@ def translate_pdf(
         "glossary": [list(pair) for pair in glossary or []],
         "plain_only": bool(plain_only or collect_only),
         "collect_only": bool(collect_only),
+        "font_family": font_family if font_family in ("serif", "sans-serif") else "",
     }
     try:
         worker = _Worker(job, work_dir / "job.json")

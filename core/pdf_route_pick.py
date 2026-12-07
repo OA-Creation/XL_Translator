@@ -91,15 +91,16 @@ def joined_list(details: list[str]) -> bool:
     return any(str(detail).startswith(LIST_JOINED_DETAIL) for detail in details)
 
 
-def least_bad(candidates: dict[str, list[str]], joined: set[str] | frozenset[str] = frozenset()) -> str:
+def least_bad(candidates: dict[str, list[str]], joined: set[str] | frozenset[str] = frozenset(),
+              order: tuple[str, ...] = _ORDER) -> str:
     """{方式: 没通过检查的原因} → 毛病最轻的方式；一样轻时，``joined`` 里的方式（列表条目真挤到了同一行）靠后，
     再按段落重排、转 Word、原位替换的先后。
 
     「列表被并成了一段」只算 1 分，可它有两种：行首编号少了几个，和几条真挤成一段。macOS 论文样本第 2 页
     （12-06 第 3 批批测）段落重排把结论三条、参考文献挤成一段，原位替换只是行首编号少了、每条还各占一段，
-    两边都是 1 分，按先后用了段落重排。"""
+    两边都是 1 分，按先后用了段落重排。``order``：分数一样时的先后（版式页原位替换在前，core/pdf_layout_first.py）。"""
     return min(candidates, key=lambda route: (problem_cost(candidates[route]), route in joined,
-                                              _ORDER.index(route)))
+                                              order.index(route)))
 
 
 class PdfRoutePickMixin:

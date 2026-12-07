@@ -199,6 +199,7 @@ from core.nothing_translated import nothing_translated_message
 from core.pdf_image_generation import PdfImageGenerationMixin
 from core.pdf_inplace_pages import PdfInplacePagesMixin
 from core.pdf_babeldoc_pages import PdfBabelDocPagesMixin
+from core.pdf_layout_first import PdfLayoutFirstMixin
 from core.pdf_route_pick import PdfRoutePickMixin
 from core.pdf_screenshot import PdfScreenshotPagesMixin
 from core.pdf_page_text_list import PdfPageTextListMixin
@@ -1582,6 +1583,7 @@ class PdfImageTranslationRunner(
     PdfWordSegmentsMixin,
     PdfBabelDocPagesMixin,
     PdfRoutePickMixin,
+    PdfLayoutFirstMixin,
     PdfScreenshotPagesMixin,
     PdfPageTextListMixin,
     PdfScanSceneMixin,
@@ -2623,6 +2625,8 @@ class PdfImageTranslationRunner(
                     self._run_inplace_pages_for_translation(prepared_files, total_pages)
                     # 段落重排、转 Word 没过才退过来的原位替换页也查一遍，都没过就用毛病最轻的那份
                     self._pick_least_bad_pages(prepared_files)
+                    # 版式页（开关 pdf_layout_inplace_first）原位替换没过检查的，改用段落重排、挑问题少的
+                    self._layout_pages_fallback(prepared_files)
                     if self._requeue_failed_word_inplace_pages(prepared_files):
                         continue  # 原位替换也没成功的页回到页面循环，按保底方式翻译
                 has_unfinished_pages = self._has_unfinished_pages(file_records)
@@ -4407,11 +4411,13 @@ class PdfImageTranslationRunner(
         page_kind = self._page_kind(source_path, page_index)
         if not page_kind and auto:
             page_kind = KIND_TEXT if _page_has_text_layer(page, source_pdf, page_index) else KIND_SCAN
+        kind_info = self._page_kind_info(source_path, page_index)
         route = page_route(
             pdf_settings,
             oversized_a3=oversized_a3,
             oversized=exceeds_word_page(width_pt, height_pt),
             page_kind=page_kind,
+            layout=bool(kind_info and kind_info.layout),
         )
         if not auto:
             return route, ""
@@ -4431,7 +4437,6 @@ class PdfImageTranslationRunner(
             return route, babeldoc_reason
         if babeldoc_reason:
             reason = f"{babeldoc_reason}；{reason}"
-        kind_info = self._page_kind_info(source_path, page_index)
         key = (source_path, page_index + 1)
         if (route == ROUTE_WORD and page_kind == KIND_TEXT and not (kind_info and kind_info.image_grid)
                 and not self._word_pages.get(key, {}).get("no_text_answer")):

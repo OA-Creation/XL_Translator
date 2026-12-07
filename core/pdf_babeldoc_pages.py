@@ -72,6 +72,10 @@ class PdfBabelDocPagesMixin:
         if (not self._babeldoc_route_chosen() or record.source_type == SOURCE_TYPE_IMAGE
                 or record.status == PDF_OUTPUT_STATE_FAILED):
             return []
+        retry = self.__dict__.get("_reflow_retry")
+        if retry is not None:
+            # 版式页原位替换没过检查，再拿段落重排排这几页（core/pdf_layout_first.py）
+            return list(retry.get(str(prepared.item.path), []))
         kind = self._document_kinds.get(str(prepared.item.path))
         if kind is None:
             return []
@@ -79,7 +83,7 @@ class PdfBabelDocPagesMixin:
         return [item.page_number for item in sorted(kind.pages, key=lambda page: page.page_number)
                 if item.kind == KIND_TEXT and not item.image_grid and item.page_number not in reused
                 and page_route(self._settings.pdf, oversized_a3=False, oversized=item.oversized,
-                               page_kind=item.kind) == ROUTE_BABELDOC]
+                               page_kind=item.kind, layout=item.layout) == ROUTE_BABELDOC]
 
     def _babeldoc_unavailable(self) -> str:
         """段落重排用不了的原因（这台电脑、这次任务的设置）；能用返回空串。只查一次。"""
@@ -131,7 +135,7 @@ class PdfBabelDocPagesMixin:
                     raise RuntimeError("任务已停止")
                 try:
                     reply = chat(system, user)
-                except Exception as exc:  # noqa: BLE001 - retried, then BabelDOC decides
+                except Exception as exc:
                     if attempt >= retries:
                         raise
                     logger.debug(f"[PDF] 段落重排的一次请求失败，稍后重试：{exc!r}")
@@ -162,6 +166,12 @@ class PdfBabelDocPagesMixin:
             logger.debug(f"[PDF] 段落重排认原文语言失败，按英文：{exc!r}")
             return _FALLBACK_SOURCE
 
+    def _reflow_fallback_text(self) -> str:
+        """段落重排没用上的页接下来怎么办（写进日志）。"""
+        if self.__dict__.get("_reflow_retry") is not None:
+            return "和原位替换比，用问题少的那份"
+        return "改经 Word 重新排版"
+
     def _run_babeldoc_pages(self, prepared_files: list[_PreparedPdfFile], *, total_pages: int = 0) -> None:
         """按页自动选择、装了段落重排组件时：在转 Word 之前，每份文件的文字页一次交给 BabelDOC，逐页检查。
 
@@ -180,7 +190,7 @@ class PdfBabelDocPagesMixin:
             for prepared, pages in plans:
                 self._mark_babeldoc_pages(str(prepared.item.path), pages, "failed", reason)
             count = sum(len(pages) for _prepared, pages in plans)
-            self._log("WARN", f"{reason}：{count} 页可提取文字的页改经 Word 重新排版。")
+            self._log("WARN", f"{reason}：{count} 页可提取文字的页{self._reflow_fallback_text()}。")
             return
         hooks = self._inplace_hooks
         translate = self._babeldoc_translate_fn()
@@ -197,7 +207,8 @@ class PdfBabelDocPagesMixin:
             self._queue.put(StatusMsg(f"状态：正在重新排版「{record.name}」的 {label}…"))
             self._log("INFO", f"[{record.name}] {label}可提取文字，用段落重排组件在原 PDF 上重新排版。")
             source = Path(record.source_copy_path)
-            work = Path(prepared.translated_pages_dir) / "babeldoc"
+            work = Path(prepared.translated_pages_dir) / (
+                "babeldoc" if self.__dict__.get("_reflow_retry") is None else "babeldoc-layout")
             base = finished
 
             core_share = _CORE_SHARE if self._reflow_core_wanted() else 0.0
@@ -218,7 +229,7 @@ class PdfBabelDocPagesMixin:
                 except Exception as exc:  # noqa: BLE001 - one file only costs its pages a fallback
                     logger.exception("[PDF] 段落重排接统一核心出错")
                     self._mark_babeldoc_pages(key, pages, "failed", "段落重排出错")
-                    self._log("WARN", f"[{record.name}] 段落重排出错，这些页改经 Word 重新排版："
+                    self._log("WARN", f"[{record.name}] 段落重排出错，这些页{self._reflow_fallback_text()}："
                               + user_facing_reason(exc, fallback="处理这份文件时出错。"))
                     continue
                 if lookup is None:
@@ -238,12 +249,12 @@ class PdfBabelDocPagesMixin:
                     source, work, pages=pages, lang_in=self._babeldoc_source_lang(source, pages),
                     lang_out=target, translate=file_translate, workers=workers, custom_prompt=reflow_rules(),
                     glossary=glossary, progress=progress, should_stop=self._stop_event.is_set,
-                    **plain,
+                    font_family=self._reflow_font_family(source, pages), **plain,
                 )
             except Exception as exc:  # noqa: BLE001 - one file only costs its pages a fallback
                 logger.exception("[PDF] 段落重排出错")
                 self._mark_babeldoc_pages(key, pages, "failed", "段落重排出错")
-                self._log("WARN", f"[{record.name}] 段落重排组件出错，这些页改经 Word 重新排版："
+                self._log("WARN", f"[{record.name}] 段落重排组件出错，这些页{self._reflow_fallback_text()}："
                           + user_facing_reason(exc, fallback="处理这份文件时出错。"))
                 continue
             if core:
@@ -257,14 +268,14 @@ class PdfBabelDocPagesMixin:
                 status = "stopped" if result.stopped else "failed"
                 self._mark_babeldoc_pages(key, pages, status, result.error or "段落重排没有完成")
                 if not result.stopped:
-                    self._log("WARN", f"[{record.name}] {result.error or '段落重排没有完成'}，这些页改经 Word 重新排版。")
+                    self._log("WARN", f"[{record.name}] {result.error or '段落重排没有完成'}，这些页{self._reflow_fallback_text()}。")
                 continue
             try:
                 verdicts = check_pages(source, Path(result.output_pdf), pages, target_lang=target)
             except Exception:  # noqa: BLE001 - an unchecked page is never used (logger.exception keeps the traceback)
                 logger.exception("[PDF] 段落重排的逐页检查出错")
                 self._mark_babeldoc_pages(key, pages, "failed", f"{BABELDOC_CHECK_FAILED}（检查出错）")
-                self._log("WARN", f"[{record.name}] 段落重排组件的结果没能检查，这些页改经 Word 重新排版。")
+                self._log("WARN", f"[{record.name}] 段落重排组件的结果没能检查，这些页{self._reflow_fallback_text()}。")
                 continue
             passed = self._keep_checked_pages(record.name, key, pages, verdicts, Path(result.output_pdf),
                                               work / "pages", _extract_pdf_pages)
@@ -292,8 +303,9 @@ class PdfBabelDocPagesMixin:
                 if entry.get("status") == "failed":
                     failed.setdefault(str(entry.get("message") or ""), []).append(number)
             for message, numbers in failed.items():
-                self._log("WARN", f"[{record.name}] 第 {_page_list(numbers)} 页{message}，改经 Word 重新排版。")
-        self._pretranslated_pages = finished
+                self._log("WARN", f"[{record.name}] 第 {_page_list(numbers)} 页{message}，{self._reflow_fallback_text()}。")
+        if self.__dict__.get("_reflow_retry") is None:
+            self._pretranslated_pages = finished
 
     # ── 接统一核心（开关 pdf_reflow_core，core/pdf_reflow_core.py） ─────────────
 
@@ -326,7 +338,12 @@ class PdfBabelDocPagesMixin:
 
         取不到段、整份翻译失败时把这些页记成 failed（改走转 Word）并返回 None；停止时记成 stopped。"""
         from core.babeldoc_component import translate_pdf
-        from core.pdf_reflow_core import AnswerLookup, ParagraphCollector, locate_pages, translate_paragraphs
+        from core.pdf_reflow_core import (
+            AnswerLookup,
+            ParagraphCollector,
+            locate_pages,
+            translate_paragraphs,
+        )
         from core.translation_core.pipeline import Failure
 
         record = prepared.record
@@ -342,7 +359,7 @@ class PdfBabelDocPagesMixin:
             status = "stopped" if collected.stopped else "failed"
             self._mark_babeldoc_pages(key, pages, status, collected.error or "段落重排没有取到段落")
             if not collected.stopped:
-                self._log("WARN", f"[{record.name}] {collected.error or '段落重排没有取到段落'}，这些页改经 Word 重新排版。")
+                self._log("WARN", f"[{record.name}] {collected.error or '段落重排没有取到段落'}，这些页{self._reflow_fallback_text()}。")
             return None
         paragraphs = list(dict.fromkeys(collector.paragraphs))
         self._log("INFO", f"[{record.name}] 段落重排取出 {len(paragraphs)} 段，按统一翻译流程翻译。")
@@ -371,7 +388,7 @@ class PdfBabelDocPagesMixin:
             )
         except Failure as exc:
             self._mark_babeldoc_pages(key, pages, "failed", "段落重排的译文没有拿到")
-            self._log("WARN", f"[{record.name}] 段落重排的段落没能翻译（{exc.fallback}），这些页改经 Word 重新排版。")
+            self._log("WARN", f"[{record.name}] 段落重排的段落没能翻译（{exc.fallback}），这些页{self._reflow_fallback_text()}。")
             return None
         if outcome.stopped:
             self._mark_babeldoc_pages(key, pages, "stopped", "任务已停止")
@@ -452,7 +469,8 @@ class PdfBabelDocPagesMixin:
             result = translate_pdf(
                 source, work, pages=pages, lang_in=self._babeldoc_source_lang(source, pages), lang_out=target,
                 translate=translate, workers=workers, custom_prompt=reflow_rules(), glossary=glossary,
-                should_stop=self._stop_event.is_set, **(plain or {}),
+                should_stop=self._stop_event.is_set, font_family=self._reflow_font_family(source, pages),
+                **(plain or {}),
             )
             if result.requests:
                 logger.info(f"[PDF] [{name}] 段落重排第二次请求模型 {result.requests} 次，"
@@ -464,6 +482,20 @@ class PdfBabelDocPagesMixin:
         except Exception:  # noqa: BLE001 - the first attempt's verdict stands (logger.exception keeps the traceback)
             logger.exception("[PDF] 段落重排第二次出错")
             return None
+
+    @staticmethod
+    def _reflow_font_family(source: Path, pages: list[int]) -> str:
+        """译文用黑体还是宋体：照原文这几页大多数字的字体（maple 2026-12-07，core/pdf_font_family.py）。"""
+        from core.pdf_font_family import dominant_family
+
+        try:
+            family = dominant_family(source, pages)
+        except Exception as exc:  # noqa: BLE001 - the component then picks by the font flags as before
+            logger.debug(f"[PDF] 段落重排：认不出原文字体：{exc!r}")
+            return ""
+        if family:
+            logger.info(f"[PDF] 段落重排译文用{'黑体' if family == 'sans-serif' else '宋体'}一类字体（照原文）")
+        return family
 
     def _mark_babeldoc_pages(self, key: str, pages: list[int], status: str, message: str) -> None:
         for number in pages:
