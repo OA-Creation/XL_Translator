@@ -170,6 +170,18 @@ UNTRANSLATED_SOURCE_WORDS = "untranslated_source_words"
 # PDF 原位替换：原文带下划线的行（日期、签名栏），译文往上挪到不压线（core.pdf_vector.underline，报价单 12-07，
 # maple 12-07 选「修」）。只改摆放，不改译文和字号；默认关，等批测（docs/VERIFICATION_BATCHES.md）。
 PDF_INPLACE_UNDERLINE_CLEAR = "pdf_inplace_underline_clear"
+# PDF 原位替换：数字或编号中间夹着要译的连接短词（「20 à 25%」「CL08. à CL11.」）的行送去翻译
+# （core.pdf_vector.classify._range_word，RTCM 翻译示例 12-07）。以前没有三个字母以上的词就当代号原样留下，
+# 译文里留着法文「à」。会改译文：默认关，等批测（docs/VERIFICATION_BATCHES.md）。
+PDF_INPLACE_RANGE_WORDS = "pdf_inplace_range_words"
+# PDF 原位替换：上下两行大写标题、下一行以问号结尾（「QUI FAIT / QUOI ?」「COMMENT S'APPLIQUE / LE RTCM ?」）
+# 并成一条送去翻译（core.pdf_vector.extract.continues）。以前各翻各的，「由谁负责 / 什么？」断得别扭，
+# 「如何实施 / RTCM是什么？」意思也错了（RTCM 翻译示例 12-07）。会改译文：默认关，等批测。
+PDF_INPLACE_QUESTION_HEADING = "pdf_inplace_question_heading"
+# PDF 段落重排（BabelDOC）译成中日韩文时，交给它的段落里挨着网址、邮箱的空格换成它照样排出空白的字
+# （core.babeldoc_component.keep_url_gaps）。以前分几行的网址并成一段后，排版时空格被丢掉，三个网址连成一串
+# （RTCM 翻译示例封面 12-07）。不改译文文字，只改排版；默认关，等批测。
+PDF_REFLOW_URL_GAPS = "pdf_reflow_url_gaps"
 
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
@@ -211,6 +223,9 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_CELL_STACK: False,
     UNTRANSLATED_SOURCE_WORDS: False,
     PDF_INPLACE_UNDERLINE_CLEAR: False,
+    PDF_INPLACE_RANGE_WORDS: False,
+    PDF_INPLACE_QUESTION_HEADING: False,
+    PDF_REFLOW_URL_GAPS: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}

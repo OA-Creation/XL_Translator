@@ -801,12 +801,27 @@ FUNCTION_TAIL = {"de", "du", "des", "la", "le", "les", "et", "à", "a", "en", "a
                  "sur", "dans", "avec", "of", "the", "and", "to", "in", "for", "with", "on", "by"}
 
 
+def _question_heading(prev: str, nxt: str) -> bool:
+    """两行大写标题，下一行以问号结尾：一个问句折成了两行（「QUI FAIT / QUOI ?」「COMMENT S'APPLIQUE /
+    LE RTCM ?」，RTCM 宣传页 12-07）。上一行不以标点结尾、两行都没有小写字母。开关 ``pdf_inplace_question_heading``。"""
+    from core.internal_switches import PDF_INPLACE_QUESTION_HEADING, is_enabled
+
+    if not nxt.rstrip().endswith(("?", "？")) or prev.endswith(("?", "？", "!", "！", ",")):
+        return False
+    letters = [c for c in prev + nxt if c.isalpha()]
+    if len(letters) < 4 or any(c.islower() for c in letters):
+        return False
+    return is_enabled(PDF_INPLACE_QUESTION_HEADING)
+
+
 def continues(prev: str, nxt: str) -> bool:
     """Next line continues the sentence of the previous one."""
     p, n = prev.rstrip(), nxt.lstrip(" .")
     if not p or not n or n[0] in "-–•*" or p.endswith((":", ".", ";")):
         return False
     if n[0].islower():
+        return True
+    if _question_heading(p, n):
         return True
     last = p.split()[-1].casefold()
     # 断词的连字符紧贴在字母后面（「exam-」）；「zone -」前面有空格，是独立的减号

@@ -17,6 +17,7 @@ import collections
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -243,6 +244,52 @@ def _placeholder_methods(cls):
     cls.get_rich_text_left_placeholder = left
     cls.get_rich_text_right_placeholder = right
     return cls
+
+
+#: 网址、邮箱、域名：``www.``、``http(s)://`` 开头，``名@域名``，或者 ``ademe.fr``、``mem.gov.ma`` 这样以小写后缀结尾。
+_URL_TOKEN_RE = re.compile(
+    r"^(?:https?://\S+|www\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,6}(?:/\S*)?)$")
+_TAG_RE = re.compile(r"<\s*/?\s*style[^>]*>")
+_PLACEHOLDER_RE = re.compile(r"\{\s*v\s*\d+\s*\}")
+_CJK_RE = re.compile(r"[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
+#: 换掉网址旁边空格用的字：BabelDOC 排中文时把普通空格丢掉（封面三行网址排成一串），这个它照样排出空白。
+URL_GAP = "\u2002"
+
+
+def keep_url_gaps(text: str, lang_out: str) -> str:
+    """译成中文、日文、韩文时，交给 BabelDOC 的一段里挨着网址、邮箱的空格换成 ``URL_GAP``。
+
+    BabelDOC 把原文分几行的网址并成一段、行与行之间补一个空格；排中文时它把这种空格丢掉，
+    「www.youtube.com/watch?v=MOELYi5-G7Y」「www.ademe.fr」「www.supertaqa.ma」三行排成一串（RTCM 宣传页封面，12-07）。
+    只换两边都不是中日韩文字、至少一边是网址的空格，别的空格不动。开关 ``pdf_reflow_url_gaps``。"""
+    from core.internal_switches import PDF_REFLOW_URL_GAPS, is_enabled
+    from core.tm_terms import is_cjk_target
+
+    if " " not in text or not is_cjk_target(lang_out) or not is_enabled(PDF_REFLOW_URL_GAPS):
+        return text
+    tags: list[str] = []
+
+    def hide(match: re.Match) -> str:
+        tags.append(match.group(0))
+        return f"\x01{len(tags) - 1}\x02"
+
+    hidden = _TAG_RE.sub(hide, text)
+    parts = hidden.split(" ")
+
+    def bare(token: str) -> str:
+        token = _PLACEHOLDER_RE.sub("", re.sub(r"\x01\d+\x02", "", token))
+        return token.strip("()[]<>\"'“”«»,;:。，；：（）")
+
+    out = [parts[0]]
+    for left, right in zip(parts, parts[1:]):
+        a, b = bare(left), bare(right)
+        # 中文和网址之间的空格是排印留白，不动；只换网址和别的外文（另一个网址、网址的后半截）之间的
+        url = (bool(a) and bool(b) and not _CJK_RE.search(a[-1:] + b[:1])
+               and (bool(_URL_TOKEN_RE.match(a)) or bool(_URL_TOKEN_RE.match(b))))
+        out.append(URL_GAP if url else " ")
+        out.append(right)
+    joined = "".join(out)
+    return re.sub(r"\x01(\d+)\x02", lambda m: tags[int(m.group(1))], joined)
 
 
 def _dumping(call: Callable[[str, str], str]) -> Callable[[str, str], str]:
@@ -654,7 +701,10 @@ def translate_pdf(
     def answer(call: dict[str, Any]) -> None:
         call_id = call.get("id")
         try:
-            text = translate(str(call.get("kind") or "llm"), str(call.get("text") or ""))
+            kind = str(call.get("kind") or "llm")
+            text = translate(kind, str(call.get("text") or ""))
+            if kind == "plain":
+                text = keep_url_gaps(text, lang_out)
             worker.reply({"id": call_id, "text": text})
         except Exception as exc:  # noqa: BLE001 - BabelDOC decides what an untranslated paragraph becomes
             logger.debug(f"[段落重排组件] 一次翻译请求失败：{exc!r}")
