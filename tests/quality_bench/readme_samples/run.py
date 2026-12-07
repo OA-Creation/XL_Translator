@@ -33,6 +33,9 @@ JOBS = [
 ]
 
 
+if os.environ.get("README_ONLY") == "urlprobe":  # 临时：封面网址试排
+    subprocess.run([sys.executable, str(HERE / "url_probe.py")], check=False)
+    sys.exit(0)
 if os.environ.get("README_ONLY") == "showcase":  # 临时：翻译示例（摩洛哥 RTCM 宣传单页，公开）
     JOBS = [("rtcm_depliant.pdf", "fr", "zh", ())]
     os.environ["README_ONLY"] = ""
