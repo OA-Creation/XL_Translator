@@ -15,7 +15,7 @@ import { ApiError, type PdfPage, type PdfPageFile, type PdfPagesSnapshot } from 
 import { createButton, createChip, openModal, showToast, type ModalHandle } from "../components";
 import { t, tx } from "../i18n";
 import { icon } from "../icons";
-import { getClient, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
+import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
 import { el, redactedText } from "./workspace-util";
 import { FIT_CLIP } from "../text-fit";
 
@@ -140,6 +140,31 @@ function confirmPdfPageRerun(surface: Surface, taskId: string, file: PdfPageFile
   });
 }
 
+/** 已经发出、还没看到结束的单页重新生成（按任务记）。快照里 rerun.active 由真变假时，
+ *  靠它知道刚结束的是哪一页，好把横幅、任务结果一起刷新。重开程序时正在跑的那一页由
+ *  loadPdfPagesSnapshot 从快照补记。 */
+const watchedReruns = new Map<string, { relativePath: string; pageNumber: number; since: number }>();
+
+/** 单页重新生成结束：记下结果，重新取任务（需复核计数、文件状态、报告都在任务结果里）。
+ *  成功与否看 rerun.error；成功了再看新页本身是不是仍有问题，照实写，不假装好了。 */
+function notePdfPageRerunSettled(surface: Surface, local: LocalTask, snapshot: PdfPagesSnapshot, requestedAt: number): void {
+  const taskId = local.task.task_id;
+  const watched = watchedReruns.get(taskId);
+  // 发出重新生成之前就在路上的那次快照还是旧状态（没在跑），不能拿它当「已经跑完」。
+  if (!watched || requestedAt < watched.since) return;
+  watchedReruns.delete(taskId);
+  const page = snapshot.files
+    .find((item) => item.relative_path === watched.relativePath)
+    ?.pages.find((item) => item.page_number === watched.pageNumber);
+  const ok = !snapshot.rerun.error;
+  local.lastPageRerun = {
+    pageNumber: watched.pageNumber,
+    ok,
+    needsReview: ok && (!page || pageIsProblem(page, false)),
+  };
+  void refreshTerminalTask(surface, taskId);
+}
+
 async function runPdfPageRerun(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage): Promise<void> {
   // 请求还在路上时表里其他行就得先锁上，不能等两秒后的那次轮询。
   const pending: PendingRerun = { taskId, relativePath: file.relative_path, pageNumber: page.page_number };
@@ -148,6 +173,7 @@ async function runPdfPageRerun(surface: Surface, taskId: string, file: PdfPageFi
   try {
     const c = await getClient();
     await c.rerunPdfPage(taskId, file.relative_path, page.page_number);
+    watchedReruns.set(taskId, { relativePath: file.relative_path, pageNumber: page.page_number, since: performance.now() });
     showToast({ message: t("第 {0} 页正在重新生成，完成后将更新输出文件。", page.page_number) });
   } catch (error) {
     showToast({ message: redactedText((error as Error)?.message, t("重新生成失败。")), error: true });
@@ -956,12 +982,16 @@ function reviewResultChip(page: PdfPage, taskStopped: boolean, reviewEnabled = t
   if (page.quality_flagged || page.emergency_ratio_normalized) {
     return createChip({ label: t("建议复核"), tone: "warn" });
   }
-  if (page.review_status === "passed") return createChip({ label: t("通过"), tone: "ok" });
+  // 任务结束后重新生成过、新结果没问题的页（重新生成成功才会留下「上一版」）：直接说
+  // 「已重新生成」，用户一眼看到刚才那一下生效了。新结果仍有问题的，上面几个分支已经照实拦下。
+  const regenerated = page.has_previous_image;
+  if (page.review_status === "passed") return createChip({ label: regenerated ? t("已重新生成 · 通过") : t("通过"), tone: "ok" });
   // "skipped" 是 PdfPageRecord.review_status 的默认值，意思是这一页没经过审核模型
   // （关了逐页审核，或者还没轮到审核）。它是个真值字符串，不能当成「有审核结论」。
   if (!page.review_status || page.review_status === "skipped") {
     // 这次根本没开审核：这一页正常生成了，就说「已生成」。「未审核」留给开了审核
     // 却没轮到审核的页——那才是值得提一句的事。
+    if (regenerated) return createChip({ label: t("已重新生成"), tone: "ok" });
     return reviewEnabled
       ? createChip({ label: t("未审核"), tone: "mute" })
       : createChip({ label: t("已生成"), tone: "ok" });
@@ -1469,6 +1499,10 @@ async function runPdfPageRestorePrevious(
     // 后端是同步做完才返回的：这个 await 结束时，页图和输出文件都已经换好。
     await c.restorePdfPagePrevious(taskId, file.relative_path, page.page_number);
     showToast({ message: t("已换回上一版，输出文件已重新合成。") });
+    // 换回也改了任务结果（需复核计数、文件状态）：横幅不能还说刚才那次重新生成的结论。
+    const local = stateOf(surface).task;
+    if (local?.task.task_id === taskId) local.lastPageRerun = undefined;
+    void refreshTerminalTask(surface, taskId);
   } catch (error) {
     showToast({ message: redactedText((error as Error)?.message, t("换回上一版失败。")), error: true });
   }
@@ -1548,10 +1582,16 @@ async function loadPdfPagesSnapshot(surface: Surface, taskId: string, options?: 
   if (local.pdfPagesUnavailable) return false;
   try {
     const c = await getClient();
+    const requestedAt = performance.now();
     const snapshot = await c.getPdfPages(taskId);
     if (st.task !== local) return false;
     local.pdfPagesSnapshot = snapshot;
     notifyPdfSnapshotWatchers(taskId, snapshot);
+    if (snapshot.rerun?.active && snapshot.rerun.page_number > 0) {
+      watchedReruns.set(taskId, { relativePath: snapshot.rerun.relative_path, pageNumber: snapshot.rerun.page_number, since: requestedAt });
+    } else if (snapshot.terminal && !snapshot.rerun?.active) {
+      notePdfPageRerunSettled(surface, local, snapshot, requestedAt);
+    }
     if (st.historyOnly) {
       for (const file of st.files) {
         const pageFile = snapshot.files.find((entry) => entry.relative_path === file.relative_path);

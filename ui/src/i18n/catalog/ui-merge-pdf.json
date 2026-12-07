@@ -50,5 +50,25 @@
   "该文件本次未能生成，单页重新生成无法解决；请仅勾选该文件，重新开始翻译。": {
     "en": "This file was not generated this time, so regenerating single pages will not help. Select only this file and start the translation again.",
     "fr": "Ce fichier n'a pas été généré cette fois ; régénérer des pages isolées n'aidera pas. Cochez uniquement ce fichier et relancez la traduction."
+  },
+  "已重新生成": {
+    "en": "Regenerated",
+    "fr": "Régénérée"
+  },
+  "已重新生成 · 通过": {
+    "en": "Regenerated · Passed",
+    "fr": "Régénérée · Validée"
+  },
+  "第 {0} 页已重新生成": {
+    "en": "Page {0} regenerated",
+    "fr": "Page {0} régénérée"
+  },
+  "第 {0} 页已重新生成，仍需复核": {
+    "en": "Page {0} regenerated; still needs review",
+    "fr": "Page {0} régénérée ; encore à vérifier"
+  },
+  "第 {0} 页重新生成未成功，已保留上一版": {
+    "en": "Page {0} could not be regenerated; the previous version was kept",
+    "fr": "La page {0} n'a pas pu être régénérée ; la version précédente a été conservée"
   }
 }
