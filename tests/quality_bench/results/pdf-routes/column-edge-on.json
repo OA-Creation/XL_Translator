@@ -1,0 +1,108 @@
+{
+ "label": "column-edge-on",
+ "pages_per_sample": 4,
+ "babeldoc": true,
+ "model": "gpt-6-luna",
+ "samples": [
+  {
+   "name": "rtcm-depliant",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/e/e0/210707_D01_-_Depliant_RTCM_MA.pdf",
+   "pages": 2,
+   "routes": {
+    "inplace": 1,
+    "babeldoc": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "原位替换没通过检查（数字和原文对不上、有段落没有翻译）；段落重排也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 236.3
+  },
+  {
+   "name": "rtcm-bee",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/5/5f/B%C3%A2timent_%C3%89nerg%C3%A9tiquement_Performant_et_RTCM.pdf",
+   "pages": 4,
+   "routes": {
+    "word_tried": 3,
+    "inplace": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "word_tried",
+     "note": "原位替换没通过检查（字缩得太小）；段落重排也没通过检查（字缩得太小），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "word_tried",
+     "note": "原位替换没通过检查（字缩得太小）；段落重排也没通过检查（字缩得太小），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "word_tried",
+     "note": "原位替换没通过检查（数字和原文对不上、字缩得太小）；段落重排也没通过检查（字缩得太小、有段落没有翻译），用了问题最少的原位替换",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 233.7
+  },
+  {
+   "name": "rtcm-outils",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/c/c8/R%C3%A8glement_Thermique_de_Construction_au_Maroc_et_Outils_Informatiques_de_Mise_en_Oeuvre.pdf",
+   "pages": 4,
+   "routes": {
+    "inplace": 1,
+    "babeldoc": 1,
+    "word_tried": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "原位替换没通过检查（数字和原文对不上、字缩得太小）；段落重排也没通过检查（字缩得太小），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "word_tried",
+     "note": "原位替换没通过检查（字缩得太小、有段落没有翻译）；段落重排也没通过检查（字缩得太小、有段落没有翻译），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "word_tried",
+     "note": "原位替换没通过检查（字缩得太小）；段落重排也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的原位替换",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 143.8
+  }
+ ]
+}
