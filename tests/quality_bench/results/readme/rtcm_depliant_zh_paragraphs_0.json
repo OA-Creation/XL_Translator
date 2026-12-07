@@ -1,0 +1,1160 @@
+[
+ {
+  "id": "p0",
+  "source": "ADEME - Agence de l’Environnement et de la Maîtrise de l’Énergie (France) :www.youtube.com/watch?v{v5}MOELYi5-G7Y www.ademe.fr www.supertaqa.ma",
+  "translation": "法国环境与能源管理署（ADEME）：www.youtube.com/watch?v{v5}MOELYi5-G7Y www.ademe.fr www.supertaqa.ma",
+  "status": "translated"
+ },
+ {
+  "id": "p1",
+  "source": "Le RTCM repose sur l’optimisation de l’enveloppe du bâtiment pour éviter les déperditions thermiques. Les spécifications techniques minimales des perfor- mances thermiques reposent sur la zone climatique où se situe le bâtiment, sa typologie (résidentiel, en- seignement, santé, tourisme...) et son taux global de baies vitrées (TGBV). Elles s’expriment de deux ma- nières : une approche globale dite performancielle et une approche simplifiée dite prescriptive.",
+  "translation": "摩洛哥建筑热工法规通过优化建筑围护结构来避免热量损失。热工性能最低技术规范依据建筑所在的气候区、建筑类型（住宅、教育、医疗、旅游等）及玻璃窗总面积比（TGBV）制定。规范分为两种方法：称为性能法的整体方法，以及称为规定法的简化方法。",
+  "status": "translated"
+ },
+ {
+  "id": "p2",
+  "source": "COMMENT S’APPLIQUE LE RTCM ?",
+  "translation": "摩洛哥建筑热工法规如何适用？",
+  "status": "translated"
+ },
+ {
+  "id": "p3",
+  "source": "L’approche performancielle consiste à fixer les spécifications techniques minimales en termes de performances thermiques du bâtiment, évaluées à travers les besoins énergétiques annuels du bâtiment.",
+  "translation": "性能法是指规定建筑热工性能方面的最低技术规范，并通过建筑年度能源需求进行评估。",
+  "status": "translated"
+ },
+ {
+  "id": "p4",
+  "source": "L’approche prescriptive consiste à fixer les spécifi- cations techniques limites acceptables au niveau de l’enveloppe du bâtiment.",
+  "translation": "规定法是指规定建筑围护结构可接受的技术规范限值。",
+  "status": "translated"
+ },
+ {
+  "id": "p5",
+  "source": "C’EST QUOI LE RÈGLEMENT THERMIQUE DE CONSTRUCTION AU MAROC ?",
+  "translation": "什么是摩洛哥建筑热工法规？",
+  "status": "translated"
+ },
+ {
+  "id": "p6",
+  "source": "Le RTCM relève du décret n° 2-13-874 du 15 octobre 2015, de la loi 47-09 et de la loi 12.90 relative à l’urbanisme. Il a été élaboré grâce à un travail conjoint entre le Ministère de l‘Énergie, des Mines et de l’Environnement et le Ministère de l’Aménagement du Territoire National, de l’Urbanisme, de l’Habitat et de la Politique de la Ville.",
+  "translation": "摩洛哥建筑热工法规（RTCM）依据 2015 年 10 月 15 日第 2-13-874 号法令、第 47-09 号法律及与城市规划相关的第 12.90 号法律制定。该法规由能源、矿业与环境部和国土规划、城市规划、住房与城市政策部联合编制。",
+  "status": "translated"
+ },
+ {
+  "id": "p7",
+  "source": "Pour plus de détails sur les deux approches, se reporter au Règlement thermique de construction au Maroc disponible sur le site de l’Agence Marocaine pour l’Efficacité Énergétique (www.amee.ma).",
+  "translation": "有关这两种方法的更多详情，请参阅摩洛哥能源效率署网站（www.amee.ma）上提供的《摩洛哥建筑热工法规》。",
+  "status": "translated"
+ },
+ {
+  "id": "p8",
+  "source": "Le Règlement Thermique de Construction au Maroc (RTCM) a pour objet de fixer les caractéris- tiques thermiques que doivent respecter les bâ- timents par zone climatique, afin de réduire les besoins en chauffage et climatisation, améliorer le confort thermique, participer à la baisse de la facture énergétique et réduire les émissions de gaz à effet de serre. Il s’applique aux constructions neuves de bâtiments résidentiels et tertiaires à l’exception de l’habitat individuel rural.",
+  "translation": "《摩洛哥建筑热工法规》（RTCM）旨在规定各气候区建筑必须遵守的热工特性，以减少采暖和制冷需求、改善热舒适性、降低能源账单并减少温室气体排放。该法规适用于新建的住宅和非住宅建筑，但农村独立住宅除外。",
+  "status": "translated"
+ },
+ {
+  "id": "p9",
+  "source": "R È G L E M E N T THERMIQUE DE CONSTRUCTION AU M A R OC",
+  "translation": "摩洛哥建筑热工法规",
+  "status": "translated"
+ },
+ {
+  "id": "p10",
+  "source": "Boîte à outils de pilotage pour projets de construction durable",
+  "translation": "可持续建筑项目管理工具包",
+  "status": "translated"
+ },
+ {
+  "id": "p11",
+  "source": "POUR EN SAVOIR PLUS :",
+  "translation": "了解更多：",
+  "status": "translated"
+ },
+ {
+  "id": "p12",
+  "source": "Ministère de l’Énergie, des Mines et de l’Environnement :www.mem.gov.ma",
+  "translation": "能源、矿业与环境部：www.mem.gov.ma",
+  "status": "translated"
+ },
+ {
+  "id": "p13",
+  "source": "Agence Marocaine pour l’Efficacité Énergétique :www.amee.ma",
+  "translation": "摩洛哥能源效率署：www.amee.ma",
+  "status": "translated"
+ },
+ {
+  "id": "p14",
+  "source": "Département Environnement du Ministère de l’Énergie, des Mines et de l’Environnement :www.environnement.gov.ma",
+  "translation": "能源、矿业与环境部环境司：www.environnement.gov.ma",
+  "status": "translated"
+ },
+ {
+  "id": "p15",
+  "source": "* Le logiciel Binayate existe en trois versions : prescriptive, performancielle et 3D.",
+  "translation": "* Binayate软件有三个版本：规定性、性能型和3D。",
+  "status": "translated"
+ },
+ {
+  "id": "p16",
+  "source": "QUELLES ACTIVITÉS MENER POUR METTRE EN ŒUVRE LE RTCM ET AVEC QUELS OUTILS ?",
+  "translation": "实施摩洛哥建筑热工法规需要开展哪些活动？使用哪些工具？",
+  "status": "translated"
+ },
+ {
+  "id": "p17",
+  "source": "RÉALISATION",
+  "translation": "实施",
+  "status": "translated"
+ },
+ {
+  "id": "p18",
+  "source": "Toits",
+  "translation": "屋顶",
+  "status": "translated"
+ },
+ {
+  "id": "p19",
+  "source": "25 à 30%",
+  "translation": "25%至30%",
+  "status": "translated"
+ },
+ {
+  "id": "p20",
+  "source": "Air neuf et fuite",
+  "translation": "新风与渗漏",
+  "status": "translated"
+ },
+ {
+  "id": "p21",
+  "source": "QUI FAIT QUOI ?",
+  "translation": "职责分工是什么？",
+  "status": "translated"
+ },
+ {
+  "id": "p22",
+  "source": "L’architecte (MOE)",
+  "translation": "建筑师（设计与施工监理方）",
+  "status": "translated"
+ },
+ {
+  "id": "p23",
+  "source": "Il est le garant du respect du RTCM tout",
+  "translation": "他负责确保在整个建设项目过程中遵守摩洛哥建筑热工法规",
+  "status": "translated"
+ },
+ {
+  "id": "p24",
+  "source": "au long du projet de construction.",
+  "translation": "在整个建设项目期间。",
+  "status": "translated"
+ },
+ {
+  "id": "p25",
+  "source": "Le Maître d’OuvrageC’est le commanditaire du projet.",
+  "translation": "业主是项目委托方。",
+  "status": "translated"
+ },
+ {
+  "id": "p26",
+  "source": "Le bureau d’études",
+  "translation": "设计院",
+  "status": "translated"
+ },
+ {
+  "id": "p27",
+  "source": "Binayate*",
+  "translation": "Binayate*",
+  "status": "translated"
+ },
+ {
+  "id": "p28",
+  "source": "M04. Matrice des coûts",
+  "translation": "M04. 成本矩阵",
+  "status": "translated"
+ },
+ {
+  "id": "p29",
+  "source": "CL03. Contrôle et suivi de la démarche durable",
+  "translation": "CL03. 可持续工作流程的检查与跟进",
+  "status": "translated"
+ },
+ {
+  "id": "p30",
+  "source": "G01. Guide Construction durable",
+  "translation": "G01. 可持续建设指南",
+  "status": "translated"
+ },
+ {
+  "id": "p31",
+  "source": "RD01. Règlement thermique de construction au Maroc",
+  "translation": "RD01. 摩洛哥建筑热工法规",
+  "status": "translated"
+ },
+ {
+  "id": "p32",
+  "source": "G02. Guide Exploitation durable des bâtiments",
+  "translation": "G02. 建筑可持续运营指南",
+  "status": "translated"
+ },
+ {
+  "id": "p33",
+  "source": "techniques - BET (MOE)",
+  "translation": "技术设计院（设计与施工监理方）",
+  "status": "translated"
+ },
+ {
+  "id": "p34",
+  "source": "Il conseille l’architecte dans",
+  "translation": "为建筑师提供建议，协助其",
+  "status": "translated"
+ },
+ {
+  "id": "p35",
+  "source": "les choix des matériaux",
+  "translation": "选择材料",
+  "status": "translated"
+ },
+ {
+  "id": "p36",
+  "source": "pour atteindre les",
+  "translation": "以达到",
+  "status": "translated"
+ },
+ {
+  "id": "p37",
+  "source": "performances thermiques",
+  "translation": "热工性能",
+  "status": "translated"
+ },
+ {
+  "id": "p38",
+  "source": "exigées par le RTCM.",
+  "translation": "《摩洛哥建筑热工法规》要求的性能。",
+  "status": "translated"
+ },
+ {
+  "id": "p39",
+  "source": "Le bureau",
+  "translation": "技术检查机构",
+  "status": "translated"
+ },
+ {
+  "id": "p40",
+  "source": "de contrôle (BCT)",
+  "translation": "控制（BCT）",
+  "status": "translated"
+ },
+ {
+  "id": "p41",
+  "source": "Vérifie le respect de la",
+  "translation": "检查是否符合",
+  "status": "translated"
+ },
+ {
+  "id": "p42",
+  "source": "conformité des plans et/",
+  "translation": "图纸和/",
+  "status": "translated"
+ },
+ {
+  "id": "p43",
+  "source": "ou des ouvrages dans les",
+  "translation": "或工程实体在",
+  "status": "translated"
+ },
+ {
+  "id": "p44",
+  "source": "différentes étapes de la",
+  "translation": "各个阶段的",
+  "status": "translated"
+ },
+ {
+  "id": "p45",
+  "source": "1.1. Sélection",
+  "translation": "1.1. 方案选择",
+  "status": "translated"
+ },
+ {
+  "id": "p46",
+  "source": "Moe/ Esquisse",
+  "translation": "设计与施工监理方 / 草图方案",
+  "status": "translated"
+ },
+ {
+  "id": "p47",
+  "source": "1.2. Avant-projet",
+  "translation": "1.2. 初步方案",
+  "status": "translated"
+ },
+ {
+  "id": "p48",
+  "source": "sommaire",
+  "translation": "初步方案",
+  "status": "translated"
+ },
+ {
+  "id": "p49",
+  "source": "1.3. Avant-projet",
+  "translation": "1.3. 详细设计",
+  "status": "translated"
+ },
+ {
+  "id": "p50",
+  "source": "détaillé",
+  "translation": "详细",
+  "status": "translated"
+ },
+ {
+  "id": "p51",
+  "source": "la construction de",
+  "translation": "建筑围护结构的施工",
+  "status": "translated"
+ },
+ {
+  "id": "p52",
+  "source": "l’enveloppe (MOE,",
+  "translation": "（设计与施工监理方，",
+  "status": "translated"
+ },
+ {
+  "id": "p53",
+  "source": "BCT et OPC)",
+  "translation": "BCT 和 OPC）",
+  "status": "translated"
+ },
+ {
+  "id": "p54",
+  "source": "Vérifier que ce qui",
+  "translation": "检查已完成的内容",
+  "status": "translated"
+ },
+ {
+  "id": "p55",
+  "source": "a été réalisé est",
+  "translation": "是否",
+  "status": "translated"
+ },
+ {
+  "id": "p56",
+  "source": "conforme à ce qui",
+  "translation": "符合……的内容",
+  "status": "translated"
+ },
+ {
+  "id": "p57",
+  "source": "2,5% pour",
+  "translation": "2.5%的比例",
+  "status": "translated"
+ },
+ {
+  "id": "p58",
+  "source": "intégrer le RTCM,",
+  "translation": "纳入摩洛哥建筑热工法规，",
+  "status": "translated"
+ },
+ {
+  "id": "p59",
+  "source": "idéalement 6%",
+  "translation": "理想情况下为6%",
+  "status": "translated"
+ },
+ {
+  "id": "p60",
+  "source": "Choisir un terrain",
+  "translation": "选择一块用地",
+  "status": "translated"
+ },
+ {
+  "id": "p61",
+  "source": "qui permettra",
+  "translation": "以便",
+  "status": "translated"
+ },
+ {
+  "id": "p62",
+  "source": "l’exploitation",
+  "translation": "运营",
+  "status": "translated"
+ },
+ {
+  "id": "p63",
+  "source": "mensuel de suivi",
+  "translation": "月度跟进",
+  "status": "translated"
+ },
+ {
+  "id": "p64",
+  "source": "de chantier",
+  "translation": "施工现场",
+  "status": "translated"
+ },
+ {
+  "id": "p65",
+  "source": "CL14. à CL17.",
+  "translation": "CL14.至CL17.",
+  "status": "translated"
+ },
+ {
+  "id": "p66",
+  "source": "Suivi réception",
+  "translation": "验收跟进",
+  "status": "translated"
+ },
+ {
+  "id": "p67",
+  "source": "(par lot)",
+  "translation": "（按标段）",
+  "status": "translated"
+ },
+ {
+  "id": "p68",
+  "source": "Élaborer l’APS en",
+  "translation": "编制初步方案，",
+  "status": "translated"
+ },
+ {
+  "id": "p69",
+  "source": "l’enveloppe et les",
+  "translation": "围护结构及",
+  "status": "translated"
+ },
+ {
+  "id": "p70",
+  "source": "menuiseries le cas",
+  "translation": "门窗（如",
+  "status": "translated"
+ },
+ {
+  "id": "p71",
+  "source": "échéant",
+  "translation": "适用）",
+  "status": "translated"
+ },
+ {
+  "id": "p72",
+  "source": "Réaliser des",
+  "translation": "开展",
+  "status": "translated"
+ },
+ {
+  "id": "p73",
+  "source": "contrôles et",
+  "translation": "检查和",
+  "status": "translated"
+ },
+ {
+  "id": "p74",
+  "source": "vérifications sur",
+  "translation": "核查",
+  "status": "translated"
+ },
+ {
+  "id": "p75",
+  "source": "réalisation.",
+  "translation": "实施情况。",
+  "status": "translated"
+ },
+ {
+  "id": "p76",
+  "source": "1.1. Cadrage",
+  "translation": "1.1. 项目",
+  "status": "translated"
+ },
+ {
+  "id": "p77",
+  "source": "du projet",
+  "translation": "范围界定",
+  "status": "translated"
+ },
+ {
+  "id": "p78",
+  "source": "1.2. Études",
+  "translation": "1.2. 前期",
+  "status": "translated"
+ },
+ {
+  "id": "p79",
+  "source": "préliminaires",
+  "translation": "研究",
+  "status": "translated"
+ },
+ {
+  "id": "p80",
+  "source": "Programmation",
+  "translation": "规划",
+  "status": "translated"
+ },
+ {
+  "id": "p81",
+  "source": "1.4. Autorisation",
+  "translation": "1.4. 建设许可",
+  "status": "translated"
+ },
+ {
+  "id": "p82",
+  "source": "de construire",
+  "translation": "建设",
+  "status": "translated"
+ },
+ {
+  "id": "p83",
+  "source": "1.5. Études",
+  "translation": "1.5. 施工",
+  "status": "translated"
+ },
+ {
+  "id": "p84",
+  "source": "d’exécution",
+  "translation": "设计",
+  "status": "translated"
+ },
+ {
+  "id": "p85",
+  "source": "1.1. Passation",
+  "translation": "1.1. 合同",
+  "status": "translated"
+ },
+ {
+  "id": "p86",
+  "source": "des marchés",
+  "translation": "授予",
+  "status": "translated"
+ },
+ {
+  "id": "p87",
+  "source": "20 à 25%",
+  "translation": "20 至 25%",
+  "status": "translated"
+ },
+ {
+  "id": "p88",
+  "source": "Ponts thermiques",
+  "translation": "热桥",
+  "status": "translated"
+ },
+ {
+  "id": "p89",
+  "source": "5 à 10%",
+  "translation": "5 至 10%",
+  "status": "translated"
+ },
+ {
+  "id": "p90",
+  "source": "Fenêtres",
+  "translation": "窗户",
+  "status": "translated"
+ },
+ {
+  "id": "p91",
+  "source": "10 à 15%",
+  "translation": "10 至 15%",
+  "status": "translated"
+ },
+ {
+  "id": "p92",
+  "source": "Plancher bas",
+  "translation": "底层地板",
+  "status": "translated"
+ },
+ {
+  "id": "p93",
+  "source": "1.3. Contrôle",
+  "translation": "1.3. 工程",
+  "status": "translated"
+ },
+ {
+  "id": "p94",
+  "source": "des travaux",
+  "translation": "监督",
+  "status": "translated"
+ },
+ {
+  "id": "p95",
+  "source": "1.4. Réception",
+  "translation": "1.4. 验收",
+  "status": "translated"
+ },
+ {
+  "id": "p96",
+  "source": "1.6. Dossier",
+  "translation": "1.6. 咨询文件",
+  "status": "translated"
+ },
+ {
+  "id": "p97",
+  "source": "consultation",
+  "translation": "咨询",
+  "status": "translated"
+ },
+ {
+  "id": "p98",
+  "source": "Élaborer une",
+  "translation": "编制一份",
+  "status": "translated"
+ },
+ {
+  "id": "p99",
+  "source": "étude d’impact",
+  "translation": "影响研究",
+  "status": "translated"
+ },
+ {
+  "id": "p100",
+  "source": "énergétique",
+  "translation": "能源",
+  "status": "translated"
+ },
+ {
+  "id": "p101",
+  "source": "Réaliser une",
+  "translation": "制作一张",
+  "status": "translated"
+ },
+ {
+  "id": "p102",
+  "source": "planche de détail",
+  "translation": "节点详图",
+  "status": "translated"
+ },
+ {
+  "id": "p103",
+  "source": "de l’isolation de",
+  "translation": "……的保温层",
+  "status": "translated"
+ },
+ {
+  "id": "p104",
+  "source": "a été conçu par",
+  "translation": "由……设计",
+  "status": "translated"
+ },
+ {
+  "id": "p105",
+  "source": "une simulation",
+  "translation": "一次模拟",
+  "status": "translated"
+ },
+ {
+  "id": "p106",
+  "source": "thermique (BCT)",
+  "translation": "热工（BCT）",
+  "status": "translated"
+ },
+ {
+  "id": "p107",
+  "source": "Obtenir la fiche",
+  "translation": "获取……说明书",
+  "status": "translated"
+ },
+ {
+  "id": "p108",
+  "source": "technique RTCM",
+  "translation": "摩洛哥建筑热工法规技术",
+  "status": "translated"
+ },
+ {
+  "id": "p109",
+  "source": "sur le logiciel",
+  "translation": "在软件上",
+  "status": "translated"
+ },
+ {
+  "id": "p110",
+  "source": "des MOE et un",
+  "translation": "设计与施工监理方和一名",
+  "status": "translated"
+ },
+ {
+  "id": "p111",
+  "source": "BCT avec de",
+  "translation": "一名有……经验的 BCT",
+  "status": "translated"
+ },
+ {
+  "id": "p112",
+  "source": "l’expérience",
+  "translation": "经验",
+  "status": "translated"
+ },
+ {
+  "id": "p113",
+  "source": "en efficacité",
+  "translation": "能效",
+  "status": "translated"
+ },
+ {
+  "id": "p114",
+  "source": "Élaborer l’esquisse",
+  "translation": "编制草图",
+  "status": "translated"
+ },
+ {
+  "id": "p115",
+  "source": "d’évaluation",
+  "translation": "评估",
+  "status": "translated"
+ },
+ {
+  "id": "p116",
+  "source": "entreprises",
+  "translation": "企业",
+  "status": "translated"
+ },
+ {
+  "id": "p117",
+  "source": "CL08. à CL11.",
+  "translation": "CL08. 至 CL11.",
+  "status": "translated"
+ },
+ {
+  "id": "p118",
+  "source": "Documentation",
+  "translation": "文件资料",
+  "status": "translated"
+ },
+ {
+  "id": "p119",
+  "source": "exécution (par lot)",
+  "translation": "施工（按专业分项）",
+  "status": "translated"
+ },
+ {
+  "id": "p120",
+  "source": "M19. Rapport",
+  "translation": "M19. 报告",
+  "status": "translated"
+ },
+ {
+  "id": "p121",
+  "source": "prenant en compte",
+  "translation": "考虑到",
+  "status": "translated"
+ },
+ {
+  "id": "p122",
+  "source": "les caractéristiques",
+  "translation": "特性",
+  "status": "translated"
+ },
+ {
+  "id": "p123",
+  "source": "de l’enveloppe",
+  "translation": "围护结构的",
+  "status": "translated"
+ },
+ {
+  "id": "p124",
+  "source": "Identifier le type",
+  "translation": "确定类型",
+  "status": "translated"
+ },
+ {
+  "id": "p125",
+  "source": "d’approche en",
+  "translation": "方法",
+  "status": "translated"
+ },
+ {
+  "id": "p126",
+  "source": "fonction du TGBV",
+  "translation": "根据 TGBV",
+  "status": "translated"
+ },
+ {
+  "id": "p127",
+  "source": "Dessiner une",
+  "translation": "绘制一张",
+  "status": "translated"
+ },
+ {
+  "id": "p128",
+  "source": "planche de détails",
+  "translation": "节点详图",
+  "status": "translated"
+ },
+ {
+  "id": "p129",
+  "source": "des ruptures de",
+  "translation": "热桥断点的",
+  "status": "translated"
+ },
+ {
+  "id": "p130",
+  "source": "ponts thermiques",
+  "translation": "热桥",
+  "status": "translated"
+ },
+ {
+  "id": "p131",
+  "source": "Élaborer un",
+  "translation": "编制一份",
+  "status": "translated"
+ },
+ {
+  "id": "p132",
+  "source": "règlement de",
+  "translation": "法规",
+  "status": "translated"
+ },
+ {
+  "id": "p133",
+  "source": "sur l’isolation de",
+  "translation": "关于围护结构保温的",
+  "status": "translated"
+ },
+ {
+  "id": "p134",
+  "source": "l’enveloppe du",
+  "translation": "建筑围护结构的",
+  "status": "translated"
+ },
+ {
+  "id": "p135",
+  "source": "bâtiment dans le",
+  "translation": "建筑物中的",
+  "status": "translated"
+ },
+ {
+  "id": "p136",
+  "source": "programme du",
+  "translation": "项目计划的",
+  "status": "translated"
+ },
+ {
+  "id": "p137",
+  "source": "projet",
+  "translation": "项目",
+  "status": "translated"
+ },
+ {
+  "id": "p138",
+  "source": "Sélectionner",
+  "translation": "选择",
+  "status": "translated"
+ },
+ {
+  "id": "p139",
+  "source": "consultation MOE",
+  "translation": "设计与施工监理方咨询",
+  "status": "translated"
+ },
+ {
+  "id": "p140",
+  "source": "M12. Grille",
+  "translation": "M12. 评估表",
+  "status": "translated"
+ },
+ {
+  "id": "p141",
+  "source": "d’évaluation MOE",
+  "translation": "设计与施工监理方评估",
+  "status": "translated"
+ },
+ {
+  "id": "p142",
+  "source": "CL04.",
+  "translation": "CL04.",
+  "status": "locked"
+ },
+ {
+  "id": "p143",
+  "source": "Recommandations",
+  "translation": "建议",
+  "status": "translated"
+ },
+ {
+  "id": "p144",
+  "source": "M15. Grille",
+  "translation": "M15. 评估表",
+  "status": "translated"
+ },
+ {
+  "id": "p145",
+  "source": "7 à 10%",
+  "translation": "7%至10%",
+  "status": "translated"
+ },
+ {
+  "id": "p146",
+  "source": "Murs de façade",
+  "translation": "外墙",
+  "status": "translated"
+ },
+ {
+  "id": "p147",
+  "source": "Zones de déperdition énergétique :",
+  "translation": "能量损失区域：",
+  "status": "translated"
+ },
+ {
+  "id": "p148",
+  "source": "CL07.",
+  "translation": "CL07.",
+  "status": "locked"
+ },
+ {
+  "id": "p149",
+  "source": "APD technique",
+  "translation": "技术详细设计",
+  "status": "translated"
+ },
+ {
+  "id": "p150",
+  "source": "Logiciel Binayate*",
+  "translation": "Binayate* 软件",
+  "status": "translated"
+ },
+ {
+  "id": "p151",
+  "source": "l’enveloppe et",
+  "translation": "围护结构和",
+  "status": "translated"
+ },
+ {
+  "id": "p152",
+  "source": "des menuiseries",
+  "translation": "门窗",
+  "status": "translated"
+ },
+ {
+  "id": "p153",
+  "source": "extérieures",
+  "translation": "外部",
+  "status": "translated"
+ },
+ {
+  "id": "p154",
+  "source": "Calculer le bilan",
+  "translation": "计算热工",
+  "status": "translated"
+ },
+ {
+  "id": "p155",
+  "source": "thermique du",
+  "translation": "平衡",
+  "status": "translated"
+ },
+ {
+  "id": "p156",
+  "source": "Sélectionner les",
+  "translation": "选择",
+  "status": "translated"
+ },
+ {
+  "id": "p157",
+  "source": "entreprises qui",
+  "translation": "施工企业",
+  "status": "translated"
+ },
+ {
+  "id": "p158",
+  "source": "disposent de",
+  "translation": "具备",
+  "status": "translated"
+ },
+ {
+  "id": "p159",
+  "source": "compétences",
+  "translation": "能力",
+  "status": "translated"
+ },
+ {
+  "id": "p160",
+  "source": "1.2. Complé-",
+  "translation": "1.2. 补充—",
+  "status": "translated"
+ },
+ {
+  "id": "p161",
+  "source": "ments études",
+  "translation": "研究",
+  "status": "translated"
+ },
+ {
+  "id": "p162",
+  "source": "PLANIFICATION",
+  "translation": "规划",
+  "status": "translated"
+ },
+ {
+  "id": "p163",
+  "source": "OUTILS",
+  "translation": "工具",
+  "status": "translated"
+ },
+ {
+  "id": "p164",
+  "source": "de ses atouts",
+  "translation": "其优势",
+  "status": "translated"
+ },
+ {
+  "id": "p165",
+  "source": "pour optimiser",
+  "translation": "以优化",
+  "status": "translated"
+ },
+ {
+  "id": "p166",
+  "source": "l’application",
+  "translation": "实施",
+  "status": "translated"
+ },
+ {
+  "id": "p167",
+  "source": "du RTCM",
+  "translation": "摩洛哥建筑热工法规",
+  "status": "translated"
+ },
+ {
+  "id": "p168",
+  "source": "Intégrer des",
+  "translation": "纳入",
+  "status": "translated"
+ },
+ {
+  "id": "p169",
+  "source": "recommandations",
+  "translation": "建议",
+  "status": "translated"
+ },
+ {
+  "id": "p170",
+  "source": "APS archi",
+  "translation": "建筑初步方案",
+  "status": "translated"
+ },
+ {
+  "id": "p171",
+  "source": "CL01. Choix",
+  "translation": "CL01. 选择",
+  "status": "translated"
+ },
+ {
+  "id": "p172",
+  "source": "du terrain",
+  "translation": "场地",
+  "status": "translated"
+ },
+ {
+  "id": "p173",
+  "source": "M08. Matrice",
+  "translation": "M08. 矩阵",
+  "status": "translated"
+ },
+ {
+  "id": "p174",
+  "source": "des risques",
+  "translation": "风险",
+  "status": "translated"
+ },
+ {
+  "id": "p175",
+  "source": "Programme",
+  "translation": "方案",
+  "status": "translated"
+ },
+ {
+  "id": "p176",
+  "source": "Élaborer les",
+  "translation": "编制",
+  "status": "translated"
+ },
+ {
+  "id": "p177",
+  "source": "compléments",
+  "translation": "补充",
+  "status": "translated"
+ },
+ {
+  "id": "p178",
+  "source": "d’études",
+  "translation": "设计",
+  "status": "translated"
+ },
+ {
+  "id": "p179",
+  "source": "concernant",
+  "translation": "关于",
+  "status": "translated"
+ },
+ {
+  "id": "p180",
+  "source": "bioclimatique",
+  "translation": "生物气候",
+  "status": "translated"
+ },
+ {
+  "id": "p181",
+  "source": "CL02.",
+  "translation": "CL02.",
+  "status": "locked"
+ },
+ {
+  "id": "p182",
+  "source": "esquisse",
+  "translation": "草图",
+  "status": "translated"
+ },
+ {
+  "id": "p183",
+  "source": "architecturale",
+  "translation": "建筑",
+  "status": "translated"
+ },
+ {
+  "id": "p184",
+  "source": "favorisant les",
+  "translation": "有利于",
+  "status": "translated"
+ },
+ {
+  "id": "p185",
+  "source": "CONCEPTION",
+  "translation": "设计",
+  "status": "translated"
+ },
+ {
+  "id": "p186",
+  "source": "Prévoir un",
+  "translation": "预留一个",
+  "status": "translated"
+ },
+ {
+  "id": "p187",
+  "source": "budget majoré",
+  "translation": "增加的预算",
+  "status": "translated"
+ },
+ {
+  "id": "p188",
+  "source": "de minimum",
+  "translation": "至少",
+  "status": "translated"
+ },
+ {
+  "id": "p189",
+  "source": "CL05.",
+  "translation": "CL05.",
+  "status": "locked"
+ },
+ {
+  "id": "p190",
+  "source": "APS technique",
+  "translation": "技术初步方案",
+  "status": "translated"
+ },
+ {
+  "id": "p191",
+  "source": "CL06.",
+  "translation": "CL06.",
+  "status": "locked"
+ },
+ {
+  "id": "p192",
+  "source": "APD archi",
+  "translation": "建筑详细设计",
+  "status": "translated"
+ }
+]

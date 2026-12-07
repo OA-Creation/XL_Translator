@@ -1,0 +1,18 @@
+[
+  {
+    "sample": "rtcm_depliant.pdf",
+    "from": "fr",
+    "to": "zh",
+    "seconds": 274.3,
+    "exit": 0,
+    "outputs": [
+      "rtcm_depliant_zh.pdf"
+    ],
+    "state": "completed_with_issues",
+    "detail": [
+      "1 页几种方式都没通过检查，用了问题最少的重新排版结果，原因见任务报告"
+    ],
+    "review": null,
+    "api_calls": 13
+  }
+]
