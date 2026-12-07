@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from core.internal_switches import DEDUP_ACROSS_FILES, is_enabled
+from core.internal_switches import DEDUP_ACROSS_FILES, PDF_REFLOW_CORE, is_enabled
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, Rule
 from translator_adapter import MODE_TRANSLATION_ONLY
@@ -55,6 +55,13 @@ class Column:
     fmt: str = ""
     #: 这种格式的翻译单元会带哪些标签（按标签写条件的规则只对有这些标签的格式算数）。None 表示不限。
     labels: frozenset[str] | None = None
+    #: 这一列走 ``scope`` 要看的内部开关：关着时这一列当不走统一核心（只看 static）。
+    switch: str = ""
+
+    def core_scope(self) -> DedupScope | None:
+        if self.switch and not is_enabled(self.switch):
+            return None
+        return self.scope
 
 
 COLUMNS: tuple[Column, ...] = (
@@ -63,7 +70,9 @@ COLUMNS: tuple[Column, ...] = (
     Column("file", Text3("PPT、文本、字幕", "PowerPoint, text, subtitles", "PowerPoint, texte, sous-titres"), DedupScope.FILE),
     Column("cad", Text3("CAD", "CAD", "CAO"), DedupScope.DRAWING),
     Column("pdf_page", Text3("PDF 图纸页", "PDF drawing pages", "PDF : pages de plans"), DedupScope.PAGE),
-    Column("pdf_text", Text3("PDF 文字页", "PDF text pages", "PDF : pages de texte"), None),
+    # 段落重排的页：段落交给「按文件」的统一核心（core/pdf_reflow_core.py），页面检查、退到转 Word 在格式那边。
+    Column("pdf_text", Text3("PDF 文字页", "PDF text pages", "PDF : pages de texte"), DedupScope.FILE,
+           switch=PDF_REFLOW_CORE),
 )
 
 _ONLY_TRANSLATION = Text3("仅译文时", "Translation only", "Traduction seule")
@@ -100,6 +109,9 @@ def _four(value: Cell = YES, **override: Cell) -> dict[str, Cell]:
 
 T = Text3
 
+#: 文本服务里做的步骤（不按走法登记）：PDF 文字页接进统一核心后也有。
+_REFLOW_CORE: dict[str, tuple[str, Cell]] = {"pdf_text": (PDF_REFLOW_CORE, YES)}
+
 STAGES: tuple[Stage, ...] = (
     Stage(
         T("读取文件", "Read the file", "Lecture du fichier"),
@@ -125,10 +137,11 @@ STAGES: tuple[Stage, ...] = (
                              file=T("单个文件内", "Within a file", "Dans un fichier"),
                              cad=T("单张图纸内", "Within a drawing", "Dans un plan"),
                              pdf_page=T("单页内", "Within a page", "Dans une page"), pdf_text=NO),
-                 switched={"file": (DEDUP_ACROSS_FILES, T("整批文件", "Whole batch", "Tout le lot"))}),  # S4
+                 switched={"file": (DEDUP_ACROSS_FILES, T("整批文件", "Whole batch", "Tout le lot")),
+                           "pdf_text": (PDF_REFLOW_CORE, T("单个文件内", "Within a file", "Dans un fichier"))}),  # S4
             Step(T("记忆库中已有的整句直接采用", "Reuse whole sentences already in the translation memory",
                    "Reprendre les phrases déjà présentes dans la mémoire de traduction"),
-                 static=_all(YES, pdf_text=NO)),  # S7
+                 static=_all(YES, pdf_text=NO), switched=_REFLOW_CORE),  # S7
             Step(T("夹杂多种语言的内容单独翻译，不用记忆库", "Translate mixed-language text separately, without the memory",
                    "Traduire à part le texte en plusieurs langues, sans la mémoire"),
                  ids=("R1.4",), static=_four(YES)),  # CAD 分语种两路（S5）
@@ -143,7 +156,7 @@ STAGES: tuple[Stage, ...] = (
             Step(T("开启「自动识别场景」时先通读全文，写一段文档说明",
                    "With “Detect scenario” on, read the whole document first and write a short description",
                    "Avec « Détecter le contexte » activé, lire d'abord tout le document et en rédiger une description"),
-                 static=_all(YES, pdf_page=T("按页", "Per page", "Par page"), pdf_text=NO)),  # S6
+                 static=_all(YES, pdf_page=T("按页", "Per page", "Par page"), pdf_text=NO), switched=_REFLOW_CORE),  # S6
             Step(T("「自动识别场景」时，反复出现的词先确定统一译法",
                    "With “Detect scenario” on, settle one translation for recurring terms first",
                    "Avec « Détecter le contexte » activé, fixer d'abord une traduction unique des termes récurrents"),
@@ -151,7 +164,7 @@ STAGES: tuple[Stage, ...] = (
             Step(T("附上本批涉及的记忆库词条和您的补充要求", "Attach the memory entries used in the batch and your extra instructions",
                    "Joindre les entrées de mémoire concernées et vos consignes supplémentaires"),
                  static=_all(YES, pdf_text=T("仅补充要求和「始终采用」词条", "Only extra instructions and “Always use” entries",
-                                             "Seulement consignes et entrées « Toujours utiliser »"))),  # R4.1 R4.6
+                                             "Seulement consignes et entrées « Toujours utiliser »")), switched=_REFLOW_CORE),  # R4.1 R4.6
             Step(T("附上前后文和表头；其中记忆库已有的词附上既定译法",
                    "Attach nearby text and table headers, with the saved translation of words already in the memory",
                    "Joindre le texte voisin et les en-têtes, avec la traduction enregistrée des mots déjà en mémoire"),
@@ -197,7 +210,7 @@ STAGES: tuple[Stage, ...] = (
                  ids=("R5.8", "R5.9"), static=_all(YES, pdf_text=T("整页检查", "Whole-page check", "Contrôle par page"))),  # R5.2
             Step(T("规则未通过的交给模型复查，意思一致即采用", "Send rule failures to the model; keep them if the meaning matches",
                    "Faire revoir par le modèle les échecs de règle ; garder si le sens correspond"),
-                 static=_all(YES, pdf_text=NO)),  # R5.3
+                 static=_all(YES, pdf_text=NO), switched=_REFLOW_CORE),  # R5.3
             Step(T("复查时附上前后文", "Include nearby text when reviewing", "Joindre le texte voisin lors de la révision"),
                  ids=("R3.2",), static={"excel": YES, "word": YES}),  # Excel：上下文包（3a）；Word：恢复池
             Step(T("程序拿不准是不是已是目标语言的，请模型确认", "Ask the model when unsure whether text is already in the target language",
@@ -219,7 +232,7 @@ STAGES: tuple[Stage, ...] = (
             Step(T("带着复查意见重新翻译；多轮仍未通过的保留最后一版并标为需复核",
                    "Retranslate with the review notes; after several failed rounds keep the last version and flag it",
                    "Retraduire avec les remarques ; après plusieurs échecs, garder la dernière version et la signaler"),
-                 static=_all(YES, pdf_text=NO)),  # R6.3 R6.4
+                 static=_all(YES, pdf_text=NO), switched=_REFLOW_CORE),  # R6.3 R6.4
             Step(T("译文中残留的原文自动补译", "Translate leftover source text in the translation",
                    "Traduire le texte source resté dans la traduction"),
                  ids=("R6.2", "R6.1")),
@@ -229,7 +242,7 @@ STAGES: tuple[Stage, ...] = (
                  ids=("R6.8",)),
             Step(T("目标为繁体中文时，把简体字改为繁体", "Convert Simplified characters when the target is Traditional Chinese",
                    "Convertir les caractères simplifiés quand la cible est le chinois traditionnel"),
-                 static=_all(YES, pdf_text=NO)),  # R6.5（引擎层共用）
+                 static=_all(YES, pdf_text=NO), switched=_REFLOW_CORE),  # R6.5（引擎层共用）
             Step(T("按目标语言整理标点和空格，例如法文问号、冒号前的空格",
                    "Tidy punctuation and spacing for the target language, e.g. the space before French “?” and “:”",
                    "Harmoniser ponctuation et espaces selon la langue cible, p. ex. l'espace avant « ? » et « : »"),
@@ -299,7 +312,8 @@ INTRO = Text3(
     "Chaque fichier passe par les sept étapes ci-dessous. Les formats sont traités de façon semblable ; quelques étapes "
     "ne concernent que certains d'entre eux. Le tableau est généré à partir des étapes enregistrées dans l'application.",
 )
-NOTE = Text3(
+#: 开关 pdf_reflow_core 关着时：段落重排组件自己问模型。
+NOTE_REFLOW_ALONE = Text3(
     "PDF 的文字页由「段落重排组件」翻译，目前只带补充要求、「始终采用」词条和整页检查。扫描页和图片用图像翻译：先读出页面上的字，"
     "按「PDF 图纸页」这一列翻好，再交给图像模型照着译文重绘；见 PDF 页「翻译方式」旁的图文说明。",
     "PDF text pages are translated by the Paragraph reflow component, which currently uses only your extra instructions, "
@@ -313,6 +327,23 @@ NOTE = Text3(
 )
 
 
+NOTE = Text3(
+    "PDF 的文字页由「段落重排组件」取出段落、排回原来的版面；段落和「PPT、文本、字幕」走同一套流程翻译，排好后再整页检查，"
+    "没过的页改经 Word 重新排版。扫描页和图片用图像翻译：先读出页面上的字，按「PDF 图纸页」这一列翻好，再交给图像模型照着"
+    "译文重绘；见 PDF 页「翻译方式」旁的图文说明。",
+    "On PDF text pages the Paragraph reflow component takes out the paragraphs and puts the translation back in the original "
+    "layout; the paragraphs are translated the same way as in the “PowerPoint, text, subtitles” column, then each page is "
+    "checked, and pages that fail are laid out again through Word. Scanned pages and pictures use image translation: the text "
+    "on the page is read and translated as in the “PDF drawing pages” column, then the image model redraws the page from that "
+    "translation; see the guide next to “Method” on the PDF page.",
+    "Sur les pages de texte PDF, le composant de remise en page extrait les paragraphes et replace la traduction dans la mise "
+    "en page d'origine ; les paragraphes sont traduits comme dans la colonne « PowerPoint, texte, sous-titres », puis chaque "
+    "page est contrôlée et celles qui échouent sont remises en page via Word. Les pages numérisées et les images passent par "
+    "la traduction d'image : le texte de la page est lu puis traduit comme dans la colonne « PDF : pages de plans », et le "
+    "modèle d'image redessine la page à partir de cette traduction ; voir le guide à côté de « Méthode » sur la page PDF.",
+)
+
+
 def _switches_hold(rule: Rule) -> bool:
     when = rule.when
     if when.switch and not is_enabled(when.switch):
@@ -322,7 +353,7 @@ def _switches_hold(rule: Rule) -> bool:
 
 def _applies(rule: Rule, column: Column) -> bool:
     """这条规则会不会在这一列的格式上跑（开关以外的条件）。"""
-    if rule.scope is not column.scope:
+    if column.core_scope() is None or rule.scope is not column.core_scope():
         return False
     if rule.when.formats and column.fmt not in rule.when.formats:
         return False
@@ -357,7 +388,7 @@ def flow_table() -> dict[str, Any]:
     """接口 ``GET /api/translation-flow`` 的内容：三种语言都给，界面按当前语言取。"""
     return {
         "intro": INTRO.as_dict(),
-        "note": NOTE.as_dict(),
+        "note": (NOTE if is_enabled(PDF_REFLOW_CORE) else NOTE_REFLOW_ALONE).as_dict(),
         "columns": [{"key": column.key, "label": column.label.as_dict()} for column in COLUMNS],
         "stages": [
             {

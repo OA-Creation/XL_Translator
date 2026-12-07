@@ -17,6 +17,7 @@ import collections
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -245,17 +246,67 @@ def _placeholder_methods(cls):
     return cls
 
 
+#: 网址、邮箱、域名：``www.``、``http(s)://`` 开头，``名@域名``，或者 ``ademe.fr``、``mem.gov.ma`` 这样以小写后缀结尾。
+_URL_TOKEN_RE = re.compile(
+    r"^(?:https?://\S+|www\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,6}(?:/\S*)?)$")
+_TAG_RE = re.compile(r"<\s*/?\s*style[^>]*>")
+_PLACEHOLDER_RE = re.compile(r"\{\s*v\s*\d+\s*\}")
+_CJK_RE = re.compile(r"[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
+#: 换掉网址旁边空格用的字：BabelDOC 排中文时把普通空格丢掉（封面三行网址排成一串），这个它照样排出空白。
+URL_GAP = "\u2002"
+
+
+def keep_url_gaps(text: str, lang_out: str) -> str:
+    """译成中文、日文、韩文时，交给 BabelDOC 的一段里挨着网址、邮箱的空格换成 ``URL_GAP``。
+
+    BabelDOC 把原文分几行的网址并成一段、行与行之间补一个空格；排中文时它把这种空格丢掉，
+    「www.youtube.com/watch?v=MOELYi5-G7Y」「www.ademe.fr」「www.supertaqa.ma」三行排成一串（RTCM 宣传页封面，12-07）。
+    只换两边都不是中日韩文字、至少一边是网址的空格，别的空格不动。开关 ``pdf_reflow_url_gaps``。"""
+    from core.internal_switches import PDF_REFLOW_URL_GAPS, is_enabled
+    from core.tm_terms import is_cjk_target
+
+    if " " not in text or not is_cjk_target(lang_out) or not is_enabled(PDF_REFLOW_URL_GAPS):
+        return text
+    tags: list[str] = []
+
+    def hide(match: re.Match) -> str:
+        tags.append(match.group(0))
+        return f"\x01{len(tags) - 1}\x02"
+
+    hidden = _TAG_RE.sub(hide, text)
+    parts = hidden.split(" ")
+
+    def bare(token: str) -> str:
+        token = _PLACEHOLDER_RE.sub("", re.sub(r"\x01\d+\x02", "", token))
+        return token.strip("()[]<>\"'“”«»,;:。，；：（）")
+
+    out = [parts[0]]
+    for left, right in zip(parts, parts[1:]):
+        a, b = bare(left), bare(right)
+        # 中文和网址之间的空格是排印留白，不动；只换网址和别的外文（另一个网址、网址的后半截）之间的
+        url = (bool(a) and bool(b) and not _CJK_RE.search(a[-1:] + b[:1])
+               and (bool(_URL_TOKEN_RE.match(a)) or bool(_URL_TOKEN_RE.match(b))))
+        out.append(URL_GAP if url else " ")
+        out.append(right)
+    joined = "".join(out)
+    return re.sub(r"\x01(\d+)\x02", lambda m: tags[int(m.group(1))], joined)
+
+
 def _dumping(call: Callable[[str, str], str]) -> Callable[[str, str], str]:
-    """查问题用：设了 ``TRANSLATOR_BABELDOC_DUMP``（一个文件路径）时，BabelDOC 每次要的原文逐行记进去
-    （README 样本运行开着它，看段落重排两种走法给的原文有什么不同）。"""
+    """查问题用：设了 ``TRANSLATOR_BABELDOC_DUMP``（一个文件路径）时，BabelDOC 每次要的原文和交还给它的译文
+    逐行记进去（README 样本运行开着它，看段落重排两种走法给的原文有什么不同、译文排版前是什么样）。"""
     path = os.environ.get("TRANSLATOR_BABELDOC_DUMP", "")
     if not path:
         return call
 
     def wrapped(kind: str, text: str) -> str:
-        with open(path, "a", encoding="utf-8") as dump:
-            dump.write(json.dumps({"kind": kind, "text": text}, ensure_ascii=False) + "\n")
-        return call(kind, text)
+        answer: str | None = None
+        try:
+            answer = call(kind, text)
+            return answer
+        finally:  # 请求失败时也记下原文（answer 为 null），查问题最要看的就是这些
+            with open(path, "a", encoding="utf-8") as dump:
+                dump.write(json.dumps({"kind": kind, "text": text, "answer": answer}, ensure_ascii=False) + "\n")
 
     return wrapped
 
@@ -441,6 +492,8 @@ def _run_babeldoc(protocol: _Protocol, job: dict[str, Any]) -> dict[str, Any]:
         glossaries=[Glossary("translator-terms", glossary_entries)] if glossary_entries else None,
         # 段落交给统一核心时，统一用词由核心定；BabelDOC 自己的术语提取也要整批问模型，用不上。
         auto_extract_glossary=not probe and not job.get("plain_only"),
+        # 译文字体照原文那一类（黑体 / 宋体），空的交给组件按字体标记选（core/pdf_font_family.py）
+        **({"primary_font_family": job["font_family"]} if job.get("font_family") else {}),
     )
 
     stop_after = TRANSLATE_STAGE if job.get("collect_only") else ""
@@ -613,13 +666,15 @@ def translate_pdf(
     paths: tuple[Path, Path, Path] | None = None,
     plain_only: bool = False,
     collect_only: bool = False,
+    font_family: str = "",
 ) -> BabelDocResult:
     """用 BabelDOC 翻译 ``source`` 的 ``pages``（从 1 数）。输出的 PDF 与原文页数相同，没选的页
     原样留着。``progress`` 收 0–100。
 
     ``plain_only``：BabelDOC 一段一段要译文（``translate`` 收到的 kind 是 "plain"，text 是这一段原文，带
     ``{v1}``、``<style id='1'>`` 占位符），不问模型整批翻、不自己提取术语；取不出段落表的提示词仍按 "llm" 交来。``collect_only``：BabelDOC 走完翻译那一步就停，不排版、不写 PDF，
-    成功时 ``output_pdf`` 为空（只为拿到全部段落，见 core/pdf_reflow_core.py）。"""
+    成功时 ``output_pdf`` 为空（只为拿到全部段落，见 core/pdf_reflow_core.py）。``font_family``：译文用哪一类字体
+    （"serif" 宋体类 / "sans-serif" 黑体类，照原文定，见 core/pdf_font_family.py）；空串交给组件按原文字体的标记自己选。"""
     paths = paths or component_paths()
     if paths is None:
         return BabelDocResult(False, error="未安装「段落重排组件」")
@@ -640,6 +695,7 @@ def translate_pdf(
         "glossary": [list(pair) for pair in glossary or []],
         "plain_only": bool(plain_only or collect_only),
         "collect_only": bool(collect_only),
+        "font_family": font_family if font_family in ("serif", "sans-serif") else "",
     }
     try:
         worker = _Worker(job, work_dir / "job.json")
@@ -653,7 +709,10 @@ def translate_pdf(
     def answer(call: dict[str, Any]) -> None:
         call_id = call.get("id")
         try:
-            text = translate(str(call.get("kind") or "llm"), str(call.get("text") or ""))
+            kind = str(call.get("kind") or "llm")
+            text = translate(kind, str(call.get("text") or ""))
+            if kind == "plain":
+                text = keep_url_gaps(text, lang_out)
             worker.reply({"id": call_id, "text": text})
         except Exception as exc:  # noqa: BLE001 - BabelDOC decides what an untranslated paragraph becomes
             logger.debug(f"[段落重排组件] 一次翻译请求失败：{exc!r}")

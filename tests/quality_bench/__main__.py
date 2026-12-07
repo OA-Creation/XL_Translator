@@ -14,7 +14,7 @@
 
 The model connection comes from the environment (never from the repo), the
 names of maple's GitHub Actions secrets: ``RELAY_BASE_URL`` (OpenAI-compatible
-relay), ``RELAY_LUNA_API_KEY`` (translation), ``RELAY_SOL_API_KEY`` (judge, and
+relay), ``RELAY_LUNA_API_KEY`` (translation), ``RELAY_TERRA_API_KEY`` (judge, and
 the app's 「基础清洗」 model as in maple's app).  ``QUALITY_BENCH_MODEL``
 (default gpt-6-luna) and ``QUALITY_BENCH_JUDGE_MODEL`` (default gpt-6.2-sol)
 pick the models.
@@ -50,7 +50,7 @@ HERE = Path(__file__).resolve().parent
 RESULTS = HERE / "results"
 SCRATCH = HERE.parents[1] / ".runtime" / "quality-bench"
 DEFAULT_MODEL = "gpt-6-luna"
-DEFAULT_JUDGE = "gpt-6.2-sol"
+DEFAULT_JUDGE = "gpt-6.1-terra"
 DIRECTION_NAMES = {"zh-en": "中译英", "zh-fr": "中译法", "fr-zh": "法译中", "en-zh": "英译中", "all": "合计"}
 #: The E0 a comparison takes its noise from unless --ranges names another (no
 #: longer "the newest file", which in a fresh checkout is any of them).  The

@@ -40,7 +40,7 @@ def run(cmd: list[str], env: dict[str, str], timeout: int = 3600) -> subprocess.
 def main() -> int:
     base_url = os.environ["RELAY_BASE_URL"]
     model = os.environ.get("README_MODEL", "gpt-6-luna")
-    cleaner = os.environ.get("README_CLEANER", "gpt-6.2-sol")
+    cleaner = os.environ.get("README_CLEANER", "gpt-6.1-terra")
     OUT.mkdir(parents=True, exist_ok=True)
     summary: list[dict] = []
     with tempfile.TemporaryDirectory(prefix="readme-samples-") as tmp:
@@ -57,7 +57,7 @@ def main() -> int:
         seeded = run([
             sys.executable, "agent/testing/seed_test_model.py", "--target", str(app_data),
             "--provider", "custom_openai", "--model", model, "--base-url", base_url,
-            "--key-env", "RELAY_LUNA_API_KEY", "--cleaner-model", cleaner, "--cleaner-key-env", "RELAY_SOL_API_KEY",
+            "--key-env", "RELAY_LUNA_API_KEY", "--cleaner-model", cleaner, "--cleaner-key-env", "RELAY_TERRA_API_KEY",
         ], env, timeout=120)
         if seeded.returncode != 0:
             print(seeded.stderr[-1500:])

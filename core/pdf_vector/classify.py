@@ -140,6 +140,33 @@ def _classify_cjk_read(row: dict, t: str) -> tuple[str, str]:
     return "translate", "candidate"
 
 
+#: 夹在数字、编号之间、本身要译的短词（「20 à 25%」「CL08. à CL11.」「5 to 10 mm」）：只有这几个字母，
+#: 按「三个字母以上才算词」会把整行当成代号原样留下，译文里留着法文「à」。按原文语言取；认不出语言时用全部。
+RANGE_WORDS = {
+    "fr": {"à", "au", "et", "ou"},
+    "en": {"to", "or"},
+    "es": {"a", "al", "y", "o"},
+    "pt": {"a", "e", "ou"},
+    "it": {"a", "e", "o"},
+}
+
+
+def _range_word(tokens: list[str], lang: str) -> bool:
+    """这一行里有一个夹在数字或编号之间的连接短词（不在行首行尾、两边都有数字）。"""
+    from core.internal_switches import PDF_INPLACE_RANGE_WORDS, is_enabled
+
+    if not is_enabled(PDF_INPLACE_RANGE_WORDS):
+        return False
+    words = RANGE_WORDS.get(str(lang or "").split("-")[0].casefold())
+    if words is None:
+        words = set().union(*RANGE_WORDS.values())
+    for k, tok in enumerate(tokens):
+        if 0 < k < len(tokens) - 1 and tok in words:
+            if any(c.isdigit() for c in tokens[k - 1]) and any(c.isdigit() for c in tokens[k + 1]):
+                return True
+    return False
+
+
 def classify(row: dict, min_ocr: float, lang: str = "fr", strong_texts: set | None = None,
              target_lang: str = "zh") -> tuple[str, str]:
     t = row["source_text"]
@@ -150,6 +177,8 @@ def classify(row: dict, min_ocr: float, lang: str = "fr", strong_texts: set | No
         return "keep_source", "retained_formula"
     words = [w for w in WORD_RE.findall(t) if wordlike(w)]
     if not words and not NON_LATIN_SCRIPT_RE.search(t):
+        if row.get("origin") != "ocr" and _range_word(t.split(), lang):
+            return "translate", "candidate"
         return "keep_source", "retained_identifier"
     if classify_text_language(t, target_lang) == TARGET:
         # 已是目标语言（中文图纸译成中文时的中文标注、法文图纸里的法文）；拿不准的照常翻译
