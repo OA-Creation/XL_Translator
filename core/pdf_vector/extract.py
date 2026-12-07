@@ -883,6 +883,60 @@ def _wraps(rows, i, j, idx, rot, hang: bool = False) -> bool:
     return full(si + li, lj * len(first_word(nxt)) / len(nxt), end, ti)
 
 
+#: 一格里并成一条的几行短字：每行最多这么多个词，并起来最多这么多个字
+CELL_STACK_WORDS = 3
+CELL_STACK_CHARS = 60
+
+
+def _cell_of(box, V, Hs):
+    """横排文字所在的表格格子（左右竖线、上下横线都围着它）：(左, 上, 右, 下)，不在格子里为 None。"""
+    x0, y0, x1, y1 = box
+    t = y1 - y0
+    lefts = [x for x, v0, v1 in V if x <= x0 + 0.3 * t and v0 <= y0 + 0.2 * t and v1 >= y1 - 0.2 * t]
+    rights = [x for x, v0, v1 in V if x >= x1 - 0.3 * t and v0 <= y0 + 0.2 * t and v1 >= y1 - 0.2 * t]
+    tops = [y for y, s0, s1 in Hs if y <= y0 + 0.3 * t and s0 <= x0 + 0.3 * t and s1 >= x1 - 0.3 * t]
+    bottoms = [y for y, s0, s1 in Hs if y >= y1 - 0.3 * t and s0 <= x0 + 0.3 * t and s1 >= x1 - 0.3 * t]
+    if not (lefts and rights and tops and bottoms):
+        return None
+    return round(max(lefts)), round(max(tops)), round(min(rights)), round(min(bottoms))
+
+
+def _cell_stacks(rows, V, Hs, find) -> list[list[int]]:
+    """表格一格之内上下紧挨着摞起来的几行短字（表头「Prix / Unitaire / H.T en / Dhs」）：要并成一条的行号，每格一组。
+
+    原位替换以前一行一条送去翻：「H.T en」没有三个字母以上的词，当成代号原样留着，「Prix」「Dhs」各翻各的，
+    整格读不通（报价单 12-07；同一格经 Word 整格送，译成「未税单价（迪拉姆）」）。只并：同一格里的行全都并、
+    都是横排的原生文字或同一种识别结果、不是公式、每行最多 3 个词、并起来不超过 60 个字、行与行贴着、
+    没有以冒号分号结尾的行（那是「标签：值」）。内部开关 ``pdf_inplace_cell_stack`` 关着时不并。"""
+    from core.internal_switches import PDF_INPLACE_CELL_STACK, is_enabled
+
+    if not is_enabled(PDF_INPLACE_CELL_STACK) or not V or not Hs:
+        return []
+    cells: dict = {}
+    for i, row in enumerate(rows):
+        if row.get("display_rotation", 0) != 0:
+            continue
+        cell = _cell_of(row["display_box"], V, Hs)
+        if cell is not None:
+            cells.setdefault(cell, []).append(i)
+    stacks = []
+    for members in cells.values():
+        if len({find(i) for i in members}) < 2:
+            continue
+        members.sort(key=lambda i: rows[i]["display_box"][1])
+        texts = [str(rows[i]["source_text"]).strip() for i in members]
+        if (len({rows[i].get("origin") for i in members}) != 1 or any(rows[i].get("formula") for i in members)
+                or any(len(text.split()) > CELL_STACK_WORDS or text.endswith((":", ";", "：", "；"))
+                       or not any(c.isalpha() for c in text) for text in texts)
+                or sum(len(text) for text in texts) > CELL_STACK_CHARS):
+            continue
+        boxes = [rows[i]["display_box"] for i in members]
+        if any(b[1] - a[3] > 0.8 * min(a[3] - a[1], b[3] - b[1]) for a, b in zip(boxes, boxes[1:])):
+            continue
+        stacks.append(members)
+    return stacks
+
+
 def group_paragraphs(rows, V, Hs):
     """Join consecutive prose lines of one paragraph (same start, tight gap; a hanging
     indent below a paragraph's first line)."""
@@ -991,6 +1045,10 @@ def group_paragraphs(rows, V, Hs):
                 parent[run_in[0]] = find(i)
                 joined_below.add(run_in[0])
                 run_in_heads[i] = run_in[1]
+    for members in _cell_stacks(rows, V, Hs, find):
+        for j in members[1:]:
+            parent[find(j)] = find(members[0])
+            joined_below.add(j)
     groups: dict = {}
     for i in range(len(rows)):
         groups.setdefault(find(i), []).append(i)

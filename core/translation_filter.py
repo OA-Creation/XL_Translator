@@ -683,6 +683,35 @@ def validate_translation(
     return strict_result
 
 
+_LOWER_WORD_RE = re.compile(r"(?<![\w@./\\-])[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]{3,}(?![\w@./\\-])")
+_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ'’-]+")
+_URLISH_RE = re.compile(r"\S+@\S+|\b(?:https?://|www\.)\S+")
+
+
+def _untranslated_source_words(original: str, translated: str) -> list[str]:
+    """译成中文的译文里照抄的原文小写词典词（法文、英文）：「菲斯，06 décembre 2026」里的 décembre。
+
+    只看原文没有中文的（原文本来就中英混写时，英文术语照抄是对的）；大写开头的（人名、地名、公司名）、
+    贴着数字或在网址邮箱里的不算。内部开关 ``untranslated_source_words`` 关着时不查。"""
+    from core.internal_switches import UNTRANSLATED_SOURCE_WORDS, is_enabled
+
+    if not is_enabled(UNTRANSLATED_SOURCE_WORDS) or _contains_chinese(original):
+        return []
+    tran = _URLISH_RE.sub(" ", translated)
+    candidates = _LOWER_WORD_RE.findall(tran)
+    if not candidates:
+        return []
+    from core.pdf_vector.classify import in_lexicon
+
+    source_words = {word.casefold() for word in _WORD_RE.findall(_URLISH_RE.sub(" ", original))}
+    left: list[str] = []
+    for word in candidates:
+        if (word.casefold() in source_words and word not in left
+                and (in_lexicon(word, "fr") or in_lexicon(word, "en"))):
+            left.append(word)
+    return left
+
+
 def _validate_translation_strict(
     original: str,
     translated: str,
@@ -729,6 +758,16 @@ def _validate_translation_strict(
         missing_numbers = _missing_number_tokens(orig, tran)
         if missing_numbers:
             issues.append(_missing_number_issue(missing_numbers))
+
+        left_words = _untranslated_source_words(orig, tran)
+        if left_words:
+            issues.append(
+                TranslationValidationIssue(
+                    code="untranslated_source_words",
+                    message="译文里还照抄着原文没翻译的词。",
+                    fragments=tuple(left_words),
+                )
+            )
 
         repeated = _repeated_chinese_words(orig, tran)
         if repeated:
