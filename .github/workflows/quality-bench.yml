@@ -256,7 +256,7 @@ jobs:
     # README「翻译效果」：PDF 的段落重排组件和 PDF 处理组件只有 macOS / Windows 一键安装包，所以在 macOS 上跑。
     name: README samples
     if: inputs.command == 'readme' && inputs.docs != 'showcase-fetch'
-    runs-on: [self-hosted, macOS, ARM64, xl-translator-mac-build]
+    runs-on: ${{ inputs.label == 'linux' && 'ubuntu-latest' || 'macos-latest' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6.0.3
@@ -269,6 +269,11 @@ jobs:
             constraints-release-py311.txt
       - name: Install dependencies
         run: python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt
+      - name: Linux extras
+        if: inputs.label == 'linux'
+        run: |
+          python -m pip install --requirement requirements-test.txt
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
       - name: Translate the samples
         env:
           RELAY_BASE_URL: ${{ secrets.RELAY_BASE_URL }}
