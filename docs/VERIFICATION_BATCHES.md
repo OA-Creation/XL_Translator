@@ -79,6 +79,8 @@ gh api -X POST $R -f ref=main -f inputs[command]=e0 -f inputs[label]=batch-<n>-o
     readme 全部共用一个排队组，**一次只能排一个**：连点两个，前一个排队中的会被顶掉（cancelled）。前一个完了再点下一个，开关各跑两遍。
 - e0 一遍约 45–50 分钟；pdf-routes 约 45–65 分钟；readme 约 20 分钟。
 
+**2b. 用 terra，不用 sol（maple 2026-12-07）**：尺子的盲评裁判和应用里的「基础清洗」都是 `gpt-6.1-terra`（`RELAY_TERRA_API_KEY`），翻译是 gpt-6-luna，不用假模型。轮数不用减，按原规则多跑几遍。换裁判后分数不能和此前各批比，新基线从第 5 批起算，比较一律用同一批同时段的 off / on。不要在批测里加 sol 的步骤；cache-probe、q4、review-ask 这类单独实验才会用到 sol，用之前先告诉 maple 用量。
+
 **3. 比对**：两组都完了，把两个结果分支里的 `tests/quality_bench/results` 取到自己的分支（从 main 新起），提交、推送，再**在这个分支上**触发：
 
 ```bash
