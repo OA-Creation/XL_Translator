@@ -261,7 +261,12 @@ jobs:
           RELAY_SOL_API_KEY: ${{ secrets.RELAY_SOL_API_KEY }}
           README_ONLY: ${{ inputs.docs }}
           README_ENV: ${{ inputs.switches }}
-        run: python tests/quality_bench/readme_samples/run.py
+        run: |
+          if [ "$README_ONLY" = "showcase-fetch" ]; then
+            python -m pip install -q --constraint constraints-release-py311.txt "PyMuPDF>=1.24,<2"
+            python tests/quality_bench/readme_samples/showcase_fetch.py; exit 0
+          fi
+          python tests/quality_bench/readme_samples/run.py
       - name: Push results to a branch
         if: always()
         env:
