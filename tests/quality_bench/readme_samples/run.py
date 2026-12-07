@@ -33,6 +33,11 @@ JOBS = [
 ]
 
 
+if os.environ.get("README_ONLY") == "showcase":  # 临时：翻译示例（摩洛哥 RTCM 宣传单页，公开）
+    JOBS = [("rtcm_depliant.pdf", "fr", "zh", ())]
+    os.environ["README_ONLY"] = ""
+
+
 def run(cmd: list[str], env: dict[str, str], timeout: int = 3600) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout, check=False)
 

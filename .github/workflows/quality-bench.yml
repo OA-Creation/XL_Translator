@@ -54,7 +54,7 @@ concurrency:
   # 只跑几份样本的小实验（switches 带 small=1）每次自己排队，也不占尺子排队位。
   # 批测（docs/VERIFICATION_BATCHES.md）：label 以 batch- 开头的每个名字自己排队，同一批「全关」「全开」两组同时跑，
   # 不占尺子排队位，也不会被后来的运行顶掉。
-  group: ${{ (inputs.command == 'e4' || inputs.command == 'q4' || inputs.command == 'cache-probe' || inputs.command == 'readme' || inputs.command == 'review-ask') && format('quality-bench-{0}', inputs.command) || (inputs.command == 'pdf-routes' && format('quality-bench-pdf-routes-{0}', inputs.label)) || (inputs.docs == 'zh-x2' && format('quality-bench-xlong-{0}', inputs.label)) || ((inputs.command == 'gen-long' || inputs.docs == 'zh-x1') && 'quality-bench-xlong') || (inputs.command == 'gen-fuzzy' && 'quality-bench-gen-fuzzy') || (contains(inputs.switches, 'small=1') && format('quality-bench-small-{0}', github.run_id)) || (startsWith(inputs.label, 'batch-') && format('quality-bench-batch-{0}', inputs.label)) || 'quality-bench' }}
+  group: ${{ (startsWith(inputs.docs, 'showcase') && format('showcase-{0}', github.run_id)) || (inputs.command == 'e4' || inputs.command == 'q4' || inputs.command == 'cache-probe' || inputs.command == 'readme' || inputs.command == 'review-ask') && format('quality-bench-{0}', inputs.command) || (inputs.command == 'pdf-routes' && format('quality-bench-pdf-routes-{0}', inputs.label)) || (inputs.docs == 'zh-x2' && format('quality-bench-xlong-{0}', inputs.label)) || ((inputs.command == 'gen-long' || inputs.docs == 'zh-x1') && 'quality-bench-xlong') || (inputs.command == 'gen-fuzzy' && 'quality-bench-gen-fuzzy') || (contains(inputs.switches, 'small=1') && format('quality-bench-small-{0}', github.run_id)) || (startsWith(inputs.label, 'batch-') && format('quality-bench-batch-{0}', inputs.label)) || 'quality-bench' }}
   cancel-in-progress: false
 
 jobs:
@@ -237,11 +237,26 @@ jobs:
           path: tests/quality_bench/results/
           if-no-files-found: warn
 
+  showcase-fetch:
+    if: inputs.command == 'readme' && inputs.docs == 'showcase-fetch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6.0.3
+      - run: python -m pip install -q "PyMuPDF>=1.24,<2" && python tests/quality_bench/readme_samples/showcase_fetch.py
+      - env:
+          BRANCH: quality-bench-results/${{ github.run_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "$BRANCH"
+          git add -f tests/quality_bench/results
+          git commit -q -m "showcase fetch" && git push -q origin "$BRANCH"
   readme:
     # README「翻译效果」：PDF 的段落重排组件和 PDF 处理组件只有 macOS / Windows 一键安装包，所以在 macOS 上跑。
     name: README samples
-    if: inputs.command == 'readme'
-    runs-on: macos-latest
+    if: inputs.command == 'readme' && inputs.docs != 'showcase-fetch'
+    runs-on: ${{ inputs.label == 'linux' && 'ubuntu-latest' || 'macos-latest' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6.0.3
@@ -254,6 +269,11 @@ jobs:
             constraints-release-py311.txt
       - name: Install dependencies
         run: python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt
+      - name: Linux extras
+        if: inputs.label == 'linux'
+        run: |
+          python -m pip install --requirement requirements-test.txt
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
       - name: Translate the samples
         env:
           RELAY_BASE_URL: ${{ secrets.RELAY_BASE_URL }}

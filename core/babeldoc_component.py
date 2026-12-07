@@ -246,16 +246,17 @@ def _placeholder_methods(cls):
 
 
 def _dumping(call: Callable[[str, str], str]) -> Callable[[str, str], str]:
-    """查问题用：设了 ``TRANSLATOR_BABELDOC_DUMP``（一个文件路径）时，BabelDOC 每次要的原文逐行记进去
-    （README 样本运行开着它，看段落重排两种走法给的原文有什么不同）。"""
+    """查问题用：设了 ``TRANSLATOR_BABELDOC_DUMP``（一个文件路径）时，BabelDOC 每次要的原文和交还给它的译文
+    逐行记进去（README 样本运行开着它，看段落重排两种走法给的原文有什么不同、译文排版前是什么样）。"""
     path = os.environ.get("TRANSLATOR_BABELDOC_DUMP", "")
     if not path:
         return call
 
     def wrapped(kind: str, text: str) -> str:
+        answer = call(kind, text)
         with open(path, "a", encoding="utf-8") as dump:
-            dump.write(json.dumps({"kind": kind, "text": text}, ensure_ascii=False) + "\n")
-        return call(kind, text)
+            dump.write(json.dumps({"kind": kind, "text": text, "answer": answer}, ensure_ascii=False) + "\n")
+        return answer
 
     return wrapped
 
