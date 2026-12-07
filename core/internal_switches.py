@@ -143,7 +143,8 @@ PDF_INPLACE_COLUMN_UNIFORM = "pdf_inplace_column_uniform"
 WORD_HEADING_SENTENCE_RULE = "word_heading_sentence_rule"
 # PDF 段落重排（BabelDOC）的页接进统一翻译核心（core/pdf_reflow_core.py，整体审查 12-05 第 1 条）：BabelDOC 只取段和
 # 排版，段落走和 PPT、文本同一条「按文件」的核心，我的规则、记忆库整句复用、统一用词、前后文复查、残留修复、
-# 排印规则、关键信息核对、存记忆库都生效。会改译文：默认关，等批测（docs/VERIFICATION_BATCHES.md）。
+# 排印规则、关键信息核对、存记忆库都生效。会改译文：批测第 4 批（2026-12-07）通过后默认开（docs/VERIFICATION_BATCHES.md）；
+# 设置「翻译流程」表的 PDF 文字页那一列随它（core/translation_core/user_flow.py）。
 PDF_REFLOW_CORE = "pdf_reflow_core"
 # Excel、Word 里图表和 SmartArt 的文字（core/office_graphics.py，取字和写回和 PPT 共用 core/pptx_charts.py、
 # core/pptx_smartart.py）：以前不翻也不提示，翻完图表标题、坐标轴还是原文。Excel 图表里链接到格子的系列名、
@@ -203,7 +204,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INLINE_MATH: True,
     PDF_INPLACE_COLUMN_UNIFORM: True,
     WORD_HEADING_SENTENCE_RULE: True,
-    PDF_REFLOW_CORE: False,
+    PDF_REFLOW_CORE: True,
     OFFICE_CHARTS: True,
     TM_FUZZY_EXAMPLES: False,
     USER_RULES_SKIP_MEMORY: True,
