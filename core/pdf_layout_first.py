@@ -42,6 +42,10 @@ class PdfLayoutFirstMixin:
     _document_kinds: dict[str, Any]
     _babeldoc_pages: dict[tuple[str, int], dict[str, Any]]
     _log: Any
+    # PdfBabelDocPagesMixin、PdfRoutePickMixin 提供
+    _run_babeldoc_pages: Any
+    _use_candidate: Any
+    _drop_stray_rules: Any
 
     def _layout_pages_fallback(self, prepared_files: list[Any]) -> None:
         """原位替换译好的版式页查一遍；没过的交给段落重排，再挑毛病轻的那份。"""
