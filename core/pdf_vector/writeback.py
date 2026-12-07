@@ -1053,7 +1053,13 @@ def _column_end_along(geo, rot, lines, all_rows, row) -> float | None:
                     for box in (other.get("line_boxes") or [other["display_box"]]) if box[0] >= end + 0.5 * thick)
     columns = [start for start in starts if sum(1 for x in starts if abs(x - start) <= 0.5 * thick) >= 3]
     # up to half a line height short of the next column (a table's ruled cells stop the growth sooner anyway)
-    return max(end, min(columns) - 0.5 * thick) if columns else None
+    if columns:
+        return max(end, min(columns) - 0.5 * thick)
+    from core.internal_switches import PDF_INPLACE_COLUMN_EDGE, is_enabled
+
+    # 单栏页也停在这一栏的右边：幻灯片上一段排满的字，右边空白一直到右上角的日期，整页墨迹框管不住，
+    # 译文一行写到页边（rtcm-bee 第 2 页，12-07）；多出来的字往下换行
+    return end if is_enabled(PDF_INPLACE_COLUMN_EDGE) else None
 
 
 def layout_row(
