@@ -400,7 +400,11 @@ class PdfPageTextListMixin:
             return []
         image_source = source_type == _pit.SOURCE_TYPE_IMAGE
         prefix = self._page_log_prefix(page)
-        if self._page_text_component_ready():
+        component_ready = self._page_text_component_ready()
+        if component_ready or not image_source:
+            # 扫描页逐框读字可能要几分钟：开头先说一声，运行日志不会长时间没动静、像出图卡住了
+            self._log("INFO", f"{prefix}先读这一页的字、翻好，再交给图像模型照着画……")
+        if component_ready:
             with _LOCAL_LOCK:
                 page_pdf = make_page_pdf(
                     work_dir / "page.pdf",

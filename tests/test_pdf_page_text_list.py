@@ -500,6 +500,7 @@ class RunLogTests(unittest.TestCase):
         runner = _runner(self.root, self.source, hooks=InplaceHooks(translate=_Translator()))
         runner._page_text_pairs(self.page, str(self.source), SOURCE_TYPE_PDF, self.root / "work")
         first = _visible_logs(runner)
+        self.assertTrue(any("先读这一页的字、翻好" in line for line in first), first)
         self.assertTrue(any("先读出 3 处文字" in line and "交给图像模型照着画" in line for line in first), first)
         runner._page_text_pairs(self.page, str(self.source), SOURCE_TYPE_PDF, self.root / "work")
         again = _visible_logs(runner)
