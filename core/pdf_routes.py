@@ -384,6 +384,10 @@ def page_route(pdf_settings, *, oversized_a3: bool, oversized: bool, page_kind: 
         if page_kind == KIND_DRAWING or (page_kind == KIND_TEXT and oversized):
             return ROUTE_INPLACE
         if page_kind == KIND_TEXT:
+            from core.internal_switches import PDF_TEXT_INPLACE_ONLY, is_enabled
+
+            if is_enabled(PDF_TEXT_INPLACE_ONLY):
+                return ROUTE_INPLACE  # 实验开关，默认关（core/internal_switches.py）
             # 没装段落重排组件、没通过逐页检查的页由 runner 改走转 Word（core/pdf_babeldoc_pages.py）。
             return ROUTE_BABELDOC
         if page_kind == KIND_SCAN:

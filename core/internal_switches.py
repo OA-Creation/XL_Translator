@@ -170,6 +170,9 @@ UNTRANSLATED_SOURCE_WORDS = "untranslated_source_words"
 # PDF 原位替换：原文带下划线的行（日期、签名栏），译文往上挪到不压线（core.pdf_vector.underline，报价单 12-07，
 # maple 12-07 选「修」）。只改摆放，不改译文和字号；默认关，等批测（docs/VERIFICATION_BATCHES.md）。
 PDF_INPLACE_UNDERLINE_CLEAR = "pdf_inplace_underline_clear"
+# 实验（maple 12-07「自动模式先原位替换」）：按页自动选择时可提取文字的页直接走原位替换，不先段落重排、不转 Word。
+# 只用来在尺子 pdf-routes 里拿到每页原位替换的结果和现在的选法对比，保持关。
+PDF_TEXT_INPLACE_ONLY = "pdf_text_inplace_only"
 # PDF 原位替换：数字或编号中间夹着要译的连接短词（「20 à 25%」「CL08. à CL11.」）的行送去翻译
 # （core.pdf_vector.classify._range_word，RTCM 翻译示例 12-07）。以前没有三个字母以上的词就当代号原样留下，
 # 译文里留着法文「à」。会改译文：默认关，等批测（docs/VERIFICATION_BATCHES.md）。
@@ -223,6 +226,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_CELL_STACK: False,
     UNTRANSLATED_SOURCE_WORDS: False,
     PDF_INPLACE_UNDERLINE_CLEAR: False,
+    PDF_TEXT_INPLACE_ONLY: False,
     PDF_INPLACE_RANGE_WORDS: False,
     PDF_INPLACE_QUESTION_HEADING: False,
     PDF_REFLOW_URL_GAPS: False,

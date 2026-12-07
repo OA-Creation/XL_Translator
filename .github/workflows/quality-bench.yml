@@ -201,6 +201,7 @@ jobs:
             e0-judge)
               python -m tests.quality_bench e0-judge --label "$LABEL" ;;
             pdf-routes)
+              export QUALITY_BENCH_PDF_KEEP="$PWD/tests/quality_bench/results/pdf-routes/files"
               python -m tests.quality_bench pdf-routes --label "$LABEL" "${extra[@]}" | tee -a "$GITHUB_STEP_SUMMARY" ;;
             gen-fuzzy)
               args=(--workers "$WORKERS")

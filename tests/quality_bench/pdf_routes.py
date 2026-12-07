@@ -43,7 +43,16 @@ SAMPLES: tuple[tuple[str, str, str, str], ...] = (
     ("bench-fr-a1", "fr", "zh", "bench:fr-a1"),
     ("bench-fr-c1", "fr", "zh", "bench:fr-c1"),
     ("bench-en-c1", "en", "zh", "bench:en-c1"),
+    # 公开的摩洛哥 RTCM 法文宣传页、规范说明（maple 12-07 翻译示例用过第一份）：多栏、色块、图文混排
+    ("rtcm-depliant", "fr", "zh", "https://energypedia.info/images/e/e0/210707_D01_-_Depliant_RTCM_MA.pdf"),
+    ("rtcm-bee", "fr", "zh",
+     "https://energypedia.info/images/5/5f/B%C3%A2timent_%C3%89nerg%C3%A9tiquement_Performant_et_RTCM.pdf"),
+    ("rtcm-outils", "fr", "zh",
+     "https://energypedia.info/images/c/c8/R%C3%A8glement_Thermique_de_Construction_au_Maroc_et_Outils_Informatiques_de_Mise_en_Oeuvre.pdf"),
 )
+
+#: 设了这个环境变量（目录）就把每份样本的原文和译文 PDF 拷进去，给对比脚本用（maple 12-07 原位替换优先实验）。
+KEEP_ENV = "QUALITY_BENCH_PDF_KEEP"
 
 #: 每页归到哪一类（报告里的列，按这个顺序）。
 BUCKETS = (
@@ -154,6 +163,21 @@ def run(*, label: str, pages: int, babeldoc: bool, model: str, cleaner: str, bas
                 manifest_path = ((history[0] if history else {}).get("result") or {}).get("manifest_path")
                 manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
                 rows = _pages(manifest)
+                keep = os.environ.get(KEEP_ENV)
+                if keep:
+                    import shutil
+
+                    kept = Path(keep) / label
+                    kept.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(pdf, kept / f"{name}.src.pdf")
+                    for f in manifest.get("files") or []:
+                        out_pdf = Path(str(f.get("translated_pdf_path") or ""))
+                        if not out_pdf.is_absolute():
+                            out_pdf = Path(manifest_path).parent / out_pdf
+                        if out_pdf.is_file() and out_pdf.suffix == ".pdf":
+                            shutil.copy(out_pdf, kept / f"{name}.out.pdf")
+                    (kept / f"{name}.manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1),
+                                                                 encoding="utf-8")
                 sample["routes"] = dict(Counter(classify(page) for page in rows))
                 sample["notes"] = [
                     {"page": page.get("page_number"), "route": classify(page), "note": str(page.get("route_note") or "")[:300],
