@@ -1,0 +1,570 @@
+{
+ "label": "cmp-now",
+ "pages_per_sample": 8,
+ "babeldoc": true,
+ "model": "gpt-6-luna",
+ "samples": [
+  {
+   "name": "readme-paper",
+   "direction": "en-zh",
+   "source": "tests/quality_bench/readme_samples/paper.pdf",
+   "pages": 2,
+   "routes": {
+    "word_tried": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（数字和原文对不上）；经 Word 重新排版没通过检查（数字和原文对不上、文字叠在一起、有段落没有翻译），改用原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（列表被并成了一段）；转回后一页变成了几页，改用原位替换",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 333.9
+  },
+  {
+   "name": "lecture-math",
+   "direction": "en-zh",
+   "source": "agent/testing/samples/fb28-general/math.pdf",
+   "pages": 6,
+   "routes": {
+    "babeldoc": 6
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 3,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 4,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 5,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 6,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 124.3
+  },
+  {
+   "name": "lecture-code",
+   "direction": "en-zh",
+   "source": "agent/testing/samples/fb28-general/code.pdf",
+   "pages": 5,
+   "routes": {
+    "babeldoc": 2,
+    "word_tried": 3
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（数字和原文对不上）；经 Word 重新排版没通过检查（文字叠在一起、边框和细线没了），改用原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（数字和原文对不上）；经 Word 重新排版没通过检查（文字叠在一起、边框和细线没了），改用原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 5,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（数字和原文对不上）；经 Word 重新排版没通过检查（文字叠在一起、边框和细线没了），改用原位替换",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 406.5
+  },
+  {
+   "name": "arxiv-attention",
+   "direction": "en-zh",
+   "source": "https://arxiv.org/pdf/1706.03762",
+   "pages": 8,
+   "routes": {
+    "babeldoc": 7,
+    "word_tried": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 3,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 4,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 5,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（公式里的横线和字错开了、字缩得太小）；经 Word 重新排版没通过检查（文字叠在一起、上下标被排成了正文大小）；原位替换也没通过检查（有段落没有翻译、公式里的横线和字错开了），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（有段落没有翻译）；经 Word 重新排版没通过检查（文字叠在一起），改用原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 7,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（数字和原文对不上）；经 Word 重新排版没通过检查（数字和原文对不上、文字叠在一起）；原位替换也没通过检查（数字和原文对不上），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 8,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 244.6
+  },
+  {
+   "name": "arxiv-resnet",
+   "direction": "en-zh",
+   "source": "https://arxiv.org/pdf/1512.03385",
+   "pages": 8,
+   "routes": {
+    "babeldoc": 4,
+    "word_tried": 4
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 3,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 4,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；经 Word 重新排版没通过检查（数字和原文对不上、字缩得太小）；原位替换也没通过检查（字缩得太小），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（字缩得太小、文字叠在一起）；经 Word 重新排版没通过检查（数字和原文对不上、文字叠在一起）；原位替换也没通过检查（字缩得太小），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（字缩得太小）；经 Word 重新排版没通过检查（数字和原文对不上、列表被并成了一段）；原位替换也没通过检查（字缩得太小），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 7,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；经 Word 重新排版没通过检查（数字和原文对不上、文字叠在一起、图或框线丢了）；原位替换也没通过检查（字缩得太小），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 8,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（字缩得太小、文字叠在一起、上下标被排成了正文大小、公式里的横线和字错开了）；经 Word 重新排版没通过检查（数字和原文对不上、字缩得太小、文字叠在一起、上下标被排成了正文大小）；原位替换也没通过检查（字缩得太小、上下标被排成了正文大小），用了问题最少的原位替换",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 515.7
+  },
+  {
+   "name": "icao-9303-p3",
+   "direction": "en-zh",
+   "source": "https://www.icao.int/publications/Documents/9303_p3_cons_en.pdf",
+   "error": "HTTPError: HTTP Error 404: Not Found",
+   "elapsed_sec": 0.3
+  },
+  {
+   "name": "bench-zh-a1",
+   "direction": "zh-en",
+   "source": "bench:zh-a1",
+   "pages": 2,
+   "routes": {
+    "word": 1,
+    "babeldoc": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "word",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；经 Word 重新排版没通过检查（数字和原文对不上）；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的经 Word 重新排版结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 151.7
+  },
+  {
+   "name": "bench-zh-c1",
+   "direction": "zh-en",
+   "source": "bench:zh-c1",
+   "pages": 2,
+   "routes": {
+    "word": 1,
+    "babeldoc": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "word",
+     "note": "段落重排没通过检查（字缩得太小），改经 Word 重新排版",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 95.9
+  },
+  {
+   "name": "bench-zh-l1",
+   "direction": "zh-en",
+   "source": "bench:zh-l1",
+   "pages": 6,
+   "routes": {
+    "word": 4,
+    "babeldoc": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "word",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；经 Word 重新排版没通过检查（数字和原文对不上）；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的经 Word 重新排版结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "word",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；经 Word 重新排版没通过检查（数字和原文对不上）；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的经 Word 重新排版结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（数字和原文对不上）；经 Word 重新排版没通过检查（数字和原文对不上）；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "word",
+     "note": "段落重排没通过检查（数字和原文对不上），改经 Word 重新排版",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "word",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；经 Word 重新排版没通过检查（数字和原文对不上）；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的经 Word 重新排版结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 320.2
+  },
+  {
+   "name": "bench-fr-a1",
+   "direction": "fr-zh",
+   "source": "bench:fr-a1",
+   "pages": 2,
+   "routes": {
+    "babeldoc": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 35.0
+  },
+  {
+   "name": "bench-fr-c1",
+   "direction": "fr-zh",
+   "source": "bench:fr-c1",
+   "pages": 2,
+   "routes": {
+    "babeldoc": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 35.9
+  },
+  {
+   "name": "bench-en-c1",
+   "direction": "en-zh",
+   "source": "bench:en-c1",
+   "pages": 2,
+   "routes": {
+    "babeldoc": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 43.2
+  },
+  {
+   "name": "rtcm-depliant",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/e/e0/210707_D01_-_Depliant_RTCM_MA.pdf",
+   "pages": 2,
+   "routes": {
+    "babeldoc": 1,
+    "word_tried": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；经 Word 重新排版没通过检查（数字和原文对不上），改用原位替换",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 401.2
+  },
+  {
+   "name": "rtcm-bee",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/5/5f/B%C3%A2timent_%C3%89nerg%C3%A9tiquement_Performant_et_RTCM.pdf",
+   "pages": 8,
+   "routes": {
+    "word_tried": 3,
+    "babeldoc": 5
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（字缩得太小）；重新排版失败，改用原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（字缩得太小）；重新排版失败；原位替换也没通过检查（字缩得太小），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（字缩得太小）；重新排版失败，改用原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（字缩得太小）；重新排版失败；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（数字和原文对不上）；重新排版失败，改用原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（数字和原文对不上）；重新排版失败；原位替换也没通过检查（数字和原文对不上），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 7,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（数字和原文对不上）；重新排版失败；原位替换也没通过检查（数字和原文对不上），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 8,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 430.6
+  },
+  {
+   "name": "rtcm-outils",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/c/c8/R%C3%A8glement_Thermique_de_Construction_au_Maroc_et_Outils_Informatiques_de_Mise_en_Oeuvre.pdf",
+   "pages": 8,
+   "routes": {
+    "babeldoc": 6,
+    "word_tried": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（字缩得太小）；重新排版失败；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；重新排版失败；原位替换也没通过检查（字缩得太小、有段落没有翻译），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（字缩得太小）；重新排版失败；原位替换也没通过检查（字缩得太小），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；重新排版失败；原位替换也没通过检查（字缩得太小），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；重新排版失败；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 7,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；重新排版失败；原位替换也没通过检查（字缩得太小），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 8,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；重新排版失败；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 274.0
+  }
+ ]
+}
