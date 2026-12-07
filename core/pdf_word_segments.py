@@ -284,7 +284,9 @@ class PdfWordSegmentsMixin:
                 if starts and problems:
                     # 只退没通过的页，其余连续的页各自拼入（不用重新翻译）。
                     record.word_segments.remove(entry)
-                    issues_left = len(result.issues)
+                    # 待复核的条目按原文落在哪一页分开算：没用上的页的条目不算，找不到页的算在第一块拼入的上面
+                    issue_pages = _issue_pages(seg_pdf, list(result.issues))
+                    unplaced = sum(1 for number in issue_pages if number is None)
                     ends = [*starts[1:], output_pages]
                     for low, high, message in _split_by_problems(len(seg), problems):
                         part = seg[low:high]
@@ -299,14 +301,15 @@ class PdfWordSegmentsMixin:
                                     # 没过也另存一份：原位替换也没过时，和它比谁的毛病轻（core/pdf_route_pick.py）
                                     self._keep_word_candidate(key, seg[number - 1], translated_pdf,
                                                               starts[number - 1] + 1, problems[number][2],
-                                                              docx_path=str(result.output_path), engine=engine)
+                                                              docx_path=str(result.output_path), engine=engine,
+                                                              issue_count=issue_pages.count(number))
                             continue
                         part_pdf = work / f"{stem}_p{part[0]}-{part[-1]}_translated.pdf"
                         _extract_pdf_pages(translated_pdf, part_pdf, starts[low] + 1, ends[high - 1])
-                        # 待复核的条目记在整段的 Word 上，分不到页：算在第一块拼入的上面
+                        own = sum(1 for number in issue_pages if number is not None and low < number <= high)
                         self._word_segment_done(record, key, part, next_index, part_label, result,
-                                                str(part_pdf), engine, issues=issues_left)
-                        issues_left = 0
+                                                str(part_pdf), engine, issues=own + unplaced)
+                        unplaced = 0
                         finished_pages += len(part)
                     if total_pages:
                         self._send_translation_progress(finished_pages, total_pages)
@@ -350,7 +353,7 @@ class PdfWordSegmentsMixin:
         self._log("OK", f"[{record.name}] {label}已重新排版（经 Word），装配时按原页序拼入。")
 
     def _keep_word_candidate(self, key: str, number: int, translated_pdf: Path, output_page: int,
-                             reasons: list[str], *, docx_path: str, engine: str) -> None:
+                             reasons: list[str], *, docx_path: str, engine: str, issue_count: int = 0) -> None:
         target = translated_pdf.parent / "candidates" / f"page_{number:04d}.pdf"
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -359,7 +362,8 @@ class PdfWordSegmentsMixin:
             logger.opt(exception=exc).debug(f"[PDF] 转 Word 没过检查的第 {number} 页另存失败")
             return
         self._word_candidates[(key, number)] = {"pdf_path": str(target), "reasons": list(reasons),
-                                                "docx_path": docx_path, "engine": engine}
+                                                "docx_path": docx_path, "engine": engine,
+                                                "issue_count": int(issue_count)}
 
     def _word_fallback_phrase(self) -> str:
         """转不成 Word 的页随后怎么处理，写进日志：图像翻译，还是保留原文、为什么。"""
@@ -463,6 +467,50 @@ def _extract_pdf_pages(source: Path, target: Path, first: int, last: int) -> Non
     finally:
         part.close()
         src.close()
+
+
+def _issue_pages(seg_pdf: Path, issues: list[dict]) -> list[int | None]:
+    """Word 质量报告里每条待复核条目的原文落在这一段的第几页（从 1 数）；认不出的为 None。
+
+    条目只带原文摘录（core.word_quality_report._build_source_excerpt：前 18 个字……后 16 个字），去掉空白后
+    在每页原文里找头一截，找不到再找后一截。报价单（12-07）第 1、2 页一起转 Word，第 1 页没过检查没用上，
+    它那几条待复核仍整笔算到第 2 页，第 2 页的 Word 版明明过了检查，整份还是标了需复核。"""
+    if not issues:
+        return []
+    from core.pdf_image_translation import _load_pdfium
+
+    texts: list[str] = []
+    try:
+        pdfium = _load_pdfium()
+        doc = pdfium.PdfDocument(str(seg_pdf))
+        try:
+            for index in range(len(doc)):
+                page = doc[index]
+                textpage = page.get_textpage()
+                try:
+                    texts.append("".join(str(textpage.get_text_range() or "").split()))
+                finally:
+                    textpage.close()
+                    page.close()
+        finally:
+            doc.close()
+    except Exception as exc:  # noqa: BLE001 - unplaced issues stay counted, as before
+        logger.opt(exception=exc).debug("[PDF] 读转 Word 段的原文找待复核条目所在页失败")
+        return [None] * len(issues)
+    found: list[int | None] = []
+    for issue in issues:
+        snippet = str(issue.get("snippet") or "")
+        pieces = ["".join(piece.split()) for piece in snippet.split("……")]
+        number = None
+        for piece in pieces:
+            if len(piece) < 2:
+                continue
+            hits = [index for index, text in enumerate(texts, start=1) if piece in text]
+            if len(hits) == 1:
+                number = hits[0]
+                break
+        found.append(number)
+    return found
 
 
 def _word_page_problems(seg_pdf: Path, translated_pdf: Path, starts: list[int], output_pages: int,

@@ -13,6 +13,7 @@ from core.api_scheduler import WeightedApiScheduler
 from core.model_roles import ROLE_IMAGE, SOURCE_INDEPENDENT, resolve_effective_model_config
 from core.pdf_image_translation import (
     PDF_OUTPUT_STATE_FAILED,
+    PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_NEEDS_REVIEW,
     PdfFileItem,
     _page_has_text_layer,
@@ -446,7 +447,8 @@ class InplaceTaskTests(unittest.TestCase):
         self.assertEqual(first.route_note, "重新排版失败，改用原位替换")
         self.assertEqual(len(client.calls), 0)          # nothing went to the image model
         self.assertEqual(record.word_segments[0]["status"], "failed")
-        self.assertEqual(record.status, PDF_OUTPUT_STATE_NEEDS_REVIEW)
+        # 原位替换做成了（写回后自检通过）：换了方式但新方式没问题，只在报告里写原因，不算需复核（maple 12-07）
+        self.assertEqual(record.status, PDF_OUTPUT_STATE_COMPLETED)
 
     def test_no_office_engine_sends_text_pages_to_the_safety_net(self):
         _runner, record, client = self._run(sizes=(A4, A2), text=(True, True))   # office probe says none
@@ -817,6 +819,10 @@ class WordRouteTaskTests(unittest.TestCase):
         self.assertEqual(pages[1].inplace_status, "done")
         self.assertIn(f"{WORD_CHECK_FAILED}（{REASON_FIGURES}）", pages[1].route_note)
         self.assertIn("改用原位替换", pages[1].route_note)
+        # 换了方式、原位替换过了检查：只在报告里写原因，不算需复核（maple 12-07）
+        self.assertFalse(pages[1].route_least_bad)
+        self.assertEqual(record.status, PDF_OUTPUT_STATE_COMPLETED)
+        self.assertEqual(final.file_results[0]["status"], "completed")
         with fitz.open(record.translated_pdf_path) as out:
             self.assertEqual(len(out), 3)
             self.assertIn("SEGMENT", out[0].get_text())       # page 1 and 3 come from the Word PDF
@@ -876,8 +882,47 @@ class WordRouteTaskTests(unittest.TestCase):
         self.assertEqual([page.word_status for page in pages], ["done", "", "done"])
         self.assertEqual(pages[1].inplace_status, "done")
         self.assertTrue(pages[1].route_note.endswith("用了问题最少的原位替换"), pages[1].route_note)
+        # 几种方式都没过：要复核，报告写出原因
+        self.assertTrue(pages[1].route_least_bad)
+        self.assertEqual(record.status, PDF_OUTPUT_STATE_NEEDS_REVIEW)
+        from core.pdf_task_report import record_review_reasons
+
+        self.assertEqual(record_review_reasons(record), [f"第 2 页：{pages[1].route_note}"])
         with fitz.open(record.translated_pdf_path) as out:
             self.assertNotIn("SEGMENT", out[1].get_text())
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine: in place cannot write Chinese")
+    def test_word_issues_of_a_page_not_used_are_not_counted(self):
+        # 报价单（12-07）：第 1、2 页一起转 Word，没过检查的那页的待复核条目以前整笔算到别的页上
+        from core.pdf_babeldoc_check import REASON_FIGURES, PageVerdict
+        from core.pdf_word_route import WordRouteResult
+        from core.task_runner import DoneMsg
+
+        def word(_runner, _pdf, _work, final_path, _settings, **_kwargs):
+            final_path.parent.mkdir(parents=True, exist_ok=True)
+            final_path.write_bytes(b"docx")
+            return WordRouteResult(ok=True, output_path=str(final_path),
+                                   issues=[{"snippet": "on page 2"}, {"snippet": "also page 2"}])
+
+        def check(_source, _output, pages, *, target_lang, output_pages=None, kept_layout=True, pictured=None):
+            verdicts = {number: PageVerdict(number) for number in pages}
+            if not kept_layout:
+                verdicts[2].add(REASON_FIGURES, "graphics ink cells 5000 -> 10")
+            return verdicts
+
+        with patch("core.pdf_word_segments._issue_pages", return_value=[2, 2]):
+            runner, final, _client = self._run_task(word, sizes=(A4,) * 3, text=(True,) * 3, out_pages=3,
+                                                    word_check=check)
+        self.assertIsInstance(final, DoneMsg)
+        record = runner._prepared_files[0].record
+        self.assertEqual(record.word_issue_count, 0)
+        self.assertEqual(record.status, PDF_OUTPUT_STATE_COMPLETED)
+        with patch("core.pdf_word_segments._issue_pages", return_value=[1, None]):
+            runner, _final, _client = self._run_task(word, sizes=(A4,) * 3, text=(True,) * 3, out_pages=3,
+                                                     word_check=check)
+        record = runner._prepared_files[0].record
+        self.assertEqual([item["issue_count"] for item in record.word_segments if item["status"] == "done"], [2, 0])
+        self.assertEqual(record.status, PDF_OUTPUT_STATE_NEEDS_REVIEW)
 
     def test_kept_pages_say_why_image_translation_was_not_used(self):
         from core.pdf_word_guard import REASON_PAGE_GROWTH

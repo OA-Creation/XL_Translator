@@ -144,6 +144,7 @@ class PdfRoutePickMixin:
                             + "；".join(f"{ROUTE_NAMES[route]} {problem_cost(reasons)} 分（{'、'.join(reasons)}）"
                                        for route, reasons in options.items())
                             + f"；用{ROUTE_NAMES[choice]}。原位替换：{'; '.join(verdict.details)}")
+                page.route_least_bad = True
                 note = (f"{page.route_note.removesuffix('，改用原位替换')}；原位替换也没通过检查"
                         f"（{'、'.join(verdict.reasons)}）")
                 if REASON_RULES in options[choice] and choice != ROUTE_WORD:
@@ -191,7 +192,9 @@ class PdfRoutePickMixin:
         record.word_segments.append({"segment": index, "first_page": page.page_number,
                                      "last_page": page.page_number, "docx_path": str(entry.get("docx_path", "")),
                                      "pdf_path": str(entry["pdf_path"]), "status": "done", "message": "",
-                                     "issue_count": 0, "engine": str(entry.get("engine", "")), "answered": True})
+                                     "issue_count": int(entry.get("issue_count", 0) or 0),
+                                     "engine": str(entry.get("engine", "")), "answered": True})
+        record.word_issue_count += int(entry.get("issue_count", 0) or 0)
         page.word_requested = True
         page.word_status = "done"
         page.word_segment = index

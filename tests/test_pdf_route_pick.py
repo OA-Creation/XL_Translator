@@ -281,3 +281,18 @@ def test_the_kept_reflow_copy_remembers_whether_list_items_were_squeezed(tmp_pat
     pages._keep_checked_pages("n", "k", [1], {1: verdict}, tmp_path / "out" / "mono.pdf", tmp_path / "pages",
                               _extract)
     assert pages._babeldoc_pages[("k", 1)]["candidate"]["joined_list"] is True
+
+
+def test_issue_pages_finds_the_page_of_each_word_issue(tmp_path):
+    import fitz
+
+    from core.pdf_word_segments import _issue_pages
+
+    doc = fitz.open()
+    for text in ("Fes le, 06 decembre 2026 Monsieur le Directeur", "Prix Unitaire H.T en Dhs total general"):
+        doc.new_page().insert_text((60, 100), text, fontsize=10)
+    path = tmp_path / "seg.pdf"
+    doc.save(path)
+    issues = [{"snippet": "Prix Unitaire H.T en Dhs"}, {"snippet": "Fes le, 06 decem……Monsieur le Directeur"},
+              {"snippet": "nowhere at all"}, {}]
+    assert _issue_pages(path, issues) == [2, 1, None, None]

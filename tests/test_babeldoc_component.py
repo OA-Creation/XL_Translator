@@ -731,6 +731,26 @@ def test_an_overline_left_behind_by_the_reflow_fails(tmp_path):
     assert REASON_RULES not in _check_ruled(tmp_path, source, kept).reasons
 
 
+def test_an_underline_under_a_date_line_is_not_a_formula_rule(tmp_path):
+    # 报价单（12-07）：「Fès le, 06 décembre 2026」下面分段画的下划线被当成公式横线，三种方式都没过检查
+    from core.pdf_babeldoc_check import REASON_RULES
+
+    underline = [(60.0, 101.6, 95.0, 101.6), (100.0, 101.6, 125.0, 101.6)]
+    source = ([(60, 100, "Fès le,"), (100, 100, "Mardi")], underline)
+    translated = ([(60, 100, "菲斯，"), (100, 100, "星期二")], underline)
+    assert REASON_RULES not in _check_ruled(tmp_path, source, translated).reasons
+
+
+def test_a_fraction_bar_is_still_a_formula_rule(tmp_path):
+    # 分数线下面贴着分母，不算下划线：分子分母挪走、线留在原处照旧报错开
+    from core.pdf_babeldoc_check import REASON_RULES
+
+    bar = (100.0, 101.6, 118.0, 101.6)
+    source = ([(60, 100, "ratio"), (100, 100, "xy"), (100, 112, "2z"), (130, 100, "is small")], [bar])
+    moved = ([(60, 100, "比值很小"), (200, 100, "xy / 2z")], [bar])
+    assert REASON_RULES in _check_ruled(tmp_path, source, moved).reasons
+
+
 def test_the_end_of_proof_box_is_not_a_formula_rule(tmp_path):
     # 证明结束的小方框（□）四条边留在原处是对的，不算横线错开
     from core.pdf_babeldoc_check import REASON_RULES

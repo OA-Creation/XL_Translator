@@ -401,6 +401,64 @@ def page_route_used(page: PdfPageRecord) -> str:
     return unfinished
 
 
+def route_needs_review(page: PdfPageRecord) -> bool:
+    """这一页没按首选方式翻译、又因此要复核吗。
+
+    换了方式、新方式通过了逐页检查（段落重排没过改经 Word、Word 没过改原位替换……）不算：软件自己挑了
+    更好的那份，复核反而让人以为哪里出了错（maple 12-07）。要复核的只有两种：几种方式都没通过检查、
+    用了问题最少的那一份（route_least_bad），和文字页最后落到了整页图像翻译（字是画出来的）。
+    截图先试的原位替换成功了、没成功交给图像模型，都和图片本来的走法一样，也不算。"""
+    note = str(getattr(page, "route_note", "") or "")
+    if not note:
+        return False
+    if getattr(page, "route_least_bad", False):
+        return True
+    if note.startswith(SCREENSHOT_INPLACE_NOTE) or note.endswith("，改用图像翻译模型"):
+        return False
+    return page_route_used(page) == ROUTE_USED_LABELS[3]
+
+
+def record_review_reasons(record: PdfFileRecord) -> list[str]:
+    """这份文件为什么要复核，一条一句；空列表就是不用复核。文件、任务的「需复核」状态就看它有没有。"""
+    reasons: list[str] = []
+
+    def pages_line(pages: list[Any], text: str) -> None:
+        if pages:
+            reasons.append(f"第 {_page_ranges([page.page_number for page in pages])} 页{text}")
+
+    if record.placeholder_page_count:
+        reasons.append(f"{record.placeholder_page_count} 页没生成成功，用了失败占位页")
+    if record.emergency_ratio_normalized_count:
+        reasons.append(f"{record.emergency_ratio_normalized_count} 页自动修正了页面比例")
+    if record.review_failed_page_count:
+        reasons.append(f"{record.review_failed_page_count} 页逐页审核没通过")
+    if record.quality_flagged_page_count:
+        reasons.append(f"{record.quality_flagged_page_count} 页自动检查发现问题")
+    if _record_is_fully_skipped_oversize(record):
+        reasons.append(fully_skipped_oversize_message(record))
+    elif _record_translated_nothing(record):
+        reasons.append(translated_nothing_message(record))
+    # 原位替换没成功（出错、自检不过、中途停止）的页，输出里是原页
+    pages_line([page for page in record.pages
+                if page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}],
+               "原位替换没成功，输出里是原页")
+    # 接口放弃、没拿到译文的文字（与 CAD「未获得译文」一样要复核）
+    for page in record.pages:
+        if page.inplace_untranslated:
+            reasons.append(f"第 {page.page_number} 页 {page.inplace_untranslated} 处未获得译文，保留了原文")
+        if page.inplace_overflow:
+            reasons.append(f"第 {page.page_number} 页 {page.inplace_overflow} 处空间不足，仍写入了译文")
+    for page in record.pages:
+        if page.kept_reason:
+            reasons.append(f"第 {page.page_number} 页：{page.kept_reason}")
+    if record.word_issue_count:
+        reasons.append(f"经 Word 重新排版的页有 {record.word_issue_count} 处待复核（保留了原文或疑似漏译）")
+    for page in record.pages:
+        if route_needs_review(page):
+            reasons.append(f"第 {page.page_number} 页：{page.route_note}")
+    return reasons
+
+
 def _page_ranges(numbers: list[int]) -> str:
     """[1, 2, 3, 5, 7, 8] → 「1–3、5、7–8」。"""
     runs: list[list[int]] = []
@@ -654,6 +712,7 @@ def _summary_to_report(summary: PdfTaskSummary, material_root: str | Path | None
                 f"### {file_record.name}",
                 "",
                 f"- 状态：{_pdf_file_status_label(file_record)}",
+                *_review_reason_lines(file_record),
                 f"- 类型：{'图片' if file_record.source_type == SOURCE_TYPE_IMAGE else 'PDF'}",
                 f"- 源{'图片' if file_record.source_type == SOURCE_TYPE_IMAGE else 'PDF'}：{file_record.source_path}",
                 f"- 高清 PDF：{_pdf_artifact_label(file_record.translated_pdf_path, file_record)}",
@@ -749,6 +808,14 @@ def _page_review_issue_text(page: PdfPageRecord) -> str:
             ]
             issues.append("；".join(part for part in parts if part))
     return " / ".join(issue for issue in issues if issue)
+
+
+def _review_reason_lines(record: PdfFileRecord) -> list[str]:
+    """文件状态是「需复核」时紧跟着写为什么：以前只写了「待复核的页：0」，看不出哪里要复核。"""
+    reasons = record_review_reasons(record)
+    if not reasons:
+        return []
+    return ["- 需要复核的原因：", *(f"  - {reason}" for reason in reasons)]
 
 
 def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
@@ -912,6 +979,28 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                             "translated_image_path": "",
                         }
                     )
+        # 要复核、以前复核表里却没有一行的几种页：几种方式都没过检查用了问题最少的、原位替换没成功、
+        # 空间不足仍写入译文。状态写着「需复核」，表里得找得到是哪一页。
+        for page in file_record.pages:
+            problem, status = "", ""
+            if route_needs_review(page):
+                problem, status = page.route_note, page_route_used(page)
+            elif page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}:
+                problem, status = (page.inplace_message or "原位替换没成功，输出里是原页"), "原位替换没成功"
+            elif page.inplace_overflow:
+                problem, status = f"{page.inplace_overflow} 处空间不足，仍写入了译文，需复核", "原位替换"
+            if problem:
+                issues.append(
+                    {
+                        "file": file_record.name,
+                        "location_label": f"第 {page.page_number} 页",
+                        "severity": "needs_review",
+                        "problem": problem,
+                        "status": status,
+                        "source_image_path": file_record.source_path,
+                        "translated_image_path": "",
+                    }
+                )
         if _record_is_fully_skipped_oversize(file_record):
             issues.append(
                 {
