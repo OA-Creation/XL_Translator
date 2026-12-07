@@ -256,7 +256,7 @@ jobs:
     # README「翻译效果」：PDF 的段落重排组件和 PDF 处理组件只有 macOS / Windows 一键安装包，所以在 macOS 上跑。
     name: README samples
     if: inputs.command == 'readme' && inputs.docs != 'showcase-fetch'
-    runs-on: macos-latest
+    runs-on: [self-hosted, macOS, ARM64, xl-translator-mac-build]
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6.0.3
