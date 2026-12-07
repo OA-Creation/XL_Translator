@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = 1
 #: maple's relay keys (GitHub Actions secrets, maple 12-02): one per model group.
 KEY_ENV = "RELAY_LUNA_API_KEY"
-JUDGE_KEY_ENV = "RELAY_SOL_API_KEY"
+JUDGE_KEY_ENV = "RELAY_TERRA_API_KEY"
 BASE_URL_ENV = "RELAY_BASE_URL"
 #: Design 1.4: a run where more than a tenth of the jobs or scored units did
 #: not come back is void and must be rerun.

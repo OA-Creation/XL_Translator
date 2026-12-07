@@ -3,7 +3,7 @@ name: Quality bench
 # 翻译质量尺子（docs/TRANSLATION_UPGRADE_DESIGN_2026-12-02.md 第一节，工作包 0a）。
 # 只手动触发：每次真翻 21 份样本文件、再让裁判模型盲评，要花几百次请求。
 # 用 maple 的中转站密钥（Actions secrets，maple 2026-12-02 存的）：
-#   RELAY_BASE_URL、RELAY_LUNA_API_KEY（翻译 gpt-6-luna）、RELAY_SOL_API_KEY（裁判 / 基础清洗 gpt-6.2-sol）。
+#   RELAY_BASE_URL、RELAY_LUNA_API_KEY（翻译 gpt-6-luna）、RELAY_TERRA_API_KEY（裁判 / 基础清洗 gpt-6.1-terra；2026-12-07 maple 要求从 sol 换成 terra，省 sol 用量）。
 # 结果（tests/quality_bench/results/）推到分支 quality-bench-results/<run_id>（云端线程下载不了 artifact，
 # 只能拿分支），同时作为 artifact 上传；执行线程挑出要留的文件另开 PR 提交进 main。
 
@@ -259,7 +259,7 @@ jobs:
         env:
           RELAY_BASE_URL: ${{ secrets.RELAY_BASE_URL }}
           RELAY_LUNA_API_KEY: ${{ secrets.RELAY_LUNA_API_KEY }}
-          RELAY_SOL_API_KEY: ${{ secrets.RELAY_SOL_API_KEY }}
+          RELAY_TERRA_API_KEY: ${{ secrets.RELAY_TERRA_API_KEY }}
           README_ONLY: ${{ inputs.docs }}
           README_ENV: ${{ inputs.switches }}
         run: python tests/quality_bench/readme_samples/run.py
