@@ -268,3 +268,38 @@ def test_stack_of_labels_is_not_taken_for_a_column():
             _r("Détection automatique d'incendie", [120, 354, 560, 386], 0.9)]
     out = extract.group_paragraphs(rows, [], [])
     assert len(out) == 3
+
+
+def _header_cell(texts, x0=100, x1=260, top=80, line=22):
+    rows = []
+    for index, text in enumerate(texts):
+        y = top + 10 + index * line
+        width = 9 * len(text)
+        left = (x0 + x1) / 2 - width / 2
+        rows.append({**_r(text, [left, y, left + width, y + 18], 0.9), "origin": "native"})
+    bottom = top + 20 + len(texts) * line
+    walls = [(x0, top - 5, bottom + 5), (x1, top - 5, bottom + 5), (x1 + 160, top - 5, bottom + 5)]
+    borders = [(top, x0 - 5, x1 + 165), (bottom, x0 - 5, x1 + 165)]
+    return rows, walls, borders
+
+
+def test_lines_stacked_in_one_table_cell_join_when_switched_on(monkeypatch):
+    # 报价单（12-07）表头「Prix / Unitaire / H.T en / Dhs」以前一行一条，「H.T en」原样留着
+    rows, walls, borders = _header_cell(["Prix", "Unitaire", "H.T en", "Dhs"])
+    out = extract.group_paragraphs(rows, walls, borders)
+    assert len(out) == 4                                   # switch off: as before
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_CELL_STACK", "1")
+    out = extract.group_paragraphs(rows, walls, borders)
+    assert [o["source_text"] for o in out] == ["Prix Unitaire H.T en Dhs"]
+    assert out[0]["line_texts"] == ["Prix", "Unitaire", "H.T en", "Dhs"]
+
+
+def test_cell_stacks_leave_long_lines_labels_and_numbers_alone(monkeypatch):
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_CELL_STACK", "1")
+    for texts in (["Montant total :", "170 000,00"], ["170 000,00", "34 000,00"],
+                  ["Fourniture et pose des canalisations", "Terrassement en pleine masse"]):
+        rows, walls, borders = _header_cell(texts, x1=420)
+        assert len(extract.group_paragraphs(rows, walls, borders)) == len(texts), texts
+    rows = [{**_r("Prix", [150, 90, 186, 108], 0.9), "origin": "native"},
+            {**_r("Dhs", [150, 112, 177, 130], 0.9), "origin": "native"}]
+    assert len(extract.group_paragraphs(rows, [], [])) == 2   # not in a ruled cell

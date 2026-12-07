@@ -159,6 +159,13 @@ TM_FUZZY_EXAMPLES = "tm_fuzzy_examples"
 # 记忆库直接复用的整句不过规则，用户加了新规则再重新翻译时，这些句子可能不按新规则。开着时这种句子交给模型带着规则重新翻；
 # 用户手动维护的整句照用。会改译文；批测第 3 批（2026-12-06）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
 USER_RULES_SKIP_MEMORY = "user_rules_skip_memory"
+# PDF 原位替换：表格里一格之内上下摞着的几行短字（表头「Prix / Unitaire / H.T en / Dhs」）并成一条送去翻译
+# （core.pdf_vector.extract._join_cell_stacks）。以前一行一条：「H.T en」没有三个字母以上的词，当成代号原样留着，
+# 「Prix」「Dhs」各翻各的（报价单 12-07）。会改译文：默认关，等批测（docs/VERIFICATION_BATCHES.md）。
+PDF_INPLACE_CELL_STACK = "pdf_inplace_cell_stack"
+# 译成中文时，译文里还照抄着原文的小写词典词（「06 décembre」「Deux cent quatre mille dirham」）算没过自动检查，
+# 交模型复查（core.translation_filter._untranslated_source_words，报价单 12-07）。会改译文：默认关，等批测。
+UNTRANSLATED_SOURCE_WORDS = "untranslated_source_words"
 
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
@@ -197,6 +204,8 @@ _DEFAULTS: dict[str, bool] = {
     OFFICE_CHARTS: True,
     TM_FUZZY_EXAMPLES: False,
     USER_RULES_SKIP_MEMORY: True,
+    PDF_INPLACE_CELL_STACK: False,
+    UNTRANSLATED_SOURCE_WORDS: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}
