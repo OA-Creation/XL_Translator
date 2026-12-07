@@ -28,7 +28,9 @@ function buildApi(apiOverrides = {}) {
     `exports.runBackgroundUpdateCheck=runBackgroundUpdateCheck;` +
     `exports.runUpdateCheck=runUpdateCheck;` +
     `exports.ignoreVersion=ignoreVersion;` +
-    `exports.updateSnapshot=updateSnapshot;`;
+    `exports.updateSnapshot=updateSnapshot;` +
+    `exports.maybeRunPeriodicUpdateCheck=maybeRunPeriodicUpdateCheck;` +
+    `exports.UPDATE_RECHECK_INTERVAL_MS=UPDATE_RECHECK_INTERVAL_MS;`;
   const harness = { alerts: [], toasts: [], requests: [] };
   const sandbox = {
     exports: {},
@@ -203,5 +205,36 @@ function buildApi(apiOverrides = {}) {
     assert.equal(api.updateSnapshot().lastCheckOk, null, "后台检查不写手动检查的结论");
   }
 
-  console.log("update acceptance: ignore version, later version, manual check, deferred and silent failure passed");
+  // 7. 应用一直开着：到点重查，拿到更新的版本（反馈 #41：开了一周多，页面还写着
+  //    启动那一刻查到的 10.5.3）。没到点、正在下载时都不查。
+  {
+    let latest = "10.5.3";
+    const { api, harness } = buildApi({
+      request: (path) => {
+        if (path === "/api/updates/state") {
+          return { preferences: { notifications_paused: false, ignored_release_version: "" } };
+        }
+        return { status: "available", latest_version: latest };
+      },
+    });
+    const checks = () => harness.requests.filter((entry) => entry.path.includes("/api/updates/check")).length;
+    assert.equal(api.maybeRunPeriodicUpdateCheck(Date.now() + 365 * 86400000), false, "启动那次检查之前不重查");
+    await api.runBackgroundUpdateCheck();
+    assert.equal(api.availableVersion(), "10.5.3");
+    latest = "11.1.0";
+    const interval = api.UPDATE_RECHECK_INTERVAL_MS;
+    assert.equal(api.maybeRunPeriodicUpdateCheck(Date.now() + interval - 60000), false, "没到点不重查");
+    assert.equal(checks(), 1);
+    api.updateSnapshot().flow.phase = "downloading";
+    assert.equal(api.maybeRunPeriodicUpdateCheck(Date.now() + interval + 1000), false, "正在下载时不换掉结论");
+    api.updateSnapshot().flow.phase = "idle";
+    assert.equal(api.maybeRunPeriodicUpdateCheck(Date.now() + interval + 1000), true, "到点就重查");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(checks(), 2, "重查真的发了请求");
+    assert.equal(api.availableVersion(), "11.1.0", "页面换成新查到的版本");
+    assert.equal(api.maybeRunPeriodicUpdateCheck(Date.now() + 60000), false, "刚查过不再查");
+  }
+
+  console.log("update acceptance: ignore version, later version, manual check, deferred, silent failure and periodic recheck passed");
 })();

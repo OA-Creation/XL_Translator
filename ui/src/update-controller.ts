@@ -99,6 +99,9 @@ const state: UpdateSnapshot = {
   readyCollapsed: false,
 };
 
+/** 上一次发起检查（手动或后台）的时刻，毫秒；0 = 这次运行还没查过。 */
+let lastAutoCheckAttemptAt = 0;
+
 export function updateSnapshot(): UpdateSnapshot {
   return state;
 }
@@ -236,6 +239,7 @@ function applyAvailability(): boolean {
  * 后端对 manual 不做任何拦截：用户明确问了，就一定去问一次。
  */
 export async function runUpdateCheck(): Promise<void> {
+  lastAutoCheckAttemptAt = Date.now();
   state.checking = true;
   state.lastCheckOk = null;
   emit();
@@ -269,14 +273,19 @@ export async function runUpdateCheck(): Promise<void> {
 /**
  * 启动后的一次后台检查（app.ts 在首屏之后延迟调用）。
  *
- * 每次启动查一次，应用不关就不再查——没有时间节流。曾经有过一个「24 小时内查过就跳过」
+ * 每次启动查一次，启动时不做时间节流。曾经有过一个「24 小时内查过就跳过」
  * 的规则，它缓存的其实是「结论」而不是「请求」：一次刚好发生在发版前的检查，会把之后
  * 一整天的启动全部静默跳过，而跳过在界面上完全看不出来。这个工具一天开不了几次，
  * 一个 GET 请求从来不值得省。
  *
+ * 应用一直开着（Windows 上常常几天不关、只睡眠）时由 startPeriodicUpdateCheck 隔几个
+ * 小时再查一次，否则「更新与关于」会一直摆着启动那一刻的结论（反馈 #41：开了一周多，
+ * 页面还写「最新版本 10.5.3」，实际已到 11.1.0）。
+ *
  * 该不该「提示」由 notifications_paused / ignored_release_version 决定，后端判。
  */
 export async function runBackgroundUpdateCheck(): Promise<void> {
+  lastAutoCheckAttemptAt = Date.now();
   try {
     await ensureConnected();
     await loadUpdateState();
@@ -290,6 +299,39 @@ export async function runBackgroundUpdateCheck(): Promise<void> {
   } catch {
     // 后台检查失败不打扰用户：这一次没查到，下次启动再说。手动检查会把错误报出来。
   }
+}
+
+/** 应用一直开着时，距上次检查（手动或后台）满这么久就再后台查一次。 */
+export const UPDATE_RECHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+/** 多久看一次「是不是该重查了」。按墙上时间比较，所以电脑睡眠醒来后最多再等这么久。 */
+const UPDATE_RECHECK_TICK_MS = 10 * 60 * 1000;
+
+let periodicStarted = false;
+
+/**
+ * 到点就重查一次；正在检查、正在下载/安装、或已装好等重启时不查，免得把正在用的
+ * 结论换掉。返回这次有没有发起检查（给测试用）。
+ */
+export function maybeRunPeriodicUpdateCheck(now: number = Date.now()): boolean {
+  if (!lastAutoCheckAttemptAt) return false;
+  if (now - lastAutoCheckAttemptAt < UPDATE_RECHECK_INTERVAL_MS) return false;
+  if (state.checking || state.flow.phase !== "idle") return false;
+  void runBackgroundUpdateCheck();
+  return true;
+}
+
+/**
+ * 应用开着期间定时重查（app.ts 在启动那次检查之后调用一次）。用「隔一会儿看一眼
+ * 墙上时间」而不是一个 6 小时的定时器：电脑睡眠时定时器停走，醒来后 6 小时的定时器
+ * 还要再等很久；窗口重新可见时也顺手看一眼。
+ */
+export function startPeriodicUpdateCheck(): void {
+  if (periodicStarted) return;
+  periodicStarted = true;
+  window.setInterval(() => maybeRunPeriodicUpdateCheck(), UPDATE_RECHECK_TICK_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") maybeRunPeriodicUpdateCheck();
+  });
 }
 
 // ---------------------------------------------------------------------------
