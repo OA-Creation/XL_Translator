@@ -299,10 +299,12 @@ class PdfWordSegmentsMixin:
                                             f"{problems[number][1]}")
                                 if REASON_PAGE_SPLIT not in problems[number][2]:
                                     # 没过也另存一份：原位替换也没过时，和它比谁的毛病轻（core/pdf_route_pick.py）
+                                    # 找不到页的条目还没算到哪块上（整段都没过）：算在第一份另存的上面
                                     self._keep_word_candidate(key, seg[number - 1], translated_pdf,
                                                               starts[number - 1] + 1, problems[number][2],
                                                               docx_path=str(result.output_path), engine=engine,
-                                                              issue_count=issue_pages.count(number))
+                                                              issue_count=issue_pages.count(number) + unplaced)
+                                    unplaced = 0
                             continue
                         part_pdf = work / f"{stem}_p{part[0]}-{part[-1]}_translated.pdf"
                         _extract_pdf_pages(translated_pdf, part_pdf, starts[low] + 1, ends[high - 1])

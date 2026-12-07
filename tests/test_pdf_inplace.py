@@ -820,7 +820,7 @@ class WordRouteTaskTests(unittest.TestCase):
         self.assertIn(f"{WORD_CHECK_FAILED}（{REASON_FIGURES}）", pages[1].route_note)
         self.assertIn("改用原位替换", pages[1].route_note)
         # 换了方式、原位替换过了检查：只在报告里写原因，不算需复核（maple 12-07）
-        self.assertFalse(pages[1].route_least_bad)
+        self.assertFalse(pages[1].route_review)
         self.assertEqual(record.status, PDF_OUTPUT_STATE_COMPLETED)
         self.assertEqual(final.file_results[0]["status"], "completed")
         with fitz.open(record.translated_pdf_path) as out:
@@ -883,7 +883,7 @@ class WordRouteTaskTests(unittest.TestCase):
         self.assertEqual(pages[1].inplace_status, "done")
         self.assertTrue(pages[1].route_note.endswith("用了问题最少的原位替换"), pages[1].route_note)
         # 几种方式都没过：要复核，报告写出原因
-        self.assertTrue(pages[1].route_least_bad)
+        self.assertTrue(pages[1].route_review)
         self.assertEqual(record.status, PDF_OUTPUT_STATE_NEEDS_REVIEW)
         from core.pdf_task_report import record_review_reasons
 

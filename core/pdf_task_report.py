@@ -405,13 +405,14 @@ def route_needs_review(page: PdfPageRecord) -> bool:
     """这一页没按首选方式翻译、又因此要复核吗。
 
     换了方式、新方式通过了逐页检查（段落重排没过改经 Word、Word 没过改原位替换……）不算：软件自己挑了
-    更好的那份，复核反而让人以为哪里出了错（maple 12-07）。要复核的只有两种：几种方式都没通过检查、
-    用了问题最少的那一份（route_least_bad），和文字页最后落到了整页图像翻译（字是画出来的）。
+    更好的那份，复核反而让人以为哪里出了错（maple 12-07）。要复核的只有两种：改用的方式没通过检查（几种都没过、
+    用了问题最少的那一份）或没查成（route_review，core/pdf_route_pick.py），和文字页最后落到了整页图像翻译
+    （字是画出来的）。
     截图先试的原位替换成功了、没成功交给图像模型，都和图片本来的走法一样，也不算。"""
     note = str(getattr(page, "route_note", "") or "")
     if not note:
         return False
-    if getattr(page, "route_least_bad", False):
+    if getattr(page, "route_review", False):
         return True
     if note.startswith(SCREENSHOT_INPLACE_NOTE) or note.endswith("，改用图像翻译模型"):
         return False
@@ -442,9 +443,10 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
     pages_line([page for page in record.pages
                 if page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}],
                "原位替换没成功，输出里是原页")
-    # 接口放弃、没拿到译文的文字（与 CAD「未获得译文」一样要复核）
+    # 接口放弃、没拿到译文的文字（与 CAD「未获得译文」一样要复核）；整份一处都没译成时上面那条已说明
+    nothing = _record_translated_nothing(record)
     for page in record.pages:
-        if page.inplace_untranslated:
+        if page.inplace_untranslated and not nothing:
             reasons.append(f"第 {page.page_number} 页 {page.inplace_untranslated} 处未获得译文，保留了原文")
         if page.inplace_overflow:
             reasons.append(f"第 {page.page_number} 页 {page.inplace_overflow} 处空间不足，仍写入了译文")
@@ -982,14 +984,14 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
         # 要复核、以前复核表里却没有一行的几种页：几种方式都没过检查用了问题最少的、原位替换没成功、
         # 空间不足仍写入译文。状态写着「需复核」，表里得找得到是哪一页。
         for page in file_record.pages:
-            problem, status = "", ""
+            rows: list[tuple[str, str]] = []
             if route_needs_review(page):
-                problem, status = page.route_note, page_route_used(page)
-            elif page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}:
-                problem, status = (page.inplace_message or "原位替换没成功，输出里是原页"), "原位替换没成功"
-            elif page.inplace_overflow:
-                problem, status = f"{page.inplace_overflow} 处空间不足，仍写入了译文，需复核", "原位替换"
-            if problem:
+                rows.append((page.route_note, page_route_used(page)))
+            if page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}:
+                rows.append((page.inplace_message or "原位替换没成功，输出里是原页", "原位替换没成功"))
+            if page.inplace_overflow:
+                rows.append((f"{page.inplace_overflow} 处空间不足，仍写入了译文，需复核", "原位替换"))
+            for problem, status in rows:
                 issues.append(
                     {
                         "file": file_record.name,

@@ -1362,3 +1362,23 @@ def test_formula_lines_pictured_from_the_source_are_not_counted_as_lost(tmp_path
     assert REASON_NUMBERS in lost.reasons and REASON_SUBSCRIPTS in lost.reasons, lost
     pictured = check_pages(src, out, [1], target_lang="zh", pictured={1: [(45.0, 112.0, x + 5, 135.0)]})[1]
     assert pictured.ok, pictured
+
+
+def test_an_underline_is_not_removed_as_a_stray_rule():
+    # 用了问题最少的那份、又因别的公式横线去孤立横线时，日期下面的下划线不能跟着删
+    import fitz
+
+    from core.pdf_babeldoc_geometry import stray_rules
+
+    def page_with(text):
+        doc = fitz.open()
+        page = doc.new_page(width=595, height=842)
+        page.insert_text((60, 100), text, fontsize=10, fontname="china-s" if text[0] >= "一" else "helv")
+        page.draw_line((60, 101.6), (95, 101.6), width=0.4)
+        return doc, page
+
+    source_doc, source = page_with("Fès le,")
+    output_doc, output = page_with("菲")
+    assert stray_rules(source, output) == []
+    source_doc.close()
+    output_doc.close()

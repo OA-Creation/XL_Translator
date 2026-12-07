@@ -129,8 +129,6 @@ def _touching(rule, glyphs) -> tuple[set[str], set[str]]:
 
 #: 下划线在字框里的位置：从字顶往下算，过了字高的这么多（基线附近或更低）才像下划线；上划线在字顶，分数线在两行字中间。
 _UNDERLINE_LOW = 0.72
-#: 下划线底下贴着的字（字顶在线下方这么近以内）：有就是分数线（下面是分母），不是下划线。
-_UNDERLINE_BELOW = 3.0
 #: 线上方那一行字至少盖住线长的这么多，才算「宽度≈这一行」的下划线。
 _UNDERLINE_COVER = 0.6
 
@@ -148,7 +146,7 @@ def _is_underline(rule, glyphs) -> bool:
     for (gx0, gy0, gx1, gy1), _text in glyphs:
         if gx1 <= x0 + 0.5 or gx0 >= x1 - 0.5:
             continue
-        if y1 <= gy0 < y1 + _UNDERLINE_BELOW:
+        if y1 <= gy0 < y1 + _RULE_GAP_BELOW:
             return False  # 线下面紧贴着字：分母
         height = max(gy1 - gy0, 0.1)
         if gy0 < y0 <= gy1 + _RULE_GAP_ABOVE:
@@ -223,6 +221,8 @@ def stray_rules(source_page, output_page) -> list[tuple[float, float, float, flo
     drawn = _short_rules(output_page)
     stray = []
     for rule in _short_rules(source_page):
+        if _is_underline(rule, source_glyphs):
+            continue  # 下划线跟着这行字的位置走，字换了线留在原处是对的，不删
         if not any(_touching(rule, source_glyphs)) or any(_touching(rule, output_glyphs)):
             continue
         if any(all(abs(a - b) < 0.5 for a, b in zip(rule, other)) for other in drawn):
