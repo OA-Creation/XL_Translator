@@ -22,7 +22,6 @@ os.environ["TRANSLATOR_APP_DATA_DIR"] = str(app_data)
 
 from unittest.mock import patch  # noqa: E402
 
-import fitz  # noqa: E402
 from PIL import Image, ImageDraw, ImageFilter, ImageFont  # noqa: E402
 
 PAGES = [
@@ -44,6 +43,9 @@ PAGES = [
 
 
 def scanned_pdf(path: Path) -> None:
+    from core.pdf_component import require_fitz
+
+    fitz = require_fitz()
     doc = fitz.open()
     try:
         font = ImageFont.truetype("DejaVuSans.ttf", 30)
