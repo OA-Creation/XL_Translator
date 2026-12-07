@@ -1396,6 +1396,11 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
             caps, uniform_columns = column_uniform.caps(
                 ok, _dry_plans(order, new_layout(), page, dpi, cand, fit, overflow_policy, rows))
     formulas = _inline_formulas(src_doc, ok)
+    from . import underline
+    from .extract import rules as _extract_rules
+
+    # 原文带下划线的行，译文挪到线上方（开关关着时不量线，和以前一样）
+    underline_rules = _extract_rules(src_page, dpi)[1] if underline.enabled() else []
     inserted: set[str] = set()
     placed, failed = [], []
     for r in order:
@@ -1411,6 +1416,8 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
             inserted.add(choice.name)
         rot = int(r.get("display_rotation", 0))
         rects = []
+        if underline_rules:
+            plan["lines"] = underline.lift(r, plan["lines"], plan["fontsize"], underline_rules, dpi)
         for line, start, centre in plan["lines"]:
             if r.get("_slots") and formulas is not None:
                 rects.append(_place_slotted_line(page, r, choice, line, plan, rot, start, centre, dpi, formulas))

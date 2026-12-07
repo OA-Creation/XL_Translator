@@ -166,6 +166,9 @@ PDF_INPLACE_CELL_STACK = "pdf_inplace_cell_stack"
 # 译成中文时，译文里还照抄着原文的小写词典词（「06 décembre」「Deux cent quatre mille dirham」）算没过自动检查，
 # 交模型复查（core.translation_filter._untranslated_source_words，报价单 12-07）。会改译文：默认关，等批测。
 UNTRANSLATED_SOURCE_WORDS = "untranslated_source_words"
+# PDF 原位替换：原文带下划线的行（日期、签名栏），译文往上挪到不压线（core.pdf_vector.underline，报价单 12-07，
+# maple 12-07 选「修」）。只改摆放，不改译文和字号；默认关，等批测（docs/VERIFICATION_BATCHES.md）。
+PDF_INPLACE_UNDERLINE_CLEAR = "pdf_inplace_underline_clear"
 
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
@@ -206,6 +209,7 @@ _DEFAULTS: dict[str, bool] = {
     USER_RULES_SKIP_MEMORY: True,
     PDF_INPLACE_CELL_STACK: False,
     UNTRANSLATED_SOURCE_WORDS: False,
+    PDF_INPLACE_UNDERLINE_CLEAR: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}
