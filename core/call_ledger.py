@@ -277,8 +277,10 @@ class CallLedger:
 
     # ── 写 ──
 
-    def attach(self, directory: Path | str) -> None:
-        """过程目录建好了：之后的行写进去，之前留在内存里的补写进去。"""
+    def attach(self, directory: Path | str, **header: Any) -> None:
+        """过程目录建好了：之后的行写进去，之前留在内存里的补写进去。
+
+        ``header`` 加进开头那行（任务结束后单页重新生成接着写同一本账时标上 ``rerun_page``）。"""
         with self._lock:
             if self._path is not None:
                 return
@@ -290,6 +292,7 @@ class CallLedger:
                         "type": "task",
                         "schema": SCHEMA_VERSION,
                         "started": self.started_wall.isoformat(timespec="seconds"),
+                        **header,
                     },
                     *pending,
                 ]

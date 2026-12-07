@@ -275,6 +275,9 @@ class PdfPageRecord:
     # 换了方式、新方式没通过检查（几种都没过、用了问题最少的那一份）或没查成（core/pdf_route_pick.py）：这才要
     # 复核。换了方式、新方式通过了检查的页只在报告里写 route_note，不算复核（maple 12-07）。
     route_review: bool = False
+    # 整页图像翻译前先读字、翻好，交给图像模型照着画的处数（core/pdf_page_text_list.py）；0＝这一页没给清单。
+    # 报告「每页用的方式」里据此写「其中先读字再画」。
+    page_text_pairs: int = 0
     review_enabled: bool = False
     review_status: str = "skipped"
     # 这一页真正送审的轮数（每送审一次 +1），与生成/质检共用的 attempts 无关。

@@ -11,13 +11,15 @@ PdfImageTranslationRunner 通过 PdfPageActionsMixin 用它。
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
+
+from core import call_ledger
 
 if TYPE_CHECKING:
     from core.pdf_image_translation import (  # noqa: F401
         PdfImageTranslationRunner,
         Any,
-        Path,
         PdfPageRecord,
         WeightedApiScheduler,
         _PdfPageAction,
@@ -193,13 +195,27 @@ class PdfPageActionsMixin:
         record = prepared.record
         error = ""
         try:
-            with _pit.provider_key_overrides(self._key_overrides):
-                self._execute_page_rerun(
-                    prepared,
-                    page_number,
-                    api_scheduler,
-                    review_api_scheduler,
-                )
+            # 任务结束后的单页重新生成在自己的线程里跑，任务的账本早已收尾：另开一本，接着写进同一个
+            # 过程目录的 ledger.jsonl（开头一行标 rerun_page），这次的调用和用量才查得到。
+            with (
+                call_ledger.task_ledger() as ledger,
+                _pit.provider_key_overrides(self._key_overrides),
+            ):
+                work_dir = self._process_work_dir
+                if work_dir is not None and Path(work_dir).is_dir():
+                    ledger.attach(work_dir, rerun_page=page_number, file=record.relative_path)
+                try:
+                    self._execute_page_rerun(
+                        prepared,
+                        page_number,
+                        api_scheduler,
+                        review_api_scheduler,
+                    )
+                finally:
+                    try:
+                        ledger.summary(close=True)
+                    except Exception as exc:  # noqa: BLE001 - statistics never fail a rerun
+                        _pit.logger.warning(f"单页重新生成的账本汇总失败：{exc!r}")
         except _pit.PdfPageActionError as exc:
             error = str(exc)
         except Exception as exc:  # noqa: BLE001 - rerun failure becomes a panel message.

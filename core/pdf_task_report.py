@@ -484,6 +484,11 @@ def _route_summary_lines(record: PdfFileRecord) -> list[str]:
         numbers = grouped.get(label)
         if numbers:
             lines.append(f"  - {label}：{len(numbers)} 页（第 {_page_ranges(numbers)} 页）")
+            if label == ROUTE_USED_LABELS[3]:
+                listed = [page.page_number for page in record.pages
+                          if page.page_number in numbers and getattr(page, "page_text_pairs", 0)]
+                if listed:
+                    lines.append(f"    - 其中先读字、翻好再画：{len(listed)} 页（第 {_page_ranges(listed)} 页）")
     return lines
 
 

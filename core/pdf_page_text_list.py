@@ -353,16 +353,19 @@ class PdfPageTextListMixin:
             return []
         key = (page_source, int(page.page_number))
         with self._page_text_lock:
-            if key in self._page_text_cache:
-                return self._page_text_cache[key]
+            cached = self._page_text_cache.get(key)
+        if cached is not None:
+            # 单页重新生成、截图原位替换不成改用图像模型时走这里：不再读、不再翻，但运行日志里也要看得到
+            self._log("INFO", f"{self._page_log_prefix(page)}沿用之前读好、翻好的 {len(cached)} 处文字，"
+                      "交给图像模型照着画")
+            return cached
         work_dir = Path(work_root) / "page_text" / f"p{int(page.page_number):04d}"
         try:
             pairs = self._build_page_text_pairs(page, Path(page_source), source_type, work_dir)
         except Exception as exc:  # noqa: BLE001 - the page still goes to the image model with the plain request
             logger.debug(f"[PDF] 第 {page.page_number} 页先翻文字失败：{exc!r}")
             self._log("INFO", f"{self._page_log_prefix(page)}先读字、翻好再画没有成功，"
-                      "这一页照旧只给图像模型翻译要求：" + _pit.user_facing_reason(exc, fallback="读字或翻译时出错。"),
-                      visible=False)
+                      "这一页照旧只给图像模型翻译要求：" + _pit.user_facing_reason(exc, fallback="读字或翻译时出错。"))
             return []
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
@@ -397,7 +400,11 @@ class PdfPageTextListMixin:
             return []
         image_source = source_type == _pit.SOURCE_TYPE_IMAGE
         prefix = self._page_log_prefix(page)
-        if self._page_text_component_ready():
+        component_ready = self._page_text_component_ready()
+        if component_ready or not image_source:
+            # 扫描页逐框读字可能要几分钟：开头先说一声，运行日志不会长时间没动静、像出图卡住了
+            self._log("INFO", f"{prefix}先读这一页的字、翻好，再交给图像模型照着画……")
+        if component_ready:
             with _LOCAL_LOCK:
                 page_pdf = make_page_pdf(
                     work_dir / "page.pdf",
@@ -447,7 +454,6 @@ class PdfPageTextListMixin:
         self._log(
             "INFO",
             f"{prefix}先读出 {len(rows)} 处文字（{how}），翻好 {len(pairs)} 处，交给图像模型照着画",
-            visible=False,
         )
         return pairs
 
