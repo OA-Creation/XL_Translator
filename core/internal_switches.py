@@ -190,6 +190,10 @@ PDF_REFLOW_URL_GAPS = "pdf_reflow_url_gaps"
 # 大字差一成字号以内算齐），不先取整（core.pdf_vector.extract._join_spread_lines）。以前取整后差了一点，rtcm-bee
 # 第 2 页大写段落第一行被拆成一个词一截分开翻（「UNE 大 部分 DE SE 课程 EST 插座」，12-07）。会改译文：默认关，等批测。
 PDF_INPLACE_SPREAD_JOIN = "pdf_inplace_spread_join"
+# PDF 原位替换：排满一栏（至少两行右边对齐）的段落，单栏页上译文也最多排到原文右边，多出来的往下换行
+# （core.pdf_vector.writeback._column_end_along）。以前单栏页只受整页墨迹框限制，幻灯片右上角的日期把框撑宽，
+# 一段译文写到页边（rtcm-bee 第 2 页，12-07）。只改摆放，不改译文；默认关，等批测。
+PDF_INPLACE_COLUMN_EDGE = "pdf_inplace_column_edge"
 
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
@@ -236,6 +240,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_QUESTION_HEADING: False,
     PDF_REFLOW_URL_GAPS: False,
     PDF_INPLACE_SPREAD_JOIN: False,
+    PDF_INPLACE_COLUMN_EDGE: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}

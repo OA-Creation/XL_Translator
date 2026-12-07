@@ -92,3 +92,17 @@ def test_capital_sentence_left_in_chinese_fails_when_switched_on(monkeypatch):
     for src, ok in (("ADEREE – ADEME AVEC LE SOUTIEN DU FFEM", "在 ADEREE – ADEME 合作下、FFEM 支持下"),
                     (source, "本课程的大部分内容完整取自培训体系")):
         assert validate_translation(src, ok, target_lang="zh", source_lang="fr").is_pass, ok
+
+
+def test_filled_paragraph_stops_at_its_column_on_a_single_column_page(monkeypatch):
+    # rtcm-bee 第 2 页：单栏幻灯片上排满的一段，以前译文一行写到页边（右上角的日期把整页墨迹框撑宽）
+    from core.pdf_vector.writeback import _column_end_along
+
+    geo = [(134.0, 326.0, 143.0, 12.0), (134.0, 326.5, 164.0, 12.0), (134.0, 270.0, 229.0, 12.0)]
+    row = {"display_box": [134, 137, 460, 235], "display_rotation": 0}
+    assert _column_end_along(geo, 0, [], [row], row) is None
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_COLUMN_EDGE", "1")
+    assert _column_end_along(geo, 0, [], [row], row) == 460.5
+    # 右边参差不齐的段落照旧不限
+    ragged = [(134.0, 300.0, 143.0, 12.0), (134.0, 200.0, 164.0, 12.0)]
+    assert _column_end_along(ragged, 0, [], [row], row) is None
