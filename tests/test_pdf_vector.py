@@ -286,10 +286,11 @@ def _header_cell(texts, x0=100, x1=260, top=80, line=22):
 def test_lines_stacked_in_one_table_cell_join_when_switched_on(monkeypatch):
     # 报价单（12-07）表头「Prix / Unitaire / H.T en / Dhs」以前一行一条，「H.T en」原样留着
     rows, walls, borders = _header_cell(["Prix", "Unitaire", "H.T en", "Dhs"])
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_CELL_STACK", "0")
     out = extract.group_paragraphs(rows, walls, borders)
     assert len(out) == 4                                   # switch off: as before
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_CELL_STACK", "1")
-    out = extract.group_paragraphs(rows, walls, borders)
+    monkeypatch.delenv("TRANSLATOR_SWITCH_PDF_INPLACE_CELL_STACK", raising=False)
+    out = extract.group_paragraphs(rows, walls, borders)   # 默认开（批测第 4 批）
     assert [o["source_text"] for o in out] == ["Prix Unitaire H.T en Dhs"]
     assert out[0]["line_texts"] == ["Prix", "Unitaire", "H.T en", "Dhs"]
 

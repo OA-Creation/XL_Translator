@@ -335,15 +335,22 @@ class NeighbourContextTests(unittest.TestCase):
                              fontname="helv")
             doc.save(root / "source.pdf")
             prompts: list[str] = []
+            sent: list[str] = []
 
             def translate(texts, prompt, **_extra):
                 prompts.append(prompt)
+                sent.extend(texts)
                 return {t: "译文" for t in texts}
 
             translate_page_inplace(root / "source.pdf", 0, root / "work", translate=translate,
                                    source_lang="en", target_lang="zh")
             self.assertTrue(prompts)
-            self.assertIn("the Firebeam / 「Xtra」", prompts[0])
+            # 「Xtra」不能孤零零送去：要么提示词附上相邻文字，要么一格里摞着的短行已并成一条（pdf_inplace_cell_stack 默认开）。
+            self.assertTrue(
+                "the Firebeam / 「Xtra」" in prompts[0]
+                or any("Firebeam" in t and "Xtra" in t for t in sent),
+                (prompts[0][-200:], sent),
+            )
             # 长句不算短文字，不附
             self.assertNotIn("「Power up", prompts[0])
 

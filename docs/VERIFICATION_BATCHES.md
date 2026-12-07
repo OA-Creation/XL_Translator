@@ -28,7 +28,6 @@
 | 开关 | PR | 改了什么 | 预期 |
 |---|---|---|---|
 | `pdf_reflow_core`（**默认开**：第 4 批通过，2026-12-07） | #523（PDF 文字页接进统一核心） | PDF「按页自动选择」里段落重排（BabelDOC）的页：BabelDOC 先只取段，段落走和 PPT、文本同一条「按文件」的统一核心（我的规则、记忆库整句复用、统一用词、前后文复查、残留修复、排印规则、关键信息核对、存记忆库都生效），再拿定稿排版；没过逐页检查的页不再重排第二次，直接转 Word | Linux 尺子量不到（段落重排组件装不上），批测用 `quality-bench.yml` 的 macOS 任务（`command=readme` 或 `pdf-routes`）开、关各一遍：分数不变差，段落重排通过检查的页数不明显变少，用时多出的只是多读一遍版面。改成默认开时同一个 PR 改设置「翻译流程」表的 PDF 文字页说明 |
-| `pdf_inplace_cell_stack`（默认关） | 报价单 12-07 跟进 PR | PDF 原位替换：表格一格里上下摞着的几行短字（每行 ≤3 个词、合起来 ≤60 个字、都有字母、没有以冒号分号结尾的）并成一条送去翻译。以前一行一条：表头「Prix / Unitaire / H.T en / Dhs」里「H.T en」没有三个字母以上的词被当代号原样留下，其余各翻各的 | 尺子 PDF 样本里有表格的页：表头整格译、读得通，没有新的写不下或重叠（`writeback.json` 的 `overflow_written`）；正文、数字格不受影响。`tests/test_pdf_vector.py` 两条开关测试钉住并与不并 |
 | `untranslated_source_words`（默认关；第 4 批退回，修后重新排队） | #558；第 4 批退回后修 | 译成中文时，原文没有中文、译文里却照抄着原文的小写法文 / 英文词典词（「06 décembre」「Deux cent quatre mille dirham」）算没过自动检查，交模型复查（复查可以保留）。大写开头的名字、贴着数字的、网址邮箱里的不算 | 尺子法译中、英译中样本不变差；照抄原文单词的漏译变少，模型复查请求略多。误判（该保留的外文被改掉）看复查后译文。**第 4 批退回（12-07）**：开着时 fr-h1@zh 段落 2「招标方为 Régie des eaux」里机构名的 eaux 被判照抄（6 遍 4 遍复查后采用），en-a1@zh、fr-r1@zh 各一段首次翻译无效。改成：括号引号里的原文注释不算，一串外文里有大写词（名字）的除非小写词典词 ≥4 个才算；用第 4 批三份开着的结果回放，旧判定误报 3 处、新判定 0 处。下一批请再带上，重点看这三段不再出复核 |
 | `pdf_inplace_underline_clear`（默认关） | 报价单 12-07 下划线 PR | PDF 原位替换：原文一行下面贴着下划线（长短和这行差不多、在字框下半截）时，这一行译文往上挪到墨迹底离线留 0.5 磅，最多挪字高的三分之一；线不动，不改译文和字号。以前中文按行框正中放、基线下移，方块字压在线上 | 尺子 PDF 样本：译文逐字节相同，只有带下划线的行位置变；没有新的和上一行重叠（`writeback.json` 的 `overflow_written` 不变多）。`tests/test_pdf_inplace_underline.py` 钉住开关前后 |
 | `pdf_inplace_range_words`（默认关） | RTCM 翻译示例 12-07 PR | PDF 原位替换：数字或编号中间夹着要译的连接短词（法文 à / au / et / ou，英文 to / or 等，按原文语言）的行送去翻译。以前「20 à 25%」「CL08. à CL11.」没有三个字母以上的词，整行当代号原样留下，中文译文里留着「à」 | 尺子 PDF 样本：这类行译成「20 至 25%」「CL08. 至 CL11.」，数字编号不变（关键信息核对不报）；纯代号、编号（「DN50」「R+1」）照旧不译。`tests/test_pdf_inplace_short_lines.py` 钉住开关前后 |
@@ -57,6 +56,54 @@
    3. 找到的开关继续关着，交回原线程修，其余照第 4 步开。不用撤代码，也不用对提交做二分。
    4. 是没法放开关的那个改动出的问题：用 `app_ref` 比它前后两个提交确认，确认后撤回它的 PR（revert），交回原线程。
 6. **清理**：开关默认开过一个正式版之后，把开关和旧路径删掉（开关越积越多也是维护成本）。
+
+## 四之一、批测线程操作手册（交接用，2026-12-07）
+
+接手批测的线程先读本文件「二」到「四」、`AGENTS.md` §2（合并做法）和「八」里最近两批的记录。下面是实际怎么做。
+
+**1. 什么时候开批**：「三」里攒够 3 个，或第一个登记满 24 小时。作者线程合并后会发消息来登记；没收到也要自己看「三」。
+
+**2. 触发尺子**（云端拿不到 Actions 产物，结果都推到分支 `quality-bench-results/<run_id>`）：
+
+```bash
+R=repos/OA-Creation/XL_Translator/actions/workflows/quality-bench.yml/dispatches
+D="A C D D2 E L R formats pdf"   # = 33 份全量；docs 留空只有 Word/Excel 24 份
+S="开关甲=0 开关乙=0"            # on 组全写 =1
+gh api -X POST $R -f ref=main -f inputs[command]=e0 -f inputs[label]=batch-<n>-off -f "inputs[docs]=$D" -f "inputs[switches]=$S"
+# on 组同时触发（label 以 batch- 开头的各自排队，可以同时跑）
+```
+
+- PDF 段落重排（BabelDOC）相关开关，Linux e0 量不到，另加：
+  - `command=pdf-routes`，`label=batch-<n>-reflow-off/on`，`switches` 同上（Linux 装段落重排组件，公开样本 49 页，看各路线页数）；
+  - `command=readme`，`docs=paper.pdf`，`switches=TRANSLATOR_SWITCH_<开关大写>=0/1`（macOS，论文样本，看成品 PDF 和结果分支 readme 目录里的任务报告）。
+    readme 全部共用一个排队组，**一次只能排一个**：连点两个，前一个排队中的会被顶掉（cancelled）。前一个完了再点下一个，开关各跑两遍。
+- e0 一遍约 45–50 分钟；pdf-routes 约 45–65 分钟；readme 约 20 分钟。
+
+**2b. 用 terra，不用 sol（maple 2026-12-07）**：尺子的盲评裁判和应用里的「基础清洗」都是 `gpt-6.1-terra`（`RELAY_TERRA_API_KEY`），翻译是 gpt-6-luna，不用假模型。轮数不用减，按原规则多跑几遍。换裁判后分数不能和此前各批比，新基线从第 5 批起算，比较一律用同一批同时段的 off / on。不要在批测里加 sol 的步骤；cache-probe、q4、review-ask 这类单独实验才会用到 sol，用之前先告诉 maple 用量。
+
+**3. 比对**：两组都完了，把两个结果分支里的 `tests/quality_bench/results` 取到自己的分支（从 main 新起），提交、推送，再**在这个分支上**触发：
+
+```bash
+for n in 1 2 3; do gh api -X POST $R -f ref=<自己的分支> -f inputs[command]=compare -f inputs[label]=batch-<n>-cmp-$n \
+  -f inputs[old]=batch-<n>-off-$n -f inputs[new]=batch-<n>-on-$n -f inputs[half]=holdout -f "inputs[extra_args]=--ranges batch-<n>-off"; done
+```
+
+compare 的 `label` 也要以 `batch-` 开头，否则占尺子主排队位。报告在结果分支 `tests/quality_bench/results/reports/batch-<n>-off-N__batch-<n>-on-N__holdout.md`，取回同一分支。
+
+**4. 判定**（细则 1.3）：每对报告末尾「合计」一行的结论。三对都是「没变差」或「变好了」→ 开。
+- 波动范围来自 off 组三遍之间的差（`--ranges batch-<n>-off`）。经验值：检查点 3–7、术语 1–2、盲评 9–13、需复核 1。
+- **盲评噪声最大**：同一配置三遍之间就能差 13，单独一对盲评略出范围、检查点和需复核都正常时，多半是波动，按「四」第 5 步同时段复测一次（label `batch-<n>b-off/on`）。
+- **需复核**最灵敏（范围常只有 1）：多出来的条目要打开 `runs/*.json` 里 `jobs[...].review_items` 看是哪句，和开关有没有关系。
+- 先想清楚每个开关在尺子上**能不能**改译文（只在有「我的规则」时起作用的、只在 BabelDOC 里起作用的、只改字号的，在 Linux e0 上改不了译文），能改的那个才是变差的嫌疑。
+- e0 有样本失败（中转站「模型服务持续提示繁忙」）时 run 报 failure、不自动出波动范围：先 `command=e0-judge label=batch-<n>-off`，再 compare，只比完整的那几遍。
+
+**5. 打开开关的 PR**：`core/internal_switches.py` 的 `_DEFAULTS` 改 `True` 并改注释；按默认关写的旧测试改成「设 `=0` 走旧路、默认走新路」（`grep -rn 开关名 tests`）；「三」里删掉这几行、在「八」加一节记录（main 提交、运行号、三对数字、结论）；`docs/TRANSLATION_UPGRADE_DESIGN_2026-12-02.md` 13.1 表里把它挪到「再晚一个版本」。
+本地跑相关测试和 `ruff check config.py settings.py api cli core engines translator_adapter adapters scripts tests`（PR 检查会跑，删了引用别忘了删 import）、`scripts/check_docs.py`。
+开 PR（正文开头两行署名照项目规则），然后 `gh api -X PUT repos/OA-Creation/XL_Translator/pulls/<n>/ccr/auto_merge -f merge_method=squash` 进合并队列，必过检查「CI passed」。合并后回复 maple 一句结果。
+
+**6. 没过的开关**：留关，「三」里那行注明原因，`message_thread` 把证据（运行号、结果分支路径、哪句/哪页）交回作者线程。修好后作者线程会回来登记，下一批带上。
+
+**7. PDF 表格类开关**（`pdf_inplace_*`）：尺子 run 的 json 里没有 `writeback.json` 指标。要看时在本地用假模型跑尺子的两份 PDF 表格样本（`zh-d1-pdf`、`fr-d1-pdf`），开关各一遍，读应用数据目录里每页的 `writeback.json` 的 `metrics`（`rows_total`、`written`、`overflow_written`、`column_uniform`）；需要真译文长度时把 `tests/quality_bench/fake_model.fake_translation` 换成从 on 组 run 的 `units` 查真译文。
 
 ## 五、测速、打包、Mac
 
@@ -172,6 +219,40 @@
   - 这批不打开。修好后带进下一批，`readme` 开关各跑两三遍。
 - 结果：`word_heading_sentence_rule`、`user_rules_skip_memory` 改成默认开（本 PR）；`pdf_inplace_column_uniform` 照旧默认开；
   `pdf_reflow_core` 留关。
+
+### 第 4 批（2026-12-07，main d4fee4bd）
+
+开关：`pdf_reflow_core`（#523，挑选修复 #555）、`pdf_inplace_cell_stack`（#558）、`untranslated_source_words`（#558）。
+（`pdf_inplace_underline_clear` #562 在开批后才登记，留给下一批。）
+
+| 开关 | PR | 改了什么 | 预期 |
+|---|---|---|---|
+| `pdf_reflow_core`（默认关；第 3 批没开，等原位替换打平时的挑选修好再进下一批） | #523（PDF 文字页接进统一核心） | PDF「按页自动选择」里段落重排（BabelDOC）的页：BabelDOC 先只取段，段落走和 PPT、文本同一条「按文件」的统一核心（我的规则、记忆库整句复用、统一用词、前后文复查、残留修复、排印规则、关键信息核对、存记忆库都生效），再拿定稿排版；没过逐页检查的页不再重排第二次，直接转 Word | Linux 尺子量不到（段落重排组件装不上），批测用 `quality-bench.yml` 的 macOS 任务（`command=readme` 或 `pdf-routes`）开、关各一遍：分数不变差，段落重排通过检查的页数不明显变少，用时多出的只是多读一遍版面。改成默认开时同一个 PR 改设置「翻译流程」表的 PDF 文字页说明 |
+| `pdf_inplace_cell_stack`（默认关） | 报价单 12-07 跟进 PR | PDF 原位替换：表格一格里上下摞着的几行短字（每行 ≤3 个词、合起来 ≤60 个字、都有字母、没有以冒号分号结尾的）并成一条送去翻译。以前一行一条：表头「Prix / Unitaire / H.T en / Dhs」里「H.T en」没有三个字母以上的词被当代号原样留下，其余各翻各的 | 尺子 PDF 样本里有表格的页：表头整格译、读得通，没有新的写不下或重叠（`writeback.json` 的 `overflow_written`）；正文、数字格不受影响。`tests/test_pdf_vector.py` 两条开关测试钉住并与不并 |
+| `untranslated_source_words`（默认关） | 报价单 12-07 跟进 PR | 译成中文时，原文没有中文、译文里却照抄着原文的小写法文 / 英文词典词（「06 décembre」「Deux cent quatre mille dirham」）算没过自动检查，交模型复查（复查可以保留）。大写开头的名字、贴着数字的、网址邮箱里的不算 | 尺子法译中、英译中样本不变差；照抄原文单词的漏译变少，模型复查请求略多。误判（该保留的外文被改掉）看复查后译文 |
+
+- 尺子：`e0`，`docs` = `A C D D2 E L R formats pdf`（33 份），三个开关全 `=0` / 全 `=1`，同一时段：
+  `batch-4-off`（run 47814265014）、`batch-4-on`（run 47814274406），没有样本失败。
+- 判定（`--half holdout --ranges batch-4-off`）：第 1 对「变差了」（盲评 -12，波动 9；检查点 +4、需复核 -1），第 2、3 对「没变差」。
+- 按第 5 步同一时段复测 `batch-4b-off`（run 47832303059）/ `batch-4b-on`（run 47832307624）：「变好了」（盲评 +19）、
+  「变差了」「变差了」——这回是**需复核** -5、-3（波动 2）。三遍需复核 off 25 / 24 / 23，on 25 / 29 / 26。
+- 找元凶：三个开关里只有 `untranslated_source_words` 能在 Linux 尺子上改译文（`pdf_reflow_core` 只在段落重排里，
+  `pdf_inplace_cell_stack` 在尺子 PDF 表格页上没有可并的格，见下）。多出来的需复核都在译成中文的样本、只在开着时出现：
+  fr-h1@zh 正文段落 2「未通过自动检查，复查后采用」（开着 6 遍里 4 遍，关着 0 遍）、en-a1@zh 正文段落 3「首次翻译未获得有效译文」
+  （开着 4 遍，关着 0 遍）、fr-r1@zh 正文段落 3 / 6 同类。认定是它，留关，证据交回作者线程。没有再单独跑「各关一个」：
+  另两个开关在尺子上改不了译文，结论不会变。报告 `tests/quality_bench/results/reports/batch-4*`。
+- `pdf_inplace_cell_stack`：尺子两份 PDF 表格样本（zh-d1-pdf 译英、译法，fr-d1-pdf 译中）本地开关各出一份，每页 `rows_total`、
+  `written`、`overflow_written` 两边完全相同，即尺子样本里没有一格摞着几行短字的表头，开关不起作用、也没有坏处。效果以 #558 的报价单样张
+  和 `tests/test_pdf_vector.py` 为准。
+- `pdf_reflow_core`：
+  - PDF 各路线页数（`pdf-routes`）：`batch-4-reflow-off`（run 47814269415）段落重排 34 页、经 Word 5、原位 10；
+    `-on`（run 47814279049）段落重排 34、经 Word 6、原位 9，没有变少。readme-paper 两边一样（第 1 页段落重排、第 2 页原位替换）。
+  - macOS 论文样本（`readme`，paper.pdf）：关两遍（run 47814283475、47826895455）、开一遍（run 47819641980）第 2 页都是
+    段落重排没过 → 原位替换、成品分行正常；第 3 批那次开着列表并段的问题（#555 修了打平时的挑选）没再出现。开着的第二遍
+    （run 47832269337）在运行器上被取消，已重新排队。
+  - 尺子判定过了；改默认开时按「三」里那行要求同一 PR 改设置「翻译流程」表 PDF 文字页一列（`core/translation_core/user_flow.py`
+    的 `pdf_text` 列现在全是不走统一核心时的写法），这一步交给熟悉它的线程做，本 PR 不动它。
+- 结果：`pdf_inplace_cell_stack` 改成默认开（本 PR）；`untranslated_source_words` 留关交回；`pdf_reflow_core` 过了，等翻译流程表一起开。
 
 ### 不进批：`user_rules`（#491，2026-12-04）
 
