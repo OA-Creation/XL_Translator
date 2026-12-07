@@ -1,0 +1,186 @@
+{
+  "source": "/tmp/readme-samples-y7b9bzrn/app-data/logs/process/1796661934728239874-pdf-7d1b01fd93144d0ea4cfc88d680f1087/_pdf_pages/translated_pages/rtcm_depliant/inplace/page_0002/page.pdf",
+  "source_sha256": "28624e25f9d2daf13976fee92193cd3bdbf974698bfccee96a23f2b6ded58492",
+  "output": "/tmp/readme-samples-y7b9bzrn/app-data/logs/process/1796661934728239874-pdf-7d1b01fd93144d0ea4cfc88d680f1087/_pdf_pages/translated_pages/rtcm_depliant/inplace/page_0002/page_inplace.pdf",
+  "output_sha256": "868459616a3315f11ebe01395173b8371eacdf0c727803dc683bd7f0d0b5806d",
+  "qpdf": {
+    "returncode": null,
+    "ok": true,
+    "skipped": true
+  },
+  "page": {
+    "source_rect": [
+      0.0,
+      0.0,
+      1190.550048828125,
+      841.8900146484375
+    ],
+    "output_rect": [
+      0.0,
+      0.0,
+      1190.550048828125,
+      841.8900146484375
+    ],
+    "source_rotation": 0,
+    "output_rotation": 0,
+    "pages": [
+      1,
+      1
+    ],
+    "same": true
+  },
+  "images": {
+    "source": 1,
+    "output": 1,
+    "identical": true,
+    "changed_without_visible_change": 0,
+    "xref_source": 1,
+    "xref_output": 1
+  },
+  "vector_paths": {
+    "source": 246,
+    "output": 246,
+    "removed": 0,
+    "added": 0,
+    "removed_outside_written_rects": 0,
+    "replayed_non_letter_parts": 0,
+    "letters_removed_from_compound_paths": 0,
+    "removed_without_visible_change": 0,
+    "examples": []
+  },
+  "numbers": {
+    "checked": 104,
+    "failures": []
+  },
+  "pixels": {
+    "render_dpi": 200,
+    "size": [
+      3308,
+      2339
+    ],
+    "changed_outside_written_px": 0,
+    "changed_outside_fraction": 0.0,
+    "hotspots_200px": []
+  },
+  "text_on_drawing_ink": {
+    "rows_over_2pct": 50,
+    "examples": [
+      {
+        "id": "R0035",
+        "translation": "施工实施",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0033",
+        "translation": "规划",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0034",
+        "translation": "设计",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0036",
+        "translation": "1.6. 企业招标文件",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0037",
+        "translation": "1.2. 施工图设计补充",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0039",
+        "translation": "1.1. 项目框定",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0040",
+        "translation": "1.2. 前期研究",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0042",
+        "translation": "1.1. 选择",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0043",
+        "translation": "1.2. 初步设计",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0044",
+        "translation": "1.3. 详细设计",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0045",
+        "translation": "1.4. 建筑许可",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0046",
+        "translation": "1.5. 施工图设计",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0047",
+        "translation": "1.1. 招标",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0048",
+        "translation": "1.3. 工程施工检查",
+        "ink_under_new_text": 1.0
+      },
+      {
+        "id": "R0049",
+        "translation": "1.4. 工程验收",
+        "ink_under_new_text": 1.0
+      }
+    ]
+  },
+  "written_collisions": [],
+  "unexpected_written_collisions": [],
+  "unrecognized_text": {
+    "candidates": 0,
+    "covered_paths": 0,
+    "uncovered_paths": 0
+  },
+  "chinese_chars_output": 984,
+  "fonts": [
+    "JYDSVP+Montserrat-Bold",
+    "Noto Sans CJK JP Bold",
+    "Noto Sans CJK JP Regular",
+    "UAXGMI+Montserrat-Regular"
+  ],
+  "rows": {
+    "total": 114,
+    "decision": {
+      "write": 104,
+      "keep_source": 10
+    },
+    "decision_reason": {
+      "model_translation": 104,
+      "retained_numeric": 1,
+      "retained_by_model": 1,
+      "retained_identifier": 8
+    },
+    "translation_source": {
+      "model": 104,
+      "retained_numeric": 1,
+      "retained_by_model": 1,
+      "retained_identifier": 8
+    },
+    "written": 104,
+    "write_decided_not_written": 0,
+    "skipped_writeback_reasons": {}
+  },
+  "fit_modes": {
+    "fit": 96,
+    "shrunk": 8
+  },
+  "status": "pass"
+}

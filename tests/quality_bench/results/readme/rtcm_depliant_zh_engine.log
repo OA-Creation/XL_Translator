@@ -1,0 +1,80 @@
+[32m2026-12-07 16:45:33.628[0m | [1mINFO    [0m | [36mapi.surfaces.adapter[0m:[36mregister_bundled_adapters[0m:[36m466[0m - [1m[扩展] 已注册随应用提供的翻译类型：ext:pptx, ext:subtitle, ext:text[0m
+[32m2026-12-07 16:45:34.424[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36mscan_pdf_sources[0m:[36m462[0m - [1mPDF/图片扫描完成：/tmp/readme-samples-y7b9bzrn/rtcm_depliant_pdf/rtcm_depliant.pdf，可选 1，跳过 0，图片输入 开启[0m
+[32m2026-12-07 16:45:34.608[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36mscan_pdf_sources[0m:[36m462[0m - [1mPDF/图片扫描完成：/tmp/readme-samples-y7b9bzrn/rtcm_depliant_pdf/rtcm_depliant.pdf，可选 1，跳过 0，图片输入 开启[0m
+[32m2026-12-07 16:45:34.771[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 扫描到 1 个 PDF 文件、0 个图片文件[0m
+[32m2026-12-07 16:45:34.772[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 输出目录：rtcm_depliant_pdf_翻译输出_20261207_164534[0m
+[32m2026-12-07 16:45:34.772[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_run[0m:[36m2525[0m - [1m[PDF] 页面以 300 DPI 渲染为 PNG，图片按模型返回格式输出[0m
+[32m2026-12-07 16:45:34.772[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][WARN] 没有可用的图像翻译模型（图像翻译模型的名称不能为空）：需要图像翻译的页将保留原样。[0m
+[32m2026-12-07 16:45:34.773[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 将同时生成高清 PDF 和压缩 PDF[0m
+[32m2026-12-07 16:45:34.774[0m | [34m[1mDEBUG   [0m | [36mcore.pdf_image_translation[0m:[36m_prepare_pdf_file_records[0m:[36m2942[0m - [34m[1m[PDF] [rtcm_depliant.pdf] 已复制源文件到过程目录[0m
+[32m2026-12-07 16:45:34.853[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf] 判断为文字文档，按页处理。[0m
+[32m2026-12-07 16:45:36.006[0m | [34m[1mDEBUG   [0m | [36mcore.startup_imports[0m:[36mwarm_up[0m:[36m77[0m - [34m[1m[启动] 后台预先加载完成，用时 0.17 秒[0m
+[32m2026-12-07 16:46:20.350[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 自动识别场景：已读过 247 条文字，文档说明：这是一份面向摩洛哥建筑项目的《建筑热工规范（RTCM）》实施指南，涵盖规划、设计、施工及验收。RTCM：摩洛哥建筑热工规范；MOE：工程管理/设计团队；BET：技术设计事务所；BCT：技术控制办公室；OPC：施工组织与协调；APS/APD：初步设计/详细设计；TGBV：玻璃窗面积总比；Binayate：RTCM热工计算软件。[0m
+[32m2026-12-07 16:46:20.362[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf] 2 页可提取文字，用段落重排组件在原 PDF 上重新排版。[0m
+[32m2026-12-07 16:46:40.249[0m | [34m[1mDEBUG   [0m | [36mcore.babeldoc_component[0m:[36mtranslate_pdf[0m:[36m781[0m - [34m[1m[段落重排组件] BabelDOC 的输出：WARNING:babeldoc.format.pdf.translation_config:Watermark output mode is deprecated: it no longer adds a watermark; it still controls output file names and count.
+WARNING:lopdf::reader:Size entry of trailer dictionary is 50, correct value is 49.[0m
+[32m2026-12-07 16:46:40.250[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf] 段落重排取出 193 段，按统一翻译流程翻译。[0m
+[32m2026-12-07 16:46:40.267[0m | [1mINFO    [0m | [36mcore.translation_core.pipeline[0m:[36msheet_for[0m:[36m124[0m - [1m[PDF 段落重排] rtcm_depliant.pdf 本次工序单（22 道）：R1.14、R1.1、R1.2、R2.3、R2.1、R1.4、R3.2、R4.5、R4.4、R7.1、R5.8、R6.2、Q7、R7.7、R5.11、R5.12、R9.3、R9.1、R2.3/R5.10、R2.2、R5.16、R5.15[0m
+[32m2026-12-07 16:46:40.272[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] rtcm_depliant.pdf：共 193 段，需要翻译 188 段[0m
+[32m2026-12-07 16:46:40.273[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] rtcm_depliant.pdf：5 段只是型号代码、标准号或网址路径，原样保留[0m
+[32m2026-12-07 16:46:40.287[0m | [1mINFO    [0m | [36mcore.tm_manager[0m:[36m_init_db_locked[0m:[36m328[0m - [1mTM 数据库就绪：/tmp/readme-samples-y7b9bzrn/app-data/tm.db[0m
+[32m2026-12-07 16:46:45.077[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 统一用词：记忆库清洗模型为文中反复出现的 2 个词确定了统一译法，将随批附上[0m
+[32m2026-12-07 16:46:45.080[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 开始翻译 188 段内容（相同内容只翻译一次）：分 12 批发送，每次同时发送 12 批[0m
+[32m2026-12-07 16:47:03.597[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 3/12 批已返回：8 段，用时 18.5 秒[0m
+[32m2026-12-07 16:47:07.502[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 12/12 批已返回：12 段，用时 22.4 秒[0m
+[32m2026-12-07 16:47:09.838[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 2/12 批已返回：3 段，用时 24.8 秒[0m
+[32m2026-12-07 16:47:15.328[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 11/12 批已返回：20 段，用时 30.2 秒[0m
+[32m2026-12-07 16:47:20.092[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 10/12 批已返回：20 段，用时 35.0 秒[0m
+[32m2026-12-07 16:47:23.243[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 4/12 批已返回：20 段，用时 38.2 秒[0m
+[32m2026-12-07 16:47:23.245[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 5/12 批已返回：20 段，用时 38.2 秒[0m
+[32m2026-12-07 16:47:23.681[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 8/12 批已返回：20 段，用时 38.6 秒[0m
+[32m2026-12-07 16:47:26.085[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 1/12 批已返回：5 段，用时 41.0 秒[0m
+[32m2026-12-07 16:47:30.412[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 6/12 批已返回：20 段，用时 45.3 秒[0m
+[32m2026-12-07 16:48:00.598[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 正在等待 2 批请求返回，已等待 30 秒[0m
+[32m2026-12-07 16:48:03.939[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 7/12 批已返回：20 段，用时 78.8 秒[0m
+[32m2026-12-07 16:48:29.049[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 第 9/12 批已返回：20 段，用时 103.9 秒[0m
+[32m2026-12-07 16:48:29.056[0m | [1mINFO    [0m | [36mcore.engine_dispatcher[0m:[36m_apply_quality_filter[0m:[36m2121[0m - [1mPDF：2 条译文未通过自动检查，正在请模型复查[0m
+[32m2026-12-07 16:48:52.731[0m | [1mINFO    [0m | [36mcore.engine_dispatcher[0m:[36m_apply_quality_filter[0m:[36m2180[0m - [1mPDF 复查：2 条，意思一致已采用 1 条，重译后通过 1 条，仍未通过 0 条（其中 0 条写入最后一版、需复核）[0m
+[32m2026-12-07 16:48:52.732[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] rtcm_depliant.pdf：1 段未通过自动检查，经复查意思一致，已采用[0m
+[32m2026-12-07 16:48:52.733[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 模型输入共 83,772 tokens，其中缓存命中 59,776（71%）[0m
+[32m2026-12-07 16:48:58.498[0m | [1mINFO    [0m | [36mcore.review_quiz[0m:[36m_test_now[0m:[36m346[0m - [1m审校小测验（openai/gpt-6-luna）：错题查出 7/8，没错的误改 0/4，及格[0m
+[32m2026-12-07 16:48:58.498[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] rtcm_depliant.pdf：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…[0m
+[32m2026-12-07 16:49:15.583[0m | [1mINFO    [0m | [36mcore.full_review[0m:[36mreview[0m:[36m687[0m - [1m全文审校：一个窗口改动过多（4/5），放弃这个窗口的改动[0m
+[32m2026-12-07 16:49:19.892[0m | [1mINFO    [0m | [36mcore.full_review[0m:[36mreview[0m:[36m687[0m - [1m全文审校：一个窗口改动过多（3/5），放弃这个窗口的改动[0m
+[32m2026-12-07 16:49:39.956[0m | [1mINFO    [0m | [36mcore.full_review[0m:[36mrun_full_review[0m:[36m752[0m - [1m[全文审校] {'windows': 20, 'reviewed': 20, 'failed': 0, 'dropped': 2, 'split': 3, 'units': 186, 'skipped_long': 0, 'suggested': 13, 'adopted': 8, 'rejected': 5, 'stopped': False, 'skipped_reason': '', 'kinds': {'漏译': 2, '用词不一': 2, '多译': 1, '错字重复': 2, '连贯': 1}}[0m
+[32m2026-12-07 16:49:39.956[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][OK] rtcm_depliant.pdf：全文审校完成：改了 8 处译文。[0m
+[32m2026-12-07 16:49:58.165[0m | [34m[1mDEBUG   [0m | [36mcore.babeldoc_component[0m:[36mtranslate_pdf[0m:[36m781[0m - [34m[1m[段落重排组件] BabelDOC 的输出：WARNING:babeldoc.format.pdf.translation_config:Watermark output mode is deprecated: it no longer adds a watermark; it still controls output file names and count.
+WARNING:lopdf::reader:Size entry of trailer dictionary is 50, correct value is 49.
+WARNING:lopdf::reader:Size entry of trailer dictionary is 50, correct value is 49.[0m
+[32m2026-12-07 16:49:59.038[0m | [1mINFO    [0m | [36mcore.pdf_babeldoc_pages[0m:[36m_keep_checked_pages[0m:[36m407[0m - [1m[PDF] [rtcm_depliant.pdf] 第 2 页段落重排没通过检查：6% of letters below 5.0pt (smallest 4.6pt); 5 lines much smaller than the source, e.g. ["'exigées par le R' 7.0->4.6pt", "'Moe/ Esquisse' 8.0->5.6pt", "'du RTCM' 7.0->4.6pt"][0m
+[32m2026-12-07 16:49:59.038[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][OK] [rtcm_depliant.pdf] 1 页已在原 PDF 上重新排版，装配时按原页序放入。[0m
+[32m2026-12-07 16:49:59.039[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][WARN] [rtcm_depliant.pdf] 第 2 页段落重排没通过检查（字缩得太小），改经 Word 重新排版。[0m
+[32m2026-12-07 16:49:59.123[0m | [34m[1mDEBUG   [0m | [36mcore.word_converter[0m:[36mget_local_word_automation_availability[0m:[36m156[0m - [34m[1m当前平台 Linux 不支持本机 Microsoft Word 自动化[0m
+[32m2026-12-07 16:49:59.139[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][WARN] [rtcm_depliant.pdf] 第 2 页：段落重排没通过检查（字缩得太小）；电脑上没有 Microsoft Word 或 LibreOffice，译好的正文转不回 PDF，改用原位替换。[0m
+[32m2026-12-07 16:49:59.140[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf] 第 2 页（297×420 mm）将原位替换，在整份文件翻译完后处理。[0m
+[32m2026-12-07 16:49:59.142[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf] 第 2 页：原位替换开始。[0m
+[32m2026-12-07 16:50:00.592[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf] 第 2 页：读出 114 处文字，用时 1 秒。[0m
+[32m2026-12-07 16:50:00.645[0m | [34m[1mDEBUG   [0m | [36mcore.translation_core.page_flow[0m:[36msheet[0m:[36m40[0m - [34m[1m[PDF 原位替换] 本次工序单（7 道）：P4.1、P3.1、R5.8、R5.9、R5.11、Q7、R9.5[0m
+[32m2026-12-07 16:50:33.948[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf 第 2 页] 开始翻译 97 处内容（相同内容只翻译一次）：分 7 批发送，每次同时发送 7 批[0m
+[32m2026-12-07 16:50:38.791[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf 第 2 页] 第 7/7 批已返回：9 处，用时 4.8 秒[0m
+[32m2026-12-07 16:50:39.324[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf 第 2 页] 第 3/7 批已返回：11 处，用时 5.4 秒[0m
+[32m2026-12-07 16:50:40.049[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf 第 2 页] 第 4/7 批已返回：3 处，用时 6.1 秒[0m
+[32m2026-12-07 16:50:40.168[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf 第 2 页] 第 1/7 批已返回：20 处，用时 6.2 秒[0m
+[32m2026-12-07 16:50:40.325[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf 第 2 页] 第 6/7 批已返回：17 处，用时 6.3 秒[0m
+[32m2026-12-07 16:50:40.888[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf 第 2 页] 第 5/7 批已返回：17 处，用时 6.9 秒[0m
+[32m2026-12-07 16:50:42.116[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf 第 2 页] 第 2/7 批已返回：20 处，用时 8.1 秒[0m
+[32m2026-12-07 16:50:42.187[0m | [1mINFO    [0m | [36mcore.engine_dispatcher[0m:[36m_apply_quality_filter[0m:[36m2121[0m - [1mPDF：1 条译文未通过自动检查，正在请模型复查[0m
+[32m2026-12-07 16:50:52.145[0m | [1mINFO    [0m | [36mcore.engine_dispatcher[0m:[36m_apply_quality_filter[0m:[36m2180[0m - [1mPDF 复查：1 条，意思一致已采用 1 条，重译后通过 0 条，仍未通过 0 条（其中 0 条写入最后一版、需复核）[0m
+[32m2026-12-07 16:50:52.146[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf 第 2 页] 模型输入共 50,994 tokens，其中缓存命中 38,144（75%）[0m
+[32m2026-12-07 16:50:52.160[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] [rtcm_depliant.pdf] 第 2 页：译文已返回，正在写回原位置并自检。[0m
+[32m2026-12-07 16:50:58.823[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][OK] [rtcm_depliant.pdf] 第 2 页：已替换 104 处，数字和编号等 10 处不需要翻译，0 处认不准保留原文[0m
+[32m2026-12-07 16:50:59.658[0m | [1mINFO    [0m | [36mcore.pdf_route_pick[0m:[36m_pick_least_bad_pages[0m:[36m156[0m - [1m[PDF] [rtcm_depliant.pdf] 第 2 页几种方式都没通过检查：段落重排 2 分（字缩得太小）；原位替换 3 分（数字和原文对不上）；用段落重排。原位替换：numbers lost [], digits added 2[0m
+[32m2026-12-07 16:50:59.659[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][WARN] [rtcm_depliant.pdf] 第 2 页几种方式都没通过检查，用问题最少的段落重排结果。[0m
+[32m2026-12-07 16:50:59.748[0m | [1mINFO    [0m | [36mcore.pdf_shared_objects[0m:[36mmerge_identical_objects[0m:[36m42[0m - [1m[PDF] 合并相同的字体、图片：2.0 MB → 1.1 MB[0m
+[32m2026-12-07 16:50:59.834[0m | [1mINFO    [0m | [36mcore.pdf_shared_objects[0m:[36mmerge_identical_objects[0m:[36m42[0m - [1m[PDF] 合并相同的字体、图片：2.0 MB → 1.1 MB[0m
+[32m2026-12-07 16:50:59.835[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][OK] [rtcm_depliant.pdf] 已生成压缩 PDF：rtcm_depliant_简体中文_压缩.pdf[0m
+[32m2026-12-07 16:50:59.835[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][OK] [rtcm_depliant.pdf] 已生成高清 PDF：rtcm_depliant_简体中文.pdf[0m
+[32m2026-12-07 16:50:59.840[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_run[0m:[36m2790[0m - [1m[PDF] 已写入进度记录：pdf_translation_manifest.json[0m
+[32m2026-12-07 16:50:59.841[0m | [1mINFO    [0m | [36mcore.pdf_image_translation[0m:[36m_log[0m:[36m2330[0m - [1m[PDF][INFO] 已写入翻译报告：pdf_translation_report.md[0m
+[32m2026-12-07 16:50:59.851[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m179[0m - [1m[账本] 本次 69 次模型调用，其中 1 次作废，作废部分约占 1%（规则不过 1）。[0m
+[32m2026-12-07 16:50:59.851[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m179[0m - [1m[账本] 各阶段用时：准备 0.1 秒，读取文件 65.5 秒，翻译 259 秒，生成文件 0.2 秒；其中等模型 276 秒（翻译 112、文档说明 78.7、补缺条 60.1、全文审校 31.3、复查 24.9、改稿 18.9、审校小测验 5.7、统一用词 4.8）。[0m
