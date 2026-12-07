@@ -975,9 +975,10 @@ class _Runs:
         self.calls: list[dict] = []
 
     def __call__(self, source, work_dir, *, pages, lang_in, lang_out, translate, workers, custom_prompt,
-                 glossary, progress=None, should_stop=None, paths=None):
+                 glossary, progress=None, should_stop=None, paths=None, font_family=""):
         self.calls.append({"pages": list(pages), "lang_in": lang_in, "lang_out": lang_out, "workers": workers,
                            "glossary": glossary, "custom_prompt": custom_prompt, "work_dir": Path(work_dir),
+                           "font_family": font_family,
                            "reply": translate("llm", "Translate: Hello")})
         output = Path(work_dir) / "out" / "mono.pdf"
         _babeldoc_output(Path(source), output, self.good_pages if len(self.calls) == 1 else self.second_good)

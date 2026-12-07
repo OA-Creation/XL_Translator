@@ -34,6 +34,7 @@
 | `pdf_inplace_range_words`（默认关） | RTCM 翻译示例 12-07 PR | PDF 原位替换：数字或编号中间夹着要译的连接短词（法文 à / au / et / ou，英文 to / or 等，按原文语言）的行送去翻译。以前「20 à 25%」「CL08. à CL11.」没有三个字母以上的词，整行当代号原样留下，中文译文里留着「à」 | 尺子 PDF 样本：这类行译成「20 至 25%」「CL08. 至 CL11.」，数字编号不变（关键信息核对不报）；纯代号、编号（「DN50」「R+1」）照旧不译。`tests/test_pdf_inplace_short_lines.py` 钉住开关前后 |
 | `pdf_inplace_question_heading`（默认关） | RTCM 翻译示例 12-07 PR | PDF 原位替换：上下两行大写标题、下一行以问号结尾（「QUI FAIT / QUOI ?」）并成一条送去翻译。以前各翻各的：「由谁负责 / 什么？」断得别扭，「COMMENT S'APPLIQUE / LE RTCM ?」译成「如何实施 / RTCM是什么？」意思错了 | 尺子 PDF 样本：折行的大写问句标题整句译、读得通，没有新的写不下（`writeback.json` 的 `overflow_written`）；不是问句的大写标签照旧各是各的。`tests/test_pdf_inplace_short_lines.py` 钉住 |
 | `pdf_reflow_url_gaps`（默认关） | RTCM 翻译示例 12-07 PR | PDF 段落重排（BabelDOC）译成中日韩文时，交给它的段落里网址、邮箱和旁边外文之间的空格换成半角宽的空白（U+2002）。以前原文分几行的网址被并成一段，排版时 BabelDOC 丢掉普通空格，封面三个网址连成「…G7Ywww.ademe.frwww.supertaqa.ma」。不改译文文字 | 尺子 PDF 段落重排页（macOS 任务 `command=readme`）：网址之间有空白、不连成一串，段落重排通过检查的页数不变少；中文和网址之间的留白不变。`tests/test_pdf_inplace_short_lines.py` 钉住 |
+| `pdf_layout_inplace_first`（默认关） | 版式页先原位替换 12-07 PR | PDF「按页自动选择」译成中日韩文时，正文行占页面不到 12% 的文字页（幻灯片、宣传页、封面，`PageKind.layout`）先原位替换：过了检查就用；没过再只拿这几页段落重排，过了用它；两份都没过比毛病轻重，一样轻用原位替换（`core/pdf_layout_first.py`）。论文、报告和译成拉丁文字时照旧先段落重排 | `pdf-routes` 的 RTCM 法文样本（rtcm-depliant/bee/outils）幻灯片页字体、位置更像原文，检查不过的页不变多；论文样本（arxiv-*、lecture-*）各页走法和译文不变。12-07 实验见 `tests/quality_bench/results/pdf-routes/` 的 cmp-now / cmp-inplace |
 
 攒够 3 到 5 个，或第一个进来满 24 小时，就开一批。发版前不管攒了几个都要清空。
 

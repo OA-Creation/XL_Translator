@@ -80,7 +80,8 @@ class PdfWordSegmentsMixin:
 
     def _wants_word(self, item: Any, key: str) -> bool:
         """这一页要转 Word：设置成转 Word，或设置成段落重排、但段落重排没用上（没装组件、没通过检查）。"""
-        route = page_route(self._settings.pdf, oversized_a3=False, oversized=item.oversized, page_kind=item.kind)
+        route = page_route(self._settings.pdf, oversized_a3=False, oversized=item.oversized, page_kind=item.kind,
+                           layout=getattr(item, "layout", False))
         if route == ROUTE_BABELDOC:
             return self._babeldoc_done_entry(key, item.page_number) is None
         return route == ROUTE_WORD
@@ -132,7 +133,7 @@ class PdfWordSegmentsMixin:
         return [item.page_number for item in (kind.pages if kind else [])
                 if item.image_grid and item.page_number not in reused
                 and page_route(self._settings.pdf, oversized_a3=False, oversized=item.oversized,
-                               page_kind=item.kind) in (ROUTE_WORD, ROUTE_BABELDOC)]
+                               page_kind=item.kind, layout=item.layout) in (ROUTE_WORD, ROUTE_BABELDOC)]
 
     def _collect_word_terms(self, terms: dict[str, Any], where: str) -> None:
         """一段转 Word 翻译的「记忆库」结果：位置前面补上文件名和页码。"""

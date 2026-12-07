@@ -231,7 +231,8 @@ class _CoreRuns:
         self.calls: list[dict] = []
 
     def __call__(self, source, work_dir, *, pages, lang_in, lang_out, translate, workers, custom_prompt="",
-                 glossary=None, progress=None, should_stop=None, paths=None, plain_only=False, collect_only=False):
+                 glossary=None, progress=None, should_stop=None, paths=None, plain_only=False, collect_only=False,
+                 font_family=""):
         from tests.test_babeldoc_component import _babeldoc_output
 
         texts = list(_PARAGRAPHS) if collect_only else [*_PARAGRAPHS, "A paragraph seen only now."]
