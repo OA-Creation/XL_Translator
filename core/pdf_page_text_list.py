@@ -369,6 +369,8 @@ class PdfPageTextListMixin:
             return []
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
+            # 没读到字、出错的页也要交上（空的），等着写整份说明的页才不会白等（core/pdf_scan_scene.py）
+            self._scan_scene_offer(page_source, page)
         if pairs and not self._stop_event.is_set():
             with self._page_text_lock:
                 self._page_text_cache[key] = pairs
@@ -437,12 +439,14 @@ class PdfPageTextListMixin:
         if not rows or self._stop_event.is_set():
             return []
         native = sum(1 for r in rows if r.get("origin") == "native")
+        # 扫描件：前几页读完字后写一份整份说明，这一页等它写好再翻（core/pdf_scan_scene.py）
+        scene = self._scan_scene_after_reading(source, page, rows)
         pairs = translate_rows(
             rows,
             translate=_pit._with_stop(hooks.translate, self._stop_event.is_set),
             # 「自动识别场景」的说明与原位替换页同一规则（整份文件就是这一页时沿用，否则这一页自己写）
-            profile=_pit._reuse_profile(self._shared_document_profile(str(source), [page.page_number]),
-                                        hooks.profile),
+            profile=(lambda _texts, scene=scene: scene) if scene else _pit._reuse_profile(
+                self._shared_document_profile(str(source), [page.page_number]), hooks.profile),
             source_lang=source_lang,
             target_lang=str(self._settings.pdf.target_lang or "zh"),
             memory=getattr(hooks, "memory", None),

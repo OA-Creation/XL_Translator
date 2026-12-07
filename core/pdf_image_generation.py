@@ -60,6 +60,13 @@ class PdfImageGenerationMixin:
             self._settings.custom_target_langs,
             include_optional=True,
         )
+        # 先把这一页的字读准、翻好，清单交给图像模型照着画（core/pdf_page_text_list.py，#277）。
+        # page_source 是这一页所在的文件；不给（老的调用方）就照旧只给翻译要求。
+        page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
+        page_record.page_text_pairs = len(page_translations)
+        # 扫描件读出前几页的字后才写好整份说明（core/pdf_scan_scene.py）：提交这一页时还没有，这里再取一次
+        if not document_context and page_source:
+            document_context = self._document_contexts.get(str(page_source), "")
         # 自定义目标语言的说明（例如「用台湾用字」「用粤语口语」）也要交给图像模型，
         # 否则生图时只看到一个语言名。
         language_note = _pit.get_target_lang_description(
@@ -71,10 +78,6 @@ class PdfImageGenerationMixin:
                 f"Notes on the target language ({target_language}), written by the user:\n{language_note}"
                 + (f"\n\n{document_context}" if document_context else "")
             )
-        # 先把这一页的字读准、翻好，清单交给图像模型照着画（core/pdf_page_text_list.py，#277）。
-        # page_source 是这一页所在的文件；不给（老的调用方）就照旧只给翻译要求。
-        page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
-        page_record.page_text_pairs = len(page_translations)
         # 只在有说明、有清单时才传，老的/第三方的生图客户端不必认识这两个参数。
         optional: dict[str, Any] = {}
         if document_context:
