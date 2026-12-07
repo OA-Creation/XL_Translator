@@ -1,0 +1,561 @@
+{
+ "label": "cmp-inplace",
+ "pages_per_sample": 8,
+ "babeldoc": true,
+ "model": "gpt-6-luna",
+ "samples": [
+  {
+   "name": "readme-paper",
+   "direction": "en-zh",
+   "source": "tests/quality_bench/readme_samples/paper.pdf",
+   "pages": 2,
+   "routes": {
+    "inplace": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 171.7
+  },
+  {
+   "name": "lecture-math",
+   "direction": "en-zh",
+   "source": "agent/testing/samples/fb28-general/math.pdf",
+   "pages": 6,
+   "routes": {
+    "inplace": 6
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 305.3
+  },
+  {
+   "name": "lecture-code",
+   "direction": "en-zh",
+   "source": "agent/testing/samples/fb28-general/code.pdf",
+   "pages": 5,
+   "routes": {
+    "inplace": 5
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 390.9
+  },
+  {
+   "name": "arxiv-attention",
+   "direction": "en-zh",
+   "source": "https://arxiv.org/pdf/1706.03762",
+   "pages": 8,
+   "routes": {
+    "inplace": 8
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 7,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 8,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 393.9
+  },
+  {
+   "name": "arxiv-resnet",
+   "direction": "en-zh",
+   "source": "https://arxiv.org/pdf/1512.03385",
+   "pages": 8,
+   "routes": {
+    "inplace": 8
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 7,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 8,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 245.5
+  },
+  {
+   "name": "icao-9303-p3",
+   "direction": "en-zh",
+   "source": "https://www.icao.int/publications/Documents/9303_p3_cons_en.pdf",
+   "error": "HTTPError: HTTP Error 404: Not Found",
+   "elapsed_sec": 0.3
+  },
+  {
+   "name": "bench-zh-a1",
+   "direction": "zh-en",
+   "source": "bench:zh-a1",
+   "pages": 2,
+   "routes": {
+    "inplace": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 98.0
+  },
+  {
+   "name": "bench-zh-c1",
+   "direction": "zh-en",
+   "source": "bench:zh-c1",
+   "pages": 2,
+   "routes": {
+    "inplace": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 30.3
+  },
+  {
+   "name": "bench-zh-l1",
+   "direction": "zh-en",
+   "source": "bench:zh-l1",
+   "pages": 6,
+   "routes": {
+    "inplace": 6
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 229.0
+  },
+  {
+   "name": "bench-fr-a1",
+   "direction": "fr-zh",
+   "source": "bench:fr-a1",
+   "pages": 2,
+   "routes": {
+    "inplace": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 27.5
+  },
+  {
+   "name": "bench-fr-c1",
+   "direction": "fr-zh",
+   "source": "bench:fr-c1",
+   "pages": 2,
+   "routes": {
+    "inplace": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 35.5
+  },
+  {
+   "name": "bench-en-c1",
+   "direction": "en-zh",
+   "source": "bench:en-c1",
+   "pages": 2,
+   "routes": {
+    "inplace": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 76.0
+  },
+  {
+   "name": "rtcm-depliant",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/e/e0/210707_D01_-_Depliant_RTCM_MA.pdf",
+   "pages": 2,
+   "routes": {
+    "inplace": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 47.2
+  },
+  {
+   "name": "rtcm-bee",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/5/5f/B%C3%A2timent_%C3%89nerg%C3%A9tiquement_Performant_et_RTCM.pdf",
+   "pages": 8,
+   "routes": {
+    "inplace": 8
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 7,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 8,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 188.0
+  },
+  {
+   "name": "rtcm-outils",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/c/c8/R%C3%A8glement_Thermique_de_Construction_au_Maroc_et_Outils_Informatiques_de_Mise_en_Oeuvre.pdf",
+   "pages": 8,
+   "routes": {
+    "inplace": 8
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 7,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 8,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 253.1
+  }
+ ]
+}
