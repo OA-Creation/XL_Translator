@@ -54,7 +54,7 @@ concurrency:
   # 只跑几份样本的小实验（switches 带 small=1）每次自己排队，也不占尺子排队位。
   # 批测（docs/VERIFICATION_BATCHES.md）：label 以 batch- 开头的每个名字自己排队，同一批「全关」「全开」两组同时跑，
   # 不占尺子排队位，也不会被后来的运行顶掉。
-  group: ${{ (inputs.command == 'e4' || inputs.command == 'q4' || inputs.command == 'cache-probe' || inputs.command == 'readme' || inputs.command == 'review-ask') && format('quality-bench-{0}', inputs.command) || (inputs.command == 'pdf-routes' && format('quality-bench-pdf-routes-{0}', inputs.label)) || (inputs.docs == 'zh-x2' && format('quality-bench-xlong-{0}', inputs.label)) || ((inputs.command == 'gen-long' || inputs.docs == 'zh-x1') && 'quality-bench-xlong') || (inputs.command == 'gen-fuzzy' && 'quality-bench-gen-fuzzy') || (contains(inputs.switches, 'small=1') && format('quality-bench-small-{0}', github.run_id)) || (startsWith(inputs.label, 'batch-') && format('quality-bench-batch-{0}', inputs.label)) || 'quality-bench' }}
+  group: ${{ (startsWith(inputs.docs, 'showcase') && format('showcase-{0}', github.run_id)) || (inputs.command == 'e4' || inputs.command == 'q4' || inputs.command == 'cache-probe' || inputs.command == 'readme' || inputs.command == 'review-ask') && format('quality-bench-{0}', inputs.command) || (inputs.command == 'pdf-routes' && format('quality-bench-pdf-routes-{0}', inputs.label)) || (inputs.docs == 'zh-x2' && format('quality-bench-xlong-{0}', inputs.label)) || ((inputs.command == 'gen-long' || inputs.docs == 'zh-x1') && 'quality-bench-xlong') || (inputs.command == 'gen-fuzzy' && 'quality-bench-gen-fuzzy') || (contains(inputs.switches, 'small=1') && format('quality-bench-small-{0}', github.run_id)) || (startsWith(inputs.label, 'batch-') && format('quality-bench-batch-{0}', inputs.label)) || 'quality-bench' }}
   cancel-in-progress: false
 
 jobs:
