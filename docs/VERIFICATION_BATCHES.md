@@ -52,6 +52,52 @@
    4. 是没法放开关的那个改动出的问题：用 `app_ref` 比它前后两个提交确认，确认后撤回它的 PR（revert），交回原线程。
 6. **清理**：开关默认开过一个正式版之后，把开关和旧路径删掉（开关越积越多也是维护成本）。
 
+## 四之一、批测线程操作手册（交接用，2026-12-07）
+
+接手批测的线程先读本文件「二」到「四」、`AGENTS.md` §2（合并做法）和「八」里最近两批的记录。下面是实际怎么做。
+
+**1. 什么时候开批**：「三」里攒够 3 个，或第一个登记满 24 小时。作者线程合并后会发消息来登记；没收到也要自己看「三」。
+
+**2. 触发尺子**（云端拿不到 Actions 产物，结果都推到分支 `quality-bench-results/<run_id>`）：
+
+```bash
+R=repos/OA-Creation/XL_Translator/actions/workflows/quality-bench.yml/dispatches
+D="A C D D2 E L R formats pdf"   # = 33 份全量；docs 留空只有 Word/Excel 24 份
+S="开关甲=0 开关乙=0"            # on 组全写 =1
+gh api -X POST $R -f ref=main -f inputs[command]=e0 -f inputs[label]=batch-<n>-off -f "inputs[docs]=$D" -f "inputs[switches]=$S"
+# on 组同时触发（label 以 batch- 开头的各自排队，可以同时跑）
+```
+
+- PDF 段落重排（BabelDOC）相关开关，Linux e0 量不到，另加：
+  - `command=pdf-routes`，`label=batch-<n>-reflow-off/on`，`switches` 同上（Linux 装段落重排组件，公开样本 49 页，看各路线页数）；
+  - `command=readme`，`docs=paper.pdf`，`switches=TRANSLATOR_SWITCH_<开关大写>=0/1`（macOS，论文样本，看成品 PDF 和结果分支 readme 目录里的任务报告）。
+    readme 全部共用一个排队组，**一次只能排一个**：连点两个，前一个排队中的会被顶掉（cancelled）。前一个完了再点下一个，开关各跑两遍。
+- e0 一遍约 45–50 分钟；pdf-routes 约 45–65 分钟；readme 约 20 分钟。
+
+**3. 比对**：两组都完了，把两个结果分支里的 `tests/quality_bench/results` 取到自己的分支（从 main 新起），提交、推送，再**在这个分支上**触发：
+
+```bash
+for n in 1 2 3; do gh api -X POST $R -f ref=<自己的分支> -f inputs[command]=compare -f inputs[label]=batch-<n>-cmp-$n \
+  -f inputs[old]=batch-<n>-off-$n -f inputs[new]=batch-<n>-on-$n -f inputs[half]=holdout -f "inputs[extra_args]=--ranges batch-<n>-off"; done
+```
+
+compare 的 `label` 也要以 `batch-` 开头，否则占尺子主排队位。报告在结果分支 `tests/quality_bench/results/reports/batch-<n>-off-N__batch-<n>-on-N__holdout.md`，取回同一分支。
+
+**4. 判定**（细则 1.3）：每对报告末尾「合计」一行的结论。三对都是「没变差」或「变好了」→ 开。
+- 波动范围来自 off 组三遍之间的差（`--ranges batch-<n>-off`）。经验值：检查点 3–7、术语 1–2、盲评 9–13、需复核 1。
+- **盲评噪声最大**：同一配置三遍之间就能差 13，单独一对盲评略出范围、检查点和需复核都正常时，多半是波动，按「四」第 5 步同时段复测一次（label `batch-<n>b-off/on`）。
+- **需复核**最灵敏（范围常只有 1）：多出来的条目要打开 `runs/*.json` 里 `jobs[...].review_items` 看是哪句，和开关有没有关系。
+- 先想清楚每个开关在尺子上**能不能**改译文（只在有「我的规则」时起作用的、只在 BabelDOC 里起作用的、只改字号的，在 Linux e0 上改不了译文），能改的那个才是变差的嫌疑。
+- e0 有样本失败（中转站「模型服务持续提示繁忙」）时 run 报 failure、不自动出波动范围：先 `command=e0-judge label=batch-<n>-off`，再 compare，只比完整的那几遍。
+
+**5. 打开开关的 PR**：`core/internal_switches.py` 的 `_DEFAULTS` 改 `True` 并改注释；按默认关写的旧测试改成「设 `=0` 走旧路、默认走新路」（`grep -rn 开关名 tests`）；「三」里删掉这几行、在「八」加一节记录（main 提交、运行号、三对数字、结论）；`docs/TRANSLATION_UPGRADE_DESIGN_2026-12-02.md` 13.1 表里把它挪到「再晚一个版本」。
+本地跑相关测试和 `ruff check config.py settings.py api cli core engines translator_adapter adapters scripts tests`（PR 检查会跑，删了引用别忘了删 import）、`scripts/check_docs.py`。
+开 PR（正文开头两行署名照项目规则），然后 `gh api -X PUT repos/OA-Creation/XL_Translator/pulls/<n>/ccr/auto_merge -f merge_method=squash` 进合并队列，必过检查「CI passed」。合并后回复 maple 一句结果。
+
+**6. 没过的开关**：留关，「三」里那行注明原因，`message_thread` 把证据（运行号、结果分支路径、哪句/哪页）交回作者线程。修好后作者线程会回来登记，下一批带上。
+
+**7. PDF 表格类开关**（`pdf_inplace_*`）：尺子 run 的 json 里没有 `writeback.json` 指标。要看时在本地用假模型跑尺子的两份 PDF 表格样本（`zh-d1-pdf`、`fr-d1-pdf`），开关各一遍，读应用数据目录里每页的 `writeback.json` 的 `metrics`（`rows_total`、`written`、`overflow_written`、`column_uniform`）；需要真译文长度时把 `tests/quality_bench/fake_model.fake_translation` 换成从 on 组 run 的 `units` 查真译文。
+
 ## 五、测速、打包、Mac
 
 - **测速**：每个提速 PR 只写清「为什么会快」，加逐字节相同（细则 0.6 的四条照旧）。具体数字每批量一次：`startup-bench.yml`（macOS、Windows）加合成大文件计时，这批之前和之后交替跑，各至少 5 次（单次超过 1 分钟的至少 3 次），看中位数、最快、最慢和百分比。确认变慢（两轮中位数都慢于改前最慢一次）→ 按上面第 5 步找出是哪个，关开关或撤回。
