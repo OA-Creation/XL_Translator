@@ -5417,6 +5417,7 @@ _PAGE_VERSION_FIELDS = (
     "review_minor_suggestions",
     "candidate_artifacts",
     "final_candidate_attempt",
+    "page_text_pairs",
 )
 
 

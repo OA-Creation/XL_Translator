@@ -463,6 +463,88 @@ class RunnerTextLayerTests(unittest.TestCase):
         self.assertNotIn("page_translations", image_client.kwargs[0])
 
 
+def _visible_logs(runner: PdfImageTranslationRunner) -> list[str]:
+    """运行日志（界面上看得到的那些行）；取过的消息不放回。"""
+    from core.task_runner_messages import LogMsg
+
+    lines: list[str] = []
+    while not runner._queue.empty():
+        message = runner._queue.get_nowait()
+        if isinstance(message, LogMsg) and message.visible:
+            lines.append(message.message)
+    return lines
+
+
+class _LedgerImageClient(_RecordingImageClient):
+    """像真的出图接口一样记一行账（core.image_generation 里是 external_call("pdf_page")）。"""
+
+    def generate_page(self, **kwargs):
+        from core import call_ledger
+
+        with call_ledger.external_call("pdf_page", model="image-model"):
+            return super().generate_page(**kwargs)
+
+
+class RunLogTests(unittest.TestCase):
+    """先读字、翻好再画要在运行日志里看得到（maple 12-07：以前只进 app.log，以为没走这一步）。"""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.source = self.root / "doors.pdf"
+        self.source.write_bytes(_pdf_with_text(["FIRE DOOR SCHEDULE", "Class A fire door", "Door 101"]))
+        self.page = PdfPageRecord(page_number=1, source_image_path="")
+
+    def test_reading_first_shows_in_the_run_log_and_a_reused_list_says_so(self) -> None:
+        runner = _runner(self.root, self.source, hooks=InplaceHooks(translate=_Translator()))
+        runner._page_text_pairs(self.page, str(self.source), SOURCE_TYPE_PDF, self.root / "work")
+        first = _visible_logs(runner)
+        self.assertTrue(any("先读出 3 处文字" in line and "交给图像模型照着画" in line for line in first), first)
+        runner._page_text_pairs(self.page, str(self.source), SOURCE_TYPE_PDF, self.root / "work")
+        again = _visible_logs(runner)
+        self.assertTrue(any("沿用之前读好、翻好的 3 处文字" in line for line in again), again)
+
+    def test_a_failed_reading_shows_in_the_run_log(self) -> None:
+        runner = _runner(self.root, self.source, hooks=InplaceHooks(translate=_Translator()))
+        with patch.object(ptl, "read_rows", side_effect=RuntimeError("boom")):
+            runner._page_text_pairs(self.page, str(self.source), SOURCE_TYPE_PDF, self.root / "w")
+        self.assertTrue(any("先读字、翻好再画没有成功" in line for line in _visible_logs(runner)))
+
+    def test_report_names_the_pages_drawn_from_a_list(self) -> None:
+        from core.pdf_task_report import _route_summary_lines
+
+        page = PdfPageRecord(page_number=2, source_image_path="", status="success", page_text_pairs=5)
+        plain = PdfPageRecord(page_number=3, source_image_path="", status="success")
+        record = SimpleNamespace(document_kind="text", pages=[page, plain])
+        lines = _route_summary_lines(record)
+        self.assertIn("  - 图像翻译：2 页（第 2–3 页）", lines)
+        self.assertIn("    - 其中先读字、翻好再画：1 页（第 2 页）", lines)
+
+    def test_a_page_rerun_after_the_task_writes_to_the_ledger_and_logs_the_reused_list(self) -> None:
+        import time
+
+        from core.call_ledger import LEDGER_FILENAME
+
+        image_client = _LedgerImageClient(_png_bytes(1224, 1584))
+        runner = _runner(self.root, self.source, hooks=InplaceHooks(translate=_Translator()), image_client=image_client)
+        with patch("core.model_roles.get_key", return_value="secret"):
+            runner._run()
+            _visible_logs(runner)
+            ledger = runner._process_work_dir / LEDGER_FILENAME
+            before = ledger.read_text(encoding="utf-8").splitlines() if ledger.is_file() else []
+            runner.rerun_page(relative_path=self.source.name, page_number=1)
+            deadline = time.monotonic() + 20
+            while runner.page_rerun_state()["active"] and time.monotonic() < deadline:
+                time.sleep(0.02)
+        self.assertEqual(runner.page_rerun_state()["error"], "")
+        self.assertEqual(len(image_client.kwargs), 2)
+        self.assertTrue(any("沿用之前读好、翻好的 3 处文字" in line for line in _visible_logs(runner)))
+        rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()[len(before):]]
+        self.assertEqual(rows[0].get("rerun_page"), 1)
+        self.assertTrue(any(row.get("purpose") == "pdf_page" for row in rows[1:]), rows)
+
+
 def _searchable_scan_pdf(path: Path, lines: list[str]) -> None:
     """扫描仪做的「可搜索 PDF」：页面是图，上面叠一层看不见的文字（渲染模式 3）。"""
     image = path.with_suffix(".png")

@@ -74,6 +74,7 @@ class PdfImageGenerationMixin:
         # 先把这一页的字读准、翻好，清单交给图像模型照着画（core/pdf_page_text_list.py，#277）。
         # page_source 是这一页所在的文件；不给（老的调用方）就照旧只给翻译要求。
         page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
+        page_record.page_text_pairs = len(page_translations)
         # 只在有说明、有清单时才传，老的/第三方的生图客户端不必认识这两个参数。
         optional: dict[str, Any] = {}
         if document_context:
