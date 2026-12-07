@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+    <head>
+    <meta http-equiv="Content-type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=1">
+    <title>Site en maintenance</title>
+    <link rel="stylesheet" href="https://use.fontawesome.com/releases/v5.0.6/css/all.css">
+    <style type="text/css">
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 14px;
+            line-height: 1.428571429;
+            background-color: #ffffff;
+            color: #2F3230;
+            padding: 0;
+            margin: 0;
+        }
+        section {
+            display: block;
+            padding: 0;
+            margin: 0;
+        }
+        .container {
+            margin-left: auto;
+            margin-right: auto;
+            padding: 0 10px;
+        }
+        .additional-info {
+            background-color: #293A4A;
+            color: #FFFFFF;
+        }
+        .additional-info-items {
+            padding: 20px;
+            min-height: 193px;
+        }
+        .info-heading {
+            font-weight: bold;
+            text-align: left;
+            word-break: break-word;
+            width: 100%;
+            font-size: 190%;
+        }
+        .status-reason {
+            font-size: 200%;
+            display: block;
+            color: #CCCCCC;
+            padding: 20px 0;
+        }
+        .reason-text {
+            margin: 20px 0;
+            font-size: 140%;
+        }
+        @media (min-width: 768px) {
+            .container {
+                width: 90%;
+            }
+            .status-reason {
+                display: inline-block;
+            }
+        }
+        @media (min-width: 992px) {
+            .container {
+                width: 70%;
+            }
+            .status-reason {
+                font-size: 450%;
+            }
+            .info-heading {
+                font-size: 200%;
+            }
+            .reason-text {
+                font-size: 160%;
+            }
+        }
+    </style>
+    </head>
+    <body>
+        <div class="container">
+            <span class="status-reason">
+                <i class="fas fa-tools"></i> Site en maintenance
+            </span>
+        </div>
+        <section class="additional-info">
+            <div class="container">
+                <div class="additional-info-items">
+                    <div class="info-heading">
+                        Ce site est actuellement en cours de maintenance.
+                    </div>
+                    <div class="reason-text">
+                        Nous travaillons pour améliorer votre expérience. Merci de votre patience, veuillez revenir un peu plus tard.
+                    </div>
+                </div>
+            </div>
+        </section>
+    </body>
+</html>

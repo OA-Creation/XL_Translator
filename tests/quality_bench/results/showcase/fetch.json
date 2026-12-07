@@ -1,0 +1,1161 @@
+{
+ "rtcm_outils.pdf": {
+  "bytes": 3797709,
+  "pages": [
+   {
+    "page": 1,
+    "chars": 562,
+    "tables": 1,
+    "head": "03/03/2017 1 PARTIE I RÈGLEMENT THERMIQUE DE CONSTRUCTION AU MAROC ET OUTILS INFORMATIQUES DE MISE EN ŒUVRE Logement et tertiaire LOGEMENT A ÉNERGIE POSITIVE (L"
+   },
+   {
+    "page": 2,
+    "chars": 906,
+    "tables": 0,
+    "head": "03/03/2017 2 Plan du module de formation 3 I. CONTEXTE DE L’EFFICACITÉ ÉNERGÉTIQUE II. ANALYSE DU SITE III. CONCEPTION BIOCLIMATIQUE DU BÂTIMENT IV. PRINCIPES D"
+   },
+   {
+    "page": 3,
+    "chars": 903,
+    "tables": 0,
+    "head": "03/03/2017 3 ¿Pourquoi le Règlement Thermique des Constructions au Maroc? 5 Développement économique du Maroc tiré par des stratégies sectorielles structurées B"
+   },
+   {
+    "page": 4,
+    "chars": 478,
+    "tables": 0,
+    "head": "03/03/2017 4 7 Les Défis du secteur de l’Energie au Maroc  Forte dépendance des énergies fossiles avec importation de 96% des besoins.  Les coûts d’accès cont"
+   },
+   {
+    "page": 5,
+    "chars": 882,
+    "tables": 0,
+    "head": "03/03/2017 5 9 Contexte globale de l’EE Présentation Bureau Veritas_6 Mars 2017 10 Faits marquants du Rapport sur le marché de l’Efficacité Energétique cas des "
+   },
+   {
+    "page": 6,
+    "chars": 1103,
+    "tables": 0,
+    "head": "03/03/2017 6 11 Contexte globale de l’EE L'efficacité énergétique : « un approvisionnement virtuel » de plus de 500 Mtep Au cours des dix dernières années, l'ef"
+   },
+   {
+    "page": 7,
+    "chars": 619,
+    "tables": 0,
+    "head": "03/03/2017 7 13 Les améliorations réalisées dans les pays de l'AIE en matière d'efficacité énergétique ont permis d'éviter l'émission de 870 Mt de CO2 en 2014, "
+   },
+   {
+    "page": 8,
+    "chars": 765,
+    "tables": 0,
+    "head": "03/03/2017 8 L’IMPORTANCE DU SECTEUR DU BÂTIMENT qui représente ? de la consommation totale d’énergie du pays LES ENGAGEMENTS DU MAROC convention de rio, protoc"
+   },
+   {
+    "page": 9,
+    "chars": 995,
+    "tables": 0,
+    "head": "03/03/2017 9 Les gisements d’économie d’énergie Présentation Bureau Veritas_6 Mars 2017 17 OÙ SONT LES GISEMENTS D’ÉCONOMIE D’ÉNERGIE DANS LE BÂTIMENT? Améliore"
+   },
+   {
+    "page": 10,
+    "chars": 1204,
+    "tables": 0,
+    "head": "03/03/2017 10 19 Des démarches à l’échelle nationale LOI CADRE SUR LES ENERGIES RENOUVELABLES (N° 13-09) Toute personne physique ou morale sera autorisée à pro"
+   },
+   {
+    "page": 11,
+    "chars": 552,
+    "tables": 0,
+    "head": "03/03/2017 11 L’enveloppe d’un bâtiment Présentation Bureau Veritas_6 Mars 2017 21 T°C HR% T°C HR% Transferts thermiques Transfert de vapeur d’eau DÉFINISSEZ L’"
+   },
+   {
+    "page": 12,
+    "chars": 446,
+    "tables": 0,
+    "head": "03/03/2017 12 23 au moins aussi confortable que l'extérieur Le bâtiment devrait être Présentation Bureau Veritas_6 Mars 2017 Une enveloppe pour le confort LE CO"
+   },
+   {
+    "page": 13,
+    "chars": 358,
+    "tables": 0,
+    "head": "03/03/2017 13 25 Présentation Bureau Veritas_6 Mars 2017 26 LE CONFORT THERMIQUE DÉFINITIONS ABSENCE D’INCONFORTS (FANGER) SENSATION DE BIEN ÊTRE PHYSIQUE ET "
+   },
+   {
+    "page": 14,
+    "chars": 709,
+    "tables": 0,
+    "head": "03/03/2017 14 27 Norme EN ISO 7730 il y a situation de confort si deux conditions sont satisfaites : Le bilan thermique de l’individu est équilibré sans que ne "
+   },
+   {
+    "page": 15,
+    "chars": 500,
+    "tables": 0,
+    "head": "03/03/2017 15 29 F.M. Sterling. Criteria for Human Exposure to Humidity in Occupied Building, 1985 ASHRAE Niveau d’humidité relative à maintenir pour la santé P"
+   },
+   {
+    "page": 16,
+    "chars": 577,
+    "tables": 0,
+    "head": "03/03/2017 16 Une enveloppe pour le confort Présentation Bureau Veritas_6 Mars 2017 31 1.Zone à éviter vis-à-vis des problèmes de sécheresse. 2.et 3 : Zones à é"
+   },
+   {
+    "page": 17,
+    "chars": 697,
+    "tables": 0,
+    "head": "03/03/2017 17 Besoins des occupants du secteur résidentiel 33 EN MATIÈRE DE CONSOMMATIONS : EN MATIÈRE DE CONFORT : Des besoins de climatisation et chauffage De"
+   },
+   {
+    "page": 18,
+    "chars": 892,
+    "tables": 0,
+    "head": "03/03/2017 18 Les spécificités du climat marocain 35 LE MAROC EST UN PAYS DE LA ZONE SUBTROPICALE DU NORD-OUEST AFRICAIN, LE CLIMAT EST TRÈS DIFFÉRENT SELON LES"
+   },
+   {
+    "page": 19,
+    "chars": 687,
+    "tables": 0,
+    "head": "03/03/2017 19 Les spécificités du climat marocain 37 LE RAYONNEMENT SOLAIRE Le rayonnement solaire varie entre 3 et 6 kWh/m².J. C’est un atout pour la réduction"
+   },
+   {
+    "page": 20,
+    "chars": 891,
+    "tables": 0,
+    "head": "03/03/2017 20 Le zonage climatique 39 ZONE OU LES TEMPÉRATURES ATTEIGNENT LES PLUS BAS NIVEAUX Source : Les éléments techniques du projet de la réglementation t"
+   },
+   {
+    "page": 21,
+    "chars": 942,
+    "tables": 0,
+    "head": "03/03/2017 21 Les spécificités du climat marocain 41 Besoins énergétiques de chauffage et climatisation de 12 localités au Maroc Source : Les éléments technique"
+   },
+   {
+    "page": 22,
+    "chars": 707,
+    "tables": 0,
+    "head": "03/03/2017 22 Exercice : prendre en compte l’environnement immédiat 43 LIEN VERS L’ÉNONCÉ DE L’EXERCICE Un bâtiment n’est pas seul dans son environnement. Un ce"
+   },
+   {
+    "page": 23,
+    "chars": 403,
+    "tables": 0,
+    "head": "03/03/2017 23 La course du soleil 45 La position du soleil est repérée par sa hauteur h et son azimut a. Source : Hervé Silve Le diagramme solaire cylindrique c"
+   },
+   {
+    "page": 24,
+    "chars": 614,
+    "tables": 0,
+    "head": "03/03/2017 24 Prise en compte du vent 47 Source : Traité d’architecture et d’urbanisme bioclimatique – A. Liebard A. De Herde - 2005 La végétation et les obstac"
+   },
+   {
+    "page": 25,
+    "chars": 521,
+    "tables": 0,
+    "head": "03/03/2017 25 49 0 1000 2000 3000 4000 5000 6000 7000 8000 Janvier Mars Avril Mai juin Juillet Aout Septembre Octobre Novembre Horizontal NORD EST SUD OUEST éne"
+   },
+   {
+    "page": 26,
+    "chars": 669,
+    "tables": 0,
+    "head": "03/03/2017 26 Orientation et proportion des surfaces vitrées 51 Source : ADEME Les apports solaires varient selon les orientations et les saisons. Les énergies "
+   },
+   {
+    "page": 27,
+    "chars": 247,
+    "tables": 0,
+    "head": "03/03/2017 27 53 Energy Use Increases (Case Study: Kuwait) T = 65° C) T = 43° C) Source: www.med-enec.eu Présentation Bureau Veritas_6 Mars 2017 Compacité et mi"
+   },
+   {
+    "page": 28,
+    "chars": 1026,
+    "tables": 0,
+    "head": "03/03/2017 28 Disposition des espaces selon les usages 55 SELON L’ORIENTATION Locaux de services et à occupation passagère au nord Locaux n’ayant pas besoin d’ê"
+   },
+   {
+    "page": 29,
+    "chars": 397,
+    "tables": 0,
+    "head": "03/03/2017 29 Protections solaires verticales et horizontales 57 Source : guide pour la performance énergétique en milieu amazonien - ADEME - 2010 HORIZONTALES "
+   },
+   {
+    "page": 30,
+    "chars": 392,
+    "tables": 0,
+    "head": "03/03/2017 30 Protection solaires mixtes selon les configurations 59 Source : guide pour la performance énergétique en milieu amazonien - ADEME - 2010 Le moucha"
+   },
+   {
+    "page": 31,
+    "chars": 610,
+    "tables": 0,
+    "head": "03/03/2017 31 L’isolation 61 Source : La thermique du bâtiment - Isover La température des parois Les déperditions d’énergie au travers des parois Présentation "
+   },
+   {
+    "page": 32,
+    "chars": 565,
+    "tables": 0,
+    "head": "03/03/2017 32 L’inertie thermique d’une paroi Etanchéité à l’air VS ventilation 64 Source : Perméabilité à l’air de l’enveloppe des bâtiments - CETE Lyon - 2006"
+   },
+   {
+    "page": 33,
+    "chars": 1182,
+    "tables": 0,
+    "head": "03/03/2017 33 La simulation thermique dynamique (STD) 65 LA STD C’EST LA SIMULATION DES FLUX THERMIQUES AU SEIN D’UN BÂTIMENT. QUE PREND-T-ELLE EN COMPTE ? Les "
+   },
+   {
+    "page": 34,
+    "chars": 572,
+    "tables": 0,
+    "head": "03/03/2017 34 Quels outils de STD ? (liste non exhaustive d’éditeurs logiciels) 67 … Virtual Environment Software Design Builder Izuba Autodesk TRNSYS Cype Prés"
+   },
+   {
+    "page": 35,
+    "chars": 858,
+    "tables": 0,
+    "head": "03/03/2017 35 Définition de la thermique Présentation Bureau Veritas_6 Mars 2017 69 DÉFINITION : La thermique du bâtiment est une discipline consistant à étudie"
+   },
+   {
+    "page": 36,
+    "chars": 561,
+    "tables": 0,
+    "head": "03/03/2017 36 C’EST LE TEMPS DE MISE EN JEU D’UNE PUISSANCE. UNE ÉNERGIE EST DONC UNE PUISSANCE MULTIPLIÉE PAR UN TEMPS. UNITÉ : QUELLE EST LA CONSOMMATION PEND"
+   },
+   {
+    "page": 37,
+    "chars": 772,
+    "tables": 1,
+    "head": "03/03/2017 37 Les caractéristiques physiques d’un matériau 73 LE COMPORTEMENT THERMIQUE D’UN MATÉRIAU DANS UNE PAROI EST CARACTÉRISÉ PAR QUATRE VALEURS FONDAMEN"
+   },
+   {
+    "page": 38,
+    "chars": 960,
+    "tables": 2,
+    "head": "03/03/2017 38 COMMENT IDENTIFIER LES MATÉRIAUX ISOLANTS ? Caractéristiques de divers matériaux 75 Désignation l (W/m.K) r (kg/m3) Béton armé standard 1,75 à 2,5"
+   },
+   {
+    "page": 39,
+    "chars": 369,
+    "tables": 1,
+    "head": "03/03/2017 39 La résistance thermique de matériaux de construction 77 Matériau R (m².K/W) Parpaing 20 cm 0,19 Brique creuse 7 cm 0,17 Brique monomur 25 cm 1,0 E"
+   },
+   {
+    "page": 40,
+    "chars": 239,
+    "tables": 0,
+    "head": "03/03/2017 40 Présentation de quelques isolants : 79 Source : Guide technique de l’isolation thermique – Aderee - 2014 Présentation Bureau Veritas_6 Mars 2017 8"
+   },
+   {
+    "page": 41,
+    "chars": 807,
+    "tables": 0,
+    "head": "03/03/2017 41 Calcul d’une résistance thermique d’une paroi 81 La résistance thermique d’une paroi est la somme des résistances des éléments qui la composent : "
+   },
+   {
+    "page": 42,
+    "chars": 860,
+    "tables": 1,
+    "head": "03/03/2017 42 Résistance thermique superficielle 83 Sens de la paroi Sens du flux Rsi Rse Rsi+ Rse Verticale 0,13 0,04 0,17 Horizontale 0,10 0,04 0,14 Horizonta"
+   },
+   {
+    "page": 43,
+    "chars": 716,
+    "tables": 1,
+    "head": "03/03/2017 43 Pour calculer le U d’une paroi, il faut d’abord calculer son R, ou « résistance thermique ». Pour ce faire on doit calculer le R de chaque couche "
+   },
+   {
+    "page": 44,
+    "chars": 697,
+    "tables": 1,
+    "head": "03/03/2017 44 Exercice : Calculer les caractéristiques thermiques d’une paroi : utilitaire de calcul 87 20 cm 5 cm 7 cm 20 cm 5 cm 7 cm 7 cm Présentation Bureau"
+   },
+   {
+    "page": 45,
+    "chars": 1078,
+    "tables": 0,
+    "head": "03/03/2017 45 89 Exemple : Mur en aggloméré de ciment non isolé ( U est de 2.43 W/m²K). Claculer Si ce mur fait 100m², calculer les déperditions journalières th"
+   },
+   {
+    "page": 46,
+    "chars": 491,
+    "tables": 0,
+    "head": "03/03/2017 46 91 Cette capacité de l’isolation à limiter les déperditions thermiques explique pourquoi les nouveaux bâtiments conformes au RTCM sont plus perfor"
+   },
+   {
+    "page": 47,
+    "chars": 874,
+    "tables": 0,
+    "head": "03/03/2017 47 Ponts thermiques structurels 93 Ils sont dus aux liaisons structurelles. Les ponts thermiques peuvent être : Linéiques : ψ [W/m.K] Refends, planch"
+   },
+   {
+    "page": 48,
+    "chars": 537,
+    "tables": 0,
+    "head": "03/03/2017 48 Ponts thermiques 95 Le flux d’énergie passant dans un pont thermique linéique se calcule donc par la formule : Source : La thermique du bâtiment –"
+   },
+   {
+    "page": 49,
+    "chars": 524,
+    "tables": 1,
+    "head": "03/03/2017 49 97 87% High savings potential for existing buildings e.g. Frankfurt refurbishment using passive house technology Présentation Bureau Veritas_6 Mar"
+   },
+   {
+    "page": 50,
+    "chars": 758,
+    "tables": 0,
+    "head": "03/03/2017 50 Les parois vitrées 99 Les parois vitrées se composent : d’un cadre opaque caractérisé par un coefficient de transmission thermique Uf d’un vitrage"
+   },
+   {
+    "page": 51,
+    "chars": 702,
+    "tables": 0,
+    "head": "03/03/2017 51 Coefficient de transmission thermique d’une paroi vitrée 101 En toute rigueur, il convient de prendre en compte l’impact des ponts thermiques de l"
+   },
+   {
+    "page": 52,
+    "chars": 589,
+    "tables": 1,
+    "head": "03/03/2017 52 Les caractéristiques de différents vitrages 103 Exemples Ug (W/m².K) Facteur solaire FS Coût (Dh/m²) Simple vitrage 5,7 0,85 140 Double vitrage 2,"
+   },
+   {
+    "page": 53,
+    "chars": 278,
+    "tables": 0,
+    "head": "03/03/2017 53 Les déperditions Présentation Bureau Veritas_6 Mars 2017 105 Volet passif / volet actif 106 Pertes Ponts thermiques Parois Pertes aérauliques kWh/"
+   },
+   {
+    "page": 54,
+    "chars": 688,
+    "tables": 0,
+    "head": "03/03/2017 54 Le rendement η 107 Génération Distribution Emission Régulation / générateur * / régulation * / distribution * / émission = / global Présentation B"
+   },
+   {
+    "page": 55,
+    "chars": 684,
+    "tables": 0,
+    "head": "03/03/2017 55 Synthèse 109 QUELLES NOTIONS AVONS-NOUS ABORDÉES ? Construire en fonction du site et de l’usage Le bioclimatisme Les notions de besoins, rendement"
+   },
+   {
+    "page": 56,
+    "chars": 931,
+    "tables": 0,
+    "head": "03/03/2017 56 IV. LA RTCM 111 Source : la réglementation thermique du bâtiment au Maroc - 2014 La RTCM fixe des exigences en matière de performances de l’envelo"
+   },
+   {
+    "page": 57,
+    "chars": 801,
+    "tables": 0,
+    "head": "03/03/2017 57 113 L’approche performantielle Source : DesignBuilder Présentation Bureau Veritas_6 Mars 2017 114 L’Approche Performencielle: est basée sur les be"
+   },
+   {
+    "page": 58,
+    "chars": 1010,
+    "tables": 1,
+    "head": "03/03/2017 58 Approche performancielle 115 Source : Les éléments techniques du projet de la réglementation thermique du bâtiment au Maroc - 2011 Zone climatique"
+   },
+   {
+    "page": 59,
+    "chars": 874,
+    "tables": 0,
+    "head": "03/03/2017 59 Approche prescriptive 117 Source : Les éléments techniques du projet de la réglementation thermique du bâtiment au Maroc - 2011 Exemple d’un bâtim"
+   },
+   {
+    "page": 60,
+    "chars": 375,
+    "tables": 0,
+    "head": "03/03/2017 60 L’approche prescriptive 119 Source : Ecotech Pas d’exigence Analyse du site Conception bioclimatique Principes de la thermique La RTCM Mise en œuv"
+   },
+   {
+    "page": 61,
+    "chars": 837,
+    "tables": 0,
+    "head": "03/03/2017 61 Plan de la formation 121 I. ANALYSE DU SITE II. CONCEPTION BIOCLIMATIQUE DU BÂTIMENT III. PRINCIPES DE LA THERMIQUE DU BÂTIMENT IV. LA RTCM V. IDE"
+   },
+   {
+    "page": 62,
+    "chars": 716,
+    "tables": 0,
+    "head": "03/03/2017 62 IDENTIFICATION DES BESOINS ÉNERGÉTIQUES Les besoins dans le secteur résidentiel 123 EN MATIÈRE D’ÉNERGIE Des besoins de climatisation et chauffage"
+   },
+   {
+    "page": 63,
+    "chars": 365,
+    "tables": 0,
+    "head": "03/03/2017 63 Le lien entre besoin et consommation énergétique 125 Production d’énergie Consommations Pertes Besoins Pertes Pertes Présentation Bureau Veritas_6"
+   },
+   {
+    "page": 64,
+    "chars": 455,
+    "tables": 0,
+    "head": "03/03/2017 64 Le rendement η 127 Génération Distribution Emission Régulation / générateur * / régulation * / distribution * / émission = / global Présentation B"
+   },
+   {
+    "page": 65,
+    "chars": 708,
+    "tables": 0,
+    "head": "03/03/2017 65 EN CLIMATISATION Les performances énergétiques minimales des installations de climatisations sont données en termes d’Efficacité Energétique en mo"
+   },
+   {
+    "page": 66,
+    "chars": 885,
+    "tables": 0,
+    "head": "03/03/2017 66 Plan de la formation 131 I. ANALYSE DU SITE II. CONCEPTION BIOCLIMATIQUE DU BÂTIMENT III. PRINCIPES DE LA THERMIQUE DU BÂTIMENT IV. LA RTCM V. IDE"
+   },
+   {
+    "page": 67,
+    "chars": 919,
+    "tables": 0,
+    "head": "03/03/2017 67 Rappel du module 1 et objectif de la séquence 133 Pertes Ponts thermiques Parois Pertes aérauliques kWh/m² Énergie entrante Comportement Activités"
+   },
+   {
+    "page": 68,
+    "chars": 1144,
+    "tables": 0,
+    "head": "03/03/2017 68 Calcul des déperditions 135 LES DÉPERDITIONS SURFACIQUES Les déperditions surfaciques en Watt correspondent à la somme des déperditions de l’ensem"
+   },
+   {
+    "page": 69,
+    "chars": 266,
+    "tables": 0,
+    "head": "03/03/2017 69 Exercice : Calcul des déperditions d’un bâtiment 137 30 min En binôme Correction au fur et à mesure Présentation Bureau Veritas_6 Mars 2017 138 Co"
+   },
+   {
+    "page": 70,
+    "chars": 948,
+    "tables": 0,
+    "head": "03/03/2017 70 Les besoins instantanés 139 LE BESOIN DE CHAUFFAGE S’ÉVALUE À PARTIR DES DÉPERDITIONS : ^\u001759465 = \\é2\u0017<;484965 '\u000e \u000f ()\u000e\u0013 × ∆\u0005 −-229<85 '\u000e \u000f ()\u000e\u0013 L"
+   },
+   {
+    "page": 71,
+    "chars": 915,
+    "tables": 1,
+    "head": "03/03/2017 71 Les degrés-jours 141 Source : Xales Pour un lieu donné, le degré-jours (DJ) est une valeur représentative de l’écart entre la température d’une jo"
+   },
+   {
+    "page": 72,
+    "chars": 589,
+    "tables": 0,
+    "head": "03/03/2017 72 Calcul d’aperditions 143 ON CALCULE LES APERDITIONS (EN W/K) DE LA MÊME MANIÈRE QUE LES DÉPERDITIONS... On somme les aperditions : Surfaciques (pa"
+   },
+   {
+    "page": 73,
+    "chars": 623,
+    "tables": 0,
+    "head": "03/03/2017 73 145 Les solutions passives et semi-passives de rafraichissement Présentation Bureau Veritas_6 Mars 2017 Solutions de rafraichissement 146 LE DESER"
+   },
+   {
+    "page": 74,
+    "chars": 533,
+    "tables": 0,
+    "head": "03/03/2017 74 Solutions de rafraichissement 147 Le brasseur d’air : \u0004\u0018\u000f/\u0013 ⇒\u0005 \u000e\u0013\u0013\u000e\u0011 \u000e = \u0005 \u000f\u0010 \u0011 \u000e −4°\u0001 Source : Traité d’architecture et d’urbanisme bioclimatique"
+   },
+   {
+    "page": 75,
+    "chars": 520,
+    "tables": 1,
+    "head": "03/03/2017 75 Exercice : rafraichissement. La climatisation passive vs la climatisation active 149 20 min Individuellement Présentation Bureau Veritas_6 Mars 20"
+   },
+   {
+    "page": 76,
+    "chars": 364,
+    "tables": 0,
+    "head": "03/03/2017 76 Puit climatique 151 Source : ADEME Présentation Bureau Veritas_6 Mars 2017 Les murs capteurs 152 Transmission de la chaleur avec un déphasage fonc"
+   },
+   {
+    "page": 77,
+    "chars": 441,
+    "tables": 0,
+    "head": "03/03/2017 77 Les murs trombes 153 Transmission directe : environ un tiers de l'énergie totalement restituée, restitution du reste de l'énergie déphasée Pas de "
+   },
+   {
+    "page": 78,
+    "chars": 649,
+    "tables": 0,
+    "head": "03/03/2017 78 Plan de la formation 155 I. ANALYSE DU SITE II. CONCEPTION BIOCLIMATIQUE DU BÂTIMENT III. PRINCIPES DE LA THERMIQUE DU BÂTIMENT IV. LA RTCM V. IDE"
+   },
+   {
+    "page": 79,
+    "chars": 14,
+    "tables": 0,
+    "head": "03/03/2017 79"
+   }
+  ]
+ },
+ "rtcm_depliant.pdf": {
+  "bytes": 622339,
+  "pages": [
+   {
+    "page": 1,
+    "chars": 542,
+    "tables": 0,
+    "head": "D01 RÈGLEMENT THERMIQUE DE CONSTRUCTION AU MAROC D É P L I A N T Boîte à outils de pilotage pour projets de construction durable POUR EN SAVOIR PLUS : Ministère"
+   },
+   {
+    "page": 2,
+    "chars": 5424,
+    "tables": 1,
+    "head": "COMMENT S’APPLIQUE LE RTCM ? Le RTCM repose sur l’optimisation de l’enveloppe du bâtiment pour éviter les déperditions thermiques. Les spécifications techniques"
+   }
+  ]
+ },
+ "decret_2_13_874.pdf": {
+  "bytes": 2896,
+  "pages": [
+   {
+    "page": 1,
+    "chars": 180,
+    "tables": 0,
+    "head": "Site en maintenance Ce site est actuellement en cours de maintenance. Nous travaillons pour améliorer votre expérience. Merci de votre patience, veuillez reveni"
+   }
+  ]
+ },
+ "recap_reglement.pdf": {
+  "bytes": 2896,
+  "pages": [
+   {
+    "page": 1,
+    "chars": 180,
+    "tables": 0,
+    "head": "Site en maintenance Ce site est actuellement en cours de maintenance. Nous travaillons pour améliorer votre expérience. Merci de votre patience, veuillez reveni"
+   }
+  ]
+ },
+ "bee_rtcm.pdf": {
+  "bytes": 6195591,
+  "pages": [
+   {
+    "page": 1,
+    "chars": 468,
+    "tables": 0,
+    "head": "11/02/2017 1 BÂTIMENT ÉNERGÉTIQUEMENT PERFORMANT ET RTCM Logement et tertiaire Accueil 2 PRÉSENTATION DU FORMATEUR ET DES PARTICIPANTS - VOS ATTENTES ? OBJECTIF"
+   },
+   {
+    "page": 2,
+    "chars": 718,
+    "tables": 0,
+    "head": "11/02/2017 2 Avant de commencer 3 UNE GRANDE PARTIE DE SE COURS EST PRISE INTÉGRALEMENT DU DISPOSITIF DE FORMATION A L’EFFICACITÉ ÉNERGÉTIQUES DANS LE BÂTIMENT "
+   },
+   {
+    "page": 3,
+    "chars": 1240,
+    "tables": 1,
+    "head": "11/02/2017 3 Dispositif de formation à l’efficacité énergétique 5 Public Formateurs modules de 1 à 6, module 7 (module pédagogique), module E (évaluation) Publi"
+   },
+   {
+    "page": 4,
+    "chars": 894,
+    "tables": 0,
+    "head": "11/02/2017 4 Contexte de l’efficacité énergétique des bâtiments LES ENJEUX DE L’ÉNERGIE S’INSCRIVENT DANS UN CONTEXTE D’ACCÉLÉRATION POUR NE PAS DIRE D’URGENCE "
+   },
+   {
+    "page": 5,
+    "chars": 817,
+    "tables": 0,
+    "head": "11/02/2017 5 9 Interaction rationnelle du Maroc avec les mutations profondes que connait le secteur énergétique à l’échelle régionale et internationale (ER&EE,"
+   },
+   {
+    "page": 6,
+    "chars": 795,
+    "tables": 0,
+    "head": "11/02/2017 6 11 Contexte globale de l’EE 12 Faits marquants du Rapport sur le marché de l’Efficacité Energétique cas des états membres de l’AIE Contexte globale"
+   },
+   {
+    "page": 7,
+    "chars": 996,
+    "tables": 0,
+    "head": "11/02/2017 7 13 Contexte globale de l’EE L'efficacité énergétique : « un approvisionnement virtuel » de plus de 500 Mtep Au cours des dix dernières années, l'ef"
+   },
+   {
+    "page": 8,
+    "chars": 531,
+    "tables": 0,
+    "head": "11/02/2017 8 15 Les améliorations réalisées dans les pays de l'AIE en matière d'efficacité énergétique ont permis d'éviter l'émission de 870 Mt de CO2 en 2014, "
+   },
+   {
+    "page": 9,
+    "chars": 889,
+    "tables": 0,
+    "head": "11/02/2017 9 L’IMPORTANCE DU SECTEUR DU BÂTIMENT qui représente ? de la consommation totale d’énergie du pays LES ENGAGEMENTS DU MAROC convention de rio, protoc"
+   },
+   {
+    "page": 10,
+    "chars": 1019,
+    "tables": 0,
+    "head": "11/02/2017 10 Les gisements d’économie d’énergie Source : Etude régionale sur l’efficacité énergétique dans le bâtiment, Plan Bleu - A. Mourtada - 2010 19 OÙ SO"
+   },
+   {
+    "page": 11,
+    "chars": 1124,
+    "tables": 0,
+    "head": "11/02/2017 11 21 Des démarches à l’échelle nationale LOI CADRE SUR LES ENERGIES RENOUVELABLES (N° 13-09) Toute personne physique ou morale sera autorisée à pro"
+   },
+   {
+    "page": 12,
+    "chars": 286,
+    "tables": 0,
+    "head": "11/02/2017 12 ANALYSE DE SITE 23 L’enveloppe d’un bâtiment Source : Emenda - 2014 24 T°C HR% T°C HR% Transferts thermiques Transfert de vapeur d’eau DÉFINISSEZ "
+   },
+   {
+    "page": 13,
+    "chars": 313,
+    "tables": 0,
+    "head": "11/02/2017 13 25 Houses are built to live in and not to look on Francis Bacon, Essays, (1601) Temprature Été Hiver Hiver Printemps Automne Bâtiment mal adapté B"
+   },
+   {
+    "page": 14,
+    "chars": 390,
+    "tables": 0,
+    "head": "11/02/2017 14 Une enveloppe pour le confort LE CONFORT HYGROTHERMIQUE DÉPEND DE NOMBREUX PARAMÈTRES. Le corps humain échange en permanence de l’énergie avec son"
+   },
+   {
+    "page": 15,
+    "chars": 648,
+    "tables": 0,
+    "head": "11/02/2017 15 29 LE CONFORT THERMIQUE DÉFINITIONS ABSENCE D’INCONFORTS (FANGER) SENSATION DE BIEN ÊTRE PHYSIQUE ET MENTAL (EUROPEAN PASSIVE SOLAR HANDBOOK) C"
+   },
+   {
+    "page": 16,
+    "chars": 401,
+    "tables": 0,
+    "head": "11/02/2017 16 31 Pour des températures DB normales (entre 20 et 25) Sensation de confort pour HR = 40 – 60% Au-delà du confort thermique, le contenu en vapeur d"
+   },
+   {
+    "page": 17,
+    "chars": 589,
+    "tables": 0,
+    "head": "11/02/2017 17 33 VITESSE DE L’AIR On s’entend généralement pour dire que des vitesses inférieures à 0.25m/s sur l’ensemble du corps n’affecte pas le confort the"
+   },
+   {
+    "page": 18,
+    "chars": 494,
+    "tables": 0,
+    "head": "11/02/2017 18 RÉSIDENTIEL Maison individuelle Logements collectifs Villa … TERTIAIRE Bureaux Bâtiments administratifs Établissement de santé Établissement d’ens"
+   },
+   {
+    "page": 19,
+    "chars": 458,
+    "tables": 0,
+    "head": "11/02/2017 19 Besoins des occupants des bâtiments de bureaux 37 EN MATIÈRE DE CONSOMMATIONS : Des besoins de climatisation prépondérants Des consommations d’écl"
+   },
+   {
+    "page": 20,
+    "chars": 847,
+    "tables": 0,
+    "head": "11/02/2017 20 Les spécificités du climat marocain 39 LE MAROC EST UN PAYS DE LA ZONE SUBTROPICALE DU NORD-OUEST AFRICAIN, LE CLIMAT EST TRÈS DIFFÉRENT SELON LES"
+   },
+   {
+    "page": 21,
+    "chars": 699,
+    "tables": 0,
+    "head": "11/02/2017 21 Les spécificités du climat marocain 41 LE RAYONNEMENT SOLAIRE Le rayonnement solaire varie entre 3 et 6 kWh/m².J. C’est un atout pour la réduction"
+   },
+   {
+    "page": 22,
+    "chars": 811,
+    "tables": 0,
+    "head": "11/02/2017 22 Le zonage climatique 43 ZONE OU LES TEMPÉRATURES ATTEIGNENT LES PLUS BAS NIVEAUX Source : Les éléments techniques du projet de la réglementation t"
+   },
+   {
+    "page": 23,
+    "chars": 862,
+    "tables": 0,
+    "head": "11/02/2017 23 Les spécificités du climat marocain 45 Besoins énergétiques de chauffage et climatisation de 12 localités au Maroc Source : Les éléments technique"
+   },
+   {
+    "page": 24,
+    "chars": 627,
+    "tables": 0,
+    "head": "11/02/2017 24 Exercice : prendre en compte l’environnement immédiat 47 LIEN VERS L’ÉNONCÉ DE L’EXERCICE Un bâtiment n’est pas seul dans son environnement. Un ce"
+   },
+   {
+    "page": 25,
+    "chars": 323,
+    "tables": 0,
+    "head": "11/02/2017 25 La course du soleil 49 La position du soleil est repérée par sa hauteur h et son azimut a. Source : Hervé Silve Le diagramme solaire cylindrique c"
+   },
+   {
+    "page": 26,
+    "chars": 574,
+    "tables": 0,
+    "head": "11/02/2017 26 Prise en compte du vent 51 Source : Traité d’architecture et d’urbanisme bioclimatique – A. Liebard A. De Herde - 2005 La végétation et les obstac"
+   },
+   {
+    "page": 27,
+    "chars": 441,
+    "tables": 0,
+    "head": "11/02/2017 27 53 0 1000 2000 3000 4000 5000 6000 7000 8000 Janvier Mars Avril Mai juin Juillet Aout Septembre Octobre Novembre Horizontal NORD EST SUD OUEST éne"
+   },
+   {
+    "page": 28,
+    "chars": 589,
+    "tables": 0,
+    "head": "11/02/2017 28 Orientation et proportion des surfaces vitrées 55 Source : ADEME Les apports solaires varient selon les orientations et les saisons. Les énergies "
+   },
+   {
+    "page": 29,
+    "chars": 167,
+    "tables": 0,
+    "head": "11/02/2017 29 57 Energy Use Increases (Case Study: Kuwait) T = 65° C) T = 43° C) Source: www.med-enec.eu Compacité et mitoyenneté 58 COMPACITÉ : MITOYENNETÉ \u0001 ="
+   },
+   {
+    "page": 30,
+    "chars": 946,
+    "tables": 0,
+    "head": "11/02/2017 30 Disposition des espaces selon les usages 59 SELON L’ORIENTATION Locaux de services et à occupation passagère au nord Locaux n’ayant pas besoin d’ê"
+   },
+   {
+    "page": 31,
+    "chars": 317,
+    "tables": 0,
+    "head": "11/02/2017 31 Protections solaires verticales et horizontales 61 Source : guide pour la performance énergétique en milieu amazonien - ADEME - 2010 HORIZONTALES "
+   },
+   {
+    "page": 32,
+    "chars": 312,
+    "tables": 0,
+    "head": "11/02/2017 32 Protection solaires mixtes selon les configurations 63 Source : guide pour la performance énergétique en milieu amazonien - ADEME - 2010 Le moucha"
+   },
+   {
+    "page": 33,
+    "chars": 530,
+    "tables": 0,
+    "head": "11/02/2017 33 L’isolation 65 Source : La thermique du bâtiment - Isover La température des parois Les déperditions d’énergie au travers des parois L’inertie the"
+   },
+   {
+    "page": 34,
+    "chars": 525,
+    "tables": 0,
+    "head": "11/02/2017 34 L’inertie thermique d’une paroi Etanchéité à l’air VS ventilation 68 Source : Perméabilité à l’air de l’enveloppe des bâtiments - CETE Lyon - 2006"
+   },
+   {
+    "page": 35,
+    "chars": 1102,
+    "tables": 0,
+    "head": "11/02/2017 35 La simulation thermique dynamique (STD) 69 LA STD C’EST LA SIMULATION DES FLUX THERMIQUES AU SEIN D’UN BÂTIMENT. QUE PREND-T-ELLE EN COMPTE ? Les "
+   },
+   {
+    "page": 36,
+    "chars": 532,
+    "tables": 0,
+    "head": "11/02/2017 36 Quels outils de STD ? (liste non exhaustive d’éditeurs logiciels) 71 … Virtual Environment Software Design Builder Izuba Autodesk TRNSYS Cype Plan"
+   },
+   {
+    "page": 37,
+    "chars": 797,
+    "tables": 0,
+    "head": "11/02/2017 37 Définition de la thermique Source : Wikipedia 73 DÉFINITION : La thermique du bâtiment est une discipline consistant à étudier les besoins énergét"
+   },
+   {
+    "page": 38,
+    "chars": 481,
+    "tables": 0,
+    "head": "11/02/2017 38 C’EST LE TEMPS DE MISE EN JEU D’UNE PUISSANCE. UNE ÉNERGIE EST DONC UNE PUISSANCE MULTIPLIÉE PAR UN TEMPS. UNITÉ : QUELLE EST LA CONSOMMATION PEND"
+   },
+   {
+    "page": 39,
+    "chars": 914,
+    "tables": 1,
+    "head": "11/02/2017 39 Les caractéristiques physiques d’un matériau 77 LE COMPORTEMENT THERMIQUE D’UN MATÉRIAU DANS UNE PAROI EST CARACTÉRISÉ PAR QUATRE VALEURS FONDAMEN"
+   },
+   {
+    "page": 40,
+    "chars": 1102,
+    "tables": 2,
+    "head": "11/02/2017 40 COMMENT IDENTIFIER LES MATÉRIAUX ISOLANTS ? Caractéristiques de divers matériaux 79 Désignation l (W/m.K) r (kg/m3) Béton armé standard 1,75 à 2,5"
+   },
+   {
+    "page": 41,
+    "chars": 511,
+    "tables": 1,
+    "head": "11/02/2017 41 La résistance thermique de matériaux de construction 81 Matériau R (m².K/W) Parpaing 20 cm 0,19 Brique creuse 7 cm 0,17 Brique monomur 25 cm 1,0 E"
+   },
+   {
+    "page": 42,
+    "chars": 381,
+    "tables": 0,
+    "head": "11/02/2017 42 Présentation de quelques isolants : 83 Source : Guide technique de l’isolation thermique – Aderee - 2014 Analyse du site Conception bioclimatique "
+   },
+   {
+    "page": 43,
+    "chars": 949,
+    "tables": 0,
+    "head": "11/02/2017 43 Calcul d’une résistance thermique d’une paroi 85 La résistance thermique d’une paroi est la somme des résistances des éléments qui la composent : "
+   },
+   {
+    "page": 44,
+    "chars": 888,
+    "tables": 1,
+    "head": "11/02/2017 44 Résistance thermique superficielle 87 Sens de la paroi Sens du flux Rsi Rse Rsi+ Rse Verticale 0,13 0,04 0,17 Horizontale 0,10 0,04 0,14 Horizonta"
+   },
+   {
+    "page": 45,
+    "chars": 744,
+    "tables": 1,
+    "head": "11/02/2017 45 Pour calculer le U d’une paroi, il faut d’abord calculer son R, ou « résistance thermique ». Pour ce faire on doit calculer le R de chaque couche "
+   },
+   {
+    "page": 46,
+    "chars": 839,
+    "tables": 1,
+    "head": "11/02/2017 46 Exercice : Calculer les caractéristiques thermiques d’une paroi : utilitaire de calcul 91 20 cm 5 cm 7 cm 20 cm 5 cm 7 cm 7 cm Analyse du site Con"
+   },
+   {
+    "page": 47,
+    "chars": 998,
+    "tables": 0,
+    "head": "11/02/2017 47 93 Exemple : Mur en aggloméré de ciment non isolé ( U est de 2.43 W/m²K). Claculer Si ce mur fait 100m², calculer les déperditions journalières th"
+   },
+   {
+    "page": 48,
+    "chars": 411,
+    "tables": 0,
+    "head": "11/02/2017 48 95 Cette capacité de l’isolation à limiter les déperditions thermiques explique pourquoi les nouveaux bâtiments conformes au RTCM sont plus perfor"
+   },
+   {
+    "page": 49,
+    "chars": 1016,
+    "tables": 0,
+    "head": "11/02/2017 49 Ponts thermiques structurels 97 Ils sont dus aux liaisons structurelles. Les ponts thermiques peuvent être : Linéiques : ψ [W/m.K] Refends, planch"
+   },
+   {
+    "page": 50,
+    "chars": 680,
+    "tables": 0,
+    "head": "11/02/2017 50 Ponts thermiques 99 Le flux d’énergie passant dans un pont thermique linéique se calcule donc par la formule : Source : La thermique du bâtiment –"
+   },
+   {
+    "page": 51,
+    "chars": 446,
+    "tables": 1,
+    "head": "11/02/2017 51 101 87% High savings potential for existing buildings e.g. Frankfurt refurbishment using passive house technology Parois vitrées 102 Les parois vi"
+   },
+   {
+    "page": 52,
+    "chars": 901,
+    "tables": 0,
+    "head": "11/02/2017 52 Les parois vitrées 103 Les parois vitrées se composent : d’un cadre opaque caractérisé par un coefficient de transmission thermique Uf d’un vitrag"
+   },
+   {
+    "page": 53,
+    "chars": 844,
+    "tables": 0,
+    "head": "11/02/2017 53 Coefficient de transmission thermique d’une paroi vitrée 105 En toute rigueur, il convient de prendre en compte l’impact des ponts thermiques de l"
+   },
+   {
+    "page": 54,
+    "chars": 731,
+    "tables": 1,
+    "head": "11/02/2017 54 Les caractéristiques de différents vitrages 107 Exemples Ug (W/m².K) Facteur solaire FS Coût (Dh/m²) Simple vitrage 5,7 0,85 140 Double vitrage 2,"
+   },
+   {
+    "page": 55,
+    "chars": 528,
+    "tables": 0,
+    "head": "11/02/2017 55 Les déperditions Source : les éléments techniques du projet de règlementation thermique du bâtiment au Maroc – ADEREE - 2011 109 Analyse du site C"
+   },
+   {
+    "page": 56,
+    "chars": 830,
+    "tables": 0,
+    "head": "11/02/2017 56 Le rendement η 111 Génération Distribution Emission Régulation / générateur * / régulation * / distribution * / émission = / global Analyse du sit"
+   },
+   {
+    "page": 57,
+    "chars": 567,
+    "tables": 0,
+    "head": "11/02/2017 57 Synthèse 113 QUELLES NOTIONS AVONS-NOUS ABORDÉES ? Construire en fonction du site et de l’usage Le bioclimatisme Les notions de besoins, rendement"
+   },
+   {
+    "page": 58,
+    "chars": 1002,
+    "tables": 0,
+    "head": "11/02/2017 58 Plan de la formation 115 I. ANALYSE DU SITE II. CONCEPTION BIOCLIMATIQUE DU BÂTIMENT III. PRINCIPES DE LA THERMIQUE DU BÂTIMENT IV. LA RTCM V. IDE"
+   },
+   {
+    "page": 59,
+    "chars": 515,
+    "tables": 0,
+    "head": "11/02/2017 59 La réglementation thermique 117 Source : Les éléments techniques du projet de la réglementation thermique du bâtiment au Maroc - 2011 Elle concern"
+   },
+   {
+    "page": 60,
+    "chars": 1114,
+    "tables": 1,
+    "head": "11/02/2017 60 119 L’Approche Performencielle: est basée sur les besoins énergétiques annuels du bâtiment liés au confort thermique (BECTh) exprimés en kWh/(m2.a"
+   },
+   {
+    "page": 61,
+    "chars": 806,
+    "tables": 0,
+    "head": "11/02/2017 61 121 L’Approche Prescriptive: est basée sur les spécifications techniques minimales en terme de propriétés thermo-physiques de l’enveloppe du bâtim"
+   },
+   {
+    "page": 62,
+    "chars": 753,
+    "tables": 0,
+    "head": "11/02/2017 62 L’approche prescriptive 123 Comment est calculé le TGBV ? Que prend en compte le U des vitrages ? Le vitrage ? le cadre ?... Quelles exigences en "
+   },
+   {
+    "page": 63,
+    "chars": 761,
+    "tables": 0,
+    "head": "11/02/2017 63 Application : validation de la conformité d’une paroi avec Binayate 125 20 cm 5 cm 7 cm 20 cm 5 cm 7 cm 7 cm Analyse du site Conception bioclimati"
+   },
+   {
+    "page": 64,
+    "chars": 1161,
+    "tables": 1,
+    "head": "11/02/2017 64 Consiste à recouvrir les surfaces déperditives par des matériaux isolants sur la face intérieure des murs. Isolation des murs extérieurs par l’int"
+   },
+   {
+    "page": 65,
+    "chars": 1109,
+    "tables": 1,
+    "head": "11/02/2017 65 Isolation des murs extérieurs par l’extérieur 129 L’isolation par l’extérieur consiste à recouvrir les surfaces déperditives par des matériaux iso"
+   },
+   {
+    "page": 66,
+    "chars": 907,
+    "tables": 1,
+    "head": "11/02/2017 66 Isolation par l’extérieur sous enduit (suite) 131 Source : Placo (Saint Gobain) Collé Source : Grupopuma Agrafé Isolation des murs extérieurs par "
+   },
+   {
+    "page": 67,
+    "chars": 1194,
+    "tables": 1,
+    "head": "11/02/2017 67 Blocs d’isolation répartie 133 R (m².K/W) Prix HT Avantages Inconvénients Commentaires Environ 2,1 m².K/W mais peut considérablement varier selon "
+   },
+   {
+    "page": 68,
+    "chars": 685,
+    "tables": 1,
+    "head": "11/02/2017 68 Pas d’indication de coût disponible Isolation des toitures terrasse (suite) 135 Isolation en polystyrène extrudé au-dessus de l’étanchéité Isolati"
+   },
+   {
+    "page": 69,
+    "chars": 967,
+    "tables": 1,
+    "head": "11/02/2017 69 Isolation des parois vitrées 137 Avantages Inconvénients • Diminution de l’effet de paroi froide • Atténuation des bruits extérieurs • Diminution "
+   },
+   {
+    "page": 70,
+    "chars": 998,
+    "tables": 0,
+    "head": "11/02/2017 70 Les différents types d’ouvrants 139 Source : www.energieplus-lesite.be A la française A l’anglaise Pivotant simple Pivotant à axe horizontal A vis"
+   },
+   {
+    "page": 71,
+    "chars": 540,
+    "tables": 0,
+    "head": "11/02/2017 71 Synthèse 141 QUELLES NOTIONS AVONS-NOUS ABORDÉES ? Les solutions constructives d’isolation des parois Le traitement des principaux points singulie"
+   },
+   {
+    "page": 72,
+    "chars": 797,
+    "tables": 0,
+    "head": "11/02/2017 72 Plan de la formation 143 I. ANALYSE DU SITE II. CONCEPTION BIOCLIMATIQUE DU BÂTIMENT III. PRINCIPES DE LA THERMIQUE DU BÂTIMENT IV. LA RTCM V. IDE"
+   },
+   {
+    "page": 73,
+    "chars": 986,
+    "tables": 0,
+    "head": "11/02/2017 73 IDENTIFICATION DES BESOINS ÉNERGÉTIQUES Les besoins dans le secteur résidentiel 145 EN MATIÈRE D’ÉNERGIE Des besoins de climatisation et chauffage"
+   },
+   {
+    "page": 74,
+    "chars": 635,
+    "tables": 0,
+    "head": "11/02/2017 74 Le lien entre besoin et consommation énergétique 147 Production d’énergie Consommations Pertes Besoins Pertes Pertes Identification des besoins én"
+   },
+   {
+    "page": 75,
+    "chars": 614,
+    "tables": 0,
+    "head": "11/02/2017 75 Le rendement η 149 Génération Distribution Emission Régulation / générateur * / régulation * / distribution * / émission = / global Identification"
+   },
+   {
+    "page": 76,
+    "chars": 1438,
+    "tables": 0,
+    "head": "11/02/2017 76 Rendement de la production d’électricité 151 L’ÉNERGIE PRIMAIRE… c’est celle qui est brute, présente dans la nature. (charbon, pétrole, gaz…) L’ÉN"
+   },
+   {
+    "page": 77,
+    "chars": 711,
+    "tables": 0,
+    "head": "11/02/2017 77 Le lien entre besoin et consommation énergétique 153 Production d’énergie Consommations Pertes Besoins Pertes Pertes Identification des besoins én"
+   },
+   {
+    "page": 78,
+    "chars": 640,
+    "tables": 0,
+    "head": "11/02/2017 78 Les types d’équipements 155 Les pompes à chaleur Identification des besoins énergétiques Chauffage et climatisation Production ECS Ventilation Ecl"
+   },
+   {
+    "page": 79,
+    "chars": 489,
+    "tables": 0,
+    "head": "11/02/2017 79 Principe de fonctionnement d’une pompe à chaleur 157 Identification des besoins énergétiques Chauffage et climatisation Production ECS Ventilation"
+   },
+   {
+    "page": 80,
+    "chars": 1442,
+    "tables": 0,
+    "head": "11/02/2017 80 EN CLIMATISATION Les performances énergétiques minimales des installations de climatisations sont données en termes d’Efficacité Energétique en mo"
+   },
+   {
+    "page": 81,
+    "chars": 1223,
+    "tables": 1,
+    "head": "11/02/2017 81 Le EER, Efficiency Energy Ratio (EER) représente la performance énergétique d’un climatiseur, mais il varie en fonction des températures extérieur"
+   },
+   {
+    "page": 82,
+    "chars": 734,
+    "tables": 0,
+    "head": "11/02/2017 82 Les différents types de pompes à chaleur 163 PAC EAU/EAU : la source de chaleur et le fluide caloporteur sont de l’eau Source: Costic Identificati"
+   },
+   {
+    "page": 83,
+    "chars": 784,
+    "tables": 0,
+    "head": "11/02/2017 83 PAC AIR/AIR : la source de chaleur et le fluide caloporteur sont l’air. Le monobloc mobile Le climatiseur window 165 Source : Traité d’architectur"
+   },
+   {
+    "page": 84,
+    "chars": 617,
+    "tables": 0,
+    "head": "11/02/2017 84 Les types d’équipements 167 Les systèmes à combustion Identification des besoins énergétiques Chauffage et climatisation Production ECS Ventilatio"
+   },
+   {
+    "page": 85,
+    "chars": 1106,
+    "tables": 0,
+    "head": "11/02/2017 85 Chaleur latente et sensible 169 CHALEUR LATENTE / CHALEUR SENSIBLE La chaleur latente change l'état physique d'une matière. Par opposition à la ch"
+   },
+   {
+    "page": 86,
+    "chars": 837,
+    "tables": 1,
+    "head": "11/02/2017 86 Les différentes technologies de chaudières 171 Source: FT média Identification des besoins énergétiques Chauffage et climatisation Production ECS "
+   },
+   {
+    "page": 87,
+    "chars": 1185,
+    "tables": 0,
+    "head": "11/02/2017 87 Rappels sur le confort LE CONFORT HYGROTHERMIQUE DÉPEND DE NOMBREUX PARAMÈTRES. Le corps humain échange en permanence de l’énergie avec son milieu"
+   },
+   {
+    "page": 88,
+    "chars": 1189,
+    "tables": 0,
+    "head": "11/02/2017 88 Rappel du module 1 et objectif de la séquence 175 Pertes Ponts thermiques Parois Pertes aérauliques kWh/m² Énergie entrante Comportement Activités"
+   },
+   {
+    "page": 89,
+    "chars": 1414,
+    "tables": 0,
+    "head": "11/02/2017 89 Calcul des déperditions 177 LES DÉPERDITIONS SURFACIQUES Les déperditions surfaciques en Watt correspondent à la somme des déperditions de l’ensem"
+   },
+   {
+    "page": 90,
+    "chars": 536,
+    "tables": 0,
+    "head": "11/02/2017 90 Exercice : Calcul des déperditions d’un bâtiment 179 30 min En binôme Correction au fur et à mesure Identification des besoins énergétiques Chauff"
+   },
+   {
+    "page": 91,
+    "chars": 1218,
+    "tables": 0,
+    "head": "11/02/2017 91 Les besoins instantanés 181 LE BESOIN DE CHAUFFAGE S’ÉVALUE À PARTIR DES DÉPERDITIONS : e\u001759465 = cé2\u0017<;484965 '\u000e \u000f ()\u000e\u0013 × ∆\u0005 −-229<85 '\u000e \u000f ()\u000e\u0013 L"
+   },
+   {
+    "page": 92,
+    "chars": 1185,
+    "tables": 1,
+    "head": "11/02/2017 92 Les degrés-jours 183 Source : Xales Pour un lieu donné, le degré-jours (DJ) est une valeur représentative de l’écart entre la température d’une jo"
+   },
+   {
+    "page": 93,
+    "chars": 859,
+    "tables": 0,
+    "head": "11/02/2017 93 Calcul d’aperditions 185 ON CALCULE LES APERDITIONS (EN W/K) DE LA MÊME MANIÈRE QUE LES DÉPERDITIONS... On somme les aperditions : Surfaciques (pa"
+   },
+   {
+    "page": 94,
+    "chars": 876,
+    "tables": 0,
+    "head": "11/02/2017 94 187 A présent que l’on sait quel système installer, encore faut-il l’installer correctement. Identification des besoins énergétiques Chauffage et "
+   },
+   {
+    "page": 95,
+    "chars": 1522,
+    "tables": 0,
+    "head": "11/02/2017 95 IMPLANTATION DE L’UNITÉ EXTÉRIEURE : L’unité extérieure devra être placée dans un endroit ventilé, protégée de l'ensoleillement et facilement acce"
+   },
+   {
+    "page": 96,
+    "chars": 1083,
+    "tables": 0,
+    "head": "11/02/2017 96 191 Source : guide Opticlim- ADEME - 2010 L’IMPLANTATION DE L’UNITÉ INTÉRIEURE : En allège : le jet d'air doit être orienté suivant un angle de 15"
+   },
+   {
+    "page": 97,
+    "chars": 607,
+    "tables": 0,
+    "head": "11/02/2017 97 PAC air/air : DRV 2/3 tubes 193 Source : www.abcclim.net Identification des besoins énergétiques Chauffage et climatisation Production ECS Ventila"
+   },
+   {
+    "page": 98,
+    "chars": 893,
+    "tables": 0,
+    "head": "11/02/2017 98 195 Les solutions passives et semi-passives de rafraichissement Identification des besoins énergétiques Chauffage et climatisation Production ECS "
+   },
+   {
+    "page": 99,
+    "chars": 803,
+    "tables": 0,
+    "head": "11/02/2017 99 Solutions de rafraichissement 197 Le brasseur d’air : \u0004\u0018\u000f/\u0013 ⇒\u0005 \u000e\u0013\u0013\u000e\u0011 \u000e = \u0005 \u000f\u0010 \u0011 \u000e −4°\u0001 Source : Traité d’architecture et d’urbanisme bioclimatique"
+   },
+   {
+    "page": 100,
+    "chars": 791,
+    "tables": 1,
+    "head": "11/02/2017 100 Exercice : rafraichissement. La climatisation passive vs la climatisation active 199 20 min Individuellement Identification des besoins énergétiq"
+   },
+   {
+    "page": 101,
+    "chars": 446,
+    "tables": 0,
+    "head": "11/02/2017 101 Exercice : cheminement de l’air intérieur 201 Identification des besoins énergétiques Chauffage et climatisation Production ECS Ventilation Eclai"
+   },
+   {
+    "page": 102,
+    "chars": 878,
+    "tables": 0,
+    "head": "11/02/2017 102 Les murs capteurs 203 Transmission de la chaleur avec un déphasage fonction de l'épaisseur du mur Valorisation des apports directs, s'il est asso"
+   },
+   {
+    "page": 103,
+    "chars": 635,
+    "tables": 0,
+    "head": "11/02/2017 103 Les parois double-peau 205 Hiver Eté Identification des besoins énergétiques Chauffage et climatisation Production ECS Ventilation Eclairage Autr"
+   },
+   {
+    "page": 104,
+    "chars": 1359,
+    "tables": 0,
+    "head": "11/02/2017 104 207 FORMATION PRATIQUE SIMULATION ENERGETIQUE DE BATIMENT (Utilisation de l’outil de simulation BINAYATE PRESCRIPTIVE, BINAYATE 3D et BINAYATE Pe"
+   },
+   {
+    "page": 105,
+    "chars": 1079,
+    "tables": 1,
+    "head": "11/02/2017 105 209 Système de CVC : Système de Chauffage et Climatisation Type CVC Multisplit Pompe à chaleur RAC (COP=2.6) et (EER=3) Température de Consigne d"
+   },
+   {
+    "page": 106,
+    "chars": 93,
+    "tables": 0,
+    "head": "11/02/2017 106 Merci de votre attention ! 211 ahachad_med@yahoo.fr Formation organisée par :"
+   }
+  ]
+ }
+}
