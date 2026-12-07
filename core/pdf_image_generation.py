@@ -64,9 +64,9 @@ class PdfImageGenerationMixin:
         # page_source 是这一页所在的文件；不给（老的调用方）就照旧只给翻译要求。
         page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
         page_record.page_text_pairs = len(page_translations)
-        # 扫描件没有文字层，任务开始时写不出整份说明：用读字后翻译时为这一页写的那段（maple 12-07）。
-        if not document_context and page_translations:
-            document_context = self.page_text_scene(page_record, page_source)
+        # 扫描件读出前几页的字后才写好整份说明（core/pdf_scan_scene.py）：提交这一页时还没有，这里再取一次
+        if not document_context and page_source:
+            document_context = self._document_contexts.get(str(page_source), "")
         # 自定义目标语言的说明（例如「用台湾用字」「用粤语口语」）也要交给图像模型，
         # 否则生图时只看到一个语言名。
         language_note = _pit.get_target_lang_description(

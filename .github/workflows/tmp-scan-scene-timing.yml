@@ -1,0 +1,47 @@
+# 临时（PR #561）：扫描件整份说明前后用时，真文本模型 + PP-OCR，图像模型用假的。合并前删掉。
+name: tmp scan scene timing
+on:
+  push:
+    branches: [claude/scan-page-scene-1796647879]
+    paths: [verify_scan_scene/**, .github/workflows/tmp-scan-scene-timing.yml]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6.0.3
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6.2.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            constraints-release-py311.txt
+      - run: python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt
+      - name: Old code (main before this PR)
+        run: git worktree add ../old "$(git merge-base HEAD origin/main)"
+      - name: Seed model and install components
+        env:
+          RELAY_BASE_URL: ${{ secrets.RELAY_BASE_URL }}
+          RELAY_LUNA_API_KEY: ${{ secrets.RELAY_LUNA_API_KEY }}
+        run: |
+          APP="$RUNNER_TEMP/app"
+          python agent/testing/seed_test_model.py --target "$APP" --provider custom_openai \
+            --model gpt-6-luna --base-url "$RELAY_BASE_URL" --key-env RELAY_LUNA_API_KEY --concurrency 8
+          TRANSLATOR_APP_DATA_DIR="$APP" python verify_scan_scene/timing.py . "$APP" "$RUNNER_TEMP/x.json" --install
+      - name: Alternate old / new, 3 rounds
+        run: |
+          APP="$RUNNER_TEMP/app"
+          for i in 1 2 3; do
+            for side in old new; do
+              dir=$([ "$side" = old ] && echo ../old || echo .)
+              start=$(date +%s)
+              TRANSLATOR_APP_DATA_DIR="$APP" python verify_scan_scene/timing.py "$dir" "$APP" "$RUNNER_TEMP/$side-$i.json" > "$RUNNER_TEMP/$side-$i.log" 2>&1 || tail -40 "$RUNNER_TEMP/$side-$i.log"
+              echo "== $side round $i ($(( $(date +%s) - start ))s)"
+              cat "$RUNNER_TEMP/$side-$i.json" 2>/dev/null || tail -20 "$RUNNER_TEMP/$side-$i.log"
+            done
+          done

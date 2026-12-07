@@ -202,6 +202,7 @@ from core.pdf_babeldoc_pages import PdfBabelDocPagesMixin
 from core.pdf_route_pick import PdfRoutePickMixin
 from core.pdf_screenshot import PdfScreenshotPagesMixin
 from core.pdf_page_text_list import PdfPageTextListMixin
+from core.pdf_scan_scene import PdfScanSceneMixin
 from core.pdf_page_actions import PdfPageActionsMixin
 from core.pdf_task_report import (  # noqa: F401
     record_review_reasons,
@@ -1583,6 +1584,7 @@ class PdfImageTranslationRunner(
     PdfRoutePickMixin,
     PdfScreenshotPagesMixin,
     PdfPageTextListMixin,
+    PdfScanSceneMixin,
     BaseTaskRunner,
 ):
     """Background runner for PDF image-layout translation."""
@@ -1615,8 +1617,8 @@ class PdfImageTranslationRunner(
         self._page_text_hooks = page_text_hooks
         self._page_text_lock = threading.Lock()
         self._page_text_cache: dict[tuple[str, int], list[tuple[str, str]]] = {}
-        # 读字后翻译时按这一页写的说明（「自动识别场景」）：扫描件没有整份说明，图像模型就用这一页的
-        self._page_text_scenes: dict[tuple[str, int], str] = {}
+        # 扫描件没有文字层，开始时写不出整份说明：读出前几页的字后再写一份，整份共用（core/pdf_scan_scene.py）
+        self._scan_scene_gates: dict[str, Any] = {}
         self._page_text_reader_configs: list[tuple[str, Any]] | None = None
         self._page_text_readers_off: set[str] = set()
         self._page_text_component_ok: bool | None = None
@@ -3331,7 +3333,10 @@ class PdfImageTranslationRunner(
                             prepared, page_record = next(page_iter)
                         except StopIteration:
                             producer_done = True
+                            self._scan_scene_close()
                             break
+                        # 扫描件的整份说明：前面文件的页都提交完了，不足几页的按实际页数写（core/pdf_scan_scene.py）
+                        self._scan_scene_close(keep=str(prepared.record.source_path))
                         if prepared.record.status == PDF_OUTPUT_STATE_FAILED:
                             continue
                         self._file_progress.emit(
@@ -3421,6 +3426,8 @@ class PdfImageTranslationRunner(
                             # 截图：先试文字识别 + 原位替换，不成再交图像模型（core/pdf_screenshot.py）
                             generate = self._screenshot_or_generate
                             extra["screenshot_name"] = prepared.record.name
+                        else:
+                            self._scan_scene_gate_for_submit(prepared.record.source_path, concurrency)
                         future = executor.submit(
                             carry_meter(generate),
                             page_record,
@@ -4510,7 +4517,7 @@ class PdfImageTranslationRunner(
             hooks = self._inplace_hooks or self._page_text_hooks
             if getattr(hooks, "profile", None) is not None:
                 # 扫描件现在每页先读字（core/pdf_page_text_list.py、原位替换的文字识别），读出字后按那一页写说明
-                message = "这份 PDF 没有文字层（扫描件或文字已转成线条），每页读出字后按那一页写说明"
+                message = "这份 PDF 没有文字层（扫描件或文字已转成线条），读出前几页的字后再写文档说明"
             else:
                 message = "这份 PDF 没有可读的文字层（扫描件或文字已转成线条），不生成文档说明"
             self._log("INFO", f"[{path.name}] 自动识别场景：{message}")
