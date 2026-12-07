@@ -629,6 +629,23 @@ class WordRouteTaskTests(unittest.TestCase):
         self.assertEqual(final.file_results[0]["status"], "needs_review")
         self.assertEqual(final.file_results[0]["output_format"], "pdf")
 
+    def test_word_items_already_handled_do_not_need_review(self):
+        # 报价单（12-07）：Word 报告「已自动处理 3、需人工复核 0」，以前也算待复核
+        from core.pdf_word_route import WordRouteResult
+        from core.task_runner import DoneMsg
+
+        def fake(_runner, _pdf, _work, final_path, _settings, **_kwargs):
+            final_path.parent.mkdir(parents=True, exist_ok=True)
+            final_path.write_bytes(b"docx")
+            return WordRouteResult(ok=True, output_path=str(final_path),
+                                   issues=[{"problem": "amount", "severity": "resolved"},
+                                           {"problem": "note", "severity": "info"}])
+
+        runner, final, _client = self._run_task(fake)
+        self.assertIsInstance(final, DoneMsg)
+        self.assertEqual(runner._prepared_files[0].record.word_issue_count, 0)
+        self.assertEqual(final.file_results[0]["status"], "completed")
+
     def test_a3_text_pages_go_to_word(self):
         # 先看内容再看尺寸：A3 放得进 Word，文字页照常转 Word，不再按大幅面送去原位替换。
         from core.pdf_routes import DocumentKind, PageKind

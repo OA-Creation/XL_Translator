@@ -285,7 +285,7 @@ class PdfWordSegmentsMixin:
                     # 只退没通过的页，其余连续的页各自拼入（不用重新翻译）。
                     record.word_segments.remove(entry)
                     # 待复核的条目按原文落在哪一页分开算：没用上的页的条目不算，找不到页的算在第一块拼入的上面
-                    issue_pages = _issue_pages(seg_pdf, list(result.issues))
+                    issue_pages = _issue_pages(seg_pdf, _review_issues(result.issues))
                     unplaced = sum(1 for number in issue_pages if number is None)
                     ends = [*starts[1:], output_pages]
                     for low, high, message in _split_by_problems(len(seg), problems):
@@ -323,8 +323,8 @@ class PdfWordSegmentsMixin:
                               f"{output_pages} 页，版面已经出错。{self._word_fallback_phrase()}")
                     continue
                 entry.update(docx_path=result.output_path, pdf_path=str(translated_pdf),
-                             issue_count=len(result.issues), engine=engine)
-                record.word_issue_count += len(result.issues)
+                             issue_count=len(_review_issues(result.issues)), engine=engine)
+                record.word_issue_count += len(_review_issues(result.issues))
                 mark("done", note=f"{label}的文字可以提取，重新排版后拼入")
                 finished_pages += len(seg)
                 segment_progress(1, 1)
@@ -469,6 +469,14 @@ def _extract_pdf_pages(source: Path, target: Path, first: int, last: int) -> Non
     finally:
         part.close()
         src.close()
+
+
+def _review_issues(issues: list[dict] | None) -> list[dict]:
+    """Word 质量报告里真要人复核的条目：「已自动处理」（resolved）和「提示」（info）不算。
+
+    报价单（12-07）第 2 页总额表三个金额格没过自动检查、复查后采用，Word 报告记成「已自动处理 3、需人工复核 0」，
+    以前也计进待复核，整份标了需复核。"""
+    return [issue for issue in issues or [] if str(issue.get("severity") or "") not in {"resolved", "info"}]
 
 
 def _issue_pages(seg_pdf: Path, issues: list[dict]) -> list[int | None]:
