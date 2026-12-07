@@ -23,11 +23,12 @@ report = {}
 for name, sep in SEP.items():
     seen = []
 
-    def translate(kind, text, sep=sep, seen=seen):
+    def translate(kind, text, sep=sep, seen=seen, name=name):
         if kind != "plain":
             return text
         if "supertaqa" in text:
-            ans = text.replace("MOELYi5-G7Y www.ademe.fr www.supertaqa.ma", f"MOELYi5-G7Y{sep}www.ademe.fr{sep}www.supertaqa.ma")
+            urls = "MOELYi5-G7Y www.ademe.fr www.supertaqa.ma" + (" www.environnement.gov.ma www.amee.ma www.mem.gov.ma" * 2 if name.endswith("_long") else "")
+            ans = text.replace("MOELYi5-G7Y www.ademe.fr www.supertaqa.ma", urls.replace(" ", sep))
             ans = ans.replace("ADEME - Agence de l’Environnement et de la Maîtrise de l’Énergie (France) :", "法国环境与能源管理署（ADEME）：")
             seen.append(ans)
             return ans
@@ -42,7 +43,7 @@ for name, sep in SEP.items():
         page = doc[0]
         item["spans"] = [s["text"] for blk in page.get_text("dict")["blocks"] for ln in blk.get("lines", [])
                          for s in ln["spans"] if "www" in s["text"] or "MOEL" in s["text"]]
-        page.get_pixmap(dpi=110, clip=pymupdf.Rect(40, 570, 420, 720)).save(OUT / f"probe_{name}.png")
+        page.get_pixmap(dpi=110, clip=pymupdf.Rect(40, 570, 600, 760)).save(OUT / f"probe_{name}.png")
     report[name] = item
     print(name, json.dumps(item, ensure_ascii=False)[:600], flush=True)
 (OUT / "probe.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
