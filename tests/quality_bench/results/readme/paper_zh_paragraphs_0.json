@@ -1,0 +1,362 @@
+[
+ {
+  "id": "p0",
+  "source": "The elastic modulus develops with the equivalent age {v1}ac- cording to",
+  "translation": "弹性模量随等效龄期{v1}发展，依据",
+  "status": "translated"
+ },
+ {
+  "id": "p1",
+  "source": "where {v1}is the apparent activation energy, {v2}8.314 J/(mol{v5}K) and {v6}K.",
+  "translation": "其中{v1}为表观活化能，{v2}8.314 J/(mol{v5}K) 和{v6}K。",
+  "status": "translated"
+ },
+ {
+  "id": "p2",
+  "source": "Early-Age Thermal CrackingRisk in Mass Concrete Foundations: A Semi-Analytical Model with Creep Relaxation",
+  "translation": "大体积混凝土基础早龄期热裂缝风险：带徐变松弛的半解析模型",
+  "status": "translated"
+ },
+ {
+  "id": "p3",
+  "source": "Sample Author{v1}Example Coauthor{v2}1",
+  "translation": "示例作者{v1}示例合著者{v2}1",
+  "status": "translated"
+ },
+ {
+  "id": "p4",
+  "source": "Department ofCivil Engineering, Example University{v1}Institute of Structural Materials, Sample Laboratory",
+  "translation": "土木工程系，Example University{v1}结构材料研究所，Sample Laboratory",
+  "status": "translated"
+ },
+ {
+  "id": "p5",
+  "source": "Abstract",
+  "translation": "摘要",
+  "status": "translated"
+ },
+ {
+  "id": "p6",
+  "source": "Thick concrete foundations develop large temperature gradi- ents during the first weeks after casting, because the heat re- leased by cement hydration cannot escape from the core as fast as from the surface. This paper presents a semi-analytical model that couples one-dimensional heat conduction with an age-dependent elastic modulus and a creep relaxation factor. The temperature field is obtained from a Fourier series solu- tion, and the resulting restraint stress iscompared withthe ten- sile strength through a cracking index. Validation against field measurements from a 4.5 m raft shows that the predicted peak core temperature is within 2.{v1}C of the measured value. A parametric study indicates that the cracking index falls below the critical value of 1.0 when the placing temperature exceeds{v2}C without surface insulation.",
+  "translation": "厚重大体积混凝土基础在浇筑后的最初几周内会产生较大的温度梯度，因为水泥水化释放的热量无法像从表面散失那样快速地从核心区散出。本文提出了一种半解析模型，将一维热传导与随龄期变化的弹性模量和徐变松弛因子耦合起来。温度场由傅里叶级数解求得，并通过开裂指数将由此产生的约束应力与抗拉强度进行比较。与一座4.5 m筏板基础的现场测量结果进行验证表明，预测的核心区温度峰值与实测值相差在2.{v1}C以内。参数研究表明，在无表面保温的条件下，当入模温度超过{v2}C时，开裂指数降至1.0的临界值以下。",
+  "status": "translated"
+ },
+ {
+  "id": "p7",
+  "source": "1. A semi-analytical model combining the series solution (4) with creep relaxation predicts the core temperature of a 4.5 m raft within 2.{v1}C. 2. The cracking index (9) is most sensitive to the placing temperature and the restraint factor{v2}. 3. Surface insulation is effective only if it remains in place until the core has cooled to within {v3}C of the ambient temperature.",
+  "translation": "1. 将级数解 (4) 与徐变松弛相结合的半解析模型可将 4.5 m 筏板基础的核心区温度预测在 2.{v1}C 以内。 2. 开裂指数 (9) 对入模温度和约束系数{v2}最为敏感。 3. 只有在核心区冷却至与环境温度相差 {v3}C 以内之前持续保持表面保温层就位，表面保温才有效。",
+  "status": "translated"
+ },
+ {
+  "id": "p8",
+  "source": "References",
+  "translation": "参考文献",
+  "status": "translated"
+ },
+ {
+  "id": "p9",
+  "source": "{v1}ACI Committee 207, Guide to Mass Concrete, ACI PRC-207.1, American Concrete Institute, 2021.{v4}H. S. Carslaw and J. C. Jaeger, Conduction of Heat in Solids, 2nd ed., Oxford University Press, 1959.{v7}Z. P. Baˇzant, “Prediction of concrete creep effects using age- adjusted effective modulus method,” ACI Journal, vol. 69, pp. 212–217, 1972.",
+  "translation": "{v1}ACI Committee 207，《大体积混凝土指南》，ACI PRC-207.1，美国混凝土学会，2021。{v4}H. S. Carslaw 和 J. C. Jaeger，《固体中的热传导》，第 2 版，牛津大学出版社，1959。{v7}Z. P. Baˇzant，“使用考虑龄期调整的有效模量法预测混凝土徐变效应”，ACI 期刊，第 69 卷，第 212–217 页，1972。",
+  "status": "translated"
+ },
+ {
+  "id": "p10",
+  "source": "1 Introduction",
+  "translation": "1 引言",
+  "status": "translated"
+ },
+ {
+  "id": "p11",
+  "source": "Mass concrete is defined by ACI 207 as any volume of con- crete with dimensions large enough to require measures to cope with the generation of heat and the attendant volume change. In foundationsthicker than about1.5 m, the core tem- perature may rise by 30–{v1}C above the placing temperature, while the surface remains close to the ambient temperature. The resulting gradient produces tensile stresses at the surface during heating and in the core during cooling.",
+  "translation": "ACI 207 将大体积混凝土定义为：任何尺寸足够大、需要采取措施应对热量产生及伴随体积变化的混凝土体。在厚度超过约1.5 m的基础中，内部核心区温度可能比入模温度升高30–{v1}C，而表面温度仍接近环境温度。由此产生的温度梯度会在升温期间使表面产生拉应力，并在降温期间使核心区产生拉应力。",
+  "status": "translated"
+ },
+ {
+  "id": "p12",
+  "source": "Numerical models based on the finite element method are widely used to assess this risk, but they require detailed input that is rarely available at the design stage. A closed-form es- timate that captures the main mechanisms is therefore useful for early decisions on mix design, lift thickness and curing.",
+  "translation": "基于有限元法的数值模型被广泛用于评估这一风险，但这类模型需要详细的输入数据，而这些数据在设计阶段通常难以获得。因此，能够捕捉主要机制的闭式估算方法对于早期确定配合比设计、浇筑层厚度和养护措施很有用。",
+  "status": "translated"
+ },
+ {
+  "id": "p13",
+  "source": "2 Thermal Model",
+  "translation": "2 热模型",
+  "status": "translated"
+ },
+ {
+  "id": "p14",
+  "source": "2.1 Governing equation",
+  "translation": "2.1 控制方程",
+  "status": "translated"
+ },
+ {
+  "id": "p15",
+  "source": "Neglecting lateral heat flow, the temperature {v1}({v2},{v5}) across a slab of thickness{v6}satisfies",
+  "translation": "忽略横向热流，厚度为{v6}的板中温度{v1}({v2}，{v5})满足",
+  "status": "translated"
+ },
+ {
+  "id": "p16",
+  "source": "{v1}so that {v2}({v3}) {v4}d{v5}d{v6}. The parameters {v7},{v8}and {v9}are fitted to semi-adiabatic calorimeter tests.",
+  "translation": "{v1}使得 {v2}({v3}) {v4}d{v5}d{v6}。参数 {v7}、{v8} 和 {v9} 根据半绝热量热试验进行拟合。",
+  "status": "translated"
+ },
+ {
+  "id": "p17",
+  "source": "2.2 Boundary conditions",
+  "translation": "2.2 边界条件",
+  "status": "translated"
+ },
+ {
+  "id": "p18",
+  "source": "At the top surface, heat is lost by convection to the air through an insulation layer of equivalent coefficient{v1}:",
+  "translation": "在顶面，热量通过等效传热系数为{v1}的保温层以对流方式散失到空气中：",
+  "status": "translated"
+ },
+ {
+  "id": "p19",
+  "source": "The bottom surface rests on soil and is treated as adiabatic,{v1}at {v2}.",
+  "translation": "底面置于土体上，并视为绝热，{v1}在 {v2}处。",
+  "status": "translated"
+ },
+ {
+  "id": "p20",
+  "source": "2.3 Series solution",
+  "translation": "2.3 级数解",
+  "status": "translated"
+ },
+ {
+  "id": "p21",
+  "source": "With the Biot number Bi {v1}, the eigenvalues {v2}sat- isfy {v3}tan{v4}Bi. The solution of (1)–(3) for a constant ambient temperature is",
+  "translation": "当毕奥数 Bi {v1}时，特征值 {v2}满足 {v3}tan{v4}Bi。对于恒定环境温度，方程 (1)–(3) 的解为",
+  "status": "translated"
+ },
+ {
+  "id": "p22",
+  "source": "Figure 1: Predicted core temperature for three slab thicknesses{v1}with a placing temperature of {v2}C.",
+  "translation": "图 1：入模温度为 {v2}C 时三种板厚度{v1}下的预测核心区温度。",
+  "status": "translated"
+ },
+ {
+  "id": "p23",
+  "source": "3.2 Restraint stress",
+  "translation": "3.2 约束应力",
+  "status": "translated"
+ },
+ {
+  "id": "p24",
+  "source": "The incremental stress at depth{v1}is",
+  "translation": "深度{v1}处的增量应力为",
+  "status": "translated"
+ },
+ {
+  "id": "p25",
+  "source": "where {v1}is the coefficient of thermal expansion, {v2}the Pois- son’s ratio, {v3}the mean temperature change over the section and {v4}the external restraint factor. Creep is intro- duced through the relaxation coefficient{v5}:",
+  "translation": "其中，{v1}为热膨胀系数，{v2}为泊松比，{v3}为截面上的平均温度变化，{v4}为外部约束系数。通过松弛系数{v5}引入徐变：",
+  "status": "translated"
+ },
+ {
+  "id": "p26",
+  "source": "3.3 Cracking index",
+  "translation": "3.3 开裂指数",
+  "status": "translated"
+ },
+ {
+  "id": "p27",
+  "source": "The risk of cracking is expressed by the ratio of the splitting tensile strength{v1}to the maximum tensile stress:",
+  "translation": "开裂风险表示为劈裂抗拉强度{v1}与最大拉应力之比：",
+  "status": "translated"
+ },
+ {
+  "id": "p28",
+  "source": "The measured peak core temperature was 71.{v1}C at an age of 3.2days, while the modelpredicted 73.{v2}C at3.0 days. The maximum surface-to-core difference reached {v3}C, which ex- ceeds the common limit of{v4}C. Fig. 1 shows that thicker slabs reach their peak later and cool much more slowly.",
+  "translation": "实测核心区温度峰值为71.{v1}C，龄期为3.2天，而模型预测在3.0天时为73.{v2}C。表面与核心区之间的最大温差达到{v3}C，超过{v4}C的通常限值。图 1显示，较厚的板达到峰值的时间更晚，降温速度也慢得多。",
+  "status": "translated"
+ },
+ {
+  "id": "p29",
+  "source": "The minimum cracking index decreases almost linearly with the placing temperature {v1}. For the validation case, a least- squares fit gives",
+  "translation": "最小开裂指数随入模温度{v1}几乎呈线性下降。对于验证案例，最小二乘拟合得到",
+  "status": "translated"
+ },
+ {
+  "id": "p30",
+  "source": "Cracking is considered likely when{v1}, and a target of{v2}is recommended for water-retaining structures.",
+  "translation": "当{v1}时，认为可能发生开裂；对于蓄水结构，建议目标值为{v2}。",
+  "status": "translated"
+ },
+ {
+  "id": "p31",
+  "source": "4 Validation",
+  "translation": "4 验证",
+  "status": "translated"
+ },
+ {
+  "id": "p32",
+  "source": "The model was applied to a 4.5 m thick raft cast in a single lift with a C35/45 concrete. Table 1 lists the input parame- ters. Thermocoupleswere placedat thecore, atmid-depth and 50 mm below the top surface.",
+  "translation": "该模型应用于一块厚4.5 m的筏板基础，该基础采用单层浇筑，混凝土强度等级为C35/45。表 1列出了输入参数。热电偶布置在核心区、中部深度处以及顶面以下50 mm处。",
+  "status": "translated"
+ },
+ {
+  "id": "p33",
+  "source": "Table 1: Input parameters for the validation case.",
+  "translation": "表 1：验证案例的输入参数。",
+  "status": "translated"
+ },
+ {
+  "id": "p34",
+  "source": "Parameter",
+  "translation": "参数",
+  "status": "translated"
+ },
+ {
+  "id": "p35",
+  "source": "Symbol",
+  "translation": "符号",
+  "status": "translated"
+ },
+ {
+  "id": "p36",
+  "source": "Thermal expansion",
+  "translation": "热膨胀",
+  "status": "translated"
+ },
+ {
+  "id": "p37",
+  "source": "{v1}/K",
+  "translation": "{v1}/K",
+  "status": "translated"
+ },
+ {
+  "id": "p38",
+  "source": "Restraint factor",
+  "translation": "约束系数",
+  "status": "translated"
+ },
+ {
+  "id": "p39",
+  "source": "5 Parametric Study",
+  "translation": "5 参数化研究",
+  "status": "translated"
+ },
+ {
+  "id": "p40",
+  "source": "so that {v1}reaches 1.0 at{v2}C. Adding 50 mm of min- eral wool ({v3}W/(m{v4}K)) raises the minimum index by 0.35 for all placing temperatures.",
+  "translation": "使得{v1}在{v2}C时达到1.0。添加50 mm的矿棉（{v3}W/(m{v4}K)）可使所有入模温度下的最小指标提高0.35。",
+  "status": "translated"
+ },
+ {
+  "id": "p41",
+  "source": "6 Conclusions",
+  "translation": "6 结论",
+  "status": "translated"
+ },
+ {
+  "id": "p42",
+  "source": "where {v1}is the density, {v2}the specific heat, {v3}the thermal con-{v4}ductivity and{v5}the rate of heat generation per unit volume.",
+  "translation": "其中，{v1}为密度，{v2}为比热容，{v3}为导热{v4}系数，{v5}为单位体积发热速率。",
+  "status": "translated"
+ },
+ {
+  "id": "p43",
+  "source": "The heat of hydration is described by the adiabatic temper- ature rise",
+  "translation": "水化热采用绝热温升描述",
+  "status": "translated"
+ },
+ {
+  "id": "p44",
+  "source": "where {v1}({v2}) is the thermal diffusivity and",
+  "translation": "其中，{v1}({v2})为热扩散率，且",
+  "status": "translated"
+ },
+ {
+  "id": "p45",
+  "source": "In practice, five terms give an error below 0.5% for Bi {v1}.",
+  "translation": "实际上，当Bi {v1}时，取五项即可使误差低于0.5%。",
+  "status": "translated"
+ },
+ {
+  "id": "p46",
+  "source": "3 Stress Model",
+  "translation": "3 应力模型",
+  "status": "translated"
+ },
+ {
+  "id": "p47",
+  "source": "3.1 Age-dependent stiffness",
+  "translation": "3.1 与龄期相关的刚度",
+  "status": "translated"
+ },
+ {
+  "id": "p48",
+  "source": "21.5 h",
+  "translation": "21.5 h",
+  "status": "translated"
+ },
+ {
+  "id": "p49",
+  "source": "Shape parameter",
+  "translation": "形状参数",
+  "status": "translated"
+ },
+ {
+  "id": "p50",
+  "source": "Thermal conductivity",
+  "translation": "导热系数",
+  "status": "translated"
+ },
+ {
+  "id": "p51",
+  "source": "2.6 W/(m{v1}K)",
+  "translation": "2.6 W/(m{v1}K)",
+  "status": "translated"
+ },
+ {
+  "id": "p52",
+  "source": "Equivalent film coefficient",
+  "translation": "等效膜系数",
+  "status": "translated"
+ },
+ {
+  "id": "p53",
+  "source": "3.8 W/(m{v1}K)",
+  "translation": "3.8 W/(m{v1}K)",
+  "status": "translated"
+ },
+ {
+  "id": "p54",
+  "source": "Value",
+  "translation": "数值",
+  "status": "translated"
+ },
+ {
+  "id": "p55",
+  "source": "Cement content",
+  "translation": "水泥用量",
+  "status": "translated"
+ },
+ {
+  "id": "p56",
+  "source": "380 kg/m{v1}",
+  "translation": "380 kg/m{v1}",
+  "status": "translated"
+ },
+ {
+  "id": "p57",
+  "source": "Ultimate adiabatic rise",
+  "translation": "最终绝热温升",
+  "status": "translated"
+ },
+ {
+  "id": "p58",
+  "source": "46.{v1}C",
+  "translation": "46.{v1}C",
+  "status": "locked"
+ },
+ {
+  "id": "p59",
+  "source": "Time parameter",
+  "translation": "时间参数",
+  "status": "translated"
+ }
+]
