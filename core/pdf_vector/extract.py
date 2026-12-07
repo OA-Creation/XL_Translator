@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import itertools
 import math
 import os
 import re
@@ -162,10 +163,19 @@ def _join_spread_lines(pieces, drawings):
         box = _union([b for _c, b, _s in inked])
         return box, _body_size(inked), inked[0][2].get("color")
 
+    from core.internal_switches import PDF_INPLACE_SPREAD_JOIN, is_enabled
+
     info = {i: ext(p) for i, (p, rot, _vx, _vy) in enumerate(pieces) if rot == 0}
     ends = Counter((round(e[0].x0), round(e[0].x1)) for e in info.values())
+    exact = [(e[0].x0, e[0].x1) for e in info.values()]
+    exact_ends = is_enabled(PDF_INPLACE_SPREAD_JOIN)
 
-    def column(x0, x1) -> bool:
+    def column(x0, x1, size) -> bool:
+        if exact_ends:
+            # 比实际位置，不先取整：两端对齐的幻灯片段落（rtcm-bee 第 2 页）右边 459.9 和 460.6、459.8 只差
+            # 不到 1 磅，取整成 460、461 后差了 1.1，以前这一行被判成没排满、一个词一个词分开翻
+            tol = max(1.0, 0.1 * size)
+            return sum(1 for a, b in exact if abs(a - x0) <= tol and abs(b - x1) <= tol) >= 2
         return sum(n for (a, b), n in ends.items() if abs(a - x0) <= 1 and abs(b - x1) <= 1) >= 2
 
     order = sorted(info, key=lambda i: info[i][0].x0)
@@ -193,7 +203,7 @@ def _join_spread_lines(pieces, drawings):
         if max(gaps) > 2.0 * min(gaps) or not is_prose(text):
             continue
         x0, x1 = boxes[0].x0, boxes[-1].x1
-        if not column(x0, x1):
+        if not column(x0, x1, info[chain[0]][1]):
             continue
         merged: list = []
         for i in chain:
@@ -202,11 +212,78 @@ def _join_spread_lines(pieces, drawings):
             merged.extend(pieces[i][0])
         joined[chain[0]] = merged
         dropped.update(chain[1:])
+    if exact_ends:
+        _join_loose_words(pieces, info, chains, joined, dropped, drawings)
     out = []
     for i, (piece, rot, vx, vy) in enumerate(pieces):
         if i not in dropped:
             out.append((joined.get(i, piece), rot, vx, vy))
     return out
+
+
+#: 窄栏两端对齐时词距能拉到几个字宽（rtcm-bee 第 4 页「dans    de    nouvelles」词距 3.5 个字高）
+_LOOSE_GAP_EM = 4.0
+
+
+def _join_loose_words(pieces, info, chains, joined, dropped, drawings) -> None:
+    """开关 ``pdf_inplace_spread_join``：上面那一遍没接上的、一个词一截的字再接一遍。
+
+    窄栏里两端对齐，词距拉到一个字高的三四倍（rtcm-bee 第 4 页「dans de nouvelles」），或者一行只有两个词
+    （「Opportunités d’investissement」）；这一栏别的行也是一个词一截，以前找不到两头对齐的整行，一栏全拆开翻。
+    只接单个词（中间没空格的截）：排好的整行不会被拉去接隔壁栏的词。一行的词距要一样（最大不超过最小的两倍），
+    两头和这一栏另外至少两行（整行或这样接起来的行）对齐。两个词的行词距不超过 1.5 个字高、两截都是字母词，
+    表格里「名称 数值」那样的两格不接。"""
+    def word(i) -> bool:
+        return i not in dropped and i not in joined and " " not in "".join(c for c, _b, _s in pieces[i][0]).strip()
+
+    order = sorted((i for i in info if word(i)), key=lambda i: info[i][0].x0)
+    loose: list[list[int]] = []
+    for i in order:
+        box, size, colour = info[i]
+        for chain in loose:
+            pbox, psize, pcolour = info[chain[-1]]
+            gap = box.x0 - pbox.x1
+            first = info[chain[1]][0].x0 - info[chain[0]][0].x1 if len(chain) > 1 else gap
+            if (abs(size - psize) <= 0.2 and colour == pcolour and 0 < gap <= _LOOSE_GAP_EM * size
+                    and 0.5 * first <= gap <= 2.0 * first
+                    and abs((box.y0 + box.y1) / 2 - (pbox.y0 + pbox.y1) / 2) <= 0.35 * size
+                    and not _graphic_between(pbox, box, drawings, pbox | box)):
+                chain.append(i)
+                break
+        else:
+            loose.append([i])
+
+    def text_of(i) -> str:
+        return "".join(c for c, _b, _s in pieces[i][0]).strip()
+
+    def fits(chain) -> bool:
+        boxes = [info[i][0] for i in chain]
+        gaps = [b.x0 - a.x1 for a, b in itertools.pairwise(boxes)]
+        if max(gaps) > 2.0 * min(gaps) or not is_prose(" ".join(text_of(i) for i in chain)):
+            return False
+        if len(chain) == 2:
+            size = info[chain[0]][1]
+            return max(gaps) <= 1.5 * size and all(is_prose(text_of(i)) and not text_of(i)[-1:].isdigit()
+                                                    for i in chain)
+        return True
+
+    candidates = [chain for chain in loose if len(chain) >= 2 and fits(chain)]
+    # 一栏的两头：单独一截的整行、上一遍接好的行、这一遍能接的行
+    spans = [(info[i][0].x0, info[i][0].x1) for i in info if i not in dropped and i not in joined]
+    spans += [(info[c[0]][0].x0, info[c[-1]][0].x1) for c in chains if c[0] in joined]
+    spans += [(info[c[0]][0].x0, info[c[-1]][0].x1) for c in candidates]
+    for chain in candidates:
+        x0, x1 = info[chain[0]][0].x0, info[chain[-1]][0].x1
+        tol = max(1.0, 0.1 * info[chain[0]][1])
+        if sum(1 for a, b in spans if abs(a - x0) <= tol and abs(b - x1) <= tol) < 3:  # 自己也在 spans 里
+            continue
+        merged: list = []
+        for i in chain:
+            if merged:
+                merged.append((" ", fitz.Rect(merged[-1][1]), merged[-1][2]))
+            merged.extend(pieces[i][0])
+        joined[chain[0]] = merged
+        dropped.update(chain[1:])
 
 
 def native_rows(page: fitz.Page, dpi: float) -> list[dict]:

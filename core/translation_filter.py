@@ -690,8 +690,22 @@ _URLISH_RE = re.compile(r"\S+@\S+|\b(?:https?://|www\.)\S+")
 _ASIDE_RE = re.compile(r"[(（][^()（）]*[)）]|[“\"«「『][^“”\"«»「」『』]*[”\"»」』]")
 # 连着写的一串外文（词之间只有空格、连字符、撇号）
 _LATIN_RUN_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*(?:[ \u00a0]+[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*)*")
+_CAPS_RUN_RE = re.compile(r"[A-ZÀ-ÖØ-Þ]{2,}")
 #: 带大写词的一串外文（机构名「Régie des eaux」）里，小写词典词至少这么多个才算照抄了一句
 _NAMED_RUN_MIN = 4
+
+
+def _all_caps_sentence(run: str, source_words: set[str]) -> bool:
+    """一串全大写的外文像整句照抄：原文里也有的法文、英文词典词至少 ``_NAMED_RUN_MIN`` 个，且至少一个是虚词。"""
+    from core.pdf_leftover_words import FUNCTION_WORDS
+    from core.pdf_vector.classify import in_lexicon
+
+    words = run.split()
+    if not words or any(not word.isupper() for word in words):
+        return False
+    known = [word for word in words if word.casefold() in source_words
+             and (in_lexicon(word, "fr") or in_lexicon(word, "en"))]
+    return len(known) >= _NAMED_RUN_MIN and any(word.casefold() in FUNCTION_WORDS for word in known)
 
 
 def _untranslated_source_words(original: str, translated: str) -> list[str]:
@@ -699,14 +713,15 @@ def _untranslated_source_words(original: str, translated: str) -> list[str]:
 
     只看原文没有中文的（原文本来就中英混写时，英文术语照抄是对的）。不算：大写开头的词、贴着数字或在网址邮箱里的、
     括号引号里的（模型特意留的原文注释）；一串外文里有大写词的是名字（「Régie des eaux」），除非里面小写词典词
-    有 4 个以上（「Deux cent quatre mille dirham」那样整句没翻）。第 4 批批测（12-07）以前把机构名里的 des、eaux
+    有 4 个以上（「Deux cent quatre mille dirham」那样整句没翻）；全大写的一串里原文词典词 4 个以上、带虚词的
+    也算（「UNE GRANDE PARTIE DE SE COURS」）。第 4 批批测（12-07）以前把机构名里的 des、eaux
     也判成照抄，逼模型改。内部开关 ``untranslated_source_words`` 关着时不查。"""
     from core.internal_switches import UNTRANSLATED_SOURCE_WORDS, is_enabled
 
     if not is_enabled(UNTRANSLATED_SOURCE_WORDS) or _contains_chinese(original):
         return []
     tran = _ASIDE_RE.sub(" ", _URLISH_RE.sub(" ", translated))
-    if not _LOWER_WORD_RE.search(tran):
+    if not _LOWER_WORD_RE.search(tran) and not _CAPS_RUN_RE.search(tran):
         return []
     from core.pdf_vector.classify import in_lexicon
 
@@ -716,6 +731,10 @@ def _untranslated_source_words(original: str, translated: str) -> list[str]:
         words = [word for word in _LOWER_WORD_RE.findall(run)
                  if word.casefold() in source_words and (in_lexicon(word, "fr") or in_lexicon(word, "en"))]
         named = any(word[:1].isupper() for word in run.split())
+        if not words and _all_caps_sentence(run, source_words):
+            # 全大写的一串（幻灯片大写段落「UNE GRANDE PARTIE DE SE COURS」照抄，rtcm-bee 12-07）：
+            # 里面词典词至少 _NAMED_RUN_MIN 个、且原文里也有，才算没翻；ADEME、FFEM 这类缩写不算
+            words = [word for word in run.split() if word.casefold() in source_words]
         if not words or (named and len(words) < _NAMED_RUN_MIN):
             continue
         left.extend(word for word in words if word not in left)

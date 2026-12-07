@@ -281,7 +281,9 @@ def check_pages(source_pdf: Path, output_pdf: Path, pages: list[int], *, target_
     这几块里的字不算。"""
     from core import pdf_babeldoc_geometry as geometry
     from core import pdf_layout_loss as loss
+    from core.internal_switches import UNTRANSLATED_SOURCE_WORDS, is_enabled
     from core.pdf_component import require_fitz
+    from core.pdf_leftover_words import LEFTOVER_MIN, leftover_function_words
 
     fitz = require_fitz()
     cjk_target = str(target_lang or "").lower().split("-", 1)[0] in _CJK_TARGETS
@@ -349,6 +351,12 @@ def check_pages(source_pdf: Path, output_pdf: Path, pages: list[int], *, target_
             kept, total, sample = _untranslated(source_lines[number], out_text)
             if kept >= _UNTRANSLATED_LINES or (kept and kept >= _UNTRANSLATED_SHARE * total):
                 verdict.add(REASON_UNTRANSLATED, f"{kept}/{total} source lines kept, e.g. {sample!r}")
+            if cjk_target and is_enabled(UNTRANSLATED_SOURCE_WORDS):
+                # 一个词一条翻的行：虚词原样夹在译文里（「UNE 大 部分 DE SE 课程 EST 插座」，rtcm-bee 12-07）
+                leftover = leftover_function_words(src_text, output_page.get_text("words"))
+                if len(leftover) >= LEFTOVER_MIN:
+                    verdict.add(REASON_UNTRANSLATED, f"{len(leftover)} source words left between translated words, "
+                                                     f"e.g. {leftover[:6]}")
             foreign = geometry.foreign_script(src_text, out_text, target_lang)
             if foreign:
                 verdict.add(REASON_SCRIPT, f"foreign letters {foreign}")
