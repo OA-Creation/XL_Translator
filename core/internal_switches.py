@@ -186,6 +186,10 @@ PDF_INPLACE_QUESTION_HEADING = "pdf_inplace_question_heading"
 # （core.babeldoc_component.keep_url_gaps）。以前分几行的网址并成一段后，排版时空格被丢掉，三个网址连成一串
 # （RTCM 翻译示例封面 12-07）。不改译文文字，只改排版；默认关，等批测。
 PDF_REFLOW_URL_GAPS = "pdf_reflow_url_gaps"
+# PDF 原位替换：两端对齐、PDF 里一个词一截存的行接回整行时，比这一行两头和别的整行对不对齐用实际位置（差 1 磅、
+# 大字差一成字号以内算齐），不先取整（core.pdf_vector.extract._join_spread_lines）。以前取整后差了一点，rtcm-bee
+# 第 2 页大写段落第一行被拆成一个词一截分开翻（「UNE 大 部分 DE SE 课程 EST 插座」，12-07）。会改译文：默认关，等批测。
+PDF_INPLACE_SPREAD_JOIN = "pdf_inplace_spread_join"
 
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
@@ -231,6 +235,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_RANGE_WORDS: False,
     PDF_INPLACE_QUESTION_HEADING: False,
     PDF_REFLOW_URL_GAPS: False,
+    PDF_INPLACE_SPREAD_JOIN: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}
