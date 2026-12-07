@@ -3,7 +3,7 @@ name: Quality bench
 # 翻译质量尺子（docs/TRANSLATION_UPGRADE_DESIGN_2026-12-02.md 第一节，工作包 0a）。
 # 只手动触发：每次真翻 21 份样本文件、再让裁判模型盲评，要花几百次请求。
 # 用 maple 的中转站密钥（Actions secrets，maple 2026-12-02 存的）：
-#   RELAY_BASE_URL、RELAY_LUNA_API_KEY（翻译 gpt-6-luna）、RELAY_TERRA_API_KEY（裁判 / 基础清洗 gpt-6.1-terra；2026-12-07 maple 要求从 sol 换成 terra，省 sol 用量）。
+#   RELAY_BASE_URL、RELAY_LUNA_API_KEY（翻译 gpt-6-luna）、RELAY_SOL_API_KEY（裁判 / 基础清洗 gpt-6.2-sol）。
 # 结果（tests/quality_bench/results/）推到分支 quality-bench-results/<run_id>（云端线程下载不了 artifact，
 # 只能拿分支），同时作为 artifact 上传；执行线程挑出要留的文件另开 PR 提交进 main。
 
@@ -36,7 +36,7 @@ on:
         description: "同时翻几份文件"
         default: "4"
       switches:
-        description: "run / e0 / stress：打开或关掉内部开关（core/internal_switches.py），空格分开，例如 ordered_batching=1；batch_tier=3 把批钉在第 3 档（E1）；temperature=0.2 指定采样温度（E5）；model=模型名 换翻译模型（默认 gpt-6-luna，用 RELAY_LUNA_API_KEY）；term_round_chars=5000 让统一用词每 5000 折算字一轮（Q3）；fuzzy_tm=1 先往每份的记忆库里放 Q8 的合成相似句；fuzzy_min=0.7 相似度阈值（Q8）"
+        description: "run / e0 / stress：打开或关掉内部开关（core/internal_switches.py），空格分开，例如 ordered_batching=1；batch_tier=3 把批钉在第 3 档（E1）；temperature=0.2 指定采样温度（E5）；judge=terra 打分和清洗改用 terra；model=模型名 换翻译模型（默认 gpt-6-luna，用 RELAY_LUNA_API_KEY）；term_round_chars=5000 让统一用词每 5000 折算字一轮（Q3）；fuzzy_tm=1 先往每份的记忆库里放 Q8 的合成相似句；fuzzy_min=0.7 相似度阈值（Q8）"
         required: false
       app_ref:
         description: "run / e0：翻译用哪个版本的程序（标签或提交，例如 v10.5.5；空 = 本分支）。尺子本身（样本、打分）总是用本分支的"
@@ -168,6 +168,11 @@ jobs:
             if [[ "$name" == "fuzzy_min" && "$value" =~ ^0\.[0-9]+$ ]]; then
               export TRANSLATOR_TM_FUZZY_MIN="$value"; echo "相似句阈值 $value（Q8）"; continue
             fi
+            if [[ "$name" == "judge" && "$value" == "terra" ]]; then
+              # 打分 / 清洗用 terra，不用 sol（maple 12-07：sol 太贵）
+              export QUALITY_BENCH_JUDGE_MODEL="gpt-6.1-terra" RELAY_SOL_API_KEY="$RELAY_TERRA_API_KEY"
+              echo "打分和清洗模型 gpt-6.1-terra"; continue
+            fi
             if [[ "$name" == "model" && "$value" =~ ^[A-Za-z0-9._:/-]+$ ]]; then
               export QUALITY_BENCH_MODEL="$value"; echo "翻译模型 $value"; continue
             fi
@@ -259,7 +264,7 @@ jobs:
         env:
           RELAY_BASE_URL: ${{ secrets.RELAY_BASE_URL }}
           RELAY_LUNA_API_KEY: ${{ secrets.RELAY_LUNA_API_KEY }}
-          RELAY_TERRA_API_KEY: ${{ secrets.RELAY_TERRA_API_KEY }}
+          RELAY_SOL_API_KEY: ${{ secrets.RELAY_SOL_API_KEY }}
           README_ONLY: ${{ inputs.docs }}
           README_ENV: ${{ inputs.switches }}
         run: python tests/quality_bench/readme_samples/run.py
