@@ -495,6 +495,9 @@ export interface LocalTask {
    *  见 fetchPdfPagesSnapshot() 与它的调用点清单。终态后不清空，保留最后一次结果供「查看对比」使用。 */
   pdfPagesSnapshot?: PdfPagesSnapshot;
   pdfPagesUnavailable?: boolean;
+  /** 任务结束后最近一次单页重新生成的结果，横幅第一句照实说（见 notePdfPageRerunSettled）。
+   *  needsReview：新结果仍没过检查（占位、审核没过、有疑点）。 */
+  lastPageRerun?: { pageNumber: number; ok: boolean; needsReview: boolean };
 }
 
 /** 结果的三种口气：全部产出、产出了但有事要说、没能产出。 */
@@ -4885,6 +4888,15 @@ function watchTask(surface: Surface): void {
   })();
 }
 
+/** 终态任务的结果被单页重新生成 / 换回上一版改过之后，重新取一次任务，横幅和文件行跟着换。 */
+export async function refreshTerminalTask(surface: Surface, taskId: string): Promise<void> {
+  try {
+    await refetchTask(surface, taskId);
+  } catch {
+    // 取不到就留着旧横幅：逐页表本身已经是新快照，下次打开任务会再取。
+  }
+}
+
 async function refetchTask(surface: Surface, taskId: string): Promise<void> {
   const local = stateOf(surface).task;
   const c = await getClient();
@@ -5201,6 +5213,19 @@ function finishTask(surface: Surface, task: TaskStatus): void {
   const outputPath = text(result.output_dir, st.sourcePath);
   st.lastOutputPath = outputPath;
   const clauses: string[] = [];
+  // 结束后单页重新生成过：先说这一页现在怎样。重新生成成功时任务结果、需复核计数已经
+  // 按新页刷新（api/task_manager.py 的 _apply_page_action_patch），下面几句跟着变；
+  // 新结果仍没过检查、或重新生成没成功（保留了上一版）就照实说，不说「已重新生成」了事。
+  const rerun = surface === "pdf" ? st.task?.lastPageRerun : undefined;
+  if (rerun) {
+    clauses.push(
+      !rerun.ok
+        ? t("第 {0} 页重新生成未成功，已保留上一版", rerun.pageNumber)
+        : rerun.needsReview
+          ? t("第 {0} 页已重新生成，仍需复核", rerun.pageNumber)
+          : t("第 {0} 页已重新生成", rerun.pageNumber),
+    );
+  }
   // 「按设定没翻的内容」要跟在生成结果后面一起说。横幅只给总数，逐文件的明细在运行卡片
   // 的文件列表上（buildFileSkipChips），完整边界在任务日志和报告里。
   const skippedOversizePages = producedFileResultTotal(result, "skipped_oversize_page_count");

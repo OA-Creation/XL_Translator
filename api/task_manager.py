@@ -1650,8 +1650,7 @@ class TranslationTaskManager:
                 patch = {}
         try:
             with task.condition:
-                if patch and isinstance(task.result, dict):
-                    task.result.update(_sanitize_task_data(patch))
+                self._apply_page_action_patch(task, patch)
             if closing_data is not None:
                 self._append_event(task, "pdf_page_restore", closing_data)
             self._persist_task(task)
@@ -1660,6 +1659,21 @@ class TranslationTaskManager:
                 task.rerun_active = False
                 task.rerun_kind = ""
                 task.condition.notify_all()
+
+    def _apply_page_action_patch(self, task: ApiTask, patch: dict[str, Any]) -> None:
+        """单页重生成 / 换回上一版成功后，把新结果连同任务状态、逐文件状态一起换上（调用方持有 task.condition）。
+
+        以前只把 patch 合进 task.result：任务状态停在结束时的 completed_with_issues，
+        逐文件进度也还是旧结果，占位页重新生成成功后横幅和任务中心仍写着「需复核」。
+        状态口径跟 DoneMsg 收尾一致：有 issues 就是 completed_with_issues，否则 done。
+        停止、出错的任务状态是另一回事，不改。
+        """
+        if not patch or not isinstance(task.result, dict):
+            return
+        task.result.update(_sanitize_task_data(patch))
+        if task.state in {"done", "completed_with_issues"}:
+            task.state = "completed_with_issues" if task.result.get("issues") else "done"
+        task.result = self._complete_file_progress(task, task.result, task.state)
 
     def _pump_page_rerun(
         self,
@@ -1700,8 +1714,7 @@ class TranslationTaskManager:
                     patch = {}
             try:
                 with task.condition:
-                    if patch and isinstance(task.result, dict):
-                        task.result.update(_sanitize_task_data(patch))
+                    self._apply_page_action_patch(task, patch)
                 self._append_event(
                     task,
                     "pdf_page_rerun",

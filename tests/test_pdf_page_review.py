@@ -619,6 +619,44 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
                 self.assertEqual(released, [True])
                 self.assertTrue((root / "page_1_translated.png").is_file())
 
+    def test_successful_rerun_refreshes_task_state_and_file_status(self) -> None:
+        """占位页重新生成成功后，任务不能还停在「完成但有问题」：状态跟新结果的 issues 走，
+        逐文件状态也换成新结果。新结果仍有问题时照实保留 completed_with_issues。"""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = self._review_runner(root)
+            manager, client, root = self._client(root, runner)
+            preflight, context = self._patches(manager)
+            with preflight, context:
+                task_id = self._start(client, root)
+                old_file = {"name": "source.pdf", "relative_path": "source.pdf",
+                            "status": "needs_review", "output": str(root / "out.pdf"),
+                            "placeholder_page_count": 1}
+                runner._messages.append(DoneMsg(
+                    output_dir=str(root), file_results=[old_file], elapsed_sec=1,
+                    tm_hit_count=0, api_call_count=3,
+                    issues=[{"file": "source.pdf", "location_label": "第 2 页",
+                             "severity": "needs_review", "status": "失败占位页"}],
+                ))
+                self._await_terminal(client, task_id)
+                task = manager._tasks[task_id]
+                self.assertEqual(task.state, "completed_with_issues")
+                lease = SimpleNamespace(release=lambda: None)
+                fresh_file = {**old_file, "status": "completed", "placeholder_page_count": 0}
+                for issues, expected in (([], "done"),
+                                         ([{"file": "source.pdf", "severity": "needs_review"}],
+                                          "completed_with_issues")):
+                    patch_body = {"issues": issues, "file_results": [fresh_file]}
+                    task.rerun_active = True
+                    task.rerun_kind = "rerun"
+                    with patch.object(runner, "result_patch", return_value=patch_body):
+                        manager._pump_page_rerun(task, runner, lease)
+                    body = client.get(f"/api/tasks/{task_id}").json()
+                    self.assertEqual(body["state"], expected)
+                    self.assertEqual(task.result["file_results"][0]["placeholder_page_count"], 0)
+                    progress = next(iter(task.file_progress.values()))
+                    self.assertEqual(progress["result"]["status"], "completed")
+
     def test_blocked_history_does_not_block_translation_and_flush_retries_evicted_summary(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
