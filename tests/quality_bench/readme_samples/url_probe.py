@@ -18,7 +18,7 @@ for mod in (p, b):
 from core.babeldoc_component import translate_pdf  # noqa: E402
 import pymupdf  # noqa: E402
 
-SEP = {"space": " ", "newline": "\n", "ideo": "　", "nbsp": " ", "two": "  ", "zh_dun": "、", "semicolon": "; "}
+SEP = {"en": "\u2002", "thin": "\u2009", "nbsp_zw": "\u00a0\u200b", "zw": "\u200b", "en_long": "\u2002", "nbsp_long": "\u00a0"}
 report = {}
 for name, sep in SEP.items():
     seen = []
