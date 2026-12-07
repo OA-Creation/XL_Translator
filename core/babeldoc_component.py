@@ -300,10 +300,13 @@ def _dumping(call: Callable[[str, str], str]) -> Callable[[str, str], str]:
         return call
 
     def wrapped(kind: str, text: str) -> str:
-        answer = call(kind, text)
-        with open(path, "a", encoding="utf-8") as dump:
-            dump.write(json.dumps({"kind": kind, "text": text, "answer": answer}, ensure_ascii=False) + "\n")
-        return answer
+        answer: str | None = None
+        try:
+            answer = call(kind, text)
+            return answer
+        finally:  # 请求失败时也记下原文（answer 为 null），查问题最要看的就是这些
+            with open(path, "a", encoding="utf-8") as dump:
+                dump.write(json.dumps({"kind": kind, "text": text, "answer": answer}, ensure_ascii=False) + "\n")
 
     return wrapped
 
