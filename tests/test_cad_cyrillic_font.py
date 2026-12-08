@@ -71,3 +71,14 @@ def test_other_targets_are_unchanged_with_the_switch_on(monkeypatch):
     assert compatible_font("zh") == ("gbenor.shx", "gbcbig.shx")
     assert compatible_font("uk") == compatible_font("el") == ("arial.ttf", "")
     assert inline_font("fr") is None and compatible_font("ar") is None
+
+
+def test_full_width_brackets_become_half_width_so_the_line_still_gets_arial(tmp_path, monkeypatch):
+    # 本机复验：带「（）～」的 11 条俄文因为全角符号留在宋体里，字距照旧大。
+    monkeypatch.setenv(SWITCH, "1")
+    drawing = _drawing(*_text("20", "水泵（备用）", x=0), *_text("21", "1号泵房", x=0, y=40))
+    translations = {"水泵（备用）": "Насос（резервный）～2", "1号泵房": "Насосная 1号"}
+    _, output, _ = _translate(tmp_path, drawing, translations, target_lang="ru", translation_font="original")
+    texts = {_field(body, 1): body for body in _entities(output, "TEXT")}
+    assert _field(texts["Насос(резервный)~2"], 7) == TRANSLATION_STYLE
+    assert _field(texts["Насосная 1号"], 7) == "Standard"
