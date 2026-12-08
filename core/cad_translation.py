@@ -74,6 +74,7 @@ from core.cad_writeback import (
     ensure_app_id,
     inline_font,
     needs_own_font,
+    ttf_safe,
     ensure_translation_style,
     needs_big_font,
     marker_records,
@@ -2639,6 +2640,8 @@ class CadTranslationPipeline:
             # 写进图纸的译文：用兼容的 SHX 字体时，弯引号、长破折号、œ 这类字体里可能没有的
             # 字符换成同义写法（报告里仍是模型给的原样）。
             written = {key: shx_safe(value) for key, value in translations.items()} if font == compatible_font("en") else translations
+            if own_font:
+                written = {key: ttf_safe(value) for key, value in written.items()}
             # 编号、单字母标签这类译前译后一样的（M1、E、AS、300×300×20）：双语时只差大小写、
             # 全半角也不再重复写一行；仅译文时一字不差的照常写回（换字体时跟着换）。两种都记
             # 「保留原文」，不算「已翻译文字」。

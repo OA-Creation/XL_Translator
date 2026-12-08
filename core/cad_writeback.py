@@ -98,6 +98,19 @@ def shx_safe(text: str) -> str:
     return text.translate(_SHX_SAFE)
 
 
+# 全角括号、波浪号、冒号这类（U+FF01–FF5E）和中文句读：译成俄文后模型常照抄原文的写法。它们算「只有大字体才有」，
+# 整条译文会因此留在原样式（宋体），俄文字母照旧按全角画。换 Arial 时改成同义的半角写法（反馈 #42 本机复验：
+# 222 条里 11 条带「（）～」没换字体）。
+_HALF_WIDTH = str.maketrans({
+    **{chr(code): chr(code - 0xFEE0) for code in range(0xFF01, 0xFF5F)},
+    "\u3000": " ", "\u3001": ", ", "\u3002": ". ",
+})
+
+
+def ttf_safe(text: str) -> str:
+    return text.translate(_HALF_WIDTH).replace("  ", " ").strip() if text != text.translate(_HALF_WIDTH) else text
+
+
 def has_cjk(text: str) -> bool:
     return bool(_CJK_RE.search(text))
 
