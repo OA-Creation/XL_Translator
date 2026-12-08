@@ -1,5 +1,25 @@
 # Translator 版本更新日志
 
+## V11.1.1
+
+批测第 3–6 批开关默认开（PDF 原位替换和段落重排一批、CAD 俄文字体），反馈 #42 修复。仍默认关、不随本版生效的开关：`tm_fuzzy_examples`。
+
+**翻得更准**
+- **PDF 文字页接统一核心**（#523，批测第 4 批 #565 默认开 `pdf_reflow_core`）；段落重排照原文选黑体/宋体、版式页先原位替换（#567，`pdf_layout_inplace_first`）。
+- **PDF 原位替换**：表格一格摞着的短行并成一条（#558、#563 `pdf_inplace_cell_stack`）；两端对齐一词一截接回整句（#570 `pdf_inplace_spread_join`）；带下划线的行不压线（#562 `pdf_inplace_underline_clear`）；单栏页排到原文右边（#571 `pdf_inplace_column_edge`）；网址连串、数字间 à、两行问句标题（#566 `pdf_reflow_url_gaps`、`pdf_inplace_range_words`、`pdf_inplace_question_heading`）。批测第 5 批 #572 默认开。
+- **照抄原文词交模型复查**（#558、#564、#570 `untranslated_source_words`，#572 默认开）。
+- **扫描件 PDF 整份说明**（#561）；PDF 几种方式打平时不选列表条目挤成一段的那份（#555）。
+- **Word 标题判定、我的规则跳过记忆库旧整句**（批测第 3 批 #554：`word_heading_sentence_rule`、`user_rules_skip_memory` 默认开）。
+
+**问题修复**
+- CAD 译成俄文等西里尔语言改用 Arial，全角括号、波浪号改半角（反馈 #42，#573、#574，`cad_cyrillic_font`）。
+- PDF 换了排版方式且新方式过检不再标需复核（#557）；单页重新生成成功后状态、横幅、页结果一起更新（#560）；运行日志显示先读字再画、单页重生成记账本（#559）。
+- 复核译文：Windows 上记录被占用时换名短暂重试（#552）。
+- 应用一直开着时每 6 小时重查一次更新（#556）。
+
+**开发和验证**
+- 仓库搬进组织 OA-Creation，开合并队列和汇总检查「CI passed」（#549、#550、#551、#553）；质量尺子裁判换 terra（#568）。
+
 ## V11.1.0
 
 PDF 整页图像翻译先读字翻好再画、「我的规则」、复核译文和按要求重译；批测第 2 批五个开关默认开。仍默认关、不随本版生效的开关：`word_heading_sentence_rule`、`pdf_reflow_core`、`user_rules_skip_memory`、`tm_fuzzy_examples`。

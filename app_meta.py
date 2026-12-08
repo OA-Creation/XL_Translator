@@ -1,7 +1,7 @@
 """Centralized app metadata and version helpers."""
 
 APP_NAME = "Translator"
-APP_VERSION = "11.1.0"
+APP_VERSION = "11.1.1"
 APP_VERSION_LABEL = f"V{APP_VERSION}"
 
 APP_SAFE_NAME = "_".join(APP_NAME.split())
