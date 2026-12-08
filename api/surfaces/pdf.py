@@ -64,6 +64,8 @@ class PdfSurface(Surface):
     display_label = {"zh": "PDF 与图片", "en": "PDF & images", "fr": "PDF et images"}
     file_noun = {"zh": "PDF / 图片文件", "en": "PDF / image files", "fr": "fichiers PDF / images"}
     icon = "pdf"
+    # 点开始时 task_manager 把勾选的文件传进 scan，只读这几个文件。
+    scan_honours_selection = True
     # 图片要在页面上勾选「包含图片」才扫描。
     file_extensions = suffixes((*SUPPORTED_PDF_SUFFIXES, *SUPPORTED_IMAGE_SUFFIXES))
     output_translation_only = True
@@ -91,8 +93,11 @@ class PdfSurface(Surface):
         return {"include_images": bool(settings.pdf.include_images)}
 
     def scan(self, root: Path, options: TaskOptions, *, selected_paths=None) -> list[Any]:
-        from core.pdf_image_translation import scan_pdf_path  # 用到时再加载（工作包 1.9）
+        from core.pdf_image_translation import scan_pdf_path, scan_pdf_selected  # 用到时再加载（工作包 1.9）
 
+        if selected_paths and root.is_dir():
+            # 点开始时只读勾选的文件，不再把整个来源文件夹重读一遍。
+            return scan_pdf_selected(root, selected_paths, include_images=options.include_images)
         return scan_pdf_path(root, include_images=options.include_images)
 
     # PDF 读取只读页数和每页尺寸，不解析内容（1000 页约 1.7 秒），不设 scan_budget。

@@ -394,6 +394,32 @@ def scan_pdf_path(path: str | Path, *, include_images: bool = False) -> list[Pdf
     return scan_pdf_sources(path, include_images=include_images).items
 
 
+def scan_pdf_selected(
+    root: str | Path, selected_paths: Iterable[str | Path], *, include_images: bool = False
+) -> list[PdfFileItem]:
+    """Read only the files the user ticked, for starting a task.
+
+    点开始时只核对勾选的文件。以前把来源文件夹整个重读一遍（还读两遍：开始前检查一遍、
+    真正开始一遍），来源是「下载」这种上千个 PDF 的文件夹时，界面停在「正在启动」两三分钟。
+    """
+    base = Path(root).expanduser()
+    if not base.is_dir():
+        base = base.parent
+    result = PdfScanResult(root=base, include_images=bool(include_images))
+    for raw in sorted({str(Path(p).expanduser()) for p in selected_paths}):
+        candidate = Path(raw)
+        if not candidate.is_file():
+            continue
+        relative = _relative_scan_path(candidate, base)
+        if _should_skip_scanned_input(Path(relative)) or is_translation_output(candidate):
+            continue
+        suffix = candidate.suffix.lower()
+        if suffix in SUPPORTED_PDF_SUFFIXES or (include_images and suffix in SUPPORTED_IMAGE_SUFFIXES):
+            _scan_one_pdf_source(candidate, base, result)
+    result.items.sort(key=lambda item: str(item.path))
+    return result.items
+
+
 def scan_pdf_sources(path: str | Path, *, include_images: bool = False) -> PdfScanResult:
     """Scan PDF and optional standalone images without hiding bad inputs.
 

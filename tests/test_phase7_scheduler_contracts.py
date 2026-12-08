@@ -142,7 +142,7 @@ def _phase7_manager(root: Path, *, runners: list[object]) -> TranslationTaskMana
         history_store=TaskHistoryStore(root / "task_history.json"),
     )
 
-    def scan(_root, surface, _options):
+    def scan(_root, surface, _options, **_kwargs):
         suffix = {"excel": ".xlsx", "word": ".docx", "pdf": ".pdf"}[surface]
         return [
             SimpleNamespace(
@@ -666,7 +666,7 @@ class Phase7SseAndPrivacyContracts(unittest.TestCase):
                 settings_loader=AppSettings,
                 history_store=TaskHistoryStore(root / "task_history.json"),
             )
-            manager._scan = lambda *_args: [
+            manager._scan = lambda *_args, **_kwargs: [
                 SimpleNamespace(path=root / "fixture.xlsx", name="fixture.xlsx", format="xlsx")
             ]
             manager._validate_preflight = lambda *_args, **_kwargs: None
@@ -852,7 +852,7 @@ class Phase7HttpContracts(unittest.TestCase):
                 settings_loader=AppSettings,
                 history_store=TaskHistoryStore(root / "task_history.json"),
             )
-            manager._scan = lambda *_args: [
+            manager._scan = lambda *_args, **_kwargs: [
                 SimpleNamespace(path=root / "fixture.xlsx", name="fixture.xlsx", format="xlsx")
             ]
             manager._validate_preflight = lambda *_args, **_kwargs: None

@@ -248,7 +248,7 @@ class PdfTaskSnapshotAndPreflightContractTests(IsolatedAppDataTestCase):
             settings = _pdf_settings(root)
             captured: dict[str, object] = {}
             manager = TranslationTaskManager(settings_loader=lambda: settings)
-            manager._scan = lambda *_args: [
+            manager._scan = lambda *_args, **_kwargs: [
                 PdfFileItem(
                     path=source,
                     name="source",
@@ -302,7 +302,7 @@ class PdfTaskSnapshotAndPreflightContractTests(IsolatedAppDataTestCase):
             settings.pdf_review_model_role.availability_status = "unavailable"
             captured: dict[str, object] = {}
             manager = TranslationTaskManager(settings_loader=lambda: settings)
-            manager._scan = lambda *_args: [
+            manager._scan = lambda *_args, **_kwargs: [
                 PdfFileItem(source, "source", 1.0, page_count=1)
             ]
             manager._build_runner = lambda **kwargs: (
@@ -537,7 +537,7 @@ class PdfPauseAndSseContractTests(IsolatedAppDataTestCase):
             _write_single_page_pdf(source)
             runner = _PdfLifecycleRunner()
             manager = TranslationTaskManager(settings_loader=AppSettings)
-            manager._scan = lambda *_args: [SimpleNamespace(path=source, source_type="pdf")]
+            manager._scan = lambda *_args, **_kwargs: [SimpleNamespace(path=source, source_type="pdf")]
             manager._build_runner = lambda **_kwargs: runner
             client = TestClient(create_app(task_manager=manager))
 

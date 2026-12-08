@@ -44,7 +44,7 @@ class ApiTaskSelectionTests(IsolatedAppDataTestCase):
                     )
                 )
             )
-            manager._scan = lambda *_args: [
+            manager._scan = lambda *_args, **_kwargs: [
                 SimpleNamespace(path=first),
                 SimpleNamespace(path=second),
             ]
