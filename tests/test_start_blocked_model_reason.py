@@ -82,7 +82,7 @@ class StartBlockedModelReasonTests(IsolatedAppDataTestCase):
             source.write_bytes(b"")
             settings = _no_model_settings()
             manager = TranslationTaskManager(settings_loader=lambda: settings)
-            manager._scan = lambda *_args: [FileItem(path=source, name="a", size_kb=1.0)]
+            manager._scan = lambda *_args, **_kwargs: [FileItem(path=source, name="a", size_kb=1.0)]
             client = TestClient(create_app(task_manager=manager))
             response = client.post("/api/tasks", json={"surface": "excel", "source_path": str(root)})
 

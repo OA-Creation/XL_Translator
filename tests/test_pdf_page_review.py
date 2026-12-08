@@ -277,7 +277,7 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
         source = root / "source.pdf"
         source.write_bytes(b"%PDF-1.4\n")
         manager = TranslationTaskManager(settings_loader=AppSettings)
-        manager._scan = lambda *_args: [SimpleNamespace(path=source, source_type="pdf")]
+        manager._scan = lambda *_args, **_kwargs: [SimpleNamespace(path=source, source_type="pdf")]
         manager._build_runner = lambda **_kwargs: runner
         return manager, TestClient(create_app(task_manager=manager)), root
 

@@ -171,7 +171,7 @@ class ApiAppTests(unittest.TestCase):
             {},
         )
         manager = TranslationTaskManager(settings_loader=AppSettings)
-        manager._scan = lambda *_args: [object()]
+        manager._scan = lambda *_args, **_kwargs: [object()]
         manager._build_runner = lambda **_kwargs: _FinishedRunner()
         client = TestClient(create_app(task_manager=manager))
         with (
@@ -197,7 +197,7 @@ class ApiAppTests(unittest.TestCase):
         self.assertEqual(client.get(f"/api/tasks/{task_id}").json()["state"], "done")
 
         blocking_manager = TranslationTaskManager(settings_loader=AppSettings)
-        blocking_manager._scan = lambda *_args: [object()]
+        blocking_manager._scan = lambda *_args, **_kwargs: [object()]
         blocking_manager._build_runner = lambda **_kwargs: _BlockingRunner()
         blocked_client = TestClient(create_app(task_manager=blocking_manager))
         with (
@@ -232,7 +232,7 @@ class ApiAppTests(unittest.TestCase):
             {},
         )
         manager = TranslationTaskManager(settings_loader=AppSettings)
-        manager._scan = lambda *_args: [object()]
+        manager._scan = lambda *_args, **_kwargs: [object()]
         manager._build_runner = lambda **_kwargs: _ExplodingRunner()
         client = TestClient(create_app(task_manager=manager), raise_server_exceptions=False)
         with (

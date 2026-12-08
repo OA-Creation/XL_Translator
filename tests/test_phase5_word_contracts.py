@@ -188,7 +188,7 @@ class WordSettingsAndTaskSnapshotContractTests(IsolatedAppDataTestCase):
             settings.excel_output.use_custom_output_dir = False
             captured: dict[str, object] = {}
             manager = TranslationTaskManager(settings_loader=lambda: settings)
-            manager._scan = lambda *_args: [SimpleNamespace(path=source, format="docx")]
+            manager._scan = lambda *_args, **_kwargs: [SimpleNamespace(path=source, format="docx")]
             manager._build_runner = lambda **kwargs: (
                 captured.update(kwargs) or _DormantRunner()
             )
@@ -232,7 +232,7 @@ class WordSettingsAndTaskSnapshotContractTests(IsolatedAppDataTestCase):
             source.write_bytes(b"legacy source")
             captured: dict[str, object] = {}
             manager = TranslationTaskManager(settings_loader=AppSettings)
-            manager._scan = lambda *_args: [SimpleNamespace(path=source, format="doc")]
+            manager._scan = lambda *_args, **_kwargs: [SimpleNamespace(path=source, format="doc")]
             manager._build_runner = lambda **kwargs: (
                 captured.update(kwargs) or _WordRecoveryEventRunner()
             )
@@ -312,7 +312,7 @@ class WordScanAndEventContractTests(IsolatedAppDataTestCase):
             source = root / "source.docx"
             Document().save(source)
             manager = TranslationTaskManager(settings_loader=AppSettings)
-            manager._scan = lambda *_args: [SimpleNamespace(path=source, format="docx")]
+            manager._scan = lambda *_args, **_kwargs: [SimpleNamespace(path=source, format="docx")]
             manager._build_runner = lambda **_kwargs: _WordRecoveryEventRunner()
             context = TaskApiContext(frozenset(), {})
 

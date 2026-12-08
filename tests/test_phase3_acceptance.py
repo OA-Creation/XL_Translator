@@ -440,7 +440,7 @@ class Phase3SnapshotAndExchangeAcceptanceTests(IsolatedAppDataTestCase):
 
             captured: dict[str, object] = {}
             manager = TranslationTaskManager(settings_loader=lambda: settings)
-            manager._scan = lambda *_args: [SimpleNamespace(path=source)]
+            manager._scan = lambda *_args, **_kwargs: [SimpleNamespace(path=source)]
             manager._build_runner = lambda **kwargs: (
                 captured.update(kwargs) or _DormantRunner()
             )

@@ -108,7 +108,7 @@ class ReviewImageInputPreflightTests(IsolatedAppDataTestCase):
         save_settings(settings or _settings(self.root))
         # 和正式运行一样每次从磁盘读设置：开始前存下的结论下一次就查得到。
         manager = TranslationTaskManager(settings_loader=load_settings)
-        manager._scan = lambda *_args: [PdfFileItem(self.root / "source.pdf", "source", 1.0, page_count=1)]
+        manager._scan = lambda *_args, **_kwargs: [PdfFileItem(self.root / "source.pdf", "source", 1.0, page_count=1)]
 
         class _Dormant:
             def start(self) -> None:
