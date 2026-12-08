@@ -49,9 +49,16 @@ Per-PR checks and batched verification (maple, 2026-12-03):
 Expensive checks are no longer repeated for every PR. Each PR runs the cheap, fast checks and merges; the expensive ones
 run once per batch of 3–5 merged changes as "before this batch vs after". Procedure, the pending-switch list and the batch
 log are in `docs/VERIFICATION_BATCHES.md`.
-- Every PR: PR checks green, at least one dynamic test tied to the change (hard rule 2), a code review, and for changes
-  that should not touch translations, byte-identical output under the fake model. Then merge (merge rules unchanged:
-  product decisions still go to maple first).
+- Every PR: PR checks green, at least one dynamic test tied to the change (hard rule 2), and for changes
+  that should not touch translations, byte-identical output under the fake model. Then merge (only product decisions
+  go to maple first). An independent review (one round, Opus) is only for sync, data-structure, privacy and secrets changes
+  (maple, 2026-12-08); everything else is not reviewed.
+- Who does what (maple, 2026-12-08): the thread that writes the code runs unit tests, type check and lint, pushes the branch
+  and stops: no waiting for CI, no screenshots, no review. A separate check thread (Sonnet) opens the PR, enqueues it,
+  reads failures, fixes small problems and merges; mechanical waiting and re-runs go to Haiku. A one-or-two-file fix may be
+  pushed, opened and enqueued by the author thread. Screenshot comparison is sampled: per batch, the 2–3 most changed
+  screens, one phone and one desktop each, not every change in both languages, themes and before/after.
+  A problem the check thread cannot fix goes back to the author thread.
 - A change that may alter translations merges behind an internal switch that is **off by default**, and the same PR adds
   the switch to the pending list in `docs/VERIFICATION_BATCHES.md`. Main's default translations are always measured ones.
   Author threads still run tuning experiments themselves on the dev half (`small=1` or their own queue group), but no
@@ -64,7 +71,7 @@ log are in `docs/VERIFICATION_BATCHES.md`.
 - At most one change per batch that cannot sit behind a switch; the batch compares it by `app_ref` (main before vs after),
   and a confirmed regression reverts its PR.
 - Speed numbers, the unsigned test package (`build-distributions.yml`) and the startup bench run once per batch. maple's
-  Mac handover list stays batched at five items, as below.
+  Mac handover list follows the L3 rules below.
 - Verified on their own, never inside a batch (an error hits every format or user data, cannot be switched off, and
   would be hard to tell apart in a batch):
   - storage formats and old-data migration (`settings.json`, `keys.json`, `tm.db`, task history, `settings_migrations.py`);
@@ -226,7 +233,7 @@ Legacy data compatibility rules (in effect since V9.2.1):
 
 Verification tiers (maple, 2026-11-28):
 Every check runs in the cheapest, fastest place that can prove it, and moves to a later tier only when the earlier one truly cannot.
-Cloud threads cannot reach maple's Mac, so there is no local-machine tier.
+L3 is maple's Mac, driven by the standing local-verification thread (remote control), and only for what tiers 1 and 2 cannot do.
 1. The thread's own cloud container (default, no queue): `quality_gate.ps1` (or its ruff command), pytest with isolated app data,
    the fake-model end-to-end CLI tests (`tests/fixtures/cli_engine.py`), the `ui/` type check and build, the Node tests,
    the UI text fit check (Playwright), and `cargo test` / `cargo check` in `src-tauri/`. Word, Excel and PDF output can be
@@ -248,7 +255,9 @@ Cloud threads cannot reach maple's Mac, so there is no local-machine tier.
    checked on each release (maple, 2026-11-30): `release.yml` already confirms `releases/latest`, `latest.json` and the updater
    signature key. It goes on the list only when a release changes the updater, signing or packaging code. Before an item goes on the list, try a substitute (synthetic data, a runner, LibreOffice);
    it goes on the list only when none can prove it.
-- The handover list goes to maple through the coordinator in batches, once five items are waiting, not one at a time.
+- Items go to the local-verification thread as handover notes, as they come. When 3 or more are waiting, or one has waited
+  over 15 minutes without starting, the coordinator opens a second local session (not when quota is used up); it takes only
+  items that need no test-build window and no Word/Excel. The local thread sends back anything tiers 1 or 2 could verify.
   Each entry says what tiers 1 and 2 already verified, with a link to the run or PR as evidence; the check itself, written so maple
   can mark it pass or fail; and where any file it needs is. A PR that leaves items for the list keeps the `needs-mac-check` label.
 - **A release build never starts while any handover item is pending:** when maple asks for a new release, send the whole pending
