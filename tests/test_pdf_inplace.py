@@ -39,6 +39,13 @@ LABELS = {
 }
 
 
+
+@pytest.fixture(autouse=True)
+def _layout_pages_follow_the_old_route(monkeypatch):
+    """这些测试量的是文字页的段落重排 / Word 路线本身；版式页先原位替换（pdf_layout_inplace_first）另有测试。"""
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_LAYOUT_INPLACE_FIRST", "0")
+
+
 def _write_pdf(path: Path, sizes, *, with_text: list[bool], blank=(), scan=()) -> None:
     doc = fitz.open()
     for index, ((w, h), text) in enumerate(zip(sizes, with_text)):

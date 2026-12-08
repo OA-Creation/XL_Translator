@@ -165,34 +165,34 @@ USER_RULES_SKIP_MEMORY = "user_rules_skip_memory"
 # 「Prix」「Dhs」各翻各的（报价单 12-07）。会改译文；批测第 4 批（2026-12-07）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
 PDF_INPLACE_CELL_STACK = "pdf_inplace_cell_stack"
 # 译成中文时，译文里还照抄着原文的小写词典词（「06 décembre」「Deux cent quatre mille dirham」）算没过自动检查，
-# 交模型复查（core.translation_filter._untranslated_source_words，报价单 12-07）。会改译文：默认关，等批测。
+# 交模型复查（core.translation_filter._untranslated_source_words，报价单 12-07）。会改译文；批测第 5 批（2026-12-08）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
 UNTRANSLATED_SOURCE_WORDS = "untranslated_source_words"
 # PDF 原位替换：原文带下划线的行（日期、签名栏），译文往上挪到不压线（core.pdf_vector.underline，报价单 12-07，
-# maple 12-07 选「修」）。只改摆放，不改译文和字号；默认关，等批测（docs/VERIFICATION_BATCHES.md）。
+# maple 12-07 选「修」）。只改摆放，不改译文和字号；批测第 5 批（2026-12-08）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
 PDF_INPLACE_UNDERLINE_CLEAR = "pdf_inplace_underline_clear"
 # 版式页先原位替换（maple 2026-12-07「都按推荐做」）：按页自动选择、译成中日韩时，正文行占页面不到 12% 的文字页
 # （幻灯片、宣传页、封面）先原位替换，没过检查再段落重排；都没过打平时先用原位替换。论文、报告这类成段正文的页
-# 和译成拉丁文字时照旧先段落重排。会换掉这类页的译文和排版，先默认关，等批测（docs/VERIFICATION_BATCHES.md）。
+# 和译成拉丁文字时照旧先段落重排。会换掉这类页的译文和排版，批测第 5 批（2026-12-08）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
 PDF_LAYOUT_INPLACE_FIRST = "pdf_layout_inplace_first"
 # PDF 原位替换：数字或编号中间夹着要译的连接短词（「20 à 25%」「CL08. à CL11.」）的行送去翻译
 # （core.pdf_vector.classify._range_word，RTCM 翻译示例 12-07）。以前没有三个字母以上的词就当代号原样留下，
-# 译文里留着法文「à」。会改译文：默认关，等批测（docs/VERIFICATION_BATCHES.md）。
+# 译文里留着法文「à」。会改译文；批测第 5 批（2026-12-08）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
 PDF_INPLACE_RANGE_WORDS = "pdf_inplace_range_words"
 # PDF 原位替换：上下两行大写标题、下一行以问号结尾（「QUI FAIT / QUOI ?」「COMMENT S'APPLIQUE / LE RTCM ?」）
 # 并成一条送去翻译（core.pdf_vector.extract.continues）。以前各翻各的，「由谁负责 / 什么？」断得别扭，
-# 「如何实施 / RTCM是什么？」意思也错了（RTCM 翻译示例 12-07）。会改译文：默认关，等批测。
+# 「如何实施 / RTCM是什么？」意思也错了（RTCM 翻译示例 12-07）。会改译文；批测第 5 批（2026-12-08）不变差后默认开。
 PDF_INPLACE_QUESTION_HEADING = "pdf_inplace_question_heading"
 # PDF 段落重排（BabelDOC）译成中日韩文时，交给它的段落里挨着网址、邮箱的空格换成它照样排出空白的字
 # （core.babeldoc_component.keep_url_gaps）。以前分几行的网址并成一段后，排版时空格被丢掉，三个网址连成一串
-# （RTCM 翻译示例封面 12-07）。不改译文文字，只改排版；默认关，等批测。
+# （RTCM 翻译示例封面 12-07）。不改译文文字，只改排版；批测第 5 批（2026-12-08）不变差后默认开。
 PDF_REFLOW_URL_GAPS = "pdf_reflow_url_gaps"
 # PDF 原位替换：两端对齐、PDF 里一个词一截存的行接回整行时，比这一行两头和别的整行对不对齐用实际位置（差 1 磅、
 # 大字差一成字号以内算齐），不先取整（core.pdf_vector.extract._join_spread_lines）。以前取整后差了一点，rtcm-bee
-# 第 2 页大写段落第一行被拆成一个词一截分开翻（「UNE 大 部分 DE SE 课程 EST 插座」，12-07）。会改译文：默认关，等批测。
+# 第 2 页大写段落第一行被拆成一个词一截分开翻（「UNE 大 部分 DE SE 课程 EST 插座」，12-07）。会改译文；批测第 5 批（2026-12-08）不变差后默认开。
 PDF_INPLACE_SPREAD_JOIN = "pdf_inplace_spread_join"
 # PDF 原位替换：排满一栏（至少两行右边对齐）的段落，单栏页上译文也最多排到原文右边，多出来的往下换行
 # （core.pdf_vector.writeback._column_end_along）。以前单栏页只受整页墨迹框限制，幻灯片右上角的日期把框撑宽，
-# 一段译文写到页边（rtcm-bee 第 2 页，12-07）。只改摆放，不改译文；默认关，等批测。
+# 一段译文写到页边（rtcm-bee 第 2 页，12-07）。只改摆放，不改译文；批测第 5 批（2026-12-08）不变差后默认开。
 PDF_INPLACE_COLUMN_EDGE = "pdf_inplace_column_edge"
 
 _DEFAULTS: dict[str, bool] = {
@@ -233,14 +233,14 @@ _DEFAULTS: dict[str, bool] = {
     TM_FUZZY_EXAMPLES: False,
     USER_RULES_SKIP_MEMORY: True,
     PDF_INPLACE_CELL_STACK: True,
-    UNTRANSLATED_SOURCE_WORDS: False,
-    PDF_INPLACE_UNDERLINE_CLEAR: False,
-    PDF_LAYOUT_INPLACE_FIRST: False,
-    PDF_INPLACE_RANGE_WORDS: False,
-    PDF_INPLACE_QUESTION_HEADING: False,
-    PDF_REFLOW_URL_GAPS: False,
-    PDF_INPLACE_SPREAD_JOIN: False,
-    PDF_INPLACE_COLUMN_EDGE: False,
+    UNTRANSLATED_SOURCE_WORDS: True,
+    PDF_INPLACE_UNDERLINE_CLEAR: True,
+    PDF_LAYOUT_INPLACE_FIRST: True,
+    PDF_INPLACE_RANGE_WORDS: True,
+    PDF_INPLACE_QUESTION_HEADING: True,
+    PDF_REFLOW_URL_GAPS: True,
+    PDF_INPLACE_SPREAD_JOIN: True,
+    PDF_INPLACE_COLUMN_EDGE: True,
 }
 
 _TRUE = {"1", "true", "on", "yes"}
