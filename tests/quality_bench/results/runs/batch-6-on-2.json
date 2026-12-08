@@ -1,0 +1,646 @@
+{
+ "checks": {
+  "dxf:fr-d1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!C2"
+  },
+  "dxf:fr-d1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C3"
+  },
+  "dxf:fr-d1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C6"
+  },
+  "dxf:fr-d1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F2"
+  },
+  "dxf:fr-d1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F3"
+  },
+  "dxf:fr-d1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F4"
+  },
+  "dxf:fr-d1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F5"
+  },
+  "dxf:fr-d1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F6"
+  },
+  "dxf:fr-d1-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B3"
+  },
+  "dxf:fr-d1-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s1!A2"
+  },
+  "dxf:fr-d1-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A3"
+  },
+  "dxf:fr-d1-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A4"
+  },
+  "dxf:fr-d1-13@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!D4"
+  },
+  "dxf:zh-d1-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C4"
+  },
+  "dxf:zh-d1-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s0!C4"
+  },
+  "dxf:zh-d1-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C5"
+  },
+  "dxf:zh-d1-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C5"
+  },
+  "dxf:zh-d1-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D4"
+  },
+  "dxf:zh-d1-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D4"
+  },
+  "dxf:zh-d1-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D5"
+  },
+  "dxf:zh-d1-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D5"
+  },
+  "dxf:zh-d1-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!D6"
+  },
+  "dxf:zh-d1-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!D6"
+  },
+  "dxf:zh-d1-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D7"
+  },
+  "dxf:zh-d1-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D7"
+  },
+  "dxf:zh-d1-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D2"
+  },
+  "dxf:zh-d1-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D2"
+  },
+  "dxf:zh-d1-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!I2"
+  },
+  "dxf:zh-d1-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!I2"
+  },
+  "dxf:zh-d1-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!I3"
+  },
+  "dxf:zh-d1-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!I3"
+  },
+  "dxf:zh-d1-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A2"
+  },
+  "dxf:zh-d1-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A2"
+  },
+  "dxf:zh-d1-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A5"
+  },
+  "dxf:zh-d1-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A5"
+  },
+  "dxf:zh-d1-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!D5"
+  },
+  "dxf:zh-d1-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!D5"
+  }
+ },
+ "cleaner_model": "gpt-6.1-terra",
+ "commit": "d244110acdb1592401547842a5d3b0487455def2",
+ "concurrency": "app default",
+ "created_at": "2026-12-08T08:18:52Z",
+ "fake": false,
+ "jobs": {
+  "fr-d1-dxf@zh": {
+   "api_call_count": 36,
+   "direction": "fr-zh",
+   "doc": "fr-d1-dxf",
+   "elapsed_sec": 128.0,
+   "ledger": {
+    "by_purpose": {
+     "profile": 1,
+     "review": 1,
+     "scene_note": 1,
+     "translate": 2
+    },
+    "cached_tokens": 16640,
+    "calls": 5,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 22322,
+    "output_tokens": 1210,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 125.562,
+    "tokens_by_use": {
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4088,
+      "out": 233
+     },
+     "review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4681,
+      "out": 196
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3742,
+      "out": 254
+     },
+     "translate|gpt-6-luna": {
+      "cached": 6656,
+      "in": 9811,
+      "out": 527
+     }
+    }
+   },
+   "needs_review": 4,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "fr-d1-dxf.dxf",
+     "problem": "有 4 处译文中仍夹有未翻译的原文",
+     "snippet": null
+    }
+   ],
+   "target": "zh",
+   "term_log": [],
+   "units": {
+    "s0!A1": "编号",
+    "s0!A2": "1.1",
+    "s0!A3": "1.2",
+    "s0!A4": "1.3",
+    "s0!A5": "1.4",
+    "s0!A6": "1.5",
+    "s0!B1": "名称",
+    "s0!B2": "施工现场设施",
+    "s0!B3": "T2型路缘石",
+    "s0!B4": "通风管道",
+    "s0!B5": "室外照明",
+    "s0!B6": "门禁控制",
+    "s0!C1": "单位",
+    "s0!C2": "总包项",
+    "s0!C3": "延米",
+    "s0!C4": "平方米",
+    "s0!C5": "项",
+    "s0!C6": "套",
+    "s0!D1": "数量",
+    "s0!E1": "单价",
+    "s0!F1": "分包工程",
+    "s0!F2": "主体结构工程",
+    "s0!F3": "道路及各种管网",
+    "s0!F4": "暖通空调",
+    "s0!F5": "强电",
+    "s0!F6": "弱电",
+    "s1!A1": "试验",
+    "s1!A2": "平板",
+    "s1!A3": "充水",
+    "s1!A4": "28天抗压强度",
+    "s1!B1": "要求值",
+    "s1!B2": "EV2 ≥ 50 MPa",
+    "s1!B3": "损失 ≤ 0,5 %",
+    "s1!B4": "≥ 30 MPa",
+    "s1!C1": "结果",
+    "s1!C2": "62 MPa",
+    "s1!C3": "0,2 %",
+    "s1!C4": "27 MPa",
+    "s1!D1": "结论",
+    "s1!D2": "合格",
+    "s1!D3": "符合要求",
+    "s1!D4": "不符合要求——需返工"
+   }
+  },
+  "zh-d1-dxf@en": {
+   "api_call_count": 52,
+   "direction": "zh-en",
+   "doc": "zh-d1-dxf",
+   "elapsed_sec": 87.4,
+   "ledger": {
+    "by_purpose": {
+     "profile": 1,
+     "scene_note": 1,
+     "translate": 3
+    },
+    "cached_tokens": 16640,
+    "calls": 5,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 24256,
+    "output_tokens": 1019,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 84.692,
+    "tokens_by_use": {
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4564,
+      "out": 123
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3802,
+      "out": 294
+     },
+     "translate|gpt-6-luna": {
+      "cached": 9984,
+      "in": 15890,
+      "out": 602
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [],
+   "units": {
+    "s0!A1": "No.",
+    "s0!B1": "Equipment Name",
+    "s0!B2": "Centrifugal Pump",
+    "s0!B3": "Submersible Sewage Pump",
+    "s0!B4": "emergency lighting fixture",
+    "s0!B5": "distribution box",
+    "s0!B6": "electric butterfly valve",
+    "s0!B7": "check valve",
+    "s0!C1": "Installation Method",
+    "s0!C2": "Secured with Anchor Bolts",
+    "s0!C3": "Autotransformer Type",
+    "s0!C4": "surface-mounted installation",
+    "s0!C5": "concealed installation",
+    "s0!C6": "flanged connection",
+    "s0!C7": "horizontal installation",
+    "s0!D1": "Operating Status",
+    "s0!D2": "Two in Operation and One Standby",
+    "s0!D3": "Automatic Level Control",
+    "s0!D4": "continuously lit",
+    "s0!D5": "energized",
+    "s0!D6": "normally open",
+    "s0!D7": "normally closed",
+    "s0!E1": "Unit",
+    "s0!E2": "unit",
+    "s0!E3": "unit",
+    "s0!E4": "set",
+    "s0!E5": "piece",
+    "s0!E6": "piece",
+    "s0!E7": "piece",
+    "s0!F1": "Remarks",
+    "s0!F2": "Variable Frequency Control",
+    "s0!F3": "With Guide Rails",
+    "s0!F4": "built-in battery",
+    "s0!F5": "bottom edge 1.5 m above floor",
+    "s0!F6": "with manual operation",
+    "s0!F7": "low-resistance slow-closing",
+    "s0!H1": "Switchgear Status",
+    "s0!H2": "1# Incoming Line",
+    "s0!H3": "2# Incoming Line",
+    "s0!I1": "Circuit Breaker",
+    "s0!I2": "Closed",
+    "s0!I3": "open",
+    "s1!A1": "Inspection item",
+    "s1!A2": "Grounding resistance",
+    "s1!A3": "Insulation resistance",
+    "s1!A4": "Pressure test",
+    "s1!A5": "Tightness test",
+    "s1!B1": "Design value",
+    "s1!B2": "≤1 Ω",
+    "s1!B3": "≥0.5 MΩ",
+    "s1!B4": "1.0 MPa",
+    "s1!B5": "0.6 MPa",
+    "s1!C1": "Measured value",
+    "s1!C2": "0.6 Ω",
+    "s1!C3": "2 MΩ",
+    "s1!C4": "1.0 MPa",
+    "s1!C5": "0.55 MPa",
+    "s1!D1": "Conclusion",
+    "s1!D2": "Compliant",
+    "s1!D3": "Meets requirements",
+    "s1!D4": "No leakage",
+    "s1!D5": "Nonconforming, rework required"
+   }
+  },
+  "zh-d1-dxf@fr": {
+   "api_call_count": 52,
+   "direction": "zh-fr",
+   "doc": "zh-d1-dxf",
+   "elapsed_sec": 70.8,
+   "ledger": {
+    "by_purpose": {
+     "profile": 1,
+     "scene_note": 1,
+     "translate": 3
+    },
+    "cached_tokens": 16640,
+    "calls": 5,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 24290,
+    "output_tokens": 1475,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 68.341,
+    "tokens_by_use": {
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4565,
+      "out": 127
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3820,
+      "out": 246
+     },
+     "translate|gpt-6-luna": {
+      "cached": 9984,
+      "in": 15905,
+      "out": 1102
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [],
+   "units": {
+    "s0!A1": "N°",
+    "s0!B1": "Désignation de l'équipement",
+    "s0!B2": "Pompe centrifuge",
+    "s0!B3": "Pompe submersible pour eaux usées",
+    "s0!B4": "Luminaire d'éclairage de secours",
+    "s0!B5": "Tableau de distribution",
+    "s0!B6": "Vanne papillon motorisée",
+    "s0!B7": "Clapet anti-retour",
+    "s0!C1": "Mode d'installation",
+    "s0!C2": "Fixation par boulons d'ancrage",
+    "s0!C3": "À autotransformateur",
+    "s0!C4": "Pose apparente",
+    "s0!C5": "Pose encastrée",
+    "s0!C6": "Raccordement à brides",
+    "s0!C7": "Pose horizontale",
+    "s0!D1": "État de fonctionnement",
+    "s0!D2": "Deux en service, un en secours",
+    "s0!D3": "Commande automatique du niveau",
+    "s0!D4": "Allumé en permanence",
+    "s0!D5": "Sous tension",
+    "s0!D6": "Normalement ouvert",
+    "s0!D7": "Normalement fermé",
+    "s0!E1": "Unité",
+    "s0!E2": "Unité",
+    "s0!E3": "Unité",
+    "s0!E4": "Ensemble",
+    "s0!E5": "Unité",
+    "s0!E6": "Pièce",
+    "s0!E7": "Pièce",
+    "s0!F1": "Remarques",
+    "s0!F2": "Commande à fréquence variable",
+    "s0!F3": "Avec rail de guidage",
+    "s0!F4": "Avec batterie intégrée",
+    "s0!F5": "Distance entre le bord inférieur et le sol : 1.5 m",
+    "s0!F6": "Avec commande manuelle",
+    "s0!F7": "À faible résistance et à fermeture lente",
+    "s0!H1": "État de l'armoire électrique",
+    "s0!H2": "Arrivée 1#",
+    "s0!H3": "Arrivée 2#",
+    "s0!I1": "Disjoncteur",
+    "s0!I2": "Fermé",
+    "s0!I3": "Ouvert",
+    "s1!A1": "Élément contrôlé",
+    "s1!A2": "Résistance de mise à la terre",
+    "s1!A3": "Résistance d'isolement",
+    "s1!A4": "Essai de pression",
+    "s1!A5": "Essai d'étanchéité",
+    "s1!B1": "Valeur de conception",
+    "s1!B2": "≤1 Ω",
+    "s1!B3": "≥0.5 MΩ",
+    "s1!B4": "1.0 MPa",
+    "s1!B5": "0.6 MPa",
+    "s1!C1": "Valeur mesurée",
+    "s1!C2": "0.6 Ω",
+    "s1!C3": "2 MΩ",
+    "s1!C4": "1.0 MPa",
+    "s1!C5": "0.55 MPa",
+    "s1!D1": "Conclusion",
+    "s1!D2": "Conforme",
+    "s1!D3": "Conforme aux exigences",
+    "s1!D4": "Aucune fuite",
+    "s1!D5": "Non conforme, reprise nécessaire"
+   }
+  }
+ },
+ "label": "batch-6-on-2",
+ "model": "gpt-6-luna",
+ "partial": [
+  "dxf"
+ ],
+ "schema": 1,
+ "switches": {
+  "TRANSLATOR_SWITCH_CAD_CYRILLIC_FONT": "1"
+ },
+ "terms": {},
+ "void": []
+}
