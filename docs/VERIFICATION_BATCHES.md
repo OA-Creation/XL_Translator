@@ -28,14 +28,6 @@
 | 开关 | PR | 改了什么 | 预期 |
 |---|---|---|---|
 | `pdf_reflow_core`（**默认开**：第 4 批通过，2026-12-07） | #523（PDF 文字页接进统一核心） | PDF「按页自动选择」里段落重排（BabelDOC）的页：BabelDOC 先只取段，段落走和 PPT、文本同一条「按文件」的统一核心（我的规则、记忆库整句复用、统一用词、前后文复查、残留修复、排印规则、关键信息核对、存记忆库都生效），再拿定稿排版；没过逐页检查的页不再重排第二次，直接转 Word | Linux 尺子量不到（段落重排组件装不上），批测用 `quality-bench.yml` 的 macOS 任务（`command=readme` 或 `pdf-routes`）开、关各一遍：分数不变差，段落重排通过检查的页数不明显变少，用时多出的只是多读一遍版面。改成默认开时同一个 PR 改设置「翻译流程」表的 PDF 文字页说明 |
-| `untranslated_source_words`（默认关；第 4 批退回，修后重新排队） | #558；第 4 批退回后修 | 译成中文时，原文没有中文、译文里却照抄着原文的小写法文 / 英文词典词（「06 décembre」「Deux cent quatre mille dirham」）算没过自动检查，交模型复查（复查可以保留）。大写开头的名字、贴着数字的、网址邮箱里的不算 | 尺子法译中、英译中样本不变差；照抄原文单词的漏译变少，模型复查请求略多。误判（该保留的外文被改掉）看复查后译文。**第 4 批退回（12-07）**：开着时 fr-h1@zh 段落 2「招标方为 Régie des eaux」里机构名的 eaux 被判照抄（6 遍 4 遍复查后采用），en-a1@zh、fr-r1@zh 各一段首次翻译无效。改成：括号引号里的原文注释不算，一串外文里有大写词（名字）的除非小写词典词 ≥4 个才算；用第 4 批三份开着的结果回放，旧判定误报 3 处、新判定 0 处。下一批请再带上，重点看这三段不再出复核。**12-07 又加两条**（原位替换整句拆词 PR）：全大写的一串里原文词典词 ≥4 个、带虚词的也算照抄（「UNE GRANDE PARTIE DE SE COURS」）；PDF 逐页检查（`core/pdf_babeldoc_check.py`）译成中日韩文时，译文同一行里夹着 3 个以上没翻的原文虚词（「UNE 大 部分 DE SE 课程 EST」，`core/pdf_leftover_words.py`）算「有段落没有翻译」 |
-| `pdf_inplace_underline_clear`（默认关） | 报价单 12-07 下划线 PR | PDF 原位替换：原文一行下面贴着下划线（长短和这行差不多、在字框下半截）时，这一行译文往上挪到墨迹底离线留 0.5 磅，最多挪字高的三分之一；线不动，不改译文和字号。以前中文按行框正中放、基线下移，方块字压在线上 | 尺子 PDF 样本：译文逐字节相同，只有带下划线的行位置变；没有新的和上一行重叠（`writeback.json` 的 `overflow_written` 不变多）。`tests/test_pdf_inplace_underline.py` 钉住开关前后 |
-| `pdf_inplace_range_words`（默认关） | RTCM 翻译示例 12-07 PR | PDF 原位替换：数字或编号中间夹着要译的连接短词（法文 à / au / et / ou，英文 to / or 等，按原文语言）的行送去翻译。以前「20 à 25%」「CL08. à CL11.」没有三个字母以上的词，整行当代号原样留下，中文译文里留着「à」 | 尺子 PDF 样本：这类行译成「20 至 25%」「CL08. 至 CL11.」，数字编号不变（关键信息核对不报）；纯代号、编号（「DN50」「R+1」）照旧不译。`tests/test_pdf_inplace_short_lines.py` 钉住开关前后 |
-| `pdf_inplace_question_heading`（默认关） | RTCM 翻译示例 12-07 PR | PDF 原位替换：上下两行大写标题、下一行以问号结尾（「QUI FAIT / QUOI ?」）并成一条送去翻译。以前各翻各的：「由谁负责 / 什么？」断得别扭，「COMMENT S'APPLIQUE / LE RTCM ?」译成「如何实施 / RTCM是什么？」意思错了 | 尺子 PDF 样本：折行的大写问句标题整句译、读得通，没有新的写不下（`writeback.json` 的 `overflow_written`）；不是问句的大写标签照旧各是各的。`tests/test_pdf_inplace_short_lines.py` 钉住 |
-| `pdf_reflow_url_gaps`（默认关） | RTCM 翻译示例 12-07 PR | PDF 段落重排（BabelDOC）译成中日韩文时，交给它的段落里网址、邮箱和旁边外文之间的空格换成半角宽的空白（U+2002）。以前原文分几行的网址被并成一段，排版时 BabelDOC 丢掉普通空格，封面三个网址连成「…G7Ywww.ademe.frwww.supertaqa.ma」。不改译文文字 | 尺子 PDF 段落重排页（macOS 任务 `command=readme`）：网址之间有空白、不连成一串，段落重排通过检查的页数不变少；中文和网址之间的留白不变。`tests/test_pdf_inplace_short_lines.py` 钉住 |
-| `pdf_layout_inplace_first`（默认关） | 版式页先原位替换 12-07 PR | PDF「按页自动选择」译成中日韩文时，正文行占页面不到 12% 的文字页（幻灯片、宣传页、封面，`PageKind.layout`）先原位替换：过了检查就用；没过再只拿这几页段落重排，过了用它；两份都没过比毛病轻重，一样轻用原位替换（`core/pdf_layout_first.py`）。论文、报告和译成拉丁文字时照旧先段落重排 | `pdf-routes` 的 RTCM 法文样本（rtcm-depliant/bee/outils）幻灯片页字体、位置更像原文，检查不过的页不变多；论文样本（arxiv-*、lecture-*）各页走法和译文不变。12-07 实验见 `tests/quality_bench/results/pdf-routes/` 的 cmp-now / cmp-inplace |
-| `pdf_inplace_spread_join`（默认关） | 原位替换整句拆词 12-07 PR | PDF 原位替换：两端对齐、PDF 里一个词一截存的行接回整行。比这行两头和别的整行对不对齐改用实际位置（不先取整）；窄栏里词距拉到三四个字高、整栏都是一个词一截的行也接。以前 rtcm-bee 第 2 页大写段落第一行拆成一个词一条翻（「UNE 大 部分 DE SE 课程 EST 插座」），第 4 页窄栏同样拆开 | **要和 `pdf_layout_inplace_first`、`untranslated_source_words` 一起开**：`pdf-routes` 的 RTCM 样本（rtcm-bee/outils）这类段落整句译、不再一词一译；ICAO、论文样本（arxiv-*、fb28）读出的行不变（本机比对：fb28 讲义 5290 行、RFQ、说明书都一行没变，ICAO 只有第 97 页一行代码接成整行）。`tests/test_pdf_spread_words.py` 钉住 |
-| `pdf_inplace_column_edge`（默认关） | 原位替换段落排到页边 12-07 PR | PDF 原位替换：排满一栏（至少两行右边对齐）的段落，单栏页上译文最多排到原文右边，多出来的往下换行（`core/pdf_vector/writeback.py` `_column_end_along`）。以前单栏页只受整页墨迹框限制，幻灯片右上角的日期把框撑宽，rtcm-bee 第 2 页一段译文写到页边。只改摆放，不改译文 | 和 `pdf_inplace_spread_join` 一起开：RTCM 幻灯片段落不再越过原文右边；`writeback.json` 写入数、跳过数、`overflow_written` 不变多。本机用固定译文比 7 份样本 27 页：只有 RTCM 5 页摆放变了，写入/跳过/写不下都一样；论文、说明书、RFQ 一页没变 |
 
 攒够 3 到 5 个，或第一个进来满 24 小时，就开一批。发版前不管攒了几个都要清空。
 
@@ -221,6 +213,20 @@ compare 的 `label` 也要以 `batch-` 开头，否则占尺子主排队位。�
   - 这批不打开。修好后带进下一批，`readme` 开关各跑两三遍。
 - 结果：`word_heading_sentence_rule`、`user_rules_skip_memory` 改成默认开（本 PR）；`pdf_inplace_column_uniform` 照旧默认开；
   `pdf_reflow_core` 留关。
+
+### 第 5 批（2026-12-08，main 8705815d）
+
+开关：`untranslated_source_words`（#564 修后重测）、`pdf_inplace_underline_clear`、`pdf_inplace_range_words`、`pdf_inplace_question_heading`、`pdf_reflow_url_gaps`、`pdf_layout_inplace_first`、`pdf_inplace_spread_join`、`pdf_inplace_column_edge`。**从这批起裁判和基础清洗都是 `gpt-6.1-terra`（不用 sol），分数和此前各批不能直接比，新基线从本批算。**
+
+- 尺子：`e0`，33 份，七个开关（column_edge 除外）全 `=0` / 全 `=1`，同一时段：`batch-5-off`（run 47924670000）/`batch-5-on`（run 47924679318）；按第 5 步同时段复测 `batch-5b-off`（47944284123）/`batch-5b-on`（47944288180）。六对里 3 对「没变差」、3 对被判「变差了」（第 5 批第 3 对盲评 -14，范围 5；第 5b 批第 1、2 对中译法检查点 -4、盲评）。
+- 为什么按噪声算：把六对里每一道翻转的检查点按样本类型统计，根本不受这批开关影响的 Word、文本、PPT 样本，开着时「变好 / 变差」次数相当（文本 7:9、PPT 4:7），PDF 样本 6:6，没有任何一个样本或方向稳定变差；terra 打分的波动范围（检查点 2–3、盲评 4–8）比 sol 窄，三遍量出来的范围偏小。
+- `pdf-routes`（Linux，装了段落重排组件）：关 / 开 `batch-5-routes-off`（47924674352）/`-on`（47924685705），另只关一个：`batch-5-minus-untranslated_source_words`（47940633233）、`-pdf_layout_inplace_first`（47940638170）、`-pdf_inplace_spread_join`（47940643040）。
+  - 开着时段落重排页 65% → 42%，只关 `pdf_layout_inplace_first` 就回到 73%，关另外两个不变：是它的设计效果（幻灯片、讲义、宣传页先原位替换，lecture-code 5 页全走原位）。
+  - 没有一份干净方案、只能「用了问题最少的」的页：关 30、开 34、只关 layout 36，在波动内，没有变多。
+- `untranslated_source_words`：第 4 批退回的三处误判（fr-h1@zh 段落 2、fr-r1@zh 段落 3、6）开着 6 遍都没再报，fr-r1@zh 需复核从 4/6 降到 0/6；en-a1@zh 段落 3 开着 2/6 遍报「首次翻译未获得有效译文」，终稿是改对的（关着时留着「14 days」，开着改成「14天」）。
+- `pdf_reflow_url_gaps`：rtcm-depliant 关着封面连成「MOELYi5-G7Ywww.ademe.frwww.supertaqa.ma」，开着三个网址分开、视频链接完整。
+- `pdf_inplace_column_edge`：单独 `pdf-routes` 关 / 开 `batch-5-coledge-0`（47929005909）/`-1`（47929012393）：段落重排页 47 → 44、「字缩得太小」29 → 30，在译文随机波动内，没看出变差（`writeback.json` 的 `overflow_written` 不在尺子产物里，细看要本地跑）。
+- 结果：八个开关全部改成默认开（本 PR）。
 
 ### 第 4 批（2026-12-07，main d4fee4bd）
 

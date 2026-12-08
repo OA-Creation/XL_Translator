@@ -36,6 +36,7 @@ def test_justified_capitals_line_joins_when_ends_differ_under_a_point(monkeypatc
     full[0][0][-1] = (full[0][0][-1][0], fitz.Rect(454.0, 158, 460.6, 170), full[0][0][-1][2])
     full[1][0][-1] = (full[1][0][-1][0], fitz.Rect(454.0, 201, 459.8, 213), full[1][0][-1][2])
     spread = _pieces(_justified(["UNE", "GRANDE", "PARTIE", "DE", "SE", "COURS", "EST", "PRISE"], 133.9, 459.9), 137)
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_SPREAD_JOIN", "0")
     assert len(_join_spread_lines(full + spread, drawings=[])) == 2 + 8  # 开关关着：照旧
     monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_SPREAD_JOIN", "1")
     assert "UNE GRANDE PARTIE DE SE COURS EST PRISE" in _texts(_join_spread_lines(full + spread, drawings=[]))
@@ -86,6 +87,7 @@ def test_capital_sentence_left_in_chinese_fails_when_switched_on(monkeypatch):
 
     source = "UNE GRANDE PARTIE DE SE COURS EST PRISE INTÉGRALEMENT DU DISPOSITIF DE FORMATION"
     bad = "UNE GRANDE PARTIE DE SE 课程 EST PRISE"
+    monkeypatch.setenv("TRANSLATOR_SWITCH_UNTRANSLATED_SOURCE_WORDS", "0")
     assert validate_translation(source, bad, target_lang="zh", source_lang="fr").is_pass
     monkeypatch.setenv("TRANSLATOR_SWITCH_UNTRANSLATED_SOURCE_WORDS", "1")
     assert validate_translation(source, bad, target_lang="zh", source_lang="fr").is_fail
@@ -100,6 +102,7 @@ def test_filled_paragraph_stops_at_its_column_on_a_single_column_page(monkeypatc
 
     geo = [(134.0, 326.0, 143.0, 12.0), (134.0, 326.5, 164.0, 12.0), (134.0, 270.0, 229.0, 12.0)]
     row = {"display_box": [134, 137, 460, 235], "display_rotation": 0}
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_COLUMN_EDGE", "0")
     assert _column_end_along(geo, 0, [], [row], row) is None
     monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_COLUMN_EDGE", "1")
     assert _column_end_along(geo, 0, [], [row], row) == 460.5

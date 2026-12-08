@@ -92,14 +92,15 @@ def test_reflow_job_carries_the_font_family(tmp_path):
 # ── 版式页 ───────────────────────────────────────────────────────────
 
 
-def test_switch_is_off_by_default():
-    assert not is_enabled(PDF_LAYOUT_INPLACE_FIRST)
+def test_switch_is_on_by_default():
+    assert is_enabled(PDF_LAYOUT_INPLACE_FIRST)
 
 
 def test_layout_pages_go_in_place_only_into_cjk_with_the_switch(monkeypatch):
     def route(target: str, layout: bool = True) -> str:
         return page_route(_auto(target), oversized_a3=False, oversized=False, page_kind=KIND_TEXT, layout=layout)
 
+    monkeypatch.setenv(env_name(PDF_LAYOUT_INPLACE_FIRST), "0")
     assert route("zh") == ROUTE_BABELDOC                   # 开关关着：照旧
     for name, value in ON.items():
         monkeypatch.setenv(name, value)
@@ -124,7 +125,7 @@ def test_slide_is_layout_and_prose_page_is_not(tmp_path, monkeypatch):
     assert classify_page(slide, 1, oversized=False).layout
     kind = classify_page(prose, 2, oversized=False)
     assert kind.kind == KIND_TEXT and not kind.layout and kind.prose_share >= 0.12
-    monkeypatch.delenv(next(iter(ON)))
+    monkeypatch.setenv(next(iter(ON)), "0")
     assert not classify_page(slide, 1, oversized=False).layout
 
 
@@ -238,7 +239,8 @@ def test_without_reflow_component_in_place_stays_for_review(tmp_path, monkeypatc
     assert page.route_note == "原位替换没通过检查（数字和原文对不上）"
 
 
-def test_nothing_happens_with_the_switch_off(tmp_path):
+def test_nothing_happens_with_the_switch_off(tmp_path, monkeypatch):
+    monkeypatch.setenv(env_name(PDF_LAYOUT_INPLACE_FIRST), "0")
     runner, prepared, page, check = _setup(tmp_path, [REASON_NUMBERS], reflow=None)
     with patch("core.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])

@@ -41,6 +41,7 @@ def _run(tmp_path, name):
 
 @pytest.mark.skipif(not find_cjk_font(), reason="no CJK font on this machine: in place cannot write Chinese")
 def test_chinese_on_an_underlined_line_sits_above_the_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_UNDERLINE_CLEAR", "0")
     off_date, off_other = _run(tmp_path, "off")
     monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_UNDERLINE_CLEAR", "1")
     on_date, on_other = _run(tmp_path, "on")

@@ -10,6 +10,7 @@ def _native(text, box):
 
 def test_range_word_between_numbers_is_translated_when_switched_on(monkeypatch):
     rows = ["20 à 25%", "CL08. à CL11.", "5 à 10%"]
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_RANGE_WORDS", "0")
     for text in rows:  # switch off: kept as a code, as before
         assert classify({"source_text": text, "origin": "native"}, 0.45, "fr") == ("keep_source", "retained_identifier")
     monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_RANGE_WORDS", "1")
@@ -29,6 +30,7 @@ def test_range_word_leaves_codes_alone(monkeypatch):
 
 def test_question_heading_over_two_lines_joins_when_switched_on(monkeypatch):
     rows = [_native("QUI FAIT", [306, 35, 370, 50]), _native("QUOI ?", [306, 52, 358, 67])]
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_QUESTION_HEADING", "0")
     assert len(extract.group_paragraphs(rows, [], [])) == 2  # switch off: as before
     monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_QUESTION_HEADING", "1")
     out = extract.group_paragraphs(rows, [], [])
@@ -50,6 +52,7 @@ def test_url_gaps_survive_babeldoc_when_switched_on(monkeypatch):
 
     text = ("<style id='1'>法国环境与能源管理署（ADEME）：</style><style id='3'>www.youtube.com/watch?v</style>{v5}"
             "<style id='6'>MOELYi5-G7Y www.ademe.fr www.supertaqa.ma</style>")
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_REFLOW_URL_GAPS", "0")
     assert keep_url_gaps(text, "zh") == text  # switch off: as before
     monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_REFLOW_URL_GAPS", "1")
     assert keep_url_gaps(text, "zh") == text.replace("G7Y www.ademe.fr www.", f"G7Y{URL_GAP}www.ademe.fr{URL_GAP}www.")
