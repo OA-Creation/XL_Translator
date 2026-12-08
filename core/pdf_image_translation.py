@@ -2539,7 +2539,7 @@ class PdfImageTranslationRunner(
             if self._settings.pdf.generate_compressed_pdf:
                 self._log(
                     "INFO",
-                    "将同时生成高清 PDF 和压缩 PDF",
+                    "将生成高清 PDF；有图片页时另生成压缩 PDF",
                 )
             else:
                 self._log("INFO", "将只生成高清 PDF")
@@ -3839,9 +3839,19 @@ class PdfImageTranslationRunner(
             compressed_built = False
             had_compressed = bool(record.compressed_pdf_path)
             record.compression_error = ""
-            if self._settings.pdf.generate_compressed_pdf or (
+            want_compressed = self._settings.pdf.generate_compressed_pdf or (
                 keep_compressed_output and had_compressed
-            ):
+            )
+            # 压缩版只对栅格页图做有损压缩；原位替换、段落重排、转 Word 等矢量导入的页
+            # 原样搬过去。整份没有一张栅格页图时，压缩版和高清版一样大，生成了只是多一份
+            # 重复文件——直接不做（旧的压缩版随后照常清掉）。
+            compression_pointless = want_compressed and not _record_has_raster_pages(record)
+            if compression_pointless:
+                self._log(
+                    "INFO",
+                    f"[{record.name}] 全部页面都是矢量页，压缩不会变小，不另生成压缩 PDF",
+                )
+            elif want_compressed:
                 try:
                     self._assemble_translated_pdf(
                         record,
@@ -3884,7 +3894,12 @@ class PdfImageTranslationRunner(
                 if _record_needs_review(record)
                 else PDF_OUTPUT_STATE_COMPLETED
             )
-            if keep_compressed_output and had_compressed and not compressed_built:
+            if (
+                keep_compressed_output
+                and had_compressed
+                and not compressed_built
+                and not compression_pointless
+            ):
                 # 换回上一版承诺「失败整体回滚」：旧压缩版留在原处，交给调用方回滚。
                 if not record.compression_error:
                     record.compression_error = "压缩版 PDF 未能重新生成。"
@@ -5258,6 +5273,28 @@ def _safe_file_size(path: str | Path) -> int:
         return Path(path).stat().st_size
     except OSError:
         return 0
+
+
+def _record_has_raster_pages(record: PdfFileRecord) -> bool:
+    """装配时是否至少有一页走栅格页图（压缩版唯一会变小的地方）。
+
+    判断顺序和 ``_assemble_translated_pdf`` 的分支一致：转 Word 段、段落重排页、
+    大幅面页（原位替换结果或原文矢量页）都是矢量导入，压缩版不碰它们。
+    """
+    done_segments = {
+        int(item["segment"])
+        for item in record.word_segments
+        if item.get("status") == "done" and item.get("pdf_path") and Path(item["pdf_path"]).exists()
+    }
+    for page in record.pages:
+        if page.word_status == "done" and page.word_segment in done_segments:
+            continue
+        if page.babeldoc_status == "done" and page.babeldoc_pdf_path and Path(page.babeldoc_pdf_path).exists():
+            continue
+        if page.skipped_oversize:
+            continue
+        return True
+    return False
 
 
 def _write_compressed_page_jpeg(source_path: Path, output_path: Path) -> Path:
