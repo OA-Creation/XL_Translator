@@ -72,6 +72,8 @@ from core.cad_writeback import (
     append_marker,
     compatible_font,
     ensure_app_id,
+    inline_font,
+    needs_own_font,
     ensure_translation_style,
     needs_big_font,
     marker_records,
@@ -1574,10 +1576,11 @@ def _assemble_runs(
     translations: Mapping[str, str],
     *,
     escape: bool = True,
+    run_font: str | None = None,
 ) -> str:
     """The MTEXT / MLEADER value with every translated run replaced (controls kept)."""
     assembled = "".join(records[index].value for index in unit.record_indices)
-    return _replace_runs(assembled, unit.runs, translations, escape=escape)
+    return _replace_runs(assembled, unit.runs, translations, escape=escape, run_font=run_font)
 
 
 def _replace_runs(
@@ -1586,7 +1589,17 @@ def _replace_runs(
     translations: Mapping[str, str],
     *,
     escape: bool = True,
+    run_font: str | None = None,
 ) -> str:
+    """``run_font``：给每段译文套上的字体代码（``\\fArial|…;``），见 ``core.cad_writeback.inline_font``。"""
+    def wrap(text: str, target: str) -> str:
+        # 留着汉字、□ 这类只有大字体有的符号的不套：Arial 里没有它们。
+        if not run_font or not text.strip() or needs_big_font(target):
+            return text
+        leading = text[:len(text) - len(text.lstrip())]
+        trailing = text[len(text.rstrip()):]
+        return f"{leading}{{{run_font}{text.strip()}}}{trailing}"
+
     for run in reversed(runs):
         target = translations.get(run.text)
         if not target:
@@ -1600,19 +1613,19 @@ def _replace_runs(
             span = assembled[first_start:first_end]
             leading = re.match(r"\s*", span).group(0)
             trailing = re.search(r"\s*$", span).group(0)
-            replacement = _encode_dxf_text(
+            replacement = wrap(_encode_dxf_text(
                 leading + _safe_translation(span.strip(), target) + trailing, multiline=False, escape=escape,
-            )
+            ), target)
             assembled = assembled[:first_start] + replacement + assembled[first_end:]
             continue
         span = assembled[run.start:run.end]
         leading = re.match(r"\s*", span).group(0)
         trailing = re.search(r"\s*$", span).group(0)
-        replacement = _encode_dxf_text(
+        replacement = wrap(_encode_dxf_text(
             leading + _safe_translation(span.strip(), target) + trailing,
             multiline=False,
             escape=escape,
-        )
+        ), target)
         assembled = assembled[:run.start] + replacement + assembled[run.end:]
     return assembled
 
@@ -1646,6 +1659,7 @@ def _replace_unit_runs(
     *,
     escape: bool = True,
     strip_shx_fonts: bool = False,
+    run_font: str | None = None,
 ) -> None:
     """Replace MTEXT runs while preserving controls and paragraph topology."""
     if not unit.runs or unit.entity_type not in {"MTEXT", "MLEADER", "MULTILEADER"}:
@@ -1653,7 +1667,7 @@ def _replace_unit_runs(
         if value:
             _replace_unit(records, unit, value, escape=escape)
         return
-    assembled = _assemble_runs(records, unit, translations, escape=escape)
+    assembled = _assemble_runs(records, unit, translations, escape=escape, run_font=run_font)
     if strip_shx_fonts:
         assembled = _MTEXT_SHX_FONT_RE.sub("", assembled)
     _write_mtext_value(records, unit, assembled, escape=escape)
@@ -1734,6 +1748,7 @@ def _write_bilingual(
     style: str | None,
     can_mark: bool,
     escape: bool,
+    run_font: str | None = None,
 ) -> DxfRecord | None:
     """Write 原文 + 译文 for one unit; returns the ``0`` record of an added TEXT.
 
@@ -1759,7 +1774,7 @@ def _write_bilingual(
         return line[0]
     original = "".join(records[index].value for index in unit.record_indices)
     if entity_type in {"MTEXT", "MLEADER", "MULTILEADER"}:
-        translated = _assemble_runs(records, unit, translations, escape=escape)
+        translated = _assemble_runs(records, unit, translations, escape=escape, run_font=run_font)
         part = "{\\H%sx;%s}" % (_BILINGUAL_SCALE, translated)
         _write_mtext_value(records, unit, f"{original}\\P{part}" if below else f"{part}\\P{original}", escape=escape)
     else:
@@ -1788,11 +1803,13 @@ def _write_bilingual(
 _TABLE_CELL_LIMIT = 250
 
 
-def _cell_value(value: str, translations: Mapping[str, str], bilingual: str | None, escape: bool) -> str | None:
+def _cell_value(
+    value: str, translations: Mapping[str, str], bilingual: str | None, escape: bool, run_font: str | None = None,
+) -> str | None:
     runs = _mtext_runs(value)
     if not any(run.text in translations for run in runs):
         return None
-    translated = _replace_runs(value, runs, translations, escape=escape)
+    translated = _replace_runs(value, runs, translations, escape=escape, run_font=run_font)
     if bilingual is None:
         return translated
     part = "{\\H%sx;%s}" % (_BILINGUAL_SCALE, translated)
@@ -1806,6 +1823,7 @@ def plan_table_cells(
     *,
     display_mode: str = "translation",
     escape: bool = True,
+    run_font: str | None = None,
 ) -> list[tuple[DxfRecord, dict[str, str]]]:
     """表格单元格要改成的值：``[(表格的 0 记录, {原值: 新值})]``。
 
@@ -1854,7 +1872,7 @@ def plan_table_cells(
                 continue
             if record.code == 1 and records[index - 1].code == 2:
                 continue  # 长文字分了段，只看最后一段会改坏
-            value = _cell_value(record.value, local, bilingual, escape)
+            value = _cell_value(record.value, local, bilingual, escape, run_font)
             if value is None or value == record.value or len(value) > _TABLE_CELL_LIMIT:
                 continue
             mapping[record.value] = value
@@ -2537,7 +2555,11 @@ class CadTranslationPipeline:
             handles = HandleAllocator(records)
             # 写译文前每段单行文字的样子：写完以后改过的对齐文字要重算起点（见 sync_start_points）。
             signatures_before = text_signatures(records)
-            font = compatible_font(options.target_lang) if options.translation_font == "compatible" else None
+            # 俄文这类原样式画不好的文字，选「原字体」也换（needs_own_font，开关 cad_cyrillic_font）。
+            own_font = needs_own_font(options.target_lang)
+            font = compatible_font(options.target_lang) if options.translation_font == "compatible" or own_font else None
+            # 多行文字原样式不换时（双语、留着汉字的、表格、引线），译文那一段也套上 Arial。
+            run_font = inline_font(options.target_lang)
             # 表记录要在取文字之前加：之后再插记录，取出的文字位置就全错开了。
             style_name = TRANSLATION_STYLE if font and ensure_translation_style(records, handles, font) else None
             can_mark = ensure_app_id(records, handles) if bilingual else False
@@ -2627,6 +2649,7 @@ class CadTranslationPipeline:
                 unchanged = {key for key, value in written.items() if value.strip() == key.strip()}
             table_plans = plan_table_cells(
                 records, candidates, written, display_mode=options.display_mode, escape=escape_unicode,
+                run_font=run_font,
             )
             fit_sources: dict[int, str] = {}
             # 改过的多行文字 → 原文：表格格子里的放不下时整段缩小（见 fit_table_cells）。
@@ -2659,7 +2682,7 @@ class CadTranslationPipeline:
                     # 分栏的说明：中文一个字不动，英文单独成段，排版时排在中文后面的空处
                     # （见 core.cad_columns）。以前接在中文最后，流进下一段说明的位置压着别人。
                     column_pending[id(records[start])] = ColumnTranslation(
-                        _assemble_runs(records, unit, written, escape=escape_unicode),
+                        _assemble_runs(records, unit, written, escape=escape_unicode, run_font=run_font),
                         unit.plain_text,
                         _translated_plain(unit, written),
                     )
@@ -2678,6 +2701,7 @@ class CadTranslationPipeline:
                         ) else None,
                         can_mark=can_mark,
                         escape=escape_unicode,
+                        run_font=run_font,
                     )
                     if added is not None:
                         stats.bilingual_added += 1
@@ -2694,7 +2718,9 @@ class CadTranslationPipeline:
                     and unit.entity_type in {"TEXT", "ATTRIB", "ATTDEF", "MTEXT"}
                     and (font in _CJK_TRANSLATION_FONTS or not needs_big_font(_translated_plain(unit, written)))
                 )
-                _replace_unit_runs(records, unit, written, escape=escape_unicode, strip_shx_fonts=restyle)
+                _replace_unit_runs(
+                    records, unit, written, escape=escape_unicode, strip_shx_fonts=restyle, run_font=run_font,
+                )
                 if restyle:
                     end = _entity_end(records, start)
                     records[start + 1:end] = set_style(list(records[start + 1:end]), TRANSLATION_STYLE)

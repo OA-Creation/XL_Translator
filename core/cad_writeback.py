@@ -23,6 +23,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from core.internal_switches import CAD_CYRILLIC_FONT, is_enabled
 from core.zh_hant import is_traditional_chinese
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,12 @@ _XDATA_CHUNK = 240
 _LATIN_FONT = ("simplex.shx", "")
 _CJK_FONT = ("gbenor.shx", "gbcbig.shx")
 _CJK_TRADITIONAL_FONT = ("gbenor.shx", "chineset.shx")
+# 西里尔、希腊字母：AutoCAD 自带的西文 SHX 字体画不出，中文图纸原样式里的中文大字体（gbcbig、hztxt 这类
+# 按 GB 2312 收字）倒是有，但按全角汉字的宽度画，字距大得像空了一格（反馈 #42，中→俄）。改用 Windows、
+# macOS 都自带的 Arial（TrueType，收了西里尔和希腊字母）。开关 cad_cyrillic_font。
+TTF_FONT_FAMILY = "Arial"
+_TTF_FONT = ("arial.ttf", "")
+_TTF_LANGS = frozenset({"ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "mn", "tg", "el"})
 _LATIN_LANGS = frozenset({
     "en", "fr", "es", "pt", "de", "it", "nl", "ca", "ro", "pl", "cs", "sk", "sv",
     "da", "no", "nb", "fi", "id", "ms", "tr", "vi", "sw", "af", "hu", "hr", "sl",
@@ -59,9 +66,25 @@ _SHX_SAFE = str.maketrans({
 _CJK_RE = re.compile(r"[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
 
 
+def _base_lang(target_lang: str) -> str:
+    return str(target_lang or "").split("-", 1)[0].split("_", 1)[0].lower()
+
+
+def needs_own_font(target_lang: str) -> bool:
+    """原样式画不好这种文字（西里尔、希腊字母），「原字体」也要换成译文专用样式。"""
+    return _base_lang(target_lang) in _TTF_LANGS and is_enabled(CAD_CYRILLIC_FONT)
+
+
+def inline_font(target_lang: str) -> str | None:
+    """多行文字里给译文加的字体代码：原文样式不换时（双语、表格、引线），译文这一段也用 Arial 画。"""
+    return f"\\f{TTF_FONT_FAMILY}|b0|i0|c0|p34;" if needs_own_font(target_lang) else None
+
+
 def compatible_font(target_lang: str) -> tuple[str, str] | None:
     """译文专用样式用的 ``(字体, 大字体)``；这个目标语言没有合适的自带字体时返回 None。"""
-    base = str(target_lang or "").split("-", 1)[0].split("_", 1)[0].lower()
+    base = _base_lang(target_lang)
+    if needs_own_font(target_lang):
+        return _TTF_FONT
     if base == "zh":
         # 国标大字体只收 GB 2312 的字，繁体字大多不在里面，会显示成问号；繁体改用
         # AutoCAD 自带的繁体大字体（Big5）。
@@ -316,6 +339,13 @@ def ensure_translation_style(records: list[Any], handles: HandleAllocator, font:
             return out
         if 4 not in seen:
             out.insert(anchor + 1, _copy(out[anchor], code=4, value=big))
+        if main.lower().endswith(".ttf"):
+            # AutoCAD 按扩展数据里的字体族名找 TrueType 字体（ezdxf 也这样写）；34 = 可变宽、无衬线。
+            out += [
+                _copy(out[anchor], code=1001, value="ACAD"),
+                _copy(out[anchor], code=1000, value=TTF_FONT_FAMILY),
+                _copy(out[anchor], code=1071, value="34"),
+            ]
         return out
 
     def usable(body: list[Any]) -> bool:

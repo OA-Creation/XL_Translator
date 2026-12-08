@@ -194,6 +194,10 @@ PDF_INPLACE_SPREAD_JOIN = "pdf_inplace_spread_join"
 # （core.pdf_vector.writeback._column_end_along）。以前单栏页只受整页墨迹框限制，幻灯片右上角的日期把框撑宽，
 # 一段译文写到页边（rtcm-bee 第 2 页，12-07）。只改摆放，不改译文；批测第 5 批（2026-12-08）不变差后默认开。
 PDF_INPLACE_COLUMN_EDGE = "pdf_inplace_column_edge"
+# CAD 译成俄文等西里尔、希腊字母时，译文改用 Arial（core.cad_writeback.compatible_font / inline_font）。以前
+# 「推荐字体」没有这类语言的字体，退回原样式；中文图纸原样式带中文大字体，AutoCAD 把这些字母按全角汉字宽度画，
+# 字距大、排版估宽又按半角算，叠在一起（反馈 #42）。「原字体」也一样换。只改字体，不改译文；先关着等批测。
+CAD_CYRILLIC_FONT = "cad_cyrillic_font"
 
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
@@ -238,6 +242,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_LAYOUT_INPLACE_FIRST: True,
     PDF_INPLACE_RANGE_WORDS: True,
     PDF_INPLACE_QUESTION_HEADING: True,
+    CAD_CYRILLIC_FONT: False,
     PDF_REFLOW_URL_GAPS: True,
     PDF_INPLACE_SPREAD_JOIN: True,
     PDF_INPLACE_COLUMN_EDGE: True,
