@@ -451,9 +451,9 @@
     "en": "Processing {0} {0|page|pages} at a time (as set in Settings)",
     "fr": "Traitement de {0} {0|page|pages} à la fois (selon les paramètres)"
   },
-  "将同时生成高清 PDF 和压缩 PDF": {
-    "en": "Both a high-resolution PDF and a compressed PDF will be generated",
-    "fr": "Un PDF haute résolution et un PDF compressé seront générés"
+  "将生成高清 PDF；有图片页时另生成压缩 PDF": {
+    "en": "A high-resolution PDF will be generated, plus a compressed PDF when there are image pages",
+    "fr": "Un PDF haute résolution sera généré, ainsi qu'un PDF compressé s'il y a des pages image"
   },
   "将只生成高清 PDF": {
     "en": "Only a high-resolution PDF will be generated",
@@ -558,6 +558,10 @@
   "[{0}] 继续上次翻译：第 {1} 页的旧译图复制失败，此页将重新生成。": {
     "en": "[{0}] Resume previous translation: could not copy the old translated image for page {1}; this page will be regenerated.",
     "fr": "[{0}] Reprendre la traduction précédente : impossible de copier l'ancienne image traduite de la page {1} ; cette page sera régénérée."
+  },
+  "[{0}] 全部页面都是矢量页，压缩不会变小，不另生成压缩 PDF": {
+    "en": "[{0}] All pages are vector, so compression would not make it smaller; no compressed PDF created",
+    "fr": "[{0}] Toutes les pages sont vectorielles : la compression ne réduirait pas la taille, aucun PDF compressé créé"
   },
   "[{0}] 已生成压缩 PDF：{1}": {
     "en": "[{0}] Compressed PDF generated: {1}",
