@@ -1756,11 +1756,16 @@ class PdfImageTranslationRunner(
         # ``page_rerun_state`` 会让界面写出「第 N 页正在重新生成」。
         self._restore_page_key: tuple[str, int] | None = None
         self._finished_output_dir: Path | None = None
+        self._finished_manifest_path: str = ""
         self._finished_started_at: datetime | None = None
         self._finished_elapsed_sec = 0.0
         self._finished_stopped = False
         self._finished_stop_reason = ""
         self._finished_fatal_error = ""
+        # 「复核译文」旁路元数据：仅在内存记录可编辑原位页/截图页的 manifest 路径、语种与
+        # 装订后的输出页码映射，供任务收尾时 core/review_edit/pdf_ledger.py 持久化。
+        self._review_inplace_pages: dict[tuple[str, int], dict[str, Any]] = {}
+        self._assembled_page_maps: dict[str, dict[str, Any]] = {}
         self._process_artifacts: ProcessArtifacts | None = None
         self._process_work_dir: Path | None = None
         self._result_patch: dict[str, Any] = {}
@@ -1975,6 +1980,31 @@ class PdfImageTranslationRunner(
     # 换回不调用模型、不计费：这一页的上一版页图还在页面存档里（重生成成功时留的），
     # 输出文件本来就是从全部页图整份重装的，所以「换回」＝把两版页图对调一次，再走
     # 和重生成成功后完全相同的重装配路径。同步做完，没有后台线程。
+
+    def _record_inplace_review_meta(
+        self,
+        source_path: str,
+        page_number: int,
+        *,
+        route: str,
+        manifest_path: str,
+        writeback_path: str = "",
+        paint_raster: bool = False,
+        source_lang: str = "",
+        inplace_pdf_path: str = "",
+        scene_profile: str = "",
+    ) -> None:
+        """记录单个原位替换/截图原位页的台账元数据（线程安全、纯旁路）。"""
+        with self._page_status_lock:
+            self._review_inplace_pages[(str(source_path), int(page_number))] = {
+                "route": str(route),
+                "manifest_path": str(manifest_path),
+                "writeback_path": str(writeback_path),
+                "paint_raster": bool(paint_raster),
+                "source_lang": str(source_lang),
+                "inplace_pdf_path": str(inplace_pdf_path),
+                "scene_profile": str(scene_profile),
+            }
 
     def _remember_finished_run(
         self,
@@ -2817,6 +2847,7 @@ class PdfImageTranslationRunner(
             manifest_path, report_path = write_pdf_manifest_and_report(
                 summary, artifact_dir=self._process_work_dir
             )
+            self._finished_manifest_path = str(manifest_path)
             logger.info(f"[PDF] 已写入进度记录：{manifest_path.name}")
             self._log("INFO", f"已写入翻译报告：{report_path.name}")
             self._queue.put(ProgressMsg(4, 4, "生成文件", 1, 1))
@@ -3456,6 +3487,7 @@ class PdfImageTranslationRunner(
                             # 截图：先试文字识别 + 原位替换，不成再交图像模型（core/pdf_screenshot.py）
                             generate = self._screenshot_or_generate
                             extra["screenshot_name"] = prepared.record.name
+                            extra["screenshot_source_path"] = prepared.record.source_path
                         else:
                             self._scan_scene_gate_for_submit(prepared.record.source_path, concurrency)
                         future = executor.submit(
@@ -4023,6 +4055,11 @@ class PdfImageTranslationRunner(
                     logger.debug(f"[PDF] 清理未完成的译图临时文件失败：{temp_path}：{cleanup_exc!r}")
                 raise
             os.replace(temp_path, output_path)
+            with self._page_status_lock:
+                self._assembled_page_maps[str(record.source_path)] = {
+                    "output_page_count": 1,
+                    "page_output_indices": {1: 0},
+                }
             metadata = build_translation_metadata(
                 surface="pdf",
                 source_path=record.source_path,
@@ -4775,6 +4812,9 @@ class PdfImageTranslationRunner(
         source_doc = None
         # 有页是整页导入的（矢量页）：pdfium 每导入一页都把它用到的字体复制一份，存完要合并。
         vector_imported = False
+        # 追踪装订后每一页在输出 PDF 中的 0 起页码索引（兼容 ROUTE_WORD 变页数段导致的偏移）。
+        page_output_indices: dict[int, int] = {}
+        output_page_count = 0
         try:
             with tempfile.TemporaryDirectory(prefix="xl-translator-pdf-") as tmp_dir:
                 temp_dir = Path(tmp_dir)
@@ -4797,11 +4837,13 @@ class PdfImageTranslationRunner(
                         continue
                     if page.babeldoc_status == "done" and page.babeldoc_pdf_path and Path(page.babeldoc_pdf_path).exists():
                         # 段落重排译好、通过检查的单页：和原位替换一样矢量导入，压缩版也不做有损处理。
+                        output_idx = len(out_doc)
                         babeldoc_doc = _open_pdf_document(Path(page.babeldoc_pdf_path))
                         try:
                             out_doc.import_pages(babeldoc_doc, pages=[0])
                         finally:
                             babeldoc_doc.close()
+                        page_output_indices[int(page.page_number)] = output_idx
                         vector_imported = True
                         continue
                     if page.skipped_oversize:
@@ -4809,6 +4851,7 @@ class PdfImageTranslationRunner(
                         # 无论这一页是矢量导入还是栅格化图片页，只要在这里按
                         # 顺序处理，输出页序就和原文档一致，不需要额外记录
                         # 插入位置。压缩版也走这条分支：大幅面页不能被有损压缩。
+                        output_idx = len(out_doc)
                         if page.inplace_status == "done" and page.inplace_pdf_path and Path(page.inplace_pdf_path).exists():
                             # 原位替换后的单页：矢量、图片都在，压缩版同样不做有损处理。
                             inplace_doc = _open_pdf_document(Path(page.inplace_pdf_path))
@@ -4816,11 +4859,13 @@ class PdfImageTranslationRunner(
                                 out_doc.import_pages(inplace_doc, pages=[0])
                             finally:
                                 inplace_doc.close()
+                            page_output_indices[int(page.page_number)] = output_idx
                             vector_imported = True
                             continue
                         if source_doc is None:
                             source_doc = _open_pdf_document(Path(record.source_copy_path))
                         out_doc.import_pages(source_doc, pages=[page.page_number - 1])
+                        page_output_indices[int(page.page_number)] = output_idx
                         vector_imported = True
                         continue
                     if not page.translated_image_path:
@@ -4839,6 +4884,7 @@ class PdfImageTranslationRunner(
                                 f"{user_facing_reason(exc, fallback='这一页压缩时出错。')}",
                             )
                             image_path = Path(page.translated_image_path)
+                    output_idx = len(out_doc)
                     _append_pdf_image_page(
                         pdfium,
                         out_doc,
@@ -4846,6 +4892,8 @@ class PdfImageTranslationRunner(
                         page_width_pt=page.page_width_pt,
                         page_height_pt=page.page_height_pt,
                     )
+                    page_output_indices[int(page.page_number)] = output_idx
+                output_page_count = len(out_doc)
                 out_doc.save(temp_pdf)
             if vector_imported:
                 out_doc.close()
@@ -4862,6 +4910,12 @@ class PdfImageTranslationRunner(
                 source_doc.close()
             out_doc.close()
         os.replace(temp_pdf, output_pdf)
+        if not compressed:
+            with self._page_status_lock:
+                self._assembled_page_maps[str(record.source_path)] = {
+                    "output_page_count": output_page_count,
+                    "page_output_indices": page_output_indices,
+                }
 
     def _resolve_pdf_concurrency(self, auto_concurrency: int | None = None) -> int:
         """Runtime page concurrency: the explicit setting wins, blank means default.
