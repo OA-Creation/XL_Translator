@@ -1,4 +1,4 @@
-"""任务详情「复核译文」的接口（Word、Excel、扩展格式、CAD 共用一套）。"""
+"""任务详情「复核译文」的接口（Word、Excel、扩展格式、CAD、PDF 原位替换共用一套）。"""
 
 from __future__ import annotations
 

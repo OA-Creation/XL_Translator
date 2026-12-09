@@ -43,7 +43,7 @@ from core.pdf_image_translation import (
 )
 from core.pdf_vector import InplaceHooks, find_cjk_font
 from core.review_edit import pdf_ledger, store
-from core.review_edit.surfaces import review_edit_supported
+from core.review_edit.surfaces import review_edit_supported, uses_generic_review_recorder
 from settings import AppSettings, PdfSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.test_pdf_image_translation import _png_bytes, _RecordingImageClient
@@ -242,8 +242,9 @@ class PdfReviewLedgerTests(IsolatedAppDataTestCase):
 
         self.assertEqual(len(sig_without_ledger), len(sig_with_ledger))
         self.assertEqual(sig_without_ledger, sig_with_ledger)
-        # 确认本 PR 未放开 surfaces.py 中的 "pdf"
-        self.assertFalse(review_edit_supported("pdf"))
+        # PR 3a 已放开 surfaces.py 中的 "pdf"，但 PDF 不挂通用 ReviewRecorder
+        self.assertTrue(review_edit_supported("pdf"))
+        self.assertFalse(uses_generic_review_recorder("pdf"))
 
     # ── 2. 混合 PDF + ROUTE_WORD 变页数偏移 + review / writable 语义 ──
 

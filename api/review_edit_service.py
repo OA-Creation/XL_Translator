@@ -1,8 +1,9 @@
 """任务详情「复核译文」背后的服务：译文列表、改一条存一条、撤销、导出导入 Excel、按修改写回。
 
-Word、Excel 和扩展格式（PPT、字幕、文本……）走通用的记录（``core.review_edit``）；CAD 的对照表
-（``api.cad_review_service``）接到同一套接口上，界面只认这一套。写回不调用模型、不花钱，所以不占
-任务资源组，只是同一个任务同时只能有一次写回。
+Word、Excel 和扩展格式（PPT、字幕、文本……）走通用的记录（``core.review_edit``）；PDF 原位替换
+与截图原位走专用台账与无模型单页重渲染写回（``core.review_edit.pdf_ledger`` / ``pdf_rewrite``）；
+CAD 的对照表（``api.cad_review_service``）接到同一套接口上，界面只认这一套。写回不调用模型、不花钱，
+所以不占任务资源组，只是同一个任务同时只能有一次写回。
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ _UNAVAILABLE = {
     "resume": "这次是「接着上次继续」翻的，译文记录不完整，只能查看。请完整翻译一次后再改。",
 }
 _EXPORT_HEADERS = ("文件", "原文", "模型译文", "改成", "复核原因", "出现次数")
+_PDF_EXPORT_HEADERS = ("文件", "位置", "原文", "模型译文", "改成", "复核原因", "出现次数")
+_PDF_FLOW = "pdf_pages"
 _CONTEXT_ITEMS = 2
 _SHEET_REVIEW = "需复核"
 _SHEET_ALL = "全部译文"
@@ -83,6 +86,20 @@ class ReviewEditService:
         if not review_edit_supported(str(status.get("surface") or "")):
             raise TaskInputError("这类任务还不能在这里复核译文。")
         ledger = self._ledger(task_id)
+        is_pdf = ledger.get("flow") == _PDF_FLOW
+        pdf_scope: dict[str, Any] | None = None
+        if is_pdf:
+            raw_scope_obj = ledger.get("pdf_scope")
+            raw_scope: Mapping[str, Any] = raw_scope_obj if isinstance(raw_scope_obj, Mapping) else {}
+            pdf_scope = {
+                "total_pages": int(raw_scope.get("total_pages") or 0),
+                "editable_pages": int(raw_scope.get("editable_pages") or 0),
+                "image_pages": int(raw_scope.get("image_pages") or 0),
+                "other_uneditable_pages": int(raw_scope.get("other_uneditable_pages") or 0),
+                "supported_routes": [str(item) for item in raw_scope.get("supported_routes") or ()],
+            }
+            if pdf_scope["editable_pages"] <= 0:
+                raise TaskInputError("这次 PDF 任务没有可文字编辑的页面，无法打开复核译文。")
         edits = store.load_edits(task_id)
         asks = self.asks.states(task_id)
         files = []
@@ -99,7 +116,7 @@ class ReviewEditService:
                 current = row.get("translation") if value is None or confirmed else value
                 kept = current == KEEP_SOURCE or ((value is None or confirmed) and bool(row.get("kept")))
                 review = bool(row.get("review")) and applied is None
-                rows.append({
+                item: dict[str, Any] = {
                     "key": key,
                     "source": row.get("source") or "",
                     "model": row.get("translation") or "",
@@ -119,26 +136,46 @@ class ReviewEditService:
                     "after": [_clip(text) for text in sources[index + 1:index + 1 + _CONTEXT_ITEMS]],
                     "order": index,
                     "ask": asks.get(f"{entry.get('key')}\u0000{key}"),
-                })
+                }
+                if is_pdf:
+                    item["page"] = int(row.get("page") or 1)
+                    item["row_id"] = str(row.get("row_id") or "")
+                    item["route"] = str(row.get("route") or "")
+                    item["writable"] = bool(row.get("writable", True))
+                rows.append(item)
                 totals["review"] += int(review)
                 totals["pending"] += int(key in pending)
                 totals["applied"] += int(applied is not None)
             totals["rows"] += len(rows)
-            files.append({
+            file_item: dict[str, Any] = {
                 "key": entry.get("key"),
                 "name": entry.get("name"),
                 "output_name": entry.get("output_name"),
                 "rows": rows,
-            })
+            }
+            if is_pdf:
+                file_item["page_count"] = int(entry.get("page_count") or 0)
+                file_item["editable_page_numbers"] = [int(p) for p in entry.get("editable_page_numbers") or ()]
+                file_item["image_page_numbers"] = [int(p) for p in entry.get("image_page_numbers") or ()]
+            files.append(file_item)
+        if is_pdf and totals["rows"] <= 0:
+            raise TaskInputError("这次 PDF 任务没有可文字编辑的页面，无法打开复核译文。")
+        rewritable = bool(ledger.get("rewritable"))
         reason = str(ledger.get("reason") or "")
+        if is_pdf and rewritable:
+            from core.review_edit import pdf_ledger
+
+            if pdf_ledger.load_pdf_replay(task_id) is None:
+                rewritable = False
+                reason = "replay_missing"
         with self._lock:
             rewrite_state = dict(self._rewrites.get(task_id) or {"active": False})
-        return {
+        result: dict[str, Any] = {
             "task_id": task_id,
-            "kind": "generic",
+            "kind": "pdf" if is_pdf else "generic",
             "target_lang": ledger.get("target_lang") or "",
-            "rewritable": bool(ledger.get("rewritable")),
-            "reason": "" if ledger.get("rewritable") else _UNAVAILABLE.get(reason.split(":", 1)[0], "这次任务的译文记录不完整，只能查看，不能写回。"),
+            "rewritable": rewritable,
+            "reason": "" if rewritable else _UNAVAILABLE.get(reason.split(":", 1)[0], "这次任务的译文记录不完整，只能查看，不能写回。"),
             "files": files,
             "totals": totals,
             "rewrite": rewrite_state,
@@ -146,6 +183,9 @@ class ReviewEditService:
             "max_len": review_memory.current_max_len(),
             "asking": sum(1 for item in asks.values() if item.get("state") == "running"),
         }
+        if is_pdf and pdf_scope is not None:
+            result["pdf_scope"] = pdf_scope
+        return result
 
     def summary(self, task_id: str) -> dict[str, Any]:
         """任务详情标题行用：能不能打开「复核译文」、改了几条。不抛错，打不开时 available=False。"""
@@ -153,7 +193,7 @@ class ReviewEditService:
             page = self.page(task_id)
         except (TaskInputError, TaskConflictError, LookupError) as exc:
             return {"available": False, "reason": str(exc)}
-        return {
+        out: dict[str, Any] = {
             "available": True,
             "kind": page["kind"],
             "rewritable": page["rewritable"],
@@ -162,6 +202,15 @@ class ReviewEditService:
             "rewrite": page["rewrite"],
             "max_len": review_memory.current_max_len(),
         }
+        if page["kind"] == "pdf":
+            out["pdf_scope"] = page["pdf_scope"]
+            out["editable_pages_by_file"] = {
+                str(file["key"]): list(file.get("editable_page_numbers") or [])
+                for file in page["files"]
+            }
+            if page.get("last_rewrite") is not None:
+                out["last_rewrite"] = page["last_rewrite"]
+        return out
 
     # ── 改一条 / 撤销 ───────────────────────────────────
 
@@ -185,6 +234,16 @@ class ReviewEditService:
         if cleaned is None or cleaned == "" or cleaned == baseline:
             pending.pop(key, None)
         else:
+            if row.get("writable") is False and cleaned != CONFIRMED:
+                raise TaskInputError(
+                    str(row.get("reason") or "原文位于图片或不可安全擦除区域，无法原位改写")
+                )
+            if ledger.get("flow") == _PDF_FLOW and cleaned not in (KEEP_SOURCE, CONFIRMED):
+                from core.review_edit import pdf_ledger
+
+                validation_error = pdf_ledger.validate_edit_value(row, cleaned)
+                if validation_error:
+                    raise TaskInputError(validation_error)
             pending[key] = cleaned
         edits[file_key] = pending
         store.save_edits(task_id, edits)
@@ -215,9 +274,9 @@ class ReviewEditService:
             review = self._cad.review(task_id)
             keys = [str(file["key"]) for file in review.get("files") or [] if file.get("rewritable")]
             return self._cad.rewrite(task_id, keys)
-        ledger = self._ledger(task_id)
-        if not ledger.get("rewritable"):
-            raise TaskInputError(self.page(task_id)["reason"])
+        page = self.page(task_id)
+        if not page.get("rewritable"):
+            raise TaskInputError(page["reason"])
         if not any(store.load_edits(task_id).values()):
             raise TaskInputError("还没有改过译文。")
         with self._lock:
@@ -244,6 +303,29 @@ class ReviewEditService:
 
     def _rewrite_now(self, task_id: str) -> dict[str, Any]:
         ledger = self._ledger(task_id)
+        if ledger.get("flow") == _PDF_FLOW:
+            from core.review_edit import pdf_rewrite
+
+            shutdown = getattr(self._tasks, "_shutdown", None)
+            shutdown_is_set = getattr(shutdown, "is_set", None)
+            stop_requested = (lambda: bool(shutdown_is_set())) if callable(shutdown_is_set) else None
+            outcome = pdf_rewrite.rewrite(
+                task_id,
+                task_manager=self._tasks,
+                stop_requested=stop_requested,
+                acquire_lock=True,
+            )
+            return {
+                "ok": True,
+                "message": "",
+                "count": outcome.changed_count,
+                "files": outcome.written,
+                "remembered": outcome.remembered,
+                "updated_pages": outcome.updated_pages,
+                "overflow_count": outcome.overflow_count,
+                "skipped_count": outcome.skipped_count,
+                "warnings": outcome.warnings,
+            }
         pending = store.load_edits(task_id)
         outcome = rewrite(task_id, build_runner=self._tasks.build_review_runner)
         # 记录里写下这次写回：已写回的修改成为新的底稿，待写回的清空。
@@ -322,6 +404,12 @@ class ReviewEditService:
         from openpyxl.styles import Alignment, Font, PatternFill
 
         page = self.page(task_id)
+        is_pdf = page["kind"] == "pdf"
+        format_location = None
+        if is_pdf:
+            from core.review_edit import pdf_ledger
+
+            format_location = pdf_ledger.format_export_location
         workbook = Workbook()
         # 两张表（maple 12-05）：「需复核」只放被标出来的；「全部译文」放全部，需复核的标黄排在前面。
         # 两张表都能改，导回时都读；同一句两张表改得不一样，以「需复核」那张为准。
@@ -330,27 +418,52 @@ class ReviewEditService:
         for extra in workbook.worksheets[2:]:
             workbook.remove(extra)
         fill = PatternFill("solid", fgColor="FFF2CC")
+        headers = _PDF_EXPORT_HEADERS if is_pdf else _EXPORT_HEADERS
         for sheet in (review_sheet, all_sheet):
-            sheet.append(list(_EXPORT_HEADERS))
+            sheet.append(list(headers))
             for cell in sheet[1]:
                 cell.font = Font(bold=True)
         for file in page["files"]:
             for row in sorted(file["rows"], key=lambda item: (not item["review"], item["order"])):
-                edited = row["current"] if (row["pending"] or row["applied"]) else ""
-                values = [file["name"], row["source"], row["model"], edited, row["reason"], row["count"] or ""]
+                if is_pdf:
+                    writable = row.get("writable", True) is not False
+                    edited = "" if not writable else (row["current"] if (row["pending"] or row["applied"]) else "")
+                    reason = str(row.get("reason") or "")
+                    if not writable:
+                        if not reason:
+                            reason = "原文位于图片或不可安全擦除区域，无法原位改写"
+                        elif "不可" not in reason and "无法" not in reason:
+                            reason = f"不可原位改写：{reason}"
+                    location_label = format_location(row) if format_location is not None else ""
+                    values = [
+                        file["name"],
+                        location_label,
+                        row["source"],
+                        row["model"],
+                        edited,
+                        reason,
+                        row["count"] or "",
+                    ]
+                else:
+                    edited = row["current"] if (row["pending"] or row["applied"]) else ""
+                    values = [file["name"], row["source"], row["model"], edited, row["reason"], row["count"] or ""]
                 if row["review"] or row.get("flagged"):
                     review_sheet.append(values)
                 all_sheet.append(values)
                 if row["review"]:
                     for cell in all_sheet[all_sheet.max_row]:
                         cell.fill = fill
+        columns = "ABCDEFG" if is_pdf else "ABCDEF"
+        widths = (24, 18, 48, 48, 48, 30, 10) if is_pdf else (24, 48, 48, 48, 28, 10)
+        wrap_slice = slice(2, 6) if is_pdf else slice(1, 5)
+        freeze = "C2" if is_pdf else "B2"
         for sheet in (review_sheet, all_sheet):
-            for column, width in zip("ABCDEF", (24, 48, 48, 48, 28, 10), strict=True):
+            for column, width in zip(columns, widths, strict=True):
                 sheet.column_dimensions[column].width = width
             for row in sheet.iter_rows(min_row=2):
-                for cell in row[1:5]:
+                for cell in row[wrap_slice]:
                     cell.alignment = Alignment(wrap_text=True, vertical="top")
-            sheet.freeze_panes = "B2"
+            sheet.freeze_panes = freeze
         buffer = io.BytesIO()
         workbook.save(buffer)
         return buffer.getvalue()
@@ -367,8 +480,22 @@ class ReviewEditService:
         except Exception as exc:  # noqa: BLE001 - 文件不是 xlsx
             raise TaskInputError("读不出这个文件，请选择从这里导出、改好后保存的 Excel 文件（.xlsx）。") from exc
         page = self.page(task_id)
+        is_pdf = page["kind"] == "pdf"
         by_name = {str(file["name"]): file for file in page["files"]}
+        loc_indices: dict[str, dict[str, dict[str, Any]]] = {}
+        normalize_loc = None
+        if is_pdf:
+            from core.review_edit import pdf_ledger
+
+            normalize_loc = pdf_ledger.normalize_export_location
+            for file in page["files"]:
+                index_map: dict[str, dict[str, Any]] = {}
+                for file_row in file["rows"]:
+                    index_map[normalize_loc(pdf_ledger.format_export_location(file_row))] = file_row
+                    index_map[normalize_loc(str(file_row["key"]))] = file_row
+                loc_indices[str(file["key"])] = index_map
         changes: dict[tuple[str, str], str] = {}
+        skipped_unwritable = 0
         matched = False
         # 先读「需复核」再读「全部译文」（老版本导出的只有一张表也能读）；同一句以先读到的修改为准。
         for sheet in sorted(workbook.worksheets, key=lambda item: item.title != _SHEET_REVIEW):
@@ -378,16 +505,33 @@ class ReviewEditService:
                 name_col, source_col, edit_col = (header.index(name) for name in ("文件", "原文", "改成"))
             except ValueError:
                 continue
+            loc_col = header.index("位置") if "位置" in header else None
+            need_cols = max(name_col, source_col, edit_col, loc_col if loc_col is not None else 0) + 1
             matched = True
             for values in rows:
-                cells = list(values or ()) + [None] * 6
+                cells = list(values or ())
+                if len(cells) < need_cols:
+                    cells.extend([None] * (need_cols - len(cells)))
                 name, source = str(cells[name_col] or "").strip(), str(cells[source_col] or "")
                 edited = str(cells[edit_col] or "").strip()
                 file = by_name.get(name)
                 if not file or not edited:
                     continue
-                row = next((item for item in file["rows"] if item["source"] == source), None)
-                if row is None or edited == row["current"]:
+                row: dict[str, Any] | None = None
+                loc_raw = str(cells[loc_col] or "").strip() if loc_col is not None else ""
+                if is_pdf and loc_raw and normalize_loc is not None:
+                    row = (loc_indices.get(str(file["key"])) or {}).get(normalize_loc(loc_raw))
+                else:
+                    candidates = [item for item in file["rows"] if item["source"] == source]
+                    row = next((item for item in candidates if item.get("writable") is not False), None)
+                    if row is None and candidates:
+                        row = candidates[0]
+                if row is None:
+                    continue
+                if row.get("writable") is False:
+                    skipped_unwritable += 1
+                    continue
+                if edited == row["current"]:
                     continue
                 changes.setdefault((str(file["key"]), row["key"]), edited)
         if not matched:
@@ -398,7 +542,10 @@ class ReviewEditService:
             self.save(task_id, file_key, row_key, edited)
             count += 1
         workbook.close()
-        return {"rows": count}
+        result: dict[str, Any] = {"rows": count}
+        if skipped_unwritable:
+            result["skipped"] = skipped_unwritable
+        return result
 
     # ── CAD：接到同一套接口上 ───────────────────────────
 

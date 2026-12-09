@@ -857,3 +857,42 @@ def load_page_manifest(
             logger.warning(f"[复核译文] manifest 摘要不匹配：{manifest_relpath}")
             return None
     return read_json(target)
+
+
+# ── 服务层校验与导出位置辅助（PR 3a；为 PR 4 预留路由校验扩展）────────
+
+#: 按路由注册的编辑值校验器；返回空串 / ``None`` 表示放行，非空字符串为面向用户的错误提示。
+#: 当前 ``inplace`` / ``screenshot`` 直接放行；PR 4 接入 ``babeldoc`` 时可在此注册占位符校验。
+_ROUTE_VALUE_VALIDATORS: dict[str, Callable[[Mapping[str, Any], str], str | None]] = {}
+
+
+def validate_edit_value(row: Mapping[str, Any], value: str) -> str | None:
+    """保存单条 PDF 译文修改前的轻量校验挂钩。
+
+    返回 ``None`` 表示校验通过；返回非空提示文本时由服务层拒绝保存。
+    """
+    route = str(row.get("route") or "").strip()
+    validator = _ROUTE_VALUE_VALIDATORS.get(route)
+    if validator is None:
+        return None
+    return validator(row, value) or None
+
+
+def format_export_location(row: Mapping[str, Any]) -> str:
+    """生成 PDF 复核译文 Excel 导出表的「位置」列文案。"""
+    route = str(row.get("route") or "").strip()
+    row_id = str(row.get("row_id") or "").strip()
+    page = row.get("page")
+    if route == ROUTE_SCREENSHOT:
+        return f"图片文件 · {row_id}" if row_id else "图片文件"
+    if page is not None and row_id:
+        return f"第 {int(page)} 页 · {row_id}"
+    if page is not None:
+        return f"第 {int(page)} 页"
+    return str(row.get("location") or row.get("key") or "")
+
+
+def normalize_export_location(text: str) -> str:
+    """规范化「位置」列文本，容忍用户编辑 Excel 时的空格与分隔符差异。"""
+    cleaned = "".join(str(text or "").split())
+    return cleaned.replace("•", "·").replace("・", "·").replace("|", "·").lower()
