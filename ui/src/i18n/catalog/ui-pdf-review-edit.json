@@ -1,0 +1,86 @@
+{
+  "改文字": {
+    "en": "Edit text",
+    "fr": "Modifier le texte"
+  },
+  "修改该页需要复核的译文，不重新调用模型": {
+    "en": "Edit translations flagged for review on this page without calling the model again",
+    "fr": "Modifier les traductions à vérifier sur cette page sans rappeler le modèle"
+  },
+  "有页面正在重新生成，请待完成后再修改文字。": {
+    "en": "A page is currently being regenerated. Wait until it finishes before editing text.",
+    "fr": "Une page est en cours de régénération. Attendez la fin avant de modifier le texte."
+  },
+  "该处无法原位擦除重写，暂不支持修改译文。": {
+    "en": "This text cannot be safely replaced in place, so editing its translation is not supported.",
+    "fr": "Ce texte ne peut pas être remplacé sur place en toute sécurité ; la modification de sa traduction n'est pas prise en charge."
+  },
+  "本任务共 {0} 页：可在此修改 {1} 页文字页；另 {2} 页为图像翻译页（请在 PDF 工作区逐页重新生成），写回时其余页面原样保留。": {
+    "en": "{0} {0|page|pages} in this task: {1} text {1|page|pages} can be edited here; {2} {2|page is|pages are} image-translated (regenerate per page in the PDF workspace). Other pages stay unchanged when writing back.",
+    "fr": "{0} {0|page|pages} dans cette tâche : {1} {1|page texte modifiable|pages texte modifiables} ici ; {2} {2|page traduite en image|pages traduites en image} (régénérez par page dans l'espace PDF). Les autres pages restent inchangées lors de l'écriture."
+  },
+  "本任务共 {0} 页：可在此修改 {1} 页文字页；另 {2} 页不支持文字修改，写回时其余页面原样保留。": {
+    "en": "{0} {0|page|pages} in this task: {1} text {1|page|pages} can be edited here; {2} {2|page does|pages do} not support text editing. Other pages stay unchanged when writing back.",
+    "fr": "{0} {0|page|pages} dans cette tâche : {1} {1|page texte modifiable|pages texte modifiables} ici ; {2} {2|page ne prend|pages ne prennent} pas en charge la modification du texte. Les autres pages restent inchangées lors de l'écriture."
+  },
+  "本任务共 {0} 页：可在此修改 {1} 页文字页；另 {2} 页为图像翻译页（请在 PDF 工作区逐页重新生成），{3} 页不支持文字修改，写回时其余页面原样保留。": {
+    "en": "{0} {0|page|pages} in this task: {1} text {1|page|pages} can be edited here; {2} {2|page is|pages are} image-translated (regenerate per page in the PDF workspace) and {3} {3|page does|pages do} not support text editing. Other pages stay unchanged when writing back.",
+    "fr": "{0} {0|page|pages} dans cette tâche : {1} {1|page texte modifiable|pages texte modifiables} ici ; {2} {2|page traduite en image|pages traduites en image} (régénérez par page dans l'espace PDF) et {3} {3|page ne prend|pages ne prennent} pas en charge la modification du texte. Les autres pages restent inchangées lors de l'écriture."
+  },
+  "{0} 有 {1} 处改后空间偏紧，{2} 处未能写入仍保留原文，建议打开文件检查。": {
+    "en": "{0} {1} {1|edit is|edits are} tight for space and {2} {2|item|items} could not be written and kept the source text; open the file to check.",
+    "fr": "{0} {1} {1|modification est serrée|modifications sont serrées} dans l'espace disponible et {2} {2|élément n'a pas pu être écrit et conserve|éléments n'ont pas pu être écrits et conservent} le texte source ; ouvrez le fichier pour vérifier."
+  },
+  "{0} 有 {1} 处改后空间偏紧，建议打开文件检查。": {
+    "en": "{0} {1} {1|edit is|edits are} tight for space; open the file to check.",
+    "fr": "{0} {1} {1|modification est serrée|modifications sont serrées} dans l'espace disponible ; ouvrez le fichier pour vérifier."
+  },
+  "{0} 有 {1} 处未能写入仍保留原文，建议打开文件检查。": {
+    "en": "{0} {1} {1|item|items} could not be written and kept the source text; open the file to check.",
+    "fr": "{0} {1} {1|élément n'a pas pu être écrit et conserve|éléments n'ont pas pu être écrits et conservent} le texte source ; ouvrez le fichier pour vérifier."
+  },
+  "该页为图像翻译页，请在 PDF 工作区逐页重新生成": {
+    "en": "This page was translated as an image; regenerate it per page in the PDF workspace",
+    "fr": "Cette page a été traduite en image ; régénérez-la par page dans l'espace PDF"
+  },
+  "该页为图像翻译页，无法在此修改文字，请在 PDF 工作区逐页重新生成。": {
+    "en": "This page was translated as an image and cannot be edited as text here. Regenerate it per page in the PDF workspace.",
+    "fr": "Cette page a été traduite en image et son texte ne peut pas être modifié ici. Régénérez-la par page dans l'espace PDF."
+  },
+  "该处暂不支持修改文字，请在 PDF 工作区查看详情": {
+    "en": "Text editing is not supported for this item; view details in the PDF workspace",
+    "fr": "La modification du texte n'est pas prise en charge pour cet élément ; consultez les détails dans l'espace PDF"
+  },
+  "该处暂不支持修改文字，请在 PDF 工作区查看详情。": {
+    "en": "Text editing is not supported for this item. View details in the PDF workspace.",
+    "fr": "La modification du texte n'est pas prise en charge pour cet élément. Consultez les détails dans l'espace PDF."
+  },
+  "原文位于图片或不可安全擦除区域，无法原位改写": {
+    "en": "The source text sits inside an image or an area that cannot be safely erased, so it cannot be edited in place",
+    "fr": "Le texte source se trouve dans une image ou une zone impossible à effacer en toute sécurité et ne peut pas être modifié sur place"
+  },
+  "擦掉原文会连带擦掉旁边的图形，无法原位改写": {
+    "en": "Erasing the source text would damage nearby graphics, so it cannot be edited in place",
+    "fr": "Effacer le texte source endommagerait les graphiques voisins ; il ne peut pas être modifié sur place"
+  },
+  "修改后的译文空间放不下，这一条仍保留原文，请缩短译文": {
+    "en": "The edited translation does not fit in the available space; this item keeps the source text, please shorten the translation",
+    "fr": "La traduction modifiée ne tient pas dans l'espace disponible ; cet élément conserve le texte source, veuillez raccourcir la traduction"
+  },
+  "本机字体缺少修改译文中的字，这一条仍保留原文": {
+    "en": "Installed fonts are missing characters used in the edited translation; this item keeps the source text",
+    "fr": "Les polices installées ne contiennent pas certains caractères de la traduction modifiée ; cet élément conserve le texte source"
+  },
+  "修改后的译文需要连写排版，暂不支持原位替换，这一条仍保留原文": {
+    "en": "The edited translation requires complex shaping not supported by in-place replacement; this item keeps the source text",
+    "fr": "La traduction modifiée nécessite une mise en forme complexe non prise en charge par le remplacement sur place ; cet élément conserve le texte source"
+  },
+  "原文位于图片或不可安全擦除区域，这一条仍保留原文": {
+    "en": "The source text sits inside an image or an area that cannot be safely erased; this item keeps the source text",
+    "fr": "Le texte source se trouve dans une image ou une zone impossible à effacer en toute sécurité ; cet élément conserve le texte source"
+  },
+  "擦掉原文会连带擦掉旁边的图形，这一条仍保留原文": {
+    "en": "Erasing the source text would damage nearby graphics; this item keeps the source text",
+    "fr": "Effacer le texte source endommagerait les graphiques voisins ; cet élément conserve le texte source"
+  }
+}

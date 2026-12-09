@@ -33,6 +33,13 @@ import { icon, type IconName } from "../icons";
 import { TASK_STATE_LABELS, stopConfirmBody } from "../task-state-labels";
 import { ApiClient, ApiError, type LocalizedText, type ReviewEditSummary, type SseEvent, type TaskStatus } from "../api-client";
 import { exportReviewWorkbook, importReviewWorkbook, openReviewEditor, type ReviewEditHandle, type ReviewEditTarget } from "./tasks-review-edit";
+import {
+  classifyPdfReviewIssueRow,
+  formatRewriteSuccessToast,
+  notifyReviewRewriteComplete,
+  onReviewRewriteComplete,
+  parsePageNumberFromLocation,
+} from "../review-edit/pdf-helpers";
 import { refreshTermsAdvancedMode, renderTermsSection, resetTermsEntryCache } from "./task-terms";
 import { createTaskFeedbackButton } from "../task-feedback";
 import { renderFullReviewSection } from "./tasks-full-review";
@@ -752,6 +759,12 @@ interface ReviewRow {
   /** 后端每条复核项自带的严重度：resolved / needs_review。空字符串表示这一路没给。 */
   severity: string;
   needsReview: boolean;
+  /** PDF 复核行原始后端状态与译图线索（用于区分可编辑文字页与图像翻译页，不直接显示）。 */
+  rawStatus: string;
+  translatedImagePath: string;
+  route: string;
+  issueKind: string;
+  pageNumber: number | null;
 }
 
 /** Excel 复核项的 category（core/config.py 的 REVIEW_MARK_*）。后端存的是英文枚举，
@@ -833,6 +846,11 @@ function reviewRows(task: TaskStatus): ReviewRow[] {
     }
     existing.issue = mergeSentences(existing.issue, row.issue);
     existing.action = mergeSentences(existing.action, row.action);
+    existing.rawStatus = mergeSentences(existing.rawStatus, row.rawStatus);
+    if (!existing.translatedImagePath && row.translatedImagePath) existing.translatedImagePath = row.translatedImagePath;
+    if (!existing.route && row.route) existing.route = row.route;
+    if (!existing.issueKind && row.issueKind) existing.issueKind = row.issueKind;
+    existing.pageNumber ??= row.pageNumber;
     existing.needsReview = existing.needsReview || row.needsReview;
     existing.position ??= row.position;
     if (row.copyText.length > existing.copyText.length) existing.copyText = row.copyText;
@@ -917,7 +935,31 @@ function toReviewRow(entry: JsonObject): ReviewRow {
     : actionCode
       ? true
       : /复核|未通过|待/.test(action) || /复核|未通过|待/.test(issue); // i18n-ignore 对后端原文判断
-  return { file, location, locationDisplay, positionDisplay, sectionDisplay, position: positionLines(entry.position, locationDisplay), excerpt, copyText, issue: issue || "—", action: action || "—", actionCode, severity, needsReview };
+  const rawPosition = record(entry.position);
+  const rawPage = num(entry.page) || num(rawPosition.page) || parsePageNumberFromLocation(location);
+  const translatedImagePath = firstText(entry, ["translated_image_path"]);
+  const route = firstText(entry, ["route"]);
+  const issueKind = firstText(entry, ["kind"]);
+  return {
+    file,
+    location,
+    locationDisplay,
+    positionDisplay,
+    sectionDisplay,
+    position: positionLines(entry.position, locationDisplay),
+    excerpt,
+    copyText,
+    issue: issue || "—",
+    action: action || "—",
+    actionCode,
+    severity,
+    needsReview,
+    rawStatus: actionRaw,
+    translatedImagePath,
+    route,
+    issueKind,
+    pageNumber: rawPage !== null && rawPage > 0 ? rawPage : null,
+  };
 }
 
 /** 「处理」列的短结论标签 + 配色。
@@ -2082,7 +2124,13 @@ function buildActionButton(reference: { label: string; path: string; reveal: boo
 
 // ── 复核译文：标题行（吸顶）+ 打开编辑页 ───────────────────────────
 
-const REVIEW_EDIT_SURFACES = new Set<string>(["word", "excel", "cad"]);
+const REVIEW_EDIT_SURFACES = new Set<string>(["word", "excel", "cad", "pdf"]);
+
+onReviewRewriteComplete((taskId) => {
+  if (!tasks.has(taskId)) return;
+  void refreshReviewEditSummary(taskId);
+  void refreshTask(taskId);
+});
 
 /** 结束的任务第一次显示详情时问一次后端；问到之前不画按钮（不让按钮一闪而过）。 */
 function reviewEditSummary(task: TaskStatus): ReviewEditSummary | null {
@@ -2202,6 +2250,9 @@ function openReviewEdit(task: TaskStatus, titleText: string, target: ReviewEditT
         }
       }
       if (row.location) return { main: tx(humanizeLocation(row.location)), sub: "" };
+      if (row.route !== "screenshot" && typeof row.page === "number" && row.page > 0) {
+        return { main: t("第 {0} 页", row.page), sub: "" };
+      }
       return null;
     },
     onChange: () => {
@@ -2257,6 +2308,7 @@ async function startReviewRewrite(taskId: string): Promise<void> {
       return;
     }
     void refreshTask(taskId);
+    notifyReviewRewriteComplete(taskId);
     if (summary?.available) {
       const state = summary.rewrite;
       if (state?.results) {
@@ -2264,7 +2316,7 @@ async function startReviewRewrite(taskId: string): Promise<void> {
         if (failed.length) showToast({ message: tx(failed[0].message) || t("更新译文失败，译文文件没有改动。"), error: true });
         else showToast({ message: t("已更新 {0} 个译文文件。", state.results.length) });
       } else if (state?.ok) {
-        showToast({ message: t("已把 {0} 条修改更新到译文文件，日志里记下了改了哪些。", state.count ?? 0) });
+        showToast({ message: formatRewriteSuccessToast(state, summary) });
       } else if (state?.message) {
         showToast({ message: tx(state.message), error: true });
       }
@@ -2590,19 +2642,55 @@ function renderDetail(): void {
       }
       const tr = document.createElement("tr");
       if (editSummary?.available) {
-        // 点复核表任意一行 = 打开「复核译文」并选中这一行。
-        tr.className = "rv-row";
-        tr.title = t("点一下打开「复核译文」改这一条");
+        const pdfRowKind =
+          task.surface === "pdf"
+            ? classifyPdfReviewIssueRow({
+                location: row.location,
+                rawStatus: row.rawStatus,
+                translatedImagePath: row.translatedImagePath,
+                route: row.route,
+                issueKind: row.issueKind,
+                pdfScope: editSummary.pdf_scope,
+              })
+            : "editable";
         // 和代码扫描、问题清单类软件一样：整行都能点（位置、原文摘录、问题哪儿都行），「复制」按钮除外；
-        // 键盘上 Tab 到这一行按回车也能打开。
-        const open = () => openReviewEdit(task, titleText, { file: row.file, copyText: row.copyText, excerpt: row.excerpt, location: row.location });
+        // 混合 PDF 中，图像翻译页的问题行不打开文字弹窗，点击给出清晰引导至 PDF 工作区逐页重新生成。
+        tr.className = "rv-row";
+        tr.title =
+          pdfRowKind === "editable"
+            ? t("点一下打开「复核译文」改这一条")
+            : pdfRowKind === "image"
+              ? t("该页为图像翻译页，请在 PDF 工作区逐页重新生成")
+              : t("该处暂不支持修改文字，请在 PDF 工作区查看详情");
+        const activate = () => {
+          if (pdfRowKind === "editable") {
+            openReviewEdit(task, titleText, {
+              file: row.file,
+              copyText: row.copyText,
+              excerpt: row.excerpt,
+              location: row.location,
+              page: row.pageNumber ?? undefined,
+            });
+            return;
+          }
+          const message =
+            pdfRowKind === "image"
+              ? t("该页为图像翻译页，无法在此修改文字，请在 PDF 工作区逐页重新生成。")
+              : t("该处暂不支持修改文字，请在 PDF 工作区查看详情。");
+          showToast({
+            message,
+            action: hasView("pdf")
+              ? { label: t("打开工作区"), onClick: () => navigate("pdf", { taskId: task.task_id }) }
+              : undefined,
+          });
+        };
         tr.tabIndex = 0;
         tr.addEventListener("click", (event) => {
           if ((event.target as HTMLElement).closest("button")) return;
-          open();
+          activate();
         });
         tr.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" && event.target === tr) open();
+          if (event.key === "Enter" && event.target === tr) activate();
         });
       }
       // 位置：第一行是具体位置，第二行灰字是所在章节 / 工作表（标题原文可能很长，最多两行，悬停看全）。
