@@ -52,7 +52,6 @@ from core.task_runner_messages import (
 from core.task_runner_messages import ConnectionSwitchMsg
 from api.surfaces import RunnerRequest, get_surface
 from core.review_edit.ledger import save as save_review_ledger
-from core.review_edit.pdf_ledger import save as save_pdf_review_ledger
 from core.review_edit.record import Recorder as ReviewRecorder
 from core.review_edit.surfaces import review_edit_supported
 from api.task_contracts import (  # noqa: F401 - re-exported
@@ -2122,6 +2121,9 @@ class TranslationTaskManager:
         entry = recorders.pop(task.task_id, None) if recorders is not None else None
         if entry is None:
             if task.surface == "pdf":
+                # 延迟导入：避免启动 create_app() 时提前加载 PIL / PDF 依赖（test_startup_lazy_imports）。
+                from core.review_edit.pdf_ledger import save as save_pdf_review_ledger
+
                 save_pdf_review_ledger(
                     task.runner,
                     task_id=task.task_id,

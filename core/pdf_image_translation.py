@@ -4828,22 +4828,33 @@ class PdfImageTranslationRunner(
                         # 原文不同（中文通常更短）；段内其余页不再单独处理。
                         if page.word_segment not in imported_segments:
                             imported_segments.add(page.word_segment)
-                            seg_doc = _open_pdf_document(Path(done_segments[page.word_segment]["pdf_path"]))
+                            seg_info = done_segments[page.word_segment]
+                            seg_doc = _open_pdf_document(Path(seg_info["pdf_path"]))
                             try:
                                 out_doc.import_pages(seg_doc)
+                                try:
+                                    seg_page_count = int(len(seg_doc))
+                                except TypeError:
+                                    seg_page_count = max(
+                                        1,
+                                        int(seg_info.get("last_page", page.page_number))
+                                        - int(seg_info.get("first_page", page.page_number))
+                                        + 1,
+                                    )
                             finally:
                                 seg_doc.close()
+                            output_page_count += seg_page_count
                             vector_imported = True
                         continue
                     if page.babeldoc_status == "done" and page.babeldoc_pdf_path and Path(page.babeldoc_pdf_path).exists():
                         # 段落重排译好、通过检查的单页：和原位替换一样矢量导入，压缩版也不做有损处理。
-                        output_idx = len(out_doc)
                         babeldoc_doc = _open_pdf_document(Path(page.babeldoc_pdf_path))
                         try:
                             out_doc.import_pages(babeldoc_doc, pages=[0])
                         finally:
                             babeldoc_doc.close()
-                        page_output_indices[int(page.page_number)] = output_idx
+                        page_output_indices[int(page.page_number)] = output_page_count
+                        output_page_count += 1
                         vector_imported = True
                         continue
                     if page.skipped_oversize:
@@ -4851,7 +4862,6 @@ class PdfImageTranslationRunner(
                         # 无论这一页是矢量导入还是栅格化图片页，只要在这里按
                         # 顺序处理，输出页序就和原文档一致，不需要额外记录
                         # 插入位置。压缩版也走这条分支：大幅面页不能被有损压缩。
-                        output_idx = len(out_doc)
                         if page.inplace_status == "done" and page.inplace_pdf_path and Path(page.inplace_pdf_path).exists():
                             # 原位替换后的单页：矢量、图片都在，压缩版同样不做有损处理。
                             inplace_doc = _open_pdf_document(Path(page.inplace_pdf_path))
@@ -4859,13 +4869,15 @@ class PdfImageTranslationRunner(
                                 out_doc.import_pages(inplace_doc, pages=[0])
                             finally:
                                 inplace_doc.close()
-                            page_output_indices[int(page.page_number)] = output_idx
+                            page_output_indices[int(page.page_number)] = output_page_count
+                            output_page_count += 1
                             vector_imported = True
                             continue
                         if source_doc is None:
                             source_doc = _open_pdf_document(Path(record.source_copy_path))
                         out_doc.import_pages(source_doc, pages=[page.page_number - 1])
-                        page_output_indices[int(page.page_number)] = output_idx
+                        page_output_indices[int(page.page_number)] = output_page_count
+                        output_page_count += 1
                         vector_imported = True
                         continue
                     if not page.translated_image_path:
@@ -4884,7 +4896,6 @@ class PdfImageTranslationRunner(
                                 f"{user_facing_reason(exc, fallback='这一页压缩时出错。')}",
                             )
                             image_path = Path(page.translated_image_path)
-                    output_idx = len(out_doc)
                     _append_pdf_image_page(
                         pdfium,
                         out_doc,
@@ -4892,8 +4903,8 @@ class PdfImageTranslationRunner(
                         page_width_pt=page.page_width_pt,
                         page_height_pt=page.page_height_pt,
                     )
-                    page_output_indices[int(page.page_number)] = output_idx
-                output_page_count = len(out_doc)
+                    page_output_indices[int(page.page_number)] = output_page_count
+                    output_page_count += 1
                 out_doc.save(temp_pdf)
             if vector_imported:
                 out_doc.close()

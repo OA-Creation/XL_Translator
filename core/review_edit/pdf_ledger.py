@@ -30,7 +30,6 @@ from core.cad_layout import FitSettings, default_fit_settings
 from core.output_metadata import metadata_parameters
 from core.pdf_models import SCREENSHOT_INPLACE_NOTE, SOURCE_TYPE_IMAGE
 from core.pdf_review_positions import page_position as bookmark_page_position
-from core.pdf_vector.runner import reason_text
 from core.review_edit.ledger import _REWRITABLE_STATES, file_key
 from core.review_edit.store import (
     LEDGER_NAME,
@@ -162,6 +161,13 @@ def _page_position(source_path: str, page_number: int, *, is_screenshot: bool) -
     return {"kind": "page", "page": page_number}
 
 
+def _reason_text(reason: str) -> str:
+    """延迟读取原位替换原因文案，避免模块导入期拉起 PIL 等任务期依赖。"""
+    from core.pdf_vector.runner import reason_text
+
+    return reason_text(reason)
+
+
 def _append_review_flag(
     reasons: list[str],
     kinds: list[str],
@@ -244,14 +250,14 @@ def _build_manifest_rows(
 
         if decision == "review":
             if decision_reason == "model_missing":
-                _append_review_flag(reasons, kinds, details, "untranslated", reason_text("model_missing"))
+                _append_review_flag(reasons, kinds, details, "untranslated", _reason_text("model_missing"))
             else:
                 _append_review_flag(
                     reasons,
                     kinds,
                     details,
                     "review",
-                    _UNWRITABLE_REASONS.get(decision_reason) or reason_text(decision_reason) or "需要人工复核",
+                    _UNWRITABLE_REASONS.get(decision_reason) or _reason_text(decision_reason) or "需要人工复核",
                     review_note,
                 )
         elif decision == "write" and has_writeback and not is_written:
@@ -263,7 +269,7 @@ def _build_manifest_rows(
                     kinds,
                     details,
                     "skipped",
-                    reason_text(skip_reason) or "未能写入译文，保留原文",
+                    _reason_text(skip_reason) or "未能写入译文，保留原文",
                 )
         elif decision_reason == "graphics_nearby":
             _append_review_flag(
@@ -280,18 +286,18 @@ def _build_manifest_rows(
         effectively_written = is_written if has_writeback else (decision == "write")
         if effectively_written:
             if term_review:
-                _append_review_flag(reasons, kinds, details, "term", reason_text("term_not_applied"), term_review)
+                _append_review_flag(reasons, kinds, details, "term", _reason_text("term_not_applied"), term_review)
             if decision_reason == "model_review_draft":
                 _append_review_flag(
                     reasons,
                     kinds,
                     details,
                     "review_draft",
-                    reason_text("model_review_draft"),
+                    _reason_text("model_review_draft"),
                     review_note,
                 )
             if written_entry is not None and str(written_entry.get("fit") or "") == "overflow":
-                _append_review_flag(reasons, kinds, details, "overflow", reason_text("overflow"))
+                _append_review_flag(reasons, kinds, details, "overflow", _reason_text("overflow"))
 
         review = bool(kinds)
         reason = "；".join(reasons)

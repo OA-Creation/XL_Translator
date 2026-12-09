@@ -788,7 +788,7 @@ class PdfReviewLedgerTests(IsolatedAppDataTestCase):
         manager = TranslationTaskManager.__new__(TranslationTaskManager)
         manager._review_recorders = {}
         fake_task = SimpleNamespace(task_id="tm-pdf-hook", surface="pdf", runner=object())
-        with patch("api.task_manager.save_pdf_review_ledger") as mock_save:
+        with patch("core.review_edit.pdf_ledger.save") as mock_save:
             manager._save_review_ledger(fake_task, "completed", {"output_dir": "/tmp/out"})
         mock_save.assert_called_once_with(fake_task.runner, task_id="tm-pdf-hook", state="completed", result={"output_dir": "/tmp/out"})
 
