@@ -420,7 +420,8 @@ def _collect_vector_page(
         raw_output_index = 0
     output_page_index = int(raw_output_index) if isinstance(raw_output_index, int) else None
 
-    summary = manifest_data.get("summary") if isinstance(manifest_data.get("summary"), Mapping) else {}
+    raw_summary = manifest_data.get("summary")
+    summary: Mapping[str, Any] = raw_summary if isinstance(raw_summary, Mapping) else {}
     scene_profile = str(meta.get("scene_profile") or summary.get("scene_profile") or "").strip()
 
     replay_meta: dict[str, Any] = {
