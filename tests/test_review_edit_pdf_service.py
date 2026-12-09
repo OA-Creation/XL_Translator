@@ -414,7 +414,7 @@ class PdfReviewEditServiceTests(IsolatedAppDataTestCase):
                 "editable_pages": 1,
                 "image_pages": 1,
                 "other_uneditable_pages": 0,
-                "supported_routes": ["inplace", "screenshot"],
+                "supported_routes": ["inplace", "screenshot", "babeldoc"],
             },
         )
         self.assertIn("editable_pages_by_file", summary)

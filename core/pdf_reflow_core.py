@@ -21,7 +21,8 @@ import json
 import re
 import threading
 import unicodedata
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -36,9 +37,14 @@ from translator_adapter import MODE_TRANSLATION_ONLY, STATUS_UNTRANSLATED, Outpu
 LABEL = "PDF 段落重排"
 
 _FORMULA_RE = re.compile(r"\{\s*v\s*\d+\s*\}")
+_FORMULA_TOKEN_RE = re.compile(r"\{\s*v\s*(\d+)\s*\}", re.IGNORECASE)
+_BROKEN_FORMULA_OPEN_RE = re.compile(r"\{\s*v\s*\d+", re.IGNORECASE)
+_BROKEN_FORMULA_CLOSE_RE = re.compile(r"(?<![A-Za-z0-9_])v\s*\d+\s*\}", re.IGNORECASE)
 _STYLE_OPEN_RE = re.compile(r"<\s*style\s+id\s*=\s*'\s*(\d+)\s*'\s*>")
 _STYLE_CLOSE_RE = re.compile(r"<\s*/\s*style\s*>")
 _STYLE_ANY_RE = re.compile(f"{_STYLE_OPEN_RE.pattern}|{_STYLE_CLOSE_RE.pattern}")
+_STYLE_FRAGMENT_RE = re.compile(r"<\s*/?\s*style\b[^>]*>?", re.IGNORECASE)
+_STYLE_PAIR_RE = re.compile(r"<\s*style\s+id\s*=\s*'\s*(\d+)\s*'\s*>(.*?)<\s*/\s*style\s*>", re.DOTALL)
 _MARK_OPEN_RE = re.compile(r"<g(\d+)>")
 _MARK_CLOSE_RE = re.compile(r"</g(\d+)>")
 
@@ -76,6 +82,254 @@ def _marks_to_styles(text: str) -> str:
 
 def _strip_styles(text: str) -> str:
     return _STYLE_CLOSE_RE.sub("", _STYLE_OPEN_RE.sub("", text))
+
+
+def strip_babeldoc_styles(text: str) -> str:
+    """剥离 BabelDOC 行内 ``<style id='...'>`` 标记，保留公式占位符 ``{v1}`` 可见。"""
+    return _strip_styles(str(text or ""))
+
+
+def extract_formula_tokens(text: str) -> list[str]:
+    """按出现顺序提取规整后的公式占位符列表（去重，如 ``['{v1}', '{v2}']``）。"""
+    seen: list[str] = []
+    for match in _FORMULA_TOKEN_RE.finditer(str(text or "")):
+        token = f"{{v{match.group(1)}}}"
+        if token not in seen:
+            seen.append(token)
+    return seen
+
+
+def extract_style_ids(text: str) -> list[str]:
+    """按出现顺序提取 ``<style id='N'>`` 的编号列表（去重）。"""
+    seen: list[str] = []
+    for match in _STYLE_OPEN_RE.finditer(str(text or "")):
+        sid = match.group(1)
+        if sid not in seen:
+            seen.append(sid)
+    return seen
+
+
+def normalize_babeldoc_formulas(text: str) -> str:
+    """将用户手打带空格或大写的 ``{ v1 }`` / ``{V1}`` 统一规整回 ``{v1}``。"""
+    return _FORMULA_TOKEN_RE.sub(lambda m: f"{{v{m.group(1)}}}", str(text or ""))
+
+
+def _broken_formula_fragments(text: str) -> list[str]:
+    masked = _FORMULA_TOKEN_RE.sub("\x00", str(text or ""))
+    found = [m.group(0) for m in _BROKEN_FORMULA_OPEN_RE.finditer(masked)]
+    found.extend(m.group(0) for m in _BROKEN_FORMULA_CLOSE_RE.finditer(masked))
+    return found
+
+
+def validate_babeldoc_edit(
+    babeldoc_source: str,
+    new_value: str,
+    *,
+    allowed_style_ids: Collection[str] | None = None,
+) -> str | None:
+    """校验用户对 BabelDOC 段落的手动编辑（保存期与写回期双层共用）。
+
+    返回 ``None`` 表示合法；返回非空中文提示字符串时拒绝保存或中止写回。
+    """
+    src = str(babeldoc_source or "")
+    val = str(new_value or "")
+
+    # 1) 残损公式括号（例如 {v1、{v1>、v1}）
+    src_broken = Counter(_broken_formula_fragments(src))
+    val_broken = Counter(_broken_formula_fragments(val))
+    if val_broken - src_broken:
+        return "公式占位符格式不完整（例如缺少右花括号 }），请保持 {v1} 这样的完整写法。"
+
+    # 2) 手写或残缺的 <style> 排版标记
+    style_fragments = list(_STYLE_FRAGMENT_RE.finditer(val))
+    if style_fragments:
+        valid_tags = list(_STYLE_ANY_RE.finditer(val))
+        if len(valid_tags) != len(style_fragments) or not _styles_to_marks(val):
+            return "请不要手动添加或只删一半 <style> 排版标记，直接修改普通文字即可。"
+        allowed = (
+            {str(s) for s in allowed_style_ids}
+            if allowed_style_ids is not None
+            else set(extract_style_ids(src))
+        )
+        used_ids = set(extract_style_ids(val))
+        if used_ids - allowed:
+            return "请不要手动添加或只删一半 <style> 排版标记，直接修改普通文字即可。"
+
+    # 3) 多出 / 篡改公式占位符
+    expected_all = [f"{{v{m.group(1)}}}" for m in _FORMULA_TOKEN_RE.finditer(src)]
+    actual_all = [f"{{v{m.group(1)}}}" for m in _FORMULA_TOKEN_RE.finditer(val)]
+    expected_unique = list(dict.fromkeys(expected_all))
+    actual_unique = list(dict.fromkeys(actual_all))
+    expected_set = set(expected_unique)
+    actual_set = set(actual_unique)
+
+    extra = [tok for tok in actual_unique if tok not in expected_set]
+    if extra:
+        extra_str = "、".join(extra)
+        if expected_unique:
+            exp_str = "、".join(expected_unique)
+            return f"这一段出现了原文里没有的公式占位符（{extra_str}），请恢复为原文中的占位符（{exp_str}）。"
+        return f"这一段出现了原文里没有的公式占位符（{extra_str}），请删除它。"
+
+    # 4) 缺失公式占位符
+    missing = [tok for tok in expected_unique if tok not in actual_set]
+    if missing:
+        missing_str = "、".join(missing)
+        return f"这一段包含原 PDF 的公式占位符（{missing_str}），请保留它们不要删除或改动。"
+
+    # 5) 重复或少写同一公式占位符
+    exp_counts = Counter(expected_all)
+    act_counts = Counter(actual_all)
+    for tok in expected_unique:
+        if act_counts[tok] > exp_counts[tok]:
+            return f"公式占位符（{tok}）重复出现了，原文中只出现 {exp_counts[tok]} 次，请去掉多余的。"
+        if act_counts[tok] < exp_counts[tok]:
+            return f"公式占位符（{tok}）数量不足，原文中出现 {exp_counts[tok]} 次，请保留完整。"
+
+    return None
+
+
+def reapply_babeldoc_styles(styled_translation: str, new_plain_text: str) -> str:
+    """保守样式回贴：仅对新译文中唯一确定且不截断公式占位符的原样式片段包回 ``<style id='k'>``。"""
+    normalized = normalize_babeldoc_formulas(new_plain_text)
+    if _STYLE_ANY_RE.search(normalized):
+        return normalized
+    orig_styled = str(styled_translation or "")
+    if not _STYLE_OPEN_RE.search(orig_styled) or not _styles_to_marks(orig_styled):
+        return normalized
+
+    # 提取原带样式译文中的样式片段及其前后 2 字符纯文本上下文
+    plain_pieces: list[str] = []
+    span_specs: list[tuple[str, str, int, int]] = []
+    cursor = 0
+    plain_len = 0
+    for match in _STYLE_PAIR_RE.finditer(orig_styled):
+        before = orig_styled[cursor:match.start()]
+        plain_pieces.append(before)
+        plain_len += len(before)
+        inner = match.group(2)
+        start_in_plain = plain_len
+        plain_pieces.append(inner)
+        plain_len += len(inner)
+        span_specs.append((match.group(1), inner, start_in_plain, plain_len))
+        cursor = match.end()
+    plain_pieces.append(orig_styled[cursor:])
+    orig_plain = "".join(plain_pieces)
+
+    formula_ranges = [(m.start(), m.end()) for m in _FORMULA_TOKEN_RE.finditer(normalized)]
+
+    def _splits_formula(start: int, end: int) -> bool:
+        for fs, fe in formula_ranges:
+            if (fs < start < fe) or (fs < end < fe):
+                return True
+        return False
+
+    # 找出新译文中唯一安全可回贴的区间
+    placements: list[tuple[int, int, str]] = []
+    for style_id, inner, orig_start, orig_end in span_specs:
+        if not inner or not inner.strip():
+            continue
+        if normalized.count(inner) != 1:
+            continue
+        idx = normalized.find(inner)
+        end = idx + len(inner)
+        if _splits_formula(idx, end):
+            continue
+        # 短数字/单字母上标需两侧 2 字符上下文一致，防止误贴到正文普通数字上
+        stripped = inner.strip()
+        if len(stripped) <= 2 and stripped.isalnum():
+            left_ctx = orig_plain[max(0, orig_start - 2):orig_start]
+            right_ctx = orig_plain[orig_end:orig_end + 2]
+            new_left = normalized[max(0, idx - len(left_ctx)):idx] if left_ctx else ""
+            new_right = normalized[end:end + len(right_ctx)] if right_ctx else ""
+            if left_ctx and new_left != left_ctx:
+                continue
+            if right_ctx and new_right != right_ctx:
+                continue
+        if any(not (end <= ps or idx >= pe) for ps, pe, _ in placements):
+            continue
+        placements.append((idx, end, style_id))
+
+    if not placements:
+        return normalized
+    placements.sort(key=lambda item: item[0])
+    out: list[str] = []
+    pos = 0
+    for start, end, style_id in placements:
+        out.append(normalized[pos:start])
+        out.append(f"<style id='{style_id}'>{normalized[start:end]}</style>")
+        pos = end
+    out.append(normalized[pos:])
+    return "".join(out)
+
+
+@dataclass
+class CollectedParagraph:
+    """BabelDOC ``collect_only`` 阶段提取的逐页逐段实例记录。"""
+
+    seq: int
+    page: int
+    pages: list[int]
+    para_index: int
+    text: str
+    layout_label: str = ""
+    local_title: str = ""
+    batch_kind: str = "page"
+    batch_inputs: list[str] = field(default_factory=list)
+    batch_pos: int = 0
+    fallback_input: str = ""
+    bbox: list[float] = field(default_factory=list)
+
+
+def load_collected_paragraphs(path: Path | str | None) -> list[CollectedParagraph]:
+    """从子进程落盘的 ``collected_paragraphs.json`` 读取精确页码段落表；缺失或损坏返回空列表。"""
+    if not path:
+        return []
+    target = Path(path)
+    if not target.is_file():
+        return []
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.warning(f"[{LABEL}] 读取 collected_paragraphs.json 失败，退回启发式页码：{exc!r}")
+        return []
+    raw_items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(raw_items, list):
+        return []
+    result: list[CollectedParagraph] = []
+    for raw in raw_items:
+        if not isinstance(raw, dict):
+            continue
+        text = str(raw.get("text") or "")
+        page = int(raw.get("page") or 0)
+        if not text or page <= 0:
+            continue
+        raw_pages = raw.get("pages")
+        pages_list = [int(p) for p in raw_pages if isinstance(p, int) and p > 0] if isinstance(raw_pages, list) else []
+        if page not in pages_list:
+            pages_list = [page, *pages_list]
+        raw_inputs = raw.get("batch_inputs")
+        batch_inputs = [str(x) for x in raw_inputs] if isinstance(raw_inputs, list) else []
+        raw_bbox = raw.get("bbox")
+        bbox = [float(v) for v in raw_bbox] if isinstance(raw_bbox, list) and len(raw_bbox) == 4 else []
+        result.append(
+            CollectedParagraph(
+                seq=int(raw.get("seq") or 0),
+                page=page,
+                pages=pages_list,
+                para_index=max(0, int(raw.get("para_index") or 0)),
+                text=text,
+                layout_label=str(raw.get("layout_label") or ""),
+                local_title=str(raw.get("local_title") or ""),
+                batch_kind=str(raw.get("batch_kind") or "page"),
+                batch_inputs=batch_inputs,
+                batch_pos=max(0, int(raw.get("batch_pos") or 0)),
+                fallback_input=str(raw.get("fallback_input") or ""),
+                bbox=bbox,
+            )
+        )
+    result.sort(key=lambda item: (item.page, item.para_index, item.seq))
+    return result
 
 
 def paragraph_unit(index: int, paragraph: str, page: int = 0) -> TextUnit:
@@ -198,6 +452,10 @@ class ReflowOutcome:
     answers: dict[str, str] = field(default_factory=dict)
     #: 需复核：(第几页, 位置, 原文, 原因)。
     review: list[tuple[int, str, str, str]] = field(default_factory=list)
+    #: BabelDOC 原始带样式原文 → 核心标出的复核原因列表（供复核台账精准标记 review=True）。
+    review_by_source: dict[str, list[str]] = field(default_factory=dict)
+    #: 核心返回 STATUS_UNTRANSLATED、交由排版阶段 fallback 处理的原始段落集合。
+    untranslated_sources: set[str] = field(default_factory=set)
     tm_hits: int = 0
     stopped: bool = False
 
@@ -208,7 +466,8 @@ class _Shell:
     def __init__(self, *, service: Any, host: _ReflowHost, term_memory: Any, target_lang: str, source_lang: str,
                  stop_event: threading.Event, log: Callable[[str, str], None],
                  progress: Callable[[float], None], wait_if_paused: Callable[[], Any],
-                 add_api_calls: Callable[[int], None], outcome: ReflowOutcome, pages: dict[str, int]) -> None:
+                 add_api_calls: Callable[[int], None], outcome: ReflowOutcome, pages: dict[str, int],
+                 raw_by_where: dict[str, str] | None = None) -> None:
         self.service = service
         self.host = host
         self.term_memory = term_memory
@@ -225,6 +484,7 @@ class _Shell:
         self._add_api_calls = add_api_calls
         self._outcome = outcome
         self._pages = pages
+        self._raw_by_where = raw_by_where or {}
 
     def log(self, level: str, message: str) -> None:
         self._log(level, message)
@@ -250,12 +510,18 @@ class _Shell:
 
     def add_review(self, path: Path, where: str, source: str, reason: str, *, kept_source: bool) -> None:
         self._outcome.review.append((self._pages.get(where, 0), where, source, reason))
+        raw_source = self._raw_by_where.get(where, source)
+        reasons = self._outcome.review_by_source.setdefault(raw_source, [])
+        cleaned = str(reason or "").strip()
+        if cleaned and cleaned not in reasons:
+            reasons.append(cleaned)
 
     def add_review_accepted(self, path: Path, where: str, source: str, reason: str) -> None:
         return None
 
     def forget_review(self, path: Path) -> None:
         self._outcome.review = []
+        self._outcome.review_by_source.clear()
 
     def translation_metadata(self, path: Path) -> dict[str, Any]:
         return {}
@@ -294,6 +560,7 @@ def translate_paragraphs(
         service=_ReflowService(service, extra_rules, document_profile), host=host, term_memory=term_memory, target_lang=target_lang,
         source_lang=source_lang, stop_event=stop_event, log=log, progress=progress, wait_if_paused=wait_if_paused,
         add_api_calls=add_api_calls, outcome=outcome, pages={unit.context: pages[i] for i, unit in enumerate(units)},
+        raw_by_where={unit.context: paragraphs[i] for i, unit in enumerate(units)},
     )
     item = type("ReflowItem", (), {"path": source_path})()
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -305,11 +572,12 @@ def translate_paragraphs(
         return outcome
     by_id = {unit.id: unit for unit in units}
     for written in host.written:
-        if written.status == STATUS_UNTRANSLATED:
-            # 核心没拿到译文（请求失败、复查没过、停止）：不交原文，排版时这段照旧直接问模型。
-            continue
         unit = by_id[written.id]
         paragraph = paragraphs[int(unit.id[1:])]
+        if written.status == STATUS_UNTRANSLATED:
+            # 核心没拿到译文（请求失败、复查没过、停止）：不交原文，排版时这段照旧直接问模型。
+            outcome.untranslated_sources.add(paragraph)
+            continue
         outcome.answers.setdefault(paragraph, babeldoc_answer(unit, written))
     return outcome
 
@@ -340,6 +608,8 @@ class AnswerLookup:
         self._fallback = fallback
         self._lock = threading.Lock()
         self.missed = 0
+        #: 记录排版阶段经 fallback 获得的真实译文，供复核台账持久化避免写回 miss。
+        self.resolved: dict[str, str] = {}
 
     def __call__(self, kind: str, text: str) -> str:
         if kind != "plain":
@@ -349,4 +619,184 @@ class AnswerLookup:
             return answer
         with self._lock:
             self.missed += 1
-        return self._fallback(kind, text)
+        reply = self._fallback(kind, text)
+        with self._lock:
+            self.resolved[text] = reply
+        return reply
+
+
+class StrictLookupMissError(RuntimeError):
+    """无模型复核写回查表未命中（严禁回退调用 LLM）。"""
+
+
+class AmbiguousLookupError(StrictLookupMissError):
+    """同原文在脏页存在多处互异编辑且缺少批指纹无法消歧。"""
+
+
+class StrictAnswerLookup:
+    """复核无模型写回专用查表器：零 LLM 回退，支持批指纹实例匹配与非脏邻页外边界容错。"""
+
+    def __init__(
+        self,
+        *,
+        items: list[Mapping[str, Any]],
+        answers_by_row_key: Mapping[str, str],
+        dirty_pages: Collection[int],
+        window_pages: Collection[int],
+        batch_pages: Collection[int],
+        fallback_answers: Mapping[str, str] | None = None,
+    ) -> None:
+        self._dirty_pages = {int(p) for p in dirty_pages}
+        self._window_pages = {int(p) for p in window_pages}
+        self._batch_pages = {int(p) for p in batch_pages}
+        self._is_subwindow = self._window_pages != self._batch_pages
+        self._answers_by_row_key = dict(answers_by_row_key)
+        self._fallback_answers = dict(fallback_answers or {})
+        self._lock = threading.Lock()
+        self.calls = 0
+        self.hits = 0
+        self.neighbor_tolerated = 0
+
+        self._items_by_key: dict[str, Mapping[str, Any]] = {}
+        self._by_fingerprint: dict[tuple[tuple[str, ...], int, str], str] = {}
+        self._by_context: dict[tuple[str, str, str], list[str]] = {}
+        self._by_source: dict[str, list[str]] = {}
+        self._dirty_plain: set[str] = set()
+        self._neighbor_boundary_plain: set[str] = set()
+
+        items_by_page: dict[int, list[Mapping[str, Any]]] = {}
+        for item in items:
+            rk = str(item.get("row_key") or "")
+            if not rk:
+                continue
+            self._items_by_key[rk] = item
+            page = int(item.get("page") or 0)
+            if page > 0:
+                items_by_page.setdefault(page, []).append(item)
+
+            src = str(item.get("babeldoc_source") or "")
+            fb_src = str(item.get("fallback_source") or "")
+            label = str(item.get("layout_label") or "")
+            title = str(item.get("local_title") or "")
+            raw_inputs = item.get("batch_inputs")
+            batch_inputs = tuple(str(x) for x in raw_inputs) if isinstance(raw_inputs, list) else ()
+            batch_pos = int(item.get("batch_pos") or 0)
+
+            for candidate_src in (src, fb_src):
+                if not candidate_src:
+                    continue
+                if batch_inputs:
+                    self._by_fingerprint.setdefault((batch_inputs, batch_pos, candidate_src), rk)
+                self._by_context.setdefault((candidate_src, label, title), []).append(rk)
+                self._by_source.setdefault(candidate_src, []).append(rk)
+
+            if self._item_in_pages(item, self._dirty_pages):
+                plain = _plain(src)
+                if plain:
+                    self._dirty_plain.add(plain)
+
+        if self._is_subwindow:
+            neighbor_pages = self._window_pages - self._dirty_pages
+            for pnum in neighbor_pages:
+                page_items = sorted(
+                    items_by_page.get(pnum, ()),
+                    key=lambda it: (int(it.get("para_index") or 0), int(it.get("seq") or 0)),
+                )
+                if not page_items:
+                    continue
+                # 仅允许非脏邻页的首段与末段（即 CrossPage 外边界）在缺少 B[i-2]/B[i+2] 时容错回传原文
+                for edge_item in (page_items[0], page_items[-1]):
+                    plain = _plain(str(edge_item.get("babeldoc_source") or ""))
+                    if plain and plain not in self._dirty_plain:
+                        self._neighbor_boundary_plain.add(plain)
+
+    @staticmethod
+    def _item_in_pages(item: Mapping[str, Any], pages: set[int]) -> bool:
+        raw_pages = item.get("pages")
+        if isinstance(raw_pages, list) and raw_pages:
+            return any(int(p) in pages for p in raw_pages)
+        return int(item.get("page") or 0) in pages
+
+    def _effective_answer(self, row_key: str) -> str:
+        if row_key in self._answers_by_row_key:
+            return self._answers_by_row_key[row_key]
+        item = self._items_by_key.get(row_key) or {}
+        return str(item.get("styled_translation") or "")
+
+    def _filter_window(self, row_keys: list[str]) -> list[str]:
+        in_win = [
+            rk for rk in row_keys
+            if rk in self._items_by_key and self._item_in_pages(self._items_by_key[rk], self._window_pages)
+        ]
+        return in_win or row_keys
+
+    def __call__(self, kind: str, text: str, meta: Mapping[str, Any] | None = None) -> str:
+        with self._lock:
+            self.calls += 1
+        if kind != "plain":
+            raise StrictLookupMissError(f"unexpected_{kind}_call")
+
+        mode = str((meta or {}).get("mode") or "")
+        # 第 1 级：批指纹精确命中（覆盖同页/跨页同文异译）
+        if mode == "batch" and meta is not None:
+            raw_inputs = meta.get("batch_inputs")
+            if isinstance(raw_inputs, list) and raw_inputs:
+                fp = (tuple(str(x) for x in raw_inputs), int(meta.get("batch_pos") or 0), text)
+                rk = self._by_fingerprint.get(fp)
+                if rk is not None:
+                    with self._lock:
+                        self.hits += 1
+                    return self._effective_answer(rk)
+
+        # 第 2 级：上下文属性命中（text + layout_label + local_title）
+        if meta is not None and (meta.get("layout_label") or meta.get("local_title")):
+            ctx_key = (text, str(meta.get("layout_label") or ""), str(meta.get("local_title") or ""))
+            ctx_cands = self._filter_window(self._by_context.get(ctx_key, []))
+            if ctx_cands:
+                unique = {self._effective_answer(rk) for rk in ctx_cands}
+                if len(unique) == 1:
+                    with self._lock:
+                        self.hits += 1
+                    return next(iter(unique))
+
+        # 第 3 级：原文 / fallback_source 精确命中
+        cands = self._filter_window(self._by_source.get(text, []))
+        if cands:
+            unique = {self._effective_answer(rk) for rk in cands}
+            if len(unique) == 1:
+                with self._lock:
+                    self.hits += 1
+                return next(iter(unique))
+            dirty_cands = [
+                rk for rk in cands
+                if rk in self._items_by_key and self._item_in_pages(self._items_by_key[rk], self._dirty_pages)
+            ]
+            dirty_unique = {self._effective_answer(rk) for rk in dirty_cands}
+            # Wave B single_item 回退（如用户点 KEEP_SOURCE 触发单段重问）：无批指纹，
+            # 若脏页中仅存在一种有效译文且与原文相同（或明显偏离），可确定性命中脏页译文。
+            if mode == "single" and len(dirty_unique) == 1:
+                with self._lock:
+                    self.hits += 1
+                return next(iter(dirty_unique))
+            if dirty_cands:
+                raise AmbiguousLookupError(f"ambiguous_lookup: {text[:80]!r}")
+            # 仅属于非脏邻居页的重复句：该页会被丢弃，取首项安全通过
+            with self._lock:
+                self.hits += 1
+            return self._effective_answer(cands[0])
+
+        # 初始排版阶段曾走过 fallback 的段落译文
+        if text in self._fallback_answers:
+            with self._lock:
+                self.hits += 1
+            return self._fallback_answers[text]
+
+        # 第 4 级：非脏邻居页外边界样式漂移容错（该页写回后丢弃，绝不进入输出 PDF）
+        if self._is_subwindow:
+            plain = _plain(text)
+            if plain and plain in self._neighbor_boundary_plain and plain not in self._dirty_plain:
+                with self._lock:
+                    self.neighbor_tolerated += 1
+                return text
+
+        raise StrictLookupMissError(f"strict_lookup_miss: {text[:80]!r}")

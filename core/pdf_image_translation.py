@@ -1799,6 +1799,11 @@ class PdfImageTranslationRunner(
         # 段落重排接统一核心（开关 pdf_reflow_core，core/pdf_reflow_core.py）：记忆库会话和每页需复核段数。
         self._reflow_memory = None
         self._reflow_review: dict[tuple[str, int], int] = {}
+        # 「复核译文」BabelDOC 旁路批次元数据（仅 pdf_reflow_core 开启时记录，供 pdf_ledger.save 持久化）。
+        self._babeldoc_batches: dict[str, dict[str, dict[str, Any]]] = {}
+        self._babeldoc_page_batch: dict[tuple[str, int], str] = {}
+        self._babeldoc_verdict_reasons: dict[tuple[str, int], list[str]] = {}
+        self._babeldoc_stray_rules_pages: set[tuple[str, int]] = set()
 
     @property
     def task_id(self) -> str:

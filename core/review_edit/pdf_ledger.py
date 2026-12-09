@@ -47,8 +47,10 @@ PDF_PAGES_DIR = "pdf_pages"
 
 ROUTE_INPLACE = "inplace"
 ROUTE_SCREENSHOT = "screenshot"
-#: 当前版本已接入的可编辑文字页路由（后续 PR 4 可扩展 "babeldoc"）。
-SUPPORTED_ROUTES: tuple[str, ...] = (ROUTE_INPLACE, ROUTE_SCREENSHOT)
+ROUTE_BABELDOC = "babeldoc"
+#: 当前版本已接入的可编辑文字页路由（原位替换、截图原位、段落重排 BabelDOC）。
+SUPPORTED_ROUTES: tuple[str, ...] = (ROUTE_INPLACE, ROUTE_SCREENSHOT, ROUTE_BABELDOC)
+BABELDOC_BATCHES_DIR = "babeldoc_batches"
 
 #: 物理上不可安全原位擦除的原因 → 清晰的中文不可写回说明。
 _UNWRITABLE_REASONS: dict[str, str] = {
@@ -78,6 +80,8 @@ class _CollectedPage:
     rows: list[dict[str, Any]]
     replay_meta: dict[str, Any]
     scene_profile: str = ""
+    batch_id: str = ""
+    batch_bytes: bytes = b""
 
 
 PageCollector = Callable[
@@ -134,6 +138,12 @@ def _is_inplace_pdf_page(record: Any, page: Any) -> bool:
         getattr(page, "inplace_requested", False)
         and str(getattr(page, "inplace_status", "") or "") == "done"
     )
+
+
+def _is_babeldoc_pdf_page(record: Any, page: Any) -> bool:
+    if str(getattr(record, "source_type", "") or "") == SOURCE_TYPE_IMAGE:
+        return False
+    return str(getattr(page, "babeldoc_status", "") or "") == "done"
 
 
 def _is_image_translation_page(record: Any, page: Any, meta: Mapping[str, Any]) -> bool:
@@ -470,10 +480,98 @@ def _collect_screenshot_page(
     return _collect_vector_page(record, prepared, page, meta, assembled_map, route=ROUTE_SCREENSHOT)
 
 
-#: 路由采集分派表（PR 4 接入段落重排时在此注册 "babeldoc"）。
+def _collect_babeldoc_page(
+    record: Any,
+    prepared: Any,
+    page: Any,
+    meta: Mapping[str, Any],
+    assembled_map: dict[str, Any] | None,
+) -> _CollectedPage | None:
+    batch_id = str(meta.get("batch_id") or "").strip()
+    batch_bytes = meta.get("batch_bytes")
+    page_items = meta.get("page_items")
+    if not batch_id or not isinstance(batch_bytes, (bytes, bytearray)) or not isinstance(page_items, list) or not page_items:
+        return None
+
+    page_number = int(getattr(page, "page_number", 1) or 1)
+    location = f"第 {page_number} 页"
+    base_position = _page_position(str(getattr(record, "source_path", "") or ""), page_number, is_screenshot=False)
+
+    rows: list[dict[str, Any]] = []
+    for item in page_items:
+        if not isinstance(item, Mapping):
+            continue
+        row_key = str(item.get("row_key") or "").strip()
+        if not row_key:
+            continue
+        review = bool(item.get("review", False))
+        reason = str(item.get("review_reason") or "").strip()
+        position = dict(base_position)
+        local_title = str(item.get("local_title") or "").strip()
+        if local_title and not position.get("section_path"):
+            position["section_path"] = [local_title]
+        issue: dict[str, Any] | None = None
+        if review:
+            issue = {
+                "location_label": location,
+                "position": position,
+                "problem": reason or "需要人工复核",
+                "kind": "reflow_review",
+            }
+        rows.append({
+            "key": row_key,
+            "page": page_number,
+            "pages": list(item.get("pages") or [page_number]),
+            "para_index": int(item.get("para_index") or 0),
+            "row_id": str(item.get("row_id") or f"B{int(item.get('para_index') or 0):04d}"),
+            "route": ROUTE_BABELDOC,
+            "batch_id": batch_id,
+            "source": str(item.get("plain_source") or ""),
+            "translation": str(item.get("plain_translation") or ""),
+            "protected_tokens": list(item.get("protected_tokens") or ()),
+            "style_ids": list(item.get("style_ids") or ()),
+            "has_inline_styles": bool(item.get("has_inline_styles", False)),
+            "review": review,
+            "reason": reason,
+            "kept": bool(item.get("kept", False)),
+            "count": 1,
+            "location": location,
+            "writable": True,
+            "issue": issue,
+        })
+    if not rows:
+        return None
+
+    output_indices = (assembled_map or {}).get("page_output_indices") or {}
+    raw_output_index = output_indices.get(page_number)
+    output_page_index = int(raw_output_index) if isinstance(raw_output_index, int) else None
+
+    replay_meta: dict[str, Any] = {
+        "route": ROUTE_BABELDOC,
+        "source_page_index": max(0, page_number - 1),
+        "output_page_index": output_page_index,
+        "batch_id": batch_id,
+        "source_lang": str(meta.get("lang_in") or ""),
+        "remove_stray_rules": bool(meta.get("remove_stray_rules", False)),
+        "initial_check_reasons": [str(r) for r in (meta.get("initial_check_reasons") or ())],
+        "babeldoc_pdf_path": str(getattr(page, "babeldoc_pdf_path", "") or ""),
+    }
+    return _CollectedPage(
+        page_number=page_number,
+        route=ROUTE_BABELDOC,
+        manifest_bytes=b"",
+        rows=rows,
+        replay_meta=replay_meta,
+        batch_id=batch_id,
+        batch_bytes=bytes(batch_bytes),
+    )
+
+
+#: 路由采集分派表（原位替换、截图原位、段落重排 BabelDOC）。
 _PAGE_COLLECTORS: dict[str, PageCollector] = {
     ROUTE_INPLACE: _collect_inplace_page,
     ROUTE_SCREENSHOT: _collect_screenshot_page,
+    ROUTE_BABELDOC: _collect_babeldoc_page,
 }
 
 
@@ -483,6 +581,8 @@ def _detect_editable_route(record: Any, page: Any, meta: Mapping[str, Any]) -> s
         return ROUTE_SCREENSHOT
     if _is_inplace_pdf_page(record, page):
         return ROUTE_INPLACE
+    if _is_babeldoc_pdf_page(record, page):
+        return ROUTE_BABELDOC
     return ""
 
 
@@ -551,6 +651,84 @@ def _runner_page_meta(runner: Any, record: Any, page: Any) -> Mapping[str, Any]:
         if isinstance(entry, Mapping):
             return entry
     return {}
+
+
+def _runner_babeldoc_meta(
+    runner: Any,
+    record: Any,
+    prepared: Any,
+    page: Any,
+    serialized_cache: dict[tuple[str, str], tuple[bytes, dict[int, list[dict[str, Any]]], str]],
+) -> dict[str, Any]:
+    """从运行期旁路状态提取某 BabelDOC 页所属批次、序列化字节与后处理标记。"""
+    batches_by_file = getattr(runner, "_babeldoc_batches", None)
+    page_batches = getattr(runner, "_babeldoc_page_batch", None)
+    if not isinstance(batches_by_file, Mapping) or not isinstance(page_batches, Mapping):
+        return {}
+
+    page_number = int(getattr(page, "page_number", 1) or 1)
+    candidate_keys: list[str] = []
+    item_path = str(getattr(getattr(prepared, "item", None), "path", "") or "")
+    source_path = str(getattr(record, "source_path", "") or "")
+    for key in (item_path, source_path):
+        if key and key not in candidate_keys:
+            candidate_keys.append(key)
+
+    matched_key = ""
+    batch_id = ""
+    for key in candidate_keys:
+        bid = page_batches.get((key, page_number))
+        if bid:
+            matched_key = key
+            batch_id = str(bid)
+            break
+    if not batch_id:
+        return {}
+
+    file_batches = batches_by_file.get(matched_key)
+    if not isinstance(file_batches, Mapping):
+        return {}
+    batch_record = file_batches.get(batch_id)
+    if not isinstance(batch_record, Mapping):
+        return {}
+
+    cache_key = (matched_key, batch_id)
+    cached = serialized_cache.get(cache_key)
+    if cached is None:
+        from core.review_edit.pdf_babeldoc_rewrite import serialize_babeldoc_batch
+
+        payload, items_by_page = serialize_babeldoc_batch(batch_record)
+        batch_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+        cached = (batch_bytes, items_by_page, str(payload.get("lang_in") or ""))
+        serialized_cache[cache_key] = cached
+
+    batch_bytes, items_by_page, lang_in = cached
+    page_items = items_by_page.get(page_number) or []
+    if not page_items:
+        return {}
+
+    verdict_reasons_map = getattr(runner, "_babeldoc_verdict_reasons", None)
+    initial_reasons: list[str] = []
+    if isinstance(verdict_reasons_map, Mapping):
+        for key in candidate_keys:
+            found = verdict_reasons_map.get((key, page_number))
+            if found:
+                initial_reasons = [str(r) for r in found]
+                break
+
+    stray_set = getattr(runner, "_babeldoc_stray_rules_pages", None)
+    remove_stray = False
+    if isinstance(stray_set, (set, frozenset)):
+        remove_stray = any((key, page_number) in stray_set for key in candidate_keys)
+
+    return {
+        "batch_id": batch_id,
+        "batch_bytes": batch_bytes,
+        "page_items": page_items,
+        "lang_in": lang_in,
+        "remove_stray_rules": remove_stray,
+        "initial_check_reasons": initial_reasons,
+    }
 
 
 def _runner_profile(runner: Any, scene_profiles: list[str]) -> str:
@@ -633,12 +811,17 @@ def _save(
 
     total_pages = 0
     editable_pages = 0
+    inplace_pages = 0
+    babeldoc_pages = 0
     image_pages = 0
     other_uneditable_pages = 0
 
     ledger_files: list[dict[str, Any]] = []
     # 待写盘的页 manifest：(相对路径, 字节内容, file_key, page_number_str)
     pending_manifests: list[tuple[str, bytes, str, str]] = []
+    # 待写盘的 BabelDOC 批次 JSON：(file_key, batch_id) -> (相对路径, 字节内容)
+    pending_batches: dict[tuple[str, str], tuple[str, bytes]] = {}
+    babeldoc_batch_cache: dict[tuple[str, str], tuple[bytes, dict[int, list[dict[str, Any]]], str]] = {}
     replay_files: dict[str, dict[str, Any]] = {}
     scene_profiles: list[str] = []
 
@@ -664,8 +847,10 @@ def _save(
 
         for page in pages:
             accounted += 1
-            meta = _runner_page_meta(runner, record, page)
+            meta: Mapping[str, Any] = _runner_page_meta(runner, record, page)
             route = _detect_editable_route(record, page, meta)
+            if route == ROUTE_BABELDOC:
+                meta = _runner_babeldoc_meta(runner, record, prepared, page, babeldoc_batch_cache)
             collector = _PAGE_COLLECTORS.get(route) if route else None
             collected = (
                 collector(record, prepared, page, meta, dict(assembled_map) if assembled_map else None)
@@ -675,6 +860,10 @@ def _save(
             if collected is not None:
                 collected_pages.append(collected)
                 editable_nums.append(collected.page_number)
+                if collected.route == ROUTE_BABELDOC:
+                    babeldoc_pages += 1
+                else:
+                    inplace_pages += 1
                 if collected.scene_profile:
                     scene_profiles.append(collected.scene_profile)
                 continue
@@ -704,21 +893,31 @@ def _save(
 
         file_rows: list[dict[str, Any]] = []
         replay_pages: dict[str, dict[str, Any]] = {}
+        file_babeldoc_batches: dict[str, dict[str, str]] = {}
         file_can_replay = bool(output_path)
 
         for item in collected_pages:
             file_rows.extend(item.rows)
-            relpath = f"{PDF_PAGES_DIR}/{fkey}/page_{item.page_number:04d}/manifest.json"
             page_key = str(item.page_number)
-            page_replay = {
-                **item.replay_meta,
-                "manifest_relpath": relpath,
-                "manifest_sha256": "",
-            }
-            if page_replay.get("output_page_index") is None:
-                file_can_replay = False
-            replay_pages[page_key] = page_replay
-            pending_manifests.append((relpath, item.manifest_bytes, fkey, page_key))
+            if item.route == ROUTE_BABELDOC:
+                batch_relpath = f"{PDF_PAGES_DIR}/{fkey}/{BABELDOC_BATCHES_DIR}/{item.batch_id}.json"
+                page_replay = dict(item.replay_meta)
+                if page_replay.get("output_page_index") is None:
+                    file_can_replay = False
+                replay_pages[page_key] = page_replay
+                file_babeldoc_batches[item.batch_id] = {"relpath": batch_relpath, "sha256": ""}
+                pending_batches.setdefault((fkey, item.batch_id), (batch_relpath, item.batch_bytes))
+            else:
+                relpath = f"{PDF_PAGES_DIR}/{fkey}/page_{item.page_number:04d}/manifest.json"
+                page_replay = {
+                    **item.replay_meta,
+                    "manifest_relpath": relpath,
+                    "manifest_sha256": "",
+                }
+                if page_replay.get("output_page_index") is None:
+                    file_can_replay = False
+                replay_pages[page_key] = page_replay
+                pending_manifests.append((relpath, item.manifest_bytes, fkey, page_key))
 
         ledger_files.append({
             "key": fkey,
@@ -736,7 +935,7 @@ def _save(
         })
 
         if file_can_replay:
-            replay_files[fkey] = {
+            rfile_entry: dict[str, Any] = {
                 "source_type": ROUTE_SCREENSHOT if is_screenshot_file else "pdf",
                 "source_path": source_path,
                 "source_sha256": source_sha,
@@ -747,6 +946,9 @@ def _save(
                 ),
                 "pages": replay_pages,
             }
+            if file_babeldoc_batches:
+                rfile_entry["babeldoc_batches"] = file_babeldoc_batches
+            replay_files[fkey] = rfile_entry
 
     # 0 页可编辑文字页（例如纯图像 PDF / 全部原位失败）不产出可编辑台账
     if editable_pages <= 0 or not ledger_files:
@@ -761,7 +963,7 @@ def _save(
     directory = task_dir(task_id)
     directory.mkdir(parents=True, exist_ok=True)
 
-    # 先持久化每页 manifest.json 与 pdf_replay.json，最后原子写入 ledger.json
+    # 先持久化每页 manifest.json、BabelDOC 批次 JSON 与 pdf_replay.json，最后原子写入 ledger.json
     if not reason:
         try:
             for relpath, raw_bytes, fkey, page_key in pending_manifests:
@@ -770,6 +972,13 @@ def _save(
                 dest = directory / relpath
                 _atomic_write_bytes(dest, raw_bytes)
                 replay_files[fkey]["pages"][page_key]["manifest_sha256"] = sha256_of(dest)
+
+            for (fkey, batch_id), (relpath, raw_bytes) in pending_batches.items():
+                if fkey not in replay_files:
+                    continue
+                dest = directory / relpath
+                _atomic_write_bytes(dest, raw_bytes)
+                replay_files[fkey]["babeldoc_batches"][batch_id]["sha256"] = sha256_of(dest)
 
             pdf_replay = {
                 "schema_version": SCHEMA_VERSION,
@@ -794,6 +1003,17 @@ def _save(
             logger.warning(f"[复核译文] PDF 写回记录存不下，这次任务只能查看：{exc!r}")
             reason = "replay_unsaved"
 
+    pdf_scope: dict[str, Any] = {
+        "total_pages": total_pages,
+        "editable_pages": editable_pages,
+        "image_pages": image_pages,
+        "other_uneditable_pages": other_uneditable_pages,
+        "supported_routes": list(SUPPORTED_ROUTES),
+    }
+    if babeldoc_pages > 0:
+        pdf_scope["babeldoc_pages"] = babeldoc_pages
+        pdf_scope["inplace_pages"] = inplace_pages
+
     ledger = {
         "schema_version": SCHEMA_VERSION,
         "task_id": task_id,
@@ -805,13 +1025,7 @@ def _save(
         "output_dir": str(result.get("output_dir") or getattr(runner, "_finished_output_dir", "") or ""),
         "rewritable": not reason,
         "reason": reason,
-        "pdf_scope": {
-            "total_pages": total_pages,
-            "editable_pages": editable_pages,
-            "image_pages": image_pages,
-            "other_uneditable_pages": other_uneditable_pages,
-            "supported_routes": list(SUPPORTED_ROUTES),
-        },
+        "pdf_scope": pdf_scope,
         "files": ledger_files,
         "rewrites": [],
     }
@@ -861,9 +1075,20 @@ def load_page_manifest(
 
 # ── 服务层校验与导出位置辅助（PR 3a；为 PR 4 预留路由校验扩展）────────
 
+def _validate_babeldoc_row(row: Mapping[str, Any], value: str) -> str | None:
+    from core.pdf_reflow_core import validate_babeldoc_edit
+
+    source = str(row.get("babeldoc_source") or row.get("source") or "")
+    raw_style_ids = row.get("style_ids")
+    allowed_style_ids = [str(s) for s in raw_style_ids] if isinstance(raw_style_ids, list) else None
+    return validate_babeldoc_edit(source, value, allowed_style_ids=allowed_style_ids)
+
+
 #: 按路由注册的编辑值校验器；返回空串 / ``None`` 表示放行，非空字符串为面向用户的错误提示。
-#: 当前 ``inplace`` / ``screenshot`` 直接放行；PR 4 接入 ``babeldoc`` 时可在此注册占位符校验。
-_ROUTE_VALUE_VALIDATORS: dict[str, Callable[[Mapping[str, Any], str], str | None]] = {}
+#: ``babeldoc`` 严格拦截缺失/多余/残损 ``{v1}`` 占位符与非法 ``<style>`` 标记。
+_ROUTE_VALUE_VALIDATORS: dict[str, Callable[[Mapping[str, Any], str], str | None]] = {
+    ROUTE_BABELDOC: _validate_babeldoc_row,
+}
 
 
 def validate_edit_value(row: Mapping[str, Any], value: str) -> str | None:

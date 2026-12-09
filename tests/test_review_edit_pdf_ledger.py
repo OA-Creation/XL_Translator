@@ -513,7 +513,7 @@ class PdfReviewLedgerTests(IsolatedAppDataTestCase):
                 "editable_pages": 1,
                 "image_pages": 1,
                 "other_uneditable_pages": 4,  # 2 页 Word + 1 页 kept_original + 1 页空白跳过
-                "supported_routes": ["inplace", "screenshot"],
+                "supported_routes": ["inplace", "screenshot", "babeldoc"],
             },
         )
         self.assertEqual(len(ledger["files"]), 1)

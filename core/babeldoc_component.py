@@ -14,6 +14,7 @@ stdout，翻译引擎这边（``translate_pdf``）用用户设置的文本翻译
 from __future__ import annotations
 
 import collections
+import inspect
 import json
 import os
 import queue
@@ -22,7 +23,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,9 +41,9 @@ _PROBE_TIMEOUT = 600.0
 # BabelDOC 排版一页几秒，版面识别整份文件也就一两分钟，二十分钟一声不吭不正常。
 _IDLE_LIMIT = 20 * 60.0
 
-#: 翻译回调：(kind, text) -> 译文。kind 是 "llm"（BabelDOC 拼好的整段提示词，原样发给模型）
-#: 或 "plain"（一段要翻的文字，按 BabelDOC 的逐段提示词发）。失败时抛异常。
-TranslateFn = Callable[[str, str], str]
+#: 翻译回调：(kind, text) -> 译文，或接受可选第三个参数 ``meta``（批指纹与上下文）。
+#: kind 是 "llm"（BabelDOC 拼好的整段提示词，原样发给模型）或 "plain"（一段要翻的文字）。失败时抛异常。
+TranslateFn = Callable[..., str]
 
 # 模型最容易「顺手改」的字面值：ICAO 9303 实测页脚 14/6/24 被改成「2024年6月14日」，NLD 译成
 # 「荷兰」，示例姓名被译成中文（2026-11-27 Mac 实测）。BabelDOC 提示词是英文的，这条也用英文。
@@ -189,7 +190,7 @@ class _Calls:
         self._closed = False
         threading.Thread(target=self._read, name="babeldoc-replies", daemon=True).start()
 
-    def call(self, kind: str, text: str) -> str:
+    def call(self, kind: str, text: str, meta: Mapping[str, Any] | None = None) -> str:
         event = threading.Event()
         with self._lock:
             if self._closed:
@@ -197,7 +198,10 @@ class _Calls:
             call_id = self._next
             self._next += 1
             self._pending[call_id] = [event, None]
-        self._protocol.send({"call": {"id": call_id, "kind": kind, "text": text}})
+        payload: dict[str, Any] = {"id": call_id, "kind": kind, "text": text}
+        if meta:
+            payload["meta"] = dict(meta)
+        self._protocol.send({"call": payload})
         event.wait()
         with self._lock:
             reply = self._pending.pop(call_id)[1] or {}
@@ -256,7 +260,7 @@ _CJK_RE = re.compile(r"[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff
 URL_GAP = "\u2002"
 
 
-def keep_url_gaps(text: str, lang_out: str) -> str:
+def keep_url_gaps(text: str, lang_out: str, *, enabled: bool | None = None) -> str:
     """译成中文、日文、韩文时，交给 BabelDOC 的一段里挨着网址、邮箱的空格换成 ``URL_GAP``。
 
     BabelDOC 把原文分几行的网址并成一段、行与行之间补一个空格；排中文时它把这种空格丢掉，
@@ -265,7 +269,8 @@ def keep_url_gaps(text: str, lang_out: str) -> str:
     from core.internal_switches import PDF_REFLOW_URL_GAPS, is_enabled
     from core.tm_terms import is_cjk_target
 
-    if " " not in text or not is_cjk_target(lang_out) or not is_enabled(PDF_REFLOW_URL_GAPS):
+    use_gaps = is_enabled(PDF_REFLOW_URL_GAPS) if enabled is None else bool(enabled)
+    if " " not in text or not is_cjk_target(lang_out) or not use_gaps:
         return text
     tags: list[str] = []
 
@@ -292,17 +297,17 @@ def keep_url_gaps(text: str, lang_out: str) -> str:
     return re.sub(r"\x01(\d+)\x02", lambda m: tags[int(m.group(1))], joined)
 
 
-def _dumping(call: Callable[[str, str], str]) -> Callable[[str, str], str]:
+def _dumping(call: Callable[..., str]) -> Callable[..., str]:
     """查问题用：设了 ``TRANSLATOR_BABELDOC_DUMP``（一个文件路径）时，BabelDOC 每次要的原文和交还给它的译文
     逐行记进去（README 样本运行开着它，看段落重排两种走法给的原文有什么不同、译文排版前是什么样）。"""
     path = os.environ.get("TRANSLATOR_BABELDOC_DUMP", "")
     if not path:
         return call
 
-    def wrapped(kind: str, text: str) -> str:
+    def wrapped(kind: str, text: str, meta: Mapping[str, Any] | None = None) -> str:
         answer: str | None = None
         try:
-            answer = call(kind, text)
+            answer = call(kind, text, meta) if meta is not None else call(kind, text)
             return answer
         finally:  # 请求失败时也记下原文（answer 为 null），查问题最要看的就是这些
             with open(path, "a", encoding="utf-8") as dump:
@@ -313,11 +318,24 @@ def _dumping(call: Callable[[str, str], str]) -> Callable[[str, str], str]:
 
 #: BabelDOC 整批翻译提示词里，段落表（JSON 数组，每项 id、input、layout_label）前面的那一行。
 _BATCH_MARKER = "## Here is the input:"
+#: BabelDOC 整批提示词中可选的当前章节标题行。
+_LOCAL_TITLE_RE = re.compile(r"(?:^|\n)\s*(?:##\s*Local\s*Title|Local\s*Title)\s*[:：]\s*(.+)", re.IGNORECASE)
+#: collect_only 阶段写入 BabelDOC 内存段落的哨兵标签，用于在 MDocument.artifact_json 中 100% 精确反查 (page, para_index)。
+_SENTINEL_PREFIX = "XLREF"
+_SENTINEL_RE = re.compile(r"XLREF(\d+)Z")
 
 
-def batch_items(prompt: str) -> list[tuple[Any, str]] | None:
-    """从 BabelDOC 的整批翻译提示词里取出段落表：[(id, 原文)]；不是整批翻译的提示词（比如提取术语）返回 None。"""
-    head, marker, tail = prompt.rpartition(_BATCH_MARKER)
+def extract_local_title(prompt: str) -> str:
+    """从 BabelDOC 整批提示词中提取可选的局部章节标题；无则返回空串。"""
+    head, marker, _tail = prompt.rpartition(_BATCH_MARKER)
+    search_area = head if marker else prompt
+    match = _LOCAL_TITLE_RE.search(search_area)
+    return match.group(1).strip() if match else ""
+
+
+def batch_entries(prompt: str) -> list[tuple[Any, str, str]] | None:
+    """从 BabelDOC 的整批翻译提示词里取出段落表：[(id, 原文, layout_label)]；不是整批翻译返回 None。"""
+    _head, marker, tail = prompt.rpartition(_BATCH_MARKER)
     if not marker:
         return None
     try:
@@ -327,7 +345,197 @@ def batch_items(prompt: str) -> list[tuple[Any, str]] | None:
     if not isinstance(rows, list) or not all(isinstance(row, dict) and "id" in row and isinstance(row.get("input"), str)
                                              for row in rows):
         return None
-    return [(row["id"], row["input"]) for row in rows]
+    return [(row["id"], row["input"], str(row.get("layout_label") or "")) for row in rows]
+
+
+def batch_items(prompt: str) -> list[tuple[Any, str]] | None:
+    """从 BabelDOC 的整批翻译提示词里取出段落表：[(id, 原文)]；不是整批翻译的提示词（比如提取术语）返回 None。"""
+    entries = batch_entries(prompt)
+    if entries is None:
+        return None
+    return [(key, source) for key, source, _label in entries]
+
+
+def _extract_box_coords(raw_box: Any) -> list[float]:
+    if isinstance(raw_box, dict):
+        keys = ("x", "y", "x2", "y2")
+        if all(k in raw_box for k in keys):
+            try:
+                return [float(raw_box[k]) for k in keys]
+            except (TypeError, ValueError):
+                return []
+        alt = ("x0", "y0", "x1", "y1")
+        if all(k in raw_box for k in alt):
+            try:
+                return [float(raw_box[k]) for k in alt]
+            except (TypeError, ValueError):
+                return []
+    if isinstance(raw_box, (list, tuple)) and len(raw_box) == 4:
+        try:
+            return [float(v) for v in raw_box]
+        except (TypeError, ValueError):
+            return []
+    return []
+
+
+class _CollectRecorder:
+    """``collect_only`` 子进程内哨兵记录器：为每段分配唯一 ``seq`` 并从 ``MDocument.artifact_json()`` 提取精确页码。"""
+
+    def __init__(self, token_counter: Callable[[str], int] | None = None) -> None:
+        self._lock = threading.Lock()
+        self._token_counter = token_counter
+        self._next_seq = 0
+        self._next_batch = 0
+        self._records: dict[int, dict[str, Any]] = {}
+        self._pending_fallback: dict[str, collections.deque[int]] = collections.defaultdict(collections.deque)
+
+    def _count_tokens(self, text: str) -> int:
+        if self._token_counter is not None:
+            try:
+                return max(0, int(self._token_counter(text)))
+            except Exception:  # noqa: BLE001 - 计 token 失败退回词数估算
+                logger.debug("[段落重排组件] translation_count_tokens 调用失败，退回词数估算")
+        return max(1, len(re.findall(r"\S+", text)))
+
+    def _make_sentinel(self, seq: int, source: str) -> str:
+        tag = f"{_SENTINEL_PREFIX}{seq}Z"
+        n_in = self._count_tokens(source)
+        # 构造通过 BabelDOC Wave A interpret_response 长度比与编辑距离检查的哨兵译文，
+        # 避免 collect_only 下全量触发 single_item 二次重问。
+        if n_in < 3:
+            return tag
+        filler_count = max(1, n_in - 1)
+        return f"{tag} " + " ".join(["q"] * filler_count)
+
+    def record_batch(self, entries: list[tuple[Any, str, str]], local_title: str) -> list[tuple[Any, str]]:
+        batch_inputs = [source for _key, source, _label in entries]
+        outputs: list[tuple[Any, str]] = []
+        with self._lock:
+            batch_no = self._next_batch
+            self._next_batch += 1
+            for pos, (key, source, label) in enumerate(entries):
+                seq = self._next_seq
+                self._next_seq += 1
+                self._records[seq] = {
+                    "seq": seq,
+                    "text": source,
+                    "layout_label": label,
+                    "batch_id": batch_no,
+                    "batch_pos": pos,
+                    "batch_inputs": list(batch_inputs),
+                    "local_title": local_title,
+                    "page": 0,
+                    "pages": [],
+                    "para_index": 0,
+                    "bbox": [],
+                    "batch_kind": "page",
+                    "fallback_input": "",
+                }
+                self._pending_fallback[source].append(seq)
+                outputs.append((key, self._make_sentinel(seq, source)))
+        return outputs
+
+    def record_single(self, source: str) -> str:
+        with self._lock:
+            queue_for_text = self._pending_fallback.get(source)
+            if queue_for_text:
+                seq = queue_for_text.popleft()
+                return f"{_SENTINEL_PREFIX}{seq}Z"
+            seq = self._next_seq
+            self._next_seq += 1
+            self._records[seq] = {
+                "seq": seq,
+                "text": source,
+                "layout_label": "",
+                "batch_id": -1,
+                "batch_pos": 0,
+                "batch_inputs": [source],
+                "local_title": "",
+                "page": 0,
+                "pages": [],
+                "para_index": 0,
+                "bbox": [],
+                "batch_kind": "single",
+                "fallback_input": "",
+            }
+            return f"{_SENTINEL_PREFIX}{seq}Z"
+
+    def extract_from_artifact(self, raw_json: str, *, tracking_path: Path | None = None) -> list[dict[str, Any]]:
+        try:
+            import orjson  # pyright: ignore[reportMissingImports]  # bundled in component
+
+            data = orjson.loads(raw_json)
+        except Exception:  # noqa: BLE001 - 环境无 orjson 时回退标准库 json
+            data = json.loads(raw_json)
+
+        doc_obj = data.get("document") if isinstance(data, dict) else None
+        pages_list = doc_obj.get("page") if isinstance(doc_obj, dict) else None
+        if not isinstance(pages_list, list):
+            return []
+
+        with self._lock:
+            records = {seq: dict(rec) for seq, rec in self._records.items()}
+
+        for page_obj in pages_list:
+            if not isinstance(page_obj, dict):
+                continue
+            raw_page_num = page_obj.get("page_number")
+            if raw_page_num is None:
+                continue
+            real_page = int(raw_page_num) + 1
+            paragraphs = page_obj.get("pdf_paragraph") or []
+            if not isinstance(paragraphs, list):
+                continue
+            for para_idx, para_obj in enumerate(paragraphs):
+                if not isinstance(para_obj, dict):
+                    continue
+                unicode_text = str(para_obj.get("unicode") or "")
+                match = _SENTINEL_RE.search(unicode_text)
+                if not match:
+                    continue
+                seq = int(match.group(1))
+                rec = records.get(seq)
+                if rec is None:
+                    continue
+                if rec["page"] == 0:
+                    rec["page"] = real_page
+                    rec["para_index"] = para_idx
+                    rec["bbox"] = _extract_box_coords(para_obj.get("box"))
+                if real_page not in rec["pages"]:
+                    rec["pages"].append(real_page)
+
+        if tracking_path is not None and tracking_path.is_file():
+            self._merge_tracking(records, tracking_path)
+
+        resolved = [rec for rec in records.values() if int(rec.get("page") or 0) > 0]
+        resolved.sort(key=lambda item: (int(item["page"]), int(item["para_index"]), int(item["seq"])))
+        return resolved
+
+    @staticmethod
+    def _merge_tracking(records: dict[int, dict[str, Any]], tracking_path: Path) -> None:
+        try:
+            tracking = json.loads(tracking_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            logger.debug(f"[段落重排组件] 读取 translate_tracking.json 失败，忽略：{exc!r}")
+            return
+        if not isinstance(tracking, dict):
+            return
+        by_text: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+        for rec in records.values():
+            by_text[str(rec.get("text") or "")].append(rec)
+        for kind_key, label in (("cross_page", "cross_page"), ("cross_column", "cross_column"), ("page", "page")):
+            items = tracking.get(kind_key)
+            if not isinstance(items, list):
+                continue
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                src = str(entry.get("input") or entry.get("text") or "")
+                fb = str(entry.get("fallback_input") or "")
+                for rec in by_text.get(src, ()):
+                    rec["batch_kind"] = label
+                    if fb and fb != src and not rec.get("fallback_input"):
+                        rec["fallback_input"] = fb
 
 
 #: BabelDOC 单段翻译提示词（整批里译文和原文一样的段，它再单独问一次）最后一行说明，后面空一行就是原文。
@@ -348,12 +556,13 @@ def _make_translators():
         # BabelDOC 的缓存表里引擎名最长 20 个字符；缓存不用（ignore_cache），每次都问模型。
         name = "translator-app"
 
-        def __init__(self, lang_in: str, lang_out: str, call: Callable[[str, str], str], *,
-                     plain_only: bool = False) -> None:
+        def __init__(self, lang_in: str, lang_out: str, call: Callable[..., str], *,
+                     plain_only: bool = False, collect_recorder: _CollectRecorder | None = None) -> None:
             super().__init__(lang_in, lang_out, True)
             self.model = "app"
             self._call = _dumping(call)
             self._plain_only = plain_only
+            self._collect_recorder = collect_recorder
 
         def do_llm_translate(self, text, rate_limit_params=None):
             if text is None:
@@ -361,16 +570,58 @@ def _make_translators():
             if self._plain_only:
                 # 段落交给统一翻译核心时：整批提示词不发给模型，只取出末尾的段落表，一段一段要译文。
                 # 不改走 BabelDOC 的逐段翻译：那条路给的原文没有段内样式（上标、加粗的 <style> 标记）。
-                items = batch_items(str(text))
-                if items is not None:
-                    return json.dumps([{"id": key, "output": self._call("plain", source)} for key, source in items],
-                                      ensure_ascii=False)
-                single = single_item(str(text))
+                prompt_text = str(text)
+                entries = batch_entries(prompt_text)
+                if entries is not None:
+                    batch_inputs = [source for _key, source, _label in entries]
+                    local_title = extract_local_title(prompt_text)
+                    if self._collect_recorder is not None:
+                        for pos, (_key, source, label) in enumerate(entries):
+                            self._call(
+                                "plain",
+                                source,
+                                {
+                                    "mode": "batch",
+                                    "batch_inputs": batch_inputs,
+                                    "batch_pos": pos,
+                                    "layout_label": label,
+                                    "local_title": local_title,
+                                },
+                            )
+                        sentinels = self._collect_recorder.record_batch(entries, local_title)
+                        return json.dumps([{"id": key, "output": out} for key, out in sentinels], ensure_ascii=False)
+                    return json.dumps(
+                        [
+                            {
+                                "id": key,
+                                "output": self._call(
+                                    "plain",
+                                    source,
+                                    {
+                                        "mode": "batch",
+                                        "batch_inputs": batch_inputs,
+                                        "batch_pos": pos,
+                                        "layout_label": label,
+                                        "local_title": local_title,
+                                    },
+                                ),
+                            }
+                            for pos, (key, source, label) in enumerate(entries)
+                        ],
+                        ensure_ascii=False,
+                    )
+                single = single_item(prompt_text)
                 if single is not None:
-                    return self._call("plain", single)
+                    if self._collect_recorder is not None:
+                        self._call("plain", single, {"mode": "single"})
+                        return self._collect_recorder.record_single(single)
+                    return self._call("plain", single, {"mode": "single"})
             return self._call("llm", str(text))
 
         def do_translate(self, text, rate_limit_params=None):
+            if self._collect_recorder is not None:
+                self._call("plain", str(text), {"mode": "single"})
+                return self._collect_recorder.record_single(str(text))
             return self._call("plain", str(text))
 
     @_placeholder_methods
@@ -406,30 +657,39 @@ def _probe_pdf(path: Path) -> None:
 
 #: 只取段落时，BabelDOC 的这一步做完就停（之后的排版、写 PDF 用不上）。
 TRANSLATE_STAGE = "Translate Paragraphs"
+#: 精确取段时等到排版阶段刚开始再优雅取消，以便 translate_tracking.json 与 MDocument.compact() 先落盘。
+TYPESET_STAGE = "Typesetting"
 #: 只取段落、走完翻译那一步就停时 ``_consume`` 的返回值。
 _COLLECTED = object()
 
 
-async def _consume(events: Any, protocol: _Protocol, *, stop_after: str = "") -> Any:
+async def _consume(events: Any, protocol: _Protocol, *, stop_after: str = "", stop_before: str = "") -> Any:
     """把 BabelDOC 的进度转给翻译引擎，拿到 finish 就停，返回它的结果。
 
     BabelDOC 发出 finish 后，事件流要再过约 10 毫秒才标成结束；这期间再要下一个事件会一直等下去
     （它自己的命令行也是拿到 finish 就停）。
 
     ``stop_after``：这一步结束（它的 progress_end，或者已经进了别的步骤）就停，返回 ``_COLLECTED``。
+    ``stop_before``：刚进入该步骤（如 ``Typesetting`` 的 progress_start）或在看到翻译阶段后切到别步时停。
     """
     last = -1.0
     seen = False
     async for event in events:
         kind = event.get("type")
-        if stop_after and kind in ("progress_start", "progress_update", "progress_end"):
+        if (stop_after or stop_before) and kind in ("progress_start", "progress_update", "progress_end"):
             stage = str(event.get("stage") or "")
-            if stage == stop_after:
-                seen = True
-                if kind == "progress_end":
+            if stop_before:
+                if stage == TRANSLATE_STAGE:
+                    seen = True
+                elif stage == stop_before or (seen and stage and stage != TRANSLATE_STAGE):
                     return _COLLECTED
-            elif seen:
-                return _COLLECTED
+            elif stop_after:
+                if stage == stop_after:
+                    seen = True
+                    if kind == "progress_end":
+                        return _COLLECTED
+                elif seen:
+                    return _COLLECTED
         if kind in ("progress_update", "progress_end"):
             overall = float(event.get("overall_progress") or 0.0)
             if overall - last >= 0.5 or kind == "progress_end":
@@ -455,17 +715,49 @@ def _run_babeldoc(protocol: _Protocol, job: dict[str, Any]) -> dict[str, Any]:
     high_level.init()
     app_translator, echo_translator = _make_translators()
     probe = job.get("mode") == "probe"
+    collect_only = bool(job.get("collect_only"))
     work = Path(job["working_dir"])
     work.mkdir(parents=True, exist_ok=True)
     source = Path(job["input"]) if not probe else work / "probe.pdf"
     if probe:
         _probe_pdf(source)
     lang_in, lang_out = str(job.get("lang_in") or "en"), str(job.get("lang_out") or "zh-CN")
+    collect_recorder: _CollectRecorder | None = None
+    rust_il: Any = None
+    orig_parse_product: Any = None
+    captured_docs: list[Any] = []
+    if collect_only:
+        token_counter: Callable[[str], int] | None = None
+        try:
+            from babeldoc import _rust_il as rust_il_mod  # pyright: ignore[reportMissingImports]  # only in the component
+
+            rust_il = rust_il_mod
+            token_counter = getattr(rust_il, "translation_count_tokens", None)
+            orig_parse_product = getattr(rust_il, "parse_prepared_pdf_product", None)
+            if callable(orig_parse_product):
+                def _capturing_parse(*args: Any, **kwargs: Any) -> Any:
+                    doc = orig_parse_product(*args, **kwargs)
+                    captured_docs.append(doc)
+                    return doc
+
+                rust_il.parse_prepared_pdf_product = _capturing_parse
+        except Exception as exc:  # noqa: BLE001 - 未来组件变更接口时退回旧取段路径
+            print(f"[babeldoc-worker] exact page hook unavailable: {exc!r}", file=sys.stderr)
+            rust_il = None
+            orig_parse_product = None
+        collect_recorder = _CollectRecorder(token_counter=token_counter)
+
     if probe:
         translator = echo_translator(lang_in, lang_out)
     else:
         calls = _Calls(protocol)
-        translator = app_translator(lang_in, lang_out, calls.call, plain_only=bool(job.get("plain_only")))
+        translator = app_translator(
+            lang_in,
+            lang_out,
+            calls.call,
+            plain_only=bool(job.get("plain_only")),
+            collect_recorder=collect_recorder,
+        )
     protocol.send({"ready": True, "version": str(version)})
     workers = max(1, int(job.get("workers") or 1))
     glossary_entries = [GlossaryEntry(str(source_text), str(target_text))
@@ -496,18 +788,62 @@ def _run_babeldoc(protocol: _Protocol, job: dict[str, Any]) -> dict[str, Any]:
         **({"primary_font_family": job["font_family"]} if job.get("font_family") else {}),
     )
 
-    stop_after = TRANSLATE_STAGE if job.get("collect_only") else ""
+    use_exact_capture = bool(collect_only and orig_parse_product is not None and collect_recorder is not None)
+    stop_after = TRANSLATE_STAGE if (collect_only and not use_exact_capture) else ""
+    stop_before = TYPESET_STAGE if use_exact_capture else ""
 
     async def main() -> Any:
-        result = await _consume(high_level.async_translate(config), protocol, stop_after=stop_after)
+        events = high_level.async_translate(config)
+        result = await _consume(events, protocol, stop_after=stop_after, stop_before=stop_before)
         if result is _COLLECTED:
-            # 段落取完了：BabelDOC 的排版还在后台线程里跑（它只认取消，不认事件流关掉），asyncio.run 收尾时
-            # 会一直等它排完、写完 PDF。说完就退出，不等。
-            protocol.send({"done": {"collected": True, "version": str(version)}})
+            collected_path = ""
+            if use_exact_capture and collect_recorder is not None:
+                cancel_event = getattr(config, "cancel_event", None)
+                if cancel_event is not None and hasattr(cancel_event, "set"):
+                    cancel_event.set()
+                try:
+                    await events.aclose()
+                except (asyncio.CancelledError, RuntimeError, Exception) as exc:  # noqa: BLE001
+                    print(f"[babeldoc-worker] cancel after collect: {exc!r}", file=sys.stderr)
+                if captured_docs:
+                    try:
+                        artifact_fn = getattr(captured_docs[-1], "artifact_json", None)
+                        if callable(artifact_fn):
+                            raw_artifact = str(artifact_fn())
+                            tracking_path = work / "babeldoc" / "translate_tracking.json"
+                            extracted = collect_recorder.extract_from_artifact(
+                                raw_artifact,
+                                tracking_path=tracking_path,
+                            )
+                            if extracted:
+                                out_file = work / "collected_paragraphs.json"
+                                out_file.write_text(
+                                    json.dumps(
+                                        {
+                                            "schema_version": 1,
+                                            "version": str(version),
+                                            "items": extracted,
+                                        },
+                                        ensure_ascii=False,
+                                    ),
+                                    encoding="utf-8",
+                                )
+                                collected_path = str(out_file)
+                    except Exception as exc:  # noqa: BLE001 - 提取失败安全回退到原有段落列表
+                        print(f"[babeldoc-worker] exact paragraph extraction failed: {exc!r}", file=sys.stderr)
+            done_payload: dict[str, Any] = {"collected": True, "version": str(version)}
+            if collected_path:
+                done_payload["collected_path"] = collected_path
+            # 段落取完了：不再等后台排版线程或解释器收尾。
+            protocol.send({"done": done_payload})
             _exit(0)
         return result
 
-    result = asyncio.run(main())
+    try:
+        result = asyncio.run(main())
+    finally:
+        if rust_il is not None and orig_parse_product is not None:
+            rust_il.parse_prepared_pdf_product = orig_parse_product
     mono = getattr(result, "mono_pdf_path", None) or getattr(result, "no_watermark_mono_pdf_path", None)
     if not mono or not Path(str(mono)).is_file():
         raise RuntimeError("BabelDOC did not write a translated PDF")
@@ -573,6 +909,8 @@ class BabelDocResult:
     requests: int = 0
     failed_requests: int = 0
     version: str = ""
+    #: ``collect_only=True`` 时子进程写出的精确页码段落清单文件路径（可能为空，空时退回旧逻辑）。
+    collected_path: str = ""
 
 
 class _Worker:
@@ -650,6 +988,24 @@ class _Worker:
         self.close()
 
 
+def _meta_dispatch_mode(fn: Callable[..., str]) -> str:
+    """探测翻译回调是否接受第三个参数 ``meta``（"kw" / "pos" / "none"）。"""
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return "none"
+    params = list(sig.parameters.values())
+    if any(p.name == "meta" or p.kind == inspect.Parameter.VAR_KEYWORD for p in params):
+        return "kw"
+    if any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params):
+        return "pos"
+    positional = [
+        p for p in params
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    return "pos" if len(positional) >= 3 else "none"
+
+
 def translate_pdf(
     source: Path,
     work_dir: Path,
@@ -667,6 +1023,8 @@ def translate_pdf(
     plain_only: bool = False,
     collect_only: bool = False,
     font_family: str = "",
+    strict_abort_on_error: bool = False,
+    url_gaps: bool | None = None,
 ) -> BabelDocResult:
     """用 BabelDOC 翻译 ``source`` 的 ``pages``（从 1 数）。输出的 PDF 与原文页数相同，没选的页
     原样留着。``progress`` 收 0–100。
@@ -674,7 +1032,9 @@ def translate_pdf(
     ``plain_only``：BabelDOC 一段一段要译文（``translate`` 收到的 kind 是 "plain"，text 是这一段原文，带
     ``{v1}``、``<style id='1'>`` 占位符），不问模型整批翻、不自己提取术语；取不出段落表的提示词仍按 "llm" 交来。``collect_only``：BabelDOC 走完翻译那一步就停，不排版、不写 PDF，
     成功时 ``output_pdf`` 为空（只为拿到全部段落，见 core/pdf_reflow_core.py）。``font_family``：译文用哪一类字体
-    （"serif" 宋体类 / "sans-serif" 黑体类，照原文定，见 core/pdf_font_family.py）；空串交给组件按原文字体的标记自己选。"""
+    （"serif" 宋体类 / "sans-serif" 黑体类，照原文定，见 core/pdf_font_family.py）；空串交给组件按原文字体的标记自己选。
+    ``strict_abort_on_error``：复核无模型写回专用硬熔断——``translate`` 任一次抛异常立即终止子进程并返回失败，
+    绝不允许 BabelDOC 吞掉异常静默回退原文后写出残缺 PDF。"""
     paths = paths or component_paths()
     if paths is None:
         return BabelDocResult(False, error="未安装「段落重排组件」")
@@ -703,21 +1063,39 @@ def translate_pdf(
         return BabelDocResult(False, error=str(exc))
     counts = {"requests": 0, "failed": 0, "in_flight": 0}
     lock = threading.Lock()
+    abort_event = threading.Event()
+    abort_reason = [""]
+    meta_mode = _meta_dispatch_mode(translate)
     pool = ThreadPoolExecutor(max_workers=max(1, int(workers)), thread_name_prefix="babeldoc-call")
     result = BabelDocResult(False)
 
     def answer(call: dict[str, Any]) -> None:
         call_id = call.get("id")
         try:
+            if strict_abort_on_error and abort_event.is_set():
+                worker.reply({"id": call_id, "error": abort_reason[0] or "aborted"})
+                return
             kind = str(call.get("kind") or "llm")
-            text = translate(kind, str(call.get("text") or ""))
+            raw_text = str(call.get("text") or "")
+            raw_meta = call.get("meta")
+            meta = raw_meta if isinstance(raw_meta, Mapping) else None
+            if meta_mode == "kw":
+                text = translate(kind, raw_text, meta=meta)
+            elif meta_mode == "pos":
+                text = translate(kind, raw_text, meta)
+            else:
+                text = translate(kind, raw_text)
             if kind == "plain":
-                text = keep_url_gaps(text, lang_out)
+                text = keep_url_gaps(text, lang_out, enabled=url_gaps)
             worker.reply({"id": call_id, "text": text})
-        except Exception as exc:  # noqa: BLE001 - BabelDOC decides what an untranslated paragraph becomes
+        except Exception as exc:  # noqa: BLE001 - BabelDOC decides what an untranslated paragraph becomes unless strict_abort_on_error
             logger.debug(f"[段落重排组件] 一次翻译请求失败：{exc!r}")
             with lock:
                 counts["failed"] += 1
+                if strict_abort_on_error and not abort_event.is_set():
+                    abort_reason[0] = str(exc) or type(exc).__name__
+                    abort_event.set()
+                    worker.messages.put({"_abort": abort_reason[0]})
             worker.reply({"id": call_id, "error": str(exc)[:300] or type(exc).__name__})
         finally:
             with lock:
@@ -744,7 +1122,17 @@ def translate_pdf(
                 continue
             last_activity = time.monotonic()
             if message is None:
+                if strict_abort_on_error and abort_event.is_set():
+                    result.ok = False
+                    result.error = abort_reason[0] or "段落重排查表失败"
+                    result.detail = worker.stderr_tail()
+                    break
                 result.error = "段落重排组件意外退出"
+                result.detail = worker.stderr_tail()
+                break
+            if "_abort" in message:
+                result.ok = False
+                result.error = str(message.get("_abort") or abort_reason[0] or "段落重排查表失败")
                 result.detail = worker.stderr_tail()
                 break
             if "call" in message:
@@ -762,10 +1150,16 @@ def translate_pdf(
                 result.detail = f"{message['error']}\n{worker.stderr_tail()}".strip()
                 break
             elif "done" in message:
+                if strict_abort_on_error and abort_event.is_set():
+                    result.ok = False
+                    result.error = abort_reason[0] or "段落重排查表失败"
+                    result.detail = worker.stderr_tail()
+                    break
                 done = message.get("done") or {}
                 output = Path(str(done.get("mono") or ""))
                 if collect_only and done.get("collected"):
                     result.ok = True
+                    result.collected_path = str(done.get("collected_path") or "")
                 elif output.is_file():
                     result.ok = True
                     result.output_pdf = str(output)
