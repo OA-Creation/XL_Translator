@@ -566,6 +566,56 @@ def test_superscript_marks_read_together_are_not_lost_numbers(tmp_path):
     assert REASON_NUMBERS in check_pages(cited, cited_glued, [1], target_lang="zh")[1].reasons
 
 
+def test_translated_dates_with_month_words_and_leading_zeros_pass(tmp_path):
+    from core.pdf_babeldoc_check import REASON_NUMBERS
+
+    # 法文月份词 + 前导零 → 中文各种空格与前导零写法均不误判
+    french_source = _lines(["Document dated 06 décembre 2026 for reference 402."])
+    for zh in (
+        "文件日期为 2026 年 12 月 6 日，参考编号 402。",
+        "文件日期为 2026 年 12 月 06 日，参考编号 402。",
+        "文件日期为2026年12月6日，参考编号 402。",
+        "文件日期为2026年12月06日，参考编号 402。",
+    ):
+        verdict = _check(tmp_path, [french_source], [_lines([zh])])[1]
+        assert REASON_NUMBERS not in verdict.reasons, (zh, verdict)
+
+    # 英文月份词 + 序数词/缩写 + 纯数字日期（含前导零与句末标点）
+    mixed_cases = [
+        (["Published on 1er févr. 2026 (code 08)."], ["发布于 2026 年 2 月 1 日（编号 08）。"]),
+        (["Effective December 06, 2026 and 03 May 2027."], ["自 2026 年 12 月 6 日及 2027 年 5 月 3 日起生效。"]),
+        (["Schedule: 06/12/2026, 2026-03-08, 04.09.2026."], ["日程：2026年12月6日、2026 年 03 月 08 日、2026年9月4日。"]),
+        # 非日期：英文情态动词 may、国名/单位前的非日期前导零、上标单位
+        (["Section 3 may apply to item 12.", "1. May be revised later."], ["第 3 节可能适用于第 12 项。", "1. 后续可能修订。"]),
+        (["02 Japan covers 120 m²."], ["02 日本面积为 120 平方米。"]),
+    ]
+    for src_lines, out_lines in mixed_cases:
+        verdict = _check(tmp_path, [_lines(src_lines)], [_lines(out_lines)])[1]
+        assert REASON_NUMBERS not in verdict.reasons, (src_lines, out_lines, verdict)
+
+
+def test_date_and_number_errors_still_fail_with_date_normalization(tmp_path):
+    from core.pdf_babeldoc_check import REASON_NUMBERS
+
+    bad_cases = [
+        # 月/日/年翻错
+        (["Document dated 06 décembre 2026."], ["文件日期为 2026 年 11 月 6 日。"]),
+        (["Document dated 06 décembre 2026."], ["文件日期为 2026 年 12 月 7 日。"]),
+        (["Document dated 06 décembre 2026."], ["文件日期为 2025 年 12 月 6 日。"]),
+        # 漏日期数字或漏普通数字
+        (["Document dated 06 décembre 2026."], ["文件日期为 2026 年 12 月。"]),
+        (["Document dated 06 décembre 2026, item 402."], ["文件日期为 2026 年 12 月 6 日，条目。"]),
+        # 编造多余数字（超过 2 个数字字符）
+        (["Document dated 06 décembre 2026."], ["文件日期为 2026 年 12 月 6 日，见第 88 页。"]),
+        # 日期数字折行断裂、非日期前导零编号折行断裂
+        (["Document dated 06 décembre 2026."], ["文件日期为 2026 年 1", "2 月 6 日。"]),
+        (["Document dated 06 décembre 2026, code 02."], ["文件日期为 2026 年 12 月 6 日，编号 0", "2。"]),
+    ]
+    for src_lines, out_lines in bad_cases:
+        verdict = _check(tmp_path, [_lines(src_lines)], [_lines(out_lines)])[1]
+        assert REASON_NUMBERS in verdict.reasons, (src_lines, out_lines, verdict)
+
+
 def test_a_formula_placeholder_with_a_broken_bracket_is_markup(tmp_path):
     # 讲义第 47 页：「{v38>」漏进正文，以前只有数字检查碰巧挡住
     from core.pdf_babeldoc_check import REASON_MARKUP

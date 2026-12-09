@@ -5,7 +5,9 @@ BabelDOC 没有自检：模型改了数字、把清单并成一段、字缩到�
 scripts/gate.py 的来历，阈值没改）：
 
 - 数字：原文里的每个数（连在一起的一串数字）都要在译文里原样找到，少一个就挡；译文多出来的
-  数字字符到 2 个才挡（可以是把「two」写成「2」）。ICAO 页脚 14/6/24 被改成「2024年6月14日」、
+  数字字符到 2 个才挡（可以是把「two」写成「2」）。比对前通过 ``core.pdf_vector.common.normalize_dates``
+  把日期写法归一（如「06 décembre 2026」↔「2026 年 12 月 6 日」「2026 年 12 月 06 日」），非日期里的
+  前导零不变。ICAO 页脚 14/6/24 被改成「2024年6月14日」、
   示例数据被「本地化」、第 19 页表题「Table 6.」整个没了，都是少了数；讲义目录几行并成一行、
   页码和下一节的编号粘成「31.2」，算法几行并成一段、「q ← 0」和行号「4:」粘成「04:」，数字一个
   没少，但原来的数没了，也挡；ICAO 第 102 页「02」被折成两行同样算少了；只有原文上下标里的编号（作者右上角
@@ -182,11 +184,15 @@ def _letters(text: str) -> int:
 
 
 def _numbers(text: str) -> collections.Counter:
-    return collections.Counter(_NUMBER.findall(text))
+    from core.pdf_vector.common import normalize_dates
+
+    return collections.Counter(_NUMBER.findall(normalize_dates(text)))
 
 
 def _digits(text: str) -> collections.Counter:
-    return collections.Counter(ch for ch in text if ch.isdigit())
+    from core.pdf_vector.common import normalize_dates
+
+    return collections.Counter(ch for ch in normalize_dates(text) if ch.isdigit())
 
 
 def _tiny_share(lines: list[_Line], limit: float) -> tuple[float, float]:

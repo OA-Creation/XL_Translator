@@ -123,17 +123,85 @@ MONTHS.update({"fevrier": 2, "aout": 8, "decembre": 12, "marz": 3, "marco": 3,
                "dec": 12, "déc": 12})
 _MONTH_RE = re.compile(r"(?<![^\W\d_])(" + "|".join(sorted(map(re.escape, MONTHS), key=len, reverse=True))
                        + r")\.?(?![^\W\d_])", re.IGNORECASE)
-_DIGIT_BEFORE_RE = re.compile(r"\d(?:er|st|nd|rd|th)?[\s.,/-]*$", re.IGNORECASE)
-_DIGIT_AFTER_RE = re.compile(r"[\s.,/-]*\d")
-_NUMERIC_DATE_RE = re.compile(r"(?<![\d.,])(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})(?![\d.,])")
+_HSPACE = r"[^\S\r\n\f\v]"
+_DATE_SEP = rf"(?:{_HSPACE}|[.,/-])*"
+# 月份词前后紧挨着的日（1..31）或 4 位年：不跨换行（防「Page 2\nMay…」），不拆小数
+_DATE_BEFORE_RE = re.compile(
+    rf"(?<!\d)(?<!\d[.,])(0?[1-9]|[12]\d|3[01]|\d{{4}})((?:er|st|nd|rd|th)?{_DATE_SEP})\Z",
+    re.IGNORECASE,
+)
+_DATE_AFTER_RE = re.compile(
+    rf"^({_DATE_SEP})(0?[1-9]|[12]\d|3[01]|\d{{4}})(?:er|st|nd|rd|th)?(?!(?:\d|[.,]\d))",
+    re.IGNORECASE,
+)
+_NUMERIC_DATE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})(?!(?:\d|[.,]\d))")
+_CJK_DATE_RE = re.compile(
+    rf"(?:(?<!\d)(?<!\d[.,])(\d{{2,4}})({_HSPACE}*[年년]{_HSPACE}*))?"
+    rf"(?<!\d)(?<!\d[.,])(\d{{1,2}})({_HSPACE}*[月월])"
+    rf"(?:({_HSPACE}*)(\d{{1,2}})({_HSPACE}*[日일]))?"
+)
+
+
+def _strip_date_zero(part: str) -> str:
+    return part[1:] if len(part) == 2 and part[0] == "0" and part[1] != "0" else part
 
 
 def _month_numbers(s: str) -> str:
-    def swap(m: re.Match[str]) -> str:
-        near = _DIGIT_BEFORE_RE.search(s, 0, m.start()) or _DIGIT_AFTER_RE.match(s, m.end())
-        return f" {MONTHS[m.group(1).lower()]} " if near else m.group(0)
+    parts: list[str] = []
+    cursor = 0
+    for m in _MONTH_RE.finditer(s):
+        if m.start() < cursor:
+            continue
+        prefix = s[cursor:m.start()]
+        before = _DATE_BEFORE_RE.search(prefix)
+        after = _DATE_AFTER_RE.match(s[m.end():])
+        word = m.group(1)
+        if not after:
+            if not before:
+                continue
+            # 英文情态动词「may」常紧跟在章节/编号后（如「Section 3 may apply」「1. May be omitted」）：
+            # 后面没数字时，只把首字母大写的「May」且前面不带句点序号的当月份。
+            if word.lower() == "may" and (word != "May" or before.group(2).lstrip().startswith(".")):
+                continue
+        if before:
+            day = _strip_date_zero(before.group(1))
+            parts.append(prefix[:before.start(1)] + day + prefix[before.end(1):])
+        else:
+            parts.append(prefix)
+        parts.append(f" {MONTHS[word.lower()]} ")
+        cursor = m.end()
+        if after:
+            stripped = _strip_date_zero(after.group(2))
+            if stripped != after.group(2):
+                parts.append(after.group(1) + stripped)
+                cursor = m.end() + after.end(2)
+    parts.append(s[cursor:])
+    return "".join(parts)
 
-    return _MONTH_RE.sub(swap, s)
+
+def _replace_numeric_date(m: re.Match[str]) -> str:
+    return f"{_strip_date_zero(m.group(1))} {_strip_date_zero(m.group(3))} {_strip_date_zero(m.group(4))}"
+
+
+def _replace_cjk_date(m: re.Match[str]) -> str:
+    year, y_sep, month, m_sep, d_space, day, d_sep = m.groups()
+    if year is None and day is None:
+        return m.group(0)
+    out = f"{year}{y_sep}" if year is not None else ""
+    out += f"{_strip_date_zero(month)}{m_sep}"
+    if day is not None:
+        out += f"{d_space}{_strip_date_zero(day)}{d_sep}"
+    return out
+
+
+def normalize_dates(s: str) -> str:
+    """把常见日期写法归一成不含前导零的年/月/日数字（不改非日期里的前导零和小数）。
+
+    「06 décembre 2026」「December 06, 2026」「06/12/2026」「2026 年 12 月 06 日」
+    「2026年12月6日」归一后都含同样的数字 6、12、2026，非日期编号（如「SFID 02」）保持原样。"""
+    text = _month_numbers(str(s or ""))
+    text = _NUMERIC_DATE_RE.sub(_replace_numeric_date, text)
+    return _CJK_DATE_RE.sub(_replace_cjk_date, text)
 
 
 def numbers(s: str, *, dates: bool = False) -> list[str]:
@@ -144,7 +212,7 @@ def numbers(s: str, *, dates: bool = False) -> list[str]:
     text = unicodedata.normalize("NFKC", str(s or ""))
     if not dates:
         return [n.replace(",", ".") for n in NUMBER_RE.findall(text)]
-    text = _NUMERIC_DATE_RE.sub(r"\1 \3 \4", _month_numbers(text))
+    text = normalize_dates(text)
     return [n.replace(",", ".") if any(c in n for c in ".,") else (n.lstrip("0") or "0")
             for n in NUMBER_RE.findall(text)]
 
