@@ -144,9 +144,9 @@ class ApiTask:
     # task back to running would put it into the task center's concurrency
     # accounting, the busy-connection set and the risk payload all over again.
     rerun_active: bool = False
-    # 与 ``rerun_active`` 同生同灭：占着锁的是哪种操作（"rerun" / "restore"）。
-    # 只用来把 409 文案说准——「有一页在重新生成」和「有一页在换回上一版」
-    # 对用户是两回事，等待时长也差一个量级。
+    # 与 ``rerun_active`` 同生同灭：占着锁的是哪种操作（"rerun" / "restore" / "review_rewrite"）。
+    # 只用来把 409 文案说准——「有一页在重新生成」「有一页在换回上一版」「正在按修改更新译文」
+    # 对用户是不同的事，等待时长也不同。
     rerun_kind: str = ""
     # 用户通过接口按了停止（或暂停后点「结束」）。runner 也会因故自行收尾成
     # stopped（Word 持续限流），界面靠这个分清「用户停的」和「被迫停的」：
@@ -1209,12 +1209,16 @@ class TranslationTaskManager:
                     reason="task_active",
                 )
             if live is not None and live.rerun_active:
-                # Terminal, but still writing: the rerun (or restore) rebuilds
-                # the output file and the report under this record.
+                # Terminal, but still writing: the rerun, restore or review rewrite
+                # rebuilds the output file and the report under this record.
+                if live.rerun_kind == "review_rewrite":
+                    message = "此任务正在按修改更新译文，请待其完成后再删除此记录。"
+                elif live.rerun_kind == "restore":
+                    message = "此任务正在将一页切换回上一版，请稍候几秒再删除此记录。"
+                else:
+                    message = "此任务正在重新生成某一页，请待其完成后再删除此记录。"
                 raise TaskConflictError(
-                    "此任务正在将一页切换回上一版，请稍候几秒再删除此记录。"
-                    if live.rerun_kind == "restore"
-                    else "此任务正在重新生成某一页，请待其完成后再删除此记录。",
+                    message,
                     reason="page_rerun_active",
                 )
         # 其它任务可能仍在运行并写历史，先把内存里挂着的脏记录落盘，
@@ -1498,10 +1502,14 @@ class TranslationTaskManager:
                     reason="task_not_terminal",
                 )
             if task.rerun_active:
+                if task.rerun_kind == "review_rewrite":
+                    message = "此任务正在按修改更新译文，请待其完成后再重新生成单页。"
+                elif task.rerun_kind == "restore":
+                    message = "此任务正在将一页切换回上一版，即将完成，请稍候再重新生成。"
+                else:
+                    message = "此任务已有一页正在重新生成，请待其完成后再操作下一页。"
                 raise TaskConflictError(
-                    "此任务正在将一页切换回上一版，即将完成，请稍候再重新生成。"
-                    if task.rerun_kind == "restore"
-                    else "此任务已有一页正在重新生成，请待其完成后再操作下一页。",
+                    message,
                     reason="page_rerun_active",
                 )
             with self._lock:
@@ -1593,10 +1601,14 @@ class TranslationTaskManager:
                     reason="task_not_terminal",
                 )
             if task.rerun_active:
+                if task.rerun_kind == "review_rewrite":
+                    message = "此任务正在按修改更新译文，请待其完成后再切换回上一版。"
+                elif task.rerun_kind == "restore":
+                    message = "此任务正在将另一页切换回上一版，即将完成，请稍候再操作。"
+                else:
+                    message = "此任务有一页正在重新生成，请待其完成后再切换回上一版。"
                 raise TaskConflictError(
-                    "此任务正在将另一页切换回上一版，即将完成，请稍候再操作。"
-                    if task.rerun_kind == "restore"
-                    else "此任务有一页正在重新生成，请待其完成后再切换回上一版。",
+                    message,
                     reason="page_rerun_active",
                 )
             with self._lock:
@@ -2162,6 +2174,88 @@ class TranslationTaskManager:
             key_overrides={},
         )
 
+    def acquire_pdf_review_rewrite(self, task_id: str) -> bool:
+        """为 PDF「复核译文」无模型写回占用 ``task.rerun_active`` 互斥锁。
+
+        与单页重新生成（``rerun``）、换回上一版（``restore``）共用同一把锁，防止并发
+        写同一份输出 PDF。若任务已不在内存（如重启后），返回 False（无需占锁）。
+        """
+        key = str(task_id or "").strip()
+        with self._lock:
+            task = self._tasks.get(key)
+        if task is None:
+            return False
+        with task.condition:
+            if self._shutdown.is_set():
+                raise TaskConflictError("应用正在关闭，请重新打开后再操作。", reason="shutting_down")
+            if not task.terminal:
+                raise TaskConflictError("任务还没有结束，请等它结束后再更新译文。", reason="task_not_terminal")
+            if task.rerun_active:
+                if task.rerun_kind == "review_rewrite":
+                    raise TaskConflictError("此任务正在按修改更新译文，请等它完成。", reason="review_rewrite_active")
+                if task.rerun_kind == "restore":
+                    raise TaskConflictError(
+                        "此任务正在将一页切换回上一版，即将完成，请稍候再更新译文。",
+                        reason="page_rerun_active",
+                    )
+                raise TaskConflictError(
+                    "此任务正在重新生成某一页，请待其完成后再更新译文。",
+                    reason="page_rerun_active",
+                )
+            with self._lock:
+                self._raise_if_maintenance_active()
+                task.rerun_active = True
+            task.rerun_kind = "review_rewrite"
+        return True
+
+    def release_pdf_review_rewrite(self, task_id: str) -> None:
+        """释放 PDF「复核译文」写回占用的 ``task.rerun_active`` 互斥锁。"""
+        key = str(task_id or "").strip()
+        with self._lock:
+            task = self._tasks.get(key)
+        if task is None:
+            return
+        with task.condition:
+            if task.rerun_kind == "review_rewrite":
+                task.rerun_active = False
+                task.rerun_kind = ""
+                task.condition.notify_all()
+
+    @contextmanager
+    def pdf_review_rewrite_lock(self, task_id: str) -> Generator[Any | None, None, None]:
+        """在互斥锁保护下执行 PDF 复核写回，返回仍驻留内存的 PDF runner（或 None）。"""
+        acquired = self.acquire_pdf_review_rewrite(task_id)
+        try:
+            yield self.live_pdf_runner(task_id)
+        finally:
+            if acquired:
+                self.release_pdf_review_rewrite(task_id)
+
+    def live_pdf_runner(self, task_id: str) -> Any | None:
+        """返回仍驻留内存的 PDF 任务 runner；已回收或重启后返回 None。"""
+        key = str(task_id or "").strip()
+        with self._lock:
+            task = self._tasks.get(key)
+        if task is None or task.surface != "pdf":
+            return None
+        runner = task.runner
+        if isinstance(runner, RetiredRunner) or not hasattr(runner, "_prepared_files"):
+            return None
+        return runner
+
+    def task_result_snapshot(self, task_id: str) -> dict[str, Any]:
+        """读取当前任务或历史记录中的 result 副本，供无 runner 写回刷新复核清单用。"""
+        key = str(task_id or "").strip()
+        with self._lock:
+            task = self._tasks.get(key)
+        if task is not None:
+            with task.condition:
+                return copy.deepcopy(dict(task.result or {}))
+        record = self._history_record(key)
+        if record is None:
+            return {}
+        return copy.deepcopy(dict(record.get("result") or {}))
+
     def apply_review_rewrite(
         self,
         task_id: str,
@@ -2173,7 +2267,7 @@ class TranslationTaskManager:
         """写回以后：任务结果换上新的复核清单和统计（多一格「手动修改」），运行日志末尾追加几行。"""
         patch: dict[str, Any] = {
             key: result[key]
-            for key in ("review", "issues", "files", "file_results", "report_path")
+            for key in ("review", "issues", "files", "file_results", "report_path", "manifest_path")
             if key in result
         }
         new_kpi = dict(result.get("kpi") or {})
@@ -2197,6 +2291,10 @@ class TranslationTaskManager:
         if task is not None:
             with task.condition:
                 task.result = merged(dict(task.result or {}))
+                if "issues" in patch and task.state in {"done", "completed_with_issues"}:
+                    task.state = "completed_with_issues" if task.result.get("issues") else "done"
+                if "file_results" in patch and task.surface == "pdf":
+                    task.result = self._complete_file_progress(task, task.result, task.state)
             for line in log_lines:
                 self._append_event(task, "log", {"level": "OK", "message": line})
             self._persist_task(task)
@@ -2205,6 +2303,8 @@ class TranslationTaskManager:
         if record is None:
             return
         record["result"] = merged(dict(record.get("result") or {}))
+        if "issues" in patch and record.get("state") in {"done", "completed_with_issues"}:
+            record["state"] = "completed_with_issues" if record["result"].get("issues") else "done"
         logs = list(record.get("logs") or [])
         next_id = max((int(item.get("event_id") or 0) for item in logs), default=0) + 1
         for offset, line in enumerate(log_lines):

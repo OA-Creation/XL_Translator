@@ -238,8 +238,10 @@ def run(source: Path, output: Path, manifest: Path, report: Path, out: Path, led
     # only passes, a failure goes to that review, and its answer stands (说明书封面整页退回过).
     # The last draft written after the review kept objecting is listed for review with the
     # review's note; failing the whole page over it would put every other line back too.
+    # Manual review-edit overrides (``manual_edit``) are also exempt because the user may
+    # intentionally fix OCR-misread numbers or adjust date/unit formatting.
     num_fail = [w["id"] for w in written
-                if w.get("decision_reason") not in {"model_review_accepted", "model_review_draft"}
+                if w.get("decision_reason") not in {"model_review_accepted", "model_review_draft", "manual_edit"}
                 and any(n not in numbers(w["translation"], dates=True) for n in numbers(w["source_text"], dates=True))]
     res["numbers"] = {"checked": len(written), "failures": num_fail}
 
