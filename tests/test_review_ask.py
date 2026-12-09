@@ -422,3 +422,182 @@ class SkipMemorySwitchTests(IsolatedAppDataTestCase):
 def test_switch_listed_for_batch() -> None:
     text = Path("docs/VERIFICATION_BATCHES.md").read_text(encoding="utf-8")
     assert "`user_rules_skip_memory`" in text  # 批测第 3 批改默认开
+
+
+# ── 连接级密钥解析（复核按要求重译 & build_role_engine）──────
+
+
+class ReviewAskCredentialResolutionTests(IsolatedAppDataTestCase):
+    """回归：密钥只存在 conn::<id>（如新建/置顶的连接）时，复核重译不能拿空密钥或旧密钥。"""
+
+    def _cloud_settings(
+        self,
+        *,
+        provider: str,
+        model: str,
+        base_url: str = "",
+    ):
+        from settings import AppSettings
+
+        settings = AppSettings()
+        settings.engine.mode = "cloud"
+        settings.engine.cloud_provider = provider
+        settings.engine.cloud_model = model
+        settings.engine.cloud_base_url = base_url
+        return AppSettings(**settings.model_dump())
+
+    def test_build_role_engine_resolves_connection_scoped_key_across_providers(self) -> None:
+        from core.engine_dispatcher import build_role_engine
+        from core.model_roles import ROLE_TRANSLATION
+        from settings import save_connection_key
+
+        cases = (
+            ("claude", "claude-haiku-5-5", "https://api.anthropic.com/v1", "test-fake-claude-key"),
+            ("deepseek", "deepseek-chat", "", "test-fake-deepseek-key"),
+            ("openai", "gpt-5-mini", "", "test-fake-openai-key"),
+            ("custom_openai", "gpt-6-luna", "https://vendor.example/v1", "test-fake-custom-key"),
+            ("zhipu", "glm-4-air", "", "test-fake-zhipu-key"),
+            ("dashscope", "qwen-plus", "", "test-fake-dashscope-key"),
+        )
+        for provider, model, base_url, fake_key in cases:
+            with self.subTest(provider=provider):
+                settings = self._cloud_settings(provider=provider, model=model, base_url=base_url)
+                primary_id = settings.engine.connections[0].id
+                save_connection_key(primary_id, fake_key)
+                engine = build_role_engine(settings, ROLE_TRANSLATION)
+                self.assertEqual(getattr(engine, "_api_key", ""), fake_key)
+                self.assertEqual(getattr(engine, "_model", ""), model)
+
+    def test_connection_scoped_key_beats_stale_provider_key_and_honors_single_connection_id(self) -> None:
+        from core.engine_dispatcher import build_role_engine
+        from core.model_roles import ROLE_TRANSLATION, add_role_connection
+        from settings import AppSettings, save_connection_key, save_key
+
+        settings = self._cloud_settings(
+            provider="claude",
+            model="claude-haiku-5-5",
+            base_url="https://api.anthropic.com/v1",
+        )
+        add_role_connection(
+            settings,
+            ROLE_TRANSLATION,
+            label="备用",
+            provider="custom_openai",
+            model="gpt-6-luna",
+            base_url="https://vendor.example/v1",
+        )
+        settings = AppSettings(**settings.model_dump())
+        primary_id = settings.engine.connections[0].id
+        backup_id = settings.engine.connections[1].id
+
+        save_key("claude", "test-fake-stale-claude", "https://api.anthropic.com/v1")
+        save_connection_key(primary_id, "test-fake-fresh-claude")
+        save_connection_key(backup_id, "test-fake-backup-custom")
+
+        primary_engine = build_role_engine(settings, ROLE_TRANSLATION)
+        self.assertEqual(getattr(primary_engine, "_api_key", ""), "test-fake-fresh-claude")
+
+        backup_engine = build_role_engine(settings, ROLE_TRANSLATION, connection_ids=(backup_id,))
+        self.assertEqual(getattr(backup_engine, "_model", ""), "gpt-6-luna")
+        self.assertEqual(getattr(backup_engine, "_api_key", ""), "test-fake-backup-custom")
+
+    def test_following_role_uses_source_connection_scoped_key(self) -> None:
+        from core.engine_dispatcher import build_role_engine
+        from core.model_roles import ROLE_CLEANER, ROLE_TRANSLATION, update_role_connection
+        from settings import AppSettings, save_connection_key
+
+        settings = AppSettings()
+        settings.cleaner_model_role.source_role = "independent"
+        settings.cleaner_model_role.mode = "cloud"
+        settings.cleaner_model_role.cloud_provider = "claude"
+        settings.cleaner_model_role.cloud_model = "claude-sonnet-5-5"
+        settings.cleaner_model_role.cloud_base_url = "https://api.anthropic.com/v1"
+        settings = AppSettings(**settings.model_dump())
+        cleaner_conn_id = settings.cleaner_model_role.connections[0].id
+        save_connection_key(cleaner_conn_id, "test-fake-cleaner-conn-key")
+
+        translation_conn_id = settings.engine.connections[0].id
+        update_role_connection(
+            settings,
+            ROLE_TRANSLATION,
+            translation_conn_id,
+            connection_mode="follow",
+            source_role=ROLE_CLEANER,
+            model="claude-haiku-5-5",
+        )
+        settings = AppSettings(**settings.model_dump())
+
+        engine = build_role_engine(settings, ROLE_TRANSLATION)
+        self.assertEqual(getattr(engine, "_model", ""), "claude-haiku-5-5")
+        self.assertEqual(getattr(engine, "_api_key", ""), "test-fake-cleaner-conn-key")
+
+    def test_review_ask_service_resolves_primary_and_failover_across_surfaces(self) -> None:
+        from api.review_ask_service import ReviewAskService
+        from core import engine_dispatcher
+        from core.failover_engine import FailoverTranslationEngine
+        from core.model_roles import ROLE_TRANSLATION, add_role_connection
+        from settings import AppSettings, save_connection_key
+
+        # 单连接：仅存 conn::<id>（与真实用户场景一致，无 claude 服务商级密钥）
+        single = self._cloud_settings(
+            provider="claude",
+            model="claude-haiku-5-5",
+            base_url="https://api.anthropic.com/v1",
+        )
+        save_connection_key(single.engine.connections[0].id, "test-fake-claude-only-conn")
+        service = ReviewAskService(edit_service=object())
+        for surface in ("word", "excel", "ext:demo", "cad", "pdf"):
+            with self.subTest(surface=surface):
+                activated = engine_dispatcher.activate_translation_surface(
+                    single.model_copy(deep=True), surface
+                )
+                engine = service._engine(activated)
+                self.assertEqual(getattr(engine, "_api_key", ""), "test-fake-claude-only-conn")
+                self.assertEqual(getattr(engine, "_model", ""), "claude-haiku-5-5")
+
+        # 多连接池：主用 Claude（仅 conn::<id>）+ 备用 Custom OpenAI，主用 401 时可切到备用
+        pooled = self._cloud_settings(
+            provider="claude",
+            model="claude-haiku-5-5",
+            base_url="https://api.anthropic.com/v1",
+        )
+        add_role_connection(
+            pooled,
+            ROLE_TRANSLATION,
+            label="备用",
+            provider="custom_openai",
+            model="gpt-6-luna",
+            base_url="https://vendor.example/v1",
+        )
+        pooled = AppSettings(**pooled.model_dump())
+        save_connection_key(pooled.engine.connections[0].id, "test-fake-primary-claude")
+        save_connection_key(pooled.engine.connections[1].id, "test-fake-backup-openai")
+
+        dialed: list[tuple[str, str]] = []
+
+        class _PrimaryReject(Exception):
+            status_code = 401
+
+        def _fake_claude_chat(self, system: str, user: str) -> str:
+            dialed.append(("claude", self._api_key))
+            raise _PrimaryReject("401 unauthorized")
+
+        def _fake_openai_chat(self, system: str, user: str) -> str:
+            dialed.append(("openai", self._api_key))
+            return '{"1": "ok", "note": "fallback"}'
+
+        engine = service._engine(pooled)
+        self.assertIsInstance(engine, FailoverTranslationEngine)
+        with (
+            patch("engines.claude_engine.ClaudeEngine.chat", _fake_claude_chat),
+            patch("engines.openai_engine.OpenAIEngine.chat", _fake_openai_chat),
+        ):
+            answer = engine.chat("sys", "user")
+        self.assertIn('"ok"', answer)
+        self.assertEqual(
+            dialed,
+            [
+                ("claude", "test-fake-primary-claude"),
+                ("openai", "test-fake-backup-openai"),
+            ],
+        )
