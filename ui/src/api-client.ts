@@ -417,6 +417,9 @@ export type ReviewEditPdfScope = {
   image_pages: number;
   other_uneditable_pages: number;
   supported_routes: string[];
+  babeldoc_pages?: number;
+  inplace_pages?: number;
+  babeldoc_component_installed?: boolean;
 };
 
 export type ReviewEditWarning = {
@@ -455,8 +458,14 @@ export type ReviewEditRow = {
   row_id?: string;
   /** PDF 页面路由（inplace / screenshot 等）。 */
   route?: string;
-  /** 是否可原位改写；缺省按 true 处理，false 表示物理不可安全擦除重写。 */
+  /** 是否可原位改写；缺省按 true 处理，false 表示物理不可安全擦除重写或缺少对应组件。 */
   writable?: boolean;
+  /** 不可改写原因（优先级高于 reason，便于在保留复核原因的同时说明不可写原因）。 */
+  unwritable_reason?: string;
+  /** 段落重排（BabelDOC）段落中受保护的公式占位符列表（如 ["{v1}"]）。 */
+  protected_tokens?: string[];
+  /** 段落重排（BabelDOC）原文是否包含行内样式（上下标/粗斜体等）。 */
+  has_inline_styles?: boolean;
   before: string[];
   after: string[];
   order: number;
@@ -567,6 +576,7 @@ export type ReviewEditSummary =
       rewritable: boolean;
       reason: string;
       pdf_scope?: ReviewEditPdfScope;
+      editable_pages_by_file?: Record<string, number[]>;
       overflow_count?: number;
       skipped_count?: number;
       warnings?: ReviewEditWarning[];

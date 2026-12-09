@@ -808,6 +808,352 @@ function makePdfPage(overrides = {}) {
   unsub();
   helpers.notifyReviewRewriteComplete("task-pdf-2");
   assert.deepEqual(notified, ["task-pdf-1"]);
+
+  // ---------------------------------------------------------------------------
+  // 6. PR 4b：段落重排（BabelDOC）前端入口、复核行分类、公式占位符提示、unwritable_reason 与警告 Toast
+  // ---------------------------------------------------------------------------
+  {
+    // 6.1 工作区：resolveEditablePagesForFile 与需复核 BabelDOC 页「改文字」入口（已通过绝不显示）
+    const cleanBabeldocPage = makePdfPage({
+      page_number: 2,
+      babeldoc_status: "done",
+      babeldoc_message: "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留",
+      quality_flagged: false,
+    });
+    const flaggedBabeldocByMsg = makePdfPage({
+      page_number: 4,
+      babeldoc_status: "done",
+      babeldoc_message: "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留；2 段需复核（见运行日志）",
+      quality_flagged: false,
+    });
+    const flaggedBabeldocByRoute = makePdfPage({
+      page_number: 5,
+      babeldoc_status: "done",
+      route_note: "段落重排没通过检查；原位替换也没通过检查（字号过小），用了问题最少的段落重排结果",
+      quality_flagged: false,
+    });
+    const singleFile = {
+      name: "paper.pdf",
+      relative_path: "paper.pdf",
+      source_type: "pdf",
+      status: "needs_review",
+      pages: [cleanBabeldocPage, flaggedBabeldocByMsg, flaggedBabeldocByRoute],
+    };
+    const singleSummaryShaKey = {
+      available: true,
+      kind: "pdf",
+      rewritable: true,
+      reason: "",
+      pdf_scope: {
+        total_pages: 5,
+        editable_pages: 3,
+        image_pages: 0,
+        other_uneditable_pages: 2,
+        supported_routes: ["inplace", "screenshot", "babeldoc"],
+        babeldoc_pages: 3,
+        inplace_pages: 0,
+        babeldoc_component_installed: true,
+      },
+      editable_pages_by_file: { a1b2c3d4e5f6: [2, 4, 5] },
+      totals: { rows: 6, review: 2, pending: 0, applied: 0 },
+      rewrite: { active: false },
+      max_len: 25,
+    };
+
+    const singleEditable = helpers.resolveEditablePagesForFile(singleSummaryShaKey, singleFile, [singleFile]);
+    assert.deepEqual(singleEditable, [2, 4, 5], "单文件 sha1 file_key 应直接解析到唯一可编辑页数组");
+    assert.equal(helpers.hasBabeldocPageReviewIssue(cleanBabeldocPage), false, "已通过无需复核的 BabelDOC 页不判为待复核");
+    assert.equal(helpers.hasBabeldocPageReviewIssue(flaggedBabeldocByMsg), true, "含「需复核」的 babeldoc_message 应判为待复核");
+    assert.equal(helpers.hasBabeldocPageReviewIssue(flaggedBabeldocByRoute), true, "含「没通过检查」兜底说明的 BabelDOC 页应判为待复核");
+    assert.equal(
+      helpers.shouldShowPdfPageEditButton({
+        terminal: true,
+        file: singleFile,
+        page: cleanBabeldocPage,
+        reviewSummary: singleSummaryShaKey,
+        editablePageNumbers: singleEditable,
+      }),
+      false,
+      "【红线】已通过无需复核的 BabelDOC 页绝不显示「改文字」按钮",
+    );
+    assert.equal(
+      helpers.shouldShowPdfPageEditButton({
+        terminal: true,
+        file: singleFile,
+        page: flaggedBabeldocByMsg,
+        reviewSummary: singleSummaryShaKey,
+        editablePageNumbers: singleEditable,
+      }),
+      true,
+      "需要复核且在可编辑页内的 BabelDOC 页应显示「改文字」按钮",
+    );
+    assert.equal(
+      helpers.shouldShowPdfPageEditButton({
+        terminal: true,
+        file: singleFile,
+        page: flaggedBabeldocByRoute,
+        reviewSummary: singleSummaryShaKey,
+        editablePageNumbers: singleEditable,
+      }),
+      true,
+      "兜底采用且待复核的 BabelDOC 页应显示「改文字」按钮",
+    );
+
+    // 多文件场景：sha1 key 按候选文件一一对应，不把 fileB 的页码误算给 fileA
+    const fileA = {
+      name: "alpha.pdf",
+      relative_path: "sub/alpha.pdf",
+      source_type: "pdf",
+      status: "needs_review",
+      pages: [
+        makePdfPage({ page_number: 1, babeldoc_status: "done", babeldoc_message: "…；1 段需复核（见运行日志）" }),
+        makePdfPage({ page_number: 2, babeldoc_status: "done", babeldoc_message: "…；1 段需复核（见运行日志）" }),
+      ],
+    };
+    const fileB = {
+      name: "beta.pdf",
+      relative_path: "sub/beta.pdf",
+      source_type: "pdf",
+      status: "needs_review",
+      pages: [
+        makePdfPage({ page_number: 1, babeldoc_status: "done", quality_flagged: false }),
+        makePdfPage({ page_number: 2, babeldoc_status: "done", babeldoc_message: "…；1 段需复核（见运行日志）" }),
+      ],
+    };
+    const multiSummarySha = {
+      ...singleSummaryShaKey,
+      editable_pages_by_file: { fk_alpha_0001: [1], fk_beta_00002: [2] },
+    };
+    const alphaEditable = helpers.resolveEditablePagesForFile(multiSummarySha, fileA, [fileA, fileB]);
+    const betaEditable = helpers.resolveEditablePagesForFile(multiSummarySha, fileB, [fileA, fileB]);
+    assert.deepEqual(alphaEditable, [1]);
+    assert.deepEqual(betaEditable, [2]);
+    assert.equal(
+      helpers.shouldShowPdfPageEditButton({
+        terminal: true,
+        file: fileA,
+        page: fileA.pages[1],
+        reviewSummary: multiSummarySha,
+        editablePageNumbers: alphaEditable,
+      }),
+      false,
+      "多文件场景下，alpha.pdf 第 2 页不在其可编辑页内时不应误显示「改文字」",
+    );
+
+    // 多文件文件名 key 精确匹配：仅 beta.pdf 有条目时，alpha.pdf 不应串取 beta.pdf 的页码
+    const multiSummaryByName = {
+      ...singleSummaryShaKey,
+      editable_pages_by_file: { "beta.pdf": [2] },
+    };
+    assert.deepEqual(helpers.resolveEditablePagesForFile(multiSummaryByName, fileA, [fileA, fileB]), []);
+    assert.deepEqual(helpers.resolveEditablePagesForFile(multiSummaryByName, fileB, [fileA, fileB]), [2]);
+
+    // 6.2 classifyPdfReviewIssueRow：route="babeldoc" / issueKind="reflow_review" / supported_routes 含 "babeldoc"
+    const babeldocScope = {
+      total_pages: 8,
+      editable_pages: 6,
+      image_pages: 1,
+      other_uneditable_pages: 1,
+      supported_routes: ["inplace", "screenshot", "babeldoc"],
+    };
+    assert.equal(
+      helpers.classifyPdfReviewIssueRow({
+        location: "第 2 页",
+        rawStatus: "重新排版（段落重排组件）",
+        translatedImagePath: "",
+        route: "babeldoc",
+      }),
+      "editable",
+      "route=babeldoc 必须归为 editable",
+    );
+    assert.equal(
+      helpers.classifyPdfReviewIssueRow({
+        location: "第 2 页",
+        rawStatus: "",
+        translatedImagePath: "",
+        issueKind: "reflow_review",
+      }),
+      "editable",
+      "issueKind=reflow_review 必须归为 editable",
+    );
+    assert.equal(
+      helpers.classifyPdfReviewIssueRow({
+        location: "第 3 页",
+        rawStatus: "重新排版（段落重排组件）",
+        translatedImagePath: "",
+        pdfScope: babeldocScope,
+      }),
+      "editable",
+      "supported_routes 含 babeldoc 且状态含「段落重排 / 重新排版」的页级行应归为 editable",
+    );
+    assert.equal(
+      helpers.classifyPdfReviewIssueRow({
+        location: "第 3 页",
+        rawStatus: "重新排版",
+        translatedImagePath: "",
+        pdfScope: babeldocScope,
+      }),
+      "editable",
+      "supported_routes 含 babeldoc 且状态为「重新排版」的页级行应归为 editable",
+    );
+    assert.equal(
+      helpers.classifyPdfReviewIssueRow({
+        location: "整份文件",
+        rawStatus: "段落重排",
+        translatedImagePath: "",
+        pdfScope: babeldocScope,
+      }),
+      "other_uneditable",
+      "位置为「整份文件」时排除，不归为 editable",
+    );
+    assert.equal(
+      helpers.classifyPdfReviewIssueRow({
+        location: "第 3 页",
+        rawStatus: "重新排版（经 Word）",
+        translatedImagePath: "",
+        pdfScope: babeldocScope,
+      }),
+      "other_uneditable",
+      "经 Word 重新排版的页不归为 BabelDOC editable",
+    );
+    assert.equal(
+      helpers.classifyPdfReviewIssueRow({
+        location: "第 3 页",
+        rawStatus: "重新排版",
+        translatedImagePath: "",
+        pdfScope: { ...babeldocScope, supported_routes: ["inplace"] },
+      }),
+      "other_uneditable",
+      "supported_routes 不含 babeldoc 时「重新排版」保持 other_uneditable",
+    );
+
+    // 6.3 unwritable_reason 优先级与三语翻译，以及 protected_tokens 提示渲染
+    const missingReasonZh = "未安装「段落重排组件」，请先在「扩展 → PDF 组件」安装后再修改此类页面";
+    assert.equal(
+      helpers.unwritableRowReason({
+        writable: false,
+        unwritable_reason: missingReasonZh,
+        reason: "原文数字需核对",
+      }),
+      missingReasonZh,
+      "unwritable_reason 优先级必须高于 reason",
+    );
+    await setLocale("en");
+    const missingReasonEn = helpers.unwritableRowReason({
+      writable: false,
+      unwritable_reason: missingReasonZh,
+      reason: "原文数字需核对",
+    });
+    assert.ok(missingReasonEn.includes("paragraph reflow component") && missingReasonEn.includes("Extensions"), missingReasonEn);
+    const tokenHintEn = helpers.formatProtectedTokensHint(["{v1}", "{v2}"]);
+    assert.ok(tokenHintEn.includes("{v1}, {v2}") && tokenHintEn.includes("formula placeholders"), tokenHintEn);
+    await setLocale("fr");
+    const missingReasonFr = helpers.unwritableRowReason({
+      writable: false,
+      unwritable_reason: missingReasonZh,
+      reason: "原文数字需核对",
+    });
+    assert.ok(missingReasonFr.includes("recomposition par paragraphe"), missingReasonFr);
+    const tokenHintFr = helpers.formatProtectedTokensHint(["{v1}"]);
+    assert.ok(tokenHintFr.includes("{v1}") && tokenHintFr.includes("formule"), tokenHintFr);
+    await setLocale("zh");
+
+    // 真实 DOM：openReviewEditor 对含 protected_tokens 的 BabelDOC 可写行渲染保护提示
+    const babeldocPayload = {
+      task_id: "task-babeldoc-1",
+      kind: "pdf",
+      target_lang: "zh",
+      rewritable: true,
+      reason: "",
+      pdf_scope: {
+        total_pages: 4,
+        editable_pages: 4,
+        image_pages: 0,
+        other_uneditable_pages: 0,
+        supported_routes: ["babeldoc"],
+        babeldoc_pages: 4,
+        inplace_pages: 0,
+        babeldoc_component_installed: true,
+      },
+      files: [
+        {
+          key: "fk_bd",
+          name: "paper.pdf",
+          page_count: 4,
+          editable_page_numbers: [1, 2, 3, 4],
+          rows: [
+            makeRow({
+              key: "p2:B0001",
+              page: 2,
+              row_id: "B0001",
+              route: "babeldoc",
+              location: "第 2 页",
+              flagged: true,
+              review: true,
+              writable: true,
+              protected_tokens: ["{v1}", "{v2}"],
+              has_inline_styles: true,
+              source: "The energy {v1} satisfies {v2}.",
+              model: "能量 {v1} 满足 {v2}。",
+              current: "能量 {v1} 满足 {v2}。",
+              reason: "复查未通过，已写入最后一版",
+            }),
+          ],
+        },
+      ],
+      totals: { rows: 1, review: 1, pending: 0, applied: 0 },
+      rewrite: { active: false },
+      max_len: 25,
+    };
+    const handleBd = openReviewEditor({
+      client: async () => ({ getReviewEdit: async () => babeldocPayload }),
+      taskId: "task-babeldoc-1",
+      title: "paper.pdf",
+      target: { file: "paper.pdf", copyText: "", excerpt: "", location: "第 2 页", page: 2 },
+      describe: (row) => ({ main: row.location || "第 2 页", sub: "" }),
+      onChange: () => {},
+      onClose: () => {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const tokenHintEl = body.querySelector(".rve-protected-tokens");
+    assert.ok(tokenHintEl, "含 protected_tokens 的可写行应在输入框下方渲染公式占位符提示");
+    assert.ok(
+      tokenHintEl.textContent.includes("{v1}") && tokenHintEl.textContent.includes("{v2}"),
+      tokenHintEl.textContent,
+    );
+    handleBd.close();
+
+    // 6.4 formatRewriteSuccessToast：overflow === 0 && skipped === 0 且 warnings 非空时的提醒（三语）
+    const warnToastZh = helpers.formatRewriteSuccessToast({
+      count: 2,
+      overflow_count: 0,
+      skipped_count: 0,
+      warnings: [
+        { page: 2, reason: "babeldoc_subscripts", message: "第 2 页修改段落的原行内上下标已转为正文样式，建议打开 PDF 检查" },
+        { page: 3, reason: "babeldoc_tiny", message: "第 3 页改后空间偏紧，部分字号缩小，建议打开 PDF 检查" },
+      ],
+    });
+    assert.ok(warnToastZh.includes("2 条排版提示") && warnToastZh.includes("建议打开文件检查"), warnToastZh);
+
+    const warnFallbackToast = helpers.formatRewriteSuccessToast(
+      { count: 1 },
+      { warnings: [{ page: 2, reason: "babeldoc_subscripts" }] },
+    );
+    assert.ok(warnFallbackToast.includes("1 条排版提示"), warnFallbackToast);
+
+    await setLocale("en");
+    const warnToastEn1 = helpers.formatRewriteSuccessToast({ count: 1, warnings: [{ page: 2 }] });
+    const warnToastEn2 = helpers.formatRewriteSuccessToast({ count: 1, warnings: [{ page: 2 }, { page: 3 }] });
+    assert.ok(warnToastEn1.includes("1 layout note;"), warnToastEn1);
+    assert.ok(warnToastEn2.includes("2 layout notes;"), warnToastEn2);
+
+    await setLocale("fr");
+    const warnToastFr1 = helpers.formatRewriteSuccessToast({ count: 1, warnings: [{ page: 2 }] });
+    const warnToastFr2 = helpers.formatRewriteSuccessToast({ count: 1, warnings: [{ page: 2 }, { page: 3 }] });
+    assert.ok(warnToastFr1.includes("1 note de mise en page"), warnToastFr1);
+    assert.ok(warnToastFr2.includes("2 notes de mise en page"), warnToastFr2);
+    await setLocale("zh");
+  }
 }
 
 console.log("pdf review-edit UI tests passed");

@@ -39,6 +39,26 @@
     "en": "{0} {1} {1|item|items} could not be written and kept the source text; open the file to check.",
     "fr": "{0} {1} {1|élément n'a pas pu être écrit et conserve|éléments n'ont pas pu être écrits et conservent} le texte source ; ouvrez le fichier pour vérifier."
   },
+  "{0} 有 {1} 条排版提示，建议打开文件检查。": {
+    "en": "{0} {1} layout {1|note|notes}; open the file to check.",
+    "fr": "{0} {1} {1|note de mise en page|notes de mise en page} ; ouvrez le fichier pour vérifier."
+  },
+  "请原样保留公式占位符（如 {0}），不要删除或改动。": {
+    "en": "Keep formula placeholders (such as {0}) as is; do not delete or modify them.",
+    "fr": "Conservez les espaces réservés de formule (comme {0}) tels quels ; ne les supprimez pas et ne les modifiez pas."
+  },
+  "未安装「段落重排组件」，请先在「扩展 → PDF 组件」安装后再修改此类页面": {
+    "en": "The paragraph reflow component is not installed. Install it in “Extensions → PDF components” before editing this type of page",
+    "fr": "Le composant de recomposition par paragraphe n'est pas installé. Installez-le dans « Extensions → Composants PDF » avant de modifier ce type de page"
+  },
+  "未安装「段落重排组件」，当前只能查看译文。请在「扩展 → PDF 组件」安装后再更新译文。": {
+    "en": "The paragraph reflow component is not installed, so translations are view-only. Install it in “Extensions → PDF components” before updating the translated file.",
+    "fr": "Le composant de recomposition par paragraphe n'est pas installé ; les traductions sont en lecture seule. Installez-le dans « Extensions → Composants PDF » avant de mettre à jour le fichier traduit."
+  },
+  "修改了段落重排页，但当前未安装「段落重排组件」。请先安装组件，或撤销对段落重排页的修改后再更新。": {
+    "en": "Reflowed pages were edited, but the paragraph reflow component is not installed. Install the component first, or undo edits to reflowed pages before updating.",
+    "fr": "Des pages recomposées ont été modifiées, mais le composant de recomposition par paragraphe n'est pas installé. Installez d'abord le composant ou annulez les modifications de ces pages avant de mettre à jour."
+  },
   "该页为图像翻译页，请在 PDF 工作区逐页重新生成": {
     "en": "This page was translated as an image; regenerate it per page in the PDF workspace",
     "fr": "Cette page a été traduite en image ; régénérez-la par page dans l'espace PDF"

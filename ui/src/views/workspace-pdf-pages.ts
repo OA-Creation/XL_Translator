@@ -29,8 +29,10 @@ import { FIT_CLIP } from "../text-fit";
 import { openReviewEditor, type ReviewEditHandle } from "./tasks-review-edit";
 import { positionLines } from "./tasks-review-position";
 import {
+  hasBabeldocPageReviewIssue,
   isScreenshotInplacePage,
   onReviewRewriteComplete,
+  resolveEditablePagesForFile,
   shouldShowPdfPageEditButton,
 } from "../review-edit/pdf-helpers";
 
@@ -760,7 +762,13 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
   const hasEditCandidate =
     snapshot.terminal &&
     snapshot.files.some((file) =>
-      file.pages.some((page) => shouldShowPdfPageEditButton({ terminal: snapshot.terminal, file, page })),
+      file.pages.some(
+        (page) =>
+          shouldShowPdfPageEditButton({ terminal: snapshot.terminal, file, page }) ||
+          ((file.status === "completed" || file.status === "needs_review") &&
+            page.babeldoc_status === "done" &&
+            hasBabeldocPageReviewIssue(page)),
+      ),
     );
   const reviewSummary = hasEditCandidate ? ensurePdfReviewEditSummary(surface, taskId) : null;
   const multiFile = snapshot.files.length > 1;
@@ -1239,13 +1247,20 @@ function buildReviewRow(
       ? t("这一页{0}；没有页图。", tx(page.kept_by_setting))
       : t("该页因幅面被跳过，未生成页图；如需翻译，请关闭「跳过 A3 及更大的页面」或把「翻译方式」改为「按页自动选择」后重新翻译。");
 
+  const editablePageNumbers = resolveEditablePagesForFile(reviewSummary, file, snapshot.files);
   const showEditText =
     Boolean(reviewSummary?.available) &&
-    shouldShowPdfPageEditButton({ terminal: snapshot.terminal, file, page, reviewSummary });
+    shouldShowPdfPageEditButton({
+      terminal: snapshot.terminal,
+      file,
+      page,
+      reviewSummary,
+      editablePageNumbers,
+    });
   const isShotInplace = isScreenshotInplacePage(file, page);
   const rerunBusy = snapshot.rerun.active || pendingRerun !== undefined;
 
-  // 原位替换（非截图）且需要复核的文字页：没有独立页图对比，直接放「改文字」快捷按钮。
+  // 原位替换（非截图）或段落重排且需要复核的文字页：没有独立页图对比，直接放「改文字」快捷按钮。
   // 已通过无需复核的文字页绝不显示「改文字」按钮。
   if (snapshot.terminal && showEditText && !isShotInplace) {
     const editDisabled = rerunBusy || batchRerunActive;

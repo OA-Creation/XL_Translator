@@ -32,6 +32,7 @@ import "./tasks-review-edit.css";
 import { NOT_LEAVING, leaveAndRemove } from "../motion";
 import {
   formatPdfScopeNotice,
+  formatProtectedTokensHint,
   formatRewriteSuccessToast,
   isRowWritable,
   notifyReviewRewriteComplete,
@@ -740,6 +741,10 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     const inputField = field(t("改成"), input, "input");
     if (!writable) {
       inputField.append(el("div", { className: "rve-hint rve-unwritable", text: unwritableReason }));
+    }
+    const protectedHint = writable ? formatProtectedTokensHint(row.protected_tokens) : "";
+    if (protectedHint) {
+      inputField.append(el("div", { className: "rve-hint rve-protected-tokens", text: protectedHint }));
     }
     if (ready && ask) {
       // 回来以后：标签旁「按你的要求重译」、右上「退回重译前」，下面删增标注和模型说明（不自动确定）。
