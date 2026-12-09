@@ -687,6 +687,22 @@ class ClassifyTests(unittest.TestCase):
         # a word that only looks like a month counts only next to a number
         self.assertEqual(numbers("Le mur mai", dates=True), [])
 
+    def test_normalize_dates_preserves_non_dates_and_normalizes_date_variants(self):
+        from core.pdf_vector.common import normalize_dates
+
+        self.assertEqual(numbers("06 décembre 2026", dates=True), ["6", "12", "2026"])
+        self.assertEqual(numbers("December 06, 2026", dates=True), ["12", "6", "2026"])
+        self.assertEqual(numbers("Dated 24.03.2026.", dates=True), ["24", "3", "2026"])
+        self.assertEqual(numbers("2026 年 12 月 06 日", dates=True), ["2026", "12", "6"])
+        self.assertEqual(numbers("Section 3 may apply.", dates=True), ["3"])
+        self.assertEqual(numbers("Page 2\nMay be revised.", dates=True), ["2"])
+        self.assertEqual(numbers("1. May be omitted.", dates=True), ["1"])
+        # 非日期编号的前导零与非日期词组不被改写
+        self.assertEqual(normalize_dates("SFID 02"), "SFID 02")
+        self.assertEqual(normalize_dates("02 日本"), "02 日本")
+        self.assertEqual(normalize_dates("Section 3 may apply."), "Section 3 may apply.")
+        self.assertEqual(normalize_dates("2026 年 12 月 06 日"), "2026 年 12 月 6 日")
+
     def test_chinese_lettering_read_by_the_component_is_judged_by_its_scores(self):
         def decide(text, score=0.98, char=0.98, rotation=0):
             row = _ocr_row(text, 100, 100, score=score)
