@@ -2120,6 +2120,16 @@ class TranslationTaskManager:
         recorders = getattr(self, "_review_recorders", None)
         entry = recorders.pop(task.task_id, None) if recorders is not None else None
         if entry is None:
+            if task.surface == "pdf":
+                # 延迟导入：避免启动 create_app() 时提前加载 PIL / PDF 依赖（test_startup_lazy_imports）。
+                from core.review_edit.pdf_ledger import save as save_pdf_review_ledger
+
+                save_pdf_review_ledger(
+                    task.runner,
+                    task_id=task.task_id,
+                    state=state,
+                    result=result,
+                )
             return
         recorder, prepared = entry
         save_review_ledger(

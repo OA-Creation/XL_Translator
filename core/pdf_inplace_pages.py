@@ -140,6 +140,19 @@ class PdfInplacePagesMixin:
         if result.ok and result.written > 0:
             page.inplace_status = "done"
             page.inplace_pdf_path = result.output_pdf
+            record_meta = getattr(self, "_record_inplace_review_meta", None)
+            if callable(record_meta):
+                record_meta(
+                    record.source_path,
+                    page.page_number,
+                    route="inplace",
+                    manifest_path=str(work / "manifest.json"),
+                    writeback_path=str(work / "writeback.json"),
+                    paint_raster=False,
+                    source_lang=str(getattr(result, "source_lang", "") or ""),
+                    inplace_pdf_path=str(result.output_pdf or ""),
+                    scene_profile=str(getattr(result, "scene_profile", "") or ""),
+                )
             note = "" if result.ocr_used or not hooks.ocr_wanted or native_only else "（没有安装文字识别组件，画成线条的字未识别）"
             if getattr(result, "ocr_skipped_cjk", False):
                 note = _pit._inplace_cjk_ocr_note(result)

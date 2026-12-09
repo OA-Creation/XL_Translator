@@ -158,7 +158,8 @@ class PdfScreenshotPagesMixin:
         return self._pdf_component_ready()
 
     def _screenshot_or_generate(self: PdfImageTranslationRunner, page_record: PdfPageRecord, *args: Any,
-                                screenshot_name: str = "", **kwargs: Any) -> PdfPageRecord:
+                                screenshot_name: str = "", screenshot_source_path: str = "",
+                                **kwargs: Any) -> PdfPageRecord:
         """先试截图原位替换，不成再交图像模型（``_generate_page_with_retries``，参数原样转过去）。"""
         translated_pages_dir = Path(args[1])
         note = ""
@@ -168,6 +169,13 @@ class PdfScreenshotPagesMixin:
             _pit.logger.debug(f"[PDF] 截图原位替换出错：{exc!r}")
             note = "截图原位替换出错：" + _pit.user_facing_reason(exc, fallback="处理这张图时出错。")
         if page_record.status == "success":
+            if screenshot_source_path and screenshot_source_path != page_record.source_image_path:
+                meta_map = getattr(self, "_review_inplace_pages", None)
+                record_meta = getattr(self, "_record_inplace_review_meta", None)
+                if isinstance(meta_map, dict) and callable(record_meta):
+                    existing = meta_map.get((str(page_record.source_image_path), 1))
+                    if isinstance(existing, dict):
+                        record_meta(screenshot_source_path, 1, **existing)
             return page_record
         self._log("INFO", f"[{screenshot_name}] {note}，改用图像翻译模型。")
         page_record.route_note = f"{note}，改用图像翻译模型"
@@ -231,6 +239,20 @@ class PdfScreenshotPagesMixin:
         page.inplace_term_review = int(getattr(result, "term_review", 0) or 0)
         page.inplace_answered = int(getattr(result, "answered", 0) or 0)
         page.inplace_review_items = result.review_items
+        record_meta = getattr(self, "_record_inplace_review_meta", None)
+        if callable(record_meta):
+            page_work = work / "page"
+            record_meta(
+                page.source_image_path,
+                1,
+                route="screenshot",
+                manifest_path=str(page_work / "manifest.json"),
+                writeback_path=str(page_work / "writeback.json"),
+                paint_raster=True,
+                source_lang=str(getattr(result, "source_lang", "") or ""),
+                inplace_pdf_path=str(result.output_pdf or ""),
+                scene_profile=str(getattr(result, "scene_profile", "") or ""),
+            )
         page.route_note = f"{_pit.SCREENSHOT_INPLACE_NOTE} {result.written} 处"
         if page.inplace_review:
             page.route_note += f"，{page.inplace_review} 处认不准保留原文"
