@@ -1,0 +1,1806 @@
+"""PDF 原位替换与截图原位「复核译文」无模型单页重渲染与局部页装订写回引擎（PR 2）。
+
+核心原则：
+1. **100% 无模型、无 OCR**：仅根据持久化在 ``<APP_DATA_DIR>/review-edits/<task_id>/`` 下的
+   ``ledger.json``、``pdf_replay.json`` 与单页 ``manifest.json``，在纯临时目录调用
+   ``core/pdf_vector/writeback.py`` + ``qa.py`` 重渲染真实发生文字变动的脏页；
+   仅标「没问题（``CONFIRMED``）」的页跳过 PDF/PNG 重渲染与重装；
+2. **基于现存输出 PDF 局部页替换装订**：按 ``0 .. output_page_count - 1`` 槽位遍历，
+   未改页（图像翻译页、Word 页、BabelDOC 页、跳过页、未改原位页）从现存输出 PDF 原样导入，
+   完全不依赖可被滚动清理的 ``logs/process/``；
+3. **高清 + 压缩双文件原子事务与回滚**：覆盖前均在 ``previous/`` 留备份；先原子替换高清版，
+   再原子替换压缩版；若压缩版替换失败，立即用备份回滚高清版，确保两份产物绝不失步；
+4. **可扩展路由分派表 ``_PAGE_RENDERERS``**：当前注册 ``inplace`` 与 ``screenshot``，
+   预留按路由批处理接口供 PR 4（``babeldoc``）接入同一轮局部装订与双文件原子提交。
+"""
+
+from __future__ import annotations
+
+import copy
+import os
+import shutil
+import tempfile
+import time
+from collections.abc import Callable, Mapping
+from contextlib import nullcontext
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from loguru import logger
+
+from core.output_metadata import build_translation_metadata, write_translation_metadata
+from core.review_edit import history as review_history
+from core.review_edit import memory as review_memory
+from core.review_edit import pdf_ledger, store
+from core.review_edit.ledger import file_key as make_file_key
+from core.review_edit.pdf_ledger import (
+    PDF_FLOW,
+    ROUTE_INPLACE,
+    ROUTE_SCREENSHOT,
+    load_page_manifest,
+    load_pdf_replay,
+)
+from core.review_edit.rewrite import (
+    RewriteError,
+    RewriteOutcome,
+    _locked,
+    drop_confirmed,
+)
+from core.review_edit.store import CONFIRMED, KEEP_SOURCE
+
+#: 写回跳过原因 → 面向用户的清晰中文说明（绝不把失败静默标成已更新）。
+_SKIP_FAILURE_MESSAGES: dict[str, str] = {
+    "no_fit": "修改后的译文空间放不下，这一条仍保留原文，请缩短译文",
+    "layout_failed": "修改后的译文空间放不下，这一条仍保留原文，请缩短译文",
+    "font_missing_glyph": "本机字体缺少修改译文中的字，这一条仍保留原文",
+    "unsupported_script": "修改后的译文需要连写排版，暂不支持原位替换，这一条仍保留原文",
+    "source_not_removable": "原文位于图片或不可安全擦除区域，这一条仍保留原文",
+    "graphics_nearby": "擦掉原文会连带擦掉旁边的图形，这一条仍保留原文",
+}
+
+
+@dataclass
+class PdfRewriteOutcome(RewriteOutcome):
+    """PDF 复核写回结构化结果（兼容 ``RewriteOutcome``，附带页级与行级警告）。"""
+
+    #: ``{file_key: [已重渲染的 1-based 页码...]}``
+    updated_pages: dict[str, list[int]] = field(default_factory=dict)
+    overflow_count: int = 0
+    skipped_count: int = 0
+    warnings: list[dict[str, Any]] = field(default_factory=list)
+    changed_count: int = 0
+    edited_count: int = 0
+    confirmed_count: int = 0
+    manual_count: int = 0
+    remembered: int = 0
+    log_lines: list[str] = field(default_factory=list)
+
+
+@dataclass
+class PageRenderContext:
+    """单文件内同一路由脏页的重渲染上下文（供 ``inplace`` / ``screenshot`` / 未来 ``babeldoc`` 共用）。"""
+
+    task_id: str
+    file_key: str
+    ledger_file: Mapping[str, Any]
+    replay: Mapping[str, Any]
+    replay_file: Mapping[str, Any]
+    dirty_pages: list[int]
+    effective_edits: Mapping[str, str]
+    pending_edits: Mapping[str, str]
+    rows_by_key: Mapping[str, Mapping[str, Any]]
+    work_dir: Path
+    stop_requested: Callable[[], bool] | None = None
+
+
+@dataclass
+class RenderedPage:
+    """单页无模型重渲染结果（路由无关，统一交给局部装订、回写与 Runner 同步）。"""
+
+    page_number: int
+    route: str
+    output_page_index: int
+    rendered_pdf: Path | None = None
+    rendered_png: Path | None = None
+    overflow_count: int = 0
+    skipped_count: int = 0
+    warnings: list[dict[str, Any]] = field(default_factory=list)
+    #: ``{row_key: {"review", "reason", "kept", "issue", "failed_write", "skip_reason"}}``
+    row_updates: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: 同步内存 ``PdfPageRecord`` 与 ``pdf_translation_manifest.json`` 用的页级统计。
+    page_stats: dict[str, Any] = field(default_factory=dict)
+    #: 过程目录中对应的单页产物路径（存在时原子覆写，防止后续图像页重生成冲回旧版）。
+    process_artifact_path: str = ""
+    process_artifact_field: str = ""
+    output_width_px: int = 0
+    output_height_px: int = 0
+
+
+RouteRenderer = Callable[[PageRenderContext], dict[int, RenderedPage]]
+
+
+@dataclass
+class _PlannedFile:
+    file_key: str
+    ledger_file: dict[str, Any]
+    rows_by_key: dict[str, dict[str, Any]]
+    prev_applied: dict[str, str]
+    pending: dict[str, str]
+    effective_applied: dict[str, str]
+    dirty_pages: list[int]
+    confirmed_only_pages: list[int]
+
+
+def _clip(text: str, limit: int = 40) -> str:
+    compact = " ".join(str(text or "").split())
+    return compact if len(compact) <= limit else compact[: limit - 1] + "…"
+
+
+def _check_stop(stop_requested: Callable[[], bool] | None) -> None:
+    if stop_requested is not None and stop_requested():
+        raise RewriteError("写回已取消，输出文件没有改动。")
+
+
+def _rendered_state(applied_value: str | None) -> tuple[str, ...]:
+    """区分「是否影响 PDF/PNG 渲染文本」的状态：``None`` 与 ``CONFIRMED`` 均沿用原始模型译文。"""
+    if applied_value is None or applied_value == CONFIRMED:
+        return ("model",)
+    if applied_value == KEEP_SOURCE:
+        return ("keep_source",)
+    return ("edit", str(applied_value))
+
+
+def _row_pages(row: Mapping[str, Any]) -> list[int]:
+    raw_pages = row.get("pages")
+    if isinstance(raw_pages, list) and raw_pages:
+        result = [int(p) for p in raw_pages if isinstance(p, int) or str(p).isdigit()]
+        if result:
+            return result
+    page = row.get("page")
+    return [int(page)] if page is not None else []
+
+
+def _plan_pdf_edits(
+    ledger: Mapping[str, Any],
+    pending_edits: Mapping[str, Mapping[str, str]],
+) -> list[_PlannedFile]:
+    """合并历史已应用修改与本次待写回修改，拦截不可擦除行，并筛选最小脏页集合。"""
+    plans: list[_PlannedFile] = []
+    for entry in ledger.get("files") or []:
+        fkey = str(entry.get("key") or "")
+        rows = list(entry.get("rows") or [])
+        rows_by_key = {str(row.get("key")): row for row in rows if row.get("key") is not None}
+        prev_applied = {
+            str(row["key"]): str(row["applied"])
+            for row in rows
+            if row.get("key") is not None and row.get("applied") is not None
+        }
+        pending = {
+            str(k): str(v)
+            for k, v in (pending_edits.get(fkey) or {}).items()
+            if str(k) in rows_by_key
+        }
+
+        effective = dict(prev_applied)
+        dirty_set: set[int] = set()
+        touched_set: set[int] = set()
+
+        for row_key, value in pending.items():
+            row = rows_by_key[row_key]
+            # 不可安全擦除的行仅允许标记「没问题」，禁止修改文本或改为保留原文
+            if row.get("writable") is False and value != CONFIRMED:
+                reason = str(row.get("reason") or "该处无法原位改写")
+                location = str(row.get("location") or f"第 {row.get('page', '?')} 页")
+                raise RewriteError(
+                    f"{location}「{_clip(str(row.get('source') or ''), 30)}」不可原位改写（{reason}），无法写回。"
+                )
+
+            before_val = prev_applied.get(row_key)
+            if value == row.get("translation"):
+                effective.pop(row_key, None)
+                after_val: str | None = None
+            else:
+                effective[row_key] = value
+                after_val = value
+
+            pages = _row_pages(row)
+            touched_set.update(pages)
+            if _rendered_state(before_val) != _rendered_state(after_val):
+                dirty_set.update(pages)
+
+        confirmed_only = sorted(touched_set - dirty_set)
+        plans.append(
+            _PlannedFile(
+                file_key=fkey,
+                ledger_file=entry,
+                rows_by_key=rows_by_key,
+                prev_applied=prev_applied,
+                pending=pending,
+                effective_applied=effective,
+                dirty_pages=sorted(dirty_set),
+                confirmed_only_pages=confirmed_only,
+            )
+        )
+    return plans
+
+
+def _pdf_page_count(path: Path) -> int:
+    from core.pdf_vector.common import fitz
+
+    try:
+        with fitz.open(path) as doc:
+            return len(doc)
+    except Exception as exc:
+        raise RewriteError(f"无法读取输出 PDF「{path.name}」，可能已损坏或正被占用，无法写回。") from exc
+
+
+def _validate_dirty_files(
+    task_id: str,
+    plans: list[_PlannedFile],
+    replay: Mapping[str, Any],
+) -> None:
+    """写回前置校验：源文件摘要、输出文件存在与页数、文件占用锁、以及脏页 manifest 完整性。"""
+    replay_files = replay.get("files") or {}
+    for plan in plans:
+        if not plan.dirty_pages:
+            continue
+        fkey = plan.file_key
+        rfile = replay_files.get(fkey)
+        name = str(plan.ledger_file.get("name") or fkey)
+        if not isinstance(rfile, Mapping):
+            raise RewriteError(f"「{name}」缺少写回元数据，无法写回。请重新翻译该文件。")
+
+        source_path = Path(str(rfile.get("source_path") or plan.ledger_file.get("path") or ""))
+        if not source_path.is_file():
+            raise RewriteError(f"找不到原文件「{name}」，可能已被移动或删除，无法写回。")
+        expected_sha = str(rfile.get("source_sha256") or plan.ledger_file.get("source_sha256") or "")
+        if expected_sha and store.sha256_of(source_path) != expected_sha:
+            raise RewriteError(f"原文件「{name}」在翻译之后改过，译文记录已经对不上。请重新翻译这个文件。")
+
+        output_path = Path(str(rfile.get("output_path") or plan.ledger_file.get("output_path") or ""))
+        if not output_path.parent.is_dir():
+            raise RewriteError(f"「{name}」的译文所在文件夹已被移动或删除，无法写回。")
+        if not output_path.is_file():
+            raise RewriteError(f"找不到输出文件「{output_path.name}」，可能已被移动或删除，无法写回。")
+        if _locked(output_path):
+            raise RewriteError(f"「{output_path.name}」正被 PDF 阅读器或其他程序打开，请先关掉它再写回。")
+
+        source_type = str(rfile.get("source_type") or "pdf")
+        expected_pages = int(rfile.get("output_page_count") or 0)
+        if source_type != ROUTE_SCREENSHOT:
+            if expected_pages <= 0:
+                raise RewriteError(f"「{name}」的输出页数记录缺失，无法写回。请重新翻译。")
+            actual_pages = _pdf_page_count(output_path)
+            if actual_pages != expected_pages:
+                raise RewriteError(
+                    f"输出 PDF「{output_path.name}」页数与翻译记录不一致"
+                    f"（当前 {actual_pages} 页，记录 {expected_pages} 页），无法安全写回。请重新翻译。"
+                )
+            comp_text = str(
+                rfile.get("compressed_output_path") or plan.ledger_file.get("compressed_output_path") or ""
+            )
+            if comp_text:
+                comp_path = Path(comp_text)
+                if comp_path.is_file():
+                    if _locked(comp_path):
+                        raise RewriteError(
+                            f"「{comp_path.name}」正被 PDF 阅读器或其他程序打开，请先关掉它再写回。"
+                        )
+                    comp_pages = _pdf_page_count(comp_path)
+                    if comp_pages != expected_pages:
+                        raise RewriteError(
+                            f"压缩版 PDF「{comp_path.name}」页数与翻译记录不一致"
+                            f"（当前 {comp_pages} 页，记录 {expected_pages} 页），无法安全写回。请重新翻译。"
+                        )
+
+        replay_pages = rfile.get("pages") or {}
+        for page_number in plan.dirty_pages:
+            page_meta = replay_pages.get(str(page_number))
+            if not isinstance(page_meta, Mapping):
+                raise RewriteError(f"「{name}」第 {page_number} 页缺少写回记录，无法写回。请重新翻译。")
+            route = str(page_meta.get("route") or "")
+            if route not in _PAGE_RENDERERS:
+                raise RewriteError(f"「{name}」第 {page_number} 页的路由（{route or '未知'}）暂不支持无模型写回。")
+            out_idx = page_meta.get("output_page_index")
+            if not isinstance(out_idx, int) or out_idx < 0 or (expected_pages > 0 and out_idx >= expected_pages):
+                raise RewriteError(f"「{name}」第 {page_number} 页的输出页码映射无效，无法写回。请重新翻译。")
+            if route in (ROUTE_INPLACE, ROUTE_SCREENSHOT):
+                relpath = str(page_meta.get("manifest_relpath") or "")
+                manifest_sha = str(page_meta.get("manifest_sha256") or "")
+                manifest = load_page_manifest(task_id, relpath, expected_sha256=manifest_sha) if relpath else None
+                if manifest is None or not isinstance(manifest.get("rows"), list):
+                    raise RewriteError(
+                        f"「{name}」第 {page_number} 页的译文记录已缺失或损坏，无法写回。请重新翻译。"
+                    )
+
+
+# ── 单页无模型重渲染（inplace / screenshot，预留 babeldoc 扩展）───────
+
+
+def _build_render_params(
+    replay: Mapping[str, Any],
+) -> tuple[str, Any, Any, str]:
+    from core.cad_layout import FitSettings, default_fit_settings
+    from core.pdf_vector.fonts import FontSet
+
+    target_lang = str(replay.get("target_lang") or "zh")
+    render_settings = replay.get("render_settings") or {}
+    font_style = str(render_settings.get("font_style") or "sans")
+    overflow_policy = str(render_settings.get("overflow_policy") or "write_translation")
+    default_fit = default_fit_settings(target_lang)
+    fit_raw = render_settings.get("fit") or {}
+    fit = FitSettings(
+        default_scale=float(fit_raw.get("default_scale", default_fit.default_scale)),
+        min_scale=float(fit_raw.get("min_scale", default_fit.min_scale)),
+    ).normalized()
+    fonts = FontSet(target_lang, font_style)
+    return target_lang, fonts, fit, overflow_policy
+
+
+def _apply_edits_to_manifest_rows(
+    rows: list[dict[str, Any]],
+    *,
+    page_number: int,
+    effective_edits: Mapping[str, str],
+) -> tuple[set[str], set[str]]:
+    """按已生效编辑（历史 ``applied`` 合并本次 ``edits``）原地更新临时副本 ``manifest.rows``。
+
+    返回 ``(manual_write_ids, dismissed_ids)``：
+    - ``manual_write_ids``：用户改为新译文（且与原文不同）期待写入 PDF 的 ``row_id`` 集合；
+    - ``dismissed_ids``：用户标「没问题（``CONFIRMED``）」或手动「保留原文（``KEEP_SOURCE``）」的 ``row_id`` 集合。
+    """
+    manual_write_ids: set[str] = set()
+    dismissed_ids: set[str] = set()
+    for row in rows:
+        row_id = str(row.get("id") or "")
+        if not row_id:
+            continue
+        row_key = f"p{page_number}:{row_id}"
+        if row_key not in effective_edits:
+            continue
+        value = effective_edits[row_key]
+        if value == CONFIRMED:
+            dismissed_ids.add(row_id)
+            continue
+        source_text = str(row.get("source_text") or "")
+        if value == KEEP_SOURCE or str(value).strip() == source_text.strip():
+            row["decision"] = "keep_source"
+            row["translation"] = source_text
+            row["decision_reason"] = "manual_keep_source"
+            row["translation_source"] = "manual"
+            row.pop("term_review", None)
+            row.pop("review_note", None)
+            dismissed_ids.add(row_id)
+            continue
+        row["decision"] = "write"
+        row["translation"] = str(value)
+        row["decision_reason"] = "manual_edit"
+        row["translation_source"] = "manual"
+        row.pop("term_review", None)
+        row.pop("review_note", None)
+        manual_write_ids.add(row_id)
+    return manual_write_ids, dismissed_ids
+
+
+def _format_inplace_page_message(
+    *,
+    written: int,
+    kept: int,
+    review: int,
+    overflow: int,
+    untranslated: int,
+    term_review: int,
+    review_draft: int,
+    is_screenshot: bool,
+) -> str:
+    if is_screenshot:
+        from core.pdf_models import SCREENSHOT_INPLACE_NOTE
+
+        note = f"{SCREENSHOT_INPLACE_NOTE} {written} 处"
+        if review:
+            note += f"，{review} 处认不准保留原文"
+        return note
+    message = (
+        f"已替换 {written} 处，数字和编号等 {kept} 处不需要翻译，"
+        f"{review} 处认不准保留原文"
+    )
+    if overflow:
+        message += f"；{overflow} 处空间不足仍写入译文，需复核"
+    if untranslated:
+        message += f"；{untranslated} 处未获得译文，需复核"
+    if term_review:
+        message += f"；{term_review} 处未采用记忆库中的设定译法，需复核"
+    if review_draft:
+        message += f"；{review_draft} 处复查未通过、已写入最后一版译文，需复核"
+    return message
+
+
+def _collect_vector_page_feedback(
+    *,
+    rows: list[dict[str, Any]],
+    rep: Mapping[str, Any],
+    harmful: set[str],
+    page_number: int,
+    route: str,
+    location: str,
+    rows_by_key: Mapping[str, Mapping[str, Any]],
+    pending_edits: Mapping[str, str],
+    manual_write_ids: set[str],
+    dismissed_ids: set[str],
+) -> tuple[int, int, list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
+    """解析单页 ``writeback.json``，汇总溢出/跳过警告、行级刷新状态及页级统计。"""
+    from core.pdf_vector.runner import reason_text
+
+    is_screenshot = route == ROUTE_SCREENSHOT
+    written_by_id: dict[str, Mapping[str, Any]] = {
+        str(item["id"]): item
+        for item in rep.get("written") or []
+        if isinstance(item, Mapping) and item.get("id") is not None
+    }
+    skipped_by_id: dict[str, str] = {
+        str(item["id"]): str(item.get("reason") or "")
+        for item in rep.get("skipped") or []
+        if isinstance(item, Mapping) and item.get("id") is not None
+    }
+
+    overflow_count = 0
+    skipped_count = 0
+    warnings: list[dict[str, Any]] = []
+    row_updates: dict[str, dict[str, Any]] = {}
+
+    for row in rows:
+        row_id = str(row.get("id") or "")
+        if not row_id:
+            continue
+        row_key = f"p{page_number}:{row_id}"
+        orig_ledger_row = rows_by_key.get(row_key) or {}
+        orig_position = (
+            dict(orig_ledger_row["issue"]["position"])
+            if isinstance(orig_ledger_row.get("issue"), Mapping)
+            and isinstance(orig_ledger_row["issue"].get("position"), Mapping)
+            else {"kind": "page", "page": page_number}
+        )
+        source_text = str(row.get("source_text") or "")
+        written_entry = written_by_id.get(row_id)
+        is_written = written_entry is not None
+        skip_reason = skipped_by_id.get(row_id, "")
+        if row_id in harmful and not skip_reason:
+            skip_reason = "graphics_nearby"
+        is_overflow = is_written and str(written_entry.get("fit") or "") == "overflow"
+        pending_val = pending_edits.get(row_key)
+        is_pending_text_edit = (
+            pending_val is not None
+            and pending_val not in (CONFIRMED, KEEP_SOURCE)
+            and pending_val != orig_ledger_row.get("translation")
+            and str(pending_val).strip() != source_text.strip()
+        )
+        intended_write = (row_id in manual_write_ids) or (
+            row.get("decision") == "write"
+            and str(row.get("translation") or "").strip() != source_text.strip()
+        )
+
+        # 1) 期待写入却被写回器跳过（no_fit / font_missing_glyph / unsupported_script / graphics_nearby 等）
+        if (intended_write or row_id in harmful) and not is_written and skip_reason in _SKIP_FAILURE_MESSAGES:
+            msg = _SKIP_FAILURE_MESSAGES[skip_reason]
+            skipped_count += 1
+            warnings.append(
+                {
+                    "kind": skip_reason,
+                    "page": page_number,
+                    "row_key": row_key,
+                    "source": source_text,
+                    "edited": is_pending_text_edit,
+                    "message": f"{location}：{msg}",
+                }
+            )
+            issue_kind = "graphics_nearby" if skip_reason == "graphics_nearby" else "skipped"
+            row_updates[row_key] = {
+                "failed_write": is_pending_text_edit,
+                "skip_reason": skip_reason,
+                "review": True,
+                "kept": True,
+                "reason": msg,
+                "issue": {
+                    "location_label": location,
+                    "position": orig_position,
+                    "problem": msg,
+                    "kind": issue_kind,
+                },
+            }
+            continue
+
+        # 2) 已写入但空间不足溢出
+        if is_overflow and row_id not in dismissed_ids:
+            overflow_count += 1
+            overflow_msg = reason_text("overflow")
+            warnings.append(
+                {
+                    "kind": "overflow",
+                    "page": page_number,
+                    "row_key": row_key,
+                    "source": source_text,
+                    "edited": is_pending_text_edit,
+                    "message": f"{location}有译文空间偏紧，已缩小或溢出写入，建议打开检查",
+                }
+            )
+            row_updates[row_key] = {
+                "failed_write": False,
+                "skip_reason": "",
+                "review": True,
+                "kept": False,
+                "reason": overflow_msg,
+                "issue": {
+                    "location_label": location,
+                    "position": orig_position,
+                    "problem": overflow_msg,
+                    "kind": "overflow",
+                },
+            }
+            continue
+
+        # 3) 正常写入或手动保留原文或撤回到模型译文：同步最新 kept / review / reason
+        if row_key in pending_edits:
+            if pending_val == KEEP_SOURCE or (
+                pending_val is not None
+                and pending_val != CONFIRMED
+                and str(pending_val).strip() == source_text.strip()
+            ):
+                row_updates[row_key] = {
+                    "failed_write": False,
+                    "skip_reason": "",
+                    "kept": True,
+                    "preserve_flagged": True,
+                }
+            elif pending_val == orig_ledger_row.get("translation"):
+                # 撤回为模型原译文：根据本次真实写回结果重算复核状态
+                rebuilt = pdf_ledger._build_manifest_rows(
+                    {"rows": [row]},
+                    rep,
+                    page_number=page_number,
+                    route=route,
+                    location=location,
+                    position=orig_position,
+                )
+                if rebuilt:
+                    fresh = rebuilt[0]
+                    row_updates[row_key] = {
+                        "failed_write": False,
+                        "skip_reason": "",
+                        "review": bool(fresh["review"]),
+                        "kept": bool(fresh["kept"]),
+                        "reason": str(fresh["reason"] or ""),
+                        "issue": fresh["issue"],
+                    }
+            elif pending_val == CONFIRMED:
+                row_updates[row_key] = {
+                    "failed_write": False,
+                    "skip_reason": "",
+                    "kept": not is_written,
+                    "preserve_flagged": True,
+                }
+            elif is_written:
+                row_updates[row_key] = {
+                    "failed_write": False,
+                    "skip_reason": "",
+                    "kept": False,
+                    "preserve_flagged": True,
+                }
+
+    # 重算该页的 PdfPageRecord 统计（对齐 core/pdf_vector/runner.py，并排除用户已确认/手动保留原文的项）
+    decided_write = {
+        str(r["id"])
+        for r in rows
+        if r.get("decision") == "write"
+        and str(r.get("translation") or "").strip() != str(r.get("source_text") or "").strip()
+    }
+    written_ids = set(written_by_id)
+    missing = {
+        str(r["id"])
+        for r in rows
+        if r.get("decision") == "review"
+        and r.get("decision_reason") == "model_missing"
+        and str(r["id"]) not in dismissed_ids
+    }
+    review_items: list[dict[str, Any]] = []
+    for r in rows:
+        rid = str(r["id"])
+        if rid in dismissed_ids:
+            continue
+        if r.get("decision") == "review" or (rid in decided_write and rid not in written_ids) or rid in harmful:
+            code = str(r.get("decision_reason") or "") if r.get("decision") == "review" else skipped_by_id.get(rid, "")
+            if rid in harmful and not code:
+                code = "graphics_nearby"
+            item: dict[str, Any] = {
+                "text": r.get("source_text", ""),
+                "reason": reason_text(code),
+                "box_px": r.get("display_box"),
+            }
+            if rid in missing:
+                item["kind"] = "untranslated"
+            if r.get("decision") == "review" and r.get("review_note"):
+                item["detail"] = r["review_note"]
+            review_items.append(item)
+
+    term_review_count = 0
+    review_draft_count = 0
+    overflow_written_count = 0
+    for r in rows:
+        rid = str(r["id"])
+        if rid not in written_ids or rid in dismissed_ids:
+            continue
+        if r.get("term_review"):
+            term_review_count += 1
+            review_items.append(
+                {
+                    "text": r.get("source_text", ""),
+                    "reason": reason_text("term_not_applied"),
+                    "detail": r["term_review"],
+                    "kind": "term",
+                    "box_px": r.get("display_box"),
+                }
+            )
+        if r.get("decision_reason") == "model_review_draft":
+            review_draft_count += 1
+            review_items.append(
+                {
+                    "text": r.get("source_text", ""),
+                    "reason": reason_text("model_review_draft"),
+                    "detail": r.get("review_note", ""),
+                    "kind": "review_draft",
+                    "box_px": r.get("display_box"),
+                }
+            )
+        if str(written_by_id[rid].get("fit") or "") == "overflow":
+            overflow_written_count += 1
+            review_items.append(
+                {
+                    "text": r.get("source_text", ""),
+                    "reason": reason_text("overflow"),
+                    "kind": "overflow",
+                    "box_px": r.get("display_box"),
+                }
+            )
+
+    review_other = sum(
+        1
+        for r in rows
+        if r.get("decision") == "review"
+        and str(r["id"]) not in dismissed_ids
+        and str(r["id"]) not in missing
+    )
+    not_written = sum(1 for rid in (decided_write - written_ids) if rid not in dismissed_ids)
+    inplace_written = len(written_ids)
+    inplace_kept = sum(1 for r in rows if r.get("decision") == "keep_source")
+    inplace_review = review_other + not_written
+    inplace_untranslated = len(missing)
+    inplace_message = _format_inplace_page_message(
+        written=inplace_written,
+        kept=inplace_kept,
+        review=inplace_review,
+        overflow=overflow_written_count,
+        untranslated=inplace_untranslated,
+        term_review=term_review_count,
+        review_draft=review_draft_count,
+        is_screenshot=is_screenshot,
+    )
+    page_stats = {
+        "inplace_written": inplace_written,
+        "inplace_kept": inplace_kept,
+        "inplace_review": inplace_review,
+        "inplace_overflow": overflow_written_count,
+        "inplace_untranslated": inplace_untranslated,
+        "inplace_term_review": term_review_count,
+        "inplace_review_items": review_items,
+        "inplace_message": inplace_message,
+        "is_screenshot": is_screenshot,
+    }
+    return overflow_count, skipped_count, warnings, row_updates, page_stats
+
+
+def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[int, RenderedPage]:
+    """渲染 ``inplace`` 或 ``screenshot`` 路由下的所有脏页（纯临时目录，不调模型、不跑 OCR）。"""
+    from core.pdf_vector import qa, writeback
+    from core.pdf_vector.common import fitz, write_json
+    from core.pdf_vector.runner import _qa_reason, _rows_that_removed_graphics
+
+    is_screenshot = route == ROUTE_SCREENSHOT
+    source_path = Path(str(ctx.replay_file.get("source_path") or ctx.ledger_file.get("path") or ""))
+    replay_pages = ctx.replay_file.get("pages") or {}
+    _target_lang, fonts, fit, overflow_policy = _build_render_params(ctx.replay)
+    rendered: dict[int, RenderedPage] = {}
+
+    for page_number in ctx.dirty_pages:
+        _check_stop(ctx.stop_requested)
+        page_meta = replay_pages[str(page_number)]
+        manifest_relpath = str(page_meta.get("manifest_relpath") or "")
+        manifest_sha = str(page_meta.get("manifest_sha256") or "")
+        raw_manifest = load_page_manifest(ctx.task_id, manifest_relpath, expected_sha256=manifest_sha)
+        if raw_manifest is None or not isinstance(raw_manifest.get("rows"), list):
+            raise RewriteError(f"第 {page_number} 页的译文记录已缺失或损坏，无法写回。请重新翻译。")
+
+        manifest_data = copy.deepcopy(raw_manifest)
+        rows: list[dict[str, Any]] = manifest_data["rows"]
+        manual_write_ids, dismissed_ids = _apply_edits_to_manifest_rows(
+            rows,
+            page_number=page_number,
+            effective_edits=ctx.effective_edits,
+        )
+
+        page_work = ctx.work_dir / f"{route}_page_{page_number:04d}"
+        page_work.mkdir(parents=True, exist_ok=True)
+        page_pdf = page_work / "page.pdf"
+        source_size: tuple[int, int] = (0, 0)
+
+        if is_screenshot:
+            from core.pdf_screenshot import wrap_image_as_pdf
+
+            source_size = wrap_image_as_pdf(source_path, page_pdf)
+        else:
+            source_page_index = int(page_meta.get("source_page_index", max(0, page_number - 1)))
+            with fitz.open(source_path) as src_doc:
+                if source_page_index < 0 or source_page_index >= len(src_doc):
+                    raise RewriteError(f"原文件找不到第 {page_number} 页，无法写回。")
+                one = fitz.open()
+                try:
+                    one.insert_pdf(src_doc, from_page=source_page_index, to_page=source_page_index)
+                    one.save(page_pdf)
+                finally:
+                    one.close()
+
+        manifest_path = page_work / "manifest.json"
+        out_pdf = page_work / "page_inplace.pdf"
+        preview_png = page_work / "preview.png"
+        report_path = page_work / "writeback.json"
+        qa_path = page_work / "qa.json"
+        ledger_csv = page_work / "ledger.csv"
+        paint_raster = bool(page_meta.get("paint_raster", is_screenshot))
+        dpi = float(manifest_data.get("dpi", 200))
+
+        write_json(manifest_path, manifest_data)
+        rep = writeback.run(
+            page_pdf,
+            manifest_path,
+            out_pdf,
+            preview_png,
+            report_path,
+            fonts=fonts,
+            fit=fit,
+            overflow_policy=overflow_policy,
+            paint_raster=paint_raster,
+        )
+        check = qa.run(page_pdf, out_pdf, manifest_path, report_path, qa_path, ledger_csv, dpi=dpi)
+        harmful = _rows_that_removed_graphics(page_pdf, rows, rep, check, dpi)
+        if harmful:
+            for row in rows:
+                if row.get("id") in harmful:
+                    row.update(
+                        decision="keep_source",
+                        decision_reason="graphics_nearby",
+                        translation=row.get("source_text", ""),
+                    )
+            write_json(manifest_path, manifest_data)
+            rep = writeback.run(
+                page_pdf,
+                manifest_path,
+                out_pdf,
+                preview_png,
+                report_path,
+                fonts=fonts,
+                fit=fit,
+                overflow_policy=overflow_policy,
+                paint_raster=paint_raster,
+            )
+            check = qa.run(page_pdf, out_pdf, manifest_path, report_path, qa_path, ledger_csv, dpi=dpi)
+
+        if check.get("status") != "pass":
+            reason = _qa_reason(check)
+            page_label = "图片" if is_screenshot else f"第 {page_number} 页"
+            raise RewriteError(
+                f"{page_label}重渲染自检未通过（{reason}），为保护文件安全已取消更新，输出文件未改动。"
+            )
+
+        rendered_png: Path | None = None
+        out_w, out_h = 0, 0
+        if is_screenshot:
+            from core.pdf_screenshot import render_pdf_png
+
+            rendered_png = page_work / "screenshot_inplace.png"
+            out_w, out_h = render_pdf_png(out_pdf, rendered_png, source_size)
+
+        location = "图片文件" if is_screenshot else f"第 {page_number} 页"
+        overflow_count, skipped_count, warnings, row_updates, page_stats = _collect_vector_page_feedback(
+            rows=rows,
+            rep=rep,
+            harmful=harmful,
+            page_number=page_number,
+            route=route,
+            location=location,
+            rows_by_key=ctx.rows_by_key,
+            pending_edits=ctx.pending_edits,
+            manual_write_ids=manual_write_ids,
+            dismissed_ids=dismissed_ids,
+        )
+        rendered[page_number] = RenderedPage(
+            page_number=page_number,
+            route=route,
+            output_page_index=int(page_meta["output_page_index"]),
+            rendered_pdf=None if is_screenshot else out_pdf,
+            rendered_png=rendered_png,
+            overflow_count=overflow_count,
+            skipped_count=skipped_count,
+            warnings=warnings,
+            row_updates=row_updates,
+            page_stats=page_stats,
+            process_artifact_path=str(page_meta.get("inplace_pdf_path") or ""),
+            process_artifact_field="inplace_pdf_path",
+            output_width_px=out_w,
+            output_height_px=out_h,
+        )
+    return rendered
+
+
+def _render_inplace_pages(ctx: PageRenderContext) -> dict[int, RenderedPage]:
+    return _render_vector_route_pages(ctx, route=ROUTE_INPLACE)
+
+
+def _render_screenshot_pages(ctx: PageRenderContext) -> dict[int, RenderedPage]:
+    return _render_vector_route_pages(ctx, route=ROUTE_SCREENSHOT)
+
+
+#: 可扩展路由重渲染分派表（PR 2 注册 inplace / screenshot；PR 4 直接注册 "babeldoc" 复用同一装订事务）。
+_PAGE_RENDERERS: dict[str, RouteRenderer] = {
+    ROUTE_INPLACE: _render_inplace_pages,
+    ROUTE_SCREENSHOT: _render_screenshot_pages,
+}
+
+
+def register_page_renderer(route: str, renderer: RouteRenderer) -> None:
+    """注册或替换某 PDF 路由的无模型重渲染器（供 PR 4 段落重排等扩展路由接入）。"""
+    _PAGE_RENDERERS[str(route)] = renderer
+
+
+# ── 局部页替换装订与双文件原子事务 ───────────────────────────────────
+
+
+def _assemble_partial_pdf(
+    existing_pdf: Path,
+    replacements: Mapping[int, Path],
+    *,
+    expected_page_count: int,
+    staged_pdf: Path,
+) -> None:
+    """基于现存输出 PDF 按槽位仅替换脏页，其余页 100% 原样保留，再合并重复字体对象。"""
+    from core.pdf_shared_objects import merge_identical_objects
+    from core.pdf_vector.common import fitz
+
+    with fitz.open(existing_pdf) as base_doc:
+        if len(base_doc) != expected_page_count:
+            raise RewriteError(
+                f"输出 PDF「{existing_pdf.name}」页数发生变化（当前 {len(base_doc)} 页，"
+                f"记录 {expected_page_count} 页），已取消更新。"
+            )
+        out_doc = fitz.open()
+        try:
+            for slot in range(expected_page_count):
+                replacement = replacements.get(slot)
+                if replacement is not None:
+                    with fitz.open(replacement) as rep_doc:
+                        if len(rep_doc) != 1:
+                            raise RewriteError(f"第 {slot + 1} 槽位重渲染结果页数异常（{len(rep_doc)} 页）。")
+                        out_doc.insert_pdf(rep_doc, from_page=0, to_page=0)
+                else:
+                    out_doc.insert_pdf(base_doc, from_page=slot, to_page=slot)
+            staged_pdf.parent.mkdir(parents=True, exist_ok=True)
+            out_doc.save(staged_pdf)
+        finally:
+            out_doc.close()
+    merge_identical_objects(staged_pdf)
+
+
+def _restore_from_backup(target: Path, backup: Path | None) -> None:
+    if backup is None or not backup.is_file():
+        return
+    rollback_tmp = target.with_name(f".{target.name}.review-rollback")
+    try:
+        shutil.copy2(backup, rollback_tmp)
+        os.replace(rollback_tmp, target)
+    except OSError as exc:
+        logger.error(f"[复核译文] 回滚输出文件失败（{target}）：{exc!r}")
+        try:
+            rollback_tmp.unlink(missing_ok=True)
+        except OSError as cleanup_exc:
+            logger.debug(f"[复核译文] 清理回滚临时文件失败：{rollback_tmp}：{cleanup_exc!r}")
+
+
+@dataclass
+class _StagedCommit:
+    file_key: str
+    output_path: Path
+    staged_primary: Path
+    compressed_path: Path | None
+    staged_compressed: Path | None
+    source_path: Path
+    rendered_pages: dict[int, RenderedPage]
+
+
+def _commit_staged_outputs(
+    task_id: str,
+    commits: list[_StagedCommit],
+    replay: Mapping[str, Any],
+) -> list[str]:
+    """对所有目标文件执行占用复核、``previous/`` 备份与高清+压缩双文件原子替换（任一失败整体回滚）。"""
+    # 1) 动手前再统一检查一遍占用锁，防止渲染期间用户打开了 PDF
+    for item in commits:
+        if _locked(item.output_path):
+            raise RewriteError(f"「{item.output_path.name}」正被 PDF 阅读器或其他程序打开，请先关掉它再写回。")
+        if item.compressed_path is not None and _locked(item.compressed_path):
+            raise RewriteError(
+                f"「{item.compressed_path.name}」正被 PDF 阅读器或其他程序打开，请先关掉它再写回。"
+            )
+
+    # 2) 先落盘上一版备份与同目录隐藏临时文件
+    prepared_ops: list[
+        tuple[_StagedCommit, Path | None, Path, Path | None, Path | None]
+    ] = []
+    temp_files: list[Path] = []
+    try:
+        for item in commits:
+            hd_backup = store.back_up_previous(task_id, item.file_key, item.output_path)
+            hd_publish = item.output_path.with_name(f".{item.output_path.name}.review-rewrite")
+            shutil.copy2(item.staged_primary, hd_publish)
+            temp_files.append(hd_publish)
+
+            comp_backup: Path | None = None
+            comp_publish: Path | None = None
+            if item.compressed_path is not None and item.staged_compressed is not None:
+                comp_backup = store.back_up_previous(
+                    task_id, f"{item.file_key}:compressed", item.compressed_path
+                )
+                comp_publish = item.compressed_path.with_name(
+                    f".{item.compressed_path.name}.review-rewrite"
+                )
+                shutil.copy2(item.staged_compressed, comp_publish)
+                temp_files.append(comp_publish)
+
+            prepared_ops.append((item, hd_backup, hd_publish, comp_backup, comp_publish))
+    except BaseException as exc:
+        for tmp in temp_files:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError as cleanup_exc:
+                logger.debug(f"[复核译文] 清理写回临时文件失败：{tmp}：{cleanup_exc!r}")
+        if isinstance(exc, RewriteError):
+            raise
+        raise RewriteError(f"准备写入输出文件失败（{exc}），原输出文件未改动。") from exc
+
+    # 3) 原子替换（高清先、压缩后；任何一步失败按逆序用 previous/ 备份回滚已替换文件）
+    committed_records: list[tuple[Path, Path | None]] = []
+    try:
+        for item, hd_backup, hd_publish, comp_backup, comp_publish in prepared_ops:
+            os.replace(hd_publish, item.output_path)
+            committed_records.append((item.output_path, hd_backup))
+            if item.compressed_path is not None and comp_publish is not None:
+                os.replace(comp_publish, item.compressed_path)
+                committed_records.append((item.compressed_path, comp_backup))
+    except BaseException as exc:
+        for tmp in temp_files:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError as cleanup_exc:
+                logger.debug(f"[复核译文] 清理写回临时文件失败：{tmp}：{cleanup_exc!r}")
+        for target, backup in reversed(committed_records):
+            logger.warning(f"[复核译文] 写回事务中止，正在回滚：{target.name}")
+            _restore_from_backup(target, backup)
+        if isinstance(exc, RewriteError):
+            raise
+        raise RewriteError(f"覆盖输出文件失败（{exc}），已回滚至上一版，输出文件保持一致。") from exc
+
+    # 4) 附带写入 XL_Translator 文件属性（最佳努力，失败不回滚已落定的产物）
+    written_names: list[str] = []
+    for item, _hd_backup, _hd_publish, _comp_backup, _comp_publish in prepared_ops:
+        metadata = build_translation_metadata(
+            surface="pdf",
+            source_path=item.source_path,
+            target_lang=str(replay.get("target_lang") or ""),
+            source_lang=str(replay.get("source_lang") or "auto"),
+            parameters=dict(replay.get("metadata_parameters") or {}),
+            output_mode=str(replay.get("output_mode") or "task_folder"),
+            fallback_used=str(replay.get("fallback_used") or ""),
+        )
+        if not write_translation_metadata(item.output_path, metadata):
+            logger.debug(f"[复核译文] 输出文件不支持写入 XL_Translator 属性：{item.output_path}")
+        if item.compressed_path is not None and not write_translation_metadata(item.compressed_path, metadata):
+            logger.debug(f"[复核译文] 压缩输出不支持写入 XL_Translator 属性：{item.compressed_path}")
+        written_names.append(item.output_path.name)
+    return written_names
+
+
+# ── 台账、过程产物、内存 Runner 与历史记录刷新 ───────────────────────
+
+
+def _compute_confirmed_only_page_stats(
+    ledger_file: Mapping[str, Any],
+    page_number: int,
+    final_applied: Mapping[str, str],
+) -> dict[str, Any]:
+    """仅标「没问题」未重渲染的页：按剩余未处理台账行重算页级复核计数与待复核列表。"""
+    page_rows = [row for row in (ledger_file.get("rows") or []) if int(row.get("page") or 0) == page_number]
+    is_screenshot = any(str(row.get("route") or "") == ROUTE_SCREENSHOT for row in page_rows)
+    untranslated = 0
+    overflow = 0
+    term_review = 0
+    review_draft = 0
+    review_other = 0
+    written = 0
+    kept = 0
+    review_items: list[dict[str, Any]] = []
+
+    for row in page_rows:
+        rkey = str(row.get("key") or "")
+        applied = final_applied.get(rkey)
+        is_kept = bool(row.get("kept"))
+        if is_kept:
+            kept += 1
+        else:
+            written += 1
+        if not row.get("review") or applied is not None:
+            continue
+        issue = row.get("issue") if isinstance(row.get("issue"), Mapping) else {}
+        kind = str(issue.get("kind") or "")
+        item: dict[str, Any] = {
+            "text": str(row.get("source") or ""),
+            "reason": str(row.get("reason") or ""),
+        }
+        if kind:
+            item["kind"] = kind
+        if issue.get("detail"):
+            item["detail"] = str(issue["detail"])
+        review_items.append(item)
+        if kind == "untranslated":
+            untranslated += 1
+        elif kind == "overflow":
+            overflow += 1
+        elif kind == "term":
+            term_review += 1
+        elif kind == "review_draft":
+            review_draft += 1
+        else:
+            review_other += 1
+
+    message = _format_inplace_page_message(
+        written=written,
+        kept=kept,
+        review=review_other,
+        overflow=overflow,
+        untranslated=untranslated,
+        term_review=term_review,
+        review_draft=review_draft,
+        is_screenshot=is_screenshot,
+    )
+    return {
+        "inplace_written": written,
+        "inplace_kept": kept,
+        "inplace_review": review_other,
+        "inplace_overflow": overflow,
+        "inplace_untranslated": untranslated,
+        "inplace_term_review": term_review,
+        "inplace_review_items": review_items,
+        "inplace_message": message,
+        "is_screenshot": is_screenshot,
+    }
+
+
+def _atomic_copy_if_parent_exists(src: Path, dst_text: str) -> bool:
+    if not dst_text or not src.is_file():
+        return False
+    dst = Path(dst_text)
+    if not dst.parent.is_dir():
+        return False
+    tmp = dst.with_name(f".{dst.name}.review-sync")
+    try:
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dst)
+        return True
+    except OSError as exc:
+        logger.debug(f"[复核译文] 同步过程目录产物失败（{dst}）：{exc!r}")
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError as cleanup_exc:
+            logger.debug(f"[复核译文] 清理同步临时文件失败：{tmp}：{cleanup_exc!r}")
+        return False
+
+
+def _apply_page_stats_to_record(page: Any, stats: Mapping[str, Any]) -> None:
+    page.inplace_written = int(stats.get("inplace_written", getattr(page, "inplace_written", 0)))
+    page.inplace_kept = int(stats.get("inplace_kept", getattr(page, "inplace_kept", 0)))
+    page.inplace_review = int(stats.get("inplace_review", getattr(page, "inplace_review", 0)))
+    page.inplace_overflow = int(stats.get("inplace_overflow", getattr(page, "inplace_overflow", 0)))
+    page.inplace_untranslated = int(
+        stats.get("inplace_untranslated", getattr(page, "inplace_untranslated", 0))
+    )
+    page.inplace_term_review = int(
+        stats.get("inplace_term_review", getattr(page, "inplace_term_review", 0))
+    )
+    if "inplace_review_items" in stats:
+        page.inplace_review_items = list(stats["inplace_review_items"])
+    if stats.get("is_screenshot"):
+        if stats.get("inplace_message"):
+            page.route_note = str(stats["inplace_message"])
+    elif "inplace_message" in stats:
+        page.inplace_message = str(stats["inplace_message"])
+
+
+def _safe_file_size(path_text: str) -> int:
+    if not path_text:
+        return 0
+    try:
+        return Path(path_text).stat().st_size
+    except OSError:
+        return 0
+
+
+def _sync_live_runner(
+    runner: Any,
+    *,
+    page_stats_by_file: Mapping[str, Mapping[int, dict[str, Any]]],
+    rendered_by_file: Mapping[str, Mapping[int, RenderedPage]],
+) -> dict[str, Any]:
+    """原地同步驻留内存的 ``PdfImageTranslationRunner``，并刷新 manifest / report。"""
+    from core.pdf_models import (
+        PDF_OUTPUT_STATE_COMPLETED,
+        PDF_OUTPUT_STATE_NEEDS_REVIEW,
+    )
+    from core.pdf_task_report import record_review_reasons
+
+    lock = getattr(runner, "_page_action_lock", None)
+    ctx = lock if lock is not None else nullcontext()
+    with ctx:
+        for prepared in getattr(runner, "_prepared_files", None) or ():
+            record = getattr(prepared, "record", None)
+            if record is None:
+                continue
+            fkey = make_file_key(str(getattr(record, "source_path", "") or getattr(record, "name", "")))
+            stats_map = page_stats_by_file.get(fkey) or {}
+            rendered_map = rendered_by_file.get(fkey) or {}
+            if not stats_map and not rendered_map:
+                continue
+
+            pages_by_num = {int(p.page_number): p for p in getattr(record, "pages", None) or ()}
+            for page_num, stats in stats_map.items():
+                page_obj = pages_by_num.get(page_num)
+                if page_obj is None:
+                    continue
+                _apply_page_stats_to_record(page_obj, stats)
+                rendered = rendered_map.get(page_num)
+                if rendered is not None:
+                    if rendered.rendered_pdf is not None:
+                        target = str(
+                            getattr(page_obj, rendered.process_artifact_field, "")
+                            or rendered.process_artifact_path
+                            or ""
+                        )
+                        _atomic_copy_if_parent_exists(rendered.rendered_pdf, target)
+                    elif rendered.rendered_png is not None:
+                        target = str(getattr(page_obj, "translated_image_path", "") or "")
+                        if _atomic_copy_if_parent_exists(rendered.rendered_png, target):
+                            if rendered.output_width_px:
+                                page_obj.output_width_px = rendered.output_width_px
+                            if rendered.output_height_px:
+                                page_obj.output_height_px = rendered.output_height_px
+
+            if getattr(record, "translated_pdf_path", ""):
+                record.high_quality_pdf_size_bytes = _safe_file_size(record.translated_pdf_path)
+            elif getattr(record, "translated_image_path", ""):
+                record.high_quality_pdf_size_bytes = _safe_file_size(record.translated_image_path)
+            if getattr(record, "compressed_pdf_path", ""):
+                record.compressed_pdf_size_bytes = _safe_file_size(record.compressed_pdf_path)
+
+            refresh_counts = getattr(runner, "_refresh_file_record_counts", None)
+            if callable(refresh_counts):
+                refresh_counts(record)
+            if getattr(record, "status", "") in {PDF_OUTPUT_STATE_COMPLETED, PDF_OUTPUT_STATE_NEEDS_REVIEW}:
+                record.status = (
+                    PDF_OUTPUT_STATE_NEEDS_REVIEW
+                    if record_review_reasons(record)
+                    else PDF_OUTPUT_STATE_COMPLETED
+                )
+
+    rewrite_report = getattr(runner, "_rewrite_finished_report", None)
+    if callable(rewrite_report) and getattr(runner, "_finished_output_dir", None) is not None:
+        try:
+            rewrite_report(extra_elapsed_sec=0.0)
+        except Exception as exc:  # noqa: BLE001 - 报告刷新失败不推翻已落盘的 PDF 写回
+            logger.warning(f"[复核译文] 刷新 PDF 报告失败：{exc!r}")
+
+    result_patch_fn = getattr(runner, "result_patch", None)
+    if callable(result_patch_fn):
+        patch = result_patch_fn()
+        if isinstance(patch, Mapping):
+            return dict(patch)
+    return {}
+
+
+def _sync_detached_manifest(
+    replay: Mapping[str, Any],
+    *,
+    page_stats_by_file: Mapping[str, Mapping[int, dict[str, Any]]],
+    rendered_by_file: Mapping[str, Mapping[int, RenderedPage]],
+) -> None:
+    """Runner 已回收（如重启后）：若原过程目录产物仍在，同步更新对应单页 PDF 与 manifest 节点。"""
+    for rendered_map in rendered_by_file.values():
+        for rendered in rendered_map.values():
+            if rendered.rendered_pdf is not None and rendered.process_artifact_path:
+                _atomic_copy_if_parent_exists(rendered.rendered_pdf, rendered.process_artifact_path)
+
+    manifest_text = str(replay.get("manifest_path") or "").strip()
+    if not manifest_text:
+        return
+    manifest_path = Path(manifest_text)
+    if not manifest_path.is_file():
+        return
+    data = store.read_json(manifest_path)
+    if data is None or not isinstance(data.get("files"), list):
+        return
+
+    changed = False
+    for file_entry in data["files"]:
+        if not isinstance(file_entry, dict):
+            continue
+        fkey = make_file_key(str(file_entry.get("source_path") or file_entry.get("name") or ""))
+        stats_map = page_stats_by_file.get(fkey) or {}
+        if not stats_map:
+            continue
+        for page_entry in file_entry.get("pages") or []:
+            if not isinstance(page_entry, dict):
+                continue
+            pnum = int(page_entry.get("page_number") or 0)
+            stats = stats_map.get(pnum)
+            if stats is None:
+                continue
+            for field_name in (
+                "inplace_written",
+                "inplace_kept",
+                "inplace_review",
+                "inplace_overflow",
+                "inplace_untranslated",
+                "inplace_term_review",
+                "inplace_review_items",
+            ):
+                if field_name in stats:
+                    page_entry[field_name] = stats[field_name]
+            if stats.get("is_screenshot"):
+                if stats.get("inplace_message"):
+                    page_entry["route_note"] = stats["inplace_message"]
+            elif "inplace_message" in stats:
+                page_entry["inplace_message"] = stats["inplace_message"]
+            changed = True
+
+        hd_path = str(file_entry.get("translated_pdf_path") or file_entry.get("translated_image_path") or "")
+        if hd_path:
+            file_entry["high_quality_pdf_size_bytes"] = _safe_file_size(hd_path)
+        comp_path = str(file_entry.get("compressed_pdf_path") or "")
+        if comp_path:
+            file_entry["compressed_pdf_size_bytes"] = _safe_file_size(comp_path)
+
+    if changed:
+        try:
+            store.write_json(manifest_path, data)
+        except OSError as exc:
+            logger.warning(f"[复核译文] 更新历史 manifest 失败（{manifest_path}）：{exc!r}")
+
+
+def _build_detached_result_patch(
+    existing_result: Mapping[str, Any],
+    ledger: Mapping[str, Any],
+    *,
+    page_stats_by_file: Mapping[str, Mapping[int, dict[str, Any]]],
+) -> dict[str, Any]:
+    """Runner 已回收时，按最新页级统计刷新 ``issues`` 与 ``file_results`` 供 ``apply_review_rewrite`` 入库。"""
+    if not existing_result:
+        return {}
+    from core.pdf_models import (
+        PDF_OUTPUT_STATE_COMPLETED,
+        PDF_OUTPUT_STATE_NEEDS_REVIEW,
+    )
+    from core.pdf_review_positions import page_position as bookmark_page_position
+
+    files_by_key = {
+        str(entry.get("key") or ""): entry
+        for entry in (ledger.get("files") or [])
+        if isinstance(entry, Mapping)
+    }
+    affected_slots: dict[tuple[str, str], tuple[Mapping[str, Any], int, dict[str, Any]]] = {}
+    for fkey, stats_map in page_stats_by_file.items():
+        lfile = files_by_key.get(fkey)
+        if lfile is None:
+            continue
+        fname = str(lfile.get("name") or "")
+        for pnum, stats in stats_map.items():
+            loc = "图片文件" if stats.get("is_screenshot") else f"第 {pnum} 页"
+            affected_slots[(fname, loc)] = (lfile, pnum, stats)
+
+    patch: dict[str, Any] = {}
+    if isinstance(existing_result.get("issues"), list):
+        kept_issues: list[dict[str, Any]] = []
+        for item in existing_result["issues"]:
+            if not isinstance(item, Mapping):
+                continue
+            slot = (str(item.get("file") or ""), str(item.get("location_label") or ""))
+            if slot in affected_slots and str(item.get("status") or "") == "原位替换":
+                continue
+            kept_issues.append(dict(item))
+
+        for (fname, loc), (lfile, pnum, stats) in sorted(
+            affected_slots.items(), key=lambda kv: (kv[0][0], kv[1][1])
+        ):
+            source_path = str(lfile.get("path") or "")
+            is_screenshot = bool(stats.get("is_screenshot"))
+            position = None if is_screenshot else bookmark_page_position(source_path, pnum)
+            untranslated = int(stats.get("inplace_untranslated") or 0)
+            overflow = int(stats.get("inplace_overflow") or 0)
+            if untranslated > 0:
+                issue: dict[str, Any] = {
+                    "file": fname,
+                    "location_label": loc,
+                    "severity": "needs_review",
+                    "problem": f"{untranslated} 处未获得译文，已保留原文，需复核",
+                    "status": "原位替换",
+                    "source_image_path": source_path,
+                    "translated_image_path": "",
+                }
+                if position:
+                    issue["position"] = position
+                kept_issues.append(issue)
+            if overflow > 0:
+                issue = {
+                    "file": fname,
+                    "location_label": loc,
+                    "severity": "needs_review",
+                    "problem": f"{overflow} 处空间不足，仍写入了译文，需复核",
+                    "status": "原位替换",
+                    "source_image_path": source_path,
+                    "translated_image_path": "",
+                }
+                if position:
+                    issue["position"] = position
+                kept_issues.append(issue)
+        patch["issues"] = kept_issues
+
+    if isinstance(existing_result.get("file_results"), list):
+        raw_issues = patch.get("issues") if "issues" in patch else existing_result.get("issues")
+        issues_by_file = {
+            str(item.get("file") or "")
+            for item in (raw_issues or ())
+            if isinstance(item, Mapping)
+        }
+        lfiles_by_name = {
+            str(entry.get("name") or ""): entry
+            for entry in (ledger.get("files") or [])
+            if isinstance(entry, Mapping)
+        }
+        updated_results: list[dict[str, Any]] = []
+        for entry in existing_result["file_results"]:
+            if not isinstance(entry, Mapping):
+                continue
+            item = dict(entry)
+            fname = str(item.get("name") or "")
+            lfile = lfiles_by_name.get(fname)
+            if lfile is not None:
+                out_path = str(lfile.get("output_path") or "")
+                comp_path = str(lfile.get("compressed_output_path") or "")
+                if out_path:
+                    item["high_quality_pdf_size_bytes"] = _safe_file_size(out_path)
+                if comp_path:
+                    item["compressed_pdf_size_bytes"] = _safe_file_size(comp_path)
+                if item.get("status") in {PDF_OUTPUT_STATE_COMPLETED, PDF_OUTPUT_STATE_NEEDS_REVIEW}:
+                    item["status"] = (
+                        PDF_OUTPUT_STATE_NEEDS_REVIEW
+                        if fname in issues_by_file
+                        else PDF_OUTPUT_STATE_COMPLETED
+                    )
+            updated_results.append(item)
+        patch["file_results"] = updated_results
+
+    return patch
+
+
+# ── 主入口 ───────────────────────────────────────────────────────────
+
+
+def rewrite(
+    task_id: str,
+    *,
+    task_manager: Any | None = None,
+    stop_requested: Callable[[], bool] | None = None,
+    acquire_lock: bool = True,
+) -> PdfRewriteOutcome:
+    """按「已写回过的 + 这次的」修改执行 PDF 原位替换 / 截图原位无模型局部写回。
+
+    参数：
+    - ``task_manager``：可选 ``TranslationTaskManager``。提供时自动与 ``task.rerun_active``
+      互斥、原地同步驻留内存的 ``PdfImageTranslationRunner``，并调用 ``apply_review_rewrite``
+      刷新任务详情与 ``task_history.json``；
+    - ``acquire_lock``：默认为 True（由本函数获取/释放 ``task.rerun_active``）；若调用方
+      已在外部占锁（例如 HTTP 入口先占锁再派后台线程），传 False 避免自锁。
+    """
+    lock_cm: Any = nullcontext(None)
+    if task_manager is not None:
+        if acquire_lock and callable(getattr(task_manager, "pdf_review_rewrite_lock", None)):
+            lock_cm = task_manager.pdf_review_rewrite_lock(task_id)
+        elif callable(getattr(task_manager, "live_pdf_runner", None)):
+            lock_cm = nullcontext(task_manager.live_pdf_runner(task_id))
+
+    try:
+        with lock_cm as live_runner:
+            return _rewrite_locked(
+                task_id,
+                task_manager=task_manager,
+                live_runner=live_runner,
+                stop_requested=stop_requested,
+            )
+    except RewriteError:
+        raise
+    except Exception as exc:
+        # TranslationTaskManager.acquire_pdf_review_rewrite 在锁冲突时抛出 TaskConflictError
+        if exc.__class__.__name__ == "TaskConflictError":
+            raise RewriteError(str(exc)) from exc
+        raise
+
+
+def _rewrite_locked(
+    task_id: str,
+    *,
+    task_manager: Any | None,
+    live_runner: Any | None,
+    stop_requested: Callable[[], bool] | None,
+) -> PdfRewriteOutcome:
+    ledger = store.load_ledger(task_id)
+    replay = load_pdf_replay(task_id)
+    if (
+        ledger is None
+        or ledger.get("flow") != PDF_FLOW
+        or not ledger.get("rewritable")
+        or replay is None
+    ):
+        raise RewriteError("这次任务没有留下可以写回的 PDF 译文记录，请重新翻译后再改。")
+
+    pending_edits = store.load_edits(task_id)
+    if not any(pending_edits.values()):
+        raise RewriteError("还没有改过译文。")
+
+    plans = _plan_pdf_edits(ledger, pending_edits)
+    if not any(plan.pending for plan in plans):
+        raise RewriteError("还没有改过译文。")
+
+    _validate_dirty_files(task_id, plans, replay)
+    _check_stop(stop_requested)
+
+    replay_files = replay.get("files") or {}
+    rendered_by_file: dict[str, dict[int, RenderedPage]] = {}
+    updated_pages: dict[str, list[int]] = {}
+    overflow_count = 0
+    skipped_count = 0
+    warnings: list[dict[str, Any]] = []
+    written_names: list[str] = []
+
+    with tempfile.TemporaryDirectory(prefix="xl-pdf-review-rewrite-") as tmp_root_str:
+        tmp_root = Path(tmp_root_str)
+        staged_commits: list[_StagedCommit] = []
+
+        for plan in plans:
+            if not plan.dirty_pages:
+                continue
+            _check_stop(stop_requested)
+            fkey = plan.file_key
+            rfile = replay_files[fkey]
+            replay_pages = rfile.get("pages") or {}
+
+            # 按路由分组渲染（为 PR 4 同次事务混合 inplace + babeldoc 预留清晰边界）
+            pages_by_route: dict[str, list[int]] = {}
+            for pnum in plan.dirty_pages:
+                route = str(replay_pages[str(pnum)]["route"])
+                pages_by_route.setdefault(route, []).append(pnum)
+
+            file_work = tmp_root / f"file_{fkey}"
+            file_work.mkdir(parents=True, exist_ok=True)
+            file_rendered: dict[int, RenderedPage] = {}
+
+            for route, route_pages in pages_by_route.items():
+                renderer = _PAGE_RENDERERS[route]
+                ctx = PageRenderContext(
+                    task_id=task_id,
+                    file_key=fkey,
+                    ledger_file=plan.ledger_file,
+                    replay=replay,
+                    replay_file=rfile,
+                    dirty_pages=sorted(route_pages),
+                    effective_edits=plan.effective_applied,
+                    pending_edits=plan.pending,
+                    rows_by_key=plan.rows_by_key,
+                    work_dir=file_work,
+                    stop_requested=stop_requested,
+                )
+                rendered_chunk = renderer(ctx)
+                file_rendered.update(rendered_chunk)
+
+            rendered_by_file[fkey] = file_rendered
+            updated_pages[fkey] = sorted(file_rendered)
+
+            for rp in file_rendered.values():
+                overflow_count += rp.overflow_count
+                skipped_count += rp.skipped_count
+                warnings.extend(rp.warnings)
+
+            source_type = str(rfile.get("source_type") or "pdf")
+            source_path = Path(str(rfile.get("source_path") or plan.ledger_file.get("path") or ""))
+            output_path = Path(str(rfile.get("output_path") or plan.ledger_file.get("output_path") or ""))
+
+            if source_type == ROUTE_SCREENSHOT:
+                shot_page = next(iter(file_rendered.values()))
+                if shot_page.rendered_png is None or not shot_page.rendered_png.is_file():
+                    raise RewriteError(f"「{output_path.name}」未能重新渲染输出图片，原文件未改动。")
+                staged_commits.append(
+                    _StagedCommit(
+                        file_key=fkey,
+                        output_path=output_path,
+                        staged_primary=shot_page.rendered_png,
+                        compressed_path=None,
+                        staged_compressed=None,
+                        source_path=source_path,
+                        rendered_pages=file_rendered,
+                    )
+                )
+            else:
+                replacements: dict[int, Path] = {}
+                for rp in file_rendered.values():
+                    if rp.rendered_pdf is None or not rp.rendered_pdf.is_file():
+                        raise RewriteError(f"第 {rp.page_number} 页未能生成重渲染 PDF，原文件未改动。")
+                    replacements[rp.output_page_index] = rp.rendered_pdf
+
+                expected_pages = int(rfile.get("output_page_count") or 0)
+                staged_hd = file_work / "staged_hd.pdf"
+                _assemble_partial_pdf(
+                    output_path,
+                    replacements,
+                    expected_page_count=expected_pages,
+                    staged_pdf=staged_hd,
+                )
+
+                comp_text = str(
+                    rfile.get("compressed_output_path")
+                    or plan.ledger_file.get("compressed_output_path")
+                    or ""
+                )
+                comp_path = Path(comp_text) if comp_text else None
+                staged_comp: Path | None = None
+                if comp_path is not None and comp_path.is_file():
+                    staged_comp = file_work / "staged_compressed.pdf"
+                    _assemble_partial_pdf(
+                        comp_path,
+                        replacements,
+                        expected_page_count=expected_pages,
+                        staged_pdf=staged_comp,
+                    )
+                else:
+                    comp_path = None
+
+                staged_commits.append(
+                    _StagedCommit(
+                        file_key=fkey,
+                        output_path=output_path,
+                        staged_primary=staged_hd,
+                        compressed_path=comp_path,
+                        staged_compressed=staged_comp,
+                        source_path=source_path,
+                        rendered_pages=file_rendered,
+                    )
+                )
+
+        _check_stop(stop_requested)
+        if staged_commits:
+            written_names = _commit_staged_outputs(task_id, staged_commits, replay)
+
+        # ── 更新台账、记忆库、历史与 Runner（必须在临时目录清理前，因需同步单页 PDF 副本）──
+        final_applied_by_file: dict[str, dict[str, str]] = {}
+        changed: list[dict[str, Any]] = []
+        page_stats_by_file: dict[str, dict[int, dict[str, Any]]] = {}
+
+        for plan in plans:
+            fkey = plan.file_key
+            file_rendered = rendered_by_file.get(fkey) or {}
+            rfile = replay_files.get(fkey) or {}
+            replay_pages = rfile.get("pages") or {}
+            row_updates_all: dict[str, dict[str, Any]] = {}
+            for rp in file_rendered.values():
+                row_updates_all.update(rp.row_updates)
+
+            final_applied = dict(plan.effective_applied)
+            for row_key, upd in row_updates_all.items():
+                if upd.get("failed_write"):
+                    # 写回器跳过（no_fit / 缺字等）：绝不静默标成已更新，退回先前已应用态
+                    if row_key in plan.prev_applied:
+                        final_applied[row_key] = plan.prev_applied[row_key]
+                    else:
+                        final_applied.pop(row_key, None)
+            final_applied_by_file[fkey] = final_applied
+
+            for row in plan.ledger_file.get("rows") or []:
+                row_key = str(row.get("key") or "")
+                upd = row_updates_all.get(row_key)
+                if upd is not None:
+                    if "kept" in upd:
+                        row["kept"] = bool(upd["kept"])
+                    if not upd.get("preserve_flagged"):
+                        if "review" in upd:
+                            row["review"] = bool(upd["review"])
+                        if "reason" in upd:
+                            row["reason"] = str(upd["reason"] or "")
+                        if "issue" in upd:
+                            row["issue"] = upd["issue"]
+
+                if row_key in final_applied:
+                    row["applied"] = final_applied[row_key]
+                else:
+                    row.pop("applied", None)
+
+                if row_key in plan.pending and not (upd and upd.get("failed_write")):
+                    page_num = int(row.get("page") or 1)
+                    page_meta = replay_pages.get(str(page_num)) or {}
+                    changed.append(
+                        {
+                            "file": plan.ledger_file.get("name"),
+                            "path": str(plan.ledger_file.get("path") or ""),
+                            "source": row.get("source"),
+                            "model": row.get("translation"),
+                            "edited": plan.pending[row_key],
+                            "reason": row.get("reason"),
+                            "source_lang": str(
+                                page_meta.get("source_lang") or replay.get("source_lang") or "auto"
+                            ),
+                        }
+                    )
+
+            stats_for_file: dict[int, dict[str, Any]] = {}
+            for pnum, rp in file_rendered.items():
+                stats_for_file[pnum] = rp.page_stats
+            for pnum in plan.confirmed_only_pages:
+                stats_for_file[pnum] = _compute_confirmed_only_page_stats(
+                    plan.ledger_file, pnum, final_applied
+                )
+            if stats_for_file:
+                page_stats_by_file[fkey] = stats_for_file
+
+        manual_count = sum(
+            1
+            for entry in ledger.get("files") or []
+            for row in entry.get("rows") or []
+            if row.get("applied") is not None and row.get("applied") != CONFIRMED
+        )
+        ledger.setdefault("rewrites", []).append(
+            {
+                "time": time.time(),
+                "count": len(changed),
+                "files": written_names,
+                "updated_pages": updated_pages,
+                "overflow_count": overflow_count,
+                "skipped_count": skipped_count,
+            }
+        )
+        store.update_ledger(task_id, ledger)
+        store.save_edits(task_id, {})
+
+        # 记忆库与修改历史
+        target_lang = str(ledger.get("target_lang") or replay.get("target_lang") or "")
+        max_len = review_memory.current_max_len()
+        remembered = 0
+        by_source_lang: dict[str, list[tuple[str, str, str]]] = {}
+        for item in changed:
+            slang = str(item.get("source_lang") or replay.get("source_lang") or "auto")
+            by_source_lang.setdefault(slang, []).append(
+                (str(item["source"] or ""), str(item["edited"] or ""), str(item["path"] or ""))
+            )
+        for slang, pairs in by_source_lang.items():
+            remembered += review_memory.remember(
+                pairs,
+                source_lang=slang,
+                target_lang=target_lang,
+                max_len=max_len,
+            )
+        review_history.append(
+            [{k: v for k, v in item.items() if k not in {"path", "source_lang"}} for item in changed],
+            surface="pdf",
+            target_lang=target_lang,
+        )
+
+        # 生成任务日志行
+        stamp = time.strftime("%H:%M")
+        edited_count = sum(1 for item in changed if item["edited"] != CONFIRMED)
+        confirmed_count = len(changed) - edited_count
+        head_parts: list[str] = []
+        if edited_count:
+            head_parts.append(f"手动修改 {edited_count} 条")
+        if confirmed_count:
+            head_parts.append(f"确认没问题 {confirmed_count} 条")
+        head = "、".join(head_parts) or "复核译文更新"
+        if written_names:
+            first_line = f"{head}（{stamp}），已写回：{'、'.join(written_names)}"
+        else:
+            first_line = f"{head}（{stamp}），已更新复核状态（输出文件未改动）"
+        log_lines = [first_line]
+        for item in changed[:50]:
+            if item["edited"] == CONFIRMED:
+                after = "没问题（复核误报）"
+            elif item["edited"] == KEEP_SOURCE:
+                after = "保留原文"
+            else:
+                after = _clip(str(item["edited"] or ""), 40)
+            log_lines.append(f"· {_clip(str(item['source'] or ''), 40)} → {after}")
+        if len(changed) > 50:
+            log_lines.append(f"· 另有 {len(changed) - 50} 条")
+        if remembered:
+            log_lines.append(
+                f"已存进记忆库 {remembered} 条（短的始终采用，长句只在整句相同时复用）"
+            )
+        if overflow_count or skipped_count:
+            warn_parts: list[str] = []
+            if overflow_count:
+                warn_parts.append(f"{overflow_count} 处空间偏紧仍写入译文")
+            if skipped_count:
+                warn_parts.append(f"{skipped_count} 处未能写入而保留原文")
+            log_lines.append("提示：" + "，".join(warn_parts) + "，建议打开输出文件检查。")
+
+        # 同步内存 Runner 或离线 manifest / task_history
+        confirmed_sources = {
+            str(row.get("source") or "")
+            for entry in ledger.get("files") or []
+            for row in entry.get("rows") or []
+            if row.get("applied") is not None
+        }
+        result_patch: dict[str, Any] = {}
+        if live_runner is not None:
+            result_patch = _sync_live_runner(
+                live_runner,
+                page_stats_by_file=page_stats_by_file,
+                rendered_by_file=rendered_by_file,
+            )
+        else:
+            _sync_detached_manifest(
+                replay,
+                page_stats_by_file=page_stats_by_file,
+                rendered_by_file=rendered_by_file,
+            )
+            if task_manager is not None and callable(getattr(task_manager, "task_result_snapshot", None)):
+                existing_result = task_manager.task_result_snapshot(task_id)
+                result_patch = _build_detached_result_patch(
+                    existing_result,
+                    ledger,
+                    page_stats_by_file=page_stats_by_file,
+                )
+
+        if result_patch:
+            result_patch = drop_confirmed(result_patch, confirmed_sources)
+
+        if task_manager is not None and callable(getattr(task_manager, "apply_review_rewrite", None)):
+            task_manager.apply_review_rewrite(
+                task_id,
+                result_patch,
+                log_lines,
+                manual_count=manual_count,
+            )
+
+    return PdfRewriteOutcome(
+        written=written_names,
+        result=result_patch,
+        applied=final_applied_by_file,
+        updated_pages=updated_pages,
+        overflow_count=overflow_count,
+        skipped_count=skipped_count,
+        warnings=warnings,
+        changed_count=len(changed),
+        edited_count=edited_count,
+        confirmed_count=confirmed_count,
+        manual_count=manual_count,
+        remembered=remembered,
+        log_lines=log_lines,
+    )
