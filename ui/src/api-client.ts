@@ -410,7 +410,23 @@ export type CadReviewRewriteResult = {
   layout_unresolved?: number;
 };
 
-/** 任务详情「复核译文」（api/review_edit_service.py）。Word、Excel、扩展格式、CAD 共用一套。 */
+/** 任务详情「复核译文」（api/review_edit_service.py）。Word、Excel、扩展格式、CAD、PDF 共用一套。 */
+export type ReviewEditPdfScope = {
+  total_pages: number;
+  editable_pages: number;
+  image_pages: number;
+  other_uneditable_pages: number;
+  supported_routes: string[];
+};
+
+export type ReviewEditWarning = {
+  file?: string;
+  page?: number;
+  row_id?: string;
+  reason?: string;
+  message?: string;
+};
+
 export type ReviewEditRow = {
   key: string;
   source: string;
@@ -431,8 +447,16 @@ export type ReviewEditRow = {
   reason: string;
   count?: number | null;
   issue?: Record<string, unknown> | null;
-  /** 内部位置（正文段落 12、Sheet1!B3）；没有时为空。 */
+  /** 内部位置（正文段落 12、Sheet1!B3、第 3 页）；没有时为空。 */
   location?: string;
+  /** PDF 页码（1-based）；非 PDF 格式缺省。 */
+  page?: number;
+  /** PDF 原位替换行 ID（如 R0012）。 */
+  row_id?: string;
+  /** PDF 页面路由（inplace / screenshot 等）。 */
+  route?: string;
+  /** 是否可原位改写；缺省按 true 处理，false 表示物理不可安全擦除重写。 */
+  writable?: boolean;
   before: string[];
   after: string[];
   order: number;
@@ -492,6 +516,9 @@ export type ReviewEditFile = {
   key: string;
   name?: string;
   output_name?: string;
+  page_count?: number;
+  editable_page_numbers?: number[];
+  image_page_numbers?: number[];
   rows: ReviewEditRow[];
 };
 
@@ -504,6 +531,11 @@ export type ReviewEditRewriteState = {
   files?: string[];
   /** CAD：逐张图纸的结果。 */
   results?: CadReviewRewriteResult[];
+  /** PDF：写回后改后空间偏紧 / 未能写入的统计与行级警告。 */
+  overflow_count?: number;
+  skipped_count?: number;
+  warnings?: ReviewEditWarning[];
+  updated_pages?: Record<string, number[]>;
   finished_at?: number;
 };
 
@@ -511,10 +543,14 @@ export type ReviewEditTotals = { rows: number; review: number; pending: number; 
 
 export type ReviewEditPage = {
   task_id: string;
-  kind: "generic" | "cad";
+  kind: "generic" | "cad" | "pdf";
   target_lang: string;
   rewritable: boolean;
   reason: string;
+  pdf_scope?: ReviewEditPdfScope;
+  overflow_count?: number;
+  skipped_count?: number;
+  warnings?: ReviewEditWarning[];
   files: ReviewEditFile[];
   totals: ReviewEditTotals;
   rewrite: ReviewEditRewriteState;
@@ -527,9 +563,14 @@ export type ReviewEditSummary =
   | { available: false; reason?: string }
   | {
       available: true;
-      kind: "generic" | "cad";
+      kind?: "generic" | "cad" | "pdf";
       rewritable: boolean;
       reason: string;
+      pdf_scope?: ReviewEditPdfScope;
+      overflow_count?: number;
+      skipped_count?: number;
+      warnings?: ReviewEditWarning[];
+      updated_pages?: Record<string, number[]>;
       totals: ReviewEditTotals;
       rewrite: ReviewEditRewriteState;
       max_len: number;

@@ -30,6 +30,15 @@ import {
 } from "./tasks-review-ask";
 import "./tasks-review-edit.css";
 import { NOT_LEAVING, leaveAndRemove } from "../motion";
+import {
+  formatPdfScopeNotice,
+  formatRewriteSuccessToast,
+  isRowWritable,
+  notifyReviewRewriteComplete,
+  parsePageNumberFromLocation,
+  shortPageTag,
+  unwritableRowReason,
+} from "../review-edit/pdf-helpers";
 
 /** 列表只放需复核的（maple 12-05：全部译文会很多，整体往下翻不现实还会卡）。
  *  待复核 = 还没处理的；已处理 = 改过、保留原文、点了「没问题」的。别的译文用搜索找。 */
@@ -48,6 +57,8 @@ export interface ReviewEditTarget {
   copyText: string;
   excerpt: string;
   location: string;
+  /** PDF 页码（1-based）；页级汇总行或工作区「改文字」入口传入。 */
+  page?: number;
 }
 
 export interface ReviewEditOptions {
@@ -172,37 +183,103 @@ function asking(row: ReviewEditRow): boolean {
   return row.ask?.state === "running";
 }
 
-/** 复核表里的一行对应哪条译文：先比内部位置，再比原文开头，最后比摘录的几截。 */
+/** 全应用同一时刻只保留一个复核弹窗，防止任务详情与 PDF 工作区双入口叠开。 */
+let activeReviewEditor: ReviewEditHandle | null = null;
+
+function fileMatchesTarget(file: ReviewEditFile, targetFile: string): boolean {
+  const wanted = targetFile.trim();
+  if (!wanted) return true;
+  const name = (file.name ?? "").trim();
+  const key = (file.key ?? "").trim();
+  const output = (file.output_name ?? "").trim();
+  if (name === wanted || key === wanted || output === wanted) return true;
+  const base = wanted.split(/[\\/]/).pop() ?? "";
+  return Boolean(base && name && base === name);
+}
+
+/** 多个候选命中同一位置（例如 PDF 同页有多条译文）时，优先选中第一条待复核项。 */
+function pickBestTarget(candidates: Item[]): Item | null {
+  if (!candidates.length) return null;
+  return (
+    candidates.find((item) => listed(item.row) && !handled(item.row)) ??
+    candidates.find((item) => item.row.review && !handled(item.row)) ??
+    candidates.find((item) => listed(item.row)) ??
+    candidates[0]
+  );
+}
+
+/** 复核表里的一行对应哪条译文：先比内部位置 / PDF 页码，再比原文开头，最后比摘录的几截。 */
 export function findTargetItem(items: Item[], target: ReviewEditTarget): Item | null {
-  const scoped = target.file ? items.filter((item) => (item.file.name || "") === target.file) : items;
+  const scoped = target.file ? items.filter((item) => fileMatchesTarget(item.file, target.file)) : items;
   const pool = scoped.length ? scoped : items;
   const location = target.location.trim();
+  const targetPage =
+    typeof target.page === "number" && Number.isFinite(target.page) && target.page > 0
+      ? Math.floor(target.page)
+      : parsePageNumberFromLocation(location);
   const issueLocation = (item: Item): string => {
     const issue = item.row.issue;
-    const value = issue && typeof issue === "object" ? (issue as Record<string, unknown>).location : "";
+    if (!issue || typeof issue !== "object") return "";
+    const obj = issue as Record<string, unknown>;
+    const value = obj.location ?? obj.location_label ?? "";
     return typeof value === "string" ? value.trim() : "";
   };
-  if (location) {
-    const hit = pool.find((item) => issueLocation(item) === location) ?? pool.find((item) => item.row.location === location);
-    if (hit) return hit;
-  }
   const head = target.copyText.replace(/…+$/u, "").trim();
-  if (head) {
-    const hit = pool.find((item) => item.row.source.startsWith(head)) ?? pool.find((item) => item.row.source.includes(head));
-    if (hit) return hit;
-  }
   const parts = target.excerpt
     .split(/…+|\.{3,}/u)
     .map((part) => part.trim())
     .filter((part) => part.length >= 2);
-  if (parts.length) {
-    const hit = pool.find((item) => parts.every((part) => item.row.source.includes(part)));
-    if (hit) return hit;
+  const matchByText = (candidates: Item[]): Item | null => {
+    if (head) {
+      const hit =
+        candidates.find((item) => item.row.source.startsWith(head)) ??
+        candidates.find((item) => item.row.source.includes(head));
+      if (hit) return hit;
+    }
+    if (parts.length) {
+      const hit = candidates.find((item) => parts.every((part) => item.row.source.includes(part)));
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  // PDF 页级汇总行或工作区「改文字」（无 copyText/excerpt，按页码定位）：选中该页第一条待复核译文。
+  if (!head && !parts.length && targetPage !== null) {
+    const byPage = pool.filter((item) => item.row.page === targetPage);
+    if (byPage.length) return pickBestTarget(byPage);
+  }
+
+  if (location) {
+    const byIssueLoc = pool.filter((item) => issueLocation(item) === location);
+    if (byIssueLoc.length === 1) return byIssueLoc[0];
+    if (byIssueLoc.length > 1) return matchByText(byIssueLoc) ?? pickBestTarget(byIssueLoc);
+
+    const byRowLoc = pool.filter((item) => (item.row.location ?? "").trim() === location);
+    if (byRowLoc.length === 1) return byRowLoc[0];
+    if (byRowLoc.length > 1) return matchByText(byRowLoc) ?? pickBestTarget(byRowLoc);
+  }
+
+  // 有页码且带文本线索时，优先在该页内按文本匹配，再回退整份 pool。
+  if (targetPage !== null) {
+    const byPage = pool.filter((item) => item.row.page === targetPage);
+    if (byPage.length) {
+      const textHit = matchByText(byPage);
+      if (textHit) return textHit;
+    }
+  }
+
+  const textHit = matchByText(pool);
+  if (textHit) return textHit;
+
+  if (targetPage !== null) {
+    const byPage = pool.filter((item) => item.row.page === targetPage);
+    if (byPage.length) return pickBestTarget(byPage);
   }
   return null;
 }
 
 export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
+  activeReviewEditor?.close();
   const { taskId } = options;
   let page: ReviewEditPage | null = null;
   let items: Item[] = [];
@@ -253,6 +330,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   tools.append(exportBtn, importBtn, undoAllBtn, rewriteBtn, back);
   head.append(titleWrap, counts, tools);
 
+  const scopeNotice = el("div", { className: "rve-notice info" });
+  scopeNotice.hidden = true;
   const notice = el("div", { className: "rve-notice" });
   notice.hidden = true;
 
@@ -301,7 +380,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
 
   const body = el("div", { className: "rve-body" });
   body.append(listPane, editPane);
-  root.append(head, notice, body);
+  root.append(head, scopeNotice, notice, body);
   // 像 Claude 桌面版点开一个对话那样：页面上叠一个小一圈的窗口，后面压暗，Esc 或点窗口外面收起。
   const backdrop = el("div", { className: "rve-backdrop" });
   backdrop.addEventListener("mousedown", (event) => {
@@ -364,6 +443,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       if (hit) {
         selected = hit.id;
         if (handled(hit.row)) filter = "done";
+        else if (listed(hit.row)) filter = "todo";
       }
       targetPending = null;
     } else if (firstLoad && !items.some((item) => inFilter(item, "todo"))) {
@@ -431,6 +511,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     if (!awaitingRewrite || !state) return;
     awaitingRewrite = false;
     options.onChange();
+    notifyReviewRewriteComplete(taskId);
     if (state.results) {
       const failed = state.results.filter((result) => !result.ok);
       if (failed.length) showToast({ message: tx(failed[0].message) || t("更新译文失败，译文文件没有改动。"), error: true });
@@ -438,7 +519,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       return;
     }
     if (state.ok) {
-      showToast({ message: t("已把 {0} 条修改更新到译文文件，日志里记下了改了哪些。", state.count ?? 0) });
+      showToast({ message: formatRewriteSuccessToast(state, page) });
     } else if (state.message) {
       showToast({ message: tx(state.message), error: true });
     }
@@ -488,6 +569,12 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
           : "";
     exportBtn.disabled = !page;
     importBtn.disabled = busy || rewriting || !page;
+    const scopeMessage = page?.kind === "pdf" ? formatPdfScopeNotice(page.pdf_scope) : "";
+    scopeNotice.hidden = !scopeMessage;
+    scopeNotice.replaceChildren();
+    if (scopeMessage) {
+      scopeNotice.append(icon("pdf", { size: "sm" }), el("span", { text: scopeMessage }));
+    }
     if (rewriting) {
       const state = page?.rewrite;
       const progress = state && "done" in state && typeof (state as { done?: number }).done === "number"
@@ -552,6 +639,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       const on = item.id === selected;
       button.classList.toggle("on", on);
       button.setAttribute("aria-selected", String(on));
+      const pageTag = shortPageTag(item.row, page.kind);
+      if (pageTag) button.append(el("span", { className: "rve-page-tag", text: pageTag }));
       const chip = chipFor(item.row);
       if (chip) button.append(chip);
       const textEl = el("span", { className: "rve-item-text" });
@@ -602,12 +691,21 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     }
     const { row, file } = item;
     const locked = busy || Boolean(page?.rewrite?.active);
+    const writable = isRowWritable(row);
+    const unwritableReason = unwritableRowReason(row);
     const ask = row.ask ?? null;
     const running = ask?.state === "running";
     const ready = ask?.state === "ready";
 
-    // 位置：#508 的写法，第二行灰字章节；CAD 和读不出位置的写文件名。
-    const where = options.describe(row, file);
+    // 位置：#508 的写法，第二行灰字章节；PDF 兜底「第 N 页」；CAD 和读不出位置的写文件名。
+    const where =
+      options.describe(row, file) ??
+      (page?.kind === "pdf" &&
+      row.route !== "screenshot" &&
+      typeof row.page === "number" &&
+      row.page > 0
+        ? { main: t("第 {0} 页", row.page), sub: "" }
+        : null);
     const pos = el("div", { className: "rve-pos" });
     pos.append(el("b", { text: where?.main || file.name || t("译文") }));
     if (where?.sub) {
@@ -630,15 +728,19 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     scroll.append(field(t("模型译文"), modelText, noTranslation ? "model muted" : "model"));
 
     const input = document.createElement("textarea");
-    input.className = running ? "rve-input locked" : "rve-input";
+    input.className = running || !writable ? "rve-input locked" : "rve-input";
     input.value = ready ? ask.translation ?? "" : row.kept ? row.source : row.current;
-    input.disabled = locked || running;
+    input.disabled = locked || running || !writable;
     input.setAttribute("aria-label", t("改成"));
     input.addEventListener("input", () => {
+      if (!writable) return;
       dirtyValue = input.value;
       autosize(input);
     });
     const inputField = field(t("改成"), input, "input");
+    if (!writable) {
+      inputField.append(el("div", { className: "rve-hint rve-unwritable", text: unwritableReason }));
+    }
     if (ready && ask) {
       // 回来以后：标签旁「按你的要求重译」、右上「退回重译前」，下面删增标注和模型说明（不自动确定）。
       const result = renderAskResult(ask, row.model, () => void revertAsk(item));
@@ -653,14 +755,16 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       inputField.append(el("div", { className: "rve-hint", text: t("这句在文中出现 {0} 处，改了一起生效。", row.count ?? 0) }));
     }
     scroll.append(inputField);
-    // 「让模型改这句」：「改成」下面单独一栏（maple 12-06）。只能查看的任务禁用并写原因。
+    // 「让模型改这句」：「改成」下面单独一栏（maple 12-06）。不可原位改写或只能查看的任务禁用并写原因。
     const bar = renderAskBar({
       ask,
-      disabledReason: page && !page.rewritable
-        ? tx(page.reason)
-        : page?.rewrite?.active
-          ? t("正在更新译文，等它完成后再让模型改。")
-          : "",
+      disabledReason: !writable
+        ? unwritableReason
+        : page && !page.rewritable
+          ? tx(page.reason)
+          : page?.rewrite?.active
+            ? t("正在更新译文，等它完成后再让模型改。")
+            : "",
       draft: askDrafts.get(item.id) ?? "",
       onDraft: (value) => askDrafts.set(item.id, value),
       onSend: (request) => void sendAsk(item, request),
@@ -704,7 +808,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
           onClick: () => void confirmAndNext(),
         });
     next.append(el("kbd", { text: shortcutLabel("↵") }));
-    keep.disabled = keep.disabled || running;
+    keep.disabled = keep.disabled || running || !writable;
+    if (!writable) keep.title = unwritableReason;
     // 「没问题」：这条复核是误报，译文不用改（maple 12-05）。CAD 图纸的对照表还没有这一项。
     // 排第二个（maple 12-05）：保留原文、没问题、撤销这条、确定下一条。
     actions.append(keep);
@@ -723,7 +828,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     editPane.append(actions);
     requestAnimationFrame(() => {
       autosize(input);
-      if (!locked && document.activeElement !== search) input.focus({ preventScroll: true });
+      if (!locked && writable && document.activeElement !== search) input.focus({ preventScroll: true });
     });
   }
 
@@ -741,6 +846,10 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   async function flushDirty(): Promise<void> {
     const item = current();
     if (dirtyValue === null || !item) return;
+    if (!isRowWritable(item.row)) {
+      dirtyValue = null;
+      return;
+    }
     const value = dirtyValue;
     dirtyValue = null;
     const baseline = item.row.kept ? item.row.source : item.row.current;
@@ -792,7 +901,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     const value = dirtyValue;
     dirtyValue = null;
     const baseline = item.row.kept ? item.row.source : item.row.current;
-    if (value === null || value.trim() === baseline.trim()) {
+    if (!isRowWritable(item.row) || value === null || value.trim() === baseline.trim()) {
       // 没改：这条确认无误，直接到下一条。
       const visible = visibleItems();
       const index = visible.findIndex((entry) => entry.id === item.id);
@@ -1055,8 +1164,11 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     }
   }
 
+  const handle: ReviewEditHandle = { close, taskId };
+
   function close(): void {
     if (closed) return;
+    if (activeReviewEditor === handle) activeReviewEditor = null;
     void flushDirty().finally(() => options.onChange());
     closed = true;
     if (pollTimer !== null) window.clearInterval(pollTimer);
@@ -1066,7 +1178,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     options.onClose();
   }
 
+  activeReviewEditor = handle;
   renderAll();
   void load();
-  return { close, taskId };
+  return handle;
 }

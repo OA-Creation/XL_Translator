@@ -42,6 +42,8 @@
 .rve-notice svg { color: var(--warn); flex: none; }
 .rve-notice.busy { background: var(--surface-2); border-color: var(--line); }
 .rve-notice.busy svg { color: var(--accent); }
+.rve-notice.info { background: var(--tint); border-color: var(--tint-line); }
+.rve-notice.info svg { color: var(--tint-ink); }
 .rve-notice.error svg { color: var(--danger); }
 
 .rve-body {
@@ -70,6 +72,20 @@
 .rve-item:hover { background: var(--surface-2); }
 .rve-item.on { background: var(--tint); box-shadow: inset 0 0 0 1px var(--tint-line); }
 .rve-item .chip { flex: none; margin-top: 1px; }
+.rve-page-tag {
+  flex: none;
+  margin-top: 1px;
+  font-size: 11px;
+  font-weight: var(--fw-600);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 1px 5px;
+  line-height: 1.45;
+  white-space: nowrap;
+}
 .rve-item-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
 .rve-item-text > span { display: block; max-width: 100%; }
 .rve-item-text .rve-dst { color: var(--ink-3); }
@@ -96,6 +112,7 @@
 .rve-input:focus { outline: none; box-shadow: 0 0 0 3px var(--tint); }
 .rve-input:disabled { border-color: var(--line); color: var(--ink-2); }
 .rve-hint { font-size: 12px; color: var(--ink-3); }
+.rve-hint.rve-unwritable { color: var(--warn); }
 .rve-field.reason .rve-text { color: var(--warn); }
 .rve-memory { font-size: 12px; color: var(--ink-3); background: var(--surface-2); border-radius: var(--r-sm); padding: 7px 10px; }
 .rve-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

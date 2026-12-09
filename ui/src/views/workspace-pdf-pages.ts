@@ -11,13 +11,28 @@
 // 引用：这些名字只在函数体里、运行时才被访问，模块求值阶段不碰，ES 模块下是安全的。
 // 不要在本文件的顶层直接读取 workspace.ts 导出的值。
 
-import { ApiError, type PdfPage, type PdfPageFile, type PdfPagesSnapshot } from "../api-client";
+import {
+  ApiError,
+  type PdfPage,
+  type PdfPageFile,
+  type PdfPagesSnapshot,
+  type ReviewEditFile,
+  type ReviewEditRow,
+  type ReviewEditSummary,
+} from "../api-client";
 import { createButton, createChip, openModal, showToast, type ModalHandle } from "../components";
 import { t, tx } from "../i18n";
 import { icon } from "../icons";
 import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
 import { el, redactedText } from "./workspace-util";
 import { FIT_CLIP } from "../text-fit";
+import { openReviewEditor, type ReviewEditHandle } from "./tasks-review-edit";
+import { positionLines } from "./tasks-review-position";
+import {
+  isScreenshotInplacePage,
+  onReviewRewriteComplete,
+  shouldShowPdfPageEditButton,
+} from "../review-edit/pdf-helpers";
 
 // ---------------------------------------------------------------------------
 // PDF 页恢复 / 逐页审核 —— 真正的逐页交互面板（GET /pdf-pages 拉取式快照 + 三个操作端点）。
@@ -254,6 +269,86 @@ export function stopPdfRerunTicker(surface: Surface): void {
     rerunTickers.delete(surface);
   }
   rerunTickerFailures.delete(surface);
+  if (surface === "pdf") {
+    pdfWorkspaceReviewEditor?.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PDF 工作区「改文字」快捷入口：复用任务中心的双栏复核弹窗，严格只对需要复核的
+// 可编辑文字页显示；写回后自动刷新逐页快照与任务终态。
+// ---------------------------------------------------------------------------
+
+const pdfReviewEditSummaries = new Map<string, ReviewEditSummary>();
+const pdfReviewEditSummaryLoading = new Set<string>();
+let pdfWorkspaceReviewEditor: ReviewEditHandle | null = null;
+
+onReviewRewriteComplete((taskId) => {
+  pdfReviewEditSummaries.delete(taskId);
+  const local = stateOf("pdf").task;
+  if (local?.task.task_id === taskId) {
+    void fetchPdfPagesSnapshot("pdf", taskId, { silent: true });
+    void refreshTerminalTask("pdf", taskId);
+  }
+});
+
+function ensurePdfReviewEditSummary(surface: Surface, taskId: string): ReviewEditSummary | null {
+  const cached = pdfReviewEditSummaries.get(taskId);
+  if (cached) return cached;
+  if (pdfReviewEditSummaryLoading.has(taskId)) return null;
+  pdfReviewEditSummaryLoading.add(taskId);
+  void (async () => {
+    try {
+      const c = await getClient();
+      pdfReviewEditSummaries.set(taskId, await c.getReviewEditSummary(taskId));
+    } catch (error) {
+      console.debug("[pdf-workspace] review-edit summary unavailable", error);
+      pdfReviewEditSummaries.set(taskId, { available: false });
+    } finally {
+      pdfReviewEditSummaryLoading.delete(taskId);
+    }
+    if (stateOf(surface).task?.task.task_id === taskId) rerender(surface);
+  })();
+  return null;
+}
+
+function describePdfReviewRow(row: ReviewEditRow, _file: ReviewEditFile): { main: string; sub: string } | null {
+  const fallbackMain = row.location
+    ? tx(row.location)
+    : row.route !== "screenshot" && typeof row.page === "number" && row.page > 0
+      ? t("第 {0} 页", row.page)
+      : "";
+  const issue = row.issue && typeof row.issue === "object" ? row.issue : null;
+  const lines = issue ? positionLines(issue.position, fallbackMain) : null;
+  if (lines) return { main: lines.main, sub: lines.sub && !lines.main.includes(lines.sub) ? lines.sub : "" };
+  return fallbackMain ? { main: fallbackMain, sub: "" } : null;
+}
+
+function openPdfWorkspaceReviewEdit(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage): void {
+  pdfWorkspaceReviewEditor?.close();
+  const isShot = isScreenshotInplacePage(file, page);
+  const fallbackTaskName = t("任务 {0}", taskId.slice(0, 8));
+  const titleText = `${surfaceLabel(surface)} · ${file.name || fallbackTaskName}`;
+  pdfWorkspaceReviewEditor = openReviewEditor({
+    client: getClient,
+    taskId,
+    title: titleText,
+    target: {
+      file: file.name || file.relative_path,
+      copyText: "",
+      excerpt: "",
+      location: isShot ? "图片文件" : `第 ${page.page_number} 页`, // i18n-ignore 供 findTargetItem 匹配后端原文位置
+      page: page.page_number,
+    },
+    describe: describePdfReviewRow,
+    onChange: () => {
+      pdfReviewEditSummaries.delete(taskId);
+      void fetchPdfPagesSnapshot(surface, taskId, { silent: true });
+    },
+    onClose: () => {
+      pdfWorkspaceReviewEditor = null;
+    },
+  });
 }
 
 export function buildPdfRecoveryCard(surface: Surface, local: LocalTask): HTMLElement | null {
@@ -659,6 +754,15 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
   const snapshot = local.pdfPagesSnapshot;
   if (!snapshot || !snapshot.files.length) return null;
   const taskId = local.task.task_id;
+  if (pdfWorkspaceReviewEditor && pdfWorkspaceReviewEditor.taskId !== taskId) {
+    pdfWorkspaceReviewEditor.close();
+  }
+  const hasEditCandidate =
+    snapshot.terminal &&
+    snapshot.files.some((file) =>
+      file.pages.some((page) => shouldShowPdfPageEditButton({ terminal: snapshot.terminal, file, page })),
+    );
+  const reviewSummary = hasEditCandidate ? ensurePdfReviewEditSummary(surface, taskId) : null;
   const multiFile = snapshot.files.length > 1;
   const ui = reviewUiState(taskId);
   const batch = pdfBatchRerunState[surface];
@@ -774,7 +878,7 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
 
     const open = multiFile ? ui.collapse.get(fileKey) ?? anyProblem : true;
     for (const page of file.pages) {
-      const row = buildReviewRow(surface, taskId, snapshot, file, page, batchRerunActive, taskStopped);
+      const row = buildReviewRow(surface, taskId, snapshot, file, page, batchRerunActive, taskStopped, reviewSummary);
       if (!pageIsProblem(page, taskStopped)) row.classList.add("row-ok");
       if (multiFile && !open) row.classList.add("hid");
       table.append(row);
@@ -1085,7 +1189,16 @@ function reviewNote(page: PdfPage, taskStopped: boolean, reviewEnabled = true): 
   return "";
 }
 
-function buildReviewRow(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, file: PdfPageFile, page: PdfPage, batchRerunActive: boolean, taskStopped: boolean): HTMLTableRowElement {
+function buildReviewRow(
+  surface: Surface,
+  taskId: string,
+  snapshot: PdfPagesSnapshot,
+  file: PdfPageFile,
+  page: PdfPage,
+  batchRerunActive: boolean,
+  taskStopped: boolean,
+  reviewSummary: ReviewEditSummary | null,
+): HTMLTableRowElement {
   const row = el("tr");
   const pendingRerun = pendingRerunFor(surface, taskId);
   const rerunning = isPageRerunning(snapshot, file, page, pendingRerun);
@@ -1126,6 +1239,30 @@ function buildReviewRow(surface: Surface, taskId: string, snapshot: PdfPagesSnap
       ? t("这一页{0}；没有页图。", tx(page.kept_by_setting))
       : t("该页因幅面被跳过，未生成页图；如需翻译，请关闭「跳过 A3 及更大的页面」或把「翻译方式」改为「按页自动选择」后重新翻译。");
 
+  const showEditText =
+    Boolean(reviewSummary?.available) &&
+    shouldShowPdfPageEditButton({ terminal: snapshot.terminal, file, page, reviewSummary });
+  const isShotInplace = isScreenshotInplacePage(file, page);
+  const rerunBusy = snapshot.rerun.active || pendingRerun !== undefined;
+
+  // 原位替换（非截图）且需要复核的文字页：没有独立页图对比，直接放「改文字」快捷按钮。
+  // 已通过无需复核的文字页绝不显示「改文字」按钮。
+  if (snapshot.terminal && showEditText && !isShotInplace) {
+    const editDisabled = rerunBusy || batchRerunActive;
+    const editBtn = createButton({
+      label: t("改文字"),
+      size: "mini",
+      disabled: editDisabled,
+      title: editDisabled
+        ? t("有页面正在重新生成，请待完成后再修改文字。")
+        : t("修改该页需要复核的译文，不重新调用模型"),
+      onClick: () => openPdfWorkspaceReviewEdit(surface, taskId, file, page),
+    });
+    actionsCell.append(editBtn);
+    row.append(actionsCell);
+    return row;
+  }
+
   actionsCell.append(
     buildActionLink(
       t("查看对比"),
@@ -1145,7 +1282,6 @@ function buildReviewRow(surface: Surface, taskId: string, snapshot: PdfPagesSnap
     const rerunnable = !oversizeSkipped && !fileDead && !notFinished && page.status !== "rendered" && page.status !== "placeholder_pending";
     // rerun_actionable 在后端就已经带上了 not rerun.active，但那是快照说的话；本地
     // 这笔刚发出去的还没进快照，所以两个来源都要看。
-    const rerunBusy = snapshot.rerun.active || pendingRerun !== undefined;
     const rerunReason = oversizeSkipped
       ? oversizeReason
       : fileDead && !notFinished
@@ -1183,6 +1319,19 @@ function buildReviewRow(surface: Surface, taskId: string, snapshot: PdfPagesSnap
         () => confirmPdfPageRerun(surface, taskId, file, page),
       ),
     );
+    if (showEditText && isShotInplace) {
+      actionsCell.append(document.createTextNode(" · "));
+      actionsCell.append(
+        buildActionLink(
+          t("改文字"),
+          rerunBusy || batchRerunActive,
+          rerunBusy || batchRerunActive
+            ? t("有页面正在重新生成，请待完成后再修改文字。")
+            : t("修改该页需要复核的译文，不重新调用模型"),
+          () => openPdfWorkspaceReviewEdit(surface, taskId, file, page),
+        ),
+      );
+    }
     row.append(actionsCell);
     return row;
   }
