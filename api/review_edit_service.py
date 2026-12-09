@@ -29,6 +29,7 @@ CONFIRMED = store.CONFIRMED
 _UNAVAILABLE = {
     "state": "这次任务没有完成（停止或出错），只能查看，不能写回。请重新翻译后再改。",
     "resume": "这次是「接着上次继续」翻的，译文记录不完整，只能查看。请完整翻译一次后再改。",
+    "babeldoc_component_missing": "未安装「段落重排组件」，当前只能查看译文。请在「扩展 → PDF 组件」安装后再更新译文。",
 }
 _EXPORT_HEADERS = ("文件", "原文", "模型译文", "改成", "复核原因", "出现次数")
 _PDF_EXPORT_HEADERS = ("文件", "位置", "原文", "模型译文", "改成", "复核原因", "出现次数")
@@ -88,6 +89,10 @@ class ReviewEditService:
         ledger = self._ledger(task_id)
         is_pdf = ledger.get("flow") == _PDF_FLOW
         pdf_scope: dict[str, Any] | None = None
+        has_babeldoc_rows = False
+        has_non_babeldoc_rows = False
+        babeldoc_installed = True
+        babeldoc_row_reason = ""
         if is_pdf:
             raw_scope_obj = ledger.get("pdf_scope")
             raw_scope: Mapping[str, Any] = raw_scope_obj if isinstance(raw_scope_obj, Mapping) else {}
@@ -100,6 +105,23 @@ class ReviewEditService:
             }
             if pdf_scope["editable_pages"] <= 0:
                 raise TaskInputError("这次 PDF 任务没有可文字编辑的页面，无法打开复核译文。")
+            for f_entry in ledger.get("files") or []:
+                for r_entry in f_entry.get("rows") or []:
+                    if str(r_entry.get("route") or "") == "babeldoc":
+                        has_babeldoc_rows = True
+                    else:
+                        has_non_babeldoc_rows = True
+            if has_babeldoc_rows or int(raw_scope.get("babeldoc_pages") or 0) > 0:
+                from core.babeldoc_component import component_paths
+                from core.review_edit.pdf_babeldoc_rewrite import BABELDOC_MISSING_ROW_REASON
+
+                babeldoc_installed = component_paths() is not None
+                babeldoc_row_reason = BABELDOC_MISSING_ROW_REASON
+                if "babeldoc_pages" in raw_scope:
+                    pdf_scope["babeldoc_pages"] = int(raw_scope.get("babeldoc_pages") or 0)
+                if "inplace_pages" in raw_scope:
+                    pdf_scope["inplace_pages"] = int(raw_scope.get("inplace_pages") or 0)
+                pdf_scope["babeldoc_component_installed"] = babeldoc_installed
         edits = store.load_edits(task_id)
         asks = self.asks.states(task_id)
         files = []
@@ -138,10 +160,22 @@ class ReviewEditService:
                     "ask": asks.get(f"{entry.get('key')}\u0000{key}"),
                 }
                 if is_pdf:
+                    row_route = str(row.get("route") or "")
                     item["page"] = int(row.get("page") or 1)
                     item["row_id"] = str(row.get("row_id") or "")
-                    item["route"] = str(row.get("route") or "")
-                    item["writable"] = bool(row.get("writable", True))
+                    item["route"] = row_route
+                    row_writable = bool(row.get("writable", True))
+                    if row_route == "babeldoc":
+                        if row.get("protected_tokens"):
+                            item["protected_tokens"] = list(row.get("protected_tokens") or ())
+                        if row.get("has_inline_styles") is not None:
+                            item["has_inline_styles"] = bool(row.get("has_inline_styles"))
+                        if not babeldoc_installed:
+                            row_writable = False
+                            item["unwritable_reason"] = babeldoc_row_reason
+                            if not item["reason"]:
+                                item["reason"] = babeldoc_row_reason
+                    item["writable"] = row_writable
                 rows.append(item)
                 totals["review"] += int(review)
                 totals["pending"] += int(key in pending)
@@ -168,6 +202,10 @@ class ReviewEditService:
             if pdf_ledger.load_pdf_replay(task_id) is None:
                 rewritable = False
                 reason = "replay_missing"
+            elif has_babeldoc_rows and not has_non_babeldoc_rows and not babeldoc_installed:
+                # 纯 BabelDOC 任务在组件被卸载时降级为只读查看；混合任务保持 rewritable=True 不影响原位页。
+                rewritable = False
+                reason = "babeldoc_component_missing"
         with self._lock:
             rewrite_state = dict(self._rewrites.get(task_id) or {"active": False})
         result: dict[str, Any] = {
@@ -238,6 +276,12 @@ class ReviewEditService:
                 raise TaskInputError(
                     str(row.get("reason") or "原文位于图片或不可安全擦除区域，无法原位改写")
                 )
+            if ledger.get("flow") == _PDF_FLOW and str(row.get("route") or "") == "babeldoc" and cleaned != CONFIRMED:
+                from core.babeldoc_component import component_paths
+                from core.review_edit.pdf_babeldoc_rewrite import BABELDOC_MISSING_ROW_REASON
+
+                if component_paths() is None:
+                    raise TaskInputError(BABELDOC_MISSING_ROW_REASON)
             if ledger.get("flow") == _PDF_FLOW and cleaned not in (KEEP_SOURCE, CONFIRMED):
                 from core.review_edit import pdf_ledger
 

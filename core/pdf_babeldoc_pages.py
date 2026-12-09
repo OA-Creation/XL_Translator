@@ -244,12 +244,14 @@ class PdfBabelDocPagesMixin:
                     glossary = []
             # 开关关着时 BabelDOC 收到的参数和以前一模一样（不多传 plain_only）。
             plain: dict[str, Any] = {"plain_only": True} if core else {}
+            lang_in = self._babeldoc_source_lang(source, pages)
+            font_family = self._reflow_font_family(source, pages)
             try:
                 result = translate_pdf(
-                    source, work, pages=pages, lang_in=self._babeldoc_source_lang(source, pages),
+                    source, work, pages=pages, lang_in=lang_in,
                     lang_out=target, translate=file_translate, workers=workers, custom_prompt=reflow_rules(),
                     glossary=glossary, progress=progress, should_stop=self._stop_event.is_set,
-                    font_family=self._reflow_font_family(source, pages), **plain,
+                    font_family=font_family, **plain,
                 )
             except Exception as exc:  # noqa: BLE001 - one file only costs its pages a fallback
                 logger.exception("[PDF] 段落重排出错")
@@ -277,6 +279,19 @@ class PdfBabelDocPagesMixin:
                 self._mark_babeldoc_pages(key, pages, "failed", f"{BABELDOC_CHECK_FAILED}（检查出错）")
                 self._log("WARN", f"[{record.name}] 段落重排组件的结果没能检查，这些页{self._reflow_fallback_text()}。")
                 continue
+            base_batch_id = "main" if self.__dict__.get("_reflow_retry") is None else "layout"
+            if core:
+                self._record_babeldoc_batch(
+                    key,
+                    base_batch_id,
+                    batch_pages=list(pages),
+                    lang_in=lang_in,
+                    lang_out=target,
+                    font_family=font_family,
+                    babeldoc_version=str(result.version or getattr(file_translate, "_babeldoc_version", "") or ""),
+                    lookup=file_translate,
+                    verdicts=verdicts,
+                )
             passed = self._keep_checked_pages(record.name, key, pages, verdicts, Path(result.output_pdf),
                                               work / "pages", _extract_pdf_pages)
             retried = [number for number in pages if not verdicts[number].ok]
@@ -290,8 +305,28 @@ class PdfBabelDocPagesMixin:
                                                   workers, target, glossary, plain=plain)
                 if again is not None:
                     output, second = again
-                    passed += self._keep_checked_pages(record.name, key, retried, second, output,
-                                                       work / "pages", _extract_pdf_pages, first=verdicts)
+                    retry_passed = self._keep_checked_pages(record.name, key, retried, second, output,
+                                                            work / "pages", _extract_pdf_pages, first=verdicts)
+                    passed += retry_passed
+                    if core:
+                        retry_batch_id = f"{base_batch_id}_retry"
+                        retry_pages_for_batch = [
+                            number for number in retried
+                            if number in retry_passed
+                            or (not second[number].ok and problem_cost(second[number].reasons) <= problem_cost(verdicts[number].reasons))
+                        ]
+                        self._record_babeldoc_batch(
+                            key,
+                            retry_batch_id,
+                            batch_pages=list(retried),
+                            lang_in=self._babeldoc_source_lang(source, retried),
+                            lang_out=target,
+                            font_family=self._reflow_font_family(source, retried),
+                            babeldoc_version=str(result.version or getattr(file_translate, "_babeldoc_version", "") or ""),
+                            lookup=file_translate,
+                            verdicts=second,
+                            bind_pages=retry_pages_for_batch,
+                        )
             finished += len(passed)
             if total_pages:
                 self._send_translation_progress(finished, total_pages)
@@ -340,7 +375,9 @@ class PdfBabelDocPagesMixin:
         from core.babeldoc_component import translate_pdf
         from core.pdf_reflow_core import (
             AnswerLookup,
+            CollectedParagraph,
             ParagraphCollector,
+            load_collected_paragraphs,
             locate_pages,
             translate_paragraphs,
         )
@@ -361,7 +398,10 @@ class PdfBabelDocPagesMixin:
             if not collected.stopped:
                 self._log("WARN", f"[{record.name}] {collected.error or '段落重排没有取到段落'}，这些页{self._reflow_fallback_text()}。")
             return None
+        exact_items = load_collected_paragraphs(getattr(collected, "collected_path", ""))
         paragraphs = list(dict.fromkeys(collector.paragraphs))
+        if not paragraphs and exact_items:
+            paragraphs = list(dict.fromkeys(item.text for item in exact_items))
         self._log("INFO", f"[{record.name}] 段落重排取出 {len(paragraphs)} 段，按统一翻译流程翻译。")
         service = self._inplace_hooks.text_service
         size = len(pages)
@@ -376,6 +416,7 @@ class PdfBabelDocPagesMixin:
 
         from core.babeldoc_component import reflow_rules
 
+        located_pages = locate_pages(source, pages, paragraphs)
         try:
             outcome = translate_paragraphs(
                 paragraphs, name=record.name, source_path=Path(record.source_path), work_dir=work / "core",
@@ -383,7 +424,7 @@ class PdfBabelDocPagesMixin:
                 source_lang=str(getattr(self._settings, "source_lang", "") or "auto"), extra_rules=reflow_rules(),
                 stop_event=self._stop_event, log=self._log, progress=core_progress,
                 wait_if_paused=self._wait_while_paused, add_api_calls=add_calls,
-                page_numbers=locate_pages(source, pages, paragraphs),
+                page_numbers=located_pages,
                 document_profile=self._shared_document_profile(record.source_path, pages),
             )
         except Failure as exc:
@@ -397,7 +438,77 @@ class PdfBabelDocPagesMixin:
             self._log("WARN", f"[{record.name}] {where}需复核：「{text[:60]}」{reason}")
             if page:
                 self._reflow_review[(key, page)] = self._reflow_review.get((key, page), 0) + 1
-        return AnswerLookup(outcome.answers, fallback)
+        if not exact_items:
+            # 兜底（旧版子进程或假测试未写出 collected_paragraphs.json）：按 locate_pages 组装近似实例表。
+            per_page_idx: dict[int, int] = {}
+            page_by_text = dict(zip(paragraphs, located_pages, strict=False))
+            synthetic: list[CollectedParagraph] = []
+            for seq, raw_text in enumerate(collector.paragraphs):
+                pnum = int(page_by_text.get(raw_text, 0) or 0)
+                if pnum <= 0:
+                    continue
+                pidx = per_page_idx.get(pnum, 0)
+                per_page_idx[pnum] = pidx + 1
+                synthetic.append(CollectedParagraph(seq=seq, page=pnum, pages=[pnum], para_index=pidx, text=raw_text))
+            exact_items = synthetic
+        lookup = AnswerLookup(outcome.answers, fallback)
+        # 在 lookup 上附带只读批次元数据，供 _run_babeldoc_pages 登记到 _babeldoc_batches（不改变返回类型）。
+        lookup._collected_items = exact_items  # type: ignore[attr-defined]
+        lookup._outcome_answers = dict(outcome.answers)  # type: ignore[attr-defined]
+        lookup._review_by_source = {k: list(v) for k, v in outcome.review_by_source.items()}  # type: ignore[attr-defined]
+        lookup._untranslated_sources = set(outcome.untranslated_sources)  # type: ignore[attr-defined]
+        lookup._babeldoc_version = str(getattr(collected, "version", "") or "")  # type: ignore[attr-defined]
+        return lookup
+
+    def _record_babeldoc_batch(
+        self,
+        key: str,
+        batch_id: str,
+        *,
+        batch_pages: list[int],
+        lang_in: str,
+        lang_out: str,
+        font_family: str,
+        babeldoc_version: str,
+        lookup: Any,
+        verdicts: dict[int, Any],
+        bind_pages: list[int] | None = None,
+    ) -> None:
+        """在内存记录本次 BabelDOC 批次的段落实例、译文定稿与初检原因，供任务收尾写台账。"""
+        from core.internal_switches import PDF_REFLOW_URL_GAPS, is_enabled
+
+        all_items = list(getattr(lookup, "_collected_items", None) or ())
+        allowed_pages = set(batch_pages)
+        scoped_items = [
+            item for item in all_items
+            if int(getattr(item, "page", 0) or 0) in allowed_pages
+        ]
+        batches_by_file: dict[str, dict[str, dict[str, Any]]] = self.__dict__.setdefault("_babeldoc_batches", {})
+        file_batches = batches_by_file.setdefault(key, {})
+        file_batches[batch_id] = {
+            "batch_id": batch_id,
+            "batch_pages": sorted({int(p) for p in batch_pages}),
+            "lang_in": str(lang_in or ""),
+            "lang_out": str(lang_out or ""),
+            "font_family": str(font_family or ""),
+            "babeldoc_version": str(babeldoc_version or ""),
+            "url_gaps_enabled": bool(is_enabled(PDF_REFLOW_URL_GAPS)),
+            "collected_items": scoped_items,
+            "answers": dict(getattr(lookup, "_outcome_answers", None) or {}),
+            "review_by_source": {
+                k: list(v) for k, v in (getattr(lookup, "_review_by_source", None) or {}).items()
+            },
+            "untranslated_sources": set(getattr(lookup, "_untranslated_sources", None) or ()),
+            "fallback_answers": dict(getattr(lookup, "resolved", None) or {}),
+        }
+        page_batches: dict[tuple[str, int], str] = self.__dict__.setdefault("_babeldoc_page_batch", {})
+        verdict_reasons: dict[tuple[str, int], list[str]] = self.__dict__.setdefault("_babeldoc_verdict_reasons", {})
+        targets = bind_pages if bind_pages is not None else batch_pages
+        for number in targets:
+            page_batches[(key, int(number))] = batch_id
+            verdict = verdicts.get(number)
+            if verdict is not None:
+                verdict_reasons[(key, int(number))] = list(getattr(verdict, "reasons", None) or ())
 
     def _keep_checked_pages(self, name: str, key: str, pages: list[int], verdicts: dict, output_pdf: Path,
                             pages_dir: Path, extract, *, first: dict | None = None) -> list[int]:

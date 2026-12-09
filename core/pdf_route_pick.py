@@ -179,6 +179,8 @@ class PdfRoutePickMixin:
         except Exception:  # noqa: BLE001 - the page stays as it is (logger.exception keeps the traceback)
             logger.exception(f"[PDF] [{record.name}] 第 {page_number} 页去掉孤立横线时出错")
             return
+        stray_pages: set[tuple[str, int]] = self.__dict__.setdefault("_babeldoc_stray_rules_pages", set())
+        stray_pages.add((str(record.source_path), int(page_number)))
         if removed:
             logger.info(f"[PDF] [{record.name}] 第 {page_number} 页去掉了 {removed} 条没贴着字的公式横线")
 

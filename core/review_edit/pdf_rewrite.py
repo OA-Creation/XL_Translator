@@ -36,10 +36,12 @@ from core.review_edit import pdf_ledger, store
 from core.review_edit.ledger import file_key as make_file_key
 from core.review_edit.pdf_ledger import (
     PDF_FLOW,
+    ROUTE_BABELDOC,
     ROUTE_INPLACE,
     ROUTE_SCREENSHOT,
     load_page_manifest,
     load_pdf_replay,
+    validate_edit_value,
 )
 from core.review_edit.rewrite import (
     RewriteError,
@@ -196,6 +198,13 @@ def _plan_pdf_edits(
                     f"{location}「{_clip(str(row.get('source') or ''), 30)}」不可原位改写（{reason}），无法写回。"
                 )
 
+            if value not in (CONFIRMED, KEEP_SOURCE):
+                validation_error = validate_edit_value(row, value)
+                if validation_error:
+                    page_num = row.get("page")
+                    prefix = f"第 {int(page_num)} 页：" if page_num is not None else ""
+                    raise RewriteError(f"{prefix}{validation_error}")
+
             before_val = prev_applied.get(row_key)
             if value == row.get("translation"):
                 effective.pop(row_key, None)
@@ -295,6 +304,7 @@ def _validate_dirty_files(
                         )
 
         replay_pages = rfile.get("pages") or {}
+        babeldoc_dirty_pages: list[int] = []
         for page_number in plan.dirty_pages:
             page_meta = replay_pages.get(str(page_number))
             if not isinstance(page_meta, Mapping):
@@ -313,6 +323,27 @@ def _validate_dirty_files(
                     raise RewriteError(
                         f"「{name}」第 {page_number} 页的译文记录已缺失或损坏，无法写回。请重新翻译。"
                     )
+            elif route == ROUTE_BABELDOC:
+                babeldoc_dirty_pages.append(page_number)
+
+        if babeldoc_dirty_pages and _PAGE_RENDERERS.get(ROUTE_BABELDOC) is _render_babeldoc_pages:
+            from core.review_edit.pdf_babeldoc_rewrite import validate_babeldoc_preflight
+
+            all_routes = {
+                str(pm.get("route") or "")
+                for rf in replay_files.values()
+                if isinstance(rf, Mapping)
+                for pm in (rf.get("pages") or {}).values()
+                if isinstance(pm, Mapping)
+            }
+            is_mixed_task = any(r and r != ROUTE_BABELDOC for r in all_routes)
+            validate_babeldoc_preflight(
+                task_id,
+                rfile,
+                babeldoc_dirty_pages,
+                file_name=name,
+                is_mixed_task=is_mixed_task,
+            )
 
 
 # ── 单页无模型重渲染（inplace / screenshot，预留 babeldoc 扩展）───────
@@ -848,10 +879,17 @@ def _render_screenshot_pages(ctx: PageRenderContext) -> dict[int, RenderedPage]:
     return _render_vector_route_pages(ctx, route=ROUTE_SCREENSHOT)
 
 
-#: 可扩展路由重渲染分派表（PR 2 注册 inplace / screenshot；PR 4 直接注册 "babeldoc" 复用同一装订事务）。
+def _render_babeldoc_pages(ctx: PageRenderContext) -> dict[int, RenderedPage]:
+    from core.review_edit.pdf_babeldoc_rewrite import render_babeldoc_pages
+
+    return render_babeldoc_pages(ctx)
+
+
+#: 可扩展路由重渲染分派表（原位替换、截图原位、段落重排 BabelDOC 共用同一装订与原子提交事务）。
 _PAGE_RENDERERS: dict[str, RouteRenderer] = {
     ROUTE_INPLACE: _render_inplace_pages,
     ROUTE_SCREENSHOT: _render_screenshot_pages,
+    ROUTE_BABELDOC: _render_babeldoc_pages,
 }
 
 
@@ -1026,6 +1064,8 @@ def _compute_confirmed_only_page_stats(
 ) -> dict[str, Any]:
     """仅标「没问题」未重渲染的页：按剩余未处理台账行重算页级复核计数与待复核列表。"""
     page_rows = [row for row in (ledger_file.get("rows") or []) if int(row.get("page") or 0) == page_number]
+    if page_rows and all(str(row.get("route") or "") == ROUTE_BABELDOC for row in page_rows):
+        return {"route": ROUTE_BABELDOC}
     is_screenshot = any(str(row.get("route") or "") == ROUTE_SCREENSHOT for row in page_rows)
     untranslated = 0
     overflow = 0
@@ -1112,6 +1152,10 @@ def _atomic_copy_if_parent_exists(src: Path, dst_text: str) -> bool:
 
 
 def _apply_page_stats_to_record(page: Any, stats: Mapping[str, Any]) -> None:
+    if str(stats.get("route") or "") == ROUTE_BABELDOC:
+        if "babeldoc_message" in stats:
+            page.babeldoc_message = str(stats["babeldoc_message"])
+        return
     page.inplace_written = int(stats.get("inplace_written", getattr(page, "inplace_written", 0)))
     page.inplace_kept = int(stats.get("inplace_kept", getattr(page, "inplace_kept", 0)))
     page.inplace_review = int(stats.get("inplace_review", getattr(page, "inplace_review", 0)))
@@ -1258,6 +1302,11 @@ def _sync_detached_manifest(
             stats = stats_map.get(pnum)
             if stats is None:
                 continue
+            if str(stats.get("route") or "") == ROUTE_BABELDOC:
+                if "babeldoc_message" in stats:
+                    page_entry["babeldoc_message"] = stats["babeldoc_message"]
+                    changed = True
+                continue
             for field_name in (
                 "inplace_written",
                 "inplace_kept",
@@ -1317,6 +1366,8 @@ def _build_detached_result_patch(
             continue
         fname = str(lfile.get("name") or "")
         for pnum, stats in stats_map.items():
+            if str(stats.get("route") or "") == ROUTE_BABELDOC:
+                continue
             loc = "图片文件" if stats.get("is_screenshot") else f"第 {pnum} 页"
             affected_slots[(fname, loc)] = (lfile, pnum, stats)
 
