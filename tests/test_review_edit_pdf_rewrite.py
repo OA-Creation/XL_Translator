@@ -52,7 +52,7 @@ from core.pdf_vector import InplaceHooks, find_cjk_font
 from core.review_edit import history as review_history
 from core.review_edit import pdf_ledger, pdf_rewrite, store
 from core.review_edit.rewrite import RewriteError
-from core.review_edit.surfaces import review_edit_supported
+from core.review_edit.surfaces import review_edit_supported, uses_generic_review_recorder
 from core.task_history import TaskHistoryStore
 from settings import AppSettings, PdfSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
@@ -298,8 +298,9 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.assertIn("屋面平面图", _page_text(out_pdf, 0))
         self.assertNotIn("applied", _find_row(store.load_ledger(task_id) or {}, "Plan de toiture")[1])
 
-        # 确认本 PR 未提前放开 surfaces.py 的 "pdf"
-        self.assertFalse(review_edit_supported("pdf"))
+        # PR 3a 已放开 surfaces.py 的 "pdf"，但 PDF 不挂通用 ReviewRecorder
+        self.assertTrue(review_edit_supported("pdf"))
+        self.assertFalse(uses_generic_review_recorder("pdf"))
 
     # ── 2. 手动修改数字/日期豁免 + 结构损坏硬拦截测试 ──────────────────
 

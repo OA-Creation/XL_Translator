@@ -97,6 +97,8 @@ class ReviewAskService:
         page, file, row = self._row(task_id, file_key, key)
         if not page.get("rewritable"):
             raise TaskInputError(page.get("reason") or "这次任务只能查看，不能按要求重译。")
+        if row.get("writable") is False:
+            raise TaskInputError(str(row.get("reason") or "原文位于图片或不可安全擦除区域，无法原位改写"))
         ident = ask_id(file_key, key)
         token = uuid.uuid4().hex
         with self._lock:
@@ -153,6 +155,25 @@ class ReviewAskService:
             store.save_asks(task_id, asks)
             return {"ask": _public(asks[ident]) if ident in asks else None}
 
+    @staticmethod
+    def _source_lang(
+        task_id: str,
+        ledger: Mapping[str, Any],
+        *,
+        file_key: str = "",
+        page_num: Any = None,
+    ) -> str:
+        replay = store.load_replay(task_id) or {}
+        source_lang = str((replay.get("request") or {}).get("source_lang") or "")
+        if not source_lang and ledger.get("flow") == "pdf_pages":
+            from core.review_edit import pdf_ledger
+
+            pdf_replay = pdf_ledger.load_pdf_replay(task_id) or {}
+            rfile = (pdf_replay.get("files") or {}).get(str(file_key)) or {}
+            page_meta = (rfile.get("pages") or {}).get(str(page_num or "")) or {}
+            source_lang = str(page_meta.get("source_lang") or pdf_replay.get("source_lang") or "")
+        return source_lang or "auto"
+
     def _context(self, task_id: str, page: Mapping[str, Any], file: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
         """请模型要用的：设置、引擎、提示词、本条内容、规则、词条。"""
         from core import engine_dispatcher
@@ -161,11 +182,9 @@ class ReviewAskService:
         from settings import load_settings
 
         ledger = store.load_ledger(task_id) or {}
-        replay = store.load_replay(task_id) or {}
-        request = replay.get("request") or {}
         surface = str(ledger.get("surface") or ("cad" if page.get("kind") == "cad" else "") or "")
         target_lang = str(page.get("target_lang") or ledger.get("target_lang") or "")
-        source_lang = str(request.get("source_lang") or "auto")
+        source_lang = self._source_lang(task_id, ledger, file_key=str(file["key"]), page_num=row.get("page"))
         path = self._paths(task_id, page).get(str(file["key"]), "")
         settings = engine_dispatcher.activate_translation_surface(copy.deepcopy(load_settings()), surface)
         base = engine_dispatcher.get_system_prompt(
@@ -324,7 +343,11 @@ class ReviewAskService:
         found: list[list[str]] = []
         edits = store.load_edits(task_id)
         for file in page.get("files") or []:
-            rows = [row for row in file.get("rows") or [] if ask_id(str(file["key"]), str(row["key"])) != skip]
+            rows = [
+                row
+                for row in file.get("rows") or []
+                if ask_id(str(file["key"]), str(row["key"])) != skip and row.get("writable") is not False
+            ]
             for row in ask_terms.similar_rows(
                 rows, request=request, skip_key="\u0000", translation_of=lambda r: "" if r.get("kept") else r.get("current")
             ):
@@ -365,8 +388,6 @@ class ReviewAskService:
             return {"memory": 0, "rules": 0}
         page = self._edit.page(task_id)
         ledger = store.load_ledger(task_id) or {}
-        replay = store.load_replay(task_id) or {}
-        source_lang = str((replay.get("request") or {}).get("source_lang") or "auto")
         target_lang = str(page.get("target_lang") or ledger.get("target_lang") or "")
         surface = str(ledger.get("surface") or ("cad" if page.get("kind") == "cad" else ""))
         undo: list[dict[str, Any]] = []
@@ -375,6 +396,7 @@ class ReviewAskService:
         from core.review_edit.memory import memory_pair
 
         _page, _file, row = self._row(task_id, str(item["file"]), str(item["key"]))
+        source_lang = self._source_lang(task_id, ledger, file_key=str(item["file"]), page_num=row.get("page"))
         lang_pair = memory_pair(str(row["source"]), source_lang, target_lang)
         new_rules = []
         for suggestion, scope in chosen:

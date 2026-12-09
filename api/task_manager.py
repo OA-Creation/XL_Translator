@@ -53,7 +53,7 @@ from core.task_runner_messages import ConnectionSwitchMsg
 from api.surfaces import RunnerRequest, get_surface
 from core.review_edit.ledger import save as save_review_ledger
 from core.review_edit.record import Recorder as ReviewRecorder
-from core.review_edit.surfaces import review_edit_supported
+from core.review_edit.surfaces import uses_generic_review_recorder
 from api.task_contracts import (  # noqa: F401 - re-exported
     Runner,
     TaskConflictError,
@@ -2112,7 +2112,7 @@ class TranslationTaskManager:
 
     def _attach_review_recorder(self, task_id: str, prepared: PreparedTask, runner: Any) -> None:
         """Word、Excel 和扩展格式（PPT、字幕、文本……）的任务记下译文，翻完以后能「复核译文」。"""
-        if not review_edit_supported(prepared.surface):
+        if not uses_generic_review_recorder(prepared.surface):
             return
         source = Path(prepared.source_path)
         request = {
