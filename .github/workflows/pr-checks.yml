@@ -290,34 +290,21 @@ jobs:
           path: ui-text-fit-report
           if-no-files-found: ignore
 
-  # 三个手动 Mac 检查走 maple 的 Mac 还是 GitHub 的 Mac：用本仓库的 mac-route.yml（从 Lantern 复制）
-  # （三个项目共用那台 Mac，规则见 AGENTS.md「maple's Mac as a runner」）。仓库变量
-  # MAC_RUNNER=self 且那台 Mac 最近一小时测速通过才走它，否则走 GitHub。
-  # 走 GitHub 时这里仍用 macos-15（和发布构建机同一版）。这三项都不开窗口，走并行道
-  # xl-translator-mac-build（作业 id 的 shared- 前缀是旧规则留下的，现在不看它）。
-  mac-route:
-    if: github.event_name == 'workflow_dispatch'
-    permissions:
-      actions: read
-    uses: ./.github/workflows/mac-route.yml
-    with:
-      want: ${{ vars.MAC_RUNNER }}
-      label: xl-translator-mac-build
+  # 注：GitHub Mac CI（含 self-hosted 与云端 macos-*）已暂停，Mac 端检查改由本机隔离 worktree +
+  # mac-ci-turn 执行。以下三项手动触发检查当前仅保留 Windows 运行器。
 
-  # 「图纸转换工具」一键安装要从 ODA 官网真下载、在 macOS / Windows 上真解包和转换，
+  # 「图纸转换工具」一键安装要从 ODA 官网真下载、在 Windows 上真解包和转换，
   # 依赖外部网站，不放进每个 PR 的必跑检查：改了 core/oda_component_install.py 时
   # 手动触发本工作流（Run workflow，选对应分支）跑一遍。
   shared-oda-install:
-    needs: mac-route
     name: ODA one-click install (${{ matrix.os }})
     if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
-    # Mac 这一格在哪台 Mac 上跑由 mac-route 定；排队时间也算进超时，所以 Mac 上给足。
-    runs-on: ${{ matrix.os == 'macos-15' && (contains(needs.mac-route.outputs.runs-on, 'self-hosted') && fromJSON(needs.mac-route.outputs.runs-on) || 'macos-15') || matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'macos-15' && 90 || 30 }}
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6.0.3
       - uses: ./.github/actions/setup-python-311
@@ -338,16 +325,14 @@ jobs:
   # Windows 上模拟一台「干净」的电脑：系统目录里没有 VC++ 运行库，数据目录带中文和空格
   # （英文系统的代码页写不出这几个字）。
   shared-component-install:
-    needs: mac-route
     name: PDF / OCR one-click install (${{ matrix.os }})
     if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
-    # Mac 这一格在哪台 Mac 上跑由 mac-route 定；排队时间也算进超时，所以 Mac 上给足。
-    runs-on: ${{ matrix.os == 'macos-15' && (contains(needs.mac-route.outputs.runs-on, 'self-hosted') && fromJSON(needs.mac-route.outputs.runs-on) || 'macos-15') || matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'macos-15' && 120 || 45 }}
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6.0.3
       - uses: ./.github/actions/setup-python-311
@@ -373,21 +358,19 @@ jobs:
         run: python scripts/component_install_smoke.py
 
 
-  # 系统代理设成 SOCKS 时（Windows「Internet 选项」里只填 SOCKS、macOS 上 ALL_PROXY=socks5://）
+  # 系统代理设成 SOCKS 时（Windows「Internet 选项」里只填 SOCKS）
   # 翻译、反馈、组件下载照样能发请求，而且确实经过代理。全在本机 127.0.0.1 上，不依赖外部网站；
   # 要改 Windows 当前用户的代理设置（跑完改回），所以只在手动触发时跑。改了 core/system_proxy.py
   # 或新加了发网络请求的地方时手动触发一遍。
   shared-socks-proxy:
-    needs: mac-route
     name: SOCKS system proxy (${{ matrix.os }})
     if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
-    # Mac 这一格在哪台 Mac 上跑由 mac-route 定；排队时间也算进超时，所以 Mac 上给足。
-    runs-on: ${{ matrix.os == 'macos-15' && (contains(needs.mac-route.outputs.runs-on, 'self-hosted') && fromJSON(needs.mac-route.outputs.runs-on) || 'macos-15') || matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'macos-15' && 75 || 15 }}
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6.0.3
       - uses: ./.github/actions/setup-python-311
@@ -404,14 +387,14 @@ jobs:
         run: python scripts/socks_proxy_smoke.py
 
   # 按改动文件决定的检查组：各自的工作流文件不变（也能手动触发），这里按 changes 的结论调用。
-  # 快的在 PR 上跑（图标要把 Mac 上编译的 Assets.car 提交回分支，必须在 PR 上），慢的只在合并队列里跑。
+  # 快的在 PR 上跑，慢的只在合并队列里跑（GitHub Mac CI 已暂停，app-icon 仅跑 Ubuntu 源文件检查，
+  # oda-focus-probe 仅跑 Windows）。
   app-icon:
     name: App icon
     needs: changes
     if: needs.changes.outputs.app-icon == 'true'
     permissions:
-      contents: write
-      actions: read
+      contents: read
     uses: ./.github/workflows/app-icon.yml
 
   dependency-audit:
@@ -500,30 +483,15 @@ jobs:
     steps:
       - run: echo "windows-tests 跑过且全部通过。"
 
-  # Mac 检查汇总：总是出结果（没改到 Mac 相关文件、或之前已通过时也是绿的），不会让队列卡住。
-  mac-checks-passed:
-    name: Mac checks passed
-    if: always()
-    needs: [changes, app-icon, oda-focus-probe]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Mac checks succeeded, were not needed, or already passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$NEEDS" | jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")' > /dev/null
-
   # 汇总检查：规则（ruleset）和合并队列只要求这一项，以后增减上面的检查不用改规则。
   # 必须 if: always()：前面失败时它若被跳过，跳过会被当成通过。
   # 被条件跳过的作业（fork PR 的真模型、没改到相关文件或已通过的检查组）算通过；失败或取消算不通过。
   # changes 自己必须成功：它失败时下游全被跳过，跳过不能当成通过。
-  # 手动触发才跑的 Mac/安装检查不在这里，它们不挡合并。
+  # 手动触发才跑的 Windows 安装/代理检查不在这里，它们不挡合并。
   ci-passed:
     name: CI passed
     if: always()
-    needs: [changes, python, live-model, windows-filenames, ui, ui-text-fit, app-icon, dependency-audit, oda-focus-probe, windows-exit-probe, windows-tests, mac-checks-passed]
+    needs: [changes, python, live-model, windows-filenames, ui, ui-text-fit, app-icon, dependency-audit, oda-focus-probe, windows-exit-probe, windows-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -1,7 +1,8 @@
 name: ODA focus probe
 
-# 转换图纸时 ODA 不能抢到前台、不能露窗口。在真实 macOS / Windows 上从官网装 ODA，
+# 转换图纸时 ODA 不能抢到前台、不能露窗口。在真实 Windows 上从官网装 ODA，
 # 让别的程序待在前台，用几种启动方式各转一张小图纸并采样前台（scripts/oda_focus_probe.py）。
+# 注：GitHub Mac CI 已暂停，macos-latest 已移出矩阵；macOS 端改由本机隔离 worktree + mac-ci-turn 验证。
 # 这项检查本身要测真实下载，故意不缓存 ODA 安装包（同 oda-install）。
 # 由 pr-checks.yml 调用：改到 .github/ci-paths/oda-focus-probe.txt 里的文件时，在合并队列里跑一次
 # （慢、依赖外部网站，PR 上不跑；想提前看结果就手动触发）。结果算进必过的「CI passed」。
@@ -22,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
