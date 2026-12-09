@@ -10,6 +10,7 @@ import type {
   ReviewEditRewriteState,
   ReviewEditRow,
   ReviewEditSummary,
+  ReviewEditWarning,
 } from "../api-client";
 import { t, tx } from "../i18n";
 
@@ -21,12 +22,22 @@ export function isRowWritable(row: Pick<ReviewEditRow, "writable">): boolean {
   return row.writable !== false;
 }
 
-/** 不可原位改写的原因文案（优先取后端给的具体原因，缺省兜底）。 */
-export function unwritableRowReason(row: Pick<ReviewEditRow, "reason" | "writable">): string {
+/** 不可原位改写的原因文案（优先取后端给的 unwritable_reason，再回退 reason，最后兜底默认文案）。 */
+export function unwritableRowReason(
+  row: Pick<ReviewEditRow, "reason" | "writable" | "unwritable_reason">,
+): string {
   if (isRowWritable(row)) return "";
-  const specific = row.reason?.trim();
+  const specific = row.unwritable_reason?.trim() || row.reason?.trim();
   if (specific) return tx(specific);
   return t("该处无法原位擦除重写，暂不支持修改译文。");
+}
+
+/** 段落重排（BabelDOC）含公式占位符时，在「改成」输入框下方展示的保护提示文案。 */
+export function formatProtectedTokensHint(tokens: readonly string[] | null | undefined): string {
+  const cleaned = (tokens ?? []).map((tok) => tok.trim()).filter(Boolean);
+  if (!cleaned.length) return "";
+  const sample = cleaned.slice(0, 4).join(t("、"));
+  return t("请原样保留公式占位符（如 {0}），不要删除或改动。", sample);
 }
 
 /** 列表条目左侧的短页码标（如 P3）；非 PDF 或截图原位不重复堆叠无效页码。 */
@@ -76,10 +87,10 @@ export function formatPdfScopeNotice(scope: ReviewEditPdfScope | null | undefine
   return t("本任务共 {0} 页：可在此修改 {1} 页文字页；另 {2} 页为图像翻译页（请在 PDF 工作区逐页重新生成），{3} 页不支持文字修改，写回时其余页面原样保留。", total, editable, imagePages, otherPages);
 }
 
-/** 写回完成后的提示文案；对含 overflow_count / skipped_count 的 PDF 写回附带明确检查提醒。 */
+/** 写回完成后的提示文案；对含 overflow_count / skipped_count / warnings 的 PDF 写回附带明确检查提醒。 */
 export function formatRewriteSuccessToast(
-  state: Pick<ReviewEditRewriteState, "count" | "overflow_count" | "skipped_count">,
-  fallbackCounts?: { overflow_count?: number; skipped_count?: number } | null,
+  state: Pick<ReviewEditRewriteState, "count" | "overflow_count" | "skipped_count" | "warnings">,
+  fallbackCounts?: { overflow_count?: number; skipped_count?: number; warnings?: ReviewEditWarning[] } | null,
 ): string {
   const base = t("已把 {0} 条修改更新到译文文件，日志里记下了改了哪些。", state.count ?? 0);
   const overflow = Math.max(0, Math.floor(Number(state.overflow_count ?? fallbackCounts?.overflow_count ?? 0) || 0));
@@ -92,6 +103,11 @@ export function formatRewriteSuccessToast(
   }
   if (skipped > 0) {
     return t("{0} 有 {1} 处未能写入仍保留原文，建议打开文件检查。", base, skipped);
+  }
+  const warnings = state.warnings ?? fallbackCounts?.warnings ?? [];
+  const warningCount = Array.isArray(warnings) ? warnings.length : 0;
+  if (warningCount > 0) {
+    return t("{0} 有 {1} 条排版提示，建议打开文件检查。", base, warningCount);
   }
   return base;
 }
@@ -124,16 +140,132 @@ export function isScreenshotInplacePage(
   );
 }
 
-/** 段落重排页是否存在待复核问题（为后续段落重排接入复核编辑预留）。 */
-function hasBabeldocPageReviewIssue(
-  page: Pick<PdfPage, "quality_flagged" | "review_status" | "review_summary" | "emergency_ratio_normalized">,
+/** 段落重排页是否存在待复核问题。 */
+export function hasBabeldocPageReviewIssue(
+  page: Pick<
+    PdfPage,
+    | "quality_flagged"
+    | "review_status"
+    | "review_summary"
+    | "emergency_ratio_normalized"
+    | "babeldoc_message"
+    | "route_note"
+  >,
 ): boolean {
   return Boolean(
     page.quality_flagged ||
       page.emergency_ratio_normalized ||
       page.review_status === "failed" ||
-      page.review_summary?.trim(),
+      page.review_summary?.trim() ||
+      /需复核/.test(page.babeldoc_message ?? "") || // i18n-ignore 后端原文提示（如「；2 段需复核（见运行日志）」）
+      /[没未]通过检查/.test(page.route_note ?? ""), // i18n-ignore 后端原文提示（兜底选用问题最少的段落重排结果）
   );
+}
+
+function normalizeFilePath(value: string | undefined): string {
+  return (value ?? "").trim().replace(/\\/g, "/");
+}
+
+function baseFileName(value: string): string {
+  const parts = value.split("/").filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : value;
+}
+
+function editableMapKeyMatchesFile(
+  key: string,
+  file: Pick<PdfPageFile, "name" | "relative_path">,
+): boolean {
+  const k = normalizeFilePath(key);
+  if (!k) return false;
+  const rel = normalizeFilePath(file.relative_path);
+  const name = normalizeFilePath(file.name);
+  if ((rel && k === rel) || (name && k === name)) return true;
+  if (k.includes("/")) return false;
+  return Boolean(rel && baseFileName(rel) === k);
+}
+
+function fileHasEditableRoutePage(
+  file: Pick<PdfPageFile, "source_type" | "pages">,
+): boolean {
+  return file.pages.some(
+    (page) =>
+      page.inplace_status === "done" ||
+      isScreenshotInplacePage(file, page) ||
+      page.babeldoc_status === "done",
+  );
+}
+
+/** 从 reviewSummary.editable_pages_by_file 中解析当前文件的可编辑页码集合。
+ *  后端通常以 12 位 file_key 为键（工作区快照不含 file_key）：
+ *  优先精确匹配 relative_path / name；未命中时，单文件任务直取唯一数组，
+ *  多文件任务按候选可编辑文件顺序一一校验匹配，无法一一对应时再退回未归属条目的页码合集。 */
+export function resolveEditablePagesForFile(
+  reviewSummary: ReviewEditSummary | null | undefined,
+  file: Pick<PdfPageFile, "name" | "relative_path" | "source_type" | "pages">,
+  allFiles?: ReadonlyArray<Pick<PdfPageFile, "name" | "relative_path" | "source_type" | "pages">>,
+): number[] | null {
+  if (!reviewSummary || !reviewSummary.available || !reviewSummary.editable_pages_by_file) {
+    return null;
+  }
+  const entries = Object.entries(reviewSummary.editable_pages_by_file);
+  if (!entries.length) return [];
+
+  // 1. 优先精确匹配 relative_path，其次 name，其次 basename
+  const rel = normalizeFilePath(file.relative_path);
+  const name = normalizeFilePath(file.name);
+  if (rel) {
+    const exactRel = entries.find(([key]) => normalizeFilePath(key) === rel);
+    if (exactRel) return exactRel[1];
+  }
+  if (name) {
+    const exactName = entries.find(([key]) => normalizeFilePath(key) === name);
+    if (exactName) return exactName[1];
+  }
+  const byBase = entries.find(([key]) => editableMapKeyMatchesFile(key, file));
+  if (byBase) return byBase[1];
+
+  // 2. 排除已经被同任务其他文件精确认领的 key，避免串文件误判
+  const peers = allFiles && allFiles.length ? allFiles : [file];
+  const remainingEntries = entries.filter(
+    ([key]) => !peers.some((peer) => peer !== file && editableMapKeyMatchesFile(key, peer)),
+  );
+  if (!remainingEntries.length) return [];
+
+  // 3. 单文件任务直接取唯一条目
+  if (remainingEntries.length === 1 && peers.length <= 1) {
+    return remainingEntries[0][1];
+  }
+
+  // 4. 多文件任务（后端使用 sha1 file_key 时）：按带可编辑路由页的文件顺序校验一一对应
+  const unmatchedCandidateFiles = peers.filter(
+    (peer) =>
+      !entries.some(([key]) => editableMapKeyMatchesFile(key, peer)) &&
+      fileHasEditableRoutePage(peer),
+  );
+  if (unmatchedCandidateFiles.length === remainingEntries.length) {
+    const consistent = unmatchedCandidateFiles.every((candidate, idx) => {
+      const candidatePages = new Set(candidate.pages.map((p) => p.page_number));
+      return (
+        candidatePages.size === 0 ||
+        remainingEntries[idx][1].every((pageNum) => candidatePages.has(pageNum))
+      );
+    });
+    if (consistent) {
+      const myIndex = unmatchedCandidateFiles.indexOf(file);
+      return myIndex >= 0 ? remainingEntries[myIndex][1] : [];
+    }
+  }
+
+  if (unmatchedCandidateFiles.length === 1) {
+    return unmatchedCandidateFiles[0] === file ? remainingEntries[0][1] : [];
+  }
+
+  // 5. 兜底：合并剩余未归属条目的可编辑页码集合
+  const merged = new Set<number>();
+  for (const [, pages] of remainingEntries) {
+    for (const pageNum of pages) merged.add(pageNum);
+  }
+  return [...merged];
 }
 
 export interface PdfPageEditButtonCheck {
@@ -195,6 +327,7 @@ const EDITABLE_ISSUE_KINDS = new Set([
   "review_draft",
   "skipped",
   "graphics_nearby",
+  "reflow_review",
 ]);
 
 /** 判断任务详情复核表中的一条 PDF 问题行属于可编辑文字页、图像翻译页还是其他不可编辑项。 */
@@ -204,8 +337,13 @@ export function classifyPdfReviewIssueRow(signals: PdfReviewRowSignals): PdfRevi
   const issueKind = (signals.issueKind ?? "").trim();
   const loc = signals.location.trim();
 
-  // 明确的原位替换文字页问题（排除「原位替换没成功」）
-  if (route === "inplace" || route === "screenshot" || EDITABLE_ISSUE_KINDS.has(issueKind)) {
+  // 明确的可编辑文字页问题（原位替换、截图原位、段落重排 BabelDOC）
+  if (
+    route === "inplace" ||
+    route === "screenshot" ||
+    route === "babeldoc" ||
+    EDITABLE_ISSUE_KINDS.has(issueKind)
+  ) {
     return "editable";
   }
   if (status.includes("原位替换") && !/没成功|未成功/.test(status)) { // i18n-ignore 后端原文状态
@@ -218,6 +356,17 @@ export function classifyPdfReviewIssueRow(signals: PdfReviewRowSignals): PdfRevi
   }
   if (/审核未通过|占位|页面比例|自动检查发现问题|失败/.test(status)) { // i18n-ignore 后端原文状态
     return "image";
+  }
+
+  // 支持段落重排复核编辑时，页级的「段落重排 / 重新排版」行（排除整份文件、失败与经 Word 路由）直接可点击编辑
+  const supportsBabeldoc = Boolean(signals.pdfScope?.supported_routes?.includes("babeldoc"));
+  if (
+    supportsBabeldoc &&
+    loc !== "整份文件" && // i18n-ignore 后端原文位置标签
+    /段落重排|重新排版/.test(status) && // i18n-ignore 后端原文状态
+    !/原位替换[没未]成功|重新排版[没未]成功|[没未]通过检查|经\s*Word/i.test(status) // i18n-ignore 后端原文状态
+  ) {
+    return "editable";
   }
 
   // 其余不可编辑项（整份文件、保留原样、原位替换没成功、重新排版、大幅面跳过等）
