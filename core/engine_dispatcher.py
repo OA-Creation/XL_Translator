@@ -420,14 +420,14 @@ def build_role_engine(
     reporter = current_switch_reporter()
 
     def _engine_for(connection) -> TranslationEngine:
-        role_settings = settings_for_text_role(
-            settings,
-            role,
-            connection_id=connection.id,
-        )
         with provider_key_overrides(key_overrides):
             # Resolve inside the snapshot so a running task keeps the credentials
             # it started with; the connection's own ``conn::`` key wins there too.
+            role_settings = settings_for_text_role(
+                settings,
+                role,
+                connection_id=connection.id,
+            )
             config = resolve_effective_model_config(
                 settings,
                 role,
@@ -466,6 +466,9 @@ def build_role_engine(
             unique.append(connection)
 
     if len(unique) < 2:
+        target = unique[0] if unique else primary
+        if target is not None:
+            return _engine_for(target)
         return build_engine(settings_for_text_role(settings, role))
 
     from core.failover_engine import FailoverTranslationEngine

@@ -3151,9 +3151,9 @@ class PdfImageTranslationRunner(
             if original_stem not in self._translated_pdf_names:
                 if not self._output_name_engine_failed and self._output_name_engine is None:
                     try:
-                        from core.engine_dispatcher import build_engine
+                        from core.engine_dispatcher import build_role_engine
 
-                        self._output_name_engine = build_engine(self._settings)
+                        self._output_name_engine = build_role_engine(self._settings, "translation")
                     except Exception as exc:
                         self._output_name_engine_failed = True
                         logger.debug(f"[PDF] 文件名翻译模型不可用：{exc!r}")

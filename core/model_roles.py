@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace as dataclass_replace
 from config import (
     DEFAULT_CLOUD_MODEL,
     DEFAULT_CLOUD_PROVIDER,
+    normalize_cloud_base_url,
 )
 from settings import (
     _PROVIDER_DISPLAY_NAMES,
@@ -1256,9 +1257,11 @@ def connection_key_overrides(config: EffectiveModelConfig) -> dict[str, str]:
     scope = connection_key_scope(config.connection_id)
     if scope:
         overrides[scope] = api_key
-    provider_scope = api_key_scope(config.provider, config.base_url)
-    if provider_scope:
-        overrides.setdefault(provider_scope, api_key)
+    normalized_base_url = normalize_cloud_base_url(config.provider, config.base_url)
+    for base_url in (normalized_base_url, config.base_url):
+        provider_scope = api_key_scope(config.provider, base_url)
+        if provider_scope:
+            overrides.setdefault(provider_scope, api_key)
     return overrides
 
 

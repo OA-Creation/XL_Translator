@@ -242,8 +242,17 @@ class ReviewAskService:
 
     def _engine(self, settings: Any) -> Any:
         from core import engine_dispatcher
+        from core.model_roles import ROLE_TRANSLATION, list_effective_role_connections
 
-        return engine_dispatcher.build_role_engine(settings, "translation")
+        connection_ids = tuple(
+            connection.id
+            for connection in list_effective_role_connections(settings, ROLE_TRANSLATION)
+        )
+        return engine_dispatcher.build_role_engine(
+            settings,
+            ROLE_TRANSLATION,
+            connection_ids=connection_ids,
+        )
 
     def _run(self, task_id: str, ident: str, token: str, ui_lang: str) -> None:
         update: dict[str, Any]
