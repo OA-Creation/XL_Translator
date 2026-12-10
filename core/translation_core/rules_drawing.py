@@ -84,11 +84,16 @@ def typography(job: DrawingJob) -> None:
     """Q7 排印规则（内部开关 typography_rules）：残留修复之后、关键信息核对之前，只动这次模型译的。
 
     规则和另外几种走法是同一份（``core.typography_step``）；图纸的 SHX 字体里常没有不换行空格，
-    加进来的空格一律用普通空格。
+    加进来的空格一律用普通空格。CAD 控制码先冻结再归一，防止法文分号/百分号空格破坏控制码。
     """
     translations = job.translations
     own = {text: translations[text] for text in job.model_texts if text in translations}
-    changed = typography_step.apply(own, job.options.target_lang, plain_spaces=True)
+    apply_fn = getattr(job.shell, "_apply_typography", None)
+    changed: list[str] = (
+        list(apply_fn(own, job.options.target_lang))  # pyright: ignore[reportArgumentType]
+        if callable(apply_fn)
+        else typography_step.apply(own, job.options.target_lang, plain_spaces=True)
+    )
     if changed:
         for text in changed:
             translations[text] = own[text]
@@ -105,26 +110,49 @@ def key_info(job: DrawingJob) -> None:
     """R5.12：证件号、日期、人名与原文对不上的标需复核（内部开关 align_cad_key_info）。
 
     判断和另外几种走法是同一份（``key_info_check.find_key_info_issues``）。有记忆库会话时经会话核对，
-    记忆库里设定过译法的人名以用户的写法为准（与 Excel、Word 相同）。
+    记忆库里设定过译法的人名以用户的写法为准（与 Excel、Word 相同）。核对前先剥离 CAD 控制码，
+    防止 ``%%133``、``\\U+00B2``、``%<\\Ac...>%`` 里的数字或字母触发编号误报。
     """
     shell = job.shell
     if not is_enabled(ALIGN_CAD_KEY_INFO) or shell.trust_translations:
         return
     translations, found, options = job.translations, job.quality_review, job.options
-    final = {text: translations[text] for text in job.checked_texts if text in translations and text not in found}
+    strip_fn = getattr(shell, "_strip_controls", None)
+    raw_final = {text: translations[text] for text in job.checked_texts if text in translations and text not in found}
+    buckets: list[tuple[dict[str, str], dict[str, list[str]]]] = []
+    for text, value in raw_final.items():
+        clean_src = str(strip_fn(text)) if callable(strip_fn) else text
+        clean_tgt = str(strip_fn(value)) if callable(strip_fn) else value
+        if not clean_src.strip() or not clean_tgt.strip():
+            continue
+        placed = False
+        for mapping, origins in buckets:
+            if clean_src not in mapping or mapping[clean_src] == clean_tgt:
+                mapping[clean_src] = clean_tgt
+                origins.setdefault(clean_src, []).append(text)
+                placed = True
+                break
+        if not placed:
+            buckets.append(({clean_src: clean_tgt}, {clean_src: [text]}))
     session = shell._term_session
-    if session is not None:
-        issues = session.check_key_info(final, source_lang=options.source_lang)
-    else:
-        issues = find_key_info_issues(final, source_lang=options.source_lang, target_lang=options.target_lang)
-        if issues:
-            shell._emit(
-                "translate", 1, 1,
-                f"有 {len(issues)} 处译文中的证件号、日期或人名与原文对不上，已在译文对照表中标记需复核",
-                fraction=1.0, level="WARN",
-            )
-    for text, items in issues.items():
-        found[text] = ("key_info", f"{KEY_INFO_PROBLEM}：{review_detail(items)}")
+    total_issues = 0
+    for final, cleaned_to_originals in buckets:
+        if session is not None:
+            issues = session.check_key_info(final, source_lang=options.source_lang)
+        else:
+            issues = find_key_info_issues(final, source_lang=options.source_lang, target_lang=options.target_lang)
+        for clean_src, items in issues.items():
+            detail = f"{KEY_INFO_PROBLEM}：{review_detail(items)}"
+            for original in cleaned_to_originals.get(clean_src, [clean_src]):
+                if original not in found:
+                    found[original] = ("key_info", detail)
+                    total_issues += 1
+    if session is None and total_issues:
+        shell._emit(
+            "translate", 1, 1,
+            f"有 {total_issues} 处译文中的证件号、日期或人名与原文对不上，已在译文对照表中标记需复核",
+            fraction=1.0, level="WARN",
+        )
 
 
 def terms_not_applied(job: DrawingJob) -> None:
@@ -136,8 +164,13 @@ def terms_not_applied(job: DrawingJob) -> None:
     if session is None:
         return
     for text in sorted(session.not_applied_texts()):
+        detail = session.not_applied_detail(text)
         if text in job.translations:
-            job.term_review[text] = session.not_applied_detail(text)
+            job.term_review[text] = detail
+            continue
+        for original in job.masked_to_originals.get(text, ()):
+            if original in job.translations:
+                job.term_review[original] = detail
     job.stats.term_not_applied = len(job.term_review)
 
 
