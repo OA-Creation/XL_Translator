@@ -449,10 +449,9 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 
 ## 检查与测试
 
-- 本地：`powershell -ExecutionPolicy Bypass -File .\quality_gate.ps1`（ruff 静态检查），
-  然后 `./.venv/bin/python3 -m pytest tests`，界面 `cd ui && npm run check`。
-- 每个 PR 和推到 `main` 时，GitHub Actions（`.github/workflows/pr-checks.yml`）在 Python 3.11
-  上跑 ruff、pytest，在 Node 24 上跑 TypeScript 检查。
+- 本地（本机极速开发合并模式）：在独立 `git worktree` 中通过 `mac-ci-turn <命令>` 排队执行编译与无头检查（`powershell -ExecutionPolicy Bypass -File .\quality_gate.ps1` 或 ruff、`./.venv/bin/python3 -m pytest tests`、界面 `cd ui && npm run check`），严禁弹窗抢前台焦点；真窗口 / 抢焦点 GUI 测试暂不在宿主机跑，待 Tart 虚拟机就绪后迁入。
+- 每个 PR、合并队列和推到 `main` 时，GitHub Actions（`.github/workflows/pr-checks.yml`）仅运行 Linux / Windows 快速检查（Python 3.11 ruff/pytest、Node 24 TypeScript 检查等，汇总为 `CI passed`；日常不跑 GitHub Mac CI，旧 `macci` 自托管运行器已停用），全绿后走 `auto-merge`（squash）合入 `main`。
+- 正式发版统一经确认后通过 `.github/workflows/release.yml` / push 版本 tag 触发 GitHub 云端 `.github/workflows/build-distributions.yml`（云端 `macos-15` 签名公证 + `windows-latest` NSIS 打包），不用本机编正式发版包。
 - Windows 完整 pytest（`.github/workflows/windows-tests.yml`）：每晚一次、打测试包和正式发布时各一次，
   不进每个 PR；每晚失败自动开 issue「Windows 完整测试失败（每晚定时）」。
 - 依赖漏洞检查（`.github/workflows/dependency-audit.yml`）：每周一次，对发布用的 Python 依赖跑 pip-audit、

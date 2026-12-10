@@ -101,24 +101,28 @@ Type errors (maple, 2026-11-02):
   The project has about 700 old ones; fix them in files you touch when it is cheap. A real false positive gets
   `# pyright: ignore[<rule>]` on that line. Run it locally with `python scripts/check_type_errors.py origin/main`.
 
-### How a PR gets into main: the merge queue (2026-12-06)
+### How a PR gets into main: the merge queue (2026-12-06; updated 2026-12-10)
 
 The repository lives at `OA-Creation/XL_Translator` and `main` is protected by the ruleset `protect-main` with a merge
 queue. Nobody pushes to `main` directly any more, and nobody merges a PR with the plain merge button or `pulls/{n}/merge`.
-- On a PR the fast checks run (Python, real model, Windows file names, UI TypeScript). The single required check is the
-  summary job `CI passed` (re-actors/alls-green pattern: one required check, so adding or removing a check never needs a
-  ruleset change).
+- **Local fast dev & merge mode (2026-12-10, PR #589)**: routine PRs and the merge queue run **0 GitHub Mac runners**
+  (the old `macci` self-hosted runners and daily cloud Mac PR checks are paused; see §6). Develop locally in isolated
+  `git worktree` directories and run heavy builds / headless unit tests via `mac-ci-turn <command>` (never popping GUI
+  windows). On GitHub, PRs run Linux / Windows fast checks only (Python, real model, Windows file names, UI TypeScript),
+  summarized by the single required check `CI passed` (re-actors/alls-green pattern: one required check, so adding or
+  removing a check never needs a ruleset change).
 - Checks that only matter when certain files change are groups in `pr-checks.yml`, one path list each in
   `.github/ci-paths/<group>.txt` (its `#@ when:` line says `pr` or `queue`). Never put a workflow-level `paths:` filter on
   a check `CI passed` depends on: GitHub leaves a required check skipped that way "pending" and the queue stalls, while a
   job skipped by `if:` counts as passed. The `changes` job (dorny/paths-filter + `scripts/ci_scope.py`) decides:
-  - fast groups (app icon on the Mac, which must commit `Assets.car` back to the branch; dependency audit) run on the PR;
-  - slow groups (UI text fit, ODA focus on Mac + Windows, Windows exit, Windows full tests) run once, in the queue. To see
+  - fast groups (app icon source-vs-generator check on Ubuntu — recompiling `Assets.car` is done locally via isolated
+    worktree + `mac-ci-turn`; dependency audit) run on the PR;
+  - slow groups (UI text fit, ODA focus on Windows, Windows exit, Windows full tests) run once, in the queue. To see
     one early, run `pr-checks.yml` by hand on the branch (`workflow_dispatch` runs every group);
   - a group that already passed on a commit whose files under its paths are identical is marked passed and not run again
-    (fkirc/skip-duplicate-actions idea): merging `main` into the branch, or a docs-only commit, does not rerun the Mac
-    checks, and the queue skips them unless `main` changed those files since. The proof is the check run
-    `Ran and passed: <group>`; `Mac checks passed` sums up the Mac groups and always reports.
+    (fkirc/skip-duplicate-actions idea): merging `main` into the branch, or a docs-only commit, does not rerun unchanged
+    groups, and the queue skips them unless `main` changed those files since. The proof is the check run
+    `Ran and passed: <group>`.
 - Merge `main` into a branch only to resolve a conflict. The queue already tests every PR on top of the latest `main`;
   merging it just to stay current reruns checks for nothing.
 - When a PR is ready under the rules above, put it in the queue:
@@ -234,24 +238,31 @@ Legacy data compatibility rules (in effect since V9.2.1):
 Verification tiers (maple, 2026-11-28):
 Every check runs in the cheapest, fastest place that can prove it, and moves to a later tier only when the earlier one truly cannot.
 L3 is maple's Mac, driven by the standing local-verification thread (remote control), and only for what tiers 1 and 2 cannot do.
-1. The thread's own cloud container (default, no queue): `quality_gate.ps1` (or its ruff command), pytest with isolated app data,
-   the fake-model end-to-end CLI tests (`tests/fixtures/cli_engine.py`), the `ui/` type check and build, the Node tests,
-   the UI text fit check (Playwright), and `cargo test` / `cargo check` in `src-tauri/`. Word, Excel and PDF output can be
-   pre-checked by converting it with headless LibreOffice and reading the result.
-2. GitHub hosted runners, on demand, for the shipped platforms (macOS on Apple silicon, Windows x64): packaging and the frozen
-   smoke test (a manual run of `build-distributions.yml` builds an unsigned test package and never touches a Release),
-   the one-click component installs, the SOCKS proxy check and the Windows file-name tests.
-   The full pytest suite also runs on Windows (`.github/workflows/windows-tests.yml`): nightly, and with every test package and formal
-   release (a formal release waits for it), and in the merge queue when its own workflow changes. Not on each PR. A failed nightly run opens or comments on the issue
-   「Windows 完整测试失败（每晚定时）」; whoever sees it open fixes it first. A test that truly only applies to macOS or
-   Linux is skipped on Windows with the reason in the skip message, never to make the run green. A weekly dependency audit
-   (`.github/workflows/dependency-audit.yml`) runs pip-audit on `constraints-release-py311.txt` and `npm audit` in `ui/`;
-   it also runs on PRs that change those files (`.github/ci-paths/dependency-audit.txt`), and a failed weekly run opens 「依赖有已公开漏洞（每周检查）」. The real-model check
-   (`live-model` in `pr-checks.yml`) translates a tiny synthetic workbook and document with a real model; it reads the
-   `ANTHROPIC_API_KEY` Actions secret, never runs for pull requests from forks, and skips with a notice when the secret is missing.
+1. The thread's own cloud container or local Mac isolated `git worktree` (via `mac-ci-turn <command>`, 1–5 min, zero
+   external downloads, headless only — never popping GUI windows): `quality_gate.ps1` (or its ruff command), pytest with
+   isolated app data, the fake-model end-to-end CLI tests (`tests/fixtures/cli_engine.py`), the `ui/` type check and build,
+   the Node tests, the UI text fit check (Playwright), and `cargo test` / `cargo check` in `src-tauri/`. Word, Excel and
+   PDF output can be pre-checked by converting it with headless LibreOffice and reading the result.
+2. GitHub hosted runners:
+   - Routine PR and merge-queue checks (`pr-checks.yml`) run on **Linux (`ubuntu-latest`) and Windows (`windows-latest`)
+     only** (0 GitHub Mac CI; manual `shared-oda-install`, `shared-component-install` and `shared-socks-proxy` checks
+     also run on `windows-latest` only).
+   - Formal release builds (`release.yml` / version tag push → `build-distributions.yml`) and on-demand manual unsigned
+     test packages / `startup-bench.yml` run on GitHub cloud `macos-15` (Apple silicon, Developer ID signing &
+     notarization for formal releases) and `windows-latest` (x64 NSIS packaging) — never build formal release packages
+     locally.
+   - The full pytest suite also runs on Windows (`.github/workflows/windows-tests.yml`): nightly, and with every test package and formal
+     release (a formal release waits for it), and in the merge queue when its own workflow changes. Not on each PR. A failed nightly run opens or comments on the issue
+     「Windows 完整测试失败（每晚定时）」; whoever sees it open fixes it first. A test that truly only applies to macOS or
+     Linux is skipped on Windows with the reason in the skip message, never to make the run green. A weekly dependency audit
+     (`.github/workflows/dependency-audit.yml`) runs pip-audit on `constraints-release-py311.txt` and `npm audit` in `ui/`;
+     it also runs on PRs that change those files (`.github/ci-paths/dependency-audit.txt`), and a failed weekly run opens 「依赖有已公开漏洞（每周检查）」. The real-model check
+     (`live-model` in `pr-checks.yml`) translates a tiny synthetic workbook and document with a real model; it reads the
+     `ANTHROPIC_API_KEY` Actions secret, never runs for pull requests from forks, and skips with a notice when the secret is missing.
 3. maple's handover list (only what no runner can do): real Microsoft Word and Excel behaviour (accepting or rejecting revisions,
    updating a table of contents, column alignment and images as Word draws them), maple's own files and drawings, and the upgrade
-   check against the previous version's real data directory. Updating from the previous installed version through the app is not
+   check against the previous version's real data directory. Real-window / foreground-stealing GUI tests are paused on the
+   host Mac until a Tart VM environment is ready. Updating from the previous installed version through the app is not
    checked on each release (maple, 2026-11-30): `release.yml` already confirms `releases/latest`, `latest.json` and the updater
    signature key. It goes on the list only when a release changes the updater, signing or packaging code. Before an item goes on the list, try a substitute (synthetic data, a runner, LibreOffice);
    it goes on the list only when none can prove it.
@@ -267,46 +278,36 @@ L3 is maple's Mac, driven by the standing local-verification thread (remote cont
 - CI caches follow "CI download caching" below. A new cache is accepted after two runs where the second hits the cache, with
   both times in the PR.
 
-### maple's Mac as a runner
+### Local fast dev & merge mode on maple's Mac (formerly "maple's Mac as a runner")
 
-maple's Mac as a runner (maple, 2026-12-04, "two lanes"; shared with Moments and Lantern. The scripts on the Mac
-(`/usr/local/libexec/maple-mac-ci/`, `/tmp/maple-mac-ci.d`) are maintained only by Lantern's runner thread: never edit
-them or install another runner here; ask that thread for rule changes, which then apply to all three repositories):
-- This repository has two runners on the Mac. Build lane `xl-translator-mac-build`: builds, unit tests, checks that open
-  no window (up to 2 such jobs on the whole Mac). Window lane `xl-translator-mac-window` (the old label
-  `xl-translator-mac` is also this lane): real windows, UI tests, Finder (1 at a time, beside 1 build-lane job). The guard
-  on the Mac enforces this by label; jobs declare nothing else (`shared-` job ids no longer matter, existing ones stay).
-  Repositories take turns on each lane. Concurrency drops to 1 while maple uses the Mac or it is busy or hot.
-- The guard sets build parallelism to half the cores (`CARGO_BUILD_JOBS`, `MAKEFLAGS`, `CMAKE_BUILD_PARALLEL_LEVEL`,
-  `MAPLE_MAC_CORES`). `xcodebuild` does not read these: pass `-jobs "${MAPLE_MAC_CORES:-4}"` (on 12-04 two full-core jobs
-  overheated the Mac into forced sleep).
-- This repository is public, so GitHub's Macs are free for it. Where a macOS job runs is decided by our `mac-route` job
-  (`uses: ./.github/workflows/mac-route.yml`, `permissions: actions: read`, `want: ${{ vars.MAC_RUNNER }}`, `label:` the
-  lane) and `runs-on` taken from its `runs-on` output: the Mac when `MAC_RUNNER` is `self` and this repository's health
-  probe (`mac-health.yml`, every 15 minutes on the build lane) passed within the hour and none of our jobs for that
-  lane has waited over 10 minutes and none failed in "Set up job" on that lane within the hour (the probe also checks
-  that `launch.actions.githubusercontent.com` answers), otherwise GitHub's Mac.
-  `MAC_RUNNER=hosted` forces GitHub; fork PRs always use GitHub. Where we pin a hosted version (macos-15 like the release
-  build, macos-26 for actool), the job keeps the pin when the route says GitHub. The route and probe were copied from
-  Lantern (PR #245, commit 572916c); copy Lantern's changes only when it announces them.
-- Every workflow a PR triggers has `concurrency` with `cancel-in-progress: true` on the branch, so pushes do not pile up
-  in the Mac's queue.
-- Give any job that can land on the Mac at least 60 for `timeout-minutes`. That limit does not bound the wait for a
-  runner (GitHub cancels a queued job only after 24 hours), so `mac-route` also sends a job to GitHub's Mac when one of
-  our jobs for the same lane has waited over 10 minutes. Keep window-lane jobs under 30 minutes (another repository's
-  window job waits for them); split longer ones.
-- Formal releases (tag pushes, `release.yml`) always build on GitHub's Mac. A manual test package (`build-distributions.yml`) follows the route on the build lane; its `mac-route` job runs on every run (a skipped job would skip the formal release with it), and releases ignore its answer.
-- Anything heavy run by hand on that Mac (a local verification, a script, a simulator) takes a place with
-  `mac-ci-turn <command>` (ahead of queued CI jobs, released when done; `--wait 600` gives up after 10 minutes with exit
-  code 75); a timing that needs the whole Mac uses `mac-ci-turn --alone <command>`. Do not wait for "no Runner.Worker
-  process" instead: a queued job keeps that process alive, so the wait never ends.
-- While maple uses the Mac: no pop-ups, nothing that takes the foreground, none of maple's real data.
+Local fast dev & merge mode (maple, 2026-12-10, PR #589; replaces the old self-hosted `macci` runner workflow):
+- **0 GitHub Mac CI for routine PRs**: daily GitHub Mac CI (both the old `macci` self-hosted runners
+  `xl-translator-mac-build` / `xl-translator-mac-window` and cloud `macos-*` jobs in `pr-checks.yml`, `app-icon.yml`
+  and `oda-focus-probe.yml`) is paused. Routine PRs and the merge queue run GitHub Linux / Windows fast checks only
+  (summarized by `CI passed`), then merge via `auto-merge` (squash) once green.
+- **Local parallel dev & queued headless checks**: develop in parallel using isolated `git worktree` directories on the
+  Mac, and run heavy builds, checks and headless unit tests through `mac-ci-turn <command>` (1–5 min, zero external
+  downloads; `--wait 600` gives up after 10 minutes with exit code 75; whole-machine timings use
+  `mac-ci-turn --alone <command>`). Local tasks must stay headless and **never pop GUI windows or steal foreground focus**.
+  (Need to recompile `Assets.car` / refresh icon renders? Run `scripts/app_icon/macos_icon_previews.sh` locally in an
+  isolated worktree via `mac-ci-turn`.)
+- **Real-window UI tests**: real-window / foreground-stealing GUI tests are paused on the host Mac and will move into a
+  Tart VM once that environment is ready.
+- **Formal releases always build in GitHub cloud**: never build formal release packages locally on the Mac. After maple
+  confirms, trigger `.github/workflows/release.yml` (or push a stable `vX.Y.Z` tag) to run
+  `.github/workflows/build-distributions.yml` on GitHub cloud runners (`macos-15` Developer ID signing & notarization +
+  `windows-latest` NSIS packaging).
+- **Shared Mac guard & host boundaries**: the scripts on the Mac (`/usr/local/libexec/maple-mac-ci/`,
+  `/tmp/maple-mac-ci.d`) are shared with Moments and Lantern and maintained only by Lantern — never edit them or install
+  another runner here. While maple uses the Mac: no pop-ups, nothing that takes the foreground, none of maple's real data.
   `/Users/Shared/MomentsLab` and the `momentsowner` / `momentspartner` accounts belong to Moments; leave them alone.
   Retina screenshots are 4–7 MB each: shrink them before uploading.
 
 ### Local Tauri UI testing on maple's Mac
 
-Wrap-up for local Tauri UI testing (only for a session the owner starts on their own Mac; cloud threads verify by the tiers below):
+Wrap-up for local Tauri UI testing (only when the owner explicitly starts a local UI test session on their own Mac —
+real-window / foreground-stealing GUI tests are otherwise paused on the host Mac pending Tart VM; cloud threads verify by
+the tiers above):
 - Whenever you've locally modified `ui/`, `src-tauri/`, the Tauri startup path, or code that affects UI state, after self-testing you must proactively shut down old `Translator` / `tauri dev` / `api.launcher` processes, then start a fresh process from the current source.
 - On macOS, from the repo root run `cd src-tauri && ../ui/node_modules/.bin/tauri dev` with an isolated `TRANSLATOR_APP_DATA_DIR` set.
 - After launch you must confirm the new process's PID, start time, launch path, and sidecar health check, to make sure it isn't the old `/Applications/Translator.app` install or a stale in-memory process.
@@ -350,7 +351,7 @@ CI download caching (maple, 2026-11-28):
      ID` step in the macOS job was skipped or success) — never copied from the previous version. The old notes for V8.1.0 and V8.0.1
      said `formal-release`, but the actual builds were neither signed nor notarized.
 10. Tagging and formal publishing both use `.github/workflows/release.yml` (workflow_dispatch);
-   don't ask a local machine to push tags or run `gh release edit` on your behalf anymore. `step=tag` waits until the handover list is empty (see Verification tiers). Cloud sessions can't push tags or edit
+   don't build formal release packages locally on the Mac, and don't ask a local machine to push tags or run `gh release edit` on your behalf. Formal releases always build in GitHub cloud (`build-distributions.yml`: cloud `macos-15` Developer ID signing & notarization + `windows-latest` NSIS packaging). `step=tag` waits until the handover list is empty (see Verification tiers). Cloud sessions can't push tags or edit
    Releases, but they can trigger this workflow; every step requires maple's confirmation in the conversation first.
    - `step=tag`: tags `v{version}` on main and triggers the formal build. It requires the PR checks for main's current commit
      to have passed (Python 3.11 + locked dependencies, no Office — the cloud equivalent of item 8);

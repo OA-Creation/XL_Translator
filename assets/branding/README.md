@@ -23,8 +23,9 @@ python3 scripts/generate_app_icons.py       # src-tauri/icons/*.png/.icns/.ico a
 ```
 
 `tests/test_app_icon.py` fails when the files and the generator drift apart,
-or when `Assets.car` is older than `Translator.icon`. For a pull request that
-changes the icon, the `App icon` workflow recompiles `Assets.car` on a Mac with
-Xcode 26+ (the project's own Mac when `MAC_RUNNER=self`, else GitHub's
-macos-26), commits it and the renders back to the branch, and checks on
-macOS 15 that older systems fall back to `icon.icns`.
+or when `Assets.car` is older than `Translator.icon`. On pull requests, the
+`App icon` workflow (`.github/workflows/app-icon.yml`) runs the Ubuntu
+source-vs-generator checks only (daily GitHub Mac CI is paused); to recompile
+`Assets.car` with Xcode 26+ and refresh `macos-renders/`, run
+`scripts/app_icon/macos_icon_previews.sh` locally on a Mac in an isolated
+`git worktree` via `mac-ci-turn` and commit the updated files.

@@ -103,7 +103,7 @@ compare 的 `label` 也要以 `batch-` 开头，否则占尺子主排队位。�
 
 - **测速**：每个提速 PR 只写清「为什么会快」，加逐字节相同（细则 0.6 的四条照旧）。具体数字每批量一次：`startup-bench.yml`（macOS、Windows）加合成大文件计时，这批之前和之后交替跑，各至少 5 次（单次超过 1 分钟的至少 3 次），看中位数、最快、最慢和百分比。确认变慢（两轮中位数都慢于改前最慢一次）→ 按上面第 5 步找出是哪个，关开关或撤回。
 - **打包**（`build-distributions.yml` 手动、不签名）：每批跑一次；碰到打包、依赖、启动路径的改动单独跑（见「六」）。
-- **Mac（maple 的电脑，L3）**：交接单照 AGENTS.md 攒满 5 项再交，平时不叫。发版前整批做一次。在那台 Mac 上手动跑的验证和测速一律用 `mac-ci-turn <命令>` 排队（占 1 个名额、排在等待的作业前面，跑完自动让出；`--wait 600` 十分钟轮不到就放弃；测速要整机独占用 `mac-ci-turn --alone <命令>`），不要再用「没有 Runner.Worker 进程才开跑」来判断。CI 作业放不放到那台 Mac 由本仓库里从 Lantern 复制来的选路决定（mac-route.yml + mac-health.yml），见 AGENTS.md「maple's Mac as a runner」。
+- **Mac（本机开发与 L3 交接）**：日常 GitHub Mac CI 与旧 `macci` 自托管运行器已停用（PR #589），不再经 `mac-route.yml` / `mac-health.yml` 向本机派发日常 CI 作业；日常编译与无头单测在本机独立 `git worktree` 中通过 `mac-ci-turn <命令>` 排队执行（1–5 分钟、零外网下载、严禁弹窗抢前台焦点；`--wait 600` 十分钟轮不到就放弃；整机测速用 `mac-ci-turn --alone <命令>`）。真窗口 / 抢焦点 GUI 测试暂不在宿主机跑，待 Tart 虚拟机就绪后迁入。正式发版包统一走 `release.yml` 触发 GitHub 云端 `build-distributions.yml`（`macos-15` + `windows-latest`），不用本机编正式发版包。L3 交接单照 `AGENTS.md` 攒满再交，发版前清空（见 `AGENTS.md` §6）。
 - **真机测速注意**（maple 的经验）：接电源（电池会降速、暂停后台任务）；不合盖、不锁屏（合盖会休眠，防休眠挡不住；锁屏打断界面测试）；测的时候机器不跑别的编译；每轮先看有没有明显异常（比如首次加载远超平时），异常那遍作废重跑；前后版本交替跑，多跑几遍看中位数。
 
 ## 六、仍然单独验证、不进批的改动
