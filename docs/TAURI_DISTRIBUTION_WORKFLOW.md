@@ -37,7 +37,7 @@ Windows 构建产出 NSIS 安装器（`installMode: currentUser`，不需要管�
 
 ## 发版步骤（release.yml）
 
-打标签和正式发布都由 `.github/workflows/release.yml` 在 GitHub 上执行，云端会话用 workflow_dispatch 触发即可，不需要本机推 tag 或运行 `gh release edit`。每一步都要先得到 maple 的确认。
+打标签和正式发布都由 `.github/workflows/release.yml` 在 GitHub 上执行，云端会话用 workflow_dispatch 触发即可，不需要本机推 tag 或运行 `gh release edit`。正式发版包统一通过 `release.yml` / push 稳定版本 tag 触发 GitHub 云端 `build-distributions.yml`（云端 `macos-15` Developer ID 签名公证 + `windows-latest` NSIS 打包）编译产出，**不用本机编正式发版包**。每一步都要先得到 maple 的确认。
 
 1. 版本号改动（`app_meta.py` 等五处 + `docs/CHANGELOG.md` 顶部 `## VX.Y.Z`）合进 main，等 main 上的 PR checks 变绿。
 2. 运行 `release.yml`，`step=tag`、`version=X.Y.Z`，分支选 main。工作流核对版本号与 changelog、确认标签不存在、确认该提交的 PR checks 已通过，然后打 `vX.Y.Z` 标签，并以 `release=true` 触发 `build-distributions.yml`，产出**草稿** Release。

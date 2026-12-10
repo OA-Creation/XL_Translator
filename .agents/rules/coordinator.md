@@ -32,5 +32,6 @@ description: Antigravity coordinator workflow, model floor, verification tiers, 
   - 必过检查 `CI passed` 绿后直接开启 squash `auto-merge` 入队，入队后不再轮询盯守；仅同步、数据结构与旧数据迁移（`settings_migrations.py` 等）、密钥与隐私高风险改动合并前须做一轮独立 diff 审查。
 
 ## 4. 验证分流与跨仓边界
-- **三级验证分流**：严格按 `AGENTS.md` 验证层级走 L1 云端 Linux 容器优先 → L2 GitHub Actions 托管运行器 → L3 真机交接单（攒够批次统一提交，发版构建前必须清空）。禁止在维护者使用电脑时弹窗抢前台焦点。
-- **同组织三仓边界**：业务代码互不依赖；自托管 Mac 运行器选路规则跟随同组织 `OA-Creation/lantern` 同步，不在本仓单独改守护脚本；用户反馈分拣跳过带 `Moments` 标签或 `[Moments]` 前缀的条目。
+- **本机极速开发合并模式**：日常开发在本机多独立 `git worktree` 并行推进，重活编译与无头单测通过 `mac-ci-turn <命令>` 本地排队执行（1–5 分钟、零外网下载、**严禁弹出 GUI 窗口抢前台焦点**）；日常 PR 与合并队列**不跑 GitHub Mac CI**（0 GitHub Mac runner，旧 `macci` 自托管运行器已停用），推 PR 后仅过 GitHub Linux / Windows 快速检查（`CI passed`），全绿即走 `auto-merge`（squash）合入 `main`。真窗口 / 抢焦点 GUI 测试暂不在宿主机跑，待 Tart 虚拟机就绪后迁入虚拟机。
+- **正式发版与 L3 边界**：经维护者明确确认后，统一通过 `.github/workflows/release.yml` / push 版本 tag 触发 GitHub 云端流水线（`.github/workflows/build-distributions.yml`：云端 `macos-15` 签名公证 + `windows-latest` NSIS 打包）出包，**不用本机编正式发版包**；L3 真机交接单按 `AGENTS.md` 发版前清空。
+- **同组织三仓边界**：业务代码互不依赖；旧 `macci` 自托管 Mac 运行器已停用，本机共享排队脚本（`/usr/local/libexec/maple-mac-ci/`）仍统一归同组织 `OA-Creation/lantern` 维护，不在本仓擅改；用户反馈分拣跳过带 `Moments` 标签或 `[Moments]` 前缀的条目。
