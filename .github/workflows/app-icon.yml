@@ -1,7 +1,9 @@
 name: App icon
 
-# 只在图标相关文件改动时跑：检查源文件和生成器一致，并在 macOS 上用苹果自己的
-# 工具（actool / ictool / Finder）编译、渲染新图标，渲染图作为 artifact 上传。
+# 只在图标相关文件改动时跑：检查源文件和生成器一致。
+# 注：GitHub Mac CI（含 self-hosted 与云端 macos-*）已暂停，macOS 上的 actool / ictool /
+# Finder 编译渲染作业已从本工作流移除，需要重编 Assets.car 或看渲染图时改由本机隔离 worktree +
+# mac-ci-turn 直跑（scripts/app_icon/macos_icon_previews.sh）。
 # 由 pr-checks.yml 调用（路径清单 .github/ci-paths/app-icon.txt；PR 上跑，合并队列里
 # 相关文件没变就不重跑），结果算进必过的「CI passed」。也可以手动触发。
 on:
@@ -11,8 +13,6 @@ on:
 permissions:
   contents: read
 
-# A new push to the same branch cancels the older run, so pushes do not pile up
-# in the Mac's queue.
 concurrency:
   group: app-icon-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -29,79 +29,3 @@ jobs:
       - run: python -m pip install numpy Pillow pytest
       - run: python scripts/app_icon/wen_to_a_mark.py --check
       - run: python -m pytest -q tests/test_app_icon.py
-
-  # maple's Mac or GitHub's: mac-route.yml (copied from Lantern; rules in
-  # AGENTS.md, "maple's Mac as a runner"). MAC_RUNNER=self and a
-  # health probe that passed within the hour pick the Mac; forks never do.
-  mac-route:
-    permissions:
-      actions: read
-    uses: ./.github/workflows/mac-route.yml
-    with:
-      want: ${{ vars.MAC_RUNNER }}
-      label: xl-translator-mac-window
-
-  macos-new:
-    # Compiles Translator.icon with actool (Xcode 26 or newer), renders every
-    # appearance and the glass variants with ictool, and asks Finder which
-    # icon a bundle shows. GitHub's macos-26 queue is very long, so this runs
-    # on maple's Mac whenever the shared route picks it (no sudo there; its
-    # default Xcode is new enough), else on GitHub's macos-26. It asks Finder,
-    # so on the Mac it takes the window lane (xl-translator-mac-window). The timeout
-    # includes the wait for the Mac.
-    name: macOS 26+ icon renders (actool, ictool, Finder)
-    needs: mac-route
-    runs-on: ${{ contains(needs.mac-route.outputs.runs-on, 'self-hosted') && fromJSON(needs.mac-route.outputs.runs-on) || 'macos-26' }}
-    timeout-minutes: 60
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6.0.3
-        with:
-          # The branch itself, so a recompiled Assets.car can be pushed back.
-          ref: ${{ github.head_ref || github.ref }}
-      - name: Use the newest Xcode 26
-        if: runner.environment == 'github-hosted'
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)"
-      - run: bash scripts/app_icon/macos_icon_previews.sh "$RUNNER_TEMP/icon-previews"
-      # The release build runs on macOS 15, where actool cannot compile .icon,
-      # so the compiled Assets.car is committed. When Translator.icon changed,
-      # commit the fresh one (and the renders, for review) to the PR branch.
-      - name: Commit Assets.car and renders if Translator.icon changed
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          set -euo pipefail
-          if python3 scripts/app_icon/icon_source_hash.py --check; then exit 0; fi
-          cp "$RUNNER_TEMP/icon-previews/Assets.car" src-tauri/icons/Assets.car
-          python3 scripts/app_icon/icon_source_hash.py --write
-          rm -rf assets/branding/macos-renders && mkdir -p assets/branding/macos-renders
-          for f in "$RUNNER_TEMP"/icon-previews/*.png; do
-            sips -Z 256 "$f" --out "assets/branding/macos-renders/$(basename "$f")" >/dev/null
-          done
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src-tauri/icons/Assets.car src-tauri/icons/Assets.car.source-sha256 assets/branding/macos-renders
-          git commit -m "重新编译 macOS 26 图标 Assets.car（App icon 工作流自动提交）"
-          git push origin "HEAD:${GITHUB_HEAD_REF}"
-      # No artifact upload here: the self-hosted Mac's network can't always
-      # fetch or run upload-artifact, and the renders are committed with
-      # Assets.car (assets/branding/macos-renders) whenever they change.
-
-  macos-15:
-    # actool cannot compile .icon on macOS 15 (its asset agent crashes with
-    # every Xcode 26 there). This checks that the committed Assets.car is a
-    # valid app icon catalog and that Finder on macOS 15 falls back to
-    # icon.icns.
-    name: macOS 15 falls back to icon.icns
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6.0.3
-      - run: bash scripts/app_icon/macos_icon_previews.sh "$RUNNER_TEMP/icon-previews"
-        env:
-          PRECOMPILED_CAR: src-tauri/icons/Assets.car
-      - uses: actions/upload-artifact@v7.0.1
-        if: always()
-        with:
-          name: icon-previews-macos-15
-          path: ${{ runner.temp }}/icon-previews
