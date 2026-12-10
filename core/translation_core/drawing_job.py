@@ -70,6 +70,9 @@ class DrawingJob:
     checked: list[str] = field(default_factory=list)
     #: 普通翻译交回的原样结果（带复查结果的 ``TranslationResults``）。
     raw_results: Any = None
+    #: 译前冻结后的控制码映射：{原文本: FrozenCadText} 与 {脱壳文本: [原文本...]}。
+    frozen_plain: dict[str, Any] = field(default_factory=dict)
+    masked_to_originals: dict[str, list[str]] = field(default_factory=dict)
     #: 送给模型的条数、模型翻译总用时。
     sent: int = 0
     translate_seconds: float = 0.0

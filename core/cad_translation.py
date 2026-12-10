@@ -107,7 +107,21 @@ from core.text_language import (
 from core.request_log import TICK_SECONDS, WAIT_LOG_SECONDS, BatchRequestLog
 from core.nothing_translated import NothingTranslatedError
 from core.request_progress import InFlightRequestTracker
-from core.translation_review import has_garbled_chars, number_problem
+from core.cad_control_codes import (
+    CAD_PROTECT_HINT,
+    REASON_CAD_CONTROL_BROKEN,
+    FrozenCadText,
+    _find_stack_separator,
+    cad_control_problem,
+    freeze_cad_controls,
+    has_translatable_cad_content,
+    restore_cad_controls,
+    scan_field_end,
+    should_decode_dxf_unicode,
+    stack_has_translatable_text,
+    strip_cad_controls,
+)
+from core.translation_review import has_garbled_chars
 from core.language_registry import get_target_lang_display
 
 # 摘要表格给人看；manifest / report 里仍存内部状态码。
@@ -497,11 +511,11 @@ def _summarize_records(source: Path, records: Sequence[DxfRecord], options: CadP
             len(unit.plain_text) > options.max_text_length
             or not _has_translatable_content(unit.plain_text)
             or (unit.entity_type == "DIMENSION" and "<>" in unit.plain_text)
-            or not _matches_source_language(unit.plain_text, options.source_lang)
+            or not _matches_source_language(strip_cad_controls(unit.plain_text), options.source_lang)
         ):
             continue
         if options.skip_target_language:
-            verdict = classify_text_language(unit.plain_text, options.target_lang)
+            verdict = classify_text_language(strip_cad_controls(unit.plain_text), options.target_lang)
             if verdict == _LANG_TARGET:
                 continue
             if verdict == _LANG_UNSURE:
@@ -964,18 +978,66 @@ def _decode_mbcs_escape(match: re.Match[str]) -> str:
         return match.group(0)
 
 
+_MTEXT_STACK_RE = re.compile(r"\\[Ss]([^;]*);")
+_MTEXT_STYLE_CMD_RE = re.compile(r"\\[fFhHwWcCaAtTqQp][^;]*;")
+_PLAIN_SENTINEL_RE = re.compile(r"\x00(\d+)\x00")
+
+
+def _decode_dxf_unicode_for_plain(match: re.Match[str]) -> str:
+    codepoint = int(match.group(1), 16)
+    return chr(codepoint) if should_decode_dxf_unicode(codepoint, match.string, match.end()) else match.group(0)
+
+
 def _plain_text(value: str) -> str:
-    """Decode DXF Unicode/multibyte escapes and remove inline formatting for matching."""
-    value = _DXF_UNICODE_RE.sub(lambda match: chr(int(match.group(1), 16)), value)
-    value = _DXF_MBCS_RE.sub(_decode_mbcs_escape, value)
-    value = value.replace("\\P", "\n")
+    """Decode DXF Unicode/multibyte escapes and remove inline formatting for matching.
+
+    Preserves CAD dynamic fields (``%<\\...>%``), MTEXT stacked tolerances/fractions
+    (``\\S...;``), escaped literals / non-breaking spaces (``\\\\``, ``\\{``, ``\\}``,
+    ``\\~``), and engineering-symbol ``\\U+XXXX`` escapes so downstream freezing and
+    QA checks see them verbatim.
+    """
+    saved: list[str] = []
+    out: list[str] = []
+    pos = 0
+    length = len(value)
+    while pos < length:
+        char = value[pos]
+        if char == "%" and value.startswith("%<\\", pos):
+            field_end = scan_field_end(value, pos)
+            if field_end is not None:
+                out.append(f"\x00{len(saved)}\x00")
+                saved.append(value[pos:field_end])
+                pos = field_end
+                continue
+        if char == "\\":
+            if pos + 1 < length and value[pos + 1] in "~\\{}":
+                out.append(f"\x00{len(saved)}\x00")
+                saved.append(value[pos:pos + 2])
+                pos += 2
+                continue
+            stack_match = _MTEXT_STACK_RE.match(value, pos)
+            if stack_match:
+                decoded_stack = _DXF_UNICODE_RE.sub(_decode_dxf_unicode_for_plain, stack_match.group(0))
+                decoded_stack = _DXF_MBCS_RE.sub(_decode_mbcs_escape, decoded_stack)
+                out.append(f"\x00{len(saved)}\x00")
+                saved.append(decoded_stack)
+                pos = stack_match.end()
+                continue
+        out.append(char)
+        pos += 1
+    cleaned = "".join(out)
+    cleaned = _DXF_UNICODE_RE.sub(_decode_dxf_unicode_for_plain, cleaned)
+    cleaned = _DXF_MBCS_RE.sub(_decode_mbcs_escape, cleaned)
+    cleaned = cleaned.replace("\\P", "\n")
     # MTEXT style commands carry parameters up to ``;`` (for example
     # ``\fArial|b0;``). Removing only the initial letter leaves font names in
     # the sentence and causes them to be sent to the translator.
-    value = re.sub(r"\\[fFhHwWcCaAtTqQsSp][^;]*;", "", value)
-    value = _DXF_FORMAT_RE.sub("", value)
-    value = value.replace("{", "").replace("}", "")
-    return value.strip()
+    cleaned = _MTEXT_STYLE_CMD_RE.sub("", cleaned)
+    cleaned = _DXF_FORMAT_RE.sub("", cleaned)
+    cleaned = cleaned.replace("{", "").replace("}", "")
+    if saved:
+        cleaned = _PLAIN_SENTINEL_RE.sub(lambda m: saved[int(m.group(1))], cleaned)
+    return cleaned.strip()
 
 
 def _mtext_runs(value: str) -> tuple[CadTextRun, ...]:
@@ -983,12 +1045,24 @@ def _mtext_runs(value: str) -> tuple[CadTextRun, ...]:
 
     Formatting commands and braces are delimiters.  ``\\P`` is retained as a
     paragraph boundary in the assembled value but does not become a prompt.
+    Dynamic fields (``%<\\...>%``), escaped literals / ``\\~``, and pure-numeric
+    stacked tolerances/fractions (``\\S+0.05^-0.02;``) stay intact inside the run
+    so they are frozen atomically; text-bearing stacks (``\\S上^下;``) emit their
+    inner text sides as separate runs while keeping ``\\S``, separator and ``;``.
     The offsets refer to the original assembled group-1/group-3 string.
     """
     runs: list[CadTextRun] = []
     i = 0
     start: int | None = None
-    while i < len(value):
+    length = len(value)
+    while i < length:
+        if value[i] == "%" and value.startswith("%<\\", i):
+            field_end = scan_field_end(value, i)
+            if field_end is not None:
+                if start is None:
+                    start = i
+                i = field_end
+                continue
         if value[i] == "\\":
             unicode_escape = _DXF_CHAR_ESCAPE_RE.match(value, i)
             if unicode_escape:
@@ -996,14 +1070,46 @@ def _mtext_runs(value: str) -> tuple[CadTextRun, ...]:
                     start = i
                 i = unicode_escape.end()
                 continue
+            if i + 1 < length and value[i + 1] in "~\\{}":
+                if start is None:
+                    start = i
+                i += 2
+                continue
+            stack_match = _MTEXT_STACK_RE.match(value, i)
+            if stack_match:
+                body = stack_match.group(1)
+                if not stack_has_translatable_text(body):
+                    if start is None:
+                        start = i
+                    i = stack_match.end()
+                    continue
+                if start is not None and start < i:
+                    plain = _plain_text(value[start:i])
+                    if plain:
+                        runs.append(CadTextRun(start, i, plain))
+                    start = None
+                body_start = i + 2
+                body_end = stack_match.end() - 1
+                sep_rel = _find_stack_separator(body)
+                if sep_rel is not None:
+                    sides = ((body_start, body_start + sep_rel), (body_start + sep_rel + 1, body_end))
+                else:
+                    sides = ((body_start, body_end),)
+                for side_start, side_end in sides:
+                    if side_start < side_end:
+                        side_plain = _plain_text(value[side_start:side_end])
+                        if side_plain:
+                            runs.append(CadTextRun(side_start, side_end, side_plain))
+                i = stack_match.end()
+                continue
             if start is not None and start < i:
                 plain = _plain_text(value[start:i])
                 if plain:
                     runs.append(CadTextRun(start, i, plain))
                 start = None
-            m = re.match(r"\\[fFhHwWcCaAtTqQsSp][^;]*;", value[i:])
+            m = _MTEXT_STYLE_CMD_RE.match(value, i)
             if m:
-                i += len(m.group(0))
+                i = m.end()
                 continue
             if value[i:i + 2] == "\\P":
                 i += 2
@@ -1023,16 +1129,16 @@ def _mtext_runs(value: str) -> tuple[CadTextRun, ...]:
         if start is None:
             start = i
         i += 1
-    if start is not None and start < len(value):
+    if start is not None and start < length:
         plain = _plain_text(value[start:])
         if plain:
-            runs.append(CadTextRun(start, len(value), plain))
+            runs.append(CadTextRun(start, length, plain))
     return _join_split_runs(value, runs)
 
 
 # 两段文字之间只隔着这些（换字体、字高、颜色、下划线、括号）时，看上去就是连在一起的一句话。
-# \P 换行不算：换了行就是两句。
-_INLINE_GAP_RE = re.compile(r"(?:\\[fFhHwWcCaAtTqQsS][^;]*;|\\[LlOoKk]|[{}])*")
+# \P 换行与 \S 堆叠不算：各自保持结构边界。
+_INLINE_GAP_RE = re.compile(r"(?:\\[fFhHwWcCaAtTqQ][^;]*;|\\[LlOoKk]|[{}])*")
 
 
 def _join_split_runs(value: str, runs: Sequence[CadTextRun]) -> tuple[CadTextRun, ...]:
@@ -1409,14 +1515,15 @@ def _matches_source_language(text: str, source_lang: str) -> bool:
 
 
 def _has_translatable_content(text: str) -> bool:
-    # Digits, punctuation, CAD placeholders and symbol-only labels are not
-    # translation requests.  CJK and Latin letters are valid source content.
-    return bool(re.search(r"[A-Za-zÀ-ÿ\u3400-\u9fff]", text))
+    # Digits, punctuation, CAD placeholders, pure rebar/dimension/elevation
+    # annotations and symbol-only labels are not translation requests.
+    return has_translatable_cad_content(text)
 
 
 def _has_real_words(text: str) -> bool:
     """有成词的文字（汉字等非拉丁文字，或不是代号的拉丁单词）；C1518、1/B、3100X2100mm 没有。"""
-    return bool(_NON_LATIN_SCRIPT_RE.search(text)) or _has_latin_words(text)
+    cleaned = strip_cad_controls(text)
+    return bool(_NON_LATIN_SCRIPT_RE.search(cleaned)) or _has_latin_words(cleaned)
 
 
 def _language_result(item: Any) -> tuple[str | None, str]:
@@ -1446,13 +1553,14 @@ def _numeric_tokens(text: str) -> list[str]:
 
 
 def cad_rule_problem(source: str, target: str) -> str:
-    """CAD 在公共规则之外多查的一条：原文里的数字译文里都要有（不分语种）。
+    """CAD 统一规则检查：CAD 控制码/占位符完整性 + 剥离控制码后的公共数字对账。
 
     用的是 Excel、Word 那套公共数字规则（core.translation_review.number_problem）：
     2.5 与 2,5 是同一个数，数字随语序换了位置也算对（反馈 #23「25厚1:2.5水泥砂浆找平」）。
-    以前按顺序逐字比，法文、俄文的小数逗号和语序调整一律判错、丢掉译文。
+    对账前先剥离 ``%%132``、``\\U+00B2``、``\\H1.2x;``、``%<\\Ac...>%`` 等 CAD 控制码，
+    防止把控制码里的数字或字母算进数字对账。
     """
-    return number_problem(source, target)
+    return cad_control_problem(source, target)
 
 
 def _valid_translation(source: str, target: str, *, check_rules: bool = True) -> tuple[bool, str]:
@@ -1462,29 +1570,55 @@ def _valid_translation(source: str, target: str, *, check_rules: bool = True) ->
         return False, "译文为空"
     if has_garbled_chars(value, source):
         return False, "译文中有乱码"
-    if check_rules and cad_rule_problem(source, value):
-        return False, "译文中的数字与原文不一致"
+    if check_rules:
+        problem = cad_rule_problem(source, value)
+        if problem:
+            return False, problem if "CAD 控制码" in problem else "译文中的数字与原文不一致"
     return True, ""
+
+
+_SAFE_CONTROL_RE = re.compile(r"\\[fFhHwWcCaAtTqQp][^;]*;|\\[LlOoKk]|\\P|[{}]")
 
 
 def _safe_translation(original: str, translated: str) -> str:
     result = str(translated or "").strip()
-    control_re = re.compile(r"\\[fFhHwWcCaAtTqQsSp][^;]*;|\\[LlOoKk]|\\P|[{}]")
-    matches = list(control_re.finditer(original))
-    if not matches:
+    controls: list[tuple[int, int, str]] = []
+    pos = 0
+    length = len(original)
+    while pos < length:
+        if original[pos] == "%" and original.startswith("%<\\", pos):
+            field_end = scan_field_end(original, pos)
+            if field_end is not None:
+                pos = field_end
+                continue
+        if original[pos] == "\\":
+            if pos + 1 < length and original[pos + 1] in "~\\{}":
+                pos += 2
+                continue
+            stack_match = _MTEXT_STACK_RE.match(original, pos)
+            if stack_match:
+                pos = stack_match.end()
+                continue
+        match = _SAFE_CONTROL_RE.match(original, pos)
+        if match:
+            controls.append((pos, match.end(), match.group(0)))
+            pos = match.end()
+            continue
+        pos += 1
+    if not controls:
         return result
-    # Keep every control in sequence and replace all source prose with one
-    # translated run.  Multi-run MTEXT uses _replace_unit_runs below for exact
-    # positions; this helper remains safe for a single logical value.
+    # Keep every outer format control in sequence and replace all source prose
+    # with one translated run.  Multi-run MTEXT uses _replace_unit_runs below
+    # for exact positions; this helper remains safe for a single logical value.
     out: list[str] = []
     cursor = 0
     inserted = False
-    for match in matches:
-        if not inserted and match.start() > cursor and original[cursor:match.start()].strip():
+    for start, end, token in controls:
+        if not inserted and start > cursor and original[cursor:start].strip():
             out.append(result)
             inserted = True
-        out.append(match.group(0))
-        cursor = match.end()
+        out.append(token)
+        cursor = end
     if not inserted:
         out.append(result)
     return "".join(out)
@@ -1524,11 +1658,33 @@ def _writes_real_unicode(records: Sequence[DxfRecord], encoding: str) -> bool:
     return False
 
 
+_ASCII_CHUNK_TOKEN_RE = re.compile(
+    r"\\[fFhHwWcCaAtTqQsSp][^;]*;|\\U\+[0-9A-Fa-f]{4}|\\M\+[1-5][0-9A-Fa-f]{4}"
+    r"|\\[~\\{}]|\\[A-Za-z]|%%(?:%|\d{3}|[cCdDpPuUoOkK])"
+)
+
+
 def _ascii_chunks(value: str, limit: int = 240) -> list[str]:
-    # Never split a DXF Unicode escape or formatting command across records.
-    # The limit counts UTF-8 bytes, so a chunk of real CJK/accented
-    # characters stays within the group-value length CAD readers accept.
-    tokens = re.findall(r"\\[fFhHwWcCaAtTqQsSp][^;]*;|\\U\+[0-9A-Fa-f]{4}|\\M\+[1-5][0-9A-Fa-f]{4}|\\[A-Za-z]|.", value)
+    # Never split a DXF field, %% control code, Unicode escape, or formatting
+    # command across records.  The limit counts UTF-8 bytes, so a chunk of real
+    # CJK/accented characters stays within the group-value length CAD readers accept.
+    tokens: list[str] = []
+    pos = 0
+    length = len(value)
+    while pos < length:
+        if value[pos] == "%" and value.startswith("%<\\", pos):
+            field_end = scan_field_end(value, pos)
+            if field_end is not None:
+                tokens.append(value[pos:field_end])
+                pos = field_end
+                continue
+        match = _ASCII_CHUNK_TOKEN_RE.match(value, pos)
+        if match:
+            tokens.append(match.group(0))
+            pos = match.end()
+        else:
+            tokens.append(value[pos])
+            pos += 1
     chunks: list[str] = []
     current = ""
     for token in tokens:
@@ -2007,8 +2163,9 @@ def _summary_excerpt(text: str, limit: int = 60) -> str:
 
 
 def _content_key(text: str) -> str:
-    # 读回来时转换工具可能改动空格、换行（制表、段尾空格），只比字。
-    return "".join(str(text).split())
+    # 读回来时转换工具可能改动空格、换行（制表、段尾空格）或把 \U+XXXX 解成原字符，只比字。
+    decoded = _DXF_UNICODE_RE.sub(lambda match: chr(int(match.group(1), 16)), str(text))
+    return "".join(decoded.split())
 
 
 def _shared_ends(left: str, right: str) -> int:
@@ -2069,14 +2226,15 @@ def _select_candidates(
         if unit.entity_type == "DIMENSION" and "<>" in unit.plain_text:
             stats.skipped_non_text += 1
             continue
-        if not _matches_source_language(unit.plain_text, options.source_lang):
+        cleaned = strip_cad_controls(unit.plain_text)
+        if not _matches_source_language(cleaned, options.source_lang):
             stats.skipped_other_language += 1
             continue
         if options.skip_target_language:
-            verdict = classify_text_language(unit.plain_text, options.target_lang)
+            verdict = classify_text_language(cleaned, options.target_lang)
             if verdict == _LANG_TARGET:
                 stats.skipped_target_language += 1
-                if not _has_real_words(unit.plain_text):
+                if not _has_real_words(cleaned):
                     stats.skipped_codes += 1
                 continue
             if verdict == _LANG_UNSURE:
@@ -2197,6 +2355,36 @@ class CadTranslationPipeline:
             return ""
         lines = short_text_grid(records, _plain_text, lambda text: text in wanted)
         return grid_context_block(lines)
+    @staticmethod
+    def _strip_controls(text: str) -> str:
+        # 关键信息核对会把空白挤掉再切数字：用非数字标点分隔，避免控制码两侧数字粘连。
+        return strip_cad_controls(text, replacement=" | ")
+
+    @staticmethod
+    def _apply_typography(own: dict[str, str], target_lang: str) -> list[str]:
+        from core import typography_step
+
+        if not typography_step.enabled(target_lang):
+            return []
+        changed: list[str] = []
+        for source, value in list(own.items()):
+            frozen = freeze_cad_controls(value)
+            if not frozen.has_tokens:
+                fixed = typography_step.normalize_one(
+                    value, target_lang, source_text=source, plain_spaces=True,
+                )
+            else:
+                src_masked = freeze_cad_controls(source).masked
+                norm = typography_step.normalize_one(
+                    frozen.masked, target_lang, source_text=src_masked, plain_spaces=True,
+                )
+                restored = restore_cad_controls(frozen, norm)
+                fixed = restored if restored is not None else value
+            if fixed != value:
+                own[source] = fixed
+                changed.append(source)
+        return changed
+
     def _check_translation(self, source: str, value: str, *, check_rules: bool = True) -> tuple[bool, str]:
         if self.trust_translations:
             return (True, "") if value else (False, "译文为空")
@@ -2397,6 +2585,8 @@ class CadTranslationPipeline:
         already: int,
         total: int,
         translator: Callable[..., Mapping[str, Any]] | None = None,
+        extra_context: str = "",
+        review_contexts_override: Mapping[str, str] | None = None,
     ) -> Mapping[str, Any]:
         """调用翻译器，把逐批返回的进度折算进「AI 翻译」阶段，并把请求情况写进运行日志。
 
@@ -2443,16 +2633,19 @@ class CadTranslationPipeline:
             kwargs["should_stop"] = self.stop_requested
         if "error_callback" in parameters:
             kwargs["error_callback"] = on_error
-        if "context" in parameters and self.document_profile:
-            kwargs["context"] = self.document_profile
+        if "context" in parameters:
+            combined_context = "\n".join(part for part in (self.document_profile, extra_context) if part)
+            if combined_context:
+                kwargs["context"] = combined_context
         if "layout_context" in parameters and self._grid_context:
             kwargs["layout_context"] = self._grid_context
         # 记忆库词条随批附上、翻完核对：翻译器用会话把引擎包一层（TaskTermSession.wrap）。
         if "term_session" in parameters and self._term_session is not None:
             kwargs["term_session"] = self._term_session
         # 规则没过、交给模型复查时随条目附上前后几条文字（R3.2）。
-        if "review_contexts" in parameters and self._review_contexts:
-            kwargs["review_contexts"] = self._review_contexts
+        contexts_for_review = review_contexts_override if review_contexts_override is not None else self._review_contexts
+        if "review_contexts" in parameters and contexts_for_review:
+            kwargs["review_contexts"] = contexts_for_review
         # 逐批日志（分几批、每批返回几条和用时、久等提示）由 core.request_log 统一写，
         # Excel 和 Word 用的是同一套。日志行随进度一起发出，进度仍按真实返回计。
         request_log: BatchRequestLog | None = None
@@ -2617,7 +2810,7 @@ class CadTranslationPipeline:
                 for unit in candidates
                 if unit.unit_id in uncertain_units
                 for text in ([run.text for run in unit.runs] or [unit.plain_text])
-                if classify_text_language(text, options.target_lang) == _LANG_UNSURE
+                if classify_text_language(strip_cad_controls(text), options.target_lang) == _LANG_UNSURE
             }
             # 翻译这一段（文档说明 → 记忆库 → 术语表 → 送模型 → 收下 → 修复 → 定稿检查 → 进记忆库）：
             # 由统一核心「每张图纸去重」的走法驱动（core.translation_core.drawing_flow），调下面的 _drawing_* 方法。
@@ -2992,7 +3185,8 @@ class CadTranslationPipeline:
                 )
                 stats.residual_foreign_text_count = sum(
                     1 for unit in output_units
-                    if _is_residual_foreign_text(unit.plain_text, options.target_lang)
+                    if _has_translatable_content(unit.plain_text)
+                    and _is_residual_foreign_text(strip_cad_controls(unit.plain_text), options.target_lang)
                     and unit.plain_text.strip() not in flagged
                     and not kept_by_user_rules(unit.plain_text)
                 )
@@ -3232,16 +3426,56 @@ class CadTranslationPipeline:
         checked_set = set(job.checked)
         job.plain = [text for text in job.remaining if text not in checked_set]
 
+    def _freeze_batch(
+        self, texts: Sequence[str], job: DrawingJob,
+    ) -> tuple[list[str], dict[str, FrozenCadText], str, dict[str, str] | None]:
+        """译前冻结 CAD 控制码：去重脱壳文本，并在含冻结标记时生成保护提示与复查前后文映射。
+
+        ``trust_translations=True``（译文对照表重新写回，直接按原文字典查表）不冻结。
+        """
+        if self.trust_translations:
+            frozen_map = {text: FrozenCadText(text, text, ()) for text in texts}
+            return list(texts), frozen_map, "", None
+        frozen_map: dict[str, FrozenCadText] = {}
+        masked_list: list[str] = []
+        seen_masked: set[str] = set()
+        has_any_tokens = False
+        for text in texts:
+            frozen = freeze_cad_controls(text)
+            frozen_map[text] = frozen
+            if frozen.has_tokens:
+                has_any_tokens = True
+            job.masked_to_originals.setdefault(frozen.masked, []).append(text)
+            if frozen.masked not in seen_masked:
+                seen_masked.add(frozen.masked)
+                masked_list.append(frozen.masked)
+        extra_context = CAD_PROTECT_HINT if has_any_tokens else ""
+        review_contexts: dict[str, str] | None = None
+        if has_any_tokens and self._review_contexts:
+            review_contexts = dict(self._review_contexts)
+            for text, frozen in frozen_map.items():
+                if frozen.has_tokens and text in self._review_contexts:
+                    review_contexts.setdefault(frozen.masked, self._review_contexts[text])
+        return masked_list, frozen_map, extra_context, review_contexts
+
     def _drawing_send(self, job: DrawingJob) -> None:
-        """S9：分批送模型（规则没过的已在翻译服务里交给模型复查）。"""
+        """S9：译前冻结 CAD 控制码后分批送模型（规则没过的已在翻译服务里交给模型复查）。"""
+        masked_plain, frozen_map, extra_context, review_contexts = self._freeze_batch(job.plain, job)
+        job.frozen_plain = frozen_map
         job.raw_results = self._call_with_some_translated(
-            job.translations, job.plain, job.glossary, already=len(job.translations), total=len(job.texts)
+            job.translations,
+            masked_plain,
+            job.glossary,
+            already=len(job.translations),
+            total=len(job.texts),
+            extra_context=extra_context,
+            review_contexts_override=review_contexts,
         )
         job.sent += len(job.plain)
         job.translate_seconds += self.last_translate_seconds
 
     def _drawing_receive(self, job: DrawingJob) -> None:
-        """R5.9：逐条收下。复查没确认的、接口放弃的记原因；数字对不上、有乱码的不用；复查看过的只查硬伤。"""
+        """R5.9：逐条还原控制码并收下。复查没确认的、接口放弃的、控制码损坏的记原因；数字对不上、有乱码的不用。"""
         raw_results = job.raw_results
         if raw_results is None:
             return
@@ -3252,25 +3486,35 @@ class CadTranslationPipeline:
         rejected = dict(getattr(raw_results, "rejected", {}) or {})
         drafts = dict(getattr(raw_results, "drafts", {}) or {})
         for text in job.plain:
-            value = str(ai_results.get(text, "") or "").strip()
-            if not value and text in rejected:
-                job.invalid_reasons[text] = rejected[text] or "译文未通过自动检查"
+            frozen: FrozenCadText = job.frozen_plain.get(text) or FrozenCadText(text, text, ())
+            masked = frozen.masked
+            raw_value = str(ai_results.get(masked, "") or "").strip()
+            if not raw_value and masked in rejected:
+                job.invalid_reasons[text] = rejected[masked] or "译文未通过自动检查"
                 continue
-            if text not in ai_results:
+            if masked not in ai_results:
                 # 接口放弃的批次（重发后仍失败）：服务已把它们摘掉。记「未获得译文」，
                 # 不是「译文为空」——模型没交回空译文，是请求没成功。
                 job.invalid_reasons[text] = "未获得译文"
                 continue
+            if frozen.has_tokens:
+                restored = restore_cad_controls(frozen, raw_value)
+                if restored is None:
+                    job.invalid_reasons[text] = REASON_CAD_CONTROL_BROKEN
+                    continue
+                value = restored
+            else:
+                value = raw_value
             # 复查看过的（采用的、写最后一版的）只查硬伤，不再拿规则否决
             valid, _reason = self._check_translation(
-                text, value, check_rules=text not in accepted and text not in drafts
+                text, value, check_rules=masked not in accepted and masked not in drafts
             )
             if valid:
                 job.translations[text] = value
-                if text in accepted:
-                    job.review_accepted[text] = accepted[text]
-                elif text in drafts:
-                    job.review_drafts[text] = drafts[text]
+                if masked in accepted:
+                    job.review_accepted[text] = accepted[masked]
+                elif masked in drafts:
+                    job.review_drafts[text] = drafts[masked]
             else:
                 job.invalid_reasons[text] = _reason
 
@@ -3282,28 +3526,39 @@ class CadTranslationPipeline:
         translations, stats = job.translations, job.stats
         self._check_stop()
         stats.language_checked = len(checked)
+        masked_checked, frozen_map, extra_context, _ = self._freeze_batch(checked, job)
         checked_results = dict(
             self._call_with_some_translated(
                 translations,
-                checked,
+                masked_checked,
                 job.glossary,
                 already=len(translations),
                 total=len(job.texts),
                 translator=self.language_translator,
+                extra_context=extra_context,
             )
         )
         job.sent += len(checked)
         job.translate_seconds += self.last_translate_seconds
         target_code = _base_lang(job.options.target_lang)
         for text in checked:
-            value, source_code = _language_result(checked_results.get(text))
-            if value is None:
+            frozen = frozen_map.get(text) or FrozenCadText(text, text, ())
+            raw_value, source_code = _language_result(checked_results.get(frozen.masked))
+            if raw_value is None:
                 job.invalid_reasons[text] = "未获得译文"
                 continue
             if source_code == target_code:
                 # 模型确认原文已是目标语言：保留原文，不算翻译，也不用复核。
                 job.kept_texts.add(text)
                 continue
+            if frozen.has_tokens:
+                restored = restore_cad_controls(frozen, raw_value)
+                if restored is None:
+                    job.invalid_reasons[text] = REASON_CAD_CONTROL_BROKEN
+                    continue
+                value = restored
+            else:
+                value = raw_value
             valid, _reason = self._check_translation(text, value)
             if valid:
                 translations[text] = value
