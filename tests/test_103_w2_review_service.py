@@ -260,6 +260,82 @@ class ReviewEdit103W2ServiceTests(IsolatedAppDataTestCase):
         self.assertEqual(edits["r3"], "该护栏结构必须满足侧向荷载要求。")
         self.assertNotIn("r4", edits)
 
+    def test_b01_locate_source_term_finds_real_tm_entry_end_to_end(self) -> None:
+        from core import tm_manager
+
+        tm_manager.init_db()
+        inserted = tm_manager.insert_manual_entry_detailed(
+            "disjoncteur principal",
+            "总开关",
+            "fr-zh",
+            usage=tm_manager.USAGE_ALWAYS,
+        )
+        self.assertEqual(inserted.status, "written")
+
+        long_source = "Le disjoncteur principal doit être isolé avant toute intervention de maintenance sur le tableau."
+        found = term_diff.locate_source_term(
+            long_source,
+            "总开关",
+            other_sources=[],
+            max_len=25,
+            lang_pair="fr-zh",
+        )
+        self.assertEqual(found, "disjoncteur principal")
+
+        # 端到端通过 ReviewEditService.save() 在单行长句无其余匹配时仍能借真实记忆库反推源词
+        task_id = "task-b01-tm-reverse-lookup"
+        tasks = _FakeTaskManager({
+            task_id: {
+                "task_id": task_id,
+                "surface": "word",
+                "state": "completed_with_issues",
+                "terminal": True,
+                "result": {"translated_files": 1},
+            },
+        })
+        store.save_ledger(
+            task_id,
+            {
+                "task_id": task_id,
+                "surface": "word",
+                "flow": "task",
+                "target_lang": "zh",
+                "rewritable": True,
+                "reason": "",
+                "files": [
+                    {
+                        "key": "f1",
+                        "name": "manual.docx",
+                        "path": "/projects/hv-station/manual.docx",
+                        "output_path": "/projects/hv-station/out/manual.docx",
+                        "output_name": "manual.docx",
+                        "rows": [
+                            {
+                                "key": "r1",
+                                "source": long_source,
+                                "translation": "在对配电盘进行任何维护操作前必须断开总开关。",
+                                "review": True,
+                                "reason": "术语待确认",
+                                "kept": False,
+                            },
+                        ],
+                    }
+                ],
+                "rewrites": [],
+            },
+            None,
+        )
+        service = ReviewEditService(tasks, _FakeCadReview())
+        saved = service.save(task_id, "f1", "r1", "在对配电盘进行任何维护操作前必须断开主断路器。")
+        hint = saved.get("term_hint")
+        self.assertIsNotNone(hint)
+        assert hint is not None
+        self.assertEqual(hint["old_frag"], "总开关")
+        self.assertEqual(hint["new_frag"], "主断路器")
+        self.assertEqual(hint["source_frag"], "disjoncteur principal")
+        self.assertEqual(hint["lang_pair"], "fr-zh")
+        self.assertEqual(hint["other_count"], 0)
+
     def test_b01_protects_babeldoc_formula_tokens_during_batch_replace(self) -> None:
         matches = term_diff.find_task_matches(
             files=[

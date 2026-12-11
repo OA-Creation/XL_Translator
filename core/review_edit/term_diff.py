@@ -289,13 +289,13 @@ def _lookup_tm_source(source: str, old_frag: str, lang_pair: str) -> str:
         from core import tm_manager
 
         tm_manager.init_db()
-        rows = tm_manager.query_entries(lang_pair=lang_pair, keyword=old_frag, page=1, page_size=20)
-        entries = rows.get("entries") if isinstance(rows, Mapping) else rows
-        if not isinstance(entries, Sequence):
-            return ""
+        entries, _total = tm_manager.search_entries(
+            lang_pair=lang_pair,
+            keyword=old_frag,
+            page=1,
+            page_size=20,
+        )
         for item in entries:
-            if not isinstance(item, Mapping):
-                continue
             src = str(item.get("source_text") or "").strip()
             tgt = str(item.get("target_text") or "").strip()
             if src and tgt.casefold() == old_frag.casefold() and src.casefold() in source.casefold():
