@@ -19,68 +19,36 @@ import { navigate, currentView, onNavigate, type ViewId } from "./router";
 import { icon } from "./icons";
 import { t } from "./i18n";
 import { setGuideEntry } from "./shell";
-import { isQuickStartOpen, onQuickStartClosed, readPreferences, updatePreferences } from "./quickstart";
+import { updatePreferences } from "./quickstart";
 import { el, type Go } from "./guide-methods";
-import { guideContent, guideVersion, hasGuide, isTranslatePage, type GuideId, type GuideScreen } from "./guide-pages";
+import { guideContent, guideVersion, hasGuide, type GuideId, type GuideScreen } from "./guide-pages";
 import "./guide.css";
 import { flipPanes, leaveAndRemove } from "./motion";
 
 export type { GuideId } from "./guide-pages";
 
 // ---------------------------------------------------------------------------
-// 看过没有
+// 看过记录（按需打开使用说明后写入，不再首次进页自动强弹）
 // ---------------------------------------------------------------------------
 
-/** 本次运行里已知弹过的版本（写后端失败也记在这里，这次运行不会再弹第二次）。 */
-const seenLocal = new Map<string, number>();
-let remoteSeen: Promise<Record<string, number>> | null = null;
 let activeClose: (() => void) | null = null;
-let waitingForQuickStart: (() => void) | null = null;
-
-function loadSeen(): Promise<Record<string, number>> {
-  if (!remoteSeen) {
-    remoteSeen = readPreferences().then((prefs) => {
-      const seen: Record<string, number> = {};
-      const raw = prefs.guides_seen;
-      if (raw && typeof raw === "object") {
-        for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-          if (typeof value === "number") seen[key] = value;
-        }
-      }
-      // 10-27 版指引只存了「看过没有」：当作看过第 1 版。
-      if (prefs.pdf_guide_seen && !seen.pdf) seen.pdf = 1;
-      if (prefs.cad_guide_seen && !seen.cad) seen.cad = 1;
-      return seen;
-    });
-    remoteSeen.catch(() => { remoteSeen = null; });
-  }
-  return remoteSeen;
-}
-
-/** 这一页现在这一版的说明弹过没有。 */
-async function alreadyShown(id: GuideId): Promise<boolean> {
-  const seen = Math.max(seenLocal.get(id) ?? 0, (await loadSeen())[id] ?? 0);
-  return seen >= guideVersion(id);
-}
 
 function markSeen(id: GuideId): void {
   const version = guideVersion(id);
-  seenLocal.set(id, version);
   void updatePreferences({ guides_seen: { [id]: version } }).catch(() => undefined);
 }
 
 // ---------------------------------------------------------------------------
-// 顶栏入口和自动弹出
+// 顶栏入口（用户主动点击「使用说明」或帮助页入口时按需打开）
 // ---------------------------------------------------------------------------
 
-/** 换页时挂上（或拿掉）顶栏「使用说明」。翻译页以外的页面在这里自动弹。 */
+/** 换页时挂上（或拿掉）顶栏「使用说明」。不再在首次进入页面时自动弹出三屏教程。 */
 function onPageChange(id: string): void {
   if (!hasGuide(id)) {
     setGuideEntry(null);
     return;
   }
   setGuideEntry({ label: t("使用说明"), onClick: () => openGuide(id) });
-  if (!isTranslatePage(id)) void maybeAutoShowGuide(id, () => false);
 }
 
 let listening = false;
@@ -95,34 +63,10 @@ export function initGuides(): void {
 }
 
 /**
- * 第一次进入某页、该页状态已知之后调用。busy 为 true（该页有任务在跑）时这次不弹；
- * 快速开始开着时等它关掉，届时人还在这一页、页上也没任务才弹。
+ * 兼容翻译页挂载调用：已停用首次进页自动强弹教程，保留顶栏「使用说明」与帮助页按需打开。
  */
-export async function maybeAutoShowGuide(id: GuideId, busy: () => boolean): Promise<void> {
-  if (activeClose || busy()) return;
-  let shown: boolean;
-  try {
-    shown = await alreadyShown(id);
-  } catch {
-    // 读不到设置时不弹：宁可漏弹一次，也不要每次进来都弹。
-    return;
-  }
-  if (shown || activeClose || busy() || currentView()?.id !== id) return;
-  if (isQuickStartOpen()) {
-    waitingForQuickStart?.();
-    const off = onQuickStartClosed(() => {
-      off();
-      waitingForQuickStart = null;
-      // 快速开始里点了某一页会紧接着进那一页，由那一页的挂载再来调；
-      // 这里只处理关掉快速开始时人本来就在这一页的情形。
-      window.setTimeout(() => {
-        if (currentView()?.id === id) void maybeAutoShowGuide(id, busy);
-      }, 0);
-    });
-    waitingForQuickStart = off;
-    return;
-  }
-  openGuide(id);
+export async function maybeAutoShowGuide(_id: GuideId, _busy: () => boolean): Promise<void> {
+  // 故意留空：禁止首次进入 7 个页面时自动弹出教程打断操作。
 }
 
 // ---------------------------------------------------------------------------

@@ -191,6 +191,7 @@ svg.ic.lg { width: 22px; height: 22px; }
 .tb-sub { line-height: 1.4; }
 .tb-right { margin-left: auto; display: flex; gap: 8px; align-items: center; flex: none; }
 .pill { white-space: nowrap; display: flex; align-items: center; gap: 7px; height: 30px; border: 1px solid var(--line); border-radius: 99px; padding: 0 12px; font-size: 12.5px; color: var(--ink-2); background: var(--surface); transition: background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out); }
+.pill .pill-status { white-space: nowrap; flex: none; }
 .pill:hover { background: var(--surface-2); border-color: var(--line-2); }
 .pill .dot { width: 7px; height: 7px; border-radius: 99px; background: var(--ink-3); }
 .pill.live { border-color: var(--tint-line); color: var(--tint-ink); background: var(--tint); }
@@ -786,23 +787,18 @@ table.review-tbl { table-layout: fixed; }
 /* bottom: 0 —— 栈本身撑满工作区（点得穿，不影响下面的内容），这样卡片的
    max-height: 100% 才有一个确定的参照：窗口有多高，卡片最多就有多高。
    没有它时百分比高度无解，说明一长卡片就会长出窗口底边（见 .utoast）。 */
+/* z-index 低于模态遮罩 .overlay (200)、菜单 .menu (210) 与提示气泡 .tip (260)，避免弹窗打开时穿透压住交互控件。 */
 .toast-stack {
-  position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 300;
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 150;
   display: flex; flex-direction: column; align-items: center; gap: 8px;
   padding-top: 76px; padding-bottom: 16px; pointer-events: none;
 }
 /* display: contents —— 格子本身不生成盒子，卡片直接参与栈的 flex 布局；空格不占位。 */
 .toast-slot { display: contents; }
-/* 一次性提示浮在顶栏中间那段空白上。位置换过三次，每一处都踩过坑：
-   - 顶部居中、顶栏下面（和更新卡片一起）：正好压在来源栏的「浏览」按钮上，扫描完那几秒点不到；
-   - 右下角：那里是「开始翻译」；
-   - 左下角：盖住清单末尾——扫描刚结束时被盖住的恰好是「跳过了哪些文件」那一行，设置页
-     则是表单最底下的按钮和说明。
-   顶栏左边是标题、右边是两颗药丸，中间本来就空着；提示只停几秒，偶尔压到一点副标题
-   也不挡任何操作。更新卡片从顶栏下沿（padding-top: 76px）往下排，两者不会叠在一起。 */
+/* 一次性提示置于工作区底部居中安全区：不遮挡顶栏标题/药丸、不压住路径栏「选择/重新读取」，也避开右下角「开始翻译」按钮。 */
 .toast-slot.ts-toast {
   display: flex; flex-direction: column; align-items: center; gap: 8px;
-  position: absolute; top: 11px; left: 50%; transform: translateX(-50%);
+  position: absolute; top: auto; bottom: 18px; left: 50%; transform: translateX(-50%);
   width: max-content; max-width: min(440px, calc(100% - 48px)); pointer-events: none;
 }
 

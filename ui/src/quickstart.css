@@ -4,15 +4,15 @@
 .qs-steps {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-bottom: 4px;
+  gap: 8px;
+  margin-bottom: 2px;
 }
 
 .qs-step {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: 3px;
+  padding: 8px 11px;
   border: 1px solid var(--line-2);
   border-radius: var(--r-sm);
   background: var(--surface-2);

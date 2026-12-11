@@ -204,6 +204,7 @@ function render(): void {
   more.addEventListener("click", () => openMenu(more, [{ label: t("新建规则包"), onSelect: () => void createPack() }]));
   top.append(more);
   page.append(top);
+  page.append(buildQuickRuleBar());
 
   const filters = el("div", "mr-filters");
   const rules = allRules();
@@ -477,6 +478,178 @@ function deleteRule(pack: RulePack, rule: UserRule): void {
 }
 
 // ---------------------------------------------------------------------------
+// 一句话快速建规则与快捷模板（C-07）
+// ---------------------------------------------------------------------------
+
+export interface QuickRulePrefill {
+  draft: UserRule;
+  sample: string;
+}
+
+/** 根据模式和匹配内容自动构造一条可直接命中的测试示例，避免普通用户手填示例。 */
+export function buildSampleForMatch(mode: MatchMode, value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (mode === "pattern") {
+    return trimmed.replace(/#/g, "1").replace(/@/g, "A").replace(/\*/g, "01");
+  }
+  if (mode === "contains" || mode === "equals") return trimmed;
+  return "";
+}
+
+function cleanTargetToken(raw: string): string {
+  return raw.trim().replace(/^[「『"“'‘【\[]+|[」』"”'’】\]。.,，;；]+$/g, "").trim();
+}
+
+function inferMatchMode(value: string): MatchMode {
+  return /[#@*]/.test(value) ? "pattern" : "contains";
+}
+
+/**
+ * 把一句自然语言或编号/专名快速解析为规则草稿与测试示例。
+ * 例：「KX-#### 不翻译」→ 保护片段 + 格式匹配 KX-#### + 示例 KX-1111；
+ *     「整段保留 DRAFT」→ 保留原文；
+ *     「遇到表头时要求：使用名词短语」→ 附加要求；
+ *     「译文中不应出现 TBD」→ 核对（译文中不应出现）。
+ */
+export function parseQuickRuleDraft(rawText: string): QuickRulePrefill {
+  const draft = blankRule();
+  const text = rawText.trim();
+  if (!text) return { draft, sample: "" };
+
+  // 1) 附加要求：「遇到 X 时要求 Y」「遇到 X，要求 Y」「X 要求：Y」
+  const reqMatch = text.match(/^(?:遇到|碰到|包含|当出现)?\s*(.+?)\s*(?:时|后)?(?:，|,)?\s*(?:附加要求|要求|请|需)\s*[:：]?\s*(.+)$/) // i18n-ignore 解析用户输入句式
+    ?? text.match(/^when\s+(.+?)\s+require\s*[:：]?\s*(.+)$/i);
+  if (reqMatch && reqMatch[1].trim() && reqMatch[2].trim()) {
+    const target = cleanTargetToken(reqMatch[1]);
+    const requirement = reqMatch[2].trim();
+    if (target) {
+      draft.kind = "require";
+      draft.match = { mode: inferMatchMode(target), value: target };
+      draft.requirement = requirement;
+      draft.name = target;
+      return { draft, sample: buildSampleForMatch(draft.match.mode, target) };
+    }
+  }
+
+  // 2) 核对：「译文中不应出现 X」「译文不应出现 X」「译文中应出现 X」
+  const absentMatch = text.match(/^(?:译文中?|翻译后)?(?:不应出现|不要出现|不能出现|禁止出现)\s*(.+)$/); // i18n-ignore 解析用户输入句式
+  if (absentMatch && absentMatch[1].trim()) {
+    const target = cleanTargetToken(absentMatch[1]);
+    if (target) {
+      const mode = inferMatchMode(target);
+      draft.kind = "check";
+      draft.expect_kind = "absent";
+      draft.match = { mode, value: target };
+      draft.expect = { mode, value: target };
+      draft.name = target;
+      return { draft, sample: buildSampleForMatch(mode, target) };
+    }
+  }
+  const presentMatch = text.match(/^(?:译文中?|翻译后)?(?:必须出现|必须包含|应出现|应保留)\s*(.+)$/); // i18n-ignore 解析用户输入句式
+  if (presentMatch && presentMatch[1].trim()) {
+    const target = cleanTargetToken(presentMatch[1]);
+    if (target) {
+      const mode = inferMatchMode(target);
+      draft.kind = "check";
+      draft.expect_kind = "present";
+      draft.match = { mode, value: target };
+      draft.expect = { mode, value: target };
+      draft.name = target;
+      return { draft, sample: buildSampleForMatch(mode, target) };
+    }
+  }
+
+  // 3) 整段保留原文 vs 保护片段（不翻译 / 保留原文 / 保持原样）
+  const wholeKeep = /整段|全段|整句|whole\s+segment/i.test(text); // i18n-ignore 解析用户输入句式
+  let stripped = text
+    .replace(/^(?:请)?(?:把|将)?\s*/g, "") // i18n-ignore 解析用户输入句式
+    .replace(/^(?:整段|全段|整句)\s*/g, "") // i18n-ignore 解析用户输入句式
+    .replace(/^(?:不翻译|不要翻译|不用翻译|保留原文|保留|保持原样|保护片段|保护|do\s+not\s+translate|don't\s+translate|keep|protect|ne\s+pas\s+traduire)\s*[:：]?\s*/i, "") // i18n-ignore 解析用户输入句式
+    .replace(/\s*(?:一律|全部|都)?(?:不翻译|不要翻译|不用翻译|保留原文|保持原样|原样保留|不译|keep\s+as\s+is|do\s+not\s+translate|ne\s+pas\s+traduire)\s*$/i, ""); // i18n-ignore 解析用户输入句式
+  const target = cleanTargetToken(stripped || text);
+  const mode = inferMatchMode(target);
+  draft.kind = wholeKeep ? "keep" : "protect";
+  draft.match = { mode, value: target };
+  draft.name = target;
+  return { draft, sample: buildSampleForMatch(mode, target) };
+}
+
+function quickTemplates(): Array<{ label: string; build: () => QuickRulePrefill }> {
+  return [
+    {
+      label: t("编号格式不翻译"),
+      build: () => {
+        const draft = blankRule();
+        draft.kind = "protect";
+        draft.match = { mode: "pattern", value: "KX-####" };
+        draft.name = t("编号格式不翻译");
+        return { draft, sample: "KX-1024" };
+      },
+    },
+    {
+      label: t("品牌/公司名保留原文"),
+      build: () => {
+        const draft = blankRule();
+        draft.kind = "protect";
+        draft.match = { mode: "contains", value: "" };
+        draft.name = t("品牌/公司名保留原文");
+        return { draft, sample: "" };
+      },
+    },
+    {
+      label: t("命中时附加要求"),
+      build: () => {
+        const draft = blankRule();
+        draft.kind = "require";
+        draft.match = { mode: "contains", value: "" };
+        draft.name = t("命中时附加要求");
+        return { draft, sample: "" };
+      },
+    },
+  ];
+}
+
+function buildQuickRuleBar(): HTMLElement {
+  const wrap = el("div", "mr-quick");
+  const row = el("div", "mr-quick-row");
+  const quickInput = el("input", "mr-input");
+  quickInput.type = "text";
+  quickInput.maxLength = 300;
+  quickInput.placeholder = t("用一句话添加规则，例如：KX-#### 不翻译、CIVISAFE 保留原文、遇到表头要求使用名词短语…");
+  const submit = () => {
+    const raw = quickInput.value.trim();
+    if (!raw) {
+      openEditor(null, null);
+      return;
+    }
+    const prefill = parseQuickRuleDraft(raw);
+    quickInput.value = "";
+    openEditor(null, null, prefill);
+  };
+  quickInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      submit();
+    }
+  });
+  row.append(
+    quickInput,
+    createButton({ label: t("快速创建"), icon: "plus", onClick: submit }),
+  );
+  const tpls = el("div", "mr-quick-tpls");
+  tpls.append(el("span", "", t("快捷模板：")));
+  for (const tpl of quickTemplates()) {
+    const chip = el("button", "mr-quick-tpl", tpl.label);
+    chip.type = "button";
+    chip.addEventListener("click", () => openEditor(null, null, tpl.build()));
+    tpls.append(chip);
+  }
+  wrap.append(row, tpls);
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
 // 新建 / 编辑规则
 // ---------------------------------------------------------------------------
 
@@ -503,13 +676,18 @@ interface TestResult {
   lines: { text: string; spans: [number, number][] }[];
 }
 
-function openEditor(existing: UserRule | null, pack: RulePack | null): void {
+function openEditor(existing: UserRule | null, pack: RulePack | null, prefill?: QuickRulePrefill): void {
   if (!data) return;
-  const draft: UserRule = existing ? (JSON.parse(JSON.stringify(existing)) as UserRule) : blankRule();
-  let sample = existing ? "" : "";
+  const draft: UserRule = existing
+    ? (JSON.parse(JSON.stringify(existing)) as UserRule)
+    : prefill
+      ? (JSON.parse(JSON.stringify(prefill.draft)) as UserRule)
+      : blankRule();
+  let sample = existing ? "" : (prefill?.sample ?? "");
   let lastCount = 0;
   let testTimer = 0;
   let testSeq = 0;
+  const opener = document.activeElement as HTMLElement | null;
 
   const overlay = el("div", "overlay");
   const modal = el("div", "modal mr-dlg");
@@ -518,15 +696,24 @@ function openEditor(existing: UserRule | null, pack: RulePack | null): void {
   overlay.append(modal);
   const close = () => {
     document.removeEventListener("keydown", onKey);
+    const hadFocus = overlay.contains(document.activeElement);
     leaveAndRemove(overlay, "modal", { inner: modal });
+    if (hadFocus && opener?.isConnected) opener.focus?.();
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape" && !document.querySelector(`.overlay${NOT_LEAVING} .modal:not(.mr-dlg)`)) close();
   };
   document.addEventListener("keydown", onKey);
 
-  modal.append(el("h3", "", existing ? t("编辑规则") : t("新建规则")));
-  modal.append(el("div", "sub", t("规则用于指定特定写法的处理方式，不影响文件读写和模型配置。")));
+  const head = el("div", "mr-dlg-head");
+  head.append(
+    el("h3", "", existing ? t("编辑规则") : t("新建规则")),
+    el("div", "sub", t("规则用于指定特定写法的处理方式，不影响文件读写和模型配置。")),
+  );
+  modal.append(head);
+
+  const dlgBody = el("div", "mr-dlg-body");
+  modal.append(dlgBody);
 
   const section = (index: number, label: string, note = "") => {
     const sec = el("div", "mr-sec");
@@ -534,7 +721,7 @@ function openEditor(existing: UserRule | null, pack: RulePack | null): void {
     lb.append(document.createTextNode(`${index} ${label}`));
     if (note) lb.append(el("span", "n", note));
     sec.append(lb);
-    modal.append(sec);
+    dlgBody.append(sec);
     return sec;
   };
 
@@ -829,7 +1016,7 @@ function openEditor(existing: UserRule | null, pack: RulePack | null): void {
   document.body.append(overlay);
   window.setTimeout(() => valueInput.focus(), 0);
   if (draft.match.value) {
-    sample = draft.match.mode === "contains" || draft.match.mode === "equals" ? draft.match.value : "";
+    if (!sample) sample = buildSampleForMatch(draft.match.mode, draft.match.value);
     sampleInput.value = sample;
     scheduleTest();
   }

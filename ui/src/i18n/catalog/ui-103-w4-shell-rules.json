@@ -1,0 +1,50 @@
+{
+  "命中时附加要求": {
+    "en": "Add instruction on match",
+    "fr": "Ajouter une consigne"
+  },
+  "品牌/公司名保留原文": {
+    "en": "Keep brand or company name",
+    "fr": "Conserver marque / société"
+  },
+  "填写或选择本地模型名称（本地服务无需 API 密钥）后，返回此处点击「开始翻译」。": {
+    "en": "Enter or select a local model name (no API key is needed for local services), then return here and click “Start translation”.",
+    "fr": "Saisissez ou sélectionnez le nom du modèle local (aucune clé API n’est requise pour un service local), puis revenez cliquer sur «\u00a0Lancer la traduction\u00a0»."
+  },
+  "开启后额外显示采用方式、使用次数与本月统计；按项目/文件夹生效与反向同步已默认开放。": {
+    "en": "When enabled, also displays how to apply, use counts, and monthly statistics. Folder/project scope and reverse sync are always available.",
+    "fr": "Affiche également le mode d’application, le nombre d’utilisations et les statistiques mensuelles. La portée par dossier/projet et la synchronisation inverse sont toujours disponibles."
+  },
+  "待配模型": {
+    "en": "Model needed",
+    "fr": "Modèle requis"
+  },
+  "快捷模板：": {
+    "en": "Quick templates:",
+    "fr": "Modèles rapides\u00a0:"
+  },
+  "快速创建": {
+    "en": "Quick add",
+    "fr": "Ajout rapide"
+  },
+  "按项目或文件夹名生效，留空则全局生效": {
+    "en": "Apply to a project or folder name; leave blank for all files",
+    "fr": "Appliquer à un projet ou dossier\u00a0; laisser vide pour tous les fichiers"
+  },
+  "用一句话添加规则，例如：KX-#### 不翻译、CIVISAFE 保留原文、遇到表头要求使用名词短语…": {
+    "en": "Describe a rule in one sentence, e.g. Do not translate KX-####, keep CIVISAFE…",
+    "fr": "Décrivez une règle en une phrase, ex.\u00a0: ne pas traduire KX-####, conserver CIVISAFE…"
+  },
+  "编号格式不翻译": {
+    "en": "Keep code pattern",
+    "fr": "Conserver les codes"
+  },
+  "译文会生成带后缀的新文件并放回源文件夹，不会覆盖源文件；无法写入时改存到桌面。": {
+    "en": "Translations are saved as new suffixed files in the source folder without overwriting originals; if not writable, they are saved to the Desktop.",
+    "fr": "Les traductions sont enregistrées dans de nouveaux fichiers avec suffixe dans le dossier source sans écraser les originaux\u00a0; en cas d’échec d’écriture, elles sont enregistrées sur le Bureau."
+  },
+  "请先连接翻译模型，再开始本批翻译。": {
+    "en": "Connect a translation model before starting this batch.",
+    "fr": "Connectez un modèle de traduction avant de lancer ce lot."
+  }
+}
