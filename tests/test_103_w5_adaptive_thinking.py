@@ -61,10 +61,15 @@ class ThinkingCapabilityDetectionTests(unittest.TestCase):
             ("openai", "gpt-4o-mini"),
             ("openai", "gpt-4.1"),
             ("claude", "claude-3-5-haiku-20241022"),
+            ("claude", "claude-3-haiku-20240307"),
+            ("claude", "claude-haiku-4-0"),
+            ("claude", "claude-instant-1.2"),
+            ("openai", "gpt-6-chat"),
             ("dashscope", "qwen-max"),
             ("dashscope", "qwen-plus"),
             ("dashscope", "qwen-turbo"),
             ("dashscope", "qwen3-235b-a22b-instruct-2507"),
+            ("dashscope", "qwen4-32b-instruct"),
             ("deepseek", "deepseek-chat"),
             ("zhipu", "glm-4-plus"),
             ("openai", ""),
@@ -77,13 +82,24 @@ class ThinkingCapabilityDetectionTests(unittest.TestCase):
         for provider, model, expected_protocol in (
             ("dashscope", "qwen3-32b", "dashscope_thinking"),
             ("dashscope", "qwen3.6-plus", "dashscope_thinking"),
+            ("dashscope", "qwen4-32b", "dashscope_thinking"),
             ("claude", "claude-3-7-sonnet-20250219", "anthropic_thinking"),
             ("claude", "claude-sonnet-4-20250514", "anthropic_thinking"),
             ("claude", "claude-opus-4-20250514", "anthropic_thinking"),
+            ("claude", "claude-haiku-4-5-20251001", "anthropic_thinking"),
+            ("claude", "claude-haiku-5-5", "anthropic_thinking"),
+            ("claude", "claude-haiku-5.5", "anthropic_thinking"),
+            ("claude", "claude-haiku-6", "anthropic_thinking"),
+            ("claude", "claude-sonnet-5", "anthropic_thinking"),
+            ("claude", "claude-opus-5-5", "anthropic_thinking"),
             ("custom_openai", "gemini-2.5-flash", "openai_effort"),
             ("custom_openai", "gemini-3-flash-preview", "openai_effort"),
+            ("custom_openai", "gemini-3.5-flash", "openai_effort"),
             ("zhipu", "glm-4.5", "zhipu_thinking"),
+            ("zhipu", "glm-5", "zhipu_thinking"),
+            ("deepseek", "deepseek-v3.2", "openai_effort"),
             ("custom_openai", "doubao-seed-1-6-250615", "doubao_thinking"),
+            ("custom_openai", "doubao-seed-2.0", "doubao_thinking"),
         ):
             cap = detect_thinking_capability(provider=provider, model=model)
             self.assertTrue(cap.supported, f"{provider}/{model} should support hybrid thinking")
@@ -97,11 +113,17 @@ class ThinkingCapabilityDetectionTests(unittest.TestCase):
             ("openai", "o3"),
             ("openai", "o3-mini"),
             ("openai", "o4-mini"),
+            ("openai", "o5-mini"),
             ("openai", "gpt-5"),
             ("openai", "gpt-5-mini"),
+            ("openai", "gpt-5.4"),
+            ("openai", "gpt-6"),
             ("custom_openai", "openai/o4-mini"),
             ("custom_openai", "gemini-2.5-pro"),
+            ("custom_openai", "gemini-3.5-pro"),
+            ("custom_openai", "grok-4"),
             ("dashscope", "qwen3-235b-a22b-thinking-2507"),
+            ("dashscope", "qwen4-thinking"),
         ):
             cap = detect_thinking_capability(provider=provider, model=model)
             self.assertTrue(cap.supported, f"{provider}/{model} should support effort levels")
@@ -113,8 +135,11 @@ class ThinkingCapabilityDetectionTests(unittest.TestCase):
         for provider, model in (
             ("deepseek", "deepseek-reasoner"),
             ("siliconflow", "deepseek-ai/DeepSeek-R1"),
+            ("deepseek", "deepseek-r2"),
             ("dashscope", "qwq-32b"),
             ("custom_openai", "gemini-2.0-flash-thinking-exp"),
+            ("zhipu", "glm-z2"),
+            ("custom_openai", "kimi-k2-thinking"),
         ):
             cap = detect_thinking_capability(provider=provider, model=model)
             self.assertFalse(cap.supported, f"{provider}/{model} has no configurable levels")
@@ -188,6 +213,26 @@ class ThinkingCapabilityDetectionTests(unittest.TestCase):
         self.assertTrue(o_caps["custom-local-reasoner:8b"]["supported"])
         self.assertEqual(o_caps["custom-local-reasoner:8b"]["levels"], ["auto", "off", "on"])
         self.assertEqual(o_caps["custom-local-reasoner:8b"]["source"], "catalog_meta")
+
+        # Anthropic /v1/models payload (typically lacks supported_parameters) seamlessly falls back to open-ended rules
+        anthropic_payload = {
+            "data": [
+                {"id": "claude-haiku-5-5", "type": "model", "display_name": "Claude Haiku 5.5"},
+                {"id": "claude-sonnet-5", "type": "model", "display_name": "Claude Sonnet 5"},
+                {"id": "claude-3-5-haiku-20241022", "type": "model", "display_name": "Claude 3.5 Haiku"},
+            ]
+        }
+        a_caps = extract_catalog_capabilities(
+            anthropic_payload,
+            provider="claude",
+            base_url="https://api.anthropic.com/v1",
+        )
+        self.assertTrue(a_caps["claude-haiku-5-5"]["supported"])
+        self.assertEqual(a_caps["claude-haiku-5-5"]["levels"], ["auto", "off", "low", "medium", "high"])
+        self.assertEqual(a_caps["claude-haiku-5-5"]["recommended"], "off")
+        self.assertEqual(a_caps["claude-haiku-5-5"]["protocol"], "anthropic_thinking")
+        self.assertTrue(a_caps["claude-sonnet-5"]["supported"])
+        self.assertFalse(a_caps["claude-3-5-haiku-20241022"]["supported"])
 
 
 class ProtocolMappingAndFallbackTests(unittest.TestCase):

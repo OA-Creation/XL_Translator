@@ -97,7 +97,289 @@ import {
 import { version as PACKAGE_VERSION } from "../../package.json";
 import { ApiError } from "../api-client";
 import { isChineseLocale, localeTag, t, tx, localized } from "../i18n";
+import { motionAllowed } from "../motion";
 import { FIT_CLIP } from "../text-fit";
+
+// ---------------------------------------------------------------------------
+// 全服务商自适应思考档位能力识别（与 core/thinking_capabilities.py 同源规则）
+// ---------------------------------------------------------------------------
+
+export type ThinkingCapability = {
+  supported: boolean;
+  levels: string[];
+  recommended: string;
+  protocol: string;
+  source: string;
+  fixed_thinking?: boolean;
+};
+
+const modelCatalogCapabilities: Record<string, Record<string, ThinkingCapability>> = {};
+const autoCatalogAttempted = new Set<string>();
+
+const CATALOG_CAPABLE_CLOUD_PROVIDERS = new Set([
+  "openai",
+  "custom_openai",
+  "lanyi",
+  "siliconflow",
+  "deepseek",
+  "xiaomi",
+  "zhipu",
+  "dashscope",
+  "claude",
+]);
+
+const HYBRID_THINKING_LEVELS = ["auto", "off", "low", "medium", "high"];
+const EFFORT_ONLY_THINKING_LEVELS = ["auto", "low", "medium", "high"];
+const OLLAMA_THINKING_LEVELS = ["auto", "off", "on"];
+
+// 1. 明确非思考模型（先拦截，避免误命中）
+const NON_THINKING_PATTERNS: RegExp[] = [
+  /^gpt-3\.5(?:$|[-.])/,
+  /^gpt-4(?:$|-turbo|-32k|-0)/,
+  /^gpt-4o(?:$|[-.])/,
+  /^chatgpt-4o(?:$|[-.])/,
+  /^gpt-4\.1(?:$|[-.])/,
+  /^gpt-\d+(?:\.\d+)?-chat(?:$|[-.])/,
+  /^claude-1(?:$|[-.])/,
+  /^claude-2(?:$|[-.])/,
+  /^claude-instant(?:$|[-.])/,
+  /^claude-3-(?:opus|sonnet|haiku)(?:$|[-.])/,
+  /^claude-3[.-]5-(?:haiku|sonnet)(?:$|[-.])/,
+  /^claude-(?:opus|sonnet|haiku)-3(?:$|[.-][05](?:$|[-.]))/,
+  /^claude-haiku-4[.-]0(?:$|[-.])/,
+  /^claude-4(?:[.-]0)?-haiku(?:$|[-.])/,
+  /^gemini-1\.[05](?:$|[-.])/,
+  /^gemini-2\.0-flash(?:-lite|-exp|-001)?$/,
+  /^qwen-(?:max|plus|turbo|long)(?:$|-latest$|-2024|-0)/,
+  /^qwen2(?:\.5)?(?:$|[-.:])/,
+  /^qwen[3-9]\d*(?:[.-][a-z0-9]+)*-instruct(?:$|[-.])/,
+  /^deepseek-chat(?:$|[-.])/,
+  /^deepseek-v3(?:-0324)?$/,
+  /^glm-4(?:$|-plus|-air|-flash|-long|-0520)/,
+];
+
+// 2. 固定强制思考且无强度分档模型（不渲染假按钮）
+const FIXED_REASONING_PATTERNS: RegExp[] = [
+  /^deepseek-reasoner(?:$|[-.])/,
+  /^deepseek-r[1-9]\d*(?:$|[-.:])/,
+  /^qwq(?:$|[-.:])/,
+  /^gemini-2\.0-flash-thinking(?:$|[-.])/,
+  /^glm-z[1-9]\d*(?:$|[-.])/,
+  /^kimi-k2[.-]thinking(?:$|[-.])/,
+  /^o1-(?:mini|preview)(?:$|[-.])/,
+];
+
+// 3. 纯推理可调强度模型（不可关闭思考，推荐 low）
+const EFFORT_ONLY_PATTERNS: RegExp[] = [
+  /^o1(?:$|-pro|-\d{4})/,
+  /^o[3-9]\d*(?:$|[-.])/,
+  /^gpt-[5-9]\d*(?:$|[-.])/,
+  /^gemini-(?:2\.5|[3-9]\d*(?:\.\d+)?)-pro(?:$|[-.])/,
+  /^grok-(?:3-mini|[4-9]\d*)(?:$|[-.])/,
+  /^qwen[3-9]\d*(?:[.-][a-z0-9]+)*-thinking(?:$|[-.])/,
+];
+
+// 4. 混合可选开关 + 预算/档位模型（可关闭，文档翻译推荐 off）
+const HYBRID_THINKING_PATTERNS: RegExp[] = [
+  /^claude-3[.-]7-sonnet(?:$|[-.])/,
+  /^claude-sonnet-3[.-]7(?:$|[-.])/,
+  /^claude-haiku-(?:4[.-][5-9]|[5-9]\d*)(?:$|[-.])/,
+  /^claude-(?:4[.-][5-9]|[5-9]\d*)(?:[.-]\d+)*-haiku(?:$|[-.])/,
+  /^claude-(?:sonnet|opus)-[4-9]\d*(?:$|[-.])/,
+  /^claude-[4-9]\d*(?:[.-]\d+)*-(?:sonnet|opus)(?:$|[-.])/,
+  /^claude-[4-9]\d*(?:$|[-.])/,
+  /^qwen[3-9]\d*(?:$|[-.:])/,
+  /^qwen-(?:plus|turbo|max)-202[5-9]/,
+  /^gemini-(?:2\.5|[3-9]\d*(?:\.\d+)?)-flash(?:$|[-.])/,
+  /^glm-(?:4\.[5-9]|[5-9]\d*)(?:$|[-.])/,
+  /^doubao-seed-(?:1[.-][6-9]|[2-9]\d*)(?:$|[-.])/,
+  /^doubao-(?:1[.-][5-9]|[2-9]\d*)[.-]thinking(?:$|[-.])/,
+  /^deepseek-v(?:3\.[1-9]|[4-9]\d*)(?:$|[-.])/,
+];
+
+// 5. Ollama 本地支持 think 布尔开关的模型族
+const OLLAMA_THINK_PATTERNS: RegExp[] = [
+  /^qwen[3-9]\d*(?:$|[-.:])/,
+  /^deepseek-r[1-9]\d*(?:$|[-.:])/,
+  /^qwq(?:$|[-.:])/,
+  /^magistral(?:$|[-.:])/,
+  /^gpt-oss(?:$|[-.:])/,
+];
+
+function extractBaseUrlHost(baseUrl: string): string {
+  const raw = (baseUrl || "").trim();
+  if (!raw) return "";
+  try {
+    return new URL(raw.includes("://") ? raw : `https://${raw}`).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function normalizeModelStem(model: string): string {
+  let cleaned = (model || "").trim().toLowerCase();
+  if (!cleaned) return "";
+  if (cleaned.startsWith("models/")) cleaned = cleaned.slice("models/".length);
+  const slash = cleaned.lastIndexOf("/");
+  if (slash >= 0) cleaned = cleaned.slice(slash + 1);
+  return cleaned;
+}
+
+function resolveThinkingProtocol(provider: string, host: string, stem: string): string {
+  const p = (provider || "").trim().toLowerCase();
+  if (p === "ollama") return "ollama_think";
+  if (p === "dashscope" || host.includes("dashscope") || host.endsWith("aliyuncs.com")) return "dashscope_thinking";
+  if (p === "claude" || host.includes("anthropic.com")) return "anthropic_thinking";
+  if (p === "zhipu" || host.includes("bigmodel.cn")) return "zhipu_thinking";
+  if (p === "gemini" || host.includes("generativelanguage.googleapis.com")) return "gemini_thinking";
+  if (host.includes("volces.com") || host.includes("volcengine") || stem.startsWith("doubao-")) return "doubao_thinking";
+  if (p === "siliconflow" || host.endsWith("siliconflow.cn") || host.endsWith("siliconflow.com")) {
+    if (/^(?:qwen[3-9]\d*|glm-(?:4\.[5-9]|[5-9]\d*)|deepseek-v(?:3\.[1-9]|[4-9]\d*))/.test(stem)) return "dashscope_thinking";
+    return "openai_effort";
+  }
+  if (/^glm-(?:4\.[5-9]|[5-9]\d*)(?:$|[-.])/.test(stem)) return "zhipu_thinking";
+  if (/^qwen[3-9]\d*(?:$|[-.:])/.test(stem)) return "dashscope_thinking";
+  return "openai_effort";
+}
+
+/** 识别指定服务商与模型是否支持思考档位及真实可选档位（优先读 /api/models/catalog 实时元数据）。 */
+export function detectThinkingCapability(args: {
+  provider: string;
+  baseUrl?: string;
+  model: string;
+  catalogCapabilities?: Record<string, ThinkingCapability> | null;
+}): ThinkingCapability {
+  const rawModel = (args.model || "").trim();
+  if (!rawModel) {
+    return { supported: false, levels: [], recommended: "", protocol: "none", source: "unknown" };
+  }
+  const live = args.catalogCapabilities?.[rawModel];
+  if (live && typeof live.supported === "boolean") {
+    return {
+      supported: live.supported,
+      levels: Array.isArray(live.levels) ? [...live.levels] : [],
+      recommended: text(live.recommended),
+      protocol: text(live.protocol, "none"),
+      source: text(live.source, "catalog_meta"),
+      fixed_thinking: Boolean(live.fixed_thinking),
+    };
+  }
+  const providerName = (args.provider || "").trim().toLowerCase();
+  const host = extractBaseUrlHost(args.baseUrl || "");
+  const stemWithTag = normalizeModelStem(rawModel);
+  const stem = stemWithTag.includes(":") ? stemWithTag.split(":", 1)[0] : stemWithTag;
+
+  if (providerName === "ollama") {
+    if (OLLAMA_THINK_PATTERNS.some((pat) => pat.test(stem))) {
+      return {
+        supported: true,
+        levels: [...OLLAMA_THINKING_LEVELS],
+        recommended: "off",
+        protocol: "ollama_think",
+        source: "builtin_rules",
+      };
+    }
+    return { supported: false, levels: [], recommended: "", protocol: "none", source: "builtin_rules" };
+  }
+
+  if (NON_THINKING_PATTERNS.some((pat) => pat.test(stem))) {
+    return { supported: false, levels: [], recommended: "", protocol: "none", source: "builtin_rules" };
+  }
+  if (FIXED_REASONING_PATTERNS.some((pat) => pat.test(stem))) {
+    return { supported: false, levels: [], recommended: "", protocol: "none", source: "builtin_rules", fixed_thinking: true };
+  }
+
+  const protocol = resolveThinkingProtocol(providerName, host, stem);
+  if (EFFORT_ONLY_PATTERNS.some((pat) => pat.test(stem))) {
+    return {
+      supported: true,
+      levels: [...EFFORT_ONLY_THINKING_LEVELS],
+      recommended: "low",
+      protocol,
+      source: "builtin_rules",
+    };
+  }
+  if (HYBRID_THINKING_PATTERNS.some((pat) => pat.test(stem)) || stemWithTag.endsWith(":thinking")) {
+    return {
+      supported: true,
+      levels: [...HYBRID_THINKING_LEVELS],
+      recommended: "off",
+      protocol,
+      source: "builtin_rules",
+    };
+  }
+  return { supported: false, levels: [], recommended: "", protocol: "none", source: "unknown" };
+}
+
+const THINKING_PILL_DISPLAY_ORDER = ["off", "low", "medium", "high", "on", "auto"];
+
+/** 把模型支持的真实思考档位转成胶囊分段按钮（推荐档标注「（推荐）」，跟随默认放末尾）。 */
+export function resolveThinkingPillOptions(
+  capability: ThinkingCapability,
+): { value: string; label: string; title: string }[] {
+  if (!capability.supported || !capability.levels.length) return [];
+  const allowed = new Set(capability.levels);
+  const ordered = [
+    ...THINKING_PILL_DISPLAY_ORDER.filter((level) => allowed.has(level)),
+    ...capability.levels.filter((level) => !THINKING_PILL_DISPLAY_ORDER.includes(level)),
+  ];
+  return ordered.map((level) => {
+    const rec = capability.recommended === level;
+    if (level === "off") {
+      return {
+        value: "off",
+        label: rec ? t("关闭（推荐）") : t("关闭思考"),
+        title: rec ? t("关闭思考，直接输出译文（文档翻译推荐）") : t("关闭思考，直接输出译文"),
+      };
+    }
+    if (level === "low") {
+      return {
+        value: "low",
+        label: rec ? t("低（推荐）") : t("低"),
+        title: rec ? t("低档思考，兼顾速度与准确度（文档翻译推荐）") : t("低档思考"),
+      };
+    }
+    if (level === "medium") {
+      return { value: "medium", label: t("中"), title: t("中档思考") };
+    }
+    if (level === "high") {
+      return { value: "high", label: t("高"), title: t("高档思考，适合复杂专业文本，速度较慢且费用更高") };
+    }
+    if (level === "on") {
+      return { value: "on", label: t("开启"), title: t("开启思考模式") };
+    }
+    return { value: "auto", label: t("跟随默认"), title: t("跟随模型默认行为") };
+  });
+}
+
+/** 将已保存的思考档位收敛到当前模型真实支持的胶囊值（向后兼容旧版 on -> medium，纯推理型不选中假 off）。 */
+export function resolveActiveThinkingValue(stored: string, capability: ThinkingCapability): string {
+  const normalized = (stored || "auto").trim().toLowerCase();
+  if (capability.levels.includes(normalized)) return normalized;
+  if (normalized === "on" && capability.levels.includes("medium")) return "medium";
+  if (capability.levels.includes("auto")) return "auto";
+  return capability.recommended || capability.levels[0] || "auto";
+}
+
+/** 判断进入模型页时是否应静默拉取一次模型目录与思考能力。 */
+export function canAutoFetchModelCatalog(args: {
+  following: boolean;
+  accessDirty: boolean;
+  catalogMatched: boolean;
+  connection: PoolConnection | null;
+}): boolean {
+  const { following, accessDirty, catalogMatched, connection } = args;
+  if (following || accessDirty || catalogMatched || !connection || !connection.id) return false;
+  if (connection.config_problem) return false;
+  const provider = (connection.provider || "").trim();
+  if (LOCAL_PROVIDERS.includes(provider)) {
+    return /^https?:\/\/[^/\s]+/i.test((connection.base_url || "").trim());
+  }
+  if (!CATALOG_CAPABLE_CLOUD_PROVIDERS.has(provider)) return false;
+  if (!connection.has_api_key) return false;
+  if (provider === "custom_openai" && !(connection.base_url || "").trim()) return false;
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // 子页①：模型服务
@@ -111,12 +393,6 @@ const MODEL_ROLE_LABELS_ZH: Record<string, string> = {
   image: "图像翻译", // i18n-ignore 存进设置的值
   pdf_review: "图像翻译审核", // i18n-ignore 存进设置的值
 };
-
-// 兼容旧配置或新版残留的扩展思考档位值（如 low / medium / high）：原版百炼下拉框仅提供
-// auto / off / on 三项，读到未知枚举值时安全回落为 auto，避免 <select> 出现空白选项或报错。
-export function normalizeLegacyThinkingOption(raw: unknown): "auto" | "off" | "on" {
-  return raw === "off" || raw === "on" || raw === "auto" ? raw : "auto";
-}
 
 // 「PDF 改用按页自动选择」：PDF 翻译方式改成按页自动选择，能提取文字的页和图纸由程序用段落重排、转成
 // Word 或原位替换，不用图像模型；扫描页仍交给图像模型——没有可用的图像模型时保留原样，完成后列出来。
@@ -252,7 +528,11 @@ function modelCatalogConnectionForRole(role: string): string {
 
 function clearModelCatalog(role: string, message = t("尚未获取当前连接的模型列表。")): void {
   delete modelCatalog[role];
+  delete modelCatalogCapabilities[role];
   delete modelCatalogConnection[role];
+  for (const key of Array.from(autoCatalogAttempted)) {
+    if (key.startsWith(`${role}|`)) autoCatalogAttempted.delete(key);
+  }
   modelCatalogMessage[role] = message;
 }
 
@@ -558,26 +838,102 @@ export function renderModelsPage(host: HTMLElement): void {
     apiModeRoot = apiModeField.root;
   }
 
-  // 深度思考：目前只有阿里百炼的千问认这个开关，只在服务商选百炼时出现。跟随连接用
-  // 来源连接的设置，这里不显示。默认「跟随模型默认」，不传参数，和以前完全一样。
-  let thinkingSelect: HTMLSelectElement | null = null;
-  let thinkingRoot: HTMLElement | null = null;
-  if (cloudMode && !following) {
-    const thinkingField = selectField(
-      t("深度思考"),
-      [
-        { value: "auto", label: t("跟随模型默认") },
-        { value: "off", label: t("不启用") },
-        { value: "on", label: t("启用") },
-      ],
-      normalizeLegacyThinkingOption(selected?.own_thinking),
-      () => undefined,
-      { hint: t("启用后模型先思考再作答，复杂内容可能更准确，但速度较慢、费用较高；不启用时直接翻译。") },
-    );
-    thinkingSelect = thinkingField.select;
-    thinkingSelect.id = "settings-model-thinking";
-    thinkingRoot = thinkingField.root;
-  }
+  // 全服务商自适应思考档位：紧接在 API 密钥 / 文本请求协议下方、连接名称上方，跨两列展示。
+  // 不支持可调思考档位或模型名为空时 0 高度隐藏；支持时动态浮现真实档位胶囊，点选即自动保存。
+  let currentThinkingValue = text(selected?.own_thinking, "auto");
+  const thinkingSegHost = document.createElement("div");
+  const thinkingRow = createField(t("思考档位"), thinkingSegHost);
+  thinkingRow.id = "settings-model-thinking-row";
+  thinkingRow.classList.add("thinking-tier-field", "span2");
+  thinkingRow.dataset.thinkingRow = "true";
+  thinkingRow.hidden = true;
+  thinkingRow.querySelector("label")?.append(
+    hintBadge(t("控制模型回复前的推理深度。文档翻译通常选择推荐档位更快、更省费用，且格式更稳定。")),
+  );
+
+  const selectedServerCap = (() => {
+    const rawCap = (selected as unknown as JsonObject | null)?.thinking_capability;
+    if (!rawCap || typeof rawCap !== "object" || Array.isArray(rawCap)) return null;
+    const capObj = rawCap as Record<string, unknown>;
+    if (typeof capObj.supported !== "boolean") return null;
+    if (capObj.source === "unknown") return null;
+    return capObj as unknown as ThinkingCapability;
+  })();
+
+  let lastThinkingSig = "";
+  let saveThinkingSelection: (() => void) | null = null;
+  const paintThinkingRow = (animate = false) => {
+    if (following) {
+      thinkingRow.hidden = true;
+      lastThinkingSig = "";
+      clearElement(thinkingSegHost);
+      return;
+    }
+    const activeProvider = providerSelectEl.value;
+    const activeBaseUrl = baseUrlField.input.value;
+    const activeModel = modelNameField.input.value.trim();
+    const liveCatalogCaps = catalogStillMatches() ? modelCatalogCapabilities[role] : null;
+    let effectiveCaps = liveCatalogCaps;
+    if (
+      (!effectiveCaps || !effectiveCaps[activeModel])
+      && selectedServerCap
+      && activeModel
+      && activeModel === formModel
+      && activeProvider === formProvider
+      && activeBaseUrl === renderedBaseUrl
+    ) {
+      effectiveCaps = { ...(effectiveCaps || {}), [activeModel]: selectedServerCap };
+    }
+    const capability = detectThinkingCapability({
+      provider: activeProvider,
+      baseUrl: activeBaseUrl,
+      model: activeModel,
+      catalogCapabilities: effectiveCaps,
+    });
+    const options = resolveThinkingPillOptions(capability);
+    if (!capability.supported || !options.length) {
+      thinkingRow.hidden = true;
+      lastThinkingSig = "";
+      clearElement(thinkingSegHost);
+      return;
+    }
+    const activeValue = resolveActiveThinkingValue(currentThinkingValue, capability);
+    const sig = `${options.map((o) => `${o.value}:${o.label}`).join("|")}=${activeValue}`;
+    const wasHidden = thinkingRow.hidden;
+    if (sig === lastThinkingSig && !wasHidden) return;
+    lastThinkingSig = sig;
+    const segControl = createSegmented({
+      options: options.map((option) => ({ value: option.value, label: option.label })),
+      value: activeValue,
+      ariaLabel: t("思考档位"),
+      motionKey: `models.thinking.${role}.${selected?.id ?? ""}`,
+      onChange: (value) => {
+        currentThinkingValue = value;
+        lastThinkingSig = `${options.map((o) => `${o.value}:${o.label}`).join("|")}=${value}`;
+        saveThinkingSelection?.();
+      },
+    });
+    segControl.id = "settings-model-thinking";
+    segControl.classList.add("thinking-seg");
+    const buttons = segControl.querySelectorAll<HTMLButtonElement>("button");
+    options.forEach((option, index) => {
+      if (!buttons[index]) return;
+      buttons[index].title = option.title;
+      buttons[index].dataset.thinkingLevel = option.value;
+    });
+    clearElement(thinkingSegHost);
+    thinkingSegHost.append(segControl);
+    thinkingRow.hidden = false;
+    if (animate && wasHidden && motionAllowed() && typeof thinkingRow.animate === "function") {
+      thinkingRow.animate(
+        [
+          { opacity: 0, transform: "translateY(-4px)" },
+          { opacity: 1, transform: "translateY(0)" },
+        ],
+        { duration: 180, easing: "ease-out" },
+      );
+    }
+  };
 
   const labelField = textField(t("连接名称"), selected?.label ?? "", () => undefined, { placeholder: t("例如 主账号 / 备用厂商") });
   const connectionLabelField = labelField.input;
@@ -600,17 +956,14 @@ export function renderModelsPage(host: HTMLElement): void {
     grid.append(keyField);
   }
   if (apiModeRoot) grid.append(apiModeRoot);
-  if (thinkingRoot) grid.append(thinkingRoot);
+  grid.append(thinkingRow);
   grid.append(labelField.root);
-  // 有深度思考那一行时，它和连接名称各占半行；没有时连接名称照旧占整行。
-  const paintThinking = () => {
-    if (!thinkingRoot) return;
-    const shown = providerSelectEl.value === "dashscope";
-    thinkingRoot.hidden = !shown;
-    labelField.root.classList.toggle("span2", !shown);
-  };
-  paintThinking();
-  providerSelectEl.addEventListener("change", paintThinking);
+  paintThinkingRow(false);
+  modelNameField.input.addEventListener("input", () => paintThinkingRow(true));
+  modelNameField.input.addEventListener("change", () => paintThinkingRow(true));
+  providerSelectEl.addEventListener("change", () => queueMicrotask(() => paintThinkingRow(true)));
+  baseUrlField.input.addEventListener("input", () => paintThinkingRow(true));
+  baseUrlField.input.addEventListener("change", () => paintThinkingRow(true));
 
   // 速率与重试不再按模型设置（v38 起在「翻译参数」里按文件类型设置），这里只留一句说明
   // 指过去。清洗记忆库没有对应的设置项，只说自动保存。
@@ -737,7 +1090,7 @@ export function renderModelsPage(host: HTMLElement): void {
     apiKey: apiKeyField?.value ?? "",
     connectionLabel: connectionLabelField.value,
     apiMode: apiModeSelect?.value ?? "auto",
-    thinking: normalizeLegacyThinkingOption(thinkingSelect?.value),
+    thinking: currentThinkingValue,
   });
   setSubmitModelForm(() => {
     const form = readModelForm();
@@ -797,7 +1150,8 @@ export function renderModelsPage(host: HTMLElement): void {
       }
     });
   };
-  for (const field of [providerSelectEl, baseUrlField.input, modelNameField.input, connectionLabelField, apiKeyField, apiModeSelect, thinkingSelect]) {
+  saveThinkingSelection = () => saveFormNow();
+  for (const field of [providerSelectEl, baseUrlField.input, modelNameField.input, connectionLabelField, apiKeyField, apiModeSelect]) {
     field?.addEventListener("change", autoSaveOnBlur);
   }
 
@@ -813,11 +1167,18 @@ export function renderModelsPage(host: HTMLElement): void {
     // busyKey 带上用途和连接：等结果时表单被整块重画，新画的按钮照样在转。
     createBusyButton({ label: t("获取模型列表"), busyLabel: t("获取中…"), busyKey: `catalog:${role}:${selected?.id ?? ""}`, size: "mini", onClick: () => reRenderAfter(async () => {
       await ensureFormSavedBeforeCatalog();
-      const result = await client.request<{ ok: boolean; models: string[]; message: string }>(
+      const result = await client.request<{
+        ok: boolean;
+        models: string[];
+        message: string;
+        capabilities?: Record<string, ThinkingCapability>;
+      }>(
         `/api/models/catalog/${encodeURIComponent(role)}`,
         { method: "POST", body: JSON.stringify({ refresh: true, connection_id: selected?.id ?? "" }) },
       );
       modelCatalog[role] = result.models;
+      if (result.capabilities) modelCatalogCapabilities[role] = result.capabilities;
+      else delete modelCatalogCapabilities[role];
       modelCatalogMessage[role] = result.message;
       modelCatalogConnection[role] = modelCatalogConnectionForRole(role);
       showToast({ message: result.models.length ? t("已获取 {0} 个模型，可通过模型名称右侧的箭头选择。", result.models.length) : tx(result.message), error: !result.ok });
@@ -840,6 +1201,54 @@ export function renderModelsPage(host: HTMLElement): void {
   formFoot.append(statusRow, formActions);
   detailBody.append(formFoot, statusReasonNote);
   host.append(connSec.root);
+
+  // 已存密钥或本地已填地址的连接首次进入模型页时，后台静默拉取一次目录与思考能力，
+  // 避免已存密钥仍挂着「未获取列表」；失败静默忽略，绝不覆盖用户已填的模型名称。
+  const attemptKey = selected ? `${role}|${selected.id}|${catalogConnection}` : "";
+  if (
+    selected
+    && attemptKey
+    && !autoCatalogAttempted.has(attemptKey)
+    && canAutoFetchModelCatalog({
+      following,
+      accessDirty: accessDirty(),
+      catalogMatched: catalogStillMatches(),
+      connection: selected,
+    })
+  ) {
+    autoCatalogAttempted.add(attemptKey);
+    const targetConnectionId = selected.id;
+    const targetCatalogConn = catalogConnection;
+    void client.request<{
+      ok: boolean;
+      models: string[];
+      message: string;
+      capabilities?: Record<string, ThinkingCapability>;
+    }>(
+      `/api/models/catalog/${encodeURIComponent(role)}`,
+      { method: "POST", body: JSON.stringify({ refresh: false, connection_id: targetConnectionId }) },
+    ).then((result) => {
+      if (!result?.ok || !Array.isArray(result.models) || !result.models.length) return;
+      if (modelRole !== role || activeConnection(role)?.id !== targetConnectionId) return;
+      if (modelCatalogConnectionForRole(role) !== targetCatalogConn) return;
+      modelCatalog[role] = result.models;
+      if (result.capabilities) modelCatalogCapabilities[role] = result.capabilities;
+      modelCatalogMessage[role] = result.message;
+      modelCatalogConnection[role] = targetCatalogConn;
+      if (!detailCard.isConnected || !catalogStillMatches()) return;
+      const activeEl = document.activeElement;
+      const isTyping = activeEl === modelNameField.input
+        || activeEl === baseUrlField.input
+        || activeEl === apiKeyField
+        || activeEl === connectionLabelField;
+      if (isTyping) return;
+      modelNameField.root.querySelector<HTMLButtonElement>(".combo-caret")?.dispatchEvent(new Event("pointerenter"));
+      paintStatus(activeConnection(role));
+      paintThinkingRow(true);
+    }).catch(() => {
+      // 静默自动拉取失败不弹窗打扰，保留手填与手动点击「获取模型列表」入口。
+    });
+  }
 
   // 多个任务同时运行：全局行为，不属于某个用途，放在页底。
   const spreadSw = createSwitch({

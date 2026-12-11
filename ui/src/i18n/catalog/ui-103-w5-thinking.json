@@ -1,0 +1,74 @@
+{
+  "思考档位": {
+    "en": "Thinking level",
+    "fr": "Niveau de réflexion"
+  },
+  "关闭（推荐）": {
+    "en": "Off (Rec.)",
+    "fr": "Non (Rec.)"
+  },
+  "关闭思考": {
+    "en": "Off",
+    "fr": "Non"
+  },
+  "低（推荐）": {
+    "en": "Low (Rec.)",
+    "fr": "Bas (Rec.)"
+  },
+  "低": {
+    "en": "Low",
+    "fr": "Bas"
+  },
+  "中": {
+    "en": "Medium",
+    "fr": "Moyen"
+  },
+  "高": {
+    "en": "High",
+    "fr": "Élevé"
+  },
+  "开启": {
+    "en": "On",
+    "fr": "Oui"
+  },
+  "跟随默认": {
+    "en": "Default",
+    "fr": "Défaut"
+  },
+  "控制模型回复前的推理深度。文档翻译通常选择推荐档位更快、更省费用，且格式更稳定。": {
+    "en": "Controls how much the model reasons before replying. For document translation, the recommended level is usually faster, cheaper, and more consistent in formatting.",
+    "fr": "Contrôle la profondeur de réflexion avant la réponse. Pour la traduction de documents, le niveau recommandé est généralement plus rapide, moins coûteux et plus stable en mise en forme."
+  },
+  "关闭思考，直接输出译文（文档翻译推荐）": {
+    "en": "Turn off thinking for direct translation (recommended)",
+    "fr": "Désactiver la réflexion pour traduire directement (recommandé)"
+  },
+  "关闭思考，直接输出译文": {
+    "en": "Turn off thinking for direct translation",
+    "fr": "Désactiver la réflexion pour traduire directement"
+  },
+  "低档思考，兼顾速度与准确度（文档翻译推荐）": {
+    "en": "Low thinking effort for balanced speed and accuracy (recommended)",
+    "fr": "Réflexion légère pour un bon équilibre vitesse/précision (recommandé)"
+  },
+  "低档思考": {
+    "en": "Low thinking effort",
+    "fr": "Réflexion légère"
+  },
+  "中档思考": {
+    "en": "Medium thinking effort",
+    "fr": "Réflexion moyenne"
+  },
+  "高档思考，适合复杂专业文本，速度较慢且费用更高": {
+    "en": "High thinking effort for complex technical text; slower and costlier",
+    "fr": "Réflexion élevée pour les textes complexes ; plus lent et plus coûteux"
+  },
+  "开启思考模式": {
+    "en": "Enable thinking mode",
+    "fr": "Activer le mode réflexion"
+  },
+  "跟随模型默认行为": {
+    "en": "Follow the model's default behavior",
+    "fr": "Suivre le comportement par défaut du modèle"
+  }
+}
