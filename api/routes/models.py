@@ -156,6 +156,7 @@ def register(app: FastAPI) -> None:
                 model=payload.model,
                 base_url=payload.base_url,
                 api_mode=payload.api_mode,
+                thinking=payload.thinking,
             )
         except ModelRoleConfigError as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -227,6 +228,7 @@ def register(app: FastAPI) -> None:
                 api_mode=payload.api_mode or "auto",
                 connection_mode=requested_mode,
                 source_role=payload.source_role or "independent",
+                thinking=payload.thinking or "auto",
             )
         except ModelRoleConfigError as exc:
             raise HTTPException(422, str(exc)) from exc

@@ -17,6 +17,12 @@ from config import (
 )
 from core import system_proxy
 from core.prompt_cache import record_usage, split_system
+from core.thinking_capabilities import (
+    claude_thinking_params,
+    is_thinking_unsupported,
+    mark_thinking_unsupported,
+    normalize_thinking_mode,
+)
 from engines.base_engine import (
     BatchTranslateMixin,
     TranslationEngine,
@@ -98,12 +104,14 @@ class ClaudeEngine(BatchTranslateMixin, TranslationEngine):
     # parse_response 报错前缀；共用实现放在 BatchTranslateMixin。
     _response_label = "Claude"
 
-    def __init__(self, api_key: str, model: str, base_url: str = ""):
+    def __init__(self, api_key: str, model: str, base_url: str = "", thinking: str = "auto"):
         self._api_key = api_key
         self._model = model
         self._base_url = str(base_url or CLAUDE_BASE_URL).rstrip("/")
         self._plain_system = False
         self._max_output_tokens = model_max_output_tokens(model)
+        self._thinking = normalize_thinking_mode(thinking)
+        self._disable_thinking = False
 
     @property
     def engine_name(self) -> str:
@@ -132,18 +140,42 @@ class ClaudeEngine(BatchTranslateMixin, TranslationEngine):
             "Content-Type": "application/json",
         }
         stable, volatile = split_system(system)
-        payload = {
+        payload: dict[str, object] = {
             "model": self._model,
             "max_tokens": self._max_output_tokens,
             "system": self._system_field(stable, volatile),
             "messages": [{"role": "user", "content": user_msg}],
         }
+        if not self._disable_thinking and not is_thinking_unsupported(self._base_url, self._model):
+            thinking_extra = claude_thinking_params(self._thinking, self._max_output_tokens)
+            if thinking_extra:
+                payload.update(thinking_extra)
         with system_proxy.http_client(timeout=CLOUD_REQUEST_TIMEOUT) as client:
             response = client.post(
                 f"{self._base_url}/messages",
                 headers=headers,
                 json=payload,
             )
+            if (
+                response.status_code in {400, 422}
+                and "thinking" in payload
+                and rejected_max_tokens(response, self._max_output_tokens) is None
+                and any(
+                    word in response.text.casefold()
+                    for word in ("thinking", "budget_tokens", "unsupported", "unknown", "extra", "invalid")
+                )
+            ):
+                logger.warning(
+                    f"[Claude] {self._model} 的网关不接受 thinking 参数，已静默剥离并记住该端点"
+                )
+                self._disable_thinking = True
+                mark_thinking_unsupported(self._base_url, self._model)
+                payload.pop("thinking", None)
+                response = client.post(
+                    f"{self._base_url}/messages",
+                    headers=headers,
+                    json=payload,
+                )
             if (
                 response.status_code in {400, 422}
                 and not self._plain_system
@@ -158,7 +190,7 @@ class ClaudeEngine(BatchTranslateMixin, TranslationEngine):
                     headers=headers,
                     json=payload,
                 )
-            reduced_max_tokens = rejected_max_tokens(response, payload["max_tokens"])
+            reduced_max_tokens = rejected_max_tokens(response, self._max_output_tokens)
             for _ in range(_MAX_OUTPUT_TOKEN_DOWNGRADES):
                 if reduced_max_tokens is None:
                     break
@@ -171,6 +203,12 @@ class ClaudeEngine(BatchTranslateMixin, TranslationEngine):
                 )
                 self._max_output_tokens = reduced_max_tokens
                 payload["max_tokens"] = reduced_max_tokens
+                if "thinking" in payload:
+                    adjusted = claude_thinking_params(self._thinking, reduced_max_tokens)
+                    if adjusted:
+                        payload.update(adjusted)
+                    else:
+                        payload.pop("thinking", None)
                 response = client.post(
                     f"{self._base_url}/messages",
                     headers=headers,

@@ -427,6 +427,7 @@ class ModelRoleUpdatePayload(BaseModel):
     model: str | None = None
     base_url: str | None = None
     api_mode: str | None = None
+    thinking: Literal["auto", "off", "low", "medium", "high", "on"] | None = None
 
 
 class ConnectionUpsertPayload(BaseModel):
@@ -436,7 +437,7 @@ class ConnectionUpsertPayload(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
     api_mode: str | None = None
-    thinking: Literal["auto", "off", "on"] | None = None
+    thinking: Literal["auto", "off", "low", "medium", "high", "on"] | None = None
     connection_mode: Literal["cloud", "local", "follow"] | None = None
     source_role: str | None = None
 

@@ -326,6 +326,7 @@ def add_role_connection(
     api_mode: str = "auto",
     connection_mode: str = "cloud",
     source_role: str = SOURCE_INDEPENDENT,
+    thinking: str = "auto",
 ) -> ModelConnection:
     """Append a new entry to one role's pool and return it."""
     owner = role_pool_owner(settings, role)
@@ -343,6 +344,7 @@ def add_role_connection(
         model=own_model,
         base_url=own_base_url,
         api_mode=api_mode,
+        thinking=normalize_thinking_mode(thinking),
         connection_mode=connection_mode,
         source_role=source_role,
         cloud_provider=(owner.cloud_provider if local else own_provider),

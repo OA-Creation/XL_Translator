@@ -78,6 +78,10 @@ from config import (
 )
 
 from core.text_transport import normalize_api_mode
+from core.thinking_capabilities import (
+    THINKING_MODES as THINKING_MODES,
+    normalize_thinking_mode as normalize_thinking_mode,
+)
 from urllib.parse import urlsplit
 
 from core.language_registry import (
@@ -294,13 +298,41 @@ def _default_local_base_url(provider: str) -> str:
     return ""
 
 
-THINKING_MODES = ("auto", "off", "on")
+# ── A-09：后端静默接管的 7 组纯工程内部默认常量 ─────────────────────────────
+# 新用户与未显式锁定的配置开箱即走后端最优自适应默认值；旧 settings.json 中已有值
+# 照常兼容读写，缺失或空值（None / ""）自动回落到以下最优默认值。
+API_MODE_DEFAULT = "auto"
+SMART_CONTEXT_DEFAULT = True
+PPT_SAFE_MARGIN_PT_DEFAULT = 2.0
+TM_TERM_RETRY_ATTEMPTS_DEFAULT = 2
+PDF_SKIP_OVERSIZED_PAGES_DEFAULT = True
+PDF_OVERSIZED_PAGE_THRESHOLD_DEFAULT = "A3"
+PDF_INPLACE_FIT_DEFAULT_SCALE = 0.7
+PDF_INPLACE_FIT_MIN_SCALE = 0.4
+PDF_INPLACE_FIT_DEFAULT_SCALE_ZH = 1.0
+PDF_INPLACE_FIT_MIN_SCALE_ZH = 0.4
 
-
-def normalize_thinking_mode(value) -> str:
-    """深度思考设置只认 auto / off / on，其余（含旧文件里没有这一项）一律按 auto。"""
-    value = str(value or "").strip()
-    return value if value in THINKING_MODES else "auto"
+ENGINEERING_INTERNAL_DEFAULTS: dict[str, Any] = {
+    "api_mode": API_MODE_DEFAULT,
+    "smart_context": SMART_CONTEXT_DEFAULT,
+    "process_retention": {
+        "succeeded_max_runs": PROCESS_RETENTION_SUCCEEDED_RUNS_DEFAULT,
+        "failed_max_runs": PROCESS_RETENTION_FAILED_RUNS_DEFAULT,
+        "max_mb": PROCESS_RETENTION_MB_DEFAULT,
+    },
+    "ppt_safe_margin_pt": PPT_SAFE_MARGIN_PT_DEFAULT,
+    "tm_term_retry_attempts": TM_TERM_RETRY_ATTEMPTS_DEFAULT,
+    "pdf_oversized_policy": {
+        "skip_oversized_pages": PDF_SKIP_OVERSIZED_PAGES_DEFAULT,
+        "oversized_page_threshold": PDF_OVERSIZED_PAGE_THRESHOLD_DEFAULT,
+    },
+    "pdf_inplace_fit": {
+        "default_scale": PDF_INPLACE_FIT_DEFAULT_SCALE,
+        "min_scale": PDF_INPLACE_FIT_MIN_SCALE,
+        "default_scale_zh": PDF_INPLACE_FIT_DEFAULT_SCALE_ZH,
+        "min_scale_zh": PDF_INPLACE_FIT_MIN_SCALE_ZH,
+    },
+}
 
 
 def new_connection_id() -> str:
@@ -812,13 +844,23 @@ class TMSettings(BaseModel):
     # 「始终采用」的词条在句中出现时同样采用；关闭时只在整段相同时采用。
     apply_in_sentences: bool = True
     # 译文未采用设定译法时自动重译的最多次数；0 表示不重译、直接标记需复核。
-    term_retry_attempts: int = Field(default=2, ge=0, le=5)
+    term_retry_attempts: int = Field(default=TM_TERM_RETRY_ATTEMPTS_DEFAULT, ge=0, le=5)
     # 「自动识别场景」下，短词在新场景里的译法自动保存为带备注的新词条。
     auto_save_short_scene: bool = True
     # 单批涉及的词条超过此数时把批拆小，词条一条不丢。
     term_batch_budget: int = Field(default=20, ge=5, le=100)
     # 本地模型也收到「按场景选用」的候选译法（本地模型较易受干扰，默认关闭）。
     local_scene_candidates: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _heal_engineering_defaults(cls, data):
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if migrated.get("term_retry_attempts") in ("", None):
+            migrated["term_retry_attempts"] = TM_TERM_RETRY_ATTEMPTS_DEFAULT
+        return migrated
 
 
 class OutputSettings(BaseModel):
@@ -1265,7 +1307,7 @@ class PdfSettings(BaseModel):
     # 「跳过大幅面页」：工程 PDF 里 A3 及以上的大幅面页（多为 CAD 图纸）不送
     # 翻译模型，直接从源 PDF 矢量原样导入输出——这类页经不起栅格化，且大多数
     # 也不需要翻译。判定规则见 core.pdf_image_translation.is_oversized_page。
-    skip_oversized_pages: bool = True
+    skip_oversized_pages: bool = PDF_SKIP_OVERSIZED_PAGES_DEFAULT
     # 翻译方式（见 core.pdf_routes）只有两种（maple 2026-11-28）：
     #   auto  —— 按页自动选择（新用户默认）：程序逐页选方式再拼回一份 PDF。可提取文字的页
     #            段落重排（没装组件或没过检查的页转 Word），图纸和大幅面页原位替换，扫描
@@ -1279,11 +1321,11 @@ class PdfSettings(BaseModel):
     also_save_word: bool = False
     # 以前的「大幅面起点」（A3 / A2 / A1 / A0）。2026-10-21 起自动组合先看内容再看尺寸
     # （见 core.pdf_routes），不再读这一项；字段留着，旧设置文件照常读写。
-    oversized_page_threshold: Literal["A3", "A2", "A1", "A0"] = "A3"
+    oversized_page_threshold: Literal["A3", "A2", "A1", "A0"] = PDF_OVERSIZED_PAGE_THRESHOLD_DEFAULT
     # 「自动识别场景」：翻译前先用文本翻译模型读一遍 PDF 的文字层，写一段文档说明（什么
     # 文档、什么专业、有歧义的短词指什么），带进每页的翻译要求里。扫描件没有文字
     # 层时这一步自动跳过。v33 新增，默认开。
-    smart_context: bool = True
+    smart_context: bool = SMART_CONTEXT_DEFAULT
     # 原位替换写回译文（2026-10-21 起支持中文以外的目标语言）：与 CAD「译文写回」同一套规则。
     # 译文字体：sans 无衬线字体；original 接近原文字体（原文是衬线字体时用衬线字体）。
     # 放不下时先缩到初始比例、再按 0.1 一档缩到最小比例，仍放不下就按下面的策略处理。
@@ -1293,10 +1335,10 @@ class PdfSettings(BaseModel):
     # write_translation：有译文就写入，超出原位的项目列入复核；
     # preserve_original：版式优先，放不下时保留原文。
     inplace_overflow_policy: Literal["write_translation", "preserve_original"] = "write_translation"
-    inplace_fit_default_scale: float = 0.7
-    inplace_fit_min_scale: float = 0.4
-    inplace_fit_default_scale_zh: float = 1.0
-    inplace_fit_min_scale_zh: float = 0.4
+    inplace_fit_default_scale: float = PDF_INPLACE_FIT_DEFAULT_SCALE
+    inplace_fit_min_scale: float = PDF_INPLACE_FIT_MIN_SCALE
+    inplace_fit_default_scale_zh: float = PDF_INPLACE_FIT_DEFAULT_SCALE_ZH
+    inplace_fit_min_scale_zh: float = PDF_INPLACE_FIT_MIN_SCALE_ZH
 
     def inplace_fit(self, target_lang: str | None = None):
         """目标语言对应的那对缩放比例（core.cad_layout.FitSettings）。"""
@@ -1331,6 +1373,17 @@ class PdfSettings(BaseModel):
         # 认不出的取值（比如更新版本写下的新选项）退回默认，不能让整份设置读不进来。
         for key, allowed in _PDF_ROUTE_CHOICES.items():
             if key in migrated and migrated[key] not in allowed:
+                migrated.pop(key)
+        # A-09：旧配置中若出现空值，平滑回落到后端最优工程默认值。
+        for key in (
+            "skip_oversized_pages",
+            "smart_context",
+            "inplace_fit_default_scale",
+            "inplace_fit_min_scale",
+            "inplace_fit_default_scale_zh",
+            "inplace_fit_min_scale_zh",
+        ):
+            if key in migrated and migrated[key] in ("", None):
                 migrated.pop(key)
         return migrated
 
