@@ -6,7 +6,7 @@
 // settings.pdf。留空（null）表示按文本翻译模型是云端还是本地取默认值，所以框里
 // 显示的数、可填的上限都来自 GET /api/settings/rate，而不是在这里写死。
 
-import { createButton, createSwitch } from "../components";
+import { createButton, createChip, createSwitch } from "../components";
 import { t } from "../i18n";
 import { isExtSurface, surfaceDescriptors } from "../surface-descriptors";
 import { tmSwitchDefs } from "./tm-switches";
@@ -26,9 +26,13 @@ import {
   secNote,
   sectionLabel,
   settings,
+  settingsFold,
 } from "./settings";
 
 export type RateSurface = "excel" | "word" | "pdf_text" | "cad";
+export type RateTab = "excel" | "word" | "pdf" | "cad";
+export type RateRhythm = "steady" | "auto" | "fast" | "custom";
+export type RatePreset = "steady" | "auto" | "fast";
 
 /** GET /api/settings/rate 的返回；每个文件类型一份已存值、默认值、范围和实际值。 */
 export let rateOverview: JsonObject | null = null;
@@ -101,9 +105,124 @@ const FALLBACK_PDF: Record<string, number> = {
 };
 const UNLIMITED = 2 ** 31 - 1;
 
-function surfaceOverview(key: string): { effective: JsonObject; bounds: JsonObject } {
-  const surface = record(record(rateOverview?.surfaces)[key]);
-  return { effective: record(surface.effective), bounds: record(surface.bounds) };
+function surfaceOverview(key: string, source: JsonObject | null = rateOverview): { stored: JsonObject; effective: JsonObject; bounds: JsonObject } {
+  const surface = record(record(source?.surfaces)[key]);
+  return { stored: record(surface.stored), effective: record(surface.effective), bounds: record(surface.bounds) };
+}
+
+function clampToBounds(target: number, range: unknown, fallbackMin: number, fallbackMax: number): number {
+  const arr = Array.isArray(range) ? range : [];
+  const min = num(arr[0], fallbackMin);
+  const rawMax = num(arr[1], fallbackMax);
+  const max = rawMax && rawMax < UNLIMITED ? rawMax : fallbackMax;
+  return Math.max(min, Math.min(max, target));
+}
+
+function rhythmConcurrencyTarget(
+  preset: "steady" | "fast",
+  mode: string,
+  bounds: JsonObject,
+): number {
+  const local = mode === "local";
+  if (preset === "steady") {
+    return clampToBounds(local ? 1 : 10, bounds.concurrency, 1, local ? 5 : 50);
+  }
+  return clampToBounds(local ? 5 : 45, bounds.concurrency, 1, local ? 5 : 50);
+}
+
+function pdfImageConcurrencyTarget(
+  preset: "steady" | "fast",
+  mode: string,
+  bounds: JsonObject,
+  key: "page_generation_concurrency" | "review_concurrency",
+): number {
+  const local = mode === "local";
+  if (preset === "steady") {
+    return clampToBounds(local ? 1 : 4, bounds[key], 1, local ? 5 : 20);
+  }
+  return clampToBounds(local ? 5 : 16, bounds[key], 1, local ? 5 : 20);
+}
+
+/** 根据已保存的设置值识别当前处于哪一档节奏；手动改了批次或重试时返回 custom。 */
+export function detectRateRhythm(tab: RateTab, overview: JsonObject | null = rateOverview): RateRhythm {
+  const textKey: RateSurface = tab === "pdf" ? "pdf_text" : tab;
+  const { stored, bounds } = surfaceOverview(textKey, overview);
+  const textMode = overview?.mode === "local" ? "local" : "cloud";
+
+  // 只要用户手动设定了批次、字符上限、重试或公式分批，就不归类到预设档位，避免误导。
+  const manualKeys: RateFieldKey[] = ["batch_items", "batch_chars", "request_retry", "item_retry", "formula_batch"];
+  for (const key of manualKeys) {
+    if (stored[key] !== null && stored[key] !== undefined) return "custom";
+  }
+
+  const concurrency = stored.concurrency ?? null;
+  const steadyConcurrency = rhythmConcurrencyTarget("steady", textMode, bounds);
+  const fastConcurrency = rhythmConcurrencyTarget("fast", textMode, bounds);
+
+  if (tab !== "pdf") {
+    if (concurrency === null) return "auto";
+    if (concurrency === steadyConcurrency) return "steady";
+    if (concurrency === fastConcurrency) return "fast";
+    return "custom";
+  }
+
+  const pdfImage = surfaceOverview("pdf_image", overview);
+  const imageMode = overview?.image_mode === "local" ? "local" : "cloud";
+  const pageRetry = pdfImage.stored.page_retry_attempts;
+  if (pageRetry !== null && pageRetry !== undefined && pageRetry !== FALLBACK_PDF.page_retry_attempts) {
+    return "custom";
+  }
+  const pageConc = pdfImage.stored.page_generation_concurrency ?? null;
+  const reviewConc = pdfImage.stored.review_concurrency ?? null;
+
+  if (concurrency === null && pageConc === null && reviewConc === null) return "auto";
+  const steadyPage = pdfImageConcurrencyTarget("steady", imageMode, pdfImage.bounds, "page_generation_concurrency");
+  const steadyReview = pdfImageConcurrencyTarget("steady", imageMode, pdfImage.bounds, "review_concurrency");
+  if (concurrency === steadyConcurrency && pageConc === steadyPage && reviewConc === steadyReview) return "steady";
+  const fastPage = pdfImageConcurrencyTarget("fast", imageMode, pdfImage.bounds, "page_generation_concurrency");
+  const fastReview = pdfImageConcurrencyTarget("fast", imageMode, pdfImage.bounds, "review_concurrency");
+  if (concurrency === fastConcurrency && pageConc === fastPage && reviewConc === fastReview) return "fast";
+  return "custom";
+}
+
+/** 是否存在手动填写的每批条数或字符上限（这类手填值会让后端 AdaptiveSizer 暂停自适应）。 */
+export function hasManualBatchOverride(tab: RateTab, overview: JsonObject | null = rateOverview): boolean {
+  const textKey: RateSurface = tab === "pdf" ? "pdf_text" : tab;
+  const { stored } = surfaceOverview(textKey, overview);
+  return (stored.batch_items !== null && stored.batch_items !== undefined)
+    || (stored.batch_chars !== null && stored.batch_chars !== undefined);
+}
+
+/** 生成三档节奏对应的 /api/settings 补丁；三档均保持 batch_items/batch_chars 为 null，确保 AdaptiveSizer 持续生效。 */
+export function rhythmPatchFor(tab: RateTab, preset: RatePreset, overview: JsonObject | null = rateOverview): JsonObject {
+  const textKey: RateSurface = tab === "pdf" ? "pdf_text" : tab;
+  const { bounds } = surfaceOverview(textKey, overview);
+  const textMode = overview?.mode === "local" ? "local" : "cloud";
+  const textRate: JsonObject = {
+    concurrency: preset === "auto" ? null : rhythmConcurrencyTarget(preset, textMode, bounds),
+    batch_items: null,
+    batch_chars: null,
+    request_retry: null,
+    item_retry: null,
+    formula_batch: null,
+  };
+  if (tab !== "pdf") {
+    return { rate: { [tab]: textRate } };
+  }
+  const pdfImage = surfaceOverview("pdf_image", overview);
+  const imageMode = overview?.image_mode === "local" ? "local" : "cloud";
+  return {
+    rate: { pdf_text: textRate },
+    pdf: {
+      page_generation_concurrency: preset === "auto"
+        ? null
+        : pdfImageConcurrencyTarget(preset, imageMode, pdfImage.bounds, "page_generation_concurrency"),
+      page_retry_attempts: FALLBACK_PDF.page_retry_attempts,
+      review_concurrency: preset === "auto"
+        ? null
+        : pdfImageConcurrencyTarget(preset, imageMode, pdfImage.bounds, "review_concurrency"),
+    },
+  };
 }
 
 function throughputUnlocked(): boolean {
@@ -212,36 +331,106 @@ function groupTitle(title: string, subtitle: string, reset: HTMLButtonElement): 
 }
 
 /**
- * 「翻译参数」各页签共用的「速率与重试」一节的内容；PDF 页签分整页图像和文字翻译两组。
- * 只有一组时「恢复默认值」放在节标题右侧（actions），PDF 两组各放在自己的小标题上。
+ * 「翻译参数」各页签共用的「速率与重试」一节的内容：
+ * 首屏展示三档节奏选择（稳妥 / 自动（推荐）/ 快速），默认保持后端 AdaptiveSizer 自适应分批生效；
+ * 原有全量精细数值框（24+ 项，含 PDF 整页图像与文字两组及 OA 解锁码）完整收纳进下方「高级参数」折叠区。
  */
-export function renderRateSection(tab: "excel" | "word" | "pdf" | "cad"): { actions: HTMLElement[]; parts: HTMLElement[] } {
+export function renderRateSection(tab: RateTab): { actions: HTMLElement[]; parts: HTMLElement[] } {
   const parts: HTMLElement[] = [];
   const actions: HTMLElement[] = [];
+
+  const activeRhythm = detectRateRhythm(tab, rateOverview);
+  const manualBatch = hasManualBatchOverride(tab, rateOverview);
+
+  const rhythmGrid = document.createElement("div");
+  rhythmGrid.className = "rate-rhythm-grid";
+  rhythmGrid.setAttribute("role", "radiogroup");
+  rhythmGrid.setAttribute("aria-label", t("请求节奏"));
+
+  const presets: { id: RatePreset; title: string; badge?: string; desc: string }[] = [
+    { id: "steady", title: t("稳妥"), desc: t("降低并发，优先防限流") },
+    { id: "auto", title: t("自动"), badge: t("推荐"), desc: t("自适应分批与默认并发") },
+    { id: "fast", title: t("快速"), desc: t("提高并发，加快大文件处理") },
+  ];
+
+  for (const preset of presets) {
+    const selected = activeRhythm === preset.id;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = selected ? "rate-rhythm-card on" : "rate-rhythm-card";
+    card.setAttribute("role", "radio");
+    card.setAttribute("aria-checked", String(selected));
+    card.dataset.rhythm = preset.id;
+
+    const head = document.createElement("span");
+    head.className = "rate-rhythm-head";
+    const title = document.createElement("b");
+    title.textContent = preset.title;
+    head.append(title);
+    if (preset.badge) head.append(createChip({ label: preset.badge, tone: selected ? "tint" : "mute" }));
+
+    const desc = document.createElement("small");
+    desc.textContent = preset.desc;
+    card.append(head, desc);
+
+    card.addEventListener("click", () => {
+      if (activeRhythm === preset.id) return;
+      void reRenderAfter(() => resetRateValues(rhythmPatchFor(tab, preset.id, rateOverview)), { rerenderOnError: true });
+    });
+    rhythmGrid.append(card);
+  }
+  parts.push(rhythmGrid);
+
+  if (activeRhythm === "auto") {
+    parts.push(secNote(t("已启用自适应分批：程序将按模型响应自动调节每批大小与并发；更改即时保存，不影响运行中的任务。")));
+  } else if (activeRhythm === "custom") {
+    parts.push(secNote(manualBatch
+      ? t("当前使用高级参数中的自定义值（手动设定每批大小将暂停自适应分批；点选「自动」即可恢复）。")
+      : t("当前使用高级参数中的自定义值；点选上方任意档位可快速切换。")));
+  } else {
+    parts.push(secNote(t("已按所选档位调整并发，自适应分批继续生效；更改即时保存，不影响运行中的任务。")));
+  }
+
+  // 高级参数折叠区：完整保留全部原有精细调参框（并发、批次、字符上限、重试、Word 公式批次、PDF 图像 3 项）。
+  const advancedContent = document.createElement("div");
+  advancedContent.className = "rate-advanced-body";
   if (tab === "pdf") {
-    parts.push(secNote(t("翻译方式为「全部用图像翻译」时仅使用第一组设置；为「按页自动选择」时，各页按程序选的方式使用对应的一组。")));
-    parts.push(groupTitle(
+    advancedContent.append(secNote(t("翻译方式为「全部用图像翻译」时仅使用第一组设置；为「按页自动选择」时，各页按程序选的方式使用对应的一组。")));
+    advancedContent.append(groupTitle(
       t("图像翻译"),
       t("翻译方式为「全部用图像翻译」，或「按页自动选择」中用图像翻译的页面"),
       resetButton({ pdf: { page_generation_concurrency: null, page_retry_attempts: FALLBACK_PDF.page_retry_attempts, review_concurrency: null } }),
     ));
-    parts.push(rateGrid(pdfImageFields(), "pdf_image", FALLBACK_PDF, (key) => `pdf.${key}`));
-    parts.push(groupTitle(
+    advancedContent.append(rateGrid(pdfImageFields(), "pdf_image", FALLBACK_PDF, (key) => `pdf.${key}`));
+    advancedContent.append(groupTitle(
       t("文字翻译"),
       t("「按页自动选择」中重新排版或原位替换（含文字识别）的页面"),
       resetButton(textResetPatch("pdf_text")),
     ));
-    parts.push(textRateGrid("pdf_text"));
+    advancedContent.append(textRateGrid("pdf_text"));
   } else {
-    actions.push(resetButton(textResetPatch(tab)));
-    parts.push(textRateGrid(tab));
+    const head = groupTitle(
+      t("并发、批次与重试"),
+      t("留空或恢复默认将由程序自适应分批"),
+      resetButton(textResetPatch(tab)),
+    );
+    advancedContent.append(head, textRateGrid(tab));
   }
-  parts.push(secNote(t("更改即时保存，不影响运行中的任务。")));
+  advancedContent.append(secNote(t("更改即时保存，不影响运行中的任务。")));
+
+  const advancedFold = settingsFold(`rate-advanced:${tab}`, {
+    title: t("高级参数"),
+    meta: activeRhythm === "custom" ? t("已自定义") : t("并发、批次与重试细项"),
+    content: advancedContent,
+  });
+  advancedFold.dataset.rateAdvanced = tab;
+  parts.push(advancedFold);
+
   return { actions, parts };
 }
 
 // ---------------------------------------------------------------------------
-// 记忆库卡片：开关在上、数值在下，始终显示。开关和记忆库页右上角「设置」里的是
+// 记忆库卡片：开关在上、数值收纳在「高级参数」折叠区。开关和记忆库页右上角「设置」里的是
 // 同一项（tm.*），高级模式只决定记忆库页显示多少信息，只在那边切换。
 // ---------------------------------------------------------------------------
 
@@ -278,6 +467,12 @@ export function renderTmParamsCard(): HTMLElement {
     (v) => void reRenderAfter(() => saveSettingPath("tm.term_batch_budget", v), { rerenderOnError: true }),
     { min: 5, max: 100, integer: true, hint: t("单批内容涉及的词条超过此数时，将自动拆分为更小的批次，确保相关词条均随内容发送。默认 20，范围 5–100。") },
   ));
-  body.append(grid);
+  const tmAdvancedCustom = (tm.term_retry_attempts !== undefined && tm.term_retry_attempts !== 2)
+    || (tm.term_batch_budget !== undefined && tm.term_batch_budget !== 20);
+  body.append(settingsFold("tm-rate-advanced", {
+    title: t("高级参数"),
+    meta: tmAdvancedCustom ? t("已自定义") : t("词条重试与每批上限"),
+    content: grid,
+  }));
   return root;
 }

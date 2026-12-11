@@ -36,7 +36,6 @@ import {
 import { icon, type IconName } from "../icons";
 import { ApiClient, ApiError } from "../api-client";
 import { saveJsonFile } from "../save-file";
-import { showQuickStart } from "../quickstart";
 import { motionAllowed, riseIn, withColorFade } from "../motion";
 import { applyModelPillFromRoles, setModelPillSettingsRole } from "../model-pill";
 import { renderReleaseNotes, releaseNotesLineCount } from "../markdown";
@@ -72,7 +71,6 @@ import { refreshRateOverview, renderRateSection, renderTmParamsCard } from "./se
 import "./settings.css";
 import { docPromptAnatomy, openPromptAnatomy, pdfPromptAnatomy, promptAnatomyButton, type PromptAnatomy } from "./prompt-anatomy";
 import { localizedLanguageOptions } from "./workspace-util";
-import { renderFlowPage } from "./settings-flow";
 import {
   extSurfaceLabel,
   isExtSurface,
@@ -89,7 +87,7 @@ import { LOCALES, currentLocale, fmtNum, isLocale, localeTag, setLocale, storeLo
 // ---------------------------------------------------------------------------
 
 export type JsonObject = Record<string, unknown>;
-export type SettingsPage = "models" | "params" | "flow" | "appearance" | "data" | "about";
+export type SettingsPage = "models" | "params" | "rate" | "flow" | "appearance" | "data" | "about";
 // 运行时注册的类型（格式适配器，键为 `ext:<id>`）每种一个页签，标签用类型名，排在哪里跟
 // 「扩展」页的顺序一致（被隐藏的也保留页签）。paramsTab 直接记类型键。
 type TranslationSurface = "excel" | "word" | "cad" | ExtSurface;
@@ -291,7 +289,7 @@ const NO_EXTRA_PROMPT = "无"; // i18n-ignore 发回后端的值
 const RESERVED_EXTRA_NAMES = new Set(["无", "自定义", "自动识别场景", "同步工程场景", "资料管理场景", "行政生活化场景"]); // i18n-ignore 与后端保留名比较
 
 export const MODEL_ROLE_LABELS: Record<string, string> = localized(() => ({
-  translation: t("文本翻译（Excel / Word / CAD）"),
+  translation: t("文本翻译（Excel / Word / PPT / PDF / CAD）"),
   cleaner: t("记忆库清洗"),
   image: t("图像翻译"),
   pdf_review: t("图像翻译审核"),
@@ -409,7 +407,9 @@ let bannerHost: HTMLElement | null = null;
 let navEls: Map<SettingsPage, HTMLButtonElement> | null = null;
 // 左栏选中项下面那块会滑的淡蓝底，和应用侧栏的 .side-ind 同一种。
 let navIndicator: HTMLElement | null = null;
+let navResizeHandler: (() => void) | null = null;
 let currentPage: SettingsPage = "models";
+let pendingScrollSection: "rate" | null = null;
 export let mountToken = 0;
 let dataHealth: DataHealthPayload | null = null;
 
@@ -468,8 +468,13 @@ let pendingNewPrompt = false;
 // ---------------------------------------------------------------------------
 
 export function mount(container: HTMLElement, params: ViewParams): void {
-  const token = ++mountToken;
   const requestedPage = params.page;
+  // C-14：翻译流程已迁入帮助页，旧深链自动无缝跳转。
+  if (requestedPage === "flow") {
+    navigate("help", { section: "flow" });
+    return;
+  }
+  const token = ++mountToken;
   const requestedRole = typeof params.role === "string" && MODEL_ROLE_ORDER.includes(params.role) ? params.role : null;
   const requestedSurface = params.paramsSurface;
   if (requestedSurface === "excel" || requestedSurface === "word" || requestedSurface === "pdf" || requestedSurface === "cad"
@@ -479,10 +484,13 @@ export function mount(container: HTMLElement, params: ViewParams): void {
   pendingDomainPreset = typeof params.domainPreset === "string" ? params.domainPreset : null;
   pendingNewPrompt = pendingDomainPreset === NO_EXTRA_PROMPT;
   if (requestedRole) modelRole = requestedRole;
-  currentPage = requestedPage === "models" || requestedPage === "params" || requestedPage === "flow" || requestedPage === "appearance"
+  pendingScrollSection = requestedPage === "rate" ? "rate" : null;
+  currentPage = requestedPage === "models" || requestedPage === "params" || requestedPage === "appearance"
     || requestedPage === "data" || requestedPage === "about"
     ? requestedPage
-    : "models";
+    : requestedPage === "rate"
+      ? "params"
+      : "models";
   setModelPillSettingsRole(currentPage === "models" ? modelRole : null);
 
   setTopbar({
@@ -551,6 +559,8 @@ export function mount(container: HTMLElement, params: ViewParams): void {
     moveNavIndicator();
     if (motionAllowed()) requestAnimationFrame(() => indicator.classList.add("ready"));
   });
+  navResizeHandler = () => moveNavIndicator();
+  window.addEventListener("resize", navResizeHandler);
 
   clearElement(body);
   body.append(createEmptyState({ title: t("正在加载设置…"), icon: "gear" }));
@@ -562,13 +572,28 @@ export function mount(container: HTMLElement, params: ViewParams): void {
   void bootstrap(token);
 }
 
-/** 在设置页内跳到另一个子页（模型服务页的「前往翻译参数」用）。 */
+/** 在设置页内跳到另一个子页（模型服务页的「前往翻译参数」、深链 openSettings("rate") 等用）。 */
 export function openSettingsPage(page: SettingsPage, surface?: ParamsSurface): void {
+  if (page === "flow") {
+    navigate("help", { section: "flow" });
+    return;
+  }
   if (surface) paramsTab = surface;
-  currentPage = page;
+  if (page === "rate") {
+    pendingScrollSection = "rate";
+    currentPage = "params";
+  } else {
+    pendingScrollSection = null;
+    currentPage = page;
+  }
   setModelPillSettingsRole(currentPage === "models" ? modelRole : null);
   highlightNav();
   void loadAndRenderPage(mountToken);
+}
+
+/** 深链兼容别名（支持 openSettings("rate") 等外部调用）。 */
+export function openSettings(page: SettingsPage, surface?: ParamsSurface): void {
+  openSettingsPage(page, surface);
 }
 
 /** 原地重画时回到当前子页（切换界面语言后仍停在「外观与语言」）。 */
@@ -592,6 +617,11 @@ export function unmount(): void {
   bannerHost = null;
   navEls = null;
   navIndicator = null;
+  if (navResizeHandler) {
+    window.removeEventListener("resize", navResizeHandler);
+    navResizeHandler = null;
+  }
+  pendingScrollSection = null;
   renderedPage = null;
   setModelPillSettingsRole(null);
   unsubscribeUpdates?.();
@@ -601,7 +631,6 @@ export function unmount(): void {
 const NAV_ITEMS: { id: SettingsPage; label: string; icon: IconName }[] = localized(() => ([
   { id: "models", label: t("模型服务"), icon: "gear" },
   { id: "params", label: t("翻译参数"), icon: "doc-file" },
-  { id: "flow", label: t("翻译流程"), icon: "trans" },
   { id: "appearance", label: t("外观与语言"), icon: "book" },
   { id: "data", label: t("数据与维护"), icon: "folder" },
   { id: "about", label: t("更新与关于"), icon: "help" },
@@ -814,17 +843,24 @@ export function renderBody(): void {
   applyProviderDerivedState = () => {};
   switch (currentPage) {
     case "models": renderModelsPage(bodyHost); break;
-    case "params": renderParamsPage(bodyHost); break;
-    case "flow": renderFlowPage(bodyHost); break;
+    case "params":
+    case "rate": renderParamsPage(bodyHost); break;
     case "appearance": renderAppearancePage(bodyHost); break;
     case "data": renderDataPage(bodyHost); break;
     case "about": renderAboutPage(bodyHost); break;
+    case "flow": navigate("help", { section: "flow" }); return;
   }
   renderedPage = currentPage;
   bodyHost.scrollTop = keepScroll;
-  // 换了子页，正文整块从下方淡入，和应用侧栏换页同一种；同一页里保存、测试后的重画不播，
-  // 否则每点一下都闪一遍。以前只有模型服务页的四张用途卡错落浮现，别的子页没有动画。
   if (pageChanged) riseIn(bodyHost, "page");
+  if (pendingScrollSection === "rate" && currentPage === "params") {
+    pendingScrollSection = null;
+    const hostRef = bodyHost;
+    requestAnimationFrame(() => {
+      const target = hostRef.querySelector<HTMLElement>('[data-settings-section="rate"]');
+      target?.scrollIntoView({ behavior: motionAllowed() ? "smooth" : "auto", block: "start" });
+    });
+  }
 }
 
 // 模型表单里几个「点了按钮但没提交表单」的输入框——获取模型列表 / 测试连接这类操作
@@ -1575,13 +1611,20 @@ function renderParamsPage(host: HTMLElement): void {
   }
 
   if (isExtSurface(paramsTab)) {
-    host.append(sec({
+    const extRateSec = sec({
       title: t("速率与重试"),
       desc: t("速率与重试：扩展类型不单独设置，按文本翻译模型（云端或本地）使用默认值。"),
-    }).root);
+    });
+    extRateSec.root.dataset.settingsSection = "rate";
+    host.append(extRateSec.root);
   } else {
     const rate = renderRateSection(paramsTab);
-    const rateSec = sec({ title: t("速率与重试"), desc: t("按文件类型设置同时发送的请求数、每批大小与重试次数。"), actions: rate.actions });
+    const rateSec = sec({
+      title: t("速率与重试"),
+      desc: t("选择翻译请求节奏；如需精细调整并发、批次与重试，可展开「高级参数」。"),
+      actions: rate.actions,
+    });
+    rateSec.root.dataset.settingsSection = "rate";
     rateSec.body.append(...rate.parts);
     host.append(rateSec.root);
   }
@@ -2623,20 +2666,19 @@ function renderDataPage(host: HTMLElement): void {
   const appDataDir = text(overview?.app_data_dir, t("正在读取本地数据目录…"));
   const limits = record(overview?.limits);
 
+  // ① 本地存储与清理：合并目录位置、占用概览与单类清理；自动保留策略（含 4 个过程文件数字框）默认折叠。
   const location = sec({
-    title: t("数据位置"),
-    desc: t("设置、密钥、记忆库与任务记录保存在本机的应用数据目录；数据格式升级前会自动备份旧文件。"),
+    title: t("本地存储与清理"),
+    desc: t("设置、密钥、记忆库与任务记录保存在本机应用数据目录；各项清理不会删除源文件和翻译结果。"),
     actions: [
       createBusyButton({ label: t("刷新"), busyLabel: t("刷新中…"), busyKey: "refresh:maintenance", size: "mini", icon: "restart", onClick: () => reRenderAfter(async () => { await refreshMaintenance(); await refreshActiveTaskCount(); }) }),
       createButton({ label: t("打开目录"), size: "mini", icon: "folder", onClick: () => void openAppDataDirectory() }),
     ],
   });
-  // 等宽块整段显示：Windows 上是很长的反斜杠路径，不省略、不横向滚动，放不下就折行。
   const path = document.createElement("div");
   path.className = "code";
   path.textContent = appDataDir;
   location.body.append(path);
-  host.append(location.root);
 
   if (activeTaskCount > 0) {
     const warn = createBanner({
@@ -2646,12 +2688,9 @@ function renderDataPage(host: HTMLElement): void {
       tone: "warn",
     });
     warn.classList.add("set-banner");
-    host.append(warn);
+    location.body.append(warn);
   }
 
-  // 本地数据：以前这里一张「分类」卡、下面再一张「单类重置」卡，把任务记录、日志、密钥、
-  // 设置列了两遍，按钮一处叫「清理」一处叫「清空 / 重置」。现在只留这一节，每类一行。
-  const local = sec({ title: t("本地数据"), desc: t("各项仅清理 Translator 自身保存的数据，不会删除源文件和翻译结果文件。") });
   const guarded = new Set(Array.isArray(maintenanceOverview?.activity_guarded_categories) ? maintenanceOverview.activity_guarded_categories as string[] : []);
   const categoryNotes: Record<string, string> = {
     settings: t("恢复默认设置，密钥和记忆库会保留"),
@@ -2659,7 +2698,7 @@ function renderDataPage(host: HTMLElement): void {
   };
   const categories = maintenanceCategories();
   if (!categories.length) {
-    local.body.append(createEmptyState({ title: t("尚未读取本地数据概览"), description: t("点击上方的「刷新」查看本地数据的位置和占用空间。"), icon: "folder" }));
+    location.body.append(createEmptyState({ title: t("尚未读取本地数据概览"), description: t("点击上方的「刷新」查看本地数据的位置和占用空间。"), icon: "folder" }));
   } else {
     for (const category of categories) {
       const count = category.id === "keys" ? record(category).key_count ?? category.count : category.count;
@@ -2673,27 +2712,22 @@ function renderDataPage(host: HTMLElement): void {
             onClick: () => requestMaintenanceClear(category.id as MaintenanceClearCategory),
           })
           : createChip({ label: t("自动维护"), tone: "mute" });
-      local.body.append(optRow({
+      location.body.append(optRow({
         title: tx(category.label),
         desc: categoryNotes[category.id] ? `${sizeText} · ${categoryNotes[category.id]}` : sizeText,
         control: action,
       }));
     }
   }
-  local.body.append(optRow({
-    title: t("快速开始"),
-    desc: t("重新显示欢迎引导"),
-    control: createButton({ label: t("重新显示"), size: "mini", onClick: () => void showQuickStart() }),
-  }));
-  host.append(local.root);
 
-  // 留存边界
+  // 自动保留策略（含过程文件上限数字框）：默认收起，减少日常运维噪音。
   const taskHistory = maintenanceCategory("task_history");
   const logs = maintenanceCategory("logs");
   const historyLimit = num(record(taskHistory).retention_limit, num(limits.task_history_max_records, 200));
   const logsLimit = record(record(logs).retention);
   const diagLimit = diagnosticsOverview ?? record(limits.diagnostics);
-  const retention = sec({ title: t("自动保留上限") });
+  const retentionBody = document.createElement("div");
+  retentionBody.className = "data-fold-body";
   const limitRows: [string, string][] = [
     [t("任务记录"), t("最近 {0} 条", historyLimit)],
     [t("运行日志"), t("{0} 个 × {1}", num(logsLimit.max_files, 5), formatBytes(logsLimit.max_file_bytes || 5 * 1024 * 1024))],
@@ -2707,22 +2741,26 @@ function renderDataPage(host: HTMLElement): void {
     const v = document.createElement("b");
     v.textContent = value;
     row.append(l, v);
-    retention.body.append(row);
+    retentionBody.append(row);
   }
-  retention.body.append(
+  retentionBody.append(
     processRetentionRow("succeeded", t("正常完成的过程文件")),
     processRetentionRow("failed", t("需复核或出错的过程文件")),
     secNote(t("过程文件用于查看与修改译文、重新生成单页和排查问题。次数或体积任一达到上限时，从最早的开始清理；留空表示不设上限。最近一次和可续译的任务始终保留。")),
-    secNote(t("维护操作不会删除源文件、用户输出目录或已生成的翻译文件。")),
   );
-  host.append(retention.root);
+  location.body.append(settingsFold("data-retention", {
+    title: t("自动保留上限"),
+    meta: t("按默认额度自动维护"),
+    content: retentionBody,
+  }));
+  host.append(location.root);
 
-  // 诊断
+  // ② 故障诊断：首屏仅留一键导出脱敏诊断包与清空；逐条明细表收进折叠区。
   const diag = sec({
-    title: t("诊断"),
+    title: t("故障诊断"),
     desc: t("诊断仅记录版本、系统、任务进度、已隐去密钥的连接信息、计数和错误代码，不会自动上传。"),
     actions: [
-      createBusyButton({ label: t("导出全部诊断"), busyLabel: t("导出中…"), busyKey: "export:diagnostics", size: "mini", onClick: () => exportDiagnostics("/api/diagnostics/history.zip", "translator-diagnostics.zip") }),
+      createBusyButton({ label: t("导出全部诊断"), busyLabel: t("导出中…"), busyKey: "export:diagnostics", icon: "upload", size: "mini", onClick: () => exportDiagnostics("/api/diagnostics/history.zip", "translator-diagnostics.zip") }),
       createButton({ label: t("清空诊断"), size: "mini", variant: "danger", disabled: activeTaskCount > 0, onClick: () => requestMaintenanceClear("diagnostics") }),
     ],
   });
@@ -2780,16 +2818,18 @@ function renderDataPage(host: HTMLElement): void {
   }
   table.append(tbody);
   tableWrap.append(table);
-  diag.body.append(tableWrap);
+  diag.body.append(settingsFold("data-diag-records", {
+    title: t("查看诊断明细"),
+    meta: t("{0} 条记录", diagnostics.length),
+    content: tableWrap,
+  }));
   host.append(diag.root);
 
-  // 翻译记忆库
+  // ③ 重置与危险操作：按语言对清空记忆库收进折叠区，底端保留完整本地重置。
   const tm = maintenanceCategory("tm");
-  const tmSec = sec({
-    title: t("记忆库"),
-    desc: t("建议先导出备份再清空；此操作不会删除任何翻译结果。当前总占用：{0}。", tm ? formatBytes(tm.size_bytes) : "--"),
-    actions: [createButton({ label: t("前往记忆库导出"), size: "mini", onClick: () => navigate("library") })],
-  });
+  const tmClearBody = document.createElement("div");
+  tmClearBody.className = "data-fold-body";
+  tmClearBody.append(secNote(t("建议先导出备份再清空；此操作不会删除任何翻译结果。当前总占用：{0}。", tm ? formatBytes(tm.size_bytes) : "--")));
   const tmPairOptions = tmPairCatalog?.recent ?? [];
   if (tmPairOptions.length) {
     if (!tmPairOptions.includes(selectedTmClearPair)) {
@@ -2805,8 +2845,9 @@ function renderDataPage(host: HTMLElement): void {
     const pairGrid = document.createElement("div");
     pairGrid.className = "grid2";
     pairGrid.append(pairSelect.root);
-    tmSec.body.append(pairGrid);
-    tmSec.body.append(fieldRow([
+    tmClearBody.append(pairGrid);
+    tmClearBody.append(fieldRow([
+      createButton({ label: t("前往记忆库导出"), size: "mini", onClick: () => navigate("library") }),
       createButton({
         label: t("清空 {0}", tmPairLabel(selectedTmClearPair)), size: "mini", variant: "danger",
         disabled: activeTaskCount > 0,
@@ -2815,22 +2856,28 @@ function renderDataPage(host: HTMLElement): void {
       createButton({ label: t("清空全部记忆库"), size: "mini", variant: "danger", disabled: activeTaskCount > 0, onClick: () => requestMaintenanceClear("tm") }),
     ]));
   } else {
-    tmSec.body.append(fieldRow([
+    tmClearBody.append(fieldRow([
+      createButton({ label: t("前往记忆库导出"), size: "mini", onClick: () => navigate("library") }),
       createButton({ label: t("清空全部记忆库"), size: "mini", variant: "danger", disabled: activeTaskCount > 0, onClick: () => requestMaintenanceClear("tm") }),
     ]));
   }
-  host.append(tmSec.root);
 
-  // 完整本地重置：整节浅红底，和上面可以随手点的清理分开。
   const danger = sec({
-    title: t("完整本地重置"),
-    desc: t("仅删除 Translator 自身保存的数据，不会删除应用本身、源文件和翻译结果。完成后需重新打开应用。"),
+    title: t("重置与危险操作"),
+    desc: t("仅删除 Translator 自身保存的数据，不会删除应用本身、源文件和翻译结果。完整重置后需重新打开应用。"),
     className: "danger-sec",
   });
-  danger.body.append(fieldRow([createButton({
-    label: t("完整重置"), variant: "danger-solid", size: "mini", disabled: activeTaskCount > 0,
-    onClick: () => requestMaintenanceClear("full_reset"),
-  })]));
+  danger.body.append(
+    settingsFold("data-tm-clear", {
+      title: t("清空记忆库"),
+      meta: tm ? formatBytes(tm.size_bytes) : "--",
+      content: tmClearBody,
+    }),
+    fieldRow([createButton({
+      label: t("完整重置"), variant: "danger-solid", size: "mini", disabled: activeTaskCount > 0,
+      onClick: () => requestMaintenanceClear("full_reset"),
+    })]),
+  );
   host.append(danger.root);
 }
 

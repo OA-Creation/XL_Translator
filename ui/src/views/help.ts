@@ -5,12 +5,16 @@
 import type { ViewParams } from "../router";
 import { navigate } from "../router";
 import { setTopbar } from "../shell";
+import { ApiClient } from "../api-client";
 import { createButton, createFold } from "../components";
 import { icon, type IconName } from "../icons";
 import { showQuickStart, translateTypeButtons } from "../quickstart";
 import { guideList, openGuideOnPage } from "../guide";
 import { t, localized } from "../i18n";
+import { motionAllowed } from "../motion";
 import { isMac } from "../platform";
+import { renderFlowPage } from "./settings-flow";
+import { docPromptAnatomy, openPromptAnatomy, pdfPromptAnatomy, type PromptAnatomy } from "./prompt-anatomy";
 import "./help.css";
 
 
@@ -182,7 +186,126 @@ function buildFaq(container: HTMLElement): void {
   container.append(title, list);
 }
 
-export function mount(container: HTMLElement, _params: ViewParams): void {
+const helpClient = new ApiClient();
+
+type HelpPromptSurface = "excel" | "word" | "pdf" | "cad";
+
+async function openHelpPromptAnatomy(surface: HelpPromptSurface, label: string): Promise<void> {
+  let settingsObj: Record<string, unknown> = {};
+  let corePromptText = "";
+  try {
+    await helpClient.connect();
+    const [loadedSettings, builtin] = await Promise.all([
+      helpClient.request<Record<string, unknown>>("/api/settings"),
+      helpClient.request<{ core_prompt?: string }>("/api/domains/builtin-prompts"),
+    ]);
+    settingsObj = loadedSettings && typeof loadedSettings === "object" ? loadedSettings : {};
+    corePromptText = typeof builtin?.core_prompt === "string" ? builtin.core_prompt : "";
+  } catch {
+    // 引擎未就绪时仍展示结构剖析示意图，不阻断查阅。
+  }
+  let anatomy: PromptAnatomy;
+  if (surface === "pdf") {
+    const pdf = (settingsObj.pdf && typeof settingsObj.pdf === "object" ? settingsObj.pdf : {}) as Record<string, unknown>;
+    anatomy = pdfPromptAnatomy({
+      smartContext: pdf.smart_context !== false,
+      reviewEnabled: pdf.review_enabled === true,
+      route: pdf.translation_route === "image" ? "image" : "auto",
+    });
+  } else {
+    const tm = (settingsObj.tm && typeof settingsObj.tm === "object" ? settingsObj.tm : {}) as Record<string, unknown>;
+    const presetRaw = settingsObj[`${surface}_domain_preset`];
+    const preset = typeof presetRaw === "string" ? presetRaw : "";
+    const promptsMap = (settingsObj[`${surface}_domain_custom_prompts`] && typeof settingsObj[`${surface}_domain_custom_prompts`] === "object"
+      ? settingsObj[`${surface}_domain_custom_prompts`]
+      : {}) as Record<string, Record<string, string>>;
+    const entry = preset && preset !== "无" ? promptsMap[preset] : undefined; // i18n-ignore 后端「无」占位值
+    const extraText = entry
+      ? (entry._base || Object.values(entry).find((value) => typeof value === "string" && value.trim()) || "")
+      : "";
+    anatomy = docPromptAnatomy({
+      surface,
+      corePrompt: corePromptText,
+      extraName: preset,
+      extraText,
+      smartContext: settingsObj[`${surface}_smart_context`] !== false,
+      termRetries: typeof tm.term_retry_attempts === "number" ? tm.term_retry_attempts : 2,
+    });
+  }
+  openPromptAnatomy(label, anatomy);
+}
+
+function buildReference(container: HTMLElement, params: ViewParams): void {
+  const title = document.createElement("h3");
+  title.className = "help-h";
+  title.textContent = t("工作原理与参考");
+  const list = document.createElement("div");
+  list.className = "help-faq help-ref";
+
+  const flowOpen = params.section === "flow";
+  const flowHost = document.createElement("div");
+  flowHost.className = "help-flow-wrap";
+  let flowLoaded = false;
+  const ensureFlowLoaded = () => {
+    if (flowLoaded) return;
+    flowLoaded = true;
+    renderFlowPage(flowHost);
+  };
+  const flowFold = createFold({
+    title: t("翻译流程（各格式处理步骤）"),
+    meta: t("只读参考"),
+    content: flowHost,
+    open: flowOpen,
+    onToggle: (open) => {
+      if (open) ensureFlowLoaded();
+    },
+  });
+  flowFold.root.dataset.helpSection = "flow";
+  if (flowOpen) ensureFlowLoaded();
+
+  const promptOpen = params.section === "prompt";
+  const promptBody = document.createElement("div");
+  promptBody.className = "help-faq-b";
+  const promptDesc = document.createElement("p");
+  promptDesc.textContent = t("查看每次发给模型的提示词组成（内置规则、补充要求、返回格式、文档说明、本批词条与待翻译内容），按当前设置实时展示。");
+  const promptActs = document.createElement("div");
+  promptActs.className = "foot help-prompt-acts";
+  const surfaces: { id: HelpPromptSurface; label: string }[] = [
+    { id: "excel", label: "Excel" },
+    { id: "word", label: "Word" },
+    { id: "pdf", label: "PDF" },
+    { id: "cad", label: "CAD" },
+  ];
+  for (const item of surfaces) {
+    promptActs.append(createButton({
+      label: t("查看 {0} 提示词组成", item.label),
+      size: "mini",
+      onClick: () => void openHelpPromptAnatomy(item.id, item.label),
+    }));
+  }
+  promptBody.append(promptDesc, promptActs);
+  const promptFold = createFold({
+    title: t("提示词组成剖析"),
+    meta: t("发送顺序与内容说明"),
+    content: promptBody,
+    open: promptOpen,
+  });
+  promptFold.root.dataset.helpSection = "prompt";
+
+  list.append(flowFold.root, promptFold.root);
+  container.append(title, list);
+
+  if (flowOpen || promptOpen) {
+    const target = flowOpen ? flowFold.root : promptFold.root;
+    requestAnimationFrame(() => {
+      if (target.isConnected) {
+        target.scrollIntoView({ behavior: motionAllowed() ? "smooth" : "auto", block: "start" });
+      }
+    });
+  }
+}
+
+export function mount(container: HTMLElement, params: ViewParams): void {
   setTopbar({
     // 这里不放状态胶囊：别的页面的胶囊显示的是真实状态（任务数、扫描进度），
     // 帮助页原来挂一个固定的「本地离线」，看着像应用断网了。
@@ -199,6 +322,7 @@ export function mount(container: HTMLElement, _params: ViewParams): void {
   buildHero(page);
   buildSteps(page);
   buildFaq(page);
+  buildReference(page, params);
   container.append(page);
 }
 

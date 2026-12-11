@@ -201,8 +201,24 @@
 .ret-ctl { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
 .ret-ctl input[type="number"] { width: 72px; height: 28px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: var(--fw-600); padding: 0 6px; text-align: right; }
 
-/* 翻译参数 · 速率与重试（settings-rate.ts）：三列一行；组标题一行放说明和右侧的
- * 「恢复默认值」。 */
+/* 翻译参数 · 速率与重试（settings-rate.ts）：首屏三档节奏卡 + 折叠「高级参数」三列网格。 */
+.rate-rhythm-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.rate-rhythm-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out); }
+.rate-rhythm-card:hover { border-color: var(--line-2); }
+.rate-rhythm-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.rate-rhythm-card.on { border-color: var(--tint-line); background: var(--tint); }
+.rate-rhythm-card.on b { color: var(--tint-ink); }
+.rate-rhythm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rate-rhythm-head b { font-size: 13px; font-weight: var(--fw-600); line-height: 1.35; }
+.rate-rhythm-card small { font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
+.rate-rhythm-card.on small { color: var(--ink-2); }
+.rate-advanced-body,
+.model-adv-body,
+.model-failover-body,
+.data-fold-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.model-pool-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.model-pool-head b { font-size: 12.5px; font-weight: var(--fw-600); color: var(--ink-2); }
+
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 16px; }
 .rp-sec.rate-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; }
 .rp-sec.rate-head .btn { margin-left: auto; letter-spacing: 0; text-transform: none; font-weight: var(--fw-500); }
@@ -210,9 +226,8 @@
 .rate-tm-grid { margin-top: 8px; }
 
 /* ========== 流光：设置页骨架 ========== */
-/* 子导航 196px + 正文。断点按舞台宽算：1080 的最小窗口里舞台约 790px，减掉画布内边距、
-   子导航和间距，正文还有约 520px，两列表单和四张用途卡都按 minmax(0, 1fr) 收得下。 */
-.set-row { flex: 1; min-height: 0; display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 0 24px; }
+/* 子导航 224px + 正文（BUG-15：确保 1080×700 英文 Appearance & language / 法文等导航项单行排下，不意外折两行）。 */
+.set-row { flex: 1; min-height: 0; display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 0 24px; }
 .set-row .set-nav { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 /* 选中项的淡蓝底是一块会滑的 .set-ind（settings.ts 按选中项位置移动），和应用侧栏的 .side-ind 同一种；
    第一次放到位不带过渡，到位后才加 .ready。各项自己只变字色。 */
@@ -348,12 +363,16 @@
    数字是内容不是名称，但只有几位，不会放不下，不加截断。 */
 .set-body .star-count { display: inline-flex; align-items: center; gap: 4px; min-height: 22px; padding: 2px 9px; border: 1px solid var(--line-2); border-radius: 99px; font-size: 12px; font-weight: var(--fw-600); color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-/* 窄窗口（浏览器预览、将来更小的最小窗口）：子导航折成一行，用途卡两列，表单单列。 */
+/* 窄窗口（浏览器预览、将来更小的最小窗口）：子导航折成一行，用途卡两列，表单单列。
+   BUG-09：水平换行时隐藏纵向滑动的 .set-ind，由 .si.on 自身高亮，避免蓝条横跨整行错位。 */
 @media (max-width: 1000px) {
   .set-row { display: flex; flex-direction: column; gap: 12px; overflow: auto; }
   .set-row .set-nav { flex-direction: row; flex-wrap: wrap; }
+  .set-row .set-nav .set-ind { display: none; }
   .set-row .set-nav .si { width: auto; }
+  .set-row .set-nav .si.on, .set-row .set-nav .si.on:hover { background: var(--tint); }
   .set-row .set-body { overflow: visible; }
   .set-body .roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .set-body .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .rate-rhythm-grid { grid-template-columns: minmax(0, 1fr); }
 }
