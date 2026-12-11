@@ -29,8 +29,9 @@
 @media (max-width: 1199px) {
   .rve-backdrop { padding: 24px 32px; }
 }
-.rve-close { width: 30px; padding: 0; margin-left: 4px; }
-.rve-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rve-close { width: 30px; padding: 0; margin-left: 0; flex: 0 0 auto; flex-shrink: 0; align-self: flex-start; }
+.rve-head { display: flex; align-items: flex-start; gap: 8px; flex-wrap: nowrap; }
+.rve-head-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
 .rve-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 0 1 auto; }
 .rve-title h2 { margin: 0; font-size: 17px; font-weight: var(--fw-650); white-space: nowrap; }
 .rve-title .muted { font-size: 12.5px; color: var(--ink-3); max-width: 320px; }
@@ -40,6 +41,8 @@
 .rve-notice { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--ink-2); background: var(--warn-t); border: 1px solid var(--warn-l); border-radius: var(--r-sm); padding: 7px 11px; }
 .rve-notice[hidden] { display: none; }
 .rve-notice svg { color: var(--warn); flex: none; }
+.rve-notice > span { flex: 1 1 auto; min-width: 0; }
+.rve-notice .btn { flex: none; white-space: nowrap; }
 .rve-notice.busy { background: var(--surface-2); border-color: var(--line); }
 .rve-notice.busy svg { color: var(--accent); }
 .rve-notice.info { background: var(--tint); border-color: var(--tint-line); }
@@ -103,21 +106,136 @@
 .rve-label { font-size: 11.5px; color: var(--ink-3); }
 .rve-text { font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: break-word; color: var(--ink-2); }
 .rve-field.ctx .rve-text { color: var(--ink-3); font-size: 12px; border-left: 2px solid var(--line); padding-left: 8px; }
+.rve-ctx-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.rve-ctx-toggle:hover { border-color: var(--line-2); color: var(--ink-2); }
+.rve-ctx-toggle > .rve-ctx-preview { flex: 1 1 auto; min-width: 0; }
 .rve-field.model.muted .rve-text { color: var(--ink-3); }
 .rve-source { font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: break-word; color: var(--ink); background: var(--surface-2); border-left: 3px solid var(--line-2); border-radius: 0 var(--r-sm) var(--r-sm) 0; padding: 8px 12px; }
 .rve-source.flagged { border-left-color: var(--warn); }
 .rve-source.has-copy > .rv-copy { margin-top: -1px; }
 .rve-source:hover .rv-copy { opacity: 1; }
-.rve-input { display: block; width: 100%; min-height: 64px; resize: none; overflow: hidden; border: 1.5px solid var(--accent); border-radius: var(--r-sm); padding: 8px 10px; font: inherit; font-size: 13px; line-height: 1.6; background: var(--surface); color: var(--ink); margin: 0; }
+.rve-input { display: block; width: 100%; min-height: 64px; resize: none; overflow-y: auto; border: 1.5px solid var(--accent); border-radius: var(--r-sm); padding: 8px 10px; font: inherit; font-size: 13px; line-height: 1.6; background: var(--surface); color: var(--ink); margin: 0; }
 .rve-input:focus { outline: none; box-shadow: 0 0 0 3px var(--tint); }
 .rve-input:disabled { border-color: var(--line); color: var(--ink-2); }
 .rve-hint { font-size: 12px; color: var(--ink-3); }
 .rve-hint.rve-unwritable { color: var(--warn); }
 .rve-field.reason .rve-text { color: var(--warn); }
 .rve-memory { font-size: 12px; color: var(--ink-3); background: var(--surface-2); border-radius: var(--r-sm); padding: 7px 10px; }
+.rve-term-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--tint);
+  border: 1px solid var(--tint-line);
+  border-radius: var(--r-sm);
+  padding: 6px 8px 6px 10px;
+}
+.rve-term-bar[hidden] { display: none; }
+.rve-term-bar > svg { color: var(--tint-ink); flex: none; }
+.rve-term-msg { flex: 1 1 160px; min-width: 0; color: var(--ink); }
+.rve-term-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.rve-term-src-input {
+  height: 26px;
+  width: 140px;
+  padding: 0 8px;
+  margin: 0;
+  font-size: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+}
+.rve-term-done { font-size: 11.5px; color: var(--ok); font-weight: var(--fw-600); white-space: nowrap; }
+.rve-term-dismiss { width: 24px; height: 24px; padding: 0; flex: none; }
+.rve-pdf-mode-tag {
+  font-size: 11px;
+  font-weight: var(--fw-600);
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--tint-line);
+  background: var(--tint);
+  color: var(--tint-ink);
+  white-space: nowrap;
+}
+.rve-pdf-mode-tag.image {
+  border-color: var(--warn-l);
+  background: var(--warn-t);
+  color: var(--warn);
+}
+.rve-pdf-mode-tag.readonly {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+.rve-img-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.rve-img-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rve-img-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  padding: 8px;
+  min-height: 160px;
+}
+.rve-img-card img {
+  width: 100%;
+  height: auto;
+  max-height: 36vh;
+  object-fit: contain;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
 .rve-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .rve-actions .btn { white-space: nowrap; }
 .rve-actions kbd { font: inherit; font-size: 11px; opacity: .75; margin-left: 6px; }
+
+@media (max-width: 1020px) {
+  .rve-backdrop { padding: 16px 20px; }
+  .rve-body { grid-template-columns: minmax(220px, 34%) minmax(0, 1fr); }
+  .rve-actions { gap: 6px; }
+  .rve-img-grid { grid-template-columns: 1fr; }
+}
+@media (max-height: 720px) {
+  .rve-backdrop { padding: 10px 18px; }
+  .rve { padding: 10px 12px 12px; gap: 6px; }
+  .rve-edit { padding: 8px 12px; gap: 6px; }
+  .rve-scroll { gap: 6px; }
+  .rve-source { padding: 6px 10px; max-height: 76px; overflow-y: auto; }
+  .rve-field.model .rve-text { max-height: 64px; overflow-y: auto; }
+  .rve-input { min-height: 54px; padding: 6px 8px; }
+  .rve-memory { padding: 5px 8px; }
+  .rve-actions { gap: 6px; }
+}
 
 /* 任务详情「需要复核的位置」标题行：按钮在右边，往下滚时贴在顶上。 */
 .content.tasks .rv-head {

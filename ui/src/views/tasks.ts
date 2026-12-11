@@ -1156,7 +1156,65 @@ let fastPollTimer: number | null = null;
 /** 「复核译文」：每个结束的任务问一次后端能不能打开、改了几条（标题行的按钮和计数用）。 */
 const reviewEditSummaries = new Map<string, ReviewEditSummary>();
 const reviewEditLoading = new Set<string>();
+const reviewRewritePolling = new Set<string>();
 let reviewEditor: ReviewEditHandle | null = null;
+
+const FAILED_OR_CANCELLED_STATES = new Set(["error", "failed", "cancelled", "canceled", "stopped", "interrupted"]);
+const CANCELLED_STATES = new Set(["cancelled", "canceled", "stopped"]);
+
+/** 判断任务终态是否属于失败/取消/中断类状态（BUG-06）。 */
+export function isFailedOrCancelledTaskState(state: string): boolean {
+  return FAILED_OR_CANCELLED_STATES.has(String(state || "").trim().toLowerCase());
+}
+
+/** 判断任务结果中是否至少包含 1 个有效译文产出文件（BUG-06）。 */
+export function taskHasGeneratedOutput(task: Pick<TaskStatus, "result">): boolean {
+  const result = record(task.result);
+  for (const key of ["succeeded_files", "translated_files", "generated_files", "written_files", "completed_files", "ok_files", "succeeded"]) {
+    const value = result[key];
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) return true;
+  }
+  for (const listKey of ["file_results", "files", "outputs"]) {
+    const list = result[listKey];
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const entry = item as Record<string, unknown>;
+      const status = String(entry.status ?? "").toLowerCase();
+      if (entry.success === false || status === "failed" || status === "error" || status === "cancelled" || status === "canceled") continue;
+      const output = String(entry.output_path ?? entry.output ?? "").trim();
+      if (output) return true;
+    }
+  }
+  return false;
+}
+
+/** 任务详情是否应开放「复核译文」与导出/导入主按钮（BUG-06 防 0 产出失败任务亮蓝空壳）。 */
+export function canOpenReviewEdit(task: Pick<TaskStatus, "state" | "result">, summary: ReviewEditSummary | null): boolean {
+  if (!summary?.available) return false;
+  const rows = summary.totals?.rows ?? 0;
+  if (rows <= 0) return false;
+  if (isFailedOrCancelledTaskState(task.state) && !taskHasGeneratedOutput(task) && !summary.rewritable) {
+    return false;
+  }
+  return true;
+}
+
+/** 失败/取消且无产出任务的准确提示文案，绝不误报「旧任务或记录不完整」。 */
+export function zeroOutputReviewReason(task: Pick<TaskStatus, "state" | "result">, summary: ReviewEditSummary | null): string {
+  const state = String(task.state || "").trim().toLowerCase();
+  if (summary && !summary.available && summary.reason) {
+    const translated = tx(summary.reason);
+    if (translated) return translated;
+  }
+  if (CANCELLED_STATES.has(state)) {
+    return t("任务在生成译文前取消，暂无可复核内容。");
+  }
+  if (isFailedOrCancelledTaskState(state)) {
+    return t("任务在生成译文前失败，暂无可复核内容。");
+  }
+  return t("这次任务暂无可复核的译文内容。");
+}
 /** 下一次 renderList 要不要让任务行错落浮现：只在进页、切筛选、输入搜索时置上，
  *  用一次就清掉。4 秒轮询和 SSE 事件触发的重绘不带它，否则列表每 4 秒闪一次。 */
 let listStagger = false;
@@ -2144,17 +2202,62 @@ function reviewEditSummary(task: TaskStatus): ReviewEditSummary | null {
 async function refreshReviewEditSummary(taskId: string): Promise<void> {
   if (reviewEditLoading.has(taskId)) return;
   reviewEditLoading.add(taskId);
+  let latest: ReviewEditSummary | null = null;
   try {
     const client = await getClient();
-    reviewEditSummaries.set(taskId, await client.getReviewEditSummary(taskId));
+    latest = await client.getReviewEditSummary(taskId);
+    reviewEditSummaries.set(taskId, latest);
   } catch (error) {
     // 旧版本的引擎没有这个接口：当作打不开，不再反复问。
     console.debug("[review-edit] summary unavailable", error);
-    reviewEditSummaries.set(taskId, { available: false });
+    latest = { available: false };
+    reviewEditSummaries.set(taskId, latest);
   } finally {
     reviewEditLoading.delete(taskId);
   }
-  if (mounted && selectedId === taskId) renderDetail();
+  if (latest?.available && latest.rewrite?.active) {
+    watchBackgroundRewrite(taskId);
+  }
+  if (mounted && selectedId === taskId) {
+    const triggerHadFocus = Boolean(
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement.dataset.reviewEditTrigger === "1" &&
+      detailRootEl?.contains(document.activeElement),
+    );
+    renderDetail();
+    if (triggerHadFocus) {
+      detailRootEl?.querySelector<HTMLElement>('[data-review-edit-trigger="1"]')?.focus({ preventScroll: true });
+    }
+  }
+}
+
+function watchBackgroundRewrite(taskId: string): void {
+  if (reviewRewritePolling.has(taskId)) return;
+  reviewRewritePolling.add(taskId);
+  const poll = async (): Promise<void> => {
+    await refreshReviewEditSummary(taskId);
+    const summary = reviewEditSummaries.get(taskId);
+    if (summary?.available && summary.rewrite?.active) {
+      window.setTimeout(() => void poll(), 1000);
+      return;
+    }
+    reviewRewritePolling.delete(taskId);
+    void refreshTask(taskId);
+    notifyReviewRewriteComplete(taskId);
+    if (summary?.available) {
+      const state = summary.rewrite;
+      if (state?.results) {
+        const failed = state.results.filter((result) => !result.ok);
+        if (failed.length) showToast({ message: tx(failed[0].message) || t("更新译文失败，译文文件没有改动。"), error: true });
+        else showToast({ message: t("已更新 {0} 个译文文件。", state.results.length) });
+      } else if (state?.ok) {
+        showToast({ message: formatRewriteSuccessToast(state, summary) });
+      } else if (state?.message) {
+        showToast({ message: tx(state.message), error: true });
+      }
+    }
+  };
+  window.setTimeout(() => void poll(), 1000);
 }
 
 /** 写回以后任务的统计、复核表、日志都变了：重新取一次这条任务。 */
@@ -2177,20 +2280,23 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
   titleEl.textContent = t("需要复核的位置");
   const countEl = document.createElement("span");
   countEl.className = "rv-count";
-  const pending = summary?.available ? summary.totals.pending : 0;
+  const editable = canOpenReviewEdit(task, summary);
+  const pending = editable && summary?.available ? summary.totals.pending : 0;
   countEl.textContent = pending ? t("{0} 处 · 已改 {1}", reviewTotal, pending) : t("{0} 处", reviewTotal);
   head.append(titleEl, countEl);
-  if (summary?.available) {
+  if (editable && summary?.available) {
     const rewriting = Boolean(summary.rewrite?.active);
     const btns = document.createElement("div");
     btns.className = "rv-btns";
+    const openBtn = createButton({
+      label: t("复核译文"),
+      size: "mini",
+      variant: pending ? "default" : reviewTotal > 0 ? "primary" : "default",
+      onClick: (event) => openReviewEdit(task, titleText, null, event.currentTarget as HTMLElement),
+    });
+    openBtn.dataset.reviewEditTrigger = "1";
     btns.append(
-      createButton({
-        label: t("复核译文"),
-        size: "mini",
-        variant: pending ? "default" : "primary",
-        onClick: () => openReviewEdit(task, titleText, null),
-      }),
+      openBtn,
       // 导出 / 导入 Excel 外面也放一份（maple 12-05）：不用先打开小窗。
       createButton({
         label: t("导出 Excel"),
@@ -2221,6 +2327,11 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
       }),
     );
     head.append(btns);
+  } else if (summary !== null && isFailedOrCancelledTaskState(task.state) && !taskHasGeneratedOutput(task)) {
+    const reasonEl = document.createElement("span");
+    reasonEl.className = "rv-empty-reason";
+    reasonEl.textContent = zeroOutputReviewReason(task, summary);
+    head.append(reasonEl);
   }
   // 贴到顶上以后底下加一道淡阴影，看得出下面的表格在它底下滚。
   requestAnimationFrame(() => {
@@ -2233,13 +2344,15 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
   return head;
 }
 
-function openReviewEdit(task: TaskStatus, titleText: string, target: ReviewEditTarget | null): void {
+function openReviewEdit(task: TaskStatus, titleText: string, target: ReviewEditTarget | null, opener?: HTMLElement | null): void {
   reviewEditor?.close();
   reviewEditor = openReviewEditor({
     client: getClient,
     taskId: task.task_id,
     title: titleText,
     target,
+    opener: opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null),
+    onOpenPdfWorkspace: hasView("pdf") ? () => navigate("pdf", { taskId: task.task_id }) : undefined,
     describe: (row, file) => {
       if (row.issue && typeof row.issue === "object") {
         const view = toReviewRow({ ...(row.issue as JsonObject), file: file.name ?? "" });
@@ -2299,30 +2412,7 @@ async function startReviewRewrite(taskId: string): Promise<void> {
     return;
   }
   await refreshReviewEditSummary(taskId);
-  // 写回在后台进行：每秒看一次，写完刷新任务（日志、统计、复核表都变了）。
-  const poll = async (): Promise<void> => {
-    await refreshReviewEditSummary(taskId);
-    const summary = reviewEditSummaries.get(taskId);
-    if (summary?.available && summary.rewrite?.active) {
-      window.setTimeout(() => void poll(), 1000);
-      return;
-    }
-    void refreshTask(taskId);
-    notifyReviewRewriteComplete(taskId);
-    if (summary?.available) {
-      const state = summary.rewrite;
-      if (state?.results) {
-        const failed = state.results.filter((result) => !result.ok);
-        if (failed.length) showToast({ message: tx(failed[0].message) || t("更新译文失败，译文文件没有改动。"), error: true });
-        else showToast({ message: t("已更新 {0} 个译文文件。", state.results.length) });
-      } else if (state?.ok) {
-        showToast({ message: formatRewriteSuccessToast(state, summary) });
-      } else if (state?.message) {
-        showToast({ message: tx(state.message), error: true });
-      }
-    }
-  };
-  window.setTimeout(() => void poll(), 1000);
+  watchBackgroundRewrite(taskId);
 }
 
 function renderDetail(): void {
@@ -2581,8 +2671,14 @@ function renderDetail(): void {
   });
 
   const editSummary = reviewEditSummary(task);
-  if (reviews.length || editSummary?.available) {
+  const reviewEditable = canOpenReviewEdit(task, editSummary);
+  if (reviews.length || reviewEditable) {
     detailRootEl.append(renderReviewHead(task, reviews.length, editSummary, titleText));
+  } else if (editSummary !== null && isFailedOrCancelledTaskState(task.state) && !taskHasGeneratedOutput(task)) {
+    const emptyNote = document.createElement("p");
+    emptyNote.className = "tk-note rv-unavail";
+    emptyNote.textContent = zeroOutputReviewReason(task, editSummary);
+    detailRootEl.append(emptyNote);
   }
   if (reviews.length) {
     const hint = document.createElement("p");
@@ -2641,8 +2737,9 @@ function renderDetail(): void {
         table.append(groupTr);
       }
       const tr = document.createElement("tr");
-      if (editSummary?.available) {
-        const pdfRowKind =
+      let pdfRowKind: "editable" | "image" | "other_uneditable" = "editable";
+      if (reviewEditable && editSummary?.available) {
+        pdfRowKind =
           task.surface === "pdf"
             ? classifyPdfReviewIssueRow({
                 location: row.location,
@@ -2654,31 +2751,48 @@ function renderDetail(): void {
               })
             : "editable";
         // 和代码扫描、问题清单类软件一样：整行都能点（位置、原文摘录、问题哪儿都行），「复制」按钮除外；
-        // 混合 PDF 中，图像翻译页的问题行不打开文字弹窗，点击给出清晰引导至 PDF 工作区逐页重新生成。
+        // 混合 PDF 中，文字页直接进文字编辑，图像页同台打开复核窗对应图像页（预览/重生成/跳转工作区）。
         tr.className = "rv-row";
         tr.title =
           pdfRowKind === "editable"
             ? t("点一下打开「复核译文」改这一条")
             : pdfRowKind === "image"
-              ? t("该页为图像翻译页，请在 PDF 工作区逐页重新生成")
+              ? t("点一下在「复核译文」查看该扫描图像页或重新生成")
               : t("该处暂不支持修改文字，请在 PDF 工作区查看详情");
         const activate = () => {
           if (pdfRowKind === "editable") {
-            openReviewEdit(task, titleText, {
-              file: row.file,
-              copyText: row.copyText,
-              excerpt: row.excerpt,
-              location: row.location,
-              page: row.pageNumber ?? undefined,
-            });
+            openReviewEdit(
+              task,
+              titleText,
+              {
+                file: row.file,
+                copyText: row.copyText,
+                excerpt: row.excerpt,
+                location: row.location,
+                page: row.pageNumber ?? undefined,
+              },
+              tr,
+            );
             return;
           }
-          const message =
-            pdfRowKind === "image"
-              ? t("该页为图像翻译页，无法在此修改文字，请在 PDF 工作区逐页重新生成。")
-              : t("该处暂不支持修改文字，请在 PDF 工作区查看详情。");
+          if (pdfRowKind === "image") {
+            openReviewEdit(
+              task,
+              titleText,
+              {
+                file: row.file,
+                copyText: "",
+                excerpt: "",
+                location: row.location,
+                page: row.pageNumber ?? undefined,
+                imagePage: true,
+              },
+              tr,
+            );
+            return;
+          }
           showToast({
-            message,
+            message: t("该处暂不支持修改文字，请在 PDF 工作区查看详情。"),
             action: hasView("pdf")
               ? { label: t("打开工作区"), onClick: () => navigate("pdf", { taskId: task.task_id }) }
               : undefined,
@@ -2704,6 +2818,12 @@ function renderDetail(): void {
       main.className = "pos";
       main.textContent = position;
       if (row.position && row.positionDisplay) main.title = row.positionDisplay;
+      if (task.surface === "pdf" && editSummary?.available && (editSummary.pdf_scope?.image_pages ?? 0) > 0) {
+        const badge = document.createElement("span");
+        badge.className = pdfRowKind === "image" ? "rv-pdf-kind image" : "rv-pdf-kind text";
+        badge.textContent = pdfRowKind === "image" ? t("图像页") : t("文字页");
+        main.append(" ", badge);
+      }
       locTd.append(main);
       const section = row.position ? row.position.sub : row.positionDisplay ? row.sectionDisplay : "";
       if (section && !position.includes(section)) {

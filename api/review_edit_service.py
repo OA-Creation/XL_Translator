@@ -19,13 +19,15 @@ from loguru import logger
 from api.task_contracts import TaskConflictError, TaskInputError
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
-from core.review_edit import store
+from core.review_edit import store, term_diff
 from core.review_edit.rewrite import RewriteError, drop_confirmed, rewrite
 from core.review_edit.surfaces import review_edit_supported
 
 #: 界面上「保留原文」那一格。
 KEEP_SOURCE = store.KEEP_SOURCE
 CONFIRMED = store.CONFIRMED
+_FAILED_OR_CANCELLED_STATES = frozenset({"error", "failed", "cancelled", "canceled", "stopped", "interrupted"})
+_CANCELLED_STATES = frozenset({"cancelled", "canceled", "stopped"})
 _UNAVAILABLE = {
     "state": "这次任务没有完成（停止或出错），只能查看，不能写回。请重新翻译后再改。",
     "resume": "这次是「接着上次继续」翻的，译文记录不完整，只能查看。请完整翻译一次后再改。",
@@ -37,6 +39,44 @@ _PDF_FLOW = "pdf_pages"
 _CONTEXT_ITEMS = 2
 _SHEET_REVIEW = "需复核"
 _SHEET_ALL = "全部译文"
+
+
+def _is_failed_or_cancelled(status: Mapping[str, Any]) -> bool:
+    return str(status.get("state") or "").strip().lower() in _FAILED_OR_CANCELLED_STATES
+
+
+def _failed_empty_reason(status: Mapping[str, Any]) -> str:
+    state = str(status.get("state") or "").strip().lower()
+    if state in _CANCELLED_STATES:
+        return "任务在生成译文前取消，暂无可复核内容。"
+    return "任务在生成译文前失败，暂无可复核内容。"
+
+
+def _has_valid_output(status: Mapping[str, Any], ledger: Mapping[str, Any] | None) -> bool:
+    if isinstance(ledger, Mapping):
+        for entry in ledger.get("files") or []:
+            if not isinstance(entry, Mapping):
+                continue
+            if str(entry.get("output_path") or entry.get("output_name") or "").strip():
+                return True
+    result = status.get("result")
+    if isinstance(result, Mapping):
+        for key in ("succeeded_files", "translated_files", "generated_files", "written_files", "completed_files", "ok_files", "succeeded"):
+            value = result.get(key)
+            if isinstance(value, (int, float)) and value > 0:
+                return True
+        for list_key in ("file_results", "files", "outputs"):
+            entries = result.get(list_key)
+            if not isinstance(entries, list):
+                continue
+            for item in entries:
+                if not isinstance(item, Mapping):
+                    continue
+                if item.get("success") is False or str(item.get("status") or "").lower() in {"failed", "error", "cancelled", "canceled"}:
+                    continue
+                if str(item.get("output_path") or item.get("output") or "").strip():
+                    return True
+    return False
 
 
 def _clip(text: str, limit: int = 80) -> str:
@@ -67,9 +107,11 @@ class ReviewEditService:
     def _is_cad(status: Mapping[str, Any]) -> bool:
         return status.get("surface") == "cad"
 
-    def _ledger(self, task_id: str) -> dict[str, Any]:
+    def _ledger(self, task_id: str, status: Mapping[str, Any] | None = None) -> dict[str, Any]:
         ledger = store.load_ledger(task_id)
         if ledger is None:
+            if status is not None and _is_failed_or_cancelled(status) and not _has_valid_output(status, None):
+                raise TaskInputError(_failed_empty_reason(status))
             raise TaskInputError("这次任务没有留下译文记录（可能是旧版本翻译的），请重新翻译后再复核。")
         return ledger
 
@@ -83,10 +125,10 @@ class ReviewEditService:
     def page(self, task_id: str) -> dict[str, Any]:
         status = self._status(task_id)
         if self._is_cad(status):
-            return self._cad_page(task_id)
+            return self._cad_page(task_id, status)
         if not review_edit_supported(str(status.get("surface") or "")):
             raise TaskInputError("这类任务还不能在这里复核译文。")
-        ledger = self._ledger(task_id)
+        ledger = self._ledger(task_id, status)
         is_pdf = ledger.get("flow") == _PDF_FLOW
         pdf_scope: dict[str, Any] | None = None
         has_babeldoc_rows = False
@@ -113,7 +155,9 @@ class ReviewEditService:
                         has_non_babeldoc_rows = True
             if has_babeldoc_rows or int(raw_scope.get("babeldoc_pages") or 0) > 0:
                 from core.babeldoc_component import component_paths
-                from core.review_edit.pdf_babeldoc_rewrite import BABELDOC_MISSING_ROW_REASON
+                from core.review_edit.pdf_babeldoc_rewrite import (
+                    BABELDOC_MISSING_ROW_REASON,
+                )
 
                 babeldoc_installed = component_paths() is not None
                 babeldoc_row_reason = BABELDOC_MISSING_ROW_REASON
@@ -192,8 +236,15 @@ class ReviewEditService:
                 file_item["editable_page_numbers"] = [int(p) for p in entry.get("editable_page_numbers") or ()]
                 file_item["image_page_numbers"] = [int(p) for p in entry.get("image_page_numbers") or ()]
             files.append(file_item)
-        if is_pdf and totals["rows"] <= 0:
-            raise TaskInputError("这次 PDF 任务没有可文字编辑的页面，无法打开复核译文。")
+        with self._lock:
+            rewrite_state = dict(self._rewrites.get(task_id) or {"active": False})
+        rewrite_active = bool(rewrite_state.get("active"))
+        if not rewrite_active and totals["rows"] <= 0:
+            if _is_failed_or_cancelled(status):
+                raise TaskInputError(_failed_empty_reason(status))
+            if is_pdf:
+                raise TaskInputError("这次 PDF 任务没有可文字编辑的页面，无法打开复核译文。")
+            raise TaskInputError("这次任务暂无可复核的译文内容。")
         rewritable = bool(ledger.get("rewritable"))
         reason = str(ledger.get("reason") or "")
         if is_pdf and rewritable:
@@ -206,8 +257,6 @@ class ReviewEditService:
                 # 纯 BabelDOC 任务在组件被卸载时降级为只读查看；混合任务保持 rewritable=True 不影响原位页。
                 rewritable = False
                 reason = "babeldoc_component_missing"
-        with self._lock:
-            rewrite_state = dict(self._rewrites.get(task_id) or {"active": False})
         result: dict[str, Any] = {
             "task_id": task_id,
             "kind": "pdf" if is_pdf else "generic",
@@ -260,13 +309,19 @@ class ReviewEditService:
             raise TaskConflictError("这一条正在按要求重译，请等它回来或先取消。", reason="review_ask_running")
         if self._is_cad(status):
             return self._cad_save(task_id, file_key, {key: value})
-        ledger = self._ledger(task_id)
+        ledger = self._ledger(task_id, status)
         entry = next((item for item in ledger.get("files") or [] if str(item.get("key")) == file_key), None)
         row = next((item for item in (entry or {}).get("rows") or [] if str(item.get("key")) == key), None)
         if entry is None or row is None:
             raise TaskInputError("找不到这一条，请刷新后重试。")
         edits = store.load_edits(task_id)
         pending = dict(edits.get(file_key) or {})
+        prev_val = pending.get(key, row.get("applied") if row.get("applied") is not None else None)
+        previous_text = (
+            str(row.get("translation") or "")
+            if prev_val is None or prev_val == CONFIRMED
+            else ("" if prev_val == KEEP_SOURCE else str(prev_val))
+        )
         baseline = row.get("applied") if row.get("applied") is not None else row.get("translation")
         cleaned = None if value is None else (value if value in (KEEP_SOURCE, CONFIRMED) else str(value).strip())
         if cleaned is None or cleaned == "" or cleaned == baseline:
@@ -278,7 +333,9 @@ class ReviewEditService:
                 )
             if ledger.get("flow") == _PDF_FLOW and str(row.get("route") or "") == "babeldoc" and cleaned != CONFIRMED:
                 from core.babeldoc_component import component_paths
-                from core.review_edit.pdf_babeldoc_rewrite import BABELDOC_MISSING_ROW_REASON
+                from core.review_edit.pdf_babeldoc_rewrite import (
+                    BABELDOC_MISSING_ROW_REASON,
+                )
 
                 if component_paths() is None:
                     raise TaskInputError(BABELDOC_MISSING_ROW_REASON)
@@ -291,7 +348,81 @@ class ReviewEditService:
             pending[key] = cleaned
         edits[file_key] = pending
         store.save_edits(task_id, edits)
-        return {"pending": sum(len(item) for item in edits.values())}
+        out: dict[str, Any] = {"pending": sum(len(item) for item in edits.values())}
+        if cleaned is not None and cleaned not in ("", KEEP_SOURCE, CONFIRMED) and previous_text and cleaned != previous_text:
+            replay = store.load_replay(task_id) or {}
+            request = replay.get("request") if isinstance(replay, Mapping) else None
+            source_lang = str((request or {}).get("source_lang") or "auto") if isinstance(request, Mapping) else "auto"
+            hint = term_diff.build_term_hint(
+                before=previous_text,
+                after=cleaned,
+                source=str(row.get("source") or ""),
+                file_path=str(entry.get("path") or ""),
+                files=ledger.get("files") or [],
+                edits=edits,
+                exclude_file=file_key,
+                exclude_key=key,
+                source_lang=source_lang,
+                target_lang=str(ledger.get("target_lang") or ""),
+                max_len=review_memory.current_max_len(),
+            )
+            if hint is not None:
+                out["term_hint"] = hint
+        return out
+
+    def replace_term_in_task(
+        self,
+        task_id: str,
+        old_frag: str,
+        new_frag: str,
+        *,
+        exclude_file: str = "",
+        exclude_key: str = "",
+    ) -> dict[str, Any]:
+        """0 模型确定性批量替换本任务其余含有 old_frag 的可编辑条目并标记待写回（B-01）。"""
+        status = self._status(task_id)
+        self._ensure_idle(task_id)
+        if self._is_cad(status):
+            review = self._cad.review(task_id)
+            replaced = 0
+            for file in review.get("files") or []:
+                fkey = str(file.get("key") or "")
+                changes: dict[str, str] = {}
+                for row in file.get("rows") or []:
+                    rkey = str(row.get("source") or "")
+                    if fkey == exclude_file and rkey == exclude_key:
+                        continue
+                    current = str(row.get("translation") or "")
+                    updated, count = term_diff.replace_fragment_in_text(current, old_frag, new_frag)
+                    if count > 0 and updated != current:
+                        changes[rkey] = updated
+                if changes:
+                    self._cad.save(task_id, fkey, changes)
+                    replaced += len(changes)
+            after_review = self._cad.review(task_id)
+            pending_count = sum(
+                1 for file in after_review.get("files") or [] for row in file.get("rows") or [] if row.get("edited")
+            )
+            return {"replaced": replaced, "pending": pending_count}
+        ledger = self._ledger(task_id, status)
+        edits = store.load_edits(task_id)
+        matches = term_diff.find_task_matches(
+            ledger.get("files") or [],
+            edits,
+            old_frag,
+            new_frag,
+            exclude_file=exclude_file,
+            exclude_key=exclude_key,
+        )
+        replaced = 0
+        for match in matches:
+            try:
+                self.save(task_id, str(match["file"]), str(match["key"]), str(match["after"]))
+                replaced += 1
+            except (TaskInputError, TaskConflictError) as exc:
+                logger.debug(f"[复核短词替换] 跳过条目 {match['file']}:{match['key']}：{exc}")
+        latest = store.load_edits(task_id)
+        return {"replaced": replaced, "pending": sum(len(item) for item in latest.values())}
 
     def undo_all(self, task_id: str) -> dict[str, Any]:
         status = self._status(task_id)
@@ -521,7 +652,7 @@ class ReviewEditService:
 
         try:
             workbook = load_workbook(io.BytesIO(payload), read_only=True, data_only=True)
-        except Exception as exc:  # noqa: BLE001 - 文件不是 xlsx
+        except Exception as exc:
             raise TaskInputError("读不出这个文件，请选择从这里导出、改好后保存的 Excel 文件（.xlsx）。") from exc
         page = self.page(task_id)
         is_pdf = page["kind"] == "pdf"
@@ -593,7 +724,7 @@ class ReviewEditService:
 
     # ── CAD：接到同一套接口上 ───────────────────────────
 
-    def _cad_page(self, task_id: str) -> dict[str, Any]:
+    def _cad_page(self, task_id: str, status: Mapping[str, Any] | None = None) -> dict[str, Any]:
         review = self._cad.review(task_id)
         asks = self.asks.states(task_id)
         files = []
@@ -603,9 +734,9 @@ class ReviewEditService:
             sources = [str(row.get("source") or "") for row in file.get("rows") or []]
             rows = []
             for index, row in enumerate(file.get("rows") or []):
-                status = str(row.get("status") or "")
-                review_row = status in {"unresolved", "review"} or bool(row.get("crowded"))
-                reason = str(row.get("reason") or "") or reasons.get(status, "")
+                row_status = str(row.get("status") or "")
+                review_row = row_status in {"unresolved", "review"} or bool(row.get("crowded"))
+                reason = str(row.get("reason") or "") or reasons.get(row_status, "")
                 if row.get("crowded") and not reason:
                     reason = "图上放不下，可能压到别的文字"
                 rows.append({
@@ -613,7 +744,7 @@ class ReviewEditService:
                     "source": row["source"],
                     "model": row.get("original") or "",
                     "current": row.get("translation") or "",
-                    "kept": status == "kept" and not row.get("edited"),
+                    "kept": row_status == "kept" and not row.get("edited"),
                     "pending": bool(row.get("edited")),
                     "applied": False,
                     "review": review_row and not row.get("edited"),
@@ -631,6 +762,12 @@ class ReviewEditService:
                 totals["pending"] += int(rows[-1]["pending"])
             totals["rows"] += len(rows)
             files.append({"key": file["key"], "name": file.get("name"), "output_name": file.get("output_name"), "rows": rows})
+        rewrite_state = review.get("rewrite") or {"active": False}
+        rewrite_active = bool(rewrite_state.get("active"))
+        if not rewrite_active and totals["rows"] <= 0:
+            if status is not None and _is_failed_or_cancelled(status):
+                raise TaskInputError(_failed_empty_reason(status))
+            raise TaskInputError("这次任务暂无可复核的译文内容。")
         unwritable = [file for file in review.get("files") or [] if not file.get("rewritable")]
         return {
             "task_id": task_id,
@@ -640,7 +777,7 @@ class ReviewEditService:
             "reason": str(unwritable[0].get("reason") or "") if unwritable else "",
             "files": files,
             "totals": totals,
-            "rewrite": review.get("rewrite") or {"active": False},
+            "rewrite": rewrite_state,
             "last_rewrite": None,
             "max_len": review_memory.current_max_len(),
             "asking": sum(1 for item in asks.values() if item.get("state") == "running"),

@@ -8,7 +8,7 @@ import type { ReviewAsk, ReviewAskBatchItem, ReviewAskScope, ReviewAskSuggestion
 import { createButton, createChip, openMenu, openModal, setButtonLabel } from "../components";
 import { fmtNum, t } from "../i18n";
 import { icon } from "../icons";
-import { FIT_CLIP } from "../text-fit";
+import { FIT_CLIP, fitPlaceholder } from "../text-fit";
 import "./tasks-review-ask.css";
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -150,7 +150,11 @@ export function renderAskBar(options: AskBarOptions): { field: HTMLElement; inpu
   input.type = "text";
   input.className = "rva-input";
   input.setAttribute("aria-label", t("让模型改这句"));
-  input.placeholder = ready ? t("比如：「提交给」改成「报送」") : t("比如：garde-corps 都译成「护栏」；公司名 CIVISAFE 不要翻");
+  const longPlaceholder = ready ? t("比如：「提交给」改成「报送」") : t("比如：garde-corps 都译成「护栏」；公司名 CIVISAFE 不要翻");
+  const shortPlaceholder = ready ? t("输入调整要求…") : t("输入修改要求…");
+  input.placeholder = longPlaceholder;
+  input.title = longPlaceholder;
+  requestAnimationFrame(() => fitPlaceholder(input, longPlaceholder, shortPlaceholder));
   input.value = options.draft;
   const send = createButton({ label: t("重译"), size: "mini", disabled: true, onClick: () => submit() });
   send.classList.add("rva-send");

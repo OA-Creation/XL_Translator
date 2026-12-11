@@ -1,0 +1,162 @@
+{
+  "任务在生成译文前取消，暂无可复核内容。": {
+    "en": "Task was cancelled before generating any translations; nothing to review.",
+    "fr": "La tâche a été annulée avant de générer des traductions ; rien à vérifier."
+  },
+  "任务在生成译文前失败，暂无可复核内容。": {
+    "en": "Task failed before generating any translations; nothing to review.",
+    "fr": "La tâche a échoué avant de générer des traductions ; rien à vérifier."
+  },
+  "这次任务暂无可复核的译文内容。": {
+    "en": "This task has no translations to review.",
+    "fr": "Cette tâche ne contient aucune traduction à vérifier."
+  },
+  "保存词条": {
+    "en": "Save entry",
+    "fr": "Enregistrer l'entrée"
+  },
+  "修改已暂存，但译文文件本身还未更新。关闭前要先把这些修改写回译文文件吗？": {
+    "en": "Your edits are saved as drafts, but the translated files have not been updated yet. Write these edits back to the translated files before closing?",
+    "fr": "Vos modifications sont enregistrées en brouillon, mais les fichiers traduits ne sont pas encore mis à jour. Écrire ces modifications dans les fichiers traduits avant de fermer ?"
+  },
+  "写回并关闭": {
+    "en": "Write back & close",
+    "fr": "Écrire et fermer"
+  },
+  "前往 PDF 工作区": {
+    "en": "Open PDF workspace",
+    "fr": "Ouvrir l'espace PDF"
+  },
+  "原页预览": {
+    "en": "Source page",
+    "fr": "Page source"
+  },
+  "图像页": {
+    "en": "Image pages",
+    "fr": "Pages image"
+  },
+  "对应原文词": {
+    "en": "Matching source term",
+    "fr": "Terme source correspondant"
+  },
+  "已开始按修改更新译文文件，完成后会通知你。": {
+    "en": "Updating translated files with your edits. You will be notified when finished.",
+    "fr": "Mise à jour des fichiers traduits en cours. Vous serez averti une fois terminée."
+  },
+  "已按 0 模型规则替换本任务其余 {0} 处，点「按修改更新译文」即可写回。": {
+    "en": "Replaced {0} other {0|occurrence|occurrences} in this task without calling a model. Click “Update translations” to write back.",
+    "fr": "{0} autre {0|occurrence remplacée|occurrences remplacées} dans cette tâche sans appeler le modèle. Cliquez sur « Mettre à jour les traductions » pour écrire."
+  },
+  "已替换本任务其余 {0} 处": {
+    "en": "Replaced {0} other {0|occurrence|occurrences}",
+    "fr": "{0} autre {0|occurrence remplacée|occurrences remplacées}"
+  },
+  "已记入记忆库": {
+    "en": "Saved to memory",
+    "fr": "Enregistré dans la mémoire"
+  },
+  "已记入记忆库：{0} → {1}": {
+    "en": "Saved to translation memory: {0} → {1}",
+    "fr": "Enregistré dans la mémoire de traduction : {0} → {1}"
+  },
+  "已重新生成第 {0} 页并更新输出文件。": {
+    "en": "Regenerated page {0} and updated the output file.",
+    "fr": "Page {0} régénérée et fichier de sortie mis à jour."
+  },
+  "扫描图像页 · 按页重绘": {
+    "en": "Image page · Per-page redraw",
+    "fr": "Page image · Redessin par page"
+  },
+  "收起提示": {
+    "en": "Dismiss suggestion",
+    "fr": "Fermer la suggestion"
+  },
+  "放弃未写回改动": {
+    "en": "Discard unwritten edits",
+    "fr": "Ignorer les modifications"
+  },
+  "文字页 · 0 模型改字": {
+    "en": "Text page · Zero-model edit",
+    "fr": "Page texte · Édition sans modèle"
+  },
+  "文字页 · 只读": {
+    "en": "Text page · Read-only",
+    "fr": "Page texte · Lecture seule"
+  },
+  "暂无页图预览，可前往 PDF 工作区查看。": {
+    "en": "Page preview unavailable. Open the PDF workspace to inspect.",
+    "fr": "Aperçu de page indisponible. Ouvrez l'espace PDF pour consulter."
+  },
+  "替换本任务其余 {0} 处": {
+    "en": "Replace {0} other {0|match|matches}",
+    "fr": "Remplacer {0} {0|autre occurrence|autres occurrences}"
+  },
+  "正在读取页图……": {
+    "en": "Loading page preview…",
+    "fr": "Chargement de l'aperçu…"
+  },
+  "正在重新生成…": {
+    "en": "Regenerating…",
+    "fr": "Régénération…"
+  },
+  "没有可替换的其余条目。": {
+    "en": "No other editable entries could be replaced.",
+    "fr": "Aucune autre entrée modifiable n'a pu être remplacée."
+  },
+  "点一下在「复核译文」查看该扫描图像页或重新生成": {
+    "en": "Click to inspect or regenerate this image page in Review translations",
+    "fr": "Cliquez pour consulter ou régénérer cette page image dans Vérifier les traductions"
+  },
+  "短词改动「{0}」→「{1}」": {
+    "en": "Term edit: “{0}” → “{1}”",
+    "fr": "Terme modifié : « {0} » → « {1} »"
+  },
+  "短词改动「{0}」→「{1}」（{2}）": {
+    "en": "Term edit: “{0}” → “{1}” ({2})",
+    "fr": "Terme modifié : « {0} » → « {1} » ({2})"
+  },
+  "第 {0} 页 · 扫描图像页": {
+    "en": "Page {0} · Image page",
+    "fr": "Page {0} · Page image"
+  },
+  "记入记忆库": {
+    "en": "Save to memory",
+    "fr": "Mémoriser"
+  },
+  "记入记忆库失败，请重试。": {
+    "en": "Could not save to translation memory. Please try again.",
+    "fr": "Impossible d'enregistrer dans la mémoire de traduction. Veuillez réessayer."
+  },
+  "译文页预览": {
+    "en": "Translated page",
+    "fr": "Page traduite"
+  },
+  "该页由图像翻译生成，不支持局部改字写回。可在下方核对页面效果，直接重新生成此页或前往 PDF 工作区逐页处理。": {
+    "en": "This page was image-translated and does not support in-place text edits. Compare the preview below, regenerate this page directly, or open the PDF workspace.",
+    "fr": "Cette page a été traduite en image et ne prend pas en charge l'édition de texte sur place. Comparez l'aperçu ci-dessous, régénérez la page directement ou ouvrez l'espace PDF."
+  },
+  "输入修改要求…": {
+    "en": "Describe how to revise…",
+    "fr": "Indiquez la révision…"
+  },
+  "输入对应原文词…": {
+    "en": "Enter source term…",
+    "fr": "Terme source…"
+  },
+  "输入调整要求…": {
+    "en": "Describe follow-up change…",
+    "fr": "Précisez l'ajustement…"
+  },
+  "还有 {0} 处修改尚未写回译文文件": {
+    "en": "{0} {0|edit has|edits have} not been written back to the translated files",
+    "fr": "{0} {0|modification n'a|modifications n'ont} pas encore été écrites dans les fichiers traduits"
+  },
+  "重新生成失败，请前往 PDF 工作区查看。": {
+    "en": "Regeneration failed. Open the PDF workspace for details.",
+    "fr": "Échec de la régénération. Ouvrez l'espace PDF pour plus de détails."
+  },
+  "重新生成此页": {
+    "en": "Regenerate page",
+    "fr": "Régénérer la page"
+  }
+}
