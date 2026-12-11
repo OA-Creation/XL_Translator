@@ -236,13 +236,14 @@ class ReviewEditService:
                 file_item["editable_page_numbers"] = [int(p) for p in entry.get("editable_page_numbers") or ()]
                 file_item["image_page_numbers"] = [int(p) for p in entry.get("image_page_numbers") or ()]
             files.append(file_item)
-        if is_pdf and totals["rows"] <= 0:
+        with self._lock:
+            rewrite_state = dict(self._rewrites.get(task_id) or {"active": False})
+        rewrite_active = bool(rewrite_state.get("active"))
+        if not rewrite_active and totals["rows"] <= 0:
             if _is_failed_or_cancelled(status):
                 raise TaskInputError(_failed_empty_reason(status))
-            raise TaskInputError("这次 PDF 任务没有可文字编辑的页面，无法打开复核译文。")
-        if _is_failed_or_cancelled(status) and (totals["rows"] <= 0 or not _has_valid_output(status, ledger)):
-            raise TaskInputError(_failed_empty_reason(status))
-        if totals["rows"] <= 0:
+            if is_pdf:
+                raise TaskInputError("这次 PDF 任务没有可文字编辑的页面，无法打开复核译文。")
             raise TaskInputError("这次任务暂无可复核的译文内容。")
         rewritable = bool(ledger.get("rewritable"))
         reason = str(ledger.get("reason") or "")
@@ -256,8 +257,6 @@ class ReviewEditService:
                 # 纯 BabelDOC 任务在组件被卸载时降级为只读查看；混合任务保持 rewritable=True 不影响原位页。
                 rewritable = False
                 reason = "babeldoc_component_missing"
-        with self._lock:
-            rewrite_state = dict(self._rewrites.get(task_id) or {"active": False})
         result: dict[str, Any] = {
             "task_id": task_id,
             "kind": "pdf" if is_pdf else "generic",
@@ -763,9 +762,11 @@ class ReviewEditService:
                 totals["pending"] += int(rows[-1]["pending"])
             totals["rows"] += len(rows)
             files.append({"key": file["key"], "name": file.get("name"), "output_name": file.get("output_name"), "rows": rows})
-        if status is not None and _is_failed_or_cancelled(status) and (totals["rows"] <= 0 or not _has_valid_output(status, None)):
-            raise TaskInputError(_failed_empty_reason(status))
-        if totals["rows"] <= 0:
+        rewrite_state = review.get("rewrite") or {"active": False}
+        rewrite_active = bool(rewrite_state.get("active"))
+        if not rewrite_active and totals["rows"] <= 0:
+            if status is not None and _is_failed_or_cancelled(status):
+                raise TaskInputError(_failed_empty_reason(status))
             raise TaskInputError("这次任务暂无可复核的译文内容。")
         unwritable = [file for file in review.get("files") or [] if not file.get("rewritable")]
         return {
@@ -776,7 +777,7 @@ class ReviewEditService:
             "reason": str(unwritable[0].get("reason") or "") if unwritable else "",
             "files": files,
             "totals": totals,
-            "rewrite": review.get("rewrite") or {"active": False},
+            "rewrite": rewrite_state,
             "last_rewrite": None,
             "max_len": review_memory.current_max_len(),
             "asking": sum(1 for item in asks.values() if item.get("state") == "running"),

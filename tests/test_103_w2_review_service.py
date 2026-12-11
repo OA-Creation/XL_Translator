@@ -159,6 +159,58 @@ class ReviewEdit103W2ServiceTests(IsolatedAppDataTestCase):
             self.assertNotIn("旧版本", summary["reason"])
             self.assertNotIn("不完整", summary["reason"])
 
+    def test_cad_active_rewrite_and_partial_rows_never_rejected(self) -> None:
+        # 1) CAD 后台写回进行中即使瞬态读到 0 行也必须返回 rewrite 状态（防止轮询报 KeyError: 'rewrite'）
+        cad_tasks = _FakeTaskManager({
+            "cad-rewriting": {
+                "task_id": "cad-rewriting",
+                "surface": "cad",
+                "state": "done",
+                "terminal": True,
+                "result": {},
+            },
+            "partial-failed": {
+                "task_id": "partial-failed",
+                "surface": "word",
+                "state": "error",
+                "terminal": True,
+                "result": {},
+            },
+        })
+        cad_service = ReviewEditService(
+            cad_tasks,
+            _FakeCadReview({"files": [{"key": "f1", "name": "a.dxf", "rows": []}], "target_lang": "fr", "rewrite": {"active": True}}),
+        )
+        page = cad_service.page("cad-rewriting")
+        self.assertTrue(page["rewrite"]["active"])
+
+        # 2) 部分失败但已有真实可复核条目（totals.rows > 0）时保持 available=True（只读可看）
+        store.save_ledger(
+            "partial-failed",
+            {
+                "task_id": "partial-failed",
+                "surface": "word",
+                "flow": "task",
+                "target_lang": "zh",
+                "rewritable": False,
+                "reason": "state:error",
+                "files": [
+                    {
+                        "key": "f1",
+                        "name": "part.docx",
+                        "output_path": "",
+                        "rows": [{"key": "r1", "source": "Guardrail", "translation": "护栏", "review": False, "reason": "", "kept": False}],
+                    }
+                ],
+                "rewrites": [],
+            },
+            None,
+        )
+        summary = cad_service.summary("partial-failed")
+        self.assertTrue(summary["available"])
+        self.assertFalse(summary["rewritable"])
+        self.assertEqual(summary["totals"]["rows"], 1)
+
     def test_b01_save_returns_term_hint_and_zero_model_batch_replaces_remaining_rows(self) -> None:
         task_id = "task-b01-term-loop"
         tasks = _FakeTaskManager({
