@@ -96,12 +96,188 @@ TASK_INSTRUCTION_WITH_SOURCE_NUMBERED = (
 # Auth, permission, and validation failures cannot change on retry; backing
 # off through the full retry budget only delays the user's feedback about a
 # misconfigured key or model. Mirrors engine_dispatcher's permanent-error set.
-_NON_RETRYABLE_STATUS = {400, 401, 402, 403, 404, 405, 410, 422}
+_NON_RETRYABLE_STATUS = {400, 401, 402, 403, 404, 405, 410, 413, 422}
+
+# 主流模型服务商（OpenAI / Anthropic / Gemini / Ollama / vLLM / DeepSeek / 通义等）的
+# 上下文或输出 token 超限错误特征；命中后不切坏连接、不盲目原样重试，而是静默对半拆批。
+_CONTEXT_LENGTH_CODES = frozenset({
+    "context_length_exceeded",
+    "string_above_max_length",
+    "max_tokens_exceeded",
+    "tokens_limit_reached",
+    "request_too_large",
+    "payload_too_large",
+})
+_CONTEXT_LENGTH_MARKERS = (
+    "context_length_exceeded",
+    "maximum context length",
+    "context window",
+    "context length",
+    "context size",
+    "prompt is too long",
+    "input is too long",
+    "too many tokens",
+    "token limit",
+    "tokens exceed",
+    "exceeds the maximum number of tokens",
+    "input token count exceeds",
+    "request payload size exceeds",
+    "request entity too large",
+    "payload too large",
+    "request too large",
+    "please reduce the length of the messages",
+    "exceeds maximum input length",
+    "exceeds context limit",
+    "length limit exceeded",
+    "上下文长度超",
+    "输入长度超",
+    "超出最大上下文",
+    "超过最大上下文",
+    "超出token上限",
+    "超过token上限",
+    "请求体过大",
+)
+# 切分超长单句时禁止在以下受保护占位符内部断开。
+_PROTECTED_TOKEN_RE = re.compile(
+    r"⟦[^⟦⟧]*⟧|\{\s*v\s*\d+\s*\}|<\s*/?\s*g\s*\d+\s*>|<\s*x\s*\d+\s*/\s*>|<\s*/?\s*style\b[^>]*>",
+    re.IGNORECASE,
+)
+
+
+def is_context_length_message(message: str, code: str = "") -> bool:
+    """判断错误码或报错正文是否表示上下文 / 输入长度 / 请求体超限。"""
+    norm_code = str(code or "").strip().casefold()
+    if norm_code in _CONTEXT_LENGTH_CODES:
+        return True
+    lowered = str(message or "").casefold()
+    if not lowered:
+        return False
+    return any(marker in lowered for marker in _CONTEXT_LENGTH_MARKERS)
+
+
+def is_context_length_error(exc: BaseException) -> bool:
+    """识别主流服务商的 HTTP 400 / 413 / 422 上下文或请求体超限错误（A-03）。"""
+    if getattr(exc, "kind", "") == "context_length_exceeded":
+        return True
+    status_code = getattr(exc, "status_code", None)
+    response = getattr(exc, "response", None)
+    if status_code is None and response is not None:
+        status_code = getattr(response, "status_code", None)
+    try:
+        status = int(status_code) if status_code is not None else 0
+    except (TypeError, ValueError):
+        status = 0
+    if status == 413:
+        return True
+    # 鉴权 / 余额 / 限流 / 5xx 绝不误判成上下文超长。
+    if status and status not in {400, 413, 422}:
+        return False
+    code = str(getattr(exc, "code", "") or "")
+    body = ""
+    if response is not None:
+        try:
+            body = str(getattr(response, "text", "") or "")
+        except Exception:  # noqa: BLE001 - unread streaming response
+            body = ""
+        if not code:
+            try:
+                payload = response.json()
+                if isinstance(payload, dict):
+                    err = payload.get("error")
+                    if isinstance(err, dict):
+                        code = str(err.get("code") or err.get("type") or "")
+            except Exception as parse_exc:  # noqa: BLE001 - non-JSON error body
+                logger.debug(f"解析上下文超限响应 JSON 失败：{parse_exc!r}")
+    return is_context_length_message(f"{exc}\n{body}", code)
+
+
+def _protected_spans(text: str) -> list[tuple[int, int]]:
+    return [(m.start(), m.end()) for m in _PROTECTED_TOKEN_RE.finditer(text)]
+
+
+def _in_protected_span(pos: int, spans: list[tuple[int, int]]) -> bool:
+    return any(start < pos < end for start, end in spans)
+
+
+def _pick_nearest_match(
+    text: str,
+    pattern: str,
+    mid: int,
+    spans: list[tuple[int, int]],
+    *,
+    keep_match_as_sep: bool,
+) -> tuple[str, str, str] | None:
+    """在 ``text`` 中找离 ``mid`` 最近且不破坏受保护标记的切分点，返回 ``(left, sep, right)``。"""
+    best: tuple[int, str, str, str] | None = None
+    for match in re.finditer(pattern, text):
+        if keep_match_as_sep:
+            split_left = match.start()
+            sep = match.group(0)
+            split_right = match.end()
+        else:
+            # 标点归左半段，其后紧跟的空白作 sep。
+            punct_end = match.end(1) if match.lastindex else match.end()
+            split_left = punct_end
+            sep = text[punct_end:match.end()]
+            split_right = match.end()
+        if split_left <= 0 or split_right >= len(text):
+            continue
+        if _in_protected_span(split_left, spans) or _in_protected_span(split_right, spans):
+            continue
+        left, right = text[:split_left], text[split_right:]
+        if not left.strip() or not right.strip():
+            continue
+        dist = abs(((split_left + split_right) // 2) - mid)
+        if best is None or dist < best[0]:
+            best = (dist, left, sep, right)
+    return (best[1], best[2], best[3]) if best is not None else None
+
+
+def split_oversized_text(text: str) -> tuple[str, str, str] | None:
+    """将单条超长文本按自然段/句末标点/子句标点/空格安全切成两段，返回 ``(left, sep, right)``。
+
+    保证不从 ``⟦n⟧``、``{v1}``、``<gN>``、``<style>`` 等占位符内部切开，且译后
+    ``left_tr + sep + right_tr`` 无损拼回。无法继续切分时返回 ``None``。
+    """
+    value = str(text or "")
+    if len(value.strip()) < 2:
+        return None
+    mid = len(value) // 2
+    spans = _protected_spans(value)
+    # 1. 空行 / 换行（优先保持自然段完整）
+    for pat in (r"\n{2,}", r"\n"):
+        found = _pick_nearest_match(value, pat, mid, spans, keep_match_as_sep=True)
+        if found is not None:
+            return found
+    # 2. 句末自然标点（中日韩句号感叹号问号分号、西文句末标点+空白）
+    for pat in (r"([。！？；])", r"([.!?;])(\s+)"):
+        found = _pick_nearest_match(value, pat, mid, spans, keep_match_as_sep=False)
+        if found is not None:
+            return found
+    # 3. 次级标点（逗号、顿号、冒号）
+    for pat in (r"([，、：])", r"([,:])(\s+)"):
+        found = _pick_nearest_match(value, pat, mid, spans, keep_match_as_sep=False)
+        if found is not None:
+            return found
+    # 4. 空白分词点
+    found = _pick_nearest_match(value, r"[ \t]+", mid, spans, keep_match_as_sep=True)
+    if found is not None:
+        return found
+    # 5. 无标点无空格超长串：避开受保护标记就近硬切
+    for offset in range(len(value)):
+        for pos in (mid - offset, mid + offset):
+            if 0 < pos < len(value) and not _in_protected_span(pos, spans):
+                left, right = value[:pos], value[pos:]
+                if left.strip() and right.strip():
+                    return left, "", right
+    return None
 
 
 def is_retryable_engine_error(exc: BaseException) -> bool:
     """Return whether an engine API failure is worth another attempt."""
     if getattr(exc, "no_replay", False):
+        return False
+    if is_context_length_error(exc):
         return False
     status_code = getattr(exc, "status_code", None)
     if status_code is None:

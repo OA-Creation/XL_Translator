@@ -129,6 +129,11 @@ class OllamaEngine(TranslationEngine):
         raise last_error if last_error is not None else RuntimeError("Ollama 重试耗尽")
 
     async def _call_ollama(self, system: str, user_msg: str) -> str:
+        from core.text_transport import TextTransportError, _SHOULD_STOP
+
+        should_stop = _SHOULD_STOP.get()
+        if should_stop is not None and should_stop():
+            raise TextTransportError("请求已取消。", kind="cancelled")
         url = f"{self._base_url}/api/chat"
         payload = {
             "model": self._model,
@@ -139,7 +144,24 @@ class OllamaEngine(TranslationEngine):
             ],
         }
         async with system_proxy.async_client(timeout=OLLAMA_TIMEOUT) as client:
-            resp = await client.post(url, json=payload)
+            if should_stop is None:
+                resp = await client.post(url, json=payload)
+            else:
+                req_task = asyncio.create_task(client.post(url, json=payload))
+                try:
+                    while not req_task.done():
+                        if should_stop():
+                            req_task.cancel()
+                            try:
+                                await req_task
+                            except asyncio.CancelledError:
+                                logger.debug("[Ollama] 收到取消信号，已中止在途本地请求")
+                            raise TextTransportError("请求已取消。", kind="cancelled")
+                        await asyncio.wait({req_task}, timeout=0.1)
+                    resp = req_task.result()
+                finally:
+                    if not req_task.done():
+                        req_task.cancel()
             resp.raise_for_status()
             data = resp.json()
             return data["message"]["content"]

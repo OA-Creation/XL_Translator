@@ -1406,6 +1406,15 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
         raise ValueError(f"single-page drawings only (got {len(doc)} pages)")
     page = doc[0]
     nat = native_rows(page, dpi)
+    garbled_native = False
+    if nat and (reader is not None or tesseract):
+        from .classify import assess_text_layer_health
+
+        health = assess_text_layer_health(" ".join(str(r.get("source_text") or "") for r in nat))
+        if health.is_garbled:
+            # 伪乱码文本层不送模型，也不从光栅图上抹掉，交由 OCR 识别可见字形。
+            nat = []
+            garbled_native = True
     # OCR raster without the native text layer, so nothing is read twice
     tmp = fitz.open(source)
     tp = tmp[0]
@@ -1453,6 +1462,7 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
         "source": str(source), "source_sha256": sha256(source), "dpi": dpi, "langs": langs,
         "ocr": bool(tesseract or reader is not None),
         "ocr_engine": "ppocr" if reader is not None else "tesseract" if tesseract else "",
+        "garbled_text_layer": garbled_native,
         "page_rect": list(page.rect), "page_rotation": page.rotation,
         "display_size_px": size,
         "counts": {"native_lines": len(nat), "ocr_raw": len(raw), "ocr_dedup_dropped": dropped,

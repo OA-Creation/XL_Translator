@@ -104,6 +104,9 @@ class PageKind:
     # 版式页：成段的正文很少（幻灯片、宣传页、封面），见 _LAYOUT_MAX_PROSE。只在开关 pdf_layout_inplace_first
     # 开着、用 PyMuPDF 判断时才标；按页自动选择译成中日韩时这类页先原位替换（page_route）。
     layout: bool = False
+    # 伪乱码文本层（缺失 ToUnicode / PUA / 控制符乱码，Item 103 A-04）：静默降级为扫描/OCR 路线。
+    garbled_text_layer: bool = False
+    garbled_reason: str = ""
 
 
 @dataclass
@@ -175,13 +178,44 @@ def needs_ocr(page: PageKind) -> bool:
 def classify_page(page, page_number: int, *, oversized: bool) -> PageKind:
     """page: a PyMuPDF page.  ``oversized``: too large for a Word page (exceeds_word_page)."""
     visible = 0
+    unmapped = 0
     try:
         for span in page.get_texttrace():
             # 扫描件「可搜索 PDF」叠的隐形文字层（渲染模式 3）不算：看得见的字是像素。
             if span.get("type") != 3 and span.get("opacity", 1) > 0:
-                visible += len(span.get("chars", ()))
+                chars = span.get("chars", ())
+                visible += len(chars)
+                for ch_info in chars:
+                    cp = int(ch_info[0]) if ch_info else 0
+                    if (
+                        cp in (0, 0xFFFD)
+                        or 0xE000 <= cp <= 0xF8FF
+                        or 0xF0000 <= cp <= 0xFFFFD
+                        or (cp < 0x20 and cp not in (9, 10, 13, 12, 11))
+                    ):
+                        unmapped += 1
     except Exception:  # noqa: BLE001 - unreadable text layer counts as none
         visible = 0
+        unmapped = 0
+    garbled_text_layer = False
+    garbled_reason = ""
+    if visible >= _VISIBLE_MIN_CHARS:
+        from core.pdf_vector.classify import assess_text_layer_health
+
+        try:
+            page_text = str(page.get_text("text") or "")
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"读取页面文本层用于健康度检查失败：{exc!r}")
+            page_text = ""
+        health = assess_text_layer_health(
+            page_text,
+            unmapped_glyph_ratio=(unmapped / visible) if visible > 0 else 0.0,
+        )
+        if health.is_garbled:
+            garbled_text_layer = True
+            garbled_reason = health.reason
+            visible = 0
+            logger.info(f"[PDF] 第 {page_number} 页检出伪乱码文本层（{health.reason}），静默改道扫描/OCR 管线")
     items = slanted = 0
     drawings = []
     try:
@@ -198,7 +232,7 @@ def classify_page(page, page_number: int, *, oversized: bool) -> PageKind:
     except Exception as exc:  # noqa: BLE001 - cannot read the vectors: judge by the text
         logger.debug(f"读取页面矢量线条失败，已忽略：{exc!r}")
         pass
-    has_ink = bool(drawings)
+    has_ink = bool(drawings) or garbled_text_layer
     image_grid = visible >= _VISIBLE_MIN_CHARS and _lines_over_big_image(page, drawings) >= _IMAGE_GRID_MIN_LINES
     if visible < _VISIBLE_MIN_CHARS and not has_ink:
         try:
@@ -218,6 +252,8 @@ def classify_page(page, page_number: int, *, oversized: bool) -> PageKind:
     kind.image_grid = image_grid and kind.kind == KIND_TEXT
     kind.layout = (layout_wanted and kind.kind == KIND_TEXT and not kind.image_grid and not oversized
                    and prose_share < _LAYOUT_MAX_PROSE)
+    kind.garbled_text_layer = garbled_text_layer
+    kind.garbled_reason = garbled_reason
     return kind
 
 
@@ -310,6 +346,19 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
                         slanted += 1
                 last = point
         text = textpage.get_text_bounded() if visible >= _VISIBLE_MIN_CHARS else ""
+        garbled_text_layer = False
+        garbled_reason = ""
+        if visible >= _VISIBLE_MIN_CHARS and text:
+            from core.pdf_vector.classify import assess_text_layer_health
+
+            health = assess_text_layer_health(text)
+            if health.is_garbled:
+                garbled_text_layer = True
+                garbled_reason = health.reason
+                visible = 0
+                has_ink = True
+                text = ""
+                logger.info(f"[PDF] 第 {page_number} 页检出伪乱码文本层（{health.reason}），静默改道扫描/OCR 管线")
         prose_share = 0.0
         if text and not oversized and _dense_lines(items, slanted):
             # 一行文字一个矩形；高按这行中间那个字的字号算（loose box 的高就是字号），与 PyMuPDF 同口径。
@@ -329,8 +378,11 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
     finally:
         textpage.close()
     words = sum(1 for token in (text or "").split() if any(ch.isalpha() for ch in token))
-    return _kind_from_counts(page_number, oversized=oversized, visible=visible, has_ink=has_ink,
-                             words=words, items=items, slanted=slanted, prose_share=prose_share)
+    result = _kind_from_counts(page_number, oversized=oversized, visible=visible, has_ink=has_ink,
+                               words=words, items=items, slanted=slanted, prose_share=prose_share)
+    result.garbled_text_layer = garbled_text_layer
+    result.garbled_reason = garbled_reason
+    return result
 
 
 def _classify_with_pdfium(path: str | Path, *, is_oversized) -> list[PageKind]:

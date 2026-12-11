@@ -22,12 +22,16 @@ Excel、Word 的任务流程直接用 :class:`TaskTermSession`；CAD 图纸和 P
 
 from __future__ import annotations
 
+import contextvars
 import json
 import sqlite3
 import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 from loguru import logger
 
@@ -52,6 +56,7 @@ from core.tm_terms import (
     WholeSegmentResolution,
     chosen_candidate,
     on_demand_enabled,
+    scan_key,
     term_applied,
     whole_key,
 )
@@ -85,6 +90,193 @@ def _first_sentence(text: str) -> str:
     return value[:_NOTE_MAX_CHARS].strip()
 
 
+# ── 同批次跨格式内存级术语共享（Item 103 A-02） ────────────────────────────
+
+
+def _norm_target_lang(lang: str) -> str:
+    return str(lang or "").strip().casefold()
+
+
+def _norm_path_key(path: object) -> str:
+    raw = str(path or "").strip()
+    if not raw:
+        return ""
+    try:
+        return str(Path(raw).expanduser().resolve())
+    except OSError:
+        return raw
+
+
+@dataclass(frozen=True)
+class SharedBatchTerm:
+    """同批次不同格式任务之间静默共享的临时术语（仅存内存，绝不污染永久记忆库）。"""
+
+    source: str
+    target: str
+    note: str = ""
+    target_lang: str = ""
+
+
+class BatchTermContext:
+    """同批次跨格式任务的内存级共享术语上下文（线程安全，先定稿者优先）。"""
+
+    def __init__(self, *, batch_id: str = "", output_dir: str = "") -> None:
+        self.batch_id = str(batch_id or "")
+        self.output_dir = str(output_dir or "")
+        self._lock = threading.RLock()
+        self._terms_by_lang: dict[str, dict[str, SharedBatchTerm]] = {}
+        self._profile = ""
+        self._version = 0
+
+    @property
+    def version(self) -> int:
+        with self._lock:
+            return self._version
+
+    @property
+    def count(self) -> int:
+        with self._lock:
+            return sum(len(bucket) for bucket in self._terms_by_lang.values())
+
+    def set_profile(self, profile: str) -> None:
+        cleaned = str(profile or "").strip()
+        if not cleaned:
+            return
+        with self._lock:
+            if not self._profile:
+                self._profile = cleaned
+
+    def get_profile(self) -> str:
+        with self._lock:
+            return self._profile
+
+    def publish_term(self, source: str, target: str, *, target_lang: str, note: str = "") -> bool:
+        return self.publish_terms(
+            [SharedBatchTerm(source=source, target=target, note=note, target_lang=target_lang)],
+            target_lang=target_lang,
+        ) > 0
+
+    def publish_terms(self, terms: Iterable[object], *, target_lang: str) -> int:
+        lang_key = _norm_target_lang(target_lang)
+        if not lang_key:
+            return 0
+        added = 0
+        with self._lock:
+            bucket = self._terms_by_lang.setdefault(lang_key, {})
+            for term in terms:
+                src = str(getattr(term, "source", "") or "").strip()
+                tgt = str(getattr(term, "target", "") or "").strip()
+                key = scan_key(src)
+                if not src or not tgt or not key or key in bucket:
+                    continue
+                bucket[key] = SharedBatchTerm(
+                    source=src,
+                    target=tgt,
+                    note=str(getattr(term, "note", "") or "").strip(),
+                    target_lang=lang_key,
+                )
+                added += 1
+            if added:
+                self._version += 1
+        return added
+
+    def snapshot_terms(self, target_lang: str) -> list[SharedBatchTerm]:
+        lang_key = _norm_target_lang(target_lang)
+        with self._lock:
+            bucket = self._terms_by_lang.get(lang_key)
+            return list(bucket.values()) if bucket else []
+
+
+ACTIVE_BATCH_TERMS: contextvars.ContextVar[BatchTermContext | None] = contextvars.ContextVar(
+    "active_batch_terms", default=None
+)
+
+_BATCH_REGISTRY_LOCK = threading.RLock()
+_BATCH_BY_TASK_ID: dict[str, BatchTermContext] = {}
+_BATCH_BY_FILE_PATH: dict[str, BatchTermContext] = {}
+
+
+def activate_batch_context(ctx: BatchTermContext | None) -> contextvars.Token[BatchTermContext | None]:
+    return ACTIVE_BATCH_TERMS.set(ctx)
+
+
+def deactivate_batch_context(token: contextvars.Token[BatchTermContext | None]) -> None:
+    ACTIVE_BATCH_TERMS.reset(token)
+
+
+def bind_batch_context(
+    ctx: BatchTermContext,
+    *,
+    task_id: str = "",
+    file_paths: Iterable[object] = (),
+) -> None:
+    """将任务 ID 与其源文件列表绑定到同一批次的共享术语上下文。"""
+    with _BATCH_REGISTRY_LOCK:
+        tid = str(task_id or "").strip()
+        if tid:
+            _BATCH_BY_TASK_ID[tid] = ctx
+        for path in file_paths:
+            key = _norm_path_key(path)
+            if key:
+                _BATCH_BY_FILE_PATH[key] = ctx
+
+
+def unbind_batch_context(
+    *,
+    task_id: str = "",
+    file_paths: Iterable[object] = (),
+) -> None:
+    """任务结束时解除绑定，释放批次内存上下文，绝不残留。"""
+    with _BATCH_REGISTRY_LOCK:
+        tid = str(task_id or "").strip()
+        removed = _BATCH_BY_TASK_ID.pop(tid, None) if tid else None
+        for path in file_paths:
+            key = _norm_path_key(path)
+            if key and (removed is None or _BATCH_BY_FILE_PATH.get(key) is removed):
+                _BATCH_BY_FILE_PATH.pop(key, None)
+
+
+def current_batch_context(
+    *,
+    task_id: str = "",
+    file_paths: Iterable[object] = (),
+) -> BatchTermContext | None:
+    """查找当前任务所属的批次共享术语上下文：先看 ContextVar，再按 task_id / file_paths 匹配。"""
+    active = ACTIVE_BATCH_TERMS.get()
+    if active is not None:
+        return active
+    with _BATCH_REGISTRY_LOCK:
+        tid = str(task_id or "").strip()
+        if tid and tid in _BATCH_BY_TASK_ID:
+            return _BATCH_BY_TASK_ID[tid]
+        for path in file_paths:
+            key = _norm_path_key(path)
+            if key and key in _BATCH_BY_FILE_PATH:
+                return _BATCH_BY_FILE_PATH[key]
+    return None
+
+
+class _BatchTermSyncEngine:
+    """包在 TermAwareEngine 外层的轻量同步器：每批翻译前同步同批兄弟任务新定稿的术语。"""
+
+    _delegates_capabilities = True
+
+    def __init__(self, inner: Any, session: TaskTermSession) -> None:
+        self.inner = inner
+        self._session = session
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        self._session.sync_batch_terms()
+        return self.inner.translate_batch(texts, target_lang, system_prompt, source_lang=source_lang)
+
+    def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
+        self._session.sync_batch_terms()
+        return self.inner.translate_batch_with_sources(texts, target_lang, system_prompt, source_lang=source_lang)
+
+
 class TaskTermSession:
     def __init__(
         self,
@@ -95,6 +287,7 @@ class TaskTermSession:
         file_paths: Iterable[object] = (),
         log: Callable[[str, str], None] | None = None,
         task_id: str = "",
+        batch_context: BatchTermContext | None = None,
     ) -> None:
         self._tm = tm_settings
         self.target_lang = target_lang
@@ -102,6 +295,15 @@ class TaskTermSession:
         self._file_paths = list(file_paths)
         self._log = log or (lambda _level, _message: None)
         self._task_id = task_id
+        self._batch_context: BatchTermContext | None = (
+            batch_context
+            if batch_context is not None
+            else current_batch_context(task_id=task_id, file_paths=self._file_paths)
+        )
+        self._batch_sync_lock = threading.Lock()
+        self._batch_synced_version = -1
+        # 从同批其他任务继承的临时术语 scan_key：绝不自动写入用户永久记忆库。
+        self._batch_term_keys: set[str] = set()
         self.index: TermIndex | None = None
         self.whole = WholeSegmentResolution()
         self.stats = TermRunStats(target_lang=target_lang)
@@ -148,6 +350,11 @@ class TaskTermSession:
         self._add_plain_lookup_hits(tm_manager.lookup_batch)
         self._drop_stale_whole_hits()
         self._drop_rule_whole_hits()
+        if self._batch_context is not None:
+            if self.profile:
+                self._batch_context.set_profile(self.profile)
+            self._publish_project_hits_to_batch()
+            self.sync_batch_terms()
         if self.whole.scene_texts:
             self._log(
                 "INFO",
@@ -327,7 +534,53 @@ class TaskTermSession:
         added = index.add_document_terms(terms)
         self.document_terms = len(added)
         self._document_engine_name = picker.engine_name
+        if added and self._batch_context is not None:
+            self._batch_context.publish_terms(added, target_lang=self.target_lang)
         return len(added)
+
+    def _publish_project_hits_to_batch(self) -> None:
+        """将本任务命中的项目手动/始终采用术语静默发布给同批兄弟任务（仅存内存）。"""
+        if self._batch_context is None or self.index is None:
+            return
+        matched: list[SharedBatchTerm] = []
+        seen: set[str] = set()
+        for entry in self.index.entries:
+            if entry.origin != "manual" and entry.usage != USAGE_ALWAYS:
+                continue
+            key = scan_key(entry.source)
+            if not key or key in seen:
+                continue
+            if any(entry.source in text for text in self._text_pairs):
+                seen.add(key)
+                matched.append(
+                    SharedBatchTerm(
+                        source=entry.source,
+                        target=entry.target,
+                        note=entry.note,
+                        target_lang=self.target_lang,
+                    )
+                )
+        if matched:
+            self._batch_context.publish_terms(matched, target_lang=self.target_lang)
+
+    def sync_batch_terms(self) -> int:
+        """拉取同批其他任务新定稿的术语注入本会话 TermIndex（不污染永久记忆库）。"""
+        ctx = self._batch_context
+        index = self.index
+        if ctx is None or index is None or not index.apply_in_sentences:
+            return 0
+        with self._batch_sync_lock:
+            ver = ctx.version
+            if ver == self._batch_synced_version:
+                return 0
+            terms = ctx.snapshot_terms(self.target_lang)
+            added = index.add_document_terms(terms) if terms else []
+            for entry in added:
+                key = scan_key(entry.source)
+                if key:
+                    self._batch_term_keys.add(key)
+            self._batch_synced_version = ver
+            return len(added)
 
     def save_document_terms(self, *, pair_for_text: Callable[[str], str | None]) -> None:
         """大多数位置都采用了的统一用词，按「自动保存」存进记忆库，备注为适用场景（只做一次）。
@@ -355,6 +608,8 @@ class TaskTermSession:
         for item in adopted:
             if saved >= MAX_DOCUMENT_TERMS_SAVED:
                 break
+            if scan_key(item.source) in self._batch_term_keys:
+                continue
             note = item.note or fallback
             pair = pair_for_text(item.example_text)
             if not note or not pair:
@@ -401,17 +656,18 @@ class TaskTermSession:
             from core.tm_fuzzy import FuzzyExampleEngine
 
             engine = FuzzyExampleEngine(engine, self.fuzzy, self._text_pairs, self.fuzzy_stats)  # type: ignore[assignment]
+        self.sync_batch_terms()
         # 译成中文时即使记忆库里没有词条也包一层：原文里有拼音人名时随批提醒原样保留。
         name_hints = str(self.target_lang or "").lower().startswith("zh")
         has_entries = self.index is not None and self.index.has_entries
-        if not has_entries and not name_hints:
+        if not has_entries and not name_hints and self._batch_context is None:
             return engine
         from core.engine_dispatcher import is_local_engine_name
 
         include_scene = not is_local_engine_name(getattr(engine, "engine_name", "")) or bool(
             getattr(self._tm, "local_scene_candidates", False)
         )
-        return TermAwareEngine(
+        wrapped: Any = TermAwareEngine(
             engine,
             self.index if self.index is not None else TermIndex(()),
             target_lang=self.target_lang,
@@ -422,6 +678,9 @@ class TaskTermSession:
             name_hints=name_hints,
             fixed_names=self.fixed_names(),
         )
+        if self._batch_context is not None:
+            return _BatchTermSyncEngine(wrapped, self)  # type: ignore[return-value]
+        return wrapped
 
     def fixed_names(self) -> list[str]:
         """记忆库里设定过译法的原文（手动维护或「始终采用」）：人名的汉字写法以它为准。"""
@@ -782,9 +1041,11 @@ class DocumentTermMemory:
         task_id: str = "",
         marked_in: str = "",
         term_picker: TermPicker | None = None,
+        batch_context: BatchTermContext | None = None,
     ) -> None:
         self._tm = tm_settings
         self._term_picker = term_picker
+        self._batch_context = batch_context
         # 未采用设定译法时标记需复核的地方（任务详情据此写说明）：cad_review 为 CAD 译文对照表，
         # pdf_pages 为 PDF 逐页结果；Excel / Word 标在输出文件里，不带这个键。
         self.marked_in = marked_in
@@ -831,6 +1092,7 @@ class DocumentTermMemory:
             file_paths=[file_path] if file_path else (),
             log=log or self._log,
             task_id=self._task_id,
+            batch_context=self._batch_context,
         )
         hits = session.resolve({text: set(pairs) for text in dict.fromkeys(texts) if text}, profile=profile)
         if self._term_picker is not None:

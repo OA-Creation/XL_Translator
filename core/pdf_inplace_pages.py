@@ -119,6 +119,8 @@ class PdfInplacePagesMixin:
                 fit=pdf_settings.inplace_fit(target_lang),
                 overflow_policy=str(getattr(pdf_settings, "inplace_overflow_policy", "write_translation") or "write_translation"),
                 fallback_lang=self._document_source_lang(record, target_lang),
+                resume_writer=getattr(self, "_resume_writer", None),
+                resume_replay=getattr(self, "_resume_replay", None),
             )
         except Exception as exc:  # noqa: BLE001 - one page only costs that page
             _pit.logger.debug(f"[PDF] 原位替换失败：{exc!r}")

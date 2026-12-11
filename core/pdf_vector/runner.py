@@ -162,6 +162,7 @@ _REASON_TEXT = {
     "check_failed": "译文未通过自动检查，复查也未确认",
     "numeric_mismatch": "译文里的数字和原文不一致",
     "operator_mismatch": "译文里的比较符号和原文不一致",
+    "qa_mismatch": "数字、单位、括号或条款编号与原文不一致",
     "source_not_removable": "原文删不干净（可能在图片里）",
     "graphics_nearby": "擦掉原文会连带擦掉旁边的图形",
     "no_fit": "空间不够，放不下译文",
@@ -203,6 +204,8 @@ def translate_page_inplace(
     overflow_policy: str = "write_translation",
     paint_raster: bool = False,
     ocr_rotations: tuple[int, ...] = (0, 90, 270),
+    resume_writer=None,
+    resume_replay=None,
 ) -> InplaceResult:
     """Translate one page in place; the result PDF holds that single page.
 
@@ -280,6 +283,7 @@ def translate_page_inplace(
         rows, translate=translate, profile=profile, source_lang=source_lang,
         memory=memory, memory_file=memory_file or source_pdf, memory_location=memory_location,
         log=lambda level, message: say(level, f"{prefix}{message}"), target_lang=target_lang,
+        resume_writer=resume_writer, resume_replay=resume_replay,
     )
     for err in summary.get("errors") or []:
         say("WARN", f"原位替换：{err}")
@@ -420,3 +424,34 @@ def _qa_reason(check: dict) -> str:
 
 def cleanup(work_dir: Path) -> None:
     shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def straighten_page_pdf(source_pdf: Path, rotation_cw: int, dest_pdf: Path) -> Path:
+    """将顺时针歪斜 ``rotation_cw`` 度（90/180/270）的单页 PDF 扶正供 OCR/原位流程读取。"""
+    from .classify import normalize_rotation_angle
+
+    angle = normalize_rotation_angle(rotation_cw)
+    dest_pdf.parent.mkdir(parents=True, exist_ok=True)
+    with fitz.open(source_pdf) as doc:
+        if angle and len(doc) > 0:
+            page = doc[0]
+            page.set_rotation((int(page.rotation or 0) - angle) % 360)
+        doc.save(dest_pdf)
+    return dest_pdf
+
+
+def restore_page_pdf_rotation(pdf_path: Path, rotation_cw: int) -> Path:
+    """将扶正处理后的单页 PDF 还原回原始 ``rotation_cw`` 几何旋转角度。"""
+    from .classify import normalize_rotation_angle
+
+    angle = normalize_rotation_angle(rotation_cw)
+    if angle == 0:
+        return pdf_path
+    tmp = pdf_path.with_name(f".{pdf_path.name}.rot")
+    with fitz.open(pdf_path) as doc:
+        if len(doc) > 0:
+            page = doc[0]
+            page.set_rotation((int(page.rotation or 0) + angle) % 360)
+        doc.save(tmp)
+    os.replace(tmp, pdf_path)
+    return pdf_path

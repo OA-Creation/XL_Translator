@@ -25,6 +25,7 @@ REASON_RESIDUAL = "译文中仍有原文"
 REASON_PROTECTED = "译文未原样保留代码或链接等内容，已保留原文"
 REASON_TERM = "未采用设定译法"
 REASON_KEY_INFO = KEY_INFO_PROBLEM
+REASON_QA = "数字、单位、括号或条款编号需核对"
 # 仅译文模式下夹杂多种语言的内容（与 Excel、Word 同一套判据）。
 REASON_MIXED_KEPT = "已含两种语言的内容未能翻成目标语言"
 REASON_MIXED_LEFTOVER = "译文中仍夹带未翻译的外文"

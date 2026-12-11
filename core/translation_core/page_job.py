@@ -58,3 +58,17 @@ class PageJob:
     review_rejected: dict[str, str] = field(default_factory=dict)
     #: 复查几轮仍没通过、写入最后一版译文的 → 复查意见。
     review_drafts: dict[str, str] = field(default_factory=dict)
+
+    # ── 续译记账（core.translation_core.resume_ledger） ──
+    #: 这次任务写入的断点账本（LedgerWriter）；None 时不记。
+    resume_writer: Any = None
+    #: 上一次中断任务读回的断点账本（Replay）；None 时不读。
+    resume_replay: Any = None
+    #: 记入账本的文件标识（默认取 memory_file）。
+    resume_file: str = ""
+    #: 本次由断点定稿直接复用的原文集合（不发请求、不重跑排印）。
+    from_resume: set[str] = field(default_factory=set)
+    #: 本页对应的设置指纹（不含模型名，支持换模型续译）。
+    resume_fp: str = ""
+    #: 可选强模型最后一轮重译器（core.strong_retry.StrongRetry）。
+    strong_retry: Any = None
