@@ -314,6 +314,42 @@
 .content.tasks .tk-note.warn {
   color: var(--warn);
 }
+.content.tasks .tk-note.rv-unavail {
+  margin: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+.content.tasks .rv-head .rv-empty-reason {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.content.tasks .rv-pdf-kind {
+  display: inline-block;
+  vertical-align: baseline;
+  font-size: 11px;
+  font-weight: var(--fw-600);
+  line-height: 1.35;
+  padding: 0 5px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.content.tasks .rv-pdf-kind.image {
+  background: var(--warn-t);
+  border-color: var(--warn-l);
+  color: var(--warn);
+}
+.content.tasks .rv-pdf-kind.text {
+  background: var(--tint);
+  border-color: var(--tint-line);
+  color: var(--tint-ink);
+}
 
 /* 窄窗口：记忆库小节的统计格（不归 fitKpiGrid 管）每行 3 个，不出现孤零零的 1–2 个。 */
 @media (max-width: 1279px) {
