@@ -1,12 +1,272 @@
 /**
  * 工作台：点「开始翻译」被拦下（缺模型、缺组件等）时的说明弹窗。
+ * 缺少 ODA（DWG 转换）或 PDF 完整排版引擎时，弹窗内支持就地一键安装并在完成后自动开始翻译。
  */
-import { ApiError, apiErrorReason } from "../api-client";
-import { openModal } from "../components";
-import { t } from "../i18n";
+import {
+  ApiClient,
+  ApiError,
+  apiErrorReason,
+  type CadCapabilityStatus,
+  type ComponentInstallProgress,
+  type Pdf2DocxPluginStatus,
+  type PdfComponentsProgress,
+} from "../api-client";
+import { createProgressBar, openModal, setButtonLabel, showToast } from "../components";
+import { t, tx } from "../i18n";
 import { navigate } from "../router";
 import { redactedText, type JsonObject } from "./workspace-util";
 import { MODEL_MISSING_ROLE, type Surface, type SurfaceState, preflightAndSubmit } from "./workspace";
+
+export type InlineInstallKind = "pdf" | "oda";
+
+export interface StartBlockedInstallClient {
+  startPdfComponentsInstall(): Promise<PdfComponentsProgress>;
+  pdfComponentsInstallProgress(): Promise<PdfComponentsProgress>;
+  cancelPdfComponentsInstall(): Promise<PdfComponentsProgress>;
+  getPdf2DocxCapability(): Promise<Pdf2DocxPluginStatus>;
+  startCadConverterInstall(): Promise<ComponentInstallProgress>;
+  cadConverterInstallProgress(): Promise<ComponentInstallProgress>;
+  cancelCadConverterInstall(): Promise<ComponentInstallProgress>;
+  getCadCapability(): Promise<CadCapabilityStatus>;
+}
+
+let blockedInstallClientFactory: (() => Promise<StartBlockedInstallClient>) | null = null;
+let blockedPollIntervalMs = 600;
+
+/** 仅用于测试注入客户端与轮询间隔。 */
+export function setStartBlockedInstallTestHooks(hooks: {
+  clientFactory?: (() => Promise<StartBlockedInstallClient>) | null;
+  pollIntervalMs?: number;
+} | null): void {
+  blockedInstallClientFactory = hooks?.clientFactory ?? null;
+  blockedPollIntervalMs = hooks?.pollIntervalMs ?? 600;
+}
+
+async function blockedCreateInstallClient(): Promise<StartBlockedInstallClient> {
+  if (blockedInstallClientFactory) return blockedInstallClientFactory();
+  const instance = new ApiClient();
+  await instance.connect();
+  return instance;
+}
+
+/** 识别支持弹窗内就地一键安装并自动续跑的缺失组件拦截码。 */
+export function isInstallableComponentReason(reason: string): InlineInstallKind | null {
+  if (reason === "pdf_component_missing" || reason === "pdf_component_missing_no_image") return "pdf";
+  if (reason === "cad_capability_missing" || reason === "cad_converter_missing") return "oda";
+  return null;
+}
+
+function blockedMegabytes(bytes: number): string {
+  return String(Math.max(1, Math.round(bytes / 1048576)));
+}
+
+function blockedProgressSummary(kind: InlineInstallKind, phase: string, done: number, total: number): { text: string; percent: number } {
+  const name = kind === "oda" ? t("图纸转换工具") : t("PDF 完整排版引擎");
+  if (phase.endsWith("download") || phase === "download") {
+    if (total > 0) {
+      const pct = Math.max(5, Math.min(92, (done / total) * 90));
+      return {
+        text: t("正在下载「{0}」：{1} / {2} MB", name, blockedMegabytes(done), blockedMegabytes(total)),
+        percent: pct,
+      };
+    }
+    return { text: t("正在下载「{0}」…", name), percent: 12 };
+  }
+  if (phase.endsWith("extract") || phase === "extract") {
+    return { text: t("正在解压「{0}」…", name), percent: 93 };
+  }
+  if (phase.endsWith("verify") || phase === "verify") {
+    return { text: t("正在校验「{0}」能否在本机运行…", name), percent: 97 };
+  }
+  return { text: t("正在准备「{0}」…", name), percent: 15 };
+}
+
+function blockedOpenInlineComponentModal(
+  kind: InlineInstallKind,
+  surface: Surface,
+  st: SurfaceState,
+  payload: JsonObject,
+  error: unknown,
+  imageReady: boolean,
+): void {
+  const isOda = kind === "oda";
+  const progressBox = document.createElement("div");
+  progressBox.className = "blocked-inline-install";
+  progressBox.style.display = "none";
+
+  const statusText = document.createElement("div");
+  statusText.className = "blocked-inline-status";
+  const progressBar = createProgressBar({ percent: 0 });
+  progressBox.append(statusText, progressBar.root);
+
+  const errorBox = document.createElement("div");
+  errorBox.className = "blocked-inline-error";
+  errorBox.style.display = "none";
+
+  let installing = false;
+  let cancelled = false;
+  let pollTimer: number | null = null;
+  let activeClient: StartBlockedInstallClient | null = null;
+  let modalHandle: ReturnType<typeof openModal> | null = null;
+
+  const clearPoll = () => {
+    if (pollTimer !== null) {
+      window.clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const primaryButton = (): HTMLButtonElement | null => {
+    const acts = modalHandle?.element.querySelector(".macts");
+    if (!acts) return null;
+    const buttons = acts.querySelectorAll("button");
+    return (buttons[buttons.length - 1] as HTMLButtonElement | undefined) ?? null;
+  };
+
+  const setInstallBusy = (busy: boolean, label?: string) => {
+    const btn = primaryButton();
+    if (!btn) return;
+    btn.disabled = busy;
+    if (busy) btn.setAttribute("aria-busy", "true");
+    else btn.removeAttribute("aria-busy");
+    if (label) setButtonLabel(btn, label);
+  };
+
+  const showInlineError = (message: string) => {
+    progressBox.style.display = "none";
+    errorBox.style.display = "";
+    errorBox.textContent = message;
+    installing = false;
+    setInstallBusy(false, t("重试安装并开始"));
+  };
+
+  const cancelAndClose = () => {
+    cancelled = true;
+    clearPoll();
+    if (installing && activeClient) {
+      const clientRef = activeClient;
+      void (isOda ? clientRef.cancelCadConverterInstall() : clientRef.cancelPdfComponentsInstall()).catch(() => undefined);
+    }
+    installing = false;
+  };
+
+  const startAndResume = async () => {
+    if (installing) return;
+    installing = true;
+    cancelled = false;
+    errorBox.style.display = "none";
+    progressBox.style.display = "";
+    const initial = blockedProgressSummary(kind, "prepare", 0, 0);
+    statusText.textContent = initial.text;
+    progressBar.setPercent(initial.percent);
+    setInstallBusy(true, t("正在安装…"));
+
+    try {
+      const client = await blockedCreateInstallClient();
+      activeClient = client;
+      if (cancelled) return;
+      const started = isOda
+        ? await client.startCadConverterInstall()
+        : await client.startPdfComponentsInstall();
+      if (cancelled) return;
+
+      const handleProgress = async (progress: ComponentInstallProgress | PdfComponentsProgress): Promise<void> => {
+        if (cancelled) return;
+        const summary = blockedProgressSummary(kind, String(progress.phase || ""), Number(progress.done || 0), Number(progress.total || 0));
+        statusText.textContent = summary.text;
+        progressBar.setPercent(summary.percent);
+        if (progress.running) {
+          pollTimer = window.setTimeout(() => {
+            pollTimer = null;
+            void (isOda ? client.cadConverterInstallProgress() : client.pdfComponentsInstallProgress())
+              .then((next) => handleProgress(next))
+              .catch((pollErr) => {
+                if (!cancelled) {
+                  showInlineError(redactedText((pollErr as Error)?.message, t("读取安装进度失败，请重试。")));
+                }
+              });
+          }, blockedPollIntervalMs);
+          return;
+        }
+        // 安装任务结束：核验组件已真正就绪后，关闭弹窗并自动继续原翻译任务。
+        if (isOda) {
+          const cap = await client.getCadCapability();
+          if (cancelled) return;
+          if (cap.oda === "connected" || progress.phase === "done") {
+            st.cadCapability = cap;
+            progressBar.setPercent(100);
+            installing = false;
+            modalHandle?.close();
+            showToast({ message: t("图纸转换工具已就绪，正在自动开始翻译…") });
+            void preflightAndSubmit(surface, st, payload);
+            return;
+          }
+          showInlineError(progress.error ? tx(progress.error) : t("图纸转换工具未能完成安装，请重试或前往组件页手动配置。"));
+          return;
+        }
+        const pdfCap = await client.getPdf2DocxCapability();
+        if (cancelled) return;
+        if (pdfCap.state === "connected" || progress.phase === "done") {
+          progressBar.setPercent(100);
+          installing = false;
+          modalHandle?.close();
+          showToast({ message: t("PDF 完整排版引擎已就绪，正在自动开始翻译…") });
+          void preflightAndSubmit(surface, st, payload);
+          return;
+        }
+        showInlineError(progress.error ? tx(progress.error) : t("PDF 完整排版引擎未能完成安装，请重试或前往组件页手动配置。"));
+      };
+
+      await handleProgress(started);
+    } catch (installErr) {
+      if (!cancelled) {
+        showInlineError(redactedText((installErr as Error)?.message, t("无法启动一键安装，请重试或前往组件页手动配置。")));
+      }
+    }
+  };
+
+  const secondaryAction = isOda
+    ? { label: t("前往组件页"), onClick: () => { cancelAndClose(); navigate("plugins", { focus: "oda" }); } }
+    : imageReady
+      ? {
+          label: t("用图像翻译继续"),
+          onClick: () => {
+            cancelAndClose();
+            void preflightAndSubmit(surface, st, { ...payload, pdf_image_route_once: true });
+          },
+        }
+      : { label: t("去设置图像模型"), onClick: () => { cancelAndClose(); navigate("settings", { page: "models", role: "image" }); } };
+
+  modalHandle = openModal({
+    wide: true,
+    tone: "warn",
+    icon: "warn",
+    title: isOda ? t("需要安装「图纸转换工具」") : t("需要安装「PDF 完整排版引擎」"),
+    body: isOda
+      ? [
+          redactedText((error as Error)?.message, t("翻译 DWG 图纸需要先准备图纸转换工具（ODA File Converter）。")),
+          t("点击下方「一键安装并开始翻译」将自动下载并核验签名（ODA 免费提供，非商业用途免费；点击即视为同意 ODA 条款），完成后自动继续本次翻译。"),
+          progressBox,
+          errorBox,
+        ]
+      : [
+          redactedText((error as Error)?.message, t("所选 PDF 包含需要保持原排版或原位替换的页面，本机尚未安装 PDF 完整排版引擎。")),
+          t("点击下方「一键安装并开始翻译」将在本机就地下载安装，完成后自动继续本次翻译，无需跳转页面。"),
+          progressBox,
+          errorBox,
+        ],
+    actions: [
+      { label: t("取消"), dismiss: true, onClick: () => cancelAndClose() },
+      secondaryAction,
+      {
+        label: t("一键安装并开始翻译"),
+        variant: "primary",
+        keepOpen: true,
+        onClick: () => void startAndResume(),
+      },
+    ],
+  });
+}
 
 /** 判断缺模型拦截是否来自本地免密钥服务（Ollama / LM Studio / vLLM / 自定义本地），避免误提示填写 API 密钥。 */
 export function isLocalModelMissingError(error: unknown): boolean {
@@ -91,32 +351,16 @@ export function showStartBlockedModal(surface: Surface, st: SurfaceState, payloa
     return;
   }
   const componentReason = apiErrorReason(error);
-  if (componentReason === "pdf_component_missing" || componentReason === "pdf_component_missing_no_image") {
-    // 反馈 #33：A3 图纸要原位替换、本机没装「PDF 处理组件」，以前一页不翻、跑完才失败。
-    // 反馈 #40：以前的「仍要开始」让文字页悄悄退成图像翻译又失败。maple 2026-12-03 定两条出路：
-    // 设置了图像翻译模型 →「去安装组件」或「用图像翻译继续」（这次全部用图像翻译，设置不动）；
-    // 没设置 →「去安装组件」或去设置图像翻译模型，设好后再开始。
-    const imageReady = componentReason === "pdf_component_missing";
-    openModal({
-      wide: true,
-      tone: "warn",
-      icon: "warn",
-      title: t("本机还没有安装「PDF 处理组件」"),
-      body: [
-        redactedText((error as Error)?.message, t("所选文件中有页面要用「PDF 处理组件」，本机还没有安装。")),
-        t("图纸的原位替换和文字页的重新排版都要用它。可以在「扩展 → 组件」一键安装，装好后回到这里重新点「开始翻译」。"),
-      ],
-      actions: [
-        { label: t("取消") },
-        imageReady
-          ? {
-              label: t("用图像翻译继续"),
-              onClick: () => void preflightAndSubmit(surface, st, { ...payload, pdf_image_route_once: true }),
-            }
-          : { label: t("去设置图像模型"), onClick: () => navigate("settings", { page: "models", role: "image" }) },
-        { label: t("去安装组件"), variant: "primary", onClick: () => navigate("plugins", { focus: "pdf" }) },
-      ],
-    });
+  const installKind = isInstallableComponentReason(componentReason);
+  if (installKind) {
+    blockedOpenInlineComponentModal(
+      installKind,
+      surface,
+      st,
+      payload,
+      error,
+      componentReason === "pdf_component_missing",
+    );
     return;
   }
   const missingRole = MODEL_MISSING_ROLE[apiErrorReason(error)];

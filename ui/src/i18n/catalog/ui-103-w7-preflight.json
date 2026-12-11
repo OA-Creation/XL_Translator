@@ -1,0 +1,158 @@
+{
+  "PDF 完整排版引擎": {
+    "en": "PDF Full Layout Engine",
+    "fr": "Moteur complet de mise en page PDF"
+  },
+  "PDF 完整排版引擎已就绪，正在自动开始翻译…": {
+    "en": "PDF Full Layout Engine is ready. Starting translation automatically…",
+    "fr": "Le moteur complet de mise en page PDF est prêt. Lancement automatique de la traduction…"
+  },
+  "PDF 完整排版引擎已就绪：可自动保持文字原排版、图纸原位译字并识别线条文字。": {
+    "en": "PDF Full Layout Engine is ready: preserves text layout, translates drawings in place, and recognizes vector line text automatically.",
+    "fr": "Le moteur complet de mise en page PDF est prêt\u00a0: conservation de la mise en page, traduction sur place des plans et reconnaissance du texte vectoriel."
+  },
+  "PDF 完整排版引擎未能完成安装，请重试或前往组件页手动配置。": {
+    "en": "Could not finish installing the PDF Full Layout Engine. Retry or configure it manually on the Components page.",
+    "fr": "Impossible de terminer l’installation du moteur complet de mise en page PDF. Réessayez ou configurez-le manuellement dans Composants."
+  },
+  "PDF 引擎已启用基础能力；点击「一键安装」即可补齐完整原排版与图纸线条字识别。": {
+    "en": "Basic PDF capabilities are enabled. Click “Install” to add full layout preservation and drawing text recognition.",
+    "fr": "Les fonctions PDF de base sont activées. Cliquez sur «\u00a0Installer\u00a0» pour ajouter la mise en page complète et la reconnaissance du texte des plans."
+  },
+  "一站启用 PDF 保持原排版、图纸原位译字与扫描线条字识别；全部在本机运行，不上传文件。": {
+    "en": "Enable PDF layout preservation, in-place drawing translation, and scanned/vector text recognition in one step. Runs locally; files are never uploaded.",
+    "fr": "Activez en une étape la conservation de mise en page PDF, la traduction sur place des plans et la reconnaissance du texte scanné ou vectoriel. Exécution locale, sans envoi de fichiers."
+  },
+  "一站式本地 PDF 排版与识别能力，全部在本机运行、不上传文件：自动处理文字页保持原排版、工程图纸原位译字与扫描线条字识别。底层按依赖顺序自动安装，若个别模块需要重试或手动指定路径，可展开「高级明细」处理。": {
+    "en": "All-in-one local PDF layout and recognition engine (runs locally, never uploads files): preserves layout on text pages, translates engineering drawings in place, and recognizes scanned/vector text. Dependencies install automatically in order; expand “Details” to retry or locate individual modules.",
+    "fr": "Moteur local tout-en-un de mise en page et de reconnaissance PDF (exécution locale, aucun fichier envoyé)\u00a0: conserve la mise en page des pages texte, traduit les plans sur place et reconnaît le texte scanné ou vectoriel. Les dépendances s’installent automatiquement\u00a0; ouvrez «\u00a0Détails\u00a0» pour réessayer ou localiser un module."
+  },
+  "一键安装并开始翻译": {
+    "en": "Install and start translating",
+    "fr": "Installer et lancer la traduction"
+  },
+  "一键安装（约 {0} MB）": {
+    "en": "Install (~{0} MB)",
+    "fr": "Installer (~{0}\u00a0Mo)"
+  },
+  "前往组件页": {
+    "en": "Open Components",
+    "fr": "Ouvrir Composants"
+  },
+  "卸载 PDF 处理组件": {
+    "en": "Uninstall PDF processing component",
+    "fr": "Désinstaller le composant de traitement PDF"
+  },
+  "卸载图纸转换工具": {
+    "en": "Uninstall drawing converter",
+    "fr": "Désinstaller le convertisseur de plans"
+  },
+  "卸载文字识别组件": {
+    "en": "Uninstall text recognition component",
+    "fr": "Désinstaller le composant de reconnaissance de texte"
+  },
+  "卸载段落重排组件": {
+    "en": "Uninstall paragraph reflow component",
+    "fr": "Désinstaller le composant de remise en page"
+  },
+  "图纸与扫描线条字识别": {
+    "en": "Drawing & scanned vector text recognition",
+    "fr": "Reconnaissance du texte vectoriel et scanné"
+  },
+  "图纸转换工具已就绪，正在自动开始翻译…": {
+    "en": "Drawing converter is ready. Starting translation automatically…",
+    "fr": "Le convertisseur de plans est prêt. Lancement automatique de la traduction…"
+  },
+  "图纸转换工具未能完成安装，请重试或前往组件页手动配置。": {
+    "en": "Could not finish installing the drawing converter. Retry or configure it manually on the Components page.",
+    "fr": "Impossible de terminer l’installation du convertisseur de plans. Réessayez ou configurez-le manuellement dans Composants."
+  },
+  "基础排版与页面分析": {
+    "en": "Core layout & page analysis",
+    "fr": "Mise en page de base et analyse des pages"
+  },
+  "尚未安装 PDF 完整排版引擎。一键安装后可保持原排版并识别图纸文字；未安装时仍可使用图像翻译。": {
+    "en": "PDF Full Layout Engine is not installed yet. Install it to preserve layout and recognize drawing text; image translation still works without it.",
+    "fr": "Le moteur complet de mise en page PDF n’est pas encore installé. Installez-le pour conserver la mise en page et reconnaître le texte des plans\u00a0; la traduction par image reste disponible."
+  },
+  "已启用部分能力": {
+    "en": "Partially installed",
+    "fr": "Partiellement installé"
+  },
+  "所选 PDF 包含需要保持原排版或原位替换的页面，本机尚未安装 PDF 完整排版引擎。": {
+    "en": "The selected PDF includes pages that need layout preservation or in-place translation, and the PDF Full Layout Engine is not installed yet.",
+    "fr": "Le PDF sélectionné contient des pages nécessitant la conservation de mise en page ou la traduction sur place, et le moteur complet PDF n’est pas encore installé."
+  },
+  "收起明细": {
+    "en": "Hide details",
+    "fr": "Masquer les détails"
+  },
+  "无法启动一键安装，请重试或前往组件页手动配置。": {
+    "en": "Could not start installation. Retry or configure it manually on the Components page.",
+    "fr": "Impossible de démarrer l’installation. Réessayez ou configurez-le manuellement dans Composants."
+  },
+  "检出自定义代理对象（如天正构件），若其内部文字未翻出，建议先在原软件执行「图形导出 (T3)」后再翻译": {
+    "en": "Custom proxy objects (such as TArch entities) were detected. If text inside them is not translated, export the drawing as standard format (T3) in the original CAD software first.",
+    "fr": "Des objets proxy personnalisés (ex. entités TArch) ont été détectés. Si leur texte n’est pas traduit, exportez d’abord le plan au format standard (T3) dans le logiciel CAO d’origine."
+  },
+  "正在下载「{0}」：{1} / {2} MB": {
+    "en": "Downloading “{0}”: {1} / {2} MB",
+    "fr": "Téléchargement de «\u00a0{0}\u00a0»\u00a0: {1} / {2}\u00a0Mo"
+  },
+  "正在准备「{0}」…": {
+    "en": "Preparing “{0}”…",
+    "fr": "Préparation de «\u00a0{0}\u00a0»…"
+  },
+  "正在安装…": {
+    "en": "Installing…",
+    "fr": "Installation…"
+  },
+  "正在校验「{0}」能否在本机运行…": {
+    "en": "Verifying “{0}” on this computer…",
+    "fr": "Vérification de «\u00a0{0}\u00a0» sur cet ordinateur…"
+  },
+  "正在解压「{0}」…": {
+    "en": "Extracting “{0}”…",
+    "fr": "Extraction de «\u00a0{0}\u00a0»…"
+  },
+  "点击下方「一键安装并开始翻译」将在本机就地下载安装，完成后自动继续本次翻译，无需跳转页面。": {
+    "en": "Click “Install and start translating” below to download and install locally; translation will resume automatically without leaving this page.",
+    "fr": "Cliquez sur «\u00a0Installer et lancer la traduction\u00a0» ci-dessous pour installer localement\u00a0; la traduction reprendra automatiquement sans quitter cette page."
+  },
+  "点击下方「一键安装并开始翻译」将自动下载并核验签名（ODA 免费提供，非商业用途免费；点击即视为同意 ODA 条款），完成后自动继续本次翻译。": {
+    "en": "Click “Install and start translating” below to download and verify the signature (provided free by ODA for non-commercial use; clicking accepts ODA terms). Translation starts automatically once installed.",
+    "fr": "Cliquez sur «\u00a0Installer et lancer la traduction\u00a0» pour télécharger et vérifier la signature (fourni gratuitement par ODA pour un usage non commercial\u00a0; le clic vaut acceptation des conditions ODA). La traduction démarre automatiquement ensuite."
+  },
+  "确定卸载": {
+    "en": "Uninstall",
+    "fr": "Désinstaller"
+  },
+  "翻译 DWG 图纸需要先准备图纸转换工具（ODA File Converter）。": {
+    "en": "Translating DWG drawings requires the drawing converter (ODA File Converter).",
+    "fr": "La traduction des plans DWG nécessite le convertisseur de plans (ODA File Converter)."
+  },
+  "读取安装进度失败，请重试。": {
+    "en": "Failed to read installation progress. Please retry.",
+    "fr": "Échec de lecture de la progression. Veuillez réessayer."
+  },
+  "重试安装并开始": {
+    "en": "Retry install & start",
+    "fr": "Réessayer et lancer"
+  },
+  "长文档段落重排": {
+    "en": "Long-document paragraph reflow",
+    "fr": "Remise en page des paragraphes longs"
+  },
+  "需要安装「PDF 完整排版引擎」": {
+    "en": "“PDF Full Layout Engine” required",
+    "fr": "«\u00a0Moteur complet de mise en page PDF\u00a0» requis"
+  },
+  "需要安装「图纸转换工具」": {
+    "en": "“Drawing converter” required",
+    "fr": "«\u00a0Convertisseur de plans\u00a0» requis"
+  },
+  "高级明细": {
+    "en": "Details",
+    "fr": "Détails"
+  }
+}

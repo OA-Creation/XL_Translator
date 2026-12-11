@@ -17,9 +17,23 @@ from api.surfaces.base import (
     suffixes,
 )
 from api.task_contracts import REASON_NEEDS_CONFIRMATION, Runner, TaskInputError, TaskOptions
-from core.word_converter import SUPPORTED_WORD_SUFFIXES, get_local_word_automation_availability
+from core.word_converter import (
+    SUPPORTED_WORD_SUFFIXES,
+    get_local_word_automation_availability as _native_word_automation_availability,
+    libreoffice_doc_conversion_available,
+)
 from core.source_stats import ScanBudget
 from settings import AppSettings
+
+
+def get_local_word_automation_availability() -> tuple[bool, str]:
+    """本机 .doc 无损转换可用性：优先 Microsoft Word，其次自动回退 LibreOffice 无头转换。"""
+    available, reason = _native_word_automation_availability()
+    if available:
+        return True, reason
+    if libreoffice_doc_conversion_available():
+        return True, "已检测到本机 LibreOffice，将静默转换为 .docx。"
+    return False, reason
 
 
 def _word_rate_snapshot(settings: AppSettings) -> dict[str, object]:
@@ -80,13 +94,13 @@ class WordSurface(Surface):
         doc_files = [item for item in files if file_format(item) == "doc"]
         if not doc_files or options.allow_doc_fallback:
             return
-        available, reason = get_local_word_automation_availability()
+        available, _reason = get_local_word_automation_availability()
         if available:
             return
         raise TaskInputError(
-            f"检测到 {len(doc_files)} 个 .doc 文件，但无法使用本机 Word 转换：{str(reason).rstrip('。')}。"
-            "请取消任务，安装或授权 Microsoft Word 后重试，"
-            "或明确确认兼容转换；兼容转换可能改变版式、域、图文和宏。",
+            f"检测到 {len(doc_files)} 个 .doc 文件，本机未找到 Microsoft Word 或 LibreOffice。"
+            "建议安装 Word / LibreOffice 或先另存为 .docx 后翻译；"
+            "也可确认兼容转换（版式、域和图文可能略有变化）。",
             reason=REASON_NEEDS_CONFIRMATION,
             accept={"allow_doc_fallback": True},
         )
@@ -113,6 +127,13 @@ class WordSurface(Surface):
         from core.word_task_runner import WordTaskRunner  # 用到时再加载（工作包 1.9）
 
         options = request.options
+        allow_doc_fallback = bool(options.allow_doc_fallback)
+        has_doc = any(file_format(item) == "doc" for item in request.files)
+        if has_doc and not allow_doc_fallback:
+            native_ok, _ = _native_word_automation_availability()
+            if not native_ok and libreoffice_doc_conversion_available():
+                # 本机无 Word 但有 LibreOffice：静默走 LibreOffice 无头无损转换。
+                allow_doc_fallback = True
         return WordTaskRunner(
             request.files,
             request.settings,
@@ -122,7 +143,7 @@ class WordSurface(Surface):
             untranslated_only=options.untranslated_only,
             protect_front_matter=options.protect_front_matter,
             translate_headers_footers=options.translate_headers_footers,
-            allow_doc_fallback=options.allow_doc_fallback,
+            allow_doc_fallback=allow_doc_fallback,
             api_scheduler=request.api_schedulers.get("translation"),
             resume_output_dir=options.resume_output_dir,
             batch_output_dir=options.batch_output_dir,

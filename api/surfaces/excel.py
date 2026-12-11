@@ -71,16 +71,17 @@ class ExcelSurface(Surface):
         xls_files = [item for item in files if file_format(item) == "xls"]
         if not xls_files or options.allow_xls_fallback:
             return
-        available, reason = get_local_excel_availability()
+        available, _reason = get_local_excel_availability()
         if available:
             return
-        consequence = describe_xls_compatibility_consequence(
-            has_libreoffice=libreoffice_xls_conversion_available()
-        )
+        if libreoffice_xls_conversion_available():
+            # 本机已安装 LibreOffice：直接静默无头无损转 .xlsx，不再弹窗阻断。
+            return
+        consequence = describe_xls_compatibility_consequence(has_libreoffice=False)
         raise TaskInputError(
-            f"检测到 {len(xls_files)} 个 .xls 文件，但无法使用本机 Excel 转换："
-            f"{str(reason).rstrip('。')}。请取消任务，安装或授权 Microsoft Excel 后重试，"
-            f"或明确确认兼容转换{consequence}",
+            f"检测到 {len(xls_files)} 个 .xls 文件，本机未找到 Microsoft Excel 或 LibreOffice。"
+            "建议安装 Excel / LibreOffice 或先另存为 .xlsx 后翻译；"
+            f"也可确认兼容转换{consequence}",
             reason=REASON_NEEDS_CONFIRMATION,
             accept={"allow_xls_fallback": True},
         )
@@ -100,11 +101,18 @@ class ExcelSurface(Surface):
     def build_runner(self, request: RunnerRequest) -> Runner:
         from core.task_runner import TaskRunner  # 用到时再加载（工作包 1.9）
 
+        allow_xls_fallback = bool(request.options.allow_xls_fallback)
+        has_xls = any(file_format(item) == "xls" for item in request.files)
+        if has_xls and not allow_xls_fallback:
+            native_ok, _ = get_local_excel_availability()
+            if not native_ok and libreoffice_xls_conversion_available():
+                # 本机无 Excel 但有 LibreOffice：静默走 LibreOffice 无头无损转换。
+                allow_xls_fallback = True
         return TaskRunner(
             request.files,
             request.settings,
             source_root=request.source_root,
-            allow_xls_fallback=request.options.allow_xls_fallback,
+            allow_xls_fallback=allow_xls_fallback,
             source_lang=request.source_lang,
             key_overrides=request.key_overrides,
             api_scheduler=request.api_schedulers.get("translation"),

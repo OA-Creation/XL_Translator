@@ -157,6 +157,11 @@ def get_local_word_automation_availability() -> tuple[bool, str]:
     return False, "当前系统不支持使用本机 Word 进行转换。"
 
 
+def libreoffice_doc_conversion_available() -> bool:
+    """本机是否具备 LibreOffice 无头转换 .doc 的能力。"""
+    return _find_soffice() is not None
+
+
 def convert_with_native_word(doc_path: str | Path) -> Path:
     """Convert .doc to .docx with Microsoft Word when supported locally."""
     system = platform.system()
@@ -192,6 +197,9 @@ def convert_with_libreoffice(doc_path: str | Path) -> Path:
         command = [
             str(soffice_path),
             "--headless",
+            "--invisible",
+            "--nologo",
+            "--nofirststartwizard",
             "--norestore",
             "--nodefault",
             f"-env:UserInstallation={profile_dir.as_uri()}",
@@ -372,13 +380,16 @@ def _discard_partial_output(output_path: Path | None) -> None:
 
 
 def _run_command(command: list[str], *, timeout: int) -> None:
-    result = subprocess.run(
-        command,
-        capture_output=True,
-        check=False,
-        text=True,
-        timeout=timeout,
-    )
+    run_kwargs: dict[str, object] = {
+        "capture_output": True,
+        "check": False,
+        "text": True,
+        "timeout": timeout,
+    }
+    create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if create_no_window:
+        run_kwargs["creationflags"] = create_no_window
+    result = subprocess.run(command, **run_kwargs)  # type: ignore[call-overload]
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip()
         raise WordConversionError(detail or f"命令返回码 {result.returncode}")
