@@ -1202,7 +1202,7 @@ setGuideFactsProvider((key): GuideFacts | null => {
       return { label: choice.label, value: choice.choices.find((item) => item.value === value)?.label ?? value };
     }),
     pdfRoute: st.pdfRoute === "image" ? "image" : "auto",
-    cadDisplay: cadChoice("display_mode", CAD_DISPLAY_MODES, "translation"),
+    cadDisplay: cadChoice("display_mode", CAD_DISPLAY_MODES, "source_first"),
     cadLocked: surface === "cad" ? cadLockNames("blocks").length + cadLockNames("layers").length : 0,
   };
 });
@@ -3592,7 +3592,7 @@ function recipeParts(surface: Surface, st: SurfaceState): { lead: string; parts:
     parts.push(st.toggles.get("translationOnly") ? t("仅译文") : t("双语对照"));
   }
   if (surface === "cad") {
-    const cadDisplayMode = cadChoice("display_mode", CAD_DISPLAY_MODES, "translation");
+    const cadDisplayMode = cadChoice("display_mode", CAD_DISPLAY_MODES, "source_first");
     if (cadDisplayMode === "translation") {
       parts.push(t("仅译文"));
     } else {
@@ -3639,13 +3639,63 @@ function buildOutputModeField(surface: Surface, st: SurfaceState, active: boolea
   return field;
 }
 
+export const CAD_V3_BILINGUAL_TIP_DISMISSED_KEY = "xl.cad.v3_bilingual_tip_dismissed";
+
+export function isCadV3BilingualTipDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(CAD_V3_BILINGUAL_TIP_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function dismissCadV3BilingualTip(): void {
+  try {
+    window.localStorage.setItem(CAD_V3_BILINGUAL_TIP_DISMISSED_KEY, "1");
+  } catch {
+    // 无痕或受限存储环境忽略持久化失败。
+  }
+}
+
+export function shouldShowCadV3BilingualTip(mode: string, dismissed = isCadV3BilingualTipDismissed()): boolean {
+  return mode === "translation" && !dismissed;
+}
+
+function buildCadV3BilingualBanner(active: boolean): HTMLElement | null {
+  if (isCadV3BilingualTipDismissed()) return null;
+  const bar = el("div", "cad-v3-tip");
+  const copy = el("span", "cad-v3-tip-text");
+  copy.textContent = t("DWG 双语等大排版已升级，是否切换为双语对照？");
+  const actions = el("div", "cad-v3-tip-actions");
+  const switchBtn = el("button", "cad-v3-tip-switch") as HTMLButtonElement;
+  switchBtn.type = "button";
+  switchBtn.textContent = t("一键切换");
+  switchBtn.disabled = active;
+  switchBtn.addEventListener("click", () => {
+    dismissCadV3BilingualTip();
+    persistCadOutput("display_mode", "source_first", t("输出"));
+  });
+  const closeBtn = el("button", "cad-v3-tip-close") as HTMLButtonElement;
+  closeBtn.type = "button";
+  closeBtn.textContent = "×";
+  closeBtn.setAttribute("aria-label", t("不再提示"));
+  closeBtn.title = t("不再提示");
+  closeBtn.addEventListener("click", () => {
+    dismissCadV3BilingualTip();
+    bar.remove();
+  });
+  actions.append(switchBtn, closeBtn);
+  bar.append(copy, actions);
+  return bar;
+}
+
 /**
  * CAD「输出：双语对照 / 仅译文」，和 Excel、Word 同一个控件；选双语时下面再出「原文在上 /
  * 译文在上」。存的仍是 cad_output.display_mode 的三个值（translation / source_first /
  * translation_first），以前它在「高级 → 显示方式」里，用户找不到（maple 2026-10-27）。
  */
 function buildCadOutputField(active: boolean): HTMLElement {
-  const mode = cadChoice("display_mode", CAD_DISPLAY_MODES, "translation");
+  const mode = cadChoice("display_mode", CAD_DISPLAY_MODES, "source_first");
   const seg = createSegmented({
     options: [
       { value: "bilingual", label: t("双语对照") },
@@ -3656,12 +3706,15 @@ function buildCadOutputField(active: boolean): HTMLElement {
     ariaLabel: t("输出"),
     motionKey: "cad-output",
     onChange: (value) => {
+      dismissCadV3BilingualTip();
       const next = value === "only" ? "translation" : "source_first";
       if (next !== mode) persistCadOutput("display_mode", next, t("输出"));
     },
   });
   const field = createField(t("输出"), seg);
   field.querySelector("label")?.append(createHintBadge(t("双语时译文与原文在同一图层：单行文字在原文下方（或上方）另起一行、字高为原文的 0.8 倍；多行文字、标注和引线在同一个框里换行；块属性写成「原文 / 译文」。再次翻译同一张图时会先清掉上次写入的译文。")));
+  const banner = shouldShowCadV3BilingualTip(mode) ? buildCadV3BilingualBanner(active) : null;
+  if (banner) field.prepend(banner);
   if (mode === "translation") return field;
   const order = createSegmented({
     options: [
@@ -4484,7 +4537,7 @@ function buildPayload(surface: Surface, st: SurfaceState): JsonObject {
     const fit = cadFitScales(st.targetLang);
     payload.cad_fit_default_scale = fit.defaultScale;
     payload.cad_fit_min_scale = fit.minScale;
-    payload.cad_display_mode = cadChoice("display_mode", CAD_DISPLAY_MODES, "translation");
+    payload.cad_display_mode = cadChoice("display_mode", CAD_DISPLAY_MODES, "source_first");
     payload.cad_notes_layout_mode = normalizeCadNotesLayoutMode(cadOutputValue("notes_layout_mode"));
     payload.cad_translation_font = cadChoice("translation_font", CAD_FONT_CHOICES, "compatible");
     payload.cad_output_version = cadChoice("output_version", CAD_OUTPUT_VERSIONS, "source");

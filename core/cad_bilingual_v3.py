@@ -36,11 +36,12 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import logging
 import math
 import re
-from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from core.cad_control_codes import iter_cad_control_spans
@@ -48,12 +49,19 @@ from core.cad_layout import (
     _DESCENDER,
     _MTEXT_LINE_SPACING,
     _CellIndex,
+    _collect_entities,
+    _entity_ranges,
     _float,
     _format_number,
+    _geometry,
     _has_descender,
     _horizontal_span,
     _int,
+    _linetypes,
     _mtext_extent,
+    _solid,
+    _style_fonts,
+    _table_block_names,
     _TextBox,
     _to_local,
     _vertical_span,
@@ -64,6 +72,8 @@ from core.cad_writeback import (
     APP_NAME,
     MARK_ADDED,
     MARK_COMBINED,
+    MARK_REPLACED,
+    MARK_RESTORE,
     MARK_SCALED,
     TRANSLATION_STYLE,
     HandleAllocator,
@@ -71,8 +81,13 @@ from core.cad_writeback import (
     _ensure_table_record,
     _table_bounds,
     _table_record_names,
+    append_marker,
+    build_replaced_payload,
+    build_restore_payload,
     has_cjk,
     marker_records,
+    needs_big_font,
+    set_style,
 )
 
 logger = logging.getLogger(__name__)
@@ -1975,3 +1990,1122 @@ def build_bilingual_leader_records(
     if xdata_kind is not None:
         out.extend(marker_records(out[0], xdata_kind, ""))
     return out
+
+
+# ── 模块 5：V3 双语主管道三级路由与写回编排 ────────────────────────────────────
+
+CAD_NOTES_LAYOUT_MODES_TUPLE: tuple[str, ...] = ("auto", "dual_column", "interleaved", "sidecar")
+_DIM_LAYER_KEYWORDS = ("DIM", "COTE", "COTATION", "标注", "尺寸")
+
+
+def normalize_notes_layout_mode(value: Any) -> str:
+    """规范化设计说明排版模式，非法值安全回落 ``"auto"``。"""
+    if not isinstance(value, str):
+        return "auto"
+    cleaned = value.strip().lower()
+    return cleaned if cleaned in CAD_NOTES_LAYOUT_MODES_TUPLE else "auto"
+
+
+@dataclass
+class V3NoteBlockContext:
+    """译前单行 TEXT 设计说明聚类上下文，供翻译选词与译后排版复用。"""
+
+    blocks: list[Any] = field(default_factory=list)
+    entity_no_to_head_id: dict[int, int] = field(default_factory=dict)
+    extra_texts: list[str] = field(default_factory=list)
+    merged_fragment_texts: set[str] = field(default_factory=set)
+    solid_segments: dict[tuple[str, str], list[Segment2D]] = field(default_factory=dict)
+    curve_segments: dict[tuple[str, str], list[Segment2D]] = field(default_factory=dict)
+
+
+@dataclass
+class V3WritebackStats:
+    """V3 主管道写回统计，用于同步主管道计数、实体守恒核对与日志提示。"""
+
+    handled_head_ids: set[int] = field(default_factory=set)
+    bilingual_added: int = 0
+    replaced_source_units: int = 0
+    notes_blocks_placed: int = 0
+    notes_banner_zh: str = ""
+    closed_cells_placed: int = 0
+    callouts_placed: int = 0
+    callouts_leaders: int = 0
+    layout_unresolved: list[dict[str, str]] = field(default_factory=list)
+    companion_layers_created: list[str] = field(default_factory=list)
+
+
+def _read_dxf_version(records: Sequence[Any]) -> str:
+    for idx, rec in enumerate(records[:-1]):
+        if rec.code == 9 and rec.value.strip().upper() == "$ACADVER":
+            nxt = records[idx + 1]
+            if nxt.code == 1 and nxt.value.strip():
+                return nxt.value.strip().upper()
+    return "AC1027"
+
+
+def _existing_layer_names(records: Sequence[Any]) -> set[str]:
+    bounds = _table_bounds(records, "LAYER")
+    if bounds is None:
+        return set()
+    return set(_table_record_names(records, bounds[0], bounds[1], "LAYER").keys())
+
+
+def _block_insert_counts(records: Sequence[Any]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for start, end in _entity_ranges(records):
+        if records[start].value.strip().upper() != "INSERT":
+            continue
+        for rec in records[start + 1:end]:
+            if rec.code == 2:
+                name = rec.value.strip().upper()
+                if name:
+                    counts[name] = counts.get(name, 0) + 1
+                break
+    return counts
+
+
+def _entity_head_to_range(records: Sequence[Any]) -> dict[int, tuple[int, int]]:
+    return {id(records[start]): (start, end) for start, end in _entity_ranges(records)}
+
+
+def _entity_owner_and_space(body: Sequence[Any]) -> tuple[str | None, bool]:
+    owner: str | None = None
+    paperspace = False
+    for rec in body:
+        if rec.code == 101 or rec.code >= 1000:
+            break
+        if rec.code == 330 and owner is None:
+            owner = rec.value.strip() or None
+        elif rec.code == 67:
+            paperspace = rec.value.strip() == "1"
+    return owner, paperspace
+
+
+def _entity_insert_after(records: Sequence[Any], start: int, end: int) -> int:
+    """计算伴生实体的安全插入位置：普通实体插在自身之后，``ATTRIB`` 必须插在 ``SEQEND`` 之后。"""
+    if records[start].value.strip().upper() != "ATTRIB":
+        return end
+    for next_start, next_end in _entity_ranges(records):
+        if next_start < end:
+            continue
+        etype = records[next_start].value.strip().upper()
+        if etype == "SEQEND":
+            return next_end
+        if etype != "ATTRIB":
+            return next_start
+    return end
+
+
+def _collect_non_solid_and_dim_segments(
+    records: Sequence[Any],
+) -> tuple[dict[tuple[str, str], list[Segment2D]], dict[tuple[str, str], list[Segment2D]]]:
+    """收集 ``DIMENSION``/标注层线段（硬障碍）与非实线（虚线/轴网/配筋线，背景轻权障碍）。"""
+    layers = _linetypes(records)
+    dim_segs: dict[tuple[str, str], list[Segment2D]] = {}
+    dashed_segs: dict[tuple[str, str], list[Segment2D]] = {}
+    block = ""
+
+    for start, end in _entity_ranges(records):
+        if start >= end:
+            continue
+        etype = records[start].value.strip().upper()
+        body = records[start + 1:end]
+        if etype == "BLOCK":
+            for rec in body:
+                if rec.code == 2:
+                    block = rec.value.strip().upper()
+                    break
+            continue
+        if etype == "ENDBLK":
+            block = ""
+            continue
+        if etype not in {"DIMENSION", "LINE", "LWPOLYLINE"}:
+            continue
+
+        fields: dict[int, str] = {}
+        lw_pts: list[tuple[float, float]] = []
+        for rec in body:
+            if rec.code == 101 or rec.code >= 1000:
+                break
+            if etype == "LWPOLYLINE" and rec.code == 10:
+                lw_pts.append((_float(rec.value), 0.0))
+            elif etype == "LWPOLYLINE" and rec.code == 20 and lw_pts:
+                lw_pts[-1] = (lw_pts[-1][0], _float(rec.value))
+            else:
+                fields.setdefault(rec.code, rec.value)
+        container = ("BLOCK", block) if block else ("SPACE", "1" if str(fields.get(67, "0")).strip() == "1" else "0")
+        layer_upper = str(fields.get(8, "0")).strip().upper()
+        is_dim_layer = any(key in layer_upper for key in _DIM_LAYER_KEYWORDS)
+
+        if etype == "DIMENSION":
+            pts: list[tuple[float, float]] = []
+            for x_code, y_code in ((10, 20), (13, 23), (14, 24)):
+                if x_code in fields and y_code in fields:
+                    pts.append((_float(fields[x_code]), _float(fields[y_code])))
+            if len(pts) >= 2:
+                for p1, p2 in itertools.pairwise(pts):
+                    if p1 != p2:
+                        dim_segs.setdefault(container, []).append((p1[0], p1[1], p2[0], p2[1]))
+            continue
+
+        segs_local: list[Segment2D] = []
+        if etype == "LINE":
+            x1, y1, x2, y2 = (_float(fields.get(c)) for c in (10, 20, 11, 21))
+            if (x1, y1) != (x2, y2):
+                segs_local.append((x1, y1, x2, y2))
+        elif etype == "LWPOLYLINE" and len(lw_pts) >= 2:
+            closed = bool(_int(fields.get(70)) & 1)
+            pairs = list(zip(lw_pts, lw_pts[1:] + (lw_pts[:1] if closed else []), strict=False))
+            for (x1, y1), (x2, y2) in pairs:
+                if (x1, y1) != (x2, y2):
+                    segs_local.append((x1, y1, x2, y2))
+
+        if not segs_local:
+            continue
+        if is_dim_layer:
+            dim_segs.setdefault(container, []).extend(segs_local)
+        elif not _solid(fields, layers):
+            dashed_segs.setdefault(container, []).extend(segs_local)
+
+    return dim_segs, dashed_segs
+
+
+def detect_v3_note_blocks(
+    records: Sequence[Any],
+    units: Sequence[Any],
+    candidates: Sequence[Any],
+    plain_text_fn: Callable[[str], str],
+) -> V3NoteBlockContext:
+    """译前阶段识别单行 ``TEXT`` 设计说明块与续行，合并自然断行供模型整句翻译。"""
+    from core.cad_notes_layout import cluster_note_blocks, note_items_from_text_entities
+
+    solid_segments, curve_segments = _geometry(records)
+    entities = _collect_entities(records, plain_text_fn)
+    if not entities:
+        return V3NoteBlockContext(solid_segments=solid_segments, curve_segments=curve_segments)
+
+    table_blocks = _table_block_names(records)
+    entity_no_to_head_id = {ent.entity_no: id(records[ent.start]) for ent in entities}
+    entity_no_by_head_id = {id(records[ent.start]): ent.entity_no for ent in entities}
+
+    # 仅允许非锁定层/块（出现在 units 中）且非表格图块内的 TEXT 进入设计说明聚类。
+    unlocked_head_ids: set[int] = set()
+    for unit in units:
+        if not unit.record_indices:
+            continue
+        idx = unit.record_indices[0]
+        while idx > 0 and records[idx].code != 0:
+            idx -= 1
+        unlocked_head_ids.add(id(records[idx]))
+
+    candidate_head_ids: set[int] = set()
+    candidate_text_by_head_id: dict[int, str] = {}
+    for unit in candidates:
+        if not unit.record_indices:
+            continue
+        idx = unit.record_indices[0]
+        while idx > 0 and records[idx].code != 0:
+            idx -= 1
+        hid = id(records[idx])
+        candidate_head_ids.add(hid)
+        candidate_text_by_head_id[hid] = unit.plain_text
+
+    # 按容器过滤可参与聚类的 TEXT 实体，并补充实体真实图层与样式。
+    note_items_by_container: dict[tuple[str, str], list[Any]] = {}
+    layer_by_eno: dict[int, str] = {}
+    style_by_eno: dict[int, str] = {}
+    for ent in entities:
+        if ent.entity_type != "TEXT":
+            continue
+        if ent.container[0] == "BLOCK" and ent.container[1] in table_blocks:
+            continue
+        hid = id(records[ent.start])
+        if unlocked_head_ids and hid not in unlocked_head_ids:
+            continue
+        layer = "0"
+        style = "STANDARD"
+        for rec in records[ent.start + 1:ent.end]:
+            if rec.code == 101 or rec.code >= 1000:
+                break
+            if rec.code == 8:
+                layer = rec.value.strip() or "0"
+            elif rec.code == 7:
+                style = rec.value.strip() or "STANDARD"
+        layer_by_eno[ent.entity_no] = layer
+        style_by_eno[ent.entity_no] = style
+        note_items_by_container.setdefault(ent.container, []).append(ent)
+
+    block_refs = _block_insert_counts(records)
+    detected_blocks: list[Any] = []
+    for container, ents in note_items_by_container.items():
+        if len(ents) < 4:
+            continue
+        raw_items = note_items_from_text_entities(ents)
+        # 回填真实图层与样式，便于写回阶段生成 <原图层>_TRANS 伴生图层。
+        from dataclasses import replace as _dc_replace
+
+        enriched = [
+            _dc_replace(
+                item,
+                layer=layer_by_eno.get(item.entity_id, item.layer),
+                style=style_by_eno.get(item.entity_id, item.style),
+            )
+            for item in raw_items
+        ]
+        blocks = cluster_note_blocks(
+            enriched,
+            segments=solid_segments.get(container, ()),
+            block_ref_counts=block_refs,
+        )
+        for blk in blocks:
+            # 确认块内至少有 2 条可译候选实体，避免把已全为目标语言的说明块强行拆排。
+            translatable_hits = sum(
+                1
+                for eid in blk.entity_ids
+                if entity_no_to_head_id.get(eid) in candidate_head_ids
+            )
+            if translatable_hits >= 2:
+                detected_blocks.append(blk)
+
+    extra_texts: list[str] = []
+    seen_extra: set[str] = set()
+    merged_fragment_enos: set[int] = set()
+    for blk in detected_blocks:
+        if blk.title_text and blk.title_text not in seen_extra:
+            extra_texts.append(blk.title_text)
+            seen_extra.add(blk.title_text)
+        for clause in blk.clauses:
+            src_key = clause.kv_key if clause.is_kv_dotted and clause.kv_key else clause.source_text
+            if src_key and src_key not in seen_extra:
+                extra_texts.append(src_key)
+                seen_extra.add(src_key)
+            if len(clause.entity_ids) > 1:
+                merged_fragment_enos.update(clause.entity_ids)
+
+    # 只出现在续行合并条款内部、且未在图上其他处独立出现的碎片行，可免去碎片化单独送翻。
+    outside_texts: set[str] = set()
+    for hid, txt in candidate_text_by_head_id.items():
+        eno = entity_no_by_head_id.get(hid)
+        if eno not in merged_fragment_enos:
+            outside_texts.add(txt)
+    merged_fragments: set[str] = set()
+    for eno in merged_fragment_enos:
+        hid = entity_no_to_head_id.get(eno)
+        if hid is not None and hid in candidate_text_by_head_id:
+            txt = candidate_text_by_head_id[hid]
+            if txt not in outside_texts and txt not in seen_extra:
+                merged_fragments.add(txt)
+
+    return V3NoteBlockContext(
+        blocks=detected_blocks,
+        entity_no_to_head_id=entity_no_to_head_id,
+        extra_texts=extra_texts,
+        merged_fragment_texts=merged_fragments,
+        solid_segments=solid_segments,
+        curve_segments=curve_segments,
+    )
+
+
+def _detect_sheet_frame(
+    block_bbox: tuple[float, float, float, float],
+    segments: Sequence[Segment2D],
+    all_boxes: Sequence[tuple[float, float, float, float]],
+    height: float,
+) -> tuple[tuple[float, float, float, float] | None, tuple[float, float, float, float] | None]:
+    """定位包裹说明块的图框内框与外框；无显式图框时返回合理的虚拟绘图区域。"""
+    bl, br, bb, bt = block_bbox
+    horizontals: list[tuple[float, float, float]] = []
+    verticals: list[tuple[float, float, float]] = []
+    for x1, y1, x2, y2 in segments:
+        length = math.hypot(x2 - x1, y2 - y1)
+        if length <= 1e-6:
+            continue
+        if abs(y1 - y2) <= 1e-4 * length:
+            horizontals.append(((y1 + y2) * 0.5, min(x1, x2), max(x1, x2)))
+        elif abs(x1 - x2) <= 1e-4 * length:
+            verticals.append(((x1 + x2) * 0.5, min(y1, y2), max(y1, y2)))
+
+    left_candidates = [x for x, y0, y1 in verticals if x <= bl + 1e-3 and y0 <= bb + 1e-3 and y1 >= bt - 1e-3]
+    right_candidates = [x for x, y0, y1 in verticals if x >= br - 1e-3 and y0 <= bb + 1e-3 and y1 >= bt - 1e-3]
+    bottom_candidates = [y for y, x0, x1 in horizontals if y <= bb + 1e-3 and x0 <= bl + 1e-3 and x1 >= br - 1e-3]
+    top_candidates = [y for y, x0, x1 in horizontals if y >= bt - 1e-3 and x0 <= bl + 1e-3 and x1 >= br - 1e-3]
+
+    if left_candidates and right_candidates and bottom_candidates and top_candidates:
+        outer = (min(left_candidates), max(right_candidates), min(bottom_candidates), max(top_candidates))
+        # 若最外框内侧存在明显稍小的内图框（常见双线图框），以最外框为 outer、次外框（或最外框）为 inner。
+        inner = outer
+        if outer[1] > outer[0] + 1e-3 and outer[3] > outer[2] + 1e-3:
+            return inner, outer
+
+    # 无显式图框线时，基于本空间全部实体范围构造宽松虚拟内区，确保图内双栏/穿插试排正常收敛。
+    if all_boxes:
+        ul = min(b[0] for b in all_boxes)
+        ur = max(b[1] for b in all_boxes)
+        ub = min(b[2] for b in all_boxes)
+        ut = max(b[3] for b in all_boxes)
+    else:
+        ul, ur, ub, ut = bl, br, bb, bt
+    bw = max(br - bl, 10.0 * height)
+    bh = max(bt - bb, 6.0 * height)
+    virtual_inner = (
+        min(ul, bl - 2.0 * height),
+        max(ur, br + max(bw * 1.6, 30.0 * height)),
+        min(ub, bb - max(bh * 0.6, 10.0 * height)),
+        max(ut, bt + 2.0 * height),
+    )
+    virtual_outer = (ul, ur, ub, ut)
+    return virtual_inner, virtual_outer
+
+
+def _is_border_segment(seg: Segment2D, rect: tuple[float, float, float, float], tol: float = 1e-3) -> bool:
+    sl, sr, sb, st = rect
+    x1, y1, x2, y2 = seg
+    if abs(y1 - y2) <= tol and (abs(y1 - sb) <= tol or abs(y1 - st) <= tol):
+        return True
+    return abs(x1 - x2) <= tol and (abs(x1 - sl) <= tol or abs(x1 - sr) <= tol)
+
+
+def _update_entity_in_place_v3(
+    records: list[Any],
+    start: int,
+    end: int,
+    *,
+    world_x: float,
+    world_y: float,
+    height: float,
+    width_factor: float,
+    halign: int,
+    valign: int,
+    new_text: str | None,
+    style: str | None,
+    can_mark: bool,
+) -> None:
+    """按 B3 封闭格方案原地更新 ``TEXT`` / ``ATTRIB`` 几何与文本，并写入 ``MARK_RESTORE`` 可逆标记。"""
+    head = records[start]
+    etype = head.value.strip().upper()
+    body = list(records[start + 1:end])
+    valign_code = 74 if etype in {"ATTRIB", "ATTDEF"} else 73
+    tracked_codes = (10, 20, 11, 21, 40, 41, 72, valign_code, 7)
+
+    orig_raw_text: str | None = None
+    if new_text is not None:
+        orig_raw_text = next((r.value for r in body if r.code == 1), "")
+
+    restore_payload = (
+        build_restore_payload(body, original_text=orig_raw_text, tracked_codes=tracked_codes)
+        if can_mark
+        else ""
+    )
+
+    # 先清理已有我方标记，准备在末尾重新挂载 MARK_RESTORE。
+    out = [r for r in body]
+    if can_mark:
+        from core.cad_writeback import strip_marker
+
+        out = strip_marker(out)
+
+    updates: dict[int, str] = {
+        10: _format_number(world_x),
+        20: _format_number(world_y),
+        11: _format_number(world_x),
+        21: _format_number(world_y),
+        40: _format_number(max(height, 1e-6)),
+        41: _format_number(round(max(width_factor, 0.1), 4)),
+        72: str(int(halign)),
+        valign_code: str(int(valign)),
+    }
+    if new_text is not None:
+        updates[1] = new_text
+
+    seen: set[int] = set()
+    for idx, rec in enumerate(out):
+        if rec.code == 101 or rec.code >= 1000:
+            break
+        if rec.code in updates and rec.code not in seen:
+            out[idx] = _copy(rec, value=updates[rec.code])
+            seen.add(rec.code)
+
+    # 按 DXF 子类顺序补齐缺失的组码（41/72/11/21 落 AcDbText，73/74 落对应子类末尾）。
+    def _find_anchor(preferred: Sequence[int]) -> int:
+        tail_limit = next((i for i, r in enumerate(out) if r.code == 101 or r.code >= 1000), len(out))
+        for code in preferred:
+            pos = next((i for i in range(tail_limit) if out[i].code == code), None)
+            if pos is not None:
+                return pos
+        return max(0, tail_limit - 1)
+
+    if 41 not in seen and out:
+        pos = _find_anchor((40, 1))
+        out.insert(pos + 1, _make_record(out[pos], 41, updates[41]))
+    if 72 not in seen and out:
+        pos = _find_anchor((7, 50, 41, 40, 1))
+        out.insert(pos + 1, _make_record(out[pos], 72, updates[72]))
+    if 11 not in seen and out:
+        pos = _find_anchor((72, 20, 10))
+        out.insert(pos + 1, _make_record(out[pos], 11, updates[11]))
+        if 21 not in seen:
+            out.insert(pos + 2, _make_record(out[pos], 21, updates[21]))
+            seen.add(21)
+    elif 21 not in seen and out:
+        pos = _find_anchor((11,))
+        out.insert(pos + 1, _make_record(out[pos], 21, updates[21]))
+    if valign_code not in seen and out:
+        if etype in {"ATTRIB", "ATTDEF"}:
+            # 74 落在 AcDbAttribute 子类内（组码 70 / 2 之后）
+            pos = _find_anchor((70, 2, 72))
+        else:
+            # TEXT 的 73 落在实体尾部（XDATA 之前）
+            pos = next((i for i, r in enumerate(out) if r.code == 101 or r.code >= 1000), len(out)) - 1
+            pos = max(0, pos)
+        out.insert(pos + 1, _make_record(out[pos], valign_code, updates[valign_code]))
+
+    if style:
+        out = set_style(out, style)
+    if can_mark:
+        out = append_marker(out, marker_records(head, MARK_RESTORE, restore_payload))
+    records[start + 1:end] = out
+
+
+def _pick_v3_text_style(
+    text: str,
+    orig_style: str,
+    *,
+    style_name: str | None,
+    font: tuple[str, str] | None,
+    cjk_fonts: Collection[tuple[str, str] | None],
+) -> str:
+    if style_name and (font in cjk_fonts or not needs_big_font(text)):
+        return style_name
+    return orig_style or "STANDARD"
+
+
+def _encode_mtext_content(
+    text: str,
+    *,
+    encode_text: Callable[[str, bool], str],
+    run_font: str | None,
+) -> str:
+    encoded = encode_text(text, True)
+    if run_font:
+        return f"{{{run_font}{encoded}}}"
+    return encoded
+
+
+def apply_v3_bilingual_writeback(
+    records: list[Any],
+    *,
+    units: Sequence[Any],
+    candidates: Sequence[Any],
+    written: Mapping[str, str],
+    unchanged: Collection[str],
+    kept_texts: Collection[str],
+    handles: HandleAllocator,
+    options: Any,
+    note_ctx: V3NoteBlockContext,
+    style_name: str | None,
+    font: tuple[str, str] | None,
+    run_font: str | None,
+    can_mark: bool,
+    encode_text: Callable[[str, bool], str],
+    plain_text_fn: Callable[[str], str],
+    translated_plain_fn: Callable[[Any, Mapping[str, str]], str],
+    cjk_fonts: Collection[tuple[str, str] | None],
+    mtext_columns_fn: Callable[[Sequence[Any]], Any],
+) -> V3WritebackStats:
+    """执行 V3 等大双语三级互斥写回（Tier 1 设计说明 → Tier 2 封闭格 B3 → Tier 3 局部标注 C3）。"""
+    from core.cad_notes_layout import (
+        BlockSpaceContext,
+        NotesLayoutConfig,
+        normalize_outside_order,
+        plan_bilingual_note_blocks,
+    )
+
+    stats = V3WritebackStats()
+    dxf_version = _read_dxf_version(records)
+    existing_layers = _existing_layer_names(records)
+    ensured_layers: set[str] = set()
+    style_fonts = _style_fonts(records)
+    table_blocks = _table_block_names(records)
+    dim_segments_map, dashed_segments_map = _collect_non_solid_and_dim_segments(records)
+    solid_segments = note_ctx.solid_segments
+    curve_segments = note_ctx.curve_segments
+
+    def ensure_layer_lazy(source_layer: str, *, mode: str = "mirror") -> str:
+        target = sanitize_companion_layer_name(
+            source_layer,
+            existing_layers=existing_layers,
+            dxf_version=dxf_version,
+            mode=mode,
+        )
+        key = target.upper()
+        if key not in ensured_layers:
+            if ensure_companion_layer(records, handles, target):
+                stats.companion_layers_created.append(target)
+            ensured_layers.add(key)
+        return target
+
+    # 建立实体头部 id → unit 映射，便于按对象认实体（对表格插入/删除行安全）。
+    unit_head_ids: set[int] = set()
+    for unit in units:
+        if not unit.record_indices:
+            continue
+        idx = unit.record_indices[0]
+        while idx > 0 and records[idx].code != 0:
+            idx -= 1
+        unit_head_ids.add(id(records[idx]))
+
+    candidate_by_head: dict[int, Any] = {}
+    changed_candidates: dict[int, tuple[Any, str]] = {}
+    for unit in candidates:
+        if not unit.record_indices:
+            continue
+        idx = unit.record_indices[0]
+        while idx > 0 and records[idx].code != 0:
+            idx -= 1
+        hid = id(records[idx])
+        candidate_by_head[hid] = unit
+        has_change = any(run.text in written for run in unit.runs) or (not unit.runs and unit.plain_text in written)
+        if has_change:
+            changed_candidates[hid] = (unit, translated_plain_fn(unit, written))
+
+    # 预先采集所有文字实体的精确几何（OBB + 容器），供三层共享。
+    all_entities = _collect_entities(records, plain_text_fn)
+    entity_info_by_head: dict[int, tuple[Any, DxfTextGeometry]] = {}
+    obbs_by_container: dict[tuple[str, str], list[tuple[int, DxfTextGeometry]]] = {}
+    for ent in all_entities:
+        hid = id(records[ent.start])
+        geom = resolve_dxf_text_geometry(records[ent.start:ent.end], style_fonts=style_fonts)
+        entity_info_by_head[hid] = (ent, geom)
+        obbs_by_container.setdefault(ent.container, []).append((hid, geom))
+
+    tier12_placed_obbs: dict[tuple[str, str], list[OrientedBox]] = {}
+    tier2_cell_segments: dict[tuple[str, str], list[Segment2D]] = {}
+
+    # ── Tier 1：大段设计说明块（core/cad_notes_layout.py） ────────────────────
+    active_blocks: list[Any] = []
+    block_clause_tr: dict[str, dict[int, str]] = {}
+    block_title_tr: dict[str, str] = {}
+    block_contexts: dict[str, BlockSpaceContext] = {}
+
+    for blk in note_ctx.blocks:
+        clause_map: dict[int, str] = {}
+        for clause in blk.clauses:
+            src_key = clause.kv_key if clause.is_kv_dotted and clause.kv_key else clause.source_text
+            tr_val = written.get(src_key, "")
+            if not tr_val and clause.entity_ids:
+                # 兜底：若测试桩或逐行译文仅按原始单行提供，按续行顺序拼接。
+                line_trs: list[str] = []
+                for eid in clause.entity_ids:
+                    hid = note_ctx.entity_no_to_head_id.get(eid)
+                    if hid is not None and hid in changed_candidates:
+                        line_trs.append(changed_candidates[hid][1])
+                if line_trs:
+                    tr_val = " ".join(line_trs)
+            if tr_val:
+                clause_map[clause.index] = tr_val
+        title_tr = written.get(blk.title_text, "") if blk.title_text else ""
+        if not clause_map and not title_tr:
+            continue
+
+        active_blocks.append(blk)
+        block_clause_tr[blk.block_id] = clause_map
+        if title_tr:
+            block_title_tr[blk.block_id] = title_tr
+
+        blk_head_ids = {
+            note_ctx.entity_no_to_head_id[eid]
+            for eid in blk.entity_ids
+            if eid in note_ctx.entity_no_to_head_id
+        }
+        container = blk.container
+        c_obbs = obbs_by_container.get(container, [])
+        all_boxes = [
+            (g.obb.aabb()[0], g.obb.aabb()[2], g.obb.aabb()[1], g.obb.aabb()[3])
+            for _hid, g in c_obbs
+        ]
+        obs_boxes = tuple(
+            (g.obb.aabb()[0], g.obb.aabb()[2], g.obb.aabb()[1], g.obb.aabb()[3])
+            for hid, g in c_obbs
+            if hid not in blk_head_ids
+        )
+        c_segs = solid_segments.get(container, ())
+        sheet_inner, sheet_outer = _detect_sheet_frame(blk.bbox, c_segs, all_boxes, blk.dominant_height)
+        obs_segs = tuple(
+            seg
+            for seg in c_segs
+            if sheet_inner is None or not _is_border_segment(seg, sheet_inner)
+        )
+        block_contexts[blk.block_id] = BlockSpaceContext(
+            sheet_inner_rect=sheet_inner,
+            sheet_outer_rect=sheet_outer,
+            obstacle_boxes=obs_boxes,
+            obstacle_segments=obs_segs,
+            global_occupied_boxes=tuple(all_boxes),
+        )
+
+    if active_blocks:
+        notes_mode = normalize_notes_layout_mode(getattr(options, "notes_layout_mode", "auto"))
+        display_mode_notes = "translation_first" if options.display_mode == "translation_first" else "source_first"
+        notes_cfg = NotesLayoutConfig(
+            mode=notes_mode,  # type: ignore[arg-type]
+            display_mode=display_mode_notes,  # type: ignore[arg-type]
+            outside_order=normalize_outside_order(getattr(options, "outside_order", None)),
+        )
+        notes_result = plan_bilingual_note_blocks(
+            active_blocks,
+            contexts=block_contexts,
+            translations=block_clause_tr,
+            title_translations=block_title_tr,
+            config=notes_cfg,
+        )
+        stats.notes_blocks_placed = notes_result.summary.total_blocks
+        stats.notes_banner_zh = notes_result.summary.banner_message_zh
+
+        block_by_id = {blk.block_id: blk for blk in active_blocks}
+        for plan in notes_result.plans:
+            blk = block_by_id[plan.block_id]
+            blk_head_ids = [
+                note_ctx.entity_no_to_head_id[eid]
+                for eid in blk.entity_ids
+                if eid in note_ctx.entity_no_to_head_id
+            ]
+            stats.handled_head_ids.update(blk_head_ids)
+            trans_layer = ensure_layer_lazy(blk.layer)
+            head_ranges = _entity_head_to_range(records)
+            first_span = next((head_ranges[hid] for hid in blk_head_ids if hid in head_ranges), None)
+            if first_span is None:
+                continue
+            template_rec = records[first_span[0]]
+            owner_handle, paperspace = _entity_owner_and_space(records[first_span[0] + 1:first_span[1]])
+
+            items_to_emit = list(plan.placed_items)
+            if plan.index_tag is not None:
+                items_to_emit.append(plan.index_tag)
+
+            if plan.placement == "in_frame" and items_to_emit:
+                # 备份被替换的原 TEXT 实体（按当前位置逆序取出，恢复时 100% 原样还回）。
+                spans_to_remove = sorted(
+                    ((head_ranges[hid], hid) for hid in dict.fromkeys(blk_head_ids) if hid in head_ranges),
+                    key=lambda item: item[0][0],
+                )
+                original_entities = [list(records[s:e]) for (s, e), _hid in spans_to_remove]
+                insert_pos = spans_to_remove[0][0][0]
+                for (s, e), hid in reversed(spans_to_remove):
+                    if hid in unit_head_ids:
+                        stats.replaced_source_units += 1
+                    del records[s:e]
+
+                # 将被替换的原 TEXT 均匀分摊到新生成的 MTEXT 载荷中（每条 ≤ 2 个原实体，远低于 16KB 限制）。
+                buckets: list[list[list[Any]]] = [[] for _ in items_to_emit]
+                for idx_orig, orig_ent in enumerate(original_entities):
+                    buckets[idx_orig % len(buckets)].append(orig_ent)
+
+                emitted_records: list[Any] = []
+                for idx_item, item in enumerate(items_to_emit):
+                    is_source_item = item.role in {"title_src", "clause_src"}
+                    item_layer = blk.layer if is_source_item else trans_layer
+                    item_text = "\n".join(item.lines) if item.lines else item.text
+                    encoded = _encode_mtext_content(
+                        item_text,
+                        encode_text=encode_text,
+                        run_font=None if is_source_item else run_font,
+                    )
+                    item_style = (
+                        blk.style
+                        if is_source_item
+                        else _pick_v3_text_style(
+                            item_text, blk.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
+                        )
+                    )
+                    backup_ents = buckets[idx_item]
+                    if can_mark and backup_ents:
+                        xdata_kind: str | None = MARK_REPLACED
+                        xdata_payload = build_replaced_payload(backup_ents)
+                    elif can_mark:
+                        xdata_kind = MARK_ADDED
+                        xdata_payload = ""
+                    else:
+                        xdata_kind = None
+                        xdata_payload = ""
+                    emitted_records.extend(
+                        build_bilingual_mtext_records(
+                            encoded,
+                            x=item.x,
+                            y=item.y,
+                            height=item.height,
+                            layer=item_layer,
+                            handle=handles.next(),
+                            owner_handle=owner_handle,
+                            style=item_style,
+                            rotation_deg=item.rotation,
+                            attachment_point=1,
+                            ref_width=0.0,
+                            width_factor=item.width_factor,
+                            paperspace=paperspace,
+                            xdata_kind=xdata_kind,
+                            xdata_payload=xdata_payload,
+                            template=template_rec,
+                        )
+                    )
+                    stats.bilingual_added += 1
+                    bx0, bx1, by0, by1 = item.bbox
+                    tier12_placed_obbs.setdefault(blk.container, []).append(
+                        OrientedBox((bx0 + bx1) * 0.5, (by0 + by1) * 0.5, max(0.0, bx1 - bx0), max(0.0, by1 - by0), item.rotation)
+                    )
+                records[insert_pos:insert_pos] = emitted_records
+            else:
+                # 图框外副栏（sidecar）：图框内原文 100% 不动，外侧副栏与轻量编号标记均挂 MARK_ADDED。
+                last_span = max(
+                    (head_ranges[hid] for hid in blk_head_ids if hid in head_ranges),
+                    key=lambda span: span[1],
+                )
+                insert_pos = last_span[1]
+                emitted_records = []
+                for item in items_to_emit:
+                    is_source_item = item.role in {"title_src", "clause_src"}
+                    item_layer = trans_layer
+                    item_text = "\n".join(item.lines) if item.lines else item.text
+                    encoded = _encode_mtext_content(
+                        item_text,
+                        encode_text=encode_text,
+                        run_font=None if is_source_item else run_font,
+                    )
+                    item_style = (
+                        blk.style
+                        if is_source_item
+                        else _pick_v3_text_style(
+                            item_text, blk.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
+                        )
+                    )
+                    emitted_records.extend(
+                        build_bilingual_mtext_records(
+                            encoded,
+                            x=item.x,
+                            y=item.y,
+                            height=item.height,
+                            layer=item_layer,
+                            handle=handles.next(),
+                            owner_handle=owner_handle,
+                            style=item_style,
+                            rotation_deg=item.rotation,
+                            attachment_point=1,
+                            ref_width=0.0,
+                            width_factor=item.width_factor,
+                            paperspace=paperspace,
+                            xdata_kind=MARK_ADDED if can_mark else None,
+                            template=template_rec,
+                        )
+                    )
+                    stats.bilingual_added += 1
+                    bx0, bx1, by0, by1 = item.bbox
+                    tier12_placed_obbs.setdefault(blk.container, []).append(
+                        OrientedBox((bx0 + bx1) * 0.5, (by0 + by1) * 0.5, max(0.0, bx1 - bx0), max(0.0, by1 - by0), item.rotation)
+                    )
+                records[insert_pos:insert_pos] = emitted_records
+
+    # ── Tier 2：封闭单元格 B3 混合自适应（图签 / 材料表 / 配筋表，绝不改格线） ──
+    cell_indices: dict[tuple[tuple[str, str], int], ClosedCellGridIndex] = {}
+    container_extents: dict[tuple[str, str], float] = {}
+    for container, segs in solid_segments.items():
+        if segs:
+            xs = [x for s in segs for x in (s[0], s[2])]
+            ys = [y for s in segs for y in (s[1], s[3])]
+            container_extents[container] = max(0.0, (max(xs) - min(xs)) * (max(ys) - min(ys)))
+
+    def get_cell_index(container: tuple[str, str], rot_deg: float) -> ClosedCellGridIndex | None:
+        segs = solid_segments.get(container)
+        if not segs:
+            return None
+        rot_key = round(rot_deg % 360.0) % 360
+        key = (container, rot_key)
+        if key not in cell_indices:
+            cell_indices[key] = ClosedCellGridIndex(segs, float(rot_key))
+        return cell_indices[key]
+
+    def is_single_occupant_closed_cell(
+        cell: ClosedCellBounds,
+        container: tuple[str, str],
+        own_hid: int,
+        geom: DxfTextGeometry,
+    ) -> bool:
+        h = max(geom.height, 1e-6)
+        if cell.height > 9.0 * h or cell.width > 120.0 * h:
+            return False
+        ext_area = container_extents.get(container, 0.0)
+        if ext_area > 0.0 and (cell.width * cell.height) > 0.50 * ext_area:
+            return False
+        # 单占用判定：格内若有其他文字中心，不强行重锚定至格心防重叠。
+        tol = 0.05 * h
+        for other_hid, other_geom in obbs_by_container.get(container, ()):
+            if other_hid == own_hid:
+                continue
+            olx, oly = _to_local(other_geom.obb.cx, other_geom.obb.cy, cell.rotation_deg)
+            if (cell.x_min + tol) < olx < (cell.x_max - tol) and (cell.y_min + tol) < oly < (cell.y_max - tol):
+                return False
+        return True
+
+    # 按当前 records 逆序处理 Tier 2，避免增删实体影响前置下标。
+    head_ranges = _entity_head_to_range(records)
+    tier2_candidates: list[tuple[int, int, Any, str, Any, DxfTextGeometry]] = []
+    for hid, (unit, tr_plain) in changed_candidates.items():
+        if hid in stats.handled_head_ids or hid not in head_ranges or hid not in entity_info_by_head:
+            continue
+        if unit.entity_type not in {"TEXT", "ATTRIB"}:
+            continue
+        ent, geom = entity_info_by_head[hid]
+        if ent.container[0] == "BLOCK" and ent.container[1] in table_blocks:
+            continue
+        if geom.height <= 1e-6:
+            continue
+        tier2_candidates.append((head_ranges[hid][0], hid, unit, tr_plain, ent, geom))
+
+    tier2_candidates.sort(key=lambda item: item[0], reverse=True)
+    for _orig_start, hid, unit, tr_plain, ent, geom in tier2_candidates:
+        cidx = get_cell_index(ent.container, geom.rotation_deg)
+        if cidx is None:
+            continue
+        cell = cidx.find_cell(geom)
+        if cell is None or not is_single_occupant_closed_cell(cell, ent.container, hid, geom):
+            continue
+
+        plan = plan_closed_cell_bilingual(
+            unit.plain_text,
+            tr_plain,
+            cell,
+            geom.height,
+            orig_width_factor=geom.width_factor,
+            entity_type=geom.entity_type,
+            font_class_src=geom.font_class,
+            display_mode=options.display_mode,
+        )
+        stats.handled_head_ids.add(hid)
+        stats.closed_cells_placed += 1
+
+        # 将本封闭格 4 条边界登记为 Tier 3 的硬障碍表格线。
+        c00 = _from_local(cell.x_min, cell.y_min, cell.rotation_deg)
+        c10 = _from_local(cell.x_max, cell.y_min, cell.rotation_deg)
+        c11 = _from_local(cell.x_max, cell.y_max, cell.rotation_deg)
+        c01 = _from_local(cell.x_min, cell.y_max, cell.rotation_deg)
+        tier2_cell_segments.setdefault(ent.container, []).extend([
+            (c00[0], c00[1], c10[0], c10[1]),
+            (c10[0], c10[1], c11[0], c11[1]),
+            (c11[0], c11[1], c01[0], c01[1]),
+            (c01[0], c01[1], c00[0], c00[1]),
+        ])
+
+        trans_layer = ensure_layer_lazy(geom.layer)
+        cur_ranges = _entity_head_to_range(records)
+        if hid not in cur_ranges:
+            continue
+        start, end = cur_ranges[hid]
+        template_rec = records[start]
+        owner_handle, paperspace = _entity_owner_and_space(records[start + 1:end])
+
+        add_records: list[Any] = []
+        for slot in plan.slots:
+            tier12_placed_obbs.setdefault(ent.container, []).append(slot.obb)
+            if slot.entity_action in {"update_text", "update_attrib"}:
+                if slot.role == "combined":
+                    combined_enc = encode_text(slot.text, False)
+                    slot_style = _pick_v3_text_style(
+                        slot.text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
+                    )
+                else:
+                    combined_enc = None
+                    slot_style = None
+                _update_entity_in_place_v3(
+                    records,
+                    start,
+                    end,
+                    world_x=slot.world_x,
+                    world_y=slot.world_y,
+                    height=slot.height,
+                    width_factor=slot.width_factor,
+                    halign=slot.halign,
+                    valign=slot.valign,
+                    new_text=combined_enc,
+                    style=slot_style,
+                    can_mark=can_mark,
+                )
+                # 原地修改可能改变了实体长度，刷新 end 以便伴生实体插在正确位置。
+                refreshed = _entity_head_to_range(records).get(hid)
+                if refreshed is not None:
+                    start, end = refreshed
+            else:
+                encoded = _encode_mtext_content(slot.text, encode_text=encode_text, run_font=run_font)
+                slot_style = _pick_v3_text_style(
+                    slot.text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
+                )
+                add_records.extend(
+                    build_bilingual_mtext_records(
+                        encoded,
+                        x=slot.world_x,
+                        y=slot.world_y,
+                        height=slot.height,
+                        layer=trans_layer,
+                        handle=handles.next(),
+                        owner_handle=owner_handle,
+                        style=slot_style,
+                        rotation_deg=cell.rotation_deg,
+                        attachment_point=5,
+                        ref_width=0.0,
+                        width_factor=slot.width_factor,
+                        paperspace=paperspace,
+                        xdata_kind=MARK_ADDED if can_mark else None,
+                        template=template_rec,
+                    )
+                )
+                stats.bilingual_added += 1
+
+        if add_records:
+            insert_pos = _entity_insert_after(records, start, end)
+            records[insert_pos:insert_pos] = add_records
+
+        if plan.micro_cell_warning:
+            stats.layout_unresolved.append({
+                "source": unit.plain_text,
+                "translation": tr_plain,
+                "reason": plan.micro_cell_warning,
+            })
+
+    # ── Tier 3：散落局部标注 C3 零多余引线 + 阵列锁向 + 90=3 原生断线遮罩 ────
+    head_ranges = _entity_head_to_range(records)
+    callouts_by_container: dict[tuple[str, str], list[tuple[int, Any, str, DxfTextGeometry]]] = {}
+    for hid, (unit, tr_plain) in changed_candidates.items():
+        if hid in stats.handled_head_ids or hid not in head_ranges or hid not in entity_info_by_head:
+            continue
+        if unit.entity_type not in {"TEXT", "MTEXT", "ATTRIB"}:
+            continue
+        start, end = head_ranges[hid]
+        if unit.entity_type == "MTEXT" and mtext_columns_fn(records[start + 1:end]) is not None:
+            continue
+        ent, geom = entity_info_by_head[hid]
+        if ent.container[0] == "BLOCK" and ent.container[1] in table_blocks:
+            continue
+        if geom.height <= 1e-6:
+            continue
+        callouts_by_container.setdefault(ent.container, []).append((hid, unit, tr_plain, geom))
+
+    for container, container_items in callouts_by_container.items():
+        callout_head_set = {hid for hid, _, _, _ in container_items}
+        c_items: list[CalloutItem] = []
+        meta_by_id: dict[str, tuple[int, Any, DxfTextGeometry]] = {}
+        for idx_c, (hid, unit, tr_plain, geom) in enumerate(container_items):
+            cid = f"{container[0]}:{container[1]}:{idx_c}"
+            c_items.append(
+                CalloutItem(
+                    callout_id=cid,
+                    source_text=unit.plain_text,
+                    translated_text=tr_plain,
+                    source_obb=geom.obb,
+                    source_layer=geom.layer,
+                )
+            )
+            meta_by_id[cid] = (hid, unit, geom)
+
+        text_obs: list[OrientedBox] = list(tier12_placed_obbs.get(container, ()))
+        exempt_obs: list[OrientedBox] = []
+        for other_hid, other_geom in obbs_by_container.get(container, ()):
+            if other_hid in callout_head_set or other_hid in stats.handled_head_ids:
+                continue
+            if other_hid not in candidate_by_head:
+                exempt_obs.append(other_geom.obb)
+            else:
+                text_obs.append(other_geom.obb)
+
+        c_table_segs = tier2_cell_segments.get(container, [])
+        c_dim_segs = dim_segments_map.get(container, [])
+        c_bg_segs = [
+            *solid_segments.get(container, ()),
+            *curve_segments.get(container, ()),
+            *dashed_segments_map.get(container, ()),
+        ]
+        obstacles = CalloutObstacles(
+            text_obstacles=text_obs,
+            exempt_text_obstacles=exempt_obs,
+            dimension_segments=c_dim_segs,
+            table_segments=c_table_segs,
+            background_segments=c_bg_segs,
+        )
+        placements = plan_local_callout_bilingual(
+            c_items,
+            obstacles,
+            existing_layers=existing_layers,
+            dxf_version=dxf_version,
+            layer_mode="mirror",
+        )
+
+        # 按当前记录顺序逆序插入，确保同一容器内多次插入互不串位。
+        cur_ranges = _entity_head_to_range(records)
+        scheduled: list[tuple[int, CalloutPlacement, int, DxfTextGeometry]] = []
+        for placed in placements:
+            hid, _unit, geom = meta_by_id[placed.callout_id]
+            if hid not in cur_ranges:
+                continue
+            start, end = cur_ranges[hid]
+            insert_pos = _entity_insert_after(records, start, end)
+            scheduled.append((insert_pos, placed, hid, geom))
+
+        scheduled.sort(key=lambda row: row[0], reverse=True)
+        for insert_pos, placed, hid, geom in scheduled:
+            cur_span = _entity_head_to_range(records).get(hid)
+            if cur_span is None:
+                continue
+            s_cur, e_cur = cur_span
+            template_rec = records[s_cur]
+            owner_handle, paperspace = _entity_owner_and_space(records[s_cur + 1:e_cur])
+            target_layer = placed.target_layer or ensure_layer_lazy(geom.layer)
+            key = target_layer.upper()
+            if key not in ensured_layers:
+                if ensure_companion_layer(records, handles, target_layer):
+                    stats.companion_layers_created.append(target_layer)
+                ensured_layers.add(key)
+
+            encoded = _encode_mtext_content(placed.translated_text, encode_text=encode_text, run_font=run_font)
+            mtext_style = _pick_v3_text_style(
+                placed.translated_text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
+            )
+            emitted = build_bilingual_mtext_records(
+                encoded,
+                x=placed.obb.cx,
+                y=placed.obb.cy,
+                height=placed.height,
+                layer=target_layer,
+                handle=handles.next(),
+                owner_handle=owner_handle,
+                style=mtext_style,
+                rotation_deg=placed.obb.rotation_deg,
+                attachment_point=5,
+                ref_width=0.0,
+                width_factor=placed.width_factor,
+                use_background_mask=placed.use_background_mask,
+                mask_flags=placed.mask_flags or MTEXT_BG_MASK_DRAWING_COLOR,
+                mask_border_offset=placed.mask_border_offset or MTEXT_BG_MASK_BORDER_OFFSET,
+                paperspace=paperspace,
+                xdata_kind=MARK_ADDED if can_mark else None,
+                template=template_rec,
+            )
+            stats.bilingual_added += 1
+            stats.callouts_placed += 1
+            if placed.has_leader and len(placed.leader_points) >= 2:
+                emitted.extend(
+                    build_bilingual_leader_records(
+                        placed.leader_points,
+                        layer=target_layer,
+                        handle=handles.next(),
+                        owner_handle=owner_handle,
+                        paperspace=paperspace,
+                        xdata_kind=MARK_ADDED if can_mark else None,
+                        template=template_rec,
+                    )
+                )
+                stats.callouts_leaders += 1
+
+            # 重新计算真实插入点（前一次 ensure_companion_layer 可能在 TABLES 段插入了新图层记录）。
+            actual_span = _entity_head_to_range(records).get(hid)
+            if actual_span is not None:
+                actual_pos = _entity_insert_after(records, actual_span[0], actual_span[1])
+                records[actual_pos:actual_pos] = emitted
+                stats.handled_head_ids.add(hid)
+
+    return stats

@@ -59,6 +59,13 @@ from core.cad_layout import (
     text_heights,
     unify_column_heights,
 )
+from core.cad_bilingual_v3 import (
+    V3NoteBlockContext,
+    apply_v3_bilingual_writeback,
+    detect_v3_note_blocks,
+    ensure_appid_registered,
+    normalize_notes_layout_mode,
+)
 from core.cad_writeback import (
     MARK_ADDED,
     MARK_COMBINED,
@@ -840,6 +847,11 @@ class CadPipelineOptions:
     outside_order: tuple[str, ...] = OUTSIDE_SIDES
     # 双语时只缩译文仍放不下（或译文要小于原文 6 成）：这一列原文也按 90/80/70/60% 缩（见 core.cad_source_shrink）。
     shrink_source: bool = True
+    # 双语对照模式下设计说明块的排版方式：auto / dual_column / interleaved / sidecar。
+    notes_layout_mode: str = "auto"
+    # 是否启用 V3 等大双语排版引擎（设计说明四模式 + 封闭格 B3 + 局部标注 C3 + 伴生图层）。
+    # 底层默认 False 保持既有底层单元测试向后兼容；所有应用/API/任务运行入口默认传 True。
+    bilingual_v3: bool = False
 
 
 _DXF_READ_CHUNK = 4 * 1024 * 1024
@@ -2746,6 +2758,7 @@ class CadTranslationPipeline:
             if restored:
                 self._emit("scan", 0, 1, f"图纸中有 {restored} 处此前写入的双语译文，已先恢复为原文，再重新翻译")
             bilingual = options.display_mode in _BILINGUAL_MODES
+            use_bilingual_v3 = bilingual and bool(options.bilingual_v3)
             handles = HandleAllocator(records)
             # 写译文前每段单行文字的样子：写完以后改过的对齐文字要重算起点（见 sync_start_points）。
             signatures_before = text_signatures(records)
@@ -2756,7 +2769,10 @@ class CadTranslationPipeline:
             run_font = inline_font(options.target_lang)
             # 表记录要在取文字之前加：之后再插记录，取出的文字位置就全错开了。
             style_name = TRANSLATION_STYLE if font and ensure_translation_style(records, handles, font) else None
-            can_mark = ensure_app_id(records, handles) if bilingual else False
+            if use_bilingual_v3:
+                can_mark = ensure_appid_registered(records, handles)
+            else:
+                can_mark = ensure_app_id(records, handles) if bilingual else False
             stats = CadTranslationStats(scanned_entities=sum(1 for r in records if r.code == 0))
             self._emit("scan", 1, 1, "已读取图纸")
             lock_report = CadLockReport()
@@ -2804,6 +2820,18 @@ class CadTranslationPipeline:
             ))
             if not texts:
                 texts = list(dict.fromkeys(unit.plain_text for unit in candidates))
+            # V3 译前单行 TEXT 设计说明聚类与续行合并：合并完整条款进翻译列表，免去半截断行碎片化误翻。
+            v3_note_ctx = (
+                detect_v3_note_blocks(records, units, candidates, _plain_text)
+                if use_bilingual_v3
+                else V3NoteBlockContext()
+            )
+            if use_bilingual_v3 and v3_note_ctx.extra_texts:
+                filtered_texts = [t for t in texts if t not in v3_note_ctx.merged_fragment_texts]
+                for merged_text in v3_note_ctx.extra_texts:
+                    if _has_translatable_content(merged_text) and merged_text not in filtered_texts:
+                        filtered_texts.append(merged_text)
+                texts = filtered_texts
             # 拿不准语种的整条文字里，各段格式文字自己也拿不准的，翻译时让模型确认语种。
             uncertain_texts = {
                 text
@@ -2847,6 +2875,53 @@ class CadTranslationPipeline:
                 records, candidates, written, display_mode=options.display_mode, escape=escape_unicode,
                 run_font=run_font,
             )
+            # V3 双语三级路由（Tier 1 设计说明 → Tier 2 封闭格 B3 → Tier 3 局部标注 C3）：
+            # 先按对象身份缓存原候选实体的 0 记录，避免 V3 插入伴生图层或伴生实体后影响余下实体的下标。
+            candidate_heads: dict[str, tuple[DxfRecord, int]] = {}
+            if use_bilingual_v3:
+                for unit in candidates:
+                    orig_start = _entity_start(records, unit.record_indices[0])
+                    candidate_heads[unit.unit_id] = (records[orig_start], orig_start)
+            v3_stats = (
+                apply_v3_bilingual_writeback(
+                    records,
+                    units=units,
+                    candidates=candidates,
+                    written=written,
+                    unchanged=unchanged,
+                    kept_texts=kept_texts,
+                    handles=handles,
+                    options=options,
+                    note_ctx=v3_note_ctx,
+                    style_name=style_name,
+                    font=font,
+                    run_font=run_font,
+                    can_mark=can_mark,
+                    encode_text=lambda text, multiline: _encode_dxf_text(text, multiline=multiline, escape=escape_unicode),
+                    plain_text_fn=_plain_text,
+                    translated_plain_fn=_translated_plain,
+                    cjk_fonts=_CJK_TRANSLATION_FONTS,
+                    mtext_columns_fn=mtext_columns,
+                )
+                if use_bilingual_v3
+                else None
+            )
+            v3_handled_heads = v3_stats.handled_head_ids if v3_stats is not None else set()
+            v3_replaced_source_units = v3_stats.replaced_source_units if v3_stats is not None else 0
+            if v3_stats is not None:
+                stats.bilingual_added += v3_stats.bilingual_added
+                if v3_stats.notes_blocks_placed and v3_stats.notes_banner_zh:
+                    self._emit(
+                        "write",
+                        0,
+                        1,
+                        f"设计说明排版（{normalize_notes_layout_mode(options.notes_layout_mode)}）：{v3_stats.notes_banner_zh}",
+                    )
+            head_positions = (
+                {id(rec): idx for idx, rec in enumerate(records) if rec.code == 0}
+                if use_bilingual_v3
+                else {}
+            )
             fit_sources: dict[int, str] = {}
             # 改过的多行文字 → 原文：表格格子里的放不下时整段缩小（见 fit_table_cells）。
             cell_sources: dict[int, str] = {}
@@ -2864,13 +2939,29 @@ class CadTranslationPipeline:
                 if not unit.runs and unit.plain_text in written:
                     changed_unit = fully = True
                 pending = [run.text for run in unit.runs if _has_translatable_content(run.text)] or [unit.plain_text]
+                if use_bilingual_v3:
+                    orig_head, orig_start = candidate_heads[unit.unit_id]
+                    if id(orig_head) in v3_handled_heads:
+                        if all(text in kept_texts or text in unchanged for text in pending):
+                            stats.kept_units += 1
+                        else:
+                            stats.changed += 1
+                        continue
+                    cur_start = head_positions.get(id(orig_head))
+                    if cur_start is None:
+                        continue
+                    delta = cur_start - orig_start
+                    if delta:
+                        unit = replace(unit, record_indices=tuple(i + delta for i in unit.record_indices))
+                    start = cur_start
+                else:
+                    start = _entity_start(records, unit.record_indices[0])
                 if all(text in kept_texts or text in unchanged for text in pending):
                     stats.kept_units += 1
                 elif changed_unit:
                     stats.changed += 1
                 if not changed_unit:
                     continue
-                start = _entity_start(records, unit.record_indices[0])
                 if (
                     bilingual and below and unit.entity_type == "MTEXT"
                     and mtext_columns(records[start + 1:_entity_end(records, start)]) is not None
@@ -2927,7 +3018,7 @@ class CadTranslationPipeline:
             if tables_synced:
                 self._emit("write", 0, 1, f"{tables_synced} 个表格的单元格已同步为译文，在 AutoCAD 中编辑表格时不会恢复为原文")
             handles.finish()
-            layout_unresolved: list[dict[str, str]] = []
+            layout_unresolved: list[dict[str, str]] = list(v3_stats.layout_unresolved) if v3_stats is not None else []
             layout_wrapped: list[dict[str, str]] = []
             source_scaled: list[dict[str, Any]] = []
             bilingual_omitted: list[dict[str, Any]] = []
@@ -3070,6 +3161,8 @@ class CadTranslationPipeline:
                         f"{len(layout_unresolved)} 处译文已缩到最小字号比例，仍与相邻文字重叠或超出图框，已列入报告，请复核",
                         level="WARN",
                     )
+            elif layout_unresolved:
+                stats.layout_unresolved = len(layout_unresolved)
             sync_start_points(records, signatures_before, _plain_text)
             is_dwg = output.suffix.lower() == ".dwg"
             output_version = resolve_output_version(source, options.output_version) if is_dwg else None
@@ -3142,7 +3235,10 @@ class CadTranslationPipeline:
                         f"写入后读回核对，有 {len(content_lost)} 段文字和写进去的不一致（可能丢字），已列入报告，请复核",
                         level="WARN",
                     )
-                expected_units = len(units) + stats.bilingual_added + stats.layout_wrapped + stats.column_pieces_added
+                expected_units = (
+                    len(units) - v3_replaced_source_units + stats.bilingual_added
+                    + stats.layout_wrapped + stats.column_pieces_added
+                )
                 if options.check_entity_counts and len(output_units) != expected_units:
                     raise CadPipelineError("写入译文后，图纸中的文字数量与原图不一致，为安全起见，未生成译文图纸。")
             else:

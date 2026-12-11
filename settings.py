@@ -914,8 +914,8 @@ class CadOutputSettings(BaseModel):
     # 用户改过的（不是 0.7 / 0.4）照搬过来，免得换成中文后自己的设置失效。加法改动，不升版本号。
     fit_default_scale_zh: float = 1.0
     fit_min_scale_zh: float = 0.4
-    # translation 纯译文；source_first 原文在上、译文在下；translation_first 译文在上。
-    display_mode: str = "translation"
+    # translation 纯译文；source_first 原文在上、译文在下（V3 默认）；translation_first 译文在上。
+    display_mode: str = "source_first"
     # 用户手写的锁定名单，逗号或换行分隔，可用 * 通配；原样保存，下次打开照原样显示。
     locked_blocks: str = ""
     locked_layers: str = ""
@@ -969,7 +969,7 @@ class CadOutputSettings(BaseModel):
         self.fit_default_scale_zh = fit_zh.default_scale
         self.fit_min_scale_zh = fit_zh.min_scale
         if self.display_mode not in {"translation", "source_first", "translation_first"}:
-            self.display_mode = "translation"
+            self.display_mode = "source_first"
         if self.translation_font not in {"compatible", "original"}:
             self.translation_font = "compatible"
         if self.output_version not in {"source", "2018", "2013", "2010", "2007", "2004", "2000"}:

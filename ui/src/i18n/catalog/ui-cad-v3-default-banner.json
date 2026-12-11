@@ -1,0 +1,14 @@
+{
+  "DWG 双语等大排版已升级，是否切换为双语对照？": {
+    "en": "DWG equal-size bilingual layout is upgraded. Switch to bilingual mode?",
+    "fr": "La mise en page bilingue DWG à taille égale a été améliorée. Passer en mode bilingue\u00a0?"
+  },
+  "一键切换": {
+    "en": "Switch now",
+    "fr": "Activer"
+  },
+  "默认输出双语对照（设计说明自动择优排版）。可在右侧「输出」中切换「仅译文」、调整原文或译文在上，或指定设计说明版式。": {
+    "en": "Outputs bilingual drawings by default with automatic notes layout. In the Output panel on the right, you can switch to translation only, change top/bottom order, or choose a notes layout.",
+    "fr": "Produit par défaut des plans bilingues avec mise en page automatique des notes. Dans «\u00a0Sortie\u00a0» à droite, vous pouvez passer en traduction seule, régler l'ordre haut/bas ou choisir la mise en page des notes."
+  }
+}

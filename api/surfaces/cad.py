@@ -142,7 +142,7 @@ class CadSurface(Surface):
             "cad_fit_min_scale": min_scale if min_scale > 0 else fallback.min_scale,
             "cad_display_mode": cad.display_mode
             if cad.display_mode in {"translation", "source_first", "translation_first"}
-            else "translation",
+            else "source_first",
             "cad_translation_font": cad.translation_font
             if cad.translation_font in {"compatible", "original"}
             else "compatible",
@@ -528,6 +528,8 @@ class CadSurface(Surface):
                 copy_related_files=options.cad_copy_related_files,
                 check_entity_counts=options.cad_check_entity_counts,
                 scan_residual=options.cad_scan_residual,
+                notes_layout_mode=settings.cad_output.notes_layout_mode,
+                bilingual_v3=True,
                 **cad_layout_options(options, settings.target_lang),
             ),
             # 扫描页逐张统计时转换好的 DWG 存在这里，任务直接复用，不再转一遍。

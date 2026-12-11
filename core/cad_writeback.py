@@ -35,6 +35,8 @@ MARK_ADDED = "added"          # 双语时新增的译文文字：再翻一次时
 MARK_COMBINED = "combined"    # 原文和译文写在同一段里：后面跟着原文，再翻一次时恢复
 MARK_TABLE = "table"          # 表格单元格改成了双语：后面跟着 {双语值: 原值} 的 JSON
 MARK_SCALED = "scaled"        # 双语放不下时缩小过的原文：后面跟着 {组码: 原值} 的 JSON，再翻一次时恢复原字号和位置
+MARK_RESTORE = "v3_restore"   # V3 封闭格原地修改（文本与/或几何组码）：再翻一次时精确还原并清理新增组码
+MARK_REPLACED = "v3_replaced" # V3 图内重排说明生成的 MTEXT：再翻一次时删除并按载荷还原被替换的原 TEXT 实体
 _XDATA_CHUNK = 240
 
 # 译文专用样式的字体：都是 AutoCAD 安装自带的（AutoCAD 2026 for Mac 的安装清单与
@@ -431,11 +433,45 @@ def strip_marker(body: list[Any]) -> list[Any]:
     return out
 
 
+def build_restore_payload(
+    body: Sequence[Any],
+    *,
+    original_text: str | None = None,
+    tracked_codes: Sequence[int] = (10, 20, 11, 21, 40, 41, 72, 73, 74, 7),
+) -> str:
+    """将 V3 原地修改前的实体状态编码为纯 ASCII JSON，供 ``restore_previous_run`` 无损还原。"""
+    existing: dict[int, str] = {}
+    for record in body:
+        if record.code == 101 or record.code >= 1000:
+            break
+        if record.code in tracked_codes and record.code not in existing:
+            existing[record.code] = record.value
+    payload: dict[str, Any] = {
+        "set": {str(code): value for code, value in existing.items()},
+        "del": [int(code) for code in tracked_codes if code not in existing],
+    }
+    if original_text is not None:
+        payload["text"] = original_text
+    return json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
+
+
+def build_replaced_payload(entities: Sequence[Sequence[Any]]) -> str:
+    """将 V3 图内说明重排替换掉的原始实体编码为纯 ASCII JSON，供重译时 100% 还原。"""
+    serialized: list[list[list[Any]]] = []
+    for entity in entities:
+        if not entity:
+            continue
+        cleaned_body = strip_marker(list(entity[1:]))
+        serialized.append([[int(r.code), str(r.value)] for r in (entity[0], *cleaned_body)])
+    return json.dumps(serialized, ensure_ascii=True, separators=(",", ":"))
+
+
 def restore_previous_run(records: list[Any]) -> int:
     """Undo an earlier bilingual write-back so the drawing is translated afresh.
 
     Added translation entities are removed; entities that held 原文 + 译文 get
-    their original text back.  Returns how many entities were touched.
+    their original text back; V3 in-place cell edits and replaced note-block
+    entities are restored losslessly.  Returns how many entities were touched.
     """
     touched = 0
     for start, end in reversed(_entity_ranges(records)):
@@ -448,16 +484,98 @@ def restore_previous_run(records: list[Any]) -> int:
         if kind == MARK_ADDED:
             del records[start:end]
             continue
+        if kind == MARK_REPLACED:
+            restored = _restore_replaced_entities(records[start], payload)
+            records[start:end] = restored
+            continue
         cleaned = strip_marker(list(body))
         if kind == MARK_COMBINED and payload:
             cleaned = _restore_text(records[start].value.strip().upper(), cleaned, payload)
         if kind == MARK_SCALED and payload:
             cleaned = _restore_geometry(cleaned, payload)
+        if kind == MARK_RESTORE and payload:
+            cleaned = _restore_v3_entity(records[start].value.strip().upper(), cleaned, payload)
         records[start + 1:end] = cleaned
         if kind == MARK_TABLE and payload:
             # 标记拿掉后实体变短：内容对象在 OBJECTS 段，范围按新的位置重新找。
             _restore_cells(records, start, start + 1 + len(cleaned), payload)
     return touched
+
+
+def _restore_replaced_entities(template: Any, payload: str) -> list[Any]:
+    """还原 V3 图内说明重排替换掉的原始单行 TEXT 实体（纯 ASCII JSON 载荷）。"""
+    if not payload:
+        return []
+    try:
+        raw_entities = json.loads(payload)
+    except (ValueError, TypeError) as exc:
+        logger.debug("V3 替换说明备份载荷解析失败，直接移除新增实体：%s", exc)
+        return []
+    if not isinstance(raw_entities, list):
+        return []
+    out: list[Any] = []
+    for entity_pairs in raw_entities:
+        if not isinstance(entity_pairs, list):
+            continue
+        for pair in entity_pairs:
+            if not isinstance(pair, list) or len(pair) != 2:
+                continue
+            try:
+                code = int(pair[0])
+            except (TypeError, ValueError):
+                continue
+            out.append(_copy(template, code=code, value=str(pair[1])))
+    return out
+
+
+def _restore_v3_entity(entity_type: str, body: list[Any], payload: str) -> list[Any]:
+    """还原 V3 封闭格原地修改过的实体：恢复原文本、原几何组码并删除新增组码。"""
+    try:
+        data = json.loads(payload)
+    except (ValueError, TypeError) as exc:
+        logger.debug("V3 原地恢复载荷解析失败，保持现状：%s", exc)
+        return body
+    if not isinstance(data, dict):
+        return body
+    out = list(body)
+    original_text = data.get("text")
+    if isinstance(original_text, str):
+        out = _restore_text(entity_type, out, original_text)
+    del_codes: set[int] = set()
+    for raw_code in data.get("del") or ():
+        try:
+            del_codes.add(int(raw_code))
+        except (TypeError, ValueError):
+            continue
+    if del_codes:
+        removed: set[int] = set()
+        filtered: list[Any] = []
+        in_tail = False
+        for record in out:
+            if record.code == 101 or record.code >= 1000:
+                in_tail = True
+            if not in_tail and record.code in del_codes and record.code not in removed:
+                removed.add(record.code)
+                continue
+            filtered.append(record)
+        out = filtered
+    set_map: dict[int, str] = {}
+    raw_set = data.get("set")
+    if isinstance(raw_set, dict):
+        for raw_code, raw_val in raw_set.items():
+            try:
+                set_map[int(raw_code)] = str(raw_val)
+            except (TypeError, ValueError):
+                continue
+    if set_map:
+        done: set[int] = set()
+        for index, record in enumerate(out):
+            if record.code == 101 or record.code >= 1000:
+                break
+            if record.code in set_map and record.code not in done:
+                out[index] = _copy(record, value=set_map[record.code])
+                done.add(record.code)
+    return out
 
 
 def _restore_geometry(body: list[Any], payload: str) -> list[Any]:

@@ -202,7 +202,21 @@ class CadTaskRunner(BaseTaskRunner):
         self._filename_translator = filename_translator
         self._translate_output_filename = bool(translate_output_filename)
         self._glossary = dict(glossary or {})
-        self._options = options or CadPipelineOptions()
+        if options is not None:
+            self._options = options
+        else:
+            from settings import load_settings
+
+            try:
+                cad_out = load_settings().cad_output
+                self._options = CadPipelineOptions(
+                    display_mode=cad_out.display_mode,
+                    notes_layout_mode=cad_out.notes_layout_mode,
+                    bilingual_v3=True,
+                )
+            except Exception as exc:
+                logger.debug("加载 CAD 默认输出设置失败，回落 V3 默认配置：%s", exc)
+                self._options = CadPipelineOptions(display_mode="source_first", notes_layout_mode="auto", bilingual_v3=True)
         self._translation_identity = dict(translation_identity or {})
         self._checkpoint_path = self._run_dir / ".cad-checkpoint.json"
         self._last_stage: str | None = None
