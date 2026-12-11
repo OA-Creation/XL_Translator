@@ -504,7 +504,12 @@ def self_heal_deterministic_qa(
                 reply: str | None = None
                 tried_strong = False
                 # 最后一轮（或强模型直连）走 STRONG_LAST_RETRY
-                if use_strong and engine is not None and (rounds == 1 or is_final_round(round_no, rounds)):
+                if (
+                    use_strong
+                    and strong_retry is not None
+                    and engine is not None
+                    and (rounds == 1 or is_final_round(round_no, rounds))
+                ):
                     strong_engine = strong_retry.engine_for(engine)
                     if strong_engine is not None:
                         tried_strong = True
@@ -522,10 +527,12 @@ def self_heal_deterministic_qa(
                     try:
                         if translate_fn is not None:
                             out = translate_fn([source], prompt)
-                        else:
+                            reply = str((out or {}).get(source) or "").strip() or None
+                            result.retry_calls += 1
+                        elif engine is not None:
                             out = engine.translate_batch([source], target_lang, prompt, source_lang=source_lang)
-                        reply = str((out or {}).get(source) or "").strip() or None
-                        result.retry_calls += 1
+                            reply = str((out or {}).get(source) or "").strip() or None
+                            result.retry_calls += 1
                     except Exception as exc:  # noqa: BLE001 - keep existing translation and flag
                         logger.debug(f"[QA 自愈] 第 {round_no} 轮自愈重译失败：{exc!r}")
                         reply = None
