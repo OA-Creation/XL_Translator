@@ -213,11 +213,7 @@
 .rate-rhythm-card small { font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
 .rate-rhythm-card.on small { color: var(--ink-2); }
 .rate-advanced-body,
-.model-adv-body,
-.model-failover-body,
 .data-fold-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.model-pool-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
-.model-pool-head b { font-size: 12.5px; font-weight: var(--fw-600); color: var(--ink-2); }
 
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 16px; }
 .rp-sec.rate-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; }
@@ -340,10 +336,6 @@
 
 /* 所选连接的表单，接在列表下面。 */
 .set-body .conn-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-/* 自适应思考档位行：不支持思考的模型完全隐藏（0 高度、0 占位）；支持时平滑浮现。 */
-.set-body .thinking-tier-field[hidden] { display: none; }
-.set-body .thinking-tier-field .thinking-seg { max-width: 100%; }
-.set-body .thinking-tier-field .thinking-seg button { white-space: nowrap; }
 .set-body .access-field label .chip { min-height: 18px; padding: 1px 7px; font-size: 11px; }
 .sec-note.rate-pointer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .set-body .conn-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }

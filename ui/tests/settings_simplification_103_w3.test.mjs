@@ -236,44 +236,25 @@ test("C-11: 「高级参数」 preserves all 24+ rate fields, neutral naming, an
   await i18nMod.setLocale("zh");
 });
 
-test("C-01/BUG-12/A-06/C-13: summarizeRoleOverridesAndFailover & simplified models page contracts", () => {
-  const summaryDefault = modelsMod.summarizeRoleOverridesAndFailover({
-    translation: { connections: [{ id: "c1", connection_mode: "cloud", model: "deepseek-chat", has_api_key: true }] },
-    cleaner: { connections: [{ id: "c2", connection_mode: "follow", model: "", has_api_key: false }] },
-    image: { connections: [] },
-    pdf_review: { connections: [] },
-  });
-  assert.deepEqual(summaryDefault, { customRoleCount: 0, backupConnectionCount: 0 });
-
-  const summaryCustom = modelsMod.summarizeRoleOverridesAndFailover({
-    translation: {
-      connections: [
-        { id: "c1", connection_mode: "cloud", model: "deepseek-chat", has_api_key: true },
-        { id: "c1b", connection_mode: "cloud", model: "gpt-4o", has_api_key: true },
-      ],
-    },
-    cleaner: { connections: [{ id: "c2", connection_mode: "cloud", model: "claude-sonnet", has_api_key: true }] },
-    image: { connections: [{ id: "c3", connection_mode: "cloud", model: "gemini-image", has_api_key: true }] },
-    pdf_review: { connections: [] },
-  });
-  assert.deepEqual(summaryCustom, { customRoleCount: 2, backupConnectionCount: 1 });
+test("Item 117: settings-models.ts restores v11.1.3 classic layout and safely normalizes extended thinking values", () => {
+  // 旧配置或 v11.2.0 写入的扩展思考枚举值安全回落为 auto，不破坏原版三选项下拉框
+  assert.equal(modelsMod.normalizeLegacyThinkingOption("auto"), "auto");
+  assert.equal(modelsMod.normalizeLegacyThinkingOption("off"), "off");
+  assert.equal(modelsMod.normalizeLegacyThinkingOption("on"), "on");
+  assert.equal(modelsMod.normalizeLegacyThinkingOption("low"), "auto");
+  assert.equal(modelsMod.normalizeLegacyThinkingOption("medium"), "auto");
+  assert.equal(modelsMod.normalizeLegacyThinkingOption("high"), "auto");
+  assert.equal(modelsMod.normalizeLegacyThinkingOption(""), "auto");
+  assert.equal(modelsMod.normalizeLegacyThinkingOption(undefined), "auto");
 
   const modelsSource = readFileSync(resolvePath(UI_SRC, "views/settings-models.ts"), "utf8");
-  // C-01: 粘贴即测通自动保存，移除冗余「保存配置」蓝色主按钮
-  assert.ok(modelsSource.includes('apiKeyField.addEventListener("paste"'), "must auto-verify on API key paste");
-  assert.ok(modelsSource.includes('t("已连通并保存")'), "must show connected & saved inline status");
-  assert.ok(!modelsSource.includes('label: t("保存配置")'), "must remove redundant primary Save Config button");
-  // BUG-12: 新增连接滚入并聚焦，消除 Toast 矛盾文案
-  assert.ok(modelsSource.includes("pendingNewConnectionFocus = true;"));
-  assert.ok(modelsSource.includes("detailBody.scrollIntoView("));
-  assert.ok(!modelsSource.includes("点击「保存配置」"), "must not contradict auto-save in toast");
-  // C-13 ① 方案 1（W5 升级）：全服务商自适应思考档位动态浮现在首屏模型名正下方，不再局限于阿里百炼高级折叠下拉
-  assert.ok(modelsSource.includes('segControl.id = "settings-model-thinking"'));
-  assert.ok(modelsSource.includes('thinkingRow.id = "settings-model-thinking-row"'));
-  // A-06: 多任务分散开关不再作为页底常驻区块，仅在有备用连接时收纳在折叠区内
-  assert.ok(modelsSource.includes("if (backupConnectionCount > 0)"));
-  // BUG-14: 文本翻译作用域包含 PPT 与 PDF
-  assert.ok(modelsSource.includes('translation: "Excel / Word / PPT / PDF / CAD"'));
+  // 顶部四张用途卡片（.roles）+ 直接平铺的连接列表 + 直接平铺的连接配置表单 + 保存配置按钮 + 页底分散开关
+  assert.ok(modelsSource.includes('seg.className = "roles"'), "must restore 4-role card grid");
+  assert.ok(modelsSource.includes("buildConnectionListCard(role)"), "must render flat connection pool list");
+  assert.ok(modelsSource.includes('label: t("保存配置")'), "must restore Save Config primary button");
+  assert.ok(modelsSource.includes('t("深度思考")'), "must restore classic DashScope deep thinking dropdown");
+  assert.ok(modelsSource.includes('t("多个任务同时运行时分散到不同连接")'), "must restore bottom spread-across-connections switch");
+  assert.ok(!modelsSource.includes("settingsFold("), "restored models page must not fold pool or roles");
 });
 
 test("C-14/C-09/C-12: settings nav slimmed with deep-link compat, flow/prompt in help, 12 palettes untouched", () => {

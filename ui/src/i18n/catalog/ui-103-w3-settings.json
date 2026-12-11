@@ -3,14 +3,6 @@
     "en": "{0} {0|record|records}",
     "fr": "{0} {0|enregistrement|enregistrements}"
   },
-  "{0}的连接列表": {
-    "en": "Connections for {0}",
-    "fr": "Connexions pour {0}"
-  },
-  "主力翻译模型": {
-    "en": "Primary translation model",
-    "fr": "Modèle de traduction principal"
-  },
   "仅删除 Translator 自身保存的数据，不会删除应用本身、源文件和翻译结果。完整重置后需重新打开应用。": {
     "en": "Deletes only data saved by Translator. The application, source files, and translation outputs are kept. Reopen the application after a full reset.",
     "fr": "Supprime uniquement les données enregistrées par Translator. L'application, les fichiers sources et les traductions sont conservés. Rouvrez l'application après une réinitialisation complète."
@@ -23,17 +15,9 @@
     "en": "Read-only reference",
     "fr": "Référence en lecture seule"
   },
-  "备用连接": {
-    "en": "Backup connection",
-    "fr": "Connexion de secours"
-  },
   "工作原理与参考": {
     "en": "How translation works & reference",
     "fr": "Fonctionnement et référence"
-  },
-  "已保存 · 获取到 {0} 个模型，请选择默认模型": {
-    "en": "Saved · {0} {0|model|models} found, please select a default model",
-    "fr": "Enregistré · {0} {0|modèle trouvé|modèles trouvés}, choisissez un modèle par défaut"
   },
   "已启用自适应分批：程序将按模型响应自动调节每批大小与并发；更改即时保存，不影响运行中的任务。": {
     "en": "Adaptive batching is active: batch size and concurrency adjust automatically to model responses. Changes are saved immediately and do not affect running tasks.",
@@ -43,29 +27,9 @@
     "en": "Concurrency adjusted to the selected pace while adaptive batching remains active. Changes are saved immediately and do not affect running tasks.",
     "fr": "La concurrence est ajustée au rythme choisi et le découpage adaptatif reste actif. Les modifications sont enregistrées immédiatement et n'affectent pas les tâches en cours."
   },
-  "已新增一条连接，填写信息后将自动保存并验证。": {
-    "en": "Added a new connection. Fill in the details to save and verify automatically.",
-    "fr": "Nouvelle connexion ajoutée. Renseignez les champs pour enregistrer et vérifier automatiquement."
-  },
   "已自定义": {
     "en": "Customized",
     "fr": "Personnalisé"
-  },
-  "已自定义 {0} 项用途覆盖": {
-    "en": "{0} custom {0|role override|role overrides}",
-    "fr": "{0} {0|rôle personnalisé|rôles personnalisés}"
-  },
-  "已连通并保存": {
-    "en": "Connected & saved",
-    "fr": "Connecté et enregistré"
-  },
-  "已连通并保存 · {0}": {
-    "en": "Connected & saved · {0}",
-    "fr": "Connecté et enregistré · {0}"
-  },
-  "已配置 {0} 条备用连接": {
-    "en": "{0} backup {0|connection|connections}",
-    "fr": "{0} {0|connexion de secours|connexions de secours}"
   },
   "并发、批次与重试": {
     "en": "Concurrency, batching & retries",
@@ -86,10 +50,6 @@
   "快速": {
     "en": "Fast",
     "fr": "Rapide"
-  },
-  "按用途指定专用模型、备用连接故障转移": {
-    "en": "Dedicated models by role & failover connections",
-    "fr": "Modèles dédiés par rôle et bascule de secours"
   },
   "按默认额度自动维护": {
     "en": "Managed automatically",
@@ -127,26 +87,6 @@
     "en": "Diagnostic records",
     "fr": "Détail des diagnostics"
   },
-  "模型配置 · {0}": {
-    "en": "Model settings · {0}",
-    "fr": "Configuration du modèle · {0}"
-  },
-  "正在保存并验证…": {
-    "en": "Saving & verifying…",
-    "fr": "Enregistrement et vérification…"
-  },
-  "正在保存并验证连接…": {
-    "en": "Saving & verifying connection…",
-    "fr": "Enregistrement et vérification de la connexion…"
-  },
-  "深度思考：不启用": {
-    "en": "Deep thinking: off",
-    "fr": "Réflexion approfondie : désactivée"
-  },
-  "深度思考：启用": {
-    "en": "Deep thinking: on",
-    "fr": "Réflexion approfondie : activée"
-  },
   "留空或恢复默认将由程序自适应分批": {
     "en": "Leave default to let adaptive batching run automatically",
     "fr": "Laissez par défaut pour conserver le découpage adaptatif"
@@ -155,18 +95,6 @@
     "en": "Steady",
     "fr": "Prudent"
   },
-  "粘贴 API 密钥后将自动拉取模型列表并测试连通。": {
-    "en": "Paste your API key to fetch available models and verify connectivity automatically.",
-    "fr": "Collez votre clé API pour récupérer la liste des modèles et tester la connexion automatiquement."
-  },
-  "粘贴后将自动保存并验证连接；留空表示沿用已保存的密钥。密钥仅保存在本机密钥存储中，不随配置导出（选择「导出（含密钥）」时除外）。": {
-    "en": "Pasting saves and verifies automatically. Leave blank to keep the saved key. Keys are stored locally only and excluded from exports unless you choose “Export (with keys)”.",
-    "fr": "Le collage enregistre et vérifie automatiquement. Laissez vide pour conserver la clé enregistrée. Les clés restent sur cet appareil et ne sont exportées qu'avec « Exporter (avec clés) »."
-  },
-  "粘贴密钥后将自动获取，或点击右侧「获取模型列表」。": {
-    "en": "Fetched automatically after pasting a key, or click “Fetch models”.",
-    "fr": "Récupérée automatiquement après le collage d'une clé, ou cliquez sur « Récupérer les modèles »."
-  },
   "翻译流程（各格式处理步骤）": {
     "en": "Translation workflow (steps by format)",
     "fr": "Flux de traduction (étapes par format)"
@@ -174,10 +102,6 @@
   "自动": {
     "en": "Auto",
     "fr": "Automatique"
-  },
-  "自定义地址": {
-    "en": "Custom URL",
-    "fr": "URL personnalisée"
   },
   "自适应分批与默认并发": {
     "en": "Adaptive batching & default concurrency",
@@ -195,25 +119,9 @@
     "en": "Request pace",
     "fr": "Rythme des requêtes"
   },
-  "返回主力模型": {
-    "en": "Back to primary model",
-    "fr": "Retour au modèle principal"
-  },
-  "连接方式、接口地址、协议与深度思考": {
-    "en": "Connection mode, URL, protocol & thinking",
-    "fr": "Mode, adresse, protocole et réflexion"
-  },
-  "选择服务商并粘贴 API 密钥，自动拉取可用模型并验证保存；Excel、Word、PPT、PDF 与 CAD 默认共用此模型。": {
-    "en": "Choose a provider and paste your API key to fetch models, verify, and save automatically. Shared by default across Excel, Word, PPT, PDF, and CAD.",
-    "fr": "Choisissez un fournisseur et collez votre clé API pour récupérer les modèles, vérifier et enregistrer automatiquement. Partagé par défaut pour Excel, Word, PPT, PDF et CAO."
-  },
   "选择翻译请求节奏；如需精细调整并发、批次与重试，可展开「高级参数」。": {
     "en": "Choose a request pace. Expand “Advanced Parameters” to fine-tune concurrency, batching, and retries.",
     "fr": "Choisissez le rythme des requêtes. Dépliez « Paramètres avancés » pour ajuster la concurrence, les lots et les tentatives."
-  },
-  "速率与批次节奏在「翻译参数」中设置。": {
-    "en": "Request pace and batching are configured in “Translation options”.",
-    "fr": "Le rythme des requêtes et des lots se règle dans « Options de traduction »."
   },
   "重置与危险操作": {
     "en": "Reset & danger zone",
@@ -223,20 +131,8 @@
     "en": "Lower concurrency to avoid rate limits",
     "fr": "Moins de requêtes simultanées pour éviter les limites"
   },
-  "高级 · 分用途模型与备用连接": {
-    "en": "Advanced · Role models & failover connections",
-    "fr": "Avancé · Modèles par rôle et connexions de secours"
-  },
   "高级参数": {
     "en": "Advanced Parameters",
     "fr": "Paramètres avancés"
-  },
-  "默认所有文本类文档共用主力模型；如需为扫描件/图片重绘、逐页审核或记忆库清洗单独指定模型，可在此切换用途。": {
-    "en": "All text documents share the primary model by default. Switch roles here to assign dedicated models for scanned images, page review, or memory cleanup.",
-    "fr": "Tous les documents texte partagent le modèle principal par défaut. Changez de rôle ici pour dédier un modèle aux images numérisées, à la vérification ou au nettoyage."
-  },
-  "默认模型": {
-    "en": "Default model",
-    "fr": "Modèle par défaut"
   }
 }

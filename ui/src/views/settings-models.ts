@@ -88,7 +88,6 @@ import {
   setModelRole,
   setSubmitModelForm,
   settings,
-  settingsFold,
   snapshotModelFormDraft,
   statusChip,
   submitModelForm,
@@ -98,264 +97,26 @@ import {
 import { version as PACKAGE_VERSION } from "../../package.json";
 import { ApiError } from "../api-client";
 import { isChineseLocale, localeTag, t, tx, localized } from "../i18n";
-import { motionAllowed } from "../motion";
 import { FIT_CLIP } from "../text-fit";
 
 // ---------------------------------------------------------------------------
 // 子页①：模型服务
 // ---------------------------------------------------------------------------
 
-// 新增连接后下一帧自动滚入表单并聚焦首个空必填框（BUG-12）。
-let pendingNewConnectionFocus = false;
-
-// ---------------------------------------------------------------------------
-// 全服务商自适应思考档位能力识别（与 core/thinking_capabilities.py 同源规则）
-// ---------------------------------------------------------------------------
-
-export type ThinkingCapability = {
-  supported: boolean;
-  levels: string[];
-  recommended: string;
-  protocol: string;
-  source: string;
-  fixed_thinking?: boolean;
-};
-
-const modelCatalogCapabilities: Record<string, Record<string, ThinkingCapability>> = {};
-
-const HYBRID_THINKING_LEVELS = ["auto", "off", "low", "medium", "high"];
-const EFFORT_ONLY_THINKING_LEVELS = ["auto", "low", "medium", "high"];
-const OLLAMA_THINKING_LEVELS = ["auto", "off", "on"];
-
-const NON_THINKING_PATTERNS: RegExp[] = [
-  /^gpt-4o(?:$|[-.])/,
-  /^chatgpt-4o(?:$|[-.])/,
-  /^gpt-4\.1(?:$|[-.])/,
-  /^gpt-4(?:$|-turbo|-32k|-0)/,
-  /^gpt-3\.5(?:$|[-.])/,
-  /^gpt-5(?:\.\d+)?-chat(?:$|[-.])/,
-  /^claude-3-5-(?:haiku|sonnet)(?:$|[-.])/,
-  /^claude-3\.5-(?:haiku|sonnet)(?:$|[-.])/,
-  /^claude-3-(?:opus|sonnet|haiku)(?:$|[-.])/,
-  /^claude-2(?:$|[-.])/,
-  /^gemini-1\.[05](?:$|[-.])/,
-  /^gemini-2\.0-flash(?:-lite|-exp|-001)?$/,
-  /^qwen-(?:max|plus|turbo|long)(?:$|-latest$|-2024|-0)/,
-  /^qwen2(?:\.5)?(?:$|[-.:])/,
-  /^qwen3(?:[.-][a-z0-9]+)*-instruct(?:$|[-.])/,
-  /^deepseek-chat(?:$|[-.])/,
-  /^deepseek-v3(?:-0324)?$/,
-  /^glm-4(?:$|-plus|-air|-flash|-long|-0520)/,
-];
-
-const FIXED_REASONING_PATTERNS: RegExp[] = [
-  /^deepseek-reasoner(?:$|[-.])/,
-  /^deepseek-r1(?:$|[-.:])/,
-  /^qwq(?:$|[-.:])/,
-  /^gemini-2\.0-flash-thinking(?:$|[-.])/,
-  /^glm-z1(?:$|[-.])/,
-  /^o1-(?:mini|preview)(?:$|[-.])/,
-];
-
-const EFFORT_ONLY_PATTERNS: RegExp[] = [
-  /^o1(?:$|-pro|-\d{4})/,
-  /^o3(?:$|[-.])/,
-  /^o4-mini(?:$|[-.])/,
-  /^gpt-5(?:$|[-.])/,
-  /^gemini-2\.5-pro(?:$|[-.])/,
-  /^gemini-3(?:\.0)?-pro(?:$|[-.])/,
-  /^grok-3-mini(?:$|[-.])/,
-  /^qwen3(?:[.-][a-z0-9]+)*-thinking(?:$|[-.])/,
-];
-
-const HYBRID_THINKING_PATTERNS: RegExp[] = [
-  /^qwen3(?:$|[-.:])/,
-  /^qwen-plus-202[5-9]/,
-  /^qwen-turbo-202[5-9]/,
-  /^claude-3[.-]7-sonnet(?:$|[-.])/,
-  /^claude-(?:sonnet|opus)-4(?:$|[-.])/,
-  /^claude-haiku-4[.-]5(?:$|[-.])/,
-  /^claude-4(?:$|[-.])/,
-  /^gemini-2\.5-flash(?:$|[-.])/,
-  /^gemini-3(?:\.0)?-flash(?:$|[-.])/,
-  /^glm-4\.[5-9](?:$|[-.])/,
-  /^glm-5(?:$|[-.])/,
-  /^doubao-seed-1[.-]6(?:$|[-.])/,
-  /^doubao-1[.-]5-thinking(?:$|[-.])/,
-  /^deepseek-v3\.[12](?:$|[-.])/,
-];
-
-const OLLAMA_THINK_PATTERNS: RegExp[] = [
-  /^qwen3(?:$|[-.:])/,
-  /^deepseek-r1(?:$|[-.:])/,
-  /^qwq(?:$|[-.:])/,
-  /^magistral(?:$|[-.:])/,
-  /^gpt-oss(?:$|[-.:])/,
-];
-
-function extractBaseUrlHost(baseUrl: string): string {
-  const raw = (baseUrl || "").trim();
-  if (!raw) return "";
-  try {
-    return new URL(raw.includes("://") ? raw : `https://${raw}`).hostname.toLowerCase();
-  } catch {
-    return "";
-  }
-}
-
-function normalizeModelStem(model: string): string {
-  let cleaned = (model || "").trim().toLowerCase();
-  if (!cleaned) return "";
-  if (cleaned.startsWith("models/")) cleaned = cleaned.slice("models/".length);
-  const slash = cleaned.lastIndexOf("/");
-  if (slash >= 0) cleaned = cleaned.slice(slash + 1);
-  return cleaned;
-}
-
-function resolveThinkingProtocol(provider: string, host: string, stem: string): string {
-  const p = (provider || "").trim().toLowerCase();
-  if (p === "ollama") return "ollama_think";
-  if (p === "dashscope" || host.includes("dashscope") || host.endsWith("aliyuncs.com")) return "dashscope_thinking";
-  if (p === "claude" || host.includes("anthropic.com")) return "anthropic_thinking";
-  if (p === "zhipu" || host.includes("bigmodel.cn")) return "zhipu_thinking";
-  if (p === "gemini" || host.includes("generativelanguage.googleapis.com")) return "gemini_thinking";
-  if (host.includes("volces.com") || host.includes("volcengine") || stem.startsWith("doubao-")) return "doubao_thinking";
-  if (p === "siliconflow" || host.endsWith("siliconflow.cn") || host.endsWith("siliconflow.com")) {
-    if (/^(?:qwen3|glm-4\.[5-9]|glm-5|deepseek-v3\.[12])/.test(stem)) return "dashscope_thinking";
-    return "openai_effort";
-  }
-  if (/^glm-(?:4\.[5-9]|5)/.test(stem)) return "zhipu_thinking";
-  if (stem.startsWith("qwen3")) return "dashscope_thinking";
-  return "openai_effort";
-}
-
-/** 识别指定服务商与模型是否支持思考档位及真实可选档位（优先读 /api/models/catalog 实时元数据）。 */
-export function detectThinkingCapability(args: {
-  provider: string;
-  baseUrl?: string;
-  model: string;
-  catalogCapabilities?: Record<string, ThinkingCapability> | null;
-}): ThinkingCapability {
-  const rawModel = (args.model || "").trim();
-  if (!rawModel) {
-    return { supported: false, levels: [], recommended: "", protocol: "none", source: "unknown" };
-  }
-  const live = args.catalogCapabilities?.[rawModel];
-  if (live && typeof live.supported === "boolean") {
-    return {
-      supported: live.supported,
-      levels: Array.isArray(live.levels) ? [...live.levels] : [],
-      recommended: text(live.recommended),
-      protocol: text(live.protocol, "none"),
-      source: text(live.source, "catalog_meta"),
-      fixed_thinking: Boolean(live.fixed_thinking),
-    };
-  }
-  const providerName = (args.provider || "").trim().toLowerCase();
-  const host = extractBaseUrlHost(args.baseUrl || "");
-  const stemWithTag = normalizeModelStem(rawModel);
-  const stem = stemWithTag.includes(":") ? stemWithTag.split(":", 1)[0] : stemWithTag;
-
-  if (providerName === "ollama") {
-    if (OLLAMA_THINK_PATTERNS.some((pat) => pat.test(stem))) {
-      return {
-        supported: true,
-        levels: [...OLLAMA_THINKING_LEVELS],
-        recommended: "off",
-        protocol: "ollama_think",
-        source: "builtin_rules",
-      };
-    }
-    return { supported: false, levels: [], recommended: "", protocol: "none", source: "builtin_rules" };
-  }
-
-  if (NON_THINKING_PATTERNS.some((pat) => pat.test(stem))) {
-    return { supported: false, levels: [], recommended: "", protocol: "none", source: "builtin_rules" };
-  }
-  if (FIXED_REASONING_PATTERNS.some((pat) => pat.test(stem))) {
-    return { supported: false, levels: [], recommended: "", protocol: "none", source: "builtin_rules", fixed_thinking: true };
-  }
-
-  const protocol = resolveThinkingProtocol(providerName, host, stem);
-  if (EFFORT_ONLY_PATTERNS.some((pat) => pat.test(stem))) {
-    return {
-      supported: true,
-      levels: [...EFFORT_ONLY_THINKING_LEVELS],
-      recommended: "low",
-      protocol,
-      source: "builtin_rules",
-    };
-  }
-  if (HYBRID_THINKING_PATTERNS.some((pat) => pat.test(stem)) || stemWithTag.endsWith(":thinking")) {
-    return {
-      supported: true,
-      levels: [...HYBRID_THINKING_LEVELS],
-      recommended: "off",
-      protocol,
-      source: "builtin_rules",
-    };
-  }
-  return { supported: false, levels: [], recommended: "", protocol: "none", source: "unknown" };
-}
-
-const THINKING_PILL_DISPLAY_ORDER = ["off", "low", "medium", "high", "on", "auto"];
-
-/** 把模型支持的真实思考档位转成胶囊分段按钮（推荐档标注「（推荐）」，跟随默认放末尾）。 */
-export function resolveThinkingPillOptions(
-  capability: ThinkingCapability,
-): { value: string; label: string; title: string }[] {
-  if (!capability.supported || !capability.levels.length) return [];
-  const allowed = new Set(capability.levels);
-  const ordered = [
-    ...THINKING_PILL_DISPLAY_ORDER.filter((level) => allowed.has(level)),
-    ...capability.levels.filter((level) => !THINKING_PILL_DISPLAY_ORDER.includes(level)),
-  ];
-  return ordered.map((level) => {
-    const rec = capability.recommended === level;
-    if (level === "off") {
-      return {
-        value: "off",
-        label: rec ? t("关闭（推荐）") : t("关闭思考"),
-        title: rec ? t("关闭思考，直接输出译文（文档翻译推荐）") : t("关闭思考，直接输出译文"),
-      };
-    }
-    if (level === "low") {
-      return {
-        value: "low",
-        label: rec ? t("低（推荐）") : t("低"),
-        title: rec ? t("低档思考，兼顾速度与准确度（文档翻译推荐）") : t("低档思考"),
-      };
-    }
-    if (level === "medium") {
-      return { value: "medium", label: t("中"), title: t("中档思考") };
-    }
-    if (level === "high") {
-      return { value: "high", label: t("高"), title: t("高档思考，适合复杂专业文本，速度较慢且费用更高") };
-    }
-    if (level === "on") {
-      return { value: "on", label: t("开启"), title: t("开启思考模式") };
-    }
-    return { value: "auto", label: t("跟随默认"), title: t("跟随模型默认行为") };
-  });
-}
-
-/** 将已保存的思考档位收敛到当前模型真实支持的胶囊值（向后兼容旧版 on -> medium，纯推理型不选中假 off）。 */
-export function resolveActiveThinkingValue(stored: string, capability: ThinkingCapability): string {
-  const normalized = (stored || "auto").trim().toLowerCase();
-  if (capability.levels.includes(normalized)) return normalized;
-  if (normalized === "on" && capability.levels.includes("medium")) return "medium";
-  if (capability.levels.includes("auto")) return "auto";
-  return capability.recommended || capability.levels[0] || "auto";
-}
-
 // 角色中文原名。settings.ts 的 MODEL_ROLE_LABELS 已随界面语言翻译，只能用于显示；
 // 跟随连接的默认名称要存进设置，必须用这份中文原文，显示时再 tx()。
 const MODEL_ROLE_LABELS_ZH: Record<string, string> = {
-  translation: "文本翻译（Excel / Word / PPT / PDF / CAD）", // i18n-ignore 存进设置的值
+  translation: "文本翻译（Excel / Word / CAD）", // i18n-ignore 存进设置的值
   cleaner: "记忆库清洗", // i18n-ignore 存进设置的值
   image: "图像翻译", // i18n-ignore 存进设置的值
   pdf_review: "图像翻译审核", // i18n-ignore 存进设置的值
 };
+
+// 兼容旧配置或新版残留的扩展思考档位值（如 low / medium / high）：原版百炼下拉框仅提供
+// auto / off / on 三项，读到未知枚举值时安全回落为 auto，避免 <select> 出现空白选项或报错。
+export function normalizeLegacyThinkingOption(raw: unknown): "auto" | "off" | "on" {
+  return raw === "off" || raw === "on" || raw === "auto" ? raw : "auto";
+}
 
 // 「PDF 改用按页自动选择」：PDF 翻译方式改成按页自动选择，能提取文字的页和图纸由程序用段落重排、转成
 // Word 或原位替换，不用图像模型；扫描页仍交给图像模型——没有可用的图像模型时保留原样，完成后列出来。
@@ -412,7 +173,7 @@ const MODEL_ROLE_SHORT_LABELS: Record<string, string> = localized(() => ({
 }));
 // 用途卡第二行开头的适用范围（跟随别的用途时改写「跟随…」）。
 const MODEL_ROLE_SCOPES: Record<string, string> = localized(() => ({
-  translation: "Excel / Word / PPT / PDF / CAD",
+  translation: "Excel / Word / CAD",
   cleaner: t("记忆库词条"),
   image: t("扫描页和图片"),
   pdf_review: t("逐页审核"),
@@ -491,41 +252,27 @@ function modelCatalogConnectionForRole(role: string): string {
 
 function clearModelCatalog(role: string, message = t("尚未获取当前连接的模型列表。")): void {
   delete modelCatalog[role];
-  delete modelCatalogCapabilities[role];
   delete modelCatalogConnection[role];
   modelCatalogMessage[role] = message;
 }
 
-/** 统计非主用途的自定义模型覆盖数与全部备用连接数，用于折叠摘要轻提示防迷路。 */
-export function summarizeRoleOverridesAndFailover(
-  roles: Record<string, JsonObject>,
-): { customRoleCount: number; backupConnectionCount: number } {
-  let customRoleCount = 0;
-  let backupConnectionCount = 0;
-  for (const roleKey of MODEL_ROLE_ORDER) {
-    const payload = record(roles[roleKey]);
-    const conns = Array.isArray(payload.connections) ? (payload.connections as PoolConnection[]) : [];
-    if (conns.length > 1) backupConnectionCount += conns.length - 1;
-    if (roleKey === "translation") continue;
-    const primary = conns[0];
-    const hasCustomModel = Boolean((primary ? primary.model : text(payload.model)).trim());
-    const hasIndependentEndpoint = primary
-      ? primary.connection_mode === "local" || (primary.connection_mode === "cloud" && (primary.has_api_key || hasCustomModel))
-      : hasCustomModel;
-    if (hasCustomModel || hasIndependentEndpoint || conns.length > 1) {
-      customRoleCount += 1;
-    }
-  }
-  return { customRoleCount, backupConnectionCount };
-}
-
 export function renderModelsPage(host: HTMLElement): void {
-  // 导入导出的是整套模型服务，挂在主卡右上角，保留加密限期分享与防二次传播全能力。
+  // 导入导出的是整套模型服务，不属于下面任何一个用途或连接，挂在「用途」这一节的右上角。
   const exportBtn = createButton({ label: t("导出配置"), icon: "upload", size: "mini" });
   exportBtn.addEventListener("click", () => openMenu(exportBtn, [
     { label: t("导出（不含密钥）"), description: t("可放心分享，导入方需自行填写密钥。"), onSelect: () => void exportModelConfig(false) },
     { label: t("导出（含密钥）"), description: t("含密钥的文件将加密，默认有效期 30 天；从他人配置导入的密钥不会再次导出。"), onSelect: () => void exportModelConfig(true) },
   ], { width: 300 }));
+  const rolesSec = sec({
+    title: t("用途"),
+    desc: t("每种用途可以指定不同的模型；「跟随」表示借用另一用途的连接，只需单独填写模型名称。"),
+    actions: [exportBtn, createButton({ label: t("导入配置"), icon: "down", size: "mini", onClick: () => importModelConfig() })],
+    className: "roles-sec",
+  });
+  // 用途切换（4 张卡）
+  let seg = buildRoleSeg();
+  rolesSec.body.append(seg);
+  host.append(rolesSec.root);
 
   const role = modelRole;
   const rolePayload = record(modelRoles[role]);
@@ -548,8 +295,14 @@ export function renderModelsPage(host: HTMLElement): void {
     : text(rolePayload.model);
   const providers = cloudMode ? CLOUD_PROVIDERS : LOCAL_PROVIDERS;
 
+  // 和其余表单字段一样在渲染这一刻算死（见 ModelFormSubmission）。以前它是在排队回调
+  // **内部**才求值的：前一笔保存还在飞、用户又点了另一行时，第二笔提交会重新读全局状态
+  // 拿到 null，本该写进 B 的服务商/Base URL/模型名改走角色级 PUT，被后端同步到 entry 0，
+  // 等于把 B 的端点覆盖到主用连接 A 上。
   const secondaryConnection = editableSecondaryConnection(role);
   const secondaryId = secondaryConnection?.id ?? "";
+  // 模式切换只是草稿，selected 仍是切换前的已保存行。表单必须从目标模式自己的
+  // 记忆区取值；否则 cloud→local→cloud 会把 Ollama 地址和模型写回云端配置。
   const formProvider = following
     ? (followedProvider || provider)
     : cloudMode
@@ -566,53 +319,35 @@ export function renderModelsPage(host: HTMLElement): void {
       ? (selected?.connection_mode === "cloud" ? selected.model : selected?.own_cloud_model || (selected ? "" : model))
       : (selected?.own_local_model || (selected?.connection_mode === "local" ? selected.own_model : "") || "");
 
+  // 连接方式草稿只属于当前选中的连接；选中另一行时立即丢弃。失焦自动保存会把草稿
+  // 一并交上去，所以它在这一页存活期间会变：要用的地方都现算，不在渲染时算死。
   const accessDirty = () => modelAccessDraft[role] !== undefined && modelAccessDraft[role] !== savedAccessMode(role);
-  const isPrimaryTranslation = role === "translation" && !secondaryConnection;
 
-  const topActions: HTMLElement[] = [];
-  if (role !== "translation") {
-    topActions.push(createButton({
-      label: t("返回主力模型"),
-      size: "mini",
-      variant: "ghost",
-      onClick: () => {
-        setModelRole("translation");
-        setModelPillSettingsRole("translation");
-        renderBody();
-      },
-    }));
-  }
-  topActions.push(
-    exportBtn,
-    createButton({ label: t("导入配置"), icon: "down", size: "mini", onClick: () => importModelConfig() }),
-  );
-
-  // ---- 首屏主卡：聚焦 3 要素（服务商 → API 密钥 → 默认模型），粘贴即测通并自动保存 ----
+  // ---- 连接：列表在上，所选连接的表单紧接在同一节里 ----
   const connSec = sec({
-    title: isPrimaryTranslation
-      ? t("主力翻译模型")
-      : secondaryConnection
-        ? t("{0} · {1}", MODEL_ROLE_SHORT_LABELS[role] || role, tx(secondaryConnection.display_label || secondaryConnection.label) || t("备用连接"))
-        : t("模型配置 · {0}", MODEL_ROLE_SHORT_LABELS[role] || role),
-    desc: isPrimaryTranslation
-      ? t("选择服务商并粘贴 API 密钥，自动拉取可用模型并验证保存；Excel、Word、PPT、PDF 与 CAD 默认共用此模型。")
-      : [t("{0}当前使用的连接。", MODEL_ROLE_SHORT_LABELS[role] || role), MODEL_ROLE_PURPOSES[role] ?? ""]
-        .filter(Boolean)
-        .join(isChineseLocale() ? "" : " "),
-    actions: topActions,
-    className: "model-primary-sec",
+    title: t("连接"),
+    // 两句拼在一起：英法文句号后要空一格，中文不空。
+    desc: [t("{0}当前使用的连接。", MODEL_ROLE_SHORT_LABELS[role] || role), MODEL_ROLE_PURPOSES[role] ?? ""]
+      .filter(Boolean)
+      .join(isChineseLocale() ? "" : " "),
+    actions: [buildAddConnectionButton(role)],
   });
+  let listCard = buildConnectionListCard(role);
+  connSec.body.append(listCard);
   const detailCard = connSec.root;
   const detailBody = document.createElement("div");
   detailBody.className = "conn-form";
-  detailBody.dataset.modelForm = role;
   connSec.body.append(detailBody);
 
-  // 连接方式（收纳在「高级」折叠区中，切回云端/本地/跟随时即刻自动保存）。
+  // 连接方式属于当前选中的这一条连接；切换另一行不会改变它。两三项用分段控件，
+  // 跟随的来源多、超过五项时退回下拉。
   const accessOptions = accessModeOptions(role);
   const onAccessChange = (value: string) => {
     modelAccessDraft[role] = value;
     renderBody();
+    // 切换即保存，和这一页其它字段一样。以前切完要再点「保存配置」，否则一离开
+    // 设置页草稿就被丢掉（见 settings.ts unmount），用户以为切了其实没切。
+    // renderBody() 已按新方式重画表单并登记了新的 submitModelForm，交的就是新表单。
     if (!selected) return;
     void reRenderAfter(async () => {
       await ensureFormSavedBeforeCatalog();
@@ -633,17 +368,22 @@ export function renderModelsPage(host: HTMLElement): void {
     accessOptions.forEach((option, index) => { if (buttons[index]) buttons[index].title = option.label; });
   }
   const accessBar = createField(t("连接方式"), accessControl);
-  accessBar.classList.add("access-field", "span2");
+  accessBar.classList.add("access-field");
+  // 四个以上选项时整行显示，分段里每一格才放得下「跟随…」。
+  if (accessOptions.length > 3) accessBar.classList.add("span2");
   const accessLabel = accessBar.querySelector("label")!;
   accessLabel.append(hintBadge(t("选择「跟随」时，将沿用另一用途主用连接的服务商、地址和密钥，只需单独选择模型。")));
   const accessDirtyChip = createChip({ label: t("未保存"), tone: "warn" });
   if (accessDirty()) accessLabel.append(accessDirtyChip);
 
-  const coreGrid = document.createElement("div");
-  coreGrid.className = "grid2 model-core-grid";
+  const grid = document.createElement("div");
+  grid.className = "grid2";
+  grid.append(accessBar);
 
+  // onChange 需要拿到下面才创建的 baseUrlField，用可变引用打个转 —— select 的 change
+  // 事件只会在用户真的切换了选项时触发一次，天然满足「只在切换动作发生时重填，不覆盖
+  // 用户已手填内容」的要求（初次渲染、其他按钮触发的重画都不会 fire change）。
   let onProviderChange: (value: string) => void = () => {};
-  let openConnAdvancedFold: (() => void) | null = null;
   setApplyProviderDerivedState(() => {});
   const providerFieldHandle = selectField(
     cloudMode ? t("服务商") : t("本地运行器"),
@@ -654,9 +394,13 @@ export function renderModelsPage(host: HTMLElement): void {
   );
   const providerSelectEl = providerFieldHandle.select;
   providerSelectEl.id = "settings-model-provider";
+  // Whose form this is.  The draft restore compares it, so a re-render that
+  // lands on a different connection drops the draft instead of transplanting
+  // it — see MODEL_FORM_DRAFT_FIELD_IDS.
   providerSelectEl.dataset.formScope = `${role}|${cloudMode ? "cloud" : "local"}|${selected?.id ?? ""}`;
-  coreGrid.append(providerFieldHandle.root);
-
+  grid.append(providerFieldHandle.root);
+  // 「获取 ↗ API 密钥」：打开所选服务商创建密钥的控制台，注册账号、建密钥都在那里。
+  // 自定义配置、跟随别的用途、本地模型没有这一页，不显示。
   const keyLink = document.createElement("button");
   keyLink.type = "button";
   keyLink.className = "resume-link";
@@ -686,17 +430,21 @@ export function renderModelsPage(host: HTMLElement): void {
     },
   );
   baseUrlField.input.id = "settings-model-base-url";
+  // 地址有讲究的服务商（小米 MiMo：套餐地址和按量付费地址不同）在 Base URL 旁挂一个
+  // 「?」说明，跟着所选服务商换；跟随别的用途、本地模型不显示。
   const baseUrlLabel = baseUrlField.root.querySelector("label");
   let baseUrlHint: HTMLElement | null = null;
-  const paintBaseUrlHint = (providerId: string) => {
+  const paintBaseUrlHint = (provider: string) => {
     baseUrlHint?.remove();
     baseUrlHint = null;
-    const hint = cloudMode && !following ? baseUrlHintFor(providerId) : "";
+    const hint = cloudMode && !following ? baseUrlHintFor(provider) : "";
     if (hint && baseUrlLabel) {
       baseUrlHint = hintBadge(hint);
       baseUrlLabel.append(baseUrlHint);
     }
   };
+  // 同一类服务商的常用地址（小米：各地区 Token Plan 与按量付费 API）做成下拉，点箭头
+  // 选；输入框照样能手填。没有常用地址的服务商不出箭头，外观和以前一样。
   const baseUrlCombo = document.createElement("div");
   baseUrlCombo.className = "combo";
   baseUrlField.input.parentElement?.insertBefore(baseUrlCombo, baseUrlField.input);
@@ -726,13 +474,15 @@ export function renderModelsPage(host: HTMLElement): void {
       { width: baseUrlCombo.getBoundingClientRect().width, maxHeight: 280 },
     );
   });
-  const paintBaseUrlOptions = (providerId: string) => {
-    baseUrlOptionsProvider = providerId;
-    baseUrlCaret.hidden = !(cloudMode && !following && baseUrlOptionsFor(providerId).length);
+  const paintBaseUrlOptions = (provider: string) => {
+    baseUrlOptionsProvider = provider;
+    baseUrlCaret.hidden = !(cloudMode && !following && baseUrlOptionsFor(provider).length);
     baseUrlCombo.classList.toggle("no-caret", baseUrlCaret.hidden);
   };
   paintBaseUrlHint(formProvider);
   paintBaseUrlOptions(formProvider);
+  // 只改 Base URL 的可填性和占位符，不动它的值——草稿回填时要按服务商重放这段联动，
+  // 但绝不能把用户刚敲的 Base URL 冲掉。
   setApplyProviderDerivedState((value) => {
     if (!cloudMode) return;
     paintBaseUrlHint(value);
@@ -747,6 +497,10 @@ export function renderModelsPage(host: HTMLElement): void {
   });
   onProviderChange = (value) => {
     if (!cloudMode) {
+      // 本地运行器换人时 Base URL 也得跟着换：Ollama 和 LM Studio 监听的是不同端口，
+      // 留着旧地址会被失焦自动保存原样存下去，之后每次「测试连接」都失败，而界面上
+      // 没有一处提示地址不对。语义和云端那支一致——只在切换动作真的发生时重填，
+      // 没有预设的自定义本地服务保持原样，不拿空字符串洗掉用户填的值。
       const localDefault = LOCAL_PROVIDER_BASE_URL_DEFAULTS[value];
       if (localDefault) baseUrlField.input.value = localDefault;
       return;
@@ -755,181 +509,39 @@ export function renderModelsPage(host: HTMLElement): void {
     baseUrlField.input.value = providerBaseUrlDisabled.has(value)
       ? ""
       : providerBaseUrlDefaults[value] ?? "";
+    // 换了服务商就清空模型名称：A 家的模型 ID 拿到 B 家去必定报错。不预填任何型号，
+    // 各家换代太快，写死的推荐很快过时；由用户获取模型列表后自己选。换到自定义配置
+    // （各家自建网关）时保持原样，不拿空字符串去洗掉用户填的值。
     if (value !== "custom_openai") modelNameField.input.value = "";
-    // 切换到「自定义配置」或带多个可选地址的服务商时，自动展开「高级」让地址触手可及。
-    if (value === "custom_openai" || baseUrlOptionsFor(value).length > 0) {
-      openConnAdvancedFold?.();
-    }
     paintKeyLink();
   };
 
-  let apiKeyField: HTMLInputElement | null = null;
-  if (cloudMode) {
-    const preview = text(selected?.api_key_preview);
-    const keyInput = document.createElement("input");
-    keyInput.type = "password";
-    keyInput.autocomplete = "off";
-    keyInput.placeholder = apiKeyPlaceholder(selected, following, preview);
-    keyInput.disabled = following;
-    keyInput.id = "settings-model-api-key";
-    apiKeyField = keyInput;
-    const keyField = fieldWithHint(
-      t("API 密钥"),
-      keyInput,
-      t("粘贴后将自动保存并验证连接；留空表示沿用已保存的密钥。密钥仅保存在本机密钥存储中，不随配置导出（选择「导出（含密钥）」时除外）。"),
-    );
-    coreGrid.append(keyField);
-  }
-
-  const modelNameField = textField(
-    isPrimaryTranslation ? t("默认模型") : t("模型名称"),
-    formModel,
-    () => undefined,
-    {
-      placeholder: cloudMode ? t("输入模型 ID") : t("例如 qwen2.5:7b"),
-      hint: t("点击右侧箭头可展开候选列表；列表中没有的模型也可手动输入。"),
-    },
-  );
+  const modelNameField = textField(t("模型名称"), formModel, () => undefined, { placeholder: cloudMode ? t("输入模型 ID") : t("例如 qwen2.5:7b"), hint: t("点击右侧箭头可展开候选列表；列表中没有的模型也可手动输入。") });
   modelNameField.input.id = "settings-model-name";
   const catalogConnection = modelCatalogConnectionForRole(role);
   const renderedBaseUrl = baseUrlField.input.value;
+  // 模型列表属于「服务商 + Base URL」这个端点，和模型名无关：换个模型名不该把刚获取的
+  // 列表清掉（以前每次保存都会清，于是从列表里选了一个模型之后，箭头里就只剩一个
+  // 「服务商推荐型号」，想换回别的只能再获取一遍）。反过来，表单里换了服务商或地址，
+  // 列表就不再属于它，候选必须立刻消失，不能等重画——以前换到 B 家后箭头里列的
+  // 还是 A 家的模型。
   const catalogStillMatches = () => modelCatalogConnection[role] === catalogConnection
     && providerSelectEl.value === formProvider
     && baseUrlField.input.value === renderedBaseUrl;
   const currentCatalog = () => (catalogStillMatches() ? modelCatalog[role] || [] : []);
+  // 原来挂的是原生 <datalist>：候选只在输入框获得焦点且内容匹配时才冒出来，长得像一
+  // 条灰色系统条，跟这一页其余的下拉完全不是一套东西，用户也找不到「怎么把它调出来」。
+  // 改成输入框右侧一个箭头按钮，点开走 openMenu，和「浏览」那类锚定菜单同一套外观。
   attachModelNameDropdown(modelNameField.input, currentCatalog);
   baseUrlField.input.addEventListener("input", paintKeyLink);
   paintKeyLink();
-
-  // 自定义接口或本地模型需要首屏直接填 Base URL；主流云端服务商已有默认地址，Base URL 收纳进「高级」保持首屏 3 要素极简。
-  const showBaseUrlInPrimary = !cloudMode || formProvider === "custom_openai";
-  coreGrid.append(modelNameField.root);
-  if (showBaseUrlInPrimary) {
-    coreGrid.append(baseUrlField.root);
-  } else {
-    modelNameField.root.classList.add("span2");
-  }
-
-  // 全服务商自适应思考档位（C-13 ① 方案 1）：位于首屏「默认模型 / 模型名称」正下方。
-  // 普通非思考模型或空模型时完全隐藏（0 高度、0 占位）；支持思考的模型平滑浮现真实档位胶囊，点选即自动保存。
-  let currentThinkingValue = text(selected?.own_thinking, "auto");
-  const thinkingSegHost = document.createElement("div");
-  const thinkingRow = createField(t("思考档位"), thinkingSegHost);
-  thinkingRow.id = "settings-model-thinking-row";
-  thinkingRow.classList.add("thinking-tier-field", "span2");
-  thinkingRow.dataset.thinkingRow = "true";
-  thinkingRow.hidden = true;
-  thinkingRow.querySelector("label")?.append(
-    hintBadge(t("控制模型回复前的推理深度。文档翻译通常选择推荐档位更快、更省费用，且格式更稳定。")),
-  );
-  coreGrid.append(thinkingRow);
-
-  const selectedServerCap = (() => {
-    const rawCap = (selected as unknown as JsonObject | null)?.thinking_capability;
-    if (!rawCap || typeof rawCap !== "object" || Array.isArray(rawCap)) return null;
-    const capObj = rawCap as Record<string, unknown>;
-    if (typeof capObj.supported !== "boolean") return null;
-    return capObj as unknown as ThinkingCapability;
-  })();
-
-  let lastThinkingSig = "";
-  let saveThinkingSelection: (() => void) | null = null;
-  const paintThinkingRow = (animate = false) => {
-    if (following) {
-      thinkingRow.hidden = true;
-      lastThinkingSig = "";
-      clearElement(thinkingSegHost);
-      return;
-    }
-    const activeProvider = providerSelectEl.value;
-    const activeBaseUrl = baseUrlField.input.value;
-    const activeModel = modelNameField.input.value.trim();
-    const liveCatalogCaps = catalogStillMatches() ? modelCatalogCapabilities[role] : null;
-    let effectiveCaps = liveCatalogCaps;
-    if (
-      (!effectiveCaps || !effectiveCaps[activeModel])
-      && selectedServerCap
-      && activeModel
-      && activeModel === formModel
-      && activeProvider === formProvider
-      && activeBaseUrl === renderedBaseUrl
-    ) {
-      effectiveCaps = { ...(effectiveCaps || {}), [activeModel]: selectedServerCap };
-    }
-    const capability = detectThinkingCapability({
-      provider: activeProvider,
-      baseUrl: activeBaseUrl,
-      model: activeModel,
-      catalogCapabilities: effectiveCaps,
-    });
-    const options = resolveThinkingPillOptions(capability);
-    if (!capability.supported || !options.length) {
-      thinkingRow.hidden = true;
-      lastThinkingSig = "";
-      clearElement(thinkingSegHost);
-      return;
-    }
-    const activeValue = resolveActiveThinkingValue(currentThinkingValue, capability);
-    const sig = `${options.map((o) => `${o.value}:${o.label}`).join("|")}=${activeValue}`;
-    const wasHidden = thinkingRow.hidden;
-    if (sig === lastThinkingSig && !wasHidden) return;
-    lastThinkingSig = sig;
-    const segControl = createSegmented({
-      options: options.map((option) => ({ value: option.value, label: option.label })),
-      value: activeValue,
-      ariaLabel: t("思考档位"),
-      motionKey: `models.thinking.${role}.${selected?.id ?? ""}`,
-      onChange: (value) => {
-        currentThinkingValue = value;
-        lastThinkingSig = `${options.map((o) => `${o.value}:${o.label}`).join("|")}=${value}`;
-        saveThinkingSelection?.();
-      },
-    });
-    segControl.id = "settings-model-thinking";
-    segControl.classList.add("thinking-seg");
-    const buttons = segControl.querySelectorAll<HTMLButtonElement>("button");
-    options.forEach((option, index) => {
-      if (!buttons[index]) return;
-      buttons[index].title = option.title;
-      buttons[index].dataset.thinkingLevel = option.value;
-    });
-    clearElement(thinkingSegHost);
-    thinkingSegHost.append(segControl);
-    thinkingRow.hidden = false;
-    if (animate && wasHidden && motionAllowed() && typeof thinkingRow.animate === "function") {
-      thinkingRow.animate(
-        [
-          { opacity: 0, transform: "translateY(-4px)" },
-          { opacity: 1, transform: "translateY(0)" },
-        ],
-        { duration: 180, easing: "ease-out" },
-      );
-    }
-  };
-  paintThinkingRow(false);
-  modelNameField.input.addEventListener("input", () => paintThinkingRow(true));
-  modelNameField.input.addEventListener("change", () => paintThinkingRow(true));
-  providerSelectEl.addEventListener("change", () => paintThinkingRow(true));
-  baseUrlField.input.addEventListener("input", () => paintThinkingRow(true));
-  baseUrlField.input.addEventListener("change", () => paintThinkingRow(true));
-
-  detailBody.append(coreGrid);
-
-  // ---- 高级字段（收纳进「高级」折叠区：连接方式、接口地址、协议、连接名称） ----
-  const advancedGrid = document.createElement("div");
-  advancedGrid.className = "grid2";
-  advancedGrid.append(accessBar);
-  if (!showBaseUrlInPrimary) {
-    baseUrlField.root.classList.add("span2");
-    advancedGrid.append(baseUrlField.root);
-  }
+  // 两列：连接方式 | 服务商；模型名称 | Base URL；API 密钥 | 文本请求协议；连接名称整行。
+  // 都要等 modelNameField 建好之后再挂进 DOM，因为 onProviderChange 的闭包引用它。
+  grid.append(modelNameField.root, baseUrlField.root);
+  detailBody.append(grid);
 
   let apiModeSelect: HTMLSelectElement | null = null;
   let apiModeRoot: HTMLElement | null = null;
-  const currentApiMode = text(
-    following ? followConnection?.api_mode || selected?.api_mode : selected?.connection_mode === "cloud" ? selected.api_mode : selected?.own_cloud_api_mode || (selected ? "auto" : rolePayload.api_mode),
-    "auto",
-  );
   if (cloudMode) {
     const apiModeField = selectField(
       t("文本请求协议"),
@@ -938,60 +550,93 @@ export function renderModelsPage(host: HTMLElement): void {
         { value: "chat", label: "Chat Completions" },
         { value: "responses", label: "Responses" },
       ],
-      currentApiMode,
+      text(following ? followConnection?.api_mode || selected?.api_mode : selected?.connection_mode === "cloud" ? selected.api_mode : selected?.own_cloud_api_mode || (selected ? "auto" : rolePayload.api_mode), "auto"),
       () => undefined,
       { disabled: following, hint: t("如不确定，请选择「自动识别」；仅在服务商明确要求时手动指定。") },
     );
     apiModeSelect = apiModeField.select;
     apiModeRoot = apiModeField.root;
-    advancedGrid.append(apiModeRoot);
+  }
+
+  // 深度思考：目前只有阿里百炼的千问认这个开关，只在服务商选百炼时出现。跟随连接用
+  // 来源连接的设置，这里不显示。默认「跟随模型默认」，不传参数，和以前完全一样。
+  let thinkingSelect: HTMLSelectElement | null = null;
+  let thinkingRoot: HTMLElement | null = null;
+  if (cloudMode && !following) {
+    const thinkingField = selectField(
+      t("深度思考"),
+      [
+        { value: "auto", label: t("跟随模型默认") },
+        { value: "off", label: t("不启用") },
+        { value: "on", label: t("启用") },
+      ],
+      normalizeLegacyThinkingOption(selected?.own_thinking),
+      () => undefined,
+      { hint: t("启用后模型先思考再作答，复杂内容可能更准确，但速度较慢、费用较高；不启用时直接翻译。") },
+    );
+    thinkingSelect = thinkingField.select;
+    thinkingSelect.id = "settings-model-thinking";
+    thinkingRoot = thinkingField.root;
   }
 
   const labelField = textField(t("连接名称"), selected?.label ?? "", () => undefined, { placeholder: t("例如 主账号 / 备用厂商") });
   const connectionLabelField = labelField.input;
   connectionLabelField.id = "settings-model-connection-label";
   labelField.root.classList.add("span2");
-  advancedGrid.append(labelField.root);
 
-  const connAdvancedBody = document.createElement("div");
-  connAdvancedBody.className = "model-adv-body";
-  connAdvancedBody.append(advancedGrid);
+  let apiKeyField: HTMLInputElement | null = null;
+  if (cloudMode) {
+    const preview = text(selected?.api_key_preview);
+    const keyInput = document.createElement("input");
+    keyInput.type = "password";
+    keyInput.autocomplete = "off";
+    // 已保存的密钥直接以掩码当占位符摆在框里，不再在下面挂一行注释：注释和输入框
+    // 中间隔着一段空白，「已保存」和「这个框是空的」看上去像在说两件互相矛盾的事。
+    keyInput.placeholder = apiKeyPlaceholder(selected, following, preview);
+    keyInput.disabled = following;
+    keyInput.id = "settings-model-api-key";
+    apiKeyField = keyInput;
+    const keyField = fieldWithHint(t("API 密钥"), keyInput, t("留空表示沿用已保存的密钥；密钥仅保存在本机密钥存储中，不随配置导出（选择「导出（含密钥）」时除外）。"));
+    grid.append(keyField);
+  }
+  if (apiModeRoot) grid.append(apiModeRoot);
+  if (thinkingRoot) grid.append(thinkingRoot);
+  grid.append(labelField.root);
+  // 有深度思考那一行时，它和连接名称各占半行；没有时连接名称照旧占整行。
+  const paintThinking = () => {
+    if (!thinkingRoot) return;
+    const shown = providerSelectEl.value === "dashscope";
+    thinkingRoot.hidden = !shown;
+    labelField.root.classList.toggle("span2", !shown);
+  };
+  paintThinking();
+  providerSelectEl.addEventListener("change", paintThinking);
 
-  if (role !== "cleaner") {
-    const rateNote = document.createElement("p");
-    rateNote.className = "sec-note rate-pointer";
-    rateNote.append(document.createTextNode(t("速率与批次节奏在「翻译参数」中设置。")));
+  // 速率与重试不再按模型设置（v38 起在「翻译参数」里按文件类型设置），这里只留一句说明
+  // 指过去。清洗记忆库没有对应的设置项，只说自动保存。
+  const rateNote = document.createElement("p");
+  rateNote.className = "sec-note rate-pointer";
+  if (role === "cleaner") {
+    rateNote.textContent = t("离开输入框后自动保存，也可点「保存配置」立即保存。");
+  } else {
+    rateNote.append(document.createTextNode(t("离开输入框后自动保存，也可点「保存配置」立即保存。速率与重试在「翻译参数」中按文件类型设置。")));
     const goto = document.createElement("button");
     goto.type = "button";
     goto.className = "resume-link";
     goto.textContent = t("前往");
-    goto.addEventListener("click", () => openSettingsPage("rate", role === "translation" ? "excel" : "pdf"));
+    goto.addEventListener("click", () => openSettingsPage("params", role === "translation" ? "excel" : "pdf"));
     rateNote.append(goto);
-    connAdvancedBody.append(rateNote);
   }
+  detailBody.append(rateNote);
 
-  const advMetaParts: string[] = [];
-  if (access === "local") advMetaParts.push(t("本地模型"));
-  else if (following) advMetaParts.push(t("跟随{0}", MODEL_ROLE_SHORT_LABELS[sourceRole] || sourceRole));
-  if (cloudMode && !following && formBaseUrl && formBaseUrl !== (providerBaseUrlDefaults[formProvider] ?? "")) {
-    advMetaParts.push(t("自定义地址"));
-  }
-  if (cloudMode && currentApiMode !== "auto") {
-    advMetaParts.push(currentApiMode === "responses" ? "Responses" : "Chat Completions");
-  }
-  const connAdvancedFold = settingsFold(`model-conn-advanced:${role}`, {
-    title: t("高级"),
-    meta: advMetaParts.length ? advMetaParts.join(" · ") : t("连接方式、接口地址与协议"),
-    content: connAdvancedBody,
-  });
-  connAdvancedFold.dataset.modelAdvanced = "connection";
-  openConnAdvancedFold = () => {
-    if (!connAdvancedFold.classList.contains("open")) {
-      connAdvancedFold.querySelector<HTMLElement>(".fold-h")?.click();
-    }
-  };
-
-  // ---- 内联状态行 + 轻量次级动作按钮（无冗余「保存配置」蓝色主按钮） ----
+  // 状态胶囊。取的是**当前选中那条连接**的测试结果，不是角色级的那份——角色级状态
+  // 是主用连接的镜像（core/model_roles.py 里照抄 primary 的三个字段），拿它当详情卡的
+  // 状态，新建的第二条连接一挂上来就顶着主用连接的「测试通过」，用户会以为它已经验过。
+  // 现在列表始终是本角色拥有的连接，每行都有独立测试结论。
+  //
+  // 整块做成可重画的：失焦自动保存不重画整页（会抢焦点），但换了模型或密钥之后测试
+  // 结论已经被后端打回「未测试」，这里还挂着「测试通过」就是在报告没发生的事。
+  // 节底一行：左边状态胶囊和自动保存时间，右边三个按钮；失败原因在这一行下面。
   const formFoot = document.createElement("div");
   formFoot.className = "conn-foot";
   const statusRow = document.createElement("div");
@@ -1000,31 +645,31 @@ export function renderModelsPage(host: HTMLElement): void {
   autoSaveNote.className = "conn-saved";
   const statusReasonNote = document.createElement("div");
   statusReasonNote.className = "conn-reason";
-  let autoVerifying = false;
-
   const paintStatus = (connection: PoolConnection | null) => {
     const availabilitySource: JsonObject = connection
       ? { availability_status: connection.availability_status, availability_message: connection.availability_message, availability_checked_at: connection.availability_checked_at, config_problem: connection.config_problem ?? "", image_input: connection.image_input ?? "" }
       : rolePayload;
+    // 配置本身用不了（多半是跟随的来源换了服务商）和「测过、没通过」是两回事：前者不用
+    // 去点「测试连接」，要改的是连接方式或服务商，所以胶囊写「不可用」而不是「测试失败」。
     const configProblem = text(availabilitySource.config_problem);
     const availability = text(availabilitySource.availability_status, "unknown");
-    const availabilityTone = autoVerifying
-      ? ""
-      : availability === "available" ? "done" : availability === "unavailable" || configProblem ? "error" : "";
-    const availabilityLabel = autoVerifying
-      ? t("正在保存并验证…")
-      : configProblem
-        ? t("不可用")
-        : availability === "available" ? t("已连通并保存") : availability === "unavailable" ? t("测试失败") : t("未测试");
+    const availabilityTone = availability === "available" ? "done" : availability === "unavailable" ? "error" : "";
+    const availabilityLabel = configProblem
+      ? t("不可用")
+      : availability === "available" ? t("测试通过") : availability === "unavailable" ? t("测试失败") : t("未测试");
     const checkedAt = formatCheckedAt(text(availabilitySource.availability_checked_at));
     const matches = catalogStillMatches();
     const list = currentCatalog();
+    const catalogChip = statusChip(list.length ? t("{0} 个可用模型", list.length) : t("未获取列表"), list.length ? "done" : "");
+    catalogChip.title = matches ? (tx(modelCatalogMessage[role]) || t("尚未获取当前连接的模型列表。")) : t("当前连接尚未获取模型列表。保存配置后可手动获取。");
     const availChip = statusChip(availabilityLabel, availabilityTone);
     availChip.title = tx(text(availabilitySource.availability_message, t("当前配置尚未测试。"))) + (checkedAt ? ` · ${checkedAt}` : "");
-    const catalogChip = statusChip(list.length ? t("{0} 个可用模型", list.length) : t("未获取列表"), list.length ? "done" : "");
-    catalogChip.title = matches ? (tx(modelCatalogMessage[role]) || t("尚未获取当前连接的模型列表。")) : t("粘贴密钥后将自动获取，或点击右侧「获取模型列表」。");
     clearElement(statusRow);
-    statusRow.append(availChip, catalogChip);
+    statusRow.append(catalogChip, availChip);
+    // 审核要看图：测试连接发一张写着字的图，读出来才算能识别图片（core/image_input_check.py）。
+    // 旧版本的「测试通过」只说明接口通了，没确认过能不能看图，这里点明，免得当成已验过。
+    // 只跟着「测试通过 / 测试失败」一起出现：换了模型又换回来时，旧结论还记着，但胶囊已回到
+    // 「未测试」，这时再写「不能识别图片」读起来自相矛盾（开始任务时照样会按旧结论提醒）。
     if (role === "pdf_review" && !configProblem && availability !== "unknown") {
       const imageInput = text(availabilitySource.image_input);
       const imageLabel = imageInput === "yes"
@@ -1044,6 +689,12 @@ export function renderModelsPage(host: HTMLElement): void {
     }
     statusRow.append(autoSaveNote);
 
+    // 失败原因必须看得见。之前它只挂在胶囊的 title 上：不悬停就永远读不到，用户面对一个
+    // 红色的「测试失败」没有任何线索（是密钥错、地址错，还是对方在维护），只能反复点
+    // 「测试连接」。「未获取列表」同样——光看这四个字看不出下一步该点哪里。
+    // 胶囊上已经写了「测试失败」，原因这里不再重复一遍；只有失败原因那一句和胶囊同用琥珀色，
+    // 后面「还没获取模型列表」这类普通说明保持灰色。旧版本存下的原因还带着
+    // 「XX连接测试失败：」前缀，显示前去掉。
     const statusParts: HTMLElement[] = [];
     if (availability === "unavailable") {
       const reason = text(availabilitySource.availability_message, t("上次测试未记录原因，请重新测试。"))
@@ -1054,11 +705,11 @@ export function renderModelsPage(host: HTMLElement): void {
       statusParts.push(failure);
       if (role === "image" && !pdfUsesTextRoutes()) statusParts.push(buildUseTextRoutesButton());
     }
-    if (!list.length && !autoVerifying && availability !== "available") {
+    if (!list.length) {
       const note = document.createElement("span");
-      note.textContent = matches && modelCatalogMessage[role]
-        ? tx(modelCatalogMessage[role])
-        : t("粘贴 API 密钥后将自动拉取模型列表并测试连通。");
+      note.textContent = matches
+        ? tx(modelCatalogMessage[role]) || t("尚未获取当前连接的模型列表，请点击「获取模型列表」。")
+        : t("当前连接尚未获取模型列表。请保存配置后点击「获取模型列表」。");
       statusParts.push(note);
     }
     statusReasonNote.hidden = !statusParts.length;
@@ -1069,6 +720,11 @@ export function renderModelsPage(host: HTMLElement): void {
   };
   paintStatus(selected);
 
+  // 保存 / 获取模型 / 测试连接 / 导出导入
+  // 提交是串行排队的，真正发出去时可能已经隔了一次重画：用户切了角色卡、切了
+  // 云端/本地、换了选中的连接。所以「这份表单属于谁、该走哪条路由」必须在渲染这一刻
+  // 就定死，随表单一起排队；到执行时再去读全局状态，会把这一份值写到另一个角色头上，
+  // 或者带着云端服务商发出一个 mode=local。
   const readModelForm = (): ModelFormSubmission => ({
     role,
     access,
@@ -1081,20 +737,25 @@ export function renderModelsPage(host: HTMLElement): void {
     apiKey: apiKeyField?.value ?? "",
     connectionLabel: connectionLabelField.value,
     apiMode: apiModeSelect?.value ?? "auto",
-    thinking: currentThinkingValue,
+    thinking: normalizeLegacyThinkingOption(thinkingSelect?.value),
   });
   setSubmitModelForm(() => {
     const form = readModelForm();
     return queueModelFormSave(() => saveModel(form, { silent: true }));
   });
 
-  // 高级折叠区里的用途卡与连接列表（需要在 syncAfterSave 中就地更新）。
-  let seg = buildRoleSeg();
-  let listCard = buildConnectionListCard(role);
-
+  // 失焦即保存。用户的原话：「任何离开焦点的行为都应该自动保存」。change 事件只在值
+  // 真的变了之后失焦才触发，所以不会出现「点进去又点出来也发一次请求」。这里刻意不
+  // 重画：重画会把焦点从用户正要去的下一个字段上抢走。
+  //
+  // 不重画整页，但保存之后这一页上「别处」显示的东西必须跟上：角色卡上的模型名、连接
+  // 列表的名称和「无密钥」标记、测试结论（换模型/密钥后后端已打回未测试）、速率（换
+  // 模型后落到另一档）、「未保存」标记、密钥框。以前这些都要等下一次整页重画才变，
+  // 用户看到的是一半新一半旧的页面，再一重画数值又「自己变了」。
   const syncAfterSave = (sentApiKey: string) => {
     if (!detailCard.isConnected || modelRole !== role) return;
     const fresh = activeConnection(role);
+    // 选中的连接已经换了：下一次整页重画会按新连接画，这里不去改一张过期的表单。
     if ((fresh?.id ?? "") !== (selected?.id ?? "")) return;
     const nextSeg = buildRoleSeg();
     seg.replaceWith(nextSeg);
@@ -1109,83 +770,21 @@ export function renderModelsPage(host: HTMLElement): void {
     }
     paintStatus(fresh);
     if (apiKeyField) {
+      // 密钥已经存进本机密钥存储，框里不该继续留着明文；之后每次失焦保存也不会再
+      // 把同一把密钥重复提交、把测试结论一次次打回「未测试」。
       if (sentApiKey && apiKeyField.value === sentApiKey) apiKeyField.value = "";
       apiKeyField.placeholder = apiKeyPlaceholder(fresh, following, text(fresh?.api_key_preview));
     }
   };
-
-  let lastAutoVerifiedKey = "";
-
-  // 粘贴/填写密钥后一站式：保存 → 拉取可用模型 → （有模型时）测试连通性，全程内联反馈。
-  const runAutoSaveAndVerify = (opts: { fetchCatalog: boolean; testConnectivity: boolean }): void => {
-    const form = readModelForm();
-    void queueModelFormSave(async () => {
-      autoVerifying = true;
-      autoSaveNote.textContent = t("正在保存并验证连接…");
-      paintStatus(activeConnection(role));
-      try {
-        await saveModel(form, { silent: true });
-        syncAfterSave(form.apiKey);
-        let fetchedCount = 0;
-        if (opts.fetchCatalog && form.selectedId) {
-          try {
-            const cat = await client.request<{
-              ok: boolean;
-              models: string[];
-              message: string;
-              capabilities?: Record<string, ThinkingCapability>;
-            }>(
-              `/api/models/catalog/${encodeURIComponent(role)}`,
-              { method: "POST", body: JSON.stringify({ refresh: true, connection_id: form.selectedId }) },
-            );
-            modelCatalog[role] = cat.models;
-            if (cat.capabilities) modelCatalogCapabilities[role] = cat.capabilities;
-            modelCatalogMessage[role] = cat.message;
-            modelCatalogConnection[role] = modelCatalogConnectionForRole(role);
-            fetchedCount = cat.models.length;
-            paintThinkingRow(true);
-          } catch {
-            // 部分自定义网关不提供 /models 接口，不影响后续测试连接。
-          }
-        }
-        const currentModel = modelNameField.input.value.trim();
-        let testedOk = false;
-        if (opts.testConnectivity && currentModel && form.selectedId) {
-          try {
-            const testRes = await client.request<{ ok: boolean; message: string }>(
-              `/api/models/connectivity/${encodeURIComponent(role)}`,
-              { method: "POST", body: JSON.stringify({ connection_id: form.selectedId }) },
-            );
-            testedOk = Boolean(testRes.ok);
-            await refreshModelRoles();
-          } catch {
-            await refreshModelRoles();
-          }
-        }
-        autoVerifying = false;
-        const clock = new Date().toLocaleTimeString(localeTag(), { hour: "2-digit", minute: "2-digit" });
-        if (testedOk) {
-          autoSaveNote.textContent = t("已连通并保存 · {0}", clock);
-        } else if (fetchedCount > 0 && !currentModel) {
-          autoSaveNote.textContent = t("已保存 · 获取到 {0} 个模型，请选择默认模型", fetchedCount);
-        } else {
-          autoSaveNote.textContent = t("已自动保存 · {0}", clock);
-        }
-        syncAfterSave("");
-      } catch (error) {
-        autoVerifying = false;
-        autoSaveNote.textContent = "";
-        paintStatus(activeConnection(role));
-        showToast({ message: t("自动保存失败：{0}", errorMessage(error)), error: true });
-      }
-    });
+  const autoSaveOnBlur = (event: Event) => {
+    const field = event.currentTarget as HTMLInputElement | HTMLSelectElement;
+    if (field.disabled) return;
+    // 服务商下拉先派发 change，随后才回调 onProviderChange 重填 Base URL 和推荐模型名。
+    // 在这里同步读表单会读到换服务商之前的模型名：换成 DeepSeek 后存下的是空模型名，
+    // 刷新后卡片显示「缺少模型名称」。推迟到当前事件处理完再读。
+    queueMicrotask(() => saveFormNow());
   };
-
-  const saveFormNow = (verifyAfter = false) => {
-    if (verifyAfter) {
-      runAutoSaveAndVerify({ fetchCatalog: false, testConnectivity: true });
-      return;
-    }
+  const saveFormNow = () => {
     const form = readModelForm();
     void queueModelFormSave(async () => {
       try {
@@ -1198,157 +797,64 @@ export function renderModelsPage(host: HTMLElement): void {
       }
     });
   };
-  saveThinkingSelection = () => saveFormNow(false);
-
-  const autoSaveOnBlur = (event: Event) => {
-    const field = event.currentTarget as HTMLInputElement | HTMLSelectElement;
-    if (field.disabled) return;
-    if (field === apiKeyField) {
-      const value = apiKeyField.value.trim();
-      if (!value) return;
-      if (value === lastAutoVerifiedKey) {
-        lastAutoVerifiedKey = "";
-        return;
-      }
-      lastAutoVerifiedKey = value;
-      queueMicrotask(() => runAutoSaveAndVerify({ fetchCatalog: true, testConnectivity: true }));
-      return;
-    }
-    if (field === modelNameField.input) {
-      const hasKeyOrLocal = !cloudMode || Boolean(activeConnection(role)?.has_api_key) || Boolean(apiKeyField?.value.trim());
-      const shouldVerify = Boolean(modelNameField.input.value.trim()) && hasKeyOrLocal;
-      queueMicrotask(() => saveFormNow(shouldVerify));
-      return;
-    }
-    queueMicrotask(() => saveFormNow(false));
-  };
-
-  if (apiKeyField) {
-    apiKeyField.addEventListener("paste", () => {
-      window.setTimeout(() => {
-        if (!apiKeyField || apiKeyField.disabled) return;
-        const pasted = apiKeyField.value.trim();
-        if (!pasted) return;
-        lastAutoVerifiedKey = pasted;
-        runAutoSaveAndVerify({ fetchCatalog: true, testConnectivity: true });
-      }, 0);
-    });
-  }
-
-  for (const field of [providerSelectEl, baseUrlField.input, modelNameField.input, connectionLabelField, apiKeyField, apiModeSelect]) {
+  for (const field of [providerSelectEl, baseUrlField.input, modelNameField.input, connectionLabelField, apiKeyField, apiModeSelect, thinkingSelect]) {
     field?.addEventListener("change", autoSaveOnBlur);
   }
 
+  const doSaveModel = () => {
+    const form = readModelForm();
+    return reRenderAfter(
+      () => queueModelFormSave(() => saveModel(form)),
+      { preserveDraft: false },
+    );
+  };
   const formActions = fieldRow([
-    createBusyButton({
-      label: t("获取模型列表"),
-      busyLabel: t("获取中…"),
-      busyKey: `catalog:${role}:${selected?.id ?? ""}`,
-      variant: "ghost",
-      size: "mini",
-      onClick: () => reRenderAfter(async () => {
-        await ensureFormSavedBeforeCatalog();
-        const result = await client.request<{
-          ok: boolean;
-          models: string[];
-          message: string;
-          capabilities?: Record<string, ThinkingCapability>;
-        }>(
-          `/api/models/catalog/${encodeURIComponent(role)}`,
-          { method: "POST", body: JSON.stringify({ refresh: true, connection_id: selected?.id ?? "" }) },
-        );
-        modelCatalog[role] = result.models;
-        if (result.capabilities) modelCatalogCapabilities[role] = result.capabilities;
-        modelCatalogMessage[role] = result.message;
-        modelCatalogConnection[role] = modelCatalogConnectionForRole(role);
-        showToast({ message: result.models.length ? t("已获取 {0} 个模型，可通过模型名称右侧的箭头选择。", result.models.length) : tx(result.message), error: !result.ok });
-      }, { preserveDraft: false }),
-    }),
-    createBusyButton({
-      label: t("测试连接"),
-      busyLabel: t("测试中…"),
-      busyKey: `test:${role}:${selected?.id ?? ""}`,
-      variant: "ghost",
-      size: "mini",
-      onClick: () => reRenderAfter(async () => {
-        await ensureFormSavedBeforeCatalog();
-        const result = await client.request<{ ok: boolean; message: string }>(
-          `/api/models/connectivity/${encodeURIComponent(role)}`,
-          { method: "POST", body: JSON.stringify({ connection_id: selected?.id ?? "" }) },
-        );
-        showToast({ message: tx(result.message), error: !result.ok });
-        await refreshModelRoles();
-      }, { preserveDraft: false }),
-    }),
+    // 三个按钮都要等结果：点下就转圈锁住，连点只发一次（maple 12-05：以前点了没反应，容易多点）。
+    // busyKey 带上用途和连接：等结果时表单被整块重画，新画的按钮照样在转。
+    createBusyButton({ label: t("获取模型列表"), busyLabel: t("获取中…"), busyKey: `catalog:${role}:${selected?.id ?? ""}`, size: "mini", onClick: () => reRenderAfter(async () => {
+      await ensureFormSavedBeforeCatalog();
+      const result = await client.request<{ ok: boolean; models: string[]; message: string }>(
+        `/api/models/catalog/${encodeURIComponent(role)}`,
+        { method: "POST", body: JSON.stringify({ refresh: true, connection_id: selected?.id ?? "" }) },
+      );
+      modelCatalog[role] = result.models;
+      modelCatalogMessage[role] = result.message;
+      modelCatalogConnection[role] = modelCatalogConnectionForRole(role);
+      showToast({ message: result.models.length ? t("已获取 {0} 个模型，可通过模型名称右侧的箭头选择。", result.models.length) : tx(result.message), error: !result.ok });
+      // 表单已经被 ensureFormSavedBeforeCatalog 提交了，重画该显示服务端回填的值，
+      // 再把草稿盖回去只会让「已保存的密钥」以明文停在框里。
+    }, { preserveDraft: false }) }),
+    createBusyButton({ label: t("测试连接"), busyLabel: t("测试中…"), busyKey: `test:${role}:${selected?.id ?? ""}`, size: "mini", onClick: () => reRenderAfter(async () => {
+      await ensureFormSavedBeforeCatalog();
+      // 测的必须是面板正在显示的这条连接：不带 id 时后端一律拨主连接。
+      const result = await client.request<{ ok: boolean; message: string }>(
+        `/api/models/connectivity/${encodeURIComponent(role)}`,
+        { method: "POST", body: JSON.stringify({ connection_id: selected?.id ?? "" }) },
+      );
+      showToast({ message: tx(result.message), error: !result.ok });
+      await refreshModelRoles();
+    }, { preserveDraft: false }) }),
+    createBusyButton({ label: t("保存配置"), busyLabel: t("保存中…"), busyKey: `save:${role}`, icon: "check", variant: "primary", size: "mini", onClick: doSaveModel }),
   ]);
   formActions.classList.add("acts");
   formFoot.append(statusRow, formActions);
-  detailBody.append(formFoot, statusReasonNote, connAdvancedFold);
+  detailBody.append(formFoot, statusReasonNote);
   host.append(connSec.root);
 
-  // ---- 高级 · 分用途独立模型与备用故障转移（默认折叠；有自定义时摘要行轻提示防迷路） ----
-  const { customRoleCount, backupConnectionCount } = summarizeRoleOverridesAndFailover(modelRoles);
-  const failoverMetaParts: string[] = [];
-  if (customRoleCount > 0) failoverMetaParts.push(t("已自定义 {0} 项用途覆盖", customRoleCount));
-  if (backupConnectionCount > 0) failoverMetaParts.push(t("已配置 {0} 条备用连接", backupConnectionCount));
-  const failoverMeta = failoverMetaParts.length
-    ? failoverMetaParts.join(" · ")
-    : t("按用途指定专用模型、备用连接故障转移");
-
-  const failoverContent = document.createElement("div");
-  failoverContent.className = "model-failover-body";
-  const rolesHint = document.createElement("p");
-  rolesHint.className = "sec-note";
-  rolesHint.textContent = t("默认所有文本类文档共用主力模型；如需为扫描件/图片重绘、逐页审核或记忆库清洗单独指定模型，可在此切换用途。");
-  const poolHead = document.createElement("div");
-  poolHead.className = "model-pool-head";
-  const poolTitle = document.createElement("b");
-  poolTitle.textContent = t("{0}的连接列表", MODEL_ROLE_SHORT_LABELS[role] || role);
-  poolHead.append(poolTitle, buildAddConnectionButton(role));
-  failoverContent.append(rolesHint, seg, poolHead, listCard);
-
-  // A-06：移除页底冗余的「分散到不同连接」独立区块；仅在真正配置了多条连接时收纳在此折叠区底部。
-  if (backupConnectionCount > 0) {
-    const spreadSw = createSwitch({
-      checked: Boolean(settings?.spread_tasks_across_connections),
-      onChange: (checked) => void reRenderAfter(() => persistSettings({ spread_tasks_across_connections: checked })),
-    });
-    spreadSw.setAttribute("aria-label", t("多个任务同时运行时分散到不同连接"));
-    failoverContent.append(optRow({
-      title: t("多个任务同时运行时分散到不同连接"),
-      hint: t("关闭时，所有任务均使用主用连接，其他连接仅作故障切换备用；开启后，同时运行的任务各自占用一条空闲连接。"),
-      desc: t("多个任务共用同一条连接时，请求会叠加，可能被服务商限速，费用也会增加。"),
-      control: spreadSw,
-    }));
-  }
-
-  const failoverSec = sec({ className: "roles-sec" });
-  const failoverFold = settingsFold("model-roles-failover", {
-    title: t("高级 · 分用途模型与备用连接"),
-    meta: failoverMeta,
-    open: role !== "translation" || Boolean(secondaryConnection),
-    content: failoverContent,
+  // 多个任务同时运行：全局行为，不属于某个用途，放在页底。
+  const spreadSw = createSwitch({
+    checked: Boolean(settings?.spread_tasks_across_connections),
+    onChange: (checked) => void reRenderAfter(() => persistSettings({ spread_tasks_across_connections: checked })),
   });
-  failoverFold.dataset.modelAdvanced = "roles-failover";
-  failoverSec.body.append(failoverFold);
-  host.append(failoverSec.root);
-
-  // BUG-12：点击「+ 新增连接」后自动平滑滚入编辑表单并聚焦首个必填输入框。
-  if (pendingNewConnectionFocus) {
-    pendingNewConnectionFocus = false;
-    requestAnimationFrame(() => {
-      if (!detailBody.isConnected) return;
-      detailBody.scrollIntoView({ behavior: motionAllowed() ? "smooth" : "auto", block: "nearest" });
-      const target = (showBaseUrlInPrimary && !baseUrlField.input.disabled && !baseUrlField.input.value.trim())
-        ? baseUrlField.input
-        : (apiKeyField && !apiKeyField.disabled)
-          ? apiKeyField
-          : !modelNameField.input.disabled
-            ? modelNameField.input
-            : null;
-      target?.focus();
-    });
-  }
+  spreadSw.setAttribute("aria-label", t("多个任务同时运行时分散到不同连接"));
+  const spreadSec = sec();
+  spreadSec.body.append(optRow({
+    title: t("多个任务同时运行时分散到不同连接"),
+    hint: t("关闭时，所有任务均使用主用连接，其他连接仅作故障切换备用；开启后，同时运行的任务各自占用一条空闲连接。"),
+    desc: t("多个任务共用同一条连接时，请求会叠加，可能被服务商限速，费用也会增加。"),
+    control: spreadSw,
+  }));
+  host.append(spreadSec.root);
 }
 
 function apiKeyPlaceholder(connection: PoolConnection | null, following: boolean, preview: string): string {
@@ -1447,8 +953,7 @@ function buildAddConnectionButton(role: string): HTMLButtonElement {
       modelRoles[role] = payload;
       const added = Array.isArray(payload.connections) ? payload.connections : [];
       if (added.length) selectConnection(role, text(record(added[added.length - 1]).id));
-      pendingNewConnectionFocus = true;
-      showToast({ message: t("已新增一条连接，填写信息后将自动保存并验证。") });
+      showToast({ message: t("已新增一条连接。填写 Base URL、模型和密钥后，点击「保存配置」。") });
     }, { preserveDraft: false }), // 表单切到了新连接的空白字段，不该把旧连接的草稿糊上去
   });
 }
