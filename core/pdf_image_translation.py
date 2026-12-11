@@ -601,6 +601,10 @@ def _page_has_text_layer(page, source_pdf: str = "", page_index: int = -1) -> bo
         return False
     if sum(1 for ch in text if ch.isalpha()) < 20:
         return False
+    from core.pdf_vector.classify import is_garbled_text_layer
+
+    if is_garbled_text_layer(text):
+        return False
     if not source_pdf or page_index < 0:
         return True
     try:
@@ -1768,6 +1772,11 @@ class PdfImageTranslationRunner(
         self._assembled_page_maps: dict[str, dict[str, Any]] = {}
         self._process_artifacts: ProcessArtifacts | None = None
         self._process_work_dir: Path | None = None
+        # 句级/页级断点续译账本（core.translation_core.resume_ledger，A-01）
+        self._resume_writer: Any = None
+        self._resume_replay: Any = None
+        # 旋转扫描页扶正记录：(source_path_key, page_number) -> 顺时针旋转角（90/180/270）
+        self._scan_page_rotations: dict[tuple[str, int], int] = {}
         self._result_patch: dict[str, Any] = {}
         self._output_name_engine = None
         self._output_name_engine_failed = False
@@ -2556,6 +2565,17 @@ class PdfImageTranslationRunner(
             )
             self._process_work_dir = Path(self._process_artifacts.work_dir)
             self._process_work_dir.mkdir(parents=True, exist_ok=True)
+            from core.translation_core import resume_ledger
+
+            self._resume_writer, self._resume_replay = resume_ledger.open_for_task(
+                self._process_work_dir,
+                kind="pdf",
+                surface="pdf",
+                target_lang=str(self._settings.pdf.target_lang or "zh"),
+                files=self._files,
+                resume_output_dir=self._resume_output_dir or None,
+                log=self._log,
+            )
             max_attempts = max_page_generation_attempts(
                 self._settings.pdf.page_retry_attempts
             )
@@ -4457,6 +4477,17 @@ class PdfImageTranslationRunner(
                 source_path = source_pages_dir / page_image_name(page_index + 1, page_count)
                 source_path.parent.mkdir(parents=True, exist_ok=True)
                 image = bitmap.to_pil()
+                scan_rotation = self._detect_scan_page_rotation(image)
+                if scan_rotation in {90, 180, 270}:
+                    from core.pdf_vector.classify import straighten_scan_image
+
+                    image = straighten_scan_image(image, scan_rotation)
+                    self._scan_page_rotations[(source_path_key, page_index + 1)] = scan_rotation
+                    self._log(
+                        "INFO",
+                        f"[{file_name}] 第 {page_index + 1} 页检出扫描方向旋转 {scan_rotation}°，"
+                        "已自动扶正识别并在装配时还原方向。",
+                    )
                 image.save(source_path, format="PNG")
                 source_width_px, source_height_px = image.size
             finally:
@@ -4565,6 +4596,17 @@ class PdfImageTranslationRunner(
             if not self._pdf_component_ok:
                 self._log("WARN", "未安装「PDF 处理组件」：原位替换的页改用保底方式。可在插件页安装。")
         return self._pdf_component_ok
+
+    def _detect_scan_page_rotation(self, image) -> int:
+        """检测扫描页图像的顺时针旋转角度（0/90/180/270），供渲染期自动扶正（Item 103 A-04）。"""
+        from core.pdf_vector.classify import detect_scan_image_rotation
+
+        hooks = self._inplace_hooks or self._page_text_hooks
+        ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
+        tesseract = getattr(hooks, "tesseract", None) if hooks is not None else None
+        if ocr_reader is None and not tesseract:
+            return 0
+        return detect_scan_image_rotation(image, ocr_reader=ocr_reader, tesseract=tesseract)
 
     def _render_source_image(
         self,
@@ -4888,6 +4930,17 @@ class PdfImageTranslationRunner(
                     if not page.translated_image_path:
                         raise RuntimeError(f"第 {page.page_number} 页缺少译后页图像")
                     image_path = Path(page.translated_image_path)
+                    scan_rotation = int(
+                        self._scan_page_rotations.get((str(record.source_path), int(page.page_number)), 0)
+                        or 0
+                    )
+                    if scan_rotation in {90, 180, 270}:
+                        from core.pdf_vector.classify import restore_scan_image
+
+                        restored_path = temp_dir / f"page_{page.page_number:04d}_restored.png"
+                        with Image.open(image_path) as translated_img:
+                            restore_scan_image(translated_img, scan_rotation).save(restored_path, format="PNG")
+                        image_path = restored_path
                     if compressed:
                         try:
                             image_path = _write_compressed_page_jpeg(

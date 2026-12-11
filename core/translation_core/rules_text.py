@@ -42,6 +42,7 @@ from core.translation_core.wording import (
     REASON_MIXED_LEFTOVER,
     REASON_MIXED_NOISE,
     REASON_MIXED_UNCERTAIN,
+    REASON_QA,
     REASON_RESIDUAL,
     REASON_TERM,
 )
@@ -418,13 +419,52 @@ def terms_not_applied(job: FileJob) -> None:
 
 
 def key_info(job: FileJob) -> None:
-    """R5.12：证件号、日期、人名与原文对不上的：保留译文、计入需复核，不改、不重译。"""
+    """R5.12：证件号、日期、人名与原文对不上的：保留译文、计入需复核，不改、不重译；并执行统一确定性 QA 自愈。"""
+    deterministic_qa(job)
     session = job.session
     if session is None:
         return
     final = {text: job.translations[text] for text in job.texts if text in job.translations}
     for text, issues in session.check_key_info(final, source_lang=job.shell.source_lang).items():
         job.add_reason(text, f"{REASON_KEY_INFO}：{review_detail(issues)}")
+
+
+def deterministic_qa(job: FileJob) -> None:
+    """R5.17：统一确定性 QA（数字与小数点守恒、物理单位禁换算、成对括号、条款序号）与 STRONG_LAST_RETRY 自愈。"""
+    from core.translation_core.rules_qa import self_heal_deterministic_qa
+
+    shell = job.shell
+    service = shell.service
+    pairs = {
+        text: job.translations[text]
+        for text in job.texts
+        if text in job.translations
+        and job.origins.get(text) == "model"
+        and text not in job.reasons
+        and text not in job.review_accepted
+        and text not in job.review_drafts
+    }
+    if not pairs:
+        return
+    engine = service.engine() if callable(getattr(service, "engine", None)) else None
+    strong_fn = getattr(service, "strong_retry", None)
+    strong = strong_fn() if callable(strong_fn) else None
+    outcome = self_heal_deterministic_qa(
+        pairs,
+        target_lang=shell.target_lang,
+        source_lang=shell.source_lang,
+        engine=engine,
+        strong_retry=strong,
+        system_prompt=job.prompt,
+        should_stop=shell.stop_event.is_set,
+        log=lambda level, message: shell.log(level, f"{job.name}：{message}"),
+    )
+    if outcome.retry_calls:
+        shell.add_api_calls(outcome.retry_calls)
+    if outcome.fixed:
+        job.translations.update(outcome.fixed)
+    for text, detail in outcome.flagged.items():
+        job.add_reason(text, f"{REASON_QA}：{detail}")
 
 
 # ── ⑨ 进不进记忆库 ─────────────────────────────────────────────────────────

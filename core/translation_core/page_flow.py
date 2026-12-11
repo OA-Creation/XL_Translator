@@ -14,11 +14,104 @@ PDF 原位替换一页一页走：格式（``core.pdf_vector``）读出这一页
 
 from __future__ import annotations
 
+from typing import Any
+
 from loguru import logger
 
+from core.translation_core import resume_ledger
 from core.translation_core.hooks import PAGE_POSITION_ORDER, DedupScope, Position
 from core.translation_core.page_job import PageJob
 from core.translation_core.registry import StepSheet, TaskFacts, step_sheet
+
+
+class _PageReplayTranslate:
+    """包住每页走法的 translate 钩子：命中断点回答时零调用交回，新回答即时落盘。"""
+
+    def __init__(
+        self,
+        inner: Any,
+        *,
+        fp: str,
+        replay: resume_ledger.Replay | None,
+        writer: resume_ledger.LedgerWriter | None,
+    ) -> None:
+        from core.pdf_vector import classify as C
+
+        self._inner = inner
+        self._fp = fp
+        self._replay = replay
+        self._writer = writer
+        self.replayed = 0
+        # 透传外层钩子能力标记，让 _translate_with_retry 保持原有行为。
+        self.takes_source_lang = C.takes_source_lang(inner)
+        self.takes_extra_check = C.takes_extra_check(inner)
+        self.resends_unchanged = C.supports_resend_unchanged(inner)
+
+    def __call__(self, texts: list[str], system_prompt: str, **extra: Any) -> Any:
+        from core.text_translation_service import TranslationResults
+
+        hits: dict[str, resume_ledger.Answer] = {}
+        misses: list[str] = []
+        for text in texts:
+            if text in hits:
+                continue
+            entry = self._replay.take(self._fp, text) if self._replay is not None else None
+            if entry is None:
+                misses.append(text)
+            else:
+                hits[text] = entry
+
+        out: dict[str, str] = {}
+        review_accepted: dict[str, str] = {}
+        rejected: dict[str, str] = {}
+        drafts: dict[str, str] = {}
+
+        if misses:
+            try:
+                raw = self._inner(misses, system_prompt, **extra) or {}
+            except BaseException:
+                if self._replay is not None:
+                    for text, entry in hits.items():
+                        self._replay.put_back(self._fp, text, entry)
+                raise
+            review_accepted.update(getattr(raw, "review_accepted", None) or {})
+            rejected.update(getattr(raw, "rejected", None) or {})
+            drafts.update(getattr(raw, "drafts", None) or {})
+            for text, value in dict(raw).items():
+                out[text] = value
+                if (
+                    self._writer is not None
+                    and text in misses
+                    and isinstance(value, str)
+                    and value
+                    and value != text
+                    and text not in rejected
+                ):
+                    self._writer.answer(self._fp, text, value)
+
+        self.replayed += len(hits)
+        for text, (value, _marked, _lang, _eligible) in hits.items():
+            out[text] = value
+
+        return TranslationResults(
+            out,
+            review_accepted=review_accepted,
+            rejected=rejected,
+            drafts=drafts,
+        )
+
+
+def _page_fixed_terms(session: Any) -> list[tuple[str, str]]:
+    """当前页记忆库会话里必须遵守的固定词条（手动维护 / 始终采用）。"""
+    from core.tm_terms import USAGE_ALWAYS
+
+    index = getattr(session, "index", None)
+    entries = getattr(index, "entries", None) or ()
+    return [
+        (entry.source, entry.target)
+        for entry in entries
+        if entry.origin == "manual" or entry.usage == USAGE_ALWAYS
+    ]
 
 
 class PageCoreFlow:
@@ -46,16 +139,59 @@ class PageCoreFlow:
         for rule in sheet.at(position):
             rule.run(job)
 
+    @staticmethod
+    def _resume_fingerprint(job: PageJob, base_prompt: str) -> str:
+        from core.user_rules.active import ACTIVE_RULES
+
+        if not job.resume_fp:
+            job.resume_fp = resume_ledger.fingerprint(
+                target_lang=str(job.target_lang or ""),
+                source_lang=str(job.source_lang or ""),
+                prompt=base_prompt,
+                rules=ACTIVE_RULES.get(),
+            )
+        return job.resume_fp
+
+    @staticmethod
+    def _record_page_finals(job: PageJob) -> None:
+        writer = job.resume_writer
+        if writer is None or not job.resume_fp:
+            return
+        pairs: dict[str, str] = {}
+        for row in job.to_model:
+            if (
+                row.get("decision") == "write"
+                and row.get("decision_reason") in ("model_translation", "resume")
+                and not row.get("term_review")
+            ):
+                src = str(row.get("model_input") or "")
+                dst = str(row.get("translation") or "")
+                if src and dst:
+                    pairs[src] = dst
+        if not pairs:
+            return
+        terms = _page_fixed_terms(job.session)
+        file_label = str(job.resume_file or job.memory_file or "")
+        writer.finals(
+            job.resume_fp,
+            pairs,
+            terms={text: resume_ledger.term_signature(terms, text) for text in pairs},
+            file=file_label,
+        )
+
     def translate(self, job: PageJob) -> None:
         """记忆库 + 模型翻译 + 收下 + 修复 + 存记忆库，结果写在 ``job.to_model`` 的每一行上。"""
         from core.pdf_vector import classify as C
 
         sheet = self.sheet(job)
+        replay_wrapper: _PageReplayTranslate | None = None
         if job.to_model and job.translate is not None:
             job.prompt = C.PROMPT.format(
                 src=C.SOURCE_LANG_NAMES.get(job.source_lang, "外文"), dst=C.target_language_name(job.target_lang)
             )
             self._run(sheet, Position.PROMPT, job)
+            # 指纹只基于稳定基础提示词（不含每页动态场景说明或邻居上下文），支持中断后续译命中。
+            base_prompt = job.prompt
             # S6：「自动识别场景」时请模型读一遍这一页，写一段文档说明
             if job.profile_fn is not None:
                 try:
@@ -82,10 +218,37 @@ class PageCoreFlow:
                 except Exception as exc:  # noqa: BLE001 - the memory is optional, the page still translates
                     job.errors.append(C._reason(exc))
                     job.session = None
+
+            resume_on = job.resume_writer is not None or job.resume_replay is not None
+            fp = self._resume_fingerprint(job, base_prompt) if resume_on else ""
+            if job.resume_writer is not None and inputs:
+                file_label = str(job.resume_file or job.memory_file or "")
+                if file_label:
+                    job.resume_writer.file(file_label, len(inputs))
+
+            # 续译定稿直接命中，跳过模型请求（零重复扣费）
+            resumed_finals: dict[str, str] = {}
+            if job.resume_replay is not None and fp:
+                terms = _page_fixed_terms(job.session)
+                for text in inputs:
+                    if text in job.from_memory:
+                        continue
+                    final = job.resume_replay.final(fp, text)
+                    if final is not None and final[2] == resume_ledger.term_signature(terms, text):
+                        resumed_finals[text] = final[0]
+                        job.from_resume.add(text)
+                if resumed_finals and job.log is not None:
+                    job.log("INFO", f"断点续译：{len(resumed_finals)} 条已定稿句段直接复用，跳过模型调用")
+
             # S9：分批送模型
-            ask = [text for text in inputs if text not in job.from_memory]
+            ask = [text for text in inputs if text not in job.from_memory and text not in resumed_finals]
             if ask:
-                translate = job.translate
+                translate: Any = job.translate
+                if resume_on and fp:
+                    replay_wrapper = _PageReplayTranslate(
+                        translate, fp=fp, replay=job.resume_replay, writer=job.resume_writer
+                    )
+                    translate = replay_wrapper
                 extra = {"term_session": job.session} if job.session is not None else {}
                 if job.source_lang in C.SOURCE_LANG_NAMES and C.takes_source_lang(translate):
                     extra["source_lang"] = job.source_lang
@@ -97,7 +260,11 @@ class PageCoreFlow:
                     ask, job.prompt, translate, job.errors,
                     accepted=job.review_accepted, rejected=job.review_rejected, drafts=job.review_drafts, **extra,
                 )
+            job.res.update(resumed_finals)
             job.res.update(job.from_memory)
         self._run(sheet, Position.RECEIVE, job)
         self._run(sheet, Position.FIX, job)
         self._run(sheet, Position.MEMORY, job)
+        self._record_page_finals(job)
+        if replay_wrapper is not None and replay_wrapper.replayed and job.log is not None:
+            job.log("INFO", f"断点续译：{replay_wrapper.replayed} 条沿用上次已付费回答，未重复请求模型")

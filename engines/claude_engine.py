@@ -121,6 +121,11 @@ class ClaudeEngine(BatchTranslateMixin, TranslationEngine):
         reraise=True,
     )
     def _request_messages(self, system: str, user_msg: str) -> object:
+        from core.text_transport import TextTransportError, _SHOULD_STOP
+
+        should_stop = _SHOULD_STOP.get()
+        if should_stop is not None and should_stop():
+            raise TextTransportError("请求已取消。", kind="cancelled")
         headers = {
             "x-api-key": self._api_key,
             "anthropic-version": "2023-06-01",

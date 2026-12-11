@@ -27,6 +27,13 @@ from core.pdf_models import PdfPageActionError
 from core.task_logger import redact_absolute_paths, sanitize_task_log_message
 from core.path_utils import normalize_user_path
 from core.surface_settings import surface_setting
+from core.term_session import (
+    BatchTermContext,
+    activate_batch_context,
+    bind_batch_context,
+    deactivate_batch_context,
+    unbind_batch_context,
+)
 from core.user_rules.session import activate as activate_rules, deactivate as deactivate_rules
 from core.task_resources import ScheduledTaskLease, TaskResourceRegistry
 from core.task_history import (
@@ -121,6 +128,8 @@ class ApiTask:
     task_snapshot: dict[str, object] = field(default_factory=dict)
     # 「翻译」页一键开始的一批任务共用的输出文件夹；单独开始的任务为空。
     batch_output_dir: str = ""
+    #: 同批次跨格式任务内存级共享术语上下文（core.term_session.BatchTermContext）；单独任务为 None。
+    batch_context: BatchTermContext | None = None
     #: 这次任务的「我的规则」（core.user_rules.session.RuleSession）；结束时把命中情况写进结果。
     user_rules: Any = None
     file_progress: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -435,6 +444,10 @@ class TranslationTaskManager:
             ).output_dir
         started: list[dict[str, Any]] = []
         failed: list[dict[str, str]] = []
+        batch_context = BatchTermContext(
+            batch_id=uuid.uuid4().hex,
+            output_dir=str(output_dir) if output_dir is not None else "",
+        )
         for surface, source_path, selected_paths, options in items:
             try:
                 prepared = self._prepare_task(
@@ -446,7 +459,13 @@ class TranslationTaskManager:
                         batch_output_dir=str(output_dir) if output_dir is not None else "",
                     ),
                 )
-                started.append(self._start_prepared(prepared, expected_revision=None))
+                started.append(
+                    self._start_prepared(
+                        prepared,
+                        expected_revision=None,
+                        batch_context=batch_context,
+                    )
+                )
             except (TaskInputError, TaskConflictError) as exc:
                 failed.append(
                     {
@@ -738,6 +757,7 @@ class TranslationTaskManager:
         prepared: PreparedTask,
         *,
         expected_revision: int | None,
+        batch_context: BatchTermContext | None = None,
     ) -> dict[str, Any]:
         task_id = uuid.uuid4().hex
         spec = get_surface(prepared.surface)
@@ -771,6 +791,10 @@ class TranslationTaskManager:
             else None
         )
         rules_token = activate_rules(rule_session)
+        batch_token = activate_batch_context(batch_context)
+        batch_file_paths = [getattr(item, "path", "") for item in prepared.files]
+        if batch_context is not None:
+            bind_batch_context(batch_context, task_id=task_id, file_paths=batch_file_paths)
         try:
             api_schedulers = {
                 role: lease.scheduler_for(group)
@@ -810,6 +834,7 @@ class TranslationTaskManager:
                 group_capacities=dict(prepared.group_capacities),
                 task_snapshot=prepared.task_snapshot,
                 batch_output_dir=str(prepared.options.batch_output_dir or ""),
+                batch_context=batch_context,
                 user_rules=rule_session,
             )
             source = Path(prepared.source_path)
@@ -845,6 +870,8 @@ class TranslationTaskManager:
             ).start()
             return self.task_status(task_id)
         except Exception as exc:
+            if batch_context is not None:
+                unbind_batch_context(task_id=task_id, file_paths=batch_file_paths)
             lease.release()
             with self._lock:
                 task = self._tasks.pop(task_id, None)
@@ -870,6 +897,7 @@ class TranslationTaskManager:
                     self._append_event(task, "error", task.result)
             raise
         finally:
+            deactivate_batch_context(batch_token)
             deactivate_rules(rules_token)
 
     def _batch_dir_in_use(self, task: ApiTask) -> bool:
@@ -1121,15 +1149,29 @@ class TranslationTaskManager:
 
     def list_tasks(self) -> dict[str, Any]:
         with self._lock:
-            active = [
-                self._status_payload(task, include_result=False)
-                for task in self._tasks.values()
-                if not task.terminal
-            ]
+            candidates = [task for task in self._tasks.values() if not task.terminal]
+        active: list[dict[str, Any]] = []
+        active_ids: set[str] = set()
+        for task in candidates:
+            with task.condition:
+                if task.terminal:
+                    continue
+                payload = self._status_payload(task, include_result=False)
+            tid = str(payload.get("task_id") or "")
+            if tid and tid not in active_ids:
+                active_ids.add(tid)
+                active.append(payload)
         with self._pending_history_lock:
             unsaved = [dict(record) for record in self._pending_history.values() if record["terminal"]]
-        recent = {record["task_id"]: record for record in self._history.records()}
-        recent.update({record["task_id"]: record for record in unsaved})
+        recent = {
+            str(record["task_id"]): record
+            for record in self._history.records()
+            if str(record.get("task_id") or "") not in active_ids
+        }
+        for record in unsaved:
+            tid = str(record.get("task_id") or "")
+            if tid and tid not in active_ids:
+                recent[tid] = record
         # 任务列表每 4 秒轮询一次，界面上只用摘要；日志只在单个任务的状态里返回。
         # 以前每条记录都带整份日志，轮询报文随历史线性膨胀（审计 高-4）。
         recent_records = sorted(
@@ -1288,8 +1330,8 @@ class TranslationTaskManager:
                 return self.task_status(task_id)
             task.state = "stopping"
             task.stop_requested = True
+            self._append_event(task, "stopping", {"state": "stopping"})
         task.runner.stop()
-        self._append_event(task, "stopping", {"state": "stopping"})
         return self.task_status(task_id)
 
     def pause_task(self, task_id: str) -> dict[str, Any]:
@@ -2447,6 +2489,11 @@ class TranslationTaskManager:
                 task.runner = RetiredRunner()
             if len(task.events) > TERMINAL_EVENT_TAIL:
                 del task.events[: len(task.events) - TERMINAL_EVENT_TAIL]
+            batch_ctx = task.batch_context
+            task.batch_context = None
+            file_paths = list(task.file_sources.values())
+        if batch_ctx is not None:
+            unbind_batch_context(task_id=task.task_id, file_paths=file_paths)
         self._evict_retired_tasks()
 
     def _evict_retired_tasks(self) -> None:

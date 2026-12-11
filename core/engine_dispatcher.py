@@ -71,7 +71,12 @@ from core.strong_retry import StrongRetry
 from core.surface_settings import is_extension_key, surface_setting
 from core.translation_protocol import should_apply_quality_filter
 from core.user_facing_errors import humanize_error
-from engines.base_engine import TranslationEngine, engine_supports_chat
+from engines.base_engine import (
+    TranslationEngine,
+    engine_supports_chat,
+    is_context_length_error,
+    split_oversized_text,
+)
 from settings import AppSettings, get_cloud_provider_config, get_key
 from core.translation_filter import (  # 质量闭环拦截
     VALIDATION_PROFILE_STRICT,
@@ -101,6 +106,10 @@ _API_WEIGHT_OUTPUT_MULTIPLIER = 1.15
 # requests.  Three levels isolate a poison item well enough while capping the
 # tree at 15 nodes, and every retry now waits instead of hammering.
 _MAX_BATCH_SPLIT_DEPTH = 3
+# 上下文或输出 token 超限时（HTTP 400/413 context_length_exceeded / truncated），允许递归对半拆批直至单条，
+# 且单条超长段落按句末自然标点最多递归切分 6 层（最多 64 段），严禁直接整批失败（Item 103 A-03）。
+_MAX_CONTEXT_SPLIT_DEPTH = 16
+_MAX_SINGLE_TEXT_SPLIT_DEPTH = 6
 _SPLIT_RETRY_BASE_DELAY = 0.5
 _SPLIT_RETRY_MAX_DELAY = 8.0
 # Retries triggered by adaptive concurrency reduction.  They are bounded by
@@ -794,7 +803,9 @@ def _translate_texts_plain(
     )
     note_plan(items=total, batches=feed.total, batch_items=feed.start_items, batch_chars=feed.start_chars,
               concurrency=min(max_workers, feed.total))
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+    executor = ThreadPoolExecutor(max_workers=max_workers)
+    stopped_early = False
+    try:
         future_map: dict = {}
         # 先翻骨架时，第一波（标题、表头）全部回来之前不发正文批（core.batch_tiers.WaveFeed）。
 
@@ -806,7 +817,7 @@ def _translate_texts_plain(
                 return False
             batch_index, batch, tier = entry
             future = executor.submit(carry_meter(_submit_batch), batch_index, batch, tier)
-            future_map[future] = batch_index
+            future_map[future] = (batch_index, batch)
             return True
 
         def _fill() -> None:
@@ -820,10 +831,11 @@ def _translate_texts_plain(
         # 一起丢掉（审计 高-6）。现在不再提交新批次，等已经在路上的批次落定，
         # 把拿到的译文挂在异常上带出去，由调用方决定怎么保住它们。
         fatal: ApiKeyTemporarilyUnavailableError | None = None
-        while future_map:
-            done_futures, _ = wait(tuple(future_map.keys()), return_when=FIRST_COMPLETED)
-            for future in done_futures:
-                batch_index = future_map.pop(future, 0)
+
+        def _harvest(done_set) -> None:
+            nonlocal done_count, fatal
+            for future in done_set:
+                batch_index, _submitted_batch = future_map.pop(future)
                 feed.finish(batch_index)
                 try:
                     batch, partial = future.result()
@@ -837,8 +849,36 @@ def _translate_texts_plain(
                         progress_callback(min(done_count, total), total)
                 if context_pack is not None and feed.in_first_wave(batch_index):
                     context_pack.learn(partial)
-            if fatal is None and not (should_stop and should_stop()):
+
+        while future_map:
+            done_futures, _ = wait(
+                tuple(future_map.keys()),
+                timeout=0.1 if should_stop is not None else None,
+                return_when=FIRST_COMPLETED,
+            )
+            if done_futures:
+                _harvest(done_futures)
+            if should_stop and should_stop():
+                if not done_futures and future_map:
+                    stopped_early = True
+                    for fut, (batch_index, batch) in list(future_map.items()):
+                        if fut.done():
+                            _harvest([fut])
+                            continue
+                        fut.cancel()
+                        feed.finish(batch_index)
+                        run_stats.record_stopped(batch)
+                        with lock:
+                            for text in batch:
+                                results.setdefault(text, text)
+                        future_map.pop(fut, None)
+                    future_map.clear()
+                    break
+                continue
+            if fatal is None:
                 _fill()
+    finally:
+        executor.shutdown(wait=not stopped_early, cancel_futures=True)
 
     run_stats.batch_count = feed.total
     try:
@@ -1012,7 +1052,9 @@ def _translate_texts_with_sources_plain(
     note_plan(items=len(texts), batches=feed.total, batch_items=feed.start_items, batch_chars=feed.start_chars,
               concurrency=min(max_workers, feed.total))
     fatal: ApiKeyTemporarilyUnavailableError | None = None
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+    executor = ThreadPoolExecutor(max_workers=max_workers)
+    stopped_early = False
+    try:
         future_map: dict = {}
 
         def _submit_next() -> bool:
@@ -1030,9 +1072,10 @@ def _translate_texts_with_sources_plain(
                 pass
 
         _fill()
-        while future_map:
-            done_futures, _ = wait(tuple(future_map.keys()), return_when=FIRST_COMPLETED)
-            for future in done_futures:
+
+        def _harvest(done_set) -> None:
+            nonlocal fatal
+            for future in done_set:
                 batch_index, batch = future_map.pop(future)
                 feed.finish(batch_index)
                 try:
@@ -1042,8 +1085,35 @@ def _translate_texts_with_sources_plain(
                     fatal = fatal or exc
                     continue
                 _record(batch_index, batch, partial)
-            if fatal is None and not (should_stop and should_stop()):
+
+        while future_map:
+            done_futures, _ = wait(
+                tuple(future_map.keys()),
+                timeout=0.1 if should_stop is not None else None,
+                return_when=FIRST_COMPLETED,
+            )
+            if done_futures:
+                _harvest(done_futures)
+            if should_stop and should_stop():
+                if not done_futures and future_map:
+                    stopped_early = True
+                    for fut, (batch_index, batch) in list(future_map.items()):
+                        if fut.done():
+                            _harvest([fut])
+                            continue
+                        fut.cancel()
+                        feed.finish(batch_index)
+                        run_stats.record_stopped(batch)
+                        for text, item in _untranslated_language_results(batch, target_lang).items():
+                            results.setdefault(text, item)
+                        future_map.pop(fut, None)
+                    future_map.clear()
+                    break
+                continue
+            if fatal is None:
                 _fill()
+    finally:
+        executor.shutdown(wait=not stopped_early, cancel_futures=True)
     if fatal is not None:
         _attach_partial_results(fatal, results)
         raise fatal
@@ -1097,6 +1167,7 @@ def _translate_batch_with_fallback(
     max_transient_retries: int = DEFAULT_TRANSIENT_RETRIES,
     item_retries: int = 0,
     context_label: str = "Excel",
+    text_split_depth: int = 0,
 ) -> dict[str, str]:
     if not batch:
         return {}
@@ -1248,10 +1319,11 @@ def _translate_batch_with_fallback(
                 item_retries=item_retries,
                 context_label=context_label,
             )
+        size_overflow = is_context_length_error(exc) or _is_truncated_answer(exc)
         if (
             _is_permanent_request_error(exc)
             and not _split_after_slow_answer(exc, batch, split_depth)
-            and not _is_truncated_answer(exc)
+            and not size_overflow
         ):
             logger.error(f"{context_label} 翻译请求不再重发，已停止拆分批次：{exc}")
             if error_callback:
@@ -1259,9 +1331,10 @@ def _translate_batch_with_fallback(
             stats.record_untranslated(batch, str(exc))
             return {text: text for text in batch}
 
+        max_depth = _MAX_CONTEXT_SPLIT_DEPTH if size_overflow else _MAX_BATCH_SPLIT_DEPTH
         can_split = (
             len(batch) > 1
-            and split_depth < _MAX_BATCH_SPLIT_DEPTH
+            and split_depth < max_depth
             and not (should_stop and should_stop())
             and not _is_rate_limit_error(exc)
         )
@@ -1275,12 +1348,13 @@ def _translate_batch_with_fallback(
             message = f"一批翻译出错，已拆分为更小的批次重试：{_batch_failure_reason(exc)}"
             if error_callback:
                 error_callback(message)
-            _backoff_sleep(
-                split_depth,
-                base=_SPLIT_RETRY_BASE_DELAY,
-                cap=_SPLIT_RETRY_MAX_DELAY,
-                should_stop=should_stop,
-            )
+            if not size_overflow:
+                _backoff_sleep(
+                    split_depth,
+                    base=_SPLIT_RETRY_BASE_DELAY,
+                    cap=_SPLIT_RETRY_MAX_DELAY,
+                    should_stop=should_stop,
+                )
             left = _translate_batch_with_fallback(
                 batch[:midpoint], engine=engine, target_lang=target_lang,
                 system_prompt=system_prompt, source_lang=source_lang,
@@ -1290,6 +1364,7 @@ def _translate_batch_with_fallback(
                 max_transient_retries=_split_retries(exc, max_transient_retries),
                 item_retries=item_retries,
                 context_label=context_label,
+                text_split_depth=text_split_depth,
             )
             right = _translate_batch_with_fallback(
                 batch[midpoint:], engine=engine, target_lang=target_lang,
@@ -1300,8 +1375,57 @@ def _translate_batch_with_fallback(
                 max_transient_retries=_split_retries(exc, max_transient_retries),
                 item_retries=item_retries,
                 context_label=context_label,
+                text_split_depth=text_split_depth,
             )
             return {**left, **right}
+        if (
+            len(batch) == 1
+            and is_context_length_error(exc)
+            and text_split_depth < _MAX_SINGLE_TEXT_SPLIT_DEPTH
+            and not (should_stop and should_stop())
+        ):
+            pieces = split_oversized_text(batch[0])
+            if pieces is not None:
+                left_src, sep, right_src = pieces
+                stats.record_retry()
+                logger.warning(
+                    f"{context_label} 单条超长文本触发上下文/输出上限，按标点切片重试"
+                    f"（{len(batch[0])} 字 -> {len(left_src)}+{len(right_src)}，层 {text_split_depth + 1}）：{exc}"
+                )
+                left_res = _translate_batch_with_fallback(
+                    [left_src], engine=engine, target_lang=target_lang,
+                    system_prompt=system_prompt, source_lang=source_lang,
+                    api_scheduler=api_scheduler, request_category=request_category,
+                    should_stop=should_stop, error_callback=error_callback, stats=stats,
+                    split_depth=0,
+                    max_transient_retries=_split_retries(exc, max_transient_retries),
+                    item_retries=item_retries,
+                    context_label=context_label,
+                    text_split_depth=text_split_depth + 1,
+                )
+                right_res = _translate_batch_with_fallback(
+                    [right_src], engine=engine, target_lang=target_lang,
+                    system_prompt=system_prompt, source_lang=source_lang,
+                    api_scheduler=api_scheduler, request_category=request_category,
+                    should_stop=should_stop, error_callback=error_callback, stats=stats,
+                    split_depth=0,
+                    max_transient_retries=_split_retries(exc, max_transient_retries),
+                    item_retries=item_retries,
+                    context_label=context_label,
+                    text_split_depth=text_split_depth + 1,
+                )
+                if (
+                    left_src not in stats.untranslated_sources
+                    and right_src not in stats.untranslated_sources
+                    and left_src not in stats.stopped_sources
+                    and right_src not in stats.stopped_sources
+                    and left_src in left_res
+                    and right_src in right_res
+                ):
+                    return {batch[0]: f"{left_res[left_src]}{sep}{right_res[right_src]}"}
+                if should_stop and should_stop():
+                    stats.record_stopped(batch)
+                    return {batch[0]: batch[0]}
         if item_retries > 0 and not _is_rate_limit_error(exc) and not (should_stop and should_stop()):
             def _send_one(text: str) -> str:
                 with ledger_scope([text]):
@@ -1490,6 +1614,7 @@ def _translate_batch_with_sources_fallback(
     context_label: str = "Excel",
     unit_order: UnitOrder | None = None,
     context_pack: ContextPack | None = None,
+    text_split_depth: int = 0,
 ) -> dict[str, TranslationLanguageResult]:
     if not batch:
         return {}
@@ -1651,10 +1776,11 @@ def _translate_batch_with_sources_fallback(
                 item_retries=item_retries,
                 context_label=context_label,
             )
+        size_overflow = is_context_length_error(exc) or _is_truncated_answer(exc)
         if (
             _is_permanent_request_error(exc)
             and not _split_after_slow_answer(exc, batch, split_depth)
-            and not _is_truncated_answer(exc)
+            and not size_overflow
         ):
             logger.error(f"{context_label} 语言回报请求不再重发，已停止拆分批次：{exc}")
             if error_callback:
@@ -1662,21 +1788,23 @@ def _translate_batch_with_sources_fallback(
             stats.record_untranslated(batch, str(exc))
             return _untranslated_language_results(batch, target_lang)
 
+        max_depth = _MAX_CONTEXT_SPLIT_DEPTH if size_overflow else _MAX_BATCH_SPLIT_DEPTH
         can_split = (
             len(batch) > 1
-            and split_depth < _MAX_BATCH_SPLIT_DEPTH
+            and split_depth < max_depth
             and not (should_stop and should_stop())
             and not _is_rate_limit_error(exc)
         )
         if can_split:
             stats.record_retry()
             midpoint = max(1, len(batch) // 2)
-            _backoff_sleep(
-                split_depth,
-                base=_SPLIT_RETRY_BASE_DELAY,
-                cap=_SPLIT_RETRY_MAX_DELAY,
-                should_stop=should_stop,
-            )
+            if not size_overflow:
+                _backoff_sleep(
+                    split_depth,
+                    base=_SPLIT_RETRY_BASE_DELAY,
+                    cap=_SPLIT_RETRY_MAX_DELAY,
+                    should_stop=should_stop,
+                )
             left = _translate_batch_with_sources_fallback(
                 batch[:midpoint], engine=engine, target_lang=target_lang,
                 system_prompt=system_prompt, api_scheduler=api_scheduler,
@@ -1686,6 +1814,7 @@ def _translate_batch_with_sources_fallback(
                 max_transient_retries=_split_retries(exc, max_transient_retries),
                 item_retries=item_retries,
                 context_label=context_label,
+                text_split_depth=text_split_depth,
             )
             right = _translate_batch_with_sources_fallback(
                 batch[midpoint:], engine=engine, target_lang=target_lang,
@@ -1696,8 +1825,68 @@ def _translate_batch_with_sources_fallback(
                 max_transient_retries=_split_retries(exc, max_transient_retries),
                 item_retries=item_retries,
                 context_label=context_label,
+                text_split_depth=text_split_depth,
             )
             return {**left, **right}
+        if (
+            len(batch) == 1
+            and is_context_length_error(exc)
+            and text_split_depth < _MAX_SINGLE_TEXT_SPLIT_DEPTH
+            and not (should_stop and should_stop())
+        ):
+            pieces = split_oversized_text(batch[0])
+            if pieces is not None:
+                left_src, sep, right_src = pieces
+                stats.record_retry()
+                logger.warning(
+                    f"{context_label} 语言回报单条超长文本触发上下文/输出上限，按标点切片重试"
+                    f"（{len(batch[0])} 字 -> {len(left_src)}+{len(right_src)}，层 {text_split_depth + 1}）：{exc}"
+                )
+                left_res = _translate_batch_with_sources_fallback(
+                    [left_src], engine=engine, target_lang=target_lang,
+                    system_prompt=system_prompt, api_scheduler=api_scheduler,
+                    request_category=request_category, should_stop=should_stop,
+                    error_callback=error_callback, stats=stats,
+                    split_depth=0,
+                    max_transient_retries=_split_retries(exc, max_transient_retries),
+                    item_retries=item_retries,
+                    context_label=context_label,
+                    text_split_depth=text_split_depth + 1,
+                )
+                right_res = _translate_batch_with_sources_fallback(
+                    [right_src], engine=engine, target_lang=target_lang,
+                    system_prompt=system_prompt, api_scheduler=api_scheduler,
+                    request_category=request_category, should_stop=should_stop,
+                    error_callback=error_callback, stats=stats,
+                    split_depth=0,
+                    max_transient_retries=_split_retries(exc, max_transient_retries),
+                    item_retries=item_retries,
+                    context_label=context_label,
+                    text_split_depth=text_split_depth + 1,
+                )
+                if (
+                    left_src not in stats.untranslated_sources
+                    and right_src not in stats.untranslated_sources
+                    and left_src not in stats.stopped_sources
+                    and right_src not in stats.stopped_sources
+                    and left_src in left_res
+                    and right_src in right_res
+                ):
+                    li, ri = left_res[left_src], right_res[right_src]
+                    langs = {lang for lang in (li.source_lang, ri.source_lang) if lang and lang != "und"}
+                    merged_lang = next(iter(langs)) if len(langs) == 1 else ("mixed" if len(langs) > 1 else "und")
+                    return {
+                        batch[0]: TranslationLanguageResult(
+                            batch[0],
+                            f"{li.translation}{sep}{ri.translation}",
+                            source_lang=merged_lang,
+                            target_lang=target_lang,
+                            tm_eligible=bool(li.tm_eligible and ri.tm_eligible and len(langs) == 1),
+                        )
+                    }
+                if should_stop and should_stop():
+                    stats.record_stopped(batch)
+                    return _untranslated_language_results(batch, target_lang)
         recovered_items: dict[str, TranslationLanguageResult] = {}
         if item_retries > 0 and not _is_rate_limit_error(exc) and not (should_stop and should_stop()):
             def _send_one(text: str) -> TranslationLanguageResult:
@@ -1815,6 +2004,8 @@ def _should_retry_transient(exc: BaseException, transient_round: int, limit: int
     # (Claude, Ollama) raise unmarked errors and keep their old path.
     if transient_round >= limit or not getattr(exc, "no_replay", False):
         return False
+    if is_context_length_error(exc):
+        return False
     if _is_transient_request_error(exc):
         return True
     # 说不清是不是暂时的（中转站回 400、200 正文坏了、协议候选试完了……）：同一批原样再发
@@ -1824,7 +2015,7 @@ def _should_retry_transient(exc: BaseException, transient_round: int, limit: int
 
 # 换谁发、什么时候发都一样的失败：不值得再发一次。
 _SETTLED_FAILURE_KINDS = frozenset({
-    "cancelled", "credential", "model", "route", "parameter", TRUNCATED_ANSWER,
+    "cancelled", "credential", "model", "route", "parameter", TRUNCATED_ANSWER, "context_length_exceeded",
 })
 _SETTLED_FAILURE_STATUS = frozenset({401, 402, 403, 404, 405, 410, 429})
 
@@ -1891,6 +2082,8 @@ def _is_rate_limit_error(exc: BaseException) -> bool:
 
 def _is_permanent_request_error(exc: BaseException) -> bool:
     """Return True when shrinking a batch cannot change the upstream outcome."""
+    if is_context_length_error(exc):
+        return False
     if getattr(exc, "no_replay", False):
         return True
     if _status_of(exc) in {400, 401, 402, 403, 404, 405, 410, 422}:

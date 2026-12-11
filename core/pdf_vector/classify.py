@@ -30,11 +30,16 @@ from __future__ import annotations
 
 import gzip
 import inspect
+import io
 import re
+import subprocess
 import threading
 import unicodedata
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+
+from loguru import logger
 
 from core.text_language import (
     NON_LATIN_SCRIPT_RE,
@@ -45,6 +50,267 @@ from core.text_language import (
 )
 
 from .common import norm_text, numbers
+
+
+# ── A-04：PDF 伪乱码文本层探针 & 旋转扫描页扶正/还原 ──────────────────────────
+
+_CID_TOKEN_RE = re.compile(r"\(cid:\d+\)", re.IGNORECASE)
+_VALID_ROTATIONS = frozenset({0, 90, 180, 270})
+_ALLOWED_CONTROL_CHARS = frozenset({"\t", "\n", "\r", "\f", "\v"})
+
+
+@dataclass(frozen=True)
+class TextLayerHealth:
+    """PDF 页面提取文本层的健康度评估结果（纯本地零开销启发式）。"""
+
+    is_garbled: bool = False
+    reason: str = ""
+    pua_ratio: float = 0.0
+    control_ratio: float = 0.0
+    unmapped_ratio: float = 0.0
+    cid_count: int = 0
+
+
+def _is_pua_char(ch: str) -> bool:
+    cp = ord(ch)
+    return (
+        0xE000 <= cp <= 0xF8FF
+        or 0xF0000 <= cp <= 0xFFFFD
+        or 0x100000 <= cp <= 0x10FFFD
+    )
+
+
+def _is_bad_control_char(ch: str) -> bool:
+    if ch in _ALLOWED_CONTROL_CHARS:
+        return False
+    cp = ord(ch)
+    if cp < 0x20 or 0x7F <= cp <= 0x9F:
+        return True
+    return unicodedata.category(ch) in {"Cc", "Cn", "Cs"}
+
+
+def assess_text_layer_health(
+    text: str,
+    *,
+    unmapped_glyph_ratio: float = 0.0,
+) -> TextLayerHealth:
+    """检测 PDF 伪乱码文本层（PUA 私用区占比异常、控制字符乱码、缺失 ToUnicode / CID 映射）。
+
+    命中伪文本层时返回 ``is_garbled=True``，供路由层静默切入图像/OCR 翻译管线。
+    """
+    raw = str(text or "")
+    unmapped = max(0.0, min(1.0, float(unmapped_glyph_ratio or 0.0)))
+    cid_matches = _CID_TOKEN_RE.findall(raw)
+    cid_count = len(cid_matches)
+    stripped = _CID_TOKEN_RE.sub("", raw)
+    non_ws = [ch for ch in stripped if not ch.isspace()]
+    total = len(non_ws)
+
+    if unmapped >= 0.20 and (total >= 10 or cid_count >= 3):
+        return TextLayerHealth(
+            is_garbled=True,
+            reason="missing_tounicode",
+            unmapped_ratio=unmapped,
+            cid_count=cid_count,
+        )
+
+    if cid_count >= 3 and (total < 10 or cid_count * 6 >= total):
+        return TextLayerHealth(
+            is_garbled=True,
+            reason="cid_unmapped",
+            unmapped_ratio=unmapped,
+            cid_count=cid_count,
+        )
+
+    if total < 10:
+        return TextLayerHealth(
+            is_garbled=False,
+            unmapped_ratio=unmapped,
+            cid_count=cid_count,
+        )
+
+    pua_or_repl = sum(1 for ch in non_ws if _is_pua_char(ch) or ch == "\ufffd")
+    ctrl = sum(1 for ch in non_ws if _is_bad_control_char(ch))
+    pua_ratio = pua_or_repl / total
+    control_ratio = ctrl / total
+
+    if pua_ratio >= 0.20 or (pua_or_repl >= 5 and pua_ratio >= 0.15):
+        return TextLayerHealth(
+            is_garbled=True,
+            reason="pua_overflow",
+            pua_ratio=pua_ratio,
+            control_ratio=control_ratio,
+            unmapped_ratio=unmapped,
+            cid_count=cid_count,
+        )
+
+    if control_ratio >= 0.15 or (ctrl >= 5 and (pua_or_repl + ctrl) / total >= 0.15):
+        return TextLayerHealth(
+            is_garbled=True,
+            reason="control_garbage",
+            pua_ratio=pua_ratio,
+            control_ratio=control_ratio,
+            unmapped_ratio=unmapped,
+            cid_count=cid_count,
+        )
+
+    # 编码偏移型乱码（缺 ToUnicode 时整页映射成 ASCII 标点/符号杂串，如 `#$%&'()*` 混字母）。
+    if total >= 30 and not NON_LATIN_SCRIPT_RE.search(stripped):
+        ascii_non_ws = [ch for ch in non_ws if ch.isascii()]
+        if len(ascii_non_ws) >= 0.9 * total:
+            non_alnum = sum(1 for ch in ascii_non_ws if not ch.isalnum())
+            alpha_words = [w for w in WORD_RE.findall(stripped) if len(w) >= 3 and not garbage_word(w)]
+            word_chars = sum(len(w) for w in alpha_words)
+            if non_alnum / len(ascii_non_ws) > 0.45 and word_chars / len(ascii_non_ws) < 0.15:
+                return TextLayerHealth(
+                    is_garbled=True,
+                    reason="encoding_gibberish",
+                    pua_ratio=pua_ratio,
+                    control_ratio=control_ratio,
+                    unmapped_ratio=unmapped,
+                    cid_count=cid_count,
+                )
+
+    return TextLayerHealth(
+        is_garbled=False,
+        pua_ratio=pua_ratio,
+        control_ratio=control_ratio,
+        unmapped_ratio=unmapped,
+        cid_count=cid_count,
+    )
+
+
+def is_garbled_text_layer(text: str, *, unmapped_glyph_ratio: float = 0.0) -> bool:
+    """便捷判断：文本层是否为缺失 ToUnicode / PUA / 控制符导致的假文本层。"""
+    return assess_text_layer_health(text, unmapped_glyph_ratio=unmapped_glyph_ratio).is_garbled
+
+
+def normalize_rotation_angle(angle: int) -> int:
+    """将任意整数角度归一为顺时针 0/90/180/270。"""
+    normalized = int(angle or 0) % 360
+    return normalized if normalized in _VALID_ROTATIONS else 0
+
+
+def straighten_scan_image(image, rotation_cw: int):
+    """将顺时针歪斜 ``rotation_cw`` 度（90/180/270）的扫描页图逆时针扶正至 0°。"""
+    angle = normalize_rotation_angle(rotation_cw)
+    if angle == 0:
+        return image
+    # Pillow.Image.rotate 为逆时针角度：内容顺时针偏 90° 时逆时针转 90° 即扶正。
+    return image.rotate(angle, expand=True)
+
+
+def restore_scan_image(image, rotation_cw: int):
+    """将扶正后翻译完成的页图还原回原始 ``rotation_cw`` 几何方向。"""
+    angle = normalize_rotation_angle(rotation_cw)
+    if angle == 0:
+        return image
+    return image.rotate(-angle, expand=True)
+
+
+def _tesseract_osd_rotation(image, tesseract: str) -> int:
+    """调用本地 Tesseract OSD (`--psm 0`) 检测扫描页顺时针旋转角，失败或低置信度返回 0。"""
+    buf = io.BytesIO()
+    image.convert("RGB").save(buf, format="PNG")
+    try:
+        proc = subprocess.run(
+            [tesseract, "stdin", "stdout", "--psm", "0"],
+            input=buf.getvalue(),
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except Exception as exc:  # noqa: BLE001 - optional local probe
+        logger.debug(f"[PDF] Tesseract OSD 方向检测失败：{exc!r}")
+        return 0
+    output = (proc.stdout or b"").decode("utf-8", errors="ignore") + "\n" + (proc.stderr or b"").decode("utf-8", errors="ignore")
+    rot_match = re.search(r"Rotate:\s*(\d+)", output)
+    conf_match = re.search(r"Orientation confidence:\s*([0-9.]+)", output)
+    if not rot_match:
+        return 0
+    rotate_to_upright = normalize_rotation_angle(int(rot_match.group(1)))
+    confidence = float(conf_match.group(1)) if conf_match else 0.0
+    if rotate_to_upright == 0 or confidence < 1.5:
+        return 0
+    # Tesseract `Rotate` 表示顺时针旋转多少度才能扶正；换算成内容当前的顺时针偏角：
+    # Rotate=90 (需顺时针转 90° 扶正) => 内容当前是顺时针偏 270° (即逆时针偏 90°)。
+    return normalize_rotation_angle(360 - rotate_to_upright)
+
+
+def _ocr_orientation_score(rows: list[dict]) -> tuple[float, int, int]:
+    """评估一次 OCR 读出结果作为「正向水平排布文字」的得分：(总分, 水平行数, 竖直行数)。"""
+    total = 0.0
+    horiz = 0
+    vert = 0
+    for row in rows:
+        text = str(row.get("source_text") or "").strip()
+        if not text:
+            continue
+        letters = sum(1 for ch in text if ch.isalpha())
+        if letters < 2:
+            continue
+        score = float(row.get("ocr_score") or 0.0)
+        box = row.get("display_box") or [0, 0, 0, 0]
+        if len(box) == 4:
+            bw = abs(float(box[2]) - float(box[0]))
+            bh = abs(float(box[3]) - float(box[1]))
+            if bh > bw * 1.35 and letters >= 3:
+                vert += 1
+                total += score * letters * 0.25
+                continue
+        horiz += 1
+        total += score * letters
+    return total, horiz, vert
+
+
+def detect_scan_image_rotation(
+    image,
+    *,
+    ocr_reader: Callable[..., list[dict]] | None = None,
+    tesseract: str | None = None,
+) -> int:
+    """纯本地检测扫描页图像的顺时针旋转角度（0 / 90 / 180 / 270）。
+
+    优先使用 Tesseract OSD；若有本地 ``ocr_reader``（PP-OCR），在 0° 识别质量偏低或
+    行框呈竖排时对比 90°/180°/270° 置信度，择优返回顺时针偏角（供 ``straighten_scan_image`` 扶正）。
+    """
+    if image is None:
+        return 0
+    if tesseract:
+        angle = _tesseract_osd_rotation(image, tesseract)
+        if angle in {90, 180, 270}:
+            return angle
+    if ocr_reader is None:
+        return 0
+    try:
+        thumb = image.convert("L")
+        long_edge = max(thumb.size)
+        if long_edge > 1200:
+            ratio = 1200.0 / long_edge
+            thumb = thumb.resize((max(1, int(thumb.width * ratio)), max(1, int(thumb.height * ratio))))
+        rows0 = ocr_reader(thumb) or []
+        score0, horiz0, vert0 = _ocr_orientation_score(rows0)
+        mean0 = (
+            sum(float(r.get("ocr_score") or 0.0) for r in rows0) / len(rows0)
+            if rows0
+            else 0.0
+        )
+        # 0° 已清晰可读且以水平行为主时直接跳过旋转探测，零额外耗时。
+        if horiz0 >= 3 and mean0 >= 0.80 and vert0 <= horiz0:
+            return 0
+        best_angle = 0
+        best_score = score0
+        for candidate in (90, 270, 180):
+            rotated = straighten_scan_image(thumb, candidate)
+            cand_rows = ocr_reader(rotated) or []
+            cand_score, cand_horiz, _cand_vert = _ocr_orientation_score(cand_rows)
+            if cand_horiz >= 2 and cand_score > best_score * 1.25 and cand_score >= 6.0:
+                best_score = cand_score
+                best_angle = candidate
+        return best_angle
+    except Exception as exc:  # noqa: BLE001 - orientation probe never breaks rendering
+        logger.debug(f"[PDF] 本地扫描页方向探测失败，保持 0°：{exc!r}")
+        return 0
 
 PROMPT = (
     "你在翻译工程图纸（建筑、结构、机电、消防）上的标注。把每条{src}原文逐条翻译成{dst}工程术语。"
@@ -523,7 +789,7 @@ def _translate_with_retry(texts: list[str], prompt: str, translate: TranslateFn,
 def classify_and_translate(rows: list[dict], *, translate: TranslateFn | None, profile: ProfileFn | None = None,
                            source_lang: str = "fr", min_ocr: float = 0.45, glossary: dict | None = None,
                            memory=None, memory_file=None, memory_location: str = "", log=None,
-                           target_lang: str = "zh") -> dict:
+                           target_lang: str = "zh", resume_writer=None, resume_replay=None) -> dict:
     """Fill ``decision``, ``decision_reason``, ``translation`` and
     ``translation_source`` on every row; return a summary.
 
@@ -559,7 +825,9 @@ def classify_and_translate(rows: list[dict], *, translate: TranslateFn | None, p
     from core.translation_core.page_job import PageJob
 
     job = PageJob(rows, to_model, translate, profile, source_lang, target_lang, memory=memory,
-                  memory_file=memory_file, memory_location=memory_location, log=log)
+                  memory_file=memory_file, memory_location=memory_location, log=log,
+                  resume_writer=resume_writer, resume_replay=resume_replay,
+                  resume_file=str(memory_file or ""))
     PageCoreFlow().translate(job)
     outcome = {"errors": job.errors, "scene": job.scene, "retried": job.retried, "from_memory": job.from_memory}
     errors, scene, retried, from_memory = (outcome["errors"], outcome["scene"], outcome["retried"],

@@ -113,6 +113,8 @@ class PdfBabelDocPagesMixin:
         """BabelDOC 每次要译文时调它：(kind, text) -> 译文。"""
         from core.babeldoc_component import reflow_rules
         from core.pdf_vector.classify import target_language_name
+        from core.translation_core import resume_ledger
+        from core.user_rules.active import ACTIVE_RULES
 
         hooks = self._inplace_hooks
         chat = hooks.chat
@@ -121,8 +123,27 @@ class PdfBabelDocPagesMixin:
         language = target_language_name(self._settings.pdf.target_lang)
         rules = reflow_rules()
         stop = self._stop_event
+        writer = getattr(self, "_resume_writer", None)
+        replay = getattr(self, "_resume_replay", None)
+        fp = (
+            resume_ledger.fingerprint(
+                target_lang=str(self._settings.pdf.target_lang or ""),
+                source_lang=str(getattr(self._settings, "source_lang", "") or "auto"),
+                prompt=f"{system}\n{rules}",
+                rules=ACTIVE_RULES.get(),
+            )
+            if (writer is not None or replay is not None)
+            else ""
+        )
 
         def translate(kind: str, text: str) -> str:
+            if replay is not None and fp and text:
+                final = replay.final(fp, text)
+                if final is not None and str(final[0] or "").strip():
+                    return str(final[0])
+                cached = replay.take(fp, text)
+                if cached is not None and str(cached[0] or "").strip():
+                    return str(cached[0])
             if kind == "plain":
                 # BabelDOC 整批的回答解析不了时，改成一段一段问。
                 user = (f"Translate the following text into {language}. Keep every placeholder such as "
@@ -142,7 +163,10 @@ class PdfBabelDocPagesMixin:
                     time.sleep(min(8.0, 2.0 * (attempt + 1)))
                     continue
                 if str(reply or "").strip():
-                    return str(reply)
+                    out = str(reply)
+                    if writer is not None and fp and text and out != text:
+                        writer.answer(fp, text, out)
+                    return out
                 if attempt >= retries:
                     raise RuntimeError("模型返回了空内容")
             raise RuntimeError("模型没有返回译文")
@@ -426,6 +450,8 @@ class PdfBabelDocPagesMixin:
                 wait_if_paused=self._wait_while_paused, add_api_calls=add_calls,
                 page_numbers=located_pages,
                 document_profile=self._shared_document_profile(record.source_path, pages),
+                resume_writer=getattr(self, "_resume_writer", None),
+                resume_replay=getattr(self, "_resume_replay", None),
             )
         except Failure as exc:
             self._mark_babeldoc_pages(key, pages, "failed", "段落重排的译文没有拿到")

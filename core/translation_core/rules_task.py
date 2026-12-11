@@ -248,14 +248,64 @@ def typography(job: TaskJob) -> None:
 
 
 def key_info(job: TaskJob) -> None:
-    """R5.12：放在所有改写之后、存记忆库之前；对不上的只标需复核，不改译文、不进记忆库。
+    """R5.12：放在所有改写之后、存记忆库之前；先执行统一确定性 QA 自愈，再核对证件号/日期/人名。
 
     判断只有一份（``key_info_check.find_key_info_issues``，经记忆库会话带上设定过译法的人名）；
     怎么写进需复核清单是格式的事（Excel 按格汇总成一行，Word 逐个位置列出）。
     """
+    deterministic_qa(job)
     found = job.term_session.check_key_info(job.translations, source_lang=job.shell.source_lang)
     if found:
         job.shell.record_key_info(job, found)
+
+
+def deterministic_qa(job: TaskJob) -> None:
+    """R5.17：统一确定性 QA（数字与小数点守恒、物理单位禁换算、成对括号、条款序号）与 STRONG_LAST_RETRY 自愈。"""
+    from core.key_info_check import KeyInfoIssue
+    from core.strong_retry import strong_retry_for
+    from core.translation_core.rules_qa import self_heal_deterministic_qa
+
+    shell = job.shell
+    if job.rate_limited:
+        max_attempts = 0
+    else:
+        max_attempts = 2
+    already_reviewed: set[str] = set(shell.kept_out_of_memory())
+    runner = getattr(shell, "runner", None)
+    if runner is not None:
+        already_reviewed.update(getattr(runner, "_review_accepted_sources", ()) or ())
+        already_reviewed.update(getattr(runner, "_review_draft_sources", ()) or ())
+    pairs = {
+        text: value
+        for text, value in job.translations.items()
+        if text not in job.hits
+        and text not in job.marks
+        and text not in already_reviewed
+        and isinstance(value, str)
+        and value
+    }
+    if not pairs:
+        return
+    strong = strong_retry_for(getattr(shell, "settings", None), log=shell.log)
+    outcome = self_heal_deterministic_qa(
+        pairs,
+        target_lang=shell.target_lang,
+        source_lang=shell.source_lang,
+        engine=getattr(shell, "engine", None),
+        strong_retry=strong,
+        system_prompt=job.prompt,
+        should_stop=shell.stop_event.is_set,
+        log=shell.log,
+        max_attempts=max_attempts,
+    )
+    if outcome.fixed:
+        job.translations.update(outcome.fixed)
+    if outcome.flagged_issues:
+        converted = {
+            source: [KeyInfoIssue(issue.code, issue.message) for issue in issues]
+            for source, issues in outcome.flagged_issues.items()
+        }
+        job.shell.record_key_info(job, converted)
 
 
 def store_sentences(job: TaskJob) -> None:

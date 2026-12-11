@@ -60,7 +60,7 @@ FAILED_REQUEST_CACHE_SECONDS = 2.0
 # Failures that belong to the leader's own request body, not to the server or
 # the route: a slow or cut-off answer to one batch says nothing about the
 # next batch.  Waiters do not inherit them; they elect a new leader instead.
-_OWN_REQUEST_FAILURES = frozenset({"read_timeout", "total_timeout", "incomplete", "truncated"})
+_OWN_REQUEST_FAILURES = frozenset({"read_timeout", "total_timeout", "incomplete", "truncated", "context_length_exceeded"})
 # 先发的那个碰上这些，换谁发都一样（密钥被拒、模型不认、线路和参数都协商完了还不行），
 # 在等的请求直接照收。其余的失败（限流、5xx、连不上、被它自己的任务停掉）不照收，
 # 各自错开 0 到 REPROBE_SPREAD_SECONDS 秒重新探路。
@@ -72,6 +72,7 @@ ROUTE_TTL_SECONDS = 600.0
 # helps, so the dispatcher splits on this kind instead of resending.
 TRUNCATED_ANSWER = "truncated"
 TRUNCATED_MESSAGE = "模型回答超出输出长度上限，被截断。"
+CONTEXT_LENGTH_EXCEEDED = "context_length_exceeded"
 _TRUNCATED_RESPONSE_REASONS = frozenset({"max_output_tokens", "max_tokens", "length"})
 
 
@@ -571,6 +572,13 @@ def classify_http_error(exc: httpx.HTTPStatusError) -> tuple[str, str]:
     code = str(error.get("code") or "").casefold()
     if status in {401, 402, 403} or any(s in body for s in ("insufficient_quota", "quota exceeded", "余额不足", "额度不足")):
         return "credential", ""
+    if status == 413:
+        return CONTEXT_LENGTH_EXCEEDED, ""
+    if status in {400, 422}:
+        from engines.base_engine import is_context_length_message
+
+        if is_context_length_message(body, code):
+            return CONTEXT_LENGTH_EXCEEDED, ""
     if status == 429 or status >= 500:
         return "transient", ""
     if code in {"model_not_found", "invalid_model"} or ("model" in body and any(s in body for s in ("not found", "does not exist", "not exist", "unknown model"))):

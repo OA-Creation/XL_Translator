@@ -545,6 +545,8 @@ def translate_paragraphs(
     add_api_calls: Callable[[int], None],
     page_numbers: list[int] | None = None,
     document_profile: str | None = None,
+    resume_writer: Any = None,
+    resume_replay: Any = None,
 ) -> ReflowOutcome:
     """BabelDOC 取出的段落走一遍统一核心，返回每段交还给 BabelDOC 的译文。
 
@@ -566,7 +568,9 @@ def translate_paragraphs(
     work_dir.mkdir(parents=True, exist_ok=True)
     try:
         # 文件名用源文件的：日志、记忆库「出自哪个文件」都写它。
-        CoreFlow(shell).process_file(0, item, work_dir / f"{Path(name).stem}_paragraphs.json")
+        CoreFlow(shell, resume_writer=resume_writer, resume_replay=resume_replay).process_file(
+            0, item, work_dir / f"{Path(name).stem}_paragraphs.json"
+        )
     except Stopped:
         outcome.stopped = True
         return outcome

@@ -71,9 +71,12 @@ def receive(job: PageJob) -> None:
         elif problem:
             r.update(decision="review", decision_reason=problem)
         else:
-            reused = r["model_input"] in job.from_memory
-            r.update(translation=written, translation_source="memory" if reused else "model", decision="write",
-                     decision_reason="memory" if reused else "model_translation")
+            if r["model_input"] in job.from_memory:
+                r.update(translation=written, translation_source="memory", decision="write", decision_reason="memory")
+            elif r["model_input"] in job.from_resume:
+                r.update(translation=written, translation_source="resume", decision="write", decision_reason="resume")
+            else:
+                r.update(translation=written, translation_source="model", decision="write", decision_reason="model_translation")
 
 
 #: 收下时「先写回」的行：复查过的（采用、最后一版）不再拿规则否决。
@@ -97,6 +100,50 @@ def numbers_and_operators(job: PageJob) -> None:
         else:
             continue
         r.update(translation=r["source_text"], translation_source="none", decision="review", decision_reason=reason)
+    deterministic_qa(job)
+
+
+def deterministic_qa(job: PageJob) -> None:
+    """R5.17：页面流统一确定性 QA（小数点、物理单位禁换算、成对括号、条款号）与自愈，仍不过标需复核。"""
+    from core.pdf_vector.common import clean_text, norm_text
+    from core.translation_core.rules_qa import self_heal_deterministic_qa
+
+    pairs: dict[str, str] = {}
+    for row in job.to_model:
+        if row.get("decision") == "write" and row.get("decision_reason") == "model_translation":
+            src = str(row.get("model_input") or "")
+            dst = str(row.get("translation") or "")
+            if src and dst:
+                pairs.setdefault(src, dst)
+    if not pairs:
+        return
+    outcome = self_heal_deterministic_qa(
+        pairs,
+        target_lang=job.target_lang,
+        source_lang=job.source_lang,
+        translate_fn=job.translate,
+        strong_retry=job.strong_retry,
+        system_prompt=job.prompt,
+        log=job.log,
+    )
+    if not outcome.fixed and not outcome.flagged:
+        return
+    for row in job.to_model:
+        if row.get("decision") != "write" or row.get("decision_reason") != "model_translation":
+            continue
+        key = str(row.get("model_input") or "")
+        if key in outcome.fixed:
+            repaired = clean_text(outcome.fixed[key]) or norm_text(outcome.fixed[key])
+            row["translation"] = repaired
+            row["model_output"] = norm_text(repaired)
+        elif key in outcome.flagged:
+            row.update(
+                translation=row["source_text"],
+                translation_source="none",
+                decision="review",
+                decision_reason="qa_mismatch",
+                review_note=outcome.flagged[key],
+            )
 
 
 def terms_not_applied(job: PageJob) -> None:

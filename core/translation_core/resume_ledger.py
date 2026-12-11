@@ -71,6 +71,7 @@ class LedgerWriter:
         line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
         with self._lock:
             try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
                 with self.path.open("a", encoding="utf-8") as handle:
                     handle.write(line + "\n")
                     handle.flush()
