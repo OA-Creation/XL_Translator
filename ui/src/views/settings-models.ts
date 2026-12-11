@@ -545,7 +545,7 @@ export function renderModelsPage(host: HTMLElement): void {
     formModel,
     () => undefined,
     {
-      placeholder: cloudMode ? t("粘贴密钥后从右侧箭头选，或直接输入模型 ID") : t("例如 qwen2.5:7b"),
+      placeholder: cloudMode ? t("输入模型 ID") : t("例如 qwen2.5:7b"),
       hint: t("点击右侧箭头可展开候选列表；列表中没有的模型也可手动输入。"),
     },
   );

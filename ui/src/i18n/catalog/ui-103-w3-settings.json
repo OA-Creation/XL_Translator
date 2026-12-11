@@ -163,10 +163,6 @@
     "en": "Pasting saves and verifies automatically. Leave blank to keep the saved key. Keys are stored locally only and excluded from exports unless you choose “Export (with keys)”.",
     "fr": "Le collage enregistre et vérifie automatiquement. Laissez vide pour conserver la clé enregistrée. Les clés restent sur cet appareil et ne sont exportées qu'avec « Exporter (avec clés) »."
   },
-  "粘贴密钥后从右侧箭头选，或直接输入模型 ID": {
-    "en": "Paste key to pick from arrow, or enter model ID",
-    "fr": "Collez la clé pour choisir via la flèche, ou saisissez l'ID du modèle"
-  },
   "粘贴密钥后将自动获取，或点击右侧「获取模型列表」。": {
     "en": "Fetched automatically after pasting a key, or click “Fetch models”.",
     "fr": "Récupérée automatiquement après le collage d'une clé, ou cliquez sur « Récupérer les modèles »."
