@@ -1259,3 +1259,67 @@ tr.hid {
   color: var(--ink-2);
   border-bottom: 1px solid var(--line);
 }
+
+/* CAD 存量「仅译文」老用户首见轻提示条：非阻断一键切换为 V3 双语对照。 */
+.cad-v3-tip {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--tint-line);
+  border-radius: var(--r-sm);
+  background: var(--tint);
+  color: var(--tint-ink);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.cad-v3-tip-text {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.cad-v3-tip-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.cad-v3-tip-switch {
+  padding: 3px 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: var(--fw-550);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease-out);
+}
+.cad-v3-tip-switch:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+.cad-v3-tip-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.cad-v3-tip-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--tint-ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.cad-v3-tip-close:hover {
+  background: var(--surface-veil);
+}
