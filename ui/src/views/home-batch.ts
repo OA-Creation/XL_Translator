@@ -9,6 +9,8 @@ import { t, tx } from "../i18n";
 import { markMorphBoundary, morphChildren, setReusableClick } from "../morph";
 import { navigate } from "../router";
 import type { TaskStatus } from "../api-client";
+import { goConnectModel, onModelRoles, textModelMissing } from "../model-missing";
+import { modelRoleSummary } from "../model-pill";
 import { consumePendingRestartWarning } from "../update-controller";
 import { openRestartBeforeTaskModal } from "../update-toast";
 import {
@@ -48,6 +50,17 @@ interface BatchStartResponse {
 const MODEL_MISSING = new Set(["translation_model_missing", "image_model_missing", "pdf_review_model_missing"]);
 
 let starting = false;
+
+/** 某类文件在当前模型配置下是否因未配置模型而无法直接开始（不影响各格式各自独立设置）。 */
+export function batchRowNeedsModel(surface: Surface, textMissing: boolean, imageMissing: boolean): boolean {
+  return surface === "pdf" ? textMissing && imageMissing : textMissing;
+}
+
+function rowNeedsModel(surface: Surface): boolean {
+  const imageSummary = modelRoleSummary("image");
+  const imageMissing = imageSummary.tone === "idle" && imageSummary.label === t("未连接模型");
+  return batchRowNeedsModel(surface, textModelMissing(), imageMissing);
+}
 
 function baseName(path: string): string {
   return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
@@ -150,7 +163,8 @@ function buildRows(view: BatchView): HTMLElement {
     recipe.append(summary);
     if (row.note) recipe.append(el("span", `bc-note${row.noteWarn ? " warn" : ""}`, row.note));
     const state = el("span", "bc-st");
-    state.append(createChip({ label: row.label, tone: row.tone }));
+    const waitingModel = row.phase === "ready" && rowNeedsModel(row.surface);
+    state.append(waitingModel ? createChip({ label: t("待配模型"), tone: "mute" }) : createChip({ label: row.label, tone: row.tone }));
     const act = el("span", "bc-act");
     const go = el("button", "linklike bc-go", row.phase === "running" || row.phase === "finished" ? t("查看 ↗") : t("去设置 ↗"));
     go.type = "button";
@@ -191,13 +205,25 @@ function buildFoot(view: BatchView, repaint: () => void): HTMLElement {
     return foot;
   }
   const reading = view.rows.some((row) => row.phase === "reading");
-  const count = view.rows.reduce((sum, row) => sum + (row.phase === "ready" ? row.count : 0), 0);
-  const label = starting ? t("正在启动…") : reading ? t("正在读取…") : t("全部开始（{0} 个文件）", count);
+  const readyRows = view.rows.filter((row) => row.phase === "ready");
+  const runnableCount = readyRows.reduce((sum, row) => sum + (rowNeedsModel(row.surface) ? 0 : row.count), 0);
+  const blockedByModel = !reading && readyRows.length > 0 && runnableCount === 0;
+  if (blockedByModel) {
+    words.textContent = t("请先连接翻译模型，再开始本批翻译。");
+    foot.append(createButton({
+      label: t("连接模型"),
+      icon: "gear",
+      reusable: true,
+      onClick: goConnectModel,
+    }));
+    return foot;
+  }
+  const label = starting ? t("正在启动…") : reading ? t("正在读取…") : t("全部开始（{0} 个文件）", runnableCount);
   foot.append(createButton({
     label,
     icon: "play",
     variant: "primary",
-    disabled: starting || reading || count === 0,
+    disabled: starting || reading || runnableCount === 0,
     reusable: true,
     onClick: () => void startAll(view, false, repaint),
   }));
@@ -240,6 +266,13 @@ export function createBatchCard(): { node: HTMLElement; dispose: () => void } {
     requestAnimationFrame(paint);
   };
   paint();
-  const off = onWorkspaceChange(repaint);
-  return { node: slot, dispose: off };
+  const offWorkspace = onWorkspaceChange(repaint);
+  const offRoles = onModelRoles(repaint);
+  return {
+    node: slot,
+    dispose: () => {
+      offWorkspace();
+      offRoles();
+    },
+  };
 }

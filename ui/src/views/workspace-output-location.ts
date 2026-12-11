@@ -1,7 +1,7 @@
 /**
  * 工作台：「输出位置」区（输出到哪里、文件名怎么起）和它的设置保存。
  */
-import { createButton, createField, createHintBadge, createSegmented, createTextField, openModal, showToast } from "../components";
+import { createButton, createField, createHintBadge, createSegmented, createTextField, showToast } from "../components";
 import { t } from "../i18n";
 import { showPathWithMiddleEllipsis } from "../path-input";
 import { isExtSurface } from "../surface-descriptors";
@@ -39,23 +39,7 @@ export function buildOutputLocation(surface: Surface, st: SurfaceState, active: 
           t("译文存放"),
         );
       };
-      if (value === "source_folder" && st.outputMode !== value) {
-        openModal({
-          tone: "warn",
-          icon: "warn",
-          title: t("确认直接放回源文件夹？"),
-          body: [
-            t("译文会和源文件放在一起，源文件不会被覆盖。"),
-            t("源文件夹无法写入时，会改存到桌面，并在结果里提示。"),
-          ],
-          actions: [
-            { label: t("取消") },
-            { label: t("继续使用"), variant: "primary", onClick: apply },
-          ],
-        });
-      } else {
-        apply();
-      }
+      apply();
     },
   });
   const outputField = createField(t("译文存放"), outputMode);
@@ -89,7 +73,7 @@ export function buildOutputLocation(surface: Surface, st: SurfaceState, active: 
 
   if (st.outputMode === "source_folder") {
     const note = el("p", "rp-note");
-    note.textContent = t("当前会直接放回源文件夹；写入失败时改存到桌面。");
+    note.textContent = t("译文会生成带后缀的新文件并放回源文件夹，不会覆盖源文件；无法写入时改存到桌面。");
     container.append(note);
   } else if (st.useCustomOutputDir) {
     const { root, input } = createTextField({

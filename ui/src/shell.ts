@@ -518,9 +518,12 @@ export function setModelPill(config: ModelPillConfig): void {
     },
   });
   pill.classList.add("model-pill");
-  // 模型名是用户的内容：太长就截断，悬停看全名；「+N」是名称，永远写全（docs/UI_TEXT_FIT.md）。
+  // 模型名是用户的内容：太长就截断，悬停看全名；「未连接模型」等固定状态名与「+N」是界面名称，
+  // 任何窗口宽度下都写全，不走 .pill-name 的窄窗 max-width 截断（docs/UI_TEXT_FIT.md）。
+  const isFixedStatus = config.label === t("未连接模型");
+  if (isFixedStatus) pill.classList.add("is-status");
   const name = document.createElement("span");
-  name.className = `pill-name ${FIT_CLIP}`;
+  name.className = isFixedStatus ? "pill-status" : `pill-name ${FIT_CLIP}`;
   name.textContent = config.label;
   pill.append(name);
   if (extra > 0) {

@@ -1,12 +1,26 @@
 /**
  * 工作台：点「开始翻译」被拦下（缺模型、缺组件等）时的说明弹窗。
  */
-import { apiErrorReason } from "../api-client";
+import { ApiError, apiErrorReason } from "../api-client";
 import { openModal } from "../components";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { redactedText, type JsonObject } from "./workspace-util";
 import { MODEL_MISSING_ROLE, type Surface, type SurfaceState, preflightAndSubmit } from "./workspace";
+
+/** 判断缺模型拦截是否来自本地免密钥服务（Ollama / LM Studio / vLLM / 自定义本地），避免误提示填写 API 密钥。 */
+export function isLocalModelMissingError(error: unknown): boolean {
+  const raw = error instanceof ApiError ? error.rawMessage : "";
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /本地模型|ollama|lm\s*studio|vllm|local model|modèle local/i.test(`${raw}\n${msg}`); // i18n-ignore 匹配后端原话与服务商名
+}
+
+/** 缺模型拦截弹窗的引导句：本地服务不要求填写 API 密钥，云端服务提示填写模型名与密钥。 */
+export function missingModelGuidance(error: unknown): string {
+  return isLocalModelMissingError(error)
+    ? t("填写或选择本地模型名称（本地服务无需 API 密钥）后，返回此处点击「开始翻译」。")
+    : t("填写模型名称和 API 密钥后，返回此处点击「开始翻译」。");
+}
 
 /** 前置校验把任务拦下来时给一个弹窗，不给两秒就消失的提示：任务根本没开始这件事得留在
  *  屏幕上。更要紧的是有些拦截本身是有出路的——审核模型上次测试失败那条就写着「或明确
@@ -115,7 +129,7 @@ export function showStartBlockedModal(surface: Surface, st: SurfaceState, payloa
       title: missingRole === "pdf_review" ? t("尚未配置审核模型") : t("尚未配置翻译模型"),
       body: [
         redactedText((error as Error)?.message, t("尚未填写翻译所用的模型。")),
-        t("填写模型名称和 API 密钥后，返回此处点击「开始翻译」。"),
+        missingModelGuidance(error),
       ],
       actions: [
         { label: t("取消") },

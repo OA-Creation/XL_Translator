@@ -628,9 +628,22 @@ async function toggleTmSettings(): Promise<void> {
   };
   const render = () => {
     pop.innerHTML = "";
-    pop.append(createSwitchRow({
+    const group = document.createElement("div");
+    group.className = "tm-settings-group";
+    for (const def of tmSwitchDefs()) {
+      group.append(createSwitchRow({
+        label: def.label,
+        hint: def.hint,
+        checked: typeof tm[def.key] === "boolean" ? Boolean(tm[def.key]) : def.fallback,
+        onChange: (next) => void saveSwitch(def.key, next),
+      }));
+    }
+    pop.append(group);
+    const advGroup = document.createElement("div");
+    advGroup.className = "tm-settings-group";
+    advGroup.append(createSwitchRow({
       label: t("高级模式"),
-      hint: t("开启后，记忆库页面、记忆条目编辑窗口和任务详情中将显示采用方式、生效范围、使用次数等信息，并可在此调整记忆库选项。默认关闭。"),
+      hint: t("开启后额外显示采用方式、使用次数与本月统计；按项目/文件夹生效与反向同步已默认开放。"),
       checked: advancedMode,
       onChange: (next) => {
         const saving = setAdvancedMode(next);
@@ -639,19 +652,7 @@ async function toggleTmSettings(): Promise<void> {
         void saving.then(render);
       },
     }));
-    if (advancedMode) {
-      const group = document.createElement("div");
-      group.className = "tm-settings-group";
-      for (const def of tmSwitchDefs()) {
-        group.append(createSwitchRow({
-          label: def.label,
-          hint: def.hint,
-          checked: typeof tm[def.key] === "boolean" ? Boolean(tm[def.key]) : def.fallback,
-          onChange: (next) => void saveSwitch(def.key, next),
-        }));
-      }
-      pop.append(group);
-    }
+    pop.append(advGroup);
     const foot = document.createElement("p");
     foot.className = "tm-settings-foot";
     foot.append(document.createTextNode(t("重试次数和每批词条上限在「翻译参数」中设置。")));
@@ -998,7 +999,7 @@ function fieldHint(textContent: string): HTMLDivElement {
   return hint;
 }
 
-/** 新增 / 编辑记忆条目。普通模式只有原文、译文、备注；高级模式多出采用方式、生效范围等。 */
+/** 新增 / 编辑记忆条目。首屏直接开放生效范围（按项目/文件夹）与双向同步，不再藏在高级模式门锁后。 */
 function openAddEditModal(editing: TmEntry | null): void {
   if (!tmQueryReady()) return;
   const generation = mountGeneration;
@@ -1006,19 +1007,34 @@ function openAddEditModal(editing: TmEntry | null): void {
   const sourceField = createTextField({ label: t("原文"), value: editing?.source_text ?? "", placeholder: t("例如：基坑支护") });
   const targetField = createTextField({ label: t("译文"), value: editing?.target_text ?? "", placeholder: t("例如：foundation pit support") });
   const noteField = createTextField({ label: t("备注（适用场景，可留空）"), value: editing?.note ?? "", placeholder: t("例如：基坑验收") });
+  const scopeField = createTextField({
+    label: t("生效范围（可选）"),
+    value: editing?.scope ?? "",
+    placeholder: t("按项目或文件夹名生效，留空则全局生效"),
+  });
+  scopeField.root.append(fieldHint(t("仅当文件名或文件夹名包含所填文字时生效。")));
+  const allowReverse = pairAllowsReverse();
+  let syncReverse = false;
+  const syncRow = createSwitchRow({
+    label: t("同时创建/更新反向术语（默认关闭）"),
+    disabled: !allowReverse,
+    onChange: (value) => {
+      syncReverse = value;
+    },
+  });
   const body: Array<HTMLElement | string> = [
     t("手动维护的词条始终按设定译法翻译，在句中出现时同样采用。"),
     sourceField.root,
     targetField.root,
     noteField.root,
+    scopeField.root,
+    syncRow,
+    ...(!allowReverse ? [fieldHint(t("自定义目标语言不能生成反向语言对。"))] : []),
   ];
 
   // 采用方式：只有用户动过单选才写进去，否则按来源和备注推出默认值（备注一填就变成按场景选用）。
   let chosenUsage: string | null = null;
-  const scopeField = createTextField({ label: t("生效范围（可选）"), value: editing?.scope ?? "" });
   const pairField = createTextField({ label: t("语言对"), value: tmLangPair(), disabled: Boolean(editing) });
-  const allowReverse = pairAllowsReverse();
-  let syncReverse = false;
   if (advancedMode) {
     const box = document.createElement("div");
     box.className = "tm-adv";
@@ -1046,17 +1062,7 @@ function openAddEditModal(editing: TmEntry | null): void {
       option.append(radio, copy);
       box.append(option);
     }
-    scopeField.root.append(fieldHint(t("仅当文件名或文件夹名包含所填文字时生效。")));
-    box.append(scopeField.root, pairField.root);
-    const syncRow = createSwitchRow({
-      label: t("同时创建/更新反向术语（默认关闭）"),
-      disabled: !allowReverse,
-      onChange: (value) => {
-        syncReverse = value;
-      },
-    });
-    box.append(syncRow);
-    if (!allowReverse) box.append(fieldHint(t("自定义目标语言不能生成反向语言对。")));
+    box.append(pairField.root);
     if (editing) {
       const meta = document.createElement("div");
       meta.className = "tm-meta";
@@ -1107,7 +1113,7 @@ function openAddEditModal(editing: TmEntry | null): void {
                   sync_reverse: syncReverse,
                   note,
                   usage: chosenUsage,
-                  scope: advancedMode ? scopeField.input.value.trim() : null,
+                  scope: scopeField.input.value.trim(),
                   // 固定词条是先过了「这是一个固定的词条」确认框才走到这里的（见
                   // openPinnedEditConfirm）；未固定的照旧带 false，不再无条件放行。
                   // 按表格里那一行的当前固定状态读，弹窗打开期间被点过图钉也不会用旧值。
@@ -1129,7 +1135,7 @@ function openAddEditModal(editing: TmEntry | null): void {
                     sync_reverse: syncReverse,
                     note,
                     usage: chosenUsage ?? "",
-                    scope: advancedMode ? scopeField.input.value.trim() : "",
+                    scope: scopeField.input.value.trim(),
                   }),
                 },
               );
@@ -2438,11 +2444,11 @@ function renderTable(): void {
       { id: "source", label: t("原文") },
       { id: "target", label: t("译文") },
       { id: "note", label: t("备注（适用场景）") },
+      { id: "scope", label: t("生效范围"), width: "120px" },
       { id: "origin", label: t("来源"), width: "88px" },
       ...(advancedMode
         ? [
             { id: "usage", label: t("采用方式"), width: "96px" },
-            { id: "scope", label: t("生效范围"), width: "120px" },
             { id: "uses", label: t("使用次数"), width: "72px" },
           ]
         : []),
@@ -2504,6 +2510,11 @@ function renderTable(): void {
       noteTd.textContent = entry.note || "—";
       tr.append(noteTd);
 
+      const scopeTd = document.createElement("td");
+      scopeTd.textContent = entry.scope ? t("文件名或文件夹名包含「{0}」", entry.scope) : "—";
+      if (!entry.scope) scopeTd.className = "dim";
+      tr.append(scopeTd);
+
       const originTd = document.createElement("td");
       originTd.append(createChip({ label: originLabel(entry), tone: entry.origin === "manual" ? "tint" : "mute" }));
       tr.append(originTd);
@@ -2513,10 +2524,6 @@ function renderTable(): void {
         const usageTd = document.createElement("td");
         usageTd.append(createChip({ label: USAGE_LABELS[usage] ?? usage, tone: usage === "always" ? "ok" : usage === "scene" ? "tint" : "mute" }));
         tr.append(usageTd);
-        const scopeTd = document.createElement("td");
-        scopeTd.textContent = entry.scope ? t("文件名或文件夹名包含「{0}」", entry.scope) : "—";
-        if (!entry.scope) scopeTd.className = "dim";
-        tr.append(scopeTd);
         const usesTd = document.createElement("td");
         usesTd.className = "num";
         usesTd.textContent = fmtNum(num(entry.use_count));

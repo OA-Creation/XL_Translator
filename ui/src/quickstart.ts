@@ -175,6 +175,7 @@ function openQuickStartModal(): void {
   activeHandle = openModal({
     tone: "warn",
     icon: "gear",
+    wide: true,
     sourceLabel: t("欢迎使用 Translator"),
     title: t("快速开始"),
     body: [
@@ -182,8 +183,7 @@ function openQuickStartModal(): void {
       steps,
     ],
     actions: [
-      { label: t("跳过"), onClick: () => finish() },
-      { label: t("完成"), variant: "primary", onClick: () => finish() },
+      { label: t("完成"), variant: "primary", dismiss: true, onClick: () => finish() },
     ],
   });
 }
