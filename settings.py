@@ -887,6 +887,9 @@ class PdfOutputSettings(BaseModel):
     output_mode: Literal["task_folder", "source_folder"] = "task_folder"
 
 
+CAD_NOTES_LAYOUT_MODES: tuple[str, ...] = ("auto", "dual_column", "interleaved", "sidecar")
+
+
 class CadOutputSettings(BaseModel):
     """Output choices owned by the CAD translation surface."""
 
@@ -927,6 +930,18 @@ class CadOutputSettings(BaseModel):
     # 双语时只缩英文仍放不下（或英文要小于中文 6 成）：这一列中文原文也按 90/80/70/60% 缩小。
     # 旧文件没有这个键时按默认值补齐（加法改动，不升版本号）。
     shrink_source: bool = True
+    # 双语对照模式下设计说明块的排版方式：
+    # auto 自动择优（默认）、dual_column 左右双栏、interleaved 上下穿插、sidecar 图框外副栏。
+    # 旧文件没有这个键时按默认值补齐（加法改动，不升版本号）。
+    notes_layout_mode: str = "auto"
+
+    @field_validator("notes_layout_mode", mode="before")
+    @classmethod
+    def _normalize_notes_layout_mode_before(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            return "auto"
+        cleaned = value.strip().lower()
+        return cleaned if cleaned in CAD_NOTES_LAYOUT_MODES else "auto"
 
     @model_validator(mode="before")
     @classmethod
@@ -959,6 +974,8 @@ class CadOutputSettings(BaseModel):
             self.translation_font = "compatible"
         if self.output_version not in {"source", "2018", "2013", "2010", "2007", "2004", "2000"}:
             self.output_version = "source"
+        if self.notes_layout_mode not in CAD_NOTES_LAYOUT_MODES:
+            self.notes_layout_mode = "auto"
         from core.cad_columns import outside_order
 
         self.outside_order = ",".join(outside_order(self.outside_order))

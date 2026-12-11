@@ -1091,11 +1091,20 @@ tr.hid {
   color: var(--ink-2);
   padding-left: 10px;
 }
-/* CAD「输出」选双语时下面的「原文在上 / 译文在上」：和「高级」里的从属选项同一种缩进。 */
+/* CAD「输出」选双语时下面的从属区（双语顺序 + 设计说明排版）：和「高级」里的从属选项同一种缩进。 */
 .cad-order {
   margin: 8px 0 0 6px;
   padding-left: 12px;
   border-left: 2px solid var(--line-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cad-order > .field {
+  margin-bottom: 0;
+}
+.cad-order .seg.n4 button {
+  padding: 4px 3px;
 }
 .selrow .dropdown.compact {
   flex: 1 0 auto;
