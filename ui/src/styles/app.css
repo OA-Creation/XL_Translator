@@ -115,7 +115,7 @@ svg.ic.lg { width: 22px; height: 22px; }
   display: flex;
   width: 100%;
   height: 100%;
-  min-width: 980px;
+  min-width: 0;
   overflow: hidden;
   background: var(--ground);
   padding: 10px 10px 10px 0;

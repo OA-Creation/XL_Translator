@@ -130,14 +130,77 @@ function note(text: string, warn = false, link?: { label: string; onClick: () =>
 
 const installComponents = (label: string) => ({ label, onClick: () => navigate("plugins", { focus: "pdf" }) });
 
+export interface PdfRouteSummaryResult {
+  text: string;
+  warn: boolean;
+  action?: "connect_model" | "install_pdf" | "setup_image_model";
+}
+
+/** 将本机 PDF 能力与当前所选文件收敛为一句人话概况，不再平铺多行工程路由矩阵与内部模块名。 */
+export function summarizePdfRoutePlan(input: {
+  textMissing: boolean;
+  caps: PdfRouteCapabilities | null;
+  counts: PdfPageKindCounts;
+  loading: boolean;
+  known: boolean;
+  fileCount: number;
+}): PdfRouteSummaryResult {
+  const { textMissing, caps, counts, loading, known, fileCount } = input;
+  if (textMissing) {
+    return {
+      text: t("尚未连接翻译模型，连接后即可按页自动翻译。"),
+      warn: true,
+      action: "connect_model",
+    };
+  }
+  if (caps && !caps.word_component) {
+    return {
+      text: t("首次翻译文字与图纸页需安装 PDF 组件。"),
+      warn: true,
+      action: "install_pdf",
+    };
+  }
+  const total = counts.text + counts.drawing + counts.scan;
+  if (caps && !caps.image_model_ready && known && counts.scan > 0) {
+    return {
+      text: t("共 {0} 页（含 {1} 页扫描页）；未配置图像模型，扫描页将原样保留。", total, counts.scan),
+      warn: true,
+      action: "setup_image_model",
+    };
+  }
+  if (fileCount > 0 && loading) {
+    return { text: t("正在识别所选 PDF 的页面类型…"), warn: false };
+  }
+  if (known) {
+    if (total === 0) return { text: t("全是空白页，原样保留"), warn: false };
+    if (counts.scan > 0 && counts.drawing > 0) {
+      return {
+        text: t("共 {0} 页（含 {1} 页图纸、{2} 页扫描页），已按页自动匹配最佳方式。", total, counts.drawing, counts.scan),
+        warn: false,
+      };
+    }
+    if (counts.scan > 0) {
+      return {
+        text: t("共 {0} 页（含 {1} 页扫描页），已按页自动匹配最佳方式。", total, counts.scan),
+        warn: false,
+      };
+    }
+    if (counts.drawing > 0) {
+      return {
+        text: t("共 {0} 页（含 {1} 页图纸），已按页自动匹配最佳方式。", total, counts.drawing),
+        warn: false,
+      };
+    }
+    return { text: t("共 {0} 页正文与表格，已就绪。", total), warn: false };
+  }
+  return { text: t("自动区分正文、图纸与扫描页，按页匹配最佳排版方式。"), warn: false };
+}
+
 export function buildPdfRouteSection(st: SurfaceState, active: boolean): HTMLElement {
-  // 紧接在上面的开关后面，不另起小标题：小标题和下面这一行的名称都会是「翻译方式」。
-  // 只让用户选两种（maple 2026-11-28）：按页自动选择由程序逐页选方式、用不了时自己选保底，
-  // 没有子选项（core/pdf_routes.py page_route / fallback_route）；整页图像翻译每页交给图像模型。
+  // 右栏首屏收敛为：翻译方式 + 1 句人话概况 + 同时输出 Word（与下方「逐页审核」共 2 个主开关）。
   const wrap = el("div", "route-block");
   wrap.append(buildRouteRow({
     label: t("翻译方式"),
-    // 细节交给图文指引（guide.ts），问号里只留一句话。
     hint: t("按页自动选择：程序看每一页是什么、选合适的方式，最后拼回一份 PDF。全部用图像翻译：每页交给图像模型重新生成。"),
     hintAction: { label: t("查看图文说明"), onClick: () => openGuide("pdf", "methods") },
     options: [
@@ -153,7 +216,24 @@ export function buildPdfRouteSection(st: SurfaceState, active: boolean): HTMLEle
   ensurePdfRouteCaps();
   const files = st.files.filter((file) => st.selected.has(file.path));
   ensurePageKinds(files);
-  wrap.append(buildPagePlan(st, files));
+  const { counts, loading, unknown } = selectedPageKinds(files);
+  const known = files.length > 0 && !loading && unknown < files.length;
+  const summary = summarizePdfRoutePlan({
+    textMissing: textModelMissing(),
+    caps: pdfRouteCaps,
+    counts,
+    loading,
+    known,
+    fileCount: files.length,
+  });
+  const link = summary.action === "connect_model"
+    ? { label: t("去连接 ↗"), onClick: goConnectModel }
+    : summary.action === "install_pdf"
+      ? installComponents(t("安装 ↗ 组件"))
+      : summary.action === "setup_image_model"
+        ? { label: t("去设置 ↗"), onClick: () => navigate("settings", { page: "models", role: "image" }) }
+        : undefined;
+  wrap.append(note(summary.text, summary.warn, link));
 
   const sw = createSwitchRow({
     label: t("同时输出 Word"),
@@ -165,94 +245,4 @@ export function buildPdfRouteSection(st: SurfaceState, active: boolean): HTMLEle
   sw.classList.add("sub");
   wrap.append(sw);
   return wrap;
-}
-
-/** 「这批文件逐页怎么处理」：每类页一行（有几页、用什么），下面是本机条件不够时的后果。
- *  规则同 core/pdf_routes.py page_route；没选文件时只写规则。 */
-function buildPagePlan(st: SurfaceState, files: FileItem[]): HTMLElement {
-  // 没连文本翻译模型时按页自动选择开始不了（api/surfaces/pdf.py validate_preflight）：只说这一件事，
-  // 不列每类页、不叫人装组件，免得表里写「原样保留」、黄条又说「照常翻译」互相矛盾。
-  if (textModelMissing()) {
-    return note(t("还没有连接翻译模型：按页自动选择要用它才能开始。连上以后，这里会列出每类页面怎么翻。"), true,
-      { label: t("去连接 ↗"), onClick: goConnectModel });
-  }
-  const caps = pdfRouteCaps;
-  const complexTarget = !inplaceTargetSupported(st.targetLang);
-  const imageReady = caps?.image_model_ready !== false;
-  const { counts, loading, unknown } = selectedPageKinds(files);
-  const known = files.length > 0 && !loading && unknown < files.length;
-
-  const plan = el("div", "route-plan");
-  const head = el("div", "route-plan-head");
-  head.textContent = !files.length ? t("程序逐页这样选") : loading ? t("正在看所选文件的页面…") : t("所选文件逐页这样处理");
-  plan.append(head);
-
-  // 本机条件不够时，这一行直接写程序会换成的方式（同 runner 的保底：能用图像模型就整页图像翻译，
-  // 大幅面页和没有图像模型时原样保留），橙色标出；下面的提示再说为什么、怎么补。
-  const component = caps?.word_component !== false;
-  const inplaceOk = component && caps?.inplace_component !== false && !complexTarget;
-  const fallback = { route: imageReady ? t("图像翻译") : t("原样保留"), warn: true };
-  const drawingFallback = { route: imageReady ? t("图像翻译，大幅面原样保留") : t("原样保留"), warn: true };
-  const text = !component ? fallback
-    : caps?.babeldoc_component && !complexTarget ? { route: t("重新排版"), warn: false }
-      : caps?.office_engine !== "" ? { route: t("重新排版"), warn: false }
-        : inplaceOk ? { route: t("原位替换"), warn: true } : fallback;
-  const rows: { kind: keyof PdfPageKindCounts; name: string; route: string; warn: boolean }[] = [
-    { kind: "text", name: t("文字和表格页"), ...text },
-    { kind: "drawing", name: t("图纸和大图"), ...(inplaceOk ? { route: t("原位替换"), warn: false } : drawingFallback) },
-    { kind: "scan", name: t("扫描页"), route: imageReady ? t("图像翻译") : t("原样保留"), warn: !imageReady },
-  ];
-  for (const row of rows) {
-    if (known && counts[row.kind] === 0) continue;
-    const name = el("span", "route-plan-kind");
-    name.textContent = known ? t("{0} · {1} 页", row.name, counts[row.kind]) : row.name;
-    const route = el("span", row.warn ? "route-plan-route warn" : "route-plan-route");
-    route.textContent = row.route;
-    plan.append(name, route);
-  }
-  if (known && counts.text + counts.drawing + counts.scan === 0) {
-    const empty = el("span", "route-plan-kind");
-    empty.textContent = t("全是空白页，原样保留");
-    plan.append(empty);
-  }
-  const foot = el("div", "route-plan-foot");
-  foot.textContent = t("某一页用不了这种方式时，程序自动换一种，完成后单独列出。");
-  plan.append(foot);
-
-  const notes: HTMLElement[] = [];
-  const scanPages = known ? counts.scan : -1;
-  if (caps && !caps.image_model_ready && scanPages !== 0) {
-    notes.push(note(scanPages > 0
-      ? t("没有可用的图像翻译模型：{0} 页扫描页会原样保留，其他页照常翻译。", scanPages)
-      : t("没有可用的图像翻译模型：扫描页会原样保留，其他页照常翻译。"), true,
-    { label: t("去设置 ↗"), onClick: () => navigate("settings", { page: "models", role: "image" }) }));
-  }
-  if (caps && !caps.word_component) {
-    notes.push(note(t("还没有安装「PDF 处理组件」：文字页和图纸要用它。开始时可以先去安装，或这次全部用图像翻译。"), true, installComponents(t("安装 ↗ 组件"))));
-  } else if (caps) {
-    if (caps.inplace_component === false) {
-      notes.push(note(t("「PDF 处理组件」里的 PyMuPDF 无法加载：图纸改用图像翻译，大幅面图纸原样保留。"), true, installComponents(t("重新安装 ↗ 组件"))));
-    }
-    if (!caps.office_engine && !(caps.babeldoc_component && !complexTarget)) {
-      notes.push(note(t("电脑上没有 Microsoft Word 或 LibreOffice：文字页改用原位替换。"), true));
-    }
-    if (caps.babeldoc_component === false && !complexTarget) {
-      notes.push(note(t("装上「段落重排组件」后，文字页直接在原 PDF 上排版，更接近原文。"), false,
-        { label: t("安装 ↗ 组件"), onClick: () => navigate("plugins", { focus: "babeldoc" }) }));
-    }
-  }
-  if (complexTarget) {
-    notes.push(note(t("当前的目标语言需要连写排版（如阿拉伯文、泰文、印地文）：图纸改用图像翻译。"), true));
-  }
-  if (known && unknown === 0 && counts.scan === 0) notes.push(note(t("这批文件不会用到图像模型。")));
-  const block = el("div");
-  block.append(plan, ...notes);
-  return block;
-}
-
-/** 当前目标语言能不能原位替换。名单来自后端（core/pdf_vector/fonts.py COMPLEX_SCRIPT_TARGETS）；
- *  还没取到时按能处理算，免得一闪而过的误报。 */
-function inplaceTargetSupported(targetLang: string): boolean {
-  const base = targetLang.trim().toLowerCase().replace("_", "-").split("-")[0];
-  return !(pdfRouteCaps?.inplace_unsupported_targets ?? []).includes(base);
 }

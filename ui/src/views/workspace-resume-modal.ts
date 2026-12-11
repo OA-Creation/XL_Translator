@@ -7,7 +7,123 @@ import { isChineseLocale, t, tx } from "../i18n";
 import { icon } from "../icons";
 import { FIT_CLIP } from "../text-fit";
 import { el } from "./workspace-util";
-import { type PreviousOutput, type Surface, type SurfaceState, basename, chooseFresh, chooseResume, resumeHitCount, resumeState, runScan, surfaceLabel } from "./workspace";
+import { type PreviousOutput, type Surface, type SurfaceState, basename, chooseFresh, chooseResume, rerender, resumeHitCount, resumeState, runScan, surfaceLabel } from "./workspace";
+
+/** 上次是否已全部翻完（此时无法按断点补译，只提供全部重译）。 */
+function isResumeAllDone(info: PreviousOutput): boolean {
+  const s = info.summary;
+  return !info.ledger && s.partial === 0 && s.none === 0 && s.found === 0 && s.diverged === 0;
+}
+
+/** PDF 检测到上次目录但没有任何页存档，不能复用已完成页面。 */
+function isPdfNoPageData(surface: Surface, info: PreviousOutput): boolean {
+  const s = info.summary;
+  const pdfPages = surface === "pdf" && s.page_total !== null && s.page_total > 0;
+  return surface === "pdf" && !pdfPages && !isResumeAllDone(info);
+}
+
+/** 扫描到可续译产物时是否默认直接走断点续译（无需阻断弹窗）。 */
+export function canAutoResume(surface: Surface, info: PreviousOutput): boolean {
+  if (!info.selected_dir || resumeHitCount(info) === 0) return false;
+  return !isResumeAllDone(info) && !isPdfNoPageData(surface, info);
+}
+
+/** 文件列表顶部的非阻断内联续译条（取代扫描后的阻断式续译弹窗）：
+ *  默认直接启用断点续译，附一键切换「重新完整翻译」及历史输出切换。 */
+export function buildResumeInlineBar(surface: Surface, st: SurfaceState): HTMLElement | null {
+  if (st.resumeNoticeDismissed) return null;
+  const info = resumeState(st);
+  if (!info || resumeHitCount(info) === 0) return null;
+
+  const allDone = isResumeAllDone(info);
+  const pdfNoPageData = isPdfNoPageData(surface, info);
+  const resumable = canAutoResume(surface, info);
+
+  if (st.resumeDecision === "resume" && resumable && info.selected_dir) {
+    const banner = el("div", "resume-banner");
+    const badge = el("div", "bi");
+    badge.append(icon("restart", { size: "sm" }));
+    const copy = el("div", "copy");
+    const title = el("b");
+    title.textContent = t("已自动启用断点续译");
+    const sub = el("div", "sub");
+    const code = el("code");
+    code.textContent = basename(info.selected_dir);
+    const done = info.summary.page_done;
+    const total = info.summary.page_total;
+    if (info.ledger) {
+      const when = info.summary.last_time_label ? tx(info.summary.last_time_label) : "";
+      sub.textContent = surface === "excel"
+        ? t("按 {0} 的翻译记录接着翻：已定稿的 {1} 格直接用，只翻剩下的；结果存入新的输出文件夹。", when, info.ledger.done)
+        : t("按 {0} 的翻译记录接着翻：已定稿的 {1} 段直接用，只翻剩下的；结果存入新的输出文件夹。", when, info.ledger.done);
+    } else if (surface === "pdf" && total !== null && total > 0) {
+      sub.append(document.createTextNode(t("以 ")), code, document.createTextNode(t(" 里已完成的 {0} 页为底稿，只生成剩下的页；结果存入新的输出文件夹。", done ?? 0)));
+    } else {
+      sub.append(document.createTextNode(t("以 ")), code, document.createTextNode(t(" 里的译文为底稿，只补缺失的部分；结果存入新的输出文件夹。")));
+    }
+    if (info.summary.diverged > 0) {
+      sub.append(document.createTextNode(t("（{0} 个源文件已变化的文件将整份重译）", info.summary.diverged)));
+    }
+    copy.append(title, sub);
+    if (info.candidates.length >= 2) {
+      const selRow = el("div", "rf-inline-sel");
+      const hint = el("span");
+      hint.textContent = t("找到 {0} 次历史输出", info.candidates.length);
+      const select = createDropdown({
+        className: "rf-history-select",
+        options: info.candidates.map((candidate, index) => ({
+          value: candidate.dir,
+          label: index === 0 ? t("{0}（最近）", tx(candidate.label)) : tx(candidate.label),
+        })),
+        value: info.selected_dir,
+        onChange: (next) => {
+          if (!next || next === info.selected_dir) return;
+          void runScan(surface, next);
+        },
+      });
+      selRow.append(hint, select.root);
+      copy.append(selRow);
+    }
+    const acts = el("div", "acts");
+    const freshBtn = el("button", "resume-link") as HTMLButtonElement;
+    freshBtn.type = "button";
+    freshBtn.textContent = t("重新完整翻译");
+    freshBtn.addEventListener("click", () => chooseFresh(surface, st));
+    acts.append(freshBtn);
+    banner.append(badge, copy, acts);
+    return banner;
+  }
+
+  const bar = el("div", "resume-dismiss");
+  const mark = icon("help", { size: "sm" });
+  const label = el("span");
+  if (allDone) {
+    label.textContent = t("此批文件上次已全部翻译完成，本次将重新完整翻译。");
+  } else if (pdfNoPageData) {
+    label.textContent = t("检测到上次的翻译结果，但无可用页面记录，本次将重新完整翻译。");
+  } else {
+    label.textContent = t("已切换为重新完整翻译，上次的结果将保留在原目录。");
+  }
+  const acts = el("div", "acts");
+  if (resumable) {
+    const resumeBtn = el("button", "resume-link") as HTMLButtonElement;
+    resumeBtn.type = "button";
+    resumeBtn.textContent = t("恢复断点续译");
+    resumeBtn.addEventListener("click", () => chooseResume(surface, st));
+    acts.append(resumeBtn);
+  }
+  const close = el("button", "resume-link mute") as HTMLButtonElement;
+  close.type = "button";
+  close.textContent = "×";
+  close.setAttribute("aria-label", t("不再提示"));
+  close.addEventListener("click", () => {
+    st.resumeNoticeDismissed = true;
+    rerender(surface);
+  });
+  acts.append(close);
+  bar.append(mark, label, acts);
+  return bar;
+}
 
 // --- 状态 A / B / E：扫描完成后的弹窗 ---------------------------------------
 
