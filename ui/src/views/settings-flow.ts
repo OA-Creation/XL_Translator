@@ -4,8 +4,8 @@
 // 跟着内部开关当前的值走：哪道工序开了、关了，表自动跟着变。这里只负责画；
 // 每一行的说明、哪一列有没有，都改 user_flow.py，不在这里手写。
 
+import { ApiClient } from "../api-client";
 import { t, pickLocalized } from "../i18n";
-import { client, sec, secNote } from "./settings";
 import "./settings-flow.css";
 
 type Text3 = Partial<Record<"zh" | "en" | "fr", string>>;
@@ -17,13 +17,15 @@ type FlowTable = {
   stages: { title: Text3; desc: Text3; steps: { name: Text3; ids: string[]; cells: FlowCell[] }[] }[];
 };
 
+const flowClient = new ApiClient();
 let table: FlowTable | null = null;
 let loading: Promise<FlowTable | null> | null = null;
 
-function loadTable(): Promise<FlowTable | null> {
+async function loadTable(): Promise<FlowTable | null> {
   if (!loading) {
-    loading = client
-      .request<FlowTable>("/api/translation-flow")
+    loading = flowClient
+      .connect()
+      .then(() => flowClient.request<FlowTable>("/api/translation-flow"))
       .then((value) => (table = value))
       .catch(() => {
         loading = null;
@@ -75,13 +77,29 @@ function stageTable(data: FlowTable, stage: FlowTable["stages"][number]): HTMLTa
 }
 
 function paint(host: HTMLElement, data: FlowTable): void {
-  const intro = sec({ title: t("翻译流程"), desc: pickLocalized(data.intro), className: "flow-intro" });
-  intro.body.append(secNote(pickLocalized(data.note)));
-  host.append(intro.root);
+  const intro = document.createElement("p");
+  intro.className = "help-flow-note";
+  intro.textContent = [pickLocalized(data.intro), pickLocalized(data.note)].filter(Boolean).join(" ");
+  host.append(intro);
   data.stages.forEach((stage, index) => {
-    const part = sec({ title: t("{0}. {1}", index + 1, pickLocalized(stage.title)), desc: pickLocalized(stage.desc), className: "flow-stage" });
-    part.body.append(stageTable(data, stage));
-    host.append(part.root);
+    const part = document.createElement("div");
+    part.className = "help-flow-stage";
+    const head = document.createElement("div");
+    head.className = "help-flow-stage-head";
+    const title = document.createElement("b");
+    title.textContent = t("{0}. {1}", index + 1, pickLocalized(stage.title));
+    head.append(title);
+    const descText = pickLocalized(stage.desc);
+    if (descText) {
+      const desc = document.createElement("span");
+      desc.textContent = descText;
+      head.append(desc);
+    }
+    const wrap = document.createElement("div");
+    wrap.className = "help-flow-scroll";
+    wrap.append(stageTable(data, stage));
+    part.append(head, wrap);
+    host.append(part);
   });
 }
 
@@ -90,13 +108,19 @@ export function renderFlowPage(host: HTMLElement): void {
     paint(host, table);
     return;
   }
-  const wait = sec({ title: t("翻译流程"), className: "flow-intro" });
-  wait.body.append(secNote(t("正在加载…")));
-  host.append(wait.root);
+  const wait = document.createElement("p");
+  wait.className = "help-flow-note";
+  wait.textContent = t("正在加载…");
+  host.append(wait);
   void loadTable().then((data) => {
-    if (!wait.root.isConnected) return;
-    wait.root.remove();
+    if (!wait.isConnected) return;
+    wait.remove();
     if (data) paint(host, data);
-    else host.append(sec({ title: t("翻译流程"), desc: t("暂时读不到翻译流程，请稍后再打开这一页。") }).root);
+    else {
+      const err = document.createElement("p");
+      err.className = "help-flow-note";
+      err.textContent = t("暂时读不到翻译流程，请稍后再打开这一页。");
+      host.append(err);
+    }
   });
 }

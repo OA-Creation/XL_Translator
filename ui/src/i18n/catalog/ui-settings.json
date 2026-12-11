@@ -496,8 +496,8 @@
     "fr": "Fonctionnement"
   },
   "这个场景没有固定的提示词。每次翻译前，先让文本翻译模型通读这份文档，写一段简短的文档说明：这是什么文档、属于哪个专业，以及「甲」「FM」这类单独出现的短词在这里指什么。之后每一批翻译都带着这段说明，所以同一个词在不同文档里会按各自的意思翻译。": {
-    "en": "This mode has no fixed prompt. Before each translation, the text translation model reads the whole document and writes a short document summary: what kind of document it is, which field it belongs to, and what standalone short words such as “甲” or “FM” mean here. Every batch is then translated with this summary, so the same word can be translated differently in different documents.",
-    "fr": "Ce mode n'a pas de prompt fixe. Avant chaque traduction, le modèle de traduction de texte lit tout le document et rédige un court résumé du document : type de document, domaine concerné et sens ici des mots courts isolés comme « 甲 » ou « FM ». Chaque lot est ensuite traduit avec ce résumé ; un même mot peut donc être traduit différemment d'un document à l'autre."
+    "en": "This mode has no fixed prompt. Before each translation, the text translation model reads the whole document and writes a short document summary: what kind of document it is, which field it belongs to, and what standalone short words such as “Aa” or “FM” mean here. Every batch is then translated with this summary, so the same word can be translated differently in different documents.",
+    "fr": "Ce mode n'a pas de prompt fixe. Avant chaque traduction, le modèle de traduction de texte lit tout le document et rédige un court résumé du document : type de document, domaine concerné et sens ici des mots courts isolés comme « Aa » ou « FM ». Chaque lot est ensuite traduit avec ce résumé ; un même mot peut donc être traduit différemment d'un document à l'autre."
   },
   "每次都会一并带上的通用规则：": {
     "en": "General rules sent every time:",
@@ -1264,8 +1264,8 @@
     "fr": "Modifier ↗ Paramètres"
   },
   "翻译前先用文本翻译模型通读这份文件的文字，概括这是什么文档、单独出现的短词（如「甲」）在这里指什么，按这个理解翻译。每份文件多调用一次文本翻译模型。": {
-    "en": "Before translating, the text translation model reads the file's text and summarizes what kind of document it is and what standalone short words (such as “甲”) mean here, then translates accordingly. Each file uses one extra request to the text translation model.",
-    "fr": "Avant la traduction, le modèle de traduction de texte lit le texte du fichier et résume de quel type de document il s'agit et ce que signifient ici les mots courts isolés (comme « 甲 »), puis traduit en conséquence. Chaque fichier demande une requête supplémentaire au modèle de traduction de texte."
+    "en": "Before translating, the text translation model reads the file's text and summarizes what kind of document it is and what standalone short words (such as “Aa”) mean here, then translates accordingly. Each file uses one extra request to the text translation model.",
+    "fr": "Avant la traduction, le modèle de traduction de texte lit le texte du fichier et résume de quel type de document il s'agit et ce que signifient ici les mots courts isolés (comme « Aa »), puis traduit en conséquence. Chaque fichier demande une requête supplémentaire au modèle de traduction de texte."
   },
   "补充要求": {
     "en": "Extra instructions",
@@ -1336,12 +1336,12 @@
     "fr": "Illimité"
   },
   "开启后，每次翻译前先让文本翻译模型通读这份文档，写一段简短的文档说明：这是什么文档、属于哪个专业，以及「甲」「FM」这类单独出现的短词在这里指什么。这段说明随每批内容一起发送，所以同一个词在不同文档里会按各自的意思翻译。内容较多的文件，还会为文中反复出现的词定下统一译法，各批一致采用。每份文件多调用一到两次模型；某批未采用统一译法时，再重新翻译一次。": {
-    "en": "When on, the text translation model reads each document before translating and writes a short document summary: what kind of document it is, which field it belongs to, and what standalone short words such as “甲” or “FM” mean here. The summary is sent with every batch, so the same word can be translated differently in different documents. For longer files, a single translation is also set for recurring words and applied in every batch. Each file uses one or two extra model requests; a batch that does not use the harmonized translation is translated once more.",
-    "fr": "Une fois activée, le modèle de traduction de texte lit chaque document avant de le traduire et rédige un court résumé : type de document, domaine concerné et sens ici des mots courts isolés comme « 甲 » ou « FM ». Ce résumé est envoyé avec chaque lot ; un même mot peut donc être traduit différemment d'un document à l'autre. Pour les fichiers plus longs, une traduction unique est aussi fixée pour les termes récurrents et appliquée dans chaque lot. Chaque fichier demande une ou deux requêtes supplémentaires au modèle ; un lot qui n'utilise pas la traduction harmonisée est retraduit une fois."
+    "en": "When on, the text translation model reads each document before translating and writes a short document summary: what kind of document it is, which field it belongs to, and what standalone short words such as “Aa” or “FM” mean here. The summary is sent with every batch, so the same word can be translated differently in different documents. For longer files, a single translation is also set for recurring words and applied in every batch. Each file uses one or two extra model requests; a batch that does not use the harmonized translation is translated once more.",
+    "fr": "Une fois activée, le modèle de traduction de texte lit chaque document avant de le traduire et rédige un court résumé : type de document, domaine concerné et sens ici des mots courts isolés comme « Aa » ou « FM ». Ce résumé est envoyé avec chaque lot ; un même mot peut donc être traduit différemment d'un document à l'autre. Pour les fichiers plus longs, une traduction unique est aussi fixée pour les termes récurrents et appliquée dans chaque lot. Chaque fichier demande une ou deux requêtes supplémentaires au modèle ; un lot qui n'utilise pas la traduction harmonisée est retraduit une fois."
   },
   "开启后，翻译前先让文本翻译模型读一遍 PDF 里的文字，写一段简短的文档说明：这是什么文档、属于哪个专业，以及「甲」「FM」这类单独出现的短词在这里指什么。每页翻译时附上这段说明。每份文件多调用一次模型；扫描件没有可读文字时自动跳过。": {
-    "en": "When on, the text translation model reads the text of the PDF before translating and writes a short document summary: what kind of document it is, which field it belongs to, and what standalone short words such as “甲” or “FM” mean here. The summary is attached to every page. Each file uses one extra model request; scanned files with no readable text are skipped.",
-    "fr": "Une fois activée, le modèle de traduction de texte lit le texte du PDF avant de le traduire et rédige un court résumé : type de document, domaine concerné et sens ici des mots courts isolés comme « 甲 » ou « FM ». Ce résumé est joint à chaque page. Chaque fichier demande une requête supplémentaire au modèle ; les fichiers numérisés sans texte lisible sont ignorés."
+    "en": "When on, the text translation model reads the text of the PDF before translating and writes a short document summary: what kind of document it is, which field it belongs to, and what standalone short words such as “Aa” or “FM” mean here. The summary is attached to every page. Each file uses one extra model request; scanned files with no readable text are skipped.",
+    "fr": "Une fois activée, le modèle de traduction de texte lit le texte du PDF avant de le traduire et rédige un court résumé : type de document, domaine concerné et sens ici des mots courts isolés comme « Aa » ou « FM ». Ce résumé est joint à chaque page. Chaque fichier demande une requête supplémentaire au modèle ; les fichiers numérisés sans texte lisible sont ignorés."
   },
   "[\"1. 本工程防火门均采用甲级防火门\", … 本批若干条]": {
     "en": "[\"1. 本工程防火门均采用甲级防火门\", … the rest of this batch]",
@@ -1660,8 +1660,8 @@
     "fr": "Modèles, options de traduction, apparence et données"
   },
   "「流光」是新的默认配色；原有方案保留，可随时换回。": {
-    "en": "“Liuguang” is the new default palette; the earlier palettes are still available.",
-    "fr": "« Liuguang » est la nouvelle palette par défaut ; les palettes précédentes restent disponibles."
+    "en": "“Lumen” is the new default palette; the earlier palettes are still available.",
+    "fr": "« Lumen » est la nouvelle palette par défaut ; les palettes précédentes restent disponibles."
   },
   "减少": {
     "en": "Reduced",
