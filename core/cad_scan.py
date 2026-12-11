@@ -143,6 +143,8 @@ def probe_cad_proxy(path: str | Path, *, cache: Any = None) -> CadProxyProbeResu
             except Exception as exc:  # noqa: BLE001 - cache lookup is best-effort
                 logger.debug(f"[CAD 体检] 读取 DWG 转换缓存失败 {target}：{exc!r}")
                 cached = None
-            if cached is not None and Path(cached).is_file():
-                return scan_dxf_proxy_entities(Path(cached))
+            if isinstance(cached, (str, Path)):
+                cached_path = Path(cached)
+                if cached_path.is_file():
+                    return scan_dxf_proxy_entities(cached_path)
     return CadProxyProbeResult(has_proxy=False, checked=False)

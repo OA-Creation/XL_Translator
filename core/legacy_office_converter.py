@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import platform
 import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -57,10 +58,10 @@ class LegacyConversionResult:
 
 def _windows_wps_progid_available(progids: tuple[str, ...]) -> bool:
     """Windows 下仅查注册表 ProgID 探测 WPS COM，绝不拉起任何可见窗口。"""
-    if platform.system() != "Windows":
+    if sys.platform != "win32":
         return False
     try:
-        import winreg  # type: ignore[import-not-found]
+        import winreg
     except ImportError:
         return False
     for progid in progids:
