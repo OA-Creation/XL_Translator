@@ -831,24 +831,10 @@ def _translate_texts_plain(
         # 一起丢掉（审计 高-6）。现在不再提交新批次，等已经在路上的批次落定，
         # 把拿到的译文挂在异常上带出去，由调用方决定怎么保住它们。
         fatal: ApiKeyTemporarilyUnavailableError | None = None
-        while future_map:
-            if should_stop and should_stop():
-                stopped_early = True
-                for fut, (batch_index, batch) in list(future_map.items()):
-                    fut.cancel()
-                    feed.finish(batch_index)
-                    run_stats.record_stopped(batch)
-                    with lock:
-                        for text in batch:
-                            results.setdefault(text, text)
-                future_map.clear()
-                break
-            done_futures, _ = wait(
-                tuple(future_map.keys()),
-                timeout=0.1 if should_stop is not None else None,
-                return_when=FIRST_COMPLETED,
-            )
-            for future in done_futures:
+
+        def _harvest(done_set) -> None:
+            nonlocal done_count, fatal
+            for future in done_set:
                 batch_index, _submitted_batch = future_map.pop(future)
                 feed.finish(batch_index)
                 try:
@@ -863,7 +849,33 @@ def _translate_texts_plain(
                         progress_callback(min(done_count, total), total)
                 if context_pack is not None and feed.in_first_wave(batch_index):
                     context_pack.learn(partial)
-            if fatal is None and not (should_stop and should_stop()):
+
+        while future_map:
+            done_futures, _ = wait(
+                tuple(future_map.keys()),
+                timeout=0.1 if should_stop is not None else None,
+                return_when=FIRST_COMPLETED,
+            )
+            if done_futures:
+                _harvest(done_futures)
+            if should_stop and should_stop():
+                if not done_futures and future_map:
+                    stopped_early = True
+                    for fut, (batch_index, batch) in list(future_map.items()):
+                        if fut.done():
+                            _harvest([fut])
+                            continue
+                        fut.cancel()
+                        feed.finish(batch_index)
+                        run_stats.record_stopped(batch)
+                        with lock:
+                            for text in batch:
+                                results.setdefault(text, text)
+                        future_map.pop(fut, None)
+                    future_map.clear()
+                    break
+                continue
+            if fatal is None:
                 _fill()
     finally:
         executor.shutdown(wait=not stopped_early, cancel_futures=True)
@@ -1060,23 +1072,10 @@ def _translate_texts_with_sources_plain(
                 pass
 
         _fill()
-        while future_map:
-            if should_stop and should_stop():
-                stopped_early = True
-                for fut, (batch_index, batch) in list(future_map.items()):
-                    fut.cancel()
-                    feed.finish(batch_index)
-                    run_stats.record_stopped(batch)
-                    for text, item in _untranslated_language_results(batch, target_lang).items():
-                        results.setdefault(text, item)
-                future_map.clear()
-                break
-            done_futures, _ = wait(
-                tuple(future_map.keys()),
-                timeout=0.1 if should_stop is not None else None,
-                return_when=FIRST_COMPLETED,
-            )
-            for future in done_futures:
+
+        def _harvest(done_set) -> None:
+            nonlocal fatal
+            for future in done_set:
                 batch_index, batch = future_map.pop(future)
                 feed.finish(batch_index)
                 try:
@@ -1086,7 +1085,32 @@ def _translate_texts_with_sources_plain(
                     fatal = fatal or exc
                     continue
                 _record(batch_index, batch, partial)
-            if fatal is None and not (should_stop and should_stop()):
+
+        while future_map:
+            done_futures, _ = wait(
+                tuple(future_map.keys()),
+                timeout=0.1 if should_stop is not None else None,
+                return_when=FIRST_COMPLETED,
+            )
+            if done_futures:
+                _harvest(done_futures)
+            if should_stop and should_stop():
+                if not done_futures and future_map:
+                    stopped_early = True
+                    for fut, (batch_index, batch) in list(future_map.items()):
+                        if fut.done():
+                            _harvest([fut])
+                            continue
+                        fut.cancel()
+                        feed.finish(batch_index)
+                        run_stats.record_stopped(batch)
+                        for text, item in _untranslated_language_results(batch, target_lang).items():
+                            results.setdefault(text, item)
+                        future_map.pop(fut, None)
+                    future_map.clear()
+                    break
+                continue
+            if fatal is None:
                 _fill()
     finally:
         executor.shutdown(wait=not stopped_early, cancel_futures=True)
@@ -1356,7 +1380,7 @@ def _translate_batch_with_fallback(
             return {**left, **right}
         if (
             len(batch) == 1
-            and size_overflow
+            and is_context_length_error(exc)
             and text_split_depth < _MAX_SINGLE_TEXT_SPLIT_DEPTH
             and not (should_stop and should_stop())
         ):
@@ -1806,7 +1830,7 @@ def _translate_batch_with_sources_fallback(
             return {**left, **right}
         if (
             len(batch) == 1
-            and size_overflow
+            and is_context_length_error(exc)
             and text_split_depth < _MAX_SINGLE_TEXT_SPLIT_DEPTH
             and not (should_stop and should_stop())
         ):

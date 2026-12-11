@@ -270,10 +270,19 @@ def deterministic_qa(job: TaskJob) -> None:
         max_attempts = 0
     else:
         max_attempts = 2
+    already_reviewed: set[str] = set(shell.kept_out_of_memory())
+    runner = getattr(shell, "runner", None)
+    if runner is not None:
+        already_reviewed.update(getattr(runner, "_review_accepted_sources", ()) or ())
+        already_reviewed.update(getattr(runner, "_review_draft_sources", ()) or ())
     pairs = {
         text: value
         for text, value in job.translations.items()
-        if text not in job.hits and text not in job.marks and isinstance(value, str) and value
+        if text not in job.hits
+        and text not in job.marks
+        and text not in already_reviewed
+        and isinstance(value, str)
+        and value
     }
     if not pairs:
         return

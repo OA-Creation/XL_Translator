@@ -20,7 +20,6 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
@@ -54,8 +53,12 @@ _ANY_NUMBER_RE = re.compile(
 )
 
 
+# 仅将全角阿拉伯数字与全角小数点/逗号转为半角；严禁使用 NFKC，避免把上标 `²`/`³` 拆成假数字 `2`/`3`。
+_FULLWIDTH_NUM_TRANS = str.maketrans("０１２３４５６７８９．，", "0123456789.,")
+
+
 def _clean_text(text: object) -> str:
-    return unicodedata.normalize("NFKC", _INLINE_MARK_RE.sub("", str(text or "")))
+    return _INLINE_MARK_RE.sub("", str(text or "")).translate(_FULLWIDTH_NUM_TRANS)
 
 
 def _add_decimal(candidates: set[Decimal], raw: str) -> None:
@@ -176,21 +179,21 @@ _METRIC_UNITS: dict[str, tuple[str, ...]] = {
     "hz": ("hz", "赫兹"),
     "khz": ("khz", "千赫"),
     "mhz": ("mhz", "兆赫"),
-    "°c": ("°c", "℃", "摄氏度", "度"),
-    "℃": ("℃", "°c", "摄氏度", "度"),
-    "m²": ("m²", "m2", "平方米", "平米", "sq m", "square meter", "square meters", "mètre carré", "mètres carrés"),
-    "m2": ("m2", "m²", "平方米", "平米", "sq m", "square meter", "square meters", "mètre carré", "mètres carrés"),
+    "°c": ("°c", "℃", "celsius", "centigrade", "摄氏度", "度"),
+    "℃": ("℃", "°c", "celsius", "centigrade", "摄氏度", "度"),
+    "m²": ("m²", "m2", "平方米", "平米", "sq m", "sq. m", "square meter", "square meters", "mètre carré", "mètres carrés", "m. carrés"),
+    "m2": ("m2", "m²", "平方米", "平米", "sq m", "sq. m", "square meter", "square meters", "mètre carré", "mètres carrés", "m. carrés"),
     "m³": ("m³", "m3", "立方米", "方", "cubic meter", "cubic meters", "mètre cube", "mètres cubes"),
     "m3": ("m3", "m³", "立方米", "方", "cubic meter", "cubic meters", "mètre cube", "mètres cubes"),
     "n·m": ("n·m", "nm", "n.m", "牛米", "牛·米"),
     "kn·m": ("kn·m", "knm", "kn.m", "千牛米", "千牛·米"),
 }
 
-# 严格需要原样保留或目标语等价保留的工程物理单位（排除易与普通字母混淆的单字母 m/g/t/N/V/A/L/W）。
+# 严格要求保留的纯 ASCII 工程物理单位符号（排除单字母 m 及非 ASCII 上标/符号如 m²/°C，
+# 后者仍受下方的英制换算拦截保护，避免本地化文字表达或非 ASCII 替换产生误报）。
 _STRICT_SI_UNITS = frozenset({
     "mm", "cm", "km", "mpa", "kpa", "gpa", "kn", "mn", "kg", "mg",
-    "kw", "mw", "kva", "kv", "hz", "khz", "mhz", "°c", "℃",
-    "m²", "m2", "m³", "m3", "n·m", "kn·m",
+    "kw", "mw", "kva", "kv", "hz", "khz", "mhz",
 })
 
 _METRIC_UNIT_ALT = "|".join(
