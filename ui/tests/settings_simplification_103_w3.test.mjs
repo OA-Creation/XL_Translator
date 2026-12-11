@@ -236,25 +236,39 @@ test("C-11: 「高级参数」 preserves all 24+ rate fields, neutral naming, an
   await i18nMod.setLocale("zh");
 });
 
-test("Item 117: settings-models.ts restores v11.1.3 classic layout and safely normalizes extended thinking values", () => {
-  // 旧配置或 v11.2.0 写入的扩展思考枚举值安全回落为 auto，不破坏原版三选项下拉框
-  assert.equal(modelsMod.normalizeLegacyThinkingOption("auto"), "auto");
-  assert.equal(modelsMod.normalizeLegacyThinkingOption("off"), "off");
-  assert.equal(modelsMod.normalizeLegacyThinkingOption("on"), "on");
-  assert.equal(modelsMod.normalizeLegacyThinkingOption("low"), "auto");
-  assert.equal(modelsMod.normalizeLegacyThinkingOption("medium"), "auto");
-  assert.equal(modelsMod.normalizeLegacyThinkingOption("high"), "auto");
-  assert.equal(modelsMod.normalizeLegacyThinkingOption(""), "auto");
-  assert.equal(modelsMod.normalizeLegacyThinkingOption(undefined), "auto");
+test("Item 117/121: settings-models.ts preserves v11.1.3 classic flat layout and upgrades thinking control", () => {
+  // 全服务商开放式代数思考能力识别（含 Claude 5 代、纯推理 o4-mini 与非思考 gpt-4o-mini）
+  const claude5 = modelsMod.detectThinkingCapability({ provider: "claude", model: "claude-haiku-5-5" });
+  assert.equal(claude5.supported, true);
+  assert.deepEqual(claude5.levels, ["auto", "off", "low", "medium", "high"]);
+  assert.equal(claude5.recommended, "off");
+  assert.deepEqual(
+    modelsMod.resolveThinkingPillOptions(claude5).map((p) => p.label),
+    ["关闭（推荐）", "低", "中", "高", "跟随默认"],
+  );
+
+  const o4 = modelsMod.detectThinkingCapability({ provider: "openai", model: "o4-mini" });
+  assert.equal(o4.supported, true);
+  assert.deepEqual(
+    modelsMod.resolveThinkingPillOptions(o4).map((p) => p.label),
+    ["低（推荐）", "中", "高", "跟随默认"],
+  );
+
+  const gpt4oMini = modelsMod.detectThinkingCapability({ provider: "openai", model: "gpt-4o-mini" });
+  assert.equal(gpt4oMini.supported, false);
+  assert.deepEqual(modelsMod.resolveThinkingPillOptions(gpt4oMini), []);
 
   const modelsSource = readFileSync(resolvePath(UI_SRC, "views/settings-models.ts"), "utf8");
-  // 顶部四张用途卡片（.roles）+ 直接平铺的连接列表 + 直接平铺的连接配置表单 + 保存配置按钮 + 页底分散开关
-  assert.ok(modelsSource.includes('seg.className = "roles"'), "must restore 4-role card grid");
+  // 顶部四张用途卡片（.roles）+ 直接平铺的连接列表 + 直接平铺的 Base URL / 协议表单 + 保存配置按钮 + 页底分散开关
+  assert.ok(modelsSource.includes('seg.className = "roles"'), "must preserve 4-role card grid");
   assert.ok(modelsSource.includes("buildConnectionListCard(role)"), "must render flat connection pool list");
-  assert.ok(modelsSource.includes('label: t("保存配置")'), "must restore Save Config primary button");
-  assert.ok(modelsSource.includes('t("深度思考")'), "must restore classic DashScope deep thinking dropdown");
-  assert.ok(modelsSource.includes('t("多个任务同时运行时分散到不同连接")'), "must restore bottom spread-across-connections switch");
-  assert.ok(!modelsSource.includes("settingsFold("), "restored models page must not fold pool or roles");
+  assert.ok(modelsSource.includes('baseUrlField.input.id = "settings-model-base-url"'), "must keep flat Base URL field");
+  assert.ok(modelsSource.includes('t("文本请求协议")'), "must keep flat text request protocol field");
+  assert.ok(modelsSource.includes('label: t("保存配置")'), "must preserve Save Config primary button");
+  assert.ok(modelsSource.includes('t("多个任务同时运行时分散到不同连接")'), "must preserve bottom spread-across-connections switch");
+  assert.ok(!modelsSource.includes("settingsFold("), "models page must not fold pool, roles, or connection fields");
+  assert.ok(!modelsSource.includes('t("深度思考")'), "old DashScope-only dropdown must be upgraded to adaptive thinking pills");
+  assert.ok(modelsSource.includes('thinkingRow.id = "settings-model-thinking-row"'), "must render adaptive thinking row inside flat form");
 });
 
 test("C-14/C-09/C-12: settings nav slimmed with deep-link compat, flow/prompt in help, 12 palettes untouched", () => {

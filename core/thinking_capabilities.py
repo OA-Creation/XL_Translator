@@ -153,14 +153,17 @@ def _resolve_protocol(provider: str, host: str, stem: str) -> str:
     if "volces.com" in host or "volcengine" in host:
         return "doubao_thinking"
     if p == "siliconflow" or host.endswith(("siliconflow.cn", "siliconflow.com")):
-        if stem.startswith(("qwen3", "glm-4.5", "glm-4.6", "glm-4.7", "glm-5", "deepseek-v3.1", "deepseek-v3.2")):
+        if re.match(
+            r"^(?:qwen[3-9]\d*|glm-(?:4\.[5-9]|[5-9]\d*)|deepseek-v(?:3\.[1-9]|[4-9]\d*))",
+            stem,
+        ):
             return "dashscope_thinking"
         return "openai_effort"
     if stem.startswith("doubao-"):
         return "doubao_thinking"
-    if stem.startswith(("glm-4.5", "glm-4.6", "glm-4.7", "glm-5")):
+    if re.match(r"^glm-(?:4\.[5-9]|[5-9]\d*)(?:$|[-.])", stem):
         return "zhipu_thinking"
-    if stem.startswith("qwen3"):
+    if re.match(r"^qwen[3-9]\d*(?:$|[-.:])", stem):
         return "dashscope_thinking"
     return "openai_effort"
 
@@ -169,21 +172,25 @@ def _resolve_protocol(provider: str, host: str, stem: str) -> str:
 
 # 明确不支持思考的常见非思考模型（先拦截，避免误命中）
 _NON_THINKING_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"^gpt-3\.5(?:$|[-.])"),
+    re.compile(r"^gpt-4(?:$|-turbo|-32k|-0)"),
     re.compile(r"^gpt-4o(?:$|[-.])"),
     re.compile(r"^chatgpt-4o(?:$|[-.])"),
     re.compile(r"^gpt-4\.1(?:$|[-.])"),
-    re.compile(r"^gpt-4(?:$|-turbo|-32k|-0)"),
-    re.compile(r"^gpt-3\.5(?:$|[-.])"),
-    re.compile(r"^gpt-5(?:\.\d+)?-chat(?:$|[-.])"),
-    re.compile(r"^claude-3-5-(?:haiku|sonnet)(?:$|[-.])"),
-    re.compile(r"^claude-3\.5-(?:haiku|sonnet)(?:$|[-.])"),
-    re.compile(r"^claude-3-(?:opus|sonnet|haiku)(?:$|[-.])"),
+    re.compile(r"^gpt-\d+(?:\.\d+)?-chat(?:$|[-.])"),
+    re.compile(r"^claude-1(?:$|[-.])"),
     re.compile(r"^claude-2(?:$|[-.])"),
+    re.compile(r"^claude-instant(?:$|[-.])"),
+    re.compile(r"^claude-3-(?:opus|sonnet|haiku)(?:$|[-.])"),
+    re.compile(r"^claude-3[.-]5-(?:haiku|sonnet)(?:$|[-.])"),
+    re.compile(r"^claude-(?:opus|sonnet|haiku)-3(?:$|[.-][05](?:$|[-.]))"),
+    re.compile(r"^claude-haiku-4[.-]0(?:$|[-.])"),
+    re.compile(r"^claude-4(?:[.-]0)?-haiku(?:$|[-.])"),
     re.compile(r"^gemini-1\.[05](?:$|[-.])"),
     re.compile(r"^gemini-2\.0-flash(?:-lite|-exp|-001)?$"),
     re.compile(r"^qwen-(?:max|plus|turbo|long)(?:$|-latest$|-2024|-0)"),
     re.compile(r"^qwen2(?:\.5)?(?:$|[-.:])"),
-    re.compile(r"^qwen3(?:[.-][a-z0-9]+)*-instruct(?:$|[-.])"),
+    re.compile(r"^qwen[3-9]\d*(?:[.-][a-z0-9]+)*-instruct(?:$|[-.])"),
     re.compile(r"^deepseek-chat(?:$|[-.])"),
     re.compile(r"^deepseek-v3(?:-0324)?$"),
     re.compile(r"^glm-4(?:$|-plus|-air|-flash|-long|-0520)"),
@@ -192,47 +199,46 @@ _NON_THINKING_PATTERNS: tuple[re.Pattern[str], ...] = (
 # 固定强制思考、无强度分档的模型（不能关闭、也无多档强度，不渲染假按钮）
 _FIXED_REASONING_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^deepseek-reasoner(?:$|[-.])"),
-    re.compile(r"^deepseek-r1(?:$|[-.:])"),
+    re.compile(r"^deepseek-r[1-9]\d*(?:$|[-.:])"),
     re.compile(r"^qwq(?:$|[-.:])"),
     re.compile(r"^gemini-2\.0-flash-thinking(?:$|[-.])"),
-    re.compile(r"^glm-z1(?:$|[-.])"),
+    re.compile(r"^glm-z[1-9]\d*(?:$|[-.])"),
+    re.compile(r"^kimi-k2[.-]thinking(?:$|[-.])"),
     re.compile(r"^o1-(?:mini|preview)(?:$|[-.])"),
 )
 
 # 纯推理可调强度模型（不可关闭思考，只支持 low / medium / high + auto，文档翻译推荐 low）
 _EFFORT_ONLY_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^o1(?:$|-pro|-\d{4})"),
-    re.compile(r"^o3(?:$|[-.])"),
-    re.compile(r"^o4-mini(?:$|[-.])"),
-    re.compile(r"^gpt-5(?:$|[-.])"),
-    re.compile(r"^gemini-2\.5-pro(?:$|[-.])"),
-    re.compile(r"^gemini-3(?:\.0)?-pro(?:$|[-.])"),
-    re.compile(r"^grok-3-mini(?:$|[-.])"),
-    re.compile(r"^qwen3(?:[.-][a-z0-9]+)*-thinking(?:$|[-.])"),
+    re.compile(r"^o[3-9]\d*(?:$|[-.])"),
+    re.compile(r"^gpt-[5-9]\d*(?:$|[-.])"),
+    re.compile(r"^gemini-(?:2\.5|[3-9]\d*(?:\.\d+)?)-pro(?:$|[-.])"),
+    re.compile(r"^grok-(?:3-mini|[4-9]\d*)(?:$|[-.])"),
+    re.compile(r"^qwen[3-9]\d*(?:[.-][a-z0-9]+)*-thinking(?:$|[-.])"),
 )
 
 # 混合可选开关 + 预算/档位模型（支持 auto / off / low / medium / high，文档翻译推荐 off）
 _HYBRID_THINKING_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^qwen3(?:$|[-.:])"),
-    re.compile(r"^qwen-plus-202[5-9]"),
-    re.compile(r"^qwen-turbo-202[5-9]"),
     re.compile(r"^claude-3[.-]7-sonnet(?:$|[-.])"),
-    re.compile(r"^claude-(?:sonnet|opus)-4(?:$|[-.])"),
-    re.compile(r"^claude-haiku-4[.-]5(?:$|[-.])"),
-    re.compile(r"^claude-4(?:$|[-.])"),
-    re.compile(r"^gemini-2\.5-flash(?:$|[-.])"),
-    re.compile(r"^gemini-3(?:\.0)?-flash(?:$|[-.])"),
-    re.compile(r"^glm-4\.[5-9](?:$|[-.])"),
-    re.compile(r"^glm-5(?:$|[-.])"),
-    re.compile(r"^doubao-seed-1[.-]6(?:$|[-.])"),
-    re.compile(r"^doubao-1[.-]5-thinking(?:$|[-.])"),
-    re.compile(r"^deepseek-v3\.[12](?:$|[-.])"),
+    re.compile(r"^claude-sonnet-3[.-]7(?:$|[-.])"),
+    re.compile(r"^claude-haiku-(?:4[.-][5-9]|[5-9]\d*)(?:$|[-.])"),
+    re.compile(r"^claude-(?:4[.-][5-9]|[5-9]\d*)(?:[.-]\d+)*-haiku(?:$|[-.])"),
+    re.compile(r"^claude-(?:sonnet|opus)-[4-9]\d*(?:$|[-.])"),
+    re.compile(r"^claude-[4-9]\d*(?:[.-]\d+)*-(?:sonnet|opus)(?:$|[-.])"),
+    re.compile(r"^claude-[4-9]\d*(?:$|[-.])"),
+    re.compile(r"^qwen[3-9]\d*(?:$|[-.:])"),
+    re.compile(r"^qwen-(?:plus|turbo|max)-202[5-9]"),
+    re.compile(r"^gemini-(?:2\.5|[3-9]\d*(?:\.\d+)?)-flash(?:$|[-.])"),
+    re.compile(r"^glm-(?:4\.[5-9]|[5-9]\d*)(?:$|[-.])"),
+    re.compile(r"^doubao-seed-(?:1[.-][6-9]|[2-9]\d*)(?:$|[-.])"),
+    re.compile(r"^doubao-(?:1[.-][5-9]|[2-9]\d*)[.-]thinking(?:$|[-.])"),
+    re.compile(r"^deepseek-v(?:3\.[1-9]|[4-9]\d*)(?:$|[-.])"),
 )
 
 # Ollama 本地支持 think: true/false 开关的模型族
 _OLLAMA_THINK_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^qwen3(?:$|[-.:])"),
-    re.compile(r"^deepseek-r1(?:$|[-.:])"),
+    re.compile(r"^qwen[3-9]\d*(?:$|[-.:])"),
+    re.compile(r"^deepseek-r[1-9]\d*(?:$|[-.:])"),
     re.compile(r"^qwq(?:$|[-.:])"),
     re.compile(r"^magistral(?:$|[-.:])"),
     re.compile(r"^gpt-oss(?:$|[-.:])"),
@@ -534,8 +540,8 @@ def gemini_thinking_params(thinking: str, model: str = "") -> dict[str, Any]:
         return {}
     stem = _strip_colon_tag(_normalize_model_stem(model))
     if mode == "off":
-        # gemini-2.5-pro / gemini-3-pro 不允许 budget=0
-        if re.match(r"^gemini-(?:2\.5|3(?:\.0)?)-pro(?:$|[-.])", stem):
+        # gemini-2.5-pro / gemini-3+-pro 不允许 budget=0
+        if re.match(r"^gemini-(?:2\.5|[3-9]\d*(?:\.\d+)?)-pro(?:$|[-.])", stem):
             return {}
         return {"thinkingConfig": {"thinkingBudget": 0}}
     budget = _BUDGET_TOKENS_BY_LEVEL.get(mode, 4096)
