@@ -27,6 +27,12 @@ from loguru import logger
 from core import http_pool
 from core.call_ledger import folded_length
 from core.local_endpoint import is_this_computer_url
+from core.thinking_capabilities import (
+    THINKING_REQUEST_PARAM_NAMES,
+    build_openai_compatible_thinking_params,
+    is_thinking_unsupported,
+    mark_thinking_unsupported,
+)
 from core.prompt_cache import (
     FAMILY_CLAUDE,
     FAMILY_GROK,
@@ -584,10 +590,16 @@ def classify_http_error(exc: httpx.HTTPStatusError) -> tuple[str, str]:
     if code in {"model_not_found", "invalid_model"} or ("model" in body and any(s in body for s in ("not found", "does not exist", "not exist", "unknown model"))):
         return "model", ""
     # Only known optional parameters are removable; input and JSON contracts aren't.
-    if status in {400, 422} and any(s in body for s in ("unsupported", "unknown parameter", "unrecognized", "not supported")):
+    if status in {400, 422} and any(s in body for s in ("unsupported", "unknown parameter", "unrecognized", "not supported", "extra inputs", "additional properties", "not permitted", "unexpected")):
         param = str(error.get("param") or "")
         if param in {"store", "stream", "stream_options", "response_format", "temperature"}:
             return "parameter", param
+        if param in THINKING_REQUEST_PARAM_NAMES:
+            return "parameter", param
+        if param.startswith("reasoning"):
+            return "parameter", "reasoning" if param == "reasoning" else "reasoning_effort"
+        if param.startswith("thinking"):
+            return "parameter", "thinking"
         if param.startswith("text"):
             return "parameter", "text"
     # 「只返回 JSON」参数（工作包 2b，开关 json_output）：不认就去掉重发并记住。
@@ -598,10 +610,22 @@ def classify_http_error(exc: httpx.HTTPStatusError) -> tuple[str, str]:
     # 采样温度（细则 Q6）：只能思考的模型常只认默认值。
     if status in {400, 422} and "temperature" in body:
         return "parameter", "temperature"
-    # 深度思考开关：只能思考的模型不接受关闭，个别开源模型开着思考不能非流式输出。
-    # 这类模型去掉这一项按它自己的默认重发，不让整批翻译因为一个可选设置失败。
-    if status in {400, 422} and "enable_thinking" in body:
-        return "parameter", "enable_thinking"
+    # 深度思考 / 推理强度参数：全服务商 400/422 静默剥离兜底。
+    if status in {400, 422}:
+        for thinking_param in (
+            "enable_thinking",
+            "thinking_budget",
+            "reasoning_effort",
+            "thinking_config",
+            "thinkingbudget",
+        ):
+            if thinking_param in body:
+                return "parameter", "thinking_config" if thinking_param == "thinkingbudget" else thinking_param
+        if any(s in body for s in ("unsupported", "unknown", "unrecognized", "not supported", "invalid", "extra", "unexpected", "not permitted", "not allowed")):
+            if "reasoning" in body:
+                return "parameter", "reasoning"
+            if "thinking" in body:
+                return "parameter", "thinking"
     # 流式接收（工作包 3c）：chat 路线要求流式、并在最后返回用量。不认就去掉重发并记住，
     # 不认流式的退回原来的非流式。
     if status in {400, 422} and "stream_options" in body:
@@ -631,15 +655,27 @@ JSON_OUTPUT_KEY = "_xlt_json_output"
 # 这个键是翻译请求的采样温度（细则 Q6，core.sampling）：chat 和 Responses 都写成 temperature。
 # 服务商不认就去掉重发并记住。
 TEMPERATURE_KEY = "_xlt_temperature"
+# 这个键是跨服务商自适应思考档位上下文（provider / base_url / thinking），按路线翻译为
+# reasoning_effort / reasoning.effort / enable_thinking / thinking 等参数；400/422 静默剥离并记住。
+THINKING_KEY = "_xlt_thinking"
 
 
-def _payload(route: Route, model: str, system: str, user: str, extra: dict | None = None) -> dict:
+def _thinking_params_in(payload: dict) -> frozenset[str]:
+    return frozenset(k for k in payload if k in THINKING_REQUEST_PARAM_NAMES)
+
+
+def _payload(route: Route, model: str, system: str, user: str, extra: dict | None = None, *, base_url: str = "") -> dict:
     extra = dict(extra or {})
     json_output = bool(extra.pop(JSON_OUTPUT_KEY, False))
     temperature = extra.pop(TEMPERATURE_KEY, None)
+    thinking_spec = extra.pop(THINKING_KEY, None)
     stable, volatile = split_system(system)
     text = "\n\n".join(part for part in (stable, volatile) if part)
     family = model_cache_family(model)
+    resolved_base_url = base_url or (
+        str(thinking_spec.get("base_url") or "") if isinstance(thinking_spec, dict) else ""
+    )
+    thinking_blocked = is_thinking_unsupported(resolved_base_url, model)
     if route.mode == "chat":
         system_content: str | list = text
         if family == FAMILY_CLAUDE and stable and "cache_control" not in route.omitted:
@@ -661,6 +697,19 @@ def _payload(route: Route, model: str, system: str, user: str, extra: dict | Non
         body = {"model": model, "instructions": text, "input": [{"role": "user", "content": [{"type": "input_text", "text": user}]}], "store": False, "stream": True}
         if json_output:
             body["text"] = {"format": {"type": "json_object"}}
+    if isinstance(thinking_spec, dict) and not thinking_blocked:
+        thinking_params = build_openai_compatible_thinking_params(
+            provider=str(thinking_spec.get("provider") or ""),
+            base_url=resolved_base_url,
+            model=model,
+            thinking=str(thinking_spec.get("thinking") or "auto"),
+            route_mode=route.mode,
+        )
+        for key, value in thinking_params.items():
+            body.setdefault(key, value)
+    if thinking_blocked:
+        for key in THINKING_REQUEST_PARAM_NAMES:
+            body.pop(key, None)
     if temperature is not None:
         body["temperature"] = temperature
     if family == FAMILY_OPENAI:
@@ -998,7 +1047,7 @@ def request_text(*, base_url: str, api_key: str, model: str, system: str, user: 
                 tried_first_route = True
                 first = routes[0]
                 try:
-                    return _send(first, api_key, _payload(first, model, system, user, chat_extra), budget), first
+                    return _send(first, api_key, _payload(first, model, system, user, chat_extra, base_url=base_url), budget), first
                 except httpx.HTTPStatusError as exc:
                     if classify_http_error(exc)[0] in {"credential", "transient"}:
                         raise _sanitize_error(exc, api_key) from exc
@@ -1061,14 +1110,39 @@ def request_text(*, base_url: str, api_key: str, model: str, system: str, user: 
             # fail this call; the next call elects a single revalidation leader.
             if not leader:
                 route = routes[0]
+                sent_payload = _payload(route, model, system, user, chat_extra, base_url=base_url)
                 try:
-                    text = _send(route, api_key, _payload(route, model, system, user, chat_extra), budget)
+                    text = _send(route, api_key, sent_payload, budget)
                     # 线路记录用着就续期：成功一次就把 10 分钟往后推，长任务不再每 10 分钟排一次队。
                     with _LOCK:
                         entry.expires = max(entry.expires, time.monotonic() + ROUTE_TTL_SECONDS)
                     return text, route
                 except httpx.HTTPStatusError as exc:
-                    if classify_http_error(exc)[0] in {"route", "parameter"}:
+                    err_kind, err_param = classify_http_error(exc)
+                    thinking_sent = _thinking_params_in(sent_payload)
+                    if (
+                        thinking_sent
+                        and exc.response.status_code in {400, 422}
+                        and err_kind not in {"credential", "transient", "model", CONTEXT_LENGTH_EXCEEDED}
+                        and budget.remaining > 0
+                    ):
+                        mark_thinking_unsupported(base_url, model)
+                        logger.warning(
+                            f"[网络] 缓存路线收到 HTTP {exc.response.status_code}，"
+                            f"已静默剥离思考参数 {sorted(thinking_sent)} 并重发（{model}）"
+                        )
+                        fallback_route = Route(route.mode, route.url, route.omitted | thinking_sent)
+                        with _LOCK:
+                            if _CACHE.get(identity) is entry:
+                                entry.route = fallback_route
+                        text = _send(
+                            fallback_route,
+                            api_key,
+                            _payload(fallback_route, model, system, user, chat_extra, base_url=base_url),
+                            budget,
+                        )
+                        return text, fallback_route
+                    if err_kind in {"route", "parameter"}:
                         with _LOCK:
                             if _CACHE.get(identity) is entry:
                                 del _CACHE[identity]
@@ -1080,10 +1154,13 @@ def request_text(*, base_url: str, api_key: str, model: str, system: str, user: 
             # also protects callers that replace _send in tests/integrations.
             send_attempts = 0
             for route_index, route in enumerate(routes):
+                if route is None:
+                    continue
                 while True:
+                    sent_payload = _payload(route, model, system, user, chat_extra, base_url=base_url)
                     try:
                         send_attempts += 1
-                        text = _send(route, api_key, _payload(route, model, system, user, chat_extra), budget)
+                        text = _send(route, api_key, sent_payload, budget)
                         entry.route = route
                         entry.expires = time.monotonic() + ROUTE_TTL_SECONDS
                         return text, route
@@ -1091,9 +1168,28 @@ def request_text(*, base_url: str, api_key: str, model: str, system: str, user: 
                         kind, param = classify_http_error(exc)
                         if budget.remaining <= 0 or send_attempts >= MAX_SENDS:
                             raise TextTransportError("协议候选已耗尽。", kind="budget_exhausted") from exc
-                        sent_payload = _payload(route, model, system, user, chat_extra)
                         if kind == "parameter" and param in sent_payload and param not in route.omitted:
-                            route = Route(route.mode, route.url, route.omitted | {param})
+                            drop = {param}
+                            if param in THINKING_REQUEST_PARAM_NAMES:
+                                drop |= _thinking_params_in(sent_payload)
+                                mark_thinking_unsupported(base_url, model)
+                                logger.warning(
+                                    f"[网络] 网关拒绝思考参数 {param}，已静默剥离并记住该端点（{model}）"
+                                )
+                            route = Route(route.mode, route.url, route.omitted | drop)
+                            continue
+                        thinking_sent = _thinking_params_in(sent_payload) - route.omitted
+                        if (
+                            thinking_sent
+                            and exc.response.status_code in {400, 422}
+                            and kind not in {"credential", "transient", "model", CONTEXT_LENGTH_EXCEEDED}
+                        ):
+                            mark_thinking_unsupported(base_url, model)
+                            logger.warning(
+                                f"[网络] 网关返回 HTTP {exc.response.status_code}，"
+                                f"已静默剥离思考参数 {sorted(thinking_sent)} 并重发（{model}）"
+                            )
+                            route = Route(route.mode, route.url, route.omitted | thinking_sent)
                             continue
                         hints = _sent_cache_hints(route, sent_payload)
                         if hints and exc.response.status_code in {400, 422} and kind not in {"credential", "transient", "model"}:

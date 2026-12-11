@@ -6,7 +6,12 @@ from core.sampling import translation_temperature
 from core.text_transport import (
     JSON_OUTPUT_KEY,
     TEMPERATURE_KEY,
+    THINKING_KEY,
     request_text,
+)
+from core.thinking_capabilities import (
+    THINKING_REQUEST_PARAM_NAMES,
+    normalize_thinking_mode,
 )
 from engines.base_engine import BatchTranslateMixin, TranslationEngine
 
@@ -26,6 +31,8 @@ class OpenAIEngine(BatchTranslateMixin, TranslationEngine):
         engine_name_prefix: str = "openai",
         response_label: str = "OpenAI",
         chat_extra: dict | None = None,
+        provider: str = "",
+        thinking: str = "auto",
     ):
         self._connection_id = connection_id
         self._model_role = model_role
@@ -35,6 +42,8 @@ class OpenAIEngine(BatchTranslateMixin, TranslationEngine):
         self._api_mode = str(api_mode or "").strip()
         self._engine_name_prefix = str(engine_name_prefix or "openai").strip()
         self._response_label = str(response_label or "OpenAI").strip()
+        self._provider = str(provider or engine_name_prefix or "openai").strip()
+        self._thinking = normalize_thinking_mode(thinking)
         self._chat_extra = dict(chat_extra or {})
 
     @property
@@ -43,6 +52,18 @@ class OpenAIEngine(BatchTranslateMixin, TranslationEngine):
 
     def _call_api(self, system: str, user_msg: str) -> str:
         extra = self._chat_extra
+        if (
+            self._thinking != "auto"
+            and not (set(extra) & THINKING_REQUEST_PARAM_NAMES)
+        ):
+            extra = {
+                **extra,
+                THINKING_KEY: {
+                    "provider": self._provider,
+                    "base_url": self._base_url,
+                    "thinking": self._thinking,
+                },
+            }
         if json_answer_requested():
             # 带编号返回时要服务商只返回 JSON（细则 5.4，开关 json_output）。
             extra = {**extra, JSON_OUTPUT_KEY: True}
@@ -59,11 +80,21 @@ class OpenAIEngine(BatchTranslateMixin, TranslationEngine):
         return text
 
     def _call_responses_api(self, system: str, user_msg: str) -> str:
+        extra = None
+        if self._thinking != "auto":
+            extra = {
+                THINKING_KEY: {
+                    "provider": self._provider,
+                    "base_url": self._base_url,
+                    "thinking": self._thinking,
+                },
+            }
         return request_text(
             base_url=self._base_url, api_key=self._api_key, model=self._model,
             system=system, user=user_msg, api_mode="responses",
             connection_id=self._connection_id,
             model_role=self._model_role,
+            chat_extra=extra,
         )[0]
 
     def chat(self, system: str, user: str) -> str:

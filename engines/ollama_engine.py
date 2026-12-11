@@ -12,6 +12,12 @@ from loguru import logger
 from config import OLLAMA_BASE_URL, OLLAMA_TIMEOUT, RETRY_MAX_ATTEMPTS
 from core import system_proxy
 from core.prompt_cache import compose_system, plain_system
+from core.thinking_capabilities import (
+    is_thinking_unsupported,
+    mark_thinking_unsupported,
+    normalize_thinking_mode,
+    ollama_thinking_params,
+)
 from engines.base_engine import (
     TASK_INSTRUCTION,
     TranslationEngine,
@@ -32,10 +38,13 @@ class OllamaEngine(TranslationEngine):
         model: str = "qwen2.5:14b",
         concurrency: int = 4,
         base_url: str = OLLAMA_BASE_URL,
+        thinking: str = "auto",
     ):
         self._model       = model
         self._concurrency = concurrency
         self._base_url    = base_url.rstrip("/")
+        self._thinking    = normalize_thinking_mode(thinking)
+        self._disable_thinking = False
 
     @property
     def engine_name(self) -> str:
@@ -135,7 +144,7 @@ class OllamaEngine(TranslationEngine):
         if should_stop is not None and should_stop():
             raise TextTransportError("请求已取消。", kind="cancelled")
         url = f"{self._base_url}/api/chat"
-        payload = {
+        payload: dict[str, object] = {
             "model": self._model,
             "stream": False,
             "messages": [
@@ -143,11 +152,13 @@ class OllamaEngine(TranslationEngine):
                 {"role": "user",    "content": user_msg},
             ],
         }
+        if not self._disable_thinking and not is_thinking_unsupported(self._base_url, self._model):
+            payload.update(ollama_thinking_params(self._thinking))
         async with system_proxy.async_client(timeout=OLLAMA_TIMEOUT) as client:
-            if should_stop is None:
-                resp = await client.post(url, json=payload)
-            else:
-                req_task = asyncio.create_task(client.post(url, json=payload))
+            async def _post(body: dict[str, object]):
+                if should_stop is None:
+                    return await client.post(url, json=body)
+                req_task = asyncio.create_task(client.post(url, json=body))
                 try:
                     while not req_task.done():
                         if should_stop():
@@ -158,10 +169,18 @@ class OllamaEngine(TranslationEngine):
                                 logger.debug("[Ollama] 收到取消信号，已中止在途本地请求")
                             raise TextTransportError("请求已取消。", kind="cancelled")
                         await asyncio.wait({req_task}, timeout=0.1)
-                    resp = req_task.result()
+                    return req_task.result()
                 finally:
                     if not req_task.done():
                         req_task.cancel()
+
+            resp = await _post(payload)
+            if resp.status_code in {400, 422} and "think" in payload:
+                logger.warning(f"[Ollama] 模型 {self._model} 不支持 think 参数，已静默剥离并重发")
+                self._disable_thinking = True
+                mark_thinking_unsupported(self._base_url, self._model)
+                payload.pop("think", None)
+                resp = await _post(payload)
             resp.raise_for_status()
             data = resp.json()
             return data["message"]["content"]

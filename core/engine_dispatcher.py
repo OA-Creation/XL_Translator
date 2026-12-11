@@ -331,6 +331,8 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
     """根据当前配置构建并返回翻译引擎实例。"""
     s = settings.engine
 
+    thinking = getattr(settings, "_runtime_thinking", "auto")
+
     if s.mode == "local":
         provider = str(s.local_provider or "ollama").strip()
         model = str(s.local_model or s.ollama_model or "").strip()
@@ -341,6 +343,7 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
                 model=model,
                 concurrency=s.ollama_concurrency,
                 base_url=base_url or OLLAMA_BASE_URL,
+                thinking=thinking,
             )
         if provider in {"lm_studio", "custom_local"}:
             from engines.openai_engine import OpenAIEngine
@@ -349,6 +352,8 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
                 model=model,
                 base_url=base_url or (LM_STUDIO_BASE_URL if provider == "lm_studio" else ""),
                 engine_name_prefix=f"local_openai/{provider}",
+                provider=provider,
+                thinking=thinking,
             )
         raise ValueError(f"未知本地模型服务：{provider}")
 
@@ -365,6 +370,7 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
             api_key=api_key,
             model=cloud_model,
             base_url=cloud_base_url,
+            thinking=thinking,
         )
 
     if provider in ("openai", "siliconflow", "custom_openai", "lanyi", "deepseek", "xiaomi"):
@@ -379,19 +385,21 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
             api_mode=provider_config.api_mode,
             connection_id=s.connections[0].id if s.connections else "",
             model_role=getattr(settings, "_runtime_model_role", "translation"),
+            provider=provider,
+            thinking=thinking,
             **({"engine_name_prefix": f"local_openai/{provider}"} if on_this_computer else {}),
         )
 
     if provider == "zhipu":
         from engines.zhipu_engine import ZhipuEngine
-        return ZhipuEngine(api_key=api_key, model=cloud_model)
+        return ZhipuEngine(api_key=api_key, model=cloud_model, thinking=thinking)
 
     if provider == "dashscope":
         from engines.dashscope_engine import DashscopeEngine
         return DashscopeEngine(
             api_key=api_key,
             model=cloud_model,
-            thinking=getattr(settings, "_runtime_thinking", "auto"),
+            thinking=thinking,
         )
 
     raise ValueError(f"未知翻译引擎：{provider}")

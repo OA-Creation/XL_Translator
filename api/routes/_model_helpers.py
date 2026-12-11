@@ -23,6 +23,7 @@ from core.model_roles import (
     resolve_effective_model_config,
 )
 from core.image_input_check import image_input_verdict
+from core.thinking_capabilities import detect_thinking_capability
 from core.model_throughput import (
     batch_size_bounds,
     concurrency_bounds,
@@ -67,6 +68,11 @@ def _connection_payload(
         "own_base_url": connection.base_url,
         "own_api_mode": connection.api_mode,
         "own_thinking": connection.thinking,
+        "thinking_capability": detect_thinking_capability(
+            provider=config.provider,
+            base_url=config.base_url,
+            model=config.model,
+        ).to_dict(),
         "own_cloud_provider": connection.cloud_provider,
         "own_cloud_model": connection.cloud_model,
         "own_cloud_base_url": connection.cloud_base_url,

@@ -267,9 +267,9 @@ test("C-01/BUG-12/A-06/C-13: summarizeRoleOverridesAndFailover & simplified mode
   assert.ok(modelsSource.includes("pendingNewConnectionFocus = true;"));
   assert.ok(modelsSource.includes("detailBody.scrollIntoView("));
   assert.ok(!modelsSource.includes("点击「保存配置」"), "must not contradict auto-save in toast");
-  // C-13: 阿里百炼深度思考完整保留并收纳在高级折叠区
-  assert.ok(modelsSource.includes('thinkingSelect.id = "settings-model-thinking"'));
-  assert.ok(modelsSource.includes('providerSelectEl.value === "dashscope"'));
+  // C-13 ① 方案 1（W5 升级）：全服务商自适应思考档位动态浮现在首屏模型名正下方，不再局限于阿里百炼高级折叠下拉
+  assert.ok(modelsSource.includes('segControl.id = "settings-model-thinking"'));
+  assert.ok(modelsSource.includes('thinkingRow.id = "settings-model-thinking-row"'));
   // A-06: 多任务分散开关不再作为页底常驻区块，仅在有备用连接时收纳在折叠区内
   assert.ok(modelsSource.includes("if (backupConnectionCount > 0)"));
   // BUG-14: 文本翻译作用域包含 PPT 与 PDF

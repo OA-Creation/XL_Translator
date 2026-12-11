@@ -340,6 +340,10 @@
 
 /* 所选连接的表单，接在列表下面。 */
 .set-body .conn-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+/* 自适应思考档位行：不支持思考的模型完全隐藏（0 高度、0 占位）；支持时平滑浮现。 */
+.set-body .thinking-tier-field[hidden] { display: none; }
+.set-body .thinking-tier-field .thinking-seg { max-width: 100%; }
+.set-body .thinking-tier-field .thinking-seg button { white-space: nowrap; }
 .set-body .access-field label .chip { min-height: 18px; padding: 1px 7px; font-size: 11px; }
 .sec-note.rate-pointer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .set-body .conn-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }

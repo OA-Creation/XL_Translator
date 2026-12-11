@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 
 from core import system_proxy
+from core.thinking_capabilities import extract_catalog_capabilities
 
 from config import (
     DASHSCOPE_OPENAI_BASE_URL,
@@ -62,6 +64,7 @@ class ModelCatalogResult:
     message: str
     detail: str = ""
     status: str = "ok"
+    capabilities: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def clear_model_catalog_cache() -> None:
@@ -82,6 +85,13 @@ def _copy_result(result: ModelCatalogResult) -> ModelCatalogResult:
         message=result.message,
         detail=result.detail,
         status=result.status,
+        capabilities={
+            model_id: {
+                **cap,
+                "levels": list(cap.get("levels") or []),
+            }
+            for model_id, cap in (result.capabilities or {}).items()
+        },
     )
 
 
@@ -226,6 +236,12 @@ def fetch_ollama_models(
         status="ok",
         message=f"已获取 {len(models)} 个本地模型。",
         detail=url,
+        capabilities=extract_catalog_capabilities(
+            payload,
+            provider="ollama",
+            base_url=normalized_base_url,
+            models=models,
+        ),
     )
     _cache_success(signature, result)
     return result
@@ -347,6 +363,12 @@ def fetch_openai_compatible_models(
         status="ok",
         message=f"已获取 {len(models)} 个模型。",
         detail=url,
+        capabilities=extract_catalog_capabilities(
+            payload,
+            provider=provider_name,
+            base_url=normalized_base_url,
+            models=models,
+        ),
     )
     _cache_success(signature, result)
     return result

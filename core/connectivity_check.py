@@ -398,7 +398,10 @@ def _check_dashscope(
             if (
                 thinking_params
                 and response.status_code in {400, 422}
-                and "enable_thinking" in str(response.text or "").casefold()
+                and any(
+                    token in str(response.text or "").casefold()
+                    for token in ("enable_thinking", "thinking_budget")
+                )
             ):
                 response = client.post(url, headers=headers, json=payload)
             _raise_for_status(response)
