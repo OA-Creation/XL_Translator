@@ -14,11 +14,49 @@ CAD 一张图纸一张图纸走：格式（``core.cad_translation``）读出图�
 
 from __future__ import annotations
 
+import functools
+import json
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from typing import Any
+
 from loguru import logger
 
+from core.translation_core import resume_ledger
 from core.translation_core.drawing_job import DrawingJob
 from core.translation_core.hooks import DRAWING_POSITION_ORDER, DedupScope, Position
 from core.translation_core.registry import StepSheet, TaskFacts, step_sheet
+
+
+def attach_resume_ledger(
+    pipeline: Any,
+    *,
+    writer: resume_ledger.LedgerWriter | None,
+    replay: resume_ledger.Replay | None,
+    prompt: str = "",
+) -> None:
+    """将续译账本句柄挂到图纸管线实例上，供 :class:`DrawingCoreFlow` 在翻译每张图纸时读写。"""
+    setattr(pipeline, "_resume_writer", writer)
+    setattr(pipeline, "_resume_replay", replay)
+    if prompt:
+        setattr(pipeline, "_resume_prompt", prompt)
+
+
+def _extract_language_pair(value: Any) -> tuple[str | None, str]:
+    """从 language_translator 的单条返回中取出 ``(译文, 原文语种)``。"""
+    if isinstance(value, tuple) and len(value) >= 2:
+        text, lang = value[0], value[1]
+        return (str(text).strip() if text is not None else None, str(lang or "").strip())
+    if isinstance(value, Mapping):
+        raw_text = value.get("translation") or value.get("text")
+        raw_lang = value.get("source_lang") or value.get("lang") or ""
+        return (str(raw_text).strip() if raw_text is not None else None, str(raw_lang).strip())
+    raw_text = getattr(value, "translation", None)
+    if raw_text is not None:
+        return (str(raw_text).strip(), str(getattr(value, "source_lang", "") or "").strip())
+    if isinstance(value, str):
+        return (value.strip(), "")
+    return (None, "")
 
 
 class DrawingCoreFlow:
@@ -26,6 +64,15 @@ class DrawingCoreFlow:
 
     dedup_scope = DedupScope.DRAWING
     label = "CAD"
+
+    def __init__(
+        self,
+        *,
+        resume_writer: resume_ledger.LedgerWriter | None = None,
+        resume_replay: resume_ledger.Replay | None = None,
+    ) -> None:
+        self.resume_writer = resume_writer
+        self.resume_replay = resume_replay
 
     def sheet(self, job: DrawingJob) -> StepSheet:
         """本次工序单：条件看语言方向、输出方式和内部开关。"""
@@ -50,19 +97,243 @@ class DrawingCoreFlow:
     def translate(self, job: DrawingJob) -> None:
         shell = job.shell
         sheet = self.sheet(job)
+        writer = self.resume_writer or getattr(shell, "_resume_writer", None)
+        replay = self.resume_replay or getattr(shell, "_resume_replay", None)
         shell._drawing_profile(job)  # S6
         shell._drawing_memory(job)  # S7
         shell._drawing_glossary(job)  # S8
         shell._check_stop()
+        self._resume_prepare(job, writer=writer, replay=replay)
         shell._review_contexts = {}
         self._run(sheet, Position.CONTEXT, job)
-        shell._drawing_route(job)  # S5
-        if job.plain and shell.translator is not None:
-            shell._drawing_send(job)  # S9
-        self._run(sheet, Position.RECEIVE, job)
+        with self._wrap_translators(job, writer=writer, replay=replay):
+            shell._drawing_route(job)  # S5
+            if job.plain and shell.translator is not None:
+                shell._drawing_send(job)  # S9
+            self._run(sheet, Position.RECEIVE, job)
         shell._drawing_translated(job)  # S9 收尾
         shell._drawing_quality_scope(job)
         self._run(sheet, Position.FIX, job)
         self._run(sheet, Position.FINAL_CHECK, job)
         self._run(sheet, Position.MEMORY, job)
+        self._record_finals(job, writer=writer)
         shell._drawing_done(job)
+
+    # ── 续译账本（resume_ledger）：每张图纸句/批级落盘与零模型复用 ──
+
+    @staticmethod
+    def _fingerprint(job: DrawingJob) -> str:
+        """目标语言、源语言、输出模式、术语表与用户规则；模型与文档说明不入指纹。"""
+        from core.user_rules.active import ACTIVE_RULES
+
+        options = job.options
+        extra_prompt = str(getattr(job.shell, "_resume_prompt", "") or "")
+        glossary_json = json.dumps(sorted(job.glossary.items()), ensure_ascii=False)
+        prompt_key = f"cad|{getattr(options, 'display_mode', '')}|{glossary_json}|{extra_prompt}"
+        return resume_ledger.fingerprint(
+            target_lang=str(getattr(options, "target_lang", "") or ""),
+            source_lang=str(getattr(options, "source_lang", "") or ""),
+            prompt=prompt_key,
+            rules=ACTIVE_RULES.get(),
+        )
+
+    @staticmethod
+    def _fixed_terms(job: DrawingJob) -> list[tuple[str, str]]:
+        from core.tm_terms import USAGE_ALWAYS
+
+        session = getattr(job.shell, "_term_session", None)
+        index = getattr(session, "index", None)
+        entries = getattr(index, "entries", None) or ()
+        return [(e.source, e.target) for e in entries if e.origin == "manual" or e.usage == USAGE_ALWAYS]
+
+    def _resume_prepare(
+        self,
+        job: DrawingJob,
+        *,
+        writer: resume_ledger.LedgerWriter | None,
+        replay: resume_ledger.Replay | None,
+    ) -> None:
+        """记忆库与术语表之后、送模型之前：复用上次已定稿句段并记下本张图纸的待译总数。"""
+        if writer is None and replay is None:
+            return
+        fp = self._fingerprint(job)
+        job.resume_fp = fp
+        if writer is not None:
+            writer.file(str(job.source), len(job.texts))
+        if replay is None or not job.remaining:
+            return
+        terms = self._fixed_terms(job)
+        reused: dict[str, str] = {}
+        for text in job.remaining:
+            final = replay.final(fp, text)
+            if final is not None and final[2] == resume_ledger.term_signature(terms, text):
+                reused[text] = final[0]
+        if reused:
+            job.resumed.update(reused)
+            job.translations.update(reused)
+            job.remaining = [text for text in job.remaining if text not in reused]
+            logger.info(f"[CAD] {job.source.name}：{len(reused)} 条文字上次已定稿，直接复用（零模型调用）")
+
+    @contextmanager
+    def _wrap_translators(
+        self,
+        job: DrawingJob,
+        *,
+        writer: resume_ledger.LedgerWriter | None,
+        replay: resume_ledger.Replay | None,
+    ) -> Iterator[None]:
+        """将续译重放与逐批落盘接入普通翻译器和语种确认翻译器。"""
+        if writer is None and replay is None:
+            yield
+            return
+        shell = job.shell
+        fp = job.resume_fp or self._fingerprint(job)
+        orig_translator = shell.translator
+        orig_language_translator = shell.language_translator
+        set_resume_context = getattr(orig_translator, "_set_resume_context", None)
+
+        if callable(set_resume_context):
+            # api/surfaces/cad.py 走 TextTranslationService：直接把 ReplayEngine 包在底层引擎上，
+            # 每一批 API 返回当场 flush 到 translation_checkpoint.jsonl。
+            set_resume_context(fp=fp, replay=replay, writer=writer)
+        elif orig_translator is not None:
+            shell.translator = self._wrap_plain_translator(orig_translator, fp=fp, replay=replay, writer=writer)
+
+        if orig_language_translator is not None:
+            shell.language_translator = self._wrap_language_translator(
+                orig_language_translator, fp=fp, replay=replay, writer=writer
+            )
+        try:
+            yield
+        finally:
+            if callable(set_resume_context):
+                set_resume_context(fp="", replay=None, writer=None)
+            shell.translator = orig_translator
+            shell.language_translator = orig_language_translator
+
+    @staticmethod
+    def _wrap_plain_translator(
+        inner: Any,
+        *,
+        fp: str,
+        replay: resume_ledger.Replay | None,
+        writer: resume_ledger.LedgerWriter | None,
+    ) -> Any:
+        from core.text_translation_service import TranslationResults
+
+        @functools.wraps(inner)
+        def wrapped(texts: Sequence[str], glossary: dict[str, str], *args: Any, **kwargs: Any) -> Any:
+            items = list(texts)
+            hits: dict[str, resume_ledger.Answer] = {}
+            misses: list[str] = []
+            for text in items:
+                if text in hits:
+                    continue
+                entry = replay.take(fp, text) if replay is not None else None
+                if entry is None:
+                    misses.append(text)
+                else:
+                    hits[text] = entry
+            answered: Any = {}
+            if misses:
+                try:
+                    answered = inner(misses, glossary, *args, **kwargs)
+                except BaseException:
+                    if replay is not None:
+                        for text, entry in hits.items():
+                            replay.put_back(fp, text, entry)
+                    raise
+                if writer is not None and isinstance(answered, Mapping):
+                    for text, value in answered.items():
+                        if text in misses and isinstance(value, str) and value and value != text:
+                            writer.answer(fp, text, value)
+            merged: dict[str, str] = {text: entry[0] for text, entry in hits.items()}
+            if isinstance(answered, Mapping):
+                for text, value in answered.items():
+                    merged[str(text)] = str(value)
+            if hits:
+                logger.info(f"[CAD] 续译账本命中 {len(hits)} 条已付费回答，跳过重复调用模型")
+            return TranslationResults(
+                merged,
+                review_accepted=dict(getattr(answered, "review_accepted", {}) or {}),
+                rejected=dict(getattr(answered, "rejected", {}) or {}),
+                drafts=dict(getattr(answered, "drafts", {}) or {}),
+            )
+
+        return wrapped
+
+    @staticmethod
+    def _wrap_language_translator(
+        inner: Any,
+        *,
+        fp: str,
+        replay: resume_ledger.Replay | None,
+        writer: resume_ledger.LedgerWriter | None,
+    ) -> Any:
+        @functools.wraps(inner)
+        def wrapped(texts: Sequence[str], glossary: dict[str, str], *args: Any, **kwargs: Any) -> Any:
+            items = list(texts)
+            hits: dict[str, resume_ledger.Answer] = {}
+            misses: list[str] = []
+            for text in items:
+                if text in hits:
+                    continue
+                entry = replay.take(fp, text) if replay is not None else None
+                if entry is None:
+                    misses.append(text)
+                else:
+                    hits[text] = entry
+            answered: Mapping[str, Any] = {}
+            if misses:
+                try:
+                    answered = inner(misses, glossary, *args, **kwargs) or {}
+                except BaseException:
+                    if replay is not None:
+                        for text, entry in hits.items():
+                            replay.put_back(fp, text, entry)
+                    raise
+                if writer is not None and isinstance(answered, Mapping):
+                    for text, raw in answered.items():
+                        val, lang = _extract_language_pair(raw)
+                        if text in misses and val is not None and (val != text or lang):
+                            writer.answer(fp, text, val, lang=lang, eligible=bool(getattr(raw, "tm_eligible", False)))
+            merged: dict[str, Any] = {text: (entry[0], entry[2]) for text, entry in hits.items()}
+            if isinstance(answered, Mapping):
+                merged.update(answered)
+            return merged
+
+        return wrapped
+
+    def _record_finals(
+        self,
+        job: DrawingJob,
+        *,
+        writer: resume_ledger.LedgerWriter | None,
+    ) -> None:
+        """将走完全部检查且无需复核的译文写入定稿账本，供续译时直接零模型复用。"""
+        if writer is None:
+            return
+        fp = job.resume_fp or self._fingerprint(job)
+        flagged = (
+            set(job.invalid_reasons)
+            | set(job.review_drafts)
+            | set(job.quality_review)
+            | set(job.term_review)
+        )
+        pairs = {
+            text: value
+            for text, value in job.translations.items()
+            if value
+            and text not in job.memory_hits
+            and text not in job.glossary_hits
+            and text not in flagged
+        }
+        if not pairs:
+            return
+        terms = self._fixed_terms(job)
+        writer.finals(
+            fp,
+            pairs,
+            terms={text: resume_ledger.term_signature(terms, text) for text in pairs},
+            file=str(job.source),
+        )

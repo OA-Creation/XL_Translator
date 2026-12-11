@@ -42,9 +42,13 @@ class DrawingJob:
     timings: dict[str, float]
     started_at: float
 
-    # ── 记忆库、术语表 ──
+    # ── 记忆库、术语表、续译账本 ──
     memory_hits: dict[str, str] = field(default_factory=dict)
     glossary_hits: dict[str, str] = field(default_factory=dict)
+    #: 上次未完成任务留下的定稿译文：原文 → 译文（续译账本 resume_ledger）。
+    resumed: dict[str, str] = field(default_factory=dict)
+    #: 续译账本用的设置指纹（不含模型名，换模型续译照常命中）。
+    resume_fp: str = ""
 
     # ── 结果 ──
     #: 原文 → 写进图纸的译文。

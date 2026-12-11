@@ -210,6 +210,9 @@ def convert_with_libreoffice(xls_path: Path) -> Path:
         command = [
             str(soffice_path),
             "--headless",
+            "--invisible",
+            "--nologo",
+            "--nofirststartwizard",
             "--norestore",
             "--nodefault",
             f"-env:UserInstallation={profile_dir.as_uri()}",
@@ -219,14 +222,17 @@ def convert_with_libreoffice(xls_path: Path) -> Path:
             str(convert_dir),
             str(xls_path),
         ]
+        run_kwargs: dict[str, object] = {
+            "capture_output": True,
+            "check": False,
+            "text": True,
+            "timeout": LIBREOFFICE_XLS_CONVERSION_TIMEOUT_SECONDS,
+        }
+        create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if create_no_window:
+            run_kwargs["creationflags"] = create_no_window
         try:
-            result = subprocess.run(
-                command,
-                capture_output=True,
-                check=False,
-                text=True,
-                timeout=LIBREOFFICE_XLS_CONVERSION_TIMEOUT_SECONDS,
-            )
+            result = subprocess.run(command, **run_kwargs)  # type: ignore[call-overload]
         except subprocess.TimeoutExpired as error:
             raise LibreOfficeConversionError(
                 f"LibreOffice 转换超时（{LIBREOFFICE_XLS_CONVERSION_TIMEOUT_SECONDS} 秒）。"

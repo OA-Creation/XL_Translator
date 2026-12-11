@@ -34,7 +34,9 @@ from core.cad_translation import (
 )
 from core.cad_cache import default_cad_cache
 from core.cad_columns import outside_order
+from core.cad_scan import PROXY_ENTITY_WARNING, probe_cad_proxy
 from core.aligned_quality_steps import ServiceQualitySteps
+from core.translation_core import resume_ledger
 from core.document_terms import make_term_picker
 from core.output_metadata import is_translation_output
 from core.output_dir_names import is_generated_output_dir_name
@@ -233,6 +235,7 @@ class CadSurface(Surface):
         status = probe_status()
         converter_path = str(status.get("converter") or "").strip()
         cad_skipped: list[dict[str, str]] = []
+        cache = default_cad_cache()
         try:
             summaries = scan_cad_paths(
                 roots,
@@ -246,7 +249,7 @@ class CadSurface(Surface):
                 ),
                 skipped=cad_skipped,
                 # 已经逐张统计过（转换过）的 DWG 直接从缓存里数，重扫时不用再等一遍。
-                cache=default_cad_cache(),
+                cache=cache,
             )
         except CadPipelineError as exc:
             raise HTTPException(422, str(exc) or "图纸扫描失败。") from exc
@@ -255,42 +258,65 @@ class CadSurface(Surface):
             raise HTTPException(
                 422, user_facing_reason(exc, fallback="图纸扫描失败，出现了未预期的问题。")
             ) from exc
-        items = [
-            {
-                "path": str(item.path),
-                "name": item.filename,
-                "format": item.format,
-                "text_count": item.text_entity_count,
-                "candidate_count": item.candidate_count,
-                "needs_conversion": item.needs_conversion,
-                "uncertain_count": item.uncertain_count,
-                "counts_pending": item.counts_pending,
-                "size": _file_size(item.path),
-                "file_id": file_progress_id(item.path),
-            }
-            for item in summaries
-        ]
+        items = []
+        proxy_warning_files = 0
+        for item in summaries:
+            probe = probe_cad_proxy(item.path, cache=cache)
+            if probe.has_proxy:
+                proxy_warning_files += 1
+            items.append(
+                {
+                    "path": str(item.path),
+                    "name": item.filename,
+                    "format": item.format,
+                    "text_count": item.text_entity_count,
+                    "candidate_count": item.candidate_count,
+                    "needs_conversion": item.needs_conversion,
+                    "uncertain_count": item.uncertain_count,
+                    "counts_pending": item.counts_pending,
+                    "size": _file_size(item.path),
+                    "file_id": file_progress_id(item.path),
+                    "has_proxy_entities": probe.has_proxy,
+                    "proxy_entity_count": probe.proxy_entity_count,
+                    "proxy_markers": list(probe.markers),
+                    "note": probe.note,
+                }
+            )
         known = [item for item in items if not item["counts_pending"]]
+        proxy_note = PROXY_ENTITY_WARNING if proxy_warning_files else ""
+        previous_output: dict[str, Any] | None = None
+        try:
+            from core.ledger_resume_detection import detect_ledger_previous_output
+
+            previous_output = detect_ledger_previous_output("cad", summaries, kind="cad")
+        except Exception as exc:  # noqa: BLE001 - resume detection never blocks scanning
+            logger.debug(f"[CAD] 读取续译账本记录失败：{exc!r}")
+        summary: dict[str, Any] = {
+            "file_count": len(items),
+            # Only the drawings counted here; DWG drawings are counted by the task.
+            "text_entity_count": sum(item["text_count"] for item in known),
+            "candidate_count": sum(item["candidate_count"] for item in known),
+            "counts_pending_file_count": len(items) - len(known),
+        }
+        if proxy_warning_files:
+            summary["proxy_warning_file_count"] = proxy_warning_files
+            summary["note"] = proxy_note
         return {
             "items": items,
             "skipped": cad_skipped,
             # Keep the capability at the response root for the CAD view;
             # ``risk.capability`` remains for older scan consumers.
             "capability": status,
-            "summary": {
-                "file_count": len(items),
-                # Only the drawings counted here; DWG drawings are counted by the task.
-                "text_entity_count": sum(item["text_count"] for item in known),
-                "candidate_count": sum(item["candidate_count"] for item in known),
-                "counts_pending_file_count": len(items) - len(known),
-            },
+            "summary": summary,
             "risk": {
                 "capability": status,
                 "message": "尚未连接图纸转换工具：DXF 可直接翻译，DWG 需先在「插件」中连接转换工具。"
                 if not converter_path
                 else "",
+                "proxy_warning": proxy_note,
+                "note": proxy_note,
             },
-            "previous_output": None,
+            "previous_output": previous_output,
         }
 
     def validate_preflight(
@@ -428,6 +454,18 @@ class CadSurface(Surface):
         ) -> str:
             return service.document_profile(texts, log=log, neighbor_rows=neighbor_rows)
 
+        resume_ctx: dict[str, Any] = {"fp": "", "replay": None, "writer": None}
+
+        def set_resume_context(
+            *,
+            fp: str,
+            replay: resume_ledger.Replay | None,
+            writer: resume_ledger.LedgerWriter | None,
+        ) -> None:
+            resume_ctx["fp"] = fp
+            resume_ctx["replay"] = replay
+            resume_ctx["writer"] = writer
+
         def translate_batch(
             texts: list[str],
             glossary: dict[str, str],
@@ -442,6 +480,14 @@ class CadSurface(Surface):
         ) -> dict[str, str]:
             # 接口放弃、停止时没发出去的条目不在结果里：管线记为「未获得译文」，图纸里保留
             # 原文，结果标为需复核（不再当成「已翻译」计数）。
+            wrapped_engine = None
+            if resume_ctx["writer"] is not None or resume_ctx["replay"] is not None:
+                wrapped_engine = resume_ledger.ReplayEngine(
+                    service.engine(),
+                    fp=str(resume_ctx["fp"]),
+                    replay=resume_ctx["replay"],
+                    writer=resume_ctx["writer"],
+                )
             return service.translate(
                 texts,
                 glossary=glossary,
@@ -451,6 +497,7 @@ class CadSurface(Surface):
                 should_stop=should_stop,
                 error_callback=error_callback,
                 request_callback=request_callback,
+                engine=wrapped_engine,
                 # CAD 多查一条数字（不分语种，公共数字规则）；没过的和公共规则没过的一起交给
                 # 模型复查，结果带在返回值上（TranslationResults）。
                 extra_check=cad_rule_problem,
@@ -461,6 +508,8 @@ class CadSurface(Surface):
                 # 图纸表格里短文字（「合」「分」）的同一行、同一列往上的文字（core.grid_context）。
                 layout_context=layout_context,
             )
+
+        setattr(translate_batch, "_set_resume_context", set_resume_context)
 
         def translate_batch_with_sources(
             texts: list[str],

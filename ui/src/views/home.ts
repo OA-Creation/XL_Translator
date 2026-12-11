@@ -1,6 +1,6 @@
 // 「翻译」入口页（界面焕新阶段 2）：把文件交给 Translator，按类型自动进入对应工作区。
 // 上面一块投放区（拖入或选择文件 / 文件夹，类型芯片直达各页），下面两栏：最近 4 条任务、
-// 已就绪（模型、记忆库、补充要求、图纸转换工具）。下面两栏的数据都取现有接口，取不到的写「—」，
+// 已就绪（模型、记忆库、补充要求；不再在首页常驻无关格式组件的「未安装」警告）。下面两栏的数据都取现有接口，取不到的写「—」，
 // 不挡页面先画出来。拖入的分配在 drop-dispatch.ts，投放区的光在 drop-glow.ts；
 // 拖入混合文件夹后最上面多一张「本批文件」卡片（home-batch.ts）。
 
@@ -158,7 +158,7 @@ async function fillRecent(rows: HTMLElement, generation: number): Promise<void> 
   }
 }
 
-async function fillReady(slots: Record<"text" | "image" | "tm" | "domain" | "oda", HTMLElement>, generation: number): Promise<void> {
+async function fillReady(slots: Record<"text" | "image" | "tm" | "domain", HTMLElement>, generation: number): Promise<void> {
   const c = await getClient().catch(() => null);
   if (!c || generation !== mountGeneration) return;
   const live = () => generation === mountGeneration;
@@ -188,12 +188,6 @@ async function fillReady(slots: Record<"text" | "image" | "tm" | "domain" | "oda
     const names = [...new Set(["excel", "word", "cad"].map((key) => String(settings[`${key}_domain_preset`] ?? "").trim()).filter((v) => v && v !== "无"))]; // i18n-ignore 后端存的哨兵值
     setVal(slots.domain, names.length ? names.join(" · ") : t("无"));
   }).catch(() => undefined);
-  void c.getCadCapability().then((cap) => {
-    if (!live()) return;
-    const oda = String(cap.oda ?? "");
-    if (oda === "connected") setVal(slots.oda, t("已连接"), "ok");
-    else setVal(slots.oda, t("未安装"), "idle");
-  }).catch(() => undefined);
 }
 
 export function mount(container: HTMLElement, _params: ViewParams): void {
@@ -222,7 +216,6 @@ export function mount(container: HTMLElement, _params: ViewParams): void {
     image: readyRow(t("图像翻译模型")),
     tm: readyRow(t("记忆库")),
     domain: readyRow(t("补充要求")),
-    oda: readyRow(t("图纸转换工具")),
   };
   Object.values(slots).forEach(({ row }, index) => {
     row.style.setProperty("--i", String(index + 4));
@@ -262,7 +255,7 @@ export function mount(container: HTMLElement, _params: ViewParams): void {
     offRecent();
     offRoles();
   };
-  void fillReady({ text: slots.text.val, image: slots.image.val, tm: slots.tm.val, domain: slots.domain.val, oda: slots.oda.val }, generation);
+  void fillReady({ text: slots.text.val, image: slots.image.val, tm: slots.tm.val, domain: slots.domain.val }, generation);
 
   // 先按内置四种画出来，拿到设置后按「扩展」页的显示设置换成实际的类型芯片。
   // 启动时落在这一页，类型描述符可能还没拉到：也要等它，不然 PPT 这类随应用提供的类型会漏掉。

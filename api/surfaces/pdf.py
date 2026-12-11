@@ -43,9 +43,114 @@ from core.model_roles import (
     resolve_effective_model_config,
     unsupported_capability_message,
 )
-from core.pdf_models import SUPPORTED_IMAGE_SUFFIXES, SUPPORTED_PDF_SUFFIXES
+from core.pdf_models import (
+    PdfScanResult,
+    SOURCE_TYPE_IMAGE,
+    SOURCE_TYPE_PDF,
+    SUPPORTED_IMAGE_SUFFIXES,
+    SUPPORTED_PDF_SUFFIXES,
+)
 from core.source_stats import ScanBudget
 from settings import AppSettings
+
+_PDF_PREFLIGHT_BUDGET_SECONDS = 0.9
+
+
+def format_pdf_page_composition_summary(
+    *,
+    total_pages: int,
+    text_pages: int,
+    drawing_pages: int,
+    scan_pages: int,
+    image_count: int = 0,
+) -> str:
+    """将 PDF 页面构成压成普通用户一眼能懂的 1 句人话概况。"""
+    parts: list[str] = []
+    if text_pages > 0:
+        parts.append(f"{text_pages} 页文字页保持排版")
+    if drawing_pages > 0:
+        parts.append(f"{drawing_pages} 页图纸页原位替换")
+    if scan_pages > 0:
+        parts.append(f"{scan_pages} 页扫描图页图像重绘")
+    if parts:
+        shown_total = max(int(total_pages), text_pages + drawing_pages + scan_pages)
+        sentence = f"共 {shown_total} 页：{'，'.join(parts)}"
+        if image_count > 0:
+            sentence += f"，另有 {image_count} 张独立图片图像重绘"
+        return sentence
+    if total_pages > 0:
+        sentence = f"共 {total_pages} 页"
+        if image_count > 0:
+            sentence += f"，另有 {image_count} 张独立图片图像重绘"
+        return sentence
+    if image_count > 0:
+        return f"共 {image_count} 张图片：图像重绘"
+    return ""
+
+
+def probe_pdf_page_composition(
+    items: list[Any],
+    *,
+    budget_seconds: float = _PDF_PREFLIGHT_BUDGET_SECONDS,
+) -> dict[str, Any]:
+    """在 1 秒预算内静默统计扫描到的 PDF 页面构成（文字页/图纸页/扫描图页）。"""
+    from core.pdf_routes import count_page_kinds
+
+    pdf_items = [item for item in items if getattr(item, "source_type", SOURCE_TYPE_PDF) == SOURCE_TYPE_PDF]
+    image_count = sum(1 for item in items if getattr(item, "source_type", "") == SOURCE_TYPE_IMAGE)
+    total_pdf_pages = sum(max(0, int(getattr(item, "page_count", 0) or 0)) for item in pdf_items)
+    text_pages = 0
+    drawing_pages = 0
+    scan_pages = 0
+    probed_pdfs = 0
+    deadline = time.monotonic() + max(0.05, float(budget_seconds))
+
+    for item in pdf_items:
+        if probed_pdfs > 0 and time.monotonic() >= deadline:
+            break
+        item_path = getattr(item, "path", None)
+        if not item_path or not Path(item_path).is_file():
+            continue
+        try:
+            counts = count_page_kinds(item_path)
+        except Exception as exc:  # noqa: BLE001 - 损坏或测试桩文件绝不拖垮扫描
+            logger.debug(f"[PDF 体检] 统计页面构成失败 {item_path}：{exc!r}")
+            continue
+        text_pages += int(counts.text)
+        drawing_pages += int(counts.drawing)
+        scan_pages += int(counts.scan)
+        probed_pdfs += 1
+
+    note = (
+        format_pdf_page_composition_summary(
+            total_pages=total_pdf_pages,
+            text_pages=text_pages,
+            drawing_pages=drawing_pages,
+            scan_pages=scan_pages,
+            image_count=image_count,
+        )
+        if (probed_pdfs > 0 or image_count > 0)
+        else ""
+    )
+    return {
+        "text_page_count": text_pages,
+        "drawing_page_count": drawing_pages,
+        "scan_page_count": scan_pages,
+        "probed_pdf_count": probed_pdfs,
+        "page_composition_note": note,
+        "note": note,
+    }
+
+
+class _PdfPreflightScanResult(PdfScanResult):
+    """带 1 秒页面构成人话概况的 PDF 扫描结果，完全兼容既有 PdfScanResult 契约。"""
+
+    @property
+    def summary(self) -> dict[str, Any]:
+        base: dict[str, Any] = dict(super().summary)
+        composition = probe_pdf_page_composition(self.items)
+        base.update(composition)
+        return base
 
 
 def _model_config_reason(exc: Exception) -> str:
@@ -104,7 +209,13 @@ class PdfSurface(Surface):
     def scan_sources(self, root: Path, request: Any, budget: ScanBudget | None = None) -> Any:
         from core.pdf_image_translation import scan_pdf_sources  # 用到时再加载（工作包 1.9）
 
-        return scan_pdf_sources(root, include_images=request.include_images)
+        raw = scan_pdf_sources(root, include_images=request.include_images)
+        return _PdfPreflightScanResult(
+            root=raw.root,
+            include_images=raw.include_images,
+            items=list(raw.items),
+            skipped=list(raw.skipped),
+        )
 
     def validate_preflight(
         self, *, files: list[Any], settings: AppSettings, options: TaskOptions

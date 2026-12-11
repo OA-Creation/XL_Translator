@@ -351,9 +351,28 @@ async function cancelCadInstall(): Promise<void> {
   if (mounted) render();
 }
 
+/** 统一的卸载确认弹窗，替代浏览器原生 window.confirm。 */
+function confirmUninstallModal(title: string, message: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    openModal({
+      tone: "danger",
+      icon: "warn",
+      title,
+      body: [message],
+      actions: [
+        { label: t("取消"), dismiss: true, onClick: () => resolve(false) },
+        { label: t("确定卸载"), variant: "danger", onClick: () => resolve(true) },
+      ],
+    });
+  });
+}
+
 async function removeCadConverter(): Promise<void> {
   if (busy) return;
-  if (!window.confirm(t("卸载将删除已下载的图纸转换工具，再次使用需重新下载。确定要卸载吗？"))) return;
+  if (!(await confirmUninstallModal(
+    t("卸载图纸转换工具"),
+    t("卸载将删除已下载的图纸转换工具，再次使用需重新下载。确定要卸载吗？"),
+  ))) return;
   busy = true;
   render();
   try {
@@ -520,7 +539,10 @@ async function removeOcrComponent(): Promise<void> {
   if (ocrBusy) return;
   const managed = ocrCapability?.source === "managed";
   // 卸载会删掉下载的文件，再用要重新下载；断开只是忘掉路径，不用确认。
-  if (managed && !window.confirm(t("卸载将删除已下载的文字识别组件，再次使用需重新下载。确定要卸载吗？"))) return;
+  if (managed && !(await confirmUninstallModal(
+    t("卸载文字识别组件"),
+    t("卸载将删除已下载的文字识别组件，再次使用需重新下载。确定要卸载吗？"),
+  ))) return;
   ocrBusy = true;
   render();
   try {
@@ -814,7 +836,10 @@ async function choosePdf2Docx(): Promise<void> {
 async function removePdfComponent(): Promise<void> {
   if (wordBusy) return;
   const managed = wordCapability?.source === "managed";
-  if (managed && !window.confirm(t("卸载将删除已下载的 PDF 处理组件，再次使用需重新下载。确定要卸载吗？"))) return;
+  if (managed && !(await confirmUninstallModal(
+    t("卸载 PDF 处理组件"),
+    t("卸载将删除已下载的 PDF 处理组件，再次使用需重新下载。确定要卸载吗？"),
+  ))) return;
   wordBusy = true;
   render();
   try {
@@ -988,9 +1013,9 @@ function renderWordItem(index: number): HTMLElement {
 const GROUP_ITEMS: PdfComponentsItem[] = ["pdf", "babeldoc", "ocr"];
 
 function groupItemName(item: PdfComponentsItem): string {
-  if (item === "pdf") return t("PDF 处理组件");
-  if (item === "babeldoc") return t("段落重排组件");
-  return t("文字识别组件");
+  if (item === "pdf") return t("基础排版与页面分析");
+  if (item === "babeldoc") return t("长文档段落重排");
+  return t("图纸与扫描线条字识别");
 }
 
 /** 大类里的一项：序号代替大图标，标题小一号；data-component 供「安装 ↗ 组件」定位。 */
@@ -1158,7 +1183,10 @@ async function openBabeldocProjectPage(): Promise<void> {
 
 async function removeBabeldocComponent(): Promise<void> {
   if (babeldocBusy) return;
-  if (!window.confirm(t("卸载将删除已下载的段落重排组件，再次使用需重新下载。确定要卸载吗？"))) return;
+  if (!(await confirmUninstallModal(
+    t("卸载段落重排组件"),
+    t("卸载将删除已下载的段落重排组件，再次使用需重新下载。确定要卸载吗？"),
+  ))) return;
   babeldocBusy = true;
   render();
   try {
@@ -1356,9 +1384,9 @@ function groupStatusChip(): HTMLElement | null {
   if (!wordCapability || !babeldocCapability || !ocrCapability) return null;
   if (anyItemInstalling()) return createStatus({ label: t("正在安装"), tone: "idle" });
   const count = groupInstalledItems().length;
-  if (count === GROUP_ITEMS.length) return createStatus({ label: t("已安装"), tone: "ok" });
+  if (count === GROUP_ITEMS.length) return createStatus({ label: t("已就绪"), tone: "ok" });
   if (count === 0) return createStatus({ label: t("未安装"), tone: "warn" });
-  return createStatus({ label: t("已装 {0} / {1}", count, GROUP_ITEMS.length), tone: "warn" });
+  return createStatus({ label: t("已启用部分能力"), tone: "warn" });
 }
 
 function groupActionButtons(): HTMLElement {
@@ -1368,14 +1396,14 @@ function groupActionButtons(): HTMLElement {
     actions.append(createButton({ label: t("取消安装"), onClick: () => void cancelGroupInstall() }));
   } else if (groupStatus && groupStatus.missing.length > 0 && groupStatus.one_click_supported) {
     actions.append(createButton({
-      label: t("全部安装（还需约 {0} MB）", megabytes(groupStatus.download_bytes)),
+      label: t("一键安装（约 {0} MB）", megabytes(groupStatus.download_bytes)),
       variant: "primary",
       disabled: groupBusy || anyItemInstalling(),
       onClick: () => void startGroupInstall(),
     }));
   }
   const toggle = createButton({
-    label: groupExpanded ? t("收起") : t("展开"),
+    label: groupExpanded ? t("收起明细") : t("高级明细"),
     onClick: () => {
       groupExpanded = !groupExpanded;
       render();
@@ -1424,10 +1452,10 @@ function renderPdfGroupCard(): HTMLElement {
   const copy = document.createElement("div");
   copy.className = "plugins-copy";
   const title = document.createElement("h2");
-  title.textContent = t("PDF 组件");
-  title.append(createHintBadge(t("PDF「按页自动选择」用到的三项组件，都只在本机运行，不上传文件。「全部安装」按顺序装上缺的几项：先装 PDF 处理组件（另外两项要用它里面的程序库），再装段落重排组件和文字识别组件；某一项没装好不影响其它项，展开后可以单独重试。每一项也可以展开后单独安装或卸载。")));
+  title.textContent = t("PDF 完整排版引擎");
+  title.append(createHintBadge(t("一站式本地 PDF 排版与识别能力，全部在本机运行、不上传文件：自动处理文字页保持原排版、工程图纸原位译字与扫描线条字识别。底层按依赖顺序自动安装，若个别模块需要重试或手动指定路径，可展开「高级明细」处理。")));
   const desc = document.createElement("p");
-  desc.textContent = t("PDF「按页自动选择」用到的三项组件。不安装也能翻译，用不了的页由程序换一种方式。只在本机运行，不上传文件。");
+  desc.textContent = t("一站启用 PDF 保持原排版、图纸原位译字与扫描线条字识别；全部在本机运行，不上传文件。");
   copy.append(title, desc);
   titleRow.append(iconBox, copy);
   const chip = groupStatusChip();
@@ -1439,29 +1467,22 @@ function renderPdfGroupCard(): HTMLElement {
   if (progress) body.append(progress);
 
   if (!groupExpanded) {
-    // 收起时一行看清三项装没装。
-    const summary = document.createElement("div");
-    summary.className = "plugins-group-summary";
-    const installed = groupInstalledItems();
-    for (const item of GROUP_ITEMS) {
-      const chipBox = document.createElement("div");
-      chipBox.className = "plugins-group-chip";
-      const state = groupItemState(item);
-      chipBox.append(createStatus(state ?? (installed.includes(item)
-        ? { label: t("已安装"), tone: "ok" }
-        : { label: t("未安装"), tone: "warn" })));
-      const name = document.createElement("b");
-      name.textContent = groupItemName(item);
-      chipBox.append(name);
-      if (item !== "pdf") {
-        const beta = document.createElement("span");
-        beta.className = "plugins-beta-tag";
-        beta.textContent = t("Beta");
-        chipBox.append(beta);
+    // 默认以统一黑盒能力呈现，不再向普通用户平铺三套内部底层组件术语。
+    if (!progress && wordCapability && babeldocCapability && ocrCapability) {
+      const installed = groupInstalledItems();
+      const notice = document.createElement("div");
+      if (installed.length === GROUP_ITEMS.length) {
+        notice.className = "plugins-notice ok";
+        notice.textContent = t("PDF 完整排版引擎已就绪：可自动保持文字原排版、图纸原位译字并识别线条文字。");
+      } else if (installed.length > 0) {
+        notice.className = "plugins-notice warn";
+        notice.textContent = t("PDF 引擎已启用基础能力；点击「一键安装」即可补齐完整原排版与图纸线条字识别。");
+      } else {
+        notice.className = "plugins-notice warn";
+        notice.textContent = t("尚未安装 PDF 完整排版引擎。一键安装后可保持原排版并识别图纸文字；未安装时仍可使用图像翻译。");
       }
-      summary.append(chipBox);
+      body.append(notice);
     }
-    body.append(summary);
   } else {
     const items = document.createElement("div");
     items.className = "plugins-items";
