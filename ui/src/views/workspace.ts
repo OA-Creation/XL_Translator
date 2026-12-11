@@ -81,7 +81,7 @@ import { currentLocale, isChineseLocale, fmtNum, isSingularCount, t, tx, localiz
 import { extSurfaceIcon, extSurfaceLabel, isExtSurface, localizedText, surfaceDescriptor, type ExtSurface } from "../surface-descriptors";
 import "./workspace.css";
 import { FIT_CLIP, fitPlaceholder } from "../text-fit";
-import { showResumeModal } from "./workspace-resume-modal";
+import { buildResumeInlineBar, canAutoResume } from "./workspace-resume-modal";
 import { showRevisionModal } from "./workspace-revision-modal";
 import { showStartBlockedModal } from "./workspace-start-blocked";
 import { buildPdfRouteSection, markPdfRouteCapsStale } from "./workspace-pdf-route";
@@ -511,6 +511,8 @@ interface BannerInfo {
   statusLabel: string;
   /** 没有任何产出时不给「打开输出目录」——那个目录里没有用户要的东西。 */
   hasOutput: boolean;
+  /** 本次任务需人工复核的条目/页数；大于 0 时完成卡提供「复核这 N 处」一键直达按钮。 */
+  reviewCount?: number;
 }
 
 interface FileOutcome {
@@ -836,15 +838,11 @@ async function ensureBootstrap(): Promise<void> {
   if (!bootstrapPromise) {
     const attempt = (async () => {
       const c = await getClient();
-      const [settingsPayload, languagesPayload, defaultsPayload] = await Promise.all([
+      const [settingsPayload, languagesPayload] = await Promise.all([
         c.request<JsonObject>("/api/settings"),
         c.request<{ source_options: LanguageOption[]; target_options: LanguageOption[] }>("/api/languages"),
-        // 取不到只是右栏少一行「采用应用默认值 / 上次使用的设置」，不拖垮整页。
-        c.request<{ app: JsonObject; extension: JsonObject }>("/api/settings/defaults").catch(() => null),
       ]);
       settings = settingsPayload;
-      settingsDefaults = defaultsPayload;
-      loadAdvancedSeen();
       languageOptions = { source: languagesPayload.source_options ?? [], target: languagesPayload.target_options ?? [] };
       applySettingsToStates();
     })();
@@ -861,50 +859,9 @@ async function ensureBootstrap(): Promise<void> {
   await bootstrapPromise;
 }
 
-// 右栏「高级」：每个翻译页第一次进入时展开，让人一眼看到有哪些可调的；之后每次进入默认收起。
-// 「进过哪几页」只记在本机 localStorage（同「动效」偏好），不写后端设置。
-// 升级上来的老用户：第一次跑这一版时，设置里记着上次来源目录的内置页算已经进过，
-// 不会一升级就几页全部展开；从没用过的页（包括新加的类型）照样第一次展开。
-const ADVANCED_SEEN_STORAGE_KEY = "translator.advancedSeen";
-let advancedSeen: Set<string> | null = null;
-
-/** 读出「进过哪几页」。必须在拿到设置之后、任何来源目录写盘之前调第一次（见 ensureBootstrap）。 */
-function loadAdvancedSeen(): Set<string> {
-  if (advancedSeen) return advancedSeen;
-  let stored: unknown = null;
-  try {
-    const raw = window.localStorage.getItem(ADVANCED_SEEN_STORAGE_KEY);
-    stored = raw === null ? null : JSON.parse(raw);
-  } catch {
-    stored = null;
-  }
-  if (Array.isArray(stored)) {
-    advancedSeen = new Set(stored.filter((item): item is string => typeof item === "string"));
-  } else {
-    const used = (["excel", "word", "pdf", "cad"] as BuiltinSurface[])
-      .filter((surface) => normalizeUserPath(text(settings[`last_${surface}_source_folder`])));
-    advancedSeen = new Set(used);
-    saveAdvancedSeen(advancedSeen);
-  }
-  return advancedSeen;
-}
-
-function saveAdvancedSeen(seen: Set<string>): void {
-  try {
-    window.localStorage.setItem(ADVANCED_SEEN_STORAGE_KEY, JSON.stringify([...seen]));
-  } catch {
-    // 存不下（隐私模式、配额满）只影响下次启动会不会再展开一次，不打断页面。
-  }
-}
-
-/** 进入一页时定「高级」开不开：第一次进展开；之后收起，除非本次启动里用户自己开合过。 */
-function enterAdvancedFold(surface: Surface, st: SurfaceState): void {
-  const seen = loadAdvancedSeen();
-  if (!seen.has(surface)) {
-    seen.add(surface);
-    saveAdvancedSeen(seen);
-    st.advancedOpen = true;
-  } else if (!st.advancedTouched) {
+/** 进入工作台时默认收起「高级」，除非本次启动里用户亲手展开/收起过。 */
+export function enterAdvancedFold(_surface: Surface, st: SurfaceState): void {
+  if (!st.advancedTouched) {
     st.advancedOpen = false;
   }
 }
@@ -1052,51 +1009,6 @@ function readOutputPath(surface: Surface, key: string): unknown {
 async function persistSettings(patch: JsonObject): Promise<void> {
   const c = await getClient();
   settings = await c.request<JsonObject>("/api/settings", { method: "PUT", body: JSON.stringify(patch) });
-  // 配方句下面那行按存好的设置说「应用默认值」还是「上次使用的设置」，存完重算一次。
-  for (const [surface, st] of states) refreshRecipe(surface, st);
-}
-
-/** 出厂默认值（GET /api/settings/defaults）：app 是整份设置，extension 是运行时注册类型的那一份。 */
-let settingsDefaults: { app: JsonObject; extension: JsonObject } | null = null;
-
-/** 内置页右栏里能改的设置，按 `<页面>_<后缀>` 存；PDF 页的设置在 settings.pdf 一处。 */
-const PAGE_SETTING_SUFFIXES = ["source_lang", "target_lang", "domain_preset", "smart_context", "output", "review", "conversion"];
-/** 运行时注册类型的设置里，右栏能改的几项。 */
-const EXT_PAGE_SETTING_KEYS = ["source_lang", "target_lang", "domain_preset", "smart_context", "options", "use_custom_output_dir", "custom_output_dir", "output_mode"];
-/** settings.pdf 里不在 PDF 页右栏、而在「设置 · 翻译参数」里改的几项（重试、并发）。 */
-const PDF_NON_PAGE_KEY = /retry|concurrency/;
-
-function sameJson(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
-  const left = a as JsonObject;
-  const right = b as JsonObject;
-  const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every((key) => hasOwn(right, key) && sameJson(left[key], right[key]));
-}
-
-function withoutPdfNonPageKeys(value: unknown): JsonObject {
-  return Object.fromEntries(Object.entries(record(value)).filter(([key]) => !PDF_NON_PAGE_KEY.test(key)));
-}
-
-/** 这一页右栏的设置是否都还是出厂默认值；取不到默认值时为 null。 */
-function pageUsesDefaults(surface: Surface): boolean | null {
-  if (!settingsDefaults) return null;
-  if (isExtSurface(surface)) {
-    // 没存过这一类型时 settings.extensions 里没有它，各项都按默认值算。
-    const saved = extSettingsRecord(surface);
-    const base = record(settingsDefaults.extension);
-    return EXT_PAGE_SETTING_KEYS.every((key) => !hasOwn(saved, key) || sameJson(saved[key], base[key]));
-  }
-  const base = record(settingsDefaults.app);
-  if (surface === "pdf") {
-    return sameJson(withoutPdfNonPageKeys(settings.pdf), withoutPdfNonPageKeys(base.pdf))
-      && sameJson(settings.pdf_output, base.pdf_output);
-  }
-  return PAGE_SETTING_SUFFIXES
-    .map((suffix) => `${surface}_${suffix}`)
-    .filter((key) => hasOwn(base, key))
-    .every((key) => sameJson(settings[key], base[key]));
 }
 
 /** 开关/领域/输出目录这几处设置都是「先改界面再落盘」，落盘发射后不管：PUT 失败时
@@ -1168,20 +1080,8 @@ export function mountWorkspace(container: HTMLElement, params: ViewParams, surfa
       // 用户可能刚在插件页连好转换工具再切回来，所以每次挂载都重新查一次。
       if (surface === "cad") void refreshCadCapability(isCurrent);
       if (st.renderer) renderInto(container, surface);
-      // 后台读取时攒下的续译弹窗：人到了这一页才弹（读取还没完的话，读完时 runScan 自己弹）。
-      let resumeShown = false;
-      if (st.resumePromptPending && !scanBusy.has(surface)) {
-        st.resumePromptPending = false;
-        if (st.resumeInfo) {
-          resumeShown = true;
-          void showResumeModal(surface, st);
-        }
-      }
-      // 第一次进这一页自动弹使用说明（顶栏入口由 guide.ts 跟着换页挂）；任务状态到这里才确定。
-      // 有任务在跑、或刚弹了续译弹窗时这次不弹，等下次进入。
-      if (!resumeShown) {
-        void maybeAutoShowGuide(surface, () => !isCurrent() || Boolean(st.task && !st.task.task.terminal));
-      }
+      st.resumePromptPending = false;
+      void maybeAutoShowGuide(surface, () => !isCurrent() || Boolean(st.task && !st.task.task.terminal));
     })
     .catch((error) => {
       if (!isCurrent()) return;
@@ -1590,6 +1490,17 @@ function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
       },
     }));
   }
+  // 存在需复核项且有产出时，完成卡提供「复核这 N 处」主按钮一键直达任务复核页。
+  const reviewCount = info.reviewCount ?? 0;
+  if (info.tone !== "fail" && info.hasOutput && reviewCount > 0 && st.lastTaskId) {
+    actions.push(createButton({
+      label: t("复核这 {0} 处", fmtNum(reviewCount)),
+      icon: "check",
+      variant: "primary",
+      size: "mini",
+      onClick: () => navigate("tasks", { taskId: st.lastTaskId }),
+    }));
+  }
   // 一个文件都没产出时不给「打开输出文件夹」：点进去只有空目录，等于骗他跑一趟。
   if (info.hasOutput) {
     actions.push(createButton({
@@ -1696,11 +1607,9 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
     const notice = buildOutsideCellBanner(st);
     if (notice) col.append(notice);
   }
-  // 续译的两种「已决定」态都贴在文件表正上方：横幅说底稿从哪来，提示条说这次不用底稿。
-  const resumeBanner = buildResumeBanner(surface, st);
-  if (resumeBanner) col.append(resumeBanner);
-  const resumeDismiss = buildResumeDismissBar(surface, st);
-  if (resumeDismiss) col.append(resumeDismiss);
+  // 续译改为非阻断内联续译条贴在文件表正上方（默认走断点续译，可一键切换「重新完整翻译」）。
+  const resumeInlineBar = buildResumeInlineBar(surface, st);
+  if (resumeInlineBar) col.append(resumeInlineBar);
   const tableCard = buildTableCard(surface, st);
   col.append(tableCard);
   // 拖着文件经过清单时盖上的投放区（drop-glow 把清单区换成它来点亮），平时不显示。
@@ -3462,27 +3371,199 @@ function buildLogBody(local: LocalTask, sharesHeight = false): HTMLElement {
 // 右栏
 // ---------------------------------------------------------------------------
 
+export const ADD_CUSTOM_LANGUAGE_CODE = "+";
+const LANG_RECENT_STORAGE_PREFIX = "xl.lang-recent.";
+
+function safeLocalizedLanguageOptions(options: LanguageOption[]): LanguageOption[] {
+  return typeof localizedLanguageOptions === "function" ? localizedLanguageOptions(options) : options;
+}
+
+/** 从「最近使用」缓存里摘掉「+ 添加自定义语言…」占位代码，避免它出现在最近使用分组里。 */
+function clearRecentLangEntry(recentKey: string, code: string): void {
+  try {
+    const raw = window.localStorage.getItem(LANG_RECENT_STORAGE_PREFIX + recentKey);
+    if (!raw) return;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    const filtered = parsed.filter((item) => item !== code);
+    window.localStorage.setItem(LANG_RECENT_STORAGE_PREFIX + recentKey, JSON.stringify(filtered));
+  } catch {
+    // 隐私模式或受限存储忽略。
+  }
+}
+
+/** 目标语言下拉选项末尾附加「+ 添加自定义语言…」快捷项，用在哪儿就在哪儿建。 */
+export function targetLanguageOptionsWithAdd(options: LanguageOption[]): LanguageOption[] {
+  return [
+    ...safeLocalizedLanguageOptions(options),
+    {
+      code: ADD_CUSTOM_LANGUAGE_CODE,
+      display_name: t("+ 添加自定义语言…"),
+      aliases: ["+", "add", "custom", "自定义", "添加", "personnalisé"], // i18n-ignore 供中英法关键词搜索
+      builtin: true,
+    },
+  ];
+}
+
+function openAddCustomLanguageModal(surface: Surface, st: SurfaceState): void {
+  const nameInput = el("input") as HTMLInputElement;
+  nameInput.type = "text";
+  nameInput.placeholder = t("例如 越南语");
+  const nameField = createField(t("显示名称"), nameInput);
+
+  const descArea = el("textarea", "domain-prompt") as HTMLTextAreaElement;
+  descArea.rows = 3;
+  const descField = createField(t("语言说明"), descArea);
+
+  const body = el("div");
+  body.style.display = "flex";
+  body.style.flexDirection = "column";
+  body.style.gap = "8px";
+  body.append(nameField, descField);
+
+  let handle: ModalHandle;
+  handle = openModal({
+    tone: "tint",
+    icon: "book",
+    sourceLabel: t("{0} · 目标语言", surfaceLabel(surface)),
+    title: t("新增自定义目标语言"),
+    body: [t("自定义语言只能作为目标语言使用；创建后将自动选为当前目标语言。"), body],
+    actions: [
+      { label: t("取消") },
+      {
+        label: t("保存"),
+        variant: "primary",
+        keepOpen: true,
+        onClick: async () => {
+          const name = nameInput.value.trim();
+          if (!name) {
+            showToast({ message: t("请输入自定义语言名称。"), error: true });
+            return;
+          }
+          try {
+            const c = await getClient();
+            const created = await c.request<JsonObject>("/api/languages/custom", {
+              method: "POST",
+              body: JSON.stringify({ name, description: descArea.value.trim() }),
+            });
+            resetBootstrap();
+            await ensureBootstrap();
+            const newCode = text(created.code);
+            if (newCode) {
+              st.targetLang = newCode;
+              await persistSettings(
+                isExtSurface(surface)
+                  ? extSettingsPatch(surface, "target_lang", newCode)
+                  : surface === "pdf"
+                    ? nestedPatch("pdf.target_lang", newCode)
+                    : { [`${surface}_target_lang`]: newCode },
+              );
+            }
+            handle.close();
+            rerender(surface);
+            showToast({ message: t("自定义目标语言已添加。") });
+          } catch (error) {
+            showToast({ message: redactedText((error as Error)?.message, t("新增自定义目标语言失败。")), error: true });
+          }
+        },
+      },
+    ],
+  });
+}
+
+function buildSourceLanguageField(surface: Exclude<Surface, "pdf">, st: SurfaceState, active: boolean): HTMLElement {
+  // /api/languages 的 source_options 头一项本来就是「自动识别」，只有后端没给时才补。
+  const sourceLangOptions: LanguageOption[] = languageOptions.source.some((o) => o.code === "auto")
+    ? languageOptions.source
+    : [{ code: "auto", display_name: t("自动识别"), aliases: ["auto", "自动识别", "自动检测", t("自动识别")] }, ...languageOptions.source]; // i18n-ignore 中文别名供搜索匹配
+  const sourceField = createLanguageField({
+    label: t("源语言"),
+    options: safeLocalizedLanguageOptions(sourceLangOptions),
+    value: st.sourceLang,
+    disabled: active,
+    recentKey: `${surface}-source`,
+    onReload: () => void reloadBootstrap(surface),
+    onChange: (value) => {
+      st.sourceLang = value;
+      void persistSettings(isExtSurface(surface) ? extSettingsPatch(surface, "source_lang", value) : { [`${surface}_source_lang`]: value });
+      rerender(surface);
+      if (surface === "cad") rescanAfterScanInputChange(surface);
+    },
+  });
+  return sourceField.root;
+}
+
+function buildTermsRulesShortcut(): HTMLElement {
+  const row = el("div", "ws-terms-row");
+  const link = el("button", "linklike ws-terms-link") as HTMLButtonElement;
+  link.type = "button";
+  link.textContent = t("管理术语与规则 ↗");
+  link.addEventListener("click", () => navigate("library"));
+  row.append(icon("book", { size: "sm" }), link);
+  return row;
+}
+
+function buildExcelReviewColorsField(active: boolean): HTMLElement {
+  const wrap = el("div", "ws-review-colors");
+  const review = record(settings.excel_review);
+  const colors = record(review.mark_colors);
+  const row = el("div", "ws-review-colors-row");
+  const marks: { key: string; label: string; fallback: string }[] = [
+    { key: "unresolved", label: t("保留原文复核"), fallback: "FCE4D6" },
+    { key: "foreign_noise", label: t("疑似原文异常"), fallback: "F4CCCC" },
+  ];
+  for (const mark of marks) {
+    const item = el("label", "ws-review-color-item");
+    const hex = text(colors[mark.key], mark.fallback).replace(/^#/, "");
+    const input = el("input", "ws-swatch-input") as HTMLInputElement;
+    input.type = "color";
+    input.value = `#${hex}`;
+    input.disabled = active;
+    input.setAttribute("aria-label", mark.label);
+    input.addEventListener("change", () => {
+      const nextHex = input.value.replace(/^#/, "").toUpperCase();
+      const prevReview = record(settings.excel_review);
+      const prevColors = record(prevReview.mark_colors);
+      const nextColors = { ...prevColors, [mark.key]: nextHex };
+      settings = { ...settings, excel_review: { ...prevReview, mark_colors: nextColors } };
+      void persistSettingsOrRevert("excel", { excel_review: { mark_colors: nextColors } }, () => {
+        settings = { ...settings, excel_review: { ...prevReview, mark_colors: prevColors } };
+      }, t("复核标记颜色"));
+    });
+    const span = el("span");
+    span.textContent = mark.label;
+    item.append(input, span);
+    row.append(item);
+  }
+  wrap.append(row);
+  return wrap;
+}
+
 function buildColRight(surface: Surface, st: SurfaceState, active: boolean): HTMLElement {
   // 只有「运行中」才锁定右栏。未读取不是锁定理由：这些设置是长期设置，
   // 用户本来就该在挑文件之前先把它们调好。
   const side = markMorphBoundary(el("aside", active ? "ws-side locked" : "ws-side"));
   const scroll = el("div", active ? "ws-side-scroll dis" : "ws-side-scroll");
   scroll.dataset.keepScroll = "run-settings";
-  scroll.append(buildRecipe(surface, st, active));
 
   // recentKey 按 surface + 方向分开：Excel 的目标语言和 Word 的目标语言是两套习惯，
   // 混在一起会让「最近使用」总是显示另一个页面刚选过的语种。
   const targetField = createLanguageField({
     label: t("目标语言"),
-    options: localizedLanguageOptions(languageOptions.target),
+    options: targetLanguageOptionsWithAdd(languageOptions.target),
     value: st.targetLang,
     disabled: active,
     recentKey: `${surface}-target`,
     onReload: () => void reloadBootstrap(surface),
     onChange: (value) => {
+      if (value === ADD_CUSTOM_LANGUAGE_CODE) {
+        clearRecentLangEntry(`${surface}-target`, ADD_CUSTOM_LANGUAGE_CODE);
+        targetField.picker.setValue(st.targetLang);
+        openAddCustomLanguageModal(surface, st);
+        return;
+      }
       st.targetLang = value;
       void persistSettings(isExtSurface(surface) ? extSettingsPatch(surface, "target_lang", value) : surface === "pdf" ? nestedPatch("pdf.target_lang", value) : { [`${surface}_target_lang`]: value });
-      refreshRecipe(surface, st);
       // CAD 和 PDF 原位替换的字号比例按目标语言分两套，换语言后右栏要显示另一套
       // （PDF 原位替换「暂不支持该目标语言」的提示也跟着目标语言）。
       if (surface === "cad" || (surface === "pdf" && pdfUsesInplace(st))) rerender(surface);
@@ -3497,87 +3578,46 @@ function buildColRight(surface: Surface, st: SurfaceState, active: boolean): HTM
   });
   scroll.append(targetField.root);
 
-  if (surface !== "pdf") {
-    // /api/languages 的 source_options 头一项本来就是「自动识别」，只有后端没给时才补。
-    // （旧的原生 select 无条件在前面插一条「自动检测」，结果两条 auto 并排出现。）
-    const sourceLangOptions: LanguageOption[] = languageOptions.source.some((o) => o.code === "auto")
-      ? languageOptions.source
-      : [{ code: "auto", display_name: t("自动识别"), aliases: ["auto", "自动识别", "自动检测", t("自动识别")] }, ...languageOptions.source]; // i18n-ignore 中文别名供搜索匹配
-    const sourceField = createLanguageField({
-      label: t("源语言"),
-      options: localizedLanguageOptions(sourceLangOptions),
-      value: st.sourceLang,
-      disabled: active,
-      recentKey: `${surface}-source`,
-      onReload: () => void reloadBootstrap(surface),
-      onChange: (value) => {
-        st.sourceLang = value;
-        void persistSettings(isExtSurface(surface) ? extSettingsPatch(surface, "source_lang", value) : { [`${surface}_source_lang`]: value });
-        refreshRecipe(surface, st);
-        // 待开始那句提示要不要说「自动识别原文语言」跟着源语言变。
-        if (!isExtSurface(surface) && st.files.length) rerender(surface);
-        if (surface === "cad") rescanAfterScanInputChange(surface);
-      },
-    });
-    scroll.append(sourceField.root);
-  } else {
-    // PDF 没有源语言，这个位置放「翻译方式」。
+  if (surface === "pdf") {
+    // PDF 首屏：翻译方式 + 1 句人话概况 + 2 个主开关（同时输出 Word / 跳过大幅面 + 逐页审核）。
     scroll.append(buildPdfRouteSection(st, active));
+    const pdfReviewToggle = PDF_TOGGLES.find((toggle) => toggle.key === "pdfReview");
+    if (pdfReviewToggle) {
+      scroll.append(createSwitchRow({
+        label: pdfReviewToggle.label,
+        hint: pdfReviewToggle.hint,
+        checked: Boolean(st.toggles.get(pdfReviewToggle.key)),
+        disabled: active,
+        onChange: (checked) => void handleToggleChange("pdf", st, pdfReviewToggle, checked),
+      }));
+    }
+    if (st.pdfRoute === "image") {
+      const skipOversizedToggle = PDF_TOGGLES.find((toggle) => toggle.key === "skipOversizedPages");
+      if (skipOversizedToggle) {
+        scroll.append(createSwitchRow({
+          label: skipOversizedToggle.label,
+          hint: skipOversizedToggle.hint,
+          checked: Boolean(st.toggles.get(skipOversizedToggle.key)),
+          disabled: active,
+          onChange: (checked) => void handleToggleChange("pdf", st, skipOversizedToggle, checked),
+        }));
+      }
+    }
   }
 
   const outputMode = buildOutputModeField(surface, st, active);
   if (outputMode) scroll.append(outputMode);
   // 运行时注册的类型的补充要求存在 settings.extensions[<id>].domain_preset，与「设置 · 翻译参数」里该类型的页签同一项。
   if (surface !== "pdf") scroll.append(buildDomainField(surface, st, active));
-  const userRules = buildUserRulesField(active, () => refreshRecipe(surface, st));
+  const userRules = buildUserRulesField(active, () => undefined);
   if (userRules) scroll.append(userRules);
+  scroll.append(buildTermsRulesShortcut());
 
   const advanced = buildAdvancedFold(surface, st, active);
   if (advanced) scroll.append(advanced);
 
   side.append(scroll, buildRightFoot(surface, st, active));
   return side;
-}
-
-/** 配方卡：固定三行，各页同一个样子（maple 2026-12-05 选的方案 A）——
- *  第一行语言（加粗）；第二行输出方式、补充要求等；底行左边设置从哪来，右边「我的规则 N 条」。
- *  改任何一个控件都即时跟着变（语言改动走 refreshRecipe，其余改动本来就整页重绘）。 */
-function buildRecipe(surface: Surface, st: SurfaceState, active: boolean): HTMLElement {
-  const box = el("div", "recipe");
-  box.append(icon("spark", { size: "sm" }));
-  const body = el("div");
-  const recipe = recipeParts(surface, st);
-  const lead = el("b", "rc-lead");
-  lead.textContent = recipe.lead;
-  body.append(lead);
-  // 每项各自成块；放不下时只在两项之间换行，换到行首的那个「·」被裁掉（见 workspace.css .rc-items）。
-  if (recipe.parts.length) {
-    const items = el("span", "rc-items");
-    for (const part of recipe.parts) {
-      const item = el("span", "rc-item");
-      item.textContent = part;
-      items.append(item);
-    }
-    body.append(items);
-  }
-  // 底行：设置从哪来 + 我的规则。上面一条细线隔开。
-  const fromDefaults = pageUsesDefaults(surface);
-  const origin = active ? t("任务进行中，设置已锁定") : fromDefaults === null ? "" : fromDefaults ? t("本页设置均为应用默认值") : t("本页设置沿用上次的选择");
-  if (origin || recipe.rules) {
-    const sub = el("span", "sub");
-    const originEl = el("span", "rc-origin");
-    originEl.textContent = origin;
-    sub.append(originEl);
-    if (recipe.rules) {
-      const rules = el("span", "rc-rules linklike");
-      rules.textContent = recipe.rules;
-      rules.addEventListener("click", () => navigate("rules"));
-      sub.append(rules);
-    }
-    body.append(sub);
-  }
-  box.append(body);
-  return box;
 }
 
 /** 配方句的内容：语言一段（lead），输出方式等（parts），我的规则（rules，不用时为空）。
@@ -3610,13 +3650,6 @@ function recipeParts(surface: Surface, st: SurfaceState): { lead: string; parts:
 export function surfaceRecipeSummary(surface: Surface): string {
   const recipe = recipeParts(surface, stateOf(surface));
   return [recipe.lead, ...recipe.parts, recipe.rules].filter(Boolean).join(" · ");
-}
-
-/** 语言改了不必整页重绘（语言选择器自己已经更新了），只把配方句换成新的。 */
-function refreshRecipe(surface: Surface, st: SurfaceState): void {
-  if (!st.renderer) return;
-  const current = document.querySelector(".ws-side .recipe");
-  current?.replaceWith(buildRecipe(surface, st, Boolean(st.task && !st.task.task.terminal)));
 }
 
 /** 「输出：双语对照 / 仅译文」。从开关「仅显示译文」提上来做成分段控件；没有这个开关的类型不显示。 */
@@ -3769,7 +3802,7 @@ function buildDomainField(surface: Exclude<Surface, "pdf">, st: SurfaceState, ac
   // 即使当前选的是「无」也保留入口：进入设置后会落到「＋ 新增补充要求」，
   // 让用户可以从空配置直接写一条自己的补充要求。
   const link = el("span", "linklike field-link");
-  link.textContent = t("编辑 ↗ 设置");
+  link.textContent = t("编辑 ↗");
   link.addEventListener("click", () => navigate("settings", {
     page: "params",
     paramsSurface: surface,
@@ -3822,8 +3855,8 @@ function buildNumberField(def: NumberDef, st: SurfaceState, active: boolean): HT
   return field;
 }
 
-/** 「高级」折叠块（默认收起）：其余开关、CAD 的写回与锁定、输出位置。只是收起来，一项都不删。 */
-function buildAdvancedFold(surface: Surface, st: SurfaceState, active: boolean): HTMLElement | null {
+/** 「高级」折叠块（默认收起）：源语言、其余开关、Excel 复核色板、CAD 核心写回与锁定、PDF 压缩与重排、输出位置。 */
+export function buildAdvancedFold(surface: Surface, st: SurfaceState, active: boolean): HTMLElement | null {
   const content = el("div", "adv");
   const typeHelp = isExtSurface(surface) ? localizedText(surfaceDescriptor(surface)?.description) : "";
   if (typeHelp) {
@@ -3835,25 +3868,29 @@ function buildAdvancedFold(surface: Surface, st: SurfaceState, active: boolean):
     content.append(typeSec);
   }
 
+  // 非 PDF 工作台默认自动识别原文，手动指定源语言统一收纳进「高级」。
+  if (surface !== "pdf") {
+    content.append(buildSourceLanguageField(surface, st, active));
+  }
+
   const resumeAuto = Boolean(activeResumeDir(st));
   // 运行时注册的类型的各选项画出来的那一行，从属的选项最后挪到所依的选项下面（nestDependentOptions）。
   const optionRows = new Map<string, HTMLElement>();
   for (const toggle of surfaceToggles(surface)) {
     // 「仅显示译文」提到上面做成了「输出」分段控件。
     if (toggle.key === "translationOnly") continue;
-    // 缩小字号的开关和它的两档比例放在一起，挪到下面「译文写回」里画。
-    if (surface === "cad" && toggle.key === "cadFitLayout") continue;
-    // 按页自动选择有自己的大幅面处理，「跳过 A3 及更大的页面」对它们不起作用。
-    if (toggle.key === "skipOversizedPages" && st.pdfRoute === "auto") continue;
+    // CAD V3 引擎自动接管字号自适应与工作 DXF，高级区仅保留专业核心方向盘。
+    if (surface === "cad" && (toggle.key === "cadFitLayout" || toggle.key === "cadKeepWorkDxf")) continue;
+    // PDF「逐页审核」与图像路由的「跳过 A3+」已前置为首屏主开关；「生成压缩 PDF」完整保留在此处。
+    if (surface === "pdf" && (toggle.key === "pdfReview" || toggle.key === "skipOversizedPages")) continue;
     if (!extOptionShown(surface, st, toggle.key)) continue;
-    // 「接着上次继续」时补译是这次任务的定义，不是一个可选项：payload 无论如何都按补译发
-    // （见 buildPayload），开关再放开就会出现「界面显示关、实际按开跑」的假象。锁住并给
-    // 角标说明，想全译走横幅上的「改为全部重译」。
+    // 「断点续译」时补译是这次任务的定义，不是一个可选项：payload 无论如何都按补译发
+    // （见 buildPayload），锁住开关并提示，想全译点文件表上方内联续译条的「重新完整翻译」。
     const lockedByResume = resumeAuto && toggle.key === "untranslated";
     const row = createSwitchRow({
       label: toggle.label,
       hint: lockedByResume
-        ? t("{0}选择「继续上次翻译」时自动开启；如需全部重译，请点击文件列表上方横幅中的「改为全部重译」。", toggle.hint)
+        ? t("{0}已启用断点续译并自动开启；如需重新完整翻译，请点击文件列表上方提示条中的「重新完整翻译」。", toggle.hint)
         : toggle.hint,
       checked: Boolean(st.toggles.get(toggle.key)),
       disabled: active || lockedByResume,
@@ -3866,6 +3903,10 @@ function buildAdvancedFold(surface: Surface, st: SurfaceState, active: boolean):
     }
     content.append(row);
     optionRows.set(toggle.key, row);
+    // Excel 复核标记自定义颜色完整保留收纳在此处，仅在「标记需复核内容」开启时展开。
+    if (surface === "excel" && toggle.key === "reviewMark" && Boolean(st.toggles.get("reviewMark"))) {
+      content.append(buildExcelReviewColorsField(active));
+    }
   }
 
   for (const choice of surfaceChoices(surface)) {
@@ -3892,19 +3933,21 @@ function buildAdvancedFold(surface: Surface, st: SurfaceState, active: boolean):
   }
   nestDependentOptions(surface, optionRows);
 
-  if (surface === "cad") content.append(...buildCadWritebackFields(st, active), ...buildCadLockFields(st, active));
+  if (surface === "cad") content.append(...buildCadWritebackFields(active), ...buildCadLockFields(st, active));
   if (surface === "pdf" && pdfUsesInplace(st)) content.append(...buildPdfInplaceFields(st, active));
   // 输出位置是各页自己的设置项（运行时注册的类型存在 settings.extensions[<id>]）。
   content.append(createField(t("输出位置"), buildOutputLocation(surface, st, active)));
 
   const count = content.querySelectorAll(":scope > .swrow, :scope > .field").length;
   if (!count && !typeHelp) return null;
-  // 「续译锁住了补译开关」要让人看得见，这时默认展开。
+  const foldMeta = surface !== "pdf" && st.sourceLang !== "auto"
+    ? t("源语言：{0} · 共 {1} 项", sourceLabel(st), count)
+    : t("{0} 项 · 已按常用场景设好", count);
   const fold = createFold({
     title: t("高级"),
-    meta: t("{0} 项 · 已按常用场景设好", count),
+    meta: foldMeta,
     content,
-    open: st.advancedOpen || (resumeAuto && !active),
+    open: st.advancedOpen,
     onToggle: (open) => {
       st.advancedOpen = open;
       st.advancedTouched = true;
@@ -4226,76 +4269,7 @@ function resumeFileMap(st: SurfaceState): Map<string, ResumeFileInfo> {
   return map;
 }
 
-// --- 状态 C：文件表上方的续译横幅 ------------------------------------------
-
-function buildResumeBanner(surface: Surface, st: SurfaceState): HTMLElement | null {
-  const dir = activeResumeDir(st);
-  if (!dir) return null;
-  const info = resumeState(st)!;
-  const banner = el("div", "resume-banner");
-  const badge = el("div", "bi");
-  badge.append(icon("restart", { size: "sm" }));
-  const copy = el("div", "copy");
-  const title = el("b");
-  title.textContent = t("继续上次翻译");
-  const sub = el("div", "sub");
-  const code = el("code");
-  code.textContent = basename(dir);
-  const done = info.summary.page_done;
-  if (info.ledger) {
-    const when = info.summary.last_time_label ? tx(info.summary.last_time_label) : "";
-    sub.textContent = surface === "excel"
-      ? t("按 {0} 的翻译记录接着翻：已定稿的 {1} 格直接用，只翻剩下的；结果存入新的输出文件夹。", when, info.ledger.done)
-      : t("按 {0} 的翻译记录接着翻：已定稿的 {1} 段直接用，只翻剩下的；结果存入新的输出文件夹。", when, info.ledger.done);
-  } else if (surface === "pdf" && done !== null && done > 0) {
-    sub.append(document.createTextNode(t("以 ")), code, document.createTextNode(t(" 里已完成的 {0} 页为底稿，只生成剩下的页；结果存入新的输出文件夹。", done)));
-  } else {
-    sub.append(document.createTextNode(t("以 ")), code, document.createTextNode(t(" 里的译文为底稿，只补缺失的部分；结果存入新的输出文件夹。")));
-  }
-  if (info.summary.diverged > 0) {
-    sub.append(document.createTextNode(t("（{0} 个源文件已变化的文件将整份重译）", info.summary.diverged)));
-  }
-  copy.append(title, sub);
-  const acts = el("div", "acts");
-  const revert = el("button", "resume-link");
-  revert.type = "button";
-  revert.textContent = t("改为全部重译");
-  revert.addEventListener("click", () => chooseFresh(surface, st));
-  acts.append(revert);
-  banner.append(badge, copy, acts);
-  appearOnce(banner, `resume:${surface}`, banner.textContent ?? "");
-  return banner;
-}
-
-// --- 状态 D：「稍后再说」之后的提示条 --------------------------------------
-
-function buildResumeDismissBar(surface: Surface, st: SurfaceState): HTMLElement | null {
-  if (st.resumeDecision !== "fresh" || st.resumeNoticeDismissed) return null;
-  const info = resumeState(st);
-  if (!info || resumeHitCount(info) === 0) return null;
-  const bar = el("div", "resume-dismiss");
-  const mark = icon("help", { size: "sm" });
-  const label = el("span");
-  const withText = info.summary.full + info.summary.found;
-  label.textContent = t("检测到上次的翻译结果（{0}/{1} 个文件已有译文）。本次将全部重新翻译。", withText, info.files.length);
-  const acts = el("div", "acts");
-  const again = el("button", "resume-link");
-  again.type = "button";
-  again.textContent = t("重新选择");
-  // 重新弹的是缓存下来的这一份检测结果，不重扫——用户只是想改主意，没换过路径。
-  again.addEventListener("click", () => void showResumeModal(surface, st));
-  const close = el("button", "resume-link mute");
-  close.type = "button";
-  close.textContent = "×";
-  close.setAttribute("aria-label", t("不再提示"));
-  close.addEventListener("click", () => {
-    st.resumeNoticeDismissed = true;
-    rerender(surface);
-  });
-  acts.append(again, close);
-  bar.append(mark, label, acts);
-  return bar;
-}
+// 续译内联提示条已统一迁移至 workspace-resume-modal.ts（buildResumeInlineBar）。
 
 // ---------------------------------------------------------------------------
 // 扫描
@@ -4339,7 +4313,7 @@ export function scanPayload(surface: Surface, st: SurfaceState, path: string): J
 }
 
 /** preferredResumeDir：用户在弹窗里换了历史输出目录，带着它重扫一遍拿新的逐文件比对结果。 */
-export async function runScan(surface: Surface, preferredResumeDir?: string, background = false, keepUnchecked?: Set<string>): Promise<void> {
+export async function runScan(surface: Surface, preferredResumeDir?: string, _background = false, keepUnchecked?: Set<string>): Promise<void> {
   const st = stateOf(surface);
   const path = normalizeUserPath(st.sourcePath);
   if (!path) return;
@@ -4382,6 +4356,15 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, bac
     if (detected && detected.selected_dir && resumeHitCount(detected) > 0) {
       st.resumeInfo = detected;
       st.resumeDetectedLang = detected.target_lang || st.targetLang;
+      // 非阻断内联续译：可续译时默认直接走断点续译，不再弹阻断弹窗。
+      if (canAutoResume(surface, detected)) {
+        st.resumeDecision = "resume";
+        st.resumeNoticeDismissed = false;
+        forceUntranslatedToggle(surface, st);
+      } else {
+        st.resumeDecision = "fresh";
+        st.resumeNoticeDismissed = false;
+      }
     }
     // 「记住上次目录」失败不能牵连扫描结果：清单已经拿到了，没道理因为写设置出错就清空它。
     try {
@@ -4405,11 +4388,6 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, bac
     // 读取期间人已经切到这一页的，照常弹；在这一页点了读取、读完前已经走开的，不追到别的页面去弹。
     const here = st.renderer !== null;
     if (here) scanToasts.set(surface, showToast({ message: toastMessage }));
-    // 弹窗不阻塞扫描结果展示：清单已经写进状态了，finally 里的 rerender 会把它铺在弹窗背后。
-    if (st.resumeInfo) {
-      if (here || !background) void showResumeModal(surface, st);
-      else st.resumePromptPending = true;
-    }
     if (surface === "cad") autoCountCadAfterScan(st, token);
     else inspectPendingAfterScan(surface, st);
   } catch (error) {
@@ -4625,9 +4603,12 @@ export async function submitAfterResumeCheck(surface: Surface, st: SurfaceState)
     if (detected && detected.summary.partial > 0) {
       st.resumeInfo = detected;
       st.resumeDetectedLang = detected.target_lang || st.targetLang;
-      // 选完之后 resumeDecision 已定，再进这里会直接预检提交；前面的检查（含转换方式）
-      // 都已经过了，不再重走 startTask，免得转换方式弹窗再问一遍。
-      if (showResumeModal(surface, st, () => void submitAfterResumeCheck(surface, st))) return;
+      // 直接默认走断点续译，不弹阻断弹窗；用户如需重翻可在文件表顶部内联条一键切换。
+      if (canAutoResume(surface, detected)) {
+        st.resumeDecision = "resume";
+        st.resumeNoticeDismissed = false;
+        forceUntranslatedToggle(surface, st);
+      }
     }
   }
   await preflightAndSubmit(surface, st);
@@ -4754,13 +4735,12 @@ export async function preflightAndSubmit(
   try {
     const c = await getClient();
     const preflight = await c.preflightTask(payload);
+    // 多任务共用同一条连接时直接放行由后端调度器分配速率，不再弹出阻断确认框。
+    const token = preflight.requires_confirmation ? (preflight.confirmation_token ?? "") : "";
+    await sendTaskStart(surface, st, payload, token);
     if (preflight.requires_confirmation) {
-      // 风险确认弹窗是一个决策点：这里必须放开，否则用户在弹窗上点「仍要并行启动」
-      // 会被自己的这把锁挡住。弹窗那条路径由 submitTaskStart 自己守。
-      showTaskRiskModal(surface, st, payload, preflight.confirmation_token ?? "");
-      return;
+      showToast({ message: t("与运行中任务共用连接，将自动分配请求速率。") });
     }
-    await sendTaskStart(surface, st, payload);
   } catch (error) {
     noteStartFailure(surface, error);
     showStartBlockedModal(surface, st, payload, error);
@@ -4795,41 +4775,6 @@ function noteStartFailure(surface: Surface, error: unknown): void {
   const reason = apiErrorReason(error);
   if (MODEL_MISSING_ROLE[reason] || START_BLOCK_REASONS.has(reason)) submitFailures.delete(surface);
   else submitFailures.add(surface);
-}
-
-/** 简化版并行风险确认：main.ts 原版还会展示共享连接明细表、活动任务列表、候选任务快照——
- *  这里按品牌要求的措辞保留决策要点，略去表格化明细，见文件尾「已确认简化」说明。 */
-function showTaskRiskModal(surface: Surface, st: SurfaceState, payload: JsonObject, token: string): void {
-  openModal({
-    tone: "warn",
-    icon: "warn",
-    title: t("与正在运行的任务共用同一条连接"),
-    // 原文写的是「按新任务自己的默认吞吐启动」「一次性令牌原子复检」「降低共享组的
-    // 运行时容量」——这些是实现细节，读的人只需要知道三件事：共用什么、可能出什么事、
-    // 自己的设置会不会被改。
-    body: [
-      t("此任务将与正在运行的任务共用同一条 API 连接。两个任务轮流使用这条连接，同时发出的请求总数不超过两者中较高的那项设置。"),
-      t("因此两个任务都会比单独运行时慢；如该连接按用量计费，两个任务将同时产生费用。如遇服务限速，程序将自动降低发送速度，设置中的速度不会被修改。"),
-      t("如不急于处理，建议待前一个任务完成后再开始。"),
-    ],
-    actions: [
-      { label: t("取消") },
-      { label: t("仍要并行启动"), variant: "primary", onClick: () => void submitTaskStart(surface, st, payload, token) },
-    ],
-  });
-}
-
-/** 弹窗按钮走这条：自己守一次，避免连点弹窗上的确认键。 */
-async function submitTaskStart(surface: Surface, st: SurfaceState, payload: JsonObject, confirmationToken = ""): Promise<void> {
-  if (submittingSurfaces.has(surface)) return;
-  submittingSurfaces.add(surface);
-  rerender(surface);
-  try {
-    await sendTaskStart(surface, st, payload, confirmationToken);
-  } finally {
-    submittingSurfaces.delete(surface);
-    rerender(surface);
-  }
 }
 
 async function sendTaskStart(surface: Surface, st: SurfaceState, payload: JsonObject, confirmationToken = ""): Promise<void> {
@@ -5458,6 +5403,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
     ? terminalStateWord("done")
     : terminalStateWord(task.state);
   const reason = tx(redactedText(result.message, ""));
+  const reviewCount = review + pageProblems + (review === 0 ? openIssues : 0);
   if (task.state === "stopped") {
     // 停止是用户自己的操作，不是失败：不报红、不弹错误 toast、按钮也不叫「查看失败原因」。
     // 后端的停止说明（如 CAD 的「已完成文件和断点均已保留」）只在这里出现一次。
@@ -5476,6 +5422,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
       tone,
       statusLabel: savedToDesktop ? [stateWord, t("已改存到桌面")].join(" · ") : stateWord,
       hasOutput: generated > 0,
+      reviewCount,
     };
   } else if (tone === "fail") {
     const detail = reason || (generated > 0
@@ -5490,6 +5437,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
       tone,
       statusLabel: generated > 0 ? t("{0} · 部分生成", stateWord) : stateWord,
       hasOutput: generated > 0,
+      reviewCount: 0,
     };
   } else {
     // 后缀要指着「让这条横幅变黄的那件事」说，按报黄的顺序排：未生成 → 需复核 → 提示
@@ -5516,6 +5464,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
       // 停止或失败时一个文件都没写出，后端会把空的输出文件夹删掉、output_dir 置空；
       // 这时再给「打开输出目录」，点进去要么是空文件夹，要么是源文件夹。
       hasOutput: generated > 0 || text(result.output_dir) !== "",
+      reviewCount,
     };
   }
   st.showBanner = true;
@@ -5965,13 +5914,14 @@ function saveCadLock(kind: CadLockKind, names: string[]): void {
   persistCadOutput(key, value, kind === "blocks" ? t("锁定的图块") : t("锁定的图层"), () => rescanAfterScanInputChange("cad"));
 }
 
-function buildCadWritebackFields(st: SurfaceState, active: boolean): HTMLElement[] {
+function buildCadWritebackFields(active: boolean): HTMLElement[] {
   const nodes: HTMLElement[] = [];
   const sec = el("div", "rp-sec");
   sec.textContent = t("译文写回");
   nodes.push(sec);
 
-  // 显示方式已挪到右栏上方的「输出」（buildCadOutputField）。
+  // CAD 高级区收敛为核心方向盘：译文字体 + 输出图纸版本（字号自适应与图框外四边顺序由 V3 引擎自动接管，
+  // 底层仍沿用已保存值或默认最优值发往后端，不破坏 payload 契约）。
   const font = createSelectField({
     label: t("译文字体"),
     hint: t("图纸里的字体常常缺法文重音字母或中文。选「AutoCAD 自带字体」时，译文改用每台装了 AutoCAD 的电脑都有的字体写入（西文 simplex，中文 gbenor + gbcbig），在别人的电脑上也能正常显示；没翻译的文字不改。"),
@@ -5997,24 +5947,11 @@ function buildCadWritebackFields(st: SurfaceState, active: boolean): HTMLElement
     onChange: (value) => persistCadOutput("output_version", value, t("输出图纸版本")),
   });
   nodes.push(version.root);
-
-  // 开关和它的两档比例画成一组：开着时比例缩进挂在开关下面，关掉就只剩开关。
-  const fitToggle = TOGGLES.cad.find((toggle) => toggle.key === "cadFitLayout");
-  if (fitToggle) {
-    const fitOn = Boolean(st.toggles.get(fitToggle.key));
-    nodes.push(createSwitchRow({
-      label: fitToggle.label,
-      hint: fitToggle.hint,
-      checked: fitOn,
-      disabled: active,
-      onChange: (checked) => void handleToggleChange("cad", st, fitToggle, checked),
-    }));
-    if (fitOn) nodes.push(buildCadScaleFields(st, active));
-  }
   return nodes;
 }
 
-function buildCadScaleFields(st: SurfaceState, active: boolean): HTMLElement {
+/** 兼容导出：字号比例仍按目标语言分两套读写（cadFitKeys），V3 默认由引擎自动接管不再平铺在 CAD 高级区。 */
+export function buildCadScaleFields(st: SurfaceState, active: boolean): HTMLElement {
   const keys = cadFitKeys(st.targetLang);
   const { defaultScale, minScale } = cadFitScales(st.targetLang);
   const scaleLabel = (value: string) => `${Math.round(Number(value) * 100)}%`;
@@ -6028,7 +5965,6 @@ function buildCadScaleFields(st: SurfaceState, active: boolean): HTMLElement {
     onChange: (value) => {
       const scale = Number(value);
       persistCadOutput(keys.defaultKey, scale, t("初始字号比例"));
-      // 最小字号比例不能大于初始比例；后端也会这样收，界面先对齐，免得显示一个不生效的值。
       if (cadScale(keys.minKey, keys.minFallback) > scale) persistCadOutput(keys.minKey, scale, t("最小字号比例"));
     },
   });
@@ -6040,51 +5976,8 @@ function buildCadScaleFields(st: SurfaceState, active: boolean): HTMLElement {
     onChange: (value) => persistCadOutput(keys.minKey, Number(value), t("最小字号比例")),
   });
   row.append(first.root, last.root);
-  // 双语时只缩英文仍放不下：这一列中文也缩一点（顺序：只缩英文 → 中英一起缩 → 分栏说明才挪到图框外）。
-  const shrinkSource = createSwitchRow({
-    label: t("双语放不下时允许缩小原文"),
-    hint: t("原文和译文上下排的双语里，行距太密、译文缩到原文的 60% 仍放不下时，把这一列原文也缩小：按 90%、80%、70%、60% 逐档试，停在第一档放得下的；同一列用同一个比例，原文顶边不动，以冒号结尾的标题不缩。到 60% 仍放不下时照旧按最小字号写入并列入报告。分栏的设计说明在原文缩到 60% 仍放不下时，才挪到图框外。只在双语模式下起作用；再次翻译同一张图时原文恢复原字号。"),
-    checked: cadOutputValue("shrink_source") !== false,
-    disabled: active,
-    onChange: (checked) => persistCadOutput("shrink_source", checked, t("双语放不下时允许缩小原文")),
-  });
-  group.append(row, shrinkSource, ...buildCadOutsideOrderRows(active));
+  group.append(row);
   return group;
-}
-
-/** 图框外放置顺序：四个位次各一个下拉框，两两一行。选了别的位次已有的那一边，两个位次互换，四边始终各出现一次。 */
-function buildCadOutsideOrderRows(active: boolean): HTMLElement[] {
-  const names: Record<CadOutsideSide, string> = {
-    below: t("图框下边"),
-    right: t("图框右边"),
-    left: t("图框左边"),
-    above: t("图框上边"),
-  };
-  const slots = [t("图框外先放"), t("其次"), t("再次"), t("最后")];
-  const order = cadOutsideOrder();
-  const fields = order.map((side, index) => createSelectField({
-    label: slots[index],
-    hint: index === 0
-      ? t("原文在上的双语里，分栏的设计说明的译文在原位缩到最小字号比例仍放不下时，整块挪到图框外新开的「设计说明英文译文」里，每段前标对应的中文。按这里的顺序挨个试图框四边，哪一边整块地方没有别的字、线和图形就放哪边；四边都没有空地时不写进图纸，列入报告。只打印图框内时这块打不出来。")
-      : undefined,
-    options: CAD_OUTSIDE_SIDES.map((value) => ({ value, label: names[value] })),
-    value: side,
-    disabled: active,
-    onChange: (value) => {
-      const next = [...order];
-      const from = next.indexOf(value as CadOutsideSide);
-      if (from < 0 || from === index) return;
-      [next[index], next[from]] = [next[from], next[index]];
-      persistCadOutput("outside_order", next.join(","), t("图框外放置顺序"));
-    },
-  }));
-  const rows: HTMLElement[] = [];
-  for (let index = 0; index < fields.length; index += 2) {
-    const row = el("div", "rp-pair");
-    row.append(...fields.slice(index, index + 2).map((field) => field.root));
-    rows.push(row);
-  }
-  return rows;
 }
 
 // PDF 原位替换的译文字体和两档字号比例：规则与 CAD「译文写回」相同（放不下先压窄、再按 0.1 一档缩小，

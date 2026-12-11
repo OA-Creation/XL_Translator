@@ -1,0 +1,102 @@
+{
+  "+ 添加自定义语言…": {
+    "en": "+ Add custom language…",
+    "fr": "+ Ajouter une langue personnalisée…"
+  },
+  "{0} · 目标语言": {
+    "en": "{0} · Target language",
+    "fr": "{0} · Langue cible"
+  },
+  "{0}已启用断点续译并自动开启；如需重新完整翻译，请点击文件列表上方提示条中的「重新完整翻译」。": {
+    "en": "{0}Automatically enabled for checkpoint resume; to translate everything from scratch, click “Retranslate all” in the bar above the file list.",
+    "fr": "{0}Activé automatiquement pour la reprise ; pour tout retraduire depuis le début, cliquez sur « Tout retraduire » dans la barre au-dessus de la liste."
+  },
+  "与运行中任务共用连接，将自动分配请求速率。": {
+    "en": "Sharing the API connection with the running task; request rate is managed automatically.",
+    "fr": "Connexion partagée avec la tâche en cours ; la cadence des requêtes est régulée automatiquement."
+  },
+  "共 {0} 页正文与表格，已就绪。": {
+    "en": "{0} text and table {0|page|pages}, ready to translate.",
+    "fr": "{0} {0|page|pages} de texte et tableaux, {0|prête|prêtes}."
+  },
+  "共 {0} 页（含 {1} 页图纸、{2} 页扫描页），已按页自动匹配最佳方式。": {
+    "en": "{0} {0|page|pages} ({1} {1|drawing|drawings}, {2} scanned), auto-matched per page.",
+    "fr": "{0} {0|page|pages} ({1} {1|plan|plans}, {2} {2|page scannée|pages scannées}), mode adapté par page."
+  },
+  "共 {0} 页（含 {1} 页图纸），已按页自动匹配最佳方式。": {
+    "en": "{0} {0|page|pages} ({1} {1|drawing|drawings}), auto-matched per page.",
+    "fr": "{0} {0|page|pages} ({1} {1|plan|plans}), mode adapté par page."
+  },
+  "共 {0} 页（含 {1} 页扫描页），已按页自动匹配最佳方式。": {
+    "en": "{0} {0|page|pages} ({1} scanned), auto-matched per page.",
+    "fr": "{0} {0|page|pages} ({1} {1|page scannée|pages scannées}), mode adapté par page."
+  },
+  "共 {0} 页（含 {1} 页扫描页）；未配置图像模型，扫描页将原样保留。": {
+    "en": "{0} {0|page|pages} ({1} scanned); no image model configured, so scanned pages will be kept as-is.",
+    "fr": "{0} {0|page|pages} ({1} {1|page scannée|pages scannées}) ; aucun modèle image configuré, les pages scannées seront conservées telles quelles."
+  },
+  "复核这 {0} 处": {
+    "en": "Review {0} {0|item|items}",
+    "fr": "Vérifier {0} {0|point|points}"
+  },
+  "尚未连接翻译模型，连接后即可按页自动翻译。": {
+    "en": "No translation model connected yet; connect one to auto-translate per page.",
+    "fr": "Aucun modèle de traduction connecté ; connectez-en un pour traduire automatiquement page par page."
+  },
+  "已切换为重新完整翻译，上次的结果将保留在原目录。": {
+    "en": "Switched to full retranslation; the previous output stays in its original folder.",
+    "fr": "Passage à une retraduction complète ; la sortie précédente reste dans son dossier d'origine."
+  },
+  "已自动启用断点续译": {
+    "en": "Checkpoint resume enabled",
+    "fr": "Reprise automatique activée"
+  },
+  "恢复断点续译": {
+    "en": "Resume from checkpoint",
+    "fr": "Reprendre là où c'était arrêté"
+  },
+  "新增自定义目标语言失败。": {
+    "en": "Could not add custom target language.",
+    "fr": "Impossible d'ajouter la langue cible personnalisée."
+  },
+  "检测到上次的翻译结果，但无可用页面记录，本次将重新完整翻译。": {
+    "en": "Previous output found without usable page records; this run will retranslate from scratch.",
+    "fr": "Sortie précédente détectée sans historique de pages exploitable ; ce lot sera entièrement retraduit."
+  },
+  "正在识别所选 PDF 的页面类型…": {
+    "en": "Detecting page types for the selected PDFs…",
+    "fr": "Analyse des types de pages des PDF sélectionnés…"
+  },
+  "此批文件上次已全部翻译完成，本次将重新完整翻译。": {
+    "en": "All files in this batch were already translated last time; this run will retranslate from scratch.",
+    "fr": "Tous les fichiers de ce lot étaient déjà traduits ; ce lancement effectuera une retraduction complète."
+  },
+  "源语言：{0} · 共 {1} 项": {
+    "en": "Source: {0} · {1} {1|option|options}",
+    "fr": "Source : {0} · {1} {1|réglage|réglages}"
+  },
+  "管理术语与规则 ↗": {
+    "en": "Terms & rules ↗",
+    "fr": "Termes et règles ↗"
+  },
+  "编辑 ↗": {
+    "en": "Edit ↗",
+    "fr": "Modifier ↗"
+  },
+  "自动区分正文、图纸与扫描页，按页匹配最佳排版方式。": {
+    "en": "Automatically separates text, drawings, and scans to pick the best layout per page.",
+    "fr": "Distingue automatiquement texte, plans et scans pour choisir la meilleure mise en page."
+  },
+  "自定义语言只能作为目标语言使用；创建后将自动选为当前目标语言。": {
+    "en": "Custom languages can only be used as target languages and will be selected right away after creation.",
+    "fr": "Les langues personnalisées servent uniquement de langues cibles et seront sélectionnées automatiquement après création."
+  },
+  "重新完整翻译": {
+    "en": "Retranslate all",
+    "fr": "Tout retraduire"
+  },
+  "首次翻译文字与图纸页需安装 PDF 组件。": {
+    "en": "Install the PDF component first to translate text and drawing pages.",
+    "fr": "Installez d'abord le composant PDF pour traduire les pages de texte et de plans."
+  }
+}
