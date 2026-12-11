@@ -3592,7 +3592,13 @@ function recipeParts(surface: Surface, st: SurfaceState): { lead: string; parts:
     parts.push(st.toggles.get("translationOnly") ? t("仅译文") : t("双语对照"));
   }
   if (surface === "cad") {
-    parts.push(cadChoice("display_mode", CAD_DISPLAY_MODES, "translation") === "translation" ? t("仅译文") : t("双语对照"));
+    const cadDisplayMode = cadChoice("display_mode", CAD_DISPLAY_MODES, "translation");
+    if (cadDisplayMode === "translation") {
+      parts.push(t("仅译文"));
+    } else {
+      parts.push(t("双语对照"));
+      parts.push(cadNotesLayoutRecipePart(normalizeCadNotesLayoutMode(cadOutputValue("notes_layout_mode"))));
+    }
   }
   if (surface !== "pdf") {
     // 「无」单独挂在后面看不出指的是什么，写成「无补充要求」。
@@ -3668,9 +3674,26 @@ function buildCadOutputField(active: boolean): HTMLElement {
     motionKey: "cad-output-order",
     onChange: (value) => persistCadOutput("display_mode", value, t("输出")),
   });
+  const notesLayout = normalizeCadNotesLayoutMode(cadOutputValue("notes_layout_mode"));
+  const notesNote = el("div", "route-note");
+  notesNote.textContent = cadNotesLayoutNote(notesLayout);
+  const notesSeg = createSegmented({
+    options: cadNotesLayoutOptions(),
+    value: notesLayout,
+    disabled: active,
+    ariaLabel: t("设计说明排版"),
+    motionKey: "cad-notes-layout",
+    onChange: (value) => {
+      const next = normalizeCadNotesLayoutMode(value);
+      notesNote.textContent = cadNotesLayoutNote(next);
+      if (next !== notesLayout) persistCadOutput("notes_layout_mode", next, t("设计说明排版"));
+    },
+  });
+  const notesField = createField(t("设计说明排版"), notesSeg);
+  notesField.append(notesNote);
   // 只在双语时出现，缩进挂在「输出」下面，读起来是它的下级。
   const sub = el("div", "cad-order");
-  sub.append(order);
+  sub.append(order, notesField);
   field.append(sub);
   return field;
 }
@@ -4462,6 +4485,7 @@ function buildPayload(surface: Surface, st: SurfaceState): JsonObject {
     payload.cad_fit_default_scale = fit.defaultScale;
     payload.cad_fit_min_scale = fit.minScale;
     payload.cad_display_mode = cadChoice("display_mode", CAD_DISPLAY_MODES, "translation");
+    payload.cad_notes_layout_mode = normalizeCadNotesLayoutMode(cadOutputValue("notes_layout_mode"));
     payload.cad_translation_font = cadChoice("translation_font", CAD_FONT_CHOICES, "compatible");
     payload.cad_output_version = cadChoice("output_version", CAD_OUTPUT_VERSIONS, "source");
     payload.cad_outside_order = cadOutsideOrder().join(",");
@@ -5707,6 +5731,8 @@ async function openTaskLocalFile(path: string | undefined, reveal: boolean): Pro
 // ---------------------------------------------------------------------------
 
 const CAD_DISPLAY_MODES = ["translation", "source_first", "translation_first"] as const;
+export const CAD_NOTES_LAYOUT_MODES = ["auto", "dual_column", "interleaved", "sidecar"] as const;
+export type CadNotesLayoutMode = (typeof CAD_NOTES_LAYOUT_MODES)[number];
 const CAD_FONT_CHOICES = ["compatible", "original"] as const;
 const CAD_OUTPUT_VERSIONS = ["source", "2018", "2013", "2010", "2007", "2004", "2000"] as const;
 const CAD_DEFAULT_SCALES = ["1", "0.9", "0.8", "0.7", "0.6", "0.5"];
@@ -5783,6 +5809,53 @@ function cadFitScales(targetLang: string): { defaultScale: number; minScale: num
 function cadChoice<T extends string>(key: string, choices: readonly T[], fallback: T): T {
   const value = cadOutputValue(key);
   return typeof value === "string" && (choices as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+export function normalizeCadNotesLayoutMode(value: unknown): CadNotesLayoutMode {
+  if (typeof value === "string") {
+    const cleaned = value.trim().toLowerCase();
+    if ((CAD_NOTES_LAYOUT_MODES as readonly string[]).includes(cleaned)) {
+      return cleaned as CadNotesLayoutMode;
+    }
+  }
+  return "auto";
+}
+
+export function cadNotesLayoutOptions(): { value: CadNotesLayoutMode; label: string }[] {
+  return [
+    { value: "auto", label: t("自动择优") },
+    { value: "dual_column", label: t("左右双栏") },
+    { value: "interleaved", label: t("上下穿插") },
+    { value: "sidecar", label: t("图框外副栏") },
+  ];
+}
+
+export function cadNotesLayoutNote(mode: CadNotesLayoutMode): string {
+  switch (mode) {
+    case "dual_column":
+      return t("原文与译文左右并排、逐条等高对齐。局部横向空间不足时，自动移至图框外侧，仍保持左右双栏等大样式。");
+    case "interleaved":
+      return t("按条款逐条上下等大穿插，触底或超 45 行自动均衡换列；图内空间不足时移至图框外侧，仍保持上下穿插样式。");
+    case "sidecar":
+      return t("原图框内说明原位不动，仅加轻量编号标记，统一在图框外侧生成 1:1 等大双语副栏（打印时请注意扩大打印窗口）。");
+    case "auto":
+    default:
+      return t("每块说明先试排再打分择优：优先图内 1:1 左右双栏或上下穿插，图内放不下自动移至图框外，不压图、不缩字。");
+  }
+}
+
+export function cadNotesLayoutRecipePart(mode: CadNotesLayoutMode): string {
+  switch (mode) {
+    case "dual_column":
+      return t("说明左右双栏");
+    case "interleaved":
+      return t("说明上下穿插");
+    case "sidecar":
+      return t("说明图框外副栏");
+    case "auto":
+    default:
+      return t("设计说明自动择优");
+  }
 }
 
 /** 存的图框外放置顺序补齐成四边（同后端 outside_order）：认不出的丢掉，重复的只留第一次，没写到的按默认顺序补在后面。 */

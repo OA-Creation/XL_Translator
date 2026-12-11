@@ -1,0 +1,54 @@
+{
+  "设计说明排版": {
+    "en": "Notes layout",
+    "fr": "Mise en page des notes"
+  },
+  "自动择优": {
+    "en": "Auto",
+    "fr": "Auto"
+  },
+  "左右双栏": {
+    "en": "Dual col",
+    "fr": "2 col."
+  },
+  "上下穿插": {
+    "en": "Stacked",
+    "fr": "Empilé"
+  },
+  "图框外副栏": {
+    "en": "Side panel",
+    "fr": "Hors cadre"
+  },
+  "每块说明先试排再打分择优：优先图内 1:1 左右双栏或上下穿插，图内放不下自动移至图框外，不压图、不缩字。": {
+    "en": "Tests each notes block and picks the best fit: equal-size dual columns or stacked inside the frame first, moving outside if space is too tight, without overlapping or shrinking.",
+    "fr": "Teste chaque bloc de notes et choisit le meilleur rendu\u00a0: double colonne ou empilé à taille égale dans le cadre en priorité, puis hors cadre si l'espace manque, sans chevauchement ni réduction."
+  },
+  "原文与译文左右并排、逐条等高对齐。局部横向空间不足时，自动移至图框外侧，仍保持左右双栏等大样式。": {
+    "en": "Places source and translation side by side at equal height. If a block lacks horizontal space, it moves outside the frame while keeping the dual-column layout.",
+    "fr": "Place le texte source et la traduction côte à côte à hauteur égale. Si la largeur manque localement, le bloc passe hors cadre en conservant la double colonne."
+  },
+  "按条款逐条上下等大穿插，触底或超 45 行自动均衡换列；图内空间不足时移至图框外侧，仍保持上下穿插样式。": {
+    "en": "Interleaves source and translation clause by clause at equal height, wrapping into balanced columns when tall or over 45 lines; moves outside in the same stacked style if space is tight.",
+    "fr": "Intercale chaque clause à hauteur égale, avec passage équilibré en plusieurs colonnes au-delà de 45 lignes\u00a0; passe hors cadre dans le même style si l'espace manque."
+  },
+  "原图框内说明原位不动，仅加轻量编号标记，统一在图框外侧生成 1:1 等大双语副栏（打印时请注意扩大打印窗口）。": {
+    "en": "Leaves all in-frame notes untouched with light reference tags, placing an equal-size bilingual panel outside the frame (expand the print window when plotting).",
+    "fr": "Laisse les notes intactes dans le cadre avec de légers repères et crée un panneau bilingue à taille égale hors cadre (pensez à élargir la zone d'impression)."
+  },
+  "设计说明自动择优": {
+    "en": "Auto notes",
+    "fr": "Notes auto"
+  },
+  "说明左右双栏": {
+    "en": "Dual-column notes",
+    "fr": "Notes 2 col."
+  },
+  "说明上下穿插": {
+    "en": "Stacked notes",
+    "fr": "Notes empilées"
+  },
+  "说明图框外副栏": {
+    "en": "Side-panel notes",
+    "fr": "Notes hors cadre"
+  }
+}
