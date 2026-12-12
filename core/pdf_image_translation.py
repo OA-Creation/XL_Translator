@@ -149,6 +149,7 @@ from core.pdf_routes import (
     kept_by_setting_reason,
     needs_ocr,  # noqa: F401
     page_route,
+    scan_overlay_page,
 )
 from core.pdf_models import (  # noqa: F401
     SCREENSHOT_INPLACE_NOTE,
@@ -4563,7 +4564,16 @@ class PdfImageTranslationRunner(
                 return ROUTE_INPLACE, reason
             if inplace_failed:
                 reason = f"{reason}；原位替换也没成功"
-        fallback = fallback_route(oversized=oversized_a3, image_available=not self._image_model_missing)
+        fallback = fallback_route(oversized=oversized_a3, image_available=not self._image_model_missing,
+                                  scan_overlay=scan_overlay_page(kind_info))
+        if fallback == ROUTE_INPLACE:
+            # 扫描页没有图像模型：识别后原位覆盖（开关 pdf_scan_overlay_fallback，core/pdf_inplace_pages.py）
+            overlay_missing = (self._route_unusable_reason(ROUTE_INPLACE, source_path, page_index + 1)
+                               or self._scan_overlay_missing_reason())
+            if not overlay_missing:
+                return ROUTE_INPLACE, reason
+            reason = f"{reason}；识别文字后原位覆盖也用不了（{overlay_missing}）"
+            fallback = ROUTE_SKIP
         if (fallback != ROUTE_IMAGE and route != ROUTE_IMAGE and self._image_model_missing
                 and fallback_route(oversized=oversized_a3, image_available=True) == ROUTE_IMAGE):
             # 本该改用整页图像翻译、图像模型却用不了：两个原因都写上，不然用户只看到
@@ -4585,6 +4595,15 @@ class PdfImageTranslationRunner(
             entry = self._word_pages.get((source_path, page_number))
             if entry is None or entry.get("status") != "done":
                 return (entry or {}).get("message") or "转成 Word 不可用"
+        return ""
+
+    def _scan_overlay_missing_reason(self) -> str:
+        """扫描页识别后原位覆盖还缺什么（原位替换本身能用之外）：文本翻译和文字识别组件。"""
+        hooks = self._inplace_hooks
+        if hooks is None or hooks.translate is None:
+            return "没有文本翻译模型"
+        if getattr(hooks, "ocr_reader", None) is None and not getattr(hooks, "tesseract", None):
+            return "未安装「文字识别组件」"
         return ""
 
     def _pdf_component_ready(self) -> bool:

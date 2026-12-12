@@ -526,6 +526,10 @@ PAINT_STRONG = 90          # ... and as the letters' own colour (not a pale rim)
 PAINT_GROW = 2             # ink widened by this many pixels
 PAINT_BELOW = 0.45         # the cleaning area reaches this many line heights below the line
 RUN_SAME = 12              # channel-sum difference within one straight run
+# 扫描页的行（行上标着 scan_line，core/pdf_vector/runner.py 的 scan_page）：纸面有噪点，一条直线上的颜色前后差得多，
+# 按 RUN_SAME 认不出字下面的横线、表格线，会被当成字涂掉；清理范围也不往下多伸（扫描件上没有拼写检查的波浪线，
+# 往下伸只会擦掉紧贴着的下划线、表格线）。字色取字的笔画中心：扫描时边缘模糊，最常见的颜色比原来的字浅一截。
+RUN_SAME_SCAN = 45
 
 
 def _pixels(image: Image.Image) -> list:
@@ -567,16 +571,78 @@ def line_backdrop(rgb: Image.Image, box) -> tuple[tuple[int, int, int], bool] | 
     return tuple(sorted(p[i] for p in px)[len(px) // 2] for i in range(3)), False
 
 
-def _long_runs(px: list, w: int, h: int, across: int, along: int) -> list[bool]:
-    """Pixels on a straight run of one colour at least ``along`` long in a row or ``across``
-    long in a column."""
+# 扫描页（core/pdf_vector/runner.py 的 scan_page）上压在照片、印章、手写上的行不盖底色，保留原文列入复核：盖了
+# 会把印章、照片涂掉一块。看的是要涂的那块（redaction_rect：行框沿行外扩 0.12、横向外扩 0.28 个行高）：取底色
+# （行框里最多的颜色）和字色，每个像素看它离「底色到字色」这条线多远（字边缘的过渡色都在线上）。
+# * 离得远的是第三种颜色（红章、蓝色手写、彩色照片），占到 BUSY_FOREIGN_SHARE，或者长行上只压了一角、但块头够
+#   BUSY_FOREIGN_SPOT 个「行高见方」，就算不干净。色带、色框的边进了要涂的范围也算：扫描件上的边是斜的、有噪点，
+#   涂的时候留不住（mend_line 认不出它是一条直线），会涂出一块缺口；
+# * 落在线中段的过渡色（灰度照片、浓淡不一的手写）占到 BUSY_MID_SHARE 也算：印刷字只有字边一圈是过渡色；
+# * 行框里底色占不到 PAINT_MIN_SHARE 的（line_backdrop 不平的）当然也算。
+# 实测（自造扫描页：黄灰纸面、噪点、轻微模糊和倾斜、JPEG；另一页是仓库公开样张转成的扫描页）：纸面上、浅色框里
+# 的正文行第三种颜色 0%、过渡色 8–16%；紧贴色带边的标题约 10%；压着红章的行 6% 以上，印章只压住长行一角时
+# 约 0.24 个行高见方；照片上的说明 20%，蓝笔划过的行 35%。
+BUSY_FOREIGN_DIST = 45.0    # RGB distance from the ground-to-ink line counted as a third colour
+BUSY_FOREIGN_SHARE = 0.03
+BUSY_MID_SHARE = 0.3
+BUSY_FOREIGN_SPOT = 0.15    # ... or this many line-height squares of it on a long line
+BUSY_SAMPLE = 40000         # pixels looked at per line at most (sampled evenly beyond that)
+
+
+def busy_ground(rgb: Image.Image, box, rot: int = 0) -> bool:
+    """A scan line (display px, ``rot`` its display rotation) not set on clean paper: see BUSY_FOREIGN_DIST."""
+    foreign, mid = busy_shares(rgb, box, rot)
+    return foreign >= BUSY_FOREIGN_SHARE or mid >= BUSY_MID_SHARE
+
+
+def busy_shares(rgb: Image.Image, box, rot: int = 0) -> tuple[float, float]:
+    """(third-colour share, mid-tone share) of the area painted for a scan line; (1, 1) off plain ground."""
+    found = line_backdrop(rgb, box)
+    if found is None:
+        return 0.0, 0.0
+    ground, plain = found
+    if not plain:
+        return 1.0, 1.0
+    x0, y0, x1, y1 = map(float, box)
+    thick = (y1 - y0) if rot % 180 == 0 else (x1 - x0)
+    pa, pc = max(2.0, thick * 0.12), max(2.0, thick * 0.28)     # 与 redaction_rect 的 OCR 行一样
+    pad = (pa, pc) if rot % 180 == 0 else (pc, pa)
+    area = clamp_box((x0 - pad[0], y0 - pad[1], x1 + pad[0], y1 + pad[1]), rgb)
+    if area[2] <= area[0] or area[3] <= area[1]:
+        return 0.0, 0.0
+    crop = rgb.crop(area)
+    k = 1.0
+    if crop.width * crop.height > BUSY_SAMPLE:
+        k = (BUSY_SAMPLE / (crop.width * crop.height)) ** 0.5
+        crop = crop.resize((max(1, round(crop.width * k)), max(1, round(crop.height * k))), Image.Resampling.NEAREST)
+    ink = tuple(255.0 * v for v in text_colour(rgb, [box], ground, scan=True))
+    d = [ink[i] - ground[i] for i in range(3)]
+    span = sum(v * v for v in d) or 1.0
+    px = _pixels(crop)
+    tone = []           # 0 底色或字色（及字边过渡色），1 过渡色中段，2 第三种颜色
+    for p in px:
+        v = (p[0] - ground[0], p[1] - ground[1], p[2] - ground[2])
+        # 比取到的字色更深的笔画中心也在这条线上（往外延长），不算第三种颜色
+        t = max(0.0, (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / span)
+        off = ((v[0] - t * d[0]) ** 2 + (v[1] - t * d[1]) ** 2 + (v[2] - t * d[2]) ** 2) ** 0.5
+        tone.append(2 if off > BUSY_FOREIGN_DIST else (1 if 0.25 < t < 0.75 else 0))
+    foreign, mid = tone.count(2), tone.count(1)
+    # 长行上压着一小块印章：按整行算占比很小，按块头算（行高见方的 BUSY_FOREIGN_SPOT）也算不干净
+    if foreign >= BUSY_FOREIGN_SPOT * (thick * k) ** 2:
+        return 1.0, mid / len(px)
+    return foreign / len(px), mid / len(px)
+
+
+def _long_runs(px: list, w: int, h: int, across: int, along: int, same: int = RUN_SAME) -> list[bool]:
+    """Pixels on a straight run of one colour (within ``same``) at least ``along`` long in a row or
+    ``across`` long in a column."""
     keep = [False] * (w * h)
 
     def mark(indices: list[int], need: int) -> None:
         start = 0
         n = len(indices)
         for i in range(1, n + 1):
-            if i == n or _diff(px[indices[i]], px[indices[start]]) > RUN_SAME:
+            if i == n or _diff(px[indices[i]], px[indices[start]]) > same:
                 if i - start >= need:
                     for k in indices[start:i]:
                         keep[k] = True
@@ -589,21 +655,22 @@ def _long_runs(px: list, w: int, h: int, across: int, along: int) -> list[bool]:
     return keep
 
 
-def split_ink(crop: Image.Image, ground, thick: float) -> tuple[list[bool], list[bool]]:
+def split_ink(crop: Image.Image, ground, thick: float, same: int = RUN_SAME) -> tuple[list[bool], list[bool]]:
     """(ink, kept) for the pixels of ``crop``: ink differs from ``ground``; kept lies on a
     long straight run of another colour (the white beyond a band, the band's edge)."""
     w, h = crop.size
     px = _pixels(crop)
-    runs = _long_runs(px, w, h, across=max(4, round(1.2 * thick)), along=max(6, round(1.6 * thick)))
+    runs = _long_runs(px, w, h, across=max(4, round(1.2 * thick)), along=max(6, round(1.6 * thick)), same=same)
     kept = [runs[i] and _diff(p, ground) > PAINT_INK for i, p in enumerate(px)]
     ink = [not kept[i] and _diff(p, ground) > PAINT_INK for i, p in enumerate(px)]
     return ink, kept
 
 
-def text_colour(rgb: Image.Image, boxes, ground) -> tuple[float, float, float]:
+def text_colour(rgb: Image.Image, boxes, ground, scan: bool = False) -> tuple[float, float, float]:
     """The letters' colour over the line ``boxes`` (display px) on ``ground``: the commonest
     colour well apart from the ground, leaving out long runs (the white beyond a band that
-    a box reaches into).  Lower than 3:1 contrast against the ground: black or white."""
+    a box reaches into).  Lower than 3:1 contrast against the ground: black or white.  ``scan``: the
+    letters' cores (the quarter of the ink furthest from the ground; a scan blurs their edges)."""
     picked: list = []
     for box in boxes:
         b = clamp_box(box, rgb)
@@ -611,11 +678,14 @@ def text_colour(rgb: Image.Image, boxes, ground) -> tuple[float, float, float]:
             continue
         crop = rgb.crop(b)
         thick = b[3] - b[1]
-        ink, _kept = split_ink(crop, ground, thick)
+        ink, _kept = split_ink(crop, ground, thick, RUN_SAME_SCAN if scan else RUN_SAME)
         px = _pixels(crop)
         picked += [p for i, p in enumerate(px) if ink[i] and _diff(p, ground) > PAINT_STRONG]
     colour = (0.0, 0.0, 0.0)
-    if picked:
+    if picked and scan:
+        core = sorted(picked, key=lambda p: _diff(p, ground))[-max(1, len(picked) // 4):]
+        colour = tuple(sorted(q[i] for q in core)[len(core) // 2] / 255.0 for i in range(3))
+    elif picked:
         buckets: dict = {}
         for p in picked:
             buckets.setdefault((p[0] // 32, p[1] // 32, p[2] // 32), []).append(p)
@@ -645,18 +715,18 @@ def paint_area(row, box, page, dpi):
     disp = list(redaction_rect(dict(row, display_box=box), page, dpi)[0])
     rot = int(row.get("display_rotation", 0)) % 360
     x0, y0, x1, y1 = map(float, box)
-    if rot == 0:
+    if rot == 0 and not row.get("scan_line"):
         disp[3] = max(disp[3], y1 + PAINT_BELOW * (y1 - y0))
     return tuple(disp)
 
 
-def mend_line(rgb: Image.Image, area, ground, thick: float) -> Image.Image | None:
+def mend_line(rgb: Image.Image, area, ground, thick: float, same: int = RUN_SAME) -> Image.Image | None:
     """The ``area`` (display px) of ``rgb`` with its ink set to ``ground`` (split_ink);
     None when nothing there is ink."""
     from PIL import ImageChops, ImageFilter
 
     crop = rgb.crop(area)
-    ink, kept = split_ink(crop, ground, thick)
+    ink, kept = split_ink(crop, ground, thick, same)
     if not any(ink):
         return None
     mask = Image.new("L", crop.size)
@@ -701,7 +771,8 @@ def raster_patches(rgb: Image.Image, rows, page, dpi) -> list[tuple[object, byte
             disp = clamp_box(paint_area(r, lb, page, dpi), rgb)
             if disp[2] <= disp[0] or disp[3] <= disp[1]:
                 continue
-            mended = (mend_line if plain else smudge_line)(rgb, disp, ground, thick)
+            mended = (mend_line(rgb, disp, ground, thick, RUN_SAME_SCAN if r.get("scan_line") else RUN_SAME)
+                      if plain else smudge_line(rgb, disp, ground, thick))
             if mended is None:
                 continue
             buf = io.BytesIO()
@@ -1290,11 +1361,13 @@ def pick_fonts(rows, fonts: FontSet) -> dict[str, str]:
 
 def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path, font_path: Path | None = None,
         trial_preview: Path | None = None, *, fonts: FontSet | None = None, fit: FitSettings | None = None,
-        overflow_policy: str = "write_translation", paint_raster: bool = False) -> dict:
+        overflow_policy: str = "write_translation", paint_raster: bool = False, keep_busy: bool = False) -> dict:
     """Write the manifest's translations into ``output``.  ``fonts`` picks the font of
     each line (``font_path`` forces one font for all); ``fit`` is the shrink ladder
     (default: the Chinese one, full size first).  ``paint_raster``: the page is a picture
-    (a screenshot); the source lines are covered with their ground colour (apply_removal)."""
+    (a screenshot); the source lines are covered with their ground colour (apply_removal).  ``keep_busy``
+    (a scan page): picture lines on a busy ground (busy_ground) keep their source, reported as
+    ``busy_background``, instead of being smudged."""
     fonts = fonts or FontSet(forced=font_path)
     fit = (fit or DEFAULT_FIT_SETTINGS_ZH).normalized()
     data = read_json(manifest)
@@ -1319,12 +1392,19 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
     src_page = src_doc[0]
     src_rgb = render(src_page, dpi)
     src_gray = src_rgb.convert("L")
+    if keep_busy:
+        busy = {r["id"] for r in cand if r.get("origin") != "native"
+                and any(busy_ground(src_rgb, b, int(r.get("display_rotation", 0)))
+                        for b in (r.get("line_boxes") or [r["display_box"]]))}
+        skipped.update({rid: "busy_background" for rid in busy})
+        cand = [r for r in cand if r["id"] not in busy]
+        cand_ids = {r["id"] for r in cand}
     for r in cand:
         if paint_raster and r.get("origin") != "native":
             boxes = r.get("line_boxes") or [r["display_box"]]
             found = line_backdrop(src_rgb, boxes[0])
             if found is not None:
-                r["_color"] = r.get("color") or text_colour(src_rgb, boxes, found[0])
+                r["_color"] = r.get("color") or text_colour(src_rgb, boxes, found[0], scan=bool(r.get("scan_line")))
                 continue
         r["_color"] = r.get("color") or sample_color(src_rgb, r["display_box"])
 
@@ -1445,7 +1525,7 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
             formulas.close()
         keep_ids = {r["id"] for r in placed}
         return run_restricted(source, manifest, output, preview, report, keep_ids, skipped, data, fonts, fit,
-                              overflow_policy, paint_raster)
+                              overflow_policy, paint_raster, keep_busy)
 
     written: dict[str, tuple[object, set[str]]] = {}
     for r in placed:
@@ -1586,7 +1666,7 @@ def _unslot(r, line: str, keep_slots: bool = True) -> str:
 
 
 def run_restricted(source, manifest, output, preview, report, keep_ids, skipped, data, fonts, fit,
-                   overflow_policy="write_translation", paint_raster=False):
+                   overflow_policy="write_translation", paint_raster=False, keep_busy=False):
     rows = data["rows"]
     for r in rows:
         if r.get("decision") == "write" and r["id"] not in keep_ids:
@@ -1598,7 +1678,7 @@ def run_restricted(source, manifest, output, preview, report, keep_ids, skipped,
     tmp = Path(report).with_name(Path(report).stem + "_restricted_manifest.json")
     write_json(tmp, data)
     rep = run(source, tmp, output, preview, report, fonts=fonts, fit=fit, overflow_policy=overflow_policy,
-              paint_raster=paint_raster)
+              paint_raster=paint_raster, keep_busy=keep_busy)
     return rep
 
 
