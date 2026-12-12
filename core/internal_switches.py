@@ -203,6 +203,10 @@ CAD_CYRILLIC_FONT = "cad_cyrillic_font"
 # 现在按单行文字那套边界缩字宽/字高（顶、中对齐的一行缩后插入点下移，基线不动），设了宽度的按下方（上方）最近的
 # 文字和线缩，到最小比例仍放不下进报告。只改大小，不改译文；默认关，等批测。
 CAD_LOOSE_MTEXT_FIT = "cad_loose_mtext_fit"
+# CAD 仅译文：有明确边界的短标签（单行文字），译文要缩到默认比例以下才放得下的，写回前把可用宽度折成字符数，
+# 带原文、当前译文、上限请模型改短一次（core.fit_shorten，登记成 R6.9）。不超上限、数字代号不少、过了图纸的
+# 数字检查和关键信息核对才采用，报告里标「为放下而改短」并列需复核，不进记忆库。多一次模型请求；默认关，等批测。
+CAD_SHORTEN_TO_FIT = "cad_shorten_to_fit"
 
 # CAD 补漏翻（core.cad_translation.extract_cad_text_units，CAD_translator 调研 2026-12-12 第 4 节）。会改译文，
 # 先默认关，等批测（docs/VERIFICATION_BATCHES.md）。
@@ -259,6 +263,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_QUESTION_HEADING: True,
     CAD_CYRILLIC_FONT: True,
     CAD_LOOSE_MTEXT_FIT: False,
+    CAD_SHORTEN_TO_FIT: False,
     PDF_REFLOW_URL_GAPS: True,
     PDF_INPLACE_SPREAD_JOIN: True,
     PDF_INPLACE_COLUMN_EDGE: True,
