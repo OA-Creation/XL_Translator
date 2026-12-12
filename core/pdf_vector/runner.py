@@ -345,6 +345,7 @@ def translate_page_inplace(
         {"text": r["source_text"], "reason": reason_text(r["decision_reason"] if r["decision"] == "review"
                                                          else skipped.get(r["id"], "")),
          "box_px": r["display_box"], **({"kind": "untranslated"} if r["id"] in missing else {}),
+         **({"kind": "busy_background"} if skipped.get(r["id"]) == "busy_background" else {}),
          **({"detail": r["review_note"]} if r["decision"] == "review" and r.get("review_note") else {})}
         for r in rows
         if r["decision"] == "review" or (r["id"] in decided_write and r["id"] not in written_ids)

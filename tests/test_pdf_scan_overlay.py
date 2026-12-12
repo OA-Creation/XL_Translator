@@ -177,6 +177,33 @@ class ScanOverlayRouteTests(unittest.TestCase):
             self.assertEqual(self._decide(self._runner(image_missing="没有设置图像翻译模型"))[0], ROUTE_SKIP)
 
 
+    def test_overlaid_scan_page_is_not_judged_by_its_missing_text_layer(self):
+        # 扫描原页没有文字层：段落重排那套逐页检查会把译文里的数字都算「多出来的」，这种页不用它查
+        from core.pdf_models import PdfFileRecord, PdfPageRecord
+
+        runner = self._runner(image_missing="没有设置图像翻译模型")
+        record = PdfFileRecord(name="a.pdf", source_path="a.pdf", relative_path="a.pdf")
+        page = PdfPageRecord(page_number=1, source_image_path="")
+        with mock.patch.dict(os.environ, {env_name(PDF_SCAN_OVERLAY_FALLBACK): "1"}):
+            self.assertTrue(runner._scan_overlay_done(record, page))
+        with mock.patch.dict(os.environ, {env_name(PDF_SCAN_OVERLAY_FALLBACK): "0"}):
+            self.assertFalse(runner._scan_overlay_done(record, page))
+
+    def test_lines_left_uncovered_make_the_file_need_review(self):
+        from core.pdf_models import PdfFileRecord, PdfPageRecord
+        from core.pdf_task_report import _summary_issues, record_review_reasons
+
+        record = PdfFileRecord(name="a.pdf", source_path="a.pdf", relative_path="a.pdf")
+        page = PdfPageRecord(page_number=2, source_image_path="", inplace_requested=True, inplace_status="done",
+                             inplace_written=5, inplace_review=1,
+                             inplace_review_items=[{"text": STAMPED, "reason": "x", "kind": "busy_background"}])
+        record.pages = [page]
+        self.assertIn("第 2 页 1 处压在图片、印章、手写或色块边上，保留了原文", record_review_reasons(record))
+        issues = _summary_issues([record])
+        self.assertEqual([(i["location_label"], i["severity"]) for i in issues], [("第 2 页", "needs_review")])
+        self.assertIn("压在图片、印章、手写或色块边上", issues[0]["problem"])
+
+
 class ScanOverlayPageTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -226,7 +253,7 @@ class ScanOverlayPageTests(unittest.TestCase):
         self.assertEqual(len(reread_calls), 1)
         self.assertGreaterEqual(result.written, 2)  # 标题、正文段落
         self.assertEqual(result.busy_background, 3)
-        busy = {item["text"] for item in result.review_items if item["reason"].startswith("压在图片")}
+        busy = {item["text"] for item in result.review_items if item.get("kind") == "busy_background"}
         self.assertEqual(busy, {STAMPED, CAPTION, SCRIBBLED})
         with fitz.open(result.output_pdf) as doc:
             text = doc[0].get_text()

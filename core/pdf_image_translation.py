@@ -2610,10 +2610,11 @@ class PdfImageTranslationRunner(
                 f"[PDF] 页面以 {PDF_RENDER_DPI_DEFAULT} DPI 渲染为 PNG，图片按模型返回格式输出"
             )
             if self._image_model_missing:
-                self._log(
-                    "WARN",
-                    f"没有可用的图像翻译模型（{self._image_model_missing}）：需要图像翻译的页将保留原样。",
-                )
+                from core.internal_switches import PDF_SCAN_OVERLAY_FALLBACK, is_enabled
+
+                kept = ("扫描页改为识别文字后原位覆盖，其余需要图像翻译的页将保留原样"
+                        if is_enabled(PDF_SCAN_OVERLAY_FALLBACK) else "需要图像翻译的页将保留原样")
+                self._log("WARN", f"没有可用的图像翻译模型（{self._image_model_missing}）：{kept}。")
             elif self._settings.pdf.page_generation_concurrency is None:
                 self._log("INFO", f"同时处理 {concurrency} 页（按所选模型自动设定）")
             else:
