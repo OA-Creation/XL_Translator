@@ -46,6 +46,7 @@ from core.cad_columns import (
     place_column_translations,
     split_columns,
 )
+from core.cad_text_merge import MergeGroup, find_text_merges, write_text_merges
 from core.cad_layout import (
     FitSettings,
     fit_added_lines,
@@ -102,6 +103,7 @@ from core.internal_switches import (
     CAD_DIMENSION_TEXT,
     CAD_MLEADER_TEXT,
     CAD_OTHER_LAYOUTS,
+    CAD_TEXT_MERGE,
     GRID_CONTEXT,
     is_enabled,
 )
@@ -798,6 +800,9 @@ class CadTranslationStats:
     restyled: int = 0
     # 译文未采用记忆库「始终采用」词条设定译法（重译后仍不符）、标记需复核的条数。
     term_not_applied: int = 0
+    # 拆开写的文字合成整句翻的组数，和写回时删掉的多余实体数（开关 cad_text_merge）。
+    text_merged: int = 0
+    merged_removed: int = 0
 
 
 @dataclass
@@ -2453,6 +2458,30 @@ def lost_texts(written: Sequence[str], found: Sequence[str]) -> list[dict[str, A
     return lost
 
 
+# 合成整句的那个单位（代替几个成员送去翻）的编号前缀。
+_MERGED_PREFIX = "merge:"
+
+
+def _merged_candidates(
+    units: Sequence[CadTextUnit], candidates: Sequence[CadTextUnit], groups: Sequence[MergeGroup],
+) -> list[CadTextUnit]:
+    """待翻译里去掉被合并的几个成员，换成每组一个整句单位（挂在第一个成员上）。"""
+    by_id = {unit.unit_id: unit for unit in units}
+    members = {unit_id for group in groups for unit_id in group.unit_ids}
+    merged = [
+        replace(
+            by_id[group.unit_ids[0]],
+            unit_id=f"{_MERGED_PREFIX}{group.unit_ids[0]}",
+            original=group.text,
+            plain_text=group.text,
+            runs=(CadTextRun(0, len(group.text), group.text),),
+        )
+        for group in groups
+    ]
+    kept = [unit for unit in candidates if unit.unit_id not in members]
+    return sorted([*kept, *merged], key=lambda unit: unit.record_indices[0])
+
+
 def _skip_measurement(unit: CadTextUnit) -> bool:
     """带 <>（测量值）的尺寸标注替代文字不翻；开关 cad_dimension_text 开着时，有真实词的照翻（<> 冻结保护）。"""
     if unit.entity_type not in _DIMENSION_TYPES or "<>" not in unit.plain_text:
@@ -3094,6 +3123,17 @@ class CadTranslationPipeline:
                     )
             # 整条文字程序拿不准语种的那些（只在「已是目标语言的不翻译」打开时有意义）。
             candidates, uncertain_units = _select_candidates(units, options, stats)
+            # 拆成几行、一个字一个实体写的文字先合成整句（开关 cad_text_merge，只在仅译文时）：
+            # 合起来的那句代替几个成员送去翻，写回时再分给各个实体（见 core.cad_text_merge）。
+            merge_groups: list[MergeGroup] = []
+            if is_enabled(CAD_TEXT_MERGE) and not bilingual:
+                merge_groups = find_text_merges(
+                    records, units, {unit.unit_id for unit in candidates}, _plain_text, _has_translatable_content,
+                )
+                if merge_groups:
+                    candidates = _merged_candidates(units, candidates, merge_groups)
+                    stats.text_merged = len(merge_groups)
+                    self._emit("scan", 1, 1, f"{len(merge_groups)} 处拆成几行或逐字分开写的文字已合成整句翻译")
             timings["scan"] = round(time.perf_counter() - started_at, 4)
             self._emit("scan", 1, 1, f"找到 {len(candidates)} 处可翻译文字")
             skipped_numbers = stats.skipped_non_text
@@ -3149,6 +3189,9 @@ class CadTranslationPipeline:
                 for key, value in derived_translations.items():
                     translations.setdefault(key, value)
                 candidates = sorted([*candidates, *derived_units], key=lambda unit: unit.record_indices[0])
+            if merge_groups:
+                # 合成的整句单独写回（write_text_merges），不走下面逐条写的循环。
+                candidates = [unit for unit in candidates if not unit.unit_id.startswith(_MERGED_PREFIX)]
             kept_texts = job.kept_texts
             review_accepted = job.review_accepted
             review_drafts = job.review_drafts
@@ -3318,6 +3361,24 @@ class CadTranslationPipeline:
                 if unit.entity_type in {"TEXT", "ATTRIB"} or _loose_attdef_as_text(records, unit, start):
                     fit_sources[id(records[start])] = unit.plain_text
             tables_synced = apply_table_cells(records, table_plans, can_mark=can_mark)
+            if merge_groups:
+                def restyle_merged(start: int, piece: str) -> None:
+                    if style_name is None or not (font in _CJK_TRANSLATION_FONTS or not needs_big_font(piece)):
+                        return
+                    end = _entity_end(records, start)
+                    records[start + 1:end] = set_style(list(records[start + 1:end]), TRANSLATION_STYLE)
+                    stats.restyled += 1
+
+                merged = write_text_merges(
+                    records, merge_groups, written, _plain_text,
+                    encode=lambda text: _encode_dxf_text(text, multiline=False, escape=escape_unicode),
+                    restyle=restyle_merged,
+                    kept_texts=kept_texts,
+                )
+                stats.changed += merged.changed
+                stats.kept_units += merged.kept
+                stats.merged_removed = merged.removed
+                fit_sources.update(merged.fit_sources)
             if tables_synced:
                 self._emit("write", 0, 1, f"{tables_synced} 个表格的单元格已同步为译文，在 AutoCAD 中编辑表格时不会恢复为原文")
             handles.finish()
@@ -3546,7 +3607,7 @@ class CadTranslationPipeline:
                     )
                 expected_units = (
                     len(units) - v3_replaced_source_units + stats.bilingual_added
-                    + stats.layout_wrapped + stats.column_pieces_added
+                    + stats.layout_wrapped + stats.column_pieces_added - stats.merged_removed
                 )
                 if options.check_entity_counts and len(output_units) != expected_units:
                     raise CadPipelineError("写入译文后，图纸中的文字数量与原图不一致，为安全起见，未生成译文图纸。")
