@@ -26,6 +26,7 @@ from core.pdf_routes import (
     scan_overlay_page,
 )
 from core.pdf_screenshot import wrap_image_as_pdf
+from core.pdf_vector import find_cjk_font
 from core.pdf_vector.common import fitz
 from core.pdf_vector.writeback import busy_ground
 
@@ -49,6 +50,11 @@ ZH = {TITLE: "工地报告", STAMPED: "技术检查签证", CAPTION: "工地照�
       " ".join(PARAGRAPH): "基础底板自周一起已浇筑，钢筋已由检查单位核验。"}
 for _line in PARAGRAPH:
     ZH[_line] = "（一行）"
+EN = {TITLE: "Site report", STAMPED: "Technical inspection visa", CAPTION: "Site photo",
+      SCRIBBLED: "Reservation lifted on Thursday",
+      " ".join(PARAGRAPH): "The footings have been poured since Monday and the rebar is checked by the inspector."}
+for _line in PARAGRAPH:
+    EN[_line] = "(one line)"
 
 
 def _font(size: int):
@@ -119,6 +125,10 @@ def _reader(boxes: dict[str, tuple[int, int, int, int]], width: int):
 
 def _translate(texts, _prompt, **_kw):
     return {t: ZH.get(t, t) for t in texts}
+
+
+def _translate_en(texts, _prompt, **_kw):
+    return {t: EN.get(t, t) for t in texts}
 
 
 class ScanOverlayRouteTests(unittest.TestCase):
@@ -239,16 +249,17 @@ class ScanOverlayPageTests(unittest.TestCase):
         self.assertTrue(busy_ground(im, heading))
         self.assertFalse(busy_ground(im, body))
 
-    def _translate_page(self, work: Path, **kw):
+    def _translate_page(self, work: Path, *, target_lang: str = "zh", translate=_translate, **kw):
         from core.pdf_vector import translate_page_inplace
 
         return translate_page_inplace(
-            self.pdf, 0, work, translate=_translate, ocr_reader=_reader(self.boxes, 1100), source_lang="fr",
-            target_lang="zh", scan_page=True, **kw)
+            self.pdf, 0, work, translate=translate, ocr_reader=_reader(self.boxes, 1100), source_lang="fr",
+            target_lang=target_lang, scan_page=True, **kw)
 
-    def test_scan_page_is_covered_except_busy_lines(self):
+    def _assert_covered_except_busy_lines(self, *, target_lang: str, translate, written: str, gone: str):
         reread_calls = []
-        result = self._translate_page(self.dir / "work", reread=lambda rows, *_a: reread_calls.append(len(rows)))
+        result = self._translate_page(self.dir / "work", target_lang=target_lang, translate=translate,
+                                      reread=lambda rows, *_a: reread_calls.append(len(rows)))
         self.assertTrue(result.ok, result.error)
         self.assertEqual(len(reread_calls), 1)
         self.assertGreaterEqual(result.written, 2)  # 标题、正文段落
@@ -257,8 +268,8 @@ class ScanOverlayPageTests(unittest.TestCase):
         self.assertEqual(busy, {STAMPED, CAPTION, SCRIBBLED})
         with fitz.open(result.output_pdf) as doc:
             text = doc[0].get_text()
-            self.assertIn("工地报告", text)
-            self.assertNotIn("技术检查签证", text)
+            self.assertIn(written, text)
+            self.assertNotIn(gone, text)
             pix = doc[0].get_pixmap(matrix=fitz.Matrix(200 / 72, 200 / 72), alpha=False)
         out = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
         src = Image.open(self.png).convert("RGB")
@@ -267,6 +278,16 @@ class ScanOverlayPageTests(unittest.TestCase):
         self.assertGreater(len(stamp), 400)
         diff = ImageChops.difference(src.crop((600, 400, 1000, 600)), out.crop((600, 400, 1000, 600)))
         self.assertLessEqual(max(hi for _lo, hi in diff.getextrema()), 40)
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine: in place cannot write Chinese")
+    def test_scan_page_is_covered_except_busy_lines(self):
+        self._assert_covered_except_busy_lines(target_lang="zh", translate=_translate, written="工地报告",
+                                               gone="技术检查签证")
+
+    def test_scan_page_is_covered_except_busy_lines_into_english(self):
+        # 西文字体各平台都有（Linux 上 DejaVu），CI 没装中文字体时也跑这一条
+        self._assert_covered_except_busy_lines(target_lang="en", translate=_translate_en, written="Site report",
+                                               gone="Technical inspection visa")
 
     def test_hidden_text_layer_of_a_searchable_scan_is_dropped(self):
         with fitz.open(self.pdf) as doc:
