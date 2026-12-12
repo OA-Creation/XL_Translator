@@ -1,0 +1,34 @@
+{
+  "生成双语对照 PDF": {
+    "en": "Create bilingual PDF",
+    "fr": "Créer un PDF bilingue"
+  },
+  "另生成一份原文和译文并排的 PDF：每页左边原文、右边译文，便于逐页核对。各种翻译方式都适用。": {
+    "en": "Also creates a PDF with the source text and translation side by side: source on the left, translation on the right of each page, for page-by-page checking. Works with every translation method.",
+    "fr": "Crée aussi un PDF avec le texte source et la traduction côte à côte : texte source à gauche, traduction à droite sur chaque page, pour vérifier page par page. Fonctionne avec toutes les méthodes de traduction."
+  },
+  "另生成一份原文和译文并排的双语对照 PDF": {
+    "en": "Also create a bilingual PDF with source text and translation side by side",
+    "fr": "Créer aussi un PDF bilingue avec le texte source et la traduction côte à côte"
+  },
+  "双语对照版 {0}": {
+    "en": "Bilingual: {0}",
+    "fr": "Version bilingue : {0}"
+  },
+  "[{0}] 已生成双语对照 PDF（{1} 页）：{2}": {
+    "en": "[{0}] Bilingual PDF generated ({1} {1|page|pages}): {2}",
+    "fr": "[{0}] PDF bilingue généré ({1} {1|page|pages}) : {2}"
+  },
+  "[{0}] 双语对照 PDF 未能生成，译文 PDF 不受影响：{1}": {
+    "en": "[{0}] The bilingual PDF could not be generated; the translated PDF is not affected: {1}",
+    "fr": "[{0}] Le PDF bilingue n'a pas pu être généré ; le PDF traduit n'est pas concerné : {1}"
+  },
+  "拼接原文和译文页面时出错。": {
+    "en": "An error occurred while placing source and translated pages side by side.",
+    "fr": "Une erreur s'est produite lors de la mise côte à côte des pages source et traduites."
+  },
+  "- 双语对照 PDF：{0}": {
+    "en": "- Bilingual PDF: {0}",
+    "fr": "- PDF bilingue : {0}"
+  }
+}
