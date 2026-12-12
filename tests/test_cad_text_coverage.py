@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from core.cad_control_codes import freeze_cad_controls
@@ -214,3 +216,101 @@ def test_multileader_bilingual_attributes_restore_on_retranslate(tmp_path, monke
     restored = [record.value for record in records if record.code in {302, 304}]
     assert "配电箱" in restored and "消防控制室" in restored
     assert not any("Distribution" in value or "Fire" in value for value in restored)
+
+
+def test_unread_text_summary_counts_unhandled_types_and_embedded_objects(monkeypatch):
+    from core.cad_translation import unread_text_summary
+
+    content = _dxf(
+        (0, "SECTION"), (2, "ENTITIES"),
+        (0, "ARCALIGNEDTEXT"), (8, "0"), (1, "弧形文字"),
+        (0, "TOLERANCE"), (8, "0"), (3, "Standard"), (1, "{\\Fgdt;r}%%v基准 A"),
+        (0, "OLE2FRAME"), (8, "0"),
+        (0, "IMAGE"), (8, "0"),
+        (0, "LINE"), (8, "0"),
+        (0, "TEXT"), (8, "0"), (1, "普通文字"),
+        (0, "ENDSEC"), (0, "EOF"),
+    )
+    summary = unread_text_summary(_parse_dxf(content))
+    assert summary == {
+        "types": {"ARCALIGNEDTEXT": 1, "TOLERANCE": 1},
+        "cannot_edit": {"OLE 嵌入对象": 1, "光栅图片": 1},
+    }
+    # 公差框的 GD&T 符号是 gdt 字体里的字母，和正文分不开：开关开着也不翻，照样列出来
+    _on(monkeypatch, "cad_dimension_text")
+    assert unread_text_summary(_parse_dxf(content))["types"] == {"ARCALIGNEDTEXT": 1, "TOLERANCE": 1}
+    assert _texts(content) == ["普通文字"]
+
+
+def test_report_lists_unread_text(tmp_path):
+    content = _dxf(
+        (0, "SECTION"), (2, "ENTITIES"),
+        (0, "ARCALIGNEDTEXT"), (8, "0"), (1, "弧形文字"),
+        (0, "OLE2FRAME"), (8, "0"),
+        (0, "TEXT"), (8, "0"), (1, "普通文字"),
+        (0, "ENDSEC"), (0, "EOF"),
+    )
+    _, _, result = _translate(tmp_path, content, {"普通文字": "Plain text"})
+    report = json.loads(result.report.read_text(encoding="utf-8"))
+    assert report["unread_text"] == {"types": {"ARCALIGNEDTEXT": 1}, "cannot_edit": {"OLE 嵌入对象": 1}}
+    summary = (tmp_path / "drawing_en.dxf.summary.md").read_text(encoding="utf-8")
+    assert "程序读不到、原样保留的文字（请人工核对）：ARCALIGNEDTEXT 1 处" in summary
+    assert "文字在嵌入对象里、程序改不了：OLE 嵌入对象 1 个" in summary
+
+
+def test_publish_retries_through_replace_file(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from core import cad_task_runner, component_download
+
+    calls: list[int] = []
+
+    def flaky_replace(source, target):
+        calls.append(1)
+        if len(calls) == 1:
+            raise PermissionError("in use")
+        source.rename(target)
+
+    monkeypatch.setattr(component_download, "os", SimpleNamespace(replace=flaky_replace, name="nt"))
+    monkeypatch.setattr(component_download.time, "sleep", lambda _delay: None)
+    work = tmp_path / "work" / "plan.dwg"
+    work.parent.mkdir()
+    work.write_text("drawing", encoding="utf-8")
+    result = SimpleNamespace(output=work, manifest=tmp_path / "m.json", report=tmp_path / "r.json")
+    output = tmp_path / "out" / "plan.dwg"
+    cad_task_runner.CadTaskRunner._publish_result(SimpleNamespace(_run_id="r1"), result, output)
+    assert output.read_text(encoding="utf-8") == "drawing"
+    assert len(calls) == 2
+
+
+def test_old_chinese_codepage_dxf_writes_french_accents_as_unicode_escapes(tmp_path):
+    # 2004 格式、GBK 代码页的 DXF 译法文：重音字母写成 \U+XXXX，读回还是原字母。
+    content = _dxf(
+        (0, "SECTION"), (2, "HEADER"), (9, "$ACADVER"), (1, "AC1018"), (9, "$DWGCODEPAGE"), (3, "ANSI_936"),
+        (0, "ENDSEC"),
+        (0, "SECTION"), (2, "ENTITIES"),
+        (0, "TEXT"), (8, "0"), (1, "外墙设备"),
+        (0, "ENDSEC"), (0, "EOF"),
+    )
+    source = tmp_path / "old.dxf"
+    source.write_bytes(content.encode("gbk"))
+    output = tmp_path / "old_fr.dxf"
+    options = CadPipelineOptions(target_lang="fr", source_lang="zh", fit_layout=False)
+    result = CadTranslationPipeline(
+        converter=None, translator=lambda texts, glossary: {"外墙设备": "Équipement de façade, œuvre"},
+    ).translate_file(source, output, options=options)
+    raw = output.read_bytes()
+    assert b"\\U+00C9quipement de fa\\U+00E7ade, \\U+0153uvre" in raw
+    assert result.stats.content_lost == 0
+
+
+def test_fallback_reason_names_letters_missing_from_the_codepage():
+    from core.cad_translation import fallback_reason
+
+    lost = [{"source": "Équipement de façade, œuvre"}]
+    # é è ê à 在 GBK 的拼音区里有，ç œ ô É 没有：逐个按代码页判断，只报真的存不下的
+    reason = fallback_reason(lost, "ANSI_936", has_columns=True)
+    assert reason.startswith("译文里的 ") and "ç" in reason and "œ" in reason
+    assert reason.endswith("在原图的代码页（ANSI_936）里没有")
+    assert fallback_reason([{"source": "Wall demol"}], "ANSI_936", has_columns=True) == "分栏的多行文字"
+    assert fallback_reason([{"source": "Wall demol"}], "ANSI_1252", has_columns=False) == ""

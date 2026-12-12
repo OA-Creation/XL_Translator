@@ -190,6 +190,8 @@ _TEXT_ENTITY_TYPES = frozenset({"TEXT", "MTEXT", "ATTRIB", "ATTDEF", "DIMENSION"
 _MLEADER_TEXT_CODE = 304
 # 尺寸标注：替代文字在组码 1，图上显示的那份在组码 2 指向的 *D 匿名图块里（开关 cad_dimension_text）。
 _DIMENSION_TYPES = frozenset({"DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION"})
+# 公差框（TOLERANCE）不翻：它的文字里 GD&T 符号是 gdt 字体里的普通字母（{\\Fgdt;r}），和正文分不开，
+# 只在报告「读不到的文字」里列出来。
 _EXTRA_DIMENSION_TYPES = frozenset({"ARC_DIMENSION", "LARGE_RADIAL_DIMENSION"})
 # 内容是图块的多重引线，每个图块属性的值是一个文字单位（开关 cad_mleader_text）。
 _MLEADER_ATTR = "MLEADER_ATTR"
@@ -790,6 +792,8 @@ class CadTranslationStats:
     source_scaled: int = 0
     # 按设置该存的 DWG 版本（如 ACAD2007）存了会丢字、改存成 2018 时，记下原来要存的版本。
     output_version_fallback: str = ""
+    # 为什么改存 2018：译文里有原图代码页没有的字母、分栏的多行文字，或空（说不清）。
+    output_version_fallback_reason: str = ""
     # 改用兼容字体写回的译文条数。
     restyled: int = 0
     # 译文未采用记忆库「始终采用」词条设定译法（重译后仍不符）、标记需复核的条数。
@@ -1576,6 +1580,67 @@ def extract_cad_text_units(
     return units
 
 
+# 程序会读的实体类型（读不到的文字只数别的类型）；没有字的、结构用的也不数。
+_READ_TYPES = _TEXT_ENTITY_TYPES | _MLEADER_TYPES | _DIMENSION_TYPES | frozenset({
+    "ACAD_TABLE", "INSERT", "BLOCK", "ENDBLK", "SEQEND", "ATTDEF", "SECTION", "ENDSEC", "EOF",
+})
+# 文字在里面、程序改不了的嵌入对象：OLE 对象、光栅图片、PDF / DWF / DGN 参考底图。
+_EMBEDDED_TYPES = {
+    "OLE2FRAME": "OLE 嵌入对象", "OLEFRAME": "OLE 嵌入对象", "IMAGE": "光栅图片",
+    "PDFUNDERLAY": "PDF 参考底图", "DWFUNDERLAY": "DWF 参考底图", "DGNUNDERLAY": "DGN 参考底图",
+}
+_TEXT_LIKE_CODES = frozenset({1, 3, 304})
+
+
+def unread_text_summary(records: Sequence[DxfRecord]) -> dict[str, dict[str, int]]:
+    """图上程序没读、没翻的文字：``{"types": {实体类型: 条数}, "cannot_edit": {嵌入对象: 个数}}``。
+
+    只看 ENTITIES 和 BLOCKS 段。``types``：程序不处理的实体类型里，组码 1 / 3 / 304 有成词文字的
+    （ARCALIGNEDTEXT 这类扩展工具的文字、公差框、第三方插件的实体……）；弧长、大半径标注在开关
+    cad_dimension_text 关着时也算在这里。``cannot_edit``：文字在嵌入对象里，程序改不了。
+    """
+    dimension_text = is_enabled(CAD_DIMENSION_TEXT)
+    types: dict[str, int] = {}
+    embedded: dict[str, int] = {}
+    section = ""
+    starts = [i for i, record in enumerate(records) if record.code == 0] + [len(records)]
+    for start, end in zip(starts, starts[1:]):
+        typ = records[start].value.strip().upper()
+        if typ == "SECTION":
+            section = next((r.value.strip().upper() for r in records[start + 1:end] if r.code == 2), "")
+            continue
+        if typ == "ENDSEC":
+            section = ""
+            continue
+        if section not in {"ENTITIES", "BLOCKS"}:
+            continue
+        if typ in _EMBEDDED_TYPES:
+            label = _EMBEDDED_TYPES[typ]
+            embedded[label] = embedded.get(label, 0) + 1
+            continue
+        handled = typ in _READ_TYPES and (dimension_text or typ not in _EXTRA_DIMENSION_TYPES)
+        if handled or typ.startswith("ACAD_PROXY"):
+            continue
+        if any(
+            record.code in _TEXT_LIKE_CODES and _has_real_words(_plain_text(record.value))
+            for record in records[start + 1:end]
+        ):
+            types[typ] = types.get(typ, 0) + 1
+    return {"types": types, "cannot_edit": embedded}
+
+
+def _unread_text_lines(unread: Mapping[str, Mapping[str, int]]) -> list[str]:
+    """摘要里「读不到的文字」「改不了的嵌入对象」两行（没有就不写）。"""
+    lines: list[str] = []
+    if unread.get("types"):
+        parts = "、".join(f"{name} {count} 处" for name, count in sorted(unread["types"].items()))
+        lines.append(f"- 程序读不到、原样保留的文字（请人工核对）：{parts}")
+    if unread.get("cannot_edit"):
+        parts = "、".join(f"{name} {count} 个" for name, count in sorted(unread["cannot_edit"].items()))
+        lines.append(f"- 文字在嵌入对象里、程序改不了：{parts}")
+    return lines
+
+
 def drop_proxy_graphics(records: list[DxfRecord], heads: set[int]) -> int:
     """删掉这些实体（按 0 记录对象认）存着的代理图形：AcDbEntity 里的字节数（92 / 160）和图形数据（310）。
 
@@ -2324,6 +2389,40 @@ def _shared_ends(left: str, right: str) -> int:
     return prefix + suffix
 
 
+def _header_value(records: Sequence[DxfRecord], name: str) -> str:
+    """HEADER 段里变量 ``name``（如 ``$DWGCODEPAGE``）的值；没有返回空字符串。"""
+    for index, record in enumerate(records[:-1]):
+        if record.code == 9 and record.value.strip().upper() == name:
+            return records[index + 1].value.strip()
+        if record.code == 0 and record.value.strip().upper() == "ENDSEC":
+            break
+    return ""
+
+
+def fallback_reason(lost: Sequence[Mapping[str, Any]], codepage: str, *, has_columns: bool) -> str:
+    """存老格式读回少了字的原因（给日志和摘要）。
+
+    老格式（2007 以前）的 DWG 按原图的代码页存字：译文里有代码页没有的字母（中文代码页的图纸
+    译法文，ç、œ、ê 这类）时说出是哪几个字母；否则有分栏的多行文字时说分栏；都不是返回空字符串。
+    """
+    codec = _DXF_CODEPAGES.get(codepage.upper())
+    if codec:
+        missing: list[str] = []
+        for item in lost:
+            for char in str(item.get("source") or ""):
+                if ord(char) < 128 or char in missing:
+                    continue
+                try:
+                    char.encode(codec)
+                except UnicodeEncodeError:
+                    missing.append(char)
+        if missing:
+            return f"译文里的 {' '.join(missing[:8])} 在原图的代码页（{codepage.upper()}）里没有"
+    if has_columns:
+        return "分栏的多行文字"
+    return ""
+
+
 def lost_texts(written: Sequence[str], found: Sequence[str]) -> list[dict[str, Any]]:
     """写进图纸的文字里，读回来找不到一模一样的那些（少了字、整段不见）。
 
@@ -2973,6 +3072,9 @@ class CadTranslationPipeline:
                 lock_report=lock_report,
             )
             stats.candidate_entities = len(units)
+            unread = unread_text_summary(records)
+            for line in _unread_text_lines(unread):
+                self._emit("scan", 1, 1, line.removeprefix("- "), level="WARN")
             stats.locked_texts = lock_report.locked_texts
             if options.locked_blocks or options.locked_layers:
                 self._emit("scan", 1, 1, f"「锁定不翻译」的图块和图层中共有 {lock_report.locked_texts} 处文字，已保持原样")
@@ -3410,19 +3512,23 @@ class CadTranslationPipeline:
                 self._check_stop()
                 # 译文已经写进文件，往下只核对读回来的那一份：先放掉内存里这一份（job 里
                 # 也引用着同一个列表，所以清空而不是 del），大图纸不必同时装着两份。
+                codepage = _header_value(records, "$DWGCODEPAGE")
+                has_columns = bool(column_mtext_count(records))
                 records.clear()
                 output_records, output_units = _read_output_units(verification_dxf, options)
                 content_lost = lost_texts(written_texts, [unit.plain_text for unit in output_units])
                 if content_lost and is_dwg and output_version is not None:
                     # 转换工具从 DXF 往 2018 以前的格式（2007、2010、2013 都试过）存分栏的多行文字时，
                     # 会截掉一大段；2018 格式一字不少。存老格式丢了字，就改存 2018 再核对一遍。
+                    reason = fallback_reason(content_lost, codepage, has_columns=has_columns)
                     self._emit(
                         "verify", 1, 2,
-                        f"存成 AutoCAD {output_version[4:]} 格式后读回核对，有 {len(content_lost)} 段文字不完整，"
-                        "改存为 AutoCAD 2018 格式",
+                        f"存成 AutoCAD {output_version[4:]} 格式后读回核对，有 {len(content_lost)} 段文字不完整"
+                        f"{f'（{reason}）' if reason else ''}，改存为 AutoCAD 2018 格式",
                         level="WARN",
                     )
                     stats.output_version_fallback = output_version
+                    stats.output_version_fallback_reason = reason
                     output_version = None
                     output_records, output_units = [], []
                     staged_output = temp_root / f"{source.stem}_staged_2018{output.suffix.lower()}"
@@ -3557,6 +3663,8 @@ class CadTranslationPipeline:
                 "bilingual_omitted": bilingual_omitted,
                 "summary": str(summary_path),
                 "unsupported_features": unsupported_features,
+                # 程序没读的文字：不处理的实体类型里像文字的（按类型数）、嵌入对象里改不了的（按种类数）。
+                "unread_text": unread,
             }
             manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
             report_path.write_text(json.dumps({**manifest, "unresolved": unresolved}, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -3575,8 +3683,10 @@ class CadTranslationPipeline:
                 *([f"- {_source_scaled_message(source_scaled)}"] if source_scaled else []),
                 f"- 缩到最小字号比例仍与相邻文字重叠或超出图框：{stats.layout_unresolved} 处",
                 f"- 写入后读回核对，和写进去的不一致（可能丢字）：{len(content_lost)} 处",
+                *_unread_text_lines(unread),
                 *(
-                    [(f"- 存成 AutoCAD {stats.output_version_fallback[4:]} 格式会丢字（分栏的多行文字），已改存为 AutoCAD 2018 格式，"
+                    [(f"- 存成 AutoCAD {stats.output_version_fallback[4:]} 格式会丢字"
+                      f"（{stats.output_version_fallback_reason or '读回核对少了字'}），已改存为 AutoCAD 2018 格式，"
                       "AutoCAD 2017 及更早的版本打不开")]
                     if stats.output_version_fallback
                     else []
