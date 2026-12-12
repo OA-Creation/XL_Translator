@@ -31,7 +31,7 @@ Hugging Face 和 OpenAI 的公开下载地址，官方源连不上时用国内�
 | PP-OCRv5 韩文、西里尔文、阿拉伯文识别模型（PaddleOCR 训练，RapidOCR 3.10.0 转成的 ONNX，取自它在 ModelScope 的发布目录） | 文字识别组件 | 识别图纸里画成线条的韩文、俄文等西里尔文、阿拉伯文 | Apache-2.0 | https://github.com/PaddlePaddle/PaddleOCR 、https://www.modelscope.cn/models/RapidAI/RapidOCR |
 | ONNX Runtime | 文字识别组件 | 运行识别模型 | MIT | https://github.com/microsoft/onnxruntime |
 | Microsoft Visual C++ 运行库（conda-forge 的 vc14_runtime，仅 Windows） | 文字识别组件 | ONNX Runtime 和 Tesseract 运行时要用 | Microsoft Visual C++ 可再发行组件许可 | https://github.com/conda-forge/vc-feedstock |
-| BabelDOC 0.7.1 | 段落重排组件 | 在原 PDF 上按段落重排译文，公式、图和表格线原样保留 | AGPL-3.0 | https://github.com/funstory-ai/BabelDOC |
+| BabelDOC 0.8.2 | 段落重排组件 | 在原 PDF 上按段落重排译文，公式、图和表格线原样保留 | AGPL-3.0 | https://github.com/funstory-ai/BabelDOC |
 | BabelDOC 的依赖（PyPI 上发布的原版 wheel，约 80 个，逐个列在 core/babeldoc_component_manifest.py） | 段落重排组件 | BabelDOC 运行时要用 | 各自的许可（多为 MIT、BSD、Apache-2.0） | https://pypi.org |
 | BabelDOC-Assets 的字体（思源黑体、思源宋体、霞鹜文楷、Go Noto 等 34 个）和 CMap 表 | 段落重排组件 | 排译文用的字体；读 PDF 里的字形编码 | 各字体自己的许可（多为 SIL OFL-1.1）；CMap 表来自 Adobe cmap-resources（BSD-3-Clause） | https://github.com/funstory-ai/BabelDOC-Assets |
 | DocLayout-YOLO 版面识别模型（DocStructBench，ONNX 版） | 段落重排组件 | 找出页面上正文、公式、图和表格的位置 | AGPL-3.0 | https://github.com/opendatalab/DocLayout-YOLO 、https://huggingface.co/wybxc/DocLayout-YOLO-DocStructBench-onnx |
