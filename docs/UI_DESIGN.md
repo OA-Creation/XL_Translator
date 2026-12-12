@@ -58,6 +58,7 @@ maple 定，定了以后把结论补到这里。
 | 二选一、三选一 | `createSegmented` | 选项多于 4 个改用下拉 |
 | 问号说明 | `createHintBadge` | 说明文字写全，不用省略 |
 | 顶部提示条 | `showToast`，提前收掉用 `dismissToast` | 只报结果，不放需要用户决定的事 |
+| 要用户决定的顶部卡片（软件有新版、组件可更新） | `update-toast.ts` 的 `updateCardParts` | 「稍后」只管这次运行，下次启动照样提醒 |
 | 任务结果横幅 | `createBanner` | 完成、需复核、失败三种颜色 |
 | 折叠块（「高级」） | `createFold` | 不做高度动画，见第四节 |
 | 进度条 | `createProgressBar` | 进度只按真正完成的量走，不估算 |

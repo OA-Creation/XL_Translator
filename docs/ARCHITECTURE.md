@@ -491,6 +491,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/palette.ts` | 配色方案（设置 → 外观与语言 → 配色方案） |
 | `ui/src/path-input.ts` | Normalize a path pasted from a shell, chat, or a file manager. |
 | `ui/src/platform.ts` | 平台判断与快捷键文字 |
+| `ui/src/plugin-update-toast.ts` | 打开软件时的「组件可更新」提示卡片（maple 2026-12-12：弹提示，一键更新，不静默更新） |
 | `ui/src/quickstart.ts` | 快速开始向导 —— 端口自 main.ts 的 quick-start 模态（main.ts:1934，触发逻辑见 main.ts:3422-3440、3989-3993） |
 | `ui/src/router.ts` | V9 视图路由 —— 极简版：一个挂载容器 + 一张视图注册表，负责 mount/unmount 切换 |
 | `ui/src/running-models.ts` | 顶栏「正在用的模型」：有任务在跑时，模型药丸不再按所在页面猜，而是把所有运行中任务 实际在用的模型按用途汇总、去重（maple 2026-12-01 选的方案一） |
