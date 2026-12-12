@@ -80,7 +80,8 @@ class DrawingCoreFlow:
         facts = TaskFacts(
             target_lang=options.target_lang,
             source_lang=options.source_lang,
-            mode=options.display_mode,
+            # 分图层也要写一版「仅译文」：按仅译文的工序走（混排文字分流这类只对仅译文的工序）。
+            mode="translation" if options.display_mode == "layered" else options.display_mode,
             smart=job.shell.profile_requester is not None,
             fmt="cad",
         )

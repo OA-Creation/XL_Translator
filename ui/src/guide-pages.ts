@@ -339,6 +339,7 @@ function cadDefaults(pane: HTMLElement, f: GuideFacts): void {
     translation: t("仅译文：原文换成译文"),
     source_first: t("双语对照：原文在上，译文在下"),
     translation_first: t("双语对照：译文在上，原文在下"),
+    layered: t("分图层：原文、仅译文、双语各一个图层，可切换"),
   };
   const output: Item[] = [{ text: display[f.cadDisplay] ?? display.translation, where: rightField(t("输出")), art: "cad-display", shows: f.cadDisplay !== "translation" && f.cadDisplay in display }];
   if (toggleOn(f, "cadFitLayout")) output.push({ text: t("译文放不下时自动缩小"), where: advanced(toggleLabel(f, "cadFitLayout")), art: "cad-fit" });

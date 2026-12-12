@@ -253,6 +253,9 @@ class TaskStartRequest(BaseModel):
     cad_outside_order: str = "below,right,left,above"
     # 双语时只缩英文仍放不下：这一列中文原文也缩一点（见 core.cad_source_shrink）。
     cad_shrink_source: bool = True
+    # 分图层（cad_display_mode = layered）时默认显示哪一版、另外两层是否冻结并锁住（见 core.cad_layers）。
+    cad_layered_default: str = "translation"
+    cad_layered_lock_others: bool = False
     # 运行时注册的类型（ext:<id>）在「运行设置」里的开关，键见它的描述符 options。
     # 内置四个页面的开关仍是上面这些具名字段，不走这里。
     options: dict[str, bool | int | float | str] | None = None

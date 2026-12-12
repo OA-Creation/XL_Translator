@@ -1,0 +1,30 @@
+{
+  "分图层": {
+    "en": "Layers",
+    "fr": "Calques"
+  },
+  "双语": {
+    "en": "Bilingual",
+    "fr": "Bilingue"
+  },
+  "默认显示": {
+    "en": "Shown by default",
+    "fr": "Affiché par défaut"
+  },
+  "原文、仅译文、双语各放一个图层，三套排版各自完整；图层状态管理器里一键切换。有布局的图纸会另复制一份所选版本的布局。": {
+    "en": "Source, translation only and bilingual each get their own layer, each with a complete layout; switch with one click in the Layer States Manager. Drawings with layouts also get a copy of each layout in the chosen version.",
+    "fr": "Source, traduction seule et bilingue ont chacun leur calque, chacun avec une mise en page complète ; basculez en un clic dans le gestionnaire d'états de calques. Les dessins avec présentations reçoivent aussi une copie de chaque présentation dans la version choisie."
+  },
+  "发给对方前锁定": {
+    "en": "Lock before sending",
+    "fr": "Verrouiller avant envoi"
+  },
+  "打开后，另外两个图层冻结并锁住，对方打开图纸只看到所选的那一版；要切换时在图层管理器里解冻即可。": {
+    "en": "When on, the other two layers are frozen and locked, so the recipient only sees the chosen version; thaw them in the Layer Manager to switch.",
+    "fr": "Si activé, les deux autres calques sont gelés et verrouillés : le destinataire ne voit que la version choisie ; libérez-les dans le gestionnaire de calques pour basculer."
+  },
+  "分图层：原文、仅译文、双语各一个图层，可切换": {
+    "en": "Layers: source, translation only and bilingual on separate layers you can switch",
+    "fr": "Calques : source, traduction seule et bilingue sur des calques séparés, à basculer"
+  }
+}
