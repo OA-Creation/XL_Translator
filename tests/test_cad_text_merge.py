@@ -195,7 +195,8 @@ def test_table_cells_stacked_above_each_other_are_not_merged(tmp_path):
         _text("A1", "工程名称", 0, 100), _line(-1, 98.8, 12, 98.8), _text("A2", "图　　名", 0, 96),
     )
     _, seen, _ = _translate(tmp_path, content, {})
-    assert seen == ["工程名称", "图　　名"]
+    # 两格各翻各的（开关 cad_cjk_spaces 开着时「图　　名」送去的是「图名」）
+    assert seen in (["工程名称", "图　　名"], ["工程名称", "图名"])
 
 
 def test_characters_in_separate_cells_are_not_merged(tmp_path):
