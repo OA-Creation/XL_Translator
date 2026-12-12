@@ -1,7 +1,7 @@
 """「段落重排组件（BabelDOC）」的一键安装。
 
 BabelDOC（AGPL-3.0，PDFMathTranslate 2.0 的内核）在原 PDF 上按段落重排译文：公式、图、表格线
-原样搬回，页数不变。我们不改它的源码，固定 0.7.1，按清单从 PyPI 下载它和它的全部依赖（每个
+原样搬回，页数不变。我们不改它的源码，固定一个测过的版本（BABELDOC_VERSION），按清单从 PyPI 下载它和它的全部依赖（每个
 wheel 都核对大小和 SHA-256），再按 BabelDOC 自己写死的清单下载字体、CMap、版面模型和 tiktoken
 词表（同样核对），装完在子进程里真排一页 PDF，通过了才算装好。
 
@@ -40,6 +40,8 @@ from core.component_download import (
     download_files,
     extract_conda,
     extract_wheel,
+    files_fingerprint,
+    record_outdated,
     replace_file,
 )
 from core.ppocr_component_install import WINDOWS_RUNTIME, WINDOWS_RUNTIME_PACKAGE
@@ -95,6 +97,11 @@ def download_size() -> int:
     return sum(item.size for item in manifest_files())
 
 
+def fingerprint() -> str:
+    """本机这一套清单的指纹（core.component_download.manifest_fingerprint），装好时写进记录。"""
+    return files_fingerprint(manifest_files())
+
+
 def component_root() -> Path:
     return get_app_data_dir() / "plugins" / "babeldoc-component"
 
@@ -131,6 +138,14 @@ def installed_dirs() -> tuple[Path, Path] | None:
     return (site_dir, home) if all(path.is_file() for path in required) else None
 
 
+def _outdated(record: dict[str, Any]) -> bool:
+    if record_outdated(record, MANIFEST_VERSION, fingerprint()):
+        return True
+    # 加指纹之前装的：记录里没有指纹，就比 BabelDOC 的版本号（0.7.1 升 0.8.2 时这样才会提示更新）。
+    babeldoc = str(record.get("babeldoc") or "")
+    return not record.get("fingerprint") and bool(babeldoc) and babeldoc != BABELDOC_VERSION
+
+
 def installed_info() -> dict[str, Any]:
     record = _read_record()
     dirs = installed_dirs()
@@ -139,7 +154,7 @@ def installed_info() -> dict[str, Any]:
         "path": str(dirs[0].parent if dirs else ""),
         "version": str(record.get("version") or ""),
         "babeldoc": str(record.get("babeldoc") or ""),
-        "outdated": dirs is not None and str(record.get("version") or "") != MANIFEST_VERSION,
+        "outdated": dirs is not None and _outdated(record),
     }
 
 
@@ -246,6 +261,7 @@ def install(*, progress: ProgressFn | None = None, cancel: threading.Event | Non
         old_dirs = [path for path in root.iterdir() if path.is_dir() and path not in (final_dir, downloads)]
         _write_record({
             "version": MANIFEST_VERSION,
+            "fingerprint": fingerprint(),
             "dir": final_dir.name,
             "babeldoc": version or BABELDOC_VERSION,
             "platform": platform_key(),

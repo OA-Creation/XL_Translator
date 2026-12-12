@@ -218,6 +218,15 @@ CAD_DIMENSION_TEXT = "cad_dimension_text"
 #: 多重引线：内容是图块的，图块属性的值也翻；改过字的多重引线删掉存在里面的旧图形缓存（代理图形），
 #: 别的看图软件不再显示旧字。
 CAD_MLEADER_TEXT = "cad_mleader_text"
+#: 拆开写的文字先合成整句再翻（仅译文时）：上下拆成几行的短标签（「设备 / 基坑」）合成一句翻，译文按各行原来的
+#: 宽度拆回；一个字一个实体排在同一条基线上（或竖着一列）的，合成一句翻，译文写进一个字，其余几个字删掉。
+CAD_TEXT_MERGE = "cad_text_merge"
+#: 汉字之间的空格（「设 计」「图　　名」）去掉后再去重、查记忆库、送模型（源语言是中文或自动识别时）；
+#: 写回仍按各自原文的位置。以前「设 计」「设计」算两条，各问一次，译法可能不一样。
+CAD_CJK_SPACES = "cad_cjk_spaces"
+#: 按图层列出要翻的短标签，随每批翻译请求附上：图层名多半标着专业，同一个词在不同专业意思不同时模型按图层理解。
+#: 同一个词在不同图层仍只翻一次。
+CAD_LAYER_CONTEXT = "cad_layer_context"
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
     ORDERED_COLUMNS: True,
@@ -270,6 +279,9 @@ _DEFAULTS: dict[str, bool] = {
     CAD_OTHER_LAYOUTS: False,
     CAD_DIMENSION_TEXT: False,
     CAD_MLEADER_TEXT: False,
+    CAD_TEXT_MERGE: False,
+    CAD_CJK_SPACES: False,
+    CAD_LAYER_CONTEXT: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}
