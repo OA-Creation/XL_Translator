@@ -37,6 +37,7 @@ MARK_TABLE = "table"          # 表格单元格改成了双语：后面跟着 {�
 MARK_SCALED = "scaled"        # 双语放不下时缩小过的原文：后面跟着 {组码: 原值} 的 JSON，再翻一次时恢复原字号和位置
 MARK_RESTORE = "v3_restore"   # V3 封闭格原地修改（文本与/或几何组码）：再翻一次时精确还原并清理新增组码
 MARK_REPLACED = "v3_replaced" # V3 图内重排说明生成的 MTEXT：再翻一次时删除并按载荷还原被替换的原 TEXT 实体
+MARK_MLEADER_ATTRS = "mleader_attrs"  # 多重引线的图块属性改成了双语：后面跟着 {第几个属性: 原值} 的 JSON
 _XDATA_CHUNK = 240
 
 # 译文专用样式的字体：都是 AutoCAD 安装自带的（AutoCAD 2026 for Mac 的安装清单与
@@ -495,11 +496,74 @@ def restore_previous_run(records: list[Any]) -> int:
             cleaned = _restore_geometry(cleaned, payload)
         if kind == MARK_RESTORE and payload:
             cleaned = _restore_v3_entity(records[start].value.strip().upper(), cleaned, payload)
+        if kind == MARK_MLEADER_ATTRS and payload:
+            cleaned = _restore_mleader_attributes(cleaned, payload)
         records[start + 1:end] = cleaned
         if kind == MARK_TABLE and payload:
             # 标记拿掉后实体变短：内容对象在 OBJECTS 段，范围按新的位置重新找。
             _restore_cells(records, start, start + 1 + len(cleaned), payload)
     return touched
+
+
+def mleader_attribute_values(body: Sequence[Any]) -> list[int]:
+    """内容是图块的多重引线里，各个图块属性值（组码 302）在 ``body`` 里的下标。
+
+    属性值记在 CONTEXT_DATA 结束（``301 }``）以后，每个是「330 属性定义、177 序号、44 宽度、302 值」；
+    CONTEXT_DATA 里的 302（``LEADER{``）是结构标记，不算。
+    """
+    closed = False
+    out: list[int] = []
+    for index, record in enumerate(body):
+        if record.code == 301 and str(record.value).strip() == "}":
+            closed = True
+            continue
+        if (
+            closed and record.code == 302 and index >= 2
+            and body[index - 1].code == 44 and body[index - 2].code == 177
+        ):
+            out.append(index)
+    return out
+
+
+def mleader_attribute_payload(body: Sequence[Any], ordinal: int | str, original: str) -> str:
+    """双语写回一个多重引线图块属性时的标记载荷：已有的（同一引线别的属性）加上这一个的原值。
+
+    ``ordinal`` 是第几个属性；引线自己的多行文字（组码 304）记在 ``"text"`` 下。
+    """
+    existing: dict[str, str] = {}
+    marker = read_marker(body)
+    if marker is not None and marker[0] == MARK_MLEADER_ATTRS:
+        try:
+            loaded = json.loads(marker[1])
+        except (ValueError, TypeError):
+            loaded = {}
+        if isinstance(loaded, dict):
+            existing = {str(key): str(value) for key, value in loaded.items()}
+    existing.setdefault(str(ordinal), original)
+    return json.dumps(existing, ensure_ascii=True, separators=(",", ":"))
+
+
+def _restore_mleader_attributes(body: list[Any], payload: str) -> list[Any]:
+    try:
+        originals = json.loads(payload)
+    except (ValueError, TypeError) as exc:
+        logger.debug("多重引线图块属性的备份载荷解析失败，保持现状：%s", exc)
+        return body
+    if not isinstance(originals, dict):
+        return body
+    positions = mleader_attribute_values(body)
+    for key, value in originals.items():
+        if key == "text":
+            body = _restore_text("MULTILEADER", body, str(value))
+            continue
+        try:
+            ordinal = int(key)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= ordinal < len(positions):
+            index = positions[ordinal]
+            body[index] = _copy(body[index], value=str(value))
+    return body
 
 
 def _restore_replaced_entities(template: Any, payload: str) -> list[Any]:
