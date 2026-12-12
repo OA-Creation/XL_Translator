@@ -592,13 +592,16 @@ async function workedStates(browser, info, root, locale, size, pseudo) {
     await toast.waitFor({ state: "visible", timeout: 25000 });
     await settle(page, 400);
     await scan(page, run, "22_提示_组件可更新");
+    await keepCardShot(page, run, "22_提示_组件可更新");
     await toast.locator(".ut-btn.pri").click();
     await page.locator(".ts-plugin-update .ut-prog").first().waitFor({ state: "visible", timeout: 5000 });
     await settle(page, 600);
     await scan(page, run, "23_提示_正在更新组件");
+    await keepCardShot(page, run, "23_提示_正在更新组件");
     await page.locator(".ts-plugin-update .ut-ico.ut-danger").first().waitFor({ state: "visible", timeout: 8000 });
     await settle(page, 400);
     await scan(page, run, "24_提示_组件没有更新好");
+    await keepCardShot(page, run, "24_提示_组件没有更新好");
     await page.unroute("**/api/plugins/pdf-components**");
   });
   await context.close();
@@ -610,6 +613,14 @@ async function closeOverlaysQuick(page) {
     await page.keyboard.press("Escape").catch(() => undefined);
     await page.waitForTimeout(200);
   }
+}
+
+/** 新界面的卡片每次都留一张局部图（报告的 shots/cards/），给 maple 看效果；不影响红绿。 */
+async function keepCardShot(page, run, name) {
+  const dir = path.join(OUT, "shots", "cards");
+  mkdirSync(dir, { recursive: true });
+  const file = `${run.locale.replace("+30%", "-long")}_${run.size}_${name}.png`;
+  await page.locator(".ts-plugin-update .utoast").first().screenshot({ path: path.join(dir, file) }).catch(() => undefined);
 }
 
 /** 段落重排组件和文字识别组件装着旧版：状态接口报可更新，点「更新」后假装下到 40%，再报一次下载失败。 */
