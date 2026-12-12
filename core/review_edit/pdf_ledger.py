@@ -28,6 +28,7 @@ from loguru import logger
 
 from core.cad_layout import FitSettings, default_fit_settings
 from core.output_metadata import metadata_parameters
+from core.pdf_bilingual import bilingual_page_pairs
 from core.pdf_models import SCREENSHOT_INPLACE_NOTE, SOURCE_TYPE_IMAGE
 from core.pdf_review_positions import page_position as bookmark_page_position
 from core.review_edit.ledger import _REWRITABLE_STATES, file_key
@@ -948,6 +949,21 @@ def _save(
             }
             if file_babeldoc_batches:
                 rfile_entry["babeldoc_batches"] = file_babeldoc_batches
+            bilingual_output_path = "" if is_image_source else str(getattr(record, "bilingual_pdf_path", "") or "")
+            if bilingual_output_path:
+                # 写回后双语对照版按同一份配对重拼，免得它停在改之前的译文上。
+                rfile_entry["bilingual_output_path"] = bilingual_output_path
+                rfile_entry["bilingual_source_path"] = str(
+                    getattr(record, "source_copy_path", "") or source_path
+                )
+                rfile_entry["bilingual_page_pairs"] = [
+                    list(pair)
+                    for pair in bilingual_page_pairs(
+                        getattr(record, "pages", []) or [],
+                        (assembled_map or {}).get("page_output_indices") or {},
+                        (assembled_map or {}).get("segment_output_ranges") or {},
+                    )
+                ]
             replay_files[fkey] = rfile_entry
 
     # 0 页可编辑文字页（例如纯图像 PDF / 全部原位失败）不产出可编辑台账
