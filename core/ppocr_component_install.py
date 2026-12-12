@@ -40,6 +40,8 @@ from core.component_download import (
     extract_conda,
     extract_wheel,
     pypi_file,
+    files_fingerprint,
+    record_outdated,
     replace_file,
 )
 
@@ -159,6 +161,11 @@ def download_size() -> int:
     return sum(item.size for item in manifest_files())
 
 
+def fingerprint() -> str:
+    """本机这一套清单的指纹（core.component_download.manifest_fingerprint），装好时写进记录。"""
+    return files_fingerprint(manifest_files())
+
+
 def component_root() -> Path:
     return get_app_data_dir() / "plugins" / "ppocr-component"
 
@@ -200,7 +207,7 @@ def installed_info() -> dict[str, Any]:
         "version": str(record.get("version") or ""),
         "onnxruntime": str(record.get("onnxruntime") or ""),
         "models": str(record.get("models") or ""),
-        "outdated": dirs is not None and str(record.get("version") or "") != MANIFEST_VERSION,
+        "outdated": dirs is not None and record_outdated(record, MANIFEST_VERSION, fingerprint()),
     }
 
 
@@ -293,6 +300,7 @@ def install(*, progress: ProgressFn | None = None, cancel: threading.Event | Non
         old_dirs = [path for path in root.iterdir() if path.is_dir() and path not in (final_dir, downloads)]
         _write_record({
             "version": MANIFEST_VERSION,
+            "fingerprint": fingerprint(),
             "dir": final_dir.name,
             "onnxruntime": version,
             "models": MODEL_NAME,

@@ -35,6 +35,8 @@ from core.component_download import (
     conda_file,
     download_files,
     extract_conda,
+    manifest_fingerprint,
+    record_outdated,
     replace_file,
     stream_conda_files,
     with_cdn_mirrors,
@@ -318,6 +320,16 @@ def download_size() -> int:
     return sum(item.size for item in current.packages) + sum(item.size for item in TESSDATA) + _STREAM_ESTIMATE
 
 
+def fingerprint() -> str:
+    """本机这一套清单的指纹（core.component_download.manifest_fingerprint），装好时写进记录。"""
+    current = manifest()
+    if current is None:
+        return ""
+    entries = [(item.name, item.sha256) for item in (*current.packages, *TESSDATA)]
+    entries += [(f"{current.tesseract.name}/{source}", sha) for source, _size, sha in current.tesseract.files]
+    return manifest_fingerprint(entries)
+
+
 def languages() -> list[str]:
     return [item.name.split(".")[0] for item in TESSDATA]
 
@@ -373,7 +385,7 @@ def installed_info() -> dict[str, Any]:
         "path": str(executable or ""),
         "version": str(record.get("version") or ""),
         "tesseract": str(record.get("tesseract") or ""),
-        "outdated": executable is not None and str(record.get("version") or "") != MANIFEST_VERSION,
+        "outdated": executable is not None and record_outdated(record, MANIFEST_VERSION, fingerprint()),
     }
 
 
@@ -498,6 +510,7 @@ def install(*, progress: ProgressFn | None = None, cancel: threading.Event | Non
         old_dirs = [path for path in root.iterdir() if path.is_dir() and path not in (final_dir, downloads)]
         _write_record({
             "version": MANIFEST_VERSION,
+            "fingerprint": fingerprint(),
             "dir": final_dir.name,
             "tesseract": version,
             "platform": platform_key(),

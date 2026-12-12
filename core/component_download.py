@@ -14,7 +14,7 @@ import shutil
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -51,6 +51,33 @@ PYPI_HOSTS = (
     "https://pypi.tuna.tsinghua.edu.cn/packages/",
     "https://mirrors.aliyun.com/pypi/packages/",
 )
+
+
+def manifest_fingerprint(entries: Iterable[tuple[str, str]]) -> str:
+    """一套清单的指纹：(文件名, SHA-256) 排序后算哈希。清单里换了哪个包、哪个模型，指纹就变。
+
+    写进组件的 installed.json，和当前清单的指纹比，不一样就算「过旧」：以前只比 MANIFEST_VERSION，
+    升了上游版本号、忘了加一时，已装旧版的用户收不到更新提示。
+    """
+    digest = hashlib.sha256()
+    for name, sha256 in sorted(entries):
+        digest.update(f"{name}\0{sha256}\n".encode())
+    return digest.hexdigest()[:16]
+
+
+def files_fingerprint(files: Iterable[RemoteFile]) -> str:
+    return manifest_fingerprint((item.name, item.sha256) for item in files)
+
+
+def record_outdated(record: dict, manifest_version: str, fingerprint: str) -> bool:
+    """装好的组件比当前清单旧：安装方式的编号不同，或装的那一套文件和清单不同。
+
+    指纹是后来加的，旧版写的记录没有：没有时只比编号（不然所有老用户都要重装一遍）。
+    """
+    if str(record.get("version") or "") != manifest_version:
+        return True
+    stored = str(record.get("fingerprint") or "")
+    return bool(stored) and bool(fingerprint) and stored != fingerprint
 
 
 def pypi_file(name: str, path: str, size: int, sha256: str) -> RemoteFile:
