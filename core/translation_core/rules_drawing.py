@@ -191,6 +191,8 @@ def close_memory(job: DrawingJob) -> None:
     occurrences: dict[str, int] = {}
     for unit in job.candidates:
         for text in [run.text for run in unit.runs] if unit.runs else [unit.plain_text]:
+            if isinstance(text, str):
+                text = job.text_keys.get(text, text)
             occurrences[text] = occurrences.get(text, 0) + 1
     shell.term_memory.close(session, final_for_session(job), counts=occurrences)
 

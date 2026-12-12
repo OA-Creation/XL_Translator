@@ -778,7 +778,8 @@ def _run_babeldoc(protocol: _Protocol, job: dict[str, Any]) -> dict[str, Any]:
         use_rich_pbar=False,
         report_interval=1.0,
         watermark_output_mode=WatermarkOutputMode.NoWatermark,
-        # 哪些页是扫描页由我们自己判断过了，送来的都是有文字层的页。
+        # 哪些页是扫描页由我们自己判断过了，送来的都是有文字层的页。0.8 起它等于 ocr_mode="off"；
+        # 不改写成 ocr_mode：还没点更新的用户装的是 0.7.1，它不认这个参数。
         skip_scanned_detection=True,
         custom_system_prompt=str(job.get("custom_prompt") or "") or None,
         glossaries=[Glossary("translator-terms", glossary_entries)] if glossary_entries else None,

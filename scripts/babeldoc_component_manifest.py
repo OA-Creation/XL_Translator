@@ -37,7 +37,7 @@ from packaging.utils import canonicalize_name, parse_wheel_filename
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "core" / "babeldoc_component_manifest.py"
-BABELDOC_VERSION = "0.7.1"
+BABELDOC_VERSION = "0.8.2"
 
 # 「PDF 处理组件」里已有的，组件不再带一份（core/pdf_component_install.py 里的版本）。
 PDF_COMPONENT_PINS = {"numpy": "2.2.6", "opencv-python-headless": "4.10.0.84", "pymupdf": "1.28.2"}
@@ -52,7 +52,7 @@ PLATFORMS = {
     "linux-x64": "x86_64-manylinux_2_28",
 }
 
-# 版面模型和 tiktoken 词表：GitHub 上没有，SHA-256 和大小取自真装过 BabelDOC 0.7.1 的 Mac
+# 版面模型和 tiktoken 词表：GitHub 上没有，SHA-256 和大小取自真装过 BabelDOC 0.7.1 的 Mac；0.8.2 的 SHA3-256 与 0.7.1 相同，文件没变
 # （~/.cache/babeldoc，BabelDOC 下载时已按它自己的 SHA3-256 核对过）。
 ASSET_SHA256: dict[str, tuple[int, str]] = {
     "doclayout_yolo_docstructbench_imgsz1024.onnx":

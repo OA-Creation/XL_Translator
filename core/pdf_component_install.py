@@ -32,6 +32,8 @@ from core.component_download import (
     extract_wheel,
     file_matches,
     pypi_file,
+    files_fingerprint,
+    record_outdated,
     replace_file,
 )
 
@@ -148,6 +150,11 @@ def download_size() -> int:
     return sum(item.size for item in manifest_files())
 
 
+def fingerprint() -> str:
+    """本机这一套清单的指纹（core.component_download.manifest_fingerprint），装好时写进记录。"""
+    return files_fingerprint(manifest_files())
+
+
 def component_root() -> Path:
     return get_app_data_dir() / "plugins" / "pdf-component"
 
@@ -183,7 +190,7 @@ def installed_info() -> dict[str, Any]:
         "site_dir": str(site_dir or ""),
         "version": str(record.get("version") or ""),
         "pymupdf": str(record.get("pymupdf") or ""),
-        "outdated": site_dir is not None and str(record.get("version") or "") != MANIFEST_VERSION,
+        "outdated": site_dir is not None and record_outdated(record, MANIFEST_VERSION, fingerprint()),
     }
 
 
@@ -251,6 +258,7 @@ def install(*, progress: ProgressFn | None = None, cancel: threading.Event | Non
         old_dirs = [path for path in root.iterdir() if path.is_dir() and path not in (final_dir, downloads)]
         _write_record({
             "version": MANIFEST_VERSION,
+            "fingerprint": fingerprint(),
             "site_dir": f"{final_dir.name}/site-packages",
             "pymupdf": version,
             "platform": platform_key(),
