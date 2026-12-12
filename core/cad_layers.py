@@ -543,9 +543,11 @@ def merge_layered(
     _merge_table_records(out, [translated, bilingual], handles)
     _take_objects(out, selected.records)
     ensure_layers(out, handles, names, default_kind, lock_others)
-    report.layer_states = write_layer_states(out, handles, names, can_mark=can_mark)
     if copy_layouts:
         report.layouts_copied = copy_layouts_for(out, handles, names, default_kind, suffix=layout_suffix, can_mark=can_mark)
+    report.layer_states = write_layer_states(
+        out, handles, names, default_kind=default_kind, both_layouts=bool(report.layouts_copied),
+    )
     handles.finish()
     return out, report
 
@@ -804,6 +806,18 @@ def state_names(names: LayerNames) -> dict[str, str]:
     return {kind: f"{_STATE_LABELS[kind]} {names.of(kind)[4:]}" for kind in _STATE_LABELS}
 
 
+def both_layouts_state_name(names: LayerNames, default_kind: str) -> str:
+    """复制了布局时多存的第四个状态：原文和所选那层同开，原布局、复制的布局都能看能打印，如 ``Both layouts ZH FR``。"""
+    return f"Both layouts {names.source[4:]} {names.of(default_kind)[4:]}"
+
+
+def _state_plan(names: LayerNames, default_kind: str, both_layouts: bool) -> list[tuple[str, set[str]]]:
+    plan = [(label, {kind}) for kind, label in state_names(names).items()]
+    if both_layouts:
+        plan.append((both_layouts_state_name(names, default_kind), {KIND_SOURCE, default_kind}))
+    return plan
+
+
 def _objects_template(records: Sequence[Any]) -> Any:
     sections = _sections(records)
     return records[sections["OBJECTS"][0]] if "OBJECTS" in sections else records[0]
@@ -912,9 +926,18 @@ def _layer_table_dictionary(records: list[Any], handles: HandleAllocator) -> str
     return handle.upper()
 
 
-def write_layer_states(records: list[Any], handles: HandleAllocator, names: LayerNames, *, can_mark: bool = True) -> list[str]:
-    """存三个命名图层状态：各开一层、关另外两层。返回存好的状态名（存不了返回空）。"""
-    del can_mark
+def write_layer_states(
+    records: list[Any],
+    handles: HandleAllocator,
+    names: LayerNames,
+    *,
+    default_kind: str = KIND_TRANSLATION,
+    both_layouts: bool = False,
+) -> list[str]:
+    """存命名图层状态：三个各开一层、关另外两层；复制了布局时再加一个原文和所选那层同开的。
+
+    返回存好的状态名（存不了返回空）。
+    """
     layer_info = _layers(records)
     if any(name.upper() not in layer_info for name in names.all()):
         return []
@@ -935,12 +958,16 @@ def write_layer_states(records: list[Any], handles: HandleAllocator, names: Laye
         records[end:end] = _new_dictionary(template, states, xdict)
         _add_dictionary_entry(records, xdict, "ACAD_LAYERSTATES", states, code=360)
     states = states.upper()
-    labels = state_names(names)
-    _drop_old_states(records, states, set(labels.values()))
+    plan = _state_plan(names, default_kind, both_layouts)
+    # 上次存的全删掉，包括上次所选不同时的「Both layouts …」，免得留下没人用的旧状态。
+    old_labels = set(state_names(names).values()) | {
+        both_layouts_state_name(names, kind) for kind in (KIND_TRANSLATION, KIND_BILINGUAL)
+    }
+    _drop_old_states(records, states, old_labels)
     linetypes = _table_handles(records, "LTYPE")
     written: list[str] = []
     new_objects: list[Any] = []
-    for kind, label in labels.items():
+    for label, visible in plan:
         handle = handles.next()
         if handle is None:
             return []
@@ -963,7 +990,7 @@ def write_layer_states(records: list[Any], handles: HandleAllocator, names: Laye
                 color = abs(int(info.get(62, "7"))) or 7
             except ValueError:
                 color = 7
-            flags = 8 | (0 if other == kind else 1)  # 每层的标志：1 关、2 冻结、4 锁定、8 可打印
+            flags = 8 | (0 if other in visible else 1)  # 每层的标志：1 关、2 冻结、4 锁定、8 可打印
             body += [
                 _rec(template, 330, info.get(5, "0")),
                 _rec(template, 90, str(flags)),
@@ -1463,7 +1490,11 @@ def layered_summary(report: LayeredReport, names: LayerNames, default_kind: str)
     if report.layer_states:
         lines.append(f"已存图层状态：{'、'.join(report.layer_states)}（AutoCAD 图层状态管理器里一键切换）")
     if report.layouts_copied:
-        lines.append(f"已复制译文版布局：{'、'.join(report.layouts_copied)}")
+        both = both_layouts_state_name(names, default_kind)
+        lines.append(
+            f"已复制译文版布局：{'、'.join(report.layouts_copied)}；打开时只显示所选那版，"
+            f"要同时看或打印原布局和译文布局，切到图层状态 {both}"
+        )
     if report.in_place:
         detail = "、".join(f"{_IN_PLACE_LABELS.get(kind, kind)} {count} 处" for kind, count in report.in_place.items())
         lines.append(f"以下文字和图形连在一起、无法拆到图层上，已按所选版本原地写入：{detail}")

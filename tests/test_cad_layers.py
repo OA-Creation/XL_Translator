@@ -157,12 +157,15 @@ def test_three_named_layer_states_are_saved(tmp_path):
             assert _get(body, 91) == "519"
     assert set(states) == {
         "XL Translator: Source ZH", "XL Translator: Translation FR", "XL Translator: Bilingual ZH-FR",
+        "XL Translator: Both layouts ZH FR",
     }
     # 每个状态只开自己那一层（图层状态里每层的标志：1 = 关，8 = 可打印）。
     on = {name: [h for h, flag in state.items() if not flag & 1] for name, state in states.items()}
     assert on["XL Translator: Source ZH"] == [layers["XLT_ZH"]["handle"]]
     assert on["XL Translator: Translation FR"] == [layers["XLT_FR"]["handle"]]
     assert on["XL Translator: Bilingual ZH-FR"] == [layers["XLT_ZH-FR"]["handle"]]
+    # 复制了布局：第四个状态原文和所选那层同开，原布局、复制的布局一起能看能打印（maple 2026-12-12 选的）。
+    assert sorted(on["XL Translator: Both layouts ZH FR"]) == sorted([layers["XLT_ZH"]["handle"], layers["XLT_FR"]["handle"]])
     # 图层表的扩展字典里挂着 ACAD_LAYERSTATES。
     dictionaries = [body for kind, body in _entities(records) if kind == "DICTIONARY"]
     assert any(_get(body, 3) == "ACAD_LAYERSTATES" for body in dictionaries)
@@ -206,6 +209,28 @@ def test_bilingual_default_and_lock_before_sending(tmp_path):
     assert layers["XLT_ZH"]["flags"] == 5 and layers["XLT_FR"]["flags"] == 5
     layout_names = {r.value for kind, body in _entities(records) if kind == "LAYOUT" for r in body if r.code == 1}
     assert "Layout1 ZH-FR" in layout_names
+    states = {_get(body, 301) for kind, body in _entities(records) if kind == "XRECORD" and _get(body, 301)}
+    assert "XL Translator: Both layouts ZH ZH-FR" in states
+
+
+class _EveryText(dict):
+    def __contains__(self, text):
+        return True
+
+    def __missing__(self, text):
+        return f"FR {text}"
+
+
+def test_model_space_only_drawing_gets_three_states_and_no_layout(tmp_path):
+    plan = Path(__file__).parent / "quality_bench" / "readme_samples" / "floor_plan.dxf"
+    _result, records, messages = _run(tmp_path, source=plan, translations=_EveryText())
+    states = {_get(body, 301) for kind, body in _entities(records) if kind == "XRECORD" and _get(body, 301)}
+    assert states == {
+        "XL Translator: Source ZH", "XL Translator: Translation FR", "XL Translator: Bilingual ZH-FR",
+    }
+    layout_names = [r.value for kind, body in _entities(records) if kind == "LAYOUT" for r in body if r.code == 1]
+    assert not any(name.endswith(" FR") for name in layout_names)
+    assert not any("Both layouts" in message for message in messages)
 
 
 def test_translating_the_output_again_starts_from_the_original(tmp_path):
@@ -226,7 +251,7 @@ def test_translating_the_output_again_starts_from_the_original(tmp_path):
     layout_names = [r.value for kind, body in _entities(records) if kind == "LAYOUT" for r in body if r.code == 1]
     assert layout_names.count("Layout1 FR") == 1
     state_records = [body for kind, body in _entities(records) if kind == "XRECORD" and any(r.code == 301 for r in body)]
-    assert len(state_records) == 3
+    assert len(state_records) == 4
     assert any("已先恢复为原文" in message for message in messages)
     assert sorted(_texts_by_layer(records)["客厅"]) == ["XLT_ZH", "XLT_ZH-FR"]
 
