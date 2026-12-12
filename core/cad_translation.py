@@ -69,6 +69,7 @@ from core.cad_bilingual_v3 import (
 from core.cad_writeback import (
     MARK_ADDED,
     MARK_COMBINED,
+    MARK_MLEADER_ATTRS,
     MARK_SCALED,
     MARK_TABLE,
     TRANSLATION_STYLE,
@@ -85,6 +86,9 @@ from core.cad_writeback import (
     ensure_translation_style,
     needs_big_font,
     marker_records,
+    mleader_attribute_payload,
+    mleader_attribute_values,
+    read_marker,
     replace_cell_values,
     restore_previous_run,
     set_style,
@@ -95,6 +99,9 @@ from core.cad_writeback import (
 )
 from core.document_profile import is_context_sensitive
 from core.internal_switches import (
+    CAD_DIMENSION_TEXT,
+    CAD_MLEADER_TEXT,
+    CAD_OTHER_LAYOUTS,
     GRID_CONTEXT,
     is_enabled,
 )
@@ -181,6 +188,14 @@ _TEXT_ENTITY_TYPES = frozenset({"TEXT", "MTEXT", "ATTRIB", "ATTDEF", "DIMENSION"
 # MLEADER text lives in group 304 inside CONTEXT_DATA.  Group 302 and 303 are
 # structural markers and must never be sent to the translator.
 _MLEADER_TEXT_CODE = 304
+# 尺寸标注：替代文字在组码 1，图上显示的那份在组码 2 指向的 *D 匿名图块里（开关 cad_dimension_text）。
+_DIMENSION_TYPES = frozenset({"DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION"})
+_EXTRA_DIMENSION_TYPES = frozenset({"ARC_DIMENSION", "LARGE_RADIAL_DIMENSION"})
+# 内容是图块的多重引线，每个图块属性的值是一个文字单位（开关 cad_mleader_text）。
+_MLEADER_ATTR = "MLEADER_ATTR"
+_MLEADER_TYPES = frozenset({"MLEADER", "MULTILEADER"})
+# 不是当前布局的那些布局：块表里的 *Paper_Space0、*Paper_Space1……（开关 cad_other_layouts）。
+_OTHER_LAYOUT_RE = re.compile(r"^\*PAPER_SPACE\d+$")
 # 不带参数的开关（\L 下划线、\O 上划线、\K 删除线、\N 分栏……）都只有一个字母，
 # 后面紧跟的就是正文：写成 [A-Za-z]+ 会把「\LPlan」里的 Plan 一起当格式代码删掉。
 _DXF_FORMAT_RE = re.compile(r"\\[A-Za-z](?!\+)")
@@ -384,6 +399,9 @@ class CadTextUnit:
     visible: bool = True
     metadata: bool = False
     runs: tuple[CadTextRun, ...] = ()
+    # 尺寸标注 *D 匿名图块里显示的那份文字：不单独送翻译，跟着这里记的替代文字（原样，含 <>）的译文改
+    # （见 derive_dimension_translations）。空字符串表示普通文字。
+    derived_from: str = ""
 
 
 @dataclass(frozen=True)
@@ -517,7 +535,8 @@ def _summarize_records(source: Path, records: Sequence[DxfRecord], options: CadP
         if (
             len(unit.plain_text) > options.max_text_length
             or not _has_translatable_content(unit.plain_text)
-            or (unit.entity_type == "DIMENSION" and "<>" in unit.plain_text)
+            or unit.derived_from
+            or _skip_measurement(unit)
             or not _matches_source_language(strip_cad_controls(unit.plain_text), options.source_lang)
         ):
             continue
@@ -1269,6 +1288,9 @@ def extract_cad_text_units(
     returned as translation units.
     """
     units: list[CadTextUnit] = []
+    other_layouts = is_enabled(CAD_OTHER_LAYOUTS)
+    dimension_text = is_enabled(CAD_DIMENSION_TEXT)
+    mleader_text = is_enabled(CAD_MLEADER_TEXT)
     starts = [i for i, record in enumerate(records) if record.code == 0]
     starts.append(len(records))
     section_by_record: list[str] = [""] * len(records)
@@ -1316,12 +1338,19 @@ def extract_cad_text_units(
     # 图块里又插了哪些图块（嵌套），以及每个图块被插在哪些图层上。
     nested_inserts: dict[str, set[str]] = {}
     insert_layers: dict[str, set[str]] = {}
+    # 尺寸标注的 *D 匿名图块 → 这个标注实体的起点（开关 cad_dimension_text）。
+    dimension_owner: dict[str, int] = {}
     current_block: str | None = None
     block_start = 0
     for start, end in zip(starts, starts[1:]):
         if start >= end:
             continue
         typ = records[start].value.strip().upper()
+        if dimension_text and typ in _DIMENSION_TYPES:
+            name = next((r.value.strip().upper() for r in records[start + 1:end] if r.code == 2), "")
+            if name.startswith("*"):
+                dimension_owner.setdefault(name, start)
+            continue
         if typ == "BLOCK":
             name = next((r.value.strip().upper() for r in records[start + 1:end] if r.code == 2), "")
             current_block = name
@@ -1349,6 +1378,14 @@ def extract_cad_text_units(
     reachable_ranges.extend(
         block_ranges[name] for name in ("*MODEL_SPACE", "*PAPER_SPACE") if name in block_ranges
     )
+    # 别的布局和尺寸标注显示的字：用户眼里都是图上的字，关掉「翻译图块内文字」也照翻（和表格一样）。
+    layout_ranges = [
+        block_ranges[name] for name in block_ranges if other_layouts and _OTHER_LAYOUT_RE.match(name)
+    ]
+    dimension_ranges = [
+        (block_ranges[name], owner) for name, owner in dimension_owner.items() if name in block_ranges
+    ]
+    always_ranges = table_ranges + layout_ranges
     block_patterns = tuple(locked_blocks)
     layer_patterns = tuple(locked_layers)
     # 锁定的图块连同它里面嵌套的子图块整个不翻（图框里的徽标、签名栏常是子图块）。
@@ -1417,20 +1454,31 @@ def extract_cad_text_units(
                 return next(iter(layer_patterns))
         return None
 
+    # 产生了文字单位的尺寸标注（起点）：*D 图块里的字只跟着它们改。
+    kept_dimensions: set[int] = set()
+    dimension_templates: dict[int, str] = {}
     for entity_no, (start, end) in enumerate(zip(starts, starts[1:])):
         if start >= end:
             continue
         entity_type = records[start].value.strip().upper()
-        if entity_type not in _TEXT_ENTITY_TYPES and entity_type not in {"MLEADER", "MULTILEADER"}:
-            continue
         if (
-            not include_block_text
-            and section_by_record[start] == "BLOCKS"
-            and not any(lo <= start < hi for lo, hi in table_ranges)
+            entity_type not in _TEXT_ENTITY_TYPES
+            and entity_type not in _MLEADER_TYPES
+            and not (dimension_text and entity_type in _EXTRA_DIMENSION_TYPES)
         ):
             continue
-        if include_block_text and section_by_record[start] == "BLOCKS":
-            if not any(lo <= start < hi for lo, hi in reachable_ranges):
+        dimension_of = 0
+        if section_by_record[start] == "BLOCKS":
+            dimension_of = next(
+                (owner for (lo, hi), owner in dimension_ranges if lo <= start < hi), 0,
+            ) if entity_type in {"TEXT", "MTEXT"} else 0
+            if dimension_of:
+                pass
+            elif any(lo <= start < hi for lo, hi in always_ranges):
+                pass
+            elif not include_block_text:
+                continue
+            elif not any(lo <= start < hi for lo, hi in reachable_ranges):
                 continue
         entity_flags = {record.code: record.value for record in records[start + 1:end] if record.code in {60, 70}}
         if str(entity_flags.get(60, "")).strip() == "1":
@@ -1453,14 +1501,18 @@ def extract_cad_text_units(
                         lock_report.layer_matches[reason] = lock_report.layer_matches.get(reason, 0) + 1
                 continue
         fields: list[int] = []
-        if entity_type in {"MLEADER", "MULTILEADER"}:
+        if entity_type in _MLEADER_TYPES:
             # MLEADER stores displayed text in CONTEXT_DATA as the first 304
             # before the LEADER_LINE 302/303 structures.  Later 304 values
             # describe leader geometry/metadata and must not be translated.
+            # AutoCAD 和转换工具写的是「CONTEXT_DATA{」（带花括号），开关 cad_mleader_text 开着时也认。
             context_started = False
             for index in range(start + 1, end):
                 record = records[index]
-                if record.code == 300 and record.value.strip().upper() == "CONTEXT_DATA":
+                if record.code == 300 and (
+                    record.value.strip().upper() == "CONTEXT_DATA"
+                    or (mleader_text and record.value.strip().upper() == "CONTEXT_DATA{")
+                ):
                     context_started = True
                     continue
                 if not context_started:
@@ -1471,7 +1523,7 @@ def extract_cad_text_units(
                     fields.append(index)
                     break
         else:
-            allowed_codes = {1} if entity_type in {"ATTRIB", "ATTDEF", "DIMENSION"} else {1, 3}
+            allowed_codes = {1} if entity_type in {"ATTRIB", "ATTDEF"} | _DIMENSION_TYPES else {1, 3}
             for index in range(start + 1, end):
                 if records[index].code in allowed_codes:
                     fields.append(index)
@@ -1482,14 +1534,24 @@ def extract_cad_text_units(
                 # 「标准段剖面」这类视图标题（反馈 #23）。翻译标记，写回时改成一行普通文字
                 # （见 _loose_attdefs_as_text：标记里不能有空格）。
                 fields = [index for index in range(start + 1, end) if records[index].code == 2][:1]
+        # 图块属性值排在 CONTEXT_DATA 的文字后面：单位按记录先后排（写回时倒着改，下标不乱）。
+        attribute_units = (
+            _mleader_attribute_units(records, start, end, entity_no)
+            if mleader_text and entity_type in _MLEADER_TYPES else []
+        )
         if not fields:
+            units.extend(attribute_units)
             continue
         assembled = "".join(records[index].value for index in fields)
         plain = _plain_text(assembled)
         metadata = _looks_like_metadata(entity_type, plain, [records[index].code for index in fields])
         visible = bool(plain) and not metadata
         if not visible:
+            units.extend(attribute_units)
             continue
+        if entity_type in _DIMENSION_TYPES:
+            kept_dimensions.add(start)
+            dimension_templates[start] = plain
         units.append(
             CadTextUnit(
                 unit_id=f"{entity_no}:{entity_type}:{fields[0]}",
@@ -1500,8 +1562,70 @@ def extract_cad_text_units(
                 visible=True,
                 metadata=False,
                 runs=_mtext_runs(assembled) if entity_type in {"MTEXT", "MLEADER", "MULTILEADER"} else (CadTextRun(0, len(assembled), plain),),
+                derived_from=str(dimension_of) if dimension_of else "",
             )
         )
+        units.extend(attribute_units)
+    if dimension_ranges:
+        # *D 图块排在标注实体前面（BLOCKS 段在 ENTITIES 段前）：最后再按标注留没留下来筛，并换成替代文字。
+        units = [
+            unit if not unit.derived_from else replace(unit, derived_from=dimension_templates[int(unit.derived_from)])
+            for unit in units
+            if not unit.derived_from or int(unit.derived_from) in kept_dimensions
+        ]
+    return units
+
+
+def drop_proxy_graphics(records: list[DxfRecord], heads: set[int]) -> int:
+    """删掉这些实体（按 0 记录对象认）存着的代理图形：AcDbEntity 里的字节数（92 / 160）和图形数据（310）。
+
+    AutoCAD 存多重引线时顺带存一份画好的图形，给认不出这种实体的软件显示；里面的字还是原文。
+    AutoCAD 自己不看它，打开时按实体重画。返回删了几个实体的缓存。
+    """
+    dropped = 0
+    index = 0
+    while index < len(records):
+        record = records[index]
+        if record.code != 0 or id(record) not in heads:
+            index += 1
+            continue
+        end = _entity_end(records, index)
+        body_start = next(
+            (i for i in range(index + 1, end) if records[i].code == 100 and records[i].value.strip() == "AcDbEntity"),
+            None,
+        )
+        if body_start is None:
+            index = end
+            continue
+        body_end = next((i for i in range(body_start + 1, end) if records[i].code == 100), end)
+        keep = [
+            r for r in records[body_start + 1:body_end]
+            if r.code not in {92, 160, 310}
+        ]
+        if len(keep) != body_end - body_start - 1:
+            if any(r.code == 310 for r in records[body_start + 1:body_end]):
+                records[body_start + 1:body_end] = keep
+                dropped += 1
+        index = _entity_end(records, index)
+    return dropped
+
+
+def _mleader_attribute_units(records: Sequence[DxfRecord], start: int, end: int, entity_no: int) -> list[CadTextUnit]:
+    units: list[CadTextUnit] = []
+    for offset in mleader_attribute_values(records[start:end]):
+        index = start + offset
+        value = records[index].value
+        plain = _plain_text(value)
+        if not plain or _looks_like_metadata(_MLEADER_ATTR, plain, [302]):
+            continue
+        units.append(CadTextUnit(
+            unit_id=f"{entity_no}:{_MLEADER_ATTR}:{index}",
+            entity_type=_MLEADER_ATTR,
+            record_indices=(index,),
+            original=value,
+            plain_text=plain,
+            runs=(CadTextRun(0, len(value), plain),),
+        ))
     return units
 
 
@@ -1951,17 +2075,31 @@ def _write_bilingual(
         if not translation:
             return None
         encoded = _encode_dxf_text(_safe_translation(unit.original, translation), multiline=False, escape=escape)
-        joiner = _ATTRIB_SEPARATOR if entity_type in {"ATTRIB", "ATTDEF"} else "\\P"
+        joiner = _ATTRIB_SEPARATOR if entity_type in {"ATTRIB", "ATTDEF", _MLEADER_ATTR} else "\\P"
         value = f"{original}{joiner}{encoded}" if below else f"{encoded}{joiner}{original}"
         index = unit.record_indices[0]
         records[index] = _record_copy(records[index], value=value)
         for extra in unit.record_indices[1:]:
             records[extra] = _record_copy(records[extra], value="")
+        if entity_type == _MLEADER_ATTR:
+            # 一条引线可以有好几个属性：标记里按「第几个属性」记各自的原值（见 cad_writeback）。
+            if can_mark:
+                body = list(records[start + 1:end])
+                ordinal = mleader_attribute_values(body).index(index - start - 1)
+                records[start + 1:end] = append_marker(body, marker_records(
+                    records[start], MARK_MLEADER_ATTRS, mleader_attribute_payload(body, ordinal, original),
+                ))
+            return None
     if can_mark:
         end = _entity_end(records, start)
-        records[start + 1:end] = append_marker(
-            list(records[start + 1:end]), marker_records(records[start], MARK_COMBINED, original),
-        )
+        body = list(records[start + 1:end])
+        existing = read_marker(body)
+        if entity_type in _MLEADER_TYPES and existing is not None and existing[0] == MARK_MLEADER_ATTRS:
+            # 同一条引线的图块属性已经改成双语、记了标记：引线文字的原值并进同一个标记。
+            marker = marker_records(records[start], MARK_MLEADER_ATTRS, mleader_attribute_payload(body, "text", original))
+        else:
+            marker = marker_records(records[start], MARK_COMBINED, original)
+        records[start + 1:end] = append_marker(body, marker)
     return None
 
 
@@ -2216,6 +2354,54 @@ def lost_texts(written: Sequence[str], found: Sequence[str]) -> list[dict[str, A
     return lost
 
 
+def _skip_measurement(unit: CadTextUnit) -> bool:
+    """带 <>（测量值）的尺寸标注替代文字不翻；开关 cad_dimension_text 开着时，有真实词的照翻（<> 冻结保护）。"""
+    if unit.entity_type not in _DIMENSION_TYPES or "<>" not in unit.plain_text:
+        return False
+    return not (is_enabled(CAD_DIMENSION_TEXT) and _has_real_words(unit.plain_text))
+
+
+def derive_dimension_translations(
+    units: Sequence[CadTextUnit], translations: Mapping[str, str],
+) -> tuple[list[CadTextUnit], dict[str, str]]:
+    """尺寸标注 *D 图块里显示的文字跟着替代文字的译文改。
+
+    替代文字没有 <> 时图块里显示的就是它本身（同一条原文，去重时已经翻了）；有 <> 时图块里
+    显示的是把 <> 换成测量值以后的样子（「1504 通长」）：从图块文字里认出测量值，填进译文的 <>。
+    返回能改的那些单位和要补进译文表的「图块文字 → 译文」。图块文字有多段格式、认不出测量值的不改。
+    """
+    derived: list[CadTextUnit] = []
+    extra: dict[str, str] = {}
+    for unit in units:
+        template = unit.derived_from
+        if not template:
+            continue
+        runs = [run for run in unit.runs if _has_translatable_content(run.text)]
+        if len(runs) != 1:
+            continue
+        shown = runs[0].text
+        translated = translations.get(template)
+        if not translated:
+            continue
+        if "<>" not in template:
+            if " ".join(shown.split()) != " ".join(template.split()):
+                continue
+            value = translated
+        else:
+            pattern = "^" + r"(.+?)".join(re.escape(" ".join(part.split())) for part in template.split("<>")) + "$"
+            match = re.match(pattern, " ".join(shown.split()))
+            if match is None or translated.count("<>") != template.count("<>"):
+                continue
+            value = translated
+            for measured in match.groups():
+                value = value.replace("<>", measured.strip(), 1)
+        if shown in translations and translations[shown] != value:
+            continue
+        extra[shown] = value
+        derived.append(unit)
+    return derived, extra
+
+
 def _select_candidates(
     units: Sequence[CadTextUnit],
     options: CadPipelineOptions,
@@ -2235,7 +2421,10 @@ def _select_candidates(
         if not _has_translatable_content(unit.plain_text):
             stats.skipped_non_text += 1
             continue
-        if unit.entity_type == "DIMENSION" and "<>" in unit.plain_text:
+        if unit.derived_from:
+            # 尺寸标注图上显示的那份：跟着替代文字的译文改（derive_dimension_translations），不单独算。
+            continue
+        if _skip_measurement(unit):
             stats.skipped_non_text += 1
             continue
         cleaned = strip_cad_controls(unit.plain_text)
@@ -2852,6 +3041,12 @@ class CadTranslationPipeline:
             DrawingCoreFlow().translate(job)
             translations = job.translations
             invalid_reasons = job.invalid_reasons
+            # 尺寸标注图上显示的那份（*D 图块）跟着替代文字的译文改；不送翻译、不计入已翻译条数。
+            derived_units, derived_translations = derive_dimension_translations(units, translations)
+            if derived_units:
+                for key, value in derived_translations.items():
+                    translations.setdefault(key, value)
+                candidates = sorted([*candidates, *derived_units], key=lambda unit: unit.record_indices[0])
             kept_texts = job.kept_texts
             review_accepted = job.review_accepted
             review_drafts = job.review_drafts
@@ -2930,6 +3125,8 @@ class CadTranslationPipeline:
             below = options.display_mode == "source_first"
             # 改成双语的分栏说明 → 它的英文，按对象认。
             column_pending: dict[int, ColumnTranslation] = {}
+            # 改过字的多重引线（按 0 记录认）：写盘前删掉它们存着的旧图形缓存（开关 cad_mleader_text）。
+            changed_leaders: set[int] = set()
             for unit in reversed(candidates):
                 fully = bool(unit.runs) and all(
                     run.text in written or run.text in unchanged
@@ -2956,12 +3153,16 @@ class CadTranslationPipeline:
                     start = cur_start
                 else:
                     start = _entity_start(records, unit.record_indices[0])
-                if all(text in kept_texts or text in unchanged for text in pending):
+                if unit.derived_from:
+                    pass
+                elif all(text in kept_texts or text in unchanged for text in pending):
                     stats.kept_units += 1
                 elif changed_unit:
                     stats.changed += 1
                 if not changed_unit:
                     continue
+                if unit.entity_type in _MLEADER_TYPES or unit.entity_type == _MLEADER_ATTR:
+                    changed_leaders.add(id(records[start]))
                 if (
                     bilingual and below and unit.entity_type == "MTEXT"
                     and mtext_columns(records[start + 1:_entity_end(records, start)]) is not None
@@ -3169,6 +3370,8 @@ class CadTranslationPipeline:
             if output_version is not None and source.suffix.lower() == ".dwg" and column_mtext_count(records):
                 # 存 2018 以前的格式：转换工具会截掉分栏文字，先按原图的分栏拆成每栏一段。
                 self._split_columns(source, records, handles, stats, output_version, temp_root)
+            if changed_leaders and is_enabled(CAD_MLEADER_TEXT):
+                drop_proxy_graphics(records, changed_leaders)
             write_started = time.perf_counter()
             translated_dxf = temp_root / f"{source.stem}_translated.dxf"
             _write_dxf_records(translated_dxf, records, dxf_encoding)
