@@ -256,7 +256,9 @@ L3 is maple's Mac, driven by the standing local-verification thread (remote cont
      「Windows 完整测试失败（每晚定时）」; whoever sees it open fixes it first. A test that truly only applies to macOS or
      Linux is skipped on Windows with the reason in the skip message, never to make the run green. A weekly dependency audit
      (`.github/workflows/dependency-audit.yml`) runs pip-audit on `constraints-release-py311.txt` and `npm audit` in `ui/`;
-     it also runs on PRs that change those files (`.github/ci-paths/dependency-audit.txt`), and a failed weekly run opens 「依赖有已公开漏洞（每周检查）」. The real-model check
+     it also runs on PRs that change those files (`.github/ci-paths/dependency-audit.txt`), and a failed weekly run opens 「依赖有已公开漏洞（每周检查）」. A weekly
+     component check (`.github/workflows/component-updates.yml`) opens a BabelDOC upgrade PR or the issue 「插件上游有新版本（每周检查）」;
+     treat those PRs like any dependency change (verified alone, needs-mac-check). The real-model check
      (`live-model` in `pr-checks.yml`) translates a tiny synthetic workbook and document with a real model; it reads the
      `ANTHROPIC_API_KEY` Actions secret, never runs for pull requests from forks, and skips with a notice when the secret is missing.
 3. maple's handover list (only what no runner can do): real Microsoft Word and Excel behaviour (accepting or rejecting revisions,

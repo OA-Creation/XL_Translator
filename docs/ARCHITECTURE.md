@@ -456,6 +456,10 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
   不进每个 PR；每晚失败自动开 issue「Windows 完整测试失败（每晚定时）」。
 - 依赖漏洞检查（`.github/workflows/dependency-audit.yml`）：每周一次，对发布用的 Python 依赖跑 pip-audit、
   对界面依赖跑 npm audit；改这些依赖的 PR 也跑；每周失败自动开 issue「依赖有已公开漏洞（每周检查）」。
+- 插件上游检查（`.github/workflows/component-updates.yml`，`scripts/component_upstream_check.py`）：每周一次，查一键安装的
+  插件（BabelDOC、PDF 处理组件、文字识别组件）在上游有没有新版本。BabelDOC 出新版就改 `scripts/babeldoc_component_manifest.py`
+  里的版本号、重新生成清单、开升级 PR 并触发全套检查；其他组件开 / 更新 issue「插件上游有新版本（每周检查）」。
+  故意不跟的包写在脚本的 `HOLD` 里。用户端始终只装清单里测过、锁了 SHA-256 的版本。
 - 打版本标签前另跑 `bash scripts/run_release_env_tests.sh`（见 `AGENTS.md` 第 8 条）。
 - 升级 tauri 或其插件时按 `TAURI_UPGRADE_CHECKLIST.md` 逐条复核。
 

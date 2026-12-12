@@ -4,6 +4,7 @@
 
     python scripts/babeldoc_component_manifest.py            # 写 core/babeldoc_component_manifest.py
     python scripts/babeldoc_component_manifest.py --check    # 只核对，清单过期时退出 1
+    python scripts/babeldoc_component_manifest.py --babeldoc-version 0.9.0   # 升版本：改本文件里的版本号再生成
 
 做法：
 1. 用 ``uv pip compile`` 按三个平台（macOS 12 arm64、Windows x64、Linux x64，都是 Python 3.11）
@@ -53,13 +54,26 @@ PLATFORMS = {
 }
 
 # 版面模型和 tiktoken 词表：GitHub 上没有，SHA-256 和大小取自真装过 BabelDOC 0.7.1 的 Mac；0.8.2 的 SHA3-256 与 0.7.1 相同，文件没变
-# （~/.cache/babeldoc，BabelDOC 下载时已按它自己的 SHA3-256 核对过）。
-ASSET_SHA256: dict[str, tuple[int, str]] = {
+# （~/.cache/babeldoc，BabelDOC 下载时已按它自己的 SHA3-256 核对过）。第三项是那时 BabelDOC 给的 SHA3-256：
+# 升级后 BabelDOC 换了文件（SHA3 变了），这里的 SHA-256 就不对了，生成时直接报错，不能静默写进清单
+# （每周的自动升级 PR 会因此失败，要人在装过新版的机器上重新取这两个值）。
+ASSET_SHA256: dict[str, tuple[int, str, str]] = {
     "doclayout_yolo_docstructbench_imgsz1024.onnx":
-        (75324598, "fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21"),
+        (75324598, "fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21",
+         "60be061226930524958b5465c8c04af3d7c03bcb0beb66454f5da9f792e3cf2a"),
     "fb374d419588a4632f3f557e76b4b70aebbca790":
-        (3613922, "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d"),
+        (3613922, "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d",
+         "cb04bcda5782cfbbe77f2f991d92c0ea785d9496ef1137c91dfc3c8c324528d6"),
 }
+
+
+def _hand_filled(name: str, sha3: str) -> tuple[int, str]:
+    size, sha256, expected = ASSET_SHA256[name]
+    if sha3 != expected:
+        raise SystemExit(f"BabelDOC {BABELDOC_VERSION} 换了 {name}（SHA3-256 {expected} -> {sha3}）："
+                         "在装过这一版的机器上重新取它的大小和 SHA-256，更新 ASSET_SHA256")
+    return size, sha256
+
 
 _HF = "https://huggingface.co/datasets/awwaawwa/BabelDOC-Assets/resolve/main"
 _HF_MIRROR = "https://hf-mirror.com/datasets/awwaawwa/BabelDOC-Assets/resolve/main"
@@ -163,7 +177,7 @@ def _assets(meta: dict) -> list[dict]:
                            "urls": [f"{_GITHUB}/{folder}/{name}", f"{_HF}/{folder}/{name}?download=true",
                                     f"{_HF_MIRROR}/{folder}/{name}?download=true", f"{_MODELSCOPE}/{folder}/{name}"]})
     model = "doclayout_yolo_docstructbench_imgsz1024.onnx"
-    size, sha256 = ASSET_SHA256[model]
+    size, sha256 = _hand_filled(model, meta["model_sha3"])
     assets.append({"folder": "models", "name": model, "size": size, "sha3": meta["model_sha3"], "sha256": sha256,
                    "urls": ["https://huggingface.co/wybxc/DocLayout-YOLO-DocStructBench-onnx/resolve/main/"
                             f"{model}?download=true",
@@ -172,7 +186,7 @@ def _assets(meta: dict) -> list[dict]:
                             "https://www.modelscope.cn/models/AI-ModelScope/DocLayout-YOLO-DocStructBench-onnx/"
                             f"resolve/master/{model}"]})
     for name, sha3 in meta["tiktoken"].items():
-        size, sha256 = ASSET_SHA256[name]
+        size, sha256 = _hand_filled(name, sha3)
         assets.append({"folder": "tiktoken", "name": name, "size": size, "sha3": sha3, "sha256": sha256,
                        "urls": ["https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken",
                                 f"{_HF}/tiktoken/{name}?download=true", f"{_MODELSCOPE}/tiktoken/{name}"]})
@@ -215,10 +229,26 @@ def render(manifest: dict[str, list[dict]], assets: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
+def _set_babeldoc_version(version: str) -> None:
+    global BABELDOC_VERSION
+    if not re.fullmatch(r"\d+(\.\d+)+", version):
+        raise SystemExit(f"不像版本号：{version!r}")
+    script = Path(__file__)
+    text, count = re.subn(r'^BABELDOC_VERSION = "[^"]*"$', f'BABELDOC_VERSION = "{version}"',
+                          script.read_text(encoding="utf-8"), count=1, flags=re.M)
+    if count != 1:
+        raise SystemExit("没找到 BABELDOC_VERSION 这一行")
+    script.write_text(text, encoding="utf-8")
+    BABELDOC_VERSION = version
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--babeldoc-version", help="把本脚本固定的 BabelDOC 版本改成这一版，再生成清单")
     args = parser.parse_args()
+    if args.babeldoc_version and args.babeldoc_version != BABELDOC_VERSION:
+        _set_babeldoc_version(args.babeldoc_version)
     cache: dict = {}
     manifest: dict[str, list[dict]] = {}
     with tempfile.TemporaryDirectory() as folder:
