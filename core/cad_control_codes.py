@@ -273,6 +273,11 @@ def iter_cad_control_spans(text: str) -> list[CadControlSpan]:
             else:
                 pos += 1
             continue
+        # 类别 2c：尺寸标注替代文字里代表测量值的 <>（「<> 通长」）：翻译时原样留着，CAD 显示时换成数值。
+        if char == "<" and text.startswith("<>", pos):
+            spans.append(CadControlSpan(pos, pos + 2, "measurement", "<>"))
+            pos += 2
+            continue
         # 类别 2b：未转义的 MTEXT 分组花括号
         if char in "{}":
             spans.append(CadControlSpan(pos, pos + 1, "mtext_brace", char))
