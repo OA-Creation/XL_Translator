@@ -119,7 +119,7 @@ def replace_file(source: Path, target: Path) -> None:
         except PermissionError as exc:
             if delay is None or os.name != "nt":
                 raise
-            logger.debug(f"[组件安装] {target.name} 暂时无法改名，稍后再试：{exc!r}")
+            logger.debug(f"[替换文件] {target.name} 暂时无法改名，稍后再试：{exc!r}")
             time.sleep(delay)
 
 

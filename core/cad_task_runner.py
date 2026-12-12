@@ -5,7 +5,6 @@ from __future__ import annotations
 import queue
 import hashlib
 import json
-import os
 import re
 import shutil
 import threading
@@ -28,6 +27,7 @@ from core.cad_translation import (
     read_profile_inputs,
 )
 from core.cad_review import pipeline_options_snapshot
+from core.component_download import replace_file
 from core.concurrent_calls import wait_result
 from core.file_progress import FileProgressReporter, file_progress_id
 from core.language_registry import get_target_lang_display
@@ -387,7 +387,8 @@ class CadTaskRunner(BaseTaskRunner):
         if staged.exists():
             staged.unlink()
         shutil.copy2(result.output, staged)
-        os.replace(staged, output)
+        # Windows 上用户正在看上一版成品（AutoCAD、预览开着）时改名会被拒：等一会儿再试，一共等十几秒。
+        replace_file(staged, output)
         result.output = output
         # Companion reports stay in the process store, but their output link
         # must point at the published user deliverable rather than the private
