@@ -25,6 +25,17 @@
 - **Your own rules**: custom translation rules, glossary and translation memory, getting more accurate with use.
 - **Free and open source**: MIT license.
 
+> 中文：开源免费的文档翻译软件，Excel、Word、PPT、PDF、CAD 图纸（DWG/DXF）都能翻，见 [README.md](README.md)。
+> Français : logiciel libre de traduction de documents (Excel, Word, PowerPoint, PDF) et de plans AutoCAD (DWG/DXF), par exemple du chinois vers le français.
+
+## Use cases
+
+- **CAD drawing translation**: translate Chinese construction drawings and floor plans (DWG/DXF) into French or English, with title blocks, door and window schedules, notes and dimensions written back in place.
+- **Excel translation**: bills of quantities, quotations and material lists, with merged cells and number formats unchanged.
+- **Word and PowerPoint translation**: contracts, papers and slide decks, bilingual or translation only.
+- **PDF translation**: papers and manuals re-laid out on the original page; scanned pages too (needs a model that can generate images).
+- **Offline translation with local models**: Ollama, LM Studio and other local servers keep files on your machine; or bring your own DeepSeek, OpenAI or Claude API key.
+
 ## Supported files
 
 Excel, Word, PowerPoint, PDF, CAD, subtitles and text are built in; other formats are added with extensions (last row of the table).
