@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from config import DEFAULT_OUTPUT_MODE
 from settings import AppSettings, ExtensionSettings
 
 #: 运行时注册的类型的页面键前缀，如 ``ext:srt``。
@@ -76,3 +77,17 @@ def set_surface_setting(settings: AppSettings, key: str, name: str, value: Any) 
     if attribute not in AppSettings.model_fields:
         raise AttributeError(f"settings have no {attribute!r}")
     setattr(settings, attribute, value)
+
+
+def surface_output_mode(settings: AppSettings, key: str) -> str:
+    """页面 ``key`` 的「译文存放」：``source_folder``（放回源文件夹）或 ``task_folder``。
+
+    内置页面的输出设置是一整节（``excel_output``、``word_output``、``pdf_output``、
+    ``cad_output``），不是平铺字段，所以不能用 ``surface_setting(…, "output_mode")``
+    （那样会读不存在的 ``excel_output_mode``，一直拿到默认值）。
+    """
+    if is_extension_key(key):
+        section: object = extension_settings(settings, key)
+    else:
+        section = getattr(settings, f"{str(key or '').strip().lower()}_output", None)
+    return str(getattr(section, "output_mode", DEFAULT_OUTPUT_MODE) or DEFAULT_OUTPUT_MODE)

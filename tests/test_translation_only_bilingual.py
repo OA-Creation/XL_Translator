@@ -24,6 +24,7 @@ from core.word_task_runner import WordTaskRunner
 from settings import AppSettings
 from tests import test_excel_resume as excel_helpers
 from tests import test_word_resume as word_helpers
+from tests.output_mode_pins import pin_task_folder
 
 SUBTOTAL = "6.1.1 土石方工程合计  Total of Earthworks"
 
@@ -98,7 +99,7 @@ class WordTranslationOnlyBilingualTests(unittest.TestCase):
             root = Path(temporary)
             path = root / "boq.docx"
             word_helpers.WordResumeTests._make_docx(path, [SUBTOTAL, "混凝土垫层"])
-            settings = AppSettings(source_lang="zh", target_lang="fr")
+            settings = pin_task_folder(AppSettings(source_lang="zh", target_lang="fr"))
             settings.word_output.output_translation_only = translation_only
             runner = WordTaskRunner(
                 [WordFileItem(path=path, name=path.name, size_kb=1.0)], settings, source_root=root,

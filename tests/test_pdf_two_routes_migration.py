@@ -32,8 +32,8 @@ class PdfTwoRoutesMigrationTests(IsolatedAppDataTestCase):
         folder = self.app_data_dir / "backups" / "settings"
         return sorted(folder.iterdir()) if folder.exists() else []
 
-    def test_schema_is_v42(self) -> None:
-        self.assertEqual(SETTINGS_SCHEMA_VERSION, 42)
+    def test_schema_is_at_least_v42(self) -> None:
+        self.assertGreaterEqual(SETTINGS_SCHEMA_VERSION, 42)
 
     def test_new_install_defaults_to_smart_mix(self) -> None:
         self.assertEqual(settings_module.load_settings().pdf.translation_route, "auto")

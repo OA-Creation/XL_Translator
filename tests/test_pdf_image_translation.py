@@ -3232,6 +3232,8 @@ def _page_review_settings(root: Path) -> AppSettings:
     settings.pdf.translation_route = "image"
     settings.output.use_custom_output_dir = True
     settings.output.custom_output_dir = str(root / "out")
+    # 写的时候默认还是单独的翻译文件夹；v43 起默认放回源文件夹，这里钉住旧布局。
+    settings.pdf_output.output_mode = "task_folder"
     settings.pdf.page_generation_concurrency = 1
     settings.image_model_role.source_role = SOURCE_INDEPENDENT
     settings.image_model_role.cloud_provider = "custom_openai"

@@ -38,6 +38,7 @@ from engines.base_engine import TranslationEngine
 from settings import AppSettings
 from tests import test_excel_resume as excel_helpers
 from tests import test_word_resume as word_helpers
+from tests.output_mode_pins import pin_task_folder
 
 REBAR = "钢筋 Rebar HRB400 Ø12"
 CONCRETE = "混凝土 C30 Concrete"
@@ -221,7 +222,7 @@ class WordTranslationOnlyMixedTests(unittest.TestCase):
             root = Path(temporary)
             path = root / "boq.docx"
             word_helpers.WordResumeTests._make_docx(path, [REBAR, CONCRETE, TOTAL, RECEPTION, "混凝土垫层"])
-            settings = AppSettings(source_lang="zh", target_lang="fr")
+            settings = pin_task_folder(AppSettings(source_lang="zh", target_lang="fr"))
             settings.word_output.output_translation_only = True
             runner = WordTaskRunner([WordFileItem(path=path, name=path.name, size_kb=1.0)], settings, source_root=root)
             with ExitStack() as stack:

@@ -27,6 +27,7 @@ from core.internal_switches import RESUME_LEDGER, env_name
 from core.translation_core import resume_ledger
 from core.translation_core.resume_ledger import LedgerWriter, ReplayEngine, fingerprint, load, term_signature
 from tests.app_data_isolation import IsolatedAppDataTestCase
+from tests.output_mode_pins import save_task_folder_settings
 
 SHARED = ["主体结构采用钢筋混凝土。", "施工前应核对图纸。"]
 SENT: list[str] = []
@@ -73,6 +74,8 @@ class ResumeLedgerTaskTests(IsolatedAppDataTestCase):
         stack.enter_context(patch.dict("os.environ", {env_name("align_store_sentences"): "0"}))
         from api.app import create_app
 
+        # 这组看的是「单独的翻译文件夹」布局（两次输出在不同文件夹里逐字节比较）。
+        save_task_folder_settings(extensions=("text",))
         self.client = stack.enter_context(TestClient(create_app()))
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

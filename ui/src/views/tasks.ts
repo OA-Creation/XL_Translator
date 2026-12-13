@@ -375,7 +375,9 @@ function taskSnapshotRows(task: TaskStatus): Array<[string, string]> {
   const configuredOutput = record(snapshot.excel_output || snapshot.word_output || snapshot.pdf_output || snapshot.cad_output);
   const outputPath =
     firstText({ ...snapshot, ...output, ...configuredOutput }, ["output_dir", "output_directory", "custom_output_dir"]) ||
-    (configuredOutput.use_custom_output_dir === false ? t("源文件旁边新建的输出文件夹") : t("本次任务的输出文件夹"));
+    (configuredOutput.output_mode === "source_folder"
+      ? t("直接放回源文件夹")
+      : configuredOutput.use_custom_output_dir === false ? t("源文件旁边新建的输出文件夹") : t("本次任务的输出文件夹"));
   const throughput = record(snapshot.throughput);
   // 一份任务里几个模型角色常常走同一条连接（同一个 provider、同一个 base_url），
   // 而 resource_groups 与 task_snapshot.connections 又是同一批连接的两次成像。

@@ -369,3 +369,47 @@ def _migrate_pdf_two_routes(payload: dict, stored_version: int) -> dict:
     migrated = dict(payload)
     migrated["pdf"] = pdf
     return migrated
+
+
+# 带输出位置三项（output_mode / use_custom_output_dir / custom_output_dir）的设置节。
+_OUTPUT_SECTIONS = ("output", "excel_output", "word_output", "pdf_output", "cad_output")
+
+
+def _output_mode_moved(section: object) -> object:
+    """One output section on the pre-v43 default moves to 「直接放回源文件夹」.
+
+    A section counts as untouched when it still says ``task_folder`` (or has no
+    ``output_mode`` at all) *and* has no custom output folder switched on.  A
+    custom folder is a deliberate choice that only makes sense with a separate
+    translation folder, so that section keeps ``task_folder``.
+    """
+    if not isinstance(section, dict):
+        return section
+    if str(section.get("output_mode", "task_folder") or "task_folder") != "task_folder":
+        return section
+    if bool(section.get("use_custom_output_dir", False)):
+        return section
+    return {**section, "output_mode": "source_folder"}
+
+
+def _migrate_output_mode_default(payload: dict, stored_version: int) -> dict:
+    """v43: every page's default output location became 「直接放回源文件夹」.
+
+    Up to v42 the default was ``task_folder`` and the whole model is written to
+    disk on every save, so an old file cannot tell the default apart from a
+    deliberate pick.  Same reasoning as the theme (v30) and domain (v33)
+    migrations: a section still on the old default moves to the new one, once,
+    at read time.  A section with a custom output folder switched on keeps its
+    separate translation folder (see ``_output_mode_moved``).  Runtime-registered
+    types (``extensions[<id>]``) are handled the same way.
+    """
+    if stored_version >= 43:
+        return payload
+    migrated = dict(payload)
+    for key in _OUTPUT_SECTIONS:
+        if key in migrated:
+            migrated[key] = _output_mode_moved(migrated[key])
+    extensions = migrated.get("extensions")
+    if isinstance(extensions, dict):
+        migrated["extensions"] = {name: _output_mode_moved(entry) for name, entry in extensions.items()}
+    return migrated

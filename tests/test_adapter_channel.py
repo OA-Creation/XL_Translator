@@ -88,11 +88,18 @@ def test_the_page_writes_to_its_own_output_location(tmp_path: Path):
     source = tmp_path / "docs"
     source.mkdir()
     settings = AppSettings(target_lang="fr")
+    # v43 起默认直接放回源文件夹。
+    runner = surface.build_runner(_runner_request(settings, source))
+    assert runner._output_dir == source
+
+    settings.extensions["echo"] = ExtensionSettings(output_mode="task_folder")
     runner = surface.build_runner(_runner_request(settings, source))
     assert runner._output_dir.parent == source
 
     custom = tmp_path / "out"
-    settings.extensions["echo"] = ExtensionSettings(use_custom_output_dir=True, custom_output_dir=str(custom))
+    settings.extensions["echo"] = ExtensionSettings(
+        output_mode="task_folder", use_custom_output_dir=True, custom_output_dir=str(custom)
+    )
     runner = surface.build_runner(_runner_request(settings, source))
     assert runner._output_dir.parent == custom
     assert runner._output_dir.name.startswith("docs_翻译输出_")
@@ -114,6 +121,7 @@ def test_an_unusable_output_location_falls_back_to_the_desktop(tmp_path: Path, m
             "target_lang": "fr",
             "extensions": {
                 "echo": {
+                    "output_mode": "task_folder",
                     "use_custom_output_dir": True,
                     "custom_output_dir": str(blocker),
                     "fallback_output_dir": str(tmp_path / "old-fallback"),
