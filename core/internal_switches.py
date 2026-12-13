@@ -203,6 +203,12 @@ CAD_CYRILLIC_FONT = "cad_cyrillic_font"
 # 译文；底色不干净（压在照片、印章、手写上）的行不盖，保留原文列入「需复核」。会改译文（以前这类页没有译文），
 # 先默认关，等批测（docs/VERIFICATION_BATCHES.md）。有图像模型时扫描页照旧整页图像翻译。
 PDF_SCAN_OVERLAY_FALLBACK = "pdf_scan_overlay_fallback"
+# PDF 扫描件叠的看不见的文字层（可搜索 PDF，core/pdf_vector/hidden_text.py）：除了渲染模式 3，字照常画但被后画的
+# 整页扫描图盖住的（ABBYY「文字在页面图像下面」）、透明度为 0 的（没装 PDF 处理组件时也认）也不算看得见的字；扫描
+# 图上另有少量看得见的字（扫描后加的页脚、水印字）的页仍是扫描页。这些页以前按文字页段落重排或转 Word，译文写在
+# 扫描图上面、原图里的字没盖住；现在按扫描页走：有图像模型整页图像翻译，没有时（开关 pdf_scan_overlay_fallback）
+# 识别后盖字。盖字时只拿掉看不见的那层字，看得见的字留着照常翻。会改译文，先默认关，等批测。
+PDF_SCAN_HIDDEN_TEXT = "pdf_scan_hidden_text"
 
 # CAD 仅译文：四周没有格线的多行文字（说明、图名、引出注释）译文变长时也防溢出（core.cad_loose_mtext）。
 # 以前只管格子里的多行文字，格子外的不缩也不报告：没设宽度的一行伸过旁边的文字、线，设了宽度的多折几行压到下面。
@@ -290,6 +296,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_SPREAD_JOIN: True,
     PDF_INPLACE_COLUMN_EDGE: True,
     PDF_SCAN_OVERLAY_FALLBACK: False,
+    PDF_SCAN_HIDDEN_TEXT: False,
     CAD_OTHER_LAYOUTS: False,
     CAD_DIMENSION_TEXT: False,
     CAD_MLEADER_TEXT: False,
