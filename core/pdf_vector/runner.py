@@ -133,6 +133,7 @@ class InplaceResult:
     review_draft: int = 0       # written: the last draft after the review kept objecting, listed for review
     not_written: int = 0        # translated but could not be placed safely
     overflow_written: int = 0    # written despite insufficient verified space
+    busy_background: int = 0    # scan page: line on a photo, stamp or handwriting, not covered, listed for review
     ocr_used: bool = False
     # 原文不是拉丁字母（中日韩、俄文、阿拉伯文……），画成线条的字没有去识别：
     # 只有西文的识别数据，或文字识别组件不认这种文字
@@ -172,6 +173,7 @@ _REASON_TEXT = {
     "residual_source": "译文中仍有原文",
     "font_missing_glyph": "本机字体缺少译文中的字",
     "unsupported_script": "译文需要连写排版，暂不支持原位替换",
+    "busy_background": "压在图片、印章、手写或色块边上，没有盖住原文",
 }
 
 
@@ -206,6 +208,8 @@ def translate_page_inplace(
     ocr_rotations: tuple[int, ...] = (0, 90, 270),
     resume_writer=None,
     resume_replay=None,
+    scan_page: bool = False,
+    reread: Callable[[list[dict], Path, Path], object] | None = None,
 ) -> InplaceResult:
     """Translate one page in place; the result PDF holds that single page.
 
@@ -218,7 +222,12 @@ def translate_page_inplace(
     from what the page says, text layer and lettering together.  ``paint_raster``: the
     page is one picture (a screenshot, core/pdf_screenshot.py); the lines read from it
     are covered with the colour around them before the translation is written.
-    ``ocr_rotations``: the turns Tesseract reads the page at (a screenshot only needs 0)."""
+    ``ocr_rotations``: the turns Tesseract reads the page at (a screenshot only needs 0).
+    ``scan_page``: the page is a scan (one picture, no image model to redraw it): its hidden text layer
+    (a searchable scan's) is dropped, the lines read from the picture are painted over as with
+    ``paint_raster``, and lines on a busy ground (a photo, a stamp, handwriting) keep their source and are
+    listed for review instead of being smudged.  ``reread(rows, page_pdf, work_dir)`` may read the OCR rows
+    again (a vision model, box by box) before they are translated."""
     def say(level: str, message: str) -> None:
         if log:
             log(level, message)
@@ -234,8 +243,11 @@ def translate_page_inplace(
     with fitz.open(source_pdf) as src:
         one = fitz.open()
         one.insert_pdf(src, from_page=page_index, to_page=page_index)
+        if scan_page:
+            _drop_text_layer(one[0])
         one.save(page_pdf)
         one.close()
+    paint_raster = paint_raster or scan_page
 
     auto_source = source_lang in ("", "auto", None)
     page_lang = ""
@@ -272,6 +284,15 @@ def translate_page_inplace(
                        progress=lambda done, total: tell("ocr", done, total),
                        reader=reader)
     rows = info["rows"]
+    if reread is not None and rows:
+        try:
+            reread(rows, page_pdf, work_dir / "reread")
+        except Exception as exc:  # noqa: BLE001 - the local reading stays
+            say("INFO", f"原位替换：看图模型逐框读字没成功，用本地文字识别的结果（{exc}）")
+    if scan_page:
+        for r in rows:
+            if r.get("origin") != "native":
+                r["scan_line"] = True  # 写回时按扫描件清理、取字色（core/pdf_vector/writeback.py RUN_SAME_SCAN）
     if use_reader and auto_source:
         # 画成线条的字也读出来了：原文语言按整页（文字层 + 识别结果）定，文字层只有
         # 编号、或只有图框里几行英文的中文图纸不再按西文翻
@@ -297,7 +318,7 @@ def translate_page_inplace(
     tell("write", 0, 2)
     rep = writeback.run(
         page_pdf, manifest, out_pdf, work_dir / "preview.png", report_path,
-        fonts=fonts, fit=fit, overflow_policy=overflow_policy, paint_raster=paint_raster,
+        fonts=fonts, fit=fit, overflow_policy=overflow_policy, paint_raster=paint_raster, keep_busy=scan_page,
     )
     tell("write", 1, 2)
     check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv")
@@ -311,7 +332,7 @@ def translate_page_inplace(
         write_json(manifest, {**info, "rows": rows, "summary": summary})
         rep = writeback.run(
             page_pdf, manifest, out_pdf, work_dir / "preview.png", report_path,
-            fonts=fonts, fit=fit, overflow_policy=overflow_policy, paint_raster=paint_raster,
+            fonts=fonts, fit=fit, overflow_policy=overflow_policy, paint_raster=paint_raster, keep_busy=scan_page,
         )
         check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv")
     tell("write", 2, 2)
@@ -324,6 +345,7 @@ def translate_page_inplace(
         {"text": r["source_text"], "reason": reason_text(r["decision_reason"] if r["decision"] == "review"
                                                          else skipped.get(r["id"], "")),
          "box_px": r["display_box"], **({"kind": "untranslated"} if r["id"] in missing else {}),
+         **({"kind": "busy_background"} if skipped.get(r["id"]) == "busy_background" else {}),
          **({"detail": r["review_note"]} if r["decision"] == "review" and r.get("review_note") else {})}
         for r in rows
         if r["decision"] == "review" or (r["id"] in decided_write and r["id"] not in written_ids)
@@ -364,6 +386,7 @@ def translate_page_inplace(
         answered=sum(1 for r in rows if r.get("model_output") or r.get("translation_source") == "glossary"),
         not_written=len(decided_write - written_ids),
         overflow_written=overflow_written,
+        busy_background=sum(1 for r in rows if r["id"] in decided_write and skipped.get(r["id"]) == "busy_background"),
         term_review=sum(1 for r in rows if r.get("term_review") and r["id"] in written_ids),
         review_draft=sum(
             1 for r in rows if r.get("decision_reason") == "model_review_draft" and r["id"] in written_ids
@@ -380,6 +403,16 @@ def translate_page_inplace(
         result.error = "自检没有通过，这一页保留原样"
         say("WARN", f"原位替换：第 {page_index + 1} 页自检没有通过（{_qa_reason(check)}），保留原页。")
     return result
+
+
+def _drop_text_layer(page) -> None:
+    """扫描页上叠着的文字层（扫描仪识别的、看不见的字）拿掉：看得见的字在图里，由文字识别重新读；
+    留着它会把同一行读两遍，译文盖上去后它也和页面对不上。"""
+    if not page.get_text("text").strip():
+        return
+    page.add_redact_annot(page.rect, fill=False)
+    page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE,
+                          text=fitz.PDF_REDACT_TEXT_REMOVE)
 
 
 def _rows_that_removed_graphics(page_pdf: Path, rows: list[dict], rep: dict, check: dict, dpi: float) -> set[str]:

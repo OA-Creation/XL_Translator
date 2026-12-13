@@ -91,6 +91,9 @@ class PdfInplacePagesMixin:
         kind_info = self._page_kind_info(record.source_path, page.page_number - 1)
         native_only = (not _pit.needs_ocr(kind_info) if kind_info is not None
                        else not _pit.is_oversized_page(page.page_width_pt, page.page_height_pt))
+        # 扫描页（没有图像模型时才会走到这里，_decide_page_route）：整页是一张图，识别出的行按底色盖住再写
+        # 译文，底色不干净的行保留原文列入复核；有能看图的模型时逐框再读一遍（与整页图像翻译前读字相同）。
+        scan_page = kind_info is not None and kind_info.kind == _pit.KIND_SCAN
         pdf_settings = self._settings.pdf
         target_lang = str(pdf_settings.target_lang or "zh")
         try:
@@ -121,6 +124,9 @@ class PdfInplacePagesMixin:
                 fallback_lang=self._document_source_lang(record, target_lang),
                 resume_writer=getattr(self, "_resume_writer", None),
                 resume_replay=getattr(self, "_resume_replay", None),
+                scan_page=scan_page,
+                reread=(lambda rows, page_pdf, work_dir: self._reread_scan_rows(head, rows, page_pdf, work_dir))
+                if scan_page else None,
             )
         except Exception as exc:  # noqa: BLE001 - one page only costs that page
             _pit.logger.debug(f"[PDF] 原位替换失败：{exc!r}")
@@ -150,7 +156,7 @@ class PdfInplacePagesMixin:
                     route="inplace",
                     manifest_path=str(work / "manifest.json"),
                     writeback_path=str(work / "writeback.json"),
-                    paint_raster=False,
+                    paint_raster=scan_page,
                     source_lang=str(getattr(result, "source_lang", "") or ""),
                     inplace_pdf_path=str(result.output_pdf or ""),
                     scene_profile=str(getattr(result, "scene_profile", "") or ""),
@@ -163,10 +169,13 @@ class PdfInplacePagesMixin:
             ):
                 # 西文译好了，旁边画成线条的中文读成了乱码
                 note = f"（{_pit._INPLACE_LATIN_OCR_HINT}）"
+            busy = int(getattr(result, "busy_background", 0) or 0)
             page.inplace_message = (
                 f"已替换 {result.written} 处，数字和编号等 {result.kept} 处不需要翻译，"
-                f"{page.inplace_review} 处认不准保留原文{note}"
+                f"{page.inplace_review - busy} 处认不准保留原文{note}"
             )
+            if busy:
+                page.inplace_message += f"；{busy} 处压在图片、印章、手写或色块边上，没有盖住原文，需复核"
             if page.inplace_overflow:
                 page.inplace_message += f"；{page.inplace_overflow} 处空间不足仍写入译文，需复核"
             if page.inplace_untranslated:
@@ -185,6 +194,14 @@ class PdfInplacePagesMixin:
                 latin_ocr_only=bool(getattr(result, "ocr_latin_only", False)),
             )
             self._log("WARN", f"[{record.name}] 第 {page.page_number} 页：{page.inplace_message}")
+
+    def _reread_scan_rows(self: PdfImageTranslationRunner, head: str, rows: list[dict], page_pdf: Path,
+                          work_dir: Path) -> None:
+        """扫描页识别出的行请能看图的模型逐框再读（core/pdf_page_text_list.py），都不能看图时留本地识别的字，
+        由原位替换按识别把握决定哪些行翻译。"""
+        label = self._read_scanned_rows(rows, page_pdf, work_dir)
+        if label:
+            self._log("INFO", f"{head}扫描页的字由{label}逐框读过一遍。")
 
     def _requeue_failed_word_inplace_pages(self: PdfImageTranslationRunner, prepared_files: list) -> bool:
         """转不成 Word、改走原位替换也没成功的页：保底方式是整页图像翻译时，撤掉页记录，

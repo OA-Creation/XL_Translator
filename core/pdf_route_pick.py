@@ -109,6 +109,17 @@ class PdfRoutePickMixin:
     _babeldoc_pages: dict[tuple[str, int], dict[str, Any]]
     _word_candidates: dict[tuple[str, int], dict[str, Any]]
     _log: Any
+    _page_kind_info: Any
+
+    def _scan_overlay_done(self, record: PdfFileRecord, page: Any) -> bool:
+        """扫描页识别后原位覆盖的页（开关 pdf_scan_overlay_fallback）不用这里的检查：原文那一页没有文字层可比，
+        译文里的数字都会算成「多出来的」；它的数字已在原位替换自己的检查里和识别出的原文对过。"""
+        from core.internal_switches import PDF_SCAN_OVERLAY_FALLBACK, is_enabled
+        from core.pdf_routes import scan_overlay_page
+
+        if not is_enabled(PDF_SCAN_OVERLAY_FALLBACK):
+            return False
+        return scan_overlay_page(self._page_kind_info(record.source_path, page.page_number - 1))
 
     def _pick_least_bad_pages(self, prepared_files: list[Any]) -> None:
         """原位替换译好的、段落重排或转 Word 没通过检查才退过来的页：查原位替换的结果，没过就挑毛病最轻的一份。"""
@@ -121,7 +132,8 @@ class PdfRoutePickMixin:
             pages = [page for page in record.pages
                      if page.inplace_requested and page.inplace_status == "done" and page.inplace_pdf_path
                      and (key, page.page_number) not in picked
-                     and (page.route_note or self._fallback_candidates(key, page.page_number))]
+                     and (page.route_note or self._fallback_candidates(key, page.page_number))
+                     and not self._scan_overlay_done(record, page)]
             if not pages:
                 continue
             picked.update((key, page.page_number) for page in pages)

@@ -198,6 +198,12 @@ PDF_INPLACE_COLUMN_EDGE = "pdf_inplace_column_edge"
 # 「推荐字体」没有这类语言的字体，退回原样式；中文图纸原样式带中文大字体，AutoCAD 把这些字母按全角汉字宽度画，
 # 字距大、排版估宽又按半角算，叠在一起（反馈 #42）。「原字体」也一样换。只改字体，不改译文；批测第 6 批（2026-12-08）不变差后默认开。
 CAD_CYRILLIC_FONT = "cad_cyrillic_font"
+# PDF 按页自动选择：扫描页要整页图像翻译、却没有图像翻译模型时，不再整页保留原样，改走原位替换（core/pdf_vector）：
+# 本地文字识别（PP-OCR）找出每行字，有能看图的文本模型时逐框再读一遍，译文走统一核心；每行按底色盖住原文、写上
+# 译文；底色不干净（压在照片、印章、手写上）的行不盖，保留原文列入「需复核」。会改译文（以前这类页没有译文），
+# 先默认关，等批测（docs/VERIFICATION_BATCHES.md）。有图像模型时扫描页照旧整页图像翻译。
+PDF_SCAN_OVERLAY_FALLBACK = "pdf_scan_overlay_fallback"
+
 # CAD 仅译文：四周没有格线的多行文字（说明、图名、引出注释）译文变长时也防溢出（core.cad_loose_mtext）。
 # 以前只管格子里的多行文字，格子外的不缩也不报告：没设宽度的一行伸过旁边的文字、线，设了宽度的多折几行压到下面。
 # 现在按单行文字那套边界缩字宽/字高（顶、中对齐的一行缩后插入点下移，基线不动），设了宽度的按下方（上方）最近的
@@ -283,6 +289,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_REFLOW_URL_GAPS: True,
     PDF_INPLACE_SPREAD_JOIN: True,
     PDF_INPLACE_COLUMN_EDGE: True,
+    PDF_SCAN_OVERLAY_FALLBACK: False,
     CAD_OTHER_LAYOUTS: False,
     CAD_DIMENSION_TEXT: False,
     CAD_MLEADER_TEXT: False,
