@@ -222,33 +222,33 @@ test("W5/Item 121: detectThinkingCapability matches open-ended generations acros
 test("W5/Item 121: resolveThinkingPillOptions & resolveActiveThinkingValue render honest pills and keep legacy compat", async () => {
   await i18nMod.setLocale("zh");
 
-  // Claude 5 代混合型：关闭（推荐） | 低 | 中 | 高 | 跟随默认
+  // Claude 5 代混合型：跟随默认 | 关闭（推荐） | 低 | 中 | 高（默认值「跟随默认」排第一）
   const claude5Cap = modelsMod.detectThinkingCapability({ provider: "claude", model: "claude-haiku-5-5" });
   const claude5Pills = modelsMod.resolveThinkingPillOptions(claude5Cap);
   assert.deepEqual(
     claude5Pills.map((p) => [p.value, p.label]),
     [
+      ["auto", "跟随默认"],
       ["off", "关闭（推荐）"],
       ["low", "低"],
       ["medium", "中"],
       ["high", "高"],
-      ["auto", "跟随默认"],
     ],
   );
   // 旧版保存的 "on" 映射到中档显示，不报错
   assert.equal(modelsMod.resolveActiveThinkingValue("on", claude5Cap), "medium");
   assert.equal(modelsMod.resolveActiveThinkingValue("off", claude5Cap), "off");
 
-  // 纯推理型（o4-mini）：低（推荐） | 中 | 高 | 跟随默认（无关闭按钮）
+  // 纯推理型（o4-mini）：跟随默认 | 低（推荐） | 中 | 高（无关闭按钮）
   const reasoningCap = modelsMod.detectThinkingCapability({ provider: "openai", model: "o4-mini" });
   const reasoningPills = modelsMod.resolveThinkingPillOptions(reasoningCap);
   assert.deepEqual(
     reasoningPills.map((p) => [p.value, p.label]),
     [
+      ["auto", "跟随默认"],
       ["low", "低（推荐）"],
       ["medium", "中"],
       ["high", "高"],
-      ["auto", "跟随默认"],
     ],
   );
   assert.equal(modelsMod.resolveActiveThinkingValue("off", reasoningCap), "auto");
