@@ -508,7 +508,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             # 调度器提到阶段 1 之前建：补译复核在阶段 1 就要发请求，它和阶段 2 的
             # 正文翻译必须共用同一个限流器，否则两边各按满并发跑会撞上接口上限。
             shared_scheduler = (
-                (self._api_scheduler or WeightedApiScheduler(concurrency))
+                (self._api_scheduler or WeightedApiScheduler(concurrency, start=self._rate.concurrency_start))
                 if not settings_runs_locally(settings)
                 else None
             )

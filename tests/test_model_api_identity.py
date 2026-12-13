@@ -38,7 +38,9 @@ class ModelApiIdentityTests(unittest.TestCase):
         self.assertEqual(snapshot["model"], "snapshot-model")
         # v38 起文字翻译的速率按「翻译参数 → Excel」，不再按模型保存的速率。
         self.assertEqual(snapshot["throughput"]["batch_size"], 20)
-        self.assertEqual(snapshot["throughput"]["concurrency"], 30)
+        # 「自动」档：从 20 起最多 64，快照里记下起点。
+        self.assertEqual(snapshot["throughput"]["concurrency"], 64)
+        self.assertEqual(snapshot["throughput"]["concurrency_start"], 20)
         settings.rate.excel.batch_items = 11
         settings.rate.excel.concurrency = 3
         with patch("core.model_roles.get_key", return_value="snapshot-secret"):
@@ -46,6 +48,7 @@ class ModelApiIdentityTests(unittest.TestCase):
         snapshot = context.model_snapshot[ROLE_TRANSLATION]
         self.assertEqual(snapshot["throughput"]["batch_size"], 11)
         self.assertEqual(snapshot["throughput"]["concurrency"], 3)
+        self.assertIsNone(snapshot["throughput"]["concurrency_start"])
         self.assertEqual(
             snapshot["api_scope"],
             api_key_scope("custom_openai", "https://snapshot.example/v1"),
@@ -68,7 +71,7 @@ class ModelApiIdentityTests(unittest.TestCase):
 
         self.assertEqual(len(context.api_groups), 1)
         group = next(iter(context.api_groups))
-        self.assertEqual(group[:3], ("cloud", "custom_openai", "https://text-api.example/v1"))
+        self.assertEqual(group[:3], ("cloud", "", "https://text-api.example/v1"))
         self.assertTrue(group[3])
         expected_key = "key::custom_openai::https://text-api.example/v1"
         provider_scope = api_key_scope("custom_openai", "https://text-api.example/v1")
@@ -107,8 +110,8 @@ class ModelApiIdentityTests(unittest.TestCase):
         self.assertEqual(
             {group[:3] for group in context.api_groups},
             {
-                ("cloud", "custom_openai", "https://image-api.example/v1"),
-                ("cloud", "custom_openai", "https://review-api.example/v1"),
+                ("cloud", "", "https://image-api.example/v1"),
+                ("cloud", "", "https://review-api.example/v1"),
             },
         )
         self.assertEqual(

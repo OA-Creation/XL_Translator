@@ -21,6 +21,15 @@ The rules (docs/TRANSLATION_UPGRADE_DESIGN_2026-12-02.md §3.1):
 Request *weights* (not request counts) are what the schedulers budget, so the
 "current × 2" requirement is counted in completed weight.
 
+Ramp mode (the 「自动」 rate preset, maple 2026-12-13, after Lantern's
+``src-tauri/src/ai/rate_limit.rs``): there is no fixed value.  The scheduler
+starts below its ceiling (text 20 of 64) and climbs by the same steps, with one
+extra condition taken from Lantern: a raise is only earned after the
+scheduler was actually full (a request had to wait for a slot, or every slot
+was taken) since the last change.  Growing a limit nobody is using would only
+make the next burst hit the provider harder.  The level a ramped connection
+reached is remembered even at the ceiling, so the next task starts there.
+
 This class holds no lock: every method is called with the owning scheduler's
 condition held.  Only the cross-task memory has its own lock.
 """
@@ -76,8 +85,13 @@ class AdaptiveConcurrency:
         *,
         start: int | None = None,
         clock: Callable[[], float] | None = None,
+        ramp: bool = False,
     ) -> None:
         self._clock = clock or (lambda: _now())
+        # Ramp mode: climbing needs the slots to have been used (see the
+        # module docstring).  ``_saturated`` is set by the owning scheduler.
+        self.ramp = bool(ramp)
+        self._saturated = False
         self.ceiling = max(1, int(ceiling or 1))
         self.capacity = self.ceiling if start is None else max(1, min(int(start), self.ceiling))
         self.recovery_wait = RECOVERY_QUIET_SECONDS
@@ -90,6 +104,10 @@ class AdaptiveConcurrency:
         self._level_before_raise: int | None = None
 
     # -- signals -----------------------------------------------------------
+
+    def note_saturated(self) -> None:
+        """Every slot was in use, or a request had to wait for one."""
+        self._saturated = True
 
     def note_limit_signal(self) -> None:
         """Any limit feedback, including stale ones: restart the quiet clock."""
@@ -124,6 +142,7 @@ class AdaptiveConcurrency:
         self.capacity = target
         self._quiet_since = now
         self._completed_weight = 0
+        self._saturated = False
         return target
 
     def record_success(self, weight: int, capacity: int) -> int | None:
@@ -146,6 +165,9 @@ class AdaptiveConcurrency:
             return None
         if self._completed_weight < SUCCESS_WEIGHT_FACTOR * capacity:
             return None
+        if self.ramp and not self._saturated:
+            # Nothing waited for a slot: the current level is enough.
+            return None
         target = raised_capacity(capacity, self.ceiling)
         # A limit during probation falls back one step, to this level.  (Falling
         # back to the last level that had fully held was tried: climbing every
@@ -155,6 +177,7 @@ class AdaptiveConcurrency:
         self._raised_at = now
         self._quiet_since = now
         self._completed_weight = 0
+        self._saturated = False
         self.capacity = target
         logger.debug(f"一段时间没有再被限流：并发 {capacity} → {target}（上限 {self.ceiling}）")
         return target
@@ -183,11 +206,16 @@ def remember_stable_level(
     ceiling: int,
     *,
     clock: Callable[[], float] | None = None,
+    keep_at_ceiling: bool = False,
 ) -> None:
-    """Keep a connection's limited level for the next task on it."""
+    """Keep a connection's limited level for the next task on it.
+
+    ``keep_at_ceiling``: a ramped connection (「自动」) keeps its level even
+    at the ceiling, so the next task does not climb from the start again.
+    """
     now = (clock or _now)()
     with _MEMORY_LOCK:
-        if level >= ceiling:
+        if level >= ceiling and not keep_at_ceiling:
             _MEMORY.pop(key, None)
         else:
             _MEMORY[key] = (max(1, int(level)), now)

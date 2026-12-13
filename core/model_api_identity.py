@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Hashable
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit, urlunsplit
 
-from config import normalize_cloud_base_url
+from config import (
+    CONCURRENCY_AUTO_MAX,
+    CONCURRENCY_AUTO_START,
+    PDF_IMAGE_AUTO_WORKERS_MAX,
+    normalize_cloud_base_url,
+)
 from core.connection_pool import allocate_connection
 from core.model_roles import (
     EffectiveModelConfig,
@@ -16,7 +23,8 @@ from core.model_roles import (
     list_effective_role_connections,
     resolve_effective_model_config,
 )
-from core.surface_rate import task_role_rate
+from core.rate_lanes import IMAGE_LANES, LANE_IMAGE_ALL, role_lane
+from core.surface_rate import task_role_rate, task_role_start
 from core.surface_settings import EXTENSION_PAGE_KEY
 from settings import AppSettings, api_key_scope, connection_key_scope
 
@@ -35,8 +43,17 @@ class TaskApiContext:
     # each connection are required by the Phase 7 group scheduler.  They are
     # intentionally derived from the effective configuration, never from a
     # mutable settings object after a task has started.
-    role_groups: dict[str, ApiGroupSignature] = field(default_factory=dict)
-    group_concurrency: dict[ApiGroupSignature, int] = field(default_factory=dict)
+    # One scheduler group per upstream (same Base URL + same key, maple
+    # 2026-12-13): every role on it shares one budget, one limit back-off and
+    # one remembered level.
+    role_groups: dict[str, Hashable] = field(default_factory=dict)
+    group_concurrency: dict[Hashable, int] = field(default_factory=dict)
+    # Groups on the 「自动」 rate preset and the level they start from; their
+    # ``group_concurrency`` is the ceiling they may climb to.
+    group_starts: dict[Hashable, int] = field(default_factory=dict)
+    # Sub-limits inside a group for image requests (core/rate_lanes.py):
+    # vision review, image generation, and both together.
+    group_lane_caps: dict[Hashable, dict[str, int]] = field(default_factory=dict)
     # The pool entry each role was allocated, plus the ordered fallback chain
     # frozen with it.  A task keeps its chain so a runtime switch stays inside
     # the set of connections that existed when it started.
@@ -47,17 +64,62 @@ class TaskApiContext:
     shared_connection_roles: frozenset[str] = frozenset()
 
 
+# Endpoint paths people paste after the Base URL; the upstream is the same.
+_ENDPOINT_SUFFIXES = (
+    "/chat/completions",
+    "/completions",
+    "/responses",
+    "/messages",
+    "/embeddings",
+    "/images/generations",
+    "/images/edits",
+)
+
+
+def upstream_url_key(base_url: str) -> str:
+    """The Base URL as the scheduler compares it.
+
+    Scheme and host compare case-insensitively, a trailing slash or a pasted
+    endpoint path (``…/v1/chat/completions``) does not make another upstream.
+    Only for grouping: requests still go to the URL the user configured.
+    """
+    text = str(base_url or "").strip().rstrip("/")
+    if not text:
+        return ""
+    parts = urlsplit(text)
+    path = parts.path.rstrip("/")
+    lowered = path.lower()
+    for suffix in _ENDPOINT_SUFFIXES:
+        if lowered.endswith(suffix):
+            path = path[: -len(suffix)].rstrip("/")
+            break
+    if parts.scheme and parts.netloc:
+        if not path:
+            path = "/v1"
+        return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, parts.query, "")).rstrip("/")
+    return text
+
+
 def api_group_signature_from_config(config: EffectiveModelConfig) -> ApiGroupSignature:
-    """Return a stable, non-secret identity for the upstream API used by a model."""
+    """Return a stable, non-secret identity for the upstream API used by a model.
+
+    The identity is the Base URL plus the key (maple 2026-12-13): the same relay
+    and the same key are one upstream whatever provider type, model or role
+    they were entered under, so they share one concurrency pool.  A provider
+    with no Base URL (an official API) is identified by its default address,
+    or by its name when it has none.
+    """
     mode = str(config.mode or "").strip() or "cloud"
     provider = str(config.provider or "").strip()
     if mode == "cloud":
-        base_url = normalize_cloud_base_url(provider, config.base_url).rstrip("/")
+        base_url = upstream_url_key(normalize_cloud_base_url(provider, config.base_url))
+        if not base_url:
+            base_url = f"provider:{provider}"
         key_hash = _hash_secret(config.api_key)
-        return ("cloud", provider, base_url, key_hash)
+        return ("cloud", "", base_url, key_hash)
 
-    base_url = str(config.base_url or "").strip().rstrip("/")
-    return ("local", provider, base_url, "")
+    base_url = upstream_url_key(str(config.base_url or ""))
+    return ("local", "", base_url or f"provider:{provider}", "")
 
 
 def task_model_roles_for_page(settings: AppSettings, page_key: str) -> tuple[str, ...]:
@@ -146,17 +208,31 @@ def task_api_context_for_page(
     api_groups = frozenset(api_group_signature_from_config(config) for config in configs)
     key_overrides: dict[str, str] = {}
     model_snapshot: dict[str, dict[str, object]] = {}
-    role_groups: dict[str, ApiGroupSignature] = {}
-    group_concurrency: dict[ApiGroupSignature, int] = {}
+    role_groups: dict[str, Hashable] = {}
+    group_concurrency: dict[Hashable, int] = {}
+    group_starts: dict[Hashable, int] = {}
+    group_lane_caps: dict[Hashable, dict[str, int]] = {}
+    ramped_groups: set[Hashable] = set()
+    image_auto_groups: set[Hashable] = set()
     for config in configs:
         # 同时请求数和每批条数按这一页的「翻译参数」取（core/surface_rate.py）；清洗记忆库
-        # 仍按模型速率。
+        # 仍按模型速率。「自动」档时同时请求数是上限，另给起始值。
         concurrency, batch_size = task_role_rate(settings, page_key, config)
-        group = api_group_signature_from_config(config)
+        start = task_role_start(settings, page_key, config)
+        signature = api_group_signature_from_config(config)
+        group = signature
         role_groups[config.role] = group
         group_concurrency[group] = (
             group_concurrency.get(group, 0) + max(1, int(concurrency))
         )
+        if start is not None:
+            ramped_groups.add(group)
+        lane = role_lane(config.role)
+        if lane in IMAGE_LANES:
+            caps = group_lane_caps.setdefault(group, {})
+            caps[lane] = caps.get(lane, 0) + max(1, int(concurrency))
+            if start is not None:
+                image_auto_groups.add(group)
         if config.mode == "cloud":
             base_url = normalize_cloud_base_url(
                 config.provider,
@@ -183,7 +259,7 @@ def task_api_context_for_page(
             # credential scopes.  It is not the API key or a recoverable form
             # of one.
             "connection_id": hashlib.sha256(
-                repr(group).encode("utf-8")
+                repr(signature).encode("utf-8")
             ).hexdigest()[:16],
             # The pool entry this role ran on, and the chain it may fall back
             # to.  Distinct from "connection_id" above, which identifies the
@@ -196,6 +272,7 @@ def task_api_context_for_page(
             "throughput": {
                 "batch_size": batch_size,
                 "concurrency": concurrency,
+                "concurrency_start": start,
             },
         }
         if config.mode != "cloud":
@@ -214,6 +291,15 @@ def task_api_context_for_page(
         scope = api_key_scope(provider, base_url)
         if scope:
             key_overrides.setdefault(scope, api_key)
+
+    # 「自动」档：同一个池从 20 起，最多 64，不管池里有几种用途（各用途的上限加起来
+    # 超过 64 也按 64 算）；图像请求在池里另有子上限，看图和生图合计最多 32。
+    for group in ramped_groups:
+        ceiling = min(group_concurrency[group], CONCURRENCY_AUTO_MAX)
+        group_concurrency[group] = ceiling
+        group_starts[group] = min(CONCURRENCY_AUTO_START, ceiling)
+    for group in image_auto_groups:
+        group_lane_caps[group][LANE_IMAGE_ALL] = PDF_IMAGE_AUTO_WORKERS_MAX
 
     # A task that switches connections mid-run builds the next engine from this
     # snapshot, on a worker thread where nothing else is visible.  Without the
@@ -236,6 +322,8 @@ def task_api_context_for_page(
         model_snapshot=model_snapshot,
         role_groups=role_groups,
         group_concurrency=group_concurrency,
+        group_starts=group_starts,
+        group_lane_caps=group_lane_caps,
         role_connection_ids=role_connection_ids,
         role_connection_chains=role_connection_chains,
         shared_connection_roles=frozenset(shared_roles),

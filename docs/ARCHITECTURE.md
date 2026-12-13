@@ -73,6 +73,7 @@
 | `core/residual_*.py` | 译文残留中文体检、确定性修复、修复阶梯 |
 | `core/language_preflight.py`、`mixed_language.py` | 自动识别源语言、混合语言段落 |
 | `core/model_*.py`、`engine_dispatcher.py`、`failover_engine.py`、`api_scheduler.py` | 模型配置、角色、吞吐量、失败切换、全局并发调度 |
+| `core/model_api_identity.py`、`task_resources.py`、`rate_lanes.py`、`adaptive_concurrency.py` | 并发池：同一地址（`upstream_url_key` 归一，主机名不分大小写、去掉 `/chat/completions` 等）加同一密钥的所有角色共用一个池；「自动」档从 20 起、请求排满且顺利时逐步加到最多 64，限速时整池退让；池内看图和生图合计最多 32、生图最多 16（`rate_lanes.lane_fits`）；本地模型固定 3 |
 | `engines/` | `TranslationEngine` 基类和各厂商实现 |
 | `ui/src/views/workspace.ts` | 四个翻译页共用的页面模板；`excel.ts`、`word.ts`、`pdf.ts`、`cad.ts` 只是一行封装，运行时注册的类型由 `extension.ts` 按键生成同样的封装 |
 | `ui/src/views/home.ts`、`drop-dispatch.ts`、`drop-glow.ts` | 「翻译」入口页；拖入窗口的路径经 `POST /api/sources/classify`（`core/source_classify.py`，按扩展名计数）分到文件最多的类型页；投放区的光 |

@@ -99,6 +99,14 @@ class TextTranslationService:
             else bool(smart_mode)
         )
         self.rate: SurfaceRate = resolve_surface_rate(settings, rate_surface)
+        if self.api_scheduler is None and self.rate.concurrency_start is not None:
+            # 没有任务调度器（不经任务管理器调用时）也按「自动」档从起始值爬，
+            # 而不是让每次调用各自一上来就按上限发。
+            from core.api_scheduler import WeightedApiScheduler
+
+            self.api_scheduler = WeightedApiScheduler(
+                self.rate.concurrency, start=self.rate.concurrency_start
+            )
         self._engine: Any = None
         self._engine_built = False
         self._engine_lock = threading.Lock()

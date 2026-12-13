@@ -11,7 +11,7 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Hashable
 from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -35,6 +35,7 @@ from core.term_session import (
     unbind_batch_context,
 )
 from core.user_rules.session import activate as activate_rules, deactivate as deactivate_rules
+from core.rate_lanes import role_lane
 from core.task_resources import ScheduledTaskLease, TaskResourceRegistry
 from core.task_history import (
     MAX_TASK_LOG_LINES,
@@ -125,6 +126,9 @@ class ApiTask:
     # for a single-page rerun.  The lease taken at start time is released the
     # moment the task ends, and its schedulers stop working with it.
     group_capacities: dict[object, int] = field(default_factory=dict)
+    # 「自动」档的起始值和池里图像请求的子上限，页重做时照样带上。
+    group_starts: dict[Hashable, int] = field(default_factory=dict)
+    group_lane_caps: dict[Hashable, dict[str, int]] = field(default_factory=dict)
     task_snapshot: dict[str, object] = field(default_factory=dict)
     # 「翻译」页一键开始的一批任务共用的输出文件夹；单独开始的任务为空。
     batch_output_dir: str = ""
@@ -208,6 +212,11 @@ class PreparedTask:
     fingerprint: str
     # Frozen per-role fallback chain handed to the runner.
     connection_chains: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # Groups on the 「自动」 rate preset and the level they start from
+    # (core.model_api_identity.TaskApiContext.group_starts).
+    group_starts: dict[Hashable, int] = field(default_factory=dict)
+    # Image sub-limits inside a group (core.rate_lanes).
+    group_lane_caps: dict[Hashable, dict[str, int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -750,6 +759,16 @@ class TranslationTaskManager:
                     getattr(context, "role_connection_chains", {}) or {}
                 ).items()
             },
+            group_starts={
+                group: start
+                for group, start in dict(getattr(context, "group_starts", {}) or {}).items()
+                if group in group_capacities
+            },
+            group_lane_caps={
+                group: dict(caps)
+                for group, caps in dict(getattr(context, "group_lane_caps", {}) or {}).items()
+                if group in group_capacities
+            },
         )
 
     def _start_prepared(
@@ -768,6 +787,8 @@ class TranslationTaskManager:
             task_type=prepared.surface,
             group_capacities=prepared.group_capacities,
             expected_revision=expected_revision,
+            group_starts=prepared.group_starts,
+            group_lane_caps=prepared.group_lane_caps,
         )
         if attempted.lease is None:
             reason = attempted.reason or "conflict"
@@ -796,10 +817,7 @@ class TranslationTaskManager:
         if batch_context is not None:
             bind_batch_context(batch_context, task_id=task_id, file_paths=batch_file_paths)
         try:
-            api_schedulers = {
-                role: lease.scheduler_for(group)
-                for role, group in prepared.role_groups.items()
-            }
+            api_schedulers = _role_schedulers(lease, prepared.role_groups)
             if not spec.requires_source:
                 runner = self._build_clean_runner(
                     lang_pair=str(prepared.options.lang_pair or ""),
@@ -832,6 +850,8 @@ class TranslationTaskManager:
                 model_snapshot=prepared.model_snapshot,
                 role_groups=prepared.role_groups,
                 group_capacities=dict(prepared.group_capacities),
+                group_starts=dict(prepared.group_starts),
+                group_lane_caps=dict(prepared.group_lane_caps),
                 task_snapshot=prepared.task_snapshot,
                 batch_output_dir=str(prepared.options.batch_output_dir or ""),
                 batch_context=batch_context,
@@ -1568,6 +1588,8 @@ class TranslationTaskManager:
                 owner_label=get_surface("pdf").label,
                 task_type="pdf",
                 group_capacities=task.group_capacities,
+                group_starts=task.group_starts,
+                group_lane_caps=task.group_lane_caps,
             )
             if attempted.lease is None:
                 reason = attempted.reason or "conflict"
@@ -1579,10 +1601,7 @@ class TranslationTaskManager:
                     reason=reason,
                 )
             lease = attempted.lease
-            api_schedulers = {
-                role: lease.scheduler_for(group)
-                for role, group in task.role_groups.items()
-            }
+            api_schedulers = _role_schedulers(lease, task.role_groups)
             try:
                 accepted = runner.rerun_page(
                     relative_path=relative_path,
@@ -2682,6 +2701,18 @@ class TranslationTaskManager:
         if task is None:
             raise TaskNotFoundError(task_id)
         return task
+
+
+def _role_schedulers(lease: ScheduledTaskLease, role_groups: dict[str, object]) -> dict[str, Any]:
+    """每个模型用途一个调度器：同一个池（同一地址 + 同一密钥）共用额度，按用途走各自的道。
+
+    看图审核和生图在池里另有子上限（core.rate_lanes），文字请求不会被它们挤掉。
+    """
+    schedulers: dict[str, Any] = {}
+    for role, group in role_groups.items():
+        scheduler = lease.scheduler_for(group)
+        schedulers[role] = scheduler.for_lane(role_lane(role)) if scheduler is not None else None
+    return schedulers
 
 
 def _apply_target_lang(settings: AppSettings, spec: Any, requested: str | None) -> str:

@@ -582,7 +582,7 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
         chat_supported=lambda: engine_supports_chat(service.engine()),
         chat_system_prompt=service.system_prompt(),
         fixed_terms=fixed_terms,
-        chat_concurrency=max(1, int(service.rate.concurrency)),
+        chat_concurrency=max(1, int(service.rate.initial_concurrency)),
         chat_retries=max(0, int(service.rate.request_retry)),
         text_service=service,
     )
@@ -601,7 +601,7 @@ def _document_profile_concurrency(settings: AppSettings) -> int:
     try:
         from core.surface_rate import resolve_surface_rate
 
-        return max(1, int(resolve_surface_rate(settings, "pdf_text").concurrency))
+        return max(1, int(resolve_surface_rate(settings, "pdf_text").initial_concurrency))
     except Exception as exc:  # noqa: BLE001 - fall back to one at a time.
         logger.debug(f"[PDF] 读取文本翻译模型并发设置失败：{exc!r}")
         return 1

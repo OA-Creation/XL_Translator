@@ -67,10 +67,6 @@
     "en": "Pages processed “Via Word” or replaced in place (including text recognition) in “Automatic mix”",
     "fr": "Pages traitées « Via Word » ou remplacées sur place (reconnaissance de texte comprise) en « Combinaison automatique »"
   },
-  "同时向模型服务发送的请求数。数值越大速度越快，但更容易被服务商限速，限速时将自动降低。默认：云端模型 30，本地模型 3。范围：云端 1–50，本地 1–5。": {
-    "en": "Number of requests sent to the model service at the same time. Higher values are faster, but the provider is more likely to throttle requests; when that happens, the rate is lowered automatically. Default: 30 for cloud models, 3 for local models. Range: 1–50 cloud, 1–5 local.",
-    "fr": "Nombre de requêtes envoyées simultanément au service du modèle. Une valeur plus élevée accélère le traitement, mais le fournisseur risque davantage de limiter les requêtes ; le débit est alors réduit automatiquement. Par défaut : 30 pour les modèles cloud, 3 pour les modèles locaux. Plage : 1–50 en cloud, 1–5 en local."
-  },
   "一批内容的原文总字数上限（不含提示词），达到上限即另起一批；单条超过上限时单独成一批。默认：云端模型 1000，本地模型 800。范围 800–12000。": {
     "en": "Maximum total number of source characters in one batch (instructions not included). A new batch starts when the limit is reached; an item longer than the limit forms a batch of its own. Default: 1000 for cloud models, 800 for local models. Range 800–12000.",
     "fr": "Nombre total maximal de caractères source dans un lot (instructions non comprises). Un nouveau lot commence lorsque la limite est atteinte ; un élément plus long que la limite forme un lot à lui seul. Par défaut : 1000 pour les modèles cloud, 800 pour les modèles locaux. Plage 800–12000."
@@ -111,10 +107,6 @@
     "en": "Maximum number of text entries in one request. Default: 20 for cloud models, 10 for local models. Range: 10–30 cloud, 5–20 local.",
     "fr": "Nombre maximal d'entrées de texte par requête. Par défaut : 20 pour les modèles cloud, 10 pour les modèles locaux. Plage : 10–30 en cloud, 5–20 en local."
   },
-  "同时翻译的页数。默认：云端模型 10，本地模型 3。范围 1–20。": {
-    "en": "Number of pages translated at the same time. Default: 10 for cloud models, 3 for local models. Range 1–20.",
-    "fr": "Nombre de pages traduites en même temps. Par défaut : 10 pour les modèles cloud, 3 pour les modèles locaux. Plage 1–20."
-  },
   "单页翻译失败后的最多重试次数。默认 1，范围 0–8。": {
     "en": "Maximum number of retries after a page fails to translate. Default 1, range 0–8.",
     "fr": "Nombre maximal de nouvelles tentatives après l'échec de la traduction d'une page. Par défaut 1, plage 0–8."
@@ -143,10 +135,6 @@
     "en": "Connections and model names can still be imported; each connection's key must then be entered manually. To obtain the keys, ask the sender to export a new file.",
     "fr": "Les connexions et noms de modèles restent importables ; la clé de chaque connexion devra ensuite être saisie manuellement. Pour obtenir les clés, demandez à l'expéditeur un nouvel export."
   },
-  "开启「逐页审核」时同时审核的页数。默认：云端模型 10，本地模型 3。范围 1–20。未开启逐页审核时不使用。": {
-    "en": "Number of pages reviewed at the same time when “Page review” is on. Default: 10 for cloud models, 3 for local models. Range 1–20. Not used when page review is off.",
-    "fr": "Nombre de pages contrôlées en même temps lorsque « Contrôle des pages » est activé. Par défaut : 10 pour les modèles cloud, 3 pour les modèles locaux. Plage 1–20. Non utilisé lorsque le contrôle des pages est désactivé."
-  },
   "适用于 Excel、Word、PDF、CAD 和扩展类型": {
     "en": "Applies to Excel, Word, PDF, CAD and extension types",
     "fr": "S'applique à Excel, Word, PDF, CAO et aux types d'extension"
@@ -166,5 +154,25 @@
   "译文中的公式位置未完整返回时，将按分句分组请模型补全，每组最多包含的公式数。数值越小，位置越准确，但请求次数越多。默认 5，范围 1–10。": {
     "en": "When formula positions are not fully returned in a translation, they are completed by the model clause by clause. This is the maximum number of formulas in each group. Smaller values place formulas more accurately but need more requests. Default 5, range 1–10.",
     "fr": "Lorsque les positions des formules ne sont pas toutes renvoyées dans une traduction, le modèle les complète proposition par proposition. Ce réglage fixe le nombre maximal de formules par groupe. Une valeur plus faible améliore la précision mais demande plus de requêtes. Par défaut 5, plage 1–10."
+  },
+  "同时向模型服务发送的请求数。留空即「自动」：云端模型从 20 起，请求顺利时逐步加到最多 64，被限速时自动减少；本地模型固定 3。填写数字则固定按该值发送，被限速时同样自动降低。填写范围：云端 1–50，本地 1–5。": {
+    "en": "Number of requests sent to the model service at the same time. Leave it empty for “Auto”: cloud models start at 20 and step up to at most 64 while requests go through, and step down when the provider throttles them; local models stay at 3. A number you enter is used as a fixed value, still lowered automatically when throttled. Range for a typed value: 1–50 cloud, 1–5 local.",
+    "fr": "Nombre de requêtes envoyées simultanément au service du modèle. Laissez vide pour « Automatique » : les modèles cloud commencent à 20 et montent progressivement jusqu'à 64 tant que les requêtes aboutissent, puis redescendent si le fournisseur les limite ; les modèles locaux restent à 3. Une valeur saisie est appliquée telle quelle, et réduite automatiquement en cas de limitation. Plage d'une valeur saisie : 1–50 en cloud, 1–5 en local."
+  },
+  "自动 {0}–{1}": {
+    "en": "Auto {0}–{1}",
+    "fr": "Auto {0}–{1}"
+  },
+  "同时用图像模型生成的页数。留空即「自动」：云端模型最多 16 页，和同一地址、同一密钥的其他请求共用额度，被限速时一起自动减少；本地模型固定 3。填写范围 1–20。": {
+    "en": "Number of pages generated with the image model at the same time. Leave it empty for “Auto”: up to 16 pages for cloud models, sharing the allowance of other requests that use the same address and key, and stepping down together when throttled; local models stay at 3. Range for a typed value: 1–20.",
+    "fr": "Nombre de pages générées simultanément par le modèle d'image. Laissez vide pour « Automatique » : jusqu'à 16 pages pour les modèles cloud, en partageant la capacité des autres requêtes qui utilisent la même adresse et la même clé, avec une baisse commune en cas de limitation ; les modèles locaux restent à 3. Plage d'une valeur saisie : 1–20."
+  },
+  "开启「逐页审核」时同时看图审核的页数。留空即「自动」：云端模型最多 32 页，生成和审核合计也最多 32 页，和同一地址、同一密钥的其他请求共用额度；本地模型固定 3。填写范围 1–20。未开启逐页审核时不使用。": {
+    "en": "Number of pages checked against their images at the same time when “Page review” is on. Leave it empty for “Auto”: up to 32 pages for cloud models, and generation plus review together also stay within 32, sharing the allowance of other requests that use the same address and key; local models stay at 3. Range for a typed value: 1–20. Not used when page review is off.",
+    "fr": "Nombre de pages contrôlées simultanément sur leur image lorsque « Contrôle des pages » est activé. Laissez vide pour « Automatique » : jusqu'à 32 pages pour les modèles cloud, génération et contrôle compris, en partageant la capacité des autres requêtes qui utilisent la même adresse et la même clé ; les modèles locaux restent à 3. Plage d'une valeur saisie : 1–20. Non utilisé lorsque le contrôle des pages est désactivé."
+  },
+  "自动，最多 {0}": {
+    "en": "Auto, up to {0}",
+    "fr": "Auto, jusqu'à {0}"
   }
 }

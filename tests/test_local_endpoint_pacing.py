@@ -96,12 +96,14 @@ class LoopbackConnectionPacingTests(unittest.TestCase):
                 rate = resolve_surface_rate(settings, surface)
                 self.assertEqual(rate.mode, "local")
                 self.assertEqual((rate.concurrency, rate.batch_chars), (3, 800))
+                self.assertIsNone(rate.concurrency_start)
         config = resolve_effective_model_config(settings, ROLE_TRANSLATION)
         self.assertEqual(task_role_rate(settings, "excel_translate", config), (3, 10))
         self.assertEqual(get_model_throughput(settings, config).concurrency, 3)
 
         remote = _custom_openai("https://api.example.com/v1")
-        self.assertEqual(resolve_surface_rate(remote, "word").concurrency, 30)
+        remote_rate = resolve_surface_rate(remote, "word")
+        self.assertEqual((remote_rate.concurrency, remote_rate.concurrency_start), (64, 20))
 
 
 class _SlowSingleWorkerModel:

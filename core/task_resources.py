@@ -25,6 +25,7 @@ from core.api_scheduler import (
     build_adaptive_capacity_levels,
     decide_concurrency_limit_hit,
 )
+from core.rate_lanes import LANE_TEXT, lane_fits
 
 
 # 与 WeightedApiScheduler 的默认 normal_soft_ratio 一致：只要有恢复请求
@@ -101,9 +102,19 @@ class TaskGroupScheduler:
     another.
     """
 
-    def __init__(self, group: "FairApiGroupScheduler", owner_key: str) -> None:
+    def __init__(
+        self,
+        group: "FairApiGroupScheduler",
+        owner_key: str,
+        lane: str = LANE_TEXT,
+    ) -> None:
         self._group = group
         self._owner_key = owner_key
+        self._lane = lane or LANE_TEXT
+
+    def for_lane(self, lane: str) -> "TaskGroupScheduler":
+        """The same task's budget, for requests of one lane (text / vision / image_gen)."""
+        return TaskGroupScheduler(self._group, self._owner_key, lane)
 
     @property
     def capacity(self) -> int:
@@ -148,6 +159,7 @@ class TaskGroupScheduler:
             weight,
             category=category,
             should_stop=should_stop,
+            lane=self._lane,
         )
 
     def release(
@@ -156,7 +168,7 @@ class TaskGroupScheduler:
         *,
         category: str = API_REQUEST_CATEGORY_NORMAL,
     ) -> None:
-        self._group.release(weight, category=category)
+        self._group.release(weight, category=category, lane=self._lane)
 
     def snapshot(self) -> ApiSchedulerSnapshot:
         return self._group.snapshot()
@@ -207,25 +219,47 @@ class FairApiGroupScheduler:
         self._active_recovery_weight = 0
         self._waiting_recovery_count = 0
         self._task_capacities: dict[str, int] = {}
+        # 「自动」档的起始并发（core.surface_rate）；有任务给了起始值，这个组就自动递增。
+        self._task_starts: dict[str, int] = {}
+        # 池里图像请求的子上限（core.rate_lanes），按任务存，组里取各任务最大的。
+        self._task_lane_caps: dict[str, dict[str, int]] = {}
+        self._lane_caps: dict[str, int] = {}
+        self._active_lane_weight: dict[str, int] = {}
         self._waiting_tasks: deque[str] = deque()
         self._waiting_task_set: set[str] = set()
         # Weights every waiting thread asked for, per task: lets a later task's
         # small request go first while the head task's request cannot fit.
         self._waiting_weights: dict[str, list[int]] = {}
+        # The lane of each waiting weight, same order as ``_waiting_weights``.
+        self._waiting_lanes: dict[str, list[str]] = {}
         # Requests let past the head task since it last got a slot.  Capped at
         # the capacity so the head cannot be overtaken forever.
         self._bypassed_head = 0
         self._condition = threading.Condition()
 
-    def add_task(self, owner_key: str, capacity: int) -> TaskGroupScheduler:
+    def add_task(
+        self,
+        owner_key: str,
+        capacity: int,
+        start: int | None = None,
+        lane_caps: Mapping[str, int] | None = None,
+    ) -> TaskGroupScheduler:
         with self._condition:
             self._task_capacities[owner_key] = max(1, int(capacity or 1))
+            if start is not None:
+                self._task_starts[owner_key] = max(1, int(start))
+            if lane_caps:
+                self._task_lane_caps[owner_key] = {
+                    lane: max(1, int(cap)) for lane, cap in lane_caps.items()
+                }
             self._reset_capacity_locked()
         return TaskGroupScheduler(self, owner_key)
 
     def remove_task(self, owner_key: str) -> None:
         with self._condition:
             self._task_capacities.pop(owner_key, None)
+            self._task_starts.pop(owner_key, None)
+            self._task_lane_caps.pop(owner_key, None)
             self._remove_waiter_locked(owner_key)
             if self._task_capacities:
                 self._reset_capacity_locked()
@@ -234,6 +268,7 @@ class FairApiGroupScheduler:
                     self._resource_key,
                     self._recovery.stable_level,
                     self._recovery.ceiling,
+                    keep_at_ceiling=self._recovery.ramp,
                 )
             self._condition.notify_all()
 
@@ -257,9 +292,11 @@ class FairApiGroupScheduler:
         *,
         category: str = API_REQUEST_CATEGORY_NORMAL,
         should_stop: Callable[[], bool] | None = None,
+        lane: str = LANE_TEXT,
     ) -> ApiSchedulerLease:
         normalized_weight = self.normalize_weight(weight)
         normalized_category = _normalize_category(category)
+        lane = lane or LANE_TEXT
         with self._condition:
             if owner_key not in self._task_capacities:
                 raise ApiSchedulerAcquireCancelled("任务资源预约已释放")
@@ -269,14 +306,21 @@ class FairApiGroupScheduler:
             entry_weight = normalized_weight
             waiting_weights = self._waiting_weights.setdefault(owner_key, [])
             waiting_weights.append(entry_weight)
+            waiting_lanes = self._waiting_lanes.setdefault(owner_key, [])
+            waiting_lanes.append(lane)
             try:
                 # Capacity can shrink while we wait (429 feedback); re-clamp
                 # the weight on every check or a waiter sized for the old
                 # capacity can never be admitted again.
                 normalized_weight = min(normalized_weight, max(1, self.capacity))
                 while not self._can_acquire_locked(
-                    owner_key, normalized_weight, normalized_category
+                    owner_key, normalized_weight, normalized_category, lane
                 ):
+                    if (
+                        self._recovery is not None
+                        and self._active_total_weight + normalized_weight > self.capacity
+                    ):
+                        self._recovery.note_saturated()
                     if should_stop is not None and should_stop():
                         raise ApiSchedulerAcquireCancelled("API 请求在等待并发槽位期间已取消")
                     self._condition.wait(timeout=0.1 if should_stop is not None else None)
@@ -296,17 +340,28 @@ class FairApiGroupScheduler:
                     self._bypassed_head += 1
                 self._remove_waiter_locked(owner_key)
                 self._active_total_weight += normalized_weight
+                self._active_lane_weight[lane] = (
+                    self._active_lane_weight.get(lane, 0) + normalized_weight
+                )
+                if self._recovery is not None and self._active_total_weight >= self.capacity:
+                    self._recovery.note_saturated()
                 if normalized_category == API_REQUEST_CATEGORY_NORMAL:
                     self._active_normal_weight += normalized_weight
                 else:
                     self._active_recovery_weight += normalized_weight
-                return ApiSchedulerLease(weight=normalized_weight, generation=self._generation)
+                return ApiSchedulerLease(
+                    weight=normalized_weight, generation=self._generation, lane=lane
+                )
             finally:
                 if normalized_category != API_REQUEST_CATEGORY_NORMAL:
                     self._waiting_recovery_count = max(0, self._waiting_recovery_count - 1)
-                waiting_weights.remove(entry_weight)
+                index = waiting_weights.index(entry_weight)
+                del waiting_weights[index]
+                if index < len(waiting_lanes):
+                    del waiting_lanes[index]
                 if not waiting_weights:
                     self._waiting_weights.pop(owner_key, None)
+                    self._waiting_lanes.pop(owner_key, None)
                 self._remove_waiter_locked(owner_key)
 
     def release(
@@ -314,14 +369,20 @@ class FairApiGroupScheduler:
         weight: int | float | ApiSchedulerLease | None = 1,
         *,
         category: str = API_REQUEST_CATEGORY_NORMAL,
+        lane: str = LANE_TEXT,
     ) -> None:
         if isinstance(weight, ApiSchedulerLease):
             normalized_weight = max(1, int(weight.weight))
+            lane = weight.lane or lane
         else:
             normalized_weight = _normalize_weight(weight)
+        lane = lane or LANE_TEXT
         normalized_category = _normalize_category(category)
         with self._condition:
             self._active_total_weight = max(0, self._active_total_weight - normalized_weight)
+            self._active_lane_weight[lane] = max(
+                0, self._active_lane_weight.get(lane, 0) - normalized_weight
+            )
             if normalized_category == API_REQUEST_CATEGORY_NORMAL:
                 self._active_normal_weight = max(0, self._active_normal_weight - normalized_weight)
             else:
@@ -360,7 +421,11 @@ class FairApiGroupScheduler:
                 was_reduced = self.capacity < self._recovery.ceiling
                 self._recovery.set_ceiling(normalized)
                 self.initial_capacity = normalized
-                self.capacity = min(self.capacity, normalized) if was_reduced else normalized
+                self.capacity = (
+                    min(self.capacity, normalized)
+                    if was_reduced or self._recovery.ramp
+                    else normalized
+                )
                 self._refresh_normal_soft_limit_locked()
                 self._condition.notify_all()
                 return
@@ -397,24 +462,50 @@ class FairApiGroupScheduler:
 
     def _reset_capacity_locked(self) -> None:
         total = max(1, max(self._task_capacities.values(), default=1))
+        # 「自动」档：有任务给了起始值，组就不设固定值，从起始值爬到上限（Lantern 的做法）。
+        # 起始值取各任务里最大的（没给起始值的任务按它的固定值算），不超过上限。
+        ramp = bool(self._task_starts)
+        ramp_start = (
+            min(
+                total,
+                max(
+                    self._task_starts.get(owner, capacity)
+                    for owner, capacity in self._task_capacities.items()
+                ),
+            )
+            if ramp
+            else None
+        )
         # Concurrency recovery: the level belongs to the connection, so
         # a task joining or leaving keeps it (only the ceiling follows the
         # tasks' values), and a fresh group starts from the level the last
         # tasks on this connection ended at, if that was recent.
         if self._recovery is None:
-            start = (
+            remembered = (
                 recall_stable_level(self._resource_key)
                 if self._resource_key is not None
                 else None
             )
-            self._recovery = AdaptiveConcurrency(total, start=start)
+            start = remembered if remembered is not None else ramp_start
+            self._recovery = AdaptiveConcurrency(total, start=start, ramp=ramp)
             self.capacity = self._recovery.capacity
         else:
             was_reduced = self.capacity < self._recovery.ceiling
             self._recovery.set_ceiling(total)
-            self.capacity = min(self.capacity, total) if was_reduced else total
+            self._recovery.ramp = ramp
+            if ramp:
+                # A ramped group keeps the level it has climbed to; a task
+                # joining raises only the ceiling, never jumps to it.
+                self.capacity = min(self.capacity, total)
+            else:
+                self.capacity = min(self.capacity, total) if was_reduced else total
             self._recovery.capacity = self.capacity
         self.initial_capacity = total
+        lane_caps: dict[str, int] = {}
+        for caps in self._task_lane_caps.values():
+            for lane, cap in caps.items():
+                lane_caps[lane] = max(lane_caps.get(lane, 0), cap)
+        self._lane_caps = lane_caps
         self._adaptive_capacity_levels = build_adaptive_capacity_levels(total)
         self.minimum_capacity = 1
         self._refresh_normal_soft_limit_locked()
@@ -424,8 +515,16 @@ class FairApiGroupScheduler:
     def _refresh_normal_soft_limit_locked(self) -> None:
         self.normal_soft_limit = _normal_soft_limit(self.capacity, self._normal_soft_ratio)
 
-    def _can_acquire_locked(self, owner_key: str, weight: int, category: str) -> bool:
+    def _can_acquire_locked(
+        self,
+        owner_key: str,
+        weight: int,
+        category: str,
+        lane: str = LANE_TEXT,
+    ) -> bool:
         if self._active_total_weight + weight > self.capacity:
+            return False
+        if not lane_fits(lane, weight, self._active_lane_weight, self._lane_caps):
             return False
         if not self._waiting_tasks or self._waiting_tasks[0] != owner_key:
             if not self._may_pass_head_locked():
@@ -448,6 +547,14 @@ class FairApiGroupScheduler:
         head = self._waiting_tasks[0]
         weights = self._waiting_weights.get(head)
         if not weights:
+            return True
+        lanes = self._waiting_lanes.get(head, [])
+        # A head whose requests all wait on an image sub-limit cannot use the
+        # free slots either: let other tasks' requests through meanwhile.
+        if lanes and len(lanes) == len(weights) and not any(
+            lane_fits(lane, min(w, max(1, self.capacity)), self._active_lane_weight, self._lane_caps)
+            for w, lane in zip(weights, lanes)
+        ):
             return True
         need = min(min(weights), max(1, self.capacity))
         return self._active_total_weight + need > self.capacity
@@ -574,8 +681,17 @@ class TaskResourceRegistry:
         task_type: str,
         group_capacities: Mapping[Hashable, int] | None,
         expected_revision: int | None = None,
+        group_starts: Mapping[Hashable, int] | None = None,
+        group_lane_caps: Mapping[Hashable, Mapping[str, int]] | None = None,
     ) -> TaskReservationAttempt:
-        """Atomically enforce the same-type slot and reserve shared groups."""
+        """Atomically enforce the same-type slot and reserve shared groups.
+
+        ``group_starts``: groups on the 「自动」 rate preset, with the level to
+        start from; their capacity is the ceiling they may climb to.
+        ``group_lane_caps``: image sub-limits inside a group (core.rate_lanes).
+        """
+        starts = dict(group_starts or {})
+        lane_caps = dict(group_lane_caps or {})
         normalized_type = str(task_type or "").strip() or "other"
         capacities = {
             resource: max(1, int(capacity or 1))
@@ -600,7 +716,12 @@ class TaskResourceRegistry:
                 group = self._groups.get(resource)
                 if group is None:
                     group = self._groups[resource] = FairApiGroupScheduler(resource)
-                schedulers[resource] = group.add_task(candidate.owner_key, capacity)
+                schedulers[resource] = group.add_task(
+                    candidate.owner_key,
+                    capacity,
+                    starts.get(resource),
+                    lane_caps.get(resource),
+                )
             self._revision += 1
             return TaskReservationAttempt(
                 ScheduledTaskLease(self, token, schedulers),

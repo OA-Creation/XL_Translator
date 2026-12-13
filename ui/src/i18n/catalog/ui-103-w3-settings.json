@@ -103,10 +103,6 @@
     "en": "Auto",
     "fr": "Automatique"
   },
-  "自适应分批与默认并发": {
-    "en": "Adaptive batching & default concurrency",
-    "fr": "Découpage adaptatif et concurrence par défaut"
-  },
   "设置、密钥、记忆库与任务记录保存在本机应用数据目录；各项清理不会删除源文件和翻译结果。": {
     "en": "Settings, keys, translation memory, and task history are stored in the local app data folder. Cleanup never deletes source files or translation outputs.",
     "fr": "Les paramètres, clés, mémoires de traduction et historiques sont enregistrés dans le dossier local de l'application. Le nettoyage ne supprime jamais vos fichiers sources ni vos traductions."
@@ -134,5 +130,21 @@
   "高级参数": {
     "en": "Advanced Parameters",
     "fr": "Paramètres avancés"
+  },
+  "并发自动递增，限速时退让": {
+    "en": "Concurrency steps up on its own, backs off when throttled",
+    "fr": "Requêtes simultanées en hausse progressive, en baisse si limitées"
+  },
+  "已启用自动：同时请求数不设固定值，从 {0} 起，请求顺利时逐步加到最多 {1}，被限速时自动减少；同一地址、同一密钥的请求共用这个额度。每批大小也按模型响应自动调节。更改即时保存，不影响运行中的任务。": {
+    "en": "Auto is on: there is no fixed number of parallel requests. It starts at {0}, steps up to at most {1} as long as requests go through, and steps down when the provider throttles them; requests that use the same address and key share this allowance. Batch size also adjusts to model responses. Changes are saved immediately and do not affect running tasks.",
+    "fr": "Le mode automatique est actif : aucun nombre fixe de requêtes simultanées. Il commence à {0}, monte progressivement jusqu'à {1} tant que les requêtes aboutissent, et redescend si le fournisseur les limite ; les requêtes qui utilisent la même adresse et la même clé partagent cette capacité. La taille des lots s'ajuste aussi selon le modèle. Les modifications sont enregistrées immédiatement et n'affectent pas les tâches en cours."
+  },
+  "同一地址、同一密钥的文字和图像请求共用这个额度；图像请求另有上限，不会挤掉文字翻译：看图审核和生图合计最多 {0}，其中生图最多 {1}。": {
+    "en": "Text and image requests that use the same address and key share this allowance. Image requests have their own limit so they never crowd out text translation: image review and image generation together stay within {0}, and generation alone within {1}.",
+    "fr": "Les requêtes de texte et d'image qui utilisent la même adresse et la même clé partagent cette capacité. Les requêtes d'image ont leur propre limite et n'évincent jamais la traduction du texte : contrôle sur image et génération restent ensemble dans la limite de {0}, et la génération seule dans celle de {1}."
+  },
+  "同一地址、同一密钥的文字和图像请求共用这个额度；生图另有上限，最多 {0}，不会挤掉文字翻译。": {
+    "en": "Text and image requests that use the same address and key share this allowance. Image generation has its own limit of {0}, so it never crowds out text translation.",
+    "fr": "Les requêtes de texte et d'image qui utilisent la même adresse et la même clé partagent cette capacité. La génération d'images a sa propre limite de {0} et n'évince jamais la traduction du texte."
   }
 }

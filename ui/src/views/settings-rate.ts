@@ -47,7 +47,7 @@ export async function refreshRateOverview(): Promise<void> {
 }
 
 // 「?」说明：默认值写明云端、本地两种情况和范围（解锁隐藏上限时范围以实际为准）。
-const HINT_CONCURRENCY = () => t("同时向模型服务发送的请求数。数值越大速度越快，但更容易被服务商限速，限速时将自动降低。默认：云端模型 30，本地模型 3。范围：云端 1–50，本地 1–5。");
+const HINT_CONCURRENCY = () => t("同时向模型服务发送的请求数。留空即「自动」：云端模型从 20 起，请求顺利时逐步加到最多 64，被限速时自动减少；本地模型固定 3。填写数字则固定按该值发送，被限速时同样自动降低。填写范围：云端 1–50，本地 1–5。");
 const HINT_CHARS = () => t("一批内容的原文总字数上限（不含提示词），达到上限即另起一批；单条超过上限时单独成一批。默认：云端模型 1000，本地模型 800。范围 800–12000。");
 const HINT_REQUEST_RETRY = () => t("模型服务暂时不可用、请求超时或回答中断时，同一批内容自动重新发送的次数。默认 2，范围 0–5。仍失败的内容保留原文，并在结果中标记。");
 const HINT_ITEM_RETRY = () => t("模型返回的译文缺失或不完整、拆分为更小的批次后仍未获得译文时，该条内容单独重新翻译的最多次数。默认 3，范围 0–8；设为 0 时不单独重试，直接保留原文并标记需复核。");
@@ -90,13 +90,13 @@ function textRateFields(surface: RateSurface): FieldDef[] {
 
 function pdfImageFields(): FieldDef[] {
   return [
-    { key: "page_generation_concurrency", label: t("同时生成页数"), hint: t("同时翻译的页数。默认：云端模型 10，本地模型 3。范围 1–20。") },
+    { key: "page_generation_concurrency", label: t("同时生成页数"), hint: t("同时用图像模型生成的页数。留空即「自动」：云端模型最多 16 页，和同一地址、同一密钥的其他请求共用额度，被限速时一起自动减少；本地模型固定 3。填写范围 1–20。") },
     { key: "page_retry_attempts", label: t("单页重试次数"), hint: t("单页翻译失败后的最多重试次数。默认 1，范围 0–8。") },
-    { key: "review_concurrency", label: t("同时审核页数"), hint: t("开启「逐页审核」时同时审核的页数。默认：云端模型 10，本地模型 3。范围 1–20。未开启逐页审核时不使用。") },
+    { key: "review_concurrency", label: t("同时审核页数"), hint: t("开启「逐页审核」时同时看图审核的页数。留空即「自动」：云端模型最多 32 页，生成和审核合计也最多 32 页，和同一地址、同一密钥的其他请求共用额度；本地模型固定 3。填写范围 1–20。未开启逐页审核时不使用。") },
   ];
 }
 
-// 只在没拿到概览时兜底，和 core/surface_rate.py 的云端默认值一致。
+// 只在没拿到概览时兜底（显示用的数）。云端「自动」档的并发不是固定值，见 rate_overview 的 auto。
 const FALLBACK_TEXT: Record<RateFieldKey, number> = {
   concurrency: 30, batch_items: 20, batch_chars: 1000, request_retry: 2, item_retry: 3, formula_batch: 5,
 };
@@ -105,9 +105,27 @@ const FALLBACK_PDF: Record<string, number> = {
 };
 const UNLIMITED = 2 ** 31 - 1;
 
-function surfaceOverview(key: string, source: JsonObject | null = rateOverview): { stored: JsonObject; effective: JsonObject; bounds: JsonObject } {
+function surfaceOverview(
+  key: string,
+  source: JsonObject | null = rateOverview,
+): { stored: JsonObject; effective: JsonObject; bounds: JsonObject; auto: JsonObject } {
   const surface = record(record(source?.surfaces)[key]);
-  return { stored: record(surface.stored), effective: record(surface.effective), bounds: record(surface.bounds) };
+  return {
+    stored: record(surface.stored),
+    effective: record(surface.effective),
+    bounds: record(surface.bounds),
+    // 「自动」档自动递增的 [起始, 上限]（core/surface_rate.py rate_overview）；填了固定值时没有。
+    auto: record(surface.auto),
+  };
+}
+
+/** 这一项在「自动」档时的起始值和上限；固定值时返回 null。 */
+function autoRange(auto: JsonObject, key: string): [number, number] | null {
+  const range = auto[key];
+  if (!Array.isArray(range) || range.length !== 2) return null;
+  const start = num(range[0], 0);
+  const max = num(range[1], 0);
+  return start > 0 && max > 0 ? [start, max] : null;
 }
 
 function clampToBounds(target: number, range: unknown, fallbackMin: number, fallbackMax: number): number {
@@ -277,10 +295,11 @@ function rateGrid(
   fallback: Record<string, number>,
   pathOf: (key: string) => string,
 ): HTMLDivElement {
-  const { effective, bounds } = surfaceOverview(overviewKey);
+  const { effective, bounds, auto } = surfaceOverview(overviewKey);
   const grid = document.createElement("div");
   grid.className = "grid3";
   for (const def of fields) {
+    const ramp = autoRange(auto, def.key);
     const value = num(effective[def.key], fallback[def.key] ?? 1);
     const range = Array.isArray(bounds[def.key]) ? (bounds[def.key] as unknown[]) : [];
     const min = num(range[0], 0);
@@ -293,7 +312,16 @@ function rateGrid(
       { min, max, integer: true, hint: def.hint },
     );
     const input = field.querySelector("input");
-    if (input && def.key === "concurrency") attachUnlockCode(input, value);
+    if (input && ramp) {
+      // 「自动」档不设固定值：框留空，灰字显示自动范围；填了数字就改成固定值。
+      input.value = "";
+      // 图像请求在池里只有上限（没有单独的起始值），只写「最多」。
+      input.placeholder = overviewKey === "pdf_image"
+        ? t("自动，最多 {0}", ramp[1])
+        : t("自动 {0}–{1}", ramp[0], ramp[1]);
+      input.dataset.rateAuto = `${ramp[0]}-${ramp[1]}`;
+    }
+    if (input && def.key === "concurrency") attachUnlockCode(input, ramp ? ramp[0] : value);
     grid.append(field);
   }
   return grid;
@@ -349,7 +377,7 @@ export function renderRateSection(tab: RateTab): { actions: HTMLElement[]; parts
 
   const presets: { id: RatePreset; title: string; badge?: string; desc: string }[] = [
     { id: "steady", title: t("稳妥"), desc: t("降低并发，优先防限流") },
-    { id: "auto", title: t("自动"), badge: t("推荐"), desc: t("自适应分批与默认并发") },
+    { id: "auto", title: t("自动"), badge: t("推荐"), desc: t("并发自动递增，限速时退让") },
     { id: "fast", title: t("快速"), desc: t("提高并发，加快大文件处理") },
   ];
 
@@ -382,7 +410,21 @@ export function renderRateSection(tab: RateTab): { actions: HTMLElement[]; parts
   parts.push(rhythmGrid);
 
   if (activeRhythm === "auto") {
-    parts.push(secNote(t("已启用自适应分批：程序将按模型响应自动调节每批大小与并发；更改即时保存，不影响运行中的任务。")));
+    const textKey: RateSurface = tab === "pdf" ? "pdf_text" : tab;
+    const textRamp = autoRange(surfaceOverview(textKey).auto, "concurrency");
+    parts.push(secNote(textRamp
+      ? t("已启用自动：同时请求数不设固定值，从 {0} 起，请求顺利时逐步加到最多 {1}，被限速时自动减少；同一地址、同一密钥的请求共用这个额度。每批大小也按模型响应自动调节。更改即时保存，不影响运行中的任务。", textRamp[0], textRamp[1])
+      : t("已启用自适应分批：程序将按模型响应自动调节每批大小与并发；更改即时保存，不影响运行中的任务。")));
+    if (tab === "pdf") {
+      const imageAuto = surfaceOverview("pdf_image").auto;
+      const pageRamp = autoRange(imageAuto, "page_generation_concurrency");
+      const reviewRamp = autoRange(imageAuto, "review_concurrency");
+      if (pageRamp && reviewRamp) {
+        parts.push(secNote(t("同一地址、同一密钥的文字和图像请求共用这个额度；图像请求另有上限，不会挤掉文字翻译：看图审核和生图合计最多 {0}，其中生图最多 {1}。", reviewRamp[1], pageRamp[1])));
+      } else if (pageRamp) {
+        parts.push(secNote(t("同一地址、同一密钥的文字和图像请求共用这个额度；生图另有上限，最多 {0}，不会挤掉文字翻译。", pageRamp[1])));
+      }
+    }
   } else if (activeRhythm === "custom") {
     parts.push(secNote(manualBatch
       ? t("当前使用高级参数中的自定义值（手动设定每批大小将暂停自适应分批；点选「自动」即可恢复）。")

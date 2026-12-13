@@ -22,13 +22,20 @@ from config import (
     CHUNK_LOCAL_DEFAULT,
     CHUNK_LOCAL_MAX,
     CHUNK_LOCAL_MIN,
+    CONCURRENCY_AUTO_MAX,
+    CONCURRENCY_AUTO_START,
     CONCURRENCY_CLOUD_DEFAULT,
     CONCURRENCY_LOCAL_DEFAULT,
+    PDF_IMAGE_AUTO_WORKERS_MAX,
+    PDF_PAGE_AUTO_MAX,
+    PDF_PAGE_AUTO_START,
     PDF_PAGE_CONCURRENCY_DEFAULT,
     PDF_PAGE_CONCURRENCY_SAFETY_CAP,
     PDF_PAGE_RETRY_ATTEMPTS_DEFAULT,
     PDF_PAGE_RETRY_ATTEMPTS_MAX,
     PDF_PAGE_RETRY_ATTEMPTS_MIN,
+    PDF_REVIEW_AUTO_MAX,
+    PDF_REVIEW_AUTO_START,
     PDF_REVIEW_CONCURRENCY_DEFAULT,
     RATE_BATCH_CHARS_CLOUD_DEFAULT,
     RATE_BATCH_CHARS_LOCAL_DEFAULT,
@@ -88,6 +95,20 @@ class SurfaceRate:
     request_retry: int
     item_retry: int
     formula_batch: int = RATE_FORMULA_BATCH_DEFAULT  # 只有 Word 用，见 config.RATE_FORMULA_BATCH_DEFAULT
+    # 「自动」档（云端、没填同时请求数）：从这个数起步，``concurrency`` 是能爬到的上限；
+    # 填了数或本地模型时为 None，``concurrency`` 就是固定值。
+    concurrency_start: int | None = None
+
+    @property
+    def initial_concurrency(self) -> int:
+        """一开始同时发几个：自动档是起始值，否则就是固定值。
+
+        不经过调度器、自己开线程池的地方（文档说明、段落重排组件）用这个，
+        免得自动档一上来就按上限 64 发。
+        """
+        if self.concurrency_start is None:
+            return self.concurrency
+        return max(1, min(self.concurrency, int(self.concurrency_start)))
 
     def word_batch_settings(self) -> WordBatchSettings:
         """Word 分批器的参数：段数、字符上限和单段重试都取自这里。"""
@@ -183,7 +204,12 @@ def resolve_surface_rate(
     for field in RATE_FIELDS:
         raw = getattr(stored, field)
         values[field] = defaults[field] if raw is None else _clamp(raw, bounds[field])
-    return SurfaceRate(surface=surface, mode=resolved_mode, **values)
+    start: int | None = None
+    if stored.concurrency is None and resolved_mode == "cloud":
+        # 「自动」档：不设固定值，从 20 起按请求情况加到 64（core/adaptive_concurrency.py）。
+        values["concurrency"] = CONCURRENCY_AUTO_MAX
+        start = CONCURRENCY_AUTO_START
+    return SurfaceRate(surface=surface, mode=resolved_mode, concurrency_start=start, **values)
 
 
 def extension_rate(settings: AppSettings, surface: str, *, mode: str | None = None) -> SurfaceRate:
@@ -257,7 +283,25 @@ def pdf_image_bounds(*, unlocked: bool = False) -> dict[str, tuple[int, int]]:
     }
 
 
+_PDF_AUTO = {
+    # 字段: (起始, 上限)
+    "page_generation_concurrency": (PDF_PAGE_AUTO_START, PDF_PAGE_AUTO_MAX),
+    "review_concurrency": (PDF_REVIEW_AUTO_START, PDF_REVIEW_AUTO_MAX),
+}
+
+
+def _pdf_auto(settings: AppSettings, key: str, role: str, mode: str | None) -> tuple[int, int] | None:
+    """整页图像翻译这一项是不是「自动」档：没填、云端时返回（起始, 上限）。"""
+    resolved_mode = _mode(mode) if mode else role_mode(settings, role)
+    if getattr(settings.pdf, key, None) is not None or resolved_mode != "cloud":
+        return None
+    return _PDF_AUTO[key]
+
+
 def _pdf_concurrency(settings: AppSettings, key: str, role: str, mode: str | None) -> int:
+    auto = _pdf_auto(settings, key, role, mode)
+    if auto is not None:
+        return auto[1]
     resolved_mode = _mode(mode) if mode else role_mode(settings, role)
     bounds = pdf_image_bounds(unlocked=bool(getattr(settings.engine, "concurrency_unlocked", False)))[key]
     raw = getattr(settings.pdf, key, None)
@@ -277,6 +321,38 @@ def resolve_pdf_page_concurrency(settings: AppSettings, *, mode: str | None = No
 def resolve_pdf_review_concurrency(settings: AppSettings, *, mode: str | None = None) -> int:
     """开启逐页审核时同时审核的页数；``mode`` 是审核模型的模式。"""
     return _pdf_concurrency(settings, "review_concurrency", ROLE_PDF_REVIEW, mode)
+
+
+def resolve_pdf_page_concurrency_start(settings: AppSettings, *, mode: str | None = None) -> int | None:
+    """生图「自动」档的起始页数；填了数或不是云端时为 None（固定值）。"""
+    auto = _pdf_auto(settings, "page_generation_concurrency", ROLE_IMAGE, mode)
+    return None if auto is None else auto[0]
+
+
+def resolve_pdf_review_concurrency_start(settings: AppSettings, *, mode: str | None = None) -> int | None:
+    """看图审核「自动」档的起始页数；填了数或不是云端时为 None（固定值）。"""
+    auto = _pdf_auto(settings, "review_concurrency", ROLE_PDF_REVIEW, mode)
+    return None if auto is None else auto[0]
+
+
+def resolve_pdf_page_workers(
+    settings: AppSettings,
+    page_concurrency: int,
+    *,
+    review_concurrency: int | None = None,
+) -> int:
+    """整页图像翻译开几个页线程。
+
+    每页先生图、再（开了逐页审核时）看图审核，两步各占各自那一道的并发。生图是自动档时，
+    页线程按「生图上限 + 审核上限」开，生成和审核能同时进行，但图像请求加起来最多
+    ``PDF_IMAGE_AUTO_WORKERS_MAX``（32）。填了同时生成页数时仍按填的数。
+    """
+    if settings.pdf.page_generation_concurrency is not None:
+        return max(1, int(page_concurrency))
+    workers = max(1, int(page_concurrency))
+    if review_concurrency is not None and bool(settings.pdf.review_enabled):
+        workers += max(0, int(review_concurrency))
+    return max(1, min(workers, max(PDF_IMAGE_AUTO_WORKERS_MAX, int(page_concurrency))))
 
 
 # ---------------------------------------------------------------------------
@@ -317,6 +393,27 @@ def task_role_rate(
     return int(throughput.concurrency), throughput.batch_size
 
 
+def task_role_start(
+    settings: AppSettings,
+    page_key: str,
+    config: EffectiveModelConfig,
+) -> int | None:
+    """一个任务里一个模型用途在「自动」档的起始并发；固定值时为 None。
+
+    配合 ``task_role_rate``：那边给的同时请求数在自动档是能爬到的上限。
+    """
+    role = config.role
+    mode = "local" if config_runs_locally(config) else "cloud"
+    if page_key == "pdf_translate" and role == ROLE_IMAGE:
+        return resolve_pdf_page_concurrency_start(settings, mode=mode)
+    if page_key == "pdf_translate" and role == ROLE_PDF_REVIEW:
+        return resolve_pdf_review_concurrency_start(settings, mode=mode)
+    surface = PAGE_TEXT_SURFACES.get(str(page_key or "").strip())
+    if surface is not None and role == ROLE_TRANSLATION:
+        return resolve_surface_rate(settings, surface, mode=mode).concurrency_start
+    return None
+
+
 def engine_settings_for_rate(settings: AppSettings, rate: SurfaceRate) -> AppSettings:
     """建引擎用的设置副本：本地 Ollama 一批内同时发几路，按这里的同时请求数。
 
@@ -343,6 +440,12 @@ def rate_overview(settings: AppSettings) -> dict[str, object]:
             "defaults": rate_defaults(surface, text_mode),
             "bounds": {key: list(value) for key, value in rate_bounds(surface, text_mode, unlocked=unlocked).items()},
             "effective": {field: getattr(effective, field) for field in RATE_FIELDS},
+            # 「自动」档自动递增：起始和上限；固定值时为 None。
+            "auto": (
+                {"concurrency": [effective.concurrency_start, effective.concurrency]}
+                if effective.concurrency_start is not None
+                else None
+            ),
         }
     image_mode = role_mode(settings, ROLE_IMAGE)
     review_mode = role_mode(settings, ROLE_PDF_REVIEW)
@@ -361,6 +464,25 @@ def rate_overview(settings: AppSettings) -> dict[str, object]:
             "page_retry_attempts": settings.pdf.page_retry_attempts,
             "review_concurrency": resolve_pdf_review_concurrency(settings, mode=review_mode),
         },
+        "auto": {
+            key: [start, resolve(settings, mode=mode)]
+            for key, start, resolve, mode in (
+                (
+                    "page_generation_concurrency",
+                    resolve_pdf_page_concurrency_start(settings, mode=image_mode),
+                    resolve_pdf_page_concurrency,
+                    image_mode,
+                ),
+                (
+                    "review_concurrency",
+                    resolve_pdf_review_concurrency_start(settings, mode=review_mode),
+                    resolve_pdf_review_concurrency,
+                    review_mode,
+                ),
+            )
+            if start is not None
+        }
+        or None,
     }
     return {
         "mode": text_mode,
@@ -385,8 +507,12 @@ __all__ = [
     "rate_defaults",
     "rate_overview",
     "resolve_pdf_page_concurrency",
+    "resolve_pdf_page_concurrency_start",
+    "resolve_pdf_page_workers",
     "resolve_pdf_review_concurrency",
+    "resolve_pdf_review_concurrency_start",
     "resolve_surface_rate",
     "role_mode",
     "task_role_rate",
+    "task_role_start",
 ]

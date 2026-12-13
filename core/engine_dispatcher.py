@@ -11,6 +11,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 
@@ -806,11 +807,11 @@ def _translate_texts_plain(
             BATCH_EVENT_PLAN,
             batch_total=feed.total,
             items=total,
-            concurrency=min(max_workers, feed.total),
+            concurrency=_planned_concurrency(scheduler, max_workers, feed.total),
         ),
     )
     note_plan(items=total, batches=feed.total, batch_items=feed.start_items, batch_chars=feed.start_chars,
-              concurrency=min(max_workers, feed.total))
+              concurrency=_planned_concurrency(scheduler, max_workers, feed.total))
     executor = ThreadPoolExecutor(max_workers=max_workers)
     stopped_early = False
     try:
@@ -1054,11 +1055,11 @@ def _translate_texts_with_sources_plain(
             BATCH_EVENT_PLAN,
             batch_total=feed.total,
             items=len(texts),
-            concurrency=min(max_workers, feed.total),
+            concurrency=_planned_concurrency(scheduler, max_workers, feed.total),
         ),
     )
     note_plan(items=len(texts), batches=feed.total, batch_items=feed.start_items, batch_chars=feed.start_chars,
-              concurrency=min(max_workers, feed.total))
+              concurrency=_planned_concurrency(scheduler, max_workers, feed.total))
     fatal: ApiKeyTemporarilyUnavailableError | None = None
     executor = ThreadPoolExecutor(max_workers=max_workers)
     stopped_early = False
@@ -2402,6 +2403,18 @@ _RULES: contextvars.ContextVar[RuleSession | None] = contextvars.ContextVar("eng
 
 _PLAIN_SIGNATURE = inspect.signature(_translate_texts_plain)
 _SOURCES_SIGNATURE = inspect.signature(_translate_texts_with_sources_plain)
+
+
+def _planned_concurrency(scheduler: Any, max_workers: int, batch_total: int) -> int:
+    """运行日志「每次同时发送几批」：线程数、批数和调度器眼下的档位里最小的那个。
+
+    「自动」档的线程数是能爬到的上限（64），一开始调度器只放 20 个，日志照实写 20。
+    """
+    planned = min(max_workers, batch_total)
+    capacity = getattr(scheduler, "capacity", None)
+    if isinstance(capacity, int) and capacity > 0:
+        planned = min(planned, capacity)
+    return planned
 
 
 def translate_texts(*args, user_rules: RuleSession | None = None, **kwargs) -> dict[str, str]:
