@@ -122,37 +122,15 @@ class ResumeLedgerTaskTests(IsolatedAppDataTestCase):
         root = process_artifacts._process_root(create=False)
         return sorted(root.glob(f"*/{resume_ledger.LEDGER_NAME}")) if root.is_dir() else []
 
-    def _ours(self, ledgers: set[Path]) -> set[Path]:
-        """记的是这个用例这批文件的（第一行 task 记录里的文件在 self.root 下）：并行跑的别的用例
-        同时也往共用的过程目录里记账，只数自己的。"""
-        root = str(self.root)
-        ours: set[Path] = set()
-        for ledger in ledgers:
-            try:
-                first = ledger.read_text(encoding="utf-8").splitlines()[:1]
-            except OSError:
-                continue  # 别的用例按保留规则删掉了
-            try:
-                files = json.loads(first[0]).get("files") or [] if first else []
-            except ValueError:
-                continue
-            if any(str(item).startswith(root) for item in files):
-                ours.add(ledger)
-        return ours
-
     def test_off_records_nothing(self) -> None:
-        # 过程目录在共用的应用数据里，别的用例跑完会按保留规则删掉旧目录、并行的用例会记新的，
-        # 所以只看有没有多出这批文件的记账文件，不比整份清单。
-        before = set(self._ledgers())
         self._run(on=False)
-        self.assertEqual(self._ours(set(self._ledgers()) - before), set())
+        self.assertEqual(self._ledgers(), [])
 
     def test_resume_after_quota_asks_only_what_is_missing(self) -> None:
         QUOTA["out"] = True
-        before = set(self._ledgers())
         first = self._run(on=True)
         self.assertNotIn(_unique(2), SENT)
-        self.assertEqual(len(set(self._ledgers()) - before), 1)
+        self.assertEqual(len(self._ledgers()), 1)
 
         # 扫描时认出来：前两份翻完了，第三份还没开始；弹窗要的是上次的输出文件夹。
         self.assertIsNone(self._scan(on=False))
