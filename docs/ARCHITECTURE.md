@@ -68,6 +68,7 @@
 | `core/pdf_reflow_core.py` | PDF 段落重排（BabelDOC）的页接统一核心（开关 `pdf_reflow_core`）：先取段、按文件走核心、再拿定稿排版；调用在 `core/pdf_babeldoc_pages.py` |
 | `core/pdf_leftover_words.py` | PDF 逐页检查（`core/pdf_babeldoc_check.py`）用：译成中日韩文时译文同一行里夹着没翻的原文虚词（开关 `untranslated_source_words`） |
 | `core/cad_task_runner.py` + `core/cad_translation.py` + `api/cad_plugin.py` | CAD 执行器、DWG/DXF 处理、外部 CAD 插件探测 |
+| `core/cad_layers.py` | CAD「分图层（可切换）」：原文、仅译文、双语各写一个图层（如 `XLT_ZH`、`XLT_FR`、`XLT_ZH-FR`），存三个图层状态，按所选那版复制布局并在视口里冻结其余图层；重译前先还原 |
 | `core/tm_manager.py`、`tm_hygiene.py`、`tm_cleaner.py`、`tm_fuzzy.py` | 翻译记忆库：查询、入库前清洗、AI 清洗、相似句当参考（Q8 实验，开关 `tm_fuzzy_examples` 默认关） |
 | `core/residual_*.py` | 译文残留中文体检、确定性修复、修复阶梯 |
 | `core/language_preflight.py`、`mixed_language.py` | 自动识别源语言、混合语言段落 |

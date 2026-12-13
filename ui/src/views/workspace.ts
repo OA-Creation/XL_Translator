@@ -3636,6 +3636,8 @@ function recipeParts(surface: Surface, st: SurfaceState): { lead: string; parts:
     const cadDisplayMode = cadChoice("display_mode", CAD_DISPLAY_MODES, "source_first");
     if (cadDisplayMode === "translation") {
       parts.push(t("仅译文"));
+    } else if (cadDisplayMode === "layered") {
+      parts.push(t("分图层"));
     } else {
       parts.push(t("双语对照"));
       parts.push(cadNotesLayoutRecipePart(normalizeCadNotesLayoutMode(cadOutputValue("notes_layout_mode"))));
@@ -3734,14 +3736,15 @@ function buildCadOutputField(active: boolean): HTMLElement {
     options: [
       { value: "bilingual", label: t("双语对照") },
       { value: "only", label: t("仅译文") },
+      { value: "layered", label: t("分图层") },
     ],
-    value: mode === "translation" ? "only" : "bilingual",
+    value: mode === "translation" ? "only" : mode === "layered" ? "layered" : "bilingual",
     disabled: active,
     ariaLabel: t("输出"),
     motionKey: "cad-output",
     onChange: (value) => {
       dismissCadV3BilingualTip();
-      const next = value === "only" ? "translation" : "source_first";
+      const next = value === "only" ? "translation" : value === "layered" ? "layered" : "source_first";
       if (next !== mode) persistCadOutput("display_mode", next, t("输出"));
     },
   });
@@ -3750,6 +3753,10 @@ function buildCadOutputField(active: boolean): HTMLElement {
   const banner = shouldShowCadV3BilingualTip(mode) ? buildCadV3BilingualBanner(active) : null;
   if (banner) field.prepend(banner);
   if (mode === "translation") return field;
+  if (mode === "layered") {
+    field.append(buildCadLayeredOptions(active));
+    return field;
+  }
   const order = createSegmented({
     options: [
       { value: "source_first", label: t("原文在上") },
@@ -3783,6 +3790,40 @@ function buildCadOutputField(active: boolean): HTMLElement {
   sub.append(order, notesField);
   field.append(sub);
   return field;
+}
+
+/**
+ * 「分图层」的下级选项：打开图纸默认显示哪一版（复制布局也用这一版），发给对方前是否把另外两层冻结并锁住。
+ * 存在 cad_output.layered_default / layered_lock_others（maple 2026-12-12）。
+ */
+function buildCadLayeredOptions(active: boolean): HTMLElement {
+  const shown = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "translation");
+  const note = el("div", "route-note");
+  note.textContent = t("原文、仅译文、双语各放一个图层，三套排版各自完整；图层状态管理器里一键切换。有布局的图纸会另复制一份所选版本的布局。");
+  const seg = createSegmented({
+    options: [
+      { value: "translation", label: t("仅译文") },
+      { value: "bilingual", label: t("双语") },
+    ],
+    value: shown,
+    disabled: active,
+    ariaLabel: t("默认显示"),
+    motionKey: "cad-layered-default",
+    onChange: (value) => {
+      if (value !== shown) persistCadOutput("layered_default", value, t("默认显示"));
+    },
+  });
+  const shownField = createField(t("默认显示"), seg);
+  const lock = createSwitchRow({
+    label: t("发给对方前锁定"),
+    hint: t("打开后，另外两个图层冻结并锁住，对方打开图纸只看到所选的那一版；要切换时在图层管理器里解冻即可。"),
+    checked: cadOutputValue("layered_lock_others") === true,
+    disabled: active,
+    onChange: (checked) => persistCadOutput("layered_lock_others", checked, t("发给对方前锁定")),
+  });
+  const sub = el("div", "cad-order");
+  sub.append(note, shownField, lock);
+  return sub;
 }
 
 function buildDomainField(surface: Exclude<Surface, "pdf">, st: SurfaceState, active: boolean): HTMLElement {
@@ -4523,6 +4564,8 @@ function buildPayload(surface: Surface, st: SurfaceState): JsonObject {
     payload.cad_outside_order = cadOutsideOrder().join(",");
     // 没存过（旧设置）按默认开。
     payload.cad_shrink_source = cadOutputValue("shrink_source") !== false;
+    payload.cad_layered_default = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "translation");
+    payload.cad_layered_lock_others = cadOutputValue("layered_lock_others") === true;
     payload.cad_locked_blocks = cadLockText("blocks");
     payload.cad_locked_layers = cadLockText("layers");
     if (st.useCustomOutputDir && st.customOutputDir.trim()) payload.cad_output_dir = normalizeUserPath(st.customOutputDir);
@@ -5733,7 +5776,9 @@ async function openTaskLocalFile(path: string | undefined, reveal: boolean): Pro
 // 可勾选的清单，勾上就写进锁定名单。
 // ---------------------------------------------------------------------------
 
-const CAD_DISPLAY_MODES = ["translation", "source_first", "translation_first"] as const;
+const CAD_DISPLAY_MODES = ["translation", "source_first", "translation_first", "layered"] as const;
+/** 分图层时打开图纸默认显示哪一版（core.cad_layers）。 */
+const CAD_LAYERED_DEFAULTS = ["translation", "bilingual"] as const;
 export const CAD_NOTES_LAYOUT_MODES = ["auto", "dual_column", "interleaved", "sidecar"] as const;
 export type CadNotesLayoutMode = (typeof CAD_NOTES_LAYOUT_MODES)[number];
 const CAD_FONT_CHOICES = ["compatible", "original"] as const;

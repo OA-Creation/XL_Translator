@@ -12,6 +12,7 @@ import bisect
 import codecs
 import json
 import fnmatch
+import copy
 import hashlib
 import os
 import platform
@@ -71,6 +72,14 @@ from core.cad_bilingual_v3 import (
     ensure_appid_registered,
     normalize_notes_layout_mode,
 )
+from core.cad_layers import (
+    LAYERED_MODE,
+    default_kind_of,
+    layer_names,
+    layered_summary,
+    merge_layered,
+    restore_layered,
+)
 from core.cad_writeback import (
     MARK_ADDED,
     MARK_COMBINED,
@@ -102,6 +111,7 @@ from core.cad_writeback import (
     TABLE_CELL_CODES,
     shx_safe,
 )
+from core.cad_writeback import _entity_ranges as _record_entity_ranges
 from core.document_profile import is_context_sensitive
 from core.internal_switches import (
     CAD_ALIGNED_TEXT_FIT,
@@ -826,6 +836,21 @@ class CadProgress:
 
 
 @dataclass
+class _WriteOutcome:
+    """``CadPipeline._write_translations`` 写完一遍后，后面核对和报告要用的东西。"""
+
+    written: Mapping[str, str]
+    unchanged: set[str]
+    layout_unresolved: list[dict[str, str]]
+    source_scaled: list[dict[str, Any]]
+    bilingual_outside: list[dict[str, Any]]
+    bilingual_omitted: list[dict[str, Any]]
+    v3_replaced_source_units: int
+    # 改过字的多重引线（按 0 记录认）：写盘前删掉它们存着的旧图形缓存。
+    changed_leaders: set[int]
+
+
+@dataclass
 class CadTranslationResult:
     source: Path
     output: Path
@@ -874,8 +899,13 @@ class CadPipelineOptions:
     # 锁定不翻译的图块名 / 图层名（大小写不敏感，可用 * ? 通配），见 parse_lock_patterns。
     locked_blocks: tuple[str, ...] = ()
     locked_layers: tuple[str, ...] = ()
-    # translation 纯译文；source_first 原文在上、译文在下；translation_first 译文在上。
+    # translation 纯译文；source_first 原文在上、译文在下；translation_first 译文在上；
+    # layered 分图层：原文、仅译文、双语（原文在上）各放一个图层，可切换（见 core.cad_layers）。
     display_mode: str = "translation"
+    # 分图层时打开图纸默认显示、复制布局用哪一版：translation 仅译文 / bilingual 双语。
+    layered_default: str = "translation"
+    # 分图层时另外两层冻结并锁住（发给对方前用），否则只关掉。
+    layered_lock_others: bool = False
     # compatible：译文改用 AutoCAD 自带字体（见 core.cad_writeback）；original：沿用原样式。
     translation_font: str = "original"
     # DWG 译文图纸存成哪个版本：source 跟随原图（比 2000 老的存 2000），或 2018/2013/…/2000。
@@ -3101,11 +3131,14 @@ class CadTranslationPipeline:
                 raise CadPipelineError("图纸的文字编码无法识别（不是 UTF-8，也不是 GBK 等常见编码）。") from exc
             # 新格式（UTF-8）DXF 的译文直接写字符；老格式按代码页读，仍写 \U+XXXX。
             escape_unicode = not _writes_real_unicode(records, dxf_encoding)
-            restored = restore_previous_run(records)
+            # 分图层的先还原（原文挪回原图层、删复制的布局），再删上次加的译文：顺序反了会丢掉原图层名。
+            restored = restore_layered(records) + restore_previous_run(records)
             if restored:
                 self._emit("scan", 0, 1, f"图纸中有 {restored} 处此前写入的双语译文，已先恢复为原文，再重新翻译")
+            layered = options.display_mode == LAYERED_MODE
             bilingual = options.display_mode in _BILINGUAL_MODES
-            use_bilingual_v3 = bilingual and bool(options.bilingual_v3)
+            # 分图层要写一遍双语：设计说明续行合并、扩展数据标记都按双语准备。
+            use_bilingual_v3 = (bilingual or layered) and bool(options.bilingual_v3)
             handles = HandleAllocator(records)
             # 写译文前每段单行文字的样子：写完以后改过的对齐文字要重算起点（见 sync_start_points）。
             signatures_before = text_signatures(records)
@@ -3119,7 +3152,7 @@ class CadTranslationPipeline:
             if use_bilingual_v3:
                 can_mark = ensure_appid_registered(records, handles)
             else:
-                can_mark = ensure_app_id(records, handles) if bilingual else False
+                can_mark = ensure_app_id(records, handles) if bilingual or layered else False
             stats = CadTranslationStats(scanned_entities=sum(1 for r in records if r.code == 0))
             self._emit("scan", 1, 1, "已读取图纸")
             lock_report = CadLockReport()
@@ -3188,7 +3221,10 @@ class CadTranslationPipeline:
                 else V3NoteBlockContext()
             )
             if use_bilingual_v3 and v3_note_ctx.extra_texts:
-                filtered_texts = [t for t in texts if t not in v3_note_ctx.merged_fragment_texts]
+                # 分图层的「仅译文」那一版还要逐行写，续行碎片也得有译文，不去掉。
+                filtered_texts = (
+                    list(texts) if layered else [t for t in texts if t not in v3_note_ctx.merged_fragment_texts]
+                )
                 for merged_text in v3_note_ctx.extra_texts:
                     if _has_translatable_content(merged_text) and merged_text not in filtered_texts:
                         filtered_texts.append(merged_text)
@@ -3243,360 +3279,29 @@ class CadTranslationPipeline:
             quality_review = job.quality_review
             term_review = job.term_review
             self._check_stop()
-            # 写进图纸的译文：用兼容的 SHX 字体时，弯引号、长破折号、œ 这类字体里可能没有的
-            # 字符换成同义写法（报告里仍是模型给的原样）。
-            written = {key: shx_safe(value) for key, value in translations.items()} if font == compatible_font("en") else translations
-            if own_font:
-                written = {key: ttf_safe(value) for key, value in written.items()}
-            # 编号、单字母标签这类译前译后一样的（M1、E、AS、300×300×20）：双语时只差大小写、
-            # 全半角也不再重复写一行；仅译文时一字不差的照常写回（换字体时跟着换）。两种都记
-            # 「保留原文」，不算「已翻译文字」。
-            if bilingual:
-                unchanged = {key for key, value in written.items() if _same_as_source(key, value)}
-                written = {key: value for key, value in written.items() if key not in unchanged}
+            write_kwargs: dict[str, Any] = {
+                "translations": translations, "units": units, "candidates": candidates, "kept_texts": kept_texts,
+                "style_name": style_name, "font": font, "own_font": own_font, "run_font": run_font,
+                "escape_unicode": escape_unicode, "signatures_before": signatures_before,
+                "merge_groups": merge_groups,
+            }
+            layered_report: dict[str, Any] | None = None
+            if layered:
+                outcome, layered_report = self._write_layered(
+                    records, options=options, can_mark=can_mark, use_bilingual_v3=use_bilingual_v3,
+                    v3_note_ctx=v3_note_ctx, stats=stats, texts=texts, **write_kwargs,
+                )
+                handles = HandleAllocator(records)
             else:
-                unchanged = {key for key, value in written.items() if value.strip() == key.strip()}
-            table_plans = plan_table_cells(
-                records, candidates, written, display_mode=options.display_mode, escape=escape_unicode,
-                run_font=run_font,
-            )
-            # V3 双语三级路由（Tier 1 设计说明 → Tier 2 封闭格 B3 → Tier 3 局部标注 C3）：
-            # 先按对象身份缓存原候选实体的 0 记录，避免 V3 插入伴生图层或伴生实体后影响余下实体的下标。
-            candidate_heads: dict[str, tuple[DxfRecord, int]] = {}
-            if use_bilingual_v3:
-                for unit in candidates:
-                    orig_start = _entity_start(records, unit.record_indices[0])
-                    candidate_heads[unit.unit_id] = (records[orig_start], orig_start)
-            v3_stats = (
-                apply_v3_bilingual_writeback(
-                    records,
-                    units=units,
-                    candidates=candidates,
-                    written=written,
-                    unchanged=unchanged,
-                    kept_texts=kept_texts,
-                    handles=handles,
-                    options=options,
-                    note_ctx=v3_note_ctx,
-                    style_name=style_name,
-                    font=font,
-                    run_font=run_font,
-                    can_mark=can_mark,
-                    encode_text=lambda text, multiline: _encode_dxf_text(text, multiline=multiline, escape=escape_unicode),
-                    plain_text_fn=_plain_text,
-                    translated_plain_fn=_translated_plain,
-                    cjk_fonts=_CJK_TRANSLATION_FONTS,
-                    mtext_columns_fn=mtext_columns,
+                outcome = self._write_translations(
+                    records, options=options, bilingual=bilingual, use_bilingual_v3=use_bilingual_v3,
+                    handles=handles, can_mark=can_mark, v3_note_ctx=v3_note_ctx, stats=stats, **write_kwargs,
                 )
-                if use_bilingual_v3
-                else None
-            )
-            v3_handled_heads = v3_stats.handled_head_ids if v3_stats is not None else set()
-            v3_replaced_source_units = v3_stats.replaced_source_units if v3_stats is not None else 0
-            if v3_stats is not None:
-                stats.bilingual_added += v3_stats.bilingual_added
-                if v3_stats.notes_blocks_placed and v3_stats.notes_banner_zh:
-                    self._emit(
-                        "write",
-                        0,
-                        1,
-                        f"设计说明排版（{normalize_notes_layout_mode(options.notes_layout_mode)}）：{v3_stats.notes_banner_zh}",
-                    )
-            head_positions = (
-                {id(rec): idx for idx, rec in enumerate(records) if rec.code == 0}
-                if use_bilingual_v3
-                else {}
-            )
-            fit_sources: dict[int, str] = {}
-            # 改过的多行文字 → 原文：表格格子里的放不下时整段缩小（见 fit_table_cells）。
-            cell_sources: dict[int, str] = {}
-            # 双语新增的译文行 → (它的原文实体, 是否在原文下方)，按对象认。
-            added_lines: dict[int, int] = {}
-            below = options.display_mode == "source_first"
-            # 改成双语的分栏说明 → 它的英文，按对象认。
-            column_pending: dict[int, ColumnTranslation] = {}
-            # 改过字的多重引线（按 0 记录认）：写盘前删掉它们存着的旧图形缓存（开关 cad_mleader_text）。
-            changed_leaders: set[int] = set()
-            for unit in reversed(candidates):
-                fully = bool(unit.runs) and all(
-                    run.text in written or run.text in unchanged
-                    for run in unit.runs if _has_translatable_content(run.text)
-                )
-                changed_unit = any(run.text in written for run in unit.runs)
-                if not unit.runs and unit.plain_text in written:
-                    changed_unit = fully = True
-                pending = [run.text for run in unit.runs if _has_translatable_content(run.text)] or [unit.plain_text]
-                if use_bilingual_v3:
-                    orig_head, orig_start = candidate_heads[unit.unit_id]
-                    if id(orig_head) in v3_handled_heads:
-                        if all(text in kept_texts or text in unchanged for text in pending):
-                            stats.kept_units += 1
-                        else:
-                            stats.changed += 1
-                        continue
-                    cur_start = head_positions.get(id(orig_head))
-                    if cur_start is None:
-                        continue
-                    delta = cur_start - orig_start
-                    if delta:
-                        unit = replace(unit, record_indices=tuple(i + delta for i in unit.record_indices))
-                    start = cur_start
-                else:
-                    start = _entity_start(records, unit.record_indices[0])
-                if unit.derived_from:
-                    pass
-                elif all(text in kept_texts or text in unchanged for text in pending):
-                    stats.kept_units += 1
-                elif changed_unit:
-                    stats.changed += 1
-                if not changed_unit:
-                    continue
-                if unit.entity_type in _MLEADER_TYPES or unit.entity_type == _MLEADER_ATTR:
-                    changed_leaders.add(id(records[start]))
-                if (
-                    bilingual and below and unit.entity_type == "MTEXT"
-                    and mtext_columns(records[start + 1:_entity_end(records, start)]) is not None
-                ):
-                    # 分栏的说明：中文一个字不动，英文单独成段，排版时排在中文后面的空处
-                    # （见 core.cad_columns）。以前接在中文最后，流进下一段说明的位置压着别人。
-                    column_pending[id(records[start])] = ColumnTranslation(
-                        _assemble_runs(records, unit, written, escape=escape_unicode, run_font=run_font),
-                        unit.plain_text,
-                        _translated_plain(unit, written),
-                    )
-                    continue
-                if unit.entity_type == "MTEXT":
-                    cell_sources[id(records[start])] = unit.plain_text
-                if bilingual:
-                    added = _write_bilingual(
-                        records, unit, written, start,
-                        below=below,
-                        handles=handles,
-                        # SHX 西文字体没有汉字：译文里还留着中文（专有名词、没译出的词）或原文的
-                        # 勾选框 □ 这类符号时，这一行沿用原文样式，否则显示成一串问号。
-                        style=style_name if fully and (
-                            font in _CJK_TRANSLATION_FONTS or not needs_big_font(written.get(unit.plain_text, ""))
-                        ) else None,
-                        can_mark=can_mark,
-                        escape=escape_unicode,
-                        run_font=run_font,
-                    )
-                    if added is not None:
-                        stats.bilingual_added += 1
-                        fit_sources[id(added)] = unit.plain_text
-                        added_lines[id(added)] = id(records[start])
-                    elif unit.entity_type == "ATTRIB":
-                        fit_sources[id(records[start])] = unit.plain_text
-                    elif _loose_attdef_as_text(records, unit, start):
-                        fit_sources[id(records[start])] = unit.plain_text
-                    continue
-                restyle = (
-                    style_name is not None
-                    and fully
-                    and unit.entity_type in {"TEXT", "ATTRIB", "ATTDEF", "MTEXT"}
-                    and (font in _CJK_TRANSLATION_FONTS or not needs_big_font(_translated_plain(unit, written)))
-                )
-                _replace_unit_runs(
-                    records, unit, written, escape=escape_unicode, strip_shx_fonts=restyle, run_font=run_font,
-                )
-                if restyle:
-                    end = _entity_end(records, start)
-                    records[start + 1:end] = set_style(list(records[start + 1:end]), TRANSLATION_STYLE)
-                    stats.restyled += 1
-                if unit.entity_type in {"TEXT", "ATTRIB"} or _loose_attdef_as_text(records, unit, start):
-                    fit_sources[id(records[start])] = unit.plain_text
-            tables_synced = apply_table_cells(records, table_plans, can_mark=can_mark)
-            if merge_groups:
-                def restyle_merged(start: int, piece: str) -> None:
-                    if style_name is None or not (font in _CJK_TRANSLATION_FONTS or not needs_big_font(piece)):
-                        return
-                    end = _entity_end(records, start)
-                    records[start + 1:end] = set_style(list(records[start + 1:end]), TRANSLATION_STYLE)
-                    stats.restyled += 1
-
-                merged = write_text_merges(
-                    records, merge_groups, written, _plain_text,
-                    encode=lambda text: _encode_dxf_text(text, multiline=False, escape=escape_unicode),
-                    restyle=restyle_merged,
-                    kept_texts=kept_texts,
-                )
-                stats.changed += merged.changed
-                stats.kept_units += merged.kept
-                stats.merged_removed = merged.removed
-                fit_sources.update(merged.fit_sources)
-            if tables_synced:
-                self._emit("write", 0, 1, f"{tables_synced} 个表格的单元格已同步为译文，在 AutoCAD 中编辑表格时不会恢复为原文")
-            handles.finish()
-            layout_unresolved: list[dict[str, str]] = list(v3_stats.layout_unresolved) if v3_stats is not None else []
-            layout_wrapped: list[dict[str, str]] = []
-            source_scaled: list[dict[str, Any]] = []
-            bilingual_omitted: list[dict[str, Any]] = []
-            bilingual_outside: list[dict[str, Any]] = []
-            if column_pending:
-                numbers = {id(record): number for number, record in enumerate(r for r in records if r.code == 0)}
-                pieces, fitted = place_column_translations(
-                    records,
-                    {numbers[key]: item for key, item in column_pending.items() if key in numbers},
-                    _plain_text,
-                    bilingual_scale=_BILINGUAL_SCALE,
-                    settings=FitSettings(options.fit_default_scale, options.fit_min_scale) if options.fit_layout else None,
-                    new_handle=handles.next,
-                    marker=lambda head: marker_records(head, MARK_ADDED) if can_mark else [],
-                    unresolved=bilingual_omitted,
-                    outside=bilingual_outside,
-                    labels=lambda: self._outside_labels(options),
-                    encode=lambda text: _encode_dxf_text(text, multiline=False, escape=escape_unicode),
-                    sides=options.outside_order,
-                    # 英文缩到中文 6 成仍放不下：中文也缩一点，再不行才挪到图框外（maple 2026-12-04）。
-                    shrink_source=can_mark and options.shrink_source,
-                    mark_scaled=(lambda head, payload: marker_records(head, MARK_SCALED, payload)) if can_mark else None,
-                    scaled=source_scaled,
-                )
-                handles.finish()
-                stats.bilingual_added += pieces
-                stats.layout_fitted += fitted
-                stats.bilingual_outside = len(bilingual_outside)
-                stats.bilingual_omitted = len(bilingual_omitted)
-                if fitted:
-                    self._emit("write", 0, 1, f"{fitted} 段分栏说明的英文排在中文后面的空处放不下，已按缩字设置缩小")
-                if bilingual_outside:
-                    self._emit(
-                        "write", 0, 1,
-                        f"{len(bilingual_outside)} 段分栏说明的英文在原位缩到最小比例仍放不下，已按顺序放到图框外"
-                        f"新开的「设计说明{get_target_lang_display(options.target_lang)}译文」里，"
-                        "每段前标了对应的中文；只打印图框内时这块打不出来",
-                        level="WARN",
-                    )
-                if bilingual_omitted:
-                    self._emit(
-                        "write", 0, 1,
-                        f"{len(bilingual_omitted)} 段分栏说明的英文在原位放不下，图框外也没有空地，"
-                        "为不盖住别的文字未写进图纸，整段英文已列入报告",
-                        level="WARN",
-                    )
-            if options.fit_layout:
-                # 单行文字的译文伸出去会压到同一行紧挨着的另一段文字（「设备基坑：」后面的
-                # 「2830X1700mm」），或伸出图框：这些译文按能用的空间缩小字宽/字高。
-                # 实体按 0 记录对象认：双语新增的文字会让后面实体的序号整体后移。
-                ordinals = {id(record): number for number, record in enumerate(r for r in records if r.code == 0)}
-                # 缩字前的字高（按对象认）：最后同一列译文统一字高时，按原字高判断是不是一列。
-                heights = text_heights(records, _plain_text)
-                heights_before = {key: heights[number] for key, number in ordinals.items() if number in heights}
-                # 表格、逐行说明里行距紧：新增的译文行先收进原文和下一行之间。
-                # 用 +=：分栏说明那一步缩过的英文已经记在里面。
-                stats.layout_fitted += fit_added_lines(
-                    records,
-                    {
-                        ordinals[line]: (ordinals[source], below)
-                        for line, source in added_lines.items()
-                        if line in ordinals and source in ordinals
-                    },
-                    _plain_text,
-                    FitSettings(options.fit_default_scale, options.fit_min_scale),
-                    layout_unresolved,
-                    # 只缩译文还放不下：这一列原文也缩一点，标上原字高，再翻一次时恢复。
-                    shrink_source=bilingual and can_mark and options.shrink_source,
-                    mark_scaled=(lambda head, payload: marker_records(head, MARK_SCALED, payload)) if can_mark else None,
-                    scaled=source_scaled,
-                )
-                stats.source_scaled = len(source_scaled)
-                if source_scaled:
-                    self._emit("write", 0, 1, _source_scaled_message(source_scaled))
-                # 一列上下排的说明（每条一段多行文字）：双语的译文接在原文后面，会压到下一条，
-                # 整列重新往下排开（见 core.cad_list_layout）。
-                if bilingual:
-                    stats.layout_fitted += fit_bilingual_lists(
-                        records,
-                        {ordinals[key]: text for key, text in cell_sources.items() if key in ordinals},
-                        _plain_text,
-                        below=below,
-                        bilingual_scale=_BILINGUAL_SCALE,
-                        settings=FitSettings(options.fit_default_scale, options.fit_min_scale),
-                        unresolved=layout_unresolved,
-                    )
-                # 「对齐」「布满」的单行文字：CAD 把译文撑满原来两点之间，长了就压得极小极窄。
-                # 压得比默认比例还狠的改普通左对齐，下一步照常按旁边的文字和线缩。
-                if not bilingual and is_enabled(CAD_ALIGNED_TEXT_FIT):
-                    realigned = settle_aligned_texts(
-                        records,
-                        {ordinals[key]: text for key, text in fit_sources.items() if key in ordinals},
-                        _plain_text,
-                        FitSettings(options.fit_default_scale, options.fit_min_scale),
-                    )
-                    if realigned:
-                        self._emit(
-                            "write", 0, 1,
-                            f"{len(realigned)} 处「对齐」「布满」的文字译文长短变化大，已改成普通对齐，字高不变",
-                        )
-                stats.layout_fitted += fit_translated_texts(
-                    records,
-                    {ordinals[key]: text for key, text in fit_sources.items() if key in ordinals},
-                    _plain_text,
-                    FitSettings(options.fit_default_scale, options.fit_min_scale),
-                    layout_unresolved,
-                    # 一行缩到最小仍放不下的，在格子里折成两行：第二行是新文字，要新句柄。
-                    new_handle=handles.next,
-                    wrapped=layout_wrapped,
-                )
-                stats.layout_wrapped = len(layout_wrapped)
-                # 折成两行会多出文字实体，后面的序号要重新数。
-                ordinals = {id(record): number for number, record in enumerate(r for r in records if r.code == 0)}
-                handles.finish()
-                # 表格格子不会跟着译文变高：双语多出的一行、折成几行的英文按格子高度整段缩小。
-                stats.layout_fitted += fit_table_cells(
-                    records,
-                    {ordinals[key]: text for key, text in cell_sources.items() if key in ordinals},
-                    _plain_text,
-                    FitSettings(options.fit_default_scale, options.fit_min_scale),
-                    layout_unresolved,
-                )
-                # 用线画的明细表里每格一段多行文字：英文按原宽度自动换行会压到下一行格子，
-                # 不换行的伸过格线。换行宽度改成格子给的宽度，仍放不下再缩字高。
-                stats.layout_fitted += fit_cell_mtext(
-                    records,
-                    {ordinals[key]: text for key, text in cell_sources.items() if key in ordinals},
-                    _plain_text,
-                    FitSettings(options.fit_default_scale, options.fit_min_scale),
-                    layout_unresolved,
-                )
-                # 格子外的多行文字（说明、图名、引出注释）：没设宽度的一行伸过旁边的文字和线，
-                # 设了宽度的多折几行压到下面，按四周能用的空间缩（双语的说明另有排法）。
-                if not bilingual and is_enabled(CAD_LOOSE_MTEXT_FIT):
-                    stats.layout_fitted += fit_loose_mtext(
-                        records,
-                        {ordinals[key]: text for key, text in cell_sources.items() if key in ordinals},
-                        _plain_text,
-                        FitSettings(options.fit_default_scale, options.fit_min_scale),
-                        layout_unresolved,
-                    )
-                # 同一列说明有的缩了、有的没缩：整列按最小的那条统一，字高一致。
-                unified = unify_column_heights(
-                    records,
-                    {
-                        ordinals[key]: (text, heights_before[key])
-                        for key, text in fit_sources.items() if key in ordinals and key in heights_before
-                    },
-                    _plain_text,
-                )
-                stats.layout_unresolved = len(layout_unresolved)
-                if stats.layout_fitted:
-                    self._emit(
-                        "write", 0, 1,
-                        f"{stats.layout_fitted} 处译文比原文长，为避免与相邻文字重叠或超出图框，已缩小字宽或字高",
-                    )
-                if layout_wrapped:
-                    self._emit("write", 0, 1, f"{len(layout_wrapped)} 处译文缩到最小字号比例后一行仍放不下，已在原位置分成两行")
-                if unified:
-                    self._emit("write", 0, 1, f"{unified} 处译文与同一列的其他译文统一为相同字高")
-                if layout_unresolved:
-                    self._emit(
-                        "write", 0, 1,
-                        f"{len(layout_unresolved)} 处译文已缩到最小字号比例，仍与相邻文字重叠或超出图框，已列入报告，请复核",
-                        level="WARN",
-                    )
-            elif layout_unresolved:
-                stats.layout_unresolved = len(layout_unresolved)
-            sync_start_points(records, signatures_before, _plain_text)
+            written, unchanged = outcome.written, outcome.unchanged
+            layout_unresolved, source_scaled = outcome.layout_unresolved, outcome.source_scaled
+            bilingual_outside, bilingual_omitted = outcome.bilingual_outside, outcome.bilingual_omitted
+            v3_replaced_source_units = outcome.v3_replaced_source_units
+            changed_leaders = outcome.changed_leaders
             is_dwg = output.suffix.lower() == ".dwg"
             output_version = resolve_output_version(source, options.output_version) if is_dwg else None
             if output_version is not None and source.suffix.lower() == ".dwg" and column_mtext_count(records):
@@ -3678,7 +3383,11 @@ class CadTranslationPipeline:
                     len(units) - v3_replaced_source_units + stats.bilingual_added
                     + stats.layout_wrapped + stats.column_pieces_added - stats.merged_removed
                 )
-                if options.check_entity_counts and len(output_units) != expected_units:
+                if layered:
+                    # 分图层：三版里不一样的文字各一份，加的条数随排版走；核对「一处也没少」即可。
+                    if options.check_entity_counts and len(output_units) < len(units) - v3_replaced_source_units:
+                        raise CadPipelineError("写入译文后，图纸中的文字数量比原图少，为安全起见，未生成译文图纸。")
+                elif options.check_entity_counts and len(output_units) != expected_units:
                     raise CadPipelineError("写入译文后，图纸中的文字数量与原图不一致，为安全起见，未生成译文图纸。")
             else:
                 output_records, output_units = records, extract_cad_text_units(
@@ -3707,7 +3416,7 @@ class CadTranslationPipeline:
                     locked_layers=options.locked_layers,
                 )
             # 双语图纸本来就留着原文，残留原文扫描对它没有意义。
-            if options.scan_residual and not bilingual:
+            if options.scan_residual and not bilingual and not layered:
                 # 补译后仍夹着原文、已逐条列进需复核的，不再另算一遍（同一处报两次，用户会当成两处问题）。
                 flagged = {
                     str(written.get(text, translations.get(text, ""))).strip()
@@ -3793,6 +3502,8 @@ class CadTranslationPipeline:
                 "bilingual_omitted": bilingual_omitted,
                 "summary": str(summary_path),
                 "unsupported_features": unsupported_features,
+                # 分图层：三个图层名、图层状态、复制的布局、原地写所选版本的（表格、多行属性……）。
+                "layered": layered_report,
                 # 程序没读的文字：不处理的实体类型里像文字的（按类型数）、嵌入对象里改不了的（按种类数）。
                 "unread_text": unread,
             }
@@ -3816,6 +3527,7 @@ class CadTranslationPipeline:
                     else []
                 ),
                 *([f"- {_source_scaled_message(source_scaled)}"] if source_scaled else []),
+                *(f"- {line}" for line in (layered_report or {}).get("summary", [])),
                 f"- 缩到最小字号比例仍与相邻文字重叠或超出图框：{stats.layout_unresolved} 处",
                 f"- 写入后读回核对，和写进去的不一致（可能丢字）：{len(content_lost)} 处",
                 *_unread_text_lines(unread),
@@ -3887,6 +3599,475 @@ class CadTranslationPipeline:
                 bilingual_outside=bilingual_outside,
                 bilingual_omitted=bilingual_omitted,
             )
+
+    def _write_layered(
+        self,
+        records: list[DxfRecord],
+        *,
+        options: CadPipelineOptions,
+        can_mark: bool,
+        use_bilingual_v3: bool,
+        v3_note_ctx: V3NoteBlockContext,
+        stats: CadTranslationStats,
+        texts: Sequence[str],
+        **write_kwargs: Any,
+    ) -> tuple[_WriteOutcome, dict[str, Any]]:
+        """「分图层」：按「仅译文」和「双语（原文在上）」各写一遍，再和原图合成三个图层（core.cad_layers）。
+
+        两遍都在原图的浅拷贝上写（记录不可变，写回只换列表里的元素），原图 ``records`` 最后换成合成的。
+        计数和报告用默认显示的那一版；另一版的计数写在草稿统计里，不进报告。
+        """
+        default_kind = default_kind_of(options.layered_default)
+        passes: dict[str, tuple[list[DxfRecord], _WriteOutcome]] = {}
+        for kind, mode, label in (
+            ("translation", "translation", "仅译文"),
+            ("bilingual", "source_first", "双语"),
+        ):
+            copy_records = list(records)
+            pass_stats = stats if kind == default_kind else copy.deepcopy(stats)
+            self._emit("write", 0, 1, f"分图层写入：正在排「{label}」那一版")
+            outcome = self._write_translations(
+                copy_records,
+                options=replace(options, display_mode=mode),
+                bilingual=kind == "bilingual",
+                use_bilingual_v3=use_bilingual_v3 and kind == "bilingual",
+                handles=HandleAllocator(copy_records),
+                can_mark=can_mark,
+                v3_note_ctx=v3_note_ctx if kind == "bilingual" else V3NoteBlockContext(),
+                stats=pass_stats,
+                **write_kwargs,
+            )
+            passes[kind] = (copy_records, outcome)
+        names = layer_names(options.source_lang, options.target_lang, texts)
+        merged, report = merge_layered(
+            records,
+            passes["translation"][0],
+            passes["bilingual"][0],
+            names=names,
+            default_kind=default_kind,
+            lock_others=options.layered_lock_others,
+            can_mark=can_mark,
+        )
+        records[:] = merged
+        summary = layered_summary(report, names, default_kind)
+        if report.unsupported:
+            summary = [f"这张图纸没有实体句柄（R12 格式），无法分图层，已按「{'仅译文' if default_kind == 'translation' else '双语'}」写入"]
+            self._emit("write", 1, 1, summary[0], level="WARN")
+        else:
+            for line in summary:
+                self._emit("write", 1, 1, line)
+        layered_report = {
+            "layers": {"source": names.source, "translation": names.translation, "bilingual": names.bilingual},
+            "default": default_kind,
+            "lock_others": options.layered_lock_others,
+            "split": report.split,
+            "in_place": report.in_place,
+            "attributes_as_text": report.attributes_as_text,
+            "dimensions_copied": report.dimensions_copied,
+            "layer_states": report.layer_states,
+            "layouts_copied": report.layouts_copied,
+            "unsupported": report.unsupported,
+            "summary": summary,
+        }
+        # 改过字的多重引线：合成后原图的引线挪进原文层（字没改），两种译文层里的是复制件（字改了），
+        # 写盘前删掉复制件存着的旧图形缓存。两遍写回记的是各自副本里的对象，合成后对不上，按图层重找。
+        translated_layers = {names.translation.upper(), names.bilingual.upper()}
+        leaders = {
+            id(records[start])
+            for start, end in _record_entity_ranges(records)
+            if records[start].value.strip().upper() in _MLEADER_TYPES
+            and next((r.value.strip() for r in records[start + 1:end] if r.code == 8), "").upper() in translated_layers
+        }
+        return replace(passes[default_kind][1], changed_leaders=leaders), layered_report
+
+    def _write_translations(
+        self,
+        records: list[DxfRecord],
+        *,
+        translations: Mapping[str, str],
+        options: CadPipelineOptions,
+        bilingual: bool,
+        use_bilingual_v3: bool,
+        units: Sequence[CadTextUnit],
+        candidates: Sequence[CadTextUnit],
+        kept_texts: set[str],
+        handles: HandleAllocator,
+        style_name: str | None,
+        font: tuple[str, str] | None,
+        own_font: bool,
+        run_font: str | None,
+        can_mark: bool,
+        escape_unicode: bool,
+        v3_note_ctx: V3NoteBlockContext,
+        stats: CadTranslationStats,
+        signatures_before: Any,
+        merge_groups: Sequence[MergeGroup] = (),
+    ) -> _WriteOutcome:
+        """把译文按 ``options.display_mode`` 写进 ``records``（原地改），含排版、缩字、表格同步。
+
+        「分图层」时同一份译文要按「仅译文」和「双语」各写一遍（见 core.cad_layers），所以单独成一步。
+        """
+        # 写进图纸的译文：用兼容的 SHX 字体时，弯引号、长破折号、œ 这类字体里可能没有的
+        # 字符换成同义写法（报告里仍是模型给的原样）。
+        written = {key: shx_safe(value) for key, value in translations.items()} if font == compatible_font("en") else translations
+        if own_font:
+            written = {key: ttf_safe(value) for key, value in written.items()}
+        # 编号、单字母标签这类译前译后一样的（M1、E、AS、300×300×20）：双语时只差大小写、
+        # 全半角也不再重复写一行；仅译文时一字不差的照常写回（换字体时跟着换）。两种都记
+        # 「保留原文」，不算「已翻译文字」。
+        if bilingual:
+            unchanged = {key for key, value in written.items() if _same_as_source(key, value)}
+            written = {key: value for key, value in written.items() if key not in unchanged}
+        else:
+            unchanged = {key for key, value in written.items() if value.strip() == key.strip()}
+        table_plans = plan_table_cells(
+            records, candidates, written, display_mode=options.display_mode, escape=escape_unicode,
+            run_font=run_font,
+        )
+        # V3 双语三级路由（Tier 1 设计说明 → Tier 2 封闭格 B3 → Tier 3 局部标注 C3）：
+        # 先按对象身份缓存原候选实体的 0 记录，避免 V3 插入伴生图层或伴生实体后影响余下实体的下标。
+        candidate_heads: dict[str, tuple[DxfRecord, int]] = {}
+        if use_bilingual_v3:
+            for unit in candidates:
+                orig_start = _entity_start(records, unit.record_indices[0])
+                candidate_heads[unit.unit_id] = (records[orig_start], orig_start)
+        v3_stats = (
+            apply_v3_bilingual_writeback(
+                records,
+                units=units,
+                candidates=candidates,
+                written=written,
+                unchanged=unchanged,
+                kept_texts=kept_texts,
+                handles=handles,
+                options=options,
+                note_ctx=v3_note_ctx,
+                style_name=style_name,
+                font=font,
+                run_font=run_font,
+                can_mark=can_mark,
+                encode_text=lambda text, multiline: _encode_dxf_text(text, multiline=multiline, escape=escape_unicode),
+                plain_text_fn=_plain_text,
+                translated_plain_fn=_translated_plain,
+                cjk_fonts=_CJK_TRANSLATION_FONTS,
+                mtext_columns_fn=mtext_columns,
+            )
+            if use_bilingual_v3
+            else None
+        )
+        v3_handled_heads = v3_stats.handled_head_ids if v3_stats is not None else set()
+        v3_replaced_source_units = v3_stats.replaced_source_units if v3_stats is not None else 0
+        if v3_stats is not None:
+            stats.bilingual_added += v3_stats.bilingual_added
+            if v3_stats.notes_blocks_placed and v3_stats.notes_banner_zh:
+                self._emit(
+                    "write",
+                    0,
+                    1,
+                    f"设计说明排版（{normalize_notes_layout_mode(options.notes_layout_mode)}）：{v3_stats.notes_banner_zh}",
+                )
+        head_positions = (
+            {id(rec): idx for idx, rec in enumerate(records) if rec.code == 0}
+            if use_bilingual_v3
+            else {}
+        )
+        fit_sources: dict[int, str] = {}
+        # 改过的多行文字 → 原文：表格格子里的放不下时整段缩小（见 fit_table_cells）。
+        cell_sources: dict[int, str] = {}
+        # 双语新增的译文行 → (它的原文实体, 是否在原文下方)，按对象认。
+        added_lines: dict[int, int] = {}
+        below = options.display_mode == "source_first"
+        # 改成双语的分栏说明 → 它的英文，按对象认。
+        column_pending: dict[int, ColumnTranslation] = {}
+        # 改过字的多重引线（按 0 记录认）：写盘前删掉它们存着的旧图形缓存（开关 cad_mleader_text）。
+        changed_leaders: set[int] = set()
+        for unit in reversed(candidates):
+            fully = bool(unit.runs) and all(
+                run.text in written or run.text in unchanged
+                for run in unit.runs if _has_translatable_content(run.text)
+            )
+            changed_unit = any(run.text in written for run in unit.runs)
+            if not unit.runs and unit.plain_text in written:
+                changed_unit = fully = True
+            pending = [run.text for run in unit.runs if _has_translatable_content(run.text)] or [unit.plain_text]
+            if use_bilingual_v3:
+                orig_head, orig_start = candidate_heads[unit.unit_id]
+                if id(orig_head) in v3_handled_heads:
+                    if all(text in kept_texts or text in unchanged for text in pending):
+                        stats.kept_units += 1
+                    else:
+                        stats.changed += 1
+                    continue
+                cur_start = head_positions.get(id(orig_head))
+                if cur_start is None:
+                    continue
+                delta = cur_start - orig_start
+                if delta:
+                    unit = replace(unit, record_indices=tuple(i + delta for i in unit.record_indices))
+                start = cur_start
+            else:
+                start = _entity_start(records, unit.record_indices[0])
+            if unit.derived_from:
+                pass
+            elif all(text in kept_texts or text in unchanged for text in pending):
+                stats.kept_units += 1
+            elif changed_unit:
+                stats.changed += 1
+            if not changed_unit:
+                continue
+            if unit.entity_type in _MLEADER_TYPES or unit.entity_type == _MLEADER_ATTR:
+                changed_leaders.add(id(records[start]))
+            if (
+                bilingual and below and unit.entity_type == "MTEXT"
+                and mtext_columns(records[start + 1:_entity_end(records, start)]) is not None
+            ):
+                # 分栏的说明：中文一个字不动，英文单独成段，排版时排在中文后面的空处
+                # （见 core.cad_columns）。以前接在中文最后，流进下一段说明的位置压着别人。
+                column_pending[id(records[start])] = ColumnTranslation(
+                    _assemble_runs(records, unit, written, escape=escape_unicode, run_font=run_font),
+                    unit.plain_text,
+                    _translated_plain(unit, written),
+                )
+                continue
+            if unit.entity_type == "MTEXT":
+                cell_sources[id(records[start])] = unit.plain_text
+            if bilingual:
+                added = _write_bilingual(
+                    records, unit, written, start,
+                    below=below,
+                    handles=handles,
+                    # SHX 西文字体没有汉字：译文里还留着中文（专有名词、没译出的词）或原文的
+                    # 勾选框 □ 这类符号时，这一行沿用原文样式，否则显示成一串问号。
+                    style=style_name if fully and (
+                        font in _CJK_TRANSLATION_FONTS or not needs_big_font(written.get(unit.plain_text, ""))
+                    ) else None,
+                    can_mark=can_mark,
+                    escape=escape_unicode,
+                    run_font=run_font,
+                )
+                if added is not None:
+                    stats.bilingual_added += 1
+                    fit_sources[id(added)] = unit.plain_text
+                    added_lines[id(added)] = id(records[start])
+                elif unit.entity_type == "ATTRIB":
+                    fit_sources[id(records[start])] = unit.plain_text
+                elif _loose_attdef_as_text(records, unit, start):
+                    fit_sources[id(records[start])] = unit.plain_text
+                continue
+            restyle = (
+                style_name is not None
+                and fully
+                and unit.entity_type in {"TEXT", "ATTRIB", "ATTDEF", "MTEXT"}
+                and (font in _CJK_TRANSLATION_FONTS or not needs_big_font(_translated_plain(unit, written)))
+            )
+            _replace_unit_runs(
+                records, unit, written, escape=escape_unicode, strip_shx_fonts=restyle, run_font=run_font,
+            )
+            if restyle:
+                end = _entity_end(records, start)
+                records[start + 1:end] = set_style(list(records[start + 1:end]), TRANSLATION_STYLE)
+                stats.restyled += 1
+            if unit.entity_type in {"TEXT", "ATTRIB"} or _loose_attdef_as_text(records, unit, start):
+                fit_sources[id(records[start])] = unit.plain_text
+        tables_synced = apply_table_cells(records, table_plans, can_mark=can_mark)
+        if merge_groups:
+            def restyle_merged(start: int, piece: str) -> None:
+                if style_name is None or not (font in _CJK_TRANSLATION_FONTS or not needs_big_font(piece)):
+                    return
+                end = _entity_end(records, start)
+                records[start + 1:end] = set_style(list(records[start + 1:end]), TRANSLATION_STYLE)
+                stats.restyled += 1
+
+            merged = write_text_merges(
+                records, merge_groups, written, _plain_text,
+                encode=lambda text: _encode_dxf_text(text, multiline=False, escape=escape_unicode),
+                restyle=restyle_merged,
+                kept_texts=kept_texts,
+            )
+            stats.changed += merged.changed
+            stats.kept_units += merged.kept
+            stats.merged_removed = merged.removed
+            fit_sources.update(merged.fit_sources)
+        if tables_synced:
+            self._emit("write", 0, 1, f"{tables_synced} 个表格的单元格已同步为译文，在 AutoCAD 中编辑表格时不会恢复为原文")
+        handles.finish()
+        layout_unresolved: list[dict[str, str]] = list(v3_stats.layout_unresolved) if v3_stats is not None else []
+        layout_wrapped: list[dict[str, str]] = []
+        source_scaled: list[dict[str, Any]] = []
+        bilingual_omitted: list[dict[str, Any]] = []
+        bilingual_outside: list[dict[str, Any]] = []
+        if column_pending:
+            numbers = {id(record): number for number, record in enumerate(r for r in records if r.code == 0)}
+            pieces, fitted = place_column_translations(
+                records,
+                {numbers[key]: item for key, item in column_pending.items() if key in numbers},
+                _plain_text,
+                bilingual_scale=_BILINGUAL_SCALE,
+                settings=FitSettings(options.fit_default_scale, options.fit_min_scale) if options.fit_layout else None,
+                new_handle=handles.next,
+                marker=lambda head: marker_records(head, MARK_ADDED) if can_mark else [],
+                unresolved=bilingual_omitted,
+                outside=bilingual_outside,
+                labels=lambda: self._outside_labels(options),
+                encode=lambda text: _encode_dxf_text(text, multiline=False, escape=escape_unicode),
+                sides=options.outside_order,
+                # 英文缩到中文 6 成仍放不下：中文也缩一点，再不行才挪到图框外（maple 2026-12-04）。
+                shrink_source=can_mark and options.shrink_source,
+                mark_scaled=(lambda head, payload: marker_records(head, MARK_SCALED, payload)) if can_mark else None,
+                scaled=source_scaled,
+            )
+            handles.finish()
+            stats.bilingual_added += pieces
+            stats.layout_fitted += fitted
+            stats.bilingual_outside = len(bilingual_outside)
+            stats.bilingual_omitted = len(bilingual_omitted)
+            if fitted:
+                self._emit("write", 0, 1, f"{fitted} 段分栏说明的英文排在中文后面的空处放不下，已按缩字设置缩小")
+            if bilingual_outside:
+                self._emit(
+                    "write", 0, 1,
+                    f"{len(bilingual_outside)} 段分栏说明的英文在原位缩到最小比例仍放不下，已按顺序放到图框外"
+                    f"新开的「设计说明{get_target_lang_display(options.target_lang)}译文」里，"
+                    "每段前标了对应的中文；只打印图框内时这块打不出来",
+                    level="WARN",
+                )
+            if bilingual_omitted:
+                self._emit(
+                    "write", 0, 1,
+                    f"{len(bilingual_omitted)} 段分栏说明的英文在原位放不下，图框外也没有空地，"
+                    "为不盖住别的文字未写进图纸，整段英文已列入报告",
+                    level="WARN",
+                )
+        if options.fit_layout:
+            # 单行文字的译文伸出去会压到同一行紧挨着的另一段文字（「设备基坑：」后面的
+            # 「2830X1700mm」），或伸出图框：这些译文按能用的空间缩小字宽/字高。
+            # 实体按 0 记录对象认：双语新增的文字会让后面实体的序号整体后移。
+            ordinals = {id(record): number for number, record in enumerate(r for r in records if r.code == 0)}
+            # 缩字前的字高（按对象认）：最后同一列译文统一字高时，按原字高判断是不是一列。
+            heights = text_heights(records, _plain_text)
+            heights_before = {key: heights[number] for key, number in ordinals.items() if number in heights}
+            # 表格、逐行说明里行距紧：新增的译文行先收进原文和下一行之间。
+            # 用 +=：分栏说明那一步缩过的英文已经记在里面。
+            stats.layout_fitted += fit_added_lines(
+                records,
+                {
+                    ordinals[line]: (ordinals[source], below)
+                    for line, source in added_lines.items()
+                    if line in ordinals and source in ordinals
+                },
+                _plain_text,
+                FitSettings(options.fit_default_scale, options.fit_min_scale),
+                layout_unresolved,
+                # 只缩译文还放不下：这一列原文也缩一点，标上原字高，再翻一次时恢复。
+                shrink_source=bilingual and can_mark and options.shrink_source,
+                mark_scaled=(lambda head, payload: marker_records(head, MARK_SCALED, payload)) if can_mark else None,
+                scaled=source_scaled,
+            )
+            stats.source_scaled = len(source_scaled)
+            if source_scaled:
+                self._emit("write", 0, 1, _source_scaled_message(source_scaled))
+            # 一列上下排的说明（每条一段多行文字）：双语的译文接在原文后面，会压到下一条，
+            # 整列重新往下排开（见 core.cad_list_layout）。
+            if bilingual:
+                stats.layout_fitted += fit_bilingual_lists(
+                    records,
+                    {ordinals[key]: text for key, text in cell_sources.items() if key in ordinals},
+                    _plain_text,
+                    below=below,
+                    bilingual_scale=_BILINGUAL_SCALE,
+                    settings=FitSettings(options.fit_default_scale, options.fit_min_scale),
+                    unresolved=layout_unresolved,
+                )
+            # 「对齐」「布满」的单行文字：CAD 把译文撑满原来两点之间，长了就压得极小极窄。
+            # 压得比默认比例还狠的改普通左对齐，下一步照常按旁边的文字和线缩。
+            if not bilingual and is_enabled(CAD_ALIGNED_TEXT_FIT):
+                realigned = settle_aligned_texts(
+                    records,
+                    {ordinals[key]: text for key, text in fit_sources.items() if key in ordinals},
+                    _plain_text,
+                    FitSettings(options.fit_default_scale, options.fit_min_scale),
+                )
+                if realigned:
+                    self._emit(
+                        "write", 0, 1,
+                        f"{len(realigned)} 处「对齐」「布满」的文字译文长短变化大，已改成普通对齐，字高不变",
+                    )
+            stats.layout_fitted += fit_translated_texts(
+                records,
+                {ordinals[key]: text for key, text in fit_sources.items() if key in ordinals},
+                _plain_text,
+                FitSettings(options.fit_default_scale, options.fit_min_scale),
+                layout_unresolved,
+                # 一行缩到最小仍放不下的，在格子里折成两行：第二行是新文字，要新句柄。
+                new_handle=handles.next,
+                wrapped=layout_wrapped,
+            )
+            stats.layout_wrapped = len(layout_wrapped)
+            # 折成两行会多出文字实体，后面的序号要重新数。
+            ordinals = {id(record): number for number, record in enumerate(r for r in records if r.code == 0)}
+            handles.finish()
+            # 表格格子不会跟着译文变高：双语多出的一行、折成几行的英文按格子高度整段缩小。
+            stats.layout_fitted += fit_table_cells(
+                records,
+                {ordinals[key]: text for key, text in cell_sources.items() if key in ordinals},
+                _plain_text,
+                FitSettings(options.fit_default_scale, options.fit_min_scale),
+                layout_unresolved,
+            )
+            # 用线画的明细表里每格一段多行文字：英文按原宽度自动换行会压到下一行格子，
+            # 不换行的伸过格线。换行宽度改成格子给的宽度，仍放不下再缩字高。
+            stats.layout_fitted += fit_cell_mtext(
+                records,
+                {ordinals[key]: text for key, text in cell_sources.items() if key in ordinals},
+                _plain_text,
+                FitSettings(options.fit_default_scale, options.fit_min_scale),
+                layout_unresolved,
+            )
+            # 格子外的多行文字（说明、图名、引出注释）：没设宽度的一行伸过旁边的文字和线，
+            # 设了宽度的多折几行压到下面，按四周能用的空间缩（双语的说明另有排法）。
+            if not bilingual and is_enabled(CAD_LOOSE_MTEXT_FIT):
+                stats.layout_fitted += fit_loose_mtext(
+                    records,
+                    {ordinals[key]: text for key, text in cell_sources.items() if key in ordinals},
+                    _plain_text,
+                    FitSettings(options.fit_default_scale, options.fit_min_scale),
+                    layout_unresolved,
+                )
+            # 同一列说明有的缩了、有的没缩：整列按最小的那条统一，字高一致。
+            unified = unify_column_heights(
+                records,
+                {
+                    ordinals[key]: (text, heights_before[key])
+                    for key, text in fit_sources.items() if key in ordinals and key in heights_before
+                },
+                _plain_text,
+            )
+            stats.layout_unresolved = len(layout_unresolved)
+            if stats.layout_fitted:
+                self._emit(
+                    "write", 0, 1,
+                    f"{stats.layout_fitted} 处译文比原文长，为避免与相邻文字重叠或超出图框，已缩小字宽或字高",
+                )
+            if layout_wrapped:
+                self._emit("write", 0, 1, f"{len(layout_wrapped)} 处译文缩到最小字号比例后一行仍放不下，已在原位置分成两行")
+            if unified:
+                self._emit("write", 0, 1, f"{unified} 处译文与同一列的其他译文统一为相同字高")
+            if layout_unresolved:
+                self._emit(
+                    "write", 0, 1,
+                    f"{len(layout_unresolved)} 处译文已缩到最小字号比例，仍与相邻文字重叠或超出图框，已列入报告，请复核",
+                    level="WARN",
+                )
+        elif layout_unresolved:
+            stats.layout_unresolved = len(layout_unresolved)
+        sync_start_points(records, signatures_before, _plain_text)
+        return _WriteOutcome(
+            written=written, unchanged=unchanged, layout_unresolved=layout_unresolved,
+            source_scaled=source_scaled, bilingual_outside=bilingual_outside,
+            bilingual_omitted=bilingual_omitted, v3_replaced_source_units=v3_replaced_source_units,
+            changed_leaders=changed_leaders,
+        )
+
 
     # ── 翻译这一段（工作包 5.5） ──────────────────────────────────────────────────────
     #

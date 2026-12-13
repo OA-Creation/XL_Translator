@@ -216,6 +216,8 @@ class CadTaskRunner(BaseTaskRunner):
                 cad_out = load_settings().cad_output
                 self._options = CadPipelineOptions(
                     display_mode=cad_out.display_mode,
+                    layered_default=cad_out.layered_default,
+                    layered_lock_others=cad_out.layered_lock_others,
                     notes_layout_mode=cad_out.notes_layout_mode,
                     bilingual_v3=True,
                 )

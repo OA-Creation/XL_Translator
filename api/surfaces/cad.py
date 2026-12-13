@@ -34,6 +34,7 @@ from core.cad_translation import (
 )
 from core.cad_cache import default_cad_cache
 from core.cad_columns import outside_order
+from core.cad_layers import CAD_DISPLAY_MODES
 from core.cad_scan import PROXY_ENTITY_WARNING, probe_cad_proxy
 from core.aligned_quality_steps import ServiceQualitySteps
 from core.translation_core import resume_ledger
@@ -68,6 +69,8 @@ _CAD_OPTION_FIELDS = (
     "cad_output_version",
     "cad_outside_order",
     "cad_shrink_source",
+    "cad_layered_default",
+    "cad_layered_lock_others",
 )
 
 
@@ -86,7 +89,7 @@ def cad_layout_options(options: TaskOptions, target_lang: str = "") -> dict[str,
     """任务选项里排版、显示模式、锁定名单和译文字体对应的 ``CadPipelineOptions`` 参数。"""
     fit = cad_fit_settings(options, target_lang)
     display_mode = options.cad_display_mode
-    if display_mode not in {"translation", "source_first", "translation_first"}:
+    if display_mode not in CAD_DISPLAY_MODES:
         display_mode = "translation"
     return {
         "fit_layout": bool(options.cad_fit_layout),
@@ -99,6 +102,8 @@ def cad_layout_options(options: TaskOptions, target_lang: str = "") -> dict[str,
         "output_version": options.cad_output_version if options.cad_output_version in CAD_OUTPUT_VERSIONS else "source",
         "outside_order": outside_order(options.cad_outside_order),
         "shrink_source": bool(options.cad_shrink_source),
+        "layered_default": "bilingual" if options.cad_layered_default == "bilingual" else "translation",
+        "layered_lock_others": bool(options.cad_layered_lock_others),
     }
 
 
@@ -142,9 +147,9 @@ class CadSurface(Surface):
             "cad_fit_layout": bool(cad.fit_layout),
             "cad_fit_default_scale": default_scale if default_scale > 0 else fallback.default_scale,
             "cad_fit_min_scale": min_scale if min_scale > 0 else fallback.min_scale,
-            "cad_display_mode": cad.display_mode
-            if cad.display_mode in {"translation", "source_first", "translation_first"}
-            else "source_first",
+            "cad_display_mode": cad.display_mode if cad.display_mode in CAD_DISPLAY_MODES else "source_first",
+            "cad_layered_default": "bilingual" if cad.layered_default == "bilingual" else "translation",
+            "cad_layered_lock_others": bool(cad.layered_lock_others),
             "cad_translation_font": cad.translation_font
             if cad.translation_font in {"compatible", "original"}
             else "compatible",
@@ -371,6 +376,8 @@ class CadSurface(Surface):
                 "output_version": options.cad_output_version,
                 "outside_order": ",".join(outside_order(options.cad_outside_order)),
                 "shrink_source": bool(options.cad_shrink_source),
+                "layered_default": options.cad_layered_default,
+                "layered_lock_others": bool(options.cad_layered_lock_others),
             },
             "tm": {"enabled": options.cad_use_memory, "priority": "user_memory_first"},
             "target_lang_display": get_target_lang_display(settings.target_lang),
