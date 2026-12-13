@@ -255,9 +255,9 @@ test("workspace.ts wires 4-option segmented control under .cad-order, dynamic no
 
 test("cadLayerNames matches core/cad_layers.py layer_names", () => {
   setLocale("zh");
-  const pick = (names) => [names.source, names.translation, names.bilingual, names.sourceGuessed];
-  assert.deepEqual(pick(workspace.cadLayerNames("fr", "zh")), ["XLT_FR", "XLT_ZH", "XLT_FR-ZH", false]);
-  assert.deepEqual(pick(workspace.cadLayerNames("en-US", "fr")), ["XLT_EN", "XLT_FR", "XLT_EN-FR", false]);
-  assert.deepEqual(pick(workspace.cadLayerNames("zh-CN", "zh-TW")), ["XLT_ZH-CN", "XLT_ZH-TW", "XLT_ZH-CN-ZH-TW", false]);
-  assert.deepEqual(pick(workspace.cadLayerNames("auto", "zh")), ["XLT_<原文>", "XLT_ZH", "XLT_<原文>-ZH", true]);
+  const pick = (names) => [names.source, names.translation, names.bilingual, names.sourceKnown];
+  assert.deepEqual(pick(workspace.cadLayerNames("fr", "zh")), ["XLT_FR", "XLT_ZH", "XLT_FR-ZH", true]);
+  assert.deepEqual(pick(workspace.cadLayerNames("en-US", "fr")), ["XLT_EN", "XLT_FR", "XLT_EN-FR", true]);
+  assert.deepEqual(pick(workspace.cadLayerNames("zh-CN", "zh-TW")), ["XLT_ZH-CN", "XLT_ZH-TW", "XLT_ZH-CN-ZH-TW", true]);
+  assert.deepEqual(pick(workspace.cadLayerNames("auto", "zh")), ["", "XLT_ZH", "", false]);
 });

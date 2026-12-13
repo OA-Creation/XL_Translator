@@ -15,13 +15,9 @@
     "en": "The drawing gets three layers: {0} for the source, {1} for the translation only, {2} for bilingual, each with a complete layout. When saved, only the layer chosen under “Shown by default” below is shown and the other two are hidden; switch in the Layer States Manager. Drawings with layouts get an extra copy of each layout showing the chosen version.",
     "fr": "Le dessin reçoit trois calques : {0} pour la source, {1} pour la traduction seule, {2} pour le bilingue, chacun avec une mise en page complète. À l'enregistrement, seul le calque choisi sous « Affiché par défaut » ci-dessous est visible, les deux autres sont masqués ; basculez dans le gestionnaire d'états de calques. Les dessins avec présentations reçoivent une copie de chaque présentation montrant la version choisie."
   },
-  "原文语言是「自动识别」时，<原文> 按图纸文字取语言代码，法文、英文这类拉丁字母文字写成 SRC。": {
-    "en": "When the source language is set to auto-detect, <source> is the language code read from the drawing's text; Latin-script text such as French or English is written as SRC.",
-    "fr": "Quand la langue source est en détection automatique, <source> est le code de langue déduit du texte du dessin ; un texte en alphabet latin, comme le français ou l'anglais, est noté SRC."
-  },
-  "<原文>": {
-    "en": "<source>",
-    "fr": "<source>"
+  "图纸里写三个图层：原文层、仅译文层 {0}、双语层，名字都以 XLT_ 开头，各自排版完整。存盘时只显示下面「默认显示」选的那一层，另外两层不显示，在图层状态管理器里可以切换。有布局的图纸会给每个布局多复制一份，显示所选那一版。": {
+    "en": "The drawing gets three layers: a source layer, a translation-only layer {0} and a bilingual layer, all named starting with XLT_, each with a complete layout. When saved, only the layer chosen under “Shown by default” below is shown and the other two are hidden; switch in the Layer States Manager. Drawings with layouts get an extra copy of each layout showing the chosen version.",
+    "fr": "Le dessin reçoit trois calques : un calque source, un calque de traduction seule {0} et un calque bilingue, tous nommés en commençant par XLT_, chacun avec une mise en page complète. À l'enregistrement, seul le calque choisi sous « Affiché par défaut » ci-dessous est visible, les deux autres sont masqués ; basculez dans le gestionnaire d'états de calques. Les dessins avec présentations reçoivent une copie de chaque présentation montrant la version choisie."
   },
   "发给对方前锁定": {
     "en": "Lock before sending",

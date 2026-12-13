@@ -3803,10 +3803,10 @@ function buildCadLayeredOptions(st: SurfaceState, active: boolean): HTMLElement 
   const shown = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "translation");
   const names = cadLayerNames(st.sourceLang, st.targetLang);
   const note = el("div", "route-note");
-  note.textContent = t("图纸里写三个图层：{0} 放原文、{1} 放仅译文、{2} 放双语，各自排版完整。存盘时只显示下面「默认显示」选的那一层，另外两层不显示，在图层状态管理器里可以切换。有布局的图纸会给每个布局多复制一份，显示所选那一版。", names.source, names.translation, names.bilingual);
-  if (names.sourceGuessed) {
-    note.append(document.createElement("br"), t("原文语言是「自动识别」时，<原文> 按图纸文字取语言代码，法文、英文这类拉丁字母文字写成 SRC。"));
-  }
+  // 原文是「自动识别」时，原文图层名要等读了图纸才知道：只写确定的那个名字，不出现占位符和代码（maple 2026-12-13）。
+  note.textContent = names.sourceKnown
+    ? t("图纸里写三个图层：{0} 放原文、{1} 放仅译文、{2} 放双语，各自排版完整。存盘时只显示下面「默认显示」选的那一层，另外两层不显示，在图层状态管理器里可以切换。有布局的图纸会给每个布局多复制一份，显示所选那一版。", names.source, names.translation, names.bilingual)
+    : t("图纸里写三个图层：原文层、仅译文层 {0}、双语层，名字都以 XLT_ 开头，各自排版完整。存盘时只显示下面「默认显示」选的那一层，另外两层不显示，在图层状态管理器里可以切换。有布局的图纸会给每个布局多复制一份，显示所选那一版。", names.translation);
   const seg = createSegmented({
     options: [
       { value: "translation", label: t("仅译文") },
@@ -5887,25 +5887,24 @@ export function cadNotesLayoutOptions(): { value: CadNotesLayoutMode; label: str
 
 /**
  * 「分图层」写进图纸的三个图层名，和 core/cad_layers.py 的 layer_names 同一套规则：取语言代码前半段、大写；
- * 原文和译文代码相同（简体译繁体）时带上地区。原文是「自动识别」时后端按图纸文字猜代码，界面上还不知道，
- * 写成「XLT_<原文>」，sourceGuessed 为真。
+ * 原文和译文代码相同（简体译繁体）时带上地区。原文是「自动识别」时后端按图纸文字取代码，界面上还不知道，
+ * sourceKnown 为假，只有 translation 可用。
  */
-export function cadLayerNames(sourceLang: string, targetLang: string): { source: string; translation: string; bilingual: string; sourceGuessed: boolean } {
+export function cadLayerNames(sourceLang: string, targetLang: string): { source: string; translation: string; bilingual: string; sourceKnown: boolean } {
   const head = (lang: string) => (String(lang || "").trim().split(/[-_]/)[0] || "").toUpperCase();
-  const auto = !sourceLang || sourceLang.toLowerCase() === "auto";
-  let source = auto ? "" : head(sourceLang);
+  const known = Boolean(sourceLang) && sourceLang.toLowerCase() !== "auto";
+  let source = known ? head(sourceLang) : "";
   let target = head(targetLang) || "TRN";
-  if (!auto && source === target) {
+  if (known && source === target) {
     source = sourceLang.toUpperCase().replace(/_/g, "-");
     target = String(targetLang).toUpperCase().replace(/_/g, "-");
     if (source === target) source = "SRC";
   }
-  const shownSource = auto ? t("<原文>") : source;
   return {
-    source: `XLT_${shownSource}`,
+    source: known ? `XLT_${source}` : "",
     translation: `XLT_${target}`,
-    bilingual: `XLT_${shownSource}-${target}`,
-    sourceGuessed: auto,
+    bilingual: known ? `XLT_${source}-${target}` : "",
+    sourceKnown: known,
   };
 }
 
