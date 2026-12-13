@@ -1,0 +1,15 @@
+{
+  "{0}有新版本": {"en": "{0}: new version available", "fr": "{0} : nouvelle version disponible"},
+  "{0} 个组件有新版本": {"en": "{0} {0|component has|components have} a new version", "fr": "{0} {0|composant a|composants ont} une nouvelle version"},
+  "约 {0} MB，下载核对后替换旧版": {"en": "About {0} MB, checked after download, then replaces the old one", "fr": "Environ {0} Mo, vérifié après téléchargement, puis remplace l’ancienne"},
+  "正在开始…": {"en": "Starting…", "fr": "Démarrage…"},
+  "在扩展页查看": {"en": "View in Extensions", "fr": "Voir dans Extensions"},
+  "正在更新{0}": {"en": "Updating {0}", "fr": "Mise à jour : {0}"},
+  "正在更新组件": {"en": "Updating components", "fr": "Mise à jour des composants"},
+  "更新期间可以继续使用，用到这个组件的任务请等更新完再开始": {"en": "You can keep working. Start tasks that use this component after the update.", "fr": "Vous pouvez continuer. Lancez les tâches qui utilisent ce composant après la mise à jour."},
+  "{0} / {1} MB": {"en": "{0} / {1} MB", "fr": "{0} / {1} Mo"},
+  "组件已更新": {"en": "Components updated", "fr": "Composants mis à jour"},
+  "组件没有更新好": {"en": "Components not updated", "fr": "Composants non mis à jour"},
+  "组件没有更新好。": {"en": "The components were not updated.", "fr": "Les composants n’ont pas été mis à jour."},
+  "组件都已是最新版本。": {"en": "All components are up to date.", "fr": "Tous les composants sont à jour."}
+}

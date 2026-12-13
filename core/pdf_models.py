@@ -310,6 +310,8 @@ class PdfFileRecord:
     source_copy_path: str = ""
     translated_pdf_path: str = ""
     compressed_pdf_path: str = ""
+    # 双语对照版（原文页和译文页并排），设置 pdf.generate_bilingual_pdf 开时才有。
+    bilingual_pdf_path: str = ""
     translated_image_path: str = ""
     translated_image_format: str = ""
     status: str = "pending"
@@ -415,6 +417,8 @@ class _PreparedPdfFile:
     compressed_pdf_path: Path
     app_managed: bool
     final_output_dir: Path
+    # 双语对照版的路径（和高清版同一个修订号）；None 表示这份不出双语版（图片源）。
+    bilingual_pdf_path: Path | None = None
     # 图片源的交付路径。PDF 变体在准备阶段就解析定了，图片源要等模型吐回来才知道
     # 后缀，所以这里留空、由第一次落盘时解析并缓存——之后每一轮重生成都原子覆盖
     # 同一个文件名，不再重复触发 ``resolve_translated_image_path`` 的改名副作用。

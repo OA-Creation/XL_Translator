@@ -38,6 +38,7 @@ from core.cad_cache import CadDxfCache
 from core.source_stats import SOURCE_STATS_MEMO
 from core.cad_aligned_text import settle_aligned_texts
 from core.cad_list_layout import fit_bilingual_lists
+from core.cad_loose_mtext import fit_loose_mtext
 from core.cad_columns import (
     OUTSIDE_SIDES,
     ColumnTranslation,
@@ -106,6 +107,7 @@ from core.internal_switches import (
     CAD_DIMENSION_TEXT,
     CAD_LAYER_CONTEXT,
     CAD_MLEADER_TEXT,
+    CAD_LOOSE_MTEXT_FIT,
     CAD_OTHER_LAYOUTS,
     CAD_TEXT_MERGE,
     GRID_CONTEXT,
@@ -3555,6 +3557,16 @@ class CadTranslationPipeline:
                     FitSettings(options.fit_default_scale, options.fit_min_scale),
                     layout_unresolved,
                 )
+                # 格子外的多行文字（说明、图名、引出注释）：没设宽度的一行伸过旁边的文字和线，
+                # 设了宽度的多折几行压到下面，按四周能用的空间缩（双语的说明另有排法）。
+                if not bilingual and is_enabled(CAD_LOOSE_MTEXT_FIT):
+                    stats.layout_fitted += fit_loose_mtext(
+                        records,
+                        {ordinals[key]: text for key, text in cell_sources.items() if key in ordinals},
+                        _plain_text,
+                        FitSettings(options.fit_default_scale, options.fit_min_scale),
+                        layout_unresolved,
+                    )
                 # 同一列说明有的缩了、有的没缩：整列按最小的那条统一，字高一致。
                 unified = unify_column_heights(
                     records,
