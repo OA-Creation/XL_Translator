@@ -8,8 +8,14 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
 
 from api import babeldoc_plugin, pdf_components_plugin
+
+
+class InstallAllRequest(BaseModel):
+    # 打开软件时的「可更新」提示只更新装着的旧版，不顺带装用户没装过的组件。
+    only_outdated: bool = False
 
 
 def register(app: FastAPI) -> None:
@@ -53,10 +59,10 @@ def register(app: FastAPI) -> None:
         return pdf_components_plugin.status()
 
     @app.post("/api/plugins/pdf-components/install-all")
-    def install_all_pdf_components() -> dict[str, Any]:
-        """Install the missing items one after another in the background; poll install-progress."""
+    def install_all_pdf_components(request: InstallAllRequest | None = None) -> dict[str, Any]:
+        """Install the missing (or, with only_outdated, the outdated) items in the background; poll install-progress."""
         try:
-            return pdf_components_plugin.start_install()
+            return pdf_components_plugin.start_install(only_outdated=bool(request and request.only_outdated))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 

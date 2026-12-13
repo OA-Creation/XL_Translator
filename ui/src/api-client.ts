@@ -165,6 +165,9 @@ export type PdfComponentsStatus = {
   download_bytes: number;
   one_click_supported: boolean;
   unsupported: PdfComponentsItem[];
+  /** 装着、但不是当前测过的那一版：打开软件时提示可更新。 */
+  outdated?: PdfComponentsItem[];
+  outdated_bytes?: number;
   install: PdfComponentsProgress;
 };
 
@@ -1017,8 +1020,12 @@ export class ApiClient {
     return this.request<PdfComponentsStatus>("/api/plugins/pdf-components");
   }
 
-  async startPdfComponentsInstall(): Promise<PdfComponentsProgress> {
-    return this.request<PdfComponentsProgress>("/api/plugins/pdf-components/install-all", { method: "POST", body: JSON.stringify({}) });
+  /** onlyOutdated：只更新装着的旧版（打开软件时的「可更新」提示），不装用户没装过的。 */
+  async startPdfComponentsInstall(onlyOutdated = false): Promise<PdfComponentsProgress> {
+    return this.request<PdfComponentsProgress>("/api/plugins/pdf-components/install-all", {
+      method: "POST",
+      body: JSON.stringify(onlyOutdated ? { only_outdated: true } : {}),
+    });
   }
 
   async pdfComponentsInstallProgress(): Promise<PdfComponentsProgress> {

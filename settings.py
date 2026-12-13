@@ -1301,6 +1301,9 @@ class PdfSettings(BaseModel):
     )
     review_enabled: bool = False
     generate_compressed_pdf: bool = True
+    # 「生成双语对照 PDF」：另存一份原文页和译文页并排的 PDF，方便审图核对（maple 2026-12-12）。
+    # 在最终装配之后做，和走哪种翻译方式无关，见 core/pdf_bilingual.py。默认关。
+    generate_bilingual_pdf: bool = False
     # This controls independent image *inputs* only.  It never changes the
     # visual translation protocol for pages contained in a PDF.
     include_images: bool = True

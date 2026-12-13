@@ -65,6 +65,25 @@ def missing_items() -> list[str]:
     return [item for item in ITEM_ORDER if _item_missing(item)]
 
 
+def _item_outdated(item: str) -> bool:
+    installer = {ITEM_PDF: pdf_installer, ITEM_BABELDOC: babeldoc_installer, ITEM_OCR: ocr_installer}[item]
+    info = installer.installed_info()
+    return bool(info.get("installed")) and bool(info.get("outdated"))
+
+
+def outdated_items() -> list[str]:
+    """装着、但不是当前清单里那一版的几项：打开软件时提示「可更新」（maple 2026-12-12：弹提示，不静默更新）。"""
+    return [item for item in ITEM_ORDER if _item_outdated(item)]
+
+
+# 这一轮「全部安装」只更新装着的旧版（打开软件时的「可更新」提示），还是装上所有缺的（扩展页「全部安装」）。
+_ONLY_OUTDATED = False
+
+
+def _plan() -> list[str]:
+    return outdated_items() if _ONLY_OUTDATED else missing_items()
+
+
 def _install_item(item: str, *, progress, cancel) -> None:
     if item == ITEM_PDF:
         from core.pdf2docx_plugin import prefer_managed
@@ -83,7 +102,7 @@ def _install_item(item: str, *, progress, cancel) -> None:
 
 
 def _install_all(*, progress=None, cancel: threading.Event | None = None) -> dict[str, Any]:
-    plan = missing_items()
+    plan = _plan()
     with _RESULTS_LOCK:
         _RESULTS.clear()
         _RESULTS.update({item: {"status": "pending", "error": ""} for item in plan})
@@ -143,11 +162,14 @@ def install_progress() -> dict[str, Any]:
 def status() -> dict[str, Any]:
     missing = missing_items()
     unsupported = [item for item in missing if not _item_files(item)]
+    outdated = [item for item in outdated_items() if _item_files(item)]
     return {
         "missing": missing,
         "download_bytes": sum(_item_size(item) for item in missing),
         "one_click_supported": not unsupported,
         "unsupported": unsupported,
+        "outdated": outdated,
+        "outdated_bytes": sum(_item_size(item) for item in outdated),
         "install": install_progress(),
     }
 
@@ -162,19 +184,23 @@ def _item_running() -> str:
     return ""
 
 
-def start_install() -> dict[str, Any]:
-    """后台按顺序装上缺的几项；进度用 install_progress() 查。"""
+def start_install(*, only_outdated: bool = False) -> dict[str, Any]:
+    """后台按顺序装上缺的几项（only_outdated：只更新装着的旧版）；进度用 install_progress() 查。"""
+    global _ONLY_OUTDATED
     busy = _item_running()
     if busy:
         raise ValueError(f"{busy}正在安装，请稍候。")
-    missing = missing_items()
-    if not missing:
-        raise ValueError("PDF 组件都已安装。")
-    unsupported = [item for item in missing if not _item_files(item)]
+    if running():
+        return install_progress()
+    plan = outdated_items() if only_outdated else missing_items()
+    if not plan:
+        raise ValueError("组件都已是最新版本。" if only_outdated else "PDF 组件都已安装。")
+    unsupported = [item for item in plan if not _item_files(item)]
     if unsupported:
         names = "、".join(ITEM_NAMES[item] for item in unsupported)
         raise ValueError(f"当前系统不支持一键安装{names}。")
-    return {**_JOB.start(sum(_item_size(item) for item in missing)), "items": {}}
+    _ONLY_OUTDATED = only_outdated
+    return {**_JOB.start(sum(_item_size(item) for item in plan)), "items": {}}
 
 
 def cancel_install() -> dict[str, Any]:
