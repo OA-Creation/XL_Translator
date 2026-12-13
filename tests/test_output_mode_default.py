@@ -91,6 +91,23 @@ class OutputModeMigrationTests(unittest.TestCase):
         # 不改调用方手里的原字典。
         self.assertEqual(payload["output"]["output_mode"], "task_folder")
 
+    def test_custom_folder_saved_before_output_mode_existed_keeps_its_folder(self) -> None:
+        # 早于 output_mode 这个字段存的文件：只有「指定位置」，没有 output_mode。
+        payload = {
+            "settings_version": 40,
+            "word_output": {"use_custom_output_dir": True, "custom_output_dir": "/x"},
+            "extensions": {"srt": {"use_custom_output_dir": True, "custom_output_dir": "/y"}},
+        }
+        migrated = _migrate_output_mode_default(payload, 40)
+        self.assertEqual(migrated["word_output"]["output_mode"], "task_folder")
+        self.assertEqual(migrated["extensions"]["srt"]["output_mode"], "task_folder")
+        settings = AppSettings.model_validate(migrated)
+        self.assertEqual(settings.word_output.output_mode, "task_folder")
+        self.assertEqual(settings.word_output.custom_output_dir, "/x")
+
+    def test_pages_without_output_settings_count_as_task_folder(self) -> None:
+        self.assertEqual(surface_output_mode(AppSettings(), "tm_clean"), "task_folder")
+
     def test_a_choice_made_after_the_upgrade_is_never_migrated_again(self) -> None:
         payload = {"settings_version": 43, "excel_output": {"output_mode": "task_folder"}}
         self.assertIs(_migrate_output_mode_default(payload, 43), payload)
@@ -125,7 +142,11 @@ class OutputModeUpgradeFileTests(IsolatedAppDataTestCase):
         self.assertEqual(stored["excel_output"]["output_mode"], "source_folder")
         self.assertEqual(stored["word_output"]["output_mode"], "task_folder")
 
-        # 升级以后用户又选回单独的翻译文件夹：之后读写都保持他的选择。
+        # 升级前的原文件留了一份。
+        backups = list(self.app_data_dir.rglob("settings_v42_before_upgrade*"))
+        self.assertTrue(backups, "the v42 file should be backed up before the first upgrade write")
+
+        # 升级以后用户又选回单独的翻译文件夹：之后读写都保持这个选择。
         again = settings_module.load_settings()
         again.excel_output.output_mode = "task_folder"
         settings_module.save_settings(again)
@@ -237,3 +258,42 @@ class AdapterSourceFolderNamesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CadResumeInTheSourceFolderTests(unittest.TestCase):
+    """CAD 续译：放回源文件夹时译文仍放回源文件夹，不另建 *_resume_* 文件夹。"""
+
+    def _runner(self, root: Path, output_dir: Path, resume_dir: Path):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from core import process_artifacts
+        from core.cad_translation import CadPipelineOptions
+        from core.cad_task_runner import CadTaskRunner
+
+        source = root / "plan.dxf"
+        source.write_text("0\nEOF\n", encoding="utf-8")
+        with mock.patch.object(process_artifacts, "APP_DATA_DIR", root / "app-data"):
+            return CadTaskRunner(
+                files=[SimpleNamespace(path=source, name=source.name, format="dxf")],
+                source_root=root,
+                output_dir=output_dir,
+                options=CadPipelineOptions(),
+                resume_output_dir=resume_dir,
+            )
+
+    def test_resume_into_the_source_folder_stays_there(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runner = self._runner(root, root, root)
+            self.assertEqual(runner._output_dir, root)
+            self.assertEqual([p.name for p in root.iterdir() if "_resume_" in p.name], [])
+
+    def test_reused_task_folder_still_gets_its_own_resume_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old = root / "results"
+            old.mkdir()
+            runner = self._runner(root, old, old)
+            self.assertNotEqual(runner._output_dir, old)
+            self.assertIn("results_resume_", runner._output_dir.name)

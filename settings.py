@@ -2342,6 +2342,34 @@ def _has_legacy_pdf_route_data(stored_version: int | None) -> bool:
     return raw is not None and bool(pre_v42_pdf_route_choices(raw))
 
 
+def _has_legacy_output_mode_data(stored_version: int | None) -> bool:
+    """Whether the v43 upgrade moves any page from 「单独的翻译文件夹」 to
+    「直接放回源文件夹」 (see settings_migrations._migrate_output_mode_default);
+    only then is the old file backed up. ``None``: no adopted file."""
+    if stored_version is None or stored_version >= 43:
+        return False
+    raw = _raw_settings_payload()
+    if not isinstance(raw, dict):
+        return False
+    migrated = _migrate_output_mode_default(raw, stored_version)
+
+    def flipped(before: object, after: object) -> bool:
+        # Only a stored 「单独的翻译文件夹」 that changes is worth a copy; a section
+        # without the key never held a value to lose.
+        return (
+            isinstance(before, dict)
+            and isinstance(after, dict)
+            and before.get("output_mode") == "task_folder"
+            and after.get("output_mode") != "task_folder"
+        )
+
+    pairs = [(raw.get(key), migrated.get(key)) for key in raw if key.endswith("output")]
+    raw_ext, new_ext = raw.get("extensions"), migrated.get("extensions")
+    if isinstance(raw_ext, dict) and isinstance(new_ext, dict):
+        pairs.extend((raw_ext[name], new_ext.get(name)) for name in raw_ext)
+    return any(flipped(before, after) for before, after in pairs)
+
+
 class SettingsSchemaError(ValueError):
     """The settings file could not be read *and* could not be backed up.
 
@@ -3016,6 +3044,7 @@ def save_settings(settings: AppSettings, *, replace_incompatible: bool = False) 
             if (
                 _has_legacy_rate_data(stored_version)
                 or _has_legacy_pdf_route_data(stored_version)
+                or _has_legacy_output_mode_data(stored_version)
                 or AppSettings._migrate_legacy_image_model(_payload) != _payload
                 or (stored_version < 35 and _has_legacy_prompt_data(_raw_prompt_choices(stored_version)))
             ):
@@ -3051,7 +3080,9 @@ def update_settings_atomically(update: Callable[[AppSettings], bool]) -> bool:
         if not update(current):
             return False
         if state == "adopted" and payload is not None and (
-            _has_legacy_rate_data(stored_version) or _has_legacy_pdf_route_data(stored_version)
+            _has_legacy_rate_data(stored_version)
+            or _has_legacy_pdf_route_data(stored_version)
+            or _has_legacy_output_mode_data(stored_version)
         ):
             # 后台写入也可能是升级后的第一次写：先留一份旧文件（见 save_settings）。
             _backup_settings_file(f"settings_v{stored_version}_before_upgrade")

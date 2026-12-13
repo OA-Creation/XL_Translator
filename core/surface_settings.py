@@ -90,4 +90,8 @@ def surface_output_mode(settings: AppSettings, key: str) -> str:
         section: object = extension_settings(settings, key)
     else:
         section = getattr(settings, f"{str(key or '').strip().lower()}_output", None)
+    if section is None:
+        # 没有输出设置的页面（比如清洗记忆库）没有「放回源文件夹」这一说，按任务文件夹算，
+        # 不影响一批里其他页面共用批次文件夹。
+        return "task_folder"
     return str(getattr(section, "output_mode", DEFAULT_OUTPUT_MODE) or DEFAULT_OUTPUT_MODE)

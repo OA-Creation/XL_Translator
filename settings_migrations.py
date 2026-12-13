@@ -388,7 +388,9 @@ def _output_mode_moved(section: object) -> object:
     if str(section.get("output_mode", "task_folder") or "task_folder") != "task_folder":
         return section
     if bool(section.get("use_custom_output_dir", False)):
-        return section
+        # Spell the old mode out: a section saved before ``output_mode`` existed
+        # would otherwise pick up the new default and ignore its custom folder.
+        return {**section, "output_mode": "task_folder"}
     return {**section, "output_mode": "source_folder"}
 
 

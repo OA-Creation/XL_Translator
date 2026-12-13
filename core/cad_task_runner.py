@@ -176,7 +176,14 @@ class CadTaskRunner(BaseTaskRunner):
         # below it and never becomes a second visible output hierarchy.
         requested_output_dir = Path(output_dir)
         self._resume_output_dir = Path(resume_output_dir).expanduser() if resume_output_dir else None
-        if self._resume_output_dir and requested_output_dir.expanduser().resolve() == self._resume_output_dir.resolve():
+        # 「直接放回源文件夹」时输出目录就是源文件夹，续译自然又落回同一处；这不是旧调用方
+        # 复用旧输出目录，不另建 *_resume_* 文件夹（同名译文由 _2 编号避开，不会覆盖）。
+        same_as_source = requested_output_dir.expanduser().resolve() == self._source_root.expanduser().resolve()
+        if (
+            self._resume_output_dir
+            and not same_as_source
+            and requested_output_dir.expanduser().resolve() == self._resume_output_dir.resolve()
+        ):
             # Keep the direct runner API safe for callers that reuse the old
             # output path.  The task manager normally passes a fresh shared
             # output root already, so this branch is legacy compatibility.
