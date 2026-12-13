@@ -69,7 +69,7 @@ def test_cad_sends_its_whole_saved_output_group():
     cad.shrink_source = False
     cad.locked_blocks = "TITLE*, 图框"
     cad.locked_layers = "DIM"
-    cad.layered_default = "bilingual"
+    cad.layered_default = "translation"
     cad.layered_lock_others = True
 
     values = _hook("cad", settings, target_lang="fr")
@@ -92,7 +92,7 @@ def test_cad_sends_its_whole_saved_output_group():
         "cad_shrink_source": False,
         "cad_locked_blocks": "TITLE*, 图框",
         "cad_locked_layers": "DIM",
-        "cad_layered_default": "bilingual",
+        "cad_layered_default": "translation",
         "cad_layered_lock_others": True,
     }
     # The scale pair follows the target language (cadFitScales).

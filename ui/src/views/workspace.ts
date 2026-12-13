@@ -3800,7 +3800,7 @@ function buildCadOutputField(st: SurfaceState, active: boolean): HTMLElement {
  * 存在 cad_output.layered_default / layered_lock_others（maple 2026-12-12）。
  */
 function buildCadLayeredOptions(st: SurfaceState, active: boolean): HTMLElement {
-  const shown = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "translation");
+  const shown = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "bilingual");
   const names = cadLayerNames(st.sourceLang, st.targetLang);
   const note = el("div", "route-note");
   // 原文是「自动识别」时，原文图层名要等读了图纸才知道：只写确定的那个名字，不出现占位符和代码（maple 2026-12-13）。
@@ -3809,8 +3809,9 @@ function buildCadLayeredOptions(st: SurfaceState, active: boolean): HTMLElement 
     : t("图纸里写三个图层：原文层、仅译文层 {0}、双语层，名字都以 XLT_ 开头，各自排版完整。存盘时只显示下面「默认显示」选的那一层，另外两层不显示，在图层状态管理器里可以切换。有布局的图纸会给每个布局多复制一份，显示所选那一版。", names.translation);
   const seg = createSegmented({
     options: [
-      { value: "translation", label: t("仅译文") },
+      // 默认是双语，放在第一个（maple 2026-12-13）。
       { value: "bilingual", label: t("双语") },
+      { value: "translation", label: t("仅译文") },
     ],
     value: shown,
     disabled: active,
@@ -4571,7 +4572,7 @@ function buildPayload(surface: Surface, st: SurfaceState): JsonObject {
     payload.cad_outside_order = cadOutsideOrder().join(",");
     // 没存过（旧设置）按默认开。
     payload.cad_shrink_source = cadOutputValue("shrink_source") !== false;
-    payload.cad_layered_default = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "translation");
+    payload.cad_layered_default = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "bilingual");
     payload.cad_layered_lock_others = cadOutputValue("layered_lock_others") === true;
     payload.cad_locked_blocks = cadLockText("blocks");
     payload.cad_locked_layers = cadLockText("layers");
@@ -5785,7 +5786,7 @@ async function openTaskLocalFile(path: string | undefined, reveal: boolean): Pro
 
 const CAD_DISPLAY_MODES = ["translation", "source_first", "translation_first", "layered"] as const;
 /** 分图层时打开图纸默认显示哪一版（core.cad_layers）。 */
-const CAD_LAYERED_DEFAULTS = ["translation", "bilingual"] as const;
+const CAD_LAYERED_DEFAULTS = ["bilingual", "translation"] as const;
 export const CAD_NOTES_LAYOUT_MODES = ["auto", "dual_column", "interleaved", "sidecar"] as const;
 export type CadNotesLayoutMode = (typeof CAD_NOTES_LAYOUT_MODES)[number];
 const CAD_FONT_CHOICES = ["compatible", "original"] as const;

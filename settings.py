@@ -961,7 +961,7 @@ class CadOutputSettings(BaseModel):
     display_mode: str = "source_first"
     # 分图层时打开图纸默认显示、复制布局用哪一版：translation 仅译文 / bilingual 双语。
     # 旧文件没有这两个键时按默认值补齐（加法改动，不升版本号）。
-    layered_default: str = "translation"
+    layered_default: str = "bilingual"
     # 分图层时另外两层冻结并锁住（发给对方前用），否则只关掉。
     layered_lock_others: bool = False
     # 用户手写的锁定名单，逗号或换行分隔，可用 * 通配；原样保存，下次打开照原样显示。
@@ -1021,7 +1021,7 @@ class CadOutputSettings(BaseModel):
         if self.display_mode not in CAD_DISPLAY_MODES:
             self.display_mode = "source_first"
         if self.layered_default not in {"translation", "bilingual"}:
-            self.layered_default = "translation"
+            self.layered_default = "bilingual"
         if self.translation_font not in {"compatible", "original"}:
             self.translation_font = "compatible"
         if self.output_version not in {"source", "2018", "2013", "2010", "2007", "2004", "2000"}:
