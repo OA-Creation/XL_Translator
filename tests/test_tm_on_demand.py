@@ -22,6 +22,7 @@ from core import tm_manager
 from core.tm_terms import TermIndex, build_prompt_block, on_demand_enabled, whole_key
 from core.tm_text import normalize_tm_text_for_compare
 from engines.base_engine import TranslationEngine
+from tests.output_mode_pins import pin_task_folder
 
 WORDS = "混凝土 钢筋 模板 管道 阀门 电缆 桥架 风管 水泵 配电箱 甲 乙 FM 留 详 Door B".split()
 
@@ -351,7 +352,7 @@ class EndToEndOutputsMatchTests(unittest.TestCase):
             for text in self.PARAGRAPHS:
                 document.add_paragraph(text)
             document.save(source)
-            settings = AppSettings(source_lang="zh", target_lang="en")
+            settings = pin_task_folder(AppSettings(source_lang="zh", target_lang="en"))
             runner = WordTaskRunner([WordFileItem(path=source, name=source.name, size_kb=1.0)], settings, source_root=run_dir)
             WordResumeTests._runner_patches(SimpleNamespace(), stack, root=run_dir)
             stack.enter_context(patch("core.word_task_runner.build_engine", return_value=engine))

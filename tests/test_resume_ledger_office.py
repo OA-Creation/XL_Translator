@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from core.api_config_check import ApiConfigCheckResult
 from core.internal_switches import RESUME_LEDGER, env_name
 from tests.app_data_isolation import IsolatedAppDataTestCase
+from tests.output_mode_pins import save_task_folder_settings
 
 TEXTS = ["主体结构采用钢筋混凝土。", "施工前应核对图纸。", "所有焊缝必须检查。", "混凝土养护不少于七天。"]
 SENT: list[str] = []
@@ -65,6 +66,8 @@ class OfficeResumeTests(IsolatedAppDataTestCase):
         stack.enter_context(patch.dict("os.environ", {env_name("align_store_sentences"): "0"}))
         from api.app import create_app
 
+        # 这组看的是「单独的翻译文件夹」布局（两次输出在不同文件夹里逐字节比较）。
+        save_task_folder_settings()
         self.client = stack.enter_context(TestClient(create_app()))
         # Excel、Word 开始前要看模型填没填（引擎本身已换成假模型）。
         for url, body in (

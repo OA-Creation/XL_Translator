@@ -25,6 +25,7 @@ from loguru import logger
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageStat
 
 from config import (
+    DEFAULT_OUTPUT_MODE,
     PDF_A4_LONG_EDGE_PT,
     PDF_A4_SHORT_EDGE_PT,
     PDF_ASPECT_RATIO_TOLERANCE,
@@ -615,8 +616,15 @@ def _page_has_text_layer(page, source_pdf: str = "", page_index: int = -1) -> bo
         fitz = require_fitz()
 
         with fitz.open(source_pdf) as doc:
-            visible = sum(len(span.get("chars", ())) for span in doc[page_index].get_texttrace()
-                          if span.get("type") != 3 and span.get("opacity", 1) > 0)
+            from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, is_enabled
+            from core.pdf_vector.hidden_text import largest_image_area, searchable_scan, text_visibility
+
+            fz_page = doc[page_index]
+            hidden_scan = is_enabled(PDF_SCAN_HIDDEN_TEXT)
+            vis = text_visibility(fz_page, check_cover=hidden_scan)
+            if hidden_scan and searchable_scan(vis, abs(fz_page.rect), largest_image_area(fz_page)):
+                return False  # 可搜索的扫描页：看得见的字是像素（core/pdf_vector/hidden_text.py）
+            visible = vis.visible
     except Exception:  # noqa: BLE001 - cannot tell: let the in-place QA decide
         return True
     return visible >= 20
@@ -3933,7 +3941,7 @@ class PdfImageTranslationRunner(
                 target_lang=self._settings.pdf.target_lang,
                 source_lang=getattr(self._settings, "source_lang", "auto"),
                 parameters=metadata_parameters(self._settings, "pdf"),
-                output_mode=getattr(self._settings.pdf_output, "output_mode", "task_folder"),
+                output_mode=getattr(self._settings.pdf_output, "output_mode", DEFAULT_OUTPUT_MODE),
                 fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
             )
             if not write_translation_metadata(prepared.translated_pdf_path, metadata):
@@ -4117,7 +4125,7 @@ class PdfImageTranslationRunner(
                 target_lang=self._settings.pdf.target_lang,
                 source_lang=getattr(self._settings, "source_lang", "auto"),
                 parameters=metadata_parameters(self._settings, "pdf"),
-                output_mode=getattr(self._settings.pdf_output, "output_mode", "task_folder"),
+                output_mode=getattr(self._settings.pdf_output, "output_mode", DEFAULT_OUTPUT_MODE),
                 fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
             )
             if not write_translation_metadata(output_path, metadata):
@@ -4347,7 +4355,7 @@ class PdfImageTranslationRunner(
                     target_lang=self._settings.pdf.target_lang,
                     source_lang=getattr(self._settings, "source_lang", "auto"),
                     parameters=metadata_parameters(self._settings, "pdf"),
-                    output_mode=getattr(self._settings.pdf_output, "output_mode", "task_folder"),
+                    output_mode=getattr(self._settings.pdf_output, "output_mode", DEFAULT_OUTPUT_MODE),
                     fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
                 )
                 if not write_translation_metadata(target, metadata):

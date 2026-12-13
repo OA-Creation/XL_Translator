@@ -568,6 +568,45 @@ class TestA05DeterministicQaAndSelfHeal(IsolatedAppDataTestCase):
         assert src in unresolved.flagged
         assert unresolved.strong_retry_used == 1
 
+    def test_self_heal_strong_retry_only_on_final_round_of_two_or_more(self) -> None:
+        """core.strong_retry 说明：只有 1 轮时不换模型；至少 2 轮时只在最后一轮换。"""
+        src = "3.2.1 Beam depth 250 mm, pressure 12.50 MPa (standard)."
+        bad_initial = "梁高 9.84 inches，压力 125.0 MPa（标准"
+
+        # 只有 1 轮：翻译模型自己带着意见改，不换清洗模型
+        primary_one = _QaPrimaryEngine()
+        strong_one = _QaStrongEngine(fix=True)
+        one_round = self_heal_deterministic_qa(
+            {src: bad_initial},
+            target_lang="zh",
+            source_lang="en",
+            engine=primary_one,
+            strong_retry=StrongRetry(lambda: strong_one, model="strong-cleaner-v1"),
+            system_prompt="base",
+            max_attempts=1,
+        )
+        assert one_round.strong_retry_used == 0
+        assert strong_one.calls == []
+        assert len(primary_one.calls) == 1
+        assert src in one_round.flagged
+
+        # 3 轮：前两轮翻译模型，第 3 轮才换清洗模型
+        primary_three = _QaPrimaryEngine()
+        strong_three = _QaStrongEngine(fix=True)
+        three_rounds = self_heal_deterministic_qa(
+            {src: bad_initial},
+            target_lang="zh",
+            source_lang="en",
+            engine=primary_three,
+            strong_retry=StrongRetry(lambda: strong_three, model="strong-cleaner-v1"),
+            system_prompt="base",
+            max_attempts=3,
+        )
+        assert len(primary_three.calls) == 2
+        assert len(strong_three.calls) == 1
+        assert three_rounds.strong_retry_used == 1
+        assert three_rounds.fixed[src] == "3.2.1 梁高 250 mm，压力 12.50 MPa（标准值）"
+
 
 # ── BUG-15：任务列表 active/recent 去重 & 慢任务取消快速响应 ───────────────────
 

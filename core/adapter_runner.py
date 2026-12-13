@@ -140,6 +140,8 @@ class AdapterTaskRunner(BaseTaskRunner):
         self._source_root = Path(source_root)
         self._layout: SourceLayout | None = None
         self._output_dir = Path(output_dir)
+        # 本任务已经选定的译文路径（文件还没写出来时也要避开，见 _output_path）。
+        self._reserved_outputs: set[Path] = set()
         self._target_lang = target_lang
         self._source_lang = str(source_lang or AUTO_SOURCE_LANG)
         self._mode = MODE_BILINGUAL if bilingual else MODE_TRANSLATION_ONLY
@@ -374,13 +376,29 @@ class AdapterTaskRunner(BaseTaskRunner):
         return self._layout.relative(path)
 
     def _output_path(self, path: Path) -> Path:
+        """译文的路径：``{原名}_{语言}[_双语].ext``；同名文件已存在（或本任务已选过）时依次加 ``_2``、``_3``。
+
+        放回源文件夹（v43 起的默认）时，输出就和源文件、上次的译文以及用户自己的文件放在一起：
+        再翻一次或碰巧同名，都另起一个名字，绝不覆盖已有文件，源文件更不会被写到。
+        """
         relative = self._relative(path)
-        name = bilingual_output_name(
-            path.name,
-            get_target_lang_display(self._target_lang) or self._target_lang,
-            translation_only=self._mode == MODE_TRANSLATION_ONLY,
-        )
-        return self._output_dir / relative.parent / name
+        directory = self._output_dir / relative.parent
+        label = get_target_lang_display(self._target_lang) or self._target_lang
+        translation_only = self._mode == MODE_TRANSLATION_ONLY
+        source = Path(path)
+        reserved = self._reserved_outputs
+        candidate_stem = source.stem
+        index = 2
+        while True:
+            candidate = directory / bilingual_output_name(
+                candidate_stem + source.suffix, label, translation_only=translation_only
+            )
+            if candidate not in reserved and not candidate.exists() and candidate != source:
+                break
+            candidate_stem = f"{source.stem}_{index}"
+            index += 1
+        reserved.add(candidate)
+        return candidate
 
     # ── 一个文件 ─────────────────────────────────────────────────────────
 

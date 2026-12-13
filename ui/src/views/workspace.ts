@@ -285,6 +285,8 @@ const TOGGLES: Record<BuiltinSurface, ToggleDef[]> = { excel: EXCEL_TOGGLES, wor
 
 // 「补充要求」选「无」时存的值（同 config.NO_EXTRA_PROMPT）：只发内置规则。显示走 tx()。
 const NO_EXTRA_PROMPT = "无"; // i18n-ignore 发回后端的值
+/** 「译文存放」没存过时的默认值，与后端 config.DEFAULT_OUTPUT_MODE 一致（v43 起直接放回源文件夹）。 */
+const DEFAULT_OUTPUT_MODE = "source_folder" as const;
 
 const SURFACE_LABEL: Record<BuiltinSurface, string> = { excel: "Excel", word: "Word", pdf: "PDF", cad: "CAD" };
 const SURFACE_ICON: Record<BuiltinSurface, IconName> = { excel: "excel", word: "word", pdf: "pdf", cad: "cad" };
@@ -542,7 +544,7 @@ export interface SurfaceState {
   targetLang: string;
   sourceLang: string;
   domainPreset: string;
-  /** 译文存放方式：单独建任务文件夹，或把译文放回源文件夹。 */
+  /** 译文存放方式：直接放回源文件夹（默认），或单独建任务文件夹。 */
   outputMode: "task_folder" | "source_folder";
   useCustomOutputDir: boolean;
   customOutputDir: string;
@@ -635,7 +637,7 @@ function freshState(surface: Surface): SurfaceState {
     targetLang: surface === "pdf" || surface === "cad" ? "zh" : surface === "word" ? "fr" : "en",
     sourceLang: "auto",
     domainPreset: NO_EXTRA_PROMPT,
-    outputMode: "task_folder",
+    outputMode: DEFAULT_OUTPUT_MODE,
     useCustomOutputDir: false,
     customOutputDir: "",
     task: null,
@@ -931,7 +933,7 @@ function applySettingsToStates(): void {
       st.toggles.set("excelAutofit", false);
     }
     const outputSettings = outputRecord(surface);
-    st.outputMode = oneOf(text(outputSettings.output_mode), ["task_folder", "source_folder"] as const, "task_folder");
+    st.outputMode = oneOf(text(outputSettings.output_mode), ["task_folder", "source_folder"] as const, DEFAULT_OUTPUT_MODE);
     st.useCustomOutputDir = Boolean(outputSettings.use_custom_output_dir);
     st.customOutputDir = text(outputSettings.custom_output_dir);
   }
@@ -950,7 +952,7 @@ export function extSettingsPatch(surface: ExtSurface, name: string, value: unkno
   return { extensions: { [surface.slice("ext:".length)]: { [name]: value } } };
 }
 
-/** 没存过时与后端 ExtensionSettings 的默认值一致：译成英文、自动识别源语言、补充要求「无」、写在来源文件夹里。 */
+/** 没存过时与后端 ExtensionSettings 的默认值一致：译成英文、自动识别源语言、补充要求「无」、直接放回源文件夹。 */
 function applyExtSettings(surface: ExtSurface, st: SurfaceState): void {
   const saved = extSettingsRecord(surface);
   st.targetLang = text(saved.target_lang, "en");
@@ -958,7 +960,7 @@ function applyExtSettings(surface: ExtSurface, st: SurfaceState): void {
   st.domainPreset = text(saved.domain_preset, NO_EXTRA_PROMPT);
   st.useCustomOutputDir = Boolean(saved.use_custom_output_dir);
   st.customOutputDir = text(saved.custom_output_dir);
-  st.outputMode = oneOf(text(saved.output_mode), ["task_folder", "source_folder"] as const, "task_folder");
+  st.outputMode = oneOf(text(saved.output_mode), ["task_folder", "source_folder"] as const, DEFAULT_OUTPUT_MODE);
 }
 
 /** 运行时注册的类型的目标语言、源语言和补充要求也能在「设置 · 翻译参数」里该类型的页签改，
@@ -2106,6 +2108,13 @@ export function adoptBatchTasks(outputDir: string, tasks: TaskStatus[]): void {
     for (const task of tasks) dispatchBatch.taskIds.set(task.surface as Surface, task.task_id);
   }
   for (const task of tasks) adoptStartedTask(task.surface as Surface, task);
+}
+
+/** 这几页的「译文存放」是否都是单独的翻译文件夹——只有这时，「全部开始」才把整批写进同一个新建的
+ *  输出文件夹（与后端 TaskManager.start_batch 的 share_batch_output 同一口径）。 */
+export function batchOutputModes(surfaces: Surface[]): Set<SurfaceState["outputMode"]> {
+  return new Set(surfaces.map((surface) =>
+    oneOf(text(outputRecord(surface).output_mode), ["task_folder", "source_folder"] as const, DEFAULT_OUTPUT_MODE)));
 }
 
 export function openOutputFolder(path: string): void {

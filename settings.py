@@ -36,6 +36,7 @@ from config import (
     LOCAL_MODEL_PROVIDERS,
     OLLAMA_BASE_URL,
     DEFAULT_MAX_LEN,
+    DEFAULT_OUTPUT_MODE,
     PDF_PAGE_CONCURRENCY_SAFETY_CAP,
     PDF_PAGE_RETRY_ATTEMPTS_DEFAULT,
     PDF_PAGE_RETRY_ATTEMPTS_MAX,
@@ -113,6 +114,7 @@ from settings_migrations import (  # noqa: F401  moved, re-exported
     _changed_int,
     _extract_settings_version,
     _has_legacy_prompt_data,
+    _migrate_output_mode_default,
     _migrate_pdf_two_routes,
     _migrate_prompt_layers,
     _migrate_rate_settings,
@@ -868,8 +870,9 @@ class OutputSettings(BaseModel):
     formula_display_value_backfill: bool = True
     use_custom_output_dir: bool = False
     custom_output_dir: str = ""
-    # 任务文件夹（当前默认）或直接把译文放回源文件夹。旧设置没有此字段时按任务文件夹补齐。
-    output_mode: Literal["task_folder", "source_folder"] = "task_folder"
+    # 直接把译文放回源文件夹（v43 起默认）或单独建任务文件夹。旧设置的处理见
+    # settings_migrations._migrate_output_mode_default。
+    output_mode: Literal["task_folder", "source_folder"] = DEFAULT_OUTPUT_MODE
     # 「备用输出文件夹」fallback_output_dir 已于 2026-12-04 删除：首选位置写不进时一律改存桌面，
     # 结果里会提示。旧 settings.json 里留下的这个键读取时忽略、下次保存时丢掉。
     enable_excel_autofit: bool = False
@@ -891,7 +894,7 @@ class ExcelOutputSettings(BaseModel):
     formula_display_value_backfill: bool = True
     use_custom_output_dir: bool = False
     custom_output_dir: str = ""
-    output_mode: Literal["task_folder", "source_folder"] = "task_folder"
+    output_mode: Literal["task_folder", "source_folder"] = DEFAULT_OUTPUT_MODE
     enable_excel_autofit: bool = False
     lock_row_height: bool = False
     # 批注（V10.1 起）。旧版 settings.json 没有这个键时按默认值补齐（加法改动，无需迁移）：
@@ -912,7 +915,7 @@ class WordOutputSettings(BaseModel):
     use_custom_output_dir: bool = False
     translate_output_filename: bool = False
     custom_output_dir: str = ""
-    output_mode: Literal["task_folder", "source_folder"] = "task_folder"
+    output_mode: Literal["task_folder", "source_folder"] = DEFAULT_OUTPUT_MODE
     output_translation_only: bool = False
 
 
@@ -926,7 +929,7 @@ class PdfOutputSettings(BaseModel):
     use_custom_output_dir: bool = False
     translate_output_filename: bool = False
     custom_output_dir: str = ""
-    output_mode: Literal["task_folder", "source_folder"] = "task_folder"
+    output_mode: Literal["task_folder", "source_folder"] = DEFAULT_OUTPUT_MODE
 
 
 CAD_NOTES_LAYOUT_MODES: tuple[str, ...] = ("auto", "dual_column", "interleaved", "sidecar")
@@ -937,7 +940,7 @@ class CadOutputSettings(BaseModel):
 
     use_custom_output_dir: bool = False
     custom_output_dir: str = ""
-    output_mode: Literal["task_folder", "source_folder"] = "task_folder"
+    output_mode: Literal["task_folder", "source_folder"] = DEFAULT_OUTPUT_MODE
     translate_output_filename: bool = False
     # 以下三项是 CAD 页右栏「本类型选项」的开关，和 Excel/Word/PDF 一样改了就存。
     # 旧版 settings.json 没有这几个键时按默认值补齐（加法改动，无需迁移）。
@@ -1536,7 +1539,7 @@ class ExtensionSettings(BaseModel):
     # 输出位置（与 Word 页的 word_output 同两项）：关着时写在来源文件夹里。加法改动，旧文件读时补默认值。
     use_custom_output_dir: bool = False
     custom_output_dir: str = ""
-    output_mode: Literal["task_folder", "source_folder"] = "task_folder"
+    output_mode: Literal["task_folder", "source_folder"] = DEFAULT_OUTPUT_MODE
 
 
 class TranslationTypesSettings(BaseModel):
@@ -2339,6 +2342,34 @@ def _has_legacy_pdf_route_data(stored_version: int | None) -> bool:
     return raw is not None and bool(pre_v42_pdf_route_choices(raw))
 
 
+def _has_legacy_output_mode_data(stored_version: int | None) -> bool:
+    """Whether the v43 upgrade moves any page from 「单独的翻译文件夹」 to
+    「直接放回源文件夹」 (see settings_migrations._migrate_output_mode_default);
+    only then is the old file backed up. ``None``: no adopted file."""
+    if stored_version is None or stored_version >= 43:
+        return False
+    raw = _raw_settings_payload()
+    if not isinstance(raw, dict):
+        return False
+    migrated = _migrate_output_mode_default(raw, stored_version)
+
+    def flipped(before: object, after: object) -> bool:
+        # Only a stored 「单独的翻译文件夹」 that changes is worth a copy; a section
+        # without the key never held a value to lose.
+        return (
+            isinstance(before, dict)
+            and isinstance(after, dict)
+            and before.get("output_mode") == "task_folder"
+            and after.get("output_mode") != "task_folder"
+        )
+
+    pairs = [(raw.get(key), migrated.get(key)) for key in raw if key.endswith("output")]
+    raw_ext, new_ext = raw.get("extensions"), migrated.get("extensions")
+    if isinstance(raw_ext, dict) and isinstance(new_ext, dict):
+        pairs.extend((raw_ext[name], new_ext.get(name)) for name in raw_ext)
+    return any(flipped(before, after) for before, after in pairs)
+
+
 class SettingsSchemaError(ValueError):
     """The settings file could not be read *and* could not be backed up.
 
@@ -2537,7 +2568,7 @@ def _inspect_settings_file() -> tuple[str, int | None, dict | None]:
     except Exception:
         return "unusable", stored_version, payload
     if stored_version < SETTINGS_SCHEMA_VERSION:
-        return "adopted", stored_version, _migrate_pdf_two_routes(_migrate_translation_types(_migrate_rate_settings(
+        return "adopted", stored_version, _migrate_output_mode_default(_migrate_pdf_two_routes(_migrate_translation_types(_migrate_rate_settings(
             _migrate_prompt_layers(
                 _migrate_smart_domain_default(
                     _migrate_palette_default(_migrate_theme_default(payload, stored_version), stored_version),
@@ -2546,7 +2577,7 @@ def _inspect_settings_file() -> tuple[str, int | None, dict | None]:
                 stored_version,
             ),
             stored_version,
-        ), stored_version), stored_version)
+        ), stored_version), stored_version), stored_version)
     return "current", stored_version, payload
 
 
@@ -3013,6 +3044,7 @@ def save_settings(settings: AppSettings, *, replace_incompatible: bool = False) 
             if (
                 _has_legacy_rate_data(stored_version)
                 or _has_legacy_pdf_route_data(stored_version)
+                or _has_legacy_output_mode_data(stored_version)
                 or AppSettings._migrate_legacy_image_model(_payload) != _payload
                 or (stored_version < 35 and _has_legacy_prompt_data(_raw_prompt_choices(stored_version)))
             ):
@@ -3048,7 +3080,9 @@ def update_settings_atomically(update: Callable[[AppSettings], bool]) -> bool:
         if not update(current):
             return False
         if state == "adopted" and payload is not None and (
-            _has_legacy_rate_data(stored_version) or _has_legacy_pdf_route_data(stored_version)
+            _has_legacy_rate_data(stored_version)
+            or _has_legacy_pdf_route_data(stored_version)
+            or _has_legacy_output_mode_data(stored_version)
         ):
             # 后台写入也可能是升级后的第一次写：先留一份旧文件（见 save_settings）。
             _backup_settings_file(f"settings_v{stored_version}_before_upgrade")

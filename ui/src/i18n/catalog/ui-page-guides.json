@@ -335,9 +335,9 @@
     "en": "Translation memory is kept per language pair; switch pairs at the top of the page.",
     "fr": "La mémoire de traduction est séparée par paire de langues ; changez de paire en haut de la page."
   },
-  "译文存进源文件旁边单独的翻译文件夹，源文件不会被改动。": {
-    "en": "Translations go into a separate folder next to the source files, which are never changed.",
-    "fr": "Les traductions sont placées dans un dossier distinct à côté des fichiers source, qui ne sont jamais modifiés."
+  "译文默认放回源文件夹，另存为带语言后缀的新文件，源文件不会被改动。": {
+    "en": "By default, translations go back into the source folder as new files with a language suffix; the source files are never changed.",
+    "fr": "Par défaut, les traductions sont enregistrées dans le dossier source, dans de nouveaux fichiers avec un suffixe de langue ; les fichiers source ne sont jamais modifiés."
   },
   "译文放不下时自动缩小": {
     "en": "Translations that do not fit are shrunk",

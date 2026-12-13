@@ -16,7 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from core import diagnostics, tm_manager
+from core import diagnostics, process_artifacts, tm_manager
 import settings as settings_module
 
 
@@ -39,6 +39,10 @@ class IsolatedAppDataTestCase(unittest.TestCase):
             # 任务结束时会写一份匿名诊断记录（「导出诊断」导出的就是它）。
             patch.object(diagnostics, "DIAGNOSTICS_DIR", self.app_data_dir / "diagnostics"),
             patch.object(diagnostics, "DIAGNOSTIC_RECORDS_DIR", self.app_data_dir / "diagnostics" / "records"),
+            # 过程目录（logs/process：续译记账、调用记录等）。process_artifacts 导入时就从 config 定死了
+            # APP_DATA_DIR，只 patch settings 管不到它：整轮测试（pytest -n auto 的各个进程也一样）就共用
+            # 同一个过程目录，并行的用例互相看见对方的记账、按保留规则删掉对方的目录。
+            patch.object(process_artifacts, "APP_DATA_DIR", self.app_data_dir),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

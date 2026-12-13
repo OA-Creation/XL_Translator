@@ -42,6 +42,7 @@ from core.word_task_runner import WordTaskRunner
 from settings import AppSettings
 from tests import test_word_resume as word_helpers
 from tests.app_data_isolation import IsolatedAppDataTestCase
+from tests.output_mode_pins import pin_task_folder
 
 W = nsdecls("w")
 STAMP = 'w:author="甲" w:date="2026-01-02T03:04:05Z"'
@@ -156,7 +157,7 @@ class RevisionCellResumeTests(IsolatedAppDataTestCase):
         engine = _RecordingEngine()
         runner = WordTaskRunner(
             [WordFileItem(path=source, name=source.name, size_kb=1.0, relative_path=source.name)],
-            AppSettings(source_lang="zh", target_lang="en"),
+            pin_task_folder(AppSettings(source_lang="zh", target_lang="en")),
             source_root=root,
             untranslated_only=True,
             resume_output_dir=str(root / "previous"),

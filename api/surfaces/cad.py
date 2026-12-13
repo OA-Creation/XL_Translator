@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from config import DEFAULT_OUTPUT_MODE
 import hashlib
 import json
 from collections.abc import Callable
@@ -428,9 +429,9 @@ class CadSurface(Surface):
             request.source_root,
             custom_output_dir=configured_output_dir,
             output_mode=(
-                str(getattr(cad_output, "output_mode", "task_folder") or "task_folder")
+                str(getattr(cad_output, "output_mode", DEFAULT_OUTPUT_MODE) or DEFAULT_OUTPUT_MODE)
                 if cad_output is not None
-                else "task_folder"
+                else DEFAULT_OUTPUT_MODE
             ),
             batch_output_dir=options.batch_output_dir,
         )

@@ -15,6 +15,7 @@ import { consumePendingRestartWarning } from "../update-controller";
 import { openRestartBeforeTaskModal } from "../update-toast";
 import {
   adoptBatchTasks,
+  batchOutputModes,
   batchStartPayload,
   clearDispatchBatch,
   dispatchBatchView,
@@ -189,19 +190,28 @@ function buildFoot(view: BatchView, repaint: () => void): HTMLElement {
   const foot = markMorphBoundary(el("div", "bc-foot"));
   const started = view.rows.some((row) => row.phase === "running" || row.phase === "finished");
   const words = el("div", "bc-out");
-  if (started && view.outputDir) {
-    // 输出文件夹就建在拖入的文件夹里，写它自己的名字就够了；完整路径放在悬停提示里。
-    words.textContent = t("输出至 {0}", baseName(view.outputDir));
-    words.title = view.outputDir;
+  // 各页「译文存放」都是单独的翻译文件夹时，整批写进同一个新建的输出文件夹；都放回源文件夹时，
+  // 译文就在拖入的文件夹里；两种都有时各按各的页面设置。
+  const modes = batchOutputModes(view.rows.map((row) => row.surface));
+  const allBack = modes.size === 1 && modes.has("source_folder");
+  const openDir = view.outputDir || (allBack ? view.root : "");
+  if (started && openDir) {
+    // 输出文件夹就是（或建在）拖入的文件夹，写它自己的名字就够了；完整路径放在悬停提示里。
+    words.textContent = t("输出至 {0}", baseName(openDir));
+    words.title = openDir;
+  } else if (allBack) {
+    words.textContent = t("各类文件按各自页面的设置翻译，译文放回「{0}」中各自的源文件旁，源文件不会被覆盖。", baseName(view.root));
+  } else if (modes.has("source_folder")) {
+    words.textContent = t("各类文件按各自页面的设置翻译和存放译文，源文件不会被覆盖。");
   } else {
     words.textContent = t("各类文件按各自页面的设置翻译，结果统一写入「{0}」中新建的一个输出文件夹。", baseName(view.root));
   }
   foot.append(words);
   if (started) {
     const running = view.rows.some((row) => row.phase === "running");
-    foot.append(running
+    foot.append(running || !openDir
       ? createButton({ label: t("全部任务"), icon: "tasks", reusable: true, onClick: () => navigate("tasks") })
-      : createButton({ label: t("打开输出文件夹"), icon: "folder", variant: "primary", reusable: true, onClick: () => openOutputFolder(view.outputDir), disabled: !view.outputDir }));
+      : createButton({ label: t("打开输出文件夹"), icon: "folder", variant: "primary", reusable: true, onClick: () => openOutputFolder(openDir) }));
     return foot;
   }
   const reading = view.rows.some((row) => row.phase === "reading");

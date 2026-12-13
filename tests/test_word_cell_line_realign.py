@@ -23,6 +23,7 @@ from engines.base_engine import TranslationEngine
 from settings import AppSettings
 from tests import test_word_resume as word_helpers
 from tests.app_data_isolation import IsolatedAppDataTestCase
+from tests.output_mode_pins import pin_task_folder
 
 HEADER = "Jour 2"
 CELL = "Réunion de lancement, programme validé.• Enregistrement des relevés\nVisite du site"
@@ -102,7 +103,7 @@ class WordCellLineRealignTests(IsolatedAppDataTestCase):
             cell.paragraphs[0].text = first
             cell.add_paragraph(second)
             doc.save(path)
-            settings = AppSettings(source_lang="fr", target_lang="zh")
+            settings = pin_task_folder(AppSettings(source_lang="fr", target_lang="zh"))
             settings.word_output.output_translation_only = translation_only
             runner = WordTaskRunner(
                 [WordFileItem(path=path, name=path.name, size_kb=1.0)], settings, source_root=root, source_lang="fr"
@@ -199,7 +200,7 @@ class WordShortTextTermTests(IsolatedAppDataTestCase):
             doc.add_paragraph(engine.TITLE)
             doc.add_table(rows=1, cols=1).cell(0, 0).text = engine.FOOTER
             doc.save(path)
-            settings = AppSettings(source_lang="fr", target_lang="zh")
+            settings = pin_task_folder(AppSettings(source_lang="fr", target_lang="zh"))
             settings.word_output.output_translation_only = True
             runner = WordTaskRunner(
                 [WordFileItem(path=path, name=path.name, size_kb=1.0)], settings, source_root=root, source_lang="fr"

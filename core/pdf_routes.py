@@ -177,26 +177,19 @@ def needs_ocr(page: PageKind) -> bool:
 
 def classify_page(page, page_number: int, *, oversized: bool) -> PageKind:
     """page: a PyMuPDF page.  ``oversized``: too large for a Word page (exceeds_word_page)."""
-    visible = 0
-    unmapped = 0
-    try:
-        for span in page.get_texttrace():
-            # 扫描件「可搜索 PDF」叠的隐形文字层（渲染模式 3）不算：看得见的字是像素。
-            if span.get("type") != 3 and span.get("opacity", 1) > 0:
-                chars = span.get("chars", ())
-                visible += len(chars)
-                for ch_info in chars:
-                    cp = int(ch_info[0]) if ch_info else 0
-                    if (
-                        cp in (0, 0xFFFD)
-                        or 0xE000 <= cp <= 0xF8FF
-                        or 0xF0000 <= cp <= 0xFFFFD
-                        or (cp < 0x20 and cp not in (9, 10, 13, 12, 11))
-                    ):
-                        unmapped += 1
-    except Exception:  # noqa: BLE001 - unreadable text layer counts as none
+    from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, is_enabled
+    from core.pdf_vector.hidden_text import largest_image_area, searchable_scan, text_visibility
+
+    # 扫描件「可搜索 PDF」叠的隐形文字层（渲染模式 3、透明度 0）不算：看得见的字是像素。开关
+    # pdf_scan_hidden_text 开着时，被后画的整页扫描图盖住的字也不算；扫描图上另加几个看得见的字
+    # （页脚、水印字）的页仍是扫描页（core/pdf_vector/hidden_text.py）。
+    hidden_scan = is_enabled(PDF_SCAN_HIDDEN_TEXT)
+    vis = text_visibility(page, check_cover=hidden_scan)
+    visible, unmapped = vis.visible, vis.unmapped
+    searchable = False
+    if hidden_scan and visible >= _VISIBLE_MIN_CHARS and searchable_scan(vis, abs(page.rect), largest_image_area(page)):
+        searchable = True
         visible = 0
-        unmapped = 0
     garbled_text_layer = False
     garbled_reason = ""
     if visible >= _VISIBLE_MIN_CHARS:
@@ -236,12 +229,12 @@ def classify_page(page, page_number: int, *, oversized: bool) -> PageKind:
     image_grid = visible >= _VISIBLE_MIN_CHARS and _lines_over_big_image(page, drawings) >= _IMAGE_GRID_MIN_LINES
     if visible < _VISIBLE_MIN_CHARS and not has_ink:
         try:
-            has_ink = bool(page.get_images(full=False))
+            has_ink = searchable or bool(page.get_images(full=False))
         except Exception:  # noqa: BLE001
             has_ink = False
     words = (sum(1 for word in page.get_text("words") if any(ch.isalpha() for ch in word[4]))
              if visible >= _VISIBLE_MIN_CHARS else 0)
-    from core.internal_switches import PDF_LAYOUT_INPLACE_FIRST, is_enabled
+    from core.internal_switches import PDF_LAYOUT_INPLACE_FIRST
 
     prose_share = 0.0
     layout_wanted = is_enabled(PDF_LAYOUT_INPLACE_FIRST)
@@ -309,13 +302,25 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
 
     import pypdfium2.raw as pdfium_c
 
+    from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, is_enabled
+
+    hidden_scan = is_enabled(PDF_SCAN_HIDDEN_TEXT)
     has_ink = False
     visible = items = slanted = curve_points = 0
     x, y = ctypes.c_float(), ctypes.c_float()
+    # 开关 pdf_scan_hidden_text：看得见的字 (先后, 框, 字数) 和整页大图 (先后, 框)，用来认被后画的扫描图盖住的字。
+    texts: list[tuple[int, tuple[float, float, float, float], int]] = []
+    hidden = 0
+    images: list[tuple[int, tuple[float, float, float, float], Any]] = []
+    top_box: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    width, height = page.get_size()
     textpage = page.get_textpage()
     try:
-        for obj in page.get_objects(max_depth=8):
+        for order, obj in enumerate(page.get_objects(max_depth=8)):
             kind = obj.type
+            if hidden_scan and obj.level == 0:
+                # 表单里的对象框是表单自己的坐标：整个表单按它在页上的框算
+                top_box = _pdfium_box(obj)
             if kind == pdfium_c.FPDF_PAGEOBJ_FORM:
                 continue
             if kind == pdfium_c.FPDF_PAGEOBJ_TEXT:
@@ -323,8 +328,20 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
                 if pdfium_c.FPDFTextObj_GetTextRenderMode(obj.raw) != pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE:
                     # 返回的是 UTF-16 字节数，含结尾的两个零字节。
                     size = pdfium_c.FPDFTextObj_GetText(obj.raw, textpage.raw, None, 0)
-                    visible += max(0, (int(size) - 2) // 2)
+                    count = max(0, (int(size) - 2) // 2)
+                    if hidden_scan and _pdfium_transparent(obj):
+                        hidden += count
+                    else:
+                        visible += count
+                        if hidden_scan:
+                            texts.append((order, top_box, count))
+                elif hidden_scan:
+                    hidden += max(0, (int(pdfium_c.FPDFTextObj_GetText(obj.raw, textpage.raw, None, 0)) - 2) // 2)
                 continue
+            if (hidden_scan and kind == pdfium_c.FPDF_PAGEOBJ_IMAGE
+                    and _box_area(top_box) >= _COVER_PAGE_SHARE * width * height
+                    and not pdfium_c.FPDFPageObj_HasTransparency(obj.raw)):
+                images.append((order, top_box, obj))
             has_ink = True
             if kind != pdfium_c.FPDF_PAGEOBJ_PATH or items >= _DRAWING_ITEMS or slanted >= _DRAWING_SLANTED_ITEMS:
                 continue
@@ -345,6 +362,25 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
                         items += 1
                         slanted += 1
                 last = point
+        if hidden_scan and images and texts:
+            opaque: dict[int, bool] = {}
+
+            def covers(later: int, image_box, image_obj, order: int, box) -> bool:
+                if later <= order or not _box_inside(box, image_box):
+                    return False
+                if later not in opaque:
+                    opaque[later] = _pdfium_image_opaque(page, image_obj)
+                return opaque[later]
+
+            covered = sum(count for order, box, count in texts
+                          if any(covers(later, image_box, image_obj, order, box)
+                                 for later, image_box, image_obj in images))
+            visible -= covered
+            hidden += covered
+        if hidden_scan and visible >= _VISIBLE_MIN_CHARS and hidden >= 20 and visible * 4 <= hidden and images:
+            # 扫描页叠着看不见的文字层，上面另有少量看得见的字（页脚、水印字）：仍是扫描页
+            visible = 0
+            has_ink = True
         text = textpage.get_text_bounded() if visible >= _VISIBLE_MIN_CHARS else ""
         garbled_text_layer = False
         garbled_reason = ""
@@ -373,7 +409,6 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
                 if char >= 0 and pdfium_c.FPDFText_GetLooseCharBox(textpage.raw, char, ctypes.byref(box)):
                     size = abs(box.top - box.bottom) or size
                 lines.append((letters, max(0.0, right - left) * size))
-            width, height = page.get_size()
             prose_share = prose_share_of(lines, float(width) * float(height))
     finally:
         textpage.close()
@@ -383,6 +418,74 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
     result.garbled_text_layer = garbled_text_layer
     result.garbled_reason = garbled_reason
     return result
+
+
+_COVER_PAGE_SHARE = 0.5  # 同 core/pdf_vector/hidden_text.py 的 COVER_MIN_PAGE_SHARE
+
+
+def _pdfium_box(obj) -> tuple[float, float, float, float]:
+    try:
+        left, bottom, right, top = obj.get_pos()
+    except Exception as exc:  # noqa: BLE001 - no bounds: the object covers nothing
+        logger.debug(f"读取页面对象的框失败：{exc!r}")
+        return (0.0, 0.0, 0.0, 0.0)
+    return (float(left), float(bottom), float(right), float(top))
+
+
+def _box_area(box: tuple[float, float, float, float]) -> float:
+    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
+
+
+def _box_inside(inner: tuple[float, float, float, float], outer: tuple[float, float, float, float]) -> bool:
+    """inner 至少九成落在 outer 里（没有面积时看中心点）。"""
+    whole = _box_area(inner)
+    if whole <= 0:
+        cx, cy = (inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2
+        return outer[0] <= cx <= outer[2] and outer[1] <= cy <= outer[3]
+    both = (max(inner[0], outer[0]), max(inner[1], outer[1]), min(inner[2], outer[2]), min(inner[3], outer[3]))
+    return _box_area(both) >= 0.9 * whole
+
+
+def _pdfium_image_opaque(page, obj) -> bool:
+    """这张图画出来不透明（不带透明蒙版）：半透明的整页水印图叠在正文上，字还看得见，不算盖住。
+    pdfium 没有直接问蒙版的接口，按蒙版画一遍看有没有透明的像素（只在图压着字时才画）。"""
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pdfium_c
+
+    try:
+        raw = pdfium_c.FPDFImageObj_GetRenderedBitmap(page.pdf.raw, page.raw, obj.raw)
+        if not raw:
+            return False
+        bitmap = pdfium.PdfBitmap.from_raw(raw)
+        try:
+            if bitmap.format != pdfium_c.FPDFBitmap_BGRA:
+                return True
+            data = bytes(bitmap.buffer)
+            row = bitmap.width * 4
+            alpha = (data[3::4] if bitmap.stride == row
+                     else b"".join(data[y * bitmap.stride + 3:y * bitmap.stride + row:4] for y in range(bitmap.height)))
+            return not alpha or min(alpha) >= 250
+        finally:
+            bitmap.close()
+    except Exception as exc:  # noqa: BLE001 - cannot tell: count the text as seen
+        logger.debug(f"读取图片透明度失败：{exc!r}")
+        return False
+
+
+def _pdfium_transparent(obj) -> bool:
+    """字的填充色透明度为 0（看不见）。"""
+    import ctypes
+
+    import pypdfium2.raw as pdfium_c
+
+    r, g, b, a = (ctypes.c_uint() for _ in range(4))
+    try:
+        ok = pdfium_c.FPDFPageObj_GetFillColor(obj.raw, ctypes.byref(r), ctypes.byref(g), ctypes.byref(b),
+                                               ctypes.byref(a))
+    except Exception as exc:  # noqa: BLE001 - cannot tell: count it as seen
+        logger.debug(f"读取文字颜色失败：{exc!r}")
+        return False
+    return bool(ok) and a.value == 0
 
 
 def _classify_with_pdfium(path: str | Path, *, is_oversized) -> list[PageKind]:
