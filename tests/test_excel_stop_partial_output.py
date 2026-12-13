@@ -25,6 +25,7 @@ from core.resume_detection import detect_previous_output
 from core.task_runner import StoppedMsg, TaskRunner
 from settings import AppSettings, EngineSettings
 from tests.rate_pins import pinned_surface_rate
+from tests.output_mode_pins import pin_task_folder
 
 _SOURCES = [f"第{index}号施工段混凝土浇筑" for index in range(1, 31)]
 
@@ -73,7 +74,7 @@ def _settings() -> AppSettings:
         excel_smart_context=False,
     )
     settings.excel_output.enable_excel_autofit = False
-    return settings
+    return pin_task_folder(settings)
 
 
 class ExcelStopWritesTranslatedPart(unittest.TestCase):

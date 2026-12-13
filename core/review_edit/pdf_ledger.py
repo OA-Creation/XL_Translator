@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+from config import DEFAULT_OUTPUT_MODE
 import json
 import time
 from collections.abc import Callable, Mapping
@@ -1001,8 +1002,8 @@ def _save(
                 "source_lang": source_lang,
                 "target_lang": target_lang,
                 "output_mode": str(
-                    getattr(getattr(settings, "pdf_output", None), "output_mode", "task_folder")
-                    or "task_folder"
+                    getattr(getattr(settings, "pdf_output", None), "output_mode", DEFAULT_OUTPUT_MODE)
+                    or DEFAULT_OUTPUT_MODE
                 ),
                 "fallback_used": str(
                     getattr(getattr(runner, "_output_resolution", None), "fallback_used", "") or ""

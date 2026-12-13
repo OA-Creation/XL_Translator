@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 from api.task_manager import TaskConflictError, TaskInputError, TaskOptions
 from core.file_scanner import GENERATED_OUTPUT_DIR_MARKER
+from settings import AppSettings
+from tests.output_mode_pins import pin_task_folder
 from tests.test_phase7_scheduler_contracts import _context_side_effect, _phase7_manager
 
 
@@ -23,6 +25,8 @@ class BatchStartTests(unittest.TestCase):
         self.root.mkdir()
         self.runners: list[object] = []
         self.manager = _phase7_manager(self.root, runners=self.runners)
+        # 这组看的是各页都选「单独的翻译文件夹」时整批共用一个输出文件夹；默认（放回源文件夹）见下面单独的用例。
+        self.manager._settings_loader = lambda: pin_task_folder(AppSettings())
         self.built: list[dict] = []
         original = self.manager._build_runner
 
@@ -53,6 +57,27 @@ class BatchStartTests(unittest.TestCase):
         self.assertIn(GENERATED_OUTPUT_DIR_MARKER, output_dir.name)
         # 每一类的 runner 都拿到同一个文件夹，不再各建各的。
         self.assertEqual({kwargs["options"].batch_output_dir for kwargs in self.built}, {str(output_dir)})
+
+    def test_by_default_each_type_puts_its_translations_back_into_the_source_folder(self) -> None:
+        # v43 起默认放回源文件夹：不建共用的输出文件夹，各类任务都写回拖入的文件夹。
+        self.manager._settings_loader = AppSettings
+        result = self.manager.start_batch(_items(self.root, "excel", "word", "pdf"))
+
+        self.assertEqual(len(result["tasks"]), 3)
+        self.assertEqual(result["output_dir"], "")
+        self.assertEqual({kwargs["options"].batch_output_dir for kwargs in self.built}, {""})
+        self.assertFalse(any(GENERATED_OUTPUT_DIR_MARKER in p.name for p in self.root.iterdir()))
+
+    def test_one_type_on_the_source_folder_means_no_shared_folder(self) -> None:
+        def mixed() -> AppSettings:
+            settings = pin_task_folder(AppSettings())
+            settings.word_output.output_mode = "source_folder"
+            return settings
+
+        self.manager._settings_loader = mixed
+        result = self.manager.start_batch(_items(self.root, "excel", "word"))
+        self.assertEqual(result["output_dir"], "")
+        self.assertFalse(any(GENERATED_OUTPUT_DIR_MARKER in p.name for p in self.root.iterdir()))
 
     def test_sharing_a_connection_inside_the_batch_needs_no_confirmation(self) -> None:
         # excel 和 word 在测试里共用一条连接；单独开始时第二个要确认，同一批里不问。

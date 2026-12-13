@@ -26,7 +26,7 @@ from core.language_registry import normalize_source_selection
 from core.pdf_models import PdfPageActionError
 from core.task_logger import redact_absolute_paths, sanitize_task_log_message
 from core.path_utils import normalize_user_path
-from core.surface_settings import surface_setting
+from core.surface_settings import surface_output_mode, surface_setting
 from core.term_session import (
     BatchTermContext,
     activate_batch_context,
@@ -409,7 +409,7 @@ class TranslationTaskManager:
             settings = self._settings_loader().model_copy(deep=True)
             activate_translation_surface(settings, spec.key)
             _apply_target_lang(settings, spec, options.target_lang)
-            if surface_setting(settings, spec.key, "output_mode", "task_folder") != "task_folder":
+            if surface_output_mode(settings, spec.key) != bilingual_writer.OUTPUT_MODE_TASK_FOLDER:
                 share_batch_output = False
             context = task_api_context_for_page(
                 settings, spec.page_key, busy_connection_ids=self._busy_connection_ids()

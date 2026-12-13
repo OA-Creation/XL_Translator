@@ -23,6 +23,7 @@ from engines.base_engine import TranslationEngine
 from settings import AppSettings
 from tests import test_word_resume as word_helpers
 from tests.app_data_isolation import IsolatedAppDataTestCase
+from tests.output_mode_pins import pin_task_folder
 
 TITLE = "MÉTHODOLOGIE D’INTERVENTION"
 HEADING = "2. Planning prévisionnel des interventions"
@@ -125,7 +126,7 @@ class TitleReviewRunnerTests(IsolatedAppDataTestCase):
             for text in TRANSLATIONS:
                 doc.add_paragraph(text)
             doc.save(path)
-            settings = AppSettings(source_lang="fr", target_lang="zh")
+            settings = pin_task_folder(AppSettings(source_lang="fr", target_lang="zh"))
             settings.word_output.output_translation_only = True
             runner = WordTaskRunner(
                 [WordFileItem(path=path, name=path.name, size_kb=1.0)], settings, source_root=root, source_lang="fr"
@@ -212,7 +213,7 @@ class PdfRouteRelayTests(unittest.TestCase):
                     root / "plan.pdf",
                     root / "work",
                     root / "final.docx",
-                    AppSettings(source_lang="fr", target_lang="zh"),
+                    pin_task_folder(AppSettings(source_lang="fr", target_lang="zh")),
                     source_lang="fr",
                     should_stop=lambda: False,
                     log=lambda level, message: logged.append(message),

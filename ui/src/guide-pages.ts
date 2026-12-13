@@ -249,7 +249,7 @@ function howToScreen(surface: string): GuideScreen {
       pane.append(
         stepCards(stepWindows(ext, isExtSurface(surface) ? 2 : SIDE_INDEX[surface] ?? 0, captions), captions),
         tips([
-          t("译文存进源文件旁边单独的翻译文件夹，源文件不会被改动。"),
+          t("译文默认放回源文件夹，另存为带语言后缀的新文件，源文件不会被改动。"),
           extra[surface] ?? extra.excel,
         ]),
       );

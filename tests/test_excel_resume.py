@@ -47,6 +47,7 @@ from core.language_preflight import TranslationLanguageResult
 from core.task_runner import DoneMsg, LogMsg, TaskRunner
 from settings import AppSettings, EngineSettings
 from tests.rate_pins import pinned_surface_rate
+from tests.output_mode_pins import pin_task_folder
 
 TARGET_LANG = "en"
 SOURCE_LANG = "zh"
@@ -119,7 +120,7 @@ def _settings(*, source_lang: str = SOURCE_LANG, target_lang: str = TARGET_LANG)
     # This suite checks resume behavior against the original sheet titles.
     # Worksheet-title translation has its own coverage.
     settings.excel_output.translate_sheet_names = False
-    return settings
+    return pin_task_folder(settings)
 
 
 def _pipeline_patches(
