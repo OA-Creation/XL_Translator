@@ -903,7 +903,7 @@ class CadPipelineOptions:
     # layered 分图层：原文、仅译文、双语（原文在上）各放一个图层，可切换（见 core.cad_layers）。
     display_mode: str = "translation"
     # 分图层时打开图纸默认显示、复制布局用哪一版：translation 仅译文 / bilingual 双语。
-    layered_default: str = "translation"
+    layered_default: str = "bilingual"
     # 分图层时另外两层冻结并锁住（发给对方前用），否则只关掉。
     layered_lock_others: bool = False
     # compatible：译文改用 AutoCAD 自带字体（见 core.cad_writeback）；original：沿用原样式。

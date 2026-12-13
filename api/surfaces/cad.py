@@ -103,7 +103,7 @@ def cad_layout_options(options: TaskOptions, target_lang: str = "") -> dict[str,
         "output_version": options.cad_output_version if options.cad_output_version in CAD_OUTPUT_VERSIONS else "source",
         "outside_order": outside_order(options.cad_outside_order),
         "shrink_source": bool(options.cad_shrink_source),
-        "layered_default": "bilingual" if options.cad_layered_default == "bilingual" else "translation",
+        "layered_default": "translation" if options.cad_layered_default == "translation" else "bilingual",
         "layered_lock_others": bool(options.cad_layered_lock_others),
     }
 
@@ -149,7 +149,7 @@ class CadSurface(Surface):
             "cad_fit_default_scale": default_scale if default_scale > 0 else fallback.default_scale,
             "cad_fit_min_scale": min_scale if min_scale > 0 else fallback.min_scale,
             "cad_display_mode": cad.display_mode if cad.display_mode in CAD_DISPLAY_MODES else "source_first",
-            "cad_layered_default": "bilingual" if cad.layered_default == "bilingual" else "translation",
+            "cad_layered_default": "translation" if cad.layered_default == "translation" else "bilingual",
             "cad_layered_lock_others": bool(cad.layered_lock_others),
             "cad_translation_font": cad.translation_font
             if cad.translation_font in {"compatible", "original"}

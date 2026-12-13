@@ -3666,7 +3666,7 @@ export function surfaceRecipeSummary(surface: Surface): string {
 
 /** 「输出：双语对照 / 仅译文」。从开关「仅显示译文」提上来做成分段控件；没有这个开关的类型不显示。 */
 function buildOutputModeField(surface: Surface, st: SurfaceState, active: boolean): HTMLElement | null {
-  if (surface === "cad") return buildCadOutputField(active);
+  if (surface === "cad") return buildCadOutputField(st, active);
   const toggle = surfaceToggles(surface).find((item) => item.key === "translationOnly");
   if (!toggle) return null;
   const seg = createSegmented({
@@ -3739,7 +3739,7 @@ function buildCadV3BilingualBanner(active: boolean): HTMLElement | null {
  * 译文在上」。存的仍是 cad_output.display_mode 的三个值（translation / source_first /
  * translation_first），以前它在「高级 → 显示方式」里，用户找不到（maple 2026-10-27）。
  */
-function buildCadOutputField(active: boolean): HTMLElement {
+function buildCadOutputField(st: SurfaceState, active: boolean): HTMLElement {
   const mode = cadChoice("display_mode", CAD_DISPLAY_MODES, "source_first");
   const seg = createSegmented({
     options: [
@@ -3758,12 +3758,13 @@ function buildCadOutputField(active: boolean): HTMLElement {
     },
   });
   const field = createField(t("输出"), seg);
-  field.querySelector("label")?.append(createHintBadge(t("双语时译文与原文在同一图层：单行文字在原文下方（或上方）另起一行、字高为原文的 0.8 倍；多行文字、标注和引线在同一个框里换行；块属性写成「原文 / 译文」。再次翻译同一张图时会先清掉上次写入的译文。")));
+  // 三个选项各说一句：以前只讲双语，选了「分图层」再看会以为译文还在原图层里（maple 2026-12-13）。
+  field.querySelector("label")?.append(createHintBadge(t("双语对照：译文和原文在同一图层，单行文字另起一行写译文（字高为原文的 0.8 倍），多行文字、标注和引线在同一个框里换行。仅译文：译文直接替换原文。分图层：原文、仅译文、双语各写一个图层，打开图纸时开哪层就看哪一版。再次翻译同一张图时会先清掉上次写入的译文。")));
   const banner = shouldShowCadV3BilingualTip(mode) ? buildCadV3BilingualBanner(active) : null;
   if (banner) field.prepend(banner);
   if (mode === "translation") return field;
   if (mode === "layered") {
-    field.append(buildCadLayeredOptions(active));
+    field.append(buildCadLayeredOptions(st, active));
     return field;
   }
   const order = createSegmented({
@@ -3780,8 +3781,10 @@ function buildCadOutputField(active: boolean): HTMLElement {
   const notesLayout = normalizeCadNotesLayoutMode(cadOutputValue("notes_layout_mode"));
   const notesNote = el("div", "route-note");
   notesNote.textContent = cadNotesLayoutNote(notesLayout);
+  // 四个选项一行放不下（右栏常见宽度下「图框外副栏」会被挤成一字一行、把标题压住），排成两行两列。
   const notesSeg = createSegmented({
     options: cadNotesLayoutOptions(),
+    columns: 2,
     value: notesLayout,
     disabled: active,
     ariaLabel: t("设计说明排版"),
@@ -3805,14 +3808,19 @@ function buildCadOutputField(active: boolean): HTMLElement {
  * 「分图层」的下级选项：打开图纸默认显示哪一版（复制布局也用这一版），发给对方前是否把另外两层冻结并锁住。
  * 存在 cad_output.layered_default / layered_lock_others（maple 2026-12-12）。
  */
-function buildCadLayeredOptions(active: boolean): HTMLElement {
-  const shown = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "translation");
+function buildCadLayeredOptions(st: SurfaceState, active: boolean): HTMLElement {
+  const shown = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "bilingual");
+  const names = cadLayerNames(st.sourceLang, st.targetLang);
   const note = el("div", "route-note");
-  note.textContent = t("原文、仅译文、双语各放一个图层，三套排版各自完整；图层状态管理器里一键切换。有布局的图纸会另复制一份所选版本的布局。");
+  // 原文是「自动识别」时，原文图层名要等读了图纸才知道：只写确定的那个名字，不出现占位符和代码（maple 2026-12-13）。
+  note.textContent = names.sourceKnown
+    ? t("图纸里写三个图层：{0} 放原文、{1} 放仅译文、{2} 放双语，各自排版完整。存盘时只显示下面「默认显示」选的那一层，另外两层不显示，在图层状态管理器里可以切换。有布局的图纸会给每个布局多复制一份，显示所选那一版。", names.source, names.translation, names.bilingual)
+    : t("图纸里写三个图层：原文层、仅译文层 {0}、双语层，名字都以 XLT_ 开头，各自排版完整。存盘时只显示下面「默认显示」选的那一层，另外两层不显示，在图层状态管理器里可以切换。有布局的图纸会给每个布局多复制一份，显示所选那一版。", names.translation);
   const seg = createSegmented({
     options: [
-      { value: "translation", label: t("仅译文") },
+      // 默认是双语，放在第一个（maple 2026-12-13）。
       { value: "bilingual", label: t("双语") },
+      { value: "translation", label: t("仅译文") },
     ],
     value: shown,
     disabled: active,
@@ -3825,7 +3833,7 @@ function buildCadLayeredOptions(active: boolean): HTMLElement {
   const shownField = createField(t("默认显示"), seg);
   const lock = createSwitchRow({
     label: t("发给对方前锁定"),
-    hint: t("打开后，另外两个图层冻结并锁住，对方打开图纸只看到所选的那一版；要切换时在图层管理器里解冻即可。"),
+    hint: t("不打开时，另外两层只是关闭：对方在 CAD 里一键打开全部图层，就会看到几版文字叠在一起。打开后，另外两层冻结并锁住，一键全开也不会显示；要切换得先在图层管理器里解冻。"),
     checked: cadOutputValue("layered_lock_others") === true,
     disabled: active,
     onChange: (checked) => persistCadOutput("layered_lock_others", checked, t("发给对方前锁定")),
@@ -4573,7 +4581,7 @@ function buildPayload(surface: Surface, st: SurfaceState): JsonObject {
     payload.cad_outside_order = cadOutsideOrder().join(",");
     // 没存过（旧设置）按默认开。
     payload.cad_shrink_source = cadOutputValue("shrink_source") !== false;
-    payload.cad_layered_default = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "translation");
+    payload.cad_layered_default = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "bilingual");
     payload.cad_layered_lock_others = cadOutputValue("layered_lock_others") === true;
     payload.cad_locked_blocks = cadLockText("blocks");
     payload.cad_locked_layers = cadLockText("layers");
@@ -5787,7 +5795,7 @@ async function openTaskLocalFile(path: string | undefined, reveal: boolean): Pro
 
 const CAD_DISPLAY_MODES = ["translation", "source_first", "translation_first", "layered"] as const;
 /** 分图层时打开图纸默认显示哪一版（core.cad_layers）。 */
-const CAD_LAYERED_DEFAULTS = ["translation", "bilingual"] as const;
+const CAD_LAYERED_DEFAULTS = ["bilingual", "translation"] as const;
 export const CAD_NOTES_LAYOUT_MODES = ["auto", "dual_column", "interleaved", "sidecar"] as const;
 export type CadNotesLayoutMode = (typeof CAD_NOTES_LAYOUT_MODES)[number];
 const CAD_FONT_CHOICES = ["compatible", "original"] as const;
@@ -5885,6 +5893,29 @@ export function cadNotesLayoutOptions(): { value: CadNotesLayoutMode; label: str
     { value: "interleaved", label: t("上下穿插") },
     { value: "sidecar", label: t("图框外副栏") },
   ];
+}
+
+/**
+ * 「分图层」写进图纸的三个图层名，和 core/cad_layers.py 的 layer_names 同一套规则：取语言代码前半段、大写；
+ * 原文和译文代码相同（简体译繁体）时带上地区。原文是「自动识别」时后端按图纸文字取代码，界面上还不知道，
+ * sourceKnown 为假，只有 translation 可用。
+ */
+export function cadLayerNames(sourceLang: string, targetLang: string): { source: string; translation: string; bilingual: string; sourceKnown: boolean } {
+  const head = (lang: string) => (String(lang || "").trim().split(/[-_]/)[0] || "").toUpperCase();
+  const known = Boolean(sourceLang) && sourceLang.toLowerCase() !== "auto";
+  let source = known ? head(sourceLang) : "";
+  let target = head(targetLang) || "TRN";
+  if (known && source === target) {
+    source = sourceLang.toUpperCase().replace(/_/g, "-");
+    target = String(targetLang).toUpperCase().replace(/_/g, "-");
+    if (source === target) source = "SRC";
+  }
+  return {
+    source: known ? `XLT_${source}` : "",
+    translation: `XLT_${target}`,
+    bilingual: known ? `XLT_${source}-${target}` : "",
+    sourceKnown: known,
+  };
 }
 
 export function cadNotesLayoutNote(mode: CadNotesLayoutMode): string {
