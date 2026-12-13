@@ -1635,9 +1635,9 @@
     "en": "Source above, translation below",
     "fr": "Original au-dessus, traduction en dessous"
   },
-  "双语时译文与原文在同一图层：单行文字在原文下方（或上方）另起一行、字高为原文的 0.8 倍；多行文字、标注和引线在同一个框里换行；块属性写成「原文 / 译文」。再次翻译同一张图时会先清掉上次写入的译文。": {
-    "en": "In bilingual mode the translation stays on the same layer as the source. Single-line text gets a new line below (or above) the source at 0.8 times its height; multiline text, dimensions and leaders get a line break in the same box; block attributes read “source / translation”. Translating the same drawing again first removes the previous translation.",
-    "fr": "En mode bilingue, la traduction reste sur le même calque que l'original. Le texte sur une ligne reçoit une nouvelle ligne en dessous (ou au-dessus), à 0,8 fois sa hauteur ; le texte multiligne, les cotes et les lignes de repère passent à la ligne dans le même cadre ; les attributs de bloc s'écrivent « original / traduction ». Retraduire le même plan supprime d'abord la traduction précédente."
+  "双语对照：译文和原文在同一图层，单行文字另起一行写译文（字高为原文的 0.8 倍），多行文字、标注和引线在同一个框里换行。仅译文：译文直接替换原文。分图层：原文、仅译文、双语各写一个图层，打开图纸时开哪层就看哪一版。再次翻译同一张图时会先清掉上次写入的译文。": {
+    "en": "Bilingual: the translation sits on the same layer as the source; single-line text gets the translation on a new line (0.8× the source height), while multiline text, dimensions and leaders wrap inside the same box. Translation only: the translation replaces the source. Layers: source, translation only and bilingual each go on their own layer, and whichever layer is on is the version you see. Translating the same drawing again first removes the translation written last time.",
+    "fr": "Bilingue : la traduction est sur le même calque que la source ; un texte sur une ligne reçoit la traduction sur une nouvelle ligne (hauteur 0,8× la source), les textes multilignes, cotes et lignes de repère passent à la ligne dans le même cadre. Traduction seule : la traduction remplace la source. Calques : source, traduction seule et bilingue ont chacun leur calque, et le calque allumé détermine la version affichée. Retraduire le même dessin efface d'abord la traduction écrite la fois précédente."
   },
   "图块": {
     "en": "Blocks",
