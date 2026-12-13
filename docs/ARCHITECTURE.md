@@ -63,6 +63,7 @@
 | `core/pdf_image_translation.py` | PDF 与图片执行器（按页出图、复核、单页重跑） |
 | `core/pdf_inplace_pages.py` / `pdf_image_generation.py` / `pdf_page_actions.py` | PDF 执行器的三块：原位替换逐页、生图与审图尝试、单页重译与换回 |
 | `core/pdf_page_text_list.py` / `pdf_image_list_prompt.py` | 整页图像翻译前先读准这一页的字（文字层；扫描页本地识别定位、看图模型逐框读）、走统一核心翻好，「原文 => 译文」清单写进图像模型的提示词（#277，固定步骤，没有开关） |
+| `core/pdf_bilingual.py` | PDF 双语对照输出：在最终装配后把原文页和译文页并排拼到同一页（左原文、右译文），与翻译方式无关；设置 `pdf.generate_bilingual_pdf`，复核写回后跟着重拼 |
 | `core/pdf_scan_scene.py` | 扫描件开始时写不出整份文档说明：读出前几页的字后写一份，整份共用（翻译和图像模型） |
 | `core/pdf_reflow_core.py` | PDF 段落重排（BabelDOC）的页接统一核心（开关 `pdf_reflow_core`）：先取段、按文件走核心、再拿定稿排版；调用在 `core/pdf_babeldoc_pages.py` |
 | `core/pdf_leftover_words.py` | PDF 逐页检查（`core/pdf_babeldoc_check.py`）用：译成中日韩文时译文同一行里夹着没翻的原文虚词（开关 `untranslated_source_words`） |
@@ -456,6 +457,10 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
   不进每个 PR；每晚失败自动开 issue「Windows 完整测试失败（每晚定时）」。
 - 依赖漏洞检查（`.github/workflows/dependency-audit.yml`）：每周一次，对发布用的 Python 依赖跑 pip-audit、
   对界面依赖跑 npm audit；改这些依赖的 PR 也跑；每周失败自动开 issue「依赖有已公开漏洞（每周检查）」。
+- 插件上游检查（`.github/workflows/component-updates.yml`，`scripts/component_upstream_check.py`）：每周一次，查一键安装的
+  插件（BabelDOC、PDF 处理组件、文字识别组件）在上游有没有新版本。BabelDOC 出新版就改 `scripts/babeldoc_component_manifest.py`
+  里的版本号、重新生成清单、开升级 PR 并触发全套检查；其他组件开 / 更新 issue「插件上游有新版本（每周检查）」。
+  故意不跟的包写在脚本的 `HOLD` 里。用户端始终只装清单里测过、锁了 SHA-256 的版本。
 - 打版本标签前另跑 `bash scripts/run_release_env_tests.sh`（见 `AGENTS.md` 第 8 条）。
 - 升级 tauri 或其插件时按 `TAURI_UPGRADE_CHECKLIST.md` 逐条复核。
 
@@ -491,6 +496,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/palette.ts` | 配色方案（设置 → 外观与语言 → 配色方案） |
 | `ui/src/path-input.ts` | Normalize a path pasted from a shell, chat, or a file manager. |
 | `ui/src/platform.ts` | 平台判断与快捷键文字 |
+| `ui/src/plugin-update-toast.ts` | 打开软件时的「组件可更新」提示卡片（maple 2026-12-12：弹提示，一键更新，不静默更新） |
 | `ui/src/quickstart.ts` | 快速开始向导 —— 端口自 main.ts 的 quick-start 模态（main.ts:1934，触发逻辑见 main.ts:3422-3440、3989-3993） |
 | `ui/src/router.ts` | V9 视图路由 —— 极简版：一个挂载容器 + 一张视图注册表，负责 mount/unmount 切换 |
 | `ui/src/running-models.ts` | 顶栏「正在用的模型」：有任务在跑时，模型药丸不再按所在页面猜，而是把所有运行中任务 实际在用的模型按用途汇总、去重（maple 2026-12-01 选的方案一） |

@@ -240,6 +240,10 @@ STAGES: tuple[Stage, ...] = (
                    "In translation-only output, realign table cells whose line count differs from the source",
                    "En traduction seule, réaligner les cellules dont le nombre de lignes diffère"),
                  ids=("R6.8",)),
+            Step(T("图纸仅译文时，短标签要缩得太小才放得下的，按位置算出字数请模型改短，并标为需复核",
+                   "In translation-only drawings, ask the model to shorten short labels that only fit when shrunk too far, and flag them",
+                   "Sur les plans en traduction seule, faire raccourcir par le modèle les libellés qui ne tiennent qu'en rétrécissant trop, et les signaler"),
+                 ids=("R6.9",)),
             Step(T("目标为繁体中文时，把简体字改为繁体", "Convert Simplified characters when the target is Traditional Chinese",
                    "Convertir les caractères simplifiés quand la cible est le chinois traditionnel"),
                  static=_all(YES, pdf_text=NO), switched=_REFLOW_CORE),  # R6.5（引擎层共用）

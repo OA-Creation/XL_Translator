@@ -581,6 +581,29 @@ async function workedStates(browser, info, root, locale, size, pseudo) {
     await page.keyboard.press("Escape");
     await page.unroute("**/api/tasks**");
   });
+
+  await step(run, "22_提示_组件可更新", async () => {
+    // 打开软件时的「组件可更新」卡片（ui/src/plugin-update-toast.ts）：两个组件装着旧版，
+    // 查「有新版本」「正在更新」「没有更新好」三张卡片放不放得下。启动后约 12 秒才查，要等它。
+    await fakeOutdatedComponents(page);
+    await page.goto(`${UI}/`, { waitUntil: "load" });
+    await closeOverlays(page);
+    const toast = page.locator(".ts-plugin-update .utoast").first();
+    await toast.waitFor({ state: "visible", timeout: 25000 });
+    await settle(page, 400);
+    await scan(page, run, "22_提示_组件可更新");
+    await keepCardShot(page, run, "22_提示_组件可更新");
+    await toast.locator(".ut-btn.pri").click();
+    await page.locator(".ts-plugin-update .ut-prog").first().waitFor({ state: "visible", timeout: 5000 });
+    await settle(page, 600);
+    await scan(page, run, "23_提示_正在更新组件");
+    await keepCardShot(page, run, "23_提示_正在更新组件");
+    await page.locator(".ts-plugin-update .ut-ico.ut-danger").first().waitFor({ state: "visible", timeout: 8000 });
+    await settle(page, 400);
+    await scan(page, run, "24_提示_组件没有更新好");
+    await keepCardShot(page, run, "24_提示_组件没有更新好");
+    await page.unroute("**/api/plugins/pdf-components**");
+  });
   await context.close();
   return run;
 }
@@ -590,6 +613,38 @@ async function closeOverlaysQuick(page) {
     await page.keyboard.press("Escape").catch(() => undefined);
     await page.waitForTimeout(200);
   }
+}
+
+/** 新界面的卡片每次都留一张局部图（报告的 shots/cards/），给 maple 看效果；不影响红绿。 */
+async function keepCardShot(page, run, name) {
+  const dir = path.join(OUT, "shots", "cards");
+  mkdirSync(dir, { recursive: true });
+  const file = `${run.locale.replace("+30%", "-long")}_${run.size}_${name}.png`;
+  await page.locator(".ts-plugin-update .utoast").first().screenshot({ path: path.join(dir, file) }).catch(() => undefined);
+}
+
+/** 段落重排组件和文字识别组件装着旧版：状态接口报可更新，点「更新」后假装下到 40%，再报一次下载失败。 */
+async function fakeOutdatedComponents(page) {
+  let polls = 0;
+  const running = { running: true, phase: "babeldoc:download", done: 120 * 1024 * 1024, total: 300 * 1024 * 1024, error: "", finished: 0,
+    items: { babeldoc: { status: "running", error: "" }, ocr: { status: "pending", error: "" } } };
+  await page.route("**/api/plugins/pdf-components**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/plugins/pdf-components") {
+      return route.fulfill({ json: { missing: ["babeldoc", "ocr"], download_bytes: 0, one_click_supported: true, unsupported: [],
+        outdated: ["babeldoc", "ocr"], outdated_bytes: 300 * 1024 * 1024,
+        install: { running: false, phase: "", done: 0, total: 0, error: "", finished: 0, items: {} } } });
+    }
+    if (url.pathname.endsWith("/install-all")) return route.fulfill({ json: running });
+    if (url.pathname.endsWith("/install-progress")) {
+      polls += 1;
+      if (polls < 3) return route.fulfill({ json: running });
+      return route.fulfill({ json: { ...running, running: false, phase: "failed", finished: 1,
+        error: "段落重排组件没有装好，其余组件已装好。展开后可以单独重试。",
+        items: { babeldoc: { status: "failed", error: "组件下载失败" }, ocr: { status: "done", error: "" } } } });
+    }
+    return route.continue();
+  });
 }
 
 /** 让任务列表里有两个正在跑的任务（Word + PDF），模型快照照后端 model_snapshot / live_connections 的样子。 */

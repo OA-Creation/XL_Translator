@@ -894,6 +894,154 @@ def _format_number(value: float) -> str:
     return format(value, ".12g")
 
 
+@dataclass
+class _Limits:
+    """译文往两边伸时最先碰到的东西：``right`` / ``left`` 是两侧边界（没有就是正负无穷），
+    ``cell`` 是原文四周的格子，``nearby`` 是同一行上下够得着的文字框（折行时用）。"""
+
+    right: float
+    left: float
+    cell: _TextBox | None
+    nearby: list[_TextBox]
+    group: tuple[tuple[str, str], float]
+
+
+class _RoomFinder:
+    """一张图里各段文字旁边挡着译文的东西：同一行的别的文字、四周的格线、斜线和弧、引线肩线。
+
+    按（容器、方向）分组建索引；``entities`` 按图里的先后逐个处理时，一组最后一段处理完就把这一组
+    的格线、障碍线索引放掉（:meth:`release`）。大图纸几十组、每组几十万条线，全留到最后要多占一两 GB
+    内存。放掉的组后面不会再用到，结果不变。
+    """
+
+    def __init__(
+        self, records: Sequence[Any], entities: Sequence[_TextEntity], originals: Mapping[int, str],
+        plain_text: Callable[[str], str],
+    ) -> None:
+        self.entities = entities
+        self.originals = originals
+        self.plain_text = plain_text
+        groups: dict[tuple[tuple[str, str], float], list[_TextBox]] = {}
+        for entity in entities:
+            groups.setdefault((entity.container, round(entity.rotation, 1)), []).append(_box(entity))
+        self.indexes: dict[tuple[tuple[str, str], float], tuple[list[float], list[_TextBox], float]] = {}
+        for key, boxes in groups.items():
+            boxes.sort(key=lambda box: box.bottom)
+            tallest = max(box.top - box.bottom for box in boxes)
+            self.indexes[key] = ([box.bottom for box in boxes], boxes, tallest)
+        self.segments, self.curves = _geometry(records)
+        self.cell_indexes: dict[tuple[tuple[str, str], float], _CellIndex] = {}
+        self.obstacle_indexes: dict[tuple[tuple[str, str], float], _ObstacleIndex] = {}
+        self.by_no = {entity.entity_no: entity for entity in entities}
+        self.last_use = {(entity.container, round(entity.rotation, 1)): number for number, entity in enumerate(entities)}
+
+    def release(self, number: int) -> None:
+        """开始处理第 ``number`` 段之前：上一段是它那一组的最后一段时，放掉那一组的线索引。"""
+        if number:
+            previous = self.entities[number - 1]
+            done = (previous.container, round(previous.rotation, 1))
+            if self.last_use[done] == number - 1:
+                self.cell_indexes.pop(done, None)
+                self.obstacle_indexes.pop(done, None)
+
+    def original_span(self, neighbor_no: int, box: _TextBox) -> tuple[float, float]:
+        """邻居也是译文时，它的原文占的横向范围（判断谁本来在哪一边）。"""
+        neighbor = self.by_no.get(neighbor_no)
+        source = self.originals.get(neighbor_no)
+        if neighbor is None or source is None or neighbor.entity_type not in _SINGLE_LINE_TYPES:
+            return box.left, box.right
+        width = estimate_text_width(self.plain_text(source), neighbor.height, neighbor.width_factor, neighbor.font_class)
+        return _horizontal_span(neighbor.halign, _local(neighbor)[0], width)
+
+    def obstacles(self, entity: _TextEntity) -> _ObstacleIndex:
+        group = (entity.container, round(entity.rotation, 1))
+        if group not in self.obstacle_indexes:
+            bottoms, boxes, tallest = self.indexes[group]
+            self.obstacle_indexes[group] = _ObstacleIndex(
+                [*self.segments.get(entity.container, ()), *self.curves.get(entity.container, ())], entity.rotation,
+                # 上下各多留一个字高：最低、最高那行文字的引线肩线也要找得到（见 _shoulder）。
+                bottoms[0] - tallest, max(box.top for box in boxes) + tallest,
+            )
+        return self.obstacle_indexes[group]
+
+    def cells(self, entity: _TextEntity) -> _CellIndex:
+        group = (entity.container, round(entity.rotation, 1))
+        if group not in self.cell_indexes:
+            bottoms, boxes, _tallest = self.indexes[group]
+            self.cell_indexes[group] = _CellIndex(
+                self.segments.get(entity.container, ()), entity.rotation,
+                (min(box.left for box in boxes), max(box.right for box in boxes), bottoms[0], max(box.top for box in boxes)),
+            )
+        return self.cell_indexes[group]
+
+    def limits(
+        self, entity: _TextEntity, x: float, bottom: float, top: float,
+        old: tuple[float, float], new: tuple[float, float], *, shoulder: bool,
+    ) -> _Limits:
+        """原文占 ``old``、译文占 ``new``（横向，在文字自己的坐标系里）、字身在 ``bottom``–``top`` 时，
+        译文两侧最先碰到的边界。``shoulder`` 为真时也看引线肩线（单行文字）。"""
+        old_left, old_right = old
+        new_left, new_right = new
+        height = entity.height
+        old_center = (old_left + old_right) / 2
+        group = (entity.container, round(entity.rotation, 1))
+        bottoms, boxes, tallest = self.indexes[group]
+        lo = bisect.bisect_left(bottoms, bottom - tallest)
+        hi = bisect.bisect_right(bottoms, top)
+        right_limit = math.inf
+        left_limit = -math.inf
+        for box in boxes[lo:hi]:
+            if box.entity_no == entity.entity_no:
+                continue
+            overlap = min(top, box.top) - max(bottom, box.bottom)
+            if overlap < 0.3 * min(top - bottom, box.top - box.bottom):
+                continue
+            # 原文本来就压着的（或估算误差内的）不算：只看原文旁边、译文伸过去才碰到的。邻居也是
+            # 变长的译文时按它的原文判断左右，两段之间原有的空隙两边各让一半（对方用不完的归这边），
+            # 不然两段长译文都把对方当成「本来就压着」，谁也不缩。
+            source_left, source_right = self.original_span(box.entity_no, box)
+            if source_left >= old_center and source_left > x and box.left < new_right:
+                gap = max(source_left - old_right, 0.0)
+                share = max(gap / 2, gap - max(source_left - box.left, 0.0))
+                right_limit = min(right_limit, old_right + share)
+            elif source_right <= old_center and source_right < x and box.right > new_left:
+                gap = max(old_left - source_right, 0.0)
+                share = max(gap / 2, gap - max(box.right - source_right, 0.0))
+                left_limit = max(left_limit, old_left - share)
+        # 原文四周有格线围着（表格格子、图签、图框内框、房间的墙），译文也不越过这些线。
+        cell = self.cells(entity).cell(_TextBox(entity.entity_no, old_left, old_right, bottom, top))
+        if cell is not None:
+            if new_right > cell.right:
+                right_limit = min(right_limit, cell.right)
+            if new_left < cell.left:
+                left_limit = max(left_limit, cell.left)
+        # 格子以外的线也挡着：入口箭头、门的开启弧、斜线，原文没碰到，译文伸过去就会横穿。
+        obstacles = self.obstacles(entity)
+        line_right, line_left = obstacles.limits(
+            (bottom + 0.15 * height, top - 0.15 * height), (old_left, old_right), (new_left, new_right),
+        )
+        right_limit, left_limit = min(right_limit, line_right), max(left_limit, line_left)
+        if shoulder:
+            # 写在一条横线上方或下方、一端对齐横线端点的文字：引线标注（块属性写在引线肩线上）、
+            # 带下划线的视图标题（反馈 #23）。译文不越过横线两端。
+            line = _shoulder(obstacles, entity, x, bottom, top, (old_left, old_right))
+            if line is not None:
+                if new_left < line[0]:
+                    left_limit = max(left_limit, line[0])
+                if new_right > line[1]:
+                    right_limit = min(right_limit, line[1])
+        return _Limits(right_limit, left_limit, cell, boxes[lo:hi], group)
+
+
+def _allowed_width(halign: int, x: float, limits: _Limits) -> float:
+    """按对齐方式，插入点 ``x`` 两侧的边界给这段文字留出的宽度（不受限时是无穷大）。"""
+    if halign in {1, 4}:
+        return 2 * min(limits.right - x, x - limits.left)
+    if halign == 2:
+        return x - limits.left
+    return limits.right - x
+
+
 def fit_translated_texts(
     records: list[Any],
     originals: Mapping[int, str],
@@ -921,40 +1069,11 @@ def fit_translated_texts(
         return 0
     settings = (settings or FitSettings()).normalized()
     entities = _collect_entities(records, plain_text)
-    groups: dict[tuple[tuple[str, str], float], list[_TextBox]] = {}
-    for entity in entities:
-        groups.setdefault((entity.container, round(entity.rotation, 1)), []).append(_box(entity))
-    indexes: dict[tuple[tuple[str, str], float], tuple[list[float], list[_TextBox], float]] = {}
-    for key, boxes in groups.items():
-        boxes.sort(key=lambda box: box.bottom)
-        tallest = max(box.top - box.bottom for box in boxes)
-        indexes[key] = ([box.bottom for box in boxes], boxes, tallest)
-    segments, curves = _geometry(records)
-    cell_indexes: dict[tuple[tuple[str, str], float], _CellIndex] = {}
-    obstacle_indexes: dict[tuple[tuple[str, str], float], _ObstacleIndex] = {}
-    by_no = {entity.entity_no: entity for entity in entities}
-
-    def original_span(neighbor_no: int, box: _TextBox) -> tuple[float, float]:
-        """邻居也是译文时，它的原文占的横向范围（判断谁本来在哪一边）。"""
-        neighbor = by_no.get(neighbor_no)
-        source = originals.get(neighbor_no)
-        if neighbor is None or source is None or neighbor.entity_type not in _SINGLE_LINE_TYPES:
-            return box.left, box.right
-        width = estimate_text_width(plain_text(source), neighbor.height, neighbor.width_factor, neighbor.font_class)
-        return _horizontal_span(neighbor.halign, _local(neighbor)[0], width)
-
+    finder = _RoomFinder(records, entities, originals, plain_text)
     edits: list[tuple[_TextEntity, float, float]] = []
     splits: list[_WrapPlan] = []
-    # 格线和障碍线的索引按（容器、方向）建一次；这一组最后一段文字处理完就放掉。大图纸几十组、
-    # 每组几十万条线，全留到最后要多占一两 GB 内存。放掉的组后面不会再用到，结果不变。
-    last_use = {(entity.container, round(entity.rotation, 1)): number for number, entity in enumerate(entities)}
     for number, entity in enumerate(entities):
-        if number:
-            previous = entities[number - 1]
-            done = (previous.container, round(previous.rotation, 1))
-            if last_use[done] == number - 1:
-                cell_indexes.pop(done, None)
-                obstacle_indexes.pop(done, None)
+        finder.release(number)
         original = originals.get(entity.entity_no)
         if original is None or entity.entity_type not in _SINGLE_LINE_TYPES or entity.halign not in {0, 1, 2, 4}:
             # 72=3（对齐）/5（布满）由 CAD 自己挤进两点之间，不会伸出去。
@@ -966,73 +1085,12 @@ def fit_translated_texts(
             continue
         x, y = _local(entity)
         bottom, top = _vertical_span(entity.valign, y, height)
-        new_left, new_right = _horizontal_span(entity.halign, x, new_width)
-        old_left, old_right = _horizontal_span(entity.halign, x, old_width)
-        old_center = (old_left + old_right) / 2
-        group = (entity.container, round(entity.rotation, 1))
-        bottoms, boxes, tallest = indexes[group]
-        lo = bisect.bisect_left(bottoms, bottom - tallest)
-        hi = bisect.bisect_right(bottoms, top)
-        right_limit = math.inf
-        left_limit = -math.inf
-        for box in boxes[lo:hi]:
-            if box.entity_no == entity.entity_no:
-                continue
-            overlap = min(top, box.top) - max(bottom, box.bottom)
-            if overlap < 0.3 * min(top - bottom, box.top - box.bottom):
-                continue
-            # 原文本来就压着的（或估算误差内的）不算：只看原文旁边、译文伸过去才碰到的。邻居也是
-            # 变长的译文时按它的原文判断左右，两段之间原有的空隙两边各让一半（对方用不完的归这边），
-            # 不然两段长译文都把对方当成「本来就压着」，谁也不缩。
-            source_left, source_right = original_span(box.entity_no, box)
-            if source_left >= old_center and source_left > x and box.left < new_right:
-                gap = max(source_left - old_right, 0.0)
-                share = max(gap / 2, gap - max(source_left - box.left, 0.0))
-                right_limit = min(right_limit, old_right + share)
-            elif source_right <= old_center and source_right < x and box.right > new_left:
-                gap = max(old_left - source_right, 0.0)
-                share = max(gap / 2, gap - max(box.right - source_right, 0.0))
-                left_limit = max(left_limit, old_left - share)
-        if group not in cell_indexes:
-            cell_indexes[group] = _CellIndex(
-                segments.get(entity.container, ()), entity.rotation,
-                (min(box.left for box in boxes), max(box.right for box in boxes), bottoms[0], max(box.top for box in boxes)),
-            )
-        # 原文四周有格线围着（表格格子、图签、图框内框、房间的墙），译文也不越过这些线。
-        cell = cell_indexes[group].cell(_TextBox(entity.entity_no, old_left, old_right, bottom, top))
-        if cell is not None:
-            if new_right > cell.right:
-                right_limit = min(right_limit, cell.right)
-            if new_left < cell.left:
-                left_limit = max(left_limit, cell.left)
-        # 格子以外的线也挡着：入口箭头、门的开启弧、斜线，原文没碰到，译文伸过去就会横穿。
-        if group not in obstacle_indexes:
-            obstacle_indexes[group] = _ObstacleIndex(
-                [*segments.get(entity.container, ()), *curves.get(entity.container, ())], entity.rotation,
-                # 上下各多留一个字高：最低、最高那行文字的引线肩线也要找得到（见 _shoulder）。
-                bottoms[0] - tallest, max(box.top for box in boxes) + tallest,
-            )
-        line_right, line_left = obstacle_indexes[group].limits(
-            (bottom + 0.15 * height, top - 0.15 * height), (old_left, old_right), (new_left, new_right),
-        )
-        right_limit, left_limit = min(right_limit, line_right), max(left_limit, line_left)
-        shoulder = None
-        if entity.entity_type in {"ATTRIB", "TEXT"}:
-            # 写在一条横线上方或下方、一端对齐横线端点的文字：引线标注（块属性写在引线肩线上）、
-            # 带下划线的视图标题（反馈 #23）。译文不越过横线两端。
-            shoulder = _shoulder(obstacle_indexes[group], entity, x, bottom, top, (old_left, old_right))
-            if shoulder is not None:
-                if new_left < shoulder[0]:
-                    left_limit = max(left_limit, shoulder[0])
-                if new_right > shoulder[1]:
-                    right_limit = min(right_limit, shoulder[1])
-        if entity.halign in {1, 4}:
-            half = min(right_limit - x, x - left_limit)
-            allowed = 2 * half
-        elif entity.halign == 2:
-            allowed = x - left_limit
-        else:
-            allowed = right_limit - x
+        new_span = _horizontal_span(entity.halign, x, new_width)
+        old_span = _horizontal_span(entity.halign, x, old_width)
+        limits = finder.limits(entity, x, bottom, top, old_span, new_span,
+                               shoulder=entity.entity_type in {"ATTRIB", "TEXT"})
+        cell = limits.cell
+        allowed = _allowed_width(entity.halign, x, limits)
         if not math.isfinite(allowed):
             continue
         # 估算的原文已经比可用空间宽：说明这套字体比系数窄，译文估算同比例收一收。
@@ -1049,7 +1107,8 @@ def fit_translated_texts(
             # 格子里最小比例一行仍放不下（窄房间的长房间名、图签格子里的长工程名）：在空格处分成两行，
             # 两行叠在原来那一行的位置上，上下不碰别的文字和格线时就这么放。不在格子里的（「标签：
             # 数值」这类挨着摆的）不折，照旧列入复核。
-            plan = _wrap_plan(entity, records, boxes[lo:hi] + _vertical_neighbours(indexes[group], entity, bottom, top),
+            plan = _wrap_plan(entity, records,
+                              limits.nearby + _vertical_neighbours(finder.indexes[limits.group], entity, bottom, top),
                               cell, room, calibration, settings)
             if plan is not None:
                 splits.append(plan)

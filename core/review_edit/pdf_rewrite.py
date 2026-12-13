@@ -1054,6 +1054,42 @@ def _commit_staged_outputs(
     return written_names
 
 
+def _refresh_bilingual_outputs(
+    commits: list[_StagedCommit],
+    replay_files: Mapping[str, Any],
+) -> None:
+    """写回改了译文 PDF 之后，按任务当时的页配对重拼双语对照版（最佳努力）。
+
+    重拼不成时把旧的双语版删掉：留着一份停在改之前译文上的对照稿，比没有更容易误导。"""
+    from core.pdf_bilingual import build_side_by_side_pdf
+
+    for item in commits:
+        rfile = replay_files.get(item.file_key) or {}
+        bilingual_text = str(rfile.get("bilingual_output_path") or "")
+        pairs_raw = rfile.get("bilingual_page_pairs") or []
+        if not bilingual_text:
+            continue
+        bilingual_path = Path(bilingual_text)
+        if not bilingual_path.is_file():
+            continue
+        source_path = Path(str(rfile.get("bilingual_source_path") or item.source_path))
+        try:
+            pairs = [
+                (
+                    None if pair[0] is None else int(pair[0]),
+                    None if pair[1] is None else int(pair[1]),
+                )
+                for pair in pairs_raw
+            ]
+            build_side_by_side_pdf(source_path, item.output_path, pairs, bilingual_path)
+        except Exception as exc:  # noqa: BLE001 - 双语版是附带产物，失败不回滚已写回的译文。
+            logger.warning(f"[复核译文] 双语对照 PDF 未能按新译文重拼，已删除旧版：{bilingual_path.name}：{exc!r}")
+            try:
+                bilingual_path.unlink(missing_ok=True)
+            except OSError as cleanup_exc:
+                logger.debug(f"[复核译文] 删除旧双语对照 PDF 失败：{bilingual_path}：{cleanup_exc!r}")
+
+
 # ── 台账、过程产物、内存 Runner 与历史记录刷新 ───────────────────────
 
 
@@ -1651,6 +1687,7 @@ def _rewrite_locked(
         _check_stop(stop_requested)
         if staged_commits:
             written_names = _commit_staged_outputs(task_id, staged_commits, replay)
+            _refresh_bilingual_outputs(staged_commits, replay_files)
 
         # ── 更新台账、记忆库、历史与 Runner（必须在临时目录清理前，因需同步单页 PDF 副本）──
         final_applied_by_file: dict[str, dict[str, str]] = {}

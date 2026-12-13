@@ -25,6 +25,17 @@
 - **按你的规则翻**：自定义翻译规则、术语和记忆库，越用越准。
 - **开源免费**：MIT 许可证。
 
+> English: free open-source AI document translator for Excel, Word, PowerPoint, PDF and AutoCAD drawings (DWG/DXF), see [README.en.md](README.en.md).
+> Français : logiciel libre de traduction de documents (Excel, Word, PowerPoint, PDF) et de plans AutoCAD (DWG/DXF), par exemple du chinois vers le français.
+
+## 适用场景
+
+- **CAD 图纸翻译**：把中文施工图、平面图（DWG/DXF）翻成法文或英文，图签、门窗表、说明和标注写回原位置。
+- **Excel 表格翻译**：工程量清单、报价单、材料表，合并单元格和数字格式不变。
+- **Word、PPT 翻译**：合同、论文、汇报材料，可选双语对照。
+- **PDF 翻译**：论文、说明书按原版面重排；扫描件也能翻（需要支持图像生成的模型）。
+- **本地离线翻译**：用 Ollama、LM Studio 本地模型，文件不出电脑；也可以填自己的 DeepSeek、OpenAI、Claude 等 API 密钥。
+
 ## 支持的文件
 
 内置 Excel、Word、PPT、PDF、CAD、字幕和文本；其他格式用扩展接入（见下表最后一行）。

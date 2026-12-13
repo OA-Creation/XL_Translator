@@ -171,6 +171,7 @@
 | R6.6 | 模型把原文重复返回一遍：折叠掉 | ● | ● | ● | — | mixed_language.collapse_echoed_repeat | `test_translation_only_mixed`、`test_adapter_runner_marks` 等 6 个 | 首次 2026-10-13 #97 |
 | R6.7 | 仅译文时「已有双语」的整体再翻一遍 | ● | ● | ● | — | Word kept_bilingual；Excel _translate_kept_bilingual；adapter _translate_mixed | `test_translation_only_bilingual`、`test_translation_only_mixed` | FB-20261013-UVW95F；首次 2026-10-13 #87 |
 | R6.8 | 表格一格行数对不上：单独重译逐行对应；意思一致的整格写译文 | ◐ | — | — | — | word_task_runner._realign_cell_lines | `test_word_cell_line_realign`、`test_word_resume` 等 22 个 | #237；首次 2026-10-27 #237 |
+| R6.9 | 图纸仅译文：要缩到默认比例以下才放得下的短标签，按可用宽度折成字数请模型改短一次；不超字数、数字没丢、过了检查才用，列「为放下而改短」需复核 | — | — | — | ◐ | core/translation_core/rules_drawing.shorten_to_fit；core/fit_shorten.py；字数预算 core/cad_fit_budget.py | `test_cad_shorten_to_fit`、`test_fit_shorten` | 内部开关 cad_shorten_to_fit（默认关）；tuyi 调研 2026-12-12，思路参考 dxft、CadTranslatePlugin，按思路重写；首次 2026-12-12 |
 
 ### ⑦ 全文级的处理
 

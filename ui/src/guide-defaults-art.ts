@@ -195,6 +195,9 @@ export function defaultArt(id: string, on: boolean, labels: DefArtLabels): strin
       return wrap(labels.name, `${src}${page(S, lines(S + 25, 16, 6))}${arrow}${panel(O, on ? "gi-ok" : "gi-row")}
         <rect class="gi-paper" x="${O + 14}" y="12" width="30" height="44" rx="2"/>${lines(O + 18, 18, 4, 22)}<rect class="gi-paper" x="${O + 50}" y="30" width="20" height="28" rx="2"/>${lines(O + 53, 35, 3, 14)}
         ${T(O + 29, 68, "12 MB", 7, "gi-t")}${T(O + 60, 68, "3 MB", 7, on ? "gi-a" : "gi-t")}`);
+    case "pdf-bilingual":
+      return wrap(labels.name, `${src}${page(S, lines(S + 25, 16, 6))}${arrow}${panel(O, on ? "gi-ok" : "gi-row")}
+        <rect class="gi-paper" x="${O + 10}" y="14" width="30" height="44" rx="2"/>${lines(O + 14, 20, 5, 22)}<rect class="gi-paper" x="${O + 44}" y="14" width="30" height="44" rx="2"/>${lines(O + 48, 20, 5, 22, "gi-pin")}`);
     case "pdf-review":
       return wrap(labels.name, `${src}${page(S, lines(S + 25, 16, 7, 32, "gi-pin"))}${arrow}${panel(O, on ? "gi-ok" : "gi-row")}
         ${page(O, lines(O + 25, 16, 7, 32, "gi-pin"))}<circle class="gi-db" cx="${O + 56}" cy="48" r="10" style="fill:var(--surface)"/><path class="gi-wall" d="M${O + 63} 55l8 8" style="stroke-width:2.4"/>
