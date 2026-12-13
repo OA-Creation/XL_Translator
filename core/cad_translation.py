@@ -37,9 +37,9 @@ from core.output_dir_names import is_generated_output_dir_name
 
 from core.cad_cache import CadDxfCache
 from core.source_stats import SOURCE_STATS_MEMO
-from core.cad_fit_budget import LabelRoom, label_rooms
 from core.cad_list_layout import fit_bilingual_lists
 from core.cad_loose_mtext import fit_loose_mtext
+from core.cad_fit_budget import LabelRoom, label_rooms
 from core.cad_columns import (
     OUTSIDE_SIDES,
     ColumnTranslation,
