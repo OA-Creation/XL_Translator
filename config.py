@@ -486,9 +486,14 @@ PRINT_GUARD_LINE_HEIGHT_MULTIPLIER = 1.35   # 估算单行高度 = 字号 * 此�
 PRINT_GUARD_FONT_STEP              = 0.5    # 每次缩小步长（磅）
 PRINT_GUARD_FONT_FLOOR             = 6.0    # 字号触底阈值（磅）
 
+# ── 输出位置 ──────────────────────────────────────────────
+# 各翻译页（Excel/Word/PDF/CAD/扩展）「译文存放」的默认值。v43 起默认直接放回源文件夹：
+# 译文另起带语言后缀的新文件名，源文件不会被覆盖。"task_folder" 是单独建翻译文件夹。
+DEFAULT_OUTPUT_MODE = "source_folder"
+
 # ── 双语回填 ──────────────────────────────────────────────
 BILINGUAL_SEPARATOR = "\n"   # 原文与译文之间的分隔符
 
 # ── 应用版本 / 元信息 ─────────────────────────────────────
 # 版本元信息已迁移至 app_meta.py；这里保留 re-export 兼容旧导入。
-SETTINGS_SCHEMA_VERSION = 42
+SETTINGS_SCHEMA_VERSION = 43

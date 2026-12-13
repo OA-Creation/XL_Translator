@@ -79,6 +79,14 @@
     "en": "Settings ↗",
     "fr": "Réglages ↗"
   },
+  "各类文件按各自页面的设置翻译，译文放回「{0}」中各自的源文件旁，源文件不会被覆盖。": {
+    "en": "Each type is translated with its own page's settings. Translations go back beside their source files in “{0}”; source files are never overwritten.",
+    "fr": "Chaque type est traduit avec les réglages de sa page. Les traductions sont enregistrées à côté de leurs fichiers source, dans « {0} » ; les fichiers source ne sont jamais écrasés."
+  },
+  "各类文件按各自页面的设置翻译和存放译文，源文件不会被覆盖。": {
+    "en": "Each type is translated and saved with its own page's settings; source files are never overwritten.",
+    "fr": "Chaque type est traduit et enregistré selon les réglages de sa page ; les fichiers source ne sont jamais écrasés."
+  },
   "各类文件按各自页面的设置翻译，结果统一写入「{0}」中新建的一个输出文件夹。": {
     "en": "Each type is translated with its own page's settings. All results go into one new output folder inside “{0}”.",
     "fr": "Chaque type est traduit avec les réglages de sa page. Tous les résultats sont écrits dans un même nouveau dossier de sortie, dans « {0} »."

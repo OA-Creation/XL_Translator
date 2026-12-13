@@ -29,6 +29,7 @@ from core.pdf_image_translation import (
 )
 from core.task_runner import DoneMsg, LogMsg
 from settings import AppSettings
+from tests.output_mode_pins import pin_task_folder
 
 _PAGE_WIDTH_PT, _PAGE_HEIGHT_PT = 432.0, 576.0
 _RELATIVE_PDF = "docs/source.pdf"
@@ -151,7 +152,7 @@ def _tree_fingerprint(directory: Path) -> dict[str, tuple[int, int]]:
 
 
 def _pdf_settings(target_lang: str = "en") -> AppSettings:
-    settings = AppSettings(target_lang=target_lang)
+    settings = pin_task_folder(AppSettings(target_lang=target_lang))
     settings.pdf.target_lang = target_lang
     settings.pdf.page_retry_attempts = 0
     settings.image_model_role.source_role = SOURCE_INDEPENDENT

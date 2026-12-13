@@ -14,14 +14,15 @@ function outputSettingPatch(surface: Surface, name: string, value: unknown): Jso
   return isExtSurface(surface) ? extSettingsPatch(surface, name, value) : nestedPatch(`${outputSettingPathPrefix(surface)}.${name}`, value);
 }
 
-/** 输出位置：先选译文放在单独任务文件夹还是源文件夹，再选单独任务文件夹的首选根目录。
+/** 输出位置：先选译文放回源文件夹（默认）还是放进单独的任务文件夹，再选单独任务文件夹的首选根目录。
  * 首选位置写不进时后端自动改存到桌面，结果横幅和任务详情会提示（「备用输出文件夹」12-04 删除）。 */
 export function buildOutputLocation(surface: Surface, st: SurfaceState, active: boolean): HTMLElement {
   const container = el("div");
   const outputMode = createSegmented({
+    // 「直接放回源文件夹」是默认，排在最左（maple 2026-12-13）。
     options: [
-      { value: "task_folder", label: t("单独的翻译文件夹") },
       { value: "source_folder", label: t("直接放回源文件夹") },
+      { value: "task_folder", label: t("单独的翻译文件夹") },
     ],
     value: st.outputMode,
     disabled: active,
@@ -43,7 +44,7 @@ export function buildOutputLocation(surface: Surface, st: SurfaceState, active: 
     },
   });
   const outputField = createField(t("译文存放"), outputMode);
-  outputField.querySelector("label")?.append(createHintBadge(t("选择单独的翻译文件夹，或把译文放回源文件夹；源文件始终不会被覆盖。")));
+  outputField.querySelector("label")?.append(createHintBadge(t("默认把译文放回源文件夹，也可以放进单独的翻译文件夹；源文件始终不会被覆盖。")));
   container.append(outputField);
 
   const preferred = createSegmented({

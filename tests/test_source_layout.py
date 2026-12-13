@@ -23,6 +23,7 @@ from core.word_task_runner import WordTaskRunner
 from settings import AppSettings
 from tests import test_excel_resume as excel_helpers
 from tests import test_word_resume as word_helpers
+from tests.output_mode_pins import pin_task_folder
 
 
 class SourceLayoutTests(unittest.TestCase):
@@ -134,7 +135,7 @@ class SameNamedFilesEndToEndTests(unittest.TestCase):
                 WordFileItem(path=first, name=first.name, size_kb=1.0),
                 WordFileItem(path=second, name=second.name, size_kb=1.0),
             ],
-            AppSettings(source_lang="zh", target_lang="en"),
+            pin_task_folder(AppSettings(source_lang="zh", target_lang="en")),
             source_root=main,
         )
         with ExitStack() as stack:

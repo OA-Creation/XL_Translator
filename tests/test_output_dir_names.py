@@ -126,7 +126,15 @@ def test_english_interface_end_to_end_with_the_echo_engine(tmp_path: Path, monke
 
     app_data = tmp_path / "app-data"
     app_data.mkdir()
-    (app_data / "settings.json").write_text(json.dumps({"appearance": {"ui_language": "en"}}), encoding="utf-8")
+    # 看的是单独的翻译文件夹的英文名字：钉住「单独的翻译文件夹」（v43 起默认放回源文件夹）。
+    (app_data / "settings.json").write_text(
+        json.dumps({
+            "settings_version": 43,
+            "appearance": {"ui_language": "en"},
+            "excel_output": {"output_mode": "task_folder"},
+        }),
+        encoding="utf-8",
+    )
     source_dir = tmp_path / "Bids"
     source_dir.mkdir()
     workbook = Workbook()

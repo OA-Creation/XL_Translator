@@ -127,7 +127,7 @@ class AdapterRunnerTests(IsolatedAppDataTestCase):
     def _settings(self, **ext: Any) -> AppSettings:
         settings = AppSettings(target_lang="fr")
         # 「自动识别场景」默认开：这里关掉，免得每个测试多一次通读请求。
-        settings.extensions["echo"] = ExtensionSettings(smart_context=False, **ext)
+        settings.extensions["echo"] = ExtensionSettings(smart_context=False, **{"output_mode": "task_folder", **ext})
         return settings
 
     def _run(

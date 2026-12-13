@@ -43,6 +43,7 @@ from core.word_task_runner import WordTaskRunner
 from settings import AppSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.rate_pins import pinned_surface_rate
+from tests.output_mode_pins import pin_task_folder
 
 
 def _tm_translation_stub(texts, _pair):
@@ -77,7 +78,7 @@ def _passthrough_prepare(path: Path, **_kwargs):
 class WordResumeTests(IsolatedAppDataTestCase):
     @staticmethod
     def _settings(*, target_lang: str = "en") -> AppSettings:
-        return AppSettings(source_lang="zh", target_lang=target_lang)
+        return pin_task_folder(AppSettings(source_lang="zh", target_lang=target_lang))
 
     @staticmethod
     def _terminal_message(runner: WordTaskRunner, message_type):

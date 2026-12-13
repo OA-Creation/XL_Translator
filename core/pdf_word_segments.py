@@ -6,6 +6,7 @@ PdfImageTranslationRunner 继承 PdfWordSegmentsMixin；这里用到的 self 上
 """
 from __future__ import annotations
 
+from config import DEFAULT_OUTPUT_MODE
 import shutil
 from pathlib import Path
 from typing import Any
@@ -68,7 +69,7 @@ class PdfWordSegmentsMixin:
                     target_lang=self._settings.pdf.target_lang,
                     source_lang=getattr(self._settings, "source_lang", "auto"),
                     parameters=metadata_parameters(self._settings, "pdf"),
-                    output_mode=getattr(self._settings.pdf_output, "output_mode", "task_folder"),
+                    output_mode=getattr(self._settings.pdf_output, "output_mode", DEFAULT_OUTPUT_MODE),
                     fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
                 ),
             )

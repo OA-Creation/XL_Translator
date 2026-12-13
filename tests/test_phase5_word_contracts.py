@@ -39,6 +39,7 @@ from core.word_task_runner import WordTaskRunner
 from settings import AppSettings, WordBatchSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.rate_pins import pinned_surface_rate
+from tests.output_mode_pins import pin_task_folder
 
 
 class _DormantRunner:
@@ -337,7 +338,9 @@ class WordTaskResultContractTests(IsolatedAppDataTestCase):
     @staticmethod
     def _settings() -> AppSettings:
         # 这组契约数的是语种预检的模型调用；「自动识别场景」多出的那次文档说明请求另有测试。
-        return AppSettings(source_lang="zh", target_lang="en", word_domain_preset="无", word_smart_context=False)
+        return pin_task_folder(
+            AppSettings(source_lang="zh", target_lang="en", word_domain_preset="无", word_smart_context=False)
+        )
 
     @staticmethod
     def _terminal_message(runner: WordTaskRunner, message_type):

@@ -1939,9 +1939,9 @@
     "en": "Choose a location",
     "fr": "Choisir un emplacement"
   },
-  "选择单独的翻译文件夹，或把译文放回源文件夹；源文件始终不会被覆盖。": {
-    "en": "Use a separate translation folder or place translations beside the source files; source files are never overwritten.",
-    "fr": "Utilisez un dossier de traduction séparé ou placez les traductions avec les fichiers source ; les fichiers source ne sont jamais écrasés."
+  "默认把译文放回源文件夹，也可以放进单独的翻译文件夹；源文件始终不会被覆盖。": {
+    "en": "By default, translations go back into the source folder; you can also use a separate translation folder. Source files are never overwritten.",
+    "fr": "Par défaut, les traductions sont enregistrées dans le dossier source ; vous pouvez aussi utiliser un dossier de traduction séparé. Les fichiers source ne sont jamais écrasés."
   },
   "单独的翻译文件夹会建在源文件旁，或建在你指定的位置。直接放回源文件夹时，这项不参与选择。": {
     "en": "A separate translation folder is created beside the source files or at the location you choose. It does not apply when translations are placed beside the source files.",

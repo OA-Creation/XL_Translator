@@ -506,12 +506,13 @@ def self_heal_deterministic_qa(
                 prompt = build_qa_correction_prompt(system_prompt, candidate, remaining)
                 reply: str | None = None
                 tried_strong = False
-                # 最后一轮（或强模型直连）走 STRONG_LAST_RETRY
+                # 至少 2 轮时的最后一轮走 STRONG_LAST_RETRY；只有 1 轮时不换模型
+                # （翻译模型至少要带着意见改过一次，见 core.strong_retry 模块说明）
                 if (
                     use_strong
                     and strong_retry is not None
                     and engine is not None
-                    and (rounds == 1 or is_final_round(round_no, rounds))
+                    and is_final_round(round_no, rounds)
                 ):
                     strong_engine = strong_retry.engine_for(engine)
                     if strong_engine is not None:

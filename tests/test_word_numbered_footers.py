@@ -21,6 +21,7 @@ from engines.base_engine import TranslationEngine
 from settings import AppSettings
 from tests import test_word_resume as word_helpers
 from tests.app_data_isolation import IsolatedAppDataTestCase
+from tests.output_mode_pins import pin_task_folder
 
 FOOTER = [{"kind": "footer"}]
 
@@ -100,7 +101,7 @@ class NumberedFooterRunnerTests(IsolatedAppDataTestCase):
                 section.footer.paragraphs[0].text = f"Page {index + 1}"
                 doc.add_paragraph("Contenu des travaux")
             doc.save(path)
-            settings = AppSettings(source_lang="fr", target_lang="zh")
+            settings = pin_task_folder(AppSettings(source_lang="fr", target_lang="zh"))
             settings.word_output.output_translation_only = True
             runner = WordTaskRunner(
                 [WordFileItem(path=path, name=path.name, size_kb=1.0)],

@@ -20,6 +20,7 @@ from core.word_numbering import (
     translation_numbering_for,
     valid_template_translation,
 )
+from tests.output_mode_pins import pin_task_folder
 
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 TEXTS = ["Article %1", "%1.%2", "%1.%2.%3", "%1.%2.%3.%4", "%1.%2.%3.%4.%5", "%1.%2.%3.%4.%5.%6", "(%7)", "%8)", "%9."]
@@ -320,7 +321,7 @@ def test_word_task_keeps_numbering_end_to_end(tmp_path):
             table = {**_translations(rows), "Article %1": "第%1条"}
             return {text: table.get(text, text) for text in texts}
 
-    settings = AppSettings(source_lang="fr", target_lang="zh")
+    settings = pin_task_folder(AppSettings(source_lang="fr", target_lang="zh"))
     settings.rate.word.request_retry = 0
     runner = WordTaskRunner(
         [WordFileItem(path=path, name=path.name, size_kb=1.0)], settings, source_root=tmp_path, source_lang="fr"
