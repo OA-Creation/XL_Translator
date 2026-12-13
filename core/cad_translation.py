@@ -36,6 +36,7 @@ from core.output_dir_names import is_generated_output_dir_name
 
 from core.cad_cache import CadDxfCache
 from core.source_stats import SOURCE_STATS_MEMO
+from core.cad_aligned_text import settle_aligned_texts
 from core.cad_list_layout import fit_bilingual_lists
 from core.cad_loose_mtext import fit_loose_mtext
 from core.cad_columns import (
@@ -101,6 +102,7 @@ from core.cad_writeback import (
 )
 from core.document_profile import is_context_sensitive
 from core.internal_switches import (
+    CAD_ALIGNED_TEXT_FIT,
     CAD_CJK_SPACES,
     CAD_DIMENSION_TEXT,
     CAD_LAYER_CONTEXT,
@@ -3510,6 +3512,20 @@ class CadTranslationPipeline:
                         settings=FitSettings(options.fit_default_scale, options.fit_min_scale),
                         unresolved=layout_unresolved,
                     )
+                # 「对齐」「布满」的单行文字：CAD 把译文撑满原来两点之间，长了就压得极小极窄。
+                # 压得比默认比例还狠的改普通左对齐，下一步照常按旁边的文字和线缩。
+                if not bilingual and is_enabled(CAD_ALIGNED_TEXT_FIT):
+                    realigned = settle_aligned_texts(
+                        records,
+                        {ordinals[key]: text for key, text in fit_sources.items() if key in ordinals},
+                        _plain_text,
+                        FitSettings(options.fit_default_scale, options.fit_min_scale),
+                    )
+                    if realigned:
+                        self._emit(
+                            "write", 0, 1,
+                            f"{len(realigned)} 处「对齐」「布满」的文字译文长短变化大，已改成普通对齐，字高不变",
+                        )
                 stats.layout_fitted += fit_translated_texts(
                     records,
                     {ordinals[key]: text for key, text in fit_sources.items() if key in ordinals},

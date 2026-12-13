@@ -204,6 +204,12 @@ CAD_CYRILLIC_FONT = "cad_cyrillic_font"
 # 文字和线缩，到最小比例仍放不下进报告。只改大小，不改译文；默认关，等批测。
 CAD_LOOSE_MTEXT_FIT = "cad_loose_mtext_fit"
 
+# CAD 仅译文：「对齐」「布满」（72=3/5）的单行文字不再整条跳过防溢出（core.cad_aligned_text）。以前这类文字由
+# CAD 撑满原来两点之间，长译文「对齐」的缩成极小的字、「布满」的压成一条；现在按两点间距÷译文自然宽度算压缩比，
+# 比默认缩放比例还小的改普通左对齐、字高不变，交给常规防溢出缩，放不下进报告；「对齐」明显变短的改居中保原字高。
+# 只改摆放，不改译文；默认关，等批测。
+CAD_ALIGNED_TEXT_FIT = "cad_aligned_text_fit"
+
 # CAD 补漏翻（core.cad_translation.extract_cad_text_units，CAD_translator 调研 2026-12-12 第 4 节）。会改译文，
 # 先默认关，等批测（docs/VERIFICATION_BATCHES.md）。
 #: 不是当前布局的那些布局（图块里的 *Paper_Space0、*Paper_Space1……）上的文字也翻；以前只翻模型空间和当前布局。
@@ -268,6 +274,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_QUESTION_HEADING: True,
     CAD_CYRILLIC_FONT: True,
     CAD_LOOSE_MTEXT_FIT: False,
+    CAD_ALIGNED_TEXT_FIT: False,
     PDF_REFLOW_URL_GAPS: True,
     PDF_INPLACE_SPREAD_JOIN: True,
     PDF_INPLACE_COLUMN_EDGE: True,
