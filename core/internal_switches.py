@@ -229,6 +229,11 @@ CAD_CJK_SPACES = "cad_cjk_spaces"
 #: 按图层列出要翻的短标签，随每批翻译请求附上：图层名多半标着专业，同一个词在不同专业意思不同时模型按图层理解。
 #: 同一个词在不同图层仍只翻一次。
 CAD_LAYER_CONTEXT = "cad_layer_context"
+
+# CAD 仅译文：有明确边界的短标签（单行文字），译文要缩到默认比例以下才放得下的，写回前把可用宽度折成字符数，
+# 带原文、当前译文、上限请模型改短一次（core.fit_shorten，登记成 R6.9）。不超上限、数字代号不少、过了图纸的
+# 数字检查和关键信息核对才采用，报告里标「为放下而改短」并列需复核，不进记忆库。多一次模型请求；默认关，等批测。
+CAD_SHORTEN_TO_FIT = "cad_shorten_to_fit"
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
     ORDERED_COLUMNS: True,
@@ -284,6 +289,7 @@ _DEFAULTS: dict[str, bool] = {
     CAD_TEXT_MERGE: False,
     CAD_CJK_SPACES: False,
     CAD_LAYER_CONTEXT: False,
+    CAD_SHORTEN_TO_FIT: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}
