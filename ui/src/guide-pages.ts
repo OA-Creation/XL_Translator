@@ -317,6 +317,7 @@ function pdfDefaults(pane: HTMLElement, f: GuideFacts): void {
   sortToggle(f, "translateOutputFilename", t("文件名"), on, off, "filename-pdf");
   const output: Item[] = [{ text: t("合成一份 PDF，页序和原文一致"), art: "pdf-merge" }];
   if (toggleOn(f, "pdfCompressed")) output.push({ text: t("另生成一份体积更小的压缩 PDF"), where: advanced(toggleLabel(f, "pdfCompressed")), art: "pdf-compress" });
+  if (toggleOn(f, "pdfBilingual")) output.push({ text: t("另生成一份原文和译文并排的双语对照 PDF"), where: advanced(toggleLabel(f, "pdfBilingual")), art: "pdf-bilingual" });
   const review = Boolean(toggleOn(f, "pdfReview"));
   output.push({
     text: review ? t("每页由审核模型检查一遍（另有费用）") : t("逐页审核默认关闭：开启后每页多调用一次模型"),

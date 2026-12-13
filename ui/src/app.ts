@@ -21,6 +21,7 @@ import { initGuides } from "./guide";
 import { refreshModelPill } from "./model-pill";
 import { runBackgroundUpdateCheck, startPeriodicUpdateCheck } from "./update-controller";
 import { mountUpdateToast } from "./update-toast";
+import { checkPluginUpdates } from "./plugin-update-toast";
 import { ApiClient } from "./api-client";
 import { isExtSurface, loadSurfaceDescriptors, refreshTranslateSideItems } from "./surface-descriptors";
 import type { SurfaceDescriptor } from "./api-client";
@@ -294,6 +295,9 @@ function main(): void {
     void runBackgroundUpdateCheck();
     startPeriodicUpdateCheck();
   }, 8000);
+  // 一键安装的插件装着旧版（不是当前测过的那一版）时，顶部弹一张「可更新」卡片，点「更新」才更新
+  // （maple 2026-12-12：弹提示，不静默更新）。排在软件更新检查之后，两张卡片不同时冒出来。
+  window.setTimeout(() => void checkPluginUpdates(), 12000);
   installCmdk();
 }
 

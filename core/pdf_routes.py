@@ -473,11 +473,26 @@ def layout_inplace_first(pdf_settings) -> bool:
     return is_enabled(PDF_LAYOUT_INPLACE_FIRST) and is_cjk_target(str(getattr(pdf_settings, "target_lang", "") or ""))
 
 
-def fallback_route(*, oversized: bool, image_available: bool) -> str:
-    """保底：首选用不了时，能用整页图像翻译就用；没有图像模型，或是大幅面页（会画糊），保留原样。"""
+def fallback_route(*, oversized: bool, image_available: bool, scan_overlay: bool = False) -> str:
+    """保底：首选用不了时，能用整页图像翻译就用；没有图像模型，或是大幅面页（会画糊），保留原样。
+
+    scan_overlay：这一页是扫描页、可以识别后原位覆盖（scan_overlay_page）。这时用不了整页图像翻译就改走
+    原位替换：识别出各行字、盖住原文、写上译文。不论页面多大：原位替换写的是矢量字，不会画糊。"""
     if image_available and not oversized:
         return ROUTE_IMAGE
+    if scan_overlay:
+        return ROUTE_INPLACE
     return ROUTE_SKIP
+
+
+def scan_overlay_page(page: PageKind | None) -> bool:
+    """扫描页没有图像模型时可以识别后原位覆盖（开关 pdf_scan_overlay_fallback）：只看真正的扫描页。
+
+    文字层是乱码的页（字其实是画出来的字形，不是图片）不算，照旧保留原样；没判断过类型的页也不算。"""
+    from core.internal_switches import PDF_SCAN_OVERLAY_FALLBACK, is_enabled
+
+    return (page is not None and page.kind == KIND_SCAN and not page.garbled_text_layer
+            and is_enabled(PDF_SCAN_OVERLAY_FALLBACK))
 
 
 @dataclass(frozen=True)

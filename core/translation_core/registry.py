@@ -26,6 +26,7 @@ from core.internal_switches import (
     ALIGN_REVIEW_CONTEXT,
     ALIGN_SKIP_LITERALS,
     ALIGN_STORE_SENTENCES,
+    CAD_SHORTEN_TO_FIT,
     FULL_REVIEW,
     FULL_REVIEW_BY_FILE,
     SKIP_TARGET_LANGUAGE,
@@ -483,6 +484,12 @@ REGISTRY: tuple[Rule, ...] = (
         Position.FIX, D.repair_residuals, When(switch=ALIGN_RESIDUAL_REPAIR),
         origin="CAD 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps", "test_drawing_core_cad"),
         scope=DedupScope.DRAWING,
+    ),
+    Rule(
+        "R6.9", "shorten_to_fit", "要缩到默认比例以下才放得下的短标签，按可用宽度折成字数请模型改短一次；过了检查才采用、列需复核",
+        Position.FIX, D.shorten_to_fit, When(switch=CAD_SHORTEN_TO_FIT, modes=frozenset({"translation"})),
+        origin="tuyi 调研 2026-12-12（思路参考 dxft、CadTranslatePlugin，按思路重写）",
+        tests=("test_cad_shorten_to_fit", "test_fit_shorten"), scope=DedupScope.DRAWING,
     ),
     Rule(
         "Q7", "typography", "按目标语言把标点和空格归一，只动这次模型译的；SHX 字体加普通空格，不调模型",

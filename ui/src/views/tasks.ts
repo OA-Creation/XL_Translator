@@ -1009,6 +1009,9 @@ interface FileRow {
   /** 压缩版 PDF（只有 PDF 那一路会有），空串表示这次没生成。 */
   compressedOutput: string;
   compressedOutputPath: string;
+  /** 双语对照版 PDF（原文和译文并排），空串表示这次没生成。 */
+  bilingualOutput: string;
+  bilingualOutputPath: string;
   error: string;
   /** Word 修订的处理结果（core/word_revisions.py）：这份文件当时跳过了几处、还是连
    *  修订一起翻的。空串表示这份文件没有未接受的修订，这一列不显示。 */
@@ -1044,6 +1047,7 @@ function fileRows(task: TaskStatus): FileRow[] {
       const fileResult = { ...progress.result, ...terminal };
       const outputPath = realPath(firstText(fileResult, ["output_path", "result_path", "output", "translated_image_path"]));
       const compressedOutputPath = realPath(firstText(fileResult, ["compressed_output", "compressed_output_path", "compressed_pdf_path"]));
+      const bilingualOutputPath = realPath(firstText(fileResult, ["bilingual_output", "bilingual_pdf_path"]));
       const error = plainFailureText(firstText(fileResult, ["error", "error_message", "message", "detail"]));
       const revisions = revisionSummary(fileResult);
       const numberingNotice = numberingNoticeText(fileResult);
@@ -1059,6 +1063,8 @@ function fileRows(task: TaskStatus): FileRow[] {
         outputPath,
         compressedOutput: compressedOutputPath ? fileNameOf(compressedOutputPath) : "",
         compressedOutputPath,
+        bilingualOutput: bilingualOutputPath ? fileNameOf(bilingualOutputPath) : "",
+        bilingualOutputPath,
         error,
         revisions,
         numberingNotice,
@@ -1079,6 +1085,7 @@ function fileRows(task: TaskStatus): FileRow[] {
     const compressedOutputPath = realPath(
       firstText(entry, ["compressed_output", "compressed_output_path", "compressed_pdf_path"]),
     );
+    const bilingualOutputPath = realPath(firstText(entry, ["bilingual_output", "bilingual_pdf_path"]));
     return {
       name: firstText(entry, ["source_relative_path", "relative_path", "name"]),
       status: meta.label,
@@ -1089,6 +1096,8 @@ function fileRows(task: TaskStatus): FileRow[] {
       outputPath,
       compressedOutput: compressedOutputPath ? fileNameOf(compressedOutputPath) : "",
       compressedOutputPath,
+      bilingualOutput: bilingualOutputPath ? fileNameOf(bilingualOutputPath) : "",
+      bilingualOutputPath,
       error: plainFailureText(firstText(entry, ["error", "error_message", "message", "detail"])),
       revisions: revisionSummary(entry),
       numberingNotice: numberingNoticeText(entry),
@@ -2951,13 +2960,16 @@ function renderDetail(): void {
       if (file.outputPath) outputTd.title = file.outputPath;
       // 压缩版 PDF 也是一份真产物：运行日志里写了「已生成压缩版」，这张表以前只列高清版，
       // 用户在输出目录里看到两个 PDF，却只有一个能在界面上对上。
-      if (file.compressedOutput) {
+      const extras: Array<[string, string]> = [];
+      if (file.compressedOutput) extras.push([t("压缩版 {0}", file.compressedOutput), file.compressedOutputPath]);
+      if (file.bilingualOutput) extras.push([t("双语对照版 {0}", file.bilingualOutput), file.bilingualOutputPath]);
+      for (const [label, path] of extras) {
         const extra = document.createElement("div");
         extra.style.fontSize = "11.5px";
         extra.style.color = "var(--ink-3)";
         extra.style.marginTop = "2px";
-        extra.textContent = t("压缩版 {0}", file.compressedOutput);
-        if (file.compressedOutputPath) extra.title = file.compressedOutputPath;
+        extra.textContent = label;
+        if (path) extra.title = path;
         outputTd.append(extra);
       }
       tr.append(outputTd);

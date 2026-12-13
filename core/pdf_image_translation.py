@@ -126,6 +126,7 @@ from core.task_runner import (
 )
 from core.process_artifacts import ProcessArtifacts, find_process_dirs
 from settings import AppSettings, provider_key_overrides  # noqa: F401
+from core.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
 from core.pdf_shared_objects import merge_identical_objects
 
 # 数据模型与结果整理已拆到独立模块，这里原样再导出，保持旧的导入路径可用。
@@ -149,6 +150,7 @@ from core.pdf_routes import (
     kept_by_setting_reason,
     needs_ocr,  # noqa: F401
     page_route,
+    scan_overlay_page,
 )
 from core.pdf_models import (  # noqa: F401
     SCREENSHOT_INPLACE_NOTE,
@@ -882,6 +884,25 @@ def resolve_translated_pdf_variant_paths(
     app_managed: bool,
 ) -> tuple[Path, Path]:
     """Resolve matched high-quality and compressed PDF output paths."""
+    high, compressed, _bilingual = resolve_translated_pdf_output_paths(
+        target_dir,
+        source_pdf_name,
+        target_lang,
+        settings,
+        app_managed=app_managed,
+    )
+    return high, compressed
+
+
+def resolve_translated_pdf_output_paths(
+    target_dir: Path,
+    source_pdf_name: str,
+    target_lang: str,
+    settings: AppSettings,
+    *,
+    app_managed: bool,
+) -> tuple[Path, Path, Path]:
+    """高清、压缩、双语对照三份 PDF 的路径，三份共用一个修订号（``_R2``）。"""
     target_dir.mkdir(parents=True, exist_ok=True)
     # 高清/主产物使用无变体后缀的稳定名称；旧版本的 `_高清` 文件仍由
     # 续译检测兼容识别，但新生成结果不再额外增加“高清”后缀。
@@ -897,7 +918,14 @@ def resolve_translated_pdf_variant_paths(
         settings,
         variant_label="压缩",
     )
-    stems = (high_base.stem, compressed_base.stem)
+    bilingual_base = target_dir / translated_pdf_base_name(
+        source_pdf_name,
+        target_lang,
+        settings,
+        variant_label=BILINGUAL_VARIANT_LABEL,
+    )
+    bases = (high_base, compressed_base, bilingual_base)
+    stems = tuple(base.stem for base in bases)
     suffix = high_base.suffix
 
     if app_managed:
@@ -910,29 +938,22 @@ def resolve_translated_pdf_variant_paths(
             legacy_r1 = legacy_high.with_name(f"{legacy_high.stem}_R1{legacy_high.suffix}")
             if not legacy_r1.exists():
                 legacy_high.rename(legacy_r1)
-        for base_path in (high_base, compressed_base):
+        for base_path in bases:
             if base_path.exists():
                 r1_path = base_path.with_name(f"{base_path.stem}_R1{base_path.suffix}")
                 if not r1_path.exists():
                     base_path.rename(r1_path)
 
-    if not app_managed and not high_base.exists() and not compressed_base.exists():
+    if not any(base.exists() for base in bases):
         has_revisions = any(_has_revision_files(target_dir, stem, suffix) for stem in stems)
         if not has_revisions:
-            return high_base, compressed_base
-
-    if app_managed:
-        has_revisions = any(_has_revision_files(target_dir, stem, suffix) for stem in stems)
-        if not has_revisions and not high_base.exists() and not compressed_base.exists():
-            return high_base, compressed_base
+            return high_base, compressed_base, bilingual_base
 
     next_revision = max(_next_revision_number(target_dir, stem, suffix) for stem in stems)
-    return (
-        high_base.with_name(f"{high_base.stem}_R{next_revision}{high_base.suffix}"),
-        compressed_base.with_name(
-            f"{compressed_base.stem}_R{next_revision}{compressed_base.suffix}"
-        ),
+    high, compressed, bilingual = (
+        base.with_name(f"{base.stem}_R{next_revision}{base.suffix}") for base in bases
     )
+    return high, compressed, bilingual
 
 
 def translated_image_base_name(
@@ -2609,10 +2630,11 @@ class PdfImageTranslationRunner(
                 f"[PDF] 页面以 {PDF_RENDER_DPI_DEFAULT} DPI 渲染为 PNG，图片按模型返回格式输出"
             )
             if self._image_model_missing:
-                self._log(
-                    "WARN",
-                    f"没有可用的图像翻译模型（{self._image_model_missing}）：需要图像翻译的页将保留原样。",
-                )
+                from core.internal_switches import PDF_SCAN_OVERLAY_FALLBACK, is_enabled
+
+                kept = ("扫描页改为识别文字后原位覆盖，其余需要图像翻译的页将保留原样"
+                        if is_enabled(PDF_SCAN_OVERLAY_FALLBACK) else "需要图像翻译的页将保留原样")
+                self._log("WARN", f"没有可用的图像翻译模型（{self._image_model_missing}）：{kept}。")
             elif self._settings.pdf.page_generation_concurrency is None:
                 self._log("INFO", f"同时处理 {concurrency} 页（按所选模型自动设定）")
             else:
@@ -2624,6 +2646,8 @@ class PdfImageTranslationRunner(
                 )
             else:
                 self._log("INFO", "将只生成高清 PDF")
+            if getattr(self._settings.pdf, "generate_bilingual_pdf", False):
+                self._log("INFO", "另生成一份原文和译文并排的双语对照 PDF")
             if review_enabled:
                 self._log("INFO", "已开启逐页审核：每页译图先经审核模型检查，通过后再采用。")
                 self._emit_review_status()
@@ -3191,7 +3215,7 @@ class PdfImageTranslationRunner(
                 if translated_stem == original_stem:
                     self._log("WARN", f"[{item.path.name}] 输出文件名未获得可用译名，沿用原名。")
             output_source_name = self._translated_pdf_names[original_stem] + item.path.suffix
-        translated_pdf_path, compressed_pdf_path = resolve_translated_pdf_variant_paths(
+        translated_pdf_path, compressed_pdf_path, bilingual_pdf_path = resolve_translated_pdf_output_paths(
             output_dir / relative_pdf.parent,
             output_source_name,
             self._settings.pdf.target_lang,
@@ -3209,6 +3233,7 @@ class PdfImageTranslationRunner(
             compressed_pdf_path=compressed_pdf_path,
             app_managed=app_managed,
             final_output_dir=output_dir,
+            bilingual_pdf_path=bilingual_pdf_path,
         )
 
     def _prefill_resume_pages(
@@ -3963,6 +3988,7 @@ class PdfImageTranslationRunner(
                         f"[{record.name}] 压缩 PDF 生成失败，已保留高清版："
                         f"{record.compression_error}",
                     )
+            self._write_bilingual_pdf(record, prepared)
             if _record_is_fully_skipped_oversize(record):
                 # 产物只是源文件的原样副本，一个字都没翻。这种情况下报
                 # 「翻译完成」是在骗用户，必须直说。
@@ -4294,6 +4320,64 @@ class PdfImageTranslationRunner(
             for record in records
         )
 
+    def _write_bilingual_pdf(self, record: PdfFileRecord, prepared: _PreparedPdfFile) -> None:
+        """双语对照：高清版装配好之后，原文页和译文页并排拼成一页另存一份。
+
+        只读两份成品（输出目录里的源 PDF 副本、刚写好的高清版），和每页走哪种翻译方式无关。
+        失败只影响这一份，高清版照常交付。没开、或这次没做成时，上一轮留下的双语版清掉，
+        免得一份停在旧译文上的文件还挂在任务结果里。"""
+        target = prepared.bilingual_pdf_path
+        enabled = bool(getattr(self._settings.pdf, "generate_bilingual_pdf", False))
+        built = False
+        if enabled and target is not None:
+            try:
+                page_map = self._assembled_page_maps.get(str(record.source_path)) or {}
+                pairs = bilingual_page_pairs(
+                    record.pages,
+                    page_map.get("page_output_indices") or {},
+                    page_map.get("segment_output_ranges") or {},
+                )
+                source_pdf = Path(record.source_copy_path or record.source_path)
+                page_count = build_side_by_side_pdf(
+                    source_pdf, prepared.translated_pdf_path, pairs, target
+                )
+                metadata = build_translation_metadata(
+                    surface="pdf",
+                    source_path=record.source_path,
+                    target_lang=self._settings.pdf.target_lang,
+                    source_lang=getattr(self._settings, "source_lang", "auto"),
+                    parameters=metadata_parameters(self._settings, "pdf"),
+                    output_mode=getattr(self._settings.pdf_output, "output_mode", "task_folder"),
+                    fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
+                )
+                if not write_translation_metadata(target, metadata):
+                    logger.debug(f"PDF 双语输出不支持写入 XL_Translator 文件属性：{target}")
+                record.bilingual_pdf_path = str(target)
+                built = True
+                self._log(
+                    "OK",
+                    f"[{record.name}] 已生成双语对照 PDF（{page_count} 页）：{target.name}",
+                )
+            except Exception as exc:  # noqa: BLE001 - bilingual output is optional.
+                logger.debug(f"[PDF] 双语对照 PDF 生成失败原始错误：{exc!r}")
+                self._log(
+                    "WARN",
+                    f"[{record.name}] 双语对照 PDF 未能生成，译文 PDF 不受影响："
+                    + user_facing_reason(exc, fallback="拼接原文和译文页面时出错。"),
+                )
+        if built:
+            return
+        stale_paths = {target} if target is not None else set()
+        if record.bilingual_pdf_path:
+            stale_paths.add(Path(record.bilingual_pdf_path))
+        record.bilingual_pdf_path = ""
+        for path in stale_paths:
+            try:
+                if path.is_file():
+                    path.unlink()
+            except Exception as exc:  # noqa: BLE001 - 清理失败不该影响已交付的高清版。
+                logger.debug(f"[PDF] 清除被取代的双语对照 PDF 失败：{path}：{exc!r}")
+
     def _discard_superseded_compressed_pdf(
         self,
         record: PdfFileRecord,
@@ -4353,6 +4437,8 @@ class PdfImageTranslationRunner(
         for prepared in prepared_files:
             record = prepared.record
             paths = [prepared.translated_pdf_path, prepared.compressed_pdf_path]
+            if prepared.bilingual_pdf_path is not None:
+                paths.append(prepared.bilingual_pdf_path)
             if record.translated_image_path:
                 paths.append(Path(record.translated_image_path))
             for path in paths:
@@ -4371,6 +4457,7 @@ class PdfImageTranslationRunner(
                     )
             record.translated_pdf_path = ""
             record.compressed_pdf_path = ""
+            record.bilingual_pdf_path = ""
             record.translated_image_path = ""
             record.translated_image_format = ""
             record.high_quality_pdf_size_bytes = 0
@@ -4563,7 +4650,16 @@ class PdfImageTranslationRunner(
                 return ROUTE_INPLACE, reason
             if inplace_failed:
                 reason = f"{reason}；原位替换也没成功"
-        fallback = fallback_route(oversized=oversized_a3, image_available=not self._image_model_missing)
+        fallback = fallback_route(oversized=oversized_a3, image_available=not self._image_model_missing,
+                                  scan_overlay=scan_overlay_page(kind_info))
+        if fallback == ROUTE_INPLACE:
+            # 扫描页没有图像模型：识别后原位覆盖（开关 pdf_scan_overlay_fallback，core/pdf_inplace_pages.py）
+            overlay_missing = (self._route_unusable_reason(ROUTE_INPLACE, source_path, page_index + 1)
+                               or self._scan_overlay_missing_reason())
+            if not overlay_missing:
+                return ROUTE_INPLACE, reason
+            reason = f"{reason}；识别文字后原位覆盖也用不了（{overlay_missing}）"
+            fallback = ROUTE_SKIP
         if (fallback != ROUTE_IMAGE and route != ROUTE_IMAGE and self._image_model_missing
                 and fallback_route(oversized=oversized_a3, image_available=True) == ROUTE_IMAGE):
             # 本该改用整页图像翻译、图像模型却用不了：两个原因都写上，不然用户只看到
@@ -4585,6 +4681,15 @@ class PdfImageTranslationRunner(
             entry = self._word_pages.get((source_path, page_number))
             if entry is None or entry.get("status") != "done":
                 return (entry or {}).get("message") or "转成 Word 不可用"
+        return ""
+
+    def _scan_overlay_missing_reason(self) -> str:
+        """扫描页识别后原位覆盖还缺什么（原位替换本身能用之外）：文本翻译和文字识别组件。"""
+        hooks = self._inplace_hooks
+        if hooks is None or hooks.translate is None:
+            return "没有文本翻译模型"
+        if getattr(hooks, "ocr_reader", None) is None and not getattr(hooks, "tesseract", None):
+            return "未安装「文字识别组件」"
         return ""
 
     def _pdf_component_ready(self) -> bool:
@@ -4861,6 +4966,8 @@ class PdfImageTranslationRunner(
         vector_imported = False
         # 追踪装订后每一页在输出 PDF 中的 0 起页码索引（兼容 ROUTE_WORD 变页数段导致的偏移）。
         page_output_indices: dict[int, int] = {}
+        # 转 Word 段在输出里占的「起始页（0 起）、页数」：双语对照按段配对原文页和译文页。
+        segment_output_ranges: dict[int, tuple[int, int]] = {}
         output_page_count = 0
         try:
             with tempfile.TemporaryDirectory(prefix="xl-translator-pdf-") as tmp_dir:
@@ -4890,6 +4997,7 @@ class PdfImageTranslationRunner(
                                     )
                             finally:
                                 seg_doc.close()
+                            segment_output_ranges[int(page.word_segment)] = (output_page_count, seg_page_count)
                             output_page_count += seg_page_count
                             vector_imported = True
                         continue
@@ -4984,6 +5092,7 @@ class PdfImageTranslationRunner(
                 self._assembled_page_maps[str(record.source_path)] = {
                     "output_page_count": output_page_count,
                     "page_output_indices": page_output_indices,
+                    "segment_output_ranges": segment_output_ranges,
                 }
 
     def _resolve_pdf_concurrency(self, auto_concurrency: int | None = None) -> int:
@@ -5580,6 +5689,7 @@ _FILE_ARTIFACT_FIELDS = (
     "error",
     "translated_pdf_path",
     "compressed_pdf_path",
+    "bilingual_pdf_path",
     "translated_image_path",
     "translated_image_format",
     "compression_error",

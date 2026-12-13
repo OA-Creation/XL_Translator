@@ -224,12 +224,14 @@ def test_installed_record_cannot_point_outside_the_component_folder(hermetic):
 
 def test_manifest_pins_every_platform_we_ship():
     from core.babeldoc_component_manifest import ASSETS, BABELDOC_VERSION, WHEELS
+    from scripts import babeldoc_component_manifest as generator
 
-    assert BABELDOC_VERSION == "0.8.2"
+    # 版本号只写在生成脚本里一处（每周自动升级 PR 只改那里），清单要和它一致
+    assert BABELDOC_VERSION == generator.BABELDOC_VERSION
     assert set(WHEELS) == {"macos-arm64", "windows-x64", "linux-x64"}
     for key, files in WHEELS.items():
         names = [item.name.lower() for item in files]
-        assert sum(name.startswith("babeldoc-0.8.2-") for name in names) == 1, key
+        assert sum(name.startswith(f"babeldoc-{BABELDOC_VERSION}-") for name in names) == 1, key
         # NumPy、OpenCV、PyMuPDF 用「PDF 处理组件」里的那份，不再下载
         assert not [name for name in names if name.startswith(("numpy-", "opencv", "pymupdf-"))], key
         for item in files:

@@ -198,6 +198,23 @@ PDF_INPLACE_COLUMN_EDGE = "pdf_inplace_column_edge"
 # 「推荐字体」没有这类语言的字体，退回原样式；中文图纸原样式带中文大字体，AutoCAD 把这些字母按全角汉字宽度画，
 # 字距大、排版估宽又按半角算，叠在一起（反馈 #42）。「原字体」也一样换。只改字体，不改译文；批测第 6 批（2026-12-08）不变差后默认开。
 CAD_CYRILLIC_FONT = "cad_cyrillic_font"
+# PDF 按页自动选择：扫描页要整页图像翻译、却没有图像翻译模型时，不再整页保留原样，改走原位替换（core/pdf_vector）：
+# 本地文字识别（PP-OCR）找出每行字，有能看图的文本模型时逐框再读一遍，译文走统一核心；每行按底色盖住原文、写上
+# 译文；底色不干净（压在照片、印章、手写上）的行不盖，保留原文列入「需复核」。会改译文（以前这类页没有译文），
+# 先默认关，等批测（docs/VERIFICATION_BATCHES.md）。有图像模型时扫描页照旧整页图像翻译。
+PDF_SCAN_OVERLAY_FALLBACK = "pdf_scan_overlay_fallback"
+
+# CAD 仅译文：四周没有格线的多行文字（说明、图名、引出注释）译文变长时也防溢出（core.cad_loose_mtext）。
+# 以前只管格子里的多行文字，格子外的不缩也不报告：没设宽度的一行伸过旁边的文字、线，设了宽度的多折几行压到下面。
+# 现在按单行文字那套边界缩字宽/字高（顶、中对齐的一行缩后插入点下移，基线不动），设了宽度的按下方（上方）最近的
+# 文字和线缩，到最小比例仍放不下进报告。只改大小，不改译文；默认关，等批测。
+CAD_LOOSE_MTEXT_FIT = "cad_loose_mtext_fit"
+
+# CAD 仅译文：「对齐」「布满」（72=3/5）的单行文字不再整条跳过防溢出（core.cad_aligned_text）。以前这类文字由
+# CAD 撑满原来两点之间，长译文「对齐」的缩成极小的字、「布满」的压成一条；现在按两点间距÷译文自然宽度算压缩比，
+# 比默认缩放比例还小的改普通左对齐、字高不变，交给常规防溢出缩，放不下进报告；「对齐」明显变短的改居中保原字高。
+# 只改摆放，不改译文；默认关，等批测。
+CAD_ALIGNED_TEXT_FIT = "cad_aligned_text_fit"
 
 # CAD 补漏翻（core.cad_translation.extract_cad_text_units，CAD_translator 调研 2026-12-12 第 4 节）。会改译文，
 # 先默认关，等批测（docs/VERIFICATION_BATCHES.md）。
@@ -218,6 +235,11 @@ CAD_CJK_SPACES = "cad_cjk_spaces"
 #: 按图层列出要翻的短标签，随每批翻译请求附上：图层名多半标着专业，同一个词在不同专业意思不同时模型按图层理解。
 #: 同一个词在不同图层仍只翻一次。
 CAD_LAYER_CONTEXT = "cad_layer_context"
+
+# CAD 仅译文：有明确边界的短标签（单行文字），译文要缩到默认比例以下才放得下的，写回前把可用宽度折成字符数，
+# 带原文、当前译文、上限请模型改短一次（core.fit_shorten，登记成 R6.9）。不超上限、数字代号不少、过了图纸的
+# 数字检查和关键信息核对才采用，报告里标「为放下而改短」并列需复核，不进记忆库。多一次模型请求；默认关，等批测。
+CAD_SHORTEN_TO_FIT = "cad_shorten_to_fit"
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
     ORDERED_COLUMNS: True,
@@ -262,15 +284,19 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_RANGE_WORDS: True,
     PDF_INPLACE_QUESTION_HEADING: True,
     CAD_CYRILLIC_FONT: True,
+    CAD_LOOSE_MTEXT_FIT: False,
+    CAD_ALIGNED_TEXT_FIT: False,
     PDF_REFLOW_URL_GAPS: True,
     PDF_INPLACE_SPREAD_JOIN: True,
     PDF_INPLACE_COLUMN_EDGE: True,
+    PDF_SCAN_OVERLAY_FALLBACK: False,
     CAD_OTHER_LAYOUTS: False,
     CAD_DIMENSION_TEXT: False,
     CAD_MLEADER_TEXT: False,
     CAD_TEXT_MERGE: False,
     CAD_CJK_SPACES: False,
     CAD_LAYER_CONTEXT: False,
+    CAD_SHORTEN_TO_FIT: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}

@@ -370,7 +370,7 @@ export function mountShell(root: HTMLElement): ShellHandle {
   stage.append(toastHost);
   // 顺序在这里定死：更新卡片在上，临时提示在下。留到各自第一次用时再建的话，
   // 谁先说话谁在上，同一个界面两次打开可能是两个样子。
-  for (const name of ["update", "toast"]) toastHost.append(toastStackSlot(name));
+  for (const name of ["update", "plugin-update", "toast"]) toastHost.append(toastStackSlot(name));
 
   const content = document.createElement("div");
   content.className = "content";

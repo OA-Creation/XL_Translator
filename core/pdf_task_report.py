@@ -419,6 +419,11 @@ def route_needs_review(page: PdfPageRecord) -> bool:
     return page_route_used(page) == ROUTE_USED_LABELS[3]
 
 
+def busy_background_count(page: Any) -> int:
+    """扫描页识别后原位覆盖时没盖住的行数（开关 pdf_scan_overlay_fallback）：原文还在，要人看一眼。"""
+    return sum(1 for item in page.inplace_review_items if item.get("kind") == "busy_background")
+
+
 def record_review_reasons(record: PdfFileRecord) -> list[str]:
     """这份文件为什么要复核，一条一句；空列表就是不用复核。文件、任务的「需复核」状态就看它有没有。"""
     reasons: list[str] = []
@@ -450,6 +455,9 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
             reasons.append(f"第 {page.page_number} 页 {page.inplace_untranslated} 处未获得译文，保留了原文")
         if page.inplace_overflow:
             reasons.append(f"第 {page.page_number} 页 {page.inplace_overflow} 处空间不足，仍写入了译文")
+        busy = busy_background_count(page)
+        if busy:
+            reasons.append(f"第 {page.page_number} 页 {busy} 处压在图片、印章、手写或色块边上，保留了原文")
     for page in record.pages:
         if page.kept_reason:
             reasons.append(f"第 {page.page_number} 页：{page.kept_reason}")
@@ -724,6 +732,7 @@ def _summary_to_report(summary: PdfTaskSummary, material_root: str | Path | None
                 f"- 源{'图片' if file_record.source_type == SOURCE_TYPE_IMAGE else 'PDF'}：{file_record.source_path}",
                 f"- 高清 PDF：{_pdf_artifact_label(file_record.translated_pdf_path, file_record)}",
                 f"- 压缩 PDF：{_pdf_artifact_label(file_record.compressed_pdf_path, file_record)}",
+                f"- 双语对照 PDF：{_pdf_artifact_label(file_record.bilingual_pdf_path, file_record)}",
                 f"- 译图：{_pdf_artifact_label(file_record.translated_image_path, file_record)}",
                 f"- 模型输出格式：{file_record.translated_image_format or '未生成'}",
                 f"- 源文件体积：{_format_file_size(file_record.source_pdf_size_bytes)}",
@@ -886,6 +895,7 @@ def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
         "word_output": record.translated_docx_path,
         "document_kind": record.document_kind,
         "compressed_output": record.compressed_pdf_path,
+        "bilingual_output": record.bilingual_pdf_path,
         "translated_image_path": record.translated_image_path,
         "translated_image_format": record.translated_image_format,
         "page_count": record.page_count,
@@ -996,6 +1006,9 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                 rows.append((page.inplace_message or "原位替换没成功，输出里是原页", "原位替换没成功"))
             if page.inplace_overflow:
                 rows.append((f"{page.inplace_overflow} 处空间不足，仍写入了译文，需复核", "原位替换"))
+            if busy_background_count(page):
+                rows.append((f"{busy_background_count(page)} 处压在图片、印章、手写或色块边上，保留了原文，需复核",
+                             "原位替换"))
             for problem, status in rows:
                 issues.append(
                     {

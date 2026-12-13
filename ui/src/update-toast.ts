@@ -202,6 +202,9 @@ function spacer(): HTMLSpanElement {
   return el;
 }
 
+/** 同一种顶部提示卡片的零件，给插件更新提示（plugin-update-toast.ts）共用，不另画一套。 */
+export const updateCardParts = { card, head, footer, actionButton, linkButton, spacer };
+
 // ---------------------------------------------------------------------------
 // 各个态
 // ---------------------------------------------------------------------------
