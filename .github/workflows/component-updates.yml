@@ -1,0 +1,175 @@
+name: Component updates
+
+# 每周查一次一键安装的插件（段落重排组件 BabelDOC、PDF 处理组件、文字识别组件）在上游有没有新版本
+# （scripts/component_upstream_check.py）。用户端只装我们测过、锁了大小和 SHA-256 的版本，这里只负责发现新版：
+# - BabelDOC 出新版：改版本号、重新生成清单（scripts/babeldoc_component_manifest.py），推到
+#   teammate/auto-babeldoc-<版本> 并开升级 PR，再在那个分支上手动触发一次全套检查（pr-checks.yml）。
+#   GITHUB_TOKEN 开的 PR 不会自动触发别的工作流，所以要这一步。仓库不允许 Actions 开 PR 时改开 issue。
+#   新版换了版面模型或词表文件时，生成脚本会报错退出，改开 issue 让人处理。
+# - 其他组件有新版：开 / 更新 issue「插件上游有新版本（每周检查）」，列出要升的包；那几份清单是手工挑的。
+# 故意不跟的包（例如 ONNX Runtime 停在还支持 macOS 12 的版本）写在脚本的 HOLD 里，报告里注明原因。
+# 升级 PR 和普通 PR 一样要全绿、按 AGENTS.md 单独验（依赖改动不进批测），合并后用户在插件页和启动时看到「可更新」。
+
+on:
+  schedule:
+    # 每周二 04:17 UTC（错开周一的依赖漏洞检查）。
+    - cron: "17 4 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: component-updates
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Look for newer upstream versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      babeldoc: ${{ steps.read.outputs.babeldoc }}
+      others: ${{ steps.read.outputs.others }}
+    steps:
+      - uses: actions/checkout@v6.0.3
+      - uses: actions/setup-python@v6.2.0
+        with:
+          python-version: "3.11"
+      # 只读各组件安装模块里的清单常量，它们 import 了 loguru 和 httpx；版本用安装包锁定的那一版。
+      - name: Install what the check imports
+        run: python -m pip install packaging loguru httpx -c constraints-release-py311.txt
+      - name: Compare pinned versions with upstream
+        run: |
+          python scripts/component_upstream_check.py --json "$RUNNER_TEMP/upstream.json" | tee "$RUNNER_TEMP/upstream.md"
+          cat "$RUNNER_TEMP/upstream.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Read the result
+        id: read
+        shell: python
+        run: |
+          import json, os
+          rows = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "upstream.json"), encoding="utf-8"))
+          babeldoc = next((r["latest"] for r in rows if r["package"] == "babeldoc" and r["status"] == "newer"), "")
+          others = any(r["status"] == "newer" and r["package"] != "babeldoc" for r in rows)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"babeldoc={babeldoc}\nothers={'true' if others else 'false'}\n")
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: upstream-report
+          path: ${{ runner.temp }}/upstream.md
+
+  babeldoc:
+    name: Open a BabelDOC upgrade PR
+    needs: check
+    if: needs.check.outputs.babeldoc != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.babeldoc }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v6.0.3
+      - uses: actions/setup-python@v6.2.0
+        with:
+          python-version: "3.11"
+      - name: Install the manifest generator's tools
+        run: python -m pip install packaging uv==0.8.0
+      - name: Skip when the upgrade branch is already there
+        id: branch
+        run: |
+          branch="teammate/auto-babeldoc-${VERSION}"
+          echo "name=$branch" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "$branch already exists; its PR is open or was handled." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Bump BabelDOC and regenerate its manifest
+        id: bump
+        if: steps.branch.outputs.exists != 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python scripts/babeldoc_component_manifest.py --babeldoc-version "$VERSION" 2>&1 | tee "$RUNNER_TEMP/bump.log"
+          sed -i -E "s/^\| BabelDOC [0-9.]+ \|/| BabelDOC ${VERSION} |/" THIRD_PARTY_NOTICES.md
+      - name: Push the branch and open the PR
+        id: pr
+        if: steps.branch.outputs.exists != 'true' && steps.bump.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          branch="${{ steps.branch.outputs.name }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -A
+          git commit -m "段落重排组件：BabelDOC 升到 ${VERSION}（每周检查自动开）"
+          git push origin "$branch"
+          body=$(cat <<EOF
+          Before: 段落重排组件固定在上一版 BabelDOC。
+
+          After: 固定 BabelDOC ${VERSION}，三个平台的 wheel 清单按 scripts/babeldoc_component_manifest.py 重新生成；已装旧版的用户会在插件页和打开软件时看到「可更新」。
+
+          每周检查自动开的（${RUN_URL}）。合并前：
+          - 看 BabelDOC ${VERSION} 的更新说明，确认我们用到的参数和接口（core/babeldoc_component.py）没变；
+          - 全套检查是在这个分支上手动触发的 pr-checks.yml，要全绿；
+          - 依赖改动单独验（AGENTS.md），在 Windows 和 Mac 上真装一次组件、排一份 PDF；
+          - 加 needs-mac-check。
+          EOF
+          )
+          url=$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="段落重排组件：BabelDOC 升到 ${VERSION}" \
+            -f head="$branch" -f base=main -f body="$body" --jq .html_url)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/pr-checks.yml/dispatches" -f ref="$branch"
+      - name: Open an issue when no PR could be opened
+        if: steps.branch.outputs.exists != 'true' && (steps.bump.outcome != 'success' || steps.pr.outcome != 'success')
+        run: |
+          set -euo pipefail
+          title="BabelDOC ${VERSION} 出来了，自动升级没成（每周检查）"
+          if [ "${{ steps.bump.outcome }}" != "success" ]; then
+            reason="重新生成清单失败（常见原因：新版换了版面模型或词表文件，要在装过新版的机器上重新取 ASSET_SHA256）"
+          else
+            reason="开 PR 失败（仓库可能不允许 GitHub Actions 开 PR），分支 ${{ steps.branch.outputs.name }} 可能已推上去，手动开 PR 即可"
+          fi
+          body="每周检查发现 BabelDOC ${VERSION}：${RUN_URL}。${reason}。"
+          number=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
+            --jq "map(select(.pull_request == null and .title == \"${title}\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${number}/comments" -f body="$body" >/dev/null
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$title" -f body="$body" --jq .html_url
+          fi
+
+  others:
+    name: Open an issue for the other components
+    needs: check
+    if: needs.check.outputs.others == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8.0.0
+        with:
+          name: upstream-report
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="插件上游有新版本（每周检查）"
+          body="$(printf '每周检查（%s）发现下面标「有新版」的包。PDF 处理组件和文字识别组件的清单是手工挑的：在 core/pdf_component_install.py、core/ppocr_component_install.py、core/ocr_component_install.py 里换成新版的文件、大小和 SHA-256，跑全套测试，依赖改动单独验。不打算跟的写进 scripts/component_upstream_check.py 的 HOLD。\n\n' "$RUN_URL"; cat upstream.md)"
+          number=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
+            --jq "map(select(.pull_request == null and .title == \"${title}\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${number}/comments" -f body="$body" >/dev/null
+            echo "Commented on #${number}"
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$title" -f body="$body" --jq .html_url
+          fi
