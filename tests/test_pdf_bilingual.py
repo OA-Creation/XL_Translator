@@ -100,6 +100,34 @@ class SideBySideTests(unittest.TestCase):
                 self.assertAlmostEqual(width, 530 + 18 + 595 * 360 / 842, places=0)
             self.assertEqual([p.name for p in root.iterdir() if p.name.startswith(".")], [])
 
+    def test_many_pages_keep_their_order_whatever_the_block_size(self):
+        # 拼页按块进行（maple 2026-12-14）：块大小不影响页序、每页左右内容和页数。
+        import core.pdf_bilingual as bilingual
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.pdf"
+            translated = root / "translated.pdf"
+            for path, word in ((source, "SRC"), (translated, "DST")):
+                doc = fitz.open()
+                for number in range(5):
+                    doc.new_page(width=300, height=400).insert_text((40, 80), f"{word}{number}")
+                doc.save(path)
+            pairs = [(0, 4), (1, None), (None, 2), (3, 0), (4, 1)]
+            texts = []
+            for block in (1, 2, 10):
+                out = root / f"bilingual_{block}.pdf"
+                with patch.object(bilingual, "PAGES_PER_BLOCK", block):
+                    self.assertEqual(build_side_by_side_pdf(source, translated, pairs, out), 5)
+                texts.append([_page_text_halves(out, index)[:2] for index in range(5)])
+            self.assertEqual(texts[0], texts[1])
+            self.assertEqual(texts[0], texts[2])
+            expected = [("SRC0", "DST4"), ("SRC1", ""), ("", "DST2"), ("SRC3", "DST0"), ("SRC4", "DST1")]
+            for (left, right), (want_left, want_right) in zip(texts[0], expected):
+                self.assertEqual(left.strip(), want_left)
+                self.assertEqual(right.strip(), want_right)
+            self.assertEqual([p.name for p in root.iterdir() if p.name.startswith(".")], [])
+
     def test_failure_keeps_the_previous_bilingual_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
