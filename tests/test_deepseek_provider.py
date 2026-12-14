@@ -178,7 +178,7 @@ class DeepSeekReviewTests(unittest.TestCase):
         with patch("core.model_roles.get_key", return_value="sk-test"):
             result = check_pdf_review_connectivity(self._settings("deepseek-v4-pro"), max_attempts=1)
         self.assertFalse(result.ok)
-        self.assertEqual(result.message, f"图像翻译审核模型连接测试失败：{REVIEW_MODEL_ADVICE}")
+        self.assertEqual(result.message, f"统一与复核模型连接测试失败：{REVIEW_MODEL_ADVICE}")
         self.assertEqual(result.status, "no_image_input")
 
     def test_a_wrong_model_name_is_not_called_a_model_that_cannot_read_images(self) -> None:
@@ -186,7 +186,7 @@ class DeepSeekReviewTests(unittest.TestCase):
         with patch("core.model_roles.get_key", return_value="sk-test"):
             result = check_pdf_review_connectivity(settings, max_attempts=1)
         self.assertFalse(result.ok)
-        self.assertEqual(result.message, f"图像翻译审核模型连接测试失败：{MODEL_NOT_FOUND_MESSAGE}")
+        self.assertEqual(result.message, f"统一与复核模型连接测试失败：{MODEL_NOT_FOUND_MESSAGE}")
         self.assertEqual(result.status, "failed")
         # 没有「能不能识别图片」的结论可记。
         self.assertEqual(settings.image_input_checks, {})

@@ -64,16 +64,17 @@ class Phase3ModelContractTests(unittest.TestCase):
         # follow mechanism entirely, in both directions: a picture generator
         # cannot review or translate, and no other role can run on its endpoint.
         # Chains stay banned, which is what the settings-aware form narrows down.
-        for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_PDF_REVIEW):
+        # v44 起逐页审核没有自己的连接（用统一与复核的），也就不能被跟随。
+        for role in (ROLE_TRANSLATION, ROLE_CLEANER):
             with self.subTest(role=role):
                 sources = allowed_source_roles(role)
                 assert sources[0] == SOURCE_INDEPENDENT
                 assert role not in sources
                 assert ROLE_IMAGE not in sources
+                assert ROLE_PDF_REVIEW not in sources
                 assert set(sources[1:]) == {
                     ROLE_TRANSLATION,
                     ROLE_CLEANER,
-                    ROLE_PDF_REVIEW,
                 } - {role}
         assert allowed_source_roles(ROLE_IMAGE) == [SOURCE_INDEPENDENT]
 
@@ -81,21 +82,21 @@ class Phase3ModelContractTests(unittest.TestCase):
         settings = AppSettings()
         # Out of the box the secondary roles follow translation, so it is the
         # only role anyone may follow: following a follower is a chain.
-        assert allowed_source_roles(ROLE_PDF_REVIEW, settings) == [
+        assert allowed_source_roles(ROLE_CLEANER, settings) == [
             SOURCE_INDEPENDENT,
             ROLE_TRANSLATION,
         ]
         assert allowed_source_roles(ROLE_TRANSLATION, settings) == [SOURCE_INDEPENDENT]
 
         # Freeing one role makes it selectable, including by translation.
-        settings.pdf_review_model_role.source_role = SOURCE_INDEPENDENT
+        settings.cleaner_model_role.source_role = SOURCE_INDEPENDENT
         assert allowed_source_roles(ROLE_TRANSLATION, settings) == [
             SOURCE_INDEPENDENT,
-            ROLE_PDF_REVIEW,
+            ROLE_CLEANER,
         ]
         # 图像角色两个方向都不参与：它自己只有独立配置可选，别人也选不到它。
         assert allowed_source_roles(ROLE_IMAGE, settings) == [SOURCE_INDEPENDENT]
-        assert ROLE_IMAGE not in allowed_source_roles(ROLE_PDF_REVIEW, settings)
+        assert ROLE_IMAGE not in allowed_source_roles(ROLE_CLEANER, settings)
 
     def test_a_stored_self_follow_reads_as_independent(self) -> None:
         settings = AppSettings()

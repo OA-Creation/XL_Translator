@@ -66,11 +66,13 @@ def _wrapped(inner: BaseException, message: str = "审核模型请求失败") ->
 
 def _review_settings(model: str = "vision-model", base_url: str = "https://api.example/v1") -> AppSettings:
     settings = AppSettings()
-    role = settings.pdf_review_model_role
+    # v44 起逐页审核用统一与复核的连接（pdf_review_model_role 是它的镜像）：配在统一与复核上。
+    role = settings.cleaner_model_role
     role.source_role = SOURCE_INDEPENDENT
     role.cloud_provider = "custom_openai"
     role.cloud_model = model
     role.cloud_base_url = base_url
+    settings.sync_review_with_cleaner()
     return settings
 
 

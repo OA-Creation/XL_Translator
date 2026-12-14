@@ -9,7 +9,7 @@ prompt-277/实验结论.md）得出：
 - 图像模型几乎照抄清单（故意塞 30 处错，照抄 25–26 处），所以清单里的原文必须读准：
   - 有文字层的字：直接取文字层；
   - 扫描页、画成线条的字：本地文字识别（PP-OCR）只找出每行字在哪，再请能看图的模型逐框读
-    （先文本翻译模型，它不收图就用图像翻译审核模型）。重度模糊页上逐框读错字 1–3%，本地识别
+    （先文本翻译模型，它不收图就用统一与复核模型）。重度模糊页上逐框读错字 1–3%，本地识别
     3–7%，让模型看整页自己读 12–26% 还会编，所以不整页读；
   - 都不能看图时用本地识别读到的字，只用识别把握大的（core.pdf_vector.classify 判断）。
 - 读出的字走和原位替换同一套正式翻译（统一核心：记忆库、术语、我的规则、检查和复查）。
@@ -463,7 +463,7 @@ class PdfPageTextListMixin:
 
     def _read_scanned_rows(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
                            work_dir: Path) -> str:
-        """识别出来的行请看图模型逐框再读：先文本翻译模型，不收图就换图像翻译审核模型。返回读字的模型；
+        """识别出来的行请看图模型逐框再读：先文本翻译模型，不收图就换统一与复核模型。返回读字的模型；
         都用不了时为空，留本地识别读到的字。"""
         if not any(r.get("origin") == "ocr" for r in rows):
             return ""
@@ -501,7 +501,7 @@ class PdfPageTextListMixin:
         return isinstance(exc, PdfReviewModelUnavailableError) or looks_like_no_image_input(exc)
 
     def _page_text_readers(self: PdfImageTranslationRunner) -> list[tuple[str, Any]]:
-        """能看图读字的模型，按先后：文本翻译模型（一般便宜、量大）→ 图像翻译审核模型。
+        """能看图读字的模型，按先后：文本翻译模型（一般便宜、量大）→ 统一与复核模型。
 
         不支持看图的服务商、设置里测出「不能识别图片」的、这次任务里报过不收图的都跳过。"""
         with self._page_text_lock:
@@ -531,7 +531,7 @@ def _reader_configs(settings: Any) -> list[tuple[str, Any]]:
 
     configs: list[tuple[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
-    for role, label in ((ROLE_TRANSLATION, "文本翻译模型"), (ROLE_PDF_REVIEW, "图像翻译审核模型")):
+    for role, label in ((ROLE_TRANSLATION, "文本翻译模型"), (ROLE_PDF_REVIEW, "统一与复核模型")):
         try:
             config = resolve_effective_model_config(settings, role)
         except Exception as exc:  # noqa: BLE001 - this role is simply not available for reading

@@ -82,6 +82,7 @@
 | 未采用设定译法 | Set translation not used | Traduction définie non utilisée |
 | 高级模式 | Advanced mode | Mode avancé |
 | 清洗记忆库 | Clean up memory | Nettoyer la mémoire |
+| 统一与复核（模型用途，旧称记忆库清洗；含逐页审核） | Consistency & review | Cohérence et vérification |
 | 补译 | Fill in missing translations | Compléter les traductions |
 | 双语 | Bilingual | Bilingue |
 | 原文 / 译文 | Source text / Translation | Texte source / Traduction |

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import replace as dataclass_replace
 from typing import Any
 
 from loguru import logger
@@ -36,6 +37,7 @@ from core.model_throughput import (
 from settings import (
     KEY_ORIGIN_IMPORTED,
     AppSettings,
+    ModelRoleSettings,
     delete_connection_key,
     get_connection_scoped_key,
     get_key,
@@ -46,6 +48,10 @@ from settings import (
 
 MODEL_CONFIG_EXPORT_TYPE = "translator_model_config"
 MODEL_CONFIG_EXPORT_VERSION = 3
+# 版本号不能动：旧版软件拒收高于 3 的文件。v44 起逐页审核由统一与复核来做，导出文件
+# 用这个顶层标记说明「pdf_review 那一节只是给旧版软件看的副本」，新版导入时不读它；
+# 没有这个标记的旧文件，审核那一节按升级同样的规则并进统一与复核。
+MODEL_CONFIG_REVIEW_MERGED_FLAG = "review_uses_cleaner"
 MODEL_CONFIG_SETTING_KEYS = (
     "engine",
     "cleaner_model_role",
@@ -113,6 +119,8 @@ class ImportedModelConfig:
     scoped_api_keys: list[dict[str, str]]
     throughput_profiles: dict[str, dict[str, Any]]
     profile_throughputs: dict[str, dict[str, Any]]
+    # 文件是新版导出的（逐页审核用统一与复核）。旧文件为 False，审核那一节要并过去。
+    review_merged: bool = False
 
 
 def build_model_config_export_payload(
@@ -139,6 +147,7 @@ def build_model_config_export_payload(
         "version": MODEL_CONFIG_EXPORT_VERSION,
         "app": APP_NAME,
         "app_version": APP_VERSION,
+        MODEL_CONFIG_REVIEW_MERGED_FLAG: True,
         "model_profiles": _model_profiles_for_export(
             settings,
             get_api_key=get_api_key,
@@ -167,7 +176,10 @@ def parse_model_config_import(raw: object) -> ImportedModelConfig:
         # 用户手里所有导出文件作废，而这些文件常常是他唯一的一份配置备份。
         raise ValueError("此文件由更高版本的应用导出，当前版本无法读取。请先将应用升级到最新版本后再导入。")
     if isinstance(raw.get("model_profiles"), dict):
-        return _parse_model_profiles(raw)
+        parsed = _parse_model_profiles(raw)
+        if raw.get(MODEL_CONFIG_REVIEW_MERGED_FLAG) is True:
+            return dataclass_replace(parsed, review_merged=True)
+        return parsed
     raise ValueError("model_profiles must be a JSON object.")
 
 
@@ -194,8 +206,19 @@ def apply_model_config_import(
     """
     payload = settings.model_dump(mode="json")
     dropped_connection_ids: list[str] = []
+    review_key = MODEL_PROFILE_SETTING_KEY_BY_ROLE[ROLE_PDF_REVIEW]
+    legacy_review = not imported.review_merged and review_key in imported.model_config
+    if legacy_review:
+        # 旧文件里审核是单独配置的。从旧版的默认审核（跟随文本翻译、模型留空）起步套上
+        # 文件里那一节，下面再按升级同样的规则并进统一与复核。
+        payload[review_key] = ModelRoleSettings(
+            source_role="translation", cloud_model=""
+        ).model_dump(mode="json")
     for key in MODEL_CONFIG_SETTING_KEYS:
         if key not in imported.model_config:
+            continue
+        if key == review_key and not legacy_review:
+            # 新版文件里那一节只是给旧版软件看的副本，审核跟着统一与复核走。
             continue
         current = dict(payload.get(key) or {})
         imported_fields = imported.model_config[key]
@@ -228,7 +251,18 @@ def apply_model_config_import(
         profiles.update(imported.throughput_profiles)
         payload["model_throughput_profiles"] = profiles
 
-    updated = AppSettings.model_validate(payload)
+    if legacy_review:
+        from core.model_roles_merge import merge_legacy_review_payload
+
+        updated, merge_report = merge_legacy_review_payload(payload, carry_keys=False)
+        if merge_report.moved_models or merge_report.converted_followers:
+            logger.info(
+                "导入旧配置：图像翻译审核已并入统一与复核，挪进连接列表 {} 条，跟随审核的连接改独立 {} 条",
+                len(merge_report.moved_models),
+                len(merge_report.converted_followers),
+            )
+    else:
+        updated = AppSettings.model_validate(payload)
     # Verify the complete follow graph before writing any imported secret, then
     # reset all role test states because no imported result is trustworthy.
     # A follower whose source cannot serve it (review following a text-only
@@ -236,6 +270,9 @@ def apply_model_config_import(
     # same as when the user switches that provider in the panel.
     # A role's own endpoint that cannot serve it is still rejected.
     validate_all_model_roles(updated, strict_independent=True)
+    # 上面解析时会把不合法的跟随（跟随图像翻译）就地改成独立连接；审核是统一与复核的
+    # 镜像，要在改完之后再照一次，不然镜像里还留着改之前的跟随。
+    updated.sync_review_with_cleaner()
     reset_all_model_role_availability(updated)
     def _commit_keys() -> None:
         # 这里写的每一把 Key 都来自别人的配置文件，必须标成 imported：本机之后再
@@ -261,6 +298,9 @@ def apply_model_config_import(
     else:
         defer_key_writes.append(_commit_keys)
     for role, throughput in imported.profile_throughputs.items():
+        if role == ROLE_PDF_REVIEW:
+            # 审核没有自己的连接了；按审核那条端点写速率会改到统一与复核的连接上。
+            continue
         try:
             config = resolve_effective_model_config(updated, role)
             # A model export does not need to carry the private unlock flag.  The
@@ -418,6 +458,7 @@ def _model_profiles_for_export(
             logger.debug(f"导出前解析角色模型配置失败，已忽略：{exc!r}")
             pass
     payload = settings.model_dump(mode="json")
+    payload[MODEL_PROFILE_SETTING_KEY_BY_ROLE[ROLE_PDF_REVIEW]] = _review_owner_for_old_apps(settings)
     profiles: dict[str, dict[str, Any]] = {}
     for profile_key, role in MODEL_PROFILE_ROLES:
         setting_key = MODEL_PROFILE_SETTING_KEY_BY_ROLE[role]
@@ -469,6 +510,50 @@ def _model_profiles_for_export(
         profile["local"] = _local_profile_for_export(owner)
         profiles[profile_key] = profile
     return profiles
+
+
+# 旧版软件导入时要求审核连接是它认得的「能看图」服务商，否则整份文件导不进去。这份名单
+# 随版本变长过（2026-10-31 之前没有通义、智谱、蓝衣），按最早能读 v3 文件的那一版来定，
+# 只写这几家进审核副本；别的服务商在统一与复核那一节里照样都有。
+_REVIEW_PROVIDERS_EVERY_OLD_APP_ACCEPTS = frozenset(
+    {"openai", "custom_openai", "siliconflow", "deepseek", "xiaomi"}
+)
+
+
+def _review_owner_for_old_apps(settings: AppSettings) -> dict[str, Any]:
+    """导出文件里「审核」那一节：统一与复核的连接，去掉旧版软件导入时会拒收的。
+
+    新版导入不读这一节。旧版软件读到它，逐页审核就用和统一与复核同一组连接。旧版导入
+    时要求自己配了端点的审核连接必须是能看图的云端服务商，否则整份文件都导不进去，
+    所以本地连接和看不了图的服务商不写进这一节（统一与复核那一节里照样都有）。一条都
+    不剩时写旧版的默认值（跟随文本翻译、模型留空），旧版会提示审核模型没配。
+    """
+    from core.model_roles import _apply_primary_to_legacy_fields
+
+    mirrored = settings.cleaner_model_role.model_copy(deep=True)
+    kept = []
+    for connection in mirrored.connections or []:
+        if connection.connection_mode == "follow":
+            kept.append(connection)
+            continue
+        if connection.connection_mode == "local":
+            continue
+        try:
+            config = resolve_effective_model_config(
+                settings, ROLE_CLEANER, connection_id=connection.id, check_capability=False
+            )
+        except Exception as exc:  # noqa: BLE001 - 解析不了的连接旧版也用不了
+            logger.debug(f"导出审核副本时跳过一条连接：{exc!r}")
+            continue
+        if config.provider in _REVIEW_PROVIDERS_EVERY_OLD_APP_ACCEPTS:
+            kept.append(connection)
+    if not kept:
+        return ModelRoleSettings(source_role="translation", cloud_model="").model_dump(mode="json")
+    if len(kept) != len(mirrored.connections):
+        mirrored.connections = kept
+        mirrored.cloud_provider_configs = {}
+        _apply_primary_to_legacy_fields(mirrored)
+    return mirrored.model_dump(mode="json")
 
 
 def _exportable_provider_key(

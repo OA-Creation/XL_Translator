@@ -261,7 +261,7 @@ const WORD_TOGGLES: ToggleDef[] = localized(() => ([
 
 const PDF_TOGGLES: ToggleDef[] = localized(() => ([
   { key: "translateOutputFilename", label: t("翻译文件名"), hint: t("将输出文件名翻译为目标语言；关闭时沿用原文件名。"), default: false, pathKind: "output", path: "translate_output_filename" },
-  { key: "pdfReview", label: t("逐页审核"), hint: t("每页翻译完成后由审核模型检查版式和文字是否完整，并提示复核有问题的页面。每页将额外调用一次模型，产生额外费用。"), default: false, pathKind: "flat", path: "pdf.review_enabled" },
+  { key: "pdfReview", label: t("逐页审核"), hint: t("每页翻译完成后由统一与复核模型检查版式和文字是否完整，并提示复核有问题的页面。每页将额外调用一次模型，产生额外费用。"), default: false, pathKind: "flat", path: "pdf.review_enabled" },
   { key: "pdfCompressed", label: t("生成压缩 PDF"), hint: t("在常规输出之外，另生成一份体积更小的 PDF。全部是矢量页（如原位替换、重新排版）时压不小，不另生成。"), default: true, pathKind: "flat", path: "pdf.generate_compressed_pdf" },
   { key: "pdfBilingual", label: t("生成双语对照 PDF"), hint: t("另生成一份原文和译文并排的 PDF：每页左边原文、右边译文，便于逐页核对。各种翻译方式都适用。"), default: false, pathKind: "flat", path: "pdf.generate_bilingual_pdf" },
   { key: "pdfImages", label: t("也翻译图片文件"), hint: t("开启后，扫描时将 PNG、JPG、WebP、BMP、TIFF 图片一并纳入翻译；关闭时仅处理 PDF。"), default: true, pathKind: "flat", path: "pdf.include_images" },
@@ -4816,7 +4816,8 @@ export async function preflightAndSubmit(
 export const MODEL_MISSING_ROLE: Record<string, string> = {
   translation_model_missing: "translation",
   image_model_missing: "image",
-  pdf_review_model_missing: "pdf_review",
+  // 逐页审核用统一与复核的模型（v44 起没有单独的审核设置卡）。
+  pdf_review_model_missing: "cleaner",
 };
 
 /** 开始前检查拦下、弹窗里给了出路的几种原因（workspace-start-blocked.ts）：任务还没开始，
@@ -5342,7 +5343,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
   // 这时不能说「全部通过」：没审的页谁也没判过。
   const reviewSwitchedOff = Array.isArray(result.issues)
     && result.issues.map(record).some((issue) => text(issue.kind) === "review_no_image_input");
-  if (reviewSwitchedOff) clauses.push(t("审核模型不能识别图片，之后的页面未审核"));
+  if (reviewSwitchedOff) clauses.push(t("统一与复核模型不能识别图片，之后的页面未审核"));
   // CAD 的待复核是按文件记的（逐文件 status=needs_review），没有 review.total_count。
   const reviewFiles = surface === "cad"
     ? fileResults.filter((entry) => fileResultProduced(entry) && fileResultPendingReview(entry) > 0).length

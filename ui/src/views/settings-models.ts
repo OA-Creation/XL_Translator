@@ -12,6 +12,7 @@ import {
   clearElement,
   createChip,
   createBusyButton,
+  createBanner,
   createButton,
   createDropdown,
   createField,
@@ -389,9 +390,8 @@ export function canAutoFetchModelCatalog(args: {
 // 跟随连接的默认名称要存进设置，必须用这份中文原文，显示时再 tx()。
 const MODEL_ROLE_LABELS_ZH: Record<string, string> = {
   translation: "文本翻译（Excel / Word / CAD）", // i18n-ignore 存进设置的值
-  cleaner: "记忆库清洗", // i18n-ignore 存进设置的值
+  cleaner: "统一与复核", // i18n-ignore 存进设置的值
   image: "图像翻译", // i18n-ignore 存进设置的值
-  pdf_review: "图像翻译审核", // i18n-ignore 存进设置的值
 };
 
 // 「PDF 改用按页自动选择」：PDF 翻译方式改成按页自动选择，能提取文字的页和图纸由程序用段落重排、转成
@@ -443,25 +443,27 @@ function accessFollowSource(role: string): string {
 // 用途的短名（分段控件、卡片标题、「X 当前使用的连接」里用）；全名带适用范围，见 MODEL_ROLE_LABELS。
 const MODEL_ROLE_SHORT_LABELS: Record<string, string> = localized(() => ({
   translation: t("文本翻译"),
-  cleaner: t("记忆库清洗"),
+  cleaner: t("统一与复核"),
   image: t("图像翻译"),
-  pdf_review: t("图像翻译审核"),
 }));
-// 用途卡第二行开头的适用范围（跟随别的用途时改写「跟随…」）。
+// 用途卡第二行开头的适用范围（跟随别的用途时改写「跟随…」）。统一与复核管的事多，
+// 单独占一行写在 MODEL_ROLE_USES 里，这里不再重复。
 const MODEL_ROLE_SCOPES: Record<string, string> = localized(() => ({
   translation: "Excel / Word / CAD",
-  cleaner: t("记忆库词条"),
   image: t("扫描页和图片"),
-  pdf_review: t("逐页审核"),
+}));
+// 用途卡名字下面单独一行的「管哪些事」：「记忆库清洗」改名「统一与复核」后，光看名字
+// 想不到逐页审核也归它，写出来。
+const MODEL_ROLE_USES: Record<string, string> = localized(() => ({
+  cleaner: t("统一用词 · 疑难重译 · 记忆库清洗 · 逐页审核"),
 }));
 
 // 「连接」一节说明里每种用途做什么、要什么能力的模型。图像翻译那张卡容易被当成
 // 「翻译 PDF 都要配」，写明转成 Word、原位替换用不到它（反馈 #16）。
 const MODEL_ROLE_PURPOSES: Record<string, string> = localized(() => ({
   translation: t("用于翻译文字内容，包括 Excel、Word、PPT、CAD 及 PDF 的各种翻译方式（图像翻译也先由它把页面上的字翻好）；使用文字模型即可。能识别图片时，扫描页上的字也由它读，读得更准。"),
-  cleaner: t("用于整理记忆库中的译文，以及为文中反复出现的词确定统一译法；建议选用能力较强的模型。"),
+  cleaner: t("用于为文中反复出现的词确定统一译法、重译多次未通过的疑难条目、整理记忆库中的译文，以及 PDF 图像翻译的逐页审核；建议选用能力较强、能识别图片的模型。看不了图时其他用途照常，只是逐页审核会跳过。"),
   image: t("用于 PDF「全部用图像翻译」和图片文件，需使用能生成图片的模型。PDF 翻译方式为「按页自动选择」时，只有扫描页和换方式的页会用到它。"),
-  pdf_review: t("用于逐页核对重新生成的译文图片与原页内容是否一致，需使用能识别图片的模型。文本翻译模型不能识别图片时，扫描页上的字也由它读。"),
 }));
 
 /** 连接方式的选项。label 是完整说法（下拉、悬停提示），short 是分段控件里放得下的短说法。 */
@@ -541,6 +543,35 @@ function clearModelCatalog(role: string, message = t("尚未获取当前连接�
   modelCatalogMessage[role] = message;
 }
 
+// 升级上来第一次打开设置时说一次：图像翻译审核没了，审核改用统一与复核的模型，原来单独
+// 配的审核模型去了哪里。点「知道了」后不再出现（settings.model_roles_merge_notice）。
+function buildReviewMergeNotice(): HTMLElement | null {
+  const notice = record(settings?.model_roles_merge_notice);
+  if (notice.pending !== true) return null;
+  const primary = roleConnections("cleaner")[0];
+  const reviewModel = primary?.model || text(record(modelRoles.cleaner).model);
+  const moved = Array.isArray(notice.moved_models)
+    ? notice.moved_models.filter((item): item is string => typeof item === "string" && item.trim() !== "")
+    : [];
+  const parts = [
+    reviewModel ? t("逐页审核现在用 {0}。", reviewModel) : t("逐页审核现在用统一与复核的模型。"),
+  ];
+  if (moved.length) parts.push(t("原来的审核模型 {0} 在统一与复核的连接列表里。", moved.join(t("、"))));
+  const banner = createBanner({
+    title: t("图像翻译审核已并入统一与复核"),
+    subtitle: parts.join(" "),
+    icon: "spark",
+    actions: [
+      createButton({
+        label: t("知道了"), size: "mini",
+        onClick: () => void reRenderAfter(() => persistSettings({ model_roles_merge_notice: { pending: false } })),
+      }),
+    ],
+  });
+  banner.classList.add("roles-merge-notice");
+  return banner;
+}
+
 export function renderModelsPage(host: HTMLElement): void {
   // 导入导出的是整套模型服务，不属于下面任何一个用途或连接，挂在「用途」这一节的右上角。
   const exportBtn = createButton({ label: t("导出配置"), icon: "upload", size: "mini" });
@@ -554,7 +585,9 @@ export function renderModelsPage(host: HTMLElement): void {
     actions: [exportBtn, createButton({ label: t("导入配置"), icon: "down", size: "mini", onClick: () => importModelConfig() })],
     className: "roles-sec",
   });
-  // 用途切换（4 张卡）
+  const mergeNotice = buildReviewMergeNotice();
+  if (mergeNotice) host.append(mergeNotice);
+  // 用途切换（3 张卡）
   let seg = buildRoleSeg();
   rolesSec.body.append(seg);
   host.append(rolesSec.root);
@@ -1024,11 +1057,12 @@ export function renderModelsPage(host: HTMLElement): void {
     availChip.title = tx(text(availabilitySource.availability_message, t("当前配置尚未测试。"))) + (checkedAt ? ` · ${checkedAt}` : "");
     clearElement(statusRow);
     statusRow.append(catalogChip, availChip);
-    // 审核要看图：测试连接发一张写着字的图，读出来才算能识别图片（core/image_input_check.py）。
+    // 统一与复核也做逐页审核，审核要看图：测试连接时顺带发一张写着字的图，读出来才算能识别图片
+    // （core/pdf_review.py check_cleaner_image_input）。看不了图不算测试失败，其他用途照常。
     // 旧版本的「测试通过」只说明接口通了，没确认过能不能看图，这里点明，免得当成已验过。
     // 只跟着「测试通过 / 测试失败」一起出现：换了模型又换回来时，旧结论还记着，但胶囊已回到
     // 「未测试」，这时再写「不能识别图片」读起来自相矛盾（开始任务时照样会按旧结论提醒）。
-    if (role === "pdf_review" && !configProblem && availability !== "unknown") {
+    if (role === "cleaner" && !configProblem && availability === "available") {
       const imageInput = text(availabilitySource.image_input);
       const imageLabel = imageInput === "yes"
         ? t("能识别图片")
@@ -1039,9 +1073,11 @@ export function renderModelsPage(host: HTMLElement): void {
             : availability === "available" ? t("未确认能否识别图片") : "";
       if (imageLabel) {
         const imageChip = statusChip(imageLabel, imageInput === "yes" ? "done" : imageInput ? "error" : "");
-        imageChip.title = imageInput
+        imageChip.title = imageInput === "yes"
           ? t("测试连接时发了一张写着字的图，模型读出了图里的字才算能识别图片。")
-          : t("这次测试结果来自旧版本，没有确认模型能否识别图片。点击「测试连接」重新测试。");
+          : imageInput
+            ? t("做 PDF 图像翻译时会跳过逐页审核，译文照常输出，其他用途不受影响。")
+            : t("这次测试结果来自旧版本，没有确认模型能否识别图片。点击「测试连接」重新测试。");
         statusRow.append(imageChip);
       }
     }
@@ -1316,6 +1352,13 @@ function buildRoleSeg(): HTMLElement {
     const modeSummary = modelName || (following ? "" : primary?.connection_mode === "local" ? t("本地模型") : primary ? t("云端 API") : t("未配置"));
     const span = document.createElement("span");
     span.className = "role-sub";
+    const uses = MODEL_ROLE_USES[role];
+    if (uses) {
+      const usesLine = document.createElement("i");
+      usesLine.className = "role-uses";
+      usesLine.textContent = uses;
+      span.append(usesLine);
+    }
     const summary = document.createElement("i");
     summary.textContent = [scope, modeSummary].filter(Boolean).join(" · ");
     span.append(summary);
@@ -1332,6 +1375,7 @@ function buildRoleSeg(): HTMLElement {
       span.append(missing);
     }
     span.title = [
+      uses || "",
       summary.textContent,
       problem ? tx(problem) : primary && !modelName ? t("缺少模型名称") : "",
     ].filter(Boolean).join(" · ");

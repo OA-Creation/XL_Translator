@@ -114,9 +114,9 @@ class StrongRetry:
             self.used += 1
             first = self.used == 1
         if first and self._log is not None:
-            self._log("INFO", f"重译到最后一轮仍未通过的条目，最后一轮改用记忆库清洗模型 {self.model} 重译")
+            self._log("INFO", f"重译到最后一轮仍未通过的条目，最后一轮改用统一与复核模型 {self.model} 重译")
         elif first:
-            logger.info(f"最后一轮重译改用记忆库清洗模型 {self.model}")
+            logger.info(f"最后一轮重译改用统一与复核模型 {self.model}")
         return engine
 
 

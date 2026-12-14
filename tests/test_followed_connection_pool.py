@@ -79,11 +79,11 @@ class RoleApiTestCase(unittest.TestCase):
 class FollowedConnectionPoolTests(RoleApiTestCase):
     def test_a_following_role_lists_its_own_connection_and_effective_endpoint(self) -> None:
         connection_id = self._name_translation_primary("DeepSeek")
-        self._follow_translation("pdf_review")
+        self._follow_translation("cleaner")
 
-        review = self._role("pdf_review")
+        review = self._role("cleaner")
         assert review["follows"] is True
-        assert review["connection_pool_role"] == "pdf_review"
+        assert review["connection_pool_role"] == "cleaner"
         assert review["connections"][0]["id"] != connection_id
         assert review["connections"][0]["connection_mode"] == "follow"
         assert review["connections"][0]["source_role"] == "translation"
@@ -106,21 +106,21 @@ class FollowedConnectionPoolTests(RoleApiTestCase):
 
     def test_a_following_role_can_edit_its_own_pool_without_touching_source(self) -> None:
         connection_id = self._name_translation_primary("DeepSeek")
-        self._follow_translation("pdf_review")
+        self._follow_translation("cleaner")
         response = self.client.post(
-            "/api/models/roles/pdf_review/connections",
+            "/api/models/roles/cleaner/connections",
             json={"label": "新连接", "connection_mode": "follow", "source_role": "translation"},
         )
         self.assertEqual(response.status_code, 200, response.text)
         added = response.json()["connections"][1]
         response = self.client.put(
-            f"/api/models/roles/pdf_review/connections/{added['id']}",
+            f"/api/models/roles/cleaner/connections/{added['id']}",
             json={"label": "改名"},
         )
         self.assertEqual(response.status_code, 200, response.text)
         assert response.json()["connections"][1]["label"] == "改名"
         response = self.client.delete(
-            f"/api/models/roles/pdf_review/connections/{added['id']}"
+            f"/api/models/roles/cleaner/connections/{added['id']}"
         )
         self.assertEqual(response.status_code, 200, response.text)
         assert len(response.json()["connections"]) == 1
@@ -139,7 +139,7 @@ class FollowedConnectionPoolTests(RoleApiTestCase):
         )
         self.assertEqual(added.status_code, 200, added.text)
         pool = added.json()["connections"]
-        self._follow_translation("pdf_review")
+        self._follow_translation("cleaner")
 
         reordered = self.client.post(
             "/api/models/roles/translation/connections/reorder",
@@ -147,7 +147,7 @@ class FollowedConnectionPoolTests(RoleApiTestCase):
         )
         self.assertEqual(reordered.status_code, 200, reordered.text)
 
-        review = self._role("pdf_review")
+        review = self._role("cleaner")
         assert len(review["connections"]) == 1
         assert review["connections"][0]["id"] not in {pool[0]["id"], pool[1]["id"]}
         assert review["connections"][0]["base_url"] == "https://vendor-b.example/v1"
@@ -163,13 +163,16 @@ class AccessModeApiTests(RoleApiTestCase):
         # Image generation and image understanding are cloud-only here, so the
         # panel must not offer a local runner it cannot use.
         assert roles["image"]["supports_local"] is False
-        assert roles["pdf_review"]["supports_local"] is False
+        # 逐页审核没有自己的卡片（v44 并入统一与复核）。
+        assert "pdf_review" not in roles
 
     def test_follow_options_exclude_self_and_existing_followers(self) -> None:
         roles = self.client.get("/api/models/roles").json()["roles"]
         # Out of the box the secondary roles follow translation, so it is the
         # only legal source and translation itself has none.
-        assert roles["pdf_review"]["source_role_options"] == [
+        # 逐页审核没有自己的卡片了（v44 并入统一与复核）。
+        assert "pdf_review" not in roles
+        assert roles["cleaner"]["source_role_options"] == [
             "independent",
             "translation",
         ]
@@ -180,19 +183,19 @@ class AccessModeApiTests(RoleApiTestCase):
             assert "image" not in options["source_role_options"]
 
         freed = self.client.put(
-            "/api/models/roles/pdf_review", json={"source_role": "independent"}
+            "/api/models/roles/cleaner", json={"source_role": "independent"}
         )
         self.assertEqual(freed.status_code, 200, freed.text)
         roles = self.client.get("/api/models/roles").json()["roles"]
         assert roles["translation"]["source_role_options"] == [
             "independent",
-            "pdf_review",
+            "cleaner",
         ]
         for role, options in roles.items():
             assert role not in options["source_role_options"]
 
     def test_translation_can_follow_a_role_that_is_independent(self) -> None:
-        for role in ("cleaner", "image", "pdf_review"):
+        for role in ("cleaner", "image"):
             self.client.put(
                 f"/api/models/roles/{role}", json={"source_role": "independent"}
             )
@@ -236,7 +239,7 @@ class AccessModeApiTests(RoleApiTestCase):
             "/api/models/roles/image", json={"source_role": "independent"}
         )
         self.assertEqual(freed.status_code, 200, freed.text)
-        for role in ("translation", "cleaner", "pdf_review"):
+        for role in ("translation", "cleaner"):
             with self.subTest(role=role):
                 response = self.client.put(
                     f"/api/models/roles/{role}", json={"source_role": "image"}
@@ -306,20 +309,20 @@ class StoredIllegalFollowTests(RoleApiTestCase):
     def test_a_stored_follow_of_the_image_role_still_loads(self) -> None:
         self._write_stored_settings(
             image_model_role="independent",
-            pdf_review_model_role="image",
+            cleaner_model_role="image",
         )
 
         response = self.client.get("/api/models/roles")
 
         self.assertEqual(response.status_code, 200, response.text)
-        review = response.json()["roles"]["pdf_review"]
+        review = response.json()["roles"]["cleaner"]
         assert review["follows"] is False
         assert review["source_role"] == "independent"
 
     def test_both_illegal_directions_at_once_still_load(self) -> None:
         self._write_stored_settings(
             image_model_role="translation",
-            pdf_review_model_role="image",
+            cleaner_model_role="image",
         )
 
         response = self.client.get("/api/models/roles")
@@ -327,7 +330,7 @@ class StoredIllegalFollowTests(RoleApiTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         roles = response.json()["roles"]
         assert roles["image"]["source_role"] == "independent"
-        assert roles["pdf_review"]["source_role"] == "independent"
+        assert roles["cleaner"]["source_role"] == "independent"
 
     def test_an_unrelated_save_is_not_blocked_by_a_stored_illegal_follow(self) -> None:
         """降级是为了不挡路：旧配置在磁盘上，也不能让别的设置存不下去。"""

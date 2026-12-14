@@ -20,6 +20,7 @@ from core.model_roles import (
     model_config_signature,
     model_role_config_problem,
     normalize_source_role,
+    provider_supports_capability,
     resolve_effective_model_config,
 )
 from core.image_input_check import image_input_verdict
@@ -96,9 +97,15 @@ def _connection_payload(
 
 
 def _image_input_state(settings: AppSettings, role: str, config: EffectiveModelConfig) -> str:
-    """审核连接上的模型能不能识别图片：yes / no / unseen，没确认过是 ""（其他用途不看图，也是 ""）。"""
-    if role != ROLE_PDF_REVIEW or config.mode != "cloud":
+    """统一与复核连接上的模型能不能看图：yes / no / unseen，没确认过是 ""。
+
+    v44 起逐页审核用统一与复核的连接，测试连接时顺带测看图（其他用途不看图，是 ""）。
+    本地模型和不支持看图请求的服务商记为 no：逐页审核用不了它们。
+    """
+    if role not in {ROLE_CLEANER, ROLE_PDF_REVIEW}:
         return ""
+    if config.mode != "cloud" or not provider_supports_capability(config.provider, "vision_text"):
+        return "no"
     return image_input_verdict(settings, config)
 
 

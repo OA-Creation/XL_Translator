@@ -10,6 +10,7 @@ from core.connectivity_check import check_connectivity
 from core.image_generation import check_image_generation_connectivity
 from core.model_catalog import fetch_openai_compatible_models
 from core.model_roles import (
+    MODEL_ROLES,
     ROLE_CLEANER,
     ROLE_IMAGE,
     ROLE_PDF_REVIEW,
@@ -39,7 +40,7 @@ from core.model_throughput import (
     set_model_throughput,
     throughput_profile_keys,
 )
-from core.pdf_review import REVIEW_MODEL_ADVICE, check_pdf_review_connectivity
+from core.pdf_review import check_cleaner_image_input
 from config import (
     CLOUD_PROVIDER_BASE_URL_DEFAULTS,
     CLOUD_API_KEY_PAGES_BY_HOST,
@@ -122,14 +123,15 @@ def register(app: FastAPI) -> None:
         return {
             "roles": {
                 role: _model_role_payload(settings, role)
-                for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW)
+                # 逐页审核没有自己的卡片：它用统一与复核的连接（v44 起）。
+                for role in MODEL_ROLES
             }
         }
 
     @app.put("/api/models/roles/{role}")
     def update_model_role(role: str, payload: ModelRoleUpdatePayload) -> dict[str, Any]:
         settings = load_settings()
-        if role not in {ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW}:
+        if role not in MODEL_ROLES:
             raise HTTPException(404, "未找到该模型用途，请刷新页面后重试。")
         before_signatures = _effective_role_signatures(settings)
         before_throughput_keys = throughput_profile_keys(settings)
@@ -182,7 +184,7 @@ def register(app: FastAPI) -> None:
         return _model_role_payload(load_settings(), role)
 
     def _role_or_404(role: str) -> str:
-        if role not in {ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW}:
+        if role not in MODEL_ROLES:
             raise HTTPException(404, "未找到该模型用途，请刷新页面后重试。")
         return role
 
@@ -345,9 +347,11 @@ def register(app: FastAPI) -> None:
         role = {
             "text": ROLE_TRANSLATION,
             "image": ROLE_IMAGE,
-            "pdf-review": ROLE_PDF_REVIEW,
+            # 旧界面的「测试审核连接」：审核用的就是统一与复核的连接。
+            "pdf-review": ROLE_CLEANER,
+            ROLE_PDF_REVIEW: ROLE_CLEANER,
         }.get(role, role)
-        if role not in {ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW}:
+        if role not in MODEL_ROLES:
             raise HTTPException(404, "未找到该模型用途，请刷新页面后重试。")
         try:
             config = resolve_effective_model_config(
@@ -369,24 +373,19 @@ def register(app: FastAPI) -> None:
                     role=ROLE_CLEANER,
                     connection_id=connection_id,
                 )
-            elif role == ROLE_IMAGE:
-                result = check_image_generation_connectivity(
-                    settings,
-                    connection_id=connection_id,
+                # 统一与复核也做逐页审核：文字测通后再看这个模型能不能看图，结论记在
+                # 连接上；看不了图只影响逐页审核（任务开始前会说明会跳过）。
+                result = check_cleaner_image_input(
+                    settings, result, connection_id=connection_id,
                 )
             else:
-                result = check_pdf_review_connectivity(
+                result = check_image_generation_connectivity(
                     settings,
                     connection_id=connection_id,
                 )
         except Exception as exc:
             raise HTTPException(422, str(exc)) from exc
-        # 审核测试已判定是模型不能看图时，原因写的是换模型，不再引去查地址。
-        hinted = (
-            result
-            if role == ROLE_PDF_REVIEW and REVIEW_MODEL_ADVICE in str(getattr(result, "message", ""))
-            else with_connection_failure_hint(config.provider, result)
-        )
+        hinted = with_connection_failure_hint(config.provider, result)
         if hinted is not result:
             # 连接卡片上的「不可用」原因也带上这句，不只是一闪而过的提示条。
             amend_model_role_availability_message(

@@ -257,7 +257,8 @@ class IllegalFollowImportTests(unittest.TestCase):
         assert restored.image_model_role.source_role == "independent"
 
     def test_a_role_following_the_image_role_imports_as_independent(self) -> None:
-        payload = self._bundle_with_source("pdf_review", "pdf_translation")
+        # v44 起新导出文件里的「审核」只是给旧版软件看的副本，导入时不读；拿统一与复核来测。
+        payload = self._bundle_with_source("cleaner", "pdf_translation")
         payload["model_profiles"]["pdf_translation"]["source_role"] = "independent"
 
         restored = apply_model_config_import(
@@ -266,11 +267,12 @@ class IllegalFollowImportTests(unittest.TestCase):
             save_api_key=lambda *_args, **_kwargs: None,
         )
 
+        assert restored.cleaner_model_role.source_role == "independent"
         assert restored.pdf_review_model_role.source_role == "independent"
 
     def test_both_illegal_directions_in_one_bundle_still_import(self) -> None:
         payload = self._bundle_with_source("pdf_translation", "translation")
-        payload["model_profiles"]["pdf_review"]["source_role"] = "pdf_translation"
+        payload["model_profiles"]["cleaner"]["source_role"] = "pdf_translation"
 
         restored = apply_model_config_import(
             AppSettings(),
@@ -279,7 +281,7 @@ class IllegalFollowImportTests(unittest.TestCase):
         )
 
         assert restored.image_model_role.source_role == "independent"
-        assert restored.pdf_review_model_role.source_role == "independent"
+        assert restored.cleaner_model_role.source_role == "independent"
 
 
 class ExportVersionTests(unittest.TestCase):

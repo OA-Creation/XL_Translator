@@ -1,0 +1,150 @@
+{
+  "本次可以跳过逐页审核直接开始，译文照常输出；也可以在设置里给统一与复核换一个能看图的模型。": {
+    "en": "You can skip page review this time and start; translations are still produced. Or pick a model that can read images for Consistency & review in Settings.",
+    "fr": "Vous pouvez ignorer le contrôle des pages cette fois et démarrer ; les traductions sont produites normalement. Ou choisissez un modèle qui lit les images pour Cohérence et vérification dans les paramètres."
+  },
+  "统一与复核模型的设置不可用：{0}": {
+    "en": "The Consistency & review model settings are not usable: {0}",
+    "fr": "Les paramètres du modèle de cohérence et vérification sont inutilisables : {0}"
+  },
+  "统一与复核模型的设置不可用：": {
+    "en": "The Consistency & review model settings are not usable: ",
+    "fr": "Les paramètres du modèle de cohérence et vérification sont inutilisables : "
+  },
+  "统一与复核当前用的是本地模型，看不了图，逐页审核用不了。": {
+    "en": "Consistency & review uses a local model, which cannot read images, so page review is not available.",
+    "fr": "Cohérence et vérification utilise un modèle local, qui ne lit pas les images : le contrôle des pages est indisponible."
+  },
+  "统一与复核模型所在的服务商暂不支持看图请求，逐页审核用不了。": {
+    "en": "The Consistency & review model's provider does not support image requests yet, so page review is not available.",
+    "fr": "Le fournisseur du modèle de cohérence et vérification ne prend pas encore en charge les images : le contrôle des pages est indisponible."
+  },
+  "已开启逐页审核，请先填写统一与复核模型的名称。": {
+    "en": "Page review is on. Enter the Consistency & review model name first.",
+    "fr": "Le contrôle des pages est activé. Saisissez d’abord le nom du modèle de cohérence et vérification."
+  },
+  "已开启逐页审核，请先给统一与复核模型填写 API 密钥。": {
+    "en": "Page review is on. Enter an API key for the Consistency & review model first.",
+    "fr": "Le contrôle des pages est activé. Saisissez d’abord une clé API pour le modèle de cohérence et vérification."
+  },
+  "统一与复核模型看不了图，逐页审核用不了。": {
+    "en": "The Consistency & review model cannot read images, so page review is not available.",
+    "fr": "Le modèle de cohérence et vérification ne lit pas les images : le contrôle des pages est indisponible."
+  },
+  "测试时统一与复核模型有回复，但没有读出测试图中的文字，图片可能没送到模型，审核结果不可信。": {
+    "en": "During the test the Consistency & review model replied but did not read the text in the test image; the image may not have reached it, so its review cannot be trusted.",
+    "fr": "Pendant le test, le modèle de cohérence et vérification a répondu sans lire le texte de l’image de test ; l’image ne lui est peut-être pas parvenue, son contrôle n’est donc pas fiable."
+  },
+  "统一与复核模型上次的看图审核测试未通过；请重新测试、关闭审核，或确认继续。": {
+    "en": "The Consistency & review model failed its last image review test. Test again, turn off review, or confirm to continue.",
+    "fr": "Le modèle de cohérence et vérification a échoué à son dernier test de contrôle d’image. Refaites le test, désactivez le contrôle ou confirmez pour continuer."
+  },
+  "连接测试只支持文本翻译模型或统一与复核模型。": {
+    "en": "Connection tests support only the text translation model or the Consistency & review model.",
+    "fr": "Le test de connexion ne prend en charge que le modèle de traduction de texte ou le modèle de cohérence et vérification."
+  },
+  "统一用词：统一与复核模型未能确定译法，改用文本翻译模型。原因：{0}": {
+    "en": "Term consistency: the Consistency & review model could not settle translations; using the text translation model instead. Reason: {0}",
+    "fr": "Cohérence des termes : le modèle de cohérence et vérification n’a pas pu fixer les traductions ; le modèle de traduction de texte prend le relais. Raison : {0}"
+  },
+  "统一与复核需要云端文本模型。": {
+    "en": "Consistency & review needs a cloud text model.",
+    "fr": "Cohérence et vérification nécessite un modèle de texte en ligne."
+  },
+  "逐页审核需要能看图的云端模型。": {
+    "en": "Page review needs a cloud model that can read images.",
+    "fr": "Le contrôle des pages nécessite un modèle en ligne qui lit les images."
+  },
+  "跟随统一与复核模型": {
+    "en": "Same as Consistency & review model",
+    "fr": "Identique au modèle de cohérence et vérification"
+  },
+  "跟随统一与复核": {
+    "en": "Same as Consistency & review",
+    "fr": "Identique à Cohérence et vérification"
+  },
+  "统一与复核模型当前不可用，请在设置中检查此连接的 API 密钥、模型名称和账户额度。": {
+    "en": "The Consistency & review model is unavailable right now. Check this connection's API key, model name and account balance in Settings.",
+    "fr": "Le modèle de cohérence et vérification est indisponible pour le moment. Vérifiez la clé API, le nom du modèle et le solde du compte de cette connexion dans les paramètres."
+  },
+  "请重试审核或更换统一与复核模型。": {
+    "en": "Retry the review or change the Consistency & review model.",
+    "fr": "Relancez le contrôle ou changez de modèle de cohérence et vérification."
+  },
+  "统一与复核模型调用成功。": {
+    "en": "Consistency & review model call succeeded.",
+    "fr": "Appel du modèle de cohérence et vérification réussi."
+  },
+  "统一与复核模型不能识别图片，之后的页面不再审核，已生成的译图照常保留。请在设置中为统一与复核更换一个能识别图片的模型。": {
+    "en": "The Consistency & review model cannot read images. The remaining pages will not be reviewed; translated images already made are kept. Pick a model that can read images for Consistency & review in Settings.",
+    "fr": "Le modèle de cohérence et vérification ne lit pas les images. Les pages suivantes ne seront pas contrôlées ; les images traduites déjà produites sont conservées. Choisissez un modèle qui lit les images pour Cohérence et vérification dans les paramètres."
+  },
+  "请在设置中检查统一与复核模型的连接。": {
+    "en": "Check the Consistency & review model connection in Settings.",
+    "fr": "Vérifiez la connexion du modèle de cohérence et vérification dans les paramètres."
+  },
+  "统一与复核模型的名称不能为空。": {
+    "en": "The Consistency & review model name cannot be empty.",
+    "fr": "Le nom du modèle de cohérence et vérification ne peut pas être vide."
+  },
+  "统一与复核模型的名称不能为空": {
+    "en": "The Consistency & review model name cannot be empty",
+    "fr": "Le nom du modèle de cohérence et vérification ne peut pas être vide"
+  },
+  "统一与复核模型尚未填写 API 密钥": {
+    "en": "The Consistency & review model has no API key yet",
+    "fr": "Le modèle de cohérence et vérification n’a pas encore de clé API"
+  },
+  "统一与复核模型尚未填写接口地址": {
+    "en": "The Consistency & review model has no endpoint address yet",
+    "fr": "Le modèle de cohérence et vérification n’a pas encore d’adresse d’API"
+  },
+  "该模型不能识别图片。逐页审核需要能识别图片的模型，请换一个支持图片输入的模型。": {
+    "en": "This model cannot read images. Page review needs a model that can read images; pick one that supports image input.",
+    "fr": "Ce modèle ne lit pas les images. Le contrôle des pages nécessite un modèle qui lit les images ; choisissez-en un qui accepte les images."
+  },
+  "逐页审核需要能识别图片的模型，请换一个支持图片输入的模型。": {
+    "en": "Page review needs a model that can read images; pick one that supports image input.",
+    "fr": "Le contrôle des pages nécessite un modèle qui lit les images ; choisissez-en un qui accepte les images."
+  },
+  "能看图，逐页审核也用这个模型。": {
+    "en": "It can read images, so page review uses this model too.",
+    "fr": "Il lit les images : le contrôle des pages utilise aussi ce modèle."
+  },
+  "这个模型看不了图。": {
+    "en": "This model cannot read images.",
+    "fr": "Ce modèle ne lit pas les images."
+  },
+  "测试图没送到模型，接口可能把图片丢了。": {
+    "en": "The test image did not reach the model; the endpoint may have dropped it.",
+    "fr": "L’image de test n’est pas parvenue au modèle ; l’API l’a peut-être ignorée."
+  },
+  "本地模型看不了图。": {
+    "en": "Local models cannot read images.",
+    "fr": "Les modèles locaux ne lisent pas les images."
+  },
+  "这家服务商暂不支持看图请求。": {
+    "en": "This provider does not support image requests yet.",
+    "fr": "Ce fournisseur ne prend pas encore en charge les images."
+  },
+  "看图测试没有完成，可以稍后再测一次。": {
+    "en": "The image test did not finish; you can test again later.",
+    "fr": "Le test d’image n’a pas abouti ; vous pouvez le refaire plus tard."
+  },
+  "重译到最后一轮仍未通过的条目，最后一轮改用统一与复核模型 {0} 重译": {
+    "en": "Entries still failing at the last retry round are retranslated with the Consistency & review model {0}",
+    "fr": "Les entrées encore en échec au dernier tour sont retraduites avec le modèle de cohérence et vérification {0}"
+  },
+  "模型最近几次均未返回可用结果，请稍后重试，或在设置中检查统一与复核模型。": {
+    "en": "The model has not returned a usable result for the last few attempts. Try again later, or check the Consistency & review model in Settings.",
+    "fr": "Le modèle n’a renvoyé aucun résultat exploitable lors des dernières tentatives. Réessayez plus tard ou vérifiez le modèle de cohérence et vérification dans les paramètres."
+  },
+  "统一与复核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。": {
+    "en": "The Consistency & review model did not respond properly. Check this connection's address, API key and model name.",
+    "fr": "Le modèle de cohérence et vérification n'a pas répondu correctement. Vérifiez l'adresse, la clé API et le nom du modèle de cette connexion."
+  },
+  "已开启逐页审核：每页译图先经统一与复核模型检查，通过后再采用。": {
+    "en": "Page-by-page review is on: each translated image is checked by the Consistency & review model before it is used.",
+    "fr": "Vérification page par page activée : chaque image traduite est contrôlée par le modèle de cohérence et vérification avant d'être retenue."
+  }
+}

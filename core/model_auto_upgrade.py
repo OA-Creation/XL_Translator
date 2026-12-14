@@ -40,7 +40,8 @@ CATALOG_TIMEOUT_SECONDS = 10.0
 PROBE_TIMEOUT_SECONDS = 18.0
 FAILURE_LIMIT = 3
 _OPENAI_MODEL = re.compile(r"^gpt-(\d+)(?:\.(\d+))?-(luna|sol)$")
-_ROLE_NAMES = (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_PDF_REVIEW)
+# 逐页审核没有自己的连接（v44 起用统一与复核的），升级统一与复核就是升级审核。
+_ROLE_NAMES = (ROLE_TRANSLATION, ROLE_CLEANER)
 _DEEPSEEK_SUCCESSORS = {"deepseek-v4-flash": "deepseek-flash"}
 _ROLLED_BACK: dict[tuple[str, str, str, str], str] = {}
 _ROLLED_BACK_LOCK = RLock()
@@ -85,13 +86,24 @@ def _cost_not_higher(old: dict, new: dict) -> bool:
 
 def select_candidate(
     catalog: dict, current: str, blocked: str = "", *,
-    provider_name: str = "openai", require_image: bool = False,
+    provider_name: str = "openai", require_image: bool = False, keep_image: bool = False,
 ) -> str:
-    """Choose a newer exact ID with the same vendor family and no price rise."""
+    """Choose a newer exact ID with the same vendor family and no price rise.
+
+    ``require_image``: the role cannot work without image input at all.
+    ``keep_image``: a model that reads images is only replaced by one that also
+    does (统一与复核 also does page review, which needs images; a text-only
+    model there still upgrades as usual).
+    """
     provider = catalog.get(provider_name) if isinstance(catalog, dict) else None
     models = provider.get("models") if isinstance(provider, dict) else None
     if not isinstance(models, dict) or current not in models:
         return ""
+    current_meta = models.get(current)
+    if keep_image and isinstance(current_meta, dict) and "image" in (
+        (current_meta.get("modalities") or {}).get("input", [])
+    ):
+        require_image = True
     if provider_name == "deepseek":
         candidate = _DEEPSEEK_SUCCESSORS.get(current, "")
         old = models.get(current)
@@ -348,6 +360,8 @@ def auto_upgrade_models_on_startup(stop: Event | None = None) -> None:
             catalog, target.model, blocked,
             provider_name=target.provider,
             require_image=target.role == ROLE_PDF_REVIEW,
+            # 统一与复核也做逐页审核：原来能看图的，换上去的也得能看图，不然审核就断了。
+            keep_image=target.role == ROLE_CLEANER,
         )
         if not candidate:
             continue

@@ -258,7 +258,7 @@ class SiliconFlowPdfRouteTests(unittest.TestCase):
         with patch("core.model_roles.get_key", return_value="sk-test"):
             result = check_pdf_review_connectivity(settings, max_attempts=1)
         self.assertFalse(result.ok)
-        self.assertEqual(result.message, f"图像翻译审核模型连接测试失败：{REVIEW_MODEL_ADVICE}")
+        self.assertEqual(result.message, f"统一与复核模型连接测试失败：{REVIEW_MODEL_ADVICE}")
         # 认出是「不收图」（code 20041），记成这条连接不能识别图片，开始任务前会拦下。
         self.assertEqual(result.status, "no_image_input")
         self.assertEqual([check.result for check in settings.image_input_checks.values()], ["no"])

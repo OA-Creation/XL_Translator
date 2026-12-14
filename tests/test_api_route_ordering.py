@@ -87,7 +87,8 @@ class RouteOrderingTests(unittest.TestCase):
             "text": "check_connectivity",
             "translation": "check_connectivity",
             "image": "check_image_generation_connectivity",
-            "pdf-review": "check_pdf_review_connectivity",
+            # 图像翻译审核并入统一与复核（v44）：旧别名改测统一与复核，文字测试之后再测看图。
+            "pdf-review": "check_connectivity",
         }
         for path_segment, function_name in checks.items():
             with self.subTest(role=path_segment):
@@ -97,7 +98,10 @@ class RouteOrderingTests(unittest.TestCase):
                     seen["connection_id"] = connection_id
                     return {"ok": True, "which": path_segment}
 
-                with patch(f"api.routes.models.{function_name}", _spy):
+                with patch(f"api.routes.models.{function_name}", _spy), patch(
+                    "api.routes.models.check_cleaner_image_input",
+                    lambda _settings, result, **_kwargs: result,
+                ):
                     response = self.client.post(
                         f"/api/models/connectivity/{path_segment}",
                         json={"connection_id": "conn-77"},

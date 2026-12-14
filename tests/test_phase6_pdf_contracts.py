@@ -332,7 +332,7 @@ class PdfTaskSnapshotAndPreflightContractTests(IsolatedAppDataTestCase):
                 )
 
             self.assertEqual(blocked.status_code, 422, blocked.text)
-            self.assertIn("上次测试未通过", blocked.json()["detail"])
+            self.assertIn("测试未通过", blocked.json()["detail"])
             # 界面靠这个 reason 认出「这一条拦截是有出路的」，弹一个带「不管测试结果，
             # 开始」按钮的窗口。丢了它就只剩一句两秒消失的提示，而提示里让人做的事
             # 界面上没有入口。

@@ -99,9 +99,13 @@ class ConnectionPoolSchemaTests(unittest.TestCase):
             app.engine.connections[0].id,
             app.cleaner_model_role.connections[0].id,
             app.image_model_role.connections[0].id,
-            app.pdf_review_model_role.connections[0].id,
         ]
         self.assertEqual(len(set(ids)), len(ids))
+        # v44 起逐页审核用统一与复核的连接：同一组 id，密钥两边都找得到。
+        self.assertEqual(
+            [c.id for c in app.pdf_review_model_role.connections],
+            [c.id for c in app.cleaner_model_role.connections],
+        )
 
     def test_duplicate_connection_ids_are_reassigned(self) -> None:
         role = ModelRoleSettings(

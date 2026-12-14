@@ -467,6 +467,37 @@ class ImageInputCheck(BaseModel):
         return self
 
 
+class ModelRolesMergeNotice(BaseModel):
+    """v44 把「图像翻译审核」并进「统一与复核」后，设置页给老用户的一次性说明。
+
+    ``pending`` 只在升级迁移时置真，用户看过、点掉后存回假，之后不再出现。
+    ``moved_models`` 是原来单独配置、这次挪进统一与复核连接列表（不设为主用）的模型名。
+    """
+
+    pending: bool = False
+    moved_models: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _normalize_notice(self):
+        self.pending = bool(self.pending)
+        self.moved_models = [
+            str(name).strip() for name in self.moved_models or [] if str(name or "").strip()
+        ]
+        return self
+
+
+# v44 起逐页审核不再有自己的模型：pdf_review_model_role 只是统一与复核（cleaner）的
+# 一份镜像，留着它是为了内部代码和旧版软件都还能照原字段读。早于这一版的设置文件里
+# 审核是单独配置的，要先经 core/model_roles_merge.py 并进统一与复核才能套镜像。
+REVIEW_MERGED_SETTINGS_VERSION = 44
+_AVAILABILITY_FIELDS = (
+    "availability_status",
+    "availability_message",
+    "availability_signature",
+    "availability_checked_at",
+)
+
+
 _SEEDED_CONNECTION_PREFIX = "seed-"
 
 # V10.3.2 起「文档翻译」改称「文本翻译」，「PDF 与图片翻译」改称「图像翻译」，「PDF 与图片审核」改称「图像翻译审核」。
@@ -477,6 +508,8 @@ _RENAMED_FOLLOW_PREFIXES = (
     ("跟随 PDF 与图片翻译", "跟随图像翻译"),
     ("跟随PDF 与图片审核", "跟随图像翻译审核"),
     ("跟随 PDF 与图片审核", "跟随图像翻译审核"),
+    # V44 起「记忆库清洗」改称「统一与复核」（「图像翻译审核」并入它，跟随审核的连接已在迁移里改成独立连接）。
+    ("跟随记忆库清洗", "跟随统一与复核"),
 )
 
 
@@ -1650,6 +1683,7 @@ class AppSettings(BaseModel):
     model_upgrade_states: dict[str, ModelUpgradeState] = Field(default_factory=dict)
     # 各条连接上的模型能不能识别图片（发图之前先查这里，见 core/image_input_check.py）。
     image_input_checks: dict[str, ImageInputCheck] = Field(default_factory=dict)
+    model_roles_merge_notice: ModelRolesMergeNotice = Field(default_factory=ModelRolesMergeNotice)
     update: UpdateSettings = Field(default_factory=UpdateSettings)
     onboarding: OnboardingSettings = Field(default_factory=OnboardingSettings)
     appearance: AppearanceSettings = Field(default_factory=AppearanceSettings)
@@ -1943,6 +1977,79 @@ class AppSettings(BaseModel):
                 if connection.id.startswith(_SEEDED_CONNECTION_PREFIX):
                     connection.id = f"pool-{role_key}"
         return self
+
+    @model_validator(mode="after")
+    def _mirror_review_from_cleaner(self):
+        """v44 及以后：逐页审核用的就是统一与复核那一组连接。
+
+        早于 v44 的内容（升级、导入旧配置）不在这里套：审核那份单独配置要先由
+        core/model_roles_merge.py 并进统一与复核，直接盖掉就丢了。
+        """
+        if self.settings_version >= REVIEW_MERGED_SETTINGS_VERSION:
+            self.sync_review_with_cleaner()
+        return self
+
+    def sync_review_with_cleaner(self) -> None:
+        """把 pdf_review_model_role 换成统一与复核（cleaner）的一份副本。
+
+        连接 id 原样保留，``conn::<id>`` 下的密钥两边都找得到。测试结论不照抄：审核
+        要看图，清洗通过不等于审核能用；同一条连接上审核自己测过的结论留着，签名里带着
+        用途，换了配置自然失效。
+        """
+        previous = self.pdf_review_model_role
+        previous_by_id = {conn.id: conn for conn in previous.connections or []}
+        previous_primary_id = previous.connections[0].id if previous.connections else ""
+        mirrored = self.cleaner_model_role.model_copy(deep=True)
+        for index, connection in enumerate(mirrored.connections or []):
+            if index == 0 and connection.id == previous_primary_id:
+                source = previous
+            else:
+                source = previous_by_id.get(connection.id)
+            for field_name in _AVAILABILITY_FIELDS:
+                default = "unknown" if field_name == "availability_status" else ""
+                if field_name == "availability_message":
+                    default = "当前配置尚未测试。"
+                setattr(
+                    connection,
+                    field_name,
+                    getattr(source, field_name) if source is not None else default,
+                )
+        self.pdf_review_model_role = mirrored
+        self._drop_stale_review_verdicts()
+        if mirrored.connections:
+            for field_name in _AVAILABILITY_FIELDS:
+                setattr(mirrored, field_name, getattr(mirrored.connections[0], field_name))
+
+    def _drop_stale_review_verdicts(self) -> None:
+        """审核留下的测试结论只在配置没变时才算数。
+
+        镜像按连接 id 留着审核自己的结论；统一与复核换了模型、地址或密钥后，那条结论
+        说的是旧模型，留着会让开始任务时误报「上次看图测试未通过」。签名对不上就清掉。
+        """
+        from core.model_roles import (
+            ROLE_PDF_REVIEW,
+            model_config_signature,
+            resolve_effective_model_config,
+        )
+
+        for connection in self.pdf_review_model_role.connections or []:
+            if connection.availability_status == "unknown" and not connection.availability_signature:
+                continue
+            try:
+                current = model_config_signature(
+                    resolve_effective_model_config(
+                        self, ROLE_PDF_REVIEW, connection_id=connection.id, check_capability=False,
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - 解析不了就当配置变了，结论作废
+                logger.debug(f"[设置] 审核镜像解析连接 {connection.id} 失败，清掉旧结论：{exc!r}")
+                current = ""
+            if current and current == connection.availability_signature:
+                continue
+            connection.availability_status = "unknown"
+            connection.availability_message = "当前配置尚未测试。"
+            connection.availability_signature = ""
+            connection.availability_checked_at = ""
 
     @model_validator(mode="after")
     def _normalize_locked_pdf_concurrency(self):
@@ -2332,6 +2439,33 @@ def _has_legacy_rate_data(stored_version: int) -> bool:
     return raw is not None and bool(_pre_v38_tuned_rate(raw))
 
 
+def _has_legacy_review_data(stored_version: int | None) -> bool:
+    """Whether the v44 merge moves a connection (see core/model_roles_merge.py).
+
+    审核原来单独配置过、或者有连接跟随审核时，连接会挪位置、改写端点，第一次写回前
+    留一份原文件。审核单独配过、但合并时没搬过去的（本地模型、模型名空着、解析不了、
+    跟统一与复核重复）写回后就没了，也先备份。审核一直是默认值（跟随文本翻译、模型
+    留空）的，什么也不丢，不备份。
+    """
+    if stored_version is None or stored_version >= REVIEW_MERGED_SETTINGS_VERSION:
+        return False
+    raw = _raw_settings_payload()
+    if raw is None:
+        return False
+    from core.model_roles_merge import merge_legacy_review_payload
+
+    try:
+        _merged, report = merge_legacy_review_payload(raw, carry_keys=False)
+    except Exception as exc:
+        logger.debug(f"[设置] 判断 v44 合并是否要备份时解析失败，按要备份处理：{exc!r}")
+        return True
+    return bool(
+        report.moved_models
+        or report.converted_followers
+        or report.dropped
+    )
+
+
 def _has_legacy_pdf_route_data(stored_version: int | None) -> bool:
     """Whether the v42 upgrade drops a PDF route choice the user had made (see
     settings_migrations.pre_v42_pdf_route_choices); like the v38 rate migration,
@@ -2568,7 +2702,7 @@ def _inspect_settings_file() -> tuple[str, int | None, dict | None]:
     except Exception:
         return "unusable", stored_version, payload
     if stored_version < SETTINGS_SCHEMA_VERSION:
-        return "adopted", stored_version, _migrate_output_mode_default(_migrate_pdf_two_routes(_migrate_translation_types(_migrate_rate_settings(
+        return "adopted", stored_version, _migrate_review_into_cleaner(_migrate_output_mode_default(_migrate_pdf_two_routes(_migrate_translation_types(_migrate_rate_settings(
             _migrate_prompt_layers(
                 _migrate_smart_domain_default(
                     _migrate_palette_default(_migrate_theme_default(payload, stored_version), stored_version),
@@ -2577,8 +2711,40 @@ def _inspect_settings_file() -> tuple[str, int | None, dict | None]:
                 stored_version,
             ),
             stored_version,
-        ), stored_version), stored_version), stored_version)
+        ), stored_version), stored_version), stored_version), stored_version)
     return "current", stored_version, payload
+
+
+def _migrate_review_into_cleaner(payload: dict, stored_version: int) -> dict:
+    """v44：「图像翻译审核」并入「统一与复核」（见 core/model_roles_merge.py）。
+
+    按设置对象合并，因为要解析每条连接当时实际拨的端点。结果每次读都一样（文件写回前
+    每次读都会重新算一遍），连接 id 原样保留，密钥照旧找得到。顺带记下一次性提示。
+    """
+    if stored_version >= REVIEW_MERGED_SETTINGS_VERSION:
+        return payload
+    from core.model_roles_merge import merge_legacy_review_payload
+
+    try:
+        merged, report = merge_legacy_review_payload(payload)
+    except Exception as exc:
+        # 合并失败就按旧内容接管：审核在下次读时会跟着统一与复核走，但不会因此读不出设置。
+        logger.warning(f"[设置] 合并「图像翻译审核」到「统一与复核」失败，按原内容接管：{exc!r}")
+        return payload
+    notice = ModelRolesMergeNotice(pending=True, moved_models=report.moved_models)
+    if not report.moved_models and not report.converted_followers:
+        # 审核和统一与复核本来就是同一个模型（或审核没单独配过）：连接不用动，原样接管，
+        # 只记下一次性提示。原样返回也让 save_settings 里其他「旧内容要不要先备份」
+        # 的判断照旧看得到这份旧内容。写回时审核照常套成统一与复核的镜像。
+        # 但审核那一节要换成镜像：文件写回前每次读都停在旧版本号，校验器不会自动套，
+        # 不换的话这段时间里逐页审核还在用旧的审核设置。
+        return {
+            **payload,
+            "pdf_review_model_role": merged.pdf_review_model_role.model_dump(mode="json"),
+            "model_roles_merge_notice": notice.model_dump(mode="json"),
+        }
+    merged.model_roles_merge_notice = notice
+    return merged.model_dump(mode="json")
 
 
 def _recreate_settings_file(
@@ -3045,6 +3211,8 @@ def save_settings(settings: AppSettings, *, replace_incompatible: bool = False) 
                 _has_legacy_rate_data(stored_version)
                 or _has_legacy_pdf_route_data(stored_version)
                 or _has_legacy_output_mode_data(stored_version)
+                # v44 把审核并进统一与复核，连接搬了家；第一次写回前留一份原文件。
+                or _has_legacy_review_data(stored_version)
                 or AppSettings._migrate_legacy_image_model(_payload) != _payload
                 or (stored_version < 35 and _has_legacy_prompt_data(_raw_prompt_choices(stored_version)))
             ):
@@ -3055,6 +3223,9 @@ def save_settings(settings: AppSettings, *, replace_incompatible: bool = False) 
         if merged is not None:
             _adopt_settings_state(settings, merged)
         settings.settings_version = SETTINGS_SCHEMA_VERSION
+        # 调用方可能刚改过统一与复核：写盘前把审核镜像对齐，旧版软件读这份文件时
+        # 审核用的也是同一组连接。
+        settings.sync_review_with_cleaner()
         _write_text_atomic(
             SETTINGS_PATH,
             settings.model_dump_json(indent=2),
@@ -3083,10 +3254,12 @@ def update_settings_atomically(update: Callable[[AppSettings], bool]) -> bool:
             _has_legacy_rate_data(stored_version)
             or _has_legacy_pdf_route_data(stored_version)
             or _has_legacy_output_mode_data(stored_version)
+            or _has_legacy_review_data(stored_version)
         ):
             # 后台写入也可能是升级后的第一次写：先留一份旧文件（见 save_settings）。
             _backup_settings_file(f"settings_v{stored_version}_before_upgrade")
         current.settings_version = SETTINGS_SCHEMA_VERSION
+        current.sync_review_with_cleaner()
         _write_text_atomic(SETTINGS_PATH, current.model_dump_json(indent=2))
         return True
 

@@ -358,7 +358,7 @@ function taskSnapshotRows(task: TaskStatus): Array<[string, string]> {
   const models = Object.entries(modelSnapshot)
     .map(([role, value]) => {
       const model = record(value);
-      const name = tx(redactedText(model.label, ROLE_LABELS[role] ?? role));
+      const name = snapshotRoleName(role, model.label);
       return [name, redactedText(model.model, t("未记录"))].join(" ");
     })
     .join(" · ");
@@ -419,7 +419,7 @@ function taskSnapshotRows(task: TaskStatus): Array<[string, string]> {
         : Object.entries(modelSnapshot)
             .map(([role, value]) => {
               const model = record(value);
-              return throughputPhrase(tx(redactedText(model.label, ROLE_LABELS[role] ?? role)), record(model.throughput));
+              return throughputPhrase(snapshotRoleName(role, model.label), record(model.throughput));
             })
             .filter(Boolean)
             .join(" · "),
@@ -514,10 +514,18 @@ function connectionSwitchText(task: TaskStatus): string {
 const ROLE_LABELS: Record<string, string> = localized(() => ({
   translation: t("文本翻译模型"),
   image: t("图像翻译模型"),
-  pdf_review: t("图像翻译审核模型"),
-  review: t("图像翻译审核模型"),
-  cleaner: t("记忆库清洗模型"),
+  pdf_review: t("统一与复核模型"),
+  review: t("统一与复核模型"),
+  cleaner: t("统一与复核模型"),
 }));
+// 「记忆库清洗」改名「统一与复核」、「图像翻译审核」并入它以后，旧任务记录里存着的还是旧名字：
+// 这几个用途一律按现在的叫法显示。
+const RENAMED_ROLES = new Set(["pdf_review", "review", "cleaner"]);
+
+function snapshotRoleName(role: string, label: unknown): string {
+  if (RENAMED_ROLES.has(role)) return ROLE_LABELS[role];
+  return tx(redactedText(label, ROLE_LABELS[role] ?? role));
+}
 
 function hostOf(value: string): string {
   const raw = value.trim();
