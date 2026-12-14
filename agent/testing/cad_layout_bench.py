@@ -89,6 +89,7 @@ DEFAULT_SAMPLES: tuple[tuple[str, str, str], ...] = (
     ("tests/fixtures/cad/layout_bench/existing_bilingual.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/bilingual_notes_fr_source.dxf", "fr", "zh"),
     ("tests/fixtures/cad/layout_bench/legacy_gbk_codepage.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/dense_structure.dxf", "zh", "fr"),
     ("tests/quality_bench/readme_samples/floor_plan.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layered_sample.dxf", "zh", "fr"),
 )

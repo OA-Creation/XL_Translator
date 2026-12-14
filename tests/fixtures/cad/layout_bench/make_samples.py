@@ -285,10 +285,37 @@ def section_table(path: Path) -> None:
     doc.saveas(path)
 
 
+def dense_structure(path: Path) -> None:
+    """挤的结构平面：轴网、梁边上一串构件名，上下只隔 1.6–2 个字高、左右错开，像 A1 服装车间结构图。
+
+    正下方常被下一条挡住，旁边错开处有空：用来量「挤的地方压不压字」。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 36000, 20000)
+    for x in range(2000, 34001, 6000):
+        msp.add_line((x, 1500), (x, 18500), dxfattribs={"layer": "A-WALL"})
+    for y in range(2000, 18001, 4000):
+        msp.add_line((1500, y), (34500, y), dxfattribs={"layer": "A-WALL"})
+    names = ["框架梁", "次梁", "框架柱", "楼板", "构造柱", "圈梁", "过梁", "连梁", "悬挑梁", "基础梁"]
+    n = 0
+    for gx in range(5):
+        for gy in range(4):
+            x0, y0 = 2600 + gx * 6000, 2600 + gy * 4000
+            for k in range(4):
+                name = names[(n + k) % len(names)]
+                # 一串标注：上下隔 1.6–2 个字高，左右错开半个到一个词宽。
+                x = x0 + (k % 2) * H * 2.2 + (gx % 2) * H * 0.5
+                y = y0 + k * H * (1.6 + 0.4 * ((n + k) % 2))
+                _text(msp, f"{name}KL{n + k}", x, y)
+            n += 4
+    doc.saveas(path)
+
+
 SAMPLES = {
     "dense_rooms": dense_rooms,
     "legend_table": legend_table,
     "section_table": section_table,
+    "dense_structure": dense_structure,
     "leader_callouts": leader_callouts,
     "notes_mtext": notes_mtext,
     "existing_bilingual": existing_bilingual,

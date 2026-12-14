@@ -70,6 +70,8 @@ class LayoutParams:
 MTEXT_PITCH = 1.67
 #: 译文和别的文字之间至少留的空（译文字高的倍数）。
 TEXT_PAD = 0.1
+#: 兜底时重叠不到较小框的这个比例不算压字（和体检的压字口径一样）。
+OVERLAP_SLIGHT = 0.05
 
 
 # ── 输入、输出 ───────────────────────────────────────────────────────────────
@@ -138,7 +140,7 @@ class LayoutStats:
     slots: dict[str, int] = field(default_factory=dict)
 
 
-REVIEW_CROWDED = "缩到最小字号仍和别的文字重叠，按原文下方放，请核对"
+REVIEW_CROWDED = "附近空间不够，译文和别的文字有重叠，请核对"
 REVIEW_CELL = "格内缩到最小字号仍放不下，留在格内，请核对"
 REVIEW_NOTE_OUTSIDE = "说明在图框内放不下，译文放在图框外右侧，请核对"
 REVIEW_NOTE_CROWDED = "说明译文附近放不下，放在原文右侧可能压字，请核对"
@@ -364,8 +366,12 @@ class LayoutCore:
         return (cell.x_min - tol <= left and right <= cell.x_max + tol
                 and cell.y_min - tol <= bottom and top <= cell.y_max + tol)
 
-    def _label_candidates(self, item: LayoutItem) -> list[tuple[str, float, float]]:
-        """``(位置, 字高, 额外外移)``，按方案的顺序。"""
+    def _label_candidates(self, item: LayoutItem) -> list[tuple[float, str, float, float, float]]:
+        """``(基本分, 位置, 字高, 上下外移, 左右滑动)``，按基本分从小到大。
+
+        基本分 = 外移距离（字高）+ 4×字号损失 + 位置偏好（另一侧 0.3、同一行左右 1）。原来只试「缩字不外移」
+        和「原字号外移」两串，缩一点再挪一点、左右滑一点这类组合没试，挤的地方明明附近有空也只能压字。
+        """
         p = self.params
         h = item.char_height
         first = p.side if p.side in {"below", "above"} else "below"
@@ -376,18 +382,30 @@ class LayoutCore:
         while size >= p.size_min * h - 1e-9:
             sizes.append(size)
             size -= 0.1 * h
-        found: list[tuple[str, float, float]] = [(first, base, 0.0), (other, base, 0.0)]
-        found += [(first, size, 0.0) for size in sizes[1:]] + [(other, size, 0.0) for size in sizes[1:]]
-        found += [("right", base, 0.0), ("left", base, 0.0)]
-        shift = 0.5
-        while shift <= p.max_shift + 1e-9:
-            found.append((first, base, shift * h))
-            found.append((other, base, shift * h))
-            shift += 0.5
+        steps = []
+        step = 0.0
+        while step <= p.max_shift + 1e-9:
+            steps.append(step)
+            step += 0.5
+        found: list[tuple[float, str, float, float, float]] = []
+        for slot, preference in ((first, 0.0), (other, 0.3)):
+            for size in sizes:
+                loss = 4.0 * max(0.0, base - size) / h
+                for vshift in steps:
+                    for hshift in steps:
+                        if vshift + hshift > p.max_shift + 1e-9:
+                            continue
+                        for direction in ((0.0,) if hshift == 0 else (-1.0, 1.0)):
+                            found.append((vshift + hshift + loss + preference, slot, size, vshift * h,
+                                          direction * hshift * h))
+        for slot in ("right", "left"):
+            for size in sizes:
+                found.append((1.0 + 4.0 * max(0.0, base - size) / h, slot, size, 0.0, 0.0))
+        found.sort(key=lambda row: row[0])
         return found
 
     def _label_geometry(
-        self, item: LayoutItem, slot: str, size: float, shift: float,
+        self, item: LayoutItem, slot: str, size: float, shift: float, slide: float = 0.0,
     ) -> tuple[float, float, float, float, list[str]]:
         p = self.params
         h = item.char_height
@@ -401,6 +419,7 @@ class LayoutCore:
             x0 = right + gap if slot == "right" else left - gap - width
             return x0, x0 + width, middle - total / 2, middle + total / 2, lines
         x0, x1 = self._x_range(item, left, right, width)
+        x0, x1 = x0 + slide, x1 + slide
         # 矮格（表格一行）地方小：上下空按格内上下排的空（0.3 个译文字高），不按图面上的 0.7 / 0.35 个原文字高。
         tight = item.cell is not None and item.cell.height < 4.0 * h
         gap_below = 0.3 * size if tight else p.gap_below * h
@@ -419,49 +438,56 @@ class LayoutCore:
 
     def _place_label(self, item: LayoutItem) -> Placement:
         best: _Candidate | None = None
-        for slot, size, shift in self._label_candidates(item):
-            left, right, bottom, top, lines = self._label_geometry(item, slot, size, shift)
+        for base_score, slot, size, shift, slide in self._label_candidates(item):
+            # 候选按基本分排好了，穿线只会加分：已有的比剩下的基本分还低，就不用再试。
+            if best is not None and best.score <= base_score + 1e-9:
+                break
+            left, right, bottom, top, lines = self._label_geometry(item, slot, size, shift, slide)
             if not self._inside_cell(item, left, right, bottom, top):
                 continue
             box = self._box(left, right, bottom, top)
             if self._blocked(box, size):
                 continue
-            score = self._score(item, slot, size, shift, box)
+            score = base_score + 0.25 * self._crossings(box)
             if best is None or score < best.score - 1e-9:
                 best = _Candidate(slot, score, left, right, bottom, top, tuple(lines), size,
                                   self._attachment(item, slot != "above"))
-                if score <= 1e-9:
-                    break
         review = ""
         if best is None:
-            best = self._fallback(item)
-            review = REVIEW_CROWDED
+            best, overlaps = self._fallback(item)
+            review = REVIEW_CROWDED if overlaps else ""
         self.stats.labels += 1
         return self._placement(item, "label", best, review)
 
-    def _fallback(self, item: LayoutItem) -> _Candidate:
-        """都放不下：最小字号。格内的先贴着格放；还压字就出格也不压字（压字看不清，比出格糟）；
-        还不行就放在第一个位置，列复核。不推远、不拉引线。"""
-        size = self.params.size_min * item.char_height
-        first = self.params.side if self.params.side in {"below", "above"} else "below"
-        found: list[tuple[float, str, tuple[float, float, float, float], list[str]]] = []
-        for slot in (first, "above" if first == "below" else "below", "right", "left"):
-            left, right, bottom, top, lines = self._label_geometry(item, slot, size, 0.0)
+    def _fallback(self, item: LayoutItem) -> tuple[_Candidate, bool]:
+        """带保护垫都放不下：在同一批位置里挑压字最少的，返回 ``(位置, 是否真的压字)``。
+
+        先看真的压不压字（不算保护垫，重叠不到较小框的 ``OVERLAP_SLIGHT`` 不算），再看在不在格里（格内的先
+        贴着格放；还压字就出格也不压字，压字看不清，比出格糟），再按基本分。都压字就挑重叠面积最小的（一般是
+        最小字号），列复核。不推远、不拉引线。
+
+        以前兜底只试最小字号四个位置、带着保护垫判断，挤的地方只差一点点的也当压字放在第一个位置并列复核：
+        真图复测请复核从个位数涨到 86–220 条，合成密排样图 19 条里实际一条都没压到字。"""
+        best: tuple[tuple[int, float, float], _Candidate] | None = None
+        for base_score, slot, size, shift, slide in self._label_candidates(item):
+            left, right, bottom, top, lines = self._label_geometry(item, slot, size, shift, slide)
             spots = [(left, right, bottom, top)]
             if item.cell is not None:
                 spots.insert(0, _clamp_into(item.cell, left, right, bottom, top))
             for rank, spot in enumerate(spots):
                 box = self._box(*spot)
-                if not self._blocked(box, size):
-                    found.append((rank * 10.0 + self._score(item, slot, size, 0.0, box), slot, spot, lines))
+                ratio, area = self.index.text_overlap(box)
+                clean = ratio <= OVERLAP_SLIGHT
+                key = (0 if clean else 1, 0.0 if clean else area, rank * 10.0 + base_score)
+                if best is None or key < best[0]:
+                    best = (key, _Candidate(slot, math.inf, *spot, tuple(lines), size,
+                                            self._attachment(item, slot != "above")))
+                if clean:
                     break
-        if found:
-            _score, slot, (left, right, bottom, top), lines = min(found, key=lambda row: row[0])
-        else:
-            slot = first
-            left, right, bottom, top, lines = self._label_geometry(item, slot, size, 0.0)
-        return _Candidate(slot, math.inf, left, right, bottom, top, tuple(lines), size,
-                          self._attachment(item, slot != "above"))
+            if best is not None and best[0][0] == 0 and best[0][2] <= base_score + 1e-9:
+                break
+        assert best is not None
+        return best[1], best[0][0] == 1
 
     def _placement(self, item: LayoutItem, kind: str, best: _Candidate, review: str,
                    source_move: SourceMove | None = None) -> Placement:
