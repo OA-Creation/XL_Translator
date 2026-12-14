@@ -2688,7 +2688,7 @@ class PdfImageTranslationRunner(
             if getattr(self._settings.pdf, "generate_bilingual_pdf", False):
                 self._log("INFO", "另生成一份原文和译文并排的双语对照 PDF")
             if review_enabled:
-                self._log("INFO", "已开启逐页审核：每页译图先经审核模型检查，通过后再采用。")
+                self._log("INFO", "已开启逐页审核：每页译图先经统一与复核模型检查，通过后再采用。")
                 self._emit_review_status()
 
             prepared_files = self._prepare_pdf_files(

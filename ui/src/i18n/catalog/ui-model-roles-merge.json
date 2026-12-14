@@ -86,5 +86,25 @@
   "开启「自动识别场景」且内容较多时，再找出文中反复出现的词，由统一与复核模型（不可用时由文本翻译模型）结合文档说明定下统一译法，每份文件一次。": {
     "en": "With Auto-detect scenario on and enough content, recurring terms are found and the Consistency & review model (or the text translation model if it is unavailable) settles one translation for each, using the document notes, once per file.",
     "fr": "Avec la détection automatique du scénario et suffisamment de contenu, les termes récurrents sont repérés et le modèle de cohérence et vérification (ou le modèle de traduction de texte s’il est indisponible) fixe une traduction unique pour chacun, d’après les notes du document, une fois par fichier."
+  },
+  "每页由统一与复核模型检查一遍（另有费用）": {
+    "en": "Each page is checked by the Consistency & review model (extra cost)",
+    "fr": "Chaque page est vérifiée par le modèle de cohérence et vérification (coût supplémentaire)"
+  },
+  "每页翻译完成后由统一与复核模型检查版式和文字是否完整，并提示复核有问题的页面。每页将额外调用一次模型，产生额外费用。": {
+    "en": "After each page is translated, the Consistency & review model checks that the layout and text are complete and flags pages for review. Each page requires one extra model call, which incurs additional cost.",
+    "fr": "Après la traduction de chaque page, le modèle de cohérence et vérification contrôle que la mise en page et le texte sont complets, et signale les pages à vérifier. Cela ajoute un appel au modèle par page, donc un coût supplémentaire."
+  },
+  "统一与复核模型不能识别图片，之后的页面未审核": {
+    "en": "the Consistency & review model cannot read images, so later pages were not checked",
+    "fr": "le modèle de cohérence et vérification ne lit pas les images ; les pages suivantes n'ont pas été contrôlées"
+  },
+  "统一与复核模型逐页检查版式与译文完整性": {
+    "en": "The Consistency & review model checks the layout and completeness of each page",
+    "fr": "Le modèle de cohérence et vérification contrôle la mise en page et l'exhaustivité de chaque page"
+  },
+  "填写服务商、模型和 API 密钥后，点击「测试连接」确认配置可用。文本翻译、图像翻译、统一与复核可分别使用不同的模型；逐页审核用的是统一与复核的模型。": {
+    "en": "Enter the provider, model and API key, then click “Test connection” to confirm the configuration works. Text translation, image translation and Consistency & review can each use a different model; page-by-page review uses the Consistency & review model.",
+    "fr": "Renseignez le fournisseur, le modèle et la clé API, puis cliquez sur « Tester la connexion » pour vérifier que la configuration fonctionne. La traduction de texte, la traduction d'images et Cohérence et vérification peuvent chacun utiliser un modèle différent ; la vérification page par page utilise le modèle de Cohérence et vérification."
   }
 }

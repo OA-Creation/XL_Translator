@@ -403,7 +403,7 @@ def check_pdf_review_connectivity(
         detail = probe.reply
     else:
         last_error = _sanitize_error(probe.error) if probe.error is not None else ""
-        message = last_error or "审核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。"
+        message = last_error or "统一与复核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。"
         if probe.error is not None and is_model_not_found_error(probe.error):
             # 「没有这个模型」常是 400，报错原文里没有 404，上面那句认不出来。
             message = f"{config.label}连接测试失败：{MODEL_NOT_FOUND_MESSAGE}"
@@ -524,7 +524,7 @@ def _sanitize_error(exc: BaseException) -> str:
     logger.debug(f"[PDF审核] 连接测试失败原始错误：{_exception_text(exc)}")
     return humanize_error(
         str(exc),
-        fallback="审核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。",
+        fallback="统一与复核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。",
     )
 
 

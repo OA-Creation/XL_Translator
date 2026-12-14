@@ -138,5 +138,13 @@
   "模型最近几次均未返回可用结果，请稍后重试，或在设置中检查统一与复核模型。": {
     "en": "The model has not returned a usable result for the last few attempts. Try again later, or check the Consistency & review model in Settings.",
     "fr": "Le modèle n’a renvoyé aucun résultat exploitable lors des dernières tentatives. Réessayez plus tard ou vérifiez le modèle de cohérence et vérification dans les paramètres."
+  },
+  "统一与复核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。": {
+    "en": "The Consistency & review model did not respond properly. Check this connection's address, API key and model name.",
+    "fr": "Le modèle de cohérence et vérification n'a pas répondu correctement. Vérifiez l'adresse, la clé API et le nom du modèle de cette connexion."
+  },
+  "已开启逐页审核：每页译图先经统一与复核模型检查，通过后再采用。": {
+    "en": "Page-by-page review is on: each translated image is checked by the Consistency & review model before it is used.",
+    "fr": "Vérification page par page activée : chaque image traduite est contrôlée par le modèle de cohérence et vérification avant d'être retenue."
   }
 }
