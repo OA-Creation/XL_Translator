@@ -1,9 +1,10 @@
-"""CAD 排版第 3 步（开关 cad_layout_core）：新排版核心排标签、表格格、引线标注。
+"""CAD 排版第 3、4 步（开关 cad_layout_core）：新排版核心排标签、表格格、引线标注、大段说明。
 
 - 译文默认在原文下方（「译文在上」时上方），字高 0.8 倍，太宽按词换行；
 - 只硬性不压字、不出格；放不下按固定顺序换位置、缩字，最后缩到最小字号列复核，不推远；
 - 一格一段的原文和译文格内上下排，两边一起缩；
-- 引线标注的译文贴着肩线下面。
+- 引线标注的译文贴着肩线下面；
+- 大段说明整块对整块：右侧并排顶端对齐 → 下方 → 附近空处，字高不超过原文，不出图框。
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import core.cad_translation as ct
 from core.cad_bilingual_v3 import ClosedCellBounds, OrientedBox, estimate_clean_text_width
 from core.cad_layout_core import (
     REVIEW_CROWDED,
+    REVIEW_NOTE_OUTSIDE,
     LayoutCore,
     LayoutItem,
     LayoutParams,
@@ -192,6 +194,53 @@ def test_leader_translation_sits_under_shoulder_wrapped_to_its_length():
     assert len(placed.lines) >= 2
 
 
+# ── 大段说明 ─────────────────────────────────────────────────────────────────
+
+NOTE = "1. Tous les murs sans indication sont en blocs de béton cellulaire de 200 mm.\n2. Les portes coupe-feu ont un ferme-porte."
+
+
+def _note(box: OrientedBox, frame=None, h: float = 5.0) -> LayoutItem:
+    return _item("n", NOTE, box, h=h, note=True, frame=frame)
+
+
+def test_note_goes_right_side_by_side_top_aligned_keeping_paragraphs():
+    source = _box(0, 0, 150, 40)
+    placement = LayoutCore(0.0, [source], []).place([_note(source)])[0]
+    left, right, bottom, top = _bounds(placement)
+    assert placement.kind == "note" and placement.slot == "right"
+    assert left == pytest.approx(160.0) and top == pytest.approx(40.0)  # 隔 2 个字高，顶端对齐
+    assert placement.attachment == 1
+    assert placement.lines[0].startswith("1.") and any(line.startswith("2.") for line in placement.lines)
+    assert 4.0 - 1e-6 <= placement.height <= 5.0 + 1e-6  # 字高 0.8–1 倍原文
+    assert right - left <= 150.0 + 1e-6  # 和原文块一样宽
+
+
+def test_note_goes_below_when_right_is_outside_the_frame():
+    source = _box(0, 0, 150, 40)
+    frame = (-10.0, 170.0, -400.0, 60.0)
+    placement = LayoutCore(0.0, [source], []).place([_note(source, frame)])[0]
+    left, right, bottom, top = _bounds(placement)
+    assert placement.slot == "below" and left == pytest.approx(0.0) and top == pytest.approx(-5.0)
+    assert right <= 170.0 and bottom >= -400.0
+
+
+def test_note_with_no_room_in_frame_goes_outside_for_review():
+    source = _box(0, 0, 150, 40)
+    frame = (-5.0, 155.0, -5.0, 45.0)
+    placement = LayoutCore(0.0, [source], []).place([_note(source, frame)])[0]
+    assert placement.review == REVIEW_NOTE_OUTSIDE
+    assert _bounds(placement)[0] > 155.0
+    assert placement.height == pytest.approx(4.0)  # 已缩到 0.8 倍
+
+
+def test_note_avoids_other_text():
+    source = _box(0, 0, 150, 40)
+    other = _box(155, -300, 600, 50)  # 右边整片是别的字
+    placement = LayoutCore(0.0, [source, other], []).place([_note(source)])[0]
+    assert placement.slot == "below"
+    assert not placement.box.intersects(other)
+
+
 # ── 整条流程 ─────────────────────────────────────────────────────────────────
 
 
@@ -207,6 +256,8 @@ SAMPLES = (
     ("tests/fixtures/cad/layout_bench/legend_table.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/leader_callouts.dxf", "zh", "fr"),
     ("tests/quality_bench/readme_samples/floor_plan.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/notes_mtext.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/legacy_gbk_codepage.dxf", "zh", "fr"),
 )
 
 
@@ -220,6 +271,9 @@ def test_bench_with_layout_core_has_no_overlap_and_less_spill(tmp_path, layout_o
     assert results["dense_rooms"]["wide_single_line_20"] <= 0.1
     assert results["leader_callouts"]["wide_single_line_20"] == 0.0
     assert results["floor_plan"]["out_of_container_rate"] <= 0.1
+    for name in ("floor_plan", "notes_mtext", "legacy_gbk_codepage"):
+        assert results[name]["far_count"] == 0, name  # 大段说明不再跑远
+        assert results[name]["height_ratio_max"] <= 1.1, name
     for path in tmp_path.glob("*.dxf"):
         records = ct._parse_dxf(path.read_text(encoding="utf-8"))  # 写出来的图读得回来
         assert records[-1].value.strip() == "EOF"

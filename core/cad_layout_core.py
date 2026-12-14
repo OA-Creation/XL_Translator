@@ -55,6 +55,10 @@ class LayoutParams:
     cell_padding: float = 0.15
     #: 格内原文最多缩到。
     source_min: float = 0.7
+    #: 大段说明：译文字高从原文字高起缩，最小到这个比例；和原文块之间左右空、上下空（字高）。
+    notes_min: float = 0.8
+    notes_gap_side: float = 2.0
+    notes_gap_below: float = 1.0
     #: 多行译文的行距（CAD 多行文字一行占 1.67 个字高，再乘这个系数）。
     line_spacing: float = 1.0
 
@@ -87,6 +91,10 @@ class LayoutItem:
     #: 原文下面紧贴的肩线（文字局部坐标）：``(left, right, y)``。
     shoulder: tuple[float, float, float] | None = None
     source_width: float = 0.0
+    #: 大段说明（说明块、多行的多行文字）：整块对整块，放原文块右侧并排或下方。
+    note: bool = False
+    #: 原文所在图框（文字局部坐标 ``left, right, bottom, top``）：说明译文不出这个框。
+    frame: tuple[float, float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -129,6 +137,8 @@ class LayoutStats:
 
 REVIEW_CROWDED = "缩到最小字号仍和别的文字重叠，按原文下方放，请核对"
 REVIEW_CELL = "格内缩到最小字号仍放不下，留在格内，请核对"
+REVIEW_NOTE_OUTSIDE = "说明在图框内放不下，译文放在图框外右侧，请核对"
+REVIEW_NOTE_CROWDED = "说明译文附近放不下，放在原文右侧可能压字，请核对"
 
 
 # ── 换行 ─────────────────────────────────────────────────────────────────────
@@ -234,7 +244,8 @@ class LayoutCore:
     def place(self, items: Sequence[LayoutItem]) -> list[Placement]:
         order = sorted(
             items,
-            key=lambda item: (0 if item.cell is not None and item.sole and item.movable else
+            key=lambda item: (-1 if item.note else
+                              0 if item.cell is not None and item.sole and item.movable else
                               1 if item.shoulder is not None else 2,
                               -round(_to_local(item.source.cx, item.source.cy, self.rotation)[1], 6),
                               round(_to_local(item.source.cx, item.source.cy, self.rotation)[0], 6)),
@@ -246,7 +257,9 @@ class LayoutCore:
             if result is not None:
                 self._record(item, result, placed)
                 continue
-            if item.cell is not None and item.sole and item.movable:
+            if item.note:
+                result = self._place_note(item)
+            elif item.cell is not None and item.sole and item.movable:
                 result = self._place_in_cell(item)
             if result is None and item.shoulder is not None:
                 result = self._place_leader(item)
@@ -268,7 +281,8 @@ class LayoutCore:
 
     def _rows(self, items: Sequence[LayoutItem]) -> list[list[LayoutItem]]:
         """同一排的标签：同字高（差 10% 内）、文字中线差不到 0.25 个字高，至少两条。"""
-        labels = [item for item in items if item.shoulder is None and not (item.cell is not None and item.sole)]
+        labels = [item for item in items
+                  if not item.note and item.shoulder is None and not (item.cell is not None and item.sole)]
         labels.sort(key=lambda item: (self._source_bounds(item)[2] + self._source_bounds(item)[3]) / 2)
         rows: list[list[LayoutItem]] = []
         for item in labels:
@@ -457,6 +471,73 @@ class LayoutCore:
             width_factor=item.width_factor, box=self._box(best.left, best.right, best.bottom, best.top),
             anchor=anchor, attachment=best.attachment, source_move=source_move, review=review,
         )
+
+    # ── 大段说明 ──
+    def _place_note(self, item: LayoutItem) -> Placement:
+        """方案第 4④ 节 D：整块对整块，宽度和原文块一样，字高从原文字高缩到 ``notes_min``。
+        依次试：原文块右侧并排顶端对齐 → 原文块下方左对齐 → 附近空处（一个块宽、块高以内）→ 图框外右侧（列复核）。
+        都在原文所在图框内，不压字。"""
+        p = self.params
+        h = item.char_height
+        left, right, bottom, top = self._source_bounds(item)
+        wrap = max(right - left, 15.0 * h)
+        sizes = []
+        ratio = 1.0
+        while ratio >= p.notes_min - 1e-9:
+            sizes.append(ratio * h)
+            ratio -= 0.1
+        layouts = []
+        for size in sizes:
+            lines, width = wrap_lines(item.translation, wrap, size, item.width_factor, item.font_class)
+            layouts.append((size, lines, width, block_height(len(lines), size, p)))
+
+        def fits(x0: float, top_y: float, layout) -> _Candidate | None:
+            size, lines, width, total = layout
+            box_l, box_r, box_b, box_t = x0, x0 + width, top_y - total, top_y
+            if item.frame is not None:
+                f_l, f_r, f_b, f_t = item.frame
+                if box_l < f_l or box_r > f_r or box_b < f_b or box_t > f_t:
+                    return None
+            if self._blocked(self._box(box_l, box_r, box_b, box_t), size):
+                return None
+            return _Candidate("note", 0.0, box_l, box_r, box_b, box_t, tuple(lines), size, 1)
+
+        side_x = right + p.notes_gap_side * h
+        below_top = bottom - p.notes_gap_below * h
+        for layout in layouts:
+            for slot, x0, top_y in (("right", side_x, top), ("below", left, below_top)):
+                found = fits(x0, top_y, layout)
+                if found is not None:
+                    found.slot = slot
+                    return self._note_placement(item, found, "")
+        # 附近空处：右侧往下、下方往右，步长 2 个字高，最远一个块宽 / 块高。
+        smallest = layouts[-1]
+        step = 2.0 * h
+        block_w, block_h = right - left, top - bottom
+        tries: list[tuple[float, float, float]] = []
+        k = 1
+        while k * step <= max(block_w, block_h) + 1e-9:
+            if k * step <= block_h + 1e-9:
+                tries.append((k * step, side_x, top - k * step))
+            if k * step <= block_w + 1e-9:
+                tries.append((k * step, left + k * step, below_top))
+            k += 1
+        for _distance, x0, top_y in sorted(tries):
+            found = fits(x0, top_y, smallest)
+            if found is not None:
+                found.slot = "nearby"
+                return self._note_placement(item, found, "")
+        size, lines, width, total = smallest
+        if item.frame is not None and side_x + width > item.frame[1]:
+            x0 = item.frame[1] + p.notes_gap_side * h
+            candidate = _Candidate("outside", 0.0, x0, x0 + width, top - total, top, tuple(lines), size, 1)
+            return self._note_placement(item, candidate, REVIEW_NOTE_OUTSIDE)
+        candidate = _Candidate("right", 0.0, side_x, side_x + width, top - total, top, tuple(lines), size, 1)
+        return self._note_placement(item, candidate, REVIEW_NOTE_CROWDED)
+
+    def _note_placement(self, item: LayoutItem, candidate: _Candidate, review: str) -> Placement:
+        self.stats.labels += 1
+        return self._placement(item, "note", candidate, review)
 
     # ── 引线标注 ──
     def _place_leader(self, item: LayoutItem) -> Placement | None:

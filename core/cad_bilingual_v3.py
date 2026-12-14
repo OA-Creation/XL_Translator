@@ -2735,6 +2735,35 @@ def apply_v3_bilingual_writeback(
         records[:] = tracked
 
 
+@dataclass(frozen=True)
+class _CoreNoteBlock:
+    """交给新排版核心的一个说明块（几段单行文字）：原文不动，整块译文写成一段多行文字。"""
+
+    hids: tuple[int, ...]
+    source: str
+    translation: str
+    box: OrientedBox
+    height: float
+    frame: tuple[float, float, float, float] | None
+    layer: str
+    style: str
+    container: tuple[str, str]
+
+
+@dataclass(frozen=True)
+class _CoreJob:
+    """新排版核心的一条活：排版条目、落位实体（译文插在它后面）、盖住的实体、原文译文、原图层样式。"""
+
+    item: Any
+    anchor: int
+    hids: tuple[int, ...]
+    source: str
+    translation: str
+    layer: str
+    style: str
+    source_width_factor: float
+
+
 def _cell_like(cell: Any, container: tuple[str, str], height: float, extents: Mapping[tuple[str, str], float]) -> bool:
     """表格格子、小房间这类封闭格（不是整张图框、大片区域）：译文不许出这个格。"""
     if cell.height > 20.0 * height or cell.width > 60.0 * height:
@@ -2769,19 +2798,42 @@ def _apply_layout_core(
     font: tuple[str, str] | None,
     cjk_fonts: Collection[tuple[str, str] | None],
     style_fonts: Mapping[str, str],
+    note_blocks: Sequence[_CoreNoteBlock],
     tick: Callable[[str, int, int], None],
     check_stop: Callable[[], None] | None,
 ) -> None:
-    """CAD 排版第 3 步：标签、表格格、引线标注交给 :mod:`core.cad_layout_core` 排，再写回。"""
+    """CAD 排版第 3、4 步：标签、表格格、引线标注、大段说明交给 :mod:`core.cad_layout_core` 排，再写回。"""
     from core.cad_layout_core import LayoutCore, LayoutItem, LayoutParams, find_shoulder
     from core.cad_text_merge import _leader_segments
 
     params = LayoutParams(side="above" if display_mode == "translation_first" else "below")
     head_ranges = _entity_head_to_range(records)
     leaders = _leader_segments(records)
-    groups: dict[tuple[tuple[str, str], float], list[tuple[int, Any, str, DxfTextGeometry, LayoutItem]]] = {}
+    # 每条要排的：(容器, 方向) → [(排版条目, 落位的实体, 这条盖住的实体, 原文, 译文, 原图层, 原样式, 原宽度系数)]
+    groups: dict[tuple[tuple[str, str], float], list[_CoreJob]] = {}
+
+    def frame_of(container: tuple[str, str], box: OrientedBox, height: float):
+        if abs((box.rotation_deg + 180.0) % 360.0 - 180.0) > 1e-3:
+            return None
+        all_boxes = [
+            (g.obb.aabb()[0], g.obb.aabb()[2], g.obb.aabb()[1], g.obb.aabb()[3])
+            for _hid, g in obbs_by_container.get(container, ())
+        ]
+        left, right, bottom, top = box.local_bounds()
+        return _detect_sheet_frame((left, right, bottom, top), solid_segments.get(container, ()), all_boxes, height)[0]
+
+    def text_style(translation: str, source_style: str) -> tuple[str, float, str]:
+        target_cjk = sum(1 for char in translation if "\u3400" <= char <= "\u9fff") >= max(1, len(translation) // 4)
+        _size, wf = optical_bilingual_size(1.0, target_is_cjk=target_cjk)
+        # 按写回时真正用的样式估字宽（译文样式多半是 romans 这类细体，比原文的字宽）。
+        style = _pick_v3_text_style(translation, source_style, style_name=style_name, font=font, cjk_fonts=cjk_fonts)
+        return style, wf, _infer_font_class(translation, style_fonts.get(style.upper()))
+
+    in_note_blocks = {hid for blk in note_blocks for hid in blk.hids}
     for hid, (unit, translation) in changed.items():
-        if hid in stats.handled_head_ids or hid not in head_ranges or hid not in entity_info_by_head:
+        if hid in stats.handled_head_ids or hid in in_note_blocks:
+            continue
+        if hid not in head_ranges or hid not in entity_info_by_head:
             continue
         if unit.entity_type not in {"TEXT", "MTEXT", "ATTRIB"} or not str(translation).strip():
             continue
@@ -2797,30 +2849,29 @@ def _apply_layout_core(
         rotation = round(geom.rotation_deg % 360.0, 3)
         source = group_obbs.get(hid, geom.obb)
         left, right, bottom, _top = OrientedBox(source.cx, source.cy, source.width, source.height, rotation).local_bounds()
-        cell = find_cell(ent.container, geom)
+        # 三行以上的多行文字是大段说明：整块对整块排（第 4 步）。
+        note = geom.entity_type == "MTEXT" and geom.line_count >= 3
+        cell = None if note else find_cell(ent.container, geom)
         sole = False
         if cell is not None:
             sole = hid not in group_obbs and sole_occupant(cell, ent.container, hid, geom)
             if not sole and not _cell_like(cell, ent.container, h, container_extents):
                 cell = None
         shoulder = None
-        if cell is None:
+        if cell is None and not note:
             local = [
                 (*_to_local(x1, y1, rotation), *_to_local(x2, y2, rotation))
                 for x1, y1, x2, y2 in (*solid_segments.get(ent.container, ()), *leaders.get(ent.container, ()))
             ]
             shoulder = find_shoulder(left, right, bottom, h, local)
-        target_cjk = sum(1 for char in translation if "\u3400" <= char <= "\u9fff") >= max(1, len(translation) // 4)
-        _size, wf = optical_bilingual_size(h, target_is_cjk=target_cjk)
-        # 按写回时真正用的样式估字宽（译文样式多半是 romans 这类细体，比原文的字宽）。
-        style = _pick_v3_text_style(str(translation), geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts)
+        style, wf, font_class = text_style(str(translation), geom.style)
         item = LayoutItem(
             key=str(hid),
             translation=str(translation).strip(),
             source=source,
             char_height=h,
             width_factor=wf,
-            font_class=_infer_font_class(str(translation), style_fonts.get(style.upper())),
+            font_class=font_class,
             halign={1: 1, 4: 1, 2: 2}.get(geom.halign, 0) if geom.entity_type != "MTEXT"
             else {2: 1, 5: 1, 8: 1, 3: 2, 6: 2, 9: 2}.get(geom.attachment_point, 0),
             cell=cell,
@@ -2828,31 +2879,48 @@ def _apply_layout_core(
             movable=unit.entity_type in {"TEXT", "ATTRIB"} and hid not in group_obbs,
             shoulder=shoulder,
             source_width=right - left,
+            note=note,
+            frame=frame_of(ent.container, source, h) if note else None,
         )
-        groups.setdefault((ent.container, rotation), []).append((hid, unit, translation, geom, item))
+        groups.setdefault((ent.container, rotation), []).append(
+            _CoreJob(item, hid, (hid,), unit.plain_text, str(translation), geom.layer, geom.style, geom.width_factor),
+        )
+
+    for blk in note_blocks:
+        if not blk.translation.strip() or not any(hid in head_ranges for hid in blk.hids):
+            continue
+        anchor = max((hid for hid in blk.hids if hid in head_ranges), key=lambda hid: head_ranges[hid][0])
+        style, wf, font_class = text_style(blk.translation, blk.style)
+        item = LayoutItem(
+            key=f"note:{anchor}", translation=blk.translation.strip(), source=blk.box, char_height=blk.height,
+            width_factor=wf, font_class=font_class, source_width=blk.box.width, note=True, frame=blk.frame,
+        )
+        groups.setdefault((blk.container, 0.0), []).append(
+            _CoreJob(item, anchor, blk.hids, blk.source, blk.translation, blk.layer, blk.style, 1.0),
+        )
 
     total = sum(len(items) for items in groups.values())
     done = 0
-    plans: list[tuple[int, Any, str, DxfTextGeometry, Any]] = []
-    for (container, rotation), items in groups.items():
+    plans: list[tuple[_CoreJob, Any]] = []
+    for (container, rotation), jobs in groups.items():
         texts = [geom.obb for _hid, geom in obbs_by_container.get(container, ())]
         core = LayoutCore(
             rotation, [*texts, *placed_obbs.get(container, ())], line_segments.get(container, ()),
             params, check_stop=check_stop,
         )
-        by_key = {item.key: (hid, unit, translation, geom) for hid, unit, translation, geom, item in items}
-        for placement in core.place([row[4] for row in items]):
-            hid, unit, translation, geom = by_key[placement.key]
-            plans.append((hid, unit, translation, geom, placement))
+        by_key = {job.item.key: job for job in jobs}
+        for placement in core.place([job.item for job in jobs]):
+            plans.append((by_key[placement.key], placement))
             placed_obbs.setdefault(container, []).append(placement.box)
             done += 1
             tick(V3_STEP_CALLOUTS, done, total)
 
     # 倒着按记录位置写，前面的下标不受影响。
     order = _entity_head_to_range(records)
-    plans.sort(key=lambda row: order.get(row[0], (0, 0))[0], reverse=True)
-    for written_no, (hid, unit, translation, geom, placement) in enumerate(plans, 1):
+    plans.sort(key=lambda row: order.get(row[0].anchor, (0, 0))[0], reverse=True)
+    for written_no, (job, placement) in enumerate(plans, 1):
         tick(V3_STEP_CALLOUT_WRITES, written_no, len(plans))
+        hid = job.anchor
         span = _entity_head_to_range(records).get(hid)
         if span is None:
             continue
@@ -2861,15 +2929,13 @@ def _apply_layout_core(
         if move is not None:
             _update_entity_in_place_v3(
                 records, start, end,
-                world_x=move.x, world_y=move.y, height=move.height, width_factor=geom.width_factor,
+                world_x=move.x, world_y=move.y, height=move.height, width_factor=job.source_width_factor,
                 halign=move.halign, valign=move.valign, new_text=None, style=None, can_mark=can_mark,
             )
-            span = _entity_head_to_range(records).get(hid)
-            if span is None:
-                continue
-            start, end = span
-        layer = ensure_layer(geom.layer)
-        span = _entity_head_to_range(records).get(hid) or (start, end)
+        layer = ensure_layer(job.layer)
+        span = _entity_head_to_range(records).get(hid)
+        if span is None:
+            continue
         start, end = span
         owner_handle, paperspace = _entity_owner_and_space(records[start + 1:end])
         text = "\n".join(placement.lines)
@@ -2881,7 +2947,7 @@ def _apply_layout_core(
             layer=layer,
             handle=handles.next(),
             owner_handle=owner_handle,
-            style=_pick_v3_text_style(text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts),
+            style=_pick_v3_text_style(text, job.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts),
             rotation_deg=placement.box.rotation_deg,
             attachment_point=placement.attachment,
             ref_width=0.0,
@@ -2892,15 +2958,17 @@ def _apply_layout_core(
         )
         insert_at = _entity_insert_after(records, start, end)
         records[insert_at:insert_at] = emitted
-        stats.handled_head_ids.add(hid)
+        stats.handled_head_ids.update(job.hids)
         stats.bilingual_added += 1
         if placement.kind == "cell":
             stats.closed_cells_placed += 1
+        elif placement.kind == "note":
+            stats.notes_blocks_placed += 1
         else:
             stats.callouts_placed += 1
         if placement.review:
             stats.layout_unresolved.append({
-                "source": unit.plain_text, "translation": translation, "reason": placement.review,
+                "source": job.source, "translation": job.translation, "reason": placement.review,
             })
 
 
@@ -3065,6 +3133,39 @@ def _apply_v3_bilingual_writeback(
             obstacle_segments=obs_segs,
             global_occupied_boxes=tuple(all_boxes),
         )
+
+    core_note_blocks: list[_CoreNoteBlock] = []
+    if active_blocks and is_enabled(CAD_LAYOUT_CORE):
+        # CAD 排版第 4 步：不斜的说明块交给新排版核心，原文一字不动，译文整块放右侧并排或下方。
+        kept_blocks = []
+        for blk in active_blocks:
+            if abs((blk.rotation + 180.0) % 360.0 - 180.0) > 1e-3:
+                kept_blocks.append(blk)
+                continue
+            hids = tuple(dict.fromkeys(
+                note_ctx.entity_no_to_head_id[eid] for eid in blk.entity_ids if eid in note_ctx.entity_no_to_head_id
+            ))
+            if not hids:
+                kept_blocks.append(blk)
+                continue
+            clauses = block_clause_tr.get(blk.block_id, {})
+            parts = [block_title_tr[blk.block_id]] if blk.block_id in block_title_tr else []
+            parts += [clauses[index] for index in sorted(clauses)]
+            source_parts = [blk.title_text] if blk.title_text else []
+            source_parts += [clause.source_text for clause in blk.clauses]
+            bl, br, bb, bt = blk.bbox
+            core_note_blocks.append(_CoreNoteBlock(
+                hids=hids,
+                source="\n".join(source_parts),
+                translation="\n".join(parts),
+                box=OrientedBox((bl + br) / 2, (bb + bt) / 2, br - bl, bt - bb, 0.0),
+                height=blk.dominant_height,
+                frame=block_contexts[blk.block_id].sheet_inner_rect,
+                layer=blk.layer,
+                style=blk.style,
+                container=blk.container,
+            ))
+        active_blocks = kept_blocks
 
     if active_blocks:
         notes_mode = normalize_notes_layout_mode(getattr(options, "notes_layout_mode", "auto"))
@@ -3312,6 +3413,7 @@ def _apply_v3_bilingual_writeback(
             font=font,
             cjk_fonts=cjk_fonts,
             style_fonts=style_fonts,
+            note_blocks=core_note_blocks,
             tick=tick,
             check_stop=check_stop,
         )
