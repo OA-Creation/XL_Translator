@@ -287,6 +287,12 @@ Local fast dev & merge mode (maple, 2026-12-10, PR #589; replaces the old self-h
   `xl-translator-mac-build` / `xl-translator-mac-window` and cloud `macos-*` jobs in `pr-checks.yml`, `app-icon.yml`
   and `oda-focus-probe.yml`) is paused. Routine PRs and the merge queue run GitHub Linux / Windows fast checks only
   (summarized by `CI passed`), then merge via `auto-merge` (squash) once green.
+- **macOS checks run on maple's MacBook, not in GitHub's queue (maple, 2026-12-14)**: when a change needs a macOS
+  check (macOS build, icon assets, macOS-only behaviour), a Claude Code session on maple's MacBook (`OAMacBook-Pro`)
+  pulls the PR branch into an isolated worktree, runs it there through `mac-ci-turn`, and reports the result on the PR
+  or task. Local pass + `CI passed` green is enough to merge. Never add a `macos-*` or self-hosted Mac job to
+  `pr-checks.yml` / the merge queue, and never make one a required check; macOS jobs on GitHub run only by hand
+  (`workflow_dispatch`) or for a release (`build-distributions.yml`).
 - **Local parallel dev & queued headless checks**: develop in parallel using isolated `git worktree` directories on the
   Mac, and run heavy builds, checks and headless unit tests through `mac-ci-turn <command>` (1–5 min, zero external
   downloads; `--wait 600` gives up after 10 minutes with exit code 75; whole-machine timings use
