@@ -480,3 +480,21 @@ def test_missing_translations_still_reports_a_split_sentence_left_out() -> None:
     # 顺序反了。
     swapped = ["The site manager checks les bons de livraison. the delivery notes. Le chef de chantier vérifie"]
     assert missing_translations(swapped, written, pieces=pieces) == ["c1-2"]
+
+
+def test_missing_translations_finds_a_translation_cut_at_its_own_line_breaks() -> None:
+    """Long paragraphs cut into units again when read back: a translation may span two units, at its line breaks."""
+    written = [("L1", "Première ligne traduite.\nDeuxième ligne.\nTroisième ligne."), ("L4", "Suite.")]
+    output = ["Avant. Première ligne traduite.", "Deuxième ligne.\nTroisième ligne. Suite."]
+    assert missing_translations(output, written) == []
+    # Cut at each of its line breaks, over three units.
+    assert missing_translations(["Première ligne traduite.", "Deuxième ligne.", "Troisième ligne.", "Suite."], written) == []
+    # Cut anywhere else: listed (the cut is not one of the translation's own line breaks).
+    assert missing_translations(["Première ligne", "traduite.\nDeuxième ligne.\nTroisième ligne. Suite."], written) == ["L1"]
+    # A unit in between: listed.
+    assert missing_translations(["Première ligne traduite.", "Autre.", "Deuxième ligne.\nTroisième ligne.", "Suite."], written) == ["L1"]
+    # Only the first lines written, the rest left as the source: listed.
+    half = ["Première ligne traduite.", "Second line.\nThird line. Suite."]
+    assert missing_translations(half, written) == ["L1"]
+    # A translation of one line is never looked for across units.
+    assert missing_translations(["Suite", "."], [("L4", "Suite.")]) == ["L4"]

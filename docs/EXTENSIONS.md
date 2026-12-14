@@ -53,7 +53,7 @@ def scan(path: str, options: dict | None = None) -> ScanItem: ...  # 可省，�
 - 约束三样：`locked`（整段不翻）、`protected`（段内片段原样保留）、`marked`（段内格式标记，见下）。由扩展声明，由 Translator 执行。
 - 块（第 2 版）：`block` 是这段属于文件的哪一部分（一页幻灯片、一节、一张表、图框里的标题栏），同一部分的段落填同一个字符串；`parent` 是这一块所属的更大的块（表所在的那页、小节所在的章），顶层的块留空。现在 Translator 用 `block` 限定模型复查一段时附带的前后文，只从同一块里取（别的幻灯片上的字不当前后文）；`parent` 先记下，以后分批、带上下文时用。两样都不填时整个文件算一块，和第 1 版一样。
 - `write` 只读 `path`，写到 `out_path`。`units` 是 `TranslatedUnit(id, text, translation, status, marked_translation)`，没译成的和锁定的 `translation` 就是原文。`mode` 是 `translation_only` 或 `bilingual`，`options` 是本次任务的选项值（开关为 `true`/`false`，多选一为选中项的 `value`），另带 `target_lang`（目标语言代码，如 `fr`），写回时改语言属性、断行规则可以用它。文字以外的内容（结构、编码、换行符）尽量逐字节保留。
-- `scan`、`extract` 的第二个参数 `options` 可省：写了的，拿到与 `write` 相同的选项值和 `target_lang`（例如开关关掉的内容在取字时就设 `locked=True`，不送去翻译）；只收 `path` 的照旧调用。
+- `scan`、`extract` 的第二个参数 `options` 可省：写了的，拿到与 `write` 相同的选项值和 `target_lang`（例如开关关掉的内容在取字时就设 `locked=True`，不送去翻译）；只收 `path` 的照旧调用。写完后应用会重新 `extract` 成品做体检（核对译文确实写进去了），这时 `options` 里多一个 `READ_BACK_OPTION`（`"_read_back": true`）：平时不算单元、却可能写进了译文的文字（例如字幕里只剩数字的一条）可以作为 `locked=True` 的单元按原来的位置一并交回，让体检看到成品里全部的字；取字翻译时不会带这个键。
 - 写回时发现需要人看的地方（放不下、竖排里放了西文），放进 `OutputFile.review_items`：每项 `ReviewItem(reason, id, context)`（或同样键的 dict），`reason` 是给人看的原因，`id` 是相关单元（需复核清单里显示它的原文），`context` 是位置（省略时用该单元的 `context`）。这些条目逐条进需复核清单；只给 `review_count` 的照旧只计数，两样都给时取大的。
 - 段内格式（可选）：一段里有几截格式和主体不同（加粗、斜体、链接）时，把这几截用成对的 `<g1>…</g1>`、`<g2>…</g2>` 包住放进 `marked`，去掉标记必须与 `text` 一字不差，标记不能嵌套、不能跨行，一段最多 12 对；不满足时 Translator 按没有标记处理。模型会把标记放到译文对应的位置，`write` 拿到的 `marked_translation` 是带标记的译文（去掉标记就是 `translation`），按标记把每截写回原来的格式；它为空时（标记没能完整回来）把 `translation` 整段按主体格式写回。没有段内格式的段落 `marked` 留空。
 - 时限：`scan` 每个文件 30 秒，`extract`、`write` 每个文件 120 秒。超时或进程崩溃时只有这个文件失败。

@@ -29,7 +29,7 @@ from core.task_runner_messages import DoneMsg
 from settings import AppSettings, ExtensionSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.test_adapter_runner import FakeEngine, _drain, _item
-from translator_adapter import MODE_BILINGUAL, MODE_TRANSLATION_ONLY, TextUnit, TranslatedUnit
+from translator_adapter import MODE_BILINGUAL, MODE_TRANSLATION_ONLY, READ_BACK_OPTION, TextUnit, TranslatedUnit
 
 SUBTITLE_DIR = BUNDLED_ADAPTERS_DIR / "subtitle"
 SAMPLES = sorted((SUBTITLE_DIR / "samples").iterdir())
@@ -369,7 +369,8 @@ def _not_found(source: Path, out: Path, translations: dict[str, str]) -> list[st
     """What the check after writing (``core/translation_core/rules_units.post_write_check``) lists."""
     units = _units(source)
     pieces = {unit.id: source_pieces(unit.marked) for unit in units}
-    return missing_translations([unit.text for unit in _units(out)], list(translations.items()), pieces=pieces)
+    again = HOST.extract(out, {READ_BACK_OPTION: True})
+    return missing_translations([unit.text for unit in again], list(translations.items()), pieces=pieces)
 
 
 @pytest.mark.parametrize("name,body", [("a.srt", SPLIT), ("a.ass", SPLIT_ASS)], ids=["srt", "ass"])
@@ -406,6 +407,66 @@ def test_a_split_sentence_not_written_is_still_listed(tmp_path: Path, mode: str)
     assert sum("coulage" in line for line in lines) == 1
     out.write_text("\n".join(line for line in lines if "coulage" not in line), encoding="utf-8")
     assert _not_found(source, out, {"c1-2": _SPLIT_FR, "c3": "Merci."}) == ["c1-2"]
+
+
+#: Split by length over the two subtitles, the second one gets only numbers: not a unit when read back.
+_DIGITS_FR = "Le chef vérifie 12 34"
+
+
+@pytest.mark.parametrize("name,body", [("a.srt", SPLIT), ("a.ass", SPLIT_ASS)], ids=["srt", "ass"])
+def test_a_subtitle_left_with_only_numbers_is_read_back_for_the_check(tmp_path: Path, name: str, body: str) -> None:
+    """Translation only: the second subtitle reads ``12 34``, which is no unit, yet the sentence is all there."""
+    source = _file(tmp_path, name, body)
+    out = tmp_path / f"out_{name}"
+    _write(source, lambda unit: _DIGITS_FR if unit.marked else "Merci.", out=out)
+    assert "12 34" in out.read_text(encoding="utf-8")
+    # The text to translate is unchanged: the subtitle with only numbers is no unit.
+    plain = _units(out)
+    assert [unit.id for unit in plain] == ["c1", "c3"] and not any(unit.locked for unit in plain)
+    # Read back for the check, it stands locked in its place, and the sentence is found.
+    again = HOST.extract(out, {READ_BACK_OPTION: True})
+    assert [(unit.id, unit.text, unit.locked) for unit in again] == [
+        ("c1", "Le chef vérifie", False),
+        ("k2.1", "12 34", True),
+        ("c3", "Merci.", False),
+    ]
+    assert _not_found(source, out, {"c1-2": _DIGITS_FR, "c3": "Merci."}) == []
+    # Without the subtitle that has only numbers the check could not see the sentence whole.
+    pieces = {unit.id: source_pieces(unit.marked) for unit in _units(source)}
+    assert missing_translations([unit.text for unit in plain], [("c1-2", _DIGITS_FR)], pieces=pieces) == ["c1-2"]
+
+
+def test_read_back_is_the_units_plus_subtitles_without_letters(tmp_path: Path) -> None:
+    for sample in SAMPLES:
+        again = HOST.extract(sample, {READ_BACK_OPTION: True})
+        assert [unit for unit in again if not unit.locked] == _units(sample)
+        assert all(not any(char.isalpha() for char in unit.text) for unit in again if unit.locked)
+    source = _file(tmp_path, "a.srt", SPLIT + "\n4\n00:00:09,000 --> 00:00:10,000\n1984\n")
+    assert [unit.id for unit in _units(source)] == ["c1-2", "c3"]
+    assert [(unit.id, unit.locked) for unit in HOST.extract(source, {READ_BACK_OPTION: True})] == [
+        ("c1-2", False),
+        ("c3", False),
+        ("k4.1", True),
+    ]
+
+
+@pytest.mark.parametrize("name,body", [("a.srt", SPLIT), ("a.ass", SPLIT_ASS)], ids=["srt", "ass"])
+@pytest.mark.parametrize("lost", ["numbers", "words"])
+def test_a_split_sentence_losing_one_subtitle_is_still_listed(tmp_path: Path, name: str, body: str, lost: str) -> None:
+    """Translation only, the second subtitle only numbers: losing either subtitle's share is listed."""
+    source = _file(tmp_path, name, body)
+    out = tmp_path / f"out_{name}"
+    _write(source, lambda unit: _DIGITS_FR if unit.marked else "Merci.", out=out)
+    text = out.read_text(encoding="utf-8")
+    gone = "12 34" if lost == "numbers" else "Le chef vérifie"
+    assert text.count(gone) == 1
+    out.write_text(text.replace(gone, ""), encoding="utf-8")
+    assert _not_found(source, out, {"c1-2": _DIGITS_FR, "c3": "Merci."}) == ["c1-2"]
+    # The share left as the source (not written) is listed too.
+    back = "<i>before the concrete is poured.</i>" if name.endswith(".srt") else "before the concrete is poured."
+    first = "The site manager checks the delivery notes"
+    out.write_text(text.replace(gone, back if lost == "numbers" else first), encoding="utf-8")
+    assert _not_found(source, out, {"c1-2": _DIGITS_FR, "c3": "Merci."}) == ["c1-2"]
 
 
 # ── a whole task ────────────────────────────────────────────────────────────
@@ -448,14 +509,16 @@ class SubtitleTypeRunTests(IsolatedAppDataTestCase):
             (self.source / sample.name).write_bytes(sample.read_bytes())
         self.surface = AdapterSurface(load_manifest(SUBTITLE_DIR), HOST)
 
-    def _run(self, options: dict[str, bool]) -> tuple[DoneMsg, _AsciiEngine]:
+    def _run(
+        self, options: dict[str, bool], engine: _AsciiEngine | None = None, files: list[Path] | None = None
+    ) -> tuple[DoneMsg, _AsciiEngine]:
         settings = AppSettings(target_lang="fr")
         settings.extensions["subtitle"] = ExtensionSettings(smart_context=False)
-        engine = _AsciiEngine()
+        engine = engine or _AsciiEngine()
         with patch("core.engine_dispatcher.build_role_engine", return_value=engine):
             runner = self.surface.build_runner(
                 RunnerRequest(
-                    files=[_item(self.source / sample.name) for sample in SAMPLES],
+                    files=[_item(path) for path in files or [self.source / sample.name for sample in SAMPLES]],
                     settings=settings,
                     source_root=self.source,
                     options=TaskOptions(options=options),
@@ -498,3 +561,22 @@ class SubtitleTypeRunTests(IsolatedAppDataTestCase):
         # The check after writing finds the sentences split over two subtitles (each source then its half).
         assert PROBLEM_UNIT not in json.dumps(done.review, ensure_ascii=False)
         assert [result["status"] for result in done.file_results] == ["completed"] * len(SAMPLES)
+
+    def test_a_subtitle_left_with_only_numbers_is_not_listed_as_source(self) -> None:
+        """Translation only, the marks lost: split by length, the second subtitle gets ``12 34`` (no unit)."""
+        path = self.source / "chantier.srt"
+        path.write_text(SPLIT, encoding="utf-8")
+
+        class _LosesMarks(_AsciiEngine):
+            def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+                done = super().translate_batch(texts, target_lang, system_prompt, source_lang)
+                return {text: _DIGITS_FR if "delivery notes" in text else value for text, value in done.items()}
+
+        done, engine = self._run({}, _LosesMarks(), [path])
+        sent = "\n".join(engine.sent)
+        assert "delivery notes" in sent
+        srt = Path(done.file_results[0]["output_path"]).read_text(encoding="utf-8")
+        assert "Le chef vérifie\n\n2\n00:00:03,100 --> 00:00:05,000\n<i>12 34</i>\n" in srt
+        review = json.dumps(done.review, ensure_ascii=False)
+        assert "按长短比例" in review
+        assert PROBLEM_UNIT not in review

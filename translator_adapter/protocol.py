@@ -30,6 +30,14 @@ MODE_TRANSLATION_ONLY = "translation_only"
 MODE_BILINGUAL = "bilingual"
 MODES = (MODE_TRANSLATION_ONLY, MODE_BILINGUAL)
 
+#: Set (``True``) in ``extract``'s ``options`` only when the app reads a file it has
+#: just written back, to check that every translation is in it.  An adapter may then
+#: also return, as ``locked`` units in their place, the words it otherwise leaves out
+#: of the units (a subtitle that is only a number), so the check sees all the text a
+#: translation may have been written into.  Never set when extracting the text to
+#: translate.  No manifest option can have this name (option keys start with a letter).
+READ_BACK_OPTION = "_read_back"
+
 #: ``TranslatedUnit.status``.  ``translation`` always holds the text to write:
 #: for ``locked`` and ``untranslated`` units it is the source text itself.
 STATUS_TRANSLATED = "translated"  # translated by the model

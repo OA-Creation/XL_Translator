@@ -25,11 +25,12 @@ from api.surfaces.base import RunnerRequest
 from api.task_contracts import TaskOptions
 from core import tm_manager
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, AdapterError, InProcessAdapterHost, load_manifest
+from core.post_write_check import missing_translations
 from core.task_runner_messages import DoneMsg
 from settings import AppSettings, ExtensionSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.test_adapter_runner import FakeEngine, _drain, _item
-from translator_adapter import MODE_BILINGUAL, MODE_TRANSLATION_ONLY, TextUnit, TranslatedUnit
+from translator_adapter import MODE_BILINGUAL, MODE_TRANSLATION_ONLY, READ_BACK_OPTION, TextUnit, TranslatedUnit
 
 TEXT_DIR = BUNDLED_ADAPTERS_DIR / "text"
 SAMPLES = sorted((TEXT_DIR / "samples").iterdir())
@@ -168,6 +169,49 @@ def test_a_long_paragraph_is_cut_at_line_boundaries(tmp_path: Path) -> None:
     assert all(len(unit.text) <= 1600 for unit in units)
     assert "\n".join(unit.text for unit in units) == body.rstrip("\n")
     assert _write(path, lambda unit: unit.text) == body.encode()
+
+
+def _longer(unit: TextUnit) -> str:
+    """Each line translated longer than its source, the line breaks kept, unique per unit."""
+    return "\n".join(f"Ligne {unit.id}-{n}, bien plus longue que l'original : {line}" for n, line in enumerate(unit.text.split("\n")))
+
+
+@pytest.mark.parametrize("mode", [MODE_TRANSLATION_ONLY, MODE_BILINGUAL])
+def test_a_long_paragraph_translated_longer_is_found_after_writing(tmp_path: Path, mode: str) -> None:
+    """Cut again at other lines when read back, a unit's translation spans two units: not lost."""
+    body = "".join(f"Line {index} of a very long paragraph that goes on and on.\n" for index in range(120))
+    path = _text(tmp_path, "long.txt", body)
+    units = _units(path)
+    _write(path, _longer, mode)
+    again = HOST.extract(path.with_name(f"out_{mode}.txt"), {READ_BACK_OPTION: True})
+    texts = [unit.text for unit in again]
+    written = [(unit.id, _longer(unit)) for unit in units]
+    # Read back, the cuts fall inside some translations (at one of their own line breaks).
+    assert any(all(_longer(unit) not in text for text in texts) for unit in units)
+    assert missing_translations(texts, written) == []
+
+
+@pytest.mark.parametrize("mode", [MODE_TRANSLATION_ONLY, MODE_BILINGUAL])
+def test_a_long_paragraph_not_written_is_still_listed(tmp_path: Path, mode: str) -> None:
+    """A unit left as the source, or written only in part, is listed though translations span units."""
+    body = "".join(f"Line {index} of a very long paragraph that goes on and on.\n" for index in range(120))
+    path = _text(tmp_path, "long.txt", body)
+    units = _units(path)
+    assert len(units) >= 3
+    left, half = units[1].id, units[2].id
+
+    def translate(unit: TextUnit) -> str:
+        if unit.id == left:
+            return unit.text
+        if unit.id == half:
+            lines = _longer(unit).split("\n")
+            return "\n".join(lines[: len(lines) // 2] + unit.text.split("\n")[len(lines) // 2 :])
+        return _longer(unit)
+
+    _write(path, translate, mode)
+    again = HOST.extract(path.with_name(f"out_{mode}.txt"), {READ_BACK_OPTION: True})
+    written = [(unit.id, _longer(unit)) for unit in units]
+    assert missing_translations([unit.text for unit in again], written) == [left, half]
 
 
 def test_empty_and_code_only_files_have_nothing_to_translate(tmp_path: Path) -> None:

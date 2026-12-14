@@ -32,7 +32,16 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from translator_adapter import MODE_BILINGUAL, OutputFile, ReviewItem, ScanItem, TextUnit, TranslatedUnit, labels
+from translator_adapter import (
+    MODE_BILINGUAL,
+    READ_BACK_OPTION,
+    OutputFile,
+    ReviewItem,
+    ScanItem,
+    TextUnit,
+    TranslatedUnit,
+    labels,
+)
 from translator_adapter.text_file import TextSource, read_text_file
 
 #: At most this many subtitles make one unit.
@@ -433,8 +442,39 @@ def _parse(path: str | Path) -> _Document:
     return document
 
 
-def extract(path: str) -> list[TextUnit]:
-    return [group.unit for group in _parse(path).groups]
+def extract(path: str, options: dict | None = None) -> list[TextUnit]:
+    document = _parse(path)
+    if (options or {}).get(READ_BACK_OPTION):
+        return _read_back(document)
+    return [group.unit for group in document.groups]
+
+
+def _read_back(document: _Document) -> list[TextUnit]:
+    """The units, with each subtitle (or speaker line) that has no letters as a locked unit in its place.
+
+    Only for the app's check of a written file (``READ_BACK_OPTION``): a sentence's
+    translation split over its subtitles by length can leave one subtitle only a number
+    or punctuation, which is not a unit; the check still needs to see it in its place.
+    """
+    units = {group.unit.id: group.unit for group in document.groups}
+    result: list[TextUnit] = []
+    for cue in document.cues:
+        for number, part in enumerate(cue.parts, start=1):
+            if part.unit_id:
+                unit = units.pop(part.unit_id, None)
+                if unit is not None:
+                    result.append(unit)
+            elif part.text.strip():
+                result.append(
+                    TextUnit(
+                        id=f"k{cue.number}.{number}",
+                        text=part.text,
+                        context=_where(cue, cue, part),
+                        kind=labels.SUBTITLE,
+                        locked=True,
+                    )
+                )
+    return result
 
 
 def scan(path: str) -> ScanItem:
