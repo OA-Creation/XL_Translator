@@ -30,6 +30,12 @@ GUTTER_PT = 18.0
 DIVIDER_GRAY = 200
 DIVIDER_WIDTH_PT = 0.75
 
+# 每拼几页换一份新的临时文档，拼好整块导入成品（maple 2026-12-14 同意，输出字节会变、渲染不变）。
+# pdfium 把一页做成表单对象时要复制它用到的字体、图片；往同一份越来越大的文档里一直加，
+# 每页越来越慢（200 页 69 s，页数翻倍约慢三倍）。每页放进一份新文档再整块导入，
+# 每页的耗时不随页数变（200 页约 8 s）；实测一块 1 页最快，块越大越慢。
+PAGES_PER_BLOCK = 1
+
 PagePair = tuple[int | None, int | None]
 
 
@@ -93,11 +99,9 @@ def bilingual_page_pairs(
 def _display_size(doc: Any, index: int | None) -> tuple[float, float] | None:
     if index is None:
         return None
-    page = doc[index]
-    try:
-        width, height = page.get_size()
-    finally:
-        page.close()
+    # 按页号取显示尺寸（已按旋转、裁切框算好，和打开页面再取一样），不用加载整页：
+    # 加载一页会解析它用到的字体，大字体的译文页每页要十几毫秒。
+    width, height = doc.get_page_size(index)
     width, height = float(width), float(height)
     if width <= 0 or height <= 0:
         return None
@@ -144,7 +148,23 @@ def build_side_by_side_pdf(
     source_doc = pdfium.PdfDocument(str(source_pdf))
     translated_doc = pdfium.PdfDocument(str(translated_pdf))
     out_doc = pdfium.PdfDocument.new()
+    block_doc: Any = None
+    block_pages = 0
     page_count = 0
+
+    def flush_block() -> None:
+        # 一块拼好后整块导入成品：导入一次只是挂上对象，几乎不花时间。
+        nonlocal block_doc, block_pages
+        if block_doc is None:
+            return
+        try:
+            if block_pages:
+                out_doc.import_pages(block_doc)
+        finally:
+            block_doc.close()
+            block_doc = None
+            block_pages = 0
+
     try:
         source_total = len(source_doc)
         translated_total = len(translated_doc)
@@ -166,23 +186,29 @@ def build_side_by_side_pdf(
                 translated_size[0] * height / translated_size[1] if translated_size else reference[0]
             )
             page_width = left_width + GUTTER_PT + right_width
-            out_page = out_doc.new_page(page_width, height)
+            if block_doc is None:
+                block_doc = pdfium.PdfDocument.new()
+            out_page = block_doc.new_page(page_width, height)
             try:
                 if source_size is not None and source_index is not None:
                     _place_page(
-                        pdfium, out_doc, out_page, source_doc, source_index,
+                        pdfium, block_doc, out_page, source_doc, source_index,
                         scale=height / source_size[1], left=0.0, bottom=0.0,
                     )
                 if translated_size is not None and translated_index is not None:
                     _place_page(
-                        pdfium, out_doc, out_page, translated_doc, translated_index,
+                        pdfium, block_doc, out_page, translated_doc, translated_index,
                         scale=height / translated_size[1], left=left_width + GUTTER_PT, bottom=0.0,
                     )
                 _draw_divider(pdfium, out_page, left_width + GUTTER_PT / 2, height)
                 out_page.gen_content()
             finally:
                 out_page.close()
+            block_pages += 1
             page_count += 1
+            if block_pages >= PAGES_PER_BLOCK:
+                flush_block()
+        flush_block()
         if page_count == 0:
             raise ValueError("没有可拼接的页面。")
         out_doc.save(str(temp_pdf))
@@ -193,7 +219,9 @@ def build_side_by_side_pdf(
             logger.debug(f"[PDF 双语] 清理未完成的临时文件失败：{temp_pdf}：{exc!r}")
         raise
     finally:
-        # 先关两份来源（它们名下挂着指向新文档的表单对象），最后关新文档。
+        # 先关拼到一半的块和两份来源（它们名下挂着指向新文档的表单对象），最后关成品。
+        if block_doc is not None:
+            block_doc.close()
         translated_doc.close()
         source_doc.close()
         out_doc.close()
