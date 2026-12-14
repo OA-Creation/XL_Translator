@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -390,18 +391,16 @@ def test_bench_with_layout_core_has_no_overlap_and_less_spill(tmp_path, layout_o
 
 
 def test_numbered_notes_with_translation_below_are_left_alone(tmp_path, layout_on):
-    import ezdxf
-
     sample = ("tests/fixtures/cad/layout_bench/numbered_notes.dxf", "zh", "fr")
     bench.run_samples(tmp_path, [sample])
-    source = ezdxf.readfile(ROOT / sample[0])
-    output = ezdxf.readfile(tmp_path / "numbered_notes_source_first.dxf")
-    old = {e.dxf.handle for e in source.modelspace()}
-    added = [e for e in output.modelspace() if e.dxftype() in ("TEXT", "MTEXT") and e.dxf.handle not in old]
-    assert added and all(e.dxf.insert[0] > 45000 for e in added)  # 左边那份已有法文，不再加译文
-    text = "\n".join(e.text if e.dxftype() == "MTEXT" else e.dxf.text for e in added)
-    lines = [line for line in text.replace("\\P", "\n").splitlines() if line[:1].isdigit()]
-    assert [line.split(".")[0] for line in lines] == [str(n) for n in range(1, 8)]  # 编号在译文开头
+    source = bench.load_drawing(ROOT / sample[0])
+    output = bench.load_drawing(tmp_path / "numbered_notes_source_first.dxf")
+    old = {item.handle for item in source.texts}
+    added = [item for item in output.texts if item.handle not in old]
+    assert added and all(item.box[0] > 45000 for item in added)  # 左边那份已有法文，不再加译文
+    text = " ".join(item.text for item in added)
+    numbers = re.findall(r"(?<![\d.])(\d+)\. [A-ZÀ-Ý]", text)  # 「n. 」后面接译文开头的大写字母
+    assert numbers == [str(n) for n in range(1, 8)]  # 编号在译文开头
 
 
 def test_switch_off_keeps_old_layout(tmp_path, monkeypatch):
