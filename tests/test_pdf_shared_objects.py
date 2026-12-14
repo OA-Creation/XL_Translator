@@ -14,8 +14,10 @@ import pytest
 fitz = pytest.importorskip("fitz")
 
 _CJK_FONT = Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc")
-# 文件标识的第二段每次存盘都重新生成，比字节时去掉
-_FILE_ID = re.compile(rb"/ID\s*\[\s*<[0-9A-Fa-f]+>\s*<[0-9A-Fa-f]+>\s*\]")
+# 文件标识的第二段每次存盘都重新生成，比字节时去掉。MuPDF 按内容把它写成 <十六进制> 或 (字面串)，
+# 随机字节里可打印的多时是后者，以前只认前者，CI 上偶发对不上。
+_ID_PART = rb"(?:<[0-9A-Fa-f]*>|\((?:\\.|[^\\)])*\))"
+_FILE_ID = re.compile(rb"/ID\s*\[\s*" + _ID_PART + rb"\s*" + _ID_PART + rb"\s*\]", re.DOTALL)
 
 
 def _same_as_garbage4(test: unittest.TestCase, path: Path) -> None:
