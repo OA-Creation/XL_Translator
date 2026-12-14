@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import bisect
 import itertools
 import logging
 import math
@@ -646,13 +647,48 @@ def _local_segments(segments: Sequence[Segment], rotation: float) -> list[Segmen
     return out
 
 
+class _HorizontalLines:
+    """一组线段里的水平线，按高度排好：查「两行文字之间有没有横线」时只看夹在中间的那几条。
+
+    以前每对相邻的两行都把全图所有线段过一遍，线多的图（市政、钢结构）光这一步就要几十秒。
+    挑水平线的条件、判断相交的算法和以前逐条比较的写法完全一样，只是先按 y 二分缩小范围。
+    """
+
+    __slots__ = ("lines", "ys")
+
+    def __init__(self, local_segs: Sequence[Segment]) -> None:
+        lines: list[tuple[float, float, float]] = []
+        for x1, y1, x2, y2 in local_segs:
+            seg_len = abs(x2 - x1)
+            if seg_len <= 1e-6 or abs(y1 - y2) > 1e-5 * max(seg_len, 1.0):
+                continue
+            if math.isnan(y1):  # NaN 的高度落不进任何范围，以前也从不算数
+                continue
+            sx0, sx1 = (x1, x2) if x1 <= x2 else (x2, x1)
+            lines.append((y1, sx0, sx1))
+        lines.sort(key=lambda line: line[0])
+        self.lines = lines
+        self.ys = [line[0] for line in lines]
+
+    def crosses(self, low_y: float, high_y: float, check_left: float, check_right: float) -> bool:
+        lines = self.lines
+        for index in range(bisect.bisect_left(self.ys, low_y), bisect.bisect_right(self.ys, high_y)):
+            _y, sx0, sx1 = lines[index]
+            if sx0 <= check_right and sx1 >= check_left:
+                return True
+        return False
+
+
 def _crossed_by_horizontal_line(
-    local_segs: Sequence[Segment],
+    local_segs: Sequence[Segment] | _HorizontalLines,
     upper: Box,
     lower: Box,
     ref_h: float,
 ) -> bool:
-    """判断上下两行文字之间是否被水平表格格线隔断。"""
+    """判断上下两行文字之间是否被水平表格格线隔断。
+
+    ``local_segs`` 可以先包成 :class:`_HorizontalLines`（同一组反复查时快得多），结果一样。
+    """
     low_y = lower[3] - 0.08 * ref_h
     high_y = upper[2] + 0.08 * ref_h
     if low_y >= high_y:
@@ -663,15 +699,8 @@ def _crossed_by_horizontal_line(
     overlap_right = min(upper[1], lower[1])
     check_left = overlap_left if overlap_left < overlap_right else span_left
     check_right = overlap_right if overlap_left < overlap_right else span_right
-    for x1, y1, x2, y2 in local_segs:
-        seg_len = abs(x2 - x1)
-        if seg_len <= 1e-6 or abs(y1 - y2) > 1e-5 * max(seg_len, 1.0):
-            continue
-        if low_y <= y1 <= high_y:
-            sx0, sx1 = (x1, x2) if x1 <= x2 else (x2, x1)
-            if sx0 <= check_right and sx1 >= check_left:
-                return True
-    return False
+    lines = local_segs if isinstance(local_segs, _HorizontalLines) else _HorizontalLines(local_segs)
+    return lines.crosses(low_y, high_y, check_left, check_right)
 
 
 def _crossed_by_vertical_line(
@@ -1065,6 +1094,7 @@ def cluster_note_blocks(
     for (container, rot_bucket), group_items in sorted(groups.items()):
         rotation = float(rot_bucket)
         local_segs = _local_segments(segments, rotation)
+        horizontal_lines = _HorizontalLines(local_segs)
         local_box_map = {it.entity_id: _local_box(it.bbox, rotation) for it in group_items}
 
         # 2. 预配对同行右侧短数值键值项（防丢失或拆散键值说明）
@@ -1103,7 +1133,7 @@ def cluster_note_blocks(
                 if gap > max_gap_factor * ref_h:
                     # 候选已按 top 降序排列，后续只会更低，直接结束本列搜索
                     break
-                if _crossed_by_horizontal_line(local_segs, prev_box, cand_box, ref_h):
+                if _crossed_by_horizontal_line(horizontal_lines, prev_box, cand_box, ref_h):
                     break
                 col.append(cand)
                 used.add(cand.entity_id)

@@ -68,6 +68,7 @@ from core.cad_layout import (
     estimate_text_width,
     mtext_narrowing,
 )
+from core.cad_record_index import TrackedRecords, entity_spans
 from core.cad_writeback import (
     APP_NAME,
     MARK_ADDED,
@@ -146,6 +147,11 @@ _MTEXT_CHUNK_LIMIT = 250
 _MTEXT_CHUNK_TOKEN_RE = re.compile(r"\\U\+[0-9A-Fa-f]{4}|\\M\+[1-5][0-9A-Fa-f]{4}|.", re.DOTALL)
 
 Segment2D = tuple[float, float, float, float]
+
+# 双语写回各级的步骤名（进度回调的第一个参数，界面运行日志里也用这几个词）。
+V3_STEP_NOTES = "设计说明"
+V3_STEP_CELLS = "表格格子"
+V3_STEP_CALLOUTS = "图上标注"
 
 
 # ── 基础几何工具与有向包围盒（OBB） ────────────────────────────────────────────
@@ -2064,8 +2070,13 @@ def _block_insert_counts(records: Sequence[Any]) -> dict[str, int]:
     return counts
 
 
-def _entity_head_to_range(records: Sequence[Any]) -> dict[int, tuple[int, int]]:
-    return {id(records[start]): (start, end) for start, end in _entity_ranges(records)}
+def _entity_head_to_range(records: Sequence[Any]) -> Any:
+    """实体开头记录的 id → 现在的 ``(start, end)``。
+
+    写回期间记录表是 :class:`core.cad_record_index.TrackedRecords`，按记下的改动推算位置，
+    不再每次整张图重扫（见 core.cad_record_index）。
+    """
+    return entity_spans(records)
 
 
 def _entity_owner_and_space(body: Sequence[Any]) -> tuple[str | None, bool]:
@@ -2085,14 +2096,19 @@ def _entity_insert_after(records: Sequence[Any], start: int, end: int) -> int:
     """计算伴生实体的安全插入位置：普通实体插在自身之后，``ATTRIB`` 必须插在 ``SEQEND`` 之后。"""
     if records[start].value.strip().upper() != "ATTRIB":
         return end
-    for next_start, next_end in _entity_ranges(records):
-        if next_start < end:
-            continue
+    # 从本实体之后往下找，不必扫整张图。
+    size = len(records)
+    next_start = end
+    while next_start < size:
+        next_end = next_start + 1
+        while next_end < size and records[next_end].code != 0:
+            next_end += 1
         etype = records[next_start].value.strip().upper()
         if etype == "SEQEND":
             return next_end
         if etype != "ATTRIB":
             return next_start
+        next_start = next_end
     return end
 
 
@@ -2494,6 +2510,28 @@ def _encode_mtext_content(
 def apply_v3_bilingual_writeback(
     records: list[Any],
     *,
+    check_stop: Callable[[], None] | None = None,
+    progress: Callable[[str, int, int], None] | None = None,
+    **kwargs: Any,
+) -> V3WritebackStats:
+    """执行 V3 等大双语三级互斥写回（Tier 1 设计说明 → Tier 2 封闭格 B3 → Tier 3 局部标注 C3）。
+
+    写回期间把记录表换成会记改动的 :class:`TrackedRecords`，查实体位置按改动推算，写完再
+    整体放回 ``records``（原地）。``check_stop`` 每排一条调用一次，点了停止就从里面抛出；
+    ``progress(步骤, 已排, 共几条)`` 报每一级排到哪儿了。
+    """
+    tracked = TrackedRecords(records)
+    try:
+        return _apply_v3_bilingual_writeback(tracked, check_stop=check_stop, progress=progress, **kwargs)
+    finally:
+        records[:] = tracked
+
+
+def _apply_v3_bilingual_writeback(
+    records: list[Any],
+    *,
+    check_stop: Callable[[], None] | None,
+    progress: Callable[[str, int, int], None] | None,
     units: Sequence[Any],
     candidates: Sequence[Any],
     written: Mapping[str, str],
@@ -2512,13 +2550,18 @@ def apply_v3_bilingual_writeback(
     cjk_fonts: Collection[tuple[str, str] | None],
     mtext_columns_fn: Callable[[Sequence[Any]], Any],
 ) -> V3WritebackStats:
-    """执行 V3 等大双语三级互斥写回（Tier 1 设计说明 → Tier 2 封闭格 B3 → Tier 3 局部标注 C3）。"""
     from core.cad_notes_layout import (
         BlockSpaceContext,
         NotesLayoutConfig,
         normalize_outside_order,
         plan_bilingual_note_blocks,
     )
+
+    def tick(step: str, done: int, total: int) -> None:
+        if check_stop is not None:
+            check_stop()
+        if progress is not None:
+            progress(step, done, total)
 
     stats = V3WritebackStats()
     dxf_version = _read_dxf_version(records)
@@ -2662,7 +2705,8 @@ def apply_v3_bilingual_writeback(
         stats.notes_banner_zh = notes_result.summary.banner_message_zh
 
         block_by_id = {blk.block_id: blk for blk in active_blocks}
-        for plan in notes_result.plans:
+        for plan_no, plan in enumerate(notes_result.plans):
+            tick(V3_STEP_NOTES, plan_no, len(notes_result.plans))
             blk = block_by_id[plan.block_id]
             blk_head_ids = [
                 note_ctx.entity_no_to_head_id[eid]
@@ -2860,7 +2904,8 @@ def apply_v3_bilingual_writeback(
         tier2_candidates.append((head_ranges[hid][0], hid, unit, tr_plain, ent, geom))
 
     tier2_candidates.sort(key=lambda item: item[0], reverse=True)
-    for _orig_start, hid, unit, tr_plain, ent, geom in tier2_candidates:
+    for cell_no, (_orig_start, hid, unit, tr_plain, ent, geom) in enumerate(tier2_candidates):
+        tick(V3_STEP_CELLS, cell_no, len(tier2_candidates))
         cidx = get_cell_index(ent.container, geom.rotation_deg)
         if cidx is None:
             continue
@@ -2986,6 +3031,9 @@ def apply_v3_bilingual_writeback(
             continue
         callouts_by_container.setdefault(ent.container, []).append((hid, unit, tr_plain, geom))
 
+    callouts_total = sum(len(items) for items in callouts_by_container.values())
+    callouts_done = 0
+    tick(V3_STEP_CALLOUTS, 0, callouts_total)
     for container, container_items in callouts_by_container.items():
         callout_head_set = {hid for hid, _, _, _ in container_items}
         c_items: list[CalloutItem] = []
@@ -3027,6 +3075,8 @@ def apply_v3_bilingual_writeback(
             table_segments=c_table_segs,
             background_segments=c_bg_segs,
         )
+        if check_stop is not None:
+            check_stop()
         placements = plan_local_callout_bilingual(
             c_items,
             obstacles,
@@ -3048,6 +3098,8 @@ def apply_v3_bilingual_writeback(
 
         scheduled.sort(key=lambda row: row[0], reverse=True)
         for insert_pos, placed, hid, geom in scheduled:
+            callouts_done += 1
+            tick(V3_STEP_CALLOUTS, callouts_done, callouts_total)
             cur_span = _entity_head_to_range(records).get(hid)
             if cur_span is None:
                 continue
