@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 要附原文件或涉及隐私？请用软件内反馈 / Sensitive files? Use in-app feedback
+    url: https://github.com/OA-Creation/XL_Translator/issues
+    about: 私密发送，不公开，只用于修复；附件处理完即删除。/ Sent privately, never public, used only to fix the problem.

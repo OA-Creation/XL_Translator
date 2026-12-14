@@ -157,6 +157,10 @@ Get-FileHash "$env:USERPROFILE\Downloads\Translator_Windows_x64_<version>_Setup.
 
 </details>
 
+## Feedback
+
+Open an issue for general problems; for sensitive files, use Feedback at the bottom left of the app to send them privately. See the pinned note.
+
 ## AI agents
 
 Translator works as an MCP server for Claude Code, Cursor, Claude Desktop and other agents, and as a command-line tool. Under Extensions → Agent access, click Copy setup instructions and send them to your agent. Manual setup and command-line use: [docs/MCP.md](docs/MCP.md).
