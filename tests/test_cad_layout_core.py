@@ -515,3 +515,236 @@ def test_cell_stack_is_listed_and_undone_when_translated_again(tmp_path, layout_
     assert any(positions(output).get(h) != v for h, v in source.items())  # 格里原文挪过、缩过
     restore_previous_run(output)
     assert {h: v for h, v in positions(output).items() if h in source} == source
+
+
+# ── 并排译文表避让图块（INSERT）里的线 ────────────────────────────────────────
+
+
+def _pairs_to_dxf(*pairs: tuple[int, object]) -> str:
+    return "".join(f"{code}\n{value}\n" for code, value in pairs)
+
+
+def _table_with_blocks_dxf(blocks: tuple[tuple[int, object], ...], inserts: tuple[tuple[int, object], ...]) -> str:
+    """带外框、居中 3×3 截面表与自定义图块/INSERT 的最小 R2018 DXF。"""
+    entities: list[tuple[int, object]] = []
+    handle = 0x100
+
+    def next_handle() -> str:
+        nonlocal handle
+        handle += 1
+        return f"{handle:X}"
+
+    def add_line(x1: float, y1: float, x2: float, y2: float, layer: str = "0") -> None:
+        entities.extend([
+            (0, "LINE"), (5, next_handle()), (330, "1F"), (100, "AcDbEntity"), (8, layer), (100, "AcDbLine"),
+            (10, x1), (20, y1), (30, 0.0), (11, x2), (21, y2), (31, 0.0),
+        ])
+
+    # 图框 [0, 42000] x [0, 14000]
+    for a, b in (((0, 0), (42000, 0)), ((42000, 0), (42000, 14000)), ((42000, 14000), (0, 14000)), ((0, 14000), (0, 0))):
+        add_line(a[0], a[1], b[0], b[1])
+
+    # 原表：x ∈ [15700, 26300]（宽 10600），y ∈ [7000, 10300]（高 3300），左右各有充足空白。
+    xs = [15700.0, 18700.0, 23300.0, 26300.0]
+    ys = [10300.0, 9200.0, 8100.0, 7000.0]
+    for y in ys:
+        add_line(xs[0], y, xs[-1], y)
+    for x in xs:
+        add_line(x, ys[0], x, ys[-1])
+
+    rows = (
+        ("编号", "名称", "混凝土"),
+        ("KZ1", "框架柱", "C30"),
+        ("KL1", "框架梁", "C30"),
+    )
+    for r, row in enumerate(rows):
+        cy = (ys[r] + ys[r + 1]) / 2.0
+        for c, value in enumerate(row):
+            cx = (xs[c] + xs[c + 1]) / 2.0
+            entities.extend([
+                (0, "TEXT"), (5, next_handle()), (330, "1F"), (100, "AcDbEntity"), (8, "0"),
+                (100, "AcDbText"), (10, cx), (20, cy), (30, 0.0), (40, 350.0), (1, value),
+                (7, "Standard"), (72, 1), (11, cx), (21, cy), (31, 0.0), (100, "AcDbText"), (73, 2),
+            ])
+    entities.extend(inserts)
+
+    return _pairs_to_dxf(
+        (0, "SECTION"), (2, "HEADER"),
+        (9, "$ACADVER"), (1, "AC1032"),
+        (9, "$DWGCODEPAGE"), (3, "ANSI_936"),
+        (9, "$HANDSEED"), (5, "500"),
+        (0, "ENDSEC"),
+        (0, "SECTION"), (2, "TABLES"),
+        (0, "TABLE"), (2, "LAYER"), (5, "2"), (330, "0"), (100, "AcDbSymbolTable"), (70, "2"),
+        (0, "LAYER"), (5, "10"), (330, "2"), (100, "AcDbSymbolTableRecord"), (100, "AcDbLayerTableRecord"),
+        (2, "0"), (70, "0"), (62, "7"), (6, "CONTINUOUS"),
+        (0, "LAYER"), (5, "13"), (330, "2"), (100, "AcDbSymbolTableRecord"), (100, "AcDbLayerTableRecord"),
+        (2, "A-DASH"), (70, "0"), (62, "7"), (6, "DASHED"),
+        (0, "ENDTAB"),
+        (0, "TABLE"), (2, "STYLE"), (5, "3"), (330, "0"), (100, "AcDbSymbolTable"), (70, "1"),
+        (0, "STYLE"), (5, "11"), (330, "3"), (100, "AcDbSymbolTableRecord"), (100, "AcDbTextStyleTableRecord"),
+        (2, "Standard"), (70, "0"), (40, "0.0"), (41, "1.0"), (50, "0.0"), (71, "0"), (42, "350.0"),
+        (3, "txt.shx"), (4, "gbcbig.shx"),
+        (0, "ENDTAB"),
+        (0, "TABLE"), (2, "APPID"), (5, "9"), (330, "0"), (100, "AcDbSymbolTable"), (70, "1"),
+        (0, "APPID"), (5, "12"), (330, "9"), (100, "AcDbSymbolTableRecord"), (100, "AcDbRegAppTableRecord"),
+        (2, "ACAD"), (70, "0"),
+        (0, "ENDTAB"),
+        (0, "ENDSEC"),
+        (0, "SECTION"), (2, "BLOCKS"), *blocks, (0, "ENDSEC"),
+        (0, "SECTION"), (2, "ENTITIES"), *entities, (0, "ENDSEC"),
+        (0, "EOF"),
+    )
+
+
+def _entities_section_lines(records) -> dict[str, tuple[float, float, float, float]]:
+    from core.cad_layout import _entity_ranges
+
+    found: dict[str, tuple[float, float, float, float]] = {}
+    in_entities = False
+    for start, end in _entity_ranges(records):
+        etype = records[start].value.strip().upper()
+        if etype == "SECTION":
+            in_entities = any(r.code == 2 and r.value.strip().upper() == "ENTITIES" for r in records[start + 1:end])
+            continue
+        if etype == "ENDSEC":
+            in_entities = False
+            continue
+        if not in_entities or etype != "LINE":
+            continue
+        fields = {r.code: r.value.strip() for r in records[start + 1:end] if r.code < 1000}
+        found[fields.get(5, str(start))] = (
+            float(fields.get(10, 0.0)), float(fields.get(20, 0.0)),
+            float(fields.get(11, 0.0)), float(fields.get(21, 0.0)),
+        )
+    return found
+
+
+def test_collect_insert_segments_transforms_nested_and_special_blocks():
+    from core.cad_bilingual_v3 import _collect_insert_segments
+
+    dxf = _pairs_to_dxf(
+        (0, "SECTION"), (2, "BLOCKS"),
+        # 嵌套内块：非零基点 (10, 20)，虚线 LINE + SOLID
+        (0, "BLOCK"), (2, "INNER"), (10, 10.0), (20, 20.0),
+        (0, "LINE"), (8, "0"), (6, "DASHED"), (10, 10.0), (20, 20.0), (11, 30.0), (21, 20.0),
+        (0, "SOLID"), (8, "0"), (10, 10.0), (20, 20.0), (11, 20.0), (21, 20.0), (12, 10.0), (22, 30.0), (13, 20.0), (23, 30.0),
+        (0, "ENDBLK"),
+        # 嵌套外块：缩放 2x 插入 INNER
+        (0, "BLOCK"), (2, "OUTER"), (10, 0.0), (20, 0.0),
+        (0, "INSERT"), (2, "INNER"), (10, 100.0), (20, 0.0), (41, 2.0), (42, 1.0), (50, 0.0),
+        (0, "ENDBLK"),
+        # 负 230 镜像块
+        (0, "BLOCK"), (2, "MIRROR_BLK"), (10, 0.0), (20, 0.0),
+        (0, "LINE"), (8, "0"), (10, 0.0), (20, 0.0), (11, 50.0), (21, 0.0),
+        (0, "ENDBLK"),
+        # MINSERT 阵列块
+        (0, "BLOCK"), (2, "CELL_BLK"), (10, 0.0), (20, 0.0),
+        (0, "LINE"), (8, "0"), (10, 0.0), (20, 0.0), (11, 10.0), (21, 0.0),
+        (0, "ENDBLK"),
+        # 互相引用的循环块：必须安全停止
+        (0, "BLOCK"), (2, "LOOP_A"), (10, 0.0), (20, 0.0),
+        (0, "LINE"), (8, "0"), (10, 0.0), (20, 0.0), (11, 5.0), (21, 0.0),
+        (0, "INSERT"), (2, "LOOP_B"), (10, 0.0), (20, 0.0),
+        (0, "ENDBLK"),
+        (0, "BLOCK"), (2, "LOOP_B"), (10, 0.0), (20, 0.0),
+        (0, "INSERT"), (2, "LOOP_A"), (10, 0.0), (20, 0.0),
+        (0, "ENDBLK"),
+        (0, "ENDSEC"),
+        (0, "SECTION"), (2, "ENTITIES"),
+        (0, "INSERT"), (2, "OUTER"), (10, 1000.0), (20, 500.0), (50, 90.0),
+        (0, "INSERT"), (2, "MIRROR_BLK"), (10, -200.0), (20, 100.0), (230, -1.0),
+        (0, "MINSERT"), (2, "CELL_BLK"), (10, 5000.0), (20, 0.0), (70, 2), (71, 2), (44, 100.0), (45, 50.0),
+        (0, "INSERT"), (2, "LOOP_A"), (10, 9000.0), (20, 0.0),
+        (0, "ENDSEC"),
+        (0, "EOF"),
+    )
+    records = ct._parse_dxf(dxf)
+    all_segs = _collect_insert_segments(records)
+
+    def has_seg(segs, ex1: float, ey1: float, ex2: float, ey2: float) -> bool:
+        return any(
+            x1 == pytest.approx(ex1) and y1 == pytest.approx(ey1) and x2 == pytest.approx(ex2) and y2 == pytest.approx(ey2)
+            for x1, y1, x2, y2 in segs
+        )
+
+    assert has_seg(all_segs, 1000.0, 600.0, 1000.0, 640.0)  # 嵌套 + 基点 + 缩放 + 旋转 90° + 虚线
+    assert has_seg(all_segs, 200.0, 100.0, 150.0, 100.0)  # 230=-1 镜像 OCS
+    assert has_seg(all_segs, 5100.0, 50.0, 5110.0, 50.0)  # MINSERT 阵列副本 (1, 1)
+    assert has_seg(all_segs, 9000.0, 0.0, 9005.0, 0.0)  # 循环块不死循环
+
+    # query_boxes 剪枝：只返回与检查框相交的图块线，不展开远处的块。
+    pruned = _collect_insert_segments(records, query_boxes=[(985.0, 595.0, 1005.0, 645.0)])
+    assert has_seg(pruned, 1000.0, 600.0, 1000.0, 640.0)
+    assert not has_seg(pruned, 5100.0, 50.0, 5110.0, 50.0)
+    assert not has_seg(pruned, 9000.0, 0.0, 9005.0, 0.0)
+
+
+def test_side_table_avoids_nested_insert_block_and_picks_other_side(tmp_path, layout_on, monkeypatch):
+    """右侧有一个由嵌套图块（虚线层，_geometry 会跳过）画出的截面表：并排表避开右侧，改落到左侧。"""
+    import core.cad_layout_core as layout_core
+
+    monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
+    blocks: tuple[tuple[int, object], ...] = (
+        (0, "BLOCK"), (5, "201"), (2, "INNER_SEC"), (10, 0.0), (20, 0.0),
+        (0, "LINE"), (5, "202"), (8, "A-DASH"), (6, "BYLAYER"), (10, 0.0), (20, 0.0), (11, 3000.0), (21, 0.0),
+        (0, "LINE"), (5, "203"), (8, "A-DASH"), (6, "BYLAYER"), (10, 0.0), (20, 0.0), (11, 0.0), (21, 2000.0),
+        (0, "ENDBLK"), (5, "204"),
+        (0, "BLOCK"), (5, "205"), (2, "OUTER_SEC"), (10, 0.0), (20, 0.0),
+        (0, "INSERT"), (5, "206"), (8, "0"), (2, "INNER_SEC"), (10, 500.0), (20, 500.0),
+        (0, "ENDBLK"), (5, "207"),
+    )
+    inserts: tuple[tuple[int, object], ...] = (
+        (0, "INSERT"), (5, "208"), (8, "0"), (2, "OUTER_SEC"), (10, 28000.0), (20, 7500.0),
+    )
+    src = tmp_path / "right_blocked_by_insert.dxf"
+    out = tmp_path / "right_blocked_by_insert_out.dxf"
+    src.write_text(_table_with_blocks_dxf(blocks, inserts), encoding="utf-8")
+
+    bench.translate_with_fake_model(src, out, source_lang="zh", target_lang="fr", display_mode="source_first")
+    source_lines = _entities_section_lines(ct._parse_dxf(src.read_text(encoding="utf-8")))
+    output_lines = _entities_section_lines(ct._parse_dxf(out.read_text(encoding="utf-8")))
+    added_lines = [seg for h, seg in output_lines.items() if h not in source_lines]
+    assert added_lines
+    assert all(max(x1, x2) < 15700.0 for x1, _y1, x2, _y2 in added_lines)
+
+
+def test_side_table_falls_back_to_cell_when_both_sides_blocked_by_inserts(tmp_path, layout_on, monkeypatch):
+    """左右两侧都被图块（嵌套虚线块 + 旋转 90° 的多段线块）占满：不画并排表，退回格内排。"""
+    import core.cad_layout_core as layout_core
+
+    monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
+    blocks: tuple[tuple[int, object], ...] = (
+        (0, "BLOCK"), (5, "201"), (2, "INNER_SEC"), (10, 0.0), (20, 0.0),
+        (0, "LINE"), (5, "202"), (8, "A-DASH"), (6, "BYLAYER"), (10, 0.0), (20, 0.0), (11, 3000.0), (21, 0.0),
+        (0, "ENDBLK"), (5, "204"),
+        (0, "BLOCK"), (5, "205"), (2, "OUTER_SEC"), (10, 0.0), (20, 0.0),
+        (0, "INSERT"), (5, "206"), (8, "0"), (2, "INNER_SEC"), (10, 500.0), (20, 500.0),
+        (0, "ENDBLK"), (5, "207"),
+        (0, "BLOCK"), (5, "209"), (2, "LEFT_SEC"), (10, 0.0), (20, 0.0),
+        (0, "LWPOLYLINE"), (5, "20A"), (8, "A-DASH"), (6, "BYLAYER"), (90, 4), (70, 1),
+        (10, 0.0), (20, 0.0), (10, 2000.0), (20, 0.0), (10, 2000.0), (20, 1000.0), (10, 0.0), (20, 1000.0),
+        (0, "ENDBLK"), (5, "20B"),
+    )
+    inserts: tuple[tuple[int, object], ...] = (
+        (0, "INSERT"), (5, "208"), (8, "0"), (2, "OUTER_SEC"), (10, 28000.0), (20, 7500.0),
+        (0, "INSERT"), (5, "20C"), (8, "0"), (2, "LEFT_SEC"), (10, 10000.0), (20, 7500.0), (50, 90.0),
+    )
+    src = tmp_path / "both_blocked_by_inserts.dxf"
+    out = tmp_path / "both_blocked_by_inserts_out.dxf"
+    src.write_text(_table_with_blocks_dxf(blocks, inserts), encoding="utf-8")
+
+    bench.translate_with_fake_model(src, out, source_lang="zh", target_lang="fr", display_mode="source_first")
+    source_lines = _entities_section_lines(ct._parse_dxf(src.read_text(encoding="utf-8")))
+    output_lines = _entities_section_lines(ct._parse_dxf(out.read_text(encoding="utf-8")))
+    added_lines = [seg for h, seg in output_lines.items() if h not in source_lines]
+    assert not added_lines
+
+    source_handles = {item.handle for item in bench.load_drawing(src).texts}
+    added_texts = [item for item in bench.load_drawing(out).texts if item.handle not in source_handles]
+    assert len(added_texts) == 5
+    assert all(
+        15700.0 - 1.0 <= item.box[0] and item.box[2] <= 26300.0 + 1.0
+        and 7000.0 - 1.0 <= item.box[1] and item.box[3] <= 10300.0 + 1.0
+        for item in added_texts
+    )

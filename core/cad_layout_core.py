@@ -711,6 +711,29 @@ class SideTable:
     texts: tuple[SideTableText, ...]
 
 
+def side_table_candidate_boxes(
+    cells: Sequence[ClosedCellBounds],
+    char_height: float,
+    *,
+    sides: Sequence[str] = ("right", "left"),
+    params: LayoutParams = LayoutParams(),
+) -> list[tuple[float, float, float, float]]:
+    """并排译文表在各候补侧的避线检查框 ``(left, bottom, right, top)``（含 ``0.3 * h`` 留边）。"""
+    if not cells:
+        return []
+    left = min(c.x_min for c in cells)
+    right = max(c.x_max for c in cells)
+    bottom = min(c.y_min for c in cells)
+    top = max(c.y_max for c in cells)
+    gap = params.table_gap * char_height
+    pad = 0.3 * char_height + 1e-6 * max(right - left, top - bottom, char_height, 1.0)
+    boxes: list[tuple[float, float, float, float]] = []
+    for side in sides:
+        dx = (right + gap - left) if side == "right" else (left - gap - right)
+        boxes.append((left + dx - pad, bottom - pad, right + dx + pad, top + pad))
+    return boxes
+
+
 def plan_side_table(
     cells: Sequence[ClosedCellBounds],
     texts: Sequence[TableText],
@@ -772,7 +795,12 @@ def plan_side_table(
         if index.hits_hard_obstacle(box, 0.5 * h, ()):
             continue
         roomy = box.expanded(0.3 * h)
-        if any(roomy.intersects_segment(x1, y1, x2, y2) for x1, y1, x2, y2 in segments):
+        r_l, r_b, r_r, r_t = roomy.aabb()
+        if any(
+            not (max(x1, x2) < r_l or min(x1, x2) > r_r or max(y1, y2) < r_b or min(y1, y2) > r_t)
+            and roomy.intersects_segment(x1, y1, x2, y2)
+            for x1, y1, x2, y2 in segments
+        ):
             continue
         placed = []
         for cell_no, members in by_cell.items():
