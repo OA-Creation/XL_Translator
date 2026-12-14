@@ -32,6 +32,17 @@
 - ``side_table_texts``：画在旁边另一张译文表里的译文条数（译文在新画的格里，原图那里没有格）。
   这些不算距离、不算超宽，出格按新表的格算。
 
+查原因用的细分（写进 metrics.json 和 diagnose.md，不进 metrics.md 的表）：
+
+- ``overlap_kinds``：压字压到的是什么——``own_source`` 自己的原文、``other_source`` 别的原文、
+  ``existing_target`` 原图里本来就有的目标语言文字、``translation`` 别的新译文；
+- ``overlap_flagged``：压字的译文里，报告里已经列进「请复核」（layout_overflow）的条数；
+- ``duplicate_matching``：重复翻译里，旁边那段目标语言文字数字和长度也对得上（按「已有译文」同一套内容核对）的条数，
+  这些是「已有译文跳过」本该认出来的；其余多半只是挨得近的别的文字；
+- ``overflow_reasons``：报告里 layout_overflow 按原因分的条数；``existing_translation``：报告里认出已有译文跳过的条数。
+
+真图各张语言不同时，``--drawing 图::fr>zh`` 给这张图单独指定方向（不写用 --source-lang/--target-lang）。
+
 外框按应用里同一套字宽估算（``core.cad_bilingual_v3.resolve_dxf_text_geometry``），旋转文字用外接
 矩形近似，对数字的影响只在旋转文字多的图上明显。
 """
@@ -55,6 +66,7 @@ if str(ROOT) not in sys.path:
 
 from core.cad_bilingual_v3 import resolve_dxf_text_geometry
 from core.cad_layout import _style_fonts
+from core.cad_layout_units import _content_matches
 from core.cad_translation import (
     CadPipelineOptions,
     CadTranslationPipeline,
@@ -130,12 +142,17 @@ class Metrics:
     unplaced: int = 0
     legacy_gbk_untranslated: int = 0
     side_table_texts: int = 0
+    overlap_kinds: dict[str, int] = field(default_factory=dict)
+    overlap_flagged: int = 0
+    duplicate_matching: int = 0
+    overflow_reasons: dict[str, int] = field(default_factory=dict)
+    existing_translation: int = 0
     examples: dict[str, list[str]] = field(default_factory=dict)
 
-    def example(self, kind: str, text: str) -> None:
+    def example(self, kind: str, text: str, limit: int = 5) -> None:
         bucket = self.examples.setdefault(kind, [])
-        if len(bucket) < 5:
-            bucket.append(text[:60])
+        if len(bucket) < limit:
+            bucket.append(text[:120])
 
     def summary(self) -> dict[str, Any]:
         def rate(part: int, whole: int) -> float:
@@ -164,6 +181,11 @@ class Metrics:
             "unplaced": self.unplaced,
             "legacy_gbk_untranslated": self.legacy_gbk_untranslated,
             "side_table_texts": self.side_table_texts,
+            "overlap_kinds": dict(sorted(self.overlap_kinds.items())),
+            "overlap_flagged": self.overlap_flagged,
+            "duplicate_matching": self.duplicate_matching,
+            "overflow_reasons": dict(sorted(self.overflow_reasons.items(), key=lambda kv: -kv[1])),
+            "existing_translation": self.existing_translation,
             "examples": self.examples,
         }
 
@@ -342,9 +364,14 @@ def measure(
     source_lang: str,
     target_lang: str,
     translations: Mapping[str, str] | None = None,
+    flagged: Iterable[str] = (),
 ) -> Metrics:
-    """``translations`` 是送去翻译的原文 → 译文（假模型跑时有）；没有时按语言和就近配对（真图）。"""
+    """``translations`` 是送去翻译的原文 → 译文（假模型跑时有）；没有时按语言和就近配对（真图）。
+
+    ``flagged`` 是报告里列进「请复核」（layout_overflow）的那些译文，用来分开压字里哪些已经报了。
+    """
     metrics = Metrics(name=name, source_lang=source_lang, target_lang=target_lang)
+    flagged_norm = [n for n in (_norm(t) for t in flagged) if n]
     source_text_of = {t.handle: t.text for t in source.texts}
     # 新加的文字，和原位改写过的文字（「原文 / 译文」同行写法沿用原句柄）。
     new_texts = [t for t in output.texts if source_text_of.get(t.handle) != t.text]
@@ -398,13 +425,28 @@ def measure(
         src_box = _union(s.box for s in sources)
         h = min(s.height for s in sources) or 1.0
         # 压字：和图上任何别的文字（含别的译文、留着的原文）重叠。
+        source_handles = {s.handle for s in sources}
         for other in output.texts:
             if other.handle == item.handle:
                 continue
             overlap = _overlap_area(item.box, other.box)
             if overlap > 0.05 * max(1e-9, min(_area(item.box), _area(other.box))):
                 metrics.overlap += 1
+                if source_text_of.get(other.handle) != other.text:
+                    kind = "translation"
+                elif other.handle in source_handles:
+                    kind = "own_source"
+                elif _wordy(other.text, target_lang) and classify_text_language(other.text, target_lang) == TARGET:
+                    kind = "existing_target"
+                else:
+                    kind = "other_source"
+                metrics.overlap_kinds[kind] = metrics.overlap_kinds.get(kind, 0) + 1
+                own = _norm(item.text)
+                if any(value in own for value in flagged_norm):
+                    metrics.overlap_flagged += 1
                 metrics.example("overlap", f"{item.text} × {other.text}")
+                metrics.example(f"overlap_{kind}", f"({item.box[0]:.0f},{item.box[1]:.0f}) h={item.height:g} "
+                                f"{item.text} × ({other.box[0]:.0f},{other.box[1]:.0f}) {other.text}", limit=12)
                 break
         # 并排译文表：译文在新画的格里（原图这个位置没有格）。
         side_cell = container(output, item) if container(source, item) is None else None
@@ -466,6 +508,12 @@ def measure(
             if stacked or side_by_side:
                 metrics.duplicate_existing += 1
                 metrics.example("duplicate_existing", f"{item.text} ← 已有 {other.text}")
+                if _content_matches(legacy_gbk(item.text) or item.text, other.text, source_lang, target_lang):
+                    metrics.duplicate_matching += 1
+                    how = "上下" if stacked else "左右"
+                    metrics.example("duplicate_matching", f"{how} gap={max(dx, dy) / h:.1f}h "
+                                    f"h比={other.height / h:.2f} ({item.box[0]:.0f},{item.box[1]:.0f}) "
+                                    f"{item.text} ← {other.text}", limit=12)
                 break
     key_of: dict[str, str] = {}
     if translations is not None:
@@ -495,8 +543,10 @@ def measure(
         groups = [g for g in groups if g not in hit] + [merged]
     metrics.fragment_groups = len(groups)
     metrics.fragment_texts = sum(len(g) for g in groups)
-    for group in groups[:5]:
-        metrics.example("fragments", " | ".join(by_handle[h].text for h in sorted(group, key=lambda h: by_handle[h].box[0])))
+    for group in groups[:12]:
+        first = min((by_handle[h] for h in group), key=lambda t: t.box[0])
+        metrics.example("fragments", f"({first.box[0]:.0f},{first.box[1]:.0f}) " + " | ".join(
+            by_handle[h].text for h in sorted(group, key=lambda h: by_handle[h].box[0])), limit=12)
     translated_handles = {s.handle for s in translated}
     for item in source.texts:
         if legacy_gbk(item.text) and item.handle not in translated_handles:
@@ -589,12 +639,30 @@ def run_samples(
         mapping = translate_with_fake_model(src, out, source_lang=source_lang, target_lang=target_lang,
                                             display_mode=display_mode, options_hook=options_hook,
                                             converter=converter)
+        report = _read_report(out)
+        overflow = list(report.get("layout_overflow") or [])
         metrics = measure(src.stem, load_drawing(src), load_drawing(out), source_lang=source_lang,
-                          target_lang=target_lang, translations=mapping)
+                          target_lang=target_lang, translations=mapping,
+                          flagged=[str(entry.get("translation") or "") for entry in overflow])
+        for entry in overflow:
+            reason = str(entry.get("reason") or "?")
+            metrics.overflow_reasons[reason] = metrics.overflow_reasons.get(reason, 0) + 1
+        metrics.existing_translation = int((report.get("stats") or {}).get("existing_translation") or 0)
         results.append(metrics.summary())
     (out_dir / "metrics.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     (out_dir / "metrics.md").write_text(render_markdown(results), encoding="utf-8")
+    (out_dir / "diagnose.md").write_text(render_diagnosis(results), encoding="utf-8")
     return results
+
+
+def _read_report(output: Path) -> dict[str, Any]:
+    """译图旁边的 *.report.json（流水线写的，含 layout_overflow 和统计）；没有就空。"""
+    path = output.with_suffix(output.suffix + ".report.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 _COLUMNS = (
@@ -620,14 +688,58 @@ def render_markdown(results: list[dict[str, Any]]) -> str:
     return "\n".join([head, rule, *rows]) + "\n"
 
 
+_KIND_LABELS = {
+    "own_source": "压自己的原文", "other_source": "压别的原文", "existing_target": "压原图已有的目标语言字",
+    "translation": "压别的新译文",
+}
+
+
+def render_diagnosis(results: list[dict[str, Any]]) -> str:
+    """查原因用：压字压到什么、报了几条、重复翻译里内容对得上的、请复核按原因、例子带坐标。"""
+    lines: list[str] = ["# 排版体检细分", ""]
+    for result in results:
+        lines += [f"## {result['name']}（{result.get('languages', '')}）", ""]
+        overlap = round(result.get("overlap_rate", 0) * result.get("translation_entities", 0))
+        kinds = result.get("overlap_kinds") or {}
+        lines.append(f"- 压字 {overlap} 条：" + ("、".join(
+            f"{_KIND_LABELS.get(k, k)} {v}" for k, v in kinds.items()) or "无")
+            + f"；其中报告已列请复核 {result.get('overlap_flagged', 0)} 条")
+        lines.append(f"- 重复翻译 {result.get('duplicate_existing', 0)} 条，其中旁边那段数字和长度也对得上"
+                     f" {result.get('duplicate_matching', 0)} 条；报告里认出已有译文跳过"
+                     f" {result.get('existing_translation', 0)} 条")
+        reasons = result.get("overflow_reasons") or {}
+        lines.append("- 请复核（layout_overflow）：" + ("；".join(f"{k} {v}" for k, v in reasons.items()) or "无"))
+        lines.append(f"- 拆片 {result.get('fragment_texts', 0)} 条（{result.get('fragment_groups', 0)} 组）")
+        lines.append("")
+        examples = result.get("examples") or {}
+        for kind in ("overlap_own_source", "overlap_other_source", "overlap_existing_target", "overlap_translation",
+                     "duplicate_matching", "fragments", "out_of_container", "wide_single_line"):
+            if examples.get(kind):
+                lines.append(f"### {kind}")
+                lines += [f"- {text}" for text in examples[kind]]
+                lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def _parse_drawing(arg: str, source_lang: str, target_lang: str) -> tuple[str, str, str]:
+    """``图`` 或 ``图::fr>zh``（这张图单独指定方向）。"""
+    path, sep, langs = arg.rpartition("::")
+    if sep and ">" in langs:
+        src, _, tgt = langs.partition(">")
+        if src.strip() and tgt.strip():
+            return str(Path(path).expanduser().resolve()), src.strip(), tgt.strip()
+    return str(Path(arg).expanduser().resolve()), source_lang, target_lang
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="合成样图 + 测试图，用假模型跑一遍再量")
     run.add_argument("--out", type=Path, default=ROOT / ".runtime" / "self-tests" / "cad-layout-bench")
     run.add_argument("--mode", default="source_first")
-    run.add_argument("--drawing", action="append", type=Path, default=[],
-                     help="只跑这几张图（真图，DXF 或 DWG；可写多次），不跑合成样图")
+    run.add_argument("--drawing", action="append", default=[],
+                     help="只跑这几张图（真图，DXF 或 DWG；可写多次），不跑合成样图；"
+                          "「图::fr>zh」给这张图单独指定翻译方向")
     run.add_argument("--source-lang", default="zh")
     run.add_argument("--target-lang", default="fr")
     run.add_argument("--converter", type=Path, help="DWG 要用的 ODA File Converter 可执行文件")
@@ -640,7 +752,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "run":
         samples = (
-            tuple((str(path.expanduser().resolve()), args.source_lang, args.target_lang) for path in args.drawing)
+            tuple(_parse_drawing(item, args.source_lang, args.target_lang) for item in args.drawing)
             if args.drawing else DEFAULT_SAMPLES
         )
         converter = None

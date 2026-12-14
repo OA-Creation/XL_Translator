@@ -113,3 +113,46 @@ def test_run_takes_given_drawings_only(tmp_path, capsys):
         assert "--converter" in str(exc)
     else:
         raise AssertionError("DWG 没给转换工具应停下")
+
+
+def test_drawing_can_carry_its_own_direction():
+    """真图方向不同（BAT 6 是法文原图）：``图::fr>zh`` 给这张单独指定，不写的用默认方向。"""
+    path, src, tgt = bench._parse_drawing("~/a/BAT 6.dwg::fr>zh", "zh", "fr")
+    assert path.endswith("BAT 6.dwg") and (src, tgt) == ("fr", "zh")
+    path, src, tgt = bench._parse_drawing("/x/4#图.dwg", "zh", "fr")
+    assert path.endswith("4#图.dwg") and (src, tgt) == ("zh", "fr")
+
+
+def test_run_writes_diagnosis_with_breakdowns(tmp_path):
+    """查原因用：metrics.json 带压字细分、请复核按原因、已有译文跳过数；另写 diagnose.md。"""
+    results = bench.run_samples(tmp_path, [("tests/fixtures/cad/layout_bench/existing_bilingual.dxf", "zh", "fr")])
+    result = results[0]
+    for key in ("overlap_kinds", "overlap_flagged", "duplicate_matching", "overflow_reasons", "existing_translation"):
+        assert key in result
+    overlaps = round(result["overlap_rate"] * result["translation_entities"])
+    assert sum(result["overlap_kinds"].values()) == overlaps
+    assert result["duplicate_matching"] <= result["duplicate_existing"]
+    text = (tmp_path / "diagnose.md").read_text(encoding="utf-8")
+    assert "existing_bilingual" in text and "重复翻译" in text
+
+
+def test_overlap_kinds_name_what_was_hit():
+    """压字分成压自己的原文、压别的原文、压原图已有的目标语言字、压别的新译文。"""
+    def item(handle, text, box, h=1.0):
+        return bench.TextItem(handle, "TEXT", "0", text, h, 1, box)
+
+    source = bench.Drawing(texts=[
+        item("A", "楼梯间", (0, 0, 3, 1)),
+        item("B", "Escalier principal", (10, 0, 20, 1)),
+        item("C", "配电间", (30, 0, 33, 1)),
+    ], horizontals=[], verticals=[])
+    output = bench.Drawing(texts=[
+        *source.texts,
+        item("N1", "Cage escalier", (0, 0.5, 6, 1.5)),  # 压自己的原文
+        item("N2", "Local electrique", (12, 0.2, 22, 1.2)),  # 压原图已有的法文
+    ], horizontals=[], verticals=[])
+    metrics = bench.measure("t", source, output, source_lang="zh", target_lang="fr",
+                            translations={"楼梯间": "Cage escalier", "配电间": "Local electrique"},
+                            flagged=["Local electrique"])
+    assert metrics.overlap_kinds == {"own_source": 1, "existing_target": 1}
+    assert metrics.overlap_flagged == 1
