@@ -156,3 +156,126 @@ def test_overlap_kinds_name_what_was_hit():
                             flagged=["Local electrique"])
     assert metrics.overlap_kinds == {"own_source": 1, "existing_target": 1}
     assert metrics.overlap_flagged == 1
+
+
+def test_measure_reports_gap_median_in_summary_and_markdown():
+    """报告同时给平均距离和中位距离，个别远偏移不会盖住常态距离。"""
+    source = bench.Drawing(texts=[
+        _item("A", "楼梯间", 0, 0, 3.0),
+        _item("B", "配电间", 20, 0, 3.0),
+        _item("C", "储藏室", 40, 0, 3.0),
+    ], horizontals=[], verticals=[])
+    output = bench.Drawing(texts=[
+        *source.texts,
+        _item("T1", "Escalier", 0, -1.5, 4.0),       # gap = 0.5h
+        _item("T2", "Local", 20, -1.5, 3.0),         # gap = 0.5h
+        _item("T3", "Reserve", 40, -101.0, 4.0),     # gap = 100.0h（极端值）
+    ], horizontals=[], verticals=[])
+    summary = bench.measure(
+        "med", source, output, source_lang="zh", target_lang="fr",
+        translations={"楼梯间": "Escalier", "配电间": "Local", "储藏室": "Reserve"},
+    ).summary()
+    assert summary["gap_median_h"] == 0.5
+    assert summary["gap_mean_h"] == 33.67
+    md = bench.render_markdown([summary])
+    assert "中位距离(字高)" in md
+    assert "| 33.67 | 0.5 |" in md
+
+
+def test_block_translation_prefers_same_insert_prefix():
+    """块内译文优先配同一 INSERT 前缀的原文（含精确、合并子串和无对照表模式）。"""
+    # INS1 译文故意放在离 INS2 原文更近的位置，验证仍优先配 INS1 里的原文。
+    source = bench.Drawing(texts=[
+        _item("INS1/S1", "消防水泵房", 0, 0, 5.0),
+        _item("INS2/S1", "消防水泵房", 10, 0, 5.0),
+        _item("INS1/P1", "给水", 0, 10, 2.0),
+        _item("INS1/P2", "系统", 2.5, 10, 2.0),
+        _item("INS2/P1", "给水", 10, 10, 2.0),
+        _item("INS2/P2", "系统", 12.5, 10, 2.0),
+    ], horizontals=[], verticals=[])
+    output = bench.Drawing(texts=[
+        *source.texts,
+        _item("INS1/T1", "Pompe incendie", 8, 0, 4.0),    # 距 INS1/S1=3h，距 INS2/S1=0
+        _item("INS1/T2", "Reseau eau", 8, 10, 4.0),       # 距 INS1/P2=3.5h，距 INS2/P1=0
+    ], horizontals=[], verticals=[])
+    # 1) 带对照表模式（精确 + 合并子串）
+    m_map = bench.measure(
+        "blk_map", source, output, source_lang="zh", target_lang="fr",
+        translations={"消防水泵房": "Pompe incendie", "给水系统": "Reseau eau"},
+    ).summary()
+    assert m_map["gap_median_h"] == 3.25
+    assert m_map["gap_max_h"] == 3.5
+    # 2) 真图 CLI 模式（translations=None）
+    m_cli = bench.measure("blk_cli", source, output, source_lang="zh", target_lang="fr").summary()
+    assert m_cli["gap_median_h"] == 3.25
+    assert m_cli["gap_max_h"] == 3.5
+
+
+def test_is_translation_rejects_cross_seam_overlap():
+    """相邻两段译文已占满整条文字时，跨接缝撞上的短译文不算匹配（BAT 6 最大字高比 112.5 回归）。"""
+    source = bench.Drawing(texts=[
+        _item("E1", "Structure principale", 1000, 1000, 1500, height=180.0),
+        _item("E2", "Detail coupe", 1000, 800, 900, height=180.0),
+        _item("P1", "Note cartouche", 0, 0, 15, height=1.6),  # 图纸空间小字，远在别处
+    ], horizontals=[], verticals=[])
+    # 两条正常译文拼在一起："甲乙丙丁戊己庚辛壬癸" + "子丑寅"；P1 的短译文 "癸子" 刚好跨在 (9, 11) 接缝上。
+    output = bench.Drawing(texts=[
+        *source.texts,
+        _item("T1", "甲乙丙丁戊己庚辛壬癸子丑寅", 1000, 600, 1500, height=180.0),
+    ], horizontals=[], verticals=[])
+    summary = bench.measure(
+        "seam", source, output, source_lang="fr", target_lang="zh",
+        translations={
+            "Structure principale": "甲乙丙丁戊己庚辛壬癸",
+            "Detail coupe": "子丑寅",
+            "Note cartouche": "癸子",
+        },
+    ).summary()
+    assert summary["height_ratio_max"] == 1.0
+    assert summary["unplaced"] == 1
+
+
+def test_line_index_and_box_grid_match_naive_behavior():
+    """分桶格线索引、容器缓存失效与 2D 网格查询/最近邻结果和朴素扫描一致。"""
+    hs = [(0.0, 0.0, 10.0), (4.0, 0.0, 10.0), (4.0, -500.0, 500.0)]  # 含跨多桶长线
+    vs = [(0.0, 0.0, 4.0), (5.0, 0.0, 4.0), (10.0, 0.0, 4.0)]
+    drawing = bench.Drawing(texts=[], horizontals=list(hs), verticals=list(vs))
+    a = _item("A", "甲", 1.0, 1.0, 2.0)
+    b = _item("B", "乙", 6.0, 1.0, 2.0)
+    assert bench.container(drawing, a) == (0.0, 0.0, 5.0, 4.0)
+    assert bench.container(drawing, b) == (5.0, 0.0, 10.0, 4.0)
+    assert bench._vertical_line_between(drawing, a, b)
+    # 去掉中间竖线后缓存应失效并重算
+    drawing.verticals.pop(1)
+    assert bench.container(drawing, a) == (0.0, 0.0, 10.0, 4.0)
+    assert not bench._vertical_line_between(drawing, a, b)
+
+    items = [
+        _item("0", "a", 0.0, 0.0, 2.0),
+        _item("1", "b", 100.0, 100.0, 2.0),
+        _item("2", "c", 1.0, 0.5, 2.0),
+        _item("3", "huge", -1000.0, -1000.0, 2000.0, height=1.0),
+    ]
+    grid = bench._BoxGrid(items)
+    assert grid.query((0.5, 0.0, 1.5, 1.0)) == [0, 2, 3]
+    assert grid.nearest((99.0, 100.0, 99.5, 101.0)) == items[1]
+
+
+def test_fragments_y_sorted_handles_height_tolerance():
+    """拆片按 y 排序邻近扫描时，字高相差 19% 且 y 差接近 0.3*max(ha,hb) 仍能检出。"""
+    # a 较矮（1.0）、y 更低；b 较高（1.2），y 差 0.35（> 0.3*1.0，但 <= 0.3*1.2 = 0.36）
+    source = bench.Drawing(texts=[
+        _item("B", "车间", 3.2, 0.35, 2.0, height=1.2),
+        _item("A", "染整", 0.0, 0.0, 2.5, height=1.0),
+    ], horizontals=[], verticals=[])
+    output = bench.Drawing(texts=[
+        *source.texts,
+        _item("T1", "Atelier", 3.2, -1.5, 3.0, height=1.0),
+        _item("T2", "Teinture", 0.0, -1.5, 3.0, height=1.0),
+    ], horizontals=[], verticals=[])
+    summary = bench.measure(
+        "frag", source, output, source_lang="zh", target_lang="fr",
+        translations={"车间": "Atelier", "染整": "Teinture"},
+    ).summary()
+    assert summary["fragment_groups"] == 1
+    assert summary["fragment_texts"] == 2
