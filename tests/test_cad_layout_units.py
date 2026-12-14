@@ -12,7 +12,6 @@ import json
 import sys
 from pathlib import Path
 
-import ezdxf
 import pytest
 
 import core.cad_translation as ct
@@ -38,6 +37,28 @@ def _garble(text: str) -> str:
         except UnicodeDecodeError:
             out.append(chr(byte))
     return "".join(out)
+
+
+def _write_texts(path: Path, *texts: tuple[str, float, float, float]) -> Path:
+    """最小的 DXF：只有几段单行文字（文字、字高、x、y）。"""
+    pairs: list[tuple[int, object]] = [(0, "SECTION"), (2, "ENTITIES")]
+    for number, (text, height, x, y) in enumerate(texts, 1):
+        pairs += [(0, "TEXT"), (5, f"A{number}"), (8, "0"), (10, x), (20, y), (30, 0), (40, height), (1, text)]
+    pairs += [(0, "ENDSEC"), (0, "EOF")]
+    path.write_text("".join(f"{code}\n{value}\n" for code, value in pairs), encoding="utf-8")
+    return path
+
+
+def _entity_texts(path: Path, kinds: tuple[str, ...]) -> set[str]:
+    records = ct._parse_dxf(path.read_text(encoding="utf-8"))
+    found: set[str] = set()
+    kind = ""
+    for record in records:
+        if record.code == 0:
+            kind = str(record.value).strip().upper()
+        elif record.code == 1 and kind in kinds:
+            found.add(str(record.value))
+    return found
 
 
 def _units(path: Path):
@@ -109,13 +130,8 @@ def test_paragraph_beside_translated_lines_is_review_only():
 
 
 def test_lone_label_next_to_unrelated_french_is_not_skipped(tmp_path):
-    doc = ezdxf.new("R2018")
-    msp = doc.modelspace()
-    msp.add_text("配电间", dxfattribs={"height": 300, "insert": (0, 1000)})
     # 正下方是一段数字对不上的法文（别的标注），不能当成它的译文。
-    msp.add_text("Niveau 3.50", dxfattribs={"height": 250, "insert": (0, 500)})
-    path = tmp_path / "lone.dxf"
-    doc.saveas(path)
+    path = _write_texts(tmp_path / "lone.dxf", ("配电间", 300, 0, 1000), ("Niveau 3.50", 250, 0, 500))
     records, units = _units(path)
     candidates = [unit for unit in units if unit.plain_text == "配电间"]
     assert find_existing_translations(
@@ -177,9 +193,8 @@ def test_pipeline_skips_existing_and_restores_legacy(tmp_path, switches_on):
     assert "3. 基础钢筋保护层厚度为40。" in sent
     assert not any(restore_legacy_text(text) for text in sent)
     # 原文一个字节都不动。
-    garbled = {e.dxf.text for e in ezdxf.readfile(BENCH / "legacy_gbk_codepage.dxf").modelspace().query("TEXT")}
-    out = ezdxf.readfile(tmp_path / "b.dxf").modelspace()
-    written = {e.dxf.text for e in out.query("TEXT")} | {e.text for e in out.query("MTEXT")}
+    garbled = _entity_texts(BENCH / "legacy_gbk_codepage.dxf", ("TEXT",))
+    written = _entity_texts(tmp_path / "b.dxf", ("TEXT", "MTEXT"))
     assert {text for text in garbled if restore_legacy_text(text)} <= written
 
 
@@ -207,10 +222,7 @@ def test_wrong_language_is_retranslated_once(tmp_path, switches_on):
             for text in texts
         }
 
-    src = tmp_path / "plan.dxf"
-    doc = ezdxf.new("R2018")
-    doc.modelspace().add_text("基础平面图", dxfattribs={"height": 300, "insert": (0, 0)})
-    doc.saveas(src)
+    src = _write_texts(tmp_path / "plan.dxf", ("基础平面图", 300, 0, 0))
     manifest = _translate(src, tmp_path / "out.dxf", translator)
     assert len(calls) == 2
     assert "only" in calls[1][1]
@@ -222,10 +234,7 @@ def test_wrong_language_left_for_review_when_retry_fails(tmp_path, switches_on):
     def translator(texts, _glossary, **_kwargs):
         return {text: "Foundation plan drawing" for text in texts}
 
-    src = tmp_path / "plan.dxf"
-    doc = ezdxf.new("R2018")
-    doc.modelspace().add_text("基础平面图", dxfattribs={"height": 300, "insert": (0, 0)})
-    doc.saveas(src)
+    src = _write_texts(tmp_path / "plan.dxf", ("基础平面图", 300, 0, 0))
     manifest = _translate(src, tmp_path / "out.dxf", translator)
     unit = next(item for item in manifest["units"] if item["source"] == "基础平面图")
     assert unit["reason"]
