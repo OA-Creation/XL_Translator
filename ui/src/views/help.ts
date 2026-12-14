@@ -1,22 +1,51 @@
-// 帮助视图（流光原型 renderHelp）：欢迎区 + 「三步开始」三张卡 + 常见问题折叠列表。
+// 帮助视图：版式和设置页一样（settings.css 的 .set-row）——左边一列帮助分类（带滑动的选中底），
+// 右边只显示选中分类的内容，分类里的几小节从上往下排，节与节之间一条发丝线。
 // 卡片和问题上的入口按钮用 router.navigate 深链到对应视图 / 设置子页，不复刻旧版的
 // 模态 / onboarding 流程。旧版六张说明卡的正文都还在：前三张是三步，后三张进常见问题。
+// 深链 navigate("help", { section: "flow" | "prompt" }) 直接打开「工作原理」并展开对应项；
+// navigate("help", { category }) 打开指定分类。
 
 import type { ViewParams } from "../router";
 import { navigate } from "../router";
 import { setTopbar } from "../shell";
 import { ApiClient } from "../api-client";
-import { createButton, createFold } from "../components";
+import { clearElement, createButton, createFold } from "../components";
 import { icon, type IconName } from "../icons";
 import { showQuickStart, translateTypeButtons } from "../quickstart";
 import { guideList, openGuideOnPage } from "../guide";
 import { t, localized } from "../i18n";
-import { motionAllowed } from "../motion";
+import { motionAllowed, riseIn } from "../motion";
 import { isMac } from "../platform";
 import { renderFlowPage } from "./settings-flow";
 import { docPromptAnatomy, openPromptAnatomy, pdfPromptAnatomy, type PromptAnatomy } from "./prompt-anatomy";
+import "./settings.css";
 import "./help.css";
 
+
+export type HelpCategory = "start" | "files" | "memory" | "tasks" | "faq" | "how" | "privacy";
+
+interface CategorySpec {
+  id: HelpCategory;
+  iconName: IconName;
+  label: string;
+}
+
+// 左栏分类（照设置页 NAV_ITEMS）。名称写全，196px 放不下就折两行（settings.css .si-lb）。
+const CATEGORIES: CategorySpec[] = localized(() => ([
+  { id: "start", iconName: "play", label: t("开始使用") },
+  { id: "files", iconName: "doc-file", label: t("文件与格式") },
+  { id: "memory", iconName: "book", label: t("记忆库") },
+  { id: "tasks", iconName: "tasks", label: t("任务与运行") },
+  { id: "faq", iconName: "help", label: t("常见问题") },
+  { id: "how", iconName: "blocks", label: t("工作原理") },
+  { id: "privacy", iconName: "lock", label: t("更新与隐私") },
+]));
+
+const CATEGORY_IDS: readonly HelpCategory[] = ["start", "files", "memory", "tasks", "faq", "how", "privacy"];
+
+function isCategory(value: unknown): value is HelpCategory {
+  return typeof value === "string" && (CATEGORY_IDS as readonly string[]).includes(value);
+}
 
 interface StepSpec {
   iconName: IconName;
@@ -26,6 +55,8 @@ interface StepSpec {
 }
 
 interface FaqSpec {
+  /** 归到哪个分类；常见问题分类里列出全部问题。 */
+  category: HelpCategory;
   title: string;
   body: string;
   foot?: (host: HTMLElement) => void;
@@ -65,6 +96,7 @@ const STEPS: StepSpec[] = localized(() => ([
 function faqs(): FaqSpec[] {
   const list: FaqSpec[] = [
     {
+      category: "tasks",
       title: t("任务、停止与并行"),
       // 429 是 HTTP 状态码，界面上不给用户看内部代号，说清后果就够了。
       body: t("不同类型的任务可同时进行。两个任务使用同一条模型连接时，将先提示可能出现变慢、排队或超时，且两项任务均会计费；确认后才会开始第二个任务。"),
@@ -74,6 +106,7 @@ function faqs(): FaqSpec[] {
     },
     // 各页使用说明的另一个入口（第一次进那一页时会自动弹一次，见 guide.ts）。
     {
+      category: "start",
       title: t("各页面的使用说明"),
       body: t("每一页都有图文说明：怎么用、默认会翻译什么，以及不同方式的区别。在各页右上角点击「使用说明」也能打开。"),
       foot: (host) => {
@@ -83,6 +116,7 @@ function faqs(): FaqSpec[] {
       },
     },
     {
+      category: "files",
       title: t("输出与兼容格式"),
       body: t("标准 .xlsx、.docx、PDF、图片和 DXF 图纸无需安装 Office。旧版 .xls / .doc 可通过本机 Office 高质量转换；如未安装或未授权，将先询问是否改用兼容转换。DWG 图纸需先在「扩展 → 组件」中连接图纸转换工具。"),
     },
@@ -92,11 +126,13 @@ function faqs(): FaqSpec[] {
   // 标题直接写用户碰到的现象，不写「自动化权限」这种系统术语；Windows 没有这项设置，不显示。
   if (isMac()) {
     list.push({
+      category: "files",
       title: t("转换旧版文件时提示没有权限？"),
       body: t("用本机 Office 转换旧版 .xls / .doc 时，macOS 会询问是否允许 Translator 控制 Excel 或 Word。如果当时选了「不允许」，转换会失败。可在「系统设置 → 隐私与安全性 → 自动化」（macOS 12 为「系统偏好设置 → 安全性与隐私 → 隐私 → 自动化」）中为 Translator 勾选 Microsoft Excel 或 Word，然后重试。"),
     });
   }
   list.push({
+    category: "privacy",
     title: t("更新、支持与隐私"),
     // 应用内更新会下载、验签、就地替换；Windows 上没有 DMG。帮助页说错更新怎么工作，
     // 用户就会在真的替换应用时以为出了别的事。
@@ -113,7 +149,47 @@ function faqs(): FaqSpec[] {
   return list;
 }
 
-function buildHero(container: HTMLElement): void {
+/** 一小节：标题 + 正文 + 底部按钮，样式同设置页的 .sec（节间一条发丝线）。 */
+function section(title: string | null, ...children: Node[]): HTMLElement {
+  const sec = document.createElement("section");
+  sec.className = "sec";
+  if (title) {
+    const head = document.createElement("div");
+    head.className = "sh";
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+    head.append(heading);
+    sec.append(head);
+  }
+  const content = document.createElement("div");
+  content.className = "sec-b";
+  content.append(...children);
+  sec.append(content);
+  return sec;
+}
+
+function paragraph(text: string): HTMLParagraphElement {
+  const body = document.createElement("p");
+  body.className = "help-text";
+  body.textContent = text;
+  return body;
+}
+
+function footer(fill: (host: HTMLElement) => void): HTMLElement {
+  const foot = document.createElement("div");
+  foot.className = "foot";
+  fill(foot);
+  return foot;
+}
+
+/** 常见问题里的一条，单独成节（各分类里用）。 */
+function faqSection(spec: FaqSpec): HTMLElement {
+  const parts: Node[] = [paragraph(spec.body)];
+  if (spec.foot) parts.push(footer(spec.foot));
+  return section(spec.title, ...parts);
+}
+
+function buildHero(): HTMLElement {
   const hero = document.createElement("div");
   hero.className = "hhero";
   const copy = document.createElement("div");
@@ -131,19 +207,15 @@ function buildHero(container: HTMLElement): void {
     createButton({ label: t("反馈"), icon: "message", variant: "ghost", onClick: () => navigate("feedback") }),
   );
   hero.append(copy, actions);
-  container.append(hero);
+  return hero;
 }
 
-function buildSteps(container: HTMLElement): void {
-  const title = document.createElement("h3");
-  title.className = "help-h";
-  title.textContent = t("三步开始");
+function buildSteps(): HTMLElement {
   const steps = document.createElement("div");
-  steps.className = "steps stag";
+  steps.className = "steps";
   for (const [index, spec] of STEPS.entries()) {
     const card = document.createElement("div");
     card.className = "xcard";
-    card.style.setProperty("--i", String(index));
     const top = document.createElement("div");
     top.className = "top";
     const badge = document.createElement("span");
@@ -154,36 +226,30 @@ function buildSteps(container: HTMLElement): void {
     top.append(badge, name);
     const body = document.createElement("p");
     body.textContent = spec.body;
-    const foot = document.createElement("div");
-    foot.className = "foot";
-    spec.foot(foot);
-    card.append(top, body, foot);
+    card.append(top, body, footer(spec.foot));
     steps.append(card);
   }
-  container.append(title, steps);
+  return section(t("三步开始"), steps);
 }
 
-function buildFaq(container: HTMLElement): void {
-  const title = document.createElement("h3");
-  title.className = "help-h";
-  title.textContent = t("常见问题");
+/** 记忆库分类：第三步的说明和入口。 */
+function buildMemory(): HTMLElement {
+  const spec = STEPS[2];
+  return section(spec.title, paragraph(spec.body), footer(spec.foot));
+}
+
+/** 常见问题分类：全部问题的折叠列表（问题本身也归在各自的分类里，这里方便一次扫完）。 */
+function buildFaqList(): HTMLElement {
   const list = document.createElement("div");
   list.className = "help-faq";
-  for (const [index, spec] of faqs().entries()) {
+  for (const spec of faqs()) {
     const content = document.createElement("div");
     content.className = "help-faq-b";
-    const body = document.createElement("p");
-    body.textContent = spec.body;
-    content.append(body);
-    if (spec.foot) {
-      const foot = document.createElement("div");
-      foot.className = "foot";
-      spec.foot(foot);
-      content.append(foot);
-    }
-    list.append(createFold({ title: spec.title, content, open: index === 0 }).root);
+    content.append(paragraph(spec.body));
+    if (spec.foot) content.append(footer(spec.foot));
+    list.append(createFold({ title: spec.title, content, open: false }).root);
   }
-  container.append(title, list);
+  return section(null, list);
 }
 
 const helpClient = new ApiClient();
@@ -235,14 +301,11 @@ async function openHelpPromptAnatomy(surface: HelpPromptSurface, label: string):
   openPromptAnatomy(label, anatomy);
 }
 
-function buildReference(container: HTMLElement, params: ViewParams): void {
-  const title = document.createElement("h3");
-  title.className = "help-h";
-  title.textContent = t("工作原理与参考");
+function buildReference(section: unknown): { root: HTMLElement; focus: HTMLElement | null } {
   const list = document.createElement("div");
   list.className = "help-faq help-ref";
 
-  const flowOpen = params.section === "flow";
+  const flowOpen = section === "flow";
   const flowHost = document.createElement("div");
   flowHost.className = "help-flow-wrap";
   let flowLoaded = false;
@@ -263,11 +326,10 @@ function buildReference(container: HTMLElement, params: ViewParams): void {
   flowFold.root.dataset.helpSection = "flow";
   if (flowOpen) ensureFlowLoaded();
 
-  const promptOpen = params.section === "prompt";
+  const promptOpen = section === "prompt";
   const promptBody = document.createElement("div");
   promptBody.className = "help-faq-b";
-  const promptDesc = document.createElement("p");
-  promptDesc.textContent = t("查看每次发给模型的提示词组成（内置规则、补充要求、返回格式、文档说明、本批词条与待翻译内容），按当前设置实时展示。");
+  const promptDesc = paragraph(t("查看每次发给模型的提示词组成（内置规则、补充要求、返回格式、文档说明、本批词条与待翻译内容），按当前设置实时展示。"));
   const promptActs = document.createElement("div");
   promptActs.className = "foot help-prompt-acts";
   const surfaces: { id: HelpPromptSurface; label: string }[] = [
@@ -293,10 +355,50 @@ function buildReference(container: HTMLElement, params: ViewParams): void {
   promptFold.root.dataset.helpSection = "prompt";
 
   list.append(flowFold.root, promptFold.root);
-  container.append(title, list);
+  const focus = flowOpen ? flowFold.root : promptOpen ? promptFold.root : null;
+  return { root: list, focus };
+}
 
-  if (flowOpen || promptOpen) {
-    const target = flowOpen ? flowFold.root : promptFold.root;
+/** 上次停在哪个分类：切走再回来、切换界面语言重画时都回到这里。 */
+let currentCategory: HelpCategory = "start";
+let bodyHost: HTMLElement | null = null;
+let navEls: Map<HelpCategory, HTMLButtonElement> | null = null;
+let navIndicator: HTMLElement | null = null;
+let navResizeHandler: (() => void) | null = null;
+
+function renderCategory(params: ViewParams = {}): void {
+  const body = bodyHost;
+  if (!body) return;
+  clearElement(body);
+  body.scrollTop = 0;
+  const parts: HTMLElement[] = [];
+  let focus: HTMLElement | null = null;
+  const faqList = faqs();
+  switch (currentCategory) {
+    case "start": {
+      parts.push(buildHero(), buildSteps());
+      for (const spec of faqList) if (spec.category === "start") parts.push(faqSection(spec));
+      break;
+    }
+    case "memory":
+      parts.push(buildMemory());
+      break;
+    case "faq":
+      parts.push(buildFaqList());
+      break;
+    case "how": {
+      const reference = buildReference(params.section);
+      parts.push(section(null, reference.root));
+      focus = reference.focus;
+      break;
+    }
+    default:
+      for (const spec of faqList) if (spec.category === currentCategory) parts.push(faqSection(spec));
+  }
+  body.append(...parts);
+  riseIn(parts, "page");
+  if (focus) {
+    const target = focus;
     requestAnimationFrame(() => {
       if (target.isConnected) {
         target.scrollIntoView({ behavior: motionAllowed() ? "smooth" : "auto", block: "start" });
@@ -305,27 +407,108 @@ function buildReference(container: HTMLElement, params: ViewParams): void {
   }
 }
 
+function highlightNav(): void {
+  if (!navEls) return;
+  for (const [id, el] of navEls) {
+    el.classList.toggle("on", id === currentCategory);
+    el.setAttribute("aria-selected", String(id === currentCategory));
+  }
+  moveNavIndicator();
+}
+
+function moveNavIndicator(): void {
+  const on = navEls?.get(currentCategory);
+  if (!navIndicator || !on) return;
+  navIndicator.style.transform = `translateY(${on.offsetTop}px)`;
+  navIndicator.style.height = `${on.offsetHeight}px`;
+  navIndicator.style.opacity = "1";
+}
+
 export function mount(container: HTMLElement, params: ViewParams): void {
   setTopbar({
     // 这里不放状态胶囊：别的页面的胶囊显示的是真实状态（任务数、扫描进度），
     // 帮助页原来挂一个固定的「本地离线」，看着像应用断网了。
     title: t("帮助"),
-    subtitle: t("三步开始，常见问题在下方"),
+    subtitle: t("使用说明、常见问题与工作原理"),
   });
 
-  container.classList.add("help");
-  container.style.flexDirection = "column";
-  container.style.overflow = "auto";
+  if (params.section === "flow" || params.section === "prompt") {
+    currentCategory = "how";
+  } else if (isCategory(params.category)) {
+    currentCategory = params.category;
+  }
 
-  const page = document.createElement("div");
-  page.className = "help-page";
-  buildHero(page);
-  buildSteps(page);
-  buildFaq(page);
-  buildReference(page, params);
-  container.append(page);
+  container.classList.add("help");
+  container.style.display = "flex";
+  container.style.flexDirection = "column";
+  container.style.minHeight = "0";
+
+  const nav = document.createElement("div");
+  nav.className = "set-nav";
+  nav.setAttribute("role", "tablist");
+  nav.setAttribute("aria-orientation", "vertical");
+  nav.setAttribute("aria-label", t("帮助分类"));
+  const indicator = document.createElement("span");
+  indicator.className = "set-ind";
+  indicator.setAttribute("aria-hidden", "true");
+  nav.append(indicator);
+  navIndicator = indicator;
+  const navMap = new Map<HelpCategory, HTMLButtonElement>();
+  for (const item of CATEGORIES) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "si";
+    el.setAttribute("role", "tab");
+    el.dataset.helpCategory = item.id;
+    const label = document.createElement("span");
+    label.className = "si-lb";
+    label.textContent = item.label;
+    el.append(icon(item.iconName), label);
+    el.addEventListener("click", () => {
+      if (currentCategory === item.id) return;
+      currentCategory = item.id;
+      highlightNav();
+      renderCategory();
+    });
+    navMap.set(item.id, el);
+    nav.append(el);
+  }
+  navEls = navMap;
+
+  const body = document.createElement("div");
+  body.className = "set-body help-body";
+  body.setAttribute("role", "tabpanel");
+  bodyHost = body;
+
+  // 左 224px 分类 + 右侧按节排列的正文，和设置页同一套 .set-row。
+  const row = document.createElement("div");
+  row.className = "set-row";
+  row.append(nav, body);
+  container.append(row);
+
+  highlightNav();
+  renderCategory(params);
+  // 挂上以后才量得到各项位置；第一次放到位不带过渡，下一帧才加 .ready（同设置页）。
+  requestAnimationFrame(() => {
+    if (navIndicator !== indicator) return;
+    moveNavIndicator();
+    if (motionAllowed()) requestAnimationFrame(() => indicator.classList.add("ready"));
+  });
+  navResizeHandler = () => moveNavIndicator();
+  window.addEventListener("resize", navResizeHandler);
+}
+
+/** 原地重画（切换界面语言）时停在当前分类。 */
+export function remountParams(): ViewParams {
+  return { category: currentCategory };
 }
 
 export function unmount(): void {
-  // 帮助页没有订阅、定时器或 SSE 连接需要清理。
+  bodyHost = null;
+  navEls = null;
+  navIndicator = null;
+  if (navResizeHandler) {
+    window.removeEventListener("resize", navResizeHandler);
+    navResizeHandler = null;
+  }
 }
