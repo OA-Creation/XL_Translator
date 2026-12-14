@@ -3031,17 +3031,12 @@ def _load_sheet_entries(
     return entries
 
 
-def merged_rows_by_sheet(file_path: str | Path) -> dict[str, set[int]]:
-    """每张分表里被合并单元格占到的行号（1 起），按分表名索引。读不出来的分表略过。
-
-    Excel 的「自动调整行高」不认合并单元格：横跨几列的合并标题会被压回一行高，
-    译文被裁掉。调整前先记下这些行，调整完再把它们恢复到不低于原来的高度。
-    """
-    result: dict[str, set[int]] = {}
+def _iter_sheet_roots(file_path: str | Path):
+    """依次给出每张分表的名字和解析好的 worksheet XML；读不出来的分表略过。"""
     with _Package(Path(file_path)) as package:
         root_rels_data = package.read("_rels/.rels")
         if root_rels_data is None:
-            return result
+            return
         workbook_part = ""
         for rel in _parse(root_rels_data):
             if rel.get("Type") == REL_TYPE_OFFICE_DOCUMENT:
@@ -3050,18 +3045,52 @@ def merged_rows_by_sheet(file_path: str | Path) -> dict[str, set[int]]:
         workbook_data = package.read(workbook_part) if workbook_part else None
         rels_data = package.read(_rels_path(workbook_part)) if workbook_part else None
         if workbook_data is None or rels_data is None:
-            return result
+            return
         for entry in _load_sheet_entries(package, _parse(workbook_data), workbook_part, _parse(rels_data)):
             data = package.read(entry.part)
             if data is None:
                 continue
             try:
-                merges = _merge_ranges(_parse(data))
+                root = _parse(data)
             except etree.XMLSyntaxError:
                 continue
-            rows = set(_merge_blocked_columns(merges))
-            if rows:
-                result[entry.name] = rows
+            yield entry.name, root
+
+
+def merged_rows_by_sheet(file_path: str | Path) -> dict[str, set[int]]:
+    """每张分表里被合并单元格占到的行号（1 起），按分表名索引。读不出来的分表略过。
+
+    Excel 的「自动调整行高」不认合并单元格：横跨几列的合并标题会被压回一行高，
+    译文被裁掉。调整前先记下这些行，调整完再把它们恢复到不低于原来的高度。
+    """
+    result: dict[str, set[int]] = {}
+    for name, root in _iter_sheet_roots(file_path):
+        rows = set(_merge_blocked_columns(_merge_ranges(root)))
+        if rows:
+            result[name] = rows
+    return result
+
+
+def merged_row_heights_by_sheet(file_path: str | Path) -> dict[str, dict[int, float]]:
+    """每张分表里被合并单元格占到的行，和这些行在文件里的行高（磅），按分表名索引。
+
+    给「自动调整行高」做保护用：调整前的高度直接从 xlsx 读，不用让 Excel 逐行报
+    （每行两次跨进程调用，Mac 上几百行就要几分钟）。没写 ``ht`` 的行按分表默认行高，
+    和 Excel 打开后显示的一样；隐藏的行不列，Excel 里改它的行高会把它显示出来。
+    """
+    result: dict[str, dict[int, float]] = {}
+    for name, root in _iter_sheet_roots(file_path):
+        rows = set(_merge_blocked_columns(_merge_ranges(root)))
+        if not rows:
+            continue
+        geometry = _SheetGeometry(root)
+        heights = {
+            row_num: geometry._row_heights.get(row_num, geometry.default_row_height)
+            for row_num in sorted(rows)
+            if row_num not in geometry._hidden_rows
+        }
+        if heights:
+            result[name] = heights
     return result
 
 

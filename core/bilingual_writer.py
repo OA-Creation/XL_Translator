@@ -375,37 +375,81 @@ def bilingual_output_name(
     return f"{source.stem}_{lang}{form}{source.suffix}"
 
 
-def _merged_rows_or_empty(path: Path) -> dict[str, set[int]]:
-    from core.xlsx_patcher import merged_rows_by_sheet  # 用到时再加载（工作包 1.9）
+def _merged_rows_or_empty(path: Path) -> dict[str, dict[int, float]]:
+    from core.xlsx_patcher import merged_row_heights_by_sheet  # 用到时再加载（工作包 1.9）
 
     try:
-        return merged_rows_by_sheet(path)
+        return merged_row_heights_by_sheet(path)
     except Exception as exc:  # noqa: BLE001 - 读不出合并区域就照旧整表调整
         logger.warning(f"读取合并单元格失败，按整表调整行高：{exc!r}")
         return {}
 
 
-def _autofit_keeping_merged_rows(ws, merged_rows) -> None:
+def _row_runs(rows) -> list[tuple[int, int]]:
+    """把行号排好、连成一段一段：{3, 4, 5, 9} → [(3, 5), (9, 9)]。"""
+    runs: list[tuple[int, int]] = []
+    for row_num in sorted(rows):
+        if runs and runs[-1][1] == row_num - 1:
+            runs[-1] = (runs[-1][0], row_num)
+        else:
+            runs.append((row_num, row_num))
+    return runs
+
+
+def _row_range(ws, first: int, last: int):
+    return ws.range(f"A{first}" if first == last else f"A{first}:A{last}")
+
+
+def _collect_lowered_rows(ws, first: int, last: int, before: dict[int, float], lowered: dict[int, float]) -> None:
+    """读 ``first``～``last`` 行调整后的行高，比调整前矮的记进 ``lowered``。
+
+    一段行一样高时 Excel 一次就报出来（合并标题压回一行后大多一样高）；不一样高时报
+    None，对半分开再读。"""
+    try:
+        height = _row_range(ws, first, last).row_height
+    except Exception as exc:  # noqa: BLE001 - 读不到就不保护这几行
+        logger.debug(f"读取合并单元格行高失败（第 {first}～{last} 行），已忽略：{exc!r}")
+        return
+    if height is None:
+        if first == last:
+            return
+        middle = (first + last) // 2
+        _collect_lowered_rows(ws, first, middle, before, lowered)
+        _collect_lowered_rows(ws, middle + 1, last, before, lowered)
+        return
+    for row_num in range(first, last + 1):
+        if float(height) < before[row_num]:
+            lowered[row_num] = before[row_num]
+
+
+def _autofit_keeping_merged_rows(ws, before: dict[int, float]) -> None:
     """整表自动调整行高，但有合并单元格的行不许比调整前矮。
 
     Excel 的 AutoFit 不认合并单元格，横跨几列的合并标题行会被压回一行高、译文被裁；
     这些行写入时已经按整个合并区域的宽度估过行高，调整后取两者较高的。
+
+    ``before`` 是调整前的行高，从 xlsx 直接读（merged_row_heights_by_sheet）。和 Excel
+    来回的调用按「连着的行」成段做：一段一样高就一次读完；要抬回去的行，连着且同高的
+    一次设完。以前每行三四次跨进程调用，Mac 上几百个合并行要几分钟、会超过看门狗。
     """
-    before = {}
-    for row_num in sorted(merged_rows):
-        try:
-            before[row_num] = float(ws.range(f"A{row_num}").row_height)
-        except Exception as exc:  # noqa: BLE001 - 读不到就不保护这一行
-            logger.debug(f"读取合并单元格行高失败，已忽略：{exc!r}")
-            continue
     ws.used_range.rows.autofit()
-    for row_num, height in before.items():
+    if not before:
+        return
+    lowered: dict[int, float] = {}
+    for first, last in _row_runs(before):
+        _collect_lowered_rows(ws, first, last, before, lowered)
+    runs: list[tuple[int, int, float]] = []
+    for row_num in sorted(lowered):
+        height = lowered[row_num]
+        if runs and runs[-1][1] == row_num - 1 and runs[-1][2] == height:
+            runs[-1] = (runs[-1][0], row_num, height)
+        else:
+            runs.append((row_num, row_num, height))
+    for first, last, height in runs:
         try:
-            cell = ws.range(f"A{row_num}")
-            if float(cell.row_height) < height:
-                cell.row_height = height
-        except Exception as exc:  # noqa: BLE001 - 单行恢复失败不影响整份文件
-            logger.warning(f"恢复合并单元格行高失败（{ws.name} 第 {row_num} 行）：{exc!r}")
+            _row_range(ws, first, last).row_height = height
+        except Exception as exc:  # noqa: BLE001 - 这几行恢复失败不影响整份文件
+            logger.warning(f"恢复合并单元格行高失败（{ws.name} 第 {first}～{last} 行）：{exc!r}")
 
 
 def autofit_files_batch(
@@ -465,7 +509,7 @@ def autofit_files_batch(
                     wb = current_app.books.open(str(staged_path))
                     try:
                         for ws in wb.sheets:
-                            _autofit_keeping_merged_rows(ws, merged_rows.get(ws.name, ()))
+                            _autofit_keeping_merged_rows(ws, merged_rows.get(ws.name, {}))
                         wb.save()
                     finally:
                         # A failed autofit/save must still close the book, or

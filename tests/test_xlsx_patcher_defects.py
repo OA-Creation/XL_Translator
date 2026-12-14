@@ -27,6 +27,7 @@ from core.xlsx_patcher import (
     NS_XDR,
     estimate_chars_per_line,
     estimate_required_lines,
+    merged_row_heights_by_sheet,
     merged_rows_by_sheet,
 )
 
@@ -681,30 +682,37 @@ class FirstRowHeightTests(_PatcherDefectCase):
 
 
 class AutofitMergedRowTests(unittest.TestCase):
-    """Excel 自动调整行高不认合并单元格：调整完把合并标题行恢复到不低于原来的高度。"""
+    """Excel 自动调整行高不认合并单元格：调整完把合并标题行恢复到不低于原来的高度。
+
+    调整前的高度从 xlsx 读；和 Excel 来回按连着的行成段读、成段设（maple 2026-12-14）。"""
 
     class _Range:
-        def __init__(self, heights: dict[int, float], row: int) -> None:
-            self._heights, self._row = heights, row
+        def __init__(self, sheet, first: int, last: int) -> None:
+            self._sheet, self._first, self._last = sheet, first, last
 
         @property
-        def row_height(self) -> float:
-            return self._heights[self._row]
+        def row_height(self):
+            self._sheet.calls += 1
+            values = {self._sheet.heights[row] for row in range(self._first, self._last + 1)}
+            return values.pop() if len(values) == 1 else None  # Excel：几行不一样高时报 None
 
         @row_height.setter
         def row_height(self, value: float) -> None:
-            self._heights[self._row] = value
+            self._sheet.calls += 1
+            for row in range(self._first, self._last + 1):
+                self._sheet.heights[row] = value
 
     class _Sheet:
         name = "清单"
 
-        def __init__(self, heights: dict[int, float]) -> None:
+        def __init__(self, heights: dict[int, float], after: dict[int, float]) -> None:
             self.heights = heights
+            self.calls = 0
             sheet = self
 
             class _Rows:
                 def autofit(self) -> None:  # Excel：合并标题行压回一行，普通行按内容
-                    sheet.heights.update({1: 15.0, 2: 45.0})
+                    sheet.heights.update(after)
 
             class _Used:
                 rows = _Rows()
@@ -712,12 +720,50 @@ class AutofitMergedRowTests(unittest.TestCase):
             self.used_range = _Used()
 
         def range(self, ref: str):
-            return AutofitMergedRowTests._Range(self.heights, int(ref[1:]))
+            first, _, last = ref.partition(":")
+            return AutofitMergedRowTests._Range(self, int(first[1:]), int((last or first)[1:]))
 
     def test_merged_rows_never_end_lower_than_before(self) -> None:
-        sheet = self._Sheet({1: 75.6, 2: 30.8})
-        bilingual_writer._autofit_keeping_merged_rows(sheet, {1})
+        sheet = self._Sheet({1: 75.6, 2: 30.8}, {1: 15.0, 2: 45.0})
+        bilingual_writer._autofit_keeping_merged_rows(sheet, {1: 75.6})
         self.assertEqual(sheet.heights, {1: 75.6, 2: 45.0})
+
+    def test_merged_rows_that_autofit_raised_keep_the_new_height(self) -> None:
+        sheet = self._Sheet({1: 20.0, 2: 20.0, 3: 20.0}, {1: 15.0, 2: 60.0, 3: 15.0})
+        bilingual_writer._autofit_keeping_merged_rows(sheet, {1: 20.0, 2: 20.0, 3: 20.0})
+        self.assertEqual(sheet.heights, {1: 20.0, 2: 60.0, 3: 20.0})
+
+    def test_runs_of_same_height_rows_take_one_call_each_way(self) -> None:
+        # 600 个合并行，分三段、每段同高：以前每行三四次跨进程调用（约 2400 次），现在读三次、设三次。
+        rows = list(range(2, 202)) + list(range(300, 500)) + list(range(700, 900))
+        before = {row: (40.0 if row < 600 else 55.0) for row in rows}
+        sheet = self._Sheet(dict(before), {row: 15.0 for row in rows})
+        bilingual_writer._autofit_keeping_merged_rows(sheet, before)
+        self.assertEqual(sheet.heights, before)
+        self.assertEqual(sheet.calls, 6)
+
+    def test_mixed_heights_are_split_until_each_part_reads(self) -> None:
+        before = {1: 30.0, 2: 30.0, 3: 30.0, 4: 30.0}
+        sheet = self._Sheet(dict(before), {1: 15.0, 2: 15.0, 3: 50.0, 4: 15.0})
+        bilingual_writer._autofit_keeping_merged_rows(sheet, before)
+        self.assertEqual(sheet.heights, {1: 30.0, 2: 30.0, 3: 50.0, 4: 30.0})
+
+    def test_heights_come_from_the_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "清单"
+            sheet.merge_cells("A1:F1")
+            sheet.row_dimensions[1].height = 48
+            sheet.merge_cells("B3:B5")
+            sheet.row_dimensions[4].height = 30
+            sheet.row_dimensions[5].hidden = True
+            workbook.create_sheet("空表")
+            path = Path(tmp) / "merges.xlsx"
+            workbook.save(path)
+            heights = merged_row_heights_by_sheet(path)
+        # 没写行高的第 3 行按默认行高；隐藏的第 5 行不列（改它的行高会把它显示出来）。
+        self.assertEqual(heights, {"清单": {1: 48.0, 3: 15.0, 4: 30.0}})
 
 
 if __name__ == "__main__":
