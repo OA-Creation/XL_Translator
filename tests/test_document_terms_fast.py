@@ -47,3 +47,24 @@ def test_find_recurring_terms_same_as_with_the_reference(monkeypatch):
             slow = dt.find_recurring_terms(texts)
         assert fast == slow
         assert fast
+
+
+def test_haystack_lookup_same_as_text_by_text():
+    """挑词时接成长串找（_Haystack）与逐段找结果完全相同，含大小写折叠的怪字符。"""
+    rng = random.Random(7)
+    alphabet = [*"aAbBsSkK ſKİiıΣσς_-'’é É1", "de", "la", "Lot", "LOT", "工程", "钢丝绳"]
+    checked = 0
+    for _ in range(800):
+        texts = [dt._clean("".join(rng.choice(alphabet) for _ in range(rng.randint(1, 14)))) for _ in range(8)]
+        texts = [text for text in dict.fromkeys(texts) if text]
+        haystack = dt._Haystack(texts)
+        for _ in range(4):
+            source = rng.choice(texts)
+            start = rng.randrange(len(source))
+            term = source[start:rng.randrange(start + 1, len(source) + 1)].strip() or source
+            term = rng.choice([term, term.upper(), term.lower(), "s", "k", "de la"])
+            for fold in (True, False):
+                assert dt._examples(term, texts, fold=fold, haystack=haystack) == dt._examples(term, texts, fold=fold)
+            assert dt._surface(term, texts, haystack=haystack) == dt._surface(term, texts)
+            checked += 1
+    assert checked > 3000
