@@ -55,6 +55,13 @@ class LayoutParams:
     cell_padding: float = 0.15
     #: 格内原文最多缩到。
     source_min: float = 0.7
+    #: 大段说明：译文字高从原文字高起缩，最小到这个比例；和原文块之间左右空、上下空（字高）。
+    notes_min: float = 0.8
+    notes_gap_side: float = 2.0
+    notes_gap_below: float = 1.0
+    #: 并排译文表离原表（字高）；表里字最多缩到这个比例（不缩最好）。
+    table_gap: float = 1.4
+    table_min: float = 0.6
     #: 多行译文的行距（CAD 多行文字一行占 1.67 个字高，再乘这个系数）。
     line_spacing: float = 1.0
 
@@ -87,6 +94,10 @@ class LayoutItem:
     #: 原文下面紧贴的肩线（文字局部坐标）：``(left, right, y)``。
     shoulder: tuple[float, float, float] | None = None
     source_width: float = 0.0
+    #: 大段说明（说明块、多行的多行文字）：整块对整块，放原文块右侧并排或下方。
+    note: bool = False
+    #: 原文所在图框（文字局部坐标 ``left, right, bottom, top``）：说明译文不出这个框。
+    frame: tuple[float, float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -129,6 +140,8 @@ class LayoutStats:
 
 REVIEW_CROWDED = "缩到最小字号仍和别的文字重叠，按原文下方放，请核对"
 REVIEW_CELL = "格内缩到最小字号仍放不下，留在格内，请核对"
+REVIEW_NOTE_OUTSIDE = "说明在图框内放不下，译文放在图框外右侧，请核对"
+REVIEW_NOTE_CROWDED = "说明译文附近放不下，放在原文右侧可能压字，请核对"
 
 
 # ── 换行 ─────────────────────────────────────────────────────────────────────
@@ -234,7 +247,8 @@ class LayoutCore:
     def place(self, items: Sequence[LayoutItem]) -> list[Placement]:
         order = sorted(
             items,
-            key=lambda item: (0 if item.cell is not None and item.sole and item.movable else
+            key=lambda item: (-1 if item.note else
+                              0 if item.cell is not None and item.sole and item.movable else
                               1 if item.shoulder is not None else 2,
                               -round(_to_local(item.source.cx, item.source.cy, self.rotation)[1], 6),
                               round(_to_local(item.source.cx, item.source.cy, self.rotation)[0], 6)),
@@ -246,7 +260,9 @@ class LayoutCore:
             if result is not None:
                 self._record(item, result, placed)
                 continue
-            if item.cell is not None and item.sole and item.movable:
+            if item.note:
+                result = self._place_note(item)
+            elif item.cell is not None and item.sole and item.movable:
                 result = self._place_in_cell(item)
             if result is None and item.shoulder is not None:
                 result = self._place_leader(item)
@@ -268,7 +284,8 @@ class LayoutCore:
 
     def _rows(self, items: Sequence[LayoutItem]) -> list[list[LayoutItem]]:
         """同一排的标签：同字高（差 10% 内）、文字中线差不到 0.25 个字高，至少两条。"""
-        labels = [item for item in items if item.shoulder is None and not (item.cell is not None and item.sole)]
+        labels = [item for item in items
+                  if not item.note and item.shoulder is None and not (item.cell is not None and item.sole)]
         labels.sort(key=lambda item: (self._source_bounds(item)[2] + self._source_bounds(item)[3]) / 2)
         rows: list[list[LayoutItem]] = []
         for item in labels:
@@ -458,6 +475,73 @@ class LayoutCore:
             anchor=anchor, attachment=best.attachment, source_move=source_move, review=review,
         )
 
+    # ── 大段说明 ──
+    def _place_note(self, item: LayoutItem) -> Placement:
+        """方案第 4④ 节 D：整块对整块，宽度和原文块一样，字高从原文字高缩到 ``notes_min``。
+        依次试：原文块右侧并排顶端对齐 → 原文块下方左对齐 → 附近空处（一个块宽、块高以内）→ 图框外右侧（列复核）。
+        都在原文所在图框内，不压字。"""
+        p = self.params
+        h = item.char_height
+        left, right, bottom, top = self._source_bounds(item)
+        wrap = max(right - left, 15.0 * h)
+        sizes = []
+        ratio = 1.0
+        while ratio >= p.notes_min - 1e-9:
+            sizes.append(ratio * h)
+            ratio -= 0.1
+        layouts = []
+        for size in sizes:
+            lines, width = wrap_lines(item.translation, wrap, size, item.width_factor, item.font_class)
+            layouts.append((size, lines, width, block_height(len(lines), size, p)))
+
+        def fits(x0: float, top_y: float, layout) -> _Candidate | None:
+            size, lines, width, total = layout
+            box_l, box_r, box_b, box_t = x0, x0 + width, top_y - total, top_y
+            if item.frame is not None:
+                f_l, f_r, f_b, f_t = item.frame
+                if box_l < f_l or box_r > f_r or box_b < f_b or box_t > f_t:
+                    return None
+            if self._blocked(self._box(box_l, box_r, box_b, box_t), size):
+                return None
+            return _Candidate("note", 0.0, box_l, box_r, box_b, box_t, tuple(lines), size, 1)
+
+        side_x = right + p.notes_gap_side * h
+        below_top = bottom - p.notes_gap_below * h
+        for layout in layouts:
+            for slot, x0, top_y in (("right", side_x, top), ("below", left, below_top)):
+                found = fits(x0, top_y, layout)
+                if found is not None:
+                    found.slot = slot
+                    return self._note_placement(item, found, "")
+        # 附近空处：右侧往下、下方往右，步长 2 个字高，最远一个块宽 / 块高。
+        smallest = layouts[-1]
+        step = 2.0 * h
+        block_w, block_h = right - left, top - bottom
+        tries: list[tuple[float, float, float]] = []
+        k = 1
+        while k * step <= max(block_w, block_h) + 1e-9:
+            if k * step <= block_h + 1e-9:
+                tries.append((k * step, side_x, top - k * step))
+            if k * step <= block_w + 1e-9:
+                tries.append((k * step, left + k * step, below_top))
+            k += 1
+        for _distance, x0, top_y in sorted(tries):
+            found = fits(x0, top_y, smallest)
+            if found is not None:
+                found.slot = "nearby"
+                return self._note_placement(item, found, "")
+        size, lines, width, total = smallest
+        if item.frame is not None and side_x + width > item.frame[1]:
+            x0 = item.frame[1] + p.notes_gap_side * h
+            candidate = _Candidate("outside", 0.0, x0, x0 + width, top - total, top, tuple(lines), size, 1)
+            return self._note_placement(item, candidate, REVIEW_NOTE_OUTSIDE)
+        candidate = _Candidate("right", 0.0, side_x, side_x + width, top - total, top, tuple(lines), size, 1)
+        return self._note_placement(item, candidate, REVIEW_NOTE_CROWDED)
+
+    def _note_placement(self, item: LayoutItem, candidate: _Candidate, review: str) -> Placement:
+        self.stats.labels += 1
+        return self._placement(item, "note", candidate, review)
+
     # ── 引线标注 ──
     def _place_leader(self, item: LayoutItem) -> Placement | None:
         assert item.shoulder is not None
@@ -557,3 +641,151 @@ def find_shoulder(
         if best is None or abs(bottom - y) < abs(bottom - best[2]):
             best = (s_left, s_right, y)
     return best
+
+
+
+# ── 并排译文表（方案第 4④ 节 B0、第 11 节第 8 项） ─────────────────────────────
+
+
+@dataclass(frozen=True)
+class TableText:
+    """表里的一段字：``cell`` 是它所在格在 ``cells`` 里的下标；``text`` 是译文（没翻的照抄原文）。"""
+
+    key: str
+    cell: int
+    text: str
+    char_height: float
+    width_factor: float
+    font_class: str
+    halign: int = 1
+
+
+@dataclass(frozen=True)
+class SideTableText:
+    key: str
+    lines: tuple[str, ...]
+    height: float
+    anchor: tuple[float, float]
+    attachment: int
+
+
+@dataclass(frozen=True)
+class SideTable:
+    side: str
+    dx: float
+    box: OrientedBox
+    lines: tuple[Segment2D, ...]
+    texts: tuple[SideTableText, ...]
+
+
+def plan_side_table(
+    cells: Sequence[ClosedCellBounds],
+    texts: Sequence[TableText],
+    *,
+    text_boxes: Sequence[OrientedBox],
+    segments: Sequence[Segment2D],
+    frame: tuple[float, float, float, float] | None,
+    sides: Sequence[str] = ("right", "left"),
+    params: LayoutParams = LayoutParams(),
+) -> SideTable | None:
+    """旁边有同样大的空白，就在那里画一张同样格子的译文表（原图设计院的做法）。
+
+    整张表平移到原表右边或左边，隔 ``table_gap`` 个字高；新表要在图框内，不压字、不碰别的线。
+    格里的字和原文同字高，放不下按格宽换行，再不行一起缩，同一列同一档，最小到 ``table_min``；
+    还放不下就不画并排表（返回 ``None``），退回格内上下排。只用于不斜的表。
+    """
+    if not cells or not texts:
+        return None
+    left = min(c.x_min for c in cells)
+    right = max(c.x_max for c in cells)
+    bottom = min(c.y_min for c in cells)
+    top = max(c.y_max for c in cells)
+    h = sorted(t.char_height for t in texts)[len(texts) // 2]
+    gap = params.table_gap * h
+    width = right - left
+    pad = params.cell_padding
+
+    # 同一列（格左边对齐）统一一档字号。
+    columns: dict[float, list[TableText]] = {}
+    for text in texts:
+        columns.setdefault(round(cells[text.cell].x_min / max(h * 0.05, 1e-6)), []).append(text)
+    ratios: dict[str, float] = {}
+    for members in columns.values():
+        ratio = 1.0
+        while True:
+            if all(_fits_cell(cells[t.cell], t, ratio, pad, params) for t in members):
+                break
+            ratio = round(ratio - 0.1, 6)
+            if ratio < params.table_min - 1e-9:
+                return None
+        for t in members:
+            ratios[t.key] = ratio
+
+    index = _SpatialGridIndex(max(h * 4.0, 1e-3), (), (), text_boxes)
+    for side in sides:
+        dx = (right + gap - left) if side == "right" else (left - gap - right)
+        n_l, n_r = left + dx, right + dx
+        if frame is not None and (n_l < frame[0] or n_r > frame[1] or bottom < frame[2] or top > frame[3]):
+            continue
+        box = OrientedBox((n_l + n_r) / 2, (bottom + top) / 2, width, top - bottom, 0.0)
+        if index.hits_hard_obstacle(box, 0.5 * h, ()):
+            continue
+        roomy = box.expanded(0.3 * h)
+        if any(roomy.intersects_segment(x1, y1, x2, y2) for x1, y1, x2, y2 in segments):
+            continue
+        placed = []
+        for t in texts:
+            cell = cells[t.cell]
+            size = ratios[t.key] * t.char_height
+            lines, _w = wrap_lines(t.text, _inner_width(cell, t, pad), size, t.width_factor, t.font_class)
+            y = cell.y_mid
+            if t.halign == 0:
+                anchor, attachment = (cell.x_min + dx + pad * t.char_height + 0.1 * t.char_height, y), 4
+            elif t.halign == 2:
+                anchor, attachment = (cell.x_max + dx - pad * t.char_height - 0.1 * t.char_height, y), 6
+            else:
+                anchor, attachment = (cell.x_mid + dx, y), 5
+            placed.append(SideTableText(t.key, tuple(lines), size, anchor, attachment))
+        return SideTable(side, dx, box, tuple(_grid_lines(cells, dx)), tuple(placed))
+    return None
+
+
+def _inner_width(cell: ClosedCellBounds, text: TableText, pad: float) -> float:
+    return max(cell.width - 2.0 * (pad + 0.1) * text.char_height, 0.0)
+
+
+def _fits_cell(cell: ClosedCellBounds, text: TableText, ratio: float, pad: float, params: LayoutParams) -> bool:
+    size = ratio * text.char_height
+    inner = _inner_width(cell, text, pad)
+    lines, widest = wrap_lines(text.text, inner, size, text.width_factor, text.font_class)
+    return widest <= inner + 1e-6 and block_height(len(lines), size, params) <= cell.height - 2.0 * pad * text.char_height + 1e-6
+
+
+def _grid_lines(cells: Sequence[ClosedCellBounds], dx: float) -> list[Segment2D]:
+    """各格四边去重、同一直线上相接的并成一段，平移 ``dx``。"""
+    tol = 1e-6 * max(max(c.x_max for c in cells) - min(c.x_min for c in cells), 1.0)
+    horizontal: dict[float, list[tuple[float, float]]] = {}
+    vertical: dict[float, list[tuple[float, float]]] = {}
+    for c in cells:
+        for y in (c.y_min, c.y_max):
+            horizontal.setdefault(round(y / tol) * tol, []).append((c.x_min, c.x_max))
+        for x in (c.x_min, c.x_max):
+            vertical.setdefault(round(x / tol) * tol, []).append((c.y_min, c.y_max))
+    out: list[Segment2D] = []
+    for y, spans in sorted(horizontal.items()):
+        for a, b in _merge_spans(spans, tol):
+            out.append((a + dx, y, b + dx, y))
+    for x, spans in sorted(vertical.items()):
+        for a, b in _merge_spans(spans, tol):
+            out.append((x + dx, a, x + dx, b))
+    return out
+
+
+def _merge_spans(spans: Sequence[tuple[float, float]], tol: float) -> list[tuple[float, float]]:
+    merged: list[list[float]] = []
+    for a, b in sorted(spans):
+        if merged and a <= merged[-1][1] + tol:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return [(a, b) for a, b in merged]

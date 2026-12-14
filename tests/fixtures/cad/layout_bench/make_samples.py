@@ -252,9 +252,43 @@ def legacy_gbk_codepage(path: Path) -> None:
     doc.saveas(path)
 
 
+def section_table(path: Path) -> None:
+    """截面表：线画格子、表右边一大片空白，像设计院在中文表旁另画一张法文表的那张。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 36000, 14000)
+    widths = [2600.0, 4600.0, 3000.0, 2600.0]
+    row_h = 1000.0
+    rows = [
+        ("编号", "名称", "截面尺寸", "混凝土"),
+        ("KZ1", "框架柱", "500×500", "C30"),
+        ("KZ2", "框架柱", "600×600", "C30"),
+        ("KL1", "框架梁", "300×700", "C30"),
+        ("L1", "次梁", "250×500", "C25"),
+        ("GZ1", "构造柱", "200×200", "C20"),
+    ]
+    x_left, y_top = 2000.0, 11500.0
+    xs = [x_left]
+    for width in widths:
+        xs.append(xs[-1] + width)
+    for r in range(len(rows) + 1):
+        y = y_top - r * row_h
+        msp.add_line((xs[0], y), (xs[-1], y), dxfattribs={"layer": "A-TABLE"})
+    for x in xs:
+        msp.add_line((x, y_top), (x, y_top - len(rows) * row_h), dxfattribs={"layer": "A-TABLE"})
+    for r, row in enumerate(rows):
+        cy = y_top - r * row_h - row_h / 2
+        for c, value in enumerate(row):
+            cx = (xs[c] + xs[c + 1]) / 2
+            _text(msp, value, cx, cy, layer="A-TABLE", align=TextEntityAlignment.MIDDLE_CENTER)
+    _text(msp, "构件截面表", xs[0], y_top + 600, h=H * 1.4)
+    doc.saveas(path)
+
+
 SAMPLES = {
     "dense_rooms": dense_rooms,
     "legend_table": legend_table,
+    "section_table": section_table,
     "leader_callouts": leader_callouts,
     "notes_mtext": notes_mtext,
     "existing_bilingual": existing_bilingual,
