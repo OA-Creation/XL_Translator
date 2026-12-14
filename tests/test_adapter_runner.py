@@ -481,6 +481,32 @@ class AdapterRunnerTests(IsolatedAppDataTestCase):
         assert [(item["name"], item["status"]) for item in stopped.files] == [("a.txt", "completed"), ("b.txt", "unstarted")]
         assert engine.sent == ["Hello"]
 
+    def test_stop_ends_an_installed_extension_that_hangs_while_reading(self) -> None:
+        # 用户装的扩展在子进程里取字：按停止几秒内结束，这个文件记为已停止（maple 2026-12-14）。
+        from core.adapter_subprocess_host import SubprocessAdapterHost
+
+        directory = self.app_data_dir.parent / "hung-adapter"
+        directory.mkdir()
+        (directory / "adapter.json").write_bytes((ECHO_DIR / "adapter.json").read_bytes())
+        (directory / "adapter.py").write_text(
+            "import time\n\ndef extract(path):\n    time.sleep(60)\n    return []\n\ndef write(*args):\n    pass\n",
+            encoding="utf-8",
+        )
+        self.surface = AdapterSurface(self.manifest, SubprocessAdapterHost(directory, self.manifest))
+        path = self._file("a.txt", "Hello\n")
+        engine = FakeEngine()
+        started = time.monotonic()
+
+        def stop_soon(runner):
+            threading.Timer(1.5, runner.stop).start()
+
+        _runner, messages = self._run(engine, [path], before=stop_soon)
+        stopped = self._end(messages)
+        assert isinstance(stopped, StoppedMsg)
+        assert [(item["name"], item["status"]) for item in stopped.files] == [("a.txt", "stopped")]
+        assert time.monotonic() - started < 1.5 + 5
+        assert engine.sent == []
+
     def test_pause_holds_the_next_file_until_resume(self) -> None:
         first = self._file("a.txt", "Hello\n")
         second = self._file("b.txt", "World\n")

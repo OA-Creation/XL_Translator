@@ -16,7 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from core.adapter_subprocess_host import SubprocessAdapterHost, child_environment
+import threading
+
+from core.adapter_subprocess_host import AdapterStopped, SubprocessAdapterHost, child_environment, stop_with
 from core.format_adapter import AdapterError, InProcessAdapterHost, load_manifest
 from translator_adapter import MODE_BILINGUAL, MODE_TRANSLATION_ONLY, TranslatedUnit
 from tests.test_format_adapter import ECHO_DIR
@@ -73,6 +75,37 @@ def test_a_hung_adapter_is_stopped_at_the_timeout(source: Path, tmp_path: Path) 
     with pytest.raises(AdapterError, match="处理超时"):
         host.extract(source)
     assert time.monotonic() - started < 15
+
+
+def test_stop_ends_a_hung_adapter_within_a_second(source: Path, tmp_path: Path) -> None:
+    # 按了停止不用等到 120 秒的时限（maple 2026-12-14）。
+    directory = _adapter(
+        tmp_path,
+        "import time\n\ndef extract(path):\n    time.sleep(30)\n    return []\n\ndef write(*args):\n    pass\n",
+    )
+    host = SubprocessAdapterHost(directory)
+    stop = threading.Event()
+    threading.Timer(1.5, stop.set).start()
+    started = time.monotonic()
+    with stop_with(stop), pytest.raises(AdapterStopped):
+        host.extract(source)
+    assert time.monotonic() - started < 1.5 + 3
+
+
+def test_without_stop_with_the_stop_signal_is_not_watched(source: Path, tmp_path: Path) -> None:
+    # 写回不包在 stop_with 里：照内置格式写完当前文件，停之前翻好的译文不丢。
+    stop = threading.Event()
+    stop.set()
+    with stop_with(stop):
+        pass
+    assert SubprocessAdapterHost(ECHO_DIR).extract(source)
+
+
+def test_a_stop_already_pressed_starts_no_process(source: Path, tmp_path: Path) -> None:
+    stop = threading.Event()
+    stop.set()
+    with stop_with(stop), pytest.raises(AdapterStopped):
+        SubprocessAdapterHost(tmp_path / "does-not-matter", load_manifest(ECHO_DIR)).extract(source)
 
 
 def test_an_exception_comes_back_as_a_message(source: Path, tmp_path: Path) -> None:

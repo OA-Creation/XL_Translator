@@ -56,7 +56,7 @@ def scan(path: str, options: dict | None = None) -> ScanItem: ...  # 可省，�
 - `scan`、`extract` 的第二个参数 `options` 可省：写了的，拿到与 `write` 相同的选项值和 `target_lang`（例如开关关掉的内容在取字时就设 `locked=True`，不送去翻译）；只收 `path` 的照旧调用。写完后应用会重新 `extract` 成品做体检（核对译文确实写进去了），这时 `options` 里多一个 `READ_BACK_OPTION`（`"_read_back": true`）：平时不算单元、却可能写进了译文的文字（例如字幕里只剩数字的一条）可以作为 `locked=True` 的单元按原来的位置一并交回，让体检看到成品里全部的字；取字翻译时不会带这个键。
 - 写回时发现需要人看的地方（放不下、竖排里放了西文），放进 `OutputFile.review_items`：每项 `ReviewItem(reason, id, context)`（或同样键的 dict），`reason` 是给人看的原因，`id` 是相关单元（需复核清单里显示它的原文），`context` 是位置（省略时用该单元的 `context`）。这些条目逐条进需复核清单；只给 `review_count` 的照旧只计数，两样都给时取大的。
 - 段内格式（可选）：一段里有几截格式和主体不同（加粗、斜体、链接）时，把这几截用成对的 `<g1>…</g1>`、`<g2>…</g2>` 包住放进 `marked`，去掉标记必须与 `text` 一字不差，标记不能嵌套、不能跨行，一段最多 12 对；不满足时 Translator 按没有标记处理。模型会把标记放到译文对应的位置，`write` 拿到的 `marked_translation` 是带标记的译文（去掉标记就是 `translation`），按标记把每截写回原来的格式；它为空时（标记没能完整回来）把 `translation` 整段按主体格式写回。没有段内格式的段落 `marked` 留空。
-- 时限：`scan` 每个文件 30 秒，`extract`、`write` 每个文件 120 秒。超时或进程崩溃时只有这个文件失败。
+- 时限：`scan` 每个文件 30 秒，`extract`、`write` 每个文件 120 秒。超时或进程崩溃时只有这个文件失败。任务里取字（`extract`）时按停止，应用在零点几秒内结束扩展进程，这个文件记为已停止；`write` 照内置格式写完当前文件，停之前翻好的译文不丢。
 
 ## 限制
 
