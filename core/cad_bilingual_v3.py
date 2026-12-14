@@ -2169,6 +2169,37 @@ def build_bilingual_leader_records(
     return out
 
 
+def build_line_records(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    layer: str,
+    *,
+    handle: str | None = None,
+    owner_handle: str | None = None,
+    paperspace: bool = False,
+    xdata_kind: str | None = MARK_ADDED,
+    template: Any = None,
+) -> list[Any]:
+    """构造一条 ``LINE``（并排译文表的格线），挂上新增标记，再翻一次时整个删掉。"""
+    out: list[Any] = [_make_record(template, 0, "LINE")]
+    if handle:
+        out.append(_make_record(template, 5, handle))
+    if owner_handle:
+        out.append(_make_record(template, 330, owner_handle))
+    out.append(_make_record(template, 100, "AcDbEntity"))
+    if paperspace:
+        out.append(_make_record(template, 67, "1"))
+    out.append(_make_record(template, 8, layer))
+    out.append(_make_record(template, 100, "AcDbLine"))
+    for code, value in ((10, x1), (20, y1), (30, 0.0), (11, x2), (21, y2), (31, 0.0)):
+        out.append(_make_record(template, code, _format_number(value)))
+    if xdata_kind is not None:
+        out.extend(marker_records(out[0], xdata_kind, ""))
+    return out
+
+
 # ── 模块 5：V3 双语主管道三级路由与写回编排 ────────────────────────────────────
 
 CAD_NOTES_LAYOUT_MODES_TUPLE: tuple[str, ...] = ("auto", "dual_column", "interleaved", "sidecar")
@@ -2764,6 +2795,172 @@ class _CoreJob:
     source_width_factor: float
 
 
+@dataclass(frozen=True)
+class _SideTableJob:
+    """一张可以在旁边另画译文表的表：格子、格里的字（译文或照抄的原文）、要标成已排的原文实体。"""
+
+    container: tuple[str, str]
+    cells: tuple[ClosedCellBounds, ...]
+    texts: tuple[Any, ...]
+    styles: tuple[str, ...]
+    hids: tuple[int, ...]
+    anchor: int
+    layer: str
+    box: OrientedBox
+    height: float
+
+
+def _find_side_tables(
+    changed: Mapping[int, tuple[Any, str]],
+    *,
+    stats: Any,
+    skip: Collection[int],
+    group_tails: Collection[int],
+    head_ranges: Mapping[int, tuple[int, int]],
+    entity_info_by_head: Mapping[int, tuple[Any, DxfTextGeometry]],
+    obbs_by_container: Mapping[tuple[str, str], Sequence[tuple[int, DxfTextGeometry]]],
+    find_cell: Callable[[tuple[str, str], Any], ClosedCellBounds | None],
+    container_extents: Mapping[tuple[str, str], float],
+    table_blocks: Collection[str],
+    text_style: Callable[[str, str], tuple[str, float, str]],
+    max_cells: int = 400,
+) -> list[_SideTableJob]:
+    """找出由线画成格子的表（至少两行两列、两段要翻的字），每张表连同空格、不用翻的格一起收齐。
+
+    从有译文的格出发，往四边探相邻的格（共一条边）；表里每段字都要落在某一格里、不斜、不属于大段说明，
+    否则这张表不并排画。合成一组的几段字只留第一段（整组译文）。
+    """
+    from core.cad_layout_core import TableText
+
+    def key(cell: ClosedCellBounds) -> tuple[float, float, float, float]:
+        return (round(cell.x_min, 6), round(cell.x_max, 6), round(cell.y_min, 6), round(cell.y_max, 6))
+
+    seeds: dict[tuple[str, str], dict[tuple[float, ...], tuple[ClosedCellBounds, float]]] = {}
+    for hid, (unit, translation) in changed.items():
+        if hid in stats.handled_head_ids or hid in skip or hid not in head_ranges or hid not in entity_info_by_head:
+            continue
+        if unit.entity_type not in {"TEXT", "MTEXT"} or not str(translation).strip():
+            continue
+        ent, geom = entity_info_by_head[hid]
+        if ent.container[0] == "BLOCK" and ent.container[1] in table_blocks:
+            continue
+        if abs((geom.rotation_deg + 180.0) % 360.0 - 180.0) > 1e-3 or geom.height <= 1e-6:
+            continue
+        cell = find_cell(ent.container, geom)
+        if cell is None or not _cell_like(cell, ent.container, geom.height, container_extents):
+            continue
+        seeds.setdefault(ent.container, {})[key(cell)] = (cell, geom.height)
+
+    jobs: list[_SideTableJob] = []
+    for container, found in seeds.items():
+        unvisited = dict(found)
+        while unvisited:
+            first_key, (first, h) = next(iter(unvisited.items()))
+            component = {first_key: first}
+            queue = [first]
+            while queue and len(component) <= max_cells:
+                cell = queue.pop()
+                e = 0.1 * h
+                for x, y, edge in (
+                    (cell.x_max + e, cell.y_mid, "right"), (cell.x_min - e, cell.y_mid, "left"),
+                    (cell.x_mid, cell.y_max + e, "top"), (cell.x_mid, cell.y_min - e, "bottom"),
+                ):
+                    near = find_cell(container, OrientedBox(x, y, 0.01 * h, 0.01 * h, 0.0))
+                    if near is None or key(near) in component or not _cell_like(near, container, h, container_extents):
+                        continue
+                    if edge in {"right", "left"}:
+                        shared = min(near.y_max, cell.y_max) - max(near.y_min, cell.y_min)
+                        touch = abs((near.x_min - cell.x_max) if edge == "right" else (cell.x_min - near.x_max))
+                        ok = shared > 0.3 * min(near.height, cell.height)
+                    else:
+                        shared = min(near.x_max, cell.x_max) - max(near.x_min, cell.x_min)
+                        touch = abs((near.y_min - cell.y_max) if edge == "top" else (cell.y_min - near.y_max))
+                        ok = shared > 0.3 * min(near.width, cell.width)
+                    if ok and touch <= 0.2 * h:
+                        component[key(near)] = near
+                        queue.append(near)
+            for k in component:
+                unvisited.pop(k, None)
+            if len(component) > max_cells:
+                continue
+            job = _side_table_job(
+                container, list(component.values()), changed=changed, stats=stats, skip=skip, group_tails=group_tails,
+                head_ranges=head_ranges, obbs=obbs_by_container.get(container, ()), text_style=text_style,
+                table_text=TableText,
+            )
+            if job is not None:
+                jobs.append(job)
+    return jobs
+
+
+def _side_table_job(
+    container: tuple[str, str],
+    cells: list[ClosedCellBounds],
+    *,
+    changed: Mapping[int, tuple[Any, str]],
+    stats: Any,
+    skip: Collection[int],
+    group_tails: Collection[int],
+    head_ranges: Mapping[int, tuple[int, int]],
+    obbs: Sequence[tuple[int, DxfTextGeometry]],
+    text_style: Callable[[str, str], tuple[str, float, str]],
+    table_text: Any,
+) -> _SideTableJob | None:
+    rows = {round(c.y_mid, 6) for c in cells}
+    cols = {round(c.x_mid, 6) for c in cells}
+    if len(rows) < 2 or len(cols) < 2:
+        return None
+    left, right = min(c.x_min for c in cells), max(c.x_max for c in cells)
+    bottom, top = min(c.y_min for c in cells), max(c.y_max for c in cells)
+    texts: list[Any] = []
+    styles: list[str] = []
+    hids: list[int] = []
+    layer = ""
+    for hid, geom in obbs:
+        cx, cy = geom.obb.cx, geom.obb.cy
+        if not (left < cx < right and bottom < cy < top):
+            continue
+        if hid in group_tails:
+            continue
+        if hid in skip or hid in stats.handled_head_ids:
+            return None
+        if abs((geom.rotation_deg + 180.0) % 360.0 - 180.0) > 1e-3:
+            return None
+        inside = [i for i, c in enumerate(cells) if c.x_min < cx < c.x_max and c.y_min < cy < c.y_max]
+        if not inside:
+            return None
+        translation = str(changed[hid][1]).strip() if hid in changed else ""
+        text = translation or geom.clean_text.strip()
+        if not text:
+            continue
+        if translation:
+            if hid not in head_ranges:
+                return None
+            hids.append(hid)
+            layer = layer or geom.layer
+        style, wf, font_class = text_style(text, geom.style)
+        halign = (
+            {1: 1, 4: 1, 2: 2}.get(geom.halign, 0) if geom.entity_type != "MTEXT"
+            else {2: 1, 5: 1, 8: 1, 3: 2, 6: 2, 9: 2}.get(geom.attachment_point, 0)
+        )
+        texts.append(table_text(str(hid), inside[0], text, geom.height, wf, font_class, halign))
+        styles.append(style)
+    if len(hids) < 2:
+        return None
+    heights = sorted(t.char_height for t in texts)
+    return _SideTableJob(
+        container=container,
+        cells=tuple(cells),
+        texts=tuple(texts),
+        styles=tuple(styles),
+        hids=tuple(hids),
+        anchor=max(hids, key=lambda hid: head_ranges[hid][0]),
+        layer=layer,
+        box=OrientedBox((left + right) / 2, (bottom + top) / 2, right - left, top - bottom, 0.0),
+        height=heights[len(heights) // 2],
+    )
+
+
 def _cell_like(cell: Any, container: tuple[str, str], height: float, extents: Mapping[tuple[str, str], float]) -> bool:
     """表格格子、小房间这类封闭格（不是整张图框、大片区域）：译文不许出这个格。"""
     if cell.height > 20.0 * height or cell.width > 60.0 * height:
@@ -2799,11 +2996,12 @@ def _apply_layout_core(
     cjk_fonts: Collection[tuple[str, str] | None],
     style_fonts: Mapping[str, str],
     note_blocks: Sequence[_CoreNoteBlock],
+    group_tails: Collection[int],
     tick: Callable[[str, int, int], None],
     check_stop: Callable[[], None] | None,
 ) -> None:
     """CAD 排版第 3、4 步：标签、表格格、引线标注、大段说明交给 :mod:`core.cad_layout_core` 排，再写回。"""
-    from core.cad_layout_core import LayoutCore, LayoutItem, LayoutParams, find_shoulder
+    from core.cad_layout_core import LayoutCore, LayoutItem, LayoutParams, find_shoulder, plan_side_table
     from core.cad_text_merge import _leader_segments
 
     params = LayoutParams(side="above" if display_mode == "translation_first" else "below")
@@ -2830,6 +3028,30 @@ def _apply_layout_core(
         return style, wf, _infer_font_class(translation, style_fonts.get(style.upper()))
 
     in_note_blocks = {hid for blk in note_blocks for hid in blk.hids}
+
+    # 并排译文表（方案第 8 项）：旁边有同样大的空白，整张表在旁边另画一张译文表，格里不再上下排。
+    side_tables: list[tuple[_SideTableJob, Any]] = []
+    in_side_tables: set[int] = set()
+    for job in _find_side_tables(
+        changed, stats=stats, skip=in_note_blocks, group_tails=group_tails, head_ranges=head_ranges,
+        entity_info_by_head=entity_info_by_head, obbs_by_container=obbs_by_container, find_cell=find_cell,
+        container_extents=container_extents, table_blocks=table_blocks, text_style=text_style,
+    ):
+        container = job.container
+        plan = plan_side_table(
+            job.cells, job.texts,
+            text_boxes=[*(g.obb for _hid, g in obbs_by_container.get(container, ())), *placed_obbs.get(container, ())],
+            segments=[*line_segments.get(container, ()), *leaders.get(container, ())],
+            frame=frame_of(container, job.box, job.height),
+            sides=("left", "right") if display_mode == "translation_first" else ("right", "left"),
+            params=params,
+        )
+        if plan is None:
+            continue
+        side_tables.append((job, plan))
+        in_side_tables.update(job.hids)
+        placed_obbs.setdefault(container, []).append(plan.box)
+    in_note_blocks |= in_side_tables
     for hid, (unit, translation) in changed.items():
         if hid in stats.handled_head_ids or hid in in_note_blocks:
             continue
@@ -2914,6 +3136,36 @@ def _apply_layout_core(
             placed_obbs.setdefault(container, []).append(placement.box)
             done += 1
             tick(V3_STEP_CALLOUTS, done, total)
+
+    for job, plan in side_tables:
+        layer = ensure_layer(job.layer)  # 可能往图层表里加一条，先加再找位置
+        span = _entity_head_to_range(records).get(job.anchor)
+        if span is None:
+            continue
+        start, end = span
+        owner_handle, paperspace = _entity_owner_and_space(records[start + 1:end])
+        emitted: list[Any] = []
+        for x1, y1, x2, y2 in plan.lines:
+            emitted += build_line_records(
+                x1, y1, x2, y2, layer, handle=handles.next(), owner_handle=owner_handle, paperspace=paperspace,
+                xdata_kind=MARK_ADDED if can_mark else None, template=records[start],
+            )
+        styles = {text.key: style for text, style in zip(job.texts, job.styles)}
+        for placed in plan.texts:
+            text = "\n".join(placed.lines)
+            emitted += build_bilingual_mtext_records(
+                _encode_mtext_content(text, encode_text=encode_text, run_font=run_font),
+                x=placed.anchor[0], y=placed.anchor[1], height=placed.height, layer=layer,
+                handle=handles.next(), owner_handle=owner_handle,
+                style=styles[placed.key], attachment_point=placed.attachment, ref_width=0.0,
+                width_factor={t.key: t.width_factor for t in job.texts}[placed.key], paperspace=paperspace,
+                xdata_kind=MARK_ADDED if can_mark else None, template=records[start],
+            )
+        insert_at = _entity_insert_after(records, start, end)
+        records[insert_at:insert_at] = emitted
+        stats.handled_head_ids.update(job.hids)
+        stats.bilingual_added += len(plan.texts)  # 照抄的编号、型号也是新加的字
+        stats.closed_cells_placed += len(job.hids)
 
     # 倒着按记录位置写，前面的下标不受影响。
     order = _entity_head_to_range(records)
@@ -3414,6 +3666,7 @@ def _apply_v3_bilingual_writeback(
             cjk_fonts=cjk_fonts,
             style_fonts=style_fonts,
             note_blocks=core_note_blocks,
+            group_tails={id(head) for group in layout_groups for head in group.heads[1:]},
             tick=tick,
             check_stop=check_stop,
         )

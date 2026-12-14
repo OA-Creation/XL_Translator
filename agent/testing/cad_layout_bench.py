@@ -28,7 +28,9 @@
 - ``height_ratio_median`` / ``height_ratio_max``：译文字高 ÷ 原文字高的中位数、最大值；
 - ``joined_single_line``：几段原文（多行文字的几段、说明的几条）的译文被拼成一行的条数；
 - ``unplaced``：送去翻译、拿到译文、图上却找不到这条译文的条数；
-- ``legacy_gbk_untranslated``：老编码中文（GBK 字节被当西文读成 »ù 这类）没有翻的条数。
+- ``legacy_gbk_untranslated``：老编码中文（GBK 字节被当西文读成 »ù 这类）没有翻的条数；
+- ``side_table_texts``：画在旁边另一张译文表里的译文条数（译文在新画的格里，原图那里没有格）。
+  这些不算距离、不算超宽，出格按新表的格算。
 
 外框按应用里同一套字宽估算（``core.cad_bilingual_v3.resolve_dxf_text_geometry``），旋转文字用外接
 矩形近似，对数字的影响只在旋转文字多的图上明显。
@@ -69,6 +71,7 @@ _CJK = re.compile(r"[㐀-鿿]")
 DEFAULT_SAMPLES: tuple[tuple[str, str, str], ...] = (
     ("tests/fixtures/cad/layout_bench/dense_rooms.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/legend_table.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/section_table.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/leader_callouts.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/notes_mtext.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/existing_bilingual.dxf", "zh", "fr"),
@@ -126,6 +129,7 @@ class Metrics:
     joined_single_line: int = 0
     unplaced: int = 0
     legacy_gbk_untranslated: int = 0
+    side_table_texts: int = 0
     examples: dict[str, list[str]] = field(default_factory=dict)
 
     def example(self, kind: str, text: str) -> None:
@@ -159,6 +163,7 @@ class Metrics:
             "height_ratio_max": round(max(self.height_ratios), 2) if self.height_ratios else 0.0,
             "unplaced": self.unplaced,
             "legacy_gbk_untranslated": self.legacy_gbk_untranslated,
+            "side_table_texts": self.side_table_texts,
             "examples": self.examples,
         }
 
@@ -401,6 +406,14 @@ def measure(
                 metrics.overlap += 1
                 metrics.example("overlap", f"{item.text} × {other.text}")
                 break
+        # 并排译文表：译文在新画的格里（原图这个位置没有格）。
+        side_cell = container(output, item) if container(source, item) is None else None
+        if side_cell is not None and any(container(source, s) is not None for s in sources):
+            metrics.side_table_texts += 1
+            metrics.in_container += 1
+            if item.height > 0:
+                metrics.height_ratios.append(item.height / h)
+            continue
         # 出格：原文在小格/房间里，译文出了格。
         cells = [c for c in (container(source, s) for s in sources) if c is not None]
         if cells:
@@ -580,7 +593,7 @@ _COLUMNS = (
     ("duplicate_existing", "重复翻译"), ("fragment_texts", "拆片条数"), ("gap_mean_h", "平均距离(字高)"),
     ("far_count", "超 3 字高"), ("height_ratio_median", "字高比"), ("height_ratio_max", "最大字高比"),
     ("joined_single_line", "多段并成一行"), ("unplaced", "未落位"),
-    ("legacy_gbk_untranslated", "老编码漏译"),
+    ("legacy_gbk_untranslated", "老编码漏译"), ("side_table_texts", "并排表"),
 )
 
 

@@ -4,7 +4,8 @@
 - 只硬性不压字、不出格；放不下按固定顺序换位置、缩字，最后缩到最小字号列复核，不推远；
 - 一格一段的原文和译文格内上下排，两边一起缩；
 - 引线标注的译文贴着肩线下面；
-- 大段说明整块对整块：右侧并排顶端对齐 → 下方 → 附近空处，字高不超过原文，不出图框。
+- 大段说明整块对整块：右侧并排顶端对齐 → 下方 → 附近空处，字高不超过原文，不出图框；
+- 线画的表旁边有同样大的空白，就在旁边另画一张同样格子的译文表（原图设计院的做法）。
 """
 from __future__ import annotations
 
@@ -20,10 +21,12 @@ from core.cad_bilingual_v3 import ClosedCellBounds, OrientedBox, estimate_clean_
 from core.cad_layout_core import (
     REVIEW_CROWDED,
     REVIEW_NOTE_OUTSIDE,
+    TableText,
     LayoutCore,
     LayoutItem,
     LayoutParams,
     find_shoulder,
+    plan_side_table,
     wrap_lines,
 )
 
@@ -241,6 +244,57 @@ def test_note_avoids_other_text():
     assert not placement.box.intersects(other)
 
 
+# ── 并排译文表 ───────────────────────────────────────────────────────────────
+
+
+def _table(rows: int = 4, widths=(1000.0, 3000.0, 1500.0), row_h: float = 600.0, h: float = 250.0):
+    xs = [0.0]
+    for width in widths:
+        xs.append(xs[-1] + width)
+    cells = [ClosedCellBounds(xs[c], xs[c + 1], -row_h * (r + 1), -row_h * r) for r in range(rows) for c in range(len(widths))]
+    texts = [
+        TableText(f"{r}-{c}", r * len(widths) + c, "Poteau de cadre" if c == 1 else f"KZ{r}", h, 0.9, "hershey")
+        for r in range(rows) for c in range(len(widths))
+    ]
+    return cells, texts
+
+
+def test_side_table_goes_right_with_same_grid_and_full_size_text():
+    cells, texts = _table()
+    plan = plan_side_table(cells, texts, text_boxes=[], segments=[], frame=None)
+    assert plan is not None and plan.side == "right"
+    assert plan.dx == pytest.approx(5500.0 + 1.4 * 250.0)  # 隔 1.4 个字高
+    assert len(plan.lines) == 5 + 4  # 5 条横线、4 条竖线，相接的并成一条
+    assert all(t.height == pytest.approx(250.0) for t in plan.texts)  # 字不缩
+    first = plan.texts[1]
+    assert first.attachment == 5 and first.anchor == pytest.approx((2500.0 + plan.dx, -300.0))
+
+
+def test_side_table_takes_left_when_right_is_taken_or_outside_frame():
+    cells, texts = _table()
+    blocker = _box(5600, -3000, 9000, 100)
+    plan = plan_side_table(cells, texts, text_boxes=[blocker], segments=[], frame=None)
+    assert plan is not None and plan.side == "left" and plan.dx < 0
+    framed = plan_side_table(cells, texts, text_boxes=[], segments=[], frame=(-6500.0, 6000.0, -3000.0, 500.0))
+    assert framed is not None and framed.side == "left"
+    assert plan_side_table(cells, texts, text_boxes=[], segments=[], frame=(-100.0, 6000.0, -3000.0, 500.0)) is None
+
+
+def test_side_table_avoids_lines_and_shrinks_a_column_together():
+    cells, texts = _table(widths=(1000.0, 1500.0, 1500.0))
+    wall = (6000.0, -5000.0, 6000.0, 5000.0)
+    plan = plan_side_table(cells, texts, text_boxes=[], segments=[wall], frame=None)
+    assert plan is not None and plan.side == "left"
+    names = [t for t in plan.texts if t.key.endswith("-1")]
+    assert len({t.height for t in names}) == 1  # 同一列一档字号
+    assert names[0].height < 250.0 or len(names[0].lines) > 1
+
+
+def test_side_table_gives_up_when_text_cannot_fit_its_cell():
+    cells, texts = _table(widths=(300.0, 300.0, 300.0), row_h=300.0)
+    assert plan_side_table(cells, texts, text_boxes=[], segments=[], frame=None) is None
+
+
 # ── 整条流程 ─────────────────────────────────────────────────────────────────
 
 
@@ -258,6 +312,7 @@ SAMPLES = (
     ("tests/quality_bench/readme_samples/floor_plan.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/notes_mtext.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/legacy_gbk_codepage.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/section_table.dxf", "zh", "fr"),
 )
 
 
@@ -274,6 +329,8 @@ def test_bench_with_layout_core_has_no_overlap_and_less_spill(tmp_path, layout_o
     for name in ("floor_plan", "notes_mtext", "legacy_gbk_codepage"):
         assert results[name]["far_count"] == 0, name  # 大段说明不再跑远
         assert results[name]["height_ratio_max"] <= 1.1, name
+    assert results["section_table"]["side_table_texts"] >= 8  # 截面表旁边另画了一张译文表
+    assert results["section_table"]["out_of_container_rate"] == 0.0
     for path in tmp_path.glob("*.dxf"):
         records = ct._parse_dxf(path.read_text(encoding="utf-8"))  # 写出来的图读得回来
         assert records[-1].value.strip() == "EOF"
@@ -288,3 +345,18 @@ def test_switch_off_keeps_old_layout(tmp_path, monkeypatch):
     a = (tmp_path / "off" / "dense_rooms_source_first.dxf").read_bytes()
     b = (tmp_path / "default" / "dense_rooms_source_first.dxf").read_bytes()
     assert a == b
+
+
+def test_side_table_is_removed_when_translated_again(tmp_path, layout_on):
+    from core.cad_writeback import restore_previous_run
+
+    bench.run_samples(tmp_path, SAMPLES[-1:])
+    source = ct._parse_dxf((ROOT / SAMPLES[-1][0]).read_text(encoding="utf-8"))
+    output = ct._parse_dxf((tmp_path / "section_table_source_first.dxf").read_text(encoding="utf-8"))
+
+    def lines(records):
+        return sum(1 for r in records if r.code == 0 and r.value.strip() == "LINE")
+
+    assert lines(output) > lines(source)
+    restore_previous_run(output)
+    assert lines(output) == lines(source)

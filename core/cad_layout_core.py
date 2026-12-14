@@ -59,6 +59,9 @@ class LayoutParams:
     notes_min: float = 0.8
     notes_gap_side: float = 2.0
     notes_gap_below: float = 1.0
+    #: 并排译文表离原表（字高）；表里字最多缩到这个比例（不缩最好）。
+    table_gap: float = 1.4
+    table_min: float = 0.6
     #: 多行译文的行距（CAD 多行文字一行占 1.67 个字高，再乘这个系数）。
     line_spacing: float = 1.0
 
@@ -638,3 +641,151 @@ def find_shoulder(
         if best is None or abs(bottom - y) < abs(bottom - best[2]):
             best = (s_left, s_right, y)
     return best
+
+
+
+# ── 并排译文表（方案第 4④ 节 B0、第 11 节第 8 项） ─────────────────────────────
+
+
+@dataclass(frozen=True)
+class TableText:
+    """表里的一段字：``cell`` 是它所在格在 ``cells`` 里的下标；``text`` 是译文（没翻的照抄原文）。"""
+
+    key: str
+    cell: int
+    text: str
+    char_height: float
+    width_factor: float
+    font_class: str
+    halign: int = 1
+
+
+@dataclass(frozen=True)
+class SideTableText:
+    key: str
+    lines: tuple[str, ...]
+    height: float
+    anchor: tuple[float, float]
+    attachment: int
+
+
+@dataclass(frozen=True)
+class SideTable:
+    side: str
+    dx: float
+    box: OrientedBox
+    lines: tuple[Segment2D, ...]
+    texts: tuple[SideTableText, ...]
+
+
+def plan_side_table(
+    cells: Sequence[ClosedCellBounds],
+    texts: Sequence[TableText],
+    *,
+    text_boxes: Sequence[OrientedBox],
+    segments: Sequence[Segment2D],
+    frame: tuple[float, float, float, float] | None,
+    sides: Sequence[str] = ("right", "left"),
+    params: LayoutParams = LayoutParams(),
+) -> SideTable | None:
+    """旁边有同样大的空白，就在那里画一张同样格子的译文表（原图设计院的做法）。
+
+    整张表平移到原表右边或左边，隔 ``table_gap`` 个字高；新表要在图框内，不压字、不碰别的线。
+    格里的字和原文同字高，放不下按格宽换行，再不行一起缩，同一列同一档，最小到 ``table_min``；
+    还放不下就不画并排表（返回 ``None``），退回格内上下排。只用于不斜的表。
+    """
+    if not cells or not texts:
+        return None
+    left = min(c.x_min for c in cells)
+    right = max(c.x_max for c in cells)
+    bottom = min(c.y_min for c in cells)
+    top = max(c.y_max for c in cells)
+    h = sorted(t.char_height for t in texts)[len(texts) // 2]
+    gap = params.table_gap * h
+    width = right - left
+    pad = params.cell_padding
+
+    # 同一列（格左边对齐）统一一档字号。
+    columns: dict[float, list[TableText]] = {}
+    for text in texts:
+        columns.setdefault(round(cells[text.cell].x_min / max(h * 0.05, 1e-6)), []).append(text)
+    ratios: dict[str, float] = {}
+    for members in columns.values():
+        ratio = 1.0
+        while True:
+            if all(_fits_cell(cells[t.cell], t, ratio, pad, params) for t in members):
+                break
+            ratio = round(ratio - 0.1, 6)
+            if ratio < params.table_min - 1e-9:
+                return None
+        for t in members:
+            ratios[t.key] = ratio
+
+    index = _SpatialGridIndex(max(h * 4.0, 1e-3), (), (), text_boxes)
+    for side in sides:
+        dx = (right + gap - left) if side == "right" else (left - gap - right)
+        n_l, n_r = left + dx, right + dx
+        if frame is not None and (n_l < frame[0] or n_r > frame[1] or bottom < frame[2] or top > frame[3]):
+            continue
+        box = OrientedBox((n_l + n_r) / 2, (bottom + top) / 2, width, top - bottom, 0.0)
+        if index.hits_hard_obstacle(box, 0.5 * h, ()):
+            continue
+        roomy = box.expanded(0.3 * h)
+        if any(roomy.intersects_segment(x1, y1, x2, y2) for x1, y1, x2, y2 in segments):
+            continue
+        placed = []
+        for t in texts:
+            cell = cells[t.cell]
+            size = ratios[t.key] * t.char_height
+            lines, _w = wrap_lines(t.text, _inner_width(cell, t, pad), size, t.width_factor, t.font_class)
+            y = cell.y_mid
+            if t.halign == 0:
+                anchor, attachment = (cell.x_min + dx + pad * t.char_height + 0.1 * t.char_height, y), 4
+            elif t.halign == 2:
+                anchor, attachment = (cell.x_max + dx - pad * t.char_height - 0.1 * t.char_height, y), 6
+            else:
+                anchor, attachment = (cell.x_mid + dx, y), 5
+            placed.append(SideTableText(t.key, tuple(lines), size, anchor, attachment))
+        return SideTable(side, dx, box, tuple(_grid_lines(cells, dx)), tuple(placed))
+    return None
+
+
+def _inner_width(cell: ClosedCellBounds, text: TableText, pad: float) -> float:
+    return max(cell.width - 2.0 * (pad + 0.1) * text.char_height, 0.0)
+
+
+def _fits_cell(cell: ClosedCellBounds, text: TableText, ratio: float, pad: float, params: LayoutParams) -> bool:
+    size = ratio * text.char_height
+    inner = _inner_width(cell, text, pad)
+    lines, widest = wrap_lines(text.text, inner, size, text.width_factor, text.font_class)
+    return widest <= inner + 1e-6 and block_height(len(lines), size, params) <= cell.height - 2.0 * pad * text.char_height + 1e-6
+
+
+def _grid_lines(cells: Sequence[ClosedCellBounds], dx: float) -> list[Segment2D]:
+    """各格四边去重、同一直线上相接的并成一段，平移 ``dx``。"""
+    tol = 1e-6 * max(max(c.x_max for c in cells) - min(c.x_min for c in cells), 1.0)
+    horizontal: dict[float, list[tuple[float, float]]] = {}
+    vertical: dict[float, list[tuple[float, float]]] = {}
+    for c in cells:
+        for y in (c.y_min, c.y_max):
+            horizontal.setdefault(round(y / tol) * tol, []).append((c.x_min, c.x_max))
+        for x in (c.x_min, c.x_max):
+            vertical.setdefault(round(x / tol) * tol, []).append((c.y_min, c.y_max))
+    out: list[Segment2D] = []
+    for y, spans in sorted(horizontal.items()):
+        for a, b in _merge_spans(spans, tol):
+            out.append((a + dx, y, b + dx, y))
+    for x, spans in sorted(vertical.items()):
+        for a, b in _merge_spans(spans, tol):
+            out.append((x + dx, a, x + dx, b))
+    return out
+
+
+def _merge_spans(spans: Sequence[tuple[float, float]], tol: float) -> list[tuple[float, float]]:
+    merged: list[list[float]] = []
+    for a, b in sorted(spans):
+        if merged and a <= merged[-1][1] + tol:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return [(a, b) for a, b in merged]
