@@ -29,6 +29,7 @@ from core.engine_dispatcher import is_local_engine_name
 from core.api_concurrency_control import handle_api_concurrency_limit
 from core.api_scheduler import API_REQUEST_CATEGORY_NORMAL
 from core.residual_classifier import check_heading_consistency, is_section_heading_source
+from core.tm_case import same_target_ignoring_initial_case
 from core.tm_text import normalize_tm_text_for_compare, normalize_tm_text_for_storage
 from core.user_facing_errors import humanize_error
 from engines.base_engine import TranslationEngine, strip_markdown_json
@@ -338,7 +339,8 @@ def _build_clean_suggestion(item: dict, id_to_entry: dict[int, dict]) -> CleanSu
     current_target = str(entry["target_text"] or "")
     if not suggested:
         return None
-    if normalize_tm_text_for_compare(suggested) == normalize_tm_text_for_compare(current_target):
+    if same_target_ignoring_initial_case(suggested, current_target):
+        # 只差首字母大小写：句中和单独成行的写法由使用时决定，清洗不来回改。
         return None
 
     return CleanSuggestion(

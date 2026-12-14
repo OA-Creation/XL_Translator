@@ -667,7 +667,12 @@ def build_prompt_block(hits_per_text: Sequence[Sequence[TermHit]], target_lang_n
     if always_lines or scene_lines:
         lines.append("本批文字中出现的记忆库词条：")
     if always_lines:
-        lines.append(f"必须采用（可按{lang_name}语法调整词形）：")
+        from core.internal_switches import TM_STANDALONE_CASE, is_enabled
+
+        if is_enabled(TM_STANDALONE_CASE):
+            lines.append(f"必须采用（可按{lang_name}语法调整词形，句首或单独成行时首字母按习惯大写）：")
+        else:
+            lines.append(f"必须采用（可按{lang_name}语法调整词形）：")
         lines.extend(always_lines)
     if scene_lines:
         lines.append("按场景选用（结合该条含义和文档说明选用其一；均不适用时按常规翻译）：")

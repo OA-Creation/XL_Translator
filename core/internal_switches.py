@@ -261,6 +261,10 @@ CAD_TARGET_LANGUAGE_CHECK = "cad_target_language_check"
 #: （core/cad_layout_core.py）：译文默认在原文下方、字高 0.8 倍、太宽按词换行（2 倍原文宽）、只硬性不压字和不出格，
 #: 一格一段的原文和译文格内上下排，引线标注的译文贴肩线下。会改排版：默认关，等批测。
 CAD_LAYOUT_CORE = "cad_layout_core"
+#: 记忆库整段复用（一格、一个标签单独就是这条词条）时首字母按习惯大写（core.tm_case.fit_standalone_case）：
+#: 记忆库里存的「système aéraulique」单独成行时写成「Système aéraulique」；缩写、单位、带数字的不改，原文本身
+#: 小写开头的拉丁文字照原文。词条提示词「必须采用」那句同时写明可按语法调整大小写。会改译文：默认关，等批测。
+TM_STANDALONE_CASE = "tm_standalone_case"
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
     ORDERED_COLUMNS: True,
@@ -323,6 +327,7 @@ _DEFAULTS: dict[str, bool] = {
     CAD_LAYOUT_UNITS: False,
     CAD_TARGET_LANGUAGE_CHECK: False,
     CAD_LAYOUT_CORE: False,
+    TM_STANDALONE_CASE: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}

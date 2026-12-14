@@ -25,6 +25,7 @@ from loguru import logger
 
 from config import BACKUPS_DIR as DEFAULT_BACKUPS_DIR, DB_PATH
 from core.language_registry import is_custom_target_lang
+from core.tm_case import same_target_ignoring_initial_case
 from core.tm_text import normalize_tm_text_for_compare, normalize_tm_text_for_storage
 from core.user_facing_errors import humanize_error
 
@@ -316,6 +317,7 @@ def _init_db_locked() -> None:
         _backfill_source_hashes()
         _migrate_entries_layout()
         _ensure_hash_index()
+        _close_case_only_conflicts()
     except sqlite3.OperationalError as exc:
         # A lock that outlasts the probe *and* the writers' own timeout.  Say
         # so; the bare SQLite message would surface as a 500 with nothing the
@@ -634,6 +636,42 @@ def _ensure_current_schema() -> None:
             """,
             [TM_SCHEMA_VERSION_KEY, str(TM_SCHEMA_VERSION)],
         )
+
+
+def _close_case_only_conflicts() -> None:
+    """以前攒下的「只差首字母大小写」的待裁决冲突，按「保留当前」关掉。
+
+    这类候选现在已经不再产生（见 :func:`_record_conflict_candidate`）；旧库里留着的
+    只是同一个译法的句中写法和单独成行写法，留着只会让用户白白裁决一次。
+    """
+    with _get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT c.id, c.existing_target, c.candidate_target, e.target_text AS current_target
+            FROM tm_conflict_candidates AS c
+            LEFT JOIN tm_entries AS e ON e.id = c.entry_id
+            WHERE c.status = 'pending'
+            """
+        ).fetchall()
+        closed = [
+            int(row["id"])
+            for row in rows
+            if same_target_ignoring_initial_case(
+                row["current_target"] if row["current_target"] is not None else row["existing_target"],
+                row["candidate_target"],
+            )
+        ]
+        for candidate_id in closed:
+            conn.execute(
+                """
+                UPDATE tm_conflict_candidates
+                SET status = 'keep_existing', updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND status = 'pending'
+                """,
+                [candidate_id],
+            )
+    if closed:
+        logger.info(f"记忆库：{len(closed)} 条只差首字母大小写的待裁决冲突已按「保留当前」关闭")
 
 
 def _backfill_source_hashes() -> None:
@@ -1091,6 +1129,10 @@ def _record_conflict_candidate(
         return 0
     existing_target = str(existing["target_text"] if existing else "")
     if existing_target == candidate_target:
+        return 0
+    if existing is not None and same_target_ignoring_initial_case(existing_target, candidate_target):
+        # 只差空白写法或首字母大小写（« système aéraulique » / « Système aéraulique »）：
+        # 同一个译法放在句中和单独成行的两种样子，不是冲突。
         return 0
     entry_id = int(existing["id"]) if existing is not None else None
     row = conn.execute(
@@ -3412,6 +3454,8 @@ def import_conflict_candidates(
                 else item.get("existing_target") or ""
             )
             if existing_target == candidate_target:
+                continue
+            if existing is not None and same_target_ignoring_initial_case(existing_target, candidate_target):
                 continue
             status = str(item.get("status") or "pending").strip().lower()
             if status not in {"pending", "accepted", "rejected", "keep_existing"}:
