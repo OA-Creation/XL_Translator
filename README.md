@@ -159,7 +159,7 @@ Get-FileHash "$env:USERPROFILE\Downloads\Translator_Windows_x64_<版本>_Setup.e
 
 ## 反馈
 
-普通问题欢迎直接提 issue；需要附原文件或涉及隐私的，请用软件左下角「反馈」私密发送。详见置顶说明。
+普通问题欢迎直接提 issue；需要附原文件或涉及隐私的，请用软件左下角「反馈」私密发送。详见[置顶说明](https://github.com/OA-Creation/XL_Translator/issues/632)。
 
 ## 接入智能体
 
