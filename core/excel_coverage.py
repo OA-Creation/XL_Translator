@@ -82,6 +82,9 @@ def build_excel_coverage_plan(
         wb.close()
         raise
     units: list[CoverageUnit] = []
+    # 同一段文字在整本工作簿里反复出现（下拉选项、状态词、双语成品里的整列译文）：
+    # 判定只看文字本身，按文字记一次，不再每格重跑一遍语言判断。
+    verdicts: dict[str, tuple[str, str, str, str]] = {}
     try:
         workbook_sheet_names = set(wb.sheetnames)
         clone_parent_names = workbook_sheet_names | set(original_sheet_names)
@@ -111,6 +114,7 @@ def build_excel_coverage_plan(
                         target_lang=target_lang,
                         is_formula=getattr(cell, "data_type", None) == "f",
                         formula_display_value_backfill=formula_display_value_backfill,
+                        verdicts=verdicts,
                     )
                     if unit is not None:
                         units.append(unit)
@@ -247,7 +251,9 @@ def _classify_excel_cell(
     target_lang: str,
     is_formula: bool = False,
     formula_display_value_backfill: bool = True,
+    verdicts: dict[str, tuple[str, str, str, str]] | None = None,
 ) -> CoverageUnit | None:
+    """``verdicts``：同一次建计划里按文字记下的判定（见 :func:`_excel_text_verdict`），可省。"""
     text = clean_coverage_text(raw)
     if not text:
         return None
@@ -273,6 +279,25 @@ def _classify_excel_cell(
             data=data,
         )
 
+    verdict = verdicts.get(text) if verdicts is not None else None
+    if verdict is None:
+        verdict = _excel_text_verdict(text, source_lang=source_lang, target_lang=target_lang)
+        if verdicts is not None:
+            verdicts[text] = verdict
+    status, source_text, target_text, reason = verdict
+    return CoverageUnit(
+        source_text=source_text,
+        target_text=target_text,
+        status=status,
+        location=location,
+        kind="cell",
+        reason=reason,
+        data=data,
+    )
+
+
+def _excel_text_verdict(text: str, *, source_lang: str, target_lang: str) -> tuple[str, str, str, str]:
+    """一段单元格文字的补译判定：``(状态, 原文, 译文, 理由)``。只看文字本身，和所在格子无关。"""
     split = split_existing_bilingual_text(
         text,
         source_lang=source_lang,
@@ -280,55 +305,18 @@ def _classify_excel_cell(
     )
     if split is not None:
         source, target = split
-        return CoverageUnit(
-            source_text=source,
-            target_text=target,
-            status=COVERAGE_COVERED,
-            location=location,
-            kind="cell",
-            reason="同一单元格已包含源文和目标语言译文。",
-            data=data,
-        )
+        return COVERAGE_COVERED, source, target, "同一单元格已包含源文和目标语言译文。"
 
     if looks_like_source_text(text, source_lang=source_lang, target_lang=target_lang):
-        return CoverageUnit(
-            source_text=text,
-            status=COVERAGE_SOURCE_ONLY,
-            location=location,
-            kind="cell",
-            reason="单元格包含源语言文本，未识别到目标语言译文。",
-            data=data,
-        )
+        return COVERAGE_SOURCE_ONLY, text, "", "单元格包含源语言文本，未识别到目标语言译文。"
 
     if looks_like_target_text(text, source_lang=source_lang, target_lang=target_lang):
-        return CoverageUnit(
-            source_text="",
-            target_text=text,
-            status=COVERAGE_IGNORED,
-            location=location,
-            kind="cell",
-            reason="单元格疑似目标语言译文，默认跳过。",
-            data=data,
-        )
+        return COVERAGE_IGNORED, "", text, "单元格疑似目标语言译文，默认跳过。"
 
     if len(text.splitlines()) > 1:
-        return CoverageUnit(
-            source_text=text,
-            status=COVERAGE_AMBIGUOUS,
-            location=location,
-            kind="cell",
-            reason="多行单元格无法可靠拆分源文和译文。",
-            data=data,
-        )
+        return COVERAGE_AMBIGUOUS, text, "", "多行单元格无法可靠拆分源文和译文。"
 
-    return CoverageUnit(
-        source_text=text,
-        status=COVERAGE_IGNORED,
-        location=location,
-        kind="cell",
-        reason="单元格不符合补译候选规则。",
-        data=data,
-    )
+    return COVERAGE_IGNORED, text, "", "单元格不符合补译候选规则。"
 
 
 class _DisplayValues:

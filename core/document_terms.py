@@ -28,6 +28,7 @@ import json
 import os
 import re
 import threading
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -362,16 +363,73 @@ def _snippet(text: str, position: int, size: int) -> str:
     return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
-def _examples(term: str, texts: Sequence[str], *, fold: bool) -> str:
+class _Haystack:
+    """去重后的各段用换行接成一长串，挑词时每个词先在 C 里把整串扫一遍，只回头细看含这个词的段。
+
+    以前每个候选词都对几万段各跑一遍 Python 循环（``find`` / 带词边界的正则），长文档分六轮、
+    挑几百个词，就是「词数 × 段数」次循环，十几秒。段都经过 :func:`_clean`，里面没有
+    换行，候选词也没有，所以接起来找不会跨段，找到的段、位置和顺序都和逐段找一样。"""
+
+    def __init__(self, texts: Sequence[str]):
+        self.texts = texts
+        self.plain = "\n".join(texts)
+        self._plain_starts = self._starts(texts)
+        self._lowered: tuple[str, list[int]] | None = None
+
+    @staticmethod
+    def _starts(texts: Iterable[str]) -> list[int]:
+        starts: list[int] = []
+        offset = 0
+        for text in texts:
+            starts.append(offset)
+            offset += len(text) + 1
+        return starts
+
+    def first_hits(self, needle: str, *, fold: bool) -> Iterable[tuple[int, int]]:
+        """``needle`` 出现过的段，按段的顺序给出 (段序号, 段内第一次出现的位置)。
+        ``fold`` 时在各段 ``lower()`` 之后的文字里找，位置也是那里的位置（和逐段找一致）。"""
+        if fold:
+            if self._lowered is None:
+                lowered = [text.lower() for text in self.texts]
+                self._lowered = ("\n".join(lowered), self._starts(lowered))
+            haystack, starts = self._lowered
+        else:
+            haystack, starts = self.plain, self._plain_starts
+        position = haystack.find(needle)
+        while position >= 0:
+            index = bisect_right(starts, position) - 1
+            yield index, position - starts[index]
+            if index + 1 >= len(starts):
+                break
+            position = haystack.find(needle, starts[index + 1])
+
+    def matching(self, probe: re.Pattern[str]) -> Iterable[int]:
+        """``probe`` 能在里面找到的段的序号，按段的顺序。"""
+        starts = self._plain_starts
+        match = probe.search(self.plain)
+        while match is not None:
+            index = bisect_right(starts, match.start()) - 1
+            yield index
+            if index + 1 >= len(starts):
+                break
+            match = probe.search(self.plain, starts[index + 1])
+
+
+def _examples(term: str, texts: Sequence[str], *, fold: bool, haystack: _Haystack | None = None) -> str:
     """一两处原文，截取词前后各十几个字。先挑够长的最短一段；再找一段词两头接的字
     不同的，让模型看到这个词在文中的另一种用法（「曳引钢丝绳」「限速器钢丝绳」）。
-    ``fold`` 为真时不分大小写地找，截出来的仍是原写法。"""
+    ``fold`` 为真时不分大小写地找，截出来的仍是原写法。``haystack`` 是 ``texts`` 接成的长串。"""
     needle = term.lower() if fold else term
     found: list[tuple[bool, str, int]] = []
-    for text in texts:
-        position = (text.lower() if fold else text).find(needle)
-        if position >= 0:
+    if haystack is not None:
+        for index, position in haystack.first_hits(needle, fold=fold):
+            text = texts[index]
             found.append((len(text) < len(term) + 4, text, position))
+    else:
+        for text in texts:
+            position = (text.lower() if fold else text).find(needle)
+            if position >= 0:
+                found.append((len(text) < len(term) + 4, text, position))
     if not found:
         return ""
     found.sort(key=lambda item: (item[0], len(item[1])))
@@ -390,11 +448,20 @@ def _examples(term: str, texts: Sequence[str], *, fold: bool) -> str:
     return " ／ ".join(picked)
 
 
-def _surface(term: str, texts: Sequence[str]) -> str:
-    """拉丁文字候选按小写统计，交给模型时用文中最常见的原写法。"""
+def _surface(term: str, texts: Sequence[str], *, haystack: _Haystack | None = None) -> str:
+    """拉丁文字候选按小写统计，交给模型时用文中最常见的原写法。
+
+    ``haystack`` 是 ``texts`` 接成的长串：先用不带词边界的同一个词（同样不分大小写）在长串里
+    挑出含这个词的段，再逐段用原来的写法统计。带词边界的匹配一定也是不带的匹配，所以挑出来的
+    段不会漏，结果和逐段统计一样；带词边界的正则直接扫长串要慢好几倍。"""
     pattern = re.compile(r"(?<![^\W_])" + re.escape(term) + r"(?![^\W_])", re.IGNORECASE)
     forms: Counter[str] = Counter()
-    for text in texts:
+    if haystack is not None:
+        probe = re.compile(re.escape(term), re.IGNORECASE)
+        candidates: Iterable[str] = (texts[index] for index in haystack.matching(probe))
+    else:
+        candidates = texts
+    for text in candidates:
         forms.update(match.group(0) for match in pattern.finditer(text))
     return forms.most_common(1)[0][0] if forms else term
 
@@ -422,6 +489,7 @@ def _take(
     exclude: Callable[[str], bool] | None,
     known: Callable[[str], str] | None,
     limit: int,
+    haystack: _Haystack | None = None,
 ) -> list[TermCandidate]:
     """从排好的词里按顺序挑一轮：最多 ``limit`` 个，两个字的最多 :data:`MAX_TWO_CHAR_CANDIDATES` 个。
 
@@ -433,7 +501,7 @@ def _take(
             break
         if term in taken:
             continue
-        surface = term if is_cjk else _surface(term, distinct)
+        surface = term if is_cjk else _surface(term, distinct, haystack=haystack)
         if exclude is not None and exclude(surface):
             continue
         if is_cjk and len(term) <= 2:
@@ -441,7 +509,7 @@ def _take(
                 continue
             two_char += 1
         taken.add(term)
-        example = _examples(term, distinct, fold=not is_cjk)
+        example = _examples(term, distinct, fold=not is_cjk, haystack=haystack)
         picked.append(
             TermCandidate(
                 source=surface,
@@ -509,10 +577,13 @@ def find_recurring_term_rounds(
     if not distinct:
         return []
     ranked = _ranked_candidates(distinct)
+    haystack = _Haystack(distinct)
     taken: set[str] = set()
     result: list[list[TermCandidate]] = []
     for _ in range(max(1, rounds)):
-        picked = _take(ranked, distinct, taken=taken, exclude=exclude, known=known, limit=limit)
+        picked = _take(
+            ranked, distinct, taken=taken, exclude=exclude, known=known, limit=limit, haystack=haystack
+        )
         if not picked:
             break
         result.append(picked)
