@@ -160,6 +160,18 @@ function makeOverview({ mode = "cloud", imageMode = "cloud", stored = {}, pdfIma
   };
 }
 
+test("速率「自动」是默认档：排第一个，新装/没改过落在自动，手动选过的保留", () => {
+  assert.deepEqual([...rateMod.RATE_PRESET_ORDER], ["auto", "steady", "fast"]);
+  // 新装与没改过：存的都是 null
+  for (const tab of ["excel", "word", "pdf", "cad"]) {
+    assert.equal(rateMod.detectRateRhythm(tab, makeOverview({ mode: "cloud" })), "auto", tab);
+  }
+  // 手动选过稳妥/快速：保留
+  assert.equal(rateMod.detectRateRhythm("excel", makeOverview({ mode: "cloud", stored: { concurrency: 10 } })), "steady");
+  assert.equal(rateMod.detectRateRhythm("excel", makeOverview({ mode: "cloud", stored: { concurrency: 45 } })), "fast");
+  assert.equal(rateMod.detectRateRhythm("excel", makeOverview({ mode: "cloud", stored: { concurrency: 30 } })), "custom");
+});
+
 test("C-04/C-11: detectRateRhythm & rhythmPatchFor preserve AdaptiveSizer (batch_items/batch_chars null)", () => {
   const cloudAuto = makeOverview({ mode: "cloud" });
   assert.equal(rateMod.detectRateRhythm("excel", cloudAuto), "auto");

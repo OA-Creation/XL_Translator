@@ -273,6 +273,46 @@ class SettingsFileUpgradeTests(IsolatedAppDataTestCase):
         self.assertEqual(self._backups(), [])
 
 
+class RateAutoIsTheDefaultTests(IsolatedAppDataTestCase):
+    """「自动」档是默认：新装和没动过速率的老设置都落在自动上，手动选过的档位原样保留。"""
+
+    def _assert_auto(self, loaded: AppSettings) -> None:
+        for surface in ("excel", "word", "pdf_text", "cad"):
+            self.assertIsNone(getattr(loaded.rate, surface).concurrency, surface)
+            rate = resolve_surface_rate(loaded, surface, mode="cloud")
+            self.assertEqual(rate.concurrency_start, 20, surface)
+            self.assertEqual(rate.concurrency, 64, surface)
+        self.assertIsNotNone(resolve_pdf_page_concurrency_start(loaded, mode="cloud"))
+        self.assertIsNotNone(resolve_pdf_review_concurrency_start(loaded, mode="cloud"))
+
+    def test_a_new_install_starts_on_auto(self) -> None:
+        self.assertFalse((self.app_data_dir / "settings.json").exists())
+        self._assert_auto(settings_module.load_settings())
+
+    def test_a_current_file_that_never_touched_the_rate_stays_on_auto(self) -> None:
+        settings_module.save_settings(AppSettings())
+        self._assert_auto(settings_module.load_settings())
+
+    def test_a_preset_picked_by_hand_is_kept(self) -> None:
+        source = AppSettings()
+        source.rate.excel.concurrency = 45  # 快速
+        source.rate.word.concurrency = 10  # 稳妥
+        source.pdf.page_generation_concurrency = 16
+        settings_module.save_settings(source)
+
+        loaded = settings_module.load_settings()
+        self.assertEqual(loaded.rate.excel.concurrency, 45)
+        self.assertEqual(loaded.rate.word.concurrency, 10)
+        self.assertEqual(loaded.pdf.page_generation_concurrency, 16)
+        excel = resolve_surface_rate(loaded, "excel", mode="cloud")
+        self.assertEqual((excel.concurrency, excel.concurrency_start), (45, None))
+        word = resolve_surface_rate(loaded, "word", mode="cloud")
+        self.assertEqual((word.concurrency, word.concurrency_start), (10, None))
+        self.assertIsNone(resolve_pdf_page_concurrency_start(loaded, mode="cloud"))
+        # 没动过的类型仍是自动
+        self.assertEqual(resolve_surface_rate(loaded, "cad", mode="cloud").concurrency_start, 20)
+
+
 class _OneStubbornItemEngine(TranslationEngine):
     """「坏」在多条一批时总被漏掉，单独发时前几次也漏掉。"""
 

@@ -33,6 +33,8 @@ export type RateSurface = "excel" | "word" | "pdf_text" | "cad";
 export type RateTab = "excel" | "word" | "pdf" | "cad";
 export type RateRhythm = "steady" | "auto" | "fast" | "custom";
 export type RatePreset = "steady" | "auto" | "fast";
+/** 节奏卡片的排列顺序：默认的「自动」排第一个（没改过设置的新装和老用户都落在它上面）。 */
+export const RATE_PRESET_ORDER: readonly RatePreset[] = ["auto", "steady", "fast"];
 
 /** GET /api/settings/rate 的返回；每个文件类型一份已存值、默认值、范围和实际值。 */
 export let rateOverview: JsonObject | null = null;
@@ -375,11 +377,12 @@ export function renderRateSection(tab: RateTab): { actions: HTMLElement[]; parts
   rhythmGrid.setAttribute("role", "radiogroup");
   rhythmGrid.setAttribute("aria-label", t("请求节奏"));
 
-  const presets: { id: RatePreset; title: string; badge?: string; desc: string }[] = [
-    { id: "steady", title: t("稳妥"), desc: t("降低并发，优先防限流") },
-    { id: "auto", title: t("自动"), badge: t("推荐"), desc: t("并发自动递增，限速时退让") },
-    { id: "fast", title: t("快速"), desc: t("提高并发，加快大文件处理") },
-  ];
+  const presetText: Record<RatePreset, { title: string; badge?: string; desc: string }> = {
+    auto: { title: t("自动"), badge: t("推荐"), desc: t("并发自动递增，限速时退让") },
+    steady: { title: t("稳妥"), desc: t("降低并发，优先防限流") },
+    fast: { title: t("快速"), desc: t("提高并发，加快大文件处理") },
+  };
+  const presets = RATE_PRESET_ORDER.map((id) => ({ id, ...presetText[id] }));
 
   for (const preset of presets) {
     const selected = activeRhythm === preset.id;
