@@ -23,7 +23,8 @@ from core.task_runner_messages import (
 )
 from core.user_facing_errors import user_facing_reason
 from core.tm_cleaner import TmCleaningBatchError, run_cleaning
-from core.tm_conflict_judge import ConflictJudgeError, run_conflict_judging
+from core.tm_checkup import CheckupError, run_checkup
+from core.tm_conflict_judge import ConflictJudgeError, as_int, run_conflict_judging
 from settings import AppSettings
 
 
@@ -36,12 +37,17 @@ class TmCleaningTaskRunner(BaseTaskRunner):
         lang_pair: str,
         settings: AppSettings,
         job: str = "clean",
+        include_manual: bool = False,
+        only_new: bool = True,
         key_overrides: dict[str, str] | None = None,
         api_scheduler: Any = None,
     ) -> None:
         self._lang_pair = str(lang_pair or "").strip()
-        # clean：清洗出建议；conflicts：一键让模型裁决待裁决冲突（core/tm_conflict_judge.py）。
-        self._job = "conflicts" if job == "conflicts" else "clean"
+        # clean：旧的清洗（只改译文）；conflicts：一键让模型裁决待裁决冲突
+        # （core/tm_conflict_judge.py）；checkup：记忆库体检（core/tm_checkup.py）。
+        self._job = job if job in ("conflicts", "checkup") else "clean"
+        self._include_manual = bool(include_manual)
+        self._only_new = bool(only_new)
         self._settings = settings
         self._key_overrides = dict(key_overrides or {})
         self._api_scheduler = api_scheduler
@@ -52,6 +58,9 @@ class TmCleaningTaskRunner(BaseTaskRunner):
     def _run(self) -> None:
         if self._job == "conflicts":
             self._run_conflict_judging()
+            return
+        if self._job == "checkup":
+            self._run_checkup()
             return
         started_at = time.monotonic()
         try:
@@ -131,12 +140,12 @@ class TmCleaningTaskRunner(BaseTaskRunner):
             )
             elapsed = time.monotonic() - started_at
             kpi = {
-                "conflict_total": int(summary.get("total") or 0),
-                "conflict_applied": int(summary.get("applied") or 0),
-                "conflict_suggested": int(summary.get("suggested") or 0),
-                "conflict_unsure": int(summary.get("unsure") or 0)
-                + int(summary.get("no_answer") or 0),
-                "conflict_closed": int(summary.get("closed_without_model") or 0),
+                "conflict_total": as_int(summary.get("total")),
+                "conflict_applied": as_int(summary.get("applied")),
+                "conflict_suggested": as_int(summary.get("suggested")),
+                "conflict_unsure": as_int(summary.get("unsure"))
+                + as_int(summary.get("no_answer")),
+                "conflict_closed": as_int(summary.get("closed_without_model")),
                 "elapsed_sec": elapsed,
             }
             if self._stop_event.is_set():
@@ -171,12 +180,80 @@ class TmCleaningTaskRunner(BaseTaskRunner):
                 )
             )
 
+    def _run_checkup(self) -> None:
+        started_at = time.monotonic()
+        try:
+            self._queue.put(StatusMsg("状态：正在给记忆库做体检…"))
+            effective = resolve_effective_model_config(self._settings, ROLE_CLEANER)
+            throughput = get_model_throughput(self._settings, effective)
+            checkup_settings = settings_for_text_role(self._settings, ROLE_CLEANER)
+            summary = run_checkup(
+                self._lang_pair,
+                build_engine(checkup_settings),
+                include_manual=self._include_manual,
+                only_new=self._only_new,
+                concurrency=throughput.concurrency,
+                extra_prompt=self._settings.cleaner_prompt_extras.get(self._lang_pair, ""),
+                custom_target_langs=self._settings.custom_target_langs,
+                cancel_event=self._stop_event,
+                api_scheduler=self._api_scheduler,
+                progress_callback=self._on_progress,
+            )
+            elapsed = time.monotonic() - started_at
+            kpi = self._checkup_kpi(summary, elapsed)
+            if self._stop_event.is_set():
+                self._queue.put(
+                    StoppedMsg(message="记忆库体检已停止；已查完的组的建议可在记忆库页查看。", kpi=kpi)
+                )
+                return
+            self._queue.put(
+                DoneMsg(
+                    output_dir="",
+                    file_results=[],
+                    elapsed_sec=elapsed,
+                    tm_hit_count=0,
+                    api_call_count=0,
+                    kpi=kpi,
+                    language={"lang_pair": self._lang_pair},
+                )
+            )
+        except CheckupError as exc:
+            self._queue.put(
+                ErrorMsg(
+                    message="记忆库体检未能完成："
+                    + user_facing_reason(exc, fallback="模型没有返回可用结论，请稍后重试。")
+                    + "（按固定规则找到的建议已保存）"
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - report via managed task SSE.
+            logger.opt(exception=exc).warning(f"[记忆库体检] 任务失败：{exc!r}")
+            self._queue.put(
+                ErrorMsg(
+                    message="记忆库体检未能完成："
+                    + user_facing_reason(exc, fallback="发生意外问题，请重试。")
+                )
+            )
+
+    @staticmethod
+    def _checkup_kpi(summary: dict[str, Any], elapsed: float) -> dict[str, Any]:
+        return {
+            "checkup_groups": as_int(summary.get("groups")),
+            "checkup_entries": as_int(summary.get("entries")),
+            "suggestion_count": as_int(summary.get("rule_findings"))
+            + as_int(summary.get("model_findings")),
+            "checkup_failed_batches": as_int(summary.get("failed_batches")),
+            "elapsed_sec": elapsed,
+        }
+
     def _on_progress(self, payload: dict[str, Any]) -> None:
         self._queue.put(
             ProgressMsg(
                 phase_index=1,
                 phase_total=1,
-                phase_name="记忆库冲突裁决" if self._job == "conflicts" else "记忆库清洗",
+                phase_name={
+                    "conflicts": "记忆库冲突裁决",
+                    "checkup": "记忆库体检",
+                }.get(self._job, "记忆库清洗"),
                 step_done=int(payload.get("done") or 0),
                 step_total=max(1, int(payload.get("total") or 1)),
             )

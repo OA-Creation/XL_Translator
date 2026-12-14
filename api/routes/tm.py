@@ -18,7 +18,7 @@ from core.language_registry import (
     is_custom_target_lang,
     normalize_custom_target_langs,
 )
-from core import tm_conflict_judge
+from core import tm_checkup, tm_conflict_judge
 from core.tm_cleaner import CleanSuggestion, apply_suggestions_detailed
 from settings import (
     load_settings,
@@ -305,9 +305,11 @@ def register(app: FastAPI) -> None:
         tm_manager.init_db()
         conflicts = tm_manager.list_conflict_candidates(lang_pair)
         # 模型裁决过、但落在手动维护 / 固定条目上（或拿不准）的，结论挂在冲突上一起回。
-        suggestions = tm_conflict_judge.verdicts_for_candidates([int(item["id"]) for item in conflicts])
+        suggestions = tm_conflict_judge.verdicts_for_candidates(
+            [tm_conflict_judge.as_int(item["id"]) for item in conflicts]
+        )
         for item in conflicts:
-            verdict = suggestions.get(int(item["id"]))
+            verdict = suggestions.get(tm_conflict_judge.as_int(item["id"]))
             if verdict is not None:
                 item["verdict"] = {
                     key: verdict[key]
@@ -337,6 +339,44 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, "没有指定要撤销的裁决。")
         tm_manager.init_db()
         return tm_conflict_judge.undo_verdicts(batch_id=batch_id, verdict_ids=verdict_ids)
+
+    def _id_list(payload: dict[str, Any], key: str) -> list[int]:
+        raw_ids = payload.get(key) or []
+        if not isinstance(raw_ids, list):
+            raise HTTPException(422, "建议列表格式不对，请刷新页面后重试。")
+        try:
+            return [int(value) for value in raw_ids]
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, "建议列表格式不对，请刷新页面后重试。") from exc
+
+    @app.get("/api/tm/checkup/scope")
+    def tm_checkup_scope(lang_pair: str, include_manual: bool = False) -> dict[str, int]:
+        """体检前的确认框要用的数字：一共多少组、其中新增或改过的多少组。"""
+        return tm_checkup.checkup_scope(lang_pair, include_manual=include_manual)
+
+    @app.get("/api/tm/checkup/findings")
+    def list_tm_checkup_findings(lang_pair: str | None = None) -> dict[str, Any]:
+        return tm_checkup.list_findings(str(lang_pair or ""))
+
+    @app.post("/api/tm/checkup/apply")
+    def apply_tm_checkup_findings(payload: dict[str, Any]) -> dict[str, Any]:
+        finding_ids = _id_list(payload, "finding_ids")
+        if not finding_ids:
+            raise HTTPException(422, "没有勾选要采纳的建议。")
+        return tm_checkup.apply_findings(finding_ids)
+
+    @app.post("/api/tm/checkup/dismiss")
+    def dismiss_tm_checkup_findings(payload: dict[str, Any]) -> dict[str, int]:
+        tm_manager.init_db()
+        return {"dismissed": tm_checkup.dismiss_findings(_id_list(payload, "finding_ids"))}
+
+    @app.post("/api/tm/checkup/undo")
+    def undo_tm_checkup(payload: dict[str, Any]) -> dict[str, int]:
+        apply_id = str(payload.get("apply_id") or "").strip()
+        finding_ids = _id_list(payload, "finding_ids")
+        if not apply_id and not finding_ids:
+            raise HTTPException(422, "没有指定要撤销的修改。")
+        return tm_checkup.undo_apply(apply_id, finding_ids)
 
     @app.post("/api/tm/conflicts/verdicts/{verdict_id}/apply")
     def apply_tm_conflict_verdict(verdict_id: int) -> dict[str, bool]:

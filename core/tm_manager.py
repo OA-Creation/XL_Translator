@@ -167,6 +167,33 @@ CREATE TABLE IF NOT EXISTS tm_conflict_verdicts (
     created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS tm_checkup_findings (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id    TEXT NOT NULL,
+    apply_id    TEXT NOT NULL DEFAULT '',
+    lang_pair   TEXT NOT NULL,
+    entry_id    INTEGER NOT NULL,
+    source_text TEXT NOT NULL,
+    action      TEXT NOT NULL,
+    old_json    TEXT NOT NULL DEFAULT '',
+    new_json    TEXT NOT NULL DEFAULT '',
+    reason      TEXT NOT NULL DEFAULT '',
+    confident   INTEGER NOT NULL DEFAULT 0,
+    origin      TEXT NOT NULL DEFAULT 'model',
+    manual      INTEGER NOT NULL DEFAULT 0,
+    status      TEXT NOT NULL DEFAULT 'pending',
+    undo_json   TEXT NOT NULL DEFAULT '',
+    created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS tm_checkup_marks (
+    entry_id    INTEGER PRIMARY KEY,
+    lang_pair   TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    checked_at  DATETIME DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 TM_SCHEMA_VERSION = 3
@@ -578,6 +605,25 @@ def _backup_db(prefix: str = "tm_unusable") -> str:
         sidecar = DB_PATH.with_name(f"{DB_PATH.name}{suffix}")
         if sidecar.exists():
             shutil.copy2(sidecar, target.with_name(f"{target.name}{suffix}"))
+    return str(target)
+
+
+def backup_database(prefix: str) -> str:
+    """Snapshot the live database before a bulk rewrite; return the path.
+
+    用 SQLite 自带的在线备份：别的任务正在写也能拿到一致的副本，不像直接复制
+    文件那样可能只抄到一半的 WAL。
+    """
+    target_dir = BACKUPS_DIR / "tm"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    target = target_dir / f"{prefix}_{stamp}.db"
+    with _get_conn() as conn:
+        dest = sqlite3.connect(str(target))
+        try:
+            conn.backup(dest)
+        finally:
+            dest.close()
     return str(target)
 
 
@@ -2138,11 +2184,15 @@ def clear_entries(*, lang_pair: str | None = None) -> int:
             conn.execute("DELETE FROM tm_conflict_candidates WHERE lang_pair = ?", [lang_pair])
             conn.execute("DELETE FROM tm_cleaning_suggestions WHERE lang_pair = ?", [lang_pair])
             conn.execute("DELETE FROM tm_conflict_verdicts WHERE lang_pair = ?", [lang_pair])
+            conn.execute("DELETE FROM tm_checkup_findings WHERE lang_pair = ?", [lang_pair])
+            conn.execute("DELETE FROM tm_checkup_marks WHERE lang_pair = ?", [lang_pair])
         else:
             cursor = conn.execute("DELETE FROM tm_entries")
             conn.execute("DELETE FROM tm_conflict_candidates")
             conn.execute("DELETE FROM tm_cleaning_suggestions")
             conn.execute("DELETE FROM tm_conflict_verdicts")
+            conn.execute("DELETE FROM tm_checkup_findings")
+            conn.execute("DELETE FROM tm_checkup_marks")
         return int(cursor.rowcount)
 
 

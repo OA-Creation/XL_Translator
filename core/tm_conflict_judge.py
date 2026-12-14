@@ -27,6 +27,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from loguru import logger
 
@@ -64,10 +65,24 @@ _MAX_NOTE_CHARS = 60
 _MAX_SIBLINGS = 12
 
 
+def as_int(value: object) -> int:
+    """数据库行、模型回答和汇总里的数字一律宽松转成 int；转不了按 0。"""
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, (float, str)):
+        try:
+            return int(value)
+        except ValueError:
+            return 0
+    return 0
+
+
 class ConflictJudgeError(RuntimeError):
     """部分或全部批次没拿到可用结论；已拿到的结论照样落地。"""
 
-    def __init__(self, message: str, summary: dict[str, int]):
+    def __init__(self, message: str, summary: dict[str, Any]):
         super().__init__(message)
         self.summary = summary
 
@@ -163,8 +178,8 @@ def collect_conflict_cases(lang_pair: str) -> tuple[list[ConflictCase], int]:
     closed = 0
     with tm_manager._get_conn() as conn:
         for item in pending:
-            candidate_id = int(item["id"])
-            entry_id = int(item.get("entry_id") or 0)
+            candidate_id = as_int(item["id"])
+            entry_id = as_int(item.get("entry_id"))
             candidate_target = str(item.get("candidate_target") or "")
             row = tm_manager._fetch_entry(conn, entry_id) if entry_id else None
             if row is None:
@@ -234,9 +249,8 @@ def parse_verdicts(raw: str, cases: list[ConflictCase]) -> list[ConflictVerdict]
     for item in items:
         if not isinstance(item, dict):
             continue
-        try:
-            candidate_id = int(item.get("id"))
-        except (TypeError, ValueError):
+        candidate_id = as_int(item.get("id"))
+        if not candidate_id:
             continue
         case = by_id.get(candidate_id)
         if case is None or candidate_id in verdicts:
@@ -655,12 +669,12 @@ def run_conflict_judging(
     cancel_event: threading.Event | None = None,
     api_scheduler=None,
     progress_callback: Callable[[dict[str, int]], None] | None = None,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     """裁决一个语言对下全部待裁决冲突。分批串行：冲突通常只有几条到几十条。"""
     tm_manager.init_db()
     cases, closed = collect_conflict_cases(lang_pair)
     batch_id = uuid.uuid4().hex
-    summary: dict[str, object] = {
+    summary: dict[str, Any] = {
         "batch_id": batch_id,
         "total": len(cases),
         "closed_without_model": closed,
