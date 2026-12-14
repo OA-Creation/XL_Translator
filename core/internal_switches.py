@@ -259,7 +259,8 @@ CAD_LAYOUT_UNITS = "cad_layout_units"
 CAD_TARGET_LANGUAGE_CHECK = "cad_target_language_check"
 #: CAD 排版第 3 步（maple 2026-12-14 确认的排版方案）：双语时标签、表格格、引线标注改由新排版核心排
 #: （core/cad_layout_core.py）：译文默认在原文下方、字高 0.8 倍、太宽按词换行（2 倍原文宽）、只硬性不压字和不出格，
-#: 一格一段的原文和译文格内上下排，引线标注的译文贴肩线下。会改排版：默认关，等批测。
+#: 一格一段的原文和译文格内上下排，引线标注的译文贴肩线下。第 4 步：大段说明整块放原文块右侧并排或下方，
+#: 线画的表旁边有空白就另画一张并排译文表。会改排版：默认关，等批测。
 CAD_LAYOUT_CORE = "cad_layout_core"
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
