@@ -424,7 +424,9 @@ def test_a_missing_folder_is_skipped_at_start_up(tmp_path: Path, isolated: Path)
 # ── a task on an installed type ─────────────────────────────────────────────
 
 
-def test_an_installed_type_translates_a_file(tmp_path: Path) -> None:
+def test_an_installed_type_translates_a_file(tmp_path: Path, monkeypatch) -> None:
+    # 假引擎的「[fr] Hello」经记忆库整段复用时会被 tm_standalone_case 大写成「[Fr]」；这里只看扩展格式能不能翻
+    monkeypatch.setenv("TRANSLATOR_SWITCH_TM_STANDALONE_CASE", "0")
     from tests.test_adapter_runner import FakeEngine
 
     source = tmp_path / "notes"

@@ -201,17 +201,17 @@ CAD_CYRILLIC_FONT = "cad_cyrillic_font"
 # PDF 按页自动选择：扫描页要整页图像翻译、却没有图像翻译模型时，不再整页保留原样，改走原位替换（core/pdf_vector）：
 # 本地文字识别（PP-OCR）找出每行字，有能看图的文本模型时逐框再读一遍，译文走统一核心；每行按底色盖住原文、写上
 # 译文；底色不干净（压在照片、印章、手写上）的行不盖，保留原文列入「需复核」。会改译文（以前这类页没有译文），
-# 先默认关，等批测（docs/VERIFICATION_BATCHES.md）。有图像模型时扫描页照旧整页图像翻译。
+# 批测第 7 批（2026-12-14）不变差后默认开。有图像模型时扫描页照旧整页图像翻译。
 PDF_SCAN_OVERLAY_FALLBACK = "pdf_scan_overlay_fallback"
 # PDF 扫描件叠的看不见的文字层（可搜索 PDF，core/pdf_vector/hidden_text.py）：除了渲染模式 3，字照常画但被后画的
 # 整页扫描图盖住的（ABBYY「文字在页面图像下面」）、透明度为 0 的（没装 PDF 处理组件时也认）也不算看得见的字；扫描
 # 图上另有少量看得见的字（扫描后加的页脚、水印字）的页仍是扫描页。这些页以前按文字页段落重排或转 Word，译文写在
 # 扫描图上面、原图里的字没盖住；现在按扫描页走：有图像模型整页图像翻译，没有时（开关 pdf_scan_overlay_fallback）
-# 识别后盖字。盖字时只拿掉看不见的那层字，看得见的字留着照常翻。会改译文，先默认关，等批测。
+# 识别后盖字。盖字时只拿掉看不见的那层字，看得见的字留着照常翻。会改译文；批测第 7 批（2026-12-14）不变差后默认开。
 PDF_SCAN_HIDDEN_TEXT = "pdf_scan_hidden_text"
 # PDF 段落重排（BabelDOC）静默跳过旋转 90°/270° 的竖排文字行（反馈 #43：发票左侧竖排的阿拉伯文窄条原样留着），
 # 逐页检查以前只看横排成句行、看不见它们，判通过。开着时这类行原样留在译文里就判「有段落没有翻译」，退回别的
-# 方式（原位替换能处理竖排）。会改走法，先默认关，等批测。
+# 方式（原位替换能处理竖排）。会改走法；批测第 7 批（2026-12-14）不变差后默认开。
 PDF_CHECK_ROTATED_UNTRANSLATED = "pdf_check_rotated_untranslated"
 
 # CAD 仅译文：四周没有格线的多行文字（说明、图名、引出注释）译文变长时也防溢出（core.cad_loose_mtext）。
@@ -266,7 +266,7 @@ CAD_TARGET_LANGUAGE_CHECK = "cad_target_language_check"
 CAD_LAYOUT_CORE = "cad_layout_core"
 #: 记忆库整段复用（一格、一个标签单独就是这条词条）时首字母按习惯大写（core.tm_case.fit_standalone_case）：
 #: 记忆库里存的「système aéraulique」单独成行时写成「Système aéraulique」；缩写、单位、带数字的不改，原文本身
-#: 小写开头的拉丁文字照原文。词条提示词「必须采用」那句同时写明可按语法调整大小写。会改译文：默认关，等批测。
+#: 小写开头的拉丁文字照原文。词条提示词「必须采用」那句同时写明可按语法调整大小写。会改译文；批测第 7 批（2026-12-14）不变差后默认开。
 TM_STANDALONE_CASE = "tm_standalone_case"
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
@@ -317,9 +317,9 @@ _DEFAULTS: dict[str, bool] = {
     PDF_REFLOW_URL_GAPS: True,
     PDF_INPLACE_SPREAD_JOIN: True,
     PDF_INPLACE_COLUMN_EDGE: True,
-    PDF_SCAN_OVERLAY_FALLBACK: False,
-    PDF_SCAN_HIDDEN_TEXT: False,
-    PDF_CHECK_ROTATED_UNTRANSLATED: False,
+    PDF_SCAN_OVERLAY_FALLBACK: True,
+    PDF_SCAN_HIDDEN_TEXT: True,
+    PDF_CHECK_ROTATED_UNTRANSLATED: True,
     CAD_OTHER_LAYOUTS: True,
     CAD_DIMENSION_TEXT: True,
     CAD_MLEADER_TEXT: True,
@@ -330,7 +330,7 @@ _DEFAULTS: dict[str, bool] = {
     CAD_LAYOUT_UNITS: False,
     CAD_TARGET_LANGUAGE_CHECK: False,
     CAD_LAYOUT_CORE: False,
-    TM_STANDALONE_CASE: False,
+    TM_STANDALONE_CASE: True,
 }
 
 _TRUE = {"1", "true", "on", "yes"}

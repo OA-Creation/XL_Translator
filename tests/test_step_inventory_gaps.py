@@ -42,6 +42,7 @@ class CadSkipRulesTest(unittest.TestCase):
     def _unit(self, unit_id: str, text: str, entity_type: str = "TEXT") -> CadTextUnit:
         return CadTextUnit(unit_id, entity_type, (0,), text, text)
 
+    @patch.dict("os.environ", {"TRANSLATOR_SWITCH_CAD_DIMENSION_TEXT": "0"})  # 开着时「<> 钢梁间距」冻结 <> 后翻
     def test_dimension_measurement_and_overlong_text_are_not_sent(self):
         options = CadPipelineOptions(source_lang="zh", target_lang="en", max_text_length=20)
         stats = CadTranslationStats()

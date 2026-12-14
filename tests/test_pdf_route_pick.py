@@ -62,6 +62,9 @@ class _Runner(PdfRoutePickMixin):
     def _log(self, level: str, text: str) -> None:
         self.logs.append((level, text))
 
+    def _page_kind_info(self, _source_path: str, _page_index: int) -> None:
+        return None  # 这些页都不是扫描页（开关 pdf_scan_overlay_fallback 查它）
+
 
 def _file(path: Path) -> str:
     path.write_bytes(b"%PDF-1.4")
