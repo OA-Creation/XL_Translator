@@ -217,14 +217,12 @@ class ReviewEditEndToEndTests(IsolatedAppDataTestCase):
         self.assertEqual(sum("Railing" in value for value in values), 2)
 
     def test_excel_chart_text_is_translated_and_replayed(self) -> None:
-        """图表开关开着（office_charts）：图表标题走同一条翻译流程，改了以后写回图表也跟着改。"""
-        from core.internal_switches import OFFICE_CHARTS, env_name
+        """图表标题走同一条翻译流程，改了以后写回图表也跟着改。"""
         from tests.office_chart_samples import chart_part, excel_with_chart
 
-        with patch.dict("os.environ", {env_name(OFFICE_CHARTS): "1"}):
-            task_id = self._check_format(
-                "excel", "c.xlsx", lambda path: excel_with_chart(path), "各产品销售额", "Sales by product"
-            )
+        task_id = self._check_format(
+            "excel", "c.xlsx", lambda path: excel_with_chart(path), "各产品销售额", "Sales by product"
+        )
         ledger = store.load_ledger(task_id)
         assert ledger is not None
         chart = chart_part(Path(ledger["files"][0]["output_path"]), "xl/charts/chart1.xml").decode()
@@ -234,14 +232,12 @@ class ReviewEditEndToEndTests(IsolatedAppDataTestCase):
         self.assertIn(f"<c:v>{workbook.worksheets[0]['A2'].value}</c:v>", chart)
 
     def test_word_chart_and_smartart_are_translated_and_replayed(self) -> None:
-        """图表开关开着：Word 里图表标题、SmartArt 走同一条翻译流程，改了以后写回也跟着改。"""
-        from core.internal_switches import OFFICE_CHARTS, env_name
+        """Word 里图表标题、SmartArt 走同一条翻译流程，改了以后写回也跟着改。"""
         from tests.office_chart_samples import chart_part, word_with_chart
 
-        with patch.dict("os.environ", {env_name(OFFICE_CHARTS): "1"}):
-            task_id = self._check_format(
-                "word", "c.docx", lambda path: word_with_chart(path), "需求调研", "Requirements"
-            )
+        task_id = self._check_format(
+            "word", "c.docx", lambda path: word_with_chart(path), "需求调研", "Requirements"
+        )
         ledger = store.load_ledger(task_id)
         assert ledger is not None
         output = Path(ledger["files"][0]["output_path"])
@@ -251,23 +247,21 @@ class ReviewEditEndToEndTests(IsolatedAppDataTestCase):
 
     def test_chart_text_left_untranslated_is_listed_for_review(self) -> None:
         """模型没翻成（交回原文）的图表文字：Excel、Word 都要进需复核，位置写到图表那一处。"""
-        from core.internal_switches import OFFICE_CHARTS, env_name
         from tests.office_chart_samples import excel_with_chart, word_with_chart
 
         OVERRIDE["金额（万元）"] = "金额（万元）"
-        with patch.dict("os.environ", {env_name(OFFICE_CHARTS): "1"}):
-            for surface, path in (
-                ("excel", excel_with_chart(self.root / "r.xlsx")),
-                ("word", word_with_chart(self.root / "r.docx")),
-            ):
-                with self.subTest(surface=surface):
-                    status = self._run(surface, path)
-                    _key, row = self._row(self._page(status["task_id"]), "金额（万元）")
-                    self.assertTrue(row["review"])
-                    # 复核表（Excel 按工作表 + 位置列，Word 按段落问题）里能看到是图表哪一处。
-                    places = [item.get("cell") for item in status["result"]["review"]["items"]]
-                    places.append(row["location"])
-                    self.assertIn("图表「各产品销售额」 · 坐标轴标题", places)
+        for surface, path in (
+            ("excel", excel_with_chart(self.root / "r.xlsx")),
+            ("word", word_with_chart(self.root / "r.docx")),
+        ):
+            with self.subTest(surface=surface):
+                status = self._run(surface, path)
+                _key, row = self._row(self._page(status["task_id"]), "金额（万元）")
+                self.assertTrue(row["review"])
+                # 复核表（Excel 按工作表 + 位置列，Word 按段落问题）里能看到是图表哪一处。
+                places = [item.get("cell") for item in status["result"]["review"]["items"]]
+                places.append(row["location"])
+                self.assertIn("图表「各产品销售额」 · 坐标轴标题", places)
 
     def test_subtitle_rewrite_writes_the_edit_without_the_model(self) -> None:
         path = self.root / "c.srt"

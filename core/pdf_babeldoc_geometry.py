@@ -189,10 +189,8 @@ def misplaced_rules(source_page, output_page) -> list[str]:
 
 def _moved_rules(output_page) -> list[tuple[float, float, float, float]]:
     """原位替换把句中公式（连同「∆T」上的横线）整块贴到译文里的新位置（core.pdf_vector.inline_math）：
-    这些横线也要看。开关关着就不看，和以前一样。"""
-    from core.internal_switches import PDF_INLINE_MATH, is_enabled
-
-    return _short_rules(output_page) if is_enabled(PDF_INLINE_MATH) else []
+    这些横线也要看。"""
+    return _short_rules(output_page)
 
 
 def _same_place(rule, other) -> bool:

@@ -7,8 +7,7 @@
 查法：译文页上同一行（中心高度差不到半个字高）既有中日韩文字、又有拉丁字母的词时，把挨着的拉丁词连成一串；
 一串里全是法文、英文虚词（冠词、介词、系词，原文里也有）的，这几个词就是夹在译文里没翻的。机构名、术语里也会带
 虚词（「Régie des eaux」「Banque de France」），但那一串里有别的词，不算。一页有 3 个以上才算有毛病。
-
-开关 ``untranslated_source_words`` 开着时才查（和逐条检查里「译文照抄原文的词」同一件事，一起批测）。
+和逐条检查里「译文照抄原文的词」（core.translation_filter._untranslated_source_words）是同一件事。
 """
 from __future__ import annotations
 

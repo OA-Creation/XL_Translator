@@ -117,7 +117,7 @@ from core.residual_repair import (
 from core.tm_hygiene import sanitize_tm_pairs, tm_hygiene_log_lines
 from engines.base_engine import engine_supports_chat
 from core.translation_protocol import should_store_translation_in_tm
-from core.internal_switches import ALIGN_POST_WRITE_CHECK, OFFICE_CHARTS, RESUME_LEDGER, is_enabled
+from core.internal_switches import ALIGN_POST_WRITE_CHECK, RESUME_LEDGER, is_enabled
 from core.translation_core.rules_memory import final_text, store_pairs, write_memory_safely
 from core.translation_core.rules_task import ResidualRepairOutcome
 from core.translation_core import resume_ledger
@@ -4297,9 +4297,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         source_lang: str,
         coverage: tuple[str, str] | None,
     ) -> set[str]:
-        """图表和 SmartArt 里的字（内部开关 office_charts，core/xlsx_charts.py），同样过「值不值得翻」。"""
-        if not is_enabled(OFFICE_CHARTS):
-            return set()
+        """图表和 SmartArt 里的字（core/xlsx_charts.py），同样过「值不值得翻」。"""
         from core.xlsx_charts import collect_chart_units
 
         try:
@@ -4352,7 +4350,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             comments=comments,
             translations=translations,
             allowed_keys=allowed,
-            charts=is_enabled(OFFICE_CHARTS),
+            charts=True,
             target_lang=target_lang,
             chart_coverage=(resolve_coverage_source_lang(source_lang), target_lang) if coverage else None,
         )

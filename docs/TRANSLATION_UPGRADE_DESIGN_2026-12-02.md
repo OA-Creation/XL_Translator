@@ -1545,14 +1545,9 @@ E1 是 maple 说的「用最新的模型再测一下」。
 | 已删（#487、#489） | `unified_core_pptx/text/subtitle/extensions/excel/word/pdf_inplace/cad`：每种格式只剩统一核心一条流程 |
 | 已删（#490） | `concurrency_recovery`、`persistent_transport`、`streaming_receive`、`docx_fast_text`、`document_terms_fast`：只管快慢和连接，不改译文 |
 | 下一个正式版发出去、没有译文退步的反馈后一起删 | 会改译文的：`ordered_batching`、`ordered_columns`、`numbered_return`、`context_pack`、`context_neighbours`、`adaptive_batch`、`full_review`、`align_*`（7 个）、`typography_rules`、`strong_last_retry`、`document_terms_rounds`。11.0.0 才第一次带着它们发出去，先留一个版本当回退 |
-| 再晚一个版本 | 12-03、12-04 批测才默认开的：`full_review_retry`、`pdf_reflow_glued_words`、`grid_context`、`context_column_strict` |
-| 再晚一个版本 | `pdf_inline_math`（#488，12-04 在 11.0.0 之后合并，默认开）：只改 PDF 原位替换里句中公式怎么画，不改送去翻译的文字和译文。跟着下一个正式版第一次发出去，再下一个正式版没有排版退步的反馈后删 |
-| 再晚一个版本 | `pdf_inplace_column_uniform`（12-05，默认开）：PDF 原位替换放不下时同一列统一字号，只改字号、不改译文。随下一批批测看表格页，跟着下一个正式版发出去，再下一个正式版没有排版退步的反馈后删 |
-| 再晚一个版本 | 批测第 3 批（12-06）才默认开的：`word_heading_sentence_rule`（Word 只靠文字形状认标题时，以句末标点结尾的不算标题）、`user_rules_skip_memory`（我的规则命中的句子不直接复用记忆库自动存的旧整句）。跟着下一个正式版发出去，再下一个正式版没有译文退步的反馈后删 |
-| 再晚一个版本 | 批测第 4 批（12-07）才默认开的：`pdf_inplace_cell_stack`（PDF 原位替换表格一格里摞着的短行并成一条翻）。跟着下一个正式版发出去，再下一个正式版没有译文退步的反馈后删 |
-| 再晚一个版本 | 批测第 5 批（12-08）才默认开的：`untranslated_source_words`、`pdf_inplace_underline_clear`、`pdf_inplace_range_words`、`pdf_inplace_question_heading`、`pdf_reflow_url_gaps`、`pdf_layout_inplace_first`、`pdf_inplace_spread_join`、`pdf_inplace_column_edge`。跟着下一个正式版发出去，再下一个正式版没有译文或排版退步的反馈后删 |
-| 再晚一个版本 | 批测第 6 批（12-08）才默认开的：`cad_cyrillic_font`（CAD 译成俄文等西里尔、希腊字母时译文改用 Arial）。跟着下一个正式版发出去，再下一个正式版没有 CAD 排版退步的反馈后删 |
-| 默认开（第 4 批通过，2026-12-07） | `pdf_reflow_core`（#523）：PDF 段落重排的页接进统一核心；设置「翻译流程」表 PDF 文字页那一列随它按登记表生成 |
+| 已删（2026-12-14，issue #666，11.2.0、11.3.0 都默认开着发出去） | 格式、过滤层 17 个：`pdf_reflow_core`、`pdf_reflow_glued_words`、`pdf_reflow_url_gaps`、`pdf_inline_math`、`pdf_inplace_column_uniform`、`pdf_inplace_cell_stack`、`pdf_inplace_underline_clear`、`pdf_layout_inplace_first`、`pdf_inplace_range_words`、`pdf_inplace_question_heading`、`pdf_inplace_spread_join`、`pdf_inplace_column_edge`、`grid_context`、`cad_cyrillic_font`、`office_charts`、`word_heading_sentence_rule`、`untranslated_source_words`。复核改稿重排旧台账里 `url_gaps_enabled=False` 的批次照旧不换网址旁的空格 |
+| 再晚一个版本 | 12-03、12-04 批测才默认开的：`full_review_retry`、`context_column_strict` |
+| 再晚一个版本 | 批测第 3 批（12-06）才默认开的：`user_rules_skip_memory`（我的规则命中的句子不直接复用记忆库自动存的旧整句）。跟着下一个正式版发出去，再下一个正式版没有译文退步的反馈后删 |
 | 留着（实验，默认关） | `skeleton_first`（E6）、`json_output`（E1）、`sampling_temperature`（E5）：量过没用，留着给尺子以后再量 |
 | 不删 | 环境变量 `TRANSLATOR_WORD_STYLE_CACHE`、`TRANSLATOR_TM_ON_DEMAND`、`TRANSLATOR_TASK_HISTORY_CACHE`、`TRANSLATOR_STARTUP_LAZY_IMPORTS`、`TRANSLATOR_XLSX_SHARED_FORMULA_FAST`：关掉时走的原写法就是测试拿来逐字节比对的标准答案，删了测试就没得比 |
 

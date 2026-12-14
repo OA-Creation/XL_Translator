@@ -14,6 +14,13 @@ after 11.0.0 shipped with them on:
 - ``concurrency_recovery``, ``persistent_transport``, ``streaming_receive``, ``docx_fast_text``,
   ``document_terms_fast``: speed and transport only, translations unchanged.
 
+Removed on 2026-12-14, after 11.2.0 and 11.3.0 shipped with them on (issue #666), format and filter switches:
+``pdf_reflow_core``, ``pdf_reflow_glued_words``, ``pdf_reflow_url_gaps``, ``pdf_inline_math``,
+``pdf_inplace_column_uniform``, ``pdf_inplace_cell_stack``, ``pdf_inplace_underline_clear``,
+``pdf_layout_inplace_first``, ``pdf_inplace_range_words``, ``pdf_inplace_question_heading``,
+``pdf_inplace_spread_join``, ``pdf_inplace_column_edge``, ``grid_context``, ``cad_cyrillic_font``, ``office_charts``,
+``word_heading_sentence_rule``, ``untranslated_source_words``.
+
 What is left: switches that change translations, kept one more release as a rollback and then removed together
 (§13.1 has the list and the rule), and three experiment knobs that stay off (``skeleton_first``, ``json_output``,
 ``sampling_temperature``) so the ruler can measure them again.
@@ -112,15 +119,6 @@ TYPOGRAPHY_RULES = "typography_rules"
 # 尺子上一次都没走到最后一轮、译文和没这个功能时一样，定向实验 luna 第一轮就全改对；不变差，默认开（细则 Q4 执行记录）。
 STRONG_LAST_RETRY = "strong_last_retry"
 
-# 段落重排（BabelDOC）的提示词多一句（core.babeldoc_component.reflow_rules）：PDF 里读出来的字有时词间少了空格
-# （「modelpredicted」「3.2days」「at3.0」），照「数字、单位、编号原样抄」的规则，模型把它们当成编号原样留下，
-# 译文里出现「出现在at3.0 days」；「Fig. 1」也被当成引用标记没翻。告诉模型这是读 PDF 丢了空格、按分开的词翻，
-# days 这类单位词和 Fig. 1、Table 2 这类图表号照常翻，只有 mm、°C 这类单位符号原样。README 样本论文第 2 页，
-# 2026-12-03。会改译文：默认关，等批测（docs/VERIFICATION_BATCHES.md）。
-PDF_REFLOW_GLUED_WORDS = "pdf_reflow_glued_words"
-# 图纸短格子认行和列（core.grid_context）：PDF 原位替换、CAD 给「合」「分」这类短文字附上同一行左右、
-# 同一列往上（表头）的文字。以前只看紧挨着的文字，表格一格宽、一行高，常常什么都找不到。
-GRID_CONTEXT = "grid_context"
 # 上下文包：整批都在同一列才说「本批所在的列」，否则逐条说（core.context_pack）。会改 Excel/Word 的
 # 提示词，按攒批验证规则先默认关，跟下一批全样本尺子一起量。
 CONTEXT_COLUMN_STRICT = "context_column_strict"
@@ -128,28 +126,6 @@ CONTEXT_COLUMN_STRICT = "context_column_strict"
 # 免于复核。没有用户规则时译文逐字节不变；有规则时按用户的意思改译文。maple 2026-12-04 定合并后直接
 # 默认开（没有规则时开关开、关输出相同，五种格式已对过）。关着时界面上不显示「我的规则」。
 USER_RULES = "user_rules"
-# PDF 原位替换：句中公式（λ_n、h_eq、Q̇ 这类小公式）在译文里照抄的，把原文那一小块原样贴过去，下标、斜体、
-# 字母上的点都留着；以前用译文字体重写成「heqH/k」「λn」（core.pdf_vector.inline_math，README 样本论文，
-# 2026-12-04）。只改怎么画，送去翻译的文字和译文都不变。
-PDF_INLINE_MATH = "pdf_inline_math"
-# PDF 原位替换：放不下时同一表格列的各行统一用这一列最小的缩放比例（表头不并组，写不下的行不拉低整列），
-# 以前每格各缩各的，同一列 100%、70%、60% 混在一起（core.pdf_vector.column_uniform）。只改字号，不改译文。
-# maple 2026-12-05 定默认开，仍随下一批批测看效果（docs/VERIFICATION_BATCHES.md）。
-PDF_INPLACE_COLUMN_UNIFORM = "pdf_inplace_column_uniform"
-# Word 只靠文字形状认标题（不是标题样式）时，以句末标点结尾的不算标题（core.word_document._detect_heading_level）。
-# 以前「7 pattes à scellement.」被当成第 7 章，后面整段挂错章。这个判断也决定有序组批怎么分章节、上下文包写的
-# 标题路径、封面保护到哪，会改译文；批测第 3 批（2026-12-06）不变差后默认开（docs/VERIFICATION_BATCHES.md）。复核表的位置显示不跟开关，
-# 一直用新判定（core/word_positions.py）。
-WORD_HEADING_SENTENCE_RULE = "word_heading_sentence_rule"
-# PDF 段落重排（BabelDOC）的页接进统一翻译核心（core/pdf_reflow_core.py，整体审查 12-05 第 1 条）：BabelDOC 只取段和
-# 排版，段落走和 PPT、文本同一条「按文件」的核心，我的规则、记忆库整句复用、统一用词、前后文复查、残留修复、
-# 排印规则、关键信息核对、存记忆库都生效。会改译文：批测第 4 批（2026-12-07）通过后默认开（docs/VERIFICATION_BATCHES.md）；
-# 设置「翻译流程」表的 PDF 文字页那一列随它（core/translation_core/user_flow.py）。
-PDF_REFLOW_CORE = "pdf_reflow_core"
-# Excel、Word 里图表和 SmartArt 的文字（core/office_graphics.py，取字和写回和 PPT 共用 core/pptx_charts.py、
-# core/pptx_smartart.py）：以前不翻也不提示，翻完图表标题、坐标轴还是原文。Excel 图表里链接到格子的系列名、
-# 类别名照格子写完的译文写。会改译文（多翻了这些字），先默认关等批测（docs/VERIFICATION_BATCHES.md）。
-OFFICE_CHARTS = "office_charts"
 
 # 记忆库里相似的句子当参考例子（细则第十一节 Q8，core.tm_fuzzy）：翻每批之前给批里每句找记忆库里最相似的
 # 一两条旧译文（整句不同），随批附上当参考，用户改过的优先，不直接套用。2026-12-05 尺子量过没变好（附了参考的段落
@@ -160,44 +136,6 @@ TM_FUZZY_EXAMPLES = "tm_fuzzy_examples"
 # 记忆库直接复用的整句不过规则，用户加了新规则再重新翻译时，这些句子可能不按新规则。开着时这种句子交给模型带着规则重新翻；
 # 用户手动维护的整句照用。会改译文；批测第 3 批（2026-12-06）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
 USER_RULES_SKIP_MEMORY = "user_rules_skip_memory"
-# PDF 原位替换：表格里一格之内上下摞着的几行短字（表头「Prix / Unitaire / H.T en / Dhs」）并成一条送去翻译
-# （core.pdf_vector.extract._join_cell_stacks）。以前一行一条：「H.T en」没有三个字母以上的词，当成代号原样留着，
-# 「Prix」「Dhs」各翻各的（报价单 12-07）。会改译文；批测第 4 批（2026-12-07）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
-PDF_INPLACE_CELL_STACK = "pdf_inplace_cell_stack"
-# 译成中文时，译文里还照抄着原文的小写词典词（「06 décembre」「Deux cent quatre mille dirham」）算没过自动检查，
-# 交模型复查（core.translation_filter._untranslated_source_words，报价单 12-07）。会改译文；批测第 5 批（2026-12-08）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
-UNTRANSLATED_SOURCE_WORDS = "untranslated_source_words"
-# PDF 原位替换：原文带下划线的行（日期、签名栏），译文往上挪到不压线（core.pdf_vector.underline，报价单 12-07，
-# maple 12-07 选「修」）。只改摆放，不改译文和字号；批测第 5 批（2026-12-08）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
-PDF_INPLACE_UNDERLINE_CLEAR = "pdf_inplace_underline_clear"
-# 版式页先原位替换（maple 2026-12-07「都按推荐做」）：按页自动选择、译成中日韩时，正文行占页面不到 12% 的文字页
-# （幻灯片、宣传页、封面）先原位替换，没过检查再段落重排；都没过打平时先用原位替换。论文、报告这类成段正文的页
-# 和译成拉丁文字时照旧先段落重排。会换掉这类页的译文和排版，批测第 5 批（2026-12-08）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
-PDF_LAYOUT_INPLACE_FIRST = "pdf_layout_inplace_first"
-# PDF 原位替换：数字或编号中间夹着要译的连接短词（「20 à 25%」「CL08. à CL11.」）的行送去翻译
-# （core.pdf_vector.classify._range_word，RTCM 翻译示例 12-07）。以前没有三个字母以上的词就当代号原样留下，
-# 译文里留着法文「à」。会改译文；批测第 5 批（2026-12-08）不变差后默认开（docs/VERIFICATION_BATCHES.md）。
-PDF_INPLACE_RANGE_WORDS = "pdf_inplace_range_words"
-# PDF 原位替换：上下两行大写标题、下一行以问号结尾（「QUI FAIT / QUOI ?」「COMMENT S'APPLIQUE / LE RTCM ?」）
-# 并成一条送去翻译（core.pdf_vector.extract.continues）。以前各翻各的，「由谁负责 / 什么？」断得别扭，
-# 「如何实施 / RTCM是什么？」意思也错了（RTCM 翻译示例 12-07）。会改译文；批测第 5 批（2026-12-08）不变差后默认开。
-PDF_INPLACE_QUESTION_HEADING = "pdf_inplace_question_heading"
-# PDF 段落重排（BabelDOC）译成中日韩文时，交给它的段落里挨着网址、邮箱的空格换成它照样排出空白的字
-# （core.babeldoc_component.keep_url_gaps）。以前分几行的网址并成一段后，排版时空格被丢掉，三个网址连成一串
-# （RTCM 翻译示例封面 12-07）。不改译文文字，只改排版；批测第 5 批（2026-12-08）不变差后默认开。
-PDF_REFLOW_URL_GAPS = "pdf_reflow_url_gaps"
-# PDF 原位替换：两端对齐、PDF 里一个词一截存的行接回整行时，比这一行两头和别的整行对不对齐用实际位置（差 1 磅、
-# 大字差一成字号以内算齐），不先取整（core.pdf_vector.extract._join_spread_lines）。以前取整后差了一点，rtcm-bee
-# 第 2 页大写段落第一行被拆成一个词一截分开翻（「UNE 大 部分 DE SE 课程 EST 插座」，12-07）。会改译文；批测第 5 批（2026-12-08）不变差后默认开。
-PDF_INPLACE_SPREAD_JOIN = "pdf_inplace_spread_join"
-# PDF 原位替换：排满一栏（至少两行右边对齐）的段落，单栏页上译文也最多排到原文右边，多出来的往下换行
-# （core.pdf_vector.writeback._column_end_along）。以前单栏页只受整页墨迹框限制，幻灯片右上角的日期把框撑宽，
-# 一段译文写到页边（rtcm-bee 第 2 页，12-07）。只改摆放，不改译文；批测第 5 批（2026-12-08）不变差后默认开。
-PDF_INPLACE_COLUMN_EDGE = "pdf_inplace_column_edge"
-# CAD 译成俄文等西里尔、希腊字母时，译文改用 Arial（core.cad_writeback.compatible_font / inline_font）。以前
-# 「推荐字体」没有这类语言的字体，退回原样式；中文图纸原样式带中文大字体，AutoCAD 把这些字母按全角汉字宽度画，
-# 字距大、排版估宽又按半角算，叠在一起（反馈 #42）。「原字体」也一样换。只改字体，不改译文；批测第 6 批（2026-12-08）不变差后默认开。
-CAD_CYRILLIC_FONT = "cad_cyrillic_font"
 # PDF 按页自动选择：扫描页要整页图像翻译、却没有图像翻译模型时，不再整页保留原样，改走原位替换（core/pdf_vector）：
 # 本地文字识别（PP-OCR）找出每行字，有能看图的文本模型时逐框再读一遍，译文走统一核心；每行按底色盖住原文、写上
 # 译文；底色不干净（压在照片、印章、手写上）的行不盖，保留原文列入「需复核」。会改译文（以前这类页没有译文），
@@ -301,29 +239,12 @@ _DEFAULTS: dict[str, bool] = {
     RESUME_LEDGER: True,
     STRONG_LAST_RETRY: True,
     DOCUMENT_TERMS_ROUNDS: True,
-    PDF_REFLOW_GLUED_WORDS: True,
-    GRID_CONTEXT: True,
     CONTEXT_COLUMN_STRICT: True,
     USER_RULES: True,
-    PDF_INLINE_MATH: True,
-    PDF_INPLACE_COLUMN_UNIFORM: True,
-    WORD_HEADING_SENTENCE_RULE: True,
-    PDF_REFLOW_CORE: True,
-    OFFICE_CHARTS: True,
     TM_FUZZY_EXAMPLES: False,
     USER_RULES_SKIP_MEMORY: True,
-    PDF_INPLACE_CELL_STACK: True,
-    UNTRANSLATED_SOURCE_WORDS: True,
-    PDF_INPLACE_UNDERLINE_CLEAR: True,
-    PDF_LAYOUT_INPLACE_FIRST: True,
-    PDF_INPLACE_RANGE_WORDS: True,
-    PDF_INPLACE_QUESTION_HEADING: True,
-    CAD_CYRILLIC_FONT: True,
     CAD_LOOSE_MTEXT_FIT: False,
     CAD_ALIGNED_TEXT_FIT: False,
-    PDF_REFLOW_URL_GAPS: True,
-    PDF_INPLACE_SPREAD_JOIN: True,
-    PDF_INPLACE_COLUMN_EDGE: True,
     PDF_SCAN_OVERLAY_FALLBACK: False,
     PDF_INPLACE_TOC_ENTRIES: False,
     PDF_SCAN_HIDDEN_TEXT: False,

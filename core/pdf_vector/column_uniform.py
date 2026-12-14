@@ -8,8 +8,6 @@
 - 每组最上面那一行（表头）不并组，保持自己的大小；比正文大的行字号不同，本来就不进组。
 - 写到最小档还放不下（``overflow``）的行不拉低整组，照旧列入复核。
 - 第二遍每一行的档位上限 = 第一遍自己的比例，组里的行再压到组里最小的比例：只缩小不放大，不会多出碰撞。
-
-开关 ``pdf_inplace_column_uniform``（core.internal_switches），默认开；关掉时输出和以前逐字节相同。
 """
 from __future__ import annotations
 
@@ -23,12 +21,6 @@ NEIGHBOUR_THICK = 4.0
 # 原文字号算相同
 EM_TOLERANCE = 0.08
 EPS = 1e-9
-
-
-def enabled() -> bool:
-    from core.internal_switches import PDF_INPLACE_COLUMN_UNIFORM, is_enabled
-
-    return is_enabled(PDF_INPLACE_COLUMN_UNIFORM)
 
 
 def _geometry(row):

@@ -25,7 +25,8 @@ pdfium = pytest.importorskip("pypdfium2")
 
 @pytest.fixture(autouse=True)
 def _layout_pages_follow_the_old_route(monkeypatch):
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_LAYOUT_INPLACE_FIRST", "0")
+    # 合成的单行页算版式页；这里量文字页的段落重排 / Word 路线，不让它们先走原位替换
+    monkeypatch.setattr("core.pdf_routes.layout_inplace_first", lambda _settings: False)
 
 
 def _page(number: int, *, segment: int | None = None) -> SimpleNamespace:

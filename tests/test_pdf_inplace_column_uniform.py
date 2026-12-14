@@ -1,12 +1,11 @@
 """PDF 原位替换：同一列统一字号（maple 2026-12-05，core.pdf_vector.column_uniform）。
 
 放不下时每格各缩各的，同一列里 100%、70%、60% 混在一起；改成同一列统一用这一列最小的比例。
-表头（每列最上面那行）不并组，写到最小档还放不下的行（overflow）不拉低整列。开关关着时输出和以前一样。
+表头（每列最上面那行）不并组，写到最小档还放不下的行（overflow）不拉低整列。没有可统一的列时输出和以前一样。
 """
 from __future__ import annotations
 
 import json
-import os
 import re
 import tempfile
 import unittest
@@ -15,7 +14,6 @@ from unittest import mock
 
 import pytest
 
-from core.internal_switches import PDF_INPLACE_COLUMN_UNIFORM, env_name, is_enabled
 from core.pdf_vector import column_uniform
 
 fitz = pytest.importorskip("fitz")
@@ -30,12 +28,6 @@ def _plan(scale, how="shrunk"):
 
 
 class GroupingTests(unittest.TestCase):
-    def test_switch_is_on_by_default(self):
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop(env_name(PDF_INPLACE_COLUMN_UNIFORM), None)
-            self.assertTrue(is_enabled(PDF_INPLACE_COLUMN_UNIFORM))
-            self.assertTrue(column_uniform.enabled())
-
     def test_one_column_with_three_scales_takes_the_smallest_and_the_header_keeps_its_own(self):
         rows = [_row("head", 100, 50)] + [_row(f"r{i}", 100, 72 + 22 * i) for i in range(4)]
         plans = {"head": _plan(0.8), "r0": _plan(1.0), "r1": _plan(0.7), "r2": _plan(0.6), "r3": _plan(1.0)}
@@ -111,22 +103,24 @@ def _no_id(data: bytes) -> bytes:
 
 
 class EndToEndTests(unittest.TestCase):
-    def _run(self, root: Path, switch: str):
+    def _run(self, root: Path, uniform: bool):
+        """``uniform=False``：对照，不找可统一的列（``groups`` 返回空），每格各缩各的。"""
         from core.pdf_vector import translate_page_inplace
 
         src = root / "source.pdf"
         if not src.exists():
             _make(src)
-        work = root / f"work{switch}"
-        with mock.patch.dict(os.environ, {env_name(PDF_INPLACE_COLUMN_UNIFORM): switch}):
+        work = root / f"work{int(uniform)}"
+        groups = column_uniform.groups if uniform else (lambda _rows: [])
+        with mock.patch.object(column_uniform, "groups", groups):
             translate_page_inplace(src, 0, work, translate=_translate, source_lang="en", target_lang="fr")
         report = json.loads((work / "writeback.json").read_text(encoding="utf-8"))
         return report, (work / "page_inplace.pdf").read_bytes()
 
     def test_each_column_is_written_at_one_scale_and_headers_keep_theirs(self):
         with tempfile.TemporaryDirectory() as tmp:
-            off, _ = self._run(Path(tmp), "0")
-            on, _ = self._run(Path(tmp), "1")
+            off, _ = self._run(Path(tmp), False)
+            on, _ = self._run(Path(tmp), True)
         names = [r[1] for r in ROWS[1:]]
         places = [r[2] for r in ROWS[1:]]
 
@@ -141,7 +135,7 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual(len(set(got)), 1, got)
             self.assertEqual(got[0], min(scales(off, keys)))
         self.assertEqual(scales(on, ["Name", "Location"]), scales(off, ["Name", "Location"]))
-        self.assertNotIn("column_uniform", off["metrics"])
+        self.assertEqual(off["metrics"]["column_uniform"]["columns"], 0)
         self.assertGreaterEqual(on["metrics"]["column_uniform"]["columns"], 1)
 
     def test_a_page_with_nothing_to_unify_is_written_byte_for_byte_the_same(self):
@@ -152,8 +146,8 @@ class EndToEndTests(unittest.TestCase):
             page.insert_text((40, 60), "Pump", fontsize=10, fontname="helv")
             page.insert_text((40, 120), "Outlet", fontsize=10, fontname="helv")
             doc.save(root / "source.pdf")
-            _rep_off, pdf_off = self._run(root, "0")
-            rep_on, pdf_on = self._run(root, "1")
+            _rep_off, pdf_off = self._run(root, False)
+            rep_on, pdf_on = self._run(root, True)
         self.assertEqual(_no_id(pdf_off), _no_id(pdf_on))
         self.assertEqual(rep_on["metrics"]["column_uniform"]["columns"], 0)
 

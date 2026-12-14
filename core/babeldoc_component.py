@@ -57,7 +57,7 @@ LITERAL_RULES = (
     "translation added beside it. Keep product and brand names as written."
 )
 
-#: 段落重排另加的一句（开关 pdf_reflow_glued_words）：BabelDOC 从 PDF 读出的字有时词间少了空格，模型照上面
+#: 段落重排另加的一句：BabelDOC 从 PDF 读出的字有时词间少了空格，模型照上面
 #: 「原样抄」的规则把「3.2days」「at3.0」当成编号留下；「Fig. 1」当成引用标记不翻。
 GLUED_WORDS_RULES = (
     "The source text was read out of a PDF, so the space between two words is sometimes missing "
@@ -69,10 +69,8 @@ GLUED_WORDS_RULES = (
 
 
 def reflow_rules() -> str:
-    """段落重排每次请求带的规则：LITERAL_RULES，开关开着时再加 GLUED_WORDS_RULES。"""
-    from core.internal_switches import PDF_REFLOW_GLUED_WORDS, is_enabled
-
-    return f"{LITERAL_RULES} {GLUED_WORDS_RULES}" if is_enabled(PDF_REFLOW_GLUED_WORDS) else LITERAL_RULES
+    """段落重排每次请求带的规则：LITERAL_RULES 加 GLUED_WORDS_RULES。"""
+    return f"{LITERAL_RULES} {GLUED_WORDS_RULES}"
 
 
 class BabelDocError(RuntimeError):
@@ -260,17 +258,16 @@ _CJK_RE = re.compile(r"[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff
 URL_GAP = "\u2002"
 
 
-def keep_url_gaps(text: str, lang_out: str, *, enabled: bool | None = None) -> str:
+def keep_url_gaps(text: str, lang_out: str, *, enabled: bool = True) -> str:
     """译成中文、日文、韩文时，交给 BabelDOC 的一段里挨着网址、邮箱的空格换成 ``URL_GAP``。
 
     BabelDOC 把原文分几行的网址并成一段、行与行之间补一个空格；排中文时它把这种空格丢掉，
     「www.youtube.com/watch?v=MOELYi5-G7Y」「www.ademe.fr」「www.supertaqa.ma」三行排成一串（RTCM 宣传页封面，12-07）。
-    只换两边都不是中日韩文字、至少一边是网址的空格，别的空格不动。开关 ``pdf_reflow_url_gaps``。"""
-    from core.internal_switches import PDF_REFLOW_URL_GAPS, is_enabled
+    只换两边都不是中日韩文字、至少一边是网址的空格，别的空格不动。``enabled=False`` 只给复核改稿重排旧台账里
+    记着没换的批次用（台账字段 ``url_gaps_enabled``，以前的开关 ``pdf_reflow_url_gaps`` 关着时翻的）。"""
     from core.tm_terms import is_cjk_target
 
-    use_gaps = is_enabled(PDF_REFLOW_URL_GAPS) if enabled is None else bool(enabled)
-    if " " not in text or not is_cjk_target(lang_out) or not use_gaps:
+    if " " not in text or not is_cjk_target(lang_out) or not enabled:
         return text
     tags: list[str] = []
 
@@ -1025,7 +1022,7 @@ def translate_pdf(
     collect_only: bool = False,
     font_family: str = "",
     strict_abort_on_error: bool = False,
-    url_gaps: bool | None = None,
+    url_gaps: bool = True,
 ) -> BabelDocResult:
     """用 BabelDOC 翻译 ``source`` 的 ``pages``（从 1 数）。输出的 PDF 与原文页数相同，没选的页
     原样留着。``progress`` 收 0–100。

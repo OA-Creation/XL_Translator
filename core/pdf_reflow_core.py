@@ -1,4 +1,4 @@
-"""段落重排（BabelDOC）的页接进统一翻译核心（开关 ``pdf_reflow_core``，报告第 1 条，2026-12-05）。
+"""段落重排（BabelDOC）的页接进统一翻译核心（报告第 1 条，2026-12-05）。
 
 以前 BabelDOC 自己拼提示词、直接问模型（core/pdf_babeldoc_pages.py 的 ``_babeldoc_translate_fn``），只带了
 补充要求、「始终采用」词条和照抄规则；我的规则、记忆库整句复用、统一用词、前后文复查、残留修复、

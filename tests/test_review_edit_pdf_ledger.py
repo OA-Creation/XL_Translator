@@ -201,7 +201,7 @@ class PdfReviewLedgerTests(IsolatedAppDataTestCase):
             patch("core.pdf_word_route.word_route_available", return_value=True),
             patch("core.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")),
             patch("core.pdf_word_segments._word_page_problems", return_value={}),
-            patch.dict("os.environ", {"TRANSLATOR_SWITCH_PDF_LAYOUT_INPLACE_FIRST": "0"}),
+            patch("core.pdf_routes.layout_inplace_first", return_value=False),  # 合成单行页算版式页，这里量文字页路线
         ):
             prepared = runner._prepare_pdf_files(output_dir=out_dir, app_managed=True)[0]
             runner._run_word_segments([prepared])

@@ -31,8 +31,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(autouse=True)
 def _layout_pages_follow_the_old_route(monkeypatch):
-    """这些测试量的是文字页的段落重排 / Word 路线本身；版式页先原位替换（pdf_layout_inplace_first）另有测试。"""
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_LAYOUT_INPLACE_FIRST", "0")
+    """这些测试量的是文字页的段落重排 / Word 路线本身；版式页先原位替换另有测试（tests/test_pdf_layout_first.py）。
+    合成的单行页正文占比不到 12%，算版式页，这里让它们照旧先走段落重排。"""
+    monkeypatch.setattr("core.pdf_routes.layout_inplace_first", lambda _settings: False)
 
 
 @pytest.fixture
@@ -1151,13 +1152,8 @@ def test_text_pages_use_paragraph_reflow_and_failing_pages_go_to_word(tmp_path):
     assert record.skipped_oversize_page_count == 0
 
 
-def test_glued_words_hint_rides_on_the_reflow_prompt_only_when_switched_on(tmp_path, monkeypatch):
-    # README 样本论文第 2 页：BabelDOC 读出「3.2days」「at3.0」，模型照「原样抄」留在译文里（开关 12-04 批测后默认开）
-    from core.internal_switches import PDF_REFLOW_GLUED_WORDS, env_name
-
-    monkeypatch.setenv(env_name(PDF_REFLOW_GLUED_WORDS), "0")
-    assert component.reflow_rules() == component.LITERAL_RULES
-    monkeypatch.setenv(env_name(PDF_REFLOW_GLUED_WORDS), "1")
+def test_glued_words_hint_rides_on_the_reflow_prompt(tmp_path, monkeypatch):
+    # README 样本论文第 2 页：BabelDOC 读出「3.2days」「at3.0」，模型照「原样抄」留在译文里
     assert component.reflow_rules() == f"{component.LITERAL_RULES} {component.GLUED_WORDS_RULES}"
     fake = _Runs(good_pages={1, 2})
     _run_task(tmp_path, fake_babeldoc=fake)
