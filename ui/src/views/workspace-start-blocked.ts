@@ -298,21 +298,21 @@ export function showStartBlockedModal(surface: Surface, st: SurfaceState, payloa
       wide: true,
       tone: "warn",
       icon: "warn",
-      title: unseen ? t("审核模型可能没看到图片") : t("审核模型不能识别图片"),
+      title: unseen ? t("统一与复核模型可能没看到图片") : t("统一与复核模型看不了图"),
       body: unseen
         ? [
-          t("测试时审核模型有回复，但没有读出测试图中的文字。图片可能未送达模型（例如所用的中转服务没有转发图片），这样的审核结果不可信。"),
-          t("建议本次不审核直接开始，或在「设置 → 模型服务 → 图像翻译审核」中更换模型或连接。"),
+          t("测试时统一与复核模型有回复，但没有读出测试图中的文字。图片可能未送达模型（例如所用的中转服务没有转发图片），这样的审核结果不可信。"),
+          t("建议本次跳过逐页审核直接开始，译文照常输出；或在「设置 → 模型服务 → 统一与复核」中更换模型或连接。"),
           t("如确认该模型能识别图片，也可以仍用它审核。"),
         ]
         : [
-          t("逐页审核已开启，但测试发现当前的图像翻译审核模型不能识别图片，用它审核每一页都会出错。"),
-          t("可以本次不审核直接开始，译文照常生成；或在「设置 → 模型服务 → 图像翻译审核」中换一个能识别图片的模型。"),
-          t("本次不审核只影响这一次任务，设置不会被修改。"),
+          t("逐页审核已开启，但统一与复核模型看不了图，这次会跳过逐页审核，译文照常输出。"),
+          t("想要逐页审核的话，可以在「设置 → 模型服务 → 统一与复核」中换一个能看图的模型。统一用词等其他用途不受影响。"),
+          t("跳过审核只影响这一次任务，设置不会被修改。"),
         ],
       actions: [
         { label: t("取消") },
-        { label: t("前往设置更换模型"), onClick: () => navigate("settings", { page: "models", role: "pdf_review" }) },
+        { label: t("前往设置更换模型"), onClick: () => navigate("settings", { page: "models", role: "cleaner" }) },
         ...(unseen
           ? [{
             label: t("仍用它审核"),
@@ -320,7 +320,7 @@ export function showStartBlockedModal(surface: Surface, st: SurfaceState, payloa
           }]
           : []),
         {
-          label: t("本次不审核，直接开始"),
+          label: t("跳过审核，直接开始"),
           variant: "primary" as const,
           onClick: () => void preflightAndSubmit(surface, st, { ...payload, allow_skip_pdf_review: true }),
         },
@@ -332,15 +332,15 @@ export function showStartBlockedModal(surface: Surface, st: SurfaceState, payloa
     openModal({
       tone: "warn",
       icon: "warn",
-      title: t("审核模型上次测试未通过"),
+      title: t("统一与复核模型上次的看图测试未通过"),
       body: [
-        t("逐页审核已开启，但本机最近一次测试「图像翻译审核」模型时失败。如现在开始，页面将正常翻译，但审核步骤很可能在每一页都出错。"),
-        t("建议先在「设置 → 模型服务 → 图像翻译审核」中重新测试，或关闭逐页审核后再开始。"),
+        t("逐页审核已开启，但本机最近一次测试统一与复核模型能否看图时失败。如现在开始，页面将正常翻译，但审核步骤很可能在每一页都出错。"),
+        t("建议先在「设置 → 模型服务 → 统一与复核」中重新测试，或关闭逐页审核后再开始。"),
         t("也可忽略测试结果直接开始：仅影响本次任务，设置不会被修改。"),
       ],
       actions: [
         { label: t("取消") },
-        { label: t("前往设置重新测试"), onClick: () => navigate("settings", { page: "models" }) },
+        { label: t("前往设置重新测试"), onClick: () => navigate("settings", { page: "models", role: "cleaner" }) },
         {
           label: t("忽略并开始"),
           variant: "primary",
@@ -370,7 +370,7 @@ export function showStartBlockedModal(surface: Surface, st: SurfaceState, payloa
     openModal({
       tone: "warn",
       icon: "warn",
-      title: missingRole === "pdf_review" ? t("尚未配置审核模型") : t("尚未配置翻译模型"),
+      title: missingRole === "cleaner" ? t("尚未配置统一与复核模型") : t("尚未配置翻译模型"),
       body: [
         redactedText((error as Error)?.message, t("尚未填写翻译所用的模型。")),
         missingModelGuidance(error),

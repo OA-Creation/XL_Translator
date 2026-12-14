@@ -169,7 +169,7 @@ class GuardRunTests(unittest.TestCase):
             output_dir=self.root / "out", started=datetime.now(), file_records=[record], stopped=False, fatal_error="",
         )
         _manifest, report = write_pdf_manifest_and_report(summary, artifact_dir=self.root / "artifacts")
-        self.assertIn("审核中途停止：图像翻译审核模型不能识别图片", report.read_text(encoding="utf-8"))
+        self.assertIn("审核中途停止：统一与复核模型不能识别图片", report.read_text(encoding="utf-8"))
 
     def test_review_keeps_going_once_it_has_worked_in_this_task(self) -> None:
         settings = _settings(review=True)

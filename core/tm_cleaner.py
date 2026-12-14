@@ -53,7 +53,7 @@ def _cleaning_failure_reason(raw: str) -> str:
     sentence = humanize_error(raw)
     if sentence and re.search(r"[\u4e00-\u9fff]", sentence) and not re.search(r"https?://", sentence):
         return sentence
-    return "模型最近几次均未返回可用结果，请稍后重试，或在设置中检查记忆库清洗模型。"
+    return "模型最近几次均未返回可用结果，请稍后重试，或在设置中检查统一与复核模型。"
 
 
 class TmCleaningBatchError(RuntimeError):

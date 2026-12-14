@@ -144,22 +144,22 @@ class ModelPanelThroughputTests(unittest.TestCase):
         self.assertEqual(reset.json()["concurrency"], 30)
 
     def test_a_follower_keeps_its_tuning_when_the_source_changes_model(self) -> None:
-        # The image-review role follows translation: its endpoint is the
-        # translation primary's, so editing that primary moves its key too.
+        # 统一与复核 follows translation: its endpoint is the translation
+        # primary's, so editing that primary moves its key too.
         primary = self._primary_id()
         self._cloud(primary, "gpt-4o")
-        review = self._role("pdf_review")
+        review = self._role("cleaner")
         response = self.client.put(
-            f"/api/models/roles/pdf_review/connections/{review['connections'][0]['id']}",
+            f"/api/models/roles/cleaner/connections/{review['connections'][0]['id']}",
             json={"connection_mode": "follow", "source_role": "translation", "model": "gpt-4o"},
         )
         if response.status_code != 200:
-            self.skipTest(f"pdf_review cannot follow translation here: {response.text}")
-        self.client.put("/api/models/throughput/pdf_review", json={"concurrency": 5})
+            self.skipTest(f"cleaner cannot follow translation here: {response.text}")
+        self.client.put("/api/models/throughput/cleaner", json={"concurrency": 5})
 
         self._edit(primary, base_url="https://vendor-two.example/v1")
 
-        self.assertEqual(self._role("pdf_review")["throughput"]["concurrency"], 5)
+        self.assertEqual(self._role("cleaner")["throughput"]["concurrency"], 5)
 
 
 if __name__ == "__main__":

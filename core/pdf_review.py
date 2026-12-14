@@ -172,13 +172,13 @@ class OpenAICompatiblePdfReviewClient:
         if not provider_supports_capability(model_config.provider, "vision_text"):
             raise PdfReviewModelUnavailableError(
                 unsupported_capability_message(
-                    "图像翻译审核模型", model_config.provider, "vision_text"
+                    "统一与复核模型", model_config.provider, "vision_text"
                 )
             )
         if not model_config.api_key:
-            raise PdfReviewModelUnavailableError("图像翻译审核模型尚未填写 API 密钥")
+            raise PdfReviewModelUnavailableError("统一与复核模型尚未填写 API 密钥")
         if not model_config.model:
-            raise PdfReviewModelUnavailableError("图像翻译审核模型的名称不能为空")
+            raise PdfReviewModelUnavailableError("统一与复核模型的名称不能为空")
 
         base_url = _normalize_base_url(model_config)
         from core.model_auto_upgrade import (
@@ -237,7 +237,7 @@ class OpenAICompatiblePdfReviewClient:
                     humanize_error(
                         str(exc),
                         fallback=(
-                            "图像翻译审核模型当前不可用，请在设置中检查此连接的 API 密钥、"
+                            "统一与复核模型当前不可用，请在设置中检查此连接的 API 密钥、"
                             "模型名称和账户额度。"
                         ),
                     )
@@ -313,7 +313,7 @@ def parse_pdf_review_result(text: str) -> PdfPageReviewResult:
     )
 
 
-REVIEW_MODEL_ADVICE = "图像翻译审核需要能识别图片的模型，请换一个支持图片输入的模型。"
+REVIEW_MODEL_ADVICE = "逐页审核需要能识别图片的模型，请换一个支持图片输入的模型。"
 
 
 def image_input_availability_message(label: str, result: str, message: str) -> str:
@@ -426,7 +426,7 @@ def check_pdf_review_connectivity(
 def _normalize_base_url(config: EffectiveModelConfig) -> str:
     base_url = image_base_url(config.provider, config.base_url)
     if not base_url:
-        raise PdfReviewModelUnavailableError("图像翻译审核模型尚未填写接口地址")
+        raise PdfReviewModelUnavailableError("统一与复核模型尚未填写接口地址")
     return base_url
 
 
@@ -530,3 +530,61 @@ def _sanitize_error(exc: BaseException) -> str:
 
 def _now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+# ── 统一与复核（v44 起也做逐页审核）测试连接时顺带看图 ──────────────────
+# 每句单独成句，界面按句翻译。
+REVIEW_VISION_OK_NOTE = "能看图，逐页审核也用这个模型。"
+REVIEW_SKIPPED_NOTE = "做 PDF 图像翻译时会跳过逐页审核，译文照常输出，其他用途不受影响。"
+REVIEW_VISION_NO_NOTE = "这个模型看不了图。"
+REVIEW_VISION_UNSEEN_NOTE = "测试图没送到模型，接口可能把图片丢了。"
+REVIEW_VISION_LOCAL_NOTE = "本地模型看不了图。"
+REVIEW_VISION_PROVIDER_NOTE = "这家服务商暂不支持看图请求。"
+REVIEW_VISION_UNKNOWN_NOTE = "看图测试没有完成，可以稍后再测一次。"
+
+
+def check_cleaner_image_input(
+    settings: AppSettings,
+    text_result: Any,
+    *,
+    connection_id: str = "",
+    client: PdfPageReviewClient | None = None,
+) -> Any:
+    """统一与复核的文字测试通过后，再测这条连接上的模型能不能看图。
+
+    看图结论记在连接上（image_input_checks，按服务商 + 地址 + 协议 + 模型 + 密钥），
+    审核那份测试结论记在审核镜像上；任务开始前会查它们。看不了图不算测试失败：
+    统一与复核的其他用途只要文字，只有逐页审核会跳过。文字没测通就不再测看图。
+    """
+    from dataclasses import replace as dataclass_replace
+
+    if not getattr(text_result, "ok", False):
+        return text_result
+
+    def _with(*notes: str) -> Any:
+        message = str(getattr(text_result, "message", "") or "").strip()
+        return dataclass_replace(text_result, message="".join([message, *notes]))
+
+    try:
+        config = resolve_effective_model_config(
+            settings, ROLE_PDF_REVIEW, connection_id=connection_id, check_capability=False,
+        )
+    except Exception as exc:  # noqa: BLE001 - 看图只是附带的一项，解析不了就只报文字结果
+        logger.info(f"[模型检测] 统一与复核的看图测试没有进行：{exc!r}")
+        return text_result
+    if config.mode != "cloud":
+        return _with(REVIEW_VISION_LOCAL_NOTE, REVIEW_SKIPPED_NOTE)
+    if not provider_supports_capability(config.provider, "vision_text"):
+        return _with(REVIEW_VISION_PROVIDER_NOTE, REVIEW_SKIPPED_NOTE)
+    review = check_pdf_review_connectivity(
+        settings, client=client, connection_id=connection_id,
+    )
+    if review.ok:
+        return _with(REVIEW_VISION_OK_NOTE)
+    if review.status == "no_image_input":
+        return _with(REVIEW_VISION_NO_NOTE, REVIEW_SKIPPED_NOTE)
+    if review.status == "image_unseen":
+        return _with(REVIEW_VISION_UNSEEN_NOTE, REVIEW_SKIPPED_NOTE)
+    if review.status == "unsupported_provider":
+        return _with(REVIEW_VISION_PROVIDER_NOTE, REVIEW_SKIPPED_NOTE)
+    return _with(REVIEW_VISION_UNKNOWN_NOTE)

@@ -31,7 +31,8 @@ export interface RunningModelRow {
 }
 
 // 用途的先后：药丸上显示第一行的模型，文本翻译优先。
-const ROLE_ORDER = ["translation", "image", "pdf_review", "cleaner"];
+// 逐页审核和统一与复核是同一个用途，排在一起，面板上只写一次用途名。
+const ROLE_ORDER = ["translation", "image", "cleaner", "pdf_review"];
 
 /** 用途的正式名（设置页用途卡的叫法，去掉「模型」二字）。 */
 export function roleUseLabel(role: string): string {
@@ -40,10 +41,10 @@ export function roleUseLabel(role: string): string {
       return t("文本翻译");
     case "image":
       return t("图像翻译");
+    // 逐页审核用的就是统一与复核的模型（旧版本叫「图像翻译审核」「记忆库清洗」）。
     case "pdf_review":
-      return t("图像翻译审核");
     case "cleaner":
-      return t("记忆库清洗");
+      return t("统一与复核");
     default:
       return role;
   }
@@ -134,10 +135,11 @@ function fillPanel(panel: HTMLDivElement, rows: RunningModelRow[], onSettings: (
   let lastRole = "";
   for (const row of rows) {
     const item = div("rm-row");
-    if (row.role === lastRole) item.classList.add("same-role");
+    const roleName = roleUseLabel(row.role);
+    if (roleName === lastRole) item.classList.add("same-role");
     // 同一用途下的第二个模型不再重复写用途名。
-    item.append(div("rm-role", row.role === lastRole ? "" : roleUseLabel(row.role)));
-    lastRole = row.role;
+    item.append(div("rm-role", roleName === lastRole ? "" : roleName));
+    lastRole = roleName;
     const body = div("rm-body");
     const name = div("rm-model");
     const dot = span(`rm-dot${row.switched ? " warn" : ""}`);

@@ -496,4 +496,6 @@ BILINGUAL_SEPARATOR = "\n"   # 原文与译文之间的分隔符
 
 # ── 应用版本 / 元信息 ─────────────────────────────────────
 # 版本元信息已迁移至 app_meta.py；这里保留 re-export 兼容旧导入。
-SETTINGS_SCHEMA_VERSION = 43
+# v44：「图像翻译审核」并入「统一与复核」，审核连接挪进统一与复核的连接列表
+# （见 core/model_roles_merge.py）。
+SETTINGS_SCHEMA_VERSION = 44

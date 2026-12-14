@@ -300,7 +300,7 @@ class PdfImageGenerationMixin:
                                 _pit._model_unavailable_reason(
                                     exc,
                                     fallback=(
-                                        "图像翻译审核模型当前不可用，请在设置中检查此连接的 API 密钥、"
+                                        "统一与复核模型当前不可用，请在设置中检查此连接的 API 密钥、"
                                         "模型名称和账户额度。"
                                     ),
                                 )
@@ -320,7 +320,7 @@ class PdfImageGenerationMixin:
                                 _pit.PdfReviewIssue(
                                     type="review_request_failed",
                                     problem=review_failure_reason,
-                                    suggestion="请重试审核或更换图像翻译审核模型。",
+                                    suggestion="请重试审核或更换统一与复核模型。",
                                 )
                             ],
                             summary=f"审核请求失败：{review_failure_reason}",
@@ -676,7 +676,7 @@ class PdfImageGenerationMixin:
         _pit._save_pdf_review_model_availability(
             self._settings,
             ok=True,
-            message="图像翻译审核模型调用成功。",
+            message="统一与复核模型调用成功。",
             checked_at=_pit.datetime.now().isoformat(timespec="seconds"),
         )
 

@@ -1,0 +1,954 @@
+{
+ "same_model": {
+  "type": "translator_model_config",
+  "version": 3,
+  "app": "Translator",
+  "app_version": "11.2.0",
+  "model_profiles": {
+   "translation": {
+    "role": "translation",
+    "label": "文本翻译模型",
+    "cloud": {
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "api_mode": "auto",
+     "provider_configs": {
+      "deepseek": {
+       "model": "deepseek-flash",
+       "base_url": "https://api.deepseek.com",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "translation|cloud|deepseek|https://api.deepseek.com/v1|deepseek-flash",
+     "concurrency": 30,
+     "batch_size": 20
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "cloud_provider": "deepseek",
+      "cloud_model": "deepseek-flash",
+      "cloud_base_url": "https://api.deepseek.com",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://api.deepseek.com",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "cleaner": {
+    "role": "cleaner",
+    "label": "记忆库清洗模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "deepseek-flash",
+     "base_url": "",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "deepseek-flash",
+       "base_url": "",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "source_role": "translation",
+     "follows": true
+    },
+    "throughput": {
+     "profile_key": "cleaner|cloud|deepseek|https://api.deepseek.com/v1|deepseek-flash",
+     "concurrency": 30,
+     "batch_size": 20
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "deepseek-flash",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "deepseek-flash",
+      "cloud_base_url": "",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "deepseek-flash",
+      "base_url": "",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "follow",
+      "source_role": "translation"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "translation",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "pdf_translation": {
+    "role": "image",
+    "label": "图像翻译模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "gpt-image-2.5-flare",
+     "base_url": "https://img.example/v1",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "gpt-image-2.5-flare",
+       "base_url": "https://img.example/v1",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "custom_openai",
+     "model": "gpt-image-2.5-flare",
+     "base_url": "https://img.example/v1",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "image|cloud|custom_openai|https://img.example/v1|gpt-image-2.5-flare",
+     "concurrency": 10
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "gpt-image-2.5-flare",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "gpt-image-2.5-flare",
+      "cloud_base_url": "https://img.example/v1",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://img.example/v1",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "pdf_review": {
+    "role": "pdf_review",
+    "label": "图像翻译审核模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "deepseek-flash",
+     "base_url": "",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "deepseek-flash",
+       "base_url": "",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "source_role": "translation",
+     "follows": true
+    },
+    "throughput": {
+     "profile_key": "pdf_review|cloud|deepseek|https://api.deepseek.com/v1|deepseek-flash",
+     "concurrency": 1
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "deepseek-flash",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "deepseek-flash",
+      "cloud_base_url": "",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "deepseek-flash",
+      "base_url": "",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "follow",
+      "source_role": "translation"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "translation",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   }
+  }
+ },
+ "different_models": {
+  "type": "translator_model_config",
+  "version": 3,
+  "app": "Translator",
+  "app_version": "11.2.0",
+  "model_profiles": {
+   "translation": {
+    "role": "translation",
+    "label": "文本翻译模型",
+    "cloud": {
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "api_mode": "auto",
+     "provider_configs": {
+      "deepseek": {
+       "model": "deepseek-flash",
+       "base_url": "https://api.deepseek.com",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "translation|cloud|deepseek|https://api.deepseek.com/v1|deepseek-flash",
+     "concurrency": 30,
+     "batch_size": 20
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "cloud_provider": "deepseek",
+      "cloud_model": "deepseek-flash",
+      "cloud_base_url": "https://api.deepseek.com",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://api.deepseek.com",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "cleaner": {
+    "role": "cleaner",
+    "label": "记忆库清洗模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "deepseek-flash",
+     "base_url": "",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "deepseek-flash",
+       "base_url": "",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "source_role": "translation",
+     "follows": true
+    },
+    "throughput": {
+     "profile_key": "cleaner|cloud|deepseek|https://api.deepseek.com/v1|deepseek-flash",
+     "concurrency": 30,
+     "batch_size": 20
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "deepseek-flash",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "deepseek-flash",
+      "cloud_base_url": "",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "deepseek-flash",
+      "base_url": "",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "follow",
+      "source_role": "translation"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "translation",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "pdf_translation": {
+    "role": "image",
+    "label": "图像翻译模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "gpt-image-2.5-flare",
+     "base_url": "https://img.example/v1",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "gpt-image-2.5-flare",
+       "base_url": "https://img.example/v1",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "custom_openai",
+     "model": "gpt-image-2.5-flare",
+     "base_url": "https://img.example/v1",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "image|cloud|custom_openai|https://img.example/v1|gpt-image-2.5-flare",
+     "concurrency": 10
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "gpt-image-2.5-flare",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "gpt-image-2.5-flare",
+      "cloud_base_url": "https://img.example/v1",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://img.example/v1",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "pdf_review": {
+    "role": "pdf_review",
+    "label": "图像翻译审核模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "gpt-5-vision",
+     "base_url": "https://relay.example/v1",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "gpt-5-vision",
+       "base_url": "https://relay.example/v1",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "custom_openai",
+     "model": "gpt-5-vision",
+     "base_url": "https://relay.example/v1",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "pdf_review|cloud|custom_openai|https://relay.example/v1|gpt-5-vision",
+     "concurrency": 1
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "gpt-5-vision",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "gpt-5-vision",
+      "cloud_base_url": "https://relay.example/v1",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://relay.example/v1",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   }
+  }
+ },
+ "translation_follows_review": {
+  "type": "translator_model_config",
+  "version": 3,
+  "app": "Translator",
+  "app_version": "11.2.0",
+  "model_profiles": {
+   "translation": {
+    "role": "translation",
+    "label": "文本翻译模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "gpt-5-mini",
+     "base_url": "",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "gpt-5-mini",
+       "base_url": "",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "custom_openai",
+     "model": "gpt-5-mini",
+     "base_url": "https://relay.example/v1",
+     "source_role": "pdf_review",
+     "follows": true
+    },
+    "throughput": {
+     "profile_key": "translation|cloud|custom_openai|https://relay.example/v1|gpt-5-mini",
+     "concurrency": 30,
+     "batch_size": 20
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "gpt-5-mini",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "gpt-5-mini",
+      "cloud_base_url": "",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "gpt-5-mini",
+      "base_url": "",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "follow",
+      "source_role": "pdf_review"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "pdf_review",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "cleaner": {
+    "role": "cleaner",
+    "label": "记忆库清洗模型",
+    "cloud": {
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "api_mode": "auto",
+     "provider_configs": {
+      "deepseek": {
+       "model": "deepseek-flash",
+       "base_url": "https://api.deepseek.com",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "cleaner|cloud|deepseek|https://api.deepseek.com/v1|deepseek-flash",
+     "concurrency": 30,
+     "batch_size": 20
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "cloud_provider": "deepseek",
+      "cloud_model": "deepseek-flash",
+      "cloud_base_url": "https://api.deepseek.com",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://api.deepseek.com",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "pdf_translation": {
+    "role": "image",
+    "label": "图像翻译模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "gpt-image-2.5-flare",
+     "base_url": "https://img.example/v1",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "gpt-image-2.5-flare",
+       "base_url": "https://img.example/v1",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "custom_openai",
+     "model": "gpt-image-2.5-flare",
+     "base_url": "https://img.example/v1",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "image|cloud|custom_openai|https://img.example/v1|gpt-image-2.5-flare",
+     "concurrency": 10
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "gpt-image-2.5-flare",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "gpt-image-2.5-flare",
+      "cloud_base_url": "https://img.example/v1",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://img.example/v1",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "pdf_review": {
+    "role": "pdf_review",
+    "label": "图像翻译审核模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "gpt-5-vision",
+     "base_url": "https://relay.example/v1",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "gpt-5-vision",
+       "base_url": "https://relay.example/v1",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "custom_openai",
+     "model": "gpt-5-vision",
+     "base_url": "https://relay.example/v1",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "pdf_review|cloud|custom_openai|https://relay.example/v1|gpt-5-vision",
+     "concurrency": 1
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "gpt-5-vision",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "gpt-5-vision",
+      "cloud_base_url": "https://relay.example/v1",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://relay.example/v1",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   }
+  }
+ },
+ "cleaner_follows_review": {
+  "type": "translator_model_config",
+  "version": 3,
+  "app": "Translator",
+  "app_version": "11.2.0",
+  "model_profiles": {
+   "translation": {
+    "role": "translation",
+    "label": "文本翻译模型",
+    "cloud": {
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "api_mode": "auto",
+     "provider_configs": {
+      "deepseek": {
+       "model": "deepseek-flash",
+       "base_url": "https://api.deepseek.com",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "deepseek",
+     "model": "deepseek-flash",
+     "base_url": "https://api.deepseek.com",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "translation|cloud|deepseek|https://api.deepseek.com/v1|deepseek-flash",
+     "concurrency": 30,
+     "batch_size": 20
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "cloud_provider": "deepseek",
+      "cloud_model": "deepseek-flash",
+      "cloud_base_url": "https://api.deepseek.com",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://api.deepseek.com",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "cleaner": {
+    "role": "cleaner",
+    "label": "记忆库清洗模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "gpt-5-mini",
+     "base_url": "",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "gpt-5-mini",
+       "base_url": "",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "custom_openai",
+     "model": "gpt-5-mini",
+     "base_url": "https://relay.example/v1",
+     "source_role": "pdf_review",
+     "follows": true
+    },
+    "throughput": {
+     "profile_key": "cleaner|cloud|custom_openai|https://relay.example/v1|gpt-5-mini",
+     "concurrency": 30,
+     "batch_size": 20
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "gpt-5-mini",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "gpt-5-mini",
+      "cloud_base_url": "",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "gpt-5-mini",
+      "base_url": "",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "follow",
+      "source_role": "pdf_review"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "pdf_review",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "pdf_translation": {
+    "role": "image",
+    "label": "图像翻译模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "gpt-image-2.5-flare",
+     "base_url": "https://img.example/v1",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "gpt-image-2.5-flare",
+       "base_url": "https://img.example/v1",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "custom_openai",
+     "model": "gpt-image-2.5-flare",
+     "base_url": "https://img.example/v1",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "image|cloud|custom_openai|https://img.example/v1|gpt-image-2.5-flare",
+     "concurrency": 10
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "gpt-image-2.5-flare",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "gpt-image-2.5-flare",
+      "cloud_base_url": "https://img.example/v1",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://img.example/v1",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   },
+   "pdf_review": {
+    "role": "pdf_review",
+    "label": "图像翻译审核模型",
+    "cloud": {
+     "provider": "custom_openai",
+     "model": "gpt-5-vision",
+     "base_url": "https://relay.example/v1",
+     "api_mode": "auto",
+     "provider_configs": {
+      "custom_openai": {
+       "model": "gpt-5-vision",
+       "base_url": "https://relay.example/v1",
+       "api_mode": "auto"
+      }
+     }
+    },
+    "effective": {
+     "mode": "cloud",
+     "api_mode": "auto",
+     "provider": "custom_openai",
+     "model": "gpt-5-vision",
+     "base_url": "https://relay.example/v1",
+     "source_role": "independent",
+     "follows": false
+    },
+    "throughput": {
+     "profile_key": "pdf_review|cloud|custom_openai|https://relay.example/v1|gpt-5-vision",
+     "concurrency": 1
+    },
+    "connections": [
+     {
+      "label": "",
+      "provider": "custom_openai",
+      "model": "gpt-5-vision",
+      "cloud_provider": "custom_openai",
+      "cloud_model": "gpt-5-vision",
+      "cloud_base_url": "https://relay.example/v1",
+      "cloud_api_mode": "auto",
+      "local_provider": "ollama",
+      "local_model": "",
+      "local_base_url": "http://localhost:11434",
+      "follow_model": "",
+      "base_url": "https://relay.example/v1",
+      "api_mode": "auto",
+      "thinking": "auto",
+      "connection_mode": "cloud",
+      "source_role": "independent"
+     }
+    ],
+    "mode": "cloud",
+    "source_role": "independent",
+    "local": {
+     "provider": "ollama",
+     "model": "",
+     "base_url": "http://localhost:11434"
+    }
+   }
+  }
+ }
+}

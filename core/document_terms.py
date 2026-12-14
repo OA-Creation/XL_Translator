@@ -12,7 +12,7 @@
    附上一两处用法不同的原文。不调模型。
 2. :class:`TermPicker` 把候选词连同文档说明交给模型，请它挑出需要全文统一的专业
    术语和专名，各给一个译法和一句适用场景说明；定错一个就全文一起错，所以请它拿不准
-   的不选。优先用「记忆库清洗模型」（一般配得比翻译模型好）；没配、不可用或请求失败
+   的不选。优先用「统一与复核模型」（一般配得比翻译模型好）；没配、不可用或请求失败
    时改用文本翻译模型；都不行就跳过，照常翻译，运行日志写明原因。
 3. 定下的词由 :class:`core.tm_terms.TermIndex` 随批附上（只附本批出现的），翻完核对
    哪些位置采用了；在大多数位置被采用的，按「自动保存」存进记忆库，备注为适用场景
@@ -624,7 +624,7 @@ def _failure_reason(exc: BaseException) -> str:
 
 
 class TermPicker:
-    """请模型定译法：先用记忆库清洗模型，不行再用文本翻译模型。
+    """请模型定译法：先用统一与复核模型，不行再用文本翻译模型。
 
     ``primary`` 返回清洗模型的引擎（没配好、不可用时返回 ``None``），第一次用到时才建；
     ``fallback`` 是文本翻译模型的引擎。``log(level, message)`` 写运行日志。
@@ -658,7 +658,7 @@ class TermPicker:
                     try:
                         engine = self._primary_factory()
                     except Exception as exc:  # noqa: BLE001 - fall back to the translation model
-                        logger.info(f"记忆库清洗模型建不起来，统一用词改用文本翻译模型：{exc!r}")
+                        logger.info(f"统一与复核模型建不起来，统一用词改用文本翻译模型：{exc!r}")
                         engine = None
                     self._primary = engine if engine_supports_chat(engine) else None
             return self._primary
@@ -705,13 +705,13 @@ class TermPicker:
                     self.engine_name = str(getattr(engine, "engine_name", "") or "")
                     return terms, role, ""
             if role == "cleaner" and index + 1 < len(attempts):
-                log("INFO", f"统一用词：记忆库清洗模型未能确定译法，改用文本翻译模型。原因：{reason}")
+                log("INFO", f"统一用词：统一与复核模型未能确定译法，改用文本翻译模型。原因：{reason}")
                 attempts.remove((role, engine))
         return None, "", reason
 
     @staticmethod
     def _done_message(role: str, count: int, rounds: int = 1) -> str:
-        who = "记忆库清洗模型" if role == "cleaner" else "文本翻译模型"
+        who = "统一与复核模型" if role == "cleaner" else "文本翻译模型"
         split = f"（文档较长，分 {rounds} 轮）" if rounds > 1 else ""
         return f"统一用词：{who}为文中反复出现的 {count} 个词确定了统一译法{split}，将随批附上"
 
@@ -782,7 +782,7 @@ class TermPicker:
 
 
 def cleaner_engine_factory(settings) -> Callable[[], object | None]:
-    """记忆库清洗模型的引擎，第一次用到时才建（用创建这一刻所在线程的密钥快照）。
+    """统一与复核模型的引擎，第一次用到时才建（用创建这一刻所在线程的密钥快照）。
 
     清洗模型没填模型名、测试结果为不可用时返回 ``None``，由调用方改用文本翻译模型。
     """

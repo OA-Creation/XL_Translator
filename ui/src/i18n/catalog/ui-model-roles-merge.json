@@ -1,0 +1,90 @@
+{
+  "统一与复核": {
+    "en": "Consistency & review",
+    "fr": "Cohérence et vérification"
+  },
+  "统一与复核模型": {
+    "en": "Consistency & review model",
+    "fr": "Modèle de cohérence et vérification"
+  },
+  "统一用词 · 疑难重译 · 记忆库清洗 · 逐页审核": {
+    "en": "Term consistency · Hard retries · Memory cleanup · Page review",
+    "fr": "Cohérence des termes · Retraductions difficiles · Nettoyage de la mémoire · Contrôle des pages"
+  },
+  "用于为文中反复出现的词确定统一译法、重译多次未通过的疑难条目、整理记忆库中的译文，以及 PDF 图像翻译的逐页审核；建议选用能力较强、能识别图片的模型。看不了图时其他用途照常，只是逐页审核会跳过。": {
+    "en": "Settles one translation for terms that recur in a document, retranslates entries that failed several times, cleans up translations in the memory, and reviews each page of PDF image translation. Pick a strong model that can read images. If it cannot read images, everything else still works and only page review is skipped.",
+    "fr": "Fixe une traduction unique pour les termes récurrents, retraduit les entrées qui ont échoué plusieurs fois, nettoie les traductions de la mémoire et contrôle chaque page des traductions PDF en image. Choisissez un modèle performant qui lit les images. S’il ne lit pas les images, le reste fonctionne normalement et seul le contrôle des pages est ignoré."
+  },
+  "做 PDF 图像翻译时会跳过逐页审核，译文照常输出，其他用途不受影响。": {
+    "en": "Page review will be skipped for PDF image translation; translations are still produced and other uses are not affected.",
+    "fr": "Le contrôle des pages sera ignoré pour la traduction PDF en image ; les traductions sont produites normalement et les autres usages ne sont pas touchés."
+  },
+  "图像翻译审核已并入统一与复核": {
+    "en": "Image translation review is now part of Consistency & review",
+    "fr": "La vérification des images fait désormais partie de Cohérence et vérification"
+  },
+  "逐页审核现在用 {0}。": {
+    "en": "Page review now uses {0}.",
+    "fr": "Le contrôle des pages utilise désormais {0}."
+  },
+  "逐页审核现在用统一与复核的模型。": {
+    "en": "Page review now uses the Consistency & review model.",
+    "fr": "Le contrôle des pages utilise désormais le modèle de cohérence et vérification."
+  },
+  "原来的审核模型 {0} 在统一与复核的连接列表里。": {
+    "en": "Your previous review model {0} is in the Consistency & review connection list.",
+    "fr": "Votre ancien modèle de vérification {0} se trouve dans la liste des connexions de Cohérence et vérification."
+  },
+  "尚未配置统一与复核模型": {
+    "en": "Consistency & review model not set up",
+    "fr": "Modèle de cohérence et vérification non configuré"
+  },
+  "统一与复核模型看不了图": {
+    "en": "The Consistency & review model cannot read images",
+    "fr": "Le modèle de cohérence et vérification ne lit pas les images"
+  },
+  "统一与复核模型可能没看到图片": {
+    "en": "The Consistency & review model may not have seen the image",
+    "fr": "Le modèle de cohérence et vérification n’a peut-être pas vu l’image"
+  },
+  "统一与复核模型上次的看图测试未通过": {
+    "en": "The Consistency & review model failed its last image test",
+    "fr": "Le modèle de cohérence et vérification a échoué au dernier test d’image"
+  },
+  "测试时统一与复核模型有回复，但没有读出测试图中的文字。图片可能未送达模型（例如所用的中转服务没有转发图片），这样的审核结果不可信。": {
+    "en": "During the test the Consistency & review model replied but did not read the text in the test image. The image may not have reached the model (for example, the relay service did not forward it), so its review cannot be trusted.",
+    "fr": "Pendant le test, le modèle de cohérence et vérification a répondu sans lire le texte de l’image de test. L’image n’est peut-être pas parvenue au modèle (par exemple, le service relais ne l’a pas transmise) : son contrôle n’est pas fiable."
+  },
+  "建议本次跳过逐页审核直接开始，译文照常输出；或在「设置 → 模型服务 → 统一与复核」中更换模型或连接。": {
+    "en": "You can skip page review and start now; translations are still produced. Or change the model or connection in Settings → Model services → Consistency & review.",
+    "fr": "Vous pouvez ignorer le contrôle des pages et démarrer maintenant ; les traductions sont produites normalement. Ou changez de modèle ou de connexion dans Paramètres → Services de modèles → Cohérence et vérification."
+  },
+  "逐页审核已开启，但统一与复核模型看不了图，这次会跳过逐页审核，译文照常输出。": {
+    "en": "Page review is on, but the Consistency & review model cannot read images. Page review will be skipped this time; translations are still produced.",
+    "fr": "Le contrôle des pages est activé, mais le modèle de cohérence et vérification ne lit pas les images. Le contrôle sera ignoré cette fois ; les traductions sont produites normalement."
+  },
+  "想要逐页审核的话，可以在「设置 → 模型服务 → 统一与复核」中换一个能看图的模型。统一用词等其他用途不受影响。": {
+    "en": "To review pages, pick a model that can read images in Settings → Model services → Consistency & review. Term consistency and other uses are not affected.",
+    "fr": "Pour contrôler les pages, choisissez un modèle qui lit les images dans Paramètres → Services de modèles → Cohérence et vérification. La cohérence des termes et les autres usages ne sont pas touchés."
+  },
+  "跳过审核只影响这一次任务，设置不会被修改。": {
+    "en": "Skipping review affects only this task; your settings are not changed.",
+    "fr": "Ignorer le contrôle ne concerne que cette tâche ; vos paramètres ne sont pas modifiés."
+  },
+  "跳过审核，直接开始": {
+    "en": "Skip review and start",
+    "fr": "Ignorer le contrôle et démarrer"
+  },
+  "逐页审核已开启，但本机最近一次测试统一与复核模型能否看图时失败。如现在开始，页面将正常翻译，但审核步骤很可能在每一页都出错。": {
+    "en": "Page review is on, but the last test of whether the Consistency & review model can read images failed on this computer. If you start now, pages will be translated normally, but the review step will likely fail on every page.",
+    "fr": "Le contrôle des pages est activé, mais le dernier test de lecture d’images du modèle de cohérence et vérification a échoué sur cet ordinateur. Si vous démarrez maintenant, les pages seront traduites normalement, mais le contrôle échouera probablement sur chaque page."
+  },
+  "建议先在「设置 → 模型服务 → 统一与复核」中重新测试，或关闭逐页审核后再开始。": {
+    "en": "We suggest testing again in Settings → Model services → Consistency & review, or turning off page review before you start.",
+    "fr": "Nous vous conseillons de refaire le test dans Paramètres → Services de modèles → Cohérence et vérification, ou de désactiver le contrôle des pages avant de démarrer."
+  },
+  "开启「自动识别场景」且内容较多时，再找出文中反复出现的词，由统一与复核模型（不可用时由文本翻译模型）结合文档说明定下统一译法，每份文件一次。": {
+    "en": "With Auto-detect scenario on and enough content, recurring terms are found and the Consistency & review model (or the text translation model if it is unavailable) settles one translation for each, using the document notes, once per file.",
+    "fr": "Avec la détection automatique du scénario et suffisamment de contenu, les termes récurrents sont repérés et le modèle de cohérence et vérification (ou le modèle de traduction de texte s’il est indisponible) fixe une traduction unique pour chacun, d’après les notes du document, une fois par fichier."
+  }
+}

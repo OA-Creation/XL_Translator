@@ -145,6 +145,8 @@ def register(app: FastAPI) -> None:
                     "fields": sorted(values),
                 }
                 for setting_key, values in imported.model_config.items()
+                # 新版文件里的「审核」一节只是给旧版软件看的副本，导入时不读它。
+                if not (imported.review_merged and setting_key == "pdf_review_model_role")
             ],
             "throughput_profile_count": len(imported.profile_throughputs)
             + len(imported.throughput_profiles),

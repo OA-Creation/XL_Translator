@@ -325,7 +325,7 @@ def _save_image_model_availability(settings: AppSettings, **verdict: Any) -> Non
 
 
 def _save_pdf_review_model_availability(settings: AppSettings, **verdict: Any) -> None:
-    """同上，图像翻译审核模型。"""
+    """同上，统一与复核模型。"""
     _save_role_availability(settings, ROLE_PDF_REVIEW, **verdict)
 
 
@@ -344,8 +344,8 @@ class _CompressedRebuildFailed(RuntimeError):
 
 # 任务中途发现模型不收图 / 生成不了图时说的话（core/image_input_check.py 的保底）。
 REVIEW_SWITCHED_OFF_MESSAGE = (
-    "图像翻译审核模型不能识别图片，之后的页面不再审核，已生成的译图照常保留。"
-    "请在设置中为图像翻译审核更换一个能识别图片的模型。"
+    "统一与复核模型不能识别图片，之后的页面不再审核，已生成的译图照常保留。"
+    "请在设置中为统一与复核更换一个能识别图片的模型。"
 )
 _IMAGE_MODEL_REJECTED_KEPT_REASON = "图像翻译模型无法生成图片，这一页需要图像翻译，已保留原样"
 
@@ -2554,11 +2554,11 @@ class PdfImageTranslationRunner(
                 if not provider_supports_capability(review_model_config.provider, "vision_text"):
                     raise PdfReviewModelUnavailableError(
                         unsupported_capability_message(
-                            "图像翻译审核模型", review_model_config.provider, "vision_text"
+                            "统一与复核模型", review_model_config.provider, "vision_text"
                         )
                     )
                 if not review_model_config.model:
-                    raise PdfReviewModelUnavailableError("图像翻译审核模型的名称不能为空")
+                    raise PdfReviewModelUnavailableError("统一与复核模型的名称不能为空")
             except PdfReviewModelUnavailableError as exc:
                 message = str(exc)
                 _save_pdf_review_model_availability(
@@ -2568,16 +2568,16 @@ class PdfImageTranslationRunner(
                     signature=review_model_signature,
                     checked_at=datetime.now().isoformat(timespec="seconds"),
                 )
-                self._queue.put(ErrorMsg(message=f"图像翻译审核模型的设置不可用：{message}"))
+                self._queue.put(ErrorMsg(message=f"统一与复核模型的设置不可用：{message}"))
                 return
             except Exception as exc:  # noqa: BLE001 - init converted to UI error.
                 logger.debug(f"[PDF] 解析审核模型配置失败原始错误：{exc!r}")
                 self._queue.put(
                     ErrorMsg(
-                        message="图像翻译审核模型的设置不可用："
+                        message="统一与复核模型的设置不可用："
                         + user_facing_reason(
                             exc,
-                            fallback="请在设置中检查图像翻译审核模型的连接。",
+                            fallback="请在设置中检查统一与复核模型的连接。",
                         )
                     )
                 )

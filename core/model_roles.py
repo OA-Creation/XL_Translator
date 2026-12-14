@@ -39,9 +39,10 @@ SOURCE_INDEPENDENT = "independent"
 
 MODEL_ROLE_LABELS = {
     ROLE_TRANSLATION: "文本翻译模型",
-    ROLE_CLEANER: "记忆库清洗模型",
+    ROLE_CLEANER: "统一与复核模型",
     ROLE_IMAGE: "图像翻译模型",
-    ROLE_PDF_REVIEW: "图像翻译审核模型",
+    # v44 起逐页审核由统一与复核来做，pdf_review 只是它的镜像（见 core/model_roles_merge.py）。
+    ROLE_PDF_REVIEW: "统一与复核模型",
 }
 
 MODEL_ROLE_CAPABILITIES = {
@@ -51,19 +52,20 @@ MODEL_ROLE_CAPABILITIES = {
     ROLE_PDF_REVIEW: "vision_text",
 }
 
+# 用户能配置的用途。pdf_review 不在其中：它没有自己的连接，跟着统一与复核走，
+# 也不能被别的用途跟随。
 MODEL_ROLES = (
     ROLE_TRANSLATION,
     ROLE_CLEANER,
     ROLE_IMAGE,
-    ROLE_PDF_REVIEW,
 )
 
 FOLLOW_SOURCE_LABELS = {
     SOURCE_INDEPENDENT: "独立配置",
     ROLE_TRANSLATION: "跟随文本翻译模型",
-    ROLE_CLEANER: "跟随记忆库清洗模型",
+    ROLE_CLEANER: "跟随统一与复核模型",
     ROLE_IMAGE: "跟随图像翻译模型",
-    ROLE_PDF_REVIEW: "跟随图像翻译审核模型",
+    ROLE_PDF_REVIEW: "跟随统一与复核模型",
 }
 
 # 报错里给用户看的能力说法；内部能力代码（text / image / vision_text）不出现在句子里。
@@ -593,8 +595,11 @@ def reset_all_model_role_availability(
     *,
     message: str = "当前配置尚未测试。",
 ) -> None:
-    """Reset all four role test states after a configuration import."""
-    for role in MODEL_ROLES:
+    """Reset every role's test state after a configuration import.
+
+    逐页审核没有自己的连接，但它对同一批连接记着自己的看图结论，导入后也要清掉。
+    """
+    for role in (*MODEL_ROLES, ROLE_PDF_REVIEW):
         reset_model_role_availability(settings, role, message=message)
 
 
@@ -700,7 +705,7 @@ def _availability_record_target(settings: AppSettings, role: str, connection_id:
     # 跟随其他角色时，拨的虽然是来源的端点，验的却是**本角色自己的模型名**，结果只能
     # 记在自己身上：写到来源那条连接上，等于用清洗模型的测试结论覆盖翻译模型的结论，
     # 而且跟随角色自己那份状态（resolve_effective_model_config 的 follow 分支读的是
-    # owner）永远也刷不新。四个角色里有三个默认跟随翻译，这条路径是常态而非边角。
+    # owner）永远也刷不新。几个角色默认跟随翻译，这条路径是常态而非边角。
     connections = list_role_connections(settings, role)
     if not connections or connections[0].id == wanted:
         return owner
@@ -771,7 +776,7 @@ def model_role_config_problem(
 
 
 def role_source_role(settings: AppSettings, role: str) -> str:
-    """Return one role's stored follow source, for any of the four roles.
+    """Return one role's stored follow source, for any role (pdf_review included).
 
     Translation keeps its configuration on ``engine`` rather than in a
     ``ModelRoleSettings``, so callers that reason about the follow graph need
@@ -1228,9 +1233,9 @@ def _adopt_stored_source_endpoint(
 def _local_follow_not_allowed_message(role: str, source_role: str = "") -> str:
     role_name = role_label(role)
     reason = {
-        ROLE_CLEANER: "记忆库清洗需要云端文本模型。",
+        ROLE_CLEANER: "统一与复核需要云端文本模型。",
         ROLE_IMAGE: "图像翻译需要支持图片生成的云端模型。",
-        ROLE_PDF_REVIEW: "图像翻译审核需要支持图片识别的云端模型。",
+        ROLE_PDF_REVIEW: "逐页审核需要能看图的云端模型。",
     }.get(role, f"{role_name}只支持云端模型。")
     source_name = role_label(source_role) if source_role else "跟随来源"
     return (

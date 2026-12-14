@@ -198,11 +198,14 @@ class SettingsUpgradeTests(IsolatedAppDataTestCase):
         settings_module.save_settings(loaded)
         stored = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(stored["settings_version"], SETTINGS_SCHEMA_VERSION)
-        self.assertEqual(SETTINGS_SCHEMA_VERSION, 43)
+        self.assertEqual(SETTINGS_SCHEMA_VERSION, 44)
         self.assertEqual(stored.pop("extensions"), {})
         self.assertEqual(stored.pop("translation_types"), {"order": [], "visible": {}})
         stored.pop("settings_version")
         payload.pop("settings_version")
+        # v44 并入审核时只多记一条一次性提示（审核与统一与复核本来就同一个模型，连接不动）。
+        self.assertTrue(stored.pop("model_roles_merge_notice")["pending"])
+        payload.pop("model_roles_merge_notice")
         self.assertEqual(stored, payload)
         # Additive: nothing was rewritten, so there is nothing to back up.
         self.assertFalse((self.app_data_dir / "backups").exists())

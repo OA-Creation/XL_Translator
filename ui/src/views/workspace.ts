@@ -4816,7 +4816,8 @@ export async function preflightAndSubmit(
 export const MODEL_MISSING_ROLE: Record<string, string> = {
   translation_model_missing: "translation",
   image_model_missing: "image",
-  pdf_review_model_missing: "pdf_review",
+  // 逐页审核用统一与复核的模型（v44 起没有单独的审核设置卡）。
+  pdf_review_model_missing: "cleaner",
 };
 
 /** 开始前检查拦下、弹窗里给了出路的几种原因（workspace-start-blocked.ts）：任务还没开始，

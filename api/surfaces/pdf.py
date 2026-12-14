@@ -142,6 +142,12 @@ def probe_pdf_page_composition(
     }
 
 
+
+# 逐页审核用不了时给用户的两条出路（界面上是两个按钮）。审核只是核对，跳过不影响译文。
+REVIEW_SKIP_CHOICES = (
+    "本次可以跳过逐页审核直接开始，译文照常输出；也可以在设置里给统一与复核换一个能看图的模型。"
+)
+
 class _PdfPreflightScanResult(PdfScanResult):
     """带 1 秒页面构成人话概况的 PDF 扫描结果，完全兼容既有 PdfScanResult 契约。"""
 
@@ -257,28 +263,38 @@ class PdfSurface(Surface):
             return
         if not settings.pdf.review_enabled:
             return
+        # v44 起逐页审核用统一与复核的主用连接（ROLE_PDF_REVIEW 是它的镜像）。
         try:
-            review_model = resolve_effective_model_config(settings, ROLE_PDF_REVIEW)
+            review_model = resolve_effective_model_config(
+                settings, ROLE_PDF_REVIEW, check_capability=False
+            )
         except Exception as exc:  # noqa: BLE001
             raise TaskInputError(
-                f"图像翻译审核模型的设置不可用：{_model_config_reason(exc)}",
+                f"统一与复核模型的设置不可用：{_model_config_reason(exc)}",
                 reason=REASON_PDF_REVIEW_MODEL_MISSING,
             ) from exc
+        if review_model.mode != "cloud" or not provider_supports_capability(
+            review_model.provider, "vision_text"
+        ):
+            # 统一与复核的其他用途只要文字，这里看不了图不算配置错：这次跳过逐页审核即可。
+            head = (
+                "统一与复核当前用的是本地模型，看不了图，逐页审核用不了。"
+                if review_model.mode != "cloud"
+                else "统一与复核模型所在的服务商暂不支持看图请求，逐页审核用不了。"
+            )
+            raise TaskInputError(
+                head + REVIEW_SKIP_CHOICES,
+                reason=REASON_PDF_REVIEW_NO_IMAGE_INPUT,
+                accept={"allow_skip_pdf_review": True},
+            )
         if not review_model.model:
             raise TaskInputError(
-                "已开启逐页审核，请先填写图像翻译审核模型的名称。",
+                "已开启逐页审核，请先填写统一与复核模型的名称。",
                 reason=REASON_PDF_REVIEW_MODEL_MISSING,
             )
-        if not provider_supports_capability(review_model.provider, "vision_text"):
+        if not review_model.api_key:
             raise TaskInputError(
-                unsupported_capability_message(
-                    "图像翻译审核模型", review_model.provider, "vision_text"
-                ),
-                reason=REASON_PDF_REVIEW_MODEL_MISSING,
-            )
-        if review_model.mode == "cloud" and not review_model.api_key:
-            raise TaskInputError(
-                "已开启逐页审核，请先给图像翻译审核模型填写 API 密钥。",
+                "已开启逐页审核，请先给统一与复核模型填写 API 密钥。",
                 reason=REASON_PDF_REVIEW_MODEL_MISSING,
             )
         # 发用户的页面之前，先确认审核模型能识别图片。没确认过（没测过，或换了模型、密钥、
@@ -290,15 +306,14 @@ class PdfSurface(Surface):
             checked_now = bool(verdict)
         if verdict == IMAGE_INPUT_NO:
             raise TaskInputError(
-                "逐页审核需要能识别图片的模型，但当前的图像翻译审核模型不能识别图片，用它审核每一页都会出错。"
-                "可以本次不审核直接开始，或在设置中更换模型。",
+                "统一与复核模型看不了图，逐页审核用不了。" + REVIEW_SKIP_CHOICES,
                 reason=REASON_PDF_REVIEW_NO_IMAGE_INPUT,
                 accept={"allow_skip_pdf_review": True},
             )
         if verdict == IMAGE_INPUT_UNSEEN and not options.allow_known_review_failure:
             raise TaskInputError(
-                "测试时图像翻译审核模型有回复，但没有读出测试图中的文字，图片可能未送达模型，审核结果不可信。"
-                "可以本次不审核直接开始，或在设置中更换模型。",
+                "测试时统一与复核模型有回复，但没有读出测试图中的文字，图片可能没送到模型，审核结果不可信。"
+                + REVIEW_SKIP_CHOICES,
                 reason=REASON_PDF_REVIEW_IMAGE_UNSEEN,
                 # 命令行 --yes 走更稳妥的「不审核」；界面上另有「仍用它审核」。
                 accept={"allow_skip_pdf_review": True},
@@ -312,7 +327,7 @@ class PdfSurface(Surface):
             # 拿它开一个带「仍要继续」按钮的弹窗，而不是弹一句两秒就没的提示。靠比对中文
             # 句子来认这种情况太脆，给它一个稳定的 reason。
             raise TaskInputError(
-                "图像翻译审核模型上次测试未通过；请重新测试、关闭审核，或确认继续。",
+                "统一与复核模型上次的看图审核测试未通过；请重新测试、关闭审核，或确认继续。",
                 # 界面认这个 reason 开弹窗，所以不改成通用的 needs_confirmation；
                 # 命令行和 MCP 看 accept。
                 reason="pdf_review_model_unavailable",

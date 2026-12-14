@@ -118,7 +118,7 @@ export type PoolConnection = {
   availability_status: string;
   availability_message: string;
   availability_checked_at: string;
-  // 只有图像翻译审核有：这条连接上的模型能不能识别图片（yes / no / unseen），没确认过是 ""。
+  // 只有统一与复核有（它也做逐页审核）：这条连接上的模型能不能识别图片（yes / no / unseen），没确认过是 ""。
   image_input?: string;
   // 这条连接眼下用不了的原因（服务商不支持本用途所需能力，或跟随了本地模型），没有问题时为空。
   config_problem?: string;
@@ -296,11 +296,12 @@ const RESERVED_EXTRA_NAMES = new Set(["无", "自定义", "自动识别场景", 
 
 export const MODEL_ROLE_LABELS: Record<string, string> = localized(() => ({
   translation: t("文本翻译（Excel / Word / PPT / PDF / CAD）"),
-  cleaner: t("记忆库清洗"),
+  cleaner: t("统一与复核"),
   image: t("图像翻译"),
-  pdf_review: t("图像翻译审核"),
+  // 逐页审核（图像翻译审核）已并入统一与复核，没有自己的设置卡；旧任务、旧链接里的 pdf_review 照新名字显示。
+  pdf_review: t("统一与复核"),
 }));
-export const MODEL_ROLE_ORDER = ["translation", "cleaner", "image", "pdf_review"];
+export const MODEL_ROLE_ORDER = ["translation", "cleaner", "image"];
 export const FOLLOW_PREFIX = "follow:";
 
 export const CLOUD_PROVIDERS = ["custom_openai", "openai", "claude", "zhipu", "dashscope", "siliconflow", "deepseek", "xiaomi"];
@@ -515,7 +516,9 @@ export function mount(container: HTMLElement, params: ViewParams): void {
     return;
   }
   const token = ++mountToken;
-  const requestedRole = typeof params.role === "string" && MODEL_ROLE_ORDER.includes(params.role) ? params.role : null;
+  // 旧链接（开始前提示里的「前往设置」等）还会带 pdf_review：审核已并入统一与复核。
+  const roleParam = params.role === "pdf_review" ? "cleaner" : params.role;
+  const requestedRole = typeof roleParam === "string" && MODEL_ROLE_ORDER.includes(roleParam) ? roleParam : null;
   const requestedSurface = params.paramsSurface;
   if (requestedSurface === "excel" || requestedSurface === "word" || requestedSurface === "pdf" || requestedSurface === "cad"
     || (typeof requestedSurface === "string" && isExtSurface(requestedSurface))) {

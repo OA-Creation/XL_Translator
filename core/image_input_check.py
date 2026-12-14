@@ -50,7 +50,7 @@ MAX_STORED_CHECKS = 40
 PREFLIGHT_PROBE_TIMEOUT_SECONDS = 30.0
 
 # 给用户看的结论说明。
-IMAGE_INPUT_NO_MESSAGE = "该模型不能识别图片。图像翻译审核需要能识别图片的模型，请换一个支持图片输入的模型。"
+IMAGE_INPUT_NO_MESSAGE = "该模型不能识别图片。逐页审核需要能识别图片的模型，请换一个支持图片输入的模型。"
 IMAGE_INPUT_UNSEEN_MESSAGE = (
     "模型有回复，但没有读出测试图中的文字，图片可能未送达模型。请换一个能识别图片的模型，或更换连接。"
 )

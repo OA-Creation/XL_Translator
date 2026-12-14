@@ -1,9 +1,8 @@
-"""换文档翻译的服务商时，跟随它的用途变得用不了，不能连带把这次保存拒掉。
+"""换文本翻译的服务商时，跟随它的用途不能连带把这次保存拒掉。
 
-新装状态下「图像翻译审核模型」默认跟随文档翻译模型。以前把文档翻译换成智谱、
-阿里百炼（本应用里不能看图）或本地模型，保存时会连带校验审核角色，校验不过就整单 422，
-文档翻译怎么也存不进去。现在文档翻译照常保存，审核角色在面板上标为不可用并写明原因；
-用到它的 PDF 任务开始前给出同一句原因。
+v44 起「图像翻译审核」并入「统一与复核」：统一与复核默认跟随文本翻译，逐页审核用它的
+主用连接。把文本翻译换成看不了图的服务商或本地模型时，统一与复核的文字用途照常可用；
+只有 PDF 逐页审核用不了，开始任务前说明这次会跳过审核、译文照常输出。
 """
 
 from __future__ import annotations
@@ -18,7 +17,8 @@ from fastapi.testclient import TestClient
 import settings as settings_module
 from api.app import create_app
 from api.surfaces import get_surface
-from api.task_contracts import REASON_PDF_REVIEW_MODEL_MISSING, TaskInputError, TaskOptions
+from api.task_contracts import REASON_PDF_REVIEW_NO_IMAGE_INPUT, TaskInputError, TaskOptions
+from core.model_roles import ROLE_PDF_REVIEW, resolve_effective_model_config
 from settings import load_settings, save_settings, set_cloud_provider_config
 
 TOKEN = "test-token"
@@ -59,36 +59,32 @@ class FollowerCapabilitySaveTests(unittest.TestCase):
             {"connection_mode": "cloud", "provider": provider, "model": model, "api_mode": "auto"}
         )
 
-    def test_fresh_install_review_follows_translation(self) -> None:
-        review = self._roles()["pdf_review"]
-        self.assertEqual(review["connections"][0]["connection_mode"], "follow")
-        self.assertEqual(review["connections"][0]["source_role"], "translation")
-        self.assertEqual(review["config_problem"], "")
+    def test_fresh_install_cleaner_follows_translation_and_review_mirrors_it(self) -> None:
+        roles = self._roles()
+        # 逐页审核没有自己的设置卡了。
+        self.assertEqual(set(roles), {"translation", "cleaner", "image"})
+        cleaner = roles["cleaner"]
+        self.assertEqual(cleaner["connections"][0]["connection_mode"], "follow")
+        self.assertEqual(cleaner["connections"][0]["source_role"], "translation")
+        self.assertEqual(cleaner["config_problem"], "")
+        stored = load_settings()
+        self.assertEqual(
+            [conn.id for conn in stored.pdf_review_model_role.connections],
+            [conn.id for conn in stored.cleaner_model_role.connections],
+        )
 
-    def test_text_only_provider_saves_and_marks_review_unavailable(self) -> None:
-        for provider, model, name in (
-            ("claude", "claude-text-model", "Anthropic"),
-        ):
-            with self.subTest(provider=provider):
-                self._switch_translation_to(provider, model)
-                stored = load_settings()
-                self.assertEqual(stored.engine.cloud_provider, provider)
-                self.assertEqual(stored.engine.connections[0].provider, provider)
+    def test_text_only_provider_saves_and_keeps_cleaner_usable(self) -> None:
+        self._switch_translation_to("claude", "claude-text-model")
+        stored = load_settings()
+        self.assertEqual(stored.engine.cloud_provider, "claude")
+        self.assertEqual(stored.engine.connections[0].provider, "claude")
+        roles = self._roles()
+        self.assertEqual(roles["translation"]["provider"], "claude")
+        self.assertEqual(roles["translation"]["config_problem"], "")
+        # 统一用词、疑难重译、记忆库清洗只要文字：跟随看不了图的服务商没有问题。
+        self.assertEqual(roles["cleaner"]["config_problem"], "")
 
-                roles = self._roles()
-                self.assertEqual(roles["translation"]["provider"], provider)
-                self.assertEqual(roles["translation"]["config_problem"], "")
-                self.assertEqual(roles["cleaner"]["config_problem"], "")
-                review = roles["pdf_review"]
-                expected = f"{name}的看图审核功能尚未接入本软件"
-                self.assertIn(expected, review["config_problem"])
-                self.assertEqual(review["availability_status"], "unavailable")
-                self.assertIn(expected, review["availability_message"])
-                row = review["connections"][0]
-                self.assertIn(expected, row["config_problem"])
-                self.assertEqual(row["availability_status"], "unavailable")
-
-    def test_local_translation_saves_and_marks_review_unavailable(self) -> None:
+    def test_local_translation_saves_and_keeps_cleaner_usable(self) -> None:
         self._save_translation(
             {
                 "connection_mode": "local",
@@ -101,11 +97,9 @@ class FollowerCapabilitySaveTests(unittest.TestCase):
         self.assertEqual(stored.engine.connections[0].connection_mode, "local")
         roles = self._roles()
         self.assertEqual(roles["translation"]["mode"], "local")
-        # 记忆库清洗是文字用途，跟随本地模型没有问题。
         self.assertEqual(roles["cleaner"]["config_problem"], "")
-        self.assertIn("跟随来源不可用", roles["pdf_review"]["config_problem"])
 
-    def test_other_saves_keep_working_while_review_is_unavailable(self) -> None:
+    def test_other_saves_keep_working_after_a_text_only_switch(self) -> None:
         self._switch_translation_to("claude", "claude-text-model")
         response = self.client.put("/api/settings", json={"theme": "dark"})
         self.assertEqual(response.status_code, 200, response.text)
@@ -114,22 +108,11 @@ class FollowerCapabilitySaveTests(unittest.TestCase):
         throughput = self.client.get("/api/models/throughput/pdf_review")
         self.assertEqual(throughput.status_code, 200, throughput.text)
 
-    def test_review_row_gets_its_own_way_out(self) -> None:
+    def test_giving_cleaner_its_own_vision_model_moves_review_with_it(self) -> None:
         self._switch_translation_to("claude", "claude-text-model")
-        review_row = self._roles()["pdf_review"]["connections"][0]
-        url = f"/api/models/roles/pdf_review/connections/{review_row['id']}"
-
-        # 直接编辑这条跟随行（例如改模型名）：它是用户正在改的连接，按自己的能力把关。
+        cleaner_row = self._roles()["cleaner"]["connections"][0]
         response = self.client.put(
-            url,
-            json={"connection_mode": "follow", "source_role": "translation", "model": "x"},
-        )
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("Anthropic的看图审核功能尚未接入本软件", response.json()["detail"])
-
-        # 改成独立的云端连接就恢复可用。
-        response = self.client.put(
-            url,
+            f"/api/models/roles/cleaner/connections/{cleaner_row['id']}",
             json={
                 "connection_mode": "cloud",
                 "source_role": "independent",
@@ -140,36 +123,22 @@ class FollowerCapabilitySaveTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["config_problem"], "")
+        review = resolve_effective_model_config(load_settings(), ROLE_PDF_REVIEW, check_capability=False)
+        self.assertEqual((review.provider, review.model), ("custom_openai", "vision-model"))
         self.assertEqual(self._roles()["translation"]["provider"], "claude")
 
-    def test_deepseek_translation_keeps_the_following_review_usable(self) -> None:
-        # DeepSeek 的 API 已能读图片（deepseek-flash），跟随它的审核用途不再标为不可用（反馈 #16）。
-        self._switch_translation_to("deepseek", "deepseek-flash")
-        review = self._roles()["pdf_review"]
-        self.assertEqual(review["config_problem"], "")
-        self.assertEqual(review["connections"][0]["connection_mode"], "follow")
-
-    def test_zhipu_and_dashscope_translation_keep_the_following_review_usable(self) -> None:
-        # 智谱、阿里百炼是 OpenAI 兼容接口，看图请求走统一的图片请求模块，审核跟随它们不再标为不可用；
-        # 所选模型能否看图由「测试连接」实际发图判断。
-        for provider, model in (("zhipu", "glm-vision"), ("dashscope", "qwen-vl")):
+    def test_deepseek_and_compatible_providers_keep_cleaner_usable(self) -> None:
+        for provider, model in (("deepseek", "deepseek-flash"), ("zhipu", "glm-vision"), ("dashscope", "qwen-vl")):
             with self.subTest(provider=provider):
                 self._switch_translation_to(provider, model)
-                review = self._roles()["pdf_review"]
-                self.assertEqual(review["config_problem"], "")
+                cleaner = self._roles()["cleaner"]
+                self.assertEqual(cleaner["config_problem"], "")
+                self.assertEqual(cleaner["connections"][0]["connection_mode"], "follow")
 
-    def test_switching_translation_back_clears_the_problem(self) -> None:
-        self._switch_translation_to("claude", "claude-text-model")
-        self.assertTrue(self._roles()["pdf_review"]["config_problem"])
-        self._switch_translation_to("custom_openai", "gpt-like")
-        review = self._roles()["pdf_review"]
-        self.assertEqual(review["config_problem"], "")
-        self.assertEqual(review["connections"][0]["connection_mode"], "follow")
-
-    def test_review_itself_still_rejects_a_provider_it_cannot_use(self) -> None:
-        review_row = self._roles()["pdf_review"]["connections"][0]
+    def test_review_has_no_editable_role_any_more(self) -> None:
+        cleaner_row = self._roles()["cleaner"]["connections"][0]
         response = self.client.put(
-            f"/api/models/roles/pdf_review/connections/{review_row['id']}",
+            f"/api/models/roles/pdf_review/connections/{cleaner_row['id']}",
             json={
                 "connection_mode": "cloud",
                 "source_role": "independent",
@@ -177,8 +146,7 @@ class FollowerCapabilitySaveTests(unittest.TestCase):
                 "model": "claude-text-model",
             },
         )
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("Anthropic的看图审核功能尚未接入本软件", response.json()["detail"])
+        self.assertEqual(response.status_code, 404)
 
     def test_deleting_a_connection_is_not_blocked_by_an_unavailable_follower(self) -> None:
         self._switch_translation_to("claude", "claude-text-model")
@@ -204,7 +172,7 @@ class FollowerCapabilitySaveTests(unittest.TestCase):
         )
         return settings
 
-    def test_pdf_task_explains_the_unavailable_review_model(self) -> None:
+    def test_pdf_task_offers_to_skip_review_when_the_model_cannot_read_images(self) -> None:
         self._switch_translation_to("claude", "claude-text-model")
         settings = self._pdf_ready_settings()
         settings.pdf.review_enabled = True
@@ -214,8 +182,35 @@ class FollowerCapabilitySaveTests(unittest.TestCase):
             get_surface("pdf").validate_preflight(
                 files=[object()], settings=settings, options=TaskOptions()
             )
-        self.assertEqual(caught.exception.reason, REASON_PDF_REVIEW_MODEL_MISSING)
-        self.assertIn("Anthropic的看图审核功能尚未接入本软件", str(caught.exception))
+        self.assertEqual(caught.exception.reason, REASON_PDF_REVIEW_NO_IMAGE_INPUT)
+        self.assertIn("跳过逐页审核", str(caught.exception))
+        self.assertIn("译文照常输出", str(caught.exception))
+        # 用户选「跳过审核，直接开始」：这一次不审核，能开始。
+        with patch("core.model_roles.get_key", return_value="secret"):
+            get_surface("pdf").validate_preflight(
+                files=[object()], settings=settings, options=TaskOptions(allow_skip_pdf_review=True)
+            )
+        self.assertFalse(settings.pdf.review_enabled)
+
+    def test_pdf_task_with_a_local_cleaner_also_offers_to_skip_review(self) -> None:
+        self._save_translation(
+            {
+                "connection_mode": "local",
+                "provider": "ollama",
+                "model": "qwen2.5:7b",
+                "base_url": "http://127.0.0.1:11434/v1",
+            }
+        )
+        settings = self._pdf_ready_settings()
+        settings.pdf.review_enabled = True
+        with patch("core.model_roles.get_key", return_value="secret"), self.assertRaises(
+            TaskInputError
+        ) as caught:
+            get_surface("pdf").validate_preflight(
+                files=[object()], settings=settings, options=TaskOptions()
+            )
+        self.assertEqual(caught.exception.reason, REASON_PDF_REVIEW_NO_IMAGE_INPUT)
+        self.assertIn("本地模型", str(caught.exception))
 
     def test_pdf_task_without_review_is_not_affected(self) -> None:
         self._switch_translation_to("claude", "claude-text-model")

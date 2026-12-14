@@ -74,7 +74,8 @@ def _settings(root: Path) -> AppSettings:
     settings.pdf_output.custom_output_dir = str(root / "pdf-output")
     for role, model, base_url in (
         (settings.image_model_role, "mock-image-model", "https://image.example/v1"),
-        (settings.pdf_review_model_role, "mock-review-model", "https://review.example/v1"),
+        # v44 起逐页审核用统一与复核的连接。
+        (settings.cleaner_model_role, "mock-review-model", "https://review.example/v1"),
     ):
         role.source_role = SOURCE_INDEPENDENT
         role.cloud_provider = "custom_openai"
@@ -145,13 +146,16 @@ class ReviewImageInputPreflightTests(IsolatedAppDataTestCase):
 
         self.assertEqual(blocked.status_code, 422, blocked.text)
         self.assertEqual(blocked.json()["reason"], "pdf_review_no_image_input")
-        self.assertIn("不能识别图片", blocked.json()["detail"])
+        self.assertIn("看不了图", blocked.json()["detail"])
+        self.assertIn("跳过逐页审核", blocked.json()["detail"])
         self.assertEqual(self.captured, [])
         # 只等一次、等得不久。
         self.assertEqual(_FakeReviewClient.calls, [pdf_surface.PREFLIGHT_PROBE_TIMEOUT_SECONDS])
         # 结论和「测试失败」都存进了设置：设置页看得到，下次不用再测。
         self.assertEqual(self._stored_verdict(), IMAGE_INPUT_NO)
         self.assertEqual(load_settings().pdf_review_model_role.availability_status, "unavailable")
+        # 看不了图只影响逐页审核：统一与复核的文字用途不算测试失败。
+        self.assertNotEqual(load_settings().cleaner_model_role.availability_status, "unavailable")
 
         again = self._start(client)
         self.assertEqual(again.json()["reason"], "pdf_review_no_image_input")

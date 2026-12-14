@@ -207,7 +207,7 @@ class PickerTests(unittest.TestCase):
         self.assertEqual([term.target for term in terms], ["fouille"])
         self.assertEqual((cleaner.calls, translator.calls), (1, 0))
         self.assertEqual(picker.engine_name, "cleaner/model")
-        self.assertIn("记忆库清洗模型", logs[-1][1])
+        self.assertIn("统一与复核模型", logs[-1][1])
 
     def test_falls_back_to_translation_model(self) -> None:
         cleaner = _ChatEngine("cleaner/model", RuntimeError("401"))
