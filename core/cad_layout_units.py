@@ -174,7 +174,8 @@ def _boxes(records: Sequence[Any], units: Sequence[Any], plain_text: Callable[[s
         if height <= 1e-9 or not all(math.isfinite(v) for v in (left, bottom, right, top)):
             continue
         boxes.append(_Box(
-            unit_id=unit.unit_id, text=unit.plain_text, container=entity.container,
+            # 老编码乱码按还原出来的中文认（A1 那列：乱码不像中文，以前连原文都算不上，旁边的法文对不上）。
+            unit_id=unit.unit_id, text=restore_legacy_text(unit.plain_text) or unit.plain_text, container=entity.container,
             rotation=geometry.rotation_deg % 360.0, height=height,
             left=left, bottom=bottom, right=right, top=top,
             line_count=max(1, geometry.line_count), halign=geometry.halign,
@@ -271,9 +272,22 @@ def find_existing_translations(
         claimed.add(p_id)
         found[source.unit_id] = ExistingTranslation(source.unit_id, source.text, partner_text[p_id], True)
 
+    # 编号说明整块对照：中文「说明 1.–7.」下面（或旁边）已有一整块「Notes : 1.–7.」，按编号对上就整块跳过，
+    # 连「说明」标题和各条的续行一起（BAT 6 说明页，以前一条条拿去比，上下隔太远、对不上，整块重翻了一遍）。
+    # 先于下面的整段对照：旁边法文只译了前几条时（A1），按编号只跳过那几条，不把整列都跳过。
+    for source_list in _numbered_lists([box for box in sources if box.unit_id not in found]):
+        partner_list = _matching_list(source_list, _numbered_lists([b for b in partners if id(b) not in claimed]))
+        if partner_list is None:
+            continue
+        claimed.update(id(box) for box in partner_list.members)
+        partner_joined = "\n".join(box.text for box in partner_list.members)
+        whole = set(source_list.numbers) <= set(partner_list.numbers)
+        for source in _list_region(source_list, partner_list, [b for b in sources if b.unit_id not in found]):
+            # 只对上前几条的列复核（对面那几条是不是逐条对应，程序只看编号）。
+            found.setdefault(source.unit_id, ExistingTranslation(source.unit_id, source.text, partner_joined, whole))
+    open_sources = [box for box in sources if box.unit_id not in found]
     # 整段对照：一块多行文字旁边一列一行一条的另一种语言，至少两行才算（一行旁边碰巧有段字不算）。
     # 目标语言是那一块（中译法，BAT 6 法文成段）：旁边那列原文都跳过；原文是那一块（法译中）：这块跳过。
-    open_sources = [box for box in sources if box.unit_id not in found]
     for partner in partners:
         if id(partner) in claimed or not _is_block(partner):
             continue
@@ -283,16 +297,6 @@ def find_existing_translations(
         claimed.add(id(partner))
         for source in column:
             found.setdefault(source.unit_id, ExistingTranslation(source.unit_id, source.text, partner.text, False))
-    # 编号说明整块对照：中文「说明 1.–7.」下面（或旁边）已有一整块「Notes : 1.–7.」，按编号对上就整块跳过，
-    # 连「说明」标题和各条的续行一起（BAT 6 说明页，以前一条条拿去比，上下隔太远、对不上，整块重翻了一遍）。
-    for source_list in _numbered_lists([box for box in sources if box.unit_id not in found]):
-        partner_list = _matching_list(source_list, _numbered_lists([b for b in partners if id(b) not in claimed]))
-        if partner_list is None:
-            continue
-        claimed.update(id(box) for box in partner_list.members)
-        partner_joined = "\n".join(box.text for box in partner_list.members)
-        for source in _list_region(source_list, partner_list, [b for b in sources if b.unit_id not in found]):
-            found.setdefault(source.unit_id, ExistingTranslation(source.unit_id, source.text, partner_joined, True))
     for source in open_sources:
         if source.unit_id in found or not _is_block(source):
             continue
@@ -386,13 +390,17 @@ def _numbered_lists(boxes: Sequence[_Box]) -> list[_NumberedList]:
 
 
 def _matching_list(source: _NumberedList, candidates: Sequence[_NumberedList]) -> _NumberedList | None:
-    """编号对得上（至少八成、至少两条）、紧挨在上下或旁边的另一种语言那块。"""
+    """编号对得上、紧挨在上下或旁边的另一种语言那块：编号至少八成（至少两条）对得上；或者那块只译了前几条
+    （A1：中文 1–12 条，旁边法文只有 1–5 条），它的编号全在原文里、至少三条，也算（只跳过对上的那几条）。"""
     container = source.members[0].container
     h = source.height
-    need = max(2, math.ceil(0.8 * len(set(source.numbers))))
+    numbers = set(source.numbers)
+    need = max(2, math.ceil(0.8 * len(numbers)))
     best: tuple[float, _NumberedList] | None = None
     for other in candidates:
-        if other.members[0].container != container or len(set(source.numbers) & set(other.numbers)) < need:
+        common = numbers & set(other.numbers)
+        partial = len(common) >= 3 and common == set(other.numbers)
+        if other.members[0].container != container or (len(common) < need and not partial):
             continue
         v_gap = max(other.bottom - source.top, source.bottom - other.top)
         h_gap = max(other.left - source.right, source.left - other.right)
@@ -407,9 +415,37 @@ def _matching_list(source: _NumberedList, candidates: Sequence[_NumberedList]) -
     return best[1] if best is not None else None
 
 
+def _member_numbers(source: _NumberedList) -> dict[int, int]:
+    """每一行属于第几条：带编号的那行起，到下一条之前的续行都算这一条。"""
+    owner: dict[int, int] = {}
+    current = 0
+    for box in sorted(source.members, key=lambda b: -b.top):
+        found = _list_numbers(box)
+        if found:
+            current = found[-1]
+        owner[id(box)] = current
+    return owner
+
+
 def _list_region(source: _NumberedList, partner: _NumberedList, boxes: Sequence[_Box]) -> list[_Box]:
-    """编号说明这一块里的所有原文：各条和续行，加第一条左边同一行的「说明：」，加最后一条下面紧接的续行。"""
+    """编号说明这一块里的所有原文：各条和续行，加第一条左边同一行的「说明：」，加最后一条下面紧接的续行。
+
+    对面只译了前几条时（编号少于原文）：只算对上的那几条和它们的续行，加上面的标题。"""
     h = source.height
+    covered = set(partner.numbers)
+    if not set(source.numbers) <= covered:
+        owner = _member_numbers(source)
+        picked = {id(box): box for box in source.members if owner.get(id(box)) in covered}
+        first = max(source.members, key=lambda box: box.top)
+        for box in boxes:
+            if box.container != first.container or id(box) in picked:
+                continue
+            middle = (box.bottom + box.top) / 2
+            beside = first.bottom <= middle <= first.top and first.left - 8.0 * h <= box.right <= first.left + 0.5 * h
+            above = 0 <= box.bottom - first.top <= 2.5 * h and first.left - 2.0 * h <= box.left <= first.left + 2.0 * h
+            if (beside or above) and not _list_numbers(box):
+                picked[id(box)] = box  # 「说明：」标题
+        return list(picked.values())
     picked = {id(box): box for box in source.members}
     first = max(source.members, key=lambda box: box.top)
     container = first.container

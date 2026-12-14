@@ -252,6 +252,59 @@ def legacy_gbk_codepage(path: Path) -> None:
     doc.saveas(path)
 
 
+_FOOTING_ZH = [
+    ("独立基础设计说明:", None),
+    ("1.本工程采用柱下独立基础，地基承载力特征值fak=280kPa，", 0.0),
+    ("基础埋深约-2.500m，基础须进入持力层。", 1.5),
+    ("2.基础混凝土强度等级C30，基础钢筋保护层40mm，柱插筋保护层35mm。", 0.0),
+    ("3.基础的形状和尺寸须与施工图一致。", 0.0),
+    ("4.基底须坐落在未扰动的原状土上，必要时超挖500mm至持力层。", 0.0),
+    ("5.基坑开挖时须排除积水，坑壁须防护，浇筑前须验槽。", 0.0),
+    ("6.基础施工完成后须及时回填，回填土压实系数不小于0.94。", 0.0),
+    ("7.基础垫层采用C15素混凝土，厚100mm，每边宽出基础100mm。", 0.0),
+    ("8.柱插筋在基础内的锚固长度不小于35d。", 0.0),
+    ("9.基础底板钢筋长度大于2500mm时，可交错减短10%。", 0.0),
+    ("10.地脚螺栓须用定位板固定，误差不大于2mm。", 0.0),
+    ("11.基础施工须符合22G101-3图集的要求。", 0.0),
+    ("12.未尽事宜按国家现行规范执行。", 0.0),
+]
+_FOOTING_FR = (
+    "Notes de calcul des fondations\\P"
+    "1. Ce projet adopte des fondations superficielles de type semelles. Capacité portante du sol : 280 kPa. "
+    "Profondeur d'assise : env. 2,50 m.\\P"
+    "2. Béton des semelles classe C30 minimum. Enrobage armatures semelles 40 mm, armatures poteaux 35 mm.\\P"
+    "3. La forme et les dimensions des semelles doivent être conformes aux plans d'exécution approuvés.\\P"
+    "4. Le fond de fouille doit être placé sur sol ferme, non remanié. Si nécessaire, décaisser.\\P"
+    "5. Les déblais doivent être évacués, les fouilles protégées contre infiltrations avant bétonnage."
+)
+
+
+def legacy_notes_bilingual(path: Path) -> None:
+    """A1 那种：独立基础说明 12 条存成了西文乱码（GBK 字节、图声明 ANSI_1252），右边已有一段法文
+    「Notes de calcul des fondations 1.–5.」只译了前 5 条；说明下面是配筋表。"""
+    doc = _new(codepage="ANSI_1252")
+    msp = doc.modelspace()
+    _frame(msp, 90000, 40000)
+    x0, y = 3000.0, 36000.0
+    for line, indent in _FOOTING_ZH:
+        garbled = "".join(_cp1252_char(byte) for byte in line.encode("gbk"))
+        _text(msp, garbled, x0 + (indent or 0.0) * H + (0.0 if indent is None else 1.5 * H), y, layer="A-NOTE")
+        y -= 2.0 * H
+    fr = msp.add_mtext(_FOOTING_FR, dxfattribs={"layer": "A-NOTE", "char_height": 0.8 * H})
+    fr.dxf.insert = (x0 + 42 * H, 36000.0 + 0.5 * H)
+    fr.dxf.width = 30 * H
+    fr.dxf.attachment_point = 1
+    # 说明下面的配筋表
+    top = y - 2.0 * H
+    for r in range(5):
+        for c, w in enumerate((6 * H, 12 * H)):
+            left = x0 + (0 if c == 0 else 6 * H)
+            _rect(msp, left, top - (r + 1) * 2 * H, left + w, top - r * 2 * H, layer="A-TABLE")
+            _text(msp, ("As1", "HA12 e=15cm")[c] if r else ("编号", "配筋")[c], left + 0.5 * H, top - r * 2 * H - 1.4 * H,
+                  layer="A-TABLE")
+    doc.saveas(path)
+
+
 def section_table(path: Path) -> None:
     """截面表：线画格子、表右边一大片空白，像设计院在中文表旁另画一张法文表的那张。"""
     doc = _new()
@@ -422,6 +475,7 @@ SAMPLES = {
     "existing_bilingual": existing_bilingual,
     "bilingual_notes_fr_source": bilingual_notes_fr_source,
     "legacy_gbk_codepage": legacy_gbk_codepage,
+    "legacy_notes_bilingual": legacy_notes_bilingual,
 }
 
 

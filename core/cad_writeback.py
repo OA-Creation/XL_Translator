@@ -899,3 +899,59 @@ def added_line(
     if style:
         body_out = set_style(body_out, style)
     return [head, *body_out, *marker]
+
+
+def repair_garbled_texts(
+    records: list[Any],
+    restore: Callable[[str], str | None],
+    *,
+    encode: Callable[[str, bool], str],
+    can_mark: bool,
+) -> list[dict[str, str]]:
+    """把原图里存成西文乱码的老编码中文（GBK 字节被当西文读）改写成还原出来的中文，位置、字高、图层、
+    样式都不动；返回改了的 ``[{"handle", "garbled", "restored"}]``。
+
+    只改 ``restore`` 认得准的（见 :func:`core.cad_layout_units.restore_legacy_text`）。原图的字记一个
+    ``MARK_RESTORE``（已经挪过位置的并进原来的载荷），再翻一次时还原成原来的样子；我们自己加的字（分图层
+    复制的原文）和重排说明时替换原文的那段（再翻一次按载荷还原原来的实体）直接改。别的写回方式改过的（原文和译文写在一段里等）不碰。
+    """
+    repaired: list[dict[str, str]] = []
+    for start, end in reversed(_entity_ranges(records)):
+        etype = str(records[start].value).strip().upper()
+        if etype not in {"TEXT", "MTEXT", "ATTRIB"}:
+            continue
+        body = list(records[start + 1:end])
+        codes = (3, 1) if etype == "MTEXT" else (1,)
+        raw = "".join(str(r.value) for r in body if r.code in codes)
+        if not raw or raw.isascii():
+            continue
+        restored = restore(raw)
+        if not restored or restored == raw:
+            continue
+        marker = read_marker(body)
+        payload: dict[str, Any] | None = None
+        if marker is not None:
+            kind, text = marker
+            if kind == MARK_RESTORE:
+                try:
+                    payload = json.loads(text) if text else {"set": {}, "del": []}
+                except (ValueError, TypeError):
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+            elif kind not in {MARK_ADDED, MARK_REPLACED}:
+                continue
+        elif can_mark:
+            payload = {"set": {}, "del": []}
+        new_body = _restore_text(etype, strip_marker(body) if payload is not None else body,
+                                 encode(restored, etype == "MTEXT"))
+        if payload is not None:
+            payload.setdefault("text", raw)
+            new_body = append_marker(new_body, marker_records(
+                records[start], MARK_RESTORE, json.dumps(payload, ensure_ascii=True, separators=(",", ":")),
+            ))
+        records[start + 1:end] = new_body
+        handle = next((str(r.value).strip() for r in body if r.code == 5), "")
+        repaired.append({"handle": handle, "garbled": raw, "restored": restored})
+    repaired.reverse()
+    return repaired

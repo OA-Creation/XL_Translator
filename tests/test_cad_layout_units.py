@@ -16,6 +16,7 @@ import pytest
 
 import core.cad_translation as ct
 from core.cad_layout_units import find_existing_translations, restore_legacy_text
+from core.cad_writeback import restore_previous_run
 from core.target_language_check import wrong_target_language
 from core.cad_text_merge import find_layout_merges
 from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
@@ -192,10 +193,18 @@ def test_pipeline_skips_existing_and_restores_legacy(tmp_path, switches_on):
     assert manifest["stats"]["legacy_text_restored"] == 4
     assert "3. 基础钢筋保护层厚度为40。" in sent
     assert not any(restore_legacy_text(text) for text in sent)
-    # 原文一个字节都不动。
-    garbled = _entity_texts(BENCH / "legacy_gbk_codepage.dxf", ("TEXT",))
+    # 原文乱码改写成还原出来的中文，报告里列出；再翻一次时还原成原来的乱码。
+    assert manifest["stats"]["legacy_text_repaired"] == 4
+    report = json.loads((tmp_path / "b.dxf.report.json").read_text(encoding="utf-8"))
+    assert {item["restored"] for item in report["legacy_text_repaired"]} >= {"独立基础设计说明"}
+    garbled = {text for text in _entity_texts(BENCH / "legacy_gbk_codepage.dxf", ("TEXT",)) if restore_legacy_text(text)}
     written = _entity_texts(tmp_path / "b.dxf", ("TEXT", "MTEXT"))
-    assert {text for text in garbled if restore_legacy_text(text)} <= written
+    assert not garbled & written
+    assert "独立基础设计说明" in written
+    records = ct._parse_dxf((tmp_path / "b.dxf").read_text(encoding="utf-8"))
+    restore_previous_run(records)
+    restored = {r.value for r in records if r.code == 1}
+    assert garbled <= restored
 
 
 def test_pipeline_unchanged_with_switches_off(tmp_path, monkeypatch):

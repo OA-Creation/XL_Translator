@@ -539,18 +539,23 @@ class LayoutCore:
                 if found is not None:
                     found.slot = slot
                     return self._note_placement(item, found, "")
-        # 附近空处：右侧往下、下方往右，步长 2 个字高，最远一个块宽 / 块高。
+        # 附近空处：从右侧、下方两个位置往右、往下挪，步长 2 个字高，各方向最远一个块宽 / 块高，近的先试
+        # （以前只试右侧往下、下方往右两串：右边紧挨着一段已有的法文说明时（A1），绕过它的位置试不到）。
         smallest = layouts[-1]
         step = 2.0 * h
         block_w, block_h = right - left, top - bottom
+        reach = max(block_w, block_h)
         tries: list[tuple[float, float, float]] = []
-        k = 1
-        while k * step <= max(block_w, block_h) + 1e-9:
-            if k * step <= block_h + 1e-9:
-                tries.append((k * step, side_x, top - k * step))
-            if k * step <= block_w + 1e-9:
-                tries.append((k * step, left + k * step, below_top))
-            k += 1
+        n = int(reach / step + 1e-9)
+        for i in range(n + 1):
+            for j in range(n + 1):
+                if i == j == 0:
+                    continue
+                dx, dy = i * step, j * step
+                if dy <= block_h + 1e-9:
+                    tries.append((dx + dy, side_x + dx, top - dy))
+                if dx <= block_w + 1e-9:
+                    tries.append((dx + dy, left + dx, below_top - dy))
         for _distance, x0, top_y in sorted(tries):
             found = fits(x0, top_y, smallest)
             if found is not None:
@@ -857,3 +862,169 @@ def _merge_spans(spans: Sequence[tuple[float, float]], tol: float) -> list[tuple
         else:
             merged.append([a, b])
     return [(a, b) for a, b in merged]
+
+
+# ── 表格格内优先（原文同比缩小，maple 2026-12-14「这种有原始表格的，优先走放在表格里面的，可以缩小原表格的字」）──
+
+
+@dataclass(frozen=True)
+class CellText:
+    """格里的一段原文（不斜的单行文字）：``box`` 是原文外框（世界坐标），``translation`` 空表示这段不翻。"""
+
+    key: str
+    box: OrientedBox
+    char_height: float
+    width: float
+    translation: str = ""
+    width_factor: float = 0.9
+    font_class: str = "shx"
+
+
+@dataclass(frozen=True)
+class CellStack:
+    """一格的排法：格里每段原文的新位置（没挪的不列），每条译文的位置；``scale`` 是原文缩到的比例。"""
+
+    moves: tuple[tuple[str, SourceMove], ...]
+    texts: tuple[SideTableText, ...]
+    boxes: tuple[OrientedBox, ...]
+    scale: float
+
+
+def plan_cell_stack(
+    cell: ClosedCellBounds, members: Sequence[CellText], *, params: LayoutParams = LayoutParams(),
+) -> CellStack | None:
+    """译文排进原文所在的那一格，格里别的字一起让位（只用于不斜的格）。
+
+    先不动原文：每条译文放进它原文下方（「译文在上」时上方）到下一段字之间的空里，放得下就只加译文；
+    放不下就把格里所有原文同一比例缩小（最小 ``source_min``），和译文一起从原来的顶边往下重排；
+    原文本来居中的还居中，靠左的还靠左。同一行并排几段字的格、缩到下限还放不下的格返回 ``None``，
+    交给并排译文表或格外标签。
+    """
+    if not members or not any(m.translation.strip() for m in members):
+        return None
+    p = params
+    hmin = min(m.char_height for m in members)
+    pad = p.cell_padding * hmin
+    inner_left, inner_right = cell.x_min + pad, cell.x_max - pad
+    inner_bottom, inner_top = cell.y_min + pad, cell.y_max - pad
+    inner_w, inner_h = inner_right - inner_left, inner_top - inner_bottom
+    if inner_w <= 0 or inner_h <= 0:
+        return None
+    order = sorted(members, key=lambda m: (-m.box.cy, m.box.cx))
+    for upper, lower in zip(order, order[1:]):
+        # 同一行左右并排的几段字（「设计 张三」）上下重排会改了原表的样子：不排。
+        overlap = min(upper.box.cy + upper.box.height / 2, lower.box.cy + lower.box.height / 2) - max(
+            upper.box.cy - upper.box.height / 2, lower.box.cy - lower.box.height / 2)
+        if overlap > 0.3 * min(upper.box.height, lower.box.height):
+            return None
+    above = p.side == "above"
+
+    def wrap_width(m: CellText, size: float, wide: bool) -> float:
+        # 先按原文宽的 ``wrap_ratio`` 倍折行（原图样板法文约 2 倍宽）；这样排不下、要缩字时再放宽到格宽。
+        return inner_w if wide else min(inner_w, max(p.wrap_ratio * m.width, 6.0 * size))
+
+    def centred(m: CellText) -> bool:
+        return abs(m.box.cx - cell.x_mid) <= 0.15 * cell.width
+
+    def x_of(m: CellText, width: float) -> tuple[float, int]:
+        if centred(m):
+            return cell.x_mid, 1
+        left = m.box.cx - m.box.width / 2
+        return max(inner_left, min(left, inner_right - width)), 0
+
+    def text_of(m: CellText, lines: Sequence[str], size: float, width: float, top: float) -> tuple[SideTableText, OrientedBox]:
+        x, halign = x_of(m, width)
+        bottom = top - block_height(len(lines), size, p)
+        left = x - width / 2 if halign == 1 else x
+        box = OrientedBox(left + width / 2, (top + bottom) / 2, width, top - bottom, 0.0)
+        return SideTableText(m.key, tuple(lines), size, (x, top), 2 if halign == 1 else 1), box
+
+    # 1. 原文不动，译文放进原文下方（上方）的空里（格里只有一段字的，原文和译文一起在格里居中，跳过这步）。
+    def in_gaps(wide: bool) -> CellStack | None:
+        texts: list[SideTableText] = []
+        boxes: list[OrientedBox] = []
+        for n, m in enumerate(order):
+            if not m.translation.strip():
+                continue
+            size = p.size_ratio * m.char_height
+            lines, width = wrap_lines(m.translation, wrap_width(m, size, wide), size, m.width_factor, m.font_class)
+            x, halign = x_of(m, width)
+            left = x - width / 2 if halign == 1 else x
+            if width > inner_w + 1e-9 or left < inner_left - 1e-9 or left + width > inner_right + 1e-9:
+                return None
+            need = 0.3 * size + block_height(len(lines), size, p)
+            m_top, m_bottom = m.box.cy + m.box.height / 2, m.box.cy - m.box.height / 2
+            if above:
+                limit = order[n - 1].box.cy - order[n - 1].box.height / 2 if n else inner_top
+                if limit - m_top < need - 1e-9:
+                    return None
+                top = m_top + need
+            else:
+                limit = order[n + 1].box.cy + order[n + 1].box.height / 2 if n + 1 < len(order) else inner_bottom
+                if m_bottom - limit < need - 1e-9:
+                    return None
+                top = m_bottom - 0.3 * size
+            placed, box = text_of(m, lines, size, width, top)
+            texts.append(placed)
+            boxes.append(box)
+        return CellStack((), tuple(texts), tuple(boxes), 1.0)
+
+    if len(order) > 1:
+        for wide in (False, True):
+            found = in_gaps(wide)
+            if found is not None:
+                return found
+
+    # 2. 原文同比缩小，和译文一起重排。
+    def restack(scale: float, wide: bool) -> tuple[list[tuple[CellText, str, tuple[str, ...], float, float]], list[float], list[float]] | None:
+        rows: list[tuple[CellText, str, tuple[str, ...], float, float]] = []  # (原文, 原文/译文, 各行, 字高, 宽)
+        for m in order:
+            s_h = scale * m.char_height
+            s_w = m.width * scale
+            if s_w > inner_w + 1e-9:
+                return None
+            source_row = (m, "source", ("",), s_h, s_w)
+            if m.translation.strip():
+                t_h = max(p.size_min, p.size_ratio * scale) * m.char_height
+                lines, t_w = wrap_lines(m.translation, wrap_width(m, t_h, wide), t_h, m.width_factor, m.font_class)
+                if t_w > inner_w + 1e-9:
+                    return None
+                pair = [source_row, (m, "translation", tuple(lines), t_h, t_w)]
+                rows.extend(reversed(pair) if above else pair)
+            else:
+                rows.append(source_row)
+        heights = [block_height(len(lines), size, p) for _m, _kind, lines, size, _w in rows]
+        gaps = [0.3 * min(rows[i][3], rows[i + 1][3]) for i in range(len(rows) - 1)]
+        if sum(heights) + sum(gaps) > inner_h + 1e-9:
+            return None
+        return rows, heights, gaps
+
+    scale = 1.0
+    stacked = None
+    while scale >= p.source_min - 1e-9 and stacked is None:
+        stacked = restack(scale, False) or restack(scale, True)
+        if stacked is None:
+            scale = round(scale - 0.05, 6)
+    if stacked is None:
+        return None
+    rows, heights, gaps = stacked
+    total = sum(heights) + sum(gaps)
+    # 顶边不动：从格里第一段字原来的顶上往下排（图签的字多半靠上），排到格底不够再整体往上提。
+    first = order[0]
+    top = min(inner_top, first.box.cy + first.box.height / 2) if len(order) > 1 else cell.y_mid + total / 2
+    if top - total < inner_bottom:
+        top = inner_bottom + total
+    moves: list[tuple[str, SourceMove]] = []
+    texts, boxes = [], []
+    for i, (m, kind, lines, size, width) in enumerate(rows):
+        if kind == "source":
+            x, halign = x_of(m, width)
+            moves.append((m.key, SourceMove(x, top - size / 2, size, halign, 2)))
+            left = x - width / 2 if halign == 1 else x
+            boxes.append(OrientedBox(left + width / 2, top - size / 2, width, size, 0.0))
+        else:
+            placed, box = text_of(m, lines, size, width, top)
+            texts.append(placed)
+            boxes.append(box)
+        top -= heights[i] + (gaps[i] if i < len(gaps) else 0.0)
+    return CellStack(tuple(moves), tuple(texts), tuple(boxes), scale)
