@@ -256,14 +256,14 @@ test("Item 117/121: settings-models.ts preserves v11.1.3 classic flat layout and
   assert.equal(claude5.recommended, "off");
   assert.deepEqual(
     modelsMod.resolveThinkingPillOptions(claude5).map((p) => p.label),
-    ["关闭（推荐）", "低", "中", "高", "跟随默认"],
+    ["跟随默认", "关闭（推荐）", "低", "中", "高"],
   );
 
   const o4 = modelsMod.detectThinkingCapability({ provider: "openai", model: "o4-mini" });
   assert.equal(o4.supported, true);
   assert.deepEqual(
     modelsMod.resolveThinkingPillOptions(o4).map((p) => p.label),
-    ["低（推荐）", "中", "高", "跟随默认"],
+    ["跟随默认", "低（推荐）", "中", "高"],
   );
 
   const gpt4oMini = modelsMod.detectThinkingCapability({ provider: "openai", model: "gpt-4o-mini" });

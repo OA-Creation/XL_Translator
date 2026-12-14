@@ -1,8 +1,13 @@
-/* 帮助视图（流光原型 .hhero / .steps / .xcard / .disc）：欢迎区、三步开始、常见问题。
-   版式按舞台宽排：1080 的最小窗口里正文约 740px，三张步骤卡仍是一行三列。 */
+/* 帮助视图：骨架借设置页的 .set-row（左分类 + 右正文，settings.css），这里只管正文里的东西：
+   欢迎区 .hhero、三步开始 .steps / .xcard、常见问题折叠列表、工作原理参考。
+   正文变窄了（1080 的最小窗口里约 480px），三张步骤卡按宽度自动排成两列或一列。 */
 
 .content.help { display: flex; }
-.help-page { display: flex; flex-direction: column; min-width: 0; padding-bottom: 8px; }
+
+/* 分类正文：节标题、节间发丝线用设置页的 .sec / .sh；正文段落和按钮行在这里。 */
+.help-body .help-text { margin: 0; max-width: 680px; font-size: 12.5px; line-height: 1.65; color: var(--ink-2); }
+.help-body .hhero { margin: 4px 0 0; }
+.help-body .hhero + .sec { border-top: 0; }
 
 /* 欢迎区：左上角一抹 --tint 渐变。 */
 .hhero { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; padding: 22px 24px; border: 1px solid var(--line); border-radius: var(--r-lg); background: linear-gradient(135deg, var(--tint), transparent 70%); }
@@ -11,29 +16,25 @@
 .hhero p { margin: 0; max-width: 560px; font-size: 12.5px; line-height: 1.6; color: var(--ink-2); }
 .hhero .acts { flex: none; display: flex; gap: 8px; margin-left: auto; }
 
-.help-h { margin: 22px 0 10px; font-size: 14px; font-weight: var(--fw-650); color: var(--ink); }
-
-/* 三步开始：三张卡错落浮现。 */
-.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+/* 三步开始：放得下三张（每张至少 220px）就一行三列，放不下就一列排三张，不出现「两张加一张」。
+   第二项在正文不到 3×220+2×12=684px 时取 100%（一列），够宽时是负数，max() 取三等分。 */
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(calc((100% - 24px) / 3), min(100%, calc((684px - 100%) * 999))), 1fr)); gap: 12px; }
 .xcard { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); transition: border-color var(--t-fast) var(--ease-out), transform var(--t-base) var(--ease-out), box-shadow var(--t-base) var(--ease-out); }
 .xcard:hover { border-color: var(--line-2); transform: translateY(-1px); box-shadow: var(--sh-md); }
 .xcard .top { display: flex; align-items: center; gap: 10px; }
 .xcard .xi { flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--tint); color: var(--tint-ink); display: grid; place-items: center; }
 .xcard .top b { min-width: 0; font-size: 13px; font-weight: var(--fw-600); color: var(--ink); }
 .xcard p { flex: 1; margin: 0; font-size: 12px; line-height: 1.55; color: var(--ink-3); }
-.xcard .foot, .help-faq-b .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.xcard .foot, .help-faq-b .foot, .help-body .sec-b > .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* 法语按钮文字长（« Ouvrir la configuration des modèles »），卡片窄时允许按钮内换行，不撑破固定高度。 */
 .xcard .foot .btn { max-width: 100%; height: auto; min-height: 28px; padding-block: 4px; white-space: normal; text-align: center; line-height: 1.3; }
-.help .stag > * { animation: help-rise var(--t-slow) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 28ms); }
-@keyframes help-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 /* 常见问题：createFold 盖成原型 .disc 的样子，一条发丝线隔开一问。 */
 .help-faq { border-bottom: 1px solid var(--line); }
 .help-faq .fold { margin-top: 0; }
 .help-faq .fold-h { padding: 11px 0; font-size: 12.5px; }
 .help-faq .fold-b { padding: 0 0 12px; }
-.help-faq-b p { margin: 0 0 10px; max-width: 680px; font-size: 12.5px; line-height: 1.65; color: var(--ink-2); }
-.help-faq-b p:last-child { margin-bottom: 0; }
+.help-faq-b { display: flex; flex-direction: column; gap: 10px; }
 
 /* 迁自设置页的只读参考（翻译流程矩阵与提示词组成剖析）。 */
 .help-flow-wrap { display: flex; flex-direction: column; gap: 14px; }

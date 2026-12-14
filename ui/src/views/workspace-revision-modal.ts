@@ -32,6 +32,13 @@ export function showRevisionModal(st: SurfaceState, entries: Array<{ file: FileI
 
   const options: Array<{ value: RevisionMode | "resolve"; label: string; hint: string }> = [
     {
+      value: "skip",
+      label: t("跳过修订，只翻译其余部分"),
+      hint: single
+        ? t("修订里的文字保持原文不动，其余部分正常翻译。（默认）")
+        : t("修订里的文字保持原文不动。（默认）"),
+    },
+    {
       value: "resolve",
       label: t("先处理修订，再翻译"),
       hint: single
@@ -44,13 +51,6 @@ export function showRevisionModal(st: SurfaceState, entries: Array<{ file: FileI
       hint: single
         ? t("新增和删除的文字都翻译，并保留修订标记，对方打开译文仍能看到改了哪些地方。")
         : t("新增和删除的文字都翻译，保留修订标记。"),
-    },
-    {
-      value: "skip",
-      label: t("跳过修订，只翻译其余部分"),
-      hint: single
-        ? t("修订里的文字保持原文不动，其余部分正常翻译。（默认）")
-        : t("修订里的文字保持原文不动。（默认）"),
     },
   ];
 

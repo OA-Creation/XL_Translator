@@ -311,9 +311,9 @@ export function detectThinkingCapability(args: {
   return { supported: false, levels: [], recommended: "", protocol: "none", source: "unknown" };
 }
 
-const THINKING_PILL_DISPLAY_ORDER = ["off", "low", "medium", "high", "on", "auto"];
+const THINKING_PILL_DISPLAY_ORDER = ["auto", "off", "low", "medium", "high", "on"];
 
-/** 把模型支持的真实思考档位转成胶囊分段按钮（推荐档标注「（推荐）」，跟随默认放末尾）。 */
+/** 把模型支持的真实思考档位转成胶囊分段按钮（推荐档标注「（推荐）」，「跟随默认」是默认值，放第一位）。 */
 export function resolveThinkingPillOptions(
   capability: ThinkingCapability,
 ): { value: string; label: string; title: string }[] {
@@ -481,6 +481,11 @@ function accessModeOptions(role: string): { value: string; label: string; short:
       label: t("跟随{0}", MODEL_ROLE_LABELS[source] || source),
       short: t("跟随{0}", MODEL_ROLE_SHORT_LABELS[source] || source),
     });
+  }
+  // 除文本翻译外，其余角色默认「跟随文本翻译」（settings.py 的默认 source_role），默认项放第一位。
+  if (role !== "translation") {
+    const followIndex = options.findIndex((option) => option.value === `${FOLLOW_PREFIX}translation`);
+    if (followIndex > 0) options.unshift(...options.splice(followIndex, 1));
   }
   return options;
 }
