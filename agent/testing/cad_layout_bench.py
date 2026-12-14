@@ -23,7 +23,7 @@
   我们还是又翻了一遍的条数；
 - ``fragment_groups`` / ``fragment_texts``：同一行紧挨着（间隔 ≤1 个字高、中间没有竖线、同一格）的
   几段原文被拆开各翻各的，组数和条数；
-- ``gap_mean_h`` / ``gap_max_h`` / ``far_count``：译文离原文的空隙（按原文字高计）均值、最大值、超过
+- ``gap_mean_h`` / ``gap_median_h`` / ``gap_max_h`` / ``far_count``：译文离原文的空隙（按原文字高计）均值、中位数、最大值、超过
   3 个字高的条数；
 - ``height_ratio_median`` / ``height_ratio_max``：译文字高 ÷ 原文字高的中位数、最大值；
 - ``joined_single_line``：几段原文（多行文字的几段、说明的几条）的译文被拼成一行的条数；
@@ -49,6 +49,8 @@
 from __future__ import annotations
 
 import argparse
+import bisect
+import functools
 import hashlib
 import itertools
 import json
@@ -65,17 +67,17 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.cad_bilingual_v3 import resolve_dxf_text_geometry
-from core.cad_control_codes import strip_cad_controls
-from core.cad_layout import _style_fonts
-from core.cad_layout_units import _content_matches
-from core.cad_translation import (
+from core.cad_bilingual_v3 import resolve_dxf_text_geometry  # noqa: E402
+from core.cad_control_codes import strip_cad_controls  # noqa: E402
+from core.cad_layout import _style_fonts  # noqa: E402
+from core.cad_layout_units import _content_matches  # noqa: E402
+from core.cad_translation import (  # noqa: E402
     CadPipelineOptions,
     CadTranslationPipeline,
     _detect_dxf_encoding,
     _read_dxf_records,
 )
-from core.text_language import TARGET, classify_text_language
+from core.text_language import TARGET, classify_text_language  # noqa: E402
 
 SAMPLES_DIR = ROOT / "tests" / "fixtures" / "cad" / "layout_bench"
 TEXT_TYPES = {"TEXT", "MTEXT", "ATTRIB"}
@@ -125,6 +127,11 @@ class Drawing:
     texts: list[TextItem]
     horizontals: list[tuple[float, float, float]]  # y, x0, x1
     verticals: list[tuple[float, float, float]]  # x, y0, y1
+    _line_index: _LineIndex | None = field(default=None, init=False, repr=False, compare=False)
+    _container_cache: dict[
+        tuple[tuple[float, float, float, float], float],
+        tuple[float, float, float, float] | None,
+    ] = field(default_factory=dict, init=False, repr=False, compare=False)
 
 
 @dataclass
@@ -180,6 +187,7 @@ class Metrics:
             "fragment_groups": self.fragment_groups,
             "fragment_texts": self.fragment_texts,
             "gap_mean_h": round(statistics.fmean(self.gaps_h), 2) if self.gaps_h else 0.0,
+            "gap_median_h": round(statistics.median(self.gaps_h), 2) if self.gaps_h else 0.0,
             "gap_max_h": round(max(self.gaps_h), 2) if self.gaps_h else 0.0,
             "far_count": sum(1 for g in self.gaps_h if g > 3.0),
             "height_ratio_median": round(statistics.median(self.height_ratios), 2) if self.height_ratios else 0.0,
@@ -449,32 +457,286 @@ def _union(boxes: Iterable[tuple[float, float, float, float]]) -> tuple[float, f
     return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
 
 
+_SortedLines = tuple[list[float], list[tuple[float, float, float]]]
+
+
+class _LineIndex:
+    """把横线按 x 分桶（桶内按 y 排）、竖线按 y 分桶（桶内按 x 排），供 container 和竖线阻隔快速查询。"""
+
+    def __init__(
+        self,
+        horizontals: list[tuple[float, float, float]],
+        verticals: list[tuple[float, float, float]],
+    ) -> None:
+        self.sig = (len(horizontals), len(verticals))
+        self.h_step, self.h_buckets, self.h_wide = self._build(horizontals)
+        self.v_step, self.v_buckets, self.v_wide = self._build(verticals)
+
+    @staticmethod
+    def _build(
+        segments: list[tuple[float, float, float]],
+    ) -> tuple[float, dict[int, _SortedLines], _SortedLines]:
+        if not segments:
+            return 1.0, {}, ([], [])
+        lengths = [hi - lo for _, lo, hi in segments if hi > lo and math.isfinite(hi - lo)]
+        step = max(1.0, (statistics.median(lengths) if lengths else 1.0) * 2.0)
+        raw_buckets: dict[int, list[tuple[float, float, float]]] = {}
+        raw_wide: list[tuple[float, float, float]] = []
+        for seg in segments:
+            val, lo, hi = seg
+            if not (math.isfinite(val) and math.isfinite(lo) and math.isfinite(hi)):
+                continue
+            b0 = math.floor(lo / step)
+            b1 = math.floor(hi / step)
+            if b1 - b0 > 32:
+                raw_wide.append(seg)
+            else:
+                for b in range(b0, b1 + 1):
+                    raw_buckets.setdefault(b, []).append(seg)
+
+        def _pack(items: list[tuple[float, float, float]]) -> _SortedLines:
+            items.sort(key=lambda s: s[0])
+            return ([s[0] for s in items], items)
+
+        buckets = {b: _pack(items) for b, items in raw_buckets.items()}
+        wide = _pack(raw_wide) if raw_wide else ([], [])
+        return step, buckets, wide
+
+
+def _get_line_index(drawing: Drawing) -> _LineIndex:
+    sig = (len(drawing.horizontals), len(drawing.verticals))
+    if drawing._line_index is None or drawing._line_index.sig != sig:
+        drawing._line_index = _LineIndex(drawing.horizontals, drawing.verticals)
+        drawing._container_cache.clear()
+    return drawing._line_index
+
+
+def _nearest_above(
+    sorted_pair: _SortedLines | None,
+    coord: float,
+    cross: float,
+    hi_limit: float,
+) -> float | None:
+    if not sorted_pair:
+        return None
+    keys, segs = sorted_pair
+    idx = bisect.bisect_left(keys, coord)
+    n = len(keys)
+    while idx < n and keys[idx] <= hi_limit:
+        val, lo, hi = segs[idx]
+        if lo <= cross <= hi:
+            return val
+        idx += 1
+    return None
+
+
+def _nearest_below(
+    sorted_pair: _SortedLines | None,
+    coord: float,
+    cross: float,
+    lo_limit: float,
+) -> float | None:
+    if not sorted_pair:
+        return None
+    keys, segs = sorted_pair
+    idx = bisect.bisect_right(keys, coord) - 1
+    while idx >= 0 and keys[idx] >= lo_limit:
+        val, lo, hi = segs[idx]
+        if lo <= cross <= hi:
+            return val
+        idx -= 1
+    return None
+
+
+class _BoxGrid:
+    """按 2D 网格索引文字外框，支持按原始顺序返回相交候选和精确最近邻查询。"""
+
+    def __init__(self, items: list[TextItem]) -> None:
+        self.items = items
+        spans = [
+            max(t.box[2] - t.box[0], t.box[3] - t.box[1])
+            for t in items
+            if math.isfinite(t.box[0]) and math.isfinite(t.box[1])
+            and math.isfinite(t.box[2]) and math.isfinite(t.box[3])
+            and (t.box[2] > t.box[0] or t.box[3] > t.box[1])
+        ]
+        self.step = max(1.0, (statistics.median(spans) if spans else 1.0) * 2.0)
+        self.cells: dict[tuple[int, int], list[int]] = {}
+        self.large: list[int] = []
+        step = self.step
+        for idx, item in enumerate(items):
+            x0, y0, x1, y1 = item.box
+            if not (math.isfinite(x0) and math.isfinite(y0) and math.isfinite(x1) and math.isfinite(y1)):
+                self.large.append(idx)
+                continue
+            gx0, gx1 = math.floor(x0 / step), math.floor(x1 / step)
+            gy0, gy1 = math.floor(y0 / step), math.floor(y1 / step)
+            if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64:
+                self.large.append(idx)
+                continue
+            for gx in range(gx0, gx1 + 1):
+                for gy in range(gy0, gy1 + 1):
+                    self.cells.setdefault((gx, gy), []).append(idx)
+
+    def query(self, box: tuple[float, float, float, float]) -> list[int]:
+        x0, y0, x1, y1 = box
+        if not (math.isfinite(x0) and math.isfinite(y0) and math.isfinite(x1) and math.isfinite(y1)):
+            return list(range(len(self.items)))
+        step = self.step
+        gx0, gx1 = math.floor(x0 / step), math.floor(x1 / step)
+        gy0, gy1 = math.floor(y0 / step), math.floor(y1 / step)
+        if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 256:
+            return list(range(len(self.items)))
+        seen: set[int] = set(self.large)
+        cells = self.cells
+        for gx in range(gx0, gx1 + 1):
+            for gy in range(gy0, gy1 + 1):
+                bucket = cells.get((gx, gy))
+                if bucket:
+                    seen.update(bucket)
+        return sorted(seen)
+
+    def nearest(self, box: tuple[float, float, float, float]) -> TextItem | None:
+        if not self.items:
+            return None
+        x0, y0, x1, y1 = box
+        if not (math.isfinite(x0) and math.isfinite(y0) and math.isfinite(x1) and math.isfinite(y1)):
+            return min(self.items, key=lambda s: _gap(s.box, box))
+        step = self.step
+        gx0, gx1 = math.floor(x0 / step), math.floor(x1 / step)
+        gy0, gy1 = math.floor(y0 / step), math.floor(y1 / step)
+        if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64:
+            return min(self.items, key=lambda s: _gap(s.box, box))
+        best_idx = -1
+        best_dist = math.inf
+        checked: set[int] = set()
+        items = self.items
+        cells = self.cells
+        for idx in self.large:
+            checked.add(idx)
+            d = _gap(items[idx].box, box)
+            if d < best_dist or (d == best_dist and (best_idx < 0 or idx < best_idx)):
+                best_dist = d
+                best_idx = idx
+        prev_r = -1
+        for r in (0, 1, 2, 4, 8):
+            for gx in range(gx0 - r, gx1 + r + 1):
+                for gy in range(gy0 - r, gy1 + r + 1):
+                    if prev_r >= 0 and (gx0 - prev_r <= gx <= gx1 + prev_r and gy0 - prev_r <= gy <= gy1 + prev_r):
+                        continue
+                    bucket = cells.get((gx, gy))
+                    if not bucket:
+                        continue
+                    for idx in bucket:
+                        if idx in checked:
+                            continue
+                        checked.add(idx)
+                        d = _gap(items[idx].box, box)
+                        if d < best_dist or (d == best_dist and (best_idx < 0 or idx < best_idx)):
+                            best_dist = d
+                            best_idx = idx
+            if best_idx >= 0 and best_dist <= r * step:
+                return items[best_idx]
+            prev_r = r
+        return min(items, key=lambda s: _gap(s.box, box))
+
+
 def container(drawing: Drawing, item: TextItem) -> tuple[float, float, float, float] | None:
     """原文所在的封闭小格或房间：上下左右最近的、跨过原文中心的四条线围成的框。"""
+    index = _get_line_index(drawing)
+    cache_key = (item.box, item.height)
+    cached = drawing._container_cache.get(cache_key, _MISSING)
+    if cached is not _MISSING:
+        return cached
     cx, cy = item.center
+    if not (math.isfinite(cx) and math.isfinite(cy)):
+        drawing._container_cache[cache_key] = None
+        return None
     h = max(item.height, 1e-6)
-    above = [y for y, x0, x1 in drawing.horizontals if x0 <= cx <= x1 and y >= cy]
-    below = [y for y, x0, x1 in drawing.horizontals if x0 <= cx <= x1 and y <= cy]
-    left = [x for x, y0, y1 in drawing.verticals if y0 <= cy <= y1 and x <= cx]
-    right = [x for x, y0, y1 in drawing.verticals if y0 <= cy <= y1 and x >= cx]
-    if not (above and below and left and right):
+    max_dy = 20.0 * h * (1.0 + 1e-9)
+    max_dx = 60.0 * h * (1.0 + 1e-9)
+    h_bucket = index.h_buckets.get(math.floor(cx / index.h_step))
+    above_b = _nearest_above(h_bucket, cy, cx, cy + max_dy)
+    above_w = _nearest_above(index.h_wide, cy, cx, cy + max_dy)
+    if above_b is None:
+        above = above_w
+    elif above_w is None:
+        above = above_b
+    else:
+        above = min(above_b, above_w)
+    if above is None:
+        drawing._container_cache[cache_key] = None
         return None
-    box = (max(left), max(below), min(right), min(above))
-    if box[2] - box[0] > 60 * h or box[3] - box[1] > 20 * h:
+    below_limit = max(cy - max_dy, above - max_dy)
+    below_b = _nearest_below(h_bucket, cy, cx, below_limit)
+    below_w = _nearest_below(index.h_wide, cy, cx, below_limit)
+    if below_b is None:
+        below = below_w
+    elif below_w is None:
+        below = below_b
+    else:
+        below = max(below_b, below_w)
+    if below is None or above - below > 20 * h:
+        drawing._container_cache[cache_key] = None
         return None
+    v_bucket = index.v_buckets.get(math.floor(cy / index.v_step))
+    right_b = _nearest_above(v_bucket, cx, cy, cx + max_dx)
+    right_w = _nearest_above(index.v_wide, cx, cy, cx + max_dx)
+    if right_b is None:
+        right = right_w
+    elif right_w is None:
+        right = right_b
+    else:
+        right = min(right_b, right_w)
+    if right is None:
+        drawing._container_cache[cache_key] = None
+        return None
+    left_limit = max(cx - max_dx, right - max_dx)
+    left_b = _nearest_below(v_bucket, cx, cy, left_limit)
+    left_w = _nearest_below(index.v_wide, cx, cy, left_limit)
+    if left_b is None:
+        left = left_w
+    elif left_w is None:
+        left = left_b
+    else:
+        left = max(left_b, left_w)
+    if left is None or right - left > 60 * h:
+        drawing._container_cache[cache_key] = None
+        return None
+    box = (left, below, right, above)
     # 原文本身要在框里（文字压在线上的不算格里的字）。
     tol = 0.1 * h
     if item.box[0] < box[0] - tol or item.box[2] > box[2] + tol or item.box[1] < box[1] - tol or item.box[3] > box[3] + tol:
+        drawing._container_cache[cache_key] = None
         return None
+    drawing._container_cache[cache_key] = box
     return box
+
+
+_MISSING: Any = object()
 
 
 def _vertical_line_between(drawing: Drawing, a: TextItem, b: TextItem) -> bool:
     lo, hi = sorted((a.box[2], b.box[0])) if a.box[0] <= b.box[0] else sorted((b.box[2], a.box[0]))
     y = (a.center[1] + b.center[1]) / 2
-    return any(lo <= x <= hi and y0 <= y <= y1 for x, y0, y1 in drawing.verticals)
+    if not (math.isfinite(lo) and math.isfinite(hi) and math.isfinite(y)):
+        return False
+    index = _get_line_index(drawing)
+    for sorted_pair in (index.v_buckets.get(math.floor(y / index.v_step)), index.v_wide):
+        if not sorted_pair:
+            continue
+        keys, segs = sorted_pair
+        idx = bisect.bisect_left(keys, lo)
+        n = len(keys)
+        while idx < n and keys[idx] <= hi:
+            _, y0, y1 = segs[idx]
+            if y0 <= y <= y1:
+                return True
+            idx += 1
+    return False
 
 
+@functools.lru_cache(maxsize=65536)
 def _wordy(text: str, lang: str) -> bool:
     """像一句话的文字（两个以上的词或两个以上汉字），面积、编号这类不算「已有译文」。"""
     if lang.startswith(("zh", "ja", "ko")):
@@ -486,6 +748,12 @@ def _wordy(text: str, lang: str) -> bool:
     return any(w != w.upper() and len(w) >= 3 for w in words) and (len(words) >= 2 or any(len(w) >= 5 for w in words))
 
 
+@functools.lru_cache(maxsize=65536)
+def _classify_lang(text: str, target_lang: str) -> Any:
+    return classify_text_language(text, target_lang)
+
+
+@functools.lru_cache(maxsize=65536)
 def legacy_gbk(text: str) -> str | None:
     """GBK 字节被当成西文（cp1252）读出来的串，还原成中文；不是就返回 None。"""
     high = sum(1 for ch in text if 0x80 <= ord(ch) <= 0xFF)
@@ -513,9 +781,20 @@ def _drop_clause_number(source: str, text: str) -> str:
     return re.sub(rf"\s+{n}\s*[.、]?\s*$", "", text)
 
 
+@functools.lru_cache(maxsize=65536)
 def _norm(text: str) -> str:
     # 兼容字体写回时 œ 会换成 oe，配对时两边都按拆开算。
     return re.sub(r"\s+", "", text.translate(_LIGATURES))
+
+
+def _insert_prefix(handle: str) -> str:
+    """图块内实体句柄（如 ``INS/RAW`` 或 ``OUTER/INNER/RAW``）的 INSERT 前缀；模型/图纸空间实体返回空串。"""
+    prefix, sep, _ = handle.rpartition("/")
+    return prefix if sep else ""
+
+
+def _item_identity(item: TextItem) -> tuple[Any, ...]:
+    return (item.handle, item.etype, item.layer, item.text, item.height, item.line_count, item.box)
 
 
 # ── 量指标 ───────────────────────────────────────────────────────────────────
@@ -547,56 +826,136 @@ def measure(
     new_texts = [t for t in output.texts if source_text_of.get(t.handle) != t.text]
     # 说明条款的编号程序会挪回译文开头（假模型把编号写在句尾）：配对时去掉开头、句尾的条款编号再比。
     norm_values = {_norm(_drop_clause_number(k, v)): k for k, v in (translations or {}).items() if _norm(v)}
+    sorted_norm_values = sorted(((v, k) for v, k in norm_values.items() if v), key=lambda kv: -len(kv[0]))
+    sorted_norm_neg_lens = [-len(v) for v, _ in sorted_norm_values]
 
     def _skey(item: TextItem) -> str:
         # 老编码中文按还原出来的中文送翻（CAD 排版第 2 步），送翻的键是还原后的中文。
         return _norm(legacy_gbk(item.text) or item.text)
 
+    skey_of: dict[int, str] = {}
+    by_skey: dict[str, list[TextItem]] = {}
+    by_prefix_skey: dict[tuple[str, str], list[TextItem]] = {}
+    for s in source.texts:
+        sk = _skey(s)
+        skey_of[id(s)] = sk
+        if sk:
+            by_skey.setdefault(sk, []).append(s)
+            sp = _insert_prefix(s.handle)
+            if sp:
+                by_prefix_skey.setdefault((sp, sk), []).append(s)
+    unique_skeys = list(by_skey.items())
+    sub_pool_cache: dict[str, list[TextItem]] = {}
+
+    def _sub_pool(nk: str) -> list[TextItem]:
+        cached = sub_pool_cache.get(nk)
+        if cached is not None:
+            return cached
+        if not nk:
+            sub_pool_cache[nk] = []
+            return []
+        result: list[TextItem] = []
+        for sk, items in unique_skeys:
+            if sk in nk or nk in sk:
+                result.extend(items)
+        sub_pool_cache[nk] = result
+        return result
+
+    non_target_grid: _BoxGrid | None = None
+    non_target_by_prefix: dict[str, list[TextItem]] = {}
+    non_target_prefix_grids: dict[str, _BoxGrid] = {}
+    if translations is None:
+        non_target_sources = [s for s in source.texts if _classify_lang(s.text, target_lang) != TARGET]
+        non_target_grid = _BoxGrid(non_target_sources)
+        for s in non_target_sources:
+            sp = _insert_prefix(s.handle)
+            if sp:
+                non_target_by_prefix.setdefault(sp, []).append(s)
+
+    output_grid = _BoxGrid(output.texts)
+    output_areas = [_area(t.box) for t in output.texts]
+
     def is_translation(item: TextItem) -> list[str]:
         """这段新文字里含哪些译文（返回原文键）；真图模式按语言判断。"""
         if translations is None:
-            return ["?"] if classify_text_language(item.text, target_lang) == TARGET else []
+            return ["?"] if _classify_lang(item.text, target_lang) == TARGET else []
         text = _norm(item.text)
-        # 长的译文先认、占住位置；短译文（如表头一个词）只在没被长译文盖住的地方出现才算——假模型的词会重复。
+        if not text:
+            return []
+        exact_key = norm_values.get(text)
+        if exact_key is not None:
+            return [exact_key]
+        # 长的译文先认、占住位置；短译文（如表头一个词）只在没和已占位置重叠的地方出现才算——假模型的词会重复。
+        text_len = len(text)
         keys: list[str] = []
         covered: list[tuple[int, int]] = []
-        for value, key in sorted(norm_values.items(), key=lambda kv: -len(kv[0])):
-            if not value:
-                continue
+        covered_chars = 0
+        start_idx = bisect.bisect_left(sorted_norm_neg_lens, -text_len)
+        for value, key in itertools.islice(sorted_norm_values, start_idx, None):
             start = text.find(value)
             while start >= 0:
                 end = start + len(value)
-                if not any(a <= start and end <= b for a, b in covered):
+                if not any(start < b and a < end for a, b in covered):
                     keys.append(key)
                     covered.append((start, end))
+                    covered_chars += end - start
                     break
                 start = text.find(value, start + 1)
-        if not keys and len(text) >= 3:
+            if covered_chars >= text_len:
+                break
+        if not keys and text_len >= 3:
             # 一句译文被拆成上下几个实体（格内两行写法）：这段是某句译文的一截。
-            partial = [key for value, key in norm_values.items() if text in value]
+            partial: list[str] = []
+            for value, key in sorted_norm_values:
+                if len(value) < text_len:
+                    break
+                if text in value:
+                    partial.append(key)
+                    if len(partial) > 1:
+                        break
             keys = partial if len(partial) == 1 else []
         return keys
 
     def sources_for(item: TextItem, keys: list[str]) -> list[TextItem]:
+        prefix = _insert_prefix(item.handle)
         if translations is None:
-            candidates = [s for s in source.texts if classify_text_language(s.text, target_lang) != TARGET]
-            return [min(candidates, key=lambda s: _gap(s.box, item.box))] if candidates else []
+            if prefix:
+                same = non_target_by_prefix.get(prefix)
+                if same:
+                    if len(same) > 256:
+                        pgrid = non_target_prefix_grids.get(prefix)
+                        if pgrid is None:
+                            pgrid = _BoxGrid(same)
+                            non_target_prefix_grids[prefix] = pgrid
+                        nearest = pgrid.nearest(item.box)
+                        return [nearest] if nearest is not None else []
+                    return [min(same, key=lambda s: _gap(s.box, item.box))]
+            if non_target_grid is not None:
+                nearest = non_target_grid.nearest(item.box)
+                return [nearest] if nearest is not None else []
+            return []
         found: list[TextItem] = []
         for key in keys:
             nk = _norm(key)
-            exact = [s for s in source.texts if _skey(s) == nk]
+            exact = by_skey.get(nk)
+            if exact:
+                pool = (by_prefix_skey.get((prefix, nk)) or exact) if prefix else exact
+                found.append(min(pool, key=lambda s: _gap(s.box, item.box)))
+                continue
             # 合并送翻（几段原文一句译文）或一段多行文字拆段送翻（一段原文几句译文）都要认。
-            pool = exact or [s for s in source.texts if _skey(s) and (_skey(s) in nk or nk in _skey(s))]
+            pool = _sub_pool(nk)
             if not pool:
                 continue
-            if exact:
-                found.append(min(exact, key=lambda s: _gap(s.box, item.box)))
-            else:
-                near = min(pool, key=lambda s: _gap(s.box, item.box))
-                found.extend(s for s in pool if _gap(s.box, near.box) <= 3 * max(near.height, 1e-6))
+            if prefix:
+                same = [s for s in pool if _insert_prefix(s.handle) == prefix]
+                if same:
+                    pool = same
+            near = min(pool, key=lambda s: _gap(s.box, item.box))
+            found.extend(s for s in pool if _gap(s.box, near.box) <= 3 * max(near.height, 1e-6))
         return found
 
     placed_keys: set[str] = set()
+    matched_single_sources: set[tuple[Any, ...]] = set()
     for item in new_texts:
         keys = is_translation(item)
         if not keys:
@@ -605,22 +964,30 @@ def measure(
         sources = sources_for(item, keys)
         if not sources:
             continue
+        if translations is None and len(sources) == 1:
+            matched_single_sources.add(_item_identity(sources[0]))
         metrics.translation_entities += 1
         src_box = _union(s.box for s in sources)
         h = min(s.height for s in sources) or 1.0
         # 压字：和图上任何别的文字（含别的译文、留着的原文）重叠。
         source_handles = {s.handle for s in sources}
-        for other in output.texts:
+        item_area = _area(item.box)
+        ax0, ay0, ax1, ay1 = item.box
+        for other_idx in output_grid.query(item.box):
+            other = output.texts[other_idx]
             if other.handle == item.handle:
                 continue
-            overlap = _overlap_area(item.box, other.box)
-            if overlap > 0.05 * max(1e-9, min(_area(item.box), _area(other.box))):
+            bx0, by0, bx1, by1 = other.box
+            if ax1 <= bx0 or bx1 <= ax0 or ay1 <= by0 or by1 <= ay0:
+                continue
+            overlap = (min(ax1, bx1) - max(ax0, bx0)) * (min(ay1, by1) - max(ay0, by0))
+            if overlap > 0.05 * max(1e-9, min(item_area, output_areas[other_idx])):
                 metrics.overlap += 1
                 if source_text_of.get(other.handle) != other.text:
                     kind = "translation"
                 elif other.handle in source_handles:
                     kind = "own_source"
-                elif _wordy(other.text, target_lang) and classify_text_language(other.text, target_lang) == TARGET:
+                elif _wordy(other.text, target_lang) and _classify_lang(other.text, target_lang) == TARGET:
                     kind = "existing_target"
                 else:
                     kind = "other_source"
@@ -666,23 +1033,42 @@ def measure(
             metrics.example("joined_single_line", item.text)
 
     # 原文侧：翻了哪些、重复翻译、拆片、老编码漏译。
+    placed_by_norm: dict[str, str] = {}
+    placed_norm_pairs: list[tuple[str, str]] = []
+    for k in placed_keys:
+        pk = _norm(k)
+        placed_by_norm.setdefault(pk, k)
+        if pk:
+            placed_norm_pairs.append((k, pk))
+    placed_norm_set = set(placed_by_norm)
+    placed_norm_nonempty = [pk for _, pk in placed_norm_pairs]
+    got_cache: dict[str, bool] = {}
+
     def got_translation(item: TextItem) -> bool:
         if translations is None:
-            return any(sources_for(t, ["?"]) == [item] for t in new_texts if is_translation(t))
-        nk = _skey(item)
-        return any(nk == _norm(k) or (nk and (nk in _norm(k) or _norm(k) in nk)) for k in placed_keys)
+            return _item_identity(item) in matched_single_sources
+        nk = skey_of[id(item)]
+        cached = got_cache.get(nk)
+        if cached is not None:
+            return cached
+        hit = nk in placed_norm_set or (bool(nk) and any(nk in pk or pk in nk for pk in placed_norm_nonempty))
+        got_cache[nk] = hit
+        return hit
 
     translated = [s for s in source.texts if got_translation(s)]
     metrics.translated_sources = len(translated)
     if translations is not None:
         metrics.unplaced = sum(1 for k in translations if k not in placed_keys and translations[k] != k)
     targets = [t for t in source.texts if _wordy(t.text, target_lang) and not legacy_gbk(t.text)]
+    targets_grid = _BoxGrid(targets)
     truth_keys = {_norm(k) for k in truth} if truth is not None else None
     for item in translated:
         h = max(item.height, 1e-6)
-        if truth_keys is not None and _skey(item) not in truth_keys:
+        if truth_keys is not None and skey_of[id(item)] not in truth_keys:
             continue
-        for other in targets:
+        query_box = (item.box[0] - 6.0 * h, item.box[1] - 2.5 * h, item.box[2] + 6.0 * h, item.box[3] + 2.5 * h)
+        for other_idx in targets_grid.query(query_box):
+            other = targets[other_idx]
             if other.handle == item.handle:
                 continue
             overlap_x = min(item.box[2], other.box[2]) - max(item.box[0], other.box[0])
@@ -704,29 +1090,50 @@ def measure(
                 break
     key_of: dict[str, str] = {}
     if translations is not None:
+        whole_cache: dict[str, str | None] = {}
         for s in translated:
             # 合成一句翻的几段（「染整车间」「(130人)」→「染整车间(130人)」）共用整句那条译文，不算拆片。
-            nk = _skey(s)
-            exact = next((k for k in placed_keys if _norm(k) == nk), None)
-            whole = max((k for k in placed_keys if nk and nk in _norm(k)), key=len, default=None)
-            key_of[s.handle] = exact or whole or s.text
+            nk = skey_of[id(s)]
+            found_key = placed_by_norm.get(nk)
+            if not found_key and nk:
+                if nk not in whole_cache:
+                    whole_cache[nk] = max((k for k, pk in placed_norm_pairs if nk in pk), key=len, default=None)
+                found_key = whole_cache[nk]
+            key_of[s.handle] = found_key or s.text
     groups: list[set[str]] = []
     by_handle = {s.handle: s for s in translated}
-    for a, b in itertools.combinations(translated, 2):
-        if translations is not None and key_of.get(a.handle) == key_of.get(b.handle):
+    ordered_translated = sorted(enumerate(translated), key=lambda pair: pair[1].box[1])
+    matched_pairs: list[tuple[int, int, str, str]] = []
+    n_translated = len(ordered_translated)
+    for i in range(n_translated):
+        idx_i, t_i = ordered_translated[i]
+        h_i = t_i.height
+        if not h_i:
             continue
-        ha, hb = a.height, b.height
-        if not ha or not hb or abs(ha - hb) > 0.2 * max(ha, hb):
-            continue
-        if abs(a.box[1] - b.box[1]) > 0.3 * ha:
-            continue
-        gap = max(a.box[0], b.box[0]) - min(a.box[2], b.box[2])
-        if gap > 1.0 * ha or gap < -0.5 * ha:
-            continue
-        if _vertical_line_between(source, a, b) or container(source, a) != container(source, b):
-            continue
-        hit = [g for g in groups if a.handle in g or b.handle in g]
-        merged = {a.handle, b.handle}.union(*hit) if hit else {a.handle, b.handle}
+        # abs(ha - hb) <= 0.2 * max(ha, hb) 时 max(ha, hb) <= 1.25 * h_i，故 0.3 * ha <= 0.375 * h_i。
+        y_limit = t_i.box[1] + 0.375 * h_i
+        for j in range(i + 1, n_translated):
+            idx_j, t_j = ordered_translated[j]
+            if t_j.box[1] > y_limit:
+                break
+            a, b = (t_i, t_j) if idx_i < idx_j else (t_j, t_i)
+            if translations is not None and key_of.get(a.handle) == key_of.get(b.handle):
+                continue
+            ha, hb = a.height, b.height
+            if not ha or not hb or abs(ha - hb) > 0.2 * max(ha, hb):
+                continue
+            if abs(a.box[1] - b.box[1]) > 0.3 * ha:
+                continue
+            gap = max(a.box[0], b.box[0]) - min(a.box[2], b.box[2])
+            if gap > 1.0 * ha or gap < -0.5 * ha:
+                continue
+            if _vertical_line_between(source, a, b) or container(source, a) != container(source, b):
+                continue
+            matched_pairs.append((min(idx_i, idx_j), max(idx_i, idx_j), a.handle, b.handle))
+    matched_pairs.sort()
+    for _ia, _ib, ha_handle, hb_handle in matched_pairs:
+        hit = [g for g in groups if ha_handle in g or hb_handle in g]
+        merged = {ha_handle, hb_handle}.union(*hit) if hit else {ha_handle, hb_handle}
         groups = [g for g in groups if g not in hit] + [merged]
     metrics.fragment_groups = len(groups)
     metrics.fragment_texts = sum(len(g) for g in groups)
@@ -935,7 +1342,8 @@ _COLUMNS = (
     ("name", "样图"), ("translation_entities", "译文条数"), ("overlap_rate", "压字率"),
     ("out_of_container_rate", "出格率"), ("wide_single_line_20", "单行超 2 倍"),
     ("duplicate_existing", "重复翻译"), ("fragment_texts", "拆片条数"), ("gap_mean_h", "平均距离(字高)"),
-    ("far_count", "超 3 字高"), ("height_ratio_median", "字高比"), ("height_ratio_max", "最大字高比"),
+    ("gap_median_h", "中位距离(字高)"), ("far_count", "超 3 字高"), ("height_ratio_median", "字高比"),
+    ("height_ratio_max", "最大字高比"),
     ("joined_single_line", "多段并成一行"), ("unplaced", "未落位"),
     ("legacy_gbk_untranslated", "老编码漏译"), ("side_table_texts", "并排表"),
     ("pair_check_pairs", "模型核对对数"), ("pair_check_requests", "核对请求"), ("pair_check_chars", "核对发送字数"),
