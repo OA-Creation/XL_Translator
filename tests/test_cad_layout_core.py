@@ -89,6 +89,23 @@ def test_label_takes_other_side_when_below_is_taken_and_never_overlaps():
     assert not placed.box.intersects(blocker) and not placed.box.intersects(source)
 
 
+def test_labels_in_one_row_take_the_same_side():
+    sources = [_box(x, 0, x + 40, 10) for x in (0, 100, 200)]
+    blocker = _box(195, -30, 260, -2)  # 只有第三条下面有字
+    items = [_item(str(n), "Salle", box) for n, box in enumerate(sources)]
+    placed = LayoutCore(0.0, [*sources, blocker], []).place(items)
+    assert {p.slot for p in placed} == {"above"}
+    assert len({round(_bounds(p)[2], 6) for p in placed}) == 1  # 译文排成一排
+
+
+def test_row_falls_back_to_each_on_its_own_when_no_common_side():
+    sources = [_box(x, 0, x + 40, 10) for x in (0, 100)]
+    walls = [_box(-5, -30, 50, -2), _box(95, 12, 150, 40)]  # 第一条下面堵、第二条上面堵
+    placed = {p.key: p for p in LayoutCore(0.0, [*sources, *walls], []).place(
+        [_item(str(n), "Salle", box) for n, box in enumerate(sources)])}
+    assert placed["0"].slot == "above" and placed["1"].slot == "below"
+
+
 def test_label_wraps_long_translation_to_twice_the_source_width():
     source = _box(0, 0, 40, 10)
     placed = LayoutCore(0.0, [source], []).place(

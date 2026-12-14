@@ -240,8 +240,12 @@ class LayoutCore:
                               round(_to_local(item.source.cx, item.source.cy, self.rotation)[0], 6)),
         )
         placed: list[Placement] = []
+        locked = self._place_rows(order)
         for item in order:
-            result = None
+            result = locked.get(item.key)
+            if result is not None:
+                self._record(item, result, placed)
+                continue
             if item.cell is not None and item.sole and item.movable:
                 result = self._place_in_cell(item)
             if result is None and item.shoulder is not None:
@@ -249,15 +253,66 @@ class LayoutCore:
             if result is None:
                 result = self._place_label(item)
             self.index.add_text_box(result.box)
-            placed.append(result)
-            self.stats.slots[result.slot] = self.stats.slots.get(result.slot, 0) + 1
-            if len(result.lines) > 1:
-                self.stats.wrapped += 1
-            if result.height < self.params.size_ratio * item.char_height - 1e-9:
-                self.stats.shrunk += 1
-            if result.review:
-                self.stats.unresolved += 1
+            self._record(item, result, placed)
         return placed
+
+    def _record(self, item: LayoutItem, result: Placement, placed: list[Placement]) -> None:
+        placed.append(result)
+        self.stats.slots[result.slot] = self.stats.slots.get(result.slot, 0) + 1
+        if len(result.lines) > 1:
+            self.stats.wrapped += 1
+        if result.height < self.params.size_ratio * item.char_height - 1e-9:
+            self.stats.shrunk += 1
+        if result.review:
+            self.stats.unresolved += 1
+
+    def _rows(self, items: Sequence[LayoutItem]) -> list[list[LayoutItem]]:
+        """同一排的标签：同字高（差 10% 内）、文字中线差不到 0.25 个字高，至少两条。"""
+        labels = [item for item in items if item.shoulder is None and not (item.cell is not None and item.sole)]
+        labels.sort(key=lambda item: (self._source_bounds(item)[2] + self._source_bounds(item)[3]) / 2)
+        rows: list[list[LayoutItem]] = []
+        for item in labels:
+            middle = sum(self._source_bounds(item)[2:]) / 2
+            row = rows[-1] if rows else None
+            if row is not None:
+                head = row[0]
+                if (abs(sum(self._source_bounds(head)[2:]) / 2 - middle) < 0.25 * head.char_height
+                        and 0.9 <= item.char_height / head.char_height <= 1.1):
+                    row.append(item)
+                    continue
+            rows.append([item])
+        return [row for row in rows if len(row) >= 2]
+
+    def _place_rows(self, items: Sequence[LayoutItem]) -> dict[str, Placement]:
+        """同排同向（方案第 4④ 节）：一排标签都干净地放得下同一侧、同一字号，就一起放那一侧，译文排成一排。
+        有一条放不下就整排各排各的。"""
+        found: dict[str, Placement] = {}
+        p = self.params
+        first = p.side if p.side in {"below", "above"} else "below"
+        for row in self._rows(items):
+            size_of = {item.key: p.size_ratio * item.char_height for item in row}
+            for slot in (first, "above" if first == "below" else "below"):
+                boxes: list[OrientedBox] = []
+                plans: list[tuple[LayoutItem, _Candidate]] = []
+                for item in row:
+                    size = size_of[item.key]
+                    left, right, bottom, top, lines = self._label_geometry(item, slot, size, 0.0)
+                    box = self._box(left, right, bottom, top)
+                    # 一排一起放只在干净的位置：不出格、不压字、也不穿线（穿线的话各排各的，按分数挑）。
+                    if (not self._inside_cell(item, left, right, bottom, top) or self._blocked(box, size, boxes)
+                            or self._crossings(box)):
+                        break
+                    boxes.append(box)
+                    plans.append((item, _Candidate(slot, 0.0, left, right, bottom, top, tuple(lines), size,
+                                                   self._attachment(item, slot != "above"))))
+                else:
+                    for item, candidate in plans:
+                        result = self._placement(item, "label", candidate, "")
+                        self.index.add_text_box(result.box)
+                        self.stats.labels += 1
+                        found[item.key] = result
+                    break
+        return found
 
     # ── 标签 ──
     def _source_bounds(self, item: LayoutItem) -> tuple[float, float, float, float]:
