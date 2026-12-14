@@ -217,17 +217,17 @@ PDF_CHECK_ROTATED_UNTRANSLATED = "pdf_check_rotated_untranslated"
 # CAD 仅译文：四周没有格线的多行文字（说明、图名、引出注释）译文变长时也防溢出（core.cad_loose_mtext）。
 # 以前只管格子里的多行文字，格子外的不缩也不报告：没设宽度的一行伸过旁边的文字、线，设了宽度的多折几行压到下面。
 # 现在按单行文字那套边界缩字宽/字高（顶、中对齐的一行缩后插入点下移，基线不动），设了宽度的按下方（上方）最近的
-# 文字和线缩，到最小比例仍放不下进报告。只改大小，不改译文；默认关，等批测。
+# 文字和线缩，到最小比例仍放不下进报告。只改大小，不改译文；批测第 7 批（2026-12-14）不变差后默认开。
 CAD_LOOSE_MTEXT_FIT = "cad_loose_mtext_fit"
 
 # CAD 仅译文：「对齐」「布满」（72=3/5）的单行文字不再整条跳过防溢出（core.cad_aligned_text）。以前这类文字由
 # CAD 撑满原来两点之间，长译文「对齐」的缩成极小的字、「布满」的压成一条；现在按两点间距÷译文自然宽度算压缩比，
 # 比默认缩放比例还小的改普通左对齐、字高不变，交给常规防溢出缩，放不下进报告；「对齐」明显变短的改居中保原字高。
-# 只改摆放，不改译文；默认关，等批测。
+# 只改摆放，不改译文；批测第 7 批（2026-12-14）不变差后默认开。
 CAD_ALIGNED_TEXT_FIT = "cad_aligned_text_fit"
 
-# CAD 补漏翻（core.cad_translation.extract_cad_text_units，CAD_translator 调研 2026-12-12 第 4 节）。会改译文，
-# 先默认关，等批测（docs/VERIFICATION_BATCHES.md）。
+# CAD 补漏翻（core.cad_translation.extract_cad_text_units，CAD_translator 调研 2026-12-12 第 4 节）。会改译文；
+# 下面三个和合并拆开文字、字间空格、图层上下文都在批测第 7 批（2026-12-14）不变差后默认开。
 #: 不是当前布局的那些布局（图块里的 *Paper_Space0、*Paper_Space1……）上的文字也翻；以前只翻模型空间和当前布局。
 CAD_OTHER_LAYOUTS = "cad_other_layouts"
 #: 尺寸标注：带 <> 又有真实词的替代文字（「<> 通长」）冻结 <> 后翻；标注图上显示的那份（组码 2 指向的 *D 匿名图块）
@@ -248,7 +248,7 @@ CAD_LAYER_CONTEXT = "cad_layer_context"
 
 # CAD 仅译文：有明确边界的短标签（单行文字），译文要缩到默认比例以下才放得下的，写回前把可用宽度折成字符数，
 # 带原文、当前译文、上限请模型改短一次（core.fit_shorten，登记成 R6.9）。不超上限、数字代号不少、过了图纸的
-# 数字检查和关键信息核对才采用，报告里标「为放下而改短」并列需复核，不进记忆库。多一次模型请求；默认关，等批测。
+# 数字检查和关键信息核对才采用，报告里标「为放下而改短」并列需复核，不进记忆库。多一次模型请求；批测第 7 批（2026-12-14）不变差后默认开。
 CAD_SHORTEN_TO_FIT = "cad_shorten_to_fit"
 #: CAD 排版第 2 步（maple 2026-12-14 确认的排版方案）：双语时也把拆开写的文字合成一个翻译单元（同一行左右挨着的、
 #: 上下拆行的、逐字的），译文按整组的位置排；原图已经带着目标语言对照的（中文旁的法文、法文旁的中文）不再翻一遍；
@@ -312,21 +312,21 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_RANGE_WORDS: True,
     PDF_INPLACE_QUESTION_HEADING: True,
     CAD_CYRILLIC_FONT: True,
-    CAD_LOOSE_MTEXT_FIT: False,
-    CAD_ALIGNED_TEXT_FIT: False,
+    CAD_LOOSE_MTEXT_FIT: True,
+    CAD_ALIGNED_TEXT_FIT: True,
     PDF_REFLOW_URL_GAPS: True,
     PDF_INPLACE_SPREAD_JOIN: True,
     PDF_INPLACE_COLUMN_EDGE: True,
     PDF_SCAN_OVERLAY_FALLBACK: False,
     PDF_SCAN_HIDDEN_TEXT: False,
     PDF_CHECK_ROTATED_UNTRANSLATED: False,
-    CAD_OTHER_LAYOUTS: False,
-    CAD_DIMENSION_TEXT: False,
-    CAD_MLEADER_TEXT: False,
-    CAD_TEXT_MERGE: False,
-    CAD_CJK_SPACES: False,
-    CAD_LAYER_CONTEXT: False,
-    CAD_SHORTEN_TO_FIT: False,
+    CAD_OTHER_LAYOUTS: True,
+    CAD_DIMENSION_TEXT: True,
+    CAD_MLEADER_TEXT: True,
+    CAD_TEXT_MERGE: True,
+    CAD_CJK_SPACES: True,
+    CAD_LAYER_CONTEXT: True,
+    CAD_SHORTEN_TO_FIT: True,
     CAD_LAYOUT_UNITS: False,
     CAD_TARGET_LANGUAGE_CHECK: False,
     CAD_LAYOUT_CORE: False,
