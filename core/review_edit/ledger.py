@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import pickle
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -49,13 +49,6 @@ def _issue_reason(issue: Mapping[str, Any]) -> str:
     return ""
 
 
-def _match_issue(issues: Iterable[Any], source: str) -> dict[str, Any] | None:
-    for issue in issues:
-        if core_state.issue_is_about(issue, source):
-            return dict(issue)
-    return None
-
-
 def _outputs_by_source(result: Mapping[str, Any], source_root: Path) -> dict[str, str]:
     """结果里每个文件的输出路径，按原文件路径查。"""
     out: dict[str, str] = {}
@@ -94,7 +87,7 @@ def _task_rows(recorder: Recorder, paths: list[Path], result: Mapping[str, Any])
     translations: dict[str, str] = _load(job.get("translations"), {})
     ordered: list[str] = _load(job.get("ordered"), []) or sorted(_load(job.get("texts"), set()))
     marks: dict[str, str] = _load(job.get("marks"), {})
-    issues: list[Any] = [*_result_issues(result), *_load(job.get("issues"), [])]
+    issues = core_state.IssueIndex([*_result_issues(result), *_load(job.get("issues"), [])])
     file_texts: list[set[str]] = _load(shell.get("file_texts"), [])
     locations: dict[str, list[Any]] = _load(shell.get("segment_locations"), {})
     known = set(ordered)
@@ -107,7 +100,8 @@ def _task_rows(recorder: Recorder, paths: list[Path], result: Mapping[str, Any])
             if source not in texts:
                 continue
             translation = translations.get(source)
-            issue = _match_issue(issues, source)
+            matched = issues.first(source)
+            issue = dict(matched) if matched is not None else None
             mark = marks.get(source, "")
             reason = (_issue_reason(issue) if issue else "") or MARK_REASONS.get(mark, "")
             kept = translation is None or translation == source
