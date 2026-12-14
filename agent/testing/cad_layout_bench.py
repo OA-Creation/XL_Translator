@@ -1,0 +1,620 @@
+"""CAD 双语排版体检：把样图用假模型翻一遍，量出压字、出格、重复翻译、拆片、超宽单行。
+
+方案见 /mnt/project-files/cad-layout-rules/方案-2026-12-14.md（maple 2026-12-14 确认）第 4⑤、9 节。
+和 ``cad_layout_check.py`` 的区别：那个只比两张图报新出现的压字和穿线；这个按「一条译文对一段原文」
+配对，出比例和距离这类数字，改排版前后各跑一次就能对比。
+
+两种用法（仓库根目录）::
+
+    # 1) 合成样图 + 仓库里的测试图，用假模型跑应用默认的双语对照，结果写到 --out
+    ./.venv/bin/python3 agent/testing/cad_layout_bench.py run --out .runtime/self-tests/cad-layout-bench
+
+    # 2) 量一张已经翻好的真图（Mac 上命令行用）：原图 DXF、译图 DXF
+    ./.venv/bin/python3 agent/testing/cad_layout_bench.py measure 原图.dxf 译图.dxf --source-lang zh --target-lang fr
+
+指标（全部只看模型空间和图纸空间里直接放的文字，不进图块）：
+
+- ``overlap_rate``：译文外框压到别的文字（重叠面积超过较小框的 5%）的比例；
+- ``out_of_container_rate``：原文在一个封闭小格或房间里（线围成，宽 ≤60 字高、高 ≤20 字高），
+  译文外框出了这个格的比例；
+- ``wide_single_line_15`` / ``wide_single_line_20``：译文只有一行、宽度超过原文 1.5 / 2 倍的比例；
+- ``duplicate_existing``：原图里这段原文旁边（上下 2.5 字高内且左右有重叠，或多行说明左右 6 字高内并排）
+  已有目标语言文字，
+  我们还是又翻了一遍的条数；
+- ``fragment_groups`` / ``fragment_texts``：同一行紧挨着（间隔 ≤1 个字高、中间没有竖线、同一格）的
+  几段原文被拆开各翻各的，组数和条数；
+- ``gap_mean_h`` / ``gap_max_h`` / ``far_count``：译文离原文的空隙（按原文字高计）均值、最大值、超过
+  3 个字高的条数；
+- ``height_ratio_median`` / ``height_ratio_max``：译文字高 ÷ 原文字高的中位数、最大值；
+- ``joined_single_line``：几段原文（多行文字的几段、说明的几条）的译文被拼成一行的条数；
+- ``unplaced``：送去翻译、拿到译文、图上却找不到这条译文的条数；
+- ``legacy_gbk_untranslated``：老编码中文（GBK 字节被当西文读成 »ù 这类）没有翻的条数。
+
+外框按应用里同一套字宽估算（``core.cad_bilingual_v3.resolve_dxf_text_geometry``），旋转文字用外接
+矩形近似，对数字的影响只在旋转文字多的图上明显。
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import itertools
+import json
+import re
+import statistics
+import sys
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.cad_bilingual_v3 import resolve_dxf_text_geometry
+from core.cad_layout import _style_fonts
+from core.cad_translation import (
+    CadPipelineOptions,
+    CadTranslationPipeline,
+    _detect_dxf_encoding,
+    _read_dxf_records,
+)
+from core.text_language import TARGET, classify_text_language
+
+SAMPLES_DIR = ROOT / "tests" / "fixtures" / "cad" / "layout_bench"
+TEXT_TYPES = {"TEXT", "MTEXT", "ATTRIB"}
+_CJK = re.compile(r"[㐀-鿿]")
+
+# (样图, 原文语言, 目标语言)。合成样图见 tests/fixtures/cad/layout_bench/make_samples.py。
+DEFAULT_SAMPLES: tuple[tuple[str, str, str], ...] = (
+    ("tests/fixtures/cad/layout_bench/dense_rooms.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/legend_table.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/leader_callouts.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/notes_mtext.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/existing_bilingual.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/bilingual_notes_fr_source.dxf", "fr", "zh"),
+    ("tests/fixtures/cad/layout_bench/legacy_gbk_codepage.dxf", "zh", "fr"),
+    ("tests/quality_bench/readme_samples/floor_plan.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layered_sample.dxf", "zh", "fr"),
+)
+
+
+@dataclass
+class TextItem:
+    handle: str
+    etype: str
+    layer: str
+    text: str
+    height: float
+    line_count: int
+    box: tuple[float, float, float, float]  # left, bottom, right, top（外接矩形）
+
+    @property
+    def width(self) -> float:
+        return self.box[2] - self.box[0]
+
+    @property
+    def center(self) -> tuple[float, float]:
+        return ((self.box[0] + self.box[2]) / 2, (self.box[1] + self.box[3]) / 2)
+
+
+@dataclass
+class Drawing:
+    texts: list[TextItem]
+    horizontals: list[tuple[float, float, float]]  # y, x0, x1
+    verticals: list[tuple[float, float, float]]  # x, y0, y1
+
+
+@dataclass
+class Metrics:
+    name: str
+    source_lang: str
+    target_lang: str
+    translated_sources: int = 0
+    translation_entities: int = 0
+    overlap: int = 0
+    out_of_container: int = 0
+    in_container: int = 0
+    wide_15: int = 0
+    wide_20: int = 0
+    single_line: int = 0
+    duplicate_existing: int = 0
+    fragment_groups: int = 0
+    fragment_texts: int = 0
+    gaps_h: list[float] = field(default_factory=list)
+    height_ratios: list[float] = field(default_factory=list)
+    joined_single_line: int = 0
+    unplaced: int = 0
+    legacy_gbk_untranslated: int = 0
+    examples: dict[str, list[str]] = field(default_factory=dict)
+
+    def example(self, kind: str, text: str) -> None:
+        bucket = self.examples.setdefault(kind, [])
+        if len(bucket) < 5:
+            bucket.append(text[:60])
+
+    def summary(self) -> dict[str, Any]:
+        def rate(part: int, whole: int) -> float:
+            return round(part / whole, 3) if whole else 0.0
+
+        return {
+            "name": self.name,
+            "languages": f"{self.source_lang}->{self.target_lang}",
+            "translated_sources": self.translated_sources,
+            "translation_entities": self.translation_entities,
+            "overlap_rate": rate(self.overlap, self.translation_entities),
+            "out_of_container_rate": rate(self.out_of_container, self.in_container),
+            "in_container": self.in_container,
+            "wide_single_line_15": rate(self.wide_15, self.translation_entities),
+            "wide_single_line_20": rate(self.wide_20, self.translation_entities),
+            "single_line_rate": rate(self.single_line, self.translation_entities),
+            "duplicate_existing": self.duplicate_existing,
+            "fragment_groups": self.fragment_groups,
+            "fragment_texts": self.fragment_texts,
+            "gap_mean_h": round(statistics.fmean(self.gaps_h), 2) if self.gaps_h else 0.0,
+            "gap_max_h": round(max(self.gaps_h), 2) if self.gaps_h else 0.0,
+            "far_count": sum(1 for g in self.gaps_h if g > 3.0),
+            "height_ratio_median": round(statistics.median(self.height_ratios), 2) if self.height_ratios else 0.0,
+            "joined_single_line": self.joined_single_line,
+            "height_ratio_max": round(max(self.height_ratios), 2) if self.height_ratios else 0.0,
+            "unplaced": self.unplaced,
+            "legacy_gbk_untranslated": self.legacy_gbk_untranslated,
+            "examples": self.examples,
+        }
+
+
+# ── 读图 ─────────────────────────────────────────────────────────────────────
+
+
+def _entities(records: list[Any]) -> Iterable[tuple[str, list[Any]]]:
+    """ENTITIES 段里的每个实体（类型, 记录切片）。"""
+    in_entities = False
+    starts: list[int] = []
+    for index, record in enumerate(records):
+        value = str(record.value).strip()
+        if record.code == 0 and value == "SECTION":
+            in_entities = False
+        if record.code == 2 and value == "ENTITIES" and index > 0 and str(records[index - 1].value).strip() == "SECTION":
+            in_entities = True
+            continue
+        if in_entities and record.code == 0:
+            starts.append(index)
+            if value == "ENDSEC":
+                break
+    for start, end in itertools.pairwise(starts):
+        yield str(records[start].value).strip().upper(), records[start:end]
+
+
+def _field(chunk: list[Any], code: int, default: str = "") -> str:
+    return next((str(r.value).strip() for r in chunk if r.code == code), default)
+
+
+def _floats(chunk: list[Any], code: int) -> list[float]:
+    out = []
+    for record in chunk:
+        if record.code == code:
+            try:
+                out.append(float(record.value))
+            except ValueError:
+                continue
+    return out
+
+
+def load_drawing(path: Path) -> Drawing:
+    records = _read_dxf_records(path, _detect_dxf_encoding(path), read_only=True)
+    fonts = _style_fonts(records)
+    texts: list[TextItem] = []
+    horizontals: list[tuple[float, float, float]] = []
+    verticals: list[tuple[float, float, float]] = []
+
+    def add_segment(x0: float, y0: float, x1: float, y1: float) -> None:
+        if abs(y0 - y1) <= 1e-6 * max(1.0, abs(x1 - x0)) and abs(x1 - x0) > 0:
+            horizontals.append((y0, min(x0, x1), max(x0, x1)))
+        elif abs(x0 - x1) <= 1e-6 * max(1.0, abs(y1 - y0)) and abs(y1 - y0) > 0:
+            verticals.append((x0, min(y0, y1), max(y0, y1)))
+
+    for etype, chunk in _entities(records):
+        if etype in TEXT_TYPES:
+            try:
+                geometry = resolve_dxf_text_geometry(chunk, style_fonts=fonts)
+            except Exception as exc:  # noqa: BLE001 体检脚本：坏实体跳过，不影响别的
+                print(f"跳过一个读不出外框的文字（{_field(chunk, 5)}）：{exc}", file=sys.stderr)
+                continue
+            clean = " ".join(geometry.clean_text.split())
+            if not clean:
+                continue
+            left, bottom, right, top = geometry.obb.aabb()
+            texts.append(TextItem(
+                handle=_field(chunk, 5), etype=etype, layer=geometry.layer, text=clean,
+                height=geometry.height or (top - bottom), line_count=geometry.line_count,
+                box=(left, bottom, right, top),
+            ))
+        elif etype == "LINE":
+            xs, ys, xe, ye = _floats(chunk, 10), _floats(chunk, 20), _floats(chunk, 11), _floats(chunk, 21)
+            if xs and ys and xe and ye:
+                add_segment(xs[0], ys[0], xe[0], ye[0])
+        elif etype == "LWPOLYLINE":
+            xs, ys = _floats(chunk, 10), _floats(chunk, 20)
+            points = list(zip(xs, ys, strict=False))
+            closed = (int(_field(chunk, 70, "0") or 0) & 1) == 1
+            pairs = list(itertools.pairwise(points)) + ([(points[-1], points[0])] if closed and len(points) > 2 else [])
+            for (x0, y0), (x1, y1) in pairs:
+                add_segment(x0, y0, x1, y1)
+    return Drawing(texts=texts, horizontals=horizontals, verticals=verticals)
+
+
+# ── 几何 ─────────────────────────────────────────────────────────────────────
+
+
+def _overlap_area(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    return w * h if w > 0 and h > 0 else 0.0
+
+
+def _area(box: tuple[float, float, float, float]) -> float:
+    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
+
+
+def _gap(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    dx = max(0.0, max(a[0], b[0]) - min(a[2], b[2]))
+    dy = max(0.0, max(a[1], b[1]) - min(a[3], b[3]))
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def _union(boxes: Iterable[tuple[float, float, float, float]]) -> tuple[float, float, float, float]:
+    boxes = list(boxes)
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def container(drawing: Drawing, item: TextItem) -> tuple[float, float, float, float] | None:
+    """原文所在的封闭小格或房间：上下左右最近的、跨过原文中心的四条线围成的框。"""
+    cx, cy = item.center
+    h = max(item.height, 1e-6)
+    above = [y for y, x0, x1 in drawing.horizontals if x0 <= cx <= x1 and y >= cy]
+    below = [y for y, x0, x1 in drawing.horizontals if x0 <= cx <= x1 and y <= cy]
+    left = [x for x, y0, y1 in drawing.verticals if y0 <= cy <= y1 and x <= cx]
+    right = [x for x, y0, y1 in drawing.verticals if y0 <= cy <= y1 and x >= cx]
+    if not (above and below and left and right):
+        return None
+    box = (max(left), max(below), min(right), min(above))
+    if box[2] - box[0] > 60 * h or box[3] - box[1] > 20 * h:
+        return None
+    # 原文本身要在框里（文字压在线上的不算格里的字）。
+    tol = 0.1 * h
+    if item.box[0] < box[0] - tol or item.box[2] > box[2] + tol or item.box[1] < box[1] - tol or item.box[3] > box[3] + tol:
+        return None
+    return box
+
+
+def _vertical_line_between(drawing: Drawing, a: TextItem, b: TextItem) -> bool:
+    lo, hi = sorted((a.box[2], b.box[0])) if a.box[0] <= b.box[0] else sorted((b.box[2], a.box[0]))
+    y = (a.center[1] + b.center[1]) / 2
+    return any(lo <= x <= hi and y0 <= y <= y1 for x, y0, y1 in drawing.verticals)
+
+
+def _wordy(text: str, lang: str) -> bool:
+    """像一句话的文字（两个以上的词或两个以上汉字），面积、编号这类不算「已有译文」。"""
+    if lang.startswith(("zh", "ja", "ko")):
+        return len(_CJK.findall(text)) >= 2
+    if _CJK.search(text):
+        return False
+    # 至少一个带小写字母的词：MF/ABC4、SG24A65 这类型号不算。
+    words = re.findall(r"[^\W\d_]{2,}", text)
+    return any(w != w.upper() and len(w) >= 3 for w in words) and (len(words) >= 2 or any(len(w) >= 5 for w in words))
+
+
+def legacy_gbk(text: str) -> str | None:
+    """GBK 字节被当成西文（cp1252）读出来的串，还原成中文；不是就返回 None。"""
+    high = sum(1 for ch in text if 0x80 <= ord(ch) <= 0xFF)
+    letters = sum(1 for ch in text if ch.isalpha())
+    # 法文这类带重音的正常西文，高位字符只占一小部分；GBK 乱码里每个汉字两个高位字节。
+    if high < 2 or high < 0.6 * letters or any(ord(ch) > 0xFF and ch not in "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ" for ch in text):
+        return None
+    try:
+        restored = text.encode("cp1252").decode("gbk")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return None
+    return restored if _CJK.search(restored) else None
+
+
+_LIGATURES = str.maketrans({"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE"})
+
+
+def _norm(text: str) -> str:
+    # 兼容字体写回时 œ 会换成 oe，配对时两边都按拆开算。
+    return re.sub(r"\s+", "", text.translate(_LIGATURES))
+
+
+# ── 量指标 ───────────────────────────────────────────────────────────────────
+
+
+def measure(
+    name: str,
+    source: Drawing,
+    output: Drawing,
+    *,
+    source_lang: str,
+    target_lang: str,
+    translations: Mapping[str, str] | None = None,
+) -> Metrics:
+    """``translations`` 是送去翻译的原文 → 译文（假模型跑时有）；没有时按语言和就近配对（真图）。"""
+    metrics = Metrics(name=name, source_lang=source_lang, target_lang=target_lang)
+    source_text_of = {t.handle: t.text for t in source.texts}
+    # 新加的文字，和原位改写过的文字（「原文 / 译文」同行写法沿用原句柄）。
+    new_texts = [t for t in output.texts if source_text_of.get(t.handle) != t.text]
+    norm_values = {_norm(v): k for k, v in (translations or {}).items() if _norm(v)}
+
+    def is_translation(item: TextItem) -> list[str]:
+        """这段新文字里含哪些译文（返回原文键）；真图模式按语言判断。"""
+        if translations is None:
+            return ["?"] if classify_text_language(item.text, target_lang) == TARGET else []
+        text = _norm(item.text)
+        keys = [key for value, key in norm_values.items() if value and value in text]
+        if not keys and len(text) >= 3:
+            # 一句译文被拆成上下几个实体（格内两行写法）：这段是某句译文的一截。
+            partial = [key for value, key in norm_values.items() if text in value]
+            keys = partial if len(partial) == 1 else []
+        return keys
+
+    def sources_for(item: TextItem, keys: list[str]) -> list[TextItem]:
+        if translations is None:
+            candidates = [s for s in source.texts if classify_text_language(s.text, target_lang) != TARGET]
+            return [min(candidates, key=lambda s: _gap(s.box, item.box))] if candidates else []
+        found: list[TextItem] = []
+        for key in keys:
+            nk = _norm(key)
+            exact = [s for s in source.texts if _norm(s.text) == nk]
+            # 合并送翻（几段原文一句译文）或一段多行文字拆段送翻（一段原文几句译文）都要认。
+            pool = exact or [s for s in source.texts if _norm(s.text) and (_norm(s.text) in nk or nk in _norm(s.text))]
+            if not pool:
+                continue
+            if exact:
+                found.append(min(exact, key=lambda s: _gap(s.box, item.box)))
+            else:
+                near = min(pool, key=lambda s: _gap(s.box, item.box))
+                found.extend(s for s in pool if _gap(s.box, near.box) <= 3 * max(near.height, 1e-6))
+        return found
+
+    placed_keys: set[str] = set()
+    for item in new_texts:
+        keys = is_translation(item)
+        if not keys:
+            continue
+        placed_keys.update(keys)
+        sources = sources_for(item, keys)
+        if not sources:
+            continue
+        metrics.translation_entities += 1
+        src_box = _union(s.box for s in sources)
+        h = min(s.height for s in sources) or 1.0
+        # 压字：和图上任何别的文字（含别的译文、留着的原文）重叠。
+        for other in output.texts:
+            if other.handle == item.handle:
+                continue
+            overlap = _overlap_area(item.box, other.box)
+            if overlap > 0.05 * max(1e-9, min(_area(item.box), _area(other.box))):
+                metrics.overlap += 1
+                metrics.example("overlap", f"{item.text} × {other.text}")
+                break
+        # 出格：原文在小格/房间里，译文出了格。
+        cells = [c for c in (container(source, s) for s in sources) if c is not None]
+        if cells:
+            metrics.in_container += 1
+            cell = cells[0]
+            tol = 0.1 * h
+            if (item.box[0] < cell[0] - tol or item.box[2] > cell[2] + tol
+                    or item.box[1] < cell[1] - tol or item.box[3] > cell[3] + tol):
+                metrics.out_of_container += 1
+                metrics.example("out_of_container", item.text)
+        src_width = src_box[2] - src_box[0]
+        if item.line_count <= 1 and len(keys) == 1:
+            metrics.single_line += 1
+            if src_width > 0 and item.width > 1.5 * src_width:
+                metrics.wide_15 += 1
+            if src_width > 0 and item.width > 2.0 * src_width:
+                metrics.wide_20 += 1
+                metrics.example("wide_single_line", item.text)
+        metrics.gaps_h.append(_gap(item.box, src_box) / h)
+        if item.height > 0:
+            metrics.height_ratios.append(item.height / h)
+        if len(keys) >= 2 and item.line_count <= 1:
+            metrics.joined_single_line += 1
+            metrics.example("joined_single_line", item.text)
+
+    # 原文侧：翻了哪些、重复翻译、拆片、老编码漏译。
+    def got_translation(item: TextItem) -> bool:
+        if translations is None:
+            return any(sources_for(t, ["?"]) == [item] for t in new_texts if is_translation(t))
+        nk = _norm(item.text)
+        return any(nk == _norm(k) or (nk and (nk in _norm(k) or _norm(k) in nk)) for k in placed_keys)
+
+    translated = [s for s in source.texts if got_translation(s)]
+    metrics.translated_sources = len(translated)
+    if translations is not None:
+        metrics.unplaced = sum(1 for k in translations if k not in placed_keys and translations[k] != k)
+    targets = [t for t in source.texts if _wordy(t.text, target_lang)]
+    for item in translated:
+        h = max(item.height, 1e-6)
+        for other in targets:
+            if other.handle == item.handle:
+                continue
+            overlap_x = min(item.box[2], other.box[2]) - max(item.box[0], other.box[0])
+            overlap_y = min(item.box[3], other.box[3]) - max(item.box[1], other.box[1])
+            dx = max(0.0, max(item.box[0], other.box[0]) - min(item.box[2], other.box[2]))
+            dy = max(0.0, max(item.box[1], other.box[1]) - min(item.box[3], other.box[3]))
+            # 上下紧挨（标签、表头），或左右并排的说明块（BAT 6 那种中文一列、法文一列）。
+            stacked = overlap_x > 0 and dy <= 2.5 * h
+            side_by_side = overlap_y > 0 and dx <= 6.0 * h and max(item.line_count, other.line_count) >= 2
+            if stacked or side_by_side:
+                metrics.duplicate_existing += 1
+                metrics.example("duplicate_existing", f"{item.text} ← 已有 {other.text}")
+                break
+    key_of: dict[str, str] = {}
+    if translations is not None:
+        for s in translated:
+            key_of[s.handle] = next((k for k in translations if _norm(k) == _norm(s.text)), s.text)
+    groups: list[set[str]] = []
+    by_handle = {s.handle: s for s in translated}
+    for a, b in itertools.combinations(translated, 2):
+        if translations is not None and key_of.get(a.handle) == key_of.get(b.handle):
+            continue
+        ha, hb = a.height, b.height
+        if not ha or not hb or abs(ha - hb) > 0.2 * max(ha, hb):
+            continue
+        if abs(a.box[1] - b.box[1]) > 0.3 * ha:
+            continue
+        gap = max(a.box[0], b.box[0]) - min(a.box[2], b.box[2])
+        if gap > 1.0 * ha or gap < -0.5 * ha:
+            continue
+        if _vertical_line_between(source, a, b) or container(source, a) != container(source, b):
+            continue
+        hit = [g for g in groups if a.handle in g or b.handle in g]
+        merged = {a.handle, b.handle}.union(*hit) if hit else {a.handle, b.handle}
+        groups = [g for g in groups if g not in hit] + [merged]
+    metrics.fragment_groups = len(groups)
+    metrics.fragment_texts = sum(len(g) for g in groups)
+    for group in groups[:5]:
+        metrics.example("fragments", " | ".join(by_handle[h].text for h in sorted(group, key=lambda h: by_handle[h].box[0])))
+    translated_handles = {s.handle for s in translated}
+    for item in source.texts:
+        if legacy_gbk(item.text) and item.handle not in translated_handles:
+            metrics.legacy_gbk_untranslated += 1
+            metrics.example("legacy_gbk", legacy_gbk(item.text) or "")
+    return metrics
+
+
+# ── 假模型 ───────────────────────────────────────────────────────────────────
+
+_FR_WORDS = ["poutre", "poteau", "dalle", "mur", "fondation", "béton", "acier", "armature", "escalier", "toiture", "local", "bureau", "atelier", "salle", "vestiaire", "réserve", "stockage", "niveau", "plan", "coupe", "détail", "nœud", "section", "élément", "garde-corps", "hauteur", "selon", "exécution", "conforme", "réseau", "eau", "tuyau", "gaine", "traversée", "protection", "incendie", "extincteur", "chariot", "poudre", "portatif", "robinet", "enrouleur", "éclairage", "secours", "batterie", "nombre", "ensemble", "personnes", "équipe"]
+_ZH_CHARS = "本工程钢结构设计规范采用材料焊条构件安装基础标高复核依据施工要求按照现行执行检查验收"
+
+
+def fake_translation(text: str, target_lang: str, used: set[str]) -> str:
+    """按长度造一条假译文：中→法约每个汉字 3.2 个字母，法→中约每 2.2 个字母一个汉字；保证互不相同。"""
+    digest = int(hashlib.sha256(text.encode("utf-8")).hexdigest(), 16)
+    for attempt in itertools.count():
+        seed = digest + attempt * 7919
+        if not target_lang.startswith("zh") and not _CJK.search(text):
+            return text  # 型号、规格这类：真模型也原样返回
+        if target_lang.startswith("zh"):
+            letters = sum(1 for ch in text if ch.isalpha())
+            count = max(2, round(letters / 2.2))
+            value = "".join(_ZH_CHARS[(seed // (i + 1)) % len(_ZH_CHARS)] for i in range(count))
+        else:
+            cjk = len(_CJK.findall(text))
+            target = max(4, round(cjk * 3.2 + (len(text) - cjk)))
+            words: list[str] = []
+            i = 0
+            while sum(len(w) + 1 for w in words) < target:
+                words.append(_FR_WORDS[(seed // (i + 3)) % len(_FR_WORDS)])
+                i += 1
+            value = " ".join(words).capitalize()
+        # 数字和代号原样保留，像真模型一样。
+        codes = re.findall(r"[A-Za-z]*\d[A-Za-z0-9./×Φ-]*", text) if not target_lang.startswith("zh") else []
+        if codes:
+            value = f"{value} {' '.join(codes)}"
+        if value not in used:
+            used.add(value)
+            return value
+    raise AssertionError("unreachable")
+
+
+def translate_with_fake_model(
+    source: Path, output: Path, *, source_lang: str, target_lang: str, display_mode: str = "source_first",
+    options_hook: Callable[[CadPipelineOptions], CadPipelineOptions] | None = None,
+) -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    used: set[str] = set()
+
+    def translator(texts: list[str], _glossary: Mapping[str, str], **_kwargs: Any) -> dict[str, str]:
+        for text in texts:
+            if text not in mapping:
+                mapping[text] = fake_translation(text, target_lang, used)
+        return {text: mapping[text] for text in texts}
+
+    pipeline = CadTranslationPipeline(converter=None, translator=translator, progress=lambda _p: None,
+                                      trust_translations=True)
+    options = CadPipelineOptions(
+        source_lang=source_lang, target_lang=target_lang, display_mode=display_mode,
+        notes_layout_mode="auto", bilingual_v3=True, translation_font="compatible", keep_work_dxf=False,
+    )
+    if options_hook is not None:
+        options = options_hook(options)
+    pipeline.translate_file(source, output, options=options)
+    return mapping
+
+
+def run_samples(
+    out_dir: Path, samples: Iterable[tuple[str, str, str]] = DEFAULT_SAMPLES, *, display_mode: str = "source_first",
+    options_hook: Callable[[CadPipelineOptions], CadPipelineOptions] | None = None,
+) -> list[dict[str, Any]]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for rel, source_lang, target_lang in samples:
+        src = ROOT / rel
+        out = out_dir / f"{src.stem}_{display_mode}.dxf"
+        for stale in out_dir.glob(f"{out.name}*"):
+            stale.unlink()
+        mapping = translate_with_fake_model(src, out, source_lang=source_lang, target_lang=target_lang,
+                                            display_mode=display_mode, options_hook=options_hook)
+        metrics = measure(src.stem, load_drawing(src), load_drawing(out), source_lang=source_lang,
+                          target_lang=target_lang, translations=mapping)
+        results.append(metrics.summary())
+    (out_dir / "metrics.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out_dir / "metrics.md").write_text(render_markdown(results), encoding="utf-8")
+    return results
+
+
+_COLUMNS = (
+    ("name", "样图"), ("translation_entities", "译文条数"), ("overlap_rate", "压字率"),
+    ("out_of_container_rate", "出格率"), ("wide_single_line_20", "单行超 2 倍"),
+    ("duplicate_existing", "重复翻译"), ("fragment_texts", "拆片条数"), ("gap_mean_h", "平均距离(字高)"),
+    ("far_count", "超 3 字高"), ("height_ratio_median", "字高比"), ("height_ratio_max", "最大字高比"),
+    ("joined_single_line", "多段并成一行"), ("unplaced", "未落位"),
+    ("legacy_gbk_untranslated", "老编码漏译"),
+)
+
+
+def render_markdown(results: list[dict[str, Any]]) -> str:
+    head = "| " + " | ".join(label for _, label in _COLUMNS) + " |"
+    rule = "|" + "---|" * len(_COLUMNS)
+    rows = []
+    for result in results:
+        cells = []
+        for key, _ in _COLUMNS:
+            value = result.get(key, "")
+            cells.append(f"{value:.0%}" if key.endswith("rate") or key.startswith("wide") else str(value))
+        rows.append("| " + " | ".join(cells) + " |")
+    return "\n".join([head, rule, *rows]) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run", help="合成样图 + 测试图，用假模型跑一遍再量")
+    run.add_argument("--out", type=Path, default=ROOT / ".runtime" / "self-tests" / "cad-layout-bench")
+    run.add_argument("--mode", default="source_first")
+    meas = sub.add_parser("measure", help="量一张已经翻好的图")
+    meas.add_argument("source", type=Path)
+    meas.add_argument("output", type=Path)
+    meas.add_argument("--source-lang", default="zh")
+    meas.add_argument("--target-lang", default="fr")
+    meas.add_argument("--json", type=Path)
+    args = parser.parse_args(argv)
+    if args.command == "run":
+        results = run_samples(args.out, display_mode=args.mode)
+        print(render_markdown(results))
+        print(f"写到 {args.out}")
+        return 0
+    metrics = measure(args.source.stem, load_drawing(args.source), load_drawing(args.output),
+                      source_lang=args.source_lang, target_lang=args.target_lang).summary()
+    text = json.dumps(metrics, ensure_ascii=False, indent=2)
+    if args.json:
+        args.json.write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
