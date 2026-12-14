@@ -53,9 +53,11 @@ class PdfInplacePagesMixin:
         work_root = _pit.Path(prepared.translated_pages_dir) / "inplace"
         for page in sorted(pages, key=lambda item: item.page_number):
             if self._stop_event.is_set():
-                page.inplace_status = "stopped"
-                page.inplace_message = "任务已停止，这一页保留原样"
-                continue
+                # 停止后还没轮到的页不动（inplace_status 留空）：它们和图像翻译没轮到的页一样是「未开始」，
+                # 文件因此按「已停止」收尾、不生成（_run 的 _record_complete），续译时接着做。
+                # 以前记成 stopped、写「任务已停止，这一页保留原样」，整份照旧装配、报「完成（需复核）」，
+                # 没翻的页还算进「原位替换没成功」。
+                break
             self._log("INFO", f"[{record.name}] 第 {page.page_number} 页：原位替换开始。")
             self._queue.put(_pit.StatusMsg(f"状态：正在原位替换「{record.name}」第 {page.page_number} 页的文字…"))
             key = (str(prepared.item.path), page.page_number)
@@ -130,9 +132,17 @@ class PdfInplacePagesMixin:
             )
         except Exception as exc:  # noqa: BLE001 - one page only costs that page
             _pit.logger.debug(f"[PDF] 原位替换失败：{exc!r}")
+            if self._stop_event.is_set():
+                self._log_inplace_page_stopped(head)
+                return
             page.inplace_status = "kept_original"
             page.inplace_message = "原位替换出错，这一页保留原样：" + _pit.user_facing_reason(exc, fallback="处理这一页时出错。")
             self._log("WARN", f"[{record.name}] 第 {page.page_number} 页{with_raw_digest(page.inplace_message, exc)}")
+            return
+        if self._stop_event.is_set() and int(getattr(result, "untranslated", 0) or 0):
+            # 停止打断了这一页的翻译（后面几批没再发，没拿到译文的字保留原文）：这一页没翻完，
+            # 不采用，按还没轮到算。
+            self._log_inplace_page_stopped(head)
             return
         page.inplace_written = result.written
         page.inplace_kept = result.kept
@@ -194,6 +204,10 @@ class PdfInplacePagesMixin:
                 latin_ocr_only=bool(getattr(result, "ocr_latin_only", False)),
             )
             self._log("WARN", f"[{record.name}] 第 {page.page_number} 页：{page.inplace_message}")
+
+    def _log_inplace_page_stopped(self: PdfImageTranslationRunner, head: str) -> None:
+        self._log("WARN", f"{head}任务停止时这一页还没翻完，已按未开始处理，继续上次翻译时重新翻译。",
+                  visible=False)
 
     def _reread_scan_rows(self: PdfImageTranslationRunner, head: str, rows: list[dict], page_pdf: Path,
                           work_dir: Path) -> None:

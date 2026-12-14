@@ -231,6 +231,7 @@ class PdfPageRecord:
     # 「原位替换文字（保留矢量，Beta）」：这一页按设置走原位替换。不送图像模型，
     # 装订时用替换后的单页 PDF（失败或自检不过则用源页，等同原样保留）。
     inplace_requested: bool = False
+    # "" 是还没做（停止时没轮到的页也留空，算未开始）；"stopped" 只出现在旧记录里
     inplace_status: str = ""          # "" | "done" | "kept_original" | "stopped"
     inplace_pdf_path: str = ""
     inplace_written: int = 0

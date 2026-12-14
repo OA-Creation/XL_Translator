@@ -245,6 +245,7 @@ from core.pdf_task_report import (  # noqa: F401
     _real_generated_page_count,
     _generated_progress_label,
     _unstarted_page_count,
+    _pending_inplace_page_count,
     _last_finished_page_label,
     _summary_to_manifest,
     _summary_to_report,
@@ -2767,13 +2768,15 @@ class PdfImageTranslationRunner(
                     # 原位替换的页在整份文件的其余页翻完后处理，仍算「翻译」阶段：它的识别、
                     # 翻译和写回占了这类图纸的大部分时间，放到「生成文件」里进度会停在 90%。
                     self._run_inplace_pages_for_translation(prepared_files, total_pages)
-                    # 段落重排、转 Word 没过才退过来的原位替换页也查一遍，都没过就用毛病最轻的那份
-                    self._pick_least_bad_pages(prepared_files)
-                    # 版式页（开关 pdf_layout_inplace_first）原位替换没过检查的，改用段落重排、挑问题少的
-                    self._layout_pages_fallback(prepared_files)
+                    # 停在原位替换半路：文件不生成（下面按「已停止」收尾），不用再查、再改排已译好的页。
+                    if not (self._stop_event.is_set() and self._has_pending_inplace_pages(file_records)):
+                        # 段落重排、转 Word 没过才退过来的原位替换页也查一遍，都没过就用毛病最轻的那份
+                        self._pick_least_bad_pages(prepared_files)
+                        # 版式页（开关 pdf_layout_inplace_first）原位替换没过检查的，改用段落重排、挑问题少的
+                        self._layout_pages_fallback(prepared_files)
                     if self._requeue_failed_word_inplace_pages(prepared_files):
                         continue  # 原位替换也没成功的页回到页面循环，按保底方式翻译
-                has_unfinished_pages = self._has_unfinished_pages(file_records)
+                has_unfinished_pages = self._has_unfinished_work(file_records)
                 # Ending a paused task is terminal even if its last submitted
                 # page settled while the user made that choice.
                 stopped = (
@@ -2791,9 +2794,7 @@ class PdfImageTranslationRunner(
                         if stopped and not self._stop_event.is_set() and has_unfinished_pages:
                             resume_requested = True
                             break
-                        should_assemble = (
-                            not stopped or self._record_has_all_pages_finished(prepared.record)
-                        )
+                        should_assemble = not stopped or self._record_complete(prepared.record)
                         self._file_progress.emit(
                             prepared.item.path,
                             "active",
@@ -2838,7 +2839,7 @@ class PdfImageTranslationRunner(
                         self._queue.put(
                             ProgressMsg(3, 4, "生成文件", index, max(1, len(file_records)))
                         )
-                        has_unfinished_pages = self._has_unfinished_pages(file_records)
+                        has_unfinished_pages = self._has_unfinished_work(file_records)
                         if stopped and not self._stop_event.is_set() and has_unfinished_pages:
                             resume_requested = True
                             break
@@ -4084,7 +4085,7 @@ class PdfImageTranslationRunner(
     ) -> None:
         """「翻译」阶段的最后一步：其余页都翻完的文件，接着做它的原位替换页。
 
-        停止了就不做：装配时 _finalize_file_record 照旧把它们记成「任务已停止」。
+        停止了就不做：这些页留着没做（inplace_status 为空，算未开始），文件按「已停止」收尾、不装配。
         """
         if self._stop_event.is_set():
             return
@@ -4243,7 +4244,7 @@ class PdfImageTranslationRunner(
             if page.skipped_oversize and page.inplace_status != "done" and not page.kept_reason
             and not page.word_requested and not page.blank_page and page.babeldoc_status != "done"
             and (not page.inplace_requested
-                 or (not page.inplace_status
+                 or (not page.inplace_status and record.status != PDF_OUTPUT_STATE_STOPPED
                      and is_oversized_page(page.page_width_pt, page.page_height_pt)))
         )
         record.retry_count = sum(max(0, page.attempts - 1) for page in record.pages)
@@ -4317,7 +4318,11 @@ class PdfImageTranslationRunner(
             PDF_OUTPUT_STATE_FAILED,
             PDF_PAGE_STATUS_SKIPPED_OVERSIZE,
         }
-        return sum(page.status in finished_statuses for page in record.pages)
+        settled = sum(page.status in finished_statuses for page in record.pages)
+        if record.status == PDF_OUTPUT_STATE_STOPPED:
+            # 停止时还没轮到原位替换的页：页记录按大幅面页的快速路径记成了跑完，其实一页没翻
+            settled -= _pending_inplace_page_count(record)
+        return settled
 
     @classmethod
     def _all_file_pages_settled_for_progress(cls, record: PdfFileRecord) -> bool:
@@ -4358,6 +4363,25 @@ class PdfImageTranslationRunner(
             and not self._record_has_all_pages_finished(record)
             for record in records
         )
+
+    @staticmethod
+    def _has_pending_inplace_pages(records: list[PdfFileRecord]) -> bool:
+        """有还没做原位替换的页（停止时没轮到）。
+
+        原位替换的页在页面循环里按大幅面页的快速路径记成「跑完」，``_record_has_all_pages_finished``
+        看不出它们其实还没翻；停止时得另外数，否则一份只翻了 29/200 页的文件照样装配、报「完成」。"""
+        return any(
+            record.status != PDF_OUTPUT_STATE_FAILED and _pending_inplace_page_count(record)
+            for record in records
+        )
+
+    def _has_unfinished_work(self, records: list[PdfFileRecord]) -> bool:
+        """停止时还有没做完的：没跑完的页，或还没做原位替换的页。"""
+        return self._has_unfinished_pages(records) or self._has_pending_inplace_pages(records)
+
+    def _record_complete(self, record: PdfFileRecord) -> bool:
+        """停止时这份文件能不能装配：每页都跑完了，原位替换的页也都做过了。"""
+        return self._record_has_all_pages_finished(record) and not _pending_inplace_page_count(record)
 
     def _write_bilingual_pdf(self, record: PdfFileRecord, prepared: _PreparedPdfFile) -> None:
         """双语对照：高清版装配好之后，原文页和译文页并排拼成一页另存一份。

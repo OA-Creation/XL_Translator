@@ -57,6 +57,21 @@ def fully_skipped_oversize_message(record: PdfFileRecord) -> str:
     )
 
 
+def _pending_inplace_page_count(record: PdfFileRecord) -> int:
+    """还没做原位替换的页（inplace_status 为空）。页记录按大幅面页的快速路径记成了跑完，其实还没翻。"""
+    return sum(1 for page in record.pages
+               if getattr(page, "inplace_requested", False) and not getattr(page, "inplace_status", ""))
+
+
+def _stopped_inplace_page_numbers(record: PdfFileRecord) -> set[int]:
+    """停止时还没轮到原位替换的页（文件因此按「已停止」收尾、没有生成）：它们是「未开始」，
+    不是「已生成」「原样保留」。只认已停止的文件，正常跑完的文件不受影响。"""
+    if record.status != PDF_OUTPUT_STATE_STOPPED:
+        return set()
+    return {int(page.page_number) for page in record.pages
+            if getattr(page, "inplace_requested", False) and not getattr(page, "inplace_status", "")}
+
+
 def _page_copied_from_source(page: Any) -> bool:
     """输出里这一页是源文件原页（按设定保留、没有图像模型、原位替换没换成…）。"""
     return bool(
@@ -71,6 +86,8 @@ def _record_translated_nothing(record: PdfFileRecord) -> bool:
     """Every page of the output is the source page, whatever the reason."""
     return bool(
         record.page_count > 0
+        # 停止时没生成的文件谈不上「输出里全是原页」（还没轮到原位替换的页也算在原页里）
+        and record.status != PDF_OUTPUT_STATE_STOPPED
         and len(record.pages) >= record.page_count
         and all(_page_copied_from_source(page) for page in record.pages)
     )
@@ -444,7 +461,7 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
         reasons.append(fully_skipped_oversize_message(record))
     elif _record_translated_nothing(record):
         reasons.append(translated_nothing_message(record))
-    # 原位替换没成功（出错、自检不过、中途停止）的页，输出里是原页
+    # 原位替换没成功（出错、自检不过；stopped 只在旧记录里有，现在停止时没轮到的页留空、文件不生成）的页，输出里是原页
     pages_line([page for page in record.pages
                 if page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}],
                "原位替换没成功，输出里是原页")
@@ -538,7 +555,8 @@ def _inplace_report_lines(record: PdfFileRecord) -> list[str]:
         + (f"，空间不足仍写入译文 {overflow} 处（需复核）" if overflow else "")
     ]
     for page in sorted(pages, key=lambda item: item.page_number):
-        lines.append(f"  - 第 {page.page_number} 页：{page.inplace_message or page.inplace_status}")
+        # 停止时还没轮到的页没有结果
+        lines.append(f"  - 第 {page.page_number} 页：{page.inplace_message or page.inplace_status or '未开始'}")
         for item in page.inplace_review_items[:30]:
             if item.get("kind") == "term":
                 lines.append(f"    - 需复核「{item.get('text', '')}」：{item.get('detail') or item.get('reason', '')}")
@@ -554,7 +572,10 @@ def _inplace_report_lines(record: PdfFileRecord) -> list[str]:
 
 def _finished_page_numbers(record: PdfFileRecord) -> list[int]:
     numbers: list[int] = []
+    pending = _stopped_inplace_page_numbers(record)
     for page in record.pages:
+        if page.page_number in pending:
+            continue
         if (
             page.status in {"success", "emergency_normalized", "placeholder", PDF_PAGE_STATUS_SKIPPED_OVERSIZE}
             # placeholder_pending 的页要排掉：它的 translated_image_path 指着一张
@@ -619,10 +640,11 @@ def _real_generated_page_count(record: PdfFileRecord) -> int:
     「已生成页面 14/14」和「失败占位页 2」并排的自相矛盾。
     """
     finished = _finished_page_count(record)
+    pending = _stopped_inplace_page_numbers(record)
     # 原页照搬的页（按设定保留、没有图像模型、原位替换没成功）都不是译文；空白页没有要翻的
     # 内容，原样放进去就是做完了（ICAO 132 页里 11 页空白，报告写成「已生成页面 120/132」）
     copied = sum(1 for page in record.pages if page.skipped_oversize and page.inplace_status != "done"
-                 and not page.blank_page
+                 and not page.blank_page and page.page_number not in pending
                  and getattr(page, "word_status", "") != "done" and getattr(page, "babeldoc_status", "") != "done")
     not_translated = max(0, int(record.placeholder_page_count or 0)) + max(
         copied, max(0, int(record.skipped_oversize_page_count or 0))
@@ -645,7 +667,8 @@ def _unstarted_page_count(record: PdfFileRecord) -> int:
     page_count = max(0, int(record.page_count or 0))
     if not page_count:
         return 0
-    touched = max(len(record.pages), _finished_page_count(record))
+    # 停止时还没轮到原位替换的页有页记录，但一页都没翻：也是「未开始」
+    touched = max(len(record.pages) - len(_stopped_inplace_page_numbers(record)), _finished_page_count(record))
     return max(0, page_count - touched)
 
 
@@ -848,8 +871,10 @@ def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
     kept_pages = sum(1 for page in record.pages if getattr(page, "kept_reason", ""))
     if kept_pages:
         detail_parts.append(f"{kept_pages} 页没能按所选方式翻译，保留原样，原因见任务报告")
+    pending = _stopped_inplace_page_numbers(record)
     rerouted = [page for page in record.pages if getattr(page, "route_note", "")
-                and not str(getattr(page, "route_note", "")).startswith(SCREENSHOT_INPLACE_NOTE)]
+                and not str(getattr(page, "route_note", "")).startswith(SCREENSHOT_INPLACE_NOTE)
+                and page.page_number not in pending]
     to_inplace = sum(1 for page in rerouted if getattr(page, "inplace_requested", False))
     # 段落重排没用上、改转 Word 的页（没装组件、没通过逐页检查）
     to_word = sum(1 for page in rerouted if getattr(page, "word_requested", False)

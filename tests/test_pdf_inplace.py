@@ -1313,6 +1313,122 @@ class InplaceProgressTests(unittest.TestCase):
         self.assertAlmostEqual(sent[-1], 1.0, places=3)
 
 
+
+@unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+class InplaceStopTests(unittest.TestCase):
+    """原位替换做到一半按停止：和图像翻译没轮到的页一样按「已停止」收尾——文件不生成、状态是 stopped，
+    没轮到的页算「未开始」，不报成「原位替换没成功」「按幅面跳过」，也不报「完成（需复核）」。"""
+
+    def _run_task(self, on_translate, pages=3):
+        from core.file_progress import FileProgressMsg
+        from core.task_runner_messages import (
+            DoneMsg,
+            ErrorMsg,
+            LogMsg,
+            PdfPageRecoveryStatusMsg,
+            StoppedMsg,
+        )
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        source_pdf = root / "drawing.pdf"
+        _write_pdf(source_pdf, [A2] * pages, with_text=[True] * pages)
+        settings = AppSettings(target_lang="zh")
+        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": "auto"})
+        settings.output.use_custom_output_dir = True
+        settings.output.custom_output_dir = str(root / "out")
+        runner = None
+
+        def translate(texts, _prompt, **_extra):
+            page_number = runner._inplace_active_page[1]
+            return on_translate(runner, page_number, texts)
+
+        runner = PdfImageTranslationRunner(
+            [PdfFileItem(path=source_pdf, name="drawing.pdf", size_kb=1.0, page_count=pages)],
+            settings, source_root=root, image_client=_RecordingImageClient(_png_bytes(2481, 3508)),
+            task_logger_enabled=False, inplace_hooks=_hooks(translate),
+        )
+        with patch("core.model_roles.get_key", return_value="secret"), \
+                patch("core.pdf_word_route.word_route_available", return_value=True), \
+                patch("core.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")):
+            runner._run()
+        messages = []
+        while not runner._queue.empty():
+            messages.append(runner._queue.get_nowait())
+        finals = [m for m in messages if isinstance(m, (DoneMsg, StoppedMsg, ErrorMsg))]
+        self.assertEqual(len(finals), 1)
+        progress = [m for m in messages if isinstance(m, FileProgressMsg)]
+        recovery = [m for m in messages if isinstance(m, PdfPageRecoveryStatusMsg)]
+        logs = [m.message for m in messages if isinstance(m, LogMsg)]
+        return runner, finals[0], progress[-1], recovery[-1], logs, root
+
+    def _assert_stopped_after(self, done_pages, runner, final, progress, recovery, out, pages=3):
+        from core.pdf_image_translation import PDF_OUTPUT_STATE_STOPPED
+        from core.pdf_task_report import (
+            _inplace_report_lines,
+            _summary_issues,
+            record_review_reasons,
+        )
+        from core.task_runner_messages import StoppedMsg
+
+        record = runner._prepared_files[0].record
+        self.assertIsInstance(final, StoppedMsg)
+        self.assertEqual(record.status, PDF_OUTPUT_STATE_STOPPED)
+        self.assertFalse(record.translated_pdf_path)
+        self.assertFalse(list(out.rglob("*简体中文*.pdf")))  # 和其他路线一样：没翻完的文件不生成
+        self.assertEqual(final.files[0]["status"], PDF_OUTPUT_STATE_STOPPED)
+        self.assertFalse(final.files[0]["success"])
+        self.assertFalse(final.files[0]["untranslated"])  # 不是「没有翻译任何内容」
+        self.assertEqual((progress.state, progress.completed, progress.total), ("stopped", done_pages, pages))
+        self.assertEqual(final.kpi["generated_page_count"], done_pages)
+        self.assertEqual(final.kpi["unstarted_page_count"], pages - done_pages)
+        # 没轮到的页：不是「按幅面跳过」「原样保留」，也不是「原位替换没成功」
+        self.assertEqual((recovery.completed_pages, recovery.skipped_oversize_page_count), (done_pages, 0))
+        self.assertEqual(record.skipped_oversize_page_count, 0)
+        statuses = [page.inplace_status for page in sorted(record.pages, key=lambda p: p.page_number)]
+        self.assertEqual(statuses, ["done"] * done_pages + [""] * (pages - done_pages))
+        self.assertFalse([reason for reason in record_review_reasons(record) if "原位替换没成功" in reason])
+        self.assertFalse([issue for issue in _summary_issues([record]) if issue["status"] == "原位替换没成功"])
+        self.assertIn(f"  - 第 {pages} 页：未开始", _inplace_report_lines(record))
+
+    def test_stop_between_pages_ends_as_stopped_and_counts_the_pages_done(self):
+        def on_translate(runner, page_number, texts):
+            if page_number == 2:
+                runner.stop()  # 第 2 页的译文照样回来：第 2 页做完，第 3 页没轮到
+            return {text: LABELS.get(text, text) for text in texts}
+
+        runner, final, progress, recovery, _logs, out = self._run_task(on_translate)
+        self._assert_stopped_after(2, runner, final, progress, recovery, out)
+
+    def test_page_cut_short_by_the_stop_is_not_adopted(self):
+        def on_translate(runner, page_number, texts):
+            if page_number == 2:
+                runner.stop()
+                return {}  # 停止后其余几批不再发：这一页没拿到译文
+            return {text: LABELS.get(text, text) for text in texts}
+
+        runner, final, progress, recovery, logs, out = self._run_task(on_translate)
+        self._assert_stopped_after(1, runner, final, progress, recovery, out)
+        self.assertIn("[drawing.pdf] 第 2 页：任务停止时这一页还没翻完，已按未开始处理，继续上次翻译时重新翻译。", logs)
+        self.assertFalse([line for line in logs if "第 2 页：已替换" in line or "第 2 页：识别到" in line])
+
+    def test_stop_after_the_last_page_still_completes(self):
+        from core.task_runner_messages import DoneMsg
+
+        def on_translate(runner, page_number, texts):
+            if page_number == 3:
+                runner.stop()  # 最后一页的译文照样回来：没有内容被截断
+            return {text: LABELS.get(text, text) for text in texts}
+
+        runner, final, progress, _recovery, _logs, out = self._run_task(on_translate)
+        self.assertIsInstance(final, DoneMsg)
+        self.assertEqual(final.stop, {"requested": True, "truncated": False})
+        self.assertEqual(progress.state, "generated")
+        self.assertTrue(Path(runner._prepared_files[0].record.translated_pdf_path).is_file())
+        self.assertTrue(list(out.rglob("*简体中文*.pdf")))
+
+
 def test_inplace_batch_retries_and_slowdowns_reach_the_report():
     """原位替换这一页的批次重试和降速次数要记进 PDF 报告（以前报告写 0）。"""
     from core.pdf_image_translation import _InplacePageProgress
