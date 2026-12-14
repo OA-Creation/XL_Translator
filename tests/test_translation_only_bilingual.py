@@ -18,7 +18,7 @@ from openpyxl import load_workbook
 
 from core.file_scanner import FileItem
 from core.mixed_language import MIXED_ACTION_EXISTING_BILINGUAL, MixedLanguageResult
-from core.task_runner import LogMsg, TaskRunner
+from core.task_runner import LogMsg, StatusMsg, TaskRunner
 from core.word_document import WordFileItem
 from core.word_task_runner import WordTaskRunner
 from settings import AppSettings
@@ -72,6 +72,7 @@ class TranslationOnlyBilingualTests(unittest.TestCase):
                 if cell.value
             ]
             logs = [m.message for m in runner._queue.queue if isinstance(m, LogMsg)]
+            self.statuses = [m.phase_desc for m in runner._queue.queue if isinstance(m, StatusMsg)]
         return calls, values, logs
 
     def test_translation_only_translates_cells_the_model_kept_as_bilingual(self) -> None:
@@ -84,6 +85,14 @@ class TranslationOnlyBilingualTests(unittest.TestCase):
         calls, values, _logs = self._run(translation_only=False)
         self.assertNotIn([SUBTOTAL], calls)
         self.assertIn(SUBTOTAL, values)
+
+    def test_generating_status_says_what_is_written(self) -> None:
+        """阶段 3 的状态文字：仅输出译文时是「译文表格」，原文＋译文时才是「双语表格」。"""
+        self._run(translation_only=True)
+        self.assertTrue(any("正在生成译文表格" in line for line in self.statuses), self.statuses)
+        self.assertFalse(any("双语" in line for line in self.statuses), self.statuses)
+        self._run(translation_only=False)
+        self.assertTrue(any("正在生成双语表格" in line for line in self.statuses), self.statuses)
 
 
 
@@ -118,6 +127,7 @@ class WordTranslationOnlyBilingualTests(unittest.TestCase):
             self.assertEqual(len(outputs), 1, outputs)
             paragraphs = [p.text for p in Document(outputs[0]).paragraphs if p.text.strip()]
             logs = [m.message for m in runner._queue.queue if isinstance(m, LogMsg)]
+            self.statuses = [m.phase_desc for m in runner._queue.queue if isinstance(m, StatusMsg)]
         return calls, paragraphs, logs
 
     def test_translation_only_translates_paragraphs_the_model_kept_as_bilingual(self) -> None:
@@ -131,6 +141,14 @@ class WordTranslationOnlyBilingualTests(unittest.TestCase):
         calls, paragraphs, _logs = self._run(translation_only=False)
         self.assertNotIn([SUBTOTAL], calls)
         self.assertIn(SUBTOTAL, paragraphs)
+
+    def test_generating_status_says_what_is_written(self) -> None:
+        """阶段 3 的状态文字：仅输出译文时是「译文 Word」，原文＋译文时才是「双语 Word」。"""
+        self._run(translation_only=True)
+        self.assertTrue(any("正在生成译文 Word" in line for line in self.statuses), self.statuses)
+        self.assertFalse(any("双语" in line for line in self.statuses), self.statuses)
+        self._run(translation_only=False)
+        self.assertTrue(any("正在生成双语 Word" in line for line in self.statuses), self.statuses)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

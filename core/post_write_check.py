@@ -34,6 +34,10 @@ _NEAR = 1 << 13
 #: 字数），如字幕的 ``</i><i>``、``{\i0}``。
 _CODES = 64
 
+#: 夹在中间的只能是格式代码：``<i>``、``</font>`` 这类标签，ASS 的 ``{\i1}`` 和 ``\N``、``\h``。
+#: 以前允许任意 64 个字，极少数漏写时，隔壁一条里相同的文字会被当成这一处的译文（800 条约 1 例）。
+_CODE_RUN = re.compile(r"(?:<[^<>]{1,64}>|\{[^{}]{0,64}\}|\\[nh])*")
+
 _PIECE = re.compile(r"<\s*g\s*(\d+)\s*>(.*?)<\s*/\s*g\s*\1\s*>", re.IGNORECASE | re.DOTALL)
 
 
@@ -118,12 +122,17 @@ def _common(haystack: str, start: int, needle: str, offset: int) -> int:
     return size
 
 
+def _codes_only(haystack: str, start: int, end: int) -> bool:
+    """``haystack[start:end]`` 是否只有格式代码（可以为空），且不超过 ``_CODES`` 个字。"""
+    return end - start <= _CODES and _CODE_RUN.fullmatch(haystack, start, end) is not None
+
+
 def _shares_follow(haystack: str, needle: str, offset: int, after: int, sources: Sequence[str]) -> bool:
     """``needle[offset:]`` 是否从 ``after``（上一处原文之后）起一段一段写着：每段与它前面的原文、
-    后面的下一处原文 ``sources[0]`` 之间都至多隔 ``_CODES`` 个字（格式代码）。"""
+    后面的下一处原文 ``sources[0]`` 之间只隔格式代码（``_codes_only``）。"""
     first = needle[offset]
     for start in range(after, min(after + _CODES, len(haystack) - 1) + 1):
-        if haystack[start] != first:
+        if haystack[start] != first or not _codes_only(haystack, after, start):
             continue
         size = _common(haystack, start, needle, offset)
         if offset + size == len(needle):
@@ -134,7 +143,7 @@ def _shares_follow(haystack: str, needle: str, offset: int, after: int, sources:
         spot = haystack.find(nxt, start + 1, stop)
         while spot >= 0:
             share = min(size, spot - start)
-            if spot - (start + share) <= _CODES and _shares_follow(
+            if _codes_only(haystack, start + share, spot) and _shares_follow(
                 haystack, needle, offset + share, spot + len(nxt), sources[1:]
             ):
                 return True

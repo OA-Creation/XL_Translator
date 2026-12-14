@@ -404,6 +404,12 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             steps=(("detect", 5), ("batches", 82), ("repair", 8), ("names", 5)),
         )
 
+    def _generating_status(self, phase_total: int) -> str:
+        """阶段 3 的状态文字：仅输出译文时不写「双语」。"""
+        if self._settings.excel_output.output_translation_only:
+            return f"状态：[阶段 3/{phase_total}] 正在生成译文表格…"
+        return f"状态：[阶段 3/{phase_total}] 正在生成双语表格…"
+
     @property
     def task_id(self) -> str:
         return self._task_logger.task_id
@@ -1040,7 +1046,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             # ══════════════════════════════════════════════════════════
             # 阶段 3：逐文件串行回填写入
             # ══════════════════════════════════════════════════════════
-            self._queue.put(StatusMsg(phase_desc=f"状态：[阶段 3/{phase_total}] 正在生成双语表格…"))
+            self._queue.put(StatusMsg(phase_desc=self._generating_status(phase_total)))
 
             t_phase3 = datetime.now()
             source_root = self._source_root if self._source_root else self._files[0].path.parent
@@ -1135,9 +1141,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 step_done=0,
                 step_total=max(len(self._files), 1),
             ))
-            self._queue.put(StatusMsg(
-                phase_desc=f"状态：[阶段 3/{phase_total}] 正在生成双语表格…"
-            ))
+            self._queue.put(StatusMsg(phase_desc=self._generating_status(phase_total)))
 
             reserved_output_paths: set[Path] = set()
             for fi, file_item in enumerate(self._files):
