@@ -4,6 +4,7 @@
 pdfium 每导入一页又复制一份。"""
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,19 @@ import pytest
 fitz = pytest.importorskip("fitz")
 
 _CJK_FONT = Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc")
+# 文件标识的第二段每次存盘都重新生成，比字节时去掉
+_FILE_ID = re.compile(rb"/ID\s*\[\s*<[0-9A-Fa-f]+>\s*<[0-9A-Fa-f]+>\s*\]")
+
+
+def _same_as_garbage4(test: unittest.TestCase, path: Path) -> None:
+    """merge_identical_objects 存出的文件和 PyMuPDF garbage=4 存的逐字节相同（/ID 除外）。"""
+    from core.pdf_shared_objects import merge_identical_objects
+
+    expected = path.with_name("garbage4.pdf")
+    with fitz.open(str(path), filetype="pdf") as doc:
+        doc.save(str(expected), garbage=4, deflate=True)
+    test.assertTrue(merge_identical_objects(path))
+    test.assertEqual(_FILE_ID.sub(b"", path.read_bytes()), _FILE_ID.sub(b"", expected.read_bytes()))
 
 
 def _font() -> Path | None:
@@ -75,6 +89,9 @@ class MergeIdenticalObjectsTests(unittest.TestCase):
             for index in range(12):
                 self.assertEqual(merged[index].get_text(), source[index].get_text())
 
+    def test_same_bytes_as_garbage4(self):
+        _same_as_garbage4(self, self._assembled())
+
     def test_nothing_to_merge_leaves_the_file_alone(self):
         from core.pdf_shared_objects import merge_identical_objects
 
@@ -98,6 +115,24 @@ class MergeIdenticalObjectsTests(unittest.TestCase):
         self.assertFalse(merge_identical_objects(broken))
         self.assertEqual(broken.read_bytes(), b"not a pdf")
         self.assertFalse(broken.with_name("broken.pdf.merged").exists())
+
+
+class MergeKeyOrderTests(unittest.TestCase):
+    def test_same_dict_in_another_key_order_is_merged_like_garbage4(self):
+        """pdfium 存的字典键排好序，PyMuPDF 新建的按加入先后：键的先后不同照样算相同（MuPDF 也这么算）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mixed.pdf"
+            doc = fitz.open()
+            for index in range(4):
+                page = doc.new_page()
+                for key, body in (("A", "<</Kind/Note/Size 1.5/Text (a b)/Box[1 2.25 3]>>"),
+                                  ("B", "<</Box[1 2.25 3]/Text (a b)/Size 1.5/Kind/Note>>")):
+                    xref = doc.get_new_xref()
+                    doc.update_object(xref, body if index % 2 else body.replace("Note", f"Note{index}"))
+                    doc.xref_set_key(page.xref, key, f"{xref} 0 R")
+            doc.save(str(path))
+            doc.close()
+            _same_as_garbage4(self, path)
 
 
 if __name__ == "__main__":
