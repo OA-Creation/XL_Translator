@@ -356,6 +356,7 @@ def test_download_size_is_about_seventy_megabytes(monkeypatch):
 
 
 def test_language_packs_are_pinned():
+    pytest.importorskip("numpy")  # core.ppocr_engine needs numpy, an optional dependency
     from core.ppocr_engine import PACK_SCRIPTS
 
     assert set(installer.LANG_PACKS) == set(PACK_SCRIPTS)
