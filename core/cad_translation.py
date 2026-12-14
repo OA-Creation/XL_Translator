@@ -110,6 +110,7 @@ from core.cad_writeback import (
     mleader_attribute_values,
     read_marker,
     replace_cell_values,
+    repair_garbled_texts,
     restore_previous_run,
     set_style,
     table_content_index,
@@ -854,6 +855,8 @@ class CadTranslationStats:
     existing_translation: int = 0
     existing_translation_review: int = 0
     legacy_text_restored: int = 0
+    # 改写成中文的老编码乱码条数（开关 cad_layout_units）。
+    legacy_text_repaired: int = 0
 
 
 @dataclass
@@ -880,6 +883,8 @@ class _WriteOutcome:
     v3_replaced_source_units: int
     # 改过字的多重引线（按 0 记录认）：写盘前删掉它们存着的旧图形缓存。
     changed_leaders: set[int]
+    # 改写成中文的老编码乱码：[{"handle", "garbled", "restored"}]。
+    legacy_repaired: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -2142,14 +2147,18 @@ _CJK_TRANSLATION_FONTS = (compatible_font("zh"), compatible_font("zh_hant"))
 _BILINGUAL_SCALE = 0.8
 
 
-def _source_scaled_message(scaled: list[dict[str, Any]]) -> str:
-    """「原文缩小：12 处缩到 70%，3 处缩到 60%」。"""
+def _scaled_parts(scaled: list[dict[str, Any]]) -> str:
+    """「12 处缩到 70%，3 处缩到 60%」。"""
     counts: dict[int, int] = {}
     for item in scaled:
         percent = round(float(item["scale"]) * 100)
         counts[percent] = counts.get(percent, 0) + 1
-    parts = "，".join(f"{count} 处缩到 {percent}%" for percent, count in sorted(counts.items(), reverse=True))
-    return f"只缩译文仍放不下，原文也已缩小（顶边不动，同一列同一比例）：{parts}"
+    return "，".join(f"{count} 处缩到 {percent}%" for percent, count in sorted(counts.items(), reverse=True))
+
+
+def _source_scaled_message(scaled: list[dict[str, Any]]) -> str:
+    """「原文缩小：12 处缩到 70%，3 处缩到 60%」。"""
+    return f"只缩译文仍放不下，原文也已缩小（顶边不动，同一列同一比例）：{_scaled_parts(scaled)}"
 _ATTRIB_SEPARATOR = " / "
 # 图框外「设计说明英文译文」那块的标题、每段开头「对应中文」的译文那半（maple 2026-12-04：
 # 也要双语）。英文固定写法；别的语言让同一个模型翻这两句，没翻成只标中文。
@@ -2652,7 +2661,7 @@ def _select_candidates(
             continue
         cleaned = strip_cad_controls(unit.plain_text)
         if is_enabled(CAD_LAYOUT_UNITS) and _legacy_chinese(unit.plain_text) is not None:
-            # 老编码中文（GBK 字节被当西文存的）：按还原出来的中文翻（见 translate_file），原文不动。
+            # 老编码中文（GBK 字节被当西文存的）：按还原出来的中文翻（见 translate_file），原文写回时改写成中文（repair_garbled_texts）。
             stats.legacy_text_restored += 1
             candidates.append(unit)
             continue
@@ -3285,12 +3294,14 @@ class CadTranslationPipeline:
             # 拆开写的文字合成一个翻译单元，译文按整组的位置排（见 core.cad_layout_units、find_layout_merges）。
             layout_groups: list[MergeGroup] = []
             existing_review: list[dict[str, str]] = []
+            existing_ids: set[str] = set()
             if bilingual and use_bilingual_v3 and is_enabled(CAD_LAYOUT_UNITS):
                 existing = find_existing_translations(
                     records, units, candidates, plain_text=_plain_text,
                     source_lang=options.source_lang, target_lang=options.target_lang,
                 )
                 if existing:
+                    existing_ids = set(existing)
                     candidates = [unit for unit in candidates if unit.unit_id not in existing]
                     stats.existing_translation = len(existing)
                     existing_review = [
@@ -3314,7 +3325,7 @@ class CadTranslationPipeline:
             if stats.legacy_text_restored:
                 self._emit(
                     "scan", 1, 1,
-                    f"发现 {stats.legacy_text_restored} 处老编码中文（原图把中文存成了西文乱码），已还原成中文翻译，原文保持不动",
+                    f"发现 {stats.legacy_text_restored} 处老编码中文（原图把中文存成了西文乱码），已还原成中文翻译",
                 )
             if is_enabled(CAD_TEXT_MERGE) and not bilingual:
                 merge_groups = find_text_merges(
@@ -3344,7 +3355,8 @@ class CadTranslationPipeline:
             # V3 译前单行 TEXT 设计说明聚类与续行合并：合并完整条款进翻译列表，免去半截断行碎片化误翻。
             self._check_stop()
             v3_note_ctx = (
-                detect_v3_note_blocks(records, units, candidates, _plain_text, check_stop=self._check_stop)
+                detect_v3_note_blocks(records, units, candidates, _plain_text, check_stop=self._check_stop,
+                                      exclude_units=existing_ids)
                 if use_bilingual_v3
                 else V3NoteBlockContext()
             )
@@ -3451,6 +3463,7 @@ class CadTranslationPipeline:
             bilingual_outside, bilingual_omitted = outcome.bilingual_outside, outcome.bilingual_omitted
             v3_replaced_source_units = outcome.v3_replaced_source_units
             changed_leaders = outcome.changed_leaders
+            legacy_repaired = outcome.legacy_repaired
             is_dwg = output.suffix.lower() == ".dwg"
             output_version = resolve_output_version(source, options.output_version) if is_dwg else None
             if output_version is not None and source.suffix.lower() == ".dwg" and column_mtext_count(records):
@@ -3646,6 +3659,10 @@ class CadTranslationPipeline:
                 "layout_overflow": layout_unresolved,
                 # 原图旁边已有目标语言整段对照、没再翻的（只看得出挨得近，请核对是不是对应的译文）。
                 "existing_translation_review": existing_review,
+                # 原图存成西文乱码、已改写成还原出来的中文的：句柄、乱码原样、改成的中文。
+                "legacy_text_repaired": legacy_repaired,
+                # 原文缩小了的：表格格内优先时整格原文（`` / `` 隔开）同比缩小，或缩字时原文跟着缩；缩到的比例。
+                "source_scaled": source_scaled,
                 # 实际存成的 DWG 版本（None：DXF，或默认的 2018）；按设置该存的老版本会丢字、改存 2018 时
                 # output_version_fallback 是原来要存的版本。
                 "output_version": (output_version or DWG_DEFAULT_OUTPUT) if is_dwg else None,
@@ -3685,7 +3702,7 @@ class CadTranslationPipeline:
                     if _count_kind(quality_review, "shortened")
                     else []
                 ),
-                *([f"- {_source_scaled_message(source_scaled)}"] if source_scaled else []),
+                *([f"- 原文缩小了的：{_scaled_parts(source_scaled)}（每处明细在报告里）"] if source_scaled else []),
                 *(f"- {line}" for line in (layered_report or {}).get("summary", [])),
                 f"- 缩到最小字号比例仍与相邻文字重叠或超出图框：{stats.layout_unresolved} 处",
                 *(
@@ -3696,7 +3713,9 @@ class CadTranslationPipeline:
                     else []
                 ),
                 *(
-                    [f"- 老编码中文（原图存成了西文乱码）还原后翻译：{stats.legacy_text_restored} 处，原文保持不动"]
+                    [f"- 老编码中文（原图存成了西文乱码）还原后翻译：{stats.legacy_text_restored} 处"
+                     + (f"，其中 {stats.legacy_text_repaired} 处原文已改写成中文（报告里有对照）"
+                        if stats.legacy_text_repaired else "，原文保持不动")]
                     if stats.legacy_text_restored
                     else []
                 ),
@@ -4074,9 +4093,24 @@ class CadTranslationPipeline:
         if tables_synced:
             self._emit("write", 0, 1, f"{tables_synced} 个表格的单元格已同步为译文，在 AutoCAD 中编辑表格时不会恢复为原文")
         handles.finish()
+        legacy_repaired: list[dict[str, str]] = []
+        if is_enabled(CAD_LAYOUT_UNITS):
+            # 原图存成西文乱码的老编码中文：还原得准的直接改写成中文（maple 2026-12-14「碰到这种错误，直接把他也修复了」）。
+            legacy_repaired = repair_garbled_texts(
+                records, restore_legacy_text, can_mark=can_mark,
+                encode=lambda text, multiline: _encode_dxf_text(text, multiline=multiline, escape=escape_unicode),
+            )
+            stats.legacy_text_repaired = len(legacy_repaired)
+            if legacy_repaired:
+                self._emit("write", 0, 1, f"{len(legacy_repaired)} 处老编码乱码已改写成中文，位置和字高不变，已列入报告")
         layout_unresolved: list[dict[str, str]] = list(v3_stats.layout_unresolved) if v3_stats is not None else []
         layout_wrapped: list[dict[str, str]] = []
-        source_scaled: list[dict[str, Any]] = []
+        # 表格格内优先时原文同比缩小的格（CAD 排版第 3 步），后面缩字那几步缩过的接着记。
+        source_scaled: list[dict[str, Any]] = list(v3_stats.cells_shrunk) if v3_stats is not None else []
+        if source_scaled:
+            stats.source_scaled = len(source_scaled)
+            self._emit("write", 0, 1, f"{len(source_scaled)} 格表格里译文排进同一格，格里原文同比缩小"
+                       f"（{_scaled_parts(source_scaled)}），已列入报告")
         bilingual_omitted: list[dict[str, Any]] = []
         bilingual_outside: list[dict[str, Any]] = []
         self._write_tick(0.93)
@@ -4256,7 +4290,7 @@ class CadTranslationPipeline:
             written=written, unchanged=unchanged, layout_unresolved=layout_unresolved,
             source_scaled=source_scaled, bilingual_outside=bilingual_outside,
             bilingual_omitted=bilingual_omitted, v3_replaced_source_units=v3_replaced_source_units,
-            changed_leaders=changed_leaders,
+            changed_leaders=changed_leaders, legacy_repaired=legacy_repaired,
         )
 
 

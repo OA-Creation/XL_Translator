@@ -2264,6 +2264,8 @@ class V3WritebackStats:
     callouts_placed: int = 0
     callouts_leaders: int = 0
     layout_unresolved: list[dict[str, str]] = field(default_factory=list)
+    #: 表格格内优先时原文同比缩小的格：格里原文（从上到下，`` / `` 隔开）、缩到的比例。
+    cells_shrunk: list[dict[str, Any]] = field(default_factory=list)
     companion_layers_created: list[str] = field(default_factory=list)
 
 
@@ -2420,10 +2422,12 @@ def detect_v3_note_blocks(
     plain_text_fn: Callable[[str], str],
     *,
     check_stop: Callable[[], None] | None = None,
+    exclude_units: Collection[str] = (),
 ) -> V3NoteBlockContext:
     """译前阶段识别单行 ``TEXT`` 设计说明块与续行，合并自然断行供模型整句翻译。
 
-    ``check_stop`` 在聚类各组之间定期调用（抛异常即中止），大图上这一步可能要几十秒。
+    ``check_stop`` 在聚类各组之间定期调用（抛异常即中止），大图上这一步可能要几十秒。``exclude_units`` 是原图
+    已有译文、不再翻的那些：不进说明块（A1：前 5 条旁边已有法文，以前还是整块 12 条一起重翻）。
     """
     from core.cad_notes_layout import cluster_note_blocks, note_items_from_text_entities
 
@@ -2438,6 +2442,7 @@ def detect_v3_note_blocks(
 
     # 仅允许非锁定层/块（出现在 units 中）且非表格图块内的 TEXT 进入设计说明聚类。
     unlocked_head_ids: set[int] = set()
+    excluded_head_ids: set[int] = set()
     for unit in units:
         if not unit.record_indices:
             continue
@@ -2445,6 +2450,8 @@ def detect_v3_note_blocks(
         while idx > 0 and records[idx].code != 0:
             idx -= 1
         unlocked_head_ids.add(id(records[idx]))
+        if unit.unit_id in exclude_units:
+            excluded_head_ids.add(id(records[idx]))
 
     candidate_head_ids: set[int] = set()
     candidate_text_by_head_id: dict[int, str] = {}
@@ -2468,7 +2475,7 @@ def detect_v3_note_blocks(
         if ent.container[0] == "BLOCK" and ent.container[1] in table_blocks:
             continue
         hid = id(records[ent.start])
-        if unlocked_head_ids and hid not in unlocked_head_ids:
+        if unlocked_head_ids and hid not in unlocked_head_ids or hid in excluded_head_ids:
             continue
         layer = "0"
         style = "STANDARD"
@@ -3014,6 +3021,115 @@ def _side_table_job(
 _LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]{3,}")
 
 
+@dataclass(frozen=True)
+class _CellStackJob:
+    """一格的格内排法（原文同比缩小、译文排进同一格）：格里的原文实体、要标成已排的译文实体。"""
+
+    container: tuple[str, str]
+    cell: ClosedCellBounds
+    plan: Any
+    members: tuple[int, ...]
+    hids: tuple[int, ...]
+    layer: str
+    styles: Mapping[str, str]
+    width_factors: Mapping[str, float]
+    translation_wfs: Mapping[str, float]
+    sources: tuple[str, ...]
+
+
+def _find_cell_stacks(
+    changed: Mapping[int, tuple[Any, str]],
+    *,
+    stats: Any,
+    skip: Collection[int],
+    group_tails: Collection[int],
+    group_obbs: Mapping[int, OrientedBox],
+    head_ranges: Mapping[int, tuple[int, int]],
+    entity_info_by_head: Mapping[int, tuple[Any, DxfTextGeometry]],
+    obbs_by_container: Mapping[tuple[str, str], Sequence[tuple[int, DxfTextGeometry]]],
+    find_cell: Callable[[tuple[str, str], Any], ClosedCellBounds | None],
+    container_extents: Mapping[tuple[str, str], float],
+    table_blocks: Collection[str],
+    text_style: Callable[[str, str], tuple[str, float, str]],
+    params: Any,
+) -> list[_CellStackJob]:
+    """表格格内优先（maple 2026-12-14）：有译文的每一格，试着把译文排进同一格，格里原文一起同比缩小让位。
+
+    格里每段字都要是不斜的单行 TEXT / 属性、不属于大段说明或合成的一组；排不下的格不列。
+    """
+    from core.cad_layout_core import CellText, plan_cell_stack
+
+    def key(cell: ClosedCellBounds) -> tuple[float, float, float, float]:
+        return (round(cell.x_min, 6), round(cell.x_max, 6), round(cell.y_min, 6), round(cell.y_max, 6))
+
+    def straight(geom: DxfTextGeometry) -> bool:
+        return abs((geom.rotation_deg + 180.0) % 360.0 - 180.0) <= 1e-3
+
+    seen: set[tuple[tuple[str, str], tuple[float, ...]]] = set()
+    jobs: list[_CellStackJob] = []
+    for hid, (unit, translation) in changed.items():
+        if hid in stats.handled_head_ids or hid in skip or hid not in head_ranges or hid not in entity_info_by_head:
+            continue
+        if unit.entity_type not in {"TEXT", "ATTRIB"} or not str(translation).strip():
+            continue
+        ent, geom = entity_info_by_head[hid]
+        if ent.container[0] == "BLOCK" and ent.container[1] in table_blocks:
+            continue
+        if not straight(geom) or geom.height <= 1e-6:
+            continue
+        cell = find_cell(ent.container, geom)
+        if cell is None or not _cell_like(cell, ent.container, geom.height, container_extents):
+            continue
+        cell_key = (ent.container, key(cell))
+        if cell_key in seen:
+            continue
+        seen.add(cell_key)
+        tol = 0.05 * geom.height
+        members: list[tuple[int, DxfTextGeometry]] = [
+            (other, g) for other, g in obbs_by_container.get(ent.container, ())
+            if cell.x_min + tol < g.obb.cx < cell.x_max - tol and cell.y_min + tol < g.obb.cy < cell.y_max - tol
+        ]
+        ok = bool(members)
+        texts = []
+        styles: dict[str, str] = {}
+        width_factors: dict[str, float] = {}
+        translation_wfs: dict[str, float] = {}
+        hids: list[int] = []
+        layer = ""
+        for other, g in members:
+            if (other in skip or other in stats.handled_head_ids or other in group_tails or other in group_obbs
+                    or other not in head_ranges or g.entity_type not in {"TEXT", "ATTRIB"} or g.line_count > 1
+                    or not straight(g) or g.height <= 1e-6 or not g.clean_text.strip()):
+                ok = False
+                break
+            text = ""
+            if other in changed:
+                if changed[other][0].entity_type not in {"TEXT", "ATTRIB"}:
+                    ok = False
+                    break
+                text = str(changed[other][1]).strip()
+            style, wf, font_class = text_style(text, g.style) if text else (g.style, g.width_factor, "shx")
+            if text:
+                hids.append(other)
+                layer = layer or g.layer
+                styles[str(other)] = style
+                translation_wfs[str(other)] = wf
+            width_factors[str(other)] = g.width_factor
+            texts.append(CellText(str(other), g.obb, g.height, g.obb.width, text, wf, font_class))
+        if not ok or not hids:
+            continue
+        plan = plan_cell_stack(cell, texts, params=params)
+        if plan is None:
+            continue
+        order = sorted(members, key=lambda row: -row[1].obb.cy)
+        jobs.append(_CellStackJob(
+            container=ent.container, cell=cell, plan=plan, members=tuple(other for other, _g in members),
+            hids=tuple(hids), layer=layer, styles=styles, width_factors=width_factors, translation_wfs=translation_wfs,
+            sources=tuple(g.clean_text.strip() for _other, g in order),
+        ))
+    return jobs
+
+
 def _cell_like(cell: Any, container: tuple[str, str], height: float, extents: Mapping[tuple[str, str], float]) -> bool:
     """表格格子、小房间这类封闭格（不是整张图框、大片区域）：译文不许出这个格。"""
     if cell.height > 20.0 * height or cell.width > 60.0 * height:
@@ -3082,14 +3198,33 @@ def _apply_layout_core(
 
     in_note_blocks = {hid for blk in note_blocks for hid in blk.hids}
 
+    # 表格格内优先（maple 2026-12-14「这种有原始表格的，优先走放在表格里面的，可以缩小原表格的字」）：
+    # 能排进同一格的（格里原文最多缩到 70%）就排在格里。格里有几段字的（图签「项目负责人 / P. MANAGER」）
+    # 直接定下；只有一段字的格要整张表每格都排得下，才不画并排译文表。
+    stacks = _find_cell_stacks(
+        changed, stats=stats, skip=in_note_blocks, group_tails=group_tails, group_obbs=group_obbs,
+        head_ranges=head_ranges, entity_info_by_head=entity_info_by_head, obbs_by_container=obbs_by_container,
+        find_cell=find_cell, container_extents=container_extents, table_blocks=table_blocks, text_style=text_style,
+        params=params,
+    )
+    stack_of = {hid: job for job in stacks for hid in job.hids}
+    cell_stacks: list[_CellStackJob] = [job for job in stacks if len(job.members) > 1]
+    in_cell_stacks = {hid for job in cell_stacks for hid in job.members}
+
     # 并排译文表（方案第 8 项）：旁边有同样大的空白，整张表在旁边另画一张译文表，格里不再上下排。
     side_tables: list[tuple[_SideTableJob, Any]] = []
     in_side_tables: set[int] = set()
     for job in _find_side_tables(
-        changed, stats=stats, skip=in_note_blocks, group_tails=group_tails, head_ranges=head_ranges,
+        changed, stats=stats, skip=in_note_blocks | in_cell_stacks, group_tails=group_tails, head_ranges=head_ranges,
         entity_info_by_head=entity_info_by_head, obbs_by_container=obbs_by_container, find_cell=find_cell,
         container_extents=container_extents, table_blocks=table_blocks, text_style=text_style,
     ):
+        if all(hid in stack_of for hid in job.hids):
+            for hid in job.hids:
+                if stack_of[hid] not in cell_stacks:
+                    cell_stacks.append(stack_of[hid])
+                    in_cell_stacks.update(stack_of[hid].members)
+            continue
         container = job.container
         plan = plan_side_table(
             job.cells, job.texts,
@@ -3104,7 +3239,9 @@ def _apply_layout_core(
         side_tables.append((job, plan))
         in_side_tables.update(job.hids)
         placed_obbs.setdefault(container, []).append(plan.box)
-    in_note_blocks |= in_side_tables
+    in_note_blocks |= in_side_tables | in_cell_stacks
+    for job in cell_stacks:
+        placed_obbs.setdefault(job.container, []).extend(job.plan.boxes)
     for hid, (unit, translation) in changed.items():
         if hid in stats.handled_head_ids or hid in in_note_blocks:
             continue
@@ -3219,6 +3356,40 @@ def _apply_layout_core(
         stats.handled_head_ids.update(job.hids)
         stats.bilingual_added += len(plan.texts)  # 照抄的编号、型号也是新加的字
         stats.closed_cells_placed += len(job.hids)
+
+    for job in cell_stacks:
+        for key, move in job.plan.moves:
+            span = _entity_head_to_range(records).get(int(key))
+            if span is None:
+                continue
+            _update_entity_in_place_v3(
+                records, span[0], span[1],
+                world_x=move.x, world_y=move.y, height=move.height, width_factor=job.width_factors[key],
+                halign=move.halign, valign=move.valign, new_text=None, style=None, can_mark=can_mark,
+            )
+        layer = ensure_layer(job.layer)
+        for placed in job.plan.texts:
+            span = _entity_head_to_range(records).get(int(placed.key))
+            if span is None:
+                continue
+            start, end = span
+            owner_handle, paperspace = _entity_owner_and_space(records[start + 1:end])
+            text = "\n".join(placed.lines)
+            emitted = build_bilingual_mtext_records(
+                _encode_mtext_content(text, encode_text=encode_text, run_font=run_font),
+                x=placed.anchor[0], y=placed.anchor[1], height=placed.height, layer=layer,
+                handle=handles.next(), owner_handle=owner_handle, style=job.styles[placed.key],
+                attachment_point=placed.attachment, ref_width=0.0,
+                width_factor=job.translation_wfs[placed.key],
+                paperspace=paperspace, xdata_kind=MARK_ADDED if can_mark else None, template=records[start],
+            )
+            insert_at = _entity_insert_after(records, start, end)
+            records[insert_at:insert_at] = emitted
+            stats.bilingual_added += 1
+        stats.handled_head_ids.update(job.hids)
+        stats.closed_cells_placed += len(job.hids)
+        if job.plan.scale < 1.0 - 1e-9:
+            stats.cells_shrunk.append({"source": " / ".join(job.sources), "scale": job.plan.scale})
 
     # 倒着按记录位置写，前面的下标不受影响。
     order = _entity_head_to_range(records)

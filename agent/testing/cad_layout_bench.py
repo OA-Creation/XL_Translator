@@ -92,6 +92,7 @@ DEFAULT_SAMPLES: tuple[tuple[str, str, str], ...] = (
     ("tests/fixtures/cad/layout_bench/dense_structure.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/numbered_notes.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/title_block.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/legacy_notes_bilingual.dxf", "zh", "fr"),
     ("tests/quality_bench/readme_samples/floor_plan.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layered_sample.dxf", "zh", "fr"),
 )
@@ -378,10 +379,12 @@ def measure(
     target_lang: str,
     translations: Mapping[str, str] | None = None,
     flagged: Iterable[str] = (),
+    existing: Iterable[str] = (),
 ) -> Metrics:
     """``translations`` 是送去翻译的原文 → 译文（假模型跑时有）；没有时按语言和就近配对（真图）。
 
     ``flagged`` 是报告里列进「请复核」（layout_overflow）的那些译文，用来分开压字里哪些已经报了。
+    ``existing`` 是报告里认作「旁边已有译文、没再翻译」的原文，老编码漏译不算它们。
     """
     metrics = Metrics(name=name, source_lang=source_lang, target_lang=target_lang)
     flagged_norm = [n for n in (_norm(t) for t in flagged) if n]
@@ -400,7 +403,20 @@ def measure(
         if translations is None:
             return ["?"] if classify_text_language(item.text, target_lang) == TARGET else []
         text = _norm(item.text)
-        keys = [key for value, key in norm_values.items() if value and value in text]
+        # 长的译文先认、占住位置；短译文（如表头一个词）只在没被长译文盖住的地方出现才算——假模型的词会重复。
+        keys: list[str] = []
+        covered: list[tuple[int, int]] = []
+        for value, key in sorted(norm_values.items(), key=lambda kv: -len(kv[0])):
+            if not value:
+                continue
+            start = text.find(value)
+            while start >= 0:
+                end = start + len(value)
+                if not any(a <= start and end <= b for a, b in covered):
+                    keys.append(key)
+                    covered.append((start, end))
+                    break
+                start = text.find(value, start + 1)
         if not keys and len(text) >= 3:
             # 一句译文被拆成上下几个实体（格内两行写法）：这段是某句译文的一截。
             partial = [key for value, key in norm_values.items() if text in value]
@@ -562,8 +578,12 @@ def measure(
         metrics.example("fragments", f"({first.box[0]:.0f},{first.box[1]:.0f}) " + " | ".join(
             by_handle[h].text for h in sorted(group, key=lambda h: by_handle[h].box[0])), limit=12)
     translated_handles = {s.handle for s in translated}
+    existing_norm = {_norm(t) for t in existing if t}
     for item in source.texts:
-        if legacy_gbk(item.text) and item.handle not in translated_handles:
+        restored = legacy_gbk(item.text)
+        if restored and _norm(restored) in existing_norm:
+            continue
+        if restored and item.handle not in translated_handles:
             metrics.legacy_gbk_untranslated += 1
             metrics.example("legacy_gbk", legacy_gbk(item.text) or "")
     return metrics
@@ -657,7 +677,8 @@ def run_samples(
         overflow = list(report.get("layout_overflow") or [])
         metrics = measure(src.stem, load_drawing(src), load_drawing(out), source_lang=source_lang,
                           target_lang=target_lang, translations=mapping,
-                          flagged=[str(entry.get("translation") or "") for entry in overflow])
+                          flagged=[str(entry.get("translation") or "") for entry in overflow],
+                          existing=[str(entry.get("source") or "") for entry in report.get("existing_translation_review") or []])
         for entry in overflow:
             reason = str(entry.get("reason") or "?")
             metrics.overflow_reasons[reason] = metrics.overflow_reasons.get(reason, 0) + 1

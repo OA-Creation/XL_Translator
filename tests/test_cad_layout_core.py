@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -357,6 +358,7 @@ SAMPLES = (
     ("tests/fixtures/cad/layout_bench/dense_structure.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/numbered_notes.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/title_block.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/legacy_notes_bilingual.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/section_table.dxf", "zh", "fr"),
 )
 
@@ -379,12 +381,18 @@ def test_bench_with_layout_core_has_no_overlap_and_less_spill(tmp_path, layout_o
     assert dense["out_of_container_rate"] == 0.0
     assert dense["height_ratio_median"] >= 0.5
     assert sum(dense["overflow_reasons"].values()) == 0
-    assert results["section_table"]["side_table_texts"] >= 8  # 截面表旁边另画了一张译文表
+    # 表格格内优先（maple 2026-12-14）：截面表每格都排得下，译文排在格里，不再另画并排译文表。
+    assert results["section_table"]["side_table_texts"] == 0
     assert results["section_table"]["out_of_container_rate"] == 0.0
     notes = results["numbered_notes"]  # 左边一份说明下面已有法文：整段跳过，只翻右边那份
     assert notes["existing_translation"] >= 11
-    title = results["title_block"]  # 图签每格已有中英两行：不另画并排译文表，小表一格两段也不叠
-    assert title["side_table_texts"] == 12
+    title = results["title_block"]  # 图签每格已有中英两行、小表一格两段：译文都排进同一格，不出格也不叠
+    assert title["side_table_texts"] == 0
+    assert title["out_of_container_rate"] == 0.0
+    legacy = results["legacy_notes_bilingual"]  # 乱码说明旁边法文只译了前 5 条：跳过前 5 条，只翻 6–12 条
+    assert legacy["existing_translation"] >= 7
+    assert legacy["legacy_gbk_untranslated"] == 0
+    assert legacy["out_of_container_rate"] == 0.0
     for path in tmp_path.glob("*.dxf"):
         records = ct._parse_dxf(path.read_text(encoding="utf-8"))  # 写出来的图读得回来
         assert records[-1].value.strip() == "EOF"
@@ -414,9 +422,12 @@ def test_switch_off_keeps_old_layout(tmp_path, monkeypatch):
     assert a == b
 
 
-def test_side_table_is_removed_when_translated_again(tmp_path, layout_on):
+def test_side_table_is_removed_when_translated_again(tmp_path, layout_on, monkeypatch):
+    import core.cad_layout_core as layout_core
     from core.cad_writeback import restore_previous_run
 
+    # 格里排不下（这里假装排不下）才另画并排译文表。
+    monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
     bench.run_samples(tmp_path, SAMPLES[-1:])
     source = ct._parse_dxf((ROOT / SAMPLES[-1][0]).read_text(encoding="utf-8"))
     output = ct._parse_dxf((tmp_path / "section_table_source_first.dxf").read_text(encoding="utf-8"))
@@ -427,3 +438,80 @@ def test_side_table_is_removed_when_translated_again(tmp_path, layout_on):
     assert lines(output) > lines(source)
     restore_previous_run(output)
     assert lines(output) == lines(source)
+
+
+def test_garbled_notes_with_partial_french_translate_only_the_rest(tmp_path, layout_on):
+    """A1：12 条说明存成乱码，旁边法文「Notes de calcul des fondations 1.–5.」只译了前 5 条。"""
+    sample = ("tests/fixtures/cad/layout_bench/legacy_notes_bilingual.dxf", "zh", "fr")
+    bench.run_samples(tmp_path, [sample])
+    out = tmp_path / "legacy_notes_bilingual_source_first.dxf"
+    report = json.loads(Path(f"{out}.report.json").read_text(encoding="utf-8"))
+    repaired = [entry["restored"] for entry in report["legacy_text_repaired"]]
+    assert len(repaired) == 14 and repaired[0].startswith("独立基础设计说明")  # 乱码原文全部改写成中文
+    output = bench.load_drawing(out)
+    assert not any(bench.legacy_gbk(item.text) for item in output.texts)
+    old = {item.handle for item in bench.load_drawing(ROOT / sample[0]).texts}
+    added = " ".join(item.text for item in output.texts if item.handle not in old)
+    numbers = re.findall(r"(?<![\d.])(\d+)\. [A-ZÀ-Ý][a-zà-ÿ]", added)
+    assert numbers == [str(n) for n in range(6, 13)]  # 1–5 条已有法文，不再翻；6–12 条编号在译文开头
+
+
+def test_cell_stack_shrinks_every_original_in_the_cell_by_the_same_ratio():
+    """图签一格「项目负责人 / P. MANAGER」：译文排进同一格，格里两段原文同比缩小，最小 70%。"""
+    from core.cad_layout_core import CellText, plan_cell_stack
+
+    cell = ClosedCellBounds(0, 100, 0, 30)
+    zh = CellText("zh", OrientedBox(20, 22, 30, 10, 0.0), 10.0, 30.0, "Chef de projet")
+    en = CellText("en", OrientedBox(22, 9, 34, 7, 0.0), 7.0, 34.0)
+    plan = plan_cell_stack(cell, [zh, en])
+    assert plan is not None
+    assert 0.7 - 1e-9 <= plan.scale < 1.0
+    moves = dict(plan.moves)
+    assert moves["zh"].height == pytest.approx(10.0 * plan.scale)
+    assert moves["en"].height == pytest.approx(7.0 * plan.scale)
+    assert moves["zh"].y > moves["en"].y  # 原来的上下次序不变
+    (placed,) = plan.texts
+    assert moves["en"].y < placed.anchor[1] < moves["zh"].y  # 译文排在它的原文下面、英文上面
+    for box in plan.boxes:
+        left, right, bottom, top = box.local_bounds()
+        assert left >= 0 and right <= 100 and bottom >= 0 and top <= 30
+
+
+def test_cell_stack_leaves_side_by_side_cells_and_tight_cells_alone():
+    from core.cad_layout_core import CellText, plan_cell_stack
+
+    cell = ClosedCellBounds(0, 100, 0, 14)
+    row = [CellText("a", OrientedBox(20, 7, 30, 10, 0.0), 10.0, 30.0, "Conception"),
+           CellText("b", OrientedBox(70, 7, 30, 10, 0.0), 10.0, 30.0)]
+    assert plan_cell_stack(cell, row) is None  # 同一行左右两段：不上下重排
+    tight = [CellText("a", OrientedBox(20, 7, 30, 10, 0.0), 10.0, 30.0, "Conception")]
+    assert plan_cell_stack(cell, tight) is None  # 缩到 70% 也放不下：交给并排表或格外
+
+
+def test_cell_stack_is_listed_and_undone_when_translated_again(tmp_path, layout_on):
+    from core.cad_writeback import restore_previous_run
+
+    sample = ("tests/fixtures/cad/layout_bench/title_block.dxf", "zh", "fr")
+    bench.run_samples(tmp_path, [sample])
+    out = tmp_path / "title_block_source_first.dxf"
+    report = json.loads(Path(f"{out}.report.json").read_text(encoding="utf-8"))
+    assert report["source_scaled"] and all(0.7 - 1e-9 <= item["scale"] < 1.0 for item in report["source_scaled"])
+
+    def positions(records):
+        found, handle, values, kind = {}, None, {}, ""
+        for r in records:
+            if r.code == 0:
+                if handle is not None and kind in {"TEXT", "MTEXT"}:
+                    found[handle] = values
+                handle, values, kind = None, {}, r.value.strip()
+            elif r.code == 5:
+                handle = r.value.strip()
+            elif r.code in (10, 20, 40):
+                values.setdefault(r.code, round(float(r.value), 3))
+        return found
+
+    source = positions(ct._parse_dxf((ROOT / sample[0]).read_text(encoding="utf-8")))
+    output = ct._parse_dxf(out.read_text(encoding="utf-8"))
+    assert any(positions(output).get(h) != v for h, v in source.items())  # 格里原文挪过、缩过
+    restore_previous_run(output)
+    assert {h: v for h, v in positions(output).items() if h in source} == source
