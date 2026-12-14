@@ -3,7 +3,7 @@
 接入时（5.1）PPT、文本、字幕三种格式在假模型下，新流程（统一核心）和旧流程（``AdapterTaskRunner``
 自己那一份）的输出文件、需复核清单、结果、记忆库、发给模型的请求和日志逐字节相同（细则 10.3 的验收）。
 旧流程在 5.6 删掉了；这里留下这些场景，钉住每种格式都写得出、同样的输入两遍逐字节相同。另外钉住登记表的规矩、本次工序单、
-排印规则（Q7）作为第一条语言方向规则：开关关着什么都不变，开着才改。
+排印规则（Q7）作为第一条语言方向规则：按目标语言是否有规则包生效。
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import json
 import re
 import shutil
 from collections import Counter
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -25,14 +24,12 @@ from api.surfaces.base import RunnerRequest
 from api.task_contracts import TaskOptions
 from core import tm_manager
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost, load_manifest
-from core.internal_switches import ALIGN_RESIDUAL_REPAIR, env_name
 from core.task_runner_messages import DoneMsg, LogMsg
 from core.translation_core.hooks import POSITION_HOOK, Hook, Position
 from core.translation_core.pipeline import CoreFlow, DedupScope
 from core.translation_core.registry import (
     FORMAT_EXCEPTIONS,
     REGISTRY,
-    TYPOGRAPHY_RULES,
     TaskFacts,
     check_registry,
     step_sheet,
@@ -44,13 +41,6 @@ from translator_adapter import MODE_BILINGUAL, MODE_TRANSLATION_ONLY, TextUnit
 
 ROOT = Path(__file__).resolve().parents[1]
 _CJK = re.compile(r"[㐀-鿿豈-﫿]")
-
-
-@contextmanager
-def switches(**values: bool):
-    """临时设内部开关（环境变量），退出时还原。"""
-    with patch.dict("os.environ", {env_name(name): "1" if on else "0" for name, on in values.items()}):
-        yield
 
 
 class _Engine(FakeEngine):
@@ -185,9 +175,8 @@ class CoreFlowFormatTests(IsolatedAppDataTestCase):
             ),
         }
 
-    @switches(**{TYPOGRAPHY_RULES: False})
     def test_three_formats_byte_for_byte(self) -> None:
-        # 排印规则（Q7）关着比；开着的样子见下一条。
+        # 三种格式×三种场景，同样输入两遍逐字节相同（法文排印规则 Q7 默认生效）。
         for key in _FORMATS:
             for name, source_lang, bilingual, smart in _SCENARIOS:
                 with self.subTest(format=key, scenario=name):
@@ -198,24 +187,14 @@ class CoreFlowFormatTests(IsolatedAppDataTestCase):
                     for part in first:
                         assert second[part] == first[part], f"{key} {name}：{part} 两遍不一样"
 
-    def test_typography_switch_changes_only_when_on(self) -> None:
-        """排印规则开关开着（默认）时法文问号前多了不换行空格，其余和关着一样。"""
-        with switches(**{TYPOGRAPHY_RULES: False}):
-            off = self._run("text", source_lang="zh", bilingual=False, smart=False)
-        with switches(**{TYPOGRAPHY_RULES: True}):
-            on = self._run("text", source_lang="zh", bilingual=False, smart=False)
-        changed = [name for name in off["outputs"] if off["outputs"][name] != on["outputs"][name]]
-        assert changed, "样例里有法文冒号、问号前该放空格的地方，开关开着时应当改到"
-
-        def letters(data: bytes) -> str:
-            # 排印规则只动标点和空格：去掉它们以后应当一字不差。
-            return re.sub(r"[\W_]", "", data.decode("utf-8-sig"))
-
-        for name in changed:
-            text = on["outputs"][name].decode("utf-8-sig")
+    def test_typography_applies_to_french_output(self) -> None:
+        """排印规则（Q7）对法文输出生效：问号、冒号前自动放入不换行空格。"""
+        run = self._run("text", source_lang="zh", bilingual=False, smart=False)
+        translated = [result["output"] for result in run["results"]]
+        assert translated, "text 样例应当写出译文文件"
+        for name in translated:
+            text = run["outputs"][name].decode("utf-8-sig")
             assert re.search(r"[\u00a0\u202f][?:;!]", text), name
-            assert letters(on["outputs"][name]) == letters(off["outputs"][name]), name
-        assert on["calls"] == off["calls"]
 
 
 # ── 登记表和工序单 ──────────────────────────────────────────────────────────
@@ -250,15 +229,11 @@ def test_no_rule_names_a_file_type() -> None:
     assert {rule.id for rule in REGISTRY if rule.when.formats} == set(FORMAT_EXCEPTIONS)
 
 
-def test_typography_is_a_language_direction_rule_and_on_by_default() -> None:
+def test_typography_is_a_language_direction_rule() -> None:
     assert "Q7" in step_sheet(_facts()).ids()
-    with switches(**{TYPOGRAPHY_RULES: False}):
-        assert "Q7" not in step_sheet(_facts()).ids()
-    with switches(**{TYPOGRAPHY_RULES: True}):
-        assert "Q7" in step_sheet(_facts()).ids()
-        assert "Q7" in step_sheet(_facts(target_lang="zh-TW")).ids()
-        # 没有规则包的目标语言：这条规则在本次任务里不存在。
-        assert "Q7" not in step_sheet(_facts(target_lang="th")).ids()
+    assert "Q7" in step_sheet(_facts(target_lang="zh-TW")).ids()
+    # 没有规则包的目标语言：这条规则在本次任务里不存在。
+    assert "Q7" not in step_sheet(_facts(target_lang="th")).ids()
     rule = next(rule for rule in REGISTRY if rule.id == "Q7")
     assert rule.hook is Hook.FIX
     order = [rule.id for rule in REGISTRY]
@@ -277,11 +252,9 @@ def test_step_sheet_follows_constraints_and_output_mode() -> None:
     assert "R1.4" not in step_sheet(_facts(mode=MODE_BILINGUAL)).ids()
 
 
-def test_residual_pass_is_the_fallback_when_the_repair_ladder_is_off() -> None:
-    assert "R6.2" in step_sheet(_facts()).ids() and "R6.1" not in step_sheet(_facts()).ids()
-    with switches(**{ALIGN_RESIDUAL_REPAIR: False}):
-        ids = step_sheet(_facts()).ids()
-        assert "R6.1" in ids and "R6.2" not in ids
+def test_residual_repair_ladder_is_always_in_step_sheet() -> None:
+    assert "R6.2" in step_sheet(_facts()).ids()
+    assert "R6.1" not in {rule.id for rule in REGISTRY}
 
 
 def test_unit_positions_are_only_used_by_unit_rules() -> None:
@@ -295,7 +268,7 @@ def test_unit_positions_are_only_used_by_unit_rules() -> None:
 
 
 def test_file_flow_takes_file_or_task_dedup_only() -> None:
-    # 按文件走的 CoreFlow：每个文件各自去重，或一个任务里前面文件的定稿后面沿用（dedup_across_files）。
+    # 按文件走的 CoreFlow：每个文件各自去重，或一个任务里前面文件的定稿后面沿用。
     # 每页、每张图纸是另外的走法（page_flow、drawing_flow），不收。
     CoreFlow(object(), dedup_scope=DedupScope.TASK)  # type: ignore[arg-type]
     for scope in (DedupScope.PAGE, DedupScope.DRAWING):

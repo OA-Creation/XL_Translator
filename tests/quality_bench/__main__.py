@@ -348,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--kinds", nargs="+", default=["para", "cell"], choices=["para", "cell"])
     st.add_argument("--batches", type=int, default=40, help="batches per tier, kind and direction")
     st.add_argument("--seed", type=int, default=1)
-    st.add_argument("--legacy", action="store_true", help="old string-array answers (numbered_return off)")
+    st.add_argument("--legacy", action="store_true", help="old string-array answers (as local models get)")
     st.add_argument("--concurrency", type=int, default=16, help="batches in flight at once")
     st.add_argument("--fake", action="store_true")
     e4 = sub.add_parser("e4", help="full-review window size and reviewer (E4, tests/quality_bench/e4.py)")

@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from core import internal_switches
 from core.user_rules import store
 from core.user_rules.model import (
     KIND_CHECK,
@@ -41,7 +40,7 @@ def error_payload(exc: RuleError) -> dict[str, str]:
 def view() -> dict[str, Any]:
     library = store.load()
     return {
-        "available": internal_switches.is_enabled(internal_switches.USER_RULES),
+        "available": True,
         "packs": [pack.to_dict() for pack in library.packs],
         "recovered_from": library.recovered_from,
         "last_task": store.load_last_hits(),

@@ -10,11 +10,9 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import re
 import tempfile
 import unittest
-from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -22,7 +20,6 @@ from unittest.mock import patch
 import fitz
 
 from core import tm_manager
-from core.internal_switches import TYPOGRAPHY_RULES, env_name
 from core.term_session import DocumentTermMemory
 from core.text_translation_service import TranslationResults
 from core.translation_core.hooks import PAGE_POSITION_ORDER, DedupScope, Hook
@@ -35,21 +32,6 @@ TM_SETTINGS = SimpleNamespace(
     auto_save_short_scene=True,
     local_scene_candidates=False,
 )
-
-
-@contextmanager
-def switches(**values: bool):
-    saved = {name: os.environ.get(env_name(name)) for name in values}
-    try:
-        for name, value in values.items():
-            os.environ[env_name(name)] = "1" if value else "0"
-        yield
-    finally:
-        for name, old in saved.items():
-            if old is None:
-                os.environ.pop(env_name(name), None)
-            else:
-                os.environ[env_name(name)] = old
 
 
 def _row(i: int, text: str, *, origin: str = "native", **extra) -> dict:
@@ -160,7 +142,7 @@ class PageFlowEquivalenceTests(unittest.TestCase):
         return rows
 
     def _run(self, model_factory, *, memory=True, profile=None, target_lang="zh", source_lang="fr",
-             rows=None, typography=True):
+             rows=None):
         from core.pdf_vector.classify import classify_and_translate
 
         self._fresh_tm()
@@ -172,12 +154,11 @@ class PageFlowEquivalenceTests(unittest.TestCase):
                                      engine_provider=lambda: engine, marked_in="pdf_pages")
         rows = copy.deepcopy(rows if rows is not None else self._rows())
         logs: list[tuple[str, str]] = []
-        with switches(**{TYPOGRAPHY_RULES: typography}):
-            summary = classify_and_translate(
-                rows, translate=model, profile=profile, source_lang=source_lang, memory=mem,
-                memory_file=self.root / "plan.pdf", memory_location="plan.pdf 第 1 页",
-                log=lambda level, message: logs.append((level, message)), target_lang=target_lang,
-            )
+        summary = classify_and_translate(
+            rows, translate=model, profile=profile, source_lang=source_lang, memory=mem,
+            memory_file=self.root / "plan.pdf", memory_location="plan.pdf 第 1 页",
+            log=lambda level, message: logs.append((level, message)), target_lang=target_lang,
+        )
         stored = sorted(tuple(r) for r in tm_manager.lookup_batch(
             [r["source_text"] for r in rows], f"{source_lang}-{target_lang}").items())
         finished = mem.finish() if mem is not None else None
@@ -232,15 +213,12 @@ class PageFlowEquivalenceTests(unittest.TestCase):
         self.assertTrue(any(r["decision_reason"] == "model_missing" for r in rows))
         self.assertTrue(json.loads(out["summary"])["errors"])
 
-    def test_french_typography_on_and_off(self) -> None:
+    def test_french_typography(self) -> None:
         answers = {"设备基坑": "Fosse d'équipement ?", "说明：": "Remarque:", "注意!": "Attention!",
                    "钢筋 HRB400": "Armature HRB400"}
         rows = [_row(i, t) for i, t in enumerate(answers)]
-        for typography in (True, False):
-            out = self.assertRuns(lambda: FakeModel(answers), rows=rows, source_lang="zh", target_lang="fr",
-                                  typography=typography)
-            if typography:
-                self.assertIn("\u00a0?", out["rows"])
+        out = self.assertRuns(lambda: FakeModel(answers), rows=rows, source_lang="zh", target_lang="fr")
+        self.assertIn("\u00a0?", out["rows"])
 
     def test_nothing_to_send_and_no_translate_hook(self) -> None:
         self.assertRuns(lambda: FakeModel({}), rows=[_row(0, "12.50"), _row(1, "HA12")])
@@ -312,13 +290,10 @@ def test_page_rules_are_registered_in_page_order() -> None:
     assert {rule.hook for rule in rules} == {Hook.PROMPT, Hook.CONTEXT, Hook.CHECK, Hook.FIX, Hook.MEMORY}
 
 
-def test_page_step_sheet_follows_the_typography_switch() -> None:
+def test_page_step_sheet_has_typography_only_for_languages_with_a_pack() -> None:
     facts = TaskFacts(target_lang="fr", source_lang="zh", mode="", smart=False)
-    with switches(**{TYPOGRAPHY_RULES: True}):
-        assert "Q7" in step_sheet(facts, scope=DedupScope.PAGE).ids()
-        assert "Q7" not in step_sheet(TaskFacts("th", "zh", "", False), scope=DedupScope.PAGE).ids()
-    with switches(**{TYPOGRAPHY_RULES: False}):
-        assert "Q7" not in step_sheet(facts, scope=DedupScope.PAGE).ids()
+    assert "Q7" in step_sheet(facts, scope=DedupScope.PAGE).ids()
+    assert "Q7" not in step_sheet(TaskFacts("th", "zh", "", False), scope=DedupScope.PAGE).ids()
 
 
 if __name__ == "__main__":

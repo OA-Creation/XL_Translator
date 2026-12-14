@@ -16,7 +16,6 @@ from loguru import logger
 
 from core.aligned_quality_steps import ServiceQualitySteps, residual_reason
 from core.document_profile import is_context_sensitive
-from core.internal_switches import TYPOGRAPHY_RULES, is_enabled
 from core.key_info_check import review_detail
 from core.language_preflight import AUTO_SOURCE_LANG
 from core.mixed_language import (
@@ -31,7 +30,6 @@ from core.mixed_language import (
     split_mixed_language_sources,
     translate_mixed_language_texts,
 )
-from core.residual_pipeline import run_residual_pass
 from core.review_context import contexts_by_block, sent_blocks
 from core.translation_core.job import FileJob
 from core.translation_core.rules_memory import final_for_session
@@ -285,21 +283,6 @@ def repair_residuals(job: FileJob) -> None:
         reasons.setdefault(report_item.source_text, REASON_RESIDUAL)
 
 
-def residual_pass(job: FileJob) -> None:
-    """R5.13 + R6.1（残留修复阶梯关着时）：序号前缀之类能确定修好的直接改，改不了的保留译文、计入需复核。"""
-    shell = job.shell
-    translations = job.translations
-    residual = run_residual_pass(
-        [(text, translations[text]) for text in job.texts if text in translations],
-        target_lang=shell.target_lang,
-    )
-    translations.update(residual.fixes)
-    for report_item in (*residual.needs_review, *residual.released_notes):
-        job.reasons.setdefault(report_item.source_text, REASON_RESIDUAL)
-    if residual.auto_fixed:
-        shell.log("INFO", f"{job.name}：残留序号已自动修复 {len(residual.auto_fixed)} 段")
-
-
 def typography(job: FileJob) -> None:
     """Q7 排印规则（按目标语言，``core.typography_step``）：定稿前把标点和空格归一，不调模型。
 
@@ -392,7 +375,7 @@ def full_review(job: FileJob) -> None:
     if report is None:
         return
     adopted = list(result.adopted_by_source()) if result is not None else []
-    if adopted and is_enabled(TYPOGRAPHY_RULES):
+    if adopted:
         # 排印规则（Q7）在修复那一步已经做过；审校改过的这几条再归一一次，和其余译文一样。
         reviewed = {source: job.translations[source] for source in adopted if source in job.translations}
         typography_step.apply(reviewed, shell.target_lang)
@@ -430,7 +413,7 @@ def key_info(job: FileJob) -> None:
 
 
 def deterministic_qa(job: FileJob) -> None:
-    """R5.17：统一确定性 QA（数字与小数点守恒、物理单位禁换算、成对括号、条款序号）与 STRONG_LAST_RETRY 自愈。"""
+    """R5.17：统一确定性 QA（数字与小数点守恒、物理单位禁换算、成对括号、条款序号）与最后一轮换强模型自愈。"""
     from core.translation_core.rules_qa import self_heal_deterministic_qa
 
     shell = job.shell

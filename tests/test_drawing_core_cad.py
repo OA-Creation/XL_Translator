@@ -11,25 +11,15 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import tempfile
 import unittest
-from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from core import tm_manager
 from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
-from core.internal_switches import (
-    ALIGN_CAD_KEY_INFO,
-    ALIGN_RESIDUAL_REPAIR,
-    ALIGN_REVIEW_CONTEXT,
-    ALIGN_STORE_SENTENCES,
-    TYPOGRAPHY_RULES,
-    env_name,
-)
 from core.nothing_translated import NothingTranslatedError
 from core.term_session import DocumentTermMemory
 from core.translation_core.hooks import DRAWING_POSITION_ORDER, DedupScope, Hook
@@ -44,30 +34,6 @@ TM_SETTINGS = SimpleNamespace(
     auto_save_short_scene=True,
     local_scene_candidates=False,
 )
-
-ON_ALL = {
-    ALIGN_CAD_KEY_INFO: True,
-    ALIGN_RESIDUAL_REPAIR: True,
-    ALIGN_REVIEW_CONTEXT: True,
-    ALIGN_STORE_SENTENCES: True,
-    TYPOGRAPHY_RULES: True,
-}
-
-
-@contextmanager
-def switches(**values: bool):
-    saved = {name: os.environ.get(env_name(name)) for name in values}
-    try:
-        for name, value in values.items():
-            os.environ[env_name(name)] = "1" if value else "0"
-        yield
-    finally:
-        for name, old in saved.items():
-            if old is None:
-                os.environ.pop(env_name(name), None)
-            else:
-                os.environ[env_name(name)] = old
-
 
 def _dxf(*texts: str, mtext: tuple[str, ...] = ()) -> str:
     body = "".join(f"0\nTEXT\n8\nA\n10\n{i * 10}\n20\n0\n40\n2.5\n1\n{text}\n" for i, text in enumerate(texts))
@@ -169,8 +135,7 @@ class DrawingFlowEquivalenceTests(unittest.TestCase):
         tm_manager.insert_manual_entry_detailed("Coupe A-A", "A-A 剖面", "fr-zh")
 
     def _run(self, model_factory, *, drawing: str, options: CadPipelineOptions, memory: str = "term",
-             language=None, steps_reply: str | None = None, profile=None, glossary=None,
-             switch_values: dict | None = None) -> dict:
+             language=None, steps_reply: str | None = None, profile=None, glossary=None) -> dict:
         self._fresh_tm()
         model = model_factory()
         lang_model = language() if language is not None else None
@@ -214,11 +179,10 @@ class DrawingFlowEquivalenceTests(unittest.TestCase):
         )
         error = ""
         result = None
-        with switches(**{**ON_ALL, **(switch_values or {})}):
-            try:
-                result = pipeline.translate_file(source, work / "plan_out.dxf", options=options, glossary=glossary)
-            except Exception as exc:  # noqa: BLE001 - the failure itself is compared
-                error = f"{type(exc).__name__}: {exc}"
+        try:
+            result = pipeline.translate_file(source, work / "plan_out.dxf", options=options, glossary=glossary)
+        except Exception as exc:  # noqa: BLE001 - the failure itself is compared
+            error = f"{type(exc).__name__}: {exc}"
         finished = term_memory.finish() if term_memory is not None else None
         stored = sorted(tm_manager.lookup_batch(sorted(set(TEXTS_FR + list(ANSWERS_FR_ZH))),
                                                 f"{options.source_lang}-{options.target_lang}").items())
@@ -310,16 +274,13 @@ class DrawingFlowEquivalenceTests(unittest.TestCase):
         self.assertEqual(self._units(bad)["安装设备说明"]["status"], "review")
         self.assertNotIn("安装设备说明", bad["stored_sentences"])
 
-    def test_memory_lookup_without_a_session_and_all_switches_off(self) -> None:
-        off = {name: False for name in ON_ALL}
+    def test_memory_lookup_without_a_session(self) -> None:
         out = self.assertRuns(lambda: FakeModel(ANSWERS_FR_ZH), drawing=_dxf(*TEXTS_FR),
                               options=CadPipelineOptions(source_lang="fr", target_lang="zh"), memory="lookup",
-                              steps_reply="", switch_values=off)
+                              steps_reply="")
         units = self._units(out)
         self.assertEqual(units["Coupe A-A"]["translation"], "A-A 剖面")
         self.assertNotEqual(units["Cote 12.50"]["translation"], "标高 12.80")  # 记忆库数字对不上，不用
-        self.assertEqual(json.loads(out["calls"])[0]["review_contexts"], {})
-        self.assertEqual(out["repair_requests"], 0)
 
     def test_key_info_without_a_memory_session(self) -> None:
         out = self.assertRuns(lambda: FakeModel(ANSWERS_FR_ZH), drawing=_dxf(*TEXTS_FR),
@@ -341,14 +302,12 @@ class DrawingFlowEquivalenceTests(unittest.TestCase):
         answers = {"设备基坑": "Fosse d'équipement ?", "说明：": "Remarque:", "注意!": "Attention!",
                    "钢筋混凝土墙": "Mur en béton armé", "第一行\\P第二行": "Ligne une\\PLigne deux"}
         for mode in ("translation_only", "source_first"):
-            for typography in (True, False):
-                out = self.assertRuns(
-                    lambda: FakeModel(answers),
-                    drawing=_dxf("设备基坑", "说明：", "注意!", mtext=("钢筋混凝土墙", "第一行\\P第二行")),
-                    options=CadPipelineOptions(source_lang="zh", target_lang="fr", display_mode=mode), memory="none",
-                    switch_values={TYPOGRAPHY_RULES: typography},
-                )
-                self.assertEqual(out["error"], "")
+            out = self.assertRuns(
+                lambda: FakeModel(answers),
+                drawing=_dxf("设备基坑", "说明：", "注意!", mtext=("钢筋混凝土墙", "第一行\\P第二行")),
+                options=CadPipelineOptions(source_lang="zh", target_lang="fr", display_mode=mode), memory="none",
+            )
+            self.assertEqual(out["error"], "")
 
     def test_every_request_fails(self) -> None:
         # 有记忆库给的译文：照样出图，其余未获得译文
@@ -382,13 +341,10 @@ def test_drawing_rules_are_registered_in_drawing_order() -> None:
     assert {rule.hook for rule in rules} == {Hook.CONTEXT, Hook.CHECK, Hook.FIX, Hook.MEMORY}
 
 
-def test_drawing_step_sheet_follows_the_switches() -> None:
+def test_drawing_step_sheet() -> None:
     facts = TaskFacts(target_lang="fr", source_lang="zh", mode="translation_only", smart=False, fmt="cad")
-    with switches(**{name: True for name in ON_ALL}):
-        assert step_sheet(facts, scope=DedupScope.DRAWING).ids() == [
-            "R3.2", "R5.9", "R5.6", "R6.2", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
-    with switches(**{name: False for name in ON_ALL}):
-        assert step_sheet(facts, scope=DedupScope.DRAWING).ids() == ["R5.9", "R5.6", "R5.11", "R9.3"]
+    assert step_sheet(facts, scope=DedupScope.DRAWING).ids() == [
+        "R3.2", "R5.9", "R5.6", "R6.2", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
 
 
 if __name__ == "__main__":

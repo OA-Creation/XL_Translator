@@ -375,13 +375,12 @@ class PdfBabelDocPagesMixin:
         """这次任务段落重排用的记忆库会话（一次任务一份；「自动识别场景」时带统一用词，与 PPT、文本相同）。"""
         if self._reflow_memory is None:
             from core.document_terms import make_term_picker
-            from core.internal_switches import ALIGN_DOCUMENT_TERMS, is_enabled
             from engines.base_engine import engine_supports_chat
 
             service = self._inplace_hooks.text_service
             option: dict[str, Any] = {}
             settings = getattr(service, "settings", None)
-            if is_enabled(ALIGN_DOCUMENT_TERMS) and getattr(service, "smart_mode", False) and settings is not None:
+            if getattr(service, "smart_mode", False) and settings is not None:
                 engine = service.engine()
                 if engine_supports_chat(engine):
                     option["term_picker"] = make_term_picker(settings, engine, target_lang=service.target_lang,

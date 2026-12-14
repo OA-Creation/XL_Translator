@@ -260,7 +260,7 @@ def key_info(job: TaskJob) -> None:
 
 
 def deterministic_qa(job: TaskJob) -> None:
-    """R5.17：统一确定性 QA（数字与小数点守恒、物理单位禁换算、成对括号、条款序号）与 STRONG_LAST_RETRY 自愈。"""
+    """R5.17：统一确定性 QA（数字与小数点守恒、物理单位禁换算、成对括号、条款序号）与最后一轮换强模型自愈。"""
     from core.key_info_check import KeyInfoIssue
     from core.strong_retry import strong_retry_for
     from core.translation_core.rules_qa import self_heal_deterministic_qa

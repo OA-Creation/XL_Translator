@@ -1,8 +1,7 @@
 """全文审校接进「按文件」的走法（R7.7，``core.translation_core.rules_text.full_review``；整体审查 12-05 第 6 条）。
 
 用假模型把一份文本（``ext:text``）真的翻一遍：
-- 开关 ``full_review_by_file`` 关着：不发审校请求，输出和以前逐字节相同；
-- 开着：审校改动写进成品，任务详情的「全文审校改动」一节有位置；记忆库命中的只读不改；
+- 审校改动写进成品，任务详情的「全文审校改动」一节有位置；记忆库命中的只读不改；
 - 「复核译文」写回时不再审校（不调模型），没改时输出逐字节相同。
 """
 
@@ -17,15 +16,18 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from core import tm_manager
 from core.api_config_check import ApiConfigCheckResult
-from core.internal_switches import FULL_REVIEW, FULL_REVIEW_BY_FILE, env_name
 from core.review_edit import store
 from core.translation_core.hooks import DedupScope, Position
 from core.translation_core.registry import REGISTRY, check_registry
 from tests.app_data_isolation import IsolatedAppDataTestCase
+
+# 这个文件测的就是全文审校本身：不让 tests/conftest.py 把 run_step 换掉。
+pytestmark = pytest.mark.full_review
 
 REVIEWER = "你是严谨的译审"
 PARAGRAPHS = [
@@ -93,11 +95,6 @@ class FullReviewByFileTests(IsolatedAppDataTestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
 
-    def _switches(self, *, by_file: bool) -> None:
-        self.stack.enter_context(
-            patch.dict("os.environ", {env_name(FULL_REVIEW): "1", env_name(FULL_REVIEW_BY_FILE): "1" if by_file else "0"})
-        )
-
     def _source(self, name: str = "a.txt") -> Path:
         path = self.root / name
         path.write_text("\n\n".join(PARAGRAPHS) + "\n", encoding="utf-8")
@@ -127,15 +124,7 @@ class FullReviewByFileTests(IsolatedAppDataTestCase):
         with sqlite3.connect(self.app_data_dir / "tm.db") as connection:
             connection.execute("DELETE FROM tm_entries")
 
-    def test_off_sends_no_review_and_output_is_unchanged(self) -> None:
-        self._switches(by_file=False)
-        status = self._run(self._source())
-        self.assertFalse(any(call.startswith(f"chat:{REVIEWER[:6]}") for call in CALLS))
-        self.assertNotIn("(rev)", self._output(status).read_text(encoding="utf-8"))
-        self.assertFalse(status["result"].get("full_review"))
-
-    def test_on_writes_review_changes_and_reports_them(self) -> None:
-        self._switches(by_file=True)
+    def test_writes_review_changes_and_reports_them(self) -> None:
         status = self._run(self._source())
         self.assertTrue(any(call.startswith(f"chat:{REVIEWER[:6]}") for call in CALLS))
         text = self._output(status).read_text(encoding="utf-8")
@@ -146,7 +135,6 @@ class FullReviewByFileTests(IsolatedAppDataTestCase):
         self.assertEqual(sum("(rev)" in change["after"] for change in section["changes"]), len(section["changes"]))
 
     def test_memory_hits_are_read_only(self) -> None:
-        self._switches(by_file=True)
         tm_manager.insert_batch([(PARAGRAPHS[0], "Memory first paragraph")], "zh-en", 500, engine_name="seed")
         status = self._run(self._source())
         text = self._output(status).read_text(encoding="utf-8")
@@ -154,7 +142,6 @@ class FullReviewByFileTests(IsolatedAppDataTestCase):
         self.assertNotIn("Memory first paragraph (rev)", text)
 
     def test_review_edit_rewrite_replays_without_the_model(self) -> None:
-        self._switches(by_file=True)
         status = self._run(self._source())
         output = self._output(status)
         before = output.read_bytes()
@@ -167,13 +154,13 @@ class FullReviewByFileTests(IsolatedAppDataTestCase):
         self.assertEqual(output.read_bytes(), before)
 
 
-def test_registered_for_the_file_flow_only_behind_its_switch() -> None:
+def test_registered_for_the_file_flow() -> None:
     assert check_registry() == []
     rows = [rule for rule in REGISTRY if rule.id == "R7.7"]
     assert {rule.scope for rule in rows} == {DedupScope.TASK, DedupScope.FILE}
     by_file = next(rule for rule in rows if rule.scope is DedupScope.FILE)
     assert by_file.position is Position.WHOLE
-    assert by_file.when.switch == FULL_REVIEW_BY_FILE
+    assert by_file.when.switch is None
     # 修复（含排印规则）之后、定稿检查之前。
     file_rules = [rule.id for rule in REGISTRY if rule.scope is DedupScope.FILE]
     assert file_rules.index("Q7") < file_rules.index("R7.7") < file_rules.index("R5.11")

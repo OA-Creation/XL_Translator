@@ -9,8 +9,6 @@
 
 分批（``plan_batches``）按这个先后走：批不跨文件，尽量不跨块；一个块凑不满一批时，可以
 和同一上级下的下一个小块合批，跨了上级就另起一批。
-
-由内部开关 ``ordered_batching`` 控制（core/internal_switches.py），关着时完全走旧路。
 """
 
 from __future__ import annotations
@@ -26,7 +24,6 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from loguru import logger
 
-from core.internal_switches import ORDERED_BATCHING, ORDERED_COLUMNS, is_enabled
 from translator_adapter import labels
 
 if TYPE_CHECKING:
@@ -53,10 +50,6 @@ KIND_OTHER = labels.OTHER
 PLAIN_BLOCK_PARAGRAPHS = 30
 # Word 按几级标题分章节（细则 4.2：一到三级）。
 MAX_BLOCK_HEADING_LEVEL = 3
-
-
-def enabled() -> bool:
-    return is_enabled(ORDERED_BATCHING)
 
 
 # 有序组批时随提示词附上的说明。尺子第一遍（2026-12-02）：法译中里「以下简称 MOA」和用到
@@ -369,7 +362,6 @@ def register_excel_file(
     only_sheets = set(sheet_names)
     item_limit = max(1, int(batch_items or 1))
     char_limit = max(1, int(batch_chars or 1))
-    by_columns = is_enabled(ORDERED_COLUMNS)
     try:
         grids = read_workbook_grids(path)
     except Exception as exc:  # noqa: BLE001 - 读不出来就按收集的先后，不影响翻译
@@ -402,8 +394,7 @@ def register_excel_file(
                 new_texts = [t for t in dict.fromkeys(new_texts) if t in pending]
                 fits = len(new_texts) <= item_limit and sum(len(t) for t in new_texts) <= char_limit
                 if (
-                    by_columns
-                    and not fits
+                    not fits
                     and region.confidence == HIGH
                     and region.kind in (KIND_TABLE, KIND_CROSSTAB)
                 ):

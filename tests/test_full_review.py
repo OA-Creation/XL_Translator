@@ -11,6 +11,9 @@ from core import review_quiz
 from core.full_review import ReviewUnit, WindowSize
 from translator_adapter import labels
 
+# 这个文件测的就是全文审校本身：不让 tests/conftest.py 把 run_step 换掉。
+pytestmark = pytest.mark.full_review
+
 
 def _units(n: int, *, block=("b",), parent=("p",), prefix="u", kind=labels.PARAGRAPH, text="原文第{0}句，内容比较长一些，用来凑够审校需要的字数，免得被当成很短的文档跳过不审，所以再多写几个字。"):
     return [
@@ -301,7 +304,6 @@ def _order(texts, block=("f", 0)):
 def test_step_applies_adopted_change_and_respects_readonly_and_skip(tmp_path, monkeypatch):
     from core import full_review_step
 
-    monkeypatch.setenv("TRANSLATOR_SWITCH_FULL_REVIEW", "1")
     monkeypatch.setattr(review_quiz, "_path", lambda: tmp_path / "review_quiz.json")
     texts = [f"第{i}段原文，内容比较长一些，用来凑够审校需要的字数，免得被当成很短的文档跳过。" for i in range(8)]
     translations = {t: f"Paragraph {i} of the source text, long enough to be reviewed here." for i, t in enumerate(texts)}
@@ -349,7 +351,6 @@ def test_step_applies_adopted_change_and_respects_readonly_and_skip(tmp_path, mo
 def test_step_skips_when_model_fails_quiz(tmp_path, monkeypatch):
     from core import full_review_step
 
-    monkeypatch.setenv("TRANSLATOR_SWITCH_FULL_REVIEW", "1")
     monkeypatch.setattr(review_quiz, "_path", lambda: tmp_path / "review_quiz.json")
     texts = [f"第{i}段原文，内容比较长一些，用来凑够审校需要的字数，免得被当成很短的文档跳过。" for i in range(8)]
     translations = {t: f"Paragraph {i}, long enough to be reviewed here." for i, t in enumerate(texts)}
@@ -363,16 +364,6 @@ def test_step_skips_when_model_fails_quiz(tmp_path, monkeypatch):
     assert result.skipped_reason == "quiz_failed"
     assert translations == before
     assert logs and logs[0][0] == "WARN"
-
-
-def test_step_is_off_when_switch_off(monkeypatch):
-    from core import full_review_step
-
-    monkeypatch.setenv("TRANSLATOR_SWITCH_FULL_REVIEW", "0")
-    engine = FakeEngine({"changes": []})
-    assert full_review_step.run_step(engine=engine, translations={}, unit_order=_order([]),
-                                     source_lang="zh", target_lang="en") is None
-    assert engine.calls == []
 
 
 # ── 中转站忙时的小测验（2026-12-03：尺子 12 份里 9 份因为小测验没跑完而没审） ──
@@ -455,7 +446,6 @@ def test_step_warns_when_quiz_unfinished(tmp_path, monkeypatch):
 
     monkeypatch.setattr(review_quiz, "_path", lambda: tmp_path / "review_quiz.json")
     monkeypatch.setattr(review_quiz, "RETRY_DELAYS", ())
-    monkeypatch.setenv("TRANSLATOR_SWITCH_FULL_REVIEW", "1")
     texts = [f"第 {i} 条原文，内容足够长以便进入审校窗口。" for i in range(40)]
     translations = {text: f"Sentence {i} translated." for i, text in enumerate(texts)}
     logs = []
@@ -472,7 +462,7 @@ def test_step_warns_when_quiz_unfinished(tmp_path, monkeypatch):
     assert full_review_step.report(result)["skipped_reason"] == "quiz_unfinished"
 
 
-# ── 窗口没审成时再问（内部开关 full_review_retry，默认关、等批测） ──
+# ── 窗口没审成时再问（WINDOW_RETRY_DELAYS） ──
 
 
 def _window_flaky(fail_first: int):
@@ -487,15 +477,14 @@ def _window_flaky(fail_first: int):
     return FakeEngine(answer)
 
 
-def test_window_retry_off_keeps_old_behaviour(monkeypatch):
-    monkeypatch.setenv("TRANSLATOR_SWITCH_FULL_REVIEW_RETRY", "0")
+def test_window_without_retry_delays_is_asked_once(monkeypatch):
+    monkeypatch.setattr(fr, "WINDOW_RETRY_DELAYS", ())
     engine = _window_flaky(1)
     result = fr.run_full_review(_units(5), engine=engine, source_lang="zh", target_lang="en")
     assert result.failed == 1 and result.adopted == {} and len(engine.calls) == 1
 
 
-def test_window_retry_on_reviews_after_failures(monkeypatch):
-    monkeypatch.setenv("TRANSLATOR_SWITCH_FULL_REVIEW_RETRY", "1")
+def test_window_retry_reviews_after_failures(monkeypatch):
     monkeypatch.setattr(fr, "WINDOW_RETRY_DELAYS", (0.01, 0.01))
     engine = _window_flaky(2)
     result = fr.run_full_review(_units(5), engine=engine, source_lang="zh", target_lang="en")
@@ -503,7 +492,6 @@ def test_window_retry_on_reviews_after_failures(monkeypatch):
 
 
 def test_window_retry_gives_up_after_the_last_try(monkeypatch):
-    monkeypatch.setenv("TRANSLATOR_SWITCH_FULL_REVIEW_RETRY", "1")
     monkeypatch.setattr(fr, "WINDOW_RETRY_DELAYS", (0.01, 0.01))
     engine = _window_flaky(5)
     result = fr.run_full_review(_units(5), engine=engine, source_lang="zh", target_lang="en")

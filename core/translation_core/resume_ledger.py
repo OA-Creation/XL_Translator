@@ -231,13 +231,10 @@ def open_for_task(
     resume_output_dir: Path | str | None,
     log: Any = None,
 ) -> tuple[LedgerWriter | None, Replay | None]:
-    """Excel、Word 执行器用：开关开着时，这次记到过程目录 ``work_dir``，并读上一次（``resume_output_dir``
-    那次没做完的任务）的记录。开关关着、或没有过程目录时两样都是 None，什么都不记不读。"""
-    from core.internal_switches import RESUME_LEDGER, is_enabled
+    """Excel、Word 执行器用：这次记到过程目录 ``work_dir``，并读上一次（``resume_output_dir``
+    那次没做完的任务）的记录。没有过程目录时两样都是 None，什么都不记不读。"""
     from core.process_artifacts import latest_resumable
 
-    if not is_enabled(RESUME_LEDGER):
-        return None, None
     replay: Replay | None = None
     if resume_output_dir:
         previous = latest_resumable(Path(resume_output_dir), kind)

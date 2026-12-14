@@ -36,7 +36,6 @@ from dataclasses import dataclass
 from loguru import logger
 
 from engines.base_engine import engine_supports_chat, strip_markdown_json
-from core import internal_switches
 from core.call_ledger import folded_total, parsing_answer, with_purpose
 
 # 至少出现在几段不同的文字里才算「反复出现」。
@@ -553,9 +552,7 @@ def _round_chars() -> int:
 
 
 def term_rounds(texts: Iterable[str]) -> int:
-    """这份文档定词分几轮：每 3 万折算字一轮，最多 6 轮；开关关着时总是 1 轮。"""
-    if not internal_switches.is_enabled(internal_switches.DOCUMENT_TERMS_ROUNDS):
-        return 1
+    """这份文档定词分几轮：每 3 万折算字一轮，最多 6 轮。"""
     total = folded_total(_clean(text) for text in texts)
     return max(1, min(MAX_ROUNDS, -(-total // _round_chars())))
 

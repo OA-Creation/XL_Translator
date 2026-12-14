@@ -1,4 +1,4 @@
-"""统一确定性 QA 校验与 STRONG_LAST_RETRY 自愈（Item 103 · A-05）。
+"""统一确定性 QA 校验与最后一轮换强模型（core.strong_retry）自愈（Item 103 · A-05）。
 
 覆盖文本流（``DedupScope.FILE``）、任务流（``DedupScope.TASK``）与页面流（``DedupScope.PAGE``），
 在写回前执行四项纯本地、确定性、零误报的工程与法务质检：
@@ -13,7 +13,7 @@
 4. **条款序号守恒**（``clause_number_mismatch``）：原文中的多级条款号（如 ``3.2.1``）与明确条款引用
    （``Article 12`` / ``Clause 4.2`` / ``第 12 条``）在译文中不得丢失或篡改。
 
-首次校验不通过时，自动生成带明确纠错提示的重译指令并触发 ``STRONG_LAST_RETRY`` 自愈
+首次校验不通过时，自动生成带明确纠错提示的重译指令并触发最后一轮换强模型（``core.strong_retry``）自愈
 （优先在最后一轮切换已配置的强模型）；自愈通过则直接采用修正后的译文，仍不通过才标为「需复核」。
 """
 
@@ -27,7 +27,6 @@ from typing import Any
 
 from loguru import logger
 
-from core.strong_retry import enabled as strong_retry_enabled
 from core.strong_retry import is_final_round
 from core.translation_filter import _missing_number_tokens
 
@@ -473,7 +472,7 @@ def self_heal_deterministic_qa(
     max_attempts: int = 2,
     skip: Iterable[str] = (),
 ) -> QaSelfHealResult:
-    """对一批译文执行确定性 QA：首次不通过自动触发带纠错提示的自愈（含 ``STRONG_LAST_RETRY``），
+    """对一批译文执行确定性 QA：首次不通过自动触发带纠错提示的自愈（含最后一轮换强模型），
     仍不通过才记入 ``flagged`` 标「需复核」。"""
     result = QaSelfHealResult()
     skipped = set(skip)
@@ -491,7 +490,7 @@ def self_heal_deterministic_qa(
         max_attempts > 0
         and (callable(getattr(engine, "translate_batch", None)) or translate_fn is not None)
     )
-    use_strong = strong_retry is not None and strong_retry_enabled()
+    use_strong = strong_retry is not None
 
     for source, current_tr, current_issues in failing:
         healed = False
@@ -506,7 +505,7 @@ def self_heal_deterministic_qa(
                 prompt = build_qa_correction_prompt(system_prompt, candidate, remaining)
                 reply: str | None = None
                 tried_strong = False
-                # 至少 2 轮时的最后一轮走 STRONG_LAST_RETRY；只有 1 轮时不换模型
+                # 至少 2 轮时的最后一轮换强模型（core.strong_retry）；只有 1 轮时不换模型
                 # （翻译模型至少要带着意见改过一次，见 core.strong_retry 模块说明）
                 if (
                     use_strong

@@ -399,7 +399,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
   有些同编号的工序在几种走法里还是各写一份（清单里的 ◐，登记成编号相同的几行）；整个任务那份里残留修复、
   标题统一、关键信息核对、存记忆库等几道的实现还住在 Excel、Word 执行器里，经 job 的 `shell`（`_ExcelCoreShell`、
   `_WordCoreShell`）调到。把它们逐道合成一份、搬进 `rules_*.py` 是排着的后续工作。
-- **续译记账**在 `resume_ledger.py`（内部开关 `resume_ledger`，接了按文件和整个任务两种走法，Excel、Word 由
+- **续译记账**在 `resume_ledger.py`（接了按文件和整个任务两种走法，Excel、Word 由
   `open_for_task` 开记录）：模型每批的回答、每个文件的
   定稿记进任务过程文件夹的 `translation_checkpoint.jsonl`；「继续上次翻译」时定稿直接用，回答由 `ReplayEngine` 交回、照常过检查。
   扫描时读这份记录认出「上次没翻完」的在 `core/ledger_resume_detection.py`（弹窗和 Excel、Word 同一个）。

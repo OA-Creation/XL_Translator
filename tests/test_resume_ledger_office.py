@@ -1,7 +1,7 @@
-"""Excel、Word 的续译记账（整体审查 12-05 第 15 条①，开关 resume_ledger）。
+"""Excel、Word 的续译记账（整体审查 12-05 第 15 条①）。
 
 用假模型翻一份表格、一份文档，把那次任务改成「软件中途退出」（过程目录状态停在 active），再拿那次的输出
-文件夹「继续上次翻译」：记过的句子一个都不再问模型，输出和上次逐字节相同的内容；开关关着时照常问。
+文件夹「继续上次翻译」：记过的句子一个都不再问模型，输出和上次逐字节相同的内容。
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from core.api_config_check import ApiConfigCheckResult
-from core.internal_switches import RESUME_LEDGER, env_name
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.output_mode_pins import save_task_folder_settings
 
@@ -63,7 +62,6 @@ class OfficeResumeTests(IsolatedAppDataTestCase):
             "core.word_task_runner.build_engine",
         ):
             stack.enter_context(patch(target, return_value=FakeEngine()))
-        stack.enter_context(patch.dict("os.environ", {env_name("align_store_sentences"): "0"}))
         from api.app import create_app
 
         # 这组看的是「单独的翻译文件夹」布局（两次输出在不同文件夹里逐字节比较）。
@@ -79,21 +77,20 @@ class OfficeResumeTests(IsolatedAppDataTestCase):
         self.addCleanup(temporary.cleanup)
         self.tmp = Path(temporary.name)
 
-    def _run(self, surface: str, source: Path, *, on: bool, resume_dir: str | None = None) -> dict:
+    def _run(self, surface: str, source: Path, *, resume_dir: str | None = None) -> dict:
         body: dict = {"surface": surface, "source_path": str(source), "target_lang": "en", "source_lang": "zh"}
         if resume_dir:
             body["resume_output_dir"] = resume_dir
             body["untranslated_only"] = True
-        with patch.dict("os.environ", {env_name(RESUME_LEDGER): "1" if on else "0"}):
-            response = self.client.post("/api/tasks", json=body)
-            self.assertLess(response.status_code, 300, response.text)
-            task_id = response.json()["task_id"]
-            deadline = time.monotonic() + 90
-            while time.monotonic() < deadline:
-                status = self.client.get(f"/api/tasks/{task_id}").json()
-                if status.get("terminal"):
-                    return status
-                time.sleep(0.05)
+        response = self.client.post("/api/tasks", json=body)
+        self.assertLess(response.status_code, 300, response.text)
+        task_id = response.json()["task_id"]
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            status = self.client.get(f"/api/tasks/{task_id}").json()
+            if status.get("terminal"):
+                return status
+            time.sleep(0.05)
         self.fail("task did not finish")
 
     @staticmethod
@@ -115,7 +112,7 @@ class OfficeResumeTests(IsolatedAppDataTestCase):
                 path.unlink()
 
     def _check(self, surface: str, kind: str, source: Path, reader, *, answers_only: bool = False) -> None:
-        first = self._run(surface, source, on=True)
+        first = self._run(surface, source)
         self.assertTrue(all(text in SENT for text in TEXTS), SENT)
         expected = reader(Path(self._output_dir(first)))
         self._crash(self._output_dir(first), kind)
@@ -129,8 +126,7 @@ class OfficeResumeTests(IsolatedAppDataTestCase):
             ledger.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
         # 输出文件没写出来：扫描时读续译记录，照样弹「继续上次翻译」，交回的是上次的输出文件夹。
-        with patch.dict("os.environ", {env_name(RESUME_LEDGER): "1"}):
-            scanned = self.client.post("/api/sources/scan", json={"surface": surface, "path": str(source)}).json()
+        scanned = self.client.post("/api/sources/scan", json={"surface": surface, "path": str(source)}).json()
         previous = scanned["previous_output"]
         assert previous is not None, scanned
         self.assertEqual(previous["selected_dir"], str(Path(self._output_dir(first)).resolve()))
@@ -142,19 +138,12 @@ class OfficeResumeTests(IsolatedAppDataTestCase):
 
         clear_entries()
         SENT.clear()
-        second = self._run(surface, source, on=True, resume_dir=self._output_dir(first))
+        second = self._run(surface, source, resume_dir=self._output_dir(first))
         self.assertEqual([text for text in SENT if text in TEXTS], [])
         self.assertEqual(reader(Path(self._output_dir(second))), expected)
         logs = [str(line.get("message")) for line in second.get("logs") or []]
         if not answers_only:
             self.assertTrue(any("上次已经翻好，接着用" in line for line in logs), logs)
-
-        # 开关关着：不读记录，照常问模型。
-        self._crash(self._output_dir(second), kind)
-        clear_entries()
-        SENT.clear()
-        self._run(surface, source, on=False, resume_dir=self._output_dir(second))
-        self.assertTrue(all(text in SENT for text in TEXTS), SENT)
 
     def test_excel(self) -> None:
         from openpyxl import Workbook, load_workbook
