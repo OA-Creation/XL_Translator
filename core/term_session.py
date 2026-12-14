@@ -350,6 +350,7 @@ class TaskTermSession:
         self._add_plain_lookup_hits(tm_manager.lookup_batch)
         self._drop_stale_whole_hits()
         self._drop_rule_whole_hits()
+        self._fit_standalone_case()
         if self._batch_context is not None:
             if self.profile:
                 self._batch_context.set_profile(self.profile)
@@ -397,6 +398,19 @@ class TaskTermSession:
             if len(found) == 1:
                 self.whole.hits[text] = found[0]
                 self.whole.usage_by_text[text] = USAGE_SEGMENT
+
+    def _fit_standalone_case(self) -> None:
+        """内部开关 ``tm_standalone_case``：整段复用的译文单独成行，首字母按习惯大写。
+
+        记忆库里多存词典式的小写写法（« système aéraulique »），句中采用时没问题；整格、
+        整个标签就是这一条时应写成 « Système aéraulique »。缩写、单位、带数字的不改。"""
+        from core.internal_switches import TM_STANDALONE_CASE, is_enabled
+        from core.tm_case import fit_standalone_case
+
+        if not is_enabled(TM_STANDALONE_CASE):
+            return
+        for text, translation in list(self.whole.hits.items()):
+            self.whole.hits[text] = fit_standalone_case(translation, text)
 
     def _drop_rule_whole_hits(self) -> None:
         """内部开关 ``user_rules_skip_memory``：「我的规则」（保护片段、附加要求、核对）命中的句子不直接复用

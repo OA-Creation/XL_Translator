@@ -365,6 +365,14 @@ class TextTranslationService:
                 if value and hits.get(text) in (None, ""):
                     hits[text] = value
             remaining = [text for text in remaining if not hits.get(text)]
+        from core.internal_switches import TM_STANDALONE_CASE, is_enabled
+
+        if is_enabled(TM_STANDALONE_CASE):
+            from core.tm_case import fit_standalone_case
+
+            for text, value in hits.items():
+                if value:
+                    hits[text] = fit_standalone_case(value, text)
         return hits
 
     def term_memory(
