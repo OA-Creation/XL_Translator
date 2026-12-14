@@ -15,13 +15,14 @@
 from __future__ import annotations
 
 import bisect
+import heapq
 import itertools
 import logging
 import math
 import re
 import statistics
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -30,6 +31,7 @@ from core.cad_control_codes import (
     iter_cad_control_spans,
     strip_cad_controls,
 )
+from core.cad_segment_directions import SegmentDirections
 from core.cad_layout import (
     _box,
     _clip,
@@ -810,23 +812,36 @@ def _pair_right_kv_values(
     consumed_right_ids: set[int] = set()
 
     ordered = sorted(items, key=lambda it: (-local_boxes[it.entity_id][3], local_boxes[it.entity_id][0]))
+    # 右侧短数值只可能是 _is_short_kv_value 为真的那些，且必须和左侧那行上下有重叠：
+    # 先挑出来按顶边排好，每行只看顶边落在 [本行底边, 本行顶边 + 最高字框] 里的那一段。
+    # 以前每行都把整组文字挨个比一遍，标高、编号成千上万的总图要几十秒。
+    short_flags = {it.entity_id: _is_short_kv_value(it.text) for it in ordered}
+    shorts = [it for it in ordered if short_flags[it.entity_id]]
+    short_neg_tops = [-local_boxes[it.entity_id][3] for it in shorts]
+    short_spans = [local_boxes[it.entity_id][3] - local_boxes[it.entity_id][2] for it in shorts]
+    windowed = all(math.isfinite(v) for v in (*short_neg_tops, *short_spans))
+    tallest = max(short_spans, default=0.0)
     for left_it in ordered:
         if left_it.entity_id in consumed_right_ids:
             continue
         left_text = left_it.text.strip()
-        if not left_text or _is_short_kv_value(left_text):
+        if not left_text or short_flags[left_it.entity_id]:
             continue
         lb = local_boxes[left_it.entity_id]
         lh = left_it.height
         left_w = max(lb[1] - lb[0], lh)
         best_right: NoteTextItem | None = None
         best_dx = math.inf
-        for cand in ordered:
+        scan = shorts
+        if windowed and math.isfinite(lb[2]) and math.isfinite(lb[3]):
+            slack = 1e-9 * (1.0 + abs(lb[2]) + abs(lb[3]) + tallest)
+            lo = bisect.bisect_left(short_neg_tops, -(lb[3] + tallest) - slack)
+            hi = bisect.bisect_right(short_neg_tops, -lb[2] + slack)
+            scan = shorts[lo:hi]
+        for cand in scan:
             if cand.entity_id == left_it.entity_id or cand.entity_id in consumed_right_ids:
                 continue
             if abs(cand.height - lh) / max(lh, 1e-9) > height_tolerance:
-                continue
-            if not _is_short_kv_value(cand.text):
                 continue
             rb = local_boxes[cand.entity_id]
             dx = rb[0] - lb[1]
@@ -852,6 +867,85 @@ def _pair_right_kv_values(
             paired[left_it.entity_id] = best_right
             consumed_right_ids.add(best_right.entity_id)
     return paired, consumed_right_ids
+
+
+class _LeftAlignedCandidates:
+    """逐列聚类时按顺序取「可能左对齐」的候选，跳过注定被左对齐检查刷掉的文字。
+
+    以前每个种子都把同组文字从头扫到尾，标高、编号成千上万的总图要几十秒到几分钟。
+    原循环里左边界差超过容差、或顶边比种子底边高出 0.05h 以上的文字只会被 ``continue``，
+    不改变任何状态；这里只按原来的先后顺序交出其余的文字，再由原来的判定逐个检查，结果一样。
+    列往左扩时（``widen_to``）把新落进左边界范围、排在后面的文字补进来。
+    """
+
+    __slots__ = ("_items", "_neg_tops", "_lefts", "_by_left", "_usable")
+
+    def __init__(self, items: Sequence[NoteTextItem], local_boxes: Mapping[int, Box]) -> None:
+        self._items = list(items)
+        self._neg_tops = [-local_boxes[it.entity_id][3] for it in self._items]
+        lefts = [local_boxes[it.entity_id][0] for it in self._items]
+        self._usable = all(math.isfinite(v) for v in (*self._neg_tops, *lefts))
+        order = sorted(range(len(self._items)), key=lambda pos: lefts[pos])
+        self._lefts = [lefts[pos] for pos in order]
+        self._by_left = order
+
+    def stream(self, seed_box: Box, ref_h: float, tolerance: float) -> _AlignedStream:
+        return _AlignedStream(self, seed_box, ref_h, tolerance)
+
+
+class _AlignedStream:
+    __slots__ = ("_owner", "_heap", "_tolerance", "_covered_low", "_last", "_plain", "_first")
+
+    def __init__(self, owner: _LeftAlignedCandidates, seed_box: Box, ref_h: float, tolerance: float) -> None:
+        self._owner = owner
+        self._tolerance = tolerance
+        self._last = -1
+        self._first = 0
+        self._heap: list[int] = []
+        self._covered_low = math.inf
+        self._plain = not (
+            owner._usable and all(math.isfinite(v) for v in (seed_box[0], seed_box[2], ref_h, tolerance))
+        )
+        if self._plain:
+            return
+        limit = seed_box[2] + 0.05 * ref_h
+        limit += 1e-9 * (1.0 + abs(seed_box[2]) + abs(ref_h))
+        self._first = bisect.bisect_left(owner._neg_tops, -limit)
+        slack = 1e-9 * (1.0 + abs(seed_box[0]) + abs(tolerance))
+        low = seed_box[0] - tolerance - slack
+        high = seed_box[0] + tolerance + slack
+        lo = bisect.bisect_left(owner._lefts, low)
+        hi = bisect.bisect_right(owner._lefts, high)
+        self._heap = [pos for pos in owner._by_left[lo:hi] if pos >= self._first]
+        heapq.heapify(self._heap)
+        self._covered_low = low
+
+    def widen_to(self, base_left: float) -> None:
+        if self._plain:
+            return
+        slack = 1e-9 * (1.0 + abs(base_left) + abs(self._tolerance))
+        low = base_left - self._tolerance - slack
+        if low >= self._covered_low:
+            return
+        owner = self._owner
+        lo = bisect.bisect_left(owner._lefts, low)
+        hi = bisect.bisect_left(owner._lefts, self._covered_low)
+        for pos in owner._by_left[lo:hi]:
+            if pos > self._last:
+                heapq.heappush(self._heap, pos)
+        self._covered_low = low
+
+    def __iter__(self) -> Iterator[NoteTextItem]:
+        items = self._owner._items
+        if self._plain:
+            for pos, item in enumerate(items):
+                self._last = pos
+                yield item
+            return
+        while self._heap:
+            pos = heapq.heappop(self._heap)
+            self._last = pos
+            yield items[pos]
 
 
 @dataclass
@@ -1072,8 +1166,12 @@ def cluster_note_blocks(
     min_entities: int = 4,
     min_clauses: int = 3,
     min_avg_chars: float = 8.0,
+    check_stop: Callable[[], None] | None = None,
 ) -> list[NoteBlock]:
-    """将单行 ``TEXT`` 按空间位置聚类为逻辑设计说明块，自动合并续行与连续相邻多栏。"""
+    """将单行 ``TEXT`` 按空间位置聚类为逻辑设计说明块，自动合并续行与连续相邻多栏。
+
+    ``check_stop`` 每组文字开始时和逐列聚类中定期调用（抛异常即中止）。
+    """
     text_items = [
         it
         for it in items
@@ -1090,10 +1188,14 @@ def cluster_note_blocks(
 
     all_blocks: list[NoteBlock] = []
     block_seq = 0
+    # 每个文字方向只取在该方向上可能横平竖直的线（判横竖的容差是 1e-5），结果与全取一样。
+    directions = SegmentDirections(segments, slope_tolerance=1e-5)
 
     for (container, rot_bucket), group_items in sorted(groups.items()):
+        if check_stop is not None:
+            check_stop()
         rotation = float(rot_bucket)
-        local_segs = _local_segments(segments, rotation)
+        local_segs = _local_segments(directions.axis_aligned(rotation), rotation)
         horizontal_lines = _HorizontalLines(local_segs)
         local_box_map = {it.entity_id: _local_box(it.bbox, rotation) for it in group_items}
 
@@ -1107,7 +1209,10 @@ def cluster_note_blocks(
         # 3. 逐列垂直聚类
         used: set[int] = set()
         raw_columns: list[_RawColumn] = []
-        for seed in col_candidates:
+        aligned = _LeftAlignedCandidates(col_candidates, local_box_map)
+        for seed_no, seed in enumerate(col_candidates):
+            if check_stop is not None and seed_no % 2000 == 0:
+                check_stop()
             if seed.entity_id in used:
                 continue
             seed_box = local_box_map[seed.entity_id]
@@ -1116,7 +1221,8 @@ def cluster_note_blocks(
             col = [seed]
             used.add(seed.entity_id)
 
-            for cand in col_candidates:
+            stream = aligned.stream(seed_box, ref_h, left_tolerance_factor * ref_h)
+            for cand in stream:
                 if cand.entity_id in used:
                     continue
                 if abs(cand.height - ref_h) / max(ref_h, 1e-9) > height_tolerance:
@@ -1138,6 +1244,7 @@ def cluster_note_blocks(
                 col.append(cand)
                 used.add(cand.entity_id)
                 base_left = min(base_left, cand_box[0])
+                stream.widen_to(base_left)
 
             if len(col) >= 2:
                 raw_columns.append(_build_raw_column(col, local_box_map, kv_pairs))

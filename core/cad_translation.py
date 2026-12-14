@@ -67,6 +67,7 @@ from core.cad_layout import (
     unify_column_heights,
 )
 from core.cad_bilingual_v3 import (
+    V3_STEP_CALLOUT_WRITES,
     V3_STEP_CALLOUTS,
     V3_STEP_CELLS,
     V3_STEP_NOTES,
@@ -209,7 +210,12 @@ _WRITE_SHARE_SAVED_DXF = 0.65
 _WRITE_TICK_SECONDS = 0.5
 _WRITE_LOG_SECONDS = 20.0
 # 双语写回三级在排版那一截里各占的份额（设计说明、表格格子、图上标注）。
-_V3_STEP_SHARES = {V3_STEP_NOTES: (0.0, 0.1), V3_STEP_CELLS: (0.1, 0.3), V3_STEP_CALLOUTS: (0.3, 0.9)}
+_V3_STEP_SHARES = {
+    V3_STEP_NOTES: (0.0, 0.1),
+    V3_STEP_CELLS: (0.1, 0.3),
+    V3_STEP_CALLOUTS: (0.3, 0.75),
+    V3_STEP_CALLOUT_WRITES: (0.75, 0.9),
+}
 
 
 def cad_stage_weights(path: str | Path) -> dict[str, int]:
@@ -3281,7 +3287,7 @@ class CadTranslationPipeline:
             # V3 译前单行 TEXT 设计说明聚类与续行合并：合并完整条款进翻译列表，免去半截断行碎片化误翻。
             self._check_stop()
             v3_note_ctx = (
-                detect_v3_note_blocks(records, units, candidates, _plain_text)
+                detect_v3_note_blocks(records, units, candidates, _plain_text, check_stop=self._check_stop)
                 if use_bilingual_v3
                 else V3NoteBlockContext()
             )

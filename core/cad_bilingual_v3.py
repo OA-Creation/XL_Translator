@@ -35,12 +35,13 @@
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import itertools
 import logging
 import math
 import re
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -69,6 +70,7 @@ from core.cad_layout import (
     mtext_narrowing,
 )
 from core.cad_record_index import TrackedRecords, entity_spans
+from core.cad_segment_directions import SegmentDirections
 from core.cad_writeback import (
     APP_NAME,
     MARK_ADDED,
@@ -152,6 +154,7 @@ Segment2D = tuple[float, float, float, float]
 V3_STEP_NOTES = "设计说明"
 V3_STEP_CELLS = "表格格子"
 V3_STEP_CALLOUTS = "图上标注"
+V3_STEP_CALLOUT_WRITES = "写入图上标注"
 
 
 # ── 基础几何工具与有向包围盒（OBB） ────────────────────────────────────────────
@@ -1080,6 +1083,61 @@ class CalloutPlacement:
     target_layer: str = ""
 
 
+class _CoarseBoxIndex:
+    """跨很多格子的大物件（贯穿全图的长线、超大文字框）用的多层粗网格。
+
+    以前这类物件全塞进一个「每次都查」的公共桶，市政总图里长管线、道路、等高线成千上万，
+    每个候选框都要把它们挨个算一遍，几千条标注就排上半小时。这里按包围盒大小放进每格
+    边长 ``base × 8^k`` 的那一层（盒子在该层不超过 ``_COARSE_MAX_CELLS`` 格），只回包围盒
+    和查询框所在格子相交的那些；真正相不相交仍由调用方逐个精确判定，所以结果与逐个比对相同。
+    """
+
+    __slots__ = ("_base", "_levels", "_everywhere")
+
+    def __init__(self, base_cell: float) -> None:
+        self._base = base_cell
+        self._levels: dict[int, dict[tuple[int, int], list[int]]] = {}
+        self._everywhere: list[int] = []
+
+    def insert(self, idx: int, min_x: float, min_y: float, max_x: float, max_y: float) -> None:
+        for level in range(1, _COARSE_LEVELS + 1):
+            size = self._base * (8.0 ** level)
+            ix0, ix1 = math.floor(min_x / size), math.floor(max_x / size)
+            iy0, iy1 = math.floor(min_y / size), math.floor(max_y / size)
+            if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) <= _COARSE_MAX_CELLS:
+                grid = self._levels.setdefault(level, {})
+                for ix in range(ix0, ix1 + 1):
+                    for iy in range(iy0, iy1 + 1):
+                        grid.setdefault((ix, iy), []).append(idx)
+                return
+        self._everywhere.append(idx)
+
+    def query(self, min_x: float, min_y: float, max_x: float, max_y: float) -> set[int]:
+        found: set[int] = set(self._everywhere)
+        for level, grid in self._levels.items():
+            size = self._base * (8.0 ** level)
+            for ix in range(math.floor(min_x / size), math.floor(max_x / size) + 1):
+                for iy in range(math.floor(min_y / size), math.floor(max_y / size) + 1):
+                    bucket = grid.get((ix, iy))
+                    if bucket:
+                        found.update(bucket)
+        return found
+
+
+_COARSE_LEVELS = 12
+# 排图上标注时每处理这么多个物件看一次停止。
+_STOP_CHECK_EVERY = 2000
+_COARSE_MAX_CELLS = 64
+# 查大物件时把查询框再放宽一点，抵消浮点舍入，保证不漏（多查出来的会被精确判定滤掉）。
+_COARSE_QUERY_SLACK = 1e-6
+
+
+def _slack(bbox: tuple[float, float, float, float], pad: float = 0.0) -> tuple[float, float, float, float]:
+    min_x, min_y, max_x, max_y = bbox
+    margin = pad + _COARSE_QUERY_SLACK * (1.0 + abs(min_x) + abs(min_y) + abs(max_x) + abs(max_y))
+    return min_x - margin, min_y - margin, max_x + margin, max_y + margin
+
+
 class _SpatialGridIndex:
     """2D 均匀网格空间哈希，加速 OBB 与线段碰撞查询。"""
 
@@ -1089,6 +1147,7 @@ class _SpatialGridIndex:
         hard_segments: Sequence[Segment2D],
         bg_segments: Sequence[Segment2D],
         text_boxes: Sequence[OrientedBox],
+        check_stop: Callable[[], None] | None = None,
     ) -> None:
         self.cell_size = max(cell_size, 1e-3)
         self._hard_segs: list[Segment2D] = list(hard_segments)
@@ -1097,12 +1156,21 @@ class _SpatialGridIndex:
         self._hard_grid: dict[tuple[int, int], list[int]] = {}
         self._bg_grid: dict[tuple[int, int], list[int]] = {}
         self._text_grid: dict[tuple[int, int], list[int]] = {}
+        self._hard_big = _CoarseBoxIndex(self.cell_size)
+        self._bg_big = _CoarseBoxIndex(self.cell_size)
+        self._text_big = _CoarseBoxIndex(self.cell_size)
         for idx, seg in enumerate(self._hard_segs):
-            self._insert_bbox(self._hard_grid, idx, min(seg[0], seg[2]), min(seg[1], seg[3]), max(seg[0], seg[2]), max(seg[1], seg[3]))
+            if check_stop is not None and idx % _STOP_CHECK_EVERY == 0:
+                check_stop()
+            self._insert_bbox(self._hard_grid, self._hard_big, idx, min(seg[0], seg[2]), min(seg[1], seg[3]), max(seg[0], seg[2]), max(seg[1], seg[3]))
         for idx, seg in enumerate(self._bg_segs):
-            self._insert_bbox(self._bg_grid, idx, min(seg[0], seg[2]), min(seg[1], seg[3]), max(seg[0], seg[2]), max(seg[1], seg[3]))
+            if check_stop is not None and idx % _STOP_CHECK_EVERY == 0:
+                check_stop()
+            self._insert_bbox(self._bg_grid, self._bg_big, idx, min(seg[0], seg[2]), min(seg[1], seg[3]), max(seg[0], seg[2]), max(seg[1], seg[3]))
         for idx, box in enumerate(self._texts):
-            self._insert_bbox(self._text_grid, idx, *box.aabb())
+            if check_stop is not None and idx % _STOP_CHECK_EVERY == 0:
+                check_stop()
+            self._insert_bbox(self._text_grid, self._text_big, idx, *box.aabb())
 
     def _cells(self, min_x: float, min_y: float, max_x: float, max_y: float) -> tuple[int, int, int, int]:
         inv = 1.0 / self.cell_size
@@ -1116,13 +1184,14 @@ class _SpatialGridIndex:
     def _insert_bbox(
         self,
         grid: dict[tuple[int, int], list[int]],
+        big: _CoarseBoxIndex,
         idx: int,
         min_x: float, min_y: float, max_x: float, max_y: float,
     ) -> None:
         ix0, ix1, iy0, iy1 = self._cells(min_x, min_y, max_x, max_y)
-        # 避免超长贯穿全图的线段撑爆哈希桶，超过 256 格的放入公共溢出桶 (-10^9, -10^9)。
+        # 超过 256 格的大物件（贯穿全图的线段等）不铺满细网格，放进多层粗网格。
         if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 256:
-            grid.setdefault((-10**9, -10**9), []).append(idx)
+            big.insert(idx, min_x, min_y, max_x, max_y)
             return
         for ix in range(ix0, ix1 + 1):
             for iy in range(iy0, iy1 + 1):
@@ -1131,11 +1200,11 @@ class _SpatialGridIndex:
     def add_text_box(self, box: OrientedBox) -> None:
         idx = len(self._texts)
         self._texts.append(box)
-        self._insert_bbox(self._text_grid, idx, *box.aabb())
+        self._insert_bbox(self._text_grid, self._text_big, idx, *box.aabb())
 
     def _query_indices(self, grid: dict[tuple[int, int], list[int]], bbox: tuple[float, float, float, float]) -> set[int]:
         ix0, ix1, iy0, iy1 = self._cells(*bbox)
-        found: set[int] = set(grid.get((-10**9, -10**9), ()))
+        found: set[int] = set()
         for ix in range(ix0, ix1 + 1):
             for iy in range(iy0, iy1 + 1):
                 bucket = grid.get((ix, iy))
@@ -1150,11 +1219,18 @@ class _SpatialGridIndex:
         for idx in self._query_indices(self._text_grid, pbbox):
             if padded.intersects(self._texts[idx]):
                 return True
+        for idx in self._text_big.query(*_slack(pbbox)):
+            if padded.intersects(self._texts[idx]):
+                return True
         for box in extra_boxes:
             if padded.intersects(box):
                 return True
         cbbox = candidate.aabb()
         for idx in self._query_indices(self._hard_grid, cbbox):
+            if candidate.intersects_segment(*self._hard_segs[idx], pad=text_pad * 0.5):
+                return True
+        # 线段判定带 0.5×保护垫，候选框转任意角后包围盒最多外扩 √2 倍垫宽。
+        for idx in self._hard_big.query(*_slack(cbbox, abs(text_pad) * 0.75)):
             if candidate.intersects_segment(*self._hard_segs[idx], pad=text_pad * 0.5):
                 return True
         return False
@@ -1164,6 +1240,9 @@ class _SpatialGridIndex:
         cbbox = candidate.aabb()
         count = 0
         for idx in self._query_indices(self._bg_grid, cbbox):
+            if candidate.intersects_segment(*self._bg_segs[idx]):
+                count += 1
+        for idx in self._bg_big.query(*_slack(cbbox)):
             if candidate.intersects_segment(*self._bg_segs[idx]):
                 count += 1
         return count
@@ -1180,16 +1259,13 @@ def _candidate_obb_from_local(
     return OrientedBox(cx=wx, cy=wy, width=width, height=height, rotation_deg=rotation_deg)
 
 
-def _find_companion_below(
-    src_obb: OrientedBox,
-    exempt_boxes: Sequence[OrientedBox],
-) -> float | None:
+def _lowest_companion_bottom(src_obb: OrientedBox, boxes: Iterable[OrientedBox]) -> float | None:
     """查找紧贴原文正下方 ``≤ 1.2H`` 处的免译短副标（如 ``L=2.20m``），返回其局部底边 y。"""
     rot = src_obb.rotation_deg
     s_left, s_right, s_bottom, s_top = src_obb.local_bounds()
     h = max(s_top - s_bottom, 1e-6)
     lowest_companion_bottom: float | None = None
-    for box in exempt_boxes:
+    for box in boxes:
         angle_diff = abs((box.rotation_deg - rot + 90.0) % 180.0 - 90.0)
         if angle_diff > 10.0:
             continue
@@ -1208,6 +1284,62 @@ def _find_companion_below(
         ):
             lowest_companion_bottom = b_bottom
     return lowest_companion_bottom
+
+
+class _CompanionIndex:
+    """免译短副标按位置建的索引：每条标注只看原文正下方附近的那几个，不再把全图挨个比一遍。
+
+    以前每条标注、每个候选槽位都把全图所有免译文字（标高、管径、编号……）转一遍坐标，
+    市政总图里几千条标注 × 几万个免译文字，光这一步就要几十分钟。
+
+    能被认作副标的字框，原文局部系里的包围盒必和「原文正下方那条带」相交；这个包围盒离字框
+    中心不超过 √2 × 半对角线，所以把每个字框按中心 ± √2 × 半对角线放进网格，用那条带的世界
+    包围盒去查就不会漏，再用原来的逐个判定算最终结果，结果与逐个比对相同。
+    """
+
+    __slots__ = ("_boxes", "_cell", "_grid", "_big")
+
+    def __init__(self, boxes: Sequence[OrientedBox], cell_size: float) -> None:
+        self._boxes = list(boxes)
+        self._cell = max(cell_size, 1e-3)
+        self._grid: dict[tuple[int, int], list[int]] = {}
+        self._big = _CoarseBoxIndex(self._cell)
+        inv = 1.0 / self._cell
+        for idx, box in enumerate(self._boxes):
+            reach = math.hypot(box.width, box.height) * 0.5 * math.sqrt(2.0)
+            min_x, min_y, max_x, max_y = _slack((box.cx - reach, box.cy - reach, box.cx + reach, box.cy + reach))
+            ix0, ix1 = math.floor(min_x * inv), math.floor(max_x * inv)
+            iy0, iy1 = math.floor(min_y * inv), math.floor(max_y * inv)
+            if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 256:
+                self._big.insert(idx, min_x, min_y, max_x, max_y)
+                continue
+            for ix in range(ix0, ix1 + 1):
+                for iy in range(iy0, iy1 + 1):
+                    self._grid.setdefault((ix, iy), []).append(idx)
+
+    def find_below(self, src_obb: OrientedBox) -> float | None:
+        if not self._boxes:
+            return None
+        rot = src_obb.rotation_deg
+        s_left, s_right, s_bottom, s_top = src_obb.local_bounds()
+        h = max(s_top - s_bottom, 1e-6)
+        band_low = s_bottom - C3_COMPANION_MAX_GAP_RATIO * h
+        band_high = s_bottom + 0.25 * h
+        corners = [_from_local(x, y, rot) for x in (s_left, s_right) for y in (band_low, band_high)]
+        min_x, min_y, max_x, max_y = _slack((
+            min(pt[0] for pt in corners),
+            min(pt[1] for pt in corners),
+            max(pt[0] for pt in corners),
+            max(pt[1] for pt in corners),
+        ))
+        inv = 1.0 / self._cell
+        found = self._big.query(min_x, min_y, max_x, max_y)
+        for ix in range(math.floor(min_x * inv), math.floor(max_x * inv) + 1):
+            for iy in range(math.floor(min_y * inv), math.floor(max_y * inv) + 1):
+                bucket = self._grid.get((ix, iy))
+                if bucket:
+                    found.update(bucket)
+        return _lowest_companion_bottom(src_obb, (self._boxes[idx] for idx in sorted(found)))
 
 
 def _tier1_slot_obb(
@@ -1276,7 +1408,10 @@ def _build_leader_polyline(src_obb: OrientedBox, trn_obb: OrientedBox, h: float)
     return (p_start, p_end)
 
 
-def _detect_array_clusters(items: Sequence[CalloutItem]) -> list[list[int]]:
+def _detect_array_clusters(
+    items: Sequence[CalloutItem],
+    check_stop: Callable[[], None] | None = None,
+) -> list[list[int]]:
     """识别同排（``Δy < 0.5H``）或同列（``Δx < 0.5H``）重复/同类标注阵列，返回下标簇。"""
     n = len(items)
     if n < 2:
@@ -1307,14 +1442,28 @@ def _detect_array_clusters(items: Sequence[CalloutItem]) -> list[list[int]]:
             else:
                 remaining.sort(key=lambda i: (locals_map[i][0], locals_map[i][1]))
             visited: set[int] = set()
-            for seed in remaining:
+            # remaining 按垂直于主轴的坐标排好序，同一排/列的成员只可能在种子附近那一段，
+            # 用二分取出这一段再逐个判定（以前每个种子把全部标注扫一遍，几千条就是几千万次）。
+            perp_keys = [locals_map[i][1] if axis == "row" else locals_map[i][0] for i in remaining]
+            windowed = all(math.isfinite(key) for key in perp_keys)
+            for seed_no, seed in enumerate(remaining):
+                if check_stop is not None and seed_no % _STOP_CHECK_EVERY == 0:
+                    check_stop()
                 if seed in visited:
                     continue
                 seed_h = max(items[seed].source_obb.height, 1e-6)
                 sx, sy = locals_map[seed]
                 band = [seed]
                 visited.add(seed)
-                for other in remaining:
+                scan = remaining
+                if windowed:
+                    seed_perp = sy if axis == "row" else sx
+                    reach = C3_ARRAY_ALIGN_TOLERANCE_RATIO * seed_h
+                    reach += _COARSE_QUERY_SLACK * (1.0 + abs(seed_perp) + reach)
+                    lo = bisect.bisect_left(perp_keys, seed_perp - reach)
+                    hi = bisect.bisect_right(perp_keys, seed_perp + reach)
+                    scan = remaining[lo:hi]
+                for other in scan:
                     if other in visited:
                         continue
                     oh = max(items[other].source_obb.height, 1e-6)
@@ -1389,7 +1538,7 @@ def _make_callout_placement(
 def _solve_single_callout(
     item: CalloutItem,
     index: _SpatialGridIndex,
-    exempt_boxes: Sequence[OrientedBox],
+    companion_bottom: float | None,
     target_layer: str,
 ) -> CalloutPlacement:
     """按 C3 严格三级铁律（Tier 1 原位 → Tier 2 微滑无引线 → Tier 3 远距细引线）求解单条标注。"""
@@ -1398,7 +1547,6 @@ def _solve_single_callout(
     is_cjk = has_cjk(item.translated_text) if item.target_is_cjk is None else item.target_is_cjk
     fclass = _infer_font_class(item.translated_text, item.font_class)
     text_pad = 0.08 * h_src
-    companion_bottom = _find_companion_below(src_obb, exempt_boxes)
 
     # ── Tier 1: 原位紧贴槽位（0 引线，绝对优先） ─────────────────────────────
     best_t1: tuple[float, str, OrientedBox, float, float, int] | None = None
@@ -1552,12 +1700,17 @@ def plan_local_callout_bilingual(
     existing_layers: Collection[str] = (),
     dxf_version: str = "AC1027",
     layer_mode: str = "mirror",
+    check_stop: Callable[[], None] | None = None,
+    progress: Callable[[int, int], None] | None = None,
 ) -> list[CalloutPlacement]:
     """局部构件/配筋标注 ``C3`` 零多余引线 + 原生 ``90=3`` 断线让字批量排布器。
 
     - 自动检测同排（``Δy < 0.5H``）与同列（``Δx < 0.5H``）标注阵列并锁定统一的 Tier 1 方向；
     - 严格遵守「硬障碍一票否决 + 背景细线 0.6 分轻权绝不诱发引线 + 跨线自动开启 ``90=3 / 45=1.15``」；
     - 每落位一条译文立即写入动态文字障碍索引，保证译文之间 0 叠压。
+
+    ``check_stop`` 在建索引、找阵列和每排一条之前调用（抛异常即中止）；``progress(已排条数, 总条数)``
+    每排定一条报一次，调用方据此推进度、写心跳日志。
     """
     items = list(callouts)
     if not items:
@@ -1577,7 +1730,20 @@ def plan_local_callout_bilingual(
         hard_segments=hard_segments,
         bg_segments=obs.background_segments,
         text_boxes=all_text_boxes,
+        check_stop=check_stop,
     )
+    companions = _CompanionIndex(obs.exempt_text_obstacles, max(median_h * 8.0, 0.5))
+    companion_cache: dict[int, float | None] = {}
+
+    def companion_below(idx: int) -> float | None:
+        if idx not in companion_cache:
+            companion_cache[idx] = companions.find_below(items[idx].source_obb)
+        return companion_cache[idx]
+
+    def placed(idx: int, placement: CalloutPlacement) -> None:
+        results[idx] = placement
+        if progress is not None:
+            progress(len(results), len(items))
 
     target_layers = {
         idx: sanitize_companion_layer_name(
@@ -1592,7 +1758,9 @@ def plan_local_callout_bilingual(
     results: dict[int, CalloutPlacement] = {}
 
     # ── 第一阶段：同排 / 同列阵列方向一致性锁定 ──────────────────────────────
-    for cluster in _detect_array_clusters(items):
+    for cluster in _detect_array_clusters(items, check_stop):
+        if check_stop is not None:
+            check_stop()
         best_choice: tuple[int, float, str, list[tuple[int, OrientedBox, float, float, int]]] | None = None
         for slot_name, base_cost in _TIER1_SLOT_ORDER:
             for tight, tight_penalty in ((False, 0.0), (True, 0.45)):
@@ -1606,7 +1774,7 @@ def plan_local_callout_bilingual(
                     fclass = _infer_font_class(item.translated_text, item.font_class)
                     trn_h, trn_wf = optical_bilingual_size(h_src, target_is_cjk=is_cjk, tight=tight)
                     trn_w = estimate_clean_text_width(item.translated_text, trn_h, trn_wf, fclass)
-                    comp_bot = _find_companion_below(item.source_obb, obs.exempt_text_obstacles)
+                    comp_bot = companion_below(idx)
                     cand = _tier1_slot_obb(slot_name, item.source_obb, trn_w, trn_h, comp_bot)
                     if cand is None:
                         continue
@@ -1652,7 +1820,7 @@ def plan_local_callout_bilingual(
                 aligned_staged = realigned
 
         for idx, cand, trn_h, trn_wf, bg_cross in aligned_staged:
-            results[idx] = _make_callout_placement(
+            placed(idx, _make_callout_placement(
                 items[idx],
                 tier=1,
                 slot=locked_slot,
@@ -1662,16 +1830,18 @@ def plan_local_callout_bilingual(
                 bg_cross=bg_cross,
                 array_locked=True,
                 target_layer=target_layers[idx],
-            )
+            ))
             grid.add_text_box(cand)
 
     # ── 第二阶段：其余单体（及阵列中个别被硬障碍挡住的成员）逐条按 C3 求解 ────
     for idx, item in enumerate(items):
         if idx in results:
             continue
-        placed = _solve_single_callout(item, grid, obs.exempt_text_obstacles, target_layers[idx])
-        results[idx] = placed
-        grid.add_text_box(placed.obb)
+        if check_stop is not None:
+            check_stop()
+        single = _solve_single_callout(item, grid, companion_below(idx), target_layers[idx])
+        placed(idx, single)
+        grid.add_text_box(single.obb)
 
     return [results[idx] for idx in range(len(items))]
 
@@ -2191,8 +2361,13 @@ def detect_v3_note_blocks(
     units: Sequence[Any],
     candidates: Sequence[Any],
     plain_text_fn: Callable[[str], str],
+    *,
+    check_stop: Callable[[], None] | None = None,
 ) -> V3NoteBlockContext:
-    """译前阶段识别单行 ``TEXT`` 设计说明块与续行，合并自然断行供模型整句翻译。"""
+    """译前阶段识别单行 ``TEXT`` 设计说明块与续行，合并自然断行供模型整句翻译。
+
+    ``check_stop`` 在聚类各组之间定期调用（抛异常即中止），大图上这一步可能要几十秒。
+    """
     from core.cad_notes_layout import cluster_note_blocks, note_items_from_text_entities
 
     solid_segments, curve_segments = _geometry(records)
@@ -2272,6 +2447,7 @@ def detect_v3_note_blocks(
             enriched,
             segments=solid_segments.get(container, ()),
             block_ref_counts=block_refs,
+            check_stop=check_stop,
         )
         for blk in blocks:
             # 确认块内至少有 2 条可译候选实体，避免把已全为目标语言的说明块强行拆排。
@@ -2849,6 +3025,7 @@ def _apply_v3_bilingual_writeback(
 
     # ── Tier 2：封闭单元格 B3 混合自适应（图签 / 材料表 / 配筋表，绝不改格线） ──
     cell_indices: dict[tuple[tuple[str, str], int], ClosedCellGridIndex] = {}
+    segment_directions: dict[tuple[str, str], SegmentDirections] = {}
     container_extents: dict[tuple[str, str], float] = {}
     for container, segs in solid_segments.items():
         if segs:
@@ -2863,7 +3040,12 @@ def _apply_v3_bilingual_writeback(
         rot_key = round(rot_deg % 360.0) % 360
         key = (container, rot_key)
         if key not in cell_indices:
-            cell_indices[key] = ClosedCellGridIndex(segs, float(rot_key))
+            # 格子只由该方向上横平竖直的线围成（判横竖容差 1e-6 × 线长），其余线不影响结果。
+            if container not in segment_directions:
+                segment_directions[container] = SegmentDirections(segs, slope_tolerance=1e-6)
+            cell_indices[key] = ClosedCellGridIndex(
+                segment_directions[container].axis_aligned(float(rot_key)), float(rot_key),
+            )
         return cell_indices[key]
 
     def is_single_occupant_closed_cell(
@@ -3032,6 +3214,7 @@ def _apply_v3_bilingual_writeback(
         callouts_by_container.setdefault(ent.container, []).append((hid, unit, tr_plain, geom))
 
     callouts_total = sum(len(items) for items in callouts_by_container.values())
+    callouts_planned = 0
     callouts_done = 0
     tick(V3_STEP_CALLOUTS, 0, callouts_total)
     for container, container_items in callouts_by_container.items():
@@ -3075,15 +3258,19 @@ def _apply_v3_bilingual_writeback(
             table_segments=c_table_segs,
             background_segments=c_bg_segs,
         )
-        if check_stop is not None:
-            check_stop()
+        planned_before = callouts_planned
         placements = plan_local_callout_bilingual(
             c_items,
             obstacles,
             existing_layers=existing_layers,
             dxf_version=dxf_version,
             layer_mode="mirror",
+            check_stop=check_stop,
+            progress=lambda done, _total, before=planned_before: tick(
+                V3_STEP_CALLOUTS, before + done, callouts_total,
+            ),
         )
+        callouts_planned += len(c_items)
 
         # 按当前记录顺序逆序插入，确保同一容器内多次插入互不串位。
         cur_ranges = _entity_head_to_range(records)
@@ -3099,7 +3286,7 @@ def _apply_v3_bilingual_writeback(
         scheduled.sort(key=lambda row: row[0], reverse=True)
         for insert_pos, placed, hid, geom in scheduled:
             callouts_done += 1
-            tick(V3_STEP_CALLOUTS, callouts_done, callouts_total)
+            tick(V3_STEP_CALLOUT_WRITES, callouts_done, callouts_total)
             cur_span = _entity_head_to_range(records).get(hid)
             if cur_span is None:
                 continue
