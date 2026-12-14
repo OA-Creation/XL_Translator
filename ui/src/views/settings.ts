@@ -1568,8 +1568,8 @@ function renderParamsPage(host: HTMLElement): void {
     const review = excelReviewSettings();
     options.body.append(selectField(
       t("已有底色处理"), [
-        { value: "skip", label: t("不覆盖已有底色") },
         { value: "red_font", label: t("保留底色并使用红字（默认）") },
+        { value: "skip", label: t("不覆盖已有底色") },
         { value: "overwrite", label: t("以复核色覆盖底色") },
       ],
       text(review.existing_fill_policy, "red_font"),
@@ -1584,8 +1584,8 @@ function renderParamsPage(host: HTMLElement): void {
     const review = wordReviewSettings();
     options.body.append(selectField(
       t("已有高亮处理"), [
-        { value: "skip", label: t("不覆盖已有高亮") },
         { value: "red_underline", label: t("保留已有高亮并使用红字下划线（默认）") },
+        { value: "skip", label: t("不覆盖已有高亮") },
         { value: "overwrite", label: t("以复核色覆盖已有高亮") },
       ],
       text(review.existing_highlight_policy, "red_underline"),
@@ -2423,9 +2423,9 @@ function renderMotionRow(host: HTMLElement): void {
 function renderAppearancePage(host: HTMLElement): void {
   const { root: themeCard, body: themeBody } = sec({ title: t("主题"), desc: t("跟随系统时，浅色与深色各用自己选定的配色。") });
   const options: { value: ThemePreference; label: string; hint: string }[] = [
-    { value: "system", label: t("跟随系统"), hint: t("跟随系统的浅色 / 深色外观自动切换") },
     { value: "light", label: t("浅色"), hint: t("始终使用浅色界面") },
     { value: "dark", label: t("深色"), hint: t("始终使用深色界面") },
+    { value: "system", label: t("跟随系统"), hint: t("跟随系统的浅色 / 深色外观自动切换") },
   ];
   const active = currentThemePreference();
   // 分段控件自己负责滑块和选中态；落盘、回滚和写 localStorage 挂在每个按钮上。

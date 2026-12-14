@@ -60,7 +60,7 @@ export interface RuleErrorDetail {
   rule_name: string;
 }
 
-export const KIND_ORDER: RuleKind[] = ["keep", "protect", "require", "check", "exempt"];
+export const KIND_ORDER: RuleKind[] = ["protect", "keep", "require", "check", "exempt"];
 
 let connectPromise: Promise<ApiClient> | null = null;
 export async function rulesClient(): Promise<ApiClient> {

@@ -754,8 +754,8 @@ function openEditor(existing: UserRule | null, pack: RulePack | null, prefill?: 
   valueInput.maxLength = 300;
   valueInput.placeholder = t("例如 KX-####");
   const modeSeg = createSegmented({
-    // 新规则默认「格式匹配」（见 blankRule），排在最左（maple 2026-12-13）。
-    options: (["pattern", "contains", "equals", "regex"] as MatchMode[]).map((mode) => ({ value: mode, label: MODE_LABELS[mode] })),
+    // 保持「包含 / 完全相同 / 格式匹配 / 正则表达式」，和下面「核对内容」那组顺序一致（maple 2026-12-13 确认不挪）。
+    options: (Object.keys(MODE_LABELS) as MatchMode[]).map((mode) => ({ value: mode, label: MODE_LABELS[mode] })),
     value: draft.match.mode,
     ariaLabel: t("匹配方式"),
     onChange: (value) => {
