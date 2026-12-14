@@ -25,6 +25,7 @@ Mac 上整本复查（#375）后又定了几处：
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -138,9 +139,11 @@ class PdfRoutePickMixin:
                 continue
             picked.update((key, page.page_number) for page in pages)
             try:
+                stop_event = getattr(self, "_stop_event", None)
                 verdicts = _check_single_pages(Path(record.source_copy_path),
                                                {page.page_number: Path(page.inplace_pdf_path) for page in pages},
-                                               str(self._settings.pdf.target_lang or "zh"))
+                                               str(self._settings.pdf.target_lang or "zh"),
+                                               should_stop=stop_event.is_set if stop_event is not None else None)
             except Exception:  # noqa: BLE001 - in-place pages stay as they are (logger.exception keeps the traceback)
                 logger.exception("[PDF] 原位替换的逐页检查出错")
                 verdicts = {}
@@ -228,12 +231,18 @@ class PdfRoutePickMixin:
         page.word_segment = index
 
 
-def _check_single_pages(source: Path, outputs: dict[int, Path], target_lang: str) -> dict[int, Any]:
-    """每页一份单页 PDF 的译文，各自和原文那一页比（按原位排版的方式查，全部几条）。"""
+def _check_single_pages(source: Path, outputs: dict[int, Path], target_lang: str,
+                        should_stop: Callable[[], bool] | None = None) -> dict[int, Any]:
+    """每页一份单页 PDF 的译文，各自和原文那一页比（按原位排版的方式查，全部几条）。
+
+    每页约 0.15 秒，几百页要半分钟以上：用户按了停止（``should_stop`` 为真）就不再往下查，
+    没查的页没有结论，调用方照「没查成」处理（换过方式的照旧要复核）。"""
     from core.pdf_babeldoc_check import check_pages
 
     verdicts: dict[int, Any] = {}
     for number, output in outputs.items():
+        if should_stop is not None and should_stop():
+            break
         verdicts.update(check_pages(source, output, [number], target_lang=target_lang, output_pages={number: 1}))
     return verdicts
 
