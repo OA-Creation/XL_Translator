@@ -25,6 +25,7 @@ PdfPageTextListMixin 由 PdfImageTranslationRunner 用；用到的 core.pdf_imag
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import shutil
@@ -277,6 +278,7 @@ def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask:
                 continue
             for number, row in enumerate(group, 1):
                 text, unsure = readings.get(number, ("", False))
+                text = _unescape_reading(text, str(row.get("source_text") or ""))
                 if not text.strip():
                     continue
                 row["ocr_text"] = row["source_text"]
@@ -289,6 +291,22 @@ def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask:
     if failure is not None:
         raise failure
     return replaced
+
+
+_HTML_ENTITY = re.compile(r"&(?:[a-zA-Z]{2,8}|#\d{1,6}|#x[0-9a-fA-F]{1,6});")
+
+
+def _unescape_reading(text: str, hint: str) -> str:
+    """看图模型读出的字里有 HTML 转义（「Method ……&nbsp;61」，GB50204 目录，事项 178）时还原成字，不换行空格
+    换成普通空格；本地识别读到的字本来就有这个转义的不动。开关 ``pdf_inplace_toc_entries``。"""
+    if "&" not in text or not _HTML_ENTITY.search(text):
+        return text
+    from core.internal_switches import PDF_INPLACE_TOC_ENTRIES, is_enabled
+
+    if not is_enabled(PDF_INPLACE_TOC_ENTRIES):
+        return text
+    return _HTML_ENTITY.sub(lambda m: m.group(0) if m.group(0) in hint
+                            else html.unescape(m.group(0)).replace("\u00a0", " "), text)
 
 
 # ── 翻译 ────────────────────────────────────────────────────────────────────

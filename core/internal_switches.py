@@ -213,6 +213,13 @@ PDF_SCAN_HIDDEN_TEXT = "pdf_scan_hidden_text"
 # 逐页检查以前只看横排成句行、看不见它们，判通过。开着时这类行原样留在译文里就判「有段落没有翻译」，退回别的
 # 方式（原位替换能处理竖排）。会改走法，先默认关，等批测。
 PDF_CHECK_ROTATED_UNTRANSLATED = "pdf_check_rotated_untranslated"
+# PDF 原位替换、扫描页逐框读字：目录和条文里的条目不再接成一段（core.pdf_vector.extract.entry_starts），上一行
+# 以条目号开头（「6.4」「Appendix A」）或以引导点加页码结尾、下一行又以条目号开头（「6.5」「6. 5」「Appendix B」）
+# 时下一行是另一条；以前标题和引导点被识别成两截，标题像排满了一行，「6.4…」「6.5…」并成一条译、写在一行里。
+# 以虚词结尾（「…Performance of」）、下一行缩进的接成一条（悬挂缩进最多 10 个行高，不要求排满），不再留下「检验of」。
+# 看图模型逐框读出的字里的 HTML 转义（「&nbsp;61」）还原成字（core.pdf_page_text_list.read_boxes_with_model），
+# 本地识别读到的字本来就有的不动。会改译文，先默认关，等批测（事项 178）。
+PDF_INPLACE_TOC_ENTRIES = "pdf_inplace_toc_entries"
 
 # CAD 仅译文：四周没有格线的多行文字（说明、图名、引出注释）译文变长时也防溢出（core.cad_loose_mtext）。
 # 以前只管格子里的多行文字，格子外的不缩也不报告：没设宽度的一行伸过旁边的文字、线，设了宽度的多折几行压到下面。
@@ -318,6 +325,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_SPREAD_JOIN: True,
     PDF_INPLACE_COLUMN_EDGE: True,
     PDF_SCAN_OVERLAY_FALLBACK: False,
+    PDF_INPLACE_TOC_ENTRIES: False,
     PDF_SCAN_HIDDEN_TEXT: False,
     PDF_CHECK_ROTATED_UNTRANSLATED: False,
     CAD_OTHER_LAYOUTS: False,

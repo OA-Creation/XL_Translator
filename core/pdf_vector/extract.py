@@ -906,6 +906,32 @@ def continues(prev: str, nxt: str) -> bool:
     return p.endswith(",") or hyphen or last in FUNCTION_TAIL
 
 
+#: 目录、条文里一条的条目号：多级编号「6.5」「6. 5」「10.2」「9-2」，或「Appendix B」「Annexe 3」「Chapitre 2」
+_ENTRY_HEAD = re.compile(r"^\s*(?:\d{1,3}(?:\s?[.\-]\s?\d{1,3})+\.?\s|(?:appendix|annex|annexe|chapter|chapitre"
+                         r"|section|article)\s+[A-Z0-9]{1,3}\b|附录\s*[A-Z0-9])", re.I)
+#: 一条的开头可以只是一级编号（「4 Form work」「4. General」）
+_ENTRY_PREV = re.compile(r"^\s*\d{1,3}\.?\s+\S")
+#: 目录一条的结尾：引导点（或大段空白）加页码
+_TOC_TAIL = re.compile(r"(?:[.\u2026·•]{3,}|\s{2,})\s*\d{1,4}\s*$")
+#: 以虚词结尾的行折下来时，下一行最多缩进几个行高（目录里「Appendix B Inspection of」下一行对齐在标题文字下面）
+DANGLING_HANG = 10.0
+
+
+def entry_starts(prev: str, nxt: str) -> bool:
+    """下一行是目录、条文里的另一条：它以条目号开头，上一行也是一条（以条目号开头，或以引导点加页码结尾）。
+    GB50204 英文版目录（事项 178）：标题和引导点被识别成两截，「6.4 Post-tensioning and Pre-tensioning」像排满了
+    一行，和下一行「6.5 Grouting…」并成一条。开关 ``pdf_inplace_toc_entries``。"""
+    if not _ENTRY_HEAD.match(nxt):
+        return False
+    return bool(_ENTRY_HEAD.match(prev) or _ENTRY_PREV.match(prev) or _TOC_TAIL.search(prev))
+
+
+def _dangling(prev: str) -> bool:
+    """上一行以虚词结尾（「…Structural Performance of」）：这句话一定没说完。"""
+    words = prev.split()
+    return bool(words) and words[-1].casefold() in FUNCTION_TAIL
+
+
 def _overlaps(s1, l1, s2, l2) -> bool:
     """Two lines share some stretch along the reading direction."""
     return s1 < s2 + l2 and s2 < s1 + l1
@@ -1046,6 +1072,9 @@ def group_paragraphs(rows, V, Hs):
             i = parent[i]
         return i
 
+    from core.internal_switches import PDF_INPLACE_TOC_ENTRIES, is_enabled
+
+    toc_entries = is_enabled(PDF_INPLACE_TOC_ENTRIES)
     for rot, idx in by_rot.items():
         idx = [i for i in idx if is_prose(rows[i]["source_text"])]
         idx.sort(key=lambda i: _geo(rows[i]["display_box"], rot)[1])
@@ -1068,6 +1097,8 @@ def group_paragraphs(rows, V, Hs):
                 if between:
                     continue
                 nxt = rows[j]["source_text"]
+                if toc_entries and entry_starts(rows[i]["source_text"], nxt):
+                    continue
                 lower_next = nxt.lstrip(" .")[:1].islower() and any(
                     len(w) >= 3 and _known(w) for w in re.findall(r"[^\W\d_]+", nxt))
                 lo_r, hi_r = (0.6, 1.7) if lower_next else (0.75, 1.33)  # glyph boxes include descenders
@@ -1093,7 +1124,10 @@ def group_paragraphs(rows, V, Hs):
                         continue
                 aligned = same_start or same_centre
                 # 悬挂缩进：段的第一行顶格，折下来的几行缩进（参考文献、编号列表）
-                hang_like = not same_start and i not in joined_below and hanging(si, sj, ti)
+                # 以虚词结尾的一行，下一行缩进得再远些也是折下来的（目录「Appendix B Inspection of」下一行在标题下面）
+                dangling = toc_entries and _dangling(rows[i]["source_text"])
+                hang_like = not same_start and i not in joined_below and (
+                    hanging(si, sj, ti) or (dangling and 0.5 * ti <= sj - si <= DANGLING_HANG * ti))
                 hang = hang_like and not aligned
                 head = None
                 if not aligned and not hang:
@@ -1111,7 +1145,7 @@ def group_paragraphs(rows, V, Hs):
                 if not lower_next and _rule_between(rows[i]["display_box"], rows[j]["display_box"], rot, V, Hs):
                     continue
                 # 缩进的下一行只在上一行排满了时才是折下来的；对齐的下一行接着上一句，或上一行排满了没在句末结束
-                if not (_wraps(rows, i, j, idx, rot, hang=True) if hang
+                if not ((_wraps(rows, i, j, idx, rot, hang=True) or dangling) if hang
                         else continues(rows[i]["source_text"], rows[j]["source_text"])
                         or _wraps(rows, i, j, idx, rot)):
                     continue
