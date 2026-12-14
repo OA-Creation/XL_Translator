@@ -17,7 +17,7 @@ from core.translation_core.job import FileJob
 from core.translation_core.wording import PROTECT_HINT, REASON_PROTECTED
 from core.word_inline_marks import PLACE_MARKS_BATCH, InlineMarkEngine, place_marks, strip_marks
 from engines.base_engine import engine_supports_chat
-from translator_adapter import STATUS_MEMORY, STATUS_TRANSLATED, TextUnit
+from translator_adapter import READ_BACK_OPTION, STATUS_MEMORY, STATUS_TRANSLATED, TextUnit
 
 _TOKEN_RE = re.compile(r"⟦\s*(\d+)\s*⟧")
 
@@ -213,7 +213,9 @@ def post_write_check(job: FileJob) -> None:
     if not candidates:
         return
     try:
-        output_units = shell.host.extract(Path(output.path), shell.options)
+        # READ_BACK_OPTION：格式可以把平时不算单元、却可能写进了译文的文字（字幕里只剩数字的一条）
+        # 作为锁定单元一并交回，体检按成品里真实的文字和顺序核对；不影响翻译时的取字。
+        output_units = shell.host.extract(Path(output.path), {**shell.options, READ_BACK_OPTION: True})
     except (AdapterError, OSError) as exc:
         logger.warning(f"[{shell.label or '扩展'}] 成品体检读不了 {Path(output.path).name}：{exc!r}")
         shell.log("WARN", f"{job.name}：未能重新读取写好的文件做体检，请打开文件核对译文是否完整")

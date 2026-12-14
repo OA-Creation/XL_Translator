@@ -37,8 +37,24 @@ _CODES = 64
 _PIECE = re.compile(r"<\s*g\s*(\d+)\s*>(.*?)<\s*/\s*g\s*\1\s*>", re.IGNORECASE | re.DOTALL)
 
 
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+
+
 def _squash(text: str) -> str:
     return "".join(str(text or "").split()).casefold()
+
+
+def _across_lines(translation: str) -> re.Pattern[str] | None:
+    """多行译文：允许成品里在**译文自己的换行处**多出一个段与段之间的分隔（``\\n``），别处不许。
+
+    长段落按行切成几个单元（txt/md 每个单元至多 1500 字），写进去的译文行长与原文不同，重新取出时
+    切的位置跟着变，一个单元的译文可能分在相邻两段里；切口一定落在成品的换行处，而单元内部的换行
+    正是译文自己的换行。只有一行的译文返回 ``None``（没有可以分开的地方）。
+    """
+    lines = [line for line in map(_squash, _LINE_BREAK.split(str(translation or ""))) if line]
+    if len(lines) < 2:
+        return None
+    return re.compile("\n?".join(map(re.escape, lines)))
 
 
 @dataclass(frozen=True)
@@ -156,6 +172,9 @@ def missing_translations(
     ``written`` 是 ``(单元 id, 译文)``。比对时去掉所有空白、不分大小写：字幕会把长译文折成
     两行、PPT 双语把译文放进新段落，这些都不算丢。
 
+    多行的译文整句找不到时，再看成品里是否只在译文自己的换行处被分进了相邻两段（见 ``_across_lines``）：
+    txt/md 的长段落按行切成几个单元，仅译文（或双语里译文较长）时重新取出切的位置变了。
+
     ``pieces`` 是 ``{单元 id: 各处的原文}``（``source_pieces``），给格式拆到几处写回的单元：
     这种单元整句找不到时，再按处核对（见 ``_found_in_shares``）。双语字幕里一句话跨两条，
     成品是「原文 1、译文前半；原文 2、译文后半」，整句译文本来就不连在一起。
@@ -179,6 +198,12 @@ def missing_translations(
         if found >= 0:
             cursor = found
             continue
+        lines = _across_lines(translation)
+        if lines is not None:
+            hit = lines.search(haystack, cursor, cursor + _NEAR + len(needle)) or lines.search(haystack)
+            if hit is not None:
+                cursor = hit.start()
+                continue
         sources = [piece for piece in map(_squash, (pieces or {}).get(unit_id) or ()) if piece]
         if len(sources) > 1:
             if joined is None:
