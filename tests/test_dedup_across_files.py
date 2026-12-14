@@ -1,8 +1,7 @@
 """「按文件」的走法一个任务里同一句只翻一次（``CoreFlow`` 的 ``DedupScope.TASK``；整体审查 12-05 第 15 条②）。
 
 用假模型把三份有重复句子的文本、Markdown 真的翻一遍：
-- 开关关着：每个文件各问一遍模型（以前的样子）；
-- 开着：后面的文件沿用前面定了稿的句子，不再问模型，译文和前面一样；带段内格式的不用再请模型补标记；
+- 后面的文件沿用前面定了稿的句子，不再问模型，译文和前面一样；带段内格式的不用再请模型补标记；
   需复核的句子不沿用（后面的文件照常再翻）；
 - 「复核译文」写回不调模型、没改时输出逐字节相同。
 """
@@ -19,7 +18,6 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from core.api_config_check import ApiConfigCheckResult
-from core.internal_switches import DEDUP_ACROSS_FILES, env_name
 from core.review_edit import store
 from tests.app_data_isolation import IsolatedAppDataTestCase
 
@@ -70,7 +68,7 @@ class DedupAcrossFilesTests(IsolatedAppDataTestCase):
         )
         stack.enter_context(patch("core.engine_dispatcher.build_role_engine", return_value=FakeEngine()))
         # 整句存进记忆库（R9.1）会让后面的文件在记忆库里命中，看不出沿用；这里只看沿用。
-        stack.enter_context(patch.dict("os.environ", {env_name("align_store_sentences"): "0"}))
+        stack.enter_context(patch("core.aligned_quality_steps.ServiceQualitySteps.store_sentences", return_value=0))
         self.stack = stack
         from api.app import create_app
 
@@ -82,24 +80,23 @@ class DedupAcrossFilesTests(IsolatedAppDataTestCase):
             body = [*SHARED, FAILING, f"第{'一二三'[index]}份文件独有的一句话。"]
             (self.root / f"{index}.txt").write_text("\n\n".join(body) + "\n", encoding="utf-8")
 
-    def _run(self, *, on: bool, folder: Path | None = None) -> dict:
-        with patch.dict("os.environ", {env_name(DEDUP_ACROSS_FILES): "1" if on else "0"}):
-            response = self.client.post(
-                "/api/tasks",
-                json={
-                    "surface": "ext:text",
-                    "source_path": str(folder or self.root),
-                    "options": {"target_lang": "en", "source_lang": "zh"},
-                },
-            )
-            self.assertLess(response.status_code, 300, response.text)
-            task_id = response.json()["task_id"]
-            deadline = time.monotonic() + 60
-            while time.monotonic() < deadline:
-                status = self.client.get(f"/api/tasks/{task_id}").json()
-                if status.get("terminal"):
-                    return status
-                time.sleep(0.05)
+    def _run(self, *, folder: Path | None = None) -> dict:
+        response = self.client.post(
+            "/api/tasks",
+            json={
+                "surface": "ext:text",
+                "source_path": str(folder or self.root),
+                "options": {"target_lang": "en", "source_lang": "zh"},
+            },
+        )
+        self.assertLess(response.status_code, 300, response.text)
+        task_id = response.json()["task_id"]
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            status = self.client.get(f"/api/tasks/{task_id}").json()
+            if status.get("terminal"):
+                return status
+            time.sleep(0.05)
         self.fail("task did not finish")
 
     def _outputs(self, status: dict) -> dict[str, str]:
@@ -107,13 +104,8 @@ class DedupAcrossFilesTests(IsolatedAppDataTestCase):
         assert ledger is not None
         return {Path(f["output_path"]).name: Path(f["output_path"]).read_text(encoding="utf-8") for f in ledger["files"]}
 
-    def test_off_asks_each_file_again(self) -> None:
-        self._run(on=False)
-        for text in SHARED:
-            self.assertEqual(SENT.count(text), 3, text)
-
-    def test_on_reuses_finals_and_keeps_asking_for_review_items(self) -> None:
-        status = self._run(on=True)
+    def test_reuses_finals_and_keeps_asking_for_review_items(self) -> None:
+        status = self._run()
         for text in SHARED:
             self.assertEqual(SENT.count(text), 1, text)
         # 模型照抄、标了需复核的不沿用：每个文件照常再问
@@ -127,7 +119,7 @@ class DedupAcrossFilesTests(IsolatedAppDataTestCase):
         self.assertEqual(sum("前面的文件已经翻过，沿用同一译文" in line for line in logs), 2, logs)
 
     def test_review_edit_rewrite_replays_without_the_model(self) -> None:
-        status = self._run(on=True)
+        status = self._run()
         before = self._outputs(status)
         from core.review_edit.rewrite import rewrite
 

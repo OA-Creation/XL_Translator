@@ -63,7 +63,7 @@ from core.local_endpoint import is_this_computer_url
 from core.call_ledger import REASON_RULE_FAILED, ledger_purpose, ledger_scope, note_plan, note_rejected
 from core.prompt_cache import carry_meter
 from core.length_anomaly import length_anomaly
-from core.numbered_batch import PartialBatchError, numbered_enabled
+from core.numbered_batch import PartialBatchError
 from core.batch_tiers import FixedSizer, report_error, report_ok, text_feed
 from core.unit_order import UnitOrder, plan_batches
 from core.context_pack import ContextPack
@@ -2294,7 +2294,6 @@ def _apply_quality_filter(
     )
     # 只因长度异常送复查的（工作包 2b）：复查不了、没答上就照用原译文，不恢复成原文。
     soft: set[str] = set()
-    check_length = numbered_enabled()
     for src in list(results.keys()):
         if src in already_untranslated:
             # API 失败回退的条目已按「未翻译」上报过。这里译文必然等于原文，
@@ -2307,7 +2306,7 @@ def _apply_quality_filter(
         problem = quality_rule_problem(
             src, results[src], target_lang, source_lang=source_lang, extra_check=extra_check, user_rules=rules,
         )
-        if not problem and check_length:
+        if not problem:
             problem = length_anomaly(src, results[src])
             if problem:
                 if not can_review:

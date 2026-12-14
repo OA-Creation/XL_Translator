@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from core.internal_switches import DEDUP_ACROSS_FILES, is_enabled
+from core.internal_switches import is_enabled
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, Rule
 from translator_adapter import MODE_TRANSLATION_ONLY
@@ -77,8 +77,6 @@ class Step:
     ids: tuple[str, ...] = ()
     #: 登记表对那一列一条都没有时用的格子（骨架步骤、格式在执行器里自己做的）。没写的列算「没有」。
     static: dict[str, Cell] = field(default_factory=dict)
-    #: 某一列随内部开关变的格子：列 → (开关名, 开着时的格子)。关着时用 static。
-    switched: dict[str, tuple[str, Cell]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -119,15 +117,13 @@ STAGES: tuple[Stage, ...] = (
                    "Ignorer les nombres, références, numéros de norme, adresses web et autres textes à ne pas traduire"),
                  ids=("R1.1",), static=_all(YES, pdf_text=NO)),  # Excel、Word、CAD、PDF 图纸页在格式那边判断
             Step(T("跳过已经是目标语言的内容", "Skip text already in the target language", "Ignorer le texte déjà dans la langue cible"),
-                 ids=("R1.2",), static=_four(YES, file=NO)),  # 按文件的走法跟开关；Excel、Word、CAD 在格式那边判断
+                 ids=("R1.2",), static=_four(YES, file=NO)),  # 按文件的走法按登记表；Excel、Word、CAD 在格式那边判断
             Step(T("相同的句子只翻译一次，各处译法相同", "Translate identical sentences once, the same way everywhere",
                    "Traduire une seule fois les phrases identiques, de la même façon partout"),
                  static=_all(T("整批文件", "Whole batch", "Tout le lot"),
-                             file=T("单个文件内", "Within a file", "Dans un fichier"),
                              cad=T("单张图纸内", "Within a drawing", "Dans un plan"),
                              pdf_page=T("单页内", "Within a page", "Dans une page"),
-                             pdf_text=T("单个文件内", "Within a file", "Dans un fichier")),
-                 switched={"file": (DEDUP_ACROSS_FILES, T("整批文件", "Whole batch", "Tout le lot"))}),  # S4
+                             pdf_text=T("单个文件内", "Within a file", "Dans un fichier"))),  # S4
             Step(T("记忆库中已有的整句直接采用", "Reuse whole sentences already in the translation memory",
                    "Reprendre les phrases déjà présentes dans la mémoire de traduction"),
                  static=_all(YES)),  # S7
@@ -223,7 +219,7 @@ STAGES: tuple[Stage, ...] = (
                  static=_all(YES)),  # R6.3 R6.4
             Step(T("译文中残留的原文自动补译", "Translate leftover source text in the translation",
                    "Traduire le texte source resté dans la traduction"),
-                 ids=("R6.2", "R6.1")),
+                 ids=("R6.2",)),
             Step(T("仅译文时，表格一格的译文行数和原文对不上的重新对齐",
                    "In translation-only output, realign table cells whose line count differs from the source",
                    "En traduction seule, réaligner les cellules dont le nombre de lignes diffère"),
@@ -328,10 +324,7 @@ NOTE = Text3(
 
 
 def _switches_hold(rule: Rule) -> bool:
-    when = rule.when
-    if when.switch and not is_enabled(when.switch):
-        return False
-    return not (when.switch_off and is_enabled(when.switch_off))
+    return not (rule.when.switch and not is_enabled(rule.when.switch))
 
 
 def _applies(rule: Rule, column: Column) -> bool:
@@ -346,10 +339,6 @@ def _applies(rule: Rule, column: Column) -> bool:
 def cell(step: Step, column: Column) -> Cell:
     rules = [rule for rule in REGISTRY if rule.id in step.ids and _applies(rule, column)]
     if not rules:
-        if column.key in step.switched:
-            switch, value = step.switched[column.key]
-            if is_enabled(switch):
-                return value
         return step.static.get(column.key, NO)
     active = [rule for rule in rules if _switches_hold(rule)]
     if not active:

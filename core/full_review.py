@@ -53,7 +53,7 @@ LENGTH_RATIO = (0.5, 2.0)
 MIN_UNITS = 3
 MIN_CHARS = 200
 _MAX_LIMIT_RETRIES = 6
-#: 内部开关 ``full_review_retry`` 开着时：一个窗口没审成（读超时、服务端出错、答案读不出）隔多少秒再问，
+#: 一个窗口没审成（读超时、服务端出错、答案读不出）隔多少秒再问，
 #: 几项就是最多再问几次。限流不算在内（``_ask_window`` 里按共享退避重发）。
 WINDOW_RETRY_DELAYS: tuple[float, ...] = (5.0, 15.0)
 
@@ -642,9 +642,7 @@ def run_full_review(
     lock = threading.Lock()
     done = 0
 
-    from core.internal_switches import FULL_REVIEW_RETRY, is_enabled
-
-    delays = WINDOW_RETRY_DELAYS if is_enabled(FULL_REVIEW_RETRY) else ()
+    delays = WINDOW_RETRY_DELAYS
 
     def stopped() -> bool:
         return should_stop is not None and should_stop()

@@ -1,6 +1,6 @@
 """PPT、文本、字幕（按文件走的页面）扫描时看「这批文件上次没翻完」：读续译记录，不读上次的输出文件。
 
-记录由统一核心写（``core.translation_core.resume_ledger``，内部开关 ``resume_ledger``）。整体审查 12-05 第 15 条①，
+记录由统一核心写（``core.translation_core.resume_ledger``）。整体审查 12-05 第 15 条①，
 maple 12-05 16:03 选「按图做」：弹窗沿用 Excel、Word 那个，标题「此文件上次未翻译完成」，写明已定稿几段、还差几段。
 
 结果的形状和 ``core.resume_detection.detect_previous_output`` 相同（界面同一个弹窗），另带 ``ledger`` 一节：
@@ -16,7 +16,6 @@ from typing import Any
 from loguru import logger
 
 from core import process_artifacts
-from core.internal_switches import RESUME_LEDGER, is_enabled
 from core.translation_core import resume_ledger
 
 #: 过程目录的 kind：按文件走的页面是 ``AdapterTaskRunner`` 的 adapter，Excel、Word 是各自的名字。
@@ -35,7 +34,7 @@ def detect_ledger_previous_output(surface: str, items: list[Any], *, kind: str =
     """扫描到的文件最近一次翻译没做完时，交回弹窗要的内容；否则 None。
 
     ``target_lang`` 是上次的目标语言：界面上选的不一样时弹窗不出（``resumeState``），换了目标语言不接着翻。"""
-    if not is_enabled(RESUME_LEDGER) or not items:
+    if not items:
         return None
     try:
         return _detect(surface, items, kind)

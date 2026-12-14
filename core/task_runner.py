@@ -87,9 +87,8 @@ from core.translation_filter import (
     should_translate,
 )
 from core.unit_order import build_excel_order as build_excel_unit_order
-from core.unit_order import enabled as unit_order_enabled
 from core import typography_step
-from core.context_pack import ContextPack, context_level, has_anaphora, skeleton_enabled
+from core.context_pack import ContextPack, has_anaphora
 from core import full_review_step
 from core.engine_dispatcher import (
     TranslationBatchRunStats,
@@ -117,7 +116,6 @@ from core.residual_repair import (
 from core.tm_hygiene import sanitize_tm_pairs, tm_hygiene_log_lines
 from engines.base_engine import engine_supports_chat
 from core.translation_protocol import should_store_translation_in_tm
-from core.internal_switches import ALIGN_POST_WRITE_CHECK, RESUME_LEDGER, is_enabled
 from core.translation_core.rules_memory import final_text, store_pairs, write_memory_safely
 from core.translation_core.rules_task import ResidualRepairOutcome
 from core.translation_core import resume_ledger
@@ -1180,7 +1178,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
             # 成品体检（R5.15，与 Word 相同）：拿到了译文的格子在写好的表格里还是原文，说明没写进去。
             # 停止时没翻完的格子本来就是原文，留给续译，不查。
-            if is_enabled(ALIGN_POST_WRITE_CHECK) and not self._stop_event.is_set():
+            if not self._stop_event.is_set():
                 self._post_write_check(
                     file_results,
                     global_translations=global_translations,
@@ -1704,42 +1702,6 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             mixed_stats = MixedLanguageRunStats()
             mixed_results = {}
 
-            def keep_paid_results(exc: ApiKeyTemporarilyUnavailableError) -> None:
-                """Key 被判暂时不可用、整轮任务要失败时，先把已付费的译文存进记忆库。
-
-                这一轮不会再出文件，但用户换 key 或等限流过去重跑时，这些词条直接
-                命中记忆库，不用再付一次钱（审计 高-6）。
-                """
-                partial = getattr(exc, "partial_results", None) or {}
-                if not partial:
-                    return
-                if is_enabled(RESUME_LEDGER):
-                    # 续译记账开着时付过钱的回答已经记在续译记录里，接着翻时直接交回、照常过检查；
-                    # 不再把没过检查的译文先存进记忆库（maple 12-05 16:03 选「撤掉先存记忆库」）。
-                    return
-                if auto_source_lang:
-                    language_partial, plain_partial = dict(partial), {}
-                else:
-                    language_partial, plain_partial = {}, dict(partial)
-                written, tm_error = self.store_api_results_in_tm(
-                    auto_source_lang=auto_source_lang,
-                    normal_api_language_results=language_partial,
-                    normal_api_translations=plain_partial,
-                    text_source_scopes=text_source_scopes,
-                    target_lang=target_lang,
-                    lang_pair=lang_pair,
-                    max_len=max_len,
-                    engine_name=engine.engine_name,
-                )
-                if tm_error:
-                    self._log("WARN", tm_error)
-                elif written:
-                    self._log(
-                        "INFO",
-                        f"任务中断前已获得 {len(partial)} 条译文，其中 {written} 条已保存到记忆库；"
-                        "重新翻译时将直接从记忆库调用，不会重复计费。",
-                    )
-
             def run_normal_api_translation() -> dict[str, str]:
                 try:
                     return _run_normal_api_translation()
@@ -1747,8 +1709,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     partial = getattr(exc, "partial_results", None) or {}
                     if not partial or isinstance(exc, ApiCredentialRejectedError):
                         # 一条都没翻到：写出去也只是原文副本，照旧整批失败。Key 被拒
-                        # 也一样整批失败，那不是等一等就会好的事。
-                        keep_paid_results(exc)
+                        # 也一样整批失败，那不是等一等就会好的事。付过钱的回答已经记在续译记录里，
+                        # 接着翻时直接交回、照常过检查，不先存进记忆库（maple 12-05 16:03 选「撤掉先存记忆库」）。
                         raise
                     rate_limited.append(exc)
                     self._log(
@@ -4510,27 +4472,18 @@ class _ExcelCoreShell:
 
     def build_order(self, job: TaskJob) -> None:
         runner = self.runner
-        # 有序组批（工作包 2a，内部开关 ordered_batching）：待译文字按原文先后排，
+        # 有序组批（工作包 2a）：待译文字按原文先后排，
         # 分批不跨文件、尽量不跨表格区。上下文包（工作包 3a）：读表结构时顺带记下位置和表头。
-        job.context_pack = (
-            ContextPack()
-            if unit_order_enabled() and (context_level() > 0 or skeleton_enabled())
-            else None
-        )
+        job.context_pack = ContextPack()
         runner._context_pack = job.context_pack
-        job.unit_order = (
-            runner._build_unit_order(
-                process_paths=self.process_paths,
-                file_texts=self.file_texts,
-                coverage_plans=self.coverage_plans,
-                batch_items=self.batch_size,
-                context_pack=job.context_pack,
-            )
-            if unit_order_enabled()
-            else None
+        job.unit_order = runner._build_unit_order(
+            process_paths=self.process_paths,
+            file_texts=self.file_texts,
+            coverage_plans=self.coverage_plans,
+            batch_items=self.batch_size,
+            context_pack=job.context_pack,
         )
-        if job.context_pack is not None:
-            logger.info(f"[上下文包] Excel：{job.context_pack.summary()}")
+        logger.info(f"[上下文包] Excel：{job.context_pack.summary()}")
 
     def memory_pairs(self, job: TaskJob) -> dict[str, set[str]]:
         # TM 查询按“文件预检 -> 该文件文本 -> 实际语言对”分组。不能

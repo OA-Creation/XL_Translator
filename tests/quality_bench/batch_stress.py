@@ -99,6 +99,9 @@ def worker(args) -> dict:
 
     settings = load_settings()
     engine = build_engine(settings)
+    if args.legacy:
+        # 旧的字符串数组格式：和本地模型、RETURN_LEGACY 模型一样（engines.base_engine.numbered_for）。
+        engine._numbered_return = False
     cells: dict = {}
     for tier in args.tiers:
         for kind in args.kinds:
@@ -194,12 +197,11 @@ def run_stress(args, conn: dict, out_dir: Path) -> dict:
             model, base_url = conn["model"], conn["base_url"]
             env[KEY_ENV] = conn["api_key"]
         _seed(app_data, env, model=model, cleaner="", base_url=base_url, concurrency=args.concurrency)
-        if args.legacy:
-            env["TRANSLATOR_SWITCH_NUMBERED_RETURN"] = "0"
         out = Path(tmp) / "cells.json"
         cmd = [sys.executable, "-m", "tests.quality_bench.batch_stress", "--out", str(out),
                "--tiers", *map(str, args.tiers), "--kinds", *args.kinds,
-               "--batches", str(args.batches), "--seed", str(args.seed), "--concurrency", str(args.concurrency)]
+               "--batches", str(args.batches), "--seed", str(args.seed), "--concurrency", str(args.concurrency),
+               *(["--legacy"] if args.legacy else [])]
         subprocess.run(cmd, cwd=ROOT, env=env, check=True, timeout=4 * 3600)
         cells = json.loads(out.read_text(encoding="utf-8"))
     result = {
@@ -227,6 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batches", type=int, default=40)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--concurrency", type=int, default=16)
+    parser.add_argument("--legacy", action="store_true")
     args = parser.parse_args(argv)
     cells = worker(args)
     Path(args.out).write_text(json.dumps(cells, ensure_ascii=False), encoding="utf-8")

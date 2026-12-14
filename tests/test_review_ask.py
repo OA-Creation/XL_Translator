@@ -387,13 +387,12 @@ class MemoryScopeTests(IsolatedAppDataTestCase):
         self.assertEqual(scopes, {"栏杆": "盛泰项目", "门": ""})
 
 
-# ── 内部开关 user_rules_skip_memory ──────────────────────
+# ── 我的规则命中时跳过自动存的记忆库旧整句 ──────────────────────
 
 
-class SkipMemorySwitchTests(IsolatedAppDataTestCase):
-    def _resolve(self, switch: str) -> dict:
+class SkipMemoryForRuleHitsTests(IsolatedAppDataTestCase):
+    def _resolve(self) -> dict:
         from core import tm_manager
-        from core.internal_switches import USER_RULES_SKIP_MEMORY, env_name
         from core.term_session import TaskTermSession
         from core.user_rules.active import ACTIVE_RULES
         from settings import load_settings
@@ -406,22 +405,13 @@ class SkipMemorySwitchTests(IsolatedAppDataTestCase):
         )
         token = ACTIVE_RULES.set(rules)
         try:
-            with patch.dict("os.environ", {env_name(USER_RULES_SKIP_MEMORY): switch}):
-                session = TaskTermSession(load_settings().tm, target_lang="zh", smart_mode=False)
-                return session.resolve({"Pose du KX-20 au mur.": {"fr-zh"}, "La porte.": {"fr-zh"}})
+            session = TaskTermSession(load_settings().tm, target_lang="zh", smart_mode=False)
+            return session.resolve({"Pose du KX-20 au mur.": {"fr-zh"}, "La porte.": {"fr-zh"}})
         finally:
             ACTIVE_RULES.reset(token)
 
-    def test_off_reuses_old_sentence(self) -> None:
-        self.assertEqual(self._resolve("0"), {"Pose du KX-20 au mur.": "旧整句"})
-
-    def test_on_sends_rule_hit_sentence_to_model(self) -> None:
-        self.assertEqual(self._resolve("1"), {})
-
-
-def test_switch_listed_for_batch() -> None:
-    text = Path("docs/VERIFICATION_BATCHES.md").read_text(encoding="utf-8")
-    assert "`user_rules_skip_memory`" in text  # 批测第 3 批改默认开
+    def test_rule_hit_sentence_is_sent_to_model(self) -> None:
+        self.assertEqual(self._resolve(), {})
 
 
 # ── 连接级密钥解析（复核按要求重译 & build_role_engine）──────

@@ -43,7 +43,6 @@ from core.task_runner import (
 )
 from core.process_artifacts import ProcessArtifacts, find_process_dirs
 from core.output_metadata import build_translation_metadata, write_translation_metadata
-from core.internal_switches import RESUME_LEDGER, is_enabled
 from core.translation_core import resume_ledger
 from core.translation_core.drawing_flow import attach_resume_ledger
 
@@ -480,7 +479,7 @@ class CadTaskRunner(BaseTaskRunner):
             resume_output_dir=self._resume_output_dir,
             log=self._log,
         )
-        if resume_replay is None and self._resume_output_dir and is_enabled(RESUME_LEDGER):
+        if resume_replay is None and self._resume_output_dir:
             direct_ledger = self._resume_output_dir / resume_ledger.LEDGER_NAME
             if direct_ledger.is_file():
                 resume_replay = resume_ledger.load([direct_ledger])

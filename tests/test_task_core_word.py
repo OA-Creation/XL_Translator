@@ -22,11 +22,11 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
 from docx import Document
 
 from core import tm_manager
 from core.api_config_check import ApiConfigCheckResult
-from core.internal_switches import FULL_REVIEW, env_name
 from core.task_runner import DoneMsg, LogMsg
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import TaskFacts, check_registry, step_sheet
@@ -35,6 +35,9 @@ from core.word_task_runner import WordTaskRunner
 from settings import AppSettings, EngineSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.rate_pins import pinned_surface_rate
+
+# 有的场景要真的跑全文审校（review=True）；不审的场景在 _run 里把 run_step 换成「没做」。
+pytestmark = pytest.mark.full_review
 
 _CJK = re.compile(r"[㐀-鿿豈-﫿]")
 
@@ -258,7 +261,8 @@ class WordFlowHarness(IsolatedAppDataTestCase):
             translate_headers_footers=headers,
         )
         with ExitStack() as stack:
-            stack.enter_context(patch.dict("os.environ", {env_name(FULL_REVIEW): "1" if review else "0"}))
+            if not review:
+                stack.enter_context(patch("core.full_review_step.run_step", return_value=None))
             # 全文审校的小测验结果按模型存在应用数据里，两遍共用会让请求次数不同；这里当它已通过。
             stack.enter_context(patch("core.review_quiz.model_can_review", return_value=(True, {})))
             stack.enter_context(patch("core.full_review.too_short", return_value=False))
@@ -399,8 +403,7 @@ def _word_sheet(**facts: Any) -> list[str]:
         fmt="word",
     )
     base.update(facts)
-    with patch.dict("os.environ", {env_name(FULL_REVIEW): "1"}):
-        return step_sheet(TaskFacts(**base), scope=DedupScope.TASK).ids()
+    return step_sheet(TaskFacts(**base), scope=DedupScope.TASK).ids()
 
 
 def test_word_sheet_follows_the_old_word_order() -> None:

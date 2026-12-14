@@ -1,11 +1,10 @@
-"""Q7 排印规则接进各格式流程（core.typography_step）：默认开；关掉一切照旧，开着时定稿前归一，
+"""Q7 排印规则接进各格式流程（core.typography_step）：定稿前按目标语言归一，
 记忆库命中的不碰，段内格式版本跟着改，CAD 用普通空格。
 
 统一核心（PPT、文本、字幕、扩展格式）那一路的端到端测试在 tests/test_translation_core.py。
 """
 from __future__ import annotations
 
-import os
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -19,7 +18,6 @@ from openpyxl import load_workbook
 from core import typography_step
 from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
 from core.file_scanner import FileItem
-from core.internal_switches import TYPOGRAPHY_RULES, env_name, is_enabled
 from core.pdf_vector import classify as ct
 from core.task_runner import DoneMsg, TaskRunner
 from core.word_document import WordFileItem, WordSegment
@@ -34,61 +32,43 @@ FRENCH = "Quel est le prix?"
 FRENCH_FIXED = f"Quel est le prix{NBSP}?"
 
 
-def switch(on: bool):
-    return patch.dict(os.environ, {env_name(TYPOGRAPHY_RULES): "1" if on else "0"})
-
-
 # ── 公共的一步 ───────────────────────────────────────────────────────────────
 
 
 class ApplyTests(unittest.TestCase):
-    def test_on_by_default_and_off_when_switched_off(self) -> None:
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop(env_name(TYPOGRAPHY_RULES), None)
-            self.assertTrue(is_enabled(TYPOGRAPHY_RULES))
-        translations = {SOURCE: FRENCH}
-        with switch(False):
-            self.assertEqual(typography_step.apply(translations, "fr"), [])
-        self.assertEqual(translations, {SOURCE: FRENCH})
-
-    def test_on_normalizes_and_skips_memory_hits(self) -> None:
+    def test_normalizes_and_skips_memory_hits(self) -> None:
         translations = {SOURCE: FRENCH, "名称是什么？": "Quel est le nom?"}
-        with switch(True):
-            changed = typography_step.apply(translations, "fr", skip={"名称是什么？"})
+        changed = typography_step.apply(translations, "fr", skip={"名称是什么？"})
         self.assertEqual(changed, [SOURCE])
         self.assertEqual(translations[SOURCE], FRENCH_FIXED)
         self.assertEqual(translations["名称是什么？"], "Quel est le nom?")
 
     def test_target_without_a_pack_is_left_alone(self) -> None:
         translations = {SOURCE: FRENCH}
-        with switch(True):
-            self.assertFalse(typography_step.enabled("th"))
-            self.assertEqual(typography_step.apply(translations, "th"), [])
+        self.assertFalse(typography_step.enabled("th"))
+        self.assertEqual(typography_step.apply(translations, "th"), [])
         self.assertEqual(translations[SOURCE], FRENCH)
 
     def test_marked_version_follows(self) -> None:
         translations = {SOURCE: FRENCH}
         marked = {SOURCE: ("<g1>价格</g1>是多少？", "Quel est le <g1>prix</g1>?")}
-        with switch(True):
-            typography_step.apply(translations, "fr", marked=marked)
+        typography_step.apply(translations, "fr", marked=marked)
         self.assertEqual(marked[SOURCE][1], f"Quel est le <g1>prix</g1>{NBSP}?")
 
     def test_plain_spaces_only_replace_new_ones(self) -> None:
-        with switch(True):
-            self.assertEqual(
-                typography_step.normalize_one(FRENCH, "fr", source_text=SOURCE, plain_spaces=True),
-                "Quel est le prix ?",
-            )
-            kept = f"N°{NBSP}1 : prix?"
-            self.assertEqual(
-                typography_step.normalize_one(kept, "fr", source_text="一号：价格？", plain_spaces=True),
-                f"N°{NBSP}1 : prix ?",
-            )
+        self.assertEqual(
+            typography_step.normalize_one(FRENCH, "fr", source_text=SOURCE, plain_spaces=True),
+            "Quel est le prix ?",
+        )
+        kept = f"N°{NBSP}1 : prix?"
+        self.assertEqual(
+            typography_step.normalize_one(kept, "fr", source_text="一号：价格？", plain_spaces=True),
+            f"N°{NBSP}1 : prix ?",
+        )
 
     def test_chinese_target(self) -> None:
         translations = {"Price?": "价格是多少?"}
-        with switch(True):
-            typography_step.apply(translations, "zh")
+        typography_step.apply(translations, "zh")
         self.assertEqual(translations["Price?"], "价格是多少？")
 
 
@@ -96,13 +76,13 @@ class ApplyTests(unittest.TestCase):
 
 
 class ExcelTests(unittest.TestCase):
-    def _cell(self, on: bool) -> str:
+    def _cell(self) -> str:
         with tempfile.TemporaryDirectory() as tmp:
             proj = Path(tmp) / "proj"
             source = _make_xlsx(proj / "a.xlsx", {"A1": SOURCE})
             settings = _settings(source_lang="zh", target_lang="fr")
             settings.excel_output.output_translation_only = True
-            with switch(on), _pipeline_patches(translate_side_effect=lambda texts, *a, **k: {t: FRENCH for t in texts}):
+            with _pipeline_patches(translate_side_effect=lambda texts, *a, **k: {t: FRENCH for t in texts}):
                 runner = TaskRunner([FileItem(path=source, name="a", size_kb=1.0)], settings, source_root=proj)
                 done = _run_and_get_done(runner)
             result = done.file_results[0]
@@ -113,16 +93,15 @@ class ExcelTests(unittest.TestCase):
             finally:
                 wb.close()
 
-    def test_cell_is_normalized_only_when_on(self) -> None:
-        self.assertEqual(self._cell(False), FRENCH)
-        self.assertEqual(self._cell(True), FRENCH_FIXED)
+    def test_cell_is_normalized(self) -> None:
+        self.assertEqual(self._cell(), FRENCH_FIXED)
 
 
 # ── Word ──────────────────────────────────────────────────────────────────
 
 
 class WordTests(IsolatedAppDataTestCase):
-    def _translations(self, on: bool) -> dict[str, str]:
+    def _translations(self) -> dict[str, str]:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "a.docx"
@@ -147,7 +126,7 @@ class WordTests(IsolatedAppDataTestCase):
                         callback(text, FRENCH)
                 return {text: FRENCH for text in batch}
 
-            with ExitStack() as stack, switch(on):
+            with ExitStack() as stack:
                 writer = _contracts.WordTaskResultContractTests._runner_patches(
                     self, stack, root=root, prepared_by_path={source: prepared}
                 )
@@ -162,49 +141,44 @@ class WordTests(IsolatedAppDataTestCase):
             _contracts.WordTaskResultContractTests._terminal_message(runner, DoneMsg)
             return dict(writer.call_args.kwargs["translations"])
 
-    def test_paragraph_is_normalized_only_when_on(self) -> None:
-        self.assertEqual(self._translations(False)[SOURCE], FRENCH)
-        self.assertEqual(self._translations(True)[SOURCE], FRENCH_FIXED)
+    def test_paragraph_is_normalized(self) -> None:
+        self.assertEqual(self._translations()[SOURCE], FRENCH_FIXED)
 
 
 # ── PDF 原位替换 ──────────────────────────────────────────────────────────
 
 
 class PdfInplaceTests(unittest.TestCase):
-    def _translation(self, on: bool) -> str:
+    def _translation(self) -> str:
         rows = [{"source_text": "设备基坑：位置", "origin": "native"}]
-        with switch(on):
-            ct.classify_and_translate(
-                rows, translate=lambda texts, _p: {t: "Fosse d'équipement: emplacement" for t in texts},
-                source_lang="zh", target_lang="fr",
-            )
+        ct.classify_and_translate(
+            rows, translate=lambda texts, _p: {t: "Fosse d'équipement: emplacement" for t in texts},
+            source_lang="zh", target_lang="fr",
+        )
         self.assertEqual(rows[0]["decision"], "write")
         return rows[0]["translation"]
 
-    def test_row_is_normalized_only_when_on(self) -> None:
-        self.assertEqual(self._translation(False), "Fosse d'équipement: emplacement")
-        self.assertEqual(self._translation(True), f"Fosse d'équipement{NBSP}: emplacement")
+    def test_row_is_normalized(self) -> None:
+        self.assertEqual(self._translation(), f"Fosse d'équipement{NBSP}: emplacement")
 
 
 # ── CAD ───────────────────────────────────────────────────────────────────
 
 
 class CadTests(unittest.TestCase):
-    def _output(self, on: bool) -> str:
+    def _output(self) -> str:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "a.dxf"
             source.write_text(f"0\nTEXT\n1\n{SOURCE}\n", encoding="utf-8")
             out = root / "a_fr.dxf"
-            with switch(on):
-                CadTranslationPipeline(
-                    converter=None, translator=lambda texts, glossary: {t: FRENCH for t in texts}
-                ).translate_file(source, out, options=CadPipelineOptions(source_lang="zh", target_lang="fr"))
+            CadTranslationPipeline(
+                converter=None, translator=lambda texts, glossary: {t: FRENCH for t in texts}
+            ).translate_file(source, out, options=CadPipelineOptions(source_lang="zh", target_lang="fr"))
             return out.read_text(encoding="utf-8")
 
-    def test_drawing_gets_a_plain_space_only_when_on(self) -> None:
-        self.assertIn(FRENCH, self._output(False))
-        text = self._output(True)
+    def test_drawing_gets_a_plain_space(self) -> None:
+        text = self._output()
         self.assertIn("Quel est le prix ?", text)
         self.assertNotIn(NBSP, text)
 

@@ -1,7 +1,6 @@
 """扩展格式、CAD、Excel 补齐的质量工序（docs/UNIFIED_CORE_STEP_INVENTORY_2026-12-02.md）。
 
-每道工序有自己的内部开关（core/internal_switches.py）。这里每条测试先把开关打开，钉住新行为；
-关着时的行为由原有测试钉住（默认值打开前，原有测试都在关着的状态下跑）。
+这些工序原来各有一个内部开关（align_*），11.2.0、11.3.0 默认开着发出去后已删（issue #666）。
 
 - R1.1 扩展格式不送单独成段的型号代码、标准号、网址路径（PPT 的「Q&A」「KPI」照送）；
 - R9.1 / R9.2 扩展格式、CAD 把整句最终译文存进记忆库，第二次直接复用；需复核的不存；
@@ -15,7 +14,6 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -25,47 +23,12 @@ from core import tm_manager
 from core.aligned_quality_steps import ServiceQualitySteps, repair_residuals, store_final_sentences
 from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
 from core.format_adapter import InProcessAdapterHost
-from core.internal_switches import (
-    ALIGN_CAD_KEY_INFO,
-    ALIGN_DOCUMENT_TERMS,
-    ALIGN_POST_WRITE_CHECK,
-    ALIGN_RESIDUAL_REPAIR,
-    ALIGN_REVIEW_CONTEXT,
-    ALIGN_SKIP_LITERALS,
-    ALIGN_STORE_SENTENCES,
-    SKIP_TARGET_LANGUAGE,
-    env_name,
-    is_enabled,
-)
 from core.post_write_check import PROBLEM_UNIT, excel_cells_still_source, missing_translations, source_pieces
 from core.task_runner_messages import DoneMsg
 from core.translation_filter import is_standalone_literal
 from api.surfaces.adapter import AdapterSurface
 from tests import test_adapter_runner as adapter_tests
 from tests.test_adapter_runner import FakeEngine
-
-
-def switches(*names: str, on: bool = True):
-    return patch.dict(os.environ, {env_name(name): "1" if on else "0" for name in names})
-
-
-ALL = (
-    ALIGN_STORE_SENTENCES,
-    ALIGN_REVIEW_CONTEXT,
-    ALIGN_CAD_KEY_INFO,
-    ALIGN_DOCUMENT_TERMS,
-    ALIGN_RESIDUAL_REPAIR,
-    ALIGN_SKIP_LITERALS,
-    ALIGN_POST_WRITE_CHECK,
-)
-
-
-def test_switches_can_be_flipped_from_the_environment() -> None:
-    for name in ALL:
-        with switches(name, on=True):
-            assert is_enabled(name)
-        with switches(name, on=False):
-            assert not is_enabled(name)
 
 
 # ── R1.1 ────────────────────────────────────────────────────────────────
@@ -108,46 +71,31 @@ class ExtensionStepTests(_AdapterHarness):
         assert isinstance(done, DoneMsg), done
         return done
 
-    # 同一文件跑两遍：第二遍不能命中第一遍存进记忆库的整句（R9.1）。
-    # 只看原样保留的代号；「Q&A」像目标语言，跳过已是目标语言的内容（R1.2）开着会把它也留下。
-    @switches(ALIGN_STORE_SENTENCES, on=False)
-    @switches(SKIP_TARGET_LANGUAGE, on=False)
     def test_literals_are_kept_without_a_request(self) -> None:
         path = self._file("a.txt", "GB/T 700-2006\nA3B12\nQ&A\nHello world\n")
         engine = FakeEngine()
-        with switches(ALIGN_SKIP_LITERALS):
-            _runner, messages = self._run(engine, [path])
+        _runner, messages = self._run(engine, [path])
         done = self._done(messages)
-        assert engine.sent == ["Q&A", "Hello world"]
+        # 「Q&A」不算代号（见上面的 test_standalone_literals_are_codes_only），但它像目标语言，
+        # 由跳过已是目标语言的内容（R1.2）原样留下，也不送。
+        assert engine.sent == ["Hello world"]
         out = Path(done.file_results[0]["output_path"]).read_text(encoding="utf-8")
-        assert out == "GB/T 700-2006\nA3B12\n[fr] Q&A\n[fr] Hello world\n"
+        assert out == "GB/T 700-2006\nA3B12\nQ&A\n[fr] Hello world\n"
         assert done.review == {"total_count": 0}
-        # 关着时照旧都送。
-        engine = FakeEngine()
-        with switches(ALIGN_SKIP_LITERALS, on=False):
-            self._run(engine, [path])
-        assert engine.sent == ["GB/T 700-2006", "A3B12", "Q&A", "Hello world"]
 
     def test_final_sentences_go_into_the_memory_and_are_reused(self) -> None:
         path = self._file("a.txt", "Hello world\nKeep me\n")
-        with switches(ALIGN_STORE_SENTENCES):
-            # 「Keep me」模型原样还回：没拿到译文，不能进记忆库。
-            self._run(FakeEngine(echo={"Keep me"}), [path])
-            assert tm_manager.lookup_batch(["Hello world", "Keep me"], "en-fr") == {
-                "Hello world": "[fr] Hello world",
-                "Keep me": None,
-            }
-            engine = FakeEngine()
-            _runner, messages = self._run(engine, [path])
+        # 「Keep me」模型原样还回：没拿到译文，不能进记忆库。
+        self._run(FakeEngine(echo={"Keep me"}), [path])
+        assert tm_manager.lookup_batch(["Hello world", "Keep me"], "en-fr") == {
+            "Hello world": "[fr] Hello world",
+            "Keep me": None,
+        }
+        engine = FakeEngine()
+        _runner, messages = self._run(engine, [path])
         done = self._done(messages)
         assert engine.sent == ["Keep me"]
         assert done.tm_hit_count == 1
-
-    def test_sentences_are_not_stored_when_the_switch_is_off(self) -> None:
-        path = self._file("a.txt", "Hello world\n")
-        with switches(ALIGN_STORE_SENTENCES, on=False):
-            self._run(FakeEngine(), [path])
-        assert tm_manager.lookup_batch(["Hello world"], "en-fr") == {"Hello world": None}
 
     def test_review_sees_the_neighbouring_lines(self) -> None:
         path = self._file("a.txt", "Before line\nHello world\nAfter line\n")
@@ -157,33 +105,27 @@ class ExtensionStepTests(_AdapterHarness):
             seen.extend(items)
             return {}
 
-        with switches(ALIGN_REVIEW_CONTEXT), patch("core.translation_review.review_translations", review):
+        with patch("core.translation_review.review_translations", review):
             self._run(FakeEngine(echo={"Hello world"}), [path])
         [item] = seen
         assert item.source == "Hello world"
         assert item.context == "前面：Before line；后面：After line"
-        seen.clear()
-        with switches(ALIGN_REVIEW_CONTEXT, on=False), patch("core.translation_review.review_translations", review):
-            self._run(FakeEngine(echo={"Hello world"}), [path])
-        assert [item.context for item in seen] == [""]
 
     def test_document_terms_are_picked_in_smart_mode(self) -> None:
         path = self._file("a.txt", "Hello world\n")
         picker = object()
         settings = self._settings()
         settings.extensions["echo"].smart_context = True
-        with switches(ALIGN_DOCUMENT_TERMS), patch("core.adapter_runner.make_term_picker", return_value=picker) as made:
+        with patch("core.adapter_runner.make_term_picker", return_value=picker) as made:
             runner, _messages = self._run(FakeEngine(), [path], settings=settings)
         assert made.call_count == 1
         assert runner._term_memory._term_picker is picker
         # 不是「自动识别场景」时不定统一译法（与 Excel、Word、CAD 相同）。
-        with switches(ALIGN_DOCUMENT_TERMS), patch("core.adapter_runner.make_term_picker", return_value=picker) as made:
+        with patch("core.adapter_runner.make_term_picker", return_value=picker) as made:
             runner, _messages = self._run(FakeEngine(), [path])
         assert made.call_count == 0
         assert runner._term_memory._term_picker is None
 
-    # 同一文件跑两遍：第二遍不能命中第一遍存进记忆库的整句（R9.1）。
-    @switches(ALIGN_STORE_SENTENCES, on=False)
     def test_residuals_are_repaired_by_the_model(self) -> None:
         path = self._file("a.txt", "安装设备说明\n")
 
@@ -199,40 +141,30 @@ class ExtensionStepTests(_AdapterHarness):
         settings = self._settings()
         engine = Engine()
         # 规则没过的译文先交给模型复查：这里让复查直接采用，只看补译。
-        with switches(ALIGN_RESIDUAL_REPAIR), patch("core.translation_review.review_translations", lambda *a, **k: {}):
+        with patch("core.translation_review.review_translations", lambda *a, **k: {}):
             _runner, messages = self._run(engine, [path], settings=settings, source_lang="zh")
         done = self._done(messages)
         out = Path(done.file_results[0]["output_path"]).read_text(encoding="utf-8")
         assert out == "Instructions d'installation de l'équipement\n"
         assert done.review == {"total_count": 0}
         assert done.api_call_count == 2  # 一次翻译，一次补译
-        # 关着时照旧：保留带残留的译文、计入需复核。
-        with switches(ALIGN_RESIDUAL_REPAIR, on=False), patch("core.translation_review.review_translations", lambda *a, **k: {}):
-            _runner, messages = self._run(Engine(), [path], settings=settings, source_lang="zh")
-        done = self._done(messages)
-        assert done.review["total_count"] == 1
 
     def test_a_translation_lost_on_write_is_listed(self) -> None:
         self.host = _DroppingHost(self.host.directory, self.manifest)
         self.surface = AdapterSurface(self.manifest, self.host)
         path = self._file("a.txt", "Hello\nWorld\n")
-        with switches(ALIGN_POST_WRITE_CHECK):
-            _runner, messages = self._run(FakeEngine(), [path])
+        _runner, messages = self._run(FakeEngine(), [path])
         done = self._done(messages)
         assert done.review["total_count"] == 1
         [item] = done.review["items"]
         assert item["excerpt"] == "World"
         assert item["issue"].startswith(PROBLEM_UNIT)
         assert done.file_results[0]["status"] == "needs_review"
-        with switches(ALIGN_POST_WRITE_CHECK, on=False):
-            _runner, messages = self._run(FakeEngine(), [path])
-        assert self._done(messages).review == {"total_count": 0}
 
     def test_a_clean_file_passes_the_check_in_both_modes(self) -> None:
         path = self._file("a.txt", "#! locked\nHello\n\nWorld {{name}}\n")
         for bilingual in (False, True):
-            with switches(ALIGN_POST_WRITE_CHECK):
-                _runner, messages = self._run(FakeEngine(), [path], options={"bilingual": bilingual})
+            _runner, messages = self._run(FakeEngine(), [path], options={"bilingual": bilingual})
             assert self._done(messages).review == {"total_count": 0}
 
 
@@ -337,20 +269,14 @@ def test_cad_key_info_mismatch_is_flagged(tmp_path) -> None:
     source = tmp_path / "a.dxf"
     source.write_text(_dxf("passeport n° ED2914389"), encoding="utf-8")
     options = CadPipelineOptions(source_lang="fr", target_lang="zh")
-    with switches(ALIGN_CAD_KEY_INFO):
-        result = CadTranslationPipeline(
-            converter=None, translator=lambda texts, glossary: {"passeport n° ED2914389": "护照编号 EB2914389"}
-        ).translate_file(source, tmp_path / "a_zh.dxf", options=options)
+    result = CadTranslationPipeline(
+        converter=None, translator=lambda texts, glossary: {"passeport n° ED2914389": "护照编号 EB2914389"}
+    ).translate_file(source, tmp_path / "a_zh.dxf", options=options)
     [entry] = result.quality_review
     assert entry["kind"] == "key_info"
     assert "ED2914389" in entry["reason"]
     manifest = json.loads(result.manifest.read_text(encoding="utf-8"))
     assert [unit["status"] for unit in manifest["units"]] == ["review"]
-    with switches(ALIGN_CAD_KEY_INFO, on=False):
-        result = CadTranslationPipeline(
-            converter=None, translator=lambda texts, glossary: {"passeport n° ED2914389": "护照编号 EB2914389"}
-        ).translate_file(source, tmp_path / "b_zh.dxf", options=options)
-    assert result.quality_review == []
 
 
 def test_cad_residuals_are_repaired_and_sentences_stored(tmp_path) -> None:
@@ -362,10 +288,9 @@ def test_cad_residuals_are_repaired_and_sentences_stored(tmp_path) -> None:
     def translate(texts, glossary):
         return {"安装设备说明": "Instructions d'installation de 设备", "配电箱": "Coffret électrique"}
 
-    with switches(ALIGN_RESIDUAL_REPAIR, ALIGN_STORE_SENTENCES):
-        result = CadTranslationPipeline(
-            converter=None, translator=translate, term_memory=_TermMemory(), quality_steps=steps
-        ).translate_file(source, tmp_path / "a_fr.dxf", options=options)
+    result = CadTranslationPipeline(
+        converter=None, translator=translate, term_memory=_TermMemory(), quality_steps=steps
+    ).translate_file(source, tmp_path / "a_fr.dxf", options=options)
     assert result.quality_review == []
     assert steps.stored == {
         "安装设备说明": "Instructions d'installation de l'équipement",
@@ -376,10 +301,9 @@ def test_cad_residuals_are_repaired_and_sentences_stored(tmp_path) -> None:
 
     # 补不好：保留译文、标需复核、不存记忆库。
     steps = _Steps(json.dumps({"repaired": "还是中文"}))
-    with switches(ALIGN_RESIDUAL_REPAIR, ALIGN_STORE_SENTENCES):
-        result = CadTranslationPipeline(
-            converter=None, translator=translate, term_memory=_TermMemory(), quality_steps=steps
-        ).translate_file(source, tmp_path / "b_fr.dxf", options=options)
+    result = CadTranslationPipeline(
+        converter=None, translator=translate, term_memory=_TermMemory(), quality_steps=steps
+    ).translate_file(source, tmp_path / "b_fr.dxf", options=options)
     [entry] = result.quality_review
     assert entry["kind"] == "residual" and "«设备»" in entry["reason"]
     assert steps.stored == {"配电箱": "Coffret électrique"}
@@ -395,10 +319,9 @@ def test_cad_review_gets_the_drawing_neighbours(tmp_path) -> None:
         seen.update(review_contexts or {})
         return {text: f"[zh]{text}" for text in texts}
 
-    with switches(ALIGN_REVIEW_CONTEXT):
-        CadTranslationPipeline(converter=None, translator=translate).translate_file(
-            source, tmp_path / "a_zh.dxf", options=CadPipelineOptions(source_lang="en", target_lang="zh")
-        )
+    CadTranslationPipeline(converter=None, translator=translate).translate_file(
+        source, tmp_path / "a_zh.dxf", options=CadPipelineOptions(source_lang="en", target_lang="zh")
+    )
     assert seen["Window"] == "前面：Door；后面：Wall"
 
 

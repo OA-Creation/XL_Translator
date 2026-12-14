@@ -98,7 +98,7 @@ class CoreFlow:
         resume_replay: resume_ledger.Replay | None = None,
     ) -> None:
         """``dedup_scope``：FILE 每个文件各翻各的；TASK 一个任务里前面文件定了稿的同一句，后面的文件直接沿用
-        （内部开关 ``dedup_across_files``，整体审查 12-05 第 15 条②）。两种都按文件走完全程、逐个写出，
+        （整体审查 12-05 第 15 条②）。两种都按文件走完全程、逐个写出，
         工序单都是登记表里「按文件」那一段；Excel、Word 那种先取全部文件再统一翻的走法在 ``task_flow.py``。"""
         if dedup_scope not in (DedupScope.FILE, DedupScope.TASK):
             raise NotImplementedError(f"按文件走的流程不支持 {dedup_scope.value} 这种去重范围")
@@ -471,7 +471,7 @@ class CoreFlow:
     def _record_finals(self, job: FileJob) -> None:
         """这个文件定了稿、不需复核的句子记进续译记录（上次沿用的也再记一遍，最新一份记录自己就够用）。
 
-        前面文件已经翻过、这里沿用的（``task``，开关 ``dedup_across_files``）也记：不然扫描时这个文件
+        前面文件已经翻过、这里沿用的（``task``）也记：不然扫描时这个文件
         算成「翻了一半」，接着翻时也要再去前面文件的定稿里找。"""
         if self.resume_writer is None:
             return

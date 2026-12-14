@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-import os
 import tempfile
 import threading
 import unittest
@@ -42,7 +41,6 @@ from core.context_pack import (
 )
 from core.batch_tiers import BatchFeed, FixedSizer, WaveFeed
 from core.call_ledger import folded_length
-from core.internal_switches import CONTEXT_COLUMN_STRICT, CONTEXT_NEIGHBOURS, CONTEXT_PACK, ORDERED_BATCHING, SKELETON_FIRST, env_name
 from core.numbered_batch import NumberedParseError
 from core.prompt_cache import split_system
 from core.unit_order import build_excel_order, build_word_order
@@ -139,13 +137,9 @@ class ExcelTableContextTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pack = _excel_pack(Path(tmp))
         self.assertIsNone(pack.facts("泵类设备一览").header)
-        with patch.dict(os.environ, {env_name(CONTEXT_COLUMN_STRICT): "1"}):
-            block = pack.block(["已更换密封", "泵类设备一览"])
+        block = pack.block(["已更换密封", "泵类设备一览"])
         self.assertNotIn("本批所在的列", block)
         self.assertIn("各条所在的列：「已更换密封」 → 备注", block)
-        # 开关关着（默认）：和以前一样
-        with patch.dict(os.environ, {env_name(CONTEXT_COLUMN_STRICT): "0"}):
-            self.assertIn("本批所在的列：备注", pack.block(["已更换密封", "泵类设备一览"]))
 
     def test_repeated_text_keeps_the_shared_header_but_no_row(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -269,13 +263,8 @@ class LevelAndLimitTests(unittest.TestCase):
         self.assertTrue(clip_tail("开头" + "中" * 300 + "结尾", 20).endswith("结尾"))
         self.assertTrue(clip_head("开头" + "中" * 300 + "结尾", 20).startswith("开头"))
 
-    def test_switches_pick_the_level(self) -> None:
-        with patch.dict(os.environ, {env_name(CONTEXT_PACK): "1", env_name(CONTEXT_NEIGHBOURS): "0"}):
-            self.assertEqual(ContextPack().level, LEVEL_PLACE)
-        with patch.dict(os.environ, {env_name(CONTEXT_PACK): "1", env_name(CONTEXT_NEIGHBOURS): "1"}):
-            self.assertEqual(ContextPack().level, LEVEL_FULL)
-        with patch.dict(os.environ, {env_name(CONTEXT_PACK): "0", env_name(CONTEXT_NEIGHBOURS): "1"}):
-            self.assertEqual(ContextPack().level, LEVEL_NONE)
+    def test_a_task_starts_at_the_full_level(self) -> None:
+        self.assertEqual(ContextPack().level, LEVEL_FULL)
 
 
 class AnaphoraTests(unittest.TestCase):
@@ -402,9 +391,9 @@ class EngineAndWaveTests(unittest.TestCase):
 
 
 class RunnerWiringTests(unittest.TestCase):
-    """开关开着时两个流程都建上下文包、交给分批、提示词带固定说明；关着时照旧。"""
+    """两个流程都建上下文包、交给分批、提示词带固定说明。"""
 
-    def _excel_run(self, env: dict[str, str]):
+    def _excel_run(self):
         from core.file_scanner import FileItem
         from core.task_runner import TaskRunner
         from tests import test_excel_resume as excel_helpers
@@ -416,7 +405,7 @@ class RunnerWiringTests(unittest.TestCase):
             calls.append({"texts": list(texts), "prompt": str(args[2]), **kwargs})
             return {text: f"EN {text}" for text in texts}
 
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env):
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = _make_bom(root / "bom.xlsx")
             settings = excel_helpers._settings(source_lang="zh", target_lang="en")
@@ -426,20 +415,13 @@ class RunnerWiringTests(unittest.TestCase):
         return calls
 
     def test_excel_runner_builds_the_pack_and_review_contexts(self) -> None:
-        calls = self._excel_run({env_name(ORDERED_BATCHING): "1", env_name(CONTEXT_PACK): "1"})
+        calls = self._excel_run()
         pack = calls[0]["context_pack"]
         self.assertIsInstance(pack, ContextPack)
         self.assertIn(CONTEXT_NOTE, calls[0]["prompt"])
         self.assertTrue(calls[0]["review_contexts"])
 
-    def test_excel_runner_without_the_switch_is_unchanged(self) -> None:
-        calls = self._excel_run({env_name(ORDERED_BATCHING): "1", env_name(CONTEXT_PACK): "0",
-                                 env_name(SKELETON_FIRST): "0"})
-        self.assertIsNone(calls[0].get("context_pack"))
-        self.assertIsNone(calls[0].get("review_contexts"))
-        self.assertNotIn(CONTEXT_NOTE, calls[0]["prompt"])
-
-    def _word_run(self, env: dict[str, str]):
+    def _word_run(self):
         from core.word_document import WordFileItem
         from core.word_task_runner import WordTaskRunner
         from settings import AppSettings
@@ -452,7 +434,7 @@ class RunnerWiringTests(unittest.TestCase):
             calls.append({"texts": list(texts), "prompt": str(args[2]), **kwargs})
             return {text: f"EN {text}" for text in texts}
 
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env):
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = _make_contract(root / "contract.docx")
             settings = AppSettings(source_lang="zh", target_lang="en")
@@ -465,20 +447,12 @@ class RunnerWiringTests(unittest.TestCase):
         return calls
 
     def test_word_runner_builds_the_pack(self) -> None:
-        calls = self._word_run({env_name(ORDERED_BATCHING): "1", env_name(CONTEXT_PACK): "1",
-                                env_name(CONTEXT_NEIGHBOURS): "1"})
+        calls = self._word_run()
         pack = calls[0]["context_pack"]
         self.assertIsInstance(pack, ContextPack)
         self.assertEqual(pack.level, LEVEL_FULL)
         self.assertIn(CONTEXT_NOTE, calls[0]["prompt"])
         self.assertIn("位置：第二章 设备", pack.block(["表后的说明段落。"]))
-
-    def test_word_runner_without_the_switch_is_unchanged(self) -> None:
-        calls = self._word_run({env_name(ORDERED_BATCHING): "1", env_name(CONTEXT_PACK): "0",
-                                env_name(SKELETON_FIRST): "0"})
-        self.assertIsNone(calls[0].get("context_pack"))
-        self.assertNotIn(CONTEXT_NOTE, calls[0]["prompt"])
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

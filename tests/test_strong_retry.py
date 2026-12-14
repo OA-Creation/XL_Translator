@@ -6,7 +6,6 @@ import threading
 
 import pytest
 
-from core import internal_switches, strong_retry
 from core.context_pack import ContextEngine
 from core.engine_dispatcher import TranslationBatchRunStats, translate_texts
 from core.strong_retry import StrongRetry, is_final_round, rewrap, strong_retry_for
@@ -14,9 +13,6 @@ from core.term_engine import TermAwareEngine, TermIndex
 from core.translation_review import OUTCOME_FIXED, OUTCOME_REJECTED, RuleFailure, review_and_repair
 from core.word_inline_marks import InlineMarkEngine
 from tests.test_translation_review import ReviewEngine
-
-SWITCH_ENV = internal_switches.env_name(internal_switches.STRONG_LAST_RETRY)
-
 
 class StrongEngine:
     """假的「清洗模型」：翻译时按 ``answer`` 回答，记下收到的提示词。"""
@@ -53,11 +49,6 @@ def _strong(engine) -> StrongRetry:
 )
 def test_only_the_last_of_at_least_two_rounds_switches(round_no, max_rounds, expected):
     assert is_final_round(round_no, max_rounds) is expected
-
-
-def test_switch_is_on_by_default(monkeypatch):
-    monkeypatch.delenv(SWITCH_ENV, raising=False)
-    assert strong_retry.enabled()
 
 
 # ── 包装原样套到新模型外面 ───────────────────────────────────────────────────
@@ -241,7 +232,6 @@ def test_strong_model_is_the_cleaner_when_it_is_a_different_cloud_model(
     monkeypatch, cleaner_model, cleaner_mode, expected
 ):
     configs = _settings(cleaner_model=cleaner_model, cleaner_mode=cleaner_mode)
-    monkeypatch.setenv(SWITCH_ENV, "1")
     monkeypatch.setattr(
         "core.model_roles.resolve_effective_model_config", lambda settings, role, **_: configs[role]
     )
@@ -250,15 +240,6 @@ def test_strong_model_is_the_cleaner_when_it_is_a_different_cloud_model(
     assert (retry is not None) is expected
     if expected:
         assert retry is not None and retry.model == "gpt-6.2-sol"
-
-
-def test_switch_off_means_no_strong_model(monkeypatch):
-    configs = _settings(cleaner_model="gpt-6.2-sol")
-    monkeypatch.setenv(SWITCH_ENV, "0")
-    monkeypatch.setattr(
-        "core.model_roles.resolve_effective_model_config", lambda settings, role, **_: configs[role]
-    )
-    assert strong_retry_for(object()) is None
 
 
 # ── Word 的逐段重译（core.word_recovery_pool）─────────────────────────────────

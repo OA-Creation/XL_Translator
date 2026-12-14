@@ -190,7 +190,7 @@ class RuleSession:
     def shapes_translation(self, text: str) -> bool:
         """有没有会影响这段译文的规则命中它（保护片段、附加要求、核对）。不记命中数。
 
-        内部开关 ``user_rules_skip_memory``：命中的句子不直接复用记忆库里自动存的旧整句（core/term_session.py）。"""
+        命中的句子不直接复用记忆库里自动存的旧整句（core/term_session.py）。"""
         return any(
             self._matches(item, text)
             for item in self.rules
@@ -563,10 +563,8 @@ def deactivate(token: contextvars.Token) -> None:
 def start_session(
     *, target_lang: str, surface: str, preset: str = "", use: bool = True, file_paths: Iterable[object] | None = None
 ) -> RuleSession | None:
-    """任务开始时取定规则。内部开关关着、这次不用、没有适用的规则时返回 None。"""
-    from core.internal_switches import USER_RULES, is_enabled
-
-    if not use or not is_enabled(USER_RULES):
+    """任务开始时取定规则。这次不用、没有适用的规则时返回 None。"""
+    if not use:
         return None
     try:
         library = store.load()

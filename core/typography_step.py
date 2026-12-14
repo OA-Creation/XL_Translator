@@ -2,7 +2,7 @@
 
 规则本身在 ``core.typography_rules``；这里只管「对哪些条做、模型带回的段内格式版本跟着改、
 改了几条」。统一核心（``core.translation_core.rules_text.typography``）、Excel、Word、PDF 原位替换、
-CAD 都调这一份，开关是同一个（内部开关 ``typography_rules``，细则 13.1）。
+CAD 都调这一份。
 
 接入点：⑥ 修复的最后一步，所有改写译文的工序（残留修复、全文审校、标题写法归一……）之后，
 关键信息核对、写进记忆库之前。记忆库里已有的译文不碰（那是用户自己定过、或上次定稿的写法）。
@@ -15,7 +15,6 @@ from __future__ import annotations
 import difflib
 from collections.abc import Collection, MutableMapping
 
-from core.internal_switches import TYPOGRAPHY_RULES, is_enabled
 from core.typography_rules import normalize_typography, pack_for
 
 #: 不换行空格（法文 ; : ! ? 前、« » 里）。有的字体里没有这两个字（CAD 的 SHX 字体），
@@ -24,8 +23,8 @@ _NARROW_SPACES = {" ": " ", " ": " "}
 
 
 def enabled(target_lang: str | None) -> bool:
-    """本次任务要不要做排印归一：开关开着，且目标语言有规则包。"""
-    return is_enabled(TYPOGRAPHY_RULES) and pack_for(target_lang) is not None
+    """本次任务要不要做排印归一：目标语言有规则包。"""
+    return pack_for(target_lang) is not None
 
 
 def normalize_one(value: str, target_lang: str | None, *, source_text: str = "", plain_spaces: bool = False) -> str:

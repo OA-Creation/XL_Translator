@@ -7,7 +7,6 @@
 
 什么时候不换（行为和以前完全相同）：
 
-- 内部开关 ``strong_last_retry`` 关着；
 - 没配清洗模型、清洗模型没填模型名、测过不可用、是本地模型，或者和翻译模型是同一个
   （同一个模型名、同一个地址）；
 - 重译只有 1 轮（翻译模型至少要带着意见改过一次，才轮得到换模型）；
@@ -23,15 +22,10 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
-from core import internal_switches
 from loguru import logger
 
 #: 包装层把里面那个引擎放在哪个属性里（core.term_engine 用 ``_engine``，其余用 ``inner``）。
 _INNER_ATTRS = ("inner", "_engine")
-
-
-def enabled() -> bool:
-    return internal_switches.is_enabled(internal_switches.STRONG_LAST_RETRY)
 
 
 def is_final_round(round_no: int, max_rounds: int) -> bool:
@@ -132,7 +126,7 @@ def _same_model(a: Any, b: Any) -> bool:
 
 def strong_retry_for(settings: Any, *, log: Callable[[str, str], None] | None = None) -> StrongRetry | None:
     """这个任务的最后一轮重译用谁；不换模型时返回 ``None``（见模块说明）。"""
-    if settings is None or not enabled():
+    if settings is None:
         return None
     try:
         from core.document_terms import cleaner_engine_factory
