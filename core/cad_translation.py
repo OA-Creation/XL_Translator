@@ -52,7 +52,8 @@ from core.cad_columns import (
     place_column_translations,
     split_columns,
 )
-from core.cad_layout_units import find_existing_translations, restore_legacy_text
+from core.cad_layout_units import ExistingTranslation, find_existing_translations, restore_legacy_text
+from core.cad_pair_check import apply_model_check
 from core.cad_text_merge import MergeGroup, find_layout_merges, find_text_merges, write_text_merges
 from core.cad_layout import (
     FitSettings,
@@ -3295,13 +3296,31 @@ class CadTranslationPipeline:
             layout_groups: list[MergeGroup] = []
             existing_review: list[dict[str, str]] = []
             existing_ids: set[str] = set()
+            existing_model_check: dict[str, object] | None = None
+            existing_skipped: list[str] = []
             if bilingual and use_bilingual_v3 and is_enabled(CAD_LAYOUT_UNITS):
+                unsure_existing: list[ExistingTranslation] = []
                 existing = find_existing_translations(
                     records, units, candidates, plain_text=_plain_text,
-                    source_lang=options.source_lang, target_lang=options.target_lang,
+                    source_lang=options.source_lang, target_lang=options.target_lang, unsure=unsure_existing,
                 )
+                # 第 2 层：规则拿不准的成对问「统一与复核」的模型（批量，一次几十对；没模型按规则那层办）。
+                existing, pair_check = apply_model_check(
+                    existing, unsure_existing, getattr(self.quality_steps, "judge_translation_pairs", None),
+                    source_lang=options.source_lang, target_lang=options.target_lang,
+                    should_stop=self.stop_requested,
+                )
+                if pair_check is not None:
+                    existing_model_check = pair_check.report()
+                    self._emit(
+                        "scan", 1, 1,
+                        f"拿不准的 {pair_check.asked} 处已有译文请模型核对（{pair_check.requests} 次请求）："
+                        f"{len(pair_check.confirmed)} 处是译文、{len(pair_check.rejected)} 处不是"
+                        + (f"，{pair_check.failed_requests} 次没答上、按原判断办" if pair_check.failed_requests else ""),
+                    )
                 if existing:
                     existing_ids = set(existing)
+                    existing_skipped = [item.source for item in existing.values()]
                     candidates = [unit for unit in candidates if unit.unit_id not in existing]
                     stats.existing_translation = len(existing)
                     existing_review = [
@@ -3659,6 +3678,9 @@ class CadTranslationPipeline:
                 "layout_overflow": layout_unresolved,
                 # 原图旁边已有目标语言整段对照、没再翻的（只看得出挨得近，请核对是不是对应的译文）。
                 "existing_translation_review": existing_review,
+                "existing_translation_model_check": existing_model_check,
+                # 认作原图已有译文、没再翻的原文（全部；上面 review 是其中拿不准的）。
+                "existing_translation_skipped": existing_skipped,
                 # 原图存成西文乱码、已改写成还原出来的中文的：句柄、乱码原样、改成的中文。
                 "legacy_text_repaired": legacy_repaired,
                 # 原文缩小了的：表格格内优先时整格原文（`` / `` 隔开）同比缩小，或缩字时原文跟着缩；缩到的比例。
