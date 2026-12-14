@@ -49,6 +49,9 @@ from core.cad_control_codes import iter_cad_control_spans
 from core.cad_layout import (
     _DESCENDER,
     _MTEXT_LINE_SPACING,
+    _POLYLINE_NOT_FLAT,
+    _arc_chords,
+    _bulge_chords,
     _CellIndex,
     _collect_entities,
     _entity_ranges,
@@ -66,6 +69,8 @@ from core.cad_layout import (
     _TextBox,
     _to_local,
     _vertical_span,
+    _Viewport,
+    _viewport_segments,
     estimate_text_width,
     mtext_narrowing,
 )
@@ -2415,6 +2420,469 @@ def _collect_non_solid_and_dim_segments(
     return dim_segs, dashed_segs
 
 
+_Affine2D = tuple[float, float, float, float, float, float]
+_BBox2D = tuple[float, float, float, float]
+_IDENTITY_AFFINE: _Affine2D = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+_MAX_BLOCK_ARRAY_DIM = 2000
+_MAX_BLOCK_ARRAY_COPIES = 2000
+_MAX_BLOCK_ARRAY_CHECKS = 20000
+_BLOCK_GEOM_TYPES = frozenset({
+    "LINE", "LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "ELLIPSE",
+    "SOLID", "TRACE", "3DFACE", "LEADER", "SPLINE", "DIMENSION",
+})
+_BLOCK_REF_TYPES = frozenset({"INSERT", "MINSERT", "ACAD_TABLE"})
+
+
+@dataclass(frozen=True, slots=True)
+class _BlockRef:
+    """一次图块引用（INSERT / MINSERT / ACAD_TABLE / DIMENSION 匿名块）。"""
+
+    name: str
+    x: float
+    y: float
+    scale_x: float
+    scale_y: float
+    rotation_deg: float
+    mirror_ocs: bool = False
+    cols: int = 1
+    rows: int = 1
+    col_spacing: float = 0.0
+    row_spacing: float = 0.0
+
+
+def _compose_affine(m1: _Affine2D, m2: _Affine2D) -> _Affine2D:
+    a1, b1, c1, d1, tx1, ty1 = m1
+    a2, b2, c2, d2, tx2, ty2 = m2
+    return (
+        a1 * a2 + b1 * c2,
+        a1 * b2 + b1 * d2,
+        c1 * a2 + d1 * c2,
+        c1 * b2 + d1 * d2,
+        a1 * tx2 + b1 * ty2 + tx1,
+        c1 * tx2 + d1 * ty2 + ty1,
+    )
+
+
+def _block_ref_affine(ref: _BlockRef, base: tuple[float, float], col: int = 0, row: int = 0) -> _Affine2D:
+    bx, by = base
+    rad = math.radians(ref.rotation_deg)
+    cos_a, sin_a = math.cos(rad), math.sin(rad)
+    ox = -bx * ref.scale_x + col * ref.col_spacing
+    oy = -by * ref.scale_y + row * ref.row_spacing
+    a = ref.scale_x * cos_a
+    b = -ref.scale_y * sin_a
+    c = ref.scale_x * sin_a
+    d = ref.scale_y * cos_a
+    tx = ref.x + ox * cos_a - oy * sin_a
+    ty = ref.y + ox * sin_a + oy * cos_a
+    if ref.mirror_ocs:
+        return (-a, -b, c, d, -tx, ty)
+    return (a, b, c, d, tx, ty)
+
+
+def _transform_bbox(bbox: _BBox2D, m: _Affine2D) -> _BBox2D:
+    x0, y0, x1, y1 = bbox
+    a, b, c, d, tx, ty = m
+    xs = (a * x0 + b * y0 + tx, a * x1 + b * y0 + tx, a * x0 + b * y1 + tx, a * x1 + b * y1 + tx)
+    ys = (c * x0 + d * y0 + ty, c * x1 + d * y0 + ty, c * x0 + d * y1 + ty, c * x1 + d * y1 + ty)
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _block_ref_bbox(
+    ref: _BlockRef, base: tuple[float, float], child_bbox: _BBox2D, parent_m: _Affine2D,
+) -> _BBox2D:
+    corners = {(0, 0), (ref.cols - 1, 0), (0, ref.rows - 1), (ref.cols - 1, ref.rows - 1)}
+    x0 = y0 = math.inf
+    x1 = y1 = -math.inf
+    for col, row in corners:
+        bx0, by0, bx1, by1 = _transform_bbox(
+            child_bbox, _compose_affine(parent_m, _block_ref_affine(ref, base, col, row)),
+        )
+        x0, y0 = min(x0, bx0), min(y0, by0)
+        x1, y1 = max(x1, bx1), max(y1, by1)
+    return (x0, y0, x1, y1)
+
+
+def _bboxes_overlap(a: _BBox2D, b: _BBox2D) -> bool:
+    return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
+
+
+def _ellipse_chords(
+    cx: float, cy: float, mx: float, my: float, ratio: float, start: float, end: float, mirror_ocs: bool,
+) -> list[Segment2D]:
+    if math.hypot(mx, my) <= 1e-9 or ratio <= 0.0:
+        return []
+    sign = -1.0 if mirror_ocs else 1.0
+    nx, ny = -my * ratio * sign, mx * ratio * sign
+    sweep = (end - start) % (2.0 * math.pi)
+    if sweep <= 1e-9:
+        sweep = 2.0 * math.pi
+    steps = max(4, math.ceil(abs(sweep) / (math.pi / 8.0)))
+    pts = [
+        (
+            cx + mx * math.cos(start + sweep * i / steps) + nx * math.sin(start + sweep * i / steps),
+            cy + my * math.cos(start + sweep * i / steps) + ny * math.sin(start + sweep * i / steps),
+        )
+        for i in range(steps + 1)
+    ]
+    return [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in itertools.pairwise(pts) if (x1, y1) != (x2, y2)]
+
+
+def _viewport_to_model_bbox(viewport: _Viewport, box: _BBox2D) -> _BBox2D:
+    x0, y0, x1, y1 = box
+    cos_t, sin_t = math.cos(viewport.twist), math.sin(viewport.twist)
+    inv_scale = 1.0 / viewport.scale
+    mx: list[float] = []
+    my: list[float] = []
+    for px, py in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
+        qx = (px - viewport.center_x) * inv_scale
+        qy = (py - viewport.center_y) * inv_scale
+        mx.append(viewport.model_x + qx * cos_t + qy * sin_t)
+        my.append(viewport.model_y - qx * sin_t + qy * cos_t)
+    return (min(mx), min(my), max(mx), max(my))
+
+
+class _BlockSegmentIndex:
+    """按需展开图块（INSERT / MINSERT / ACAD_TABLE / 嵌套图块）内的线段，供并排译文表落位避线。
+
+    和 :func:`core.cad_layout._geometry` 相比：不筛线型（虚线、中心线、标注层线都算）、包含
+    ``SOLID``/``TRACE``/``3DFACE``/``ELLIPSE``/``LEADER``/``SPLINE``/``DIMENSION``/``MINSERT``/``ACAD_TABLE``
+    以及负 ``230`` 镜像图块，并按候选落位框的外接矩形剪枝，避免大图触及 ``_MAX_SEGMENTS`` 截断后漏掉图块。
+    """
+
+    def __init__(self, records: Sequence[Any]) -> None:
+        self._own: dict[str, list[Segment2D]] = {}
+        self._refs: dict[tuple[str, str], list[_BlockRef]] = {}
+        self._bases: dict[str, tuple[float, float]] = {}
+        self._viewports: dict[tuple[str, str], list[_Viewport]] = {}
+        self._bbox_cache: dict[str, _BBox2D | None] = {}
+        dim_fallbacks: list[tuple[str, str, list[Segment2D]]] = []
+
+        def add_polyline(block_name: str, points: list[tuple[float, float, float]], closed: bool, mirror: bool) -> None:
+            if len(points) < 2:
+                return
+            edges = list(zip(points, points[1:] + (points[:1] if closed else []), strict=False))
+            segs: list[Segment2D] = []
+            for (x1, y1, bulge), (x2, y2, _next) in edges:
+                if (x1, y1) == (x2, y2):
+                    continue
+                if abs(bulge) <= 1e-9:
+                    segs.append((x1, y1, x2, y2))
+                else:
+                    segs.extend(_bulge_chords(x1, y1, x2, y2, bulge))
+            if mirror:
+                segs = [(-x1, y1, -x2, y2) for x1, y1, x2, y2 in segs]
+            if segs:
+                self._own.setdefault(block_name, []).extend(segs)
+
+        block = ""
+        polyline: tuple[str, bool, bool, list[tuple[float, float, float]]] | None = None
+        for start, end in _entity_ranges(records):
+            if start >= end:
+                continue
+            etype = records[start].value.strip().upper()
+            body = records[start + 1:end]
+            if polyline is not None and etype == "VERTEX":
+                vfields: dict[int, str] = {}
+                for rec in body:
+                    if rec.code == 101 or rec.code >= 1000:
+                        break
+                    vfields.setdefault(rec.code, rec.value)
+                if not (_int(vfields.get(70)) & 128):
+                    polyline[3].append((_float(vfields.get(10)), _float(vfields.get(20)), _float(vfields.get(42))))
+                continue
+            if polyline is not None:
+                add_polyline(polyline[0], polyline[3], polyline[1], polyline[2])
+                polyline = None
+            if etype == "BLOCK":
+                bfields: dict[int, str] = {}
+                for rec in body:
+                    if rec.code == 101 or rec.code >= 1000:
+                        break
+                    bfields.setdefault(rec.code, rec.value)
+                block = str(bfields.get(2, "")).strip().upper()
+                if block:
+                    self._bases[block] = (_float(bfields.get(10)), _float(bfields.get(20)))
+                continue
+            if etype in {"ENDBLK", "SECTION", "ENDSEC"}:
+                block = ""
+                continue
+            if etype not in _BLOCK_REF_TYPES and etype != "VIEWPORT" and etype != "DIMENSION":
+                if not block or etype not in _BLOCK_GEOM_TYPES:
+                    continue
+
+            fields: dict[int, str] = {}
+            lw_pts: list[tuple[float, float, float]] = []
+            pts_10: list[tuple[float, float]] = []
+            pts_11: list[tuple[float, float]] = []
+            for rec in body:
+                if rec.code == 101 or rec.code >= 1000:
+                    break
+                if etype == "ACAD_TABLE" and rec.code == 100 and rec.value.strip() == "AcDbTable":
+                    break
+                if etype == "LWPOLYLINE" and rec.code == 10:
+                    lw_pts.append((_float(rec.value), 0.0, 0.0))
+                elif etype == "LWPOLYLINE" and rec.code == 20 and lw_pts:
+                    lw_pts[-1] = (lw_pts[-1][0], _float(rec.value), lw_pts[-1][2])
+                elif etype == "LWPOLYLINE" and rec.code == 42 and lw_pts:
+                    lw_pts[-1] = (lw_pts[-1][0], lw_pts[-1][1], _float(rec.value))
+                elif etype in {"LEADER", "SPLINE"} and rec.code == 10:
+                    pts_10.append((_float(rec.value), 0.0))
+                elif etype in {"LEADER", "SPLINE"} and rec.code == 20 and pts_10:
+                    pts_10[-1] = (pts_10[-1][0], _float(rec.value))
+                elif etype == "SPLINE" and rec.code == 11:
+                    pts_11.append((_float(rec.value), 0.0))
+                elif etype == "SPLINE" and rec.code == 21 and pts_11:
+                    pts_11[-1] = (pts_11[-1][0], _float(rec.value))
+                else:
+                    fields.setdefault(rec.code, rec.value)
+
+            container = ("BLOCK", block) if block else ("SPACE", "1" if str(fields.get(67, "0")).strip() == "1" else "0")
+
+            if etype == "VIEWPORT":
+                viewport = _Viewport.parse(fields)
+                if viewport is not None:
+                    self._viewports.setdefault(container, []).append(viewport)
+                continue
+
+            if etype in _BLOCK_REF_TYPES:
+                name = str(fields.get(2, "")).strip().upper()
+                if not name:
+                    continue
+                if etype in {"INSERT", "MINSERT"}:
+                    col_sp = _float(fields.get(44))
+                    row_sp = _float(fields.get(45))
+                    cols = min(max(_int(fields.get(70), 1), 1), _MAX_BLOCK_ARRAY_DIM) if abs(col_sp) > 1e-9 else 1
+                    rows = min(max(_int(fields.get(71), 1), 1), _MAX_BLOCK_ARRAY_DIM) if abs(row_sp) > 1e-9 else 1
+                else:
+                    cols, rows, col_sp, row_sp = 1, 1, 0.0, 0.0
+                self._refs.setdefault(container, []).append(_BlockRef(
+                    name=name,
+                    x=_float(fields.get(10)),
+                    y=_float(fields.get(20)),
+                    scale_x=_float(fields.get(41), 1.0) or 1.0,
+                    scale_y=_float(fields.get(42), 1.0) or 1.0,
+                    rotation_deg=_float(fields.get(50)),
+                    mirror_ocs=_float(fields.get(230), 1.0) < 0.0,
+                    cols=cols,
+                    rows=rows,
+                    col_spacing=col_sp,
+                    row_spacing=row_sp,
+                ))
+                continue
+
+            if etype == "DIMENSION":
+                dim_block = str(fields.get(2, "")).strip().upper()
+                if dim_block:
+                    # DXF DIMENSION 匿名块 *D... 已在所属空间定位好，仅 12/22 为块偏移。
+                    self._refs.setdefault(container, []).append(_BlockRef(
+                        name=dim_block,
+                        x=_float(fields.get(12)),
+                        y=_float(fields.get(22)),
+                        scale_x=1.0,
+                        scale_y=1.0,
+                        rotation_deg=0.0,
+                    ))
+                if block:
+                    pts: list[tuple[float, float]] = []
+                    for x_code, y_code in ((10, 20), (13, 23), (14, 24)):
+                        if x_code in fields and y_code in fields:
+                            pts.append((_float(fields[x_code]), _float(fields[y_code])))
+                    if len(pts) >= 2:
+                        fb = [(p1[0], p1[1], p2[0], p2[1]) for p1, p2 in itertools.pairwise(pts) if p1 != p2]
+                        if fb:
+                            if dim_block:
+                                dim_fallbacks.append((block, dim_block, fb))
+                            else:
+                                self._own.setdefault(block, []).extend(fb)
+                continue
+
+            if not block:
+                continue
+
+            if etype == "LINE":
+                x1, y1, x2, y2 = (_float(fields.get(c)) for c in (10, 20, 11, 21))
+                if (x1, y1) != (x2, y2):
+                    self._own.setdefault(block, []).append((x1, y1, x2, y2))
+            elif etype == "LWPOLYLINE":
+                add_polyline(block, lw_pts, bool(_int(fields.get(70)) & 1), _float(fields.get(230), 1.0) < 0.0)
+            elif etype == "POLYLINE":
+                flags = _int(fields.get(70))
+                if not (flags & _POLYLINE_NOT_FLAT):
+                    polyline = (block, bool(flags & 1), _float(fields.get(230), 1.0) < 0.0, [])
+            elif etype in {"ARC", "CIRCLE"}:
+                cx, cy, radius = _float(fields.get(10)), _float(fields.get(20)), _float(fields.get(40))
+                if etype == "ARC":
+                    start_a = math.radians(_float(fields.get(50)))
+                    sweep = (math.radians(_float(fields.get(51))) - start_a) % (2.0 * math.pi) or (2.0 * math.pi)
+                else:
+                    start_a, sweep = 0.0, 2.0 * math.pi
+                chords = _arc_chords(cx, cy, radius, start_a, sweep)
+                if _float(fields.get(230), 1.0) < 0.0:
+                    chords = [(-x1, y1, -x2, y2) for x1, y1, x2, y2 in chords]
+                if chords:
+                    self._own.setdefault(block, []).extend(chords)
+            elif etype == "ELLIPSE":
+                chords = _ellipse_chords(
+                    _float(fields.get(10)), _float(fields.get(20)),
+                    _float(fields.get(11)), _float(fields.get(21)),
+                    _float(fields.get(40), 1.0),
+                    _float(fields.get(41), 0.0), _float(fields.get(42), 2.0 * math.pi),
+                    _float(fields.get(230), 1.0) < 0.0,
+                )
+                if chords:
+                    self._own.setdefault(block, []).extend(chords)
+            elif etype in {"SOLID", "TRACE", "3DFACE"}:
+                if all(c in fields for c in (10, 20, 11, 21, 12, 22)):
+                    p0 = (_float(fields[10]), _float(fields[20]))
+                    p1 = (_float(fields[11]), _float(fields[21]))
+                    p2 = (_float(fields[12]), _float(fields[22]))
+                    p3 = (_float(fields[13]), _float(fields[23])) if (13 in fields and 23 in fields) else p2
+                    if etype == "3DFACE":
+                        verts = [p0, p1, p2] if p3 == p2 else [p0, p1, p2, p3]
+                        mirror = False
+                    else:
+                        verts = [p0, p1, p2] if p3 == p2 else [p0, p1, p3, p2]
+                        mirror = _float(fields.get(230), 1.0) < 0.0
+                    edges = list(zip(verts, verts[1:] + verts[:1], strict=False))
+                    segs = [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in edges if (x1, y1) != (x2, y2)]
+                    if mirror:
+                        segs = [(-x1, y1, -x2, y2) for x1, y1, x2, y2 in segs]
+                    if segs:
+                        self._own.setdefault(block, []).extend(segs)
+            elif etype == "LEADER":
+                segs = [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in itertools.pairwise(pts_10) if (x1, y1) != (x2, y2)]
+                if segs:
+                    self._own.setdefault(block, []).extend(segs)
+            elif etype == "SPLINE":
+                pts_use = pts_11 if len(pts_11) >= 2 else pts_10
+                segs = [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in itertools.pairwise(pts_use) if (x1, y1) != (x2, y2)]
+                if segs:
+                    self._own.setdefault(block, []).extend(segs)
+
+        if polyline is not None:
+            add_polyline(polyline[0], polyline[3], polyline[1], polyline[2])
+        for owner_block, dim_block, fb in dim_fallbacks:
+            if not self._own.get(dim_block) and not self._refs.get(("BLOCK", dim_block)):
+                self._own.setdefault(owner_block, []).extend(fb)
+
+    def _block_bbox(self, name: str, visiting: frozenset[str] = frozenset()) -> _BBox2D | None:
+        if name in self._bbox_cache:
+            return self._bbox_cache[name]
+        if name in visiting:
+            return None
+        next_visiting = visiting | {name}
+        x0 = y0 = math.inf
+        x1 = y1 = -math.inf
+        for sx1, sy1, sx2, sy2 in self._own.get(name, ()):
+            x0 = min(x0, sx1, sx2)
+            y0 = min(y0, sy1, sy2)
+            x1 = max(x1, sx1, sx2)
+            y1 = max(y1, sy1, sy2)
+        hit_cycle = False
+        for ref in self._refs.get(("BLOCK", name), ()):
+            if ref.name in next_visiting:
+                hit_cycle = True
+                continue
+            child = self._block_bbox(ref.name, next_visiting)
+            if child is None:
+                continue
+            cx0, cy0, cx1, cy1 = _block_ref_bbox(ref, self._bases.get(ref.name, (0.0, 0.0)), child, _IDENTITY_AFFINE)
+            x0, y0 = min(x0, cx0), min(y0, cy0)
+            x1, y1 = max(x1, cx1), max(y1, cy1)
+        bbox = None if x0 > x1 else (x0, y0, x1, y1)
+        if not hit_cycle:
+            self._bbox_cache[name] = bbox
+        return bbox
+
+    def segments_in(
+        self,
+        container: tuple[str, str],
+        query_boxes: Sequence[_BBox2D] | None = None,
+    ) -> list[Segment2D]:
+        """返回 ``container`` 里图块引用（含嵌套）变换到该容器坐标后的线段。"""
+        out: list[Segment2D] = []
+
+        def matches(bbox: _BBox2D) -> bool:
+            return query_boxes is None or any(_bboxes_overlap(bbox, qb) for qb in query_boxes)
+
+        def expand_ref(ref: _BlockRef, parent_m: _Affine2D, visiting: frozenset[str]) -> None:
+            if ref.name in visiting:
+                return
+            child_bbox = self._block_bbox(ref.name)
+            if child_bbox is None:
+                return
+            base = self._bases.get(ref.name, (0.0, 0.0))
+            if query_boxes is not None and not matches(_block_ref_bbox(ref, base, child_bbox, parent_m)):
+                return
+            next_visiting = visiting | {ref.name}
+            own = self._own.get(ref.name, ())
+            nested = self._refs.get(("BLOCK", ref.name), ())
+            emitted_copies = 0
+            checked = 0
+            for col in range(ref.cols):
+                for row in range(ref.rows):
+                    checked += 1
+                    if checked > _MAX_BLOCK_ARRAY_CHECKS:
+                        return
+                    m = _compose_affine(parent_m, _block_ref_affine(ref, base, col, row))
+                    if query_boxes is not None and (ref.cols > 1 or ref.rows > 1):
+                        if not matches(_transform_bbox(child_bbox, m)):
+                            continue
+                    emitted_copies += 1
+                    if emitted_copies > _MAX_BLOCK_ARRAY_COPIES:
+                        return
+                    a, b, c, d, tx, ty = m
+                    for x1, y1, x2, y2 in own:
+                        wx1 = a * x1 + b * y1 + tx
+                        wy1 = c * x1 + d * y1 + ty
+                        wx2 = a * x2 + b * y2 + tx
+                        wy2 = c * x2 + d * y2 + ty
+                        if query_boxes is None or matches((min(wx1, wx2), min(wy1, wy2), max(wx1, wx2), max(wy1, wy2))):
+                            out.append((wx1, wy1, wx2, wy2))
+                    for child_ref in nested:
+                        expand_ref(child_ref, m, next_visiting)
+
+        initial = frozenset({container[1]}) if container[0] == "BLOCK" else frozenset()
+        for ref in self._refs.get(container, ()):
+            expand_ref(ref, _IDENTITY_AFFINE, initial)
+
+        viewports = self._viewports.get(container)
+        if viewports and container != ("SPACE", "0"):
+            for viewport in viewports:
+                vp_box: _BBox2D = (
+                    viewport.center_x - viewport.half_width,
+                    viewport.center_y - viewport.half_height,
+                    viewport.center_x + viewport.half_width,
+                    viewport.center_y + viewport.half_height,
+                )
+                if query_boxes is None:
+                    clipped_boxes = [vp_box]
+                else:
+                    clipped_boxes = [
+                        (max(qb[0], vp_box[0]), max(qb[1], vp_box[1]), min(qb[2], vp_box[2]), min(qb[3], vp_box[3]))
+                        for qb in query_boxes
+                        if _bboxes_overlap(qb, vp_box)
+                    ]
+                if not clipped_boxes:
+                    continue
+                model_boxes = [_viewport_to_model_bbox(viewport, cb) for cb in clipped_boxes]
+                model_segs = self.segments_in(("SPACE", "0"), model_boxes)
+                if model_segs:
+                    out.extend(_viewport_segments(viewport, model_segs))
+
+        return out
+
+
+def _collect_insert_segments(
+    records: Sequence[Any],
+    container: tuple[str, str] = ("SPACE", "0"),
+    query_boxes: Sequence[_BBox2D] | None = None,
+) -> list[Segment2D]:
+    """收集 ``container`` 里图块（含嵌套）变换到图纸坐标后的线段。"""
+    return _BlockSegmentIndex(records).segments_in(container, query_boxes)
+
+
 def detect_v3_note_blocks(
     records: Sequence[Any],
     units: Sequence[Any],
@@ -3170,7 +3638,14 @@ def _apply_layout_core(
     check_stop: Callable[[], None] | None,
 ) -> None:
     """CAD 排版第 3、4 步：标签、表格格、引线标注、大段说明交给 :mod:`core.cad_layout_core` 排，再写回。"""
-    from core.cad_layout_core import LayoutCore, LayoutItem, LayoutParams, find_shoulder, plan_side_table
+    from core.cad_layout_core import (
+        LayoutCore,
+        LayoutItem,
+        LayoutParams,
+        find_shoulder,
+        plan_side_table,
+        side_table_candidate_boxes,
+    )
     from core.cad_text_merge import _leader_segments
 
     params = LayoutParams(side="above" if display_mode == "translation_first" else "below")
@@ -3214,6 +3689,7 @@ def _apply_layout_core(
     # 并排译文表（方案第 8 项）：旁边有同样大的空白，整张表在旁边另画一张译文表，格里不再上下排。
     side_tables: list[tuple[_SideTableJob, Any]] = []
     in_side_tables: set[int] = set()
+    block_segments: _BlockSegmentIndex | None = None
     for job in _find_side_tables(
         changed, stats=stats, skip=in_note_blocks | in_cell_stacks, group_tails=group_tails, head_ranges=head_ranges,
         entity_info_by_head=entity_info_by_head, obbs_by_container=obbs_by_container, find_cell=find_cell,
@@ -3226,12 +3702,19 @@ def _apply_layout_core(
                     in_cell_stacks.update(stack_of[hid].members)
             continue
         container = job.container
+        sides = ("left", "right") if display_mode == "translation_first" else ("right", "left")
+        if block_segments is None:
+            block_segments = _BlockSegmentIndex(records)
+        extra_segments = block_segments.segments_in(
+            container,
+            side_table_candidate_boxes(job.cells, job.height, sides=sides, params=params),
+        )
         plan = plan_side_table(
             job.cells, job.texts,
             text_boxes=[*(g.obb for _hid, g in obbs_by_container.get(container, ())), *placed_obbs.get(container, ())],
-            segments=[*line_segments.get(container, ()), *leaders.get(container, ())],
+            segments=[*line_segments.get(container, ()), *leaders.get(container, ()), *extra_segments],
             frame=frame_of(container, job.box, job.height),
-            sides=("left", "right") if display_mode == "translation_first" else ("right", "left"),
+            sides=sides,
             params=params,
         )
         if plan is None:
