@@ -294,6 +294,10 @@ class _Styles:
         self._fonts = self._section("fonts")
         self._fills = self._section("fills")
         self._cell_xfs = self._section("cellXfs")
+        # 按序号取 xf / font / fill 是每个格子都要做的事；每次 ``list(section)`` 会把整段
+        # 子节点重新包一遍，样式多（几千个 xf 很常见）时写回变成「格子数 × 样式数」。
+        # 这三段只经 ``_append`` 在末尾追加，所以留一份子节点列表跟着追加就够了。
+        self._children = {id(section): list(section) for section in (self._fonts, self._fills, self._cell_xfs)}
         self._font_index = self._build_index(self._fonts)
         self._fill_index = self._build_index(self._fills)
         self._xf_index = self._build_index(self._cell_xfs)
@@ -404,9 +408,8 @@ class _Styles:
             index.setdefault(key, position)
         return index
 
-    @staticmethod
-    def _child_at(section, position: int):
-        children = list(section)
+    def _child_at(self, section, position: int):
+        children = self._children[id(section)]
         if 0 <= position < len(children):
             return children[position]
         return None
@@ -420,6 +423,7 @@ class _Styles:
         if existing is not None:
             return existing
         section.append(element)
+        self._children[id(section)].append(element)
         position = len(section) - 1
         index[key] = position
         section.set("count", str(len(section)))
