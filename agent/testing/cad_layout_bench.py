@@ -12,7 +12,7 @@
     # 2) 量一张已经翻好的真图（Mac 上命令行用）：原图 DXF、译图 DXF
     ./.venv/bin/python3 agent/testing/cad_layout_bench.py measure 原图.dxf 译图.dxf --source-lang zh --target-lang fr
 
-指标（全部只看模型空间和图纸空间里直接放的文字，不进图块）：
+指标（模型空间和图纸空间里的文字，含 INSERT 引用的图块及嵌套块里的文字）：
 
 - ``overlap_rate``：译文外框压到别的文字（重叠面积超过较小框的 5%）的比例；
 - ``out_of_container_rate``：原文在一个封闭小格或房间里（线围成，宽 ≤60 字高、高 ≤20 字高），
@@ -52,6 +52,7 @@ import argparse
 import hashlib
 import itertools
 import json
+import math
 import re
 import statistics
 import sys
@@ -197,24 +198,41 @@ class Metrics:
 
 # ── 读图 ─────────────────────────────────────────────────────────────────────
 
+_Transform = tuple[float, float, float, float, float, float]
+_IDENTITY: _Transform = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+_MAX_BLOCK_DEPTH = 32
+_MAX_SEGMENTS = 200_000
 
-def _entities(records: list[Any]) -> Iterable[tuple[str, list[Any]]]:
-    """ENTITIES 段里的每个实体（类型, 记录切片）。"""
-    in_entities = False
+
+def _section_entities(records: list[Any], section: str) -> Iterable[tuple[str, list[Any]]]:
+    """指定段（如 ENTITIES、BLOCKS）里的每个实体（类型, 记录切片）。"""
+    target = section.upper()
+    in_section = False
     starts: list[int] = []
     for index, record in enumerate(records):
-        value = str(record.value).strip()
+        value = str(record.value).strip().upper()
         if record.code == 0 and value == "SECTION":
-            in_entities = False
-        if record.code == 2 and value == "ENTITIES" and index > 0 and str(records[index - 1].value).strip() == "SECTION":
-            in_entities = True
+            in_section = False
+        if (
+            record.code == 2
+            and value == target
+            and index > 0
+            and records[index - 1].code == 0
+            and str(records[index - 1].value).strip().upper() == "SECTION"
+        ):
+            in_section = True
             continue
-        if in_entities and record.code == 0:
+        if in_section and record.code == 0:
             starts.append(index)
             if value == "ENDSEC":
                 break
     for start, end in itertools.pairwise(starts):
         yield str(records[start].value).strip().upper(), records[start:end]
+
+
+def _entities(records: list[Any]) -> Iterable[tuple[str, list[Any]]]:
+    """ENTITIES 段里的每个实体（类型, 记录切片）。"""
+    return _section_entities(records, "ENTITIES")
 
 
 def _field(chunk: list[Any], code: int, default: str = "") -> str:
@@ -232,46 +250,177 @@ def _floats(chunk: list[Any], code: int) -> list[float]:
     return out
 
 
+def _float_field(chunk: list[Any], code: int, default: float = 0.0) -> float:
+    for value in _floats(chunk, code):
+        if math.isfinite(value):
+            return value
+    return default
+
+
+def _int_field(chunk: list[Any], code: int, default: int = 0) -> int:
+    raw = _field(chunk, code)
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _blocks(records: list[Any]) -> dict[str, tuple[tuple[float, float], list[tuple[str, list[Any]]]]]:
+    """BLOCKS 段里每个图块定义：块名（大写）→ ``((base_x, base_y), [(etype, chunk), ...])``。"""
+    blocks: dict[str, tuple[tuple[float, float], list[tuple[str, list[Any]]]]] = {}
+    current_name = ""
+    current_base = (0.0, 0.0)
+    current_entities: list[tuple[str, list[Any]]] = []
+    for etype, chunk in _section_entities(records, "BLOCKS"):
+        if etype == "BLOCK":
+            if current_name:
+                blocks[current_name] = (current_base, current_entities)
+            current_name = _field(chunk, 2).upper()
+            current_base = (_float_field(chunk, 10, 0.0), _float_field(chunk, 20, 0.0))
+            current_entities = []
+        elif etype == "ENDBLK":
+            if current_name:
+                blocks[current_name] = (current_base, current_entities)
+            current_name = ""
+            current_base = (0.0, 0.0)
+            current_entities = []
+        elif current_name:
+            current_entities.append((etype, chunk))
+    if current_name:
+        blocks[current_name] = (current_base, current_entities)
+    return blocks
+
+
+def _insert_transform(chunk: list[Any], base: tuple[float, float]) -> _Transform:
+    """INSERT（含块基点、插入点、比例、旋转）对应的二维仿射变换 ``(a, b, c, d, tx, ty)``。"""
+    ix = _float_field(chunk, 10, 0.0)
+    iy = _float_field(chunk, 20, 0.0)
+    sx = _float_field(chunk, 41, 1.0) or 1.0
+    sy = _float_field(chunk, 42, 1.0) or 1.0
+    angle = math.radians(_float_field(chunk, 50, 0.0))
+    cos_a, sin_a = math.cos(angle), math.sin(angle)
+    a = sx * cos_a
+    b = -sy * sin_a
+    c = sx * sin_a
+    d = sy * cos_a
+    base_x, base_y = base
+    tx = ix - (a * base_x + b * base_y)
+    ty = iy - (c * base_x + d * base_y)
+    return (a, b, c, d, tx, ty)
+
+
+def _compose(outer: _Transform, inner: _Transform) -> _Transform:
+    a1, b1, c1, d1, tx1, ty1 = outer
+    a2, b2, c2, d2, tx2, ty2 = inner
+    return (
+        a1 * a2 + b1 * c2,
+        a1 * b2 + b1 * d2,
+        c1 * a2 + d1 * c2,
+        c1 * b2 + d1 * d2,
+        a1 * tx2 + b1 * ty2 + tx1,
+        c1 * tx2 + d1 * ty2 + ty1,
+    )
+
+
+def _apply_point(transform: _Transform, x: float, y: float) -> tuple[float, float]:
+    a, b, c, d, tx, ty = transform
+    return (a * x + b * y + tx, c * x + d * y + ty)
+
+
+def _transform_text_box(geometry: Any, transform: _Transform) -> tuple[tuple[float, float, float, float], float]:
+    """把文字 OBB 与字高按仿射变换转到图纸坐标，返回 ``((left, bottom, right, top), height)``。"""
+    if transform == _IDENTITY:
+        left, bottom, right, top = geometry.obb.aabb()
+        return (left, bottom, right, top), geometry.height or (top - bottom)
+    corners = [_apply_point(transform, x, y) for x, y in geometry.obb.corners()]
+    xs = [pt[0] for pt in corners]
+    ys = [pt[1] for pt in corners]
+    left, bottom, right, top = min(xs), min(ys), max(xs), max(ys)
+    _, (vx, vy) = geometry.obb.axes()
+    a, b, c, d, _tx, _ty = transform
+    height_scale = math.hypot(a * vx + b * vy, c * vx + d * vy)
+    height = (geometry.height * height_scale) if geometry.height else (top - bottom)
+    return (left, bottom, right, top), height or (top - bottom)
+
+
 def load_drawing(path: Path) -> Drawing:
     records = _read_dxf_records(path, _detect_dxf_encoding(path), read_only=True)
     fonts = _style_fonts(records)
+    blocks = _blocks(records)
     texts: list[TextItem] = []
     horizontals: list[tuple[float, float, float]] = []
     verticals: list[tuple[float, float, float]] = []
 
     def add_segment(x0: float, y0: float, x1: float, y1: float) -> None:
+        if len(horizontals) + len(verticals) >= _MAX_SEGMENTS:
+            return
         if abs(y0 - y1) <= 1e-6 * max(1.0, abs(x1 - x0)) and abs(x1 - x0) > 0:
-            horizontals.append((y0, min(x0, x1), max(x0, x1)))
+            horizontals.append(((y0 + y1) / 2, min(x0, x1), max(x0, x1)))
         elif abs(x0 - x1) <= 1e-6 * max(1.0, abs(y1 - y0)) and abs(y1 - y0) > 0:
-            verticals.append((x0, min(y0, y1), max(y0, y1)))
+            verticals.append(((x0 + x1) / 2, min(y0, y1), max(y0, y1)))
 
-    for etype, chunk in _entities(records):
-        if etype in TEXT_TYPES:
-            try:
-                geometry = resolve_dxf_text_geometry(chunk, style_fonts=fonts)
-            except Exception as exc:  # noqa: BLE001 体检脚本：坏实体跳过，不影响别的
-                print(f"跳过一个读不出外框的文字（{_field(chunk, 5)}）：{exc}", file=sys.stderr)
-                continue
-            clean = " ".join(geometry.clean_text.split())
-            if not clean:
-                continue
-            left, bottom, right, top = geometry.obb.aabb()
-            texts.append(TextItem(
-                handle=_field(chunk, 5), etype=etype, layer=geometry.layer, text=clean,
-                height=geometry.height or (top - bottom), line_count=geometry.line_count,
-                box=(left, bottom, right, top),
-            ))
-        elif etype == "LINE":
-            xs, ys, xe, ye = _floats(chunk, 10), _floats(chunk, 20), _floats(chunk, 11), _floats(chunk, 21)
-            if xs and ys and xe and ye:
-                add_segment(xs[0], ys[0], xe[0], ye[0])
-        elif etype == "LWPOLYLINE":
-            xs, ys = _floats(chunk, 10), _floats(chunk, 20)
-            points = list(zip(xs, ys, strict=False))
-            closed = (int(_field(chunk, 70, "0") or 0) & 1) == 1
-            pairs = list(itertools.pairwise(points)) + ([(points[-1], points[0])] if closed and len(points) > 2 else [])
-            for (x0, y0), (x1, y1) in pairs:
-                add_segment(x0, y0, x1, y1)
+    def collect(
+        entities: Iterable[tuple[str, list[Any]]],
+        transform: _Transform,
+        prefix: str,
+        stack: frozenset[str],
+    ) -> None:
+        insert_seq = 0
+        text_seq = 0
+        for etype, chunk in entities:
+            if etype in TEXT_TYPES:
+                try:
+                    geometry = resolve_dxf_text_geometry(chunk, style_fonts=fonts)
+                except Exception as exc:  # noqa: BLE001 体检脚本：坏实体跳过，不影响别的
+                    print(f"跳过一个读不出外框的文字（{_field(chunk, 5)}）：{exc}", file=sys.stderr)
+                    continue
+                clean = " ".join(geometry.clean_text.split())
+                if not clean:
+                    continue
+                box, height = _transform_text_box(geometry, transform)
+                raw_handle = _field(chunk, 5)
+                if prefix:
+                    if raw_handle:
+                        handle = f"{prefix}/{raw_handle}"
+                    else:
+                        handle = f"{prefix}/t{text_seq}"
+                        text_seq += 1
+                else:
+                    handle = raw_handle
+                texts.append(TextItem(
+                    handle=handle, etype=etype, layer=geometry.layer, text=clean,
+                    height=height, line_count=geometry.line_count, box=box,
+                ))
+            elif etype in {"INSERT", "MINSERT"}:
+                name = _field(chunk, 2).upper()
+                ins_id = _field(chunk, 5) or f"ins{insert_seq}"
+                insert_seq += 1
+                if not name or name in stack or len(stack) >= _MAX_BLOCK_DEPTH:
+                    continue
+                block = blocks.get(name)
+                if block is None:
+                    continue
+                base, block_entities = block
+                child_transform = _compose(transform, _insert_transform(chunk, base))
+                child_prefix = f"{prefix}/{ins_id}" if prefix else ins_id
+                collect(block_entities, child_transform, child_prefix, stack | {name})
+            elif etype == "LINE":
+                xs, ys, xe, ye = _floats(chunk, 10), _floats(chunk, 20), _floats(chunk, 11), _floats(chunk, 21)
+                if xs and ys and xe and ye:
+                    x0, y0 = _apply_point(transform, xs[0], ys[0])
+                    x1, y1 = _apply_point(transform, xe[0], ye[0])
+                    add_segment(x0, y0, x1, y1)
+            elif etype == "LWPOLYLINE":
+                xs, ys = _floats(chunk, 10), _floats(chunk, 20)
+                points = [_apply_point(transform, x, y) for x, y in zip(xs, ys, strict=False)]
+                closed = (_int_field(chunk, 70, 0) & 1) == 1
+                pairs = list(itertools.pairwise(points)) + ([(points[-1], points[0])] if closed and len(points) > 2 else [])
+                for (x0, y0), (x1, y1) in pairs:
+                    add_segment(x0, y0, x1, y1)
+
+    collect(_entities(records), _IDENTITY, "", frozenset())
     return Drawing(texts=texts, horizontals=horizontals, verticals=verticals)
 
 

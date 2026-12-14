@@ -515,3 +515,132 @@ def test_cell_stack_is_listed_and_undone_when_translated_again(tmp_path, layout_
     assert any(positions(output).get(h) != v for h, v in source.items())  # 格里原文挪过、缩过
     restore_previous_run(output)
     assert {h: v for h, v in positions(output).items() if h in source} == source
+
+
+def _write_dxf(path: Path, pairs: list[tuple[int, object]]) -> Path:
+    path.write_text("".join(f"{code}\n{value}\n" for code, value in pairs), encoding="utf-8")
+    return path
+
+
+def test_bench_reads_block_and_nested_insert_texts_with_transform(tmp_path):
+    """体检脚本能读出模型空间 INSERT（含嵌套、缩放、旋转和块基点）里的 TEXT/MTEXT/ATTRIB，未落位为 0。"""
+    def build(with_translations: bool) -> list[tuple[int, object]]:
+        pairs: list[tuple[int, object]] = [
+            (0, "SECTION"), (2, "BLOCKS"),
+            # 嵌套子块 INNER：带非零基点 (10, 20) 和封闭格。
+            (0, "BLOCK"), (2, "INNER"), (10, 10.0), (20, 20.0), (30, 0.0),
+            (0, "LWPOLYLINE"), (5, "L1"), (8, "0"), (70, 1),
+            (10, 10.0), (20, 20.0), (10, 210.0), (20, 20.0),
+            (10, 210.0), (20, 80.0), (10, 10.0), (20, 80.0),
+            (0, "TEXT"), (5, "B1"), (8, "0"), (10, 20.0), (20, 55.0), (30, 0.0), (40, 10.0), (1, "图号"),
+        ]
+        if with_translations:
+            pairs += [
+                (0, "MTEXT"), (5, "B2"), (8, "0"), (10, 20.0), (20, 45.0), (30, 0.0),
+                (40, 8.0), (71, 1), (1, "Numéro"),
+            ]
+        pairs += [
+            (0, "ENDBLK"),
+            # 外层块 OUTER：含普通 TEXT、块内 ATTRIB，以及缩放 2 倍的嵌套 INSERT INNER。
+            (0, "BLOCK"), (2, "OUTER"), (10, 0.0), (20, 0.0), (30, 0.0),
+            (0, "INSERT"), (5, "I2"), (8, "0"), (2, "INNER"),
+            (10, 100.0), (20, 200.0), (30, 0.0), (41, 2.0), (42, 2.0), (50, 0.0),
+            (0, "TEXT"), (5, "O1"), (8, "0"), (10, 0.0), (20, 20.0), (30, 0.0), (40, 10.0), (1, "工程名称"),
+            (0, "ATTRIB"), (5, "O3"), (8, "0"), (10, 0.0), (20, 80.0), (30, 0.0), (40, 10.0), (1, "日期"),
+        ]
+        if with_translations:
+            pairs += [
+                (0, "MTEXT"), (5, "O2"), (8, "0"), (10, 0.0), (20, 10.0), (30, 0.0),
+                (40, 8.0), (71, 1), (1, "Projet"),
+                (0, "MTEXT"), (5, "O4"), (8, "0"), (10, 0.0), (20, 70.0), (30, 0.0),
+                (40, 8.0), (71, 1), (1, "Date"),
+            ]
+        pairs += [
+            (0, "ENDBLK"),
+            # 旋转 90° 的图块。
+            (0, "BLOCK"), (2, "ROT"), (10, 0.0), (20, 0.0), (30, 0.0),
+            (0, "TEXT"), (5, "R1"), (8, "0"), (10, 10.0), (20, 0.0), (30, 0.0), (40, 10.0), (1, "比例"),
+        ]
+        if with_translations:
+            pairs += [
+                (0, "MTEXT"), (5, "R2"), (8, "0"), (10, 10.0), (20, -10.0), (30, 0.0),
+                (40, 8.0), (71, 1), (1, "Échelle"),
+            ]
+        pairs += [
+            (0, "ENDBLK"),
+            # 未被 INSERT 引用的块：不应被收集。
+            (0, "BLOCK"), (2, "UNUSED"), (10, 0.0), (20, 0.0), (30, 0.0),
+            (0, "TEXT"), (5, "U1"), (8, "0"), (10, 0.0), (20, 0.0), (30, 0.0), (40, 10.0), (1, "未引用"),
+            (0, "ENDBLK"),
+            (0, "ENDSEC"),
+            (0, "SECTION"), (2, "ENTITIES"),
+            (0, "INSERT"), (5, "I1"), (8, "0"), (2, "OUTER"),
+            (10, 1000.0), (20, 500.0), (30, 0.0), (41, 1.0), (42, 1.0), (50, 0.0),
+            (0, "INSERT"), (5, "I3"), (8, "0"), (2, "ROT"),
+            (10, 3000.0), (20, 1000.0), (30, 0.0), (41, 1.0), (42, 1.0), (50, 90.0),
+            (0, "ENDSEC"),
+            (0, "EOF"),
+        ]
+        return pairs
+
+    src_path = _write_dxf(tmp_path / "src.dxf", build(False))
+    out_path = _write_dxf(tmp_path / "out.dxf", build(True))
+    source = bench.load_drawing(src_path)
+    output = bench.load_drawing(out_path)
+    by_text = {item.text: item for item in source.texts}
+    assert set(by_text) == {"图号", "工程名称", "日期", "比例"}
+    assert "未引用" not in by_text
+
+    # INNER 基点 (10,20) + 缩放 2 倍 + OUTER 平移 (1000,500) + INNER 插入 (100,200)
+    nested = by_text["图号"]
+    assert nested.box[0] == pytest.approx(1120.0)
+    assert nested.box[1] == pytest.approx(770.0)
+    assert nested.box[3] == pytest.approx(790.0)
+    assert nested.height == pytest.approx(20.0)
+    cell = bench.container(source, nested)
+    assert cell is not None and cell == pytest.approx((1100.0, 700.0, 1500.0, 820.0))
+
+    # ROT 绕 (3000,1000) 逆时针转 90°：(10,0)-(10,10) 落到 x∈[2990,3000], y>=1010
+    rotated = by_text["比例"]
+    assert rotated.box[0] == pytest.approx(2990.0)
+    assert rotated.box[1] == pytest.approx(1010.0)
+    assert rotated.box[2] == pytest.approx(3000.0)
+    assert rotated.height == pytest.approx(10.0)
+
+    metrics = bench.measure(
+        "block_sample",
+        source,
+        output,
+        source_lang="zh",
+        target_lang="fr",
+        translations={"图号": "Numéro", "工程名称": "Projet", "日期": "Date", "比例": "Échelle"},
+    ).summary()
+    assert metrics["unplaced"] == 0
+    assert metrics["translation_entities"] == 4
+    assert metrics["overlap_rate"] == 0.0
+    assert metrics["in_container"] == 1
+    assert metrics["out_of_container_rate"] == 0.0
+
+
+def test_bench_handles_cyclic_block_inserts_and_floor_plan_unplaced_is_zero(tmp_path, layout_on):
+    """相互引用的图块不死循环；floor_plan 图签块里的 8 条译文都能被体检读到，未落位为 0。"""
+    cyclic = _write_dxf(tmp_path / "cyclic.dxf", [
+        (0, "SECTION"), (2, "BLOCKS"),
+        (0, "BLOCK"), (2, "A"), (10, 0.0), (20, 0.0), (30, 0.0),
+        (0, "TEXT"), (5, "T1"), (8, "0"), (10, 0.0), (20, 0.0), (30, 0.0), (40, 10.0), (1, "循环块"),
+        (0, "INSERT"), (5, "IA"), (8, "0"), (2, "B"), (10, 0.0), (20, 0.0), (30, 0.0),
+        (0, "ENDBLK"),
+        (0, "BLOCK"), (2, "B"), (10, 0.0), (20, 0.0), (30, 0.0),
+        (0, "INSERT"), (5, "IB"), (8, "0"), (2, "A"), (10, 0.0), (20, 0.0), (30, 0.0),
+        (0, "ENDBLK"),
+        (0, "ENDSEC"),
+        (0, "SECTION"), (2, "ENTITIES"),
+        (0, "INSERT"), (5, "I0"), (8, "0"), (2, "A"), (10, 0.0), (20, 0.0), (30, 0.0),
+        (0, "ENDSEC"),
+        (0, "EOF"),
+    ])
+    loaded = bench.load_drawing(cyclic)
+    assert [item.text for item in loaded.texts] == ["循环块"]
+
+    (result,) = bench.run_samples(tmp_path / "floor", [("tests/quality_bench/readme_samples/floor_plan.dxf", "zh", "fr")])
+    assert result["unplaced"] == 0
