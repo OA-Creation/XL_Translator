@@ -10,8 +10,6 @@ Excel、Word 的翻译流程按原文去重（同一句只翻一次），所以�
 
 Office 2016 起的新式图表（瀑布图、旭日图、直方图……，``cx:chart``）结构不同，不翻，只数个数，
 和 PPT 一样报给用户。
-
-在内部开关 ``office_charts`` 后面（第 2 批测后默认开）。
 """
 
 from __future__ import annotations

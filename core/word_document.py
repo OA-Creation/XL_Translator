@@ -27,8 +27,6 @@ from docx.text.run import Run
 from loguru import logger
 
 from config import REVIEW_MARK_COLOR_DEFAULTS
-from core.internal_switches import WORD_HEADING_SENTENCE_RULE
-from core.internal_switches import is_enabled as is_switch_enabled
 from core.safe_filename import clean_filename_fragment
 from core.output_dir_names import LEGACY_OUTPUT_DIR_MARKER, is_under_generated_output_dir
 from core.source_stats import DEFAULT_TIME_BUDGET_SECONDS, ScanBudget, xml_parts_size
@@ -667,12 +665,10 @@ def extract_word_segments(
 def _collect_chart_segments(
     path: str | Path, *, target_lang: str, source_lang: str, untranslated_only: bool = False
 ) -> list[WordSegment]:
-    """图表和 SmartArt 里的字（内部开关 office_charts，core/word_charts.py），同样过「值不值得翻」。"""
+    """图表和 SmartArt 里的字（core/word_charts.py），同样过「值不值得翻」。"""
     from core import word_charts
     from core.translation_coverage import resolve_coverage_source_lang
 
-    if not word_charts.enabled():
-        return []
     coverage = (resolve_coverage_source_lang(source_lang), target_lang) if untranslated_only else None
     try:
         segments, new_charts = word_charts.collect_chart_segments(path, coverage=coverage)
@@ -1342,11 +1338,11 @@ _WORD_TEXT_PART_TYPES = (
 def _check_untouched_parts(source_path, staged_path: Path) -> None:
     """保存后核对：没改的部件和原文件一致，不一致就报出部件名（输出不替换）。
 
-    图表开关（office_charts）开着时，图表、SmartArt 和图表的内嵌数据表也会改（core/word_charts.py）。
+    图表、SmartArt 和图表的内嵌数据表也会改（core/word_charts.py）。
     """
     from core import word_charts
 
-    allowed = _WORD_TEXT_PART_TYPES + (word_charts.CHART_PART_TYPES if word_charts.enabled() else ())
+    allowed = _WORD_TEXT_PART_TYPES + word_charts.CHART_PART_TYPES
     changed = changed_untouched_parts(
         source_path, staged_path, lambda _name, content_type: content_type.endswith(allowed)
     )
@@ -2899,17 +2895,12 @@ def _is_heading_style(paragraph: Paragraph) -> bool:
 def _detect_heading_level(
     paragraph: Paragraph,
     numbering_labels: dict | None = None,
-    *,
-    sentence_rule: bool | None = None,
 ) -> int | None:
     """``numbering_labels``（``_collect_numbering_labels`` 的结果）：段落保留了自动编号时，
     号不在文字里，按「号 + 文字」认「第一章 概况」「1.1 概述」这类标题。
 
-    ``sentence_rule``：不靠标题样式、只靠文字形状认出来的标题，以句末标点结尾的不算
-    （「7 pattes à scellement.」是正文里的一句，不是第 7 章）。``None`` 跟内部开关
-    ``word_heading_sentence_rule`` 走——这个判断也决定有序组批怎么分章节、封面保护到哪，
-    会改译文，所以先默认关等批测；复核表的「位置」只是显示，直接传 ``True``
-    （core/word_positions.py）。"""
+    不靠标题样式、只靠文字形状认出来的标题，以句末标点结尾的不算（「7 pattes à scellement.」是
+    正文里的一句，不是第 7 章）。这个判断也决定有序组批怎么分章节、封面保护到哪。"""
     text = _heading_text(paragraph, numbering_labels)
     if not text:
         return None
@@ -2923,9 +2914,7 @@ def _detect_heading_level(
         except (TypeError, ValueError):
             return 1
 
-    if sentence_rule is None:
-        sentence_rule = is_switch_enabled(WORD_HEADING_SENTENCE_RULE)
-    if sentence_rule and _SENTENCE_END_RE.search(text):
+    if _SENTENCE_END_RE.search(text):
         return None
 
     if _CHINESE_CHAPTER_RE.match(text):

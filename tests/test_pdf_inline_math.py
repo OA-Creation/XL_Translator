@@ -90,14 +90,6 @@ def test_formulas_keep_their_glyphs_in_the_output(tmp_path):
         assert "thermal con" not in text
 
 
-def test_switch_off_writes_as_before(tmp_path, monkeypatch):
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INLINE_MATH", "0")
-    from core.pdf_vector import extract
-
-    rows = extract.native_rows(fitz.open(PAPER)[0], 72)
-    assert not any(r.get("math_atoms") for r in rows)
-
-
 def test_a_rule_carried_with_its_formula_is_not_misplaced():
     # 「∆T」上的横线跟着公式块贴到了新位置：原处没了不算「横线和字错开了」；原处的线上面挨着的是上一行的字
     from core.pdf_babeldoc_geometry import _carried

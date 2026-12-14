@@ -1,4 +1,4 @@
-"""Word 里图表和 SmartArt 的文字（在内部开关 ``office_charts`` 后面，第 2 批测后默认开）。
+"""Word 里图表和 SmartArt 的文字。
 
 取字和写回是 PPT 那一份（``core/office_graphics.py`` 说怎么找）。Word 的图表和 PPT 一样，数据在
 图表自带的内嵌工作簿里：缓存和内嵌工作簿一起改，用户在 Word 里「编辑数据」不会变回原文。
@@ -17,7 +17,6 @@ from pathlib import Path
 
 from loguru import logger
 
-from core.internal_switches import OFFICE_CHARTS, is_enabled
 from core.office_graphics import (
     KIND_CHART,
     GraphicScan,
@@ -56,10 +55,6 @@ class ChartWriteStats:
     new_charts: int = 0
     failed: list[str] = field(default_factory=list)
     review: list[str] = field(default_factory=list)
-
-
-def enabled() -> bool:
-    return is_enabled(OFFICE_CHARTS)
 
 
 def _scan(parts: OpcParts, *, coverage: tuple[str, str] | None) -> GraphicScan:
@@ -148,9 +143,7 @@ def write_charts_after_save(
     untranslated_only: bool = False,
     log_callback: Callable[[str], None] | None = None,
 ) -> None:
-    """``write_bilingual_docx`` / 补译写完 ``doc.save`` 之后调：开关关着什么都不做。出错只告警，不连累正文。"""
-    if not enabled():
-        return
+    """``write_bilingual_docx`` / 补译写完 ``doc.save`` 之后调：出错只告警，不连累正文。"""
     from core.translation_coverage import resolve_coverage_source_lang
 
     coverage = (resolve_coverage_source_lang(source_lang), target_lang) if untranslated_only else None
@@ -184,6 +177,5 @@ __all__ = [
     "ChartWriteStats",
     "apply_chart_translations",
     "collect_chart_segments",
-    "enabled",
     "write_charts_after_save",
 ]

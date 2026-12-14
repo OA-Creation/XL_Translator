@@ -41,16 +41,19 @@ def _run(tmp_path, name):
 
 @pytest.mark.skipif(not find_cjk_font(), reason="no CJK font on this machine: in place cannot write Chinese")
 def test_chinese_on_an_underlined_line_sits_above_the_line(tmp_path, monkeypatch):
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_UNDERLINE_CLEAR", "0")
-    off_date, off_other = _run(tmp_path, "off")
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_UNDERLINE_CLEAR", "1")
+    from core.pdf_vector import underline
+
+    # 对照：不挪（lift 原样返回），就是没有这一步时的位置
+    with monkeypatch.context() as m:
+        m.setattr(underline, "lift", lambda _row, lines, *_args: lines)
+        off_date, off_other = _run(tmp_path, "off")
     on_date, on_other = _run(tmp_path, "on")
     assert off_date and on_date
     base_off, size = off_date[0]
     base_on, _size = on_date[0]
-    # 关着：中文方块字的下边（基线下约 0.12 个字号）压到线上
+    # 不挪：中文方块字的下边（基线下约 0.12 个字号）压到线上
     assert base_off + 0.12 * size > UNDERLINE_Y - 0.3
-    # 开着：往上挪，字底离线顶留出空
+    # 挪：往上挪，字底离线顶留出空
     assert base_on < base_off
     assert base_on + 0.12 * size <= UNDERLINE_Y - 0.3 + 0.05, (base_on, size)
     # 没有下划线的行不动

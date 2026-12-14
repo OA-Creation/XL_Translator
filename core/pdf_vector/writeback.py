@@ -1110,8 +1110,8 @@ def _band_below(box, union, rot, off, thick_scale=1.0):
 def _column_end_along(geo, rot, lines, all_rows, row) -> float | None:
     """How far a paragraph's lines may run (px): to half a line height short of the next column on the right, when
     at least two of its lines end at the same place (a filled column) and the source page has another column
-    to its right; None otherwise (ragged lines, or a
-    single-column page whose margin ``content_box`` already bounds).  Horizontal text only."""
+    to its right, or else to the paragraph's own right edge on a single-column page; None for ragged lines.
+    Horizontal text only."""
     ends = [s + ln for s, ln, _c, _t in geo]
     end = max(ends)
     thick = statistics.median(t for _s, _l, _c, t in geo)
@@ -1126,11 +1126,9 @@ def _column_end_along(geo, rot, lines, all_rows, row) -> float | None:
     # up to half a line height short of the next column (a table's ruled cells stop the growth sooner anyway)
     if columns:
         return max(end, min(columns) - 0.5 * thick)
-    from core.internal_switches import PDF_INPLACE_COLUMN_EDGE, is_enabled
-
     # 单栏页也停在这一栏的右边：幻灯片上一段排满的字，右边空白一直到右上角的日期，整页墨迹框管不住，
     # 译文一行写到页边（rtcm-bee 第 2 页，12-07）；多出来的字往下换行
-    return end if is_enabled(PDF_INPLACE_COLUMN_EDGE) else None
+    return end
 
 
 def layout_row(
@@ -1472,21 +1470,19 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
     order = after_heads(sorted(ok, key=lambda r: -max(slot_geometry(b, int(r.get("display_rotation", 0)))[3]
                                                       for b in (r.get("line_boxes") or [r["display_box"]]))))
     caps: dict[str, float] = {}
-    uniform_columns: list[dict] | None = None
+    uniform_columns: list[dict] = []
     from . import column_uniform
 
-    if column_uniform.enabled():
-        uniform_columns = []
-        if column_uniform.groups(ok):
-            # 同一列统一字号：先照常排一遍（不写），同一列的行统一用列里最小的比例再排
-            caps, uniform_columns = column_uniform.caps(
-                ok, _dry_plans(order, new_layout(), page, dpi, cand, fit, overflow_policy, rows))
+    if column_uniform.groups(ok):
+        # 同一列统一字号：先照常排一遍（不写），同一列的行统一用列里最小的比例再排
+        caps, uniform_columns = column_uniform.caps(
+            ok, _dry_plans(order, new_layout(), page, dpi, cand, fit, overflow_policy, rows))
     formulas = _inline_formulas(src_doc, ok)
     from . import underline
     from .extract import rules as _extract_rules
 
-    # 原文带下划线的行，译文挪到线上方（开关关着时不量线，和以前一样）
-    underline_rules = _extract_rules(src_page, dpi)[1] if underline.enabled() else []
+    # 原文带下划线的行，译文挪到线上方
+    underline_rules = _extract_rules(src_page, dpi)[1]
     inserted: set[str] = set()
     placed, failed = [], []
     for r in order:
@@ -1577,11 +1573,10 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
         "replayed_paths": replayed,
         "paint_raster": bool(paint_raster),
     }
-    if uniform_columns is not None:
-        # 统一了几列、各缩到多少（scale 和 written[].scale 同一种比例）
-        rep["metrics"]["column_uniform"] = {"columns": len(uniform_columns),
-                                            "rows_lowered": sum(c["lowered"] for c in uniform_columns),
-                                            "scales": [c["scale"] for c in uniform_columns]}
+    # 统一了几列、各缩到多少（scale 和 written[].scale 同一种比例）
+    rep["metrics"]["column_uniform"] = {"columns": len(uniform_columns),
+                                        "rows_lowered": sum(c["lowered"] for c in uniform_columns),
+                                        "scales": [c["scale"] for c in uniform_columns]}
     write_json(report, rep)
     return rep
 
@@ -1610,10 +1605,10 @@ def _dry_plans(order, layout, page, dpi, cand, fit, overflow_policy, rows) -> di
 
 def _inline_slots(source, rows) -> None:
     """句中公式（core.pdf_vector.inline_math）：找出每行译文里照抄的公式块，记在行上（_slotted、_slots）。
-    开关关着、页面转过的都不做。"""
-    from .inline_math import enabled, with_slots
+    页面转过的不做。"""
+    from .inline_math import with_slots
 
-    if not enabled() or not any(r.get("math_atoms") for r in rows):
+    if not any(r.get("math_atoms") for r in rows):
         return
     with fitz.open(source) as doc:
         if doc[0].rotation:

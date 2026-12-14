@@ -19,7 +19,6 @@ import pytest
 from core import babeldoc_component as component
 from core import tm_manager
 from core.babeldoc_component import batch_items, single_item
-from core.internal_switches import PDF_LAYOUT_INPLACE_FIRST, PDF_REFLOW_CORE, env_name
 from core.pdf_reflow_core import AnswerLookup, ParagraphCollector, babeldoc_answer, paragraph_unit, translate_paragraphs
 from core.text_translation_service import TextTranslationService
 from core.user_rules.model import KIND_KEEP, KIND_PROTECT, MODE_CONTAINS, MODE_EQUALS, Match, Pack, Rule
@@ -248,12 +247,16 @@ class _CoreRuns:
         return component.BabelDocResult(True, output_pdf=str(output), version="0.7.1")
 
 
-def test_switched_on_the_task_collects_translates_then_typesets(tm, tmp_path, monkeypatch):
+def _layout_pages_follow_the_old_route(monkeypatch) -> None:
+    """这里量段落重排本身：合成的单行页算版式页，不让它们先走原位替换。"""
+    monkeypatch.setattr("core.pdf_routes.layout_inplace_first", lambda _settings: False)
+
+
+def test_the_task_collects_translates_then_typesets(tm, tmp_path, monkeypatch):
     from core.pdf_vector import InplaceHooks
     from tests.test_babeldoc_component import _run_task, _sorted_pages
 
-    monkeypatch.setenv(env_name(PDF_REFLOW_CORE), "1")
-    monkeypatch.setenv(env_name(PDF_LAYOUT_INPLACE_FIRST), "0")  # 这里量段落重排本身，不让版式页先走原位替换
+    _layout_pages_follow_the_old_route(monkeypatch)
     engine = Engine()
     service = _service(engine)
     fake = _CoreRuns(good_pages={1})
@@ -285,8 +288,7 @@ def test_without_a_model_answer_in_the_layout_pass_failing_pages_are_not_laid_ou
                 kwargs["translate"] = lambda kind, text: original(kind, text) if text in _PARAGRAPHS else "x"
             return super().__call__(source, work_dir, **kwargs)
 
-    monkeypatch.setenv(env_name(PDF_REFLOW_CORE), "1")
-    monkeypatch.setenv(env_name(PDF_LAYOUT_INPLACE_FIRST), "0")  # 这里量段落重排本身，不让版式页先走原位替换
+    _layout_pages_follow_the_old_route(monkeypatch)
     fake = _AllKnown(good_pages={1})
     with patch("core.pdf_vector.InplaceHooks", functools.partial(InplaceHooks, text_service=_service(Engine()))):
         _runner, _record, _client, _logs, chats, word = _run_task(tmp_path, fake_babeldoc=fake)
@@ -297,8 +299,7 @@ def test_an_error_in_the_core_sends_the_pages_to_word_not_the_task_down(tm, tmp_
     from core.pdf_vector import InplaceHooks
     from tests.test_babeldoc_component import _run_task, _sorted_pages
 
-    monkeypatch.setenv(env_name(PDF_REFLOW_CORE), "1")
-    monkeypatch.setenv(env_name(PDF_LAYOUT_INPLACE_FIRST), "0")  # 这里量段落重排本身，不让版式页先走原位替换
+    _layout_pages_follow_the_old_route(monkeypatch)
     service = _service(Engine())
     fake = _CoreRuns(good_pages={1, 2})
     with patch("core.pdf_vector.InplaceHooks", functools.partial(InplaceHooks, text_service=service)), \
@@ -309,15 +310,13 @@ def test_an_error_in_the_core_sends_the_pages_to_word_not_the_task_down(tm, tmp_
     assert any("段落重排出错" in text for level, text in logs if level == "WARN")
 
 
-def test_switched_off_babeldoc_gets_the_same_arguments_as_before(tmp_path, monkeypatch):
-    from core.pdf_vector import InplaceHooks
+def test_without_a_text_service_babeldoc_asks_the_model_itself(tmp_path, monkeypatch):
+    # 原位替换的回调里没有文本翻译服务（text_service）时不接核心：BabelDOC 收到的参数和接核心以前一样
     from tests.test_babeldoc_component import _Runs, _run_task
 
-    monkeypatch.setenv(env_name(PDF_REFLOW_CORE), "0")
-    monkeypatch.setenv(env_name(PDF_LAYOUT_INPLACE_FIRST), "0")  # 这里量段落重排本身，不让版式页先走原位替换
+    _layout_pages_follow_the_old_route(monkeypatch)
     fake = _Runs(good_pages={1, 2})
-    with patch("core.pdf_vector.InplaceHooks", functools.partial(InplaceHooks, text_service=object())):
-        _run_task(tmp_path, fake_babeldoc=fake)   # _Runs 不收 plain_only：收到就会报错
+    _run_task(tmp_path, fake_babeldoc=fake)   # _Runs 不收 plain_only：收到就会报错
     assert len(fake.calls) == 1 and fake.calls[0]["reply"] == "你好"
 
 

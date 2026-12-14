@@ -7,7 +7,6 @@
 
 这里只在原文那一行下面贴着一条下划线（长短和这行字差不多、在字框下半截或刚出框）时，把这一行译文往上挪到
 墨迹底离线有一点空，最多挪这一行字高的三分之一（再多会碰上一行）。只改摆放，不改译文、不改字号。
-内部开关 ``pdf_inplace_underline_clear``，关着时输出和以前逐字节相同。
 """
 from __future__ import annotations
 
@@ -21,12 +20,6 @@ HALF_RULE_PT = 0.3
 MAX_LIFT = 1 / 3
 #: 墨迹底在行中线下方多少个字号：中文方块字到框底，西文到基线（下伸的 g、p 压线是排版的常态）
 _INK_BELOW = {True: 0.5, False: 0.33}
-
-
-def enabled() -> bool:
-    from core.internal_switches import PDF_INPLACE_UNDERLINE_CLEAR, is_enabled
-
-    return is_enabled(PDF_INPLACE_UNDERLINE_CLEAR)
 
 
 def underline_below(box, horizontals) -> float | None:

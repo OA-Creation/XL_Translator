@@ -1,14 +1,11 @@
 
 
-def test_untranslated_source_words_fail_only_when_switched_on(monkeypatch):
+def test_untranslated_source_words_fail():
     # 报价单（12-07）：「菲斯，06 décembre 2026」「共计 Deux cent quatre mille dirham」以前都过了检查
     from core.translation_filter import validate_translation
 
     source = "Arrête le présent devis à la somme de : Deux cent quatre mille dirham toutes taxes comprises."
     bad = "本报价总金额为：含所有税费共计 Deux cent quatre mille dirham。"
-    monkeypatch.setenv("TRANSLATOR_SWITCH_UNTRANSLATED_SOURCE_WORDS", "0")
-    assert validate_translation(source, bad, target_lang="zh", source_lang="fr").is_pass
-    monkeypatch.setenv("TRANSLATOR_SWITCH_UNTRANSLATED_SOURCE_WORDS", "1")
     result = validate_translation(source, bad, target_lang="zh", source_lang="fr")
     assert result.is_fail and result.review_fragments == ("cent", "quatre", "mille", "dirham")
     assert validate_translation("Fès le, 06 décembre 2026", "菲斯，06 décembre 2026", target_lang="zh",

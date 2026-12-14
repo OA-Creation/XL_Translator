@@ -23,7 +23,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from core.internal_switches import CAD_CYRILLIC_FONT, is_enabled
 from core.zh_hant import is_traditional_chinese
 
 logger = logging.getLogger(__name__)
@@ -47,7 +46,7 @@ _CJK_FONT = ("gbenor.shx", "gbcbig.shx")
 _CJK_TRADITIONAL_FONT = ("gbenor.shx", "chineset.shx")
 # 西里尔、希腊字母：AutoCAD 自带的西文 SHX 字体画不出，中文图纸原样式里的中文大字体（gbcbig、hztxt 这类
 # 按 GB 2312 收字）倒是有，但按全角汉字的宽度画，字距大得像空了一格（反馈 #42，中→俄）。改用 Windows、
-# macOS 都自带的 Arial（TrueType，收了西里尔和希腊字母）。开关 cad_cyrillic_font。
+# macOS 都自带的 Arial（TrueType，收了西里尔和希腊字母）。
 TTF_FONT_FAMILY = "Arial"
 _TTF_FONT = ("arial.ttf", "")
 _TTF_LANGS = frozenset({"ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "mn", "tg", "el"})
@@ -75,7 +74,7 @@ def _base_lang(target_lang: str) -> str:
 
 def needs_own_font(target_lang: str) -> bool:
     """原样式画不好这种文字（西里尔、希腊字母），「原字体」也要换成译文专用样式。"""
-    return _base_lang(target_lang) in _TTF_LANGS and is_enabled(CAD_CYRILLIC_FONT)
+    return _base_lang(target_lang) in _TTF_LANGS
 
 
 def inline_font(target_lang: str) -> str | None:

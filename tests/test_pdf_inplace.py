@@ -42,8 +42,9 @@ LABELS = {
 
 @pytest.fixture(autouse=True)
 def _layout_pages_follow_the_old_route(monkeypatch):
-    """这些测试量的是文字页的段落重排 / Word 路线本身；版式页先原位替换（pdf_layout_inplace_first）另有测试。"""
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_LAYOUT_INPLACE_FIRST", "0")
+    """这些测试量的是文字页的段落重排 / Word 路线本身；版式页先原位替换另有测试（tests/test_pdf_layout_first.py）。
+    合成的单行页正文占比不到 12%，算版式页，这里让它们照旧先走段落重排。"""
+    monkeypatch.setattr("core.pdf_routes.layout_inplace_first", lambda _settings: False)
 
 
 def _write_pdf(path: Path, sizes, *, with_text: list[bool], blank=(), scan=()) -> None:

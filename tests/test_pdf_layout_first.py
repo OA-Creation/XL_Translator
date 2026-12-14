@@ -1,4 +1,4 @@
-"""版式页先原位替换（开关 pdf_layout_inplace_first）和段落重排照原文选字体（maple 2026-12-07）。"""
+"""版式页先原位替换和段落重排照原文选字体（maple 2026-12-07）。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from unittest.mock import patch
 
 import pytest
 
-from core.internal_switches import PDF_LAYOUT_INPLACE_FIRST, env_name, is_enabled
 from core.pdf_babeldoc_check import (
     REASON_NUMBERS,
     REASON_TINY,
@@ -28,9 +27,6 @@ from core.pdf_routes import KIND_TEXT, ROUTE_BABELDOC, classify_page, page_route
 from core.pdf_routes import ROUTE_INPLACE as PAGE_INPLACE
 
 fitz = pytest.importorskip("fitz")
-
-ON = {env_name(PDF_LAYOUT_INPLACE_FIRST): "1"}
-
 
 def _auto(target: str = "zh") -> SimpleNamespace:
     return SimpleNamespace(translation_route="auto", target_lang=target)
@@ -92,26 +88,16 @@ def test_reflow_job_carries_the_font_family(tmp_path):
 # ── 版式页 ───────────────────────────────────────────────────────────
 
 
-def test_switch_is_on_by_default():
-    assert is_enabled(PDF_LAYOUT_INPLACE_FIRST)
-
-
-def test_layout_pages_go_in_place_only_into_cjk_with_the_switch(monkeypatch):
+def test_layout_pages_go_in_place_only_into_cjk():
     def route(target: str, layout: bool = True) -> str:
         return page_route(_auto(target), oversized_a3=False, oversized=False, page_kind=KIND_TEXT, layout=layout)
 
-    monkeypatch.setenv(env_name(PDF_LAYOUT_INPLACE_FIRST), "0")
-    assert route("zh") == ROUTE_BABELDOC                   # 开关关着：照旧
-    for name, value in ON.items():
-        monkeypatch.setenv(name, value)
     assert route("zh") == PAGE_INPLACE and route("ja") == PAGE_INPLACE
     assert route("en") == ROUTE_BABELDOC                   # 译成拉丁文字：原位替换只能把字缩一半
     assert route("zh", layout=False) == ROUTE_BABELDOC     # 成段正文的页
 
 
-def test_slide_is_layout_and_prose_page_is_not(tmp_path, monkeypatch):
-    for name, value in ON.items():
-        monkeypatch.setenv(name, value)
+def test_slide_is_layout_and_prose_page_is_not(tmp_path):
     doc = fitz.open()
     slide = doc.new_page()
     slide.insert_text((72, 80), "Contexte globale de l'EE", fontsize=18)
@@ -125,8 +111,6 @@ def test_slide_is_layout_and_prose_page_is_not(tmp_path, monkeypatch):
     assert classify_page(slide, 1, oversized=False).layout
     kind = classify_page(prose, 2, oversized=False)
     assert kind.kind == KIND_TEXT and not kind.layout and kind.prose_share >= 0.12
-    monkeypatch.setenv(next(iter(ON)), "0")
-    assert not classify_page(slide, 1, oversized=False).layout
 
 
 def test_ties_prefer_in_place_on_layout_pages():
@@ -182,21 +166,14 @@ def _setup(tmp_path: Path, inplace_reasons: list[str], reflow: dict | None):
     return runner, prepared, page, check
 
 
-def _env(monkeypatch):
-    for name, value in ON.items():
-        monkeypatch.setenv(name, value)
-
-
-def test_passing_in_place_page_is_kept(tmp_path, monkeypatch):
-    _env(monkeypatch)
+def test_passing_in_place_page_is_kept(tmp_path):
     runner, prepared, page, check = _setup(tmp_path, [], reflow=None)
     with patch("core.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])
     assert runner.reflow_runs == [] and page.inplace_requested and not page.route_note and not page.route_review
 
 
-def test_failing_in_place_page_uses_passing_reflow(tmp_path, monkeypatch):
-    _env(monkeypatch)
+def test_failing_in_place_page_uses_passing_reflow(tmp_path):
     reflow = {"status": "done", "message": "", "pdf_path": _file(tmp_path / "reflow.pdf")}
     runner, prepared, page, check = _setup(tmp_path, [REASON_NUMBERS], reflow=reflow)
     with patch("core.pdf_babeldoc_check.check_pages", check):
@@ -208,8 +185,7 @@ def test_failing_in_place_page_uses_passing_reflow(tmp_path, monkeypatch):
     assert runner.__dict__["_reflow_retry"] is None
 
 
-def test_both_failing_with_equal_cost_keep_in_place(tmp_path, monkeypatch):
-    _env(monkeypatch)
+def test_both_failing_with_equal_cost_keep_in_place(tmp_path):
     candidate = {"pdf_path": _file(tmp_path / "reflow.pdf"), "reasons": [REASON_TINY], "joined_list": False}
     runner, prepared, page, check = _setup(tmp_path, [REASON_TINY],
                                            reflow={"status": "failed", "message": "x", "candidate": candidate})
@@ -219,8 +195,7 @@ def test_both_failing_with_equal_cost_keep_in_place(tmp_path, monkeypatch):
     assert page.route_note.endswith("用了问题最少的原位替换")
 
 
-def test_both_failing_reflow_wins_when_lighter(tmp_path, monkeypatch):
-    _env(monkeypatch)
+def test_both_failing_reflow_wins_when_lighter(tmp_path):
     candidate = {"pdf_path": _file(tmp_path / "reflow.pdf"), "reasons": [REASON_TINY], "joined_list": False}
     runner, prepared, page, check = _setup(tmp_path, [REASON_UNTRANSLATED],
                                            reflow={"status": "failed", "message": "x", "candidate": candidate})
@@ -230,8 +205,7 @@ def test_both_failing_reflow_wins_when_lighter(tmp_path, monkeypatch):
     assert page.route_note.endswith("用了问题最少的段落重排结果")
 
 
-def test_without_reflow_component_in_place_stays_for_review(tmp_path, monkeypatch):
-    _env(monkeypatch)
+def test_without_reflow_component_in_place_stays_for_review(tmp_path):
     runner, prepared, page, check = _setup(tmp_path, [REASON_NUMBERS], reflow=None)
     with patch("core.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])
@@ -239,9 +213,10 @@ def test_without_reflow_component_in_place_stays_for_review(tmp_path, monkeypatc
     assert page.route_note == "原位替换没通过检查（数字和原文对不上）"
 
 
-def test_nothing_happens_with_the_switch_off(tmp_path, monkeypatch):
-    monkeypatch.setenv(env_name(PDF_LAYOUT_INPLACE_FIRST), "0")
+def test_nothing_happens_when_translating_into_a_latin_language(tmp_path):
+    # 译成拉丁文字时版式页不先走原位替换（layout_inplace_first 为假），这一步不做
     runner, prepared, page, check = _setup(tmp_path, [REASON_NUMBERS], reflow=None)
+    runner._settings = SimpleNamespace(pdf=_auto("en"))
     with patch("core.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])
     assert runner.reflow_runs == [] and not page.route_note

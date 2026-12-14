@@ -126,7 +126,7 @@ def test_unlinked_series_name_uses_the_table(tmp_path: Path) -> None:
     assert _values(chart_part(path, CHART))[0] == "销售额\nSales"
 
 
-def test_switch_off_leaves_the_chart_byte_identical(tmp_path: Path) -> None:
+def test_charts_false_leaves_the_chart_byte_identical(tmp_path: Path) -> None:
     path = excel_with_chart(tmp_path / "a.xlsx")
     before = chart_part(path, CHART)
     _write(path, translation_only=False, charts=False)
@@ -188,10 +188,9 @@ def test_untranslated_chart_text_is_listed_for_review(tmp_path: Path) -> None:
     }
 
 
-def test_sheet_rename_with_new_charts(tmp_path: Path, monkeypatch) -> None:
-    """真 Excel 的瀑布图引用走定义名，改表名照常；直接写在 cx:f 里的引用开关开着才跟着改，关着整本不改表名。"""
+def test_sheet_rename_with_new_charts(tmp_path: Path) -> None:
+    """真 Excel 的瀑布图引用走定义名，改表名照常；直接写在 cx:f 里的引用也跟着改。"""
     from core.excel_sheet_naming import rename_worksheets
-    from core.internal_switches import OFFICE_CHARTS, env_name
 
     path = real_waterfall(tmp_path / "w.xlsx")
     assert rename_worksheets(path, tmp_path / "named.xlsx", {"销售": "Sales"}).status == "renamed"
@@ -204,9 +203,6 @@ def test_sheet_rename_with_new_charts(tmp_path: Path, monkeypatch) -> None:
             if info.filename == "xl/charts/chartEx1.xml":
                 data = data.replace(b"_xlchart.v1.0", "'销售'!$A$2:$A$8".encode())
             target.writestr(info, data)
-    monkeypatch.setenv(env_name(OFFICE_CHARTS), "0")
-    assert rename_worksheets(direct, tmp_path / "off.xlsx", {"销售": "Sales"}).status == "preserved"
-    monkeypatch.setenv(env_name(OFFICE_CHARTS), "1")
     assert rename_worksheets(direct, tmp_path / "on.xlsx", {"销售": "Sales"}).status == "renamed"
     assert "<cx:f>'Sales'!$A$2:$A$8</cx:f>" in chart_part(tmp_path / "on.xlsx", "xl/charts/chartEx1.xml").decode()
 

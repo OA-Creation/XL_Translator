@@ -9,7 +9,7 @@ LaTeX 论文的句子里夹着小公式：「设毕渥数 Bi = h_eq H/k，特征
 字号）贴过来，跟着译文的字号缩放。送去翻译的文字不变，所以译文不变；译文里找不到（模型改写了）的公式块
 照旧用译文字体写。
 
-只管横排、页面没有旋转的行。开关 ``pdf_inline_math``（core.internal_switches）。
+只管横排、页面没有旋转的行。
 """
 from __future__ import annotations
 
@@ -29,12 +29,6 @@ SLOT_TOKEN_RE = re.compile(rf"[{_CJK}\ue000-\ue0ff]|[^\s{_CJK}\ue000-\ue0ff]+|\s
 _TEX_ROMAN = re.compile(r"(?:CMR|CMBX|CMTI|LMRoman)\d*(?:-\w+)?")
 _SUBSET = re.compile(r"^[A-Z]{6}\+")
 _WORDLIKE = re.compile(r"[^\W_]")
-
-
-def enabled() -> bool:
-    from core.internal_switches import PDF_INLINE_MATH, is_enabled
-
-    return is_enabled(PDF_INLINE_MATH)
 
 
 def _family(font: str) -> str:
