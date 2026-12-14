@@ -1,13 +1,16 @@
 """CAD 排版体检脚本（agent/testing/cad_layout_bench.py）自己的测试：指标算得对，样图能跑通。"""
 from __future__ import annotations
 
+import importlib.util
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "agent" / "testing"))
-
-import cad_layout_bench as bench
+_SPEC = importlib.util.spec_from_file_location("cad_layout_bench", ROOT / "agent" / "testing" / "cad_layout_bench.py")
+assert _SPEC is not None and _SPEC.loader is not None
+bench = importlib.util.module_from_spec(_SPEC)
+sys.modules["cad_layout_bench"] = bench
+_SPEC.loader.exec_module(bench)
 
 
 def _item(handle: str, text: str, left: float, bottom: float, width: float, height: float = 1.0,
