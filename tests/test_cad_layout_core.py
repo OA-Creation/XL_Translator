@@ -1,0 +1,236 @@
+"""CAD 排版第 3 步（开关 cad_layout_core）：新排版核心排标签、表格格、引线标注。
+
+- 译文默认在原文下方（「译文在上」时上方），字高 0.8 倍，太宽按词换行；
+- 只硬性不压字、不出格；放不下按固定顺序换位置、缩字，最后缩到最小字号列复核，不推远；
+- 一格一段的原文和译文格内上下排，两边一起缩；
+- 引线标注的译文贴着肩线下面。
+"""
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+import core.cad_translation as ct
+
+from core.cad_bilingual_v3 import ClosedCellBounds, OrientedBox, estimate_clean_text_width
+from core.cad_layout_core import (
+    REVIEW_CROWDED,
+    LayoutCore,
+    LayoutItem,
+    LayoutParams,
+    find_shoulder,
+    wrap_lines,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+_SPEC = importlib.util.spec_from_file_location("cad_layout_bench_core", ROOT / "agent" / "testing" / "cad_layout_bench.py")
+assert _SPEC is not None and _SPEC.loader is not None
+bench = importlib.util.module_from_spec(_SPEC)
+sys.modules["cad_layout_bench_core"] = bench
+_SPEC.loader.exec_module(bench)
+
+
+def _box(left: float, bottom: float, right: float, top: float) -> OrientedBox:
+    return OrientedBox((left + right) / 2, (bottom + top) / 2, right - left, top - bottom, 0.0)
+
+
+def _item(key: str, text: str, box: OrientedBox, h: float = 10.0, **kwargs) -> LayoutItem:
+    return LayoutItem(key=key, translation=text, source=box, char_height=h, width_factor=0.9,
+                      font_class="hershey", source_width=box.width, **kwargs)
+
+
+def _bounds(placement):
+    return placement.box.local_bounds()
+
+
+# ── 换行 ─────────────────────────────────────────────────────────────────────
+
+
+def test_wrap_lines_keeps_words_whole_and_fits_width():
+    text = "Robinet d'incendie armé avec enrouleur et tuyau semi-rigide"
+    width = estimate_clean_text_width("Robinet d'incendie armé", 8.0, 0.9, "hershey")
+    lines, widest = wrap_lines(text, width, 8.0, 0.9, "hershey")
+    assert len(lines) >= 3
+    assert " ".join(lines) == text
+    assert widest <= width + 1e-6
+
+
+def test_wrap_lines_keeps_given_line_breaks_and_breaks_cjk_by_character():
+    lines, _ = wrap_lines("第一行\n第二行很长很长很长", 30.0, 10.0, 1.0, "shx")
+    assert lines[0] == "第一行"
+    assert "".join(lines[1:]) == "第二行很长很长很长"
+    assert len(lines) > 2
+
+
+# ── 标签 ─────────────────────────────────────────────────────────────────────
+
+
+def test_label_goes_below_by_default_and_above_when_translation_first():
+    source = _box(0, 0, 60, 10)
+    below = LayoutCore(0.0, [source], []).place([_item("a", "Salle", source)])[0]
+    left, right, bottom, top = _bounds(below)
+    assert below.slot == "below" and top == pytest.approx(-7.0)  # 0.7 个字高的空
+    assert below.height == pytest.approx(8.0)  # 0.8 倍字高
+    assert left == pytest.approx(0.0) and below.attachment == 1
+
+    above = LayoutCore(0.0, [source], [], LayoutParams(side="above")).place([_item("a", "Salle", source)])[0]
+    assert above.slot == "above" and _bounds(above)[2] == pytest.approx(13.5)  # 0.35 个字高的空
+    assert above.attachment == 7
+
+
+def test_label_takes_other_side_when_below_is_taken_and_never_overlaps():
+    source = _box(0, 0, 60, 10)
+    blocker = _box(-20, -30, 80, -2)
+    placed = LayoutCore(0.0, [source, blocker], []).place([_item("a", "Salle de bain", source)])[0]
+    assert placed.slot == "above" and not placed.review
+    assert not placed.box.intersects(blocker) and not placed.box.intersects(source)
+
+
+def test_labels_in_one_row_take_the_same_side():
+    sources = [_box(x, 0, x + 40, 10) for x in (0, 100, 200)]
+    blocker = _box(195, -30, 260, -2)  # 只有第三条下面有字
+    items = [_item(str(n), "Salle", box) for n, box in enumerate(sources)]
+    placed = LayoutCore(0.0, [*sources, blocker], []).place(items)
+    assert {p.slot for p in placed} == {"above"}
+    assert len({round(_bounds(p)[2], 6) for p in placed}) == 1  # 译文排成一排
+
+
+def test_row_falls_back_to_each_on_its_own_when_no_common_side():
+    sources = [_box(x, 0, x + 40, 10) for x in (0, 100)]
+    walls = [_box(-5, -30, 50, -2), _box(95, 12, 150, 40)]  # 第一条下面堵、第二条上面堵
+    placed = {p.key: p for p in LayoutCore(0.0, [*sources, *walls], []).place(
+        [_item(str(n), "Salle", box) for n, box in enumerate(sources)])}
+    assert placed["0"].slot == "above" and placed["1"].slot == "below"
+
+
+def test_label_wraps_long_translation_to_twice_the_source_width():
+    source = _box(0, 0, 40, 10)
+    placed = LayoutCore(0.0, [source], []).place(
+        [_item("a", "Local technique de ventilation et de désenfumage", source)])[0]
+    left, right, _bottom, _top = _bounds(placed)
+    assert len(placed.lines) >= 2
+    assert right - left <= 80.0 + 1e-6
+
+
+def test_label_centred_source_keeps_translation_centred():
+    source = _box(0, 0, 60, 10)
+    placed = LayoutCore(0.0, [source], []).place([_item("a", "Salle", source, halign=1)])[0]
+    left, right, _bottom, _top = _bounds(placed)
+    assert (left + right) / 2 == pytest.approx(30.0)
+    assert placed.attachment == 2
+
+
+def test_crowded_label_falls_back_to_min_size_and_review_without_overlap_when_possible():
+    source = _box(0, 0, 60, 10)
+    # 上下左右都堵满，只留远处：不推远，缩到最小字号列复核。
+    walls = [_box(-200, -60, 260, -1), _box(-200, 11, 260, 80), _box(-200, -1, -1, 11), _box(61, -1, 260, 11)]
+    placed = LayoutCore(0.0, [source, *walls], []).place([_item("a", "Salle", source)])[0]
+    assert placed.review == REVIEW_CROWDED
+    assert placed.height == pytest.approx(5.0)
+    _left, _right, _bottom, top = _bounds(placed)
+    assert top > -10.0  # 就在原文旁边，没推远
+
+
+def test_label_stays_inside_its_room():
+    room = ClosedCellBounds(-10, 70, -20, 40)
+    source = _box(0, 0, 60, 10)
+    placed = LayoutCore(0.0, [source], []).place(
+        [_item("a", "Salle polyvalente", source, cell=room)])[0]
+    left, right, bottom, top = _bounds(placed)
+    assert room.x_min <= left and right <= room.x_max and room.y_min <= bottom and top <= room.y_max
+
+
+# ── 格内上下排 ───────────────────────────────────────────────────────────────
+
+
+def test_single_text_in_cell_is_stacked_inside_with_source_moved():
+    cell = ClosedCellBounds(0, 100, 0, 40)
+    source = _box(30, 15, 70, 25)
+    item = _item("a", "Section", source, cell=cell, sole=True, movable=True)
+    placed = LayoutCore(0.0, [source], []).place([item])[0]
+    assert placed.kind == "cell" and placed.source_move is not None
+    left, right, bottom, top = _bounds(placed)
+    assert 0 <= left and right <= 100 and 0 <= bottom and top <= 40
+    move = placed.source_move
+    assert move.y - move.height / 2 > top  # 原文在上，译文在下
+    assert move.halign == 1 and move.x == pytest.approx(50.0)
+
+
+def test_cell_too_small_shrinks_both_then_gives_up():
+    cell = ClosedCellBounds(0, 100, 0, 18)
+    source = _box(30, 4, 70, 14)
+    item = _item("a", "Section", source, cell=cell, sole=True, movable=True)
+    placed = LayoutCore(0.0, [source], []).place([item])[0]
+    assert placed.kind == "cell"
+    assert placed.source_move.height < 10.0 and placed.source_move.height >= 7.0 - 1e-9
+    tiny = ClosedCellBounds(0, 20, 0, 11)
+    gone = LayoutCore(0.0, [source], []).place([_item("b", "Section transversale", _box(2, 0.5, 18, 10.5),
+                                                       cell=tiny, sole=True, movable=True)])[0]
+    assert gone.kind == "label"
+
+
+# ── 引线标注 ─────────────────────────────────────────────────────────────────
+
+
+def test_find_shoulder_under_source():
+    assert find_shoulder(0, 60, 0, 10, [(-5, -2, 70, -2), (0, 30, 60, 30)]) == (-5, 70, -2)
+    assert find_shoulder(0, 60, 0, 10, [(0, -20, 60, -20)]) is None
+    assert find_shoulder(0, 60, 0, 10, [(50, -2, 55, -2)]) is None
+
+
+def test_leader_translation_sits_under_shoulder_wrapped_to_its_length():
+    source = _box(0, 0, 60, 10)
+    item = _item("a", "Armature de répartition HA10 tous les vingt centimètres", source, shoulder=(-2, 70, -2))
+    placed = LayoutCore(0.0, [source], []).place([item])[0]
+    left, right, _bottom, top = _bounds(placed)
+    assert placed.kind == "leader"
+    assert top == pytest.approx(-4.0)  # 肩线下 0.2 个字高
+    assert left == pytest.approx(-2.0) and right <= 72.0 + 1e-6
+    assert len(placed.lines) >= 2
+
+
+# ── 整条流程 ─────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def layout_on(monkeypatch):
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", "1")
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", "1")
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", "1")
+
+
+SAMPLES = (
+    ("tests/fixtures/cad/layout_bench/dense_rooms.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/legend_table.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/leader_callouts.dxf", "zh", "fr"),
+    ("tests/quality_bench/readme_samples/floor_plan.dxf", "zh", "fr"),
+)
+
+
+@pytest.mark.parametrize("mode", ["source_first", "translation_first"])
+def test_bench_with_layout_core_has_no_overlap_and_less_spill(tmp_path, layout_on, mode):
+    results = {item["name"]: item for item in bench.run_samples(tmp_path, SAMPLES, display_mode=mode)}
+    for name, result in results.items():
+        assert result["overlap_rate"] == 0.0, name
+        assert result["height_ratio_median"] == pytest.approx(0.8, abs=0.2), name
+    assert results["dense_rooms"]["out_of_container_rate"] == 0.0
+    assert results["dense_rooms"]["wide_single_line_20"] <= 0.1
+    assert results["leader_callouts"]["wide_single_line_20"] == 0.0
+    assert results["floor_plan"]["out_of_container_rate"] <= 0.1
+    for path in tmp_path.glob("*.dxf"):
+        records = ct._parse_dxf(path.read_text(encoding="utf-8"))  # 写出来的图读得回来
+        assert records[-1].value.strip() == "EOF"
+
+
+def test_switch_off_keeps_old_layout(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", "0")
+    off = bench.run_samples(tmp_path / "off", SAMPLES[:1])
+    monkeypatch.delenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE")
+    default = bench.run_samples(tmp_path / "default", SAMPLES[:1])
+    assert off == default
+    a = (tmp_path / "off" / "dense_rooms_source_first.dxf").read_bytes()
+    b = (tmp_path / "default" / "dense_rooms_source_first.dxf").read_bytes()
+    assert a == b

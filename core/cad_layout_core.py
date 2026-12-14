@@ -1,0 +1,559 @@
+"""CAD 双语排版新核心（CAD 排版第 3 步，开关 ``cad_layout_core``，默认关）：标签、表格格、引线标注。
+
+方案见 /mnt/project-files/cad-layout-rules/方案-2026-12-14.md 第 4④、6 节。和旧的 C3（局部标注）、
+B3（封闭格）比：
+
+- 只有一个硬约束（不压字）和一条容器约束（在格里就不出格）；离原文的距离、字号损失、穿过的线都只扣分；
+- 每条译文只试少量固定位置：默认原文下方（「译文在上」时上方）→ 另一侧 → 缩字（到 ``size_min``）
+  → 同一行左右 → 上下方向再外移（最多 ``max_shift`` 个字高）；都不行就缩到最小字号放在第一个位置，
+  列进复核，不再推到远处，也不新拉引线；
+- 译文比原文宽 ``wrap_ratio`` 倍以上就按词换行（先换行，后缩字），和原文同一对齐方式；
+- 原文是一格里唯一的字：原文和译文在格内上下排，放不下两边一起缩（原文最多缩到 ``source_min``）；
+- 原文下面紧贴一条肩线（引线标注）：译文整块放在肩线下 ``leader_gap``，宽度按肩线长换行。
+
+这里只做规划（纯几何，不碰记录）；写回在 :func:`core.cad_bilingual_v3._apply_v3_bilingual_writeback`。
+"""
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+
+from core.cad_bilingual_v3 import (
+    ClosedCellBounds,
+    OrientedBox,
+    Segment2D,
+    _from_local,
+    _SpatialGridIndex,
+    _to_local,
+    estimate_clean_text_width,
+)
+
+# ── 参数（方案第 6 节，【实测】来自原图样板） ──────────────────────────────────
+
+
+@dataclass(frozen=True)
+class LayoutParams:
+    #: 译文在原文下方（``below``）还是上方（``above``）。
+    side: str = "below"
+    #: 译文字高 ÷ 原文字高。
+    size_ratio: float = 0.8
+    #: 缩字下限（相对原文字高）。
+    size_min: float = 0.5
+    #: 原文和译文之间的空（字高）：译文在下方 / 在上方。
+    gap_below: float = 0.7
+    gap_above: float = 0.35
+    #: 引线标注：译文离肩线（字高）。
+    leader_gap: float = 0.2
+    #: 不在格内时最大行宽 ÷ 原文宽。
+    wrap_ratio: float = 2.0
+    #: 位置最多外移（字高）。
+    max_shift: float = 2.0
+    #: 格内留边（字高）。
+    cell_padding: float = 0.15
+    #: 格内原文最多缩到。
+    source_min: float = 0.7
+    #: 多行译文的行距（CAD 多行文字一行占 1.67 个字高，再乘这个系数）。
+    line_spacing: float = 1.0
+
+
+#: CAD 多行文字默认行距：一行占几个字高。
+MTEXT_PITCH = 1.67
+#: 译文和别的文字之间至少留的空（译文字高的倍数）。
+TEXT_PAD = 0.1
+
+
+# ── 输入、输出 ───────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class LayoutItem:
+    """一条要排的译文。``source`` 是原文（或合成一组的整组）外框；``halign`` 0 左 1 中 2 右。"""
+
+    key: str
+    translation: str
+    source: OrientedBox
+    char_height: float
+    width_factor: float = 0.9
+    font_class: str = "shx"
+    halign: int = 0
+    #: 原文所在的封闭格（文字局部坐标）；``sole`` 为 True 表示格里只有这一段原文。
+    cell: ClosedCellBounds | None = None
+    sole: bool = False
+    #: 原文能不能在格内挪、缩（单段 TEXT / ATTRIB 才能）。
+    movable: bool = False
+    #: 原文下面紧贴的肩线（文字局部坐标）：``(left, right, y)``。
+    shoulder: tuple[float, float, float] | None = None
+    source_width: float = 0.0
+
+
+@dataclass(frozen=True)
+class SourceMove:
+    """格内上下排时原文的新位置：对齐点（世界坐标）、字高、对齐方式（TEXT 的 72/73）。"""
+
+    x: float
+    y: float
+    height: float
+    halign: int
+    valign: int
+
+
+@dataclass(frozen=True)
+class Placement:
+    key: str
+    kind: str  # "label" | "leader" | "cell"
+    slot: str
+    lines: tuple[str, ...]
+    height: float
+    width_factor: float
+    box: OrientedBox
+    #: 多行文字的插入点（世界坐标）和对齐方式（MTEXT 71：1–9）。
+    anchor: tuple[float, float]
+    attachment: int
+    source_move: SourceMove | None = None
+    review: str = ""
+
+
+@dataclass
+class LayoutStats:
+    labels: int = 0
+    leaders: int = 0
+    cells: int = 0
+    wrapped: int = 0
+    shrunk: int = 0
+    unresolved: int = 0
+    slots: dict[str, int] = field(default_factory=dict)
+
+
+REVIEW_CROWDED = "缩到最小字号仍和别的文字重叠，按原文下方放，请核对"
+REVIEW_CELL = "格内缩到最小字号仍放不下，留在格内，请核对"
+
+
+# ── 换行 ─────────────────────────────────────────────────────────────────────
+
+
+def _wide(char: str) -> bool:
+    return unicodedata.east_asian_width(char) in {"W", "F"}
+
+
+def _tokens(text: str) -> list[str]:
+    """换行的最小单位：西文按词（带后面的空格），汉字一个一个。"""
+    tokens: list[str] = []
+    for word in re.findall(r"\S+\s*", text):
+        if any(_wide(char) for char in word):
+            buffer = ""
+            for char in word:
+                if _wide(char):
+                    if buffer:
+                        tokens.append(buffer)
+                        buffer = ""
+                    tokens.append(char)
+                else:
+                    buffer += char
+            if buffer:
+                tokens.append(buffer)
+        else:
+            tokens.append(word)
+    return tokens
+
+
+def wrap_lines(
+    text: str, max_width: float, height: float, width_factor: float, font_class: str,
+) -> tuple[list[str], float]:
+    """按 ``max_width`` 换行（不拆词；原有的换行保留）：``(各行, 最宽一行的宽)``。"""
+    def measure(line: str) -> float:
+        return estimate_clean_text_width(line.strip(), height, width_factor, font_class)
+
+    lines: list[str] = []
+    for paragraph in str(text).split("\n"):
+        current = ""
+        for token in _tokens(paragraph.strip()):
+            trial = current + token
+            if current and measure(trial) > max_width:
+                lines.append(current.rstrip())
+                current = token
+            else:
+                current = trial
+        lines.append(current.rstrip())
+    lines = [line for line in lines if line] or [str(text).strip()]
+    return lines, max((measure(line) for line in lines), default=0.0)
+
+
+def block_height(lines: int, height: float, params: LayoutParams) -> float:
+    return height + max(0, lines - 1) * MTEXT_PITCH * params.line_spacing * height
+
+
+# ── 排版器 ───────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class _Candidate:
+    slot: str
+    score: float
+    left: float
+    right: float
+    bottom: float
+    top: float
+    lines: tuple[str, ...]
+    height: float
+    attachment: int
+
+
+class LayoutCore:
+    """一个容器、一个方向上的排版：先排格内的、再排引线标注、最后排标签；排好的译文也算障碍。"""
+
+    def __init__(
+        self,
+        rotation: float,
+        text_boxes: Sequence[OrientedBox],
+        lines: Sequence[Segment2D],
+        params: LayoutParams | None = None,
+        check_stop: Callable[[], None] | None = None,
+    ) -> None:
+        self.rotation = rotation % 360.0
+        self.params = params or LayoutParams()
+        heights = sorted(min(box.width, box.height) for box in text_boxes if box.height > 0) or [1.0]
+        self.index = _SpatialGridIndex(
+            max(heights[len(heights) // 2] * 4.0, 1e-3), (), lines, text_boxes, check_stop=check_stop,
+        )
+        self.stats = LayoutStats()
+
+    # 坐标换算：文字局部坐标（沿文字方向）↔ 世界坐标。
+    def _box(self, left: float, right: float, bottom: float, top: float) -> OrientedBox:
+        cx, cy = _from_local((left + right) / 2, (bottom + top) / 2, self.rotation)
+        return OrientedBox(cx, cy, max(right - left, 0.0), max(top - bottom, 0.0), self.rotation)
+
+    def _blocked(self, box: OrientedBox, height: float, extra: Sequence[OrientedBox] = ()) -> bool:
+        return self.index.hits_hard_obstacle(box, TEXT_PAD * height, extra)
+
+    def _crossings(self, box: OrientedBox) -> int:
+        return self.index.count_background_crossings(box)
+
+    def place(self, items: Sequence[LayoutItem]) -> list[Placement]:
+        order = sorted(
+            items,
+            key=lambda item: (0 if item.cell is not None and item.sole and item.movable else
+                              1 if item.shoulder is not None else 2,
+                              -round(_to_local(item.source.cx, item.source.cy, self.rotation)[1], 6),
+                              round(_to_local(item.source.cx, item.source.cy, self.rotation)[0], 6)),
+        )
+        placed: list[Placement] = []
+        locked = self._place_rows(order)
+        for item in order:
+            result = locked.get(item.key)
+            if result is not None:
+                self._record(item, result, placed)
+                continue
+            if item.cell is not None and item.sole and item.movable:
+                result = self._place_in_cell(item)
+            if result is None and item.shoulder is not None:
+                result = self._place_leader(item)
+            if result is None:
+                result = self._place_label(item)
+            self.index.add_text_box(result.box)
+            self._record(item, result, placed)
+        return placed
+
+    def _record(self, item: LayoutItem, result: Placement, placed: list[Placement]) -> None:
+        placed.append(result)
+        self.stats.slots[result.slot] = self.stats.slots.get(result.slot, 0) + 1
+        if len(result.lines) > 1:
+            self.stats.wrapped += 1
+        if result.height < self.params.size_ratio * item.char_height - 1e-9:
+            self.stats.shrunk += 1
+        if result.review:
+            self.stats.unresolved += 1
+
+    def _rows(self, items: Sequence[LayoutItem]) -> list[list[LayoutItem]]:
+        """同一排的标签：同字高（差 10% 内）、文字中线差不到 0.25 个字高，至少两条。"""
+        labels = [item for item in items if item.shoulder is None and not (item.cell is not None and item.sole)]
+        labels.sort(key=lambda item: (self._source_bounds(item)[2] + self._source_bounds(item)[3]) / 2)
+        rows: list[list[LayoutItem]] = []
+        for item in labels:
+            middle = sum(self._source_bounds(item)[2:]) / 2
+            row = rows[-1] if rows else None
+            if row is not None:
+                head = row[0]
+                if (abs(sum(self._source_bounds(head)[2:]) / 2 - middle) < 0.25 * head.char_height
+                        and 0.9 <= item.char_height / head.char_height <= 1.1):
+                    row.append(item)
+                    continue
+            rows.append([item])
+        return [row for row in rows if len(row) >= 2]
+
+    def _place_rows(self, items: Sequence[LayoutItem]) -> dict[str, Placement]:
+        """同排同向（方案第 4④ 节）：一排标签都干净地放得下同一侧、同一字号，就一起放那一侧，译文排成一排。
+        有一条放不下就整排各排各的。"""
+        found: dict[str, Placement] = {}
+        p = self.params
+        first = p.side if p.side in {"below", "above"} else "below"
+        for row in self._rows(items):
+            size_of = {item.key: p.size_ratio * item.char_height for item in row}
+            for slot in (first, "above" if first == "below" else "below"):
+                boxes: list[OrientedBox] = []
+                plans: list[tuple[LayoutItem, _Candidate]] = []
+                for item in row:
+                    size = size_of[item.key]
+                    left, right, bottom, top, lines = self._label_geometry(item, slot, size, 0.0)
+                    box = self._box(left, right, bottom, top)
+                    # 一排一起放只在干净的位置：不出格、不压字、也不穿线（穿线的话各排各的，按分数挑）。
+                    if (not self._inside_cell(item, left, right, bottom, top) or self._blocked(box, size, boxes)
+                            or self._crossings(box)):
+                        break
+                    boxes.append(box)
+                    plans.append((item, _Candidate(slot, 0.0, left, right, bottom, top, tuple(lines), size,
+                                                   self._attachment(item, slot != "above"))))
+                else:
+                    for item, candidate in plans:
+                        result = self._placement(item, "label", candidate, "")
+                        self.index.add_text_box(result.box)
+                        self.stats.labels += 1
+                        found[item.key] = result
+                    break
+        return found
+
+    # ── 标签 ──
+    def _source_bounds(self, item: LayoutItem) -> tuple[float, float, float, float]:
+        return item.source.local_bounds() if abs((item.source.rotation_deg - self.rotation + 180) % 360 - 180) < 1e-3 \
+            else OrientedBox(item.source.cx, item.source.cy, item.source.width, item.source.height,
+                             self.rotation).local_bounds()
+
+    def _x_range(self, item: LayoutItem, left: float, right: float, width: float) -> tuple[float, float]:
+        if item.halign == 1:
+            middle = (left + right) / 2
+            return middle - width / 2, middle + width / 2
+        if item.halign == 2:
+            return right - width, right
+        return left, left + width
+
+    def _attachment(self, item: LayoutItem, top_anchored: bool) -> int:
+        column = {0: 1, 1: 2, 2: 3}.get(item.halign, 1)
+        return column if top_anchored else column + 6
+
+    def _wrap_width(self, item: LayoutItem, left: float, right: float) -> float:
+        width = max(right - left, item.source_width, 1e-6) * self.params.wrap_ratio
+        if item.cell is not None:
+            pad = self.params.cell_padding * item.char_height
+            width = min(width, max(item.cell.width - 2 * pad, 0.0)) or width
+        return width
+
+    def _inside_cell(self, item: LayoutItem, left: float, right: float, bottom: float, top: float) -> bool:
+        cell = item.cell
+        if cell is None:
+            return True
+        tol = 1e-6 * max(cell.width, cell.height, 1.0)
+        return (cell.x_min - tol <= left and right <= cell.x_max + tol
+                and cell.y_min - tol <= bottom and top <= cell.y_max + tol)
+
+    def _label_candidates(self, item: LayoutItem) -> list[tuple[str, float, float]]:
+        """``(位置, 字高, 额外外移)``，按方案的顺序。"""
+        p = self.params
+        h = item.char_height
+        first = p.side if p.side in {"below", "above"} else "below"
+        other = "above" if first == "below" else "below"
+        base = p.size_ratio * h
+        sizes = []
+        size = base
+        while size >= p.size_min * h - 1e-9:
+            sizes.append(size)
+            size -= 0.1 * h
+        found: list[tuple[str, float, float]] = [(first, base, 0.0), (other, base, 0.0)]
+        found += [(first, size, 0.0) for size in sizes[1:]] + [(other, size, 0.0) for size in sizes[1:]]
+        found += [("right", base, 0.0), ("left", base, 0.0)]
+        shift = 0.5
+        while shift <= p.max_shift + 1e-9:
+            found.append((first, base, shift * h))
+            found.append((other, base, shift * h))
+            shift += 0.5
+        return found
+
+    def _label_geometry(
+        self, item: LayoutItem, slot: str, size: float, shift: float,
+    ) -> tuple[float, float, float, float, list[str]]:
+        p = self.params
+        h = item.char_height
+        left, right, bottom, top = self._source_bounds(item)
+        wf = item.width_factor
+        lines, width = wrap_lines(item.translation, self._wrap_width(item, left, right), size, wf, item.font_class)
+        total = block_height(len(lines), size, p)
+        if slot in {"left", "right"}:
+            middle = (bottom + top) / 2
+            gap = 0.5 * h
+            x0 = right + gap if slot == "right" else left - gap - width
+            return x0, x0 + width, middle - total / 2, middle + total / 2, lines
+        x0, x1 = self._x_range(item, left, right, width)
+        # 矮格（表格一行）地方小：上下空按格内上下排的空（0.3 个译文字高），不按图面上的 0.7 / 0.35 个原文字高。
+        tight = item.cell is not None and item.cell.height < 4.0 * h
+        gap_below = 0.3 * size if tight else p.gap_below * h
+        gap_above = 0.3 * size if tight else p.gap_above * h
+        if slot == "below":
+            upper = bottom - gap_below - shift
+            return x0, x1, upper - total, upper, lines
+        lower = top + gap_above + shift
+        return x0, x1, lower, lower + total, lines
+
+    def _score(self, item: LayoutItem, slot: str, size: float, shift: float, box: OrientedBox) -> float:
+        h = item.char_height
+        loss = max(0.0, self.params.size_ratio * h - size) / h
+        side = 0.0 if slot == (self.params.side or "below") else 0.3 if slot in {"below", "above"} else 1.0
+        return shift / h + 4.0 * loss + side + 0.25 * self._crossings(box)
+
+    def _place_label(self, item: LayoutItem) -> Placement:
+        best: _Candidate | None = None
+        for slot, size, shift in self._label_candidates(item):
+            left, right, bottom, top, lines = self._label_geometry(item, slot, size, shift)
+            if not self._inside_cell(item, left, right, bottom, top):
+                continue
+            box = self._box(left, right, bottom, top)
+            if self._blocked(box, size):
+                continue
+            score = self._score(item, slot, size, shift, box)
+            if best is None or score < best.score - 1e-9:
+                best = _Candidate(slot, score, left, right, bottom, top, tuple(lines), size,
+                                  self._attachment(item, slot != "above"))
+                if score <= 1e-9:
+                    break
+        review = ""
+        if best is None:
+            best = self._fallback(item)
+            review = REVIEW_CROWDED
+        self.stats.labels += 1
+        return self._placement(item, "label", best, review)
+
+    def _fallback(self, item: LayoutItem) -> _Candidate:
+        """都放不下：最小字号。格内的先贴着格放；还压字就出格也不压字（压字看不清，比出格糟）；
+        还不行就放在第一个位置，列复核。不推远、不拉引线。"""
+        size = self.params.size_min * item.char_height
+        first = self.params.side if self.params.side in {"below", "above"} else "below"
+        found: list[tuple[float, str, tuple[float, float, float, float], list[str]]] = []
+        for slot in (first, "above" if first == "below" else "below", "right", "left"):
+            left, right, bottom, top, lines = self._label_geometry(item, slot, size, 0.0)
+            spots = [(left, right, bottom, top)]
+            if item.cell is not None:
+                spots.insert(0, _clamp_into(item.cell, left, right, bottom, top))
+            for rank, spot in enumerate(spots):
+                box = self._box(*spot)
+                if not self._blocked(box, size):
+                    found.append((rank * 10.0 + self._score(item, slot, size, 0.0, box), slot, spot, lines))
+                    break
+        if found:
+            _score, slot, (left, right, bottom, top), lines = min(found, key=lambda row: row[0])
+        else:
+            slot = first
+            left, right, bottom, top, lines = self._label_geometry(item, slot, size, 0.0)
+        return _Candidate(slot, math.inf, left, right, bottom, top, tuple(lines), size,
+                          self._attachment(item, slot != "above"))
+
+    def _placement(self, item: LayoutItem, kind: str, best: _Candidate, review: str,
+                   source_move: SourceMove | None = None) -> Placement:
+        column = (best.attachment - 1) % 3
+        x = (best.left, (best.left + best.right) / 2, best.right)[column]
+        y = best.top if best.attachment <= 3 else best.bottom if best.attachment >= 7 else (best.top + best.bottom) / 2
+        anchor = _from_local(x, y, self.rotation)
+        return Placement(
+            key=item.key, kind=kind, slot=best.slot, lines=best.lines, height=best.height,
+            width_factor=item.width_factor, box=self._box(best.left, best.right, best.bottom, best.top),
+            anchor=anchor, attachment=best.attachment, source_move=source_move, review=review,
+        )
+
+    # ── 引线标注 ──
+    def _place_leader(self, item: LayoutItem) -> Placement | None:
+        assert item.shoulder is not None
+        p = self.params
+        h = item.char_height
+        s_left, s_right, s_y = item.shoulder
+        left, right, _bottom, _top = self._source_bounds(item)
+        x0 = min(left, max(s_left, left - h))
+        wrap = max(s_right - x0, right - left)
+        size = p.size_ratio * h
+        while size >= p.size_min * h - 1e-9:
+            lines, width = wrap_lines(item.translation, wrap, size, item.width_factor, item.font_class)
+            total = block_height(len(lines), size, p)
+            for shift in (0.0, 0.5 * h, 1.0 * h):
+                upper = s_y - p.leader_gap * h - shift
+                box = self._box(x0, x0 + width, upper - total, upper)
+                if not self._blocked(box, size):
+                    self.stats.leaders += 1
+                    candidate = _Candidate("leader", 0.0, x0, x0 + width, upper - total, upper,
+                                           tuple(lines), size, 1)
+                    return self._placement(item, "leader", candidate, "")
+            size -= 0.1 * h
+        return None
+
+    # ── 格内上下排 ──
+    def _place_in_cell(self, item: LayoutItem) -> Placement | None:
+        assert item.cell is not None
+        p = self.params
+        cell = item.cell
+        h = item.char_height
+        pad = p.cell_padding * h
+        inner_w = cell.width - 2 * pad
+        inner_h = cell.height - 2 * pad
+        if inner_w <= 0 or inner_h <= 0:
+            return None
+        left, right, bottom, top = self._source_bounds(item)
+        centred = abs((left + right) / 2 - cell.x_mid) <= 0.15 * cell.width
+        source_first = p.side != "above"
+        scale = 1.0
+        while True:
+            s_h = max(p.source_min, scale) * h
+            t_h = max(p.size_min, p.size_ratio * scale) * h
+            s_w = item.source_width * (s_h / h)
+            lines, t_w = wrap_lines(item.translation, inner_w, t_h, item.width_factor, item.font_class)
+            gap = 0.3 * t_h
+            total = s_h + gap + block_height(len(lines), t_h, p)
+            if s_w <= inner_w + 1e-9 and t_w <= inner_w + 1e-9 and total <= inner_h + 1e-9:
+                break
+            if s_h <= p.source_min * h + 1e-9 and t_h <= p.size_min * h + 1e-9:
+                return None
+            scale -= 0.05
+        top_y = cell.y_mid + total / 2
+        if source_first:
+            s_top, t_top = top_y, top_y - s_h - gap
+        else:
+            t_top = top_y
+            s_top = top_y - block_height(len(lines), t_h, p) - gap
+        t_bottom = t_top - block_height(len(lines), t_h, p)
+        if centred:
+            mid = cell.x_mid
+            t_left, t_right = mid - t_w / 2, mid + t_w / 2
+            s_x, s_halign, column = mid, 1, 2
+        else:
+            start = max(cell.x_min + pad, min(left, cell.x_max - pad - max(s_w, t_w)))
+            t_left, t_right = start, start + t_w
+            s_x, s_halign, column = start, 0, 1
+        sx, sy = _from_local(s_x, s_top - s_h / 2, self.rotation)
+        move = SourceMove(sx, sy, s_h, s_halign, 2)
+        self.stats.cells += 1
+        candidate = _Candidate("cell", 0.0, t_left, t_right, t_bottom, t_top, tuple(lines), t_h, column)
+        return self._placement(item, "cell", candidate, "", source_move=move)
+
+
+def _clamp_into(cell: ClosedCellBounds, left: float, right: float, bottom: float, top: float):
+    width, height = right - left, top - bottom
+    left = min(max(left, cell.x_min), cell.x_max - width)
+    bottom = min(max(bottom, cell.y_min), cell.y_max - height)
+    return left, left + width, bottom, bottom + height
+
+
+def find_shoulder(
+    left: float, right: float, bottom: float, height: float, segments: Sequence[tuple[float, float, float, float]],
+) -> tuple[float, float, float] | None:
+    """原文下面紧贴的一条横线（文字局部坐标的线段 ``(x1, y1, x2, y2)``）：引线标注的肩线。"""
+    width = max(right - left, 1e-9)
+    best: tuple[float, float, float] | None = None
+    for x1, y1, x2, y2 in segments:
+        if abs(y1 - y2) > 0.05 * height:
+            continue
+        y = (y1 + y2) / 2
+        if not bottom - 0.6 * height <= y <= bottom + 0.15 * height:
+            continue
+        s_left, s_right = min(x1, x2), max(x1, x2)
+        overlap = min(right, s_right) - max(left, s_left)
+        if overlap < 0.6 * width or s_right - s_left > 4.0 * width + 10 * height:
+            continue
+        if best is None or abs(bottom - y) < abs(bottom - best[2]):
+            best = (s_left, s_right, y)
+    return best

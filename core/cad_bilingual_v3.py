@@ -71,6 +71,7 @@ from core.cad_layout import (
 )
 from core.cad_record_index import TrackedRecords, entity_spans
 from core.cad_segment_directions import SegmentDirections
+from core.internal_switches import CAD_LAYOUT_CORE, is_enabled
 from core.cad_writeback import (
     APP_NAME,
     MARK_ADDED,
@@ -2734,6 +2735,175 @@ def apply_v3_bilingual_writeback(
         records[:] = tracked
 
 
+def _cell_like(cell: Any, container: tuple[str, str], height: float, extents: Mapping[tuple[str, str], float]) -> bool:
+    """表格格子、小房间这类封闭格（不是整张图框、大片区域）：译文不许出这个格。"""
+    if cell.height > 20.0 * height or cell.width > 60.0 * height:
+        return False
+    area = extents.get(container, 0.0)
+    return not (area > 0.0 and cell.width * cell.height > 0.5 * area)
+
+
+def _apply_layout_core(
+    records: list[Any],
+    *,
+    changed: Mapping[int, tuple[Any, str]],
+    stats: V3WritebackStats,
+    entity_info_by_head: Mapping[int, tuple[Any, DxfTextGeometry]],
+    obbs_by_container: Mapping[tuple[str, str], Sequence[tuple[int, DxfTextGeometry]]],
+    group_obbs: Mapping[int, OrientedBox],
+    placed_obbs: dict[tuple[str, str], list[OrientedBox]],
+    line_segments: Mapping[tuple[str, str], Sequence[Segment2D]],
+    solid_segments: Mapping[tuple[str, str], Sequence[Segment2D]],
+    table_blocks: Collection[str],
+    find_cell: Callable[[tuple[str, str], DxfTextGeometry], ClosedCellBounds | None],
+    sole_occupant: Callable[[ClosedCellBounds, tuple[str, str], int, DxfTextGeometry], bool],
+    container_extents: Mapping[tuple[str, str], float],
+    display_mode: str,
+    mtext_columns_fn: Callable[[Sequence[Any]], Any],
+    ensure_layer: Callable[[str], str],
+    handles: HandleAllocator,
+    can_mark: bool,
+    encode_text: Callable[[str, bool], str],
+    run_font: str | None,
+    style_name: str | None,
+    font: tuple[str, str] | None,
+    cjk_fonts: Collection[tuple[str, str] | None],
+    style_fonts: Mapping[str, str],
+    tick: Callable[[str, int, int], None],
+    check_stop: Callable[[], None] | None,
+) -> None:
+    """CAD 排版第 3 步：标签、表格格、引线标注交给 :mod:`core.cad_layout_core` 排，再写回。"""
+    from core.cad_layout_core import LayoutCore, LayoutItem, LayoutParams, find_shoulder
+    from core.cad_text_merge import _leader_segments
+
+    params = LayoutParams(side="above" if display_mode == "translation_first" else "below")
+    head_ranges = _entity_head_to_range(records)
+    leaders = _leader_segments(records)
+    groups: dict[tuple[tuple[str, str], float], list[tuple[int, Any, str, DxfTextGeometry, LayoutItem]]] = {}
+    for hid, (unit, translation) in changed.items():
+        if hid in stats.handled_head_ids or hid not in head_ranges or hid not in entity_info_by_head:
+            continue
+        if unit.entity_type not in {"TEXT", "MTEXT", "ATTRIB"} or not str(translation).strip():
+            continue
+        start, end = head_ranges[hid]
+        if unit.entity_type == "MTEXT" and mtext_columns_fn(records[start + 1:end]) is not None:
+            continue
+        ent, geom = entity_info_by_head[hid]
+        if ent.container[0] == "BLOCK" and ent.container[1] in table_blocks:
+            continue
+        h = geom.height
+        if h <= 1e-6:
+            continue
+        rotation = round(geom.rotation_deg % 360.0, 3)
+        source = group_obbs.get(hid, geom.obb)
+        left, right, bottom, _top = OrientedBox(source.cx, source.cy, source.width, source.height, rotation).local_bounds()
+        cell = find_cell(ent.container, geom)
+        sole = False
+        if cell is not None:
+            sole = hid not in group_obbs and sole_occupant(cell, ent.container, hid, geom)
+            if not sole and not _cell_like(cell, ent.container, h, container_extents):
+                cell = None
+        shoulder = None
+        if cell is None:
+            local = [
+                (*_to_local(x1, y1, rotation), *_to_local(x2, y2, rotation))
+                for x1, y1, x2, y2 in (*solid_segments.get(ent.container, ()), *leaders.get(ent.container, ()))
+            ]
+            shoulder = find_shoulder(left, right, bottom, h, local)
+        target_cjk = sum(1 for char in translation if "\u3400" <= char <= "\u9fff") >= max(1, len(translation) // 4)
+        _size, wf = optical_bilingual_size(h, target_is_cjk=target_cjk)
+        # 按写回时真正用的样式估字宽（译文样式多半是 romans 这类细体，比原文的字宽）。
+        style = _pick_v3_text_style(str(translation), geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts)
+        item = LayoutItem(
+            key=str(hid),
+            translation=str(translation).strip(),
+            source=source,
+            char_height=h,
+            width_factor=wf,
+            font_class=_infer_font_class(str(translation), style_fonts.get(style.upper())),
+            halign={1: 1, 4: 1, 2: 2}.get(geom.halign, 0) if geom.entity_type != "MTEXT"
+            else {2: 1, 5: 1, 8: 1, 3: 2, 6: 2, 9: 2}.get(geom.attachment_point, 0),
+            cell=cell,
+            sole=sole,
+            movable=unit.entity_type in {"TEXT", "ATTRIB"} and hid not in group_obbs,
+            shoulder=shoulder,
+            source_width=right - left,
+        )
+        groups.setdefault((ent.container, rotation), []).append((hid, unit, translation, geom, item))
+
+    total = sum(len(items) for items in groups.values())
+    done = 0
+    plans: list[tuple[int, Any, str, DxfTextGeometry, Any]] = []
+    for (container, rotation), items in groups.items():
+        texts = [geom.obb for _hid, geom in obbs_by_container.get(container, ())]
+        core = LayoutCore(
+            rotation, [*texts, *placed_obbs.get(container, ())], line_segments.get(container, ()),
+            params, check_stop=check_stop,
+        )
+        by_key = {item.key: (hid, unit, translation, geom) for hid, unit, translation, geom, item in items}
+        for placement in core.place([row[4] for row in items]):
+            hid, unit, translation, geom = by_key[placement.key]
+            plans.append((hid, unit, translation, geom, placement))
+            placed_obbs.setdefault(container, []).append(placement.box)
+            done += 1
+            tick(V3_STEP_CALLOUTS, done, total)
+
+    # 倒着按记录位置写，前面的下标不受影响。
+    order = _entity_head_to_range(records)
+    plans.sort(key=lambda row: order.get(row[0], (0, 0))[0], reverse=True)
+    for written_no, (hid, unit, translation, geom, placement) in enumerate(plans, 1):
+        tick(V3_STEP_CALLOUT_WRITES, written_no, len(plans))
+        span = _entity_head_to_range(records).get(hid)
+        if span is None:
+            continue
+        start, end = span
+        move = placement.source_move
+        if move is not None:
+            _update_entity_in_place_v3(
+                records, start, end,
+                world_x=move.x, world_y=move.y, height=move.height, width_factor=geom.width_factor,
+                halign=move.halign, valign=move.valign, new_text=None, style=None, can_mark=can_mark,
+            )
+            span = _entity_head_to_range(records).get(hid)
+            if span is None:
+                continue
+            start, end = span
+        layer = ensure_layer(geom.layer)
+        span = _entity_head_to_range(records).get(hid) or (start, end)
+        start, end = span
+        owner_handle, paperspace = _entity_owner_and_space(records[start + 1:end])
+        text = "\n".join(placement.lines)
+        emitted = build_bilingual_mtext_records(
+            _encode_mtext_content(text, encode_text=encode_text, run_font=run_font),
+            x=placement.anchor[0],
+            y=placement.anchor[1],
+            height=placement.height,
+            layer=layer,
+            handle=handles.next(),
+            owner_handle=owner_handle,
+            style=_pick_v3_text_style(text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts),
+            rotation_deg=placement.box.rotation_deg,
+            attachment_point=placement.attachment,
+            ref_width=0.0,
+            width_factor=placement.width_factor,
+            paperspace=paperspace,
+            xdata_kind=MARK_ADDED if can_mark else None,
+            template=records[start],
+        )
+        insert_at = _entity_insert_after(records, start, end)
+        records[insert_at:insert_at] = emitted
+        stats.handled_head_ids.add(hid)
+        stats.bilingual_added += 1
+        if placement.kind == "cell":
+            stats.closed_cells_placed += 1
+        else:
+            stats.callouts_placed += 1
+        if placement.review:
+            stats.layout_unresolved.append({
+                "source": unit.plain_text, "translation": translation, "reason": placement.review,
+            })
+
+
 def _apply_v3_bilingual_writeback(
     records: list[Any],
     *,
@@ -3103,6 +3273,48 @@ def _apply_v3_bilingual_writeback(
             if (cell.x_min + tol) < olx < (cell.x_max - tol) and (cell.y_min + tol) < oly < (cell.y_max - tol):
                 return False
         return True
+
+    if is_enabled(CAD_LAYOUT_CORE):
+        # CAD 排版第 3 步：标签、表格格、引线标注改由新排版核心排（core/cad_layout_core.py），
+        # 排过的记进 handled_head_ids，下面旧的 B3 / C3 两级自然跳过。
+        _apply_layout_core(
+            records,
+            changed=changed_candidates,
+            stats=stats,
+            entity_info_by_head=entity_info_by_head,
+            obbs_by_container=obbs_by_container,
+            group_obbs=group_obbs,
+            placed_obbs=tier12_placed_obbs,
+            line_segments={
+                key: [
+                    *solid_segments.get(key, ()),
+                    *curve_segments.get(key, ()),
+                    *dashed_segments_map.get(key, ()),
+                    *dim_segments_map.get(key, ()),
+                ]
+                for key in {*solid_segments, *curve_segments, *dashed_segments_map, *dim_segments_map}
+            },
+            solid_segments=solid_segments,
+            table_blocks=table_blocks,
+            find_cell=lambda container, geom: (
+                cidx.find_cell(geom) if (cidx := get_cell_index(container, geom.rotation_deg)) else None
+            ),
+            sole_occupant=is_single_occupant_closed_cell,
+            container_extents=container_extents,
+            display_mode=options.display_mode,
+            mtext_columns_fn=mtext_columns_fn,
+            ensure_layer=ensure_layer_lazy,
+            handles=handles,
+            can_mark=can_mark,
+            encode_text=encode_text,
+            run_font=run_font,
+            style_name=style_name,
+            font=font,
+            cjk_fonts=cjk_fonts,
+            style_fonts=style_fonts,
+            tick=tick,
+            check_stop=check_stop,
+        )
 
     # 按当前 records 逆序处理 Tier 2，避免增删实体影响前置下标。
     head_ranges = _entity_head_to_range(records)
