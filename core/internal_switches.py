@@ -250,6 +250,13 @@ CAD_LAYER_CONTEXT = "cad_layer_context"
 # 带原文、当前译文、上限请模型改短一次（core.fit_shorten，登记成 R6.9）。不超上限、数字代号不少、过了图纸的
 # 数字检查和关键信息核对才采用，报告里标「为放下而改短」并列需复核，不进记忆库。多一次模型请求；默认关，等批测。
 CAD_SHORTEN_TO_FIT = "cad_shorten_to_fit"
+#: CAD 排版第 2 步（maple 2026-12-14 确认的排版方案）：双语时也把拆开写的文字合成一个翻译单元（同一行左右挨着的、
+#: 上下拆行的、逐字的），译文按整组的位置排；原图已经带着目标语言对照的（中文旁的法文、法文旁的中文）不再翻一遍；
+#: GBK 字节被当西文存的老编码中文还原后翻译（原文不动）。会改译文：默认关，等批测。
+CAD_LAYOUT_UNITS = "cad_layout_units"
+#: 译文必须是目标语言（R6.10）：中译法译成了英文这类，带着「必须译成目标语言」重译一次，还不是就列需复核。
+#: 多一次模型请求（只有出问题的那几条）；默认关，等批测。
+CAD_TARGET_LANGUAGE_CHECK = "cad_target_language_check"
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
     ORDERED_COLUMNS: True,
@@ -309,6 +316,8 @@ _DEFAULTS: dict[str, bool] = {
     CAD_CJK_SPACES: False,
     CAD_LAYER_CONTEXT: False,
     CAD_SHORTEN_TO_FIT: False,
+    CAD_LAYOUT_UNITS: False,
+    CAD_TARGET_LANGUAGE_CHECK: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}

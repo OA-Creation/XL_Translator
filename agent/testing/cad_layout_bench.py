@@ -345,6 +345,10 @@ def measure(
     new_texts = [t for t in output.texts if source_text_of.get(t.handle) != t.text]
     norm_values = {_norm(v): k for k, v in (translations or {}).items() if _norm(v)}
 
+    def _skey(item: TextItem) -> str:
+        # 老编码中文按还原出来的中文送翻（CAD 排版第 2 步），送翻的键是还原后的中文。
+        return _norm(legacy_gbk(item.text) or item.text)
+
     def is_translation(item: TextItem) -> list[str]:
         """这段新文字里含哪些译文（返回原文键）；真图模式按语言判断。"""
         if translations is None:
@@ -364,9 +368,9 @@ def measure(
         found: list[TextItem] = []
         for key in keys:
             nk = _norm(key)
-            exact = [s for s in source.texts if _norm(s.text) == nk]
+            exact = [s for s in source.texts if _skey(s) == nk]
             # 合并送翻（几段原文一句译文）或一段多行文字拆段送翻（一段原文几句译文）都要认。
-            pool = exact or [s for s in source.texts if _norm(s.text) and (_norm(s.text) in nk or nk in _norm(s.text))]
+            pool = exact or [s for s in source.texts if _skey(s) and (_skey(s) in nk or nk in _skey(s))]
             if not pool:
                 continue
             if exact:
@@ -426,14 +430,14 @@ def measure(
     def got_translation(item: TextItem) -> bool:
         if translations is None:
             return any(sources_for(t, ["?"]) == [item] for t in new_texts if is_translation(t))
-        nk = _norm(item.text)
+        nk = _skey(item)
         return any(nk == _norm(k) or (nk and (nk in _norm(k) or _norm(k) in nk)) for k in placed_keys)
 
     translated = [s for s in source.texts if got_translation(s)]
     metrics.translated_sources = len(translated)
     if translations is not None:
         metrics.unplaced = sum(1 for k in translations if k not in placed_keys and translations[k] != k)
-    targets = [t for t in source.texts if _wordy(t.text, target_lang)]
+    targets = [t for t in source.texts if _wordy(t.text, target_lang) and not legacy_gbk(t.text)]
     for item in translated:
         h = max(item.height, 1e-6)
         for other in targets:
@@ -453,7 +457,11 @@ def measure(
     key_of: dict[str, str] = {}
     if translations is not None:
         for s in translated:
-            key_of[s.handle] = next((k for k in translations if _norm(k) == _norm(s.text)), s.text)
+            # 合成一句翻的几段（「染整车间」「(130人)」→「染整车间(130人)」）共用整句那条译文，不算拆片。
+            nk = _skey(s)
+            exact = next((k for k in placed_keys if _norm(k) == nk), None)
+            whole = max((k for k in placed_keys if nk and nk in _norm(k)), key=len, default=None)
+            key_of[s.handle] = exact or whole or s.text
     groups: list[set[str]] = []
     by_handle = {s.handle: s for s in translated}
     for a, b in itertools.combinations(translated, 2):

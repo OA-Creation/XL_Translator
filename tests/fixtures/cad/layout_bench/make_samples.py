@@ -226,6 +226,13 @@ def bilingual_notes_fr_source(path: Path) -> None:
     doc.saveas(path)
 
 
+def _cp1252_char(byte: int) -> str:
+    try:
+        return bytes([byte]).decode("cp1252")
+    except UnicodeDecodeError:
+        return chr(byte)
+
+
 def legacy_gbk_codepage(path: Path) -> None:
     """老编码：中文按 GBK 字节存、图却声明 ANSI_1252，读出来是 »ù´¡ 这类西文乱码（A1 紫色那列）。"""
     doc = _new(codepage="ANSI_1252")
@@ -238,7 +245,8 @@ def legacy_gbk_codepage(path: Path) -> None:
         "3. 基础钢筋保护层厚度为40。",
     ]
     for index, line in enumerate(lines):
-        garbled = line.encode("gbk").decode("cp1252", errors="replace")
+        # cp1252 没定义的几个字节（0x81、0x8D…）按 Latin-1 读成控制字符，和 CAD 读老图时一样不丢字节。
+        garbled = "".join(_cp1252_char(byte) for byte in line.encode("gbk"))
         _text(msp, garbled, 2000, 11000 - index * H * 1.8, layer="A-NOTE")
     _text(msp, "基础平面图", 14000, 3000, h=H * 1.4)
     doc.saveas(path)

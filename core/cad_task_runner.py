@@ -108,7 +108,10 @@ def _file_identity(source: Path) -> dict[str, str]:
 # 整批进度条的分母。step_done/step_total 只当比例用（界面和任务中心都只取比值）。
 _BATCH_PROGRESS_SCALE = 10000
 # 译文对照表里补齐的质量工序（quality_review 的 kind）→ 结果报告里的问题类型。
-_QUALITY_REASONS = {"key_info": "key_info", "residual": "residual_foreign_text", "shortened": "shortened_to_fit"}
+_QUALITY_REASONS = {
+    "key_info": "key_info", "residual": "residual_foreign_text", "shortened": "shortened_to_fit",
+    "wrong_language": "wrong_target_language",
+}
 
 
 def _file_progress_weight(path: Path) -> float:

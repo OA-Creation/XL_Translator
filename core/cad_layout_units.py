@@ -1,0 +1,341 @@
+"""CAD 排版第 2 步：把文字整理成「翻译单元」之前的几道判断（开关 ``cad_layout_units``，默认关）。
+
+方案见 ``/mnt/project-files/cad-layout-rules/方案-2026-12-14.md`` 第 ② ③ 步、第 5、8 节（maple 2026-12-14 确认）。
+这里放三样与排版核心无关、只看原图就能判断的东西：
+
+- **原图已有译文**（:func:`find_existing_translations`）：一段源语言文字旁边紧贴着一段目标语言文字、内容对得上，
+  就是原图自带的对照，不再翻一遍（截图里橙色法文下面又加一遍蓝色法文；A1 结构图重复 224 处，BAT 6 有 938 处）。
+  两个方向都认：中文原文旁边的法文、法文原文旁边的中文。只跳过这一处，不进全图共用的「保留原文」表。
+- **老编码中文**（:func:`restore_legacy_text`）：原图把 GBK 字节当西文存了（读出来是 ``»ù¡¢`` 这样的串），
+  换回正确编码能无损还原。还原后的中文送去翻译，原文实体一个字不动（原图在带大字体的 CAD 里可能本来就显示正常）。
+- **译文不是目标语言**（:func:`wrong_target_language`）：4# 给排水图签有几条译成了英文，目标语言是法文。
+  译后检查用，见 ``core.translation_core.rules_drawing.check_target_language``。
+
+合并拆开的文字（同一行左右相邻、上下续行、逐字）在 ``core.cad_text_merge.find_layout_merges``。
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from core.cad_bilingual_v3 import resolve_dxf_text_geometry
+from core.cad_layout import _collect_entities, _style_fonts
+from core.text_language import (
+    FOREIGN,
+    classify_text_language,
+)
+
+_CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
+_DIGIT_RUN_RE = re.compile(r"\d+(?:[.,]\d+)?")
+_WORD_RE = re.compile(r"[^\W\d_]{2,}")
+# cp1252 在 0x80–0x9F 用到的那几个字符：乱码串里也会出现。
+_CP1252_HIGH = frozenset("€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ")
+
+# ── 原图已有译文的几何条件（方案第 5 节） ──
+#: 紧贴上下方：两段之间的空不超过几倍源文字高。
+STACK_GAP = 2.0
+#: 上下对照时左右错开不超过几倍字高（左对齐、居中、右对齐任一对得上就算）。
+STACK_SHIFT = 1.0
+#: 一整段对照（中文一行一条、法文一整段）：两块之间左右的空不超过几倍字高。
+BLOCK_GAP = 6.0
+#: 已有译文的字高和原文字高之比的范围。
+HEIGHT_RATIO = (0.4, 1.2)
+#: 两段转角相差不超过几度算同一方向。
+ANGLE_TOLERANCE = 10.0
+
+
+def is_cjk_lang(lang: str) -> bool:
+    return str(lang or "").lower().startswith(("zh", "ja", "ko"))
+
+
+# ── 老编码中文 ────────────────────────────────────────────────────────────────
+
+
+def restore_legacy_text(text: str) -> str | None:
+    """GBK（或 UTF-8）字节被当成西文读出来的串，还原成中文；不是这种串就返回 None。
+
+    法文这类带重音的正常西文，高位字符只占字母的一小部分；乱码里每个汉字是两三个高位字节，
+    几乎全是高位字符。还原后还要有汉字、没有控制字符，才算还原对了。
+    """
+    high = sum(1 for ch in text if 0x80 <= ord(ch) <= 0xFF or ch in _CP1252_HIGH)
+    letters = sum(1 for ch in text if ch.isalpha())
+    if high < 2 or high < 0.6 * letters:
+        return None
+    raw = bytearray()
+    for ch in text:
+        code = ord(ch)
+        if code < 0x80:
+            raw.append(code)
+            continue
+        try:
+            raw.extend(ch.encode("cp1252"))
+        except UnicodeEncodeError:
+            if code > 0xFF:
+                return None
+            # cp1252 没定义的 0x81、0x8D 这几个字节，读的时候按 Latin-1 原样留着。
+            raw.append(code)
+    for encoding in ("utf-8", "gbk"):
+        try:
+            restored = bytes(raw).decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        if not _CJK_RE.search(restored) or any(ord(ch) < 0x20 and ch not in "\t\n\r" for ch in restored):
+            continue
+        # 还原出来的大半是常用汉字才算数（UTF-8 字节按 GBK 读也能读成一串生僻字）。
+        cjk = _CJK_RE.findall(restored)
+        common = sum(1 for ch in cjk if "一" <= ch <= "龥")
+        if common >= 0.8 * len(cjk):
+            return restored
+    return None
+
+
+# ── 原图已有译文 ──────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class ExistingTranslation:
+    """一处原图已有译文：``confident`` 为 False 的是只看得出挨得近（整段对照），列复核。"""
+
+    unit_id: str
+    source: str
+    partner: str
+    confident: bool
+
+
+@dataclass
+class _Box:
+    unit_id: str
+    text: str
+    container: tuple[str, str]
+    rotation: float
+    height: float
+    left: float
+    bottom: float
+    right: float
+    top: float
+    line_count: int
+    halign: int
+
+
+def _wordy(text: str, lang: str) -> bool:
+    """像一句话的文字（两个以上汉字、带小写字母的词），面积、编号、型号不算「译文」。"""
+    if is_cjk_lang(lang):
+        return len(_CJK_RE.findall(text)) >= 2
+    if _CJK_RE.search(text):
+        return False
+    words = _WORD_RE.findall(text)
+    return any(word != word.upper() and len(word) >= 3 for word in words) and (
+        len(words) >= 2 or any(len(word) >= 5 for word in words)
+    )
+
+
+def _numbers(text: str) -> set[str]:
+    return {re.sub(r"[.,]", ".", match) for match in _DIGIT_RUN_RE.findall(text)}
+
+
+def _content_matches(source: str, partner: str, source_lang: str, target_lang: str) -> bool:
+    """不问模型能核对的那部分：两边的数字一样，长度对得上（一个汉字约合 1–12 个西文字母）。"""
+    if _numbers(source) != _numbers(partner):
+        return False
+    if is_cjk_lang(source_lang) == is_cjk_lang(target_lang):
+        return True
+    cjk_text, latin_text = (source, partner) if is_cjk_lang(source_lang) else (partner, source)
+    chars = len(_CJK_RE.findall(cjk_text))
+    letters = sum(1 for ch in latin_text if ch.isalpha())
+    if not chars:
+        return False
+    return 0.8 <= letters / chars <= 12.0
+
+
+def _boxes(records: Sequence[Any], units: Sequence[Any], plain_text: Callable[[str], str]) -> list[_Box]:
+    fonts = _style_fonts(records)
+    by_start = {entity.start: entity for entity in _collect_entities(records, plain_text)}
+    boxes: list[_Box] = []
+    for unit in units:
+        if not unit.record_indices or unit.entity_type not in {"TEXT", "MTEXT", "ATTRIB"}:
+            continue
+        start = unit.record_indices[0]
+        while start > 0 and records[start].code != 0:
+            start -= 1
+        entity = by_start.get(start)
+        if entity is None:
+            continue
+        try:
+            geometry = resolve_dxf_text_geometry(records[entity.start:entity.end], style_fonts=fonts)
+        except (ValueError, ZeroDivisionError, IndexError):
+            continue
+        left, bottom, right, top = geometry.obb.aabb()
+        height = geometry.height or entity.height
+        if height <= 1e-9 or not all(math.isfinite(v) for v in (left, bottom, right, top)):
+            continue
+        boxes.append(_Box(
+            unit_id=unit.unit_id, text=unit.plain_text, container=entity.container,
+            rotation=geometry.rotation_deg % 360.0, height=height,
+            left=left, bottom=bottom, right=right, top=top,
+            line_count=max(1, geometry.line_count), halign=geometry.halign,
+        ))
+    return boxes
+
+
+def _same_angle(a: float, b: float) -> bool:
+    diff = abs(a - b) % 360.0
+    return min(diff, 360.0 - diff) <= ANGLE_TOLERANCE
+
+
+def _stack_match(source: _Box, partner: _Box) -> float | None:
+    """紧贴在上方或下方、左右对齐：返回两段之间的空（几倍字高），不是就 None。"""
+    h = source.height
+    gap = max(partner.bottom - source.top, source.bottom - partner.top)
+    if gap < -0.3 * h or gap > STACK_GAP * h:
+        return None
+    shift = STACK_SHIFT * h
+    aligned = (
+        abs(source.left - partner.left) <= shift
+        or abs((source.left + source.right) - (partner.left + partner.right)) / 2 <= shift
+        or abs(source.right - partner.right) <= shift
+        # 一边整个落在另一边的左右范围里（表头「名称」下面一个更宽的「Désignation」）。
+        or (partner.left - shift <= source.left and source.right <= partner.right + shift)
+        or (source.left - shift <= partner.left and partner.right <= source.right + shift)
+    )
+    return max(gap, 0.0) / h if aligned else None
+
+
+def _block_match(source: _Box, partner: _Box) -> float | None:
+    """一整段对照：目标语言是多行的一块，原文这一行和它上下重叠、左右隔得不远。"""
+    if partner.line_count < 2 and (partner.top - partner.bottom) < 2.0 * source.height:
+        return None
+    middle = (source.bottom + source.top) / 2
+    if not partner.bottom - source.height <= middle <= partner.top + source.height:
+        return None
+    gap = max(partner.left - source.right, source.left - partner.right)
+    if gap < 0 or gap > BLOCK_GAP * source.height:
+        return None
+    return gap / source.height
+
+
+def find_existing_translations(
+    records: Sequence[Any],
+    units: Sequence[Any],
+    candidates: Sequence[Any],
+    *,
+    plain_text: Callable[[str], str],
+    source_lang: str,
+    target_lang: str,
+) -> dict[str, ExistingTranslation]:
+    """待翻译里原图已经带着目标语言对照的那些：``unit_id → ExistingTranslation``。
+
+    上下紧贴、对齐的一对：一段对一段（离得最近的先配，一段已有译文只算一次），数字和长度也对得上才算，
+    把握高，直接跳过。一整段目标语言文字旁边的一行行原文（BAT 6 中文一行一条、法文一整段）：
+    整块比对，把握中等，跳过并列复核。
+    """
+    candidate_ids = {unit.unit_id for unit in candidates}
+    boxes = _boxes(records, units, plain_text)
+    sources = [box for box in boxes if box.unit_id in candidate_ids and _wordy(box.text, source_lang)]
+    partners = [
+        box for box in boxes
+        if box.unit_id not in candidate_ids
+        and _wordy(box.text, target_lang)
+        # 短的目标语言词（「Section」「Élément」）程序判不准语种：只排除明确是别的语言的，
+        # 要不要算译文再看位置、数字和长度（_content_matches）。
+        and classify_text_language(box.text, target_lang) != FOREIGN
+        and restore_legacy_text(box.text) is None
+    ]
+    if not sources or not partners:
+        return {}
+    by_container: dict[tuple[str, str], list[_Box]] = {}
+    for box in partners:
+        by_container.setdefault(box.container, []).append(box)
+
+    pairs: list[tuple[float, int, int]] = []
+    for s_no, source in enumerate(sources):
+        for partner in by_container.get(source.container, ()):
+            if not _comparable(source, partner):
+                continue
+            stacked = _stack_match(source, partner)
+            if stacked is not None and partner.line_count <= max(source.line_count, 1) + 1:
+                if _content_matches(source.text, partner.text, source_lang, target_lang):
+                    pairs.append((stacked, s_no, id(partner)))
+
+    found: dict[str, ExistingTranslation] = {}
+    partner_text = {id(box): box.text for box in partners}
+    claimed: set[int] = set()
+    for _gap, s_no, p_id in sorted(pairs):
+        source = sources[s_no]
+        if source.unit_id in found or p_id in claimed:
+            continue
+        claimed.add(p_id)
+        found[source.unit_id] = ExistingTranslation(source.unit_id, source.text, partner_text[p_id], True)
+
+    # 整段对照：一块多行文字旁边一列一行一条的另一种语言，至少两行才算（一行旁边碰巧有段字不算）。
+    # 目标语言是那一块（中译法，BAT 6 法文成段）：旁边那列原文都跳过；原文是那一块（法译中）：这块跳过。
+    open_sources = [box for box in sources if box.unit_id not in found]
+    for partner in partners:
+        if id(partner) in claimed or not _is_block(partner):
+            continue
+        column = _column_beside(partner, [box for box in open_sources if _comparable(box, partner)])
+        if len(column) < 2:
+            continue
+        claimed.add(id(partner))
+        for source in column:
+            found.setdefault(source.unit_id, ExistingTranslation(source.unit_id, source.text, partner.text, False))
+    for source in open_sources:
+        if source.unit_id in found or not _is_block(source):
+            continue
+        column = _column_beside(source, [
+            box for box in partners if id(box) not in claimed and box.line_count == 1 and _comparable(source, box)
+        ])
+        if len(column) < 2:
+            continue
+        claimed.update(id(box) for box in column)
+        found[source.unit_id] = ExistingTranslation(
+            source.unit_id, source.text, "\n".join(box.text for box in column), False,
+        )
+    return found
+
+
+def _comparable(a: _Box, b: _Box) -> bool:
+    """同一容器、同一方向、字高差不太多（译文常比原文小一号）。"""
+    if a.container != b.container or not _same_angle(a.rotation, b.rotation):
+        return False
+    return HEIGHT_RATIO[0] <= b.height / a.height <= 1.0 / HEIGHT_RATIO[0]
+
+
+def _is_block(box: _Box) -> bool:
+    return box.line_count >= 2 or (box.top - box.bottom) >= 2.0 * box.height
+
+
+def _column_beside(block: _Box, lines: Sequence[_Box]) -> list[_Box]:
+    """一块文字旁边那一列单行（从上到下）：离块不远的几行，加上和它们左对齐、在块上下范围里的短行。"""
+    near = [line for line in lines if line.line_count == 1 and _block_match(line, block) is not None]
+    if not near:
+        return []
+    sides = {line.left >= block.right for line in near}
+    if len(sides) != 1:
+        return []
+    right_side = sides.pop()
+    column = {id(line): line for line in near}
+    for line in lines:
+        if id(line) in column or line.line_count != 1:
+            continue
+        middle = (line.bottom + line.top) / 2
+        if not block.bottom - line.height <= middle <= block.top + line.height:
+            continue
+        if (line.left >= block.right) != right_side or (not right_side and line.right > block.left):
+            continue
+        if any(abs(line.left - other.left) <= STACK_SHIFT * line.height for other in near):
+            column[id(line)] = line
+    return sorted(column.values(), key=lambda box: -box.top)
+
+
+def legacy_restorations(texts: Mapping[str, str] | Sequence[str]) -> dict[str, str]:
+    """一批原文里能还原的老编码中文：``乱码串 → 还原的中文``。"""
+    restored: dict[str, str] = {}
+    for text in texts:
+        value = restore_legacy_text(text)
+        if value is not None:
+            restored[text] = value
+    return restored
