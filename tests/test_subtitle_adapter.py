@@ -24,6 +24,7 @@ from api.task_contracts import TaskOptions
 from config import CORE_TRANSLATION_PROMPT
 from core import tm_manager
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost, load_manifest
+from core.post_write_check import PROBLEM_UNIT, missing_translations, source_pieces
 from core.task_runner_messages import DoneMsg
 from settings import AppSettings, ExtensionSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
@@ -336,6 +337,77 @@ def test_gb18030_files_are_written_as_utf8_with_bom(tmp_path: Path) -> None:
     assert raw.startswith(codecs.BOM_UTF8) and "Été".encode() in raw
 
 
+# ── the check after writing (R5.15) ────────────────────────────────────────
+
+SPLIT = """1
+00:00:01,000 --> 00:00:03,000
+The site manager checks the delivery notes
+
+2
+00:00:03,100 --> 00:00:05,000
+<i>before the concrete is poured.</i>
+
+3
+00:00:06,000 --> 00:00:08,000
+Thank you.
+"""
+
+SPLIT_ASS = """[Script Info]
+ScriptType: v4.00+
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\i1}The site manager checks the delivery notes
+Dialogue: 0,0:00:03.10,0:00:05.00,Default,,0,0,0,,before the concrete is poured.{\\i0}
+Dialogue: 0,0:00:06.00,0:00:08.00,Default,,0,0,0,,Thank you.
+"""
+
+_SPLIT_FR = "Le chef de chantier vérifie les bons de livraison avant le coulage du béton."
+
+
+def _not_found(source: Path, out: Path, translations: dict[str, str]) -> list[str]:
+    """What the check after writing (``core/translation_core/rules_units.post_write_check``) lists."""
+    units = _units(source)
+    pieces = {unit.id: source_pieces(unit.marked) for unit in units}
+    return missing_translations([unit.text for unit in _units(out)], list(translations.items()), pieces=pieces)
+
+
+@pytest.mark.parametrize("name,body", [("a.srt", SPLIT), ("a.ass", SPLIT_ASS)], ids=["srt", "ass"])
+@pytest.mark.parametrize("mode", [MODE_TRANSLATION_ONLY, MODE_BILINGUAL])
+@pytest.mark.parametrize("with_marks", [False, True])
+def test_a_sentence_split_over_two_subtitles_is_found_after_writing(
+    tmp_path: Path, name: str, body: str, mode: str, with_marks: bool
+) -> None:
+    """Bilingual, each subtitle reads source then its half: the whole translation is never in one piece."""
+    source = _file(tmp_path, name, body)
+    halves = "<g1>Le chef de chantier vérifie les bons de livraison</g1> <g2>avant le coulage du béton.</g2>"
+
+    def translate(unit: TextUnit) -> Any:
+        if unit.marked:
+            return (_SPLIT_FR, halves) if with_marks else _SPLIT_FR
+        return "Merci."
+
+    out = tmp_path / f"out_{name}"
+    _text, review = _write(source, translate, mode, out=out)
+    assert any("按长短比例" in item.reason for item in review) is not with_marks
+    assert _not_found(source, out, {"c1-2": _SPLIT_FR, "c3": "Merci."}) == []
+
+
+@pytest.mark.parametrize("mode", [MODE_TRANSLATION_ONLY, MODE_BILINGUAL])
+def test_a_split_sentence_not_written_is_still_listed(tmp_path: Path, mode: str) -> None:
+    source = _file(tmp_path, "a.srt", SPLIT)
+    out = tmp_path / "out.srt"
+    # The sentence came back unchanged from the writer (never written): listed.
+    _write(source, lambda unit: unit.text if unit.marked else "Merci.", mode, out=out)
+    assert _not_found(source, out, {"c1-2": _SPLIT_FR, "c3": "Merci."}) == ["c1-2"]
+    # Written, then the second subtitle's half lost from the file: listed too.
+    _write(source, lambda unit: _SPLIT_FR if unit.marked else "Merci.", mode, out=out)
+    lines = out.read_text(encoding="utf-8").split("\n")
+    assert sum("coulage" in line for line in lines) == 1
+    out.write_text("\n".join(line for line in lines if "coulage" not in line), encoding="utf-8")
+    assert _not_found(source, out, {"c1-2": _SPLIT_FR, "c3": "Merci."}) == ["c1-2"]
+
+
 # ── a whole task ────────────────────────────────────────────────────────────
 
 _NON_ASCII = re.compile(r"[^\x00-\x7f⟦⟧]")
@@ -423,3 +495,6 @@ class SubtitleTypeRunTests(IsolatedAppDataTestCase):
         assert all("_双语" in name for name in names)
         srt = Path(next(r["output_path"] for r in done.file_results if r["name"] == "培训视频.srt")).read_text(encoding="utf-8")
         assert "00:01:05,200 --> 00:01:07,800\n今天我们主要讲一下\nFR " in srt
+        # The check after writing finds the sentences split over two subtitles (each source then its half).
+        assert PROBLEM_UNIT not in json.dumps(done.review, ensure_ascii=False)
+        assert [result["status"] for result in done.file_results] == ["completed"] * len(SAMPLES)

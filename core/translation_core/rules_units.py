@@ -12,7 +12,7 @@ from pathlib import Path
 from loguru import logger
 
 from core.format_adapter import AdapterError
-from core.post_write_check import PROBLEM_UNIT, STATUS_TEXT, missing_translations
+from core.post_write_check import PROBLEM_UNIT, STATUS_TEXT, missing_translations, source_pieces
 from core.translation_core.job import FileJob
 from core.translation_core.wording import PROTECT_HINT, REASON_PROTECTED
 from core.word_inline_marks import PLACE_MARKS_BATCH, InlineMarkEngine, place_marks, strip_marks
@@ -218,10 +218,12 @@ def post_write_check(job: FileJob) -> None:
         logger.warning(f"[{shell.label or '扩展'}] 成品体检读不了 {Path(output.path).name}：{exc!r}")
         shell.log("WARN", f"{job.name}：未能重新读取写好的文件做体检，请打开文件核对译文是否完整")
         return
-    missing = set(missing_translations((unit.text for unit in output_units), candidates))
+    by_id = {unit.id: unit for unit in job.units}
+    # 用 marked 把一句话拆到几处写回的单元（字幕跨条），双语成品里整句译文被各处原文隔开，按处核对。
+    pieces = {unit_id: source_pieces(by_id[unit_id].marked) for unit_id, _ in candidates if unit_id in by_id}
+    missing = set(missing_translations((unit.text for unit in output_units), candidates, pieces=pieces))
     if not missing:
         return
-    by_id = {unit.id: unit for unit in job.units}
     for unit in job.written:
         if unit.id in missing:
             source = by_id[unit.id]
