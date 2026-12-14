@@ -1263,7 +1263,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 if recorder is not None:
                     recorder.note_marks(self._inline_mark_engine)
 
-            self._queue.put(StatusMsg(phase_desc=f"状态：[阶段 3/{phase_total}] 正在生成双语 Word…"))
+            if settings.word_output.output_translation_only:
+                self._queue.put(StatusMsg(phase_desc=f"状态：[阶段 3/{phase_total}] 正在生成译文 Word…"))
+            else:
+                self._queue.put(StatusMsg(phase_desc=f"状态：[阶段 3/{phase_total}] 正在生成双语 Word…"))
             self._file_progress.emit_many("waiting", "generate")
             self._queue.put(
                 ProgressMsg(

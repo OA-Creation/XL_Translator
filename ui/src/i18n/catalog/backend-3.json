@@ -183,6 +183,10 @@
     "en": "Status: [Step 3/{0}] Generating bilingual workbooks…",
     "fr": "État : [Étape 3/{0}] Génération des classeurs bilingues…"
   },
+  "状态：[阶段 3/{0}] 正在生成译文表格…": {
+    "en": "Status: [Step 3/{0}] Generating translated workbooks…",
+    "fr": "État : [Étape 3/{0}] Génération des classeurs traduits…"
+  },
   "状态：[收尾中] 正在关闭 Excel…": {
     "en": "Status: [Finishing] Closing Excel…",
     "fr": "État : [Finalisation] Fermeture d'Excel…"

@@ -482,6 +482,25 @@ def test_missing_translations_still_reports_a_split_sentence_left_out() -> None:
     assert missing_translations(swapped, written, pieces=pieces) == ["c1-2"]
 
 
+def test_missing_translations_reports_a_share_found_only_in_the_next_cue() -> None:
+    """后一半漏写时，下一条里恰好有一样的字也不算找到：原文与译文之间只许隔格式代码，不许隔别的话。
+
+    以前允许隔任意 64 个字，800 条里约有 1 例把下一条的「oui」当成了这一处的译文。
+    """
+    pieces = {"c1-2": ["The manager checks", "the notes before pouring"]}
+    written = [("c1-2", "Le chef vérifie les bons oui")]
+    leaked = [
+        "The manager checks\nLe chef vérifie les bons",
+        "the notes before pouring",
+        "Thank you\nMerci oui",
+    ]
+    assert missing_translations(leaked, written, pieces=pieces) == ["c1-2"]
+    # 中间只有格式代码（SRT 标签、ASS 代码和换行）时照旧算找到。
+    for codes in ("</i>", "<i>", "{\\i1}", "\\N", "</font><font color=\"#ffffff\">"):
+        ok = ["The manager checks Le chef vérifie les bons", f"the notes before pouring{codes} oui"]
+        assert missing_translations(ok, written, pieces=pieces) == [], codes
+
+
 def test_missing_translations_finds_a_translation_cut_at_its_own_line_breaks() -> None:
     """Long paragraphs cut into units again when read back: a translation may span two units, at its line breaks."""
     written = [("L1", "Première ligne traduite.\nDeuxième ligne.\nTroisième ligne."), ("L4", "Suite.")]
