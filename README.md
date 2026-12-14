@@ -157,6 +157,10 @@ Get-FileHash "$env:USERPROFILE\Downloads\Translator_Windows_x64_<版本>_Setup.e
 
 </details>
 
+## 反馈
+
+普通问题欢迎直接提 issue；需要附原文件或涉及隐私的，请用软件左下角「反馈」私密发送。详见置顶说明。
+
 ## 接入智能体
 
 Translator 可作为 MCP 服务器，供 Claude Code、Cursor、Claude Desktop 等智能体调用，也可在终端用命令行翻译。在「扩展 → 智能体接入」点「复制接入说明」，发给智能体即可完成配置。手动配置和命令行用法见 [docs/MCP.md](docs/MCP.md)。

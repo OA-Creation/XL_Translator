@@ -1825,6 +1825,8 @@ export interface SegmentedOptions {
   /** 点了以后整页会重画、换成一个新控件的（设置页大多如此）：给个稳定的名字，新控件接着把滑块滑完，
    *  不会在重画那一刻跳到终点。 */
   motionKey?: string;
+  /** 每行放几个，放不下一行的（四个选项挤在窄栏里）排成几行几列，滑块在格子间移动。不给就是一行。 */
+  columns?: number;
 }
 
 // 滑块正在滑的那一段，按 motionKey 记：重画出来的新控件读到它就从同一时刻接着播。
@@ -1832,8 +1834,16 @@ const segSlides = new Map<string, { from: number; to: number; count: number; sta
 
 /** .seg：两三个互斥选项排成一条，白色滑块（.thumb）滑到选中项下面。 */
 export function createSegmented(options: SegmentedOptions): HTMLDivElement {
-  const root = el("div", { className: `seg n${options.options.length}` });
-  root.style.setProperty("--seg-n", String(Math.max(1, options.options.length)));
+  const count = Math.max(1, options.options.length);
+  const columns = Math.min(count, Math.max(1, Math.floor(options.columns ?? count)));
+  const root = el("div", { className: `seg n${options.options.length}${columns < count ? " grid" : ""}` });
+  root.style.setProperty("--seg-n", String(count));
+  if (columns < count) {
+    root.style.setProperty("--seg-cols", String(columns));
+    root.style.setProperty("--seg-rows", String(Math.ceil(count / columns)));
+  }
+  // 第 i 项在第几行第几列：滑块按自身宽高平移，格子等宽等高，所以列号、行号乘 100% 正好落到那一格。
+  const at = (i: number) => `translate(${(i % columns) * 100}%, ${Math.floor(i / columns) * 100}%)`;
   root.setAttribute("role", "radiogroup");
   if (options.ariaLabel) root.setAttribute("aria-label", options.ariaLabel);
   const thumb = el("span", { className: "thumb" });
@@ -1861,10 +1871,10 @@ export function createSegmented(options: SegmentedOptions): HTMLDivElement {
   // 靠 .thumb 的 CSS 过渡滑块就会直接跳过去。
   const paint = (from?: number, elapsed = 0) => {
     const index = indexOf(current);
-    const to = `translateX(${index * 100}%)`;
+    const to = at(index);
     thumb.style.transform = to;
     if (from !== undefined && from !== index && motionAllowed()) {
-      const slide = thumb.animate([{ transform: `translateX(${from * 100}%)` }, { transform: to }], { duration: T_BASE, easing: EASE_SNAP });
+      const slide = thumb.animate([{ transform: at(from) }, { transform: to }], { duration: T_BASE, easing: EASE_SNAP });
       slide.currentTime = elapsed;
     }
     buttons.forEach((button, i) => {

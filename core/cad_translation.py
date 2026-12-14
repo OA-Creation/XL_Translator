@@ -16,6 +16,7 @@ import copy
 import hashlib
 import os
 import platform
+import functools
 import inspect
 import re
 import shutil
@@ -66,6 +67,9 @@ from core.cad_layout import (
     unify_column_heights,
 )
 from core.cad_bilingual_v3 import (
+    V3_STEP_CALLOUTS,
+    V3_STEP_CELLS,
+    V3_STEP_NOTES,
     V3NoteBlockContext,
     apply_v3_bilingual_writeback,
     detect_v3_note_blocks,
@@ -194,6 +198,18 @@ CAD_DWG_STAGE_WEIGHTS: dict[str, int] = {
     "write": 15,
     "verify": 8,
 }
+
+
+# 写入段（进度条上 DWG 的 77%→92%）里各步占的份额：排版占前 60%，写 DXF 到 65%，
+# 剩下的是转回 DWG（转换工具不报进度，转完才到头）。
+_WRITE_SHARE_LAYOUT = 0.6
+_WRITE_SHARE_SAVED_DXF = 0.65
+# 排版时进度条最多每隔这么久刷新一次；运行日志每隔这么久报一句排到哪儿了，
+# 免得大图纸排版时日志长时间没有动静，看着像卡死。
+_WRITE_TICK_SECONDS = 0.5
+_WRITE_LOG_SECONDS = 20.0
+# 双语写回三级在排版那一截里各占的份额（设计说明、表格格子、图上标注）。
+_V3_STEP_SHARES = {V3_STEP_NOTES: (0.0, 0.1), V3_STEP_CELLS: (0.1, 0.3), V3_STEP_CALLOUTS: (0.3, 0.9)}
 
 
 def cad_stage_weights(path: str | Path) -> dict[str, int]:
@@ -903,7 +919,7 @@ class CadPipelineOptions:
     # layered 分图层：原文、仅译文、双语（原文在上）各放一个图层，可切换（见 core.cad_layers）。
     display_mode: str = "translation"
     # 分图层时打开图纸默认显示、复制布局用哪一版：translation 仅译文 / bilingual 双语。
-    layered_default: str = "translation"
+    layered_default: str = "bilingual"
     # 分图层时另外两层冻结并锁住（发给对方前用），否则只关掉。
     layered_lock_others: bool = False
     # compatible：译文改用 AutoCAD 自带字体（见 core.cad_writeback）；original：沿用原样式。
@@ -2728,6 +2744,12 @@ class CadTranslationPipeline:
         # Set per drawing by ``translate_file``: a DWG spends real time in the
         # converter at scan / write / verify.
         self._stage_weights: dict[str, int] = CAD_STAGE_WEIGHTS
+        # 进度只进不退：写入那一段的说明行以前按「第 0 步」报，会把已经往前走的进度拉回去。
+        self._percent_shown = 0.0
+        # 写入段里 _write_translations 占的那一截（分图层写两遍，各占一截），见 _write_tick。
+        self._write_span: tuple[float, float] = (0.0, _WRITE_SHARE_LAYOUT)
+        self._write_tick_at = 0.0
+        self._write_log_at = 0.0
 
 
     @staticmethod
@@ -2844,9 +2866,36 @@ class CadTranslationPipeline:
         weights = self._stage_weights
         stages = list(weights)
         before = sum(weights[name] for name in stages[: stages.index(stage)])
-        percent = before + weights[stage] * fraction
+        percent = max(self._percent_shown, before + weights[stage] * fraction)
+        self._percent_shown = percent
         if self.progress:
             self.progress(CadProgress(stage, done, total, round(percent, 2), message, level))
+
+    def _write_tick(self, fraction: float, done: int = 0, total: int = 1, message: str = "") -> None:
+        """写入段里排版这一截走到 ``fraction``（0~1）：先看停止，再刷新进度条。
+
+        没有说明行时最多每 ``_WRITE_TICK_SECONDS`` 刷一次，免得几千条译文刷几千次。
+        """
+        self._check_stop()
+        now = time.monotonic()
+        if not message and now - self._write_tick_at < _WRITE_TICK_SECONDS:
+            return
+        self._write_tick_at = now
+        low, high = self._write_span
+        self._emit("write", done, total, message, fraction=low + (high - low) * min(1.0, max(0.0, fraction)))
+
+    def _v3_progress(self, step: str, done: int, total: int) -> None:
+        """双语写回每排一条报一次：换算成排版那一截里的位置，隔一阵在运行日志里说一声排到哪儿了。"""
+        start, end = _V3_STEP_SHARES.get(step, (0.0, 0.9))
+        message = ""
+        now = time.monotonic()
+        if step == V3_STEP_CALLOUTS and done == 0 and total:
+            message = f"正在排图上标注的译文（共 {total} 条）"
+            self._write_log_at = now
+        elif total and now - self._write_log_at >= _WRITE_LOG_SECONDS:
+            message = f"正在排版译文：{step} {done}/{total}"
+            self._write_log_at = now
+        self._write_tick(start + (end - start) * (done / max(1, total)), done, max(1, total), message)
 
     def _convert(
         self,
@@ -2866,11 +2915,23 @@ class CadTranslationPipeline:
         stage start and moves once the conversion has really finished; the
         run log says when it started and how long it took.
         """
+        self._check_stop()
         self._emit(stage, 0, total, started)
         began = time.monotonic()
         convert(source, destination)
         seconds = f"{time.monotonic() - began:.1f}"
         self._emit(stage, done, total, finished.format(seconds))
+        self._check_stop()
+
+    def _stoppable(self, method: Callable[..., Path]) -> Callable[..., Path]:
+        """转换工具支持 ``should_stop`` 时把「停止」传进去：转换中点了停止，半秒内结束这次转换。"""
+        if self.stop_requested is None:
+            return method
+        try:
+            accepts = "should_stop" in inspect.signature(method).parameters
+        except (TypeError, ValueError):
+            accepts = False
+        return functools.partial(method, should_stop=self.stop_requested) if accepts else method
 
     def _save_dwg(self, translated_dxf: Path, staged: Path, version: str | None) -> None:
         """把写好译文的 DXF 存成 DWG；``version`` 为 None 时存默认的 2018 格式。"""
@@ -2879,8 +2940,8 @@ class CadTranslationPipeline:
             raise CadPipelineError("翻译 DWG 需要先连接图纸转换工具。")
         self._convert(
             "write",
-            converter.dxf_to_dwg if version is None
-            else lambda src, dst: converter.dxf_to_dwg(src, dst, version=version),
+            self._stoppable(converter.dxf_to_dwg) if version is None
+            else lambda src, dst: self._stoppable(converter.dxf_to_dwg)(src, dst, version=version),
             translated_dxf,
             staged,
             started="正在将译文转换回 DWG 图纸",
@@ -2915,13 +2976,15 @@ class CadTranslationPipeline:
             self._convert(
                 "write",
                 # 上面按签名查过支持 version；协议里没写这个参数（旧的转换器没有）。
-                lambda src, dst: converter.dwg_to_dxf(src, dst, version="ACAD2007"),  # pyright: ignore[reportCallIssue]
+                lambda src, dst: self._stoppable(converter.dwg_to_dxf)(src, dst, version="ACAD2007"),
                 source,
                 legacy_dxf,
                 started="正在读取原图里分栏说明的分栏",
                 finished="已读取原图的分栏，用时 {0} 秒",
             )
             parts = read_column_parts(legacy_dxf)
+        except CadStopRequested:
+            raise
         except (CadPipelineError, OSError, UnicodeError) as exc:
             logger.warning(f"[CAD] 读取原图的分栏失败，不拆栏：{exc}")
             return
@@ -2942,7 +3005,7 @@ class CadTranslationPipeline:
             raise CadPipelineError("翻译 DWG 需要先连接图纸转换工具。")
         self._convert(
             "verify",
-            self.converter.dwg_to_dxf,
+            self._stoppable(self.converter.dwg_to_dxf),
             staged,
             verification_dxf,
             started="正在重新读取译文图纸以进行校验",
@@ -3096,6 +3159,7 @@ class CadTranslationPipeline:
         started_at = time.perf_counter()
         timings: dict[str, float] = {}
         self._stage_weights = cad_stage_weights(source)
+        self._percent_shown = 0.0
         with tempfile.TemporaryDirectory(prefix="xl-cad-") as temporary:
             temp_root = Path(temporary)
             work_dxf = temp_root / f"{source.stem}.dxf"
@@ -3110,7 +3174,7 @@ class CadTranslationPipeline:
                 # 运行日志，进度在转换真正完成时才前进。
                 self._convert(
                     "scan",
-                    self.converter.dwg_to_dxf,
+                    self._stoppable(self.converter.dwg_to_dxf),
                     source,
                     work_dxf,
                     started="正在转换图纸格式（DWG → DXF）",
@@ -3215,11 +3279,13 @@ class CadTranslationPipeline:
             if not texts:
                 texts = list(dict.fromkeys(unit.plain_text for unit in candidates))
             # V3 译前单行 TEXT 设计说明聚类与续行合并：合并完整条款进翻译列表，免去半截断行碎片化误翻。
+            self._check_stop()
             v3_note_ctx = (
                 detect_v3_note_blocks(records, units, candidates, _plain_text)
                 if use_bilingual_v3
                 else V3NoteBlockContext()
             )
+            self._check_stop()
             if use_bilingual_v3 and v3_note_ctx.extra_texts:
                 # 分图层的「仅译文」那一版还要逐行写，续行碎片也得有译文，不去掉。
                 filtered_texts = (
@@ -3286,6 +3352,12 @@ class CadTranslationPipeline:
                 "merge_groups": merge_groups,
             }
             layered_report: dict[str, Any] | None = None
+            # 进度条从这里起算「生成文件」：以前要等设计说明排完才报第一句，大图纸在 77% 的
+            # 「正在翻译图纸文字」上一停就是半小时。
+            self._write_span = (0.0, _WRITE_SHARE_LAYOUT)
+            self._write_tick_at = self._write_log_at = time.monotonic()
+            self._check_stop()
+            self._emit("write", 0, 1, "正在把译文写入图纸并排版")
             if layered:
                 outcome, layered_report = self._write_layered(
                     records, options=options, can_mark=can_mark, use_bilingual_v3=use_bilingual_v3,
@@ -3310,8 +3382,11 @@ class CadTranslationPipeline:
             if changed_leaders and is_enabled(CAD_MLEADER_TEXT):
                 drop_proxy_graphics(records, changed_leaders)
             write_started = time.perf_counter()
+            self._check_stop()
             translated_dxf = temp_root / f"{source.stem}_translated.dxf"
             _write_dxf_records(translated_dxf, records, dxf_encoding)
+            self._write_span = (0.0, 1.0)
+            self._write_tick(_WRITE_SHARE_SAVED_DXF)
             shutil.copy2(translated_dxf, evidence_dir / "translated.dxf")
             persisted_work_dxf = output.with_suffix(output.suffix + ".work.dxf")
             if options.keep_work_dxf:
@@ -3619,10 +3694,11 @@ class CadTranslationPipeline:
         """
         default_kind = default_kind_of(options.layered_default)
         passes: dict[str, tuple[list[DxfRecord], _WriteOutcome]] = {}
-        for kind, mode, label in (
-            ("translation", "translation", "仅译文"),
-            ("bilingual", "source_first", "双语"),
+        for kind, mode, label, span in (
+            ("translation", "translation", "仅译文", (0.0, 0.2)),
+            ("bilingual", "source_first", "双语", (0.2, 0.55)),
         ):
+            self._write_span = span
             copy_records = list(records)
             pass_stats = stats if kind == default_kind else copy.deepcopy(stats)
             self._emit("write", 0, 1, f"分图层写入：正在排「{label}」那一版")
@@ -3638,6 +3714,8 @@ class CadTranslationPipeline:
                 **write_kwargs,
             )
             passes[kind] = (copy_records, outcome)
+        self._write_span = (0.0, _WRITE_SHARE_LAYOUT)
+        self._write_tick(0.55 / _WRITE_SHARE_LAYOUT)
         names = layer_names(options.source_lang, options.target_lang, texts)
         merged, report = merge_layered(
             records,
@@ -3649,6 +3727,7 @@ class CadTranslationPipeline:
             can_mark=can_mark,
         )
         records[:] = merged
+        self._write_tick(1.0)
         summary = layered_summary(report, names, default_kind)
         if report.unsupported:
             summary = [f"这张图纸没有实体句柄（R12 格式），无法分图层，已按「{'仅译文' if default_kind == 'translation' else '双语'}」写入"]
@@ -3751,10 +3830,13 @@ class CadTranslationPipeline:
                 translated_plain_fn=_translated_plain,
                 cjk_fonts=_CJK_TRANSLATION_FONTS,
                 mtext_columns_fn=mtext_columns,
+                check_stop=self._check_stop,
+                progress=self._v3_progress,
             )
             if use_bilingual_v3
             else None
         )
+        self._write_tick(0.9)
         v3_handled_heads = v3_stats.handled_head_ids if v3_stats is not None else set()
         v3_replaced_source_units = v3_stats.replaced_source_units if v3_stats is not None else 0
         if v3_stats is not None:
@@ -3781,7 +3863,9 @@ class CadTranslationPipeline:
         column_pending: dict[int, ColumnTranslation] = {}
         # 改过字的多重引线（按 0 记录认）：写盘前删掉它们存着的旧图形缓存（开关 cad_mleader_text）。
         changed_leaders: set[int] = set()
-        for unit in reversed(candidates):
+        for unit_no, unit in enumerate(reversed(candidates)):
+            if unit_no % 200 == 0:
+                self._check_stop()
             fully = bool(unit.runs) and all(
                 run.text in written or run.text in unchanged
                 for run in unit.runs if _has_translatable_content(run.text)
@@ -3869,6 +3953,7 @@ class CadTranslationPipeline:
                 stats.restyled += 1
             if unit.entity_type in {"TEXT", "ATTRIB"} or _loose_attdef_as_text(records, unit, start):
                 fit_sources[id(records[start])] = unit.plain_text
+        self._write_tick(0.92)
         tables_synced = apply_table_cells(records, table_plans, can_mark=can_mark)
         if merge_groups:
             def restyle_merged(start: int, piece: str) -> None:
@@ -3896,6 +3981,7 @@ class CadTranslationPipeline:
         source_scaled: list[dict[str, Any]] = []
         bilingual_omitted: list[dict[str, Any]] = []
         bilingual_outside: list[dict[str, Any]] = []
+        self._write_tick(0.93)
         if column_pending:
             numbers = {id(record): number for number, record in enumerate(r for r in records if r.code == 0)}
             pieces, fitted = place_column_translations(
@@ -3964,6 +4050,7 @@ class CadTranslationPipeline:
                 scaled=source_scaled,
             )
             stats.source_scaled = len(source_scaled)
+            self._write_tick(0.94)
             if source_scaled:
                 self._emit("write", 0, 1, _source_scaled_message(source_scaled))
             # 一列上下排的说明（每条一段多行文字）：双语的译文接在原文后面，会压到下一条，
@@ -3978,6 +4065,7 @@ class CadTranslationPipeline:
                     settings=FitSettings(options.fit_default_scale, options.fit_min_scale),
                     unresolved=layout_unresolved,
                 )
+            self._write_tick(0.95)
             # 「对齐」「布满」的单行文字：CAD 把译文撑满原来两点之间，长了就压得极小极窄。
             # 压得比默认比例还狠的改普通左对齐，下一步照常按旁边的文字和线缩。
             if not bilingual and is_enabled(CAD_ALIGNED_TEXT_FIT):
@@ -4003,6 +4091,7 @@ class CadTranslationPipeline:
                 wrapped=layout_wrapped,
             )
             stats.layout_wrapped = len(layout_wrapped)
+            self._write_tick(0.96)
             # 折成两行会多出文字实体，后面的序号要重新数。
             ordinals = {id(record): number for number, record in enumerate(r for r in records if r.code == 0)}
             handles.finish()
@@ -4014,6 +4103,7 @@ class CadTranslationPipeline:
                 FitSettings(options.fit_default_scale, options.fit_min_scale),
                 layout_unresolved,
             )
+            self._write_tick(0.97)
             # 用线画的明细表里每格一段多行文字：英文按原宽度自动换行会压到下一行格子，
             # 不换行的伸过格线。换行宽度改成格子给的宽度，仍放不下再缩字高。
             stats.layout_fitted += fit_cell_mtext(
@@ -4023,6 +4113,7 @@ class CadTranslationPipeline:
                 FitSettings(options.fit_default_scale, options.fit_min_scale),
                 layout_unresolved,
             )
+            self._write_tick(0.98)
             # 格子外的多行文字（说明、图名、引出注释）：没设宽度的一行伸过旁边的文字和线，
             # 设了宽度的多折几行压到下面，按四周能用的空间缩（双语的说明另有排法）。
             if not bilingual and is_enabled(CAD_LOOSE_MTEXT_FIT):
@@ -4033,6 +4124,7 @@ class CadTranslationPipeline:
                     FitSettings(options.fit_default_scale, options.fit_min_scale),
                     layout_unresolved,
                 )
+            self._write_tick(0.99)
             # 同一列说明有的缩了、有的没缩：整列按最小的那条统一，字高一致。
             unified = unify_column_heights(
                 records,
@@ -4061,6 +4153,7 @@ class CadTranslationPipeline:
         elif layout_unresolved:
             stats.layout_unresolved = len(layout_unresolved)
         sync_start_points(records, signatures_before, _plain_text)
+        self._write_tick(1.0)
         return _WriteOutcome(
             written=written, unchanged=unchanged, layout_unresolved=layout_unresolved,
             source_scaled=source_scaled, bilingual_outside=bilingual_outside,
@@ -4405,6 +4498,62 @@ def _hidden_window_options() -> dict[str, Any]:
     return {"startupinfo": startupinfo, "creationflags": subprocess.CREATE_NO_WINDOW}  # pyright: ignore[reportAttributeAccessIssue]
 
 
+# 转换工具运行时多久看一次「停止」：点了停止，最多等这么久就结束本次转换。
+_CONVERT_POLL_SECONDS = 0.5
+
+
+def _run_converter_process(
+    command: list[str],
+    *,
+    timeout: float,
+    should_stop: Callable[[], bool] | None,
+    on_abort: Callable[[], None] | None = None,
+    **popen_kwargs: Any,
+) -> None:
+    """跑一次转换命令，和 ``subprocess.run(check=True, timeout=...)`` 一样报错，另外每半秒看一次停止。
+
+    以前一直等到转换结束或超时，大图纸转回 DWG 要几分钟，点了停止也只能干等。点了停止就结束
+    这个进程（``on_abort`` 再把经 LaunchServices 起的 ODA 实例一起结束），抛 :class:`CadStopRequested`。
+    """
+    if should_stop is None:
+        try:
+            subprocess.run(
+                command, check=True, timeout=timeout,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,  # noqa: UP022 — 旧测试按这两个参数名替换 subprocess.run
+                text=True, **popen_kwargs,
+            )
+        except subprocess.TimeoutExpired:
+            if on_abort is not None:
+                on_abort()
+            raise
+        return
+    process = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **popen_kwargs,
+    )
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            stdout, stderr = process.communicate(timeout=_CONVERT_POLL_SECONDS)
+            break
+        except subprocess.TimeoutExpired:
+            stopping = should_stop is not None and should_stop()
+            if not stopping and time.monotonic() < deadline:
+                continue
+            process.kill()
+            try:
+                process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                # 它起的子进程还拿着输出管道：不再等，管道交给垃圾回收。
+                pass
+            if on_abort is not None:
+                on_abort()
+            if stopping:
+                raise CadStopRequested("已停止；已完成的部分已保留。") from None
+            raise subprocess.TimeoutExpired(command, timeout) from None
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, command, stdout, stderr)
+
+
 class SubprocessCadConverter:
     """Small adapter for an installed ODA File Converter executable.
 
@@ -4456,7 +4605,14 @@ class SubprocessCadConverter:
         return _DXF_EOF_RE.search(tail) is not None
 
     def _run_macos_app(
-        self, app_bundle: Path, args: list[str], output_dir: Path, stem: str, output_type: str, timeout: int
+        self,
+        app_bundle: Path,
+        args: list[str],
+        output_dir: Path,
+        stem: str,
+        output_type: str,
+        timeout: int,
+        should_stop: Callable[[], bool] | None = None,
     ) -> Path:
         """Launch ODA through LaunchServices and wait until it has exited.
 
@@ -4475,19 +4631,15 @@ class SubprocessCadConverter:
         """
         launcher = shutil.which("open") or "/usr/bin/open"
         command = [launcher, "-n", "-g", "-W", "-a", str(app_bundle), "--args", *args]
-        try:
-            subprocess.run(
-                command,
-                check=True,
-                timeout=timeout,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
-        except subprocess.TimeoutExpired as exc:
-            # 卡住的那个 ODA 实例不会随 open 一起退出；它的参数里带着本次独有的
+
+        def end_oda_instance() -> None:
+            # 卡住或被停止的那个 ODA 实例不会随 open 一起退出；它的参数里带着本次独有的
             # 临时目录，按它结束，不碰用户自己开着的其他实例。
             subprocess.run(["pkill", "-f", args[0]], check=False, capture_output=True)
+
+        try:
+            _run_converter_process(command, timeout=timeout, should_stop=should_stop, on_abort=end_oda_instance)
+        except subprocess.TimeoutExpired as exc:
             raise CadPipelineError(f"图纸转换超时（{timeout} 秒）。") from exc
         except subprocess.CalledProcessError as exc:
             if exc.returncode < 0:
@@ -4516,7 +4668,14 @@ class SubprocessCadConverter:
             size_mb = 0
         return self.timeout + 30 * size_mb
 
-    def _run(self, source: Path, destination: Path, output_type: str, version: str = DWG_DEFAULT_OUTPUT) -> Path:
+    def _run(
+        self,
+        source: Path,
+        destination: Path,
+        output_type: str,
+        version: str = DWG_DEFAULT_OUTPUT,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> Path:
         destination.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="xl-cad-convert-") as temp:
             in_dir = Path(temp) / "in"
@@ -4537,12 +4696,13 @@ class SubprocessCadConverter:
             timeout = self._timeout_for(source)
             app_bundle = self._macos_app_bundle()
             if app_bundle is not None:
-                produced = self._run_macos_app(app_bundle, command[1:], out_dir, source.stem, output_type, timeout)
+                produced = self._run_macos_app(
+                    app_bundle, command[1:], out_dir, source.stem, output_type, timeout, should_stop,
+                )
             else:
                 try:
-                    subprocess.run(
-                        command, check=True, timeout=timeout, cwd=str(temp), env=env,
-                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                    _run_converter_process(
+                        command, timeout=timeout, should_stop=should_stop, cwd=str(temp), env=env,
                         **_hidden_window_options(),
                     )
                 except subprocess.TimeoutExpired as exc:
@@ -4557,8 +4717,22 @@ class SubprocessCadConverter:
             shutil.copy2(produced, destination)
         return destination
 
-    def dwg_to_dxf(self, source: Path, destination: Path, version: str = DWG_DEFAULT_OUTPUT) -> Path:
-        return self._run(source, destination, "DXF", version)
+    def dwg_to_dxf(
+        self,
+        source: Path,
+        destination: Path,
+        version: str = DWG_DEFAULT_OUTPUT,
+        *,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> Path:
+        return self._run(source, destination, "DXF", version, should_stop)
 
-    def dxf_to_dwg(self, source: Path, destination: Path, version: str = DWG_DEFAULT_OUTPUT) -> Path:
-        return self._run(source, destination, "DWG", version)
+    def dxf_to_dwg(
+        self,
+        source: Path,
+        destination: Path,
+        version: str = DWG_DEFAULT_OUTPUT,
+        *,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> Path:
+        return self._run(source, destination, "DWG", version, should_stop)

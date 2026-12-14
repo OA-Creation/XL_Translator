@@ -36,6 +36,8 @@ def _run(tmp_path: Path, source: Path = SAMPLE, translations: dict[str, str] = F
     work = tmp_path / "plan.dxf"
     shutil.copy(source, work)
     messages: list[str] = []
+    # 这些用例按「仅译文」那一版写断言；默认是双语，见 test_layered_default_is_bilingual。
+    options.setdefault("layered_default", "translation")
     result = CadTranslationPipeline(
         converter=None,
         translator=lambda texts, glossary: {text: translations[text] for text in texts if text in translations},
@@ -219,6 +221,10 @@ class _EveryText(dict):
 
     def __missing__(self, text):
         return f"FR {text}"
+
+
+def test_layered_default_is_bilingual():
+    assert CadPipelineOptions(target_lang="fr").layered_default == "bilingual"
 
 
 def test_model_space_only_drawing_gets_three_states_and_no_layout(tmp_path):
