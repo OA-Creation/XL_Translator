@@ -2480,12 +2480,14 @@ function renderDetail(): void {
     onSelect: () => void openTaskLocalFile(reference.path, reference.reveal),
   }));
   if (task.terminal && (task.surface === "tm_clean" || task.surface === "cleaner")) {
+    // 同一种任务也用来「交给模型裁决冲突」：那种任务没有清洗建议，回记忆库看裁决结果。
+    const judging = record(record(task.task_snapshot).tm).mode === "conflict_judge";
     actions.append(
       createButton({
-        label: t("查看清洗建议"),
+        label: judging ? t("查看裁决结果") : t("查看清洗建议"),
         icon: "book",
         size: "mini",
-        onClick: () => navigate("library", { reviewCleanTaskId: task.task_id }),
+        onClick: () => (judging ? navigate("library", {}) : navigate("library", { reviewCleanTaskId: task.task_id })),
       }),
     );
   }

@@ -547,20 +547,30 @@ class TranslationTaskManager:
                 spec.page_key,
                 busy_connection_ids=self._busy_connection_ids(),
             )
+            tm_job = "conflicts" if selected_options.tm_job == "conflicts" else "clean"
             task_snapshot: dict[str, object] = {
                 "surface": normalized_surface,
                 "lang_pair": lang_pair,
-                "tm": {"mode": "suggestion_only", "writes_on_start": False},
+                # 冲突裁决会直接改自动保存、未固定的条目（可撤销）；清洗只出建议。
+                "tm": (
+                    {"mode": "conflict_judge", "writes_on_start": True}
+                    if tm_job == "conflicts"
+                    else {"mode": "suggestion_only", "writes_on_start": False}
+                ),
                 "selected_file_count": 0,
                 "connections": self._connection_summaries(context),
             }
             return self._prepared_from_context(
                 surface=normalized_surface,
                 source_path="",
-                source_label=f"语言对 {lang_pair}",
+                source_label=(
+                    f"语言对 {lang_pair} · 冲突裁决" if tm_job == "conflicts" else f"语言对 {lang_pair}"
+                ),
                 files=[],
                 settings=settings,
-                options=TaskOptions(**{**selected_options.__dict__, "lang_pair": lang_pair}),
+                options=TaskOptions(
+                    **{**selected_options.__dict__, "lang_pair": lang_pair, "tm_job": tm_job}
+                ),
                 source_lang="",
                 task_snapshot=task_snapshot,
                 context=context,
@@ -821,6 +831,7 @@ class TranslationTaskManager:
             if not spec.requires_source:
                 runner = self._build_clean_runner(
                     lang_pair=str(prepared.options.lang_pair or ""),
+                    job=str(prepared.options.tm_job or "clean"),
                     settings=prepared.settings,
                     key_overrides=prepared.key_overrides,
                     api_scheduler=api_schedulers.get("cleaner"),

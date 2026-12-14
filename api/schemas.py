@@ -220,6 +220,8 @@ class TaskStartRequest(BaseModel):
     # 缺「PDF 处理组件」时「用图像翻译继续」：这一次全部用图像翻译（见 TaskOptions）。
     pdf_image_route_once: bool = False
     lang_pair: str | None = None
+    # 记忆库任务：clean 清洗（默认），conflicts 一键让模型裁决冲突（见 TaskOptions）。
+    tm_job: Literal["clean", "conflicts"] = "clean"
     confirmation_token: str | None = None
     # 「接着上次继续」：上一次任务的输出目录。runner 只读取它里面的既有译文，
     # 绝不往里写；本次输出仍然新建目录。

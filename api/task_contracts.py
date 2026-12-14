@@ -99,6 +99,8 @@ class TaskOptions:
     # 设置里的翻译方式不动（maple 2026-12-03）。
     pdf_image_route_once: bool = False
     lang_pair: str | None = None
+    # 记忆库任务做哪件事：clean（清洗，默认）或 conflicts（一键让模型裁决待裁决冲突）。
+    tm_job: str = "clean"
     # 「接着上次继续」时上一次任务的输出目录；runner 只读它，不往里写。
     resume_output_dir: str | None = None
     # 「翻译」页一键开始的一批任务共用的输出文件夹（批量接口建好后填进来）。设了它，

@@ -147,6 +147,26 @@ CREATE TABLE IF NOT EXISTS tm_cleaning_suggestions (
     created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS tm_conflict_verdicts (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id         TEXT NOT NULL,
+    candidate_id     INTEGER NOT NULL,
+    entry_id         INTEGER,
+    lang_pair        TEXT NOT NULL,
+    source_text      TEXT NOT NULL,
+    current_target   TEXT NOT NULL,
+    candidate_target TEXT NOT NULL,
+    decision         TEXT NOT NULL,
+    reason           TEXT NOT NULL DEFAULT '',
+    new_target       TEXT NOT NULL DEFAULT '',
+    current_note     TEXT NOT NULL DEFAULT '',
+    candidate_note   TEXT NOT NULL DEFAULT '',
+    state            TEXT NOT NULL DEFAULT 'suggested',
+    undo_json        TEXT NOT NULL DEFAULT '',
+    created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 TM_SCHEMA_VERSION = 3
@@ -2117,10 +2137,12 @@ def clear_entries(*, lang_pair: str | None = None) -> int:
             cursor = conn.execute("DELETE FROM tm_entries WHERE lang_pair = ?", [lang_pair])
             conn.execute("DELETE FROM tm_conflict_candidates WHERE lang_pair = ?", [lang_pair])
             conn.execute("DELETE FROM tm_cleaning_suggestions WHERE lang_pair = ?", [lang_pair])
+            conn.execute("DELETE FROM tm_conflict_verdicts WHERE lang_pair = ?", [lang_pair])
         else:
             cursor = conn.execute("DELETE FROM tm_entries")
             conn.execute("DELETE FROM tm_conflict_candidates")
             conn.execute("DELETE FROM tm_cleaning_suggestions")
+            conn.execute("DELETE FROM tm_conflict_verdicts")
         return int(cursor.rowcount)
 
 
