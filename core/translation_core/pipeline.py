@@ -49,6 +49,7 @@ from core.translation_core.wording import (
     TRANSLATE_SHARE,
 )
 from core.document_profile import append_profile
+from core.adapter_subprocess_host import AdapterStopped, stop_with
 from core.format_adapter import AdapterError
 from core.language_preflight import AUTO_SOURCE_LANG, preflight_file_source_languages
 from core.language_registry import get_source_lang_display
@@ -137,7 +138,11 @@ class CoreFlow:
         shell.file_progress(path, "active", "extract")
         shell.progress(index, 0.0, STAGE_READ, "正在读取")
         try:
-            units = shell.host.extract(path, shell.options)
+            # 用户装的扩展在子进程里取字：按了停止就结束它，不等它取完（最长 120 秒）。
+            with stop_with(shell.stop_event):
+                units = shell.host.extract(path, shell.options)
+        except AdapterStopped as exc:
+            raise Stopped() from exc
         except AdapterError as exc:
             raise Failure(exc, "无法读取此文件。") from exc
         job = FileJob(shell=shell, index=index, item=item, path=path, units=units)
