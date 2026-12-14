@@ -96,3 +96,20 @@ def test_bench_runs_on_a_synthetic_sample(tmp_path):
     assert result["unplaced"] == 0
     assert (tmp_path / "metrics.json").exists()
     assert "dense_rooms" in (tmp_path / "metrics.md").read_text(encoding="utf-8")
+
+
+def test_run_takes_given_drawings_only(tmp_path, capsys):
+    """Mac 复测真图时用：``run --drawing 图``只跑给的图，不跑合成样图；DWG 没给转换工具就停下说明。"""
+    drawing = ROOT / "tests" / "fixtures" / "cad" / "layout_bench" / "dense_rooms.dxf"
+    assert bench.main(["run", "--drawing", str(drawing), "--out", str(tmp_path / "out")]) == 0
+    names = [item["name"] for item in __import__("json").loads((tmp_path / "out" / "metrics.json").read_text("utf-8"))]
+    assert names == ["dense_rooms"]
+    capsys.readouterr()
+    dwg = tmp_path / "a.dwg"
+    dwg.write_bytes(b"AC1032")
+    try:
+        bench.main(["run", "--drawing", str(dwg), "--out", str(tmp_path / "dwg")])
+    except SystemExit as exc:
+        assert "--converter" in str(exc)
+    else:
+        raise AssertionError("DWG 没给转换工具应停下")
