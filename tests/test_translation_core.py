@@ -90,6 +90,7 @@ class _Engine(FakeEngine):
         return super().chat(system, user)
 
 
+_ELAPSED = re.compile(r"用时 [0-9.]+ 秒")
 _FORMATS = ("pptx", "text", "subtitle")
 
 #: （名字, 原文语言, 双语对照, 「自动识别场景」）
@@ -176,8 +177,11 @@ class CoreFlowFormatTests(IsolatedAppDataTestCase):
             "calls": Counter(tuple(batch) for batch in engine.calls),
             "prompts": Counter(engine.prompts),
             "chats": Counter(engine.chats),
+            # 「用时 0.0 秒」随机器快慢变（Windows 运行器上 0.0 / 0.1 都见过），比的是内容，不比耗时。
             "logs": Counter(
-                (message.level, message.message) for message in messages if isinstance(message, LogMsg)
+                (message.level, _ELAPSED.sub("用时 ? 秒", message.message))
+                for message in messages
+                if isinstance(message, LogMsg)
             ),
         }
 

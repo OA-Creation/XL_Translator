@@ -336,16 +336,23 @@ class RouteSharingTests(unittest.TestCase):
     def test_waiter_reprobes_when_the_leader_hits_a_passing_failure(self) -> None:
         calls = {"responses": 0}
         lock = threading.Lock()
+        # 先发的那个要等「等的那个」试完第一条线路、进了等待才失败：以前靠 sleep 排先后，
+        # 运行器一忙，等的那个还没开始等，先发的就已经失败了，它照收失败（macOS 打包 2026-12-14）。
+        waiter_tried_first_route = threading.Event()
 
         def send(route, api_key, payload, budget):
             budget.take()
+            is_waiter = '"waiter"' in json.dumps(payload, ensure_ascii=False)
             if route.mode == "chat":
                 time.sleep(0.1)
+                if is_waiter:
+                    waiter_tried_first_route.set()
                 raise self._status(route, 404, {"error": {"message": "unknown endpoint"}})
             with lock:
                 calls["responses"] += 1
                 first = calls["responses"] == 1
             if first:
+                waiter_tried_first_route.wait(2)
                 time.sleep(0.1)
                 raise self._status(route, 503, {"error": {"message": "busy"}})
             return "OK"
