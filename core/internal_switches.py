@@ -209,6 +209,10 @@ PDF_SCAN_OVERLAY_FALLBACK = "pdf_scan_overlay_fallback"
 # 扫描图上面、原图里的字没盖住；现在按扫描页走：有图像模型整页图像翻译，没有时（开关 pdf_scan_overlay_fallback）
 # 识别后盖字。盖字时只拿掉看不见的那层字，看得见的字留着照常翻。会改译文，先默认关，等批测。
 PDF_SCAN_HIDDEN_TEXT = "pdf_scan_hidden_text"
+# PDF 段落重排（BabelDOC）静默跳过旋转 90°/270° 的竖排文字行（反馈 #43：发票左侧竖排的阿拉伯文窄条原样留着），
+# 逐页检查以前只看横排成句行、看不见它们，判通过。开着时这类行原样留在译文里就判「有段落没有翻译」，退回别的
+# 方式（原位替换能处理竖排）。会改走法，先默认关，等批测。
+PDF_CHECK_ROTATED_UNTRANSLATED = "pdf_check_rotated_untranslated"
 
 # CAD 仅译文：四周没有格线的多行文字（说明、图名、引出注释）译文变长时也防溢出（core.cad_loose_mtext）。
 # 以前只管格子里的多行文字，格子外的不缩也不报告：没设宽度的一行伸过旁边的文字、线，设了宽度的多折几行压到下面。
@@ -297,6 +301,7 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_COLUMN_EDGE: True,
     PDF_SCAN_OVERLAY_FALLBACK: False,
     PDF_SCAN_HIDDEN_TEXT: False,
+    PDF_CHECK_ROTATED_UNTRANSLATED: False,
     CAD_OTHER_LAYOUTS: False,
     CAD_DIMENSION_TEXT: False,
     CAD_MLEADER_TEXT: False,

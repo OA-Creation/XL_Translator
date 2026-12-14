@@ -114,6 +114,8 @@ class _Line:
     script_texts: list[str] = field(default_factory=list)
     #: 比这一行最大的字小一截的字，挨着的几截连成一项（不管基线错没错开）
     small_runs: list[str] = field(default_factory=list)
+    #: 不是横排向右的行（竖排、旋转 90°/180°/270°）：段落重排会把它们原样跳过
+    rotated: bool = False
 
 
 def _inside(bbox, regions) -> bool:
@@ -142,9 +144,10 @@ def _lines(page, skip=()) -> list[_Line]:
                 x0, y0 = min(float(span["bbox"][0]) for span in spans), min(float(span["bbox"][1]) for span in spans)
                 x1, y1 = max(float(span["bbox"][2]) for span in spans), max(float(span["bbox"][3]) for span in spans)
             scripts = _script_spans(spans)
+            dx, dy = (float(value) for value in (line.get("dir") or (1.0, 0.0)))
             out.append(_Line(_ZERO_WIDTH.sub("", text), sizes, (x0, y0, x1, y1), scripts,
                              [str(span.get("text") or "") for span, script in zip(spans, scripts) if script],
-                             _small_runs(spans)))
+                             _small_runs(spans), rotated=abs(dy) >= 0.01 or dx <= 0))
     return out
 
 
@@ -251,6 +254,54 @@ def _untranslated(source_lines: list[_Line], output_text: str) -> tuple[int, int
     return kept, total, sample
 
 
+_ANY_WORD = re.compile(r"[^\W\d_]{2,}")
+_ANY_LETTER = re.compile(r"[^\W\d_]")
+_ROTATED_MIN_WORDS = 3
+_ROTATED_DIGIT_SHARE = 0.2
+_ROTATED_MIN_LETTERS = 10
+
+
+def _foreign_letters(text: str, target_lang: str) -> int:
+    """``text`` 里不是目标语言文字的字母数：译成中日韩时汉字、假名、谚文以外的字母；译成别的语言时，
+    目标文字（core.pdf_babeldoc_geometry._TARGET_SCRIPTS，没列的按拉丁字母）以外的字母。"""
+    from core.pdf_babeldoc_geometry import _SCRIPTS, _TARGET_SCRIPTS
+
+    letters = _ANY_LETTER.findall(text)
+    lang = str(target_lang or "").lower().split("-", 1)[0].split("_", 1)[0]
+    if lang in _CJK_TARGETS:
+        return sum(1 for ch in letters if not _CJK.match(ch))
+    own = _SCRIPTS.get(_TARGET_SCRIPTS.get(lang, ""))
+    if own is not None:
+        return sum(1 for ch in letters if not own.match(ch))
+    return sum(1 for ch in letters if not ("A" <= ch <= "z" or "\u00c0" <= ch <= "\u024f"))
+
+
+def _rotated_untranslated(source_lines: list[_Line], output_text: str, target_lang: str) -> tuple[int, str]:
+    """(原样留在译文里的竖排/旋转原文行的外文字母数, 第一行的开头)。
+
+    段落重排（BabelDOC）不翻旋转的行，原样留着（反馈 #43 发票左侧竖排的阿拉伯文窄条）。只算像句子的：至少
+    3 个词、数字不超过两成（论文页边竖排的 arXiv 编号「arXiv:2301.00001v1 [cs.CL] 1 Jan 2023」不算）、含目标
+    语言以外的字母。"""
+    haystack = _normalized(output_text)
+    kept = 0
+    sample = ""
+    for line in source_lines:
+        if not line.rotated:
+            continue
+        text = line.text
+        if len(_ANY_WORD.findall(text)) < _ROTATED_MIN_WORDS:
+            continue
+        visible = [ch for ch in text if not ch.isspace()]
+        if not visible or sum(ch.isdigit() for ch in visible) > _ROTATED_DIGIT_SHARE * len(visible):
+            continue
+        foreign = _foreign_letters(text, target_lang)
+        needle = _normalized(text)
+        if foreign and needle and needle in haystack:
+            kept += foreign
+            sample = sample or needle[:40]
+    return kept, sample
+
+
 def _only_script_marks_glued(lost: list[str], source_lines: list[_Line], output_lines: list[_Line],
                              src_text: str, out_text: str) -> bool:
     """少了的数都是原文上下标里单独的编号（作者右上角的 ¹ ²），译文一个数字字符也没少，译文多出来的数
@@ -287,7 +338,11 @@ def check_pages(source_pdf: Path, output_pdf: Path, pages: list[int], *, target_
     这几块里的字不算。"""
     from core import pdf_babeldoc_geometry as geometry
     from core import pdf_layout_loss as loss
-    from core.internal_switches import UNTRANSLATED_SOURCE_WORDS, is_enabled
+    from core.internal_switches import (
+        PDF_CHECK_ROTATED_UNTRANSLATED,
+        UNTRANSLATED_SOURCE_WORDS,
+        is_enabled,
+    )
     from core.pdf_component import require_fitz
     from core.pdf_leftover_words import LEFTOVER_MIN, leftover_function_words
 
@@ -357,6 +412,11 @@ def check_pages(source_pdf: Path, output_pdf: Path, pages: list[int], *, target_
             kept, total, sample = _untranslated(source_lines[number], out_text)
             if kept >= _UNTRANSLATED_LINES or (kept and kept >= _UNTRANSLATED_SHARE * total):
                 verdict.add(REASON_UNTRANSLATED, f"{kept}/{total} source lines kept, e.g. {sample!r}")
+            if is_enabled(PDF_CHECK_ROTATED_UNTRANSLATED):
+                rotated_kept, rotated_sample = _rotated_untranslated(source_lines[number], out_text, target_lang)
+                if rotated_kept >= _ROTATED_MIN_LETTERS:
+                    verdict.add(REASON_UNTRANSLATED, f"{rotated_kept} letters of rotated source lines kept, "
+                                                     f"e.g. {rotated_sample!r}")
             if cjk_target and is_enabled(UNTRANSLATED_SOURCE_WORDS):
                 # 一个词一条翻的行：虚词原样夹在译文里（「UNE 大 部分 DE SE 课程 EST 插座」，rtcm-bee 12-07）
                 leftover = leftover_function_words(src_text, output_page.get_text("words"))
