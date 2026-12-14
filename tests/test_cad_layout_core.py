@@ -313,6 +313,29 @@ def test_side_table_gives_up_when_text_cannot_fit_its_cell():
     assert plan_side_table(cells, texts, text_boxes=[], segments=[], frame=None) is None
 
 
+def test_side_table_stacks_two_texts_of_one_cell():
+    cells = [ClosedCellBounds(0.0, 3000.0, -1200.0, 0.0)]
+    texts = [
+        TableText("a", 0, "Poteau", 250.0, 0.9, "hershey", source_y=-300.0),
+        TableText("b", 0, "Soudure sur site", 250.0, 0.9, "hershey", source_y=-800.0),
+    ]
+    plan = plan_side_table(cells, texts, text_boxes=[], segments=[], frame=None)
+    assert plan is not None
+    first, second = sorted(plan.texts, key=lambda t: -t.anchor[1])
+    assert first.key == "a" and second.key == "b"  # 原来在上的还在上
+    assert first.anchor[1] - second.anchor[1] >= 250.0  # 上下排开，不叠在格子中线上
+
+
+def test_clause_number_goes_to_the_front_of_the_translation():
+    from core.cad_bilingual_v3 import _number_first
+
+    assert _number_first("2.", 2, "Escalier acier fondation exécution 2.") == "2. Escalier acier fondation exécution"
+    assert _number_first("1、", 1, "1. Les tirants") == "1. Les tirants"
+    assert _number_first("7.", 7, "La classe 2.") == "7. La classe 2."
+    assert _number_first("1.", 1, "1.200 m de haut") == "1. 1.200 m de haut"
+    assert _number_first("3.", 3, "端檩条均需") == "3.端檩条均需"
+
+
 # ── 整条流程 ─────────────────────────────────────────────────────────────────
 
 
@@ -331,6 +354,8 @@ SAMPLES = (
     ("tests/fixtures/cad/layout_bench/notes_mtext.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/legacy_gbk_codepage.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/dense_structure.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/numbered_notes.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/title_block.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/section_table.dxf", "zh", "fr"),
 )
 
@@ -340,7 +365,7 @@ def test_bench_with_layout_core_has_no_overlap_and_less_spill(tmp_path, layout_o
     results = {item["name"]: item for item in bench.run_samples(tmp_path, SAMPLES, display_mode=mode)}
     for name, result in results.items():
         assert result["overlap_rate"] == 0.0, name
-        if name != "dense_structure":  # 密集结构图要缩字才放得下
+        if name not in ("dense_structure", "title_block"):  # 密集结构图、图签小格要缩字才放得下
             assert result["height_ratio_median"] == pytest.approx(0.8, abs=0.2), name
     assert results["dense_rooms"]["out_of_container_rate"] == 0.0
     assert results["dense_rooms"]["wide_single_line_20"] <= 0.1
@@ -355,9 +380,28 @@ def test_bench_with_layout_core_has_no_overlap_and_less_spill(tmp_path, layout_o
     assert sum(dense["overflow_reasons"].values()) == 0
     assert results["section_table"]["side_table_texts"] >= 8  # 截面表旁边另画了一张译文表
     assert results["section_table"]["out_of_container_rate"] == 0.0
+    notes = results["numbered_notes"]  # 左边一份说明下面已有法文：整段跳过，只翻右边那份
+    assert notes["existing_translation"] >= 11
+    title = results["title_block"]  # 图签每格已有中英两行：不另画并排译文表，小表一格两段也不叠
+    assert title["side_table_texts"] == 12
     for path in tmp_path.glob("*.dxf"):
         records = ct._parse_dxf(path.read_text(encoding="utf-8"))  # 写出来的图读得回来
         assert records[-1].value.strip() == "EOF"
+
+
+def test_numbered_notes_with_translation_below_are_left_alone(tmp_path, layout_on):
+    import ezdxf
+
+    sample = ("tests/fixtures/cad/layout_bench/numbered_notes.dxf", "zh", "fr")
+    bench.run_samples(tmp_path, [sample])
+    source = ezdxf.readfile(ROOT / sample[0])
+    output = ezdxf.readfile(tmp_path / "numbered_notes_source_first.dxf")
+    old = {e.dxf.handle for e in source.modelspace()}
+    added = [e for e in output.modelspace() if e.dxftype() in ("TEXT", "MTEXT") and e.dxf.handle not in old]
+    assert added and all(e.dxf.insert[0] > 45000 for e in added)  # 左边那份已有法文，不再加译文
+    text = "\n".join(e.text if e.dxftype() == "MTEXT" else e.dxf.text for e in added)
+    lines = [line for line in text.replace("\\P", "\n").splitlines() if line[:1].isdigit()]
+    assert [line.split(".")[0] for line in lines] == [str(n) for n in range(1, 8)]  # 编号在译文开头
 
 
 def test_switch_off_keeps_old_layout(tmp_path, monkeypatch):

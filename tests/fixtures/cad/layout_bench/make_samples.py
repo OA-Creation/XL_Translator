@@ -311,11 +311,112 @@ def dense_structure(path: Path) -> None:
     doc.saveas(path)
 
 
+def title_block(path: Path) -> None:
+    """图签（像 BAT 6 的图签栏）：每格左上一行中文标签、下面一行英文（P. MANAGER 这种），右边几格空着签字；
+    图签旁边一大片空白。另有一张小表，每格上下两段中文（用来看并排表一格几段字排不排得开）。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 60000, 40000)
+    labels = [("合作单位", "COOPERATION"), ("建设单位", "OWNER"), ("工程名称", "PROJECT NAME"),
+              ("项目名称", "ITEM NAME"), ("项目负责人", "P. MANAGER"), ("所长", "SUPERINTENDENT"),
+              ("审核人", "APPROVED BY"), ("专业负责人", "MAJOR INCHECKED"), ("校对人", "CHECKED BY"),
+              ("设计人", "DESIGNED BY"), ("制图人", "DRAWN BY")]
+    heights = [15, 15, 15, 15, 7.5, 4.5, 4.5, 7.5, 4.5, 4.5, 4.5]
+    x0, width, top = 40000.0, 38 * H, 37000.0
+    y = top
+    rows = []
+    for row_h in heights:
+        rows.append((y - row_h * H, y))
+        y -= row_h * H
+    _rect(msp, x0, y, x0 + width, top, layer="A-TABLE")
+    for bottom, _top in rows[:-1]:
+        msp.add_line((x0, bottom), (x0 + width, bottom), dxfattribs={"layer": "A-TABLE"})
+    for xs in (15 * H, 26.5 * H):
+        msp.add_line((x0 + xs, y), (x0 + xs, rows[4][1]), dxfattribs={"layer": "A-TABLE"})
+    for (bottom, row_top), (zh, en) in zip(rows, labels, strict=True):
+        ty = row_top - 1.6 * H if row_top - bottom > 8 * H else (row_top + bottom) / 2 + 0.3 * H
+        _text(msp, zh, x0 + 0.5 * H, ty, h=0.8 * H, layer="A-TABLE")
+        _text(msp, en, x0 + 0.6 * H, ty - 1.3 * H, h=0.55 * H, layer="A-TABLE")
+    # 小表：两列三行，每格上下两段中文。
+    tx, ttop, cw, ch = 4000.0, 30000.0, 14 * H, 5 * H
+    pairs = [("钢柱", "现场焊接"), ("钢梁", "工厂制作"), ("檩条", "镀锌处理"), ("支撑", "螺栓连接"),
+             ("隅撑", "现场安装"), ("拉条", "两端套丝")]
+    for r in range(3):
+        for c in range(2):
+            x, yy = tx + c * cw, ttop - r * ch
+            _rect(msp, x, yy - ch, x + cw, yy, layer="A-TABLE")
+            a, b = pairs[r * 2 + c]
+            _text(msp, a, x + 0.5 * H, yy - 1.8 * H, layer="A-TABLE")
+            _text(msp, b, x + 0.5 * H, yy - 3.6 * H, layer="A-TABLE")
+    doc.saveas(path)
+
+
+_NOTES_ZH = [
+    ("1.图中拉条除注明外均设于檩条跨度3分点处(跨度大于6m)、檩条跨度2分点处(跨度不大于6m)。", 0.0),
+    ("檩条跨度4分点处(跨度大于9m)。", 1.5),
+    ("2.本图中檩条间距是结合建筑和暖通专业的要求设置,", 0.0),
+    ("严禁未经设计人员同意的随意调整。", 1.5),
+    ("3.端檩条均需设置专用槽钢堵头.", 0.0),
+    ("4.檩托板未注明焊缝均为双面满焊,焊脚高度hf=6mm.", 0.0),
+    ("5.图中门框立柱(MZ-X)与地圈梁预埋件连接。", 0.0),
+    ("6.墙檩端部悬挑长度,依据现场情况确定。", 0.0),
+]
+_NOTES_FR = [
+    "Notes :  1. Sauf indication contraire, les tirants sont disposés au tiers de la portée des pannes (portée > 6 m),",
+    "au milieu de la portée (portée ≤ 6 m), au quart de la portée (portée > 9 m).",
+    "2. L'entraxe des pannes est défini en coordination avec les exigences architecturales et CVC ;",
+    "toute modification sans l'accord du concepteur est strictement interdite.",
+    "3. Toutes les pannes de rive doivent être équipées de bouchons d'extrémité en profilé U.",
+    "4. Sauf indication contraire, les soudures des consoles sont continues des deux côtés, hf = 6 mm.",
+    "5. Les montants de huisserie (MZ-X) sont raccordés aux pièces pré-encastrées de la longrine.",
+    "6. La longueur en porte-à-faux des lisses murales est à déterminer selon le chantier.",
+    "7. Le symbole sur le plan indique des portes, fenêtres ou autres réservations ;",
+    "toutes les ouvertures doivent être vérifiées avec les autres corps d'état avant exécution.",
+]
+
+
+def _numbered_notes(msp, x0: float, top: float) -> float:
+    """说明 1–7：「说明:」在第 1 条左边同一行，第 1、2 条各折一行，第 7 条中间夹一个图例小方框、下面还有一行。
+    返回最后一行的底。"""
+    step = 2.3 * H
+    _text(msp, "说明:", x0, top, layer="A-NOTE")
+    x = x0 + 4.0 * H
+    y = top
+    for line, indent in _NOTES_ZH:
+        _text(msp, line, x + indent * H, y, layer="A-NOTE")
+        y -= step
+    _text(msp, "7.图中", x, y, layer="A-NOTE")
+    _rect(msp, x + 3.6 * H, y - 0.9 * H, x + 7.6 * H, y + 0.9 * H, layer="A-NOTE")
+    msp.add_line((x + 3.6 * H, y - 0.9 * H), (x + 7.6 * H, y + 0.9 * H), dxfattribs={"layer": "A-NOTE"})
+    _text(msp, "表示门、窗或其它预留洞口,", x + 4.0 * H, y, layer="A-NOTE")
+    y -= step
+    _text(msp, "所有洞口须结合其它专业图纸,经确认无误后方可施工。", x + 1.5 * H, y, layer="A-NOTE")
+    return y
+
+
+def numbered_notes(path: Path) -> None:
+    """编号说明（像 BAT 6 说明页）：左边一份下面已有法文「Notes : 1.–7.」整块对照，不该再翻；
+    右边一份只有中文，要整条翻、编号留在译文开头、第 1、7 条跨行的要合成一条。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 90000, 40000)
+    bottom = _numbered_notes(msp, 2000, 36000)
+    y = bottom - 2.2 * H
+    for index, line in enumerate(_NOTES_FR):
+        indent = 0.0 if index == 0 or line[:1].isalpha() and not line.startswith("Notes") else 2.5
+        _text(msp, line, 2000 + indent * H, y, h=0.75 * H, layer="A-NOTE")
+        y -= 1.4 * H
+    _numbered_notes(msp, 48000, 36000)
+    doc.saveas(path)
+
+
 SAMPLES = {
     "dense_rooms": dense_rooms,
     "legend_table": legend_table,
     "section_table": section_table,
     "dense_structure": dense_structure,
+    "title_block": title_block,
+    "numbered_notes": numbered_notes,
     "leader_callouts": leader_callouts,
     "notes_mtext": notes_mtext,
     "existing_bilingual": existing_bilingual,

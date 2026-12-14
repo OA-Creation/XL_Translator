@@ -684,6 +684,8 @@ class TableText:
     width_factor: float
     font_class: str
     halign: int = 1
+    #: 原文中线的高度：一格里有几段字时按它从上到下排。
+    source_y: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -731,15 +733,23 @@ def plan_side_table(
     width = right - left
     pad = params.cell_padding
 
-    # 同一列（格左边对齐）统一一档字号。
-    columns: dict[float, list[TableText]] = {}
+    # 一格里有几段字（图签「项目负责人 / P. MANAGER」）：从上到下叠着排，不画在同一点上。
+    by_cell: dict[int, list[TableText]] = {}
     for text in texts:
-        columns.setdefault(round(cells[text.cell].x_min / max(h * 0.05, 1e-6)), []).append(text)
+        by_cell.setdefault(text.cell, []).append(text)
+    for members in by_cell.values():
+        members.sort(key=lambda t: -t.source_y)
+
+    # 同一列（格左边对齐）统一一档字号。
+    columns: dict[float, list[int]] = {}
+    for index in by_cell:
+        columns.setdefault(round(cells[index].x_min / max(h * 0.05, 1e-6)), []).append(index)
     ratios: dict[str, float] = {}
-    for members in columns.values():
+    for column_cells in columns.values():
+        members = [t for index in column_cells for t in by_cell[index]]
         ratio = 1.0
         while True:
-            if all(_fits_cell(cells[t.cell], t, ratio, pad, params) for t in members):
+            if all(_fits_cell_stack(cells[index], by_cell[index], ratio, pad, params) for index in column_cells):
                 break
             ratio = round(ratio - 0.1, 6)
             if ratio < params.table_min - 1e-9:
@@ -760,24 +770,56 @@ def plan_side_table(
         if any(roomy.intersects_segment(x1, y1, x2, y2) for x1, y1, x2, y2 in segments):
             continue
         placed = []
-        for t in texts:
-            cell = cells[t.cell]
-            size = ratios[t.key] * t.char_height
-            lines, _w = wrap_lines(t.text, _inner_width(cell, t, pad), size, t.width_factor, t.font_class)
-            y = cell.y_mid
-            if t.halign == 0:
-                anchor, attachment = (cell.x_min + dx + pad * t.char_height + 0.1 * t.char_height, y), 4
-            elif t.halign == 2:
-                anchor, attachment = (cell.x_max + dx - pad * t.char_height - 0.1 * t.char_height, y), 6
-            else:
-                anchor, attachment = (cell.x_mid + dx, y), 5
-            placed.append(SideTableText(t.key, tuple(lines), size, anchor, attachment))
+        for cell_no, members in by_cell.items():
+            cell = cells[cell_no]
+            blocks = []
+            for t in members:
+                size = ratios[t.key] * t.char_height
+                lines, _w = wrap_lines(t.text, _inner_width(cell, t, pad), size, t.width_factor, t.font_class)
+                blocks.append((t, size, lines, block_height(len(lines), size, params)))
+            gaps = sum(0.3 * size for _t, size, _l, _bh in blocks[1:])
+            y_top = cell.y_mid + (sum(bh for *_rest, bh in blocks) + gaps) / 2
+            for n, (t, size, lines, bh) in enumerate(blocks):
+                if n:
+                    y_top -= 0.3 * size
+                placed.append(_side_text(t, cell, dx, pad, size, lines, y_top - bh / 2))
+                y_top -= bh
         return SideTable(side, dx, box, tuple(_grid_lines(cells, dx)), tuple(placed))
     return None
 
 
+def _side_text(
+    t: TableText, cell: ClosedCellBounds, dx: float, pad: float, size: float, lines: list[str], y: float,
+) -> SideTableText:
+    """并排表里一段字的落点：按原文左、中、右对齐，竖向中线在 ``y``。"""
+    if t.halign == 0:
+        anchor, attachment = (cell.x_min + dx + pad * t.char_height + 0.1 * t.char_height, y), 4
+    elif t.halign == 2:
+        anchor, attachment = (cell.x_max + dx - pad * t.char_height - 0.1 * t.char_height, y), 6
+    else:
+        anchor, attachment = (cell.x_mid + dx, y), 5
+    return SideTableText(t.key, tuple(lines), size, anchor, attachment)
+
+
 def _inner_width(cell: ClosedCellBounds, text: TableText, pad: float) -> float:
     return max(cell.width - 2.0 * (pad + 0.1) * text.char_height, 0.0)
+
+
+def _fits_cell_stack(
+    cell: ClosedCellBounds, members: Sequence[TableText], ratio: float, pad: float, params: LayoutParams,
+) -> bool:
+    """一格里的几段字叠起来（段间 0.3 个字高）放得下。"""
+    if len(members) == 1:
+        return _fits_cell(cell, members[0], ratio, pad, params)
+    total = 0.0
+    for n, t in enumerate(members):
+        size = ratio * t.char_height
+        inner = _inner_width(cell, t, pad)
+        lines, widest = wrap_lines(t.text, inner, size, t.width_factor, t.font_class)
+        if widest > inner + 1e-6:
+            return False
+        total += block_height(len(lines), size, params) + (0.3 * size if n else 0.0)
+    return total <= cell.height - 2.0 * pad * max(t.char_height for t in members) + 1e-6
 
 
 def _fits_cell(cell: ClosedCellBounds, text: TableText, ratio: float, pad: float, params: LayoutParams) -> bool:

@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -282,6 +283,16 @@ def find_existing_translations(
         claimed.add(id(partner))
         for source in column:
             found.setdefault(source.unit_id, ExistingTranslation(source.unit_id, source.text, partner.text, False))
+    # 编号说明整块对照：中文「说明 1.–7.」下面（或旁边）已有一整块「Notes : 1.–7.」，按编号对上就整块跳过，
+    # 连「说明」标题和各条的续行一起（BAT 6 说明页，以前一条条拿去比，上下隔太远、对不上，整块重翻了一遍）。
+    for source_list in _numbered_lists([box for box in sources if box.unit_id not in found]):
+        partner_list = _matching_list(source_list, _numbered_lists([b for b in partners if id(b) not in claimed]))
+        if partner_list is None:
+            continue
+        claimed.update(id(box) for box in partner_list.members)
+        partner_joined = "\n".join(box.text for box in partner_list.members)
+        for source in _list_region(source_list, partner_list, [b for b in sources if b.unit_id not in found]):
+            found.setdefault(source.unit_id, ExistingTranslation(source.unit_id, source.text, partner_joined, True))
     for source in open_sources:
         if source.unit_id in found or not _is_block(source):
             continue
@@ -295,6 +306,134 @@ def find_existing_translations(
             source.unit_id, source.text, "\n".join(box.text for box in column), False,
         )
     return found
+
+
+_LIST_NUMBER_RE = re.compile(
+    r"^\s*(?:[^\d\s][^\d]{0,15}?[:：]\s*)?(?:[(（]\s*(\d{1,2})\s*[)）]|(\d{1,2})\s*[.．、)）](?!\d))"
+)
+
+
+def _list_numbers(box: _Box) -> list[int]:
+    """这段字里每行开头的条款编号（「2.」「（3）」，前面可以带「Notes :」「说明：」这类标题）。"""
+    found = []
+    for line in box.text.splitlines() or [box.text]:
+        match = _LIST_NUMBER_RE.match(line)
+        if match:
+            found.append(int(match.group(1) or match.group(2)))
+    return found
+
+
+@dataclass
+class _NumberedList:
+    members: list[_Box]
+    numbers: list[int]
+    height: float
+
+    @property
+    def left(self) -> float:
+        return min(box.left for box in self.members)
+
+    @property
+    def right(self) -> float:
+        return max(box.right for box in self.members)
+
+    @property
+    def top(self) -> float:
+        return max(box.top for box in self.members)
+
+    @property
+    def bottom(self) -> float:
+        return min(box.bottom for box in self.members)
+
+
+def _numbered_lists(boxes: Sequence[_Box]) -> list[_NumberedList]:
+    """一列编号连着的条款（1. 2. 3. …，至少两条），连同夹在中间的续行；不斜的才认。"""
+    by_container: dict[tuple[str, str], list[_Box]] = {}
+    for box in boxes:
+        if _same_angle(box.rotation, 0.0):
+            by_container.setdefault(box.container, []).append(box)
+    lists: list[_NumberedList] = []
+    for group in by_container.values():
+        group.sort(key=lambda box: -box.top)
+        open_lists: list[_NumberedList] = []  # 同一高度可能并排几块说明，各自接各自的
+        for box in group:
+            numbers = _list_numbers(box)
+            h = box.height
+            home = None
+            for current in open_lists:
+                near = current.bottom - box.top <= 4.0 * current.height \
+                    and current.left - 8.0 * h <= box.left <= current.left + 8.0 * h \
+                    and 0.6 <= h / current.height <= 1.6
+                if near and (not numbers or numbers[0] == current.numbers[-1] + 1):
+                    home = current
+                    break
+            if home is not None:
+                home.members.append(box)
+                home.numbers.extend(numbers)
+            elif numbers and all(b - a == 1 for a, b in itertools.pairwise(numbers)):
+                open_lists.append(_NumberedList([box], list(numbers), h))
+            # 底下离得太远的就收掉
+            still = []
+            for current in open_lists:
+                if current.bottom - box.top > 4.0 * current.height:
+                    if len(current.numbers) >= 2:
+                        lists.append(current)
+                else:
+                    still.append(current)
+            open_lists = still
+        lists.extend(current for current in open_lists if len(current.numbers) >= 2)
+    return lists
+
+
+def _matching_list(source: _NumberedList, candidates: Sequence[_NumberedList]) -> _NumberedList | None:
+    """编号对得上（至少八成、至少两条）、紧挨在上下或旁边的另一种语言那块。"""
+    container = source.members[0].container
+    h = source.height
+    need = max(2, math.ceil(0.8 * len(set(source.numbers))))
+    best: tuple[float, _NumberedList] | None = None
+    for other in candidates:
+        if other.members[0].container != container or len(set(source.numbers) & set(other.numbers)) < need:
+            continue
+        v_gap = max(other.bottom - source.top, source.bottom - other.top)
+        h_gap = max(other.left - source.right, source.left - other.right)
+        if v_gap <= 6.0 * h and h_gap < 0:
+            distance = max(v_gap, 0.0)
+        elif h_gap <= BLOCK_GAP * h and v_gap < 0:
+            distance = max(h_gap, 0.0)
+        else:
+            continue
+        if best is None or distance < best[0]:
+            best = (distance, other)
+    return best[1] if best is not None else None
+
+
+def _list_region(source: _NumberedList, partner: _NumberedList, boxes: Sequence[_Box]) -> list[_Box]:
+    """编号说明这一块里的所有原文：各条和续行，加第一条左边同一行的「说明：」，加最后一条下面紧接的续行。"""
+    h = source.height
+    picked = {id(box): box for box in source.members}
+    first = max(source.members, key=lambda box: box.top)
+    container = first.container
+    for box in boxes:
+        if box.container != container or id(box) in picked:
+            continue
+        middle = (box.bottom + box.top) / 2
+        if first.bottom <= middle <= first.top and first.left - 8.0 * h <= box.right <= first.left + 0.5 * h:
+            picked[id(box)] = box  # 「说明：」
+        elif source.bottom - 0.3 * h <= middle <= source.top and source.left - h <= box.left <= source.right:
+            picked[id(box)] = box
+    bottom = source.bottom
+    for box in sorted(boxes, key=lambda b: -b.top):
+        if box.container != container or id(box) in picked or box.top > bottom + 0.3 * h:
+            continue
+        if not source.left - h <= box.left <= source.left + 8.0 * h:
+            continue  # 别的列（比如旁边另一份说明）不算
+        if bottom - box.top > 2.5 * h:
+            break
+        if partner.bottom - 0.3 * h <= box.top <= partner.top + 0.3 * h and partner.left - h <= box.left <= partner.right:
+            break
+        picked[id(box)] = box
+        bottom = box.bottom
+    return list(picked.values())
 
 
 def _comparable(a: _Box, b: _Box) -> bool:
