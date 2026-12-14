@@ -159,7 +159,7 @@ Get-FileHash "$env:USERPROFILE\Downloads\Translator_Windows_x64_<version>_Setup.
 
 ## Feedback
 
-Open an issue for general problems; for sensitive files, use Feedback at the bottom left of the app to send them privately. See the pinned note.
+Open an issue for general problems; for sensitive files, use Feedback at the bottom left of the app to send them privately. See the [pinned note](https://github.com/OA-Creation/XL_Translator/issues/632).
 
 ## AI agents
 
