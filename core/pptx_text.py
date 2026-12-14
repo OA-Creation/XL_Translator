@@ -66,7 +66,7 @@ from core.drawingml_marks import (
     write_paragraph,
 )
 from core.opc_package import OpcPackage, OpcParts, PackageVerificationError, PartRel, parse_part
-from core.pptx_fit import DEFAULT_GAP_PT, LAYOUT_FIT, FitIssue, fit_after_write
+from core.pptx_fit import DEFAULT_GAP_PT, LAYOUT_FIT, FitIssue, SharedParts, fit_after_write
 
 NS_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -1048,12 +1048,15 @@ def write_file(
     try:
         with _open(out_path) as package:
             deck = _Deck(package)
+            # 缩字时各页共用的部件解析（presentation.xml、版式、母版、主题只解析一次）；改写的部件随即 forget。
+            parts = SharedParts(package.read)
             for scope, slots in _Walker(deck, include_notes=translate_notes).parts():
                 if scope.graphic is not None:
                     written = scope.graphic.write(translations, context)
                     review.extend(written.review)
                     for name, data in written.parts.items():
                         package.write(name, data)
+                        parts.forget(name)
                     checks.update(written.checks)
                     continue
                 result = _write_part(scope, slots, translations, context, review)
@@ -1065,7 +1068,7 @@ def write_file(
                     extra: dict[str, Any] = {"layout_mode": layout_mode} if layout_mode != LAYOUT_FIT else {}
                     if gap_pt != DEFAULT_GAP_PT:
                         extra["gap_pt"] = gap_pt
-                    for issue in fit(package.read, scope.part, root, list(result.touched), **extra) or []:
+                    for issue in fit(parts, scope.part, root, list(result.touched), **extra) or []:
                         target = getattr(issue, "target", None)
                         slot = next((item for item in slots if item.owner is target), None)
                         review.append(
@@ -1079,6 +1082,7 @@ def write_file(
                         _sync_fit(_fit_host(owner), _fit_host(twin))
                 checks[scope.part] = _part_check(root, result)
                 package.write(scope.part, _serialize(root))
+                parts.forget(scope.part)
             try:
                 package.save()
             except PackageVerificationError as exc:

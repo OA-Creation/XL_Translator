@@ -25,6 +25,7 @@ from core.pptx_fit import (
     REASON_KEEP_OVERFLOW,
     REASON_OVERFLOW,
     FitIssue,
+    SharedParts,
     _match_placeholder,
     _PartContext,
     _Placeholder,
@@ -585,3 +586,39 @@ def test_output_stays_well_formed(parts, french):
 
 def test_emu_per_point():
     assert EMU_PER_PT * 72 == 914400
+
+
+def test_shared_parts_parse_once_and_give_the_same_layout(parts, french):
+    """一次写回逐页排版时共用 ``SharedParts``：presentation.xml 等只读一次，排出来和各页单独解析一样。"""
+    reads: list[str] = []
+
+    def counted(name: str):
+        reads.append(name)
+        return parts.get(name)
+
+    shared = SharedParts(counted)
+    for slide in range(1, 7):
+        name = f"ppt/slides/slide{slide}.xml"
+        alone, _touched, issues = _run(parts, french, slide)
+        root = etree.fromstring(parts[name])
+        touched_shared = _translate(root, french)
+        issues_shared = fit_after_write(shared, name, root, list(touched_shared.values()), fonts=NO_FONTS)
+        assert etree.tostring(root) == etree.tostring(alone)
+        assert [issue.reason for issue in issues_shared] == [issue.reason for issue in issues]
+    assert reads.count("ppt/presentation.xml") == 1
+    assert reads.count("ppt/theme/theme1.xml") == 1
+
+
+def test_shared_parts_reparse_a_part_after_forget(parts):
+    """调用方改写了某个部件（如母版）后 ``forget``：后面的页按改过的字节排。"""
+    current = dict(parts)
+    shared = SharedParts(current.get)
+    name = "ppt/slides/slide1.xml"
+    root = etree.fromstring(parts[name])
+    assert _PartContext(shared, name, root, NO_FONTS).slide_cx != 1234567
+    presentation = etree.fromstring(parts["ppt/presentation.xml"])
+    presentation.find(P + "sldSz").set("cx", "1234567")
+    current["ppt/presentation.xml"] = etree.tostring(presentation)
+    assert _PartContext(shared, name, root, NO_FONTS).slide_cx != 1234567
+    shared.forget("ppt/presentation.xml")
+    assert _PartContext(shared, name, root, NO_FONTS).slide_cx == 1234567

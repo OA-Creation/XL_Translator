@@ -157,6 +157,27 @@ class FitIssue:
 ReadPart = Callable[[str], "bytes | None"]
 
 
+class SharedParts:
+    """``read_part`` 带上一份各部件共用的解析缓存：一次写回里逐页调 ``fit_after_write`` 时传它。
+
+    每页排版都要 ``presentation.xml``、它的关系文件、版式、母版、主题；各页各解析一遍时，随页数
+    变长的 ``presentation.xml`` 让整份写回随页数平方增长（960 页时这一项占写回的两成）。传它进来，
+    这些部件整份写回只解析一次。缓存里的树只读不改；调用方改写了哪个部件，随即 ``forget`` 它，
+    后面的页按改过的字节重新解析（母版写回后，排它的版式要看到改过的母版）。
+    """
+
+    def __init__(self, read_part: ReadPart) -> None:
+        self._read_part = read_part
+        #: 部件名 → 解析好的根（读不到、解析不了的是 None）。
+        self.parsed: dict[str, Any] = {}
+
+    def __call__(self, name: str) -> bytes | None:
+        return self._read_part(name)
+
+    def forget(self, name: str) -> None:
+        self.parsed.pop(name, None)
+
+
 def fit_after_write(
     read_part: ReadPart,
     part_name: str,
@@ -171,7 +192,8 @@ def fit_after_write(
 
     ``read_part(name)`` 读包里任意部件的当前字节（版式、母版、主题、关系文件、
     ``presentation.xml``；``part_name`` 本身还没写回时读到的是原文）。只改 ``touched``
-    里的形状。备注页等不是幻灯片、版式、母版的部件直接返回空列表。
+    里的形状。备注页等不是幻灯片、版式、母版的部件直接返回空列表。``read_part`` 是
+    ``SharedParts`` 时，版式、母版这些部件沿用它缓存的解析结果。
     ``layout_mode``：``"fit"`` 自适应排版（先加高再缩字），``"keep_size"`` 保持字号（只加高），
     ``"fixed"`` 固定版面（只缩字）；认不得的按自适应排版。``gap_pt``：自适应排版模式加高、加宽时与旁边的
     形状和页边至少留的距离（磅）；原稿里本来就比这更近的方向不再长。
@@ -348,7 +370,8 @@ class _PartContext:
         #: 写回偏好，见 ``LAYOUT_MODES``。
         self.layout_mode = LAYOUT_FIT
         self.gap = DEFAULT_GAP_PT * EMU_PER_PT
-        self._parsed: dict[str, Any] = {}
+        # 解析过的部件（只读）；一次写回共用一份见 ``SharedParts``。
+        self._parsed: dict[str, Any] = read_part.parsed if isinstance(read_part, SharedParts) else {}
         self.measurer = _Measurer(fonts)
 
         presentation_name = self._presentation_name()
