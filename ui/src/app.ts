@@ -282,6 +282,10 @@ function main(): void {
   // 顶栏「当前模型」药丸：先按已保存的配置点亮一次，之后由设置页每次保存/测试后刷新。
   void refreshModelPill();
 
+  // 设置页要的数据在启动安顿下来以后先读好，第一次进设置页也不用等（以后每次进都先按手上这份画，
+  // 后台再刷新，见 settings.ts 的 bootstrap）。排在首屏和快速开始向导后面，失败了进页面时再读。
+  window.setTimeout(() => settingsView.prefetchSettingsData(), 3000);
+
   // 首次启动检查（main.ts:3989 等价逻辑）：不阻塞首屏渲染，读取到
   // quick_start_completed === false 时自动弹出快速开始向导。
   void checkFirstLaunch().catch(() => undefined);

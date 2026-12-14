@@ -113,13 +113,19 @@ class DomainPromptFrontendSourceTests(unittest.TestCase):
     def test_frontend_fetches_the_builtin_prompts_from_the_backend(self) -> None:
         source = _read_settings_ts()
         self.assertIn("/api/domains/builtin-prompts", source)
-        self.assertIn("refreshDomainBuiltinPrompts", source)
+        self.assertIn("fetchDomainBuiltinPrompts", source)
         # 必须挂在每次刷新设置的路径上，否则领域预设保存后内置文本就没法跟着刷新。
+        # refreshSettings() = applySettingsBundle(await fetchSettingsBundle())，内置规则在后者里一起读。
         refresh_settings_match = re.search(
-            r"async function refreshSettings\(\):[^{]*\{(.*?)\n\}", source, re.S,
+            r"async function refreshSettings\(\):[^{]*\{(.*?)\n\}", source, re.DOTALL,
         )
         self.assertIsNotNone(refresh_settings_match, "找不到 refreshSettings() 函数体")
-        self.assertIn("refreshDomainBuiltinPrompts()", refresh_settings_match.group(1))
+        self.assertIn("fetchSettingsBundle()", refresh_settings_match.group(1))
+        bundle_match = re.search(
+            r"async function fetchSettingsBundle\(\):[^{]*\{(.*?)\n\}", source, re.DOTALL,
+        )
+        self.assertIsNotNone(bundle_match, "找不到 fetchSettingsBundle() 函数体")
+        self.assertIn("fetchDomainBuiltinPrompts()", bundle_match.group(1))
 
 
 class NumericBoundsAlignmentTests(unittest.TestCase):
@@ -338,8 +344,12 @@ class ThemeRealignsOnRefreshSettingsTests(unittest.TestCase):
 
     def test_refresh_settings_realigns_visual_theme_and_local_storage(self) -> None:
         source = _read_settings_ts()
-        match = re.search(r"async function refreshSettings\(\): Promise<void> \{.*?\n\}", source, re.S)
-        self.assertIsNotNone(match, "找不到 refreshSettings 函数体")
+        # refreshSettings() 和进设置页时的后台刷新都经 applySettingsBundle() 换上新值，对齐写在那里。
+        refresh = re.search(r"async function refreshSettings\(\): Promise<void> \{.*?\n\}", source, re.DOTALL)
+        self.assertIsNotNone(refresh, "找不到 refreshSettings 函数体")
+        self.assertIn("applySettingsBundle(", refresh.group(0))
+        match = re.search(r"function applySettingsBundle\(.*?\n\}", source, re.DOTALL)
+        self.assertIsNotNone(match, "找不到 applySettingsBundle 函数体")
         body = match.group(0)
         self.assertIn(
             "applyThemeVisual(", body,
