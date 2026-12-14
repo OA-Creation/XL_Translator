@@ -36,14 +36,26 @@ export type RatePreset = "steady" | "auto" | "fast";
 
 /** GET /api/settings/rate 的返回；每个文件类型一份已存值、默认值、范围和实际值。 */
 export let rateOverview: JsonObject | null = null;
+/** 这次打开应用以后读过一次（不论成败）。读过就可以先按手上这份画，再在后台刷新。 */
+export let rateOverviewLoaded = false;
+
+/** 读不到返回 null：按已存值显示，不让整页变成错误页；保存仍走 PUT /api/settings。 */
+export async function fetchRateOverview(): Promise<JsonObject | null> {
+  try {
+    return await client.request<JsonObject>("/api/settings/rate");
+  } catch (error) {
+    console.debug("速率概览读取失败：", error); // i18n-ignore 控制台日志，不面向用户
+    return null;
+  }
+}
+
+export function applyRateOverview(value: JsonObject | null): void {
+  rateOverview = value;
+  rateOverviewLoaded = true;
+}
 
 export async function refreshRateOverview(): Promise<void> {
-  try {
-    rateOverview = await client.request<JsonObject>("/api/settings/rate");
-  } catch {
-    // 拿不到就按已存值显示，不让整页变成错误页；保存仍走 PUT /api/settings。
-    rateOverview = null;
-  }
+  applyRateOverview(await fetchRateOverview());
 }
 
 // 「?」说明：默认值写明云端、本地两种情况和范围（解锁隐藏上限时范围以实际为准）。

@@ -67,7 +67,7 @@ import {
   previewDocumentConfigImport,
   renderModelsPage,
 } from "./settings-models";
-import { refreshRateOverview, renderRateSection, renderTmParamsCard } from "./settings-rate";
+import { applyRateOverview, fetchRateOverview, rateOverview, rateOverviewLoaded, refreshRateOverview, renderRateSection, renderTmParamsCard } from "./settings-rate";
 import "./settings.css";
 import { docPromptAnatomy, openPromptAnatomy, pdfPromptAnatomy, promptAnatomyButton, type PromptAnatomy } from "./prompt-anatomy";
 import { localizedLanguageOptions } from "./workspace-util";
@@ -264,20 +264,26 @@ export function formatCheckedAt(value: string): string {
 // ---------------------------------------------------------------------------
 // 内置翻译规则：唯一事实来源是后端 GET /api/domains/builtin-prompts（config.py 的
 // CORE_TRANSLATION_PROMPT）。这里绝不能自己存一份硬拷贝——前端那份一过期，设置页
-// 显示的就不是真正发给模型的规则（高-14）。corePrompt 由 refreshSettings() 每次刷新，
-// 拿不到时保持上一次的值。
+// 显示的就不是真正发给模型的规则（高-14）。corePrompt 由 refreshSettings() 每次刷新
+// （fetchSettingsBundle 里的 fetchDomainBuiltinPrompts），拿不到时保持上一次的值。
 // ---------------------------------------------------------------------------
 
 let corePrompt = "";
 
-async function refreshDomainBuiltinPrompts(): Promise<void> {
+/** 读内置翻译规则；读不到返回 null，由 applyDomainBuiltinPrompts 保留上一次的值。 */
+async function fetchDomainBuiltinPrompts(): Promise<string | null> {
   try {
     const payload = await client.request<{ core_prompt?: string }>("/api/domains/builtin-prompts");
-    corePrompt = typeof payload.core_prompt === "string" ? payload.core_prompt : corePrompt;
+    return typeof payload.core_prompt === "string" ? payload.core_prompt : null;
   } catch (error) {
     // 保留上一次成功拿到的值：这只是一次刷新失败，不代表内置文本变了。
     console.warn("内置翻译规则读取失败，本次沿用上一次的缓存：", error); // i18n-ignore 控制台日志，不面向用户
+    return null;
   }
+}
+
+function applyDomainBuiltinPrompts(value: string | null): void {
+  if (value !== null) corePrompt = value;
 }
 
 // 下拉里「＋ 新增补充要求」的占位值。
@@ -386,7 +392,40 @@ function maintenanceVerb(category: string): string {
 // 模块状态（单例：设置页同一时刻只会挂载一份）
 // ---------------------------------------------------------------------------
 
-export const client = new ApiClient();
+// 设置页的写操作记账。进设置页时先用上一次拿到的数据画，再在后台重新读一遍（见
+// revalidateInBackground）。后台那次读如果和一次保存挤在一起，读到的可能是保存之前的值，
+// 拿它覆盖就会把刚存好的东西改回去。所以每个写请求开始和结束时都记一笔，后台读的前后
+// 对不上、或者读的时候还有写没回来，就把读到的扔掉重读。
+let writeEpoch = 0;
+let pendingWrites = 0;
+let writesIdleWaiters: Array<() => void> = [];
+
+function writesIdle(): Promise<void> {
+  if (pendingWrites === 0) return Promise.resolve();
+  return new Promise((resolve) => writesIdleWaiters.push(resolve));
+}
+
+class SettingsApiClient extends ApiClient {
+  override async request<T>(path: string, options: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
+    const method = (options.method ?? "GET").toUpperCase();
+    if (method === "GET" || method === "HEAD") return super.request<T>(path, options);
+    writeEpoch += 1;
+    pendingWrites += 1;
+    try {
+      return await super.request<T>(path, options);
+    } finally {
+      pendingWrites -= 1;
+      writeEpoch += 1;
+      if (pendingWrites === 0) {
+        const waiters = writesIdleWaiters;
+        writesIdleWaiters = [];
+        for (const resolve of waiters) resolve();
+      }
+    }
+  }
+}
+
+export const client: ApiClient = new SettingsApiClient();
 let connectPromise: Promise<void> | null = null;
 export async function ensureConnected(): Promise<void> {
   if (!connectPromise) {
@@ -451,6 +490,7 @@ let diagnostics: JsonObject[] = [];
 let diagnosticsOverview: JsonObject | null = null;
 let maintenanceLoaded = false;
 let activeTaskCount = 0;
+let activeTaskCountLoaded = false;
 
 // TM 语言对候选：后端没有「列出实际存在 TM 数据的语言对」的端点，
 // /api/tm/language-pairs 的 recent 字段就是 settings.recent_tm_lang_pairs
@@ -563,7 +603,6 @@ export function mount(container: HTMLElement, params: ViewParams): void {
   window.addEventListener("resize", navResizeHandler);
 
   clearElement(body);
-  body.append(createEmptyState({ title: t("正在加载设置…"), icon: "gear" }));
 
   // 更新状态是共享的：顶部卡片上按的「更新」会一路改到这一页要显示的东西（下载进度、
   // 装好等重启、失败）。订阅着重画，才不会出现「卡片在下载、这一页还写着有可用更新」。
@@ -667,20 +706,69 @@ export function riseBelow(anchorSelector: string): void {
   riseIn(below);
 }
 
+// 进设置页不等后台：这次打开应用以后拿到过数据（上一次进设置页，或启动后空闲时的预取），
+// 就直接用它画出来，同时在后台把几份数据并发重读一遍，和屏幕上不一样才原地重画。
+// 以前每次进来都先显示「正在加载设置…」，再一个接一个地发六七个请求；后台在跑翻译时
+// 引擎忙，每个请求都要排队，要等好几秒。
+function sharedDataLoaded(): boolean {
+  return settings !== null && languagesLoaded;
+}
+
+/** 设置页共用的数据（设置、服务商预设、各用途模型、内置规则、语言表、更新偏好）并发读完再换上。 */
+async function loadSharedData(opts: { alignAppearance?: boolean } = {}): Promise<void> {
+  await ensureConnected();
+  const [bundle, languages] = await Promise.all([fetchSettingsBundle(), fetchLanguages(), loadUpdateState()]);
+  applySettingsBundle(bundle, opts);
+  applyLanguages(languages);
+}
+
+let prefetchPromise: Promise<void> | null = null;
+
+/** 应用启动后空闲时调用：先把设置页要的数据读好，第一次进设置页也不用等。失败不提示，进页面时再读。 */
+export function prefetchSettingsData(): void {
+  if (prefetchPromise || sharedDataLoaded()) return;
+  const attempt = loadSharedData({ alignAppearance: false })
+    .catch((error) => console.debug("设置页预取失败，进页面时再读：", error)) // i18n-ignore 控制台日志，不面向用户
+    .finally(() => {
+      if (prefetchPromise === attempt) prefetchPromise = null;
+    });
+  prefetchPromise = attempt;
+}
+
+// 真要等的时候（这次打开应用后第一次进设置页、预取也没赶上）才显示「正在加载设置…」，
+// 而且晚一点再显示：多数时候几十毫秒就读完了，一闪而过的加载页反而像卡了一下。
+const LOADING_STATE_DELAY_MS = 200;
+
 async function bootstrap(token: number): Promise<void> {
   void refreshDataHealth(token); // 不阻塞主流程；接口不存在或失败时静默不显示横幅
+  if (sharedDataLoaded()) {
+    // 更新偏好通常启动时就读过了；万一没有，读到以后 subscribeUpdates 会重画「更新与关于」。
+    void loadUpdateState().catch((error) => console.debug("更新偏好读取失败：", error)); // i18n-ignore 控制台日志，不面向用户
+    await loadAndRenderPage(token, { revalidateShared: true });
+    return;
+  }
+  const loadingTimer = window.setTimeout(() => {
+    if (token !== mountToken || !bodyHost || renderedPage !== null) return;
+    clearElement(bodyHost);
+    bodyHost.append(createEmptyState({ title: t("正在加载设置…"), icon: "gear" }));
+  }, LOADING_STATE_DELAY_MS);
   try {
-    await ensureConnected();
-    await refreshSettings();
-    await refreshLanguages();
-    await loadUpdateState();
+    // 启动后的预取正在路上就等它，不重复发；用了它就和缓存一样，画完在后台再对齐一次。
+    let usedPrefetch = false;
+    if (prefetchPromise) {
+      await prefetchPromise;
+      usedPrefetch = sharedDataLoaded();
+    }
+    if (!sharedDataLoaded()) await loadSharedData();
     if (token !== mountToken) return;
-    await loadAndRenderPage(token);
+    await loadAndRenderPage(token, { revalidateShared: usedPrefetch });
   } catch (error) {
     if (token !== mountToken) return;
     if (!bodyHost) return;
     clearElement(bodyHost);
     bodyHost.append(createEmptyState({ title: t("无法连接本地翻译引擎"), description: errorMessage(error), icon: "warn" }));
+  } finally {
+    window.clearTimeout(loadingTimer);
   }
 }
 
@@ -798,32 +886,150 @@ function renderDataHealthBanner(): void {
   bannerHost.append(banner);
 }
 
-async function loadAndRenderPage(token: number): Promise<void> {
-  try {
-    // 速率的默认值和上限跟着文本翻译模型是云端还是本地走，每次进这一页都重新取。
-    if (currentPage === "params") {
-      await refreshRateOverview();
+/** 这个子页除了共用数据以外要的东西，这次打开应用以后是不是都读过了。 */
+function pageDataLoaded(page: SettingsPage): boolean {
+  if (page === "params" || page === "rate") return rateOverviewLoaded;
+  if (page === "data") return maintenanceLoaded && tmPairCatalogLoaded && activeTaskCountLoaded;
+  if (page === "about") return updateSnapshot().env !== null;
+  return true;
+}
+
+/** 每次进这个子页都要重读的数据（速率概览跟着模型走，任务数随时在变）。 */
+function pageHasLiveData(page: SettingsPage): boolean {
+  return page === "params" || page === "rate" || page === "data";
+}
+
+async function refreshPageData(page: SettingsPage): Promise<void> {
+  // 速率的默认值和上限跟着文本翻译模型是云端还是本地走，每次进这一页都重新取。
+  if (page === "params") {
+    await refreshRateOverview();
+  }
+  if (page === "data") {
+    // 三份互不依赖，一起读。
+    await Promise.all([
+      maintenanceLoaded ? undefined : refreshMaintenance(),
+      tmPairCatalogLoaded ? undefined : refreshTmPairCatalog(),
+      refreshActiveTaskCount(),
+    ]);
+  }
+  // 「下载并安装」这个按钮能不能出现，取决于这份安装能不能自己替换自己。探测一次
+  // 就够了——安装位置不会在应用运行期间变。
+  if (page === "about") {
+    await ensureUpdaterEnvironment();
+  }
+}
+
+/**
+ * 画当前子页。子页要的数据读过了就直接画，再在后台重读（每次进来都要更新的那几份：
+ * 速率概览、正在跑的任务数；revalidateShared 时连共用数据一起）；没读过才等它读完再画。
+ */
+async function loadAndRenderPage(token: number, opts: { revalidateShared?: boolean } = {}): Promise<void> {
+  const page = currentPage;
+  const cached = pageDataLoaded(page);
+  if (!cached) {
+    try {
+      await refreshPageData(page);
+    } catch (error) {
+      if (token !== mountToken) return;
+      showToast({ message: errorMessage(error), error: true });
     }
-    if (currentPage === "data" && !maintenanceLoaded) {
-      await refreshMaintenance();
-    }
-    if (currentPage === "data" && !tmPairCatalogLoaded) {
-      await refreshTmPairCatalog();
-    }
-    if (currentPage === "data") {
-      await refreshActiveTaskCount();
-    }
-    // 「下载并安装」这个按钮能不能出现，取决于这份安装能不能自己替换自己。探测一次
-    // 就够了——安装位置不会在应用运行期间变。
-    if (currentPage === "about") {
-      await ensureUpdaterEnvironment();
-    }
-  } catch (error) {
-    if (token !== mountToken) return;
-    showToast({ message: errorMessage(error), error: true });
   }
   if (token !== mountToken) return;
   renderBody();
+  const livePage = cached && pageHasLiveData(page) ? page : null;
+  if (livePage || opts.revalidateShared) {
+    void revalidateInBackground(token, { page: livePage, shared: Boolean(opts.revalidateShared) });
+  }
+}
+
+// 后台重读的结果。undefined = 这一项这次没读；null = 读了但没读到（保留手上那份）。
+type RevalidateSnapshot = {
+  bundle?: SettingsBundle;
+  languages?: LanguagesPayload;
+  rate?: JsonObject | null;
+  activeTasks?: number | null;
+};
+
+async function fetchRevalidateSnapshot(page: SettingsPage | null, shared: boolean): Promise<RevalidateSnapshot> {
+  const [bundle, languages, rate, activeTasks] = await Promise.all([
+    shared ? fetchSettingsBundle() : undefined,
+    shared ? fetchLanguages() : undefined,
+    page === "params" || page === "rate" ? fetchRateOverview() : undefined,
+    page === "data" ? fetchActiveTaskCount() : undefined,
+  ]);
+  return { bundle, languages, rate, activeTasks };
+}
+
+function applyRevalidateSnapshot(snapshot: RevalidateSnapshot): void {
+  if (snapshot.bundle) applySettingsBundle(snapshot.bundle);
+  if (snapshot.languages) applyLanguages(snapshot.languages);
+  if (snapshot.rate) applyRateOverview(snapshot.rate);
+  if (typeof snapshot.activeTasks === "number") activeTaskCount = snapshot.activeTasks;
+}
+
+/** 屏幕上的设置页由哪些数据画成。后台重读前后一比，一样就不重画。 */
+function viewDataSignature(): string {
+  return JSON.stringify([
+    settings, modelRoles, targetOptions, sourceOptions, corePrompt,
+    providerBaseUrlDefaults, providerApiKeyPages, apiKeyPagesByHost, providerBaseUrlHintSources,
+    providerBaseUrlOptions, [...providerBaseUrlDisabled], disabledBaseUrlPlaceholderSource,
+    rateOverview, activeTaskCount,
+  ]);
+}
+
+/** 焦点在设置页里的输入框上：用户正在填东西，这时重画会打断他。 */
+function editingInBody(): boolean {
+  const active = document.activeElement;
+  if (!bodyHost || !(active instanceof HTMLElement) || !bodyHost.contains(active)) return false;
+  return active.isContentEditable || active.matches("input, textarea, select");
+}
+
+/** 等焦点离开设置页里的输入框（失焦自动保存那一下会先发出去）。 */
+function whenNotEditing(): Promise<void> {
+  const host = bodyHost;
+  if (!host || !editingInBody()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onFocusOut = () => {
+      // focusout 时新的焦点还没落定，下一轮再看；从一个输入框跳到另一个算还在填。
+      window.setTimeout(() => {
+        if (editingInBody() && bodyHost === host) return;
+        host.removeEventListener("focusout", onFocusOut);
+        resolve();
+      }, 0);
+    };
+    host.addEventListener("focusout", onFocusOut);
+  });
+}
+
+const REVALIDATE_ATTEMPTS = 3;
+
+async function revalidateInBackground(token: number, what: { page: SettingsPage | null; shared: boolean }): Promise<void> {
+  if (!what.shared && what.page === null) return;
+  for (let attempt = 0; attempt < REVALIDATE_ATTEMPTS; attempt += 1) {
+    // 有保存还没回来就先等它：这时读到的可能是保存之前的值。
+    await writesIdle();
+    if (token !== mountToken) return;
+    const epoch = writeEpoch;
+    let snapshot: RevalidateSnapshot;
+    try {
+      snapshot = await fetchRevalidateSnapshot(what.page, what.shared);
+    } catch (error) {
+      // 屏幕上已经是上一次的数据，能用；引擎真连不上时，下一次保存会报错告诉用户。
+      console.warn("设置页后台刷新失败，继续显示上一次的数据：", error); // i18n-ignore 控制台日志，不面向用户
+      return;
+    }
+    if (token !== mountToken) return;
+    // 读的期间有过保存：这份可能比保存旧，扔掉重读。
+    if (epoch !== writeEpoch || pendingWrites > 0) continue;
+    const before = viewDataSignature();
+    applyRevalidateSnapshot(snapshot);
+    if (viewDataSignature() === before) return;
+    await whenNotEditing();
+    if (token !== mountToken) return;
+    // 和保存后的重画走同一条路：排在失焦自动保存后面，保留滚动位置和模型表单里没提交的字。
+    await reRenderAfter(async () => undefined);
+    return;
+  }
 }
 
 // 上一次 renderBody 画的是哪个子页，用来判断这次重画要不要保留滚动位置。
@@ -1008,11 +1214,52 @@ function friendlyErrorMessage(error: unknown): string {
 // 数据获取 / 持久化（对照 main.ts 的 refreshSettings / persistSettings 等）
 // ---------------------------------------------------------------------------
 
-export async function refreshSettings(): Promise<void> {
-  settings = await client.request<JsonObject>("/api/settings");
-  await refreshProviderDefaults();
-  await refreshModelRoles();
-  await refreshDomainBuiltinPrompts();
+type ProviderDefaultsPayload = {
+  base_url_defaults: Record<string, string>;
+  api_key_pages?: Record<string, string>;
+  api_key_pages_by_host?: Record<string, string>;
+  base_url_hints?: Record<string, string>;
+  base_url_options?: Record<string, BaseUrlOption[]>;
+  base_url_disabled: string[];
+  disabled_placeholder: string;
+};
+
+type LanguagesPayload = {
+  languages: LanguageOption[];
+  source_options: LanguageOption[];
+  target_options: LanguageOption[];
+};
+
+/** 设置页每次刷新都要的四份数据（设置、服务商预设、各用途模型、内置规则）。 */
+type SettingsBundle = {
+  settings: JsonObject;
+  providerDefaults: ProviderDefaultsPayload | null;
+  roles: Record<string, JsonObject>;
+  corePrompt: string | null;
+};
+
+// 读和写分开：后台刷新（revalidateInBackground）要先把几份数据都读回来、确认这期间没有
+// 保存过，才整份换上去；直接调用的 refreshSettings() 读完立刻换上。
+async function fetchSettingsBundle(): Promise<SettingsBundle> {
+  // 四个请求互不依赖，一起发。以前一个等一个：后台在跑翻译时引擎忙，每个请求都要排队，
+  // 串起来就是进设置页要等好几秒。
+  const [settingsPayload, providerDefaults, roles, builtinPrompt] = await Promise.all([
+    client.request<JsonObject>("/api/settings"),
+    fetchProviderDefaults(),
+    fetchModelRoles(),
+    fetchDomainBuiltinPrompts(),
+  ]);
+  return { settings: settingsPayload, providerDefaults, roles, corePrompt: builtinPrompt };
+}
+
+function applySettingsBundle(bundle: SettingsBundle, opts: { alignAppearance?: boolean } = {}): void {
+  settings = bundle.settings;
+  applyProviderDefaults(bundle.providerDefaults);
+  applyModelRoles(bundle.roles);
+  applyDomainBuiltinPrompts(bundle.corePrompt);
+  // 启动后的预取不碰外观：那时用户可能正在快速开始向导里选主题，预取读到的是选之前的值。
+  // 进设置页时的后台刷新会再对齐一次。
+  if (opts.alignAppearance === false) return;
   // 这里是「刚从后端拿到权威值」的唯一入口，顺手把可见主题和 localStorage
   // 缓存按后端值对齐一次（中-17-残留）。不这样做的话，「重置设置」之类不经过
   // 主题分段控件、直接把后端 theme 改回默认值的路径（core/maintenance.py 的
@@ -1030,52 +1277,70 @@ export async function refreshSettings(): Promise<void> {
   storePalettes(palettes);
 }
 
-async function refreshProviderDefaults(): Promise<void> {
+export async function refreshSettings(): Promise<void> {
+  applySettingsBundle(await fetchSettingsBundle());
+}
+
+/** 服务商预设；拿不到返回 null。 */
+async function fetchProviderDefaults(): Promise<ProviderDefaultsPayload | null> {
   // 拿不到就不预填，绝不因此把整个设置页变成错误页——预填是便利，手填才是主路径。
   try {
-    const payload = await client.request<{
-      base_url_defaults: Record<string, string>;
-      api_key_pages?: Record<string, string>;
-      api_key_pages_by_host?: Record<string, string>;
-      base_url_hints?: Record<string, string>;
-      base_url_options?: Record<string, BaseUrlOption[]>;
-      base_url_disabled: string[];
-      disabled_placeholder: string;
-    }>("/api/models/provider-defaults");
-    providerBaseUrlDefaults = payload.base_url_defaults || {};
-    providerApiKeyPages = payload.api_key_pages || {};
-    apiKeyPagesByHost = payload.api_key_pages_by_host || {};
-    providerBaseUrlHintSources = payload.base_url_hints || {};
-    providerBaseUrlOptions = payload.base_url_options || {};
-    providerBaseUrlDisabled = new Set(payload.base_url_disabled || []);
-    if (payload.disabled_placeholder) disabledBaseUrlPlaceholderSource = String(payload.disabled_placeholder);
+    return await client.request<ProviderDefaultsPayload>("/api/models/provider-defaults");
   } catch (error) {
+    console.warn("服务商预设读取失败，本次不预填 Base URL：", error); // i18n-ignore 控制台日志，不面向用户
+    return null;
+  }
+}
+
+function applyProviderDefaults(payload: ProviderDefaultsPayload | null): void {
+  if (!payload) {
     providerBaseUrlDefaults = {};
     providerApiKeyPages = {};
     apiKeyPagesByHost = {};
     providerBaseUrlHintSources = {};
     providerBaseUrlOptions = {};
     providerBaseUrlDisabled = new Set();
-    console.warn("服务商预设读取失败，本次不预填 Base URL：", error); // i18n-ignore 控制台日志，不面向用户
+    return;
   }
+  providerBaseUrlDefaults = payload.base_url_defaults || {};
+  providerApiKeyPages = payload.api_key_pages || {};
+  apiKeyPagesByHost = payload.api_key_pages_by_host || {};
+  providerBaseUrlHintSources = payload.base_url_hints || {};
+  providerBaseUrlOptions = payload.base_url_options || {};
+  providerBaseUrlDisabled = new Set(payload.base_url_disabled || []);
+  if (payload.disabled_placeholder) disabledBaseUrlPlaceholderSource = String(payload.disabled_placeholder);
 }
 
-export async function refreshModelRoles(): Promise<void> {
+async function fetchModelRoles(): Promise<Record<string, JsonObject>> {
   const payload = await client.request<{ roles: Record<string, JsonObject> }>("/api/models/roles");
-  modelRoles = payload.roles || {};
+  return payload.roles || {};
+}
+
+function applyModelRoles(roles: Record<string, JsonObject>): void {
+  modelRoles = roles;
   // 顶栏药丸跟着同一份数据走：保存、切换连接、测试连通性之后都会经过这里。
   applyModelPillFromRoles(modelRoles);
   // 速率随角色数据一起回来（每条连接各一份），不再为每个角色单独问一次主用连接的速率。
 }
 
-async function refreshLanguages(): Promise<void> {
-  const payload = await client.request<{
-    languages: LanguageOption[];
-    source_options: LanguageOption[];
-    target_options: LanguageOption[];
-  }>("/api/languages");
+export async function refreshModelRoles(): Promise<void> {
+  applyModelRoles(await fetchModelRoles());
+}
+
+async function fetchLanguages(): Promise<LanguagesPayload> {
+  return client.request<LanguagesPayload>("/api/languages");
+}
+
+let languagesLoaded = false;
+
+function applyLanguages(payload: LanguagesPayload): void {
   targetOptions = Array.isArray(payload.target_options) ? payload.target_options : [];
   sourceOptions = Array.isArray(payload.source_options) ? payload.source_options : [];
+  languagesLoaded = true;
+}
+
+async function refreshLanguages(): Promise<void> {
+  applyLanguages(await fetchLanguages());
 }
 
 async function refreshMaintenance(): Promise<void> {
@@ -1123,13 +1388,20 @@ function tmPairLabel(pair: string): string {
   return `${sourceLabel} → ${targetLabel}`;
 }
 
-async function refreshActiveTaskCount(): Promise<void> {
+/** 正在跑的任务数；读不到返回 null。 */
+async function fetchActiveTaskCount(): Promise<number | null> {
   try {
     const list = await client.listTasks();
-    activeTaskCount = list.active.length;
-  } catch {
-    activeTaskCount = 0;
+    return list.active.length;
+  } catch (error) {
+    console.debug("任务数读取失败：", error); // i18n-ignore 控制台日志，不面向用户
+    return null;
   }
+}
+
+async function refreshActiveTaskCount(): Promise<void> {
+  activeTaskCount = (await fetchActiveTaskCount()) ?? 0;
+  activeTaskCountLoaded = true;
 }
 
 export async function persistSettings(patch: JsonObject): Promise<void> {

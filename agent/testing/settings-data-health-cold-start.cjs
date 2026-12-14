@@ -21,13 +21,13 @@ const code = `${api}\nconst client = new ApiClient(); let connectPromise = null;
 ${functionSource('ensureConnected')}
 ${functionSource('bootstrap')}
 ${functionSource('refreshDataHealth')}
-const refreshSettings = async () => {}; const refreshLanguages = async () => {}; const loadUpdateState = async () => {}; const loadAndRenderPage = async () => {};
+const sharedDataLoaded = () => false; let prefetchPromise = null; const loadSharedData = async () => { await ensureConnected(); }; const loadUpdateState = async () => {}; const loadAndRenderPage = async () => {}; const createEmptyState = () => null; const clearElement = () => {}; const t = (s) => s; const LOADING_STATE_DELAY_MS = 200; const renderedPage = null; const errorMessage = (e) => String(e); const window = { setTimeout, clearTimeout };
 function renderDataHealthBanner() { banners.push(dataHealth); }
 globalThis.runBootstrap = bootstrap; globalThis.runRefresh = refreshDataHealth; globalThis.unmount = () => { mountToken += 1; };
 `;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function deferred() { let resolve; let reject; const promise = new Promise((a,b) => {resolve=a;reject=b;}); return {promise,resolve,reject}; }
-function context(invoke, fetch) { const context={invoke,fetch,Headers,AbortController,TextDecoder,setTimeout,console,banners:[]}; vm.createContext(context); vm.runInContext(stripTypeScriptTypes(code),context);return context; }
+function context(invoke, fetch) { const context={invoke,fetch,Headers,AbortController,TextDecoder,setTimeout,clearTimeout,console,banners:[]}; vm.createContext(context); vm.runInContext(stripTypeScriptTypes(code),context);return context; }
 async function main() {
   const handshake=deferred(), ping=deferred(), calls=[];
   const c=context(()=>handshake.promise,async(url,options)=>{calls.push({url,token:options.headers.get('X-Translator-Token')}); if(new URL(url).pathname === '/health')return ping.promise; return new Response(JSON.stringify({task_history:{state:'recreated',backup_path:'/backup'}}));});
