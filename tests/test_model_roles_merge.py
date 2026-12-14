@@ -189,6 +189,65 @@ class UpgradeTests(IsolatedAppDataTestCase):
         save_settings(current)
         self.assertFalse(load_settings().model_roles_merge_notice.pending)
 
+    def test_review_follows_cleaner_before_the_first_save(self) -> None:
+        # 统一与复核本来就配了能看图的模型、审核是默认值：什么也不搬，但审核在写回前
+        # 就得已经用统一与复核的模型，否则开始任务会说审核模型没填。
+        settings = self._load(_v43(
+            cleaner_model_role=dict(RELAY),
+            pdf_review_model_role={"source_role": "translation", "cloud_model": ""},
+        ))
+        self.assertEqual(_effective(settings, ROLE_PDF_REVIEW), _effective(settings, ROLE_CLEANER))
+        self.assertEqual(
+            [c.id for c in settings.pdf_review_model_role.connections],
+            [c.id for c in settings.cleaner_model_role.connections],
+        )
+
+    def test_moved_connection_id_is_the_same_on_every_read(self) -> None:
+        payload = _v43(
+            cleaner_model_role={"source_role": "translation", "cloud_model": "deepseek-v4-flash"},
+            pdf_review_model_role=dict(RELAY),
+        )
+        clash = AppSettings.model_validate({**payload}).cleaner_model_role.connections[0].id
+        payload["cleaner_model_role"]["connections"] = [
+            {"id": clash, "connection_mode": "follow", "source_role": "translation",
+             "model": "deepseek-v4-flash", "follow_model": "deepseek-v4-flash"},
+        ]
+        payload["pdf_review_model_role"]["connections"] = [
+            {"id": clash, "connection_mode": "cloud", "source_role": "independent",
+             "provider": "openai_compatible", "base_url": "https://relay.example/v1",
+             "model": "gpt-5-vision", "cloud_provider": "openai_compatible",
+             "cloud_base_url": "https://relay.example/v1", "cloud_model": "gpt-5-vision"},
+        ]
+        first = [c.id for c in self._load(payload).cleaner_model_role.connections]
+        second = [c.id for c in load_settings().cleaner_model_role.connections]
+        self.assertEqual(len(first), 2)
+        self.assertEqual(first, second)
+        self.assertNotEqual(first[0], first[1])
+
+    def test_local_review_that_cannot_move_is_backed_up(self) -> None:
+        settings = self._load(_v43(
+            cleaner_model_role={"source_role": "translation", "cloud_model": "deepseek-v4-flash"},
+            pdf_review_model_role={"source_role": "independent", "mode": "local",
+                                   "local_provider": "ollama", "local_model": "llava"},
+        ))
+        save_settings(settings)
+        self.assertNotEqual(self._backups(), [], "本地审核模型写回后就没了，要先备份")
+
+    def test_thinking_setting_follows_a_converted_follower(self) -> None:
+        review = {**RELAY, "connections": [{
+            "connection_mode": "cloud", "source_role": "independent",
+            "provider": "openai_compatible", "base_url": "https://relay.example/v1",
+            "model": "gpt-5-vision", "cloud_provider": "openai_compatible",
+            "cloud_base_url": "https://relay.example/v1", "cloud_model": "gpt-5-vision",
+            "thinking": "off",
+        }]}
+        settings = self._load(_v43(
+            cleaner_model_role={"source_role": "pdf_review", "cloud_model": "gpt-5-mini"},
+            pdf_review_model_role=review,
+        ))
+        config = resolve_effective_model_config(settings, ROLE_CLEANER, check_capability=False)
+        self.assertEqual(config.thinking, "off")
+
     def test_new_install_shows_no_notice(self) -> None:
         self.assertFalse(load_settings().model_roles_merge_notice.pending)
 
@@ -297,6 +356,40 @@ class ExportForOldAppsTests(unittest.TestCase):
         self.assertEqual([c["connection_mode"] for c in review["connections"]], ["follow"])
         # 统一与复核那一节照样是本地连接。
         self.assertEqual(payload["model_profiles"]["cleaner"]["mode"], "local")
+
+
+class StaleReviewVerdictTests(unittest.TestCase):
+    def test_changing_the_cleaner_model_drops_the_old_review_verdict(self) -> None:
+        from core.model_roles import record_model_role_availability
+
+        settings = _cleaner_settings()
+        record_model_role_availability(settings, ROLE_PDF_REVIEW, ok=False, message="看不了图")
+        settings.sync_review_with_cleaner()
+        self.assertEqual(settings.pdf_review_model_role.availability_status, "unavailable")
+
+        update_role_connection(
+            settings, ROLE_CLEANER, settings.cleaner_model_role.connections[0].id,
+            model="another-model",
+        )
+        settings.sync_review_with_cleaner()
+        self.assertEqual(settings.pdf_review_model_role.availability_status, "unknown")
+        self.assertEqual(settings.pdf_review_model_role.connections[0].availability_status, "unknown")
+
+
+class ExportCopyProviderTests(unittest.TestCase):
+    def test_provider_older_apps_reject_is_left_out_of_the_review_copy(self) -> None:
+        source = AppSettings()
+        update_role_connection(
+            source, ROLE_CLEANER, source.cleaner_model_role.connections[0].id,
+            connection_mode="cloud", source_role=SOURCE_INDEPENDENT,
+            provider="dashscope", base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+            model="qwen3-vl-plus",
+        )
+        source.sync_review_with_cleaner()
+        payload = build_model_config_export_payload(source, get_api_key=lambda *_: "")
+        review = payload["model_profiles"]["pdf_review"]
+        self.assertEqual(review["source_role"], "translation")
+        self.assertEqual(payload["model_profiles"]["cleaner"]["cloud"]["provider"], "dashscope")
 
 
 class _Reader:

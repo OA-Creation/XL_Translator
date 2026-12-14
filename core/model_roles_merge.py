@@ -49,6 +49,8 @@ class ReviewMergeReport:
     moved_models: list[str] = field(default_factory=list)
     converted_followers: list[tuple[str, str]] = field(default_factory=list)
     skipped_duplicates: int = 0
+    # 审核单独配过、但搬不过去的连接（本地、模型名空着、解析不了）：写回后就没了。
+    dropped: int = 0
 
 
 def _endpoint_key(config: EffectiveModelConfig) -> tuple[str, ...]:
@@ -130,6 +132,7 @@ def _convert_review_followers(
                     provider=review_primary.provider,
                     base_url=review_primary.base_url,
                     api_mode=review_primary.api_mode,
+                    thinking=review_primary.thinking,
                     model=own_model,
                 )
                 _carry_connection_key(connection.id, review_primary, enabled=carry_keys)
@@ -147,6 +150,17 @@ def _drop_follow_label(owner: Any, connection_id: str) -> None:
             connection.label = ""
 
 
+def _is_default_review(connection: Any, config: EffectiveModelConfig | None) -> bool:
+    """旧版的默认审核：跟随文本翻译、模型留空。这种什么也没配过，丢了不算丢。"""
+    if config is None:
+        return False
+    return (
+        bool(config.follows)
+        and config.source_role == ROLE_TRANSLATION
+        and not str(config.model or "").strip()
+    )
+
+
 def _move_review_connections(
     settings: AppSettings,
     review_configs: list[tuple[Any, EffectiveModelConfig | None]],
@@ -155,8 +169,6 @@ def _move_review_connections(
     carry_keys: bool,
 ) -> None:
     """审核单独配置过的连接挪进统一与复核的连接列表，排在后面。"""
-    from settings import ModelConnection
-
     cleaner_owner = role_pool_owner(settings, ROLE_CLEANER)
     existing_keys: set[tuple[str, ...]] = set()
     for connection in list_role_connections(settings, ROLE_CLEANER):
@@ -168,15 +180,27 @@ def _move_review_connections(
     for original, config in review_configs:
         if config is None or config.mode != "cloud" or not str(config.model or "").strip():
             # 没配过模型（默认的「跟随文本翻译、模型留空」）或者根本用不了，不搬。
+            if not _is_default_review(original, config):
+                report.dropped += 1
             continue
         key = _endpoint_key(config)
         if key in existing_keys:
             report.skipped_duplicates += 1
+            if original.connection_mode != "follow":
+                # 自己配的端点，可能存着自己的密钥：模型不变，但这条连接写回后就没了。
+                report.dropped += 1
             continue
         existing_keys.add(key)
         moved = original.model_copy(deep=True)
         if moved.id in used_ids:
-            moved.id = ModelConnection().id
+            # 每次读文件都会重新合并一遍（写回前），新 id 必须每次都一样，
+            # 否则界面拿到的 id 下一次请求就找不到，密钥也会每读一次多抄一份。
+            base_id = f"review-{original.id}"
+            moved.id = base_id
+            suffix = 2
+            while moved.id in used_ids:
+                moved.id = f"{base_id}-{suffix}"
+                suffix += 1
         used_ids.add(moved.id)
         follows_translation = config.follows and config.source_role == ROLE_TRANSLATION
         if follows_translation:
@@ -196,6 +220,7 @@ def _move_review_connections(
             moved.cloud_model = config.model
             moved.cloud_base_url = config.base_url
             moved.cloud_api_mode = config.api_mode
+            moved.thinking = config.thinking
             moved.follow_model = ""
             if str(moved.label or "").startswith("跟随"):
                 moved.label = ""

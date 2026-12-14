@@ -2014,10 +2014,42 @@ class AppSettings(BaseModel):
                     field_name,
                     getattr(source, field_name) if source is not None else default,
                 )
+        self.pdf_review_model_role = mirrored
+        self._drop_stale_review_verdicts()
         if mirrored.connections:
             for field_name in _AVAILABILITY_FIELDS:
                 setattr(mirrored, field_name, getattr(mirrored.connections[0], field_name))
-        self.pdf_review_model_role = mirrored
+
+    def _drop_stale_review_verdicts(self) -> None:
+        """审核留下的测试结论只在配置没变时才算数。
+
+        镜像按连接 id 留着审核自己的结论；统一与复核换了模型、地址或密钥后，那条结论
+        说的是旧模型，留着会让开始任务时误报「上次看图测试未通过」。签名对不上就清掉。
+        """
+        from core.model_roles import (
+            ROLE_PDF_REVIEW,
+            model_config_signature,
+            resolve_effective_model_config,
+        )
+
+        for connection in self.pdf_review_model_role.connections or []:
+            if connection.availability_status == "unknown" and not connection.availability_signature:
+                continue
+            try:
+                current = model_config_signature(
+                    resolve_effective_model_config(
+                        self, ROLE_PDF_REVIEW, connection_id=connection.id, check_capability=False,
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - 解析不了就当配置变了，结论作废
+                logger.debug(f"[设置] 审核镜像解析连接 {connection.id} 失败，清掉旧结论：{exc!r}")
+                current = ""
+            if current and current == connection.availability_signature:
+                continue
+            connection.availability_status = "unknown"
+            connection.availability_message = "当前配置尚未测试。"
+            connection.availability_signature = ""
+            connection.availability_checked_at = ""
 
     @model_validator(mode="after")
     def _normalize_locked_pdf_concurrency(self):
@@ -2411,7 +2443,9 @@ def _has_legacy_review_data(stored_version: int | None) -> bool:
     """Whether the v44 merge moves a connection (see core/model_roles_merge.py).
 
     审核原来单独配置过、或者有连接跟随审核时，连接会挪位置、改写端点，第一次写回前
-    留一份原文件。审核一直是默认值（跟随文本翻译、模型留空）的，什么也不搬，不备份。
+    留一份原文件。审核单独配过、但合并时没搬过去的（本地模型、模型名空着、解析不了、
+    跟统一与复核重复）写回后就没了，也先备份。审核一直是默认值（跟随文本翻译、模型
+    留空）的，什么也不丢，不备份。
     """
     if stored_version is None or stored_version >= REVIEW_MERGED_SETTINGS_VERSION:
         return False
@@ -2425,7 +2459,11 @@ def _has_legacy_review_data(stored_version: int | None) -> bool:
     except Exception as exc:
         logger.debug(f"[设置] 判断 v44 合并是否要备份时解析失败，按要备份处理：{exc!r}")
         return True
-    return bool(report.moved_models or report.converted_followers)
+    return bool(
+        report.moved_models
+        or report.converted_followers
+        or report.dropped
+    )
 
 
 def _has_legacy_pdf_route_data(stored_version: int | None) -> bool:
@@ -2698,7 +2736,13 @@ def _migrate_review_into_cleaner(payload: dict, stored_version: int) -> dict:
         # 审核和统一与复核本来就是同一个模型（或审核没单独配过）：连接不用动，原样接管，
         # 只记下一次性提示。原样返回也让 save_settings 里其他「旧内容要不要先备份」
         # 的判断照旧看得到这份旧内容。写回时审核照常套成统一与复核的镜像。
-        return {**payload, "model_roles_merge_notice": notice.model_dump(mode="json")}
+        # 但审核那一节要换成镜像：文件写回前每次读都停在旧版本号，校验器不会自动套，
+        # 不换的话这段时间里逐页审核还在用旧的审核设置。
+        return {
+            **payload,
+            "pdf_review_model_role": merged.pdf_review_model_role.model_dump(mode="json"),
+            "model_roles_merge_notice": notice.model_dump(mode="json"),
+        }
     merged.model_roles_merge_notice = notice
     return merged.model_dump(mode="json")
 

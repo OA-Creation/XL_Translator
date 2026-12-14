@@ -512,6 +512,14 @@ def _model_profiles_for_export(
     return profiles
 
 
+# 旧版软件导入时要求审核连接是它认得的「能看图」服务商，否则整份文件导不进去。这份名单
+# 随版本变长过（2026-10-31 之前没有通义、智谱、蓝衣），按最早能读 v3 文件的那一版来定，
+# 只写这几家进审核副本；别的服务商在统一与复核那一节里照样都有。
+_REVIEW_PROVIDERS_EVERY_OLD_APP_ACCEPTS = frozenset(
+    {"openai", "custom_openai", "siliconflow", "deepseek", "xiaomi"}
+)
+
+
 def _review_owner_for_old_apps(settings: AppSettings) -> dict[str, Any]:
     """导出文件里「审核」那一节：统一与复核的连接，去掉旧版软件导入时会拒收的。
 
@@ -520,7 +528,7 @@ def _review_owner_for_old_apps(settings: AppSettings) -> dict[str, Any]:
     所以本地连接和看不了图的服务商不写进这一节（统一与复核那一节里照样都有）。一条都
     不剩时写旧版的默认值（跟随文本翻译、模型留空），旧版会提示审核模型没配。
     """
-    from core.model_roles import _apply_primary_to_legacy_fields, provider_supports_capability
+    from core.model_roles import _apply_primary_to_legacy_fields
 
     mirrored = settings.cleaner_model_role.model_copy(deep=True)
     kept = []
@@ -537,7 +545,7 @@ def _review_owner_for_old_apps(settings: AppSettings) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - 解析不了的连接旧版也用不了
             logger.debug(f"导出审核副本时跳过一条连接：{exc!r}")
             continue
-        if provider_supports_capability(config.provider, "vision_text"):
+        if config.provider in _REVIEW_PROVIDERS_EVERY_OLD_APP_ACCEPTS:
             kept.append(connection)
     if not kept:
         return ModelRoleSettings(source_role="translation", cloud_model="").model_dump(mode="json")
