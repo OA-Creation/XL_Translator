@@ -257,6 +257,10 @@ CAD_LAYOUT_UNITS = "cad_layout_units"
 #: 译文必须是目标语言（R6.10）：中译法译成了英文这类，带着「必须译成目标语言」重译一次，还不是就列需复核。
 #: 多一次模型请求（只有出问题的那几条）；默认关，等批测。
 CAD_TARGET_LANGUAGE_CHECK = "cad_target_language_check"
+#: CAD 排版第 3 步（maple 2026-12-14 确认的排版方案）：双语时标签、表格格、引线标注改由新排版核心排
+#: （core/cad_layout_core.py）：译文默认在原文下方、字高 0.8 倍、太宽按词换行（2 倍原文宽）、只硬性不压字和不出格，
+#: 一格一段的原文和译文格内上下排，引线标注的译文贴肩线下。会改排版：默认关，等批测。
+CAD_LAYOUT_CORE = "cad_layout_core"
 _DEFAULTS: dict[str, bool] = {
     ORDERED_BATCHING: True,
     ORDERED_COLUMNS: True,
@@ -318,6 +322,7 @@ _DEFAULTS: dict[str, bool] = {
     CAD_SHORTEN_TO_FIT: False,
     CAD_LAYOUT_UNITS: False,
     CAD_TARGET_LANGUAGE_CHECK: False,
+    CAD_LAYOUT_CORE: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}
