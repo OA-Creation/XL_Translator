@@ -521,6 +521,8 @@ export async function openCheckupReview(host: CheckupHost): Promise<void> {
     const left = findings.length - picked.length;
 
     mbody.replaceChildren();
+    const heading = handle.element.querySelector<HTMLHeadingElement>("h3");
+    if (heading) heading.textContent = t("体检结果");
     const summary = document.createElement("p");
     summary.className = "chk-summary";
     const parts = [t("已采纳 {0} 条", fmtNum(applied))];

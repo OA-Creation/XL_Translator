@@ -47,6 +47,10 @@
     "en": "{0} check-up {0|suggestion|suggestions} to review",
     "fr": "{0} {0|suggestion|suggestions} du bilan à traiter"
   },
+  "体检结果": {
+    "en": "Check-up results",
+    "fr": "Résultats du bilan"
+  },
   "全部文件": {
     "en": "All files",
     "fr": "Tous les fichiers"
