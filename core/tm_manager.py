@@ -147,6 +147,53 @@ CREATE TABLE IF NOT EXISTS tm_cleaning_suggestions (
     created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS tm_conflict_verdicts (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id         TEXT NOT NULL,
+    candidate_id     INTEGER NOT NULL,
+    entry_id         INTEGER,
+    lang_pair        TEXT NOT NULL,
+    source_text      TEXT NOT NULL,
+    current_target   TEXT NOT NULL,
+    candidate_target TEXT NOT NULL,
+    decision         TEXT NOT NULL,
+    reason           TEXT NOT NULL DEFAULT '',
+    new_target       TEXT NOT NULL DEFAULT '',
+    current_note     TEXT NOT NULL DEFAULT '',
+    candidate_note   TEXT NOT NULL DEFAULT '',
+    state            TEXT NOT NULL DEFAULT 'suggested',
+    undo_json        TEXT NOT NULL DEFAULT '',
+    created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS tm_checkup_findings (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id    TEXT NOT NULL,
+    apply_id    TEXT NOT NULL DEFAULT '',
+    lang_pair   TEXT NOT NULL,
+    entry_id    INTEGER NOT NULL,
+    source_text TEXT NOT NULL,
+    action      TEXT NOT NULL,
+    old_json    TEXT NOT NULL DEFAULT '',
+    new_json    TEXT NOT NULL DEFAULT '',
+    reason      TEXT NOT NULL DEFAULT '',
+    confident   INTEGER NOT NULL DEFAULT 0,
+    origin      TEXT NOT NULL DEFAULT 'model',
+    manual      INTEGER NOT NULL DEFAULT 0,
+    status      TEXT NOT NULL DEFAULT 'pending',
+    undo_json   TEXT NOT NULL DEFAULT '',
+    created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS tm_checkup_marks (
+    entry_id    INTEGER PRIMARY KEY,
+    lang_pair   TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    checked_at  DATETIME DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 TM_SCHEMA_VERSION = 3
@@ -561,6 +608,25 @@ def _backup_db(prefix: str = "tm_unusable") -> str:
     return str(target)
 
 
+def backup_database(prefix: str) -> str:
+    """Snapshot the live database before a bulk rewrite; return the path.
+
+    用 SQLite 自带的在线备份：别的任务正在写也能拿到一致的副本，不像直接复制
+    文件那样可能只抄到一半的 WAL。
+    """
+    target_dir = BACKUPS_DIR / "tm"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    target = target_dir / f"{prefix}_{stamp}.db"
+    with _get_conn() as conn:
+        dest = sqlite3.connect(str(target))
+        try:
+            conn.backup(dest)
+        finally:
+            dest.close()
+    return str(target)
+
+
 def _recreate_db(stored_version: int | None) -> None:
     """Set the unusable database aside and let ``init_db`` build a fresh one.
 
@@ -671,7 +737,7 @@ def _close_case_only_conflicts() -> None:
                 [candidate_id],
             )
     if closed:
-        logger.info(f"记忆库：{len(closed)} 条只差首字母大小写的待裁决冲突已按「保留当前」关闭")
+        logger.info(f"记忆库：{len(closed)} 条只差首字母大小写的译法冲突已按「保留当前」关闭")
 
 
 def _backfill_source_hashes() -> None:
@@ -1766,7 +1832,7 @@ class TmWriteResult:
 _MANUAL_ENTRY_MESSAGES = {
     "written": "",
     "unchanged": "记忆库里已有相同译文，未重复写入。",
-    "blocked_pinned": "该原文已有固定词条，新译文未写入，已登记为待裁决冲突。",
+    "blocked_pinned": "该原文已有固定词条，新译文未写入，已登记为译法冲突。",
     "invalid": "原文和译文都不能为空。",
     "layout_pending": "记忆库尚未完成结构升级，暂时不能为同一原文保存带备注的词条。请重启应用后重试。",
 }
@@ -2117,10 +2183,16 @@ def clear_entries(*, lang_pair: str | None = None) -> int:
             cursor = conn.execute("DELETE FROM tm_entries WHERE lang_pair = ?", [lang_pair])
             conn.execute("DELETE FROM tm_conflict_candidates WHERE lang_pair = ?", [lang_pair])
             conn.execute("DELETE FROM tm_cleaning_suggestions WHERE lang_pair = ?", [lang_pair])
+            conn.execute("DELETE FROM tm_conflict_verdicts WHERE lang_pair = ?", [lang_pair])
+            conn.execute("DELETE FROM tm_checkup_findings WHERE lang_pair = ?", [lang_pair])
+            conn.execute("DELETE FROM tm_checkup_marks WHERE lang_pair = ?", [lang_pair])
         else:
             cursor = conn.execute("DELETE FROM tm_entries")
             conn.execute("DELETE FROM tm_conflict_candidates")
             conn.execute("DELETE FROM tm_cleaning_suggestions")
+            conn.execute("DELETE FROM tm_conflict_verdicts")
+            conn.execute("DELETE FROM tm_checkup_findings")
+            conn.execute("DELETE FROM tm_checkup_marks")
         return int(cursor.rowcount)
 
 

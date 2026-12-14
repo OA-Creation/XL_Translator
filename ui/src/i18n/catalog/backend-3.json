@@ -1043,7 +1043,7 @@
     "en": "The same translation is already in translation memory, so it was not added again.",
     "fr": "La même traduction existe déjà dans la mémoire de traduction ; elle n'a pas été ajoutée à nouveau."
   },
-  "该原文已有固定词条，新译文未写入，已登记为待裁决冲突。": {
+  "该原文已有固定词条，新译文未写入，已登记为译法冲突。": {
     "en": "This source text already has a locked entry, so the new translation was not saved; it has been recorded as a conflict to resolve.",
     "fr": "Ce texte source a déjà une entrée verrouillée ; la nouvelle traduction n'a pas été enregistrée et a été consignée comme conflit à résoudre."
   },

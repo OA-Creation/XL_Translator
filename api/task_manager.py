@@ -547,20 +547,38 @@ class TranslationTaskManager:
                 spec.page_key,
                 busy_connection_ids=self._busy_connection_ids(),
             )
+            tm_job = (
+                selected_options.tm_job
+                if selected_options.tm_job in ("conflicts", "checkup")
+                else "clean"
+            )
+            # 冲突裁决会直接改自动保存、未固定的条目（可撤销）；清洗和体检只出建议。
+            tm_mode = {
+                "conflicts": {"mode": "conflict_judge", "writes_on_start": True},
+                "checkup": {
+                    "mode": "checkup",
+                    "writes_on_start": False,
+                    "include_manual": bool(selected_options.tm_include_manual),
+                    "only_new": bool(selected_options.tm_only_new),
+                },
+            }.get(tm_job, {"mode": "suggestion_only", "writes_on_start": False})
             task_snapshot: dict[str, object] = {
                 "surface": normalized_surface,
                 "lang_pair": lang_pair,
-                "tm": {"mode": "suggestion_only", "writes_on_start": False},
+                "tm": tm_mode,
                 "selected_file_count": 0,
                 "connections": self._connection_summaries(context),
             }
             return self._prepared_from_context(
                 surface=normalized_surface,
                 source_path="",
-                source_label=f"语言对 {lang_pair}",
+                source_label=f"语言对 {lang_pair}"
+                + {"conflicts": " · 冲突判断", "checkup": " · 体检"}.get(tm_job, ""),
                 files=[],
                 settings=settings,
-                options=TaskOptions(**{**selected_options.__dict__, "lang_pair": lang_pair}),
+                options=TaskOptions(
+                    **{**selected_options.__dict__, "lang_pair": lang_pair, "tm_job": tm_job}
+                ),
                 source_lang="",
                 task_snapshot=task_snapshot,
                 context=context,
@@ -821,6 +839,9 @@ class TranslationTaskManager:
             if not spec.requires_source:
                 runner = self._build_clean_runner(
                     lang_pair=str(prepared.options.lang_pair or ""),
+                    job=str(prepared.options.tm_job or "clean"),
+                    include_manual=bool(prepared.options.tm_include_manual),
+                    only_new=bool(prepared.options.tm_only_new),
                     settings=prepared.settings,
                     key_overrides=prepared.key_overrides,
                     api_scheduler=api_schedulers.get("cleaner"),

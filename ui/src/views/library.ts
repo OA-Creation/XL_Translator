@@ -1,4 +1,4 @@
-// 记忆库视图（对应样张屏⑦）—— 语言对/搜索/增删改/导入导出/清洗记忆库/冲突裁决。
+// 记忆库视图（对应样张屏⑦）—— 语言对/搜索/增删改/导入导出/记忆库体检/译法冲突（可交给模型判断）。
 // 功能范围以 main.ts 的 renderTmView 及其配套 tm* 函数为准（见文件头注释），
 // 版式与文案按样张屏⑦精修；样张未画出的功能（统计条、最近语言对、冲突裁决、任务风险
 // 确认）保留但用现有组件与设计令牌收纳，不新增样张之外的视觉语言。
@@ -31,12 +31,14 @@ import {
 } from "../components";
 import { icon } from "../icons";
 import { ApiClient, ApiError } from "../api-client";
+import type { TaskStatus } from "../api-client";
 import { t, tx, fmtNum, localized, currentLocale } from "../i18n";
 import { consumePendingRestartWarning } from "../update-controller";
 import { openRestartBeforeTaskModal } from "../update-toast";
 import { saveJsonFile, saveTextFile } from "../save-file";
 import { tmSwitchDefs } from "./tm-switches";
 import "./library.css";
+import { confirmCheckup, fetchCheckupFindings, openCheckupReview, type CheckupHost } from "./library-checkup";
 import { fitPlaceholder } from "../text-fit";
 import { leaveAndRemove } from "../motion";
 
@@ -96,6 +98,15 @@ function originLabel(entry: TmEntry): string {
   return entry.origin === "manual" ? t("手动维护") : t("自动保存");
 }
 
+interface TmConflictVerdict {
+  id: number;
+  decision: string;
+  reason: string;
+  new_target?: string;
+  current_note?: string;
+  candidate_note?: string;
+}
+
 interface TmConflict {
   id: number;
   source_text: string;
@@ -103,6 +114,17 @@ interface TmConflict {
   candidate_target: string;
   lang_pair: string;
   status: string;
+  /** 模型裁决过、但落在手动维护 / 固定条目上（或拿不准）时挂的建议。 */
+  verdict?: TmConflictVerdict;
+}
+
+/** 「交给模型裁决」的一条结论（最近一批，含已执行、已撤销的）。 */
+interface TmVerdictRecord extends TmConflictVerdict {
+  batch_id: string;
+  source_text: string;
+  current_target: string;
+  candidate_target: string;
+  state: "applied" | "suggested" | "undone" | "dismissed";
 }
 
 interface TmImportEntry {
@@ -146,14 +168,6 @@ function resultEntries(result: JsonObject, keys: string[]): JsonObject[] {
   }
   return [];
 }
-function redactedText(value: unknown, fallback = ""): string {
-  const raw = text(value, fallback);
-  if (!raw) return raw;
-  return raw
-    .replace(/(authorization\s*[:=]\s*)([^\s,;]+)/gi, "$1[redacted]")
-    .replace(/\b(sk|rk|pk|api)[-_][a-z0-9_-]{8,}\b/gi, "[redacted]")
-    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]");
-}
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -194,6 +208,10 @@ let advancedMode = false;
 const selectedIds = new Set<number>();
 let conflicts: TmConflict[] = [];
 let conflictMessage = "";
+// 一键让模型裁决冲突：跑的时候按钮禁用；跑完列出最近一批结论，可整批或逐条撤销。
+let judgeState: "idle" | "running" = "idle";
+let verdictBatchId = "";
+let verdictRecords: TmVerdictRecord[] = [];
 let cleaningState: "idle" | "running" | "ready" | "error" = "idle";
 let cleanTaskId: string | null = null;
 let cleanSuggestions: JsonObject[] = [];
@@ -203,6 +221,9 @@ let cleanSuggestions: JsonObject[] = [];
 let pendingCleanCount = 0;
 // 复核面板里的「另有 N 条建议已失效」汇总——只在弹窗内使用，随每次打开面板刷新。
 let cleanStaleCount = 0;
+// 体检建议待处理条数：和旧的清洗建议分开数，每次加载按当前语言对重新拉。
+let pendingCheckupCount = 0;
+let openCheckupOnLoad = false;
 
 let mounted = false;
 let mountGeneration = 0;
@@ -468,9 +489,14 @@ async function refreshConflicts(): Promise<void> {
   const revision = tmQueryRevision;
   const pair = tmLangPair();
   const client = await getClient();
-  const payload = await client.request<{ conflicts: TmConflict[] }>(`/api/tm/conflicts?lang_pair=${encodeURIComponent(pair)}`);
+  const [payload, verdicts] = await Promise.all([
+    client.request<{ conflicts: TmConflict[] }>(`/api/tm/conflicts?lang_pair=${encodeURIComponent(pair)}`),
+    client.request<{ batch_id?: string; verdicts?: TmVerdictRecord[] }>(`/api/tm/conflicts/verdicts?lang_pair=${encodeURIComponent(pair)}`),
+  ]);
   if (!currentTmScope(generation, revision)) return;
   conflicts = Array.isArray(payload.conflicts) ? payload.conflicts : [];
+  verdictBatchId = String(verdicts.batch_id ?? "");
+  verdictRecords = Array.isArray(verdicts.verdicts) ? verdicts.verdicts.filter((item) => item.batch_id === verdictBatchId) : [];
 }
 
 async function persistSettings(patch: JsonObject): Promise<void> {
@@ -521,7 +547,7 @@ async function saveLangPair(source: string, target: string): Promise<void> {
     renderFilterRow();
     renderTopbarStatus();
     // 切了语言对，「有 N 条清洗建议待复核」也要跟着换成新语言对下的数字。
-    await refreshCleanBadge();
+    await Promise.all([refreshCleanBadge(), refreshCheckupBadge()]);
   } catch (error) {
     if (!currentTmScope(generation, revision)) return;
     if (!queryLoaded) restoreConfirmedQuery();
@@ -1241,119 +1267,36 @@ function openDeleteModal(entryToDelete: TmEntry): void {
 // 清洗记忆库（tm_clean 任务）
 // ---------------------------------------------------------------------------
 
-function openTaskRiskModal(payload: JsonObject, preflight: { requires_confirmation: boolean; confirmation_token?: string; risk?: JsonObject }): void {
-  const risk = record(preflight.risk);
-  const active = Array.isArray(risk.active_tasks) ? risk.active_tasks.map(record) : [];
-
-  // 措辞和翻译工作区的同名确认框（workspace.ts showTaskRiskModal）保持一致。这里以前
-  // 印的是「一次性令牌原子复检」「429」「合计潜在并发」和逐条连接的角色/并发明细——
-  // 都是实现细节，用户要知道的只有：共用了什么、可能出什么事、自己的设置会不会被改。
-  const body: Array<HTMLElement | string> = [
-    t("本次清洗将与正在运行的任务使用同一条 API 连接。双方按各自的速度发送请求，服务商将同时收到两组请求。"),
-    t("因此可能变慢或排队，个别请求可能超时失败；如该连接按用量计费，两项任务都将产生费用。设置中填写的速度不会改变。"),
-  ];
-  if (active.length) {
-    const heading = document.createElement("p");
-    heading.style.fontWeight = "var(--fw-600)";
-    heading.textContent = t("正在运行的任务");
-    body.push(heading);
-    const list = document.createElement("ul");
-    list.style.paddingLeft = "18px";
-    list.style.fontSize = "12.5px";
-    list.style.color = "var(--ink-2)";
-    for (const item of active) {
-      const li = document.createElement("li");
-      li.textContent = tx(redactedText(item.source_label || item.task_label, t("未命名任务")));
-      list.append(li);
+// 记忆库体检（替代原来的「清洗记忆库」入口；旧的清洗建议仍可在常驻提示里复核写入）。
+const checkupHost: CheckupHost = {
+  getClient,
+  langPair: () => tmLangPair(),
+  pairLabel: () => tmPairLabel(tmLangPair()),
+  afterChange: async () => {
+    try {
+      await refreshTm();
+      renderTable();
+      renderFilterRow();
+    } catch {
+      showToast({ message: t("记忆库列表刷新失败，切换语言对或重新进入本页可重新加载。") });
     }
-    body.push(list);
-  }
-  body.push(t("如不急于处理，建议待前一个任务完成后再开始。"));
+    await refreshCheckupBadge();
+  },
+};
 
-  openModal({
-    tone: "warn",
-    icon: "warn",
-    title: t("与正在运行的任务共用同一条连接"),
-    body,
-    actions: [
-      { label: t("取消"), variant: "default" },
-      {
-        label: t("仍要并行启动"),
-        variant: "primary",
-        onClick: async () => {
-          await submitTmCleanStart(payload, preflight.confirmation_token ?? "");
-        },
-      },
-    ],
-  });
-}
-
-async function submitTmCleanStart(payload: JsonObject, confirmationToken: string): Promise<void> {
+/** 刷新「体检有 N 条建议待处理」。取不到就当没有，不打扰用户。 */
+async function refreshCheckupBadge(): Promise<void> {
+  const generation = mountGeneration;
+  const revision = tmQueryRevision;
   try {
-    const client = await getClient();
-    const task = await client.request<{ task_id: string }>("/api/tasks", {
-      method: "POST",
-      body: JSON.stringify(confirmationToken ? { ...payload, confirmation_token: confirmationToken } : payload),
-    });
-    cleaningState = "idle";
-    showToast({ message: t("记忆库清洗已开始，可在任务中心查看进度。") });
-    navigate("tasks", { taskId: task.task_id });
-  } catch (error) {
-    cleaningState = "error";
-    renderStateRow();
-    showToast({ message: t("记忆库清洗未能开始：{0}", errorMessage(error)), error: true });
+    const { findings } = await fetchCheckupFindings(checkupHost);
+    if (!currentTmScope(generation, revision)) return;
+    pendingCheckupCount = findings.length;
+  } catch {
+    if (!currentTmScope(generation, revision)) return;
+    pendingCheckupCount = 0;
   }
-}
-
-function confirmTmClean(): void {
-  const langName = (options: LanguageOption[], code: string) => {
-    const found = options.find((o) => o.code === code);
-    return found ? tx(found.display_name) : code;
-  };
-  const pairLabel = `${langName(sourceOptions, sourceLang)} → ${langName(targetOptions, targetLang)}`;
-  openModal({
-    tone: "warn",
-    icon: "warn",
-    title: t("清洗记忆库？"),
-    body: [
-      keyword
-        ? t("将由模型检查「{0}」中未固定的词条，找出译法不统一或有误之处，并给出修改建议。此操作将调用模型，按条数产生费用。", pairLabel)
-        : t("将由模型检查「{0}」中未固定的词条（共 {1} 条，固定词条不参与），找出译法不统一或有误之处，并给出修改建议。此操作将调用模型，按条数产生费用。", pairLabel, fmtNum(total)),
-      t("生成的建议需逐条确认后才会写入，记忆库不会被直接修改。"),
-    ],
-    actions: [
-      { label: t("取消"), variant: "default" },
-      { label: t("开始清洗"), variant: "primary", onClick: () => void tmClean() },
-    ],
-  });
-}
-
-async function tmClean(): Promise<void> {
-  // 记忆库清洗也是新任务,同样吃「更新装好没重启 → 组件加载失败」这一刀(高-12)。
-  if (consumePendingRestartWarning()) {
-    openRestartBeforeTaskModal(() => void tmClean());
-    return;
-  }
-  cleaningState = "running";
-  conflictMessage = "";
   renderStateRow();
-  renderConflictArea();
-  try {
-    const payload: JsonObject = { surface: "tm_clean", source_path: tmLangPair(), lang_pair: tmLangPair() };
-    const client = await getClient();
-    const preflight = await client.preflightTask(payload);
-    if (preflight.requires_confirmation) {
-      cleaningState = "idle";
-      renderStateRow();
-      openTaskRiskModal(payload, preflight);
-      return;
-    }
-    await submitTmCleanStart(payload, "");
-  } catch (error) {
-    cleaningState = "error";
-    renderStateRow();
-    showToast({ message: t("记忆库清洗未能开始：{0}", errorMessage(error)), error: true });
-  }
 }
 
 /** 拉一次当前语言对的待审建议——GET 本身会触发服务端过期清理，所以这也是
@@ -1675,7 +1618,7 @@ async function exportFullTm(): Promise<void> {
     const payload = await client.request<JsonObject>("/api/tm/export/full");
     const saved = await saveJsonFile("translator-tm-full.xltmem", payload);
     if (!saved) return; // 用户取消保存框：静默返回
-    showToast({ message: t("已导出完整记忆库到 {0}（全部语言对、待裁决冲突和自定义目标语言）。", saved) });
+    showToast({ message: t("已导出完整记忆库到 {0}（全部语言对、译法冲突和自定义目标语言）。", saved) });
   } catch (error) {
     showToast({ message: t("导出失败：{0}", errorMessage(error)), error: true });
   }
@@ -1837,7 +1780,7 @@ function openImportPreviewModal(
     options: [
       { value: "skip", label: t("跳过重复项") },
       { value: "overwrite", label: t("覆盖重复项") },
-      { value: "keep_both", label: t("保留两者，列入待裁决冲突") },
+      { value: "keep_both", label: t("保留两者，列入译法冲突") },
     ],
   });
   let syncReverse = false;
@@ -1971,7 +1914,7 @@ function openFullImportPreviewModal(fileName: string, payload: JsonObject): void
   const customLangCount = Array.isArray(payload.custom_target_langs) ? payload.custom_target_langs.length : 0;
 
   const summary = document.createElement("p");
-  summary.textContent = t("{0} · 将检查并恢复 {1} 条词条、{2} 条待裁决冲突和 {3} 个自定义目标语言。", fileName, fmtNum(entryCount), fmtNum(conflictCount), fmtNum(customLangCount));
+  summary.textContent = t("{0} · 将检查并恢复 {1} 条词条、{2} 条译法冲突和 {3} 个自定义目标语言。", fileName, fmtNum(entryCount), fmtNum(conflictCount), fmtNum(customLangCount));
 
   const modeField = createSelectField({
     label: t("重复项"),
@@ -1979,7 +1922,7 @@ function openFullImportPreviewModal(fileName: string, payload: JsonObject): void
     options: [
       { value: "skip", label: t("跳过重复项") },
       { value: "overwrite", label: t("用备份里的译文覆盖重复项") },
-      { value: "keep_both", label: t("保留两者，列入待裁决冲突") },
+      { value: "keep_both", label: t("保留两者，列入译法冲突") },
     ],
   });
   const codeMapField = createTextField({ label: t("自定义代码映射（可选 JSON）"), value: "{}", placeholder: t("例如 {0}", '{"x-custom-old":"x-custom-new"}') });
@@ -2019,7 +1962,7 @@ function openFullImportPreviewModal(fileName: string, payload: JsonObject): void
             renderFilterRow();
             renderConflictArea();
             showToast({
-              message: t("新增或更新 {0} 条，跳过 {1} 条，重复 {2} 条，恢复待裁决冲突 {3} 条。", fmtNum(num(result.inserted)), fmtNum(num(result.skipped)), fmtNum(num(result.duplicates)), fmtNum(num(result.conflicts))),
+              message: t("新增或更新 {0} 条，跳过 {1} 条，重复 {2} 条，恢复译法冲突 {3} 条。", fmtNum(num(result.inserted)), fmtNum(num(result.skipped)), fmtNum(num(result.duplicates)), fmtNum(num(result.conflicts))),
             });
           } catch (error) {
             showToast({ message: t("恢复失败：{0}", errorMessage(error)), error: true });
@@ -2040,8 +1983,194 @@ async function resolveTmConflict(candidateId: number, action: string): Promise<v
     renderTable();
     renderFilterRow();
   } catch (error) {
-    showToast({ message: t("裁决失败：{0}", errorMessage(error)), error: true });
+    showToast({ message: t("判断失败：{0}", errorMessage(error)), error: true });
   }
+}
+
+// ---------------------------------------------------------------------------
+// 交给模型裁决冲突（tm_clean 任务的 conflicts 模式，用「统一与复核」配置的模型）
+// ---------------------------------------------------------------------------
+
+function verdictLabel(verdict: TmConflictVerdict): string {
+  switch (verdict.decision) {
+    case "keep":
+      return t("保留当前");
+    case "use":
+      return t("采用候选");
+    case "split":
+      return t("按场景拆成两条：「{0}」/「{1}」", verdict.current_note ?? "", verdict.candidate_note ?? "");
+    case "rewrite":
+      return t("改用「{0}」", verdict.new_target ?? "");
+    default:
+      return t("拿不准，留给你");
+  }
+}
+
+/** 裁决后词条实际变成什么：「保留」不能写成「旧 → 新」，那读起来像改成了候选。 */
+function verdictChange(item: TmVerdictRecord): string {
+  switch (item.decision) {
+    case "keep":
+      return t("仍用「{0}」，不用「{1}」", item.current_target, item.candidate_target);
+    case "use":
+      return `${item.current_target} → ${item.candidate_target}`;
+    case "rewrite":
+      return `${item.current_target} → ${item.new_target ?? ""}`;
+    case "split":
+      return t("两条都留：「{0}」/「{1}」", item.current_target, item.candidate_target);
+    default:
+      return `${item.current_target} / ${item.candidate_target}`;
+  }
+}
+
+function confirmTmJudge(): void {
+  const count = conflicts.length;
+  openModal({
+    tone: "warn",
+    icon: "warn",
+    title: t("让模型判断这 {0} 处冲突？", fmtNum(count)),
+    body: [
+      t("将由「统一与复核」配置的模型逐条判断：保留当前、采用候选、按场景拆成两条、给出第三种译法，或拿不准留给你，每条附一句理由。此操作将调用模型，按条数产生费用。"),
+      t("自动保存、未固定的条目会直接按结论修改，可一键撤销；手动维护或固定的条目只给建议，由你确认。"),
+    ],
+    actions: [
+      { label: t("取消"), variant: "default" },
+      { label: t("开始判断"), variant: "primary", onClick: () => void startTmJudge() },
+    ],
+  });
+}
+
+async function startTmJudge(confirmationToken = ""): Promise<void> {
+  if (consumePendingRestartWarning()) {
+    openRestartBeforeTaskModal(() => void startTmJudge());
+    return;
+  }
+  const payload: JsonObject = { surface: "tm_clean", source_path: tmLangPair(), lang_pair: tmLangPair(), tm_job: "conflicts" };
+  judgeState = "running";
+  renderConflictArea();
+  try {
+    const client = await getClient();
+    if (!confirmationToken) {
+      const preflight = await client.preflightTask(payload);
+      if (preflight.requires_confirmation) {
+        judgeState = "idle";
+        renderConflictArea();
+        openModal({
+          tone: "warn",
+          icon: "warn",
+          title: t("与正在运行的任务共用同一条连接"),
+          body: [t("判断将与正在运行的任务使用同一条 API 连接，可能变慢或排队；如该连接按用量计费，两项任务都将产生费用。")],
+          actions: [
+            { label: t("取消"), variant: "default" },
+            { label: t("仍要开始"), variant: "primary", onClick: () => void startTmJudge(preflight.confirmation_token ?? "") },
+          ],
+        });
+        return;
+      }
+    }
+    const task = await client.request<{ task_id: string }>("/api/tasks", {
+      method: "POST",
+      body: JSON.stringify(confirmationToken ? { ...payload, confirmation_token: confirmationToken } : payload),
+    });
+    const finished = await waitForTaskEnd(task.task_id);
+    await refreshConflicts();
+    await refreshTm();
+    judgeState = "idle";
+    renderConflictArea();
+    renderTable();
+    renderFilterRow();
+    if (finished && finished.state === "error") {
+      const message = String(record(finished.result).error ?? record(finished.result).message ?? "");
+      showToast({ message: message || t("冲突判断未能完成，请检查统一与复核模型后重试。"), error: true });
+    } else {
+      const applied = verdictRecords.filter((item) => item.state === "applied").length;
+      const left = conflicts.length;
+      showToast({ message: t("模型已判断：直接修改 {0} 条，留给你 {1} 条。", fmtNum(applied), fmtNum(left)) });
+    }
+  } catch (error) {
+    judgeState = "idle";
+    renderConflictArea();
+    showToast({ message: t("冲突判断未能开始：{0}", errorMessage(error)), error: true });
+  }
+}
+
+/** 等任务结束（冲突通常只有几条，几秒到几十秒）；离开页面就不再等。 */
+async function waitForTaskEnd(taskId: string): Promise<TaskStatus | null> {
+  const generation = mountGeneration;
+  const client = await getClient();
+  for (;;) {
+    await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    if (!mounted || generation !== mountGeneration) return null;
+    const task = await client.request<TaskStatus>(`/api/tasks/${encodeURIComponent(taskId)}`);
+    if (task.terminal) return task;
+  }
+}
+
+async function applyTmVerdict(verdictId: number): Promise<void> {
+  try {
+    const client = await getClient();
+    await client.request(`/api/tm/conflicts/verdicts/${verdictId}/apply`, { method: "POST" });
+    await refreshConflicts();
+    await refreshTm();
+    renderConflictArea();
+    renderTable();
+    renderFilterRow();
+  } catch (error) {
+    showToast({ message: t("未能照建议修改：{0}", errorMessage(error)), error: true });
+  }
+}
+
+async function undoTmVerdicts(body: { batch_id?: string; verdict_ids?: number[] }): Promise<void> {
+  try {
+    const client = await getClient();
+    const result = await client.request<{ undone: number; skipped: number }>("/api/tm/conflicts/verdicts/undo", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    await refreshConflicts();
+    await refreshTm();
+    renderConflictArea();
+    renderTable();
+    renderFilterRow();
+    showToast({
+      message: result.skipped
+        ? t("已撤销 {0} 条；{1} 条在模型判断后又被改过，没有覆盖。", fmtNum(result.undone), fmtNum(result.skipped))
+        : t("已撤销 {0} 条，冲突已放回待处理。", fmtNum(result.undone)),
+    });
+  } catch (error) {
+    showToast({ message: t("撤销失败：{0}", errorMessage(error)), error: true });
+  }
+}
+
+function renderVerdictPanel(host: HTMLElement): void {
+  const applied = verdictRecords.filter((item) => item.state === "applied");
+  if (!applied.length) return;
+  const panel = document.createElement("div");
+  panel.className = "lib-conflicts";
+  const header = document.createElement("div");
+  header.className = "lib-conflicts-head";
+  const title = document.createElement("strong");
+  title.textContent = t("模型已直接修改 {0} 条", fmtNum(applied.length));
+  header.append(title);
+  header.append(createButton({ label: t("撤销模型的修改"), size: "mini", onClick: () => void undoTmVerdicts({ batch_id: verdictBatchId }) }));
+  panel.append(header);
+  for (const item of applied) {
+    const row = document.createElement("div");
+    row.className = "lib-conflict";
+    const info = document.createElement("div");
+    info.className = "info";
+    const strong = document.createElement("strong");
+    strong.textContent = item.source_text;
+    const small = document.createElement("small");
+    small.textContent = verdictChange(item);
+    const verdict = document.createElement("small");
+    verdict.className = "verdict";
+    verdict.textContent = item.reason ? `${verdictLabel(item)} · ${item.reason}` : verdictLabel(item);
+    info.append(strong, small, verdict);
+    row.append(info);
+    row.append(createButton({ label: t("撤销"), size: "mini", onClick: () => void undoTmVerdicts({ verdict_ids: [item.id] }) }));
+    panel.append(row);
+  }
+  host.append(panel);
 }
 
 // ---------------------------------------------------------------------------
@@ -2082,7 +2211,7 @@ function canSwapPair(): boolean {
     && targetOptions.some((option) => option.code === sourceLang);
 }
 
-/** 「更多 ▾」：清洗记忆库、记忆库设置。条件不满足时项仍在，点了说明原因。 */
+/** 「更多 ▾」：记忆库体检、记忆库设置。条件不满足时项仍在，点了说明原因。 */
 function openMoreMenu(anchor: HTMLButtonElement): void {
   // 设置浮层开着时再点「更多」就是收起它，和原来的「设置」按钮一样。
   if (closeTmSettings) {
@@ -2091,12 +2220,11 @@ function openMoreMenu(anchor: HTMLButtonElement): void {
   }
   openMenu(anchor, [
     {
-      label: t("清洗记忆库"),
+      label: t("记忆库体检"),
       onClick: () => {
-        // 清洗会调用模型、按条数花钱，所以点了先确认；库是空的时候没东西可洗。
-        if (cleaningState === "running") showToast({ message: t("正在分析未固定条目…") });
-        else if (!keyword && total === 0) showToast({ message: t("当前语言对没有可清洗的词条") });
-        else confirmTmClean();
+        // 体检会调用模型、按批数花钱，所以点了先确认；库是空的时候没东西可查。
+        if (!keyword && total === 0) showToast({ message: t("当前语言对没有可体检的词条") });
+        else void confirmCheckup(checkupHost);
       },
     },
     { label: t("记忆库设置"), onClick: () => void toggleTmSettings() },
@@ -2310,6 +2438,10 @@ function renderStateRow(): void {
     stateRowEl.append(createChip({ label: t("有 {0} 条清洗建议待复核", fmtNum(pendingCleanCount)), tone: "warn" }));
     stateRowEl.append(createButton({ label: t("查看建议"), size: "mini", onClick: () => void openCleanReviewForCurrentPair() }));
   }
+  if (pendingCheckupCount > 0) {
+    stateRowEl.append(createChip({ label: t("体检有 {0} 条建议待处理", fmtNum(pendingCheckupCount)), tone: "warn" }));
+    stateRowEl.append(createButton({ label: t("查看体检建议"), size: "mini", onClick: () => void openCheckupReview(checkupHost) }));
+  }
   syncNoticeVisibility();
 }
 
@@ -2331,8 +2463,17 @@ function renderConflictArea(): void {
     const header = document.createElement("div");
     header.className = "lib-conflicts-head";
     const title = document.createElement("strong");
-    title.textContent = t("待裁决冲突 {0}", fmtNum(conflicts.length));
+    title.textContent = t("译法冲突 {0}", fmtNum(conflicts.length));
     header.append(title);
+    header.append(
+      createButton({
+        label: judgeState === "running" ? t("模型判断中…") : t("交给模型判断"),
+        size: "mini",
+        variant: "primary",
+        disabled: judgeState === "running",
+        onClick: () => confirmTmJudge(),
+      }),
+    );
     header.append(createButton({ label: t("刷新"), size: "mini", onClick: () => void refreshConflicts().then(renderConflictArea) }));
     list.append(header);
     for (const item of conflicts) {
@@ -2345,7 +2486,18 @@ function renderConflictArea(): void {
       const small = document.createElement("small");
       small.textContent = `${item.lang_pair} · ${item.existing_target} → ${item.candidate_target}`;
       info.append(strong, small);
+      const verdict = item.verdict;
+      if (verdict) {
+        const advice = document.createElement("small");
+        advice.className = "verdict";
+        const label = t("模型建议：{0}", verdictLabel(verdict));
+        advice.textContent = verdict.reason ? `${label} · ${verdict.reason}` : label;
+        info.append(advice);
+      }
       row.append(info);
+      if (verdict && verdict.decision !== "unsure") {
+        row.append(createButton({ label: t("照建议做"), size: "mini", variant: "primary", onClick: () => void applyTmVerdict(verdict.id) }));
+      }
       row.append(createButton({ label: t("保留当前"), size: "mini", onClick: () => void resolveTmConflict(item.id, "keep_existing") }));
       row.append(createButton({ label: t("采用候选"), size: "mini", variant: "primary", onClick: () => void resolveTmConflict(item.id, "use_candidate") }));
       row.append(createButton({ label: t("拒绝"), size: "mini", variant: "danger", onClick: () => void resolveTmConflict(item.id, "reject") }));
@@ -2353,6 +2505,7 @@ function renderConflictArea(): void {
     }
     host.append(list);
   }
+  renderVerdictPanel(host);
   syncNoticeVisibility();
 }
 
@@ -2805,10 +2958,16 @@ async function loadLibrary(container: HTMLElement, reviewTaskId: string | null, 
     cleaningState = "ready";
     renderStateRow();
     await loadCleanSuggestions(reviewTaskId);
+    await refreshCheckupBadge();
   } else {
     // 每次进页都按当前语言对拉一次待审建议——这个 GET 本身会触发服务端
     // 过期清理，常驻提示才能如实反映「现在还有几条真正待处理」。
-    await refreshCleanBadge();
+    await Promise.all([refreshCleanBadge(), refreshCheckupBadge()]);
+  }
+  // 任务中心「查看体检建议」深链进来：直接打开复核框。
+  if (openCheckupOnLoad && isCurrent()) {
+    openCheckupOnLoad = false;
+    void openCheckupReview(checkupHost);
   }
 }
 
@@ -2824,6 +2983,7 @@ export function mount(container: HTMLElement, params: ViewParams): void {
   renderLoadingPlaceholder(container);
 
   const reviewTaskId = typeof params.reviewCleanTaskId === "string" ? params.reviewCleanTaskId : null;
+  openCheckupOnLoad = params.reviewCheckup === true;
   const rawFocus = params.focusEntry as Partial<EntryFocus> | undefined;
   const focus = rawFocus && typeof rawFocus.id === "number" && typeof rawFocus.term === "string"
     ? { id: rawFocus.id, term: rawFocus.term, langPair: typeof rawFocus.langPair === "string" ? rawFocus.langPair : "" }

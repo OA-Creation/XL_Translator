@@ -398,8 +398,9 @@ class UpdateRestartInterceptSourcePinTests(unittest.TestCase):
         )
 
     def test_tm_clean_is_guarded_too(self) -> None:
-        source = _read_ui("views/library.ts")
-        body = _function_body(source, "tmClean")
+        # 记忆库的模型任务入口已换成「记忆库体检」（library-checkup.ts），同样要先拦。
+        source = _read_ui("views/library-checkup.ts")
+        body = _function_body(source, "startCheckup")
         self.assertIn("consumePendingRestartWarning()", body)
         self.assertIn("openRestartBeforeTaskModal", body)
 

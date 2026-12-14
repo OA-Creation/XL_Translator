@@ -523,7 +523,8 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/help.ts` | 帮助视图：版式和设置页一样（settings.css 的 .set-row）——左边一列帮助分类（带滑动的选中底）， 右边只显示选中分类的内容，分类里的几小节从上往下排，节与节之间… |
 | `ui/src/views/home-batch.ts` | 「翻译」页的「本批文件」卡片：拖入的文件夹里混着几种文件时，各类已在各自的页面读取（drop-dispatch.ts）， 这里每类一行，写着这一页的设置（这里不改设置，点「去设置」… |
 | `ui/src/views/home.ts` | 「翻译」入口页（界面焕新阶段 2）：把文件交给 Translator，按类型自动进入对应工作区 |
-| `ui/src/views/library.ts` | 记忆库视图（对应样张屏⑦）—— 语言对/搜索/增删改/导入导出/清洗记忆库/冲突裁决 |
+| `ui/src/views/library-checkup.ts` | 记忆库体检（tm_clean 任务的 checkup 模式）：确认框、建议复核、采纳与撤销 |
+| `ui/src/views/library.ts` | 记忆库视图（对应样张屏⑦）—— 语言对/搜索/增删改/导入导出/记忆库体检/译法冲突（可交给模型判断） |
 | `ui/src/views/mcp.ts` | MCP 视图 —— 让智能体（Claude Code、Cursor、Claude Desktop 等）调用 Translator 翻译文件 |
 | `ui/src/views/pdf.ts` | PDF 与图片翻译视图 —— 薄封装 |
 | `ui/src/views/plugins.ts` | 插件管理视图 —— 管理三种可选插件的安装、检测与连接： 1. |

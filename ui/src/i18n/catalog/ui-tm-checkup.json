@@ -1,0 +1,242 @@
+{
+  "{0} 条未勾选，留待下次处理": {
+    "en": "{0} not selected, kept for later",
+    "fr": "{0} non {0|cochée|cochées}, à traiter plus tard"
+  },
+  "{0}（{1}）": {
+    "en": "{0} ({1})",
+    "fr": "{0} ({1})"
+  },
+  "「{0}」并入「{1}」，这条删除": {
+    "en": "“{0}” merges into “{1}”; this entry is deleted",
+    "fr": "« {0} » est fusionnée dans « {1} » ; cette entrée est supprimée"
+  },
+  "「{0}」留给「{1}」；新增「{2}」用于「{3}」": {
+    "en": "“{0}” stays for “{1}”; adds “{2}” for “{3}”",
+    "fr": "« {0} » reste pour « {1} » ; ajoute « {2} » pour « {3} »"
+  },
+  "上次体检采纳了 {0} 条修改。": {
+    "en": "The last check-up applied {0} {0|change|changes}.",
+    "fr": "Le dernier bilan a appliqué {0} {0|modification|modifications}."
+  },
+  "不采纳勾选的": {
+    "en": "Dismiss selected",
+    "fr": "Ignorer la sélection"
+  },
+  "也检查手动维护的条目（只给建议，默认不勾，不会自动改）": {
+    "en": "Also check entries you maintain by hand (suggestions only, unselected by default, never changed automatically)",
+    "fr": "Vérifier aussi les entrées gérées à la main (suggestions seulement, non cochées par défaut, jamais modifiées automatiquement)"
+  },
+  "体检后词条又被改过，没有覆盖": {
+    "en": "The entry changed after the check-up, so it was left as is",
+    "fr": "L'entrée a changé après le bilan ; elle n'a pas été écrasée"
+  },
+  "体检将与正在运行的任务使用同一条 API 连接，可能变慢或排队；如该连接按用量计费，两项任务都将产生费用。": {
+    "en": "The check-up will share the API connection with the running task, so it may be slower or queued. If the connection is billed by usage, both tasks will be billed.",
+    "fr": "Le bilan partagera la connexion API avec la tâche en cours ; il peut être plus lent ou mis en file d'attente. Si la connexion est facturée à l'usage, les deux tâches seront facturées."
+  },
+  "体检建议": {
+    "en": "Check-up suggestions",
+    "fr": "Suggestions du bilan"
+  },
+  "体检建议 {0} 条": {
+    "en": "{0} check-up {0|suggestion|suggestions}",
+    "fr": "{0} {0|suggestion|suggestions} du bilan"
+  },
+  "体检有 {0} 条建议待处理": {
+    "en": "{0} check-up {0|suggestion|suggestions} to review",
+    "fr": "{0} {0|suggestion|suggestions} du bilan à traiter"
+  },
+  "体检结果": {
+    "en": "Check-up results",
+    "fr": "Résultats du bilan"
+  },
+  "全部文件": {
+    "en": "All files",
+    "fr": "Tous les fichiers"
+  },
+  "全部采纳": {
+    "en": "Select all",
+    "fr": "Tout cocher"
+  },
+  "全部重查：{0} 组，约 {1} 次调用": {
+    "en": "Check everything again: {0} {0|group|groups}, about {1} {1|call|calls}",
+    "fr": "Tout revérifier : {0} {0|groupe|groupes}, environ {1} {1|appel|appels}"
+  },
+  "删除这条：{0}": {
+    "en": "Delete this entry: {0}",
+    "fr": "Supprimer cette entrée : {0}"
+  },
+  "加载体检建议失败：{0}": {
+    "en": "Could not load check-up suggestions: {0}",
+    "fr": "Impossible de charger les suggestions du bilan : {0}"
+  },
+  "只查新增或改过的：{0} 组，约 {1} 次调用": {
+    "en": "Only new or changed: {0} {0|group|groups}, about {1} {1|call|calls}",
+    "fr": "Seulement les nouvelles ou modifiées : {0} {0|groupe|groupes}, environ {1} {1|appel|appels}"
+  },
+  "合并重复译法": {
+    "en": "Merge duplicate translations",
+    "fr": "Fusionner les traductions en double"
+  },
+  "同一原文已有这个备注，改了会重复": {
+    "en": "Another entry for this source already has this note",
+    "fr": "Une autre entrée pour ce texte a déjà cette note"
+  },
+  "备注：{0} → {1}": {
+    "en": "Note: {0} → {1}",
+    "fr": "Note : {0} → {1}"
+  },
+  "将由「统一与复核」配置的模型按原文分组检查「{0}」：该不该留在记忆库、译文/备注/采用方式/生效范围是否合适、同一原文的几条译法会不会互相打架。先按固定规则查一遍，规则查出的问题不调用模型。": {
+    "en": "The model set for consistency and review checks “{0}” grouped by source text: whether each entry belongs in memory, whether its translation, note, usage and scope are right, and whether several translations of one source contradict each other. Fixed rules run first; issues they find do not call the model.",
+    "fr": "Le modèle défini pour l'harmonisation et la relecture examine « {0} » par texte source : si chaque entrée doit rester en mémoire, si sa traduction, sa note, son mode d'utilisation et sa portée conviennent, et si plusieurs traductions d'un même texte se contredisent. Des règles fixes passent d'abord ; ce qu'elles trouvent n'appelle pas le modèle."
+  },
+  "尚未勾选任何建议。": {
+    "en": "No suggestion is selected.",
+    "fr": "Aucune suggestion n'est cochée."
+  },
+  "尚未勾选任何建议。请勾选后再采纳；如暂不处理，请点击「稍后再看」。": {
+    "en": "No suggestion is selected. Select some to apply them, or click “Later” to come back.",
+    "fr": "Aucune suggestion n'est cochée. Cochez-en pour les appliquer, ou cliquez sur « Plus tard »."
+  },
+  "已处理过": {
+    "en": "Already handled",
+    "fr": "Déjà traitée"
+  },
+  "已忽略 {0} 条建议。": {
+    "en": "Dismissed {0} {0|suggestion|suggestions}.",
+    "fr": "{0} {0|suggestion ignorée|suggestions ignorées}."
+  },
+  "已撤销 {0} 条修改，这些词条已还原。": {
+    "en": "Undid {0} {0|change|changes}; the entries are restored.",
+    "fr": "{0} {0|modification annulée|modifications annulées} ; les entrées sont restaurées."
+  },
+  "已撤销 {0} 条；{1} 条在采纳后又被改过，没有覆盖。": {
+    "en": "Undid {0}; {1} changed after being applied and were left as they are.",
+    "fr": "{0} annulée(s) ; {1} ont changé depuis et n'ont pas été écrasées."
+  },
+  "已采纳": {
+    "en": "Applied",
+    "fr": "Appliquée"
+  },
+  "已采纳 {0} 条": {
+    "en": "Applied {0}",
+    "fr": "{0} appliquée(s)"
+  },
+  "建议内容不完整": {
+    "en": "The suggestion is incomplete",
+    "fr": "La suggestion est incomplète"
+  },
+  "建议删除": {
+    "en": "Delete",
+    "fr": "Supprimer"
+  },
+  "开始体检": {
+    "en": "Start check-up",
+    "fr": "Lancer le bilan"
+  },
+  "当前语言对没有可体检的词条": {
+    "en": "This language pair has no entries to check",
+    "fr": "Cette paire de langues n'a aucune entrée à vérifier"
+  },
+  "按场景拆成两条": {
+    "en": "Split into two by context",
+    "fr": "Séparer en deux selon le contexte"
+  },
+  "撤销上次采纳": {
+    "en": "Undo last apply",
+    "fr": "Annuler la dernière application"
+  },
+  "撤销这次修改": {
+    "en": "Undo these changes",
+    "fr": "Annuler ces modifications"
+  },
+  "操作失败：{0}": {
+    "en": "Action failed: {0}",
+    "fr": "Échec de l'opération : {0}"
+  },
+  "改之前已自动备份记忆库；如结果不对，可以撤销这次修改。": {
+    "en": "The memory was backed up before the changes. If something looks wrong, you can undo them.",
+    "fr": "La mémoire a été sauvegardée avant les modifications. Si le résultat ne convient pas, vous pouvez les annuler."
+  },
+  "改备注（适用场景）": {
+    "en": "Change note (context)",
+    "fr": "Modifier la note (contexte)"
+  },
+  "改生效范围": {
+    "en": "Change scope",
+    "fr": "Modifier la portée"
+  },
+  "改译文": {
+    "en": "Change translation",
+    "fr": "Modifier la traduction"
+  },
+  "改采用方式": {
+    "en": "Change usage",
+    "fr": "Modifier le mode d'utilisation"
+  },
+  "查看体检建议": {
+    "en": "View check-up suggestions",
+    "fr": "Voir les suggestions du bilan"
+  },
+  "此操作将调用模型，按批数产生费用。体检只生成建议，由你勾选后才写入；写入前自动备份记忆库，可一键撤销。": {
+    "en": "This calls the model and is billed per batch. The check-up only makes suggestions; nothing is written until you select them. The memory is backed up first and changes can be undone in one click.",
+    "fr": "Cette opération appelle le modèle et est facturée par lot. Le bilan ne fait que des suggestions ; rien n'est écrit avant que vous les cochiez. La mémoire est sauvegardée d'abord et les modifications s'annulent en un clic."
+  },
+  "没把握": {
+    "en": "Unsure",
+    "fr": "Incertain"
+  },
+  "没有待处理的体检建议。": {
+    "en": "No check-up suggestions to review.",
+    "fr": "Aucune suggestion du bilan à traiter."
+  },
+  "没有新增或改过的条目，可选「全部重查」": {
+    "en": "Nothing new or changed; choose “Check everything again”",
+    "fr": "Rien de nouveau ni de modifié ; choisissez « Tout revérifier »"
+  },
+  "生效范围：{0} → {1}": {
+    "en": "Scope: {0} → {1}",
+    "fr": "Portée : {0} → {1}"
+  },
+  "稍后再看": {
+    "en": "Later",
+    "fr": "Plus tard"
+  },
+  "记忆库体检": {
+    "en": "Memory check-up",
+    "fr": "Bilan de la mémoire"
+  },
+  "记忆库体检已开始，可在任务中心查看进度。": {
+    "en": "The memory check-up has started. Follow it in the task center.",
+    "fr": "Le bilan de la mémoire a commencé. Suivez-le dans le centre des tâches."
+  },
+  "记忆库体检未能开始：{0}": {
+    "en": "Could not start the memory check-up: {0}",
+    "fr": "Impossible de lancer le bilan de la mémoire : {0}"
+  },
+  "记忆库体检？": {
+    "en": "Run a memory check-up?",
+    "fr": "Lancer un bilan de la mémoire ?"
+  },
+  "词条已固定": {
+    "en": "The entry is pinned",
+    "fr": "L'entrée est épinglée"
+  },
+  "采用方式：{0} → {1}": {
+    "en": "Usage: {0} → {1}",
+    "fr": "Utilisation : {0} → {1}"
+  },
+  "采纳勾选的": {
+    "en": "Apply selected",
+    "fr": "Appliquer la sélection"
+  },
+  "采纳失败：{0}": {
+    "en": "Could not apply: {0}",
+    "fr": "Échec de l'application : {0}"
+  },
+  "（无备注）": {
+    "en": "(no note)",
+    "fr": "(sans note)"
+  }
+}
