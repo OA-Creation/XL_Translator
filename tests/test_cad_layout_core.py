@@ -139,6 +139,24 @@ def test_crowded_label_falls_back_to_min_size_and_review_without_overlap_when_po
     assert top > -10.0  # 就在原文旁边，没推远
 
 
+def test_crowded_label_slides_sideways_before_overlapping():
+    """正下方被别的字挡住、旁边有空：先左右滑一点（加起来不超过 2 个字高），不压字、不列复核。
+
+    A1 真图复测压字 11%→24%：原来只试「缩字不挪」和「原字号上下挪」，左右滑一点的位置没试。"""
+    source = _box(0, 0, 60, 10)
+    blockers = [
+        _box(-5, -40, 15, -2),  # 正下方偏左有字
+        _box(-100, 11, 200, 80),  # 上面满
+        _box(61, -1, 200, 11), _box(-100, -1, -1, 11),  # 同一行左右满
+    ]
+    placed = LayoutCore(0.0, [source, *blockers], []).place([_item("a", "Salle", source)])[0]
+    assert not placed.review
+    assert placed.slot == "below"
+    assert not any(placed.box.intersects(b) for b in [source, *blockers])
+    left, _right, _bottom, top = _bounds(placed)
+    assert left > 15.0 and top > -30.0  # 滑开了，没推远
+
+
 def test_label_stays_inside_its_room():
     room = ClosedCellBounds(-10, 70, -20, 40)
     source = _box(0, 0, 60, 10)
@@ -312,6 +330,7 @@ SAMPLES = (
     ("tests/quality_bench/readme_samples/floor_plan.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/notes_mtext.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/legacy_gbk_codepage.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/dense_structure.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/section_table.dxf", "zh", "fr"),
 )
 
@@ -321,7 +340,8 @@ def test_bench_with_layout_core_has_no_overlap_and_less_spill(tmp_path, layout_o
     results = {item["name"]: item for item in bench.run_samples(tmp_path, SAMPLES, display_mode=mode)}
     for name, result in results.items():
         assert result["overlap_rate"] == 0.0, name
-        assert result["height_ratio_median"] == pytest.approx(0.8, abs=0.2), name
+        if name != "dense_structure":  # 密集结构图要缩字才放得下
+            assert result["height_ratio_median"] == pytest.approx(0.8, abs=0.2), name
     assert results["dense_rooms"]["out_of_container_rate"] == 0.0
     assert results["dense_rooms"]["wide_single_line_20"] <= 0.1
     assert results["leader_callouts"]["wide_single_line_20"] == 0.0
@@ -329,6 +349,10 @@ def test_bench_with_layout_core_has_no_overlap_and_less_spill(tmp_path, layout_o
     for name in ("floor_plan", "notes_mtext", "legacy_gbk_codepage"):
         assert results[name]["far_count"] == 0, name  # 大段说明不再跑远
         assert results[name]["height_ratio_max"] <= 1.1, name
+    dense = results["dense_structure"]  # 密集的结构标注：先缩字、挪一点、侧移，不压字也不误报复核
+    assert dense["out_of_container_rate"] == 0.0
+    assert dense["height_ratio_median"] >= 0.5
+    assert sum(dense["overflow_reasons"].values()) == 0
     assert results["section_table"]["side_table_texts"] >= 8  # 截面表旁边另画了一张译文表
     assert results["section_table"]["out_of_container_rate"] == 0.0
     for path in tmp_path.glob("*.dxf"):

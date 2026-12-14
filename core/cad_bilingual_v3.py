@@ -1236,6 +1236,31 @@ class _SpatialGridIndex:
                 return True
         return False
 
+    def text_overlap(self, candidate: OrientedBox) -> tuple[float, float]:
+        """候选框和已有文字的重叠（按外接矩形近似）：``(最大重叠比例, 重叠面积合计)``。
+
+        比例 = 重叠面积 ÷ 两框中较小的那个的面积。排版核心兜底时用：挑压得最少的位置，只差保护垫、
+        几乎碰不到字的不算压字。"""
+        min_x, min_y, max_x, max_y = candidate.aabb()
+        area = max(0.0, max_x - min_x) * max(0.0, max_y - min_y)
+        seen: set[int] = set()
+        worst = 0.0
+        total = 0.0
+        for idx in [*self._query_indices(self._text_grid, (min_x, min_y, max_x, max_y)),
+                    *self._text_big.query(*_slack((min_x, min_y, max_x, max_y)))]:
+            if idx in seen:
+                continue
+            seen.add(idx)
+            o_min_x, o_min_y, o_max_x, o_max_y = self._texts[idx].aabb()
+            w = min(max_x, o_max_x) - max(min_x, o_min_x)
+            h = min(max_y, o_max_y) - max(min_y, o_min_y)
+            if w <= 0 or h <= 0:
+                continue
+            other = (o_max_x - o_min_x) * (o_max_y - o_min_y)
+            total += w * h
+            worst = max(worst, w * h / max(1e-12, min(area, other)))
+        return worst, total
+
     def count_background_crossings(self, candidate: OrientedBox) -> int:
         """统计候选框穿过的背景虚线/墙线/细钢筋线数量（不否决，用于平局计分与 90=3 判定）。"""
         cbbox = candidate.aabb()
