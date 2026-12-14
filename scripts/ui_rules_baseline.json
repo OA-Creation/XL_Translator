@@ -17,10 +17,6 @@
   "ui/src/views/feedback.css": {
     "weight": 1
   },
-  "ui/src/views/help.css": {
-    "duration": 1,
-    "keyframes": 1
-  },
   "ui/src/views/home.css": {
     "duration": 1,
     "keyframes": 1

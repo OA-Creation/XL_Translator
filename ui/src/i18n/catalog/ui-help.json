@@ -87,10 +87,6 @@
     "en": "Get started in three steps",
     "fr": "Démarrer en trois étapes"
   },
-  "三步开始，常见问题在下方": {
-    "en": "Three steps to get started, with common questions below",
-    "fr": "Trois étapes pour démarrer, questions fréquentes ci-dessous"
-  },
   "前往翻译": {
     "en": "Go to Translation",
     "fr": "Aller à Traduction"
@@ -142,5 +138,33 @@
   "把文件拖进首页或对应页面（也可以点「选择文件」），勾选要翻译的文件，确认右侧选项后点击「开始翻译」。开始后修改的设置仅对下一次任务生效。": {
     "en": "Drag files onto the home page or the matching page (or click “Choose files”), select the files to translate, review the options on the right, then click “Start translation”. Settings changed after starting apply only to the next task.",
     "fr": "Faites glisser les fichiers sur l'accueil ou sur la page correspondante (ou cliquez sur « Choisir des fichiers »), cochez les fichiers à traduire, vérifiez les options à droite, puis cliquez sur « Lancer la traduction ». Les réglages modifiés après le lancement ne s'appliquent qu'à la tâche suivante."
+  },
+  "开始使用": {
+    "en": "Getting started",
+    "fr": "Prise en main"
+  },
+  "文件与格式": {
+    "en": "Files & formats",
+    "fr": "Fichiers et formats"
+  },
+  "任务与运行": {
+    "en": "Tasks & running",
+    "fr": "Tâches et exécution"
+  },
+  "工作原理": {
+    "en": "How it works",
+    "fr": "Fonctionnement"
+  },
+  "更新与隐私": {
+    "en": "Updates & privacy",
+    "fr": "Mises à jour et confidentialité"
+  },
+  "使用说明、常见问题与工作原理": {
+    "en": "Guides, common questions and how it works",
+    "fr": "Guides, questions fréquentes et fonctionnement"
+  },
+  "帮助分类": {
+    "en": "Help topics",
+    "fr": "Rubriques d'aide"
   }
 }

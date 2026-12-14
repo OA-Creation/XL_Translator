@@ -519,7 +519,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/extensions-install.ts` | 「扩展」页翻译类型列表下面的两段：「更多文件类型」（添加扩展、制作与分享的入口）和「浏览扩展」 （扩展列表里审核过的扩展） |
 | `ui/src/views/extensions-page.ts` | 「扩展」页：侧栏「翻译」组里有哪些翻译类型、按什么顺序 |
 | `ui/src/views/feedback.ts` | 反馈视图 —— 用户写一段话，自己勾选要附上的内容，然后发送或保存为 ZIP |
-| `ui/src/views/help.ts` | 帮助视图（流光原型 renderHelp）：欢迎区 + 「三步开始」三张卡 + 常见问题折叠列表 |
+| `ui/src/views/help.ts` | 帮助视图：版式和设置页一样（settings.css 的 .set-row）——左边一列帮助分类（带滑动的选中底）， 右边只显示选中分类的内容，分类里的几小节从上往下排，节与节之间… |
 | `ui/src/views/home-batch.ts` | 「翻译」页的「本批文件」卡片：拖入的文件夹里混着几种文件时，各类已在各自的页面读取（drop-dispatch.ts）， 这里每类一行，写着这一页的设置（这里不改设置，点「去设置」… |
 | `ui/src/views/home.ts` | 「翻译」入口页（界面焕新阶段 2）：把文件交给 Translator，按类型自动进入对应工作区 |
 | `ui/src/views/library.ts` | 记忆库视图（对应样张屏⑦）—— 语言对/搜索/增删改/导入导出/清洗记忆库/冲突裁决 |
