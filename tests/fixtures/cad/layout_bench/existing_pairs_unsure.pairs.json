@@ -1,0 +1,26 @@
+[
+  {
+    "source": "钢材 Q345B",
+    "translation": "Acier S355"
+  },
+  {
+    "source": "混凝土 C30",
+    "translation": "Béton C25/30"
+  },
+  {
+    "source": "屋面坡度 5%",
+    "translation": "Pente de toiture 1:20"
+  },
+  {
+    "source": "檩条",
+    "translation": "Pannes Z"
+  },
+  {
+    "source": "墙梁",
+    "translation": "Lisses C"
+  },
+  {
+    "source": "支撑",
+    "translation": "Contreventements"
+  }
+]

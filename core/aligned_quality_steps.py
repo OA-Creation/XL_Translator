@@ -15,12 +15,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
 from core import tm_manager
+from core.call_ledger import with_purpose
 from core.fit_shorten import ShortenItem, shorten_to_fit
 from core.residual_pipeline import ResidualUnitReport, run_residual_pass
 from core.residual_repair import (
@@ -32,6 +34,9 @@ from core.residual_repair import (
 from core.tm_hygiene import sanitize_tm_pairs, tm_hygiene_log_lines
 from core.translation_protocol import should_store_translation_in_tm
 from core.user_facing_errors import user_facing_reason
+
+if TYPE_CHECKING:
+    from core.cad_pair_check import PairCheck, PairCheckResult
 
 Log = Callable[[str, str], None]
 
@@ -258,6 +263,47 @@ class ServiceQualitySteps:
         return shorten_to_fit(
             items, target_lang=target_lang, send=send, document_note=document_note, should_stop=should_stop,
         )
+
+    def judge_translation_pairs(
+        self,
+        checks: Sequence[PairCheck],
+        *,
+        source_lang: str,
+        target_lang: str,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> PairCheckResult | None:
+        """CAD 图上拿不准的「旁边这段是不是已有译文」，批量问「统一与复核」的模型（没配用文本翻译模型）。
+
+        两个模型都不能对话时返回 ``None``（按规则那一层的结果办）。
+        """
+        from core.cad_pair_check import check_pairs
+        from core.document_terms import cleaner_engine_factory
+
+        settings = getattr(self._service, "settings", None)
+        engine = None
+        answered_by = "cleaner"
+        if settings is not None:
+            try:
+                engine = cleaner_engine_factory(settings)()
+            except Exception as exc:  # noqa: BLE001 - optional step, the rule layer's result stands
+                logger.warning(f"统一与复核模型建不起来，改用文本翻译模型核对已有译文：{exc!r}")
+                engine = None
+        if engine is None or not callable(getattr(engine, "chat", None)):
+            engine = self._engine()
+            answered_by = "translation"
+        chat = getattr(engine, "chat", None) if engine is not None else None
+        if not callable(chat):
+            return None
+
+        @with_purpose("pair_check")
+        def send(system: str, user: str) -> str:
+            return str(chat(system, user) or "")
+
+        result = check_pairs(
+            checks, send, source_lang=source_lang, target_lang=target_lang, should_stop=should_stop,
+        )
+        result.answered_by = answered_by
+        return result
 
     def store_sentences(
         self,

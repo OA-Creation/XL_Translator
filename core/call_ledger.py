@@ -87,6 +87,7 @@ PURPOSE_LABELS: dict[str, str] = {
     "pdf_review": "PDF 页面复查",
     "pdf_read": "PDF 扫描页读字",
     "gap_fill": "补缺条",
+    "pair_check": "已有译文核对",
     PURPOSE_OTHER: "其他",
 }
 
