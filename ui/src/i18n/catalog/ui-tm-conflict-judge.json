@@ -3,39 +3,39 @@
     "en": "Both kept: “{0}” / “{1}”",
     "fr": "Les deux conservées : « {0} » / « {1} »"
   },
-  "交给模型裁决": {
+  "交给模型判断": {
     "en": "Let the model decide",
     "fr": "Laisser le modèle trancher"
-  },
-  "交给模型裁决 {0} 处冲突？": {
-    "en": "Let the model decide {0} {0|conflict|conflicts}?",
-    "fr": "Laisser le modèle trancher {0} {0|conflit|conflits} ?"
   },
   "仍用「{0}」，不用「{1}」": {
     "en": "Kept “{0}”, not “{1}”",
     "fr": "« {0} » conservée, pas « {1} »"
   },
-  "冲突裁决未能完成，请检查统一与复核模型后重试。": {
+  "冲突判断未能完成，请检查统一与复核模型后重试。": {
     "en": "The conflict review did not finish. Check the consistency and review model, then try again.",
     "fr": "L'arbitrage des conflits n'a pas abouti. Vérifiez le modèle d'harmonisation et de relecture, puis réessayez."
   },
-  "冲突裁决未能开始：{0}": {
+  "冲突判断未能开始：{0}": {
     "en": "Could not start the conflict review: {0}",
     "fr": "Impossible de lancer l'arbitrage des conflits : {0}"
+  },
+  "判断将与正在运行的任务使用同一条 API 连接，可能变慢或排队；如该连接按用量计费，两项任务都将产生费用。": {
+    "en": "The review will share an API connection with a running task, so it may be slower or wait in line. If the connection is billed by usage, both tasks will incur costs.",
+    "fr": "L'arbitrage partagera une connexion API avec une tâche en cours : il peut être plus lent ou mis en file d'attente. Si la connexion est facturée à l'usage, les deux tâches engendreront des frais."
   },
   "将由「统一与复核」配置的模型逐条判断：保留当前、采用候选、按场景拆成两条、给出第三种译法，或拿不准留给你，每条附一句理由。此操作将调用模型，按条数产生费用。": {
     "en": "The model set for consistency and review checks each conflict and chooses: keep the current translation, use the new one, split into two entries by context, suggest a third translation, or leave it to you when unsure, with a one-line reason each. This calls the model and is billed per item.",
     "fr": "Le modèle défini pour l'harmonisation et la relecture examine chaque conflit et choisit : garder l'actuelle, prendre la nouvelle, séparer en deux entrées selon le contexte, proposer une troisième traduction, ou vous laisser décider en cas de doute, avec une raison pour chacun. Cette opération appelle le modèle et est facturée à l'élément."
   },
-  "已撤销 {0} 条，冲突已放回待裁决。": {
+  "已撤销 {0} 条，冲突已放回待处理。": {
     "en": "Undid {0}. The conflicts are back in the list to resolve.",
     "fr": "{0} annulé(s). Les conflits sont de nouveau à trancher."
   },
-  "已撤销 {0} 条；{1} 条在裁决后又被改过，没有覆盖。": {
+  "已撤销 {0} 条；{1} 条在模型判断后又被改过，没有覆盖。": {
     "en": "Undid {0}; {1} were changed after the decision and were left as they are.",
     "fr": "{0} annulé(s) ; {1} ont été modifiés après la décision et n'ont pas été écrasés."
   },
-  "开始裁决": {
+  "开始判断": {
     "en": "Start",
     "fr": "Lancer"
   },
@@ -51,9 +51,9 @@
     "en": "Undo",
     "fr": "Annuler"
   },
-  "撤销这次裁决": {
-    "en": "Undo these decisions",
-    "fr": "Annuler ces décisions"
+  "撤销模型的修改": {
+    "en": "Undo the model's changes",
+    "fr": "Annuler les modifications du modèle"
   },
   "改用「{0}」": {
     "en": "Use “{0}” instead",
@@ -63,25 +63,25 @@
     "en": "Could not apply the suggestion: {0}",
     "fr": "Impossible d'appliquer la suggestion : {0}"
   },
-  "查看裁决结果": {
+  "查看判断结果": {
     "en": "View decisions",
     "fr": "Voir les décisions"
+  },
+  "模型判断中…": {
+    "en": "Model deciding…",
+    "fr": "Arbitrage en cours…"
+  },
+  "模型已判断：直接修改 {0} 条，留给你 {1} 条。": {
+    "en": "The model has decided: {0} changed, {1} left to you.",
+    "fr": "Le modèle a tranché : {0} modifiés, {1} à vous de décider."
   },
   "模型已直接修改 {0} 条": {
     "en": "The model changed {0} {0|entry|entries}",
     "fr": "Le modèle a modifié {0} {0|entrée|entrées}"
   },
-  "模型已裁决：直接修改 {0} 条，留给你 {1} 条。": {
-    "en": "The model has decided: {0} changed, {1} left to you.",
-    "fr": "Le modèle a tranché : {0} modifiés, {1} à vous de décider."
-  },
   "模型建议：{0}": {
     "en": "Model suggests: {0}",
     "fr": "Suggestion du modèle : {0}"
-  },
-  "模型裁决中…": {
-    "en": "Model deciding…",
-    "fr": "Arbitrage en cours…"
   },
   "照建议做": {
     "en": "Apply suggestion",
@@ -91,8 +91,8 @@
     "en": "Auto-saved, unpinned entries are changed right away and can be undone in one click. Manually maintained or pinned entries only get a suggestion for you to confirm.",
     "fr": "Les entrées enregistrées automatiquement et non épinglées sont modifiées directement et peuvent être rétablies en un clic. Les entrées gérées manuellement ou épinglées reçoivent seulement une suggestion à confirmer."
   },
-  "裁决将与正在运行的任务使用同一条 API 连接，可能变慢或排队；如该连接按用量计费，两项任务都将产生费用。": {
-    "en": "The review will share an API connection with a running task, so it may be slower or wait in line. If the connection is billed by usage, both tasks will incur costs.",
-    "fr": "L'arbitrage partagera une connexion API avec une tâche en cours : il peut être plus lent ou mis en file d'attente. Si la connexion est facturée à l'usage, les deux tâches engendreront des frais."
+  "让模型判断这 {0} 处冲突？": {
+    "en": "Let the model decide {0} {0|conflict|conflicts}?",
+    "fr": "Laisser le modèle trancher {0} {0|conflit|conflits} ?"
   }
 }

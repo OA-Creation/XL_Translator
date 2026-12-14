@@ -573,7 +573,7 @@ class TranslationTaskManager:
                 surface=normalized_surface,
                 source_path="",
                 source_label=f"语言对 {lang_pair}"
-                + {"conflicts": " · 冲突裁决", "checkup": " · 体检"}.get(tm_job, ""),
+                + {"conflicts": " · 冲突判断", "checkup": " · 体检"}.get(tm_job, ""),
                 files=[],
                 settings=settings,
                 options=TaskOptions(

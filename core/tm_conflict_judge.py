@@ -238,7 +238,7 @@ def parse_verdicts(raw: str, cases: list[ConflictCase]) -> list[ConflictVerdict]
     try:
         items = json.loads(text)
     except json.JSONDecodeError:
-        logger.warning(f"冲突裁决响应解析失败：{text[:300]}")
+        logger.warning(f"冲突判断响应解析失败：{text[:300]}")
         return []
     if isinstance(items, dict):
         items = items.get("results") or items.get("items") or [items]
@@ -670,7 +670,7 @@ def run_conflict_judging(
     api_scheduler=None,
     progress_callback: Callable[[dict[str, int]], None] | None = None,
 ) -> dict[str, Any]:
-    """裁决一个语言对下全部待裁决冲突。分批串行：冲突通常只有几条到几十条。"""
+    """裁决一个语言对下全部译法冲突。分批串行：冲突通常只有几条到几十条。"""
     tm_manager.init_db()
     cases, closed = collect_conflict_cases(lang_pair)
     batch_id = uuid.uuid4().hex
@@ -698,7 +698,7 @@ def run_conflict_judging(
         try:
             verdicts = _judge_with_scheduler(batch, engine, system_prompt, api_scheduler, cancel_event)
         except Exception as exc:  # noqa: BLE001 - one failed batch must not drop the others.
-            logger.warning(f"冲突裁决批次失败（{len(batch)} 条）：{exc}")
+            logger.warning(f"冲突判断批次失败（{len(batch)} 条）：{exc}")
             summary["failed_batches"] = int(summary["failed_batches"]) + 1
             first_error = first_error or str(exc)
             verdicts = []
@@ -710,7 +710,7 @@ def run_conflict_judging(
         if progress_callback is not None:
             progress_callback({"done": done, "total": len(cases)})
     logger.info(
-        "冲突裁决完成：{} 条，已执行 {}，待你确认 {}，拿不准 {}，跳过 {}，未答 {}".format(
+        "冲突判断完成：{} 条，已执行 {}，待你确认 {}，拿不准 {}，跳过 {}，未答 {}".format(
             len(cases), summary["applied"], summary["suggested"], summary["unsure"],
             summary["skipped"], summary["no_answer"],
         )
@@ -737,7 +737,7 @@ def _judge_with_scheduler(batch, engine, system_prompt, api_scheduler, cancel_ev
                 exc,
                 scheduler=api_scheduler,
                 request_generation=generation,
-                context_label="记忆库冲突裁决",
+                context_label="记忆库冲突判断",
                 should_stop=should_stop,
             )
             if decision is None or not decision.should_retry:

@@ -2483,7 +2483,7 @@ function renderDetail(): void {
     // 同一种任务也用来「交给模型裁决冲突」和「记忆库体检」：前者回记忆库看裁决结果，
     // 后者回记忆库直接打开体检建议。
     const mode = record(record(task.task_snapshot).tm).mode;
-    const label = mode === "conflict_judge" ? t("查看裁决结果") : mode === "checkup" ? t("查看体检建议") : t("查看清洗建议");
+    const label = mode === "conflict_judge" ? t("查看判断结果") : mode === "checkup" ? t("查看体检建议") : t("查看清洗建议");
     actions.append(
       createButton({
         label,

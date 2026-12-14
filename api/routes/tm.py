@@ -321,7 +321,7 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/tm/conflicts/verdicts")
     def list_tm_conflict_verdicts(lang_pair: str | None = None) -> dict[str, Any]:
-        """最近一次「交给模型裁决」的结论（含已执行、可撤销的）。"""
+        """最近一次「交给模型判断」的结论（含已执行、可撤销的）。"""
         tm_manager.init_db()
         return tm_conflict_judge.list_verdicts(str(lang_pair or ""))
 
@@ -330,13 +330,13 @@ def register(app: FastAPI) -> None:
         batch_id = str(payload.get("batch_id") or "").strip()
         raw_ids = payload.get("verdict_ids") or []
         if not isinstance(raw_ids, list):
-            raise HTTPException(422, "要撤销的裁决列表格式不对，请刷新页面后重试。")
+            raise HTTPException(422, "要撤销的判断列表格式不对，请刷新页面后重试。")
         try:
             verdict_ids = [int(value) for value in raw_ids]
         except (TypeError, ValueError) as exc:
-            raise HTTPException(422, "要撤销的裁决列表格式不对，请刷新页面后重试。") from exc
+            raise HTTPException(422, "要撤销的判断列表格式不对，请刷新页面后重试。") from exc
         if not batch_id and not verdict_ids:
-            raise HTTPException(422, "没有指定要撤销的裁决。")
+            raise HTTPException(422, "没有指定要撤销的判断。")
         tm_manager.init_db()
         return tm_conflict_judge.undo_verdicts(batch_id=batch_id, verdict_ids=verdict_ids)
 
@@ -382,7 +382,7 @@ def register(app: FastAPI) -> None:
     def apply_tm_conflict_verdict(verdict_id: int) -> dict[str, bool]:
         tm_manager.init_db()
         if not tm_conflict_judge.apply_suggested_verdict(verdict_id):
-            raise HTTPException(409, "这条建议已处理，或词条在裁决后被改过，请刷新后再看。")
+            raise HTTPException(409, "这条建议已处理，或词条在模型判断后被改过，请刷新后再看。")
         return {"applied": True}
 
     @app.post("/api/tm/conflicts/{candidate_id}/resolve")

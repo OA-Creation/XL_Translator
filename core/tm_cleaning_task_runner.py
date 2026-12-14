@@ -127,7 +127,7 @@ class TmCleaningTaskRunner(BaseTaskRunner):
     def _run_conflict_judging(self) -> None:
         started_at = time.monotonic()
         try:
-            self._queue.put(StatusMsg("状态：正在让模型裁决记忆库冲突…"))
+            self._queue.put(StatusMsg("状态：正在让模型判断记忆库冲突…"))
             # 冲突通常只有几条到几十条，20 条一批串行即可，不按吞吐设置并发。
             judge_settings = settings_for_text_role(self._settings, ROLE_CLEANER)
             summary = run_conflict_judging(
@@ -150,7 +150,7 @@ class TmCleaningTaskRunner(BaseTaskRunner):
             }
             if self._stop_event.is_set():
                 self._queue.put(
-                    StoppedMsg(message="冲突裁决已停止；已完成的结论可在记忆库页撤销。", kpi=kpi)
+                    StoppedMsg(message="冲突判断已停止；已完成的结论可在记忆库页撤销。", kpi=kpi)
                 )
                 return
             self._queue.put(
@@ -167,15 +167,15 @@ class TmCleaningTaskRunner(BaseTaskRunner):
         except ConflictJudgeError as exc:
             self._queue.put(
                 ErrorMsg(
-                    message="冲突裁决未能完成："
+                    message="冲突判断未能完成："
                     + user_facing_reason(exc, fallback="模型没有返回可用结论，请稍后重试。")
                 )
             )
         except Exception as exc:  # noqa: BLE001 - report via managed task SSE.
-            logger.opt(exception=exc).warning(f"[记忆库冲突裁决] 任务失败：{exc!r}")
+            logger.opt(exception=exc).warning(f"[记忆库冲突判断] 任务失败：{exc!r}")
             self._queue.put(
                 ErrorMsg(
-                    message="冲突裁决未能完成："
+                    message="冲突判断未能完成："
                     + user_facing_reason(exc, fallback="发生意外问题，请重试。")
                 )
             )
@@ -251,7 +251,7 @@ class TmCleaningTaskRunner(BaseTaskRunner):
                 phase_index=1,
                 phase_total=1,
                 phase_name={
-                    "conflicts": "记忆库冲突裁决",
+                    "conflicts": "记忆库冲突判断",
                     "checkup": "记忆库体检",
                 }.get(self._job, "记忆库清洗"),
                 step_done=int(payload.get("done") or 0),

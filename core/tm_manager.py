@@ -737,7 +737,7 @@ def _close_case_only_conflicts() -> None:
                 [candidate_id],
             )
     if closed:
-        logger.info(f"记忆库：{len(closed)} 条只差首字母大小写的待裁决冲突已按「保留当前」关闭")
+        logger.info(f"记忆库：{len(closed)} 条只差首字母大小写的译法冲突已按「保留当前」关闭")
 
 
 def _backfill_source_hashes() -> None:
@@ -1832,7 +1832,7 @@ class TmWriteResult:
 _MANUAL_ENTRY_MESSAGES = {
     "written": "",
     "unchanged": "记忆库里已有相同译文，未重复写入。",
-    "blocked_pinned": "该原文已有固定词条，新译文未写入，已登记为待裁决冲突。",
+    "blocked_pinned": "该原文已有固定词条，新译文未写入，已登记为译法冲突。",
     "invalid": "原文和译文都不能为空。",
     "layout_pending": "记忆库尚未完成结构升级，暂时不能为同一原文保存带备注的词条。请重启应用后重试。",
 }

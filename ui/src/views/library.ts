@@ -1,4 +1,4 @@
-// 记忆库视图（对应样张屏⑦）—— 语言对/搜索/增删改/导入导出/记忆库体检/冲突裁决。
+// 记忆库视图（对应样张屏⑦）—— 语言对/搜索/增删改/导入导出/记忆库体检/译法冲突（可交给模型判断）。
 // 功能范围以 main.ts 的 renderTmView 及其配套 tm* 函数为准（见文件头注释），
 // 版式与文案按样张屏⑦精修；样张未画出的功能（统计条、最近语言对、冲突裁决、任务风险
 // 确认）保留但用现有组件与设计令牌收纳，不新增样张之外的视觉语言。
@@ -1618,7 +1618,7 @@ async function exportFullTm(): Promise<void> {
     const payload = await client.request<JsonObject>("/api/tm/export/full");
     const saved = await saveJsonFile("translator-tm-full.xltmem", payload);
     if (!saved) return; // 用户取消保存框：静默返回
-    showToast({ message: t("已导出完整记忆库到 {0}（全部语言对、待裁决冲突和自定义目标语言）。", saved) });
+    showToast({ message: t("已导出完整记忆库到 {0}（全部语言对、译法冲突和自定义目标语言）。", saved) });
   } catch (error) {
     showToast({ message: t("导出失败：{0}", errorMessage(error)), error: true });
   }
@@ -1780,7 +1780,7 @@ function openImportPreviewModal(
     options: [
       { value: "skip", label: t("跳过重复项") },
       { value: "overwrite", label: t("覆盖重复项") },
-      { value: "keep_both", label: t("保留两者，列入待裁决冲突") },
+      { value: "keep_both", label: t("保留两者，列入译法冲突") },
     ],
   });
   let syncReverse = false;
@@ -1914,7 +1914,7 @@ function openFullImportPreviewModal(fileName: string, payload: JsonObject): void
   const customLangCount = Array.isArray(payload.custom_target_langs) ? payload.custom_target_langs.length : 0;
 
   const summary = document.createElement("p");
-  summary.textContent = t("{0} · 将检查并恢复 {1} 条词条、{2} 条待裁决冲突和 {3} 个自定义目标语言。", fileName, fmtNum(entryCount), fmtNum(conflictCount), fmtNum(customLangCount));
+  summary.textContent = t("{0} · 将检查并恢复 {1} 条词条、{2} 条译法冲突和 {3} 个自定义目标语言。", fileName, fmtNum(entryCount), fmtNum(conflictCount), fmtNum(customLangCount));
 
   const modeField = createSelectField({
     label: t("重复项"),
@@ -1922,7 +1922,7 @@ function openFullImportPreviewModal(fileName: string, payload: JsonObject): void
     options: [
       { value: "skip", label: t("跳过重复项") },
       { value: "overwrite", label: t("用备份里的译文覆盖重复项") },
-      { value: "keep_both", label: t("保留两者，列入待裁决冲突") },
+      { value: "keep_both", label: t("保留两者，列入译法冲突") },
     ],
   });
   const codeMapField = createTextField({ label: t("自定义代码映射（可选 JSON）"), value: "{}", placeholder: t("例如 {0}", '{"x-custom-old":"x-custom-new"}') });
@@ -1962,7 +1962,7 @@ function openFullImportPreviewModal(fileName: string, payload: JsonObject): void
             renderFilterRow();
             renderConflictArea();
             showToast({
-              message: t("新增或更新 {0} 条，跳过 {1} 条，重复 {2} 条，恢复待裁决冲突 {3} 条。", fmtNum(num(result.inserted)), fmtNum(num(result.skipped)), fmtNum(num(result.duplicates)), fmtNum(num(result.conflicts))),
+              message: t("新增或更新 {0} 条，跳过 {1} 条，重复 {2} 条，恢复译法冲突 {3} 条。", fmtNum(num(result.inserted)), fmtNum(num(result.skipped)), fmtNum(num(result.duplicates)), fmtNum(num(result.conflicts))),
             });
           } catch (error) {
             showToast({ message: t("恢复失败：{0}", errorMessage(error)), error: true });
@@ -1983,7 +1983,7 @@ async function resolveTmConflict(candidateId: number, action: string): Promise<v
     renderTable();
     renderFilterRow();
   } catch (error) {
-    showToast({ message: t("裁决失败：{0}", errorMessage(error)), error: true });
+    showToast({ message: t("判断失败：{0}", errorMessage(error)), error: true });
   }
 }
 
@@ -2027,14 +2027,14 @@ function confirmTmJudge(): void {
   openModal({
     tone: "warn",
     icon: "warn",
-    title: t("交给模型裁决 {0} 处冲突？", fmtNum(count)),
+    title: t("让模型判断这 {0} 处冲突？", fmtNum(count)),
     body: [
       t("将由「统一与复核」配置的模型逐条判断：保留当前、采用候选、按场景拆成两条、给出第三种译法，或拿不准留给你，每条附一句理由。此操作将调用模型，按条数产生费用。"),
       t("自动保存、未固定的条目会直接按结论修改，可一键撤销；手动维护或固定的条目只给建议，由你确认。"),
     ],
     actions: [
       { label: t("取消"), variant: "default" },
-      { label: t("开始裁决"), variant: "primary", onClick: () => void startTmJudge() },
+      { label: t("开始判断"), variant: "primary", onClick: () => void startTmJudge() },
     ],
   });
 }
@@ -2058,7 +2058,7 @@ async function startTmJudge(confirmationToken = ""): Promise<void> {
           tone: "warn",
           icon: "warn",
           title: t("与正在运行的任务共用同一条连接"),
-          body: [t("裁决将与正在运行的任务使用同一条 API 连接，可能变慢或排队；如该连接按用量计费，两项任务都将产生费用。")],
+          body: [t("判断将与正在运行的任务使用同一条 API 连接，可能变慢或排队；如该连接按用量计费，两项任务都将产生费用。")],
           actions: [
             { label: t("取消"), variant: "default" },
             { label: t("仍要开始"), variant: "primary", onClick: () => void startTmJudge(preflight.confirmation_token ?? "") },
@@ -2080,16 +2080,16 @@ async function startTmJudge(confirmationToken = ""): Promise<void> {
     renderFilterRow();
     if (finished && finished.state === "error") {
       const message = String(record(finished.result).error ?? record(finished.result).message ?? "");
-      showToast({ message: message || t("冲突裁决未能完成，请检查统一与复核模型后重试。"), error: true });
+      showToast({ message: message || t("冲突判断未能完成，请检查统一与复核模型后重试。"), error: true });
     } else {
       const applied = verdictRecords.filter((item) => item.state === "applied").length;
       const left = conflicts.length;
-      showToast({ message: t("模型已裁决：直接修改 {0} 条，留给你 {1} 条。", fmtNum(applied), fmtNum(left)) });
+      showToast({ message: t("模型已判断：直接修改 {0} 条，留给你 {1} 条。", fmtNum(applied), fmtNum(left)) });
     }
   } catch (error) {
     judgeState = "idle";
     renderConflictArea();
-    showToast({ message: t("冲突裁决未能开始：{0}", errorMessage(error)), error: true });
+    showToast({ message: t("冲突判断未能开始：{0}", errorMessage(error)), error: true });
   }
 }
 
@@ -2133,8 +2133,8 @@ async function undoTmVerdicts(body: { batch_id?: string; verdict_ids?: number[] 
     renderFilterRow();
     showToast({
       message: result.skipped
-        ? t("已撤销 {0} 条；{1} 条在裁决后又被改过，没有覆盖。", fmtNum(result.undone), fmtNum(result.skipped))
-        : t("已撤销 {0} 条，冲突已放回待裁决。", fmtNum(result.undone)),
+        ? t("已撤销 {0} 条；{1} 条在模型判断后又被改过，没有覆盖。", fmtNum(result.undone), fmtNum(result.skipped))
+        : t("已撤销 {0} 条，冲突已放回待处理。", fmtNum(result.undone)),
     });
   } catch (error) {
     showToast({ message: t("撤销失败：{0}", errorMessage(error)), error: true });
@@ -2151,7 +2151,7 @@ function renderVerdictPanel(host: HTMLElement): void {
   const title = document.createElement("strong");
   title.textContent = t("模型已直接修改 {0} 条", fmtNum(applied.length));
   header.append(title);
-  header.append(createButton({ label: t("撤销这次裁决"), size: "mini", onClick: () => void undoTmVerdicts({ batch_id: verdictBatchId }) }));
+  header.append(createButton({ label: t("撤销模型的修改"), size: "mini", onClick: () => void undoTmVerdicts({ batch_id: verdictBatchId }) }));
   panel.append(header);
   for (const item of applied) {
     const row = document.createElement("div");
@@ -2463,11 +2463,11 @@ function renderConflictArea(): void {
     const header = document.createElement("div");
     header.className = "lib-conflicts-head";
     const title = document.createElement("strong");
-    title.textContent = t("待裁决冲突 {0}", fmtNum(conflicts.length));
+    title.textContent = t("译法冲突 {0}", fmtNum(conflicts.length));
     header.append(title);
     header.append(
       createButton({
-        label: judgeState === "running" ? t("模型裁决中…") : t("交给模型裁决"),
+        label: judgeState === "running" ? t("模型判断中…") : t("交给模型判断"),
         size: "mini",
         variant: "primary",
         disabled: judgeState === "running",
