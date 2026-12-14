@@ -327,3 +327,16 @@ def test_a_check_that_errors_leaves_the_rerouted_page_for_review(tmp_path):
     with patch("core.pdf_babeldoc_check.check_pages", broken):
         runner._pick_least_bad_pages([prepared])
     assert page.route_review and page.inplace_requested and page.route_note == NOTE
+
+
+def test_stop_ends_the_page_checks_and_unchecked_pages_keep_their_review_mark(tmp_path):
+    """几百页要查半分钟以上：按了停止就不再往下查，没查的页照「没查成」处理（换过方式的照旧要复核）。"""
+    import threading
+
+    runner, prepared, _record, page, check, checked = _setup(tmp_path, [], reflow=[REASON_TINY], word=None)
+    runner._stop_event = threading.Event()
+    runner._stop_event.set()
+    with patch("core.pdf_babeldoc_check.check_pages", check):
+        runner._pick_least_bad_pages([prepared])
+    assert checked == []
+    assert page.route_review is True and page.inplace_requested and page.route_note == NOTE
