@@ -126,7 +126,16 @@ def toc_controls(body) -> list:
 
 
 def _inside(element, containers) -> bool:
-    return any(element in list(container.iter()) for container in containers)
+    """element 就是 containers 里的某一个，或在它里面。
+
+    从 element 逐级往上找，不把容器整个摊开再查：自动目录控件有几千个节点，每处修订、
+    每个内容控件都摊一遍目录，几百页带目录和修订的文档读取、写回各要多花好几秒。"""
+    node = element
+    while node is not None:
+        if any(node is container for container in containers):
+            return True
+        node = node.getparent()
+    return False
 
 
 def _visible_text(element, tags: tuple[str, ...]) -> str:

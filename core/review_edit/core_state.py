@@ -150,6 +150,58 @@ def issue_is_about(issue: Any, source: str) -> bool:
     return snippet != stem and len(stem) >= 8 and source.startswith(stem)
 
 
+class IssueIndex:
+    """``issues`` 里第一条 :func:`issue_is_about` 认得这段原文的，不必每段都把整张清单扫一遍。
+
+    任务结束存译文表时每段原文都要找一次（几千段 × 几千条复核项，逐条比要几十秒，任务一直挂在
+    「生成文件」后面收不了尾）。这里先按 :func:`issue_is_about` 能对上的几样东西给每条建索引：原文、
+    整段摘录、「开头……结尾」摘录的开头和结尾、「开头…」摘录的开头。一段原文只取这几张表里的候选，
+    再按清单先后用 :func:`issue_is_about` 本身确认，所以选中的和逐条扫的是同一条。
+    """
+
+    def __init__(self, issues: Iterable[Any]) -> None:
+        self._issues = list(issues)
+        self._exact: dict[str, int] = {}  # 原文或整段摘录 → 最早那条
+        self._ends: dict[tuple[int, int], dict[tuple[str, str], list[int]]] = {}  # (开头长, 结尾长) → (开头, 结尾) → 各条
+        self._stems: dict[int, dict[str, list[int]]] = {}  # 开头长 → 开头 → 各条
+        for index, issue in enumerate(self._issues):
+            if not isinstance(issue, Mapping):
+                continue
+            key = _issue_source(issue)
+            if key:
+                self._exact.setdefault(key, index)
+            snippet = str(issue.get("snippet") or issue.get("excerpt") or "")
+            if not snippet:
+                continue
+            self._exact.setdefault(snippet, index)
+            parts = [part for part in _ELLIPSIS_RE.split(snippet) if part.strip()]
+            if len(parts) >= 2:
+                head, tail = " ".join(parts[0].split()), " ".join(parts[-1].split())
+                self._ends.setdefault((len(head), len(tail)), {}).setdefault((head, tail), []).append(index)
+                continue
+            stem = snippet.rstrip("…").rstrip(".").rstrip()
+            if snippet != stem and len(stem) >= 8:
+                self._stems.setdefault(len(stem), {}).setdefault(stem, []).append(index)
+
+    def first(self, source: str) -> Any | None:
+        if not source:  # 空原文：没写原文的条目都算对得上，照逐条扫的老办法
+            return next((issue for issue in self._issues if issue_is_about(issue, source)), None)
+        found = set()
+        exact = self._exact.get(source)
+        if exact is not None:
+            found.add(exact)
+        if self._ends:
+            compact = " ".join(source.split())
+            for (head_size, tail_size), table in self._ends.items():
+                found.update(table.get((compact[:head_size], compact[-tail_size:]), ()))
+        for size, table in self._stems.items():
+            found.update(table.get(source[:size], ()))
+        for index in sorted(found):
+            if issue_is_about(self._issues[index], source):
+                return self._issues[index]
+        return None
+
+
 #: 装着「这段要复核 / 没翻出来」的集合，名字里带这些词。只动这些：别的集合（全部原文、已答过的）不碰。
 _REVIEW_WORDS = ("review", "unresolved", "fallback", "unfinished", "echoed", "failed")
 

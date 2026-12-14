@@ -182,17 +182,20 @@ def _build_layout(doc, *, bilingual_output: bool = False) -> _Layout:
     return layout
 
 
-def _cell_row_column(table_element, cell_index: int) -> tuple[int, int] | None:
+def _table_cell_positions(table_element) -> list[tuple[int, int]]:
     """``table[t].cell[k]`` 的 k 是 ``_iter_unique_table_cells`` 摊平后的序号（合并单元格
-    只算一次，嵌套表格的格子接在外层那格后面）。按同样的顺序数回来，嵌套表格里的格子
-    报外层那一格的行列。"""
+    只算一次，嵌套表格的格子接在外层那格后面）。按同样的顺序把整张表数一遍，第 k 项就是
+    第 k 格的（行, 列）；嵌套表格里的格子报外层那一格的行列。
+
+    整张表一次数完、由 :class:`WordPositionFinder` 按表记住：每条复核项各数一遍时，一张
+    几千格的长表（工程量清单）配上千条复核项要几十秒，任务一直挂在「全部文件已生成」后面。"""
     from docx.table import Table
 
     from core.word_document import _iter_unique_table_cells
 
     table = Table(table_element, None)
     seen: set = set()
-    counter = 0
+    positions: list[tuple[int, int]] = []
     for row_index, row in enumerate(table.rows):
         row_seen: set = set()
         # row.cells 每个网格列一项（横向合并的格子重复出现），所以下标就是用户看到的第几列。
@@ -200,19 +203,14 @@ def _cell_row_column(table_element, cell_index: int) -> tuple[int, int] | None:
             if cell._tc in row_seen:
                 continue
             row_seen.add(cell._tc)
-            column = grid_index + 1
             if cell._tc in seen:
                 continue
             seen.add(cell._tc)
-            if counter == cell_index:
-                return row_index + 1, column
-            counter += 1
+            spot = (row_index + 1, grid_index + 1)
+            positions.append(spot)
             for nested in cell.tables:
-                nested_count = sum(1 for _ in _iter_unique_table_cells(nested, seen))
-                if counter <= cell_index < counter + nested_count:
-                    return row_index + 1, column
-                counter += nested_count
-    return None
+                positions.extend(spot for _ in _iter_unique_table_cells(nested, seen))
+    return positions
 
 
 class WordPositionFinder:
@@ -228,6 +226,7 @@ class WordPositionFinder:
         self._controls: list | None = None
         self._revisions: list | None = None
         self._notes: dict[tuple[str, str], object] | None = None
+        self._cell_positions: dict[int, list[tuple[int, int]]] = {}
 
     # 找元素挂在正文的哪一块上（段落、表格、内容控件里的段落）。
     def _block_of(self, element) -> _Block | None:
@@ -326,9 +325,11 @@ class WordPositionFinder:
             cell_index = int(match.group(2))
             if cells_across_tables:
                 cell_index -= sum(self._cell_count(earlier) for earlier in range(index))
-            row_column = _cell_row_column(tables[index]._tbl, cell_index) if cell_index >= 0 else None
-            if row_column is not None:
-                fields["row"], fields["column"] = row_column
+            if index not in self._cell_positions:
+                self._cell_positions[index] = _table_cell_positions(tables[index]._tbl)
+            positions = self._cell_positions[index]
+            if 0 <= cell_index < len(positions):
+                fields["row"], fields["column"] = positions[cell_index]
             return fields
 
         match = _LOCATION_CONTROL_RE.match(raw) or _LOCATION_REVISION_RE.match(raw)

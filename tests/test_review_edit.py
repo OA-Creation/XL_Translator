@@ -484,3 +484,23 @@ class ReviewEditUnitTests(IsolatedAppDataTestCase):
         found = ["`a()`", "http://x"]
         self.assertEqual(remask("see http://x and `a()`", found), "see ⟦2⟧ and ⟦1⟧")
         self.assertEqual(remask("plain", []), "plain")
+
+    def test_issue_index_picks_the_same_issue_as_a_linear_scan(self) -> None:
+        from core.review_edit import core_state
+
+        long_a = "Le titulaire fournira les armatures de nuance B500B dans un délai de 12 jours."
+        long_b = "Le titulaire fournira les plans d'exécution au maître d'œuvre en trois exemplaires."
+        issues = [
+            "not a mapping",
+            {"snippet": "Le titulaire fourn……trois exemplaires."},  # 「开头……结尾」，只对得上 long_b
+            {"source": long_a, "problem": "first"},
+            {"snippet": "Le titulaire fourn......12 jours."},  # 也对得上 long_a，但排在后面
+            {"excerpt": "Le titulaire fournira les…"},  # 「开头…」，两段都对得上
+            {"snippet": "Sans objet"},
+            {"text": "Néant"},
+        ]
+        index = core_state.IssueIndex(issues)
+        for source in (long_a, long_b, "Sans objet", "Néant", "Le titulaire fournira les", "autre", ""):
+            expected = next((item for item in issues if core_state.issue_is_about(item, source)), None)
+            self.assertIs(index.first(source), expected, source)
+        self.assertEqual(index.first(long_a)["problem"], "first")
