@@ -244,6 +244,12 @@ STAGES: tuple[Stage, ...] = (
                    "In translation-only drawings, ask the model to shorten short labels that only fit when shrunk too far, and flag them",
                    "Sur les plans en traduction seule, faire raccourcir par le modèle les libellés qui ne tiennent qu'en rétrécissant trop, et les signaler"),
                  ids=("R6.9",)),
+            Step(T("图纸译文明显不是目标语言的（例如该译成法文却成了英文），提醒模型重译一次；还不是就标为需复核",
+                   "When a drawing's translation is clearly not in the target language (e.g. English instead of French), "
+                   "retranslate once; flag it if it still is not",
+                   "Quand la traduction d'un plan n'est manifestement pas dans la langue cible (p. ex. de l'anglais au lieu "
+                   "du français), retraduire une fois ; la signaler si elle ne l'est toujours pas"),
+                 ids=("R6.10",)),
             Step(T("目标为繁体中文时，把简体字改为繁体", "Convert Simplified characters when the target is Traditional Chinese",
                    "Convertir les caractères simplifiés quand la cible est le chinois traditionnel"),
                  static=_all(YES, pdf_text=NO), switched=_REFLOW_CORE),  # R6.5（引擎层共用）

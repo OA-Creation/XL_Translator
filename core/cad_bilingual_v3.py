@@ -2683,6 +2683,37 @@ def _encode_mtext_content(
     return encoded
 
 
+def _layout_group_obbs(
+    groups: Sequence[Any],
+    entity_info_by_head: Mapping[int, tuple[Any, DxfTextGeometry]],
+    display_mode: str,
+) -> dict[int, OrientedBox]:
+    """合成一个翻译单元的几段文字（``core.cad_text_merge.MergeGroup``）的外框，按第一段的 0 记录认。
+
+    同一行的、逐字的：整组外框。上下拆行的：左右按整组，上下只算最下一行（原文在上）或最上一行
+    （译文在上），译文排在整组下面或上面，字高还是一行的字高。几段方向不一样的不合框，照旧按第一段排。
+    """
+    found: dict[int, OrientedBox] = {}
+    for group in groups:
+        member_ids = [id(head) for head in group.heads]
+        if not member_ids or any(member not in entity_info_by_head for member in member_ids):
+            continue
+        geoms = [entity_info_by_head[member][1] for member in member_ids]
+        rotation = geoms[0].rotation_deg
+        if any(abs((geom.rotation_deg - rotation + 180.0) % 360.0 - 180.0) > 1e-3 for geom in geoms):
+            continue
+        bounds = [geom.obb.local_bounds() for geom in geoms]
+        left, right = min(b[0] for b in bounds), max(b[1] for b in bounds)
+        if group.kind == "lines":
+            line = bounds[0] if display_mode == "translation_first" else bounds[-1]
+            bottom, top = line[2], line[3]
+        else:
+            bottom, top = min(b[2] for b in bounds), max(b[3] for b in bounds)
+        cx, cy = _from_local((left + right) / 2, (bottom + top) / 2, rotation)
+        found[member_ids[0]] = OrientedBox(cx, cy, right - left, top - bottom, rotation)
+    return found
+
+
 def apply_v3_bilingual_writeback(
     records: list[Any],
     *,
@@ -2725,6 +2756,7 @@ def _apply_v3_bilingual_writeback(
     translated_plain_fn: Callable[[Any, Mapping[str, str]], str],
     cjk_fonts: Collection[tuple[str, str] | None],
     mtext_columns_fn: Callable[[Sequence[Any]], Any],
+    layout_groups: Sequence[Any] = (),
 ) -> V3WritebackStats:
     from core.cad_notes_layout import (
         BlockSpaceContext,
@@ -2796,6 +2828,8 @@ def _apply_v3_bilingual_writeback(
         geom = resolve_dxf_text_geometry(records[ent.start:ent.end], style_fonts=style_fonts)
         entity_info_by_head[hid] = (ent, geom)
         obbs_by_container.setdefault(ent.container, []).append((hid, geom))
+
+    group_obbs = _layout_group_obbs(layout_groups, entity_info_by_head, options.display_mode)
 
     tier12_placed_obbs: dict[tuple[str, str], list[OrientedBox]] = {}
     tier2_cell_segments: dict[tuple[str, str], list[Segment2D]] = {}
@@ -3076,7 +3110,9 @@ def _apply_v3_bilingual_writeback(
     for hid, (unit, tr_plain) in changed_candidates.items():
         if hid in stats.handled_head_ids or hid not in head_ranges or hid not in entity_info_by_head:
             continue
-        if unit.entity_type not in {"TEXT", "ATTRIB"}:
+        if unit.entity_type not in {"TEXT", "ATTRIB"} or hid in group_obbs:
+            # 合成一组的几段（CAD 排版第 2 步）不进单元格那一级：那一级会把原文改写成「原文 / 译文」，
+            # 只改得了第一段。按整组的外框走局部标注那一级。
             continue
         ent, geom = entity_info_by_head[hid]
         if ent.container[0] == "BLOCK" and ent.container[1] in table_blocks:
@@ -3228,7 +3264,7 @@ def _apply_v3_bilingual_writeback(
                     callout_id=cid,
                     source_text=unit.plain_text,
                     translated_text=tr_plain,
-                    source_obb=geom.obb,
+                    source_obb=group_obbs.get(hid, geom.obb),
                     source_layer=geom.layer,
                 )
             )

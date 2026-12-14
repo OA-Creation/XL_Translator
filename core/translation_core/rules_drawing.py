@@ -21,13 +21,17 @@ from core.internal_switches import (
     CAD_SHORTEN_TO_FIT,
     is_enabled,
 )
+from core.target_language_check import wrong_target_language
 from core.key_info_check import REVIEW_PROBLEM as KEY_INFO_PROBLEM
+from core.language_registry import get_target_lang_display
 from core.key_info_check import find_key_info_issues, review_detail
 from core.review_context import neighbour_contexts
 from core.translation_core.drawing_job import DrawingJob
 from core.translation_core.rules_memory import final_for_session
-from core.translation_core.wording import REASON_RESIDUAL, REASON_SHORTENED
+from core.translation_core.wording import REASON_RESIDUAL, REASON_SHORTENED, REASON_WRONG_LANGUAGE
 
+#: 重译后仍不是目标语言的需复核那一类（``quality_review`` 的 kind）。
+WRONG_LANGUAGE = "wrong_language"
 #: 改短的需复核那一类（``quality_review`` 的 kind）。
 SHORTENED = "shortened"
 # 只给这么短的标签改短：长句改短会丢意思，交给排版缩、放不下进报告。
@@ -92,6 +96,44 @@ def repair_residuals(job: DrawingJob) -> None:
         found[text] = ("residual", residual_reason(spans, REASON_RESIDUAL))
     for item in repaired.released:
         found.setdefault(item.source_text, ("residual", REASON_RESIDUAL))
+
+
+def check_target_language(job: DrawingJob) -> None:
+    """R6.10：译文明显不是目标语言的（中译法译成了英文），带着「必须译成目标语言」重译一次（开关
+    cad_target_language_check）。重译的是目标语言就用新的；还不是就照旧写回、列需复核，不进记忆库。
+
+    记忆库、术语表套用的也查：4# 给排水图签译成英文的原因没查实，记忆库里存了英文译法是怀疑点之一。
+    """
+    shell = job.shell
+    target = job.options.target_lang
+    wrong = [
+        text for text in job.texts
+        if text in job.translations and text not in job.kept_texts
+        and wrong_target_language(text, job.translations[text], target)
+    ]
+    if not wrong:
+        return
+    shell._check_stop()
+    language = get_target_lang_display(target)
+    shell._emit(
+        "translate", 1, 1, f"{len(wrong)} 条译文不是{language}，带着「必须译成{language}」重译一次",
+        fraction=1.0, level="WARN",
+    )
+    fixed = shell._drawing_retranslate(
+        job, wrong,
+        extra_context=(
+            f"Translate into {language} ({target}) only. Earlier answers for these items came back in another "
+            f"language; every translation must be written in {language}."
+        ),
+    )
+    for text in wrong:
+        value = fixed.get(text, "")
+        if value and not wrong_target_language(text, value, target):
+            job.translations[text] = value
+            job.memory_hits.pop(text, None)
+            job.glossary_hits.pop(text, None)
+        else:
+            job.quality_review[text] = (WRONG_LANGUAGE, REASON_WRONG_LANGUAGE)
 
 
 def shorten_to_fit(job: DrawingJob) -> None:

@@ -52,7 +52,8 @@ from core.cad_columns import (
     place_column_translations,
     split_columns,
 )
-from core.cad_text_merge import MergeGroup, find_text_merges, write_text_merges
+from core.cad_layout_units import find_existing_translations, restore_legacy_text
+from core.cad_text_merge import MergeGroup, find_layout_merges, find_text_merges, write_text_merges
 from core.cad_layout import (
     FitSettings,
     fit_added_lines,
@@ -124,6 +125,7 @@ from core.internal_switches import (
     CAD_DIMENSION_TEXT,
     CAD_LAYER_CONTEXT,
     CAD_MLEADER_TEXT,
+    CAD_LAYOUT_UNITS,
     CAD_LOOSE_MTEXT_FIT,
     CAD_OTHER_LAYOUTS,
     CAD_TEXT_MERGE,
@@ -133,7 +135,7 @@ from core.internal_switches import (
 from core.grid_context import grid_context_block
 from core.cad_layer_context import layer_context_block
 from core.translation_core.drawing_job import DrawingJob
-from core.translation_core.wording import REASON_RESIDUAL, REASON_SHORTENED
+from core.translation_core.wording import REASON_RESIDUAL, REASON_SHORTENED, REASON_WRONG_LANGUAGE
 from core.key_info_check import REVIEW_PROBLEM as KEY_INFO_PROBLEM
 from core.text_language import (
     NON_LATIN_SCRIPT_RE as _NON_LATIN_SCRIPT_RE,
@@ -168,7 +170,10 @@ from core.language_registry import get_target_lang_display
 _UNIT_STATUS_LABELS = {"translated": "已翻译", "unresolved": "未译出", "kept": "已是目标语言", "review": "需复核"}
 _RESIDUAL_PROBLEM = REASON_RESIDUAL  # 与另外几种格式同一句（core.translation_core.wording）
 #: 补齐的质量工序标需复核时，报告「问题」一栏写什么。
-_QUALITY_PROBLEMS = {"residual": _RESIDUAL_PROBLEM, "key_info": KEY_INFO_PROBLEM, "shortened": REASON_SHORTENED}
+_QUALITY_PROBLEMS = {
+    "residual": _RESIDUAL_PROBLEM, "key_info": KEY_INFO_PROBLEM, "shortened": REASON_SHORTENED,
+    "wrong_language": REASON_WRONG_LANGUAGE,
+}
 
 
 def _count_kind(found: Mapping[str, tuple[str, str]], kind: str) -> int:
@@ -844,6 +849,11 @@ class CadTranslationStats:
     # 拆开写的文字合成整句翻的组数，和写回时删掉的多余实体数（开关 cad_text_merge）。
     text_merged: int = 0
     merged_removed: int = 0
+    # CAD 排版第 2 步（开关 cad_layout_units）：原图已有目标语言对照、没再翻的条数（其中只看得出挨得近、
+    # 列复核的条数）；GBK 被当西文存的老编码中文、还原后翻译的条数。
+    existing_translation: int = 0
+    existing_translation_review: int = 0
+    legacy_text_restored: int = 0
 
 
 @dataclass
@@ -2538,6 +2548,8 @@ def _folds_cjk_spaces(source_lang: str) -> bool:
 
 # 合成整句的那个单位（代替几个成员送去翻）的编号前缀。
 _MERGED_PREFIX = "merge:"
+# 原图旁边是一整段目标语言文字、只看得出挨得近的那些「已有译文」，报告里写的原因。
+EXISTING_TRANSLATION_REVIEW = "原图旁边已有一整段译文，判断为对应的译文、没再翻译，请核对"
 
 
 def _merged_candidates(
@@ -2608,6 +2620,11 @@ def derive_dimension_translations(
     return derived, extra
 
 
+def _legacy_chinese(text: str) -> str | None:
+    """老编码中文还原（先按原样还原：清理控制符会把乱码里的 ± 这类字节换掉）。"""
+    return restore_legacy_text(text) or restore_legacy_text(strip_cad_controls(text))
+
+
 def _select_candidates(
     units: Sequence[CadTextUnit],
     options: CadPipelineOptions,
@@ -2634,6 +2651,11 @@ def _select_candidates(
             stats.skipped_non_text += 1
             continue
         cleaned = strip_cad_controls(unit.plain_text)
+        if is_enabled(CAD_LAYOUT_UNITS) and _legacy_chinese(unit.plain_text) is not None:
+            # 老编码中文（GBK 字节被当西文存的）：按还原出来的中文翻（见 translate_file），原文不动。
+            stats.legacy_text_restored += 1
+            candidates.append(unit)
+            continue
         if not _matches_source_language(cleaned, options.source_lang):
             stats.skipped_other_language += 1
             continue
@@ -3259,6 +3281,41 @@ class CadTranslationPipeline:
             # 拆成几行、一个字一个实体写的文字先合成整句（开关 cad_text_merge，只在仅译文时）：
             # 合起来的那句代替几个成员送去翻，写回时再分给各个实体（见 core.cad_text_merge）。
             merge_groups: list[MergeGroup] = []
+            # CAD 排版第 2 步（开关 cad_layout_units，只在双语时）：原图已经带着目标语言对照的不再翻；
+            # 拆开写的文字合成一个翻译单元，译文按整组的位置排（见 core.cad_layout_units、find_layout_merges）。
+            layout_groups: list[MergeGroup] = []
+            existing_review: list[dict[str, str]] = []
+            if bilingual and use_bilingual_v3 and is_enabled(CAD_LAYOUT_UNITS):
+                existing = find_existing_translations(
+                    records, units, candidates, plain_text=_plain_text,
+                    source_lang=options.source_lang, target_lang=options.target_lang,
+                )
+                if existing:
+                    candidates = [unit for unit in candidates if unit.unit_id not in existing]
+                    stats.existing_translation = len(existing)
+                    existing_review = [
+                        {"source": item.source, "translation": item.partner, "reason": EXISTING_TRANSLATION_REVIEW}
+                        for item in existing.values() if not item.confident
+                    ]
+                    stats.existing_translation_review = len(existing_review)
+                    self._emit(
+                        "scan", 1, 1,
+                        f"{len(existing)} 处文字原图旁边已有{get_target_lang_display(options.target_lang)}对照，不再翻译"
+                        + (f"（其中 {len(existing_review)} 处是整段对照，已列入报告请核对）" if existing_review else ""),
+                    )
+                layout_groups = find_layout_merges(
+                    records, units, {unit.unit_id for unit in candidates}, _plain_text, _has_translatable_content,
+                    joinable=lambda text: not _has_real_words(text) and _has_translatable_content(text),
+                )
+                if layout_groups:
+                    candidates = _merged_candidates(units, candidates, layout_groups)
+                    stats.text_merged = len(layout_groups)
+                    self._emit("scan", 1, 1, f"{len(layout_groups)} 处拆开写的文字已合成整句翻译，译文按整组的位置排")
+            if stats.legacy_text_restored:
+                self._emit(
+                    "scan", 1, 1,
+                    f"发现 {stats.legacy_text_restored} 处老编码中文（原图把中文存成了西文乱码），已还原成中文翻译，原文保持不动",
+                )
             if is_enabled(CAD_TEXT_MERGE) and not bilingual:
                 merge_groups = find_text_merges(
                     records, units, {unit.unit_id for unit in candidates}, _plain_text, _has_translatable_content,
@@ -3316,6 +3373,16 @@ class CadTranslationPipeline:
                 if folded_from:
                     texts = list(dict.fromkeys(folded_from.get(text, text) for text in texts))
                     uncertain_texts = {folded_from.get(text, text) for text in uncertain_texts}
+            # 老编码中文：送还原出来的中文去翻，写回时按乱码原文找译文（和去掉空格的同一条路）。
+            if stats.legacy_text_restored:
+                legacy = {
+                    text: value for text in texts
+                    if (value := _legacy_chinese(text)) is not None
+                }
+                if legacy:
+                    folded_from.update(legacy)
+                    texts = list(dict.fromkeys(folded_from.get(text, text) for text in texts))
+                    uncertain_texts = {folded_from.get(text, text) for text in uncertain_texts} - set(legacy.values())
             # 翻译这一段（文档说明 → 记忆库 → 术语表 → 送模型 → 收下 → 修复 → 定稿检查 → 进记忆库）：
             # 由统一核心「每张图纸去重」的走法驱动（core.translation_core.drawing_flow），调下面的 _drawing_* 方法。
             job = DrawingJob(
@@ -3342,7 +3409,10 @@ class CadTranslationPipeline:
                     translations.setdefault(key, value)
                 candidates = sorted([*candidates, *derived_units], key=lambda unit: unit.record_indices[0])
             # 合成的整句单独写回（write_text_merges），不走下面逐条写的循环；对照表里照列。
-            merged_units = [unit for unit in candidates if unit.unit_id.startswith(_MERGED_PREFIX)]
+            # 双语合成的整组（layout_groups）留在待写回里，由 V3 按整组的位置排；仅译文的整句单独写回。
+            merged_units = [
+                unit for unit in candidates if unit.unit_id.startswith(_MERGED_PREFIX) and not layout_groups
+            ]
             if merged_units:
                 candidates = [unit for unit in candidates if not unit.unit_id.startswith(_MERGED_PREFIX)]
             kept_texts = job.kept_texts
@@ -3356,6 +3426,7 @@ class CadTranslationPipeline:
                 "style_name": style_name, "font": font, "own_font": own_font, "run_font": run_font,
                 "escape_unicode": escape_unicode, "signatures_before": signatures_before,
                 "merge_groups": merge_groups,
+                "layout_groups": layout_groups,
             }
             layered_report: dict[str, Any] | None = None
             # 进度条从这里起算「生成文件」：以前要等设计说明排完才报第一句，大图纸在 77% 的
@@ -3573,6 +3644,8 @@ class CadTranslationPipeline:
                 "timings": timings,
                 "units": unit_reports,
                 "layout_overflow": layout_unresolved,
+                # 原图旁边已有目标语言整段对照、没再翻的（只看得出挨得近，请核对是不是对应的译文）。
+                "existing_translation_review": existing_review,
                 # 实际存成的 DWG 版本（None：DXF，或默认的 2018）；按设置该存的老版本会丢字、改存 2018 时
                 # output_version_fallback 是原来要存的版本。
                 "output_version": (output_version or DWG_DEFAULT_OUTPUT) if is_dwg else None,
@@ -3603,6 +3676,11 @@ class CadTranslationPipeline:
                     else []
                 ),
                 *(
+                    [f"- {REASON_WRONG_LANGUAGE}：{_count_kind(quality_review, 'wrong_language')} 处"]
+                    if _count_kind(quality_review, "wrong_language")
+                    else []
+                ),
+                *(
                     [f"- {REASON_SHORTENED}（放不下，请模型按字数改短）：{_count_kind(quality_review, 'shortened')} 处"]
                     if _count_kind(quality_review, "shortened")
                     else []
@@ -3610,6 +3688,18 @@ class CadTranslationPipeline:
                 *([f"- {_source_scaled_message(source_scaled)}"] if source_scaled else []),
                 *(f"- {line}" for line in (layered_report or {}).get("summary", [])),
                 f"- 缩到最小字号比例仍与相邻文字重叠或超出图框：{stats.layout_unresolved} 处",
+                *(
+                    [f"- 原图旁边已有译文、没再翻译：{stats.existing_translation} 处"
+                     + (f"（其中 {stats.existing_translation_review} 处是整段对照，请核对）"
+                        if stats.existing_translation_review else "")]
+                    if stats.existing_translation
+                    else []
+                ),
+                *(
+                    [f"- 老编码中文（原图存成了西文乱码）还原后翻译：{stats.legacy_text_restored} 处，原文保持不动"]
+                    if stats.legacy_text_restored
+                    else []
+                ),
                 f"- 写入后读回核对，和写进去的不一致（可能丢字）：{len(content_lost)} 处",
                 *_unread_text_lines(unread),
                 *(
@@ -3787,6 +3877,7 @@ class CadTranslationPipeline:
         stats: CadTranslationStats,
         signatures_before: Any,
         merge_groups: Sequence[MergeGroup] = (),
+        layout_groups: Sequence[MergeGroup] = (),
     ) -> _WriteOutcome:
         """把译文按 ``options.display_mode`` 写进 ``records``（原地改），含排版、缩字、表格同步。
 
@@ -3838,6 +3929,7 @@ class CadTranslationPipeline:
                 mtext_columns_fn=mtext_columns,
                 check_stop=self._check_stop,
                 progress=self._v3_progress,
+                layout_groups=layout_groups,
             )
             if use_bilingual_v3
             else None
@@ -4399,6 +4491,32 @@ class CadTranslationPipeline:
             max(1, len(job.texts)),
             f"已请模型确认 {len(checked)} 条文字的语种，其中 {len(job.kept_texts)} 条已是目标语言，保留原文",
         )
+
+    def _drawing_retranslate(self, job: DrawingJob, texts: Sequence[str], *, extra_context: str) -> dict[str, str]:
+        """再请模型翻一遍这几条（带一段额外说明），收下过了图纸检查的：``原文 → 新译文``。"""
+        if not texts or self.translator is None:
+            return {}
+        masked, frozen_map, protect, _ = self._freeze_batch(list(texts), job)
+        context = "\n".join(part for part in (protect, extra_context) if part)
+        answered = dict(self._call_with_some_translated(
+            job.translations, masked, job.glossary, already=len(job.translations), total=len(job.texts),
+            extra_context=context,
+        ))
+        job.sent += len(texts)
+        job.translate_seconds += self.last_translate_seconds
+        fixed: dict[str, str] = {}
+        for text in texts:
+            frozen = frozen_map.get(text) or FrozenCadText(text, text, ())
+            raw_value = str(answered.get(frozen.masked, "") or "").strip()
+            if not raw_value:
+                continue
+            value = restore_cad_controls(frozen, raw_value) if frozen.has_tokens else raw_value
+            if value is None:
+                continue
+            valid, _reason = self._check_translation(text, value)
+            if valid:
+                fixed[text] = value
+        return fixed
 
     def _drawing_translated(self, job: DrawingJob) -> None:
         """S9 收尾：数一下拿到了几条、写一行运行日志，进度条补满这一段。"""

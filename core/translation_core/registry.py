@@ -27,6 +27,7 @@ from core.internal_switches import (
     ALIGN_SKIP_LITERALS,
     ALIGN_STORE_SENTENCES,
     CAD_SHORTEN_TO_FIT,
+    CAD_TARGET_LANGUAGE_CHECK,
     FULL_REVIEW,
     FULL_REVIEW_BY_FILE,
     SKIP_TARGET_LANGUAGE,
@@ -484,6 +485,12 @@ REGISTRY: tuple[Rule, ...] = (
         Position.FIX, D.repair_residuals, When(switch=ALIGN_RESIDUAL_REPAIR),
         origin="CAD 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps", "test_drawing_core_cad"),
         scope=DedupScope.DRAWING,
+    ),
+    Rule(
+        "R6.10", "target_language_check", "译文明显不是目标语言的（中译法译成了英文），带着「必须译成目标语言」重译一次；还不是就列需复核",
+        Position.FIX, D.check_target_language, When(switch=CAD_TARGET_LANGUAGE_CHECK),
+        origin="CAD 排版方案 2026-12-14 第 8.1 节（4# 图签译成英文）",
+        tests=("test_cad_layout_units",), scope=DedupScope.DRAWING,
     ),
     Rule(
         "R6.9", "shorten_to_fit", "要缩到默认比例以下才放得下的短标签，按可用宽度折成字数请模型改短一次；过了检查才采用、列需复核",

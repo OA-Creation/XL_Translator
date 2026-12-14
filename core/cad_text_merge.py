@@ -20,6 +20,7 @@ CAD 图上常见两种「一句话拆成几个文字实体」：
 from __future__ import annotations
 
 import bisect
+import itertools
 import math
 import re
 import unicodedata
@@ -31,6 +32,7 @@ from core.cad_layout import (
     _box,
     _clip,
     _collect_entities,
+    _entity_ranges,
     _geometry,
     _local,
     _ObstacleIndex,
@@ -329,10 +331,10 @@ def _stacked(previous: _Item, following: _Item, lines: _Lines) -> bool:
     return not lines.crossed(left, following.top, right, previous.bottom, across_x=True)
 
 
-def _mergeable_line(item: _Item) -> bool:
+def _mergeable_line(item: _Item, *, codes_ok: bool = False) -> bool:
     return (
         item.candidate and len(item.text) <= _LINE_CHARS_MAX and not _AREA_RE.match(item.text)
-        and len(_DIGITS_RE.findall(item.text)) < _CODE_DIGITS
+        and (codes_ok or len(_DIGITS_RE.findall(item.text)) < _CODE_DIGITS)
     )
 
 
@@ -372,7 +374,7 @@ def _stacks(items: Sequence[_Item], lines: _Lines) -> list[list[_Item]]:
     return stacks
 
 
-def _line_chains(items: Sequence[_Item], lines: _Lines) -> list[list[_Item]]:
+def _line_chains(items: Sequence[_Item], lines: _Lines, *, codes_ok: bool = False) -> list[list[_Item]]:
     """竖向拆行的短标签。一摞超过 3 行的是逐条的说明、表格的一列，整摞都不合。"""
     chains: list[list[_Item]] = []
     for stack in _stacks(items, lines):
@@ -381,7 +383,7 @@ def _line_chains(items: Sequence[_Item], lines: _Lines) -> list[list[_Item]]:
         chain: list[_Item] = []
         widest = 0.0
         for item in stack:
-            if chain and _mergeable_line(item) and _continues(chain[-1], item, widest) and len(
+            if chain and _mergeable_line(item, codes_ok=codes_ok) and _continues(chain[-1], item, widest) and len(
                 join_lines([line.text for line in [*chain, item]])
             ) <= _MERGED_CHARS_MAX:
                 chain.append(item)
@@ -389,7 +391,7 @@ def _line_chains(items: Sequence[_Item], lines: _Lines) -> list[list[_Item]]:
                 continue
             if len(chain) > 1:
                 chains.append(chain)
-            chain, widest = ([item], item.width) if _mergeable_line(item) else ([], 0.0)
+            chain, widest = ([item], item.width) if _mergeable_line(item, codes_ok=codes_ok) else ([], 0.0)
         if len(chain) > 1:
             chains.append(chain)
     return chains
@@ -430,6 +432,173 @@ def find_text_merges(
                 continue
             used.update(item.unit_id for item in chain)
             groups.append(_group("lines", chain, text, records))
+    return groups
+
+
+# ── 双语也合（CAD 排版第 2 步，开关 cad_layout_units） ──
+#: 同一行左右相邻：中间的空不超过几个字宽（方案参数 join_gap）。
+ROW_JOIN_GAP = 1.0
+# 同一行：基线差不超过几倍字高、字高差不超过几成；一行最多连几段（再多是表格一行、一排编号）。
+_ROW_BASELINE = 0.3
+_ROW_HEIGHT_RATIO = 0.2
+_ROW_PIECES_MAX = 4
+
+
+def _row_text(chain: Sequence[_Item]) -> str:
+    """同一行的几段连起来：两边都是西文、数字时留一个空格，挨着汉字的不加。"""
+    text = chain[0].text
+    for previous, item in itertools.pairwise(chain):
+        left, right = previous.text[-1:], item.text[:1]
+        wide = _is_wide(left) or _is_wide(right)
+        gap = (item.left - previous.right) / max(item.height, 1e-9)
+        text += ("" if wide and gap < 0.25 else " ") + item.text
+    return text
+
+
+def _row_chains(items: Sequence[_Item], lines: _Lines, join_gap: float) -> list[list[_Item]]:
+    """同一行左右挨着的几段（「染整车间」「(130人)」、「手提式干粉灭火器」「MF/ABC4」）。
+
+    基线差不超过 0.3 倍字高、字高差不超过两成、中间的空不超过 ``join_gap`` 个字宽、中间没有竖线。
+    连成一串超过 4 段的整串不合：那是表格的一行或一排编号。
+    """
+    ordered = sorted(items, key=lambda item: item.left)
+    lefts = [item.left for item in ordered]
+    by_id = {item.unit_id: item for item in ordered}
+    # 每段只认右边离它最近的一段；右边那段被几段同时认时，留空最小的那段。
+    predecessor: dict[str, tuple[float, _Item]] = {}
+    for item in ordered:
+        h = item.height
+        low = bisect.bisect_left(lefts, item.right - _CHAR_OVERLAP * h - 1e-9)
+        high = bisect.bisect_right(lefts, item.right + join_gap * h + 1e-9)
+        best: tuple[float, _Item] | None = None
+        for other in ordered[low:high]:
+            if other is item or other.left <= item.left:
+                continue
+            if abs(other.height - h) > _ROW_HEIGHT_RATIO * max(other.height, h):
+                continue
+            if abs(other.bottom - item.bottom) > _ROW_BASELINE * min(other.height, h):
+                continue
+            gap = other.left - item.right
+            if lines.crossed(item.right, max(item.bottom, other.bottom), other.left, min(item.top, other.top),
+                             across_x=False):
+                continue
+            if best is None or gap < best[0]:
+                best = (gap, other)
+        if best is not None:
+            known = predecessor.get(best[1].unit_id)
+            if known is None or best[0] < known[0]:
+                predecessor[best[1].unit_id] = (best[0], item)
+    after = {item.unit_id: by_id[unit_id] for unit_id, (_gap, item) in predecessor.items()}
+    has_previous = {other.unit_id for other in after.values()}
+    chains: list[list[_Item]] = []
+    for item in ordered:
+        if item.unit_id in has_previous or item.unit_id not in after:
+            continue
+        chain = [item]
+        while chain[-1].unit_id in after and len(chain) <= _ROW_PIECES_MAX:
+            chain.append(after[chain[-1].unit_id])
+        if 1 < len(chain) <= _ROW_PIECES_MAX:
+            chains.append(chain)
+    return chains
+
+
+def _leader_segments(records: Sequence[Any]) -> dict[tuple[str, str], list[tuple[float, float, float, float]]]:
+    """各容器里引线（LEADER）的各段：每条引线的肩线托着一条标注，隔着肩线的两段字不是一句话。"""
+    found: dict[tuple[str, str], list[tuple[float, float, float, float]]] = {}
+    block = ""
+    for start, end in _entity_ranges(records):
+        if start >= end:
+            continue
+        kind = records[start].value.strip().upper()
+        if kind == "BLOCK":
+            block = next((str(r.value).strip().upper() for r in records[start + 1:end] if r.code == 2), "")
+            continue
+        if kind == "ENDBLK":
+            block = ""
+            continue
+        if kind != "LEADER":
+            continue
+        points: list[tuple[float, float]] = []
+        space = "0"
+        for record in records[start + 1:end]:
+            try:
+                if record.code == 10:
+                    points.append((float(record.value), 0.0))
+                elif record.code == 20 and points:
+                    points[-1] = (points[-1][0], float(record.value))
+            except ValueError:
+                continue
+            if record.code == 67:
+                space = "1" if str(record.value).strip() == "1" else "0"
+        container = ("BLOCK", block) if block else ("SPACE", space)
+        found.setdefault(container, []).extend(
+            (x1, y1, x2, y2) for (x1, y1), (x2, y2) in itertools.pairwise(points) if (x1, y1) != (x2, y2)
+        )
+    return found
+
+
+def find_layout_merges(
+    records: Sequence[Any],
+    units: Sequence[Any],
+    candidate_ids: set[str],
+    plain_text: Callable[[str], str],
+    translatable: Callable[[str], bool],
+    *,
+    joinable: Callable[[str], bool],
+    join_gap: float = ROW_JOIN_GAP,
+) -> list[MergeGroup]:
+    """双语也用的合并（CAD 排版第 2 步）：逐字的、同一行左右相邻的、上下拆行的，合成一个翻译单元。
+
+    和 :func:`find_text_merges` 比：多了同一行左右相邻（``row``）；不再因为带三个以上数字就不合，
+    合成的整句里数字、型号原样保留（译后数字检查兜着）；竖排的一列不合（双语不好排）。
+    ``joinable(文字)``：不在待翻译里的那段能不能连进来（只有数字、代号的能，已是目标语言的词不能）。
+    """
+    items = [
+        item for item in _items(records, units, candidate_ids, plain_text)
+        if item.candidate or joinable(item.text)
+    ]
+    groups: list[MergeGroup] = []
+    used: set[str] = set()
+    segments = _geometry(records)[0] if items else {}
+    leaders = _leader_segments(records) if items else {}
+    by_place: dict[tuple[Any, ...], list[_Item]] = {}
+    for item in items:
+        by_place.setdefault((item.entity.container, round(item.entity.rotation % 360.0, 1)), []).append(item)
+    for place_items in by_place.values():
+        sample = place_items[0].entity
+        lines = _Lines(
+            [*segments.get(sample.container, ()), *leaders.get(sample.container, ())], sample.rotation, place_items,
+        )
+        buckets: dict[tuple[Any, ...], list[_Item]] = {}
+        for item in place_items:
+            buckets.setdefault(_signature(item), []).append(item)
+        for bucket in buckets.values():
+            for kind, _gap, chain in sorted(_char_chains(bucket, lines), key=lambda found: found[1]):
+                if kind != "chars" or any(item.unit_id in used for item in chain):
+                    continue
+                if not any(item.candidate for item in chain):
+                    continue
+                text = "".join(item.text for item in chain)
+                if len(text) > _MERGED_CHARS_MAX or not translatable(text):
+                    continue
+                used.update(item.unit_id for item in chain)
+                groups.append(_group(kind, chain, text, records))
+        for chain in _row_chains([item for item in place_items if item.unit_id not in used], lines, join_gap):
+            if not any(item.candidate for item in chain):
+                continue
+            text = _row_text(chain)
+            if len(text) > _MERGED_CHARS_MAX or not translatable(text):
+                continue
+            used.update(item.unit_id for item in chain)
+            groups.append(_group("row", chain, text, records))
+        for bucket in buckets.values():
+            rest = [item for item in bucket if item.unit_id not in used and item.candidate]
+            for chain in _line_chains(rest, lines, codes_ok=True):
+                text = join_lines([item.text for item in chain])
+                if not translatable(text):
+                    continue
+                used.update(item.unit_id for item in chain)
+                groups.append(_group("lines", chain, text, records))
     return groups
 
 
