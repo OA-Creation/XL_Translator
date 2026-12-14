@@ -544,6 +544,7 @@ def fake_translation(text: str, target_lang: str, used: set[str]) -> str:
 def translate_with_fake_model(
     source: Path, output: Path, *, source_lang: str, target_lang: str, display_mode: str = "source_first",
     options_hook: Callable[[CadPipelineOptions], CadPipelineOptions] | None = None,
+    converter: Any = None,
 ) -> dict[str, str]:
     mapping: dict[str, str] = {}
     used: set[str] = set()
@@ -554,7 +555,7 @@ def translate_with_fake_model(
                 mapping[text] = fake_translation(text, target_lang, used)
         return {text: mapping[text] for text in texts}
 
-    pipeline = CadTranslationPipeline(converter=None, translator=translator, progress=lambda _p: None,
+    pipeline = CadTranslationPipeline(converter=converter, translator=translator, progress=lambda _p: None,
                                       trust_translations=True)
     options = CadPipelineOptions(
         source_lang=source_lang, target_lang=target_lang, display_mode=display_mode,
@@ -569,16 +570,25 @@ def translate_with_fake_model(
 def run_samples(
     out_dir: Path, samples: Iterable[tuple[str, str, str]] = DEFAULT_SAMPLES, *, display_mode: str = "source_first",
     options_hook: Callable[[CadPipelineOptions], CadPipelineOptions] | None = None,
+    converter: Any = None,
 ) -> list[dict[str, Any]]:
     out_dir.mkdir(parents=True, exist_ok=True)
     results = []
     for rel, source_lang, target_lang in samples:
         src = ROOT / rel
+        if src.suffix.lower() == ".dwg":
+            # DWG 先用转换工具转成 DXF，量的时候两边都读 DXF。
+            if converter is None:
+                raise SystemExit(f"{src.name} 是 DWG，要用 --converter 指定 ODA File Converter")
+            dxf = out_dir / f"{src.stem}_source.dxf"
+            converter.dwg_to_dxf(src, dxf)
+            src = dxf
         out = out_dir / f"{src.stem}_{display_mode}.dxf"
         for stale in out_dir.glob(f"{out.name}*"):
             stale.unlink()
         mapping = translate_with_fake_model(src, out, source_lang=source_lang, target_lang=target_lang,
-                                            display_mode=display_mode, options_hook=options_hook)
+                                            display_mode=display_mode, options_hook=options_hook,
+                                            converter=converter)
         metrics = measure(src.stem, load_drawing(src), load_drawing(out), source_lang=source_lang,
                           target_lang=target_lang, translations=mapping)
         results.append(metrics.summary())
@@ -616,6 +626,11 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="合成样图 + 测试图，用假模型跑一遍再量")
     run.add_argument("--out", type=Path, default=ROOT / ".runtime" / "self-tests" / "cad-layout-bench")
     run.add_argument("--mode", default="source_first")
+    run.add_argument("--drawing", action="append", type=Path, default=[],
+                     help="只跑这几张图（真图，DXF 或 DWG；可写多次），不跑合成样图")
+    run.add_argument("--source-lang", default="zh")
+    run.add_argument("--target-lang", default="fr")
+    run.add_argument("--converter", type=Path, help="DWG 要用的 ODA File Converter 可执行文件")
     meas = sub.add_parser("measure", help="量一张已经翻好的图")
     meas.add_argument("source", type=Path)
     meas.add_argument("output", type=Path)
@@ -624,7 +639,16 @@ def main(argv: list[str] | None = None) -> int:
     meas.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
     if args.command == "run":
-        results = run_samples(args.out, display_mode=args.mode)
+        samples = (
+            tuple((str(path.expanduser().resolve()), args.source_lang, args.target_lang) for path in args.drawing)
+            if args.drawing else DEFAULT_SAMPLES
+        )
+        converter = None
+        if args.converter is not None:
+            from core.cad_translation import SubprocessCadConverter
+
+            converter = SubprocessCadConverter(args.converter, timeout=600)
+        results = run_samples(args.out, samples, display_mode=args.mode, converter=converter)
         print(render_markdown(results))
         print(f"写到 {args.out}")
         return 0
