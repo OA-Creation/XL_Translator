@@ -22,7 +22,7 @@ import math
 import re
 import statistics
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -869,6 +869,74 @@ def _pair_right_kv_values(
     return paired, consumed_right_ids
 
 
+def _pair_row_tails(
+    items: Sequence[NoteTextItem],
+    local_boxes: Mapping[int, Box],
+    height_tolerance: float,
+    skip: Collection[int],
+) -> tuple[dict[int, NoteTextItem], set[int]]:
+    """编号条款同一行右边被图例小方框隔开的后半句（「7.图中 ▨ 表示门、窗…」）：接回这一条。
+
+    只接左边以数字序号开头、右边不带序号的；两段隔不到 6 个字高、上下重叠。以前后半句不在说明块里，
+    单独翻一条挤在方框上面，前半句整条译文也缺了这半句。"""
+    tails: dict[int, NoteTextItem] = {}
+    consumed: set[int] = set()
+    pool = [it for it in items if it.entity_id not in skip and str(it.text or "").strip()]
+    # 按中线排好，每条只看上下一个字高以内的（总图里「1.200」这类标高成千上万，不能两两比）。
+    pool.sort(key=lambda it: (local_boxes[it.entity_id][2] + local_boxes[it.entity_id][3]) / 2)
+    mids = [(local_boxes[it.entity_id][2] + local_boxes[it.entity_id][3]) / 2 for it in pool]
+    if not all(math.isfinite(v) for v in mids):
+        return tails, consumed
+    for left_it in pool:
+        if _parse_clause_start(left_it.text)[1] is None:
+            continue
+        lb = local_boxes[left_it.entity_id]
+        lh = left_it.height
+        middle = (lb[2] + lb[3]) / 2
+        lo = bisect.bisect_left(mids, middle - 1.2 * lh)
+        hi = bisect.bisect_right(mids, middle + 1.2 * lh)
+        best: NoteTextItem | None = None
+        best_dx = math.inf
+        for cand in pool[lo:hi]:
+            if cand.entity_id == left_it.entity_id or cand.entity_id in consumed:
+                continue
+            if abs(cand.height - lh) / max(lh, 1e-9) > height_tolerance or _parse_clause_start(cand.text)[0]:
+                continue
+            rb = local_boxes[cand.entity_id]
+            dx = rb[0] - lb[1]
+            if dx < -0.1 * lh or dx > 6.0 * lh:
+                continue
+            if min(lb[3], rb[3]) - max(lb[2], rb[2]) < 0.45 * min(lb[3] - lb[2], rb[3] - rb[2]):
+                continue
+            if dx < best_dx:
+                best, best_dx = cand, dx
+        if best is not None:
+            tails[left_it.entity_id] = best
+            consumed.add(best.entity_id)
+    return tails, consumed
+
+
+def _row_heading(
+    first: NoteTextItem, pool: Sequence[NoteTextItem], local_boxes: Mapping[int, Box],
+) -> NoteTextItem | None:
+    """说明块第一条左边同一行的标题（「说明:  1.图中…」）：算这块的标题，不单独翻。"""
+    fb = local_boxes[first.entity_id]
+    h = first.height
+    best: NoteTextItem | None = None
+    for cand in pool:
+        if cand.entity_id == first.entity_id or not _is_note_heading(cand.text):
+            continue
+        cb = local_boxes[cand.entity_id]
+        gap = fb[0] - cb[1]
+        if gap < -0.1 * h or gap > 8.0 * h or not 0.6 <= cand.height / max(h, 1e-9) <= 1.6:
+            continue
+        if min(fb[3], cb[3]) - max(fb[2], cb[2]) < 0.45 * min(fb[3] - fb[2], cb[3] - cb[2]):
+            continue
+        if best is None or cb[1] > local_boxes[best.entity_id][1]:
+            best = cand
+    return best
+
+
 class _LeftAlignedCandidates:
     """逐列聚类时按顺序取「可能左对齐」的候选，跳过注定被左对齐检查刷掉的文字。
 
@@ -981,6 +1049,7 @@ def _build_raw_column(
     col_items: list[NoteTextItem],
     local_box_map: Mapping[int, Box],
     kv_pairs: Mapping[int, NoteTextItem],
+    row_tails: Mapping[int, NoteTextItem] | None = None,
 ) -> _RawColumn:
     """将一列有序单行 TEXT 解析为标题 + 续行合并后的条款列表。"""
     heights = [it.height for it in col_items]
@@ -1007,10 +1076,14 @@ def _build_raw_column(
     title_ids: list[int] = []
     clause_builders: list[dict[str, object]] = []
 
+    row_tails = row_tails or {}
     for idx, it in enumerate(col_items):
         text = it.text.strip()
         if not text:
             continue
+        tail = row_tails.get(it.entity_id)
+        if tail is not None:
+            text = _join_continuation(text, tail.text)
         right_kv = kv_pairs.get(it.entity_id)
         inline_kv, inline_key, inline_val = _parse_inline_kv(text)
         is_kv = bool(right_kv is not None or inline_kv)
@@ -1039,6 +1112,9 @@ def _build_raw_column(
         if starts_new:
             entity_ids_list = [it.entity_id]
             boxes_list = [it_box]
+            if tail is not None:
+                entity_ids_list.append(tail.entity_id)
+                boxes_list.append(tail.bbox)
             kv_key = ""
             kv_val = ""
             kv_val_id: int | None = None
@@ -1079,6 +1155,9 @@ def _build_raw_column(
             prev_boxes = prev["boxes"]
             assert isinstance(prev_boxes, list)
             prev_boxes.append(it_box)
+            if tail is not None:
+                prev_ids.append(tail.entity_id)
+                prev_boxes.append(tail.bbox)
             prev["line_count"] = int(str(prev["line_count"])) + 1
 
     clauses: list[NoteClause] = []
@@ -1108,10 +1187,10 @@ def _build_raw_column(
     all_local_boxes = [local_box_map[it.entity_id] for it in col_items]
     all_world_boxes = [it.bbox for it in col_items]
     for it in col_items:
-        right_kv = kv_pairs.get(it.entity_id)
-        if right_kv is not None:
-            all_local_boxes.append(local_box_map[right_kv.entity_id])
-            all_world_boxes.append(right_kv.bbox)
+        for extra in (kv_pairs.get(it.entity_id), row_tails.get(it.entity_id)):
+            if extra is not None:
+                all_local_boxes.append(local_box_map[extra.entity_id])
+                all_world_boxes.append(extra.bbox)
 
     return _RawColumn(
         items=col_items,
@@ -1203,11 +1282,16 @@ def cluster_note_blocks(
         kv_pairs, consumed_right_ids = _pair_right_kv_values(
             group_items, local_box_map, local_segs, height_tolerance
         )
+        row_tails, consumed_tail_ids = _pair_row_tails(
+            group_items, local_box_map, height_tolerance, consumed_right_ids
+        )
+        consumed_right_ids = consumed_right_ids | consumed_tail_ids
         col_candidates = [it for it in group_items if it.entity_id not in consumed_right_ids]
         col_candidates.sort(key=lambda it: (-local_box_map[it.entity_id][3], local_box_map[it.entity_id][0]))
 
         # 3. 逐列垂直聚类
         used: set[int] = set()
+        columned: set[int] = set()
         raw_columns: list[_RawColumn] = []
         aligned = _LeftAlignedCandidates(col_candidates, local_box_map)
         for seed_no, seed in enumerate(col_candidates):
@@ -1247,7 +1331,15 @@ def cluster_note_blocks(
                 stream.widen_to(base_left)
 
             if len(col) >= 2:
-                raw_columns.append(_build_raw_column(col, local_box_map, kv_pairs))
+                if not _is_note_heading(col[0].text):
+                    heading = _row_heading(
+                        col[0], [it for it in col_candidates if it.entity_id not in columned], local_box_map,
+                    )
+                    if heading is not None:
+                        col.insert(0, heading)
+                        used.add(heading.entity_id)
+                columned.update(it.entity_id for it in col)
+                raw_columns.append(_build_raw_column(col, local_box_map, kv_pairs, row_tails))
 
         # 4. 原生相邻多栏连续编号合并（如左栏止于 6.、右栏起于 7.）
         raw_columns.sort(key=lambda c: (c.local_bbox[0], -c.local_bbox[3]))

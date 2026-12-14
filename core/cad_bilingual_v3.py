@@ -2555,6 +2555,25 @@ def detect_v3_note_blocks(
     )
 
 
+def _number_first(marker: str, number: int | None, translation: str) -> str:
+    """说明条款的编号由程序放回译文开头，不交给模型：模型常把「2.」挪到句尾或丢掉，对照不起来。
+
+    译文开头已经是同一个编号就去掉重写；句尾孤零零一个同号的「 2.」也去掉。译成西文时「1、」「（1）」写成
+    「1.」「(1)」。"""
+    text = translation.strip()
+    if number is None or not marker or not text:
+        return translation
+    n = str(number)
+    text = re.sub(rf"^\s*[(（]?\s*{n}\s*[)）]?\s*[.．、:：)）]?\s*(?=\S)", "", text, count=1) \
+        if re.match(rf"^\s*[(（]?\s*{n}(?!\d)(?![.．]\d)", text) else text
+    text = re.sub(rf"\s+{n}\s*[.．、]?\s*$", "", text)
+    cjk = bool(re.search(r"[\u3400-\u9fff]", text))
+    label = marker.strip()
+    if not cjk:
+        label = label.replace("（", "(").replace("）", ")").replace("、", ".").replace("．", ".").replace("：", ":")
+    return f"{label}{text}" if cjk else f"{label} {text}"
+
+
 def _detect_sheet_frame(
     block_bbox: tuple[float, float, float, float],
     segments: Sequence[Segment2D],
@@ -2968,10 +2987,16 @@ def _side_table_job(
             {1: 1, 4: 1, 2: 2}.get(geom.halign, 0) if geom.entity_type != "MTEXT"
             else {2: 1, 5: 1, 8: 1, 3: 2, 6: 2, 9: 2}.get(geom.attachment_point, 0)
         )
-        texts.append(table_text(str(hid), inside[0], text, geom.height, wf, font_class, halign))
+        texts.append(table_text(str(hid), inside[0], text, geom.height, wf, font_class, halign, cy))
         styles.append(style)
     if len(hids) < 2:
         return None
+    # 格里本来就有外文（图签「项目负责人 / P. MANAGER」、表头「截面 / Section」）：这是已经双语的表，
+    # 旁边再画一张只会把外文抄一遍、和译文挤在一格。不画并排表，译文在格里排。
+    translated_cells = {t.cell for t in texts if t.key in {str(hid) for hid in hids}}
+    for t in texts:
+        if t.cell in translated_cells and t.key not in {str(hid) for hid in hids} and _LATIN_WORD_RE.search(t.text):
+            return None
     heights = sorted(t.char_height for t in texts)
     return _SideTableJob(
         container=container,
@@ -2984,6 +3009,9 @@ def _side_table_job(
         box=OrientedBox((left + right) / 2, (bottom + top) / 2, right - left, top - bottom, 0.0),
         height=heights[len(heights) // 2],
     )
+
+
+_LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]{3,}")
 
 
 def _cell_like(cell: Any, container: tuple[str, str], height: float, extents: Mapping[tuple[str, str], float]) -> bool:
@@ -3370,7 +3398,7 @@ def _apply_v3_bilingual_writeback(
                 if line_trs:
                     tr_val = " ".join(line_trs)
             if tr_val:
-                clause_map[clause.index] = tr_val
+                clause_map[clause.index] = _number_first(clause.marker, clause.clause_number, tr_val)
         title_tr = written.get(blk.title_text, "") if blk.title_text else ""
         if not clause_map and not title_tr:
             continue

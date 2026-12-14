@@ -90,6 +90,8 @@ DEFAULT_SAMPLES: tuple[tuple[str, str, str], ...] = (
     ("tests/fixtures/cad/layout_bench/bilingual_notes_fr_source.dxf", "fr", "zh"),
     ("tests/fixtures/cad/layout_bench/legacy_gbk_codepage.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/dense_structure.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/numbered_notes.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/title_block.dxf", "zh", "fr"),
     ("tests/quality_bench/readme_samples/floor_plan.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layered_sample.dxf", "zh", "fr"),
 )
@@ -349,6 +351,16 @@ def legacy_gbk(text: str) -> str | None:
 _LIGATURES = str.maketrans({"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE"})
 
 
+def _drop_clause_number(source: str, text: str) -> str:
+    """原文以条款编号开头（「3. 防火门…」）时，译文开头、句尾的同一个编号去掉。"""
+    match = re.match(r"^\s*[(（]?(\d{1,2})[)）.、]", source)
+    if not match:
+        return text
+    n = match.group(1)
+    text = re.sub(rf"^\s*[(（]?{n}[)）.、]\s*", "", text)
+    return re.sub(rf"\s+{n}\s*[.、]?\s*$", "", text)
+
+
 def _norm(text: str) -> str:
     # 兼容字体写回时 œ 会换成 oe，配对时两边都按拆开算。
     return re.sub(r"\s+", "", text.translate(_LIGATURES))
@@ -376,7 +388,8 @@ def measure(
     source_text_of = {t.handle: t.text for t in source.texts}
     # 新加的文字，和原位改写过的文字（「原文 / 译文」同行写法沿用原句柄）。
     new_texts = [t for t in output.texts if source_text_of.get(t.handle) != t.text]
-    norm_values = {_norm(v): k for k, v in (translations or {}).items() if _norm(v)}
+    # 说明条款的编号程序会挪回译文开头（假模型把编号写在句尾）：配对时去掉开头、句尾的条款编号再比。
+    norm_values = {_norm(_drop_clause_number(k, v)): k for k, v in (translations or {}).items() if _norm(v)}
 
     def _skey(item: TextItem) -> str:
         # 老编码中文按还原出来的中文送翻（CAD 排版第 2 步），送翻的键是还原后的中文。
