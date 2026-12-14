@@ -28,6 +28,8 @@ class ApiSchedulerAcquireCancelled(RuntimeError):
 class ApiSchedulerLease:
     weight: int
     generation: int
+    # Which lane inside a shared group the request used (core/rate_lanes.py).
+    lane: str = ""
 
 
 @dataclass(frozen=True)
@@ -73,12 +75,15 @@ class WeightedApiScheduler:
         capacity: int,
         *,
         normal_soft_ratio: float = 0.8,
+        start: int | None = None,
     ) -> None:
-        self.capacity = max(1, int(capacity or 1))
-        self.initial_capacity = self.capacity
+        ceiling = max(1, int(capacity or 1))
+        self.initial_capacity = ceiling
         self._adaptive_capacity_levels = build_adaptive_capacity_levels(self.initial_capacity)
         # 并发回升：降档按 0.7 倍、最低到 1，一段时间没被限流再升回去。
-        self._recovery = AdaptiveConcurrency(self.capacity)
+        # ``start``（「自动」档）：不设固定值，从 start 起、用满了才往上加到 capacity。
+        self._recovery = AdaptiveConcurrency(ceiling, start=start, ramp=start is not None)
+        self.capacity = self._recovery.capacity
         self.minimum_capacity = 1
         ratio = min(max(float(normal_soft_ratio or 0.8), 0.1), 1.0)
         self._normal_soft_ratio = ratio
@@ -147,6 +152,8 @@ class WeightedApiScheduler:
                 # for the old capacity could otherwise never be admitted again.
                 normalized_weight = min(normalized_weight, self.capacity)
                 while not self._can_acquire(normalized_weight, normalized_category):
+                    if self._active_total_weight + normalized_weight > self.capacity:
+                        self._recovery.note_saturated()
                     if should_stop is not None and should_stop():
                         raise ApiSchedulerAcquireCancelled(
                             "API 请求在等待并发槽位期间已取消"
@@ -158,6 +165,8 @@ class WeightedApiScheduler:
                         "API 请求在获得并发槽位前已取消"
                     )
                 self._active_total_weight += normalized_weight
+                if self._active_total_weight >= self.capacity:
+                    self._recovery.note_saturated()
                 if normalized_category == API_REQUEST_CATEGORY_NORMAL:
                     self._active_normal_weight += normalized_weight
                 else:
@@ -225,7 +234,12 @@ class WeightedApiScheduler:
             was_reduced = self.capacity < self._recovery.ceiling
             self._recovery.set_ceiling(normalized)
             self.initial_capacity = normalized
-            target = min(self.capacity, normalized) if was_reduced else normalized
+            # 自动递增时上限变了也不跳过去，照样一步步爬。
+            target = (
+                min(self.capacity, normalized)
+                if was_reduced or self._recovery.ramp
+                else normalized
+            )
             self.capacity = max(target, 1)
             self.normal_soft_limit = max(
                 1,

@@ -347,6 +347,25 @@ CONCURRENCY_LOCAL_MIN        = 1
 CONCURRENCY_LOCAL_MAX        = 10
 CONCURRENCY_LOCAL_LOCKED_MAX = 5
 
+# ── 「自动」档的自动递增并发（云端，没填同时请求数时）──────────────
+# 参考 Lantern（src-tauri/src/ai/rate_limit.rs）：不设固定值，从起始值开始，请求顺利、
+# 并且确实把并发用满了才往上加，被限流就退让（core/adaptive_concurrency.py）。
+# 并发池按「同一个地址 + 同一个密钥」划分（core/model_api_identity.py）：翻译、清洗、看图、
+# 生图走同一个中转站同一个密钥就共用一个池，一起退让、一起记档位（maple，2026-12-13）。
+# - 池：从 20 起，最多 64（Lantern 同样是 20 起、64 封顶）。
+# - 池里给图像请求设子上限（core/rate_lanes.py），不让它挤掉文字：看图审核和生图合计最多 32，
+#   其中生图（上传、下载整页图，最占带宽）最多 16；看图审核单独最多 32。
+# 整页图像翻译同时处理的页数（生成和审核加起来）最多 32。
+# 本地模型不递增：仍按 CONCURRENCY_LOCAL_DEFAULT 固定。手填的数值仍受上面的上限约束；
+# 这里的上限只属于程序自己调的「自动」档。
+CONCURRENCY_AUTO_START = 20
+CONCURRENCY_AUTO_MAX = 64
+PDF_REVIEW_AUTO_START = 10
+PDF_REVIEW_AUTO_MAX = 32
+PDF_PAGE_AUTO_START = 10
+PDF_PAGE_AUTO_MAX = 16
+PDF_IMAGE_AUTO_WORKERS_MAX = 32
+
 
 def is_valid_concurrency_unlock_code(code: str) -> bool:
     return code == CONCURRENCY_UNLOCK_CODE

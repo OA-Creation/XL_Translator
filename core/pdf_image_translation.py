@@ -102,7 +102,13 @@ from core.model_roles import (
     resolve_effective_model_config,
     save_model_role_availability,
 )
-from core.surface_rate import resolve_pdf_page_concurrency, resolve_pdf_review_concurrency
+from core.surface_rate import (
+    resolve_pdf_page_concurrency,
+    resolve_pdf_page_concurrency_start,
+    resolve_pdf_page_workers,
+    resolve_pdf_review_concurrency,
+    resolve_pdf_review_concurrency_start,
+)
 from core.image_generation import exception_text
 from core.user_facing_errors import QUOTA_EXHAUSTED_SENTENCE, is_quota_problem
 from core.pdf_review import (
@@ -366,10 +372,12 @@ def _api_group_signature_from_config(config: Any) -> tuple[str, str, str] | None
     if mode != "cloud":
         return None
     provider = str(getattr(config, "provider", "") or "").strip()
-    base_url = normalize_cloud_base_url(
-        provider,
-        str(getattr(config, "base_url", "") or ""),
-    ).rstrip("/")
+    # 同一地址 + 同一密钥就是同一个池（地址写法按 upstream_url_key 统一）。
+    from core.model_api_identity import upstream_url_key
+
+    base_url = upstream_url_key(
+        normalize_cloud_base_url(provider, str(getattr(config, "base_url", "") or ""))
+    ) or f"provider:{provider}"
     api_key = str(getattr(config, "api_key", "") or "").strip()
     return ("cloud", base_url, api_key)
 
@@ -2462,6 +2470,7 @@ class PdfImageTranslationRunner(
         model_signature = _safe_image_model_signature(self._settings)
         review_model_config = None
         review_concurrency = 1
+        review_start: int | None = None
         review_model_signature = _safe_pdf_review_model_signature(self._settings)
         review_enabled = bool(self._settings.pdf.review_enabled)
 
@@ -2470,9 +2479,13 @@ class PdfImageTranslationRunner(
         image_optional = getattr(self._settings.pdf, "translation_route", "image") != "image"
         model_config = None
         image_concurrency = 1
+        image_start: int | None = None
         try:
             model_config = resolve_effective_model_config(self._settings, ROLE_IMAGE)
             image_concurrency = resolve_pdf_page_concurrency(
+                self._settings, mode=runtime_mode(model_config)
+            )
+            image_start = resolve_pdf_page_concurrency_start(
                 self._settings, mode=runtime_mode(model_config)
             )
             model_signature = image_model_signature(self._settings)
@@ -2530,6 +2543,10 @@ class PdfImageTranslationRunner(
                     ROLE_PDF_REVIEW,
                 )
                 review_concurrency = resolve_pdf_review_concurrency(
+                    self._settings,
+                    mode=runtime_mode(review_model_config),
+                )
+                review_start = resolve_pdf_review_concurrency_start(
                     self._settings,
                     mode=runtime_mode(review_model_config),
                 )
@@ -2609,8 +2626,16 @@ class PdfImageTranslationRunner(
                 self._settings.pdf.page_retry_attempts
             )
             concurrency = self._resolve_pdf_concurrency(image_concurrency)
+            # 页线程：生图「自动」档时生成和审核能同时进行（core.surface_rate.resolve_pdf_page_workers）。
+            page_workers = resolve_pdf_page_workers(
+                self._settings,
+                concurrency,
+                review_concurrency=review_concurrency if review_model_config is not None else None,
+            )
             self._review_total = max_attempts
-            scheduler = self._api_scheduler_override or WeightedApiScheduler(concurrency)
+            scheduler = self._api_scheduler_override or WeightedApiScheduler(
+                concurrency, start=image_start
+            )
             same_review_group = (
                 review_model_config is not None
                 and _api_group_signature_from_config(model_config)
@@ -2619,7 +2644,7 @@ class PdfImageTranslationRunner(
             review_scheduler = self._review_api_scheduler_override or (
                 scheduler
                 if same_review_group
-                else WeightedApiScheduler(review_concurrency)
+                else WeightedApiScheduler(review_concurrency, start=review_start)
             )
             self._queue.put(ProgressMsg(1, 4, "读取文件", 0, max(1, len(self._files))))
             self._queue.put(StatusMsg("状态：正在读取文件，准备输出文件夹…"))
@@ -2643,6 +2668,12 @@ class PdfImageTranslationRunner(
                 kept = ("扫描页改为识别文字后原位覆盖，其余需要图像翻译的页将保留原样"
                         if is_enabled(PDF_SCAN_OVERLAY_FALLBACK) else "需要图像翻译的页将保留原样")
                 self._log("WARN", f"没有可用的图像翻译模型（{self._image_model_missing}）：{kept}。")
+            elif self._settings.pdf.page_generation_concurrency is None and image_start is not None:
+                self._log(
+                    "INFO",
+                    f"同时生成 {min(image_start, concurrency)} 页起，请求顺利时自动加到最多 {concurrency} 页"
+                    f"（自动），被限速时自动减少",
+                )
             elif self._settings.pdf.page_generation_concurrency is None:
                 self._log("INFO", f"同时处理 {concurrency} 页（按所选模型自动设定）")
             else:
@@ -2706,7 +2737,7 @@ class PdfImageTranslationRunner(
                         review_scheduler=review_scheduler,
                         model_config=model_config,
                         review_model_config=review_model_config,
-                        concurrency=concurrency,
+                        concurrency=page_workers,
                         total_pages=total_pages,
                     )
 

@@ -862,6 +862,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 api_scheduler = WeightedApiScheduler(
                     concurrency,
                     normal_soft_ratio=_WORD_RECOVERY_NORMAL_SOFT_RATIO,
+                    start=self._rate.concurrency_start,
                 )
         except Exception as exc:
             logger.debug(f"Word 引擎初始化失败原始错误：{exc!r}")

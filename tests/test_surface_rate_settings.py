@@ -24,9 +24,12 @@ from core.model_throughput import set_model_throughput
 from core.surface_rate import (
     rate_bounds,
     resolve_pdf_page_concurrency,
+    resolve_pdf_page_concurrency_start,
     resolve_pdf_review_concurrency,
+    resolve_pdf_review_concurrency_start,
     resolve_surface_rate,
     task_role_rate,
+    task_role_start,
 )
 from core.word_batching import WordBatchRunStats, translate_word_texts
 from engines.base_engine import TranslationEngine
@@ -43,24 +46,37 @@ class SurfaceRateDefaultsTests(unittest.TestCase):
                 rate = resolve_surface_rate(settings, surface, mode="cloud")
                 self.assertEqual(
                     (rate.concurrency, rate.batch_items, rate.batch_chars, rate.request_retry, rate.item_retry),
-                    (30, 20, 1000, 2, 3),
+                    (64, 20, 1000, 2, 3),
                 )
+                # 「自动」档：同时请求数不设固定值，从 20 起最多加到 64。
+                self.assertEqual((rate.concurrency_start, rate.initial_concurrency), (20, 20))
         word = resolve_surface_rate(settings, "word", mode="cloud")
-        self.assertEqual((word.concurrency, word.batch_items, word.batch_chars), (30, 8, 1000))
+        self.assertEqual((word.concurrency, word.batch_items, word.batch_chars), (64, 8, 1000))
+        self.assertEqual(word.concurrency_start, 20)
 
     def test_local_defaults(self) -> None:
         settings = AppSettings()
         excel = resolve_surface_rate(settings, "excel", mode="local")
         self.assertEqual((excel.concurrency, excel.batch_items, excel.batch_chars), (3, 10, 800))
+        # 本地模型不自动递增：固定 3 路。
+        self.assertIsNone(excel.concurrency_start)
         word = resolve_surface_rate(settings, "word", mode="local")
         self.assertEqual((word.batch_items, word.batch_chars), (8, 800))
 
     def test_pdf_image_defaults(self) -> None:
         settings = AppSettings()
-        self.assertEqual(resolve_pdf_page_concurrency(settings, mode="cloud"), 10)
+        # 「自动」档：生图从 10 起最多 16，看图审核从 10 起最多 32。
+        self.assertEqual(resolve_pdf_page_concurrency(settings, mode="cloud"), 16)
+        self.assertEqual(resolve_pdf_page_concurrency_start(settings, mode="cloud"), 10)
         self.assertEqual(resolve_pdf_page_concurrency(settings, mode="local"), 3)
-        self.assertEqual(resolve_pdf_review_concurrency(settings, mode="cloud"), 10)
+        self.assertIsNone(resolve_pdf_page_concurrency_start(settings, mode="local"))
+        self.assertEqual(resolve_pdf_review_concurrency(settings, mode="cloud"), 32)
+        self.assertEqual(resolve_pdf_review_concurrency_start(settings, mode="cloud"), 10)
         self.assertEqual(resolve_pdf_review_concurrency(settings, mode="local"), 3)
+        # 填了数就是固定值，不递增。
+        settings.pdf.page_generation_concurrency = 6
+        self.assertEqual(resolve_pdf_page_concurrency(settings, mode="cloud"), 6)
+        self.assertIsNone(resolve_pdf_page_concurrency_start(settings, mode="cloud"))
         self.assertEqual(settings.pdf.page_retry_attempts, 1)
 
     def test_stored_values_win_and_are_clamped_to_the_locked_range(self) -> None:
@@ -104,7 +120,9 @@ class SurfaceRateDefaultsTests(unittest.TestCase):
         set_model_throughput(settings, config, batch_size=11, concurrency=4)
         settings.rate.cad.concurrency = 7
         self.assertEqual(task_role_rate(settings, "cad_translate", config), (7, 20))
-        self.assertEqual(task_role_rate(settings, "excel_translate", config), (30, 20))
+        self.assertEqual(task_role_rate(settings, "excel_translate", config), (64, 20))
+        self.assertEqual(task_role_start(settings, "excel_translate", config), 20)
+        self.assertIsNone(task_role_start(settings, "cad_translate", config))
 
     def test_a_format_adapter_runs_at_the_rate_the_scheduler_reserved(self) -> None:
         # 运行时注册的类型在「翻译参数」里没有自己的一组：同时请求数和每批条数取文本翻译模型的
@@ -211,7 +229,7 @@ class SettingsFileUpgradeTests(IsolatedAppDataTestCase):
 
         loaded = settings_module.load_settings()
         self._assert_all_rate_on_new_defaults(loaded)
-        self.assertEqual(resolve_surface_rate(loaded, "excel").concurrency, 30)
+        self.assertEqual(resolve_surface_rate(loaded, "excel").concurrency, 64)
         self.assertEqual(resolve_surface_rate(loaded, "word").batch_chars, 1000)
         self.assertEqual(resolve_surface_rate(loaded, "word").batch_items, 8)
 
@@ -239,7 +257,7 @@ class SettingsFileUpgradeTests(IsolatedAppDataTestCase):
 
         loaded = settings_module.load_settings()
         self._assert_all_rate_on_new_defaults(loaded)
-        self.assertEqual(resolve_pdf_page_concurrency(loaded, mode="cloud"), 10)
+        self.assertEqual(resolve_pdf_page_concurrency(loaded, mode="cloud"), 16)
 
         settings_module.save_settings(loaded)
         self.assertEqual(len(self._backups()), 1)
@@ -249,10 +267,50 @@ class SettingsFileUpgradeTests(IsolatedAppDataTestCase):
 
         loaded = settings_module.load_settings()
         self._assert_all_rate_on_new_defaults(loaded)
-        self.assertEqual(resolve_surface_rate(loaded, "excel").concurrency, 30)
+        self.assertEqual(resolve_surface_rate(loaded, "excel").concurrency, 64)
 
         settings_module.save_settings(loaded)
         self.assertEqual(self._backups(), [])
+
+
+class RateAutoIsTheDefaultTests(IsolatedAppDataTestCase):
+    """「自动」档是默认：新装和没动过速率的老设置都落在自动上，手动选过的档位原样保留。"""
+
+    def _assert_auto(self, loaded: AppSettings) -> None:
+        for surface in ("excel", "word", "pdf_text", "cad"):
+            self.assertIsNone(getattr(loaded.rate, surface).concurrency, surface)
+            rate = resolve_surface_rate(loaded, surface, mode="cloud")
+            self.assertEqual(rate.concurrency_start, 20, surface)
+            self.assertEqual(rate.concurrency, 64, surface)
+        self.assertIsNotNone(resolve_pdf_page_concurrency_start(loaded, mode="cloud"))
+        self.assertIsNotNone(resolve_pdf_review_concurrency_start(loaded, mode="cloud"))
+
+    def test_a_new_install_starts_on_auto(self) -> None:
+        self.assertFalse((self.app_data_dir / "settings.json").exists())
+        self._assert_auto(settings_module.load_settings())
+
+    def test_a_current_file_that_never_touched_the_rate_stays_on_auto(self) -> None:
+        settings_module.save_settings(AppSettings())
+        self._assert_auto(settings_module.load_settings())
+
+    def test_a_preset_picked_by_hand_is_kept(self) -> None:
+        source = AppSettings()
+        source.rate.excel.concurrency = 45  # 快速
+        source.rate.word.concurrency = 10  # 稳妥
+        source.pdf.page_generation_concurrency = 16
+        settings_module.save_settings(source)
+
+        loaded = settings_module.load_settings()
+        self.assertEqual(loaded.rate.excel.concurrency, 45)
+        self.assertEqual(loaded.rate.word.concurrency, 10)
+        self.assertEqual(loaded.pdf.page_generation_concurrency, 16)
+        excel = resolve_surface_rate(loaded, "excel", mode="cloud")
+        self.assertEqual((excel.concurrency, excel.concurrency_start), (45, None))
+        word = resolve_surface_rate(loaded, "word", mode="cloud")
+        self.assertEqual((word.concurrency, word.concurrency_start), (10, None))
+        self.assertIsNone(resolve_pdf_page_concurrency_start(loaded, mode="cloud"))
+        # 没动过的类型仍是自动
+        self.assertEqual(resolve_surface_rate(loaded, "cad", mode="cloud").concurrency_start, 20)
 
 
 class _OneStubbornItemEngine(TranslationEngine):
