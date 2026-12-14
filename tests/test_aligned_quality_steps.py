@@ -428,3 +428,11 @@ def test_excel_cells_still_holding_a_translated_source(tmp_path) -> None:
 def test_missing_translations_ignores_wrapping_and_case() -> None:
     assert missing_translations(["Bonjour le\nmonde", "SALUT"], [("a", "Bonjour le monde"), ("b", "salut"), ("c", "Adieu")]) == ["c"]
     assert missing_translations(["你好\n世界"], [("a", "你好世界")]) == []
+
+
+def test_missing_translations_does_not_depend_on_order() -> None:
+    """成品顺序和译文顺序对不上、译文重复、互相包含时，结果仍和逐条在全文里找一样。"""
+    output = ["Gamma", "alpha beta", "Delta", "beta"]
+    written = [("d", "delta"), ("a", "Alpha"), ("x", "absent"), ("b", "beta"), ("b2", "BETA"), ("g", "gamma"), ("e", "")]
+    assert missing_translations(output, written) == ["x"]
+    assert missing_translations(output, list(reversed(written))) == ["x"]

@@ -25,6 +25,11 @@ PROBLEM_UNIT = "输出文件里这一段仍是原文"
 STATUS_TEXT = "这一处拿到了译文，但写出的文件里没有找到，请打开文件核对。"
 
 
+#: 成品体检逐条找译文时，先在上一条之后多远的范围里找（字数）。相邻两条译文在成品里一般只隔
+#: 几百个字（双语时中间夹着原文），这个范围只影响快慢，不影响结果。
+_NEAR = 1 << 13
+
+
 def _squash(text: str) -> str:
     return "".join(str(text or "").split()).casefold()
 
@@ -77,13 +82,25 @@ def missing_translations(output_texts: Iterable[str], written: Iterable[tuple[st
 
     ``written`` 是 ``(单元 id, 译文)``。比对时去掉所有空白、不分大小写：字幕会把长译文折成
     两行、PPT 双语把译文放进新段落，这些都不算丢。
+
+    成品里的文字一般和 ``written`` 同序，所以每条先在上一条找到的位置之后的一小段里找，找不到
+    再在全文里找：结果和逐条在全文里找完全一样，但同序时不用每条都从文件开头扫起（否则是
+    段数×全文长）；顺序对不上时每条只多扫 ``_NEAR`` 个字。
     """
     haystack = "\n".join(_squash(text) for text in output_texts)
     missing: list[str] = []
+    cursor = 0
     for unit_id, translation in written:
         needle = _squash(translation)
-        if needle and needle not in haystack:
+        if not needle:
+            continue
+        found = haystack.find(needle, cursor, cursor + _NEAR + len(needle))
+        if found < 0:
+            found = haystack.find(needle)
+        if found < 0:
             missing.append(unit_id)
+        else:
+            cursor = found
     return missing
 
 
