@@ -1,0 +1,264 @@
+"""生成 CAD 排版体检用的合成样图（maple 2026-12-14，方案见 cad-layout-rules/方案-2026-12-14.md）。
+
+每张图只放一类排版场景，都是用户截图里出过问题的情形，体检脚本
+``agent/testing/cad_layout_bench.py`` 用它们量压字、出格、重复翻译、拆片、超宽单行。
+
+需要 ezdxf（不是测试依赖，只在改样图时跑一次）::
+
+    ./.venv/bin/python3 tests/fixtures/cad/layout_bench/make_samples.py
+
+图里的文字全是自编的，不来自任何真实图纸。字高用模型空间常见的 350（毫米图）。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import ezdxf
+from ezdxf.enums import TextEntityAlignment
+
+HERE = Path(__file__).resolve().parent
+H = 350.0
+
+
+def _new(codepage: str = "ANSI_936"):
+    doc = ezdxf.new("R2018", setup=True)
+    doc.header["$DWGCODEPAGE"] = codepage
+    for name, color in (("A-WALL", 7), ("A-TEXT", 3), ("A-TABLE", 2), ("A-FRAME", 4), ("A-NOTE", 3)):
+        doc.layers.add(name, color=color)
+    style = doc.styles.get("Standard")
+    style.dxf.font = "txt.shx"
+    style.dxf.bigfont = "gbcbig.shx"
+    return doc
+
+
+def _rect(msp, x0, y0, x1, y1, layer="A-WALL"):
+    for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        msp.add_line(a, b, dxfattribs={"layer": layer})
+
+
+def _text(msp, value, x, y, *, h=H, layer="A-TEXT", align=None):
+    entity = msp.add_text(value, height=h, dxfattribs={"layer": layer})
+    if align is None:
+        entity.set_placement((x, y))
+    else:
+        entity.set_placement((x, y), align=align)
+    return entity
+
+
+def _frame(msp, width, height):
+    _rect(msp, 0, 0, width, height, layer="A-FRAME")
+    _rect(msp, 500, 500, width - 500, height - 500, layer="A-FRAME")
+
+
+def dense_rooms(path: Path) -> None:
+    """密集房间：墙围成小房间，房间名后面紧跟人数，像染整车间 (130人) 那张。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 30000, 16000)
+    names = [
+        ("染整车间", "(130人)"), ("女祷告室", None), ("男更衣室", "(24人)"), ("办公室", None),
+        ("配电间", None), ("成品仓库", "(12人)"), ("女卫生间", None), ("男卫生间", None),
+        ("楼梯间", None), ("设备间", None), ("会议室", "(20人)"), ("值班室", None),
+    ]
+    room_w, room_h = 5000.0, 3200.0
+    for index, (name, extra) in enumerate(names):
+        col, row = index % 4, index // 4
+        x0, y0 = 1500 + col * room_w, 2000 + row * room_h
+        _rect(msp, x0, y0, x0 + room_w, y0 + room_h)
+        cx, cy = x0 + room_w / 2, y0 + room_h / 2
+        if extra is None:
+            _text(msp, name, cx, cy, align=TextEntityAlignment.MIDDLE_CENTER)
+        else:
+            # 两段文字同一基线，中间只空一小格：用户眼里是一句话。
+            name_w = len(name) * H * 0.75  # 应用估宽：gbcbig 汉字约 0.75 字高
+            _text(msp, name, cx - name_w, cy - H / 2)
+            _text(msp, extra, cx + H * 0.3, cy - H / 2)
+        if index % 3 == 0:
+            _text(msp, f"{12.5 + index:.1f}m²", cx, cy - H * 1.8, h=H * 0.8, align=TextEntityAlignment.MIDDLE_CENTER)
+    doc.saveas(path)
+
+
+def legend_table(path: Path) -> None:
+    """图例表：线画格子，名称格是多行文字，有的格里两段字，像灭火器图例那张。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 22000, 14000)
+    widths = [1500.0, 5200.0, 2400.0, 1600.0]
+    row_h = 900.0
+    rows = [
+        ("图例", "名称", "规格", "数量"),
+        ("", "推车式二氧化碳灭火器", "10kg", "2具"),
+        ("", "手提式干粉灭火器|MF/ABC4", "4kg", "6具"),
+        ("", "室内消火栓箱", "SG24A65", "3套"),
+        ("", "消防软管卷盘", "Φ19×25m", "3套"),
+        ("", "应急照明灯", "自带蓄电池", "按图"),
+    ]
+    x_left, y_top = 3000.0, 12000.0
+    xs = [x_left]
+    for width in widths:
+        xs.append(xs[-1] + width)
+    for r in range(len(rows) + 1):
+        y = y_top - r * row_h
+        msp.add_line((xs[0], y), (xs[-1], y), dxfattribs={"layer": "A-TABLE"})
+    for x in xs:
+        msp.add_line((x, y_top), (x, y_top - len(rows) * row_h), dxfattribs={"layer": "A-TABLE"})
+    for r, row in enumerate(rows):
+        cy = y_top - r * row_h - row_h / 2
+        for c, value in enumerate(row):
+            if not value:
+                continue
+            cx = (xs[c] + xs[c + 1]) / 2
+            if "|" in value:
+                first, second = value.split("|")
+                _text(msp, first, xs[c] + 150, cy - H / 2, layer="A-TABLE")
+                _text(msp, second, xs[c] + 150 + len(first) * H * 0.75 + H * 0.4, cy - H / 2, layer="A-TABLE")
+            elif c == 1 and r > 0:
+                msp.add_mtext(value, dxfattribs={
+                    "layer": "A-TABLE", "char_height": H, "insert": (cx, cy), "attachment_point": 5,
+                })
+            else:
+                _text(msp, value, cx, cy, layer="A-TABLE", align=TextEntityAlignment.MIDDLE_CENTER)
+    _text(msp, "消防器材图例", xs[0], y_top + 600, h=H * 1.4)
+    doc.saveas(path)
+
+
+def leader_callouts(path: Path) -> None:
+    """引线标注：引线 + 肩线 + 肩线上的文字，几条挨得近，像栏杆做法那张。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 20000, 12000)
+    # 一段栏杆和挑檐的示意线。
+    msp.add_line((3000, 3000), (15000, 3000), dxfattribs={"layer": "A-WALL"})
+    msp.add_line((3000, 4200), (15000, 4200), dxfattribs={"layer": "A-WALL"})
+    msp.add_line((3000, 3000), (3000, 6000), dxfattribs={"layer": "A-WALL"})
+    callouts = [
+        ((5000, 4200), (6500, 6200), "栏杆做法详见22J403-1"),
+        ((8000, 4200), (9000, 7000), "翻边高200"),
+        ((11000, 3000), (12000, 5600), "钢筋混凝土挑檐"),
+        ((13500, 4200), (14200, 6600), "栏杆高1100"),
+        # 一簇挤在一起的：肩线上下只差 1.3 个字高，像截图里栏杆节点那一处。
+        ((6000, 3000), (6200, 9000), "翻边高200"),
+        ((6400, 3000), (6600, 9000 - H * 1.3), "栏杆高200"),
+        ((6800, 3000), (7000, 9000 - H * 2.6), "做法详见22J403-1"),
+    ]
+    for (px, py), (sx, sy), label in callouts:
+        shoulder = len(label) * H * 0.9 + H
+        msp.add_leader([(px, py), (sx, sy), (sx + shoulder, sy)], dxfattribs={"layer": "A-TEXT"})
+        _text(msp, label, sx + H * 0.3, sy + H * 0.25)
+    doc.saveas(path)
+
+
+def notes_mtext(path: Path) -> None:
+    """多行说明：一整块多行文字说明 + 一个两行的标签，像暖通总说明那张。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 42000, 29700)
+    paragraphs = [
+        "设计说明：",
+        "1. 本工程室内地坪标高±0.000相当于绝对标高见总图。",
+        "2. 图中尺寸除标高以米计外，其余均以毫米计。",
+        "3. 混凝土基础按详图施工，基底应落在持力层上，遇软弱土层应换填处理。",
+        "4. 管道穿越楼板处应设套管，套管与管道之间用防火材料封堵密实。",
+        "5. 未尽事宜按国家现行施工及验收规范执行。",
+    ]
+    notes = "\\P".join(paragraphs)
+    msp.add_mtext(notes, dxfattribs={
+        "layer": "A-NOTE", "char_height": H, "insert": (1500, 27000), "attachment_point": 1, "width": 14000,
+    })
+    msp.add_mtext("给水管\\P接市政管网", dxfattribs={
+        "layer": "A-TEXT", "char_height": H, "insert": (30000, 8000), "attachment_point": 1,
+    })
+    _rect(msp, 26000, 4000, 38000, 12000)
+    doc.saveas(path)
+
+
+def existing_bilingual(path: Path) -> None:
+    """原图已有译文：中文下方已有法文（设计院自己写的），另有几条只有中文，像 A1 结构图那张。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 24000, 14000)
+    pairs = [
+        ("壁柱", "Poteau mural"),
+        ("C型檩条", "Lisse type C"),
+        ("梁柱节点详图", "Détail du nœud poutre-poteau"),
+    ]
+    for index, (zh, fr) in enumerate(pairs):
+        x, y = 2000 + index * 6500, 10000
+        _text(msp, zh, x, y)
+        _text(msp, fr, x, y - H * 0.83 - H * 0.72, h=H * 0.83)
+    for index, zh in enumerate(("屋面板", "墙面板", "柱间支撑")):
+        _text(msp, zh, 2000 + index * 6500, 6000)
+    # 表头：中文在上、法文在下，同一格里。
+    xs = [2000.0, 7000.0, 12000.0]
+    _rect(msp, xs[0], 2000, xs[-1], 3600, layer="A-TABLE")
+    msp.add_line((xs[1], 2000), (xs[1], 3600), dxfattribs={"layer": "A-TABLE"})
+    for x, (zh, fr) in zip(xs, (("构件名称", "Élément"), ("截面", "Section")), strict=False):
+        _text(msp, zh, x + 300, 2900, layer="A-TABLE")
+        _text(msp, fr, x + 300, 2300, h=H * 0.83, layer="A-TABLE")
+    doc.saveas(path)
+
+
+def bilingual_notes_fr_source(path: Path) -> None:
+    """译成中文时：法文说明旁边已有中文（中文一行一条，法文按段落），像 BAT 6 说明页。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 42000, 29700)
+    zh_lines = [
+        "一、设计依据",
+        "1. 本工程按现行钢结构设计规范设计。",
+        "2. 钢材采用Q355B，焊条采用E50型。",
+        "二、施工要求",
+        "1. 构件安装前应复核基础标高。",
+    ]
+    for index, line in enumerate(zh_lines):
+        _text(msp, line, 1500, 26000 - index * H * 1.8, layer="A-NOTE")
+    fr_paragraphs = [
+        "I. Bases de conception",
+        "1. Le présent ouvrage est conçu selon les normes en vigueur pour les structures en acier.",
+        "2. L'acier est de nuance Q355B, les électrodes de type E50.",
+        "II. Exigences d'exécution",
+        "1. Vérifier le niveau des fondations avant le montage des éléments.",
+    ]
+    fr = "\\P".join(fr_paragraphs)
+    msp.add_mtext(fr, dxfattribs={
+        "layer": "A-NOTE", "char_height": H, "insert": (8000, 26000 + H), "attachment_point": 1, "width": 16000,
+    })
+    doc.saveas(path)
+
+
+def legacy_gbk_codepage(path: Path) -> None:
+    """老编码：中文按 GBK 字节存、图却声明 ANSI_1252，读出来是 »ù´¡ 这类西文乱码（A1 紫色那列）。"""
+    doc = _new(codepage="ANSI_1252")
+    msp = doc.modelspace()
+    _frame(msp, 24000, 14000)
+    lines = [
+        "独立基础设计说明",
+        "1. 基础混凝土强度等级为C30。",
+        "2. 基础垫层采用C15素混凝土，厚100。",
+        "3. 基础钢筋保护层厚度为40。",
+    ]
+    for index, line in enumerate(lines):
+        garbled = line.encode("gbk").decode("cp1252", errors="replace")
+        _text(msp, garbled, 2000, 11000 - index * H * 1.8, layer="A-NOTE")
+    _text(msp, "基础平面图", 14000, 3000, h=H * 1.4)
+    doc.saveas(path)
+
+
+SAMPLES = {
+    "dense_rooms": dense_rooms,
+    "legend_table": legend_table,
+    "leader_callouts": leader_callouts,
+    "notes_mtext": notes_mtext,
+    "existing_bilingual": existing_bilingual,
+    "bilingual_notes_fr_source": bilingual_notes_fr_source,
+    "legacy_gbk_codepage": legacy_gbk_codepage,
+}
+
+
+def main() -> None:
+    for name, build in SAMPLES.items():
+        build(HERE / f"{name}.dxf")
+
+
+if __name__ == "__main__":
+    main()
