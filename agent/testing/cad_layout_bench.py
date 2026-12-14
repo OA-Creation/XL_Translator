@@ -66,6 +66,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.cad_bilingual_v3 import resolve_dxf_text_geometry
+from core.cad_control_codes import strip_cad_controls
 from core.cad_layout import _style_fonts
 from core.cad_layout_units import _content_matches
 from core.cad_translation import (
@@ -753,15 +754,27 @@ _ZH_CHARS = "本工程钢结构设计规范采用材料焊条构件安装基础�
 
 def fake_translation(text: str, target_lang: str, used: set[str]) -> str:
     """按长度造一条假译文：中→法约每个汉字 3.2 个字母，法→中约每 2.2 个字母一个汉字；保证互不相同。"""
+    is_zh = target_lang.startswith("zh")
+    base_count = 0
+    if is_zh:
+        stripped = strip_cad_controls(text)
+        letters = sum(1 for ch in stripped if ch.isalpha())
+        if letters == 0 and not _CJK.search(stripped):
+            return text  # 纯数字、符号、CAD 控制码：真模型也原样返回
+        base_count = max(2, round(letters / 2.2))
+    elif not _CJK.search(text):
+        return text  # 型号、规格这类：真模型也原样返回
     digest = int(hashlib.sha256(text.encode("utf-8")).hexdigest(), 16)
     for attempt in itertools.count():
         seed = digest + attempt * 7919
-        if not target_lang.startswith("zh") and not _CJK.search(text):
-            return text  # 型号、规格这类：真模型也原样返回
-        if target_lang.startswith("zh"):
-            letters = sum(1 for ch in text if ch.isalpha())
-            count = max(2, round(letters / 2.2))
-            value = "".join(_ZH_CHARS[(seed // (i + 1)) % len(_ZH_CHARS)] for i in range(count))
+        if is_zh:
+            count = base_count + attempt // 20
+            state = seed & 0xFFFFFFFFFFFFFFFF
+            chars: list[str] = []
+            for _ in range(count):
+                state = (state * 6364136223846793005 + 1442695040888963407) & 0xFFFFFFFFFFFFFFFF
+                chars.append(_ZH_CHARS[(state >> 32) % len(_ZH_CHARS)])
+            value = "".join(chars)
         else:
             cjk = len(_CJK.findall(text))
             target = max(4, round(cjk * 3.2 + (len(text) - cjk)))
@@ -772,7 +785,7 @@ def fake_translation(text: str, target_lang: str, used: set[str]) -> str:
                 i += 1
             value = " ".join(words).capitalize()
         # 数字和代号原样保留，像真模型一样。
-        codes = re.findall(r"[A-Za-z]*\d[A-Za-z0-9./×Φ-]*", text) if not target_lang.startswith("zh") else []
+        codes = re.findall(r"[A-Za-z]*\d[A-Za-z0-9./×Φ-]*", text) if not is_zh else []
         if codes:
             value = f"{value} {' '.join(codes)}"
         if value not in used:

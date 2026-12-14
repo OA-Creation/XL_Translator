@@ -877,3 +877,46 @@ def test_side_table_falls_back_to_cell_when_both_sides_blocked_by_inserts(tmp_pa
         and 7000.0 - 1.0 <= item.box[1] and item.box[3] <= 10300.0 + 1.0
         for item in added_texts
     )
+
+
+def test_fake_translation_fr_to_zh_terminates_for_many_short_texts_and_keeps_numbers():
+    """fr>zh：纯数字/符号/控制码原样返回；几千条短代号撞重时逐步加长，几秒内返回且互不相同。"""
+    import time
+
+    used: set[str] = set()
+    passthrough = ("1200", "±0.000", "%%c20", "%%P0.000", "+3.50", "200×300")
+    for raw in passthrough:
+        assert bench.fake_translation(raw, "zh", used) == raw
+    assert not used
+
+    short_texts = ["B", *[f"A{i}" for i in range(2000)], *[f"HEA{i}" for i in range(1500)]]
+    start = time.monotonic()
+    results = [bench.fake_translation(raw, "zh", used) for raw in short_texts]
+    elapsed = time.monotonic() - start
+
+    assert elapsed < 5.0
+    assert len(results) == len(short_texts)
+    assert len(set(results)) == len(short_texts)
+    assert all(bench._CJK.search(val) for val in results)
+    assert max(len(val) for val in results) > 2
+
+
+def test_fake_translation_zh_to_fr_keeps_existing_behavior():
+    """zh>fr 分支保持原有行为：输出不含汉字、首字母大写、长度遵循 3.2 倍规则且保留代号。"""
+    used: set[str] = set()
+    source = "钢结构设计说明"
+    first = bench.fake_translation(source, "fr", used)
+    assert not bench._CJK.search(first)
+    assert first[0].isupper()
+    assert 21 <= len(first) <= 40
+    assert bench.fake_translation(source, "fr", set()) == first
+
+    again = bench.fake_translation(source, "fr", used)
+    assert again != first
+    assert not bench._CJK.search(again)
+
+    with_code = bench.fake_translation("栏杆做法详见22J403-1", "fr", used)
+    assert not bench._CJK.search(with_code)
+    assert with_code.endswith(" 22J403-1")
+    assert bench.fake_translation("SG24A65", "fr", used) == "SG24A65"
+
