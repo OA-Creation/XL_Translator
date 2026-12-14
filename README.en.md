@@ -108,6 +108,8 @@ Each rule can be limited to language pairs and file types, and before saving it 
 
 Enter the provider, model name and API key under Settings → Models, then test the connection.
 
+![Settings → Models: text translation, consistency & review and image translation each get their own model](docs/images/readme/en/app-models.png)
+
 | Type | Services |
 |---|---|
 | Cloud | OpenAI, Claude, DeepSeek, Zhipu GLM, Alibaba Bailian, SiliconFlow and other OpenAI-compatible APIs |
