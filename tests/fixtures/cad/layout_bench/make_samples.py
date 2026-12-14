@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import ezdxf
@@ -305,6 +306,56 @@ def legacy_notes_bilingual(path: Path) -> None:
     doc.saveas(path)
 
 
+#: existing_pairs_unsure 里原图已有的真译文（体检的假模型拿它当标准答案：旁边那段里有这条译文就答「是」）。
+_UNSURE_PAIRS = [
+    ("钢材 Q345B", "Acier S355"),
+    ("混凝土 C30", "Béton C25/30"),
+    ("屋面坡度 5%", "Pente de toiture 1:20"),
+    ("檩条", "Pannes Z"),
+    ("墙梁", "Lisses C"),
+    ("支撑", "Contreventements"),
+]
+
+
+def existing_pairs_unsure(path: Path) -> None:
+    """规则拿不准、要模型核对的已有译文：上下紧贴但数字对不上的真译文（钢号、混凝土等级换成欧标写法，
+    坡度换成 1:20）、紧贴着但不是译文的一行（「详图 1」下面是「Voir note 3」），一列中文旁边一段法文、
+    确实是它们的译文，另一列中文旁边的一段法文讲的是别的事。"""
+    doc = _new()
+    msp = doc.modelspace()
+    _frame(msp, 40000, 20000)
+    stacked = [
+        ("钢材 Q345B", "Acier S355"),
+        ("混凝土 C30", "Béton C25/30"),
+        ("屋面坡度 5%", "Pente de toiture 1:20"),
+        ("详图 1", "Voir note 3"),
+    ]
+    for index, (zh, fr) in enumerate(stacked):
+        x, y = 2000 + index * 8000, 16000
+        _text(msp, zh, x, y)
+        _text(msp, fr, x, y - H * 0.83 - H * 0.72, h=H * 0.83)
+    # 一列中文、右边一段法文（真是它们的译文）。
+    for index, zh in enumerate(("檩条", "墙梁", "支撑")):
+        _text(msp, zh, 2000, 11000 - index * 1.6 * H)
+    fr = msp.add_mtext("Pannes Z\\PLisses C\\PContreventements", dxfattribs={"layer": "A-TEXT", "char_height": 0.83 * H})
+    fr.dxf.insert = (2000 + 4 * H, 11000 + H)
+    fr.dxf.width = 12 * H
+    fr.dxf.attachment_point = 1
+    # 另一列中文、右边一段法文（讲的是油漆，不是这几行的译文）。
+    for index, zh in enumerate(("屋面板", "墙面板", "采光板")):
+        _text(msp, zh, 20000, 11000 - index * 1.6 * H)
+    other = msp.add_mtext(
+        "Peinture anticorrosion\\PDeux couches\\PÉpaisseur totale",
+        dxfattribs={"layer": "A-TEXT", "char_height": 0.83 * H},
+    )
+    other.dxf.insert = (20000 + 4 * H, 11000 + H)
+    other.dxf.width = 12 * H
+    other.dxf.attachment_point = 1
+    doc.saveas(path)
+    truth = [{"source": zh, "translation": fr} for zh, fr in _UNSURE_PAIRS]
+    path.with_suffix(".pairs.json").write_text(json.dumps(truth, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 def section_table(path: Path) -> None:
     """截面表：线画格子、表右边一大片空白，像设计院在中文表旁另画一张法文表的那张。"""
     doc = _new()
@@ -476,6 +527,7 @@ SAMPLES = {
     "bilingual_notes_fr_source": bilingual_notes_fr_source,
     "legacy_gbk_codepage": legacy_gbk_codepage,
     "legacy_notes_bilingual": legacy_notes_bilingual,
+    "existing_pairs_unsure": existing_pairs_unsure,
 }
 
 

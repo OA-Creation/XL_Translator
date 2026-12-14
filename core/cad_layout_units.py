@@ -227,12 +227,16 @@ def find_existing_translations(
     plain_text: Callable[[str], str],
     source_lang: str,
     target_lang: str,
+    unsure: list[ExistingTranslation] | None = None,
 ) -> dict[str, ExistingTranslation]:
     """待翻译里原图已经带着目标语言对照的那些：``unit_id → ExistingTranslation``。
 
     上下紧贴、对齐的一对：一段对一段（离得最近的先配，一段已有译文只算一次），数字和长度也对得上才算，
     把握高，直接跳过。一整段目标语言文字旁边的一行行原文（BAT 6 中文一行一条、法文一整段）：
     整块比对，把握中等，跳过并列复核。
+
+    ``unsure`` 给了列表时，另外放进位置像一对（上下紧贴、对齐）、但数字或长度对不上的那些（照样翻译），
+    交给模型核对（:mod:`core.cad_pair_check`）。
     """
     candidate_ids = {unit.unit_id for unit in candidates}
     boxes = _boxes(records, units, plain_text)
@@ -253,6 +257,7 @@ def find_existing_translations(
         by_container.setdefault(box.container, []).append(box)
 
     pairs: list[tuple[float, int, int]] = []
+    near: list[tuple[float, int, int]] = []
     for s_no, source in enumerate(sources):
         for partner in by_container.get(source.container, ()):
             if not _comparable(source, partner):
@@ -261,6 +266,8 @@ def find_existing_translations(
             if stacked is not None and partner.line_count <= max(source.line_count, 1) + 1:
                 if _content_matches(source.text, partner.text, source_lang, target_lang):
                     pairs.append((stacked, s_no, id(partner)))
+                else:
+                    near.append((stacked, s_no, id(partner)))
 
     found: dict[str, ExistingTranslation] = {}
     partner_text = {id(box): box.text for box in partners}
@@ -309,6 +316,15 @@ def find_existing_translations(
         found[source.unit_id] = ExistingTranslation(
             source.unit_id, source.text, "\n".join(box.text for box in column), False,
         )
+    if unsure is not None:
+        asked: set[str] = set()
+        for _gap, s_no, p_id in sorted(near):
+            source = sources[s_no]
+            if source.unit_id in found or source.unit_id in asked or p_id in claimed:
+                continue
+            claimed.add(p_id)
+            asked.add(source.unit_id)
+            unsure.append(ExistingTranslation(source.unit_id, source.text, partner_text[p_id], False))
     return found
 
 

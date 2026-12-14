@@ -93,6 +93,7 @@ DEFAULT_SAMPLES: tuple[tuple[str, str, str], ...] = (
     ("tests/fixtures/cad/layout_bench/numbered_notes.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/title_block.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layout_bench/legacy_notes_bilingual.dxf", "zh", "fr"),
+    ("tests/fixtures/cad/layout_bench/existing_pairs_unsure.dxf", "zh", "fr"),
     ("tests/quality_bench/readme_samples/floor_plan.dxf", "zh", "fr"),
     ("tests/fixtures/cad/layered_sample.dxf", "zh", "fr"),
 )
@@ -380,11 +381,14 @@ def measure(
     translations: Mapping[str, str] | None = None,
     flagged: Iterable[str] = (),
     existing: Iterable[str] = (),
+    truth: Mapping[str, str] | None = None,
 ) -> Metrics:
     """``translations`` 是送去翻译的原文 → 译文（假模型跑时有）；没有时按语言和就近配对（真图）。
 
     ``flagged`` 是报告里列进「请复核」（layout_overflow）的那些译文，用来分开压字里哪些已经报了。
     ``existing`` 是报告里认作「旁边已有译文、没再翻译」的原文，老编码漏译不算它们。
+    ``truth`` 是样图自带的标准答案（``*.pairs.json``，原文 → 原图里它的译文）：给了时「重复翻译」只算真有
+    译文的那些，旁边碰巧有段不相干的外文（「详图 1」下面的「Voir note 3」）照样翻不算重复。
     """
     metrics = Metrics(name=name, source_lang=source_lang, target_lang=target_lang)
     flagged_norm = [n for n in (_norm(t) for t in flagged) if n]
@@ -523,8 +527,11 @@ def measure(
     if translations is not None:
         metrics.unplaced = sum(1 for k in translations if k not in placed_keys and translations[k] != k)
     targets = [t for t in source.texts if _wordy(t.text, target_lang) and not legacy_gbk(t.text)]
+    truth_keys = {_norm(k) for k in truth} if truth is not None else None
     for item in translated:
         h = max(item.height, 1e-6)
+        if truth_keys is not None and _skey(item) not in truth_keys:
+            continue
         for other in targets:
             if other.handle == item.handle:
                 continue
@@ -625,10 +632,59 @@ def fake_translation(text: str, target_lang: str, used: set[str]) -> str:
     raise AssertionError("unreachable")
 
 
+class FakePairJudge:
+    """假的「统一与复核」模型核对已有译文：真走 :func:`core.cad_pair_check.check_pairs` 的批量、提示词和解析，
+    只是回答由这里给。样图旁边有 ``*.pairs.json``（原图里的真译文）就按它答，旁边那段里有这条的译文算「是」；
+    没有的样图按规则那层原来的判断答（拿不准跳过的答「是」、紧贴但对不上的答「不是」），排版指标不变。
+    报告里的 ``existing_translation_model_check`` 记问了几对、几次请求、发了多少字，估费用用。"""
+
+    def __init__(self, truth: Mapping[str, str] | None = None) -> None:
+        self.truth = dict(truth or {})
+
+    def judge_translation_pairs(self, checks: Any, *, source_lang: str, target_lang: str,
+                                should_stop: Any = None) -> Any:
+        from core.cad_pair_check import check_pairs
+
+        kinds = {(c.source.strip(), c.candidate.strip()[:200]): c.kind for c in checks}
+
+        def answer(source: str, candidate: str) -> bool:
+            if self.truth:
+                expected = self.truth.get(source)
+                return bool(expected) and _norm(expected) in _norm(candidate)
+            return kinds.get((source, candidate.strip()[:200])) == "review"
+
+        def send(_system: str, user: str) -> str:
+            head, items = user.split("\nItems:\n", 1)
+            candidates = {}
+            for line in head.splitlines()[1:]:
+                if line.strip():
+                    key, value = line.split(": ", 1)
+                    candidates[key] = json.loads(value)
+            answers = {}
+            for line in items.splitlines():
+                number, rest = line.split(". A: ", 1)
+                source_json, key = rest.rsplit(" -> ", 1)
+                answers[number] = "yes" if answer(json.loads(source_json), candidates[key]) else "no"
+            return json.dumps(answers)
+
+        result = check_pairs(checks, send, source_lang=source_lang, target_lang=target_lang, should_stop=should_stop)
+        result.answered_by = "bench"
+        return result
+
+    # 流水线的其他质量工序：体检不做（和不传 quality_steps 时一样）。
+    def repair_residuals(self, _pairs: Any, **_kwargs: Any) -> Any:
+        from core.aligned_quality_steps import ResidualRepairResult
+
+        return ResidualRepairResult()
+
+    def store_sentences(self, _pairs: Any, **_kwargs: Any) -> int:
+        return 0
+
+
 def translate_with_fake_model(
     source: Path, output: Path, *, source_lang: str, target_lang: str, display_mode: str = "source_first",
     options_hook: Callable[[CadPipelineOptions], CadPipelineOptions] | None = None,
-    converter: Any = None,
+    converter: Any = None, judge: FakePairJudge | None = None,
 ) -> dict[str, str]:
     mapping: dict[str, str] = {}
     used: set[str] = set()
@@ -640,7 +696,7 @@ def translate_with_fake_model(
         return {text: mapping[text] for text in texts}
 
     pipeline = CadTranslationPipeline(converter=converter, translator=translator, progress=lambda _p: None,
-                                      trust_translations=True)
+                                      trust_translations=True, quality_steps=judge)
     options = CadPipelineOptions(
         source_lang=source_lang, target_lang=target_lang, display_mode=display_mode,
         notes_layout_mode="auto", bilingual_v3=True, translation_font="compatible", keep_work_dxf=False,
@@ -670,20 +726,33 @@ def run_samples(
         out = out_dir / f"{src.stem}_{display_mode}.dxf"
         for stale in out_dir.glob(f"{out.name}*"):
             stale.unlink()
+        truth_path = (ROOT / rel).with_suffix(".pairs.json")
+        truth = (
+            {str(item["source"]): str(item["translation"]) for item in json.loads(truth_path.read_text(encoding="utf-8"))}
+            if truth_path.is_file() else None
+        )
+        judge = FakePairJudge(truth)
         mapping = translate_with_fake_model(src, out, source_lang=source_lang, target_lang=target_lang,
                                             display_mode=display_mode, options_hook=options_hook,
-                                            converter=converter)
+                                            converter=converter, judge=judge)
         report = _read_report(out)
         overflow = list(report.get("layout_overflow") or [])
         metrics = measure(src.stem, load_drawing(src), load_drawing(out), source_lang=source_lang,
                           target_lang=target_lang, translations=mapping,
                           flagged=[str(entry.get("translation") or "") for entry in overflow],
-                          existing=[str(entry.get("source") or "") for entry in report.get("existing_translation_review") or []])
+                          existing=[str(entry.get("source") or "") for entry in report.get("existing_translation_review") or []]
+                          + [str(text) for text in report.get("existing_translation_skipped") or []],
+                          truth=truth)
         for entry in overflow:
             reason = str(entry.get("reason") or "?")
             metrics.overflow_reasons[reason] = metrics.overflow_reasons.get(reason, 0) + 1
         metrics.existing_translation = int((report.get("stats") or {}).get("existing_translation") or 0)
-        results.append(metrics.summary())
+        summary = metrics.summary()
+        check = report.get("existing_translation_model_check") or {}
+        summary["pair_check_pairs"] = int(check.get("asked") or 0)
+        summary["pair_check_requests"] = int(check.get("requests") or 0)
+        summary["pair_check_chars"] = int(check.get("sent_chars") or 0)
+        results.append(summary)
     (out_dir / "metrics.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     (out_dir / "metrics.md").write_text(render_markdown(results), encoding="utf-8")
     (out_dir / "diagnose.md").write_text(render_diagnosis(results), encoding="utf-8")
@@ -707,6 +776,7 @@ _COLUMNS = (
     ("far_count", "超 3 字高"), ("height_ratio_median", "字高比"), ("height_ratio_max", "最大字高比"),
     ("joined_single_line", "多段并成一行"), ("unplaced", "未落位"),
     ("legacy_gbk_untranslated", "老编码漏译"), ("side_table_texts", "并排表"),
+    ("pair_check_pairs", "模型核对对数"), ("pair_check_requests", "核对请求"), ("pair_check_chars", "核对发送字数"),
 )
 
 
