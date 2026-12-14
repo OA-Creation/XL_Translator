@@ -1,0 +1,558 @@
+{
+ "cache": {
+  "fr-d1-dxf/s0!C2@zh#6b78668f7af397b2": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "ff指forfait，表示包干项，不是总包价",
+    "ff指包干项；“总包价”易误解为合同总价"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s0!F2@zh#6d400bd2fab112f1": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "GO含主体结构土建，译文1信息更完整",
+    "GO对应主体结构，译法更简洁准确"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F3@zh#2ca182052a0fb12c": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "VRD通常译为道路及室外管网",
+    "更完整对应VRD中的各种管网"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F6@zh#e35caa051053fdf8": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2添加原文没有的缩写，译文1已准确表达含义",
+    "保留原文缩写，含义完整准确"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s1!A2@zh#d677538d3eb02a01": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "原文仅指平板，译文1擅自增加“试验”",
+    "译文2增译“试验”，原文仅指平板"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-dxf/s1!A4@zh#7ccba983eeb002d1": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "结合MPa数值，译为28天抗压强度更准确",
+    "结合MPa结果，译为抗压强度更准确"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s1!D4@zh#37ec0fd56a2ccb05": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译文含义和准确性相同，仅标点不同",
+    "两者含义和表达均准确，仅破折号不同"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!C4@en#e4c833d0ea704fb8": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“Surface-mounted”是安装方式的惯用表达",
+    "“Surface-mounted”是安装方式的常用说法"
+   ],
+   "winner": "old"
+  },
+  "zh-d1-dxf/s0!C5@en#018646ae27a0bee2": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“Concealed installation”更符合安装方式表述",
+    "“Concealed installation”表达自然规范"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-dxf/s0!D2@fr#fc29169146378fa6": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "备用设备为阴性，une与省略的pompe一致",
+    "两种译法意思和表达均准确自然"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D4@en#f9e954aaa11c3cd3": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“Continuously illuminated”更符合照明状态术语",
+    "“Continuously lit”更符合灯具常用表达"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!A5@en#9ce071f7c2837454": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“Tightness Test”准确对应严密性试验",
+    "“Tightness Test”是该试验的常用术语"
+   ],
+   "winner": "old"
+  },
+  "zh-d1-dxf/s1!D5@en#d50035b236621c5d": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "分号更适合连接两个独立判断",
+    "两译文意思准确，仅标点形式不同"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!D5@fr#8997e443be864a60": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "réparation对应“返修”更直接准确",
+    "“reprise”更符合返修的专业语境"
+   ],
+   "winner": "tie"
+  }
+ },
+ "errors": 0,
+ "judge": "gpt-6.1-terra",
+ "new": "batch-7b-on-3",
+ "old": "batch-7b-on-2",
+ "verdicts": {
+  "fr-d1-dxf/s0!B3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!C2@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "ff指forfait，表示包干项，不是总包价",
+    "ff指包干项；“总包价”易误解为合同总价"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s0!C3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!C6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F2@zh": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "GO含主体结构土建，译文1信息更完整",
+    "GO对应主体结构，译法更简洁准确"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F3@zh": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "VRD通常译为道路及室外管网",
+    "更完整对应VRD中的各种管网"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F6@zh": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2添加原文没有的缩写，译文1已准确表达含义",
+    "保留原文缩写，含义完整准确"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s1!A2@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "原文仅指平板，译文1擅自增加“试验”",
+    "译文2增译“试验”，原文仅指平板"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-dxf/s1!A3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s1!A4@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "结合MPa数值，译为28天抗压强度更准确",
+    "结合MPa结果，译为抗压强度更准确"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s1!D4@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译文含义和准确性相同，仅标点不同",
+    "两者含义和表达均准确，仅破折号不同"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!C4@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“Surface-mounted”是安装方式的惯用表达",
+    "“Surface-mounted”是安装方式的常用说法"
+   ],
+   "winner": "old"
+  },
+  "zh-d1-dxf/s0!C4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!C5@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“Concealed installation”更符合安装方式表述",
+    "“Concealed installation”表达自然规范"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-dxf/s0!C5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D2@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "备用设备为阴性，une与省略的pompe一致",
+    "两种译法意思和表达均准确自然"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D4@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“Continuously illuminated”更符合照明状态术语",
+    "“Continuously lit”更符合灯具常用表达"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D6@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D7@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D7@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!A2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!A2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!A5@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“Tightness Test”准确对应严密性试验",
+    "“Tightness Test”是该试验的常用术语"
+   ],
+   "winner": "old"
+  },
+  "zh-d1-dxf/s1!A5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!D5@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "分号更适合连接两个独立判断",
+    "两译文意思准确，仅标点形式不同"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!D5@fr": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "réparation对应“返修”更直接准确",
+    "“reprise”更符合返修的专业语境"
+   ],
+   "winner": "tie"
+  }
+ }
+}
