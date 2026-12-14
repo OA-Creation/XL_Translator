@@ -1,4 +1,8 @@
 {
+  "两条都留：「{0}」/「{1}」": {
+    "en": "Both kept: “{0}” / “{1}”",
+    "fr": "Les deux conservées : « {0} » / « {1} »"
+  },
   "交给模型裁决": {
     "en": "Let the model decide",
     "fr": "Laisser le modèle trancher"
@@ -6,6 +10,10 @@
   "交给模型裁决 {0} 处冲突？": {
     "en": "Let the model decide {0} {0|conflict|conflicts}?",
     "fr": "Laisser le modèle trancher {0} {0|conflit|conflits} ?"
+  },
+  "仍用「{0}」，不用「{1}」": {
+    "en": "Kept “{0}”, not “{1}”",
+    "fr": "« {0} » conservée, pas « {1} »"
   },
   "冲突裁决未能完成，请检查统一与复核模型后重试。": {
     "en": "The conflict review did not finish. Check the consistency and review model, then try again.",
@@ -39,13 +47,13 @@
     "en": "Split by context: “{0}” / “{1}”",
     "fr": "Séparer selon le contexte : « {0} » / « {1} »"
   },
-  "撤销这次裁决": {
-    "en": "Undo these decisions",
-    "fr": "Annuler ces décisions"
-  },
   "撤销": {
     "en": "Undo",
     "fr": "Annuler"
+  },
+  "撤销这次裁决": {
+    "en": "Undo these decisions",
+    "fr": "Annuler ces décisions"
   },
   "改用「{0}」": {
     "en": "Use “{0}” instead",

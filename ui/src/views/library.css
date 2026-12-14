@@ -77,6 +77,25 @@
 .lib-conflict .info small { display: block; color: var(--ink-3); font-size: 11.5px; overflow-wrap: anywhere; }
 .lib-conflict .info small.verdict { color: var(--ink-2); }
 
+/* ---- 记忆库体检（确认框和建议复核框挂在 body 上） ---- */
+.chk-choices { display: flex; flex-direction: column; gap: 6px; }
+.chk-choice { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.chk-choice input { margin-top: 2px; }
+.chk-note { font-size: 12px; color: var(--ink-3); }
+.chk-summary { font-weight: var(--fw-600); }
+.chk-last { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--ground); font-size: 12.5px; }
+.chk-group { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.chk-group + .chk-group, .chk-last + .chk-group { margin-top: 10px; }
+.chk-group-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12.5px; cursor: pointer; }
+.chk-group-head strong { font-weight: var(--fw-600); }
+.chk-group-head span { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+.chk-row { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.chk-row > input { margin-top: 3px; }
+.chk-row .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chk-row .info .detail { color: var(--ink); overflow-wrap: anywhere; }
+.chk-row .info small { color: var(--ink-3); font-size: 11.5px; overflow-wrap: anywhere; }
+.chk-row .tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+
 /* ---- 表格 ---- */
 .lib-scroll {
   flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column;

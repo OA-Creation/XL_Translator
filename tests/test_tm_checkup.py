@@ -157,8 +157,11 @@ class ModelActionTests(_IsolatedTm):
         self.assertEqual(self.row(scoped)["scope"], "")
         self.assertEqual(self.rows("甲"), [("Partie A", "合同")])
         self.assertEqual(self.rows("轴"), [("axe", "机械转轴"), ("file d'axes", "图纸轴线")])
-        # 采纳过的自动条目算「审阅后采纳」，以后默认不再送体检。
-        self.assertEqual(self.row(duct)["word_type"], tm_manager.REVIEWED_AUTO_WORD_TYPE)
+        # 采纳只改建议的那一项：自动条目仍是自动条目，不会被算成「手动维护」。
+        self.assertEqual(self.row(duct)["word_type"], tm_manager.AUTO_WORD_TYPE)
+        self.assertEqual(tm_manager.entry_origin(dict(self.row(duct))), tm_manager.ORIGIN_AUTO)
+        # 采纳后刷新了体检标记，下次「只查新增」不会再把它送去检查。
+        self.assertEqual(checkup.checkup_scope(LANG)["groups_new"], 0)
         self.assertEqual(self.pending(), [])
 
         undone = checkup.undo_apply(result["apply_id"])

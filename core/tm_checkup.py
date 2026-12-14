@@ -882,18 +882,15 @@ def dismiss_findings(finding_ids: list[int]) -> int:
     return changed
 
 
-def _reviewed_word_type(row) -> str:
-    word_type = tm_manager._normalize_word_type(str(row["word_type"] or ""))
-    return tm_manager.REVIEWED_AUTO_WORD_TYPE if word_type == tm_manager.AUTO_WORD_TYPE else word_type
-
-
 def _execute(conn, finding_row, entry) -> tuple[str, dict[str, Any]]:
     """执行一条建议；返回（结果, 撤销需要的信息）。"""
     action = str(finding_row["action"])
     new = _loads(finding_row["new_json"])
     before = dict(entry)
     entry_id = int(entry["id"])
-    word_type = _reviewed_word_type(entry)
+    # 采纳只改建议里的那一项，不改条目的来源：自动条目仍算自动（不会变成「手动维护」，
+    # 生效方式的默认值也不跟着变）；体检标记会在采纳后刷新，下次「只查新增」不会重查它。
+    word_type = str(entry["word_type"] or "")
     if action in (ACTION_DELETE, ACTION_MERGE):
         if action == ACTION_MERGE and tm_manager._fetch_entry(conn, as_int(new.get("into"))) is None:
             return "stale", {}
@@ -911,8 +908,8 @@ def _execute(conn, finding_row, entry) -> tuple[str, dict[str, Any]]:
             if tm_manager._fetch_entry_by_source(conn, source, lang_pair, keep_note) is not None:
                 return "conflict", {}
             conn.execute(
-                "UPDATE tm_entries SET note = ?, word_type = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                [keep_note, word_type, entry_id],
+                "UPDATE tm_entries SET note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                [keep_note, entry_id],
             )
         cursor = conn.execute(
             """
@@ -922,7 +919,7 @@ def _execute(conn, finding_row, entry) -> tuple[str, dict[str, Any]]:
             ) VALUES (?, ?, ?, ?, ?, 'checkup', 0, ?, ?, ?)
             """,
             [source, str(entry["source_hash"] or ""), new_target, lang_pair,
-             tm_manager.REVIEWED_AUTO_WORD_TYPE, new_note, str(entry["usage"] or ""),
+             word_type, new_note, str(entry["usage"] or ""),
              str(entry["scope"] or "")],
         )
         return "applied", {
@@ -947,8 +944,8 @@ def _execute(conn, finding_row, entry) -> tuple[str, dict[str, Any]]:
     ) is not None:
         return "conflict", {}
     conn.execute(
-        f"UPDATE tm_entries SET {column} = ?, word_type = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        [value, word_type, entry_id],
+        f"UPDATE tm_entries SET {column} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        [value, entry_id],
     )
     return "applied", {"before": before, "after": {key: value}}
 
@@ -1008,6 +1005,8 @@ def _apply_one(row, apply_id: str) -> str:
                     [STATUS_APPLIED, apply_id, json.dumps(undo, ensure_ascii=False), int(row["id"])],
                 )
                 _refresh_mark(conn, int(row["entry_id"]), str(row["lang_pair"]))
+                if undo.get("inserted_id"):
+                    _refresh_mark(conn, int(undo["inserted_id"]), str(row["lang_pair"]))
                 return outcome
         if outcome in ("missing", "pinned", "stale"):
             conn.execute(
@@ -1040,7 +1039,8 @@ _COLUMN_FOR = {"target": "target_text", "note": "note", "usage": "usage", "scope
 def undo_apply(apply_id: str = "", finding_ids: list[int] | None = None) -> dict[str, int]:
     """撤销一次采纳（或其中几条）：倒着来，词条还是当时写进去的样子才还原。"""
     tm_manager.init_db()
-    where, params = "status = ?", [STATUS_APPLIED]
+    where = "status = ?"
+    params: list[object] = [STATUS_APPLIED]
     if apply_id:
         where += " AND apply_id = ?"
         params.append(apply_id)
