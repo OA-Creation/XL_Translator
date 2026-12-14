@@ -11,7 +11,8 @@ CAD 写完会重新读图核对文字数和乱码。Excel 和扩展格式以前�
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +29,12 @@ STATUS_TEXT = "这一处拿到了译文，但写出的文件里没有找到，�
 #: 成品体检逐条找译文时，先在上一条之后多远的范围里找（字数）。相邻两条译文在成品里一般只隔
 #: 几百个字（双语时中间夹着原文），这个范围只影响快慢，不影响结果。
 _NEAR = 1 << 13
+
+#: 分在几处写回的单元，双语成品里一处的原文之后、这一处的译文之前允许夹的格式代码（去空白后的
+#: 字数），如字幕的 ``</i><i>``、``{\i0}``。
+_CODES = 64
+
+_PIECE = re.compile(r"<\s*g\s*(\d+)\s*>(.*?)<\s*/\s*g\s*\1\s*>", re.IGNORECASE | re.DOTALL)
 
 
 def _squash(text: str) -> str:
@@ -77,17 +84,89 @@ def excel_cells_still_source(
     return found
 
 
-def missing_translations(output_texts: Iterable[str], written: Iterable[tuple[str, str]]) -> list[str]:
+def source_pieces(marked: str) -> list[str]:
+    """单元 ``marked`` 里各对 ``<gN>…</gN>`` 包住的原文，按出现的顺序；不到两段返回空表。
+
+    格式把一个单元拆到几处写回时（字幕：一句话跨几条），每处的原文就是一对标记。
+    """
+    pieces = [text for _number, text in _PIECE.findall(str(marked or ""))]
+    return pieces if len(pieces) > 1 else []
+
+
+def _common(haystack: str, start: int, needle: str, offset: int) -> int:
+    """``haystack[start:]`` 和 ``needle[offset:]`` 开头相同的字数。"""
+    limit = min(len(haystack) - start, len(needle) - offset)
+    size = 0
+    while size < limit and haystack[start + size] == needle[offset + size]:
+        size += 1
+    return size
+
+
+def _shares_follow(haystack: str, needle: str, offset: int, after: int, sources: Sequence[str]) -> bool:
+    """``needle[offset:]`` 是否从 ``after``（上一处原文之后）起一段一段写着：每段与它前面的原文、
+    后面的下一处原文 ``sources[0]`` 之间都至多隔 ``_CODES`` 个字（格式代码）。"""
+    first = needle[offset]
+    for start in range(after, min(after + _CODES, len(haystack) - 1) + 1):
+        if haystack[start] != first:
+            continue
+        size = _common(haystack, start, needle, offset)
+        if offset + size == len(needle):
+            return True
+        if not sources:
+            continue
+        nxt, stop = sources[0], start + size + _CODES + len(sources[0])
+        spot = haystack.find(nxt, start + 1, stop)
+        while spot >= 0:
+            share = min(size, spot - start)
+            if spot - (start + share) <= _CODES and _shares_follow(
+                haystack, needle, offset + share, spot + len(nxt), sources[1:]
+            ):
+                return True
+            spot = haystack.find(nxt, spot + 1, stop)
+    return False
+
+
+def _found_in_shares(joined: str, needle: str, sources: Sequence[str]) -> bool:
+    """拆到几处写回的单元：译文是否按处写进了成品（``joined`` 是各段去空白后直接相连）。
+
+    仅译文时各处的译文前后相连，只是成品重新取出时可能分在两段里，所以先在不加分隔的全文里找；
+    双语时每处都是「这一处的原文、这一处的译文」，整句译文被各处的原文隔开，所以再看是否有
+    「原文 1、译文第 1 段、原文 2、译文第 2 段……」依次相连、各段拼起来正好是整句译文。
+    只在成品里真有这些译文时才算找到，不会把没写进去的放过。
+    """
+    if joined.find(needle) >= 0:
+        return True
+    head = sources[0]
+    spot = joined.find(head)
+    while spot >= 0:
+        if _shares_follow(joined, needle, 0, spot + len(head), sources[1:]):
+            return True
+        spot = joined.find(head, spot + 1)
+    return False
+
+
+def missing_translations(
+    output_texts: Iterable[str],
+    written: Iterable[tuple[str, str]],
+    *,
+    pieces: Mapping[str, Sequence[str]] | None = None,
+) -> list[str]:
     """扩展格式：重新取出成品里的文字，返回找不到译文的那些（按 ``written`` 的顺序，以 id 计）。
 
     ``written`` 是 ``(单元 id, 译文)``。比对时去掉所有空白、不分大小写：字幕会把长译文折成
     两行、PPT 双语把译文放进新段落，这些都不算丢。
 
+    ``pieces`` 是 ``{单元 id: 各处的原文}``（``source_pieces``），给格式拆到几处写回的单元：
+    这种单元整句找不到时，再按处核对（见 ``_found_in_shares``）。双语字幕里一句话跨两条，
+    成品是「原文 1、译文前半；原文 2、译文后半」，整句译文本来就不连在一起。
+
     成品里的文字一般和 ``written`` 同序，所以每条先在上一条找到的位置之后的一小段里找，找不到
     再在全文里找：结果和逐条在全文里找完全一样，但同序时不用每条都从文件开头扫起（否则是
     段数×全文长）；顺序对不上时每条只多扫 ``_NEAR`` 个字。
     """
-    haystack = "\n".join(_squash(text) for text in output_texts)
+    texts = [_squash(text) for text in output_texts]
+    haystack = "\n".join(texts)
+    joined: str | None = None
     missing: list[str] = []
     cursor = 0
     for unit_id, translation in written:
@@ -97,10 +176,16 @@ def missing_translations(output_texts: Iterable[str], written: Iterable[tuple[st
         found = haystack.find(needle, cursor, cursor + _NEAR + len(needle))
         if found < 0:
             found = haystack.find(needle)
-        if found < 0:
-            missing.append(unit_id)
-        else:
+        if found >= 0:
             cursor = found
+            continue
+        sources = [piece for piece in map(_squash, (pieces or {}).get(unit_id) or ()) if piece]
+        if len(sources) > 1:
+            if joined is None:
+                joined = "".join(texts)
+            if _found_in_shares(joined, needle, sources):
+                continue
+        missing.append(unit_id)
     return missing
 
 
@@ -112,4 +197,5 @@ __all__ = [
     "ExcelLeftover",
     "excel_cells_still_source",
     "missing_translations",
+    "source_pieces",
 ]

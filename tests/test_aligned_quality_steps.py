@@ -37,7 +37,7 @@ from core.internal_switches import (
     env_name,
     is_enabled,
 )
-from core.post_write_check import PROBLEM_UNIT, excel_cells_still_source, missing_translations
+from core.post_write_check import PROBLEM_UNIT, excel_cells_still_source, missing_translations, source_pieces
 from core.task_runner_messages import DoneMsg
 from core.translation_filter import is_standalone_literal
 from api.surfaces.adapter import AdapterSurface
@@ -436,3 +436,47 @@ def test_missing_translations_does_not_depend_on_order() -> None:
     written = [("d", "delta"), ("a", "Alpha"), ("x", "absent"), ("b", "beta"), ("b2", "BETA"), ("g", "gamma"), ("e", "")]
     assert missing_translations(output, written) == ["x"]
     assert missing_translations(output, list(reversed(written))) == ["x"]
+
+
+def test_missing_translations_finds_a_sentence_split_over_bilingual_places() -> None:
+    """一句话分两处写回（字幕跨两条）：双语成品是「原文 1 译文前半」「原文 2 译文后半」，不算丢。"""
+    marked = "<g1>The site manager checks the delivery notes</g1> <g2><i>before the concrete is poured.</i></g2>"
+    pieces = {"c1-2": source_pieces(marked)}
+    assert pieces["c1-2"] == ["The site manager checks the delivery notes", "<i>before the concrete is poured.</i>"]
+    written = [("c1-2", "Le chef de chantier vérifie les bons de livraison avant le coulage du béton."), ("c3", "Merci.")]
+    bilingual = [
+        (
+            "The site manager checks the delivery notes\nLe chef de chantier vérifie\nles bons de livraison "
+            "<i>before the concrete is poured.</i>\n<i>avant le coulage du béton."
+        ),
+        "Thank you.\nMerci.",
+    ]
+    assert missing_translations(bilingual, written, pieces=pieces) == []
+    # 不给各处原文时照旧按整句找（其他格式不受影响）。
+    assert missing_translations(bilingual, written) == ["c1-2"]
+    # 仅译文时两条的译文相连，成品重新取出时分在两段里也不算丢。
+    split = ["Le chef de chantier vérifie les bons de livraison", "avant le coulage du béton.", "Merci."]
+    assert missing_translations(split, written, pieces=pieces) == []
+
+
+def test_missing_translations_still_reports_a_split_sentence_left_out() -> None:
+    """按处核对不放过真没写进去的：整句没写、只写了一半、写到了别处，都照样报。"""
+    pieces = {"c1-2": ["The site manager checks", "the delivery notes."]}
+    written = [("c1-2", "Le chef de chantier vérifie les bons de livraison.")]
+    # 整句没写：成品里只有原文。
+    assert missing_translations(["The site manager checks the delivery notes."], written, pieces=pieces) == ["c1-2"]
+    # 第二条的译文丢了。
+    half = ["The site manager checks Le chef de chantier vérifie the delivery notes.", "Next"]
+    assert missing_translations(half, written, pieces=pieces) == ["c1-2"]
+    # 两半都在，但后一半不在第二条原文后面（夹了别的话）。
+    apart = [
+        (
+            "The site manager checks Le chef de chantier vérifie the delivery notes. Something else "
+            "entirely, which is long enough to be more than the room left for formatting codes "
+            "between a source line and its translation. les bons de livraison."
+        )
+    ]
+    assert missing_translations(apart, written, pieces=pieces) == ["c1-2"]
+    # 顺序反了。
+    swapped = ["The site manager checks les bons de livraison. the delivery notes. Le chef de chantier vérifie"]
+    assert missing_translations(swapped, written, pieces=pieces) == ["c1-2"]
