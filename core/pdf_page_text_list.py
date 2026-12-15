@@ -60,8 +60,9 @@ READ_BOXES_PROMPT = (
     "boxes around each detected text line. For every box id, write exactly the text printed inside that box on the "
     "page (use image 1 to read it; image 2 only shows where the box is). A local OCR reading is given for each box "
     "as a hint; it may be wrong. Copy characters exactly; do not translate or convert Simplified/Traditional Chinese. "
-    "Set \"unsure\": true when you cannot read it with confidence. Return only JSON: "
-    "{\"boxes\": [{\"id\": 1, \"text\": \"...\", \"unsure\": false}, ...]}\nBoxes (id: local reading):\n"
+    "Never guess, extrapolate, or borrow digits from another box to fill characters hidden by a watermark, stamp, or "
+    "line. Set \"unsure\": true when you cannot read it with confidence or any digit/word is obstructed. Return only "
+    "JSON: {\"boxes\": [{\"id\": 1, \"text\": \"...\", \"unsure\": false}, ...]}\nBoxes (id: local reading):\n"
 )
 
 # PyMuPDF 和文字识别子进程不宜多线程同时用：本地读页这一段一次一页（发请求、翻译不锁）
@@ -262,6 +263,8 @@ def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask:
             raise ValueError("看图模型没有按要求逐框回答")
         return readings
 
+    from core.pdf_image_number_guard import has_ocr_vision_digit_conflict
+    from core.pdf_vector.common import numbers as _extract_numbers
     from core.prompt_cache import carry_meter
 
     replaced = 0
@@ -281,12 +284,19 @@ def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask:
                 text = _unescape_reading(text, str(row.get("source_text") or ""))
                 if not text.strip():
                     continue
-                row["ocr_text"] = row["source_text"]
-                row["source_text"] = text.strip()
+                ocr_text = str(row.get("source_text") or "")
+                ocr_score = float(row.get("ocr_score") or 0.0)
+                cleaned = text.strip()
+                row["ocr_text"] = ocr_text
+                row["source_text"] = cleaned
                 # 不再是「识别出来的」：按文字层的字一样判断要不要翻（core.pdf_vector.classify）
                 row["origin"] = "model_read"
                 if unsure:
                     row["model_read_unsure"] = True
+                    if _extract_numbers(cleaned, dates=True) or re.search(r"\d{2,}", ocr_text):
+                        row["unsure_numeric"] = True
+                if has_ocr_vision_digit_conflict(ocr_text, cleaned, ocr_score=ocr_score, unsure=unsure):
+                    row["ocr_vision_digit_conflict"] = True
                 replaced += 1
     if failure is not None:
         raise failure
@@ -320,9 +330,8 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
     没译好的（review）和已是目标语言的字不进清单。数字、编号（keep_source）只在是从图上读出来的（扫描页逐框读、
     本地识别）时以「原文 => 原文」进清单：模糊页上图像模型自己看会画错（#277 实验：门号 M0921 画成 M1021），
     文字层页上的照原图就准，不放。"""
+    from core.pdf_image_number_guard import check_translation_row
     from core.pdf_vector.classify import classify_and_translate
-    from core.pdf_vector.common import numbers
-    from core.translation_filter import _missing_number_tokens
 
     classify_and_translate(rows, translate=translate, profile=profile, source_lang=source_lang or "fr",
                            memory=memory, memory_file=memory_file, memory_location=memory_location, log=log,
@@ -332,27 +341,38 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
     used = 0
     for row in rows:
         source = one_line(row.get("source_text", ""))
+        if row.get("unsure_numeric") or row.get("ocr_vision_digit_conflict"):
+            # 水印遮挡/识别存疑或与高置信度 OCR 数字冲突的行不进权威清单，免得图像模型照抄错数。
+            if row.get("decision") == "write" or _has_digits(source):
+                row.update(
+                    translation=row.get("source_text", ""),
+                    translation_source="none",
+                    decision="review",
+                    decision_reason="unsure_numeric",
+                )
+            continue
         if _read_literal(row):
             target = source
         elif row.get("decision") == "write":
             target = one_line(row.get("translation", ""))
             if source == target:
                 continue
-            # 兜底：凡是原文里出现的数字在译文里丢失（含词表、续译或复查草稿等绕过 R5.9 的行），
-            # 一律改标需复核、不写入对照清单，避免图像模型照抄漏数字的译文；同时用 _missing_number_tokens
-            # 放行千分位改写（如 1,955.810 -> 1955.810、1 500 -> 1500），避免误报。
-            if row.get("decision_reason") != "model_review_accepted":
-                src_nums = numbers(source, dates=True)
-                if src_nums:
-                    dst_nums = numbers(target, dates=True)
-                    if any(n not in dst_nums for n in src_nums) and _missing_number_tokens(source, target):
-                        row.update(
-                            translation=row.get("source_text", ""),
-                            translation_source="none",
-                            decision="review",
-                            decision_reason="numeric_mismatch",
-                        )
-                        continue
+            # 兜底：双向核对数字（缺失/改位/凭空多出）、吨↔公斤单位错换、凭空加注释句。
+            # 没过的改标需复核、不写入对照清单，避免图像模型照抄错数/错单位/自造句。
+            guard_issue = check_translation_row(
+                source,
+                target,
+                allow_review_accepted_digits=(row.get("decision_reason") == "model_review_accepted"),
+            )
+            if guard_issue is not None:
+                row.update(
+                    translation=row.get("source_text", ""),
+                    translation_source="none",
+                    decision="review",
+                    decision_reason=guard_issue.reason,
+                    review_note=guard_issue.detail,
+                )
+                continue
         else:
             continue
         if not source or not target or source in seen:
@@ -365,13 +385,91 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
     return pairs
 
 
+def _has_digits(text: str) -> bool:
+    from core.pdf_vector.common import numbers
+
+    return bool(numbers(text, dates=True))
+
+
 def _read_literal(row: dict) -> bool:
-    """从图上读出来的纯数字、编号（原样保留的那几类）。单个字母、圈号（轴号、识别的杂点）不放。"""
+    """从图上读出来的纯数字、编号（原样保留的那几类）。单个字母、圈号（轴号、识别的杂点）不放。
+    水印遮挡或识别存疑/冲突的数字不写入权威对照清单，避免图像模型按错数照抄。"""
+    if row.get("model_read_unsure") or row.get("unsure_numeric") or row.get("ocr_vision_digit_conflict"):
+        return False
     text = str(row.get("source_text") or "").strip()
     return (len(text) >= 2 and any(ch.isdigit() for ch in text)
             and row.get("decision") == "keep_source"
             and row.get("decision_reason") in {"retained_numeric", "retained_identifier"}
             and row.get("origin") in {"model_read", "ocr"})
+
+
+def _build_check_context(rows: list[dict]) -> Any:
+    """把预读与预翻结果整理成重绘后核对用的基线（可靠原文、定稿句、预检疑点、未列清单的正文行数）。"""
+    from core.pdf_image_number_guard import PageTextCheckContext
+
+    source_texts: list[str] = []
+    approved_targets: list[str] = []
+    unlisted_prose = 0
+    num_bad = 0
+    unit_bad = 0
+    invented_bad = 0
+    unsure_bad = 0
+
+    for row in rows:
+        source = one_line(row.get("source_text", ""))
+        if not source:
+            continue
+        origin = row.get("origin")
+        decision = row.get("decision")
+        reason = row.get("decision_reason")
+        unsure_num = bool(row.get("unsure_numeric") or row.get("ocr_vision_digit_conflict"))
+
+        if origin == "native":
+            source_texts.append(source)
+        elif origin == "model_read" and not unsure_num:
+            source_texts.append(source)
+        elif origin == "ocr" and decision in {"write", "keep_source"} and float(row.get("ocr_score") or 0.0) >= 0.75:
+            source_texts.append(source)
+
+        if _read_literal(row):
+            approved_targets.append(source)
+        elif decision == "write":
+            target = one_line(row.get("translation", ""))
+            if target:
+                approved_targets.append(target)
+        elif decision == "keep_source" and reason in {"already_target", "retained_by_model", "retained_numeric", "retained_identifier"}:
+            approved_targets.append(source)
+
+        if decision == "review":
+            if reason == "numeric_mismatch":
+                num_bad += 1
+            elif reason == "unit_mismatch":
+                unit_bad += 1
+            elif reason == "invented_text":
+                invented_bad += 1
+            elif reason == "unsure_numeric" or unsure_num:
+                unsure_bad += 1
+            if reason not in {"ocr_garbage", "ocr_short_fragment"} and sum(c.isalpha() for c in source) >= 6:
+                unlisted_prose += 1
+        elif unsure_num:
+            unsure_bad += 1
+
+    pre_issues: list[str] = []
+    if num_bad:
+        pre_issues.append(f"有 {num_bad} 处译文数字与原文不一致")
+    if unit_bad:
+        pre_issues.append(f"有 {unit_bad} 处单位（吨/公斤）与原文不一致")
+    if invented_bad:
+        pre_issues.append(f"有 {invented_bad} 处译文多出原文没有的说明句")
+    if unsure_bad:
+        pre_issues.append(f"有 {unsure_bad} 处水印遮挡或识别存疑的数字")
+
+    return PageTextCheckContext(
+        source_texts=source_texts,
+        approved_targets=approved_targets,
+        pre_read_issues=pre_issues,
+        unlisted_prose_count=unlisted_prose,
+    )
 
 
 # ── 任务里怎么用 ─────────────────────────────────────────────────────────────
@@ -490,16 +588,27 @@ class PdfPageTextListMixin:
             log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
         )
         how = "文字层" if native == len(rows) and not read_by else read_by or "本地文字识别"
-        dropped_nums = sum(
-            1 for r in rows if r.get("decision") == "review" and r.get("decision_reason") == "numeric_mismatch"
-        )
-        if dropped_nums:
-            self._log("WARN", f"{prefix}有 {dropped_nums} 处译文缺少原文数字，已标为需复核，未写入对照清单")
+        check_ctx = _build_check_context(rows)
+        with self._page_text_lock:
+            self._page_text_contexts[(str(source), int(page.page_number))] = check_ctx
+        if check_ctx.pre_read_issues:
+            self._log(
+                "WARN",
+                f"{prefix}{'；'.join(check_ctx.pre_read_issues)}，已标为需复核，未写入对照清单",
+            )
         self._log(
             "INFO",
             f"{prefix}先读出 {len(rows)} 处文字（{how}），翻好 {len(pairs)} 处，交给图像模型照着画",
         )
         return pairs
+
+    def _page_text_check_context(self: PdfImageTranslationRunner, page: PdfPageRecord, page_source: str) -> Any:
+        """取回这一页预读字阶段留下的数字/单位/定稿句核对基线，没有时返回 None。"""
+        if not page_source:
+            return None
+        key = (str(page_source), int(page.page_number))
+        with self._page_text_lock:
+            return self._page_text_contexts.get(key)
 
     def _read_scanned_rows(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
                            work_dir: Path) -> str:

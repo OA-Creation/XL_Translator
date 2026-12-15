@@ -55,6 +55,10 @@ class PdfImageGenerationMixin:
         # 内容被画小的那张图：重做一次，重做没拿到可用结果时就交这张（不能让一页
         # 能看的译图变成失败占位页）。
         shrunk_fallback: tuple[bytes, PageQualityResult] | None = None
+        # 重绘页数字/单位/自造句核对没通过的那张图：最多重做一次，重做失败或无可用图时
+        # 保留这张并标需复核（「请核对数字」），绝不丢页或留白。
+        content_fallback: tuple[bytes, PageQualityResult] | None = None
+        content_retried = False
         target_language = _pit.get_target_lang_display(
             self._settings.pdf.target_lang,
             self._settings.custom_target_langs,
@@ -64,6 +68,7 @@ class PdfImageGenerationMixin:
         # page_source 是这一页所在的文件；不给（老的调用方）就照旧只给翻译要求。
         page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
         page_record.page_text_pairs = len(page_translations)
+        check_ctx = self._page_text_check_context(page_record, page_source)
         # 扫描件读出前几页的字后才写好整份说明（core/pdf_scan_scene.py）：提交这一页时还没有，这里再取一次
         if not document_context and page_source:
             document_context = self._document_contexts.get(str(page_source), "")
@@ -218,6 +223,34 @@ class PdfImageGenerationMixin:
             elif shrunk_fallback is not None:
                 # 重做后内容大小正常了：上一张缩小的图作废。
                 shrunk_fallback = None
+            if quality.ok and check_ctx is not None:
+                verdict = self._verify_redrawn_page_content(
+                    image_bytes,
+                    check_ctx,
+                    document_context=document_context,
+                )
+                if verdict.has_issues:
+                    flagged_quality = _with_content_verdict(quality, verdict)
+                    if verdict.retryable and not content_retried and attempt < max_attempts:
+                        content_fallback = (image_bytes, flagged_quality)
+                        content_retried = True
+                        review_feedback = verdict.retry_feedback
+                        last_error = verdict.message
+                        self._record_page_retrying(page_record)
+                        self._log(
+                            "WARN",
+                            f"{self._page_log_prefix(page_record)}第 {attempt}/{max_attempts} 次译图核对未通过："
+                            f"{verdict.message}，重做一次。",
+                        )
+                        attempt += 1
+                        continue
+                    quality = flagged_quality
+                    last_quality = quality
+                    if content_fallback is not None:
+                        content_fallback = None
+                elif content_fallback is not None:
+                    # 重做后数字/单位/句子均通过核对：上一张有疑点的图作废。
+                    content_fallback = None
             self._apply_quality_flags(page_record, quality)
             last_image_bytes = image_bytes
             candidate_artifact: dict[str, Any] | None = None
@@ -494,6 +527,16 @@ class PdfImageGenerationMixin:
                 last_review_failed=last_review_failed,
             )
 
+        if content_fallback is not None and page_record.status != "success":
+            return self._accept_quality_fallback(
+                page_record,
+                content_fallback,
+                page_count=page_count,
+                translated_pages_dir=translated_pages_dir,
+                preserve_model_format=preserve_model_format,
+                last_review_failed=last_review_failed,
+            )
+
         if (
             source_type != _pit.SOURCE_TYPE_IMAGE
             and
@@ -600,6 +643,27 @@ class PdfImageGenerationMixin:
         """重做那一轮没拿到可用的图：交第一次那张内容偏小的图，标需人工复核。"""
         image_bytes, quality = fallback
         quality = _with_final_shrunk_message(quality, retried=True)
+        return self._accept_quality_fallback(
+            page_record,
+            (image_bytes, quality),
+            page_count=page_count,
+            translated_pages_dir=translated_pages_dir,
+            preserve_model_format=preserve_model_format,
+            last_review_failed=last_review_failed,
+        )
+
+    def _accept_quality_fallback(
+        self: PdfImageTranslationRunner,
+        page_record: PdfPageRecord,
+        fallback: tuple[bytes, PageQualityResult],
+        *,
+        page_count: int,
+        translated_pages_dir: Path,
+        preserve_model_format: bool,
+        last_review_failed: bool,
+    ) -> PdfPageRecord:
+        """重做那一轮没拿到可用的图：交上一张已保留的译图，带原质检标记（绝不丢页或留白）。"""
+        image_bytes, quality = fallback
         self._apply_quality_flags(page_record, quality)
         output_path = _pit._translated_page_output_path(
             translated_pages_dir,
@@ -627,6 +691,65 @@ class PdfImageGenerationMixin:
         self._mark_image_model_success()
         self._record_page_recovered(page_record)
         return page_record
+
+    def _verify_redrawn_page_content(
+        self: PdfImageTranslationRunner,
+        image_bytes: bytes,
+        check_ctx: Any,
+        *,
+        document_context: str = "",
+    ) -> Any:
+        """用本地文字识别（若已安装）检查重绘页数字、单位与自造句；零模型调用。"""
+        from core.pdf_image_number_guard import verify_redrawn_page
+
+        output_texts = self._read_redrawn_image_texts(image_bytes)
+        return verify_redrawn_page(
+            source_texts=check_ctx.source_texts,
+            approved_targets=check_ctx.approved_targets,
+            output_texts=output_texts,
+            document_context=document_context,
+            unlisted_prose_count=check_ctx.unlisted_prose_count,
+            pre_read_issues=check_ctx.pre_read_issues,
+        )
+
+    def _read_redrawn_image_texts(self: PdfImageTranslationRunner, image_bytes: bytes) -> list[str] | None:
+        """用本地 PP-OCR 读出重绘页图里的文字行；未安装识别组件或读取失败时返回 None。"""
+        hooks = self._inplace_hooks or self._page_text_hooks
+        ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
+        if ocr_reader is None:
+            return None
+        from io import BytesIO
+
+        from PIL import Image
+
+        from core.ppocr_component_install import PACK_FOR_LANG
+
+        try:
+            with Image.open(BytesIO(image_bytes)) as img:
+                gray = img.convert("L")
+            long_edge = max(gray.size)
+            if 0 < long_edge < 2000:
+                scale = 2200.0 / long_edge
+                gray = gray.resize(
+                    (max(1, int(round(gray.width * scale))), max(1, int(round(gray.height * scale)))),
+                    Image.Resampling.BICUBIC,
+                )
+            target_code = str(self._settings.pdf.target_lang or "zh").split("-")[0].casefold()
+            available = frozenset(getattr(ocr_reader, "packs", None) or ())
+            pack = PACK_FOR_LANG.get(target_code)
+            packs = (pack,) if pack and pack in available else ()
+            if packs:
+                rows = ocr_reader(gray, None, packs=packs, own=packs[0])
+            else:
+                rows = ocr_reader(gray)
+        except Exception as exc:  # noqa: BLE001 - local OCR check must never fail a translated page
+            _pit.logger.debug(f"[PDF] 重绘页本地文字核对失败，跳过本轮内容校验：{exc!r}")
+            return None
+        return [
+            str(row.get("source_text") or "").strip()
+            for row in (rows or [])
+            if isinstance(row, dict) and str(row.get("source_text") or "").strip()
+        ]
 
     def _apply_quality_flags(
         self: PdfImageTranslationRunner,
@@ -895,6 +1018,16 @@ def _with_final_shrunk_message(quality: PageQualityResult, *, retried: bool) -> 
     neutral = _pit.content_shrunk_message(quality.content_scale)
     final = _pit.content_shrunk_message(quality.content_scale, final=True, retried=retried)
     return dataclasses.replace(quality, review_message=quality.review_message.replace(neutral, final))
+
+
+def _with_content_verdict(quality: PageQualityResult, verdict: Any) -> PageQualityResult:
+    """把重绘页数字/单位/自造句核对疑点并入页面质检结果（保留已有标记与说明）。"""
+    reasons = list(quality.review_reasons)
+    for flag in verdict.flags:
+        if flag not in reasons:
+            reasons.append(flag)
+    parts = [part for part in (quality.review_message, verdict.message) if part]
+    return dataclasses.replace(quality, review_reasons=reasons, review_message="；".join(parts))
 
 
 # 放在文件末尾：先定义好上面的类，再取原模块，两边谁先被导入都不会循环导入失败。
