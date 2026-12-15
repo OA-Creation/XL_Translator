@@ -30,11 +30,17 @@ from config import (
     DEFAULT_CUSTOM_OPENAI_API_KEY,
     DEFAULT_CUSTOM_OPENAI_BASE_URL,
     DEFAULT_LOCAL_MODEL_PROVIDER,
+    DEFAULT_SUBSCRIPTION_PROVIDER,
     EXCEL_REVIEW_EXISTING_FILL_POLICY_DEFAULT,
     EXCEL_REVIEW_MARK_DEFAULT,
     LM_STUDIO_BASE_URL,
     LOCAL_MODEL_PROVIDERS,
     OLLAMA_BASE_URL,
+    SUBSCRIPTION_CONCURRENCY_DEFAULT,
+    SUBSCRIPTION_CONCURRENCY_MAX,
+    SUBSCRIPTION_CONCURRENCY_MIN,
+    SUBSCRIPTION_CONCURRENCY_WARN_THRESHOLD,  # noqa: F401  其他模块经 settings 读取
+    SUBSCRIPTION_PROVIDERS,
     DEFAULT_MAX_LEN,
     DEFAULT_OUTPUT_MODE,
     PDF_PAGE_CONCURRENCY_SAFETY_CAP,
@@ -102,6 +108,7 @@ from core.language_registry import (
 from settings_migrations import (  # noqa: F401  moved, re-exported
     LEGACY_CUSTOM_PROMPT_NAME,
     RATE_SURFACE_KEYS,
+    SUBSCRIPTION_SETTINGS_VERSION,
     _PDF_RATE_KEYS,
     _PRE_V33_DEFAULT_DOMAINS,
     _PRE_V38_PAGE_CONCURRENCY_DEFAULTS,
@@ -114,11 +121,13 @@ from settings_migrations import (  # noqa: F401  moved, re-exported
     _changed_int,
     _extract_settings_version,
     _has_legacy_prompt_data,
+    _has_legacy_subscription_migration_changes,
     _migrate_output_mode_default,
     _migrate_pdf_two_routes,
     _migrate_prompt_layers,
     _migrate_rate_settings,
     _migrate_smart_domain_default,
+    _migrate_subscription_settings,
     _migrate_theme_default,
     _migrate_translation_types,
     _prompt_text,
@@ -360,6 +369,46 @@ class TextProtocolSettings(BaseModel):
         return data
 
 
+class SubscriptionRiskAck(BaseModel):
+    """本机记录：用户是否已阅读并同意「订阅账号登录」单次风险提示。
+
+    仅保存在本机 settings.json，不随配置导出/导入传播。
+    """
+
+    version: int = 0
+    acknowledged_at: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_payload(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            ts = data.strip()
+            return {"version": 1 if ts else 0, "acknowledged_at": ts}
+        if data is None:
+            return {"version": 0, "acknowledged_at": ""}
+        if isinstance(data, dict):
+            migrated = dict(data)
+            ts = str(migrated.get("acknowledged_at") or "").strip()
+            raw_ver = migrated.get("version")
+            if raw_ver is None or isinstance(raw_ver, bool):
+                ver = 1 if ts else 0
+            else:
+                try:
+                    ver = max(0, int(raw_ver))
+                except (TypeError, ValueError):
+                    ver = 1 if ts else 0
+            if not ts:
+                ver = 0
+            migrated["version"] = ver
+            migrated["acknowledged_at"] = ts
+            return migrated
+        return data
+
+    @property
+    def acknowledged(self) -> bool:
+        return self.version >= 1 and bool(self.acknowledged_at)
+
+
 class ModelConnection(TextProtocolSettings):
     """One independently selectable connection inside a model role's pool.
 
@@ -384,6 +433,13 @@ class ModelConnection(TextProtocolSettings):
     # when its source switches between cloud and local primaries.
     local_model: str = ""
     local_base_url: str = ""
+    # 订阅账号模式（v45 起）：仅用于文本翻译与统一与复核。OAuth 令牌绝不存进
+    # settings.json，只落在 APP_DATA_DIR/subscription-auth/ 下。
+    sub_provider: str = ""
+    sub_model: str = ""
+    sub_account_id: str = ""
+    sub_account_label: str = ""
+    sub_max_concurrency: int = SUBSCRIPTION_CONCURRENCY_DEFAULT
     follow_model: str = ""
     base_url: str = ""
     # Empty only while loading an older pool entry.  _sync_connection_pool
@@ -394,6 +450,27 @@ class ModelConnection(TextProtocolSettings):
     availability_message: str = ""
     availability_checked_at: str = ""
     availability_signature: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_subscription_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if "sub_max_concurrency" not in migrated and "sub_concurrency" in migrated:
+            migrated["sub_max_concurrency"] = migrated.get("sub_concurrency")
+        if "sub_max_concurrency" in migrated:
+            raw = migrated.get("sub_max_concurrency")
+            if raw in ("", None) or isinstance(raw, bool):
+                migrated["sub_max_concurrency"] = SUBSCRIPTION_CONCURRENCY_DEFAULT
+            else:
+                migrated["sub_max_concurrency"] = _clamp_int(
+                    raw,
+                    minimum=SUBSCRIPTION_CONCURRENCY_MIN,
+                    maximum=SUBSCRIPTION_CONCURRENCY_MAX,
+                    fallback=SUBSCRIPTION_CONCURRENCY_DEFAULT,
+                )
+        return migrated
 
     @model_validator(mode="after")
     def _normalize_connection(self):
@@ -409,14 +486,34 @@ class ModelConnection(TextProtocolSettings):
         self.local_provider = str(self.local_provider or "").strip()
         self.local_model = str(self.local_model or "").strip()
         self.local_base_url = str(self.local_base_url or "").strip().rstrip("/")
+        self.sub_provider = str(self.sub_provider or "").strip().lower()
+        self.sub_model = str(self.sub_model or "").strip()
+        self.sub_account_id = str(self.sub_account_id or "").strip()
+        self.sub_account_label = str(self.sub_account_label or "").strip()
+        self.sub_max_concurrency = _clamp_int(
+            self.sub_max_concurrency,
+            minimum=SUBSCRIPTION_CONCURRENCY_MIN,
+            maximum=SUBSCRIPTION_CONCURRENCY_MAX,
+            fallback=SUBSCRIPTION_CONCURRENCY_DEFAULT,
+        )
         self.follow_model = str(self.follow_model or "").strip()
         self.base_url = str(self.base_url or "").strip().rstrip("/")
-        if self.connection_mode not in {"", "cloud", "local", "follow"}:
+        if self.connection_mode not in {"", "cloud", "local", "follow", "subscription"}:
             self.connection_mode = "cloud"
         if self.source_role not in MODEL_ROLE_SOURCE_VALUES:
             self.source_role = "independent"
         if self.connection_mode != "follow":
             self.source_role = "independent"
+        if self.connection_mode == "subscription":
+            self.sub_provider = self.sub_provider or (
+                self.provider.lower()
+                if self.provider and self.provider != DEFAULT_CLOUD_PROVIDER
+                else DEFAULT_SUBSCRIPTION_PROVIDER
+            )
+            self.provider = self.sub_provider
+            self.sub_model = self.sub_model or self.model
+            self.model = self.sub_model
+            self.base_url = ""
         if self.availability_status not in {"unknown", "available", "unavailable"}:
             self.availability_status = "unknown"
         return self
@@ -426,6 +523,10 @@ class ModelConnection(TextProtocolSettings):
         if self.label:
             # 跟随连接没起名时，界面会把「跟随 + 用途名」存成连接名；用途改名后旧名照新说法显示。
             return _renamed_follow_label(self.label)
+        if self.connection_mode == "subscription":
+            vendor = self.sub_provider or self.provider or DEFAULT_SUBSCRIPTION_PROVIDER
+            name = _SUBSCRIPTION_PROVIDER_DISPLAY_NAMES.get(vendor, vendor)
+            return f"{name} · {self.sub_account_label}" if self.sub_account_label else name
         # 没起名的连接以前直接显示 Base URL 或内部标识（custom_openai），设置页
         # 和任务中心里读起来像代码。改成服务商名，有地址时补上主机名好区分多条连接。
         name = _PROVIDER_DISPLAY_NAMES.get(self.provider, self.provider)
@@ -525,6 +626,15 @@ _PROVIDER_DISPLAY_NAMES = {
     "custom_local": "自定义本地模型",
 }
 
+_SUBSCRIPTION_PROVIDER_DISPLAY_NAMES = {
+    **{value: label for label, value in SUBSCRIPTION_PROVIDERS.items()},
+    "openai": "OpenAI · ChatGPT",
+    "chatgpt": "OpenAI · ChatGPT",
+    "github_copilot": "GitHub Copilot",
+    "google": "Google · Gemini / Antigravity",
+    "gemini": "Google · Gemini / Antigravity",
+}
+
 
 def _sync_connection_pool(owner) -> None:
     """Keep a pool and its owner's legacy single-connection fields in step.
@@ -538,11 +648,24 @@ def _sync_connection_pool(owner) -> None:
         # Marked so AppSettings can give it an id derived from its role.  A
         # random id here would differ on every load until something saved,
         # and any key stored against it would be orphaned on the next read.
+        seeded_mode = "follow" if owner.source_role != "independent" else owner.mode
         connections = [
             ModelConnection(
                 id=f"{_SEEDED_CONNECTION_PREFIX}{uuid.uuid4().hex}",
-                provider=owner.local_provider if owner.mode == "local" and owner.source_role == "independent" else owner.cloud_provider,
-                model=owner.local_model if owner.mode == "local" and owner.source_role == "independent" else owner.cloud_model,
+                provider=(
+                    DEFAULT_SUBSCRIPTION_PROVIDER
+                    if seeded_mode == "subscription"
+                    else owner.local_provider
+                    if seeded_mode == "local"
+                    else owner.cloud_provider
+                ),
+                model=(
+                    ""
+                    if seeded_mode == "subscription"
+                    else owner.local_model
+                    if seeded_mode == "local"
+                    else owner.cloud_model
+                ),
                 local_model=owner.local_model,
                 cloud_provider=owner.cloud_provider,
                 cloud_model=owner.cloud_model,
@@ -550,12 +673,17 @@ def _sync_connection_pool(owner) -> None:
                 cloud_api_mode=owner.api_mode,
                 local_provider=owner.local_provider,
                 local_base_url=owner.local_base_url,
+                sub_provider=DEFAULT_SUBSCRIPTION_PROVIDER if seeded_mode == "subscription" else "",
                 follow_model=owner.cloud_model if owner.source_role != "independent" else "",
-                base_url=owner.local_base_url if owner.mode == "local" and owner.source_role == "independent" else owner.cloud_base_url,
-                api_mode=owner.api_mode,
-                connection_mode=(
-                    "follow" if owner.source_role != "independent" else owner.mode
+                base_url=(
+                    ""
+                    if seeded_mode == "subscription"
+                    else owner.local_base_url
+                    if seeded_mode == "local"
+                    else owner.cloud_base_url
                 ),
+                api_mode=owner.api_mode,
+                connection_mode=seeded_mode,
                 source_role=owner.source_role,
                 availability_status=owner.availability_status,
                 availability_message=owner.availability_message,
@@ -583,6 +711,11 @@ def _sync_connection_pool(owner) -> None:
                 primary.provider = owner.local_provider
                 primary.model = owner.local_model
                 primary.base_url = owner.local_base_url
+            if primary.connection_mode == "subscription":
+                primary.sub_provider = primary.sub_provider or DEFAULT_SUBSCRIPTION_PROVIDER
+                primary.provider = primary.sub_provider
+                primary.model = primary.sub_model
+                primary.base_url = ""
         elif owner.source_role != (
             primary.source_role if primary.connection_mode == "follow" else "independent"
         ):
@@ -619,6 +752,24 @@ def _sync_connection_pool(owner) -> None:
                 conn.cloud_model = conn.cloud_model or owner.cloud_model
                 conn.cloud_base_url = conn.cloud_base_url or owner.cloud_base_url
                 conn.cloud_api_mode = conn.cloud_api_mode or owner.api_mode
+        elif conn.connection_mode == "subscription":
+            conn.sub_provider = conn.sub_provider or (
+                conn.provider.lower()
+                if conn.provider and conn.provider != DEFAULT_CLOUD_PROVIDER
+                else DEFAULT_SUBSCRIPTION_PROVIDER
+            )
+            conn.provider = conn.sub_provider
+            conn.sub_model = conn.sub_model or conn.model
+            conn.model = conn.sub_model
+            conn.base_url = ""
+            if index == 0:
+                conn.cloud_provider = conn.cloud_provider or owner.cloud_provider
+                conn.cloud_model = conn.cloud_model or owner.cloud_model
+                conn.cloud_base_url = conn.cloud_base_url or owner.cloud_base_url
+                conn.cloud_api_mode = conn.cloud_api_mode or owner.api_mode
+                conn.local_provider = conn.local_provider or owner.local_provider
+                conn.local_model = conn.local_model or owner.local_model
+                conn.local_base_url = conn.local_base_url or owner.local_base_url
         else:
             conn.cloud_provider = conn.cloud_provider or conn.provider
             conn.cloud_model = conn.cloud_model or conn.model
@@ -752,7 +903,7 @@ MODEL_ROLE_SOURCE_VALUES = {
 
 
 class EngineSettings(TextProtocolSettings):
-    mode: str = "cloud"  # "cloud" | "local"
+    mode: str = "cloud"  # "cloud" | "local" | "subscription"
     # Translation used to be the only follow *source*.  It can now follow a
     # role that is itself independent, so it needs the same field as the rest;
     # "independent" keeps every existing settings file behaving as before.
@@ -833,6 +984,8 @@ class EngineSettings(TextProtocolSettings):
         local_min, local_max = get_local_concurrency_bounds(self.concurrency_unlocked)
         self.ollama_concurrency = max(local_min, min(local_max, self.ollama_concurrency))
         self.local_provider = _normalize_local_provider(self.local_provider)
+        if self.mode not in {"cloud", "local", "subscription"}:
+            self.mode = "cloud"
         # A role can never follow itself; core enforces the rest of the graph.
         if self.source_role not in MODEL_ROLE_SOURCE_VALUES - {"translation"}:
             self.source_role = "independent"
@@ -1275,10 +1428,10 @@ class ModelRoleSettings(TextProtocolSettings):
     """Cloud access settings owned by one model role."""
 
     source_role: str = "independent"
-    # Only a text-capability role can actually run locally; the capability
-    # guard in core.model_roles is what rejects local for the image and review
-    # roles, so these fields exist on the shared class without offering it.
-    mode: str = "cloud"  # "cloud" | "local"
+    # Only a text-capability role can actually run locally or via subscription;
+    # the capability guard in core.model_roles is what rejects them for image
+    # and review roles, so these fields exist on the shared class without offering it.
+    mode: str = "cloud"  # "cloud" | "local" | "subscription"
     cloud_provider: str = DEFAULT_CLOUD_PROVIDER
     cloud_model: str = DEFAULT_CLOUD_MODEL
     cloud_base_url: str = DEFAULT_CUSTOM_OPENAI_BASE_URL
@@ -1296,7 +1449,7 @@ class ModelRoleSettings(TextProtocolSettings):
     def _normalize_role(self):
         if self.source_role not in MODEL_ROLE_SOURCE_VALUES:
             self.source_role = "independent"
-        if self.mode not in {"cloud", "local"}:
+        if self.mode not in {"cloud", "local", "subscription"}:
             self.mode = "cloud"
         self.local_provider = _normalize_local_provider(self.local_provider)
         if not str(self.local_base_url or "").strip():
@@ -1684,6 +1837,8 @@ class AppSettings(BaseModel):
     # 各条连接上的模型能不能识别图片（发图之前先查这里，见 core/image_input_check.py）。
     image_input_checks: dict[str, ImageInputCheck] = Field(default_factory=dict)
     model_roles_merge_notice: ModelRolesMergeNotice = Field(default_factory=ModelRolesMergeNotice)
+    # 订阅账号登录的单次风险提示确认（仅存本机，不随配置导出/导入传播）。
+    subscription_risk_ack: SubscriptionRiskAck = Field(default_factory=SubscriptionRiskAck)
     update: UpdateSettings = Field(default_factory=UpdateSettings)
     onboarding: OnboardingSettings = Field(default_factory=OnboardingSettings)
     appearance: AppearanceSettings = Field(default_factory=AppearanceSettings)
@@ -2476,6 +2631,13 @@ def _has_legacy_pdf_route_data(stored_version: int | None) -> bool:
     return raw is not None and bool(pre_v42_pdf_route_choices(raw))
 
 
+def _has_legacy_subscription_data(stored_version: int | None) -> bool:
+    """Whether v45 subscription migration rewrites any stored value in a pre-v45 file."""
+    if stored_version is None or stored_version >= SUBSCRIPTION_SETTINGS_VERSION:
+        return False
+    return _has_legacy_subscription_migration_changes(_raw_settings_payload())
+
+
 def _has_legacy_output_mode_data(stored_version: int | None) -> bool:
     """Whether the v43 upgrade moves any page from 「单独的翻译文件夹」 to
     「直接放回源文件夹」 (see settings_migrations._migrate_output_mode_default);
@@ -2702,16 +2864,34 @@ def _inspect_settings_file() -> tuple[str, int | None, dict | None]:
     except Exception:
         return "unusable", stored_version, payload
     if stored_version < SETTINGS_SCHEMA_VERSION:
-        return "adopted", stored_version, _migrate_review_into_cleaner(_migrate_output_mode_default(_migrate_pdf_two_routes(_migrate_translation_types(_migrate_rate_settings(
-            _migrate_prompt_layers(
-                _migrate_smart_domain_default(
-                    _migrate_palette_default(_migrate_theme_default(payload, stored_version), stored_version),
+        migrated_payload = _migrate_review_into_cleaner(
+            _migrate_output_mode_default(
+                _migrate_pdf_two_routes(
+                    _migrate_translation_types(
+                        _migrate_rate_settings(
+                            _migrate_prompt_layers(
+                                _migrate_smart_domain_default(
+                                    _migrate_palette_default(
+                                        _migrate_theme_default(payload, stored_version),
+                                        stored_version,
+                                    ),
+                                    stored_version,
+                                ),
+                                stored_version,
+                            ),
+                            stored_version,
+                        ),
+                        stored_version,
+                    ),
                     stored_version,
                 ),
                 stored_version,
             ),
             stored_version,
-        ), stored_version), stored_version), stored_version), stored_version)
+        )
+        return "adopted", stored_version, _migrate_subscription_settings(
+            migrated_payload, stored_version
+        )
     return "current", stored_version, payload
 
 
@@ -3213,6 +3393,8 @@ def save_settings(settings: AppSettings, *, replace_incompatible: bool = False) 
                 or _has_legacy_output_mode_data(stored_version)
                 # v44 把审核并进统一与复核，连接搬了家；第一次写回前留一份原文件。
                 or _has_legacy_review_data(stored_version)
+                # v45 订阅迁移若有改写（如旧字段名或图像角色上的非法订阅模式），首次写回前备份。
+                or _has_legacy_subscription_data(stored_version)
                 or AppSettings._migrate_legacy_image_model(_payload) != _payload
                 or (stored_version < 35 and _has_legacy_prompt_data(_raw_prompt_choices(stored_version)))
             ):
@@ -3255,6 +3437,7 @@ def update_settings_atomically(update: Callable[[AppSettings], bool]) -> bool:
             or _has_legacy_pdf_route_data(stored_version)
             or _has_legacy_output_mode_data(stored_version)
             or _has_legacy_review_data(stored_version)
+            or _has_legacy_subscription_data(stored_version)
         ):
             # 后台写入也可能是升级后的第一次写：先留一份旧文件（见 save_settings）。
             _backup_settings_file(f"settings_v{stored_version}_before_upgrade")

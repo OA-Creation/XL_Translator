@@ -494,8 +494,25 @@ DEFAULT_OUTPUT_MODE = "source_folder"
 # ── 双语回填 ──────────────────────────────────────────────
 BILINGUAL_SEPARATOR = "\n"   # 原文与译文之间的分隔符
 
+# ── 订阅账号登录（Issue #661，OAuth 消费级订阅）───────────────────
+# 仅用于文本翻译与统一与复核（图像翻译始终走云端 API）。默认单账号并发上限 10、
+# 可调范围 1–50；超过 10 时由界面给出限流与封号风险提示，不随 OA 解锁码突破 50。
+SUBSCRIPTION_PROVIDERS = {
+    "OpenAI · ChatGPT": "codex",
+    "Kimi（OAuth）": "kimi",
+    "GitHub Copilot": "copilot",
+    "Anthropic · Claude": "claude",
+    "Google · Gemini / Antigravity": "antigravity",
+}
+DEFAULT_SUBSCRIPTION_PROVIDER = "codex"
+SUBSCRIPTION_CONCURRENCY_DEFAULT = 10
+SUBSCRIPTION_CONCURRENCY_MIN = 1
+SUBSCRIPTION_CONCURRENCY_MAX = 50
+SUBSCRIPTION_CONCURRENCY_WARN_THRESHOLD = 10
+
 # ── 应用版本 / 元信息 ─────────────────────────────────────
 # 版本元信息已迁移至 app_meta.py；这里保留 re-export 兼容旧导入。
 # v44：「图像翻译审核」并入「统一与复核」，审核连接挪进统一与复核的连接列表
 # （见 core/model_roles_merge.py）。
-SETTINGS_SCHEMA_VERSION = 44
+# v45：连接池支持「订阅账号」连接方式（sub_* 字段与每账号并发上限 1–50）及本机风险提示确认。
+SETTINGS_SCHEMA_VERSION = 45

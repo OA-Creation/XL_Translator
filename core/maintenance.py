@@ -11,6 +11,11 @@ from loguru import logger
 
 from config import APP_DATA_DIR, KEYS_PATH, LOG_PATH, SETTINGS_PATH
 from core import diagnostics, feedback, process_artifacts, tm_manager
+from core.subscription_auth_store import (
+    clear_subscription_auth_dir,
+    count_subscription_auth_files,
+    subscription_auth_dir,
+)
 from core.task_history import TASK_HISTORY_RECOVERY_SCOPE, TaskHistoryStore, default_history_path
 from core.task_logger import clear_log_files
 import settings as settings_module
@@ -57,7 +62,7 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
     """Describe owned local data without exposing credentials or external paths."""
     categories = [
         _category("settings", "设置", [SETTINGS_PATH], clearable=True),
-        _category("keys", "API 密钥", [KEYS_PATH], clearable=True),
+        _category("keys", "API 密钥", [KEYS_PATH, subscription_auth_dir()], clearable=True),
         _category("tm", "记忆库", _tm_paths(), clearable=True),
         _category("task_history", "任务记录", [default_history_path()], clearable=True),
         _category("logs", "运行日志", _log_paths(), clearable=True),
@@ -65,6 +70,7 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
     ]
     categories[0]["schema"] = get_settings_schema_status()
     categories[1]["key_count"] = _key_count()
+    categories[1]["subscription_auth_count"] = count_subscription_auth_files()
     categories[2]["entry_count"] = _tm_entry_count()
     categories[2]["schema"] = tm_manager.get_schema_status()
     categories[3]["retention_limit"] = _TASK_HISTORY_LIMIT
@@ -211,7 +217,9 @@ def reset_settings() -> MaintenanceResult:
 def clear_keys() -> MaintenanceResult:
     from settings import delete_all_keys
 
-    return MaintenanceResult(category="keys", removed_count=delete_all_keys())
+    removed_keys = delete_all_keys()
+    removed_sub_auth = clear_subscription_auth_dir()
+    return MaintenanceResult(category="keys", removed_count=removed_keys + removed_sub_auth)
 
 
 def clear_task_history(history: TaskHistoryStore | None = None) -> MaintenanceResult:
@@ -321,6 +329,8 @@ def _reset_paths() -> list[Path]:
         # 不然恢复出厂后还留着一份指向不存在密钥的标记。同样读得晚：测试会把
         # settings 模块的密钥路径指到临时目录。
         settings_module.key_origins_path(),
+        # 订阅账号 OAuth 凭据目录跟着密钥与恢复出厂一起清理。读得晚，理由同上。
+        subscription_auth_dir(),
         *_tm_paths(),
         default_history_path(),
         *_task_history_temp_paths(),
