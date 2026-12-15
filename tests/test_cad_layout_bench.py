@@ -88,6 +88,44 @@ def test_fake_translation_keeps_codes_and_is_unique():
     assert bench._CJK.search(bench.fake_translation("Bases de conception", "zh", used))
 
 
+def test_fake_translation_zh_to_fr_terminates_for_many_short_words():
+    """zh>fr：100 个互异中文短词超过 _FR_WORDS 词表（49 词）时撞重递增长度，快速返回且互不相同，
+    且 attempt < 50 保持原有单次计算结果不变。"""
+    import hashlib
+    import time
+
+    # 校验 attempt < 50 保持旧口径：挡住 attempt 0..48 后，attempt == 49 仍按原长度取单词；
+    # 再挡住 attempt 49 后进入 attempt >= 50，长度递增为多词。
+    probe = "柱"
+    digest = int(hashlib.sha256(probe.encode("utf-8")).hexdigest(), 16)
+    first_49 = {
+        bench._FR_WORDS[((digest + attempt * 7919) // 3) % len(bench._FR_WORDS)].capitalize()
+        for attempt in range(49)
+    }
+    expected_49 = bench._FR_WORDS[((digest + 49 * 7919) // 3) % len(bench._FR_WORDS)].capitalize()
+    assert expected_49 not in first_49
+    assert bench.fake_translation(probe, "fr", set(first_49)) == expected_49
+    at_50 = bench.fake_translation(probe, "fr", first_49 | {expected_49})
+    assert " " in at_50
+
+    short_words = [chr(0x4E00 + i) for i in range(60)] + [
+        f"{chr(0x4E00 + i)}{chr(0x4E01 + i)}" for i in range(40)
+    ]
+    assert len(short_words) == 100
+    assert len(set(short_words)) == 100
+
+    used: set[str] = set()
+    start = time.monotonic()
+    results = [bench.fake_translation(word, "fr", used) for word in short_words]
+    elapsed = time.monotonic() - start
+
+    assert elapsed < 5.0
+    assert len(results) == 100
+    assert len(set(results)) == 100
+    assert all(not bench._CJK.search(val) and val[0].isupper() for val in results)
+    assert any(" " in val for val in results)
+
+
 def test_bench_runs_on_a_synthetic_sample(tmp_path):
     results = bench.run_samples(tmp_path, [("tests/fixtures/cad/layout_bench/dense_rooms.dxf", "zh", "fr")])
     assert len(results) == 1
