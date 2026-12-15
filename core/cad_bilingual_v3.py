@@ -501,22 +501,45 @@ def resolve_dxf_text_geometry(
             if use_column_extents
             else None
         )
-        if cols is not None and cols.count == 1:
-            if cols.width > 0.0 and math.isfinite(cols.width):
+        if use_column_extents:
+            if cols is not None and cols.count == 1 and cols.width > 0.0 and math.isfinite(cols.width):
                 ref_width = cols.width
             raw_paragraphs = _mtext_paragraphs(raw.replace("^J", "\\P"), height)
             paragraphs = [(factor, strip_dxf_control_shells(text)) for factor, text in raw_paragraphs] or [(1.0, "")]
-            eff_height = max((height * factor for factor, text in paragraphs if text.strip()), default=height)
+            nonempty_factors = [factor for factor, text in paragraphs if text.strip()]
+            eff_height = max((height * factor for factor in nonempty_factors), default=height)
             box_w, box_h = _mtext_extent(paragraphs, height, ref_width, resolved_font, width_factor)
+            recorded_w = (
+                cols.extents_width
+                if cols is not None and cols.count == 1
+                else _float(fields.get(42), 0.0)
+            )
             if (
                 text_override is None
-                and cols.extents_height > box_h
-                and math.isfinite(cols.extents_height)
-                and (box_h <= 0.0 or cols.extents_height <= max(box_h * 4.0, eff_height * 100.0))
+                and recorded_w > box_w
+                and math.isfinite(recorded_w)
+                and (box_w <= 0.0 or recorded_w <= max(box_w * 4.0, eff_height * 100.0))
+                and (ref_width <= 0.0 or recorded_w <= ref_width * 1.05)
             ):
-                box_h = cols.extents_height
+                box_w = recorded_w
+            recorded_h = (
+                cols.extents_height
+                if cols is not None and cols.count == 1
+                else _float(fields.get(43), 0.0)
+            )
+            if (
+                text_override is None
+                and recorded_h > box_h
+                and math.isfinite(recorded_h)
+                and (box_h <= 0.0 or recorded_h <= max(box_h * 4.0, eff_height * 100.0))
+            ):
+                box_h = recorded_h
             if eff_height > 0.0 and box_h > eff_height:
                 line_count = max(1, round(1.0 + (box_h - eff_height) / (_MTEXT_LINE_SPACING * eff_height)))
+            if nonempty_factors and max(nonempty_factors) - min(nonempty_factors) <= 1e-3:
+                cand_h = height * nonempty_factors[0]
+                if height > 0.0 and 0.25 * height <= cand_h <= 4.0 * height:
+                    height = cand_h
         else:
             paragraphs = [(1.0, line) for line in clean.split("\n")] or [(1.0, "")]
             box_w, box_h = _mtext_extent(paragraphs, height, ref_width, resolved_font, width_factor)
