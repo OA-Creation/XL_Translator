@@ -204,12 +204,15 @@ def normalize_dates(s: str) -> str:
     return _CJK_DATE_RE.sub(_replace_cjk_date, text)
 
 
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
+
+
 def numbers(s: str, *, dates: bool = False) -> list[str]:
     """Numbers in ``s``; a decimal comma counts as a decimal point (French 1,5 = 1.5).
 
     ``dates``: dates count as day, month and year whatever way they are written,
     so 「2026年3月24日」, 「24 mars 2026」 and 「24/03/2026」 hold the same numbers."""
-    text = unicodedata.normalize("NFKC", str(s or ""))
+    text = unicodedata.normalize("NFKC", str(s or "")).translate(_ARABIC_DIGITS)
     if not dates:
         return [n.replace(",", ".") for n in NUMBER_RE.findall(text)]
     text = normalize_dates(text)

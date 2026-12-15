@@ -321,6 +321,8 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
     本地识别）时以「原文 => 原文」进清单：模糊页上图像模型自己看会画错（#277 实验：门号 M0921 画成 M1021），
     文字层页上的照原图就准，不放。"""
     from core.pdf_vector.classify import classify_and_translate
+    from core.pdf_vector.common import numbers
+    from core.translation_filter import _missing_number_tokens
 
     classify_and_translate(rows, translate=translate, profile=profile, source_lang=source_lang or "fr",
                            memory=memory, memory_file=memory_file, memory_location=memory_location, log=log,
@@ -336,6 +338,21 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
             target = one_line(row.get("translation", ""))
             if source == target:
                 continue
+            # 兜底：凡是原文里出现的数字在译文里丢失（含词表、续译或复查草稿等绕过 R5.9 的行），
+            # 一律改标需复核、不写入对照清单，避免图像模型照抄漏数字的译文；同时用 _missing_number_tokens
+            # 放行千分位改写（如 1,955.810 -> 1955.810、1 500 -> 1500），避免误报。
+            if row.get("decision_reason") != "model_review_accepted":
+                src_nums = numbers(source, dates=True)
+                if src_nums:
+                    dst_nums = numbers(target, dates=True)
+                    if any(n not in dst_nums for n in src_nums) and _missing_number_tokens(source, target):
+                        row.update(
+                            translation=row.get("source_text", ""),
+                            translation_source="none",
+                            decision="review",
+                            decision_reason="numeric_mismatch",
+                        )
+                        continue
         else:
             continue
         if not source or not target or source in seen:
@@ -473,6 +490,11 @@ class PdfPageTextListMixin:
             log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
         )
         how = "文字层" if native == len(rows) and not read_by else read_by or "本地文字识别"
+        dropped_nums = sum(
+            1 for r in rows if r.get("decision") == "review" and r.get("decision_reason") == "numeric_mismatch"
+        )
+        if dropped_nums:
+            self._log("WARN", f"{prefix}有 {dropped_nums} 处译文缺少原文数字，已标为需复核，未写入对照清单")
         self._log(
             "INFO",
             f"{prefix}先读出 {len(rows)} 处文字（{how}），翻好 {len(pairs)} 处，交给图像模型照着画",
