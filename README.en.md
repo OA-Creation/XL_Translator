@@ -106,17 +106,25 @@ Each rule can be limited to language pairs and file types, and before saving it 
 
 ## Models
 
-Enter the provider, model name and API key under Settings → Models, then test the connection.
+Configure model connections under Settings → Models and test the connection before translating. Translator separates model access into distinct modes:
 
 ![Settings → Models: text translation, consistency & review and image translation each get their own model](docs/images/readme/en/app-models.png)
 
-| Type | Services |
-|---|---|
-| Cloud | OpenAI, Claude, DeepSeek, Zhipu GLM, Alibaba Bailian, Volcengine Ark, Kimi, MiniMax, Tencent Cloud, Baidu Qianfan, SiliconFlow, Xiaomi MiMo (including domestic Coding Plan / Token Plan presets) and other OpenAI-compatible APIs |
-| Local | Ollama, LM Studio and other OpenAI-compatible local servers |
-| Scanned PDF pages and images | A model that can generate images; scanned text is read more accurately when the translation model accepts images |
+| Access mode | Services | Notes |
+|---|---|---|
+| Cloud API (Recommended, OpenAI-compatible) | OpenAI, Claude, DeepSeek, SiliconFlow, and any OpenAI-compatible API | Pay-as-you-go API keys; default mode with stable high concurrency and automatic backup failover |
+| Domestic plan presets (Cloud API · no proxy) | Alibaba Bailian, Volcengine Ark, Zhipu GLM, Kimi Code, MiniMax, Tencent Cloud (Hunyuan / TokenHub), Baidu Qianfan (plus Xiaomi MiMo) | Built-in Coding Plan / Token Plan endpoint presets for 7 Chinese vendors (alongside Xiaomi MiMo): each uses a **dedicated API key + dedicated Base URL** picked from the Base URL dropdown under Cloud API, with no proxy component needed |
+| Subscription sign-in (OAuth · Experimental) | ChatGPT (Codex), Kimi OAuth, GitHub Copilot, Claude, Google (Gemini / Antigravity) | Uses an on-demand local `CLIProxyAPI` adapter (MIT, bound to `127.0.0.1` on a random port, web control panel disabled) for browser or device-code login; **available for Text Translation and Consistency & Review only** (Image Translation stays Cloud API only) |
+| Local | Ollama, LM Studio, and other OpenAI-compatible local servers | Runs on your computer; documents never leave the device |
+| Scanned PDF pages and images | Cloud API model with image generation | Scanned text is read more accurately when the translation model accepts images |
 
-Files are read and written on your computer. Only the text to translate (page images for scans and pictures) is sent to the model service you configure. With a local model, documents never leave your computer.
+Boundaries and security notes for experimental **Subscription sign-in (OAuth)**:
+
+- **Single risk notice**: switching to Subscription sign-in for the first time shows one risk dialog (Cancel / Continue, no checkbox, no second confirmation) explaining provider terms and active ban enforcement by Anthropic (Claude) and Google (Gemini / Antigravity).
+- **Per-account concurrency & failover**: each subscription account has its own concurrency cap (default **10**, range 1–50, warning above 10), backs off and retries on short 429 rate limits, cools down and fails over to a backup API-key connection when periodic quota is exhausted, and marks accounts for re-login on invalid auth without a retry storm.
+- **Isolated credentials, never exported**: OAuth tokens live in an isolated app-data folder (`0600` on macOS, owner-only `icacls` on Windows), are **never exported** with settings, and are redacted from logs and diagnostics.
+
+Files are read and written on your computer. Only the text to translate (page images for scans and pictures) is sent to the model service you configure. With a local model, documents never leave your computer; for confidential or client files, use a paid Cloud API key or a local model.
 
 ## Interface
 

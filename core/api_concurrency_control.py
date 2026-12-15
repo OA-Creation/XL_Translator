@@ -314,6 +314,17 @@ def _extract_payload_signals(
     quota_blocked = False
     requires_sign_in = False
     reset_at: float | None = None
+    for current in _exception_chain(exc):
+        if getattr(current, "quota_blocked", False):
+            quota_blocked = True
+        if getattr(current, "requires_sign_in", False):
+            requires_sign_in = True
+        if reset_at is None:
+            attr_reset = getattr(current, "reset_at", None)
+            if attr_reset not in (None, ""):
+                parsed = _parse_timestamp_value(attr_reset, now=now)
+                if parsed is not None:
+                    reset_at = parsed
     for payload in _iter_error_payloads(exc):
         stage = str(payload.get("recovery_stage") or "").strip().lower()
         if stage == "quota_blocked":

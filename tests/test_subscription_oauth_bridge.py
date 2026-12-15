@@ -1046,7 +1046,7 @@ class SubscriptionOAuthBridgeTests(IsolatedAppDataTestCase):
             reply = failover_engine.chat("sys", "translate me")
             self.assertEqual(reply, "[backup-cloud|gpt-backup-1] translated")
             self.assertEqual(len(switched), 1)
-            self.assertEqual(switched[0], (sub_conn.id, backup_conn.id, "credential"))
+            self.assertEqual(switched[0], (sub_conn.id, backup_conn.id, "auth_invalid"))
             self.assertEqual(len(backup.requests), 1)
 
             # 2. Quota-blocked subscription also fails over cleanly to backup
