@@ -1088,6 +1088,8 @@ class CalloutItem:
     source_layer: str = "0"
     font_class: str | None = None
     target_is_cjk: bool | None = None
+    char_height: float | None = None
+    wrap_width: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -1121,6 +1123,8 @@ class CalloutPlacement:
     crossed_background_count: int = 0
     array_locked: bool = False
     target_layer: str = ""
+    ref_width: float = 0.0
+    attachment_point: int = 5
 
 
 class _CoarseBoxIndex:
@@ -1586,34 +1590,72 @@ class _CompanionIndex:
         return _lowest_companion_bottom(src_obb, (self._boxes[idx] for idx in sorted(found)))
 
 
+def _callout_char_height(item: CalloutItem) -> float:
+    """返回标注的单行字高（多行 MTEXT 取组码 40，避免用整段多行盒高放大字号）。"""
+    if item.char_height is not None and item.char_height > 1e-6:
+        return item.char_height
+    return max(item.source_obb.height, 1e-6)
+
+
+def _measure_callout_text(
+    item: CalloutItem,
+    trn_h: float,
+    trn_wf: float,
+    fclass: str,
+    h_char: float,
+) -> tuple[str, float, float, float, int]:
+    """测算译文实际盒宽/盒高；单行标签原样返回，多行或超原 41 宽的 MTEXT 复用 ``wrap_lines`` 折行。"""
+    raw_text = item.translated_text
+    raw_w = estimate_clean_text_width(raw_text, trn_h, trn_wf, fclass)
+    is_multiline_src = item.source_obb.height > h_char * 1.15
+    has_breaks = ("\n" in raw_text) or ("^J" in raw_text)
+    wrap_w = item.wrap_width if item.wrap_width > 1e-6 else 0.0
+    if not (is_multiline_src or has_breaks or (wrap_w > 0.0 and raw_w > wrap_w)):
+        return raw_text, raw_w, trn_h, 0.0, 5
+
+    from core.cad_layout_core import wrap_lines
+
+    target_wrap = wrap_w if wrap_w > 0.0 else max(item.source_obb.width, 15.0 * trn_h)
+    normalized = raw_text.replace("^J", "\n")
+    lines, max_line_w = wrap_lines(normalized, target_wrap, trn_h, trn_wf, fclass)
+    box_w = max(max_line_w, 1e-6)
+    box_h = trn_h + max(0, len(lines) - 1) * _MTEXT_LINE_SPACING * trn_h
+    return "\n".join(lines), box_w, box_h, target_wrap, 1
+
+
 def _tier1_slot_obb(
     slot_name: str,
     src_obb: OrientedBox,
     trn_w: float,
     trn_h: float,
     companion_bottom: float | None,
+    *,
+    gap_h: float | None = None,
+    align_left_top: bool = False,
 ) -> OrientedBox | None:
     """在原文局部坐标系内构造指定 Tier 1 槽位的候选 OBB。"""
     rot = src_obb.rotation_deg
     s_left, s_right, s_bottom, s_top = src_obb.local_bounds()
     s_cx = (s_left + s_right) * 0.5
     s_cy = (s_bottom + s_top) * 0.5
-    h = max(s_top - s_bottom, 1e-6)
+    h = max(gap_h if gap_h is not None else (s_top - s_bottom), 1e-6)
     v_gap = C3_TIER1_GAP_RATIO * h
     h_gap = C3_TIER1_INLINE_GAP_RATIO * h
+    x_stack = (s_left + trn_w * 0.5) if align_left_top else s_cx
+    y_inline = (s_top - trn_h * 0.5) if align_left_top else s_cy
 
     if slot_name == "above_flush":
-        return _candidate_obb_from_local(s_cx, s_top + v_gap + trn_h * 0.5, trn_w, trn_h, rot)
+        return _candidate_obb_from_local(x_stack, s_top + v_gap + trn_h * 0.5, trn_w, trn_h, rot)
     if slot_name == "below_flush":
-        return _candidate_obb_from_local(s_cx, s_bottom - v_gap - trn_h * 0.5, trn_w, trn_h, rot)
+        return _candidate_obb_from_local(x_stack, s_bottom - v_gap - trn_h * 0.5, trn_w, trn_h, rot)
     if slot_name == "below_companion":
         if companion_bottom is None:
             return None
-        return _candidate_obb_from_local(s_cx, companion_bottom - v_gap - trn_h * 0.5, trn_w, trn_h, rot)
+        return _candidate_obb_from_local(x_stack, companion_bottom - v_gap - trn_h * 0.5, trn_w, trn_h, rot)
     if slot_name == "right_inline":
-        return _candidate_obb_from_local(s_right + h_gap + trn_w * 0.5, s_cy, trn_w, trn_h, rot)
+        return _candidate_obb_from_local(s_right + h_gap + trn_w * 0.5, y_inline, trn_w, trn_h, rot)
     if slot_name == "left_inline":
-        return _candidate_obb_from_local(s_left - h_gap - trn_w * 0.5, s_cy, trn_w, trn_h, rot)
+        return _candidate_obb_from_local(s_left - h_gap - trn_w * 0.5, y_inline, trn_w, trn_h, rot)
     return None
 
 
@@ -1757,17 +1799,20 @@ def _make_callout_placement(
     leader_points: tuple[tuple[float, float], ...] = (),
     array_locked: bool = False,
     target_layer: str = "",
+    translated_text: str | None = None,
+    ref_width: float = 0.0,
+    attachment_point: int = 5,
 ) -> CalloutPlacement:
     use_mask = bg_cross > 0
     return CalloutPlacement(
         callout_id=item.callout_id,
-        translated_text=item.translated_text,
+        translated_text=item.translated_text if translated_text is None else translated_text,
         tier=tier,
         slot=slot,
         obb=obb,
         height=height,
         width_factor=width_factor,
-        displacement_ratio=_displacement_ratio(item.source_obb, obb, item.source_obb.height),
+        displacement_ratio=_displacement_ratio(item.source_obb, obb, _callout_char_height(item)),
         has_leader=bool(leader_points),
         leader_points=leader_points,
         use_background_mask=use_mask,
@@ -1776,6 +1821,8 @@ def _make_callout_placement(
         crossed_background_count=bg_cross,
         array_locked=array_locked,
         target_layer=target_layer,
+        ref_width=ref_width,
+        attachment_point=attachment_point,
     )
 
 
@@ -1787,18 +1834,26 @@ def _solve_single_callout(
 ) -> CalloutPlacement:
     """按 C3 严格三级铁律（Tier 1 原位 → Tier 2 微滑无引线 → Tier 3 远距细引线）求解单条标注。"""
     src_obb = item.source_obb
-    h_src = max(src_obb.height, 1e-6)
+    h_src = _callout_char_height(item)
     is_cjk = has_cjk(item.translated_text) if item.target_is_cjk is None else item.target_is_cjk
     fclass = _infer_font_class(item.translated_text, item.font_class)
     text_pad = 0.08 * h_src
 
     # ── Tier 1: 原位紧贴槽位（0 引线，绝对优先） ─────────────────────────────
-    best_t1: tuple[float, str, OrientedBox, float, float, int] | None = None
+    best_t1: tuple[float, str, OrientedBox, float, float, int, str, float, int] | None = None
     for tight, tight_penalty in ((False, 0.0), (True, 0.45)):
         trn_h, trn_wf = optical_bilingual_size(h_src, target_is_cjk=is_cjk, tight=tight)
-        trn_w = estimate_clean_text_width(item.translated_text, trn_h, trn_wf, fclass)
+        emit_text, trn_w, trn_box_h, out_ref_w, out_att = _measure_callout_text(item, trn_h, trn_wf, fclass, h_src)
         for slot_name, base_cost in _TIER1_SLOT_ORDER:
-            cand = _tier1_slot_obb(slot_name, src_obb, trn_w, trn_h, companion_bottom)
+            cand = _tier1_slot_obb(
+                slot_name,
+                src_obb,
+                trn_w,
+                trn_box_h,
+                companion_bottom,
+                gap_h=h_src,
+                align_left_top=(out_att == 1),
+            )
             if cand is None:
                 continue
             if index.hits_hard_obstacle(cand, text_pad):
@@ -1806,12 +1861,12 @@ def _solve_single_callout(
             bg_cross = index.count_background_crossings(cand)
             score = base_cost + tight_penalty + C3_BG_LINE_PENALTY * bg_cross
             if best_t1 is None or score < best_t1[0]:
-                best_t1 = (score, slot_name, cand, trn_h, trn_wf, bg_cross)
+                best_t1 = (score, slot_name, cand, trn_h, trn_wf, bg_cross, emit_text, out_ref_w, out_att)
         if best_t1 is not None and not tight:
             break
 
     if best_t1 is not None:
-        _, slot_name, cand, trn_h, trn_wf, bg_cross = best_t1
+        _, slot_name, cand, trn_h, trn_wf, bg_cross, emit_text, out_ref_w, out_att = best_t1
         return _make_callout_placement(
             item,
             tier=1,
@@ -1821,6 +1876,9 @@ def _solve_single_callout(
             width_factor=trn_wf,
             bg_cross=bg_cross,
             target_layer=target_layer,
+            translated_text=emit_text,
+            ref_width=out_ref_w,
+            attachment_point=out_att,
         )
 
     # ── Tier 2: 近距微滑无引线（位移 ≤ 1.8H，0 引线） ─────────────────────────
@@ -1829,24 +1887,26 @@ def _solve_single_callout(
     s_cx = (s_left + s_right) * 0.5
     s_cy = (s_bottom + s_top) * 0.5
     v_gap = C3_TIER1_GAP_RATIO * h_src
-    best_t2: tuple[float, OrientedBox, float, float, int] | None = None
+    best_t2: tuple[float, OrientedBox, float, float, int, str, float, int] | None = None
 
     for tight, tight_penalty in ((False, 0.0), (True, 0.35)):
         trn_h, trn_wf = optical_bilingual_size(h_src, target_is_cjk=is_cjk, tight=tight)
-        trn_w = estimate_clean_text_width(item.translated_text, trn_h, trn_wf, fclass)
+        emit_text, trn_w, trn_box_h, out_ref_w, out_att = _measure_callout_text(item, trn_h, trn_wf, fclass, h_src)
+        x_base = (s_left + trn_w * 0.5) if out_att == 1 else s_cx
+        y_inline = (s_top - trn_box_h * 0.5) if out_att == 1 else s_cy
         # 在上/下/同行带上沿局部 X/Y 做近距微滑，严格控制位移 ≤ 1.8H。
         y_bands = [
-            s_top + v_gap + trn_h * 0.5,
-            s_bottom - v_gap - trn_h * 0.5,
-            s_top + 1.15 * h_src + trn_h * 0.5,
-            s_bottom - 1.15 * h_src - trn_h * 0.5,
-            s_cy,
+            s_top + v_gap + trn_box_h * 0.5,
+            s_bottom - v_gap - trn_box_h * 0.5,
+            s_top + 1.15 * h_src + trn_box_h * 0.5,
+            s_bottom - 1.15 * h_src - trn_box_h * 0.5,
+            y_inline,
         ]
         x_offsets = [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 1.8, -1.8]
         for cy_loc in y_bands:
             for dx_mul in x_offsets:
-                cx_loc = s_cx + dx_mul * h_src
-                cand = _candidate_obb_from_local(cx_loc, cy_loc, trn_w, trn_h, rot)
+                cx_loc = x_base + dx_mul * h_src
+                cand = _candidate_obb_from_local(cx_loc, cy_loc, trn_w, trn_box_h, rot)
                 disp = _displacement_ratio(src_obb, cand, h_src)
                 if disp > C3_TIER2_MAX_SHIFT_RATIO + 1e-6:
                     continue
@@ -1855,13 +1915,13 @@ def _solve_single_callout(
                 bg_cross = index.count_background_crossings(cand)
                 score = disp + tight_penalty + C3_BG_LINE_PENALTY * bg_cross
                 if best_t2 is None or score < best_t2[0]:
-                    best_t2 = (score, cand, trn_h, trn_wf, bg_cross)
+                    best_t2 = (score, cand, trn_h, trn_wf, bg_cross, emit_text, out_ref_w, out_att)
         # 额外尝试同行左右方向微滑（在 0.6H..1.8H 内）
         for side in (1.0, -1.0):
             for gap_mul in (0.7, 1.1, 1.5, 1.75):
                 cx_loc = (s_right + gap_mul * h_src + trn_w * 0.5) if side > 0 else (s_left - gap_mul * h_src - trn_w * 0.5)
                 for dy_mul in (0.0, 0.45, -0.45, 0.9, -0.9):
-                    cand = _candidate_obb_from_local(cx_loc, s_cy + dy_mul * h_src, trn_w, trn_h, rot)
+                    cand = _candidate_obb_from_local(cx_loc, y_inline + dy_mul * h_src, trn_w, trn_box_h, rot)
                     disp = _displacement_ratio(src_obb, cand, h_src)
                     if disp > C3_TIER2_MAX_SHIFT_RATIO + 1e-6:
                         continue
@@ -1870,10 +1930,10 @@ def _solve_single_callout(
                     bg_cross = index.count_background_crossings(cand)
                     score = disp + tight_penalty + C3_BG_LINE_PENALTY * bg_cross
                     if best_t2 is None or score < best_t2[0]:
-                        best_t2 = (score, cand, trn_h, trn_wf, bg_cross)
+                        best_t2 = (score, cand, trn_h, trn_wf, bg_cross, emit_text, out_ref_w, out_att)
 
     if best_t2 is not None:
-        _, cand, trn_h, trn_wf, bg_cross = best_t2
+        _, cand, trn_h, trn_wf, bg_cross, emit_text, out_ref_w, out_att = best_t2
         return _make_callout_placement(
             item,
             tier=2,
@@ -1883,18 +1943,21 @@ def _solve_single_callout(
             width_factor=trn_wf,
             bg_cross=bg_cross,
             target_layer=target_layer,
+            translated_text=emit_text,
+            ref_width=out_ref_w,
+            attachment_point=out_att,
         )
 
     # ── Tier 3: 远距净空极细引线兜底（位移 > 3.0H 才允许生成 LEADER） ──────────
     trn_h, trn_wf = optical_bilingual_size(h_src, target_is_cjk=is_cjk, tight=True)
-    trn_w = estimate_clean_text_width(item.translated_text, trn_h, trn_wf, fclass)
+    emit_text, trn_w, trn_box_h, out_ref_w, out_att = _measure_callout_text(item, trn_h, trn_wf, fclass, h_src)
     best_t3: tuple[float, OrientedBox, int] | None = None
     radii = (3.4, 4.2, 5.2, 6.5, 8.0, 10.0, 13.0, 17.0, 22.0, 26.0)
     angles_deg = (90, 270, 0, 180, 45, 135, 315, 225, 30, 60, 120, 150, 210, 240, 300, 330)
     half_src_w = src_obb.width * 0.5
     half_src_h = src_obb.height * 0.5
     half_trn_w = trn_w * 0.5
-    half_trn_h = trn_h * 0.5
+    half_trn_h = trn_box_h * 0.5
 
     for r_mul in radii:
         for deg in angles_deg:
@@ -1903,7 +1966,7 @@ def _solve_single_callout(
             # 按边缘净距 r_mul * h_src 外推，确保 displacement > 3.0H。
             cx_loc = s_cx + cos_d * (half_src_w + half_trn_w + r_mul * h_src)
             cy_loc = s_cy + sin_d * (half_src_h + half_trn_h + r_mul * h_src)
-            cand = _candidate_obb_from_local(cx_loc, cy_loc, trn_w, trn_h, rot)
+            cand = _candidate_obb_from_local(cx_loc, cy_loc, trn_w, trn_box_h, rot)
             disp = _displacement_ratio(src_obb, cand, h_src)
             if disp <= C3_TIER3_MIN_SHIFT_RATIO + 1e-6:
                 continue
@@ -1920,7 +1983,7 @@ def _solve_single_callout(
         _, cand, bg_cross = best_t3
     else:
         # 极端兜底：外推至正上方 3.5H 净空并附细引线。
-        cand = _candidate_obb_from_local(s_cx, s_top + 3.5 * h_src + half_trn_h, trn_w, trn_h, rot)
+        cand = _candidate_obb_from_local(s_cx, s_top + 3.5 * h_src + half_trn_h, trn_w, trn_box_h, rot)
         bg_cross = index.count_background_crossings(cand)
 
     leader_pts = _build_leader_polyline(src_obb, cand, h_src)
@@ -1934,6 +1997,9 @@ def _solve_single_callout(
         bg_cross=bg_cross,
         leader_points=leader_pts,
         target_layer=target_layer,
+        translated_text=emit_text,
+        ref_width=out_ref_w,
+        attachment_point=out_att,
     )
 
 
@@ -2005,27 +2071,37 @@ def plan_local_callout_bilingual(
     for cluster in _detect_array_clusters(items, check_stop):
         if check_stop is not None:
             check_stop()
-        best_choice: tuple[int, float, str, list[tuple[int, OrientedBox, float, float, int]]] | None = None
+        best_choice: tuple[int, float, str, list[tuple[int, OrientedBox, float, float, int, str, float, int]]] | None = None
         for slot_name, base_cost in _TIER1_SLOT_ORDER:
             for tight, tight_penalty in ((False, 0.0), (True, 0.45)):
-                staged: list[tuple[int, OrientedBox, float, float, int]] = []
+                staged: list[tuple[int, OrientedBox, float, float, int, str, float, int]] = []
                 staged_obbs: list[OrientedBox] = []
                 total_score = 0.0
                 for idx in cluster:
                     item = items[idx]
-                    h_src = max(item.source_obb.height, 1e-6)
+                    h_src = _callout_char_height(item)
                     is_cjk = has_cjk(item.translated_text) if item.target_is_cjk is None else item.target_is_cjk
                     fclass = _infer_font_class(item.translated_text, item.font_class)
                     trn_h, trn_wf = optical_bilingual_size(h_src, target_is_cjk=is_cjk, tight=tight)
-                    trn_w = estimate_clean_text_width(item.translated_text, trn_h, trn_wf, fclass)
+                    emit_text, trn_w, trn_box_h, out_ref_w, out_att = _measure_callout_text(
+                        item, trn_h, trn_wf, fclass, h_src,
+                    )
                     comp_bot = companion_below(idx)
-                    cand = _tier1_slot_obb(slot_name, item.source_obb, trn_w, trn_h, comp_bot)
+                    cand = _tier1_slot_obb(
+                        slot_name,
+                        item.source_obb,
+                        trn_w,
+                        trn_box_h,
+                        comp_bot,
+                        gap_h=h_src,
+                        align_left_top=(out_att == 1),
+                    )
                     if cand is None:
                         continue
                     if grid.hits_hard_obstacle(cand, 0.08 * h_src, extra_boxes=staged_obbs):
                         continue
                     bg_cross = grid.count_background_crossings(cand)
-                    staged.append((idx, cand, trn_h, trn_wf, bg_cross))
+                    staged.append((idx, cand, trn_h, trn_wf, bg_cross, emit_text, out_ref_w, out_att))
                     staged_obbs.append(cand)
                     total_score += base_cost + tight_penalty + C3_BG_LINE_PENALTY * bg_cross
 
@@ -2044,26 +2120,28 @@ def plan_local_callout_bilingual(
         _, _, locked_slot, staged = best_choice
         # 水平排 above/below 槽位统一拉平局部 Y 基线，杜绝同一排微差抖动。
         aligned_staged = staged
-        if locked_slot in {"above_flush", "below_flush"} and len(staged) >= 2:
+        if locked_slot in {"above_flush", "below_flush"} and len(staged) >= 2 and all(row[7] == 5 for row in staged):
             ref_rot = items[staged[0][0]].source_obb.rotation_deg
-            local_ys = [_to_local(cand.cx, cand.cy, ref_rot)[1] for _, cand, _, _, _ in staged]
+            local_ys = [_to_local(cand.cx, cand.cy, ref_rot)[1] for _, cand, _, _, _, _, _, _ in staged]
             unified_y = max(local_ys) if locked_slot == "above_flush" else min(local_ys)
-            realigned: list[tuple[int, OrientedBox, float, float, int]] = []
+            realigned: list[tuple[int, OrientedBox, float, float, int, str, float, int]] = []
             realigned_obbs: list[OrientedBox] = []
             all_ok = True
-            for idx, cand, trn_h, trn_wf, _ in staged:
+            for idx, cand, trn_h, trn_wf, _, emit_text, out_ref_w, out_att in staged:
                 lx, _ = _to_local(cand.cx, cand.cy, ref_rot)
                 new_cand = _candidate_obb_from_local(lx, unified_y, cand.width, cand.height, cand.rotation_deg)
-                h_src = max(items[idx].source_obb.height, 1e-6)
+                h_src = _callout_char_height(items[idx])
                 if grid.hits_hard_obstacle(new_cand, 0.08 * h_src, extra_boxes=realigned_obbs):
                     all_ok = False
                     break
-                realigned.append((idx, new_cand, trn_h, trn_wf, grid.count_background_crossings(new_cand)))
+                realigned.append(
+                    (idx, new_cand, trn_h, trn_wf, grid.count_background_crossings(new_cand), emit_text, out_ref_w, out_att)
+                )
                 realigned_obbs.append(new_cand)
             if all_ok:
                 aligned_staged = realigned
 
-        for idx, cand, trn_h, trn_wf, bg_cross in aligned_staged:
+        for idx, cand, trn_h, trn_wf, bg_cross, emit_text, out_ref_w, out_att in aligned_staged:
             placed(idx, _make_callout_placement(
                 items[idx],
                 tier=1,
@@ -2074,6 +2152,9 @@ def plan_local_callout_bilingual(
                 bg_cross=bg_cross,
                 array_locked=True,
                 target_layer=target_layers[idx],
+                translated_text=emit_text,
+                ref_width=out_ref_w,
+                attachment_point=out_att,
             ))
             grid.add_text_box(cand)
 
@@ -5056,6 +5137,8 @@ def _apply_v3_bilingual_writeback(
                     translated_text=tr_plain,
                     source_obb=group_obbs.get(hid, geom.obb),
                     source_layer=geom.layer,
+                    char_height=geom.height,
+                    wrap_width=geom.ref_width if geom.entity_type == "MTEXT" else 0.0,
                 )
             )
             meta_by_id[cid] = (hid, unit, geom)
@@ -5130,18 +5213,23 @@ def _apply_v3_bilingual_writeback(
             mtext_style = _pick_v3_text_style(
                 placed.translated_text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
             )
+            if placed.attachment_point == 1:
+                p_left, _p_right, _p_bottom, p_top = placed.obb.local_bounds()
+                wx, wy = _from_local(p_left, p_top, placed.obb.rotation_deg)
+            else:
+                wx, wy = placed.obb.cx, placed.obb.cy
             emitted = build_bilingual_mtext_records(
                 encoded,
-                x=placed.obb.cx,
-                y=placed.obb.cy,
+                x=wx,
+                y=wy,
                 height=placed.height,
                 layer=target_layer,
                 handle=handles.next(),
                 owner_handle=owner_handle,
                 style=mtext_style,
                 rotation_deg=placed.obb.rotation_deg,
-                attachment_point=5,
-                ref_width=0.0,
+                attachment_point=placed.attachment_point,
+                ref_width=placed.ref_width,
                 width_factor=placed.width_factor,
                 use_background_mask=placed.use_background_mask,
                 mask_flags=placed.mask_flags or MTEXT_BG_MASK_DRAWING_COLOR,
