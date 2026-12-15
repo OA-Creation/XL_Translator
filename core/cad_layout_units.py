@@ -24,7 +24,14 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from core.cad_bilingual_v3 import _CoarseBoxIndex, _slack, resolve_dxf_text_geometry
+from core.cad_bilingual_v3 import (
+    _QUERY_MAX_CELLS,
+    _CoarseBoxIndex,
+    _grid_cell_range,
+    _safe_cell_size,
+    _slack,
+    resolve_dxf_text_geometry,
+)
 from core.cad_layout import _collect_entities, _style_fonts
 from core.text_language import (
     FOREIGN,
@@ -227,17 +234,19 @@ class _BoxGrid:
 
     def __init__(self, boxes: Sequence[_Box]) -> None:
         self._boxes = list(boxes)
-        heights = sorted(b.height for b in self._boxes if b.height > 0) or [1.0]
-        self._cell = max(heights[len(heights) // 2] * 4.0, 1e-3)
+        heights = sorted(b.height for b in self._boxes if math.isfinite(b.height) and b.height > 0) or [1.0]
+        self._cell = _safe_cell_size(heights[len(heights) // 2] * 4.0)
         self._grid: dict[tuple[int, int], list[int]] = {}
         self._big = _CoarseBoxIndex(self._cell)
         inv = 1.0 / self._cell
         for idx, b in enumerate(self._boxes):
-            ix0, ix1 = math.floor(b.left * inv), math.floor(b.right * inv)
-            iy0, iy1 = math.floor(b.bottom * inv), math.floor(b.top * inv)
-            if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 256:
+            if not (math.isfinite(b.left) and math.isfinite(b.bottom) and math.isfinite(b.right) and math.isfinite(b.top)):
+                continue
+            cells = _grid_cell_range(b.left, b.bottom, b.right, b.top, inv, 256)
+            if cells is None:
                 self._big.insert(idx, b.left, b.bottom, b.right, b.top)
                 continue
+            ix0, ix1, iy0, iy1 = cells
             for ix in range(ix0, ix1 + 1):
                 for iy in range(iy0, iy1 + 1):
                     self._grid.setdefault((ix, iy), []).append(idx)
@@ -246,11 +255,12 @@ class _BoxGrid:
         if not self._boxes:
             return []
         s_min_x, s_min_y, s_max_x, s_max_y = _slack((min_x, min_y, max_x, max_y))
-        inv = 1.0 / self._cell
-        ix0, ix1 = math.floor(s_min_x * inv), math.floor(s_max_x * inv)
-        iy0, iy1 = math.floor(s_min_y * inv), math.floor(s_max_y * inv)
-        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 4096:
+        cells = _grid_cell_range(s_min_x, s_min_y, s_max_x, s_max_y, 1.0 / self._cell, _QUERY_MAX_CELLS)
+        if cells is None:
             return list(self._boxes)
+        ix0, ix1, iy0, iy1 = cells
+        if ix0 > ix1 or iy0 > iy1:
+            return []
         found: set[int] = set(self._big.query(s_min_x, s_min_y, s_max_x, s_max_y))
         grid = self._grid
         for ix in range(ix0, ix1 + 1):
