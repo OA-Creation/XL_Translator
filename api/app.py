@@ -20,7 +20,7 @@ from api.task_manager import (
     TaskNotFoundError,
     TranslationTaskManager,
 )
-from core import maintenance, startup_imports, tm_manager
+from core import maintenance, startup_imports, subscription_proxy, tm_manager
 from core.task_history import TaskHistoryError
 from core.model_auto_upgrade import auto_upgrade_models_on_startup
 from core import startup_timing
@@ -35,6 +35,7 @@ from api.routes import (
     pdf2docx as pdf2docx_routes,
     pdf_components as pdf_components_routes,
     pdf_routes as pdf_route_routes,
+    subscription_component as subscription_component_routes,
     settings as settings_routes,
     surfaces as surfaces_routes,
     domains as domains_routes,
@@ -176,6 +177,7 @@ def create_app(
         # workspaces behind and the history stuck on "running".  Give the
         # runners their chance to unwind instead.
         await run_in_threadpool(instance.state.task_manager.shutdown)
+        await run_in_threadpool(subscription_proxy.shutdown_default_proxy)
 
     app = FastAPI(title="Translator Sidecar API", version="1", lifespan=lifespan)
     app.add_middleware(
@@ -207,6 +209,7 @@ def create_app(
     pdf2docx_routes.register(app)
     pdf_components_routes.register(app)
     pdf_route_routes.register(app)
+    subscription_component_routes.register(app)
 
     @app.middleware("http")
     async def require_loopback_token(request, call_next):
