@@ -82,7 +82,9 @@ def _layers(records):
     return out
 
 
-def test_each_version_gets_its_own_layer_and_only_the_chosen_one_is_on(tmp_path):
+def test_each_version_gets_its_own_layer_and_only_the_chosen_one_is_on(tmp_path, monkeypatch):
+    # 标注的替代文字另由 cad_dimension_text 翻（*D 图块在标注图层上）；这里只看各版图层
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_DIMENSION_TEXT", "0")
     result, records, messages = _run(tmp_path)
     layers = _layers(records)
     assert {"XLT_ZH", "XLT_FR", "XLT_ZH-FR"} <= set(layers)

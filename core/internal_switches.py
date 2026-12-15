@@ -28,8 +28,8 @@ Removed on 2026-12-14 (issue #666), core and flow switches: ``ordered_batching``
 ``user_rules_skip_memory`` and the seven ``align_*`` switches.
 
 What is left: four experiment knobs that stay off (``skeleton_first``, ``json_output``, ``sampling_temperature``,
-``tm_fuzzy_examples``) so the ruler can measure them again, and new switches waiting for a verification batch
-(docs/VERIFICATION_BATCHES.md).
+``tm_fuzzy_examples``) so the ruler can measure them again, switches turned on in verification batch 7 (kept one
+release as rollback), and switches waiting for a verification batch or decision (docs/VERIFICATION_BATCHES.md).
 """
 
 from __future__ import annotations
@@ -52,17 +52,17 @@ TM_FUZZY_EXAMPLES = "tm_fuzzy_examples"
 # PDF 按页自动选择：扫描页要整页图像翻译、却没有图像翻译模型时，不再整页保留原样，改走原位替换（core/pdf_vector）：
 # 本地文字识别（PP-OCR）找出每行字，有能看图的文本模型时逐框再读一遍，译文走统一核心；每行按底色盖住原文、写上
 # 译文；底色不干净（压在照片、印章、手写上）的行不盖，保留原文列入「需复核」。会改译文（以前这类页没有译文），
-# 先默认关，等批测（docs/VERIFICATION_BATCHES.md）。有图像模型时扫描页照旧整页图像翻译。
+# 批测第 7 批（2026-12-14）不变差后默认开。有图像模型时扫描页照旧整页图像翻译。
 PDF_SCAN_OVERLAY_FALLBACK = "pdf_scan_overlay_fallback"
 # PDF 扫描件叠的看不见的文字层（可搜索 PDF，core/pdf_vector/hidden_text.py）：除了渲染模式 3，字照常画但被后画的
 # 整页扫描图盖住的（ABBYY「文字在页面图像下面」）、透明度为 0 的（没装 PDF 处理组件时也认）也不算看得见的字；扫描
 # 图上另有少量看得见的字（扫描后加的页脚、水印字）的页仍是扫描页。这些页以前按文字页段落重排或转 Word，译文写在
 # 扫描图上面、原图里的字没盖住；现在按扫描页走：有图像模型整页图像翻译，没有时（开关 pdf_scan_overlay_fallback）
-# 识别后盖字。盖字时只拿掉看不见的那层字，看得见的字留着照常翻。会改译文，先默认关，等批测。
+# 识别后盖字。盖字时只拿掉看不见的那层字，看得见的字留着照常翻。会改译文；批测第 7 批（2026-12-14）不变差后默认开。
 PDF_SCAN_HIDDEN_TEXT = "pdf_scan_hidden_text"
 # PDF 段落重排（BabelDOC）静默跳过旋转 90°/270° 的竖排文字行（反馈 #43：发票左侧竖排的阿拉伯文窄条原样留着），
 # 逐页检查以前只看横排成句行、看不见它们，判通过。开着时这类行原样留在译文里就判「有段落没有翻译」，退回别的
-# 方式（原位替换能处理竖排）。会改走法，先默认关，等批测。
+# 方式（原位替换能处理竖排）。会改走法；批测第 7 批（2026-12-14）不变差后默认开。
 PDF_CHECK_ROTATED_UNTRANSLATED = "pdf_check_rotated_untranslated"
 # PDF 原位替换、扫描页逐框读字：目录和条文里的条目不再接成一段（core.pdf_vector.extract.entry_starts），上一行
 # 以条目号开头（「6.4」「Appendix A」）或以引导点加页码结尾、下一行又以条目号开头（「6.5」「6. 5」「Appendix B」）
@@ -75,17 +75,17 @@ PDF_INPLACE_TOC_ENTRIES = "pdf_inplace_toc_entries"
 # CAD 仅译文：四周没有格线的多行文字（说明、图名、引出注释）译文变长时也防溢出（core.cad_loose_mtext）。
 # 以前只管格子里的多行文字，格子外的不缩也不报告：没设宽度的一行伸过旁边的文字、线，设了宽度的多折几行压到下面。
 # 现在按单行文字那套边界缩字宽/字高（顶、中对齐的一行缩后插入点下移，基线不动），设了宽度的按下方（上方）最近的
-# 文字和线缩，到最小比例仍放不下进报告。只改大小，不改译文；默认关，等批测。
+# 文字和线缩，到最小比例仍放不下进报告。只改大小，不改译文；批测第 7 批（2026-12-14）不变差后默认开。
 CAD_LOOSE_MTEXT_FIT = "cad_loose_mtext_fit"
 
 # CAD 仅译文：「对齐」「布满」（72=3/5）的单行文字不再整条跳过防溢出（core.cad_aligned_text）。以前这类文字由
 # CAD 撑满原来两点之间，长译文「对齐」的缩成极小的字、「布满」的压成一条；现在按两点间距÷译文自然宽度算压缩比，
 # 比默认缩放比例还小的改普通左对齐、字高不变，交给常规防溢出缩，放不下进报告；「对齐」明显变短的改居中保原字高。
-# 只改摆放，不改译文；默认关，等批测。
+# 只改摆放，不改译文；批测第 7 批（2026-12-14）不变差后默认开。
 CAD_ALIGNED_TEXT_FIT = "cad_aligned_text_fit"
 
-# CAD 补漏翻（core.cad_translation.extract_cad_text_units，CAD_translator 调研 2026-12-12 第 4 节）。会改译文，
-# 先默认关，等批测（docs/VERIFICATION_BATCHES.md）。
+# CAD 补漏翻（core.cad_translation.extract_cad_text_units，CAD_translator 调研 2026-12-12 第 4 节）。会改译文；
+# 下面三个和合并拆开文字、字间空格、图层上下文都在批测第 7 批（2026-12-14）不变差后默认开。
 #: 不是当前布局的那些布局（图块里的 *Paper_Space0、*Paper_Space1……）上的文字也翻；以前只翻模型空间和当前布局。
 CAD_OTHER_LAYOUTS = "cad_other_layouts"
 #: 尺寸标注：带 <> 又有真实词的替代文字（「<> 通长」）冻结 <> 后翻；标注图上显示的那份（组码 2 指向的 *D 匿名图块）
@@ -106,7 +106,7 @@ CAD_LAYER_CONTEXT = "cad_layer_context"
 
 # CAD 仅译文：有明确边界的短标签（单行文字），译文要缩到默认比例以下才放得下的，写回前把可用宽度折成字符数，
 # 带原文、当前译文、上限请模型改短一次（core.fit_shorten，登记成 R6.9）。不超上限、数字代号不少、过了图纸的
-# 数字检查和关键信息核对才采用，报告里标「为放下而改短」并列需复核，不进记忆库。多一次模型请求；默认关，等批测。
+# 数字检查和关键信息核对才采用，报告里标「为放下而改短」并列需复核，不进记忆库。多一次模型请求；批测第 7 批（2026-12-14）不变差后默认开。
 CAD_SHORTEN_TO_FIT = "cad_shorten_to_fit"
 #: CAD 排版第 2 步（maple 2026-12-14 确认的排版方案）：双语时也把拆开写的文字合成一个翻译单元（同一行左右挨着的、
 #: 上下拆行的、逐字的），译文按整组的位置排；原图已经带着目标语言对照的（中文旁的法文、法文旁的中文）不再翻一遍；
@@ -124,30 +124,30 @@ CAD_TARGET_LANGUAGE_CHECK = "cad_target_language_check"
 CAD_LAYOUT_CORE = "cad_layout_core"
 #: 记忆库整段复用（一格、一个标签单独就是这条词条）时首字母按习惯大写（core.tm_case.fit_standalone_case）：
 #: 记忆库里存的「système aéraulique」单独成行时写成「Système aéraulique」；缩写、单位、带数字的不改，原文本身
-#: 小写开头的拉丁文字照原文。词条提示词「必须采用」那句同时写明可按语法调整大小写。会改译文：默认关，等批测。
+#: 小写开头的拉丁文字照原文。词条提示词「必须采用」那句同时写明可按语法调整大小写。会改译文；批测第 7 批（2026-12-14）不变差后默认开。
 TM_STANDALONE_CASE = "tm_standalone_case"
 _DEFAULTS: dict[str, bool] = {
     JSON_OUTPUT: False,
     SAMPLING_TEMPERATURE: False,
     SKELETON_FIRST: False,
     TM_FUZZY_EXAMPLES: False,
-    CAD_LOOSE_MTEXT_FIT: False,
-    CAD_ALIGNED_TEXT_FIT: False,
-    PDF_SCAN_OVERLAY_FALLBACK: False,
+    CAD_LOOSE_MTEXT_FIT: True,
+    CAD_ALIGNED_TEXT_FIT: True,
+    PDF_SCAN_OVERLAY_FALLBACK: True,
     PDF_INPLACE_TOC_ENTRIES: False,
-    PDF_SCAN_HIDDEN_TEXT: False,
-    PDF_CHECK_ROTATED_UNTRANSLATED: False,
-    CAD_OTHER_LAYOUTS: False,
-    CAD_DIMENSION_TEXT: False,
-    CAD_MLEADER_TEXT: False,
-    CAD_TEXT_MERGE: False,
-    CAD_CJK_SPACES: False,
-    CAD_LAYER_CONTEXT: False,
-    CAD_SHORTEN_TO_FIT: False,
+    PDF_SCAN_HIDDEN_TEXT: True,
+    PDF_CHECK_ROTATED_UNTRANSLATED: True,
+    CAD_OTHER_LAYOUTS: True,
+    CAD_DIMENSION_TEXT: True,
+    CAD_MLEADER_TEXT: True,
+    CAD_TEXT_MERGE: True,
+    CAD_CJK_SPACES: True,
+    CAD_LAYER_CONTEXT: True,
+    CAD_SHORTEN_TO_FIT: True,
     CAD_LAYOUT_UNITS: False,
     CAD_TARGET_LANGUAGE_CHECK: False,
     CAD_LAYOUT_CORE: False,
-    TM_STANDALONE_CASE: False,
+    TM_STANDALONE_CASE: True,
 }
 
 _TRUE = {"1", "true", "on", "yes"}

@@ -420,6 +420,7 @@ class _FakeGarbledFitzPage:
 
 
 class TestA04PdfGarbledAndRotation(IsolatedAppDataTestCase):
+    @patch.dict("os.environ", {"TRANSLATOR_SWITCH_PDF_SCAN_HIDDEN_TEXT": "0"})  # 假页面没有 rect、绘制顺序
     def test_garbled_text_layer_detection_and_reroute(self) -> None:
         # 正常中英法与工程参数文本绝不误判
         assert not is_garbled_text_layer("本工程采用 C30 混凝土，抗压强度 30 MPa，钢筋直径 12 mm。")

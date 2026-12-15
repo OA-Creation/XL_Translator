@@ -160,7 +160,7 @@ class PromptBlockTests(unittest.TestCase):
         ])
         texts = ["说明", "说明", "采用甲级防火门", "甲"]
         block = build_prompt_block([index.scan(text) for text in texts], "法文")
-        self.assertIn("必须采用（可按法文语法调整词形）：", block)
+        self.assertIn("必须采用（可按法文语法调整词形，句首或单独成行时首字母按习惯大写）：", block)
         self.assertIn("- [第 3 条] 甲级防火门 → porte coupe-feu de classe A", block)
         self.assertIn("- [第 4 条] 甲：a. A（配电回路编号）；b. Partie A（合同甲方）；c. 原样保留（编号的一部分）", block)
 
