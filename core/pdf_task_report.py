@@ -517,6 +517,23 @@ def _route_summary_lines(record: PdfFileRecord) -> list[str]:
     return lines
 
 
+def _ocr_patch_review_lines(record: PdfFileRecord) -> list[str]:
+    """图像重绘局部定位替换未能自动修好的条目：在页面报告里逐项列出「原文 vs 译图」。"""
+    lines: list[str] = []
+    for page in sorted(record.pages, key=lambda item: item.page_number):
+        items = getattr(page, "ocr_patch_review_items", None) or []
+        if not items:
+            continue
+        lines.append(f"- 第 {page.page_number} 页待复核数字/单位标记（{len(items)} 处，已在译图对应位置标出「待复核」）：")
+        for idx, item in enumerate(items, 1):
+            src_val = str(item.get("source_value") or "").strip() or "（未知）"
+            printed = str(item.get("printed_value") or "").strip() or "（缺失）"
+            reason = str(item.get("reason") or "").strip()
+            detail = f"（{reason}）" if reason else ""
+            lines.append(f"  - #{idx} 原文「{src_val}」 vs 译图「{printed}」{detail}")
+    return lines
+
+
 def _route_report_lines(record: PdfFileRecord) -> list[str]:
     """翻译方式（Beta 分支）：文件判断成什么、走了哪条路、没有图像模型而保留的页。"""
     lines: list[str] = []
@@ -775,6 +792,7 @@ def _summary_to_report(summary: PdfTaskSummary, material_root: str | Path | None
                 f"{max(0, file_record.page_count - file_record.skipped_oversize_page_count)} 页参与翻译",
                 *_kept_by_setting_lines(file_record),
                 *_inplace_report_lines(file_record),
+                *_ocr_patch_review_lines(file_record),
                 *_route_report_lines(file_record),
                 f"- 自动修正比例的页：{file_record.emergency_ratio_normalized_count}",
                 f"- 自动检查发现问题、待复核的页：{file_record.quality_flagged_page_count}",

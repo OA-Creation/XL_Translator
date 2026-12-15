@@ -224,6 +224,11 @@ class PdfImageGenerationMixin:
                 # 重做后内容大小正常了：上一张缩小的图作废。
                 shrunk_fallback = None
             if quality.ok and check_ctx is not None:
+                if page_source:
+                    doc_ctx_map = getattr(self, "_page_doc_contexts", None)
+                    if isinstance(doc_ctx_map, dict):
+                        with self._page_text_lock:
+                            doc_ctx_map[(str(page_source), int(page_record.page_number))] = str(document_context or "")
                 verdict = self._verify_redrawn_page_content(
                     image_bytes,
                     check_ctx,

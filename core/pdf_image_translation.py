@@ -1701,6 +1701,8 @@ class PdfImageTranslationRunner(
         self._page_text_contexts: dict[tuple[str, int], Any] = {}
         self._page_reread_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
         self._page_reread_failed: set[tuple[str, int]] = set()
+        self._page_doc_contexts: dict[tuple[str, int], str] = {}
+        self._ocr_repaired_images: set[tuple[str, int, str]] = set()
         self._image_overlay_fallback_pages: set[tuple[str, int]] = set()
         # 扫描件没有文字层，开始时写不出整份说明：读出前几页的字后再写一份，整份共用（core/pdf_scan_scene.py）
         self._scan_scene_gates: dict[str, Any] = {}
@@ -2780,8 +2782,8 @@ class PdfImageTranslationRunner(
                         )
 
                 if not fatal_error:
-                    # 图像重绘在重试一次后仍有数字/单位不一致的 PDF 页，改走原图覆盖（保留原始数字与水印像素）
-                    self._fallback_image_number_mismatch_pages(prepared_files)
+                    # 图像重绘在重试一次后仍有数字/单位不一致的页，执行双图 OCR 定位替换与原位「待复核」标注
+                    self._repair_image_number_mismatch_pages(prepared_files)
                     # 原位替换的页在整份文件的其余页翻完后处理，仍算「翻译」阶段：它的识别、
                     # 翻译和写回占了这类图纸的大部分时间，放到「生成文件」里进度会停在 90%。
                     self._run_inplace_pages_for_translation(prepared_files, total_pages)
@@ -3978,7 +3980,7 @@ class PdfImageTranslationRunner(
             self._finalize_image_record(record, prepared)
             return
 
-        self._fallback_image_number_mismatch_pages_for_record(record, prepared)
+        self._repair_image_number_mismatch_pages_for_record(record, prepared)
         self._run_inplace_pages(record, prepared)
         self._refresh_file_record_counts(record)
         if self._failed_because_text_requests_all_failed(record):

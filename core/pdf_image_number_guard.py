@@ -336,6 +336,19 @@ def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -
     elif src_kg > 0 and out_kg == 0 and out_ton > src_ton:
         nums = "、".join(list(dict.fromkeys(n for n, u in src_pairs if u == "kg"))[:3])
         issues.append(f"{nums} 原文为公斤/kg，译图未保留公斤/kg 且多出吨")
+    if issues:
+        return issues
+
+    # 同一个数值在译图中同时被标成「吨」和「公斤/kg」（例如一处 22.735 吨/طن、另一处误译成 22.735 公斤）
+    out_by_num: dict[str, set[str]] = {}
+    for num, unit in out_pairs:
+        out_by_num.setdefault(num, set()).add(unit)
+    src_by_num: dict[str, set[str]] = {}
+    for num, unit in src_pairs:
+        src_by_num.setdefault(num, set()).add(unit)
+    for num, units in out_by_num.items():
+        if {"ton", "kg"}.issubset(units) and not {"ton", "kg"}.issubset(src_by_num.get(num, set())):
+            issues.append(f"{num} 在译图中同时出现吨与公斤/kg，单位不一致")
     return issues
 
 
@@ -675,13 +688,16 @@ def merge_ocr_rows_to_lines(rows: Sequence[Any]) -> list[str]:
 
 @dataclass
 class PageTextCheckContext:
-    """预读字阶段为这一页留下的核对基线（供重绘后确定性校验使用）。"""
+    """预读字阶段为这一页留下的核对基线（供重绘后确定性校验与双图 OCR 定位替换使用）。"""
 
     source_texts: list[str] = field(default_factory=list)
     approved_targets: list[str] = field(default_factory=list)
     pre_read_issues: list[str] = field(default_factory=list)
     unlisted_prose_count: int = 0
     has_ocr_source: bool = False
+    translation_pairs: list[tuple[str, str]] = field(default_factory=list)
+    source_boxes: list[dict[str, Any]] = field(default_factory=list)
+    source_box_page_size: tuple[float, float] = (0.0, 0.0)
 
 
 @dataclass(frozen=True)

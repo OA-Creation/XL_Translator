@@ -412,12 +412,18 @@ def _read_literal(row: dict) -> bool:
             and row.get("origin") in {"model_read", "ocr"})
 
 
-def _build_check_context(rows: list[dict]) -> Any:
-    """把预读与预翻结果整理成重绘后核对用的基线（可靠原文、定稿句、预检疑点、未列清单的正文行数）。"""
+def _build_check_context(
+    rows: list[dict],
+    *,
+    translation_pairs: list[tuple[str, str]] | None = None,
+    page_box_size: tuple[float, float] = (0.0, 0.0),
+) -> Any:
+    """把预读与预翻结果整理成重绘后核对用的基线（可靠原文、定稿句、预检疑点、未列清单的正文行数与源框）。"""
     from core.pdf_image_number_guard import PageTextCheckContext
 
     source_texts: list[str] = []
     approved_targets: list[str] = []
+    source_boxes: list[dict[str, Any]] = []
     unlisted_prose = 0
     num_bad = 0
     unit_bad = 0
@@ -432,6 +438,18 @@ def _build_check_context(rows: list[dict]) -> Any:
         decision = row.get("decision")
         reason = row.get("decision_reason")
         unsure_num = bool(row.get("unsure_numeric") or row.get("ocr_vision_digit_conflict"))
+        display_box = row.get("display_box")
+        if display_box and len(display_box) == 4:
+            source_boxes.append(
+                {
+                    "source_text": source,
+                    "display_box": [float(v) for v in display_box],
+                    "display_rotation": int(row.get("display_rotation") or 0),
+                    "origin": str(origin or "ocr"),
+                    "unsure_numeric": bool(row.get("unsure_numeric")),
+                    "ocr_vision_digit_conflict": bool(row.get("ocr_vision_digit_conflict")),
+                }
+            )
 
         if origin == "native":
             source_texts.append(source)
@@ -482,6 +500,9 @@ def _build_check_context(rows: list[dict]) -> Any:
         pre_read_issues=pre_issues,
         unlisted_prose_count=unlisted_prose,
         has_ocr_source=(ocr_like > 0 and ocr_like >= native_like),
+        translation_pairs=list(translation_pairs or ()),
+        source_boxes=source_boxes,
+        source_box_page_size=page_box_size,
     )
 
 
@@ -552,6 +573,7 @@ class PdfPageTextListMixin:
         if component_ready or not image_source:
             # 扫描页逐框读字可能要几分钟：开头先说一声，运行日志不会长时间没动静、像出图卡住了
             self._log("INFO", f"{prefix}先读这一页的字、翻好，再交给图像模型照着画……")
+        page_box_size: tuple[float, float] = (0.0, 0.0)
         if component_ready:
             with _LOCAL_LOCK:
                 page_pdf = make_page_pdf(
@@ -560,6 +582,15 @@ class PdfPageTextListMixin:
                     page_index=int(page.page_number) - 1,
                     image_path=Path(page.source_image_path) if image_source else None,
                 )
+                try:
+                    from core.pdf_vector.common import fitz
+
+                    with fitz.open(page_pdf) as _pdoc:
+                        rect = _pdoc[0].rect
+                        scale = READ_DPI / 72.0
+                        page_box_size = (float(rect.width) * scale, float(rect.height) * scale)
+                except Exception as exc:  # noqa: BLE001 - optional box coordinate metadata
+                    logger.debug(f"[PDF] 读取单页边界尺寸失败：{exc!r}")
                 rows, source_lang = read_rows(
                     page_pdf, work_dir, ocr_reader=getattr(hooks, "ocr_reader", None),
                     tesseract=getattr(hooks, "tesseract", None),
@@ -606,7 +637,7 @@ class PdfPageTextListMixin:
             log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
         )
         how = "文字层" if native == len(rows) and not read_by else read_by or "本地文字识别"
-        check_ctx = _build_check_context(rows)
+        check_ctx = _build_check_context(rows, translation_pairs=pairs, page_box_size=page_box_size)
         with self._page_text_lock:
             self._page_text_contexts[(str(source), int(page.page_number))] = check_ctx
         if check_ctx.pre_read_issues:
