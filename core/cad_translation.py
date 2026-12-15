@@ -2123,10 +2123,21 @@ def _entity_end(records: Sequence[DxfRecord], start: int) -> int:
     return len(records)
 
 
+_UNESCAPED_MTEXT_BREAK_RE = re.compile(r"(?<!\\)(?:\\\\)*\\P")
+
+
 def _translated_plain(unit: CadTextUnit, translations: Mapping[str, str]) -> str:
     if not unit.runs:
         return translations.get(unit.plain_text, unit.plain_text)
-    return " ".join(translations.get(run.text, run.text) for run in unit.runs)
+    if len(unit.runs) == 1:
+        return translations.get(unit.runs[0].text, unit.runs[0].text)
+    raw = unit.original or ""
+    parts: list[str] = [translations.get(unit.runs[0].text, unit.runs[0].text)]
+    for prev, cur in zip(unit.runs, unit.runs[1:]):
+        gap = raw[prev.end:cur.start] if 0 <= prev.end <= cur.start <= len(raw) else ""
+        parts.append("\n" if _UNESCAPED_MTEXT_BREAK_RE.search(gap) else " ")
+        parts.append(translations.get(cur.text, cur.text))
+    return "".join(parts)
 
 
 _BILINGUAL_MODES = frozenset({"source_first", "translation_first"})

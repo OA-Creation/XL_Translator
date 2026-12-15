@@ -623,3 +623,182 @@ def test_ensure_companion_layer_and_build_bilingual_mtext_and_leader():
     removed = restore_previous_run(records)
     assert removed == 2
     assert not any(r.code == 0 and r.value in {"MTEXT", "LEADER"} for r in records)
+
+
+def test_c3_multiline_mtext_uses_glyph_height_wraps_to_ref_width_and_keeps_para_breaks(tmp_path, monkeypatch):
+    """默认开关下（cad_layout_core=0），多行 MTEXT 走 C3 时保持原单行字高、按 41 折行并保留 \\P 换行。"""
+    from core.cad_translation import (
+        CadPipelineOptions,
+        CadTextRun,
+        CadTextUnit,
+        CadTranslationPipeline,
+        _parse_dxf,
+        _translated_plain,
+    )
+
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", "0")
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", "0")
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", "0")
+
+    # 1) _translated_plain 保留 \P 段落换行，但非 \P 分隔（如 \S 堆叠）仍以空格拼接。
+    para_raw = "1. First clause text\\P2. Second clause text\\P3. Third clause text"
+    p1 = para_raw.index("\\P")
+    p2 = para_raw.index("\\P", p1 + 2)
+    para_unit = CadTextUnit(
+        unit_id="u1",
+        entity_type="MTEXT",
+        record_indices=(0,),
+        original=para_raw,
+        plain_text="1. First clause text 2. Second clause text 3. Third clause text",
+        runs=(
+            CadTextRun(0, p1, "1. First clause text"),
+            CadTextRun(p1 + 2, p2, "2. Second clause text"),
+            CadTextRun(p2 + 2, len(para_raw), "3. Third clause text"),
+        ),
+    )
+    joined_para = _translated_plain(
+        para_unit,
+        {
+            "1. First clause text": "1. 第一条说明内容",
+            "2. Second clause text": "2. 第二条说明内容",
+            "3. Third clause text": "3. 第三条说明内容",
+        },
+    )
+    assert joined_para == "1. 第一条说明内容\n2. 第二条说明内容\n3. 第三条说明内容"
+
+    stack_raw = "\\SUpper^Lower;"
+    stack_unit = CadTextUnit(
+        unit_id="u2",
+        entity_type="MTEXT",
+        record_indices=(0,),
+        original=stack_raw,
+        plain_text="Upper Lower",
+        runs=(
+            CadTextRun(2, 7, "Upper"),
+            CadTextRun(8, 13, "Lower"),
+        ),
+    )
+    assert _translated_plain(stack_unit, {"Upper": "上", "Lower": "下"}) == "上 下"
+
+    # 2) 端到端 DXF：10 段多行 MTEXT（40=280, 41=12000）+ 1 条普通单行 TEXT（40=280）。
+    src_note = (
+        "1. Verify anchor bolt alignment before pouring concrete foundation.\\P"
+        "2. All steel members shall conform to structural grade S355.\\P"
+        "3. Apply two coats of anti-corrosion primer on site welds.\\P"
+        "4. Check column verticality within tolerance after tightening.\\P"
+        "5. Inspect base plate grout thickness prior to load transfer."
+    )
+    dxf_lines = [
+        "0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1027", "0", "ENDSEC",
+        "0", "SECTION", "2", "TABLES",
+        "0", "TABLE", "2", "STYLE", "70", "1",
+        "0", "STYLE", "2", "STANDARD", "70", "0", "40", "0.0", "41", "1.0", "50", "0.0", "71", "0", "42", "2.5", "3", "txt.shx", "4", "",
+        "0", "ENDTAB",
+        "0", "TABLE", "2", "LAYER", "70", "1",
+        "0", "LAYER", "2", "0", "70", "0", "62", "7", "6", "CONTINUOUS",
+        "0", "ENDTAB",
+        "0", "TABLE", "2", "APPID", "70", "1",
+        "0", "APPID", "2", "ACAD", "70", "0",
+        "0", "ENDTAB",
+        "0", "ENDSEC",
+        "0", "SECTION", "2", "ENTITIES",
+        # 多行说明 MTEXT（40=280, 41=12000）
+        "0", "MTEXT", "5", "101", "100", "AcDbEntity", "8", "0", "100", "AcDbMText",
+        "10", "0.0", "20", "30000.0", "30", "0.0", "40", "280.0", "41", "12000.0",
+        "71", "1", "72", "5", "1", src_note, "7", "STANDARD",
+        # 远处独立单行标签 TEXT（40=280）
+        "0", "TEXT", "5", "102", "100", "AcDbEntity", "8", "0", "100", "AcDbText",
+        "10", "80000.0", "20", "30000.0", "30", "0.0", "40", "280.0",
+        "1", "STEEL COLUMN", "7", "STANDARD", "100", "AcDbText",
+        "0", "ENDSEC", "0", "EOF",
+    ]
+    src_path = tmp_path / "multiline_c3.dxf"
+    out_path = tmp_path / "multiline_c3_out.dxf"
+    src_path.write_text("\n".join(dxf_lines) + "\n", encoding="utf-8")
+
+    zh_map = {
+        "1. Verify anchor bolt alignment before pouring concrete foundation.": "1. 浇筑混凝土基础前应复核地脚螺栓轴线位置与标高偏差是否满足施工图纸要求。",
+        "2. All steel members shall conform to structural grade S355.": "2. 全部主次钢结构构件材质均应符合设计规定的结构钢牌号及相关力学性能标准。",
+        "3. Apply two coats of anti-corrosion primer on site welds.": "3. 现场焊缝验收合格并清理焊渣后应及时涂刷两道防锈底漆确保防腐层连续完整。",
+        "4. Check column verticality within tolerance after tightening.": "4. 高强螺栓终拧完成后应复测钢柱垂直度并确认偏差控制在允许范围以内。",
+        "5. Inspect base plate grout thickness prior to load transfer.": "5. 柱脚底板二次灌浆层厚度及密实度验收合格后方可进行后续荷载传递施工。",
+        "STEEL COLUMN": "钢柱",
+    }
+
+    def fake_translator(texts, _glossary, **_kwargs):
+        return {t: zh_map.get(t, t) for t in texts}
+
+    pipeline = CadTranslationPipeline(converter=None, translator=fake_translator, trust_translations=True)
+    pipeline.translate_file(
+        src_path,
+        out_path,
+        options=CadPipelineOptions(
+            source_lang="en",
+            target_lang="zh",
+            display_mode="source_first",
+            bilingual_v3=True,
+            notes_layout_mode="auto",
+            keep_work_dxf=False,
+        ),
+    )
+
+    out_records = _parse_dxf(out_path.read_text(encoding="utf-8"))
+    added_entities: list[tuple[dict[int, str], str]] = []
+    idx = 0
+    while idx < len(out_records):
+        if out_records[idx].code == 0 and out_records[idx].value.strip().upper() == "MTEXT":
+            end = idx + 1
+            while end < len(out_records) and out_records[end].code != 0:
+                end += 1
+            body = out_records[idx + 1:end]
+            handle = next((r.value.strip().upper() for r in body if r.code == 5), "")
+            if handle != "101":
+                fields: dict[int, str] = {}
+                raw_parts: list[str] = []
+                for r in body:
+                    if r.code == 101 or r.code >= 1000:
+                        break
+                    if r.code in (1, 3):
+                        raw_parts.append(r.value)
+                    else:
+                        fields.setdefault(r.code, r.value)
+                added_entities.append((fields, "".join(raw_parts)))
+            idx = end
+        else:
+            idx += 1
+
+    assert len(added_entities) == 2
+    # 按字符长度区分多行说明译文与单行标签译文
+    added_entities.sort(key=lambda pair: len(pair[1]))
+    label_fields, label_raw = added_entities[0]
+    note_fields, note_raw = added_entities[1]
+
+    # 单行标签：完全维持原有 C3 行为（40=0.95*280=266、41=0.0、71=5）
+    assert math.isclose(float(label_fields[40]), 280.0 * 0.95, rel_tol=1e-4)
+    assert math.isclose(float(label_fields[41]), 0.0, abs_tol=1e-6)
+    assert int(label_fields[71]) == 5
+    assert "\\P" not in label_raw
+
+    # 多行说明：字高保持接近原单行字高（266，而非 ~2500+ 盒高），写回原 41=12000，保留 \P 换行
+    assert math.isclose(float(note_fields[40]), 280.0 * 0.95, rel_tol=1e-4)
+    assert math.isclose(float(note_fields[41]), 12000.0, rel_tol=1e-4)
+    assert int(note_fields[71]) == 1
+    assert note_raw.count("\\P") >= 4
+
+
+def test_c3_single_line_callout_placement_unchanged_with_char_height():
+    """传入与 source_obb.height 一致的 char_height 时，单行标注排布与旧调用逐字段一致。"""
+    h = 2.5
+    src_obb = OrientedBox(cx=10.0, cy=20.0, width=14.0, height=h, rotation_deg=0.0)
+    obs = CalloutObstacles(background_segments=[(0.0, 22.0, 30.0, 22.0)])
+    p_old = plan_local_callout_bilingual(
+        [CalloutItem("c1", "POTEAU", "框架柱", src_obb, source_layer="TXT")],
+        obs,
+    )[0]
+    p_new = plan_local_callout_bilingual(
+        [CalloutItem("c1", "POTEAU", "框架柱", src_obb, source_layer="TXT", char_height=h, wrap_width=0.0)],
+        obs,
+    )[0]
+    assert p_new == p_old
+    assert p_new.ref_width == 0.0
+    assert p_new.attachment_point == 5
