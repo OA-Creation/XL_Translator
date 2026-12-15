@@ -11,7 +11,7 @@ PdfImageTranslationRunner 通过 PdfInplacePagesMixin 用它。
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from core.raw_error_digest import with_raw_digest
 
@@ -76,10 +76,15 @@ class PdfInplacePagesMixin:
         work_root: Path,
         *,
         total_pages: int,
+        scan_page_override: bool | None = None,
+        native_only_override: bool | None = None,
+        hooks_override: Any = None,
     ) -> None:
         from core.pdf_vector import translate_page_inplace
 
-        hooks = self._inplace_hooks
+        hooks = hooks_override or self._inplace_hooks or self._page_text_hooks
+        if hooks is None or hooks.translate is None:
+            return
         key = (str(prepared.item.path), page.page_number)
         head = f"[{record.name}] 第 {page.page_number} 页："
         progress = _pit._InplacePageProgress(
@@ -91,11 +96,17 @@ class PdfInplacePagesMixin:
         # 字都在文字层里的页不用再跑文字识别；线条密的图纸、读不到文字的页照常识别
         # （core.pdf_routes.needs_ocr）。没判断过类型的页按尺寸：大幅面页照常识别。
         kind_info = self._page_kind_info(record.source_path, page.page_number - 1)
-        native_only = (not _pit.needs_ocr(kind_info) if kind_info is not None
-                       else not _pit.is_oversized_page(page.page_width_pt, page.page_height_pt))
-        # 扫描页（没有图像模型时才会走到这里，_decide_page_route）：整页是一张图，识别出的行按底色盖住再写
-        # 译文，底色不干净的行保留原文列入复核；有能看图的模型时逐框再读一遍（与整页图像翻译前读字相同）。
-        scan_page = kind_info is not None and kind_info.kind == _pit.KIND_SCAN
+        if native_only_override is not None:
+            native_only = bool(native_only_override)
+        else:
+            native_only = (not _pit.needs_ocr(kind_info) if kind_info is not None
+                           else not _pit.is_oversized_page(page.page_width_pt, page.page_height_pt))
+        # 扫描页（没有图像模型、或图像重绘后数字核对仍不一致回退到原图覆盖时）：整页是一张图，
+        # 识别出的行按底色盖住再写译文，数字与底色不干净/水印压字的行保留原图底像素列入复核；
+        # 有能看图的模型时逐框再读一遍（优先复用图像重绘前缓存的看图读字结果，不重复花一次视觉调用）。
+        scan_page = bool(scan_page_override) if scan_page_override is not None else (
+            kind_info is not None and kind_info.kind == _pit.KIND_SCAN
+        )
         pdf_settings = self._settings.pdf
         target_lang = str(pdf_settings.target_lang or "zh")
         try:
@@ -127,7 +138,12 @@ class PdfInplacePagesMixin:
                 resume_writer=getattr(self, "_resume_writer", None),
                 resume_replay=getattr(self, "_resume_replay", None),
                 scan_page=scan_page,
-                reread=(lambda rows, page_pdf, work_dir: self._reread_scan_rows(head, rows, page_pdf, work_dir))
+                reread=(
+                    lambda rows, page_pdf, work_dir: self._reread_scan_rows(
+                        head, rows, page_pdf, work_dir,
+                        source_path=record.source_path, page_number=page.page_number,
+                    )
+                )
                 if scan_page else None,
             )
         except Exception as exc:  # noqa: BLE001 - one page only costs that page
@@ -209,13 +225,198 @@ class PdfInplacePagesMixin:
         self._log("WARN", f"{head}任务停止时这一页还没翻完，已按未开始处理，继续上次翻译时重新翻译。",
                   visible=False)
 
-    def _reread_scan_rows(self: PdfImageTranslationRunner, head: str, rows: list[dict], page_pdf: Path,
-                          work_dir: Path) -> None:
-        """扫描页识别出的行请能看图的模型逐框再读（core/pdf_page_text_list.py），都不能看图时留本地识别的字，
-        由原位替换按识别把握决定哪些行翻译。"""
+    def _reread_scan_rows(
+        self: PdfImageTranslationRunner,
+        head: str,
+        rows: list[dict],
+        page_pdf: Path,
+        work_dir: Path,
+        *,
+        source_path: str = "",
+        page_number: int = 0,
+    ) -> None:
+        """扫描页识别出的行请能看图的模型逐框再读（core/pdf_page_text_list.py），优先复用图像重绘前已缓存的
+        读字结果（零额外视觉调用）；都不能看图时留本地识别的字，由原位替换按识别把握决定哪些行翻译。"""
+        if source_path and page_number and self._apply_cached_reread(source_path, page_number, rows):
+            self._log("INFO", f"{head}沿用预读字阶段的看图逐框读字结果（免重复调用看图模型）。")
+            return
+        if source_path and page_number and self._reread_already_failed(source_path, page_number):
+            self._log("INFO", f"{head}预读字阶段的看图逐框读字已失败，本次原图覆盖沿用本地识别并跳过重复看图。")
+            return
         label = self._read_scanned_rows(rows, page_pdf, work_dir)
         if label:
             self._log("INFO", f"{head}扫描页的字由{label}逐框读过一遍。")
+
+    def _fallback_image_number_mismatch_pages(
+        self: PdfImageTranslationRunner,
+        prepared_files: list,
+    ) -> None:
+        """整页图像重绘在重试一次后仍有数字/单位不一致的 PDF 页，回退到原图覆盖（保留数字与水印原始像素）。"""
+        if self._stop_event.is_set():
+            return
+        for prepared in prepared_files:
+            record = prepared.record
+            if record.source_type != _pit.SOURCE_TYPE_PDF or record.status == _pit.PDF_OUTPUT_STATE_FAILED:
+                continue
+            self._fallback_image_number_mismatch_pages_for_record(record, prepared)
+
+    def _fallback_image_number_mismatch_pages_for_record(
+        self: PdfImageTranslationRunner,
+        record: PdfFileRecord,
+        prepared: _PreparedPdfFile,
+    ) -> None:
+        """单份 PDF 中，重绘并重试后仍检出数字/单位不一致的图像页改走原图覆盖/原位替换。
+
+        成功时：装配采用原位覆盖单页 PDF（原始数字与水印像素零改动），同时保留「需复核」与「请核对数字」提示。
+        不可用或覆盖写回失败时：优雅回滚并保留带「需复核 + 请核对数字」标记的重绘页，绝不丢页或留白。
+        """
+        from core.pdf_image_number_guard import PDF_QC_NUMBER_MISMATCH, PDF_QC_UNIT_MISMATCH
+
+        if self._stop_event.is_set() or record.source_type != _pit.SOURCE_TYPE_PDF:
+            return
+        hooks = self._inplace_hooks or self._page_text_hooks
+        if hooks is None or hooks.translate is None:
+            return
+        if not self._pdf_component_ready() or not _pit.inplace_target_supported(self._settings.pdf.target_lang):
+            return
+        candidates = [
+            page
+            for page in sorted(record.pages, key=lambda item: item.page_number)
+            if page.status in {"success", "emergency_normalized"}
+            and not page.placeholder
+            and not page.inplace_requested
+            and (PDF_QC_NUMBER_MISMATCH in page.quality_flags or PDF_QC_UNIT_MISMATCH in page.quality_flags)
+        ]
+        if not candidates:
+            return
+        source_copy = _pit.Path(record.source_copy_path or record.source_path)
+        if not source_copy.is_file():
+            return
+        work_root = _pit.Path(prepared.translated_pages_dir) / "inplace_number_fallback"
+        fallback_set: set[tuple[str, int]] = self.__dict__.setdefault("_image_overlay_fallback_pages", set())
+
+        for page in candidates:
+            if self._stop_event.is_set():
+                break
+            is_scan, native_only = self._classify_page_for_overlay_fallback(record, page, source_copy)
+            if is_scan and getattr(hooks, "ocr_reader", None) is None and not getattr(hooks, "tesseract", None):
+                continue
+
+            orig_flags = list(page.quality_flags)
+            orig_message = str(page.quality_message or "")
+            orig_image = str(page.translated_image_path or "")
+            self._log(
+                "WARN",
+                f"[{record.name}] 第 {page.page_number} 页重绘后数字核对仍不一致，改用原图覆盖以保留原始数字与水印像素。",
+            )
+            page.inplace_requested = True
+            page.inplace_status = ""
+            page.inplace_pdf_path = ""
+            self._run_one_inplace_page(
+                record,
+                prepared,
+                page,
+                work_root,
+                total_pages=0,
+                scan_page_override=is_scan,
+                native_only_override=native_only,
+                hooks_override=hooks,
+            )
+            if page.inplace_status == "done" and page.inplace_pdf_path and _pit.Path(page.inplace_pdf_path).is_file():
+                fallback_set.add((str(record.source_path), int(page.page_number)))
+                preview_png = _pit.Path(prepared.translated_pages_dir) / f"page_{page.page_number:04d}_overlay.png"
+                rendered = self._render_inplace_preview_png(_pit.Path(page.inplace_pdf_path), preview_png)
+                if rendered is not None:
+                    if orig_image and orig_image != str(preview_png):
+                        page.previous_image_path = orig_image
+                    page.translated_image_path = str(preview_png)
+                    page.output_width_px, page.output_height_px = rendered
+                page.quality_flags = orig_flags
+                prefix = "图像重绘后数字核对仍不一致，已改用原图覆盖保留原始数字像素"
+                if orig_message:
+                    page.quality_message = f"{prefix}（原重绘检查：{orig_message}）"
+                else:
+                    page.quality_message = f"{prefix}，请核对数字"
+                if "请核对数字" not in page.quality_message:
+                    page.quality_message = f"{page.quality_message}，请核对数字"
+                page.route_note = prefix
+                page.route_review = True
+                self._log(
+                    "OK",
+                    f"[{record.name}] 第 {page.page_number} 页已改用原图覆盖交付（保留原始数字像素），仍标记需复核（请核对数字）。",
+                )
+            else:
+                # 原图覆盖失败或未写出译文时回滚到带复核标记的重绘页，绝不丢页或退回全未译原页
+                reason = page.inplace_message or page.inplace_status or "未写出译文"
+                page.inplace_requested = False
+                page.inplace_status = ""
+                page.inplace_pdf_path = ""
+                page.inplace_written = 0
+                page.inplace_kept = 0
+                page.inplace_review = 0
+                page.inplace_overflow = 0
+                page.inplace_untranslated = 0
+                page.inplace_answered = 0
+                page.inplace_term_review = 0
+                page.inplace_review_items = []
+                page.inplace_message = ""
+                page.quality_flags = orig_flags
+                page.quality_message = orig_message
+                self._log(
+                    "WARN",
+                    f"[{record.name}] 第 {page.page_number} 页原图覆盖回退未生效（{reason}），继续保留已标记需复核的重绘译图。",
+                )
+
+    def _classify_page_for_overlay_fallback(
+        self: PdfImageTranslationRunner,
+        record: PdfFileRecord,
+        page: PdfPageRecord,
+        source_copy: Path,
+    ) -> tuple[bool, bool]:
+        """判断回退页应走扫描原图覆盖（scan_page=True）还是矢量原位替换（native_only=True）。"""
+        kind_info = self._page_kind_info(record.source_path, page.page_number - 1)
+        if kind_info is not None:
+            return kind_info.kind == _pit.KIND_SCAN, not _pit.needs_ocr(kind_info)
+        check_ctx = self._page_text_check_context(page, record.source_path)
+        if check_ctx is not None:
+            is_scan = bool(getattr(check_ctx, "has_ocr_source", False))
+            return is_scan, not is_scan
+        try:
+            from core.pdf_component import require_fitz
+            from core.pdf_routes import classify_page
+
+            fitz = require_fitz()
+            with fitz.open(source_copy) as doc:
+                pg = doc[page.page_number - 1]
+                pk = classify_page(
+                    pg,
+                    page.page_number,
+                    oversized=_pit.is_oversized_page(pg.rect.width, pg.rect.height),
+                )
+            return pk.kind == _pit.KIND_SCAN, not _pit.needs_ocr(pk)
+        except Exception as exc:  # noqa: BLE001 - default to scan overlay when uncertain
+            _pit.logger.debug(f"[PDF] 第 {page.page_number} 页判断回退方式失败，按扫描原图覆盖处理：{exc!r}")
+            return True, False
+
+    @staticmethod
+    def _render_inplace_preview_png(pdf_path: Path, dest_png: Path) -> tuple[int, int] | None:
+        """把原图覆盖单页 PDF 渲染成预览 PNG，供报告与界面预览展示实际交付页。"""
+        try:
+            from PIL import Image
+
+            from core.pdf_component import require_fitz
+
+            fitz = require_fitz()
+            dest_png.parent.mkdir(parents=True, exist_ok=True)
+            with fitz.open(pdf_path) as doc:
+                pg = doc[0]
+                scale = 200.0 / 72.0
+                pix = pg.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+                Image.frombytes("RGB", (pix.width, pix.height), pix.samples).save(dest_png, format="PNG")
+                return int(pix.width), int(pix.height)
+        except Exception as exc:  # noqa: BLE001 - preview failure must not break PDF assembly
+            _pit.logger.debug(f"[PDF] 渲染原图覆盖预览图失败：{exc!r}")
+            return None
 
     def _requeue_failed_word_inplace_pages(self: PdfImageTranslationRunner, prepared_files: list) -> bool:
         """转不成 Word、改走原位替换也没成功的页：保底方式是整页图像翻译时，撤掉页记录，

@@ -568,7 +568,12 @@ class PdfPageTextListMixin:
             hidden = [r for r in rows if r.get("invisible_text") and r.get("display_box")]
             for row in hidden:
                 row["origin"] = "ocr"
+            had_ocr_rows = any(r.get("origin") == "ocr" for r in rows)
             read_by = self._read_scanned_rows(rows, page_pdf, work_dir)
+            if read_by:
+                self._cache_page_reread_rows(str(source), int(page.page_number), rows)
+            elif had_ocr_rows and self._page_text_readers():
+                self._mark_page_reread_failed(str(source), int(page.page_number))
             for row in hidden:
                 if row.get("origin") == "ocr":
                     # 没有看图模型读：扫描仪认的字仍比让图像模型自己看准（实验里整页自己读错 12–26%）
@@ -622,6 +627,97 @@ class PdfPageTextListMixin:
         key = (str(page_source), int(page.page_number))
         with self._page_text_lock:
             return self._page_text_contexts.get(key)
+
+    def _mark_page_reread_failed(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int
+    ) -> None:
+        """记录预读字阶段看图逐框读字已失败的页，回退原图覆盖时避免重复等待同一次超时。"""
+        failed = getattr(self, "_page_reread_failed", None)
+        if failed is None:
+            return
+        with self._page_text_lock:
+            failed.add((str(source_path), int(page_number)))
+
+    def _reread_already_failed(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int
+    ) -> bool:
+        failed = getattr(self, "_page_reread_failed", None)
+        if failed is None:
+            return False
+        with self._page_text_lock:
+            return (str(source_path), int(page_number)) in failed
+
+    def _cache_page_reread_rows(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int, rows: list[dict]
+    ) -> None:
+        """把扫描页看图逐框读出的结果缓存起来，供重绘失败回退到原图覆盖时零额外调用复用。"""
+        cache = getattr(self, "_page_reread_cache", None)
+        if cache is None:
+            return
+        entries: list[dict[str, Any]] = []
+        for row in rows:
+            if row.get("origin") != "model_read" or not row.get("display_box"):
+                continue
+            entries.append(
+                {
+                    "box": tuple(float(v) for v in row["display_box"]),
+                    "ocr_text": str(row.get("ocr_text") or ""),
+                    "source_text": str(row.get("source_text") or ""),
+                    "model_read_unsure": bool(row.get("model_read_unsure")),
+                    "unsure_numeric": bool(row.get("unsure_numeric")),
+                    "ocr_vision_digit_conflict": bool(row.get("ocr_vision_digit_conflict")),
+                }
+            )
+        if entries:
+            with self._page_text_lock:
+                cache[(str(source_path), int(page_number))] = entries
+
+    def _apply_cached_reread(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int, rows: list[dict]
+    ) -> bool:
+        """如果这一页在图像重绘前已经用看图模型逐框读过，直接按框复用读字结果，不重复花一次视觉调用。"""
+        cache = getattr(self, "_page_reread_cache", None)
+        if cache is None:
+            return False
+        with self._page_text_lock:
+            entries = list(cache.get((str(source_path), int(page_number))) or ())
+        if not entries:
+            return False
+        targets = [
+            row
+            for row in rows
+            if row.get("origin") == "ocr" and str(row.get("source_text") or "").strip() and row.get("display_box")
+        ]
+        if not targets:
+            return True
+        used: set[int] = set()
+        matched = 0
+        for row in targets:
+            box = tuple(float(v) for v in row["display_box"])
+            ocr_text = str(row.get("source_text") or "")
+            best_idx = -1
+            for idx, entry in enumerate(entries):
+                if idx in used or entry["ocr_text"] != ocr_text:
+                    continue
+                eb = entry["box"]
+                if len(eb) == 4 and len(box) == 4 and all(abs(a - b) <= 6.0 for a, b in zip(box, eb)):
+                    best_idx = idx
+                    break
+            if best_idx < 0:
+                continue
+            used.add(best_idx)
+            entry = entries[best_idx]
+            row["ocr_text"] = ocr_text
+            row["source_text"] = entry["source_text"]
+            row["origin"] = "model_read"
+            if entry["model_read_unsure"]:
+                row["model_read_unsure"] = True
+            if entry["unsure_numeric"]:
+                row["unsure_numeric"] = True
+            if entry["ocr_vision_digit_conflict"]:
+                row["ocr_vision_digit_conflict"] = True
+            matched += 1
+        return matched > 0 and matched >= max(1, int(len(targets) * 0.8))
 
     def _read_scanned_rows(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
                            work_dir: Path) -> str:

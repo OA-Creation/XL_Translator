@@ -1699,6 +1699,9 @@ class PdfImageTranslationRunner(
         self._page_text_lock = threading.Lock()
         self._page_text_cache: dict[tuple[str, int], list[tuple[str, str]]] = {}
         self._page_text_contexts: dict[tuple[str, int], Any] = {}
+        self._page_reread_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
+        self._page_reread_failed: set[tuple[str, int]] = set()
+        self._image_overlay_fallback_pages: set[tuple[str, int]] = set()
         # 扫描件没有文字层，开始时写不出整份说明：读出前几页的字后再写一份，整份共用（core/pdf_scan_scene.py）
         self._scan_scene_gates: dict[str, Any] = {}
         self._page_text_reader_configs: list[tuple[str, Any]] | None = None
@@ -2777,6 +2780,8 @@ class PdfImageTranslationRunner(
                         )
 
                 if not fatal_error:
+                    # 图像重绘在重试一次后仍有数字/单位不一致的 PDF 页，改走原图覆盖（保留原始数字与水印像素）
+                    self._fallback_image_number_mismatch_pages(prepared_files)
                     # 原位替换的页在整份文件的其余页翻完后处理，仍算「翻译」阶段：它的识别、
                     # 翻译和写回占了这类图纸的大部分时间，放到「生成文件」里进度会停在 90%。
                     self._run_inplace_pages_for_translation(prepared_files, total_pages)
@@ -3973,6 +3978,7 @@ class PdfImageTranslationRunner(
             self._finalize_image_record(record, prepared)
             return
 
+        self._fallback_image_number_mismatch_pages_for_record(record, prepared)
         self._run_inplace_pages(record, prepared)
         self._refresh_file_record_counts(record)
         if self._failed_because_text_requests_all_failed(record):
@@ -5087,22 +5093,22 @@ class PdfImageTranslationRunner(
                         output_page_count += 1
                         vector_imported = True
                         continue
+                    if page.inplace_status == "done" and page.inplace_pdf_path and Path(page.inplace_pdf_path).exists():
+                        # 原位替换或图像重绘数字不一致回退原图覆盖后的单页：矢量、原图数字与水印都在，压缩版不做有损处理。
+                        inplace_doc = _open_pdf_document(Path(page.inplace_pdf_path))
+                        try:
+                            out_doc.import_pages(inplace_doc, pages=[0])
+                        finally:
+                            inplace_doc.close()
+                        page_output_indices[int(page.page_number)] = output_page_count
+                        output_page_count += 1
+                        vector_imported = True
+                        continue
                     if page.skipped_oversize:
                         # 装订顺序靠的是这个循环本身按页码顺序、逐页 append——
                         # 无论这一页是矢量导入还是栅格化图片页，只要在这里按
                         # 顺序处理，输出页序就和原文档一致，不需要额外记录
                         # 插入位置。压缩版也走这条分支：大幅面页不能被有损压缩。
-                        if page.inplace_status == "done" and page.inplace_pdf_path and Path(page.inplace_pdf_path).exists():
-                            # 原位替换后的单页：矢量、图片都在，压缩版同样不做有损处理。
-                            inplace_doc = _open_pdf_document(Path(page.inplace_pdf_path))
-                            try:
-                                out_doc.import_pages(inplace_doc, pages=[0])
-                            finally:
-                                inplace_doc.close()
-                            page_output_indices[int(page.page_number)] = output_page_count
-                            output_page_count += 1
-                            vector_imported = True
-                            continue
                         if source_doc is None:
                             source_doc = _open_pdf_document(Path(record.source_copy_path))
                         out_doc.import_pages(source_doc, pages=[page.page_number - 1])
@@ -5623,6 +5629,12 @@ def _record_has_raster_pages(record: PdfFileRecord) -> bool:
         if page.word_status == "done" and page.word_segment in done_segments:
             continue
         if page.babeldoc_status == "done" and page.babeldoc_pdf_path and Path(page.babeldoc_pdf_path).exists():
+            continue
+        if (
+            getattr(page, "inplace_status", "") == "done"
+            and getattr(page, "inplace_pdf_path", "")
+            and Path(page.inplace_pdf_path).exists()
+        ):
             continue
         if page.skipped_oversize:
             continue

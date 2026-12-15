@@ -762,5 +762,617 @@ class RunnerPostRedrawIntegrationTests(unittest.TestCase):
         self.assertIn("请核对数字", page.quality_message)
 
 
+class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
+    def test_both_image_prompts_forbid_translating_or_redrawing_watermarks(self) -> None:
+        list_prompt = build_pdf_image_translation_prompt(
+            "简体中文",
+            target_lang_code="zh",
+            page_translations=[("Export Invoice", "出口发票")],
+        )
+        plain_prompt = build_pdf_image_translation_prompt(
+            "简体中文",
+            target_lang_code="zh",
+        )
+        for prompt in (list_prompt, plain_prompt):
+            self.assertIn("background or diagonal watermarks", prompt)
+            self.assertIn("never translate, redraw, or turn watermarks", prompt)
+
+    def test_cached_reread_reuses_vision_readings_without_second_call(self) -> None:
+        settings = AppSettings(target_lang="zh")
+        runner = PdfImageTranslationRunner([], settings, task_logger_enabled=False)
+        first_rows = [
+            {
+                "origin": "model_read",
+                "ocr_text": "702718504",
+                "source_text": "7027185045",
+                "display_box": [100.0, 200.0, 260.0, 224.0],
+                "model_read_unsure": True,
+                "unsure_numeric": True,
+                "ocr_vision_digit_conflict": True,
+            },
+            {
+                "origin": "model_read",
+                "ocr_text": "فاتورة تصدير",
+                "source_text": "فاتورة تصدير",
+                "display_box": [300.0, 120.0, 480.0, 148.0],
+            },
+        ]
+        runner._cache_page_reread_rows("/tmp/invoice.pdf", 2, first_rows)
+
+        fresh_rows = [
+            {
+                "origin": "ocr",
+                "source_text": "702718504",
+                "display_box": [101.0, 200.0, 260.0, 224.0],
+            },
+            {
+                "origin": "ocr",
+                "source_text": "فاتورة تصدير",
+                "display_box": [300.0, 121.0, 480.0, 148.0],
+            },
+        ]
+        applied = runner._apply_cached_reread("/tmp/invoice.pdf", 2, fresh_rows)
+        self.assertTrue(applied)
+        self.assertEqual(fresh_rows[0]["origin"], "model_read")
+        self.assertEqual(fresh_rows[0]["source_text"], "7027185045")
+        self.assertTrue(fresh_rows[0].get("unsure_numeric"))
+        self.assertTrue(fresh_rows[0].get("ocr_vision_digit_conflict"))
+        self.assertEqual(fresh_rows[1]["origin"], "model_read")
+
+    def test_scan_overlay_keeps_original_pixels_for_numbers_and_unsure_rows(self) -> None:
+        from PIL import ImageChops, ImageFont
+
+        from core.pdf_screenshot import wrap_image_as_pdf
+        from core.pdf_vector import find_cjk_font, translate_page_inplace
+        from core.pdf_vector.common import fitz
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            img_path = root / "invoice_scan.png"
+            pdf_path = root / "invoice_scan.pdf"
+            im = Image.new("RGB", (1100, 800), (248, 248, 248))
+            draw = ImageDraw.Draw(im)
+            font = ImageFont.load_default(30)
+            lines = [
+                ("Export Invoice", 80, 70),
+                ("22735 KG", 80, 200),
+                ("7027185045", 80, 330),
+                ("Quantity 22.735 ton", 80, 460),
+            ]
+            boxes: dict[str, tuple[float, float, float, float]] = {}
+            for text, x, y in lines:
+                draw.text((x, y), text, font=font, fill=(20, 20, 20))
+                boxes[text] = draw.textbbox((x, y), text, font=font)
+            im.save(img_path)
+            wrap_image_as_pdf(img_path, pdf_path)
+
+            def fake_ocr(gray, progress=None, **_kw):
+                k = gray.size[0] / 1100.0
+                return [
+                    {
+                        "origin": "ocr",
+                        "source_text": text,
+                        "display_box": [v * k for v in box],
+                        "display_rotation": 0,
+                        "words": None,
+                        "ocr_score": 0.98,
+                        "source_passes": ["ppocr_h"],
+                        "clipped": False,
+                        "engine": "ppocr",
+                    }
+                    for text, box in boxes.items()
+                ]
+
+            def fake_reread(rows, _page_pdf, _work_dir):
+                for row in rows:
+                    if row["source_text"] == "7027185045":
+                        row["origin"] = "model_read"
+                        row["unsure_numeric"] = True
+                        row["model_read_unsure"] = True
+
+            target_lang = "zh" if find_cjk_font() else "en"
+            expected_title = "出口发票" if target_lang == "zh" else "Commercial Invoice"
+
+            def fake_translate(texts, _prompt, **_kw):
+                out = {}
+                for t in texts:
+                    if "Export Invoice" in t:
+                        out[t] = expected_title
+                    elif "22.735" in t:
+                        # 故意返回错误单位 公斤，验证 scan_page 把关会拦下并保留原文像素
+                        out[t] = "数量 22.735 公斤" if target_lang == "zh" else "Quantity 22.735 kg"
+                    else:
+                        out[t] = t
+                return out
+
+            result = translate_page_inplace(
+                pdf_path,
+                0,
+                root / "work",
+                translate=fake_translate,
+                ocr_reader=fake_ocr,
+                source_lang="en",
+                target_lang=target_lang,
+                scan_page=True,
+                reread=fake_reread,
+            )
+            self.assertTrue(result.ok, result.error)
+            self.assertEqual(result.written, 1)
+            with fitz.open(result.output_pdf) as doc:
+                text = doc[0].get_text()
+                self.assertIn(expected_title, text)
+                self.assertNotIn("公斤", text)
+                self.assertNotIn("22.735 kg", text)
+                pix = doc[0].get_pixmap(matrix=fitz.Matrix(1100.0 / doc[0].rect.width, 800.0 / doc[0].rect.height), alpha=False)
+            rendered = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).resize(im.size)
+            # 纯数字 22735 KG、存疑数字 7027185045、单位错换被拦下的 22.735 ton 均保持原图底像素
+            for kept_key in ("22735 KG", "7027185045", "Quantity 22.735 ton"):
+                bx = boxes[kept_key]
+                diff = ImageChops.difference(im.crop(bx), rendered.crop(bx))
+                max_diff = max(
+                    int(item[1]) if isinstance(item, tuple) else int(item)
+                    for item in diff.getextrema()
+                )
+                self.assertLessEqual(
+                    max_diff,
+                    25,
+                    f"{kept_key} pixels should stay untouched",
+                )
+
+    def test_runner_falls_back_to_scan_overlay_when_number_mismatch_persists_and_assembles_it(self) -> None:
+        from types import SimpleNamespace
+
+        from core.pdf_models import PdfTaskSummary
+        from core.pdf_routes import KIND_SCAN, PageKind
+        from core.pdf_screenshot import wrap_image_as_pdf
+        from core.pdf_vector.runner import InplaceResult
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_img = root / "src_p2.png"
+            src_img.write_bytes(_page_png())
+            src_pdf = root / "invoice.pdf"
+            wrap_image_as_pdf(src_img, src_pdf)
+            overlay_pdf = root / "overlay_p2.pdf"
+            wrap_image_as_pdf(src_img, overlay_pdf)
+            # 给 overlay_pdf 写入唯一标识文本，用来证明最终装配的 PDF 导入了原图覆盖页而不是错误重绘图
+            import pymupdf as fitz
+
+            with fitz.open(overlay_pdf) as d:
+                d[0].insert_text((60, 60), "OVERLAY_KEPT_22735_KG", fontsize=14)
+                d.save(overlay_pdf.with_name("overlay_marked.pdf"))
+            overlay_marked = overlay_pdf.with_name("overlay_marked.pdf")
+
+            bad_redrawn = root / "translated" / "page_002.png"
+            bad_redrawn.parent.mkdir(parents=True, exist_ok=True)
+            bad_redrawn.write_bytes(_page_png())
+
+            settings = AppSettings(target_lang="zh")
+            settings.pdf.target_lang = "zh"
+            settings.output.use_custom_output_dir = True
+            settings.output.custom_output_dir = str(root / "out")
+
+            hooks = InplaceHooks(translate=lambda ts, _p, **_: {}, ocr_reader=lambda _g, **_kw: [])
+            runner = PdfImageTranslationRunner(
+                [],
+                settings,
+                source_root=root,
+                task_logger_enabled=False,
+                page_text_hooks=hooks,
+            )
+            runner._document_kinds[str(src_pdf)] = SimpleNamespace(pages=[PageKind(1, KIND_SCAN, False)])
+
+            page = PdfPageRecord(
+                page_number=1,
+                source_image_path=str(src_img),
+                translated_image_path=str(bad_redrawn),
+                file_name="invoice.pdf",
+                status="success",
+                attempts=2,
+                quality_flags=[PDF_QC_NUMBER_MISMATCH],
+                quality_message="译图数字与原文不一致（缺失 22735；多出或改动 22738），请核对数字",
+                source_width_px=A4[0],
+                source_height_px=A4[1],
+                page_width_pt=595,
+                page_height_pt=842,
+            )
+            record = PdfFileRecord(
+                name="invoice.pdf",
+                source_path=str(src_pdf),
+                relative_path="invoice.pdf",
+                source_copy_path=str(src_pdf),
+                page_count=1,
+                pages=[page],
+            )
+            prepared = SimpleNamespace(
+                item=SimpleNamespace(path=src_pdf),
+                record=record,
+                translated_pages_dir=bad_redrawn.parent,
+                translated_pdf_path=root / "out" / "invoice_zh.pdf",
+            )
+            prepared.translated_pdf_path.parent.mkdir(parents=True, exist_ok=True)
+
+            called_kwargs: list[dict] = []
+
+            def fake_inplace(*_args, **kwargs):
+                called_kwargs.append(kwargs)
+                return InplaceResult(ok=True, output_pdf=str(overlay_marked), written=6, kept=4)
+
+            with (
+                patch("core.pdf_vector.translate_page_inplace", side_effect=fake_inplace),
+                patch.object(runner, "_pdf_component_ready", return_value=True),
+            ):
+                runner._fallback_image_number_mismatch_pages([prepared])
+
+            self.assertEqual(len(called_kwargs), 1)
+            self.assertTrue(called_kwargs[0]["scan_page"])
+            self.assertTrue(page.inplace_requested)
+            self.assertEqual(page.inplace_status, "done")
+            self.assertEqual(page.inplace_pdf_path, str(overlay_marked))
+            self.assertEqual(page.previous_image_path, str(bad_redrawn))
+            self.assertTrue(Path(page.translated_image_path).is_file())
+            self.assertIn(PDF_QC_NUMBER_MISMATCH, page.quality_flags)
+            self.assertIn("请核对数字", page.quality_message)
+            self.assertIn("原图覆盖", page.quality_message)
+            self.assertTrue(runner._scan_overlay_done(record, page))
+
+            # 装配出来的最终 PDF 必须导入原图覆盖单页（包含 OVERLAY_KEPT_22735_KG），而非错误重绘图
+            runner._assemble_translated_pdf(record, prepared.translated_pdf_path)
+            with fitz.open(prepared.translated_pdf_path) as out_doc:
+                self.assertEqual(len(out_doc), 1)
+                self.assertIn("OVERLAY_KEPT_22735_KG", out_doc[0].get_text())
+
+            runner._refresh_file_record_counts(record)
+            self.assertEqual(record.quality_flagged_page_count, 1)
+            self.assertEqual(record.suspect_adopted_page_count, 1)
+            self.assertTrue(record_review_reasons(record))
+            issues = _summary_issues([record])
+            self.assertTrue(any(i["severity"] == "needs_review" and "请核对数字" in i["problem"] for i in issues))
+            summary = PdfTaskSummary(
+                status=PDF_OUTPUT_STATE_NEEDS_REVIEW,
+                output_dir="out",
+                target_lang="zh",
+                target_lang_label="简体中文",
+                started_at="",
+                completed_at="",
+                elapsed_sec=1.0,
+                file_count=1,
+                total_page_count=1,
+                generated_pdf_count=1,
+                placeholder_page_count=0,
+                emergency_ratio_normalized_count=0,
+                retry_count=1,
+                suspect_adopted_page_count=1,
+                files=[record],
+            )
+            self.assertIn("请核对数字", _summary_to_report(summary))
+
+    def test_overlay_fallback_failure_rolls_back_to_flagged_redrawn_image_and_clean_page_is_untouched(self) -> None:
+        from types import SimpleNamespace
+
+        from core.pdf_routes import KIND_SCAN, PageKind
+        from core.pdf_screenshot import wrap_image_as_pdf
+        from core.pdf_vector.runner import InplaceResult
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_img = root / "src.png"
+            src_img.write_bytes(_page_png())
+            src_pdf = root / "invoice.pdf"
+            wrap_image_as_pdf(src_img, src_pdf)
+            redrawn_p1 = root / "translated" / "page_001.png"
+            redrawn_p2 = root / "translated" / "page_002.png"
+            redrawn_p1.parent.mkdir(parents=True, exist_ok=True)
+            redrawn_p1.write_bytes(_page_png())
+            redrawn_p2.write_bytes(_page_png())
+
+            settings = AppSettings(target_lang="zh")
+            settings.pdf.target_lang = "zh"
+            hooks = InplaceHooks(translate=lambda ts, _p, **_: {}, ocr_reader=lambda _g, **_kw: [])
+            runner = PdfImageTranslationRunner(
+                [],
+                settings,
+                source_root=root,
+                task_logger_enabled=False,
+                page_text_hooks=hooks,
+            )
+            runner._document_kinds[str(src_pdf)] = SimpleNamespace(
+                pages=[PageKind(1, KIND_SCAN, False), PageKind(2, KIND_SCAN, False)]
+            )
+
+            clean_p1 = PdfPageRecord(
+                page_number=1,
+                source_image_path=str(src_img),
+                translated_image_path=str(redrawn_p1),
+                file_name="invoice.pdf",
+                status="success",
+                attempts=1,
+                quality_flags=[],
+                quality_message="",
+            )
+            bad_p2 = PdfPageRecord(
+                page_number=2,
+                source_image_path=str(src_img),
+                translated_image_path=str(redrawn_p2),
+                file_name="invoice.pdf",
+                status="success",
+                attempts=2,
+                quality_flags=[PDF_QC_NUMBER_MISMATCH],
+                quality_message="译图数字与原文不一致（缺失 22735），请核对数字",
+            )
+            record = PdfFileRecord(
+                name="invoice.pdf",
+                source_path=str(src_pdf),
+                relative_path="invoice.pdf",
+                source_copy_path=str(src_pdf),
+                page_count=2,
+                pages=[clean_p1, bad_p2],
+            )
+            prepared = SimpleNamespace(
+                item=SimpleNamespace(path=src_pdf),
+                record=record,
+                translated_pages_dir=redrawn_p1.parent,
+            )
+
+            calls: list[int] = []
+
+            def fail_inplace(_src, page_idx, *_args, **_kw):
+                calls.append(page_idx)
+                return InplaceResult(ok=False, error="自检没有通过")
+
+            with (
+                patch("core.pdf_vector.translate_page_inplace", side_effect=fail_inplace),
+                patch.object(runner, "_pdf_component_ready", return_value=True),
+            ):
+                runner._fallback_image_number_mismatch_pages([prepared])
+
+            # 干净的第 1 页完全不触碰；第 2 页覆盖失败后回滚到带复核标记的重绘页，绝不丢页
+            self.assertEqual(calls, [1])
+            self.assertFalse(clean_p1.inplace_requested)
+            self.assertEqual(clean_p1.quality_flags, [])
+            self.assertFalse(bad_p2.inplace_requested)
+            self.assertEqual(bad_p2.inplace_status, "")
+            self.assertEqual(bad_p2.translated_image_path, str(redrawn_p2))
+            self.assertIn(PDF_QC_NUMBER_MISMATCH, bad_p2.quality_flags)
+            self.assertIn("请核对数字", bad_p2.quality_message)
+
+    def test_scan_overlay_keeps_unconfirmed_rtl_ocr_rows_untouched_and_allows_vision_confirmed_rows(self) -> None:
+        from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+        from core.pdf_screenshot import wrap_image_as_pdf
+        from core.pdf_vector import translate_page_inplace
+        from core.pdf_vector.common import fitz
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            im = Image.new("RGB", (1100, 800), (242, 238, 228))
+            draw = ImageDraw.Draw(im)
+            font = ImageFont.load_default(30)
+            boxes: dict[str, tuple[int, int, int, int]] = {}
+
+            def put(key: str, text: str, x: int, y: int) -> None:
+                draw.text((x, y), text, font=font, fill=(30, 30, 30))
+                b = draw.textbbox((x, y), text, font=font)
+                boxes[key] = (int(b[0]), int(b[1]), int(b[2]), int(b[3]))
+
+            # 模拟阿拉伯文 OCR 漏读了数字 26161008573 与 27（但框覆盖了原图数字像素）
+            put("title", "Commercial Invoice", 80, 70)
+            put("rtl_inv", "26161008573 Invoice", 80, 210)
+            put("rtl_qty", "Total 27 Bags", 80, 340)
+            put("rtl_confirmed", "Total 27 Confirmed", 80, 470)
+
+            img_path = root / "scan_rtl.jpg"
+            im.save(img_path, quality=92)
+            pdf_path = root / "scan_rtl.pdf"
+            wrap_image_as_pdf(img_path, pdf_path)
+
+            def fake_reader(gray, progress=None, **_kw):
+                if progress:
+                    progress(1, 1)
+                k = gray.size[0] / 1100.0
+                return [
+                    {
+                        "origin": "ocr",
+                        "source_text": "Commercial Invoice",
+                        "display_box": [v * k for v in boxes["title"]],
+                        "display_rotation": 0,
+                        "words": None,
+                        "ocr_score": 0.98,
+                        "source_passes": ["ppocr_h"],
+                        "clipped": False,
+                        "engine": "ppocr",
+                    },
+                    {
+                        "origin": "ocr",
+                        "source_text": "فاتورة رقم",
+                        "display_box": [v * k for v in boxes["rtl_inv"]],
+                        "display_rotation": 0,
+                        "words": None,
+                        "ocr_score": 0.97,
+                        "source_passes": ["ppocr_h"],
+                        "clipped": False,
+                        "engine": "ppocr",
+                    },
+                    {
+                        "origin": "ocr",
+                        "source_text": "إجمالي الكميةكيس",
+                        "display_box": [v * k for v in boxes["rtl_qty"]],
+                        "display_rotation": 0,
+                        "words": None,
+                        "ocr_score": 0.94,
+                        "source_passes": ["ppocr_h"],
+                        "clipped": False,
+                        "engine": "ppocr",
+                    },
+                    {
+                        "origin": "ocr",
+                        "source_text": "إجمالي الكميةكيس مؤكد",
+                        "display_box": [v * k for v in boxes["rtl_confirmed"]],
+                        "display_rotation": 0,
+                        "words": None,
+                        "ocr_score": 0.94,
+                        "source_passes": ["ppocr_h"],
+                        "clipped": False,
+                        "engine": "ppocr",
+                    },
+                ]
+
+            fake_reader.packs = frozenset({"arabic"})  # type: ignore[attr-defined]
+
+            def fake_reread(rows, _page_pdf, _work_dir):
+                # 模拟仅第 4 行获得看图模型逐框确认（读出 27），第 2/3 行未确认（仍为 ocr）
+                for r in rows:
+                    if r["source_text"] == "إجمالي الكميةكيس مؤكد":
+                        r["source_text"] = "إجمالي الكمية: 27 كيس."
+                        r["origin"] = "model_read"
+
+            def fake_translate(texts, _prompt, **_kw):
+                mapping = {
+                    "Commercial Invoice": "商业发票",
+                    "فاتورة رقم": "发票编号",
+                    "إجمالي الكميةكيس": "总数量 袋",
+                    "إجمالي الكمية: 27 كيس.": "总数量：27 袋。",
+                }
+                return {t: mapping.get(t, t) for t in texts}
+
+            result = translate_page_inplace(
+                pdf_path,
+                0,
+                root / "work",
+                translate=fake_translate,
+                ocr_reader=fake_reader,
+                source_lang="ar",
+                target_lang="zh",
+                scan_page=True,
+                reread=fake_reread,
+            )
+            self.assertTrue(result.ok)
+            with fitz.open(result.output_pdf) as doc:
+                text = doc[0].get_text()
+                self.assertIn("商业发票", text)
+                self.assertIn("总数量：27 袋。", text)
+                self.assertNotIn("发票编号", text)
+                self.assertNotIn("总数量 袋", text)
+                pix = doc[0].get_pixmap(
+                    matrix=fitz.Matrix(1100.0 / doc[0].rect.width, 800.0 / doc[0].rect.height),
+                    alpha=False,
+                )
+            rendered = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).resize(im.size)
+            for kept_key in ("rtl_inv", "rtl_qty"):
+                bx = boxes[kept_key]
+                diff = ImageChops.difference(im.crop(bx), rendered.crop(bx))
+                max_diff = max(
+                    int(item[1]) if isinstance(item, tuple) else int(item)
+                    for item in diff.getextrema()
+                )
+                self.assertLessEqual(max_diff, 25, f"{kept_key} original pixels must not be erased")
+
+    def test_scan_overlay_catches_unread_digits_in_packed_non_rtl_ocr_box(self) -> None:
+        from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+        from core.pdf_screenshot import wrap_image_as_pdf
+        from core.pdf_vector import translate_page_inplace
+        from core.pdf_vector.common import fitz
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            im = Image.new("RGB", (1100, 700), (242, 238, 228))
+            draw = ImageDraw.Draw(im)
+            font = ImageFont.load_default(30)
+            boxes: dict[str, tuple[int, int, int, int]] = {}
+            for key, text, y in (("clean", "Description", 80), ("packed", "Invoice number 26161008573", 240)):
+                draw.text((80, y), text, font=font, fill=(30, 30, 30))
+                b = draw.textbbox((80, y), text, font=font)
+                boxes[key] = (int(b[0]), int(b[1]), int(b[2]), int(b[3]))
+
+            img_path = root / "scan_pack.jpg"
+            im.save(img_path, quality=92)
+            pdf_path = root / "scan_pack.pdf"
+            wrap_image_as_pdf(img_path, pdf_path)
+
+            clean_w = boxes["clean"][2] - boxes["clean"][0]
+            packed_w = boxes["packed"][2] - boxes["packed"][0]
+            with fitz.open(pdf_path) as d_tmp:
+                k200 = (d_tmp[0].rect.width * 200.0 / 72.0) / 1100.0
+
+            def fake_reader(gray, progress=None, packs=(), own=""):
+                if progress:
+                    progress(1, 1)
+                if packs:
+                    # 模拟带语言包整页 OCR 漏掉了第 2 行的数字 26161008573
+                    k = gray.size[0] / 1100.0
+                    return [
+                        {
+                            "origin": "ocr",
+                            "source_text": "Description",
+                            "display_box": [v * k for v in boxes["clean"]],
+                            "display_rotation": 0,
+                            "words": None,
+                            "ocr_score": 0.98,
+                            "source_passes": ["ppocr_h"],
+                            "clipped": False,
+                            "engine": "ppocr",
+                        },
+                        {
+                            "origin": "ocr",
+                            "source_text": "Invoice label",
+                            "display_box": [v * k for v in boxes["packed"]],
+                            "display_rotation": 0,
+                            "words": None,
+                            "ocr_score": 0.96,
+                            "source_passes": ["ppocr_h"],
+                            "clipped": False,
+                            "engine": "ppocr",
+                        },
+                    ]
+                # 默认西文/数字 OCR 复检单行裁剪框时：宽框（Invoice number 26161008573）检出未读出数字
+                threshold = ((clean_w + packed_w) / 2.0) * k200 + 64
+                return [{"source_text": "26161008573"}] if gray.size[0] > threshold else [{"source_text": "Description"}]
+
+            fake_reader.packs = frozenset({"arabic"})  # type: ignore[attr-defined]
+
+            def fake_translate(texts, _prompt, **_kw):
+                return {t: {"Description": "货物描述", "Invoice label": "发票标签"}.get(t, t) for t in texts}
+
+            result = translate_page_inplace(
+                pdf_path,
+                0,
+                root / "work",
+                translate=fake_translate,
+                ocr_reader=fake_reader,
+                source_lang="auto",
+                target_lang="zh",
+                scan_page=True,
+            )
+            self.assertTrue(result.ok)
+            with fitz.open(result.output_pdf) as doc:
+                text = doc[0].get_text()
+                self.assertIn("货物描述", text)
+                self.assertNotIn("发票标签", text)
+                pix = doc[0].get_pixmap(
+                    matrix=fitz.Matrix(1100.0 / doc[0].rect.width, 700.0 / doc[0].rect.height),
+                    alpha=False,
+                )
+            rendered = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).resize(im.size)
+            diff = ImageChops.difference(im.crop(boxes["packed"]), rendered.crop(boxes["packed"]))
+            max_diff = max(
+                int(item[1]) if isinstance(item, tuple) else int(item)
+                for item in diff.getextrema()
+            )
+            self.assertLessEqual(max_diff, 25, "packed OCR box with unread digits must keep original pixels")
+
+    def test_reread_scan_rows_skips_duplicate_vision_call_after_preread_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = AppSettings(target_lang="zh")
+            runner = PdfImageTranslationRunner([], settings, source_root=root, task_logger_enabled=False)
+            runner._mark_page_reread_failed("doc.pdf", 2)
+            rows = [{"origin": "ocr", "source_text": "فاتورة رقم", "display_box": [10, 10, 100, 30]}]
+            with patch.object(runner, "_read_scanned_rows", side_effect=AssertionError("should skip")) as mocked:
+                runner._reread_scan_rows("[doc.pdf] 第 2 页：", rows, root / "p.pdf", root / "w",
+                                         source_path="doc.pdf", page_number=2)
+                mocked.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
