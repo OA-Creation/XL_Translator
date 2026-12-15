@@ -13,8 +13,6 @@ from __future__ import annotations
 from core.document_profile import is_context_sensitive
 from core import typography_step
 from core.aligned_quality_steps import residual_reason
-from core.fit_shorten import ShortenItem
-from core.internal_switches import CAD_SHORTEN_TO_FIT, is_enabled
 from core.target_language_check import wrong_target_language
 from core.key_info_check import REVIEW_PROBLEM as KEY_INFO_PROBLEM
 from core.language_registry import get_target_lang_display
@@ -22,16 +20,10 @@ from core.key_info_check import find_key_info_issues, review_detail
 from core.review_context import neighbour_contexts
 from core.translation_core.drawing_job import DrawingJob
 from core.translation_core.rules_memory import final_for_session
-from core.translation_core.wording import REASON_RESIDUAL, REASON_SHORTENED, REASON_WRONG_LANGUAGE
+from core.translation_core.wording import REASON_RESIDUAL, REASON_WRONG_LANGUAGE
 
 #: 重译后仍不是目标语言的需复核那一类（``quality_review`` 的 kind）。
 WRONG_LANGUAGE = "wrong_language"
-#: 改短的需复核那一类（``quality_review`` 的 kind）。
-SHORTENED = "shortened"
-# 只给这么短的标签改短：长句改短会丢意思，交给排版缩、放不下进报告。
-_SHORT_LABEL_CHARS = 30
-# 上限比当前译文短这么多以上（要砍掉六成五以上）就不问了：靠缩写也放不下，问了只会丢意思。
-_MIN_KEEP = 0.35
 
 # ── ③ 上下文 ──
 
@@ -128,70 +120,6 @@ def check_target_language(job: DrawingJob) -> None:
             job.glossary_hits.pop(text, None)
         else:
             job.quality_review[text] = (WRONG_LANGUAGE, REASON_WRONG_LANGUAGE)
-
-
-def shorten_to_fit(job: DrawingJob) -> None:
-    """R6.9：放不下的短标签请模型按字数改短（内部开关 cad_shorten_to_fit，只在仅译文时）。
-
-    格式按原图给出每段文字能用多宽（``shell._drawing_fit_needs``）。这次模型译的短标签里，要缩到默认比例
-    以下才放得下的，把可用宽度折成最多几个字符，带原文、当前译文、上限请模型改短一次（``core.fit_shorten``）。
-    改短的版本过了图纸的数字检查、关键信息核对、确实更放得下才采用，列需复核写明原译文；不进记忆库。
-    """
-    shell = job.shell
-    steps = shell.quality_steps
-    if steps is None or not job.model_texts or not is_enabled(CAD_SHORTEN_TO_FIT):
-        return
-    if not callable(getattr(steps, "shorten_to_fit", None)):
-        return
-    default_scale, needs = shell._drawing_fit_needs(job)
-    if not needs:
-        return
-    translations, found = job.translations, job.quality_review
-    strip_fn = getattr(shell, "_strip_controls", None)
-    items: list[ShortenItem] = []
-    for text in job.model_texts:
-        fit = needs.get(text)
-        value = translations.get(text, "")
-        if fit is None or not value or text in found or len(text) > _SHORT_LABEL_CHARS or "\n" in value:
-            continue
-        # 带 CAD 控制码（%%c、\U+…）的不交模型改：控制码数不清字符，也容易被改坏。
-        if callable(strip_fn) and (strip_fn(text) != text or strip_fn(value) != value):
-            continue
-        ratio = fit(value)
-        if ratio >= default_scale - 1e-9:
-            continue
-        max_chars = int(len(value) * ratio / default_scale)
-        if max_chars < 3 or max_chars < _MIN_KEEP * len(value):
-            continue
-        items.append(ShortenItem(text, value, max_chars))
-    if not items:
-        return
-    shell._check_stop()
-    log = lambda level, message: shell._emit("translate", 1, 1, message, fraction=1.0, level=level)  # noqa: E731
-    log("INFO", f"{len(items)} 处短标签译文太长、要缩得很小才放得下，正在请模型按字数改短")
-    shortened = steps.shorten_to_fit(
-        items, target_lang=job.options.target_lang, document_note=shell.document_profile,
-        should_stop=shell.stop_requested,
-    )
-    taken = 0
-    for item in items:
-        value = shortened.get(item.source)
-        if value is None:
-            continue
-        valid, _reason = shell._check_translation(item.source, value)
-        if not valid:
-            continue
-        if find_key_info_issues({item.source: value}, source_lang=job.options.source_lang,
-                                target_lang=job.options.target_lang):
-            continue
-        fit = needs[item.source]
-        if fit(value) <= fit(item.current):
-            continue
-        translations[item.source] = value
-        found[item.source] = (SHORTENED, f"{REASON_SHORTENED}：原译文「{item.current}」")
-        taken += 1
-    if taken:
-        log("OK", f"已把 {taken} 处短标签的译文改短，报告里标了「{REASON_SHORTENED}」，请核对")
 
 
 def typography(job: DrawingJob) -> None:
@@ -302,11 +230,7 @@ def close_memory(job: DrawingJob) -> None:
     if session is None:
         return
     shell._term_stage = "translate"
-    # 为放下而改短的（R6.9）只在这张图的这个位置用，不当以后复用的译法。
-    finals = {
-        text: value for text, value in final_for_session(job).items()
-        if job.quality_review.get(text, ("", ""))[0] != SHORTENED
-    }
+    finals = final_for_session(job)
     occurrences: dict[str, int] = {}
     for unit in job.candidates:
         for text in [run.text for run in unit.runs] if unit.runs else [unit.plain_text]:

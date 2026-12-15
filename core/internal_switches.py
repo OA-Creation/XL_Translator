@@ -114,10 +114,6 @@ CAD_CJK_SPACES = "cad_cjk_spaces"
 #: 同一个词在不同图层仍只翻一次。
 CAD_LAYER_CONTEXT = "cad_layer_context"
 
-# CAD 仅译文：有明确边界的短标签（单行文字），译文要缩到默认比例以下才放得下的，写回前把可用宽度折成字符数，
-# 带原文、当前译文、上限请模型改短一次（core.fit_shorten，登记成 R6.9）。不超上限、数字代号不少、过了图纸的
-# 数字检查和关键信息核对才采用，报告里标「为放下而改短」并列需复核，不进记忆库。多一次模型请求；批测第 7 批（2026-12-14）不变差后默认开。
-CAD_SHORTEN_TO_FIT = "cad_shorten_to_fit"
 #: CAD 排版第 2 步（maple 2026-12-14 确认的排版方案）：双语时也把拆开写的文字合成一个翻译单元（同一行左右挨着的、
 #: 上下拆行的、逐字的），译文按整组的位置排；原图已经带着目标语言对照的（中文旁的法文、法文旁的中文）不再翻一遍；
 #: GBK 字节被当西文存的老编码中文还原后翻译，原文乱码改写成还原的中文；规则拿不准的已有译文成对批量问
@@ -155,7 +151,6 @@ _DEFAULTS: dict[str, bool] = {
     CAD_TEXT_MERGE: True,
     CAD_CJK_SPACES: True,
     CAD_LAYER_CONTEXT: True,
-    CAD_SHORTEN_TO_FIT: True,
     CAD_LAYOUT_UNITS: False,
     CAD_TARGET_LANGUAGE_CHECK: False,
     CAD_LAYOUT_CORE: False,

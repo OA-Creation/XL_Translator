@@ -1,6 +1,7 @@
 """CAD：字号缩放档位、锁定图块/图层、双语显示、译文兼容字体、DWG 转换缓存。"""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -159,6 +160,49 @@ def test_text_that_cannot_fit_at_the_minimum_is_reported(tmp_path):
     assert any("已缩到最小字号比例，仍与相邻文字重叠" in message for message in messages)
     report = (tmp_path / "plan_out.dxf.report.json").read_text(encoding="utf-8")
     assert "Pit bottom elevation of the equipment" in report
+
+
+def test_overflow_never_shortens_translation_and_keeps_min_size_in_place(tmp_path):
+    """放不下的短标签绝不请模型改短：保留原译文、缩到最小字号停在原位并列进重叠需复核。"""
+    from tests.test_aligned_quality_steps import _Steps
+
+    drawing = _drawing(
+        *_text("30", "标题栏", x=5, y=10, height=2.5),
+        *_text("31", "2830X1700", x=17, y=10, height=2.5),
+    )
+    steps = _Steps('{"items": [{"id": 1, "text": "Cartouche"}]}')
+    source = tmp_path / "plan.dxf"
+    source.write_text(drawing, encoding="utf-8")
+    output = tmp_path / "plan_out.dxf"
+    messages: list[str] = []
+    result = CadTranslationPipeline(
+        converter=None,
+        translator=lambda texts, _glossary: {
+            text: {"标题栏": "Bloc titre du projet", "2830X1700": "2830X1700"}[text]
+            for text in texts
+            if text in {"标题栏", "2830X1700"}
+        },
+        progress=lambda event: messages.append(event.message),
+        quality_steps=steps,
+    ).translate_file(source, output, options=CadPipelineOptions(target_lang="fr"))
+
+    assert steps.engine.calls == 0
+    label = next(body for body in _entities(output, "TEXT") if _field(body, 5) == "30")
+    assert _field(label, 1) == "Bloc titre du projet"
+    assert float(_field(label, 10)) == pytest.approx(5.0)
+    assert float(_field(label, 20)) == pytest.approx(10.0)
+    assert float(_field(label, 41)) == pytest.approx(0.7)
+    assert float(_field(label, 40)) == pytest.approx(2.5 * 0.4 / 0.7)
+    assert result.stats.layout_unresolved == 1
+    assert result.quality_review == []
+    assert any("已缩到最小字号比例，仍与相邻文字重叠" in message for message in messages)
+    report = json.loads((tmp_path / "plan_out.dxf.report.json").read_text(encoding="utf-8"))
+    assert any(
+        item.get("source") == "标题栏" and item.get("translation") == "Bloc titre du projet"
+        for item in report["layout_overflow"]
+    )
+    summary = (tmp_path / "plan_out.dxf.summary.md").read_text(encoding="utf-8")
+    assert "缩到最小字号比例仍与相邻文字重叠或超出图框：1 处" in summary
 
 
 # ── 锁定图块 / 图层 ──────────────────────────────────────────

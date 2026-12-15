@@ -19,7 +19,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.internal_switches import (
-    CAD_SHORTEN_TO_FIT,
     CAD_TARGET_LANGUAGE_CHECK,
     is_enabled,
 )
@@ -471,12 +470,6 @@ REGISTRY: tuple[Rule, ...] = (
         Position.FIX, D.check_target_language, When(switch=CAD_TARGET_LANGUAGE_CHECK),
         origin="CAD 排版方案 2026-12-14 第 8.1 节（4# 图签译成英文）",
         tests=("test_cad_layout_units",), scope=DedupScope.DRAWING,
-    ),
-    Rule(
-        "R6.9", "shorten_to_fit", "要缩到默认比例以下才放得下的短标签，按可用宽度折成字数请模型改短一次；过了检查才采用、列需复核",
-        Position.FIX, D.shorten_to_fit, When(switch=CAD_SHORTEN_TO_FIT, modes=frozenset({"translation"})),
-        origin="tuyi 调研 2026-12-12（思路参考 dxft、CadTranslatePlugin，按思路重写）",
-        tests=("test_cad_shorten_to_fit", "test_fit_shorten"), scope=DedupScope.DRAWING,
     ),
     Rule(
         "Q7", "typography", "按目标语言把标点和空格归一，只动这次模型译的；SHX 字体加普通空格，不调模型",

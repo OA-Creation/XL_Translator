@@ -22,8 +22,6 @@ REASON_CHECK_FAILED = "译文未通过自动检查，复查也未确认，已保
 #: 重译几轮复查仍没通过，写入的是最后一版译文（后面接复查意见和修改建议）
 REASON_REVIEW_DRAFT = "复查未通过，已写入最后一版译文"
 REASON_RESIDUAL = "译文中仍有原文"
-#: 图纸上放不下、请模型按字数改短后写入的（R6.9，core.fit_shorten）。
-REASON_SHORTENED = "为放下而改短"
 #: 译文明显不是目标语言、带着提示重译一次后还不是的（R6.10，core.cad_layout_units.wrong_target_language）。
 REASON_WRONG_LANGUAGE = "译文不是目标语言（重译一次后仍是别的语言）"
 REASON_PROTECTED = "译文未原样保留代码或链接等内容，已保留原文"

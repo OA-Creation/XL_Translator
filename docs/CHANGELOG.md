@@ -2,7 +2,7 @@
 
 ## V11.4.0
 
-记忆库新增「交给模型判断」与「记忆库体检」、只差首字母大小写不再报冲突；批测第 7 批（#678，PDF 扫描件无图模原位盖字 / 看不见文字层 / 竖排漏翻检查、记忆库整段复用首字母大写、CAD 补漏翻 / 合并拆字 / 汉字空格 / 图层上下文 / 仅译文防溢出与改短，共 13 个开关）与第 8 批（#682，PDF 目录条目排版）转默认开；PDF 双语对照拼页、Excel 合并行调行高与超大 CAD 图纸写回提速且可停止；扩展取字支持及时停止。仍默认关、不随本版生效的开关：`tm_fuzzy_examples`，以及等批测的 `pdf_check_rotated_mixed`、`pdf_scan_mixed_page`、`cad_layout_units`、`cad_target_language_check`、`cad_layout_core`（见 `docs/VERIFICATION_BATCHES.md`）。
+记忆库新增「交给模型判断」与「记忆库体检」、只差首字母大小写不再报冲突；批测第 7 批（#678，PDF 扫描件无图模原位盖字 / 看不见文字层 / 竖排漏翻检查、记忆库整段复用首字母大写、CAD 补漏翻 / 合并拆字 / 汉字空格 / 图层上下文 / 仅译文防溢出，12 个开关生效；原第 7 批一并开启的 `cad_shorten_to_fit` 已于发版前移除）与第 8 批（#682，PDF 目录条目排版）转默认开；PDF 双语对照拼页、Excel 合并行调行高与超大 CAD 图纸写回提速且可停止；扩展取字支持及时停止。仍默认关、不随本版生效的开关：`tm_fuzzy_examples`，以及等批测的 `pdf_check_rotated_mixed`、`pdf_scan_mixed_page`、`cad_layout_units`、`cad_target_language_check`、`cad_layout_core`（见 `docs/VERIFICATION_BATCHES.md`）。
 
 **新功能**
 - **记忆库「交给模型判断」与「记忆库体检」**（#660）：译法冲突区支持一键让「统一与复核」模型逐条判断（自动保存且未固定条目直接修改并可撤销，手动/固定条目只给建议）；「更多」菜单新增「记忆库体检」（规则先行、按原文分组送模型、支持只查新增或改过条目、按类勾选采纳与撤销）。
@@ -10,7 +10,7 @@
 **翻得更准与防溢出（批测第 7–8 批默认开，#678、#682）**
 - **PDF 扫描件与竖排 / 目录排版**：`pdf_scan_overlay_fallback`（无图像模型时扫描页 PP-OCR 识别后按底色原位盖字）、`pdf_scan_hidden_text`（带看不见文字层的可搜索扫描件按扫描页处理并保留可见页脚/水印）、`pdf_check_rotated_untranslated`（段落重排跳过 90°/270° 竖排漏翻时自动检出改道）、`pdf_inplace_toc_entries`（#674、#682，目录编号条目不再并成一行、虚词结尾接上缩进下一行、还原看图读字中的 HTML 转义）。
 - **记忆库大小写**（#659、#678）：只差首字母大小写不再报冲突并自动收掉旧同类待处理冲突（不在开关后）；`tm_standalone_case` 默认开，整段复用首字母按习惯自动大写。
-- **CAD 补漏翻与防溢出**（#678）：`cad_other_layouts`、`cad_dimension_text`、`cad_mleader_text`（其他布局、带 `<>` 尺寸标注与 `*D` 块、多重引线与图块属性及代理图形清理）；`cad_text_merge`、`cad_cjk_spaces`、`cad_layer_context`（仅译文合并拆行/逐字标题、去汉字间空格、按图层附短标签上下文）；`cad_shorten_to_fit`、`cad_loose_mtext_fit`、`cad_aligned_text_fit`（仅译文格内超长改短、格外多行文字与对齐/布满单行防溢出）。
+- **CAD 补漏翻与防溢出**（#678）：`cad_other_layouts`、`cad_dimension_text`、`cad_mleader_text`（其他布局、带 `<>` 尺寸标注与 `*D` 块、多重引线与图块属性及代理图形清理）；`cad_text_merge`、`cad_cjk_spaces`、`cad_layer_context`（仅译文合并拆行/逐字标题、去汉字间空格、按图层附短标签上下文）；`cad_loose_mtext_fit`、`cad_aligned_text_fit`（仅译文格外多行文字与对齐/布满单行防溢出；放不下只缩字号，最小字号仍放不下保持最小字号并列入报告复核，不改写译文；原 `cad_shorten_to_fit` / R6.9 自动改短已按 maple 2026-12-15 决定整体移除）。
 
 **提速**
 - **PDF 双语对照拼页提速**（#650）：每页在新文档拼好再整块导入、读页尺寸不加载整页，200 页带内嵌字体从约 69 秒降到约 9.7 秒，画面和文字一致。

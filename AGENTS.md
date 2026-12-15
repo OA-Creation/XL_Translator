@@ -156,6 +156,7 @@ Translation steps live in the unified core (2026-12-04):
   a step that truly applies to one format only goes in `FORMAT_EXCEPTIONS` with the reason.
 - A step that may change translations sits behind a switch in `core/internal_switches.py` (off by default) and goes on
   the pending list in `docs/VERIFICATION_BATCHES.md`.
+- **翻译准确第一（maple, 2026-12-15）**：任何格式都不许为排版牺牲译文（不让模型改短/改写译文），放不下只缩字号，最小字号仍放不下就允许重叠并列「重叠需复核」。
 
 ### Large files and new parts
 

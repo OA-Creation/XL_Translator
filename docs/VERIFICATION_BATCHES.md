@@ -35,6 +35,8 @@
 
 攒够 3 到 5 个，或第一个进来满 24 小时，就开一批。发版前不管攒了几个都要清空。
 
+> 注（2026-12-15，maple 决定）：第 7 批曾默认开启的 `cad_shorten_to_fit`（R6.9，CAD 仅译文放不下请模型改短）已整体移除，不进待批测名单；详见下方「八、第 7 批」。
+
 ## 四、批测怎么做（批测线程）
 
 尺子主排队位只有一个，所以批测由协调者指定的**一个固定的批测线程**负责，作者线程不自己触发批测。
@@ -268,6 +270,7 @@ compare 的 `label` 也要以 `batch-` 开头，否则占尺子主排队位。�
   - 三个 CAD 新排版开关（`cad_layout_units`、`cad_target_language_check`、`cad_layout_core`）在 7b 中一起量过、没变差，但尺子 `dxf` **只测了仅译文模式**，`cad_layout_units` / `cad_layout_core` 只在双语时起作用，尺子量不出它们的效果（判定需靠体检脚本 `agent/testing/cad_layout_bench.py` 和 Mac 真图），**本次未改默认，保留在「三」待 maple 定**。
   - 观察：`tm_standalone_case` 会把「`[fr] Hello`」这种括号前缀后的首个小写词也大写（按设计「只改第一个普通的小写词」），真实译文里少见，`tests/test_adapter_install.py` 对该假引擎用例固定 `tm_standalone_case=0`。
 - 结果：13 个开关（`pdf_scan_overlay_fallback`、`pdf_scan_hidden_text`、`pdf_check_rotated_untranslated`、`tm_standalone_case`，以及 9 个 CAD 开关 `cad_other_layouts`、`cad_dimension_text`、`cad_mleader_text`、`cad_text_merge`、`cad_cjk_spaces`、`cad_layer_context`、`cad_shorten_to_fit`、`cad_loose_mtext_fit`、`cad_aligned_text_fit`）改成默认开（本 PR）；3 个 CAD 新排版开关保持默认关、待 maple 定。
+- **后续移除（2026-12-15，maple 决定）**：`cad_shorten_to_fit`（R6.9，CAD 仅译文放不下请模型改短）因违背「翻译准确第一：任何格式都不许为排版牺牲译文」已在 11.4.0 发版前整体移除（含开关、代码与测试）；缩到最小字号仍放不下时保持最小字号停在原位并列「重叠需复核」。
 
 ### 第 6 批（2026-12-08，main d244110a）
 
