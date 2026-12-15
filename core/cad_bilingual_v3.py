@@ -1127,6 +1127,49 @@ class CalloutPlacement:
     attachment_point: int = 5
 
 
+def _safe_cell_size(cell_size: float) -> float:
+    return cell_size if math.isfinite(cell_size) and cell_size > 1e-3 else 1e-3
+
+
+def _is_finite_obb(box: OrientedBox) -> bool:
+    return (
+        math.isfinite(box.cx)
+        and math.isfinite(box.cy)
+        and math.isfinite(box.width)
+        and math.isfinite(box.height)
+        and math.isfinite(box.rotation_deg)
+    )
+
+
+def _grid_cell_range(
+    min_x: float,
+    min_y: float,
+    max_x: float,
+    max_y: float,
+    inv_cell: float,
+    max_cells: int,
+) -> tuple[int, int, int, int] | None:
+    """计算轴对齐框覆盖的网格下标范围 ``(ix0, ix1, iy0, iy1)``。
+
+    - 坐标含 ``NaN`` 或包围盒倒置（``min > max``）时返回 ``(1, 0, 1, 0)``（空范围，0 次迭代）；
+    - 坐标含 ``±inf``、乘以 ``inv_cell`` 溢出、或覆盖格数超过 ``max_cells`` 时返回 ``None``，
+      由调用方退回线性扫描（不建百万次循环，也不抛 ``OverflowError`` / ``ValueError``）。
+    """
+    if math.isnan(min_x) or math.isnan(min_y) or math.isnan(max_x) or math.isnan(max_y):
+        return (1, 0, 1, 0)
+    if min_x > max_x or min_y > max_y:
+        return (1, 0, 1, 0)
+    sx0, sx1 = min_x * inv_cell, max_x * inv_cell
+    sy0, sy1 = min_y * inv_cell, max_y * inv_cell
+    if not (math.isfinite(sx0) and math.isfinite(sx1) and math.isfinite(sy0) and math.isfinite(sy1)):
+        return None
+    ix0, ix1 = math.floor(sx0), math.floor(sx1)
+    iy0, iy1 = math.floor(sy0), math.floor(sy1)
+    if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > max_cells:
+        return None
+    return ix0, ix1, iy0, iy1
+
+
 class _CoarseBoxIndex:
     """跨很多格子的大物件（贯穿全图的长线、超大文字框）用的多层粗网格。
 
@@ -1136,20 +1179,31 @@ class _CoarseBoxIndex:
     和查询框所在格子相交的那些；真正相不相交仍由调用方逐个精确判定，所以结果与逐个比对相同。
     """
 
-    __slots__ = ("_base", "_levels", "_everywhere")
+    __slots__ = ("_base", "_levels", "_level_items", "_everywhere")
 
     def __init__(self, base_cell: float) -> None:
-        self._base = base_cell
+        self._base = _safe_cell_size(base_cell)
         self._levels: dict[int, dict[tuple[int, int], list[int]]] = {}
+        self._level_items: dict[int, list[int]] = {}
         self._everywhere: list[int] = []
 
     def insert(self, idx: int, min_x: float, min_y: float, max_x: float, max_y: float) -> None:
+        if math.isnan(min_x) or math.isnan(min_y) or math.isnan(max_x) or math.isnan(max_y):
+            return
+        if min_x > max_x or min_y > max_y:
+            return
+        if not (math.isfinite(min_x) and math.isfinite(min_y) and math.isfinite(max_x) and math.isfinite(max_y)):
+            self._everywhere.append(idx)
+            return
         for level in range(1, _COARSE_LEVELS + 1):
             size = self._base * (8.0 ** level)
-            ix0, ix1 = math.floor(min_x / size), math.floor(max_x / size)
-            iy0, iy1 = math.floor(min_y / size), math.floor(max_y / size)
-            if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) <= _COARSE_MAX_CELLS:
+            if not math.isfinite(size) or size <= 0.0:
+                break
+            cells = _grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / size, _COARSE_MAX_CELLS)
+            if cells is not None:
+                ix0, ix1, iy0, iy1 = cells
                 grid = self._levels.setdefault(level, {})
+                self._level_items.setdefault(level, []).append(idx)
                 for ix in range(ix0, ix1 + 1):
                     for iy in range(iy0, iy1 + 1):
                         grid.setdefault((ix, iy), []).append(idx)
@@ -1157,11 +1211,23 @@ class _CoarseBoxIndex:
         self._everywhere.append(idx)
 
     def query(self, min_x: float, min_y: float, max_x: float, max_y: float) -> set[int]:
+        if math.isnan(min_x) or math.isnan(min_y) or math.isnan(max_x) or math.isnan(max_y):
+            return set()
+        if min_x > max_x or min_y > max_y:
+            return set()
         found: set[int] = set(self._everywhere)
         for level, grid in self._levels.items():
             size = self._base * (8.0 ** level)
-            for ix in range(math.floor(min_x / size), math.floor(max_x / size) + 1):
-                for iy in range(math.floor(min_y / size), math.floor(max_y / size) + 1):
+            if not math.isfinite(size) or size <= 0.0:
+                found.update(self._level_items[level])
+                continue
+            cells = _grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / size, _QUERY_MAX_CELLS)
+            if cells is None:
+                found.update(self._level_items[level])
+                continue
+            ix0, ix1, iy0, iy1 = cells
+            for ix in range(ix0, ix1 + 1):
+                for iy in range(iy0, iy1 + 1):
                     bucket = grid.get((ix, iy))
                     if bucket:
                         found.update(bucket)
@@ -1172,13 +1238,23 @@ _COARSE_LEVELS = 12
 # 排图上标注时每处理这么多个物件看一次停止。
 _STOP_CHECK_EVERY = 2000
 _COARSE_MAX_CELLS = 64
+# 单次网格查询最多扫描的格数；超大或退化包围盒超过上限时退回线性扫描，防止百万次循环卡死。
+_QUERY_MAX_CELLS = 4096
 # 查大物件时把查询框再放宽一点，抵消浮点舍入，保证不漏（多查出来的会被精确判定滤掉）。
 _COARSE_QUERY_SLACK = 1e-6
 
 
 def _slack(bbox: tuple[float, float, float, float], pad: float = 0.0) -> tuple[float, float, float, float]:
     min_x, min_y, max_x, max_y = bbox
+    if math.isnan(pad) or math.isnan(min_x) or math.isnan(min_y) or math.isnan(max_x) or math.isnan(max_y):
+        return (math.nan, math.nan, math.nan, math.nan)
+    if min_x > max_x or min_y > max_y:
+        return bbox
+    if not (math.isfinite(min_x) and math.isfinite(min_y) and math.isfinite(max_x) and math.isfinite(max_y)):
+        return bbox
     margin = pad + _COARSE_QUERY_SLACK * (1.0 + abs(min_x) + abs(min_y) + abs(max_x) + abs(max_y))
+    if not math.isfinite(margin):
+        return (-math.inf, -math.inf, math.inf, math.inf) if margin > 0 else bbox
     return min_x - margin, min_y - margin, max_x + margin, max_y + margin
 
 
@@ -1193,28 +1269,42 @@ class _SpatialGridIndex:
         text_boxes: Sequence[OrientedBox],
         check_stop: Callable[[], None] | None = None,
     ) -> None:
-        self.cell_size = max(cell_size, 1e-3)
-        self._hard_segs: list[Segment2D] = list(hard_segments)
-        self._bg_segs: list[Segment2D] = list(bg_segments)
-        self._texts: list[OrientedBox] = list(text_boxes)
+        self.cell_size = _safe_cell_size(cell_size)
+        self._hard_segs: list[Segment2D] = []
+        self._bg_segs: list[Segment2D] = []
+        self._texts: list[OrientedBox] = []
         self._hard_grid: dict[tuple[int, int], list[int]] = {}
         self._bg_grid: dict[tuple[int, int], list[int]] = {}
         self._text_grid: dict[tuple[int, int], list[int]] = {}
         self._hard_big = _CoarseBoxIndex(self.cell_size)
         self._bg_big = _CoarseBoxIndex(self.cell_size)
         self._text_big = _CoarseBoxIndex(self.cell_size)
-        for idx, seg in enumerate(self._hard_segs):
-            if check_stop is not None and idx % _STOP_CHECK_EVERY == 0:
+        for step, seg in enumerate(hard_segments):
+            if check_stop is not None and step % _STOP_CHECK_EVERY == 0:
                 check_stop()
-            self._insert_bbox(self._hard_grid, self._hard_big, idx, min(seg[0], seg[2]), min(seg[1], seg[3]), max(seg[0], seg[2]), max(seg[1], seg[3]))
-        for idx, seg in enumerate(self._bg_segs):
-            if check_stop is not None and idx % _STOP_CHECK_EVERY == 0:
+            if not (math.isfinite(seg[0]) and math.isfinite(seg[1]) and math.isfinite(seg[2]) and math.isfinite(seg[3])):
+                continue
+            idx = len(self._hard_segs)
+            self._hard_segs.append(seg)
+            self._insert_bbox(
+                self._hard_grid, self._hard_big, idx,
+                min(seg[0], seg[2]), min(seg[1], seg[3]), max(seg[0], seg[2]), max(seg[1], seg[3]),
+            )
+        for step, seg in enumerate(bg_segments):
+            if check_stop is not None and step % _STOP_CHECK_EVERY == 0:
                 check_stop()
-            self._insert_bbox(self._bg_grid, self._bg_big, idx, min(seg[0], seg[2]), min(seg[1], seg[3]), max(seg[0], seg[2]), max(seg[1], seg[3]))
-        for idx, box in enumerate(self._texts):
-            if check_stop is not None and idx % _STOP_CHECK_EVERY == 0:
+            if not (math.isfinite(seg[0]) and math.isfinite(seg[1]) and math.isfinite(seg[2]) and math.isfinite(seg[3])):
+                continue
+            idx = len(self._bg_segs)
+            self._bg_segs.append(seg)
+            self._insert_bbox(
+                self._bg_grid, self._bg_big, idx,
+                min(seg[0], seg[2]), min(seg[1], seg[3]), max(seg[0], seg[2]), max(seg[1], seg[3]),
+            )
+        for step, box in enumerate(text_boxes):
+            if check_stop is not None and step % _STOP_CHECK_EVERY == 0:
                 check_stop()
-            self._insert_bbox(self._text_grid, self._text_big, idx, *box.aabb())
+            self.add_text_box(box)
 
     def _cells(self, min_x: float, min_y: float, max_x: float, max_y: float) -> tuple[int, int, int, int]:
         inv = 1.0 / self.cell_size
@@ -1232,22 +1322,36 @@ class _SpatialGridIndex:
         idx: int,
         min_x: float, min_y: float, max_x: float, max_y: float,
     ) -> None:
-        ix0, ix1, iy0, iy1 = self._cells(min_x, min_y, max_x, max_y)
+        if not (math.isfinite(min_x) and math.isfinite(min_y) and math.isfinite(max_x) and math.isfinite(max_y)):
+            return
+        if min_x > max_x or min_y > max_y:
+            return
+        cells = _grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / self.cell_size, 256)
         # 超过 256 格的大物件（贯穿全图的线段等）不铺满细网格，放进多层粗网格。
-        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 256:
+        if cells is None:
             big.insert(idx, min_x, min_y, max_x, max_y)
             return
+        ix0, ix1, iy0, iy1 = cells
         for ix in range(ix0, ix1 + 1):
             for iy in range(iy0, iy1 + 1):
                 grid.setdefault((ix, iy), []).append(idx)
 
     def add_text_box(self, box: OrientedBox) -> None:
+        if not _is_finite_obb(box):
+            return
+        aabb = box.aabb()
+        if not (math.isfinite(aabb[0]) and math.isfinite(aabb[1]) and math.isfinite(aabb[2]) and math.isfinite(aabb[3])):
+            return
         idx = len(self._texts)
         self._texts.append(box)
-        self._insert_bbox(self._text_grid, self._text_big, idx, *box.aabb())
+        self._insert_bbox(self._text_grid, self._text_big, idx, *aabb)
 
-    def _query_indices(self, grid: dict[tuple[int, int], list[int]], bbox: tuple[float, float, float, float]) -> set[int]:
-        ix0, ix1, iy0, iy1 = self._cells(*bbox)
+    @staticmethod
+    def _query_cells(
+        grid: dict[tuple[int, int], list[int]],
+        cells: tuple[int, int, int, int],
+    ) -> set[int]:
+        ix0, ix1, iy0, iy1 = cells
         found: set[int] = set()
         for ix in range(ix0, ix1 + 1):
             for iy in range(iy0, iy1 + 1):
@@ -1256,27 +1360,54 @@ class _SpatialGridIndex:
                     found.update(bucket)
         return found
 
+    def _query_indices(self, grid: dict[tuple[int, int], list[int]], bbox: tuple[float, float, float, float]) -> set[int]:
+        cells = _grid_cell_range(*bbox, 1.0 / self.cell_size, _QUERY_MAX_CELLS)
+        if cells is None:
+            found: set[int] = set()
+            for bucket in grid.values():
+                found.update(bucket)
+            return found
+        return self._query_cells(grid, cells)
+
     def hits_hard_obstacle(self, candidate: OrientedBox, text_pad: float, extra_boxes: Sequence[OrientedBox] = ()) -> bool:
         """硬红线：命中任意其他文字（含保护垫）、尺寸线或表格格线即返回 True（一票否决）。"""
+        if not _is_finite_obb(candidate) or not math.isfinite(text_pad):
+            return False
         padded = candidate.expanded(text_pad, text_pad)
-        pbbox = padded.aabb()
-        for idx in self._query_indices(self._text_grid, pbbox):
-            if padded.intersects(self._texts[idx]):
-                return True
-        for idx in self._text_big.query(*_slack(pbbox)):
-            if padded.intersects(self._texts[idx]):
-                return True
+        if not _is_finite_obb(padded):
+            return False
+        if self._texts:
+            pbbox = padded.aabb()
+            p_cells = _grid_cell_range(*pbbox, 1.0 / self.cell_size, _QUERY_MAX_CELLS)
+            if p_cells is None:
+                for box in self._texts:
+                    if padded.intersects(box):
+                        return True
+            else:
+                for idx in self._query_cells(self._text_grid, p_cells):
+                    if padded.intersects(self._texts[idx]):
+                        return True
+                for idx in self._text_big.query(*_slack(pbbox)):
+                    if padded.intersects(self._texts[idx]):
+                        return True
         for box in extra_boxes:
-            if padded.intersects(box):
+            if _is_finite_obb(box) and padded.intersects(box):
                 return True
-        cbbox = candidate.aabb()
-        for idx in self._query_indices(self._hard_grid, cbbox):
-            if candidate.intersects_segment(*self._hard_segs[idx], pad=text_pad * 0.5):
-                return True
-        # 线段判定带 0.5×保护垫，候选框转任意角后包围盒最多外扩 √2 倍垫宽。
-        for idx in self._hard_big.query(*_slack(cbbox, abs(text_pad) * 0.75)):
-            if candidate.intersects_segment(*self._hard_segs[idx], pad=text_pad * 0.5):
-                return True
+        if self._hard_segs:
+            cbbox = candidate.aabb()
+            c_cells = _grid_cell_range(*cbbox, 1.0 / self.cell_size, _QUERY_MAX_CELLS)
+            if c_cells is None:
+                for seg in self._hard_segs:
+                    if candidate.intersects_segment(*seg, pad=text_pad * 0.5):
+                        return True
+            else:
+                for idx in self._query_cells(self._hard_grid, c_cells):
+                    if candidate.intersects_segment(*self._hard_segs[idx], pad=text_pad * 0.5):
+                        return True
+                # 线段判定带 0.5×保护垫，候选框转任意角后包围盒最多外扩 √2 倍垫宽。
+                for idx in self._hard_big.query(*_slack(cbbox, abs(text_pad) * 0.75)):
+                    if candidate.intersects_segment(*self._hard_segs[idx], pad=text_pad * 0.5):
+                        return True
         return False
 
     def text_overlap(self, candidate: OrientedBox) -> tuple[float, float]:
@@ -1284,16 +1415,22 @@ class _SpatialGridIndex:
 
         比例 = 重叠面积 ÷ 两框中较小的那个的面积。排版核心兜底时用：挑压得最少的位置，只差保护垫、
         几乎碰不到字的不算压字。"""
+        if not self._texts or not _is_finite_obb(candidate):
+            return 0.0, 0.0
         min_x, min_y, max_x, max_y = candidate.aabb()
+        if not (math.isfinite(min_x) and math.isfinite(min_y) and math.isfinite(max_x) and math.isfinite(max_y)):
+            return 0.0, 0.0
         area = max(0.0, max_x - min_x) * max(0.0, max_y - min_y)
-        seen: set[int] = set()
+        cells = _grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / self.cell_size, _QUERY_MAX_CELLS)
+        if cells is None:
+            candidates: Iterable[int] = range(len(self._texts))
+        else:
+            fine = self._query_cells(self._text_grid, cells)
+            big = self._text_big.query(*_slack((min_x, min_y, max_x, max_y)))
+            candidates = [*fine, *(idx for idx in big if idx not in fine)]
         worst = 0.0
         total = 0.0
-        for idx in [*self._query_indices(self._text_grid, (min_x, min_y, max_x, max_y)),
-                    *self._text_big.query(*_slack((min_x, min_y, max_x, max_y)))]:
-            if idx in seen:
-                continue
-            seen.add(idx)
+        for idx in candidates:
             o_min_x, o_min_y, o_max_x, o_max_y = self._texts[idx].aabb()
             w = min(max_x, o_max_x) - max(min_x, o_min_x)
             h = min(max_y, o_max_y) - max(min_y, o_min_y)
@@ -1306,9 +1443,14 @@ class _SpatialGridIndex:
 
     def count_background_crossings(self, candidate: OrientedBox) -> int:
         """统计候选框穿过的背景虚线/墙线/细钢筋线数量（不否决，用于平局计分与 90=3 判定）。"""
+        if not self._bg_segs or not _is_finite_obb(candidate):
+            return 0
         cbbox = candidate.aabb()
+        cells = _grid_cell_range(*cbbox, 1.0 / self.cell_size, _QUERY_MAX_CELLS)
+        if cells is None:
+            return sum(1 for seg in self._bg_segs if candidate.intersects_segment(*seg))
         count = 0
-        for idx in self._query_indices(self._bg_grid, cbbox):
+        for idx in self._query_cells(self._bg_grid, cells):
             if candidate.intersects_segment(*self._bg_segs[idx]):
                 count += 1
         for idx in self._bg_big.query(*_slack(cbbox)):
@@ -1352,7 +1494,7 @@ class _SegmentBoxIndex:
         check_stop: Callable[[], None] | None = None,
     ) -> None:
         self._segs = list(segments)
-        self._cell = max(cell_size, 1e-3)
+        self._cell = _safe_cell_size(cell_size)
         self._grid: dict[tuple[int, int], list[int]] = {}
         self._big = _CoarseBoxIndex(self._cell)
         inv = 1.0 / self._cell
@@ -1363,11 +1505,11 @@ class _SegmentBoxIndex:
                 continue
             min_x, max_x = (x1, x2) if x1 <= x2 else (x2, x1)
             min_y, max_y = (y1, y2) if y1 <= y2 else (y2, y1)
-            ix0, ix1 = math.floor(min_x * inv), math.floor(max_x * inv)
-            iy0, iy1 = math.floor(min_y * inv), math.floor(max_y * inv)
-            if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 256:
+            cells = _grid_cell_range(min_x, min_y, max_x, max_y, inv, 256)
+            if cells is None:
                 self._big.insert(idx, min_x, min_y, max_x, max_y)
                 continue
+            ix0, ix1, iy0, iy1 = cells
             for ix in range(ix0, ix1 + 1):
                 for iy in range(iy0, iy1 + 1):
                     self._grid.setdefault((ix, iy), []).append(idx)
@@ -1376,11 +1518,12 @@ class _SegmentBoxIndex:
         if not self._segs:
             return []
         s_min_x, s_min_y, s_max_x, s_max_y = _slack((min_x, min_y, max_x, max_y))
-        inv = 1.0 / self._cell
-        ix0, ix1 = math.floor(s_min_x * inv), math.floor(s_max_x * inv)
-        iy0, iy1 = math.floor(s_min_y * inv), math.floor(s_max_y * inv)
-        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 4096:
+        cells = _grid_cell_range(s_min_x, s_min_y, s_max_x, s_max_y, 1.0 / self._cell, _QUERY_MAX_CELLS)
+        if cells is None:
             return list(self._segs)
+        ix0, ix1, iy0, iy1 = cells
+        if ix0 > ix1 or iy0 > iy1:
+            return []
         found: set[int] = set(self._big.query(s_min_x, s_min_y, s_max_x, s_max_y))
         grid = self._grid
         for ix in range(ix0, ix1 + 1):
@@ -1395,18 +1538,23 @@ class _SegmentBoxIndex:
 class _TextCenterIndex:
     """按文字中心 ``(obb.cx, obb.cy)`` 建的 2D 网格，加速「某个矩形格里有哪些文字」查询。"""
 
-    __slots__ = ("_items", "_cell", "_grid")
+    __slots__ = ("_items", "_cell", "_grid", "_overflow")
 
     def __init__(self, items: Sequence[tuple[int, DxfTextGeometry]], cell_size: float) -> None:
         self._items = list(items)
-        self._cell = max(cell_size, 1e-3)
+        self._cell = _safe_cell_size(cell_size)
         self._grid: dict[tuple[int, int], list[int]] = {}
+        self._overflow: list[int] = []
         inv = 1.0 / self._cell
         for idx, (_hid, geom) in enumerate(self._items):
             cx, cy = geom.obb.cx, geom.obb.cy
             if not (math.isfinite(cx) and math.isfinite(cy)):
                 continue
-            key = (math.floor(cx * inv), math.floor(cy * inv))
+            gx, gy = cx * inv, cy * inv
+            if not (math.isfinite(gx) and math.isfinite(gy)):
+                self._overflow.append(idx)
+                continue
+            key = (math.floor(gx), math.floor(gy))
             self._grid.setdefault(key, []).append(idx)
 
     def query_world_aabb(
@@ -1415,12 +1563,13 @@ class _TextCenterIndex:
         if not self._items:
             return []
         s_min_x, s_min_y, s_max_x, s_max_y = _slack((min_x, min_y, max_x, max_y))
-        inv = 1.0 / self._cell
-        ix0, ix1 = math.floor(s_min_x * inv), math.floor(s_max_x * inv)
-        iy0, iy1 = math.floor(s_min_y * inv), math.floor(s_max_y * inv)
-        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 4096:
+        cells = _grid_cell_range(s_min_x, s_min_y, s_max_x, s_max_y, 1.0 / self._cell, _QUERY_MAX_CELLS)
+        if cells is None:
             return list(self._items)
-        found: list[int] = []
+        ix0, ix1, iy0, iy1 = cells
+        if ix0 > ix1 or iy0 > iy1:
+            return []
+        found: list[int] = list(self._overflow)
         grid = self._grid
         for ix in range(ix0, ix1 + 1):
             for iy in range(iy0, iy1 + 1):
@@ -1509,11 +1658,15 @@ def _candidate_obb_from_local(
 
 def _lowest_companion_bottom(src_obb: OrientedBox, boxes: Iterable[OrientedBox]) -> float | None:
     """查找紧贴原文正下方 ``≤ 1.2H`` 处的免译短副标（如 ``L=2.20m``），返回其局部底边 y。"""
+    if not _is_finite_obb(src_obb):
+        return None
     rot = src_obb.rotation_deg
     s_left, s_right, s_bottom, s_top = src_obb.local_bounds()
     h = max(s_top - s_bottom, 1e-6)
     lowest_companion_bottom: float | None = None
     for box in boxes:
+        if not _is_finite_obb(box):
+            continue
         angle_diff = abs((box.rotation_deg - rot + 90.0) % 180.0 - 90.0)
         if angle_diff > 10.0:
             continue
@@ -1548,25 +1701,25 @@ class _CompanionIndex:
     __slots__ = ("_boxes", "_cell", "_grid", "_big")
 
     def __init__(self, boxes: Sequence[OrientedBox], cell_size: float) -> None:
-        self._boxes = list(boxes)
-        self._cell = max(cell_size, 1e-3)
+        self._boxes = [box for box in boxes if _is_finite_obb(box)]
+        self._cell = _safe_cell_size(cell_size)
         self._grid: dict[tuple[int, int], list[int]] = {}
         self._big = _CoarseBoxIndex(self._cell)
         inv = 1.0 / self._cell
         for idx, box in enumerate(self._boxes):
             reach = math.hypot(box.width, box.height) * 0.5 * math.sqrt(2.0)
             min_x, min_y, max_x, max_y = _slack((box.cx - reach, box.cy - reach, box.cx + reach, box.cy + reach))
-            ix0, ix1 = math.floor(min_x * inv), math.floor(max_x * inv)
-            iy0, iy1 = math.floor(min_y * inv), math.floor(max_y * inv)
-            if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 256:
+            cells = _grid_cell_range(min_x, min_y, max_x, max_y, inv, 256)
+            if cells is None:
                 self._big.insert(idx, min_x, min_y, max_x, max_y)
                 continue
+            ix0, ix1, iy0, iy1 = cells
             for ix in range(ix0, ix1 + 1):
                 for iy in range(iy0, iy1 + 1):
                     self._grid.setdefault((ix, iy), []).append(idx)
 
     def find_below(self, src_obb: OrientedBox) -> float | None:
-        if not self._boxes:
+        if not self._boxes or not _is_finite_obb(src_obb):
             return None
         rot = src_obb.rotation_deg
         s_left, s_right, s_bottom, s_top = src_obb.local_bounds()
@@ -1580,10 +1733,15 @@ class _CompanionIndex:
             max(pt[0] for pt in corners),
             max(pt[1] for pt in corners),
         ))
-        inv = 1.0 / self._cell
+        cells = _grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / self._cell, _QUERY_MAX_CELLS)
+        if cells is None:
+            return _lowest_companion_bottom(src_obb, self._boxes)
+        ix0, ix1, iy0, iy1 = cells
+        if ix0 > ix1 or iy0 > iy1:
+            return None
         found = self._big.query(min_x, min_y, max_x, max_y)
-        for ix in range(math.floor(min_x * inv), math.floor(max_x * inv) + 1):
-            for iy in range(math.floor(min_y * inv), math.floor(max_y * inv) + 1):
+        for ix in range(ix0, ix1 + 1):
+            for iy in range(iy0, iy1 + 1):
                 bucket = self._grid.get((ix, iy))
                 if bucket:
                     found.update(bucket)
@@ -4130,12 +4288,15 @@ def _apply_layout_core(
     container_core_indices: dict[tuple[str, str], _SpatialGridIndex] = {}
 
     def container_cell_size(container: tuple[str, str]) -> float:
+        geoms = [g for _hid, g in obbs_by_container.get(container, ())]
         heights = sorted(
             min(g.obb.width, g.obb.height)
-            for _hid, g in obbs_by_container.get(container, ())
-            if g.obb.height > 0
+            for g in geoms
+            if math.isfinite(g.obb.width) and math.isfinite(g.obb.height) and g.obb.width > 0 and g.obb.height > 0
+        ) or sorted(
+            g.obb.height for g in geoms if math.isfinite(g.obb.height) and g.obb.height > 0
         ) or [1.0]
-        return max(heights[len(heights) // 2] * 4.0, 1e-3)
+        return _safe_cell_size(heights[len(heights) // 2] * 4.0)
 
     def get_shoulder_index(container: tuple[str, str]) -> _SegmentBoxIndex:
         idx = shoulder_indices.get(container)
@@ -4158,9 +4319,15 @@ def _apply_layout_core(
         if idx is None:
             texts = [geom.obb for _hid, geom in obbs_by_container.get(container, ())]
             all_texts = [*texts, *placed_obbs.get(container, ())]
-            heights = sorted(min(box.width, box.height) for box in all_texts if box.height > 0) or [1.0]
+            heights = sorted(
+                min(box.width, box.height)
+                for box in all_texts
+                if math.isfinite(box.width) and math.isfinite(box.height) and box.width > 0 and box.height > 0
+            ) or sorted(
+                box.height for box in all_texts if math.isfinite(box.height) and box.height > 0
+            ) or [1.0]
             idx = _SpatialGridIndex(
-                max(heights[len(heights) // 2] * 4.0, 1e-3),
+                _safe_cell_size(heights[len(heights) // 2] * 4.0),
                 (),
                 line_segments.get(container, ()),
                 all_texts,
