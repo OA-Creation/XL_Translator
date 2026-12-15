@@ -136,7 +136,7 @@ def register(app: FastAPI) -> None:
         category = payload.category
         if category in {"keys", "settings", "tm"} and not payload.confirmation:
             raise HTTPException(422, "此操作需要明确确认。")
-        if category in {"task_history", "logs", "diagnostics", "keys", "tm"}:
+        if category in {"task_history", "logs", "diagnostics", "keys", "tm", "parse_cache"}:
             with _no_active_tasks_during(app, category=category):
                 return _clear_category(category, payload)
         return _clear_category(category, payload)
@@ -159,6 +159,8 @@ def register(app: FastAPI) -> None:
             return maintenance.reset_settings().as_dict()
         if category == "tm":
             return maintenance.clear_tm(lang_pair=payload.lang_pair).as_dict()
+        if category == "parse_cache":
+            return maintenance.clear_parse_cache().as_dict()
         raise HTTPException(422, "不支持的维护类别。")
 
     @app.post("/api/maintenance/reset-full")
