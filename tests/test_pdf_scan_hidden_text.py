@@ -14,7 +14,12 @@ from unittest import mock
 
 from PIL import Image
 
-from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, PDF_SCAN_OVERLAY_FALLBACK, env_name
+from core.internal_switches import (
+    PDF_SCAN_HIDDEN_TEXT,
+    PDF_SCAN_MIXED_PAGE,
+    PDF_SCAN_OVERLAY_FALLBACK,
+    env_name,
+)
 from core.pdf_routes import (
     KIND_SCAN,
     KIND_TEXT,
@@ -36,7 +41,7 @@ FOOTER = "Scanned with CamScanner app"
 BODY = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor"
 
 ON = {env_name(PDF_SCAN_HIDDEN_TEXT): "1"}
-OFF = {env_name(PDF_SCAN_HIDDEN_TEXT): "0"}
+OFF = {env_name(PDF_SCAN_HIDDEN_TEXT): "0", env_name(PDF_SCAN_MIXED_PAGE): "0"}
 
 
 def _layer(page, **kw) -> None:

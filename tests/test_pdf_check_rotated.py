@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from core.internal_switches import PDF_CHECK_ROTATED_UNTRANSLATED, env_name
+from core.internal_switches import PDF_CHECK_ROTATED_MIXED, PDF_CHECK_ROTATED_UNTRANSLATED, env_name
 
 fitz = pytest.importorskip("fitz")
 
@@ -90,6 +90,7 @@ def test_switch_off_keeps_the_old_verdict(tmp_path, monkeypatch):
     from core.pdf_babeldoc_check import REASON_UNTRANSLATED
 
     monkeypatch.setenv(env_name(PDF_CHECK_ROTATED_UNTRANSLATED), "0")
+    monkeypatch.setenv(env_name(PDF_CHECK_ROTATED_MIXED), "0")
     verdict = _verdict(tmp_path, ARABIC_SIDE, ARABIC_SIDE)
     assert REASON_UNTRANSLATED not in verdict.reasons, verdict
 

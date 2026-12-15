@@ -1,0 +1,461 @@
+{
+ "label": "batch-9b-reflow-off",
+ "run_id": "49479920240",
+ "switches": "pdf_check_rotated_mixed=0 pdf_scan_mixed_page=0",
+ "pages_per_sample": 10,
+ "babeldoc": true,
+ "model": "gpt-6-luna",
+ "partial": true,
+ "status": "cancelled_240m_timeout",
+ "note": "GitHub Actions job 在 240 分钟上限超时取消，未产出汇总文件；本文件由结果分支 quality-bench-results/49479920240 上已推送的逐份 manifest 与运行日志重建。单份样本耗时约 218–2593 秒（arxiv-attention 1915–2593 秒、lecture-code 1739–2034 秒、lecture-math 1334–1474 秒、readme-paper 802–1066 秒、arxiv-resnet 3600 秒超时），240 分钟不足以跑完全部 15 份样本。",
+ "completed_samples": [
+  "readme-paper",
+  "lecture-math",
+  "lecture-code",
+  "arxiv-attention",
+  "bench-zh-a1",
+  "bench-zh-c1",
+  "bench-zh-l1",
+  "bench-fr-a1",
+  "bench-fr-c1",
+  "bench-en-c1",
+  "rtcm-depliant"
+ ],
+ "failed_samples": [
+  "arxiv-resnet",
+  "icao-9303-p3"
+ ],
+ "unrun_samples": [
+  "rtcm-bee",
+  "rtcm-outils"
+ ],
+ "totals": {
+  "pages": 41,
+  "routes": {
+   "babeldoc": 21,
+   "word": 6,
+   "word_tried": 7,
+   "inplace": 7,
+   "image": 0,
+   "skip": 0
+  }
+ },
+ "samples": [
+  {
+   "name": "readme-paper",
+   "direction": "en-zh",
+   "source": "tests/quality_bench/readme_samples/paper.pdf",
+   "pages": 2,
+   "routes": {
+    "babeldoc": 1,
+    "word_tried": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（列表被并成了一段）；转回后一页变成了几页，改用原位替换",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 802.0
+  },
+  {
+   "name": "lecture-math",
+   "direction": "en-zh",
+   "source": "agent/testing/samples/fb28-general/math.pdf",
+   "pages": 6,
+   "routes": {
+    "babeldoc": 4,
+    "word_tried": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "原位替换没通过检查（列表被并成了一段、有段落没有翻译）；段落重排也没通过检查（有段落没有翻译），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（有段落没有翻译）；经 Word 重新排版没通过检查（数字和原文对不上、文字叠在一起、有段落没有翻译、边框和细线没了）；原位替换也没通过检查（有段落没有翻译），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "word_tried",
+     "note": "原位替换没通过检查（有段落没有翻译）；段落重排也没通过检查（有段落没有翻译），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（有段落没有翻译）；经 Word 重新排版没通过检查（数字和原文对不上、文字叠在一起、有段落没有翻译、边框和细线没了）；原位替换也没通过检查（有段落没有翻译），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "word_tried",
+     "note": "原位替换没通过检查（有段落没有翻译）；段落重排也没通过检查（有段落没有翻译），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（有段落没有翻译）；经 Word 重新排版没通过检查（数字和原文对不上、文字叠在一起、有段落没有翻译、边框和细线没了）；原位替换也没通过检查（有段落没有翻译），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 1473.9
+  },
+  {
+   "name": "lecture-code",
+   "direction": "en-zh",
+   "source": "agent/testing/samples/fb28-general/code.pdf",
+   "pages": 5,
+   "routes": {
+    "inplace": 4,
+    "word_tried": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "word_tried",
+     "note": "原位替换没通过检查（有段落没有翻译）；段落重排也没通过检查（数字和原文对不上），用了问题最少的原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 4,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 5,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 1738.5
+  },
+  {
+   "name": "arxiv-attention",
+   "direction": "en-zh",
+   "source": "https://arxiv.org/pdf/1706.03762",
+   "pages": 10,
+   "routes": {
+    "babeldoc": 8,
+    "word_tried": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留；1 段需复核（见运行日志）"
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 3,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 4,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 5,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（公式里的横线和字错开了、字缩得太小）；经 Word 重新排版没通过检查（文字叠在一起、上下标被排成了正文大小）；原位替换也没通过检查（有段落没有翻译、公式里的横线和字错开了），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（有段落没有翻译）；经 Word 重新排版没通过检查（文字叠在一起），改用原位替换",
+     "babeldoc": ""
+    },
+    {
+     "page": 7,
+     "route": "babeldoc",
+     "note": "段落重排没通过检查（数字和原文对不上）；经 Word 重新排版没通过检查（数字和原文对不上、文字叠在一起）；原位替换也没通过检查（数字和原文对不上），用了问题最少的段落重排结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 8,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 9,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 10,
+     "route": "word_tried",
+     "note": "段落重排没通过检查（列表被并成了一段）；经 Word 重新排版没通过检查（数字和原文对不上），改用原位替换",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 1914.6
+  },
+  {
+   "name": "arxiv-resnet",
+   "direction": "en-zh",
+   "source": "https://arxiv.org/pdf/1512.03385",
+   "error": "TimeoutExpired: Command '['/opt/hostedtoolcache/Python/3.11.18/x64/bin/python', '-m', 'cli', 'translate', '/tmp/qb-pdf-routes-kks_4euh/in/arxiv-resnet/arxiv-resnet.pdf', '--from', 'en', '--to', 'zh', '--wait', '--yes', '--json']' timed out after 3600 seconds",
+   "elapsed_sec": 3600.2,
+   "pages": 10
+  },
+  {
+   "name": "icao-9303-p3",
+   "direction": "en-zh",
+   "source": "https://www.icao.int/publications/Documents/9303_p3_cons_en.pdf",
+   "error": "HTTPError: HTTP Error 404: Not Found",
+   "elapsed_sec": 0.2
+  },
+  {
+   "name": "bench-zh-a1",
+   "direction": "zh-en",
+   "source": "bench:zh-a1",
+   "pages": 2,
+   "routes": {
+    "word": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "word",
+     "note": "段落重排的译文没有拿到；经 Word 重新排版没通过检查（数字和原文对不上）；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的经 Word 重新排版结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "word",
+     "note": "段落重排的译文没有拿到，改经 Word 重新排版",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 556.0
+  },
+  {
+   "name": "bench-zh-c1",
+   "direction": "zh-en",
+   "source": "bench:zh-c1",
+   "pages": 2,
+   "routes": {
+    "word": 1,
+    "babeldoc": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "word",
+     "note": "段落重排没通过检查（字缩得太小），改经 Word 重新排版",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 342.7
+  },
+  {
+   "name": "bench-zh-l1",
+   "direction": "zh-en",
+   "source": "bench:zh-l1",
+   "pages": 6,
+   "routes": {
+    "word": 3,
+    "babeldoc": 3
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "word",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；经 Word 重新排版没通过检查（数字和原文对不上）；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的经 Word 重新排版结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "word",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小），改经 Word 重新排版",
+     "babeldoc": ""
+    },
+    {
+     "page": 3,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 4,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 5,
+     "route": "word",
+     "note": "段落重排没通过检查（数字和原文对不上、字缩得太小）；经 Word 重新排版没通过检查（数字和原文对不上）；原位替换也没通过检查（数字和原文对不上、字缩得太小），用了问题最少的经 Word 重新排版结果",
+     "babeldoc": ""
+    },
+    {
+     "page": 6,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 1554.5
+  },
+  {
+   "name": "bench-fr-a1",
+   "direction": "fr-zh",
+   "source": "bench:fr-a1",
+   "pages": 2,
+   "routes": {
+    "babeldoc": 1,
+    "inplace": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 218.0
+  },
+  {
+   "name": "bench-fr-c1",
+   "direction": "fr-zh",
+   "source": "bench:fr-c1",
+   "pages": 2,
+   "routes": {
+    "babeldoc": 1,
+    "inplace": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 420.3
+  },
+  {
+   "name": "bench-en-c1",
+   "direction": "en-zh",
+   "source": "bench:en-c1",
+   "pages": 2,
+   "routes": {
+    "babeldoc": 2
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    },
+    {
+     "page": 2,
+     "route": "babeldoc",
+     "note": "",
+     "babeldoc": "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
+    }
+   ],
+   "elapsed_sec": 226.5
+  },
+  {
+   "name": "rtcm-depliant",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/e/e0/210707_D01_-_Depliant_RTCM_MA.pdf",
+   "pages": 2,
+   "routes": {
+    "inplace": 1,
+    "word_tried": 1
+   },
+   "notes": [
+    {
+     "page": 1,
+     "route": "inplace",
+     "note": "",
+     "babeldoc": ""
+    },
+    {
+     "page": 2,
+     "route": "word_tried",
+     "note": "原位替换没通过检查（一行一行的算法、步骤挤成了一段）；段落重排也没通过检查（字缩得太小），用了问题最少的原位替换",
+     "babeldoc": ""
+    }
+   ],
+   "elapsed_sec": 1056.2
+  },
+  {
+   "name": "rtcm-bee",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/5/5f/B%C3%A2timent_%C3%89nerg%C3%A9tiquement_Performant_et_RTCM.pdf",
+   "unrun": true,
+   "reason": "job timed out at 240 min (cancelled)"
+  },
+  {
+   "name": "rtcm-outils",
+   "direction": "fr-zh",
+   "source": "https://energypedia.info/images/c/c8/R%C3%A8glement_Thermique_de_Construction_au_Maroc_et_Outils_Informatiques_de_Mise_en_Oeuvre.pdf",
+   "unrun": true,
+   "reason": "job timed out at 240 min (cancelled)"
+  }
+ ]
+}
