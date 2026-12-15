@@ -67,6 +67,12 @@ import {
   previewDocumentConfigImport,
   renderModelsPage,
 } from "./settings-models";
+import {
+  applySubscriptionProviderDefaults,
+  stopSubscriptionPolling,
+  type SubscriptionConcurrencyConfig,
+  type SubscriptionProviderInfo,
+} from "./settings-subscription";
 import { applyRateOverview, fetchRateOverview, rateOverview, rateOverviewLoaded, refreshRateOverview, renderRateSection, renderTmParamsCard } from "./settings-rate";
 import "./settings.css";
 import { docPromptAnatomy, openPromptAnatomy, pdfPromptAnatomy, promptAnatomyButton, type PromptAnatomy } from "./prompt-anatomy";
@@ -97,7 +103,7 @@ export type PoolConnection = {
   id: string;
   label: string;
   display_label: string;
-  connection_mode?: "cloud" | "local" | "follow";
+  connection_mode?: "cloud" | "local" | "follow" | "subscription";
   source_role?: string;
   own_provider?: string;
   own_model?: string;
@@ -111,6 +117,15 @@ export type PoolConnection = {
   own_local_provider?: string;
   own_local_model?: string;
   own_local_base_url?: string;
+  sub_provider?: string;
+  sub_account_id?: string;
+  sub_account_label?: string;
+  sub_max_concurrency?: number;
+  own_sub_provider?: string;
+  own_sub_model?: string;
+  own_sub_account_id?: string;
+  own_sub_account_label?: string;
+  own_sub_max_concurrency?: number;
   provider: string;
   model: string;
   base_url: string;
@@ -337,6 +352,9 @@ const PROVIDER_LABELS: Record<string, string> = localized(() => ({
   ollama: "Ollama",
   lm_studio: "LM Studio",
   custom_local: t("自定义本地服务"),
+  codex: "OpenAI · ChatGPT",
+  copilot: "GitHub Copilot",
+  antigravity: "Google · Gemini / Antigravity",
 }));
 export function providerLabel(provider: string): string {
   return PROVIDER_LABELS[provider] ?? provider;
@@ -701,6 +719,7 @@ export function unmount(): void {
   hideHint();
   closeLanguagePopover();
   closeMenu();
+  stopSubscriptionPolling();
   // 离开设置页 = 放弃还没提交的「连接方式」草稿。这份草稿是模块级状态，不清就会跨挂载
   // 活下来：用户切到「本地模型」没保存、走开、过一会儿回来只改了个模型名，失焦自动保存
   // 会连着那份陈年草稿一起交上去，把角色静默切成本地模式——用户从头到尾没同意过这件事。
@@ -1138,6 +1157,7 @@ const MODEL_FORM_DRAFT_FIELD_IDS = [
   "settings-model-name",
   "settings-model-connection-label",
   "settings-model-api-key",
+  "settings-model-sub-concurrency",
 ];
 const MODEL_FORM_SCOPE_FIELD_ID = "settings-model-provider";
 
@@ -1176,6 +1196,10 @@ export type ModelFormSubmission = {
   connectionLabel: string;
   apiMode: string;
   thinking: string;
+  subProvider?: string;
+  subAccountId?: string;
+  subAccountLabel?: string;
+  subMaxConcurrency?: number;
 };
 
 type ModelFormDraft = { scope: string; values: Record<string, string> };
@@ -1277,6 +1301,8 @@ type ProviderDefaultsPayload = {
   base_url_options?: Record<string, BaseUrlOption[]>;
   base_url_disabled: string[];
   disabled_placeholder: string;
+  subscription_providers?: SubscriptionProviderInfo[];
+  subscription_concurrency?: SubscriptionConcurrencyConfig;
 };
 
 type LanguagesPayload = {
@@ -1355,6 +1381,7 @@ function applyProviderDefaults(payload: ProviderDefaultsPayload | null): void {
     providerBaseUrlHintSources = {};
     providerBaseUrlOptions = {};
     providerBaseUrlDisabled = new Set();
+    applySubscriptionProviderDefaults(null, null);
     return;
   }
   providerBaseUrlDefaults = payload.base_url_defaults || {};
@@ -1364,6 +1391,7 @@ function applyProviderDefaults(payload: ProviderDefaultsPayload | null): void {
   providerBaseUrlOptions = payload.base_url_options || {};
   providerBaseUrlDisabled = new Set(payload.base_url_disabled || []);
   if (payload.disabled_placeholder) disabledBaseUrlPlaceholderSource = String(payload.disabled_placeholder);
+  applySubscriptionProviderDefaults(payload.subscription_providers, payload.subscription_concurrency);
 }
 
 async function fetchModelRoles(): Promise<Record<string, JsonObject>> {

@@ -138,6 +138,8 @@
 .note { font-size: 12px; color: var(--ink-3); }
 .note.missing { color: var(--danger); display: flex; align-items: center; gap: 6px; }
 .set-body .field .field-note { margin: 2px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
+.set-body .field .field-note.warn { color: var(--warn); font-weight: var(--fw-500); }
+.set-body .field .field-note.danger { color: var(--danger); font-weight: var(--fw-500); }
 .set-body .field .field-note[hidden] { display: none; }
 
 .conn .key-state code { font-family: var(--mono); }
@@ -332,10 +334,11 @@
 .set-body .conn .cd { width: 8px; height: 8px; border-radius: 99px; flex: none; background: var(--ink-3); }
 .set-body .conn .cd.ok { background: var(--ok); }
 .set-body .conn .cd.warn { background: var(--warn); }
+.set-body .conn .cd.danger { background: var(--danger); }
 /* 连接名和「服务商 · 模型」是内容：单行截断（.fit-clip），悬停看全文。 */
 .set-body .conn > b { flex: 0 1 auto; max-width: 45%; font-weight: var(--fw-600); }
 .set-body .conn-meta { flex: 1 1 60px; font-size: 12px; color: var(--ink-3); }
-.set-body .conn > .acts { margin-left: auto; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.set-body .conn > .acts { margin-left: auto; flex: 0 1 auto; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 /* 所选连接的表单，接在列表下面。 */
 .set-body .conn-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
@@ -350,6 +353,111 @@
 .set-body .conn-saved { font-size: 12px; color: var(--ink-3); }
 .set-body .conn-foot > .acts { margin: 0 0 0 auto; display: flex; flex-wrap: wrap; gap: 6px; }
 .set-body .conn-reason { font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+
+/* 订阅账号登录表单控件（settings-subscription.ts）：全部沿用 tokens.css 档位，亮暗双主题自适应。 */
+.set-body .sub-auth-host { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.set-body .sub-auth-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--ink);
+  min-width: 0;
+}
+.set-body .sub-auth-id {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 120px;
+}
+.set-body .sub-auth-id .cd {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  flex: none;
+  background: var(--ink-3);
+}
+.set-body .sub-auth-id .cd.ok { background: var(--ok); }
+.set-body .sub-auth-id .cd.warn { background: var(--warn); }
+.set-body .sub-auth-id .cd.danger { background: var(--danger); }
+.set-body .sub-auth-name { min-width: 0; font-weight: var(--fw-600); color: var(--ink); }
+.set-body .sub-auth-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: none; }
+.set-body .sub-oauth-pending { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.set-body .sub-device-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--tint-line);
+  border-radius: var(--r-sm);
+  background: var(--tint);
+  color: var(--tint-ink);
+  font-size: 12px;
+}
+.set-body .sub-device-label { font-weight: var(--fw-600); }
+.set-body .sub-device-code {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: var(--fw-700);
+  letter-spacing: .06em;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  padding: 1px 8px;
+  user-select: text;
+}
+.set-body .sub-manual-link { align-self: flex-start; font-size: 11.5px; }
+.set-body .sub-manual-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.set-body .sub-manual-row input { flex: 1; min-width: 0; }
+.set-body .sub-reuse-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.set-body .sub-status-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px dashed var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--ink-2);
+  min-width: 0;
+}
+.set-body .sub-status-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  flex: 1 1 140px;
+}
+.set-body .sub-status-text { min-width: 0; line-height: 1.45; overflow-wrap: break-word; }
+
+/* 订阅账号单次风险提示弹窗内容（嵌入 openModal .mbody）。 */
+.sub-risk-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.52;
+  color: var(--ink-2);
+}
+.sub-risk-list li { margin-bottom: 4px; }
+.sub-risk-list li:last-child { margin-bottom: 0; }
+.sub-risk-list b { color: var(--ink); font-weight: var(--fw-600); }
+.sub-risk-danger { color: var(--danger); font-weight: var(--fw-600); }
+.sub-risk-rec { margin-top: 2px; font-size: 12px; }
 
 /* ========== 数据与维护 / 更新与关于 ========== */
 /* 数据目录：等宽块整段显示，Windows 的长反斜杠路径放不下就折行，不省略、不横向滚动。 */
