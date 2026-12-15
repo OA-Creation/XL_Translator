@@ -9,6 +9,7 @@ run-time page can never take a built-in page's place.
 
 from __future__ import annotations
 
+import threading
 import time
 from pathlib import Path
 
@@ -109,22 +110,55 @@ class RuntimeSurfaceRouteTests(IsolatedAppDataTestCase):
         assert Path(status["result"]["file_results"][0]["output_path"]).read_text(encoding="utf-8") == "hello"
 
     def test_pause_and_resume_follow_the_descriptor(self) -> None:
-        register_sample_surface(delay=0.3)
+        first_in_flight = threading.Event()
+        release_first = threading.Event()
+        paused_before_second = threading.Event()
+
+        def hold_first(item: object) -> None:
+            if getattr(item, "name", None) == "a.txt":
+                first_in_flight.set()
+                release_first.wait(timeout=10.0)
+
+        def note_paused(item: object) -> None:
+            if getattr(item, "name", None) == "b.txt":
+                paused_before_second.set()
+
+        register_sample_surface(before_file_done=hold_first, on_pause_wait=note_paused)
         with TestClient(create_app()) as client:
-            started = client.post("/api/tasks", json={"surface": SAMPLE_KEY, "source_path": str(self.source)})
-            assert started.status_code == 202, started.text
-            task_id = started.json()["task_id"]
-            paused = client.post(f"/api/tasks/{task_id}/pause")
-            assert paused.status_code == 200, paused.text
-            assert paused.json()["state"] == "paused"
-            time.sleep(0.8)
-            # Paused before the second file: only the first one is written.
-            status = client.get(f"/api/tasks/{task_id}").json()
-            assert status["state"] == "paused"
-            assert [entry["state"] for entry in status["file_progress"]["files"]].count("generated") <= 1
-            resumed = client.post(f"/api/tasks/{task_id}/resume")
-            assert resumed.status_code == 200, resumed.text
-            status = _wait(client, task_id)
+            try:
+                started = client.post("/api/tasks", json={"surface": SAMPLE_KEY, "source_path": str(self.source)})
+                assert started.status_code == 202, started.text
+                task_id = started.json()["task_id"]
+                assert first_in_flight.wait(timeout=10.0), "first file never started"
+
+                paused = client.post(f"/api/tasks/{task_id}/pause")
+                assert paused.status_code == 200, paused.text
+                assert paused.json()["state"] == "paused"
+
+                release_first.set()
+                assert paused_before_second.wait(timeout=10.0), "runner did not pause before second file"
+
+                # Wait for the pump thread to deliver the first file's completion
+                # while the runner stays blocked before the second file.
+                deadline = time.monotonic() + 10.0
+                status = client.get(f"/api/tasks/{task_id}").json()
+                while (
+                    [entry["state"] for entry in status["file_progress"]["files"]].count("generated") < 1
+                    and time.monotonic() < deadline
+                ):
+                    time.sleep(0.01)
+                    status = client.get(f"/api/tasks/{task_id}").json()
+
+                # Paused before the second file: only the first one is written.
+                assert status["state"] == "paused"
+                assert [entry["state"] for entry in status["file_progress"]["files"]] == ["generated", "waiting"]
+
+                resumed = client.post(f"/api/tasks/{task_id}/resume")
+                assert resumed.status_code == 200, resumed.text
+                assert resumed.json()["state"] == "running"
+                status = _wait(client, task_id)
+            finally:
+                release_first.set()
         assert status["state"] == "done", status
         assert len(status["result"]["file_results"]) == 2
 
