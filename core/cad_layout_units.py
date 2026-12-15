@@ -49,6 +49,10 @@ _CP1252_HIGH = frozenset("€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–�
 STACK_GAP = 2.0
 #: 上下对照时左右错开不超过几倍字高（左对齐、居中、右对齐任一对得上就算）。
 STACK_SHIFT = 1.0
+#: 编号条款下缩进排版的已有译文（如「1.」「(1)」下方略去编号右缩进的外文）允许的最大缩进（字高倍数）。
+_INDENT_SHIFT = 5.5
+#: 居中表头等上下对照且水平大面积重叠时允许的中线偏移（字高倍数）。
+_CENTER_OVERLAP_SHIFT = 2.5
 #: 一整段对照（中文一行一条、法文一整段）：两块之间左右的空不超过几倍字高。
 BLOCK_GAP = 6.0
 #: 已有译文的字高和原文字高之比的范围。
@@ -214,6 +218,50 @@ def _stack_match(source: _Box, partner: _Box) -> float | None:
     return max(gap, 0.0) / h if aligned else None
 
 
+def _indented_stack_match(source: _Box, partner: _Box) -> float | None:
+    """上下紧贴、水平至少半宽重叠，但因条款编号缩进或表头宽度差异超出 ``STACK_SHIFT`` 的候选对照。
+
+    仅送入 ``unsure`` 交模型核对（:mod:`core.cad_pair_check`），不直接盲跳。
+    """
+    h = source.height
+    gap = max(partner.bottom - source.top, source.bottom - partner.top)
+    if gap < -0.3 * h or gap > STACK_GAP * h:
+        return None
+    overlap = min(source.right, partner.right) - max(source.left, partner.left)
+    min_w = min(source.right - source.left, partner.right - partner.left)
+    if min_w <= 0.0 or overlap < 0.5 * min_w:
+        return None
+    ldiff = source.left - partner.left
+    indented = (
+        (
+            0.0 < ldiff <= _INDENT_SHIFT * h
+            and partner.bottom >= source.top - 0.3 * h
+            and _LIST_NUMBER_RE.match(partner.text) is not None
+        )
+        or (
+            0.0 < -ldiff <= _INDENT_SHIFT * h
+            and source.bottom >= partner.top - 0.3 * h
+            and _LIST_NUMBER_RE.match(source.text) is not None
+        )
+    )
+    mid_diff = abs((source.left + source.right) - (partner.left + partner.right)) * 0.5
+    if indented or mid_diff <= _CENTER_OVERLAP_SHIFT * h:
+        return max(gap, 0.0) / h
+    return None
+
+
+def _is_cjk_partner(text: str) -> bool:
+    """中文为主、只夹带单位（如 ``mm``）或 ``xx`` 占位符的条目也算中文对照。"""
+    if len(_CJK_RE.findall(text)) < 2 or restore_legacy_text(text) is not None:
+        return False
+    for word in _WORD_RE.findall(text):
+        if _CJK_RE.search(word):
+            continue
+        if len(word) >= 3 and word != word.upper() and not re.fullmatch(r"x+", word, re.IGNORECASE):
+            return False
+    return True
+
+
 def _block_match(source: _Box, partner: _Box) -> float | None:
     """一整段对照：目标语言是多行的一块，原文这一行和它上下重叠、左右隔得不远。"""
     if partner.line_count < 2 and (partner.top - partner.bottom) < 2.0 * source.height:
@@ -299,12 +347,17 @@ def find_existing_translations(
     sources = [box for box in boxes if box.unit_id in candidate_ids and _wordy(box.text, source_lang)]
     partners = [
         box for box in boxes
-        if box.unit_id not in candidate_ids
-        and _wordy(box.text, target_lang)
-        # 短的目标语言词（「Section」「Élément」）程序判不准语种：只排除明确是别的语言的，
-        # 要不要算译文再看位置、数字和长度（_content_matches）。
-        and classify_text_language(box.text, target_lang) != FOREIGN
-        and restore_legacy_text(box.text) is None
+        if (
+            (
+                box.unit_id not in candidate_ids
+                and _wordy(box.text, target_lang)
+                # 短的目标语言词（「Section」「Élément」）程序判不准语种：只排除明确是别的语言的，
+                # 要不要算译文再看位置、数字和长度（_content_matches）。
+                and classify_text_language(box.text, target_lang) != FOREIGN
+                and restore_legacy_text(box.text) is None
+            )
+            or (is_cjk_lang(target_lang) and _is_cjk_partner(box.text))
+        )
     ]
     if not sources or not partners:
         return {}
@@ -322,17 +375,23 @@ def find_existing_translations(
         if grid is None:
             continue
         h = source.height
-        sx = STACK_SHIFT * h
+        qx = _INDENT_SHIFT * h
         sy = STACK_GAP * h
-        for partner in grid.query(source.left - sx, source.bottom - sy, source.right + sx, source.top + sy):
-            if not _comparable(source, partner):
+        for partner in grid.query(source.left - qx, source.bottom - sy, source.right + qx, source.top + sy):
+            if partner.unit_id == source.unit_id or not _comparable(source, partner):
+                continue
+            if partner.line_count > max(source.line_count, 1) + 1:
                 continue
             stacked = _stack_match(source, partner)
-            if stacked is not None and partner.line_count <= max(source.line_count, 1) + 1:
+            if stacked is not None:
                 if _content_matches(source.text, partner.text, source_lang, target_lang):
                     pairs.append((stacked, s_no, id(partner)))
                 else:
                     near.append((stacked, s_no, id(partner)))
+            else:
+                indented = _indented_stack_match(source, partner)
+                if indented is not None:
+                    near.append((indented, s_no, id(partner)))
 
     found: dict[str, ExistingTranslation] = {}
     partner_text = {id(box): box.text for box in partners}
