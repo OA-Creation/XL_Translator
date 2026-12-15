@@ -31,11 +31,11 @@ def _texts(rows):
     return [r["source_text"] for r in rows if r.get("line_texts")]
 
 
-def test_numbered_contents_entries_stay_apart_when_switched_on(monkeypatch):
+def test_numbered_contents_entries_stay_apart_by_default(monkeypatch):
     monkeypatch.setenv(SWITCH, "0")
     # before: the title cut off from its leader looks like a full line and swallows the next entry
     assert _texts(extract.group_paragraphs(_contents_page(), [], [])) == ["4. 1 General Rules 4.2 Mould Erection"]
-    monkeypatch.setenv(SWITCH, "1")
+    monkeypatch.delenv(SWITCH, raising=False)
     assert _texts(extract.group_paragraphs(_contents_page(), [], [])) == []
 
 
@@ -45,7 +45,9 @@ def test_entry_ending_in_a_function_word_takes_its_indented_next_line(monkeypatc
         _ocr("Appendix B Load Testing of", [50, 347, 525, 365]),
         _ocr("Precast Members", [175, 375, 290, 393]), _ocr("........ 52", [298, 375, 622, 393]),
     ]
-    monkeypatch.setenv(SWITCH, "1")
+    monkeypatch.setenv(SWITCH, "0")
+    assert _texts(extract.group_paragraphs(rows, [], [])) == []
+    monkeypatch.delenv(SWITCH, raising=False)
     assert _texts(extract.group_paragraphs(rows, [], [])) == ["Appendix B Load Testing of Precast Members"]
 
 
@@ -63,7 +65,7 @@ def test_entry_starts_only_between_entries():
 def test_html_entities_from_the_box_reader_are_undone(monkeypatch):
     monkeypatch.setenv(SWITCH, "0")
     assert _unescape_reading("Core Method ......&nbsp;61", "Core Method ...... 61") == "Core Method ......&nbsp;61"
-    monkeypatch.setenv(SWITCH, "1")
+    monkeypatch.delenv(SWITCH, raising=False)
     assert _unescape_reading("Core Method ......&nbsp;61", "Core Method ...... 61") == "Core Method ...... 61"
     assert _unescape_reading("A &amp; B", "A & B") == "A & B"
     # the local reading had it too: printed on the page, keep it
