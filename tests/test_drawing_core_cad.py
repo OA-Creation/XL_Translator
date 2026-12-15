@@ -341,8 +341,12 @@ def test_drawing_rules_are_registered_in_drawing_order() -> None:
     assert {rule.hook for rule in rules} == {Hook.CONTEXT, Hook.CHECK, Hook.FIX, Hook.MEMORY}
 
 
-def test_drawing_step_sheet() -> None:
+def test_drawing_step_sheet(monkeypatch) -> None:
     facts = TaskFacts(target_lang="fr", source_lang="zh", mode="translation_only", smart=False, fmt="cad")
+    monkeypatch.delenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", raising=False)
+    assert step_sheet(facts, scope=DedupScope.DRAWING).ids() == [
+        "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", "0")
     assert step_sheet(facts, scope=DedupScope.DRAWING).ids() == [
         "R3.2", "R5.9", "R5.6", "R6.2", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
 

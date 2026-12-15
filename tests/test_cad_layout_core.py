@@ -413,14 +413,20 @@ def test_numbered_notes_with_translation_below_are_left_alone(tmp_path, layout_o
 
 
 def test_switch_off_keeps_old_layout(tmp_path, monkeypatch):
+    # 默认走新排版核心（与显式 =1 逐字节一致）；显式设 =0 回退旧排版。
+    monkeypatch.delenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", raising=False)
+    default = bench.run_samples(tmp_path / "default", SAMPLES[:1])
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", "1")
+    explicit_on = bench.run_samples(tmp_path / "on", SAMPLES[:1])
+    assert default == explicit_on
+    a = (tmp_path / "default" / "dense_rooms_source_first.dxf").read_bytes()
+    b = (tmp_path / "on" / "dense_rooms_source_first.dxf").read_bytes()
+    assert a == b
     monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", "0")
     off = bench.run_samples(tmp_path / "off", SAMPLES[:1])
-    monkeypatch.delenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE")
-    default = bench.run_samples(tmp_path / "default", SAMPLES[:1])
-    assert off == default
-    a = (tmp_path / "off" / "dense_rooms_source_first.dxf").read_bytes()
-    b = (tmp_path / "default" / "dense_rooms_source_first.dxf").read_bytes()
-    assert a == b
+    c = (tmp_path / "off" / "dense_rooms_source_first.dxf").read_bytes()
+    assert c != a
+    assert off != default
 
 
 def test_side_table_is_removed_when_translated_again(tmp_path, layout_on, monkeypatch):

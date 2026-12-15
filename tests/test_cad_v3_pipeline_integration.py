@@ -284,7 +284,9 @@ def _notes_block_drawing(*, frame_right: float = 400.0) -> tuple[str, dict[str, 
 
 
 @pytest.mark.parametrize("mode", ["auto", "dual_column", "interleaved", "sidecar", "invalid_fallback"])
-def test_tier1_notes_block_continuation_merge_and_all_four_modes(tmp_path, mode):
+def test_tier1_notes_block_continuation_merge_and_all_four_modes(tmp_path, monkeypatch, mode):
+    # 本用例验收旧 Tier 1（cad_notes_layout）四模式与横幅提示；显式 =0 走旧路径。
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", "0")
     drawing, mapping = _notes_block_drawing(frame_right=420.0)
     result, out, messages, seen = _translate_v3(
         tmp_path,
@@ -345,7 +347,9 @@ def test_tier1_tight_frame_migrates_outside_orthogonally(tmp_path):
 # ── 3. Tier 2：封闭单元格 B3（宽矮 B1 / 方窄 B2 / ATTRIB 落 SEQEND 后 / 微格告警）─
 
 
-def test_tier2_closed_cells_b1_b2_attrib_and_micro_warning(tmp_path):
+def test_tier2_closed_cells_b1_b2_attrib_and_micro_warning(tmp_path, monkeypatch):
+    # 本用例验收旧 Tier 2（B1/B2 封闭格合写与重锚定）；显式 =0 走旧路径。
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", "0")
     block_def = (
         (0, "BLOCK"), (5, "80"), (8, "0"), (2, "TB"), (70, "2"), (10, "0"), (20, "0"), (30, "0"),
         (0, "ENDBLK"), (5, "81"), (8, "0"),
@@ -413,7 +417,9 @@ def test_tier2_closed_cells_b1_b2_attrib_and_micro_warning(tmp_path):
 # ── 4. Tier 3：7 跨水平配筋阵列（0 引线 + 锁向 + 90=3 遮罩）+ 旋转 MTEXT + XREF ─
 
 
-def test_tier3_seven_span_rebar_array_zero_leaders_mask_and_rotated_mtext(tmp_path):
+def test_tier3_seven_span_rebar_array_zero_leaders_mask_and_rotated_mtext(tmp_path, monkeypatch):
+    # 本用例验收旧 Tier 3（C3 背景遮罩 90=3 / 45=1.15）；显式 =0 走旧路径。
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", "0")
     entities: list[tuple[int, str]] = []
     # 外图框
     entities.extend(_rect("F", 0, 0, 500, 300, layer="0"))
