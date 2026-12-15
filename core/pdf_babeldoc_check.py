@@ -36,6 +36,7 @@ from __future__ import annotations
 import collections
 import re
 import statistics
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -256,24 +257,47 @@ def _untranslated(source_lines: list[_Line], output_text: str) -> tuple[int, int
 
 _ANY_WORD = re.compile(r"[^\W\d_]{2,}")
 _ANY_LETTER = re.compile(r"[^\W\d_]")
+_ARXIV_STAMP = re.compile(r"\barxiv\s*:\s*\d{4}\.\d+", re.I)
 _ROTATED_MIN_WORDS = 3
 _ROTATED_DIGIT_SHARE = 0.2
 _ROTATED_MIN_LETTERS = 10
+# 开关 pdf_check_rotated_mixed：发票/单据侧栏「阿文/外文+编号/日期」含大量数字（反馈 #43 实测 35%–51%），
+# 且 BabelDOC 写回时把竖排行拆碎成逐字逆序断行。放宽数字占比上限至 60%，同时要求至少 2 个 ≥3 字母实词并排除
+# arXiv 边注，避免竖排页码（「Page 12 of 120」）与表格竖排数字/单位列（「100 kg 200 mm 300 cm」）误报。
+_ROTATED_MIXED_DIGIT_SHARE = 0.60
+_ROTATED_MIXED_MIN_LONG_WORDS = 2
+_ROTATED_MIXED_LONG_WORD_LEN = 3
+_ROTATED_FRAGMENT_KEEP = 0.75
+_ROTATED_REGION_PAD = 8.0
+
+
+def _foreign_letter_chars(text: str, target_lang: str, *, normalize_nfkc: bool = False) -> list[str]:
+    """``text`` 里不是目标语言文字的字母列表；``normalize_nfkc`` 把阿拉伯文呈现形式等归一到基本字母。"""
+    from core.pdf_babeldoc_geometry import _SCRIPTS, _TARGET_SCRIPTS
+
+    source = unicodedata.normalize("NFKC", text) if normalize_nfkc else text
+    letters = _ANY_LETTER.findall(source)
+    lang = str(target_lang or "").lower().split("-", 1)[0].split("_", 1)[0]
+    if lang in _CJK_TARGETS:
+        return [ch.casefold() for ch in letters if not _CJK.match(ch)]
+    own = _SCRIPTS.get(_TARGET_SCRIPTS.get(lang, ""))
+    if own is not None:
+        return [ch.casefold() for ch in letters if not own.match(ch)]
+    return [ch.casefold() for ch in letters if not ("A" <= ch <= "z" or "\u00c0" <= ch <= "\u024f")]
 
 
 def _foreign_letters(text: str, target_lang: str) -> int:
     """``text`` 里不是目标语言文字的字母数：译成中日韩时汉字、假名、谚文以外的字母；译成别的语言时，
     目标文字（core.pdf_babeldoc_geometry._TARGET_SCRIPTS，没列的按拉丁字母）以外的字母。"""
-    from core.pdf_babeldoc_geometry import _SCRIPTS, _TARGET_SCRIPTS
+    return len(_foreign_letter_chars(text, target_lang))
 
-    letters = _ANY_LETTER.findall(text)
-    lang = str(target_lang or "").lower().split("-", 1)[0].split("_", 1)[0]
-    if lang in _CJK_TARGETS:
-        return sum(1 for ch in letters if not _CJK.match(ch))
-    own = _SCRIPTS.get(_TARGET_SCRIPTS.get(lang, ""))
-    if own is not None:
-        return sum(1 for ch in letters if not own.match(ch))
-    return sum(1 for ch in letters if not ("A" <= ch <= "z" or "\u00c0" <= ch <= "\u024f"))
+
+def _rect_near(a: tuple[float, float, float, float], b: tuple[float, float, float, float],
+               pad: float = _ROTATED_REGION_PAD) -> bool:
+    """两个框外扩 ``pad`` 磅后相交（任一框为空/全零时放行，便于无坐标单测）。"""
+    if a == (0.0, 0.0, 0.0, 0.0) or b == (0.0, 0.0, 0.0, 0.0):
+        return True
+    return not (a[2] + pad < b[0] or b[2] + pad < a[0] or a[3] + pad < b[1] or b[3] + pad < a[1])
 
 
 def _rotated_untranslated(source_lines: list[_Line], output_text: str, target_lang: str) -> tuple[int, str]:
@@ -298,6 +322,57 @@ def _rotated_untranslated(source_lines: list[_Line], output_text: str, target_la
         needle = _normalized(text)
         if foreign and needle and needle in haystack:
             kept += foreign
+            sample = sample or needle[:40]
+    return kept, sample
+
+
+def _rotated_untranslated_mixed(
+    source_lines: list[_Line],
+    output_lines: list[_Line],
+    output_text: str,
+    target_lang: str,
+) -> tuple[int, str]:
+    """(原样留在译文里的竖排/旋转原文行的外文字母数, 第一行的开头)——开关 pdf_check_rotated_mixed。
+
+    兼容「外文标签 + 编号/日期」的竖排窄条（数字占比 ≤ 60%、≥ 3 词且含 ≥ 2 个 ≥ 3 字母实词、排除 arXiv 边注），
+    并兼容 BabelDOC 写回时把旋转行拆碎/逆序断行：整行子串未命中时，取译文里落在同一位置附近的旋转行，比对
+    外文字母多重集的留存比例（≥ 75% 判漏翻）。"""
+    haystack = _normalized(output_text)
+    rotated_out = [line for line in output_lines if line.rotated]
+    kept = 0
+    sample = ""
+    for line in source_lines:
+        if not line.rotated:
+            continue
+        text = line.text
+        if _ARXIV_STAMP.search(text):
+            continue
+        words = _ANY_WORD.findall(text)
+        if len(words) < _ROTATED_MIN_WORDS:
+            continue
+        if sum(1 for word in words if len(word) >= _ROTATED_MIXED_LONG_WORD_LEN) < _ROTATED_MIXED_MIN_LONG_WORDS:
+            continue
+        visible = [ch for ch in text if not ch.isspace()]
+        if not visible or sum(ch.isdigit() for ch in visible) > _ROTATED_MIXED_DIGIT_SHARE * len(visible):
+            continue
+        src_letters = _foreign_letter_chars(text, target_lang, normalize_nfkc=True)
+        if not src_letters:
+            continue
+        needle = _normalized(text)
+        if needle and needle in haystack:
+            kept += len(src_letters)
+            sample = sample or needle[:40]
+            continue
+        out_counts: collections.Counter[str] = collections.Counter()
+        for out_line in rotated_out:
+            if _rect_near(line.rect, out_line.rect):
+                out_counts.update(_foreign_letter_chars(out_line.text, target_lang, normalize_nfkc=True))
+        if not out_counts:
+            continue
+        src_counts = collections.Counter(src_letters)
+        matched = sum((src_counts & out_counts).values())
+        if matched >= _ROTATED_FRAGMENT_KEEP * len(src_letters):
+            kept += matched
             sample = sample or needle[:40]
     return kept, sample
 
@@ -338,7 +413,11 @@ def check_pages(source_pdf: Path, output_pdf: Path, pages: list[int], *, target_
     这几块里的字不算。"""
     from core import pdf_babeldoc_geometry as geometry
     from core import pdf_layout_loss as loss
-    from core.internal_switches import PDF_CHECK_ROTATED_UNTRANSLATED, is_enabled
+    from core.internal_switches import (
+        PDF_CHECK_ROTATED_MIXED,
+        PDF_CHECK_ROTATED_UNTRANSLATED,
+        is_enabled,
+    )
     from core.pdf_component import require_fitz
     from core.pdf_leftover_words import LEFTOVER_MIN, leftover_function_words
 
@@ -408,7 +487,14 @@ def check_pages(source_pdf: Path, output_pdf: Path, pages: list[int], *, target_
             kept, total, sample = _untranslated(source_lines[number], out_text)
             if kept >= _UNTRANSLATED_LINES or (kept and kept >= _UNTRANSLATED_SHARE * total):
                 verdict.add(REASON_UNTRANSLATED, f"{kept}/{total} source lines kept, e.g. {sample!r}")
-            if is_enabled(PDF_CHECK_ROTATED_UNTRANSLATED):
+            if is_enabled(PDF_CHECK_ROTATED_MIXED):
+                rotated_kept, rotated_sample = _rotated_untranslated_mixed(
+                    source_lines[number], output_lines[number], out_text, target_lang
+                )
+                if rotated_kept >= _ROTATED_MIN_LETTERS:
+                    verdict.add(REASON_UNTRANSLATED, f"{rotated_kept} letters of rotated source lines kept, "
+                                                     f"e.g. {rotated_sample!r}")
+            elif is_enabled(PDF_CHECK_ROTATED_UNTRANSLATED):
                 rotated_kept, rotated_sample = _rotated_untranslated(source_lines[number], out_text, target_lang)
                 if rotated_kept >= _ROTATED_MIN_LETTERS:
                     verdict.add(REASON_UNTRANSLATED, f"{rotated_kept} letters of rotated source lines kept, "
