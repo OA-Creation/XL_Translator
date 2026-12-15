@@ -641,12 +641,17 @@ def _local_segments(segments: Sequence[Segment], rotation: float) -> list[Segmen
         return []
     if abs(rotation % 360.0) < 1e-6:
         return list(segments)
-    out: list[Segment] = []
-    for x1, y1, x2, y2 in segments:
-        ax, ay = _to_local(x1, y1, rotation)
-        bx, by = _to_local(x2, y2, rotation)
-        out.append((ax, ay, bx, by))
-    return out
+    angle = math.radians(rotation)
+    cos_r, sin_r = math.cos(angle), math.sin(angle)
+    return [
+        (
+            x1 * cos_r + y1 * sin_r,
+            -x1 * sin_r + y1 * cos_r,
+            x2 * cos_r + y2 * sin_r,
+            -x2 * sin_r + y2 * cos_r,
+        )
+        for x1, y1, x2, y2 in segments
+    ]
 
 
 class _HorizontalLines:
@@ -1273,6 +1278,8 @@ def cluster_note_blocks(
     for (container, rot_bucket), group_items in sorted(groups.items()):
         if check_stop is not None:
             check_stop()
+        if len(group_items) < min_entities:
+            continue
         rotation = float(rot_bucket)
         local_segs = _local_segments(directions.axis_aligned(rotation), rotation)
         horizontal_lines = _HorizontalLines(local_segs)

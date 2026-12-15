@@ -35,7 +35,6 @@ from core.cad_layout import (
     _entity_ranges,
     _geometry,
     _local,
-    _ObstacleIndex,
     _TextEntity,
     estimate_text_width,
 )
@@ -134,30 +133,69 @@ class _Item:
 
 
 class _Lines:
-    """一个容器、一个文字方向上的实线（表格格线、图框）：两段文字之间隔着线就不是一句话。"""
+    """一个容器、一个文字方向上的实线（表格格线、图框）：两段文字之间隔着线就不是一句话。
 
-    def __init__(self, segments: Sequence[Any], rotation: float, items: Sequence[_Item]) -> None:
-        bottom = min((item.bottom for item in items), default=0.0)
-        top = max((item.top for item in items), default=0.0)
-        self.index = _ObstacleIndex(segments, rotation, bottom, top) if segments and items else None
+    按容器在世界坐标系里建一份空间索引（用到才建、跨方向共享），查的时候只把落进两段字间隙包围盒的
+    那几条线转到局部系再裁剪，避免大图纸按几百个旋转角反复重建全图索引。
+    """
+
+    def __init__(
+        self,
+        segments: Sequence[Any],
+        rotation: float,
+        items: Sequence[_Item],
+        *,
+        shared_index: Callable[[], Any] | None = None,
+    ) -> None:
+        self._segments = segments
+        self._rotation = rotation % 360.0
+        self._has_items = bool(segments and items)
+        self._shared_index = shared_index
+        self._own_index: Any = None
+        rad = math.radians(self._rotation)
+        self._cos = math.cos(rad)
+        self._sin = math.sin(rad)
+
+    def _index(self) -> Any:
+        if self._shared_index is not None:
+            return self._shared_index()
+        if self._own_index is None:
+            from core.cad_bilingual_v3 import _SegmentBoxIndex
+
+            self._own_index = _SegmentBoxIndex(self._segments, 4.0)
+        return self._own_index
 
     def crossed(self, left: float, bottom: float, right: float, top: float, *, across_x: bool) -> bool:
         """矩形里有没有一条横穿（``across_x``）或竖穿它大半的线。"""
-        if self.index is None or right - left <= 1e-9 or top - bottom <= 1e-9:
+        if not self._has_items or right - left <= 1e-9 or top - bottom <= 1e-9:
             return False
-        index = self.index
-        first = max(math.floor((bottom - index.low) / index.size), 0)
-        last = min(math.floor((top - index.low) / index.size), index._BUCKETS)
-        for bucket in range(first, last + 1):
-            for segment in index.segments(bucket):
-                piece = _clip(segment, left, bottom, right, top)
-                if piece is None:
-                    continue
-                dx, dy = abs(piece[2] - piece[0]), abs(piece[3] - piece[1])
-                if across_x and dx >= dy and dx >= 0.5 * (right - left):
-                    return True
-                if not across_x and dy >= dx and dy >= 0.5 * (top - bottom):
-                    return True
+        from core.cad_bilingual_v3 import _local_rect_world_aabb
+
+        world_aabb = _local_rect_world_aabb(left, right, bottom, top, self._rotation)
+        candidates = self._index().query(*world_aabb)
+        if not candidates:
+            return False
+        cos_r, sin_r = self._cos, self._sin
+        straight = abs(self._rotation) < 1e-9
+        for x1, y1, x2, y2 in candidates:
+            seg = (
+                (x1, y1, x2, y2)
+                if straight
+                else (
+                    x1 * cos_r + y1 * sin_r,
+                    -x1 * sin_r + y1 * cos_r,
+                    x2 * cos_r + y2 * sin_r,
+                    -x2 * sin_r + y2 * cos_r,
+                )
+            )
+            piece = _clip(seg, left, bottom, right, top)
+            if piece is None:
+                continue
+            dx, dy = abs(piece[2] - piece[0]), abs(piece[3] - piece[1])
+            if across_x and dx >= dy and dx >= 0.5 * (right - left):
+                return True
+            if not across_x and dy >= dx and dy >= 0.5 * (top - bottom):
+                return True
         return False
 
 
@@ -397,24 +435,66 @@ def _line_chains(items: Sequence[_Item], lines: _Lines, *, codes_ok: bool = Fals
     return chains
 
 
+def _container_segment_index_factory(
+    segments_by_container: Mapping[tuple[str, str], Sequence[Any]],
+    items: Sequence[_Item],
+    check_stop: Callable[[], None] | None = None,
+) -> Callable[[tuple[str, str]], Callable[[], Any]]:
+    """按容器惰性建世界坐标系线段索引（同一容器下所有旋转方向复用同一份索引）。"""
+    heights_by_container: dict[tuple[str, str], list[float]] = {}
+    for item in items:
+        if item.height > 0:
+            heights_by_container.setdefault(item.entity.container, []).append(item.height)
+    cache: dict[tuple[str, str], Any] = {}
+
+    def getter_for(container: tuple[str, str]) -> Callable[[], Any]:
+        def get() -> Any:
+            idx = cache.get(container)
+            if idx is None:
+                from core.cad_bilingual_v3 import _SegmentBoxIndex
+
+                heights = sorted(heights_by_container.get(container, ())) or [1.0]
+                cell_size = max(heights[len(heights) // 2] * 4.0, 1e-3)
+                idx = _SegmentBoxIndex(segments_by_container.get(container, ()), cell_size, check_stop=check_stop)
+                cache[container] = idx
+            return idx
+
+        return get
+
+    return getter_for
+
+
 def find_text_merges(
     records: Sequence[Any],
     units: Sequence[Any],
     candidate_ids: set[str],
     plain_text: Callable[[str], str],
     translatable: Callable[[str], bool],
+    *,
+    solid_segments: Mapping[tuple[str, str], Sequence[Any]] | None = None,
+    check_stop: Callable[[], None] | None = None,
 ) -> list[MergeGroup]:
     """找出要合成一句翻的几组文字。逐字的先认，剩下的再认拆行。"""
+    if check_stop is not None:
+        check_stop()
     items = _items(records, units, candidate_ids, plain_text)
     buckets: dict[tuple[Any, ...], list[_Item]] = {}
     for item in items:
         buckets.setdefault(_signature(item), []).append(item)
     groups: list[MergeGroup] = []
     used: set[str] = set()
-    segments = _geometry(records)[0] if items else {}
+    segments = solid_segments if solid_segments is not None else (_geometry(records)[0] if items else {})
+    seg_index_for = _container_segment_index_factory(segments, items, check_stop=check_stop)
     for bucket in buckets.values():
+        if check_stop is not None:
+            check_stop()
+        if len(bucket) < 2:
+            continue
         sample = bucket[0].entity
-        lines = _Lines(segments.get(sample.container, ()), sample.rotation, bucket)
+        lines = _Lines(
+            segments.get(sample.container, ()), sample.rotation, bucket,
+            shared_index=seg_index_for(sample.container),
+        )
         # 字距紧的先认：竖排的一列不会被横着连到旁边那一列。
         for kind, _gap, chain in sorted(_char_chains(bucket, lines), key=lambda found: found[1]):
             if any(item.unit_id in used for item in chain) or not any(item.candidate for item in chain):
@@ -546,6 +626,8 @@ def find_layout_merges(
     *,
     joinable: Callable[[str], bool],
     join_gap: float = ROW_JOIN_GAP,
+    solid_segments: Mapping[tuple[str, str], Sequence[Any]] | None = None,
+    check_stop: Callable[[], None] | None = None,
 ) -> list[MergeGroup]:
     """双语也用的合并（CAD 排版第 2 步）：逐字的、同一行左右相邻的、上下拆行的，合成一个翻译单元。
 
@@ -553,21 +635,33 @@ def find_layout_merges(
     合成的整句里数字、型号原样保留（译后数字检查兜着）；竖排的一列不合（双语不好排）。
     ``joinable(文字)``：不在待翻译里的那段能不能连进来（只有数字、代号的能，已是目标语言的词不能）。
     """
+    if check_stop is not None:
+        check_stop()
     items = [
         item for item in _items(records, units, candidate_ids, plain_text)
         if item.candidate or joinable(item.text)
     ]
     groups: list[MergeGroup] = []
     used: set[str] = set()
-    segments = _geometry(records)[0] if items else {}
+    segments = solid_segments if solid_segments is not None else (_geometry(records)[0] if items else {})
     leaders = _leader_segments(records) if items else {}
+    combined_segments = {
+        container: [*segments.get(container, ()), *leaders.get(container, ())]
+        for container in {*segments, *leaders}
+    }
+    seg_index_for = _container_segment_index_factory(combined_segments, items, check_stop=check_stop)
     by_place: dict[tuple[Any, ...], list[_Item]] = {}
     for item in items:
         by_place.setdefault((item.entity.container, round(item.entity.rotation % 360.0, 1)), []).append(item)
     for place_items in by_place.values():
+        if check_stop is not None:
+            check_stop()
+        if len(place_items) < 2:
+            continue
         sample = place_items[0].entity
         lines = _Lines(
-            [*segments.get(sample.container, ()), *leaders.get(sample.container, ())], sample.rotation, place_items,
+            combined_segments.get(sample.container, ()), sample.rotation, place_items,
+            shared_index=seg_index_for(sample.container),
         )
         buckets: dict[tuple[Any, ...], list[_Item]] = {}
         for item in place_items:

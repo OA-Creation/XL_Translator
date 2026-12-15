@@ -226,13 +226,18 @@ class LayoutCore:
         lines: Sequence[Segment2D],
         params: LayoutParams | None = None,
         check_stop: Callable[[], None] | None = None,
+        index: _SpatialGridIndex | None = None,
     ) -> None:
         self.rotation = rotation % 360.0
         self.params = params or LayoutParams()
-        heights = sorted(min(box.width, box.height) for box in text_boxes if box.height > 0) or [1.0]
-        self.index = _SpatialGridIndex(
-            max(heights[len(heights) // 2] * 4.0, 1e-3), (), lines, text_boxes, check_stop=check_stop,
-        )
+        self._check_stop = check_stop
+        if index is not None:
+            self.index = index
+        else:
+            heights = sorted(min(box.width, box.height) for box in text_boxes if box.height > 0) or [1.0]
+            self.index = _SpatialGridIndex(
+                max(heights[len(heights) // 2] * 4.0, 1e-3), (), lines, text_boxes, check_stop=check_stop,
+            )
         self.stats = LayoutStats()
 
     # 坐标换算：文字局部坐标（沿文字方向）↔ 世界坐标。
@@ -246,7 +251,14 @@ class LayoutCore:
     def _crossings(self, box: OrientedBox) -> int:
         return self.index.count_background_crossings(box)
 
-    def place(self, items: Sequence[LayoutItem]) -> list[Placement]:
+    def place(
+        self,
+        items: Sequence[LayoutItem],
+        *,
+        progress: Callable[[int, int], None] | None = None,
+    ) -> list[Placement]:
+        if self._check_stop is not None:
+            self._check_stop()
         order = sorted(
             items,
             key=lambda item: (-1 if item.note else
@@ -257,10 +269,15 @@ class LayoutCore:
         )
         placed: list[Placement] = []
         locked = self._place_rows(order)
-        for item in order:
+        total = len(order)
+        for done, item in enumerate(order, 1):
+            if self._check_stop is not None:
+                self._check_stop()
             result = locked.get(item.key)
             if result is not None:
                 self._record(item, result, placed)
+                if progress is not None:
+                    progress(done, total)
                 continue
             if item.note:
                 result = self._place_note(item)
@@ -272,6 +289,8 @@ class LayoutCore:
                 result = self._place_label(item)
             self.index.add_text_box(result.box)
             self._record(item, result, placed)
+            if progress is not None:
+                progress(done, total)
         return placed
 
     def _record(self, item: LayoutItem, result: Placement, placed: list[Placement]) -> None:
@@ -288,14 +307,15 @@ class LayoutCore:
         """同一排的标签：同字高（差 10% 内）、文字中线差不到 0.25 个字高，至少两条。"""
         labels = [item for item in items
                   if not item.note and item.shoulder is None and not (item.cell is not None and item.sole)]
-        labels.sort(key=lambda item: (self._source_bounds(item)[2] + self._source_bounds(item)[3]) / 2)
+        mids = {id(item): sum(self._source_bounds(item)[2:]) / 2 for item in labels}
+        labels.sort(key=lambda item: mids[id(item)])
         rows: list[list[LayoutItem]] = []
         for item in labels:
-            middle = sum(self._source_bounds(item)[2:]) / 2
+            middle = mids[id(item)]
             row = rows[-1] if rows else None
             if row is not None:
                 head = row[0]
-                if (abs(sum(self._source_bounds(head)[2:]) / 2 - middle) < 0.25 * head.char_height
+                if (abs(mids[id(head)] - middle) < 0.25 * head.char_height
                         and 0.9 <= item.char_height / head.char_height <= 1.1):
                     row.append(item)
                     continue
@@ -309,6 +329,8 @@ class LayoutCore:
         p = self.params
         first = p.side if p.side in {"below", "above"} else "below"
         for row in self._rows(items):
+            if self._check_stop is not None:
+                self._check_stop()
             size_of = {item.key: p.size_ratio * item.char_height for item in row}
             for slot in (first, "above" if first == "below" else "below"):
                 boxes: list[OrientedBox] = []
@@ -405,14 +427,29 @@ class LayoutCore:
         return found
 
     def _label_geometry(
-        self, item: LayoutItem, slot: str, size: float, shift: float, slide: float = 0.0,
+        self,
+        item: LayoutItem,
+        slot: str,
+        size: float,
+        shift: float,
+        slide: float = 0.0,
+        *,
+        bounds: tuple[float, float, float, float] | None = None,
+        wrap_cache: dict[float, tuple[list[str], float, float]] | None = None,
+        wrap_width: float | None = None,
     ) -> tuple[float, float, float, float, list[str]]:
         p = self.params
         h = item.char_height
-        left, right, bottom, top = self._source_bounds(item)
-        wf = item.width_factor
-        lines, width = wrap_lines(item.translation, self._wrap_width(item, left, right), size, wf, item.font_class)
-        total = block_height(len(lines), size, p)
+        left, right, bottom, top = bounds if bounds is not None else self._source_bounds(item)
+        cached = wrap_cache.get(size) if wrap_cache is not None else None
+        if cached is not None:
+            lines, width, total = cached
+        else:
+            w_limit = wrap_width if wrap_width is not None else self._wrap_width(item, left, right)
+            lines, width = wrap_lines(item.translation, w_limit, size, item.width_factor, item.font_class)
+            total = block_height(len(lines), size, p)
+            if wrap_cache is not None:
+                wrap_cache[size] = (lines, width, total)
         if slot in {"left", "right"}:
             middle = (bottom + top) / 2
             gap = 0.5 * h
@@ -438,11 +475,17 @@ class LayoutCore:
 
     def _place_label(self, item: LayoutItem) -> Placement:
         best: _Candidate | None = None
-        for base_score, slot, size, shift, slide in self._label_candidates(item):
+        bounds = self._source_bounds(item)
+        wrap_width = self._wrap_width(item, bounds[0], bounds[1])
+        wrap_cache: dict[float, tuple[list[str], float, float]] = {}
+        candidates = self._label_candidates(item)
+        for base_score, slot, size, shift, slide in candidates:
             # 候选按基本分排好了，穿线只会加分：已有的比剩下的基本分还低，就不用再试。
             if best is not None and best.score <= base_score + 1e-9:
                 break
-            left, right, bottom, top, lines = self._label_geometry(item, slot, size, shift, slide)
+            left, right, bottom, top, lines = self._label_geometry(
+                item, slot, size, shift, slide, bounds=bounds, wrap_cache=wrap_cache, wrap_width=wrap_width,
+            )
             if not self._inside_cell(item, left, right, bottom, top):
                 continue
             box = self._box(left, right, bottom, top)
@@ -454,12 +497,21 @@ class LayoutCore:
                                   self._attachment(item, slot != "above"))
         review = ""
         if best is None:
-            best, overlaps = self._fallback(item)
+            best, overlaps = self._fallback(item, bounds=bounds, wrap_cache=wrap_cache, wrap_width=wrap_width,
+                                            candidates=candidates)
             review = REVIEW_CROWDED if overlaps else ""
         self.stats.labels += 1
         return self._placement(item, "label", best, review)
 
-    def _fallback(self, item: LayoutItem) -> tuple[_Candidate, bool]:
+    def _fallback(
+        self,
+        item: LayoutItem,
+        *,
+        bounds: tuple[float, float, float, float] | None = None,
+        wrap_cache: dict[float, tuple[list[str], float, float]] | None = None,
+        wrap_width: float | None = None,
+        candidates: Sequence[tuple[float, str, float, float, float]] | None = None,
+    ) -> tuple[_Candidate, bool]:
         """带保护垫都放不下：在同一批位置里挑压字最少的，返回 ``(位置, 是否真的压字)``。
 
         先看真的压不压字（不算保护垫，重叠不到较小框的 ``OVERLAP_SLIGHT`` 不算），再看在不在格里（格内的先
@@ -468,9 +520,19 @@ class LayoutCore:
 
         以前兜底只试最小字号四个位置、带着保护垫判断，挤的地方只差一点点的也当压字放在第一个位置并列复核：
         真图复测请复核从个位数涨到 86–220 条，合成密排样图 19 条里实际一条都没压到字。"""
+        if bounds is None:
+            bounds = self._source_bounds(item)
+        if wrap_width is None:
+            wrap_width = self._wrap_width(item, bounds[0], bounds[1])
+        if wrap_cache is None:
+            wrap_cache = {}
+        if candidates is None:
+            candidates = self._label_candidates(item)
         best: tuple[tuple[int, float, float], _Candidate] | None = None
-        for base_score, slot, size, shift, slide in self._label_candidates(item):
-            left, right, bottom, top, lines = self._label_geometry(item, slot, size, shift, slide)
+        for base_score, slot, size, shift, slide in candidates:
+            left, right, bottom, top, lines = self._label_geometry(
+                item, slot, size, shift, slide, bounds=bounds, wrap_cache=wrap_cache, wrap_width=wrap_width,
+            )
             spots = [(left, right, bottom, top)]
             if item.cell is not None:
                 spots.insert(0, _clamp_into(item.cell, left, right, bottom, top))
@@ -743,6 +805,8 @@ def plan_side_table(
     frame: tuple[float, float, float, float] | None,
     sides: Sequence[str] = ("right", "left"),
     params: LayoutParams = LayoutParams(),
+    text_index: _SpatialGridIndex | None = None,
+    segment_query: Callable[[tuple[float, float, float, float]], Sequence[Segment2D]] | None = None,
 ) -> SideTable | None:
     """旁边有同样大的空白，就在那里画一张同样格子的译文表（原图设计院的做法）。
 
@@ -785,7 +849,7 @@ def plan_side_table(
         for t in members:
             ratios[t.key] = ratio
 
-    index = _SpatialGridIndex(max(h * 4.0, 1e-3), (), (), text_boxes)
+    index = text_index if text_index is not None else _SpatialGridIndex(max(h * 4.0, 1e-3), (), (), text_boxes)
     for side in sides:
         dx = (right + gap - left) if side == "right" else (left - gap - right)
         n_l, n_r = left + dx, right + dx
@@ -796,10 +860,11 @@ def plan_side_table(
             continue
         roomy = box.expanded(0.3 * h)
         r_l, r_b, r_r, r_t = roomy.aabb()
+        candidate_segments = segment_query((r_l, r_b, r_r, r_t)) if segment_query is not None else segments
         if any(
             not (max(x1, x2) < r_l or min(x1, x2) > r_r or max(y1, y2) < r_b or min(y1, y2) > r_t)
             and roomy.intersects_segment(x1, y1, x2, y2)
-            for x1, y1, x2, y2 in segments
+            for x1, y1, x2, y2 in candidate_segments
         ):
             continue
         placed = []

@@ -1279,6 +1279,185 @@ class _SpatialGridIndex:
         return count
 
 
+def _local_rect_world_aabb(
+    left: float, right: float, bottom: float, top: float, rotation_deg: float,
+) -> tuple[float, float, float, float]:
+    """文字局部坐标系矩形 ``[left, right] × [bottom, top]`` 在世界坐标系里的外接轴对齐框。"""
+    if abs(rotation_deg % 360.0) < 1e-9:
+        return left, bottom, right, top
+    angle = math.radians(rotation_deg)
+    cos, sin = math.cos(angle), math.sin(angle)
+    xs = (
+        left * cos - bottom * sin,
+        right * cos - bottom * sin,
+        left * cos - top * sin,
+        right * cos - top * sin,
+    )
+    ys = (
+        left * sin + bottom * cos,
+        right * sin + bottom * cos,
+        left * sin + top * cos,
+        right * sin + top * cos,
+    )
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+class _SegmentBoxIndex:
+    """世界坐标系线段的 2D 网格 + 多层粗网格索引，按原顺序返回包围盒相交的候选线段。"""
+
+    __slots__ = ("_segs", "_cell", "_grid", "_big")
+
+    def __init__(
+        self,
+        segments: Sequence[Segment2D],
+        cell_size: float,
+        check_stop: Callable[[], None] | None = None,
+    ) -> None:
+        self._segs = list(segments)
+        self._cell = max(cell_size, 1e-3)
+        self._grid: dict[tuple[int, int], list[int]] = {}
+        self._big = _CoarseBoxIndex(self._cell)
+        inv = 1.0 / self._cell
+        for idx, (x1, y1, x2, y2) in enumerate(self._segs):
+            if check_stop is not None and idx % _STOP_CHECK_EVERY == 0:
+                check_stop()
+            if not (math.isfinite(x1) and math.isfinite(y1) and math.isfinite(x2) and math.isfinite(y2)):
+                continue
+            min_x, max_x = (x1, x2) if x1 <= x2 else (x2, x1)
+            min_y, max_y = (y1, y2) if y1 <= y2 else (y2, y1)
+            ix0, ix1 = math.floor(min_x * inv), math.floor(max_x * inv)
+            iy0, iy1 = math.floor(min_y * inv), math.floor(max_y * inv)
+            if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 256:
+                self._big.insert(idx, min_x, min_y, max_x, max_y)
+                continue
+            for ix in range(ix0, ix1 + 1):
+                for iy in range(iy0, iy1 + 1):
+                    self._grid.setdefault((ix, iy), []).append(idx)
+
+    def query(self, min_x: float, min_y: float, max_x: float, max_y: float) -> list[Segment2D]:
+        if not self._segs:
+            return []
+        s_min_x, s_min_y, s_max_x, s_max_y = _slack((min_x, min_y, max_x, max_y))
+        inv = 1.0 / self._cell
+        ix0, ix1 = math.floor(s_min_x * inv), math.floor(s_max_x * inv)
+        iy0, iy1 = math.floor(s_min_y * inv), math.floor(s_max_y * inv)
+        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 4096:
+            return list(self._segs)
+        found: set[int] = set(self._big.query(s_min_x, s_min_y, s_max_x, s_max_y))
+        grid = self._grid
+        for ix in range(ix0, ix1 + 1):
+            for iy in range(iy0, iy1 + 1):
+                bucket = grid.get((ix, iy))
+                if bucket:
+                    found.update(bucket)
+        segs = self._segs
+        return [segs[idx] for idx in sorted(found)]
+
+
+class _TextCenterIndex:
+    """按文字中心 ``(obb.cx, obb.cy)`` 建的 2D 网格，加速「某个矩形格里有哪些文字」查询。"""
+
+    __slots__ = ("_items", "_cell", "_grid")
+
+    def __init__(self, items: Sequence[tuple[int, DxfTextGeometry]], cell_size: float) -> None:
+        self._items = list(items)
+        self._cell = max(cell_size, 1e-3)
+        self._grid: dict[tuple[int, int], list[int]] = {}
+        inv = 1.0 / self._cell
+        for idx, (_hid, geom) in enumerate(self._items):
+            cx, cy = geom.obb.cx, geom.obb.cy
+            if not (math.isfinite(cx) and math.isfinite(cy)):
+                continue
+            key = (math.floor(cx * inv), math.floor(cy * inv))
+            self._grid.setdefault(key, []).append(idx)
+
+    def query_world_aabb(
+        self, min_x: float, min_y: float, max_x: float, max_y: float,
+    ) -> list[tuple[int, DxfTextGeometry]]:
+        if not self._items:
+            return []
+        s_min_x, s_min_y, s_max_x, s_max_y = _slack((min_x, min_y, max_x, max_y))
+        inv = 1.0 / self._cell
+        ix0, ix1 = math.floor(s_min_x * inv), math.floor(s_max_x * inv)
+        iy0, iy1 = math.floor(s_min_y * inv), math.floor(s_max_y * inv)
+        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 4096:
+            return list(self._items)
+        found: list[int] = []
+        grid = self._grid
+        for ix in range(ix0, ix1 + 1):
+            for iy in range(iy0, iy1 + 1):
+                bucket = grid.get((ix, iy))
+                if bucket:
+                    found.extend(bucket)
+        found.sort()
+        items = self._items
+        return [items[idx] for idx in found]
+
+
+class _SheetFrameCache:
+    """同一容器多次调用 ``_detect_sheet_frame`` 时复用已提取的横竖线和全部文字外接范围。"""
+
+    __slots__ = ("_horizontals", "_verticals", "_boxes_union")
+
+    def __init__(
+        self,
+        segments: Sequence[Segment2D],
+        obbs: Sequence[tuple[int, DxfTextGeometry]],
+    ) -> None:
+        horizontals: list[tuple[float, float, float]] = []
+        verticals: list[tuple[float, float, float]] = []
+        for x1, y1, x2, y2 in segments:
+            length = math.hypot(x2 - x1, y2 - y1)
+            if length <= 1e-6:
+                continue
+            if abs(y1 - y2) <= 1e-4 * length:
+                horizontals.append(((y1 + y2) * 0.5, min(x1, x2), max(x1, x2)))
+            elif abs(x1 - x2) <= 1e-4 * length:
+                verticals.append(((x1 + x2) * 0.5, min(y1, y2), max(y1, y2)))
+        self._horizontals = horizontals
+        self._verticals = verticals
+        if obbs:
+            ul = ub = math.inf
+            ur = ut = -math.inf
+            for _hid, geom in obbs:
+                b0, b1, b2, b3 = geom.obb.aabb()
+                if b0 < ul:
+                    ul = b0
+                if b2 > ur:
+                    ur = b2
+                if b1 < ub:
+                    ub = b1
+                if b3 > ut:
+                    ut = b3
+            self._boxes_union: tuple[float, float, float, float] | None = (ul, ur, ub, ut)
+        else:
+            self._boxes_union = None
+
+    def detect(
+        self, block_bbox: tuple[float, float, float, float], height: float,
+    ) -> tuple[tuple[float, float, float, float] | None, tuple[float, float, float, float] | None]:
+        bl, br, bb, bt = block_bbox
+        left_candidates = [x for x, y0, y1 in self._verticals if x <= bl + 1e-3 and y0 <= bb + 1e-3 and y1 >= bt - 1e-3]
+        right_candidates = [x for x, y0, y1 in self._verticals if x >= br - 1e-3 and y0 <= bb + 1e-3 and y1 >= bt - 1e-3]
+        bottom_candidates = [y for y, x0, x1 in self._horizontals if y <= bb + 1e-3 and x0 <= bl + 1e-3 and x1 >= br - 1e-3]
+        top_candidates = [y for y, x0, x1 in self._horizontals if y >= bt - 1e-3 and x0 <= bl + 1e-3 and x1 >= br - 1e-3]
+        if left_candidates and right_candidates and bottom_candidates and top_candidates:
+            outer = (min(left_candidates), max(right_candidates), min(bottom_candidates), max(top_candidates))
+            if outer[1] > outer[0] + 1e-3 and outer[3] > outer[2] + 1e-3:
+                return outer, outer
+        if self._boxes_union is not None:
+            ul, ur, ub, ut = self._boxes_union
+        else:
+            ul, ur, ub, ut = bl, br, bb, bt
+        bw = max(br - bl, 10.0 * height)
+        bh = max(bt - bb, 6.0 * height)
+        virtual_inner = (
+            min(ul, bl - 2.0 * height),
+            max(ur, br + max(bw * 1.6, 30.0 * height)),
+            min(ub, bb - max(bh * 0.6, 10.0 * height)),
+            max(ut, bt + 2.0 * height),
+        )
+        return virtual_inner, (ul, ur, ub, ut)
 def _candidate_obb_from_local(
     local_cx: float,
     local_cy: float,
@@ -2891,6 +3070,7 @@ def detect_v3_note_blocks(
     *,
     check_stop: Callable[[], None] | None = None,
     exclude_units: Collection[str] = (),
+    geometry: tuple[dict[tuple[str, str], list[Segment2D]], dict[tuple[str, str], list[Segment2D]]] | None = None,
 ) -> V3NoteBlockContext:
     """译前阶段识别单行 ``TEXT`` 设计说明块与续行，合并自然断行供模型整句翻译。
 
@@ -2899,7 +3079,7 @@ def detect_v3_note_blocks(
     """
     from core.cad_notes_layout import cluster_note_blocks, note_items_from_text_entities
 
-    solid_segments, curve_segments = _geometry(records)
+    solid_segments, curve_segments = geometry if geometry is not None else _geometry(records)
     entities = _collect_entities(records, plain_text_fn)
     if not entities:
         return V3NoteBlockContext(solid_segments=solid_segments, curve_segments=curve_segments)
@@ -3343,6 +3523,8 @@ def _find_side_tables(
     table_blocks: Collection[str],
     text_style: Callable[[str, str], tuple[str, float, str]],
     max_cells: int = 400,
+    text_index: Callable[[tuple[str, str]], _TextCenterIndex] | None = None,
+    check_stop: Callable[[], None] | None = None,
 ) -> list[_SideTableJob]:
     """找出由线画成格子的表（至少两行两列、两段要翻的字），每张表连同空格、不用翻的格一起收齐。
 
@@ -3355,7 +3537,9 @@ def _find_side_tables(
         return (round(cell.x_min, 6), round(cell.x_max, 6), round(cell.y_min, 6), round(cell.y_max, 6))
 
     seeds: dict[tuple[str, str], dict[tuple[float, ...], tuple[ClosedCellBounds, float]]] = {}
-    for hid, (unit, translation) in changed.items():
+    for idx_seed, (hid, (unit, translation)) in enumerate(changed.items()):
+        if check_stop is not None and idx_seed % 256 == 0:
+            check_stop()
         if hid in stats.handled_head_ids or hid in skip or hid not in head_ranges or hid not in entity_info_by_head:
             continue
         if unit.entity_type not in {"TEXT", "MTEXT"} or not str(translation).strip():
@@ -3374,6 +3558,8 @@ def _find_side_tables(
     for container, found in seeds.items():
         unvisited = dict(found)
         while unvisited:
+            if check_stop is not None:
+                check_stop()
             first_key, (first, h) = next(iter(unvisited.items()))
             component = {first_key: first}
             queue = [first]
@@ -3402,9 +3588,20 @@ def _find_side_tables(
                 unvisited.pop(k, None)
             if len(component) > max_cells:
                 continue
+            comp_cells = list(component.values())
+            if text_index is not None:
+                c_left = min(c.x_min for c in comp_cells)
+                c_right = max(c.x_max for c in comp_cells)
+                c_bottom = min(c.y_min for c in comp_cells)
+                c_top = max(c.y_max for c in comp_cells)
+                nearby_obbs: Sequence[tuple[int, DxfTextGeometry]] = text_index(container).query_world_aabb(
+                    c_left, c_bottom, c_right, c_top,
+                )
+            else:
+                nearby_obbs = obbs_by_container.get(container, ())
             job = _side_table_job(
-                container, list(component.values()), changed=changed, stats=stats, skip=skip, group_tails=group_tails,
-                head_ranges=head_ranges, obbs=obbs_by_container.get(container, ()), text_style=text_style,
+                container, comp_cells, changed=changed, stats=stats, skip=skip, group_tails=group_tails,
+                head_ranges=head_ranges, obbs=nearby_obbs, text_style=text_style,
                 table_text=TableText,
             )
             if job is not None:
@@ -3520,6 +3717,8 @@ def _find_cell_stacks(
     table_blocks: Collection[str],
     text_style: Callable[[str, str], tuple[str, float, str]],
     params: Any,
+    text_index: Callable[[tuple[str, str]], _TextCenterIndex] | None = None,
+    check_stop: Callable[[], None] | None = None,
 ) -> list[_CellStackJob]:
     """表格格内优先（maple 2026-12-14）：有译文的每一格，试着把译文排进同一格，格里原文一起同比缩小让位。
 
@@ -3535,7 +3734,9 @@ def _find_cell_stacks(
 
     seen: set[tuple[tuple[str, str], tuple[float, ...]]] = set()
     jobs: list[_CellStackJob] = []
-    for hid, (unit, translation) in changed.items():
+    for idx_stack, (hid, (unit, translation)) in enumerate(changed.items()):
+        if check_stop is not None and idx_stack % 256 == 0:
+            check_stop()
         if hid in stats.handled_head_ids or hid in skip or hid not in head_ranges or hid not in entity_info_by_head:
             continue
         if unit.entity_type not in {"TEXT", "ATTRIB"} or not str(translation).strip():
@@ -3553,8 +3754,13 @@ def _find_cell_stacks(
             continue
         seen.add(cell_key)
         tol = 0.05 * geom.height
+        pool = (
+            text_index(ent.container).query_world_aabb(cell.x_min, cell.y_min, cell.x_max, cell.y_max)
+            if text_index is not None
+            else obbs_by_container.get(ent.container, ())
+        )
         members: list[tuple[int, DxfTextGeometry]] = [
-            (other, g) for other, g in obbs_by_container.get(ent.container, ())
+            (other, g) for other, g in pool
             if cell.x_min + tol < g.obb.cx < cell.x_max - tol and cell.y_min + tol < g.obb.cy < cell.y_max - tol
         ]
         ok = bool(members)
@@ -3636,6 +3842,7 @@ def _apply_layout_core(
     group_tails: Collection[int],
     tick: Callable[[str, int, int], None],
     check_stop: Callable[[], None] | None,
+    text_index: Callable[[tuple[str, str]], _TextCenterIndex] | None = None,
 ) -> None:
     """CAD 排版第 3、4 步：标签、表格格、引线标注、大段说明交给 :mod:`core.cad_layout_core` 排，再写回。"""
     from core.cad_layout_core import (
@@ -3648,21 +3855,67 @@ def _apply_layout_core(
     )
     from core.cad_text_merge import _leader_segments
 
+    if check_stop is not None:
+        check_stop()
     params = LayoutParams(side="above" if display_mode == "translation_first" else "below")
     head_ranges = _entity_head_to_range(records)
     leaders = _leader_segments(records)
     # 每条要排的：(容器, 方向) → [(排版条目, 落位的实体, 这条盖住的实体, 原文, 译文, 原图层, 原样式, 原宽度系数)]
     groups: dict[tuple[tuple[str, str], float], list[_CoreJob]] = {}
+    frame_caches: dict[tuple[str, str], _SheetFrameCache] = {}
+    shoulder_indices: dict[tuple[str, str], _SegmentBoxIndex] = {}
+    side_seg_indices: dict[tuple[str, str], _SegmentBoxIndex] = {}
+    container_core_indices: dict[tuple[str, str], _SpatialGridIndex] = {}
+
+    def container_cell_size(container: tuple[str, str]) -> float:
+        heights = sorted(
+            min(g.obb.width, g.obb.height)
+            for _hid, g in obbs_by_container.get(container, ())
+            if g.obb.height > 0
+        ) or [1.0]
+        return max(heights[len(heights) // 2] * 4.0, 1e-3)
+
+    def get_shoulder_index(container: tuple[str, str]) -> _SegmentBoxIndex:
+        idx = shoulder_indices.get(container)
+        if idx is None:
+            segs = [*solid_segments.get(container, ()), *leaders.get(container, ())]
+            idx = _SegmentBoxIndex(segs, container_cell_size(container), check_stop=check_stop)
+            shoulder_indices[container] = idx
+        return idx
+
+    def get_side_seg_index(container: tuple[str, str]) -> _SegmentBoxIndex:
+        idx = side_seg_indices.get(container)
+        if idx is None:
+            segs = [*line_segments.get(container, ()), *leaders.get(container, ())]
+            idx = _SegmentBoxIndex(segs, container_cell_size(container), check_stop=check_stop)
+            side_seg_indices[container] = idx
+        return idx
+
+    def get_container_core_index(container: tuple[str, str]) -> _SpatialGridIndex:
+        idx = container_core_indices.get(container)
+        if idx is None:
+            texts = [geom.obb for _hid, geom in obbs_by_container.get(container, ())]
+            all_texts = [*texts, *placed_obbs.get(container, ())]
+            heights = sorted(min(box.width, box.height) for box in all_texts if box.height > 0) or [1.0]
+            idx = _SpatialGridIndex(
+                max(heights[len(heights) // 2] * 4.0, 1e-3),
+                (),
+                line_segments.get(container, ()),
+                all_texts,
+                check_stop=check_stop,
+            )
+            container_core_indices[container] = idx
+        return idx
 
     def frame_of(container: tuple[str, str], box: OrientedBox, height: float):
         if abs((box.rotation_deg + 180.0) % 360.0 - 180.0) > 1e-3:
             return None
-        all_boxes = [
-            (g.obb.aabb()[0], g.obb.aabb()[2], g.obb.aabb()[1], g.obb.aabb()[3])
-            for _hid, g in obbs_by_container.get(container, ())
-        ]
+        cache = frame_caches.get(container)
+        if cache is None:
+            cache = _SheetFrameCache(solid_segments.get(container, ()), obbs_by_container.get(container, ()))
+            frame_caches[container] = cache
         left, right, bottom, top = box.local_bounds()
-        return _detect_sheet_frame((left, right, bottom, top), solid_segments.get(container, ()), all_boxes, height)[0]
+        return cache.detect((left, right, bottom, top), height)[0]
 
     def text_style(translation: str, source_style: str) -> tuple[str, float, str]:
         target_cjk = sum(1 for char in translation if "\u3400" <= char <= "\u9fff") >= max(1, len(translation) // 4)
@@ -3680,7 +3933,7 @@ def _apply_layout_core(
         changed, stats=stats, skip=in_note_blocks, group_tails=group_tails, group_obbs=group_obbs,
         head_ranges=head_ranges, entity_info_by_head=entity_info_by_head, obbs_by_container=obbs_by_container,
         find_cell=find_cell, container_extents=container_extents, table_blocks=table_blocks, text_style=text_style,
-        params=params,
+        params=params, text_index=text_index, check_stop=check_stop,
     )
     stack_of = {hid: job for job in stacks for hid in job.hids}
     cell_stacks: list[_CellStackJob] = [job for job in stacks if len(job.members) > 1]
@@ -3694,7 +3947,10 @@ def _apply_layout_core(
         changed, stats=stats, skip=in_note_blocks | in_cell_stacks, group_tails=group_tails, head_ranges=head_ranges,
         entity_info_by_head=entity_info_by_head, obbs_by_container=obbs_by_container, find_cell=find_cell,
         container_extents=container_extents, table_blocks=table_blocks, text_style=text_style,
+        text_index=text_index, check_stop=check_stop,
     ):
+        if check_stop is not None:
+            check_stop()
         if all(hid in stack_of for hid in job.hids):
             for hid in job.hids:
                 if stack_of[hid] not in cell_stacks:
@@ -3709,23 +3965,34 @@ def _apply_layout_core(
             container,
             side_table_candidate_boxes(job.cells, job.height, sides=sides, params=params),
         )
+        side_seg_idx = get_side_seg_index(container)
         plan = plan_side_table(
             job.cells, job.texts,
-            text_boxes=[*(g.obb for _hid, g in obbs_by_container.get(container, ())), *placed_obbs.get(container, ())],
-            segments=[*line_segments.get(container, ()), *leaders.get(container, ()), *extra_segments],
+            text_boxes=(),
+            segments=(),
             frame=frame_of(container, job.box, job.height),
             sides=sides,
             params=params,
+            text_index=get_container_core_index(container),
+            segment_query=lambda box, s_idx=side_seg_idx, extra=extra_segments: [*s_idx.query(*box), *extra],
         )
         if plan is None:
             continue
         side_tables.append((job, plan))
         in_side_tables.update(job.hids)
         placed_obbs.setdefault(container, []).append(plan.box)
+        if container in container_core_indices:
+            container_core_indices[container].add_text_box(plan.box)
     in_note_blocks |= in_side_tables | in_cell_stacks
     for job in cell_stacks:
         placed_obbs.setdefault(job.container, []).extend(job.plan.boxes)
-    for hid, (unit, translation) in changed.items():
+        if job.container in container_core_indices:
+            for box in job.plan.boxes:
+                container_core_indices[job.container].add_text_box(box)
+    rot_trig_cache: dict[float, tuple[float, float]] = {}
+    for item_no, (hid, (unit, translation)) in enumerate(changed.items()):
+        if check_stop is not None and item_no % 128 == 0:
+            check_stop()
         if hid in stats.handled_head_ids or hid in in_note_blocks:
             continue
         if hid not in head_ranges or hid not in entity_info_by_head:
@@ -3754,11 +4021,25 @@ def _apply_layout_core(
                 cell = None
         shoulder = None
         if cell is None and not note:
-            local = [
-                (*_to_local(x1, y1, rotation), *_to_local(x2, y2, rotation))
-                for x1, y1, x2, y2 in (*solid_segments.get(ent.container, ()), *leaders.get(ent.container, ()))
-            ]
-            shoulder = find_shoulder(left, right, bottom, h, local)
+            # 肩线必落入原文正下方 [left, right] × [bottom - 0.65h, bottom + 0.20h]，用世界空间索引只查附近线段。
+            band_aabb = _local_rect_world_aabb(left, right, bottom - 0.65 * h, bottom + 0.20 * h, rotation)
+            nearby = get_shoulder_index(ent.container).query(*band_aabb)
+            if nearby:
+                if abs(rotation % 360.0) < 1e-9:
+                    local = nearby
+                else:
+                    trig = rot_trig_cache.get(rotation)
+                    if trig is None:
+                        rad = math.radians(rotation)
+                        trig = (math.cos(rad), math.sin(rad))
+                        rot_trig_cache[rotation] = trig
+                    cos_r, sin_r = trig
+                    local = [
+                        (x1 * cos_r + y1 * sin_r, -x1 * sin_r + y1 * cos_r,
+                         x2 * cos_r + y2 * sin_r, -x2 * sin_r + y2 * cos_r)
+                        for x1, y1, x2, y2 in nearby
+                    ]
+                shoulder = find_shoulder(left, right, bottom, h, local)
         style, wf, font_class = text_style(str(translation), geom.style)
         item = LayoutItem(
             key=str(hid),
@@ -3782,6 +4063,8 @@ def _apply_layout_core(
         )
 
     for blk in note_blocks:
+        if check_stop is not None:
+            check_stop()
         if not blk.translation.strip() or not any(hid in head_ranges for hid in blk.hids):
             continue
         anchor = max((hid for hid in blk.hids if hid in head_ranges), key=lambda hid: head_ranges[hid][0])
@@ -3796,21 +4079,32 @@ def _apply_layout_core(
 
     total = sum(len(items) for items in groups.values())
     done = 0
+    if total:
+        tick(V3_STEP_CALLOUTS, 0, total)
     plans: list[tuple[_CoreJob, Any]] = []
     for (container, rotation), jobs in groups.items():
-        texts = [geom.obb for _hid, geom in obbs_by_container.get(container, ())]
+        if check_stop is not None:
+            check_stop()
+        shared_index = get_container_core_index(container)
         core = LayoutCore(
-            rotation, [*texts, *placed_obbs.get(container, ())], line_segments.get(container, ()),
-            params, check_stop=check_stop,
+            rotation, (), (), params, check_stop=check_stop, index=shared_index,
         )
         by_key = {job.item.key: job for job in jobs}
-        for placement in core.place([job.item for job in jobs]):
+        done_before = done
+        placements = core.place(
+            [job.item for job in jobs],
+            progress=lambda group_done, _group_total, before=done_before: tick(
+                V3_STEP_CALLOUTS, before + group_done, total,
+            ),
+        )
+        done = done_before + len(jobs)
+        for placement in placements:
             plans.append((by_key[placement.key], placement))
             placed_obbs.setdefault(container, []).append(placement.box)
-            done += 1
-            tick(V3_STEP_CALLOUTS, done, total)
 
     for job, plan in side_tables:
+        if check_stop is not None:
+            check_stop()
         layer = ensure_layer(job.layer)  # 可能往图层表里加一条，先加再找位置
         span = _entity_head_to_range(records).get(job.anchor)
         if span is None:
@@ -3841,6 +4135,8 @@ def _apply_layout_core(
         stats.closed_cells_placed += len(job.hids)
 
     for job in cell_stacks:
+        if check_stop is not None:
+            check_stop()
         for key, move in job.plan.moves:
             span = _entity_head_to_range(records).get(int(key))
             if span is None:
@@ -4312,6 +4608,17 @@ def _apply_v3_bilingual_writeback(
             )
         return cell_indices[key]
 
+    text_center_indices: dict[tuple[str, str], _TextCenterIndex] = {}
+
+    def get_text_center_index(container: tuple[str, str]) -> _TextCenterIndex:
+        idx = text_center_indices.get(container)
+        if idx is None:
+            items = obbs_by_container.get(container, ())
+            heights = sorted(g.height for _hid, g in items if g.height > 0) or [1.0]
+            idx = _TextCenterIndex(items, max(heights[len(heights) // 2] * 4.0, 1e-3))
+            text_center_indices[container] = idx
+        return idx
+
     def is_single_occupant_closed_cell(
         cell: ClosedCellBounds,
         container: tuple[str, str],
@@ -4326,7 +4633,8 @@ def _apply_v3_bilingual_writeback(
             return False
         # 单占用判定：格内若有其他文字中心，不强行重锚定至格心防重叠。
         tol = 0.05 * h
-        for other_hid, other_geom in obbs_by_container.get(container, ()):
+        cell_aabb = _local_rect_world_aabb(cell.x_min, cell.x_max, cell.y_min, cell.y_max, cell.rotation_deg)
+        for other_hid, other_geom in get_text_center_index(container).query_world_aabb(*cell_aabb):
             if other_hid == own_hid:
                 continue
             olx, oly = _to_local(other_geom.obb.cx, other_geom.obb.cy, cell.rotation_deg)
@@ -4376,6 +4684,7 @@ def _apply_v3_bilingual_writeback(
             group_tails={id(head) for group in layout_groups for head in group.heads[1:]},
             tick=tick,
             check_stop=check_stop,
+            text_index=get_text_center_index,
         )
 
     # 按当前 records 逆序处理 Tier 2，避免增删实体影响前置下标。
@@ -4526,7 +4835,8 @@ def _apply_v3_bilingual_writeback(
     callouts_total = sum(len(items) for items in callouts_by_container.values())
     callouts_planned = 0
     callouts_done = 0
-    tick(V3_STEP_CALLOUTS, 0, callouts_total)
+    if callouts_total:
+        tick(V3_STEP_CALLOUTS, 0, callouts_total)
     for container, container_items in callouts_by_container.items():
         callout_head_set = {hid for hid, _, _, _ in container_items}
         c_items: list[CalloutItem] = []
