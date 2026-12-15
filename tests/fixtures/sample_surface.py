@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -75,24 +76,58 @@ def _scan(root: Path) -> list[SampleFileItem]:
 class SampleRunner(BaseTaskRunner):
     _thread_name = "sample-translation"
 
-    def __init__(self, request: RunnerRequest, *, delay: float = 0.0) -> None:
+    def __init__(
+        self,
+        request: RunnerRequest,
+        *,
+        delay: float = 0.0,
+        before_file_done: Callable[[SampleFileItem], None] | None = None,
+        on_pause_wait: Callable[[SampleFileItem], None] | None = None,
+    ) -> None:
         self._init_runner_shell()
         self._files = list(request.files)
         self._source_root = request.source_root
         self._target_lang = request.settings.target_lang
         self._uppercase = bool((request.options.options or {}).get("uppercase"))
         self._delay = delay
-        self._paused = threading.Event()
+        self._before_file_done = before_file_done
+        self._on_pause_wait = on_pause_wait
+        self._pause_cond = threading.Condition()
+        self._paused = False
         self._key_overrides = request.key_overrides
         self._file_progress = FileProgressReporter(self._queue, self._files, request.source_root)
 
     # Pauses before the next file (``pause_mode = "immediate"``: the task shows
     # 已暂停 at once, the file in progress still finishes).
     def pause(self) -> None:
-        self._paused.set()
+        with self._pause_cond:
+            self._paused = True
+            self._pause_cond.notify_all()
 
     def resume(self) -> None:
-        self._paused.clear()
+        with self._pause_cond:
+            self._paused = False
+            self._pause_cond.notify_all()
+
+    def stop(self) -> None:
+        super().stop()
+        with self._pause_cond:
+            self._pause_cond.notify_all()
+
+    def _wait_if_paused(self, item: SampleFileItem) -> None:
+        notified = False
+        while True:
+            with self._pause_cond:
+                if not self._paused or self._stop_event.is_set():
+                    return
+                if not notified and self._on_pause_wait is not None:
+                    notified = True
+                    notify = True
+                else:
+                    notify = False
+                    self._pause_cond.wait()
+            if notify and self._on_pause_wait is not None:
+                self._on_pause_wait(item)
 
     def _run(self) -> None:
         started = time.monotonic()
@@ -103,8 +138,7 @@ class SampleRunner(BaseTaskRunner):
         self._queue.put(ProgressMsg(1, 2, "读取文件", total, total))
         results: list[dict[str, Any]] = []
         for index, item in enumerate(self._files, start=1):
-            while self._paused.is_set() and not self._stop_event.is_set():
-                time.sleep(0.05)
+            self._wait_if_paused(item)
             if self._stop_event.is_set():
                 self._file_progress.emit_many("unstarted", "not_started")
                 self._queue.put(StoppedMsg(message="已停止", output_dir=str(output_dir), files=results))
@@ -113,6 +147,8 @@ class SampleRunner(BaseTaskRunner):
             body = Path(item.path).read_text(encoding="utf-8")
             target = output_dir / f"{Path(item.path).stem}_{self._target_lang}.txt"
             target.write_text(body.upper() if self._uppercase else body, encoding="utf-8")
+            if self._before_file_done is not None:
+                self._before_file_done(item)
             if self._delay:
                 time.sleep(self._delay)
             result = {"name": item.name, "output_path": str(target), "success": True, "status": "completed"}
@@ -163,6 +199,9 @@ class SampleSurface(Surface):
 
     #: Seconds each file takes, so a browser test can watch a running task.
     delay: float = 0.0
+    #: Optional test hooks for deterministic pause/resume synchronization.
+    before_file_done: Callable[[SampleFileItem], None] | None = None
+    on_pause_wait: Callable[[SampleFileItem], None] | None = None
 
     def scan(self, root: Path, options: TaskOptions, *, selected_paths=None) -> list[Any]:
         return _scan(root)
@@ -179,10 +218,20 @@ class SampleSurface(Surface):
         return {"options": dict(options.options or {})}
 
     def build_runner(self, request: RunnerRequest) -> Runner:
-        return SampleRunner(request, delay=self.delay)
+        return SampleRunner(
+            request,
+            delay=self.delay,
+            before_file_done=self.before_file_done,
+            on_pause_wait=self.on_pause_wait,
+        )
 
 
-def register_sample_surface(*, delay: float = 0.0) -> SampleSurface:
+def register_sample_surface(
+    *,
+    delay: float = 0.0,
+    before_file_done: Callable[[SampleFileItem], None] | None = None,
+    on_pause_wait: Callable[[SampleFileItem], None] | None = None,
+) -> SampleSurface:
     """Register ``ext:sample`` once; later calls return the registered one."""
     try:
         surface = get_surface(SAMPLE_KEY)
@@ -190,4 +239,6 @@ def register_sample_surface(*, delay: float = 0.0) -> SampleSurface:
         surface = register_surface(SampleSurface())
     assert isinstance(surface, SampleSurface)
     surface.delay = delay
+    surface.before_file_done = before_file_done
+    surface.on_pause_wait = on_pause_wait
     return surface
