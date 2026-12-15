@@ -230,7 +230,8 @@ def test_cad_task_options_reach_the_pipeline(tmp_path, monkeypatch):
     assert options.display_mode == "source_first"
     assert options.locked_blocks == ("TK*", "签名栏") and options.locked_layers == ()
     assert options.translation_font == "compatible"
-    assert runner._dxf_cache.root == tmp_path / "app-data" / "cache" / "cad-dxf-v1"
+    assert runner._dxf_cache.root == tmp_path / "app-data" / "cache" / "parse-v1"
+    assert not (tmp_path / "app-data" / "cache" / "cad-dxf-v1").exists()
 
 
 def test_cad_task_skips_target_language_like_the_scan_even_without_untranslated_only(tmp_path, monkeypatch):

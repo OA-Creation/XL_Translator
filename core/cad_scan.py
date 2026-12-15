@@ -131,10 +131,13 @@ def scan_dxf_proxy_entities(
 
 def probe_cad_proxy(path: str | Path, *, cache: Any = None) -> CadProxyProbeResult:
     """对 .dxf 直接秒级体检；对 .dwg 如已有转换缓存工作 .dxf 则同步体检。"""
+    from core.cad_parse_cache import get_or_build_cad_proxy_probe, resolve_parse_cache
+
     target = Path(path)
     suffix = target.suffix.lower()
+    parse_cache_instance = resolve_parse_cache(cache) if cache is not None else None
     if suffix == ".dxf":
-        return scan_dxf_proxy_entities(target)
+        return get_or_build_cad_proxy_probe(target, parse_cache_instance=parse_cache_instance)
     if suffix == ".dwg" and cache is not None:
         lookup = getattr(cache, "lookup", None) or getattr(cache, "get", None)
         if callable(lookup):
@@ -146,5 +149,8 @@ def probe_cad_proxy(path: str | Path, *, cache: Any = None) -> CadProxyProbeResu
             if isinstance(cached, (str, Path)):
                 cached_path = Path(cached)
                 if cached_path.is_file():
-                    return scan_dxf_proxy_entities(cached_path)
+                    return get_or_build_cad_proxy_probe(
+                        cached_path,
+                        parse_cache_instance=parse_cache_instance,
+                    )
     return CadProxyProbeResult(has_proxy=False, checked=False)

@@ -12,7 +12,6 @@ import codecs
 import json
 import fnmatch
 import copy
-import hashlib
 import os
 import platform
 import functools
@@ -37,6 +36,23 @@ from core.output_metadata import is_translation_output
 from core.output_dir_names import is_generated_output_dir_name
 
 from core.cad_cache import CadDxfCache
+from core.cad_parse_cache import (
+    CadParseFacts,
+    can_apply_table_delta,
+    compute_tables_entity_delta,
+    extract_core_facts_from_records,
+    filter_cad_text_units,
+    get_or_build_cad_parse_facts_from_dxf,
+    get_restored_dxf_records_cached,
+    hash_cad_file,
+    load_cad_parse_facts,
+    load_cad_parse_facts_for_dxf,
+    load_dxf_records_cached,
+    put_restored_dxf_records_cached,
+    resolve_parse_cache,
+    store_cad_parse_facts,
+)
+from core.parse_cache import SingleFlightCancelled, parse_cache_enabled
 from core.source_stats import SOURCE_STATS_MEMO
 from core.cad_aligned_text import settle_aligned_texts
 from core.cad_list_layout import fit_bilingual_lists
@@ -499,22 +515,50 @@ def scan_cad_file(
     decides ``needs_conversion``.  A DWG already converted into ``cache`` (by
     an earlier per-drawing count) is counted from that conversion.  A DXF (or
     cached conversion) over ``SCAN_PARSE_MAX_BYTES`` is left pending for the
-    per-drawing count, unless that count already ran with the same options.
+    per-drawing count, unless that count already ran (or cached ``cad.parse_facts``
+    is already available).
     """
     options = options or CadPipelineOptions()
     source = Path(path)
     remembered = _remembered_summary(source, options)
     if remembered is not None:
         return remembered
+    parse_cache_instance = resolve_parse_cache(cache) if cache is not None else None
     if source.suffix.lower() == ".dwg":
         cached = cache.lookup(source) if cache else None
-        if cached is not None and _small_enough_to_scan(cached):
-            return _remember_summary(
-                source, options, _summarize_records(source, _read_dxf_records(cached, read_only=True), options)
-            )
+        if cached is not None:
+            try:
+                facts = load_cad_parse_facts_for_dxf(cached, parse_cache_instance=parse_cache_instance)
+                if facts is not None and facts.has_core_facts:
+                    return _remember_summary(source, options, _summarize_facts(source, facts, options))
+                if _small_enough_to_scan(cached):
+                    if parse_cache_enabled():
+                        facts = get_or_build_cad_parse_facts_from_dxf(
+                            cached,
+                            read_only=True,
+                            parse_cache_instance=parse_cache_instance,
+                        )
+                        return _remember_summary(source, options, _summarize_facts(source, facts, options))
+                    return _remember_summary(
+                        source, options, _summarize_records(source, _read_dxf_records(cached, read_only=True), options)
+                    )
+            except OSError as exc:
+                logger.debug(f"[CAD] 读取缓存 DXF 失败，按待统计处理：{exc!r}")
+                cached = None
         return _pending_summary(source, needs_conversion=not converter_available and cached is None)
-    if not _small_enough_to_scan(source):
-        return _pending_summary(source, needs_conversion=False)
+    if source.suffix.lower() == ".dxf":
+        facts = load_cad_parse_facts_for_dxf(source, parse_cache_instance=parse_cache_instance)
+        if facts is not None and facts.has_core_facts:
+            return _remember_summary(source, options, _summarize_facts(source, facts, options))
+        if not _small_enough_to_scan(source):
+            return _pending_summary(source, needs_conversion=False)
+        if parse_cache_enabled():
+            facts = get_or_build_cad_parse_facts_from_dxf(
+                source,
+                read_only=True,
+                parse_cache_instance=parse_cache_instance,
+            )
+            return _remember_summary(source, options, _summarize_facts(source, facts, options))
     return _remember_summary(source, options, _summarize_records(source, _read_scan_records(source), options))
 
 
@@ -569,15 +613,9 @@ def _remember_summary(source: Path, options: CadPipelineOptions, summary: CadSca
     return summary
 
 
-def _summarize_records(source: Path, records: Sequence[DxfRecord], options: CadPipelineOptions) -> CadScanSummary:
+def _summarize_units(source: Path, units: Sequence[CadTextUnit], options: CadPipelineOptions) -> CadScanSummary:
     """文字实体数、待翻译数和拿不准语种的条数（与翻译时的口径一致）。"""
     needs_conversion = False
-    units = extract_cad_text_units(
-        records,
-        include_block_text=options.include_block_text,
-        locked_blocks=options.locked_blocks,
-        locked_layers=options.locked_layers,
-    )
     candidate_count = 0
     uncertain_count = 0
     for unit in units:
@@ -606,6 +644,27 @@ def _summarize_records(source: Path, records: Sequence[DxfRecord], options: CadP
         needs_conversion=needs_conversion,
         uncertain_count=uncertain_count,
     )
+
+
+def _summarize_facts(source: Path, facts: CadParseFacts, options: CadPipelineOptions) -> CadScanSummary:
+    units = filter_cad_text_units(
+        facts,
+        include_block_text=options.include_block_text,
+        locked_blocks=options.locked_blocks,
+        locked_layers=options.locked_layers,
+    )
+    return _summarize_units(source, units, options)
+
+
+def _summarize_records(source: Path, records: Sequence[DxfRecord], options: CadPipelineOptions) -> CadScanSummary:
+    """文字实体数、待翻译数和拿不准语种的条数（与翻译时的口径一致）。"""
+    units = extract_cad_text_units(
+        records,
+        include_block_text=options.include_block_text,
+        locked_blocks=options.locked_blocks,
+        locked_layers=options.locked_layers,
+    )
+    return _summarize_units(source, units, options)
 
 
 _BLOCK_SAMPLE_COUNT = 3
@@ -707,21 +766,81 @@ def inspect_cad_file(
     options = options or CadPipelineOptions()
     source = Path(path)
     converted = False
+    parse_cache_instance = resolve_parse_cache(cache) if cache is not None else None
+    facts: CadParseFacts | None = None
+    records: list[DxfRecord] | None = None
     if source.suffix.lower() == ".dwg":
-        cached = cache.lookup(source) if cache else None
+        cached: Path | None = None
+        if cache is not None:
+            cached = (
+                cache.lookup(source, converter=converter)
+                if isinstance(cache, CadDxfCache)
+                else cache.lookup(source)
+            )
+        if cached is not None:
+            try:
+                if parse_cache_enabled():
+                    facts = get_or_build_cad_parse_facts_from_dxf(
+                        cached,
+                        read_only=True,
+                        parse_cache_instance=parse_cache_instance,
+                    )
+                else:
+                    records = _read_dxf_records(cached, read_only=True)
+            except OSError as exc:
+                logger.debug(f"[CAD] 缓存 DXF 在读取前失效，改由转换器重新转换：{exc!r}")
+                cached = None
         if cached is None:
             if converter is None:
                 raise CadPipelineError("翻译 DWG 需要先连接图纸转换工具。")
             with tempfile.TemporaryDirectory(prefix="xl-cad-inspect-") as temporary:
                 dxf_path = Path(temporary) / f"{source.stem}.dxf"
-                converter.dwg_to_dxf(source, dxf_path)
-                converted = True
-                stored = cache.store(source, dxf_path) if cache else None
-                records = _read_dxf_records(stored or dxf_path, read_only=True)
-        else:
-            records = _read_dxf_records(cached, read_only=True)
+                if isinstance(cache, CadDxfCache) and parse_cache_enabled():
+                    converted, dxf_sha = cache.get_or_convert(
+                        source,
+                        dxf_path,
+                        converter.dwg_to_dxf,
+                        converter=converter,
+                    )
+                    facts = get_or_build_cad_parse_facts_from_dxf(
+                        dxf_path,
+                        read_only=True,
+                        dxf_sha256=dxf_sha,
+                        parse_cache_instance=parse_cache_instance,
+                    )
+                else:
+                    converter.dwg_to_dxf(source, dxf_path)
+                    converted = True
+                    stored = cache.store(source, dxf_path) if cache else None
+                    if parse_cache_enabled():
+                        facts = get_or_build_cad_parse_facts_from_dxf(
+                            stored or dxf_path,
+                            read_only=True,
+                            parse_cache_instance=parse_cache_instance,
+                        )
+                    else:
+                        records = _read_dxf_records(stored or dxf_path, read_only=True)
     else:
-        records = _read_scan_records(source)
+        if source.suffix.lower() != ".dxf":
+            records = _read_scan_records(source)
+        elif parse_cache_enabled():
+            facts = get_or_build_cad_parse_facts_from_dxf(
+                source,
+                read_only=True,
+                parse_cache_instance=parse_cache_instance,
+            )
+        else:
+            records = _read_scan_records(source)
+
+    if facts is not None:
+        summary = _remember_summary(source, options, _summarize_facts(source, facts, options))
+        return CadInspection(
+            summary,
+            copy.deepcopy(facts.containers["blocks"]),
+            copy.deepcopy(facts.containers["layers"]),
+            converted,
+        )
+    assert records is not None
     summary = _remember_summary(source, options, _summarize_records(source, records, options))
     containers = list_cad_text_containers(records)
     return CadInspection(summary, containers["blocks"], containers["layers"], converted)
@@ -2690,7 +2809,12 @@ def _select_candidates(
     return candidates, uncertain_units
 
 
-def read_profile_inputs(dxf: str | Path, options: CadPipelineOptions) -> tuple[list[str], list[str]] | None:
+def read_profile_inputs(
+    dxf: str | Path,
+    options: CadPipelineOptions,
+    *,
+    cache: CadDxfCache | None = None,
+) -> tuple[list[str], list[str]] | None:
     """「自动识别场景」：读一张 DXF，取出写图纸说明要用的文字和短词连读。
 
     和 ``CadTranslationPipeline.translate_file`` 送给 ``profile_requester`` 的是同一份
@@ -2698,7 +2822,66 @@ def read_profile_inputs(dxf: str | Path, options: CadPipelineOptions) -> tuple[l
     翻译时提前请求下一张的说明；这张图没有要翻译的文字时返回 None（不请求说明）。
     """
     path = Path(dxf)
-    records = _read_dxf_records(path)
+    if parse_cache_enabled():
+        parse_cache_instance = resolve_parse_cache(cache) if cache is not None else None
+        dxf_sha = hash_cad_file(path, parse_cache_instance=parse_cache_instance)
+        facts = load_cad_parse_facts(dxf_sha, parse_cache_instance=parse_cache_instance)
+        if (
+            facts is not None
+            and facts.has_core_facts
+            and not facts.is_previously_translated
+            and facts.has_profile_rows
+        ):
+            units = filter_cad_text_units(
+                facts,
+                include_block_text=options.include_block_text,
+                locked_blocks=options.locked_blocks,
+                locked_layers=options.locked_layers,
+                lock_report=CadLockReport(),
+            )
+            candidates, _uncertain = _select_candidates(units, options, CadTranslationStats())
+            if not candidates:
+                return None
+            return [unit.plain_text for unit in units], facts.profile_rows()
+
+        encoding, records = load_dxf_records_cached(
+            path,
+            dxf_sha256=dxf_sha,
+            known_encoding=facts.encoding if (facts is not None and facts.has_core_facts) else None,
+            parse_cache_instance=parse_cache_instance,
+        )
+        if facts is None or not facts.has_core_facts:
+            facts = store_cad_parse_facts(
+                dxf_sha,
+                extract_core_facts_from_records(records, encoding=encoding),
+                parse_cache_instance=parse_cache_instance,
+            )
+        if not facts.is_previously_translated:
+            if not facts.has_profile_rows:
+                s_rows = short_text_rows(records, _plain_text, is_context_sensitive)
+                s_grid = short_text_grid(records, _plain_text, is_context_sensitive)
+                facts = store_cad_parse_facts(
+                    dxf_sha,
+                    CadParseFacts(
+                        has_profile_rows=True,
+                        short_text_rows=tuple(s_rows),
+                        short_text_grid=tuple(s_grid),
+                    ),
+                    parse_cache_instance=parse_cache_instance,
+                )
+            units = filter_cad_text_units(
+                facts,
+                include_block_text=options.include_block_text,
+                locked_blocks=options.locked_blocks,
+                locked_layers=options.locked_layers,
+                lock_report=CadLockReport(),
+            )
+            candidates, _uncertain = _select_candidates(units, options, CadTranslationStats())
+            if not candidates:
+                return None
+            return [unit.plain_text for unit in units], facts.profile_rows()
+    else:
+        records = _read_dxf_records(path)
     restore_previous_run(records)
     units = extract_cad_text_units(
         records,
@@ -2794,6 +2977,9 @@ class CadTranslationPipeline:
         self._write_span: tuple[float, float] = (0.0, _WRITE_SHARE_LAYOUT)
         self._write_tick_at = 0.0
         self._write_log_at = 0.0
+        self._active_parse_facts: CadParseFacts | None = None
+        self._active_dxf_sha256 = ""
+        self._active_parse_cache: Any = None
 
 
     @staticmethod
@@ -3017,15 +3203,33 @@ class CadTranslationPipeline:
             return
         legacy_dxf = temp_root / f"{source.stem}_columns_2007.dxf"
         try:
-            self._convert(
-                "write",
-                # 上面按签名查过支持 version；协议里没写这个参数（旧的转换器没有）。
-                lambda src, dst: self._stoppable(converter.dwg_to_dxf)(src, dst, version="ACAD2007"),
-                source,
-                legacy_dxf,
-                started="正在读取原图里分栏说明的分栏",
-                finished="已读取原图的分栏，用时 {0} 秒",
-            )
+            used_cached_columns = False
+            if isinstance(self.dxf_cache, CadDxfCache):
+                used_cached_columns = self.dxf_cache.copy_to(
+                    source,
+                    legacy_dxf,
+                    dxf_version="ACAD2007",
+                    converter=converter,
+                )
+            if used_cached_columns:
+                self._emit("write", 0, 1, "已使用缓存的原图分栏信息，无需再次转换格式")
+            else:
+                self._convert(
+                    "write",
+                    # 上面按签名查过支持 version；协议里没写这个参数（旧的转换器没有）。
+                    lambda src, dst: self._stoppable(converter.dwg_to_dxf)(src, dst, version="ACAD2007"),
+                    source,
+                    legacy_dxf,
+                    started="正在读取原图里分栏说明的分栏",
+                    finished="已读取原图的分栏，用时 {0} 秒",
+                )
+                if isinstance(self.dxf_cache, CadDxfCache):
+                    self.dxf_cache.store(
+                        source,
+                        legacy_dxf,
+                        dxf_version="ACAD2007",
+                        converter=converter,
+                    )
             parts = read_column_parts(legacy_dxf)
         except CadStopRequested:
             raise
@@ -3207,11 +3411,53 @@ class CadTranslationPipeline:
         with tempfile.TemporaryDirectory(prefix="xl-cad-") as temporary:
             temp_root = Path(temporary)
             work_dxf = temp_root / f"{source.stem}.dxf"
+            parse_cache_instance = resolve_parse_cache(self.dxf_cache) if self.dxf_cache is not None else None
+            source_sha256 = hash_cad_file(source, parse_cache_instance=parse_cache_instance)
             if source.suffix.lower() == ".dxf":
                 self._emit("scan", 0, 1)
                 shutil.copy2(source, work_dxf)
+                dxf_sha256 = source_sha256
+            elif isinstance(self.dxf_cache, CadDxfCache):
+                copied_sha = self.dxf_cache.copy_to_with_hash(
+                    source,
+                    work_dxf,
+                    converter=self.converter,
+                    source_sha256=source_sha256,
+                )
+                if copied_sha is not None:
+                    dxf_sha256 = copied_sha
+                    self._emit("scan", 0, 1, "已使用添加文件时转换好的图纸，无需再次转换格式")
+                elif self.converter is not None:
+                    active_converter = self.converter
+
+                    def _run_dwg_convert(src: Path, dst: Path) -> None:
+                        self._convert(
+                            "scan",
+                            self._stoppable(active_converter.dwg_to_dxf),
+                            src,
+                            dst,
+                            started="正在转换图纸格式（DWG → DXF）",
+                            finished="图纸格式转换完成，用时 {0} 秒",
+                        )
+
+                    try:
+                        converted_here, dxf_sha256 = self.dxf_cache.get_or_convert(
+                            source,
+                            work_dxf,
+                            _run_dwg_convert,
+                            converter=active_converter,
+                            source_sha256=source_sha256,
+                            should_stop=self.stop_requested,
+                        )
+                    except SingleFlightCancelled as exc:
+                        raise CadStopRequested("任务已停止。") from exc
+                    if not converted_here:
+                        self._emit("scan", 0, 1, "已使用添加文件时转换好的图纸，无需再次转换格式")
+                else:
+                    raise CadPipelineError("翻译 DWG 需要先连接图纸转换工具。")
             elif (cached := self.dxf_cache.lookup(source) if self.dxf_cache else None) is not None:
                 shutil.copyfile(cached, work_dxf)
+                dxf_sha256 = hash_cad_file(work_dxf, parse_cache_instance=parse_cache_instance)
                 self._emit("scan", 0, 1, "已使用添加文件时转换好的图纸，无需再次转换格式")
             elif self.converter is not None:
                 # DWG 转 DXF 要调用外部转换器，大图纸要几秒到几分钟：开始和结束各记一行
@@ -3224,6 +3470,7 @@ class CadTranslationPipeline:
                     started="正在转换图纸格式（DWG → DXF）",
                     finished="图纸格式转换完成，用时 {0} 秒",
                 )
+                dxf_sha256 = hash_cad_file(work_dxf, parse_cache_instance=parse_cache_instance)
                 if self.dxf_cache is not None:
                     self.dxf_cache.store(source, work_dxf)
             else:
@@ -3232,15 +3479,60 @@ class CadTranslationPipeline:
             # converter step fails.  Both evidence copies are removed again once
             # the drawing has passed verification (see _discard_evidence).
             shutil.copy2(work_dxf, evidence_dir / "source.dxf")
+            facts = (
+                load_cad_parse_facts(dxf_sha256, parse_cache_instance=parse_cache_instance)
+                if parse_cache_enabled()
+                else None
+            )
+            already_restored = False
+            restored = 0
             try:
-                dxf_encoding = _detect_dxf_encoding(work_dxf)
-                records = _read_dxf_records(work_dxf, dxf_encoding)
+                restored_hit = (
+                    get_restored_dxf_records_cached(dxf_sha256, parse_cache_instance=parse_cache_instance)
+                    if facts is not None and facts.has_core_facts and facts.is_previously_translated
+                    else None
+                )
+                if restored_hit is not None:
+                    dxf_encoding, records, restored = restored_hit
+                    already_restored = True
+                else:
+                    dxf_encoding, records = load_dxf_records_cached(
+                        work_dxf,
+                        dxf_sha256=dxf_sha256,
+                        known_encoding=facts.encoding if (facts is not None and facts.has_core_facts) else None,
+                        parse_cache_instance=parse_cache_instance,
+                        should_stop=self.stop_requested,
+                    )
+                    if parse_cache_enabled() and (facts is None or not facts.has_core_facts):
+                        facts = store_cad_parse_facts(
+                            dxf_sha256,
+                            extract_core_facts_from_records(records, encoding=dxf_encoding),
+                            parse_cache_instance=parse_cache_instance,
+                        )
             except UnicodeError as exc:
                 raise CadPipelineError("图纸的文字编码无法识别（不是 UTF-8，也不是 GBK 等常见编码）。") from exc
             # 新格式（UTF-8）DXF 的译文直接写字符；老格式按代码页读，仍写 \U+XXXX。
             escape_unicode = not _writes_real_unicode(records, dxf_encoding)
             # 分图层的先还原（原文挪回原图层、删复制的布局），再删上次加的译文：顺序反了会丢掉原图层名。
-            restored = restore_layered(records) + restore_previous_run(records)
+            if not already_restored:
+                if facts is not None and facts.has_core_facts and not facts.is_previously_translated:
+                    restored = 0
+                else:
+                    restored = restore_layered(records) + restore_previous_run(records)
+                    if restored > 0 and parse_cache_enabled():
+                        try:
+                            dxf_size = work_dxf.stat().st_size
+                        except OSError as exc:
+                            logger.debug(f"[CAD] 读取 DXF 大小失败（L1 还原记录缓存）：{exc!r}")
+                            dxf_size = 0
+                        put_restored_dxf_records_cached(
+                            dxf_sha256,
+                            dxf_encoding,
+                            records,
+                            restored,
+                            file_size=dxf_size,
+                            parse_cache_instance=parse_cache_instance,
+                        )
             if restored:
                 self._emit("scan", 0, 1, f"图纸中有 {restored} 处此前写入的双语译文，已先恢复为原文，再重新翻译")
             layered = options.display_mode == LAYERED_MODE
@@ -3256,23 +3548,49 @@ class CadTranslationPipeline:
             # 多行文字原样式不换时（双语、留着汉字的、表格、引线），译文那一段也套上 Arial。
             run_font = inline_font(options.target_lang)
             # 表记录要在取文字之前加：之后再插记录，取出的文字位置就全错开了。
+            records_before_tables = len(records)
             style_name = TRANSLATION_STYLE if font and ensure_translation_style(records, handles, font) else None
             if use_bilingual_v3:
                 can_mark = ensure_appid_registered(records, handles)
             else:
                 can_mark = ensure_app_id(records, handles) if bilingual or layered else False
-            stats = CadTranslationStats(scanned_entities=sum(1 for r in records if r.code == 0))
-            self._emit("scan", 1, 1, "已读取图纸")
-            lock_report = CadLockReport()
-            units = extract_cad_text_units(
-                records,
-                include_block_text=options.include_block_text,
-                locked_blocks=options.locked_blocks,
-                locked_layers=options.locked_layers,
-                lock_report=lock_report,
+            record_delta = len(records) - records_before_tables
+            use_cached_facts = (
+                parse_cache_enabled()
+                and restored == 0
+                and facts is not None
+                and facts.has_core_facts
+                and can_apply_table_delta(records, facts, record_delta)
             )
-            stats.candidate_entities = len(units)
-            unread = unread_text_summary(records)
+            if use_cached_facts and facts is not None:
+                entity_delta = compute_tables_entity_delta(records, facts, record_delta)
+                stats = CadTranslationStats(scanned_entities=facts.entity_count + entity_delta)
+                self._emit("scan", 1, 1, "已读取图纸")
+                lock_report = CadLockReport()
+                units = filter_cad_text_units(
+                    facts,
+                    include_block_text=options.include_block_text,
+                    locked_blocks=options.locked_blocks,
+                    locked_layers=options.locked_layers,
+                    lock_report=lock_report,
+                    record_delta=record_delta,
+                    entity_delta=entity_delta,
+                )
+                stats.candidate_entities = len(units)
+                unread = copy.deepcopy(facts.unread_text)
+            else:
+                stats = CadTranslationStats(scanned_entities=sum(1 for r in records if r.code == 0))
+                self._emit("scan", 1, 1, "已读取图纸")
+                lock_report = CadLockReport()
+                units = extract_cad_text_units(
+                    records,
+                    include_block_text=options.include_block_text,
+                    locked_blocks=options.locked_blocks,
+                    locked_layers=options.locked_layers,
+                    lock_report=lock_report,
+                )
+                stats.candidate_entities = len(units)
+                unread = unread_text_summary(records)
             for line in _unread_text_lines(unread):
                 self._emit("scan", 1, 1, line.removeprefix("- "), level="WARN")
             stats.locked_texts = lock_report.locked_texts
@@ -3347,9 +3665,18 @@ class CadTranslationPipeline:
                         f"{len(existing)} 处文字原图旁边已有{get_target_lang_display(options.target_lang)}对照，不再翻译"
                         + (f"（其中 {len(existing_review)} 处是整段对照，已列入报告请核对）" if existing_review else ""),
                     )
-                from core.cad_layout import _geometry
+                if use_cached_facts and facts is not None and facts.has_geometry and facts.geometry is not None:
+                    shared_geometry = facts.geometry
+                else:
+                    from core.cad_layout import _geometry
 
-                shared_geometry = _geometry(records)
+                    shared_geometry = _geometry(records)
+                    if use_cached_facts and facts is not None:
+                        facts = store_cad_parse_facts(
+                            dxf_sha256,
+                            CadParseFacts(has_geometry=True, geometry=shared_geometry),
+                            parse_cache_instance=parse_cache_instance,
+                        )
                 layout_groups = find_layout_merges(
                     records, units, {unit.unit_id for unit in candidates}, _plain_text, _has_translatable_content,
                     joinable=lambda text: not _has_real_words(text) and _has_translatable_content(text),
@@ -3393,12 +3720,36 @@ class CadTranslationPipeline:
                 texts = list(dict.fromkeys(unit.plain_text for unit in candidates))
             # V3 译前单行 TEXT 设计说明聚类与续行合并：合并完整条款进翻译列表，免去半截断行碎片化误翻。
             self._check_stop()
+            if (
+                use_bilingual_v3
+                and shared_geometry is None
+                and use_cached_facts
+                and facts is not None
+                and facts.has_geometry
+                and facts.geometry is not None
+            ):
+                shared_geometry = facts.geometry
             v3_note_ctx = (
                 detect_v3_note_blocks(records, units, candidates, _plain_text, check_stop=self._check_stop,
                                       exclude_units=existing_ids, geometry=shared_geometry)
                 if use_bilingual_v3
                 else V3NoteBlockContext()
             )
+            if (
+                use_bilingual_v3
+                and shared_geometry is None
+                and use_cached_facts
+                and facts is not None
+                and not facts.has_geometry
+            ):
+                facts = store_cad_parse_facts(
+                    dxf_sha256,
+                    CadParseFacts(
+                        has_geometry=True,
+                        geometry=(v3_note_ctx.solid_segments, v3_note_ctx.curve_segments),
+                    ),
+                    parse_cache_instance=parse_cache_instance,
+                )
             self._check_stop()
             if use_bilingual_v3 and v3_note_ctx.extra_texts:
                 # 分图层的「仅译文」那一版还要逐行写，续行碎片也得有译文，不去掉。
@@ -3444,7 +3795,15 @@ class CadTranslationPipeline:
             )
             from core.translation_core.drawing_flow import DrawingCoreFlow
 
-            DrawingCoreFlow().translate(job)
+            self._active_parse_facts = facts if use_cached_facts else None
+            self._active_dxf_sha256 = dxf_sha256
+            self._active_parse_cache = parse_cache_instance
+            try:
+                DrawingCoreFlow().translate(job)
+            finally:
+                self._active_parse_facts = None
+                self._active_dxf_sha256 = ""
+                self._active_parse_cache = None
             translations = job.translations
             invalid_reasons = job.invalid_reasons
             # 写回按各自原文找译文：带空格的原文用去掉空格那句的译文。
@@ -3613,12 +3972,6 @@ class CadTranslationPipeline:
                 unsupported_features.append("xrefs")
             if any(record.code in {3, 7} and (".SHX" in record.value.upper() or ".TTF" in record.value.upper()) for record in output_records):
                 unsupported_features.append("fonts")
-            output_units = extract_cad_text_units(
-                    output_records,
-                    include_block_text=options.include_block_text,
-                    locked_blocks=options.locked_blocks,
-                    locked_layers=options.locked_layers,
-                )
             # 双语图纸本来就留着原文，残留原文扫描对它没有意义。
             if options.scan_residual and not bilingual and not layered:
                 # 补译后仍夹着原文、已逐条列进需复核的，不再另算一遍（同一处报两次，用户会当成两处问题）。
@@ -3685,7 +4038,7 @@ class CadTranslationPipeline:
             manifest = {
                 "schema_version": 1,
                 "source": str(source),
-                "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                "source_sha256": source_sha256,
                 "output": str(output),
                 "work_dxf": str(persisted_work_dxf) if options.keep_work_dxf else None,
                 "source_extension": source.suffix.lower(),
@@ -4342,11 +4695,32 @@ class CadTranslationPipeline:
         self.document_profile = ""
         if self.profile_requester is not None and job.texts:
             self._emit("match", 0, 1, "正在通读图纸，概括图纸说明")
+            active_facts = self._active_parse_facts
+            if active_facts is not None and active_facts.has_profile_rows:
+                neighbor_rows = active_facts.profile_rows()
+            else:
+                s_rows = short_text_rows(job.records, _plain_text, is_context_sensitive)
+                s_grid = short_text_grid(job.records, _plain_text, is_context_sensitive)
+                if parse_cache_enabled() and active_facts is not None and self._active_dxf_sha256:
+                    self._active_parse_facts = store_cad_parse_facts(
+                        self._active_dxf_sha256,
+                        CadParseFacts(
+                            has_profile_rows=True,
+                            short_text_rows=tuple(s_rows),
+                            short_text_grid=tuple(s_grid),
+                        ),
+                        parse_cache_instance=self._active_parse_cache,
+                    )
+                joined = {word for row in s_rows for word in row.split()}
+                neighbor_rows = s_rows + [
+                    line for line in s_grid
+                    if line.partition("」")[0].lstrip("「") not in joined
+                ]
             self.document_profile = str(
                 self.profile_requester(
                     [unit.plain_text for unit in job.units],
                     lambda level, message: self._emit("match", 0, 1, message, level=level),
-                    neighbor_rows=_profile_rows(job.records),
+                    neighbor_rows=neighbor_rows,
                 )
                 or ""
             ).strip()
