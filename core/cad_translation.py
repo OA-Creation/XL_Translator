@@ -3295,11 +3295,19 @@ class CadTranslationPipeline:
             existing_ids: set[str] = set()
             existing_model_check: dict[str, object] | None = None
             existing_skipped: list[str] = []
+            shared_geometry: (
+                tuple[
+                    dict[tuple[str, str], list[tuple[float, float, float, float]]],
+                    dict[tuple[str, str], list[tuple[float, float, float, float]]],
+                ]
+                | None
+            ) = None
             if bilingual and use_bilingual_v3 and is_enabled(CAD_LAYOUT_UNITS):
                 unsure_existing: list[ExistingTranslation] = []
                 existing = find_existing_translations(
                     records, units, candidates, plain_text=_plain_text,
                     source_lang=options.source_lang, target_lang=options.target_lang, unsure=unsure_existing,
+                    check_stop=self._check_stop,
                 )
                 # 第 2 层：规则拿不准的成对问「统一与复核」的模型（批量，一次几十对；没模型按规则那层办）。
                 existing, pair_check = apply_model_check(
@@ -3330,9 +3338,14 @@ class CadTranslationPipeline:
                         f"{len(existing)} 处文字原图旁边已有{get_target_lang_display(options.target_lang)}对照，不再翻译"
                         + (f"（其中 {len(existing_review)} 处是整段对照，已列入报告请核对）" if existing_review else ""),
                     )
+                from core.cad_layout import _geometry
+
+                shared_geometry = _geometry(records)
                 layout_groups = find_layout_merges(
                     records, units, {unit.unit_id for unit in candidates}, _plain_text, _has_translatable_content,
                     joinable=lambda text: not _has_real_words(text) and _has_translatable_content(text),
+                    solid_segments=shared_geometry[0],
+                    check_stop=self._check_stop,
                 )
                 if layout_groups:
                     candidates = _merged_candidates(units, candidates, layout_groups)
@@ -3346,6 +3359,7 @@ class CadTranslationPipeline:
             if is_enabled(CAD_TEXT_MERGE) and not bilingual:
                 merge_groups = find_text_merges(
                     records, units, {unit.unit_id for unit in candidates}, _plain_text, _has_translatable_content,
+                    check_stop=self._check_stop,
                 )
                 if merge_groups:
                     candidates = _merged_candidates(units, candidates, merge_groups)
@@ -3372,7 +3386,7 @@ class CadTranslationPipeline:
             self._check_stop()
             v3_note_ctx = (
                 detect_v3_note_blocks(records, units, candidates, _plain_text, check_stop=self._check_stop,
-                                      exclude_units=existing_ids)
+                                      exclude_units=existing_ids, geometry=shared_geometry)
                 if use_bilingual_v3
                 else V3NoteBlockContext()
             )

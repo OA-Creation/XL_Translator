@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import bisect
 import itertools
 import math
 import re
@@ -23,7 +24,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from core.cad_bilingual_v3 import resolve_dxf_text_geometry
+from core.cad_bilingual_v3 import _CoarseBoxIndex, _slack, resolve_dxf_text_geometry
 from core.cad_layout import _collect_entities, _style_fonts
 from core.text_language import (
     FOREIGN,
@@ -219,6 +220,48 @@ def _block_match(source: _Box, partner: _Box) -> float | None:
     return gap / source.height
 
 
+class _BoxGrid:
+    """按外接矩形建的 2D 空间网格，缩小 ``_stack_match`` 的候选范围（不改变判定结果）。"""
+
+    __slots__ = ("_boxes", "_cell", "_grid", "_big")
+
+    def __init__(self, boxes: Sequence[_Box]) -> None:
+        self._boxes = list(boxes)
+        heights = sorted(b.height for b in self._boxes if b.height > 0) or [1.0]
+        self._cell = max(heights[len(heights) // 2] * 4.0, 1e-3)
+        self._grid: dict[tuple[int, int], list[int]] = {}
+        self._big = _CoarseBoxIndex(self._cell)
+        inv = 1.0 / self._cell
+        for idx, b in enumerate(self._boxes):
+            ix0, ix1 = math.floor(b.left * inv), math.floor(b.right * inv)
+            iy0, iy1 = math.floor(b.bottom * inv), math.floor(b.top * inv)
+            if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 256:
+                self._big.insert(idx, b.left, b.bottom, b.right, b.top)
+                continue
+            for ix in range(ix0, ix1 + 1):
+                for iy in range(iy0, iy1 + 1):
+                    self._grid.setdefault((ix, iy), []).append(idx)
+
+    def query(self, min_x: float, min_y: float, max_x: float, max_y: float) -> list[_Box]:
+        if not self._boxes:
+            return []
+        s_min_x, s_min_y, s_max_x, s_max_y = _slack((min_x, min_y, max_x, max_y))
+        inv = 1.0 / self._cell
+        ix0, ix1 = math.floor(s_min_x * inv), math.floor(s_max_x * inv)
+        iy0, iy1 = math.floor(s_min_y * inv), math.floor(s_max_y * inv)
+        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 4096:
+            return list(self._boxes)
+        found: set[int] = set(self._big.query(s_min_x, s_min_y, s_max_x, s_max_y))
+        grid = self._grid
+        for ix in range(ix0, ix1 + 1):
+            for iy in range(iy0, iy1 + 1):
+                bucket = grid.get((ix, iy))
+                if bucket:
+                    found.update(bucket)
+        boxes = self._boxes
+        return [boxes[idx] for idx in sorted(found)]
+
+
 def find_existing_translations(
     records: Sequence[Any],
     units: Sequence[Any],
@@ -228,6 +271,7 @@ def find_existing_translations(
     source_lang: str,
     target_lang: str,
     unsure: list[ExistingTranslation] | None = None,
+    check_stop: Callable[[], None] | None = None,
 ) -> dict[str, ExistingTranslation]:
     """待翻译里原图已经带着目标语言对照的那些：``unit_id → ExistingTranslation``。
 
@@ -238,6 +282,8 @@ def find_existing_translations(
     ``unsure`` 给了列表时，另外放进位置像一对（上下紧贴、对齐）、但数字或长度对不上的那些（照样翻译），
     交给模型核对（:mod:`core.cad_pair_check`）。
     """
+    if check_stop is not None:
+        check_stop()
     candidate_ids = {unit.unit_id for unit in candidates}
     boxes = _boxes(records, units, plain_text)
     sources = [box for box in boxes if box.unit_id in candidate_ids and _wordy(box.text, source_lang)]
@@ -255,11 +301,20 @@ def find_existing_translations(
     by_container: dict[tuple[str, str], list[_Box]] = {}
     for box in partners:
         by_container.setdefault(box.container, []).append(box)
+    partner_grids = {container: _BoxGrid(group) for container, group in by_container.items()}
 
     pairs: list[tuple[float, int, int]] = []
     near: list[tuple[float, int, int]] = []
     for s_no, source in enumerate(sources):
-        for partner in by_container.get(source.container, ()):
+        if check_stop is not None and s_no % 512 == 0:
+            check_stop()
+        grid = partner_grids.get(source.container)
+        if grid is None:
+            continue
+        h = source.height
+        sx = STACK_SHIFT * h
+        sy = STACK_GAP * h
+        for partner in grid.query(source.left - sx, source.bottom - sy, source.right + sx, source.top + sy):
             if not _comparable(source, partner):
                 continue
             stacked = _stack_match(source, partner)
@@ -282,11 +337,17 @@ def find_existing_translations(
     # 编号说明整块对照：中文「说明 1.–7.」下面（或旁边）已有一整块「Notes : 1.–7.」，按编号对上就整块跳过，
     # 连「说明」标题和各条的续行一起（BAT 6 说明页，以前一条条拿去比，上下隔太远、对不上，整块重翻了一遍）。
     # 先于下面的整段对照：旁边法文只译了前几条时（A1），按编号只跳过那几条，不把整列都跳过。
+    partner_lists_cache: list[_NumberedList] | None = None
     for source_list in _numbered_lists([box for box in sources if box.unit_id not in found]):
-        partner_list = _matching_list(source_list, _numbered_lists([b for b in partners if id(b) not in claimed]))
+        if check_stop is not None:
+            check_stop()
+        if partner_lists_cache is None:
+            partner_lists_cache = _numbered_lists([b for b in partners if id(b) not in claimed])
+        partner_list = _matching_list(source_list, partner_lists_cache)
         if partner_list is None:
             continue
         claimed.update(id(box) for box in partner_list.members)
+        partner_lists_cache = None
         partner_joined = "\n".join(box.text for box in partner_list.members)
         whole = set(source_list.numbers) <= set(partner_list.numbers)
         for source in _list_region(source_list, partner_list, [b for b in sources if b.unit_id not in found]):
@@ -295,20 +356,55 @@ def find_existing_translations(
     open_sources = [box for box in sources if box.unit_id not in found]
     # 整段对照：一块多行文字旁边一列一行一条的另一种语言，至少两行才算（一行旁边碰巧有段字不算）。
     # 目标语言是那一块（中译法，BAT 6 法文成段）：旁边那列原文都跳过；原文是那一块（法译中）：这块跳过。
-    for partner in partners:
+    open_by_y: dict[tuple[str, str], tuple[list[float], list[_Box]]] = {}
+    for box in open_sources:
+        open_by_y.setdefault(box.container, ([], []))[1].append(box)
+    for container, (_mids, group) in list(open_by_y.items()):
+        group.sort(key=lambda b: (b.bottom + b.top) * 0.5)
+        open_by_y[container] = ([(b.bottom + b.top) * 0.5 for b in group], group)
+
+    max_h_ratio = 1.0 / HEIGHT_RATIO[0]
+    for p_no, partner in enumerate(partners):
+        if check_stop is not None and p_no % 512 == 0:
+            check_stop()
         if id(partner) in claimed or not _is_block(partner):
             continue
-        column = _column_beside(partner, [box for box in open_sources if _comparable(box, partner)])
+        indexed = open_by_y.get(partner.container)
+        if indexed is None:
+            continue
+        mids, group = indexed
+        pad_y = max_h_ratio * partner.height + 1e-6
+        lo = bisect.bisect_left(mids, partner.bottom - pad_y)
+        hi = bisect.bisect_right(mids, partner.top + pad_y)
+        column = _column_beside(partner, [box for box in group[lo:hi] if _comparable(box, partner)])
         if len(column) < 2:
             continue
         claimed.add(id(partner))
         for source in column:
             found.setdefault(source.unit_id, ExistingTranslation(source.unit_id, source.text, partner.text, False))
-    for source in open_sources:
+
+    single_partners_by_y: dict[tuple[str, str], tuple[list[float], list[_Box]]] = {}
+    for box in partners:
+        if id(box) not in claimed and box.line_count == 1:
+            single_partners_by_y.setdefault(box.container, ([], []))[1].append(box)
+    for container, (_mids, group) in list(single_partners_by_y.items()):
+        group.sort(key=lambda b: (b.bottom + b.top) * 0.5)
+        single_partners_by_y[container] = ([(b.bottom + b.top) * 0.5 for b in group], group)
+
+    for s_no, source in enumerate(open_sources):
+        if check_stop is not None and s_no % 512 == 0:
+            check_stop()
         if source.unit_id in found or not _is_block(source):
             continue
+        indexed = single_partners_by_y.get(source.container)
+        if indexed is None:
+            continue
+        mids, group = indexed
+        pad_y = max_h_ratio * source.height + 1e-6
+        lo = bisect.bisect_left(mids, source.bottom - pad_y)
+        hi = bisect.bisect_right(mids, source.top + pad_y)
         column = _column_beside(source, [
-            box for box in partners if id(box) not in claimed and box.line_count == 1 and _comparable(source, box)
+            box for box in group[lo:hi] if id(box) not in claimed and _comparable(source, box)
         ])
         if len(column) < 2:
             continue
