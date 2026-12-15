@@ -3790,10 +3790,13 @@ def _side_table_job(
         for raw_clean in orig_clean_by_key.values()
     )
     for t in texts:
+        t_clean = orig_clean_by_key.get(t.key)
+        if t_clean is None:
+            t_clean = str(t.text)
         if (
             t.cell in translated_cells
             and t.key not in translated_keys
-            and _is_already_target_text(orig_clean_by_key.get(t.key, t.text), target_lang, table_has_non_latin=table_has_non_latin)
+            and _is_already_target_text(t_clean, target_lang, table_has_non_latin=table_has_non_latin)
         ):
             return None
     by_cell_texts: dict[int, list[Any]] = {}
@@ -3804,7 +3807,9 @@ def _side_table_job(
         has_target = False
         has_other = False
         for m in members:
-            clean = orig_clean_by_key.get(m.key, m.text)
+            clean = orig_clean_by_key.get(m.key)
+            if clean is None:
+                clean = str(m.text)
             if m.key in translated_keys:
                 has_other = True
             else:
