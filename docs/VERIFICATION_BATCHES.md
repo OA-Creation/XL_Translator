@@ -231,9 +231,24 @@ compare 的 `label` 也要以 `batch-` 开头，否则占尺子主排队位。�
     - 需复核 `-7`（旧 70 → 新 77） / `-2`（旧 39 → 新 41） / `+7`（旧 46 → 新 39）（波动 31）。
   - 分方向观察：第 1 对中译英单项「变差了」（盲评 `-9`，波动 5；需复核 `-30`，旧 12 → 新 42，波动 2），但第 2 对中译英单项「变好了」（盲评 `+6`，波动 5）、第 3 对四个方向全「没变差」；检查 `runs/*.json` 可见第 1 对需复核大块集中于非 PDF 样本（`batch-9-off-1` 的 `zh-a2-txt@fr` 19 条、`batch-9-on-1` 的 `zh-d1@en` 24 条），与两项 PDF 开关无关，属模型波动。
   - 报告：`tests/quality_bench/results/reports/batch-9-off-*`。
-- **`pdf-routes`：待补**（run 49441950154 / 49441959375 运行中）。
-- **样本边界**：尺子 47 份样本不含高数字占比竖排外文窄条或「底图嵌入扫描文档 + 顶层少量可见文字」的混合扫描 PDF 页，本次尺子证明其他情况不变差；两项修复的正反例由 `tests/test_pdf_43_mixed_rotated.py` 钉住。
-- 结果：`pdf_check_rotated_mixed`、`pdf_scan_mixed_page` 改成默认开（本 PR）。
+- **`pdf-routes`（Linux 装段落重排组件；240 分钟超时仅完成 11 份样本，由逐份 manifest 与日志重建汇总）**：
+  `batch-9b-reflow-off`（run 49479920240，开关 `=0`）/ `batch-9b-reflow-on`（run 49479927255，开关 `=1`）；早先一轮 run 49441950154 / 49441959375 已由本轮重跑取代。
+  - **覆盖范围**：两组均在 GitHub Actions 240 分钟上限超时取消（未产出自动汇总 `.md`，本 PR 从结果分支 `quality-bench-results/49479920240`、`49479927255` 推送的逐份 manifest 重建）。
+    - 已完成并对比（11 份，共 41 页）：`readme-paper`、`lecture-math`、`lecture-code`、`arxiv-attention`、`bench-zh-a1`、`bench-zh-c1`、`bench-zh-l1`、`bench-fr-a1`、`bench-fr-c1`、`bench-en-c1`、`rtcm-depliant`。
+    - 失败（2 份）：`arxiv-resnet`（两边均 3600 秒 `TimeoutExpired` 超时）、`icao-9303-p3`（两边均下载 `HTTP 404`）。
+    - 未跑（2 份，因 240 分钟作业超时取消）：`rtcm-bee`、`rtcm-outils`。
+  - 关（41 页）：段落重排 21（51%）、经 Word 6（15%）、试 Word 没用上→原位 7（17%）、原位（图纸大页）7（17%）、整页图像 0、原样保留 0。
+  - 开（41 页）：段落重排 24（59%）、经 Word 5（12%）、试 Word 没用上→原位 4（10%）、原位（图纸大页）8（20%）、整页图像 0、原样保留 0。
+  - 结论：已完成 11 份样本中段落重排页数 21/41（51%）→ 24/41（59%），开启两开关后没有下降。
+  - **基准速度备忘**：本次实测多份样本单份耗时达 800–2600 秒（`readme-paper` 802–1066 秒、`lecture-math` 1334–1474 秒、`lecture-code` 1739–2034 秒、`arxiv-attention` 1915–2593 秒，另加 `arxiv-resnet` 3600 秒超时），240 分钟作业上限已不够跑完全量 15 份 `pdf-routes`；本 PR 不改工作流，后续另行提速或拆分。
+  - 报告：`tests/quality_bench/results/pdf-routes/batch-9b-reflow-off.md`、`tests/quality_bench/results/pdf-routes/batch-9b-reflow-on.md`（及同名 `.json`）。
+- **样本边界与反馈 #43 原件本机复验**：
+  - 公开尺子 47 份与 `pdf-routes` 11 份已完成样本均**不含**反馈 #43 原件（私有，不入公开仓库；2 页），本次云端尺子证明其他公开样本不变差。
+  - 在隔离 `mktemp` `TRANSLATOR_APP_DATA_DIR`（无真实密钥、未触碰用户数据目录）下对反馈 #43 原件（私有，不入公开仓库；2 页）单独跑 `core.pdf_routes`（`classify_page_pdfium` + `page_route` / `fallback_route`，验证后即删除临时文件）：
+    - 开关关（`0/0`）：第 1 页 `scan`（无图模 `inplace` / 有图模 `image`），第 2 页 `text`（自动路线 `babeldoc`）→ 无图模 `inplace` 1 + `babeldoc` 1（有图模 `image` 1 + `babeldoc` 1）。
+    - 开关开（`1/1`）：第 1 页 `scan`，第 2 页命中 `pdf_scan_mixed_page` 转为 `scan`（`scan_overlay=True`）→ 无图模 `inplace` 2（有图模 `image` 2，并保留第 2 页顶层可见文字照常翻译）。
+  - 另见 #680 复验：`pdf_check_rotated_mixed=1` 在反馈 #43 原件第 2 页对 BabelDOC 碎行译文检出 30 个漏翻外文字母（关时返回 0）；两项修复的正反例由 `tests/test_pdf_43_mixed_rotated.py` 钉住。
+- 结果：`pdf_check_rotated_mixed`、`pdf_scan_mixed_page` 改成默认开（本 PR，随 11.4.0 发布）。
 
 ### 第 8 批（2026-12-15，main 486ae46a）
 
