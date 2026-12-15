@@ -124,8 +124,10 @@ jobs:
           }
           cur_cfg = {**base, "version": cur_ver}
           tgt_cfg = {**base, "version": tgt_ver, "bundle": {"createUpdaterArtifacts": True}}
+          v1compat_cfg = {**base, "version": tgt_ver, "bundle": {"createUpdaterArtifacts": "v1Compatible"}}
           (work_dir / "override-current.json").write_text(json.dumps(cur_cfg, indent=2), encoding="utf-8")
           (work_dir / "override-target.json").write_text(json.dumps(tgt_cfg, indent=2), encoding="utf-8")
+          (work_dir / "override-target-v1compat.json").write_text(json.dumps(v1compat_cfg, indent=2), encoding="utf-8")
           PY
 
           # Build 1: "current" installer at CURRENT_VERSION (unsigned for updates, verifies against primary pubkey)
@@ -154,20 +156,72 @@ jobs:
           cp "$TGT_EXE" "$ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe"
           cp "$TGT_SIG" "$ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe.sig"
 
-          # Also wrap the NSIS .exe in a .zip and sign it so we explicitly exercise zip 9.9.0's extract_zip path.
+          # Also test tauri-bundler's own v1Compatible zip output to record its compression method,
+          # and prepare a Stored (method 0) zip matching tauri-plugin-updater's default-features=false zip crate.
+          rm -rf src-tauri/target/release/bundle/nsis
+          (
+            cd src-tauri
+            node "$TAURI_JS" build --ci --bundles nsis --features updater-e2e --config "$WORK_DIR_WIN\\override-target-v1compat.json"
+          )
+          BUNDLER_ZIP="$(find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*.zip' | head -n 1 || true)"
+          BUNDLER_ZIP_SIG=""
+          if [[ -n "$BUNDLER_ZIP" && -f "${BUNDLER_ZIP}.sig" ]]; then
+            BUNDLER_ZIP_SIG="${BUNDLER_ZIP}.sig"
+          fi
+
           ZIP_PATH="$ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe.zip"
           ZIP_PATH_WIN="$ARTIFACTS_DIR_WIN\\Translator_${TARGET_VERSION}_x64-setup.exe.zip"
-          ./.venv/Scripts/python.exe - "$ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe" "$ZIP_PATH" <<'PY'
-          import sys, zipfile
+          ./.venv/Scripts/python.exe - "$BUNDLER_ZIP" "$BUNDLER_ZIP_SIG" "$ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe" "$ZIP_PATH" "$WORK_DIR/v1compat-zip-info.json" <<'PY'
+          import json, shutil, sys, zipfile
           from pathlib import Path
 
-          exe = Path(sys.argv[1])
-          out_zip = Path(sys.argv[2])
-          with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-              zf.write(exe, arcname=exe.name)
+          bundler_zip = Path(sys.argv[1]) if sys.argv[1] else None
+          bundler_sig = Path(sys.argv[2]) if sys.argv[2] else None
+          exe = Path(sys.argv[3])
+          out_zip = Path(sys.argv[4])
+          info_path = Path(sys.argv[5])
+
+          info = {
+              "bundler_zip_found": bool(bundler_zip and bundler_zip.is_file()),
+              "bundler_zip_name": bundler_zip.name if bundler_zip and bundler_zip.is_file() else None,
+              "bundler_entries": [],
+              "step5_source": None,
+          }
+          use_bundler_zip = False
+          if bundler_zip and bundler_zip.is_file():
+              with zipfile.ZipFile(bundler_zip, "r") as zf:
+                  entries = [
+                      {
+                          "filename": zi.filename,
+                          "compress_type": zi.compress_type,
+                          "file_size": zi.file_size,
+                          "compress_size": zi.compress_size,
+                      }
+                      for zi in zf.infolist()
+                  ]
+              info["bundler_entries"] = entries
+              if entries and all(e["compress_type"] == zipfile.ZIP_STORED for e in entries) and bundler_sig and bundler_sig.is_file():
+                  use_bundler_zip = True
+
+          if use_bundler_zip and bundler_zip and bundler_sig:
+              shutil.copyfile(bundler_zip, out_zip)
+              shutil.copyfile(bundler_sig, Path(f"{out_zip}.sig"))
+              info["step5_source"] = "tauri_bundler_v1Compatible_stored"
+          else:
+              # Both tauri-plugin-updater 2.10.1 (zip 4.6.1) and 2.14.1 (zip 9.9.0) depend on
+              # `zip` with `default-features = false` and no `deflate` feature, so only Stored
+              # (compression method 0) entries are supported by ZipArchive::extract.
+              with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+                  zf.write(exe, arcname=exe.name)
+              info["step5_source"] = "python_zip_stored"
+
+          info_path.write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+          print("[INFO] v1Compatible zip inspection:", json.dumps(info, indent=2))
           PY
 
-          node "$TAURI_JS" signer sign --app-version "$TARGET_VERSION" "$ZIP_PATH_WIN" < /dev/null
+          if [[ ! -s "${ZIP_PATH}.sig" ]]; then
+            node "$TAURI_JS" signer sign --app-version "$TARGET_VERSION" "$ZIP_PATH_WIN" < /dev/null
+          fi
           test -s "${ZIP_PATH}.sig"
 
           # Sign a copy with the wrong throwaway key for the wrong-signature negative test.
@@ -183,6 +237,76 @@ jobs:
           ls -lh "$ARTIFACTS_DIR"
           echo "E2E_WORK_DIR=$WORK_DIR" >> "$GITHUB_ENV"
           echo "E2E_ARTIFACTS_DIR=$ARTIFACTS_DIR" >> "$GITHUB_ENV"
+
+      - name: Compare zip 4.6.1 (updater 2.10.1) vs zip 9.9.0 (updater 2.14.1) Stored/Deflate behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          CMP_DIR="$E2E_WORK_DIR/zip-compat-check"
+          mkdir -p "$CMP_DIR"
+
+          ./.venv/Scripts/python.exe - "$CMP_DIR" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+
+          cmp_dir = Path(sys.argv[1])
+          payload = b"MZ" + b"translator-zip-compat-check" * 32
+          for name, method in [("stored.zip", zipfile.ZIP_STORED), ("deflated.zip", zipfile.ZIP_DEFLATED)]:
+              with zipfile.ZipFile(cmp_dir / name, "w", compression=method) as zf:
+                  zf.writestr("dummy.exe", payload)
+
+          main_rs = """use std::io::Cursor;
+          use std::path::Path;
+
+          fn try_extract(path: &Path, out: &Path) -> Result<usize, String> {
+              let bytes = std::fs::read(path).map_err(|e| format!("read: {e}"))?;
+              let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
+              archive.extract(out).map_err(|e| e.to_string())?;
+              let extracted = std::fs::read(out.join("dummy.exe")).map_err(|e| format!("read extracted: {e}"))?;
+              Ok(extracted.len())
+          }
+
+          fn main() {
+              let args: Vec<String> = std::env::args().collect();
+              let label = &args[1];
+              let dir = Path::new(&args[2]);
+
+              let stored_out = dir.join(format!("{label}-out-stored"));
+              let _ = std::fs::remove_dir_all(&stored_out);
+              std::fs::create_dir_all(&stored_out).unwrap();
+              let stored_res = try_extract(&dir.join("stored.zip"), &stored_out);
+              println!("[{label}] stored.zip => {stored_res:?}");
+              assert!(stored_res.is_ok(), "{label} failed to extract Stored zip: {stored_res:?}");
+
+              let deflated_out = dir.join(format!("{label}-out-deflated"));
+              let _ = std::fs::remove_dir_all(&deflated_out);
+              std::fs::create_dir_all(&deflated_out).unwrap();
+              let deflated_res = try_extract(&dir.join("deflated.zip"), &deflated_out);
+              println!("[{label}] deflated.zip => {deflated_res:?}");
+              let err = deflated_res.expect_err("expected deflated zip to fail when zip default-features = false");
+              assert!(
+                  err.to_lowercase().contains("compression method not supported") || err.contains("8"),
+                  "{label} unexpected error for deflated.zip: {err}"
+              );
+          }
+          """
+
+          for label, zip_ver in [("updater-2.10.1-zip-4.6.1", "=4.6.1"), ("updater-2.14.1-zip-9.9.0", "=9.9.0")]:
+              crate = cmp_dir / label
+              (crate / "src").mkdir(parents=True, exist_ok=True)
+              (crate / "Cargo.toml").write_text(
+                  f'[package]\nname = "zip_probe"\nversion = "0.1.0"\nedition = "2021"\n\n'
+                  f'[dependencies]\nzip = {{ version = "{zip_ver}", default-features = false }}\n',
+                  encoding="utf-8",
+              )
+              (crate / "src" / "main.rs").write_text(main_rs, encoding="utf-8")
+          PY
+
+          CMP_DIR_WIN="$(cygpath -w "$CMP_DIR")"
+          {
+            cargo run --quiet --manifest-path "$CMP_DIR_WIN\\updater-2.10.1-zip-4.6.1\\Cargo.toml" -- updater-2.10.1-zip-4.6.1 "$CMP_DIR_WIN"
+            cargo run --quiet --manifest-path "$CMP_DIR_WIN\\updater-2.14.1-zip-9.9.0\\Cargo.toml" -- updater-2.14.1-zip-9.9.0 "$CMP_DIR_WIN"
+          } 2>&1 | tee "$E2E_WORK_DIR/zip-compat-check.log"
 
       - name: Run Windows real in-app updater E2E suite
         shell: bash
@@ -209,5 +333,7 @@ jobs:
           name: windows-updater-e2e-logs
           path: |
             ${{ env.E2E_WORK_DIR }}/e2e-stdout.log
+            ${{ env.E2E_WORK_DIR }}/v1compat-zip-info.json
+            ${{ env.E2E_WORK_DIR }}/zip-compat-check.log
             ${{ env.E2E_WORK_DIR }}/run/logs
           if-no-files-found: warn
