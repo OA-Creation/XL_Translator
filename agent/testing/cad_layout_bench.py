@@ -1171,6 +1171,10 @@ def fake_translation(text: str, target_lang: str, used: set[str]) -> str:
         base_count = max(2, round(letters / 2.2))
     elif not _CJK.search(text):
         return text  # 型号、规格这类：真模型也原样返回
+    else:
+        cjk = len(_CJK.findall(text))
+        base_count = max(4, round(cjk * 3.2 + (len(text) - cjk)))
+    codes = re.findall(r"[A-Za-z]*\d[A-Za-z0-9./×Φ-]*", text) if not is_zh else []
     digest = int(hashlib.sha256(text.encode("utf-8")).hexdigest(), 16)
     for attempt in itertools.count():
         seed = digest + attempt * 7919
@@ -1183,8 +1187,9 @@ def fake_translation(text: str, target_lang: str, used: set[str]) -> str:
                 chars.append(_ZH_CHARS[(state >> 32) % len(_ZH_CHARS)])
             value = "".join(chars)
         else:
-            cjk = len(_CJK.findall(text))
-            target = max(4, round(cjk * 3.2 + (len(text) - cjk)))
+            # 撞重满一轮词表（attempt >= 50）后按约一个法语词的长度递增，避免短中文词死循环；
+            # attempt < 50 保持原目标长度，使已有基准结果逐字节一致。
+            target = base_count + (attempt // 50) * 8
             words: list[str] = []
             i = 0
             while sum(len(w) + 1 for w in words) < target:
@@ -1192,7 +1197,6 @@ def fake_translation(text: str, target_lang: str, used: set[str]) -> str:
                 i += 1
             value = " ".join(words).capitalize()
         # 数字和代号原样保留，像真模型一样。
-        codes = re.findall(r"[A-Za-z]*\d[A-Za-z0-9./×Φ-]*", text) if not is_zh else []
         if codes:
             value = f"{value} {' '.join(codes)}"
         if value not in used:
