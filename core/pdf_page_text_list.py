@@ -95,12 +95,14 @@ def make_page_pdf(dest: Path, *, source_pdf: Path | None = None, page_index: int
 
 
 def read_rows(page_pdf: Path, work_dir: Path, *, ocr_reader: Any = None, tesseract: str | None = None,
-              tesseract_languages: list[str] | None = None) -> tuple[list[dict], str]:
+              tesseract_languages: list[str] | None = None, source_pdf: Path | None = None,
+              page_index: int = 0, allow_disk_cache: bool | None = None) -> tuple[list[dict], str]:
     """这一页的行（文字层 + 识别出的线条字、扫描字，段落已合并）和看出来的原文语言。
 
     识别组件的用法与原位替换相同（core.pdf_vector.runner.translate_page_inplace）。"""
     import os
 
+    from core.pdf_parse_cache import get_or_build_pdf_page_extract
     from core.pdf_vector import extract
     from core.pdf_vector.common import fitz
     from core.pdf_vector.runner import _PACKS, _READER_SCRIPTS, NON_LATIN_LANGS, guess_language, ocr_languages
@@ -122,8 +124,33 @@ def read_rows(page_pdf: Path, work_dir: Path, *, ocr_reader: Any = None, tessera
     langs = ""
     if tesseract and latin_source and not use_reader:
         langs = ocr_languages(source_lang, tesseract_languages)
-    info = extract.run(page_pdf, work_dir / "extract", READ_DPI, langs or "eng", (0, 90, 270),
-                       max(2, (os.cpu_count() or 4) - 2), tesseract if langs else None, reader=reader)
+    exe = tesseract if langs else None
+    cache_source = source_pdf if source_pdf is not None else page_pdf
+    cache_page_index = int(page_index) if source_pdf is not None else 0
+    info = get_or_build_pdf_page_extract(
+        cache_source,
+        page_index=cache_page_index,
+        page_pdf=page_pdf,
+        dpi=READ_DPI,
+        ocr_reader=ocr_reader if use_reader else None,
+        tesseract=exe,
+        ocr_packs=packs,
+        ocr_own=own,
+        ocr_langs=langs or "eng",
+        rotations=(0, 90, 270),
+        scan_page=False,
+        allow_disk_cache=allow_disk_cache,
+        builder=lambda: extract.run(
+            page_pdf,
+            work_dir / "extract",
+            READ_DPI,
+            langs or "eng",
+            (0, 90, 270),
+            max(2, (os.cpu_count() or 4) - 2),
+            exe,
+            reader=reader,
+        ),
+    )
     rows = list(info.get("rows") or [])
     if use_reader and not page_lang:
         # 文字层看不出语言（扫描页）：按识别出来的字定
@@ -436,6 +463,8 @@ class PdfPageTextListMixin:
                     page_pdf, work_dir, ocr_reader=getattr(hooks, "ocr_reader", None),
                     tesseract=getattr(hooks, "tesseract", None),
                     tesseract_languages=getattr(hooks, "tesseract_languages", None),
+                    source_pdf=Path(page.source_image_path) if image_source else source,
+                    page_index=0 if image_source else int(page.page_number) - 1,
                 )
             hidden = [r for r in rows if r.get("invisible_text") and r.get("display_box")]
             for row in hidden:

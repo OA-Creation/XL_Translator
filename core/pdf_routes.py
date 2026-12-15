@@ -689,22 +689,47 @@ def _pdfium_transparent(obj) -> bool:
     return bool(ok) and a.value == 0
 
 
-def _classify_with_pdfium(path: str | Path, *, is_oversized) -> list[PageKind]:
+def _classify_with_pdfium_and_sizes(
+    path: str | Path,
+    *,
+    is_oversized,
+) -> tuple[list[tuple[float, float]], list[PageKind], bool]:
     import pypdfium2 as pdfium
+
+    from core.pdf_parse_cache import is_pdfium_doc_encrypted
 
     doc = pdfium.PdfDocument(str(path))
     try:
+        doc_encrypted = is_pdfium_doc_encrypted(doc)
+        sizes: list[tuple[float, float]] = []
         pages: list[PageKind] = []
         for index in range(len(doc)):
             page = doc[index]
             try:
                 width, height = page.get_size()
+                sizes.append((float(width), float(height)))
                 pages.append(classify_page_pdfium(page, index + 1, oversized=is_oversized(width, height)))
             finally:
                 page.close()
-        return pages
+        return sizes, pages, doc_encrypted
     finally:
         doc.close()
+
+
+def _classify_with_pdfium(path: str | Path, *, is_oversized) -> list[PageKind]:
+    _sizes, pages, _encrypted = _classify_with_pdfium_and_sizes(path, is_oversized=is_oversized)
+    return pages
+
+
+def classify_pdfium_document_cached(path: str | Path) -> tuple[list[tuple[float, float]], list[PageKind]]:
+    """Classify every page with pypdfium2 using the shared ``pdf.doc_kinds`` parse cache."""
+    from core.pdf_parse_cache import get_or_build_pdf_doc_kinds
+
+    return get_or_build_pdf_doc_kinds(
+        path,
+        engine="pdfium",
+        builder=lambda: _classify_with_pdfium_and_sizes(path, is_oversized=exceeds_word_page),
+    )
 
 
 def classify_document(path: str | Path, *, is_oversized) -> DocumentKind:
@@ -712,11 +737,34 @@ def classify_document(path: str | Path, *, is_oversized) -> DocumentKind:
 
     ``is_oversized(width_pt, height_pt)``: pages too large for Word (text there counts as a drawing).
     """
+    from core.parse_cache import parse_cache_enabled
     from core.pdf_component import is_available, require_fitz
+    from core.pdf_parse_cache import get_or_build_pdf_doc_kinds, is_fitz_doc_encrypted
 
+    use_cache = parse_cache_enabled() and is_oversized is exceeds_word_page
     try:
         if not is_available(refresh=True):
-            pages = _classify_with_pdfium(path, is_oversized=is_oversized)
+            if use_cache:
+                _sizes, pages = classify_pdfium_document_cached(path)
+            else:
+                pages = _classify_with_pdfium(path, is_oversized=is_oversized)
+        elif use_cache:
+            def _build_fitz() -> tuple[list[tuple[float, float]], list[PageKind], bool]:
+                fitz = require_fitz()
+                with fitz.open(path) as doc:
+                    doc_encrypted = is_fitz_doc_encrypted(doc)
+                    sizes = [(float(page.rect.width), float(page.rect.height)) for page in doc]
+                    classified = [
+                        classify_page(
+                            page,
+                            index + 1,
+                            oversized=exceeds_word_page(sizes[index][0], sizes[index][1]),
+                        )
+                        for index, page in enumerate(doc)
+                    ]
+                    return sizes, classified, doc_encrypted
+
+            _sizes, pages = get_or_build_pdf_doc_kinds(path, engine="fitz", builder=_build_fitz)
         else:
             fitz = require_fitz()
             with fitz.open(path) as doc:
@@ -814,11 +862,25 @@ _PAGE_KIND_CACHE_MAX = 256
 
 def count_page_kinds(path: str | Path) -> PageKindCounts:
     """逐页分类，数出文字页、图纸、扫描页。用随安装包分发的 pypdfium2（没装组件时任务里也是
-    这样判断的），不渲染、不调用模型。同一份文件（路径、大小、修改时间都没变）只算一次。
+    这样判断的），不渲染、不调用模型。同一份文件（内容未变）复用共用解析缓存。
     读不了时抛异常，由调用方决定怎么说。"""
-    import pypdfium2 as pdfium
+    from core.parse_cache import parse_cache_enabled
 
     file = Path(path)
+    if parse_cache_enabled():
+        _sizes, pages = classify_pdfium_document_cached(file)
+        text = drawing = scan = 0
+        for page in pages:
+            if page.kind == KIND_DRAWING or (page.kind == KIND_TEXT and page.oversized):
+                drawing += 1
+            elif page.kind == KIND_TEXT:
+                text += 1
+            elif page.kind == KIND_SCAN:
+                scan += 1
+        return PageKindCounts(text=text, drawing=drawing, scan=scan)
+
+    import pypdfium2 as pdfium
+
     stat = file.stat()
     key = (str(file), stat.st_size, stat.st_mtime_ns)
     cached = _PAGE_KIND_CACHE.get(key)

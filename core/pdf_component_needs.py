@@ -75,12 +75,36 @@ def pdf_component_need(
 
 
 def _file_need(path: Path, pdf_settings: Any, *, inplace_ok: bool, image_available: bool) -> tuple[int, int]:
-    import pypdfium2 as pdfium
-
+    from core.parse_cache import parse_cache_enabled
     # 跟任务里的判断一致（core.pdf_image_translation._decide_page_route）。
     from core.pdf_image_translation import is_oversized_page
+    from core.pdf_routes import classify_pdfium_document_cached
 
     pages = kept = 0
+    if parse_cache_enabled():
+        page_sizes, page_kinds = classify_pdfium_document_cached(path)
+        for (width, height), page_kind in zip(page_sizes, page_kinds):
+            if page_kind.kind == KIND_BLANK:
+                continue
+            oversized_a3 = is_oversized_page(width, height)
+            route = page_route(
+                pdf_settings,
+                oversized_a3=oversized_a3,
+                oversized=exceeds_word_page(width, height),
+                page_kind=page_kind.kind,
+            )
+            if route not in ROUTE_NEEDS_COMPONENT:
+                continue
+            if route == ROUTE_INPLACE and not inplace_ok:
+                # 目标语言原位替换写不了：装了组件也一样改用保底方式，不算在组件头上。
+                continue
+            pages += 1
+            if fallback_route(oversized=oversized_a3, image_available=image_available) != ROUTE_IMAGE:
+                kept += 1
+        return pages, kept
+
+    import pypdfium2 as pdfium
+
     doc = pdfium.PdfDocument(str(path))
     try:
         for index in range(len(doc)):

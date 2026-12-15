@@ -19,7 +19,7 @@ import re
 import shutil
 from collections import Counter
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict
@@ -1120,9 +1120,13 @@ def convert_pdf_to_docx(
     *,
     should_stop: Callable[[], bool] | None = None,
     target_lang: str = "",
+    allow_disk_cache: bool | None = None,
+    source_pdf: Path | None = None,
+    pages: Sequence[int] | None = None,
 ) -> None:
     from core.pdf2docx_plugin import Pdf2DocxPluginError, convert_with_command, convert_with_plugin
     from core.pdf_component import SOURCE_MANAGED, managed_convert_command
+    from core.pdf_parse_cache import get_or_build_pdf_word_docx
 
     active = _active_converter()
     if active is None:
@@ -1130,48 +1134,63 @@ def convert_pdf_to_docx(
     if should_stop and should_stop():
         raise WordRouteStopped()
     source, where = active
-    timeout = _conversion_timeout(pdf_path)
-    if source == SOURCE_MANAGED:
-        # 一键安装的组件：在单独的子进程里跑 pdf2docx，NumPy、OpenCV 不进翻译引擎。
-        convert_with_command(managed_convert_command(where, pdf_path, docx_path), docx_path, timeout)
-    else:
-        convert_with_plugin(where, pdf_path, docx_path, timeout)
-    broken = broken_docx_pages(docx_path, _pdf_page_count(pdf_path))
-    if broken:
-        raise BrokenPagesError(broken)
-    # 先对照原 PDF（这时转出的文字还和 PDF 一字不差）：彩色框的底色、标题条高度、丢了的上下标、
-    # 上划线和分数线（做成 Word 公式，放在 TeX 字符换 Unicode 之后，公式里的字也是换好的）。
-    # 框里一行一张表、行高从框顶累加的，先改回每行自己的高度，再按原文收标题条的空白（core.pdf_word_stacked_rows）；
-    # 原文排满的正文行不再标成居中（core.pdf_word_full_lines），框里同一段折下来的几行并进同一格（core.pdf_word_box_lines）
-    # 整行倒着存的字（从右往左写的 Word 导出的编号「3.4」存成 4、.、3）最先按页面上的左右摆正，
-    # 这时转出的字还和 PDF 存的先后一字不差（core.pdf_word_char_order）
-    # 项目符号「•」这类已是标准字符、却标着 Symbol 字体的，改用旁边正文的字体（core.pdf_word_symbol_fonts）
-    for fix in (restore_char_order_from_pdf, unicode_out_of_symbol_fonts, refine_tables_from_pdf,
-                recolor_cells_from_pdf, uncover_pictures, join_split_lines, justify_full_lines, unstack_rows,
-                trim_bar_padding, join_box_lines, restore_scripts_from_pdf, _upright_tex_symbols, _tex_glyphs,
-                restore_rules_from_pdf):
-        _try_fix(fix, docx_path, pdf_path)
-    normalize_docx_fonts(docx_path, east_asian_locale(target_lang))
-    restore_word_spaces(docx_path, pdf_words(pdf_path))
-    merge_wrapped_lines(docx_path)
-    # 一行一行摆的表格按原文一行一段重排：放在合并折行之后，不然拆开的一行一段又被并回去
-    # （「Premise」「Premise」「Assumption」字体一样、没有句末标点，看着像一句话折了行）
-    _try_fix(restore_line_order, docx_path, pdf_path)
-    # 重排时原文一行在格子里被切成两段的（证明表「⇒Elim 1,」「2」），接回一段（core.pdf_word_box_lines）
-    _try_fix(join_line_pieces, docx_path, pdf_path)
-    split_glued_bullets(docx_path)
-    sync_table_grids(docx_path)
-    move_running_footers(docx_path)
-    # 页眉那种左右分栏改成无边框表格：WPS 会把分栏上下叠起来（core.pdf_word_columns）
-    columns_to_tables(docx_path)
-    # 两端对齐的每页最后一段：分节符挪到自己的空段，Word 不再把最后一行拉满（core.pdf_word_section_marks）
-    split_justified_section_marks(docx_path)
-    # 整行都是公式、没有要翻译的字的那几处换成原文的图：pdf2docx 拆散了它们，也不该送去翻译
-    # （core.pdf_word_formulas）。放在分段、并段都做完之后，换下的就是最后排出来的那几段
-    _try_fix(picture_formulas, docx_path, pdf_path)
-    if east_asian_locale(target_lang):
-        # 译成中日韩文：紧挨着表格的段落照原文留出到表格的空当，中文字不压表格边框（core.pdf_word_cjk_room）
-        _try_fix(make_room_above_tables, docx_path, pdf_path)
+    ea_locale = east_asian_locale(target_lang)
+
+    def _run_conversion() -> None:
+        timeout = _conversion_timeout(pdf_path)
+        if source == SOURCE_MANAGED:
+            # 一键安装的组件：在单独的子进程里跑 pdf2docx，NumPy、OpenCV 不进翻译引擎。
+            convert_with_command(managed_convert_command(where, pdf_path, docx_path), docx_path, timeout)
+        else:
+            convert_with_plugin(where, pdf_path, docx_path, timeout)
+        broken = broken_docx_pages(docx_path, _pdf_page_count(pdf_path))
+        if broken:
+            raise BrokenPagesError(broken)
+        # 先对照原 PDF（这时转出的文字还和 PDF 一字不差）：彩色框的底色、标题条高度、丢了的上下标、
+        # 上划线和分数线（做成 Word 公式，放在 TeX 字符换 Unicode 之后，公式里的字也是换好的）。
+        # 框里一行一张表、行高从框顶累加的，先改回每行自己的高度，再按原文收标题条的空白（core.pdf_word_stacked_rows）；
+        # 原文排满的正文行不再标成居中（core.pdf_word_full_lines），框里同一段折下来的几行并进同一格（core.pdf_word_box_lines）
+        # 整行倒着存的字（从右往左写的 Word 导出的编号「3.4」存成 4、.、3）最先按页面上的左右摆正，
+        # 这时转出的字还和 PDF 存的先后一字不差（core.pdf_word_char_order）
+        # 项目符号「•」这类已是标准字符、却标着 Symbol 字体的，改用旁边正文的字体（core.pdf_word_symbol_fonts）
+        for fix in (restore_char_order_from_pdf, unicode_out_of_symbol_fonts, refine_tables_from_pdf,
+                    recolor_cells_from_pdf, uncover_pictures, join_split_lines, justify_full_lines, unstack_rows,
+                    trim_bar_padding, join_box_lines, restore_scripts_from_pdf, _upright_tex_symbols, _tex_glyphs,
+                    restore_rules_from_pdf):
+            _try_fix(fix, docx_path, pdf_path)
+        normalize_docx_fonts(docx_path, ea_locale)
+        restore_word_spaces(docx_path, pdf_words(pdf_path))
+        merge_wrapped_lines(docx_path)
+        # 一行一行摆的表格按原文一行一段重排：放在合并折行之后，不然拆开的一行一段又被并回去
+        # （「Premise」「Premise」「Assumption」字体一样、没有句末标点，看着像一句话折了行）
+        _try_fix(restore_line_order, docx_path, pdf_path)
+        # 重排时原文一行在格子里被切成两段的（证明表「⇒Elim 1,」「2」），接回一段（core.pdf_word_box_lines）
+        _try_fix(join_line_pieces, docx_path, pdf_path)
+        split_glued_bullets(docx_path)
+        sync_table_grids(docx_path)
+        move_running_footers(docx_path)
+        # 页眉那种左右分栏改成无边框表格：WPS 会把分栏上下叠起来（core.pdf_word_columns）
+        columns_to_tables(docx_path)
+        # 两端对齐的每页最后一段：分节符挪到自己的空段，Word 不再把最后一行拉满（core.pdf_word_section_marks）
+        split_justified_section_marks(docx_path)
+        # 整行都是公式、没有要翻译的字的那几处换成原文的图：pdf2docx 拆散了它们，也不该送去翻译
+        # （core.pdf_word_formulas）。放在分段、并段都做完之后，换下的就是最后排出来的那几段
+        _try_fix(picture_formulas, docx_path, pdf_path)
+        if ea_locale:
+            # 译成中日韩文：紧挨着表格的段落照原文留出到表格的空当，中文字不压表格边框（core.pdf_word_cjk_room）
+            _try_fix(make_room_above_tables, docx_path, pdf_path)
+
+    get_or_build_pdf_word_docx(
+        pdf_path,
+        docx_path,
+        active_converter=active,
+        east_asian_locale=ea_locale,
+        builder=_run_conversion,
+        should_stop=should_stop,
+        allow_disk_cache=allow_disk_cache,
+        source_pdf=source_pdf,
+        pages=pages,
+    )
 
 
 def translate_pdf_via_word(
@@ -1203,9 +1222,21 @@ def translate_pdf_via_word(
     prefix = f"[{file_label}] " if file_label else ""
     work_dir.mkdir(parents=True, exist_ok=True)
     docx = work_dir / f"{pdf_path.stem}.docx"
+    from core.pdf_parse_cache import is_pdf_encrypted
+
+    encrypted_source = is_pdf_encrypted(pdf_path) or any(
+        is_pdf_encrypted(candidate)
+        for candidate in (term_file_paths or ())
+        if Path(candidate).suffix.lower() == ".pdf" and Path(candidate).is_file()
+    )
     try:
-        convert_pdf_to_docx(pdf_path, docx, should_stop=should_stop,
-                            target_lang=settings.pdf.target_lang or settings.target_lang)
+        if encrypted_source:
+            convert_pdf_to_docx(pdf_path, docx, should_stop=should_stop,
+                                target_lang=settings.pdf.target_lang or settings.target_lang,
+                                allow_disk_cache=False)
+        else:
+            convert_pdf_to_docx(pdf_path, docx, should_stop=should_stop,
+                                target_lang=settings.pdf.target_lang or settings.target_lang)
     except WordRouteStopped:
         return WordRouteResult(ok=False, stopped=True, error="任务已停止")
     except BrokenPagesError as exc:
