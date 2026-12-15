@@ -269,24 +269,32 @@ def _max_blank_run(span: np.ndarray) -> int:
     return int(np.diff(edges).max() - 1)
 
 
+def _ink_runs(span: np.ndarray) -> int:
+    """Number of separate contiguous ink runs inside a 1-D ink projection slice."""
+    if span.size == 0:
+        return 0
+    arr = span.astype(np.bool_, copy=False)
+    return int(arr[0]) + int(np.count_nonzero(arr[1:] & ~arr[:-1]))
+
+
 # light grey lettering (annotations drawn in grey, ~160 on white) is ink too when
 # black ink alone does not cover the letters that were read
 _INK_LEVELS = (INK, 215)
+# On RTL lines whose recogniser skips embedded digits/short units (e.g. Arabic "label: 12.3 unit"),
+# untrimmed outer sides bridge ordinary word/colon spaces up to this factor of em.
+RTL_GROW_GAP = 1.2
 
 
 def _tighten(g: np.ndarray, box: _Box, words: list[dict], vertical: bool,
-             *, trim_lo: bool = False, trim_hi: bool = False) -> list[float]:
+             *, grow_lo: float = 0.6, grow_hi: float = 0.6) -> list[float]:
     """Shrink the row box and the word boxes onto the letters; returns the row box.
 
     Along the line the box runs from the first to the last character read and on
-    over ink that continues without a wide blank.  On a side where ``trim_marks``
-    dropped a mark (or an inner boundary of a gap split), growth stops at a small
-    gap (0.6 em) so the dropped mark stays out of the box; on an untrimmed outer
-    side of the detection box it bridges ordinary word/colon spaces (up to
-    ``SPLIT_GAP``) so unread tokens (e.g. digits skipped by an RTL recogniser)
-    stay inside the box.  When the ink found does not span the characters that
-    were read (grey lettering, a label on a dark fill), the detection box stays
-    as it is."""
+    over ink that continues without a gap longer than ``grow_lo * em`` / ``grow_hi * em``
+    (default 0.6 em so a mark set apart from the label and dropped by ``trim_marks``
+    stays out of the box, and wider on untrimmed outer sides of RTL lines so unread
+    digits/units stay inside).  When the ink found does not span the characters that
+    were read (grey lettering, a label on a dark fill), the detection box stays as it is."""
     thick = (box.x1 - box.x0) if vertical else (box.y1 - box.y0)
     full = [round(v, 1) for v in (box.x0, box.y0, box.x1, box.y1)]
     if not words:
@@ -296,8 +304,8 @@ def _tighten(g: np.ndarray, box: _Box, words: list[dict], vertical: bool,
     a, b = (1, 3) if vertical else (0, 2)
     lo = int(min(w["box"][a] for w in words) - (oy if vertical else ox))
     hi = int(max(w["box"][b] for w in words) - (oy if vertical else ox)) + 1
-    gap_lo = max(2, int((0.6 if trim_lo else SPLIT_GAP) * em))
-    gap_hi = max(2, int((0.6 if trim_hi else SPLIT_GAP) * em))
+    gap_lo = max(2, int(grow_lo * em))
+    gap_hi = max(2, int(grow_hi * em))
     for level in _INK_LEVELS:
         mask = _ink(g, box, thick, vertical, level)
         if not mask.any():
@@ -418,7 +426,9 @@ def split_at_gaps(words: list[dict], mode: str, em: float,
                 s0, s1 = _gap_bounds(words[i], words[i + 1], mode)
                 lo = max(0, min(len(proj), int(s0) - origin))
                 hi = max(lo, min(len(proj), int(s1) - origin))
-                if hi > lo and _max_blank_run(proj[lo:hi]) <= SPLIT_GAP * em:
+                span = proj[lo:hi]
+                # Require multiple glyph runs (not a lone bullet/legend swatch) and no wide blank.
+                if hi > lo and _ink_runs(span) >= 2 and _max_blank_run(span) <= SPLIT_GAP * em:
                     continue
             cuts.append(i)
     parts, start = [], 0
@@ -616,28 +626,29 @@ def ppocr_rows(gray, engine: PPOCR, progress: Callable[[int, int], None] | None 
         words = trim_marks(raw_words)
         if not words:
             continue
-        trimmed_start = (words[0]["text"], words[0]["box"]) != (raw_words[0]["text"], raw_words[0]["box"])
-        trimmed_end = (words[-1]["text"], words[-1]["box"]) != (raw_words[-1]["text"], raw_words[-1]["box"])
         em = ((b.y1 - b.y0) if mode == "h" else (b.x1 - b.x0)) / 1.35
         vertical = mode != "h"
-        ink_proj = _ink_proj(g, b, vertical) if mode != "col" and len(words) >= 2 else None
+        # Only RTL recognisers (e.g. Arabic) systematically skip embedded digits and short adjacent
+        # tokens; keep non-RTL splitting and tightening identical so charts/bullets/vertical math stay exact.
+        rtl_horiz = bool(r.rtl and not vertical)
+        ink_proj = _ink_proj(g, b, vertical) if rtl_horiz and len(words) >= 2 else None
         parts = split_at_gaps(words, mode, em, ink_proj=ink_proj)
-        # mode == "up" reads bottom-to-top: words[0] sits at high-y (hi) and words[-1] at low-y (lo).
-        end_trim_lo, end_trim_hi = (trimmed_end, trimmed_start) if mode == "up" else (trimmed_start, trimmed_end)
+        trimmed_start = rtl_horiz and (words[0]["text"], words[0]["box"]) != (raw_words[0]["text"], raw_words[0]["box"])
+        trimmed_end = rtl_horiz and (words[-1]["text"], words[-1]["box"]) != (raw_words[-1]["text"], raw_words[-1]["box"])
         for pi, part in enumerate(parts):
             text = _norm(join_words(part))
             if not text or _hatch_read(text):
                 continue
             if r.rtl:
                 text = logical_order(text)
-            is_lo_end = (pi == len(parts) - 1) if mode == "up" else (pi == 0)
-            is_hi_end = (pi == 0) if mode == "up" else (pi == len(parts) - 1)
-            part_trim_lo = end_trim_lo if is_lo_end else True
-            part_trim_hi = end_trim_hi if is_hi_end else True
-            sub = b if len(parts) == 1 else _part_box(
-                b, part, mode, em, keep_lo=is_lo_end and not end_trim_lo, keep_hi=is_hi_end and not end_trim_hi
+            keep_lo = rtl_horiz and pi == 0 and not trimmed_start
+            keep_hi = rtl_horiz and pi == len(parts) - 1 and not trimmed_end
+            sub = b if len(parts) == 1 else _part_box(b, part, mode, em, keep_lo=keep_lo, keep_hi=keep_hi)
+            box = _tighten(
+                g, sub, part, vertical=vertical,
+                grow_lo=RTL_GROW_GAP if keep_lo else 0.6,
+                grow_hi=RTL_GROW_GAP if keep_hi else 0.6,
             )
-            box = _tighten(g, sub, part, vertical=vertical, trim_lo=part_trim_lo, trim_hi=part_trim_hi)
             # a column of upright characters is written back turned (bottom to top) like
             # other vertical labels; its words are dropped so nothing re-joins them backwards
             rot = {"h": 0, "up": 90, "down": 270, "col": 90}[mode]

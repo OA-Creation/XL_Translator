@@ -339,6 +339,49 @@ def test_trimmed_end_mark_still_stays_outside_tightened_box():
     assert rows[0]["display_box"][2] < 225.0
 
 
+def test_legend_swatch_between_two_labels_still_splits():
+    from PIL import Image
+
+    # Two chart legend labels separated by a single solid colour swatch (one contiguous
+    # ink run) must still split into two rows and never swallow the left swatch, for
+    # both non-RTL and RTL lines.
+    page = _page_with_ink(rects=[
+        (72, 108, 92, 128),               # left swatch
+        *_letters(110, 200, y0=106, y1=126),
+        (232, 108, 252, 128),             # middle swatch
+        *_letters(270, 380, y0=106, y1=126),
+    ])
+    chars = [(ch, 0.96, 40 + 18 * n, 54 + 18 * n) for n, ch in enumerate("Alpha")]
+    chars += [(" ", 0.96, 132, 196)]
+    chars += [(ch, 0.96, 200 + 18 * n, 214 + 18 * n) for n, ch in enumerate("Bravo")]
+    for rtl in (False, True):
+        read = LineRead("Alpha Bravo", 0.96, chars, rtl=rtl)
+        rows = cjk_ocr.ppocr_rows(Image.fromarray(page), _FakeEngine((70, 100, 390, 132), [read]))
+        assert len(rows) == 2, (rtl, rows)
+        if not rtl:
+            assert rows[0]["display_box"][0] >= 100.0
+        assert rows[0]["display_box"][2] < 230.0
+        assert rows[1]["display_box"][0] > 255.0
+
+
+def test_non_rtl_vertical_box_does_not_grow_across_gap_into_neighbour():
+    from PIL import Image
+
+    # A vertical detection box whose bottom unclip reaches a neighbouring equation number
+    # across a ~1.8 em vertical gap must not expand across that gap.
+    page = _page_with_ink(rects=[
+        (106, 110, 134, 150),             # read glyph (top)
+        (106, 204, 134, 240),             # neighbouring row 54 px (~1.8 em) below
+    ])
+    read = LineRead("AB", 0.95, [("A", 0.95, 10, 25), ("B", 0.95, 25, 45)])
+    # [up, down, col]: pick down so the reading sits at the top rect (y=110..145)
+    rows = cjk_ocr.ppocr_rows(
+        Image.fromarray(page), _FakeEngine((100, 100, 140, 245), [LineRead("", 0.0), read, LineRead("", 0.0)])
+    )
+    assert len(rows) == 1
+    assert rows[0]["display_box"][3] <= 160.0
+
+
 def test_on_a_russian_page_capitals_that_look_latin_are_read_as_cyrillic():
     # ОХРАНА: the base model is sure it is OXPAHA, the pack mixes both alphabets and is unsure
     base = [_read("OXPAHA", 1.0), _read("A-101", 0.99), _read("Gaine technique", 0.99)]

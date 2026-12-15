@@ -397,6 +397,22 @@ class TranslateRowsTests(unittest.TestCase):
         self.assertEqual(rows[0]["decision"], "review")
         self.assertEqual(rows[0]["decision_reason"], "numeric_mismatch")
 
+    def test_review_draft_reformatting_thousands_separator_is_not_false_alarm(self) -> None:
+        class _DraftResults(dict):
+            def __init__(self, data: dict[str, str], drafts: dict[str, str]) -> None:
+                super().__init__(data)
+                self.drafts = drafts
+
+        src = "Total amount: 1,450.250 USD"
+        rows = [{"source_text": src, "origin": "model_read", "display_rotation": 0}]
+
+        def translate_with_draft(texts, prompt, **_extra):
+            return _DraftResults({src: "总金额：1450.250 美元"}, {src: "单位写法可调整"})
+
+        pairs = ptl.translate_rows(rows, translate=translate_with_draft, profile=None, source_lang="en", target_lang="zh")
+        self.assertEqual(pairs, [(src, "总金额：1450.250 美元")])
+        self.assertEqual(rows[0]["decision"], "write")
+
 
 @unittest.skipUnless(HAVE_FITZ, "需要 PyMuPDF")
 class RunnerTextLayerTests(unittest.TestCase):
