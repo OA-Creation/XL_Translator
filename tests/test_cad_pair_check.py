@@ -188,7 +188,8 @@ def test_model_check_on_the_sample_drawing(tmp_path, layout_on):
     }
 
 
-def test_switch_off_asks_nothing(tmp_path):
+def test_switch_off_asks_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", "0")
     judge = bench.FakePairJudge({})
     calls: list[object] = []
     original = judge.judge_translation_pairs

@@ -1550,6 +1550,7 @@ E1 是 maple 说的「用最新的模型再测一下」。
 | 再晚一个版本 | 批测第 7 批（12-14）才默认开的：`pdf_scan_overlay_fallback`、`pdf_scan_hidden_text`、`pdf_check_rotated_untranslated`、`tm_standalone_case`，CAD 的 `cad_other_layouts`、`cad_dimension_text`、`cad_mleader_text`、`cad_text_merge`、`cad_cjk_spaces`、`cad_layer_context`、`cad_loose_mtext_fit`、`cad_aligned_text_fit`。跟着下一个正式版发出去，再下一个正式版没有译文或排版退步的反馈后删 |
 | 再晚一个版本 | 批测第 8 批（12-15）才默认开的：`pdf_inplace_toc_entries`（#674，事项 178）。跟着下一个正式版发出去，再下一个正式版没有译文或排版退步的反馈后删 |
 | 再晚一个版本 | 批测第 9 批（12-15）才默认开的：`pdf_check_rotated_mixed`、`pdf_scan_mixed_page`（#680，反馈 #43）。跟着下一个正式版发出去，再下一个正式版没有译文或排版退步的反馈后删 |
+| 再晚一个版本 | 11.4.0 默认开的 CAD 新排版三开关（2026-12-15 由 cola 代 maple 拍板随 11.4.0 转默认开）：`cad_layout_units`、`cad_target_language_check`、`cad_layout_core`。跟着 11.4.0 正式版默认开着发出去，再下一个正式版没有译文或排版退步的反馈后连同旧路径一起删 |
 | 留着（实验，默认关） | `skeleton_first`（E6）、`json_output`（E1）、`sampling_temperature`（E5）、`tm_fuzzy_examples`（Q8）：量过没用，留着给尺子以后再量 |
 | 不删 | 环境变量 `TRANSLATOR_WORD_STYLE_CACHE`、`TRANSLATOR_TM_ON_DEMAND`、`TRANSLATOR_TASK_HISTORY_CACHE`、`TRANSLATOR_STARTUP_LAZY_IMPORTS`、`TRANSLATOR_XLSX_SHARED_FORMULA_FAST`：关掉时走的原写法就是测试拿来逐字节比对的标准答案，删了测试就没得比 |
 

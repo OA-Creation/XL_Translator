@@ -117,6 +117,8 @@ def test_unresolved_text_can_be_filled_in_by_hand(tmp_path, monkeypatch):
 def test_hand_written_translation_with_different_numbers_is_written(tmp_path, monkeypatch):
     # 反馈 #23：「两根立柱」手填「2 posts」，数字和原文对不上，以前写回时被当成错误译文丢掉，
     # 修改记录又被清空，重开仍是「未译出」、填的内容也没了。
+    # 本用例沿用 _run_task 默认 target_lang="fr" 但故意手填英文「2 posts / Fence」，固定关闭目标语检查。
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", "0")
     batch = _run_task(
         tmp_path, monkeypatch,
         drawing=_drawing(*_text("20", "两根立柱"), *_text("21", "围墙", y=10)),
