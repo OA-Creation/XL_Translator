@@ -23,7 +23,6 @@ from loguru import logger
 
 from core import tm_manager
 from core.call_ledger import with_purpose
-from core.fit_shorten import ShortenItem, shorten_to_fit
 from core.residual_pipeline import ResidualUnitReport, run_residual_pass
 from core.residual_repair import (
     DEFAULT_REPAIR_BREAKER_THRESHOLD,
@@ -241,27 +240,6 @@ class ServiceQualitySteps:
             should_stop=should_stop,
             log=log,
             label=label,
-        )
-
-    def shorten_to_fit(
-        self,
-        items: Iterable[ShortenItem],
-        *,
-        target_lang: str,
-        document_note: str = "",
-        should_stop: Callable[[], bool] | None = None,
-    ) -> dict[str, str]:
-        """R6.9：放不下的短标签请模型按字数改短（``core.fit_shorten``）；引擎不能对话时什么都不做。"""
-        engine = self._engine()
-        chat = getattr(engine, "chat", None) if engine is not None else None
-        if not callable(chat):
-            return {}
-
-        def send(system: str, user: str) -> str:
-            return str(chat(system, user) or "")
-
-        return shorten_to_fit(
-            items, target_lang=target_lang, send=send, document_note=document_note, should_stop=should_stop,
         )
 
     def judge_translation_pairs(

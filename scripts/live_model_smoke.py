@@ -174,31 +174,6 @@ def _check_review(api_key: str, model: str, base_url: str) -> list[str]:
     return problems
 
 
-# 图纸放不下时请模型按字数改短（内部开关 cad_shorten_to_fit）：(原文, 现在的法文译文, 最多几个字符)
-SHORTEN_CASES = [
-    ("标题栏", "Bloc titre du projet", 11),
-    ("3号提升泵", "Pompe de relevage n° 3", 16),
-    ("设备基础", "Fondation de l'équipement", 14),
-]
-
-
-def _check_shorten(api_key: str, model: str, base_url: str) -> list[str]:
-    from core.fit_shorten import ShortenItem, shorten_to_fit
-    from engines.claude_engine import ClaudeEngine
-
-    engine = ClaudeEngine(api_key=api_key, model=model, base_url=base_url)
-    items = [ShortenItem(source, current, limit) for source, current, limit in SHORTEN_CASES]
-    # shorten_to_fit 只交回不超上限、数字没丢的版本；这里看真模型能不能按要求交回来。
-    accepted = shorten_to_fit(items, target_lang="fr", send=engine.chat)
-    for item in items:
-        print(f"  shorten {item.current} (≤{item.max_chars}) -> {accepted.get(item.source)!r}", flush=True)
-    if not accepted:
-        return ["shorten: the model returned no usable shortened label"]
-    if len(accepted) < len(items):
-        _notice("notice", f"shorten: {len(items) - len(accepted)} of {len(items)} labels came back unusable")
-    return []
-
-
 def main() -> int:
     api_key = os.environ.get(KEY_ENV, "").strip()
     if not api_key:
@@ -241,8 +216,6 @@ def main() -> int:
         xlsx, docx = _make_inputs(tmp_path)
         print(f"Reviewing and revising with {model} …", flush=True)
         problems: list[str] = _check_review(api_key, model, base_url)
-        print(f"Shortening labels to fit with {model} …", flush=True)
-        problems += _check_shorten(api_key, model, base_url)
         # The CLI starts its own engine and the engine ends with it.
         for kind, source in (("excel", xlsx), ("word", docx)):
             print(f"Translating {source.name} with {model} …", flush=True)

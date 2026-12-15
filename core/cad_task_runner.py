@@ -108,7 +108,7 @@ def _file_identity(source: Path) -> dict[str, str]:
 _BATCH_PROGRESS_SCALE = 10000
 # 译文对照表里补齐的质量工序（quality_review 的 kind）→ 结果报告里的问题类型。
 _QUALITY_REASONS = {
-    "key_info": "key_info", "residual": "residual_foreign_text", "shortened": "shortened_to_fit",
+    "key_info": "key_info", "residual": "residual_foreign_text",
     "wrong_language": "wrong_target_language",
 }
 
@@ -760,7 +760,7 @@ class CadTaskRunner(BaseTaskRunner):
                         "status": entry.get("reason", ""),
                     })
                 for entry in getattr(result, "quality_review", None) or ():
-                    # 关键信息对不上（R5.12）、补译后仍夹着原文（R6.2）、为放下而改短（R6.9）：译文已写入，逐条列给用户核对。
+                    # 关键信息对不上（R5.12）、补译后仍夹着原文（R6.2）：译文已写入，逐条列给用户核对。
                     issues.append({
                         "file": source.name,
                         "source": entry.get("source", ""),

@@ -8,7 +8,6 @@ writer preserve every DXF record and only replace text group values.
 """
 from __future__ import annotations
 
-import bisect
 import codecs
 import json
 import fnmatch
@@ -42,7 +41,6 @@ from core.source_stats import SOURCE_STATS_MEMO
 from core.cad_aligned_text import settle_aligned_texts
 from core.cad_list_layout import fit_bilingual_lists
 from core.cad_loose_mtext import fit_loose_mtext
-from core.cad_fit_budget import LabelRoom, label_rooms
 from core.cad_columns import (
     OUTSIDE_SIDES,
     ColumnTranslation,
@@ -136,7 +134,7 @@ from core.internal_switches import (
 from core.grid_context import grid_context_block
 from core.cad_layer_context import layer_context_block
 from core.translation_core.drawing_job import DrawingJob
-from core.translation_core.wording import REASON_RESIDUAL, REASON_SHORTENED, REASON_WRONG_LANGUAGE
+from core.translation_core.wording import REASON_RESIDUAL, REASON_WRONG_LANGUAGE
 from core.key_info_check import REVIEW_PROBLEM as KEY_INFO_PROBLEM
 from core.text_language import (
     NON_LATIN_SCRIPT_RE as _NON_LATIN_SCRIPT_RE,
@@ -172,7 +170,7 @@ _UNIT_STATUS_LABELS = {"translated": "已翻译", "unresolved": "未译出", "ke
 _RESIDUAL_PROBLEM = REASON_RESIDUAL  # 与另外几种格式同一句（core.translation_core.wording）
 #: 补齐的质量工序标需复核时，报告「问题」一栏写什么。
 _QUALITY_PROBLEMS = {
-    "residual": _RESIDUAL_PROBLEM, "key_info": KEY_INFO_PROBLEM, "shortened": REASON_SHORTENED,
+    "residual": _RESIDUAL_PROBLEM, "key_info": KEY_INFO_PROBLEM,
     "wrong_language": REASON_WRONG_LANGUAGE,
 }
 
@@ -3730,11 +3728,6 @@ class CadTranslationPipeline:
                     if _count_kind(quality_review, "wrong_language")
                     else []
                 ),
-                *(
-                    [f"- {REASON_SHORTENED}（放不下，请模型按字数改短）：{_count_kind(quality_review, 'shortened')} 处"]
-                    if _count_kind(quality_review, "shortened")
-                    else []
-                ),
                 *([f"- 原文缩小了的：{_scaled_parts(source_scaled)}（每处明细在报告里）"] if source_scaled else []),
                 *(f"- {line}" for line in (layered_report or {}).get("summary", [])),
                 f"- 缩到最小字号比例仍与相邻文字重叠或超出图框：{stats.layout_unresolved} 处",
@@ -4621,30 +4614,6 @@ class CadTranslationPipeline:
         job.checked_texts = [
             text for text in job.texts if text in translations and text not in job.glossary_hits
         ]
-
-    def _drawing_fit_needs(self, job: DrawingJob) -> tuple[float, dict[str, Callable[[str], float]]]:
-        """R6.9 用：``(默认缩放比例, 原文 → 给一个译文、算它要缩到几倍才放得下)``。
-
-        按原图（还没写译文）算，只算单行文字里四周有边界的；同一段原文出现几处取最紧的那处。"""
-        options = job.options
-        default_scale = FitSettings(options.fit_default_scale, options.fit_min_scale).normalized().default_scale
-        if not options.fit_layout:
-            return default_scale, {}
-        records = job.records
-        starts = [index for index, record in enumerate(records) if record.code == 0]
-        ordinals: dict[int, str] = {}
-        for unit in job.candidates:
-            if unit.entity_type not in {"TEXT", "ATTRIB"} or len(unit.runs) > 1 or not unit.record_indices:
-                continue
-            ordinals[bisect.bisect_right(starts, unit.record_indices[0]) - 1] = unit.plain_text
-        rooms: dict[str, list[LabelRoom]] = {}
-        for number, room in label_rooms(records, ordinals, _plain_text).items():
-            rooms.setdefault(ordinals[number], []).append(room)
-
-        def need(places: list[LabelRoom]) -> Callable[[str], float]:
-            return lambda translation: min(place.fit(translation) for place in places)
-
-        return default_scale, {text: need(places) for text, places in rooms.items()}
 
     def _drawing_done(self, job: DrawingJob) -> None:
         timings = job.timings

@@ -40,6 +40,10 @@ _Avoid_: 成功但有提示
 A content-level result meaning the output contains retained or otherwise unresolved source content that should be checked by a person before being treated as final. Semantic arbitration accepted content is not counted as needs-review content.
 _Avoid_: 成功但有提示
 
+**重叠需复核**:
+翻译准确第一：任何格式都不许为排版牺牲译文（不让模型改短/改写译文），放不下只缩字号，最小字号仍放不下就允许重叠并列「重叠需复核」。
+_Avoid_: 为放下而改短, 自动改短译文
+
 **已自动处理**:
 A content-level result category for segments that initially triggered recovery but ended with an accepted translation. This includes semantic arbitration accepted segments and single-segment retry recovered segments.
 _Avoid_: 需复核
