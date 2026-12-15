@@ -14,13 +14,7 @@ from core.document_profile import is_context_sensitive
 from core import typography_step
 from core.aligned_quality_steps import residual_reason
 from core.fit_shorten import ShortenItem
-from core.internal_switches import (
-    ALIGN_CAD_KEY_INFO,
-    ALIGN_RESIDUAL_REPAIR,
-    ALIGN_STORE_SENTENCES,
-    CAD_SHORTEN_TO_FIT,
-    is_enabled,
-)
+from core.internal_switches import CAD_SHORTEN_TO_FIT, is_enabled
 from core.target_language_check import wrong_target_language
 from core.key_info_check import REVIEW_PROBLEM as KEY_INFO_PROBLEM
 from core.language_registry import get_target_lang_display
@@ -67,7 +61,7 @@ def confirm_language(job: DrawingJob) -> None:
 
 
 def repair_residuals(job: DrawingJob) -> None:
-    """R6.2：译文里还夹着原文的，带着残留片段请模型补译（内部开关 align_residual_repair）。
+    """R6.2：译文里还夹着原文的，带着残留片段请模型补译。
 
     阶梯和按文件走是同一份（``aligned_quality_steps.repair_residuals``）。补译改好的直接更新译文，
     但只收这张图纸自己的数字检查也过得了的（图纸格式的规矩，``shell._check_translation``）。
@@ -75,7 +69,7 @@ def repair_residuals(job: DrawingJob) -> None:
     shell = job.shell
     translations, found, source = job.translations, job.quality_review, job.source
     model_texts = job.model_texts
-    if shell.quality_steps is None or not model_texts or not is_enabled(ALIGN_RESIDUAL_REPAIR):
+    if shell.quality_steps is None or not model_texts:
         return
     shell._check_stop()
     repaired = shell.quality_steps.repair_residuals(
@@ -201,7 +195,7 @@ def shorten_to_fit(job: DrawingJob) -> None:
 
 
 def typography(job: DrawingJob) -> None:
-    """Q7 排印规则（内部开关 typography_rules）：残留修复之后、关键信息核对之前，只动这次模型译的。
+    """Q7 排印规则：残留修复之后、关键信息核对之前，只动这次模型译的。
 
     规则和另外几种走法是同一份（``core.typography_step``）；图纸的 SHX 字体里常没有不换行空格，
     加进来的空格一律用普通空格。CAD 控制码先冻结再归一，防止法文分号/百分号空格破坏控制码。
@@ -227,14 +221,14 @@ def typography(job: DrawingJob) -> None:
 
 
 def key_info(job: DrawingJob) -> None:
-    """R5.12：证件号、日期、人名与原文对不上的标需复核（内部开关 align_cad_key_info）。
+    """R5.12：证件号、日期、人名与原文对不上的标需复核。
 
     判断和另外几种走法是同一份（``key_info_check.find_key_info_issues``）。有记忆库会话时经会话核对，
     记忆库里设定过译法的人名以用户的写法为准（与 Excel、Word 相同）。核对前先剥离 CAD 控制码，
     防止 ``%%133``、``\\U+00B2``、``%<\\Ac...>%`` 里的数字或字母触发编号误报。
     """
     shell = job.shell
-    if not is_enabled(ALIGN_CAD_KEY_INFO) or shell.trust_translations:
+    if shell.trust_translations:
         return
     translations, found, options = job.translations, job.quality_review, job.options
     strip_fn = getattr(shell, "_strip_controls", None)
@@ -323,7 +317,7 @@ def close_memory(job: DrawingJob) -> None:
 
 
 def store_sentences(job: DrawingJob) -> None:
-    """R9.1：整句最终译文存进记忆库（内部开关 align_store_sentences），下次翻同一张图直接复用。
+    """R9.1：整句最终译文存进记忆库，下次翻同一张图直接复用。
 
     存法和按文件走是同一份（``aligned_quality_steps.store_final_sentences``，R9.2 入库口照样拦）。
     不存：复查后才采用的、写最后一版的、术语没照用的、有质量问题的、保留原文的、与原文相同的，
@@ -332,8 +326,6 @@ def store_sentences(job: DrawingJob) -> None:
     shell = job.shell
     session = shell._term_session
     if session is None or shell.quality_steps is None or shell.term_memory is None:
-        return
-    if not is_enabled(ALIGN_STORE_SENTENCES):
         return
     smart = bool(getattr(shell.term_memory, "smart_mode", False))
     kept = {

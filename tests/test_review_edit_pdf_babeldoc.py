@@ -12,7 +12,7 @@
 5. ``_remove_stray_rules`` 后处理复用、``babeldoc-layout/`` 多批次与 ``least_bad`` 选中页覆盖；
 6. 段落重排组件缺失优雅降级（纯 BabelDOC 只读提示；混合任务原位页仍可正常编辑与写回，BabelDOC 行标
    ``writable=False`` 并跳过导出导入）；
-7. ``PDF_REFLOW_CORE=0`` 旧通路安全归入不可编辑页与 ``check_pages`` 分级豁免（硬拦残损标记/新增失图，
+7. 没接统一核心的段落重排页（没有 ``_babeldoc_batches``）安全归入不可编辑页与 ``check_pages`` 分级豁免（硬拦残损标记/新增失图，
    放行手动数字/保留原文/异语种/上下标压平并附警告）。
 """
 
@@ -41,7 +41,6 @@ from api.review_edit_service import ReviewEditService
 from api.task_contracts import TaskInputError
 from core import babeldoc_component as component
 from core import babeldoc_component_install as bd_installer
-from core.internal_switches import PDF_REFLOW_CORE, env_name
 from core.pdf_babeldoc_check import (
     REASON_FIGURES,
     REASON_FRAMES,
@@ -1032,10 +1031,11 @@ class PdfReviewEditBabeldocTests(IsolatedAppDataTestCase):
                 pdf_rewrite.rewrite("t6-mixed-degrade")
             self.assertIn("撤销对段落重排页的修改", str(mix_err.exception))
 
-    # ── 7. PDF_REFLOW_CORE=0 旧通路安全忽略 + check_pages 分级豁免 ──
+    # ── 7. 没接核心的旧通路安全忽略 + check_pages 分级豁免 ──
 
     def test_07_old_path_ignored_and_tiered_check_pages_gate(self) -> None:
-        # (A) PDF_REFLOW_CORE=0 时无 _babeldoc_batches，BabelDOC 页安全归入 other_uneditable_pages，不崩溃
+        # (A) 没接统一核心（无文本翻译服务、接核心以前的旧任务）时无 _babeldoc_batches，BabelDOC 页安全归入
+        # other_uneditable_pages，不崩溃
         src = self.root / "t7_old.pdf"
         out = self.root / "t7_old_out.pdf"
         _make_text_pdf(src, [["Old path page 1"]])
@@ -1064,8 +1064,7 @@ class PdfReviewEditBabeldocTests(IsolatedAppDataTestCase):
             _finished_output_dir=str(self.root),
             _finished_manifest_path="",
         )
-        with patch.dict(os.environ, {env_name(PDF_REFLOW_CORE): "0"}):
-            self.assertIsNone(pdf_ledger.save(old_runner, task_id="t7-old-path", state="done", result={}))
+        self.assertIsNone(pdf_ledger.save(old_runner, task_id="t7-old-path", state="done", result={}))
 
         # (B) check_pages 分级豁免验证
         # 1. 手动编辑豁免（数字 / 保留原文 / 异语种）：无报错、无警告

@@ -86,7 +86,7 @@ class InplaceHooks:
     chat_concurrency: int = 1
     chat_retries: int = 2
     #: 文本翻译服务（core.text_translation_service.TextTranslationService）：段落重排接统一核心时用
-    #: （core/pdf_reflow_core.py，开关 pdf_reflow_core）。
+    #: （core/pdf_reflow_core.py）。没有时段落重排由 BabelDOC 自己整批问模型。
     text_service: object | None = None
 
 

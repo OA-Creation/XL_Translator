@@ -15,7 +15,7 @@
   ``core.word_batching``）收下拿到的，只把缺的那几条交给原来的拆批和逐条重试。不认识这个
   错误的调用方照旧当成一批失败处理，行为和以前一样。
 
-由内部开关 ``numbered_return`` 控制（core/internal_switches.py），关着时完全走旧路。
+不认得编号格式的模型（``RETURN_LEGACY``、本地 Ollama）仍走旧的数组格式。
 返回的内容是客户文件的原文和译文：报错文字里一律不带。
 """
 
@@ -30,7 +30,7 @@ from typing import Any
 
 from core.batch_tiers import report_answer, report_error
 from core.call_ledger import REASON_BAD_FORMAT, REASON_COUNT_MISMATCH, ledger_purpose, note_gap
-from core.internal_switches import JSON_OUTPUT, NUMBERED_RETURN, is_enabled
+from core.internal_switches import JSON_OUTPUT, is_enabled
 
 # 再问时并进来的嫌疑：第一次的译文比单独再问的长这么多，就当它吞了相邻那条。【初始值】
 MERGE_LENGTH_RATIO = 1.6
@@ -42,13 +42,9 @@ _WRAPPER_KEYS = ("translations", "translation", "items", "results", "result", "d
 _TRANSLATION_KEYS = ("translation", "text", "target_text", "translated")
 
 
-def numbered_enabled() -> bool:
-    return is_enabled(NUMBERED_RETURN)
-
-
 def json_output_enabled() -> bool:
-    """带编号返回开着时，兼容 OpenAI 的接口是否加「只返回 JSON」参数。"""
-    return numbered_enabled() and is_enabled(JSON_OUTPUT)
+    """带编号返回时，兼容 OpenAI 的接口是否加「只返回 JSON」参数。"""
+    return is_enabled(JSON_OUTPUT)
 
 
 _JSON_ANSWER: ContextVar[bool] = ContextVar("numbered_json_answer", default=False)

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
 from openpyxl import Workbook
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont
@@ -28,13 +29,15 @@ from openpyxl.cell.text import InlineFont
 from core import tm_manager
 from core.api_config_check import ApiConfigCheckResult
 from core.file_scanner import FileItem
-from core.internal_switches import FULL_REVIEW, env_name
 from core.task_runner import DoneMsg, LogMsg, TaskRunner
 from core.translation_core.hooks import TASK_POSITION_ORDER, DedupScope, Hook
 from core.translation_core.registry import FORMAT_EXCEPTIONS, REGISTRY, TaskFacts, check_registry, step_sheet
 from settings import AppSettings, EngineSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.rate_pins import pinned_surface_rate
+
+# 有的场景要真的跑全文审校（review=True）；不审的场景在 _run 里把 run_step 换成「没做」。
+pytestmark = pytest.mark.full_review
 
 _CJK = re.compile(r"[㐀-鿿豈-﫿]")
 
@@ -201,7 +204,8 @@ class ExcelCoreFlowTests(IsolatedAppDataTestCase):
             [FileItem(path=path, name=path.stem, size_kb=1.0) for path in files], settings, source_root=root
         )
         with ExitStack() as stack:
-            stack.enter_context(patch.dict("os.environ", {env_name(FULL_REVIEW): "1" if review else "0"}))
+            if not review:
+                stack.enter_context(patch("core.full_review_step.run_step", return_value=None))
             # 全文审校的小测验结果按模型存在应用数据里，两遍共用会让请求次数不同；这里当它已通过。
             stack.enter_context(patch("core.review_quiz.model_can_review", return_value=(True, {})))
             stack.enter_context(patch("core.full_review.too_short", return_value=False))
@@ -303,11 +307,10 @@ def test_task_rows_keep_the_registry_rules() -> None:
 
 
 def _excel_sheet_ids(**facts: Any) -> list[str]:
-    """Excel 的本次工序单（Excel 不报类型标签）：全文审校开着，把登记表里 Excel 用得上的都列出来。"""
+    """Excel 的本次工序单（Excel 不报类型标签）：把登记表里 Excel 用得上的都列出来。"""
     base = dict(target_lang="fr", source_lang="zh", mode="translation_only", smart=True, fmt="excel")
     base.update(facts)
-    with patch.dict("os.environ", {env_name(FULL_REVIEW): "1"}):
-        return step_sheet(TaskFacts(**base), scope=DedupScope.TASK).ids()
+    return step_sheet(TaskFacts(**base), scope=DedupScope.TASK).ids()
 
 
 def test_task_rows_follow_the_old_excel_order() -> None:
@@ -326,8 +329,4 @@ def test_task_sheet_only_lists_task_rows() -> None:
     file_ids = step_sheet(facts).ids()
     assert "R1.14" in file_ids and "R1.14" not in task_ids
     assert task_ids == [rule.id for rule in _task_rules() if rule.when.holds(facts)]
-    # 全文审校跟着它自己的开关（测试里默认关，应用里默认开）。
-    with patch.dict("os.environ", {env_name(FULL_REVIEW): "1"}):
-        assert "R7.7" in step_sheet(facts, scope=DedupScope.TASK).ids()
-    with patch.dict("os.environ", {env_name(FULL_REVIEW): "0"}):
-        assert "R7.7" not in step_sheet(facts, scope=DedupScope.TASK).ids()
+    assert "R7.7" in task_ids

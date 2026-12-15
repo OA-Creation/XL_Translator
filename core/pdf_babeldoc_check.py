@@ -338,11 +338,7 @@ def check_pages(source_pdf: Path, output_pdf: Path, pages: list[int], *, target_
     这几块里的字不算。"""
     from core import pdf_babeldoc_geometry as geometry
     from core import pdf_layout_loss as loss
-    from core.internal_switches import (
-        PDF_CHECK_ROTATED_UNTRANSLATED,
-        UNTRANSLATED_SOURCE_WORDS,
-        is_enabled,
-    )
+    from core.internal_switches import PDF_CHECK_ROTATED_UNTRANSLATED, is_enabled
     from core.pdf_component import require_fitz
     from core.pdf_leftover_words import LEFTOVER_MIN, leftover_function_words
 
@@ -417,7 +413,7 @@ def check_pages(source_pdf: Path, output_pdf: Path, pages: list[int], *, target_
                 if rotated_kept >= _ROTATED_MIN_LETTERS:
                     verdict.add(REASON_UNTRANSLATED, f"{rotated_kept} letters of rotated source lines kept, "
                                                      f"e.g. {rotated_sample!r}")
-            if cjk_target and is_enabled(UNTRANSLATED_SOURCE_WORDS):
+            if cjk_target:
                 # 一个词一条翻的行：虚词原样夹在译文里（「UNE 大 部分 DE SE 课程 EST 插座」，rtcm-bee 12-07）
                 leftover = leftover_function_words(src_text, output_page.get_text("words"))
                 if len(leftover) >= LEFTOVER_MIN:

@@ -131,7 +131,6 @@ from core.internal_switches import (
     CAD_LOOSE_MTEXT_FIT,
     CAD_OTHER_LAYOUTS,
     CAD_TEXT_MERGE,
-    GRID_CONTEXT,
     is_enabled,
 )
 from core.grid_context import grid_context_block
@@ -2710,17 +2709,15 @@ def read_profile_inputs(dxf: str | Path, options: CadPipelineOptions) -> tuple[l
 
 def _profile_rows(records: Sequence[Any]) -> list[str]:
     """给写图纸说明那次请求看的短词连读：同一行紧挨着的（「FM 甲 1021」），再加表格里的行、列邻居
-    （内部开关 grid_context）。图纸说明在提示词里说短词以它为准：说明里把断路器列的「合」写成
+    （core.grid_context）。图纸说明在提示词里说短词以它为准：说明里把断路器列的「合」写成
     「合格」，翻译批里再附表头也压不过来，所以写说明时也要看到表头。"""
     rows = short_text_rows(records, _plain_text, is_context_sensitive)
-    if is_enabled(GRID_CONTEXT):
-        # 已经连读成一行的短词（门号「FM 甲 1021」）不再重复列它的行、列邻居
-        joined = {word for row in rows for word in row.split()}
-        rows = rows + [
-            line for line in short_text_grid(records, _plain_text, is_context_sensitive)
-            if line.partition("」")[0].lstrip("「") not in joined
-        ]
-    return rows
+    # 已经连读成一行的短词（门号「FM 甲 1021」）不再重复列它的行、列邻居
+    joined = {word for row in rows for word in row.split()}
+    return rows + [
+        line for line in short_text_grid(records, _plain_text, is_context_sensitive)
+        if line.partition("」")[0].lstrip("「") not in joined
+    ]
 
 
 class CadTranslationPipeline:
@@ -2770,7 +2767,7 @@ class CadTranslationPipeline:
         # 说明交给肯接 ``context`` 参数的翻译器，带进每一批的提示词。
         self.profile_requester = profile_requester
         self.document_profile = ""
-        # 图纸表格里短文字的行、列邻居（core.grid_context，内部开关 grid_context），
+        # 图纸表格里短文字的行、列邻居（core.grid_context），
         # 交给肯接 ``layout_context`` 参数的翻译器，带进每一批的提示词。
         self._grid_context = ""
         self.progress = progress
@@ -2793,7 +2790,7 @@ class CadTranslationPipeline:
     @staticmethod
     def _short_text_grid(records: Sequence[Any], texts: Sequence[str]) -> str:
         """这张图要翻译的短文字（两个字以内、四个字母以内的缩写）在表格行、列里的邻居，拼成一段。"""
-        if not texts or not is_enabled(GRID_CONTEXT):
+        if not texts:
             return ""
         wanted = {" ".join(str(text).split()) for text in texts if is_context_sensitive(text)}
         if not wanted:
@@ -3244,7 +3241,7 @@ class CadTranslationPipeline:
             handles = HandleAllocator(records)
             # 写译文前每段单行文字的样子：写完以后改过的对齐文字要重算起点（见 sync_start_points）。
             signatures_before = text_signatures(records)
-            # 俄文这类原样式画不好的文字，选「原字体」也换（needs_own_font，开关 cad_cyrillic_font）。
+            # 俄文这类原样式画不好的文字，选「原字体」也换（needs_own_font）。
             own_font = needs_own_font(options.target_lang)
             font = compatible_font(options.target_lang) if options.translation_font == "compatible" or own_font else None
             # 多行文字原样式不换时（双语、留着汉字的、表格、引线），译文那一段也套上 Arial。

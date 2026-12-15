@@ -6,7 +6,6 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
 
-from core.internal_switches import WORD_HEADING_SENTENCE_RULE, env_name
 from core.word_document import _collect_numbering_labels, _detect_heading_level
 from core.word_positions import (
     WordPositionFinder,
@@ -131,17 +130,13 @@ def test_section_number():
     assert section_number("2026年计划") == ""
 
 
-def test_heading_switch_off_keeps_old_rule(tmp_path, monkeypatch):
+def test_numbered_sentence_is_not_a_heading(tmp_path):
     doc = Document()
     paragraph = doc.add_paragraph("7 pattes à scellement.")
     labels = _collect_numbering_labels(doc, list(doc.paragraphs))
-    monkeypatch.setenv(env_name(WORD_HEADING_SENTENCE_RULE), "0")
-    assert _detect_heading_level(paragraph, labels) == 1  # 关掉：旧判定
-    monkeypatch.delenv(env_name(WORD_HEADING_SENTENCE_RULE), raising=False)
-    assert _detect_heading_level(paragraph, labels) is None  # 默认开（批测第 3 批）
-    assert _detect_heading_level(paragraph, labels, sentence_rule=True) is None
+    assert _detect_heading_level(paragraph, labels) is None
     heading = doc.add_paragraph("1 概述")
-    assert _detect_heading_level(heading, labels, sentence_rule=True) == 1
+    assert _detect_heading_level(heading, labels) == 1
 
 
 def test_column_follows_the_visible_grid_after_a_horizontal_merge(tmp_path):
@@ -191,11 +186,11 @@ def test_colon_ended_numbered_line_is_still_a_heading(tmp_path):
     doc = Document()
     paragraph = doc.add_paragraph("5 Généralités :")
     labels = _collect_numbering_labels(doc, list(doc.paragraphs))
-    assert _detect_heading_level(paragraph, labels, sentence_rule=True) == 1
+    assert _detect_heading_level(paragraph, labels) == 1
 
 
-def test_switch_on_keeps_numbered_sentences_out_of_the_extracted_section_path(monkeypatch, tmp_path):
-    """开关打开后，抽取给组批、上下文包用的章节路径不再被「7 pattes à scellement.」截断。"""
+def test_numbered_sentences_stay_out_of_the_extracted_section_path(tmp_path):
+    """抽取给组批、上下文包用的章节路径不被「7 pattes à scellement.」截断。"""
     from docx import Document
 
     from core.word_document import extract_word_segments
@@ -212,10 +207,6 @@ def test_switch_on_keeps_numbered_sentences_out_of_the_extracted_section_path(mo
         segments = extract_word_segments(path, target_lang="zh", source_lang="fr")
         return {segment.source: segment.section_path for segment in segments}
 
-    monkeypatch.setenv(env_name(WORD_HEADING_SENTENCE_RULE), "0")
-    old = paths()
-    monkeypatch.delenv(env_name(WORD_HEADING_SENTENCE_RULE), raising=False)
     new = paths()
     last = "Les modules sont constitués de lisses horizontales."
-    assert "7 pattes" in old[last]
     assert "7 pattes" not in new[last] and "3.2 Garde-corps" in new[last]

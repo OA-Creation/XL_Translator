@@ -413,13 +413,12 @@ class TaskTermSession:
             self.whole.hits[text] = fit_standalone_case(translation, text)
 
     def _drop_rule_whole_hits(self) -> None:
-        """内部开关 ``user_rules_skip_memory``：「我的规则」（保护片段、附加要求、核对）命中的句子不直接复用
+        """「我的规则」（保护片段、附加要求、核对）命中的句子不直接复用
         记忆库里自动存的旧整句，交给模型带着规则重新翻；用户手动维护的、始终采用的照用。"""
-        from core.internal_switches import USER_RULES_SKIP_MEMORY, is_enabled
         from core.user_rules.active import ACTIVE_RULES
 
         rules = ACTIVE_RULES.get()
-        if rules is None or not is_enabled(USER_RULES_SKIP_MEMORY):
+        if rules is None:
             return
         assert self.index is not None
         manual_ids = {entry.id for entry in self.index.entries if entry.origin == "manual"}

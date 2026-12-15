@@ -11,14 +11,12 @@ import shutil
 import subprocess
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 from docx import Document
 from lxml import etree
 from openpyxl import load_workbook
 
-from core.internal_switches import OFFICE_CHARTS, env_name
 from core.pptx_charts import NS_C
 from core.word_charts import collect_chart_segments
 from core.word_document import extract_word_segments, write_bilingual_docx
@@ -43,31 +41,23 @@ CHART = "word/charts/chart1.xml"
 A_T = "{http://schemas.openxmlformats.org/drawingml/2006/main}t"
 
 
-def _switch(on: bool):
-    return patch.dict("os.environ", {env_name(OFFICE_CHARTS): "1" if on else "0"})
-
-
-def _write(source: Path, out: Path, *, on: bool = True, translation_only: bool = False) -> Path:
-    with _switch(on):
-        return write_bilingual_docx(
-            source_path=source,
-            output_dir=out,
-            translations=dict(TRANSLATIONS),
-            target_lang="en",
-            output_translation_only=translation_only,
-        )
+def _write(source: Path, out: Path, *, translation_only: bool = False) -> Path:
+    return write_bilingual_docx(
+        source_path=source,
+        output_dir=out,
+        translations=dict(TRANSLATIONS),
+        target_lang="en",
+        output_translation_only=translation_only,
+    )
 
 
 def _texts(data: bytes) -> list[str]:
     return [item.text or "" for item in etree.fromstring(data).iter(A_T)]
 
 
-def test_extract_includes_chart_and_smartart_only_with_the_switch(tmp_path: Path) -> None:
+def test_extract_includes_chart_and_smartart(tmp_path: Path) -> None:
     path = word_with_chart(tmp_path / "a.docx")
-    with _switch(False):
-        assert [s.source for s in extract_word_segments(path, target_lang="en")] == ["销售情况如下图所示。"]
-    with _switch(True):
-        segments = extract_word_segments(path, target_lang="en")
+    segments = extract_word_segments(path, target_lang="en")
     charts = [s for s in segments if s.kind == "chart"]
     assert [s.source for s in charts] == [
         "各产品销售额", "产品", "金额（万元）", "销售额", "苹果", "香蕉", "橙子", "目标值",
@@ -104,16 +94,6 @@ def test_translation_only(tmp_path: Path) -> None:
     with zipfile.ZipFile(output) as package:
         data = package.read("word/diagrams/data1.xml")
     assert "需求调研" not in _texts(data)
-
-
-def test_switch_off_leaves_graphics_byte_identical(tmp_path: Path) -> None:
-    source = word_with_chart(tmp_path / "a.docx")
-    output = _write(source, tmp_path / "out", on=False)
-    with zipfile.ZipFile(source) as before, zipfile.ZipFile(output) as after:
-        for name in before.namelist():
-            # .rels 由 python-docx 重新写（引号写法不同），和图表无关。
-            if name.startswith(("word/charts", "word/diagrams", "word/embeddings")) and not name.endswith(".rels"):
-                assert before.read(name) == after.read(name), name
 
 
 def test_coverage_skips_graphics_already_translated(tmp_path: Path) -> None:

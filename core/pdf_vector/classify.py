@@ -419,10 +419,6 @@ RANGE_WORDS = {
 
 def _range_word(tokens: list[str], lang: str) -> bool:
     """这一行里有一个夹在数字或编号之间的连接短词（不在行首行尾、两边都有数字）。"""
-    from core.internal_switches import PDF_INPLACE_RANGE_WORDS, is_enabled
-
-    if not is_enabled(PDF_INPLACE_RANGE_WORDS):
-        return False
     words = RANGE_WORDS.get(str(lang or "").split("-")[0].casefold())
     if words is None:
         words = set().union(*RANGE_WORDS.values())

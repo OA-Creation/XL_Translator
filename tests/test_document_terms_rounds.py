@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core import document_terms as dt
-from core import internal_switches, tm_manager
+from core import tm_manager
 from core.document_terms import (
     MAX_CANDIDATES,
     MAX_TWO_CHAR_CANDIDATES,
@@ -24,8 +24,6 @@ from core.document_terms import (
 )
 from core.term_session import TaskTermSession
 from engines.base_engine import TranslationEngine
-
-SWITCH = internal_switches.env_name(internal_switches.DOCUMENT_TERMS_ROUNDS)
 
 TM_SETTINGS = SimpleNamespace(
     apply_in_sentences=True,
@@ -63,29 +61,21 @@ def _many_terms_document(count: int = 420) -> tuple[list[str], list[str]]:
 
 
 class RoundCountTests(unittest.TestCase):
-    def test_on_by_default_and_off_is_one_round(self) -> None:
-        with patch.dict("os.environ", {SWITCH: ""}):
-            self.assertTrue(internal_switches.is_enabled(internal_switches.DOCUMENT_TERMS_ROUNDS))
-            self.assertEqual(term_rounds(["字" * 200_000]), 6)
-        with patch.dict("os.environ", {SWITCH: "0"}):
-            self.assertEqual(term_rounds(["字" * 200_000]), 1)
-
     def test_one_round_per_30000_folded_chars_up_to_six(self) -> None:
-        with patch.dict("os.environ", {SWITCH: "1"}):
-            self.assertEqual(term_rounds([]), 1)
-            self.assertEqual(term_rounds(["字" * 30_000]), 1)
-            self.assertEqual(term_rounds(["字" * 15_000, "字" * 15_001]), 2)
-            self.assertEqual(term_rounds(["字" * 90_001]), 4)
-            self.assertEqual(term_rounds(["字" * 1_000_000]), 6)
-            # 拉丁文字每 3 个字符折 1 个字：9 万个字母才 3 万折算字。
-            self.assertEqual(term_rounds(["a" * 90_000]), 1)
-            self.assertEqual(term_rounds(["a" * 90_003]), 2)
+        self.assertEqual(term_rounds([]), 1)
+        self.assertEqual(term_rounds(["字" * 30_000]), 1)
+        self.assertEqual(term_rounds(["字" * 15_000, "字" * 15_001]), 2)
+        self.assertEqual(term_rounds(["字" * 90_001]), 4)
+        self.assertEqual(term_rounds(["字" * 1_000_000]), 6)
+        # 拉丁文字每 3 个字符折 1 个字：9 万个字母才 3 万折算字。
+        self.assertEqual(term_rounds(["a" * 90_000]), 1)
+        self.assertEqual(term_rounds(["a" * 90_003]), 2)
 
     def test_bench_can_shrink_the_round_size(self) -> None:
-        with patch.dict("os.environ", {SWITCH: "1", dt.ROUND_CHARS_ENV: "5000"}):
+        with patch.dict("os.environ", {dt.ROUND_CHARS_ENV: "5000"}):
             self.assertEqual(term_rounds(["字" * 12_000]), 3)
         for bad in ("0", "-5", "abc"):
-            with patch.dict("os.environ", {SWITCH: "1", dt.ROUND_CHARS_ENV: bad}):
+            with patch.dict("os.environ", {dt.ROUND_CHARS_ENV: bad}):
                 self.assertEqual(term_rounds(["字" * 12_000]), 1)
 
 
@@ -281,16 +271,12 @@ class SessionRoundTests(unittest.TestCase):
         picker = _CountingPicker()
         return session.add_document_terms(self.texts, picker), picker
 
-    def test_short_document_or_switch_off_asks_once(self) -> None:
-        with patch.dict("os.environ", {SWITCH: "1"}):
-            added, picker = self._add()  # 这份文档不到 3 万折算字
-        self.assertEqual((added, picker.calls), (1, [1]))
-        with patch.dict("os.environ", {SWITCH: "0"}), patch.object(dt, "ROUND_FOLDED_CHARS", 1000):
-            added, picker = self._add()
+    def test_short_document_asks_once(self) -> None:
+        added, picker = self._add()  # 这份文档不到 3 万折算字
         self.assertEqual((added, picker.calls), (1, [1]))
 
     def test_long_document_asks_in_rounds(self) -> None:
-        with patch.dict("os.environ", {SWITCH: "1"}), patch.object(dt, "ROUND_FOLDED_CHARS", 3000):
+        with patch.object(dt, "ROUND_FOLDED_CHARS", 3000):
             added, picker = self._add()
         self.assertEqual(picker.calls, [3])  # 420 个词：150 + 150 + 120
         self.assertEqual(added, 3)

@@ -15,7 +15,6 @@ from zipfile import BadZipFile, ZipFile
 from lxml import etree
 from openpyxl.formula import Tokenizer
 
-from core.internal_switches import OFFICE_CHARTS, is_enabled
 from core.xlsx_patcher import is_generated_original_sheet_title
 
 _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -23,8 +22,7 @@ _CHART = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 _PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 _FORMULA_TAGS = {f"{{{_MAIN}}}{name}" for name in ("f", "definedName", "formula", "formula1", "formula2")}
 _FORMULA_TAGS.add(f"{{{_CHART}}}f")
-#: 新式图表（瀑布图、旭日图等，xl/charts/chartExN.xml）里的引用。以前不认，带这类图表的工作簿
-#: 整本不改表名；跟着图表翻译开关（office_charts）一起放开。
+#: 新式图表（瀑布图、旭日图等，xl/charts/chartExN.xml）里的引用：和普通公式一样改表名。
 _CHART_EX_FORMULA = "{http://schemas.microsoft.com/office/drawing/2014/chartex}f"
 _INVALID_TITLE = re.compile(r"[\\/*?:\[\]]")
 _DYNAMIC = re.compile(r"\b(?:_xlfn\.)?INDIRECT\s*\(", re.I)
@@ -177,7 +175,7 @@ def _has_direct_reference(value: str, plan: dict[str, str]) -> bool:
     return False
 
 
-def _rewrite_part(filename: str, data: bytes, plan: dict[str, str], *, chart_ex: bool = False) -> bytes:
+def _rewrite_part(filename: str, data: bytes, plan: dict[str, str]) -> bytes:
     if not filename.endswith((".xml", ".rels")):
         return data
     known_part = (filename == "xl/workbook.xml" or filename.startswith("xl/worksheets/")
@@ -200,7 +198,7 @@ def _rewrite_part(filename: str, data: bytes, plan: dict[str, str], *, chart_ex:
             if current in plan:
                 node.set("name", plan[current])
                 dirty = True
-        if known_part and (node.tag in _FORMULA_TAGS or (node.tag == _CHART_EX_FORMULA and chart_ex)) and node.text:
+        if known_part and (node.tag in _FORMULA_TAGS or node.tag == _CHART_EX_FORMULA) and node.text:
             handled_text = True
             changed = _rewrite_formula(node.text, plan)
             if changed != node.text:
@@ -255,12 +253,11 @@ def rename_worksheets(source: str | Path, destination: str | Path, requested: di
                 workbook = etree.fromstring(package.read("xl/workbook.xml"))
                 names = [node.get("name", "") for node in workbook.iter(f"{{{_MAIN}}}sheet")]
                 plan = _plans(names, requested)
-                chart_ex = is_enabled(OFFICE_CHARTS)
                 if plan:
                     with ZipFile(stage, "w") as output:
                         for info in package.infolist():
                             original = package.read(info.filename)
-                            changed = _rewrite_part(info.filename, original, plan, chart_ex=chart_ex)
+                            changed = _rewrite_part(info.filename, original, plan)
                             if changed != original:
                                 changed_parts.append(info.filename)
                             output.writestr(info, changed)

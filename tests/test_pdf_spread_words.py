@@ -30,19 +30,16 @@ def _justified(word_list, x0, x1):
     return words
 
 
-def test_justified_capitals_line_joins_when_ends_differ_under_a_point(monkeypatch):
+def test_justified_capitals_line_joins_when_ends_differ_under_a_point():
     # rtcm-bee 第 2 页：这一行右边 459.9，另两行 460.6、459.8；以前取整成 460、461 差了 1.1，一个词一截分开翻
     full = _pieces([(133.9, "X" * 54)], 158) + _pieces([(133.9, "Y" * 54)], 201)
     full[0][0][-1] = (full[0][0][-1][0], fitz.Rect(454.0, 158, 460.6, 170), full[0][0][-1][2])
     full[1][0][-1] = (full[1][0][-1][0], fitz.Rect(454.0, 201, 459.8, 213), full[1][0][-1][2])
     spread = _pieces(_justified(["UNE", "GRANDE", "PARTIE", "DE", "SE", "COURS", "EST", "PRISE"], 133.9, 459.9), 137)
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_SPREAD_JOIN", "0")
-    assert len(_join_spread_lines(full + spread, drawings=[])) == 2 + 8  # 开关关着：照旧
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_SPREAD_JOIN", "1")
     assert "UNE GRANDE PARTIE DE SE COURS EST PRISE" in _texts(_join_spread_lines(full + spread, drawings=[]))
 
 
-def test_narrow_column_with_wide_gaps_joins_when_switched_on(monkeypatch):
+def test_narrow_column_with_wide_gaps_joins():
     # rtcm-bee 第 4 页：窄栏两端对齐，词距拉到三四个字高，整栏的行都是一个词一截
     size = 9.0
     lines = [["Opportunités", "d'investis"], ["dans", "de", "nouvelles"],
@@ -52,13 +49,11 @@ def test_narrow_column_with_wide_gaps_joins_when_switched_on(monkeypatch):
         pieces += _pieces(_justified(words, 327.0, 461.0), 668 + 11 * n, size=size)
     pieces += _pieces([(327.0, "x" * 22 + "y")], 701, size=size)  # 最后一行：一截排满
     pieces[-1][0][-1] = (pieces[-1][0][-1][0], fitz.Rect(455.0, 701, 461.0, 710), pieces[-1][0][-1][2])
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_SPREAD_JOIN", "1")
     texts = _texts(_join_spread_lines(pieces, drawings=[]))
     assert "dans de nouvelles" in texts and "infras relatives aux" in texts and "Opportunités d'investis" in texts, texts
 
 
-def test_table_cells_stay_apart_when_switched_on(monkeypatch):
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_SPREAD_JOIN", "1")
+def test_table_cells_stay_apart():
     # 两格一行（名称、数值），每行两头一样：数值不接
     rows = [p for y in (100, 114, 128) for p in _pieces([(54, "Prix"), (250, "1200")], y)]
     assert len(_join_spread_lines(rows, drawings=[])) == 6
@@ -82,29 +77,23 @@ def test_leftover_function_words_between_chinese():
     assert leftover_function_words("Régie des eaux AVEC LE", ok) == []
 
 
-def test_capital_sentence_left_in_chinese_fails_when_switched_on(monkeypatch):
+def test_capital_sentence_left_in_chinese_fails():
     from core.translation_filter import validate_translation
 
     source = "UNE GRANDE PARTIE DE SE COURS EST PRISE INTÉGRALEMENT DU DISPOSITIF DE FORMATION"
     bad = "UNE GRANDE PARTIE DE SE 课程 EST PRISE"
-    monkeypatch.setenv("TRANSLATOR_SWITCH_UNTRANSLATED_SOURCE_WORDS", "0")
-    assert validate_translation(source, bad, target_lang="zh", source_lang="fr").is_pass
-    monkeypatch.setenv("TRANSLATOR_SWITCH_UNTRANSLATED_SOURCE_WORDS", "1")
     assert validate_translation(source, bad, target_lang="zh", source_lang="fr").is_fail
     for src, ok in (("ADEREE – ADEME AVEC LE SOUTIEN DU FFEM", "在 ADEREE – ADEME 合作下、FFEM 支持下"),
                     (source, "本课程的大部分内容完整取自培训体系")):
         assert validate_translation(src, ok, target_lang="zh", source_lang="fr").is_pass, ok
 
 
-def test_filled_paragraph_stops_at_its_column_on_a_single_column_page(monkeypatch):
+def test_filled_paragraph_stops_at_its_column_on_a_single_column_page():
     # rtcm-bee 第 2 页：单栏幻灯片上排满的一段，以前译文一行写到页边（右上角的日期把整页墨迹框撑宽）
     from core.pdf_vector.writeback import _column_end_along
 
     geo = [(134.0, 326.0, 143.0, 12.0), (134.0, 326.5, 164.0, 12.0), (134.0, 270.0, 229.0, 12.0)]
     row = {"display_box": [134, 137, 460, 235], "display_rotation": 0}
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_COLUMN_EDGE", "0")
-    assert _column_end_along(geo, 0, [], [row], row) is None
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_COLUMN_EDGE", "1")
     assert _column_end_along(geo, 0, [], [row], row) == 460.5
     # 右边参差不齐的段落照旧不限
     ragged = [(134.0, 300.0, 143.0, 12.0), (134.0, 200.0, 164.0, 12.0)]

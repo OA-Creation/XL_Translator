@@ -283,20 +283,15 @@ def _header_cell(texts, x0=100, x1=260, top=80, line=22):
     return rows, walls, borders
 
 
-def test_lines_stacked_in_one_table_cell_join_when_switched_on(monkeypatch):
+def test_lines_stacked_in_one_table_cell_join():
     # 报价单（12-07）表头「Prix / Unitaire / H.T en / Dhs」以前一行一条，「H.T en」原样留着
     rows, walls, borders = _header_cell(["Prix", "Unitaire", "H.T en", "Dhs"])
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_CELL_STACK", "0")
     out = extract.group_paragraphs(rows, walls, borders)
-    assert len(out) == 4                                   # switch off: as before
-    monkeypatch.delenv("TRANSLATOR_SWITCH_PDF_INPLACE_CELL_STACK", raising=False)
-    out = extract.group_paragraphs(rows, walls, borders)   # 默认开（批测第 4 批）
     assert [o["source_text"] for o in out] == ["Prix Unitaire H.T en Dhs"]
     assert out[0]["line_texts"] == ["Prix", "Unitaire", "H.T en", "Dhs"]
 
 
-def test_cell_stacks_leave_long_lines_labels_and_numbers_alone(monkeypatch):
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PDF_INPLACE_CELL_STACK", "1")
+def test_cell_stacks_leave_long_lines_labels_and_numbers_alone():
     for texts in (["Montant total :", "170 000,00"], ["170 000,00", "34 000,00"],
                   ["Fourniture et pose des canalisations", "Terrassement en pleine masse"]):
         rows, walls, borders = _header_cell(texts, x1=420)

@@ -1,7 +1,7 @@
 """「按文件」的走法跳过已经是目标语言的内容（R1.2，``rules_text.skip_target_language``；整体审查 12-05 第 15 条③）。
 
 - 判断本身：像原文的一定翻；有目标语言证据的才跳过；拿不准、夹杂、自动识别时只有汉字的照常翻；
-- 用假模型真的翻一份文本：开关关着时英文段照旧发给模型（以前的样子），开着时不发、原样写回、日志说一句。
+- 用假模型真的翻一份文本：英文段不发给模型、原样写回、日志说一句。
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core.api_config_check import ApiConfigCheckResult
-from core.internal_switches import SKIP_TARGET_LANGUAGE, env_name
 from core.review_edit import store
 from core.translation_core.hooks import DedupScope, Position
 from core.translation_core.registry import REGISTRY, check_registry
@@ -60,11 +59,11 @@ def test_judgement(source: str, target: str, text: str, skipped: bool) -> None:
     assert (job.skipped.get("u1") == "target_language") is skipped
 
 
-def test_registered_first_in_unit_select_behind_its_switch() -> None:
+def test_registered_first_in_unit_select() -> None:
     assert check_registry() == []
     rule = next(rule for rule in REGISTRY if rule.id == "R1.2")
     assert rule.scope is DedupScope.FILE and rule.position is Position.UNIT_SELECT
-    assert rule.when.switch == SKIP_TARGET_LANGUAGE
+    assert rule.when.switch is None
 
 
 class FakeEngine:
@@ -100,32 +99,27 @@ class SkipTargetLanguageTaskTests(IsolatedAppDataTestCase):
         self.path = Path(temporary.name) / "a.txt"
         self.path.write_text(f"主体结构采用钢筋混凝土。\n\n{ENGLISH}\n", encoding="utf-8")
 
-    def _run(self, *, on: bool) -> tuple[str, list[str]]:
-        with patch.dict("os.environ", {env_name(SKIP_TARGET_LANGUAGE): "1" if on else "0"}):
-            response = self.client.post(
-                "/api/tasks",
-                json={"surface": "ext:text", "source_path": str(self.path), "options": {"target_lang": "en", "source_lang": "zh"}},
-            )
-            self.assertLess(response.status_code, 300, response.text)
-            task_id = response.json()["task_id"]
-            deadline = time.monotonic() + 60
-            status: dict = {}
-            while time.monotonic() < deadline:
-                status = self.client.get(f"/api/tasks/{task_id}").json()
-                if status.get("terminal"):
-                    break
-                time.sleep(0.05)
+    def _run(self) -> tuple[str, list[str]]:
+        response = self.client.post(
+            "/api/tasks",
+            json={"surface": "ext:text", "source_path": str(self.path), "options": {"target_lang": "en", "source_lang": "zh"}},
+        )
+        self.assertLess(response.status_code, 300, response.text)
+        task_id = response.json()["task_id"]
+        deadline = time.monotonic() + 60
+        status: dict = {}
+        while time.monotonic() < deadline:
+            status = self.client.get(f"/api/tasks/{task_id}").json()
+            if status.get("terminal"):
+                break
+            time.sleep(0.05)
         ledger = store.load_ledger(task_id)
         assert ledger is not None
         output = Path(ledger["files"][0]["output_path"]).read_text(encoding="utf-8")
         return output, [str(line.get("message")) for line in status.get("logs") or []]
 
-    def test_off_sends_english_to_the_model(self) -> None:
-        self._run(on=False)
-        self.assertIn(ENGLISH, SENT)
-
-    def test_on_keeps_english_as_is_without_asking(self) -> None:
-        output, logs = self._run(on=True)
+    def test_keeps_english_as_is_without_asking(self) -> None:
+        output, logs = self._run()
         self.assertNotIn(ENGLISH, SENT)
         self.assertIn("主体结构采用钢筋混凝土。", SENT)
         self.assertIn(ENGLISH, output)

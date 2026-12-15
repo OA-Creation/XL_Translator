@@ -15,7 +15,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from core.internal_switches import ALIGN_DOCUMENT_TERMS, DEDUP_ACROSS_FILES, FULL_REVIEW, PDF_REFLOW_CORE, env_name
+from core.internal_switches import CAD_TARGET_LANGUAGE_CHECK, env_name
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, TaskFacts, registered_rule
 from core.translation_core.user_flow import COLUMN_KEYS, COLUMNS, HIDDEN, STAGES, cell, flow_table, unlisted_rules
@@ -47,48 +47,43 @@ def test_every_registered_step_has_a_user_facing_line() -> None:
             for text in (step.name.zh, step.name.en, step.name.fr):
                 assert text.strip()
             assert set(step.static) <= set(COLUMN_KEYS)
-            assert set(step.switched) <= set(COLUMN_KEYS)
 
 
-def test_full_review_row_follows_its_switch() -> None:
+def test_full_review_row_is_enabled_for_office_and_files() -> None:
     step = _step("R7.7")
-    with switches(**{FULL_REVIEW: True}):
-        assert cell(step, _column("excel")) is True
-        assert cell(step, _column("word")) is True
-    with switches(**{FULL_REVIEW: False}):
-        assert cell(step, _column("excel")) is False
-        assert cell(step, _column("word")) is False
+    assert cell(step, _column("excel")) is True
+    assert cell(step, _column("word")) is True
+    assert cell(step, _column("file")) is True
 
 
-def test_dedup_cell_for_file_formats_follows_its_switch() -> None:
+def test_switched_row_follows_its_active_switch() -> None:
+    step = _step("R6.10")
+    with switches(**{CAD_TARGET_LANGUAGE_CHECK: True}):
+        assert cell(step, _column("cad")) is True
+    with switches(**{CAD_TARGET_LANGUAGE_CHECK: False}):
+        assert cell(step, _column("cad")) is False
+
+
+def test_dedup_cell_for_file_formats_is_whole_batch() -> None:
     step = next(step for stage in STAGES for step in stage.steps if step.name.zh.startswith("相同的句子"))
-    with switches(**{DEDUP_ACROSS_FILES: True}):
-        assert cell(step, _column("file")).zh == "整批文件"
-    with switches(**{DEDUP_ACROSS_FILES: False}):
-        assert cell(step, _column("file")).zh == "单个文件内"
+    assert cell(step, _column("file")).zh == "整批文件"
     assert cell(step, _column("excel")).zh == "整批文件"
 
 
-def test_pdf_text_column_follows_the_reflow_core_switch() -> None:
-    """PDF 文字页接进「按文件」的统一核心（pdf_reflow_core）后，这一列和「PPT、文本、字幕」一样按登记表算；
-    关着时只有段落重排组件自己的几格。"""
+def test_pdf_text_column_runs_the_file_flow() -> None:
+    """PDF 文字页的段落走「按文件」的统一核心：这一列和「PPT、文本、字幕」一样按登记表算。"""
     pdf, files = _column("pdf_text"), _column("file")
     rows = [step for stage in STAGES for step in stage.steps]
     by_name = {step.name.zh: step for step in rows}
-    with switches(**{PDF_REFLOW_CORE: True}):
-        assert cell(_step("R9.1"), pdf) is True  # 整句存记忆库
-        assert cell(_step("R2.1"), pdf) is True  # 段内格式（BabelDOC 的 <style>）
-        assert cell(by_name["记忆库中已有的整句直接采用"], pdf) is True
-        assert cell(by_name["相同的句子只翻译一次，各处译法相同"], pdf).zh == "单个文件内"
-        # 走法相同的登记工序，两列一样
-        for step in rows:
-            if step.ids and any(rule.id in step.ids and rule.scope is DedupScope.FILE for rule in REGISTRY):
-                assert cell(step, pdf) == cell(step, files), step.name.zh
-        assert flow_table()["note"]["zh"].startswith("PDF 的文字页由「段落重排组件」取出段落")
-    with switches(**{PDF_REFLOW_CORE: False}):
-        assert cell(_step("R9.1"), pdf) is False
-        assert cell(by_name["记忆库中已有的整句直接采用"], pdf) is False
-        assert "目前只带补充要求" in flow_table()["note"]["zh"]
+    assert cell(_step("R9.1"), pdf) is True  # 整句存记忆库
+    assert cell(_step("R2.1"), pdf) is True  # 段内格式（BabelDOC 的 <style>）
+    assert cell(by_name["记忆库中已有的整句直接采用"], pdf) is True
+    assert cell(by_name["相同的句子只翻译一次，各处译法相同"], pdf).zh == "单个文件内"
+    # 走法相同的登记工序，两列一样
+    for step in rows:
+        if step.ids and any(rule.id in step.ids and rule.scope is DedupScope.FILE for rule in REGISTRY):
+            assert cell(step, pdf) == cell(step, files), step.name.zh
+    assert flow_table()["note"]["zh"].startswith("PDF 的文字页由「段落重排组件」取出段落")
 
 
 def test_format_exceptions_and_labels_stay_in_their_column() -> None:
@@ -106,13 +101,9 @@ def test_document_terms_for_files_is_registered_and_drives_the_executor_conditio
     rule = registered_rule("R7.1", DedupScope.FILE)
     smart = TaskFacts(target_lang="en", source_lang="", mode="", smart=True)
     plain = TaskFacts(target_lang="en", source_lang="", mode="", smart=False)
-    with switches(**{ALIGN_DOCUMENT_TERMS: True}):
-        assert rule.when.holds(smart)
-        assert not rule.when.holds(plain)
-        assert cell(_step("R7.1"), _column("file")) is True
-    with switches(**{ALIGN_DOCUMENT_TERMS: False}):
-        assert not rule.when.holds(smart)
-        assert cell(_step("R7.1"), _column("file")) is False
+    assert rule.when.holds(smart)
+    assert not rule.when.holds(plain)
+    assert cell(_step("R7.1"), _column("file")) is True
 
 
 def test_table_shape() -> None:

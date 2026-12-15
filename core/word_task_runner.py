@@ -183,9 +183,8 @@ from core.word_layout_fixes import join_wrapped_line_breaks_in_file
 from core.word_revisions import RevisionWriteStats, normalize_revision_mode
 from core.nothing_translated import NothingTranslatedError, nothing_translated_message
 from core.unit_order import build_word_order as build_word_unit_order
-from core.unit_order import enabled as unit_order_enabled
 from core import typography_step
-from core.context_pack import ContextPack, context_level, has_anaphora, skeleton_enabled
+from core.context_pack import ContextPack, has_anaphora
 from translator_adapter.labels import normalize_label
 from core.translation_core.rules_memory import final_text as tm_final_text
 from core.translation_core.rules_memory import store_pairs, write_memory_safely
@@ -196,7 +195,6 @@ from core.review_edit import record as review_record
 from core.review_edit import replay as review_replay
 from core.translation_core.task_job import TaskJob
 from core import full_review_step
-from core.numbered_batch import numbered_enabled
 from core.word_batching import (
     WordBatchRunStats,
     _join_translated_parts,
@@ -4674,17 +4672,11 @@ def _build_cell_lines_retry_prompt(retry_prompt: str, line_count: int) -> str:
 
 
 def _build_word_batch_prompt(system_prompt: str) -> str:
-    if numbered_enabled():
-        # 带编号返回（工作包 2b）：返回的是编号对照，不再说「数组长度」。
-        items = (
-            "2. 必须完整翻译每个词条，不能跳过、合并、摘要或只翻译前半段。\n"
-            "3. 每个编号都要返回它自己那一条的完整译文，一条对一条。\n"
-        )
-    else:
-        items = (
-            "2. 必须完整翻译每个数组项，不能跳过、合并、摘要或只翻译前半段。\n"
-            "3. 输出数组长度必须与输入完全一致，并按原顺序一一对应。\n"
-        )
+    # 带编号返回（工作包 2b）：返回的是编号对照，不说「数组长度」。
+    items = (
+        "2. 必须完整翻译每个词条，不能跳过、合并、摘要或只翻译前半段。\n"
+        "3. 每个编号都要返回它自己那一条的完整译文，一条对一条。\n"
+    )
     return (
         f"{system_prompt}\n\n"
         "Word 文档段落翻译规则：\n"
@@ -4834,26 +4826,17 @@ class _WordCoreShell:
 
     def build_order(self, job: TaskJob) -> None:
         runner = self.runner
-        # 有序组批（工作包 2a，内部开关 ordered_batching）：待译段落按文档里的先后排，分批不跨文件、
+        # 有序组批（工作包 2a）：待译段落按文档里的先后排，分批不跨文件、
         # 尽量不跨章节和表格。上下文包（工作包 3a）：读章节时顺带记下标题路径和表头，每批请求附上。
-        job.context_pack = (
-            ContextPack()
-            if unit_order_enabled() and (context_level() > 0 or skeleton_enabled())
-            else None
-        )
+        job.context_pack = ContextPack()
         runner._context_pack = job.context_pack
-        job.unit_order = (
-            runner._build_unit_order(
-                process_paths=self.process_paths,
-                file_texts=self.file_texts,
-                segment_locations=self.segment_locations,
-                context_pack=job.context_pack,
-            )
-            if unit_order_enabled()
-            else None
+        job.unit_order = runner._build_unit_order(
+            process_paths=self.process_paths,
+            file_texts=self.file_texts,
+            segment_locations=self.segment_locations,
+            context_pack=job.context_pack,
         )
-        if job.context_pack is not None:
-            logger.info(f"[上下文包] Word：{job.context_pack.summary()}")
+        logger.info(f"[上下文包] Word：{job.context_pack.summary()}")
 
     def memory_pairs(self, job: TaskJob) -> dict[str, set[str]]:
         # 记忆库按「文件预检 → 这个文件的文字 → 实际语言对」查，和 Excel 一样：整个任务的词池拿每个

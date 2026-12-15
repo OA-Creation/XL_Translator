@@ -715,10 +715,8 @@ def _untranslated_source_words(original: str, translated: str) -> list[str]:
     括号引号里的（模型特意留的原文注释）；一串外文里有大写词的是名字（「Régie des eaux」），除非里面小写词典词
     有 4 个以上（「Deux cent quatre mille dirham」那样整句没翻）；全大写的一串里原文词典词 4 个以上、带虚词的
     也算（「UNE GRANDE PARTIE DE SE COURS」）。第 4 批批测（12-07）以前把机构名里的 des、eaux
-    也判成照抄，逼模型改。内部开关 ``untranslated_source_words`` 关着时不查。"""
-    from core.internal_switches import UNTRANSLATED_SOURCE_WORDS, is_enabled
-
-    if not is_enabled(UNTRANSLATED_SOURCE_WORDS) or _contains_chinese(original):
+    也判成照抄，逼模型改。"""
+    if _contains_chinese(original):
         return []
     tran = _ASIDE_RE.sub(" ", _URLISH_RE.sub(" ", translated))
     if not _LOWER_WORD_RE.search(tran) and not _CAPS_RUN_RE.search(tran):

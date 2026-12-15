@@ -8,21 +8,18 @@
 图纸里的表格一格宽、一行高，「紧挨着」的范围里常常一个字都没有：断路器那一列的「合」「分」
 离左边的「1#进线」十几个字高、离上面的表头三四个字高，以前什么上下文都没有，几次翻译在
 closed / ensemble / minute 之间乱跳。现在再按位置认行和列（core.grid_context）：同一行左右
-最近的文字、同一列往上连着的文字（最上面那段多半是表头），也写进这一行
-（内部开关 grid_context）。
+最近的文字、同一列往上连着的文字（最上面那段多半是表头），也写进这一行。
 """
 from __future__ import annotations
 
 from core.grid_context import GridIndex, TextBox, describe
-from core.internal_switches import GRID_CONTEXT, is_enabled
 
 from .common import norm_text
 from .extract import _geo
 
 SHORT_WORDS = 2
 SHORT_CHARS = 24
-MAX_LABELS = 40
-MAX_LABELS_GRID = 60  # 认行和列时多给一些：图纸表格里的短格子多
+MAX_LABELS = 60  # 认行和列，图纸表格里的短格子多
 MAX_NEIGHBOURS = 4
 NEIGHBOUR_CHARS = 40
 
@@ -77,19 +74,13 @@ def _box(key, rot: int, box, text: str) -> TextBox:
 
 def neighbour_lines(rows: list[dict], labels: list[dict]) -> list[str]:
     """One line per distinct short label in ``labels``: it and its nearest lines, in reading order,
-    then (switch ``grid_context``) the text on the same table row and up the same column."""
+    then the text on the same table row and up the same column."""
     units = [u for u in _units(rows) if any(c.isalpha() for c in u[3])]
-    grid = None
-    unit_key: dict[int, tuple[str, int]] = {}
-    if is_enabled(GRID_CONTEXT):
-        grid = GridIndex(_box(("unit", i), rot, box, text) for i, (_o, rot, box, text) in enumerate(units))
-        unit_key = {id(o): ("unit", i) for i, (o, _r, _b, _t) in enumerate(units) if not o.get("line_boxes")}
+    grid = GridIndex(_box(("unit", i), rot, box, text) for i, (_o, rot, box, text) in enumerate(units))
+    unit_key = {id(o): ("unit", i) for i, (o, _r, _b, _t) in enumerate(units) if not o.get("line_boxes")}
     picked = [r for r in labels if r.get("display_box") and is_short(r["source_text"]) and not r.get("line_boxes")]
-    limit = MAX_LABELS
-    if grid is not None:
-        # 字少的最容易译错，先给；同样长的按页面上的先后
-        picked.sort(key=lambda r: len(norm_text(r["source_text"])))
-        limit = MAX_LABELS_GRID
+    # 字少的最容易译错，先给；同样长的按页面上的先后
+    picked.sort(key=lambda r: len(norm_text(r["source_text"])))
     out: list[str] = []
     seen: set[str] = set()
     for r in picked:
@@ -108,11 +99,9 @@ def neighbour_lines(rows: list[dict], labels: list[dict]) -> list[str]:
                 near.append((d, go, text))
         near.sort(key=lambda x: x[0])
         near = near[:MAX_NEIGHBOURS]
-        table = ""
-        if grid is not None:
-            shown = {norm_text(text) for _d, _go, text in near}
-            me = _box(unit_key.get(id(r), ("label", id(r))), rot, r["display_box"], r["source_text"])
-            table = describe(grid.place(me), skip=lambda text: norm_text(text) in shown)
+        shown = {norm_text(text) for _d, _go, text in near}
+        me = _box(unit_key.get(id(r), ("label", id(r))), rot, r["display_box"], r["source_text"])
+        table = describe(grid.place(me), skip=lambda text: norm_text(text) in shown)
         if not near and not table:
             continue
         seen.add(key)
@@ -130,7 +119,7 @@ def neighbour_lines(rows: list[dict], labels: list[dict]) -> list[str]:
         if table:
             out_line += "；" + table
         out.append(out_line)
-        if len(out) >= limit:
+        if len(out) >= MAX_LABELS:
             break
     return out
 

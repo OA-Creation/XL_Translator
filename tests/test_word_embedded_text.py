@@ -8,7 +8,6 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from unittest.mock import patch
 
 from docx import Document
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
@@ -17,7 +16,6 @@ from docx.opc.part import Part
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from core.internal_switches import OFFICE_CHARTS, env_name
 from core.word_coverage import build_word_coverage_plan, write_untranslated_docx
 from core.word_document import (
     detect_hidden_word_content,
@@ -507,16 +505,6 @@ class WordChartAndSmartArtTests(unittest.TestCase):
             )
         )
         doc.save(self.source)
-
-    def test_chart_and_diagram_labels_stay_out_of_the_translation_scope(self) -> None:
-        # 开关 office_charts 关着时的老行为；开着时图表、SmartArt 的文字也翻，见 tests/test_word_charts.py。
-        with patch.dict("os.environ", {env_name(OFFICE_CHARTS): "0"}):
-            sources = [
-                segment.source
-                for segment in extract_word_segments(self.source, target_lang="fr")
-            ]
-        # 图表系列名「销售额」和 SmartArt 的「进度计划」都不在正文遍历范围内。
-        self.assertEqual(sources, ["正文原文"])
 
     def test_chart_and_diagram_parts_are_copied_byte_for_byte(self) -> None:
         output = write_bilingual_docx(

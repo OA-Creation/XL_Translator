@@ -266,7 +266,7 @@ class PdfBabelDocPagesMixin:
                 except Exception as exc:  # noqa: BLE001 - translate without the glossary rather than not at all
                     logger.opt(exception=exc).warning("[PDF] 读取记忆库「始终采用」的词条失败")
                     glossary = []
-            # 开关关着时 BabelDOC 收到的参数和以前一模一样（不多传 plain_only）。
+            # 没有文本翻译服务（_reflow_core_wanted 为假）时 BabelDOC 自己整批问模型，不传 plain_only。
             plain: dict[str, Any] = {"plain_only": True} if core else {}
             lang_in = self._babeldoc_source_lang(source, pages)
             font_family = self._reflow_font_family(source, pages)
@@ -366,24 +366,21 @@ class PdfBabelDocPagesMixin:
         if self.__dict__.get("_reflow_retry") is None:
             self._pretranslated_pages = finished
 
-    # ── 接统一核心（开关 pdf_reflow_core，core/pdf_reflow_core.py） ─────────────
+    # ── 接统一核心（core/pdf_reflow_core.py） ─────────────
 
     def _reflow_core_wanted(self) -> bool:
-        from core.internal_switches import PDF_REFLOW_CORE, is_enabled
-
-        return is_enabled(PDF_REFLOW_CORE) and getattr(self._inplace_hooks, "text_service", None) is not None
+        return getattr(self._inplace_hooks, "text_service", None) is not None
 
     def _reflow_term_memory(self) -> Any:
         """这次任务段落重排用的记忆库会话（一次任务一份；「自动识别场景」时带统一用词，与 PPT、文本相同）。"""
         if self._reflow_memory is None:
             from core.document_terms import make_term_picker
-            from core.internal_switches import ALIGN_DOCUMENT_TERMS, is_enabled
             from engines.base_engine import engine_supports_chat
 
             service = self._inplace_hooks.text_service
             option: dict[str, Any] = {}
             settings = getattr(service, "settings", None)
-            if is_enabled(ALIGN_DOCUMENT_TERMS) and getattr(service, "smart_mode", False) and settings is not None:
+            if getattr(service, "smart_mode", False) and settings is not None:
                 engine = service.engine()
                 if engine_supports_chat(engine):
                     option["term_picker"] = make_term_picker(settings, engine, target_lang=service.target_lang,
@@ -501,8 +498,6 @@ class PdfBabelDocPagesMixin:
         bind_pages: list[int] | None = None,
     ) -> None:
         """在内存记录本次 BabelDOC 批次的段落实例、译文定稿与初检原因，供任务收尾写台账。"""
-        from core.internal_switches import PDF_REFLOW_URL_GAPS, is_enabled
-
         all_items = list(getattr(lookup, "_collected_items", None) or ())
         allowed_pages = set(batch_pages)
         scoped_items = [
@@ -518,7 +513,7 @@ class PdfBabelDocPagesMixin:
             "lang_out": str(lang_out or ""),
             "font_family": str(font_family or ""),
             "babeldoc_version": str(babeldoc_version or ""),
-            "url_gaps_enabled": bool(is_enabled(PDF_REFLOW_URL_GAPS)),
+            "url_gaps_enabled": True,
             "collected_items": scoped_items,
             "answers": dict(getattr(lookup, "_outcome_answers", None) or {}),
             "review_by_source": {

@@ -35,7 +35,6 @@ from core.batch_tiers import (
     watching_batch,
 )
 from core.engine_dispatcher import TranslationBatchRunStats, _build_text_batches, translate_texts
-from core.internal_switches import ADAPTIVE_BATCH, NUMBERED_RETURN, env_name
 from core.model_roles import EffectiveModelConfig
 from core.model_throughput import model_throughput_key
 from core.numbered_batch import NumberedParseError
@@ -68,8 +67,6 @@ MODEL = EffectiveModelConfig(
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
     monkeypatch.delenv(batch_tiers.FIXED_TIER_ENV, raising=False)
-    monkeypatch.delenv(env_name(ADAPTIVE_BATCH), raising=False)
-    monkeypatch.setenv(env_name(NUMBERED_RETURN), "1")
     with patch("core.engine_dispatcher._backoff_sleep", lambda *args, **kwargs: None):
         yield
 
@@ -276,17 +273,12 @@ def _settings(**profile) -> AppSettings:
 @pytest.fixture
 def luna_tested(monkeypatch):
     monkeypatch.setattr(batch_tiers, "TESTED_MODELS", (ModelCeiling("gpt-6-luna", max_tier=3),))
-    monkeypatch.setenv(env_name(ADAPTIVE_BATCH), "1")
 
 
-def test_untested_models_and_the_switch_off_keep_the_old_fixed_batch(monkeypatch):
+def test_untested_models_keep_the_old_fixed_batch(monkeypatch):
     settings = _settings()
     rate = resolve_surface_rate(settings, "excel", mode="cloud")
-    assert task_sizer(settings, "excel", rate, MODEL).adaptive  # 默认开，gpt-6-luna 量过
-    monkeypatch.setenv(env_name(ADAPTIVE_BATCH), "0")
-    sizer = task_sizer(settings, "excel", rate, MODEL)
-    assert not sizer.adaptive and sizer.tier == 1  # 开关关着
-    monkeypatch.setenv(env_name(ADAPTIVE_BATCH), "1")
+    assert task_sizer(settings, "excel", rate, MODEL).adaptive  # gpt-6-luna 量过
     assert not task_sizer(settings, "excel", rate, replace(MODEL, model="some-new-model")).adaptive  # 没测过的模型
     monkeypatch.setattr(batch_tiers, "TESTED_MODELS", (ModelCeiling("gpt-6-luna", max_tier=1),))
     assert not task_sizer(settings, "excel", rate, MODEL).adaptive  # 上限第 1 档

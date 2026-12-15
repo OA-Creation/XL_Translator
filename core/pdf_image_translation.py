@@ -1843,7 +1843,7 @@ class PdfImageTranslationRunner(
         self._babeldoc_reason: str | None = None
         # 页面翻译开始前已经译好的页数（段落重排通过检查的），转 Word 的进度接着它算。
         self._pretranslated_pages = 0
-        # 段落重排接统一核心（开关 pdf_reflow_core，core/pdf_reflow_core.py）：记忆库会话和每页需复核段数。
+        # 段落重排接统一核心（core/pdf_reflow_core.py）：记忆库会话和每页需复核段数。
         self._reflow_memory = None
         self._reflow_review: dict[tuple[str, int], int] = {}
         # 「复核译文」BabelDOC 旁路批次元数据（仅 pdf_reflow_core 开启时记录，供 pdf_ledger.save 持久化）。
@@ -2772,7 +2772,7 @@ class PdfImageTranslationRunner(
                     if not (self._stop_event.is_set() and self._has_pending_inplace_pages(file_records)):
                         # 段落重排、转 Word 没过才退过来的原位替换页也查一遍，都没过就用毛病最轻的那份
                         self._pick_least_bad_pages(prepared_files)
-                        # 版式页（开关 pdf_layout_inplace_first）原位替换没过检查的，改用段落重排、挑问题少的
+                        # 版式页原位替换没过检查的，改用段落重排、挑问题少的
                         self._layout_pages_fallback(prepared_files)
                     if self._requeue_failed_word_inplace_pages(prepared_files):
                         continue  # 原位替换也没成功的页回到页面循环，按保底方式翻译

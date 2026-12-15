@@ -101,7 +101,7 @@
 ## 内部开关
 
 `core/internal_switches.py` 里的开关从环境变量读（`TRANSLATOR_SWITCH_<名字>=1/0`）。工作流的
-`switches` 输入填 `align_review_context=1 align_skip_literals=1` 这样的写法，同一份代码就能量开、关两种；
+`switches` 输入填 `cad_text_merge=1 tm_standalone_case=1` 这样的写法，同一份代码就能量开、关两种；
 结果文件的 `switches` 记着这一遍开了哪些。
 
 ## 加题的规矩

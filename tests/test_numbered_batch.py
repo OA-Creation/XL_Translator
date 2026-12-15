@@ -15,7 +15,7 @@ import pytest
 from core import call_ledger
 from core.engine_dispatcher import TranslationBatchRunStats, _apply_quality_filter, translate_texts
 from core.failover_engine import FailoverTranslationEngine
-from core.internal_switches import NUMBERED_RETURN, env_name
+from core.internal_switches import env_name
 from core.language_preflight import TranslationLanguageResult
 from core.length_anomaly import length_anomaly
 from core.numbered_batch import (
@@ -38,8 +38,7 @@ from settings import WordBatchSettings
 
 
 @pytest.fixture(autouse=True)
-def _numbered_on(monkeypatch):
-    monkeypatch.setenv(env_name(NUMBERED_RETURN), "1")
+def _no_backoff_sleep():
     with patch("core.engine_dispatcher._backoff_sleep", lambda *args, **kwargs: None):
         yield
 
@@ -146,9 +145,10 @@ def test_request_carries_ids_and_the_numbered_instruction():
     assert TASK_INSTRUCTION_NUMBERED.split("翻译规则：")[1].split("  6.")[0] == TASK_INSTRUCTION.split("翻译规则：")[1].split("  6.")[0]
 
 
-def test_switch_off_keeps_the_legacy_array(monkeypatch):
-    monkeypatch.setenv(env_name(NUMBERED_RETURN), "0")
+def test_an_engine_without_numbered_return_keeps_the_legacy_array():
+    # 本地 Ollama（``_numbered_return = False``）和记成 RETURN_LEGACY 的模型仍用旧的字符串数组。
     model = ScriptedModel()
+    model._numbered_return = False
     assert model.translate_batch(TEXTS[:2], "en", "S") == {t: tr(t) for t in TEXTS[:2]}
     assert model.calls == [TEXTS[:2]]
 
@@ -408,7 +408,7 @@ def test_json_output_flag_becomes_the_route_specific_parameter():
     )
 
 
-def test_openai_engine_asks_for_json_only_when_both_switches_are_on(monkeypatch):
+def test_openai_engine_asks_for_json_only_when_json_output_is_on(monkeypatch):
     from core.internal_switches import JSON_OUTPUT
     from core.text_transport import JSON_OUTPUT_KEY
     from engines.openai_engine import OpenAIEngine

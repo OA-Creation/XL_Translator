@@ -44,14 +44,13 @@ from core.runner_base import BaseTaskRunner
 from core.task_runner_messages import DoneMsg, ProgressMsg
 from core.text_transport import TextTransportError
 from engines.base_engine import BatchTranslateMixin, TranslationEngine
-from core.internal_switches import NUMBERED_RETURN, env_name
 
 
 @pytest.fixture(autouse=True)
 def _legacy_array_format(monkeypatch):
     """这里的假模型按旧格式（字符串数组）回答，账本的各种算法也按旧格式写死了条数。
     带编号返回（工作包 2b）下账本记缺条、不把收下一部分的那次算作废，见 tests/test_numbered_batch.py。"""
-    monkeypatch.setenv(env_name(NUMBERED_RETURN), "0")
+    monkeypatch.setattr("engines.base_engine.numbered_for", lambda _engine: False)
 
 SECRET_SOURCE = "机密原文甲乙丙"
 SECRET_ANSWER = "TOP-SECRET-ANSWER"

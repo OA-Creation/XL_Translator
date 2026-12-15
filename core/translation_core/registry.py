@@ -19,19 +19,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.internal_switches import (
-    ALIGN_CAD_KEY_INFO,
-    ALIGN_DOCUMENT_TERMS,
-    ALIGN_POST_WRITE_CHECK,
-    ALIGN_RESIDUAL_REPAIR,
-    ALIGN_REVIEW_CONTEXT,
-    ALIGN_SKIP_LITERALS,
-    ALIGN_STORE_SENTENCES,
     CAD_SHORTEN_TO_FIT,
     CAD_TARGET_LANGUAGE_CHECK,
-    FULL_REVIEW,
-    FULL_REVIEW_BY_FILE,
-    SKIP_TARGET_LANGUAGE,
-    TYPOGRAPHY_RULES,  # 「排印规则」（细则 13.1，Q7）：各格式共用这一个开关
     is_enabled,
 )
 from core.translation_core import rules_text as T
@@ -84,8 +73,6 @@ class When:
 
     #: 内部开关开着才用。
     switch: str | None = None
-    #: 这个内部开关关着才用（另一条规则的退路）。
-    switch_off: str | None = None
     #: 只在这几种输出方式下用。
     modes: frozenset[str] | None = None
     #: 文件里有带这几种约束之一的单元才用。
@@ -101,8 +88,6 @@ class When:
 
     def holds(self, facts: TaskFacts) -> bool:
         if self.switch and not is_enabled(self.switch):
-            return False
-        if self.switch_off and is_enabled(self.switch_off):
             return False
         if self.modes is not None and facts.mode not in self.modes:
             return False
@@ -159,13 +144,13 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     Rule(
         "R1.1", "skip_literals", "单独成段的型号代码、标准号、网址路径原样写回，不送翻译",
-        Position.UNIT_SELECT, T.skip_literal, When(switch=ALIGN_SKIP_LITERALS),
+        Position.UNIT_SELECT, T.skip_literal,
         origin="反馈 #28、FB-20261013-UVW95F；扩展格式 2026-12-02 拉齐（PR #423）",
         tests=("test_aligned_quality_steps",),
     ),
     Rule(
         "R1.2", "skip_target_language", "已经是目标语言的段落原样写回，不送翻译（拿不准的照常翻）",
-        Position.UNIT_SELECT, T.skip_target_language, When(switch=SKIP_TARGET_LANGUAGE),
+        Position.UNIT_SELECT, T.skip_target_language,
         origin="Excel、Word、CAD 早就有各自的一份；按文件的走法 2026-12-05 整体审查第 15 条③",
         tests=("test_skip_target_language",),
     ),
@@ -189,7 +174,7 @@ REGISTRY: tuple[Rule, ...] = (
     # ── ③ 上下文 ──
     Rule(
         "R3.2", "review_neighbours", "复查时带前后各 3 条原文",
-        Position.CONTEXT, T.review_neighbours, When(switch=ALIGN_REVIEW_CONTEXT),
+        Position.CONTEXT, T.review_neighbours,
         origin="反馈 #28；扩展格式 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps",),
     ),
     # ── ④ 提示词 ──
@@ -209,7 +194,7 @@ REGISTRY: tuple[Rule, ...] = (
         # （adapter_runner._term_picker_option 按这一条的条件决定给不给），每个文件读完就在会话里定词。
         # 登记在这里是为了让设置「翻译流程」表、工序清单看得见它（2026-12-05，第 12 条）。
         "R7.1", "document_terms", "「自动识别场景」时，每个文件里反复出现的词先请模型定统一译法，随批附上",
-        Position.PREPARE, T.document_terms_in_memory_session, When(switch=ALIGN_DOCUMENT_TERMS, smart=True),
+        Position.PREPARE, T.document_terms_in_memory_session, When(smart=True),
         origin="扩展格式 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps",),
     ),
     # ── ⑤ 收下模型译文前 ──
@@ -221,18 +206,13 @@ REGISTRY: tuple[Rule, ...] = (
     # ── ⑥ 修复（改写译文的都在这里） ──
     Rule(
         "R6.2", "residual_repair", "残留体检和修复阶梯：序号前缀直接改，其余带着残留片段请模型补译",
-        Position.FIX, T.repair_residuals, When(switch=ALIGN_RESIDUAL_REPAIR),
+        Position.FIX, T.repair_residuals,
         origin="2026-08-14；扩展格式 2026-12-02 拉齐（PR #423）",
         tests=("test_aligned_quality_steps", "test_residual_repair"),
     ),
     Rule(
-        "R6.1", "residual_pass", "残留修复阶梯关着时：只做残留体检和序号前缀的确定性修复",
-        Position.FIX, T.residual_pass, When(switch_off=ALIGN_RESIDUAL_REPAIR),
-        origin="2026-08-14", tests=("test_adapter_runner",),
-    ),
-    Rule(
         "Q7", "typography", "按目标语言把标点和空格归一（法文问号前的空格、中文里的半角标点……），不调模型",
-        Position.FIX, T.typography, When(switch=TYPOGRAPHY_RULES, target=_has_typography_pack),
+        Position.FIX, T.typography, When(target=_has_typography_pack),
         origin="细则第十一节 Q7（PR #431），2026-12-03 登记成核心里第一条语言方向规则；同日尺子量过，默认开",
         tests=("test_typography_rules", "test_translation_core"),
     ),
@@ -240,7 +220,7 @@ REGISTRY: tuple[Rule, ...] = (
     Rule(
         "R7.7", "full_review", "全文审校：按窗口（同一张幻灯片、同一节）通读成句的译文，只改窗口里看得出的问题，"
         "改动过了把关才采用（采用的改动再过一遍排印规则）",
-        Position.WHOLE, T.full_review, When(switch=FULL_REVIEW_BY_FILE),
+        Position.WHOLE, T.full_review,
         origin="工作包 4（PR #441）；按文件的走法 2026-12-05 整体审查第 6 条",
         tests=("test_full_review_by_file",),
     ),
@@ -263,7 +243,7 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     Rule(
         "R9.1", "store_sentences", "整句最终译文存进记忆库（入库口照样拦带残留的，R9.2）",
-        Position.MEMORY, T.store_sentences, When(switch=ALIGN_STORE_SENTENCES),
+        Position.MEMORY, T.store_sentences,
         origin="扩展格式 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps",),
     ),
     # ── ② 每条单元：换回 ──
@@ -285,7 +265,7 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     Rule(
         "R5.15", "post_write_check", "写完后重新读成品：拿到了译文却在文件里找不到的计入需复核",
-        Position.AFTER_WRITE, U.post_write_check, When(switch=ALIGN_POST_WRITE_CHECK),
+        Position.AFTER_WRITE, U.post_write_check,
         origin="扩展格式 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps",),
     ),
     # ════ 整个任务去重的走法（task_flow.TaskCoreFlow；5.2 起 Excel） ════
@@ -356,7 +336,7 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     Rule(
         "R7.7", "full_review", "全文审校：按窗口通读成句的译文，只改窗口里看得出的问题，改动过了把关才采用",
-        Position.WHOLE, K.full_review, When(switch=FULL_REVIEW),
+        Position.WHOLE, K.full_review,
         origin="工作包 4（PR #441，2026-12-03）", tests=("test_full_review", "test_task_core_excel"),
         scope=DedupScope.TASK,
     ),
@@ -383,7 +363,7 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     Rule(
         "Q7", "typography", "按目标语言把标点和空格归一，记忆库命中的不碰（所有改写之后、关键信息核对之前），不调模型",
-        Position.WHOLE, K.typography, When(switch=TYPOGRAPHY_RULES, target=_has_typography_pack),
+        Position.WHOLE, K.typography, When(target=_has_typography_pack),
         origin="细则第十一节 Q7（PR #431、#443）", tests=("test_typography_rules", "test_task_core_excel"),
         scope=DedupScope.TASK,
     ),
@@ -448,7 +428,7 @@ REGISTRY: tuple[Rule, ...] = (
     # ── ⑥ 修复 ──
     Rule(
         "Q7", "typography", "按目标语言把标点和空格归一，只动这次模型译的，不调模型",
-        Position.FIX, P.typography, When(switch=TYPOGRAPHY_RULES, target=_has_typography_pack),
+        Position.FIX, P.typography, When(target=_has_typography_pack),
         origin="细则第十一节 Q7（PR #443）", tests=("test_typography_step", "test_page_core_pdf"), scope=DedupScope.PAGE,
     ),
     # ── ⑨ 进不进记忆库 ──
@@ -463,7 +443,7 @@ REGISTRY: tuple[Rule, ...] = (
     # ── ③ 上下文 ──
     Rule(
         "R3.2", "review_neighbours", "复查时带前后各 3 条文字（按图纸里文字实体的先后）",
-        Position.CONTEXT, D.review_neighbours, When(switch=ALIGN_REVIEW_CONTEXT),
+        Position.CONTEXT, D.review_neighbours,
         origin="反馈 #28；CAD 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps", "test_drawing_core_cad"),
         scope=DedupScope.DRAWING,
     ),
@@ -482,7 +462,7 @@ REGISTRY: tuple[Rule, ...] = (
     # ── ⑥ 修复 ──
     Rule(
         "R6.2", "residual_repair", "译文里还夹着原文的，带着残留片段请模型补译（补译后也要过图纸的数字检查）",
-        Position.FIX, D.repair_residuals, When(switch=ALIGN_RESIDUAL_REPAIR),
+        Position.FIX, D.repair_residuals,
         origin="CAD 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps", "test_drawing_core_cad"),
         scope=DedupScope.DRAWING,
     ),
@@ -500,14 +480,14 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     Rule(
         "Q7", "typography", "按目标语言把标点和空格归一，只动这次模型译的；SHX 字体加普通空格，不调模型",
-        Position.FIX, D.typography, When(switch=TYPOGRAPHY_RULES, target=_has_typography_pack),
+        Position.FIX, D.typography, When(target=_has_typography_pack),
         origin="细则第十一节 Q7（PR #443）", tests=("test_typography_step", "test_drawing_core_cad"),
         scope=DedupScope.DRAWING,
     ),
     # ── ⑤ 定稿后的检查 ──
     Rule(
         "R5.12", "key_info", "证件号、日期、人名与原文对不上：照常写进图纸、标需复核",
-        Position.FINAL_CHECK, D.key_info, When(switch=ALIGN_CAD_KEY_INFO),
+        Position.FINAL_CHECK, D.key_info,
         origin="CAD 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps", "test_drawing_core_cad"),
         scope=DedupScope.DRAWING,
     ),
@@ -524,7 +504,7 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     Rule(
         "R9.1", "store_sentences", "整句最终译文存进记忆库（需复核的、复查后才采用的、保留原文的不存）",
-        Position.MEMORY, D.store_sentences, When(switch=ALIGN_STORE_SENTENCES),
+        Position.MEMORY, D.store_sentences,
         origin="CAD 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps", "test_drawing_core_cad"),
         scope=DedupScope.DRAWING,
     ),

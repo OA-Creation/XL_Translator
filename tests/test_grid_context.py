@@ -6,14 +6,11 @@ closed / ensemble / minute 之间乱跳。这里按尺子样本那样的间距�
 
 from __future__ import annotations
 
-import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from core.grid_context import GridIndex, TextBox, describe, grid_context_block, grid_lines
-from core.internal_switches import GRID_CONTEXT, env_name
 
 
 def _cell(key, text, col, row, *, col_width=150.0, row_pitch=34.0, height=10.0, char=10.0) -> TextBox:
@@ -92,19 +89,10 @@ class PdfNeighbourTests(unittest.TestCase):
 
         rows = _pdf_rows()
         labels = [r for r in rows if r["source_text"] in {"合", "分"}]
-        with patch.dict(os.environ, {env_name(GRID_CONTEXT): "1"}):
-            block = neighbour_block(rows, labels)
+        block = neighbour_block(rows, labels)
         self.assertIn("「合」；同一行左边「1#进线」；同一列往上最上面「断路器」", block)
         self.assertIn("「分」；同一行左边「2#进线」；同一列往上最上面「断路器」、紧挨着的上一格「合」", block)
         self.assertIn("按它所在列的表头", block)
-
-    def test_switch_off_is_the_old_nearby_only_block(self) -> None:
-        from core.pdf_vector.neighbours import neighbour_block
-
-        rows = _pdf_rows()
-        labels = [r for r in rows if r["source_text"] in {"合", "分"}]
-        with patch.dict(os.environ, {env_name(GRID_CONTEXT): "0"}):
-            self.assertEqual(neighbour_block(rows, labels), "")
 
     def test_text_already_shown_as_a_close_neighbour_is_not_repeated(self) -> None:
         from core.pdf_vector.neighbours import neighbour_lines
@@ -114,8 +102,7 @@ class PdfNeighbourTests(unittest.TestCase):
             {"source_text": "the Firebeam", "display_rotation": 0, "display_box": [100, 100, 190, 110]},
             {"source_text": "Xtra", "display_rotation": 0, "display_box": [100, 113, 130, 123]},
         ]
-        with patch.dict(os.environ, {env_name(GRID_CONTEXT): "1"}):
-            lines = neighbour_lines(rows, [rows[1]])
+        lines = neighbour_lines(rows, [rows[1]])
         self.assertEqual(lines, ["the Firebeam / 「Xtra」"])
 
 
@@ -132,19 +119,13 @@ class CadGridTests(unittest.TestCase):
             formats._render_dxf(doc, path)
             records = ct._parse_dxf(ct._read_dxf_text(path, ct._detect_dxf_encoding(path)))
         texts = ["合", "分", "明装", "离心泵"]
-        with patch.dict(os.environ, {env_name(GRID_CONTEXT): "1"}):
-            block = ct.CadTranslationPipeline._short_text_grid(records, texts)
+        block = ct.CadTranslationPipeline._short_text_grid(records, texts)
         self.assertIn("「合」：同一行左边「1#进线」；同一列往上最上面「断路器」", block)
         self.assertIn("「明装」：同一行左边「应急照明灯」", block)
         self.assertNotIn("「离心泵」", block)  # 不是短词，不带
-        with patch.dict(os.environ, {env_name(GRID_CONTEXT): "0"}):
-            self.assertEqual(ct.CadTranslationPipeline._short_text_grid(records, texts), "")
         # 写图纸说明的那次请求也看得到表头（说明里对短词的解释在翻译提示词里优先）
-        with patch.dict(os.environ, {env_name(GRID_CONTEXT): "1"}):
-            rows = ct._profile_rows(records)
+        rows = ct._profile_rows(records)
         self.assertIn("「合」：同一行左边「1#进线」；同一列往上最上面「断路器」", rows)
-        with patch.dict(os.environ, {env_name(GRID_CONTEXT): "0"}):
-            self.assertFalse(any(row.startswith("「合」") for row in ct._profile_rows(records)))
 
     def test_service_puts_the_block_after_the_profile(self) -> None:
         from core.text_translation_service import TextTranslationService

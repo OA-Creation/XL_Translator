@@ -163,20 +163,14 @@ def _join_spread_lines(pieces, drawings):
         box = _union([b for _c, b, _s in inked])
         return box, _body_size(inked), inked[0][2].get("color")
 
-    from core.internal_switches import PDF_INPLACE_SPREAD_JOIN, is_enabled
-
     info = {i: ext(p) for i, (p, rot, _vx, _vy) in enumerate(pieces) if rot == 0}
-    ends = Counter((round(e[0].x0), round(e[0].x1)) for e in info.values())
     exact = [(e[0].x0, e[0].x1) for e in info.values()]
-    exact_ends = is_enabled(PDF_INPLACE_SPREAD_JOIN)
 
     def column(x0, x1, size) -> bool:
-        if exact_ends:
-            # 比实际位置，不先取整：两端对齐的幻灯片段落（rtcm-bee 第 2 页）右边 459.9 和 460.6、459.8 只差
-            # 不到 1 磅，取整成 460、461 后差了 1.1，以前这一行被判成没排满、一个词一个词分开翻
-            tol = max(1.0, 0.1 * size)
-            return sum(1 for a, b in exact if abs(a - x0) <= tol and abs(b - x1) <= tol) >= 2
-        return sum(n for (a, b), n in ends.items() if abs(a - x0) <= 1 and abs(b - x1) <= 1) >= 2
+        # 比实际位置，不先取整：两端对齐的幻灯片段落（rtcm-bee 第 2 页）右边 459.9 和 460.6、459.8 只差
+        # 不到 1 磅，取整成 460、461 后差了 1.1，以前这一行被判成没排满、一个词一个词分开翻
+        tol = max(1.0, 0.1 * size)
+        return sum(1 for a, b in exact if abs(a - x0) <= tol and abs(b - x1) <= tol) >= 2
 
     order = sorted(info, key=lambda i: info[i][0].x0)
     chains: list[list[int]] = []
@@ -212,8 +206,7 @@ def _join_spread_lines(pieces, drawings):
             merged.extend(pieces[i][0])
         joined[chain[0]] = merged
         dropped.update(chain[1:])
-    if exact_ends:
-        _join_loose_words(pieces, info, chains, joined, dropped, drawings)
+    _join_loose_words(pieces, info, chains, joined, dropped, drawings)
     out = []
     for i, (piece, rot, vx, vy) in enumerate(pieces):
         if i not in dropped:
@@ -226,7 +219,7 @@ _LOOSE_GAP_EM = 4.0
 
 
 def _join_loose_words(pieces, info, chains, joined, dropped, drawings) -> None:
-    """开关 ``pdf_inplace_spread_join``：上面那一遍没接上的、一个词一截的字再接一遍。
+    """上面那一遍没接上的、一个词一截的字再接一遍。
 
     窄栏里两端对齐，词距拉到一个字高的三四倍（rtcm-bee 第 4 页「dans de nouvelles」），或者一行只有两个词
     （「Opportunités d’investissement」）；这一栏别的行也是一个词一截，以前找不到两头对齐的整行，一栏全拆开翻。
@@ -319,9 +312,9 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
                 pieces.append((piece, rot, vx, vy))
     if drawings is not None and not page.rotation:
         pieces = _join_spread_lines(pieces, drawings)
-    from .inline_math import atoms_of_piece, enabled as inline_math_enabled
+    from .inline_math import atoms_of_piece
 
-    with_atoms = inline_math_enabled() and not page.rotation
+    with_atoms = not page.rotation
     for piece, rot, vx, vy in pieces:
         inked = [(c, box, s) for c, box, s in piece if not c.isspace()]
         spans = list({id(s): s for _c, _b, s in inked}.values())
@@ -880,15 +873,11 @@ FUNCTION_TAIL = {"de", "du", "des", "la", "le", "les", "et", "à", "a", "en", "a
 
 def _question_heading(prev: str, nxt: str) -> bool:
     """两行大写标题，下一行以问号结尾：一个问句折成了两行（「QUI FAIT / QUOI ?」「COMMENT S'APPLIQUE /
-    LE RTCM ?」，RTCM 宣传页 12-07）。上一行不以标点结尾、两行都没有小写字母。开关 ``pdf_inplace_question_heading``。"""
-    from core.internal_switches import PDF_INPLACE_QUESTION_HEADING, is_enabled
-
+    LE RTCM ?」，RTCM 宣传页 12-07）。上一行不以标点结尾、两行都没有小写字母。"""
     if not nxt.rstrip().endswith(("?", "？")) or prev.endswith(("?", "？", "!", "！", ",")):
         return False
     letters = [c for c in prev + nxt if c.isalpha()]
-    if len(letters) < 4 or any(c.islower() for c in letters):
-        return False
-    return is_enabled(PDF_INPLACE_QUESTION_HEADING)
+    return len(letters) >= 4 and not any(c.islower() for c in letters)
 
 
 def continues(prev: str, nxt: str) -> bool:
@@ -1025,10 +1014,8 @@ def _cell_stacks(rows, V, Hs, find) -> list[list[int]]:
     原位替换以前一行一条送去翻：「H.T en」没有三个字母以上的词，当成代号原样留着，「Prix」「Dhs」各翻各的，
     整格读不通（报价单 12-07；同一格经 Word 整格送，译成「未税单价（迪拉姆）」）。只并：同一格里的行全都并、
     都是横排的原生文字或同一种识别结果、不是公式、每行最多 3 个词、并起来不超过 60 个字、行与行贴着、
-    没有以冒号分号结尾的行（那是「标签：值」）。内部开关 ``pdf_inplace_cell_stack`` 关着时不并。"""
-    from core.internal_switches import PDF_INPLACE_CELL_STACK, is_enabled
-
-    if not is_enabled(PDF_INPLACE_CELL_STACK) or not V or not Hs:
+    没有以冒号分号结尾的行（那是「标签：值」）。"""
+    if not V or not Hs:
         return []
     cells: dict = {}
     for i, row in enumerate(rows):

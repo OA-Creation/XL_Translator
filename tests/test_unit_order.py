@@ -21,7 +21,6 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 
 from core.engine_dispatcher import _build_text_batches
-from core.internal_switches import env_name, ORDERED_BATCHING
 from core.unit_order import (
     KIND_HEADER,
     KIND_HEADING,
@@ -41,7 +40,6 @@ from core.word_document import extract_word_segments
 from settings import WordBatchSettings
 
 ROOT = Path(__file__).resolve().parents[1]
-SWITCH_ON = {env_name(ORDERED_BATCHING): "1"}
 
 
 def _make_bom(path: Path, *, rows: int = 12) -> Path:
@@ -337,9 +335,9 @@ class DeterminismTests(unittest.TestCase):
 
 
 class RunnerWiringTests(unittest.TestCase):
-    """开关开着时，两个翻译流程把排好序的文字和先后表交给分批；关着时照旧不给。"""
+    """两个翻译流程把排好序的文字和先后表交给分批。"""
 
-    def _excel_run(self, env: dict[str, str]) -> list[tuple[list[str], object]]:
+    def _excel_run(self) -> list[tuple[list[str], object]]:
         from core.file_scanner import FileItem
         from core.task_runner import TaskRunner
         from tests import test_excel_resume as excel_helpers
@@ -350,7 +348,7 @@ class RunnerWiringTests(unittest.TestCase):
             calls.append((list(texts), kwargs.get("unit_order"), str(args[2])))
             return {text: f"EN {text}" for text in texts}
 
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env):
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = _make_bom(root / "bom.xlsx")
             settings = excel_helpers._settings(source_lang="zh", target_lang="en")
@@ -360,19 +358,14 @@ class RunnerWiringTests(unittest.TestCase):
         return calls
 
     def test_excel_runner_passes_ordered_texts_and_the_order(self) -> None:
-        calls = self._excel_run(SWITCH_ON)
+        calls = self._excel_run()
         texts, unit_order, prompt = calls[0]
         self.assertIsNotNone(unit_order)
         self.assertIn(ORDER_NOTE, prompt)
         self.assertEqual(texts[:3], ["名称", "规格", "数量"])
         self.assertEqual(texts[-1], "第二个工作表的说明")
 
-    def test_excel_runner_without_the_switch_is_unchanged(self) -> None:
-        calls = self._excel_run({env_name(ORDERED_BATCHING): "0"})
-        self.assertIsNone(calls[0][1])
-        self.assertNotIn(ORDER_NOTE, calls[0][2])
-
-    def _word_run(self, env: dict[str, str]) -> list[tuple[list[str], object]]:
+    def _word_run(self) -> list[tuple[list[str], object]]:
         from core.word_document import WordFileItem
         from core.word_task_runner import WordTaskRunner
         from settings import AppSettings
@@ -384,7 +377,7 @@ class RunnerWiringTests(unittest.TestCase):
             calls.append((list(texts), kwargs.get("unit_order"), str(args[2])))
             return {text: f"EN {text}" for text in texts}
 
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env):
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = _make_contract(root / "contract.docx")
             settings = AppSettings(source_lang="zh", target_lang="en")
@@ -397,7 +390,7 @@ class RunnerWiringTests(unittest.TestCase):
         return calls
 
     def test_word_runner_passes_document_order(self) -> None:
-        calls = self._word_run(SWITCH_ON)
+        calls = self._word_run()
         texts, unit_order, prompt = calls[0]
         self.assertIsNotNone(unit_order)
         self.assertIn(ORDER_NOTE, prompt)
@@ -405,12 +398,6 @@ class RunnerWiringTests(unittest.TestCase):
             texts[texts.index("下表列出主要设备。"):texts.index("下表列出主要设备。") + 3],
             ["下表列出主要设备。", "设备名称", "状态"],
         )
-
-    def test_word_runner_without_the_switch_is_unchanged(self) -> None:
-        calls = self._word_run({env_name(ORDERED_BATCHING): "0"})
-        self.assertIsNone(calls[0][1])
-        self.assertNotIn(ORDER_NOTE, calls[0][2])
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

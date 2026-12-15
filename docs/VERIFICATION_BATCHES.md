@@ -217,6 +217,35 @@ compare 的 `label` 也要以 `batch-` 开头，否则占尺子主排队位。�
 - 结果：`word_heading_sentence_rule`、`user_rules_skip_memory` 改成默认开（本 PR）；`pdf_inplace_column_uniform` 照旧默认开；
   `pdf_reflow_core` 留关。
 
+### 第 7 批（2026-12-14，main a2d9ee08）
+
+开关（翻译 `gpt-6-luna`，打分 `gpt-6.1-terra`，没用 sol；6 个尺子 run 同一时段 20:29 UTC 触发）：
+- 7a（4 个）：`pdf_scan_overlay_fallback`、`pdf_scan_hidden_text`、`pdf_check_rotated_untranslated`、`tm_standalone_case`。
+- 7b（12 个 CAD 开关）：`cad_other_layouts`、`cad_dimension_text`、`cad_mleader_text`、`cad_text_merge`、`cad_cjk_spaces`、`cad_layer_context`、`cad_shorten_to_fit`、`cad_loose_mtext_fit`、`cad_aligned_text_fit`（以上 9 个改默认开），以及三个 CAD 新排版开关 `cad_layout_units`、`cad_target_language_check`、`cad_layout_core`（未改默认、待 maple 定）。
+
+- **7a（`e0` 全量，47 份样本，`docs` = `A C D D2 E L R formats pdf`，`formats` 含 `dxf`）**：
+  `batch-7a-off`（run 49385293296）/ `batch-7a-on`（run 49385313894）；compare（`--half holdout`）run 49401685891 / 49401695056 / 49401701373（另有 49400778307、49400807741 因结果尚未推送失败作废）。
+  - 三对合计结论：「变好了」「没变差」「没变差」。
+  - 检查点 `+0` / `+2` / `-3`（波动 3），术语一致 `-1` / `+0` / `+2`（波动 2），盲评 `+19` / `+3` / `+13`（波动 15），需复核 `+4`（旧 41 → 新 37） / `-2`（37 → 39） / `+20`（60 → 40）（波动 23）。
+  - 第 1 对中译法单项「变差了」（检查点 `-4`，波动 3）；第 2 对同方向 `+0`、第 3 对同方向「变好了」，方向不稳，按噪声算。
+  - 第 3 对需复核 `+20` 来自 off 侧：`batch-7a-off-3` 的 `zh-d1-dxf@fr` 跑失败（CLI exited 1，中转站问题），`zh-d1-dxf@en` 18 条「未获得译文」，不是开关造成的。
+  - 报告：`tests/quality_bench/results/reports/batch-7a-off-*`。
+- **7a `pdf-routes`（同 4 个开关，Linux 装段落重排组件，公开样本 71 页；icao-9303 下载 404 两边都没跑）**：
+  off（run 49385301518）/ on（run 49385320677）。
+  - 关：段落重排 31（44%）、经 Word 5、试 Word 没用上→原位 23、原位（图纸大页）12、整页图像 0、原样保留 0。
+  - 开：段落重排 34（48%）、经 Word 6、试 Word 没用上→原位 19、原位（图纸大页）12、整页图像 0、原样保留 0。
+  - 段落重排 31 → 34 页、没有变少；样本里没有扫描页、没有竖排外文，报告里也没有「竖排」相关判定，符合「三」里现有样本只确认不变的预期。
+- **7b（CAD，`e0`，`docs=dxf`，3 份样本）**：
+  `batch-7b-off`（run 49385308100）/ `batch-7b-on`（run 49385327326）；compare（`--half holdout`）run 49386903197 / 49386908650 / 49386914687。
+  - 三对合计都是「没变差」：检查点 `+0` / `+0` / `+1`（波动 2），术语一致 `0` / `0` / `0`，盲评 `+1` / `+2` / `-1`（波动 5），需复核 `4:4` 三对相同（`+0` / `+0` / `+0`）。
+  - `on-1` 的 `zh-d1-dxf@fr` 多一次模型请求（5 → 6，应是 `cad_shorten_to_fit` 改短），其余请求数相同。
+  - 报告：`tests/quality_bench/results/reports/batch-7b-off-*`。
+- **样本边界与未转正开关**：
+  - 7a 的 3 个 PDF 开关在尺子样本中无扫描页、无竖排外文，7b 的 9 个 CAD 开关在尺子样本中无俄文、无多布局且只测仅译文，因此本次尺子证明其他情况不变。
+  - 三个 CAD 新排版开关（`cad_layout_units`、`cad_target_language_check`、`cad_layout_core`）在 7b 中一起量过、没变差，但尺子 `dxf` **只测了仅译文模式**，`cad_layout_units` / `cad_layout_core` 只在双语时起作用，尺子量不出它们的效果（判定需靠体检脚本 `agent/testing/cad_layout_bench.py` 和 Mac 真图），**本次未改默认，保留在「三」待 maple 定**。
+  - 观察：`tm_standalone_case` 会把「`[fr] Hello`」这种括号前缀后的首个小写词也大写（按设计「只改第一个普通的小写词」），真实译文里少见，`tests/test_adapter_install.py` 对该假引擎用例固定 `tm_standalone_case=0`。
+- 结果：13 个开关（`pdf_scan_overlay_fallback`、`pdf_scan_hidden_text`、`pdf_check_rotated_untranslated`、`tm_standalone_case`，以及 9 个 CAD 开关 `cad_other_layouts`、`cad_dimension_text`、`cad_mleader_text`、`cad_text_merge`、`cad_cjk_spaces`、`cad_layer_context`、`cad_shorten_to_fit`、`cad_loose_mtext_fit`、`cad_aligned_text_fit`）改成默认开（本 PR）；3 个 CAD 新排版开关保持默认关、待 maple 定。
+
 ### 第 6 批（2026-12-08，main d244110a）
 
 开关：`cad_cyrillic_font`（#573，反馈 #42，CAD 译成俄文等西里尔、希腊字母时译文改用 Arial）。翻译 luna，打分 terra，没用 sol。

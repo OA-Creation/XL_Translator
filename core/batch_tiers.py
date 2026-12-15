@@ -11,8 +11,7 @@
 - **格式失败**：回答解析不了、缺条超过一半、被截断。只缺一两条不算，那是带编号返回的补缺
   （core.numbered_batch）。超时、限流、服务端出错和格式无关，不算。
 
-用户在「翻译参数」里填了每批条数或字符上限，完全按用户的，不自适应。由内部开关
-``adaptive_batch`` 控制（core/internal_switches.py），关着时和以前一样。
+用户在「翻译参数」里填了每批条数或字符上限，完全按用户的，不自适应。
 
 实验 E1 用环境变量 ``TRANSLATOR_BATCH_TIER=<1-5>`` 把档位钉死（不升不降、不看上限、
 不写模型档案），用来逐档过尺子。
@@ -34,7 +33,6 @@ from typing import Any, Generic, TypeVar
 from loguru import logger
 
 from core.context_pack import ContextPack, split_skeleton
-from core.internal_switches import ADAPTIVE_BATCH, is_enabled
 from core.unit_order import BatchCursor, UnitOrder
 
 T = TypeVar("T")
@@ -517,7 +515,7 @@ def task_sizer(settings: Any, surface: str, rate: Any, model_config: Any) -> Fix
         return FixedSizer(base_items, base_chars)
     if pinned is not None:
         return FixedSizer(base_items, base_chars, pinned)
-    if not is_enabled(ADAPTIVE_BATCH) or model_config is None:
+    if model_config is None:
         return FixedSizer(base_items, base_chars)
     entry = tested_model(getattr(model_config, "model", ""))
     ceiling = entry.max_tier if entry is not None else 1

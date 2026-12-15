@@ -7,8 +7,7 @@
 （只数有字的段）、表格第几行第几列、文本框挂在哪一章或封面、页眉页脚、脚注在哪一节。
 界面（ui/src/views/tasks.ts）按界面语言把它拼成「3.2 节 · 第 4 段」。
 
-只做显示，不碰译文：标题判定用 ``_detect_heading_level(..., sentence_rule=True)``，
-不跟内部开关走（开关管的是有序组批那边，会改译文）。旧任务记录没有这个字段，界面照旧
+只做显示，不碰译文：标题判定和抽取同一个 ``_detect_heading_level``。旧任务记录没有这个字段，界面照旧
 显示原来的位置。复核行的合并键（location_label、section_path）一个字都不改。
 
 不做 Word 页码：docx 里不存真实页码，双语输出后页数也全变了。
@@ -117,7 +116,7 @@ def _build_layout(doc, *, bilingual_output: bool = False) -> _Layout:
         if _is_toc_or_field_paragraph(paragraph) or _HAND_TYPED_TOC_LEADER_RE.search(text):
             return None
         try:
-            level = _detect_heading_level(paragraph, numbering_labels, sentence_rule=True)
+            level = _detect_heading_level(paragraph, numbering_labels)
         except Exception as exc:  # noqa: BLE001 - 认不出就当正文
             logger.debug(f"[复核位置] 认标题失败：{exc!r}")
             level = None

@@ -889,7 +889,6 @@ class ExcelTaskRunnerContractTests(unittest.TestCase):
                     engine=_PreflightEngine(),
                     texts_by_path={source: ["施工内容"]},
                 )
-                stack.enter_context(patch.dict("os.environ", {"TRANSLATOR_SWITCH_FULL_REVIEW": "1"}))
                 stack.enter_context(
                     patch("core.task_runner.full_review_step.run_step", return_value=MagicMock(too_many_changes=False))
                 )

@@ -53,7 +53,6 @@ from core.source_layout import SourceLayout
 from core.bilingual_writer import bilingual_output_name
 from core.output_metadata import build_translation_metadata
 from core.document_terms import make_term_picker
-from core.internal_switches import DEDUP_ACROSS_FILES, RESUME_LEDGER, is_enabled
 from core.file_progress import FileProgressReporter, file_progress_id
 from core.format_adapter import TARGET_LANG_OPTION_KEY, AdapterHost
 from core.language_preflight import AUTO_SOURCE_LANG
@@ -239,10 +238,7 @@ class AdapterTaskRunner(BaseTaskRunner):
     # ── 主流程 ───────────────────────────────────────────────────────────
 
     def _run(self) -> None:
-        """续译记账开着时，任务包在一个过程目录里：没做完（停止、出错、软件退出）记录就留着，下次接着翻。"""
-        if not is_enabled(RESUME_LEDGER):
-            self._run_files()
-            return
+        """任务包在一个过程目录里：没做完（停止、出错、软件退出）记录就留着，下次接着翻。"""
         self._open_resume()
         status = "interrupted"
         try:
@@ -409,8 +405,8 @@ class AdapterTaskRunner(BaseTaskRunner):
 
         path = Path(item.path)
         if self._core is None:
-            # 一个任务里同一句只翻一次（内部开关 dedup_across_files，默认开）。
-            scope = DedupScope.TASK if is_enabled(DEDUP_ACROSS_FILES) else DedupScope.FILE
+            # 一个任务里同一句只翻一次。
+            scope = DedupScope.TASK
             self._core = CoreFlow(
                 _RunnerShell(self),
                 dedup_scope=scope,

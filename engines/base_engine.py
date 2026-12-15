@@ -24,7 +24,6 @@ from core.numbered_batch import (
     PartialBatchError,
     json_answer,
     json_output_enabled,
-    numbered_enabled,
     translate_numbered,
 )
 from core.prompt_cache import compose_system
@@ -591,15 +590,14 @@ TranslationEngine.translate_batch_with_sources = ledger_call("batch")(  # type: 
 def numbered_for(engine) -> bool:
     """这个引擎这一批用不用带编号返回（工作包 2b）。
 
-    内部开关 ``numbered_return`` 关着时一律旧格式。本地 Ollama 引擎设了
+    本地 Ollama 引擎设了
     ``_numbered_return = False``，先保持旧格式：本地小模型没法在评测里量（细则 5.3 最后一行）。
     尺子量出新格式反而更容易出错的模型，在 ``core.batch_tiers.TESTED_MODELS`` 里记成旧格式（工作包 3b）。
     """
     from core.batch_tiers import RETURN_LEGACY, model_return_format
 
     return (
-        numbered_enabled()
-        and getattr(engine, "_numbered_return", True)
+        getattr(engine, "_numbered_return", True)
         and model_return_format(str(getattr(engine, "_model", "") or "")) != RETURN_LEGACY
     )
 

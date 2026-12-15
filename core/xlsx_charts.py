@@ -1,4 +1,4 @@
-"""Excel 里图表和 SmartArt 的文字（在内部开关 ``office_charts`` 后面，第 2 批测后默认开）。
+"""Excel 里图表和 SmartArt 的文字。
 
 取字和写回是 PPT 那一份（``core/office_graphics.py`` 说怎么找）。和 PPT 不一样的只有一处：
 图表的数据就在这本工作簿里。系列名、类别名的缓存（WPS、预览、没重算前的 Excel 显示的就是它）

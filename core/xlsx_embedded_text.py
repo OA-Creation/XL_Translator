@@ -106,7 +106,7 @@ class EmbeddedTextOptions:
     comments: bool = False
     translations: dict[str, str] = field(default_factory=dict)
     allowed_keys: frozenset[str] | None = None
-    #: 图表和 SmartArt（core/xlsx_charts.py，内部开关 office_charts）。在单元格那一轮之后写。
+    #: 图表和 SmartArt（core/xlsx_charts.py）。在单元格那一轮之后写。
     charts: bool = False
     target_lang: str = ""
     #: 补译时（源语言, 目标语言）：已经翻过的图表整个跳过。

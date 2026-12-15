@@ -2996,7 +2996,7 @@ def _point_chart_at(part: str, data: bytes, sheet_name: str, clone_title: str) -
     from core.excel_sheet_naming import UnsafeSheetRename, _rewrite_part
 
     try:
-        return _rewrite_part(part, data, {sheet_name: clone_title}, chart_ex=True)
+        return _rewrite_part(part, data, {sheet_name: clone_title})
     except UnsafeSheetRename as exc:
         logger.info(f"原文分表的图表引用没改（{part}）：{exc}")
         return data

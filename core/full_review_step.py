@@ -7,8 +7,6 @@
 - 记忆库整段命中的译文、已标需复核的、原样保留的：只读或不进窗口（细则 9.4）。
 - 模型第一次被用来审校时先过小测验（``core.review_quiz``），不及格就不做窗口审校。
 - 审校出错、被停止：译文保持原样，任务照常往下走（细则 9.9）。
-
-由内部开关 ``full_review`` 控制；关着时完全不调用。
 """
 
 from __future__ import annotations
@@ -25,15 +23,10 @@ from core.full_review import (
     make_reviser,
     run_full_review,
 )
-from core.internal_switches import FULL_REVIEW, is_enabled
 from translator_adapter import labels
 
 #: 先后表里的类型 → 审校用的类型（相同的直接沿用）
 _FOLD_KIND = {"cell": labels.TABLE_CELL, "label": labels.FORM_LABEL}
-
-
-def enabled() -> bool:
-    return is_enabled(FULL_REVIEW)
 
 
 def _term_pairs(term_session: Any, text: str) -> tuple[tuple[str, str], ...]:
@@ -129,12 +122,12 @@ def run_step(
     reason_lang: str = "zh",
     log: Callable[[str, str], None] = lambda _level, _message: None,
 ) -> FullReviewResult | None:
-    """审校并把采用的改动写回 ``translations``。没做（开关关着、没有先后表、模型不能对话、
+    """审校并把采用的改动写回 ``translations``。没做（没有先后表、模型不能对话、
     没过小测验、被停止）返回 ``None`` 或带 ``skipped_reason`` 的结果。"""
     from core.zh_hant import fix_translation
     from engines.base_engine import engine_supports_chat
 
-    if not enabled() or unit_order is None or not engine_supports_chat(engine):
+    if unit_order is None or not engine_supports_chat(engine):
         return None
     if should_stop is not None and should_stop():
         return None
