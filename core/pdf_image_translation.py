@@ -159,6 +159,11 @@ from core.pdf_routes import (
     page_route,
     scan_overlay_page,
 )
+from core.pdf_image_number_guard import (  # noqa: F401
+    PDF_QC_INVENTED_TEXT,
+    PDF_QC_NUMBER_MISMATCH,
+    PDF_QC_UNIT_MISMATCH,
+)
 from core.pdf_models import (  # noqa: F401
     SCREENSHOT_INPLACE_NOTE,
     PdfPageActionError,
@@ -1693,6 +1698,7 @@ class PdfImageTranslationRunner(
         self._page_text_hooks = page_text_hooks
         self._page_text_lock = threading.Lock()
         self._page_text_cache: dict[tuple[str, int], list[tuple[str, str]]] = {}
+        self._page_text_contexts: dict[tuple[str, int], Any] = {}
         # 扫描件没有文字层，开始时写不出整份说明：读出前几页的字后再写一份，整份共用（core/pdf_scan_scene.py）
         self._scan_scene_gates: dict[str, Any] = {}
         self._page_text_reader_configs: list[tuple[str, Any]] | None = None
