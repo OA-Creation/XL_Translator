@@ -26,6 +26,11 @@ CLOUD_ENGINES = {
     "自定义配置":                    "custom_openai",
     "智谱 GLM":                    "zhipu",
     "阿里百炼 (通义)":             "dashscope",
+    "火山方舟":                    "volcengine",
+    "Kimi":                        "kimi",
+    "MiniMax":                     "minimax",
+    "腾讯云":                      "tencent",
+    "百度千帆":                    "qianfan",
     "硅基流动":                    "siliconflow",
     "DeepSeek":                    "deepseek",
     "小米 MiMo":                   "xiaomi",
@@ -45,7 +50,25 @@ CLAUDE_BASE_URL = "https://api.anthropic.com/v1"
 SILICONFLOW_BASE_URL = "https://api.siliconflow.cn/v1"
 LANYI_BASE_URL = "http://1.95.142.151:3000/v1"
 ZHIPU_OPENAI_BASE_URL = "https://open.bigmodel.cn/api/paas/v4"
+ZHIPU_CODING_BASE_URL = "https://open.bigmodel.cn/api/coding/paas/v4"
 DASHSCOPE_OPENAI_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+DASHSCOPE_CODING_CN_BASE_URL = "https://coding.dashscope.aliyuncs.com/v1"
+DASHSCOPE_CODING_INTL_BASE_URL = "https://coding-intl.dashscope.aliyuncs.com/v1"
+DASHSCOPE_TOKEN_PLAN_CN_BASE_URL = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+VOLCENGINE_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
+VOLCENGINE_CODING_BASE_URL = "https://ark.cn-beijing.volces.com/api/coding/v3"
+KIMI_BASE_URL = "https://api.moonshot.cn/v1"
+KIMI_INTL_BASE_URL = "https://api.moonshot.ai/v1"
+KIMI_CODE_BASE_URL = "https://api.kimi.com/coding/v1"
+MINIMAX_BASE_URL = "https://api.minimaxi.com/v1"
+MINIMAX_INTL_BASE_URL = "https://api.minimax.io/v1"
+TENCENT_HUNYUAN_BASE_URL = "https://api.hunyuan.cloud.tencent.com/v1"
+TENCENT_LKEAP_BASE_URL = "https://api.lkeap.cloud.tencent.com/v1"
+TENCENT_CODING_BASE_URL = "https://api.lkeap.cloud.tencent.com/coding/v3"
+QIANFAN_BASE_URL = "https://qianfan.baidubce.com/v2"
+QIANFAN_TOKEN_PLAN_PERSONAL_BASE_URL = "https://qianfan.baidubce.com/v2/tokenplan/personal"
+QIANFAN_TOKEN_PLAN_TEAM_BASE_URL = "https://qianfan.baidubce.com/v2/tokenplan/team"
+QIANFAN_CODING_BASE_URL = "https://qianfan.baidubce.com/v2/coding"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1"
 # 小米 MiMo 的 Token Plan 套餐和按量付费 API 地址不同，密钥也不通用。多数用户买的是
 # Token Plan，默认填国内套餐地址；其他地区套餐（-sgp / -ams）和按量付费用户自己改。
@@ -54,31 +77,277 @@ XIAOMI_PAY_AS_YOU_GO_BASE_URL = "https://api.xiaomimimo.com/v1"
 CLOUD_PROVIDER_BASE_URL_DEFAULTS = {
     "openai": OPENAI_BASE_URL,
     "claude": CLAUDE_BASE_URL,
+    "zhipu": ZHIPU_OPENAI_BASE_URL,
+    "dashscope": DASHSCOPE_OPENAI_BASE_URL,
+    "volcengine": VOLCENGINE_BASE_URL,
+    "kimi": KIMI_BASE_URL,
+    "minimax": MINIMAX_BASE_URL,
+    "tencent": TENCENT_HUNYUAN_BASE_URL,
+    "qianfan": QIANFAN_BASE_URL,
     "siliconflow": SILICONFLOW_BASE_URL,
     "lanyi": LANYI_BASE_URL,
     "deepseek": DEEPSEEK_BASE_URL,
     "xiaomi": XIAOMI_BASE_URL,
 }
-CLOUD_PROVIDER_BASE_URL_DISABLED = {"zhipu", "dashscope"}
+# 智谱 GLM 与阿里百炼已开放 Base URL（用于切换 Coding Plan / Token Plan 专属端点）；
+# 老配置中 Base URL 为空时仍默认回落到 ZHIPU_OPENAI_BASE_URL / DASHSCOPE_OPENAI_BASE_URL。
+CLOUD_PROVIDER_BASE_URL_DISABLED: set[str] = set()
 # 选中服务商时 Base URL 旁的说明（「?」提示）和下拉里的常用地址，只给地址有讲究的
-# 服务商。小米三个 Token Plan 集群见官方订阅说明（中国、新加坡、欧洲）。
+# 服务商。小米三个 Token Plan 集群见官方订阅说明（中国、新加坡、欧洲）；其余 7 家国内
+# Coding Plan / Token Plan 端点见各自官方文档（issue #661）。
 CLOUD_PROVIDER_BASE_URL_HINTS = {
+    "dashscope": (
+        "按量付费（sk- 开头）、Coding Plan（sk-sp- 开头）与 Token Plan 使用不同的地址且密钥不通用。"
+        "默认填写按量付费地址；如使用套餐请从下拉列表中选择对应地址。"
+    ),
+    "volcengine": (
+        "火山方舟按量付费（/api/v3）与 Coding Plan（/api/coding/v3）地址不同且密钥不通用。"
+        "如使用 Coding Plan 请从下拉列表中切换专属地址并填写套餐密钥。"
+    ),
+    "zhipu": (
+        "智谱标准按量付费（/api/paas/v4）与 GLM Coding Plan（/api/coding/paas/v4）密钥不通用。"
+        "如使用编程套餐请从下拉列表中选择 Coding Plan 地址并填写套餐专属密钥。"
+    ),
+    "kimi": (
+        "Moonshot 开放平台（国内 .cn / 国际 .ai）与 Kimi Code 会员（sk-kimi- 开头）地址和密钥均不通用。"
+        "请从下拉列表中选择与密钥匹配的端点。"
+    ),
+    "minimax": (
+        "国内站（api.minimaxi.com）与国际站（api.minimax.io）账号不通用；"
+        "M Plan / Token Plan 须使用订阅专属密钥（sk-cp- 开头），不可与按量余额密钥混用。"
+    ),
+    "tencent": (
+        "混元标准 API、知识引擎 LKEAP（按量）与 TokenHub Coding Plan（sk-sp- 开头，/coding/v3）密钥不通用。"
+        "请从下拉列表中选择对应地址。"
+    ),
+    "qianfan": (
+        "按量付费（/v2）、Token Plan 个人版 / 企业版与旧版 Coding Plan 各自使用独立地址和专属密钥，"
+        "不可混用。请从下拉列表中选择对应地址。"
+    ),
     "xiaomi": (
         "Token Plan 套餐与按量付费 API 使用不同的地址。此处默认填写 Token Plan 国内地址；"
         "其他地区的套餐和按量付费 API 可从下拉列表中选择对应地址。"
     ),
 }
 CLOUD_PROVIDER_BASE_URL_OPTIONS = {
+    "dashscope": [
+        {
+            "label": "按量付费 API",
+            "url": DASHSCOPE_OPENAI_BASE_URL,
+            "api_key_page": "https://bailian.console.aliyun.com/?tab=model#/api-key",
+            "key_prefix_hint": "sk-",
+            "is_plan": False,
+        },
+        {
+            "label": "Coding Plan（国内）",
+            "url": DASHSCOPE_CODING_CN_BASE_URL,
+            "api_key_page": "https://bailian.console.aliyun.com/?tab=model#/api-key",
+            "key_prefix_hint": "sk-sp-",
+            "is_plan": True,
+        },
+        {
+            "label": "Coding Plan（国际）",
+            "url": DASHSCOPE_CODING_INTL_BASE_URL,
+            "api_key_page": "https://modelstudio.console.alibabacloud.com/?tab=model#/api-key",
+            "key_prefix_hint": "sk-sp-",
+            "is_plan": True,
+        },
+        {
+            "label": "Token Plan（国内）",
+            "url": DASHSCOPE_TOKEN_PLAN_CN_BASE_URL,
+            "api_key_page": "https://bailian.console.aliyun.com/?tab=model#/api-key",
+            "key_prefix_hint": "sk-sp-",
+            "is_plan": True,
+        },
+    ],
+    "volcengine": [
+        {
+            "label": "按量付费 API",
+            "url": VOLCENGINE_BASE_URL,
+            "api_key_page": "https://console.volcengine.com/ark/",
+            "is_plan": False,
+        },
+        {
+            "label": "方舟 Coding Plan",
+            "url": VOLCENGINE_CODING_BASE_URL,
+            "api_key_page": "https://console.volcengine.com/ark/",
+            "is_plan": True,
+        },
+    ],
+    "zhipu": [
+        {
+            "label": "按量付费 API",
+            "url": ZHIPU_OPENAI_BASE_URL,
+            "api_key_page": "https://bigmodel.cn/usercenter/proj-mgmt/apikeys",
+            "is_plan": False,
+        },
+        {
+            "label": "GLM Coding Plan",
+            "url": ZHIPU_CODING_BASE_URL,
+            "api_key_page": "https://bigmodel.cn/usercenter/proj-mgmt/apikeys",
+            "is_plan": True,
+        },
+    ],
+    "kimi": [
+        {
+            "label": "开放平台按量（国内）",
+            "url": KIMI_BASE_URL,
+            "api_key_page": "https://platform.moonshot.cn/console/api-keys",
+            "key_prefix_hint": "sk-",
+            "is_plan": False,
+        },
+        {
+            "label": "开放平台按量（国际）",
+            "url": KIMI_INTL_BASE_URL,
+            "api_key_page": "https://platform.kimi.ai/console/api-keys",
+            "key_prefix_hint": "sk-",
+            "is_plan": False,
+        },
+        {
+            "label": "Kimi Code 会员",
+            "url": KIMI_CODE_BASE_URL,
+            "api_key_page": "https://www.kimi.com/code/console",
+            "key_prefix_hint": "sk-kimi-",
+            "is_plan": True,
+        },
+    ],
+    "minimax": [
+        {
+            "label": "按量付费 API（国内）",
+            "url": MINIMAX_BASE_URL,
+            "api_key_page": "https://platform.minimaxi.com",
+            "is_plan": False,
+        },
+        {
+            "label": "M Plan / Token Plan（国内）",
+            "url": MINIMAX_BASE_URL,
+            "api_key_page": "https://platform.minimaxi.com",
+            "key_prefix_hint": "sk-cp-",
+            "is_plan": True,
+        },
+        {
+            "label": "按量付费 API（国际）",
+            "url": MINIMAX_INTL_BASE_URL,
+            "api_key_page": "https://platform.minimax.io",
+            "is_plan": False,
+        },
+        {
+            "label": "M Plan / Token Plan（国际）",
+            "url": MINIMAX_INTL_BASE_URL,
+            "api_key_page": "https://platform.minimax.io",
+            "key_prefix_hint": "sk-cp-",
+            "is_plan": True,
+        },
+    ],
+    "tencent": [
+        {
+            "label": "混元标准 API（按量）",
+            "url": TENCENT_HUNYUAN_BASE_URL,
+            "api_key_page": "https://console.cloud.tencent.com/hunyuan",
+            "is_plan": False,
+        },
+        {
+            "label": "知识引擎 LKEAP（按量）",
+            "url": TENCENT_LKEAP_BASE_URL,
+            "api_key_page": "https://console.cloud.tencent.com/lkeap",
+            "is_plan": False,
+        },
+        {
+            "label": "TokenHub Coding Plan",
+            "url": TENCENT_CODING_BASE_URL,
+            "api_key_page": "https://console.cloud.tencent.com/lkeap",
+            "key_prefix_hint": "sk-sp-",
+            "is_plan": True,
+        },
+    ],
+    "qianfan": [
+        {
+            "label": "按量付费 API",
+            "url": QIANFAN_BASE_URL,
+            "api_key_page": "https://console.bce.baidu.com/qianfan/",
+            "is_plan": False,
+        },
+        {
+            "label": "Token Plan 个人版",
+            "url": QIANFAN_TOKEN_PLAN_PERSONAL_BASE_URL,
+            "api_key_page": "https://console.bce.baidu.com/qianfan/resource/token-plan",
+            "is_plan": True,
+        },
+        {
+            "label": "Token Plan 企业版",
+            "url": QIANFAN_TOKEN_PLAN_TEAM_BASE_URL,
+            "api_key_page": "https://console.bce.baidu.com/qianfan/resource/token-plan",
+            "is_plan": True,
+        },
+        {
+            "label": "Coding Plan",
+            "url": QIANFAN_CODING_BASE_URL,
+            "api_key_page": "https://console.bce.baidu.com/qianfan/",
+            "is_plan": True,
+        },
+    ],
     "xiaomi": [
-        {"label": "Token Plan（国内）", "url": XIAOMI_BASE_URL},
-        {"label": "Token Plan（新加坡）", "url": "https://token-plan-sgp.xiaomimimo.com/v1"},
-        {"label": "Token Plan（欧洲）", "url": "https://token-plan-ams.xiaomimimo.com/v1"},
-        {"label": "按量付费 API", "url": XIAOMI_PAY_AS_YOU_GO_BASE_URL},
+        {
+            "label": "Token Plan（国内）",
+            "url": XIAOMI_BASE_URL,
+            "api_key_page": "https://platform.xiaomimimo.com/#/console/plan-manage",
+            "key_prefix_hint": "tp-",
+            "is_plan": True,
+        },
+        {
+            "label": "Token Plan（新加坡）",
+            "url": "https://token-plan-sgp.xiaomimimo.com/v1",
+            "api_key_page": "https://platform.xiaomimimo.com/#/console/plan-manage",
+            "key_prefix_hint": "tp-",
+            "is_plan": True,
+        },
+        {
+            "label": "Token Plan（欧洲）",
+            "url": "https://token-plan-ams.xiaomimimo.com/v1",
+            "api_key_page": "https://platform.xiaomimimo.com/#/console/plan-manage",
+            "key_prefix_hint": "tp-",
+            "is_plan": True,
+        },
+        {
+            "label": "按量付费 API",
+            "url": XIAOMI_PAY_AS_YOU_GO_BASE_URL,
+            "api_key_page": "https://platform.xiaomimimo.com/#/console/api-keys",
+            "key_prefix_hint": "sk-",
+            "is_plan": False,
+        },
     ],
 }
-# 测试连接、获取模型列表失败时追加的一句：小米的套餐地址和按量付费地址密钥不通用，
+# 测试连接、获取模型列表失败时追加的一句：各家套餐地址和按量付费地址密钥不通用，
 # 地址选错是最常见的原因，通用的报错看不出来。
 CLOUD_PROVIDER_CONNECTION_FAILURE_HINTS = {
+    "dashscope": (
+        "请检查 Base URL 与密钥是否匹配：Coding Plan 须使用专属密钥（sk-sp- 开头）并选择 Coding Plan 地址，"
+        "按量付费使用通用密钥（sk- 开头）与默认地址，两者不互通。"
+    ),
+    "volcengine": (
+        "请检查 Base URL 与密钥是否匹配：方舟 Coding Plan 须使用套餐专属密钥并选择 Coding Plan 地址（/api/coding/v3），"
+        "按量付费请使用默认地址（/api/v3）。"
+    ),
+    "zhipu": (
+        "请检查 Base URL 与密钥是否匹配：GLM Coding Plan 须使用编程套餐专属密钥并选择 Coding Plan 地址（/api/coding/paas/v4），"
+        "按量付费请使用默认地址（/api/paas/v4）。"
+    ),
+    "kimi": (
+        "请检查 Base URL 与密钥是否匹配：Kimi Code 会员须使用专属密钥（sk-kimi- 开头）并选择 Kimi Code 地址，"
+        "开放平台国内站与国际站密钥不互通。"
+    ),
+    "minimax": (
+        "请检查 Base URL 与密钥是否匹配：国内站（api.minimaxi.com）与国际站（api.minimax.io）密钥不互通；"
+        "M Plan / Token Plan 须使用订阅专属密钥（sk-cp- 开头），不可与按量余额密钥混用。"
+    ),
+    "tencent": (
+        "请检查 Base URL 与密钥是否匹配：TokenHub Coding Plan 须使用套餐专属密钥（sk-sp- 开头）并选择 Coding Plan 地址（/coding/v3），"
+        "与按量及混元标准密钥不互通。"
+    ),
+    "qianfan": (
+        "请检查 Base URL 与密钥是否匹配：Token Plan 个人版、企业版、Coding Plan 与按量付费（/v2）各自使用专属密钥和对应地址，"
+        "不可混用。"
+    ),
     "xiaomi": (
         "请检查 Base URL：此处默认填写 Token Plan 国内地址；如使用其他地区的 Token Plan 套餐"
         "或按量付费 API，请从 Base URL 的下拉列表中选择对应地址。"
@@ -116,13 +385,23 @@ CLOUD_PROVIDER_API_KEY_PAGES = {
     "deepseek": "https://platform.deepseek.com/api_keys",
     "zhipu": "https://bigmodel.cn/usercenter/proj-mgmt/apikeys",
     "dashscope": "https://bailian.console.aliyun.com/?tab=model#/api-key",
+    "volcengine": "https://console.volcengine.com/ark/",
+    "kimi": "https://platform.moonshot.cn/console/api-keys",
+    "minimax": "https://platform.minimaxi.com",
+    "tencent": "https://console.cloud.tencent.com/hunyuan",
+    "qianfan": "https://console.bce.baidu.com/qianfan/",
     "siliconflow": "https://cloud.siliconflow.cn/account/ak",
     # Token Plan 的密钥（tp- 开头）在套餐管理页。
     "xiaomi": "https://platform.xiaomimimo.com/#/console/plan-manage",
 }
-# 同一家国内站、国际站账号不通用：Base URL 落在国际站时，链接也指向国际站控制台。
+# 同一家国内站、国际站或不同子服务账号不通用：Base URL 落在对应主机名时，链接随之切换。
 CLOUD_API_KEY_PAGES_BY_HOST = {
     "api.siliconflow.com": "https://cloud.siliconflow.com/account/ak",
+    "coding-intl.dashscope.aliyuncs.com": "https://modelstudio.console.alibabacloud.com/?tab=model#/api-key",
+    "api.kimi.com": "https://www.kimi.com/code/console",
+    "api.moonshot.ai": "https://platform.kimi.ai/console/api-keys",
+    "api.minimax.io": "https://platform.minimax.io",
+    "api.lkeap.cloud.tencent.com": "https://console.cloud.tencent.com/lkeap",
     # 小米按量付费 API 的密钥（sk- 开头）在 API Keys 页。
     "api.xiaomimimo.com": "https://platform.xiaomimimo.com/#/console/api-keys",
 }

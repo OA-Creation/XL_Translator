@@ -36,6 +36,11 @@ OPENAI_COMPATIBLE_MODEL_PROVIDERS = {
     "siliconflow",
     "deepseek",
     "xiaomi",
+    "volcengine",
+    "kimi",
+    "minimax",
+    "tencent",
+    "qianfan",
     "lm_studio",
     "custom_local",
     "zhipu",
@@ -148,9 +153,9 @@ def _append_url_path(base_url: str, path: str) -> str:
 
 
 def _normalize_base_url(provider: str, base_url: str) -> str:
-    if provider in FIXED_MODEL_LIST_BASE_URLS:
-        return FIXED_MODEL_LIST_BASE_URLS[provider].rstrip("/")
     normalized = str(base_url or "").strip().rstrip("/")
+    if not normalized and provider in FIXED_MODEL_LIST_BASE_URLS:
+        return FIXED_MODEL_LIST_BASE_URLS[provider].rstrip("/")
     if provider == "lm_studio" and not normalized:
         return LM_STUDIO_BASE_URL.rstrip("/")
     if provider == "ollama" and not normalized:

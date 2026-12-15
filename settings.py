@@ -3855,6 +3855,16 @@ def _api_key_env_names(provider: str) -> tuple[str, ...]:
         return ("DEEPSEEK_API_KEY",)
     if normalized_provider == "xiaomi":
         return ("XIAOMI_API_KEY", "MIMO_API_KEY")
+    if normalized_provider == "volcengine":
+        return ("ARK_API_KEY", "VOLCENGINE_API_KEY")
+    if normalized_provider == "kimi":
+        return ("KIMI_API_KEY", "MOONSHOT_API_KEY")
+    if normalized_provider == "minimax":
+        return ("MINIMAX_API_KEY",)
+    if normalized_provider == "tencent":
+        return ("TENCENT_API_KEY", "HUNYUAN_API_KEY", "LKEAP_API_KEY")
+    if normalized_provider == "qianfan":
+        return ("QIANFAN_API_KEY", "BAIDU_QIANFAN_API_KEY")
     return ()
 
 
