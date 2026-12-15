@@ -7,23 +7,23 @@ license = "MIT"
 edition = "2021"
 
 [build-dependencies]
-tauri-build = { version = "2.6.3", features = [] }
+tauri-build = { version = "~2.7.6", features = [] }
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 # `tauri::generate_context!` expands the `plugins` block of tauri.conf.json into
 # `serde_json` literals, so the crate must have serde_json in scope by name.
 serde_json = "1"
-tauri = { version = "2.11.5", features = [] }
+tauri = { version = "~2.12.7", features = [] }
 tauri-plugin-dialog = "2.7.1"
 tauri-plugin-process = "2.3.1"
 tauri-plugin-single-instance = "2.4.3"
-tauri-plugin-updater = "2.10.1"
+tauri-plugin-updater = "2.14.1"
 
 [dev-dependencies]
 # `tauri::test::mock_app()`: pins the `cleanup_before_exit()` behaviour that
 # `SidecarShutdownHook` relies on (docs/TAURI_UPGRADE_CHECKLIST.md, item 1).
-tauri = { version = "2.11.5", features = ["test"] }
+tauri = { version = "~2.12.7", features = ["test"] }
 
 # Size-tuned release build: about 60% smaller shell binary (measured 19.1MB → 7.3MB
 # on the same source). panic = "abort" is deliberately left out: a panic would then
