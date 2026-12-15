@@ -45,7 +45,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace as _dc_replace
 from typing import Any
 
-from core.cad_columns import is_placeable_column_mtext
+from core.cad_columns import is_placeable_column_mtext, mtext_columns
 from core.cad_control_codes import iter_cad_control_spans, should_decode_dxf_unicode
 from core.text_language import (
     FOREIGN,
@@ -73,6 +73,7 @@ from core.cad_layout import (
     _int,
     _linetypes,
     _mtext_extent,
+    _mtext_paragraphs,
     _solid,
     _style_fonts,
     _table_block_names,
@@ -448,6 +449,7 @@ def resolve_dxf_text_geometry(
     font_class: str | None = None,
     style_fonts: Mapping[str, str] | None = None,
     text_override: str | None = None,
+    use_column_extents: bool = False,
 ) -> DxfTextGeometry:
     """精确解析 ``TEXT`` / ``ATTRIB`` / ``ATTDEF`` / ``MTEXT`` 的方向角、对齐基点与旋转 OBB。
 
@@ -494,10 +496,32 @@ def resolve_dxf_text_geometry(
         if width_factor <= 0.0:
             width_factor = 1.0
         ref_width = max(_float(fields.get(41), 0.0), 0.0)
-        paragraphs = [(1.0, line) for line in clean.split("\n")] or [(1.0, "")]
-        box_w, box_h = _mtext_extent(paragraphs, height, ref_width, resolved_font, width_factor)
-        if height > 0.0 and box_h > height:
-            line_count = max(1, round(1.0 + (box_h - height) / (_MTEXT_LINE_SPACING * height)))
+        cols = (
+            mtext_columns(entity_records[1:] if entity_records and entity_records[0].code == 0 else entity_records)
+            if use_column_extents
+            else None
+        )
+        if cols is not None and cols.count == 1:
+            if cols.width > 0.0 and math.isfinite(cols.width):
+                ref_width = cols.width
+            raw_paragraphs = _mtext_paragraphs(raw.replace("^J", "\\P"), height)
+            paragraphs = [(factor, strip_dxf_control_shells(text)) for factor, text in raw_paragraphs] or [(1.0, "")]
+            eff_height = max((height * factor for factor, text in paragraphs if text.strip()), default=height)
+            box_w, box_h = _mtext_extent(paragraphs, height, ref_width, resolved_font, width_factor)
+            if (
+                text_override is None
+                and cols.extents_height > box_h
+                and math.isfinite(cols.extents_height)
+                and (box_h <= 0.0 or cols.extents_height <= max(box_h * 4.0, eff_height * 100.0))
+            ):
+                box_h = cols.extents_height
+            if eff_height > 0.0 and box_h > eff_height:
+                line_count = max(1, round(1.0 + (box_h - eff_height) / (_MTEXT_LINE_SPACING * eff_height)))
+        else:
+            paragraphs = [(1.0, line) for line in clean.split("\n")] or [(1.0, "")]
+            box_w, box_h = _mtext_extent(paragraphs, height, ref_width, resolved_font, width_factor)
+            if height > 0.0 and box_h > height:
+                line_count = max(1, round(1.0 + (box_h - height) / (_MTEXT_LINE_SPACING * height)))
         if box_h <= 0.0:
             box_h = height
         lx, ly = _to_local(anchor_x, anchor_y, rotation_deg)
@@ -4481,12 +4505,17 @@ def _apply_v3_bilingual_writeback(
             changed_candidates[hid] = (unit, translated_plain_fn(unit, written))
 
     # 预先采集所有文字实体的精确几何（OBB + 容器），供三层共享。
+    layout_core_on = is_enabled(CAD_LAYOUT_CORE)
     all_entities = _collect_entities(records, plain_text_fn)
     entity_info_by_head: dict[int, tuple[Any, DxfTextGeometry]] = {}
     obbs_by_container: dict[tuple[str, str], list[tuple[int, DxfTextGeometry]]] = {}
     for ent in all_entities:
         hid = id(records[ent.start])
-        geom = resolve_dxf_text_geometry(records[ent.start:ent.end], style_fonts=style_fonts)
+        geom = resolve_dxf_text_geometry(
+            records[ent.start:ent.end],
+            style_fonts=style_fonts,
+            use_column_extents=layout_core_on,
+        )
         entity_info_by_head[hid] = (ent, geom)
         obbs_by_container.setdefault(ent.container, []).append((hid, geom))
 
@@ -4501,7 +4530,6 @@ def _apply_v3_bilingual_writeback(
     block_title_tr: dict[str, str] = {}
     block_contexts: dict[str, BlockSpaceContext] = {}
 
-    layout_core_on = is_enabled(CAD_LAYOUT_CORE)
     seen_block_ids: set[str] = set()
     for blk in note_ctx.blocks:
         if layout_core_on:
