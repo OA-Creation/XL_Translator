@@ -1,0 +1,125 @@
+{
+  "source": "/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/app-data/logs/process/1797323844285276000-pdf-b23e019ba2334f71939a02831b8da694/_pdf_pages/translated_pages/paper/inplace/page_0002/page.pdf",
+  "source_sha256": "b7305c64522c7488005c093e8a459a646e3a442932ccbc6c1814cba82ce3ba15",
+  "output": "/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/app-data/logs/process/1797323844285276000-pdf-b23e019ba2334f71939a02831b8da694/_pdf_pages/translated_pages/paper/inplace/page_0002/page_inplace.pdf",
+  "output_sha256": "3d7e5deaeb0275c8b6d9177e154f22f4158b5bfc508a247e8c762a100673cb4f",
+  "qpdf": {
+    "returncode": null,
+    "ok": true,
+    "skipped": true
+  },
+  "page": {
+    "source_rect": [
+      0.0,
+      0.0,
+      612.0,
+      792.0
+    ],
+    "output_rect": [
+      0.0,
+      0.0,
+      612.0,
+      792.0
+    ],
+    "source_rotation": 0,
+    "output_rotation": 0,
+    "pages": [
+      1,
+      1
+    ],
+    "same": true
+  },
+  "images": {
+    "source": 1,
+    "output": 1,
+    "identical": true,
+    "changed_without_visible_change": 0,
+    "xref_source": 1,
+    "xref_output": 1
+  },
+  "vector_paths": {
+    "source": 8,
+    "output": 8,
+    "removed": 1,
+    "added": 1,
+    "removed_outside_written_rects": 0,
+    "replayed_non_letter_parts": 0,
+    "letters_removed_from_compound_paths": 0,
+    "removed_without_visible_change": 0,
+    "examples": []
+  },
+  "numbers": {
+    "checked": 35,
+    "failures": []
+  },
+  "pixels": {
+    "render_dpi": 200,
+    "size": [
+      1700,
+      2200
+    ],
+    "changed_outside_written_px": 0,
+    "changed_outside_fraction": 0.0,
+    "hotspots_200px": []
+  },
+  "text_on_drawing_ink": {
+    "rows_over_2pct": 0,
+    "examples": []
+  },
+  "written_collisions": [],
+  "unexpected_written_collisions": [],
+  "unrecognized_text": {
+    "candidates": 0,
+    "covered_paths": 0,
+    "uncovered_paths": 0
+  },
+  "chinese_chars_output": 503,
+  "fonts": [
+    "AMCRDT+CMMI10",
+    "ANWZZH+CMSY7",
+    "AZWRKS+CMEX10",
+    "CMAVCA+CMSY9",
+    "DOXECX+CMR10",
+    "GDHMXH+CMMI9",
+    "GXHECS+CMMI6",
+    "HQNRVE+NimbusRomNo9L-Regu",
+    "LBXTLE+Heiti TC Medium",
+    "RLBUCF+Arial Unicode MS Regular",
+    "RVPKPY+CMR9",
+    "TFTQRJ+CMSY6",
+    "TLYQEV+CMR6",
+    "URQGEK+CMR7",
+    "VEYDAY+CMSY10",
+    "XXNTWQ+CMMI7",
+    "ZCQUIP+NimbusRomNo9L-Medi"
+  ],
+  "rows": {
+    "total": 81,
+    "decision": {
+      "write": 35,
+      "keep_source": 46
+    },
+    "decision_reason": {
+      "model_translation": 19,
+      "memory": 15,
+      "retained_identifier": 3,
+      "retained_formula": 30,
+      "retained_numeric": 13,
+      "model_review_accepted": 1
+    },
+    "translation_source": {
+      "model": 20,
+      "memory": 15,
+      "retained_identifier": 3,
+      "retained_formula": 30,
+      "retained_numeric": 13
+    },
+    "written": 35,
+    "write_decided_not_written": 0,
+    "skipped_writeback_reasons": {}
+  },
+  "fit_modes": {
+    "fit": 35
+  },
+  "status": "pass"
+}

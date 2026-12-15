@@ -1,0 +1,98 @@
+[
+  {
+    "sample": "paper.docx",
+    "from": "en",
+    "to": "zh",
+    "seconds": 555.2,
+    "exit": 0,
+    "outputs": [
+      "paper_zh.docx"
+    ],
+    "state": "completed_with_issues",
+    "detail": [
+      null
+    ],
+    "review": 3,
+    "api_calls": 53
+  },
+  {
+    "sample": "paper.pdf",
+    "from": "en",
+    "to": "zh",
+    "seconds": 767.2,
+    "exit": 0,
+    "outputs": [
+      "paper_zh.pdf"
+    ],
+    "state": "done",
+    "detail": [
+      "1 页改用原位替换，原因见任务报告"
+    ],
+    "review": null,
+    "api_calls": 8
+  },
+  {
+    "sample": "boq.xlsx",
+    "from": "zh",
+    "to": "fr",
+    "seconds": 197.4,
+    "exit": 0,
+    "outputs": [
+      "boq_fr.xlsx"
+    ],
+    "state": "completed_with_issues",
+    "detail": [
+      null
+    ],
+    "review": 2,
+    "api_calls": 31
+  },
+  {
+    "sample": "floor_plan.dxf",
+    "from": "zh",
+    "to": "fr",
+    "seconds": 227.3,
+    "exit": 0,
+    "outputs": [
+      "floor_plan_fr.dxf"
+    ],
+    "state": "completed_with_issues",
+    "detail": [
+      null
+    ],
+    "review": null,
+    "api_calls": 45
+  },
+  {
+    "sample": "boq_en.xlsx",
+    "from": "en",
+    "to": "zh",
+    "seconds": 221.6,
+    "exit": 0,
+    "outputs": [
+      "boq_en_zh.xlsx"
+    ],
+    "state": "completed_with_issues",
+    "detail": [
+      null
+    ],
+    "review": 0,
+    "api_calls": 31
+  },
+  {
+    "sample": "floor_plan_en.dxf",
+    "from": "en",
+    "to": "zh",
+    "seconds": 107.7,
+    "exit": 0,
+    "outputs": [
+      "floor_plan_en_zh.dxf"
+    ],
+    "state": "completed_with_issues",
+    "detail": [
+      null
+    ],
+    "review": null,
+    "api_calls": 56
+  }
+]

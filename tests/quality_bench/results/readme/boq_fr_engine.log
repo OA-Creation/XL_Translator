@@ -1,0 +1,45 @@
+[32m2026-12-15 08:50:10.965[0m | [1mINFO    [0m | [36mapi.surfaces.adapter[0m:[36mregister_bundled_adapters[0m:[36m466[0m - [1m[扩展] 已注册随应用提供的翻译类型：ext:pptx, ext:subtitle, ext:text[0m
+[32m2026-12-15 08:50:11.229[0m | [1mINFO    [0m | [36mcore.file_scanner[0m:[36mscan_excel_sources[0m:[36m256[0m - [1mExcel 扫描完成：/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/boq_xlsx/boq.xlsx，可选 1，跳过 0[0m
+[32m2026-12-15 08:50:11.242[0m | [1mINFO    [0m | [36mcore.tm_manager[0m:[36m_init_db_locked[0m:[36m377[0m - [1mTM 数据库就绪：/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/app-data/tm.db[0m
+[32m2026-12-15 08:50:11.272[0m | [1mINFO    [0m | [36mcore.file_scanner[0m:[36mscan_excel_sources[0m:[36m256[0m - [1mExcel 扫描完成：/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/boq_xlsx/boq.xlsx，可选 1，跳过 0[0m
+[32m2026-12-15 08:50:11.281[0m | [1mINFO    [0m | [36mcore.tm_manager[0m:[36m_init_db_locked[0m:[36m377[0m - [1mTM 数据库就绪：/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/app-data/tm.db[0m
+[32m2026-12-15 08:50:11.704[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36m_run[0m:[36m638[0m - [1m[诊断] source_root=/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/boq_xlsx | custom_output_dir=None | output_dir=/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/boq_xlsx[0m
+[32m2026-12-15 08:50:11.704[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 扫描到 1 个文件[0m
+[32m2026-12-15 08:50:11.704[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 读取文件：boq（1/1）[0m
+[32m2026-12-15 08:50:11.764[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO]   → boq：31 处待翻译文本[0m
+[32m2026-12-15 08:50:11.765[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 读取完成：全部文件合计 31 处待翻译文本，相同内容仅翻译一次[0m
+[32m2026-12-15 08:50:11.769[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36m_run[0m:[36m955[0m - [1m[Excel策略] excel_policy=split | xls_file_count=0 | total_sheet_count=1 | raw_text_count=31 | reason=autofit_disabled[0m
+[32m2026-12-15 08:50:13.414[0m | [33m[1mWARNING [0m | [36mcore.startup_imports[0m:[36m_import_all[0m:[36m60[0m - [33m[1m[启动] 预先加载 numpy 失败，用到时再试：ModuleNotFoundError("No module named 'numpy'")[0m
+[32m2026-12-15 08:50:13.414[0m | [34m[1mDEBUG   [0m | [36mcore.startup_imports[0m:[36mwarm_up[0m:[36m77[0m - [34m[1m[启动] 后台预先加载完成，用时 0.16 秒[0m
+[32m2026-12-15 08:51:18.526[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 自动识别场景：已读过 31 条文字，文档说明：这是综合办公楼土建工程的工程量清单，涉及土石方、混凝土钢筋及门窗工程。术语：樘为门窗计量单位（unité）；回填方为回填土（remblai）；满堂基础为筏板基础（radier général）；断桥铝合金窗为铝合金隔热窗（fenêtre à rupture de pont thermique）；甲级防火门按1.5小时耐火译为90分钟防火门（porte coupe-feu 90 min）；三类土为III类土（sol de catégorie III）；C35/P8分别为混凝土强度及抗渗等级；HRB400为钢筋牌号；6+12A+6中A为空气层。[0m
+[32m2026-12-15 08:51:18.539[0m | [1mINFO    [0m | [36mcore.translation_core.task_flow[0m:[36msheet[0m:[36m64[0m - [1m[Excel] 本次工序单（15 道）：R1.4、R3.5、R4.9、R4.10、R7.1、R5.11、R5.8、R6.2、R7.7、R7.5、Q7、R5.12、R9.1、R9.5、R2.2[0m
+[32m2026-12-15 08:51:18.596[0m | [1mINFO    [0m | [36mcore.unit_order[0m:[36mlog_summary[0m:[36m134[0m - [1m[有序组批] Excel：31 条，3 个块，1 个文件，用时 0.06 秒；类型 {'title': 3, 'table_header': 8, 'table_cell': 20}[0m
+[32m2026-12-15 08:51:18.596[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36mbuild_order[0m:[36m4486[0m - [1m[上下文包] Excel：{'level': 2, 'units': 31, 'skeleton_first': False, 'skeleton': 11, 'near': 6, 'repeated': 2}[0m
+[32m2026-12-15 08:51:18.596[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 有 5 处内容夹杂多种语言，会单独翻译，不使用记忆库。[0m
+[32m2026-12-15 08:51:18.608[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 记忆库已有译文 0 处，需要模型翻译 26 处，夹杂多种语言 5 处[0m
+[32m2026-12-15 08:51:18.613[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 开始翻译 26 处内容（相同内容只翻译一次）：分 2 批发送，每次同时发送 2 批[0m
+[32m2026-12-15 08:51:46.199[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 第 2/2 批已返回：9 处，用时 27.6 秒[0m
+[32m2026-12-15 08:52:16.647[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 正在等待 1 批请求返回，已等待 30 秒[0m
+[32m2026-12-15 08:52:46.872[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 正在等待 1 批请求返回，已等待 60 秒[0m
+[32m2026-12-15 08:52:47.785[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 第 1/2 批已返回：17 处，用时 89.2 秒[0m
+[32m2026-12-15 08:52:47.806[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 模型输入共 48,792 tokens，其中缓存命中 40,004（82%）[0m
+[32m2026-12-15 08:52:47.807[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 夹杂多种语言的内容 5 处：已有双语 0 处，原文疑似有误 0 处，待人工确认 0 处，复查后采用 0 处[0m
+[32m2026-12-15 08:52:47.807[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36m_translate_misses_via_api[0m:[36m2000[0m - [1mExcel 实际请求：2 批，缩小重试 0 次，整批重发 0 次，未翻译 0 条，最大请求权重 1[0m
+[32m2026-12-15 08:52:47.807[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 模型翻译完成，共 31 处[0m
+[32m2026-12-15 08:52:47.810[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[WARN] 有 2 条译文中仍有未翻译的原文，已列入待复核。[0m
+[32m2026-12-15 08:52:47.812[0m | [1mINFO    [0m | [36mcore.full_review_step[0m:[36mrun_step[0m:[36m146[0m - [1m[全文审校] 文档很短，不做窗口审校[0m
+[32m2026-12-15 08:52:47.814[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 8 段译文按目标语言的标点和空格习惯做了归一[0m
+[32m2026-12-15 08:52:47.829[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[WARN] 有 2 条译文中仍夹杂未翻译的原文，未写入记忆库：二、混凝土及钢筋混凝土工程（包含未翻译的原文：«二、»）；三、门窗工程（包含未翻译的原文：«三、»）[0m
+[32m2026-12-15 08:52:47.842[0m | [34m[1mDEBUG   [0m | [36mcore.tm_manager[0m:[36minsert_batch[0m:[36m1746[0m - [34m[1mTM 自动写入 17 条（zh-fr）[0m
+[32m2026-12-15 08:52:47.842[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 已存入记忆库 17 条[0m
+[32m2026-12-15 08:53:15.227[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 记忆库：已自动保存 4 个短词在本文档场景中的译法，备注取自文档说明[0m
+[32m2026-12-15 08:53:15.236[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36m_run[0m:[36m1028[0m - [1m阶段 2 耗时 116.71s[0m
+[32m2026-12-15 08:53:15.236[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 翻译完成，开始生成文件[0m
+[32m2026-12-15 08:53:26.351[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 生成文件：boq（1/1）[0m
+[32m2026-12-15 08:53:26.380[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 工作表已处理：工程量清单（复核标记 2 处）[0m
+[32m2026-12-15 08:53:26.387[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 已输出：boq_法文_双语.xlsx[0m
+[32m2026-12-15 08:53:26.417[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 文件完成：boq[0m
+[32m2026-12-15 08:53:26.431[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36m_run[0m:[36m1196[0m - [1m阶段 3 耗时 11.19s[0m
+[32m2026-12-15 08:53:26.431[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 全部文件已生成[0m
+[32m2026-12-15 08:53:26.451[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m179[0m - [1m[账本] 本次 6 次模型调用。[0m
+[32m2026-12-15 08:53:26.451[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m179[0m - [1m[账本] 各阶段用时：读取文件 66.9 秒，翻译 128 秒，生成文件 0.1 秒；其中等模型 194 秒（翻译 89.2、文档说明 66.8、混合语言 30.0、场景备注 27.3、文件名 11.1）。[0m

@@ -1,0 +1,14 @@
+[32m2026-12-15 08:53:28.868[0m | [1mINFO    [0m | [36mapi.surfaces.adapter[0m:[36mregister_bundled_adapters[0m:[36m466[0m - [1m[扩展] 已注册随应用提供的翻译类型：ext:pptx, ext:subtitle, ext:text[0m
+[32m2026-12-15 08:53:29.615[0m | [1mINFO    [0m | [36mcore.tm_manager[0m:[36m_init_db_locked[0m:[36m377[0m - [1mTM 数据库就绪：/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/app-data/tm.db[0m
+[32m2026-12-15 08:53:29.719[0m | [1mINFO    [0m | [36mcore.tm_manager[0m:[36m_init_db_locked[0m:[36m377[0m - [1mTM 数据库就绪：/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/app-data/tm.db[0m
+[32m2026-12-15 08:53:30.041[0m | [34m[1mDEBUG   [0m | [36mcore.translation_core.drawing_flow[0m:[36msheet[0m:[36m89[0m - [34m[1m[CAD] 本次工序单（10 道）：R3.2、R5.9、R5.6、R6.2、R6.9、Q7、R5.12、R5.11、R9.3、R9.1[0m
+[32m2026-12-15 08:53:31.198[0m | [33m[1mWARNING [0m | [36mcore.startup_imports[0m:[36m_import_all[0m:[36m60[0m - [33m[1m[启动] 预先加载 numpy 失败，用到时再试：ModuleNotFoundError("No module named 'numpy'")[0m
+[32m2026-12-15 08:53:31.199[0m | [34m[1mDEBUG   [0m | [36mcore.startup_imports[0m:[36mwarm_up[0m:[36m77[0m - [34m[1m[启动] 后台预先加载完成，用时 0.11 秒[0m
+[32m2026-12-15 08:55:32.300[0m | [1mINFO    [0m | [36mcore.engine_dispatcher[0m:[36m_apply_quality_filter[0m:[36m2325[0m - [1mCAD：1 条译文未通过自动检查，正在请模型复查[0m
+[32m2026-12-15 08:55:56.802[0m | [1mINFO    [0m | [36mcore.engine_dispatcher[0m:[36m_apply_quality_filter[0m:[36m2384[0m - [1mCAD 复查：1 条，意思一致已采用 1 条，重译后通过 0 条，仍未通过 0 条（其中 0 条写入最后一版、需复核）[0m
+[32m2026-12-15 08:56:55.905[0m | [34m[1mDEBUG   [0m | [36mcore.fit_shorten[0m:[36mshorten_to_fit[0m:[36m133[0m - [34m[1m改短没采用「Porte coupe-feu classe A 1021」→「Porte coupe-feu classe A 1021」：还有 29 个字符，超过上限 28[0m
+[32m2026-12-15 08:56:55.906[0m | [34m[1mDEBUG   [0m | [36mcore.fit_shorten[0m:[36mshorten_to_fit[0m:[36m133[0m - [34m[1m改短没采用「Porte coupe-feu classe B 1021」→「Porte coupe-feu classe B 1021」：还有 29 个字符，超过上限 28[0m
+[32m2026-12-15 08:56:55.907[0m | [34m[1mDEBUG   [0m | [36mcore.fit_shorten[0m:[36mshorten_to_fit[0m:[36m133[0m - [34m[1m改短没采用「Local courants forts et faibles」→「Local courants forts/faibles」：还有 28 个字符，超过上限 16[0m
+[32m2026-12-15 08:57:14.568[0m | [34m[1mDEBUG   [0m | [36mcore.tm_manager[0m:[36minsert_batch[0m:[36m1746[0m - [34m[1mTM 自动写入 23 条（zh-fr）[0m
+[32m2026-12-15 08:57:14.737[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m179[0m - [1m[账本] 本次 7 次模型调用。[0m
+[32m2026-12-15 08:57:14.737[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m179[0m - [1m[账本] 各阶段用时：读取文件 0.1 秒，翻译 225 秒，生成文件 0.2 秒；其中等模型 224 秒（翻译 88.3、其他 59.0、文档说明 33.8、复查 24.5、场景备注 18.6）。[0m

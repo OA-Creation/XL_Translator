@@ -1,0 +1,44 @@
+[32m2026-12-15 08:57:16.883[0m | [1mINFO    [0m | [36mapi.surfaces.adapter[0m:[36mregister_bundled_adapters[0m:[36m466[0m - [1m[扩展] 已注册随应用提供的翻译类型：ext:pptx, ext:subtitle, ext:text[0m
+[32m2026-12-15 08:57:17.062[0m | [1mINFO    [0m | [36mcore.file_scanner[0m:[36mscan_excel_sources[0m:[36m256[0m - [1mExcel 扫描完成：/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/boq_en_xlsx/boq_en.xlsx，可选 1，跳过 0[0m
+[32m2026-12-15 08:57:17.077[0m | [1mINFO    [0m | [36mcore.tm_manager[0m:[36m_init_db_locked[0m:[36m377[0m - [1mTM 数据库就绪：/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/app-data/tm.db[0m
+[32m2026-12-15 08:57:17.122[0m | [1mINFO    [0m | [36mcore.file_scanner[0m:[36mscan_excel_sources[0m:[36m256[0m - [1mExcel 扫描完成：/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/boq_en_xlsx/boq_en.xlsx，可选 1，跳过 0[0m
+[32m2026-12-15 08:57:17.130[0m | [1mINFO    [0m | [36mcore.tm_manager[0m:[36m_init_db_locked[0m:[36m377[0m - [1mTM 数据库就绪：/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/app-data/tm.db[0m
+[32m2026-12-15 08:57:17.274[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36m_run[0m:[36m638[0m - [1m[诊断] source_root=/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/boq_en_xlsx | custom_output_dir=None | output_dir=/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/readme-samples-tz7alqnb/boq_en_xlsx[0m
+[32m2026-12-15 08:57:17.274[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 扫描到 1 个文件[0m
+[32m2026-12-15 08:57:17.274[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 读取文件：boq_en（1/1）[0m
+[32m2026-12-15 08:57:17.295[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO]   → boq_en：31 处待翻译文本[0m
+[32m2026-12-15 08:57:17.296[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 读取完成：全部文件合计 31 处待翻译文本，相同内容仅翻译一次[0m
+[32m2026-12-15 08:57:17.297[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36m_run[0m:[36m955[0m - [1m[Excel策略] excel_policy=split | xls_file_count=0 | total_sheet_count=1 | raw_text_count=31 | reason=autofit_disabled[0m
+[32m2026-12-15 08:57:19.232[0m | [33m[1mWARNING [0m | [36mcore.startup_imports[0m:[36m_import_all[0m:[36m60[0m - [33m[1m[启动] 预先加载 numpy 失败，用到时再试：ModuleNotFoundError("No module named 'numpy'")[0m
+[32m2026-12-15 08:57:19.232[0m | [34m[1mDEBUG   [0m | [36mcore.startup_imports[0m:[36mwarm_up[0m:[36m77[0m - [34m[1m[启动] 后台预先加载完成，用时 0.06 秒[0m
+[32m2026-12-15 08:58:40.966[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 自动识别场景：已读过 31 条文字，文档说明：这是多用途办公楼土建工程工程量清单，涉及土方、混凝土及钢筋混凝土、门窗工程。术语提示：Unit为计量单位；leaf为页；Class A fire door中Class A为甲级；HRB400为热轧带肋钢筋牌号；C35为混凝土强度等级；P8为抗渗等级；Φ表示钢筋直径；70-series指70系列型材。[0m
+[32m2026-12-15 08:58:40.975[0m | [1mINFO    [0m | [36mcore.translation_core.task_flow[0m:[36msheet[0m:[36m64[0m - [1m[Excel] 本次工序单（15 道）：R1.4、R3.5、R4.9、R4.10、R7.1、R5.11、R5.8、R6.2、R7.7、R7.5、Q7、R5.12、R9.1、R9.5、R2.2[0m
+[32m2026-12-15 08:58:40.998[0m | [1mINFO    [0m | [36mcore.unit_order[0m:[36mlog_summary[0m:[36m134[0m - [1m[有序组批] Excel：31 条，3 个块，1 个文件，用时 0.02 秒；类型 {'title': 3, 'table_header': 8, 'table_cell': 20}[0m
+[32m2026-12-15 08:58:40.999[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36mbuild_order[0m:[36m4486[0m - [1m[上下文包] Excel：{'level': 2, 'units': 31, 'skeleton_first': False, 'skeleton': 11, 'near': 6, 'repeated': 2}[0m
+[32m2026-12-15 08:58:41.009[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 记忆库：4 个词条将在句中出现时采用，翻译完成后核对[0m
+[32m2026-12-15 08:58:41.011[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 记忆库已有译文 0 处，需要模型翻译 31 处，夹杂多种语言 0 处[0m
+[32m2026-12-15 08:58:41.015[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 开始翻译 31 处内容（相同内容只翻译一次）：分 2 批发送，每次同时发送 2 批[0m
+[32m2026-12-15 08:58:56.776[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 第 1/2 批已返回：17 处，用时 15.8 秒[0m
+[32m2026-12-15 08:59:14.105[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 第 2/2 批已返回：14 处，用时 33.1 秒[0m
+[32m2026-12-15 08:59:14.657[0m | [1mINFO    [0m | [36mcore.engine_dispatcher[0m:[36m_apply_quality_filter[0m:[36m2325[0m - [1mExcel：1 条译文未通过自动检查，正在请模型复查[0m
+[32m2026-12-15 08:59:45.180[0m | [1mINFO    [0m | [36mcore.engine_dispatcher[0m:[36m_apply_quality_filter[0m:[36m2384[0m - [1mExcel 复查：1 条，意思一致已采用 1 条，重译后通过 0 条，仍未通过 0 条（其中 0 条写入最后一版、需复核）[0m
+[32m2026-12-15 08:59:45.200[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 模型输入共 44,480 tokens，其中缓存命中 36,470（82%）[0m
+[32m2026-12-15 08:59:45.200[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36m_translate_misses_via_api[0m:[36m2000[0m - [1mExcel 实际请求：2 批，缩小重试 0 次，整批重发 0 次，未翻译 0 条，最大请求权重 1[0m
+[32m2026-12-15 08:59:45.200[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 1 条译文未通过自动检查，经复查意思一致，已采用。[0m
+[32m2026-12-15 08:59:45.200[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 模型翻译完成，共 31 处[0m
+[32m2026-12-15 08:59:45.208[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…[0m
+[32m2026-12-15 09:00:17.620[0m | [1mINFO    [0m | [36mcore.full_review[0m:[36mrun_full_review[0m:[36m750[0m - [1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 15, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skipped_reason': '', 'kinds': {}}[0m
+[32m2026-12-15 09:00:17.624[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 全文审校完成：没有需要修改的译文。[0m
+[32m2026-12-15 09:00:17.651[0m | [34m[1mDEBUG   [0m | [36mcore.tm_manager[0m:[36minsert_batch[0m:[36m1746[0m - [34m[1mTM 自动写入 15 条（en-zh）[0m
+[32m2026-12-15 09:00:17.651[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 已存入记忆库 15 条[0m
+[32m2026-12-15 09:00:44.569[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 记忆库：已自动保存 1 个短词在本文档场景中的译法，备注取自文档说明[0m
+[32m2026-12-15 09:00:44.586[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36m_run[0m:[36m1028[0m - [1m阶段 2 耗时 123.62s[0m
+[32m2026-12-15 09:00:44.586[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 翻译完成，开始生成文件[0m
+[32m2026-12-15 09:00:56.879[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 生成文件：boq_en（1/1）[0m
+[32m2026-12-15 09:00:56.899[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[INFO] 工作表已处理：Bill of Quantities[0m
+[32m2026-12-15 09:00:56.904[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 已输出：boq_en_简体中文_双语.xlsx[0m
+[32m2026-12-15 09:00:56.926[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 文件完成：boq_en[0m
+[32m2026-12-15 09:00:56.963[0m | [1mINFO    [0m | [36mcore.task_runner[0m:[36m_run[0m:[36m1196[0m - [1m阶段 3 耗时 12.38s[0m
+[32m2026-12-15 09:00:56.964[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m183[0m - [1m[OK] 全部文件已生成[0m
+[32m2026-12-15 09:00:56.984[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m179[0m - [1m[账本] 本次 9 次模型调用。[0m
+[32m2026-12-15 09:00:56.984[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m179[0m - [1m[账本] 各阶段用时：读取文件 83.7 秒，翻译 136 秒，生成文件 0.1 秒；其中等模型 219 秒（文档说明 83.7、翻译 33.1、全文审校 32.4、复查 30.5、场景备注 26.9、文件名 12.3）。[0m
