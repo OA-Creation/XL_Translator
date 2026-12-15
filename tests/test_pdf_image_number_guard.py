@@ -30,6 +30,8 @@ from core.pdf_image_number_guard import (
     check_row_unit_swap,
     check_translation_row,
     compare_numbers,
+    has_ocr_vision_digit_conflict,
+    merge_ocr_rows_to_lines,
     verify_redrawn_page,
 )
 from core.pdf_image_translation import (
@@ -139,6 +141,130 @@ class DigitPreservationTests(unittest.TestCase):
         self.assertIn("473", verdict.missing_numbers)
         self.assertIn("2661486573", verdict.extra_numbers)
 
+    def test_repeated_source_number_on_page_is_not_flagged_as_extra(self) -> None:
+        # 原页 OCR 漏扫了其中一处重复总价/数量，重绘页把真实数字画全了，不应误判为多出/编造数字
+        missing, extra = compare_numbers(
+            "1,955.810 KD\n27 كيس",
+            "1,955.810 KD\n1955.810 KD\n27 袋\n总数量：27 袋",
+            page_level=True,
+        )
+        self.assertEqual((missing, extra), ([], []))
+
+    def test_merge_ocr_rows_rejoins_split_section_and_decimal_numbers(self) -> None:
+        rows = [
+            {"source_text": "Theorem", "display_box": [240.0, 242.0, 338.0, 260.0], "display_rotation": 0},
+            {"source_text": "3", "display_box": [341.0, 242.0, 362.0, 260.0], "display_rotation": 0},
+            {"source_text": ".1", "display_box": [347.0, 242.0, 372.0, 260.0], "display_rotation": 0},
+            # 远距离右侧列不应并成同一行
+            {"source_text": "1,955.810 KD", "display_box": [900.0, 242.0, 1080.0, 260.0], "display_rotation": 0},
+        ]
+        lines = merge_ocr_rows_to_lines(rows)
+        self.assertEqual(lines, ["Theorem 3.1", "1,955.810 KD"])
+
+    def test_arabic_rtl_ocr_missing_digits_recovered_by_vision_is_not_conflict(self) -> None:
+        # 反馈 #43 第 1 页：本地阿文 OCR 漏掉了 22.735（ocr_score=0.85），看图模型清晰补出（unsure=False）
+        self.assertFalse(
+            has_ocr_vision_digit_conflict(
+                "الوزن الإجمالي",
+                "الوزن الإجمالي: 22.735 طن.",
+                ocr_score=0.85,
+                unsure=False,
+            )
+        )
+        self.assertFalse(
+            has_ocr_vision_digit_conflict(
+                "فاتورة رقم",
+                "فاتورة رقم: 26161008573",
+                ocr_score=0.97,
+                unsure=False,
+            )
+        )
+        # 但本地高置信度 OCR 明确读出长数字串且看图模型改错/丢位时仍必须拦截
+        self.assertTrue(
+            has_ocr_vision_digit_conflict(
+                "7027185045",
+                "702718504",
+                ocr_score=0.98,
+                unsure=False,
+            )
+        )
+        # 看图模型自己标 unsure 且多出数字时仍拦截
+        self.assertTrue(
+            has_ocr_vision_digit_conflict(
+                "HS code",
+                "HS code: 2616100006",
+                ocr_score=0.70,
+                unsure=True,
+            )
+        )
+
+    def test_incomplete_scan_ocr_does_not_tell_retry_to_delete_unboxed_valid_numbers(self) -> None:
+        src = [f"Line {i}" for i in range(10)] + ["260148503", "26161008573"]
+        # 重绘页认出 25 行（原页 OCR 漏检了许多被水印遮挡的框，含 22.735、22735、27）
+        out = [f"行 {i}" for i in range(20)] + [
+            "26161008573",
+            "22.735 吨",
+            "22735 KG",
+            "27 袋",
+            "26014850",  # 260148503 被截断成 26014850（疑似改位）
+        ]
+        verdict = verify_redrawn_page(
+            source_texts=src,
+            approved_targets=src,
+            output_texts=out,
+            has_ocr_source=True,
+        )
+        self.assertIn(PDF_QC_NUMBER_MISMATCH, verdict.flags)
+        self.assertIn("请核对数字", verdict.message)
+        self.assertIn("260148503", verdict.retry_feedback)
+        self.assertIn("26014850", verdict.retry_feedback)
+        # 绝不能让重试指令删掉原页漏框的合法数字 22.735 / 22735 / 27
+        self.assertNotIn("22.735", verdict.retry_feedback)
+        self.assertNotIn("22735", verdict.retry_feedback)
+        self.assertNotIn("27", verdict.retry_feedback)
+
+    def test_math_set_comma_spacing_is_not_flagged_as_decimal(self) -> None:
+        # math.pdf 第 1/3/5 页：原文 `{1, 2}`，重绘页 `{1,2}`（逗号后无空格）绝不能误判为小数 1.2
+        missing, extra = compare_numbers(
+            "For example {1} ⊆ {1, 2} but {1} ∉ {1, 2}.",
+            "例如 {1} ⊆ {1,2}，但 {1} ∉ {1,2}。",
+            page_level=True,
+        )
+        self.assertEqual((missing, extra), ([], []))
+
+    def test_tiny_graphic_ocr_symbol_on_native_page_does_not_flag_unsure_numeric(self) -> None:
+        # math.pdf 第 4/5 页主体是文字层，本地 OCR 偶发框住的 '=' / '_' / '二' 矢量符号标 unsure 时不应误报存疑数字
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            page_pdf = root / "page.pdf"
+            import pymupdf as fitz
+
+            doc = fitz.open()
+            doc.new_page(width=612, height=792)
+            doc.save(page_pdf)
+            doc.close()
+
+            rows = [
+                {"source_text": f"Theorem line {i}", "origin": "native", "display_rotation": 0}
+                for i in range(10)
+            ] + [
+                {
+                    "source_text": "二",
+                    "origin": "ocr",
+                    "engine": "ppocr",
+                    "ocr_score": 0.81,
+                    "display_box": [100, 100, 120, 115],
+                    "display_rotation": 0,
+                }
+            ]
+
+            def ask(_instructions, _user, _images):
+                return json.dumps({"boxes": [{"id": 1, "text": "= 1/2", "unsure": True}]})
+
+            ptl.read_boxes_with_model(rows, page_pdf, root / "read", ask)
+            self.assertFalse(rows[-1].get("unsure_numeric"))
+            self.assertFalse(rows[-1].get("ocr_vision_digit_conflict"))
+
     def test_clean_formatting_variants_have_zero_false_alarms(self) -> None:
         clean_pairs = [
             ("Total: 1,955.810 KD", "总计：1955.810 KD"),
@@ -245,6 +371,25 @@ class InventedSentenceTests(unittest.TestCase):
             output_texts=["此致敬礼。", cert_zh],
         )
         self.assertFalse(clean.has_issues)
+
+    def test_paraphrased_extra_origin_attestation_caught(self) -> None:
+        cert_src = "تشهد بأن البضاعة المدونة في هذه الفاتورة هي من منشأ الكويت"
+        cert_zh = "兹证明本发票所载货物原产于科威特"
+        verdict = verify_redrawn_page(
+            source_texts=["وتفضلوا بقبول فائق الإحترام،،،", cert_src],
+            approved_targets=["顺致崇高敬意", cert_zh],
+            output_texts=[
+                "特此证明：上述货物在科威特境内生产。",
+                cert_zh,
+            ],
+            unlisted_prose_count=2,
+        )
+        self.assertIn(PDF_QC_INVENTED_TEXT, verdict.flags)
+        self.assertTrue(
+            any("上述货物在科威特境内生产" in s for s in verdict.invented_sentences),
+            verdict.invented_sentences,
+        )
+        self.assertNotIn(cert_zh, verdict.invented_sentences)
 
     def test_document_context_bleed_through_caught(self) -> None:
         verdict = verify_redrawn_page(

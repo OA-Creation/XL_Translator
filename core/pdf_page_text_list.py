@@ -264,8 +264,10 @@ def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask:
         return readings
 
     from core.pdf_image_number_guard import has_ocr_vision_digit_conflict
-    from core.pdf_vector.common import numbers as _extract_numbers
     from core.prompt_cache import carry_meter
+
+    native_count = sum(1 for r in rows if r.get("origin") == "native")
+    mostly_native = native_count > len(targets)
 
     replaced = 0
     failure: BaseException | None = None
@@ -291,11 +293,18 @@ def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask:
                 row["source_text"] = cleaned
                 # 不再是「识别出来的」：按文字层的字一样判断要不要翻（core.pdf_vector.classify）
                 row["origin"] = "model_read"
+                # 电子排版 PDF（主体是文字层）里，本地 OCR 偶发框住的 1–2 字符无数字矢量符号
+                # （如公式里的 '=' / '_' / '□' / '二' / '一'）不是水印数字，不升级为页面级数字存疑警告。
+                tiny_graphic_ocr = mostly_native and len(ocr_text.strip()) <= 2 and not re.search(r"\d{2,}", ocr_text)
                 if unsure:
                     row["model_read_unsure"] = True
-                    if _extract_numbers(cleaned, dates=True) or re.search(r"\d{2,}", ocr_text):
+                    if not tiny_graphic_ocr and (
+                        re.search(r"\d[.,]\d|\d{2,}", cleaned) or re.search(r"\d[.,]\d|\d{2,}", ocr_text)
+                    ):
                         row["unsure_numeric"] = True
-                if has_ocr_vision_digit_conflict(ocr_text, cleaned, ocr_score=ocr_score, unsure=unsure):
+                if not tiny_graphic_ocr and has_ocr_vision_digit_conflict(
+                    ocr_text, cleaned, ocr_score=ocr_score, unsure=unsure
+                ):
                     row["ocr_vision_digit_conflict"] = True
                 replaced += 1
     if failure is not None:
@@ -464,11 +473,15 @@ def _build_check_context(rows: list[dict]) -> Any:
     if unsure_bad:
         pre_issues.append(f"有 {unsure_bad} 处水印遮挡或识别存疑的数字")
 
+    ocr_like = sum(1 for r in rows if r.get("origin") in {"ocr", "model_read"})
+    native_like = sum(1 for r in rows if r.get("origin") == "native")
+
     return PageTextCheckContext(
         source_texts=source_texts,
         approved_targets=approved_targets,
         pre_read_issues=pre_issues,
         unlisted_prose_count=unlisted_prose,
+        has_ocr_source=(ocr_like > 0 and ocr_like >= native_like),
     )
 
 

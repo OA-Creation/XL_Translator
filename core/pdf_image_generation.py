@@ -710,6 +710,7 @@ class PdfImageGenerationMixin:
             document_context=document_context,
             unlisted_prose_count=check_ctx.unlisted_prose_count,
             pre_read_issues=check_ctx.pre_read_issues,
+            has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)),
         )
 
     def _read_redrawn_image_texts(self: PdfImageTranslationRunner, image_bytes: bytes) -> list[str] | None:
@@ -745,11 +746,9 @@ class PdfImageGenerationMixin:
         except Exception as exc:  # noqa: BLE001 - local OCR check must never fail a translated page
             _pit.logger.debug(f"[PDF] 重绘页本地文字核对失败，跳过本轮内容校验：{exc!r}")
             return None
-        return [
-            str(row.get("source_text") or "").strip()
-            for row in (rows or [])
-            if isinstance(row, dict) and str(row.get("source_text") or "").strip()
-        ]
+        from core.pdf_image_number_guard import merge_ocr_rows_to_lines
+
+        return merge_ocr_rows_to_lines(rows or [])
 
     def _apply_quality_flags(
         self: PdfImageTranslationRunner,
