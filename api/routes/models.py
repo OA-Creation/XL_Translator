@@ -8,7 +8,8 @@ from fastapi import FastAPI, HTTPException
 
 from core.connectivity_check import check_connectivity
 from core.image_generation import check_image_generation_connectivity
-from core.model_catalog import fetch_openai_compatible_models
+from core.model_catalog import ModelCatalogResult, fetch_openai_compatible_models
+from core import subscription_accounts
 from core.model_roles import (
     MODEL_ROLES,
     ROLE_CLEANER,
@@ -49,6 +50,10 @@ from config import (
     CLOUD_PROVIDER_BASE_URL_HINTS,
     CLOUD_PROVIDER_BASE_URL_OPTIONS,
     DISABLED_BASE_URL_PLACEHOLDER,
+    SUBSCRIPTION_CONCURRENCY_DEFAULT,
+    SUBSCRIPTION_CONCURRENCY_MAX,
+    SUBSCRIPTION_CONCURRENCY_MIN,
+    SUBSCRIPTION_CONCURRENCY_WARN_THRESHOLD,
     is_valid_concurrency_unlock_code,
     with_connection_failure_hint,
 )
@@ -115,6 +120,13 @@ def register(app: FastAPI) -> None:
                 provider: [dict(option) for option in options]
                 for provider, options in CLOUD_PROVIDER_BASE_URL_OPTIONS.items()
             },
+            "subscription_providers": subscription_accounts.list_subscription_providers(),
+            "subscription_concurrency": {
+                "default": SUBSCRIPTION_CONCURRENCY_DEFAULT,
+                "min": SUBSCRIPTION_CONCURRENCY_MIN,
+                "max": SUBSCRIPTION_CONCURRENCY_MAX,
+                "warn_above": SUBSCRIPTION_CONCURRENCY_WARN_THRESHOLD,
+            },
         }
 
     @app.get("/api/models/roles")
@@ -159,6 +171,10 @@ def register(app: FastAPI) -> None:
                 base_url=payload.base_url,
                 api_mode=payload.api_mode,
                 thinking=payload.thinking,
+                sub_provider=payload.sub_provider,
+                sub_account_id=payload.sub_account_id,
+                sub_account_label=payload.sub_account_label,
+                sub_max_concurrency=payload.sub_max_concurrency,
             )
         except ModelRoleConfigError as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -207,7 +223,7 @@ def register(app: FastAPI) -> None:
             return "cloud" if source == "independent" else "follow"
         if mode == "follow" and source == "independent":
             raise HTTPException(422, "跟随连接必须选择来源。")
-        if mode in {"cloud", "local"} and source not in {None, "independent"}:
+        if mode in {"cloud", "local", "subscription"} and source not in {None, "independent"}:
             raise HTTPException(422, "独立连接不能同时指定跟随来源。")
         return mode
 
@@ -231,12 +247,20 @@ def register(app: FastAPI) -> None:
                 connection_mode=requested_mode,
                 source_role=payload.source_role or "independent",
                 thinking=payload.thinking or "auto",
+                sub_provider=payload.sub_provider or "",
+                sub_account_id=payload.sub_account_id or "",
+                sub_account_label=payload.sub_account_label or "",
+                sub_max_concurrency=(
+                    payload.sub_max_concurrency
+                    if payload.sub_max_concurrency is not None
+                    else SUBSCRIPTION_CONCURRENCY_DEFAULT
+                ),
             )
         except ModelRoleConfigError as exc:
             raise HTTPException(422, str(exc)) from exc
         _validate_connection_choice(settings, role, connection)
         save_settings(settings)
-        if payload.api_key:
+        if payload.api_key and connection.connection_mode != "subscription":
             save_connection_key(connection.id, payload.api_key)
         return _model_role_payload(load_settings(), role)
 
@@ -263,13 +287,17 @@ def register(app: FastAPI) -> None:
                 connection_mode=requested_mode,
                 source_role=payload.source_role,
                 thinking=payload.thinking,
+                sub_provider=payload.sub_provider,
+                sub_account_id=payload.sub_account_id,
+                sub_account_label=payload.sub_account_label,
+                sub_max_concurrency=payload.sub_max_concurrency,
             )
         except ModelRoleConfigError as exc:
             raise HTTPException(422, str(exc)) from exc
         _validate_connection_choice(settings, role, connection)
         # An empty string means "leave the stored key alone", matching the
         # placeholder shown in the panel; only a non-empty value replaces it.
-        if payload.api_key:
+        if payload.api_key and connection.connection_mode != "subscription":
             reset_role_connection_availability(
                 settings,
                 role,
@@ -278,7 +306,7 @@ def register(app: FastAPI) -> None:
             )
         carry_over_throughput_profiles(settings, before_throughput_keys)
         save_settings(settings)
-        if payload.api_key:
+        if payload.api_key and connection.connection_mode != "subscription":
             save_connection_key(connection_id, payload.api_key)
         return _model_role_payload(load_settings(), role)
 
@@ -412,6 +440,22 @@ def register(app: FastAPI) -> None:
             role,
             str(getattr(payload, "connection_id", "") or "").strip(),
         )
+        if config.mode == "subscription":
+            if not str(config.sub_account_id or "").strip():
+                return _json_safe(
+                    ModelCatalogResult(
+                        ok=False,
+                        models=[],
+                        status="missing_subscription_account",
+                        message="请先登录订阅账号后再获取模型列表。",
+                    )
+                )
+            sub_result = subscription_accounts.fetch_account_models(
+                config.sub_account_id,
+                provider=config.sub_provider or config.provider,
+                refresh=bool(payload and payload.refresh),
+            )
+            return _json_safe(sub_result)
         if payload is not None and payload.refresh:
             from core.model_catalog import clear_model_catalog_cache
 

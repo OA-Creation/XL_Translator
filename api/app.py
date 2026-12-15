@@ -36,6 +36,7 @@ from api.routes import (
     pdf_components as pdf_components_routes,
     pdf_routes as pdf_route_routes,
     subscription_component as subscription_component_routes,
+    subscriptions as subscriptions_routes,
     settings as settings_routes,
     surfaces as surfaces_routes,
     domains as domains_routes,
@@ -210,6 +211,7 @@ def create_app(
     pdf_components_routes.register(app)
     pdf_route_routes.register(app)
     subscription_component_routes.register(app)
+    subscriptions_routes.register(app)
 
     @app.middleware("http")
     async def require_loopback_token(request, call_next):

@@ -22,6 +22,7 @@ from core.model_roles import (
     normalize_source_role,
     provider_supports_capability,
     resolve_effective_model_config,
+    role_supports_subscription,
 )
 from core.image_input_check import image_input_verdict
 from core.thinking_capabilities import detect_thinking_capability
@@ -80,6 +81,15 @@ def _connection_payload(
         "own_cloud_api_mode": connection.cloud_api_mode,
         "own_local_provider": connection.local_provider,
         "own_local_base_url": connection.local_base_url,
+        "sub_provider": config.sub_provider,
+        "sub_account_id": config.sub_account_id,
+        "sub_account_label": config.sub_account_label,
+        "sub_max_concurrency": config.sub_max_concurrency,
+        "own_sub_provider": connection.sub_provider,
+        "own_sub_model": connection.sub_model,
+        "own_sub_account_id": connection.sub_account_id,
+        "own_sub_account_label": connection.sub_account_label,
+        "own_sub_max_concurrency": connection.sub_max_concurrency,
         # 这条连接眼下用不了（服务商不支持本用途所需的能力，或跟随了本地模型）。
         # 多半是别的用途改了连接造成的：那次保存照常落盘，问题记在这里，面板标「不可用」。
         "config_problem": problem,
@@ -162,6 +172,11 @@ def _model_role_payload(settings: AppSettings, role: str) -> dict[str, Any]:
         # panel builds its 连接方式 list from this instead of hardcoding pairs.
         "source_role_options": allowed_source_roles(role, settings),
         "supports_local": config.capability in LOCAL_CAPABLE_CAPABILITIES,
+        "supports_subscription": role_supports_subscription(config.role),
+        "sub_provider": config.sub_provider,
+        "sub_account_id": config.sub_account_id,
+        "sub_account_label": config.sub_account_label,
+        "sub_max_concurrency": config.sub_max_concurrency,
         "follows": config.follows,
         "config_problem": problem,
         "availability_status": "unavailable" if problem else config.availability_status,

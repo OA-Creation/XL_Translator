@@ -23,6 +23,36 @@ class ApiConfigCheckResult:
 def check_translation_api_config(settings: AppSettings) -> ApiConfigCheckResult:
     """Return whether the selected translation backend has required config."""
     engine = settings.engine
+    if engine.mode == "subscription":
+        from core.model_roles import role_label, role_supports_subscription
+
+        model_role = str(getattr(settings, "_runtime_model_role", "translation") or "translation").strip()
+        if not role_supports_subscription(model_role):
+            return ApiConfigCheckResult(
+                ok=False,
+                status="unsupported_role",
+                message=f"{role_label(model_role)}只能使用云端 API，不能使用订阅账号。",
+            )
+        primary = engine.connections[0] if engine.connections else None
+        account_id = str(primary.sub_account_id if primary is not None else "").strip()
+        model = str(
+            (primary.sub_model if primary is not None else "")
+            or (primary.model if primary is not None else "")
+        ).strip()
+        if not account_id:
+            return ApiConfigCheckResult(
+                ok=False,
+                status="missing_subscription_account",
+                message="请先登录并绑定订阅账号。",
+            )
+        if not model:
+            return ApiConfigCheckResult(
+                ok=False,
+                status="missing_model",
+                message="请先填写订阅账号要使用的模型名称。",
+            )
+        return ApiConfigCheckResult(ok=True)
+
     if engine.mode == "local":
         provider = str(engine.local_provider or "ollama").strip()
         model = str(engine.local_model or engine.ollama_model or "").strip()
