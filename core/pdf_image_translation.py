@@ -625,7 +625,7 @@ def _page_has_text_layer(page, source_pdf: str = "", page_index: int = -1) -> bo
         fitz = require_fitz()
 
         with fitz.open(source_pdf) as doc:
-            from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, is_enabled
+            from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, PDF_SCAN_MIXED_PAGE, is_enabled
             from core.pdf_vector.hidden_text import largest_image_area, searchable_scan, text_visibility
 
             fz_page = doc[page_index]
@@ -633,6 +633,12 @@ def _page_has_text_layer(page, source_pdf: str = "", page_index: int = -1) -> bo
             vis = text_visibility(fz_page, check_cover=hidden_scan)
             if hidden_scan and searchable_scan(vis, abs(fz_page.rect), largest_image_area(fz_page)):
                 return False  # 可搜索的扫描页：看得见的字是像素（core/pdf_vector/hidden_text.py）
+            if is_enabled(PDF_SCAN_MIXED_PAGE) and vis.visible >= 20:
+                from core.pdf_routes import _text_lines, is_mixed_scan_page_fitz, prose_share_of
+
+                prose = prose_share_of(_text_lines(fz_page), abs(fz_page.rect))
+                if is_mixed_scan_page_fitz(fz_page, visible=vis.visible, prose_share=prose, vis=vis):
+                    return False  # 混合扫描页：底图嵌入大块扫描文档，顶层仅少量可见文字
             visible = vis.visible
     except Exception:  # noqa: BLE001 - cannot tell: let the in-place QA decide
         return True

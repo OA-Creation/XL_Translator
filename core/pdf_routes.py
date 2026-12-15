@@ -21,6 +21,7 @@ Word 失败、本机没有 Word……）程序自己选保底：能用整页图�
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -67,6 +68,26 @@ _LAYOUT_MAX_PROSE = 0.12
 # 至多零星几条线（个别页 102 条，误判只是改走保底方式）。
 _IMAGE_GRID_MIN_AREA = 0.4
 _IMAGE_GRID_MIN_LINES = 30
+# 开关 pdf_scan_mixed_page（反馈 #43 第 2 页）：整页/大面积底图里嵌入大块扫描文档、顶层只叠少量可见文字。
+# 结构门槛（零渲染开销）：可见字数 20–400、可见正文面积占比 <8%、最大图片 ≥50% 页面积且扣除可见文字后仍 ≥45%。
+# 通过后再在 420px 灰度渲染图上掩码掉可见文字、裁掉 4% 边框，检查是否含白底黑字多行文档墨迹（≥6 条独立文本行带、
+# 占高 ≥8%、白底 ≥55%、黑墨 1%–35%），避免把纯色/花边底图、渐变封面照片、柱状图误判为扫描页。
+_MIXED_SCAN_MAX_VISIBLE = 400
+_MIXED_SCAN_MAX_PROSE = 0.08
+_MIXED_SCAN_MIN_IMAGE_SHARE = 0.50
+_MIXED_SCAN_MIN_UNCOVERED_SHARE = 0.45
+_MIXED_SCAN_RENDER_WIDTH = 420
+_MIXED_SCAN_MARGIN = 0.04
+_MIXED_SCAN_BRIGHT_MIN = 195
+_MIXED_SCAN_DARK_MAX = 155
+_MIXED_SCAN_CLEAR_MIN = 185
+_MIXED_SCAN_MIN_BRIGHT_SHARE = 0.55
+_MIXED_SCAN_MIN_DARK_SHARE = 0.01
+_MIXED_SCAN_MAX_DARK_SHARE = 0.35
+_MIXED_SCAN_ROW_BRIGHT_SHARE = 0.45
+_MIXED_SCAN_ROW_TRANSITIONS = 10
+_MIXED_SCAN_MIN_ROW_SHARE = 0.08
+_MIXED_SCAN_MIN_BANDS = 6
 # Word 的页面最大 22 英寸（55.88 cm）。长边超过它的文字页转不了 Word，按图纸处理。
 WORD_MAX_PAGE_EDGE_PT = 22 * 72
 
@@ -177,13 +198,14 @@ def needs_ocr(page: PageKind) -> bool:
 
 def classify_page(page, page_number: int, *, oversized: bool) -> PageKind:
     """page: a PyMuPDF page.  ``oversized``: too large for a Word page (exceeds_word_page)."""
-    from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, is_enabled
+    from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, PDF_SCAN_MIXED_PAGE, is_enabled
     from core.pdf_vector.hidden_text import largest_image_area, searchable_scan, text_visibility
 
     # 扫描件「可搜索 PDF」叠的隐形文字层（渲染模式 3、透明度 0）不算：看得见的字是像素。开关
     # pdf_scan_hidden_text 开着时，被后画的整页扫描图盖住的字也不算；扫描图上另加几个看得见的字
     # （页脚、水印字）的页仍是扫描页（core/pdf_vector/hidden_text.py）。
     hidden_scan = is_enabled(PDF_SCAN_HIDDEN_TEXT)
+    mixed_scan = is_enabled(PDF_SCAN_MIXED_PAGE)
     vis = text_visibility(page, check_cover=hidden_scan)
     visible, unmapped = vis.visible, vis.unmapped
     searchable = False
@@ -235,8 +257,14 @@ def classify_page(page, page_number: int, *, oversized: bool) -> PageKind:
     words = (sum(1 for word in page.get_text("words") if any(ch.isalpha() for ch in word[4]))
              if visible >= _VISIBLE_MIN_CHARS else 0)
     prose_share = 0.0
-    if words and not oversized:
+    if words and (not oversized or mixed_scan):
         prose_share = prose_share_of(_text_lines(page), abs(page.rect))
+    if (mixed_scan and visible >= _VISIBLE_MIN_CHARS and not _dense_lines(items, slanted)
+            and is_mixed_scan_page_fitz(page, visible=visible, prose_share=prose_share, vis=vis)):
+        visible = 0
+        has_ink = True
+        words = 0
+        prose_share = 0.0
     kind = _kind_from_counts(page_number, oversized=oversized, visible=visible, has_ink=has_ink,
                              words=words, items=items, slanted=slanted, prose_share=prose_share)
     kind.image_grid = image_grid and kind.kind == KIND_TEXT
@@ -299,23 +327,26 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
 
     import pypdfium2.raw as pdfium_c
 
-    from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, is_enabled
+    from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, PDF_SCAN_MIXED_PAGE, is_enabled
 
     hidden_scan = is_enabled(PDF_SCAN_HIDDEN_TEXT)
+    mixed_scan = is_enabled(PDF_SCAN_MIXED_PAGE)
     has_ink = False
     visible = items = slanted = curve_points = 0
     x, y = ctypes.c_float(), ctypes.c_float()
     # 开关 pdf_scan_hidden_text：看得见的字 (先后, 框, 字数) 和整页大图 (先后, 框)，用来认被后画的扫描图盖住的字。
     texts: list[tuple[int, tuple[float, float, float, float], int]] = []
+    visible_boxes: list[tuple[float, float, float, float]] = []
     hidden = 0
     images: list[tuple[int, tuple[float, float, float, float], Any]] = []
+    max_image_area = 0.0
     top_box: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
     width, height = page.get_size()
     textpage = page.get_textpage()
     try:
         for order, obj in enumerate(page.get_objects(max_depth=8)):
             kind = obj.type
-            if hidden_scan and obj.level == 0:
+            if (hidden_scan or mixed_scan) and obj.level == 0:
                 # 表单里的对象框是表单自己的坐标：整个表单按它在页上的框算
                 top_box = _pdfium_box(obj)
             if kind == pdfium_c.FPDF_PAGEOBJ_FORM:
@@ -332,9 +363,15 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
                         visible += count
                         if hidden_scan:
                             texts.append((order, top_box, count))
+                        if mixed_scan and count > 0:
+                            visible_boxes.append(_pdfium_box(obj) if obj.level == 0 else top_box)
                 elif hidden_scan:
                     hidden += max(0, (int(pdfium_c.FPDFTextObj_GetText(obj.raw, textpage.raw, None, 0)) - 2) // 2)
                 continue
+            if mixed_scan and kind == pdfium_c.FPDF_PAGEOBJ_IMAGE:
+                box = _pdfium_box(obj) if obj.level == 0 else top_box
+                clipped = (max(0.0, box[0]), max(0.0, box[1]), min(float(width), box[2]), min(float(height), box[3]))
+                max_image_area = max(max_image_area, _box_area(clipped))
             if (hidden_scan and kind == pdfium_c.FPDF_PAGEOBJ_IMAGE
                     and _box_area(top_box) >= _COVER_PAGE_SHARE * width * height
                     and not pdfium_c.FPDFPageObj_HasTransparency(obj.raw)):
@@ -393,7 +430,9 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
                 text = ""
                 logger.info(f"[PDF] 第 {page_number} 页检出伪乱码文本层（{health.reason}），静默改道扫描/OCR 管线")
         prose_share = 0.0
-        if text and not oversized and _dense_lines(items, slanted):
+        want_mixed_prose = (mixed_scan and visible >= _VISIBLE_MIN_CHARS and visible <= _MIXED_SCAN_MAX_VISIBLE
+                            and max_image_area >= _MIXED_SCAN_MIN_IMAGE_SHARE * float(width) * float(height))
+        if text and ((not oversized and _dense_lines(items, slanted)) or want_mixed_prose):
             # 一行文字一个矩形；高按这行中间那个字的字号算（loose box 的高就是字号），与 PyMuPDF 同口径。
             lines = []
             box = pdfium_c.FS_RECTF()
@@ -409,6 +448,14 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
             prose_share = prose_share_of(lines, float(width) * float(height))
     finally:
         textpage.close()
+    if (mixed_scan and visible >= _VISIBLE_MIN_CHARS and not _dense_lines(items, slanted)
+            and _is_mixed_scan_page_pdfium(page, width=float(width), height=float(height), visible=visible,
+                                           prose_share=prose_share, large_image_area=max_image_area,
+                                           visible_boxes=visible_boxes)):
+        visible = 0
+        has_ink = True
+        text = ""
+        prose_share = 0.0
     words = sum(1 for token in (text or "").split() if any(ch.isalpha() for ch in token))
     result = _kind_from_counts(page_number, oversized=oversized, visible=visible, has_ink=has_ink,
                                words=words, items=items, slanted=slanted, prose_share=prose_share)
@@ -418,6 +465,163 @@ def classify_page_pdfium(page, page_number: int, *, oversized: bool) -> PageKind
 
 
 _COVER_PAGE_SHARE = 0.5  # 同 core/pdf_vector/hidden_text.py 的 COVER_MIN_PAGE_SHARE
+
+
+def _mixed_scan_candidates_ok(
+    *, visible: int, prose_share: float, page_area: float, large_image_area: float, text_area: float
+) -> bool:
+    """混合扫描页的快速结构门槛（零渲染开销）。"""
+    if page_area <= 0 or visible < _VISIBLE_MIN_CHARS or visible > _MIXED_SCAN_MAX_VISIBLE:
+        return False
+    if prose_share >= _MIXED_SCAN_MAX_PROSE:
+        return False
+    if large_image_area < _MIXED_SCAN_MIN_IMAGE_SHARE * page_area:
+        return False
+    uncovered = max(0.0, large_image_area - min(text_area, page_area))
+    return uncovered >= _MIXED_SCAN_MIN_UNCOVERED_SHARE * page_area
+
+
+def image_has_scanned_text(image: Any, text_boxes_norm: Sequence[tuple[float, float, float, float]] = ()) -> bool:
+    """掩码掉顶层可见文字后，页面渲染图内是否仍有白底黑字的多行扫描文档墨迹（开关 pdf_scan_mixed_page）。
+
+    ``text_boxes_norm``：顶层可见文字框，左上原点归一化坐标 ``(x0, y0, x1, y1)`` ∈ [0, 1]。
+    过滤：纯色/纸纹底图（dark ≈ 0）、花边边框（裁掉 4% 外缘后 dark < 1%）、封面照片/渐变（bright < 55%）、
+    简单柱状图/色块（无多条由空白分隔的文本行带，bands < 6）。"""
+    from PIL import Image, ImageDraw
+
+    if image is None or image.width <= 0 or image.height <= 0:
+        return False
+    if image.mode == "RGBA":
+        canvas = Image.new("RGB", image.size, (255, 255, 255))
+        canvas.paste(image, mask=image.split()[3])
+        image = canvas
+    target_w = _MIXED_SCAN_RENDER_WIDTH
+    target_h = max(1, int(round(image.height * (target_w / max(1, image.width)))))
+    gray = image.convert("L").resize((target_w, target_h), Image.Resampling.BILINEAR)
+    if text_boxes_norm:
+        draw = ImageDraw.Draw(gray)
+        for nx0, ny0, nx1, ny1 in text_boxes_norm:
+            px0 = max(0, int(nx0 * target_w) - 3)
+            py0 = max(0, int(ny0 * target_h) - 3)
+            px1 = min(target_w, int(nx1 * target_w) + 3)
+            py1 = min(target_h, int(ny1 * target_h) + 3)
+            if px1 > px0 and py1 > py0:
+                draw.rectangle((px0, py0, px1, py1), fill=255)
+    mx = max(2, int(target_w * _MIXED_SCAN_MARGIN))
+    my = max(2, int(target_h * _MIXED_SCAN_MARGIN))
+    if target_w - 2 * mx <= 10 or target_h - 2 * my <= 10:
+        return False
+    crop = gray.crop((mx, my, target_w - mx, target_h - my))
+    cw, ch = crop.size
+    data = crop.tobytes()
+    total_px = cw * ch
+    if total_px <= 0:
+        return False
+    bright_share = sum(1 for px in data if px >= _MIXED_SCAN_BRIGHT_MIN) / total_px
+    if bright_share < _MIXED_SCAN_MIN_BRIGHT_SHARE:
+        return False
+    dark_share = sum(1 for px in data if px <= _MIXED_SCAN_DARK_MAX) / total_px
+    if dark_share < _MIXED_SCAN_MIN_DARK_SHARE or dark_share > _MIXED_SCAN_MAX_DARK_SHARE:
+        return False
+    text_rows: list[int] = []
+    min_row_bright = _MIXED_SCAN_ROW_BRIGHT_SHARE * cw
+    for row_y in range(ch):
+        row = data[row_y * cw:(row_y + 1) * cw]
+        if sum(1 for px in row if px >= _MIXED_SCAN_BRIGHT_MIN) < min_row_bright:
+            continue
+        in_ink = False
+        transitions = 0
+        for px in row:
+            if not in_ink and px <= _MIXED_SCAN_DARK_MAX:
+                in_ink = True
+                transitions += 1
+            elif in_ink and px >= _MIXED_SCAN_CLEAR_MIN:
+                in_ink = False
+                transitions += 1
+        if transitions >= _MIXED_SCAN_ROW_TRANSITIONS:
+            text_rows.append(row_y)
+    if len(text_rows) / ch < _MIXED_SCAN_MIN_ROW_SHARE:
+        return False
+    bands = 0
+    prev_y = -999
+    for row_y in text_rows:
+        if row_y - prev_y > 2:
+            bands += 1
+        prev_y = row_y
+    return bands >= _MIXED_SCAN_MIN_BANDS
+
+
+def is_mixed_scan_page_fitz(page, *, visible: int, prose_share: float, vis: Any = None) -> bool:
+    """PyMuPDF 路径：判断带少量可见文字的页面是否在底层大图中嵌入了大块扫描文档（开关 pdf_scan_mixed_page）。"""
+    from PIL import Image
+
+    from core.pdf_component import require_fitz
+    from core.pdf_vector.hidden_text import largest_image_area
+
+    rect = page.rect
+    width, height = float(rect.width), float(rect.height)
+    page_area = abs(rect)
+    large_image = largest_image_area(page)
+    spans = [box for hidden, box, chars in (getattr(vis, "spans", None) or ()) if not hidden and chars > 0]
+    if not spans:
+        try:
+            spans = [
+                tuple(float(v) for v in (line.get("bbox") or (0, 0, 0, 0)))
+                for block in page.get_text("dict").get("blocks", ())
+                for line in block.get("lines", ())
+            ]
+        except Exception as exc:  # noqa: BLE001 - unreadable spans: play safe
+            logger.debug(f"读取混合扫描页文字框失败：{exc!r}")
+            return False
+    text_area = sum(max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1]) for b in spans)
+    if not _mixed_scan_candidates_ok(
+        visible=visible, prose_share=prose_share, page_area=page_area, large_image_area=large_image, text_area=text_area
+    ):
+        return False
+    try:
+        fitz = require_fitz()
+        scale = _MIXED_SCAN_RENDER_WIDTH / max(1.0, width)
+        pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+        image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    except Exception as exc:  # noqa: BLE001 - cannot render: stay text page
+        logger.debug(f"渲染混合扫描页低清预览失败：{exc!r}")
+        return False
+    ox, oy = float(rect.x0), float(rect.y0)
+    norm_boxes = [((b[0] - ox) / width, (b[1] - oy) / height, (b[2] - ox) / width, (b[3] - oy) / height)
+                  for b in spans if b[2] > b[0] and b[3] > b[1]]
+    return image_has_scanned_text(image, norm_boxes)
+
+
+def _is_mixed_scan_page_pdfium(
+    page,
+    *,
+    width: float,
+    height: float,
+    visible: int,
+    prose_share: float,
+    large_image_area: float,
+    visible_boxes: list[tuple[float, float, float, float]],
+) -> bool:
+    """pypdfium2 路径：判断带少量可见文字的页面是否在底层大图中嵌入了大块扫描文档（开关 pdf_scan_mixed_page）。"""
+    page_area = float(width) * float(height)
+    text_area = sum(_box_area(box) for box in visible_boxes)
+    if not _mixed_scan_candidates_ok(
+        visible=visible, prose_share=prose_share, page_area=page_area,
+        large_image_area=large_image_area, text_area=text_area,
+    ):
+        return False
+    try:
+        bitmap = page.render(scale=_MIXED_SCAN_RENDER_WIDTH / max(1.0, width))
+        try:
+            image = bitmap.to_pil()
+        finally:
+            bitmap.close()
+    except Exception as exc:  # noqa: BLE001 - cannot render: stay text page
+        logger.debug(f"pdfium 渲染混合扫描页低清预览失败：{exc!r}")
+        return False
+    norm_boxes = [(b[0] / width, (height - b[3]) / height, b[2] / width, (height - b[1]) / height)
+                  for b in visible_boxes if b[2] > b[0] and b[3] > b[1]]
+    return image_has_scanned_text(image, norm_boxes)
 
 
 def _pdfium_box(obj) -> tuple[float, float, float, float]:

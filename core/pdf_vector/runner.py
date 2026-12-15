@@ -410,13 +410,14 @@ def _drop_text_layer(page) -> None:
     """扫描页上叠着的文字层（扫描仪识别的、看不见的字）拿掉：看得见的字在图里，由文字识别重新读；
     留着它会把同一行读两遍，译文盖上去后它也和页面对不上。
 
-    开关 pdf_scan_hidden_text 开着时只拿看不见的那层（也认被扫描图盖住的字，core/pdf_vector/hidden_text.py），
-    扫描后另加的、看得见的字（页脚、编号）留着照常翻；关着时和以前一样整页的字都拿掉。"""
+    开关 pdf_scan_hidden_text 或 pdf_scan_mixed_page 开着时只拿看不见的那层（也认被扫描图盖住的字，
+    core/pdf_vector/hidden_text.py），扫描后另加的、看得见的字（页脚、编号、认证文字）留着照常翻；
+    两开关都关着时和以前一样整页的字都拿掉。"""
     if not page.get_text("text").strip():
         return
-    from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, is_enabled
+    from core.internal_switches import PDF_SCAN_HIDDEN_TEXT, PDF_SCAN_MIXED_PAGE, is_enabled
 
-    if is_enabled(PDF_SCAN_HIDDEN_TEXT):
+    if is_enabled(PDF_SCAN_HIDDEN_TEXT) or is_enabled(PDF_SCAN_MIXED_PAGE):
         drop_hidden_text(page, check_cover=True)
         return
     page.add_redact_annot(page.rect, fill=False)
