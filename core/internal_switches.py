@@ -64,6 +64,16 @@ PDF_SCAN_HIDDEN_TEXT = "pdf_scan_hidden_text"
 # 逐页检查以前只看横排成句行、看不见它们，判通过。开着时这类行原样留在译文里就判「有段落没有翻译」，退回别的
 # 方式（原位替换能处理竖排）。会改走法；批测第 7 批（2026-12-14）不变差后默认开。
 PDF_CHECK_ROTATED_UNTRANSLATED = "pdf_check_rotated_untranslated"
+# PDF 段落重排检查补齐旋转行漏检（反馈 #43 复验）：发票/单据侧栏竖排「阿文/外文+发票号/日期」数字占比常达
+# 35%–51%，超过旧阈值 20% 被跳过，且 BabelDOC 写回时把旋转行拆碎成逐字逆序断行导致整行子串匹配失配。开着时：
+# 放宽数字占比上限至 60%（仍要求 ≥3 词且含 ≥2 个 ≥3 字母实词、排除 arXiv 边注，避免竖排页码和表格纯数字列误报），
+# 整行未命中时按同区域旋转译文行的外文字母多重集留存率（≥75%）判漏翻。会改走法，先默认关，等批测。
+PDF_CHECK_ROTATED_MIXED = "pdf_check_rotated_mixed"
+# PDF 混合扫描页（反馈 #43 第 2 页）：整页/大面积不透明底图（≥50% 页面积）里嵌入大块扫描文档区域、顶层只叠
+# 少量可见文字（≤400 字符、正文面积占比 <8%，掩码掉可见文字后图内仍检出白底黑字多行文档墨迹）时，按扫描页处理
+# （有图像模型整页图像翻译，无图像模型配合 pdf_scan_overlay_fallback 走识别后盖字，且保留顶层可见文字照常翻译）。
+# 避免把纯色/花边底图、插图、封面照片的普通文字页误判为扫描页。会改走法与译文，先默认关，等批测。
+PDF_SCAN_MIXED_PAGE = "pdf_scan_mixed_page"
 # PDF 原位替换、扫描页逐框读字：目录和条文里的条目不再接成一段（core.pdf_vector.extract.entry_starts），上一行
 # 以条目号开头（「6.4」「Appendix A」）或以引导点加页码结尾、下一行又以条目号开头（「6.5」「6. 5」「Appendix B」）
 # 时下一行是另一条；以前标题和引导点被识别成两截，标题像排满了一行，「6.4…」「6.5…」并成一条译、写在一行里。
@@ -137,6 +147,8 @@ _DEFAULTS: dict[str, bool] = {
     PDF_INPLACE_TOC_ENTRIES: False,
     PDF_SCAN_HIDDEN_TEXT: True,
     PDF_CHECK_ROTATED_UNTRANSLATED: True,
+    PDF_CHECK_ROTATED_MIXED: False,
+    PDF_SCAN_MIXED_PAGE: False,
     CAD_OTHER_LAYOUTS: True,
     CAD_DIMENSION_TEXT: True,
     CAD_MLEADER_TEXT: True,
