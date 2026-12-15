@@ -1,0 +1,1058 @@
+"""Tests for Office (Word / Excel / PPT) & adapter shared parse cache (PR 4, item 184).
+
+Covers:
+- Password-protected Office files (.docx, .xlsx, .pptx, .xls, .doc, .ppt) write
+  0 bytes to L2 (``allow_disk_cache=False``).
+- No source paths or filenames appear anywhere in ``index.db`` or L2 blob names.
+- ``get_blob_path()`` paths are never returned to callers; working copies survive
+  subsequent L2 prune / clear.
+- Word caching: ``word.doc_convert``, ``word.prepared``, ``word.parse_facts``
+  (including single-open Stage 1, scan reuse, numbering template reuse, option
+  invalidation, corrupt self-heal, and ``TRANSLATOR_PARSE_CACHE=0`` bypass).
+- Excel caching: ``excel.xls_convert`` and ``excel.parse_facts`` (scan + dual
+  openpyxl + occurrence count + rich-text + embedded shapes/comments + charts
+  shared without re-opening openpyxl, formula backfill toggle hits cache,
+  content edit invalidates, ``TRANSLATOR_PARSE_CACHE=0`` bypass).
+- PPT & adapter caching: ``PptConversionCache`` L2 persistence across ``release()``
+  and restart, ``TRANSLATOR_PARSE_CACHE=0`` exact legacy behaviour, ``pptx_text``
+  single-pass ``adapter.parse_facts`` + ``slide_titles``, and generic adapter
+  ``extract`` caching in ``AdapterTaskRunner`` (skipping ``_read_back``).
+- Fake-model end-to-end byte-for-byte XML equivalence on repo fixtures
+  (``paper.docx``, ``boq.xlsx``, ``mixed.pptx``, ``graphics.pptx``) across
+  ``TRANSLATOR_PARSE_CACHE=0``, ``=1`` (cold), ``=1`` (warm), plus review-edit
+  rewrite replay.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import sqlite3
+import struct
+import tempfile
+import unittest
+import zipfile
+import zlib
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+from docx import Document
+from openpyxl import Workbook
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.cell.text import InlineFont
+from openpyxl.comments import Comment
+
+from core import pptx_text, word_converter, word_document
+from api.surfaces.adapter import AdapterSurface
+from api.surfaces.base import RunnerRequest
+from api.task_contracts import TaskOptions
+from core.adapter_runner import AdapterTaskRunner
+from core.api_config_check import ApiConfigCheckResult
+from core.file_scanner import FileItem, scan_excel_sources
+from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost, load_manifest
+from core.office_parse_cache import (
+    is_password_protected_office_file,
+)
+from core.parse_cache import (
+    clear_all_parse_caches,
+    default_parse_cache,
+    set_parse_cache_enabled,
+)
+from core.ppt_converter import (
+    PptConversionCache,
+    PptConversionResult,
+)
+from core.task_runner import TaskRunner
+from core.task_runner_messages import DoneMsg
+from core.word_document import (
+    WordFileItem,
+    extract_word_segments,
+    scan_word_path,
+)
+from core.word_task_runner import (
+    WordTaskRunner,
+    _prepare_word_source_for_translation,
+)
+from core.xls_converter import convert_xls_cached
+from settings import AppSettings, EngineSettings, ExtensionSettings
+from tests.app_data_isolation import IsolatedAppDataTestCase
+from tests.rate_pins import pinned_surface_rate
+from tests.test_adapter_runner import _drain, _item
+from tests.xls_password_fixture import write_password_protected_xls
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+WORD_FIXTURE = REPO_ROOT / "tests" / "quality_bench" / "readme_samples" / "paper.docx"
+EXCEL_FIXTURE = REPO_ROOT / "tests" / "quality_bench" / "readme_samples" / "boq.xlsx"
+PPT_MIXED_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "pptx" / "mixed.pptx"
+PPT_GRAPHICS_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "pptx" / "graphics.pptx"
+PPTX_ADAPTER_DIR = BUNDLED_ADAPTERS_DIR / "pptx"
+TEXT_ADAPTER_DIR = BUNDLED_ADAPTERS_DIR / "text"
+
+_SECTOR = 512
+_FREESECT = 0xFFFFFFFF
+_ENDOFCHAIN = 0xFFFFFFFE
+_FATSECT = 0xFFFFFFFD
+_NOSTREAM = 0xFFFFFFFF
+_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+def _ole2_dir_entry(
+    name: str,
+    kind: int,
+    start: int,
+    size: int,
+    *,
+    child: int = _NOSTREAM,
+    left: int = _NOSTREAM,
+    right: int = _NOSTREAM,
+) -> bytes:
+    encoded = (name + "\x00").encode("utf-16-le")
+    entry = bytearray(128)
+    entry[: len(encoded)] = encoded
+    struct.pack_into("<H", entry, 0x40, len(encoded))
+    entry[0x42] = kind
+    entry[0x43] = 1
+    struct.pack_into("<I", entry, 0x44, left)
+    struct.pack_into("<I", entry, 0x48, right)
+    struct.pack_into("<I", entry, 0x4C, child)
+    struct.pack_into("<I", entry, 0x74, start)
+    struct.pack_into("<I", entry, 0x78, size)
+    return bytes(entry)
+
+
+def _write_minimal_ole2(dest: Path, stream_name: str, payload: bytes) -> Path:
+    """Write a minimal valid v3 OLE2 container holding one 4096-byte regular stream."""
+    padded = payload + b"\x00" * max(0, 4096 - len(payload))
+    if len(padded) % _SECTOR:
+        padded += b"\x00" * (_SECTOR - (len(padded) % _SECTOR))
+    data_sectors = len(padded) // _SECTOR
+    fat_entries = [_FATSECT, _ENDOFCHAIN]
+    for idx in range(data_sectors):
+        fat_entries.append(2 + idx + 1 if idx + 1 < data_sectors else _ENDOFCHAIN)
+    fat = fat_entries + [_FREESECT] * (_SECTOR // 4 - len(fat_entries))
+    directory = (
+        _ole2_dir_entry("Root Entry", 5, _ENDOFCHAIN, 0, child=1)
+        + _ole2_dir_entry(stream_name, 2, 2, len(padded))
+        + bytes(128 * 2)
+    )
+    header = bytearray(_SECTOR)
+    header[:8] = _OLE2_MAGIC
+    struct.pack_into("<H", header, 0x18, 0x003E)
+    struct.pack_into("<H", header, 0x1A, 0x0003)
+    struct.pack_into("<H", header, 0x1C, 0xFFFE)
+    struct.pack_into("<H", header, 0x1E, 9)
+    struct.pack_into("<H", header, 0x20, 6)
+    struct.pack_into("<I", header, 0x2C, 1)
+    struct.pack_into("<I", header, 0x30, 1)
+    struct.pack_into("<I", header, 0x38, 4096)
+    struct.pack_into("<I", header, 0x3C, _ENDOFCHAIN)
+    struct.pack_into("<I", header, 0x40, 0)
+    struct.pack_into("<I", header, 0x44, _ENDOFCHAIN)
+    struct.pack_into("<I", header, 0x48, 0)
+    for slot in range(109):
+        struct.pack_into("<I", header, 0x4C + slot * 4, 0 if slot == 0 else _FREESECT)
+    dest.write_bytes(bytes(header) + struct.pack(f"<{len(fat)}I", *fat) + directory + padded)
+    return dest
+
+
+def _write_encrypted_doc(dest: Path, *, encrypted: bool = True) -> Path:
+    fib = bytearray(64)
+    struct.pack_into("<H", fib, 0, 0xA5EC)  # MS-DOC wIdent
+    struct.pack_into("<H", fib, 10, 0x0100 if encrypted else 0x0000)  # fEncrypted
+    return _write_minimal_ole2(dest, "WordDocument", bytes(fib))
+
+
+def _write_encrypted_ppt(dest: Path, *, encrypted: bool = True) -> Path:
+    atom = bytearray(32)
+    struct.pack_into("<I", atom, 12, 0xF3D1C4DF if encrypted else 0xE391C05F)
+    return _write_minimal_ole2(dest, "Current User", bytes(atom))
+
+
+def _write_encrypted_ooxml(dest: Path) -> Path:
+    return _write_minimal_ole2(dest, "EncryptedPackage", b"ciphertext-payload")
+
+
+def _l2_total_bytes(cache_root: Path) -> int:
+    if not cache_root.exists():
+        return 0
+    return sum(p.stat().st_size for p in cache_root.rglob("*") if p.is_file())
+
+
+_COMMENT_DATE_RE = re.compile(rb'w:date="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"')
+
+
+def _ooxml_parts(path: Path) -> dict[str, bytes]:
+    with zipfile.ZipFile(path) as archive:
+        parts: dict[str, bytes] = {}
+        for name in sorted(archive.namelist()):
+            if name.startswith("docProps/"):
+                continue
+            data = archive.read(name)
+            if name == "word/comments.xml":
+                data = _COMMENT_DATE_RE.sub(b'w:date="NORM"', data)
+            parts[name] = data
+        return parts
+
+
+def _fake_latin(text: str) -> str:
+    clean = re.sub(r"</?g\d+>", "", text)
+    tokens = re.findall(r"⟦\d+⟧", clean)
+    numbers = re.findall(r"(?<!⟦)\d+(?:[.,]\d+)?%?", clean)
+    words = ["mot"] * max(1, min(6, len(clean) // 4))
+    return " ".join([f"Trad{zlib.crc32(clean.encode()) % 10000}", *words, *numbers, *tokens])
+
+
+class _DeterministicFakeEngine:
+    engine_name = "office-parse-cache/fake"
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        return {text: _fake_latin(text) for text in texts}
+
+    def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
+        from core.language_preflight import TranslationLanguageResult
+
+        return [
+            TranslationLanguageResult(
+                text, _fake_latin(text), source_lang="zh", target_lang=target_lang
+            )
+            for text in texts
+        ]
+
+    def chat(self, system: str, user: str) -> str:
+        raise NotImplementedError
+
+
+def _make_sample_docx(path: Path) -> Path:
+    doc = Document()
+    doc.add_paragraph("项目名称：测试桥梁工程")
+    doc.add_heading("第一章 总则", level=1)
+    p = doc.add_paragraph("钢筋")
+    p.add_run("混凝土").bold = True
+    p.add_run("结构设计规范。")
+    table = doc.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "编号"
+    table.cell(0, 1).text = "材料名称"
+    table.cell(1, 0).text = "A-01"
+    table.cell(1, 1).text = "预应力钢绞线"
+    section = doc.sections[0]
+    section.header.paragraphs[0].text = "技术规格书页眉"
+    doc.save(str(path))
+    return path
+
+
+def _make_sample_xlsx(path: Path) -> Path:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "工程清单"
+    ws["A1"] = "项目编码"
+    ws["B1"] = "工程内容"
+    ws["A2"] = "01-01"
+    ws["B2"] = "钢筋混凝土基础施工"
+    ws["B3"] = CellRichText(
+        "主体",
+        TextBlock(InlineFont(b=True), "钢结构"),
+        "安装",
+    )
+    ws["B4"] = "钢筋混凝土基础施工"
+    ws["C2"] = "=B2"
+    ws["B2"].comment = Comment("需要现场复核尺寸", "审校人")
+    wb.save(str(path))
+    return path
+
+
+class _OfficeCacheBase(IsolatedAppDataTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        set_parse_cache_enabled(True)
+        clear_all_parse_caches()
+        self.addCleanup(self._cleanup_cache)
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.work = Path(self._tmp.name)
+
+    def _cleanup_cache(self) -> None:
+        set_parse_cache_enabled(None)
+        clear_all_parse_caches()
+
+
+class PasswordProtectedPrivacyTests(_OfficeCacheBase):
+    """Password-protected Office files must write 0 bytes to L2."""
+
+    def test_detection_for_all_office_formats(self) -> None:
+        enc_docx = _write_encrypted_ooxml(self.work / "secret.docx")
+        enc_xlsx = _write_encrypted_ooxml(self.work / "secret.xlsx")
+        enc_pptx = _write_encrypted_ooxml(self.work / "secret.pptx")
+        enc_xls = write_password_protected_xls(self.work / "secret.xls", encrypted=True)
+        plain_xls = write_password_protected_xls(self.work / "plain.xls", encrypted=False)
+        enc_doc = _write_encrypted_doc(self.work / "secret.doc", encrypted=True)
+        plain_doc = _write_encrypted_doc(self.work / "plain.doc", encrypted=False)
+        enc_ppt = _write_encrypted_ppt(self.work / "secret.ppt", encrypted=True)
+        plain_ppt = _write_encrypted_ppt(self.work / "plain.ppt", encrypted=False)
+        plain_docx = _make_sample_docx(self.work / "plain.docx")
+        plain_xlsx = _make_sample_xlsx(self.work / "plain.xlsx")
+
+        self.assertTrue(is_password_protected_office_file(enc_docx))
+        self.assertTrue(is_password_protected_office_file(enc_xlsx))
+        self.assertTrue(is_password_protected_office_file(enc_pptx))
+        self.assertTrue(is_password_protected_office_file(enc_xls))
+        self.assertTrue(is_password_protected_office_file(enc_doc))
+        self.assertTrue(is_password_protected_office_file(enc_ppt))
+
+        self.assertFalse(is_password_protected_office_file(plain_xls))
+        self.assertFalse(is_password_protected_office_file(plain_doc))
+        self.assertFalse(is_password_protected_office_file(plain_ppt))
+        self.assertFalse(is_password_protected_office_file(plain_docx))
+        self.assertFalse(is_password_protected_office_file(plain_xlsx))
+
+    def test_password_protected_files_write_zero_bytes_to_l2(self) -> None:
+        cache_root = default_parse_cache().root
+
+        # 1. Password-protected .doc (even if a mocked converter returns a valid .docx)
+        enc_doc = _write_encrypted_doc(self.work / "locked_contract.doc", encrypted=True)
+        fake_out_docx = _make_sample_docx(self.work / "mock_out.docx")
+        with patch.dict(
+            word_converter.convert_doc_to_docx.__globals__,
+            {"convert_with_native_word": lambda _p: fake_out_docx},
+        ):
+            res = word_converter.convert_doc_to_docx(enc_doc)
+        self.assertEqual(res.path, fake_out_docx)
+        self.assertEqual(_l2_total_bytes(cache_root), 0)
+
+        # 2. Password-protected .xls (even if a mocked converter returns a valid .xlsx)
+        enc_xls = write_password_protected_xls(self.work / "locked_boq.xls", encrypted=True)
+        fake_out_xlsx = _make_sample_xlsx(self.work / "mock_out.xlsx")
+        out_xlsx, mode = convert_xls_cached(
+            enc_xls,
+            allow_fallback=True,
+            convert_fn=lambda: (fake_out_xlsx, "compatibility_fallback"),
+        )
+        self.assertEqual(out_xlsx, fake_out_xlsx)
+        self.assertEqual(mode, "compatibility_fallback")
+        self.assertEqual(_l2_total_bytes(cache_root), 0)
+
+        # 3. Password-protected .ppt via persistent PptConversionCache
+        enc_ppt = _write_encrypted_ppt(self.work / "locked_deck.ppt", encrypted=True)
+
+        def _fake_ppt(src: Path) -> PptConversionResult:
+            out = self.work / "mock_ppt_out.pptx"
+            shutil.copyfile(PPT_MIXED_FIXTURE, out)
+            return PptConversionResult(source=src, path=out, method="PowerPoint")
+
+        ppt_cache = PptConversionCache(_fake_ppt, persistent=True)
+        try:
+            ppt_cache.convert(enc_ppt)
+        finally:
+            ppt_cache.cleanup()
+        self.assertEqual(_l2_total_bytes(cache_root), 0)
+
+        # 4. Password-protected OOXML (.docx / .xlsx / .pptx) direct parse attempts
+        enc_docx = _write_encrypted_ooxml(self.work / "locked.docx")
+        enc_xlsx = _write_encrypted_ooxml(self.work / "locked.xlsx")
+        enc_pptx = _write_encrypted_ooxml(self.work / "locked.pptx")
+        from docx.opc.exceptions import PackageNotFoundError
+
+        with self.assertRaises((PackageNotFoundError, OSError, ValueError, zipfile.BadZipFile)):
+            extract_word_segments(enc_docx, target_lang="en")
+        scan_excel_sources(enc_xlsx)
+        with self.assertRaises(pptx_text.PptxError):
+            pptx_text.scan_file(enc_pptx)
+        self.assertEqual(_l2_total_bytes(cache_root), 0)
+
+    def test_no_source_paths_or_filenames_in_l2_index_or_blobs(self) -> None:
+        secret_name = "绝密客户名称_XYZ98765"
+        docx_path = _make_sample_docx(self.work / f"{secret_name}.docx")
+        xlsx_path = _make_sample_xlsx(self.work / f"{secret_name}.xlsx")
+        pptx_path = self.work / f"{secret_name}.pptx"
+        shutil.copyfile(PPT_MIXED_FIXTURE, pptx_path)
+
+        extract_word_segments(docx_path, target_lang="en")
+        scan_excel_sources(xlsx_path)
+        pptx_text.scan_file(pptx_path)
+
+        cache_root = default_parse_cache().root
+        self.assertGreater(_l2_total_bytes(cache_root), 0)
+        for blob in cache_root.rglob("*"):
+            self.assertNotIn(secret_name, str(blob))
+        db_path = cache_root / "index.db"
+        self.assertTrue(db_path.is_file())
+        with sqlite3.connect(str(db_path)) as conn:
+            rows = conn.execute("SELECT cache_key, namespace, tier, rel_path FROM cache_entries").fetchall()
+        self.assertGreaterEqual(len(rows), 3)
+        for row in rows:
+            joined = " ".join(str(cell) for cell in row)
+            self.assertNotIn(secret_name, joined)
+            self.assertNotIn(str(self.work), joined)
+
+
+class WordParseCacheTests(_OfficeCacheBase):
+    def test_doc_convert_caches_across_calls_and_renames_and_returns_temp_copy(self) -> None:
+        doc_path = _write_encrypted_doc(self.work / "contract_a.doc", encrypted=False)
+        calls: list[Path] = []
+
+        def _fake_native(src: Path) -> Path:
+            calls.append(src)
+            out = word_converter._get_temp_docx_path(src)
+            _make_sample_docx(out)
+            return out
+
+        with patch.dict(
+            word_converter.convert_doc_to_docx.__globals__,
+            {"convert_with_native_word": _fake_native},
+        ):
+            first = word_converter.convert_doc_to_docx(doc_path)
+            self.addCleanup(lambda: first.path.unlink(missing_ok=True))
+            # Rename file (different path, identical bytes) -> still hits L2!
+            renamed = self.work / "renamed_contract_b.doc"
+            doc_path.rename(renamed)
+            second = word_converter.convert_doc_to_docx(renamed)
+            self.addCleanup(lambda: second.path.unlink(missing_ok=True))
+
+            self.assertEqual(len(calls), 1)
+            self.assertNotEqual(first.path, second.path)
+            # Returned path must NEVER be inside cache/parse-v1/
+            cache_root = default_parse_cache().root.resolve()
+            self.assertNotIn(cache_root, second.path.resolve().parents)
+            # Clearing L2 must not delete caller's copied temp file
+            clear_all_parse_caches()
+            self.assertTrue(second.path.is_file())
+
+            # Different option misses cleanly
+            third = word_converter.convert_doc_to_docx(renamed, allow_compatibility_fallback=True)
+            self.addCleanup(lambda: third.path.unlink(missing_ok=True))
+            self.assertEqual(len(calls), 2)
+
+            # Kill switch = 0 always calls converter
+            set_parse_cache_enabled(False)
+            fourth = word_converter.convert_doc_to_docx(renamed, allow_compatibility_fallback=True)
+            self.addCleanup(lambda: fourth.path.unlink(missing_ok=True))
+            self.assertEqual(len(calls), 3)
+
+    def test_word_prepared_caches_and_survives_l2_clear(self) -> None:
+        docx_path = _make_sample_docx(self.work / "spec.docx")
+        first = _prepare_word_source_for_translation(
+            docx_path,
+            use_native_preprocessing=False,
+            allow_doc_fallback=False,
+            protect_front_matter=True,
+        )
+        for p in first.temp_paths:
+            p.unlink(missing_ok=True)
+
+        # Warm call hits L2 without calling python-docx Document during prepare
+        with patch.object(word_document, "Document", side_effect=AssertionError("should hit L2")) as mocked_doc:
+            second = _prepare_word_source_for_translation(
+                docx_path,
+                use_native_preprocessing=False,
+                allow_doc_fallback=False,
+                protect_front_matter=True,
+            )
+            mocked_doc.assert_not_called()
+        cache_root = default_parse_cache().root.resolve()
+        self.assertNotIn(cache_root, second.path.resolve().parents)
+        clear_all_parse_caches()
+        self.assertTrue(second.path.is_file())
+        for p in second.temp_paths:
+            p.unlink(missing_ok=True)
+
+    def test_word_parse_facts_single_open_and_cross_language_hit(self) -> None:
+        docx_path = _make_sample_docx(self.work / "report.docx")
+        real_doc = word_document.Document
+        open_count = 0
+
+        def _counting_doc(*args, **kwargs):
+            nonlocal open_count
+            open_count += 1
+            return real_doc(*args, **kwargs)
+
+        with patch.object(word_document, "Document", side_effect=_counting_doc):
+            # Cold scan populates word.parse_facts in a SINGLE Document open!
+            scanned_1 = scan_word_path(docx_path)[0]
+            self.assertEqual(open_count, 1)
+
+            # Warm scan + extract in en/fr + with/without headers + hidden content -> 0 extra opens!
+            scanned_2 = scan_word_path(docx_path)[0]
+            self.assertEqual(scanned_1.translatable_count, scanned_2.translatable_count)
+            segs_en = extract_word_segments(docx_path, target_lang="en", source_lang="zh")
+            segs_fr = extract_word_segments(
+                docx_path, target_lang="fr", source_lang="zh", include_headers_footers=True
+            )
+            hidden = word_document.detect_hidden_word_content(docx_path)
+            self.assertEqual(open_count, 1)
+            self.assertGreater(len(segs_fr), len(segs_en))
+            self.assertIsNotNone(hidden)
+
+            # Clear L1 memory (simulate restart) -> still hits L2 with 0 opens!
+            default_parse_cache().clear_memory()
+            segs_en_l2 = extract_word_segments(docx_path, target_lang="en", source_lang="zh")
+            self.assertEqual(open_count, 1)
+            self.assertEqual(segs_en, segs_en_l2)
+
+        # Edit document -> content hash changes -> cache misses cleanly
+        doc = Document(str(docx_path))
+        doc.add_paragraph("新增的补充条款内容")
+        doc.save(str(docx_path))
+        segs_edited = extract_word_segments(docx_path, target_lang="en", source_lang="zh")
+        self.assertIn("新增的补充条款内容", {s.source for s in segs_edited})
+
+    def test_word_kill_switch_zero_matches_cached_extraction(self) -> None:
+        set_parse_cache_enabled(False)
+        uncached = extract_word_segments(
+            WORD_FIXTURE,
+            target_lang="en",
+            source_lang="zh",
+            protect_front_matter=True,
+            include_headers_footers=True,
+            revision_mode="translate",
+        )
+        uncached_hidden = word_document.detect_hidden_word_content(WORD_FIXTURE)
+        uncached_fm = word_document.find_word_front_matter_boundary_for_path(WORD_FIXTURE)
+
+        set_parse_cache_enabled(True)
+        cached_cold = extract_word_segments(
+            WORD_FIXTURE,
+            target_lang="en",
+            source_lang="zh",
+            protect_front_matter=True,
+            include_headers_footers=True,
+            revision_mode="translate",
+        )
+        cached_warm = extract_word_segments(
+            WORD_FIXTURE,
+            target_lang="en",
+            source_lang="zh",
+            protect_front_matter=True,
+            include_headers_footers=True,
+            revision_mode="translate",
+        )
+        cached_hidden = word_document.detect_hidden_word_content(WORD_FIXTURE)
+        cached_fm = word_document.find_word_front_matter_boundary_for_path(WORD_FIXTURE)
+
+        self.assertEqual(uncached, cached_cold)
+        self.assertEqual(uncached, cached_warm)
+        self.assertEqual(uncached_hidden, cached_hidden)
+        self.assertEqual(uncached_fm, cached_fm)
+
+
+class ExcelParseCacheTests(_OfficeCacheBase):
+    def test_xls_convert_cached_across_calls_and_renames(self) -> None:
+        xls_path = write_password_protected_xls(self.work / "boq_a.xls", encrypted=False)
+        calls = 0
+
+        def _fake_convert() -> tuple[Path, str]:
+            nonlocal calls
+            calls += 1
+            out = self.work / f"converted_{calls}.xlsx"
+            _make_sample_xlsx(out)
+            return out, "libreoffice_conversion"
+
+        p1, mode1 = convert_xls_cached(xls_path, allow_fallback=True, convert_fn=_fake_convert)
+        self.addCleanup(lambda: p1.unlink(missing_ok=True))
+        self.assertEqual(mode1, "libreoffice_conversion")
+        self.assertEqual(calls, 1)
+
+        renamed = self.work / "boq_b_renamed.xls"
+        xls_path.rename(renamed)
+        p2, mode2 = convert_xls_cached(renamed, allow_fallback=True, convert_fn=_fake_convert)
+        self.addCleanup(lambda: p2.unlink(missing_ok=True))
+        self.assertEqual(calls, 1)
+        self.assertEqual(mode2, "libreoffice_conversion")
+        cache_root = default_parse_cache().root.resolve()
+        self.assertNotIn(cache_root, p2.resolve().parents)
+
+        # Different allow_fallback misses cleanly
+        p3, _ = convert_xls_cached(renamed, allow_fallback=False, convert_fn=_fake_convert)
+        self.addCleanup(lambda: p3.unlink(missing_ok=True))
+        self.assertEqual(calls, 2)
+
+        # Kill switch = 0 bypasses cache
+        set_parse_cache_enabled(False)
+        p4, _ = convert_xls_cached(renamed, allow_fallback=True, convert_fn=_fake_convert)
+        self.addCleanup(lambda: p4.unlink(missing_ok=True))
+        self.assertEqual(calls, 3)
+
+    def test_excel_parse_facts_shared_across_scan_collect_occurrences_and_backfill_toggle(self) -> None:
+        xlsx_path = _make_sample_xlsx(self.work / "boq.xlsx")
+        from core import openpyxl_compat
+
+        real_load = openpyxl_compat.load_workbook
+        load_calls = 0
+
+        def _counting_load(*args, **kwargs):
+            nonlocal load_calls
+            load_calls += 1
+            return real_load(*args, **kwargs)
+
+        with patch.object(openpyxl_compat, "load_workbook", side_effect=_counting_load):
+            # Scan populates excel.parse_facts (has a formula, so 2 openpyxl passes once)
+            scan1 = scan_excel_sources(xlsx_path)
+            self.assertEqual(len(scan1.items), 1)
+            initial_loads = load_calls
+            self.assertGreaterEqual(initial_loads, 1)
+
+            # Warm scan, _collect_texts (backfill=True and False), _count_cell_occurrences -> 0 extra opens!
+            scan2 = scan_excel_sources(xlsx_path)
+            self.assertEqual(scan1.items[0].text_cell_count, scan2.items[0].text_cell_count)
+            self.assertEqual(scan1.items[0].comment_count, 1)
+
+            texts_on, sheets_on = TaskRunner._collect_texts(
+                xlsx_path,
+                "boq",
+                target_lang="en",
+                source_lang="zh",
+                formula_display_value_backfill=True,
+            )
+            texts_off, sheets_off = TaskRunner._collect_texts(
+                xlsx_path,
+                "boq",
+                target_lang="fr",
+                source_lang="zh",
+                formula_display_value_backfill=False,
+            )
+            occ = TaskRunner._count_cell_occurrences([xlsx_path], {"钢筋混凝土基础施工"})
+            self.assertEqual(load_calls, initial_loads)
+            self.assertEqual(sheets_on, 1)
+            self.assertEqual(sheets_off, 1)
+            self.assertEqual(occ.get("钢筋混凝土基础施工"), 2)
+            self.assertIn("钢筋混凝土基础施工", texts_on)
+            self.assertIn("钢筋混凝土基础施工", texts_off)
+
+            # Clear L1 (simulate restart) -> still hits L2 with 0 opens!
+            default_parse_cache().clear_memory()
+            texts_l2, _ = TaskRunner._collect_texts(
+                xlsx_path,
+                "boq",
+                target_lang="en",
+                source_lang="zh",
+                formula_display_value_backfill=True,
+            )
+            self.assertEqual(load_calls, initial_loads)
+            self.assertEqual(texts_on, texts_l2)
+
+        # Verify kill switch = 0 produces identical results
+        set_parse_cache_enabled(False)
+        uncached_on, _ = TaskRunner._collect_texts(
+            xlsx_path, "boq", target_lang="en", source_lang="zh", formula_display_value_backfill=True
+        )
+        uncached_off, _ = TaskRunner._collect_texts(
+            xlsx_path, "boq", target_lang="fr", source_lang="zh", formula_display_value_backfill=False
+        )
+        self.assertEqual(set(texts_on), set(uncached_on))
+        self.assertEqual(set(texts_off), set(uncached_off))
+
+
+class PptAndAdapterParseCacheTests(_OfficeCacheBase):
+    def test_ppt_conversion_cache_persists_across_release_and_respects_kill_switch(self) -> None:
+        ppt_path = _write_encrypted_ppt(self.work / "deck.ppt", encrypted=False)
+        calls = 0
+
+        def _fake_convert(src: Path) -> PptConversionResult:
+            nonlocal calls
+            calls += 1
+            out = self.work / f"deck_out_{calls}.pptx"
+            shutil.copyfile(PPT_MIXED_FIXTURE, out)
+            return PptConversionResult(source=src, path=out, method="PowerPoint")
+
+        cache = PptConversionCache(_fake_convert, persistent=True)
+        try:
+            first = cache.convert(ppt_path)
+            self.assertEqual(calls, 1)
+            # release() deletes working temp copy but keeps L2 persistent blob!
+            cache.release(ppt_path)
+            self.assertFalse(first.path.exists())
+
+            # Re-converting after release + L1 memory clear hits L2!
+            default_parse_cache().clear_memory()
+            second = cache.convert(ppt_path)
+            self.assertEqual(calls, 1)
+            self.assertTrue(second.path.is_file())
+            cache_root = default_parse_cache().root.resolve()
+            self.assertNotIn(cache_root, second.path.resolve().parents)
+
+            # invalidate_disk=True evicts L2 so next convert runs converter again
+            cache.release(ppt_path, invalidate_disk=True)
+            third = cache.convert(ppt_path)
+            self.assertEqual(calls, 2)
+            self.assertTrue(third.path.is_file())
+        finally:
+            cache.cleanup()
+
+        # Kill switch = 0: behaves identically to legacy in-memory-only PptConversionCache
+        set_parse_cache_enabled(False)
+        calls_off = 0
+
+        def _fake_convert_off(src: Path) -> PptConversionResult:
+            nonlocal calls_off
+            calls_off += 1
+            out = self.work / f"deck_off_{calls_off}.pptx"
+            shutil.copyfile(PPT_MIXED_FIXTURE, out)
+            return PptConversionResult(source=src, path=out, method="PowerPoint")
+
+        legacy_cache = PptConversionCache(_fake_convert_off, persistent=True)
+        try:
+            legacy_cache.convert(ppt_path)
+            legacy_cache.release(ppt_path)
+            legacy_cache.convert(ppt_path)
+            self.assertEqual(calls_off, 2)
+        finally:
+            legacy_cache.cleanup()
+
+    def test_pptx_single_pass_shares_scan_extract_and_slide_titles(self) -> None:
+        real_open = pptx_text._open
+        open_calls = 0
+
+        def _counting_open(path: Path):
+            nonlocal open_calls
+            open_calls += 1
+            return real_open(path)
+
+        with patch.object(pptx_text, "_open", side_effect=_counting_open):
+            scanned_with_notes = pptx_text.scan_file(PPT_MIXED_FIXTURE, translate_notes=True)
+            self.assertEqual(open_calls, 1)
+
+            scanned_no_notes = pptx_text.scan_file(PPT_MIXED_FIXTURE, translate_notes=False)
+            units_with_notes = pptx_text.extract_units(PPT_MIXED_FIXTURE, translate_notes=True)
+            units_no_notes = pptx_text.extract_units(PPT_MIXED_FIXTURE, translate_notes=False)
+            titles = pptx_text.slide_titles(PPT_MIXED_FIXTURE)
+            self.assertEqual(open_calls, 1)
+            self.assertEqual(scanned_with_notes.unit_count, len(units_with_notes))
+            self.assertEqual(scanned_no_notes.unit_count, len(units_no_notes))
+            self.assertGreater(len(titles), 0)
+
+            # Clear L1 -> L2 still serves everything with 0 zip opens!
+            default_parse_cache().clear_memory()
+            titles_l2 = pptx_text.slide_titles(PPT_MIXED_FIXTURE)
+            self.assertEqual(open_calls, 1)
+            self.assertEqual(titles, titles_l2)
+
+        # Verify exact parity with TRANSLATOR_PARSE_CACHE=0
+        set_parse_cache_enabled(False)
+        self.assertEqual(
+            units_with_notes,
+            pptx_text.extract_units(PPT_MIXED_FIXTURE, translate_notes=True),
+        )
+        self.assertEqual(
+            units_no_notes,
+            pptx_text.extract_units(PPT_MIXED_FIXTURE, translate_notes=False),
+        )
+        self.assertEqual(titles, pptx_text.slide_titles(PPT_MIXED_FIXTURE))
+
+    def test_generic_adapter_runner_caches_extract_and_skips_read_back(self) -> None:
+        src = self.work / "notes.txt"
+        src.write_text("第一行工程说明。\n\n第二行安全注意事项。\n", encoding="utf-8")
+        host = InProcessAdapterHost(TEXT_ADAPTER_DIR)
+        real_extract = host.extract
+        extract_calls: list[tuple[Path, dict | None]] = []
+
+        def _counting_extract(path: Path, options=None):
+            extract_calls.append((Path(path), dict(options) if options else None))
+            return real_extract(path, options)
+
+        from core.text_translation_service import TextTranslationService
+
+        settings = AppSettings(
+            target_lang="fr",
+            source_lang="zh",
+            engine=EngineSettings(provider="openai", model="fake"),
+        )
+        service = TextTranslationService(
+            settings,
+            surface_key="ext:text",
+            rate_surface="word",
+            target_lang="fr",
+            source_lang="zh",
+        )
+
+        with (
+            patch.object(host, "extract", side_effect=_counting_extract),
+            patch("core.engine_dispatcher.build_role_engine", return_value=_DeterministicFakeEngine()),
+            patch("core.tm_manager.lookup_batch", return_value={}),
+            patch("core.tm_manager.insert_batch", return_value=0),
+        ):
+            for idx, target_lang in enumerate(("fr", "en")):
+                out_dir = self.work / f"text_out_{idx}"
+                runner = AdapterTaskRunner(
+                    [_item(src)],
+                    host=host,
+                    service=service,
+                    source_root=self.work,
+                    output_dir=out_dir,
+                    target_lang=target_lang,
+                    source_lang="zh",
+                    bilingual=(idx == 1),
+                    label="文本",
+                )
+                runner.start()
+                messages = _drain(runner, timeout=60)
+                done = next(m for m in messages if isinstance(m, DoneMsg))
+                self.assertTrue(done.file_results[0]["success"])
+
+        # Only 1 source extract across both tasks (2nd run changed target_lang & bilingual -> cache hit!)
+        # Post-write readback calls (_read_back=True) ran directly on each output without polluting cache.
+        source_extracts = [
+            call for call in extract_calls if not (call[1] and call[1].get("_read_back"))
+        ]
+        self.assertEqual(len(source_extracts), 1)
+
+
+class EndToEndByteIdenticalTests(_OfficeCacheBase):
+    """Fake-model end-to-end Word / Excel / PPT output equivalence (cache=0 vs cold vs warm)."""
+
+    def _run_word(self, source: Path, out_dir: Path) -> Path:
+        settings = AppSettings(
+            target_lang="fr",
+            source_lang="zh",
+            engine=EngineSettings(provider="openai", model="fake"),
+        )
+        engine = _DeterministicFakeEngine()
+        runner = WordTaskRunner(
+            [WordFileItem(path=source, name=source.stem, size_kb=source.stat().st_size / 1024)],
+            settings,
+            source_root=source.parent,
+            batch_output_dir=str(out_dir),
+            source_lang="zh",
+            protect_front_matter=True,
+            translate_headers_footers=True,
+        )
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("core.word_task_runner.check_translation_api_config", return_value=ApiConfigCheckResult(ok=True))
+            )
+            stack.enter_context(patch("core.word_task_runner.build_engine", return_value=engine))
+            stack.enter_context(patch("core.word_task_runner.resolve_effective_model_config", return_value=object()))
+            stack.enter_context(patch("core.word_task_runner.resolve_surface_rate", side_effect=pinned_surface_rate()))
+            stack.enter_context(patch("core.word_task_runner.tm_manager.lookup_batch", return_value={}))
+            stack.enter_context(patch("core.word_task_runner.tm_manager.insert_batch", return_value=0))
+            runner._run()
+        messages = []
+        while True:
+            msg = runner.get_message(timeout=0.05)
+            if msg is None:
+                break
+            messages.append(msg)
+        done = next(m for m in messages if isinstance(m, DoneMsg))
+        self.assertTrue(done.file_results[0]["success"], done.file_results[0])
+        out_val = done.file_results[0].get("output_path") or done.file_results[0]["output"]
+        return Path(out_val)
+
+    def _run_excel(self, source: Path, out_dir: Path) -> Path:
+        settings = AppSettings(
+            target_lang="fr",
+            source_lang="zh",
+            engine=EngineSettings(provider="openai", model="fake"),
+        )
+        engine = _DeterministicFakeEngine()
+        runner = TaskRunner(
+            [FileItem(path=source, name=source.stem, size_kb=source.stat().st_size / 1024)],
+            settings,
+            source_root=source.parent,
+            batch_output_dir=str(out_dir),
+            source_lang="zh",
+        )
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("core.task_runner.check_translation_api_config", return_value=ApiConfigCheckResult(ok=True))
+            )
+            stack.enter_context(patch("core.task_runner.build_engine", return_value=engine))
+            stack.enter_context(patch("core.task_runner.resolve_effective_model_config", return_value=object()))
+            stack.enter_context(patch("core.task_runner.resolve_surface_rate", side_effect=pinned_surface_rate()))
+            stack.enter_context(patch("core.task_runner.tm_manager.lookup_batch", return_value={}))
+            stack.enter_context(patch("core.task_runner.tm_manager.insert_batch", return_value=0))
+            runner._run()
+        messages = []
+        while True:
+            msg = runner.get_message(timeout=0.05)
+            if msg is None:
+                break
+            messages.append(msg)
+        done = next(m for m in messages if isinstance(m, DoneMsg))
+        self.assertTrue(done.file_results[0]["success"], done.file_results[0])
+        return Path(done.file_results[0]["output_path"])
+
+    def _run_ppt(self, source: Path, out_dir: Path) -> Path:
+        manifest = load_manifest(PPTX_ADAPTER_DIR)
+        host = InProcessAdapterHost(PPTX_ADAPTER_DIR, manifest)
+        surface = AdapterSurface(manifest, host)
+        settings = AppSettings(
+            target_lang="fr",
+            source_lang="zh",
+            engine=EngineSettings(provider="openai", model="fake"),
+            extensions={"pptx": ExtensionSettings(bilingual=True, options={"translate_notes": True})},
+        )
+        req = RunnerRequest(
+            files=[_item(source)],
+            settings=settings,
+            source_root=source.parent,
+            options=TaskOptions(batch_output_dir=str(out_dir)),
+            source_lang="zh",
+            key_overrides={},
+        )
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("core.engine_dispatcher.build_role_engine", return_value=_DeterministicFakeEngine())
+            )
+            stack.enter_context(patch("core.tm_manager.lookup_batch", return_value={}))
+            stack.enter_context(patch("core.tm_manager.insert_batch", return_value=0))
+            runner = surface.build_runner(req)
+            runner.start()
+            messages = _drain(runner, timeout=60)
+        done = next(m for m in messages if isinstance(m, DoneMsg))
+        self.assertTrue(done.file_results[0]["success"], done.file_results[0])
+        return Path(done.file_results[0]["output_path"])
+
+    def test_word_fixture_byte_identical_off_vs_cold_vs_warm(self) -> None:
+        set_parse_cache_enabled(False)
+        out_off = self._run_word(WORD_FIXTURE, self.work / "word_off")
+
+        set_parse_cache_enabled(True)
+        clear_all_parse_caches()
+        out_cold = self._run_word(WORD_FIXTURE, self.work / "word_cold")
+
+        # Warm from L1 + L2
+        out_warm_l1 = self._run_word(WORD_FIXTURE, self.work / "word_warm_l1")
+
+        # Warm from L2 only (simulate process restart)
+        default_parse_cache().clear_memory()
+        out_warm_l2 = self._run_word(WORD_FIXTURE, self.work / "word_warm_l2")
+
+        expected = _ooxml_parts(out_off)
+        self.assertEqual(expected, _ooxml_parts(out_cold))
+        self.assertEqual(expected, _ooxml_parts(out_warm_l1))
+        self.assertEqual(expected, _ooxml_parts(out_warm_l2))
+
+    def test_excel_fixture_byte_identical_off_vs_cold_vs_warm(self) -> None:
+        set_parse_cache_enabled(False)
+        out_off = self._run_excel(EXCEL_FIXTURE, self.work / "excel_off")
+
+        set_parse_cache_enabled(True)
+        clear_all_parse_caches()
+        out_cold = self._run_excel(EXCEL_FIXTURE, self.work / "excel_cold")
+        out_warm_l1 = self._run_excel(EXCEL_FIXTURE, self.work / "excel_warm_l1")
+        default_parse_cache().clear_memory()
+        out_warm_l2 = self._run_excel(EXCEL_FIXTURE, self.work / "excel_warm_l2")
+
+        expected = _ooxml_parts(out_off)
+        self.assertEqual(expected, _ooxml_parts(out_cold))
+        self.assertEqual(expected, _ooxml_parts(out_warm_l1))
+        self.assertEqual(expected, _ooxml_parts(out_warm_l2))
+
+    def test_ppt_fixtures_byte_identical_off_vs_cold_vs_warm(self) -> None:
+        for name, fixture in (("mixed", PPT_MIXED_FIXTURE), ("graphics", PPT_GRAPHICS_FIXTURE)):
+            with self.subTest(fixture=name):
+                set_parse_cache_enabled(False)
+                out_off = self._run_ppt(fixture, self.work / f"ppt_{name}_off")
+
+                set_parse_cache_enabled(True)
+                clear_all_parse_caches()
+                out_cold = self._run_ppt(fixture, self.work / f"ppt_{name}_cold")
+                out_warm_l1 = self._run_ppt(fixture, self.work / f"ppt_{name}_warm_l1")
+                default_parse_cache().clear_memory()
+                out_warm_l2 = self._run_ppt(fixture, self.work / f"ppt_{name}_warm_l2")
+
+                expected = _ooxml_parts(out_off)
+                self.assertEqual(expected, _ooxml_parts(out_cold))
+                self.assertEqual(expected, _ooxml_parts(out_warm_l1))
+                self.assertEqual(expected, _ooxml_parts(out_warm_l2))
+
+    def test_review_edit_rewrite_replay_identical_with_parse_cache(self) -> None:
+        """Review-edit rewrite replays identically with cache=0 vs cache=1."""
+        from dataclasses import asdict
+
+        from core.review_edit import ledger as review_ledger
+        from core.review_edit import record as review_record
+        from core.review_edit import rewrite as review_rewrite
+        from core.review_edit import store as review_store
+
+        source = _make_sample_docx(self.work / "replay_doc.docx")
+        engine = _DeterministicFakeEngine()
+        settings = AppSettings(
+            target_lang="fr",
+            source_lang="zh",
+            engine=EngineSettings(provider="openai", model="fake"),
+        )
+
+        def _run_and_rewrite(tag: str, *, cache_on: bool) -> dict[str, bytes]:
+            set_parse_cache_enabled(cache_on)
+            if cache_on:
+                clear_all_parse_caches()
+            out_dir = self.work / f"replay_{tag}"
+            out_dir.mkdir()
+            task_id = f"task_{tag}"
+            file_item = WordFileItem(
+                path=source, name=source.stem, size_kb=source.stat().st_size / 1024
+            )
+            options = TaskOptions(batch_output_dir=str(out_dir))
+            recorder = review_record.Recorder(
+                task_id=task_id,
+                request={
+                    "surface": "word",
+                    "settings": settings,
+                    "source_root": str(source.parent),
+                    "options": options,
+                    "source_lang": "zh",
+                },
+            )
+
+            def _build_word_runner(**kw):
+                opts = kw["options"]
+                return WordTaskRunner(
+                    kw["files"],
+                    kw["settings"],
+                    source_root=kw["source_root"],
+                    batch_output_dir=opts.batch_output_dir,
+                    source_lang=kw["source_lang"],
+                    protect_front_matter=True,
+                    translate_headers_footers=True,
+                )
+
+            with ExitStack() as stack:
+                stack.enter_context(
+                    patch("core.word_task_runner.check_translation_api_config", return_value=ApiConfigCheckResult(ok=True))
+                )
+                stack.enter_context(patch("core.word_task_runner.build_engine", return_value=engine))
+                stack.enter_context(patch("core.word_task_runner.resolve_effective_model_config", return_value=object()))
+                stack.enter_context(patch("core.word_task_runner.resolve_surface_rate", side_effect=pinned_surface_rate()))
+                stack.enter_context(patch("core.word_task_runner.tm_manager.lookup_batch", return_value={}))
+                stack.enter_context(patch("core.word_task_runner.tm_manager.insert_batch", return_value=0))
+
+                runner = _build_word_runner(
+                    files=[file_item],
+                    settings=settings,
+                    source_root=source.parent,
+                    options=options,
+                    source_lang="zh",
+                )
+                runner.review_recorder = recorder
+                runner.start()
+                msgs = _drain(runner, timeout=60)
+                done = next(m for m in msgs if isinstance(m, DoneMsg))
+                review_ledger.save(
+                    recorder,
+                    task_id=task_id,
+                    state="completed",
+                    result=asdict(done),
+                    files=[file_item],
+                    request=recorder.request,
+                )
+
+                ledger = review_store.load_ledger(task_id)
+                self.assertIsNotNone(ledger)
+                assert ledger is not None
+                first_file = ledger["files"][0]
+                first_row = first_file["rows"][0]
+                review_store.save_edits(
+                    task_id,
+                    {str(first_file["key"]): {str(first_row["key"]): "Edition manuelle finale"}},
+                )
+
+                outcome = review_rewrite.rewrite(task_id, build_runner=_build_word_runner)
+                self.assertEqual(len(outcome.written), 1)
+                return _ooxml_parts(Path(first_file["output_path"]))
+
+        parts_off = _run_and_rewrite("off", cache_on=False)
+        parts_on = _run_and_rewrite("on", cache_on=True)
+        self.assertEqual(parts_off, parts_on)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

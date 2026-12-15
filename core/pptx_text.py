@@ -719,9 +719,127 @@ def protected_text(text: str) -> list[str]:
     return [item for item in dict.fromkeys(found) if item in text]
 
 
-def extract_units(path: str | Path, *, translate_notes: bool = True) -> list[PptxUnit]:
+def _build_pptx_parse_facts(path: Path) -> dict[str, Any]:
+    """Single-pass parse of ``.pptx`` extracting units, scan warnings, and slide titles."""
+    from core.office_parse_cache import PPTX_FACTS_SCHEMA
+
+    with _open(path) as package:
+        deck = _Deck(package)
+        units: list[dict[str, Any]] = []
+        titles: dict[str, str] = {}
+        slide_number = 0
+        for scope, slots in _Walker(deck, include_notes=True).parts():
+            if scope.kind == "slide":
+                slide_number += 1
+                heading = next((slot for slot in slots if slot.kind == labels.HEADING), None)
+                if heading is not None:
+                    titles[str(slide_number)] = " ".join(heading.marks.plain.split())[:80]
+            is_notes = scope.kind == "notes"
+            if scope.graphic is not None:
+                for g_unit in scope.graphic.units():
+                    units.append(
+                        {
+                            "id": g_unit.id,
+                            "text": g_unit.text,
+                            "context": g_unit.context,
+                            "kind": g_unit.kind,
+                            "marked": g_unit.marked,
+                            "protected": list(g_unit.protected),
+                            "is_notes": False,
+                        }
+                    )
+            for slot in slots:
+                units.append(
+                    {
+                        "id": slot.unit_id,
+                        "text": slot.marks.plain,
+                        "context": slot.context,
+                        "kind": slot.kind,
+                        "marked": slot.marks.marked,
+                        "protected": _protected(slot.marks),
+                        "is_notes": is_notes,
+                    }
+                )
+        pictures = objects = charts = diagrams = comments = 0
+        for slide in deck.slides:
+            root = deck.root(slide)
+            tree = root.find(f"{_p('cSld')}/{_p('spTree')}") if root is not None else None
+            if tree is not None:
+                shape: Any
+                for shape in _all_shapes(tree):
+                    if shape.tag == P_PIC:
+                        pictures += 1
+                    elif shape.tag == P_GRAPHIC_FRAME:
+                        uri = _graphic_uri(shape)
+                        objects += uri == URI_OLE
+                        if (
+                            uri in (URI_CHART, URI_CHART_EX, URI_DIAGRAM)
+                            and graphic_text(deck, slide, shape, "") is None
+                        ):
+                            charts += uri != URI_DIAGRAM
+                            diagrams += uri == URI_DIAGRAM
+            for rel in deck.rels(slide):
+                if rel.external or rel.type not in (REL_COMMENTS, REL_MODERN_COMMENTS):
+                    continue
+                comment_root = deck.root(rel.target)
+                if comment_root is not None:
+                    comments += sum(
+                        1
+                        for item in comment_root
+                        if isinstance(item.tag, str) and etree.QName(item).localname == "cm"
+                    )
+    warnings: list[str] = []
+    if pictures:
+        warnings.append(f"{pictures} 张图片中的文字未翻译")
+    if objects:
+        warnings.append(f"{objects} 个嵌入对象中的文字未翻译")
+    if charts:
+        warnings.append(f"{charts} 个图表中的文字未翻译")
+    if diagrams:
+        warnings.append(f"{diagrams} 个 SmartArt 图形中的文字未翻译")
+    if comments:
+        warnings.append(f"{comments} 条批注未翻译")
+    return {
+        "schema": PPTX_FACTS_SCHEMA,
+        "units": units,
+        "warnings": warnings,
+        "slide_titles": titles,
+    }
+
+
+def extract_units(
+    path: str | Path,
+    *,
+    translate_notes: bool = True,
+    _allow_disk_cache: bool | None = None,
+) -> list[PptxUnit]:
     """文件里要翻译的段落，按幻灯片顺序。"""
-    with _open(Path(path)) as package:
+    from core.office_parse_cache import get_or_build_pptx_parse_facts
+    from core.parse_cache import parse_cache_enabled
+
+    file_path = Path(path)
+    if parse_cache_enabled():
+        facts = get_or_build_pptx_parse_facts(
+            file_path,
+            builder=lambda: _build_pptx_parse_facts(file_path),
+            allow_disk_cache=_allow_disk_cache,
+        )
+        raw_units = facts.get("units")
+        if isinstance(raw_units, list):
+            return [
+                PptxUnit(
+                    id=str(item["id"]),
+                    text=str(item["text"]),
+                    context=str(item["context"]),
+                    kind=str(item["kind"]),
+                    marked=str(item.get("marked") or ""),
+                    protected=[str(p) for p in (item.get("protected") or ())],
+                )
+                for item in raw_units
+                if isinstance(item, dict) and (translate_notes or not bool(item.get("is_notes")))
+            ]
+
+    with _open(file_path) as package:
         deck = _Deck(package)
         units: list[PptxUnit] = []
         for scope, slots in _Walker(deck, include_notes=translate_notes).parts():
@@ -743,8 +861,17 @@ def extract_units(path: str | Path, *, translate_notes: bool = True) -> list[Ppt
 
 def slide_titles(path: str | Path) -> dict[int, str]:
     """每张幻灯片标题占位符里的文字（第几张 → 标题），复核表「位置」第二行用；没有标题的不在里面。"""
+    from core.office_parse_cache import lookup_pptx_parse_facts
+    from core.parse_cache import parse_cache_enabled
+
+    file_path = Path(path)
+    if parse_cache_enabled():
+        cached = lookup_pptx_parse_facts(file_path)
+        if cached is not None and isinstance(cached.get("slide_titles"), dict):
+            return {int(k): str(v) for k, v in cached["slide_titles"].items()}
+
     titles: dict[int, str] = {}
-    with _open(Path(path)) as package:
+    with _open(file_path) as package:
         deck = _Deck(package)
         walker = _Walker(deck, include_notes=False)
         # 只看幻灯片本身，不碰图表、SmartArt、母版：一张坏图表不该让所有标题都取不到。
@@ -774,9 +901,34 @@ class PptxScan:
     warnings: list[str]
 
 
-def scan_file(path: str | Path, *, translate_notes: bool = True) -> PptxScan:
+def scan_file(
+    path: str | Path,
+    *,
+    translate_notes: bool = True,
+    _allow_disk_cache: bool | None = None,
+) -> PptxScan:
     """单元数，和不翻的内容（图片、嵌入对象、认不出的图表和 SmartArt、批注）各有几处。"""
-    with _open(Path(path)) as package:
+    from core.office_parse_cache import get_or_build_pptx_parse_facts
+    from core.parse_cache import parse_cache_enabled
+
+    file_path = Path(path)
+    if parse_cache_enabled():
+        facts = get_or_build_pptx_parse_facts(
+            file_path,
+            builder=lambda: _build_pptx_parse_facts(file_path),
+            allow_disk_cache=_allow_disk_cache,
+        )
+        raw_units = facts.get("units")
+        raw_warnings = facts.get("warnings")
+        if isinstance(raw_units, list) and isinstance(raw_warnings, list):
+            count = sum(
+                1
+                for item in raw_units
+                if isinstance(item, dict) and (translate_notes or not bool(item.get("is_notes")))
+            )
+            return PptxScan(unit_count=count, warnings=[str(w) for w in raw_warnings])
+
+    with _open(file_path) as package:
         deck = _Deck(package)
         count = 0
         for scope, slots in _Walker(deck, include_notes=translate_notes).parts():
@@ -788,6 +940,7 @@ def scan_file(path: str | Path, *, translate_notes: bool = True) -> PptxScan:
             root = deck.root(slide)
             tree = root.find(f"{_p('cSld')}/{_p('spTree')}") if root is not None else None
             if tree is not None:
+                shape: Any
                 for shape in _all_shapes(tree):
                     if shape.tag == P_PIC:
                         pictures += 1

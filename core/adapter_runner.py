@@ -598,13 +598,73 @@ class AdapterTaskRunner(BaseTaskRunner):
         return path
 
 
+class _CachedAdapterHost:
+    """Thin AdapterHost proxy caching ``extract()`` under ``adapter.parse_facts`` (Tier A).
+
+    - Skips ``pptx`` (already cached in ``core/pptx_text.py`` with ``slide_titles``).
+    - Skips post-write readback calls (``_read_back=True``).
+    - Skips synthetic/in-memory test hosts without an ``adapter.py`` file on disk.
+    - Respects ``TRANSLATOR_PARSE_CACHE=0`` and password-protected files.
+    """
+
+    def __init__(self, host: AdapterHost) -> None:
+        self._host = host
+        self.manifest = host.manifest
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._host, name)
+
+    def scan(self, path: Path, options: Mapping[str, Any] | None = None) -> Any:
+        return self._host.scan(path, options)
+
+    def extract(self, path: Path, options: Mapping[str, Any] | None = None) -> list[TextUnit]:
+        from core.office_parse_cache import get_or_build_adapter_extract_facts
+        from core.parse_cache import parse_cache_enabled
+
+        if not parse_cache_enabled():
+            return self._host.extract(path, options)
+        if options and options.get("_read_back"):
+            return self._host.extract(path, options)
+        manifest = self._host.manifest
+        if getattr(manifest, "id", "") == "pptx":
+            return self._host.extract(path, options)
+        if not getattr(manifest, "cacheable", True):
+            return self._host.extract(path, options)
+        directory = getattr(self._host, "directory", None)
+        adapter_py = Path(directory) / "adapter.py" if directory is not None else None
+        if adapter_py is None or not adapter_py.is_file():
+            return self._host.extract(path, options)
+        if not Path(path).is_file():
+            return self._host.extract(path, options)
+
+        raw_units = get_or_build_adapter_extract_facts(
+            path,
+            manifest_id=str(manifest.id),
+            manifest_version=str(manifest.version),
+            adapter_py_path=adapter_py,
+            options=options,
+            builder=lambda: [unit.to_dict() for unit in self._host.extract(path, options)],
+        )
+        return [TextUnit.from_dict(item) for item in raw_units]
+
+    def write(
+        self,
+        path: Path,
+        units: list[TranslatedUnit],
+        mode: str,
+        out_path: Path,
+        options: Mapping[str, Any],
+    ) -> OutputFile:
+        return self._host.write(path, units, mode, out_path, options)
+
+
 class _RunnerShell:
     """统一核心眼里的执行器（``core.translation_core.job.TaskShell``）：任务级的设置、日志、进度、清单。"""
 
     def __init__(self, runner: AdapterTaskRunner) -> None:
         self._runner = runner
         self.service = runner._service
-        self.host = runner._host
+        self.host = _CachedAdapterHost(runner._host)
         self.target_lang = runner._target_lang
         self.source_lang = runner._source_lang
         self.mode = runner._mode

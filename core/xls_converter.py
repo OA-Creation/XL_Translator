@@ -459,3 +459,48 @@ def convert_with_fallback(xls_path: Path) -> Path:
         wb_in.release_resources()
 
     return out_path
+
+
+def convert_xls_cached(
+    xls_path: Path,
+    *,
+    allow_fallback: bool,
+    convert_fn,
+) -> tuple[Path, str]:
+    """Convert ``.xls -> .xlsx`` via ``convert_fn`` with L2 ``excel.xls_convert`` caching.
+
+    ``convert_fn`` returns ``(temp_xlsx_path, conversion_mode)``. Password-protected
+    ``.xls`` files force ``allow_disk_cache=False`` (0 bytes written to L2).
+    """
+    from core.office_parse_cache import (
+        NS_EXCEL_XLS_CONVERT,
+        NS_EXCEL_XLS_CONVERT_META,
+        get_or_build_converted_file,
+        is_valid_zip_file,
+        xls_converter_parser_ver,
+    )
+    from core.parse_cache import parse_cache_enabled
+
+    source = Path(xls_path)
+    if not parse_cache_enabled() or not source.is_file():
+        return convert_fn()
+
+    def _build() -> tuple[Path, dict[str, object]]:
+        out_path, mode = convert_fn()
+        return Path(out_path), {"schema": 1, "conversion_mode": str(mode)}
+
+    out_path, meta, from_cache = get_or_build_converted_file(
+        source,
+        namespace=NS_EXCEL_XLS_CONVERT,
+        meta_namespace=NS_EXCEL_XLS_CONVERT_META,
+        ext="xlsx",
+        parser_ver=xls_converter_parser_ver(),
+        opts={"allow_fallback": bool(allow_fallback)},
+        dest_factory=lambda: _get_temp_xlsx_path(source),
+        builder=_build,
+        validator=is_valid_zip_file,
+    )
+    mode = str(meta.get("conversion_mode") or "compatibility_fallback")
+    if from_cache:
+        logger.debug(f".xls 转换命中共用解析缓存：{source.name} -> {out_path.name} ({mode})")
+    return out_path, mode

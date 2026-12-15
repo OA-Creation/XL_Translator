@@ -13,6 +13,7 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from loguru import logger
 from lxml import etree
@@ -570,8 +571,183 @@ def _xls_file_risk() -> dict[str, object]:
     }
 
 
+def _xlsx_has_formula_tags(path: Path) -> bool:
+    """Quick zip scan to check whether any worksheet XML contains a formula element."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for name in archive.namelist():
+                lowered = name.lower()
+                if lowered.startswith("xl/worksheets/") and lowered.endswith(".xml"):
+                    data = archive.read(name)
+                    if (
+                        b"<f>" in data
+                        or b"<f " in data
+                        or b":f>" in data
+                        or b":f " in data
+                    ):
+                        return True
+    except Exception as exc:  # noqa: BLE001 - conservative fallback to assume formulas exist
+        logger.debug(f"检查 Excel 公式标签失败（{path.name}）：{exc!r}")
+        return True
+    return False
+
+
+def _build_xlsx_parse_facts(path: Path) -> dict[str, Any]:
+    """Parse an ``.xlsx`` workbook into option-independent ``excel.parse_facts``."""
+    from core.office_parse_cache import EXCEL_FACTS_SCHEMA
+    from core.openpyxl_compat import load_workbook
+    from core.xlsx_charts import collect_chart_units
+    from core.xlsx_embedded_text import collect_embedded_units
+    from core.xlsx_rich_text import collect_marked_sources
+
+    display_text_counts: dict[str, int] = {}
+    text_cell_count = 0
+    wb = load_workbook(str(path), read_only=True, data_only=True)
+    try:
+        sheets = list(wb.sheetnames)
+        for ws in wb.worksheets:
+            for row in ws.iter_rows(values_only=True):
+                for value in row:
+                    if isinstance(value, str):
+                        trimmed = value.strip()
+                        if trimmed:
+                            text_cell_count += 1
+                            display_text_counts[trimmed] = display_text_counts.get(trimmed, 0) + 1
+    finally:
+        wb.close()
+
+    if _xlsx_has_formula_tags(path):
+        non_formula_seen: dict[str, None] = {}
+        wb_formula = load_workbook(str(path), read_only=True, data_only=False)
+        try:
+            for ws in wb_formula.worksheets:
+                for row in ws.iter_rows():
+                    for cell in row:
+                        if cell.data_type == "f":
+                            continue
+                        val = cell.value
+                        if isinstance(val, str):
+                            trimmed = val.strip()
+                            if trimmed:
+                                non_formula_seen.setdefault(trimmed, None)
+        finally:
+            wb_formula.close()
+        non_formula_texts = list(non_formula_seen.keys())
+    else:
+        non_formula_texts = list(display_text_counts.keys())
+
+    image_count, shape_text_count, comment_count = _count_xlsx_images_and_shapes(path)
+
+    try:
+        marked_sources = collect_marked_sources(path, wanted=None)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"收集 Excel 富文本标记失败（{path.name}）：{exc!r}")
+        marked_sources = {}
+
+    embedded_ok = True
+    embedded_units: list[dict[str, str]] = []
+    try:
+        for unit in collect_embedded_units(path, shapes=True, comments=True, coverage=None):
+            embedded_units.append(
+                {
+                    "key": unit.key,
+                    "kind": unit.kind,
+                    "text": unit.text,
+                }
+            )
+    except Exception as exc:  # noqa: BLE001 - 读不出来留给执行器按原逻辑提示
+        logger.debug(f"缓存收集 Excel 文本框/批注失败（{path.name}）：{exc!r}")
+        embedded_ok = False
+
+    chart_ok = True
+    chart_texts: list[str] = []
+    new_charts = 0
+    try:
+        units, new_charts = collect_chart_units(path, coverage=None)
+        chart_texts = [unit.text for unit in units]
+    except Exception as exc:  # noqa: BLE001 - 读不出来留给执行器按原逻辑提示
+        logger.debug(f"缓存收集 Excel 图表失败（{path.name}）：{exc!r}")
+        chart_ok = False
+
+    return {
+        "schema": EXCEL_FACTS_SCHEMA,
+        "format": "xlsx",
+        "sheets": sheets,
+        "text_cell_count": text_cell_count,
+        "display_text_counts": display_text_counts,
+        "non_formula_texts": non_formula_texts,
+        "image_count": image_count,
+        "shape_text_count": shape_text_count,
+        "comment_count": comment_count,
+        "marked_sources": marked_sources,
+        "embedded_ok": embedded_ok,
+        "embedded_units": embedded_units,
+        "chart_ok": chart_ok,
+        "chart_texts": chart_texts,
+        "new_charts": int(new_charts),
+    }
+
+
+def _build_xls_scan_facts(path: Path) -> dict[str, Any]:
+    """Scan a legacy ``.xls`` workbook into minimal ``excel.parse_facts``."""
+    import xlrd
+
+    from core.office_parse_cache import EXCEL_FACTS_SCHEMA
+
+    wb = xlrd.open_workbook(str(path), on_demand=True)
+    try:
+        sheets = list(wb.sheet_names())
+        text_cell_count = _count_xls_text_cells(wb)
+    finally:
+        wb.release_resources()
+    return {
+        "schema": EXCEL_FACTS_SCHEMA,
+        "format": "xls",
+        "sheets": sheets,
+        "text_cell_count": text_cell_count,
+    }
+
+
+def get_excel_parse_facts(
+    path: str | Path,
+    *,
+    allow_disk_cache: bool | None = None,
+) -> dict[str, Any]:
+    """Return cached or freshly built ``excel.parse_facts`` for ``.xlsx`` / ``.xls``."""
+    from core.office_parse_cache import get_or_build_excel_parse_facts
+
+    file_path = Path(path)
+    if file_path.suffix.lower() == ".xls":
+        return get_or_build_excel_parse_facts(
+            file_path,
+            builder=lambda: _build_xls_scan_facts(file_path),
+            allow_disk_cache=allow_disk_cache,
+        )
+    return get_or_build_excel_parse_facts(
+        file_path,
+        builder=lambda: _build_xlsx_parse_facts(file_path),
+        allow_disk_cache=allow_disk_cache,
+    )
+
+
 def _build_file_item(path: Path, *, root: Path | None = None) -> FileItem:
-    if path.suffix.lower() == ".xls":
+    from core.parse_cache import parse_cache_enabled
+
+    is_xls = path.suffix.lower() == ".xls"
+    if parse_cache_enabled():
+        facts = get_excel_parse_facts(path)
+        raw_sheets = facts.get("sheets")
+        sheets = [str(s) for s in raw_sheets] if isinstance(raw_sheets, list) else []
+        text_cell_count = int(facts.get("text_cell_count", 0) or 0)
+        if is_xls:
+            image_count = None
+            shape_text_count = None
+            comment_count = None
+        else:
+            image_count = int(facts.get("image_count", 0) or 0)
+            shape_text_count = int(facts.get("shape_text_count", 0) or 0)
+            comment_count = int(facts.get("comment_count", 0) or 0)
+    elif is_xls:
         import xlrd
         wb = xlrd.open_workbook(str(path), on_demand=True)
         try:
@@ -597,8 +773,7 @@ def _build_file_item(path: Path, *, root: Path | None = None) -> FileItem:
 
     size_kb = path.stat().st_size / 1024
 
-    original_path = path if path.suffix.lower() == ".xls" else None
-    is_xls = path.suffix.lower() == ".xls"
+    original_path = path if is_xls else None
     file_risk: dict[str, object] = _xls_file_risk() if is_xls else {}
 
     return FileItem(

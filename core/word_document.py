@@ -16,6 +16,7 @@ from lxml import etree
 from dataclasses import dataclass, field, replace
 from functools import wraps
 from pathlib import Path
+from typing import Any
 
 from docx import Document
 from docx.shared import RGBColor
@@ -515,6 +516,419 @@ def scan_word_sources(path: str | Path, *, budget: ScanBudget | None = None) -> 
     return result
 
 
+def _build_word_parse_facts_from_doc(
+    doc: Any,
+    path: Path,
+    *,
+    protect_front_matter: bool,
+    revision_mode: str,
+) -> dict[str, Any]:
+    """Extract all language-independent structural facts from one open Document."""
+    from core import word_charts, word_embedded_text, word_numbering, word_revisions
+    from core.office_parse_cache import WORD_FACTS_SCHEMA
+
+    norm_revision_mode = normalize_revision_mode(revision_mode)
+    body = doc.element.body
+    body_paragraphs = list(doc.paragraphs)
+    tables = list(doc.tables)
+    try:
+        tracked_changes = word_revisions.count_tracked_changes(
+            body, excluded=word_revisions.toc_controls(body), parent=doc._body
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"统计 Word 修订数失败：{exc!r}")
+        tracked_changes = 0
+
+    hidden = _detect_hidden_word_content(doc)
+    front_matter = find_word_front_matter_boundary(doc) if protect_front_matter else None
+    protected_paragraphs = front_matter.protected_paragraph_indices if front_matter else frozenset()
+    protected_tables = front_matter.protected_table_indices if front_matter else frozenset()
+    revisions = _revision_layout(doc, norm_revision_mode, front_matter)
+    code_texts = code_only_texts(doc)
+
+    numbering_labels = _collect_numbering_labels(doc, body_paragraphs)
+    raw_body_table: list[dict[str, object]] = []
+    body_seen: set[str] = set()
+    section_stack: dict[int, str] = {}
+
+    for index, paragraph in enumerate(body_paragraphs):
+        if index in protected_paragraphs:
+            continue
+        source = _paragraph_source_text(paragraph)
+        heading_level = _detect_heading_level(paragraph, numbering_labels)
+        if heading_level is not None and source:
+            _update_section_stack(section_stack, heading_level, _heading_text(paragraph, numbering_labels))
+        if revisions.skips_paragraph(paragraph._p):
+            continue
+        if not source or _is_toc_or_field_paragraph(paragraph):
+            continue
+        if source in body_seen or source in code_texts:
+            continue
+        body_seen.add(source)
+        marks = paragraph_marks(paragraph)
+        raw_body_table.append(
+            {
+                "source": source,
+                "kind": "paragraph",
+                "location": f"body.paragraph[{index}]",
+                "section_path": _format_section_path(section_stack),
+                "marked_source": marks.marked_text if marks is not None and marks.is_marked else "",
+                "slot_hints": [
+                    [int(k), str(v)] for k, v in sorted(marks.slot_hints.items())
+                ]
+                if marks is not None and marks.is_marked
+                else [],
+            }
+        )
+
+    for table_index, table in enumerate(tables):
+        if table_index in protected_tables:
+            continue
+        for cell_index, cell in enumerate(_iter_unique_table_cells(table)):
+            if revisions.skips_cell(cell._tc):
+                continue
+            source = _cell_source_text(cell)
+            if not source or source in body_seen or source in code_texts:
+                continue
+            body_seen.add(source)
+            marks = cell_marks(_cell_text_paragraphs(cell))
+            raw_body_table.append(
+                {
+                    "source": source,
+                    "kind": "table_cell",
+                    "location": f"table[{table_index}].cell[{cell_index}]",
+                    "section_path": f"表格 {table_index + 1}",
+                    "marked_source": marks.marked_text if marks is not None else "",
+                    "slot_hints": [
+                        [int(k), str(v)] for k, v in sorted(marks.slot_hints.items())
+                    ]
+                    if marks is not None
+                    else [],
+                }
+            )
+
+    raw_header_footer: list[dict[str, object]] = []
+    hf_seen: set[str] = set()
+    for kind, location, label, paragraph in _iter_header_footer_paragraphs(doc):
+        source = _paragraph_source_text(paragraph)
+        if not source or _is_toc_or_field_paragraph(paragraph) or source in hf_seen:
+            continue
+        hf_seen.add(source)
+        raw_header_footer.append(
+            {
+                "source": source,
+                "kind": kind,
+                "location": location,
+                "section_path": label,
+            }
+        )
+
+    raw_content_controls: list[dict[str, object]] = []
+    try:
+        entries, _control_paragraphs = word_revisions._control_entries(doc, front_matter=front_matter)
+        cc_seen: set[str] = set()
+        for paragraph, control_index, paragraph_index in entries:
+            if revisions.skips_paragraph(paragraph._p):
+                continue
+            source = _paragraph_source_text(paragraph)
+            if not source or _is_toc_or_field_paragraph(paragraph) or source in cc_seen:
+                continue
+            cc_seen.add(source)
+            raw_content_controls.append(
+                {
+                    "source": source,
+                    "kind": "content_control",
+                    "location": f"content_control[{control_index}].paragraph[{paragraph_index}]",
+                    "section_path": "内容控件",
+                }
+            )
+    except Exception as exc:  # noqa: BLE001 - 内容控件异常不该拖垮正文翻译
+        logger.warning(f"读取 Word 内容控件失败：{exc!r}")
+
+    raw_revisions: list[dict[str, object]] = []
+    if norm_revision_mode == REVISION_MODE_TRANSLATE:
+        try:
+            rev_seen: set[str] = set()
+            for index, unit in enumerate(revisions.units):
+                if unit.protected:
+                    continue
+                for source in word_revisions._unit_sources(unit):
+                    if not source or source in rev_seen:
+                        continue
+                    rev_seen.add(source)
+                    raw_revisions.append(
+                        {
+                            "source": source,
+                            "kind": "tracked_change",
+                            "location": f"revision[{index}]",
+                            "section_path": "修订",
+                        }
+                    )
+        except Exception as exc:  # noqa: BLE001 - 修订读取异常不该拖垮正文翻译
+            logger.warning(f"读取 Word 修订失败：{exc!r}")
+
+    raw_stories: list[dict[str, object]] = []
+    try:
+        stories = word_embedded_text.WordStories.load(doc, include_headers_footers=True)
+        for story in stories.stories:
+            is_hf = story.location.startswith(("header[", "footer["))
+            for p_idx, paragraph in enumerate(story.paragraphs):
+                source = _paragraph_source_text(paragraph)
+                if not source or _is_toc_or_field_paragraph(paragraph):
+                    continue
+                raw_stories.append(
+                    {
+                        "source": source,
+                        "kind": story.kind,
+                        "location": f"{story.location}.paragraph[{p_idx}]",
+                        "section_path": story.label,
+                        "is_hf": is_hf,
+                    }
+                )
+    except Exception as exc:  # noqa: BLE001 - 文本框和脚注异常不该拖垮正文翻译
+        logger.warning(f"读取 Word 文本框和脚注/尾注失败：{exc!r}")
+
+    raw_charts: list[dict[str, object]] = []
+    new_charts = 0
+    try:
+        chart_segments, new_charts = word_charts.collect_chart_segments(path, coverage=None)
+        for seg in chart_segments:
+            if not seg.source:
+                continue
+            raw_charts.append(
+                {
+                    "source": seg.source,
+                    "kind": seg.kind,
+                    "location": seg.location,
+                    "section_path": seg.section_path,
+                }
+            )
+    except Exception as exc:  # noqa: BLE001 - 图表读不出来不该拖垮正文翻译
+        logger.warning(f"读取 Word 图表和 SmartArt 失败：{exc!r}")
+
+    numbering_templates: list[str] = []
+    try:
+        numbering_templates = list(word_numbering.collect_numbering_templates(doc))
+    except Exception as exc:  # noqa: BLE001 - 读不出编号格式就照原样写
+        logger.debug(f"Word 编号格式读取失败：{exc!r}")
+
+    return {
+        "schema": WORD_FACTS_SCHEMA,
+        "scan_stats": {
+            "paragraph_count": len(body_paragraphs),
+            "table_count": len(tables),
+            "tracked_change_count": int(tracked_changes),
+        },
+        "hidden_content": {
+            "content_control_count": hidden.content_control_count,
+            "tracked_insertion_count": hidden.tracked_insertion_count,
+            "inline_control_count": hidden.inline_control_count,
+            "textbox_count": hidden.textbox_count,
+            "footnote_count": hidden.footnote_count,
+            "toc_control_count": hidden.toc_control_count,
+        },
+        "front_matter": {
+            "body_start_index": front_matter.body_start_index if front_matter is not None else None,
+            "heading_text": front_matter.heading_text if front_matter is not None else "",
+            "protected_paragraph_indices": (
+                sorted(front_matter.protected_paragraph_indices) if front_matter is not None else []
+            ),
+            "protected_table_indices": (
+                sorted(front_matter.protected_table_indices) if front_matter is not None else []
+            ),
+        },
+        "raw_body_table_segments": raw_body_table,
+        "raw_header_footer_segments": raw_header_footer,
+        "raw_content_control_segments": raw_content_controls,
+        "raw_revision_segments": raw_revisions,
+        "raw_story_segments": raw_stories,
+        "raw_chart_segments": raw_charts,
+        "new_charts": int(new_charts),
+        "numbering_templates": numbering_templates,
+    }
+
+
+def get_word_parse_facts(
+    path: str | Path,
+    *,
+    protect_front_matter: bool = False,
+    revision_mode: str = "skip",
+    allow_disk_cache: bool | None = None,
+) -> dict[str, Any]:
+    """Return cached or freshly extracted language-independent ``word.parse_facts``."""
+    from core.office_parse_cache import get_or_build_word_parse_facts
+
+    file_path = Path(path)
+    norm_mode = normalize_revision_mode(revision_mode)
+
+    def _build() -> dict[str, Any]:
+        doc = Document(str(file_path))
+        return _build_word_parse_facts_from_doc(
+            doc,
+            file_path,
+            protect_front_matter=protect_front_matter,
+            revision_mode=norm_mode,
+        )
+
+    return get_or_build_word_parse_facts(
+        file_path,
+        protect_front_matter=protect_front_matter,
+        revision_mode=norm_mode,
+        builder=_build,
+        allow_disk_cache=allow_disk_cache,
+    )
+
+
+def word_hidden_content_from_facts(facts: dict[str, Any]) -> WordHiddenContentReport:
+    raw = facts.get("hidden_content")
+    if not isinstance(raw, dict):
+        return WordHiddenContentReport()
+    return WordHiddenContentReport(
+        content_control_count=int(raw.get("content_control_count", 0) or 0),
+        tracked_insertion_count=int(raw.get("tracked_insertion_count", 0) or 0),
+        inline_control_count=int(raw.get("inline_control_count", 0) or 0),
+        textbox_count=int(raw.get("textbox_count", 0) or 0),
+        footnote_count=int(raw.get("footnote_count", 0) or 0),
+        toc_control_count=int(raw.get("toc_control_count", 0) or 0),
+    )
+
+
+def word_front_matter_from_facts(facts: dict[str, Any]) -> WordFrontMatterBoundary:
+    raw = facts.get("front_matter")
+    if not isinstance(raw, dict):
+        return WordFrontMatterBoundary(body_start_index=None)
+    start = raw.get("body_start_index")
+    return WordFrontMatterBoundary(
+        body_start_index=int(start) if start is not None else None,
+        heading_text=str(raw.get("heading_text") or ""),
+        protected_paragraph_indices=frozenset(
+            int(i) for i in (raw.get("protected_paragraph_indices") or [])
+        ),
+        protected_table_indices=frozenset(
+            int(i) for i in (raw.get("protected_table_indices") or [])
+        ),
+    )
+
+
+def word_numbering_templates_from_facts(facts: dict[str, Any]) -> list[str]:
+    raw = facts.get("numbering_templates")
+    if not isinstance(raw, list):
+        return []
+    return [str(item) for item in raw if item]
+
+
+def word_header_footer_segments_from_facts(
+    facts: dict[str, Any],
+    *,
+    target_lang: str,
+    source_lang: str = "zh",
+) -> list[WordSegment]:
+    raw_list = facts.get("raw_header_footer_segments")
+    if not isinstance(raw_list, list):
+        return []
+    segments: list[WordSegment] = []
+    seen: set[str] = set()
+    for item in raw_list:
+        if not isinstance(item, dict):
+            continue
+        source = str(item.get("source") or "")
+        if source in seen or not _is_translatable_source(
+            source, target_lang=target_lang, source_lang=source_lang
+        ):
+            continue
+        seen.add(source)
+        segments.append(
+            WordSegment(
+                source=source,
+                kind=str(item.get("kind") or "header"),
+                location=str(item.get("location") or ""),
+                section_path=str(item.get("section_path") or ""),
+            )
+        )
+    return segments
+
+
+def word_segments_from_facts(
+    facts: dict[str, Any],
+    *,
+    target_lang: str,
+    source_lang: str = "zh",
+    include_headers_footers: bool = False,
+    revision_mode: str = "skip",
+    log_new_charts_name: str = "",
+) -> list[WordSegment]:
+    """Filter cached raw Word segments for a specific language pair and options."""
+    seen: set[str] = set()
+    segments: list[WordSegment] = []
+
+    raw_body = facts.get("raw_body_table_segments")
+    if isinstance(raw_body, list):
+        for item in raw_body:
+            if not isinstance(item, dict):
+                continue
+            source = str(item.get("source") or "")
+            if source in seen or not _is_translatable_source(
+                source, target_lang=target_lang, source_lang=source_lang
+            ):
+                continue
+            seen.add(source)
+            raw_hints = item.get("slot_hints")
+            slot_hints: tuple[tuple[int, str], ...] = (
+                tuple((int(pair[0]), str(pair[1])) for pair in raw_hints)
+                if isinstance(raw_hints, list) and raw_hints
+                else ()
+            )
+            segments.append(
+                WordSegment(
+                    source=source,
+                    kind=str(item.get("kind") or "paragraph"),
+                    location=str(item.get("location") or ""),
+                    section_path=str(item.get("section_path") or ""),
+                    marked_source=str(item.get("marked_source") or ""),
+                    slot_hints=slot_hints,
+                )
+            )
+
+    def _extend_simple(items: object, *, skip_hf: bool = False, use_should_translate: bool = False) -> None:
+        if not isinstance(items, list):
+            return
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if skip_hf and bool(item.get("is_hf")):
+                continue
+            source = str(item.get("source") or "")
+            if source in seen:
+                continue
+            if use_should_translate:
+                ok = bool(source and should_translate(source, target_lang=target_lang, source_lang=source_lang))
+            else:
+                ok = _is_translatable_source(source, target_lang=target_lang, source_lang=source_lang)
+            if not ok:
+                continue
+            seen.add(source)
+            segments.append(
+                WordSegment(
+                    source=source,
+                    kind=str(item.get("kind") or ""),
+                    location=str(item.get("location") or ""),
+                    section_path=str(item.get("section_path") or ""),
+                )
+            )
+
+    if include_headers_footers:
+        _extend_simple(facts.get("raw_header_footer_segments"))
+    _extend_simple(facts.get("raw_content_control_segments"))
+    if normalize_revision_mode(revision_mode) == REVISION_MODE_TRANSLATE:
+        _extend_simple(facts.get("raw_revision_segments"))
+    _extend_simple(facts.get("raw_story_segments"), skip_hf=not include_headers_footers)
+    new_charts = int(facts.get("new_charts", 0) or 0)
+    if new_charts and log_new_charts_name:
+        logger.info(f"Word 图表：{log_new_charts_name} 有 {new_charts} 个新式图表不翻")
+    _extend_simple(facts.get("raw_chart_segments"), use_should_translate=True)
+    return segments
+
+
 def extract_word_segments(
     path: str | Path,
     *,
@@ -523,6 +937,8 @@ def extract_word_segments(
     protect_front_matter: bool = False,
     include_headers_footers: bool = False,
     revision_mode: str = "skip",
+    _doc: Any = None,
+    _allow_disk_cache: bool | None = None,
 ) -> list[WordSegment]:
     """Extract unique body-paragraph and table-cell texts that need translation.
 
@@ -534,7 +950,25 @@ def extract_word_segments(
     ``translate`` 时这些段落改由修订那一趟接手，修改前、修改后各送一句整句
     （见 core/word_revisions.py）。
     """
-    doc = Document(str(path))
+    from core.parse_cache import parse_cache_enabled
+
+    if _doc is None and parse_cache_enabled():
+        facts = get_word_parse_facts(
+            path,
+            protect_front_matter=protect_front_matter,
+            revision_mode=revision_mode,
+            allow_disk_cache=_allow_disk_cache,
+        )
+        return word_segments_from_facts(
+            facts,
+            target_lang=target_lang,
+            source_lang=source_lang,
+            include_headers_footers=include_headers_footers,
+            revision_mode=revision_mode,
+            log_new_charts_name=Path(path).name,
+        )
+
+    doc = _doc if _doc is not None else Document(str(path))
     front_matter = find_word_front_matter_boundary(doc) if protect_front_matter else None
     protected_paragraphs = front_matter.protected_paragraph_indices if front_matter else frozenset()
     protected_tables = front_matter.protected_table_indices if front_matter else frozenset()
@@ -762,6 +1196,7 @@ def extract_word_story_segments(
     revision_mode: str = "skip",
     protect_front_matter: bool = False,
     include_headers_footers: bool = False,
+    _doc: Any = None,
 ) -> list[WordSegment]:
     """补译模式：文本框、脚注/尾注和未接受修订里还没译过的段落。
 
@@ -771,7 +1206,7 @@ def extract_word_story_segments(
     未接受的修订只在 ``revision_mode="translate"`` 时有内容——``skip`` 时它们本来
     就该保持原文。
     """
-    doc = Document(str(path))
+    doc = _doc if _doc is not None else Document(str(path))
     segments: list[WordSegment] = []
     seen: set[str] = set()
     candidates = list(
@@ -833,12 +1268,26 @@ def extract_word_header_footer_segments(
     *,
     target_lang: str,
     source_lang: str = "zh",
+    _doc: Any = None,
+    _allow_disk_cache: bool | None = None,
 ) -> list[WordSegment]:
     """Extract only the header/footer texts that need translation.
 
     补译模式走的是覆盖率计划（只看正文和表格），页眉页脚要单独取一次才能补上。
     """
-    doc = Document(str(path))
+    from core.parse_cache import parse_cache_enabled
+
+    if _doc is None and parse_cache_enabled():
+        facts = get_word_parse_facts(
+            path,
+            protect_front_matter=False,
+            revision_mode="skip",
+            allow_disk_cache=_allow_disk_cache,
+        )
+        return word_header_footer_segments_from_facts(
+            facts, target_lang=target_lang, source_lang=source_lang
+        )
+    doc = _doc if _doc is not None else Document(str(path))
     segments: list[WordSegment] = []
     seen: set[str] = set()
     for segment in _collect_header_footer_segments(
@@ -1061,11 +1510,31 @@ def count_text_bearing_header_footer_parts(source: str | Path) -> int:
         return 0
 
 
-def detect_hidden_word_content(source: str | Path) -> WordHiddenContentReport:
+def detect_hidden_word_content(
+    source: str | Path,
+    *,
+    _doc: Any = None,
+    _allow_disk_cache: bool | None = None,
+) -> WordHiddenContentReport:
     """统计文档里 python-docx 扫不到、因而会被静默漏译的内容。
 
     只看 body：页眉页脚有自己的开关和报告说明，把它们算进"漏译"只会制造重复告警。
     """
+    if _doc is not None:
+        return _detect_hidden_word_content(_doc)
+    from core.office_parse_cache import lookup_word_parse_facts
+    from core.parse_cache import parse_cache_enabled
+
+    if parse_cache_enabled():
+        for protect_fm in (True, False):
+            cached = lookup_word_parse_facts(
+                source,
+                protect_front_matter=protect_fm,
+                revision_mode="skip",
+                allow_disk_cache=_allow_disk_cache,
+            )
+            if cached is not None:
+                return word_hidden_content_from_facts(cached)
     try:
         doc = Document(str(Path(source)))
     except Exception as exc:  # detection must never break a translatable file
@@ -2094,6 +2563,45 @@ def _word_file_counts(path: Path) -> tuple[int, int, int, int]:
     修订处数在扫描期就算出来：开始翻译前要按文件弹窗问用户怎么处理，等任务跑起来
     再数就晚了（那时用户已经点过「开始翻译」）。
     """
+    from core.office_parse_cache import lookup_word_parse_facts
+    from core.parse_cache import parse_cache_enabled
+
+    if parse_cache_enabled():
+        cached = lookup_word_parse_facts(
+            path, protect_front_matter=False, revision_mode="skip"
+        )
+        if cached is not None:
+            stats = cached.get("scan_stats")
+            if isinstance(stats, dict):
+                segs = word_segments_from_facts(
+                    cached, target_lang="en", source_lang="zh"
+                )
+                return (
+                    int(stats.get("paragraph_count", 0) or 0),
+                    int(stats.get("table_count", 0) or 0),
+                    len(segs),
+                    int(stats.get("tracked_change_count", 0) or 0),
+                )
+        segments = extract_word_segments(path, target_lang="en", source_lang="zh")
+        populated = lookup_word_parse_facts(
+            path, protect_front_matter=False, revision_mode="skip"
+        )
+        if populated is not None:
+            stats = populated.get("scan_stats")
+            if isinstance(stats, dict):
+                return (
+                    int(stats.get("paragraph_count", 0) or 0),
+                    int(stats.get("table_count", 0) or 0),
+                    len(segments),
+                    int(stats.get("tracked_change_count", 0) or 0),
+                )
+        doc = Document(str(path))
+        from core.word_revisions import count_tracked_changes, toc_controls
+
+        body = doc.element.body
+        tracked_changes = count_tracked_changes(body, excluded=toc_controls(body), parent=doc._body)
+        return (len(doc.paragraphs), len(doc.tables), len(segments), tracked_changes)
+
     info = path.stat()
     key = (str(path.resolve()), info.st_size, info.st_mtime_ns)
     with _WORD_COUNT_CACHE_LOCK:
@@ -3035,8 +3543,28 @@ def find_word_front_matter_boundary(doc: Document) -> WordFrontMatterBoundary:
     )
 
 
-def find_word_front_matter_boundary_for_path(path: str | Path) -> WordFrontMatterBoundary:
+def find_word_front_matter_boundary_for_path(
+    path: str | Path,
+    *,
+    _doc: Any = None,
+    _allow_disk_cache: bool | None = None,
+) -> WordFrontMatterBoundary:
     """便于只有源文件路径、尚未持有 Document 对象的调用方（如任务编排层）查询边界。"""
+    if _doc is not None:
+        return find_word_front_matter_boundary(_doc)
+    from core.office_parse_cache import lookup_word_parse_facts
+    from core.parse_cache import parse_cache_enabled
+
+    if parse_cache_enabled():
+        for rev_mode in ("skip", "translate"):
+            cached = lookup_word_parse_facts(
+                path,
+                protect_front_matter=True,
+                revision_mode=rev_mode,
+                allow_disk_cache=_allow_disk_cache,
+            )
+            if cached is not None:
+                return word_front_matter_from_facts(cached)
     return find_word_front_matter_boundary(Document(str(path)))
 
 

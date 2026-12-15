@@ -107,22 +107,36 @@ SCAN_LATER_EXTENSIONS = (".ppt", ".pps")
 
 
 def scan(path: str, options: Mapping[str, Any] | None = None) -> ScanItem:
+    from core.office_parse_cache import is_password_protected_office_file
+
+    allow_disk_cache = not is_password_protected_office_file(path)
     readable, note = _readable(path)
     try:
-        result = scan_file(readable, translate_notes=_notes(options))
+        result = scan_file(
+            readable,
+            translate_notes=_notes(options),
+            _allow_disk_cache=allow_disk_cache,
+        )
     except PptxError as exc:
-        _LEGACY.release(path)
+        _LEGACY.release(path, invalidate_disk=True)
         raise AdapterError(str(exc)) from exc
     warnings = [note, *result.warnings] if note else result.warnings
     return ScanItem(unit_count=result.unit_count, warnings=warnings)
 
 
 def extract(path: str, options: Mapping[str, Any] | None = None) -> list[TextUnit]:
+    from core.office_parse_cache import is_password_protected_office_file
+
+    allow_disk_cache = not is_password_protected_office_file(path)
     readable, _note = _readable(path)
     try:
-        units = extract_units(readable, translate_notes=_notes(options))
+        units = extract_units(
+            readable,
+            translate_notes=_notes(options),
+            _allow_disk_cache=allow_disk_cache,
+        )
     except PptxError as exc:
-        _LEGACY.release(path)
+        _LEGACY.release(path, invalidate_disk=True)
         raise AdapterError(str(exc)) from exc
     extracted = []
     for unit in units:
