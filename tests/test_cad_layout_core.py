@@ -13,6 +13,7 @@ import importlib.util
 import json
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -919,4 +920,414 @@ def test_fake_translation_zh_to_fr_keeps_existing_behavior():
     assert not bench._CJK.search(with_code)
     assert with_code.endswith(" 22J403-1")
     assert bench.fake_translation("SG24A65", "fr", used) == "SG24A65"
+
+
+# ── 转正前阻塞回归测试（多容器说明块、单栏动态分栏 MTEXT、已双语并排表、控制码、居中/同行） ──
+
+
+def _minimal_r2018_dxf(
+    blocks: Sequence[tuple[int, object]],
+    entities: Sequence[tuple[int, object]],
+    *,
+    extra_styles: Sequence[tuple[int, object]] = (),
+    style_count: int = 1,
+) -> str:
+    return _pairs_to_dxf(
+        (0, "SECTION"), (2, "HEADER"),
+        (9, "$ACADVER"), (1, "AC1032"),
+        (9, "$DWGCODEPAGE"), (3, "ANSI_936"),
+        (9, "$HANDSEED"), (5, "900"),
+        (0, "ENDSEC"),
+        (0, "SECTION"), (2, "TABLES"),
+        (0, "TABLE"), (2, "LAYER"), (5, "2"), (330, "0"), (100, "AcDbSymbolTable"), (70, "1"),
+        (0, "LAYER"), (5, "10"), (330, "2"), (100, "AcDbSymbolTableRecord"), (100, "AcDbLayerTableRecord"),
+        (2, "0"), (70, "0"), (62, "7"), (6, "CONTINUOUS"),
+        (0, "ENDTAB"),
+        (0, "TABLE"), (2, "STYLE"), (5, "3"), (330, "0"), (100, "AcDbSymbolTable"), (70, str(style_count)),
+        (0, "STYLE"), (5, "11"), (330, "3"), (100, "AcDbSymbolTableRecord"), (100, "AcDbTextStyleTableRecord"),
+        (2, "Standard"), (70, "0"), (40, "0.0"), (41, "1.0"), (50, "0.0"), (71, "0"), (42, "300.0"),
+        (3, "txt.shx"), (4, "gbcbig.shx"),
+        *extra_styles,
+        (0, "ENDTAB"),
+        (0, "TABLE"), (2, "APPID"), (5, "9"), (330, "0"), (100, "AcDbSymbolTable"), (70, "1"),
+        (0, "APPID"), (5, "12"), (330, "9"), (100, "AcDbSymbolTableRecord"), (100, "AcDbRegAppTableRecord"),
+        (2, "ACAD"), (70, "0"),
+        (0, "ENDTAB"),
+        (0, "ENDSEC"),
+        (0, "SECTION"), (2, "BLOCKS"), *blocks, (0, "ENDSEC"),
+        (0, "SECTION"), (2, "ENTITIES"), *entities, (0, "ENDSEC"),
+        (0, "EOF"),
+    )
+
+
+def _block_entities_by_name(records) -> dict[str, list[list]]:
+    from core.cad_layout import _entity_ranges
+
+    out: dict[str, list[list]] = {}
+    cur_block = ""
+    for start, end in _entity_ranges(records):
+        etype = records[start].value.strip().upper()
+        if etype == "BLOCK":
+            cur_block = next((r.value.strip() for r in records[start + 1:end] if r.code == 2), "")
+            out.setdefault(cur_block, [])
+        elif etype in {"ENDBLK", "SECTION", "ENDSEC"}:
+            cur_block = ""
+        elif cur_block:
+            out.setdefault(cur_block, []).append(records[start:end])
+    return out
+
+
+def test_multi_container_note_blocks_keep_own_translations_and_frames(tmp_path, layout_on):
+    """两个不同坐标系的图块各自含说明块：不能撞重 block_id="N1"，各自译文与坐标互不串写、不飞离。"""
+    h = 0x100
+
+    def nh() -> str:
+        nonlocal h
+        h += 1
+        return f"{h:X}"
+
+    def make_note_block(name: str, x0: float, y0: float, height: float, clauses: Sequence[str]) -> list[tuple[int, object]]:
+        # 给每个图块画自己的封闭图框（足够右侧并排），以及 4 条说明文字。
+        fw, fh = 60.0 * height, 30.0 * height
+        bl, br, bb, bt = x0 - 2.0 * height, x0 + fw, y0 - fh, y0 + 4.0 * height
+        out: list[tuple[int, object]] = [
+            (0, "BLOCK"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"),
+            (100, "AcDbBlockBegin"), (2, name), (70, 0), (10, 0.0), (20, 0.0), (30, 0.0),
+        ]
+        for (ax, ay), (bx, by) in (
+            ((bl, bb), (br, bb)), ((br, bb), (br, bt)), ((br, bt), (bl, bt)), ((bl, bt), (bl, bb)),
+        ):
+            out.extend([
+                (0, "LINE"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbLine"),
+                (10, ax), (20, ay), (30, 0.0), (11, bx), (21, by), (31, 0.0),
+            ])
+        for idx, text in enumerate(clauses):
+            out.extend([
+                (0, "TEXT"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbText"),
+                (10, x0), (20, y0 - idx * 1.8 * height), (30, 0.0), (40, height), (1, text), (7, "Standard"),
+            ])
+        out.extend([(0, "ENDBLK"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbBlockEnd")])
+        return out
+
+    far_clauses = [
+        "1. 消火栓立管采用热镀锌钢管焊接连接。",
+        "2. 屋顶水箱间应设置水位远程报警装置。",
+        "3. 所有穿剪力墙套管均须做柔性防水封堵。",
+        "4. 管道试压合格后方可进行防腐保温施工。",
+    ]
+    near_clauses = [
+        "1. 室外排水检查井采用钢筋混凝土预制件。",
+        "2. 雨水立管底部应增设混凝土消能支墩。",
+        "3. 化粪池进出水管标高以总图实测为准。",
+        "4. 埋地给水管覆土深度不得小于零点八米。",
+    ]
+    blocks = [
+        *make_note_block("BLK_FAR", 17_000_000.0, -2_000_000.0, 500.0, far_clauses),
+        *make_note_block("BLK_NEAR", 1_000.0, 10_000.0, 300.0, near_clauses),
+    ]
+    inserts = [
+        (0, "INSERT"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbBlockReference"),
+        (2, "BLK_FAR"), (10, -17_000_000.0), (20, 2_000_000.0), (30, 0.0),
+        (0, "INSERT"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbBlockReference"),
+        (2, "BLK_NEAR"), (10, 0.0), (20, 50_000.0), (30, 0.0),
+    ]
+    src = tmp_path / "multi_container_notes.dxf"
+    out = tmp_path / "multi_container_notes_out.dxf"
+    src.write_text(_minimal_r2018_dxf(blocks, inserts), encoding="utf-8")
+
+    mapping = bench.translate_with_fake_model(src, out, source_lang="zh", target_lang="fr", display_mode="source_first")
+    by_block = _block_entities_by_name(ct._parse_dxf(out.read_text(encoding="utf-8")))
+    far_mtexts = [ent for ent in by_block["BLK_FAR"] if ent[0].value.strip().upper() == "MTEXT"]
+    near_mtexts = [ent for ent in by_block["BLK_NEAR"] if ent[0].value.strip().upper() == "MTEXT"]
+    assert len(far_mtexts) == 1 and len(near_mtexts) == 1
+
+    far_x = float(next(r.value for r in far_mtexts[0] if r.code == 10))
+    near_x = float(next(r.value for r in near_mtexts[0] if r.code == 10))
+    # BLK_FAR 译文必须落在 17,000,000 附近，不能被 BLK_NEAR 图框踢飞到 x≈20,000。
+    assert abs(far_x - 17_000_000.0) < 30_000.0
+    assert abs(near_x - 1_000.0) < 20_000.0
+
+    far_text = "".join(r.value for r in far_mtexts[0] if r.code in {1, 3})
+    near_text = "".join(r.value for r in near_mtexts[0] if r.code in {1, 3})
+    assert far_text != near_text
+    metrics = bench.measure(
+        "multi_container_notes",
+        bench.load_drawing(src),
+        bench.load_drawing(out),
+        source_lang="zh",
+        target_lang="fr",
+        translations=mapping,
+    ).summary()
+    assert metrics["unplaced"] == 0
+    assert metrics["far_count"] == 0
+
+
+def test_single_column_dynamic_and_unhandled_column_mtext_not_dropped(tmp_path, layout_on):
+    """单栏动态 MTEXT（41=0.0）、块内/旋转/非左上对齐分栏 MTEXT 不得被分栏逻辑拦截后静默丢弃。"""
+    h = 0x200
+
+    def nh() -> str:
+        nonlocal h
+        h += 1
+        return f"{h:X}"
+
+    def col_mtext(
+        x: float, y: float, text: str, *, att: int = 1, rot: float = 0.0,
+        col_kind: int = 2, col_count: int = 1, col_w: float = 4000.0, col_h: float = 0.0,
+    ) -> list[tuple[int, object]]:
+        return [
+            (0, "MTEXT"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbMText"),
+            (10, x), (20, y), (30, 0.0), (40, 250.0), (41, col_w), (71, att), (72, 5), (1, text),
+            (7, "Standard"), (50, rot),
+            (101, "Embedded Object"), (70, 1), (10, 1.0), (20, 0.0), (30, 0.0),
+            (11, x), (21, y), (31, 0.0), (40, col_w), (41, col_h), (42, 2000.0), (43, 300.0),
+            (71, col_kind), (72, col_count), (44, col_w), (45, 300.0),
+        ]
+
+    blocks = [
+        (0, "BLOCK"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"),
+        (100, "AcDbBlockBegin"), (2, "NOTE_BLK"), (70, 0), (10, 0.0), (20, 0.0), (30, 0.0),
+        *col_mtext(0.0, 0.0, "Poteau métallique principal"),
+        (0, "ENDBLK"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbBlockEnd"),
+    ]
+    entities = [
+        # 1) 模型空间单栏动态自动高度（BAT 6 中 93 个静默丢弃实体的精确形态：71=2, 72=1, 41=0.0）
+        *col_mtext(0.0, 10000.0, "Semelle isolée en béton armé"),
+        # 2) 非左上对齐（71=5）定高分栏 MTEXT
+        *col_mtext(0.0, 6000.0, "Poutre de liaison transversale", att=5, col_kind=1, col_count=2, col_h=1200.0),
+        # 3) 旋转 90° 定高分栏 MTEXT
+        *col_mtext(8000.0, 6000.0, "Contreventement vertical", rot=90.0, col_kind=1, col_count=2, col_h=1200.0),
+        # 4) 块内单栏动态 MTEXT
+        (0, "INSERT"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbBlockReference"),
+        (2, "NOTE_BLK"), (10, 0.0), (20, 2000.0), (30, 0.0),
+        # 5) 真正可由分栏引擎排布的水平左上定高两栏 MTEXT（仍走分栏引擎且不丢译文）
+        *col_mtext(
+            18000.0, 10000.0,
+            "Note générale de charpente métallique et assemblage boulonné",
+            att=1, rot=0.0, col_kind=1, col_count=2, col_w=5000.0, col_h=3000.0,
+        ),
+    ]
+    src = tmp_path / "dynamic_col_mtext.dxf"
+    out = tmp_path / "dynamic_col_mtext_out.dxf"
+    src.write_text(_minimal_r2018_dxf(blocks, entities), encoding="utf-8")
+
+    mapping = bench.translate_with_fake_model(src, out, source_lang="fr", target_lang="zh", display_mode="source_first")
+    assert len(mapping) == 5
+    metrics = bench.measure(
+        "dynamic_col_mtext",
+        bench.load_drawing(src),
+        bench.load_drawing(out),
+        source_lang="fr",
+        target_lang="zh",
+        translations=mapping,
+    ).summary()
+    assert metrics["unplaced"] == 0
+    assert metrics["translation_entities"] >= 5
+
+
+def _grid_table_dxf(
+    xs: Sequence[float],
+    ys: Sequence[float],
+    cell_texts: Sequence[tuple[int, int, str, dict[str, object]]],
+    *,
+    frame: tuple[float, float, float, float] = (0.0, 42000.0, 0.0, 14000.0),
+    extra_styles: Sequence[tuple[int, object]] = (),
+    style_count: int = 1,
+) -> str:
+    h = 0x300
+
+    def nh() -> str:
+        nonlocal h
+        h += 1
+        return f"{h:X}"
+
+    entities: list[tuple[int, object]] = []
+
+    def add_line(x1: float, y1: float, x2: float, y2: float) -> None:
+        entities.extend([
+            (0, "LINE"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbLine"),
+            (10, x1), (20, y1), (30, 0.0), (11, x2), (21, y2), (31, 0.0),
+        ])
+
+    fl, fr, fb, ft = frame
+    for a, b in (((fl, fb), (fr, fb)), ((fr, fb), (fr, ft)), ((fr, ft), (fl, ft)), ((fl, ft), (fl, fb))):
+        add_line(a[0], a[1], b[0], b[1])
+    for y in ys:
+        add_line(xs[0], y, xs[-1], y)
+    for x in xs:
+        add_line(x, ys[0], x, ys[-1])
+
+    for r, c, value, opts in cell_texts:
+        cx = float(opts.get("x", (xs[c] + xs[c + 1]) / 2.0))
+        cy = float(opts.get("y", (ys[r] + ys[r + 1]) / 2.0))
+        height = float(opts.get("height", 300.0))
+        style = str(opts.get("style", "Standard"))
+        halign = int(opts.get("halign", 1))
+        valign = int(opts.get("valign", 2))
+        ent: list[tuple[int, object]] = [
+            (0, "TEXT"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"),
+            (100, "AcDbText"), (10, cx), (20, cy), (30, 0.0), (40, height), (1, value), (7, style),
+        ]
+        if halign or valign:
+            ent.extend([(72, halign), (11, cx), (21, cy), (31, 0.0), (100, "AcDbText"), (73, valign)])
+        entities.extend(ent)
+
+    return _minimal_r2018_dxf((), entities, extra_styles=extra_styles, style_count=style_count)
+
+
+def test_side_table_skips_already_bilingual_fr_to_zh_table(tmp_path, layout_on, monkeypatch):
+    """fr→zh 原图已中法双语的表绝不整表复制；纯法文单语表仍正常画并排译文表。"""
+    import core.cad_layout_core as layout_core
+
+    monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
+    xs = [15000.0, 18500.0, 22500.0, 26500.0]
+    ys = [10500.0, 9300.0, 8100.0, 6900.0]
+
+    # 1) 已中法双语表：表头两格已有中法对照，其余若干格只有法文。
+    bilingual_cells = [
+        (0, 0, "基础编号", {"y": 10150.0, "height": 260.0}),
+        (0, 0, "Numéro de fondation", {"y": 9650.0, "height": 180.0}),
+        (0, 1, "基础类型", {"y": 10150.0, "height": 260.0}),
+        (0, 1, "Type de fondation", {"y": 9650.0, "height": 180.0}),
+        (0, 2, "备注", {"y": 10150.0, "height": 260.0}),
+        (0, 2, "Remarque", {"y": 9650.0, "height": 180.0}),
+        (1, 0, "J-1", {}),
+        (1, 1, "Poteau principal", {}),
+        (1, 2, "Béton armé", {}),
+        (2, 0, "J-2", {}),
+        (2, 1, "Poutre secondaire", {}),
+        (2, 2, "Soudure chantier", {}),
+    ]
+    src_bi = tmp_path / "bilingual_fr_zh.dxf"
+    out_bi = tmp_path / "bilingual_fr_zh_out.dxf"
+    src_bi.write_text(_grid_table_dxf(xs, ys, bilingual_cells), encoding="utf-8")
+    bench.translate_with_fake_model(src_bi, out_bi, source_lang="fr", target_lang="zh", display_mode="source_first")
+    assert len(_entities_section_lines(ct._parse_dxf(out_bi.read_text(encoding="utf-8")))) == len(
+        _entities_section_lines(ct._parse_dxf(src_bi.read_text(encoding="utf-8")))
+    )
+
+    # 2) 纯法文单语表：必须仍可正常画并排译文表。
+    mono_cells = [
+        (0, 0, "Repère", {}), (0, 1, "Désignation", {}), (0, 2, "Section", {}),
+        (1, 0, "P1", {}), (1, 1, "Poteau principal", {}), (1, 2, "HEA200", {}),
+        (2, 0, "B1", {}), (2, 1, "Poutre secondaire", {}), (2, 2, "IPE300", {}),
+    ]
+    src_mono = tmp_path / "monolingual_fr_zh.dxf"
+    out_mono = tmp_path / "monolingual_fr_zh_out.dxf"
+    src_mono.write_text(_grid_table_dxf(xs, ys, mono_cells), encoding="utf-8")
+    bench.translate_with_fake_model(src_mono, out_mono, source_lang="fr", target_lang="zh", display_mode="source_first")
+    assert len(_entities_section_lines(ct._parse_dxf(out_mono.read_text(encoding="utf-8")))) > len(
+        _entities_section_lines(ct._parse_dxf(src_mono.read_text(encoding="utf-8")))
+    )
+
+
+def test_side_table_preserves_cad_rebar_and_diameter_control_codes(tmp_path, layout_on, monkeypatch):
+    """并排译文表原样抄写未翻译格时保留 %%132 / %%c / %%p 控制码及原字体样式，不得篡改为字母 x。"""
+    import core.cad_layout_core as layout_core
+
+    monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
+    extra_styles = (
+        (0, "STYLE"), (5, "15"), (330, "3"), (100, "AcDbSymbolTableRecord"), (100, "AcDbTextStyleTableRecord"),
+        (2, "TSSD_REBAR"), (70, "0"), (40, "0.0"), (41, "0.75"), (50, "0.0"), (71, "0"), (42, "300.0"),
+        (3, "tssdeng.shx"), (4, "hztxt.shx"),
+    )
+    xs = [15000.0, 18000.0, 22500.0, 26500.0]
+    ys = [10500.0, 9300.0, 8100.0, 6900.0]
+    cells = [
+        (0, 0, "编号", {}), (0, 1, "构件名称", {}), (0, 2, "配筋与标高", {}),
+        (1, 0, "J-1", {}), (1, 1, "独立基础", {}), (1, 2, "%%13212@150", {"style": "TSSD_REBAR"}),
+        (2, 0, "J-2", {}), (2, 1, "基础梁", {}), (2, 2, "%%c22 / %%p0.000", {"style": "TSSD_REBAR"}),
+    ]
+    src = tmp_path / "rebar_side_table.dxf"
+    out = tmp_path / "rebar_side_table_out.dxf"
+    src.write_text(_grid_table_dxf(xs, ys, cells, extra_styles=extra_styles, style_count=2), encoding="utf-8")
+
+    bench.translate_with_fake_model(src, out, source_lang="zh", target_lang="fr", display_mode="source_first")
+    out_records = ct._parse_dxf(out.read_text(encoding="utf-8"))
+    assert len(_entities_section_lines(out_records)) > len(_entities_section_lines(ct._parse_dxf(src.read_text(encoding="utf-8"))))
+
+    from core.cad_layout import _entity_ranges
+
+    added_mtexts: list[tuple[str, str]] = []
+    for s, e in _entity_ranges(out_records):
+        if out_records[s].value.strip().upper() == "MTEXT":
+            body = out_records[s + 1:e]
+            raw = "".join(r.value for r in body if r.code in {1, 3})
+            style = next((r.value.strip() for r in body if r.code == 7), "")
+            added_mtexts.append((raw, style))
+    raw_texts = [raw for raw, _style in added_mtexts]
+    assert any("%%13212@150" in raw for raw in raw_texts)
+    assert any("%%c22" in raw and "%%p0.000" in raw for raw in raw_texts)
+    assert not any("x12@150" in raw for raw in raw_texts)
+    rebar_styles = [style for raw, style in added_mtexts if "%%13212@150" in raw]
+    assert rebar_styles == ["TSSD_REBAR"]
+
+
+def test_side_table_geometric_centering_and_horizontal_same_cell_items(tmp_path, layout_on, monkeypatch):
+    """并排表识别手动摆在格中央的 72=0 居中文字，并保持同格同行并排项水平排列（不竖叠）。"""
+    import core.cad_layout_core as layout_core
+
+    # 1) 纯几何单测：同格同行两项（source_y 相同、source_x 不同）保持同行左右排列，不竖叠。
+    cell = ClosedCellBounds(0.0, 2000.0, -800.0, 0.0)
+    plan = plan_side_table(
+        [cell],
+        [
+            TableText("n1", 0, "1", 200.0, 0.9, "shx", halign=1, source_y=-400.0, source_x=650.0),
+            TableText("n2", 0, "2", 200.0, 0.9, "shx", halign=1, source_y=-400.0, source_x=1350.0),
+        ],
+        text_boxes=[], segments=[], frame=None,
+    )
+    assert plan is not None
+    by_key = {t.key: t for t in plan.texts}
+    assert by_key["n1"].anchor[1] == pytest.approx(by_key["n2"].anchor[1])
+    assert by_key["n1"].anchor[0] == pytest.approx(650.0 + plan.dx)
+    assert by_key["n2"].anchor[0] == pytest.approx(1350.0 + plan.dx)
+
+    # 2) 端到端 DXF：72=0 手动居中的数值列在新表保持居中（71=5）；贴左短文字保持左对齐（71=4）；
+    #    同格同行两项「(1)」「(2)」在新表保持同一水平高度且左一右二。
+    monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
+    xs = [15000.0, 18000.0, 21500.0, 26000.0]
+    ys = [10500.0, 9300.0, 8100.0, 6900.0]
+    cells = [
+        (0, 0, "编号", {}),
+        (0, 1, "构件名称", {}),
+        # 同格同行两项（同一 y=9900，左右分开 x=22800 / 24700）
+        (0, 2, "(1)", {"x": 22800.0, "y": 9900.0, "halign": 1, "valign": 2}),
+        (0, 2, "(2)", {"x": 24700.0, "y": 9900.0, "halign": 1, "valign": 2}),
+        # 72=0（halign=0, valign=0）手动居中放在格中央（2500 宽约 720，左起 16140 -> 中心约 16500 = 格心）
+        (1, 0, "2500", {"x": 16140.0, "y": 8550.0, "halign": 0, "valign": 0}),
+        (1, 1, "独立基础", {}),
+        # 72=0 明显靠左放置的短字（x=21650，紧贴左格线 21500）
+        (1, 2, "C30", {"x": 21650.0, "y": 8550.0, "halign": 0, "valign": 0}),
+        (2, 0, "2700", {"x": 16140.0, "y": 7350.0, "halign": 0, "valign": 0}),
+        (2, 1, "框架柱", {}),
+        (2, 2, "C35", {"x": 21650.0, "y": 7350.0, "halign": 0, "valign": 0}),
+    ]
+    src = tmp_path / "center_and_horiz_side_table.dxf"
+    out = tmp_path / "center_and_horiz_side_table_out.dxf"
+    src.write_text(_grid_table_dxf(xs, ys, cells), encoding="utf-8")
+
+    bench.translate_with_fake_model(src, out, source_lang="zh", target_lang="fr", display_mode="source_first")
+    out_records = ct._parse_dxf(out.read_text(encoding="utf-8"))
+    from core.cad_layout import _entity_ranges
+
+    mtext_by_raw: dict[str, tuple[float, float, int]] = {}
+    for s, e in _entity_ranges(out_records):
+        if out_records[s].value.strip().upper() == "MTEXT":
+            body = out_records[s + 1:e]
+            raw = "".join(r.value for r in body if r.code in {1, 3}).strip()
+            x = float(next(r.value for r in body if r.code == 10))
+            y = float(next(r.value for r in body if r.code == 20))
+            att = int(next(r.value for r in body if r.code == 71))
+            mtext_by_raw[raw] = (x, y, att)
+
+    # 72=0 手动居中的数值列 -> 并排表应居中（att=5）
+    assert mtext_by_raw["2500"][2] == 5
+    assert mtext_by_raw["2700"][2] == 5
+    # 72=0 明显靠左的短字 -> 并排表保持左对齐（att=4）
+    assert mtext_by_raw["C30"][2] == 4
+    # 同格同行两项 (1) 与 (2) -> 同一水平高度、左一右二
+    assert mtext_by_raw["(1)"][1] == pytest.approx(mtext_by_raw["(2)"][1])
+    assert mtext_by_raw["(1)"][0] < mtext_by_raw["(2)"][0]
+
 

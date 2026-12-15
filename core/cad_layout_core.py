@@ -753,6 +753,8 @@ class TableText:
     halign: int = 1
     #: 原文中线的高度：一格里有几段字时按它从上到下排。
     source_y: float = 0.0
+    #: 原文中线的横坐标：同格内同行左右并排的多段字按它保持水平排布（不强行竖叠）。
+    source_x: float | None = None
 
 
 @dataclass(frozen=True)
@@ -870,20 +872,111 @@ def plan_side_table(
         placed = []
         for cell_no, members in by_cell.items():
             cell = cells[cell_no]
-            blocks = []
-            for t in members:
-                size = ratios[t.key] * t.char_height
-                lines, _w = wrap_lines(t.text, _inner_width(cell, t, pad), size, t.width_factor, t.font_class)
-                blocks.append((t, size, lines, block_height(len(lines), size, params)))
-            gaps = sum(0.3 * size for _t, size, _l, _bh in blocks[1:])
-            y_top = cell.y_mid + (sum(bh for *_rest, bh in blocks) + gaps) / 2
-            for n, (t, size, lines, bh) in enumerate(blocks):
+            visual_rows = _group_cell_rows(members)
+            row_blocks: list[tuple[list[tuple[TableText, float, list[str], float, tuple[float, float] | None]], float, float]] = []
+            for row in visual_rows:
+                row_size = max(ratios[t.key] * t.char_height for t in row)
+                if len(row) == 1:
+                    t = row[0]
+                    size = ratios[t.key] * t.char_height
+                    lines, widest = wrap_lines(t.text, _inner_width(cell, t, pad), size, t.width_factor, t.font_class)
+                    bh = block_height(len(lines), size, params)
+                    row_blocks.append(([(t, size, lines, widest, None)], row_size, bh))
+                else:
+                    slots = _row_horizontal_slots(cell, row, ratios, pad)
+                    entries: list[tuple[TableText, float, list[str], float, tuple[float, float] | None]] = []
+                    row_bh = 0.0
+                    for t, slot in zip(row, slots, strict=True):
+                        size = ratios[t.key] * t.char_height
+                        slot_w = max(slot[1] - slot[0], 0.0)
+                        lines, widest = wrap_lines(t.text, slot_w, size, t.width_factor, t.font_class)
+                        row_bh = max(row_bh, block_height(len(lines), size, params))
+                        entries.append((t, size, lines, widest, slot))
+                    row_blocks.append((entries, row_size, row_bh))
+            gaps = sum(0.3 * row_size for _entries, row_size, _bh in row_blocks[1:])
+            y_top = cell.y_mid + (sum(bh for *_rest, bh in row_blocks) + gaps) / 2
+            for n, (entries, row_size, bh) in enumerate(row_blocks):
                 if n:
-                    y_top -= 0.3 * size
-                placed.append(_side_text(t, cell, dx, pad, size, lines, y_top - bh / 2))
+                    y_top -= 0.3 * row_size
+                row_y = y_top - bh / 2
+                for t, size, lines, widest, slot in entries:
+                    if slot is None:
+                        placed.append(_side_text(t, cell, dx, pad, size, lines, row_y))
+                    else:
+                        placed.append(_side_row_text(t, slot, dx, size, lines, widest, row_y))
                 y_top -= bh
         return SideTable(side, dx, box, tuple(_grid_lines(cells, dx)), tuple(placed))
     return None
+
+
+def _group_cell_rows(members: Sequence[TableText]) -> list[list[TableText]]:
+    """把同一格里的几段字按视觉行分组：``source_y`` 近乎相同且横坐标不同者归为同行，其余竖排。"""
+    if len(members) <= 1:
+        return [list(members)]
+    ordered = sorted(members, key=lambda t: (-t.source_y, t.source_x if t.source_x is not None else 0.0))
+    rows: list[list[TableText]] = [[ordered[0]]]
+    for t in ordered[1:]:
+        row = rows[-1]
+        anchor = row[0]
+        min_h = min(t.char_height, anchor.char_height)
+        if (
+            t.source_x is not None
+            and anchor.source_x is not None
+            and abs(t.source_y - anchor.source_y) <= 0.5 * min_h
+            and all(
+                abs(t.source_x - (prev.source_x if prev.source_x is not None else 0.0))
+                > 1e-3 * min(t.char_height, prev.char_height)
+                for prev in row
+            )
+        ):
+            row.append(t)
+        else:
+            rows.append([t])
+    for row in rows:
+        if len(row) > 1:
+            row.sort(key=lambda t: t.source_x if t.source_x is not None else 0.0)
+    return rows
+
+
+def _row_horizontal_slots(
+    cell: ClosedCellBounds,
+    row: Sequence[TableText],
+    ratios: float | dict[str, float],
+    pad: float,
+) -> list[tuple[float, float]]:
+    """同行左右并排的多段字在格内各自可用的水平区间 ``(slot_left, slot_right)``。"""
+    row_h = max(t.char_height for t in row)
+    margin = (pad + 0.1) * row_h
+    inner_l = cell.x_min + margin
+    inner_r = cell.x_max - margin
+    xs = [t.source_x if t.source_x is not None else cell.x_mid for t in row]
+    mids = [0.5 * (xs[i] + xs[i + 1]) for i in range(len(row) - 1)]
+    slots: list[tuple[float, float]] = []
+    for i, t in enumerate(row):
+        ratio = ratios[t.key] if isinstance(ratios, dict) else ratios
+        half_gap = 0.075 * ratio * t.char_height
+        slot_l = inner_l if i == 0 else max(inner_l, mids[i - 1] + half_gap)
+        slot_r = inner_r if i == len(row) - 1 else min(inner_r, mids[i] - half_gap)
+        slots.append((slot_l, slot_r))
+    return slots
+
+
+def _side_row_text(
+    t: TableText,
+    slot: tuple[float, float],
+    dx: float,
+    size: float,
+    lines: list[str],
+    widest: float,
+    y: float,
+) -> SideTableText:
+    """同行左右并排项的落点：尽量保持原横坐标平移 ``dx``，并夹紧在各自水平槽内不越界。"""
+    slot_l, slot_r = slot
+    orig_x = t.source_x if t.source_x is not None else (slot_l + slot_r) * 0.5
+    lo = slot_l + widest * 0.5
+    hi = slot_r - widest * 0.5
+    x = (slot_l + slot_r) * 0.5 if lo > hi else max(lo, min(orig_x, hi))
+    return SideTableText(t.key, tuple(lines), size, (x + dx, y), 5)
 
 
 def _side_text(
@@ -906,17 +999,34 @@ def _inner_width(cell: ClosedCellBounds, text: TableText, pad: float) -> float:
 def _fits_cell_stack(
     cell: ClosedCellBounds, members: Sequence[TableText], ratio: float, pad: float, params: LayoutParams,
 ) -> bool:
-    """一格里的几段字叠起来（段间 0.3 个字高）放得下。"""
+    """一格里的几段字按视觉行排布（行间 0.3 个字高；同行左右并排各占水平槽）放得下。"""
     if len(members) == 1:
         return _fits_cell(cell, members[0], ratio, pad, params)
+    visual_rows = _group_cell_rows(members)
     total = 0.0
-    for n, t in enumerate(members):
-        size = ratio * t.char_height
-        inner = _inner_width(cell, t, pad)
-        lines, widest = wrap_lines(t.text, inner, size, t.width_factor, t.font_class)
-        if widest > inner + 1e-6:
-            return False
-        total += block_height(len(lines), size, params) + (0.3 * size if n else 0.0)
+    for n, row in enumerate(visual_rows):
+        row_size = max(ratio * t.char_height for t in row)
+        if len(row) == 1:
+            t = row[0]
+            size = ratio * t.char_height
+            inner = _inner_width(cell, t, pad)
+            lines, widest = wrap_lines(t.text, inner, size, t.width_factor, t.font_class)
+            if widest > inner + 1e-6:
+                return False
+            row_bh = block_height(len(lines), size, params)
+        else:
+            slots = _row_horizontal_slots(cell, row, ratio, pad)
+            row_bh = 0.0
+            for t, (slot_l, slot_r) in zip(row, slots, strict=True):
+                slot_w = slot_r - slot_l
+                if slot_w <= 1e-6:
+                    return False
+                size = ratio * t.char_height
+                lines, widest = wrap_lines(t.text, slot_w, size, t.width_factor, t.font_class)
+                if widest > slot_w + 1e-6:
+                    return False
+                row_bh = max(row_bh, block_height(len(lines), size, params))
+        total += row_bh + (0.3 * row_size if n else 0.0)
     return total <= cell.height - 2.0 * pad * max(t.char_height for t in members) + 1e-6
 
 
