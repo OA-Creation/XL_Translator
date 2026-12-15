@@ -356,12 +356,12 @@ def find_existing_translations(
     open_sources = [box for box in sources if box.unit_id not in found]
     # 整段对照：一块多行文字旁边一列一行一条的另一种语言，至少两行才算（一行旁边碰巧有段字不算）。
     # 目标语言是那一块（中译法，BAT 6 法文成段）：旁边那列原文都跳过；原文是那一块（法译中）：这块跳过。
-    open_by_y: dict[tuple[str, str], tuple[list[float], list[_Box]]] = {}
-    for box in open_sources:
-        open_by_y.setdefault(box.container, ([], []))[1].append(box)
-    for container, (_mids, group) in list(open_by_y.items()):
-        group.sort(key=lambda b: (b.bottom + b.top) * 0.5)
-        open_by_y[container] = ([(b.bottom + b.top) * 0.5 for b in group], group)
+    open_by_y: dict[tuple[str, str], tuple[list[float], list[tuple[int, _Box]]]] = {}
+    for idx, box in enumerate(open_sources):
+        open_by_y.setdefault(box.container, ([], []))[1].append((idx, box))
+    for container, (_mids, indexed_group) in list(open_by_y.items()):
+        indexed_group.sort(key=lambda pair: ((pair[1].bottom + pair[1].top) * 0.5, pair[0]))
+        open_by_y[container] = ([(b.bottom + b.top) * 0.5 for _i, b in indexed_group], indexed_group)
 
     max_h_ratio = 1.0 / HEIGHT_RATIO[0]
     for p_no, partner in enumerate(partners):
@@ -372,24 +372,26 @@ def find_existing_translations(
         indexed = open_by_y.get(partner.container)
         if indexed is None:
             continue
-        mids, group = indexed
+        mids, indexed_group = indexed
         pad_y = max_h_ratio * partner.height + 1e-6
         lo = bisect.bisect_left(mids, partner.bottom - pad_y)
         hi = bisect.bisect_right(mids, partner.top + pad_y)
-        column = _column_beside(partner, [box for box in group[lo:hi] if _comparable(box, partner)])
+        # 按原顺序传给 _column_beside，保证同 top 异 height 时排序平局与未索引版本一致。
+        band = sorted(indexed_group[lo:hi], key=lambda pair: pair[0])
+        column = _column_beside(partner, [box for _i, box in band if _comparable(box, partner)])
         if len(column) < 2:
             continue
         claimed.add(id(partner))
         for source in column:
             found.setdefault(source.unit_id, ExistingTranslation(source.unit_id, source.text, partner.text, False))
 
-    single_partners_by_y: dict[tuple[str, str], tuple[list[float], list[_Box]]] = {}
-    for box in partners:
+    single_partners_by_y: dict[tuple[str, str], tuple[list[float], list[tuple[int, _Box]]]] = {}
+    for idx, box in enumerate(partners):
         if id(box) not in claimed and box.line_count == 1:
-            single_partners_by_y.setdefault(box.container, ([], []))[1].append(box)
-    for container, (_mids, group) in list(single_partners_by_y.items()):
-        group.sort(key=lambda b: (b.bottom + b.top) * 0.5)
-        single_partners_by_y[container] = ([(b.bottom + b.top) * 0.5 for b in group], group)
+            single_partners_by_y.setdefault(box.container, ([], []))[1].append((idx, box))
+    for container, (_mids, indexed_group) in list(single_partners_by_y.items()):
+        indexed_group.sort(key=lambda pair: ((pair[1].bottom + pair[1].top) * 0.5, pair[0]))
+        single_partners_by_y[container] = ([(b.bottom + b.top) * 0.5 for _i, b in indexed_group], indexed_group)
 
     for s_no, source in enumerate(open_sources):
         if check_stop is not None and s_no % 512 == 0:
@@ -399,12 +401,13 @@ def find_existing_translations(
         indexed = single_partners_by_y.get(source.container)
         if indexed is None:
             continue
-        mids, group = indexed
+        mids, indexed_group = indexed
         pad_y = max_h_ratio * source.height + 1e-6
         lo = bisect.bisect_left(mids, source.bottom - pad_y)
         hi = bisect.bisect_right(mids, source.top + pad_y)
+        band = sorted(indexed_group[lo:hi], key=lambda pair: pair[0])
         column = _column_beside(source, [
-            box for box in group[lo:hi] if id(box) not in claimed and _comparable(source, box)
+            box for _i, box in band if id(box) not in claimed and _comparable(source, box)
         ])
         if len(column) < 2:
             continue

@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 import core.cad_bilingual_v3 as v3
+import core.cad_layout_units as layout_units
 import core.cad_translation as cad_translation
 from core.cad_bilingual_v3 import (
     OrientedBox,
@@ -34,13 +35,21 @@ from core.cad_bilingual_v3 import (
 from core.cad_layout import _ObstacleIndex, _to_local
 from core.cad_layout_core import LayoutCore, LayoutItem, LayoutParams, find_shoulder
 from core.cad_layout_units import (
-    _boxes as _unit_boxes,
-)
-from core.cad_layout_units import (
+    ExistingTranslation,
+    _column_beside,
     _comparable,
     _content_matches,
+    _is_block,
+    _list_region,
+    _matching_list,
+    _numbered_lists,
     _stack_match,
+    _wordy,
     find_existing_translations,
+    restore_legacy_text,
+)
+from core.cad_layout_units import (
+    _boxes as _unit_boxes,
 )
 from core.cad_text_merge import find_layout_merges
 from core.cad_translation import (
@@ -411,49 +420,220 @@ def test_layout_core_place_and_units_respect_check_stop(tmp_path: Path):
         )
 
 
-# ── 4. find_existing_translations 网格加速与全表扫描一致 ──────────────────────────
+# ── 4. find_existing_translations 网格/二分/编号缓存与全表扫描完全一致 ───────────────
 
 
-def test_find_existing_translations_grid_matches_brute_force(tmp_path: Path):
-    drawing, _ = _municipal_drawing(n_items=120, n_exempt=40, n_segments=50, n_rotations=10)
-    dxf = tmp_path / "existing.dxf"
-    dxf.write_text(drawing, encoding="utf-8")
+def _dxf_wrap(entities: list[tuple[int, str]]) -> str:
+    header: list[tuple[int, str]] = [
+        (0, "SECTION"), (2, "HEADER"), (9, "$ACADVER"), (1, "AC1027"),
+        (9, "$DWGCODEPAGE"), (3, "ANSI_1252"), (9, "$HANDSEED"), (5, "FFFFFF"), (0, "ENDSEC"),
+        (0, "SECTION"), (2, "TABLES"),
+        (0, "TABLE"), (2, "LAYER"), (5, "2"), (70, "1"),
+        (0, "LAYER"), (5, "10"), (100, "AcDbSymbolTableRecord"), (100, "AcDbLayerTableRecord"),
+        (2, "0"), (70, "0"), (62, "7"), (6, "CONTINUOUS"),
+        (0, "ENDTAB"),
+        (0, "TABLE"), (2, "STYLE"), (5, "3"), (70, "1"),
+        (0, "STYLE"), (5, "11"), (100, "AcDbSymbolTableRecord"), (100, "AcDbTextStyleTableRecord"),
+        (2, "Standard"), (70, "0"), (40, "0.0"), (41, "1.0"), (50, "0.0"), (71, "0"), (3, "txt.shx"),
+        (0, "ENDTAB"),
+        (0, "ENDSEC"),
+        (0, "SECTION"), (2, "ENTITIES"),
+    ]
+    return "".join(f"{c}\n{v}\n" for c, v in (*header, *entities, (0, "ENDSEC"), (0, "EOF")))
+
+
+def _dxf_text(handle: str, text: str, x: float, y: float, h: float = 2.5, rot: float = 0.0) -> list[tuple[int, str]]:
+    return [
+        (0, "TEXT"), (5, handle), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbText"),
+        (10, f"{x:.3f}"), (20, f"{y:.3f}"), (30, "0.0"), (40, f"{h:.3f}"), (1, text),
+        (50, f"{rot:.3f}"), (7, "Standard"), (100, "AcDbText"),
+    ]
+
+
+def _dxf_mtext(handle: str, text: str, x: float, y: float, h: float = 2.5, width: float = 80.0) -> list[tuple[int, str]]:
+    return [
+        (0, "MTEXT"), (5, handle), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbMText"),
+        (10, f"{x:.3f}"), (20, f"{y:.3f}"), (30, "0.0"), (40, f"{h:.3f}"), (41, f"{width:.3f}"),
+        (71, "1"), (1, text), (7, "Standard"),
+    ]
+
+
+def _dxf_line(handle: str, x0: float, y0: float, x1: float, y1: float) -> list[tuple[int, str]]:
+    return [
+        (0, "LINE"), (5, handle), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbLine"),
+        (10, f"{x0:.3f}"), (20, f"{y0:.3f}"), (30, "0.0"),
+        (11, f"{x1:.3f}"), (21, f"{y1:.3f}"), (31, "0.0"),
+    ]
+
+
+def _brute_find_existing_translations(
+    records, units, candidates, *, source_lang: str, target_lang: str, unsure: list[ExistingTranslation],
+) -> dict[str, ExistingTranslation]:
+    """未加空间索引、二分与编号缓存前的全表扫描对照实现。"""
+    candidate_ids = {u.unit_id for u in candidates}
+    boxes = _unit_boxes(records, units, _plain_text)
+    sources = [b for b in boxes if b.unit_id in candidate_ids and _wordy(b.text, source_lang)]
+    partners = [
+        b for b in boxes
+        if b.unit_id not in candidate_ids
+        and _wordy(b.text, target_lang)
+        and classify_text_language(b.text, target_lang) != FOREIGN
+        and restore_legacy_text(b.text) is None
+    ]
+    if not sources or not partners:
+        return {}
+    by_container: dict[tuple[str, str], list] = {}
+    for b in partners:
+        by_container.setdefault(b.container, []).append(b)
+    pairs: list[tuple[float, int, int]] = []
+    near: list[tuple[float, int, int]] = []
+    for s_no, src in enumerate(sources):
+        for p in by_container.get(src.container, ()):
+            if not _comparable(src, p):
+                continue
+            stacked = _stack_match(src, p)
+            if stacked is not None and p.line_count <= max(src.line_count, 1) + 1:
+                if _content_matches(src.text, p.text, source_lang, target_lang):
+                    pairs.append((stacked, s_no, id(p)))
+                else:
+                    near.append((stacked, s_no, id(p)))
+    found: dict[str, ExistingTranslation] = {}
+    partner_text = {id(b): b.text for b in partners}
+    claimed: set[int] = set()
+    for _gap, s_no, p_id in sorted(pairs):
+        src = sources[s_no]
+        if src.unit_id in found or p_id in claimed:
+            continue
+        claimed.add(p_id)
+        found[src.unit_id] = ExistingTranslation(src.unit_id, src.text, partner_text[p_id], True)
+    for src_list in _numbered_lists([b for b in sources if b.unit_id not in found]):
+        p_list = _matching_list(src_list, _numbered_lists([b for b in partners if id(b) not in claimed]))
+        if p_list is None:
+            continue
+        claimed.update(id(b) for b in p_list.members)
+        joined = "\n".join(b.text for b in p_list.members)
+        whole = set(src_list.numbers) <= set(p_list.numbers)
+        for src in _list_region(src_list, p_list, [b for b in sources if b.unit_id not in found]):
+            found.setdefault(src.unit_id, ExistingTranslation(src.unit_id, src.text, joined, whole))
+    open_sources = [b for b in sources if b.unit_id not in found]
+    for p in partners:
+        if id(p) in claimed or not _is_block(p):
+            continue
+        column = _column_beside(p, [b for b in open_sources if _comparable(b, p)])
+        if len(column) < 2:
+            continue
+        claimed.add(id(p))
+        for src in column:
+            found.setdefault(src.unit_id, ExistingTranslation(src.unit_id, src.text, p.text, False))
+    for src in open_sources:
+        if src.unit_id in found or not _is_block(src):
+            continue
+        column = _column_beside(src, [
+            b for b in partners if id(b) not in claimed and b.line_count == 1 and _comparable(src, b)
+        ])
+        if len(column) < 2:
+            continue
+        claimed.update(id(b) for b in column)
+        found[src.unit_id] = ExistingTranslation(
+            src.unit_id, src.text, "\n".join(b.text for b in column), False,
+        )
+    asked: set[str] = set()
+    for _gap, s_no, p_id in sorted(near):
+        src = sources[s_no]
+        if src.unit_id in found or src.unit_id in asked or p_id in claimed:
+            continue
+        claimed.add(p_id)
+        asked.add(src.unit_id)
+        unsure.append(ExistingTranslation(src.unit_id, src.text, partner_text[p_id], False))
+    return found
+
+
+def test_find_existing_translations_grid_matches_brute_force(tmp_path: Path, monkeypatch):
+    h_seq = 0x300
+
+    def nh() -> str:
+        nonlocal h_seq
+        h_seq += 1
+        return f"{h_seq:X}"
+
+    ents: list[tuple[int, str]] = []
+    # 1) 0° 与跨 0°/360° 旋转堆叠对照 + 数字不匹配进 unsure
+    ents += _dxf_text(nh(), "Regard eaux usees 100", 10.0, 200.0, 2.5, 0.0)
+    ents += _dxf_text(nh(), "污水检查井 100", 10.0, 196.0, 2.2, 0.0)
+    ents += _dxf_text(nh(), "Conduite principale 200", 10.0, 160.0, 2.5, 355.0)
+    ents += _dxf_text(nh(), "主排水管道 200", 10.0, 156.0, 2.2, 4.0)
+    ents += _dxf_text(nh(), "Station pompage 300", 10.0, 120.0, 2.5, 0.0)
+    ents += _dxf_text(nh(), "提升泵站 999", 10.0, 116.0, 2.2, 0.0)
+
+    # 2) 两套独立编号清单（命中第 1 套后触发 partner_lists_cache 失效重算，再命中第 2 套）
+    for list_no, x0 in enumerate((200.0, 500.0)):
+        for i in range(1, 4):
+            ents += _dxf_text(nh(), f"{i}. Beton arme fondation {list_no}", x0, 300.0 - i * 5.0, 2.5)
+            ents += _dxf_text(nh(), f"{i}. 钢筋混凝土基础说明{list_no}", x0, 278.0 - i * 5.0, 2.5)
+
+    # 3) _column_beside 方向 A（open_by_y 二分）：多行中文块旁一列法文单行（含同 top 异 height 平局）
+    ents += _dxf_mtext(nh(), r"本工程采用钢筋混凝土管材\P接口须采用橡胶圈密封\P施工前核对高程", 800.0, 300.0, 2.5, 40.0)
+    # 两条同 top=298.0、不同 height（2.0 与 2.5，精确二进浮点），按原序先放 2.0 再放 2.5（mid 更低）检验平局顺序稳定
+    ents += _dxf_text(nh(), "Tuyaux en beton arme", 842.0, 296.0, 2.0)  # top = 298.0, mid = 297.0
+    ents += _dxf_text(nh(), "Joints etanches elastomeres", 842.0, 295.5, 2.5)  # top = 298.0, mid = 296.75
+    ents += _dxf_text(nh(), "Verifier les cotes avant pose", 842.0, 289.0, 2.5)
+
+    # 4) _column_beside 方向 B（single_partners_by_y 二分）：多行法文块旁一列中文单行（同样含同 top 异 height）
+    ents += _dxf_mtext(
+        nh(),
+        r"Les regards seront coules en place\PEtancheite verifiee avant remblai\PRespecter la pente minimale",
+        1100.0, 300.0, 2.5, 50.0,
+    )
+    ents += _dxf_text(nh(), "检查井采用现浇混凝土", 1152.0, 296.0, 2.0)  # top = 298.0, mid = 297.0
+    ents += _dxf_text(nh(), "回填前须做闭水试验", 1152.0, 295.5, 2.5)  # top = 298.0, mid = 296.75
+    ents += _dxf_text(nh(), "管道坡度符合设计要求", 1152.0, 289.0, 2.5)
+
+    # 额外远处干扰项，检验二分窗口过滤
+    for k in range(20):
+        ents += _dxf_text(nh(), f"Note eloignee numero {k}", 880.0, 1000.0 + k * 20.0, 2.5)
+        ents += _dxf_text(nh(), f"远处干扰中文说明{k}", 1180.0, 1000.0 + k * 20.0, 2.5)
+
+    dxf = tmp_path / "existing_all_branches.dxf"
+    dxf.write_text(_dxf_wrap(ents), encoding="utf-8")
     records = _read_dxf_records(dxf, "utf-8")
     units = extract_cad_text_units(records)
     candidates = [u for u in units if any("a" <= ch.lower() <= "z" for ch in u.plain_text)]
 
-    unsure_fast: list = []
+    col_calls = {"n": 0}
+    num_calls = {"n": 0}
+    orig_col = layout_units._column_beside
+    orig_num = layout_units._numbered_lists
+
+    def spy_col(*args, **kwargs):
+        col_calls["n"] += 1
+        return orig_col(*args, **kwargs)
+
+    def spy_num(*args, **kwargs):
+        num_calls["n"] += 1
+        return orig_num(*args, **kwargs)
+
+    monkeypatch.setattr(layout_units, "_column_beside", spy_col)
+    monkeypatch.setattr(layout_units, "_numbered_lists", spy_num)
+
+    unsure_fast: list[ExistingTranslation] = []
     fast = find_existing_translations(
         records, units, candidates, plain_text=_plain_text, source_lang="fr", target_lang="zh", unsure=unsure_fast,
     )
 
-    # 对拍：用全表双层循环算堆叠配对
-    candidate_ids = {u.unit_id for u in candidates}
-    boxes = _unit_boxes(records, units, _plain_text)
-    sources = [b for b in boxes if b.unit_id in candidate_ids]
-    partners = [
-        b for b in boxes
-        if b.unit_id not in candidate_ids and classify_text_language(b.text, "zh") != FOREIGN
-    ]
-    brute_pairs = []
-    for s_no, src in enumerate(sources):
-        for p in partners:
-            if not _comparable(src, p):
-                continue
-            gap = _stack_match(src, p)
-            if gap is not None and p.line_count <= max(src.line_count, 1) + 1 and _content_matches(src.text, p.text, "fr", "zh"):
-                brute_pairs.append((gap, s_no, id(p)))
-    claimed: set[int] = set()
-    expected_ids: set[str] = set()
-    for _gap, s_no, p_id in sorted(brute_pairs):
-        uid = sources[s_no].unit_id
-        if uid in expected_ids or p_id in claimed:
-            continue
-        claimed.add(p_id)
-        expected_ids.add(uid)
+    unsure_brute: list[ExistingTranslation] = []
+    brute = _brute_find_existing_translations(
+        records, units, candidates, source_lang="fr", target_lang="zh", unsure=unsure_brute,
+    )
 
-    assert set(fast) == expected_ids
-    assert len(fast) >= 5  # 确认确实命中有已有译文的对
+    assert fast == brute
+    assert list(fast.items()) == list(brute.items())
+    assert unsure_fast == unsure_brute
+    assert len(unsure_fast) >= 1
+    assert col_calls["n"] >= 2, "应同时覆盖 open_by_y 与 single_partners_by_y 两条 _column_beside 分支"
+    assert num_calls["n"] >= 3, "两套编号清单命中后应触发 partner_lists_cache 失效重算"
+    # 明确验证方向 B 同 top 异 height 拼接顺序与修前完全一致
+    block_hit = next(v for v in fast.values() if "Les regards seront" in v.source)
+    assert block_hit.partner.splitlines()[:2] == ["检查井采用现浇混凝土", "回填前须做闭水试验"]
 
 
 # ── 5. find_layout_merges 新世界索引与旧 _ObstacleIndex 一致 ──────────────────────
@@ -462,16 +642,83 @@ def test_find_existing_translations_grid_matches_brute_force(tmp_path: Path):
 def test_find_layout_merges_world_index_matches_obstacle_index(tmp_path: Path, monkeypatch):
     import core.cad_text_merge as tm
 
-    drawing, _ = _municipal_drawing(n_items=80, n_exempt=40, n_segments=200, n_rotations=15)
-    dxf = tmp_path / "merge.dxf"
-    dxf.write_text(drawing, encoding="utf-8")
+    h_seq = 0x500
+
+    def nh() -> str:
+        nonlocal h_seq
+        h_seq += 1
+        return f"{h_seq:X}"
+
+    ents: list[tuple[int, str]] = []
+
+    # 1) 同行左右相邻（0° 无阻隔 -> 应合；0° 隔短竖线 -> 不合；0° 隔贯穿长竖线 -> 不合）
+    #    「染整车间」宽 7.5、「配电房」/「水泵房」宽 5.625，右侧紧挨 1.0~1.5 单位
+    ents += _dxf_text(nh(), "染整车间", 10.0, 100.0, 2.5, 0.0)
+    ents += _dxf_text(nh(), "办公区", 18.8, 100.0, 2.5, 0.0)
+
+    ents += _dxf_text(nh(), "配电房", 10.0, 80.0, 2.5, 0.0)
+    ents += _dxf_line(nh(), 16.4, 78.0, 16.4, 84.0)  # 短竖线阻隔（位于 15.625..17.2 之间）
+    ents += _dxf_text(nh(), "控制室", 17.2, 80.0, 2.5, 0.0)
+
+    ents += _dxf_text(nh(), "水泵房", 10.0, 60.0, 2.5, 0.0)
+    ents += _dxf_line(nh(), 16.4, -500.0, 16.4, 800.0)  # 跨多格长线（进 _CoarseBoxIndex）阻隔
+    ents += _dxf_text(nh(), "值班室", 17.2, 60.0, 2.5, 0.0)
+
+    # 2) 旋转 35° 同行左右相邻（「坡道0」宽 5.25）：一组无阻隔应合，一组被局部竖线阻隔不合
+    for idx, (ox, oy, blocked) in enumerate(((120.0, 100.0, False), (120.0, 60.0, True))):
+        rad = math.radians(35.0)
+        c, s = math.cos(rad), math.sin(rad)
+        dx = 6.8
+        ents += _dxf_text(nh(), f"坡道{idx}", ox, oy, 2.5, 35.0)
+        ents += _dxf_text(nh(), f"入口{idx}", ox + dx * c, oy + dx * s, 2.5, 35.0)
+        if blocked:
+            # 在两词之间（局部 x = 6.0，y ∈ [-1, 4]）放一条垂直于 35° 基线的短线
+            lx = 6.0
+            x0, y0 = ox + lx * c - (-1.0) * s, oy + lx * s + (-1.0) * c
+            x1, y1 = ox + lx * c - 4.0 * s, oy + lx * s + 4.0 * c
+            ents += _dxf_line(nh(), x0, y0, x1, y1)
+
+    # 3) 旋转 90° 同行左右相邻（「雨水井」宽 5.625，无阻隔 -> 应合）
+    ents += _dxf_text(nh(), "雨水井", 220.0, 100.0, 2.5, 90.0)
+    ents += _dxf_text(nh(), "盖板", 220.0, 107.0, 2.5, 90.0)
+
+    # 4) 逐字拆开：无阻隔合并成整词；中间隔竖线断开成两段
+    for k, ch in enumerate("设计说明"):
+        ents += _dxf_text(nh(), ch, 300.0 + k * 3.4, 100.0, 2.5, 0.0)
+    for k, ch in enumerate("施工要求"):
+        ents += _dxf_text(nh(), ch, 300.0 + k * 3.4, 80.0, 2.5, 0.0)
+    ents += _dxf_line(nh(), 306.3, 78.0, 306.3, 84.0)  # 在「工」与「要」之间竖线切断
+
+    # 5) 竖向拆行（lines）：无横线应合，隔横线不合
+    ents += _dxf_text(nh(), "地下室外墙防水卷材保护层", 400.0, 100.0, 2.5, 0.0)
+    ents += _dxf_text(nh(), "施工做法详图", 400.0, 95.5, 2.5, 0.0)
+
+    ents += _dxf_text(nh(), "屋面保温隔热防水构造层次", 400.0, 70.0, 2.5, 0.0)
+    ents += _dxf_line(nh(), 395.0, 68.5, 480.0, 68.5)  # 水平格线阻隔
+    ents += _dxf_text(nh(), "建筑节能专篇", 400.0, 65.5, 2.5, 0.0)
+
+    dxf = tmp_path / "merge_real.dxf"
+    dxf.write_text(_dxf_wrap(ents), encoding="utf-8")
     records = _read_dxf_records(dxf, "utf-8")
     units = extract_cad_text_units(records)
     cand_ids = {u.unit_id for u in units}
 
+    fast_crossed = {"calls": 0, "hits": 0}
+    orig_crossed = tm._Lines.crossed
+
+    def spy_crossed(self, *args, **kwargs):
+        fast_crossed["calls"] += 1
+        hit = orig_crossed(self, *args, **kwargs)
+        if hit:
+            fast_crossed["hits"] += 1
+        return hit
+
+    monkeypatch.setattr(tm._Lines, "crossed", spy_crossed)
     fast = find_layout_merges(
         records, units, cand_ids, _plain_text, lambda _t: True, joinable=lambda _t: False,
     )
+
+    legacy_crossed = {"calls": 0}
 
     class _LegacyLines:
         def __init__(self, segments, rotation, items, **_kw) -> None:
@@ -480,6 +727,7 @@ def test_find_layout_merges_world_index_matches_obstacle_index(tmp_path: Path, m
             self.index = _ObstacleIndex(segments, rotation, bottom, top) if segments and items else None
 
         def crossed(self, left, bottom, right, top, *, across_x) -> bool:
+            legacy_crossed["calls"] += 1
             if self.index is None or right - left <= 1e-9 or top - bottom <= 1e-9:
                 return False
             idx = self.index
@@ -501,4 +749,13 @@ def test_find_layout_merges_world_index_matches_obstacle_index(tmp_path: Path, m
     slow = find_layout_merges(
         records, units, cand_ids, _plain_text, lambda _t: True, joinable=lambda _t: False,
     )
+
+    assert fast_crossed["calls"] > 0 and legacy_crossed["calls"] > 0
+    assert fast_crossed["hits"] >= 4, "应实际命中短线、贯穿长线、旋转线与横线阻隔"
+    assert len(fast) >= 5
+    assert {"row", "chars", "lines"} <= {g.kind for g in fast}
+    merged_texts = {g.text for g in fast}
+    assert "设计说明" in merged_texts
+    assert "配电房控制室" not in merged_texts and "水泵房值班室" not in merged_texts
+    assert "施工要求" not in merged_texts
     assert [(g.kind, g.unit_ids, g.text) for g in fast] == [(g.kind, g.unit_ids, g.text) for g in slow]
