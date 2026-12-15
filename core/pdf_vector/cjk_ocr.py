@@ -223,19 +223,21 @@ def _ink(g: np.ndarray, box: _Box, thick: float, vertical: bool, level: int = IN
     return mask & ~(long_h | long_v) & 1
 
 
-def _grow(proj: np.ndarray, lo: int, hi: int, gap: int) -> tuple[int, int]:
-    """Widen [lo, hi) over ink that carries on with no blank run longer than ``gap``."""
+def _grow(proj: np.ndarray, lo: int, hi: int, gap_lo: int, gap_hi: int | None = None) -> tuple[int, int]:
+    """Widen [lo, hi) over ink that carries on with no blank run longer than ``gap_lo`` / ``gap_hi``."""
+    if gap_hi is None:
+        gap_hi = gap_lo
     n = len(proj)
     lo, hi = max(0, min(n, lo)), max(0, min(n, hi))
     i, blank = lo - 1, 0
-    while i >= 0 and blank <= gap:
+    while i >= 0 and blank <= gap_lo:
         if proj[i]:
             lo, blank = i, 0
         else:
             blank += 1
         i -= 1
     i, blank = hi, 0
-    while i < n and blank <= gap:
+    while i < n and blank <= gap_hi:
         if proj[i]:
             hi, blank = i + 1, 0
         else:
@@ -244,19 +246,47 @@ def _grow(proj: np.ndarray, lo: int, hi: int, gap: int) -> tuple[int, int]:
     return lo, hi
 
 
+def _ink_proj(g: np.ndarray, box: _Box, vertical: bool) -> tuple[np.ndarray, int] | None:
+    """1-D ink projection along ``box``'s reading axis and its pixel origin, or ``None`` if blank."""
+    thick = (box.x1 - box.x0) if vertical else (box.y1 - box.y0)
+    origin = int(max(0, box.y0 if vertical else box.x0))
+    for level in _INK_LEVELS:
+        mask = _ink(g, box, thick, vertical, level)
+        if mask.any():
+            proj = np.asarray(mask.any(axis=1) if vertical else mask.any(axis=0))
+            return proj, origin
+    return None
+
+
+def _max_blank_run(span: np.ndarray) -> int:
+    """Longest contiguous run of blank (False/0) pixels inside a 1-D ink projection slice."""
+    if span.size == 0:
+        return 0
+    ink = np.flatnonzero(span)
+    if ink.size == 0:
+        return int(span.size)
+    edges = np.concatenate(([-1], ink, [span.size]))
+    return int(np.diff(edges).max() - 1)
+
+
 # light grey lettering (annotations drawn in grey, ~160 on white) is ink too when
 # black ink alone does not cover the letters that were read
 _INK_LEVELS = (INK, 215)
 
 
-def _tighten(g: np.ndarray, box: _Box, words: list[dict], vertical: bool) -> list[float]:
+def _tighten(g: np.ndarray, box: _Box, words: list[dict], vertical: bool,
+             *, trim_lo: bool = False, trim_hi: bool = False) -> list[float]:
     """Shrink the row box and the word boxes onto the letters; returns the row box.
 
     Along the line the box runs from the first to the last character read and on
-    over ink that continues without a gap, so a mark set apart from the label (and
-    dropped by ``trim_marks``) stays out of the box and is not erased with it.  When
-    the ink found does not span the characters that were read (grey lettering, a
-    label on a dark fill), the detection box stays as it is."""
+    over ink that continues without a wide blank.  On a side where ``trim_marks``
+    dropped a mark (or an inner boundary of a gap split), growth stops at a small
+    gap (0.6 em) so the dropped mark stays out of the box; on an untrimmed outer
+    side of the detection box it bridges ordinary word/colon spaces (up to
+    ``SPLIT_GAP``) so unread tokens (e.g. digits skipped by an RTL recogniser)
+    stay inside the box.  When the ink found does not span the characters that
+    were read (grey lettering, a label on a dark fill), the detection box stays
+    as it is."""
     thick = (box.x1 - box.x0) if vertical else (box.y1 - box.y0)
     full = [round(v, 1) for v in (box.x0, box.y0, box.x1, box.y1)]
     if not words:
@@ -266,12 +296,14 @@ def _tighten(g: np.ndarray, box: _Box, words: list[dict], vertical: bool) -> lis
     a, b = (1, 3) if vertical else (0, 2)
     lo = int(min(w["box"][a] for w in words) - (oy if vertical else ox))
     hi = int(max(w["box"][b] for w in words) - (oy if vertical else ox)) + 1
+    gap_lo = max(2, int((0.6 if trim_lo else SPLIT_GAP) * em))
+    gap_hi = max(2, int((0.6 if trim_hi else SPLIT_GAP) * em))
     for level in _INK_LEVELS:
         mask = _ink(g, box, thick, vertical, level)
         if not mask.any():
             continue
         proj = mask.any(axis=1) if vertical else mask.any(axis=0)
-        start, stop = _grow(proj, lo, hi, max(2, int(0.6 * em)))
+        start, stop = _grow(proj, lo, hi, gap_lo, gap_hi)
         if vertical:
             mask[:start, :] = 0
             mask[stop:, :] = 0
@@ -355,8 +387,21 @@ def _gap(a: dict, b: dict, mode: str) -> float:
     return b["box"][1] - a["box"][3]
 
 
-def split_at_gaps(words: list[dict], mode: str, em: float) -> list[list[dict]]:
-    """Words of one read line, cut where a wide blank separates two labels."""
+def _gap_bounds(a: dict, b: dict, mode: str) -> tuple[float, float]:
+    if mode == "h":
+        return a["box"][2], b["box"][0]
+    if mode == "up":
+        return b["box"][3], a["box"][1]
+    return a["box"][3], b["box"][1]
+
+
+def split_at_gaps(words: list[dict], mode: str, em: float,
+                  ink_proj: tuple[np.ndarray, int] | None = None) -> list[list[dict]]:
+    """Words of one read line, cut where a wide blank separates two labels.
+
+    When ``ink_proj`` (1-D ink projection and origin along the reading axis) is
+    provided, a gap between two recognised words is cut only if it truly holds a
+    wide blank (> ``SPLIT_GAP * em``), not unread lettering ink skipped by OCR."""
     if mode == "col" or len(words) < 2:
         return [words]
     gaps = [_gap(a, b, mode) for a, b in zip(words, words[1:])]
@@ -368,6 +413,13 @@ def split_at_gaps(words: list[dict], mode: str, em: float) -> list[list[dict]]:
         others = sorted(x for j, x in enumerate(gaps) if j != i)
         typical = others[len(others) // 2] if others else 0.0
         if g > SPLIT_GAP * em and g > SPLIT_OUTLIER * max(typical, 0.25 * em):
+            if ink_proj is not None:
+                proj, origin = ink_proj
+                s0, s1 = _gap_bounds(words[i], words[i + 1], mode)
+                lo = max(0, min(len(proj), int(s0) - origin))
+                hi = max(lo, min(len(proj), int(s1) - origin))
+                if hi > lo and _max_blank_run(proj[lo:hi]) <= SPLIT_GAP * em:
+                    continue
             cuts.append(i)
     parts, start = [], 0
     for i in cuts:
@@ -378,16 +430,17 @@ def split_at_gaps(words: list[dict], mode: str, em: float) -> list[list[dict]]:
             for part in parts]
 
 
-def _part_box(b: _Box, part: list[dict], mode: str, em: float) -> _Box:
+def _part_box(b: _Box, part: list[dict], mode: str, em: float,
+              *, keep_lo: bool = False, keep_hi: bool = False) -> _Box:
     """The detection box narrowed along the line to one part's characters."""
     pad = 0.4 * em
     if mode == "h":
-        x0 = max(b.x0, min(w["box"][0] for w in part) - pad)
-        x1 = min(b.x1, max(w["box"][2] for w in part) + pad)
+        x0 = b.x0 if keep_lo else max(b.x0, min(w["box"][0] for w in part) - pad)
+        x1 = b.x1 if keep_hi else min(b.x1, max(w["box"][2] for w in part) + pad)
         y0, y1 = b.y0, b.y1
     else:
-        y0 = max(b.y0, min(w["box"][1] for w in part) - pad)
-        y1 = min(b.y1, max(w["box"][3] for w in part) + pad)
+        y0 = b.y0 if keep_lo else max(b.y0, min(w["box"][1] for w in part) - pad)
+        y1 = b.y1 if keep_hi else min(b.y1, max(w["box"][3] for w in part) + pad)
         x0, x1 = b.x0, b.x1
     quad = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32)
     sub = _Box(quad, b.score, b.clipped)
@@ -559,19 +612,32 @@ def ppocr_rows(gray, engine: PPOCR, progress: Callable[[int, int], None] | None 
     rows = []
     for i, (_key, mode, r, length) in best.items():
         b = boxes[i]
-        words = trim_marks(_words(r, b, mode, length, _rules_across(g, b, mode)))
+        raw_words = _words(r, b, mode, length, _rules_across(g, b, mode))
+        words = trim_marks(raw_words)
         if not words:
             continue
+        trimmed_start = (words[0]["text"], words[0]["box"]) != (raw_words[0]["text"], raw_words[0]["box"])
+        trimmed_end = (words[-1]["text"], words[-1]["box"]) != (raw_words[-1]["text"], raw_words[-1]["box"])
         em = ((b.y1 - b.y0) if mode == "h" else (b.x1 - b.x0)) / 1.35
-        parts = split_at_gaps(words, mode, em)
-        for part in parts:
+        vertical = mode != "h"
+        ink_proj = _ink_proj(g, b, vertical) if mode != "col" and len(words) >= 2 else None
+        parts = split_at_gaps(words, mode, em, ink_proj=ink_proj)
+        # mode == "up" reads bottom-to-top: words[0] sits at high-y (hi) and words[-1] at low-y (lo).
+        end_trim_lo, end_trim_hi = (trimmed_end, trimmed_start) if mode == "up" else (trimmed_start, trimmed_end)
+        for pi, part in enumerate(parts):
             text = _norm(join_words(part))
             if not text or _hatch_read(text):
                 continue
             if r.rtl:
                 text = logical_order(text)
-            sub = b if len(parts) == 1 else _part_box(b, part, mode, em)
-            box = _tighten(g, sub, part, vertical=mode != "h")
+            is_lo_end = (pi == len(parts) - 1) if mode == "up" else (pi == 0)
+            is_hi_end = (pi == 0) if mode == "up" else (pi == len(parts) - 1)
+            part_trim_lo = end_trim_lo if is_lo_end else True
+            part_trim_hi = end_trim_hi if is_hi_end else True
+            sub = b if len(parts) == 1 else _part_box(
+                b, part, mode, em, keep_lo=is_lo_end and not end_trim_lo, keep_hi=is_hi_end and not end_trim_hi
+            )
+            box = _tighten(g, sub, part, vertical=vertical, trim_lo=part_trim_lo, trim_hi=part_trim_hi)
             # a column of upright characters is written back turned (bottom to top) like
             # other vertical labels; its words are dropped so nothing re-joins them backwards
             rot = {"h": 0, "up": 90, "down": 270, "col": 90}[mode]
