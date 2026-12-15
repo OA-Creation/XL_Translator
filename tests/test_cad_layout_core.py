@@ -1331,3 +1331,106 @@ def test_side_table_geometric_centering_and_horizontal_same_cell_items(tmp_path,
     assert mtext_by_raw["(1)"][0] < mtext_by_raw["(2)"][0]
 
 
+def test_single_column_dynamic_mtext_embedded_wrap_width_and_extents(tmp_path, layout_on):
+    """单栏动态 MTEXT 在新排版开启时补读 101/44 折行宽、\\H/^J 与 101/43 实排高度，开关关闭路径不变。"""
+    from core.cad_bilingual_v3 import resolve_dxf_text_geometry
+    from core.cad_layout import _entity_ranges
+
+    # 1) 主体组码 41=0 但 101 Embedded Object 44=3000：关路径维持 ref_width=0（1 行），开路径按 101/44 折行。
+    long_note = (
+        "Remarque generale sur la mise en oeuvre des fondations en beton arme "
+        "et verification des ancrages avant coulage complet du massif."
+    )
+    recs_zero41 = ct._parse_dxf(
+        "\n".join(
+            f"{code}\n{val}"
+            for code, val in [
+                (0, "MTEXT"), (5, "A101"), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbMText"),
+                (10, 0.0), (20, 10000.0), (30, 0.0), (40, 200.0), (41, 0.0), (71, 1), (72, 5),
+                (1, long_note), (7, "Standard"),
+                (101, "Embedded Object"), (70, 1), (10, 1.0), (20, 0.0), (30, 0.0),
+                (11, 0.0), (21, 10000.0), (31, 0.0), (40, 3000.0), (41, 0.0), (42, 2900.0), (43, 0.0),
+                (71, 2), (72, 1), (44, 3000.0), (45, 12.5),
+            ]
+        )
+        + "\n"
+    )
+    geom_off = resolve_dxf_text_geometry(recs_zero41, use_column_extents=False)
+    geom_on = resolve_dxf_text_geometry(recs_zero41, use_column_extents=True)
+    assert geom_off.ref_width == pytest.approx(0.0)
+    assert geom_off.line_count == 1
+    assert geom_on.ref_width == pytest.approx(3000.0)
+    assert geom_on.line_count >= 3
+    assert geom_on.obb.width <= 3000.0 + 1e-6
+    assert geom_on.obb.height > geom_off.obb.height * 2.5
+
+    # 2) 单栏动态 MTEXT 含 \H1.5x; + ^J 换行 + 101/43 实排高（BAT 6 底部说明形态）：
+    #    两行短标签保持 line_count==2（不当说明块）；长说明按 101/43 真实高度排在整段原文下方，不压第 2 行。
+    recs_two_line = ct._parse_dxf(
+        "\n".join(
+            f"{code}\n{val}"
+            for code, val in [
+                (0, "MTEXT"), (5, "A102"), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbMText"),
+                (10, 0.0), (20, 5000.0), (30, 0.0), (40, 150.0), (41, 3500.0), (71, 1), (72, 5),
+                (1, r"{\H1.5x;Poteau metallique principal}"), (7, "Standard"),
+                (101, "Embedded Object"), (70, 1), (10, 1.0), (20, 0.0), (30, 0.0),
+                (11, 0.0), (21, 5000.0), (31, 0.0), (40, 3500.0), (41, 0.0), (42, 3200.0), (43, 620.0),
+                (71, 2), (72, 1), (44, 3500.0), (45, 12.5),
+            ]
+        )
+        + "\n"
+    )
+    geom_two = resolve_dxf_text_geometry(recs_two_line, use_column_extents=True)
+    assert geom_two.obb.height == pytest.approx(620.0)
+    assert geom_two.line_count == 2
+
+    # 3) 端到端 DXF：左侧为单栏动态多行说明（主体 41=0、101/44=12000、101/43=4600、含 \H1.5x; 与 ^J），
+    #    右侧放已有障碍文字挡住右侧并排位，译文必须完整落到整段原文真实底边（y=20000-4600=15400）之下。
+    h = 0x500
+
+    def nh() -> str:
+        nonlocal h
+        h += 1
+        return f"{h:X}"
+
+    multi_para_raw = (
+        r"{\H1.5x;Notes :^J\P"
+        r"1. Verifier les dimensions des massifs et la position des tiges d'ancrage avant coulage.^J"
+        r"2. Respecter les enrobages minimaux prescrits par la norme en vigueur pour le beton arme.^J"
+        r"3. Controler la verticalite des poteaux principaux et le serrage des boulons haute resistance.}"
+    )
+    entities: list[tuple[int, object]] = [
+        (0, "MTEXT"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbMText"),
+        (10, 0.0), (20, 20000.0), (30, 0.0), (40, 300.0), (41, 0.0), (71, 1), (72, 5),
+        (1, multi_para_raw), (7, "Standard"),
+        (101, "Embedded Object"), (70, 1), (10, 1.0), (20, 0.0), (30, 0.0),
+        (11, 0.0), (21, 20000.0), (31, 0.0), (40, 12000.0), (41, 0.0), (42, 11800.0), (43, 4600.0),
+        (71, 2), (72, 1), (44, 12000.0), (45, 12.5),
+        # 右侧障碍文字（纯数字不触发翻译，挡住右侧并排槽位顶部 y=19400..20000）
+        (0, "TEXT"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbText"),
+        (10, 12500.0), (20, 19400.0), (30, 0.0), (40, 600.0), (1, "101-202-303-404"), (7, "Standard"),
+        (0, "TEXT"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbText"),
+        (10, 12500.0), (20, 18000.0), (30, 0.0), (40, 600.0), (1, "505-606-707-808"), (7, "Standard"),
+    ]
+    src = tmp_path / "eee0b_dynamic_wrap.dxf"
+    out = tmp_path / "eee0b_dynamic_wrap_out.dxf"
+    src.write_text(_minimal_r2018_dxf((), entities), encoding="utf-8")
+
+    mapping = bench.translate_with_fake_model(src, out, source_lang="fr", target_lang="zh", display_mode="source_first")
+    assert len(mapping) >= 1
+    out_records = ct._parse_dxf(out.read_text(encoding="utf-8"))
+    added_mtexts = []
+    for s, e in _entity_ranges(out_records):
+        if out_records[s].value.strip().upper() == "MTEXT":
+            body = out_records[s + 1:e]
+            handle = next((r.value.strip() for r in body if r.code == 5), "")
+            if handle != "501":
+                added_mtexts.append(resolve_dxf_text_geometry(out_records[s:e]))
+    assert len(added_mtexts) == 1
+    tr_geom = added_mtexts[0]
+    # 原文顶边 y=20000、真实高度 4600 -> 真实底边 15400；译文顶边必须位于真实底边下方（不压原文第 2–4 行）
+    assert tr_geom.local_top <= 20000.0 - 4600.0 + 1e-6
+    assert tr_geom.obb.width <= 12500.0
+
+
+
