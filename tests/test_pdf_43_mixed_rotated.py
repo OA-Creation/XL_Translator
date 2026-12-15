@@ -1,4 +1,4 @@
-"""反馈 #43 复验两处修复的合成测试（开关 pdf_check_rotated_mixed、pdf_scan_mixed_page，默认关）。
+"""反馈 #43 复验两处修复的合成测试（开关 pdf_check_rotated_mixed、pdf_scan_mixed_page，批测第 9 批默认开）。
 
 1. 段落重排检查（pdf_check_rotated_mixed）：
    - 正例：含高比例数字的竖排「阿文/英文+发票号/日期」窄条（35%–51% 数字），以及 BabelDOC 写回时
@@ -175,9 +175,13 @@ def _draw_bar_chart_bg(width: int = 600, height: int = 840) -> Image.Image:
 # ---------------------------------------------------------------------------
 
 
-def test_new_switches_are_off_by_default(monkeypatch):
+def test_new_switches_are_on_by_default(monkeypatch):
     monkeypatch.delenv(env_name(PDF_CHECK_ROTATED_MIXED), raising=False)
     monkeypatch.delenv(env_name(PDF_SCAN_MIXED_PAGE), raising=False)
+    assert is_enabled(PDF_CHECK_ROTATED_MIXED)
+    assert is_enabled(PDF_SCAN_MIXED_PAGE)
+    monkeypatch.setenv(env_name(PDF_CHECK_ROTATED_MIXED), "0")
+    monkeypatch.setenv(env_name(PDF_SCAN_MIXED_PAGE), "0")
     assert not is_enabled(PDF_CHECK_ROTATED_MIXED)
     assert not is_enabled(PDF_SCAN_MIXED_PAGE)
 
@@ -288,7 +292,7 @@ def test_image_has_scanned_text_separates_embedded_scan_from_non_scan_background
     assert not image_has_scanned_text(_draw_bar_chart_bg())
 
 
-def test_mixed_scan_page_pdfium_positive_and_negative_cases(tmp_path):
+def test_mixed_scan_page_pdfium_positive_and_negative_cases(tmp_path, monkeypatch):
     import pypdfium2 as pdfium
 
     mixed_pdf = _make_pdf_with_image_and_text(
@@ -318,30 +322,30 @@ def test_mixed_scan_page_pdfium_positive_and_negative_cases(tmp_path):
         finally:
             doc.close()
 
-    # 开关关闭：保持旧行为（KIND_TEXT）
+    # 开关关闭（=0）：保持旧行为（KIND_TEXT）
     with mock.patch.dict(os.environ, {env_name(PDF_SCAN_MIXED_PAGE): "0"}):
         assert _pdfium_kind(mixed_pdf).kind == KIND_TEXT
 
-    # 开关打开：混合扫描页判 KIND_SCAN 并配合 pdf_scan_overlay_fallback 走原位替换
-    env_on = {env_name(PDF_SCAN_MIXED_PAGE): "1", env_name(PDF_SCAN_OVERLAY_FALLBACK): "1"}
-    with mock.patch.dict(os.environ, env_on):
-        pk = _pdfium_kind(mixed_pdf)
-        assert pk.kind == KIND_SCAN
-        assert scan_overlay_page(pk)
-        assert fallback_route(oversized=False, image_available=False, scan_overlay=True) == ROUTE_INPLACE
+    # 默认开启：混合扫描页判 KIND_SCAN 并配合默认开启的 pdf_scan_overlay_fallback 走原位替换
+    monkeypatch.delenv(env_name(PDF_SCAN_MIXED_PAGE), raising=False)
+    monkeypatch.delenv(env_name(PDF_SCAN_OVERLAY_FALLBACK), raising=False)
+    pk = _pdfium_kind(mixed_pdf)
+    assert pk.kind == KIND_SCAN
+    assert scan_overlay_page(pk)
+    assert fallback_route(oversized=False, image_available=False, scan_overlay=True) == ROUTE_INPLACE
 
-        # 各类负例仍为 KIND_TEXT，不误判
-        for label, sample in (
-            ("solid_bg", solid_bg_pdf),
-            ("cert_border", cert_pdf),
-            ("photo_cover", photo_pdf),
-            ("bar_chart", chart_pdf),
-            ("dense_prose_with_fig", dense_prose_with_scan_pdf),
-        ):
-            assert _pdfium_kind(sample).kind == KIND_TEXT, f"{label} should stay KIND_TEXT"
+    # 各类负例仍为 KIND_TEXT，不误判
+    for label, sample in (
+        ("solid_bg", solid_bg_pdf),
+        ("cert_border", cert_pdf),
+        ("photo_cover", photo_pdf),
+        ("bar_chart", chart_pdf),
+        ("dense_prose_with_fig", dense_prose_with_scan_pdf),
+    ):
+        assert _pdfium_kind(sample).kind == KIND_TEXT, f"{label} should stay KIND_TEXT"
 
 
-def test_classify_page_fitz_path_with_mock_page_respects_mixed_scan_switch():
+def test_classify_page_fitz_path_with_mock_page_respects_mixed_scan_switch(monkeypatch):
     """不依赖本机安装 PyMuPDF，直接覆盖 classify_page 的混合扫描页分支。"""
     im = _draw_embedded_invoice_bg(420, 594)
     samples = im.tobytes()
@@ -414,11 +418,11 @@ def test_classify_page_fitz_path_with_mock_page_respects_mixed_scan_switch():
     ):
         with mock.patch.dict(os.environ, {env_name(PDF_SCAN_MIXED_PAGE): "0"}):
             assert classify_page(_FakePage(), 2, oversized=False).kind == KIND_TEXT
-        with mock.patch.dict(os.environ, {env_name(PDF_SCAN_MIXED_PAGE): "1"}):
-            assert classify_page(_FakePage(), 2, oversized=False).kind == KIND_SCAN
+        monkeypatch.delenv(env_name(PDF_SCAN_MIXED_PAGE), raising=False)
+        assert classify_page(_FakePage(), 2, oversized=False).kind == KIND_SCAN
 
 
-def test_drop_text_layer_keeps_visible_text_when_mixed_page_switch_is_on():
+def test_drop_text_layer_keeps_visible_text_when_mixed_page_switch_is_on(monkeypatch):
     """混合扫描页走原位盖字时，即使 pdf_scan_hidden_text 关着也不应整页删掉顶层可见文字。"""
     import importlib
     import sys
@@ -433,11 +437,12 @@ def test_drop_text_layer_keeps_visible_text_when_mixed_page_switch_is_on():
 
     if "core.pdf_vector.runner" in sys.modules:
         runner_mod = importlib.import_module("core.pdf_vector.runner")
+        monkeypatch.delenv(env_name(PDF_SCAN_MIXED_PAGE), raising=False)
         with (
             mock.patch.object(runner_mod, "drop_hidden_text", side_effect=_fake_drop_hidden),
             mock.patch.dict(
                 os.environ,
-                {env_name(PDF_SCAN_HIDDEN_TEXT): "0", env_name(PDF_SCAN_MIXED_PAGE): "1"},
+                {env_name(PDF_SCAN_HIDDEN_TEXT): "0"},
             ),
         ):
             runner_mod._drop_text_layer(fake_page)
@@ -479,12 +484,12 @@ def test_fitz_end_to_end_check_pages_rotated_mixed(tmp_path, monkeypatch):
     _build(out_shattered, "应在三十天内付款。", [(660 - i * 32, chunk) for i, chunk in enumerate(chunks)])
     _build(out_translated, "应在三十天内付款。", [(650, "发票号：100000001 注册号：100 参考号：100/25/01")])
 
-    monkeypatch.setenv(env_name(PDF_CHECK_ROTATED_UNTRANSLATED), "1")
+    monkeypatch.delenv(env_name(PDF_CHECK_ROTATED_UNTRANSLATED), raising=False)
     monkeypatch.setenv(env_name(PDF_CHECK_ROTATED_MIXED), "0")
     old_v = check_pages(src_pdf, out_shattered, [1], target_lang="zh")[1]
     assert REASON_UNTRANSLATED not in old_v.reasons
 
-    monkeypatch.setenv(env_name(PDF_CHECK_ROTATED_MIXED), "1")
+    monkeypatch.delenv(env_name(PDF_CHECK_ROTATED_MIXED), raising=False)
     new_v = check_pages(src_pdf, out_shattered, [1], target_lang="zh")[1]
     assert REASON_UNTRANSLATED in new_v.reasons
 
@@ -492,7 +497,7 @@ def test_fitz_end_to_end_check_pages_rotated_mixed(tmp_path, monkeypatch):
     assert REASON_UNTRANSLATED not in ok_v.reasons
 
 
-def test_fitz_and_pdfium_agree_on_mixed_scan_and_non_scan_pages(tmp_path):
+def test_fitz_and_pdfium_agree_on_mixed_scan_and_non_scan_pages(tmp_path, monkeypatch):
     fitz = pytest.importorskip("fitz")
     import pypdfium2 as pdfium
 
@@ -503,14 +508,14 @@ def test_fitz_and_pdfium_agree_on_mixed_scan_and_non_scan_pages(tmp_path):
         tmp_path / "cert.pdf", _draw_certificate_border_bg(), SPARSE_ATTESTATION
     )
 
-    with mock.patch.dict(os.environ, {env_name(PDF_SCAN_MIXED_PAGE): "1"}):
-        for path, expected in ((mixed_pdf, KIND_SCAN), (cert_pdf, KIND_TEXT)):
-            with fitz.open(path) as doc:
-                fitz_kind = classify_page(doc[0], 1, oversized=False).kind
-            pdf = pdfium.PdfDocument(str(path))
-            try:
-                pdfium_kind = classify_page_pdfium(pdf[0], 1, oversized=False).kind
-            finally:
-                pdf.close()
-            assert fitz_kind == expected
-            assert pdfium_kind == expected
+    monkeypatch.delenv(env_name(PDF_SCAN_MIXED_PAGE), raising=False)
+    for path, expected in ((mixed_pdf, KIND_SCAN), (cert_pdf, KIND_TEXT)):
+        with fitz.open(path) as doc:
+            fitz_kind = classify_page(doc[0], 1, oversized=False).kind
+        pdf = pdfium.PdfDocument(str(path))
+        try:
+            pdfium_kind = classify_page_pdfium(pdf[0], 1, oversized=False).kind
+        finally:
+            pdf.close()
+        assert fitz_kind == expected
+        assert pdfium_kind == expected
