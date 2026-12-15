@@ -1,5 +1,30 @@
 # Translator 版本更新日志
 
+## V11.4.0
+
+记忆库新增「交给模型判断」与「记忆库体检」、只差首字母大小写不再报冲突；批测第 7 批（#678，PDF 扫描件无图模原位盖字 / 看不见文字层 / 竖排漏翻检查、记忆库整段复用首字母大写、CAD 补漏翻 / 合并拆字 / 汉字空格 / 图层上下文 / 仅译文防溢出与改短，共 13 个开关）与第 8 批（#682，PDF 目录条目排版）转默认开；PDF 双语对照拼页、Excel 合并行调行高与超大 CAD 图纸写回提速且可停止；扩展取字支持及时停止。仍默认关、不随本版生效的开关：`tm_fuzzy_examples`，以及等批测的 `pdf_check_rotated_mixed`、`pdf_scan_mixed_page`、`cad_layout_units`、`cad_target_language_check`、`cad_layout_core`（见 `docs/VERIFICATION_BATCHES.md`）。
+
+**新功能**
+- **记忆库「交给模型判断」与「记忆库体检」**（#660）：译法冲突区支持一键让「统一与复核」模型逐条判断（自动保存且未固定条目直接修改并可撤销，手动/固定条目只给建议）；「更多」菜单新增「记忆库体检」（规则先行、按原文分组送模型、支持只查新增或改过条目、按类勾选采纳与撤销）。
+
+**翻得更准与防溢出（批测第 7–8 批默认开，#678、#682）**
+- **PDF 扫描件与竖排 / 目录排版**：`pdf_scan_overlay_fallback`（无图像模型时扫描页 PP-OCR 识别后按底色原位盖字）、`pdf_scan_hidden_text`（带看不见文字层的可搜索扫描件按扫描页处理并保留可见页脚/水印）、`pdf_check_rotated_untranslated`（段落重排跳过 90°/270° 竖排漏翻时自动检出改道）、`pdf_inplace_toc_entries`（#674、#682，目录编号条目不再并成一行、虚词结尾接上缩进下一行、还原看图读字中的 HTML 转义）。
+- **记忆库大小写**（#659、#678）：只差首字母大小写不再报冲突并自动收掉旧同类待处理冲突（不在开关后）；`tm_standalone_case` 默认开，整段复用首字母按习惯自动大写。
+- **CAD 补漏翻与防溢出**（#678）：`cad_other_layouts`、`cad_dimension_text`、`cad_mleader_text`（其他布局、带 `<>` 尺寸标注与 `*D` 块、多重引线与图块属性及代理图形清理）；`cad_text_merge`、`cad_cjk_spaces`、`cad_layer_context`（仅译文合并拆行/逐字标题、去汉字间空格、按图层附短标签上下文）；`cad_shorten_to_fit`、`cad_loose_mtext_fit`、`cad_aligned_text_fit`（仅译文格内超长改短、格外多行文字与对齐/布满单行防溢出）。
+
+**提速**
+- **PDF 双语对照拼页提速**（#650）：每页在新文档拼好再整块导入、读页尺寸不加载整页，200 页带内嵌字体从约 69 秒降到约 9.7 秒，画面和文字一致。
+- **Excel 合并行自动调行高提速**（#651）：调整前行高直接读 xlsx，合并行成段读、成段设，数百合并行跨进程调用由数千次降为个位数。
+- **超大 CAD 图纸写回提速与可停止**（#679）：`core/cad_notes_layout.py`、`core/cad_translation.py`、`core/cad_text_merge.py` 等引入空间索引并复用几何计算，默认路径下实体密集大图写回提速（实测约 69 s → 40 s）且支持中途停止，输出逐字节不变（同 PR 中新排版核心的提速与停止随默认关开关留待后续版本开启）。
+
+**问题修复**
+- 用户装的扩展取字时按停止在 1 秒内结束子进程，不再等 120 秒超时（#652）。
+- Word / Excel 仅输出译文时阶段 3 状态文字如实显示「译文」而非「双语」；双语字幕跨条核对收紧（#653）。
+
+**开发和验证**
+- 退役 42 个已在 11.2.0 / 11.3.0 默认开着发出的内部开关（issue #666，#676、#677）。
+- PDF 反馈 #43 两处补修（#680：`pdf_check_rotated_mixed`、`pdf_scan_mixed_page`）与 CAD 新双语排版核心（#655–#657、#662–#664、#667、#668、#679、#683）及体检脚本（#654、#658、#669、#670、#672）均在默认关开关后，本版不开启；重拍 README 中英全部 8 张界面截图并补 #637 截图（#675、#681）；修两处测试稳定性（#648、#673）。
+
 ## V11.3.0
 
 CAD 写回排版大幅提速且全程可停止、Word / Excel / PPT / PDF 收尾提速；CAD 新增「分图层（可切换）」输出、PDF 可另存左右并排的双语对照版；模型用途合并为文本翻译 / 图像翻译 / 统一与复核三个；输出位置默认放回源文件夹，速率默认「自动」档并会随服务表现自动加速；帮助页分栏、设置页秒开；组件有新版时启动提示。仍默认关、不随本版生效的开关：`tm_fuzzy_examples`，以及等批测的 `pdf_scan_overlay_fallback`、`pdf_scan_hidden_text`、`pdf_check_rotated_untranslated`、`cad_other_layouts`、`cad_dimension_text`、`cad_mleader_text`、`cad_text_merge`、`cad_cjk_spaces`、`cad_layer_context`、`cad_shorten_to_fit`、`cad_loose_mtext_fit`、`cad_aligned_text_fit`（见 `docs/VERIFICATION_BATCHES.md`）。
