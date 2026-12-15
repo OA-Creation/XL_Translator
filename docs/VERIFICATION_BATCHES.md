@@ -231,7 +231,12 @@ compare 的 `label` 也要以 `batch-` 开头，否则占尺子主排队位。�
     - 需复核 `+0`（旧 41 → 新 41） / `-2`（旧 37 → 新 39） / `+3`（旧 43 → 新 40）（波动 6）。
   - 分方向观察：第 1 对四个方向全「没变差」；第 2 对中译英单项「变差了」（盲评 `-5`，波动 3），但第 1、3 对同方向盲评 `+1` / `+0`（「没变差」）；第 3 对法译中（盲评 `+14`）、中译法（检查点 `+3`）「变好了」。尺子 47 份样本不含扫描目录页，开关在非目录页不改译文，单项涨跌属模型波动。
   - 报告：`tests/quality_bench/results/reports/batch-8-off-*`。
-- **pdf-routes**：待补（off run 49418824747 / on run 49418842377 仍在运行）。
+- **`pdf-routes`（Linux 装段落重排组件；`icao-9303-p3` 下载 404 两边都没跑）**：
+  `batch-8-reflow-off`（run 49418824747）/ `batch-8-reflow-on`（run 49418842377）。
+  - 关（61 页；`arxiv-resnet` 10 页超时 `TimeoutExpired` 未跑完）：段落重排 27（44%）、经 Word 6、试 Word 没用上→原位 16、原位（图纸大页）12、整页图像 0、原样保留 0。
+  - 开（71 页；含 `arxiv-resnet` 段落重排 5、试 Word 没用上→原位 5）：段落重排 30（42%）、经 Word 5、试 Word 没用上→原位 23、原位（图纸大页）13、整页图像 0、原样保留 0。
+  - 段落重排占比 44% → 42% 在波动内、没有变少；`lecture-math` 第 1、3、5 页在开时改用原位替换，原位替换与段落重排两边都没通过检查（均有段落没有翻译）、取问题最少，属模型波动。
+  - 报告：`tests/quality_bench/results/pdf-routes/batch-8-reflow-off.md`、`tests/quality_bench/results/pdf-routes/batch-8-reflow-on.md`。
 - **样本边界**：尺子样本不含英文目录扫描页，本次尺子证明其他情况不变差；目录条目拆行、虚词续行与看图模型 HTML 转义还原由 `tests/test_pdf_toc_entries.py` 钉住。
 - 结果：`pdf_inplace_toc_entries` 改成默认开（本 PR）。
 
