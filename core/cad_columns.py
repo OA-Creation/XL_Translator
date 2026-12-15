@@ -171,6 +171,28 @@ def mtext_columns(body: Sequence[Any]) -> MTextColumns | None:
     )
 
 
+def is_placeable_column_mtext(
+    columns: MTextColumns | None,
+    *,
+    container_kind: str,
+    rotation_deg: float,
+    attachment_point: int,
+) -> bool:
+    """判断一段 MTEXT 是否会被 :func:`place_column_translations` 接管排布。
+
+    与 :func:`_column_texts` 保持同一口径：仅模型/图纸空间（``SPACE``）、近水平（``≤ 0.1°``）、
+    栏高 ``> 0`` 且左上对齐（``71=1``）的分栏文字才会由分栏引擎处理；其余（如 AutoCAD 常见的
+    单栏动态自动高度 ``71=2, 72=1, 41=0.0``、块内、旋转或非左上对齐 MTEXT）交过去会被静默丢弃。
+    """
+    if columns is None or getattr(columns, "height", 0.0) <= 0.0:
+        return False
+    if container_kind != "SPACE":
+        return False
+    if min(rotation_deg % 360.0, 360.0 - rotation_deg % 360.0) > 0.1:
+        return False
+    return attachment_point == 1
+
+
 def _main_fields(body: Sequence[Any]) -> dict[int, str]:
     fields: dict[int, str] = {}
     for record in body:
@@ -284,15 +306,17 @@ def _column_texts(
     for entity in entities:
         if entity.entity_type != "MTEXT" or entity.container[0] != "SPACE":
             continue
-        if min(entity.rotation % 360.0, 360.0 - entity.rotation % 360.0) > 0.1:
-            continue
         body = records[entity.start + 1:entity.end]
         columns = mtext_columns(body)
-        if columns is None or columns.height <= 0:
-            continue
         fields = _main_fields(body)
-        if _int(fields.get(71), 1) != 1:
+        if not is_placeable_column_mtext(
+            columns,
+            container_kind=entity.container[0],
+            rotation_deg=entity.rotation,
+            attachment_point=_int(fields.get(71), 1),
+        ):
             continue
+        assert columns is not None
         raw = _main_raw(body)
         paragraphs = _mtext_paragraphs(raw, entity.height)
         out[entity.entity_no] = _ColumnText(

@@ -42,10 +42,20 @@ import logging
 import math
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as _dc_replace
 from typing import Any
 
-from core.cad_control_codes import iter_cad_control_spans
+from core.cad_columns import is_placeable_column_mtext
+from core.cad_control_codes import iter_cad_control_spans, should_decode_dxf_unicode
+from core.text_language import (
+    FOREIGN,
+    LATIN_TARGET_LANGS,
+    NON_LATIN_SCRIPT_RE,
+    TARGET,
+    base_lang,
+    classify_text_language,
+    has_latin_words,
+)
 from core.cad_layout import (
     _DESCENDER,
     _MTEXT_LINE_SPACING,
@@ -3145,8 +3155,6 @@ def detect_v3_note_blocks(
             continue
         raw_items = note_items_from_text_entities(ents)
         # 回填真实图层与样式，便于写回阶段生成 <原图层>_TRANS 伴生图层。
-        from dataclasses import replace as _dc_replace
-
         enriched = [
             _dc_replace(
                 item,
@@ -3169,6 +3177,10 @@ def detect_v3_note_blocks(
                 if entity_no_to_head_id.get(eid) in candidate_head_ids
             )
             if translatable_hits >= 2:
+                if is_enabled(CAD_LAYOUT_CORE):
+                    # 多容器（模型空间 + 多个图块）逐容器聚类时 block_seq 各自从 1 起步，
+                    # 统一重编全局唯一 block_id，避免写回阶段后一容器覆盖前一容器的译文与图框。
+                    blk = _dc_replace(blk, block_id=f"N{len(detected_blocks) + 1}")
                 detected_blocks.append(blk)
 
     extra_texts: list[str] = []
@@ -3507,6 +3519,90 @@ class _SideTableJob:
     layer: str
     box: OrientedBox
     height: float
+    copied_keys: frozenset[str] = frozenset()
+
+
+def _preserve_cad_codes_text(value: str) -> str:
+    """剥离 MTEXT 字体/字高外壳、保留 ``%%132`` / ``%%c`` / ``\\S...;`` 等工程符号控制码（用于并排表原样抄写）。"""
+    if not value:
+        return ""
+    spans = iter_cad_control_spans(value)
+    if not spans:
+        return value
+    parts: list[str] = []
+    cursor = 0
+    for span in spans:
+        if span.start > cursor:
+            parts.append(value[cursor:span.start])
+        kind = span.kind
+        tok = span.text
+        if kind in {"percent", "stack", "symbol", "field"}:
+            parts.append(tok)
+        elif kind == "unicode":
+            try:
+                cp = int(tok[3:], 16)
+                parts.append(chr(cp) if should_decode_dxf_unicode(cp, value, span.end) else tok)
+            except ValueError as exc:
+                logger.debug("无效的 DXF Unicode 转义 %r，原样保留：%s", tok, exc)
+                parts.append(tok)
+        elif kind == "mtext_toggle":
+            if tok in {"\\P", "\\N"}:
+                parts.append("\n")
+        elif kind == "mtext_escape":
+            if tok == "\\~":
+                parts.append(" ")
+            elif len(tok) == 2:
+                parts.append(tok[1])
+        cursor = span.end
+    if cursor < len(value):
+        parts.append(value[cursor:])
+    return "".join(parts)
+
+
+_STANDALONE_LATIN_WORD_RE = re.compile(r"(?<![A-Za-zÀ-ÿ0-9])[A-Za-zÀ-ÿ]{3,}(?![A-Za-zÀ-ÿ0-9])")
+
+
+def _has_natural_latin(text: str) -> bool:
+    """含真实拉丁字母自然语言词（排除 HEA200 / HRB400 / KZ1 / C30 / PVC 这类编号或短缩写）。"""
+    if has_latin_words(text):
+        return True
+    words = _STANDALONE_LATIN_WORD_RE.findall(text)
+    return len(words) >= 2 or any(len(w) >= 4 for w in words)
+
+
+def _is_already_target_text(text: str, target_lang: str, *, table_has_non_latin: bool = False) -> bool:
+    """未翻译格内文字是否已属目标语（用于识别原图本身已双语的表格）。"""
+    stripped = text.strip()
+    if not stripped:
+        return False
+    if not target_lang:
+        return not has_cjk(stripped) and _has_natural_latin(stripped)
+    code = base_lang(target_lang)
+    if code in LATIN_TARGET_LANGS:
+        if classify_text_language(stripped, target_lang) == TARGET:
+            return True
+        # 中文等非拉丁图纸（如 zh→fr）里，图签常见自带英文/法文对照（如 P. MANAGER / ITEM NAME / Section）。
+        if table_has_non_latin and not has_cjk(stripped) and not NON_LATIN_SCRIPT_RE.search(stripped):
+            return _has_natural_latin(stripped)
+        return False
+    return classify_text_language(stripped, target_lang) == TARGET
+
+
+def _is_other_natural_language(text: str, target_lang: str) -> bool:
+    """未翻译格内文字是否属非目标自然语言（如 fr→zh 表里已被「已有译文」跳过未重翻的法文原文）。"""
+    stripped = text.strip()
+    if not stripped:
+        return False
+    code = base_lang(target_lang)
+    if not target_lang or code in LATIN_TARGET_LANGS:
+        if has_cjk(stripped) or NON_LATIN_SCRIPT_RE.search(stripped):
+            return True
+        if target_lang and _has_natural_latin(stripped):
+            return classify_text_language(stripped, target_lang) == FOREIGN
+        return False
+    if _is_already_target_text(stripped, target_lang):
+        return False
+    return _has_natural_latin(stripped) or bool(NON_LATIN_SCRIPT_RE.search(stripped))
 
 
 def _find_side_tables(
@@ -3522,6 +3618,7 @@ def _find_side_tables(
     container_extents: Mapping[tuple[str, str], float],
     table_blocks: Collection[str],
     text_style: Callable[[str, str], tuple[str, float, str]],
+    target_lang: str = "",
     max_cells: int = 400,
     text_index: Callable[[tuple[str, str]], _TextCenterIndex] | None = None,
     check_stop: Callable[[], None] | None = None,
@@ -3602,7 +3699,7 @@ def _find_side_tables(
             job = _side_table_job(
                 container, comp_cells, changed=changed, stats=stats, skip=skip, group_tails=group_tails,
                 head_ranges=head_ranges, obbs=nearby_obbs, text_style=text_style,
-                table_text=TableText,
+                table_text=TableText, target_lang=target_lang,
             )
             if job is not None:
                 jobs.append(job)
@@ -3621,6 +3718,7 @@ def _side_table_job(
     obbs: Sequence[tuple[int, DxfTextGeometry]],
     text_style: Callable[[str, str], tuple[str, float, str]],
     table_text: Any,
+    target_lang: str = "",
 ) -> _SideTableJob | None:
     rows = {round(c.y_mid, 6) for c in cells}
     cols = {round(c.x_mid, 6) for c in cells}
@@ -3631,6 +3729,8 @@ def _side_table_job(
     texts: list[Any] = []
     styles: list[str] = []
     hids: list[int] = []
+    copied_keys: set[str] = set()
+    orig_clean_by_key: dict[str, str] = {}
     layer = ""
     for hid, geom in obbs:
         cx, cy = geom.obb.cx, geom.obb.cy
@@ -3646,29 +3746,82 @@ def _side_table_job(
         if not inside:
             return None
         translation = str(changed[hid][1]).strip() if hid in changed else ""
-        text = translation or geom.clean_text.strip()
-        if not text:
-            continue
         if translation:
             if hid not in head_ranges:
                 return None
+            text = translation
             hids.append(hid)
             layer = layer or geom.layer
-        style, wf, font_class = text_style(text, geom.style)
+            style, wf, font_class = text_style(text, geom.style)
+        else:
+            # 未翻译格（编号、钢筋符号 %%13212@150、直径 %%c22 等）：保留 CAD 控制码与原字体样式，
+            # 避免 geom.clean_text 把 %%132 替换成字母 x 或换用不含 SHX 符号的译文字体。
+            text = _preserve_cad_codes_text(geom.text).strip() or geom.clean_text.strip()
+            if not text:
+                continue
+            style, wf, font_class = geom.style, geom.width_factor, geom.font_class
+            copied_keys.add(str(hid))
+        orig_clean_by_key[str(hid)] = geom.clean_text.strip()
         halign = (
             {1: 1, 4: 1, 2: 2}.get(geom.halign, 0) if geom.entity_type != "MTEXT"
             else {2: 1, 5: 1, 8: 1, 3: 2, 6: 2, 9: 2}.get(geom.attachment_point, 0)
         )
-        texts.append(table_text(str(hid), inside[0], text, geom.height, wf, font_class, halign, cy))
+        if halign == 0 and geom.line_count <= 1:
+            # 施工图常见 72=0（左对齐）但人工摆在格中央的标题/行号/数值列：按几何居中识别，避免并排表全部贴左。
+            cell = cells[inside[0]]
+            left_gap = geom.local_left - cell.x_min
+            right_gap = cell.x_max - geom.local_right
+            if (
+                abs(cx - cell.x_mid) <= 0.15 * cell.width
+                and left_gap >= 0.35 * max(right_gap, 0.0)
+                and (left_gap > 0.3 * geom.height or geom.obb.width >= 0.6 * cell.width)
+            ):
+                halign = 1
+        texts.append(table_text(str(hid), inside[0], text, geom.height, wf, font_class, halign, cy, cx))
         styles.append(style)
     if len(hids) < 2:
         return None
-    # 格里本来就有外文（图签「项目负责人 / P. MANAGER」、表头「截面 / Section」）：这是已经双语的表，
-    # 旁边再画一张只会把外文抄一遍、和译文挤在一格。不画并排表，译文在格里排。
-    translated_cells = {t.cell for t in texts if t.key in {str(hid) for hid in hids}}
+    # 原图本身已经是双语的表（zh→fr 图签「项目负责人 / P. MANAGER」、fr→zh 表头「基础编号 / Numéro」）：
+    # 旁边再画一张只会把整张已双语表重复抄一遍并把已有译文和新译文挤在一格。不画并排表，退回格内/局部排。
+    translated_keys = {str(hid) for hid in hids}
+    translated_cells = {t.cell for t in texts if t.key in translated_keys}
+    table_has_non_latin = any(
+        has_cjk(raw_clean) or bool(NON_LATIN_SCRIPT_RE.search(raw_clean))
+        for raw_clean in orig_clean_by_key.values()
+    )
     for t in texts:
-        if t.cell in translated_cells and t.key not in {str(hid) for hid in hids} and _LATIN_WORD_RE.search(t.text):
+        if (
+            t.cell in translated_cells
+            and t.key not in translated_keys
+            and _is_already_target_text(orig_clean_by_key.get(t.key, t.text), target_lang, table_has_non_latin=table_has_non_latin)
+        ):
             return None
+    by_cell_texts: dict[int, list[Any]] = {}
+    for t in texts:
+        by_cell_texts.setdefault(t.cell, []).append(t)
+    bilingual_cells = 0
+    for members in by_cell_texts.values():
+        has_target = False
+        has_other = False
+        for m in members:
+            clean = orig_clean_by_key.get(m.key, m.text)
+            if m.key in translated_keys:
+                has_other = True
+            else:
+                if _is_already_target_text(clean, target_lang, table_has_non_latin=table_has_non_latin):
+                    has_target = True
+                elif _is_other_natural_language(clean, target_lang):
+                    has_other = True
+                elif "\n" in clean:
+                    lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]
+                    if any(_is_already_target_text(ln, target_lang, table_has_non_latin=table_has_non_latin) for ln in lines):
+                        has_target = True
+                    if any(_is_other_natural_language(ln, target_lang) for ln in lines):
+                        has_other = True
+        if has_target and has_other:
+            bilingual_cells += 1
+            if bilingual_cells >= 2:
+                return None
     heights = sorted(t.char_height for t in texts)
     return _SideTableJob(
         container=container,
@@ -3680,10 +3833,8 @@ def _side_table_job(
         layer=layer,
         box=OrientedBox((left + right) / 2, (bottom + top) / 2, right - left, top - bottom, 0.0),
         height=heights[len(heights) // 2],
+        copied_keys=frozenset(copied_keys),
     )
-
-
-_LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]{3,}")
 
 
 @dataclass(frozen=True)
@@ -3843,6 +3994,7 @@ def _apply_layout_core(
     tick: Callable[[str, int, int], None],
     check_stop: Callable[[], None] | None,
     text_index: Callable[[tuple[str, str]], _TextCenterIndex] | None = None,
+    target_lang: str = "",
 ) -> None:
     """CAD 排版第 3、4 步：标签、表格格、引线标注、大段说明交给 :mod:`core.cad_layout_core` 排，再写回。"""
     from core.cad_layout_core import (
@@ -3947,7 +4099,7 @@ def _apply_layout_core(
         changed, stats=stats, skip=in_note_blocks | in_cell_stacks, group_tails=group_tails, head_ranges=head_ranges,
         entity_info_by_head=entity_info_by_head, obbs_by_container=obbs_by_container, find_cell=find_cell,
         container_extents=container_extents, table_blocks=table_blocks, text_style=text_style,
-        text_index=text_index, check_stop=check_stop,
+        target_lang=target_lang, text_index=text_index, check_stop=check_stop,
     ):
         if check_stop is not None:
             check_stop()
@@ -4000,9 +4152,18 @@ def _apply_layout_core(
         if unit.entity_type not in {"TEXT", "MTEXT", "ATTRIB"} or not str(translation).strip():
             continue
         start, end = head_ranges[hid]
-        if unit.entity_type == "MTEXT" and mtext_columns_fn(records[start + 1:end]) is not None:
-            continue
         ent, geom = entity_info_by_head[hid]
+        if (
+            unit.entity_type == "MTEXT"
+            and display_mode == "source_first"
+            and is_placeable_column_mtext(
+                mtext_columns_fn(records[start + 1:end]),
+                container_kind=ent.container[0],
+                rotation_deg=geom.rotation_deg,
+                attachment_point=geom.attachment_point,
+            )
+        ):
+            continue
         if ent.container[0] == "BLOCK" and ent.container[1] in table_blocks:
             continue
         h = geom.height
@@ -4118,14 +4279,16 @@ def _apply_layout_core(
                 xdata_kind=MARK_ADDED if can_mark else None, template=records[start],
             )
         styles = {text.key: style for text, style in zip(job.texts, job.styles)}
+        width_factors = {t.key: t.width_factor for t in job.texts}
         for placed in plan.texts:
             text = "\n".join(placed.lines)
+            is_copied = placed.key in job.copied_keys
             emitted += build_bilingual_mtext_records(
-                _encode_mtext_content(text, encode_text=encode_text, run_font=run_font),
+                _encode_mtext_content(text, encode_text=encode_text, run_font=None if is_copied else run_font),
                 x=placed.anchor[0], y=placed.anchor[1], height=placed.height, layer=layer,
                 handle=handles.next(), owner_handle=owner_handle,
                 style=styles[placed.key], attachment_point=placed.attachment, ref_width=0.0,
-                width_factor={t.key: t.width_factor for t in job.texts}[placed.key], paperspace=paperspace,
+                width_factor=width_factors[placed.key], paperspace=paperspace,
                 xdata_kind=MARK_ADDED if can_mark else None, template=records[start],
             )
         insert_at = _entity_insert_after(records, start, end)
@@ -4333,7 +4496,16 @@ def _apply_v3_bilingual_writeback(
     block_title_tr: dict[str, str] = {}
     block_contexts: dict[str, BlockSpaceContext] = {}
 
+    layout_core_on = is_enabled(CAD_LAYOUT_CORE)
+    seen_block_ids: set[str] = set()
     for blk in note_ctx.blocks:
+        if layout_core_on:
+            if blk.block_id in seen_block_ids:
+                seq = len(seen_block_ids) + 1
+                while f"N{seq}" in seen_block_ids:
+                    seq += 1
+                blk = _dc_replace(blk, block_id=f"N{seq}")
+            seen_block_ids.add(blk.block_id)
         clause_map: dict[int, str] = {}
         for clause in blk.clauses:
             src_key = clause.kv_key if clause.is_kv_dotted and clause.kv_key else clause.source_text
@@ -4685,6 +4857,7 @@ def _apply_v3_bilingual_writeback(
             tick=tick,
             check_stop=check_stop,
             text_index=get_text_center_index,
+            target_lang=str(getattr(options, "target_lang", "") or ""),
         )
 
     # 按当前 records 逆序处理 Tier 2，避免增删实体影响前置下标。
