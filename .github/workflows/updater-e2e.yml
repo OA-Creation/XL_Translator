@@ -1,0 +1,213 @@
+name: Updater E2E test (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - updater-e2e-test
+
+permissions:
+  contents: read
+
+jobs:
+  windows-updater-e2e:
+    name: Windows real updater E2E (NSIS exe + zipped NSIS + negative tests)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CURRENT_VERSION: "11.4.0"
+      TARGET_VERSION: "11.4.1"
+      E2E_PORT: "18765"
+    steps:
+      - uses: actions/checkout@v6.0.3
+
+      - name: Confirm the runner is x64
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PROCESSOR_ARCHITECTURE" = "AMD64"
+
+      - uses: actions/setup-python@v6.2.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+            constraints-release-py311.txt
+
+      - name: Create Python 3.11 build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .venv
+          ./.venv/Scripts/python.exe --version
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install build dependencies and compile frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHON_BIN=./.venv/Scripts/python.exe
+          "$PYTHON_BIN" -m pip install --upgrade --constraint constraints-release-py311.txt pip
+          "$PYTHON_BIN" -m pip install --constraint constraints-release-py311.txt --requirement requirements-build.txt
+          "$PYTHON_BIN" -m pip install --requirement constraints-release-py311.txt
+          npm ci --prefix ui
+          npm run build --prefix ui
+
+      - name: Build frozen Python sidecar once
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./.venv/Scripts/python.exe scripts/build_tauri_sidecar.py \
+            --python ./.venv/Scripts/python.exe
+
+      - name: Generate throwaway minisign key pairs
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYS_DIR="$RUNNER_TEMP/updater-e2e-keys"
+          mkdir -p "$KEYS_DIR"
+          KEYS_DIR_WIN="$(cygpath -w "$KEYS_DIR")"
+          TAURI_JS="$(cygpath -w "$(pwd)/ui/node_modules/@tauri-apps/cli/tauri.js")"
+          # Primary throwaway key pair embedded into both test builds via --config override.
+          node "$TAURI_JS" signer generate --ci -f -p "" -w "$KEYS_DIR_WIN\\primary.key"
+          # Second throwaway key pair used for the wrong-signature negative test.
+          node "$TAURI_JS" signer generate --ci -f -p "" -w "$KEYS_DIR_WIN\\wrong.key"
+          test -s "$KEYS_DIR/primary.key"
+          test -s "$KEYS_DIR/primary.key.pub"
+          test -s "$KEYS_DIR/wrong.key"
+          echo "E2E_KEYS_DIR=$KEYS_DIR" >> "$GITHUB_ENV"
+
+      - name: Build current (11.4.0) and update (11.4.1) NSIS bundles with test-only config override
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK_DIR="$RUNNER_TEMP/updater-e2e-work"
+          ARTIFACTS_DIR="$WORK_DIR/built"
+          mkdir -p "$ARTIFACTS_DIR"
+          WORK_DIR_WIN="$(cygpath -w "$WORK_DIR")"
+          ARTIFACTS_DIR_WIN="$(cygpath -w "$ARTIFACTS_DIR")"
+          TAURI_JS="$(cygpath -w "$(pwd)/ui/node_modules/@tauri-apps/cli/tauri.js")"
+
+          ./.venv/Scripts/python.exe - "$E2E_KEYS_DIR/primary.key.pub" "$WORK_DIR" "$CURRENT_VERSION" "$TARGET_VERSION" "$E2E_PORT" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          pubkey = Path(sys.argv[1]).read_text(encoding="utf-8").strip()
+          work_dir = Path(sys.argv[2])
+          cur_ver, tgt_ver, port = sys.argv[3], sys.argv[4], sys.argv[5]
+
+          base = {
+              "build": {"beforeBuildCommand": ""},
+              "plugins": {
+                  "updater": {
+                      "pubkey": pubkey,
+                      "endpoints": [f"http://127.0.0.1:{port}/latest.json"],
+                      "dangerousInsecureTransportProtocol": True,
+                      "windows": {"installMode": "passive"},
+                  }
+              },
+          }
+          cur_cfg = {**base, "version": cur_ver}
+          tgt_cfg = {**base, "version": tgt_ver, "bundle": {"createUpdaterArtifacts": True}}
+          (work_dir / "override-current.json").write_text(json.dumps(cur_cfg, indent=2), encoding="utf-8")
+          (work_dir / "override-target.json").write_text(json.dumps(tgt_cfg, indent=2), encoding="utf-8")
+          PY
+
+          # Build 1: "current" installer at CURRENT_VERSION (unsigned for updates, verifies against primary pubkey)
+          rm -rf src-tauri/target/release/bundle/nsis
+          (
+            cd src-tauri
+            node "$TAURI_JS" build --ci --bundles nsis --features updater-e2e --config "$WORK_DIR_WIN\\override-current.json"
+          )
+          CUR_EXE="$(find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*.exe' | head -n 1)"
+          test -f "$CUR_EXE"
+          cp "$CUR_EXE" "$ARTIFACTS_DIR/Translator_${CURRENT_VERSION}_x64-setup.exe"
+
+          # Build 2: "update" installer at TARGET_VERSION with real release createUpdaterArtifacts: true (.exe + .exe.sig)
+          rm -rf src-tauri/target/release/bundle/nsis
+          export TAURI_SIGNING_PRIVATE_KEY
+          TAURI_SIGNING_PRIVATE_KEY="$(cat "$E2E_KEYS_DIR/primary.key")"
+          export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+          (
+            cd src-tauri
+            node "$TAURI_JS" build --ci --bundles nsis --features updater-e2e --config "$WORK_DIR_WIN\\override-target.json"
+          )
+          TGT_EXE="$(find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*.exe' | head -n 1)"
+          TGT_SIG="$(find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*.exe.sig' | head -n 1)"
+          test -f "$TGT_EXE"
+          test -s "$TGT_SIG"
+          cp "$TGT_EXE" "$ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe"
+          cp "$TGT_SIG" "$ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe.sig"
+
+          # Also wrap the NSIS .exe in a .zip and sign it so we explicitly exercise zip 9.9.0's extract_zip path.
+          ZIP_PATH="$ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe.zip"
+          ZIP_PATH_WIN="$ARTIFACTS_DIR_WIN\\Translator_${TARGET_VERSION}_x64-setup.exe.zip"
+          ./.venv/Scripts/python.exe - "$ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe" "$ZIP_PATH" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+
+          exe = Path(sys.argv[1])
+          out_zip = Path(sys.argv[2])
+          with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              zf.write(exe, arcname=exe.name)
+          PY
+
+          node "$TAURI_JS" signer sign --app-version "$TARGET_VERSION" "$ZIP_PATH_WIN" < /dev/null
+          test -s "${ZIP_PATH}.sig"
+
+          # Sign a copy with the wrong throwaway key for the wrong-signature negative test.
+          WRONG_ZIP_COPY="$ARTIFACTS_DIR/wrong_sig_input.zip"
+          WRONG_ZIP_COPY_WIN="$ARTIFACTS_DIR_WIN\\wrong_sig_input.zip"
+          cp "$ZIP_PATH" "$WRONG_ZIP_COPY"
+          TAURI_SIGNING_PRIVATE_KEY="$(cat "$E2E_KEYS_DIR/wrong.key")" \
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
+            node "$TAURI_JS" signer sign --app-version "$TARGET_VERSION" "$WRONG_ZIP_COPY_WIN" < /dev/null
+          mv "${WRONG_ZIP_COPY}.sig" "$ARTIFACTS_DIR/Translator_${TARGET_VERSION}_wrong.zip.sig"
+          rm -f "$WRONG_ZIP_COPY"
+
+          ls -lh "$ARTIFACTS_DIR"
+          echo "E2E_WORK_DIR=$WORK_DIR" >> "$GITHUB_ENV"
+          echo "E2E_ARTIFACTS_DIR=$ARTIFACTS_DIR" >> "$GITHUB_ENV"
+
+      - name: Run Windows real in-app updater E2E suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./.venv/Scripts/python.exe scripts/updater_e2e_harness.py \
+            --platform windows \
+            --port "$E2E_PORT" \
+            --current-version "$CURRENT_VERSION" \
+            --target-version "$TARGET_VERSION" \
+            --work-dir "$E2E_WORK_DIR/run" \
+            --current-installer "$E2E_ARTIFACTS_DIR/Translator_${CURRENT_VERSION}_x64-setup.exe" \
+            --update-exe "$E2E_ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe" \
+            --update-exe-sig "$E2E_ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe.sig" \
+            --update-zip "$E2E_ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe.zip" \
+            --update-zip-sig "$E2E_ARTIFACTS_DIR/Translator_${TARGET_VERSION}_x64-setup.exe.zip.sig" \
+            --wrong-zip-sig "$E2E_ARTIFACTS_DIR/Translator_${TARGET_VERSION}_wrong.zip.sig" \
+            2>&1 | tee "$E2E_WORK_DIR/e2e-stdout.log"
+
+      - name: Upload E2E logs as artifacts
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: windows-updater-e2e-logs
+          path: |
+            ${{ env.E2E_WORK_DIR }}/e2e-stdout.log
+            ${{ env.E2E_WORK_DIR }}/run/logs
+          if-no-files-found: warn

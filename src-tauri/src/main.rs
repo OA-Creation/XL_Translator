@@ -18,6 +18,9 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
+#[cfg(feature = "updater-e2e")]
+mod updater_e2e;
+
 // First launch is the slow case: Gatekeeper (macOS) and Defender/AV real-time
 // scanning (Windows) both scan the entire freshly-extracted PyInstaller onedir
 // before letting the sidecar's first instruction execute, and 12s was tight
@@ -908,6 +911,9 @@ impl Drop for SidecarShutdownHook {
 }
 
 fn main() {
+    #[cfg(feature = "updater-e2e")]
+    updater_e2e::apply_early_env();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
@@ -928,12 +934,18 @@ fn main() {
                     app.resources_table().add(SidecarShutdownHook {
                         handle: app.handle().clone(),
                     });
+                    #[cfg(feature = "updater-e2e")]
+                    updater_e2e::maybe_start(app.handle().clone());
                 }
                 Err(error) => {
                     // No running sidecar to hand out, but commands that pull
                     // `State<'_, SidecarState>` still need the type managed or
                     // Tauri rejects the IPC call outright.
                     app.manage(SidecarState(Mutex::new(None)));
+                    #[cfg(feature = "updater-e2e")]
+                    if updater_e2e::handle_sidecar_failure(&error) {
+                        std::process::exit(1);
+                    }
                     let handle = app.handle().clone();
                     // `blocking_show()` hops the actual dialog work onto the main
                     // thread via `run_on_main_thread` and blocks the *calling*

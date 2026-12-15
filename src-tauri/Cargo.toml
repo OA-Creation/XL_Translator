@@ -6,6 +6,11 @@ authors = ["OA"]
 license = "MIT"
 edition = "2021"
 
+[features]
+# Opt-in headless E2E driver for testing the real in-app updater end-to-end.
+# Never enabled in release builds.
+updater-e2e = []
+
 [build-dependencies]
 tauri-build = { version = "~2.7.6", features = [] }
 
