@@ -470,8 +470,9 @@ def test_scan_counts_a_dwg_from_the_cache_and_lists_others_as_pending(tmp_path):
 
 
 def test_scan_leaves_large_drawings_to_the_per_drawing_count_and_remembers_it(tmp_path, monkeypatch):
-    """关闭共用解析缓存（TRANSLATOR_PARSE_CACHE=0）时保持旧行为：大图纸不在扫描里解析，
-    逐张统计数过之后同样的语言对重扫直接用记下的数，换了目标语言就重新等统计。
+    """大图纸不在扫描里解析（那是一次没有进度的请求，界面会一直停在「读取中」）。
+
+    逐张统计数过之后，同样的语言对重扫直接用记下的数；换了目标语言就重新等统计。
     """
     import core.cad_translation as cad
 
@@ -482,6 +483,7 @@ def test_scan_leaves_large_drawings_to_the_per_drawing_count_and_remembers_it(tm
     converted = tmp_path / "big.dwg"
     converted.write_text(_framed_drawing(), encoding="utf-8")
     cache = CadDxfCache(tmp_path / "cache")
+    cache.store(converted, drawing)
     fr = CadPipelineOptions(target_lang="fr")
 
     def parse_forbidden(text):
@@ -495,8 +497,7 @@ def test_scan_leaves_large_drawings_to_the_per_drawing_count_and_remembers_it(tm
             assert not summary.needs_conversion
 
     for path in (drawing, converted):
-        conv = CountingConverter() if path.suffix == ".dwg" else None
-        inspected = inspect_cad_file(path, converter=conv, cache=cache, options=fr).summary
+        inspected = inspect_cad_file(path, converter=None, cache=cache, options=fr).summary
         with monkeypatch.context() as patch:
             patch.setattr(cad, "_parse_dxf", parse_forbidden)
             again = scan_cad_file(path, converter_available=True, options=fr, cache=cache)

@@ -618,6 +618,58 @@ def test_kill_switch_zero_writes_nothing_to_parse_v1(
     assert parse_cache.default_parse_cache().memory.stats()["heavy_entries"] == 0
 
 
+def test_kill_switch_zero_keeps_legacy_cad_dxf_v1_conversion_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With TRANSLATOR_PARSE_CACHE=0, DWG->DXF still uses legacy cad-dxf-v1 (flat root,
+    path+size+mtime_ns key, prune keeps dir), while parse-v1 and L1 remain unused.
+    """
+    monkeypatch.setenv("TRANSLATOR_PARSE_CACHE", "0")
+    cache = default_cad_cache()
+    assert cache.root == parse_cache.legacy_cad_cache_root()
+
+    dwg_a = tmp_path / "plan_a.dwg"
+    dwg_b = tmp_path / "plan_b.dwg"
+    content = _sample_dxf()
+    dwg_a.write_text(content, encoding="utf-8")
+    dwg_b.write_text(content, encoding="utf-8")
+
+    converter = _VersionedConverter()
+    first = inspect_cad_file(dwg_a, converter=converter, cache=cache, options=CadPipelineOptions(target_lang="en"))
+    assert first.converted is True
+    assert len(converter.calls) == 1
+    # Flat *.dxf directly under legacy cad-dxf-v1 root.
+    assert len(list(cache.root.glob("*.dxf"))) == 1
+
+    # Second inspect and translate reuse the legacy conversion without reconverting.
+    again = inspect_cad_file(dwg_a, converter=converter, cache=cache, options=CadPipelineOptions(target_lang="en"))
+    assert again.converted is False
+    assert len(converter.calls) == 1
+
+    # Legacy key includes path, so a distinct path with identical bytes misses under switch=0.
+    assert cache.lookup(dwg_b) is None
+
+    # Translate reuses cached DXF from cad-dxf-v1 (only readback verify calls dwg_to_dxf).
+    messages: list[str] = []
+    CadTranslationPipeline(
+        converter=converter,
+        translator=_fake_translator,
+        progress=lambda event: messages.append(event.message),
+        dxf_cache=cache,
+    ).translate_file(dwg_a, tmp_path / "out" / "plan_a_en.dwg", options=CadPipelineOptions(target_lang="en"))
+    assert len(converter.calls) == 2
+    assert "已使用添加文件时转换好的图纸，无需再次转换格式" in messages
+
+    # prune() under switch=0 must not delete the legacy directory, and parse-v1 stays untouched.
+    cache.prune()
+    assert cache.root.is_dir()
+    assert len(list(cache.root.glob("*.dxf"))) == 1
+    parse_root = parse_cache.default_parse_cache().root
+    assert not parse_root.exists() or list(parse_root.rglob("*")) == []
+    assert parse_cache.default_parse_cache().memory.stats()["light_entries"] == 0
+    assert parse_cache.default_parse_cache().memory.stats()["heavy_entries"] == 0
+
+
 def test_previously_translated_dxf_retranslate_byte_identical_off_cold_warm(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

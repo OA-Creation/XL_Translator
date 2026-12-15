@@ -1,12 +1,14 @@
 """DWG → DXF conversions backed by the shared two-tier parse cache (L2 Tier B).
 
-DWG 要先经外部转换器转成 DXF 才能读，一张图几秒到几分钟。转换结果统一存入共用解析缓存
-``<APP_DATA_DIR>/cache/parse-v1/`` 的 ``cad.dxf_convert`` 命名空间（Tier B）：
+DWG 要先经外部转换器转成 DXF 才能读，一张图几秒到几分钟。默认启用共用解析缓存时，转换
+结果统一存入 ``<APP_DATA_DIR>/cache/parse-v1/`` 的 ``cad.dxf_convert`` 命名空间（Tier B）：
 
 - 缓存键仅包含源文件字节内容 SHA-256、转换器指纹（版本或可执行文件大小与修改时间）以及目标
   DXF 版本（支持默认的 ``ACAD2018`` 与老版本分栏拆分所需的 ``ACAD2007``），绝不写入源文件路径
   或文件名：移动、重命名或复制图纸仍可命中，改写内容或升级转换工具自动失效。
-- 环境变量 ``TRANSLATOR_PARSE_CACHE=0`` 时彻底旁路（不读不写），恢复原始直转行为。
+- 环境变量 ``TRANSLATOR_PARSE_CACHE=0`` 时，新解析缓存旁路，DWG→DXF 转换缓存回退到原有的
+  ``cad-dxf-v1`` 行为（相同目录、相同 ``path + size + mtime_ns`` 键、相同清理逻辑，不删除旧目录），
+  保持与本 PR 前完全一致的旧行为。
 - 缓存只是加速，读写出错一律降级为未命中，绝不阻塞翻译。
 """
 
@@ -14,8 +16,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -120,7 +124,11 @@ def _copy_file_with_sha256(source: Path, destination: Path) -> str:
 
 
 class CadDxfCache:
-    """Content-addressed DWG → DXF conversion cache backed by ``SharedParseCache``."""
+    """Content-addressed DWG → DXF conversion cache backed by ``SharedParseCache``.
+
+    When ``TRANSLATOR_PARSE_CACHE=0``, falls back to the legacy flat ``cad-dxf-v1``
+    behaviour (same root, ``path + size + mtime_ns`` key, and prune policy).
+    """
 
     def __init__(
         self,
@@ -132,6 +140,7 @@ class CadDxfCache:
     ) -> None:
         self.max_bytes = max_bytes
         self.max_age_seconds = max_age_seconds
+        self._explicit_root: Path | None = Path(root) if root is not None else None
         if parse_cache_instance is not None:
             self._parse_cache = parse_cache_instance
             self._resolve_default_oda = True
@@ -149,8 +158,15 @@ class CadDxfCache:
             self._parse_cache = parse_cache.SharedParseCache(disk=disk)
             self._resolve_default_oda = False
 
+    def _legacy_root(self) -> Path:
+        if self._explicit_root is not None:
+            return self._explicit_root
+        return parse_cache.legacy_cad_cache_root()
+
     @property
     def root(self) -> Path:
+        if not parse_cache.parse_cache_enabled():
+            return self._legacy_root()
         return self._parse_cache.root
 
     @property
@@ -161,6 +177,94 @@ class CadDxfCache:
         fp = converter_fingerprint(converter, resolve_default_oda=self._resolve_default_oda)
         return f"{CAD_CONV_VER}:{fp}"
 
+    # ── Legacy cad-dxf-v1 path (active only when TRANSLATOR_PARSE_CACHE=0) ────
+
+    @staticmethod
+    def _legacy_key(source: Path) -> str | None:
+        try:
+            stat = source.stat()
+        except OSError as exc:
+            logger.debug(f"[CAD] 计算旧版转换缓存键失败：{exc!r}")
+            return None
+        identity = f"{source.resolve()}\0{stat.st_size}\0{stat.st_mtime_ns}"
+        return hashlib.sha256(identity.encode("utf-8", "surrogatepass")).hexdigest()
+
+    def _legacy_entry(self, source: Path) -> Path | None:
+        key = self._legacy_key(source)
+        return self._legacy_root() / f"{key}.dxf" if key else None
+
+    def _legacy_lookup(self, source: Path, *, dxf_version: str) -> Path | None:
+        if normalize_dxf_version(dxf_version) != DEFAULT_DXF_VERSION:
+            return None
+        entry = self._legacy_entry(source)
+        if entry is None or not entry.is_file():
+            return None
+        try:
+            os.utime(entry)
+        except OSError as exc:
+            logger.debug(f"[CAD] 更新旧版缓存文件访问时间失败（忽略）：{exc!r}")
+        return entry
+
+    def _legacy_store(self, source: Path, dxf: str | Path, *, dxf_version: str) -> Path | None:
+        if normalize_dxf_version(dxf_version) != DEFAULT_DXF_VERSION:
+            return None
+        entry = self._legacy_entry(source)
+        if entry is None:
+            return None
+        legacy_root = self._legacy_root()
+        temporary: str | None = None
+        try:
+            legacy_root.mkdir(parents=True, exist_ok=True)
+            handle, temporary = tempfile.mkstemp(dir=legacy_root, suffix=".part")
+            os.close(handle)
+            shutil.copyfile(dxf, temporary)
+            os.replace(temporary, entry)
+        except OSError as exc:
+            logger.warning(f"[CAD] 无法缓存转换后的图纸：{exc!r}")
+            if temporary:
+                Path(temporary).unlink(missing_ok=True)
+            return None
+        self._legacy_prune()
+        return entry
+
+    def _legacy_prune(self) -> None:
+        legacy_root = self._legacy_root()
+        try:
+            entries = [path for path in legacy_root.glob("*.dxf") if path.is_file()]
+        except OSError as exc:
+            logger.debug(f"[CAD] 扫描旧版缓存目录失败（忽略）：{exc!r}")
+            return
+        now = time.time()
+        survivors: list[tuple[float, int, Path]] = []
+        for path in entries:
+            try:
+                stat = path.stat()
+            except OSError as exc:
+                logger.debug(f"[CAD] 读取旧版缓存文件状态失败（跳过）：{exc!r}")
+                continue
+            if now - stat.st_mtime > self.max_age_seconds:
+                path.unlink(missing_ok=True)
+                continue
+            survivors.append((stat.st_mtime, stat.st_size, path))
+        total = sum(size for _mtime, size, _path in survivors)
+        for _mtime, size, path in sorted(survivors):
+            if total <= self.max_bytes:
+                break
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.debug(f"[CAD] 淘汰旧版缓存文件失败（跳过）：{exc!r}")
+                continue
+            total -= size
+        for leftover in legacy_root.glob("*.part"):
+            try:
+                if now - leftover.stat().st_mtime > 3600:
+                    leftover.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.debug(f"[CAD] 清理旧版残留 .part 文件失败（忽略）：{exc!r}")
+
+    # ── Unified API ───────────────────────────────────────────────────────────
+
     def key(
         self,
         source: str | Path,
@@ -169,9 +273,12 @@ class CadDxfCache:
         converter: Any = None,
         source_sha256: str | None = None,
     ) -> str | None:
-        """Build the content-addressed cache key for ``source`` (never includes path/name)."""
+        """Build the cache key for ``source`` (content-hash only when parse cache is on)."""
+        src = Path(source)
+        if not parse_cache.parse_cache_enabled():
+            return self._legacy_key(src)
         try:
-            src_sha = source_sha256 or self._parse_cache.hash_file(Path(source))
+            src_sha = source_sha256 or self._parse_cache.hash_file(src)
         except OSError as exc:
             logger.debug(f"[CAD] 计算转换缓存键失败：{exc!r}")
             return None
@@ -195,10 +302,11 @@ class CadDxfCache:
         Callers must open or copy the returned path right away and never retain it
         across later operations (a concurrent ``prune()`` may unlink it).
         """
+        src = Path(source)
         if not parse_cache.parse_cache_enabled():
-            return None
+            return self._legacy_lookup(src, dxf_version=dxf_version)
         cache_key = self.key(
-            source,
+            src,
             dxf_version=dxf_version,
             converter=converter,
             source_sha256=source_sha256,
@@ -263,11 +371,12 @@ class CadDxfCache:
         converter: Any = None,
         source_sha256: str | None = None,
     ) -> Path | None:
-        """Atomically store a freshly converted DXF into L2 Tier B."""
+        """Atomically store a freshly converted DXF into L2 Tier B (or legacy cache if switch=0)."""
+        src = Path(source)
         if not parse_cache.parse_cache_enabled():
-            return None
+            return self._legacy_store(src, dxf, dxf_version=dxf_version)
         cache_key = self.key(
-            source,
+            src,
             dxf_version=dxf_version,
             converter=converter,
             source_sha256=source_sha256,
@@ -299,12 +408,17 @@ class CadDxfCache:
         """Populate ``destination`` from cache or run ``convert_fn`` under SingleFlight.
 
         Returns ``(converted_by_this_call, dxf_sha256)``. When ``TRANSLATOR_PARSE_CACHE=0``
-        the cache and SingleFlight are bypassed completely.
+        SingleFlight and ``parse-v1`` are bypassed and the legacy ``cad-dxf-v1`` lookup/store
+        path is used instead.
         """
         src = Path(source)
         dest = Path(destination)
         if not parse_cache.parse_cache_enabled():
+            legacy_sha = self.copy_to_with_hash(src, dest, dxf_version=dxf_version)
+            if legacy_sha is not None:
+                return False, legacy_sha
             convert_fn(src, dest)
+            self._legacy_store(src, dest, dxf_version=dxf_version)
             return True, self._hash_direct(dest)
 
         cache_key = self.key(
@@ -389,8 +503,11 @@ class CadDxfCache:
         return digest.hexdigest()
 
     def prune(self) -> None:
+        if not parse_cache.parse_cache_enabled():
+            self._legacy_prune()
+            return
         self._parse_cache.prune()
-        if self._resolve_default_oda and parse_cache.parse_cache_enabled():
+        if self._resolve_default_oda:
             legacy = parse_cache.legacy_cad_cache_root()
             if legacy.exists() and not legacy.is_symlink():
                 try:
