@@ -28,7 +28,7 @@ Removed on 2026-12-14 (issue #666), core and flow switches: ``ordered_batching``
 ``user_rules_skip_memory`` and the seven ``align_*`` switches.
 
 What is left: four experiment knobs that stay off (``skeleton_first``, ``json_output``, ``sampling_temperature``,
-``tm_fuzzy_examples``) so the ruler can measure them again, switches turned on in verification batch 7 (kept one
+``tm_fuzzy_examples``) so the ruler can measure them again, switches turned on in verification batches 7 and 8 (kept one
 release as rollback), and switches waiting for a verification batch or decision (docs/VERIFICATION_BATCHES.md).
 """
 
@@ -79,7 +79,7 @@ PDF_SCAN_MIXED_PAGE = "pdf_scan_mixed_page"
 # 时下一行是另一条；以前标题和引导点被识别成两截，标题像排满了一行，「6.4…」「6.5…」并成一条译、写在一行里。
 # 以虚词结尾（「…Performance of」）、下一行缩进的接成一条（悬挂缩进最多 10 个行高，不要求排满），不再留下「检验of」。
 # 看图模型逐框读出的字里的 HTML 转义（「&nbsp;61」）还原成字（core.pdf_page_text_list.read_boxes_with_model），
-# 本地识别读到的字本来就有的不动。会改译文，先默认关，等批测（事项 178）。
+# 本地识别读到的字本来就有的不动。会改译文；批测第 8 批（2026-12-15）不变差后默认开（事项 178）。
 PDF_INPLACE_TOC_ENTRIES = "pdf_inplace_toc_entries"
 
 # CAD 仅译文：四周没有格线的多行文字（说明、图名、引出注释）译文变长时也防溢出（core.cad_loose_mtext）。
@@ -144,7 +144,7 @@ _DEFAULTS: dict[str, bool] = {
     CAD_LOOSE_MTEXT_FIT: True,
     CAD_ALIGNED_TEXT_FIT: True,
     PDF_SCAN_OVERLAY_FALLBACK: True,
-    PDF_INPLACE_TOC_ENTRIES: False,
+    PDF_INPLACE_TOC_ENTRIES: True,
     PDF_SCAN_HIDDEN_TEXT: True,
     PDF_CHECK_ROTATED_UNTRANSLATED: True,
     PDF_CHECK_ROTATED_MIXED: False,
