@@ -112,7 +112,7 @@
 
 | 类型 | 支持的服务 |
 |---|---|
-| 云端 | OpenAI、Claude、DeepSeek、智谱 GLM、阿里百炼、硅基流动，以及其他 OpenAI 兼容接口 |
+| 云端 | OpenAI、Claude、DeepSeek、智谱 GLM、阿里百炼、火山方舟、Kimi、MiniMax、腾讯云、百度千帆、硅基流动、小米 MiMo（含国内主流 Coding Plan / Token Plan 套餐预设），以及其他 OpenAI 兼容接口 |
 | 本地 | Ollama、LM Studio 及其他 OpenAI 兼容的本地服务 |
 | PDF 扫描页与图片 | 需要支持图像生成的模型；文本翻译模型能识别图片时，扫描页上的字读得更准 |
 
