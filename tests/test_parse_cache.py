@@ -743,7 +743,7 @@ def test_sqlite_wal_fallback_works_cleanly(monkeypatch: pytest.MonkeyPatch, tmp_
 
         def execute(self, sql: str, *args, **kwargs):
             if "journal_mode" in sql.lower():
-                raise sqlite3.OperationalError("database is locked / WAL unsupported")
+                raise sqlite3.OperationalError("WAL mode is not supported on this filesystem")
             return self._inner.execute(sql, *args, **kwargs)
 
         def __getattr__(self, name: str):
@@ -759,6 +759,79 @@ def test_sqlite_wal_fallback_works_cleanly(monkeypatch: pytest.MonkeyPatch, tmp_
     assert store.put_bytes(key, namespace="pdf.doc_kinds", tier=parse_cache.TIER_A, ext="json.zlib", data=b"hello")
     assert store.get_bytes(key) == b"hello"
     assert store._wal_fallback_logged is True
+
+
+def test_is_corrupt_db_error_distinguishes_corruption_from_operational_errors():
+    assert parse_cache._is_corrupt_db_error(parse_cache._CorruptIndexError("schema_ver"))
+    assert parse_cache._is_corrupt_db_error(sqlite3.DatabaseError("file is not a database"))
+    assert parse_cache._is_corrupt_db_error(sqlite3.DatabaseError("database disk image is malformed"))
+    assert parse_cache._is_corrupt_db_error(sqlite3.OperationalError("file is not a database"))
+    assert parse_cache._is_corrupt_db_error(sqlite3.OperationalError("database disk image is malformed"))
+
+    assert not parse_cache._is_corrupt_db_error(sqlite3.OperationalError("database is locked"))
+    assert not parse_cache._is_corrupt_db_error(sqlite3.OperationalError("disk I/O error"))
+    assert not parse_cache._is_corrupt_db_error(sqlite3.OperationalError("attempt to write a readonly database"))
+    assert not parse_cache._is_corrupt_db_error(sqlite3.OperationalError("database or disk is full"))
+
+
+def test_locked_index_db_degrades_without_resetting_or_losing_rows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    root = tmp_path / "parse-v1"
+    store = parse_cache.DiskParseStore(root=root, busy_timeout_ms=50)
+    k1 = parse_cache.build_cache_key("cad.parse_facts", "1" * 64, "v1")
+    k2 = parse_cache.build_cache_key("cad.parse_facts", "2" * 64, "v1")
+    assert store.put_bytes(
+        k1,
+        namespace="cad.parse_facts",
+        tier=parse_cache.TIER_A,
+        ext="json.zlib",
+        data=b"existing-entry",
+    )
+    index_db = root / "index.db"
+    orig_inode = index_db.stat().st_ino
+
+    reset_calls: list[str] = []
+    real_reset = store._reset_corrupt_index
+
+    def spy_reset(r: Path, reason: str) -> None:
+        reset_calls.append(reason)
+        real_reset(r, reason)
+
+    monkeypatch.setattr(store, "_reset_corrupt_index", spy_reset)
+
+    # Second connection holds an exclusive lock (locking_mode=EXCLUSIVE + BEGIN EXCLUSIVE
+    # blocks both reads and writes even in WAL mode).
+    blocker = sqlite3.connect(str(index_db), isolation_level=None)
+    try:
+        blocker.execute("PRAGMA locking_mode = EXCLUSIVE")
+        blocker.execute("BEGIN EXCLUSIVE")
+
+        # Lookup and put must degrade cleanly (miss / None) without resetting index.db.
+        assert store.get_bytes(k1) is None
+        assert (
+            store.put_bytes(
+                k2,
+                namespace="cad.parse_facts",
+                tier=parse_cache.TIER_A,
+                ext="json.zlib",
+                data=b"blocked-entry",
+            )
+            is None
+        )
+        assert store.delete(k1) is False
+        assert store.prune() == parse_cache.PruneStats()
+        assert reset_calls == []
+    finally:
+        blocker.execute("ROLLBACK")
+        blocker.execute("PRAGMA locking_mode = NORMAL")
+        blocker.close()
+
+    # index.db was never deleted/rebuilt and still holds all pre-existing rows intact.
+    assert index_db.exists()
+    assert index_db.stat().st_ino == orig_inode
+    assert store.entry_count() == 1
+    assert store.get_bytes(k1) == b"existing-entry"
 
 
 # ── Privacy, POSIX permissions, and diagnostics/feedback isolation ────────────

@@ -773,6 +773,27 @@ CREATE INDEX IF NOT EXISTS idx_cache_tier_lru
 
 _INDEX_SIDECARS = ("-wal", "-shm", "-journal")
 _PRUNE_THREAD_LOCK = threading.RLock()
+DEFAULT_BUSY_TIMEOUT_MS = 5000
+_CORRUPT_DB_MARKERS = (
+    "file is not a database",
+    "database disk image is malformed",
+)
+
+
+class _CorruptIndexError(sqlite3.DatabaseError):
+    """Raised when ``index.db`` is a symlink or carries an incompatible ``schema_ver``."""
+
+
+def _is_corrupt_db_error(exc: BaseException) -> bool:
+    """Return True only for real index corruption, never for lock/busy/I/O OperationalErrors."""
+    if isinstance(exc, _CorruptIndexError):
+        return True
+    if not isinstance(exc, sqlite3.DatabaseError):
+        return False
+    if not isinstance(exc, sqlite3.OperationalError):
+        return True
+    message = str(exc).lower()
+    return any(marker in message for marker in _CORRUPT_DB_MARKERS)
 
 
 @dataclass(frozen=True)
@@ -813,6 +834,7 @@ class DiskParseStore:
         touch_throttle_seconds: float = TOUCH_THROTTLE_SECONDS,
         orphan_part_max_age_seconds: float = ORPHAN_PART_MAX_AGE_SECONDS,
         orphan_blob_grace_seconds: float = ORPHAN_BLOB_GRACE_SECONDS,
+        busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS,
         clock: Callable[[], float] = time.time,
         disk_usage_fn: Callable[[Path], Any] = shutil.disk_usage,
     ) -> None:
@@ -834,6 +856,7 @@ class DiskParseStore:
         self.touch_throttle_seconds = max(0.0, float(touch_throttle_seconds))
         self.orphan_part_max_age_seconds = max(0.0, float(orphan_part_max_age_seconds))
         self.orphan_blob_grace_seconds = max(0.0, float(orphan_blob_grace_seconds))
+        self.busy_timeout_ms = max(1, int(busy_timeout_ms))
         self._clock = clock
         self._disk_usage_fn = disk_usage_fn
 
@@ -927,6 +950,14 @@ class DiskParseStore:
     def _configure_wal(self, conn: sqlite3.Connection) -> str:
         try:
             row = conn.execute("PRAGMA journal_mode = WAL").fetchone()
+        except sqlite3.OperationalError as exc:
+            msg = str(exc).lower()
+            if "locked" in msg or "busy" in msg:
+                raise
+            if not self._wal_fallback_logged:
+                self._wal_fallback_logged = True
+                logger.warning(f"[解析缓存] SQLite 无法切换到 WAL，将按默认日志模式运行：{exc}")
+            return ""
         except sqlite3.Error as exc:
             if not self._wal_fallback_logged:
                 self._wal_fallback_logged = True
@@ -947,12 +978,16 @@ class DiskParseStore:
         if create:
             _ensure_private_dir(root, root)
         if db_path.is_symlink():
-            raise sqlite3.DatabaseError("index.db cannot be a symlink")
+            raise _CorruptIndexError("index.db cannot be a symlink")
         existed = db_path.exists()
-        conn = sqlite3.connect(str(db_path), timeout=5.0, isolation_level=None)
+        conn = sqlite3.connect(
+            str(db_path),
+            timeout=self.busy_timeout_ms / 1000.0,
+            isolation_level=None,
+        )
         try:
             conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA busy_timeout = 5000")
+            conn.execute(f"PRAGMA busy_timeout = {self.busy_timeout_ms}")
             self._configure_wal(conn)
             conn.execute("PRAGMA synchronous = NORMAL")
             conn.executescript(_CREATE_INDEX_SQL)
@@ -965,7 +1000,7 @@ class DiskParseStore:
                     (str(INDEX_SCHEMA_VERSION),),
                 )
             elif str(row["meta_value"]) != str(INDEX_SCHEMA_VERSION):
-                raise sqlite3.DatabaseError(
+                raise _CorruptIndexError(
                     f"Unsupported parse cache schema_ver={row['meta_value']}"
                 )
             if not existed:
@@ -1110,7 +1145,10 @@ class DiskParseStore:
                         logger.debug(f"[解析缓存] 节流更新访问时间失败（忽略）：{exc!r}")
                 return blob, rel_path, actual_size
         except sqlite3.DatabaseError as exc:
-            self._reset_corrupt_index(root, repr(exc))
+            if _is_corrupt_db_error(exc):
+                self._reset_corrupt_index(root, repr(exc))
+            else:
+                logger.debug(f"[解析缓存] 查询磁盘缓存索引暂时不可用，降级为未命中：{exc!r}")
             return None
         except OSError as exc:
             logger.debug(f"[解析缓存] 查询磁盘缓存失败，降级为未命中：{exc!r}")
@@ -1151,7 +1189,10 @@ class DiskParseStore:
                     if row is not None:
                         rel_path = str(row["rel_path"])
         except sqlite3.DatabaseError as exc:
-            self._reset_corrupt_index(root, repr(exc))
+            if _is_corrupt_db_error(exc):
+                self._reset_corrupt_index(root, repr(exc))
+            else:
+                logger.debug(f"[解析缓存] 清理损坏条目查表暂时不可用，跳过重置：{exc!r}")
             return
         except OSError as exc:
             logger.debug(f"[解析缓存] 清理损坏条目查表失败：{exc!r}")
@@ -1240,10 +1281,13 @@ class DiskParseStore:
                         needs_prune = True
                 break
             except sqlite3.DatabaseError as exc:
-                if attempt == 0:
-                    self._reset_corrupt_index(root, repr(exc))
-                    continue
-                logger.warning(f"[解析缓存] 写入缓存索引失败，已降级：{exc!r}")
+                if _is_corrupt_db_error(exc):
+                    if attempt == 0:
+                        self._reset_corrupt_index(root, repr(exc))
+                        continue
+                    logger.warning(f"[解析缓存] 写入缓存索引失败，已降级：{exc!r}")
+                else:
+                    logger.debug(f"[解析缓存] 写入缓存索引暂时不可用，降级跳过：{exc!r}")
                 return False
             except OSError as exc:
                 logger.debug(f"[解析缓存] 写入缓存索引遇文件系统错误，已降级：{exc!r}")
@@ -1387,7 +1431,10 @@ class DiskParseStore:
                 conn.execute("DELETE FROM cache_entries WHERE cache_key = ?", (key,))
                 return True
         except sqlite3.DatabaseError as exc:
-            self._reset_corrupt_index(root, repr(exc))
+            if _is_corrupt_db_error(exc):
+                self._reset_corrupt_index(root, repr(exc))
+            else:
+                logger.debug(f"[解析缓存] 删除缓存索引行暂时不可用，跳过重置：{exc!r}")
             return False
         except OSError as exc:
             logger.debug(f"[解析缓存] 删除缓存条目失败：{exc!r}")
@@ -1530,7 +1577,10 @@ class DiskParseStore:
                                 else:
                                     indexed_rel_paths.add(item["rel_path"])
                 except sqlite3.DatabaseError as exc:
-                    self._reset_corrupt_index(root, repr(exc))
+                    if _is_corrupt_db_error(exc):
+                        self._reset_corrupt_index(root, repr(exc))
+                    else:
+                        logger.debug(f"[解析缓存] 淘汰过程索引暂时不可用，跳过本轮淘汰：{exc!r}")
                     return PruneStats()
 
                 # Sweep orphan .part files and unindexed blobs
