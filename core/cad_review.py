@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import os
@@ -22,6 +21,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
+from core.cad_parse_cache import hash_cad_file, resolve_parse_cache
 from core.cad_translation import (
     CadPipelineError,
     CadPipelineOptions,
@@ -313,12 +313,8 @@ def pipeline_options_snapshot(options: CadPipelineOptions) -> dict[str, Any]:
     return asdict(options)
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def _sha256(path: Path, *, cache: Any = None) -> str:
+    return hash_cad_file(path, parse_cache_instance=resolve_parse_cache(cache) if cache is not None else None)
 
 
 def rewrite_files(
@@ -381,7 +377,7 @@ def _rewrite_one(
     if not source.is_file():
         raise CadReviewError("原图纸已被移动或删除，无法重新写回。")
     expected = str(manifest.get("source_sha256") or "")
-    if expected and _sha256(source) != expected:
+    if expected and _sha256(source, cache=dxf_cache) != expected:
         raise CadReviewError("原图纸在翻译之后改过，对照表已经对不上，请重新翻译这张图纸。")
     if source.suffix.lower() == ".dwg" and converter is None:
         raise CadReviewError("重新写回 DWG 图纸前，请先在「插件」中连接图纸转换工具。")

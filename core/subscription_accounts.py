@@ -45,7 +45,7 @@ from config import (
     SUBSCRIPTION_CONCURRENCY_WARN_THRESHOLD,
     SUBSCRIPTION_PROVIDERS,
 )
-from core import subscription_auth_store, subscription_proxy
+from core import subscription_auth_store, subscription_gate, subscription_proxy
 # 导入时也把订阅连接的限流/额度/授权分类和账号健康表登记到通用并发层（见该模块说明）。
 from core import subscription_concurrency
 from core.model_catalog import ModelCatalogResult
@@ -263,6 +263,13 @@ def list_subscription_providers() -> list[dict[str, Any]]:
             }
         )
     return items
+
+
+def list_available_subscription_providers() -> list[dict[str, Any]]:
+    """Return supported OAuth subscription providers when the feature switch is on."""
+    if not subscription_gate.is_subscription_enabled():
+        return []
+    return list_subscription_providers()
 
 
 def is_valid_account_prefix(prefix: str) -> bool:
@@ -1659,6 +1666,7 @@ __all__ = [
     "is_token_expired_error",
     "is_valid_account_prefix",
     "list_accounts",
+    "list_available_subscription_providers",
     "list_subscription_providers",
     "make_account_prefix",
     "normalize_subscription_provider",

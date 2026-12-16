@@ -11,10 +11,10 @@ from config import (
     CONCURRENCY_AUTO_MAX,
     CONCURRENCY_AUTO_START,
     PDF_IMAGE_AUTO_WORKERS_MAX,
-    SUBSCRIPTION_CONCURRENCY_DEFAULT,
     normalize_cloud_base_url,
 )
 from core.connection_pool import allocate_connection
+from core.mode_policy import ApiGroupSignature, ModePolicy, get_mode_policy
 from core.model_roles import (
     EffectiveModelConfig,
     ROLE_IMAGE,
@@ -25,12 +25,9 @@ from core.model_roles import (
     resolve_effective_model_config,
 )
 from core.rate_lanes import IMAGE_LANES, LANE_IMAGE_ALL, role_lane
-from core.surface_rate import subscription_account_cap, task_role_rate, task_role_start
+from core.surface_rate import task_role_rate, task_role_start
 from core.surface_settings import EXTENSION_PAGE_KEY
 from settings import AppSettings, api_key_scope, connection_key_scope
-
-
-ApiGroupSignature = tuple[str, str, str, str]
 
 
 @dataclass(frozen=True)
@@ -110,20 +107,15 @@ def api_group_signature_from_config(config: EffectiveModelConfig) -> ApiGroupSig
     with no Base URL (an official API) is identified by its default address,
     or by its name when it has none.
 
-    Subscription connections (Issue #661) all dial the same managed local
-    CLIProxyAPI port, so they are grouped by ``("subscription", sub_provider,
-    sub_account_id, "")`` instead: the same account shares one concurrency pool
-    across roles and tasks, while two distinct accounts get independent pools.
+    Connection modes registered via :mod:`core.mode_policy` may provide their
+    own group signature (for instance, grouping loopback-proxied connections
+    by remote provider and account rather than by the local proxy port).
     """
     mode = str(config.mode or "").strip() or "cloud"
     provider = str(config.provider or "").strip()
-    if mode == "subscription":
-        sub_provider = str(getattr(config, "sub_provider", "") or provider).strip().lower()
-        sub_account_id = str(getattr(config, "sub_account_id", "") or "").strip()
-        if not sub_account_id:
-            connection_id = str(getattr(config, "connection_id", "") or "").strip()
-            sub_account_id = f"conn:{connection_id}" if connection_id else ""
-        return ("subscription", sub_provider, sub_account_id, "")
+    policy = get_mode_policy(mode)
+    if policy is not None and policy.group_signature is not None:
+        return policy.group_signature(config)
     if mode == "cloud":
         base_url = upstream_url_key(normalize_cloud_base_url(provider, config.base_url))
         if not base_url:
@@ -227,7 +219,7 @@ def task_api_context_for_page(
     group_lane_caps: dict[Hashable, dict[str, int]] = {}
     ramped_groups: set[Hashable] = set()
     image_auto_groups: set[Hashable] = set()
-    subscription_group_caps: dict[Hashable, int] = {}
+    capped_group_policies: dict[Hashable, tuple[ModePolicy, int]] = {}
     for config in configs:
         # 同时请求数和每批条数按这一页的「翻译参数」取（core/surface_rate.py）；清洗记忆库
         # 仍按模型速率。「自动」档时同时请求数是上限，另给起始值。
@@ -236,15 +228,21 @@ def task_api_context_for_page(
         signature = api_group_signature_from_config(config)
         group = signature
         role_groups[config.role] = group
-        if config.mode == "subscription":
-            account_cap = subscription_account_cap(config)
-            prev_cap = subscription_group_caps.get(group)
-            subscription_group_caps[group] = (
-                account_cap if prev_cap is None else min(prev_cap, account_cap)
+        policy = get_mode_policy(config.mode)
+        if (
+            policy is not None
+            and policy.concurrency_cap is not None
+            and policy.effective_concurrency is not None
+        ):
+            cap = policy.concurrency_cap(config)
+            prev = capped_group_policies.get(group)
+            capped_group_policies[group] = (
+                policy,
+                cap if prev is None else min(prev[1], cap),
             )
             group_concurrency[group] = min(
                 group_concurrency.get(group, 0) + max(1, int(concurrency)),
-                subscription_group_caps[group],
+                capped_group_policies[group][1],
             )
         else:
             group_concurrency[group] = (
@@ -323,12 +321,13 @@ def task_api_context_for_page(
         ceiling = min(group_concurrency[group], CONCURRENCY_AUTO_MAX)
         group_concurrency[group] = ceiling
         group_starts[group] = min(CONCURRENCY_AUTO_START, ceiling)
-    # 订阅账号池：受账号自身并发上限（1–50）严格封顶，并从 min(10, 上限) 平滑起步，
+    # 经 core.mode_policy 登记了自定义封顶与起步规则的模式池，按模式策略收敛，
     # 不受云端 20 起步或 64 封顶覆盖。
-    for group, account_cap in subscription_group_caps.items():
-        ceiling = min(group_concurrency[group], account_cap)
+    for group, (policy, cap) in capped_group_policies.items():
+        assert policy.effective_concurrency is not None
+        ceiling, group_start = policy.effective_concurrency(group_concurrency[group], cap)
         group_concurrency[group] = ceiling
-        group_starts[group] = min(SUBSCRIPTION_CONCURRENCY_DEFAULT, ceiling)
+        group_starts[group] = group_start
     for group in image_auto_groups:
         group_lane_caps[group][LANE_IMAGE_ALL] = PDF_IMAGE_AUTO_WORKERS_MAX
 

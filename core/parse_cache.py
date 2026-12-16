@@ -6,7 +6,7 @@ identical.
 
 Design boundaries (item 184):
 - L1 (in-process memory): bounded light slot (JSON/facts, 64 MiB / 256 entries)
-  and bounded heavy slot (immutable CAD record tuples, min(1.5 GiB, 15% RAM),
+  and bounded heavy slot (large immutable parsed structures, min(1.5 GiB, 15% RAM),
   max 2 entries, 10-minute idle TTL), plus in-memory ``stat -> sha256`` lookup.
 - L2 (local disk): ``<APP_DATA_DIR>/cache/parse-v1/`` with SQLite WAL index
   (automatic rollback-journal fallback) and atomic content-addressed blobs split
@@ -23,7 +23,6 @@ Design boundaries (item 184):
 
 from __future__ import annotations
 
-import array
 import copy
 import hashlib
 import json
@@ -32,14 +31,13 @@ import os
 import re
 import shutil
 import sqlite3
-import struct
 import sys
 import threading
 import time
 import uuid
 import zlib
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,6 +47,7 @@ from typing import Any, Generic, TypeVar
 from loguru import logger
 
 from app_meta import APP_VERSION
+from core.app_paths import get_app_data_dir
 
 # ── Kill switch ───────────────────────────────────────────────────────────────
 
@@ -82,7 +81,6 @@ def set_parse_cache_enabled(enabled: bool | None) -> None:
 # ── Constants & Quotas ────────────────────────────────────────────────────────
 
 CACHE_DIRNAME = "parse-v1"
-LEGACY_CAD_CACHE_DIRNAME = "cad-dxf-v1"
 CACHE_FORMAT_VERSION = 1
 INDEX_SCHEMA_VERSION = 1
 
@@ -127,30 +125,24 @@ _NAMESPACE_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _EXT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 _KEY_RE = re.compile(r"^[0-9a-f]{64}$")
 
-CADPACK_MAGIC = b"XLTCPK"
-CADPACK_VERSION = 1
-_CADPACK_MAX_ARRAYS = 256
-_CADPACK_MAX_HEADER_BYTES = 64 * 1024 * 1024
-
 _MISSING = object()
 T = TypeVar("T")
 
 
 # ── Dynamic data-dir resolution ───────────────────────────────────────────────
 
+_app_data_dir_provider: Callable[[], Path] = get_app_data_dir
+
+
+def register_app_data_dir_provider(provider: Callable[[], Path]) -> None:
+    """Register the active app-data directory resolver (e.g. ``settings.APP_DATA_DIR``)."""
+    global _app_data_dir_provider
+    _app_data_dir_provider = provider
+
 
 def default_parse_cache_root() -> Path:
     """Resolve ``<APP_DATA_DIR>/cache/parse-v1`` at call time (tracks monkeypatches)."""
-    import settings as settings_module
-
-    return Path(settings_module.APP_DATA_DIR) / "cache" / CACHE_DIRNAME
-
-
-def legacy_cad_cache_root() -> Path:
-    """Resolve legacy ``<APP_DATA_DIR>/cache/cad-dxf-v1`` at call time."""
-    import settings as settings_module
-
-    return Path(settings_module.APP_DATA_DIR) / "cache" / LEGACY_CAD_CACHE_DIRNAME
+    return Path(_app_data_dir_provider()) / "cache" / CACHE_DIRNAME
 
 
 # ── Platform & filesystem helpers ─────────────────────────────────────────────
@@ -480,113 +472,6 @@ def decode_json_zlib(raw: bytes) -> Any:
         return json.loads(decompressed.decode("utf-8"))
     except (zlib.error, UnicodeDecodeError, json.JSONDecodeError, TypeError) as exc:
         raise ValueError(f"Corrupt json.zlib parse cache entry: {exc}") from exc
-
-
-def encode_cadpack(
-    header: Mapping[str, Any],
-    arrays: Mapping[str, array.array | Sequence[float]],
-    *,
-    level: int = 1,
-) -> bytes:
-    """Encode hybrid ``.cadpack`` container (JSON header + float64 ``array('d')`` blocks + zlib).
-
-    Zero ``pickle`` and zero external dependencies. Arrays are stored little-endian
-    IEEE 754 float64 with strict header/count framing validated on decode.
-    """
-    if not isinstance(header, Mapping):
-        raise TypeError("cadpack header must be a mapping")
-    if len(arrays) > _CADPACK_MAX_ARRAYS:
-        raise ValueError(f"Too many arrays in cadpack: {len(arrays)}")
-
-    header_bytes = json.dumps(
-        dict(header),
-        ensure_ascii=False,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
-    if len(header_bytes) > _CADPACK_MAX_HEADER_BYTES:
-        raise ValueError("cadpack header exceeds maximum allowed size")
-
-    chunks: list[bytes] = [
-        struct.pack("<I", len(header_bytes)),
-        header_bytes,
-        struct.pack("<I", len(arrays)),
-    ]
-    for name, values in arrays.items():
-        name_bytes = str(name).encode("utf-8")
-        if not name_bytes or len(name_bytes) > 65535:
-            raise ValueError(f"Invalid cadpack array name: {name!r}")
-        arr = array.array("d", values)
-        if sys.byteorder != "little":
-            arr.byteswap()
-        chunks.append(struct.pack("<HQ", len(name_bytes), len(arr)))
-        chunks.append(name_bytes)
-        chunks.append(arr.tobytes())
-
-    compressed = zlib.compress(b"".join(chunks), level=level)
-    return CADPACK_MAGIC + struct.pack("<H", CADPACK_VERSION) + compressed
-
-
-def decode_cadpack(raw: bytes) -> tuple[dict[str, Any], dict[str, array.array]]:
-    """Decode and strictly validate a ``.cadpack`` blob; raises ``ValueError`` if corrupt."""
-    prefix_len = len(CADPACK_MAGIC) + 2
-    if len(raw) < prefix_len or raw[: len(CADPACK_MAGIC)] != CADPACK_MAGIC:
-        raise ValueError("Invalid cadpack magic")
-    (version,) = struct.unpack("<H", raw[len(CADPACK_MAGIC) : prefix_len])
-    if version != CADPACK_VERSION:
-        raise ValueError(f"Unsupported cadpack version: {version}")
-    try:
-        body = zlib.decompress(raw[prefix_len:])
-    except zlib.error as exc:
-        raise ValueError(f"Corrupt cadpack zlib stream: {exc}") from exc
-
-    total = len(body)
-    pos = 0
-    if pos + 4 > total:
-        raise ValueError("Truncated cadpack header length")
-    (header_len,) = struct.unpack_from("<I", body, pos)
-    pos += 4
-    if header_len > _CADPACK_MAX_HEADER_BYTES or pos + header_len + 4 > total:
-        raise ValueError("Truncated or oversized cadpack header")
-    try:
-        header = json.loads(body[pos : pos + header_len].decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Corrupt cadpack JSON header: {exc}") from exc
-    if not isinstance(header, dict):
-        raise ValueError("cadpack JSON header must decode to a dict")
-    pos += header_len
-
-    (num_arrays,) = struct.unpack_from("<I", body, pos)
-    pos += 4
-    if num_arrays > _CADPACK_MAX_ARRAYS:
-        raise ValueError(f"Too many arrays in cadpack: {num_arrays}")
-
-    arrays: dict[str, array.array] = {}
-    for _ in range(num_arrays):
-        if pos + 10 > total:
-            raise ValueError("Truncated cadpack array header")
-        name_len, count = struct.unpack_from("<HQ", body, pos)
-        pos += 10
-        if name_len == 0 or pos + name_len > total:
-            raise ValueError("Invalid cadpack array name length")
-        try:
-            name = body[pos : pos + name_len].decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ValueError(f"Corrupt cadpack array name: {exc}") from exc
-        pos += name_len
-        byte_len = count * 8
-        if byte_len > total - pos:
-            raise ValueError("Truncated cadpack float64 payload")
-        arr = array.array("d")
-        arr.frombytes(body[pos : pos + byte_len])
-        if sys.byteorder != "little":
-            arr.byteswap()
-        pos += byte_len
-        arrays[name] = arr
-
-    if pos != total:
-        raise ValueError("Trailing bytes in cadpack container")
-    return header, arrays
 
 
 # ── L1: ProcessParseMemoryCache ───────────────────────────────────────────────
@@ -1955,113 +1840,6 @@ class SharedParseCache:
         )
         return copy.deepcopy(result)
 
-    # ── Tier A: .cadpack hybrid container ─────────────────────────────────────
-
-    @staticmethod
-    def _clone_cadpack(
-        header: Mapping[str, Any],
-        arrays: Mapping[str, array.array | Sequence[float]],
-    ) -> tuple[dict[str, Any], dict[str, array.array]]:
-        return (
-            copy.deepcopy(dict(header)),
-            {str(name): array.array("d", values) for name, values in arrays.items()},
-        )
-
-    def get_cadpack(
-        self,
-        cache_key: str,
-        *,
-        allow_disk_cache: bool = True,
-    ) -> tuple[dict[str, Any], dict[str, array.array]] | None:
-        if not parse_cache_enabled():
-            return None
-        hit, cached = self.memory.lookup_light(cache_key)
-        if hit and isinstance(cached, tuple) and len(cached) == 2:
-            return self._clone_cadpack(cached[0], cached[1])
-        if not allow_disk_cache:
-            return None
-        raw = self.disk.get_bytes(cache_key, expected_tier=TIER_A)
-        if raw is None:
-            return None
-        try:
-            header, arrays = decode_cadpack(raw)
-        except ValueError as exc:
-            self.disk.invalidate_corrupt(cache_key, str(exc))
-            return None
-        estimated_size = len(raw) + sum(len(arr) * 8 for arr in arrays.values())
-        self.memory.put_light(
-            cache_key,
-            self._clone_cadpack(header, arrays),
-            size_bytes=estimated_size,
-        )
-        return header, arrays
-
-    def put_cadpack(
-        self,
-        cache_key: str,
-        header: Mapping[str, Any],
-        arrays: Mapping[str, array.array | Sequence[float]],
-        *,
-        namespace: str,
-        allow_disk_cache: bool = True,
-    ) -> bool:
-        if not parse_cache_enabled():
-            return False
-        raw = encode_cadpack(header, arrays)
-        cloned = self._clone_cadpack(header, arrays)
-        estimated_size = len(raw) + sum(len(arr) * 8 for arr in cloned[1].values())
-        stored_mem = self.memory.put_light(cache_key, cloned, size_bytes=estimated_size)
-        stored_disk = False
-        if allow_disk_cache:
-            stored_disk = (
-                self.disk.put_bytes(
-                    cache_key,
-                    namespace=namespace,
-                    tier=TIER_A,
-                    ext="cadpack",
-                    data=raw,
-                )
-                is not None
-            )
-        return stored_mem or stored_disk
-
-    def get_or_build_cadpack(
-        self,
-        cache_key: str,
-        builder: Callable[[], tuple[Mapping[str, Any], Mapping[str, array.array | Sequence[float]]]],
-        *,
-        namespace: str,
-        allow_disk_cache: bool = True,
-        should_stop: Callable[[], bool] | None = None,
-    ) -> tuple[dict[str, Any], dict[str, array.array]]:
-        if not parse_cache_enabled():
-            header, arrays = builder()
-            return self._clone_cadpack(header, arrays)
-        cached = self.get_cadpack(cache_key, allow_disk_cache=allow_disk_cache)
-        if cached is not None:
-            return cached
-
-        def _build() -> tuple[dict[str, Any], dict[str, array.array]]:
-            inner = self.get_cadpack(cache_key, allow_disk_cache=allow_disk_cache)
-            if inner is not None:
-                return inner
-            header, arrays = builder()
-            self.put_cadpack(
-                cache_key,
-                header,
-                arrays,
-                namespace=namespace,
-                allow_disk_cache=allow_disk_cache,
-            )
-            return self._clone_cadpack(header, arrays)
-
-        result = self.singleflight.do(
-            f"cadpack:{cache_key}",
-            _build,
-            should_stop=should_stop,
-        )
-        return self._clone_cadpack(result[0], result[1])
-
     # ── Tier B: Binary blobs (converted files & rendered page PNGs) ───────────
 
     def get_blob_path(
@@ -2148,7 +1926,7 @@ class SharedParseCache:
             should_stop=should_stop,
         )
 
-    # ── L1-only heavy objects (e.g. immutable CAD record tuples) ──────────────
+    # ── L1-only heavy objects (e.g. large immutable parsed structures) ────────
 
     def get_heavy(self, cache_key: str) -> Any | None:
         if not parse_cache_enabled():
@@ -2406,24 +2184,48 @@ def clear_process_memory_caches() -> int:
     return removed
 
 
-def clear_all_parse_caches() -> int:
-    """Clear L2 ``cache/parse-v1``, legacy ``cache/cad-dxf-v1``, and all L1 memory caches."""
-    removed = _DEFAULT_CACHE.disk.clear()
-    legacy = legacy_cad_cache_root()
-    if legacy.exists() and not legacy.is_symlink():
+_legacy_cache_dirs: dict[str, Callable[[], Path]] = {}
+_legacy_cache_dirs_lock = threading.Lock()
+
+
+def register_legacy_cache_dir(root_fn: Callable[[], Path]) -> None:
+    """Register a legacy disk cache directory resolver for maintenance overview and full cleanup.
+
+    Registered from the owning format module at import time; re-registering replaces the entry.
+    """
+    with _legacy_cache_dirs_lock:
+        _legacy_cache_dirs[f"{root_fn.__module__}.{root_fn.__qualname__}"] = root_fn
+
+
+def registered_legacy_cache_dirs() -> list[Path]:
+    """Return resolved paths for all registered legacy disk cache directories."""
+    with _legacy_cache_dirs_lock:
+        resolvers = list(_legacy_cache_dirs.items())
+    paths: list[Path] = []
+    for name, fn in resolvers:
         try:
-            legacy_files = sum(1 for item in legacy.rglob("*") if item.is_file())
-            shutil.rmtree(legacy)
-            removed += legacy_files
-        except OSError as exc:
-            logger.warning(f"[解析缓存] 清空旧 CAD 缓存目录失败：{exc!r}")
+            paths.append(fn())
+        except Exception as exc:  # noqa: BLE001 - best-effort legacy dir lookup
+            logger.debug(f"[解析缓存] 解析已登记旧缓存目录 {name} 失败：{exc!r}")
+    return paths
+
+
+def clear_all_parse_caches() -> int:
+    """Clear L2 ``cache/parse-v1``, registered legacy cache dirs, and all L1 memory caches."""
+    removed = _DEFAULT_CACHE.disk.clear()
+    for legacy in registered_legacy_cache_dirs():
+        if legacy.exists() and not legacy.is_symlink():
+            try:
+                legacy_files = sum(1 for item in legacy.rglob("*") if item.is_file())
+                shutil.rmtree(legacy)
+                removed += legacy_files
+            except OSError as exc:
+                logger.warning(f"[解析缓存] 清空旧缓存目录失败（{legacy.name}）：{exc!r}")
     removed += clear_process_memory_caches()
     return removed
 
 
 __all__ = [
-    "CADPACK_MAGIC",
-    "CADPACK_VERSION",
     "CACHE_DIRNAME",
     "CACHE_FORMAT_VERSION",
     "ContentHasher",
@@ -2438,7 +2240,6 @@ __all__ = [
     "L1_LIGHT_MAX_BYTES",
     "L1_LIGHT_MAX_ENTRIES",
     "L1_LIGHT_MAX_ENTRY_BYTES",
-    "LEGACY_CAD_CACHE_DIRNAME",
     "LOW_DISK_CHECK_MIN_ENTRY_BYTES",
     "LOW_DISK_ENTRY_MULTIPLIER",
     "LOW_DISK_MIN_FREE_BYTES",
@@ -2463,20 +2264,20 @@ __all__ = [
     "code_fingerprint",
     "clear_all_parse_caches",
     "clear_process_memory_caches",
-    "decode_cadpack",
     "decode_json_zlib",
     "default_heavy_l1_max_bytes",
     "default_parse_cache",
     "default_parse_cache_root",
     "disk_cache_allowed",
-    "encode_cadpack",
     "encode_json_zlib",
-    "legacy_cad_cache_root",
     "normalize_options",
     "parse_cache_enabled",
     "parser_version",
+    "register_app_data_dir_provider",
     "register_disk_policy",
+    "register_legacy_cache_dir",
     "register_memory_cache_clearer",
+    "registered_legacy_cache_dirs",
     "set_parse_cache_enabled",
     "task_scope",
 ]
