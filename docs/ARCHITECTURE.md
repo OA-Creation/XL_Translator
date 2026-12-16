@@ -534,6 +534,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/settings-flow.ts` | 设置 · 翻译流程：给用户看的「一份文件翻译时经过哪些步骤、各格式有没有这一步」 |
 | `ui/src/views/settings-models.ts` | 设置视图 · 子页①「模型服务」：各模型角色的接入方式、连接池、模型表单（含草稿保存 与失焦自动提交）、模型列表获取与测试连接，以及模型配置和 API Key 的导入导出 |
 | `ui/src/views/settings-rate.ts` | 设置 · 翻译参数：各文件类型的「速率与重试」（v38 起），以及记忆库卡片 |
+| `ui/src/views/settings-subscription.ts` | 设置视图 · 订阅账号登录（OAuth 消费级订阅，Issue #661 / PR-5） |
 | `ui/src/views/settings.ts` | 设置视图 —— 五个子页：模型服务 / 翻译参数 / 外观与语言 / 数据与维护 / 更新与关于 |
 | `ui/src/views/task-terms.ts` | 任务详情里的「记忆库」一节：读结果里的 terms（core/term_session.py 的 finish()） |
 | `ui/src/views/tasks-full-review.ts` | 任务详情里的「全文审校改动」一节（翻译升级工作包 4，细则 9.10） |
