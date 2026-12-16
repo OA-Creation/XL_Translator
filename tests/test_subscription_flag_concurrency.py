@@ -9,6 +9,7 @@ import pytest
 
 from core import api_concurrency_control as acc
 from core import connection_pool as pool
+from core import subscription_concurrency as sub
 from core.api_scheduler import WeightedApiScheduler
 from settings import ModelConnection
 
@@ -55,22 +56,23 @@ SUB = ModelConnection(label="sub", connection_mode="subscription", provider="cod
 
 
 def _legacy(exc: BaseException) -> tuple:
-    rejected = acc._legacy_credential_rejection(exc)
+    """通用并发层自己的判法（不带连接、没有订阅规则介入），即 main 在 #696 之前的行为。"""
+    rejected = acc.credential_rejection(exc)
     return (
         None if rejected is None else (type(rejected), str(rejected)),
-        acc._legacy_is_api_concurrency_limit_error(exc),
-        pool._legacy_classify_connection_failure(exc, pool._status_code(exc)),
-        acc._parse_retry_after_value(acc._extract_raw_retry_after_seconds(exc)),
+        acc.is_api_concurrency_limit_error(exc),
+        pool.classify_connection_failure(exc),
+        acc.extract_retry_after(exc),
     )
 
 
-def _current(exc: BaseException, *, sub: bool) -> tuple:
-    rejected = acc.credential_rejection(exc, subscription=sub)
+def _current(exc: BaseException, *, is_sub: bool) -> tuple:
+    rejected = sub.credential_rejection(exc, subscription=is_sub)
     return (
         None if rejected is None else (type(rejected), str(rejected)),
-        acc.is_api_concurrency_limit_error(exc, subscription=sub),
-        pool.classify_connection_failure(exc, connection=SUB if sub else CLOUD),
-        acc.extract_retry_after(exc, subscription=sub),
+        sub.is_api_concurrency_limit_error(exc, subscription=is_sub),
+        pool.classify_connection_failure(exc, connection=SUB if is_sub else CLOUD),
+        sub.extract_retry_after(exc, subscription=is_sub),
     )
 
 
@@ -89,19 +91,19 @@ def switch(monkeypatch: pytest.MonkeyPatch):
 @pytest.mark.parametrize("on", [False, True])
 def test_api_key_connections_classify_like_main(switch, exc: BaseException, on: bool) -> None:
     switch(on)
-    assert _current(exc, sub=False) == _legacy(exc)
+    assert _current(exc, is_sub=False) == _legacy(exc)
 
 
 @pytest.mark.parametrize("exc", CORPUS, ids=lambda e: str(e)[:40])
 def test_subscription_connections_classify_like_main_when_switch_off(switch, exc: BaseException) -> None:
     switch(False)
-    assert _current(exc, sub=True) == _legacy(exc)
+    assert _current(exc, is_sub=True) == _legacy(exc)
 
 
 def test_switch_on_still_uses_new_rules_for_subscription_only(switch) -> None:
     switch(True)
     exc = _http_error(429, {"error": {"code": "usage_limit_reached"}})
-    assert isinstance(acc.credential_rejection(exc, subscription=True), acc.SubscriptionQuotaExhaustedError)
+    assert isinstance(sub.credential_rejection(exc, subscription=True), sub.SubscriptionQuotaExhaustedError)
     assert pool.classify_connection_failure(exc, connection=SUB) == pool.FAILURE_QUOTA
     assert pool.classify_connection_failure(exc, connection=CLOUD) == pool.FAILURE_TRANSIENT
 
@@ -115,8 +117,8 @@ def test_scheduler_with_subscription_key_follows_main_when_switch_off(switch) ->
     assert acc.handle_api_concurrency_limit(
         exc, scheduler=scheduler, request_generation=None, context_label="Excel"
     ) is None
-    assert pool.get_subscription_account_health("codex", "acct-1").state == pool.SUBSCRIPTION_ACCOUNT_HEALTHY
+    assert sub.get_subscription_account_health("codex", "acct-1").state == sub.SUBSCRIPTION_ACCOUNT_HEALTHY
     switch(True)
-    with pytest.raises(acc.SubscriptionQuotaExhaustedError):
+    with pytest.raises(sub.SubscriptionQuotaExhaustedError):
         acc.handle_api_concurrency_limit(exc, scheduler=scheduler, request_generation=None, context_label="Excel")
-    pool.clear_subscription_account_health()
+    sub.clear_subscription_account_health()

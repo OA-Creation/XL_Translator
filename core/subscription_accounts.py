@@ -46,6 +46,8 @@ from config import (
     SUBSCRIPTION_PROVIDERS,
 )
 from core import subscription_auth_store, subscription_proxy
+# 导入即把订阅连接的限流/额度/授权分类和账号健康表登记到通用并发层（见该模块说明）。
+from core import subscription_concurrency  # noqa: F401 - imported for its registrations
 from core.model_catalog import ModelCatalogResult
 from core.subscription_proxy import (
     ProxyEndpoint,
