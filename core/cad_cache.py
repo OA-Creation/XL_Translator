@@ -410,7 +410,7 @@ class CadDxfCache:
 
         Returns ``(converted_by_this_call, dxf_sha256)``. When ``TRANSLATOR_PARSE_CACHE=0``
         SingleFlight and ``parse-v1`` are bypassed and the legacy ``cad-dxf-v1`` lookup/store
-        path is used instead.
+        path is used instead; a fresh conversion there returns ``""`` as the hash (unused).
 
         ``stop_errors`` are the caller's own "task stopped" exceptions. When the leader's
         conversion raises one, it becomes :class:`parse_cache.SingleFlightCancelled` so other
@@ -424,7 +424,8 @@ class CadDxfCache:
                 return False, legacy_sha
             convert_fn(src, dest)
             self._legacy_store(src, dest, dxf_version=dxf_version)
-            return True, self._hash_direct(dest)
+            # The legacy path never uses the hash; skip re-reading a possibly huge DXF.
+            return True, ""
 
         cache_key = self.key(
             src,

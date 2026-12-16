@@ -9,6 +9,7 @@ writer preserve every DXF record and only replace text group values.
 from __future__ import annotations
 
 import codecs
+import hashlib
 import json
 import fnmatch
 import copy
@@ -526,39 +527,42 @@ def scan_cad_file(
     parse_cache_instance = resolve_parse_cache(cache) if cache is not None else None
     if source.suffix.lower() == ".dwg":
         cached = cache.lookup(source) if cache else None
-        if cached is not None:
+        if cached is not None and not parse_cache_enabled():
+            # Cache switch off: same as before the parse cache (read errors propagate).
+            if _small_enough_to_scan(cached):
+                return _remember_summary(
+                    source, options, _summarize_records(source, _read_dxf_records(cached, read_only=True), options)
+                )
+        elif cached is not None:
             try:
                 facts = load_cad_parse_facts_for_dxf(cached, parse_cache_instance=parse_cache_instance)
                 if facts is not None and facts.has_core_facts:
                     return _remember_summary(source, options, _summarize_facts(source, facts, options))
                 if _small_enough_to_scan(cached):
-                    if parse_cache_enabled():
-                        facts = get_or_build_cad_parse_facts_from_dxf(
-                            cached,
-                            read_only=True,
-                            parse_cache_instance=parse_cache_instance,
-                        )
-                        return _remember_summary(source, options, _summarize_facts(source, facts, options))
-                    return _remember_summary(
-                        source, options, _summarize_records(source, _read_dxf_records(cached, read_only=True), options)
+                    facts = get_or_build_cad_parse_facts_from_dxf(
+                        cached,
+                        read_only=True,
+                        parse_cache_instance=parse_cache_instance,
                     )
+                    return _remember_summary(source, options, _summarize_facts(source, facts, options))
             except OSError as exc:
                 logger.debug(f"[CAD] 读取缓存 DXF 失败，按待统计处理：{exc!r}")
                 cached = None
         return _pending_summary(source, needs_conversion=not converter_available and cached is None)
-    if source.suffix.lower() == ".dxf":
+    if parse_cache_enabled() and source.suffix.lower() == ".dxf":
         facts = load_cad_parse_facts_for_dxf(source, parse_cache_instance=parse_cache_instance)
         if facts is not None and facts.has_core_facts:
             return _remember_summary(source, options, _summarize_facts(source, facts, options))
         if not _small_enough_to_scan(source):
             return _pending_summary(source, needs_conversion=False)
-        if parse_cache_enabled():
-            facts = get_or_build_cad_parse_facts_from_dxf(
-                source,
-                read_only=True,
-                parse_cache_instance=parse_cache_instance,
-            )
-            return _remember_summary(source, options, _summarize_facts(source, facts, options))
+        facts = get_or_build_cad_parse_facts_from_dxf(
+            source,
+            read_only=True,
+            parse_cache_instance=parse_cache_instance,
+        )
+        return _remember_summary(source, options, _summarize_facts(source, facts, options))
+    if not _small_enough_to_scan(source):
+        return _pending_summary(source, needs_conversion=False)
     return _remember_summary(source, options, _summarize_records(source, _read_scan_records(source), options))
 
 
@@ -777,16 +781,16 @@ def inspect_cad_file(
                 if isinstance(cache, CadDxfCache)
                 else cache.lookup(source)
             )
-        if cached is not None:
+        if cached is not None and not parse_cache_enabled():
+            # Cache switch off: same as before the parse cache (read errors propagate).
+            records = _read_dxf_records(cached, read_only=True)
+        elif cached is not None:
             try:
-                if parse_cache_enabled():
-                    facts = get_or_build_cad_parse_facts_from_dxf(
-                        cached,
-                        read_only=True,
-                        parse_cache_instance=parse_cache_instance,
-                    )
-                else:
-                    records = _read_dxf_records(cached, read_only=True)
+                facts = get_or_build_cad_parse_facts_from_dxf(
+                    cached,
+                    read_only=True,
+                    parse_cache_instance=parse_cache_instance,
+                )
             except OSError as exc:
                 logger.debug(f"[CAD] 缓存 DXF 在读取前失效，改由转换器重新转换：{exc!r}")
                 cached = None
@@ -3416,11 +3420,14 @@ class CadTranslationPipeline:
             temp_root = Path(temporary)
             work_dxf = temp_root / f"{source.stem}.dxf"
             parse_cache_instance = resolve_parse_cache(self.dxf_cache) if self.dxf_cache is not None else None
-            source_sha256 = hash_cad_file(source, parse_cache_instance=parse_cache_instance)
+            # Cache switch off: no up-front hashing (the manifest hashes the source at the end,
+            # as before the parse cache) and dxf_sha256 stays "" because nothing reads it.
+            cache_on = parse_cache_enabled()
+            source_sha256 = hash_cad_file(source, parse_cache_instance=parse_cache_instance) if cache_on else None
             if source.suffix.lower() == ".dxf":
                 self._emit("scan", 0, 1)
                 shutil.copy2(source, work_dxf)
-                dxf_sha256 = source_sha256
+                dxf_sha256 = source_sha256 or ""
             elif isinstance(self.dxf_cache, CadDxfCache):
                 copied_sha = self.dxf_cache.copy_to_with_hash(
                     source,
@@ -3462,7 +3469,7 @@ class CadTranslationPipeline:
                     raise CadPipelineError("翻译 DWG 需要先连接图纸转换工具。")
             elif (cached := self.dxf_cache.lookup(source) if self.dxf_cache else None) is not None:
                 shutil.copyfile(cached, work_dxf)
-                dxf_sha256 = hash_cad_file(work_dxf, parse_cache_instance=parse_cache_instance)
+                dxf_sha256 = hash_cad_file(work_dxf, parse_cache_instance=parse_cache_instance) if cache_on else ""
                 self._emit("scan", 0, 1, "已使用添加文件时转换好的图纸，无需再次转换格式")
             elif self.converter is not None:
                 # DWG 转 DXF 要调用外部转换器，大图纸要几秒到几分钟：开始和结束各记一行
@@ -3475,7 +3482,7 @@ class CadTranslationPipeline:
                     started="正在转换图纸格式（DWG → DXF）",
                     finished="图纸格式转换完成，用时 {0} 秒",
                 )
-                dxf_sha256 = hash_cad_file(work_dxf, parse_cache_instance=parse_cache_instance)
+                dxf_sha256 = hash_cad_file(work_dxf, parse_cache_instance=parse_cache_instance) if cache_on else ""
                 if self.dxf_cache is not None:
                     self.dxf_cache.store(source, work_dxf)
             else:
@@ -4043,7 +4050,7 @@ class CadTranslationPipeline:
             manifest = {
                 "schema_version": 1,
                 "source": str(source),
-                "source_sha256": source_sha256,
+                "source_sha256": source_sha256 or hashlib.sha256(source.read_bytes()).hexdigest(),
                 "output": str(output),
                 "work_dxf": str(persisted_work_dxf) if options.keep_work_dxf else None,
                 "source_extension": source.suffix.lower(),

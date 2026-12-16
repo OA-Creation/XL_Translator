@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
@@ -773,3 +774,81 @@ def test_previously_translated_dxf_retranslate_byte_identical_off_cold_warm(
     assert out_cold.read_bytes() == bytes_off
     assert out_warm.read_bytes() == bytes_off
 
+
+
+# ── Review fixes: key carries the app version; switch off matches main ────────
+
+
+def test_cad_parse_facts_key_changes_with_app_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    store = parse_cache.SharedParseCache(tmp_path / "pc")
+    monkeypatch.setattr(cad_parse_cache, "APP_VERSION", "1.0.0")
+    old_key = cad_parse_cache.cad_parse_facts_key("a" * 64, parse_cache_instance=store)
+    assert ":app=1.0.0" in cad_parse_cache.cad_parse_version()
+    monkeypatch.setattr(cad_parse_cache, "APP_VERSION", "1.0.1")
+    assert cad_parse_cache.cad_parse_facts_key("a" * 64, parse_cache_instance=store) != old_key
+
+
+def test_switch_off_manifest_hashes_source_at_write_time_like_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "0")
+
+    def no_upfront_hash(*_args: Any, **_kwargs: Any) -> str:
+        raise AssertionError("switch off must not hash up front")
+
+    monkeypatch.setattr(cad, "hash_cad_file", no_upfront_hash)
+    source = tmp_path / "edited.dxf"
+    source.write_text(_sample_dxf(), encoding="utf-8")
+
+    def translate_and_edit(texts: list[str], glossary: Any, **_kwargs: Any) -> dict[str, str]:
+        source.write_text(_sample_dxf("二层平面图"), encoding="utf-8")
+        return {text: f"EN:{text}" for text in texts}
+
+    output = tmp_path / "edited_en.dxf"
+    CadTranslationPipeline(converter=None, translator=translate_and_edit).translate_file(
+        source, output, options=CadPipelineOptions(source_lang="zh", target_lang="en")
+    )
+    manifest = json.loads(output.with_suffix(output.suffix + ".manifest.json").read_text(encoding="utf-8"))
+    assert manifest["source_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+def test_switch_off_legacy_convert_does_not_rehash_dxf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "0")
+    dwg = tmp_path / "plan.dwg"
+    dwg.write_text(_sample_dxf(), encoding="utf-8")
+    cache = CadDxfCache(tmp_path / "cache")
+
+    def no_rehash(*_args: Any, **_kwargs: Any) -> str:
+        raise AssertionError("switch off must not re-read the converted DXF for a hash")
+
+    monkeypatch.setattr(CadDxfCache, "_hash_direct", staticmethod(no_rehash))
+
+    def convert(src: Path, dst: Path) -> Path:
+        dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        return dst
+
+    dest = tmp_path / "out.dxf"
+    assert cache.get_or_convert(dwg, dest, convert) == (True, "")
+    assert dest.read_text(encoding="utf-8") == _sample_dxf()
+
+
+def test_switch_off_scan_and_inspect_raise_cached_dxf_read_errors_like_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "0")
+    cache = CadDxfCache(tmp_path / "cache")
+    for name in ("scan_err.dwg", "inspect_err.dwg"):
+        dwg = tmp_path / name
+        dwg.write_text(_sample_dxf(), encoding="utf-8")
+        dxf = tmp_path / f"{name}.dxf"
+        dxf.write_text(_sample_dxf(), encoding="utf-8")
+        assert cache.store(dwg, dxf) is not None
+
+    def unreadable(*_args: Any, **_kwargs: Any) -> Any:
+        raise PermissionError("cached DXF unreadable")
+
+    monkeypatch.setattr(cad, "_read_dxf_records", unreadable)
+    with pytest.raises(OSError):
+        scan_cad_file(tmp_path / "scan_err.dwg", cache=cache)
+    with pytest.raises(OSError):
+        inspect_cad_file(tmp_path / "inspect_err.dwg", converter=None, cache=cache)

@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from app_meta import APP_VERSION
 from core import parse_cache
 
 if TYPE_CHECKING:
@@ -45,6 +46,8 @@ if TYPE_CHECKING:
 
 CAD_PARSE_FACTS_NAMESPACE = "cad.parse_facts"
 CAD_RECORDS_MEM_NAMESPACE = "cad.records_mem"
+# Bump CAD_PARSE_VER when the extraction code changes within one app version (dev builds);
+# released upgrades are covered by APP_VERSION in ``cad_parse_version``.
 CAD_PARSE_VER = "cad-parse-1"
 CAD_FACTS_SCHEMA_VERSION = 1
 
@@ -105,10 +108,15 @@ def cad_parse_switches_snapshot() -> dict[str, bool]:
 
 
 def cad_parse_version() -> str:
-    """Version stamp for ``cad.parse_facts`` including parse-affecting switches."""
+    """Version stamp for ``cad.parse_facts``: parser version, app version and parse-affecting switches.
+
+    The app version keeps entries written by an older release (which may extract differently)
+    from being reused after an upgrade.
+    """
     snap = cad_parse_switches_snapshot()
     return (
         f"{CAD_PARSE_VER}"
+        f":app={APP_VERSION}"
         f":ol={int(snap['other_layouts'])}"
         f":dt={int(snap['dimension_text'])}"
         f":ml={int(snap['mleader_text'])}"
@@ -522,6 +530,7 @@ def cadpack_to_facts(
 
 
 # ── Core extraction from parsed records (option-independent) ──────────────────
+# Changing what this extracts (or the helpers it calls) changes cached facts: bump CAD_PARSE_VER.
 
 
 def extract_core_facts_from_records(
