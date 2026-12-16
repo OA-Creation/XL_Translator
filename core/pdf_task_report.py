@@ -888,6 +888,41 @@ def _review_reason_lines(record: PdfFileRecord) -> list[str]:
     return ["- 需要复核的原因：", *(f"  - {reason}" for reason in reasons)]
 
 
+def _normalize_image_review(raw: Any) -> dict[str, Any] | None:
+    """规范化图像翻译复核页 / 提示页结果字段；无效或无页码时返回 None。"""
+    if not isinstance(raw, dict):
+        return None
+    mode = raw.get("mode")
+    if mode not in {"review_pages", "notice_page"}:
+        return None
+    raw_pages = raw.get("source_pages")
+    if not isinstance(raw_pages, (list, tuple)):
+        return None
+    pages = sorted({
+        int(p) for p in raw_pages
+        if not isinstance(p, bool) and isinstance(p, int) and p > 0
+    })
+    if not pages:
+        return None
+    return {"mode": mode, "source_pages": pages}
+
+
+def _task_image_review(file_records: list[PdfFileRecord]) -> dict[str, Any]:
+    """汇总整次 PDF 任务的 image_review 字段，供任务完成提示与任务中心横幅展示。"""
+    mode = ""
+    pages: set[int] = set()
+    for record in file_records:
+        normalized = _normalize_image_review(getattr(record, "image_review", None))
+        if normalized is None:
+            continue
+        if not mode:
+            mode = str(normalized["mode"])
+        pages.update(normalized["source_pages"])
+    if not mode or not pages:
+        return {}
+    return {"mode": mode, "source_pages": sorted(pages)}
+
+
 def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
     fully_skipped = _record_is_fully_skipped_oversize(record)
     # 全部页面都被大幅面跳过（或因别的原因全是原页）时产物只是源文件副本：文件
@@ -929,7 +964,7 @@ def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
         detail_parts.append(f"{record.quality_flagged_page_count} 页自动检查发现问题，待复核")
     if record.compression_error:
         detail_parts.append("压缩版生成失败")
-    return {
+    result: dict[str, Any] = {
         "file_id": file_progress_id(record.source_path),
         "name": record.name,
         "source_type": record.source_type,
@@ -969,6 +1004,10 @@ def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
         "high_quality_pdf_size_bytes": record.high_quality_pdf_size_bytes,
         "compressed_pdf_size_bytes": record.compressed_pdf_size_bytes,
     }
+    image_review = _normalize_image_review(getattr(record, "image_review", None))
+    if image_review is not None:
+        result["image_review"] = image_review
+    return result
 
 
 def _done_kpi(summary: PdfTaskSummary) -> dict[str, Any]:

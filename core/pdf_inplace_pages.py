@@ -11,9 +11,12 @@ PdfImageTranslationRunner 通过 PdfInplacePagesMixin 用它。
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING, Any
 
 from core.raw_error_digest import with_raw_digest
+
+PDF_IMAGE_REVIEW_SETTING_HINT = "翻译参数 → PDF → 图像翻译页附复核页"
 
 if TYPE_CHECKING:
     from core.pdf_image_translation import (  # noqa: F401
@@ -263,6 +266,122 @@ class PdfInplacePagesMixin:
         ]
         found.sort(key=lambda item: int(item.get("source_page") or 0))
         return found
+
+    def _record_page_reviews_for_output(
+        self: PdfImageTranslationRunner,
+        record: PdfFileRecord,
+    ) -> list[dict[str, Any]]:
+        """返回输出阶段需要附复核页 / 提示页的 PageReview 列表（按原文页码升序，仅含非空 issues）。"""
+        reviews = self.get_record_page_reviews(record.source_path)
+        if reviews:
+            return reviews
+        raw_reviews = getattr(record, "page_reviews", None)
+        if not isinstance(raw_reviews, (list, tuple)):
+            return []
+        found = [
+            dict(review)
+            for review in raw_reviews
+            if isinstance(review, dict) and review.get("issues")
+        ]
+        found.sort(key=lambda item: int(item.get("source_page") or 0))
+        return found
+
+    def _apply_image_review_pages(
+        self: PdfImageTranslationRunner,
+        pdf_path: Path,
+        reviews: list[dict[str, Any]],
+        *,
+        page_output_indices: dict[int, int],
+        segment_output_ranges: dict[int, tuple[int, int]],
+        output_page_count: int,
+    ) -> tuple[dict[str, Any] | None, int]:
+        """在已装配好的译文 PDF 中插入复核页（开关开）或首页说明页（开关关）并同步修正页码映射。"""
+        matched: list[tuple[int, int, dict[str, Any]]] = []
+        seen_pages: set[int] = set()
+        for review in reviews:
+            try:
+                source_page = int(review.get("source_page") or 0)
+            except (TypeError, ValueError):
+                continue
+            if source_page <= 0 or source_page in seen_pages:
+                continue
+            out_idx = page_output_indices.get(source_page)
+            if out_idx is None:
+                _pit.logger.debug(f"[PDF] 第 {source_page} 页未找到对应输出页索引，跳过复核页/提示页挂接。")
+                continue
+            seen_pages.add(source_page)
+            matched.append((source_page, int(out_idx), review))
+        if not matched:
+            return None, output_page_count
+        matched.sort(key=lambda item: item[0])
+
+        from core.pdf_component import PdfComponentMissing, require_fitz
+        from core.pdf_review_notice import add_page_anchor, build_notice_page
+        from core.pdf_review_page import build_review_page
+
+        try:
+            fitz = require_fitz()
+        except PdfComponentMissing as exc:
+            _pit.logger.warning(f"[PDF] 未安装 PDF 处理组件，跳过图像翻译复核页/提示页写入：{exc}")
+            return None, output_page_count
+
+        include_review_pages = bool(getattr(self._settings.pdf, "image_review_pages", True))
+        reviewed_tmp = pdf_path.with_name(f"{pdf_path.name}.reviewed")
+        doc = fitz.open(str(pdf_path))
+        try:
+            valid = [(sp, idx, rev) for sp, idx, rev in matched if 0 <= idx < len(doc)]
+            if not valid:
+                return None, output_page_count
+            if include_review_pages:
+                # 先按原文页升序为所有标记页写入命名目标和书签（指向页对象 xref，后续插页不失效）。
+                for source_page, out_idx, review in valid:
+                    label = str(review.get("label") or "").strip()
+                    add_page_anchor(doc, doc[out_idx], source_page, label)
+                # 再按输出页索引倒序在对应洁净页正后方插入复核页，保证靠前页的索引始终有效。
+                for _source_page, out_idx, review in sorted(valid, key=lambda item: item[1], reverse=True):
+                    before_len = len(doc)
+                    build_review_page(doc, out_idx + 1, review, PDF_IMAGE_REVIEW_SETTING_HINT)
+                    inserted = len(doc) - before_len
+                    if inserted > 0:
+                        for key, idx in list(page_output_indices.items()):
+                            if idx > out_idx:
+                                page_output_indices[key] = idx + inserted
+                        for seg, (start, count) in list(segment_output_ranges.items()):
+                            if start > out_idx:
+                                segment_output_ranges[seg] = (start + inserted, count)
+                        output_page_count += inserted
+                mode = "review_pages"
+            else:
+                entries: list[dict[str, Any]] = []
+                for source_page, out_idx, review in valid:
+                    label = str(review.get("label") or "").strip()
+                    dest_name = add_page_anchor(doc, doc[out_idx], source_page, label)
+                    entries.append({
+                        "source_page": source_page,
+                        "label": label,
+                        "dest_name": dest_name,
+                    })
+                before_len = len(doc)
+                build_notice_page(doc, entries)
+                inserted = len(doc) - before_len
+                if inserted > 0:
+                    for key, idx in list(page_output_indices.items()):
+                        page_output_indices[key] = idx + inserted
+                    for seg, (start, count) in list(segment_output_ranges.items()):
+                        segment_output_ranges[seg] = (start + inserted, count)
+                    output_page_count += inserted
+                mode = "notice_page"
+            doc.save(str(reviewed_tmp), deflate=True)
+        except BaseException:
+            try:
+                reviewed_tmp.unlink(missing_ok=True)
+            except OSError as cleanup_exc:
+                _pit.logger.debug(f"[PDF] 清理复核页临时文件失败：{reviewed_tmp}：{cleanup_exc!r}")
+            raise
+        finally:
+            doc.close()
+        os.replace(reviewed_tmp, pdf_path)
+        return {"mode": mode, "source_pages": [sp for sp, _idx, _rev in valid]}, output_page_count
 
     def _repair_image_number_mismatch_pages(
         self: PdfImageTranslationRunner,

@@ -259,6 +259,7 @@ from core.pdf_task_report import (  # noqa: F401
     _file_record_to_result,
     _done_kpi,
     _summary_issues,
+    _task_image_review,
 )
 
 
@@ -2986,6 +2987,7 @@ class PdfImageTranslationRunner(
             # 而这里此前只给一句话，任务中心的文件表和指标格全是空的。
             file_results = [_file_record_to_result(record) for record in file_records]
             kpi = _done_kpi(summary)
+            image_review = _task_image_review(file_records)
             if stopped:
                 self._queue.put(
                     StoppedMsg(
@@ -3001,6 +3003,7 @@ class PdfImageTranslationRunner(
                         files=file_results,
                         kpi=kpi,
                         terms=self._terms_result(),
+                        image_review=image_review,
                     )
                 )
                 return
@@ -3014,6 +3017,7 @@ class PdfImageTranslationRunner(
                         files=file_results,
                         kpi=kpi,
                         terms=self._terms_result(),
+                        image_review=image_review,
                     )
                 )
                 return
@@ -3029,6 +3033,7 @@ class PdfImageTranslationRunner(
                     manifest_path=str(manifest_path),
                     kpi=_done_kpi(summary),
                     terms=self._terms_result(),
+                    image_review=image_review,
                     # 按了停止、但在飞的页刚好全部跑完：任务是正常完成的，可小结里得留下
                     # 这一下的痕迹，否则用户只看到「已完成 · 全部通过」，不知道自己按的那
                     # 一下有没有截断内容。
@@ -5155,9 +5160,20 @@ class PdfImageTranslationRunner(
                     page_output_indices[int(page.page_number)] = output_page_count
                     output_page_count += 1
                 out_doc.save(temp_pdf)
+            out_doc.close()
+            out_doc = None
             if vector_imported:
-                out_doc.close()
                 merge_identical_objects(temp_pdf)
+            image_review_info: dict[str, Any] | None = None
+            page_reviews = self._record_page_reviews_for_output(record)
+            if page_reviews:
+                image_review_info, output_page_count = self._apply_image_review_pages(
+                    temp_pdf,
+                    page_reviews,
+                    page_output_indices=page_output_indices,
+                    segment_output_ranges=segment_output_ranges,
+                    output_page_count=output_page_count,
+                )
         except BaseException:
             # 半成品不能留在输出目录里：它既不是产物，也会被下一次装配当成旧文件。
             try:
@@ -5168,9 +5184,14 @@ class PdfImageTranslationRunner(
         finally:
             if source_doc is not None:
                 source_doc.close()
-            out_doc.close()
+            if out_doc is not None:
+                out_doc.close()
         os.replace(temp_pdf, output_pdf)
         if not compressed:
+            if image_review_info is not None:
+                record.__dict__["image_review"] = image_review_info
+            else:
+                record.__dict__.pop("image_review", None)
             with self._page_status_lock:
                 self._assembled_page_maps[str(record.source_path)] = {
                     "output_page_count": output_page_count,

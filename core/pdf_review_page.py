@@ -186,29 +186,57 @@ def _map_bbox(fitz: Any, bbox: tuple[float, float, float, float], img_size: tupl
     return fitz.Rect(rx0, ry0, rx1, ry1)
 
 
+def _rect_overlap(a: Any, b: Any) -> float:
+    return max(0.0, min(a.x1, b.x1) - max(a.x0, b.x0)) * max(0.0, min(a.y1, b.y1) - max(a.y0, b.y0))
+
+
 def _place_tag(fitz: Any, box: Any, bounds: Any, tw: float, th: float, occupied: list[Any]) -> Any:
-    candidates = (
-        (box.x0, box.y0 - th - 1.0), (box.x1 - tw, box.y0 - th - 1.0),
-        (box.x0, box.y1 + 1.0), (box.x1 - tw, box.y1 + 1.0),
-        (box.x1 + 1.5, box.y0), (box.x0 - tw - 1.5, box.y0),
+    gap = 1.5
+    mid_y = box.y0 + (box.height - th) / 2.0
+    box_guard = fitz.Rect(box.x0 - 0.6, box.y0 - 0.6, box.x1 + 0.6, box.y1 + 0.6)
+    # 优先级：框上方 → 框左侧 → 框右侧 → 框下方；严禁把标签夹回框内盖住文字。
+    raw_candidates = (
+        (box.x0, box.y0 - th - gap),
+        (box.x1 - tw, box.y0 - th - gap),
+        (box.x0 - tw - gap, mid_y),
+        (box.x0 - tw - gap, box.y0),
+        (box.x1 + gap, mid_y),
+        (box.x1 + gap, box.y0),
+        (box.x0, box.y1 + gap),
+        (box.x1 - tw, box.y1 + gap),
     )
-    best_rect, best_overlap = None, float("inf")
-    for cx, cy in candidates:
-        x0 = max(bounds.x0, min(bounds.x1 - tw, cx))
-        y0 = max(bounds.y0, min(bounds.y1 - th, cy))
-        rect = fitz.Rect(x0, y0, x0 + tw, y0 + th)
-        ov = sum(
-            max(0.0, min(rect.x1, p.x1) - max(rect.x0, p.x0)) * max(0.0, min(rect.y1, p.y1) - max(rect.y0, p.y0))
-            for p in occupied
-        )
-        if ov == 0.0:
-            occupied.append(rect)
-            return rect
-        if ov < best_overlap:
-            best_overlap, best_rect = ov, rect
-    assert best_rect is not None
-    occupied.append(best_rect)
-    return best_rect
+
+    def _eval(clamp: bool) -> tuple[Any | None, Any | None, float]:
+        best_rect, best_overlap = None, float("inf")
+        for cx, cy in raw_candidates:
+            if clamp:
+                x0 = max(bounds.x0, min(bounds.x1 - tw, cx))
+                y0 = max(bounds.y0, min(bounds.y1 - th, cy))
+            else:
+                x0, y0 = max(2.0, cx), max(2.0, cy)
+            rect = fitz.Rect(x0, y0, x0 + tw, y0 + th)
+            if _rect_overlap(rect, box_guard) > 0.0:
+                continue
+            ov = sum(_rect_overlap(rect, p) for p in occupied)
+            if ov == 0.0:
+                return rect, rect, 0.0
+            if ov < best_overlap:
+                best_overlap, best_rect = ov, rect
+        return None, best_rect, best_overlap
+
+    exact, best_in, best_in_ov = _eval(clamp=True)
+    if exact is not None:
+        occupied.append(exact)
+        return exact
+    exact_out, best_out, best_out_ov = _eval(clamp=False)
+    if exact_out is not None:
+        occupied.append(exact_out)
+        return exact_out
+    chosen = best_in if (best_in is not None and best_in_ov <= best_out_ov) else best_out
+    if chosen is None:
+        chosen = fitz.Rect(box.x0, max(2.0, box.y0 - th - gap), box.x0 + tw, max(2.0, box.y0 - th - gap) + th)
+    occupied.append(chosen)
+    return chosen
 
 
 def _draw_badge(page: Any, rect: Any, text: str, color: tuple[float, float, float], spec: _FontSpec, fs: float) -> None:
