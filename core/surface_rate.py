@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from loguru import logger
+
 from config import (
     CHUNK_CLOUD_DEFAULT,
     CHUNK_CLOUD_MAX,
@@ -50,6 +52,9 @@ from config import (
     REQUEST_RETRY_ATTEMPTS_DEFAULT,
     REQUEST_RETRY_ATTEMPTS_MAX,
     REQUEST_RETRY_ATTEMPTS_MIN,
+    SUBSCRIPTION_CONCURRENCY_DEFAULT,
+    SUBSCRIPTION_CONCURRENCY_MAX,
+    SUBSCRIPTION_CONCURRENCY_MIN,
     WORD_BATCH_PARAGRAPHS_DEFAULT,
     WORD_BATCH_PARAGRAPHS_MAX,
     WORD_BATCH_PARAGRAPHS_MIN,
@@ -175,6 +180,61 @@ def _clamp(value: int, bounds: tuple[int, int]) -> int:
     return max(bounds[0], min(bounds[1], int(value)))
 
 
+def subscription_account_cap(config: object | None) -> int:
+    """Return one subscription account's hard concurrency cap (1..50, default 10).
+
+    The hidden ``OA`` concurrency unlock code applies only to cloud API-key
+    connections and never lifts a subscription account above 50.
+    """
+    raw = getattr(config, "sub_max_concurrency", SUBSCRIPTION_CONCURRENCY_DEFAULT)
+    if raw is None or isinstance(raw, bool):
+        value = SUBSCRIPTION_CONCURRENCY_DEFAULT
+    else:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = SUBSCRIPTION_CONCURRENCY_DEFAULT
+    return max(SUBSCRIPTION_CONCURRENCY_MIN, min(SUBSCRIPTION_CONCURRENCY_MAX, value))
+
+
+def subscription_effective_concurrency(
+    base_concurrency: int,
+    account_cap: int,
+) -> tuple[int, int]:
+    """Compute ``(effective_ceiling, effective_start)`` for a subscription account.
+
+    Applied as ``min(translation_param_concurrency, account_cap)`` with a smooth
+    ramp-up starting from ``min(10, effective_ceiling)`` so high account caps
+    (up to 50) never blast 50 requests on cold start.
+    """
+    clamped_cap = max(
+        SUBSCRIPTION_CONCURRENCY_MIN,
+        min(SUBSCRIPTION_CONCURRENCY_MAX, int(account_cap)),
+    )
+    ceiling = max(1, min(max(1, int(base_concurrency)), clamped_cap))
+    start = min(SUBSCRIPTION_CONCURRENCY_DEFAULT, ceiling)
+    return ceiling, start
+
+
+def _resolve_subscription_config(
+    settings: AppSettings,
+    *,
+    mode: str | None,
+    config: EffectiveModelConfig | None,
+) -> EffectiveModelConfig | None:
+    if config is not None:
+        return config if config.mode == "subscription" else None
+    normalized_mode = str(mode or "").strip().lower()
+    if normalized_mode in {"cloud", "local"}:
+        return None
+    try:
+        resolved = resolve_effective_model_config(settings, ROLE_TRANSLATION)
+    except Exception as exc:  # noqa: BLE001 - half-configured role still gets safe defaults
+        logger.debug(f"解析订阅模式速率配置失败，回落默认上限：{exc!r}")
+        return None
+    return resolved if resolved.mode == "subscription" else None
+
+
 def _stored_rate(settings: AppSettings, surface: str) -> SurfaceRateSettings:
     if surface not in RATE_SURFACES:
         raise ValueError(f"未知的文件类型：{surface}")
@@ -187,15 +247,25 @@ def resolve_surface_rate(
     surface: str,
     *,
     mode: str | None = None,
+    config: EffectiveModelConfig | None = None,
 ) -> SurfaceRate:
     """这种文件类型这一次用的五项数值。
 
     ``mode`` 是任务实际用的文本翻译模型连接的模式；不给就按当前设置的主用连接取。
     运行时注册的类型（``ext:<id>``）在「翻译参数」里没有自己的一组，见 ``extension_rate``。
+    订阅账号连接按 ``min(翻译参数并发, sub_max_concurrency)`` 封顶并从 ``min(10, 上限)``
+    平滑起步。
     """
     if is_extension_key(surface):
-        return extension_rate(settings, surface, mode=mode)
-    resolved_mode = _mode(mode) if mode else role_mode(settings, ROLE_TRANSLATION)
+        return extension_rate(settings, surface, mode=mode, config=config)
+    normalized_mode = str(mode or "").strip().lower()
+    sub_config = _resolve_subscription_config(settings, mode=mode, config=config)
+    is_subscription = (sub_config is not None) or (normalized_mode == "subscription")
+    resolved_mode = (
+        "cloud"
+        if is_subscription
+        else (_mode(mode) if mode else role_mode(settings, ROLE_TRANSLATION))
+    )
     stored = _stored_rate(settings, surface)
     unlocked = bool(getattr(settings.engine, "concurrency_unlocked", False))
     defaults = rate_defaults(surface, resolved_mode)
@@ -209,10 +279,28 @@ def resolve_surface_rate(
         # 「自动」档：不设固定值，从 20 起按请求情况加到 64（core/adaptive_concurrency.py）。
         values["concurrency"] = CONCURRENCY_AUTO_MAX
         start = CONCURRENCY_AUTO_START
+    if is_subscription:
+        ceiling, sub_start = subscription_effective_concurrency(
+            values["concurrency"],
+            subscription_account_cap(sub_config),
+        )
+        values["concurrency"] = ceiling
+        return SurfaceRate(
+            surface=surface,
+            mode="subscription",
+            concurrency_start=sub_start,
+            **values,
+        )
     return SurfaceRate(surface=surface, mode=resolved_mode, concurrency_start=start, **values)
 
 
-def extension_rate(settings: AppSettings, surface: str, *, mode: str | None = None) -> SurfaceRate:
+def extension_rate(
+    settings: AppSettings,
+    surface: str,
+    *,
+    mode: str | None = None,
+    config: EffectiveModelConfig | None = None,
+) -> SurfaceRate:
     """运行时注册的类型（格式适配器）用的速率与重试。
 
     同时请求数和每批条数按文本翻译模型的吞吐量取（core/model_throughput.py），与任务
@@ -221,11 +309,20 @@ def extension_rate(settings: AppSettings, surface: str, *, mode: str | None = No
     """
     from core.model_throughput import get_model_throughput
 
-    try:
-        config = resolve_effective_model_config(settings, ROLE_TRANSLATION)
-    except Exception:  # noqa: BLE001 - a half-configured role still gets the defaults
-        config = None
-    if mode:
+    if config is None:
+        try:
+            config = resolve_effective_model_config(settings, ROLE_TRANSLATION)
+        except Exception as exc:  # noqa: BLE001 - a half-configured role still gets the defaults
+            logger.debug(f"解析扩展模式速率配置失败，回落默认值：{exc!r}")
+            config = None
+    normalized_mode = str(mode or "").strip().lower()
+    is_subscription = (
+        normalized_mode == "subscription"
+        or (normalized_mode not in {"cloud", "local"} and config is not None and config.mode == "subscription")
+    )
+    if is_subscription:
+        resolved_mode = "cloud"
+    elif mode:
         resolved_mode = _mode(mode)
     elif config is not None:
         resolved_mode = "local" if config_runs_locally(config) else "cloud"
@@ -239,6 +336,22 @@ def extension_rate(settings: AppSettings, surface: str, *, mode: str | None = No
         concurrency = max(1, int(throughput.concurrency))
         if throughput.batch_size:
             batch_items = max(1, int(throughput.batch_size))
+    if is_subscription:
+        ceiling, sub_start = subscription_effective_concurrency(
+            concurrency,
+            subscription_account_cap(config if config is not None and config.mode == "subscription" else None),
+        )
+        return SurfaceRate(
+            surface=surface,
+            mode="subscription",
+            concurrency=ceiling,
+            concurrency_start=sub_start,
+            batch_items=batch_items,
+            batch_chars=defaults["batch_chars"],
+            request_retry=defaults["request_retry"],
+            item_retry=defaults["item_retry"],
+            formula_batch=defaults["formula_batch"],
+        )
     return SurfaceRate(
         surface=surface,
         mode=resolved_mode,
@@ -375,22 +488,29 @@ def task_role_rate(
     """一个任务里一个模型用途的（同时请求数, 每批条数）；每批条数对图像类为 None。
 
     ``config`` 是任务给这个用途分到的连接。清洗记忆库不在「翻译参数」里，仍按模型
-    速率（core/model_throughput.py）取。
+    速率（core/model_throughput.py）取；订阅账号均叠加账号自身的并发上限。
     """
     role = config.role
-    mode = "local" if config_runs_locally(config) else "cloud"
+    is_subscription = config.mode == "subscription"
+    mode = "subscription" if is_subscription else ("local" if config_runs_locally(config) else "cloud")
     if page_key == "pdf_translate" and role == ROLE_IMAGE:
         return resolve_pdf_page_concurrency(settings, mode=mode), None
     if page_key == "pdf_translate" and role == ROLE_PDF_REVIEW:
         return resolve_pdf_review_concurrency(settings, mode=mode), None
     surface = PAGE_TEXT_SURFACES.get(str(page_key or "").strip())
     if surface is not None and role == ROLE_TRANSLATION:
-        rate = resolve_surface_rate(settings, surface, mode=mode)
+        rate = resolve_surface_rate(settings, surface, mode=mode, config=config)
         return rate.concurrency, rate.batch_items
     from core.model_throughput import get_model_throughput
 
     throughput = get_model_throughput(settings, config)
-    return int(throughput.concurrency), throughput.batch_size
+    concurrency = int(throughput.concurrency)
+    if is_subscription:
+        concurrency, _ = subscription_effective_concurrency(
+            concurrency,
+            subscription_account_cap(config),
+        )
+    return concurrency, throughput.batch_size
 
 
 def task_role_start(
@@ -398,19 +518,29 @@ def task_role_start(
     page_key: str,
     config: EffectiveModelConfig,
 ) -> int | None:
-    """一个任务里一个模型用途在「自动」档的起始并发；固定值时为 None。
+    """一个任务里一个模型用途在「自动」档或订阅平滑起步的起始并发；固定值时为 None。
 
-    配合 ``task_role_rate``：那边给的同时请求数在自动档是能爬到的上限。
+    配合 ``task_role_rate``：那边给的同时请求数在自动档/订阅模式下是能爬到的上限。
     """
     role = config.role
-    mode = "local" if config_runs_locally(config) else "cloud"
+    is_subscription = config.mode == "subscription"
+    mode = "subscription" if is_subscription else ("local" if config_runs_locally(config) else "cloud")
     if page_key == "pdf_translate" and role == ROLE_IMAGE:
         return resolve_pdf_page_concurrency_start(settings, mode=mode)
     if page_key == "pdf_translate" and role == ROLE_PDF_REVIEW:
         return resolve_pdf_review_concurrency_start(settings, mode=mode)
     surface = PAGE_TEXT_SURFACES.get(str(page_key or "").strip())
     if surface is not None and role == ROLE_TRANSLATION:
-        return resolve_surface_rate(settings, surface, mode=mode).concurrency_start
+        return resolve_surface_rate(settings, surface, mode=mode, config=config).concurrency_start
+    if is_subscription:
+        from core.model_throughput import get_model_throughput
+
+        throughput = get_model_throughput(settings, config)
+        _, start = subscription_effective_concurrency(
+            int(throughput.concurrency),
+            subscription_account_cap(config),
+        )
+        return start
     return None
 
 
@@ -513,6 +643,8 @@ __all__ = [
     "resolve_pdf_review_concurrency_start",
     "resolve_surface_rate",
     "role_mode",
+    "subscription_account_cap",
+    "subscription_effective_concurrency",
     "task_role_rate",
     "task_role_start",
 ]
