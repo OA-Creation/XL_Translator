@@ -14,13 +14,20 @@ from dataclasses import dataclass, replace as dataclass_replace
 from config import (
     DEFAULT_CLOUD_MODEL,
     DEFAULT_CLOUD_PROVIDER,
+    DEFAULT_SUBSCRIPTION_PROVIDER,
+    SUBSCRIPTION_CONCURRENCY_DEFAULT,
+    SUBSCRIPTION_CONCURRENCY_MAX,
+    SUBSCRIPTION_CONCURRENCY_MIN,
     normalize_cloud_base_url,
 )
 from settings import (
     _PROVIDER_DISPLAY_NAMES,
+    _SUBSCRIPTION_PROVIDER_DISPLAY_NAMES,
     AppSettings,
+    EngineSettings,
     ModelConnection,
     ModelRoleSettings,
+    _clamp_int,
     api_key_scope,
     connection_key_scope,
     get_cloud_provider_config,
@@ -85,7 +92,9 @@ def provider_display_name(provider: str) -> str:
     value = str(provider or "").strip()
     if not value:
         return "未选择的服务商"
-    return _PROVIDER_DISPLAY_NAMES.get(value, value)
+    if value in _PROVIDER_DISPLAY_NAMES:
+        return _PROVIDER_DISPLAY_NAMES[value]
+    return _SUBSCRIPTION_PROVIDER_DISPLAY_NAMES.get(value.lower(), value)
 
 
 def unsupported_capability_message(label: str, provider: str, capability: str) -> str:
@@ -101,10 +110,16 @@ def unsupported_capability_message(label: str, provider: str, capability: str) -
     )
 
 
-# Only a text role can run against a local runner.  Image generation and image
-# understanding are cloud-only in this app, so offering them a local mode would
-# just be a dropdown entry that always fails the capability guard.
+# Only a text role can run against a local runner or an OAuth subscription
+# account.  Image generation and image understanding stay cloud-only.
 LOCAL_CAPABLE_CAPABILITIES = frozenset({"text"})
+SUBSCRIPTION_CAPABLE_CAPABILITIES = frozenset({"text"})
+SUBSCRIPTION_ALLOWED_ROLES = frozenset({ROLE_TRANSLATION, ROLE_CLEANER})
+
+
+def role_supports_subscription(role: str) -> bool:
+    """Return whether ``role`` may use a subscription OAuth connection."""
+    return str(role or "").strip() in SUBSCRIPTION_ALLOWED_ROLES
 
 
 class ModelRoleConfigError(ValueError):
@@ -117,6 +132,10 @@ class ChainedModelFollowError(ModelRoleConfigError):
 
 class LocalModelFollowNotAllowedError(ModelRoleConfigError):
     """Raised when a cloud-only role tries to follow a local translation model."""
+
+
+class SubscriptionModelFollowNotAllowedError(ModelRoleConfigError):
+    """Raised when a cloud-only role tries to follow a subscription model."""
 
 
 class ModelCapabilityError(ModelRoleConfigError):
@@ -144,6 +163,10 @@ class EffectiveModelConfig:
     connection_label: str = ""
     api_mode: str = "auto"
     thinking: str = "auto"
+    sub_provider: str = ""
+    sub_account_id: str = ""
+    sub_account_label: str = ""
+    sub_max_concurrency: int = SUBSCRIPTION_CONCURRENCY_DEFAULT
 
     @property
     def engine_label(self) -> str:
@@ -252,6 +275,17 @@ def _refresh_primary_from_legacy(settings: AppSettings, owner, role: str) -> Non
         primary.connection_mode = "cloud"
         primary.source_role = SOURCE_INDEPENDENT
     desired_mode = str(getattr(owner, "mode", "cloud") or "cloud")
+    if desired_mode == "subscription":
+        primary.connection_mode = "subscription"
+        primary.sub_provider = (
+            primary.sub_provider
+            or (primary.provider.lower() if primary.provider and primary.provider != DEFAULT_CLOUD_PROVIDER else DEFAULT_SUBSCRIPTION_PROVIDER)
+        )
+        primary.provider = primary.sub_provider
+        primary.sub_model = primary.sub_model or primary.model
+        primary.model = primary.sub_model
+        primary.base_url = ""
+        return
     if desired_mode == "local":
         primary.connection_mode = "local"
         primary.provider = str(owner.local_provider or "ollama").strip()
@@ -283,7 +317,11 @@ def _apply_primary_to_legacy_fields(owner) -> None:
     owner.source_role = (
         primary.source_role if primary.connection_mode == "follow" else SOURCE_INDEPENDENT
     )
-    owner.mode = "local" if primary.connection_mode == "local" else "cloud"
+    owner.mode = (
+        primary.connection_mode
+        if primary.connection_mode in {"local", "subscription"}
+        else "cloud"
+    )
     if primary.connection_mode == "local":
         owner.local_provider = primary.provider
         owner.local_model = primary.model
@@ -291,6 +329,16 @@ def _apply_primary_to_legacy_fields(owner) -> None:
         owner.cloud_provider = primary.cloud_provider or owner.cloud_provider
         owner.cloud_model = primary.cloud_model or owner.cloud_model
         owner.cloud_base_url = primary.cloud_base_url or owner.cloud_base_url
+    elif primary.connection_mode == "subscription":
+        # Preserve the role's remembered cloud/local fallback fields so switching
+        # back or rolling back to v44 does not lose them.
+        owner.cloud_provider = primary.cloud_provider or owner.cloud_provider
+        owner.cloud_model = primary.cloud_model or owner.cloud_model
+        owner.cloud_base_url = primary.cloud_base_url or owner.cloud_base_url
+        if primary.local_provider:
+            owner.local_provider = primary.local_provider
+        if primary.local_base_url:
+            owner.local_base_url = primary.local_base_url
     else:
         owner.cloud_provider = primary.cloud_provider or primary.provider
         owner.cloud_model = (
@@ -329,17 +377,33 @@ def add_role_connection(
     connection_mode: str = "cloud",
     source_role: str = SOURCE_INDEPENDENT,
     thinking: str = "auto",
+    sub_provider: str = "",
+    sub_account_id: str = "",
+    sub_account_label: str = "",
+    sub_max_concurrency: int = SUBSCRIPTION_CONCURRENCY_DEFAULT,
 ) -> ModelConnection:
     """Append a new entry to one role's pool and return it."""
     owner = role_pool_owner(settings, role)
     local = connection_mode == "local"
-    own_provider = provider or (
-        owner.local_provider if local else owner.cloud_provider
-    )
-    own_model = model or (
-        owner.local_model if local else owner.cloud_model
-    )
-    own_base_url = base_url or (owner.local_base_url if local else "")
+    subscription = connection_mode == "subscription"
+    if subscription:
+        own_sub_provider = (
+            str(sub_provider or provider or DEFAULT_SUBSCRIPTION_PROVIDER).strip().lower()
+            or DEFAULT_SUBSCRIPTION_PROVIDER
+        )
+        own_provider = own_sub_provider
+        own_model = str(model or "").strip()
+        own_base_url = ""
+    else:
+        own_sub_provider = str(sub_provider or "").strip().lower()
+        own_provider = provider or (
+            owner.local_provider if local else owner.cloud_provider
+        )
+        own_model = model or (
+            owner.local_model if local else owner.cloud_model
+        )
+        own_base_url = base_url or (owner.local_base_url if local else "")
+    preserve_cloud = local or subscription
     connection = ModelConnection(
         label=label,
         provider=own_provider,
@@ -349,13 +413,23 @@ def add_role_connection(
         thinking=normalize_thinking_mode(thinking),
         connection_mode=connection_mode,
         source_role=source_role,
-        cloud_provider=(owner.cloud_provider if local else own_provider),
-        cloud_model=(owner.cloud_model if local else own_model),
-        cloud_base_url=(owner.cloud_base_url if local else own_base_url),
-        cloud_api_mode=(owner.api_mode if local else api_mode),
+        cloud_provider=(owner.cloud_provider if preserve_cloud else own_provider),
+        cloud_model=(owner.cloud_model if preserve_cloud else own_model),
+        cloud_base_url=(owner.cloud_base_url if preserve_cloud else own_base_url),
+        cloud_api_mode=(owner.api_mode if preserve_cloud else api_mode),
         local_provider=(own_provider if local else owner.local_provider),
         local_model=(own_model if local else owner.local_model),
         local_base_url=(own_base_url if local else owner.local_base_url),
+        sub_provider=own_sub_provider,
+        sub_model=(own_model if subscription else ""),
+        sub_account_id=str(sub_account_id or "").strip(),
+        sub_account_label=str(sub_account_label or "").strip(),
+        sub_max_concurrency=_clamp_int(
+            sub_max_concurrency,
+            minimum=SUBSCRIPTION_CONCURRENCY_MIN,
+            maximum=SUBSCRIPTION_CONCURRENCY_MAX,
+            fallback=SUBSCRIPTION_CONCURRENCY_DEFAULT,
+        ),
         follow_model=(own_model if connection_mode == "follow" else ""),
     )
     if connection_mode == "follow" and source_role != SOURCE_INDEPENDENT:
@@ -374,6 +448,13 @@ def _remember_connection_mode(connection: ModelConnection) -> None:
         connection.local_provider = connection.provider
         connection.local_model = connection.model
         connection.local_base_url = connection.base_url
+    elif connection.connection_mode == "subscription":
+        connection.sub_provider = (
+            connection.sub_provider or connection.provider or DEFAULT_SUBSCRIPTION_PROVIDER
+        ).strip().lower()
+        connection.provider = connection.sub_provider
+        connection.sub_model = connection.model
+        connection.base_url = ""
     elif connection.connection_mode == "follow":
         connection.follow_model = connection.model
         connection.cloud_provider = connection.provider
@@ -395,6 +476,13 @@ def _restore_connection_mode(connection: ModelConnection, owner, mode: str) -> N
             connection.local_base_url if connection.local_provider
             else owner.local_base_url
         )
+    elif mode == "subscription":
+        connection.sub_provider = (
+            connection.sub_provider or DEFAULT_SUBSCRIPTION_PROVIDER
+        ).strip().lower()
+        connection.provider = connection.sub_provider
+        connection.model = connection.sub_model
+        connection.base_url = ""
     else:
         connection.provider = connection.cloud_provider or owner.cloud_provider
         connection.model = connection.cloud_model or owner.cloud_model
@@ -422,6 +510,10 @@ def update_role_connection(
     connection_mode: str | None = None,
     source_role: str | None = None,
     thinking: str | None = None,
+    sub_provider: str | None = None,
+    sub_account_id: str | None = None,
+    sub_account_label: str | None = None,
+    sub_max_concurrency: int | None = None,
 ) -> ModelConnection:
     """Edit one pool entry in place."""
     owner = role_pool_owner(settings, role)
@@ -433,10 +525,19 @@ def update_role_connection(
     if thinking is not None:
         # 只影响模型答题前想不想，不换端点、不换模型，测试结论照旧有效。
         connection.thinking = normalize_thinking_mode(thinking)
+    if sub_account_label is not None:
+        connection.sub_account_label = str(sub_account_label).strip()
+    if sub_max_concurrency is not None:
+        connection.sub_max_concurrency = _clamp_int(
+            sub_max_concurrency,
+            minimum=SUBSCRIPTION_CONCURRENCY_MIN,
+            maximum=SUBSCRIPTION_CONCURRENCY_MAX,
+            fallback=SUBSCRIPTION_CONCURRENCY_DEFAULT,
+        )
     changed_endpoint = False
     if connection_mode is not None:
         mode = str(connection_mode).strip()
-        if mode not in {"cloud", "local", "follow"}:
+        if mode not in {"cloud", "local", "follow", "subscription"}:
             raise ModelRoleConfigError("未知连接方式。")
         if mode != connection.connection_mode:
             changed_endpoint = True
@@ -451,6 +552,18 @@ def update_role_connection(
         connection.source_role = SOURCE_INDEPENDENT
     elif connection.source_role == SOURCE_INDEPENDENT:
         raise ModelRoleConfigError("跟随连接必须选择来源。")
+    if sub_provider is not None:
+        normalized_vendor = str(sub_provider).strip().lower()
+        if normalized_vendor != connection.sub_provider:
+            changed_endpoint = True
+        connection.sub_provider = normalized_vendor
+        if connection.connection_mode == "subscription":
+            connection.provider = normalized_vendor or DEFAULT_SUBSCRIPTION_PROVIDER
+    if sub_account_id is not None:
+        normalized_acct = str(sub_account_id).strip()
+        if normalized_acct != connection.sub_account_id:
+            changed_endpoint = True
+        connection.sub_account_id = normalized_acct
     for field_name, value in (
         ("provider", provider),
         ("model", model),
@@ -459,7 +572,13 @@ def update_role_connection(
     ):
         if value is None:
             continue
+        if connection.connection_mode == "subscription" and field_name == "base_url":
+            continue
         normalized = str(value).strip()
+        if field_name == "provider" and connection.connection_mode == "subscription":
+            normalized = normalized.lower() or DEFAULT_SUBSCRIPTION_PROVIDER
+            if sub_provider is None:
+                connection.sub_provider = normalized
         if field_name == "api_mode":
             from core.text_transport import normalize_api_mode
             normalized = normalize_api_mode(normalized)
@@ -770,7 +889,11 @@ def model_role_config_problem(
     """
     try:
         resolve_effective_model_config(settings, role, connection_id=connection_id)
-    except (ModelCapabilityError, LocalModelFollowNotAllowedError) as exc:
+    except (
+        ModelCapabilityError,
+        LocalModelFollowNotAllowedError,
+        SubscriptionModelFollowNotAllowedError,
+    ) as exc:
         return str(exc).strip()
     return ""
 
@@ -917,6 +1040,17 @@ def _hash_secret(value: str) -> str:
 
 
 def model_config_signature(config: EffectiveModelConfig) -> str:
+    if config.mode == "subscription":
+        return "|".join(
+            [
+                config.role,
+                config.capability,
+                config.mode,
+                config.sub_provider or config.provider,
+                config.model,
+                config.sub_account_id,
+            ]
+        )
     return "|".join(
         [
             config.role,
@@ -985,6 +1119,13 @@ def validate_model_capability(config: EffectiveModelConfig) -> None:
         raise ModelCapabilityError(
             f"{config.label}只能使用云端模型（需要{capability_label(config.capability)}），不能使用本地模型。"
         )
+    if config.mode == "subscription" and (
+        config.capability not in SUBSCRIPTION_CAPABLE_CAPABILITIES
+        or not role_supports_subscription(config.role)
+    ):
+        raise ModelCapabilityError(
+            f"{config.label}只能使用云端 API（需要{capability_label(config.capability)}），不能使用订阅账号。"
+        )
     if config.mode == "cloud" and not provider_supports_capability(
         config.provider,
         config.capability,
@@ -996,7 +1137,7 @@ def validate_model_capability(config: EffectiveModelConfig) -> None:
 
 def _availability_for_config(
     config: EffectiveModelConfig,
-    role_settings: ModelRoleSettings | None,
+    role_settings: EngineSettings | ModelRoleSettings | ModelConnection | None,
 ) -> EffectiveModelConfig:
     if role_settings is None:
         return config
@@ -1083,22 +1224,40 @@ def resolve_effective_model_config(
             raise LocalModelFollowNotAllowedError(
                 _local_follow_not_allowed_message(normalized_role, source),
             )
+        if (
+            check_capability
+            and source_config.mode == "subscription"
+            and (
+                capability not in SUBSCRIPTION_CAPABLE_CAPABILITIES
+                or not role_supports_subscription(normalized_role)
+            )
+        ):
+            raise SubscriptionModelFollowNotAllowedError(
+                _subscription_follow_not_allowed_message(normalized_role, source),
+            )
         config = EffectiveModelConfig(
             role=normalized_role,
             label=role_label(normalized_role),
             capability=capability,
-            # Following a local runner is legal for a text role, so the mode
-            # comes from the source rather than being pinned to cloud.
+            # Following a local runner or subscription is legal for a text role,
+            # so the mode comes from the source rather than being pinned to cloud.
             mode=source_config.mode,
             provider=source_config.provider,
             model=(
                 (connection.local_model or connection.model)
-                if source_config.mode == "local" else connection.model
+                if source_config.mode == "local"
+                else (connection.follow_model or connection.model)
+                if source_config.mode == "subscription"
+                else connection.model
             ) or _own_model_name(settings, normalized_role, source_config.mode),
             base_url=source_config.base_url,
             api_mode=source_config.api_mode,
             thinking=source_config.thinking,
             api_key=source_config.api_key,
+            sub_provider=source_config.sub_provider,
+            sub_account_id=source_config.sub_account_id,
+            sub_account_label=source_config.sub_account_label,
+            sub_max_concurrency=source_config.sub_max_concurrency,
             # Report the connection actually dialed rather than an entry from
             # this role's own idle pool, which is what made the panel label a
             # followed connection with a stale name.
@@ -1106,6 +1265,37 @@ def resolve_effective_model_config(
             connection_label=connection.display_label,
             source_role=source,
             follows=True,
+            availability_status=availability_source.availability_status,
+            availability_message=availability_source.availability_message,
+            availability_signature=availability_source.availability_signature,
+        )
+        if check_capability:
+            validate_model_capability(config)
+        return _availability_for_config(config, availability_source)
+
+    if mode == "subscription":
+        sub_vendor = (
+            connection.sub_provider
+            or (connection.provider.lower() if connection.provider and connection.provider != DEFAULT_CLOUD_PROVIDER else DEFAULT_SUBSCRIPTION_PROVIDER)
+        )
+        config = EffectiveModelConfig(
+            role=normalized_role,
+            label=role_label(normalized_role),
+            capability=capability,
+            mode="subscription",
+            provider=sub_vendor,
+            model=connection.sub_model or connection.model,
+            base_url="",
+            api_key="",
+            thinking=connection.thinking,
+            sub_provider=sub_vendor,
+            sub_account_id=connection.sub_account_id,
+            sub_account_label=connection.sub_account_label,
+            sub_max_concurrency=connection.sub_max_concurrency,
+            connection_id=connection.id,
+            connection_label=connection.display_label,
+            source_role=SOURCE_INDEPENDENT,
+            follows=False,
             availability_status=availability_source.availability_status,
             availability_message=availability_source.availability_message,
             availability_signature=availability_source.availability_signature,
@@ -1235,6 +1425,19 @@ def _adopt_stored_source_endpoint(
     reset_model_role_availability(settings, role)
 
 
+def _subscription_follow_not_allowed_message(role: str, source_role: str = "") -> str:
+    role_name = role_label(role)
+    reason = {
+        ROLE_IMAGE: "图像翻译仅支持云端 API，不支持订阅账号。",
+        ROLE_PDF_REVIEW: "逐页审核需要能看图的云端模型，不支持订阅账号。",
+    }.get(role, f"{role_name}不支持订阅账号。")
+    source_name = role_label(source_role) if source_role else "跟随来源"
+    return (
+        f"跟随来源不可用：{source_name}当前是订阅账号，请改为独立云端配置。"
+        f"\n原因：{reason}"
+    )
+
+
 def _local_follow_not_allowed_message(role: str, source_role: str = "") -> str:
     role_name = role_label(role)
     reason = {
@@ -1287,6 +1490,22 @@ def settings_for_text_role(
     copy_settings = settings.model_copy(deep=True)
     copy_settings._runtime_model_role = role
     copy_settings._runtime_thinking = config.thinking
+    if config.mode == "subscription":
+        copy_settings.engine.mode = "subscription"
+        if copy_settings.engine.connections:
+            primary = copy_settings.engine.connections[0]
+            primary.id = config.connection_id
+            primary.connection_mode = "subscription"
+            primary.source_role = SOURCE_INDEPENDENT
+            primary.provider = config.sub_provider or config.provider
+            primary.model = config.model
+            primary.base_url = ""
+            primary.sub_provider = config.sub_provider or config.provider
+            primary.sub_model = config.model
+            primary.sub_account_id = config.sub_account_id
+            primary.sub_account_label = config.sub_account_label
+            primary.sub_max_concurrency = config.sub_max_concurrency
+        return copy_settings
     if config.mode == "local":
         copy_settings.engine.mode = "local"
         copy_settings.engine.local_provider = config.provider

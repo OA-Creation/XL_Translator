@@ -33,7 +33,9 @@ __all__ = [
 
 BODY_LIMIT = 200
 
-_QUERY_SECRET_RE = re.compile(r"(?i)\b((?:api[_-]?)?key|token|secret|password|access_token)=([^&\s\"']+)")
+_QUERY_SECRET_RE = re.compile(
+    r"(?i)\b((?:api[_-]?)?key|access_token|refresh_token|id_token|token|secret|password|x-management-key|management_key)=([^&\s\"']+)"
+)
 _LONG_TOKEN_RE = re.compile(r"[A-Za-z0-9_\-+/=]{32,}")
 
 
