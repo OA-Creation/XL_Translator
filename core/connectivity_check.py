@@ -465,12 +465,142 @@ def _check_local_openai_compatible(
     )
 
 
+def _check_subscription(
+    *,
+    provider: str,
+    account_id: str,
+    model: str,
+    connection_id: str = "",
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+) -> ConnectivityResult:
+    from core import subscription_accounts
+    from core.subscription_accounts import (
+        SubscriptionAccountError,
+        SubscriptionQuotaBlockedError,
+        SubscriptionReauthRequiredError,
+    )
+    from core.subscription_proxy import (
+        SubscriptionProxyError,
+        SubscriptionProxyNotInstalledError,
+    )
+
+    clean_provider = str(provider or "").strip().lower()
+    clean_account_id = str(account_id or "").strip()
+    clean_model = str(model or "").strip()
+    if not clean_account_id:
+        return ConnectivityResult(
+            ok=False,
+            status="missing_subscription_account",
+            message="请先登录并绑定订阅账号。",
+            provider=clean_provider,
+            model=clean_model,
+        )
+    if not clean_model:
+        return ConnectivityResult(
+            ok=False,
+            status="missing_model",
+            message="请先填写模型名称。",
+            provider=clean_provider,
+        )
+    try:
+        route = subscription_accounts.resolve_subscription_route(
+            provider=clean_provider,
+            account_id=clean_account_id,
+            model=clean_model,
+            allow_deferred_error=False,
+        )
+    except SubscriptionProxyNotInstalledError as exc:
+        return ConnectivityResult(
+            ok=False,
+            status="component_not_installed",
+            message=str(exc),
+            provider=clean_provider,
+            model=clean_model,
+        )
+    except SubscriptionReauthRequiredError as exc:
+        return ConnectivityResult(
+            ok=False,
+            status="sign_in_required",
+            message=str(exc),
+            provider=clean_provider,
+            model=clean_model,
+        )
+    except SubscriptionQuotaBlockedError as exc:
+        return ConnectivityResult(
+            ok=False,
+            status="quota_blocked",
+            message=str(exc),
+            provider=clean_provider,
+            model=clean_model,
+        )
+    except (SubscriptionAccountError, SubscriptionProxyError) as exc:
+        return ConnectivityResult(
+            ok=False,
+            status="request_failed",
+            message=str(exc),
+            provider=clean_provider,
+            model=clean_model,
+        )
+
+    probe = _check_openai_compatible(
+        provider="custom_openai",
+        api_key=route.api_key,
+        model=route.routed_model,
+        base_url=route.base_url,
+        timeout_seconds=timeout_seconds,
+        require_api_key=True,
+        api_mode="auto",
+        connection_id=connection_id,
+    )
+    if probe.ok:
+        return ConnectivityResult(
+            ok=True,
+            status="ok",
+            message=f"订阅账号连接可用，模型 {clean_model} 有响应。",
+            provider=route.provider,
+            model=clean_model,
+            detail=f"subscription/{route.provider} ({route.prefix})",
+        )
+    return ConnectivityResult(
+        ok=False,
+        status=probe.status,
+        message=probe.message,
+        provider=route.provider,
+        model=clean_model,
+        detail=f"subscription/{route.provider}",
+    )
+
+
 def _check_connectivity(
     settings: AppSettings,
     *,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> ConnectivityResult:
     engine_settings = settings.engine
+
+    if engine_settings.mode == "subscription":
+        from core import internal_switches
+
+        if not internal_switches.subscription_accounts_enabled():
+            return ConnectivityResult(
+                ok=False,
+                status="subscription_disabled",
+                message=internal_switches.SUBSCRIPTION_DISABLED_MESSAGE,
+            )
+        primary = engine_settings.connections[0] if engine_settings.connections else None
+        return _check_subscription(
+            provider=(
+                (primary.sub_provider if primary is not None else "")
+                or (primary.provider if primary is not None else "")
+            ),
+            account_id=(primary.sub_account_id if primary is not None else ""),
+            model=(
+                (primary.sub_model if primary is not None else "")
+                or (primary.model if primary is not None else "")
+            ),
+            connection_id=(primary.id if primary is not None else ""),
+            timeout_seconds=timeout_seconds,
+        )
 
     if engine_settings.mode == "local":
         local_provider = str(engine_settings.local_provider or "ollama").strip()
@@ -577,6 +707,11 @@ def _check_cleaner_json_protocol(
             model=config.model,
             detail=preflight.detail,
         )
+    cleaner_detail = (
+        f"subscription/{config.sub_provider or config.provider}"
+        if config.mode == "subscription"
+        else normalize_cloud_base_url(config.provider, config.base_url)
+    )
     try:
         raw = build_engine(cleaner_settings).chat(
             CLEANER_TEST_SYSTEM_PROMPT,
@@ -598,7 +733,7 @@ def _check_cleaner_json_protocol(
             message=_user_error(exc, secret=config.api_key),
             provider=config.provider,
             model=config.model,
-            detail=normalize_cloud_base_url(config.provider, config.base_url),
+            detail=cleaner_detail,
         )
     return ConnectivityResult(
         ok=True,
@@ -606,7 +741,7 @@ def _check_cleaner_json_protocol(
         message="连接测试通过。",
         provider=config.provider,
         model=config.model,
-        detail=normalize_cloud_base_url(config.provider, config.base_url),
+        detail=cleaner_detail,
     )
 
 

@@ -429,12 +429,16 @@ class ModelConnectivityPayload(BaseModel):
 
 class ModelRoleUpdatePayload(BaseModel):
     source_role: str | None = None
-    mode: Literal["cloud", "local"] | None = None
+    mode: Literal["cloud", "local", "subscription"] | None = None
     provider: str | None = None
     model: str | None = None
     base_url: str | None = None
     api_mode: str | None = None
     thinking: Literal["auto", "off", "low", "medium", "high", "on"] | None = None
+    sub_provider: str | None = None
+    sub_account_id: str | None = None
+    sub_account_label: str | None = None
+    sub_max_concurrency: StrictInt | None = Field(default=None, ge=1, le=50)
 
 
 class ConnectionUpsertPayload(BaseModel):
@@ -445,8 +449,38 @@ class ConnectionUpsertPayload(BaseModel):
     api_key: str | None = None
     api_mode: str | None = None
     thinking: Literal["auto", "off", "low", "medium", "high", "on"] | None = None
-    connection_mode: Literal["cloud", "local", "follow"] | None = None
+    connection_mode: Literal["cloud", "local", "follow", "subscription"] | None = None
     source_role: str | None = None
+    sub_provider: str | None = None
+    sub_account_id: str | None = None
+    sub_account_label: str | None = None
+    sub_max_concurrency: StrictInt | None = Field(default=None, ge=1, le=50)
+
+
+class SubscriptionOAuthStartPayload(BaseModel):
+    provider: str = Field(min_length=1, max_length=64)
+    target_account_id: str = Field(default="", max_length=256)
+    is_webui: bool = True
+    verify: bool = False
+    verify_model: str = Field(default="", max_length=256)
+
+
+class SubscriptionOAuthCallbackPayload(BaseModel):
+    provider: str = Field(default="", max_length=64)
+    state: str = Field(default="", max_length=256)
+    code: str = Field(default="", max_length=4_096)
+    redirect_url: str = Field(default="", max_length=8_192)
+    error: str = Field(default="", max_length=1_024)
+
+
+class SubscriptionPrefixBindPayload(BaseModel):
+    prefix: str = Field(default="", max_length=64)
+    provider: str = Field(default="", max_length=64)
+
+
+class SubscriptionAccountActionPayload(BaseModel):
+    provider: str = Field(default="", max_length=64)
+    refresh: bool = False
 
 
 class ConnectionReorderPayload(BaseModel):
@@ -497,7 +531,7 @@ class MaintenanceClearRequest(BaseModel):
     # 写过东西。旧界面或用户上一次打开、还没刷新的窗口仍可能带着它来请求，这里不再
     # 接受——FastAPI 会在进到处理函数之前就把它拒成 422 字段校验错误，而不是让它落到
     # 路由里的 if 链上悄悄做完一个空操作，也不会以 500 收场。
-    category: Literal["task_history", "logs", "diagnostics", "keys", "settings", "tm"]
+    category: Literal["task_history", "logs", "diagnostics", "keys", "settings", "tm", "parse_cache"]
     confirmation: bool = False
     lang_pair: str | None = Field(default=None, max_length=128)
 
