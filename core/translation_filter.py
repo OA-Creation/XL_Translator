@@ -129,7 +129,7 @@ def _find_number_tokens(text: str, *, with_magnitude: bool = False) -> list[_Num
     return tokens
 
 
-def _missing_number_tokens(
+def missing_number_tokens(
     original: str,
     translated: str,
     *,
@@ -267,7 +267,7 @@ def _semantic_number_group(raw: str) -> NumberGroup:
     """「3万」「-1 500,25」→ 该写法的读法组；解析不了返回空组。
 
     读法组而不是单一键集：空白分组的歧义（1 500 是一个数、100 200 是两个）
-    与 _missing_number_tokens 那道闸门必须用同一套判据，否则又会出现「严格
+    与 missing_number_tokens 那道闸门必须用同一套判据，否则又会出现「严格
     校验和分类器各有一套规则」——那正是本轮 高-2 的根因形状。
     """
     token = str(raw or "").strip()
@@ -782,7 +782,7 @@ def _validate_translation_strict(
                 )
             )
 
-        missing_numbers = _missing_number_tokens(orig, tran)
+        missing_numbers = missing_number_tokens(orig, tran)
         if missing_numbers:
             issues.append(_missing_number_issue(missing_numbers))
 
@@ -843,7 +843,7 @@ def _validate_translation_strict(
                 )
 
     # 条件3：数字完整性
-    missing_numbers = _missing_number_tokens(orig, tran)
+    missing_numbers = missing_number_tokens(orig, tran)
     if missing_numbers:
         issues.append(_missing_number_issue(missing_numbers))
 
@@ -878,7 +878,7 @@ def _validate_translation_word_recovery(
         if issue.code != "missing_number"
     ]
 
-    missing_numbers = _missing_number_tokens(original, translated)
+    missing_numbers = missing_number_tokens(original, translated)
     weak_missing = [token for token in missing_numbers if token.weak]
     numbers_ok = not missing_numbers or _check_semantic_numbers_intact(
         original,

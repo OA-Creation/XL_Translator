@@ -16,6 +16,7 @@ from core.pdf_vector import classify as ct
 from core.pdf_vector.common import norm_text, numbers
 from core.pdf_vector.fonts import FontSet, find_cjk_font, looks_bold, looks_serif, needs_shaping, target_supported
 from core.pdf_vector.runner import guess_language
+from core.translation_core.page_send import translate_with_retry
 from settings import PdfSettings
 
 fitz = pytest.importorskip("fitz")
@@ -654,7 +655,9 @@ class ClassifyTests(unittest.TestCase):
             calls.append(list(texts))
             return {} if len(calls) == 1 else {t: "Fosse" for t in texts}
 
-        res, retried = ct._translate_with_retry(["设备基坑"], "p", translate, [])
+        res, retried = translate_with_retry(
+            ["设备基坑"], "p", translate, [], needs_another_try=ct.needs_another_try, error_reason=ct.request_error_reason
+        )
         self.assertEqual(retried, 1)
         self.assertEqual(res, {"设备基坑": "Fosse"})
 

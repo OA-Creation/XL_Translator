@@ -64,6 +64,18 @@ def norm_text(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def geo(box, rot):
+    """A line's box along its own direction ``rot``: (start, cross_pos, thick, length)."""
+    x0, y0, x1, y1 = box
+    if rot == 0:
+        return x0, y0, y1 - y0, x1 - x0      # start, cross_pos, thick, length
+    if rot == 180:
+        return -x1, -y1, y1 - y0, x1 - x0
+    if rot == 90:
+        return -y1, x0, x1 - x0, y1 - y0
+    return y0, -x1, x1 - x0, y1 - y0
+
+
 def read_json(path: Path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 

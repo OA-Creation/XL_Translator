@@ -1133,19 +1133,19 @@ def _with_stop(translate, should_stop):
 
 
 def _takes_extra_check(translate) -> bool:
-    from core.pdf_vector.classify import takes_extra_check
+    from core.translation_core.page_send import takes_extra_check
 
     return takes_extra_check(translate)
 
 
 def _supports_resend_unchanged(translate) -> bool:
-    from core.pdf_vector.classify import supports_resend_unchanged
+    from core.translation_core.page_send import supports_resend_unchanged
 
     return supports_resend_unchanged(translate)
 
 
 def _takes_source_lang(translate) -> bool:
-    from core.pdf_vector.classify import takes_source_lang
+    from core.translation_core.page_send import takes_source_lang
 
     return takes_source_lang(translate)
 
@@ -1240,7 +1240,7 @@ class _InplacePageProgress:
         def wrapped(texts, prompt, **extra):
             self._translate_calls += 1
             # 第一次是这一页全部要翻的文字；第二次只补原样返回、没拿到译文的几条
-            # （core/pdf_vector/classify.py _translate_with_retry），不再推进度。
+            # （core/translation_core/page_send.py translate_with_retry），不再推进度。
             counts = self._translate_calls == 1
             total = len(texts)
             log = lambda level, message: self._runner._log(level, f"[{self._batch_label}] {message}")  # noqa: E731
