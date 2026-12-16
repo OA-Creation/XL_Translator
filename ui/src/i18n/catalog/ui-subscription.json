@@ -1,0 +1,574 @@
+{
+  "订阅账号": {
+    "en": "Subscription",
+    "fr": "Abonnement"
+  },
+  "Kimi（OAuth）": {
+    "en": "Kimi (OAuth)",
+    "fr": "Kimi (OAuth)"
+  },
+  "{0}（高封号风险）": {
+    "en": "{0} (high ban risk)",
+    "fr": "{0} (risque élevé)"
+  },
+  "「云端 API」为推荐方式（含国内套餐预设）；「订阅账号」用于个人 OAuth 订阅登录；「跟随」表示借用另一用途的连接。": {
+    "en": "“Cloud API” is recommended (including plan presets). “Subscription” connects personal OAuth subscriptions. “Follow” reuses another role's connection.",
+    "fr": "« API cloud » est recommandé (forfaits inclus). « Abonnement » connecte un compte OAuth personnel. « Suivre » réutilise la connexion d'un autre rôle."
+  },
+  "关于「订阅账号登录」的风险提示": {
+    "en": "Risk Notice for Subscription Sign-In",
+    "fr": "Avis de risque — Connexion par abonnement"
+  },
+  "设置 · 模型服务 · 订阅账号": {
+    "en": "Settings · Models · Subscription",
+    "fr": "Paramètres · Modèles · Abonnement"
+  },
+  "「订阅账号登录」为实验性功能，通过本机运行的开源适配组件（CLIProxyAPI）将您的个人订阅账号转为本地接口供 Translator 调用。继续前请注意以下事项：": {
+    "en": "Subscription Sign-In is an experimental feature that runs a local open-source adapter (CLIProxyAPI) on your device to connect personal AI subscriptions to Translator. Please note before continuing:",
+    "fr": "La connexion par abonnement est une fonction expérimentale qui exécute un adaptateur local open source (CLIProxyAPI) sur votre appareil pour relier vos abonnements personnels à Translator. Avant de continuer, veuillez noter :"
+  },
+  "服务商条款与封号风险：": {
+    "en": "Terms of Service & Account Ban Risk: ",
+    "fr": "Conditions d'utilisation et risque de bannissement : "
+  },
+  "多数模型服务商限制或禁止在第三方软件中复用消费级订阅授权，使用本功能可能触发限流、临时冻结或封号。": {
+    "en": "Most providers restrict or prohibit reusing consumer subscription OAuth logins in third-party apps, which may trigger throttling, suspension, or account bans. ",
+    "fr": "La plupart des fournisseurs limitent ou interdisent la réutilisation d'abonnements grand public via OAuth dans des applications tierces, ce qui peut entraîner une limitation, une suspension ou un bannissement. "
+  },
+  "其中 Anthropic（Claude Pro/Max）与 Google（Gemini / Antigravity）已明确禁止第三方复用并实施主动封禁（Anthropic 可直接封号，Google 实行「仅一次申诉、二次永久封禁」），使用这两家订阅风险极高。": {
+    "en": "In particular, Anthropic (Claude Pro/Max) and Google (Gemini / Antigravity) explicitly prohibit third-party OAuth reuse and actively enforce bans (Anthropic may terminate accounts without notice; Google enforces a one-time appeal with a permanent ban on repeat).",
+    "fr": "En particulier, Anthropic (Claude Pro/Max) et Google (Gemini / Antigravity) interdisent expressément cet usage et appliquent des blocages actifs (Anthropic peut fermer le compte sans préavis ; Google n'accorde qu'un seul appel avant un bannissement définitif)."
+  },
+  "大批量翻译与并发风险：": {
+    "en": "Batch Translation & Concurrency Risk: ",
+    "fr": "Traduction par lots et concurrence : "
+  },
+  "文档翻译的请求频次远高于普通对话。系统默认为订阅账号设置并发上限 10（最高可调至 50）；调高并发（尤其是超过 10）会显著提高触发限流或封号的概率。": {
+    "en": "Document translation sends far more consecutive requests than chat. Translator sets a default per-account concurrency limit of 10 (configurable up to 50); going above 10 noticeably increases the risk of rate limits or bans.",
+    "fr": "La traduction de documents envoie bien plus de requêtes consécutives qu'une discussion. La limite par défaut est de 10 requêtes simultanées par compte (jusqu'à 50) ; dépasser 10 accroît nettement le risque de limitation ou de bannissement."
+  },
+  "隐私与数据训练差异：": {
+    "en": "Privacy & Training Policy Differences: ",
+    "fr": "Confidentialité et entraînement des modèles : "
+  },
+  "个人消费级订阅与付费开发者 API 的数据政策通常不同，部分厂商默认可能将消费级内容用于模型训练（除非您在官网手动关闭）。涉密或客户文件强烈建议使用付费 API 密钥或本地模型。": {
+    "en": "Consumer plans often follow different data terms than paid developer APIs and may train on your content unless opted out. For client or confidential files, use a paid API key or a local model.",
+    "fr": "Les abonnements grand public suivent souvent d'autres règles de confidentialité que les API payantes et peuvent utiliser vos contenus pour l'entraînement sauf refus explicite. Pour les fichiers clients ou confidentiels, utilisez une clé API payante ou un modèle local."
+  },
+  "可用性无保证：": {
+    "en": "No Availability Guarantee: ",
+    "fr": "Aucune garantie de disponibilité : "
+  },
+  "厂商随时可能调整或拦截授权接口，Translator 无法保证订阅登录长期可用。": {
+    "en": "Providers may change or block OAuth endpoints at any time without notice; Translator cannot guarantee ongoing availability.",
+    "fr": "Les fournisseurs peuvent modifier ou bloquer les points d'accès OAuth à tout moment ; Translator ne peut garantir la pérennité de cette connexion."
+  },
+  "推荐方式：如需稳定、高并发且符合商业条款的翻译体验，建议优先使用「云端 API（API 密钥）」（含国内主流 Coding Plan / Token Plan 专属预设）。": {
+    "en": "Recommended: Keep using Cloud API (API key) — including built-in Coding Plan / Token Plan presets — for reliable, high-concurrency, policy-compliant translation.",
+    "fr": "Recommandé : privilégiez l'API cloud (clé API) — avec les préréglages de forfaits inclus — pour une traduction fiable, rapide et conforme."
+  },
+  "继续": {
+    "en": "Continue",
+    "fr": "Continuer"
+  },
+  "订阅服务商": {
+    "en": "Subscription provider",
+    "fr": "Fournisseur d'abonnement"
+  },
+  "通过本机受管开源组件（CLIProxyAPI）完成 OAuth 登录。Claude 与 Google 存在极高封号风险；如需稳定高并发，建议使用「云端 API」。": {
+    "en": "Signs in via the local open-source adapter (CLIProxyAPI). Claude and Google carry a high ban risk; use Cloud API for stable, high-concurrency translation.",
+    "fr": "Connexion OAuth via le composant local open source (CLIProxyAPI). Claude et Google présentent un risque élevé de blocage ; privilégiez l'API cloud pour un usage intensif."
+  },
+  "高封号风险：官方条款明确禁止第三方复用订阅授权并实施主动封号。": {
+    "en": "High ban risk: official terms prohibit third-party OAuth reuse and enforce active bans.",
+    "fr": "Risque élevé : les conditions interdisent l'usage tiers et appliquent des blocages actifs."
+  },
+  "高封号风险：官方主动封禁第三方复用，仅一次申诉、二次永久封禁。": {
+    "en": "High ban risk: active blocks enforced (one-time appeal, permanent ban on repeat).",
+    "fr": "Risque élevé : blocage actif (un seul appel, bannissement définitif en cas de récidive)."
+  },
+  "较高风险：非官方合作客户端存在被限制或封禁风险。": {
+    "en": "Elevated risk: non-partner third-party clients may be restricted or banned.",
+    "fr": "Risque accru : les clients tiers non partenaires peuvent être limités ou bloqués."
+  },
+  "也可在「云端 API → Kimi」直接使用专属 API 密钥，无需运行组件。": {
+    "en": "You can also paste your Kimi Code API key directly under Cloud API → Kimi without installing the local adapter.",
+    "fr": "Vous pouvez aussi saisir votre clé Kimi Code dans API cloud → Kimi sans composant local."
+  },
+  "消费级账号默认可能用于模型训练；大批量翻译请留意限流。": {
+    "en": "Consumer plans may train on content unless opted out; watch for rate limits on large batches.",
+    "fr": "Les comptes personnels peuvent servir à l'entraînement ; surveillez les limites sur les gros lots."
+  },
+  "账号授权状态": {
+    "en": "Account sign-in",
+    "fr": "Connexion au compte"
+  },
+  "授权令牌仅保存在本机受限隔离目录（0600 / Windows 仅当前用户可读），绝不随配置导出，也不会写入诊断包。": {
+    "en": "OAuth tokens stay in an isolated local folder (owner-only permissions), are never exported with config files, and are redacted from diagnostics.",
+    "fr": "Les jetons OAuth restent dans un dossier local isolé (accès propriétaire uniquement), ne sont jamais exportés et sont masqués des diagnostics."
+  },
+  "授权完成后自动回填可用模型列表；本软件不保存账号密码。": {
+    "en": "Available models load automatically after sign-in; Translator never stores your password.",
+    "fr": "Les modèles disponibles sont chargés après connexion ; votre mot de passe n'est jamais stocké."
+  },
+  "尚未授权此订阅账号": {
+    "en": "Not signed in yet",
+    "fr": "Compte non connecté"
+  },
+  "使用浏览器登录": {
+    "en": "Sign in in browser",
+    "fr": "Connexion navigateur"
+  },
+  "获取设备码": {
+    "en": "Get device code",
+    "fr": "Obtenir un code"
+  },
+  "发起中…": {
+    "en": "Starting…",
+    "fr": "Démarrage…"
+  },
+  "重新登录": {
+    "en": "Re-sign in",
+    "fr": "Reconnecter"
+  },
+  "退出": {
+    "en": "Sign out",
+    "fr": "Déconnexion"
+  },
+  "退出中…": {
+    "en": "Signing out…",
+    "fr": "Déconnexion…"
+  },
+  "已退出订阅账号，并已清除本机授权凭据。": {
+    "en": "Signed out and removed local OAuth credentials.",
+    "fr": "Déconnecté et jetons OAuth locaux supprimés."
+  },
+  "或选用本机已登录账号：": {
+    "en": "Or use a signed-in account on this device:",
+    "fr": "Ou choisir un compte déjà connecté :"
+  },
+  "绑定中…": {
+    "en": "Binding…",
+    "fr": "Association…"
+  },
+  "设备登录码": {
+    "en": "Device code",
+    "fr": "Code d'appareil"
+  },
+  "无法复制到剪贴板，请手动复制代码。": {
+    "en": "Could not copy to clipboard. Please copy the code manually.",
+    "fr": "Copie impossible. Veuillez copier le code manuellement."
+  },
+  "请在浏览器输入上方代码完成授权…": {
+    "en": "Enter the code above in your browser to finish signing in…",
+    "fr": "Saisissez le code ci-dessus dans le navigateur pour terminer…"
+  },
+  "等待浏览器完成授权…": {
+    "en": "Waiting for browser sign-in…",
+    "fr": "En attente de la connexion navigateur…"
+  },
+  "打开验证页": {
+    "en": "Open verification page",
+    "fr": "Ouvrir la page"
+  },
+  "重新打开": {
+    "en": "Reopen",
+    "fr": "Rouvrir"
+  },
+  "取消中…": {
+    "en": "Cancelling…",
+    "fr": "Annulation…"
+  },
+  "浏览器未自动跳回？手动粘贴回调链接": {
+    "en": "Browser didn't redirect back? Paste callback URL",
+    "fr": "Pas de redirection ? Coller l'URL de retour"
+  },
+  "粘贴完整回调网址或授权码": {
+    "en": "Paste full callback URL or code",
+    "fr": "Coller l'URL de retour ou le code"
+  },
+  "提交": {
+    "en": "Submit",
+    "fr": "Envoyer"
+  },
+  "提交中…": {
+    "en": "Submitting…",
+    "fr": "Envoi…"
+  },
+  "请粘贴浏览器回调地址或授权码。": {
+    "en": "Paste the callback URL or authorization code first.",
+    "fr": "Veuillez coller l'URL de retour ou le code d'autorisation."
+  },
+  "已提交回调，正在完成授权…": {
+    "en": "Callback submitted; finishing sign-in…",
+    "fr": "Retour envoyé, finalisation de la connexion…"
+  },
+  "已取消本次登录授权。": {
+    "en": "Sign-in cancelled.",
+    "fr": "Connexion annulée."
+  },
+  "登录已超时，请重新发起授权。": {
+    "en": "Sign-in timed out. Please start again.",
+    "fr": "Délai de connexion dépassé. Veuillez réessayer."
+  },
+  "订阅账号授权成功：{0}": {
+    "en": "Signed in: {0}",
+    "fr": "Compte connecté : {0}"
+  },
+  "订阅账号登录失败，请重试。": {
+    "en": "Subscription sign-in failed. Please try again.",
+    "fr": "Échec de la connexion par abonnement. Veuillez réessayer."
+  },
+  "查询登录状态失败：{0}": {
+    "en": "Could not check sign-in status: {0}",
+    "fr": "Impossible de vérifier l'état de connexion : {0}"
+  },
+  "该账号并发上限": {
+    "en": "Per-account concurrency",
+    "fr": "Concurrence du compte"
+  },
+  "默认 10，范围 1–50。实际并发取「翻译参数」与「此上限」中的较小值；同一订阅账号跨用途共用此并发上限。": {
+    "en": "Default 10, range 1–50. Effective concurrency is the lower of Translation Settings and this limit; shared across roles using the same account.",
+    "fr": "Par défaut 10, plage 1–50. La concurrence effective est le minimum entre Paramètres de traduction et cette limite ; partagée entre rôles pour un même compte."
+  },
+  "默认 {0}，范围 {1}–{2}；超过 {3} 会增加限流或封号风险。": {
+    "en": "Default {0}, range {1}–{2}; going above {3} increases rate-limit or ban risk.",
+    "fr": "Défaut {0}, plage {1}–{2} ; dépasser {3} augmente le risque de limitation ou de blocage."
+  },
+  "当前并发 {0} 超过 {1}，会增加被服务商限流或封号的风险，请确认您的套餐支持较高并发。": {
+    "en": "Concurrency {0} is above {1}, which raises rate-limit or ban risk. Make sure your plan supports it.",
+    "fr": "La concurrence {0} dépasse {1}, ce qui augmente le risque de limitation ou de blocage. Vérifiez votre forfait."
+  },
+  "并发≤{0}": {
+    "en": "Conc. ≤{0}",
+    "fr": "Conc. ≤{0}"
+  },
+  "状态与用量": {
+    "en": "Status & usage",
+    "fr": "État et usage"
+  },
+  "显示本地代理上报的真实授权、冷却状态与本机请求计数；各厂商未公开精确剩余额度，因此不显示估算进度条。建议在连接池中配置云端 API 作备用。": {
+    "en": "Shows live sign-in/cooldown status reported by the local adapter and local request counts. Providers do not expose exact remaining quota, so no estimated bar is shown. Consider adding a Cloud API fallback.",
+    "fr": "Affiche l'état réel de connexion/pause rapporté par l'adaptateur local et le compteur local de requêtes. Aucune jauge fictive n'est affichée. Ajoutez une API cloud en secours si besoin."
+  },
+  "未登录": {
+    "en": "Not signed in",
+    "fr": "Non connecté"
+  },
+  "已登录": {
+    "en": "Signed in",
+    "fr": "Connecté"
+  },
+  "需重新登录": {
+    "en": "Re-login needed",
+    "fr": "Reconnexion"
+  },
+  "冷却中": {
+    "en": "Cooling down",
+    "fr": "En pause"
+  },
+  "周期额度已用尽": {
+    "en": "Quota exhausted",
+    "fr": "Quota épuisé"
+  },
+  "状态异常": {
+    "en": "Attention needed",
+    "fr": "Anomalie"
+  },
+  "登录授权后自动显示真实状态与本机请求统计。": {
+    "en": "Sign in to view live account status and local request counts.",
+    "fr": "Connectez-vous pour afficher l'état réel et le compteur local."
+  },
+  "登录已失效或被撤销，请点击「重新登录」。": {
+    "en": "Sign-in expired or was revoked. Click Re-sign in.",
+    "fr": "Session expirée ou révoquée. Cliquez sur Reconnecter."
+  },
+  "预计 {0} 恢复；如有备用连接，任务会自动切换。": {
+    "en": "Expected reset around {0}; tasks fail over to backup connections automatically.",
+    "fr": "Reprise prévue vers {0} ; bascule automatique sur une connexion de secours."
+  },
+  "周期额度已用尽，请等待恢复或使用备用连接。": {
+    "en": "Rolling quota exhausted. Wait for reset or use a backup connection.",
+    "fr": "Quota de période épuisé. Attendez la réinitialisation ou utilisez un secours."
+  },
+  "限流冷却中，预计 {0} 恢复。": {
+    "en": "Rate-limit cooldown until {0}.",
+    "fr": "Pause anti-limite jusqu'à {0}."
+  },
+  "服务商限流冷却中，稍后自动恢复。": {
+    "en": "Provider rate-limit cooldown in progress; will recover automatically.",
+    "fr": "Pause temporaire suite à une limite ; reprise automatique."
+  },
+  "账号当前不可用，请刷新状态或重新登录。": {
+    "en": "Account unavailable. Refresh status or sign in again.",
+    "fr": "Compte indisponible. Actualisez l'état ou reconnectez-vous."
+  },
+  "本机已发 {0} 次请求（成功 {1}）": {
+    "en": "{0} local {0|request|requests} ({1} succeeded)",
+    "fr": "{0} {0|requête locale|requêtes locales} ({1} {1|réussie|réussies})"
+  },
+  "本机暂无请求记录": {
+    "en": "No local requests recorded yet",
+    "fr": "Aucune requête locale enregistrée"
+  },
+  "已绑定本机账号；点击「刷新」可读取最新冷却与请求统计。": {
+    "en": "Account linked on this device; click Refresh to read live status.",
+    "fr": "Compte lié localement ; cliquez sur Actualiser pour lire l'état en direct."
+  },
+  "刷新账号状态失败：{0}": {
+    "en": "Failed to refresh account status: {0}",
+    "fr": "Échec de l'actualisation du compte : {0}"
+  },
+  "已获取 {0} 个可用模型。": {
+    "en": "Loaded {0} available {0|model|models}.",
+    "fr": "{0} {0|modèle disponible chargé|modèles disponibles chargés}."
+  },
+  "订阅账号已退出，请重新登录后获取模型列表。": {
+    "en": "Subscription account signed out. Sign in again to fetch models.",
+    "fr": "Compte d'abonnement déconnecté. Reconnectez-vous pour charger les modèles."
+  },
+  "离开输入框后自动保存。订阅账号实际并发取「翻译参数」与「该账号并发上限」中的较小值；周期额度耗尽时自动切到备用连接。": {
+    "en": "Saves automatically on blur. Effective concurrency is the lower of Translation Settings and per-account concurrency; tasks switch to backup connections if quota runs out.",
+    "fr": "Enregistrement automatique en quittant le champ. La concurrence effective est le minimum entre les paramètres et la limite du compte ; bascule sur une connexion de secours si le quota s'épuise."
+  },
+  "订阅连接已保存。": {
+    "en": "Subscription connection saved.",
+    "fr": "Connexion d'abonnement enregistrée."
+  },
+  "订阅登录运行组件": {
+    "en": "Subscription sign-in component",
+    "fr": "Composant de connexion abonnement"
+  },
+  "订阅账号登录通过本机运行的开源组件 CLIProxyAPI（MIT）完成 OAuth 授权，仅监听 127.0.0.1 随机端口，凭据隔离保存在本机应用数据目录，绝不随配置导出。": {
+    "en": "Subscription sign-in uses a local open-source adapter (CLIProxyAPI, MIT) bound only to 127.0.0.1 on a random port. Credentials stay in the app data directory and are never exported.",
+    "fr": "La connexion par abonnement utilise l'adaptateur open source local CLIProxyAPI (MIT), limité à 127.0.0.1 sur un port aléatoire. Les identifiants restent locaux et ne sont jamais exportés."
+  },
+  "按需下载的本地开源组件（CLIProxyAPI · MIT），仅监听 127.0.0.1；使用云端 API 密钥或国内套餐预设无需安装。": {
+    "en": "On-demand local open-source adapter (CLIProxyAPI, MIT) on 127.0.0.1 only. Not needed for Cloud API keys or plan presets.",
+    "fr": "Adaptateur local open source à la demande (CLIProxyAPI, MIT) sur 127.0.0.1 uniquement. Inutile pour les clés API cloud."
+  },
+  "检查状态": {
+    "en": "Check status",
+    "fr": "Vérifier l'état"
+  },
+  "正在下载并校验 CLIProxyAPI… {0}%": {
+    "en": "Downloading and verifying CLIProxyAPI… {0}%",
+    "fr": "Téléchargement et vérification de CLIProxyAPI… {0}%"
+  },
+  "正在下载并校验 CLIProxyAPI…": {
+    "en": "Downloading and verifying CLIProxyAPI…",
+    "fr": "Téléchargement et vérification de CLIProxyAPI…"
+  },
+  "本地代理运行中": {
+    "en": "local proxy running",
+    "fr": "proxy local actif"
+  },
+  "按需启动（当前待机）": {
+    "en": "starts on demand (idle)",
+    "fr": "démarrage à la demande (veille)"
+  },
+  "CLIProxyAPI v{0} · {1} · 仅监听 127.0.0.1，已关闭外部面板。": {
+    "en": "CLIProxyAPI v{0} · {1} · 127.0.0.1 only, web panel off.",
+    "fr": "CLIProxyAPI v{0} · {1} · 127.0.0.1 uniquement, panneau web désactivé."
+  },
+  "已安装 · {0} · 仅监听 127.0.0.1。": {
+    "en": "Installed · {0} · 127.0.0.1 only.",
+    "fr": "Installé · {0} · 127.0.0.1 uniquement."
+  },
+  "更新中…": {
+    "en": "Updating…",
+    "fr": "Mise à jour…"
+  },
+  "未安装 · 仅使用「订阅账号」时按需下载（约 {0}，SHA-256 校验）；云端 API 无需安装。": {
+    "en": "Not installed · Downloads on demand (~{0}, SHA-256 verified) only for Subscription sign-in; not needed for Cloud API.",
+    "fr": "Non installé · Téléchargé à la demande (~{0}, SHA-256) uniquement pour les abonnements ; inutile pour l'API cloud."
+  },
+  "未安装 · 仅使用「订阅账号」时按需下载（SHA-256 校验）；云端 API 无需安装。": {
+    "en": "Not installed · Downloads on demand (SHA-256 verified) only for Subscription sign-in; not needed for Cloud API.",
+    "fr": "Non installé · Téléchargé à la demande (SHA-256) uniquement pour les abonnements ; inutile pour l'API cloud."
+  },
+  "下载并启用": {
+    "en": "Download & enable",
+    "fr": "Télécharger"
+  },
+  "准备中…": {
+    "en": "Preparing…",
+    "fr": "Préparation…"
+  },
+  "查看项目页": {
+    "en": "Project page",
+    "fr": "Page du projet"
+  },
+  "需先安装运行组件（约 {0}）": {
+    "en": "Component required (~{0})",
+    "fr": "Composant requis (~{0})"
+  },
+  "需先安装运行组件": {
+    "en": "Component required",
+    "fr": "Composant requis"
+  },
+  "正在下载组件… {0}%": {
+    "en": "Downloading component… {0}%",
+    "fr": "Téléchargement… {0}%"
+  },
+  "订阅登录组件已安装并校验通过。": {
+    "en": "Subscription sign-in component installed and verified.",
+    "fr": "Composant de connexion par abonnement installé et vérifié."
+  },
+  "设置 · 模型服务 · 订阅登录组件": {
+    "en": "Settings · Models · Subscription component",
+    "fr": "Paramètres · Modèles · Composant d'abonnement"
+  },
+  "卸载订阅登录组件？": {
+    "en": "Uninstall subscription component?",
+    "fr": "Désinstaller le composant d'abonnement ?"
+  },
+  "卸载后将停止本地 CLIProxyAPI 代理并移除组件文件；已保存的云端 API 密钥和翻译记录不受影响。": {
+    "en": "Stops the local CLIProxyAPI proxy and removes its files. Saved Cloud API keys and translation history are not affected.",
+    "fr": "Arrête le proxy local CLIProxyAPI et supprime ses fichiers. Vos clés API cloud et l'historique ne sont pas affectés."
+  },
+  "如需再次使用订阅账号登录，可随时重新一键下载安装。": {
+    "en": "You can download and reinstall it in one click whenever you need Subscription sign-in again.",
+    "fr": "Vous pourrez le retélécharger en un clic si vous réutilisez la connexion par abonnement."
+  },
+  "确认卸载": {
+    "en": "Uninstall",
+    "fr": "Désinstaller"
+  },
+  "订阅登录组件已卸载。": {
+    "en": "Subscription sign-in component uninstalled.",
+    "fr": "Composant de connexion par abonnement désinstallé."
+  },
+  "请先登录订阅账号后再获取模型列表。": {
+    "en": "Sign in to your subscription account before fetching models.",
+    "fr": "Connectez d'abord votre compte d'abonnement pour charger les modèles."
+  },
+  "订阅账号已退出登录，请重新授权登录。": {
+    "en": "Subscription account signed out. Please sign in again.",
+    "fr": "Compte d'abonnement déconnecté. Veuillez vous reconnecter."
+  },
+  "订阅登录组件尚未安装，请先安装后再使用。": {
+    "en": "Subscription sign-in component is not installed yet. Install it first.",
+    "fr": "Le composant de connexion par abonnement n'est pas encore installé. Installez-le d'abord."
+  },
+  "订阅登录组件": {
+    "en": "Subscription sign-in component",
+    "fr": "Composant de connexion abonnement"
+  },
+  "当前系统暂不支持自动安装订阅登录组件，当前平台为 {0} {1}。": {
+    "en": "Automatic installation of the subscription component is not supported on this platform ({0} {1}).",
+    "fr": "L'installation automatique du composant d'abonnement n'est pas prise en charge sur {0} {1}."
+  },
+  "当前系统不支持自动安装订阅登录组件。": {
+    "en": "Automatic installation of the subscription component is not supported on this system.",
+    "fr": "L'installation automatique du composant d'abonnement n'est pas prise en charge sur ce système."
+  },
+  "找不到指定的订阅账号。": {
+    "en": "Subscription account not found.",
+    "fr": "Compte d'abonnement introuvable."
+  },
+  "请先填写订阅账号要使用的模型名称。": {
+    "en": "Enter a model name for the subscription account first.",
+    "fr": "Saisissez d'abord un nom de modèle pour le compte d'abonnement."
+  },
+  "请先登录并绑定订阅账号。": {
+    "en": "Sign in and link a subscription account first.",
+    "fr": "Connectez et associez d'abord un compte d'abonnement."
+  },
+  "订阅账号连接可用，模型 {0} 有响应。": {
+    "en": "Subscription connection is ready; model {0} responded.",
+    "fr": "Connexion d'abonnement prête ; le modèle {0} a répondu."
+  },
+  "订阅账号令牌刷新失败（{0}），请重新授权登录或切换备用连接。": {
+    "en": "Failed to refresh subscription token ({0}). Sign in again or switch to a backup connection.",
+    "fr": "Échec du renouvellement du jeton ({0}). Reconnectez-vous ou utilisez un secours."
+  },
+  "{0}只能使用云端 API，不能使用订阅账号。": {
+    "en": "{0} requires Cloud API and does not support subscription accounts.",
+    "fr": "{0} nécessite l'API cloud et ne prend pas en charge les abonnements."
+  },
+  "{0}只能使用云端 API（需要{1}），不能使用订阅账号。": {
+    "en": "{0} requires Cloud API ({1}) and does not support subscription accounts.",
+    "fr": "{0} nécessite l'API cloud ({1}) et ne prend pas en charge les abonnements."
+  },
+  "图像翻译仅支持云端 API，不支持订阅账号。": {
+    "en": "Image translation supports Cloud API only, not subscription accounts.",
+    "fr": "La traduction d'images prend uniquement en charge l'API cloud, pas les abonnements."
+  },
+  "逐页审核需要能看图的云端模型，不支持订阅账号。": {
+    "en": "Page review requires a vision-capable Cloud API model, not a subscription account.",
+    "fr": "La révision de page nécessite un modèle cloud avec vision, pas un abonnement."
+  },
+  "{0}不支持订阅账号。": {
+    "en": "{0} does not support subscription accounts.",
+    "fr": "{0} ne prend pas en charge les abonnements."
+  },
+  "订阅账号登录态仅限本机，不会随配置导出。": {
+    "en": "Subscription sign-in sessions stay on this device and are never exported.",
+    "fr": "Les sessions d'abonnement restent sur cet appareil et ne sont jamais exportées."
+  },
+  "OAuth 登录失败。": {
+    "en": "OAuth sign-in failed.",
+    "fr": "Échec de la connexion OAuth."
+  },
+  "找不到已登录的订阅账号，请先授权登录。": {
+    "en": "No signed-in subscription account found. Please sign in first.",
+    "fr": "Aucun compte d'abonnement connecté. Veuillez vous connecter d'abord."
+  },
+  "找不到已登录的订阅账号，请先重新授权登录。": {
+    "en": "Signed-in subscription account not found. Please sign in again.",
+    "fr": "Compte d'abonnement introuvable. Veuillez vous reconnecter."
+  },
+  "获取订阅账号模型列表失败：{0}": {
+    "en": "Failed to fetch subscription models: {0}",
+    "fr": "Échec du chargement des modèles d'abonnement : {0}"
+  },
+  "订阅代理已响应，但未返回该账号的可用模型列表。": {
+    "en": "The local adapter responded, but returned no available models for this account.",
+    "fr": "L'adaptateur local a répondu sans renvoyer de modèles disponibles pour ce compte."
+  },
+  "已获取 {0} 个可用订阅模型。": {
+    "en": "Loaded {0} available subscription {0|model|models}.",
+    "fr": "{0} {0|modèle d'abonnement disponible chargé|modèles d'abonnement disponibles chargés}."
+  },
+  "订阅连接尚未绑定已登录账号，请先完成授权登录。": {
+    "en": "This subscription connection is not linked to a signed-in account yet. Please sign in first.",
+    "fr": "Cette connexion d'abonnement n'est pas encore associée à un compte. Veuillez vous connecter."
+  },
+  "订阅连接尚未选择模型名称。": {
+    "en": "No model selected for this subscription connection.",
+    "fr": "Aucun modèle sélectionné pour cette connexion d'abonnement."
+  },
+  "订阅账号登录已失效，尝试刷新令牌失败，请重新授权登录或切换备用连接。": {
+    "en": "Subscription sign-in expired and token refresh failed. Sign in again or use a backup connection.",
+    "fr": "Session d'abonnement expirée et renouvellement échoué. Reconnectez-vous ou utilisez un secours."
+  },
+  "订阅账号当前周期额度已用尽，请等待额度恢复或切换备用连接。": {
+    "en": "Subscription rolling quota exhausted. Wait for reset or use a backup connection.",
+    "fr": "Quota d'abonnement épuisé. Attendez la réinitialisation ou utilisez un secours."
+  },
+  "订阅代理启动失败。": {
+    "en": "Failed to start the local subscription adapter.",
+    "fr": "Impossible de démarrer l'adaptateur local d'abonnement."
+  },
+  "订阅代理管理接口通信失败：{0}": {
+    "en": "Local subscription adapter communication failed: {0}",
+    "fr": "Échec de communication avec l'adaptateur local : {0}"
+  },
+  "发起 OAuth 登录失败：{0}": {
+    "en": "Failed to start OAuth sign-in: {0}",
+    "fr": "Impossible de lancer la connexion OAuth : {0}"
+  },
+  "查询 OAuth 登录状态失败：{0}": {
+    "en": "Failed to check OAuth sign-in status: {0}",
+    "fr": "Impossible de vérifier la connexion OAuth : {0}"
+  },
+  "提交 OAuth 回调失败：{0}": {
+    "en": "Failed to submit OAuth callback: {0}",
+    "fr": "Impossible d'envoyer le retour OAuth : {0}"
+  },
+  "退出订阅账号失败：{0}": {
+    "en": "Failed to sign out of subscription account: {0}",
+    "fr": "Échec de la déconnexion du compte : {0}"
+  }
+}

@@ -91,7 +91,9 @@ def _mp_worker_race(root_str: str, worker_id: int, shared_key: str, rounds: int)
 
 
 @pytest.fixture(autouse=True)
-def _reset_parse_cache_override():
+def _reset_parse_cache_override(monkeypatch: pytest.MonkeyPatch):
+    # The cache is off by default; these tests exercise it, so turn it on via env.
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")
     parse_cache.set_parse_cache_enabled(None)
     yield
     parse_cache.set_parse_cache_enabled(None)
@@ -187,6 +189,13 @@ def test_content_hasher_stat_hit_and_move_invariance(tmp_path: Path):
 
 
 # ── Kill switch & encrypted PDF bypass ────────────────────────────────────────
+
+
+def test_parse_cache_off_by_default(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv(parse_cache.PARSE_CACHE_ENV, raising=False)
+    parse_cache.set_parse_cache_enabled(None)
+    assert parse_cache.DEFAULT_ENABLED is False
+    assert parse_cache.parse_cache_enabled() is False
 
 
 def test_env_kill_switch_bypasses_l1_and_l2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
