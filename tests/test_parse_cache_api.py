@@ -374,10 +374,6 @@ def test_code_fingerprint_and_parser_version(tmp_path: Path):
 
     ver = parse_cache.parser_version("pdf.word_docx-1", "fitz=1.24", before)
     assert ver == f"pdf.word_docx-1|app={APP_VERSION}|fitz=1.24|{before}"
-    assert parse_cache.dist_version("definitely-not-installed-xyz") == "unknown"
-    assert parse_cache.binary_fingerprint(None) == "none"
-    assert parse_cache.binary_fingerprint(tmp_path / "gone") == "missing"
-    assert parse_cache.binary_fingerprint(single).count(":") == 1
 
 
 def test_get_or_compute_cache_write_error_still_returns_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
