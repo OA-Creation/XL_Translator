@@ -26,7 +26,11 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from core import api_concurrency_control as acc
-from core import internal_switches
+from core.subscription_gate import (
+    is_subscription_enabled,
+    subscription_account_cap as subscription_account_cap,
+    subscription_effective_concurrency as subscription_effective_concurrency,
+)
 from core.api_concurrency_control import (
     CONCURRENCY_LIMIT_PATTERNS,
     MINIMUM_CAPACITY_EPISODE_RESET_SECONDS,
@@ -107,7 +111,7 @@ def subscription_rules_apply(subscription: bool) -> bool:
 
     其余情况一律走通用并发层原来的判法，API Key 连接的行为不变。
     """
-    return bool(subscription) and internal_switches.subscription_accounts_enabled()
+    return bool(subscription) and is_subscription_enabled()
 
 
 _PERIOD_QUOTA_EXPLICIT_PATTERNS = tuple(

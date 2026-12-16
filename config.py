@@ -773,6 +773,20 @@ DEFAULT_OUTPUT_MODE = "source_folder"
 # ── 双语回填 ──────────────────────────────────────────────
 BILINGUAL_SEPARATOR = "\n"   # 原文与译文之间的分隔符
 
+# ── 模型角色键与显示名 ────────────────────────────────────
+ROLE_TRANSLATION = "translation"
+ROLE_CLEANER = "cleaner"
+ROLE_IMAGE = "image"
+ROLE_PDF_REVIEW = "pdf_review"
+
+MODEL_ROLE_LABELS = {
+    ROLE_TRANSLATION: "文本翻译模型",
+    ROLE_CLEANER: "统一与复核模型",
+    ROLE_IMAGE: "图像翻译模型",
+    # v44 起逐页审核由统一与复核来做，pdf_review 只是它的镜像（见 core/model_roles_merge.py）。
+    ROLE_PDF_REVIEW: "统一与复核模型",
+}
+
 # ── 订阅账号登录（Issue #661，OAuth 消费级订阅）───────────────────
 # 仅用于文本翻译与统一与复核（图像翻译始终走云端 API）。默认单账号并发上限 10、
 # 可调范围 1–50；超过 10 时由界面给出限流与封号风险提示，不随 OA 解锁码突破 50。
