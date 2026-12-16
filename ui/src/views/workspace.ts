@@ -5468,7 +5468,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
     ? terminalStateWord("done")
     : terminalStateWord(task.state);
   const reason = tx(redactedText(result.message, ""));
-  const reviewCount = review + pageProblems + (review === 0 ? openIssues : 0);
+  const reviewCount = completionReviewCount(surface, result);
   const imageReviewNote = tone !== "fail" ? formatImageReviewHint(result) : "";
   if (task.state === "stopped") {
     // 停止是用户自己的操作，不是失败：不报红、不弹错误 toast、按钮也不叫「查看失败原因」。
@@ -5544,6 +5544,53 @@ function finishTask(surface: Surface, task: TaskStatus): void {
     showToast({ message: reason || t("任务未能顺利完成。"), error: true });
   }
   rerender(surface);
+}
+
+/** 按位置去重计算开放的 issue 条数，使 PDF 同页多条判定与任务详情「需要复核的位置」合并口径一致。 */
+function countUniqueOpenIssues(rawIssues: unknown[]): number {
+  const seen = new Set<string>();
+  let anonymous = 0;
+  for (const raw of rawIssues) {
+    const entry = record(raw);
+    const severity = text(entry.severity);
+    if (severity === "resolved" || severity === "info") continue;
+    const file = text(entry.file) || text(entry.source_relative_path) || text(entry.relative_path) || text(entry.path);
+    const location = text(entry.location_label) || text(entry.location);
+    const excerptRaw = text(entry.excerpt) || text(entry.snippet) || text(entry.source_excerpt) || text(entry.text) || text(entry.source_text);
+    const excerpt = excerptRaw.length > 80 ? `${excerptRaw.slice(0, 77)}…` : excerptRaw;
+    if (!file && !location && !excerpt) {
+      anonymous += 1;
+      continue;
+    }
+    seen.add([file, location, excerpt, severity].join("\u0000"));
+  }
+  return seen.size + anonymous;
+}
+
+/** 完成卡「复核这 N 处」按钮的待复核计数，口径与任务详情「需要复核的位置」一致。
+ *  PDF 的失败占位页与有疑点页（pageProblems）已包含在 issues / review 中，不能再与后者相加，
+ *  否则同一页会被重复计数；按位置去重后与 pageProblems 取大值。非 PDF 维持原口径。 */
+export function completionReviewCount(surface: Surface, result: JsonObject): number {
+  const reviewCounts = record(record(result.review).counts);
+  const countsBucketed = ["needs_review", "resolved", "info"].some((key) => key in reviewCounts);
+  const rawIssues = Array.isArray(result.issues) ? result.issues : [];
+  const severities = rawIssues.map((raw) => text(record(raw).severity));
+  const hints = countsBucketed
+    ? num(reviewCounts.info)
+    : severities.filter((severity) => severity === "info").length;
+  const review = countsBucketed
+    ? Math.max(0, num(record(result.review).total_count) - num(reviewCounts.resolved) - hints)
+    : num(record(result.review).total_count);
+  const pageProblems = producedFileResultTotal(result, "placeholder_page_count")
+    + producedFileResultTotal(result, "suspect_adopted_page_count");
+  if (surface === "pdf") {
+    const openIssues = countsBucketed ? 0 : countUniqueOpenIssues(rawIssues);
+    return Math.max(review > 0 ? review : openIssues, pageProblems);
+  }
+  const openIssues = countsBucketed
+    ? 0
+    : severities.filter((severity) => severity !== "resolved" && severity !== "info").length;
+  return review + pageProblems + (review === 0 ? openIssues : 0);
 }
 
 /** Excel / Word 停止横幅的那一句话：写出了什么、还剩多少、下一步点哪里。 */
