@@ -20,6 +20,7 @@ from typing import Any, Literal
 from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
+from core.parse_cache import register_app_data_dir_provider
 from config import (
     APP_DATA_DIR,
     BACKUPS_DIR,
@@ -135,6 +136,8 @@ from settings_migrations import (  # noqa: F401  moved, re-exported
     migrate_prompt_layers,
     pre_v42_pdf_route_choices,
 )
+
+register_app_data_dir_provider(lambda: Path(APP_DATA_DIR))
 
 _KEY_OVERRIDE_LOCAL = threading.local()
 _LOCAL_FILE_LOCKS: dict[str, threading.RLock] = {}

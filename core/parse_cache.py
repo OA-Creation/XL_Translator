@@ -47,6 +47,7 @@ from typing import Any, Generic, TypeVar
 from loguru import logger
 
 from app_meta import APP_VERSION
+from core.app_paths import get_app_data_dir
 
 # ── Kill switch ───────────────────────────────────────────────────────────────
 
@@ -130,12 +131,18 @@ T = TypeVar("T")
 
 # ── Dynamic data-dir resolution ───────────────────────────────────────────────
 
+_app_data_dir_provider: Callable[[], Path] = get_app_data_dir
+
+
+def register_app_data_dir_provider(provider: Callable[[], Path]) -> None:
+    """Register the active app-data directory resolver (e.g. ``settings.APP_DATA_DIR``)."""
+    global _app_data_dir_provider
+    _app_data_dir_provider = provider
+
 
 def default_parse_cache_root() -> Path:
     """Resolve ``<APP_DATA_DIR>/cache/parse-v1`` at call time (tracks monkeypatches)."""
-    import settings as settings_module
-
-    return Path(settings_module.APP_DATA_DIR) / "cache" / CACHE_DIRNAME
+    return Path(_app_data_dir_provider()) / "cache" / CACHE_DIRNAME
 
 
 # ── Platform & filesystem helpers ─────────────────────────────────────────────
@@ -2266,6 +2273,7 @@ __all__ = [
     "normalize_options",
     "parse_cache_enabled",
     "parser_version",
+    "register_app_data_dir_provider",
     "register_disk_policy",
     "register_legacy_cache_dir",
     "register_memory_cache_clearer",
