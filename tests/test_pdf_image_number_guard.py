@@ -747,7 +747,7 @@ class RunnerPostRedrawIntegrationTests(unittest.TestCase):
             check_ctx=ctx,
             max_attempts=2,
         )
-        self.assertEqual(len(client.calls), 2)
+        self.assertEqual(len(client.calls), 3)
         self.assertEqual(page.status, "success")
         self.assertFalse(page.placeholder)
         self.assertIn(PDF_QC_NUMBER_MISMATCH, page.quality_flags)

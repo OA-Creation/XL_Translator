@@ -109,9 +109,19 @@ class PdfImageGenerationMixin:
                 "不再重试。",
                 visible=False,
             )
+        from core.pdf_image_ocr_patch import MAX_IMAGE_REDRAW_ATTEMPTS
+
+        # 内容重绘与上游/非内容失败分开计预算，避免单次上游波动吞掉内容重绘配额：
+        # - 内容核对尝试（拿到图并完成内容检查）最多 MAX_IMAGE_REDRAW_ATTEMPTS (3) 次，0 问题立即早停；
+        # - 上游异常 / 空图 / 质检或审核失败最多容忍 network_failure_limit (= page_retry_attempts + 1) 次；
+        # - 单页总调用次数硬上限为 MAX_IMAGE_REDRAW_ATTEMPTS + page_retry_attempts (= 3 + max_attempts - 1)
+        #   （默认 page_retry_attempts=1 时最多 4 次；未进入内容重绘时仍最多 max_attempts 次）。
+        network_failure_limit = max(1, int(max_attempts))
+        network_retry_limit = max(0, network_failure_limit - 1)
+        total_call_cap = MAX_IMAGE_REDRAW_ATTEMPTS + network_retry_limit
         attempt = 1
-        attempt_limit = max_attempts
-        while attempt <= attempt_limit:
+        non_content_failures = 0
+        while attempt <= total_call_cap:
             if self._image_model_rejected:
                 return self._page_kept_after_image_model_rejected(page_record, source_type)
             try:
@@ -161,6 +171,7 @@ class PdfImageGenerationMixin:
                 if decision is not None and decision.should_retry:
                     _pit.time.sleep(0.2)
                     continue
+                non_content_failures += 1
                 # 原始异常文本（含接口地址、JSON 错误体）只进 debug 日志；
                 # 用户看到的每一处都用一句中文说明。
                 _pit.logger.debug(
@@ -173,9 +184,10 @@ class PdfImageGenerationMixin:
                 self._record_page_retrying(page_record)
                 # 括号里是接口的原话（状态码 + 正文开头，已脱敏）：只看人话分不清是中转站没
                 # 渠道、模型选错还是别的（反馈 #39、#40）。
+                retry_note = _network_retry_note(non_content_failures, network_retry_limit)
                 self._log(
                     "WARN",
-                    f"{self._page_log_prefix(page_record)}第 {attempt}/{attempt_limit} 次生成失败："
+                    f"{self._page_log_prefix(page_record)}第 {non_content_failures} 次生成失败{retry_note}："
                     f"{with_raw_digest(last_error, exc)}",
                 )
                 if _pit.image_model_refused_page(exc):
@@ -189,6 +201,8 @@ class PdfImageGenerationMixin:
                     # 还没成功过一页，又连续两页都是「这个模型生成不了图」：不再一页页地试。
                     # 整页图像翻译时整个任务停下；其他翻译方式里，剩下要整页图像翻译的页保留原样。
                     self._reject_image_model(model_config)
+                if non_content_failures >= network_failure_limit:
+                    break
                 attempt += 1
                 continue
             finally:
@@ -208,14 +222,15 @@ class PdfImageGenerationMixin:
             page_record.attempts = attempt
             last_quality = quality
             if _pit.PDF_QC_CONTENT_SHRUNK in quality.review_reasons:
-                if shrunk_fallback is None and attempt < max_attempts:
+                if shrunk_fallback is None and non_content_failures + 1 < network_failure_limit:
+                    non_content_failures += 1
                     shrunk_fallback = (image_bytes, quality)
                     review_feedback = _pit.CONTENT_SHRUNK_RETRY_FEEDBACK
                     last_error = quality.review_message
                     self._record_page_retrying(page_record)
                     self._log(
                         "WARN",
-                        f"{self._page_log_prefix(page_record)}第 {attempt}/{max_attempts} 次自动检查未通过："
+                        f"{self._page_log_prefix(page_record)}第 {non_content_failures}/{network_failure_limit} 次自动检查未通过："
                         f"{quality.review_message}，重做一次。",
                     )
                     attempt += 1
@@ -249,13 +264,13 @@ class PdfImageGenerationMixin:
                     cache_key=cache_key,
                     attempt=attempt,
                 )
+                content_attempts += 1
                 if evaluated is None:
                     # 0 条问题：提前停止，不重绘、不产生 PageReview
                     content_best = None
                     final_patch_res = None
                 else:
                     score, cand_bytes, cand_quality, cand_patch, cand_feedback = evaluated
-                    content_attempts += 1
                     if score == (0, 0):
                         # 贴回后 0 条问题：采用干净贴回图并立即提前停止
                         image_bytes = cand_bytes
@@ -266,13 +281,10 @@ class PdfImageGenerationMixin:
                     else:
                         if content_best is None or score < content_best[0]:
                             content_best = (score, cand_bytes, cand_quality, cand_patch)
-                        from core.pdf_image_ocr_patch import MAX_IMAGE_REDRAW_ATTEMPTS
-
                         if cand_feedback and content_attempts < MAX_IMAGE_REDRAW_ATTEMPTS:
                             review_feedback = cand_feedback
                             last_error = cand_quality.review_message
                             self._record_page_retrying(page_record)
-                            attempt_limit = max(attempt_limit, attempt + 1)
                             self._log(
                                 "WARN",
                                 f"{self._page_log_prefix(page_record)}第 {content_attempts}/{MAX_IMAGE_REDRAW_ATTEMPTS} 次译图核对未通过："
@@ -431,7 +443,7 @@ class PdfImageGenerationMixin:
                         page_record.output_width_px = width
                         page_record.output_height_px = height
                         page_record.final_candidate_attempt = attempt
-                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, max(content_attempts, int(page_record.attempts or 1)))
+                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1))
                         self._record_page_review_failed()
                         self._mark_image_model_success()
                         self._record_page_recovered(page_record)
@@ -482,20 +494,26 @@ class PdfImageGenerationMixin:
                         page_record.output_width_px = width
                         page_record.output_height_px = height
                         page_record.final_candidate_attempt = attempt
-                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, max(content_attempts, int(page_record.attempts or 1)))
+                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1))
                         self._mark_image_model_success()
+                        log_attempt, log_limit = (
+                            (min(content_attempts, MAX_IMAGE_REDRAW_ATTEMPTS), MAX_IMAGE_REDRAW_ATTEMPTS)
+                            if content_attempts > 1
+                            else (attempt, network_failure_limit)
+                        )
                         self._log(
                             "OK",
                             self._page_success_log(
                                 page_record,
-                                attempt,
-                                attempt_limit,
+                                log_attempt,
+                                log_limit,
                                 review_checked=True,
                             ),
                         )
                         self._record_page_recovered(page_record)
                         return page_record
 
+                    non_content_failures += 1
                     last_review_failed = True
                     page_record.review_status = "retrying"
                     page_record.review_issues = [
@@ -505,9 +523,11 @@ class PdfImageGenerationMixin:
                     review_feedback = _pit._review_feedback_text(review_result)
                     self._log(
                         "WARN",
-                        f"{self._page_log_prefix(page_record)}第 {attempt}/{attempt_limit} 轮审核未通过：{last_error}",
+                        f"{self._page_log_prefix(page_record)}第 {non_content_failures}/{network_failure_limit} 轮审核未通过：{last_error}",
                     )
                     self._record_page_retrying(page_record)
+                    if non_content_failures >= network_failure_limit:
+                        break
                     attempt += 1
                     continue
 
@@ -530,26 +550,35 @@ class PdfImageGenerationMixin:
                 page_record.translated_image_path = str(output_path)
                 page_record.output_width_px = width
                 page_record.output_height_px = height
-                self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, max(content_attempts, int(page_record.attempts or 1)))
+                self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1))
+                log_attempt, log_limit = (
+                    (min(content_attempts, MAX_IMAGE_REDRAW_ATTEMPTS), MAX_IMAGE_REDRAW_ATTEMPTS)
+                    if content_attempts > 1
+                    else (attempt, network_failure_limit)
+                )
                 self._log(
                     "OK",
                     self._page_success_log(
                         page_record,
-                        attempt,
-                        attempt_limit,
+                        log_attempt,
+                        log_limit,
                         review_checked=False,
                     ),
                 )
                 self._record_page_recovered(page_record)
                 return page_record
 
+            non_content_failures += 1
             last_review_failed = False
             last_error = quality.message
             self._record_page_retrying(page_record)
+            retry_note = _network_retry_note(non_content_failures, network_retry_limit)
             self._log(
                 "WARN",
-                f"{self._page_log_prefix(page_record)}第 {attempt}/{attempt_limit} 次自动检查未通过：{quality.message}",
+                f"{self._page_log_prefix(page_record)}第 {non_content_failures} 次自动检查未通过{retry_note}：{quality.message}",
             )
+            if non_content_failures >= network_failure_limit:
+                break
             attempt += 1
 
         if shrunk_fallback is not None and page_record.status != "success":
@@ -572,7 +601,7 @@ class PdfImageGenerationMixin:
                 preserve_model_format=preserve_model_format,
                 last_review_failed=last_review_failed,
             )
-            self._record_generation_patch_result(accepted, page_source, _pit.Path(accepted.translated_image_path), best_patch, max(content_attempts, int(accepted.attempts or 1)))
+            self._record_generation_patch_result(accepted, page_source, _pit.Path(accepted.translated_image_path), best_patch, content_attempts or int(accepted.attempts or 1))
             return accepted
 
         if (
@@ -1194,6 +1223,15 @@ class PdfImageGenerationMixin:
             visible=False,
         )
         return width, height
+
+
+def _network_retry_note(failure_count: int, retry_limit: int) -> str:
+    """格式化网络/非内容失败的重试计数说明，与内容重绘的 k/3 计数区分。"""
+    if retry_limit <= 0:
+        return "（未开启网络重试）"
+    if failure_count <= retry_limit:
+        return f"（网络重试 {failure_count}/{retry_limit}）"
+    return f"（网络重试 {retry_limit}/{retry_limit} 已用尽）"
 
 
 def _with_final_shrunk_message(quality: PageQualityResult, *, retried: bool) -> PageQualityResult:
