@@ -199,6 +199,7 @@ def test_cad_inspect_returns_counts_blocks_and_layers_and_honours_locks(tmp_path
 
 
 def test_cad_task_options_reach_the_pipeline(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRANSLATOR_PARSE_CACHE", "1")  # this checks options reach the cached pipeline
     monkeypatch.setattr(app_settings, "APP_DATA_DIR", tmp_path / "app-data")
     settings = AppSettings()
     manager = TranslationTaskManager(settings_loader=lambda: settings)

@@ -214,8 +214,9 @@ def test_env_kill_switch_bypasses_l1_and_l2(monkeypatch: pytest.MonkeyPatch, tmp
     assert (tmp_path / "parse-v1" / "index.db").is_file()
 
 
-def test_allow_disk_cache_false_never_writes_to_disk(tmp_path: Path):
+def test_allow_disk_cache_false_never_writes_to_disk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """Encrypted PDFs use allow_disk_cache=False: L1 works, L2 stays completely empty."""
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     root = tmp_path / "parse-v1"
     cache = parse_cache.SharedParseCache(root=root)
     key = cache.make_key("pdf.page_extract", "c" * 64, "v1", {"page_index": 0})
@@ -253,7 +254,8 @@ def test_allow_disk_cache_false_never_writes_to_disk(tmp_path: Path):
 # ── Serialization (.json.zlib & .cadpack) ─────────────────────────────────────
 
 
-def test_cadpack_roundtrip_and_l1_mutation_isolation(tmp_path: Path):
+def test_cadpack_roundtrip_and_l1_mutation_isolation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     cache = parse_cache.SharedParseCache(root=tmp_path / "parse-v1")
     key = cache.make_key("cad.parse_facts", "d" * 64, "v1", {})
     header = {"encoding": "utf-8", "containers": {"layers": ["0", "TEXT"]}}
@@ -283,7 +285,8 @@ def test_cadpack_roundtrip_and_l1_mutation_isolation(tmp_path: Path):
 # ── Multi-thread SingleFlight & concurrency races ─────────────────────────────
 
 
-def test_multithread_singleflight_deduplicates_and_isolates_results(tmp_path: Path):
+def test_multithread_singleflight_deduplicates_and_isolates_results(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     cache = parse_cache.SharedParseCache(root=tmp_path / "parse-v1")
     key = cache.make_key("word.parse_facts", "e" * 64, "v1", {})
     entered = threading.Event()
@@ -555,6 +558,7 @@ def test_l2_tiered_lru_ttl_total_cap_and_orphan_sweep(tmp_path: Path):
 def test_corrupt_index_and_corrupt_blobs_self_heal_silently(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     app_data = _isolate_app_data(monkeypatch, tmp_path)
     cache = parse_cache.SharedParseCache(root=app_data / "cache" / "parse-v1")
 
@@ -840,6 +844,7 @@ def test_locked_index_db_degrades_without_resetting_or_losing_rows(
 def test_privacy_permissions_and_bundles_never_include_cache(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     _isolate_app_data(monkeypatch, tmp_path)
     cache = parse_cache.default_parse_cache()
 
@@ -928,6 +933,7 @@ def test_privacy_permissions_and_bundles_never_include_cache(
 def test_maintenance_overview_top_level_parse_cache_and_api_clear(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     app_data = _isolate_app_data(monkeypatch, tmp_path)
     cache = parse_cache.default_parse_cache()
     src = tmp_path / "sample.docx"
@@ -981,6 +987,7 @@ def test_maintenance_overview_top_level_parse_cache_and_api_clear(
 def test_reset_all_local_data_removes_parse_v1_and_legacy_cad_cache(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     app_data = _isolate_app_data(monkeypatch, tmp_path)
     source = tmp_path / "user_source.dwg"
     output = tmp_path / "user_output.dwg"
