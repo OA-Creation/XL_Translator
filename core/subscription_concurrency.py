@@ -1,7 +1,7 @@
 """订阅账号连接（#661）的限流、额度与授权判断，以及按账号的健康表。
 
 通用并发层（``core/api_concurrency_control.py``、``core/connection_pool.py``）只留中性扩展点；
-本模块在被导入时把订阅的规则登记上去（``core/subscription_accounts.py`` 顶层导入本模块）：
+本模块在被导入时把订阅的规则登记上去（``core/subscription_accounts.py`` 顶层导入本模块，也用它判周期额度）：
 
 * ``register_limit_policy_resolver``：调度器键是 ``("subscription", 厂商, 账号, "")`` 时，按订阅规则
   分类限流反馈（周期额度用尽、授权失效直接停，短时限流放宽 Retry-After 与宽限窗口）；
@@ -338,6 +338,17 @@ def _extract_payload_signals(
     quota_blocked = False
     requires_sign_in = False
     reset_at: float | None = None
+    for current in exception_chain(exc):
+        if getattr(current, "quota_blocked", False):
+            quota_blocked = True
+        if getattr(current, "requires_sign_in", False):
+            requires_sign_in = True
+        if reset_at is None:
+            attr_reset = getattr(current, "reset_at", None)
+            if attr_reset not in (None, ""):
+                parsed = _parse_timestamp_value(attr_reset, now=now)
+                if parsed is not None:
+                    reset_at = parsed
     for payload in _iter_error_payloads(exc):
         stage = str(payload.get("recovery_stage") or "").strip().lower()
         if stage == "quota_blocked":

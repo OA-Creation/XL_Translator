@@ -46,8 +46,8 @@ from config import (
     SUBSCRIPTION_PROVIDERS,
 )
 from core import subscription_auth_store, subscription_proxy
-# 导入即把订阅连接的限流/额度/授权分类和账号健康表登记到通用并发层（见该模块说明）。
-from core import subscription_concurrency  # noqa: F401 - imported for its registrations
+# 导入时也把订阅连接的限流/额度/授权分类和账号健康表登记到通用并发层（见该模块说明）。
+from core import subscription_concurrency
 from core.model_catalog import ModelCatalogResult
 from core.subscription_proxy import (
     ProxyEndpoint,
@@ -114,14 +114,6 @@ _TOKEN_EXPIRED_MARKERS = (
     "invalid_token",
     "oauth token",
     "sign in required",
-)
-_QUOTA_BLOCKED_MARKERS = (
-    "quota_blocked",
-    "usage_limit_reached",
-    "insufficient_quota",
-    "billing hard limit",
-    "quota exceeded",
-    "limit reached",
 )
 _REFRESH_NEEDED_RENEWAL_STATES = frozenset(
     {
@@ -404,19 +396,19 @@ def is_token_expired_error(exc: BaseException) -> bool:
 
 
 def is_quota_blocked_error(exc: BaseException) -> bool:
-    """Return whether ``exc`` signals periodic subscription quota exhaustion."""
+    """Return whether ``exc`` signals periodic subscription quota exhaustion.
+
+    Delegates to :func:`core.subscription_concurrency.classify_upstream_error`
+    so short-term 429 messages (for example OpenAI's ``Rate limit reached`` or
+    per-minute rate quotas) stay in the adaptive slowdown/retry path instead of
+    being misclassified as periodic quota exhaustion.
+    """
     if isinstance(exc, SubscriptionQuotaBlockedError):
         return True
-    if _status_code_from_exc(exc) == 402:
-        return True
-    text = str(exc or "").casefold()
-    response = getattr(exc, "response", None)
-    if response is not None:
-        try:
-            text = f"{text} {str(response.text or '').casefold()}"
-        except Exception as inner:  # noqa: BLE001 - best-effort body inspection
-            logger.debug(f"[订阅账号] 读取额度异常正文失败，已忽略：{type(inner).__name__}")
-    return any(marker in text for marker in _QUOTA_BLOCKED_MARKERS)
+    return (
+        subscription_concurrency.classify_upstream_error(exc, subscription=True).kind
+        == subscription_concurrency.ERROR_CLASS_PERIOD_QUOTA_EXHAUSTED
+    )
 
 
 @dataclass(frozen=True)
