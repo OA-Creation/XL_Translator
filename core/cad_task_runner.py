@@ -18,6 +18,7 @@ from loguru import logger
 
 from core.source_layout import SourceLayout
 from core.runner_base import BaseTaskRunner
+from core.cad_parse_cache import hash_cad_file, resolve_parse_cache
 from core.cad_translation import (
     CadPipelineError,
     CadPipelineOptions,
@@ -345,11 +346,10 @@ class CadTaskRunner(BaseTaskRunner):
         self._queue.put(LogMsg(level=level, message=message))
 
     def _source_hash(self, source: Path) -> str:
-        digest = hashlib.sha256()
-        with source.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
+        return hash_cad_file(
+            source,
+            parse_cache_instance=resolve_parse_cache(self._dxf_cache) if self._dxf_cache is not None else None,
+        )
 
     def _options_fingerprint(self) -> str:
         payload = {
@@ -957,7 +957,11 @@ class _ProfilePrefetch:
         with self._read_lock:
             if self._stop_requested():
                 return None
-            inputs = read_profile_inputs(dxf, self._options)
+            try:
+                inputs = read_profile_inputs(dxf, self._options, cache=self._dxf_cache)
+            except OSError as exc:
+                logger.debug(f"[CAD] 提前读取图纸说明输入失败（降级为现场请求）：{exc!r}")
+                return None
         if inputs is None:
             return None
         texts, rows = inputs

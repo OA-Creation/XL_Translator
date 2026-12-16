@@ -407,7 +407,7 @@ def _bulge_chords(x1: float, y1: float, x2: float, y2: float, bulge: float) -> l
     return _arc_chords(cx, cy, math.hypot(x1 - cx, y1 - cy), math.atan2(y1 - cy, x1 - cx), 4 * math.atan(bulge))
 
 
-class _Segments:
+class Segments:
     """一个容器里的线段 ``(x1, y1, x2, y2)``，紧凑地存成一串双精度数。
 
     图块一层层展开后，一张大图纸有几百万段；每段存成一个四元组要一百六十多字节，
@@ -421,11 +421,21 @@ class _Segments:
         self._values = array("d")
         self.extend(segments)
 
+    @property
+    def values(self) -> array:
+        return self._values
+
+    @classmethod
+    def from_values(cls, values: array) -> Segments:
+        result = cls()
+        result._values = array("d", values)
+        return result
+
     def append(self, segment: _Segment) -> None:
         self._values.extend(segment)
 
     def extend(self, segments: Any) -> None:
-        if isinstance(segments, _Segments):
+        if isinstance(segments, Segments):
             self._values.extend(segments._values)
             return
         for segment in segments:
@@ -438,21 +448,24 @@ class _Segments:
         values = iter(self._values)
         return zip(values, values, values, values)
 
-    def __getitem__(self, index: slice) -> _Segments:
+    def __getitem__(self, index: slice) -> Segments:
         if not isinstance(index, slice) or index.step not in (None, 1):
-            raise TypeError("_Segments only supports contiguous slices")
+            raise TypeError("Segments only supports contiguous slices")
         start, stop, _step = index.indices(len(self))
-        result = _Segments()
+        result = Segments()
         result._values = self._values[4 * start:4 * max(start, stop)]
         return result
 
 
+_Segments = Segments
+
+
 def _line_segments(records: Sequence[Any]) -> dict[tuple[str, str], list[_Segment]]:
     """每个容器（模型空间、图纸空间、各个图块）里的直线段，换算到该容器的坐标。"""
-    return _geometry(records)[0]
+    return geometry(records)[0]
 
 
-def _geometry(
+def geometry(
     records: Sequence[Any],
 ) -> tuple[dict[tuple[str, str], list[_Segment]], dict[tuple[str, str], list[_Segment]]]:
     """每个容器（模型空间、图纸空间、各个图块）里的 ``(直线段, 圆弧折成的弦)``，换算到该容器的坐标。
@@ -603,8 +616,11 @@ def _geometry(
                 merged = _Segments(resolved.get(container, ()))
                 merged.extend(shown)
                 resolved[container] = merged[:_MAX_SEGMENTS]
-    # 里面装的是 _Segments：用法和 list[_Segment] 一样（遍历、长度、切片、追加），只是存得紧凑。
+    # 里面装的是 Segments：用法和 list[_Segment] 一样（遍历、长度、切片、追加），只是存得紧凑。
     return segments, curves  # pyright: ignore[reportReturnType]
+
+
+_geometry = geometry
 
 
 @dataclass(frozen=True)

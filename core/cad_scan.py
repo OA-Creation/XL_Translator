@@ -7,11 +7,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from loguru import logger
+
+from core import cad_parse_cache
+from core.cad_types import CadProxyProbeResult
 
 PROXY_ENTITY_WARNING = (
     "检出自定义代理对象（如天正构件），若其内部文字未翻出，建议先在原软件执行「图形导出 (T3)」后再翻译"
@@ -21,18 +23,6 @@ _BINARY_DXF_SENTINEL = b"AutoCAD Binary DXF"
 _CUSTOM_CLASS_CODES = frozenset({"0", "1", "2", "100"})
 _CUSTOM_PREFIXES = ("TCH_", "TD_")
 _MAX_RECORDED_MARKERS = 12
-
-
-@dataclass(frozen=True)
-class CadProxyProbeResult:
-    """单张图纸的代理实体快速体检结果。"""
-
-    has_proxy: bool = False
-    proxy_entity_count: int = 0
-    tarch_marker_count: int = 0
-    markers: tuple[str, ...] = ()
-    checked: bool = False
-    note: str = ""
 
 
 def _is_custom_proxy_marker(value_upper: str) -> bool:
@@ -133,8 +123,14 @@ def probe_cad_proxy(path: str | Path, *, cache: Any = None) -> CadProxyProbeResu
     """对 .dxf 直接秒级体检；对 .dwg 如已有转换缓存工作 .dxf 则同步体检。"""
     target = Path(path)
     suffix = target.suffix.lower()
+    parse_cache_instance = cad_parse_cache.resolve_parse_cache(cache) if cache is not None else None
     if suffix == ".dxf":
-        return scan_dxf_proxy_entities(target)
+        return cad_parse_cache.get_or_build_cad_proxy_probe(
+            target,
+            probe_fn=scan_dxf_proxy_entities,
+            unchecked_factory=lambda: CadProxyProbeResult(has_proxy=False, checked=False),
+            parse_cache_instance=parse_cache_instance,
+        )
     if suffix == ".dwg" and cache is not None:
         lookup = getattr(cache, "lookup", None) or getattr(cache, "get", None)
         if callable(lookup):
@@ -146,5 +142,10 @@ def probe_cad_proxy(path: str | Path, *, cache: Any = None) -> CadProxyProbeResu
             if isinstance(cached, (str, Path)):
                 cached_path = Path(cached)
                 if cached_path.is_file():
-                    return scan_dxf_proxy_entities(cached_path)
+                    return cad_parse_cache.get_or_build_cad_proxy_probe(
+                        cached_path,
+                        probe_fn=scan_dxf_proxy_entities,
+                        unchecked_factory=lambda: CadProxyProbeResult(has_proxy=False, checked=False),
+                        parse_cache_instance=parse_cache_instance,
+                    )
     return CadProxyProbeResult(has_proxy=False, checked=False)
