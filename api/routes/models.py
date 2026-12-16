@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from core.connectivity_check import check_connectivity
 from core.image_generation import check_image_generation_connectivity
 from core.model_catalog import ModelCatalogResult, fetch_openai_compatible_models
-from core import internal_switches, subscription_accounts
+from core import subscription_accounts, subscription_gate
 from core.model_roles import (
     MODEL_ROLES,
     ROLE_CLEANER,
@@ -120,11 +120,7 @@ def register(app: FastAPI) -> None:
                 provider: [dict(option) for option in options]
                 for provider, options in CLOUD_PROVIDER_BASE_URL_OPTIONS.items()
             },
-            "subscription_providers": (
-                subscription_accounts.list_subscription_providers()
-                if internal_switches.subscription_accounts_enabled()
-                else []
-            ),
+            "subscription_providers": subscription_accounts.list_available_subscription_providers(),
             "subscription_concurrency": {
                 "default": SUBSCRIPTION_CONCURRENCY_DEFAULT,
                 "min": SUBSCRIPTION_CONCURRENCY_MIN,
@@ -222,8 +218,8 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, str(exc)) from exc
 
     def _reject_disabled_subscription(mode: str | None) -> None:
-        if mode == "subscription" and not internal_switches.subscription_accounts_enabled():
-            raise HTTPException(403, internal_switches.SUBSCRIPTION_DISABLED_MESSAGE)
+        if mode == "subscription":
+            subscription_gate.require_subscription_enabled(lambda message: HTTPException(403, message))
 
     def _requested_connection_mode(payload: ConnectionUpsertPayload) -> str | None:
         mode = payload.connection_mode
@@ -451,27 +447,27 @@ def register(app: FastAPI) -> None:
             str(getattr(payload, "connection_id", "") or "").strip(),
         )
         if config.mode == "subscription":
-            if not internal_switches.subscription_accounts_enabled():
+            target = subscription_gate.resolve_subscription_target(
+                connection=config,
+                check_role=False,
+                fallback_provider=True,
+                fallback_model=False,
+                require_account=True,
+                require_model=False,
+                missing_account_message="请先登录订阅账号后再获取模型列表。",
+            )
+            if not target.ok:
                 return _json_safe(
                     ModelCatalogResult(
                         ok=False,
                         models=[],
-                        status="subscription_disabled",
-                        message=internal_switches.SUBSCRIPTION_DISABLED_MESSAGE,
-                    )
-                )
-            if not str(config.sub_account_id or "").strip():
-                return _json_safe(
-                    ModelCatalogResult(
-                        ok=False,
-                        models=[],
-                        status="missing_subscription_account",
-                        message="请先登录订阅账号后再获取模型列表。",
+                        status=target.status,
+                        message=target.message,
                     )
                 )
             sub_result = subscription_accounts.fetch_account_models(
-                config.sub_account_id,
-                provider=config.sub_provider or config.provider,
+                target.account_id,
+                provider=target.provider,
                 refresh=bool(payload and payload.refresh),
             )
             return _json_safe(sub_result)
