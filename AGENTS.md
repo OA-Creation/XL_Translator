@@ -101,6 +101,14 @@ Type errors (maple, 2026-11-02):
   The project has about 700 old ones; fix them in files you touch when it is cheap. A real false positive gets
   `# pyright: ignore[<rule>]` on that line. Run it locally with `python scripts/check_type_errors.py origin/main`.
 
+### Import cycles
+
+Import cycles (cola, 2026-12-16):
+- PR checks run `scripts/check_import_cycles.py`: imports inside functions count as dependencies (`if TYPE_CHECKING:`
+  ones do not). The edges inside import cycles and the total number of function-level imports may only go down
+  (`scripts/import_cycles_baseline.json`). Do not add a function-level import to get around a cycle; move the shared
+  type or helper to a lower module. After you remove some, run `python scripts/check_import_cycles.py --update-baseline`.
+
 ### How a PR gets into main: the merge queue (2026-12-06; updated 2026-12-10)
 
 The repository lives at `OA-Creation/XL_Translator` and `main` is protected by the ruleset `protect-main` with a merge
