@@ -28,6 +28,8 @@ from typing import Any
 
 from loguru import logger
 
+from core.parse_cache import register_memory_cache_clearer
+
 ROUTE_IMAGE = "image"
 ROUTE_INPLACE = "inplace"
 ROUTE_WORD = "word"
@@ -810,6 +812,15 @@ class PageKindCounts:
 
 _PAGE_KIND_CACHE: dict[tuple[str, int, int], PageKindCounts] = {}
 _PAGE_KIND_CACHE_MAX = 256
+
+
+def _clear_page_kind_cache() -> int:
+    removed = len(_PAGE_KIND_CACHE)
+    _PAGE_KIND_CACHE.clear()
+    return removed
+
+
+register_memory_cache_clearer(_clear_page_kind_cache)
 
 
 def count_page_kinds(path: str | Path) -> PageKindCounts:

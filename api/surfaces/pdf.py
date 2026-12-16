@@ -547,7 +547,7 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
                   source_lang=None, extra_check=None) -> dict:
         # 页面自己拼提示词。接口放弃、停止时没发出去的条目不在结果里：页面再试一次，仍
         # 没有就记为「未获得译文」、列进这一页的复核清单，与 CAD 一致；原样返回的才可能是
-        # 模型有意保留原文（core/pdf_vector/classify.py _translate_with_retry）。
+        # 模型有意保留原文（core/translation_core/page_send.py translate_with_retry）。
         # request_callback 收逐批的发出与返回：PDF 任务据此写逐批日志、按返回条数推进进度。
         # resend_unchanged：哪一批先回来就先补问那一批原样退回的词，不等其它批次。
         # stats：这一页的批次重试和降速次数，PDF 报告据此计数。

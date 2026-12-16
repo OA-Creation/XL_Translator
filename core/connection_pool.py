@@ -11,26 +11,20 @@ task manager can decide without this module reaching into settings or tasks.
 
 from __future__ import annotations
 
-import math
-import threading
-import time
+from collections.abc import Hashable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
 
 from config import normalize_cloud_base_url
-from core.api_concurrency_control import (
-    DEFAULT_QUOTA_COOLDOWN_SECONDS,
-    ERROR_CLASS_AUTH_INVALID,
-    ERROR_CLASS_PERIOD_QUOTA_EXHAUSTED,
-    ERROR_CLASS_SHORT_RATE_LIMIT,
-    classify_upstream_error,
-    subscription_rules_apply,
-)
-from settings import ModelConnection
+
+if TYPE_CHECKING:
+    # 只用作类型标注；运行时不导入 settings，免得本模块和订阅模块被拉进 settings 所在的大环。
+    from settings import ModelConnection
 
 # A dead endpoint takes every account on it down with it, so the next
 # candidate has to be a different Base URL.  A rejected credential, an
-# exhausted period quota, or an invalidated OAuth session only burns its own
-# account/entry.  Short rate limits and blips are not a pool problem at all:
+# exhausted period quota, or an invalidated sign-in only burns its own
+# account/entry.  Rate limits and blips are not a pool problem at all:
 # the dispatcher already backs off and retries in place.
 FAILURE_ENDPOINT = "endpoint"
 FAILURE_CREDENTIAL = "credential"
@@ -43,13 +37,6 @@ NON_RECOVERABLE_FAILURES = frozenset({
     FAILURE_QUOTA,
     FAILURE_AUTH_INVALID,
 })
-
-SUBSCRIPTION_ACCOUNT_HEALTHY = "healthy"
-SUBSCRIPTION_ACCOUNT_RATE_LIMITED = "rate_limited"
-SUBSCRIPTION_ACCOUNT_COOLING_DOWN = "cooling_down"
-SUBSCRIPTION_ACCOUNT_SIGN_IN_REQUIRED = "sign_in_required"
-
-SubscriptionAccountKey = tuple[str, str]
 
 _CREDENTIAL_STATUS = {401, 402, 403}
 _ENDPOINT_STATUS = {500, 502, 503, 504}
@@ -81,296 +68,58 @@ _ENDPOINT_MARKERS = (
 )
 
 
-@dataclass(frozen=True)
-class SubscriptionAccountHealth:
-    """In-memory runtime health state for one subscription OAuth account."""
+class ConnectionPolicy(Protocol):
+    """Pool rules for one kind of connection, registered by the module that owns it.
 
-    provider: str
-    account_id: str
-    state: str = SUBSCRIPTION_ACCOUNT_HEALTHY
-    reset_at: float | None = None
-    updated_at: float = 0.0
-    reason: str = ""
-
-    def is_cooling_down(self, *, now: float | None = None) -> bool:
-        if self.state != SUBSCRIPTION_ACCOUNT_COOLING_DOWN:
-            return False
-        if self.reset_at is None:
-            return True
-        current = time.time() if now is None else now
-        return current < self.reset_at
-
-    def is_unavailable(self, *, now: float | None = None) -> bool:
-        if self.state == SUBSCRIPTION_ACCOUNT_SIGN_IN_REQUIRED:
-            return True
-        return self.is_cooling_down(now=now)
-
-
-_ACCOUNT_HEALTH: dict[SubscriptionAccountKey, SubscriptionAccountHealth] = {}
-_ACCOUNT_HEALTH_LOCK = threading.Lock()
-
-
-def _is_subscription_connection(connection: object | None) -> bool:
-    if connection is None:
-        return False
-    mode = getattr(connection, "connection_mode", None) or getattr(connection, "mode", "")
-    return str(mode or "").strip().lower() == "subscription"
-
-
-def subscription_account_key(connection: object | None) -> SubscriptionAccountKey | None:
-    """Return ``(sub_provider, sub_account_id)`` for a subscription connection."""
-    if not _is_subscription_connection(connection):
-        return None
-    provider = str(
-        getattr(connection, "sub_provider", "") or getattr(connection, "provider", "")
-    ).strip().lower()
-    account_id = str(getattr(connection, "sub_account_id", "") or "").strip()
-    if not account_id:
-        conn_id = str(
-            getattr(connection, "id", "") or getattr(connection, "connection_id", "")
-        ).strip()
-        account_id = f"conn:{conn_id}" if conn_id else ""
-    if not account_id:
-        return None
-    return (provider, account_id)
-
-
-def _normalize_account_key(
-    target: object | SubscriptionAccountKey | None,
-) -> SubscriptionAccountKey | None:
-    if isinstance(target, tuple) and len(target) == 2:
-        provider = str(target[0] or "").strip().lower()
-        account_id = str(target[1] or "").strip()
-        return (provider, account_id) if account_id else None
-    return subscription_account_key(target)
-
-
-def mark_subscription_account_cooling_down(
-    provider: str,
-    account_id: str,
-    *,
-    reset_at: float | None = None,
-    cooldown_seconds: float | None = None,
-    reason: str = "",
-    now: float | None = None,
-) -> SubscriptionAccountHealth:
-    """Record a subscription account as cooling down after period quota exhaustion."""
-    current = time.time() if now is None else now
-    key = (str(provider or "").strip().lower(), str(account_id or "").strip())
-    effective_reset = reset_at
-    if effective_reset is None:
-        duration = (
-            float(cooldown_seconds)
-            if cooldown_seconds is not None and math.isfinite(cooldown_seconds) and cooldown_seconds > 0
-            else DEFAULT_QUOTA_COOLDOWN_SECONDS
-        )
-        effective_reset = current + duration
-    health = SubscriptionAccountHealth(
-        provider=key[0],
-        account_id=key[1],
-        state=SUBSCRIPTION_ACCOUNT_COOLING_DOWN,
-        reset_at=effective_reset,
-        updated_at=current,
-        reason=str(reason or "").strip()[:240],
-    )
-    if key[1]:
-        with _ACCOUNT_HEALTH_LOCK:
-            _ACCOUNT_HEALTH[key] = health
-    return health
-
-
-def mark_subscription_account_sign_in_required(
-    provider: str,
-    account_id: str,
-    *,
-    reason: str = "",
-    now: float | None = None,
-) -> SubscriptionAccountHealth:
-    """Record a subscription account as needing OAuth re-login."""
-    current = time.time() if now is None else now
-    key = (str(provider or "").strip().lower(), str(account_id or "").strip())
-    health = SubscriptionAccountHealth(
-        provider=key[0],
-        account_id=key[1],
-        state=SUBSCRIPTION_ACCOUNT_SIGN_IN_REQUIRED,
-        reset_at=None,
-        updated_at=current,
-        reason=str(reason or "").strip()[:240],
-    )
-    if key[1]:
-        with _ACCOUNT_HEALTH_LOCK:
-            _ACCOUNT_HEALTH[key] = health
-    return health
-
-
-def mark_subscription_account_rate_limited(
-    provider: str,
-    account_id: str,
-    *,
-    retry_after_seconds: float | None = None,
-    reason: str = "",
-    now: float | None = None,
-) -> SubscriptionAccountHealth:
-    """Record a short-term rate-limit state (account remains usable with backoff)."""
-    current = time.time() if now is None else now
-    key = (str(provider or "").strip().lower(), str(account_id or "").strip())
-    reset_at = (
-        current + float(retry_after_seconds)
-        if retry_after_seconds is not None and math.isfinite(retry_after_seconds) and retry_after_seconds > 0
-        else None
-    )
-    health = SubscriptionAccountHealth(
-        provider=key[0],
-        account_id=key[1],
-        state=SUBSCRIPTION_ACCOUNT_RATE_LIMITED,
-        reset_at=reset_at,
-        updated_at=current,
-        reason=str(reason or "").strip()[:240],
-    )
-    if key[1]:
-        with _ACCOUNT_HEALTH_LOCK:
-            _ACCOUNT_HEALTH[key] = health
-    return health
-
-
-def mark_subscription_account_healthy(
-    provider: str,
-    account_id: str,
-    *,
-    now: float | None = None,
-) -> SubscriptionAccountHealth:
-    """Clear cooldown / rate-limit / sign-in-required state for an account."""
-    current = time.time() if now is None else now
-    key = (str(provider or "").strip().lower(), str(account_id or "").strip())
-    health = SubscriptionAccountHealth(
-        provider=key[0],
-        account_id=key[1],
-        state=SUBSCRIPTION_ACCOUNT_HEALTHY,
-        reset_at=None,
-        updated_at=current,
-        reason="",
-    )
-    if key[1]:
-        with _ACCOUNT_HEALTH_LOCK:
-            _ACCOUNT_HEALTH.pop(key, None)
-    return health
-
-
-def get_subscription_account_health(
-    provider: str,
-    account_id: str,
-    *,
-    now: float | None = None,
-) -> SubscriptionAccountHealth:
-    """Return the current health state, auto-expiring finished cooldowns."""
-    current = time.time() if now is None else now
-    key = (str(provider or "").strip().lower(), str(account_id or "").strip())
-    with _ACCOUNT_HEALTH_LOCK:
-        stored = _ACCOUNT_HEALTH.get(key)
-        if stored is None:
-            return SubscriptionAccountHealth(provider=key[0], account_id=key[1])
-        if (
-            stored.state == SUBSCRIPTION_ACCOUNT_COOLING_DOWN
-            and stored.reset_at is not None
-            and current >= stored.reset_at
-        ):
-            _ACCOUNT_HEALTH.pop(key, None)
-            return SubscriptionAccountHealth(provider=key[0], account_id=key[1])
-        return stored
-
-
-def record_subscription_account_failure(
-    target: object | SubscriptionAccountKey | None,
-    exc: BaseException,
-    *,
-    now: float | None = None,
-) -> SubscriptionAccountHealth | None:
-    """Update one subscription account's health registry from an upstream error."""
-    key = _normalize_account_key(target)
-    if key is None:
-        return None
-    current = time.time() if now is None else now
-    classification = classify_upstream_error(exc, subscription=True, now=current)
-    if classification.kind == ERROR_CLASS_PERIOD_QUOTA_EXHAUSTED:
-        return mark_subscription_account_cooling_down(
-            key[0],
-            key[1],
-            reset_at=classification.reset_at,
-            cooldown_seconds=classification.cooldown_seconds,
-            reason=str(exc or ""),
-            now=current,
-        )
-    if classification.kind == ERROR_CLASS_AUTH_INVALID:
-        return mark_subscription_account_sign_in_required(
-            key[0],
-            key[1],
-            reason=str(exc or ""),
-            now=current,
-        )
-    if classification.kind == ERROR_CLASS_SHORT_RATE_LIMIT:
-        return mark_subscription_account_rate_limited(
-            key[0],
-            key[1],
-            retry_after_seconds=classification.retry_after_seconds,
-            reason=str(exc or ""),
-            now=current,
-        )
-    return get_subscription_account_health(key[0], key[1], now=current)
-
-
-def record_subscription_account_success(
-    target: object | SubscriptionAccountKey | None,
-    *,
-    now: float | None = None,
-) -> SubscriptionAccountHealth | None:
-    """Clear a transient rate-limit marker after a request succeeds.
-
-    Preserves an active ``cooling_down`` or ``sign_in_required`` verdict
-    recorded by a concurrent sibling request; those clear when cooldown expires
-    or on explicit re-authentication via :func:`mark_subscription_account_healthy`.
+    Every method answers "not mine" (``None`` / ``False``) for other kinds, so
+    with nothing registered the pool treats every entry as a plain API-key
+    connection.
     """
-    key = _normalize_account_key(target)
-    if key is None:
-        return None
-    current = time.time() if now is None else now
-    with _ACCOUNT_HEALTH_LOCK:
-        stored = _ACCOUNT_HEALTH.get(key)
-        if stored is None:
-            return SubscriptionAccountHealth(
-                provider=key[0],
-                account_id=key[1],
-                updated_at=current,
-            )
-        if stored.state == SUBSCRIPTION_ACCOUNT_RATE_LIMITED or (
-            stored.state == SUBSCRIPTION_ACCOUNT_COOLING_DOWN
-            and stored.reset_at is not None
-            and current >= stored.reset_at
-        ):
-            _ACCOUNT_HEALTH.pop(key, None)
-            return SubscriptionAccountHealth(
-                provider=key[0],
-                account_id=key[1],
-                updated_at=current,
-            )
-        return stored
+
+    def classify_failure(
+        self,
+        exc: BaseException,
+        status: int,
+        connection: ModelConnection | None,
+    ) -> str | None: ...
+
+    def endpoint_identity(self, connection: ModelConnection) -> str | None: ...
+
+    def account_key(self, connection: ModelConnection | None) -> Hashable | None: ...
+
+    def is_unavailable(self, connection: ModelConnection | None, now: float | None) -> bool: ...
+
+    def record_result(self, connection: ModelConnection, exc: BaseException | None) -> None: ...
 
 
-def is_subscription_connection_unavailable(
-    connection: ModelConnection | None,
-    *,
-    now: float | None = None,
-) -> bool:
-    """Return True when ``connection`` is a cooling-down or unauthenticated subscription."""
-    key = subscription_account_key(connection)
-    if key is None:
-        return False
-    return get_subscription_account_health(key[0], key[1], now=now).is_unavailable(now=now)
+_CONNECTION_POLICIES: list[ConnectionPolicy] = []
 
 
-def clear_subscription_account_health() -> None:
-    """Clear all in-memory subscription health records (for tests and reset)."""
-    with _ACCOUNT_HEALTH_LOCK:
-        _ACCOUNT_HEALTH.clear()
+def register_connection_policy(policy: ConnectionPolicy) -> None:
+    """Plug in the pool rules of one kind of connection (see :class:`ConnectionPolicy`)."""
+    if policy not in _CONNECTION_POLICIES:
+        _CONNECTION_POLICIES.append(policy)
+
+
+def record_connection_result(
+    connection: ModelConnection,
+    exc: BaseException | None = None,
+) -> None:
+    """Tell the registered policies how one call on ``connection`` ended (``exc`` None: success)."""
+    for policy in _CONNECTION_POLICIES:
+        policy.record_result(connection, exc)
+
+
+def _account_key(connection: ModelConnection | None) -> Hashable | None:
+    for policy in _CONNECTION_POLICIES:
+        key = policy.account_key(connection)
+        if key is not None:
+            return key
+    return None
+
+
+def _is_unavailable(connection: ModelConnection | None, now: float | None) -> bool:
+    return any(policy.is_unavailable(connection, now) for policy in _CONNECTION_POLICIES)
 
 
 def _status_code(exc: BaseException) -> int:
@@ -388,36 +137,17 @@ def classify_connection_failure(
     exc: BaseException,
     *,
     connection: ModelConnection | None = None,
-    subscription: bool | None = None,
 ) -> str:
     """Classify why a request failed, in pool terms."""
     # The status comes first: the text transport marks every failure it
     # raises no_replay (it never resends by itself), including a 503 or a
     # 401.  Checking the marker first kept every OpenAI-compatible connection
     # from ever handing over to its backup.
-    is_sub = subscription_rules_apply(
-        _is_subscription_connection(connection)
-        if subscription is None
-        else bool(subscription)
-    )
     status = _status_code(exc)
-    if not is_sub:
-        return _legacy_classify_connection_failure(exc, status)
-    classification = classify_upstream_error(exc, subscription=True)
-    if classification.kind == ERROR_CLASS_PERIOD_QUOTA_EXHAUSTED:
-        return FAILURE_QUOTA
-    if classification.kind == ERROR_CLASS_AUTH_INVALID:
-        return FAILURE_AUTH_INVALID
-    if classification.kind == ERROR_CLASS_SHORT_RATE_LIMIT:
-        return FAILURE_TRANSIENT
-
-    if status in _CREDENTIAL_STATUS:
-        return FAILURE_AUTH_INVALID
-    return _legacy_classify_connection_failure(exc, status)
-
-
-def _legacy_classify_connection_failure(exc: BaseException, status: int) -> str:
-    """main 上的判法：非订阅连接（或订阅登录开关关着）时照旧用它。"""
+    for policy in _CONNECTION_POLICIES:
+        kind = policy.classify_failure(exc, status, connection)
+        if kind is not None:
+            return kind
     if status in _CREDENTIAL_STATUS:
         return FAILURE_CREDENTIAL
     if status == 429:
@@ -455,16 +185,13 @@ def endpoint_identity(connection: ModelConnection) -> str:
     Raw Base URLs cannot be compared: two providers with SDK-owned endpoints
     both leave the field empty without sharing a server, and one server can be
     written several ways.  Resolve the URL first and fall back to the provider
-    name when no URL exists at all.
-
-    Subscription connections all transit the local CLIProxyAPI port, so their
-    endpoint identity is keyed by subscription vendor instead of the loopback URL.
+    name when no URL exists at all.  A registered :class:`ConnectionPolicy` may
+    name the endpoint of its own kind of connection instead.
     """
-    if _is_subscription_connection(connection):
-        vendor = str(
-            getattr(connection, "sub_provider", "") or connection.provider or ""
-        ).strip().lower()
-        return f"subscription:{vendor}" if vendor else "subscription"
+    for policy in _CONNECTION_POLICIES:
+        identity = policy.endpoint_identity(connection)
+        if identity is not None:
+            return identity
     normalized = normalize_cloud_base_url(
         connection.provider,
         connection.base_url,
@@ -497,18 +224,14 @@ def allocate_connection(
     With spreading off, every task takes the primary and the rest of the pool
     exists only as failover.  With it on, a task takes the first entry nobody
     is using, so a task running on its own still lands on the primary.
-    Cooling-down or sign-in-required subscription accounts are skipped while
-    healthy candidates remain in the pool.
+    Entries a registered :class:`ConnectionPolicy` reports unavailable (an
+    account cooling down, say) are skipped while other candidates remain.
     """
     usable = [conn for conn in connections if conn is not None]
     if not usable:
         raise ValueError("连接池为空，无法分配连接。")
 
-    available = [
-        conn
-        for conn in usable
-        if not is_subscription_connection_unavailable(conn, now=now)
-    ]
+    available = [conn for conn in usable if not _is_unavailable(conn, now)]
     preferred = available or usable
 
     if not spread:
@@ -560,9 +283,9 @@ def failover_candidates(
     """Return the entries still worth trying after a failure.
 
     An endpoint failure removes every entry sharing that Base URL, because a
-    server that is down does not care which account asks.  A subscription
-    quota or auth failure removes other entries referencing the exact same
-    subscription account while keeping distinct accounts and backup API keys.
+    server that is down does not care which account asks.  A non-recoverable
+    failure removes the other entries a registered :class:`ConnectionPolicy`
+    puts on the same account, and entries it reports unavailable are skipped.
     """
     ordered = [conn for conn in candidates if conn is not None]
     failed = next(
@@ -574,8 +297,8 @@ def failover_candidates(
         if failed is not None and failure_kind == FAILURE_ENDPOINT
         else None
     )
-    dead_sub_account = (
-        subscription_account_key(failed)
+    dead_account = (
+        _account_key(failed)
         if failed is not None and failure_kind in NON_RECOVERABLE_FAILURES
         else None
     )
@@ -588,9 +311,9 @@ def failover_candidates(
             continue
         if dead_endpoint and endpoint_identity(connection) == dead_endpoint:
             continue
-        if dead_sub_account and subscription_account_key(connection) == dead_sub_account:
+        if dead_account is not None and _account_key(connection) == dead_account:
             continue
-        if is_subscription_connection_unavailable(connection, now=now):
+        if _is_unavailable(connection, now):
             continue
         remaining.append(connection)
     return remaining

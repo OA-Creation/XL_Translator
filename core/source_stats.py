@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from core.parse_cache import register_memory_cache_clearer
+
 # 读取里顺手数的总时长。超过以后剩下的文件都留给逐个统计。
 DEFAULT_TIME_BUDGET_SECONDS = 2.0
 
@@ -80,6 +82,7 @@ class SourceStatsMemo:
 
 
 SOURCE_STATS_MEMO = SourceStatsMemo()
+register_memory_cache_clearer(SOURCE_STATS_MEMO.clear)
 
 
 @dataclass
