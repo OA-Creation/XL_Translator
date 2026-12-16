@@ -323,7 +323,7 @@ class NumberWritingSystemTests(unittest.TestCase):
 class RepairLadderNumberGateTests(unittest.TestCase):
     """中-11 同源：修复阶梯的两道数字闸门用同一套归一，别把修复稿打回。"""
 
-    def test_missing_number_tokens_matches_across_writings(self) -> None:
+    def testmissing_number_tokens_matches_across_writings(self) -> None:
         self.assertEqual(missing_number_tokens("工期1500天", "1 500 jours"), [])
         self.assertEqual(missing_number_tokens("工期1500天", "500 jours"), ["1500"])
 
@@ -459,7 +459,7 @@ class AdjacentNumbersSeparatedBySpaceTests(unittest.TestCase):
         self.assertIn("numbers changed", why)
 
     def test_word_recovery_rescue_gate_uses_the_same_reading(self) -> None:
-        # word_recovery 的语义数字兜底闸门与 _missing_number_tokens 必须同判据，
+        # word_recovery 的语义数字兜底闸门与 missing_number_tokens 必须同判据，
         # 否则「严格校验与分类器各有一套规则」会重新长出来（高-2 的根因形状）。
         self.assertTrue(
             _check_semantic_numbers_intact("尺寸 100 200 毫米", "Dimensions 100/200 mm")
