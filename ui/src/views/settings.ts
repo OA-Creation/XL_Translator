@@ -1951,6 +1951,8 @@ function renderParamsPage(host: HTMLElement): void {
       const colors = record(wordReviewSettings().mark_colors);
       await persistSettings({ word_review: { mark_colors: { ...colors, [mark]: color.replace("#", "").toUpperCase() } } });
     })));
+  } else if (paramsTab === "pdf") {
+    options.body.append(pdfImageReviewRow());
   } else if (paramsTab === "cad") {
     // CAD 在这一页只有提示词、速率与重试，其余选项在 CAD 页右栏。
     options.body.append(secNote(t("CAD 图纸的其他翻译选项在「CAD 图纸」页右侧设置；提示词可以在下方设置。")));
@@ -2211,6 +2213,30 @@ function promptCardHead(surface: ParamsSurface, tools: HTMLElement[] = []): HTML
     openPromptAnatomy(paramsSurfaceLabel(surface), buildPromptAnatomy(surface));
   }));
   return head;
+}
+
+/** PDF「图像翻译页附复核页」开关行。缺失键时按默认开处理；保存失败退回原状并提示。 */
+function pdfImageReviewRow(): HTMLDivElement {
+  const checked = pdfParamsSettings().image_review_pages !== false;
+  const sw = createSwitch({
+    checked,
+    onChange: (next) => {
+      void saveSettingPath("pdf.image_review_pages", next).then(
+        () => showToast({ message: next ? t("已开启图像翻译页附复核页。") : t("已关闭图像翻译页附复核页。") }),
+        (error) => {
+          showToast({ message: friendlyErrorMessage(error), error: true });
+          sw.classList.toggle("on", !next);
+          sw.setAttribute("aria-checked", String(!next));
+        },
+      );
+    },
+  });
+  sw.setAttribute("aria-label", t("图像翻译页附复核页"));
+  return optRow({
+    title: t("图像翻译页附复核页"),
+    desc: t("图像翻译页有疑似问题时在后面附一页对照复核页；关闭则改为在 PDF 开头附提示页。"),
+    control: sw,
+  });
 }
 
 /** PDF 的提示词设置：PDF 只有「自动识别场景」一项可调，内置规则由程序按页面固定生成。 */

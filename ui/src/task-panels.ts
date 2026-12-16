@@ -248,6 +248,8 @@ export function createTaskControlFoot(options: TaskControlFootOptions): HTMLElem
 export interface TaskResultOptions {
   title: string;
   subtitle?: string;
+  /** 可选补充提示行（如图像翻译附复核页 / 开头提示页说明），单独占一行显示在副标题下方。 */
+  note?: string;
   /** 绿（全部产出）/ 橙（有需要人处理的事）/ 红（没能产出），与 finishTask 的判断同一份。 */
   tone?: "ok" | "warn" | "fail";
   actions?: HTMLElement[];
@@ -285,6 +287,12 @@ export function createTaskResultCard(options: TaskResultOptions): HTMLElement {
     sub.textContent = options.subtitle;
     body.append(sub);
   }
+  if (options.note) {
+    const note = document.createElement("div");
+    note.className = "sub res-note";
+    note.textContent = options.note;
+    body.append(note);
+  }
   card.append(mark, body);
   if (options.actions?.length) {
     const acts = document.createElement("div");
@@ -316,4 +324,36 @@ export function taskResultTone(state: string, issueCount = 0): TaskResultOptions
   if (state === "error") return "fail";
   if (state === "stopped" || state === "completed_with_issues" || issueCount > 0) return "warn";
   return "ok";
+}
+
+export interface ImageReviewReport {
+  mode: "review_pages" | "notice_page";
+  source_pages: number[];
+}
+
+/** 解析任务报告中的 image_review 字段；缺失、格式无效或页码为空时返回 null。 */
+export function parseImageReview(result: unknown): ImageReviewReport | null {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return null;
+  const raw = (result as Record<string, unknown>).image_review;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const mode = obj.mode;
+  if (mode !== "review_pages" && mode !== "notice_page") return null;
+  if (!Array.isArray(obj.source_pages)) return null;
+  const pages = [...new Set(
+    obj.source_pages.filter((p): p is number => typeof p === "number" && Number.isInteger(p) && p > 0),
+  )].sort((a, b) => a - b);
+  if (!pages.length) return null;
+  return { mode, source_pages: pages };
+}
+
+/** 翻译完成页的一行图像翻译复核提示；缺失 image_review 或页码为空时返回空串。 */
+export function formatImageReviewHint(result: unknown): string {
+  const info = parseImageReview(result);
+  if (!info) return "";
+  const pageList = info.source_pages.join(t("、"));
+  if (info.mode === "review_pages") {
+    return t("有 {0} 页附了复核页：原文第 {1} 页", info.source_pages.length, pageList);
+  }
+  return t("有 {0} 页由图像重绘翻译（原文第 {1} 页），请核对页内数字，PDF 开头已附提示页", info.source_pages.length, pageList);
 }
