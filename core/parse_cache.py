@@ -2379,24 +2379,29 @@ def default_parse_cache() -> SharedParseCache:
     return _DEFAULT_CACHE
 
 
+_memory_cache_clearers: dict[str, Callable[[], int | None]] = {}
+_memory_cache_clearers_lock = threading.Lock()
+
+
+def register_memory_cache_clearer(fn: Callable[[], int | None]) -> None:
+    """Let a module's own in-process memo be wiped with the parse cache (``fn`` returns the count or None).
+
+    Registered from the owning module at import time; registering the same function again replaces it.
+    """
+    with _memory_cache_clearers_lock:
+        _memory_cache_clearers[f"{fn.__module__}.{fn.__qualname__}"] = fn
+
+
 def clear_process_memory_caches() -> int:
-    """Clear L1 parse cache, ContentHasher, ``SOURCE_STATS_MEMO``, and ``_PAGE_KIND_CACHE``."""
+    """Clear L1 parse cache, ContentHasher, and every registered module memo."""
     removed = _DEFAULT_CACHE.clear_memory()
-    try:
-        from core.source_stats import SOURCE_STATS_MEMO
-
-        SOURCE_STATS_MEMO.clear()
-    except Exception as exc:  # noqa: BLE001 - best-effort cleanup
-        logger.debug(f"[解析缓存] 清空 SOURCE_STATS_MEMO 失败：{exc!r}")
-    try:
-        from core import pdf_routes
-
-        page_cache = getattr(pdf_routes, "_PAGE_KIND_CACHE", None)
-        if isinstance(page_cache, dict):
-            removed += len(page_cache)
-            page_cache.clear()
-    except Exception as exc:  # noqa: BLE001 - best-effort cleanup
-        logger.debug(f"[解析缓存] 清空 _PAGE_KIND_CACHE 失败：{exc!r}")
+    with _memory_cache_clearers_lock:
+        clearers = list(_memory_cache_clearers.items())
+    for name, fn in clearers:
+        try:
+            removed += fn() or 0
+        except Exception as exc:  # noqa: BLE001 - best-effort cleanup
+            logger.debug(f"[解析缓存] 清空 {name} 失败：{exc!r}")
     return removed
 
 
@@ -2470,6 +2475,7 @@ __all__ = [
     "parse_cache_enabled",
     "parser_version",
     "register_disk_policy",
+    "register_memory_cache_clearer",
     "set_parse_cache_enabled",
     "task_scope",
 ]

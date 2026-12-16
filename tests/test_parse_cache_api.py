@@ -385,3 +385,41 @@ def test_get_or_compute_cache_write_error_still_returns_result(tmp_path: Path, m
 
     monkeypatch.setattr(cache, "put_json", broken_put)
     assert cache.get_or_compute("t.facts", src, "v1", {}, _Counter()) == {"rows": [1, 2, 3]}
+
+
+# ── module memos register their own clear function ────────────────────────────
+
+
+def test_registered_memory_clearers_run_and_failures_do_not_stop_others(monkeypatch: pytest.MonkeyPatch):
+    from core import pdf_routes, source_stats
+
+    monkeypatch.setattr(parse_cache, "_memory_cache_clearers", dict(parse_cache._memory_cache_clearers))
+    registered = set(parse_cache._memory_cache_clearers)
+    assert "core.pdf_routes._clear_page_kind_cache" in registered
+    assert "core.source_stats.SourceStatsMemo.clear" in registered
+
+    calls: list[str] = []
+
+    def broken() -> int:
+        calls.append("broken")
+        raise RuntimeError("boom")
+
+    def three() -> int:
+        calls.append("three")
+        return 3
+
+    parse_cache.register_memory_cache_clearer(broken)
+    parse_cache.register_memory_cache_clearer(three)
+    parse_cache.register_memory_cache_clearer(three)  # same function again: replaced, not doubled
+    pdf_routes._PAGE_KIND_CACHE[("x.pdf", 1, 1)] = pdf_routes.PageKindCounts(text=1)
+    source_stats.SOURCE_STATS_MEMO.put("word", Path(__file__), {"units": 1})
+
+    assert parse_cache.clear_process_memory_caches() >= 4  # 3 + one page-kind entry
+    assert sorted(calls) == ["broken", "three"]
+    assert pdf_routes._PAGE_KIND_CACHE == {}
+    assert source_stats.SOURCE_STATS_MEMO.get("word", Path(__file__)) is None
+
+
+def test_parse_cache_does_not_import_its_users():
+    source = Path(parse_cache.__file__).read_text(encoding="utf-8")
+    assert "core.source_stats" not in source and "pdf_routes" not in source
