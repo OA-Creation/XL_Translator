@@ -567,6 +567,9 @@ class SubscriptionE2ETests(IsolatedAppDataTestCase):
             running_endpoint_provider=lambda: self.proxy_server.endpoint,
         )
         self._patches = [
+            # 订阅登录开关默认关（core.internal_switches.subscription_accounts_enabled）；这些用例测的是开着时的
+            # 整条链路，所以显式打开，不依赖外部环境。API Key 那条用例另外在关着时也跑一遍。
+            patch.dict(os.environ, {"TRANSLATOR_ENABLE_SUBSCRIPTION": "1"}),
             patch.object(subscription_accounts, "_DEFAULT_SERVICE", self.service),
             patch.object(
                 subscription_proxy,
@@ -1268,7 +1271,11 @@ class SubscriptionE2ETests(IsolatedAppDataTestCase):
         word_table = [("项目", "施工单位")]
 
         with FakeModelServer() as cloud_server:
-            def _run_once(tag: str) -> tuple[dict[str, bytes], dict[str, bytes]]:
+            def _run_once(tag: str, switch: str) -> tuple[dict[str, bytes], dict[str, bytes]]:
+                with patch.dict(os.environ, {"TRANSLATOR_ENABLE_SUBSCRIPTION": switch}):
+                    return _run_in_env(tag)
+
+            def _run_in_env(tag: str) -> tuple[dict[str, bytes], dict[str, bytes]]:
                 # Start each run from a clean TM database so both runs execute the identical API path
                 for tm_name in ("tm.db", "tm.db-wal", "tm.db-shm"):
                     tm_file = self.app_data_dir / tm_name
@@ -1340,8 +1347,9 @@ class SubscriptionE2ETests(IsolatedAppDataTestCase):
                 docx_parts = _zip_member_bytes(out_docx, ("word/document.xml",))
                 return xlsx_parts, docx_parts
 
-            xlsx_1, docx_1 = _run_once("run1")
-            xlsx_2, docx_2 = _run_once("run2")
+            # 订阅登录开关关（默认）和开两种情况下，API Key 连接的输出逐字节相同。
+            xlsx_1, docx_1 = _run_once("run1", "0")
+            xlsx_2, docx_2 = _run_once("run2", "1")
 
         self.assertTrue(xlsx_1)
         self.assertTrue(docx_1)

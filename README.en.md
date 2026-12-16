@@ -120,6 +120,7 @@ Configure model connections under Settings → Models and test the connection be
 
 Boundaries and security notes for experimental **Subscription sign-in (OAuth)**:
 
+- **Off by default**: the feature is still in development, so release builds keep it off. The Models page shows no Subscription option, and `CLIProxyAPI` is never downloaded or started. To try it, set the environment variable `TRANSLATOR_ENABLE_SUBSCRIPTION=1` (or `TRANSLATOR_SWITCH_SUBSCRIPTION_ACCOUNTS_ENABLED=1`) before starting the app.
 - **Single risk notice**: switching to Subscription sign-in for the first time shows one risk dialog (Cancel / Continue, no checkbox, no second confirmation) explaining provider terms and active ban enforcement by Anthropic (Claude) and Google (Gemini / Antigravity).
 - **Per-account concurrency & failover**: each subscription account has its own concurrency cap (default **10**, range 1–50, warning above 10), backs off and retries on short 429 rate limits, cools down and fails over to a backup API-key connection when periodic quota is exhausted, and marks accounts for re-login on invalid auth without a retry storm.
 - **Isolated credentials, never exported**: OAuth tokens live in an isolated app-data folder (`0600` on macOS, owner-only `icacls` on Windows), are **never exported** with settings, and are redacted from logs and diagnostics.
