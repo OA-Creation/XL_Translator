@@ -304,7 +304,21 @@ export const MODEL_ROLE_LABELS: Record<string, string> = localized(() => ({
 export const MODEL_ROLE_ORDER = ["translation", "cleaner", "image"];
 export const FOLLOW_PREFIX = "follow:";
 
-export const CLOUD_PROVIDERS = ["custom_openai", "openai", "claude", "zhipu", "dashscope", "siliconflow", "deepseek", "xiaomi"];
+export const CLOUD_PROVIDERS = [
+  "custom_openai",
+  "openai",
+  "claude",
+  "zhipu",
+  "dashscope",
+  "volcengine",
+  "kimi",
+  "minimax",
+  "tencent",
+  "qianfan",
+  "siliconflow",
+  "deepseek",
+  "xiaomi",
+];
 export const LOCAL_PROVIDERS = ["ollama", "lm_studio", "custom_local"];
 const PROVIDER_LABELS: Record<string, string> = localized(() => ({
   custom_openai: t("自定义配置"),
@@ -312,6 +326,11 @@ const PROVIDER_LABELS: Record<string, string> = localized(() => ({
   claude: "Anthropic",
   zhipu: t("智谱 GLM"),
   dashscope: t("阿里百炼"),
+  volcengine: t("火山方舟"),
+  kimi: "Kimi",
+  minimax: "MiniMax",
+  tencent: t("腾讯云"),
+  qianfan: t("百度千帆"),
   siliconflow: t("硅基流动"),
   deepseek: "DeepSeek",
   xiaomi: t("小米 MiMo"),
@@ -331,7 +350,31 @@ export let providerBaseUrlDefaults: Record<string, string> = {};
 // 国内站、国际站账号不通用，链接要跟着当前地址走。
 let providerApiKeyPages: Record<string, string> = {};
 let apiKeyPagesByHost: Record<string, string> = {};
-export function apiKeyPageFor(provider: string, baseUrl: string): string {
+function normalizeBaseUrlForMatch(url: string): string {
+  return (url || "").trim().replace(/\/+$/, "").toLowerCase();
+}
+export function baseUrlOptionFor(provider: string, baseUrl: string): BaseUrlOption | null {
+  const target = normalizeBaseUrlForMatch(baseUrl);
+  if (!target) return null;
+  const matched = baseUrlOptionsFor(provider).filter(
+    (option) => normalizeBaseUrlForMatch(option.url) === target,
+  );
+  return matched.length === 1 ? matched[0] : null;
+}
+export function apiKeyPageFor(
+  provider: string,
+  baseUrl: string,
+  preferredOption?: BaseUrlOption | null,
+): string {
+  const target = normalizeBaseUrlForMatch(baseUrl);
+  if (
+    preferredOption?.api_key_page
+    && (!target || normalizeBaseUrlForMatch(preferredOption.url) === target)
+  ) {
+    return preferredOption.api_key_page;
+  }
+  const matched = baseUrlOptionFor(provider, baseUrl);
+  if (matched?.api_key_page) return matched.api_key_page;
   let host = "";
   try {
     host = new URL(baseUrl.trim()).hostname.toLowerCase();
@@ -353,12 +396,21 @@ export function baseUrlHintFor(provider: string): string {
   const source = providerBaseUrlHintSources[provider];
   return source ? tx(source) : "";
 }
-// Base URL 下拉里的常用地址（同一接口下发），例如小米各地区的 Token Plan 和按量付费
-// API。名称是后端原文，显示时翻译；没有常用地址的服务商返回空数组，不出箭头。
-export type BaseUrlOption = { label: string; url: string };
+// Base URL 下拉里的常用地址（同一接口下发），例如小米与国内各家 Coding Plan / Token Plan
+// 套餐和按量付费 API。名称是后端原文，显示时翻译；没有常用地址的服务商返回空数组，不出箭头。
+export type BaseUrlOption = {
+  label: string;
+  url: string;
+  api_key_page?: string;
+  key_prefix_hint?: string;
+  is_plan?: boolean;
+};
 let providerBaseUrlOptions: Record<string, BaseUrlOption[]> = {};
 export function baseUrlOptionsFor(provider: string): BaseUrlOption[] {
-  return (providerBaseUrlOptions[provider] ?? []).map((option) => ({ label: tx(option.label), url: option.url }));
+  return (providerBaseUrlOptions[provider] ?? []).map((option) => ({
+    ...option,
+    label: tx(option.label),
+  }));
 }
 
 // 本地运行器的 Base URL 预填表。上面「不留第二份硬编码」的约定只对云端成立——
@@ -1871,6 +1923,8 @@ function renderParamsPage(host: HTMLElement): void {
       const colors = record(wordReviewSettings().mark_colors);
       await persistSettings({ word_review: { mark_colors: { ...colors, [mark]: color.replace("#", "").toUpperCase() } } });
     })));
+  } else if (paramsTab === "pdf") {
+    options.body.append(pdfImageReviewRow());
   } else if (paramsTab === "cad") {
     // CAD 在这一页只有提示词、速率与重试，其余选项在 CAD 页右栏。
     options.body.append(secNote(t("CAD 图纸的其他翻译选项在「CAD 图纸」页右侧设置；提示词可以在下方设置。")));
@@ -2131,6 +2185,30 @@ function promptCardHead(surface: ParamsSurface, tools: HTMLElement[] = []): HTML
     openPromptAnatomy(paramsSurfaceLabel(surface), buildPromptAnatomy(surface));
   }));
   return head;
+}
+
+/** PDF「图像翻译页附复核页」开关行。缺失键时按默认开处理；保存失败退回原状并提示。 */
+function pdfImageReviewRow(): HTMLDivElement {
+  const checked = pdfParamsSettings().image_review_pages !== false;
+  const sw = createSwitch({
+    checked,
+    onChange: (next) => {
+      void saveSettingPath("pdf.image_review_pages", next).then(
+        () => showToast({ message: next ? t("已开启图像翻译页附复核页。") : t("已关闭图像翻译页附复核页。") }),
+        (error) => {
+          showToast({ message: friendlyErrorMessage(error), error: true });
+          sw.classList.toggle("on", !next);
+          sw.setAttribute("aria-checked", String(!next));
+        },
+      );
+    },
+  });
+  sw.setAttribute("aria-label", t("图像翻译页附复核页"));
+  return optRow({
+    title: t("图像翻译页附复核页"),
+    desc: t("图像翻译页有疑似问题时在后面附一页对照复核页；关闭则改为在 PDF 开头附提示页。"),
+    control: sw,
+  });
 }
 
 /** PDF 的提示词设置：PDF 只有「自动识别场景」一项可调，内置规则由程序按页面固定生成。 */

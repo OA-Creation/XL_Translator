@@ -73,6 +73,8 @@ PDF_IMAGE_TRANSLATION_BASE_PROMPT = (
     "labels. Use compact wording, but do not omit source meaning or drop leading qualifiers from headings, "
     "field names, or labels. Put translated text inside the same original text box or table cell whenever possible. "
     "Keep numbers, units, dates, reference codes, proper names, contacts, stamps, signatures, logos, "
+    "background or diagonal watermarks and security patterns (never translate, redraw, or turn watermarks into "
+    "{target_language} text; keep them in their original language, angle, and faint appearance), "
     "and text already in {target_language} unchanged. If a cell or label contains only a number, code, "
     "date, unit, name, stamp, logo, signature, email, phone number, or document reference, keep it unchanged. "
     "Do not crop, rotate, summarize, add explanations, add watermarks, or add/remove rows, columns, images, "

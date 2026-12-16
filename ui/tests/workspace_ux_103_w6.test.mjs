@@ -469,6 +469,115 @@ test("A-06 & C-06: shared connection modal is removed and completion card offers
   );
   const resultCard = wsSrc.slice(wsSrc.indexOf("function buildResultCard"), wsSrc.indexOf("function buildColLeft"));
   assert.ok(resultCard.includes('t("复核这 {0} 处"'), "completion card must provide one-click 复核这 N 处 action");
+  assert.ok(
+    wsSrc.includes("const reviewCount = completionReviewCount(surface, result);"),
+    "finishTask must compute completion card reviewCount via completionReviewCount",
+  );
+});
+
+test("completionReviewCount does not double-count PDF pageProblems and keeps non-PDF counts", () => {
+  // PDF summary with review=2 and pageProblems=2 (1 failed + 1 suspect) covering the same two items -> 2.
+  assert.equal(
+    workspace.completionReviewCount("pdf", {
+      review: { total_count: 2 },
+      file_results: [
+        { output: "/out/doc.pdf", success: true, placeholder_page_count: 1, suspect_adopted_page_count: 1 },
+      ],
+    }),
+    2,
+  );
+
+  // Real PDF backend shape: no review object, 2 issues for the 1 failed page + 1 suspect page -> 2 (was 4).
+  assert.equal(
+    workspace.completionReviewCount("pdf", {
+      file_results: [
+        { output: "/out/doc.pdf", success: true, placeholder_page_count: 1, suspect_adopted_page_count: 1 },
+      ],
+      issues: [
+        { file: "doc.pdf", location_label: "第 1 页", severity: "needs_review", problem: "失败占位页" },
+        { file: "doc.pdf", location_label: "第 2 页", severity: "needs_review", problem: "有疑点" },
+      ],
+    }),
+    2,
+  );
+
+  // PDF with an extra issue beyond pageProblems (e.g. page 3 overflow) -> 3, matching task detail list.
+  assert.equal(
+    workspace.completionReviewCount("pdf", {
+      file_results: [
+        { output: "/out/doc.pdf", success: true, placeholder_page_count: 1, suspect_adopted_page_count: 1 },
+      ],
+      issues: [
+        { file: "doc.pdf", location_label: "第 1 页", severity: "needs_review", problem: "失败占位页" },
+        { file: "doc.pdf", location_label: "第 2 页", severity: "needs_review", problem: "有疑点" },
+        { file: "doc.pdf", location_label: "第 3 页", severity: "needs_review", problem: "空间不足" },
+      ],
+    }),
+    3,
+  );
+
+  // PDF with two issues on the same page merges to 1 location, matching tasks.ts reviewRows.
+  assert.equal(
+    workspace.completionReviewCount("pdf", {
+      file_results: [
+        { output: "/out/doc.pdf", success: true, placeholder_page_count: 1, suspect_adopted_page_count: 1 },
+      ],
+      issues: [
+        { file: "doc.pdf", location_label: "第 1 页", severity: "needs_review", problem: "回退图像翻译" },
+        { file: "doc.pdf", location_label: "第 1 页", severity: "needs_review", problem: "失败占位页" },
+        { file: "doc.pdf", location_label: "第 2 页", severity: "needs_review", problem: "有疑点" },
+      ],
+    }),
+    2,
+  );
+
+  // Stopped PDF without issues array still falls back to pageProblems.
+  assert.equal(
+    workspace.completionReviewCount("pdf", {
+      file_results: [
+        { output: "/out/doc.pdf", success: true, placeholder_page_count: 1, suspect_adopted_page_count: 1 },
+      ],
+    }),
+    2,
+  );
+
+  // Non-PDF tasks keep their exact current counts.
+  assert.equal(
+    workspace.completionReviewCount("excel", {
+      review: { counts: { missing: 2, residual: 1 }, total_count: 3 },
+      issues: [
+        { severity: "needs_review" },
+        { severity: "needs_review" },
+        { severity: "needs_review" },
+      ],
+      file_results: [{ output: "/out/a.xlsx", success: true }],
+    }),
+    3,
+  );
+  assert.equal(
+    workspace.completionReviewCount("word", {
+      review: { counts: { needs_review: 2, resolved: 1, info: 1 }, total_count: 4 },
+      issues: [
+        { severity: "needs_review" },
+        { severity: "needs_review" },
+        { severity: "resolved" },
+        { severity: "info" },
+      ],
+      file_results: [{ output: "/out/a.docx", success: true }],
+    }),
+    2,
+  );
+  assert.equal(
+    workspace.completionReviewCount("cad", {
+      issues: [
+        { severity: "needs_review" },
+        { severity: "needs_review" },
+        { severity: "info" },
+      ],
+      file_results: [{ output: "/out/a.dwg", success: true }],
+    }),
+    2,
+  );
 });
 
 test("ui-103-w6-workspace.json covers zh / en / fr / zh-Hant cleanly with valid punctuation", async () => {

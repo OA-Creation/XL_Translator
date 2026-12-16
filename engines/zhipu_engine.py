@@ -6,11 +6,17 @@ from engines.openai_engine import OpenAIEngine
 
 class ZhipuEngine(OpenAIEngine):
 
-    def __init__(self, api_key: str, model: str, thinking: str = "auto"):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        thinking: str = "auto",
+        base_url: str = "",
+    ):
         super().__init__(
             api_key=api_key,
             model=model,
-            base_url=ZHIPU_OPENAI_BASE_URL,
+            base_url=str(base_url or "").strip() or ZHIPU_OPENAI_BASE_URL,
             engine_name_prefix="zhipu",
             response_label="智谱",
             provider="zhipu",

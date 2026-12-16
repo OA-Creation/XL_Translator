@@ -1503,6 +1503,9 @@ class PdfSettings(BaseModel):
     # 「生成双语对照 PDF」：另存一份原文页和译文页并排的 PDF，方便审图核对（maple 2026-12-12）。
     # 在最终装配之后做，和走哪种翻译方式无关，见 core/pdf_bilingual.py。默认关。
     generate_bilingual_pdf: bool = False
+    # 「图像翻译页附复核页」：图像翻译页存在数字或疑似问题时，在译文页后附一页原文/译文对照复核页；
+    # 关闭时不在译文页后附复核页，改为在 PDF 开头插入提示页。加法字段，旧设置缺失时默认开，不升版本号。
+    image_review_pages: bool = True
     # This controls independent image *inputs* only.  It never changes the
     # visual translation protocol for pages contained in a PDF.
     include_images: bool = True
@@ -1580,6 +1583,7 @@ class PdfSettings(BaseModel):
         for key in (
             "skip_oversized_pages",
             "smart_context",
+            "image_review_pages",
             "inplace_fit_default_scale",
             "inplace_fit_min_scale",
             "inplace_fit_default_scale_zh",
@@ -3855,6 +3859,16 @@ def _api_key_env_names(provider: str) -> tuple[str, ...]:
         return ("DEEPSEEK_API_KEY",)
     if normalized_provider == "xiaomi":
         return ("XIAOMI_API_KEY", "MIMO_API_KEY")
+    if normalized_provider == "volcengine":
+        return ("ARK_API_KEY", "VOLCENGINE_API_KEY")
+    if normalized_provider == "kimi":
+        return ("KIMI_API_KEY", "MOONSHOT_API_KEY")
+    if normalized_provider == "minimax":
+        return ("MINIMAX_API_KEY",)
+    if normalized_provider == "tencent":
+        return ("TENCENT_API_KEY", "HUNYUAN_API_KEY", "LKEAP_API_KEY")
+    if normalized_provider == "qianfan":
+        return ("QIANFAN_API_KEY", "BAIDU_QIANFAN_API_KEY")
     return ()
 
 
