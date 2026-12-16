@@ -39,7 +39,7 @@ import httpx
 import psutil
 from loguru import logger
 
-from core import subscription_component, system_proxy
+from core import internal_switches, subscription_component, system_proxy
 
 DEFAULT_STARTUP_TIMEOUT_SECONDS = 15.0
 DEFAULT_SHUTDOWN_TIMEOUT_SECONDS = 3.0
@@ -95,6 +95,10 @@ class SubscriptionProxyError(RuntimeError):
 
 class SubscriptionProxyNotInstalledError(SubscriptionProxyError):
     """订阅登录组件尚未安装。"""
+
+
+class SubscriptionDisabledError(SubscriptionProxyError):
+    """订阅登录开关（internal_switches.subscription_accounts_enabled）关着。"""
 
 
 @dataclass(frozen=True)
@@ -487,6 +491,8 @@ class SubscriptionProxyHost:
 
     def ensure_started(self) -> ProxyEndpoint:
         """按需启动 CLIProxyAPI 并等待健康检查通过；已运行时直接复用。"""
+        if not internal_switches.subscription_accounts_enabled():
+            raise SubscriptionDisabledError(internal_switches.SUBSCRIPTION_DISABLED_MESSAGE)
         with self._lock:
             if self._process is not None and self._process.poll() is None and self._endpoint is not None:
                 return self._endpoint
@@ -729,6 +735,7 @@ __all__ = [
     "DEFAULT_SHUTDOWN_TIMEOUT_SECONDS",
     "DEFAULT_STARTUP_TIMEOUT_SECONDS",
     "ProxyEndpoint",
+    "SubscriptionDisabledError",
     "SubscriptionProxyError",
     "SubscriptionProxyHost",
     "SubscriptionProxyNotInstalledError",

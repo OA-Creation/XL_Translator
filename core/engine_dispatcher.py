@@ -328,11 +328,187 @@ def is_local_engine_name(engine_name: str) -> bool:
     return str(engine_name or "").startswith(("ollama/", "local_openai/"))
 
 
+_SUBSCRIPTION_ENGINE_CLS: type[Any] | None = None
+
+
+def _get_subscription_engine_class() -> type[Any]:
+    """Lazily construct the OpenAI-backed subscription proxy engine class."""
+    global _SUBSCRIPTION_ENGINE_CLS
+    if _SUBSCRIPTION_ENGINE_CLS is not None:
+        return _SUBSCRIPTION_ENGINE_CLS
+
+    from core import subscription_accounts
+    from core.subscription_accounts import (
+        SubscriptionAccountError,
+        SubscriptionQuotaBlockedError,
+        SubscriptionReauthRequiredError,
+        SubscriptionRoute,
+        is_quota_blocked_error,
+        is_token_expired_error,
+    )
+    from core.subscription_proxy import SubscriptionProxyError
+    from core.text_transport import clear_protocol_cache
+    from engines.openai_engine import OpenAIEngine
+
+    class SubscriptionOpenAIEngine(OpenAIEngine):
+        """OpenAI-compatible engine routed through local CLIProxyAPI with account prefix."""
+
+        def __init__(
+            self,
+            *,
+            route: SubscriptionRoute,
+            connection_id: str = "",
+            model_role: str = "translation",
+            thinking: str = "auto",
+        ) -> None:
+            super().__init__(
+                api_key=route.api_key,
+                model=route.routed_model,
+                base_url=route.base_url,
+                api_mode="auto",
+                connection_id=connection_id,
+                model_role=model_role,
+                engine_name_prefix=f"subscription/{route.provider}",
+                response_label=f"Subscription({route.provider})",
+                provider=route.provider,
+                thinking=thinking,
+            )
+            self._route = route
+            self._raw_model = route.raw_model
+            self._pending_error: Exception | None = route.pending_error
+            self._refresh_lock = threading.Lock()
+            self._refresh_generation = 0
+
+        @property
+        def engine_name(self) -> str:
+            return f"subscription/{self._route.provider}/{self._raw_model}"
+
+        @property
+        def subscription_route(self) -> SubscriptionRoute:
+            return self._route
+
+        def _apply_route(self, route: SubscriptionRoute) -> None:
+            self._route = route
+            self._api_key = route.api_key
+            self._base_url = route.base_url.rstrip("/")
+            self._model = route.routed_model
+            self._pending_error = route.pending_error
+
+        def _invoke_with_token_refresh(self, invoke: Callable[[], str]) -> str:
+            if self._pending_error is not None:
+                raise self._pending_error
+            generation = self._refresh_generation
+            try:
+                return invoke()
+            except Exception as exc:  # noqa: BLE001 - classified for refresh or failover
+                if is_quota_blocked_error(exc):
+                    raise SubscriptionQuotaBlockedError(
+                        account_id=self._route.account_id,
+                    ) from exc
+                if not is_token_expired_error(exc):
+                    raise
+
+                with self._refresh_lock:
+                    if self._refresh_generation == generation:
+                        try:
+                            subscription_accounts.refresh_account_token(
+                                self._route.credential_name or self._route.account_id,
+                                provider=self._route.provider,
+                            )
+                            refreshed_route = subscription_accounts.resolve_subscription_route(
+                                provider=self._route.provider,
+                                account_id=self._route.account_id,
+                                model=self._raw_model,
+                                allow_deferred_error=False,
+                            )
+                        except SubscriptionReauthRequiredError as reauth_exc:
+                            self._pending_error = reauth_exc
+                            raise
+                        except (SubscriptionAccountError, SubscriptionProxyError) as refresh_exc:
+                            reauth_exc = SubscriptionReauthRequiredError(
+                                f"订阅账号令牌刷新失败（{refresh_exc}），请重新授权登录或切换备用连接。",
+                                account_id=self._route.account_id,
+                            )
+                            self._pending_error = reauth_exc
+                            raise reauth_exc from refresh_exc
+                        self._apply_route(refreshed_route)
+                        clear_protocol_cache()
+                        self._refresh_generation += 1
+
+                try:
+                    return invoke()
+                except Exception as retry_exc:  # noqa: BLE001 - map persistent auth/quota error for failover
+                    if is_token_expired_error(retry_exc):
+                        reauth_exc = SubscriptionReauthRequiredError(
+                            account_id=self._route.account_id,
+                        )
+                        self._pending_error = reauth_exc
+                        raise reauth_exc from retry_exc
+                    if is_quota_blocked_error(retry_exc):
+                        raise SubscriptionQuotaBlockedError(
+                            account_id=self._route.account_id,
+                        ) from retry_exc
+                    raise
+
+        def _call_api(self, system: str, user_msg: str) -> str:
+            return self._invoke_with_token_refresh(
+                lambda: super(SubscriptionOpenAIEngine, self)._call_api(system, user_msg)
+            )
+
+        def _call_responses_api(self, system: str, user_msg: str) -> str:
+            return self._invoke_with_token_refresh(
+                lambda: super(SubscriptionOpenAIEngine, self)._call_responses_api(system, user_msg)
+            )
+
+    _SUBSCRIPTION_ENGINE_CLS = SubscriptionOpenAIEngine
+    return _SUBSCRIPTION_ENGINE_CLS
+
+
 def build_engine(settings: AppSettings) -> TranslationEngine:
     """根据当前配置构建并返回翻译引擎实例。"""
     s = settings.engine
 
     thinking = getattr(settings, "_runtime_thinking", "auto")
+
+    if s.mode == "subscription":
+        from core import internal_switches, subscription_accounts
+        from core.model_roles import (
+            ModelCapabilityError,
+            role_label,
+            role_supports_subscription,
+        )
+
+        if not internal_switches.subscription_accounts_enabled():
+            raise ModelCapabilityError(internal_switches.SUBSCRIPTION_DISABLED_MESSAGE)
+        model_role = str(getattr(settings, "_runtime_model_role", "translation") or "translation").strip()
+        if not role_supports_subscription(model_role):
+            raise ModelCapabilityError(
+                f"{role_label(model_role)}只能使用云端 API，不能使用订阅账号。"
+            )
+        primary = s.connections[0] if s.connections else None
+        sub_provider = str(
+            (primary.sub_provider if primary is not None else "")
+            or (primary.provider if primary is not None else "")
+        ).strip().lower()
+        sub_account_id = str(primary.sub_account_id if primary is not None else "").strip()
+        sub_model = str(
+            (primary.sub_model if primary is not None else "")
+            or (primary.model if primary is not None else "")
+        ).strip()
+        connection_id = str(primary.id if primary is not None else "").strip()
+        route = subscription_accounts.resolve_subscription_route(
+            provider=sub_provider,
+            account_id=sub_account_id,
+            model=sub_model,
+            allow_deferred_error=True,
+        )
+        engine_cls = _get_subscription_engine_class()
+        return engine_cls(
+            route=route,
+            connection_id=connection_id,
+            model_role=model_role,
+            thinking=thinking,
+        )
 
     if s.mode == "local":
         provider = str(s.local_provider or "ollama").strip()

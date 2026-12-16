@@ -27,6 +27,12 @@ from core import system_proxy
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _subscription_switch_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 这些用例测组件和代理本身，打开订阅登录开关（默认关，关时的行为见 test_subscription_flag.py）。
+    monkeypatch.setenv("TRANSLATOR_ENABLE_SUBSCRIPTION", "1")
+
+
 def _write_fake_proxy_binary(
     directory: Path,
     *,
