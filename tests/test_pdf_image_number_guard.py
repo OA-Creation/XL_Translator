@@ -1177,7 +1177,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
         from PIL import Image, ImageChops, ImageDraw, ImageFont
 
         from core.pdf_screenshot import wrap_image_as_pdf
-        from core.pdf_vector import translate_page_inplace
+        from core.pdf_vector import find_cjk_font, translate_page_inplace
         from core.pdf_vector.common import fitz
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1263,13 +1263,24 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                         r["source_text"] = "إجمالي الكمية: 27 كيس."
                         r["origin"] = "model_read"
 
-            def fake_translate(texts, _prompt, **_kw):
-                mapping = {
+            target_lang = "zh" if find_cjk_font() else "en"
+            mapping = (
+                {
                     "Commercial Invoice": "商业发票",
                     "فاتورة رقم": "发票编号",
                     "إجمالي الكميةكيس": "总数量 袋",
                     "إجمالي الكمية: 27 كيس.": "总数量：27 袋。",
                 }
+                if target_lang == "zh"
+                else {
+                    "Commercial Invoice": "Export Invoice",
+                    "فاتورة رقم": "Invoice Number",
+                    "إجمالي الكميةكيس": "Total Qty Bags",
+                    "إجمالي الكمية: 27 كيس.": "Total: 27 Bags.",
+                }
+            )
+
+            def fake_translate(texts, _prompt, **_kw):
                 return {t: mapping.get(t, t) for t in texts}
 
             result = translate_page_inplace(
@@ -1279,17 +1290,17 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 translate=fake_translate,
                 ocr_reader=fake_reader,
                 source_lang="ar",
-                target_lang="zh",
+                target_lang=target_lang,
                 scan_page=True,
                 reread=fake_reread,
             )
             self.assertTrue(result.ok)
             with fitz.open(result.output_pdf) as doc:
                 text = doc[0].get_text()
-                self.assertIn("商业发票", text)
-                self.assertIn("总数量：27 袋。", text)
-                self.assertNotIn("发票编号", text)
-                self.assertNotIn("总数量 袋", text)
+                self.assertIn(mapping["Commercial Invoice"], text)
+                self.assertIn(mapping["إجمالي الكمية: 27 كيس."], text)
+                self.assertNotIn(mapping["فاتورة رقم"], text)
+                self.assertNotIn(mapping["إجمالي الكميةكيس"], text)
                 pix = doc[0].get_pixmap(
                     matrix=fitz.Matrix(1100.0 / doc[0].rect.width, 800.0 / doc[0].rect.height),
                     alpha=False,
@@ -1308,7 +1319,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
         from PIL import Image, ImageChops, ImageDraw, ImageFont
 
         from core.pdf_screenshot import wrap_image_as_pdf
-        from core.pdf_vector import translate_page_inplace
+        from core.pdf_vector import find_cjk_font, translate_page_inplace
         from core.pdf_vector.common import fitz
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1368,8 +1379,15 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
 
             fake_reader.packs = frozenset({"arabic"})  # type: ignore[attr-defined]
 
+            target_lang = "zh" if find_cjk_font() else "en"
+            mapping = (
+                {"Description": "货物描述", "Invoice label": "发票标签"}
+                if target_lang == "zh"
+                else {"Description": "Goods Info", "Invoice label": "Invoice Tag"}
+            )
+
             def fake_translate(texts, _prompt, **_kw):
-                return {t: {"Description": "货物描述", "Invoice label": "发票标签"}.get(t, t) for t in texts}
+                return {t: mapping.get(t, t) for t in texts}
 
             result = translate_page_inplace(
                 pdf_path,
@@ -1378,14 +1396,14 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 translate=fake_translate,
                 ocr_reader=fake_reader,
                 source_lang="auto",
-                target_lang="zh",
+                target_lang=target_lang,
                 scan_page=True,
             )
             self.assertTrue(result.ok)
             with fitz.open(result.output_pdf) as doc:
                 text = doc[0].get_text()
-                self.assertIn("货物描述", text)
-                self.assertNotIn("发票标签", text)
+                self.assertIn(mapping["Description"], text)
+                self.assertNotIn(mapping["Invoice label"], text)
                 pix = doc[0].get_pixmap(
                     matrix=fitz.Matrix(1100.0 / doc[0].rect.width, 700.0 / doc[0].rect.height),
                     alpha=False,
