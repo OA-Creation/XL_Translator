@@ -315,18 +315,23 @@ def _log_paths() -> list[Path]:
 
 
 def _parse_cache_paths() -> list[Path]:
-    # 晚读 settings.APP_DATA_DIR：与任务历史和旧 CAD 缓存一致，测试只 patch settings.APP_DATA_DIR 时也能同步生效。
+    # 晚读 settings.APP_DATA_DIR：与任务历史和旧缓存目录一致，测试只 patch settings.APP_DATA_DIR 时也能同步生效。
     return [
         parse_cache.default_parse_cache_root(),
-        parse_cache.legacy_cad_cache_root(),
+        *parse_cache.registered_legacy_cache_dirs(),
     ]
 
 
 def _parse_cache_overview() -> dict[str, Any]:
-    info = _category("parse_cache", "解析缓存", _parse_cache_paths(), clearable=True)
+    legacy_dirs = parse_cache.registered_legacy_cache_dirs()
+    info = _category(
+        "parse_cache",
+        "解析缓存",
+        [parse_cache.default_parse_cache_root(), *legacy_dirs],
+        clearable=True,
+    )
     disk_overview = parse_cache.default_parse_cache().disk.overview()
-    legacy = parse_cache.legacy_cad_cache_root()
-    legacy_count = _path_count(legacy) if legacy.exists() else 0
+    legacy_count = sum(_path_count(path) for path in legacy_dirs if path.exists())
     info["entry_count"] = int(disk_overview["entry_count"]) + legacy_count
     info["enabled"] = parse_cache.parse_cache_enabled()
     info["retention"] = {

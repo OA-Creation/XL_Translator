@@ -1,61 +1,104 @@
-"""CAD parse-facts (.cadpack) and L1 immutable records cache (PR 2, item 184).
+"""CAD parse-facts (.cadpack), CadFactsSession, and L1 immutable records cache (item 184).
 
-Provides two CAD-specific layers on top of :mod:`core.parse_cache`:
+Provides CAD-specific caching on top of :mod:`core.parse_cache` without duplicating
+CAD parsing or text-extraction rules (those remain exclusively in ``core.cad_translation``):
 
 1. ``cad.parse_facts`` (L1 light + L2 Tier A ``.cadpack``):
    Stores option-independent structural facts for a DXF content hash:
    ``encoding``, ``proxy_probe``, ``containers`` (blocks/layers), unfiltered
-   ``raw_entities`` (with lock-filtering metadata and ``CadTextRun``s),
-   ``unread_text``, ``geometry`` (``solid`` + ``curves`` packed as raw IEEE 754
-   float64 ``array('d')`` blocks, zero ``pickle``), ``short_text_rows`` /
+   ``raw_entities``, ``unread_text``, ``geometry`` (``solid`` + ``curves`` packed
+   as IEEE 754 float64 ``array('d')`` blocks, zero ``pickle``), ``short_text_rows`` /
    ``short_text_grid``, ``header_codepage``, ``has_columns``, ``entity_count``,
    and ``is_previously_translated``.
-   Query-time options (``target_lang``, ``source_lang``, ``display_mode``,
-   ``locked_blocks``, ``locked_layers``, ``include_block_text``,
-   ``translation_font``, fit settings) are intentionally excluded from the key
-   and applied in memory in microseconds.
 
 2. ``cad.records_mem`` (L1 heavy slot only, never written to disk):
-   Stores immutable ``(encoding, tuple[DxfRecord, ...], restored_count)`` for
-   fast in-session reuse (e.g. prefetch -> translate -> review rewrite),
-   bounded by ``min(1.5 GiB, 15% RAM)`` and 10-minute idle TTL.
+   Stores immutable ``(encoding, tuple[DxfRecord, ...])`` and restored variants for
+   fast in-session reuse (prefetch -> translate -> review rewrite).
 
-Kill switch ``TRANSLATOR_PARSE_CACHE=0`` bypasses both layers completely.
+3. ``CadFactsSession`` & single-call entry points (``scan_dxf_cached``,
+   ``inspect_dxf_cached``, ``try_inspect_cached_dxf``, ``get_or_build_cad_proxy_probe``):
+   Encapsulate all ``parse_cache_enabled()`` checks so CAD parsers/runners stay free
+   of switch branches and bypass directly to the original code paths when off.
 """
 
 from __future__ import annotations
 
 import array
 import copy
-import fnmatch
-import hashlib
+import json
+import struct
+import sys
 import threading
+import zlib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from loguru import logger
 
-from app_meta import APP_VERSION
 from core import parse_cache
+from core.cad_layout import Segments
+from core.internal_switches import (
+    CAD_DIMENSION_TEXT,
+    CAD_MLEADER_TEXT,
+    CAD_OTHER_LAYOUTS,
+    is_enabled,
+)
 
 if TYPE_CHECKING:
     from core.cad_scan import CadProxyProbeResult
-    from core.cad_translation import CadLockReport, CadTextUnit, DxfRecord
+    from core.cad_translation import CadTextUnit, DxfRecord
+
+T = TypeVar("T")
 
 CAD_PARSE_FACTS_NAMESPACE = "cad.parse_facts"
 CAD_RECORDS_MEM_NAMESPACE = "cad.records_mem"
-# Bump CAD_PARSE_VER when the extraction code changes within one app version (dev builds);
-# released upgrades are covered by APP_VERSION in ``cad_parse_version``.
 CAD_PARSE_VER = "cad-parse-1"
 CAD_FACTS_SCHEMA_VERSION = 1
 
-_HASH_CHUNK_BYTES = 1024 * 1024
+LEGACY_CAD_CACHE_DIRNAME = "cad-dxf-v1"
+
+CADPACK_MAGIC = b"XLTCPK"
+CADPACK_VERSION = 1
+_CADPACK_MAX_ARRAYS = 256
+_CADPACK_MAX_HEADER_BYTES = 64 * 1024 * 1024
+
 _BYTES_PER_RECORD_ESTIMATE = 160
 _FILE_SIZE_MEMORY_MULTIPLIER = 6
 
 _MERGE_LOCK = threading.RLock()
+_CODE_FP_LOCK = threading.Lock()
+_cached_code_fingerprint: str | None = None
+
+_unit_decoder: Callable[[list[Any]], Any] | None = None
+_proxy_probe_decoder: Callable[[list[Any]], Any] | None = None
+
+
+# ── Legacy CAD cache directory registration (B5) ─────────────────────────────
+
+
+def legacy_cad_cache_root() -> Path:
+    """Resolve legacy ``<APP_DATA_DIR>/cache/cad-dxf-v1`` at call time."""
+    return parse_cache.default_parse_cache_root().parent / LEGACY_CAD_CACHE_DIRNAME
+
+
+parse_cache.register_legacy_cache_dir(legacy_cad_cache_root)
+
+
+# ── Codec registration hooks (keeps cad_parse_cache acyclic) ─────────────────
+
+
+def register_unit_codec(decode_fn: Callable[[list[Any]], Any]) -> None:
+    """Register decoder for ``CadTextUnit`` payloads (called by ``core.cad_translation``)."""
+    global _unit_decoder
+    _unit_decoder = decode_fn
+
+
+def register_proxy_probe_codec(decode_fn: Callable[[list[Any]], Any]) -> None:
+    """Register decoder for ``CadProxyProbeResult`` payloads (called by ``core.cad_scan``)."""
+    global _proxy_probe_decoder
+    _proxy_probe_decoder = decode_fn
 
 
 # ── Hashing & Key helpers ─────────────────────────────────────────────────────
@@ -76,30 +119,25 @@ def hash_cad_file(
     *,
     parse_cache_instance: parse_cache.SharedParseCache | None = None,
 ) -> str:
-    """Return content SHA-256 of ``path`` using ``ContentHasher`` when cache is enabled."""
-    target = Path(path)
-    if parse_cache.parse_cache_enabled():
-        cache = parse_cache_instance or parse_cache.default_parse_cache()
-        return cache.hash_file(target)
-    digest = hashlib.sha256()
-    with target.open("rb") as handle:
-        while True:
-            chunk = handle.read(_HASH_CHUNK_BYTES)
-            if not chunk:
-                break
-            digest.update(chunk)
-    return digest.hexdigest()
+    """Return content SHA-256 of ``path`` via ``ContentHasher``."""
+    cache = parse_cache_instance or parse_cache.default_parse_cache()
+    return cache.hash_file(Path(path))
+
+
+def optional_hash_cad_file(
+    path: str | Path,
+    *,
+    cache: Any = None,
+) -> str:
+    """Hash ``path`` only when the shared parse cache is enabled; return ``""`` when off."""
+    if not parse_cache.parse_cache_enabled():
+        return ""
+    pc = resolve_parse_cache(cache) if cache is not None else None
+    return hash_cad_file(path, parse_cache_instance=pc)
 
 
 def cad_parse_switches_snapshot() -> dict[str, bool]:
     """Snapshot internal switches that alter CAD extraction / unread classification."""
-    from core.internal_switches import (
-        CAD_DIMENSION_TEXT,
-        CAD_MLEADER_TEXT,
-        CAD_OTHER_LAYOUTS,
-        is_enabled,
-    )
-
     return {
         "other_layouts": bool(is_enabled(CAD_OTHER_LAYOUTS)),
         "dimension_text": bool(is_enabled(CAD_DIMENSION_TEXT)),
@@ -107,19 +145,26 @@ def cad_parse_switches_snapshot() -> dict[str, bool]:
     }
 
 
-def cad_parse_version() -> str:
-    """Version stamp for ``cad.parse_facts``: parser version, app version and parse-affecting switches.
+def _cad_code_fingerprint() -> str:
+    global _cached_code_fingerprint
+    with _CODE_FP_LOCK:
+        if _cached_code_fingerprint is None:
+            here = Path(__file__).resolve()
+            _cached_code_fingerprint = parse_cache.code_fingerprint(
+                (here, here.with_name("cad_translation.py"), here.with_name("cad_layout.py"))
+            )
+        return _cached_code_fingerprint
 
-    The app version keeps entries written by an older release (which may extract differently)
-    from being reused after an upgrade.
-    """
+
+def cad_parse_version() -> str:
+    """Version stamp for ``cad.parse_facts``: parser, app, code fingerprint, and switches."""
     snap = cad_parse_switches_snapshot()
-    return (
-        f"{CAD_PARSE_VER}"
-        f":app={APP_VERSION}"
-        f":ol={int(snap['other_layouts'])}"
-        f":dt={int(snap['dimension_text'])}"
-        f":ml={int(snap['mleader_text'])}"
+    return parse_cache.parser_version(
+        CAD_PARSE_VER,
+        f"code={_cad_code_fingerprint()}",
+        f"ol={int(snap['other_layouts'])}",
+        f"dt={int(snap['dimension_text'])}",
+        f"ml={int(snap['mleader_text'])}",
     )
 
 
@@ -147,7 +192,243 @@ def cad_records_mem_key(
     )
 
 
+# ── .cadpack binary container codec (JSON header + float64 array('d') + zlib) ─
+
+
+def encode_cadpack(
+    header: Mapping[str, Any],
+    arrays: Mapping[str, array.array | Sequence[float]],
+    *,
+    level: int = 1,
+) -> bytes:
+    """Encode hybrid ``.cadpack`` container (JSON header + float64 ``array('d')`` blocks + zlib).
+
+    Zero ``pickle`` and zero external dependencies. Arrays are stored little-endian
+    IEEE 754 float64 with strict header/count framing validated on decode.
+    """
+    if not isinstance(header, Mapping):
+        raise TypeError("cadpack header must be a mapping")
+    if len(arrays) > _CADPACK_MAX_ARRAYS:
+        raise ValueError(f"Too many arrays in cadpack: {len(arrays)}")
+
+    header_bytes = json.dumps(
+        dict(header),
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    if len(header_bytes) > _CADPACK_MAX_HEADER_BYTES:
+        raise ValueError("cadpack header exceeds maximum allowed size")
+
+    chunks: list[bytes] = [
+        struct.pack("<I", len(header_bytes)),
+        header_bytes,
+        struct.pack("<I", len(arrays)),
+    ]
+    for name, values in arrays.items():
+        name_bytes = str(name).encode("utf-8")
+        if not name_bytes or len(name_bytes) > 65535:
+            raise ValueError(f"Invalid cadpack array name: {name!r}")
+        arr = array.array("d", values)
+        if sys.byteorder != "little":
+            arr.byteswap()
+        chunks.append(struct.pack("<HQ", len(name_bytes), len(arr)))
+        chunks.append(name_bytes)
+        chunks.append(arr.tobytes())
+
+    compressed = zlib.compress(b"".join(chunks), level=level)
+    return CADPACK_MAGIC + struct.pack("<H", CADPACK_VERSION) + compressed
+
+
+def decode_cadpack(raw: bytes) -> tuple[dict[str, Any], dict[str, array.array]]:
+    """Decode and strictly validate a ``.cadpack`` blob; raises ``ValueError`` if corrupt."""
+    prefix_len = len(CADPACK_MAGIC) + 2
+    if len(raw) < prefix_len or raw[: len(CADPACK_MAGIC)] != CADPACK_MAGIC:
+        raise ValueError("Invalid cadpack magic")
+    (version,) = struct.unpack("<H", raw[len(CADPACK_MAGIC) : prefix_len])
+    if version != CADPACK_VERSION:
+        raise ValueError(f"Unsupported cadpack version: {version}")
+    try:
+        body = zlib.decompress(raw[prefix_len:])
+    except zlib.error as exc:
+        raise ValueError(f"Corrupt cadpack zlib stream: {exc}") from exc
+
+    total = len(body)
+    pos = 0
+    if pos + 4 > total:
+        raise ValueError("Truncated cadpack header length")
+    (header_len,) = struct.unpack_from("<I", body, pos)
+    pos += 4
+    if header_len > _CADPACK_MAX_HEADER_BYTES or pos + header_len + 4 > total:
+        raise ValueError("Truncated or oversized cadpack header")
+    try:
+        header = json.loads(body[pos : pos + header_len].decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Corrupt cadpack JSON header: {exc}") from exc
+    if not isinstance(header, dict):
+        raise ValueError("cadpack JSON header must decode to a dict")
+    pos += header_len
+
+    (num_arrays,) = struct.unpack_from("<I", body, pos)
+    pos += 4
+    if num_arrays > _CADPACK_MAX_ARRAYS:
+        raise ValueError(f"Too many arrays in cadpack: {num_arrays}")
+
+    arrays: dict[str, array.array] = {}
+    for _ in range(num_arrays):
+        if pos + 10 > total:
+            raise ValueError("Truncated cadpack array header")
+        name_len, count = struct.unpack_from("<HQ", body, pos)
+        pos += 10
+        if name_len == 0 or pos + name_len > total:
+            raise ValueError("Invalid cadpack array name length")
+        try:
+            name = body[pos : pos + name_len].decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"Corrupt cadpack array name: {exc}") from exc
+        pos += name_len
+        byte_len = count * 8
+        if byte_len > total - pos:
+            raise ValueError("Truncated cadpack float64 payload")
+        arr = array.array("d")
+        arr.frombytes(body[pos : pos + byte_len])
+        if sys.byteorder != "little":
+            arr.byteswap()
+        pos += byte_len
+        arrays[name] = arr
+
+    if pos != total:
+        raise ValueError("Trailing bytes in cadpack container")
+    return header, arrays
+
+
+def _clone_cadpack(
+    header: Mapping[str, Any],
+    arrays: Mapping[str, array.array | Sequence[float]],
+) -> tuple[dict[str, Any], dict[str, array.array]]:
+    return (
+        copy.deepcopy(dict(header)),
+        {str(name): array.array("d", values) for name, values in arrays.items()},
+    )
+
+
+def get_cadpack(
+    cache: parse_cache.SharedParseCache,
+    cache_key: str,
+    *,
+    allow_disk_cache: bool = True,
+) -> tuple[dict[str, Any], dict[str, array.array]] | None:
+    """Lookup a ``.cadpack`` entry from L1 light slot or L2 Tier A disk."""
+    if not parse_cache.parse_cache_enabled():
+        return None
+    hit, cached = cache.memory.lookup_light(cache_key)
+    if hit and isinstance(cached, tuple) and len(cached) == 2:
+        return _clone_cadpack(cached[0], cached[1])
+    if not allow_disk_cache:
+        return None
+    raw = cache.disk.get_bytes(cache_key, expected_tier=parse_cache.TIER_A)
+    if raw is None:
+        return None
+    try:
+        header, arrays = decode_cadpack(raw)
+    except ValueError as exc:
+        cache.disk.invalidate_corrupt(cache_key, str(exc))
+        return None
+    estimated_size = len(raw) + sum(len(arr) * 8 for arr in arrays.values())
+    cache.memory.put_light(
+        cache_key,
+        _clone_cadpack(header, arrays),
+        size_bytes=estimated_size,
+    )
+    return header, arrays
+
+
+def put_cadpack(
+    cache: parse_cache.SharedParseCache,
+    cache_key: str,
+    header: Mapping[str, Any],
+    arrays: Mapping[str, array.array | Sequence[float]],
+    *,
+    namespace: str = CAD_PARSE_FACTS_NAMESPACE,
+    allow_disk_cache: bool = True,
+) -> bool:
+    """Store a ``.cadpack`` entry in L1 light slot and L2 Tier A disk."""
+    if not parse_cache.parse_cache_enabled():
+        return False
+    raw = encode_cadpack(header, arrays)
+    cloned = _clone_cadpack(header, arrays)
+    estimated_size = len(raw) + sum(len(arr) * 8 for arr in cloned[1].values())
+    stored_mem = cache.memory.put_light(cache_key, cloned, size_bytes=estimated_size)
+    stored_disk = False
+    if allow_disk_cache:
+        stored_disk = (
+            cache.disk.put_bytes(
+                cache_key,
+                namespace=namespace,
+                tier=parse_cache.TIER_A,
+                ext="cadpack",
+                data=raw,
+            )
+            is not None
+        )
+    return stored_mem or stored_disk
+
+
+def get_or_build_cadpack(
+    cache: parse_cache.SharedParseCache,
+    cache_key: str,
+    builder: Callable[[], tuple[Mapping[str, Any], Mapping[str, array.array | Sequence[float]]]],
+    *,
+    namespace: str = CAD_PARSE_FACTS_NAMESPACE,
+    allow_disk_cache: bool = True,
+    should_stop: Callable[[], bool] | None = None,
+) -> tuple[dict[str, Any], dict[str, array.array]]:
+    """Lookup or SingleFlight-build a ``.cadpack`` entry."""
+    if not parse_cache.parse_cache_enabled():
+        header, arrays = builder()
+        return _clone_cadpack(header, arrays)
+    cached = get_cadpack(cache, cache_key, allow_disk_cache=allow_disk_cache)
+    if cached is not None:
+        return cached
+
+    def _build() -> tuple[dict[str, Any], dict[str, array.array]]:
+        inner = get_cadpack(cache, cache_key, allow_disk_cache=allow_disk_cache)
+        if inner is not None:
+            return inner
+        header, arrays = builder()
+        put_cadpack(
+            cache,
+            cache_key,
+            header,
+            arrays,
+            namespace=namespace,
+            allow_disk_cache=allow_disk_cache,
+        )
+        return _clone_cadpack(header, arrays)
+
+    result = cache.singleflight.do(
+        f"cadpack:{cache_key}",
+        _build,
+        should_stop=should_stop,
+    )
+    return _clone_cadpack(result[0], result[1])
+
+
 # ── Cached data structures ────────────────────────────────────────────────────
+
+
+def combine_profile_rows(
+    short_rows: Sequence[str],
+    short_grid: Sequence[str],
+) -> list[str]:
+    """Combine short-text rows and grid lines identically to ``cad_translation._profile_rows``."""
+    rows = list(short_rows)
+    joined = {word for row in rows for word in row.split()}
+    return rows + [
+        line
+        for line in short_grid
+        if line.partition("」")[0].lstrip("「") not in joined
+    ]
 
 
 @dataclass(frozen=True)
@@ -203,16 +484,10 @@ class CadParseFacts:
 
     def profile_rows(self) -> list[str]:
         """Reproduce ``cad_translation._profile_rows`` from cached short-text lists."""
-        rows = list(self.short_text_rows)
-        joined = {word for row in rows for word in row.split()}
-        return rows + [
-            line
-            for line in self.short_text_grid
-            if line.partition("」")[0].lstrip("「") not in joined
-        ]
+        return combine_profile_rows(self.short_text_rows, self.short_text_grid)
 
 
-# ── .cadpack codec (JSON header + float64 array('d') geometry, zero pickle) ──
+# ── CadParseFacts <-> .cadpack serialization ──────────────────────────────────
 
 
 def _pack_geometry_map(
@@ -222,7 +497,7 @@ def _pack_geometry_map(
     flat = array.array("d")
     for (kind, name), segments in mapping.items():
         offset = len(flat)
-        values = getattr(segments, "_values", None)
+        values = getattr(segments, "values", None)
         if isinstance(values, array.array) and values.typecode == "d":
             flat.extend(values)
         else:
@@ -234,8 +509,6 @@ def _pack_geometry_map(
 
 
 def _unpack_geometry_map(index: Any, flat: array.array | None) -> dict[tuple[str, str], Any]:
-    from core.cad_layout import _Segments
-
     if not isinstance(index, list) or flat is None:
         raise ValueError("Missing geometry array or index in cadpack")
     total = len(flat)
@@ -255,9 +528,7 @@ def _unpack_geometry_map(index: Any, flat: array.array | None) -> dict[tuple[str
             or offset + length > total
         ):
             raise ValueError("Out-of-bounds geometry slice in cadpack")
-        seg = _Segments()
-        seg._values = flat[offset : offset + length]
-        result[(kind, name)] = seg
+        result[(kind, name)] = Segments.from_values(flat[offset : offset + length])
     return result
 
 
@@ -282,45 +553,15 @@ def _encode_unit(unit: CadTextUnit) -> list[Any]:
 
 
 def _decode_unit(raw: Any) -> CadTextUnit:
-    from core.cad_translation import CadTextRun, CadTextUnit
-
     if not isinstance(raw, list) or len(raw) != 9:
         raise ValueError("Invalid encoded CadTextUnit in cadpack")
-    (
-        unit_id,
-        entity_type,
-        record_indices,
-        original,
-        plain_text,
-        visible,
-        metadata,
-        raw_runs,
-        derived_from,
-    ) = raw
-    if not isinstance(record_indices, list) or not isinstance(raw_runs, list):
-        raise ValueError("Invalid unit indices or runs in cadpack")
-    runs: list[CadTextRun] = []
-    for raw_run in raw_runs:
-        if not isinstance(raw_run, list) or len(raw_run) not in (3, 4):
-            raise ValueError("Invalid encoded CadTextRun in cadpack")
-        parts_raw = raw_run[3] if len(raw_run) == 4 else ()
-        parts = tuple((int(pair[0]), int(pair[1])) for pair in parts_raw)
-        runs.append(CadTextRun(int(raw_run[0]), int(raw_run[1]), str(raw_run[2]), parts))
-    return CadTextUnit(
-        unit_id=str(unit_id),
-        entity_type=str(entity_type),
-        record_indices=tuple(int(i) for i in record_indices),
-        original=str(original),
-        plain_text=str(plain_text),
-        visible=bool(visible),
-        metadata=bool(metadata),
-        runs=tuple(runs),
-        derived_from=str(derived_from),
-    )
+    if _unit_decoder is None:
+        raise ValueError("CAD text unit decoder is not registered")
+    return _unit_decoder(raw)
 
 
 def facts_to_cadpack(facts: CadParseFacts) -> tuple[dict[str, Any], dict[str, array.array]]:
-    """Serialize :class:`CadParseFacts` to ``(header, arrays)`` for ``SharedParseCache``."""
+    """Serialize :class:`CadParseFacts` to ``(header, arrays)`` for ``.cadpack`` storage."""
     proxy_encoded: list[Any] | None = None
     if facts.has_proxy_probe and facts.proxy_probe is not None:
         p = facts.proxy_probe
@@ -406,10 +647,10 @@ def cadpack_to_facts(
     arrays: Mapping[str, array.array],
 ) -> CadParseFacts:
     """Deserialize and validate ``(header, arrays)`` into :class:`CadParseFacts`."""
-    from core.cad_scan import CadProxyProbeResult
-
     if header.get("schema_version") != CAD_FACTS_SCHEMA_VERSION:
-        raise ValueError(f"Unsupported cad.parse_facts schema_version: {header.get('schema_version')!r}")
+        raise ValueError(
+            f"Unsupported cad.parse_facts schema_version: {header.get('schema_version')!r}"
+        )
 
     has_proxy_probe = bool(header.get("has_proxy_probe", False))
     proxy_probe: CadProxyProbeResult | None = None
@@ -417,14 +658,9 @@ def cadpack_to_facts(
         raw_proxy = header.get("proxy_probe")
         if not isinstance(raw_proxy, list) or len(raw_proxy) != 6:
             raise ValueError("Invalid proxy_probe payload in cadpack")
-        proxy_probe = CadProxyProbeResult(
-            has_proxy=bool(raw_proxy[0]),
-            proxy_entity_count=int(raw_proxy[1]),
-            tarch_marker_count=int(raw_proxy[2]),
-            markers=tuple(str(m) for m in raw_proxy[3]),
-            checked=bool(raw_proxy[4]),
-            note=str(raw_proxy[5]),
-        )
+        if _proxy_probe_decoder is None:
+            raise ValueError("CAD proxy probe decoder is not registered")
+        proxy_probe = _proxy_probe_decoder(raw_proxy)
 
     facts = CadParseFacts(
         schema_version=CAD_FACTS_SCHEMA_VERSION,
@@ -529,328 +765,7 @@ def cadpack_to_facts(
     return facts
 
 
-# ── Core extraction from parsed records (option-independent) ──────────────────
-# Changing what this extracts (or the helpers it calls) changes cached facts: bump CAD_PARSE_VER.
-
-
-def extract_core_facts_from_records(
-    records: Sequence[Any],
-    *,
-    encoding: str,
-) -> CadParseFacts:
-    """Build option-independent core ``CadParseFacts`` from parsed DXF records."""
-    from core import cad_translation as cad
-    from core.cad_columns import column_mtext_count
-    from core.cad_writeback import APP_NAME
-    from core.internal_switches import (
-        CAD_DIMENSION_TEXT,
-        CAD_MLEADER_TEXT,
-        CAD_OTHER_LAYOUTS,
-        is_enabled,
-    )
-
-    other_layouts = is_enabled(CAD_OTHER_LAYOUTS)
-    dimension_text = is_enabled(CAD_DIMENSION_TEXT)
-    mleader_text = is_enabled(CAD_MLEADER_TEXT)
-
-    starts = [i for i, record in enumerate(records) if record.code == 0]
-    entity_count = len(starts)
-    starts.append(len(records))
-
-    section_by_record: list[str] = [""] * len(records)
-    section = ""
-    pending_section = False
-    tables_start = -1
-    tables_end = -1
-    tables_entity_count = 0
-    section_start_candidate = -1
-    is_previously_translated = False
-
-    for index, record in enumerate(records):
-        code = record.code
-        if code == 1001 and not is_previously_translated:
-            if record.value.strip().upper() == APP_NAME:
-                is_previously_translated = True
-        if code == 0:
-            val_upper = record.value.strip().upper()
-            if val_upper == "SECTION":
-                pending_section = True
-                section_start_candidate = index
-            elif val_upper == "ENDSEC":
-                if section == "TABLES" and tables_end < 0:
-                    tables_end = index
-                section = ""
-                pending_section = False
-            elif section == "TABLES" and tables_end < 0:
-                tables_entity_count += 1
-        elif pending_section and code == 2:
-            section = record.value.strip().upper()
-            if section == "TABLES" and tables_start < 0:
-                tables_start = section_start_candidate
-                tables_entity_count = 1
-            pending_section = False
-        section_by_record[index] = section
-
-    # Resolve layer visibility (frozen/off bit 1)
-    hidden_layers: set[str] = set()
-    table_name: str | None = None
-    in_table = False
-    for i, record in enumerate(records):
-        val = record.value.strip().upper()
-        if record.code == 0 and val == "TABLE":
-            in_table = True
-            table_name = None
-        elif in_table and record.code == 2:
-            table_name = val
-        elif in_table and record.code == 70 and table_name == "LAYER":
-            try:
-                if int(record.value.strip()) & 1:
-                    for prior in reversed(records[:i]):
-                        if prior.code == 2:
-                            hidden_layers.add(prior.value.strip().upper())
-                            break
-            except ValueError as exc:
-                logger.debug(f"[CAD] 忽略无法解析的图层标志 70：{exc!r}")
-        elif record.code == 0 and val == "ENDTAB":
-            in_table = False
-            table_name = None
-
-    block_ranges: dict[str, tuple[int, int]] = {}
-    referenced_blocks: set[str] = set()
-    table_blocks: set[str] = set()
-    nested_inserts: dict[str, set[str]] = {}
-    insert_layers: dict[str, set[str]] = {}
-    dimension_owner: dict[str, int] = {}
-    current_block: str | None = None
-    block_start = 0
-
-    for start, end in zip(starts, starts[1:]):
-        if start >= end:
-            continue
-        typ = records[start].value.strip().upper()
-        if dimension_text and typ in cad._DIMENSION_TYPES:
-            name = next((r.value.strip().upper() for r in records[start + 1 : end] if r.code == 2), "")
-            if name.startswith("*"):
-                dimension_owner.setdefault(name, start)
-            continue
-        if typ == "BLOCK":
-            name = next((r.value.strip().upper() for r in records[start + 1 : end] if r.code == 2), "")
-            current_block = name
-            block_start = start
-        elif typ == "ENDBLK" and current_block:
-            block_ranges[current_block] = (block_start, end)
-            current_block = None
-        elif typ in {"INSERT", "MINSERT", "ACAD_TABLE"}:
-            name = (
-                cad._table_block_name(records, start, end)
-                if typ == "ACAD_TABLE"
-                else next((r.value.strip().upper() for r in records[start + 1 : end] if r.code == 2), "")
-            )
-            if name:
-                referenced_blocks.add(name)
-                if typ == "ACAD_TABLE":
-                    table_blocks.add(name)
-                if current_block:
-                    nested_inserts.setdefault(current_block, set()).add(name)
-                layer = next((r.value.strip().upper() for r in records[start + 1 : end] if r.code == 8), "0")
-                insert_layers.setdefault(name, set()).add(layer)
-
-    reachable_ranges = [block_ranges[name] for name in referenced_blocks if name in block_ranges]
-    table_ranges = [block_ranges[name] for name in table_blocks if name in block_ranges]
-    reachable_ranges.extend(
-        block_ranges[name] for name in ("*MODEL_SPACE", "*PAPER_SPACE") if name in block_ranges
-    )
-    layout_ranges = [
-        block_ranges[name]
-        for name in block_ranges
-        if other_layouts and cad._OTHER_LAYOUT_RE.match(name)
-    ]
-    dimension_ranges = [
-        (block_ranges[name], owner)
-        for name, owner in dimension_owner.items()
-        if name in block_ranges
-    ]
-    always_ranges = table_ranges + layout_ranges
-
-    owner_insert: dict[int, tuple[str, str]] = {}
-    current_insert: tuple[str, str] | None = None
-    for start, end in zip(starts, starts[1:]):
-        if start >= end:
-            continue
-        typ = records[start].value.strip().upper()
-        if typ in {"INSERT", "MINSERT"}:
-            current_insert = (
-                next((r.value.strip().upper() for r in records[start + 1 : end] if r.code == 2), ""),
-                next((r.value.strip().upper() for r in records[start + 1 : end] if r.code == 8), "0"),
-            )
-        elif typ == "ATTRIB" and current_insert is not None:
-            owner_insert[start] = current_insert
-        else:
-            current_insert = None
-
-    raw_entities: list[CachedCadEntity] = []
-    for entity_no, (start, end) in enumerate(zip(starts, starts[1:])):
-        if start >= end:
-            continue
-        entity_type = records[start].value.strip().upper()
-        if (
-            entity_type not in cad._TEXT_ENTITY_TYPES
-            and entity_type not in cad._MLEADER_TYPES
-            and not (dimension_text and entity_type in cad._EXTRA_DIMENSION_TYPES)
-        ):
-            continue
-        dimension_of = 0
-        requires_block_text = False
-        if section_by_record[start] == "BLOCKS":
-            dimension_of = (
-                next((owner for (lo, hi), owner in dimension_ranges if lo <= start < hi), 0)
-                if entity_type in {"TEXT", "MTEXT"}
-                else 0
-            )
-            if dimension_of:
-                pass
-            elif any(lo <= start < hi for lo, hi in always_ranges):
-                pass
-            elif not any(lo <= start < hi for lo, hi in reachable_ranges):
-                continue
-            else:
-                requires_block_text = True
-
-        entity_flags = {
-            record.code: record.value
-            for record in records[start + 1 : end]
-            if record.code in {60, 70}
-        }
-        if str(entity_flags.get(60, "")).strip() == "1":
-            continue
-        if entity_type == "ATTDEF":
-            try:
-                if int(str(entity_flags.get(70, "0")).strip()) & 1:
-                    continue
-            except ValueError as exc:
-                logger.debug(f"[CAD] 忽略无法解析的 ATTDEF 标志 70：{exc!r}")
-        layer = next(
-            (record.value.strip().upper() for record in records[start + 1 : end] if record.code == 8),
-            "",
-        )
-        if layer in hidden_layers:
-            continue
-
-        fields: list[int] = []
-        if entity_type in cad._MLEADER_TYPES:
-            context_started = False
-            for index in range(start + 1, end):
-                record = records[index]
-                if record.code == 300 and (
-                    record.value.strip().upper() == "CONTEXT_DATA"
-                    or (mleader_text and record.value.strip().upper() == "CONTEXT_DATA{")
-                ):
-                    context_started = True
-                    continue
-                if not context_started:
-                    continue
-                if record.code in {302, 303}:
-                    break
-                if record.code == cad._MLEADER_TEXT_CODE:
-                    fields.append(index)
-                    break
-        else:
-            allowed_codes = (
-                {1} if entity_type in {"ATTRIB", "ATTDEF"} | cad._DIMENSION_TYPES else {1, 3}
-            )
-            for index in range(start + 1, end):
-                if records[index].code in allowed_codes:
-                    fields.append(index)
-            if entity_type == "ATTDEF" and section_by_record[start] != "BLOCKS" and not any(
-                cad._plain_text(records[index].value) for index in fields
-            ):
-                fields = [index for index in range(start + 1, end) if records[index].code == 2][:1]
-
-        attribute_units = (
-            cad._mleader_attribute_units(records, start, end, entity_no)
-            if mleader_text and entity_type in cad._MLEADER_TYPES
-            else []
-        )
-
-        entity_units: list[CadTextUnit] = []
-        is_dimension = entity_type in cad._DIMENSION_TYPES
-        dimension_template = ""
-
-        if fields:
-            assembled = "".join(records[index].value for index in fields)
-            plain = cad._plain_text(assembled)
-            metadata = cad._looks_like_metadata(
-                entity_type, plain, [records[index].code for index in fields]
-            )
-            visible = bool(plain) and not metadata
-            if visible:
-                if is_dimension:
-                    dimension_template = plain
-                entity_units.append(
-                    cad.CadTextUnit(
-                        unit_id=f"{entity_no}:{entity_type}:{fields[0]}",
-                        entity_type=entity_type,
-                        record_indices=tuple(fields),
-                        original=assembled,
-                        plain_text=plain,
-                        visible=True,
-                        metadata=False,
-                        runs=(
-                            cad._mtext_runs(assembled)
-                            if entity_type in {"MTEXT", "MLEADER", "MULTILEADER"}
-                            else (cad.CadTextRun(0, len(assembled), plain),)
-                        ),
-                        derived_from=str(dimension_of) if dimension_of else "",
-                    )
-                )
-        entity_units.extend(attribute_units)
-
-        raw_entities.append(
-            CachedCadEntity(
-                start=start,
-                entity_no=entity_no,
-                entity_type=entity_type,
-                layer=layer,
-                requires_block_text=requires_block_text,
-                dimension_of=dimension_of,
-                is_dimension=is_dimension,
-                dimension_template=dimension_template,
-                owner_insert=owner_insert.get(start) if entity_type == "ATTRIB" else None,
-                units=tuple(entity_units),
-            )
-        )
-
-    all_units_after_tables = tables_end < 0 or all(ent.start > tables_end for ent in raw_entities)
-
-    return CadParseFacts(
-        schema_version=CAD_FACTS_SCHEMA_VERSION,
-        has_core_facts=True,
-        encoding=encoding,
-        record_count=len(records),
-        entity_count=entity_count,
-        tables_start=tables_start,
-        tables_end=tables_end,
-        tables_entity_count=tables_entity_count,
-        all_units_after_tables=all_units_after_tables,
-        header_codepage=cad._header_value(records, "$DWGCODEPAGE"),
-        has_columns=bool(column_mtext_count(records)),
-        is_previously_translated=is_previously_translated,
-        containers=cad.list_cad_text_containers(records),
-        block_ranges=block_ranges,
-        nested_inserts={k: tuple(sorted(v)) for k, v in nested_inserts.items()},
-        insert_layers={k: tuple(sorted(v)) for k, v in insert_layers.items()},
-        raw_entities=tuple(raw_entities),
-        has_dimension_ranges=bool(dimension_ranges),
-        unread_text=cad.unread_text_summary(records),
-    )
-
-
-# ── In-memory filtering & table-delta validation ──────────────────────────────
-
-
-def _matches_any(name: str, patterns: Sequence[str]) -> bool:
-    upper = name.strip().upper()
-    return any(fnmatch.fnmatchcase(upper, pattern) for pattern in patterns)
+# ── Table-delta validation ────────────────────────────────────────────────────
 
 
 def can_apply_table_delta(
@@ -895,126 +810,6 @@ def compute_tables_entity_delta(
     shifted_end = facts.tables_end + record_delta
     after_count = sum(1 for r in records[facts.tables_start : shifted_end] if r.code == 0)
     return after_count - facts.tables_entity_count
-
-
-def filter_cad_text_units(
-    facts: CadParseFacts,
-    *,
-    include_block_text: bool = True,
-    locked_blocks: Sequence[str] = (),
-    locked_layers: Sequence[str] = (),
-    lock_report: CadLockReport | None = None,
-    record_delta: int = 0,
-    entity_delta: int = 0,
-) -> list[CadTextUnit]:
-    """Filter cached raw CAD entities identically to ``extract_cad_text_units``."""
-    block_patterns = tuple(locked_blocks)
-    layer_patterns = tuple(locked_layers)
-
-    locked_block_names: set[str] = set()
-    if block_patterns:
-        pending: list[str] = []
-        for name in facts.block_ranges:
-            if name.startswith("*"):
-                continue
-            hits = [pattern for pattern in block_patterns if fnmatch.fnmatchcase(name, pattern)]
-            if hits:
-                pending.append(name)
-                if lock_report is not None:
-                    for pattern in hits:
-                        lock_report.block_matches[pattern] = (
-                            lock_report.block_matches.get(pattern, 0) + 1
-                        )
-        while pending:
-            name = pending.pop()
-            if name in locked_block_names:
-                continue
-            locked_block_names.add(name)
-            pending.extend(facts.nested_inserts.get(name, ()))
-
-    if lock_report is not None:
-        for pattern in block_patterns:
-            lock_report.block_matches.setdefault(pattern, 0)
-        for pattern in layer_patterns:
-            lock_report.layer_matches.setdefault(pattern, 0)
-
-    locked_ranges = [
-        facts.block_ranges[name] for name in locked_block_names if name in facts.block_ranges
-    ]
-    layer_locked_ranges = [
-        facts.block_ranges[name]
-        for name, layers in facts.insert_layers.items()
-        if layer_patterns
-        and name in facts.block_ranges
-        and layers
-        and all(_matches_any(layer, layer_patterns) for layer in layers)
-    ]
-
-    def lock_reason(
-        start: int,
-        entity_type: str,
-        layer: str,
-        owner: tuple[str, str] | None,
-    ) -> str | None:
-        if any(lo <= start < hi for lo, hi in locked_ranges):
-            return "block"
-        if entity_type == "ATTRIB" and owner and owner[0] in locked_block_names:
-            return "block"
-        if layer_patterns:
-            for candidate in (layer, owner[1] if (entity_type == "ATTRIB" and owner) else None):
-                if candidate is None:
-                    continue
-                for pattern in layer_patterns:
-                    if fnmatch.fnmatchcase(candidate, pattern):
-                        return pattern
-            if layer in {"", "0"} and any(lo <= start < hi for lo, hi in layer_locked_ranges):
-                return next(iter(layer_patterns))
-        return None
-
-    units: list[CadTextUnit] = []
-    kept_dimensions: set[int] = set()
-    dimension_templates: dict[int, str] = {}
-    need_shift = record_delta != 0 or entity_delta != 0
-
-    for ent in facts.raw_entities:
-        if ent.requires_block_text and not include_block_text:
-            continue
-        if block_patterns or layer_patterns:
-            reason = lock_reason(ent.start, ent.entity_type, ent.layer, ent.owner_insert)
-            if reason is not None:
-                if lock_report is not None:
-                    lock_report.locked_texts += 1
-                    if reason != "block":
-                        lock_report.layer_matches[reason] = (
-                            lock_report.layer_matches.get(reason, 0) + 1
-                        )
-                continue
-        if ent.is_dimension and ent.dimension_template:
-            kept_dimensions.add(ent.start)
-            dimension_templates[ent.start] = ent.dimension_template
-        if not need_shift:
-            units.extend(ent.units)
-        else:
-            shifted_entity_no = ent.entity_no + entity_delta
-            for unit in ent.units:
-                shifted_indices = tuple(idx + record_delta for idx in unit.record_indices)
-                units.append(
-                    replace(
-                        unit,
-                        unit_id=f"{shifted_entity_no}:{unit.entity_type}:{shifted_indices[0]}",
-                        record_indices=shifted_indices,
-                    )
-                )
-
-    if facts.has_dimension_ranges:
-        units = [
-            unit
-            if not unit.derived_from
-            else replace(unit, derived_from=dimension_templates[int(unit.derived_from)])
-            for unit in units
-            if not unit.derived_from or int(unit.derived_from) in kept_dimensions
-        ]
-    return units
 
 
 # ── SharedParseCache load / merge / store operations ──────────────────────────
@@ -1067,7 +862,7 @@ def load_cad_parse_facts(
         return None
     cache = parse_cache_instance or parse_cache.default_parse_cache()
     key = cad_parse_facts_key(dxf_sha256, parse_cache_instance=cache)
-    raw = cache.get_cadpack(key)
+    raw = get_cadpack(cache, key)
     if raw is None:
         return None
     header, arrays = raw
@@ -1096,7 +891,7 @@ def store_cad_parse_facts(
         merged = _merge_facts(existing, facts)
         try:
             header, arrays = facts_to_cadpack(merged)
-            cache.put_cadpack(key, header, arrays, namespace=CAD_PARSE_FACTS_NAMESPACE)
+            put_cadpack(cache, key, header, arrays, namespace=CAD_PARSE_FACTS_NAMESPACE)
         except (OSError, ValueError, TypeError) as exc:
             logger.debug(f"[CAD] 写入解析事实缓存失败（降级忽略）：{exc!r}")
         return merged
@@ -1120,27 +915,19 @@ def load_cad_parse_facts_for_dxf(
     return load_cad_parse_facts(sha, parse_cache_instance=cache)
 
 
-def get_or_build_cad_parse_facts_from_dxf(
+def get_or_build_cad_parse_facts(
     path: str | Path,
     *,
-    read_only: bool = True,
+    build_facts: Callable[[Path], CadParseFacts],
     dxf_sha256: str | None = None,
     parse_cache_instance: parse_cache.SharedParseCache | None = None,
     should_stop: Callable[[], bool] | None = None,
+    stop_error: type[BaseException] | None = None,
 ) -> CadParseFacts:
-    """Load core ``CadParseFacts`` for ``path``, parsing the DXF once under SingleFlight on miss."""
-    from core import cad_translation as cad
-
+    """Load core ``CadParseFacts`` for ``path``, calling ``build_facts`` under SingleFlight on miss."""
     target = Path(path)
     if not parse_cache.parse_cache_enabled():
-        try:
-            encoding = cad._detect_dxf_encoding(target)
-            records = cad._read_dxf_records(target, encoding, read_only=read_only)
-        except UnicodeError as exc:
-            raise cad.CadPipelineError(
-                "图纸的文字编码无法识别（不是 UTF-8，也不是 GBK 等常见编码）。"
-            ) from exc
-        return extract_core_facts_from_records(records, encoding=encoding)
+        return build_facts(target)
 
     cache = parse_cache_instance or parse_cache.default_parse_cache()
     sha = dxf_sha256 or cache.hash_file(target)
@@ -1154,14 +941,7 @@ def get_or_build_cad_parse_facts_from_dxf(
         inner = load_cad_parse_facts(sha, parse_cache_instance=cache)
         if inner is not None and inner.has_core_facts:
             return inner
-        try:
-            encoding = cad._detect_dxf_encoding(target)
-            records = cad._read_dxf_records(target, encoding, read_only=read_only)
-        except UnicodeError as exc:
-            raise cad.CadPipelineError(
-                "图纸的文字编码无法识别（不是 UTF-8，也不是 GBK 等常见编码）。"
-            ) from exc
-        facts = extract_core_facts_from_records(records, encoding=encoding)
+        facts = build_facts(target)
         return store_cad_parse_facts(sha, facts, parse_cache_instance=cache)
 
     try:
@@ -1171,41 +951,43 @@ def get_or_build_cad_parse_facts_from_dxf(
             should_stop=should_stop,
         )
     except parse_cache.SingleFlightCancelled as exc:
-        raise cad.CadStopRequested("任务已停止。") from exc
+        if stop_error is not None:
+            raise stop_error("任务已停止。") from exc
+        raise
 
 
 def get_or_build_cad_proxy_probe(
     dxf_path: str | Path,
     *,
+    probe_fn: Callable[[Path], T],
+    unchecked_factory: Callable[[], T],
     parse_cache_instance: parse_cache.SharedParseCache | None = None,
     max_bytes: int = 32 * 1024 * 1024,
-) -> CadProxyProbeResult:
+) -> T:
     """Return cached ``CadProxyProbeResult`` for a DXF file, or probe and cache it."""
-    from core.cad_scan import CadProxyProbeResult, scan_dxf_proxy_entities
-
     target = Path(dxf_path)
     if not parse_cache.parse_cache_enabled() or max_bytes != 32 * 1024 * 1024:
-        return scan_dxf_proxy_entities(target, max_bytes=max_bytes)
+        return probe_fn(target)
 
     if not target.is_file():
-        return CadProxyProbeResult(has_proxy=False, checked=False)
+        return unchecked_factory()
 
     cache = parse_cache_instance or parse_cache.default_parse_cache()
     try:
         sha = cache.hash_file(target)
     except OSError as exc:
         logger.debug(f"[CAD 体检] 读取 DXF 哈希失败，直接体检：{exc!r}")
-        return scan_dxf_proxy_entities(target, max_bytes=max_bytes)
+        return probe_fn(target)
 
     existing = load_cad_parse_facts(sha, parse_cache_instance=cache)
     if existing is not None and existing.has_proxy_probe and existing.proxy_probe is not None:
-        return existing.proxy_probe
+        return existing.proxy_probe  # type: ignore[return-value]
 
-    result = scan_dxf_proxy_entities(target, max_bytes=max_bytes)
-    if result.checked:
+    result = probe_fn(target)
+    if getattr(result, "checked", False):
         store_cad_parse_facts(
             sha,
-            CadParseFacts(has_proxy_probe=True, proxy_probe=result),
+            CadParseFacts(has_proxy_probe=True, proxy_probe=result),  # type: ignore[arg-type]
             parse_cache_instance=cache,
         )
     return result
@@ -1225,18 +1007,19 @@ def _estimate_records_memory_bytes(records: Sequence[Any], file_size: int) -> in
 def load_dxf_records_cached(
     path: str | Path,
     *,
+    detect_encoding: Callable[[Path], str],
+    read_records: Callable[[Path, str], list[DxfRecord]],
     dxf_sha256: str | None = None,
     known_encoding: str | None = None,
     parse_cache_instance: parse_cache.SharedParseCache | None = None,
     should_stop: Callable[[], bool] | None = None,
+    stop_error: type[BaseException] | None = None,
 ) -> tuple[str, list[DxfRecord]]:
     """Read writable DXF records via L1 ``cad.records_mem`` (shallow list copy on hit)."""
-    from core import cad_translation as cad
-
     target = Path(path)
     if not parse_cache.parse_cache_enabled():
-        encoding = cad._detect_dxf_encoding(target)
-        return encoding, cad._read_dxf_records(target, encoding)
+        encoding = detect_encoding(target)
+        return encoding, read_records(target, encoding)
 
     cache = parse_cache_instance or parse_cache.default_parse_cache()
     sha = dxf_sha256 or cache.hash_file(target)
@@ -1246,14 +1029,14 @@ def load_dxf_records_cached(
         encoding = known_encoding or ""
         if encoding:
             try:
-                records = cad._read_dxf_records(target, encoding)
+                records = read_records(target, encoding)
             except UnicodeError as exc:
                 logger.debug(f"[CAD] 缓存编码 {encoding} 读取失败，重新探测编码：{exc!r}")
-                encoding = cad._detect_dxf_encoding(target)
-                records = cad._read_dxf_records(target, encoding)
+                encoding = detect_encoding(target)
+                records = read_records(target, encoding)
         else:
-            encoding = cad._detect_dxf_encoding(target)
-            records = cad._read_dxf_records(target, encoding)
+            encoding = detect_encoding(target)
+            records = read_records(target, encoding)
         try:
             file_size = target.stat().st_size
         except OSError as exc:
@@ -1265,7 +1048,9 @@ def load_dxf_records_cached(
     try:
         encoding, records_tuple = cache.get_or_build_heavy(key, _build, should_stop=should_stop)
     except parse_cache.SingleFlightCancelled as exc:
-        raise cad.CadStopRequested("任务已停止。") from exc
+        if stop_error is not None:
+            raise stop_error("任务已停止。") from exc
+        raise
     return encoding, list(records_tuple)
 
 
@@ -1304,11 +1089,364 @@ def put_restored_dxf_records_cached(
     return cache.put_heavy(key, (encoding, tuple(records), int(restored_count)), size_bytes=estimated)
 
 
+# ── Single-call scan / inspect entry points ───────────────────────────────────
+
+
+def scan_dxf_cached(
+    dxf_path: Path,
+    *,
+    is_small_enough: Callable[[Path], bool],
+    build_facts: Callable[[Path], CadParseFacts],
+    summarize_facts: Callable[[CadParseFacts], T],
+    summarize_direct: Callable[[Path], T],
+    swallow_os_error: bool = False,
+    cache: Any = None,
+) -> tuple[str, T | None]:
+    """Scan a DXF via ``cad.parse_facts`` when enabled, or pass straight through when off.
+
+    Returns ``("ok", summary)``, ``("pending", None)``, or ``("cache_error", None)``.
+    """
+    if not parse_cache.parse_cache_enabled():
+        if not is_small_enough(dxf_path):
+            return "pending", None
+        return "ok", summarize_direct(dxf_path)
+
+    pc = resolve_parse_cache(cache) if cache is not None else None
+    try:
+        facts = load_cad_parse_facts_for_dxf(dxf_path, parse_cache_instance=pc)
+        if facts is not None and facts.has_core_facts:
+            return "ok", summarize_facts(facts)
+        if not is_small_enough(dxf_path):
+            return "pending", None
+        facts = get_or_build_cad_parse_facts(
+            dxf_path,
+            build_facts=build_facts,
+            parse_cache_instance=pc,
+        )
+        return "ok", summarize_facts(facts)
+    except OSError as exc:
+        if not swallow_os_error:
+            raise
+        logger.debug(f"[CAD] 读取缓存 DXF 失败，按待统计处理：{exc!r}")
+        return "cache_error", None
+
+
+def inspect_dxf_cached(
+    dxf_path: Path,
+    *,
+    build_facts: Callable[[Path], CadParseFacts],
+    inspect_facts: Callable[[CadParseFacts], T],
+    inspect_direct: Callable[[Path], T],
+    dxf_sha256: str | None = None,
+    cache: Any = None,
+) -> T:
+    """Inspect a DXF via ``cad.parse_facts`` when enabled, or call ``inspect_direct`` when off."""
+    if not parse_cache.parse_cache_enabled():
+        return inspect_direct(dxf_path)
+    pc = resolve_parse_cache(cache) if cache is not None else None
+    facts = get_or_build_cad_parse_facts(
+        dxf_path,
+        build_facts=build_facts,
+        dxf_sha256=dxf_sha256 or None,
+        parse_cache_instance=pc,
+    )
+    return inspect_facts(facts)
+
+
+def try_inspect_cached_dxf(
+    dxf_path: Path,
+    *,
+    build_facts: Callable[[Path], CadParseFacts],
+    inspect_facts: Callable[[CadParseFacts], T],
+    inspect_direct: Callable[[Path], T],
+    cache: Any = None,
+) -> T | None:
+    """Inspect a pre-converted cached DXF; when cache is on, ``OSError`` falls back to ``None``."""
+    if not parse_cache.parse_cache_enabled():
+        return inspect_direct(dxf_path)
+    try:
+        return inspect_dxf_cached(
+            dxf_path,
+            build_facts=build_facts,
+            inspect_facts=inspect_facts,
+            inspect_direct=inspect_direct,
+            cache=cache,
+        )
+    except OSError as exc:
+        logger.debug(f"[CAD] 缓存 DXF 在读取前失效，改由转换器重新转换：{exc!r}")
+        return None
+
+
+# ── CadFactsSession: per-drawing session object for translate & profile ───────
+
+
+class CadFactsSession:
+    """Holds per-drawing ``CadParseFacts`` state and lazy enrichments for one DXF.
+
+    When ``parse_cache_enabled()`` is False, acts as a zero-overhead pass-through that
+    invokes the caller's original builders without touching the cache or hashing files.
+    """
+
+    def __init__(
+        self,
+        dxf_path: Path,
+        *,
+        active: bool,
+        dxf_sha256: str = "",
+        parse_cache_instance: parse_cache.SharedParseCache | None = None,
+        facts: CadParseFacts | None = None,
+    ) -> None:
+        self._dxf_path = dxf_path
+        self._active = active
+        self._dxf_sha256 = dxf_sha256
+        self._cache = parse_cache_instance
+        self._facts = facts
+        self._facts_usable = False
+
+    @classmethod
+    def open(
+        cls,
+        dxf_path: str | Path,
+        *,
+        dxf_sha256: str = "",
+        cache: Any = None,
+    ) -> CadFactsSession:
+        path = Path(dxf_path)
+        if not parse_cache.parse_cache_enabled():
+            return cls(path, active=False)
+        pc = resolve_parse_cache(cache) if cache is not None else None
+        sha = dxf_sha256 or hash_cad_file(path, parse_cache_instance=pc)
+        facts = load_cad_parse_facts(sha, parse_cache_instance=pc)
+        return cls(path, active=True, dxf_sha256=sha, parse_cache_instance=pc, facts=facts)
+
+    def load_and_restore_records(
+        self,
+        *,
+        detect_encoding: Callable[[Path], str],
+        read_records: Callable[[Path, str], list[DxfRecord]],
+        build_core_facts: Callable[[Sequence[DxfRecord], str], CadParseFacts],
+        restore_fn: Callable[[list[DxfRecord]], int],
+        should_stop: Callable[[], bool] | None = None,
+        stop_error: type[BaseException] | None = None,
+    ) -> tuple[str, list[DxfRecord], int]:
+        """Load writable records (reusing L1 ``cad.records_mem``) and restore previous runs."""
+        if not self._active:
+            encoding = detect_encoding(self._dxf_path)
+            records = read_records(self._dxf_path, encoding)
+            return encoding, records, restore_fn(records)
+
+        if (
+            self._facts is not None
+            and self._facts.has_core_facts
+            and self._facts.is_previously_translated
+        ):
+            restored_hit = get_restored_dxf_records_cached(
+                self._dxf_sha256,
+                parse_cache_instance=self._cache,
+            )
+            if restored_hit is not None:
+                return restored_hit
+
+        encoding, records = load_dxf_records_cached(
+            self._dxf_path,
+            detect_encoding=detect_encoding,
+            read_records=read_records,
+            dxf_sha256=self._dxf_sha256,
+            known_encoding=(
+                self._facts.encoding
+                if (self._facts is not None and self._facts.has_core_facts)
+                else None
+            ),
+            parse_cache_instance=self._cache,
+            should_stop=should_stop,
+            stop_error=stop_error,
+        )
+        if self._facts is None or not self._facts.has_core_facts:
+            self._facts = store_cad_parse_facts(
+                self._dxf_sha256,
+                build_core_facts(records, encoding),
+                parse_cache_instance=self._cache,
+            )
+
+        if self._facts is not None and self._facts.has_core_facts and not self._facts.is_previously_translated:
+            return encoding, records, 0
+
+        restored = restore_fn(records)
+        if restored > 0:
+            try:
+                dxf_size = self._dxf_path.stat().st_size
+            except OSError as exc:
+                logger.debug(f"[CAD] 读取 DXF 大小失败（L1 还原记录缓存）：{exc!r}")
+                dxf_size = 0
+            put_restored_dxf_records_cached(
+                self._dxf_sha256,
+                encoding,
+                records,
+                restored,
+                file_size=dxf_size,
+                parse_cache_instance=self._cache,
+            )
+        return encoding, records, restored
+
+    def prepare_units(
+        self,
+        records: Sequence[DxfRecord],
+        *,
+        restored: int,
+        record_delta: int,
+        filter_from_facts: Callable[[CadParseFacts, int, int], list[CadTextUnit]],
+        extract_direct: Callable[[], list[CadTextUnit]],
+        unread_direct: Callable[[], dict[str, dict[str, int]]],
+    ) -> tuple[int, list[CadTextUnit], dict[str, dict[str, int]]]:
+        """Return ``(scanned_entities, units, unread_summary)`` via cached facts or direct extraction."""
+        usable = (
+            self._active
+            and restored == 0
+            and self._facts is not None
+            and self._facts.has_core_facts
+            and can_apply_table_delta(records, self._facts, record_delta)
+        )
+        self._facts_usable = usable
+        if usable and self._facts is not None:
+            entity_delta = compute_tables_entity_delta(records, self._facts, record_delta)
+            scanned_entities = self._facts.entity_count + entity_delta
+            units = filter_from_facts(self._facts, record_delta, entity_delta)
+            return scanned_entities, units, copy.deepcopy(self._facts.unread_text)
+        scanned_entities = sum(1 for r in records if r.code == 0)
+        return scanned_entities, extract_direct(), unread_direct()
+
+    def cached_geometry(
+        self,
+    ) -> tuple[dict[tuple[str, str], Any], dict[tuple[str, str], Any]] | None:
+        """Return cached ``(solid, curves)`` geometry if usable and already stored, else ``None``."""
+        if (
+            self._facts_usable
+            and self._facts is not None
+            and self._facts.has_geometry
+            and self._facts.geometry is not None
+        ):
+            return self._facts.geometry
+        return None
+
+    def remember_geometry(
+        self,
+        geom: tuple[dict[tuple[str, str], Any], dict[tuple[str, str], Any]],
+    ) -> None:
+        """Store geometry computed by a caller (e.g. V3 note blocks) into ``cad.parse_facts``."""
+        if self._facts_usable and self._facts is not None and not self._facts.has_geometry:
+            self._facts = store_cad_parse_facts(
+                self._dxf_sha256,
+                CadParseFacts(has_geometry=True, geometry=geom),
+                parse_cache_instance=self._cache,
+            )
+
+    def geometry(
+        self,
+        build_fn: Callable[[], tuple[dict[tuple[str, str], Any], dict[tuple[str, str], Any]]],
+    ) -> tuple[dict[tuple[str, str], Any], dict[tuple[str, str], Any]]:
+        """Return cached geometry or compute and persist it when the session is cache-usable."""
+        cached = self.cached_geometry()
+        if cached is not None:
+            return cached
+        built = build_fn()
+        self.remember_geometry(built)
+        return built
+
+    def profile_rows(
+        self,
+        build_fn: Callable[[], tuple[Sequence[str], Sequence[str]]],
+    ) -> list[str]:
+        """Return cached short-text profile rows or compute and persist them."""
+        if self._facts_usable and self._facts is not None and self._facts.has_profile_rows:
+            return self._facts.profile_rows()
+        s_rows, s_grid = build_fn()
+        if self._facts_usable and self._facts is not None and self._dxf_sha256:
+            self._facts = store_cad_parse_facts(
+                self._dxf_sha256,
+                CadParseFacts(
+                    has_profile_rows=True,
+                    short_text_rows=tuple(s_rows),
+                    short_text_grid=tuple(s_grid),
+                ),
+                parse_cache_instance=self._cache,
+            )
+            return self._facts.profile_rows()
+        return combine_profile_rows(s_rows, s_grid)
+
+    def read_profile_inputs(
+        self,
+        *,
+        detect_encoding: Callable[[Path], str],
+        read_records: Callable[[Path, str], list[DxfRecord]],
+        build_core_facts: Callable[[Sequence[DxfRecord], str], CadParseFacts],
+        build_profile_rows: Callable[[Sequence[DxfRecord]], tuple[Sequence[str], Sequence[str]]],
+        filter_units: Callable[[CadParseFacts], list[CadTextUnit]],
+        has_candidates: Callable[[Sequence[CadTextUnit]], bool],
+        fallback_from_records: Callable[[list[DxfRecord]], tuple[list[str], list[str]] | None],
+        fallback_direct: Callable[[Path], tuple[list[str], list[str]] | None],
+    ) -> tuple[list[str], list[str]] | None:
+        """Read ``(texts, profile_rows)`` for drawing-profile prefetch using cached facts."""
+        if not self._active:
+            return fallback_direct(self._dxf_path)
+
+        if (
+            self._facts is not None
+            and self._facts.has_core_facts
+            and not self._facts.is_previously_translated
+            and self._facts.has_profile_rows
+        ):
+            units = filter_units(self._facts)
+            if not has_candidates(units):
+                return None
+            return [unit.plain_text for unit in units], self._facts.profile_rows()
+
+        encoding, records = load_dxf_records_cached(
+            self._dxf_path,
+            detect_encoding=detect_encoding,
+            read_records=read_records,
+            dxf_sha256=self._dxf_sha256,
+            known_encoding=(
+                self._facts.encoding
+                if (self._facts is not None and self._facts.has_core_facts)
+                else None
+            ),
+            parse_cache_instance=self._cache,
+        )
+        if self._facts is None or not self._facts.has_core_facts:
+            self._facts = store_cad_parse_facts(
+                self._dxf_sha256,
+                build_core_facts(records, encoding),
+                parse_cache_instance=self._cache,
+            )
+        if not self._facts.is_previously_translated:
+            if not self._facts.has_profile_rows:
+                s_rows, s_grid = build_profile_rows(records)
+                self._facts = store_cad_parse_facts(
+                    self._dxf_sha256,
+                    CadParseFacts(
+                        has_profile_rows=True,
+                        short_text_rows=tuple(s_rows),
+                        short_text_grid=tuple(s_grid),
+                    ),
+                    parse_cache_instance=self._cache,
+                )
+            units = filter_units(self._facts)
+            if not has_candidates(units):
+                return None
+            return [unit.plain_text for unit in units], self._facts.profile_rows()
+
+        return fallback_from_records(records)
+
+
 __all__ = [
+    "CADPACK_MAGIC",
+    "CADPACK_VERSION",
     "CAD_FACTS_SCHEMA_VERSION",
     "CAD_PARSE_FACTS_NAMESPACE",
     "CAD_PARSE_VER",
     "CAD_RECORDS_MEM_NAMESPACE",
+    "LEGACY_CAD_CACHE_DIRNAME",
+    "CadFactsSession",
     "CadParseFacts",
     "CachedCadEntity",
     "cad_parse_facts_key",
@@ -1317,18 +1455,29 @@ __all__ = [
     "cad_records_mem_key",
     "cadpack_to_facts",
     "can_apply_table_delta",
+    "combine_profile_rows",
     "compute_tables_entity_delta",
-    "extract_core_facts_from_records",
+    "decode_cadpack",
+    "encode_cadpack",
     "facts_to_cadpack",
-    "filter_cad_text_units",
-    "get_or_build_cad_parse_facts_from_dxf",
+    "get_cadpack",
+    "get_or_build_cad_parse_facts",
     "get_or_build_cad_proxy_probe",
+    "get_or_build_cadpack",
     "get_restored_dxf_records_cached",
     "hash_cad_file",
+    "inspect_dxf_cached",
+    "legacy_cad_cache_root",
     "load_cad_parse_facts",
     "load_cad_parse_facts_for_dxf",
     "load_dxf_records_cached",
+    "optional_hash_cad_file",
+    "put_cadpack",
     "put_restored_dxf_records_cached",
+    "register_proxy_probe_codec",
+    "register_unit_codec",
     "resolve_parse_cache",
+    "scan_dxf_cached",
     "store_cad_parse_facts",
+    "try_inspect_cached_dxf",
 ]

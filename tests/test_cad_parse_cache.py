@@ -112,7 +112,7 @@ def _isolated_parse_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr(app_settings, "APP_DATA_DIR", tmp_path / "app-data")
     parse_cache.set_parse_cache_enabled(None)
-    monkeypatch.delenv("TRANSLATOR_PARSE_CACHE", raising=False)
+    monkeypatch.setenv("TRANSLATOR_PARSE_CACHE", "1")
     parse_cache.default_parse_cache().clear_memory()
     SOURCE_STATS_MEMO.clear()
     yield
@@ -276,8 +276,7 @@ def test_dxf_convert_stop_of_leader_does_not_stop_waiter(
     a.join(timeout=5.0)
     b.join(timeout=5.0)
 
-    assert isinstance(results["a"], parse_cache.SingleFlightCancelled)
-    assert isinstance(results["a"].__cause__, CadStopRequested)
+    assert isinstance(results["a"], CadStopRequested)
     assert results["b"][0] is True
     assert (tmp_path / "b.dxf").read_text(encoding="utf-8") == _sample_dxf()
 
@@ -303,7 +302,7 @@ def test_dxf_convert_cache_write_error_keeps_converted_result(
     converted, sha = cache.get_or_convert(dwg, dest, convert)
     assert converted is True
     assert dest.read_text(encoding="utf-8") == _sample_dxf()
-    assert sha == cache._hash_direct(dest)
+    assert sha == cache.parse_cache.hash_file(dest)
 
 
 def test_copy_to_recovers_if_blob_deleted_between_lookup_and_copy(
@@ -356,16 +355,14 @@ def test_split_columns_uses_acad2007_cache(tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_cadpack_roundtrip_with_many_geometry_containers_and_corrupt_self_heal(tmp_path: Path) -> None:
-    from core.cad_layout import _Segments
-
     dxf_path = tmp_path / "sample.dxf"
     dxf_path.write_text(_sample_dxf(), encoding="utf-8")
     records = cad._read_dxf_records(dxf_path)
-    facts = cad_parse_cache.extract_core_facts_from_records(records, encoding="utf-8")
+    facts = cad.extract_cad_core_facts(records, encoding="utf-8")
 
     # > 256 containers (exceeds _CADPACK_MAX_ARRAYS if stored one-per-array)
-    solid = {("BLOCK", f"B{i}"): _Segments([(float(i), 1.5, float(i) + 2.25, 3.75)]) for i in range(300)}
-    curves = {("SPACE", "0"): _Segments([(0.0, 0.0, 10.5, 20.5), (10.5, 20.5, 30.25, 40.75)])}
+    solid = {("BLOCK", f"B{i}"): cad_layout.Segments([(float(i), 1.5, float(i) + 2.25, 3.75)]) for i in range(300)}
+    curves = {("SPACE", "0"): cad_layout.Segments([(0.0, 0.0, 10.5, 20.5), (10.5, 20.5, 30.25, 40.75)])}
     facts.has_geometry = True
     facts.geometry = (solid, curves)
     facts.has_profile_rows = True
@@ -399,7 +396,10 @@ def test_cadpack_roundtrip_with_many_geometry_containers_and_corrupt_self_heal(t
     cadpacks[0].write_bytes(b"corrupted-cadpack-bytes")
     parse_cache.default_parse_cache().memory.clear()
     assert cad_parse_cache.load_cad_parse_facts(sha) is None
-    rebuilt = cad_parse_cache.get_or_build_cad_parse_facts_from_dxf(dxf_path)
+    rebuilt = cad_parse_cache.get_or_build_cad_parse_facts(
+        dxf_path,
+        build_facts=lambda p: cad.build_cad_parse_facts_from_dxf(p, read_only=True),
+    )
     assert rebuilt.has_core_facts and len(rebuilt.raw_entities) == len(facts.raw_entities)
 
 
@@ -407,7 +407,7 @@ def test_filter_cad_text_units_matches_extract_across_lock_and_block_options(tmp
     dxf_path = tmp_path / "framed.dxf"
     dxf_path.write_text(_sample_dxf(), encoding="utf-8")
     records = cad._read_dxf_records(dxf_path)
-    facts = cad_parse_cache.extract_core_facts_from_records(records, encoding="utf-8")
+    facts = cad.extract_cad_core_facts(records, encoding="utf-8")
 
     combos = [
         (True, (), ()),
@@ -427,7 +427,7 @@ def test_filter_cad_text_units_matches_extract_across_lock_and_block_options(tmp
             lock_report=expected_report,
         )
         cached_report = CadLockReport()
-        cached_units = cad_parse_cache.filter_cad_text_units(
+        cached_units = cad.filter_cad_text_units(
             facts,
             include_block_text=include_block,
             locked_blocks=locked_blocks,
@@ -560,7 +560,7 @@ def test_review_rewrite_reuses_l1_records_and_l2_facts_without_reparsing(
 
     monkeypatch.setattr(cad, "_read_dxf_records", guard_read_records)
     monkeypatch.setattr(cad, "_detect_dxf_encoding", forbid_detect)
-    monkeypatch.setattr(cad_layout, "_geometry", forbid_geometry)
+    monkeypatch.setattr(cad_layout, "geometry", forbid_geometry)
     monkeypatch.setattr(cad, "unread_text_summary", forbid_unread)
 
     # Track calls to extract_cad_text_units: only written_texts + verification readback should call it.
@@ -587,7 +587,12 @@ def test_l1_heavy_records_skips_entries_over_memory_cap(tmp_path: Path) -> None:
     dxf.write_text(_sample_dxf(), encoding="utf-8")
     tiny_mem = parse_cache.ProcessParseMemoryCache(heavy_max_bytes=128)
     pc = parse_cache.SharedParseCache(root=tmp_path / "cache", memory=tiny_mem)
-    enc, recs = cad_parse_cache.load_dxf_records_cached(dxf, parse_cache_instance=pc)
+    enc, recs = cad_parse_cache.load_dxf_records_cached(
+        dxf,
+        detect_encoding=cad._detect_dxf_encoding,
+        read_records=lambda p, e: cad._read_dxf_records(p, e),
+        parse_cache_instance=pc,
+    )
     assert enc == "utf-8" and len(recs) > 0
     assert pc.memory.stats()["heavy_entries"] == 0
 
@@ -699,7 +704,7 @@ def test_kill_switch_zero_keeps_legacy_cad_dxf_v1_conversion_cache(
     """
     monkeypatch.setenv("TRANSLATOR_PARSE_CACHE", "0")
     cache = default_cad_cache()
-    assert cache.root == parse_cache.legacy_cad_cache_root()
+    assert cache.root == cad_parse_cache.legacy_cad_cache_root()
 
     dwg_a = tmp_path / "plan_a.dwg"
     dwg_b = tmp_path / "plan_b.dwg"
@@ -781,10 +786,10 @@ def test_previously_translated_dxf_retranslate_byte_identical_off_cold_warm(
 
 def test_cad_parse_facts_key_changes_with_app_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     store = parse_cache.SharedParseCache(tmp_path / "pc")
-    monkeypatch.setattr(cad_parse_cache, "APP_VERSION", "1.0.0")
+    monkeypatch.setattr(parse_cache, "APP_VERSION", "1.0.0")
     old_key = cad_parse_cache.cad_parse_facts_key("a" * 64, parse_cache_instance=store)
-    assert ":app=1.0.0" in cad_parse_cache.cad_parse_version()
-    monkeypatch.setattr(cad_parse_cache, "APP_VERSION", "1.0.1")
+    assert "|app=1.0.0|" in cad_parse_cache.cad_parse_version()
+    monkeypatch.setattr(parse_cache, "APP_VERSION", "1.0.1")
     assert cad_parse_cache.cad_parse_facts_key("a" * 64, parse_cache_instance=store) != old_key
 
 
@@ -796,7 +801,7 @@ def test_switch_off_manifest_hashes_source_at_write_time_like_main(
     def no_upfront_hash(*_args: Any, **_kwargs: Any) -> str:
         raise AssertionError("switch off must not hash up front")
 
-    monkeypatch.setattr(cad, "hash_cad_file", no_upfront_hash)
+    monkeypatch.setattr(cad_parse_cache, "hash_cad_file", no_upfront_hash)
     source = tmp_path / "edited.dxf"
     source.write_text(_sample_dxf(), encoding="utf-8")
 
@@ -821,7 +826,7 @@ def test_switch_off_legacy_convert_does_not_rehash_dxf(tmp_path: Path, monkeypat
     def no_rehash(*_args: Any, **_kwargs: Any) -> str:
         raise AssertionError("switch off must not re-read the converted DXF for a hash")
 
-    monkeypatch.setattr(CadDxfCache, "_hash_direct", staticmethod(no_rehash))
+    monkeypatch.setattr(cache.parse_cache, "hash_file", no_rehash)
 
     def convert(src: Path, dst: Path) -> Path:
         dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
@@ -852,3 +857,40 @@ def test_switch_off_scan_and_inspect_raise_cached_dxf_read_errors_like_main(
         scan_cad_file(tmp_path / "scan_err.dwg", cache=cache)
     with pytest.raises(OSError):
         inspect_cad_file(tmp_path / "inspect_err.dwg", converter=None, cache=cache)
+
+
+def test_modular_boundaries_parse_cache_and_cad_translation() -> None:
+    """B5 & B3 guardrails: parse_cache has no CAD specifics; cad_translation has 0 switch checks."""
+    for removed_attr in (
+        "encode_cadpack",
+        "decode_cadpack",
+        "legacy_cad_cache_root",
+        "LEGACY_CAD_CACHE_DIRNAME",
+    ):
+        assert not hasattr(parse_cache, removed_attr)
+    for removed_method in ("get_cadpack", "put_cadpack", "get_or_build_cadpack"):
+        assert not hasattr(parse_cache.SharedParseCache, removed_method)
+    assert cad_parse_cache.legacy_cad_cache_root() in parse_cache.registered_legacy_cache_dirs()
+
+    cad_source = Path(cad.__file__).read_text(encoding="utf-8")
+    assert "parse_cache_enabled" not in cad_source
+
+
+def test_default_unset_env_keeps_parse_cache_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With TRANSLATOR_PARSE_CACHE unset (default), CAD stays off parse-v1 and uses legacy cad-dxf-v1."""
+    monkeypatch.delenv(parse_cache.PARSE_CACHE_ENV, raising=False)
+    parse_cache.set_parse_cache_enabled(None)
+    assert parse_cache.parse_cache_enabled() is False
+    cache = default_cad_cache()
+    assert cache.root == cad_parse_cache.legacy_cad_cache_root()
+    dxf = tmp_path / "default_off.dxf"
+    dxf.write_text(_sample_dxf(), encoding="utf-8")
+    CadTranslationPipeline(converter=None, translator=_fake_translator).translate_file(
+        dxf, tmp_path / "out.dxf", options=CadPipelineOptions(target_lang="en")
+    )
+    parse_root = parse_cache.default_parse_cache().root
+    assert not parse_root.exists() or list(parse_root.rglob("*")) == []
+    assert parse_cache.default_parse_cache().memory.stats()["light_entries"] == 0
+    assert parse_cache.default_parse_cache().memory.stats()["heavy_entries"] == 0
