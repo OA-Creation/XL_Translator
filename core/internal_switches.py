@@ -135,6 +135,11 @@ CAD_LAYOUT_CORE = "cad_layout_core"
 #: 记忆库里存的「système aéraulique」单独成行时写成「Système aéraulique」；缩写、单位、带数字的不改，原文本身
 #: 小写开头的拉丁文字照原文。词条提示词「必须采用」那句同时写明可按语法调整大小写。会改译文；批测第 7 批（2026-12-14）不变差后默认开。
 TM_STANDALONE_CASE = "tm_standalone_case"
+#: 订阅账号登录（#661：CLIProxyAPI 组件下载、代理进程、OAuth 登录与订阅连接）。功能没做完，默认关；关着时
+#: 不下载组件、不起代理进程，相关接口返回「订阅登录未开启」。不改译文，不登记批测；做完后由 maple 决定何时打开。
+#: 除 TRANSLATOR_SWITCH_SUBSCRIPTION_ACCOUNTS_ENABLED 外，TRANSLATOR_ENABLE_SUBSCRIPTION=1 也能打开。
+SUBSCRIPTION_ACCOUNTS_ENABLED = "subscription_accounts_enabled"
+SUBSCRIPTION_DISABLED_MESSAGE = "订阅登录未开启。"
 _DEFAULTS: dict[str, bool] = {
     JSON_OUTPUT: False,
     SAMPLING_TEMPERATURE: False,
@@ -158,6 +163,7 @@ _DEFAULTS: dict[str, bool] = {
     CAD_TARGET_LANGUAGE_CHECK: True,
     CAD_LAYOUT_CORE: True,
     TM_STANDALONE_CASE: True,
+    SUBSCRIPTION_ACCOUNTS_ENABLED: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}
@@ -176,3 +182,9 @@ def is_enabled(name: str) -> bool:
     if raw in _FALSE:
         return False
     return _DEFAULTS.get(name, False)
+
+
+def subscription_accounts_enabled() -> bool:
+    """Return whether subscription-account login (#661) is switched on."""
+    raw = str(os.environ.get("TRANSLATOR_ENABLE_SUBSCRIPTION", "") or "").strip().casefold()
+    return raw in _TRUE or is_enabled(SUBSCRIPTION_ACCOUNTS_ENABLED)

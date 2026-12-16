@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 
 from api.component_install_job import InstallJob
+from core import internal_switches
 from core import subscription_component as installer
 from core import subscription_proxy
 
@@ -44,6 +45,7 @@ def probe_status() -> dict[str, Any]:
     info = installer.installed_info()
     reason = _unsupported_reason()
     return {
+        "enabled": internal_switches.subscription_accounts_enabled(),
         "state": "connected" if info["installed"] else "missing",
         "installed": bool(info["installed"]),
         "version": str(info.get("cliproxyapi") or ""),
@@ -60,7 +62,9 @@ def probe_status() -> dict[str, Any]:
 
 
 def start_install() -> dict[str, Any]:
-    """在后台启动按需下载与安装；已在安装中时返回当前进度。"""
+    """在后台启动按需下载与安装；已在安装中时返回当前进度。开关关着时拒绝。"""
+    if not internal_switches.subscription_accounts_enabled():
+        raise subscription_proxy.SubscriptionDisabledError(internal_switches.SUBSCRIPTION_DISABLED_MESSAGE)
     reason = _unsupported_reason()
     if reason:
         raise ValueError(reason)
@@ -92,6 +96,8 @@ def register(app: FastAPI) -> None:
         """Download and install CLIProxyAPI in the background; poll install-progress."""
         try:
             return start_install()
+        except subscription_proxy.SubscriptionDisabledError as exc:
+            raise HTTPException(403, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
