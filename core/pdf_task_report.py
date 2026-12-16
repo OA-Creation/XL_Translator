@@ -517,8 +517,17 @@ def _route_summary_lines(record: PdfFileRecord) -> list[str]:
     return lines
 
 
-def _ocr_patch_review_lines(record: PdfFileRecord) -> list[str]:
+def _ocr_patch_review_lines(
+    record: PdfFileRecord,
+    *,
+    image_review_pages: bool | None = None,
+) -> list[str]:
     """图像重绘局部定位替换未能自动修好的条目：在页面报告里分开列出真实错误（待复核）与轻度提示（核对提示）。"""
+    if image_review_pages is None:
+        normalized = _normalize_image_review(getattr(record, "image_review", None))
+        show_review_pages = normalized["mode"] == "review_pages" if normalized is not None else True
+    else:
+        show_review_pages = bool(image_review_pages)
     lines: list[str] = []
     for page in sorted(record.pages, key=lambda item: item.page_number):
         items = getattr(page, "ocr_patch_review_items", None) or []
@@ -527,7 +536,12 @@ def _ocr_patch_review_lines(record: PdfFileRecord) -> list[str]:
         errors = [it for it in items if str(it.get("severity") or "error") != "cosmetic"]
         cosmetics = [it for it in items if str(it.get("severity") or "error") == "cosmetic"]
         if errors:
-            lines.append(f"- 第 {page.page_number} 页待复核数字/单位标记（{len(errors)} 处，已在译图对应位置用红框标出「待复核」）：")
+            error_note = (
+                "已在紧随该页的复核页用红框标出「待复核」"
+                if show_review_pages
+                else "详见输出 PDF 开头的提示页"
+            )
+            lines.append(f"- 第 {page.page_number} 页待复核数字/单位标记（{len(errors)} 处，{error_note}）：")
             for idx, item in enumerate(errors, 1):
                 num_lbl = int(item.get("index") or idx)
                 src_val = str(item.get("source_value") or "").strip() or "（未知）"
@@ -536,7 +550,12 @@ def _ocr_patch_review_lines(record: PdfFileRecord) -> list[str]:
                 detail = f"（{reason}）" if reason else ""
                 lines.append(f"  - #{num_lbl} 原文「{src_val}」 vs 译图「{printed}」{detail}")
         if cosmetics:
-            lines.append(f"- 第 {page.page_number} 页轻度识别/排版提示（{len(cosmetics)} 处，译文内容正确，译图用浅蓝框标出「核对提示」）：")
+            cosmetic_note = (
+                "已在紧随该页的复核页用浅蓝框标出「核对提示」"
+                if show_review_pages
+                else "详见输出 PDF 开头的提示页"
+            )
+            lines.append(f"- 第 {page.page_number} 页轻度识别/排版提示（{len(cosmetics)} 处，译文内容正确，{cosmetic_note}）：")
             for idx, item in enumerate(cosmetics, 1):
                 num_lbl = int(item.get("index") or idx)
                 src_val = str(item.get("source_value") or "").strip() or "（未知）"
@@ -733,7 +752,12 @@ def _summary_to_manifest(summary: PdfTaskSummary) -> dict[str, Any]:
     return payload
 
 
-def _summary_to_report(summary: PdfTaskSummary, material_root: str | Path | None = None) -> str:
+def _summary_to_report(
+    summary: PdfTaskSummary,
+    material_root: str | Path | None = None,
+    *,
+    image_review_pages: bool | None = None,
+) -> str:
     """``material_root`` is where ``_pdf_pages`` really lives: the task's process
     folder for app-managed runs, not the delivery folder the user opens."""
     material_dir = Path(material_root) if material_root is not None else Path(summary.output_dir)
@@ -775,6 +799,14 @@ def _summary_to_report(summary: PdfTaskSummary, material_root: str | Path | None
     ]
     for file_record in summary.files:
         material_paths = _pdf_file_material_paths(summary, file_record, material_dir)
+        if image_review_pages is not None:
+            record_review_pages = bool(image_review_pages)
+        else:
+            normalized_review = _normalize_image_review(getattr(file_record, "image_review", None))
+            if normalized_review is not None:
+                record_review_pages = normalized_review["mode"] == "review_pages"
+            else:
+                record_review_pages = bool(getattr(summary, "image_review_pages", True))
         lines.extend(
             [
                 f"### {file_record.name}",
@@ -805,7 +837,7 @@ def _summary_to_report(summary: PdfTaskSummary, material_root: str | Path | None
                 f"{max(0, file_record.page_count - file_record.skipped_oversize_page_count)} 页参与翻译",
                 *_kept_by_setting_lines(file_record),
                 *_inplace_report_lines(file_record),
-                *_ocr_patch_review_lines(file_record),
+                *_ocr_patch_review_lines(file_record, image_review_pages=record_review_pages),
                 *_route_report_lines(file_record),
                 f"- 自动修正比例的页：{file_record.emergency_ratio_normalized_count}",
                 f"- 自动检查发现问题、待复核的页：{file_record.quality_flagged_page_count}",

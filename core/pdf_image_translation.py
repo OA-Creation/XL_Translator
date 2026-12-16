@@ -5314,6 +5314,7 @@ class PdfImageTranslationRunner(
             compression_quality=PDF_COMPRESSED_JPEG_QUALITY_DEFAULT,
             compression_max_long_edge_px=PDF_COMPRESSED_MAX_LONG_EDGE_PX,
             review_enabled=review_enabled,
+            image_review_pages=bool(getattr(self._settings.pdf, "image_review_pages", True)),
             review_switched_off=self._review_switched_off if review_enabled else "",
             reviewed_page_count=reviewed_page_count,
             review_passed_page_count=review_passed_page_count,

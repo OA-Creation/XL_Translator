@@ -19,7 +19,12 @@ from core.pdf_review_page import (
     _place_tag,
     build_review_page,
 )
-from core.pdf_task_report import _file_record_to_result, _task_image_review
+from core.pdf_task_report import (
+    _file_record_to_result,
+    _ocr_patch_review_lines,
+    _summary_to_report,
+    _task_image_review,
+)
 from core.task_runner_messages import DoneMsg
 from settings import AppSettings
 
@@ -460,3 +465,90 @@ def test_place_tag_never_overlaps_boxed_text_including_top_left_corner(tmp_path:
                 assert not tag_rect.intersects(box_rect), f"tag {tag_rect} overlapped box {box_rect}"
     finally:
         doc.close()
+
+
+def test_report_ocr_patch_review_wording_follows_image_review_pages_setting(tmp_path: Path) -> None:
+    from datetime import datetime
+
+    def _make_record_with_items(source_pdf: Path) -> PdfFileRecord:
+        page = PdfPageRecord(
+            page_number=2,
+            source_image_path=str(tmp_path / "src_p2.png"),
+            translated_image_path=str(tmp_path / "dst_p2.png"),
+            status="success",
+            ocr_patch_review_items=[
+                {
+                    "index": 1,
+                    "source_value": "22735",
+                    "printed_value": "22738",
+                    "reason": "二次 OCR 复检数字与原文仍不一致",
+                    "severity": "error",
+                },
+                {
+                    "index": 2,
+                    "source_value": "965",
+                    "printed_value": "96S",
+                    "reason": "OCR 轻度字形疑点",
+                    "severity": "cosmetic",
+                },
+            ],
+        )
+        return PdfFileRecord(
+            name="invoice.pdf",
+            source_path=str(source_pdf),
+            relative_path="invoice.pdf",
+            page_count=2,
+            translated_pdf_path=str(tmp_path / "out" / "invoice_zh.pdf"),
+            pages=[page],
+        )
+
+    src_pdf = tmp_path / "invoice.pdf"
+    src_pdf.write_bytes(b"%PDF-1.4\n")
+
+    # Setting ON: boxes are on the review page right after that page, never on the translated image.
+    settings_on = AppSettings()
+    settings_on.pdf.image_review_pages = True
+    runner_on = PdfImageTranslationRunner([], settings_on, task_logger_enabled=False)
+    rec_on = _make_record_with_items(src_pdf)
+    summary_on = runner_on._build_summary(
+        output_dir=tmp_path / "out",
+        started=datetime(2026, 12, 16, 10, 0, 0),
+        file_records=[rec_on],
+        stopped=False,
+        fatal_error="",
+    )
+    report_on = _summary_to_report(summary_on)
+    assert "已在紧随该页的复核页用红框标出「待复核」" in report_on
+    assert "已在紧随该页的复核页用浅蓝框标出「核对提示」" in report_on
+    assert "已在译图对应位置用红框标出" not in report_on
+    assert "译图用浅蓝框标出" not in report_on
+
+    # Setting OFF: point to the notice page at the start of the output PDF; no boxes mentioned.
+    settings_off = AppSettings()
+    settings_off.pdf.image_review_pages = False
+    runner_off = PdfImageTranslationRunner([], settings_off, task_logger_enabled=False)
+    rec_off = _make_record_with_items(src_pdf)
+    summary_off = runner_off._build_summary(
+        output_dir=tmp_path / "out",
+        started=datetime(2026, 12, 16, 10, 0, 0),
+        file_records=[rec_off],
+        stopped=False,
+        fatal_error="",
+    )
+    report_off = _summary_to_report(summary_off)
+    assert "详见输出 PDF 开头的提示页" in report_off
+    assert "红框" not in report_off
+    assert "浅蓝框" not in report_off
+    assert "已在译图" not in report_off
+
+    # Direct helper respects record.image_review mode when image_review_pages is not passed explicitly.
+    rec_off.__dict__["image_review"] = {"mode": "notice_page", "source_pages": [2]}
+    direct_off = "\n".join(_ocr_patch_review_lines(rec_off))
+    assert "详见输出 PDF 开头的提示页" in direct_off
+    assert "红框" not in direct_off
+    assert "浅蓝框" not in direct_off
+
+    rec_on.__dict__["image_review"] = {"mode": "review_pages", "source_pages": [2]}
+    direct_on = "\n".join(_ocr_patch_review_lines(rec_on))
+    assert "已在紧随该页的复核页用红框标出「待复核」" in direct_on
+    assert "已在紧随该页的复核页用浅蓝框标出「核对提示」" in direct_on

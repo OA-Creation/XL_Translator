@@ -22,7 +22,14 @@ from core.pdf_image_ocr_patch import (
     replace_mismatched_regions_by_ocr,
     review_issue_score,
 )
-from core.pdf_image_translation import PdfFileRecord, PdfImageTranslationRunner, PdfPageRecord
+from core.pdf_image_translation import (
+    PDF_QC_CONTENT_SHRUNK,
+    PageQualityResult,
+    PdfFileRecord,
+    PdfImageTranslationRunner,
+    PdfPageRecord,
+    max_page_generation_attempts,
+)
 from core.pdf_vector import InplaceHooks
 from settings import AppSettings
 
@@ -536,6 +543,233 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
             self.assertEqual(reviews[0]["attempts"], 3)
             self.assertEqual(len(reviews[0]["issues"]), 1)
             self.assertEqual(reviews[0]["issues"][0]["dst_text"], "999999")
+
+    def test_content_redraws_reach_three_attempts_independent_of_page_retry_attempts(self) -> None:
+        size = (1000, 1400)
+        img_try1 = _solid_page_png(size, (244, 244, 244))
+        img_try2 = _solid_page_png(size, (236, 242, 236))
+        img_try3 = _solid_page_png(size, (232, 238, 242))  # 第 3 轮最少问题（1 个错数）
+
+        src_rows = [
+            {"source_text": "Invoice No: 26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "Weight: 22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+        ]
+        try1_rows = [
+            {"source_text": "发票编号：88888888", "display_box": [100.0, 200.0, 460.0, 230.0]},
+            {"source_text": "重量：99999 KG", "display_box": [100.0, 320.0, 360.0, 350.0]},
+        ]
+        try2_rows = [
+            {"source_text": "发票编号：77777777", "display_box": [100.0, 200.0, 460.0, 230.0]},
+            {"source_text": "重量：66666 KG", "display_box": [100.0, 320.0, 360.0, 350.0]},
+        ]
+        try3_rows = [
+            {"source_text": "发票编号：26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "重量：22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+            {"source_text": "999999", "display_box": [600.0, 800.0, 700.0, 830.0]},
+        ]
+
+        def fake_ocr(gray, _progress=None, **_kw):
+            sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+            luma = gray.getpixel((5, 5))
+            if luma >= 248:
+                rows = src_rows
+            elif luma >= 243:
+                rows = try1_rows
+            elif luma >= 239:
+                rows = try2_rows
+            else:
+                rows = try3_rows
+            return [
+                {
+                    "source_text": r["source_text"],
+                    "display_box": [
+                        r["display_box"][0] * sx,
+                        r["display_box"][1] * sy,
+                        r["display_box"][2] * sx,
+                        r["display_box"][3] * sy,
+                    ],
+                }
+                for r in rows
+            ]
+
+        for page_retry_attempts in (1, 0):
+            with self.subTest(page_retry_attempts=page_retry_attempts), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                src_img = root / "src_p2.png"
+                src_img.write_bytes(_solid_page_png(size, (250, 250, 250)))
+                src_pdf = root / "invoice.pdf"
+                src_pdf.write_bytes(b"%PDF-1.4\n")
+
+                class _FakeClient:
+                    def __init__(self) -> None:
+                        self.calls: list[dict] = []
+                        self.imgs = [img_try1, img_try2, img_try3]
+
+                    def generate_page(self, **kwargs):
+                        idx = len(self.calls)
+                        self.calls.append(kwargs)
+                        return self.imgs[min(idx, len(self.imgs) - 1)]
+
+                settings = AppSettings(target_lang="zh")
+                settings.pdf.target_lang = "zh"
+                settings.pdf.review_enabled = False
+                settings.pdf.page_retry_attempts = page_retry_attempts
+                settings.output.use_custom_output_dir = True
+                settings.output.custom_output_dir = str(root / "out")
+                settings.image_model_role.source_role = SOURCE_INDEPENDENT
+                settings.image_model_role.cloud_provider = "custom_openai"
+                settings.image_model_role.cloud_model = "gpt-image-2.6-flare"
+                settings.image_model_role.cloud_base_url = "https://images.example/v1"
+
+                client = _FakeClient()
+                hooks = InplaceHooks(translate=lambda ts, _p, **_: {}, ocr_reader=fake_ocr)
+                runner = PdfImageTranslationRunner(
+                    [], settings, source_root=root, image_client=client, task_logger_enabled=False, page_text_hooks=hooks
+                )
+                ctx = PageTextCheckContext(
+                    source_texts=[r["source_text"] for r in src_rows],
+                    approved_targets=["出口发票", "发票编号：26161008573", "重量：22735 KG"],
+                    source_boxes=src_rows,
+                    source_box_page_size=(float(size[0]), float(size[1])),
+                    has_ocr_source=True,
+                )
+                key = (str(src_pdf), 2)
+                runner._page_text_cache[key] = [("Invoice No: 26161008573", "发票编号：26161008573")]
+                runner._page_text_contexts[key] = ctx
+
+                page = PdfPageRecord(
+                    page_number=2,
+                    source_image_path=str(src_img),
+                    file_name="invoice.pdf",
+                    status="rendered",
+                    source_width_px=size[0],
+                    source_height_px=size[1],
+                    page_width_pt=595,
+                    page_height_pt=842,
+                )
+                max_attempts = max_page_generation_attempts(settings.pdf.page_retry_attempts)
+                with patch("core.model_roles.get_key", return_value="secret"):
+                    model_cfg = resolve_effective_model_config(settings, ROLE_IMAGE)
+                    runner._generate_page_attempts(
+                        page,
+                        2,
+                        root / "translated",
+                        root / "candidates",
+                        max_attempts,
+                        WeightedApiScheduler(1),
+                        WeightedApiScheduler(1),
+                        model_cfg,
+                        None,
+                        page_source=str(src_pdf),
+                    )
+
+                self.assertEqual(len(client.calls), 3)
+                self.assertEqual(page.attempts, 3)
+                self.assertEqual(page.status, "success")
+                with Image.open(page.translated_image_path) as out_im:
+                    self.assertEqual(out_im.getpixel((5, 5)), (232, 238, 242))
+
+    def test_non_content_failures_keep_page_retry_attempts_budget_unchanged(self) -> None:
+        size = (1000, 1400)
+        good_png = _solid_page_png(size, (244, 244, 244))
+
+        def _run_case(mode: str, page_retry_attempts: int) -> tuple[int, PdfPageRecord]:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                src_img = root / "src_p1.png"
+                src_img.write_bytes(_solid_page_png(size, (250, 250, 250)))
+                src_pdf = root / "doc.pdf"
+                src_pdf.write_bytes(b"%PDF-1.4\n")
+
+                class _CaseClient:
+                    def __init__(self) -> None:
+                        self.calls = 0
+
+                    def generate_page(self, **_kwargs):
+                        self.calls += 1
+                        if mode == "network":
+                            raise RuntimeError("upstream 502 bad gateway")
+                        if mode == "empty":
+                            return b""
+                        return good_png
+
+                settings = AppSettings(target_lang="zh")
+                settings.pdf.target_lang = "zh"
+                settings.pdf.review_enabled = False
+                settings.pdf.page_retry_attempts = page_retry_attempts
+                settings.output.use_custom_output_dir = True
+                settings.output.custom_output_dir = str(root / "out")
+                settings.image_model_role.source_role = SOURCE_INDEPENDENT
+                settings.image_model_role.cloud_provider = "custom_openai"
+                settings.image_model_role.cloud_model = "gpt-image-2.6-flare"
+                settings.image_model_role.cloud_base_url = "https://images.example/v1"
+
+                client = _CaseClient()
+                runner = PdfImageTranslationRunner(
+                    [], settings, source_root=root, image_client=client, task_logger_enabled=False
+                )
+                page = PdfPageRecord(
+                    page_number=1,
+                    source_image_path=str(src_img),
+                    file_name="doc.pdf",
+                    status="rendered",
+                    source_width_px=size[0],
+                    source_height_px=size[1],
+                    page_width_pt=595,
+                    page_height_pt=842,
+                )
+                max_attempts = max_page_generation_attempts(settings.pdf.page_retry_attempts)
+                shrunk_quality = PageQualityResult(
+                    ok=True,
+                    status="ok",
+                    message="",
+                    width=size[0],
+                    height=size[1],
+                    review_reasons=[PDF_QC_CONTENT_SHRUNK],
+                    review_message="译图内容偏小",
+                )
+                with patch("core.model_roles.get_key", return_value="secret"):
+                    model_cfg = resolve_effective_model_config(settings, ROLE_IMAGE)
+                    if mode == "shrunk":
+                        with patch("core.pdf_image_translation.check_page_quality", return_value=shrunk_quality):
+                            runner._generate_page_attempts(
+                                page,
+                                1,
+                                root / "translated",
+                                root / "candidates",
+                                max_attempts,
+                                WeightedApiScheduler(1),
+                                WeightedApiScheduler(1),
+                                model_cfg,
+                                None,
+                                page_source=str(src_pdf),
+                            )
+                    else:
+                        runner._generate_page_attempts(
+                            page,
+                            1,
+                            root / "translated",
+                            root / "candidates",
+                            max_attempts,
+                            WeightedApiScheduler(1),
+                            WeightedApiScheduler(1),
+                            model_cfg,
+                            None,
+                            page_source=str(src_pdf),
+                        )
+                return client.calls, page
+
+        # 默认 page_retry_attempts=1 -> max_attempts=2：网络错误、空白图、缩图均保持 2 次，不扩成 3 次
+        for mode in ("network", "empty", "shrunk"):
+            with self.subTest(mode=mode, page_retry_attempts=1):
+                calls, _page = _run_case(mode, page_retry_attempts=1)
+                self.assertEqual(calls, 2)
+
+        # page_retry_attempts=0 -> max_attempts=1：网络错误、空白图、缩图均保持 1 次
+        for mode in ("network", "empty", "shrunk"):
+            with self.subTest(mode=mode, page_retry_attempts=0):
+                calls, _page = _run_case(mode, page_retry_attempts=0)
+                self.assertEqual(calls, 1)
 
 
 if __name__ == "__main__":

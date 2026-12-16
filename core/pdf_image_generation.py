@@ -110,7 +110,8 @@ class PdfImageGenerationMixin:
                 visible=False,
             )
         attempt = 1
-        while attempt <= max_attempts:
+        attempt_limit = max_attempts
+        while attempt <= attempt_limit:
             if self._image_model_rejected:
                 return self._page_kept_after_image_model_rejected(page_record, source_type)
             try:
@@ -174,7 +175,7 @@ class PdfImageGenerationMixin:
                 # 渠道、模型选错还是别的（反馈 #39、#40）。
                 self._log(
                     "WARN",
-                    f"{self._page_log_prefix(page_record)}第 {attempt}/{max_attempts} 次生成失败："
+                    f"{self._page_log_prefix(page_record)}第 {attempt}/{attempt_limit} 次生成失败："
                     f"{with_raw_digest(last_error, exc)}",
                 )
                 if _pit.image_model_refused_page(exc):
@@ -267,13 +268,14 @@ class PdfImageGenerationMixin:
                             content_best = (score, cand_bytes, cand_quality, cand_patch)
                         from core.pdf_image_ocr_patch import MAX_IMAGE_REDRAW_ATTEMPTS
 
-                        if cand_feedback and content_attempts < MAX_IMAGE_REDRAW_ATTEMPTS and attempt < max_attempts:
+                        if cand_feedback and content_attempts < MAX_IMAGE_REDRAW_ATTEMPTS:
                             review_feedback = cand_feedback
                             last_error = cand_quality.review_message
                             self._record_page_retrying(page_record)
+                            attempt_limit = max(attempt_limit, attempt + 1)
                             self._log(
                                 "WARN",
-                                f"{self._page_log_prefix(page_record)}第 {attempt}/{max_attempts} 次译图核对未通过："
+                                f"{self._page_log_prefix(page_record)}第 {content_attempts}/{MAX_IMAGE_REDRAW_ATTEMPTS} 次译图核对未通过："
                                 f"{cand_quality.review_message}，重绘重试。",
                             )
                             attempt += 1
@@ -487,7 +489,7 @@ class PdfImageGenerationMixin:
                             self._page_success_log(
                                 page_record,
                                 attempt,
-                                max_attempts,
+                                attempt_limit,
                                 review_checked=True,
                             ),
                         )
@@ -503,7 +505,7 @@ class PdfImageGenerationMixin:
                     review_feedback = _pit._review_feedback_text(review_result)
                     self._log(
                         "WARN",
-                        f"{self._page_log_prefix(page_record)}第 {attempt}/{max_attempts} 轮审核未通过：{last_error}",
+                        f"{self._page_log_prefix(page_record)}第 {attempt}/{attempt_limit} 轮审核未通过：{last_error}",
                     )
                     self._record_page_retrying(page_record)
                     attempt += 1
@@ -534,7 +536,7 @@ class PdfImageGenerationMixin:
                     self._page_success_log(
                         page_record,
                         attempt,
-                        max_attempts,
+                        attempt_limit,
                         review_checked=False,
                     ),
                 )
@@ -546,7 +548,7 @@ class PdfImageGenerationMixin:
             self._record_page_retrying(page_record)
             self._log(
                 "WARN",
-                f"{self._page_log_prefix(page_record)}第 {attempt}/{max_attempts} 次自动检查未通过：{quality.message}",
+                f"{self._page_log_prefix(page_record)}第 {attempt}/{attempt_limit} 次自动检查未通过：{quality.message}",
             )
             attempt += 1
 

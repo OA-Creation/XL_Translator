@@ -608,6 +608,52 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
                     # 对比图包含底部图例，总高度应明显大于单页高度
                     self.assertGreater(cmp_im.height, clean_im.height + 150)
 
+    def test_mixed_error_and_cosmetic_message_omits_box_color(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_im, src_boxes = _draw_text_page(
+                (1000, 1000),
+                [
+                    ("Price: 86.0264 KD", 100, 300, (25, 25, 25), 28),
+                    ("Fax: (+965) 24812763", 100, 820, (25, 25, 25), 28),
+                ],
+            )
+            red_im, red_boxes = _draw_text_page(
+                (1000, 1000),
+                [
+                    ("Price: 64 KD", 100, 300, (25, 25, 25), 28),
+                    ("Fax: (+96S) 24812763", 100, 820, (25, 25, 25), 28),
+                ],
+            )
+            src_path = root / "src_msg.png"
+            red_path = root / "red_msg.png"
+            out_path = root / "out_msg.png"
+            src_im.save(src_path)
+            red_im.save(red_path)
+
+            call_n = {"i": 0}
+
+            def fake_ocr(gray, _progress=None, **_kw):
+                call_n["i"] += 1
+                sx = gray.size[0] / 1000.0
+                sy = gray.size[1] / 1000.0
+                boxes = src_boxes if call_n["i"] == 1 else red_boxes
+                return [
+                    {"source_text": txt, "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}
+                    for txt, b in boxes.items()
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=["Price: 86.0264 KD", "Fax: (+965) 24812763"],
+                approved_targets=["单价：86.0264 KD", "传真：(+965) 24812763"],
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                src_path, red_path, out_path, ocr_reader=fake_ocr, check_ctx=ctx
+            )
+            self.assertIn("轻度核对提示", res.message)
+            self.assertNotIn("浅蓝核对提示", res.message)
+
 
 class RunnerOcrPatchIntegrationTests(unittest.TestCase):
     def _make_runner_and_page(

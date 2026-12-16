@@ -3379,7 +3379,7 @@ def replace_mismatched_regions_by_ocr(
     )
     if len(shown_spots) > 4:
         summary_pairs += f" 等共 {len(shown_spots)} 处"
-    cos_suffix = f"（另有 {len(numbered_cosmetic)} 处浅蓝核对提示）" if (numbered_errors and numbered_cosmetic) else ""
+    cos_suffix = f"（另有 {len(numbered_cosmetic)} 处轻度核对提示）" if (numbered_errors and numbered_cosmetic) else ""
     if numbered_errors:
         prefix = (
             f"已用原图替换 {len(ops)} 处，仍有 {len(numbered_errors)} 处待复核{cos_suffix}"
