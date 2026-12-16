@@ -14,12 +14,12 @@ Privacy & safety guarantees:
 - Content SHA-256 keys only: source paths and filenames are never stored in cache
   keys, ``parser_ver``, options, or L2 payloads.
 - Encrypted PDFs (both password-locked and owner-password / permissions-encrypted
-  documents) force ``allow_disk_cache=False`` and write 0 bytes to L2. Any L1
-  memory entries created for encrypted PDFs are tracked and released at task end
-  via :func:`release_encrypted_memory_entries`.
-- Tier B blobs returned by :meth:`SharedParseCache.get_blob_path` are always
-  copied immediately into the caller's destination (never retained for later use).
-- ``TRANSLATOR_PARSE_CACHE=0`` completely bypasses the cache.
+  documents) are denied L2 disk caching via ``register_disk_policy`` (0 bytes to
+  L2); any L1 memory entries only live inside :func:`core.parse_cache.task_scope`.
+- Tier B blobs are copied atomically into the caller's destination via
+  :meth:`SharedParseCache.get_or_build_file_copy`.
+- ``TRANSLATOR_PARSE_CACHE=0`` (the default) bypasses the cache via the unified
+  :mod:`core.parse_cache` entry points.
 """
 
 from __future__ import annotations
@@ -27,27 +27,47 @@ from __future__ import annotations
 import functools
 import hashlib
 import importlib.metadata
-import os
 import re
 import shutil
+import sys
 import threading
-import uuid
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from loguru import logger
+from PIL import Image, UnidentifiedImageError
 
+from core import pdf_component, ppocr_component, ppocr_component_install
+from core.internal_switches import (
+    PDF_INPLACE_TOC_ENTRIES,
+    PDF_SCAN_HIDDEN_TEXT,
+    PDF_SCAN_MIXED_PAGE,
+    is_enabled,
+)
 from core.parse_cache import (
     SharedParseCache,
     SingleFlightCancelled,
+    code_fingerprint,
     default_parse_cache,
+    disk_cache_allowed,
     parse_cache_enabled,
+    parser_version,
+    register_disk_policy,
+    register_memory_cache_clearer,
 )
+from core.pdf_routes_types import PageKind
 
-if TYPE_CHECKING:
-    from core.pdf_routes import PageKind
+pdfium: Any
+pdfium_c: Any
+try:
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pdfium_c
+except ImportError as exc:
+    logger.debug(f"[PDF解析缓存] pypdfium2 不可用：{exc!r}")
+    pdfium = None
+    pdfium_c = None
 
 # ── Namespaces & parser versions ──────────────────────────────────────────────
 
@@ -62,12 +82,12 @@ PDF_WORD_VER = "pdf-word-v1"
 PDF_RENDER_VER = "pdf-render-v1"
 
 _DOC_KINDS_SCHEMA = 1
-
-# Code whose output the doc_kinds / page_extract / word_docx entries hold. Its hash
-# goes into their parser_ver next to APP_VERSION, so neither an upgrade nor a code
-# change in a source checkout (batch before/after runs) reuses old results.
-_PDF_CODE_GLOBS = ("pdf_*.py", "pdf_vector/*.py")
 _PAGE_EXTRACT_SCHEMA = 1
+
+# Code whose output the doc_kinds / page_extract / word_docx entries hold. Its digest
+# goes into parser_ver next to APP_VERSION, so neither an upgrade nor a code change
+# in a source checkout reuses stale entries.
+_PDF_CODE_GLOBS = ("pdf_*.py", "pdf_vector/*.py")
 
 _HASH_CHUNK_BYTES = 1024 * 1024  # 1 MiB
 _PDFIUM_HEADER_PEEK_BYTES = 4096
@@ -79,12 +99,11 @@ _PDFIUM_CREATION_DATE_RE = re.compile(
     rb"(?=/Creator\(PDFium\)/Producer\(PDFium\))"
 )
 
-# ── Process-local encryption & L1 tracking ────────────────────────────────────
+# ── Process-local encryption memo ─────────────────────────────────────────────
 
 _ENCRYPTED_SHA_MAX = 1024
 _state_lock = threading.Lock()
 _encrypted_by_sha: OrderedDict[str, bool] = OrderedDict()
-_encrypted_l1_keys: set[str] = set()
 
 
 def _remember_encrypted_sha(src_sha256: str, encrypted: bool) -> None:
@@ -107,33 +126,20 @@ def _lookup_encrypted_sha(src_sha256: str) -> bool | None:
         return val
 
 
-def remember_encrypted_l1_key(cache_key: str) -> None:
-    """Record an L1 key belonging to an encrypted PDF for task-end release."""
-    if not cache_key:
-        return
+def _clear_encrypted_memo() -> int:
     with _state_lock:
-        _encrypted_l1_keys.add(cache_key)
-
-
-def release_encrypted_memory_entries(cache: SharedParseCache | None = None) -> int:
-    """Delete all L1 memory entries recorded for encrypted PDFs."""
-    target = cache if cache is not None else default_parse_cache()
-    with _state_lock:
-        keys = list(_encrypted_l1_keys)
-        _encrypted_l1_keys.clear()
-    for key in keys:
-        target.memory.delete(key)
-    return len(keys)
+        removed = len(_encrypted_by_sha)
+        _encrypted_by_sha.clear()
+        return removed
 
 
 def clear_pdf_parse_cache_state() -> None:
-    """Reset process-local PDF encryption memo and encrypted-L1 tracking (for tests)."""
-    with _state_lock:
-        _encrypted_by_sha.clear()
-        _encrypted_l1_keys.clear()
+    """Reset process-local PDF encryption memo and code-fingerprint cache (for tests)."""
+    _clear_encrypted_memo()
+    pdf_code_fingerprint.cache_clear()
 
 
-# ── Encryption detection ──────────────────────────────────────────────────────
+# ── Encryption detection & disk-policy registration ───────────────────────────
 
 
 def is_fitz_doc_encrypted(doc: Any) -> bool:
@@ -162,14 +168,12 @@ def is_fitz_doc_encrypted(doc: Any) -> bool:
 
 def is_pdfium_doc_encrypted(doc: Any) -> bool:
     """Return True if a pypdfium2 PdfDocument carries a PDF security handler."""
-    if doc is None:
+    if doc is None or pdfium_c is None:
         return False
     raw = getattr(doc, "raw", None)
     if raw is None:
         return False
     try:
-        import pypdfium2.raw as pdfium_c
-
         rev = int(pdfium_c.FPDF_GetSecurityHandlerRevision(raw))
         return rev >= 0
     except Exception as exc:  # noqa: BLE001 - mock or unsupported pdfium doc
@@ -179,25 +183,22 @@ def is_pdfium_doc_encrypted(doc: Any) -> bool:
 
 def _probe_pdf_file_encrypted(path: Path) -> bool:
     """Inspect a PDF file on disk for encryption without leaking any content."""
-    try:
-        import pypdfium2 as pdfium
-
-        doc = pdfium.PdfDocument(str(path))
+    if pdfium is not None:
         try:
-            return is_pdfium_doc_encrypted(doc)
-        finally:
-            doc.close()
-    except Exception as exc:  # noqa: BLE001 - password error means encrypted
-        msg = str(exc).lower()
-        if "password" in msg or "encrypt" in msg:
-            return True
-        logger.debug(f"[PDF解析缓存] 通过 pdfium 检测加密状态失败，尝试回退：{exc!r}")
+            doc = pdfium.PdfDocument(str(path))
+            try:
+                return is_pdfium_doc_encrypted(doc)
+            finally:
+                doc.close()
+        except Exception as exc:  # noqa: BLE001 - password error means encrypted
+            msg = str(exc).lower()
+            if "password" in msg or "encrypt" in msg:
+                return True
+            logger.debug(f"[PDF解析缓存] 通过 pdfium 检测加密状态失败，尝试回退：{exc!r}")
 
     try:
-        from core.pdf_component import is_available, require_fitz
-
-        if is_available(refresh=False):
-            fitz = require_fitz()
+        if pdf_component.is_available(refresh=False):
+            fitz = pdf_component.require_fitz()
             with fitz.open(path) as fz_doc:
                 return is_fitz_doc_encrypted(fz_doc)
     except Exception as exc:  # noqa: BLE001 - unreadable file handled by caller
@@ -236,45 +237,34 @@ def is_pdf_encrypted(
     return encrypted
 
 
+def _deny_encrypted_pdf(path: Path) -> bool:
+    return is_pdf_encrypted(path)
+
+
+register_disk_policy((".pdf",), _deny_encrypted_pdf)
+register_memory_cache_clearer(_clear_encrypted_memo)
+
+
 # ── Version / tool fingerprints (never include paths or filenames) ────────────
 
 
 @functools.lru_cache(maxsize=1)
-def app_code_version() -> str:
-    """``APP_VERSION`` plus a hash of the PDF parsing source files that exist on disk."""
-    from app_meta import APP_VERSION
-
+def pdf_code_fingerprint() -> str:
+    """16-hex content digest of PDF parsing source files on disk."""
     core_dir = Path(__file__).resolve().parent
-    digest = hashlib.sha256()
-    found = False
-    for pattern in _PDF_CODE_GLOBS:
-        for path in sorted(core_dir.glob(pattern)):
-            try:
-                data = path.read_bytes()
-            except OSError as exc:
-                logger.debug(f"[PDF解析缓存] 读取源码计算版本失败：{path.name} {exc!r}")
-                continue
-            digest.update(path.relative_to(core_dir).as_posix().encode("utf-8") + b"\0")
-            digest.update(hashlib.sha256(data).digest())
-            found = True
-    if not found:
-        return APP_VERSION
-    return f"{APP_VERSION}+src.{digest.hexdigest()[:16]}"
+    files = [path for pattern in _PDF_CODE_GLOBS for path in sorted(core_dir.glob(pattern))]
+    return code_fingerprint(files)
 
 
 def pymupdf_version() -> str:
     """Return the active PyMuPDF version string without exposing any path."""
     try:
-        from core.pdf_component import component_state
-
-        ver = str(component_state(refresh=False).version or "").strip()
+        ver = str(pdf_component.component_state(refresh=False).version or "").strip()
         if ver:
             return ver
     except Exception as exc:  # noqa: BLE001 - best-effort version lookup
         logger.debug(f"[PDF解析缓存] 读取 PyMuPDF 组件版本失败：{exc!r}")
     try:
-        import sys
-
         for mod_name in ("pymupdf", "fitz"):
             mod = sys.modules.get(mod_name)
             if mod is not None:
@@ -288,17 +278,16 @@ def pymupdf_version() -> str:
 
 def pdfium_version() -> str:
     """Return the bundled pypdfium2 + libpdfium version string."""
-    try:
-        import pypdfium2 as pdfium
-
-        pkg = str(getattr(pdfium, "V_PYPDFIUM2", "") or "").strip()
-        lib = str(getattr(pdfium, "V_LIBPDFIUM", "") or "").strip()
-        if pkg and lib:
-            return f"{pkg}+{lib}"
-        if pkg:
-            return pkg
-    except Exception as exc:  # noqa: BLE001 - fallback to package metadata
-        logger.debug(f"[PDF解析缓存] 读取 pypdfium2 属性版本失败：{exc!r}")
+    if pdfium is not None:
+        try:
+            pkg = str(getattr(pdfium, "V_PYPDFIUM2", "") or "").strip()
+            lib = str(getattr(pdfium, "V_LIBPDFIUM", "") or "").strip()
+            if pkg and lib:
+                return f"{pkg}+{lib}"
+            if pkg:
+                return pkg
+        except Exception as exc:  # noqa: BLE001 - fallback to package metadata
+            logger.debug(f"[PDF解析缓存] 读取 pypdfium2 属性版本失败：{exc!r}")
     try:
         return importlib.metadata.version("pypdfium2")
     except Exception as exc:  # noqa: BLE001 - fallback
@@ -339,10 +328,8 @@ def pdf2docx_version(active_converter: tuple[str, Path]) -> str:
 
     # Manual pdf2docx executable: check nearby site-packages without spawning subprocesses.
     try:
-        from core.pdf_component import _nearby_site_dirs
-
         resolved = where.resolve(strict=True) if where.exists() else where
-        for site_dir in _nearby_site_dirs(resolved):
+        for site_dir in pdf_component.nearby_site_dirs(resolved):
             dist_ver = _dist_version_in_dir(site_dir, "pdf2docx-")
             if dist_ver:
                 break
@@ -356,9 +343,7 @@ def _ppocr_component_fingerprint() -> str:
     """Return a path-free fingerprint of the installed PP-OCR component and model files."""
     parts: list[str] = []
     try:
-        from core.ppocr_component_install import installed_info
-
-        info = installed_info()
+        info = ppocr_component_install.installed_info()
         parts.append(str(info.get("version") or ""))
         parts.append(str(info.get("onnxruntime") or ""))
         parts.append(str(info.get("models") or ""))
@@ -366,9 +351,7 @@ def _ppocr_component_fingerprint() -> str:
         logger.debug(f"[PDF解析缓存] 读取 PP-OCR 安装信息失败：{exc!r}")
 
     try:
-        from core.ppocr_component import reader_paths
-
-        paths = reader_paths()
+        paths = ppocr_component.reader_paths()
         if paths is not None:
             _site_dir, models_dir, _numpy_site = paths
             hasher = hashlib.sha256()
@@ -425,41 +408,6 @@ def _normalize_dpi(dpi: float) -> int | float:
     return round(val, 3)
 
 
-# ── Atomic file copy helper for Tier B blobs ──────────────────────────────────
-
-
-def _copy_file_atomic(src: Path, dest: Path) -> None:
-    """Copy ``src`` to ``dest`` atomically via a sibling temp file."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
-    try:
-        shutil.copyfile(src, tmp)
-        os.replace(tmp, dest)
-    except BaseException:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError as cleanup_exc:
-            logger.debug(f"[PDF解析缓存] 清理临时复制文件失败：{cleanup_exc!r}")
-        raise
-
-
-def _try_copy_cached_blob(cache: SharedParseCache, cache_key: str, dest: Path) -> bool:
-    """Look up a Tier B blob and immediately copy it to ``dest``.
-
-    Never retains the cache path; if concurrent ``prune()`` deletes the blob
-    before copying completes, returns ``False`` so the caller cleanly rebuilds.
-    """
-    blob = cache.get_blob_path(cache_key, allow_disk_cache=True)
-    if blob is None:
-        return False
-    try:
-        _copy_file_atomic(blob, dest)
-        return dest.is_file() and dest.stat().st_size > 0
-    except OSError as exc:
-        logger.debug(f"[PDF解析缓存] 立即复制缓存 blob 失败，回退重建：{exc!r}")
-        return False
-
-
 def stable_pdf_content_hash(pdf_path: str | Path, *, cache: SharedParseCache | None = None) -> str:
     """Content SHA-256 of ``pdf_path``, normalizing PDFium slice creation timestamps."""
     path = Path(pdf_path)
@@ -483,9 +431,9 @@ def stable_pdf_content_hash(pdf_path: str | Path, *, cache: SharedParseCache | N
 
 
 def _serialize_doc_kinds(
-    page_sizes: Sequence[tuple[float, float]],
-    pages: Sequence[PageKind],
+    value: tuple[Sequence[tuple[float, float]], Sequence[PageKind]],
 ) -> dict[str, Any]:
+    page_sizes, pages = value
     return {
         "schema": _DOC_KINDS_SCHEMA,
         "page_count": len(pages),
@@ -509,36 +457,30 @@ def _serialize_doc_kinds(
     }
 
 
-def _deserialize_doc_kinds(data: Any) -> tuple[list[tuple[float, float]], list[PageKind]] | None:
-    from core.pdf_routes import PageKind
-
+def _deserialize_doc_kinds(data: Any) -> tuple[list[tuple[float, float]], list[PageKind]]:
     if not isinstance(data, dict) or data.get("schema") != _DOC_KINDS_SCHEMA:
-        return None
+        raise ValueError("invalid_pdf_doc_kinds_schema")
     raw_sizes = data.get("page_sizes")
     raw_pages = data.get("pages")
     if not isinstance(raw_sizes, list) or not isinstance(raw_pages, list) or len(raw_sizes) != len(raw_pages):
-        return None
-    try:
-        sizes = [(float(pair[0]), float(pair[1])) for pair in raw_sizes]
-        pages = [
-            PageKind(
-                page_number=int(item["page_number"]),
-                kind=str(item["kind"]),
-                oversized=bool(item["oversized"]),
-                words=int(item.get("words", 0)),
-                vector_items=int(item.get("vector_items", 0)),
-                slanted_items=int(item.get("slanted_items", 0)),
-                image_grid=bool(item.get("image_grid", False)),
-                prose_share=float(item.get("prose_share", 0.0)),
-                layout=bool(item.get("layout", False)),
-                garbled_text_layer=bool(item.get("garbled_text_layer", False)),
-                garbled_reason=str(item.get("garbled_reason", "")),
-            )
-            for item in raw_pages
-        ]
-    except (KeyError, IndexError, TypeError, ValueError) as exc:
-        logger.debug(f"[PDF解析缓存] 反序列化 pdf.doc_kinds 失败：{exc!r}")
-        return None
+        raise ValueError("invalid_pdf_doc_kinds_payload")
+    sizes = [(float(pair[0]), float(pair[1])) for pair in raw_sizes]
+    pages = [
+        PageKind(
+            page_number=int(item["page_number"]),
+            kind=str(item["kind"]),
+            oversized=bool(item["oversized"]),
+            words=int(item.get("words", 0)),
+            vector_items=int(item.get("vector_items", 0)),
+            slanted_items=int(item.get("slanted_items", 0)),
+            image_grid=bool(item.get("image_grid", False)),
+            prose_share=float(item.get("prose_share", 0.0)),
+            layout=bool(item.get("layout", False)),
+            garbled_text_layer=bool(item.get("garbled_text_layer", False)),
+            garbled_reason=str(item.get("garbled_reason", "")),
+        )
+        for item in raw_pages
+    ]
     return sizes, pages
 
 
@@ -546,75 +488,30 @@ def get_or_build_pdf_doc_kinds(
     path: str | Path,
     *,
     engine: str,
-    builder: Callable[[], tuple[list[tuple[float, float]], list[PageKind], bool]],
+    builder: Callable[[], tuple[list[tuple[float, float]], list[PageKind]]],
     cache: SharedParseCache | None = None,
 ) -> tuple[list[tuple[float, float]], list[PageKind]]:
     """Fetch or build ``(page_sizes, pages)`` for a PDF under namespace ``pdf.doc_kinds``.
 
-    ``builder()`` returns ``(page_sizes, pages, doc_encrypted)``.
     Shared across ``count_page_kinds``, ``pdf_component_need``, and ``classify_document``.
     """
-    if not parse_cache_enabled():
-        sizes, pages, _enc = builder()
-        return sizes, pages
-
-    from core.internal_switches import (
-        PDF_SCAN_HIDDEN_TEXT,
-        PDF_SCAN_MIXED_PAGE,
-        is_enabled,
-    )
-
-    file_path = Path(path)
     target = cache if cache is not None else default_parse_cache()
-    try:
-        src_sha256 = target.hash_file(file_path)
-    except OSError as exc:
-        logger.debug(f"[PDF解析缓存] 计算 pdf.doc_kinds 源文件哈希失败，直通构建：{exc!r}")
-        sizes, pages, _enc = builder()
-        return sizes, pages
-
-    encrypted = is_pdf_encrypted(file_path, src_sha256=src_sha256, cache=target)
     engine_ver = pymupdf_version() if engine == "fitz" else pdfium_version()
-    parser_ver = f"{PDF_CLASSIFY_VER}:{app_code_version()}:{engine}:{engine_ver}"
+    ver = parser_version(PDF_CLASSIFY_VER, f"src={pdf_code_fingerprint()}", f"{engine}={engine_ver}")
     opts = {
         "hidden_scan": bool(is_enabled(PDF_SCAN_HIDDEN_TEXT)),
         "mixed_scan": bool(is_enabled(PDF_SCAN_MIXED_PAGE)),
     }
-    cache_key = target.make_key(NS_PDF_DOC_KINDS, src_sha256, parser_ver, opts)
-
-    hit, raw_payload = target.lookup_json(cache_key, allow_disk_cache=not encrypted)
-    if hit:
-        parsed = _deserialize_doc_kinds(raw_payload)
-        if parsed is not None:
-            return parsed
-        if not encrypted:
-            target.disk.invalidate_corrupt(cache_key, "invalid_pdf_doc_kinds_schema")
-        target.memory.delete(cache_key)
-
-    def _build() -> tuple[list[tuple[float, float]], list[PageKind]]:
-        inner_hit, inner_payload = target.lookup_json(cache_key, allow_disk_cache=not encrypted)
-        if inner_hit:
-            parsed_inner = _deserialize_doc_kinds(inner_payload)
-            if parsed_inner is not None:
-                return parsed_inner
-        sizes, pages, doc_encrypted = builder()
-        actually_encrypted = encrypted or bool(doc_encrypted)
-        if actually_encrypted:
-            _remember_encrypted_sha(src_sha256, True)
-            remember_encrypted_l1_key(cache_key)
-        payload = _serialize_doc_kinds(sizes, pages)
-        target.put_json(
-            cache_key,
-            payload,
-            namespace=NS_PDF_DOC_KINDS,
-            allow_disk_cache=not actually_encrypted,
-        )
-        return sizes, pages
-
-    sizes, pages = target.singleflight.do(f"pdf_doc_kinds:{cache_key}", _build)
+    sizes, pages = target.get_or_compute(
+        NS_PDF_DOC_KINDS,
+        path,
+        ver,
+        opts,
+        builder,
+        encode=_serialize_doc_kinds,
+        decode=_deserialize_doc_kinds,
+    )
     # Return fresh copies so callers cannot mutate shared objects.
-    from core.pdf_routes import PageKind
-
     return list(sizes), [PageKind(**vars(p)) for p in pages]
 
 
@@ -632,17 +529,22 @@ def _sanitize_extract_info(info: dict[str, Any]) -> dict[str, Any]:
     return sanitized
 
 
-def _hydrate_extract_info(
-    cached: dict[str, Any],
+def _decode_extract_info(
+    cached: Any,
     *,
     page_pdf: Path,
     langs: str,
+    cache: SharedParseCache,
 ) -> dict[str, Any]:
-    from core.pdf_vector.common import sha256 as pdf_sha256
-
+    if (
+        not isinstance(cached, dict)
+        or cached.get("_schema") != _PAGE_EXTRACT_SCHEMA
+        or not isinstance(cached.get("rows"), list)
+    ):
+        raise ValueError("invalid_pdf_page_extract_schema")
     result = {key: value for key, value in cached.items() if key != "_schema"}
     result["source"] = str(page_pdf)
-    result["source_sha256"] = pdf_sha256(page_pdf) if page_pdf.is_file() else ""
+    result["source_sha256"] = cache.hash_file(page_pdf) if page_pdf.is_file() else ""
     result["langs"] = langs
     return result
 
@@ -661,46 +563,23 @@ def get_or_build_pdf_page_extract(
     rotations: Sequence[int],
     scan_page: bool,
     builder: Callable[[], dict[str, Any]],
-    allow_disk_cache: bool | None = None,
     cache: SharedParseCache | None = None,
 ) -> dict[str, Any]:
     """Fetch or build single-page ``extract.run()`` output under ``pdf.page_extract``."""
-    if not parse_cache_enabled():
-        return builder()
-
-    from core.internal_switches import (
-        PDF_INPLACE_TOC_ENTRIES,
-        PDF_SCAN_HIDDEN_TEXT,
-        PDF_SCAN_MIXED_PAGE,
-        is_enabled,
-    )
-
-    src = Path(source_path)
     target = cache if cache is not None else default_parse_cache()
-    try:
-        src_sha256 = target.hash_file(src)
-    except OSError as exc:
-        logger.debug(f"[PDF解析缓存] 计算 pdf.page_extract 源文件哈希失败，直通构建：{exc!r}")
-        return builder()
-
-    if allow_disk_cache is False:
-        encrypted = True
-    elif src.suffix.lower() == ".pdf":
-        encrypted = is_pdf_encrypted(src, src_sha256=src_sha256, cache=target)
-    else:
-        encrypted = False
-
     backend_name, backend_ver, backend_disk_ok = ocr_backend_fingerprint(ocr_reader, tesseract)
-    effective_disk = (not encrypted) and backend_disk_ok
-
     toc_entries = bool(is_enabled(PDF_INPLACE_TOC_ENTRIES))
     scan_drop_hidden_only = (
         bool(is_enabled(PDF_SCAN_HIDDEN_TEXT) or is_enabled(PDF_SCAN_MIXED_PAGE))
         if scan_page
         else False
     )
-
-    parser_ver = f"{PDF_EXTRACT_VER}:{app_code_version()}:fitz:{pymupdf_version()}:{backend_ver}"
+    ver = parser_version(
+        PDF_EXTRACT_VER,
+        f"src={pdf_code_fingerprint()}",
+        f"fitz={pymupdf_version()}",
+        backend_ver,
+    )
     opts = {
         "page_index": int(page_index),
         "dpi": _normalize_dpi(dpi),
@@ -712,36 +591,24 @@ def get_or_build_pdf_page_extract(
         "scan_drop_hidden_only": scan_drop_hidden_only,
         "toc_entries": toc_entries,
     }
-    cache_key = target.make_key(NS_PDF_PAGE_EXTRACT, src_sha256, parser_ver, opts)
     langs_for_info = str(ocr_langs or "eng")
-
-    hit, cached = target.lookup_json(cache_key, allow_disk_cache=effective_disk)
-    if hit:
-        if isinstance(cached, dict) and cached.get("_schema") == _PAGE_EXTRACT_SCHEMA and isinstance(cached.get("rows"), list):
-            return _hydrate_extract_info(cached, page_pdf=page_pdf, langs=langs_for_info)
-        if effective_disk:
-            target.disk.invalidate_corrupt(cache_key, "invalid_pdf_page_extract_schema")
-        target.memory.delete(cache_key)
-
-    def _build_sanitized() -> dict[str, Any]:
-        raw_info = builder()
-        sanitized = _sanitize_extract_info(raw_info)
-        if encrypted:
-            remember_encrypted_l1_key(cache_key)
-        return sanitized
-
-    stored = target.get_or_build_json(
-        cache_key,
-        _build_sanitized,
-        namespace=NS_PDF_PAGE_EXTRACT,
-        allow_disk_cache=effective_disk,
+    return target.get_or_compute(
+        NS_PDF_PAGE_EXTRACT,
+        source_path,
+        ver,
+        opts,
+        builder,
+        encode=_sanitize_extract_info,
+        decode=lambda cached: _decode_extract_info(cached, page_pdf=page_pdf, langs=langs_for_info, cache=target),
+        allow_disk_cache=None if backend_disk_ok else False,
     )
-    if encrypted:
-        remember_encrypted_l1_key(cache_key)
-    return _hydrate_extract_info(stored, page_pdf=page_pdf, langs=langs_for_info)
 
 
 # ── Namespace 3: pdf.word_docx ────────────────────────────────────────────────
+
+
+def _non_empty_file(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size > 0
 
 
 def get_or_build_pdf_word_docx(
@@ -752,7 +619,7 @@ def get_or_build_pdf_word_docx(
     east_asian_locale: str,
     builder: Callable[[], None],
     should_stop: Callable[[], bool] | None = None,
-    allow_disk_cache: bool | None = None,
+    stop_error: type[BaseException] | None = None,
     source_pdf: Path | None = None,
     pages: Sequence[int] | None = None,
     cache: SharedParseCache | None = None,
@@ -760,20 +627,18 @@ def get_or_build_pdf_word_docx(
     """Populate ``docx_path`` from ``pdf.word_docx`` cache or run ``builder()``.
 
     Returns ``True`` on cache hit and ``False`` when ``builder()`` ran.
-    Encrypted PDFs bypass L2 completely (0 bytes written).
+    Encrypted PDFs (either ``pdf_path`` or its parent ``source_pdf``) bypass L2
+    completely (0 bytes written).
     """
-    if not parse_cache_enabled() or allow_disk_cache is False:
+    if not parse_cache_enabled():
         builder()
         return False
 
     target = cache if cache is not None else default_parse_cache()
-    if allow_disk_cache is None:
-        if is_pdf_encrypted(pdf_path, cache=target):
-            builder()
-            return False
-        if source_pdf is not None and is_pdf_encrypted(source_pdf, cache=target):
-            builder()
-            return False
+    disk_ok = disk_cache_allowed(pdf_path) and (source_pdf is None or disk_cache_allowed(source_pdf))
+    if not disk_ok:
+        builder()
+        return False
 
     try:
         if source_pdf is not None and pages is not None:
@@ -787,139 +652,48 @@ def get_or_build_pdf_word_docx(
         builder()
         return False
 
-    parser_ver = (
-        f"{PDF_WORD_VER}:{app_code_version()}:pdf2docx:{pdf2docx_version(active_converter)}"
-        f":fitz:{pymupdf_version()}"
+    ver = parser_version(
+        PDF_WORD_VER,
+        f"src={pdf_code_fingerprint()}",
+        f"pdf2docx={pdf2docx_version(active_converter)}",
+        f"fitz={pymupdf_version()}",
     )
     opts = {
         "pages": normalized_pages,
         "east_asian_locale": str(east_asian_locale or ""),
     }
-    cache_key = target.make_key(NS_PDF_WORD_DOCX, src_sha256, parser_ver, opts)
 
-    if _try_copy_cached_blob(target, cache_key, docx_path):
-        return True
-
-    built_here = False
-    hit_here = False
-
-    def _leader_build() -> str:
-        nonlocal built_here, hit_here
-        if _try_copy_cached_blob(target, cache_key, docx_path):
-            hit_here = True
-            return "hit"
+    def _build(_dest: Path) -> dict[str, str]:
         builder()
-        built_here = True
-        if docx_path.is_file() and docx_path.stat().st_size > 0:
-            target.put_blob_file(
-                cache_key,
-                docx_path,
-                namespace=NS_PDF_WORD_DOCX,
-                ext="docx",
-                allow_disk_cache=True,
-            )
-        return "built"
+        return {"east_asian_locale": str(east_asian_locale or "")}
 
+    stop_errors = (stop_error,) if stop_error is not None else ()
     try:
-        target.singleflight.do(
-            f"pdf_word_docx:{cache_key}",
-            _leader_build,
+        hit, _meta = target.get_or_build_file_copy(
+            NS_PDF_WORD_DOCX,
+            src_sha256,
+            ver,
+            opts,
+            docx_path,
+            _build,
+            ext="docx",
+            validate=_non_empty_file,
+            allow_disk_cache=True,
             should_stop=should_stop,
+            stop_errors=stop_errors,
         )
     except SingleFlightCancelled:
-        from core.pdf_word_route import WordRouteStopped
-
-        raise WordRouteStopped() from None
-
-    if built_here:
-        return False
-    if hit_here:
-        return True
-    if _try_copy_cached_blob(target, cache_key, docx_path):
-        return True
-    # Rare race: blob was pruned between leader completion and waiter copy.
-    builder()
-    return False
+        if stop_error is not None:
+            raise stop_error() from None
+        raise
+    return hit
 
 
 # ── Namespace 4: pdf.page_png ─────────────────────────────────────────────────
 
 
-def make_pdf_page_png_key(
-    source_pdf: str | Path,
-    *,
-    page_index: int,
-    dpi: float,
-    doc_encrypted: bool = False,
-    cache: SharedParseCache | None = None,
-) -> str | None:
-    """Return the ``pdf.page_png`` cache key, or ``None`` if caching is disabled/disallowed."""
-    if not parse_cache_enabled() or doc_encrypted:
-        return None
-    path = Path(source_pdf)
-    if not path.is_file():
-        return None
-    target = cache if cache is not None else default_parse_cache()
-    try:
-        src_sha256 = target.hash_file(path)
-    except OSError as exc:
-        logger.debug(f"[PDF解析缓存] 计算 pdf.page_png 源文件哈希失败：{exc!r}")
-        return None
-    if is_pdf_encrypted(path, src_sha256=src_sha256, cache=target):
-        return None
-    parser_ver = f"{PDF_RENDER_VER}:pdfium:{pdfium_version()}"
-    opts = {
-        "page_index": int(page_index),
-        "dpi": _normalize_dpi(dpi),
-    }
-    return target.make_key(NS_PDF_PAGE_PNG, src_sha256, parser_ver, opts)
-
-
-def lookup_pdf_page_png(
-    source_pdf: str | Path,
-    *,
-    page_index: int,
-    dpi: float,
-    dest_path: Path,
-    doc_encrypted: bool = False,
-    expected_size: tuple[int, int] | None = None,
-    cache: SharedParseCache | None = None,
-) -> tuple[bool, str | None]:
-    """Copy a cached raw page PNG into ``dest_path`` immediately if present.
-
-    Returns ``(hit, cache_key)``. ``cache_key`` is ``None`` when the cache is
-    disabled or the PDF is encrypted (so the caller skips writing to L2).
-    A copied PNG that does not decode, or whose pixel size differs from
-    ``expected_size``, is dropped from the cache and reported as a miss so the
-    caller renders the page again.
-    """
-    target = cache if cache is not None else default_parse_cache()
-    cache_key = make_pdf_page_png_key(
-        source_pdf,
-        page_index=page_index,
-        dpi=dpi,
-        doc_encrypted=doc_encrypted,
-        cache=target,
-    )
-    if cache_key is None:
-        return False, None
-    if _try_copy_cached_blob(target, cache_key, dest_path):
-        problem = _png_problem(dest_path, expected_size)
-        if problem is None:
-            return True, cache_key
-        target.disk.invalidate_corrupt(cache_key, f"invalid_pdf_page_png:{problem}")
-        target.memory.delete(cache_key)
-        try:
-            dest_path.unlink(missing_ok=True)
-        except OSError as exc:
-            logger.debug(f"[PDF解析缓存] 删除损坏的页面图失败：{exc!r}")
-    return False, cache_key
-
-
 def _png_problem(path: Path, expected_size: tuple[int, int] | None) -> str | None:
     """Return why a cached page PNG is unusable, or ``None`` when it decodes at the right size."""
-    from PIL import Image, UnidentifiedImageError
-
     try:
         with Image.open(path) as image:
             image.load()
@@ -931,27 +705,58 @@ def _png_problem(path: Path, expected_size: tuple[int, int] | None) -> str | Non
     return None
 
 
-def store_pdf_page_png(
-    cache_key: str | None,
-    png_path: Path,
+def render_page_png(
+    source_pdf: str | Path | None,
     *,
-    allow_disk_cache: bool = True,
+    page_index: int,
+    dpi: float,
+    dest_path: Path,
+    render_fn: Callable[[], Image.Image],
+    expected_size: tuple[int, int] | None = None,
     cache: SharedParseCache | None = None,
-) -> bool:
-    """Persist a rendered raw page PNG into Tier B ``pdf.page_png``."""
-    if not cache_key or not allow_disk_cache or not parse_cache_enabled():
-        return False
-    if not png_path.is_file():
-        return False
+) -> Image.Image:
+    """Return the raw rendered PIL image for one PDF page and ensure its PNG is at ``dest_path``.
+
+    Caches the raw (pre-straighten) PNG in Tier B ``pdf.page_png`` via
+    :meth:`SharedParseCache.get_or_build_file_copy`. Corrupt or wrong-sized blobs
+    are automatically invalidated and re-rendered.
+    """
+    dest = Path(dest_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if source_pdf is None or not Path(source_pdf).is_file():
+        image = render_fn()
+        image.save(dest, format="PNG")
+        return image
+
+    rendered: list[Image.Image] = []
+
+    def _build(target_path: Path) -> dict[str, list[int]]:
+        image = render_fn()
+        image.save(target_path, format="PNG")
+        rendered.append(image)
+        return {"size": [int(image.size[0]), int(image.size[1])]}
+
     target = cache if cache is not None else default_parse_cache()
-    stored = target.put_blob_file(
-        cache_key,
-        png_path,
-        namespace=NS_PDF_PAGE_PNG,
+    ver = parser_version(PDF_RENDER_VER, f"pdfium={pdfium_version()}")
+    opts = {
+        "page_index": int(page_index),
+        "dpi": _normalize_dpi(dpi),
+    }
+    hit, _meta = target.get_or_build_file_copy(
+        NS_PDF_PAGE_PNG,
+        source_pdf,
+        ver,
+        opts,
+        dest,
+        _build,
         ext="png",
-        allow_disk_cache=True,
+        validate=lambda path: _png_problem(path, expected_size) is None,
     )
-    return stored is not None
+    if not hit and rendered:
+        return rendered[-1]
+    with Image.open(dest) as cached_image:
+        cached_image.load()
+        return cached_image.copy()
 
 
 __all__ = [
@@ -963,7 +768,6 @@ __all__ = [
     "PDF_EXTRACT_VER",
     "PDF_RENDER_VER",
     "PDF_WORD_VER",
-    "app_code_version",
     "clear_pdf_parse_cache_state",
     "get_or_build_pdf_doc_kinds",
     "get_or_build_pdf_page_extract",
@@ -971,14 +775,11 @@ __all__ = [
     "is_fitz_doc_encrypted",
     "is_pdf_encrypted",
     "is_pdfium_doc_encrypted",
-    "lookup_pdf_page_png",
-    "make_pdf_page_png_key",
     "ocr_backend_fingerprint",
     "pdf2docx_version",
+    "pdf_code_fingerprint",
     "pdfium_version",
     "pymupdf_version",
-    "release_encrypted_memory_entries",
-    "remember_encrypted_l1_key",
+    "render_page_png",
     "stable_pdf_content_hash",
-    "store_pdf_page_png",
 ]

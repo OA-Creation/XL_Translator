@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from core.pdf_image_list_prompt import one_line
+from core.pdf_parse_cache import get_or_build_pdf_page_extract
 
 if TYPE_CHECKING:
     from core.pdf_image_translation import PdfImageTranslationRunner, PdfPageRecord  # noqa: F401
@@ -97,13 +98,12 @@ def make_page_pdf(dest: Path, *, source_pdf: Path | None = None, page_index: int
 
 def read_rows(page_pdf: Path, work_dir: Path, *, ocr_reader: Any = None, tesseract: str | None = None,
               tesseract_languages: list[str] | None = None, source_pdf: Path | None = None,
-              page_index: int = 0, allow_disk_cache: bool | None = None) -> tuple[list[dict], str]:
+              page_index: int = 0) -> tuple[list[dict], str]:
     """这一页的行（文字层 + 识别出的线条字、扫描字，段落已合并）和看出来的原文语言。
 
     识别组件的用法与原位替换相同（core.pdf_vector.runner.translate_page_inplace）。"""
     import os
 
-    from core.pdf_parse_cache import get_or_build_pdf_page_extract
     from core.pdf_vector import extract
     from core.pdf_vector.common import fitz
     from core.pdf_vector.runner import _PACKS, _READER_SCRIPTS, NON_LATIN_LANGS, guess_language, ocr_languages
@@ -140,7 +140,6 @@ def read_rows(page_pdf: Path, work_dir: Path, *, ocr_reader: Any = None, tessera
         ocr_langs=langs or "eng",
         rotations=(0, 90, 270),
         scan_page=False,
-        allow_disk_cache=allow_disk_cache,
         builder=lambda: extract.run(
             page_pdf,
             work_dir / "extract",

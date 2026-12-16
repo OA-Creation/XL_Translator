@@ -69,7 +69,7 @@ def isolated_parse_cache(tmp_path, monkeypatch):
     app_data.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("TRANSLATOR_APP_DATA_DIR", str(app_data))
     monkeypatch.setattr(settings_module, "APP_DATA_DIR", app_data)
-    monkeypatch.delenv(parse_cache.PARSE_CACHE_ENV, raising=False)
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")
     parse_cache.set_parse_cache_enabled(None)
     parse_cache.clear_process_memory_caches()
     pdf_parse_cache.clear_pdf_parse_cache_state()
@@ -712,11 +712,17 @@ def test_encrypted_pdf_writes_zero_bytes_to_l2_across_all_caches(tmp_path, monke
     assert cache.disk.entry_count() == 0
     assert _l2_file_bytes_total(l2_root) == 0
 
-    # L1 entries created for encrypted PDF are released cleanly at task end
-    assert cache.memory.stats()["light_entries"] > 0
-    released = pdf_parse_cache.release_encrypted_memory_entries()
-    assert released > 0
+    # Outside task_scope(), encrypted PDF entries are not retained in L1 at all.
     assert cache.memory.stats()["light_entries"] == 0
+
+    # Inside task_scope(), encrypted PDF L1 entries are reused during the task and
+    # released automatically when task_scope() exits.
+    with parse_cache.task_scope():
+        classify_document(enc_owner, is_oversized=exceeds_word_page)
+        assert cache.memory.stats()["light_entries"] > 0
+        assert cache.disk.entry_count() == 0
+    assert cache.memory.stats()["light_entries"] == 0
+    assert _l2_file_bytes_total(l2_root) == 0
 
 
 # ── 6. Privacy: no source paths or filenames in L2 index or blobs ─────────────
@@ -954,8 +960,6 @@ def test_paper_pdf_fake_model_output_identical_off_cold_warm(tmp_path, monkeypat
 
 def test_parser_ver_tracks_app_version_and_pdf_source(tmp_path, monkeypatch):
     """Upgrading the app (or changing PDF parsing code) must not reuse old cache entries."""
-    import app_meta
-
     parse_cache.set_parse_cache_enabled(True)
     pdf = _make_sample_pdf(tmp_path / "ver.pdf")
 
@@ -964,36 +968,35 @@ def test_parser_ver_tracks_app_version_and_pdf_source(tmp_path, monkeypatch):
     def builder():
         nonlocal calls
         calls += 1
-        return [(595.0, 842.0)], [pdf_routes.PageKind(page_number=1, kind=KIND_TEXT, oversized=False)], False
+        return [(595.0, 842.0)], [pdf_routes.PageKind(page_number=1, kind=KIND_TEXT, oversized=False)]
 
-    pdf_parse_cache.app_code_version.cache_clear()
+    pdf_parse_cache.pdf_code_fingerprint.cache_clear()
     try:
-        assert pdf_parse_cache.app_code_version().startswith(app_meta.APP_VERSION)
         pdf_parse_cache.get_or_build_pdf_doc_kinds(pdf, engine="fitz", builder=builder)
         parse_cache.clear_process_memory_caches()
         pdf_parse_cache.get_or_build_pdf_doc_kinds(pdf, engine="fitz", builder=builder)
         assert calls == 1  # same version: L2 hit
 
-        monkeypatch.setattr(app_meta, "APP_VERSION", "999.0.0")
-        pdf_parse_cache.app_code_version.cache_clear()
-        assert pdf_parse_cache.app_code_version().startswith("999.0.0")
+        monkeypatch.setattr(parse_cache, "APP_VERSION", "999.0.0")
         parse_cache.clear_process_memory_caches()
         pdf_parse_cache.get_or_build_pdf_doc_kinds(pdf, engine="fitz", builder=builder)
         assert calls == 2  # new version: rebuilt, old entry not reused
 
-        # A change to the PDF parsing source also changes the version string.
+        # A change to the PDF parsing source also changes the code fingerprint.
         fake_core = tmp_path / "fake_core"
         (fake_core / "pdf_vector").mkdir(parents=True)
         (fake_core / "pdf_routes.py").write_text("A = 1\n", encoding="utf-8")
         (fake_core / "pdf_vector" / "extract.py").write_text("B = 1\n", encoding="utf-8")
         monkeypatch.setattr(pdf_parse_cache, "__file__", str(fake_core / "pdf_parse_cache.py"))
-        pdf_parse_cache.app_code_version.cache_clear()
-        before = pdf_parse_cache.app_code_version()
-        (fake_core / "pdf_vector" / "extract.py").write_text("B = 2\n", encoding="utf-8")
-        pdf_parse_cache.app_code_version.cache_clear()
-        assert pdf_parse_cache.app_code_version() != before
+        pdf_parse_cache.pdf_code_fingerprint.cache_clear()
+        parse_cache.clear_process_memory_caches()
+        before = pdf_parse_cache.pdf_code_fingerprint()
+        (fake_core / "pdf_vector" / "extract.py").write_text("B = 22\n", encoding="utf-8")
+        pdf_parse_cache.pdf_code_fingerprint.cache_clear()
+        parse_cache.clear_process_memory_caches()
+        assert pdf_parse_cache.pdf_code_fingerprint() != before
     finally:
-        pdf_parse_cache.app_code_version.cache_clear()
+        pdf_parse_cache.pdf_code_fingerprint.cache_clear()
 
 
 def test_word_route_skips_encryption_probe_when_cache_off(tmp_path, monkeypatch):
@@ -1002,19 +1005,20 @@ def test_word_route_skips_encryption_probe_when_cache_off(tmp_path, monkeypatch)
 
     parse_cache.set_parse_cache_enabled(False)
     pdf = _make_sample_pdf(tmp_path / "off.pdf")
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
     probes: list[Path] = []
-    convert_kwargs: list[dict] = []
 
     def fail_probe(path, **_kwargs):
         probes.append(Path(path))
         return False
 
-    def fake_convert(_pdf, _docx, **kwargs):
-        convert_kwargs.append(kwargs)
+    def stop_convert(_where, _pdf_path, _docx_path, _timeout):
         raise pdf_word_route.WordRouteStopped()
 
     monkeypatch.setattr(pdf_parse_cache, "is_pdf_encrypted", fail_probe)
-    monkeypatch.setattr(pdf_word_route, "convert_pdf_to_docx", fake_convert)
+    monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
+    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", stop_convert)
 
     result = pdf_word_route.translate_pdf_via_word(
         pdf, tmp_path / "work", tmp_path / "out.docx", AppSettings(),
@@ -1023,16 +1027,15 @@ def test_word_route_skips_encryption_probe_when_cache_off(tmp_path, monkeypatch)
     )
     assert result.stopped
     assert probes == []
-    assert "allow_disk_cache" not in convert_kwargs[0]
 
-    # With the cache on, the probe runs (source and term files).
+    # With the cache on, disk_cache_allowed probes encryption inside pdf_parse_cache.
     parse_cache.set_parse_cache_enabled(True)
     pdf_word_route.translate_pdf_via_word(
         pdf, tmp_path / "work2", tmp_path / "out2.docx", AppSettings(),
         source_lang="en", should_stop=lambda: False, log=lambda *_a: None,
         term_file_paths=[pdf],
     )
-    assert probes == [pdf, pdf]
+    assert pdf in probes
 
 
 def test_corrupt_cached_page_png_is_dropped_and_rerendered(tmp_path):
@@ -1054,15 +1057,17 @@ def test_corrupt_cached_page_png_is_dropped_and_rerendered(tmp_path):
             source_pdf=str(pdf), source_path_key=str(pdf),
         )
 
+    def _find_png_blobs(root: Path) -> list[Path]:
+        return sorted(root.rglob("*.png"))
+
     doc = _open_pdf_document(pdf)
     try:
         rec1 = render(doc, tmp_path / "r1")
         good = Path(rec1.source_image_path).read_bytes()
         cache = parse_cache.default_parse_cache()
-        key = pdf_parse_cache.make_pdf_page_png_key(pdf, page_index=0, dpi=rec1.render_dpi)
-        assert key is not None
-        blob = cache.get_blob_path(key, allow_disk_cache=True)
-        assert blob is not None
+        blobs = _find_png_blobs(cache.root)
+        assert len(blobs) == 1
+        blob = blobs[0]
 
         # Same size on disk, garbage content: the size-only disk check still passes.
         blob.write_bytes(b"\x00" * len(good))
@@ -1072,19 +1077,98 @@ def test_corrupt_cached_page_png_is_dropped_and_rerendered(tmp_path):
         assert (rec2.source_width_px, rec2.source_height_px) == (rec1.source_width_px, rec1.source_height_px)
 
         # The re-render stored a good copy again, which the next run uses.
-        blob = cache.get_blob_path(key, allow_disk_cache=True)
-        assert blob is not None and blob.read_bytes() == good
+        blobs = _find_png_blobs(cache.root)
+        assert len(blobs) == 1 and blobs[0].read_bytes() == good
 
-        # A valid PNG with the wrong pixel size is rejected as well.
+        # A valid PNG with the wrong pixel size is rejected and re-rendered as well.
         buf = BytesIO()
         Image.new("RGB", (10, 10), (0, 0, 0)).save(buf, format="PNG")
-        blob.write_bytes(buf.getvalue())
-        hit, _key = pdf_parse_cache.lookup_pdf_page_png(
-            pdf, page_index=0, dpi=rec1.render_dpi, dest_path=tmp_path / "probe.png",
+        blobs[0].write_bytes(buf.getvalue())
+        render_calls = 0
+
+        def fresh_render() -> Image.Image:
+            nonlocal render_calls
+            render_calls += 1
+            return Image.new("RGB", (rec1.source_width_px, rec1.source_height_px), (200, 200, 200))
+
+        img = pdf_parse_cache.render_page_png(
+            pdf,
+            page_index=0,
+            dpi=rec1.render_dpi,
+            dest_path=tmp_path / "probe.png",
+            render_fn=fresh_render,
             expected_size=(rec1.source_width_px, rec1.source_height_px),
         )
-        assert hit is False
-        assert not (tmp_path / "probe.png").exists()
-        assert cache.get_blob_path(key, allow_disk_cache=True) is None
+        assert render_calls == 1
+        assert img.size == (rec1.source_width_px, rec1.source_height_px)
     finally:
         doc.close()
+
+
+def test_word_docx_leader_stop_and_cache_write_error(tmp_path, monkeypatch):
+    """Leader cancellation does not fail waiters; cache write errors still return the docx."""
+    from docx import Document
+
+    pdf = _make_sample_pdf(tmp_path / "stop_err.pdf")
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    started = threading.Event()
+    release = threading.Event()
+    calls = 0
+    lock = threading.Lock()
+
+    def flaky_convert(_where, _pdf_path, docx_path, _timeout):
+        nonlocal calls
+        with lock:
+            calls += 1
+            call_num = calls
+        if call_num == 1:
+            started.set()
+            release.wait(timeout=5.0)
+            raise pdf_word_route.WordRouteStopped()
+        doc = Document()
+        doc.add_paragraph("Waiter rebuilt ok")
+        doc.save(str(docx_path))
+
+    monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
+    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", flaky_convert)
+    monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
+
+    results: dict[str, object] = {}
+
+    def run_leader() -> None:
+        try:
+            pdf_word_route.convert_pdf_to_docx(pdf, tmp_path / "leader.docx", target_lang="zh")
+            results["leader"] = "ok"
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            results["leader"] = exc
+
+    def run_waiter() -> None:
+        try:
+            pdf_word_route.convert_pdf_to_docx(pdf, tmp_path / "waiter.docx", target_lang="zh")
+            results["waiter"] = "ok"
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            results["waiter"] = exc
+
+    t1 = threading.Thread(target=run_leader)
+    t1.start()
+    assert started.wait(timeout=5.0)
+    t2 = threading.Thread(target=run_waiter)
+    t2.start()
+    time.sleep(0.2)
+    release.set()
+    t1.join(timeout=10.0)
+    t2.join(timeout=10.0)
+
+    assert isinstance(results["leader"], pdf_word_route.WordRouteStopped)
+    assert results["waiter"] == "ok"
+    assert (tmp_path / "waiter.docx").is_file()
+
+    # Cache write failure must not fail conversion.
+    cache = parse_cache.default_parse_cache()
+    cache.clear_all()
+    monkeypatch.setattr(cache, "put_blob_file", lambda *_a, **_kw: (_ for _ in ()).throw(PermissionError("ro")))
+    out_ro = tmp_path / "readonly_cache.docx"
+    pdf_word_route.convert_pdf_to_docx(pdf, out_ro, target_lang="zh")
+    assert out_ro.is_file() and out_ro.stat().st_size > 0

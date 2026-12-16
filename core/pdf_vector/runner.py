@@ -24,9 +24,10 @@ from pathlib import Path
 
 from loguru import logger
 
-from core.text_language import NON_LATIN_LANGS
 from core.cad_layout import FitSettings, default_fit_settings
+from core.pdf_parse_cache import get_or_build_pdf_page_extract
 from core.ppocr_component_install import PACK_FOR_LANG
+from core.text_language import NON_LATIN_LANGS
 
 from . import extract, qa, writeback
 from .classify import ProfileFn, TranslateFn, classify_and_translate
@@ -299,10 +300,7 @@ def translate_page_inplace(
     fonts = FontSet(target_lang, font_style, forced=font_path)
     fit = fit or default_fit_settings(target_lang)
     page_pdf = work_dir / "page.pdf"
-    from core.pdf_parse_cache import get_or_build_pdf_page_extract, is_fitz_doc_encrypted
-
     with fitz.open(source_pdf) as src:
-        doc_encrypted = is_fitz_doc_encrypted(src)
         one = fitz.open()
         one.insert_pdf(src, from_page=page_index, to_page=page_index)
         if scan_page:
@@ -353,7 +351,6 @@ def translate_page_inplace(
         ocr_langs=langs or "eng",
         rotations=ocr_rotations,
         scan_page=scan_page,
-        allow_disk_cache=False if doc_encrypted else None,
         builder=lambda: extract.run(
             page_pdf,
             work_dir / "extract",

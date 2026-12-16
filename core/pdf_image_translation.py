@@ -134,7 +134,9 @@ from core.task_runner import (
 )
 from core.process_artifacts import ProcessArtifacts, find_process_dirs
 from settings import AppSettings, provider_key_overrides  # noqa: F401
+from core.parse_cache import task_scope
 from core.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
+from core.pdf_parse_cache import render_page_png
 from core.pdf_shared_objects import merge_identical_objects
 
 # 数据模型与结果整理已拆到独立模块，这里原样再导出，保持旧的导入路径可用。
@@ -2459,12 +2461,8 @@ class PdfImageTranslationRunner(
         logger.info(f"[PDF][{level}] {message}")
 
     def _run(self) -> None:
-        from core.pdf_parse_cache import release_encrypted_memory_entries
-
-        try:
+        with task_scope():
             self._run_pdf_task()
-        finally:
-            release_encrypted_memory_entries()
 
     def _run_pdf_task(self) -> None:
         started = datetime.now()
@@ -4656,80 +4654,45 @@ class PdfImageTranslationRunner(
                     f"[PDF] [{file_name}] 第 {page_index + 1} 页渲染 DPI 从 {PDF_RENDER_DPI_DEFAULT} "
                     f"降到 {render_dpi:.0f}（单页像素上限 {PDF_PAGE_MAX_RENDER_PIXELS // 1_000_000} MP）"
                 )
-            from core.pdf_parse_cache import (
-                is_pdfium_doc_encrypted,
-                lookup_pdf_page_png,
-                store_pdf_page_png,
-            )
-
             source_path = source_pages_dir / page_image_name(page_index + 1, page_count)
             source_path.parent.mkdir(parents=True, exist_ok=True)
-            cache_pdf: Path | None = None
-            for candidate in (source_pdf, source_path_key):
-                if candidate:
-                    candidate_path = Path(candidate)
-                    if candidate_path.is_file():
-                        cache_pdf = candidate_path
-                        break
-            doc_encrypted = is_pdfium_doc_encrypted(doc)
-            png_hit = False
-            png_cache_key: str | None = None
-            if cache_pdf is not None:
-                png_hit, png_cache_key = lookup_pdf_page_png(
-                    cache_pdf,
-                    page_index=page_index,
-                    dpi=render_dpi,
-                    dest_path=source_path,
-                    doc_encrypted=doc_encrypted,
-                    # Same size pdfium renders at (PdfPage.render: ceil(size * scale)).
-                    expected_size=(
-                        math.ceil(page_width_pt * scale),
-                        math.ceil(page_height_pt * scale),
-                    ),
-                )
-            if png_hit:
-                straightened_image: Image.Image | None = None
-                with Image.open(source_path) as cached_image:
-                    scan_rotation = self._detect_scan_page_rotation(cached_image)
-                    if scan_rotation in {90, 180, 270}:
-                        from core.pdf_vector.classify import straighten_scan_image
+            cache_pdf = next(
+                (Path(c) for c in (source_pdf, source_path_key) if c and Path(c).is_file()),
+                None,
+            )
 
-                        straightened_image = straighten_scan_image(cached_image, scan_rotation)
-                        self._scan_page_rotations[(source_path_key, page_index + 1)] = scan_rotation
-                        self._log(
-                            "INFO",
-                            f"[{file_name}] 第 {page_index + 1} 页检出扫描方向旋转 {scan_rotation}°，"
-                            "已自动扶正识别并在装配时还原方向。",
-                        )
-                        source_width_px, source_height_px = straightened_image.size
-                    else:
-                        source_width_px, source_height_px = cached_image.size
-                if straightened_image is not None:
-                    straightened_image.save(source_path, format="PNG")
-            else:
+            def _render_raw_pil() -> Image.Image:
                 bitmap = page.render(scale=scale, rev_byteorder=True)
                 try:
-                    image = bitmap.to_pil()
-                    if png_cache_key is not None and not doc_encrypted:
-                        image.save(source_path, format="PNG")
-                        store_pdf_page_png(png_cache_key, source_path, allow_disk_cache=True)
-                    scan_rotation = self._detect_scan_page_rotation(image)
-                    if scan_rotation in {90, 180, 270}:
-                        from core.pdf_vector.classify import straighten_scan_image
-
-                        image = straighten_scan_image(image, scan_rotation)
-                        self._scan_page_rotations[(source_path_key, page_index + 1)] = scan_rotation
-                        self._log(
-                            "INFO",
-                            f"[{file_name}] 第 {page_index + 1} 页检出扫描方向旋转 {scan_rotation}°，"
-                            "已自动扶正识别并在装配时还原方向。",
-                        )
-                        image.save(source_path, format="PNG")
-                    elif png_cache_key is None or doc_encrypted:
-                        image.save(source_path, format="PNG")
-                    source_width_px, source_height_px = image.size
+                    return bitmap.to_pil()
                 finally:
                     bitmap.close()
+
+            image = render_page_png(
+                cache_pdf,
+                page_index=page_index,
+                dpi=render_dpi,
+                dest_path=source_path,
+                render_fn=_render_raw_pil,
+                # Same size pdfium renders at (PdfPage.render: ceil(size * scale)).
+                expected_size=(
+                    math.ceil(page_width_pt * scale),
+                    math.ceil(page_height_pt * scale),
+                ),
+            )
+            scan_rotation = self._detect_scan_page_rotation(image)
+            if scan_rotation in {90, 180, 270}:
+                from core.pdf_vector.classify import straighten_scan_image
+
+                image = straighten_scan_image(image, scan_rotation)
+                self._scan_page_rotations[(source_path_key, page_index + 1)] = scan_rotation
+                self._log(
+                    "INFO",
+                    f"[{file_name}] 第 {page_index + 1} 页检出扫描方向旋转 {scan_rotation}°，"
+                    "已自动扶正识别并在装配时还原方向。",
+                )
+                image.save(source_path, format="PNG")
+            source_width_px, source_height_px = image.size
         finally:
             page.close()
 

@@ -27,6 +27,7 @@ from typing import TypedDict
 from loguru import logger
 
 from core.math_words import TEX_MATH_FONT
+from core.pdf_parse_cache import get_or_build_pdf_word_docx
 from core.pdf_word_bars import trim_bar_padding
 from core.pdf_word_box_lines import join_box_lines, join_line_pieces, join_split_lines
 from core.pdf_word_char_order import restore_char_order_from_pdf
@@ -1120,13 +1121,11 @@ def convert_pdf_to_docx(
     *,
     should_stop: Callable[[], bool] | None = None,
     target_lang: str = "",
-    allow_disk_cache: bool | None = None,
     source_pdf: Path | None = None,
     pages: Sequence[int] | None = None,
 ) -> None:
     from core.pdf2docx_plugin import Pdf2DocxPluginError, convert_with_command, convert_with_plugin
     from core.pdf_component import SOURCE_MANAGED, managed_convert_command
-    from core.pdf_parse_cache import get_or_build_pdf_word_docx
 
     active = _active_converter()
     if active is None:
@@ -1187,7 +1186,7 @@ def convert_pdf_to_docx(
         east_asian_locale=ea_locale,
         builder=_run_conversion,
         should_stop=should_stop,
-        allow_disk_cache=allow_disk_cache,
+        stop_error=WordRouteStopped,
         source_pdf=source_pdf,
         pages=pages,
     )
@@ -1222,24 +1221,16 @@ def translate_pdf_via_word(
     prefix = f"[{file_label}] " if file_label else ""
     work_dir.mkdir(parents=True, exist_ok=True)
     docx = work_dir / f"{pdf_path.stem}.docx"
-    from core.parse_cache import parse_cache_enabled
-    from core.pdf_parse_cache import is_pdf_encrypted
-
-    # Only probe encryption when the cache is on: with it off the call path matches main
-    # (no whole-file hash, no extra PDF open).
-    encrypted_source = parse_cache_enabled() and (is_pdf_encrypted(pdf_path) or any(
-        is_pdf_encrypted(candidate)
-        for candidate in (term_file_paths or ())
-        if Path(candidate).suffix.lower() == ".pdf" and Path(candidate).is_file()
-    ))
+    origin_pdf = next(
+        (Path(candidate) for candidate in (term_file_paths or ()) if Path(candidate).suffix.lower() == ".pdf"),
+        None,
+    )
     try:
-        if encrypted_source:
-            convert_pdf_to_docx(pdf_path, docx, should_stop=should_stop,
-                                target_lang=settings.pdf.target_lang or settings.target_lang,
-                                allow_disk_cache=False)
-        else:
-            convert_pdf_to_docx(pdf_path, docx, should_stop=should_stop,
-                                target_lang=settings.pdf.target_lang or settings.target_lang)
+        convert_pdf_to_docx(
+            pdf_path, docx, should_stop=should_stop,
+            target_lang=settings.pdf.target_lang or settings.target_lang,
+            source_pdf=origin_pdf,
+        )
     except WordRouteStopped:
         return WordRouteResult(ok=False, stopped=True, error="任务已停止")
     except BrokenPagesError as exc:

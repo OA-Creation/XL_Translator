@@ -28,7 +28,10 @@ from typing import Any
 
 from loguru import logger
 
+from core import pdf_component
 from core.parse_cache import register_memory_cache_clearer
+from core.pdf_parse_cache import get_or_build_pdf_doc_kinds
+from core.pdf_routes_types import PageKind
 
 ROUTE_IMAGE = "image"
 ROUTE_INPLACE = "inplace"
@@ -109,27 +112,6 @@ def inplace_target_supported(target_lang: str) -> bool:
 def exceeds_word_page(width_pt: float, height_pt: float) -> bool:
     """这一页放不进 Word 的页面（A2 及更大的页都放不下）。"""
     return max(float(width_pt), float(height_pt)) > WORD_MAX_PAGE_EDGE_PT + 0.5
-
-
-@dataclass
-class PageKind:
-    page_number: int
-    kind: str
-    oversized: bool
-    words: int = 0
-    vector_items: int = 0
-    slanted_items: int = 0
-    # 文字页里「整页大图上叠着表格线」的页：不转 Word（见 _IMAGE_GRID_MIN_AREA）。
-    image_grid: bool = False
-    # 正文行占页面的比例（见 _PROSE_MIN_SHARE）；有字、放得进 Word 的页都算（PyMuPDF 判断时；pdfium 那边只在
-    # 线条密到够判图纸时算）。
-    prose_share: float = 0.0
-    # 版式页：成段的正文很少（幻灯片、宣传页、封面），见 _LAYOUT_MAX_PROSE。只在用 PyMuPDF
-    # 判断时才标；按页自动选择译成中日韩时这类页先原位替换（page_route）。
-    layout: bool = False
-    # 伪乱码文本层（缺失 ToUnicode / PUA / 控制符乱码，Item 103 A-04）：静默降级为扫描/OCR 路线。
-    garbled_text_layer: bool = False
-    garbled_reason: str = ""
 
 
 @dataclass
@@ -695,14 +677,11 @@ def _classify_with_pdfium_and_sizes(
     path: str | Path,
     *,
     is_oversized,
-) -> tuple[list[tuple[float, float]], list[PageKind], bool]:
+) -> tuple[list[tuple[float, float]], list[PageKind]]:
     import pypdfium2 as pdfium
-
-    from core.pdf_parse_cache import is_pdfium_doc_encrypted
 
     doc = pdfium.PdfDocument(str(path))
     try:
-        doc_encrypted = is_pdfium_doc_encrypted(doc)
         sizes: list[tuple[float, float]] = []
         pages: list[PageKind] = []
         for index in range(len(doc)):
@@ -713,20 +692,33 @@ def _classify_with_pdfium_and_sizes(
                 pages.append(classify_page_pdfium(page, index + 1, oversized=is_oversized(width, height)))
             finally:
                 page.close()
-        return sizes, pages, doc_encrypted
+        return sizes, pages
     finally:
         doc.close()
 
 
 def _classify_with_pdfium(path: str | Path, *, is_oversized) -> list[PageKind]:
-    _sizes, pages, _encrypted = _classify_with_pdfium_and_sizes(path, is_oversized=is_oversized)
+    _sizes, pages = _classify_with_pdfium_and_sizes(path, is_oversized=is_oversized)
     return pages
+
+
+def _classify_with_fitz_and_sizes(
+    path: str | Path,
+    *,
+    is_oversized,
+) -> tuple[list[tuple[float, float]], list[PageKind]]:
+    fitz = pdf_component.require_fitz()
+    with fitz.open(path) as doc:
+        sizes = [(float(page.rect.width), float(page.rect.height)) for page in doc]
+        pages = [
+            classify_page(page, index + 1, oversized=is_oversized(sizes[index][0], sizes[index][1]))
+            for index, page in enumerate(doc)
+        ]
+        return sizes, pages
 
 
 def classify_pdfium_document_cached(path: str | Path) -> tuple[list[tuple[float, float]], list[PageKind]]:
     """Classify every page with pypdfium2 using the shared ``pdf.doc_kinds`` parse cache."""
-    from core.pdf_parse_cache import get_or_build_pdf_doc_kinds
-
     return get_or_build_pdf_doc_kinds(
         path,
         engine="pdfium",
@@ -739,41 +731,20 @@ def classify_document(path: str | Path, *, is_oversized) -> DocumentKind:
 
     ``is_oversized(width_pt, height_pt)``: pages too large for Word (text there counts as a drawing).
     """
-    from core.parse_cache import parse_cache_enabled
-    from core.pdf_component import is_available, require_fitz
-    from core.pdf_parse_cache import get_or_build_pdf_doc_kinds, is_fitz_doc_encrypted
-
-    use_cache = parse_cache_enabled() and is_oversized is exceeds_word_page
     try:
-        if not is_available(refresh=True):
-            if use_cache:
+        if not pdf_component.is_available(refresh=True):
+            if is_oversized is exceeds_word_page:
                 _sizes, pages = classify_pdfium_document_cached(path)
             else:
                 pages = _classify_with_pdfium(path, is_oversized=is_oversized)
-        elif use_cache:
-            def _build_fitz() -> tuple[list[tuple[float, float]], list[PageKind], bool]:
-                fitz = require_fitz()
-                with fitz.open(path) as doc:
-                    doc_encrypted = is_fitz_doc_encrypted(doc)
-                    sizes = [(float(page.rect.width), float(page.rect.height)) for page in doc]
-                    classified = [
-                        classify_page(
-                            page,
-                            index + 1,
-                            oversized=exceeds_word_page(sizes[index][0], sizes[index][1]),
-                        )
-                        for index, page in enumerate(doc)
-                    ]
-                    return sizes, classified, doc_encrypted
-
-            _sizes, pages = get_or_build_pdf_doc_kinds(path, engine="fitz", builder=_build_fitz)
+        elif is_oversized is exceeds_word_page:
+            _sizes, pages = get_or_build_pdf_doc_kinds(
+                path,
+                engine="fitz",
+                builder=lambda: _classify_with_fitz_and_sizes(path, is_oversized=is_oversized),
+            )
         else:
-            fitz = require_fitz()
-            with fitz.open(path) as doc:
-                pages = [
-                    classify_page(page, index + 1, oversized=is_oversized(page.rect.width, page.rect.height))
-                    for index, page in enumerate(doc)
-                ]
+            _sizes, pages = _classify_with_fitz_and_sizes(path, is_oversized=is_oversized)
     except Exception as exc:  # noqa: BLE001 - unreadable: let the page route handle it
         return DocumentKind(KIND_MIXED, [], error=str(exc))
     kinds = {page.kind for page in pages if page.kind != KIND_BLANK}
@@ -873,49 +844,23 @@ register_memory_cache_clearer(_clear_page_kind_cache)
 
 def count_page_kinds(path: str | Path) -> PageKindCounts:
     """逐页分类，数出文字页、图纸、扫描页。用随安装包分发的 pypdfium2（没装组件时任务里也是
-    这样判断的），不渲染、不调用模型。同一份文件（内容未变）复用共用解析缓存。
-    读不了时抛异常，由调用方决定怎么说。"""
-    from core.parse_cache import parse_cache_enabled
-
+    这样判断的），不渲染、不调用模型。同一份文件（路径、大小、修改时间都没变）只算一次；
+    解析缓存开启时同时与其它入口复用 ``pdf.doc_kinds``。读不了时抛异常，由调用方决定怎么说。"""
     file = Path(path)
-    if parse_cache_enabled():
-        _sizes, pages = classify_pdfium_document_cached(file)
-        text = drawing = scan = 0
-        for page in pages:
-            if page.kind == KIND_DRAWING or (page.kind == KIND_TEXT and page.oversized):
-                drawing += 1
-            elif page.kind == KIND_TEXT:
-                text += 1
-            elif page.kind == KIND_SCAN:
-                scan += 1
-        return PageKindCounts(text=text, drawing=drawing, scan=scan)
-
-    import pypdfium2 as pdfium
-
     stat = file.stat()
     key = (str(file), stat.st_size, stat.st_mtime_ns)
     cached = _PAGE_KIND_CACHE.get(key)
     if cached is not None:
         return cached
+    _sizes, pages = classify_pdfium_document_cached(file)
     text = drawing = scan = 0
-    doc = pdfium.PdfDocument(str(file))
-    try:
-        for index in range(len(doc)):
-            page = doc[index]
-            try:
-                width, height = page.get_size()
-                oversized = exceeds_word_page(width, height)
-                kind = classify_page_pdfium(page, index + 1, oversized=oversized).kind
-            finally:
-                page.close()
-            if kind == KIND_DRAWING or (kind == KIND_TEXT and oversized):
-                drawing += 1
-            elif kind == KIND_TEXT:
-                text += 1
-            elif kind == KIND_SCAN:
-                scan += 1
-    finally:
-        doc.close()
+    for page in pages:
+        if page.kind == KIND_DRAWING or (page.kind == KIND_TEXT and page.oversized):
+            drawing += 1
+        elif page.kind == KIND_TEXT:
+            text += 1
+        elif page.kind == KIND_SCAN:
+            scan += 1
     counts = PageKindCounts(text=text, drawing=drawing, scan=scan)
     if len(_PAGE_KIND_CACHE) >= _PAGE_KIND_CACHE_MAX:
         _PAGE_KIND_CACHE.pop(next(iter(_PAGE_KIND_CACHE)))
