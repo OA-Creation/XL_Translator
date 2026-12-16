@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -484,6 +485,24 @@ def test_arabic_cells_render_shaped_rtl_and_extract_in_logical_order(tmp_path: P
     doc.close()
 
 
+def _visible_glyph_xs(chars: list[dict[str, Any]]) -> tuple[str, list[float]]:
+    visible: list[tuple[str, float]] = []
+    for c in chars:
+        ch = unicodedata.normalize("NFKC", c["c"]).replace("\xad", "-")
+        if not ch or ch.isspace() or all(unicodedata.category(g) == "Cf" for g in ch):
+            continue
+        visible.append((ch, float(c["bbox"][0])))
+    return "".join(ch for ch, _ in visible), [x for _, x in visible]
+
+
+def _assert_visible_ltr(chars: list[dict[str, Any]], expected: str) -> None:
+    text, xs = _visible_glyph_xs(chars)
+    assert text == expected, f"expected visible glyphs {expected!r}, got {text!r}"
+    assert all(a < b for a, b in itertools.pairwise(xs)), (
+        f"visible glyphs of {expected!r} must increase strictly left-to-right, got x={xs}"
+    )
+
+
 def test_arabic_mixed_digits_dates_and_latin_codes_preserve_order(tmp_path: Path) -> None:
     fitz = require_fitz()
     src = _make_synthetic_png(tmp_path / "src.png")
@@ -536,14 +555,44 @@ def test_arabic_mixed_digits_dates_and_latin_codes_preserve_order(tmp_path: Path
     spans = _raw_spans(page)
     date_spans = [chars for _, chars, txt in spans if txt.strip() == "2026-06-14"]
     assert date_spans, "expected dedicated LTR span for '2026-06-14'"
-    xs = [c["bbox"][0] for c in date_spans[0]]
-    assert xs == sorted(xs), f"date digits must increase left-to-right, got x={xs}"
+    _assert_visible_ltr(date_spans[0], "2026-06-14")
 
     code_spans = [chars for _, chars, txt in spans if txt.strip() == "127-A"]
     assert code_spans, "expected dedicated LTR span for '127-A'"
-    cxs = [c["bbox"][0] for c in code_spans[0]]
-    assert cxs == sorted(cxs), f"alphanumeric code '127-A' must increase left-to-right, got x={cxs}"
+    _assert_visible_ltr(code_spans[0], "127-A")
     doc.close()
+
+
+def test_visible_ltr_order_check_rejects_reversed_date_and_code() -> None:
+    def _chars(pairs: list[tuple[str, float]]) -> list[dict[str, Any]]:
+        return [{"c": ch, "bbox": (x, 0.0, x + 5.0, 10.0)} for ch, x in pairs]
+
+    # Leading/trailing invisible space glyphs from LRE/PDF (\u202a/\u202c) may sit ~0.0085 pt
+    # right of the first visible glyph after MuPDF's integer TJ width-cancel adjustment.
+    date_xs = [240.6984, 246.1044, 251.5104, 256.9164, 262.3224, 265.3824, 270.7884, 276.1944, 279.2544, 284.6604]
+    date_with_bidi_spaces = _chars([("\xa0", 240.7069), *zip("2026-06-14", date_xs, strict=True), ("\xa0", 290.0664)])
+    _assert_visible_ltr(date_with_bidi_spaces, "2026-06-14")
+
+    code_xs = [210.0934, 214.8194, 219.5454, 224.2714, 227.1019]
+    code_with_bidi_spaces = _chars([("\xa0", 210.1019), *zip("127-A", code_xs, strict=True), ("\xa0", 232.7629)])
+    _assert_visible_ltr(code_with_bidi_spaces, "127-A")
+
+    # Negative cases: reversed date (descending x or reversed chars) must fail.
+    with pytest.raises(AssertionError):
+        _assert_visible_ltr(_chars(list(zip("2026-06-14", reversed(date_xs), strict=True))), "2026-06-14")
+    with pytest.raises(AssertionError):
+        _assert_visible_ltr(_chars(list(zip("14-06-2026", date_xs, strict=True))), "2026-06-14")
+
+    # Negative cases: reversed '127-A' (descending x or reversed chars) must fail.
+    with pytest.raises(AssertionError):
+        _assert_visible_ltr(_chars(list(zip("127-A", reversed(code_xs), strict=True))), "127-A")
+    with pytest.raises(AssertionError):
+        _assert_visible_ltr(_chars(list(zip("A-721", code_xs, strict=True))), "127-A")
+
+    # Strict ordering on visible glyphs: even a tiny reversal between real digits must fail.
+    swapped_date_xs = [240.6984, 240.6900, *date_xs[2:]]
+    with pytest.raises(AssertionError):
+        _assert_visible_ltr(_chars(list(zip("2026-06-14", swapped_date_xs, strict=True))), "2026-06-14")
 
 
 def test_arabic_long_text_wraps_within_column_and_expands_row_height(tmp_path: Path) -> None:
