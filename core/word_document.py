@@ -58,6 +58,7 @@ from core.word_inline_marks import (
 )
 from core.word_layout_fixes import apply_east_asian_language, loosen_row_height
 from core.output_metadata import is_translation_output
+from core import office_parse_cache, word_charts, word_embedded_text, word_revisions
 from core.word_revisions import (
     EMPTY_REVISION_LAYOUT,
     REVISION_MODE_TRANSLATE,
@@ -524,8 +525,7 @@ def _build_word_parse_facts_from_doc(
     revision_mode: str,
 ) -> dict[str, Any]:
     """Extract all language-independent structural facts from one open Document."""
-    from core import word_charts, word_embedded_text, word_numbering, word_revisions
-    from core.office_parse_cache import WORD_FACTS_SCHEMA
+    from core import word_numbering
 
     norm_revision_mode = normalize_revision_mode(revision_mode)
     body = doc.element.body
@@ -625,7 +625,7 @@ def _build_word_parse_facts_from_doc(
 
     raw_content_controls: list[dict[str, object]] = []
     try:
-        entries, _control_paragraphs = word_revisions._control_entries(doc, front_matter=front_matter)
+        entries, _control_paragraphs = word_revisions.control_entries(doc, front_matter=front_matter)
         cc_seen: set[str] = set()
         for paragraph, control_index, paragraph_index in entries:
             if revisions.skips_paragraph(paragraph._p):
@@ -652,7 +652,7 @@ def _build_word_parse_facts_from_doc(
             for index, unit in enumerate(revisions.units):
                 if unit.protected:
                     continue
-                for source in word_revisions._unit_sources(unit):
+                for source in word_revisions.unit_sources(unit):
                     if not source or source in rev_seen:
                         continue
                     rev_seen.add(source)
@@ -713,7 +713,7 @@ def _build_word_parse_facts_from_doc(
         logger.debug(f"Word 编号格式读取失败：{exc!r}")
 
     return {
-        "schema": WORD_FACTS_SCHEMA,
+        "schema": office_parse_cache.WORD_FACTS_SCHEMA,
         "scan_stats": {
             "paragraph_count": len(body_paragraphs),
             "table_count": len(tables),
@@ -748,6 +748,24 @@ def _build_word_parse_facts_from_doc(
     }
 
 
+def build_word_parse_facts(
+    path: str | Path,
+    *,
+    protect_front_matter: bool = False,
+    revision_mode: str = "skip",
+) -> dict[str, Any]:
+    """Build uncached language-independent ``word.parse_facts`` in a single Document open."""
+    file_path = Path(path)
+    norm_mode = normalize_revision_mode(revision_mode)
+    doc = Document(str(file_path))
+    return _build_word_parse_facts_from_doc(
+        doc,
+        file_path,
+        protect_front_matter=protect_front_matter,
+        revision_mode=norm_mode,
+    )
+
+
 def get_word_parse_facts(
     path: str | Path,
     *,
@@ -756,25 +774,17 @@ def get_word_parse_facts(
     allow_disk_cache: bool | None = None,
 ) -> dict[str, Any]:
     """Return cached or freshly extracted language-independent ``word.parse_facts``."""
-    from core.office_parse_cache import get_or_build_word_parse_facts
-
     file_path = Path(path)
     norm_mode = normalize_revision_mode(revision_mode)
-
-    def _build() -> dict[str, Any]:
-        doc = Document(str(file_path))
-        return _build_word_parse_facts_from_doc(
-            doc,
-            file_path,
-            protect_front_matter=protect_front_matter,
-            revision_mode=norm_mode,
-        )
-
-    return get_or_build_word_parse_facts(
+    return office_parse_cache.get_or_build_word_parse_facts(
         file_path,
         protect_front_matter=protect_front_matter,
         revision_mode=norm_mode,
-        builder=_build,
+        builder=lambda: build_word_parse_facts(
+            file_path,
+            protect_front_matter=protect_front_matter,
+            revision_mode=norm_mode,
+        ),
         allow_disk_cache=allow_disk_cache,
     )
 
@@ -938,7 +948,6 @@ def extract_word_segments(
     include_headers_footers: bool = False,
     revision_mode: str = "skip",
     _doc: Any = None,
-    _allow_disk_cache: bool | None = None,
 ) -> list[WordSegment]:
     """Extract unique body-paragraph and table-cell texts that need translation.
 
@@ -950,24 +959,56 @@ def extract_word_segments(
     ``translate`` 时这些段落改由修订那一趟接手，修改前、修改后各送一句整句
     （见 core/word_revisions.py）。
     """
-    from core.parse_cache import parse_cache_enabled
-
-    if _doc is None and parse_cache_enabled():
-        facts = get_word_parse_facts(
+    if _doc is None:
+        norm_mode = normalize_revision_mode(revision_mode)
+        return office_parse_cache.with_word_parse_facts(
             path,
             protect_front_matter=protect_front_matter,
-            revision_mode=revision_mode,
-            allow_disk_cache=_allow_disk_cache,
+            revision_mode=norm_mode,
+            build_facts=lambda: build_word_parse_facts(
+                path,
+                protect_front_matter=protect_front_matter,
+                revision_mode=norm_mode,
+            ),
+            from_facts=lambda facts: word_segments_from_facts(
+                facts,
+                target_lang=target_lang,
+                source_lang=source_lang,
+                include_headers_footers=include_headers_footers,
+                revision_mode=revision_mode,
+                log_new_charts_name=Path(path).name,
+            ),
+            uncached=lambda: _extract_word_segments_uncached(
+                path,
+                target_lang=target_lang,
+                source_lang=source_lang,
+                protect_front_matter=protect_front_matter,
+                include_headers_footers=include_headers_footers,
+                revision_mode=revision_mode,
+                _doc=None,
+            ),
         )
-        return word_segments_from_facts(
-            facts,
-            target_lang=target_lang,
-            source_lang=source_lang,
-            include_headers_footers=include_headers_footers,
-            revision_mode=revision_mode,
-            log_new_charts_name=Path(path).name,
-        )
+    return _extract_word_segments_uncached(
+        path,
+        target_lang=target_lang,
+        source_lang=source_lang,
+        protect_front_matter=protect_front_matter,
+        include_headers_footers=include_headers_footers,
+        revision_mode=revision_mode,
+        _doc=_doc,
+    )
 
+
+def _extract_word_segments_uncached(
+    path: str | Path,
+    *,
+    target_lang: str,
+    source_lang: str = "zh",
+    protect_front_matter: bool = False,
+    include_headers_footers: bool = False,
+    revision_mode: str = "skip",
+    _doc: Any = None,
+) -> list[WordSegment]:
     doc = _doc if _doc is not None else Document(str(path))
     front_matter = find_word_front_matter_boundary(doc) if protect_front_matter else None
     protected_paragraphs = front_matter.protected_paragraph_indices if front_matter else frozenset()
@@ -1100,7 +1141,6 @@ def _collect_chart_segments(
     path: str | Path, *, target_lang: str, source_lang: str, untranslated_only: bool = False
 ) -> list[WordSegment]:
     """图表和 SmartArt 里的字（core/word_charts.py），同样过「值不值得翻」。"""
-    from core import word_charts
     from core.translation_coverage import resolve_coverage_source_lang
 
     coverage = (resolve_coverage_source_lang(source_lang), target_lang) if untranslated_only else None
@@ -1269,37 +1309,40 @@ def extract_word_header_footer_segments(
     target_lang: str,
     source_lang: str = "zh",
     _doc: Any = None,
-    _allow_disk_cache: bool | None = None,
 ) -> list[WordSegment]:
     """Extract only the header/footer texts that need translation.
 
     补译模式走的是覆盖率计划（只看正文和表格），页眉页脚要单独取一次才能补上。
     """
-    from core.parse_cache import parse_cache_enabled
+    def _uncached() -> list[WordSegment]:
+        doc = _doc if _doc is not None else Document(str(path))
+        segments: list[WordSegment] = []
+        seen: set[str] = set()
+        for segment in _collect_header_footer_segments(
+            doc,
+            target_lang=target_lang,
+            source_lang=source_lang,
+        ):
+            if segment.source in seen:
+                continue
+            seen.add(segment.source)
+            segments.append(segment)
+        return segments
 
-    if _doc is None and parse_cache_enabled():
-        facts = get_word_parse_facts(
-            path,
-            protect_front_matter=False,
-            revision_mode="skip",
-            allow_disk_cache=_allow_disk_cache,
-        )
-        return word_header_footer_segments_from_facts(
+    if _doc is not None:
+        return _uncached()
+    return office_parse_cache.with_word_parse_facts(
+        path,
+        protect_front_matter=False,
+        revision_mode="skip",
+        build_facts=lambda: build_word_parse_facts(
+            path, protect_front_matter=False, revision_mode="skip"
+        ),
+        from_facts=lambda facts: word_header_footer_segments_from_facts(
             facts, target_lang=target_lang, source_lang=source_lang
-        )
-    doc = _doc if _doc is not None else Document(str(path))
-    segments: list[WordSegment] = []
-    seen: set[str] = set()
-    for segment in _collect_header_footer_segments(
-        doc,
-        target_lang=target_lang,
-        source_lang=source_lang,
-    ):
-        if segment.source in seen:
-            continue
-        seen.add(segment.source)
-        segments.append(segment)
-    return segments
+        ),
+        uncached=_uncached,
+    )
 
 
 def _collect_header_footer_segments(
@@ -1514,7 +1557,6 @@ def detect_hidden_word_content(
     source: str | Path,
     *,
     _doc: Any = None,
-    _allow_disk_cache: bool | None = None,
 ) -> WordHiddenContentReport:
     """统计文档里 python-docx 扫不到、因而会被静默漏译的内容。
 
@@ -1522,25 +1564,21 @@ def detect_hidden_word_content(
     """
     if _doc is not None:
         return _detect_hidden_word_content(_doc)
-    from core.office_parse_cache import lookup_word_parse_facts
-    from core.parse_cache import parse_cache_enabled
 
-    if parse_cache_enabled():
-        for protect_fm in (True, False):
-            cached = lookup_word_parse_facts(
-                source,
-                protect_front_matter=protect_fm,
-                revision_mode="skip",
-                allow_disk_cache=_allow_disk_cache,
-            )
-            if cached is not None:
-                return word_hidden_content_from_facts(cached)
-    try:
-        doc = Document(str(Path(source)))
-    except Exception as exc:  # detection must never break a translatable file
-        logger.warning(f"检测 Word 隐藏内容失败 {Path(source).name}：{exc}")
-        return WordHiddenContentReport()
-    return _detect_hidden_word_content(doc)
+    def _uncached() -> WordHiddenContentReport:
+        try:
+            doc = Document(str(Path(source)))
+        except Exception as exc:  # detection must never break a translatable file
+            logger.warning(f"检测 Word 隐藏内容失败 {Path(source).name}：{exc}")
+            return WordHiddenContentReport()
+        return _detect_hidden_word_content(doc)
+
+    return office_parse_cache.with_cached_word_parse_facts(
+        source,
+        variants=((True, "skip"), (False, "skip")),
+        from_facts=word_hidden_content_from_facts,
+        uncached=_uncached,
+    )
 
 
 def _detect_hidden_word_content(doc: Document) -> WordHiddenContentReport:
@@ -2557,51 +2595,19 @@ _WORD_COUNT_CACHE_LIMIT = 64
 _WORD_COUNT_CACHE_LOCK = threading.Lock()
 
 
-def _word_file_counts(path: Path) -> tuple[int, int, int, int]:
-    """(正文段落数, 表格数, 待译条目数, 未接受的修订处数)。
+def _word_file_counts_from_facts(facts: dict[str, Any]) -> tuple[int, int, int, int]:
+    stats = facts.get("scan_stats")
+    stats_dict = stats if isinstance(stats, dict) else {}
+    segs = word_segments_from_facts(facts, target_lang="en", source_lang="zh")
+    return (
+        int(stats_dict.get("paragraph_count", 0) or 0),
+        int(stats_dict.get("table_count", 0) or 0),
+        len(segs),
+        int(stats_dict.get("tracked_change_count", 0) or 0),
+    )
 
-    修订处数在扫描期就算出来：开始翻译前要按文件弹窗问用户怎么处理，等任务跑起来
-    再数就晚了（那时用户已经点过「开始翻译」）。
-    """
-    from core.office_parse_cache import lookup_word_parse_facts
-    from core.parse_cache import parse_cache_enabled
 
-    if parse_cache_enabled():
-        cached = lookup_word_parse_facts(
-            path, protect_front_matter=False, revision_mode="skip"
-        )
-        if cached is not None:
-            stats = cached.get("scan_stats")
-            if isinstance(stats, dict):
-                segs = word_segments_from_facts(
-                    cached, target_lang="en", source_lang="zh"
-                )
-                return (
-                    int(stats.get("paragraph_count", 0) or 0),
-                    int(stats.get("table_count", 0) or 0),
-                    len(segs),
-                    int(stats.get("tracked_change_count", 0) or 0),
-                )
-        segments = extract_word_segments(path, target_lang="en", source_lang="zh")
-        populated = lookup_word_parse_facts(
-            path, protect_front_matter=False, revision_mode="skip"
-        )
-        if populated is not None:
-            stats = populated.get("scan_stats")
-            if isinstance(stats, dict):
-                return (
-                    int(stats.get("paragraph_count", 0) or 0),
-                    int(stats.get("table_count", 0) or 0),
-                    len(segments),
-                    int(stats.get("tracked_change_count", 0) or 0),
-                )
-        doc = Document(str(path))
-        from core.word_revisions import count_tracked_changes, toc_controls
-
-        body = doc.element.body
-        tracked_changes = count_tracked_changes(body, excluded=toc_controls(body), parent=doc._body)
-        return (len(doc.paragraphs), len(doc.tables), len(segments), tracked_changes)
-
+def _word_file_counts_uncached(path: Path) -> tuple[int, int, int, int]:
     info = path.stat()
     key = (str(path.resolve()), info.st_size, info.st_mtime_ns)
     with _WORD_COUNT_CACHE_LOCK:
@@ -2610,16 +2616,34 @@ def _word_file_counts(path: Path) -> tuple[int, int, int, int]:
         return cached
     doc = Document(str(path))
     segments = extract_word_segments(path, target_lang="en", source_lang="zh")
-    from core.word_revisions import count_tracked_changes, toc_controls
-
     body = doc.element.body
-    tracked_changes = count_tracked_changes(body, excluded=toc_controls(body), parent=doc._body)
+    tracked_changes = word_revisions.count_tracked_changes(
+        body, excluded=word_revisions.toc_controls(body), parent=doc._body
+    )
     counts = (len(doc.paragraphs), len(doc.tables), len(segments), tracked_changes)
     with _WORD_COUNT_CACHE_LOCK:
         _WORD_COUNT_CACHE[key] = counts
         while len(_WORD_COUNT_CACHE) > _WORD_COUNT_CACHE_LIMIT:
             _WORD_COUNT_CACHE.pop(next(iter(_WORD_COUNT_CACHE)))
     return counts
+
+
+def _word_file_counts(path: Path) -> tuple[int, int, int, int]:
+    """(正文段落数, 表格数, 待译条目数, 未接受的修订处数)。
+
+    修订处数在扫描期就算出来：开始翻译前要按文件弹窗问用户怎么处理，等任务跑起来
+    再数就晚了（那时用户已经点过「开始翻译」）。
+    """
+    return office_parse_cache.with_word_parse_facts(
+        path,
+        protect_front_matter=False,
+        revision_mode="skip",
+        build_facts=lambda: build_word_parse_facts(
+            path, protect_front_matter=False, revision_mode="skip"
+        ),
+        from_facts=_word_file_counts_from_facts,
+        uncached=lambda: _word_file_counts_uncached(path),
+    )
 
 
 def _build_word_file_item(path: Path, *, root: Path | None = None) -> WordFileItem:
@@ -2667,10 +2691,13 @@ def _normalize_word_output_name(name: str) -> str:
     return cleaned
 
 
-def _temp_docx_path(original_path: Path) -> Path:
+def temp_docx_path(original_path: Path) -> Path:
     temp_dir = Path(tempfile.gettempdir()) / "word_translator_temp"
     temp_dir.mkdir(parents=True, exist_ok=True)
     return temp_dir / f"{original_path.stem}_normalized_{uuid.uuid4().hex[:8]}.docx"
+
+
+_temp_docx_path = temp_docx_path
 
 
 def _is_generated_output(path: Path) -> bool:
@@ -3547,25 +3574,16 @@ def find_word_front_matter_boundary_for_path(
     path: str | Path,
     *,
     _doc: Any = None,
-    _allow_disk_cache: bool | None = None,
 ) -> WordFrontMatterBoundary:
     """便于只有源文件路径、尚未持有 Document 对象的调用方（如任务编排层）查询边界。"""
     if _doc is not None:
         return find_word_front_matter_boundary(_doc)
-    from core.office_parse_cache import lookup_word_parse_facts
-    from core.parse_cache import parse_cache_enabled
-
-    if parse_cache_enabled():
-        for rev_mode in ("skip", "translate"):
-            cached = lookup_word_parse_facts(
-                path,
-                protect_front_matter=True,
-                revision_mode=rev_mode,
-                allow_disk_cache=_allow_disk_cache,
-            )
-            if cached is not None:
-                return word_front_matter_from_facts(cached)
-    return find_word_front_matter_boundary(Document(str(path)))
+    return office_parse_cache.with_cached_word_parse_facts(
+        path,
+        variants=((True, "skip"), (True, "translate")),
+        from_facts=word_front_matter_from_facts,
+        uncached=lambda: find_word_front_matter_boundary(Document(str(path))),
+    )
 
 
 def _update_section_stack(section_stack: dict[int, str], level: int, text: str) -> None:

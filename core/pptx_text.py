@@ -65,6 +65,7 @@ from core.drawingml_marks import (
     read_pieces,
     write_paragraph,
 )
+from core import office_parse_cache
 from core.opc_package import OpcPackage, OpcParts, PackageVerificationError, PartRel, parse_part
 from core.pptx_fit import DEFAULT_GAP_PT, LAYOUT_FIT, FitIssue, SharedParts, fit_after_write
 
@@ -721,8 +722,6 @@ def protected_text(text: str) -> list[str]:
 
 def _build_pptx_parse_facts(path: Path) -> dict[str, Any]:
     """Single-pass parse of ``.pptx`` extracting units, scan warnings, and slide titles."""
-    from core.office_parse_cache import PPTX_FACTS_SCHEMA
-
     with _open(path) as package:
         deck = _Deck(package)
         units: list[dict[str, Any]] = []
@@ -800,45 +799,32 @@ def _build_pptx_parse_facts(path: Path) -> dict[str, Any]:
     if comments:
         warnings.append(f"{comments} 条批注未翻译")
     return {
-        "schema": PPTX_FACTS_SCHEMA,
+        "schema": office_parse_cache.PPTX_FACTS_SCHEMA,
         "units": units,
         "warnings": warnings,
         "slide_titles": titles,
     }
 
 
-def extract_units(
-    path: str | Path,
-    *,
-    translate_notes: bool = True,
-    _allow_disk_cache: bool | None = None,
-) -> list[PptxUnit]:
-    """文件里要翻译的段落，按幻灯片顺序。"""
-    from core.office_parse_cache import get_or_build_pptx_parse_facts
-    from core.parse_cache import parse_cache_enabled
-
-    file_path = Path(path)
-    if parse_cache_enabled():
-        facts = get_or_build_pptx_parse_facts(
-            file_path,
-            builder=lambda: _build_pptx_parse_facts(file_path),
-            allow_disk_cache=_allow_disk_cache,
+def _extract_units_from_facts(facts: dict[str, Any], *, translate_notes: bool) -> list[PptxUnit]:
+    raw_units = facts.get("units")
+    if not isinstance(raw_units, list):
+        return []
+    return [
+        PptxUnit(
+            id=str(item["id"]),
+            text=str(item["text"]),
+            context=str(item["context"]),
+            kind=str(item["kind"]),
+            marked=str(item.get("marked") or ""),
+            protected=[str(p) for p in (item.get("protected") or ())],
         )
-        raw_units = facts.get("units")
-        if isinstance(raw_units, list):
-            return [
-                PptxUnit(
-                    id=str(item["id"]),
-                    text=str(item["text"]),
-                    context=str(item["context"]),
-                    kind=str(item["kind"]),
-                    marked=str(item.get("marked") or ""),
-                    protected=[str(p) for p in (item.get("protected") or ())],
-                )
-                for item in raw_units
-                if isinstance(item, dict) and (translate_notes or not bool(item.get("is_notes")))
-            ]
+        for item in raw_units
+        if isinstance(item, dict) and (translate_notes or not bool(item.get("is_notes")))
+    ]
 
+
+def _extract_units_uncached(file_path: Path, *, translate_notes: bool) -> list[PptxUnit]:
     with _open(file_path) as package:
         deck = _Deck(package)
         units: list[PptxUnit] = []
@@ -859,17 +845,23 @@ def extract_units(
         return units
 
 
-def slide_titles(path: str | Path) -> dict[int, str]:
-    """每张幻灯片标题占位符里的文字（第几张 → 标题），复核表「位置」第二行用；没有标题的不在里面。"""
-    from core.office_parse_cache import lookup_pptx_parse_facts
-    from core.parse_cache import parse_cache_enabled
-
+def extract_units(path: str | Path, *, translate_notes: bool = True) -> list[PptxUnit]:
+    """文件里要翻译的段落，按幻灯片顺序。"""
     file_path = Path(path)
-    if parse_cache_enabled():
-        cached = lookup_pptx_parse_facts(file_path)
-        if cached is not None and isinstance(cached.get("slide_titles"), dict):
-            return {int(k): str(v) for k, v in cached["slide_titles"].items()}
+    return office_parse_cache.with_pptx_parse_facts(
+        file_path,
+        build_facts=lambda: _build_pptx_parse_facts(file_path),
+        from_facts=lambda facts: _extract_units_from_facts(facts, translate_notes=translate_notes),
+        uncached=lambda: _extract_units_uncached(file_path, translate_notes=translate_notes),
+    )
 
+
+def _slide_titles_from_facts(facts: dict[str, Any]) -> dict[int, str] | None:
+    raw = facts.get("slide_titles")
+    return {int(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else None
+
+
+def _slide_titles_uncached(file_path: Path) -> dict[int, str]:
     titles: dict[int, str] = {}
     with _open(file_path) as package:
         deck = _Deck(package)
@@ -895,39 +887,39 @@ def slide_titles(path: str | Path) -> dict[int, str]:
     return titles
 
 
+def slide_titles(path: str | Path) -> dict[int, str]:
+    """每张幻灯片标题占位符里的文字（第几张 → 标题），复核表「位置」第二行用；没有标题的不在里面。"""
+    file_path = Path(path)
+    return office_parse_cache.with_cached_pptx_parse_facts(
+        file_path,
+        from_facts=_slide_titles_from_facts,
+        uncached=lambda: _slide_titles_uncached(file_path),
+    )
+
+
 @dataclass
 class PptxScan:
     unit_count: int
     warnings: list[str]
 
 
-def scan_file(
-    path: str | Path,
-    *,
-    translate_notes: bool = True,
-    _allow_disk_cache: bool | None = None,
-) -> PptxScan:
-    """单元数，和不翻的内容（图片、嵌入对象、认不出的图表和 SmartArt、批注）各有几处。"""
-    from core.office_parse_cache import get_or_build_pptx_parse_facts
-    from core.parse_cache import parse_cache_enabled
-
-    file_path = Path(path)
-    if parse_cache_enabled():
-        facts = get_or_build_pptx_parse_facts(
-            file_path,
-            builder=lambda: _build_pptx_parse_facts(file_path),
-            allow_disk_cache=_allow_disk_cache,
+def _scan_from_facts(facts: dict[str, Any], *, translate_notes: bool) -> PptxScan:
+    raw_units = facts.get("units")
+    raw_warnings = facts.get("warnings")
+    count = (
+        sum(
+            1
+            for item in raw_units
+            if isinstance(item, dict) and (translate_notes or not bool(item.get("is_notes")))
         )
-        raw_units = facts.get("units")
-        raw_warnings = facts.get("warnings")
-        if isinstance(raw_units, list) and isinstance(raw_warnings, list):
-            count = sum(
-                1
-                for item in raw_units
-                if isinstance(item, dict) and (translate_notes or not bool(item.get("is_notes")))
-            )
-            return PptxScan(unit_count=count, warnings=[str(w) for w in raw_warnings])
+        if isinstance(raw_units, list)
+        else 0
+    )
+    warnings = [str(w) for w in raw_warnings] if isinstance(raw_warnings, list) else []
+    return PptxScan(unit_count=count, warnings=warnings)
 
+
+def _scan_file_uncached(file_path: Path, *, translate_notes: bool) -> PptxScan:
     with _open(file_path) as package:
         deck = _Deck(package)
         count = 0
@@ -970,6 +962,17 @@ def scan_file(
     if comments:
         warnings.append(f"{comments} 条批注未翻译")
     return PptxScan(unit_count=count, warnings=warnings)
+
+
+def scan_file(path: str | Path, *, translate_notes: bool = True) -> PptxScan:
+    """单元数，和不翻的内容（图片、嵌入对象、认不出的图表和 SmartArt、批注）各有几处。"""
+    file_path = Path(path)
+    return office_parse_cache.with_pptx_parse_facts(
+        file_path,
+        build_facts=lambda: _build_pptx_parse_facts(file_path),
+        from_facts=lambda facts: _scan_from_facts(facts, translate_notes=translate_notes),
+        uncached=lambda: _scan_file_uncached(file_path, translate_notes=translate_notes),
+    )
 
 
 def _all_shapes(container) -> Iterator[object]:

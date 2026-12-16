@@ -157,6 +157,10 @@ from core.header_footer_channel import (
     parse_header_footer_response,
     resolve_header_footer_lines,
 )
+from docx import Document
+
+from core import office_parse_cache, word_document
+from core.parse_cache import task_scope
 from core.word_document import (
     WordFileItem,
     WordFrontMatterBoundary,
@@ -336,7 +340,6 @@ class _PreparedWordSource:
     numbering_fallback_messages: tuple[str, ...] = ()
     # 保留为 Word 自动编号的段数（成品里仍是自动编号，见 core/word_numbering.py）。
     numbering_kept: int = 0
-    allow_disk_cache: bool = True
 
 
 _CJK_TARGET_PREFIXES = ("zh", "ja", "ko")
@@ -448,6 +451,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         # 按 A 的英文去判，B 里只有汉字的段落付费翻了却在写出时被筛掉（#283 复查）。
         self._file_source_langs: dict[str, str] = {}
         self._inline_mark_engine: InlineMarkEngine | None = None
+        self._word_facts_session = office_parse_cache.WordFactsSession(
+            protect_front_matter=self._protect_front_matter,
+            revision_mode=self._revision_mode,
+        )
         self._resume_output_dir = Path(resume_output_dir) if resume_output_dir else None
         # 同一批任务共用的输出文件夹；设了就不再新建自己的。
         self._batch_output_dir = Path(batch_output_dir) if batch_output_dir else None
@@ -803,6 +810,14 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
 
     def _run(self) -> None:
+        with task_scope():
+            self._run_task()
+
+    def _run_task(self) -> None:
+        self._word_facts_session = office_parse_cache.WordFactsSession(
+            protect_front_matter=self._protect_front_matter,
+            revision_mode=self._revision_mode,
+        )
         start_ts = datetime.now()
         settings = self._settings
         source_lang = self._source_lang
@@ -2835,72 +2850,33 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             for position_root in (self._source_root, self._files[0].path.parent if self._files else None):
                 self._position_sources[_file_result_identity(file_item, position_root)] = Path(process_path)
 
-            from core import word_document as _wd_mod
-            from core.office_parse_cache import disk_cache_allowed
-            from core.parse_cache import parse_cache_enabled
-
-            prepared_allow = getattr(prepared, "allow_disk_cache", None) if prepared is not None else None
-            allow_disk_cache = (
-                bool(prepared_allow)
-                if prepared_allow is not None
-                else disk_cache_allowed(file_item.path)
-            )
-            use_word_facts = (
-                parse_cache_enabled()
-                and not self._untranslated_only
-                and detect_hidden_word_content is _wd_mod.detect_hidden_word_content
-                and extract_word_segments is _wd_mod.extract_word_segments
-                and find_word_front_matter_boundary_for_path
-                is _wd_mod.find_word_front_matter_boundary_for_path
-            )
-            use_shared_doc = (
-                parse_cache_enabled()
-                and self._untranslated_only
-                and detect_hidden_word_content is _wd_mod.detect_hidden_word_content
-                and extract_word_header_footer_segments
-                is _wd_mod.extract_word_header_footer_segments
-                and extract_word_story_segments is _wd_mod.extract_word_story_segments
-            )
-            word_facts: dict[str, object] | None = None
+            word_session = self._word_facts_session
             shared_doc = None
-            if use_word_facts:
-                word_facts = _wd_mod.get_word_parse_facts(
+            if not self._untranslated_only:
+                word_session.prepare_file(
                     process_path,
-                    protect_front_matter=self._protect_front_matter,
-                    revision_mode=self._revision_mode,
-                    allow_disk_cache=allow_disk_cache,
+                    build_facts=lambda p=process_path: word_document.build_word_parse_facts(
+                        p,
+                        protect_front_matter=self._protect_front_matter,
+                        revision_mode=self._revision_mode,
+                    ),
                 )
-                facts_map = getattr(self, "_word_parse_facts_by_path", None)
-                if not isinstance(facts_map, dict):
-                    facts_map = {}
-                    self._word_parse_facts_by_path = facts_map
-                facts_map[Path(process_path)] = word_facts
-                hidden_content = _wd_mod.word_hidden_content_from_facts(word_facts)
-            elif use_shared_doc:
-                try:
-                    from docx import Document as _WordDoc
-
-                    shared_doc = _WordDoc(str(process_path))
-                except Exception as exc:  # noqa: BLE001 - fall back to normal per-step opens
-                    logger.debug(f"阶段 1 共享只读 Document 打开失败，回退常规读取：{exc!r}")
-                    shared_doc = None
-                if shared_doc is not None:
-                    hidden_content = _wd_mod.detect_hidden_word_content(
-                        process_path, _doc=shared_doc
-                    )
-                    try:
-                        tpls = list(collect_numbering_templates(shared_doc))
-                        tpl_map = getattr(self, "_word_numbering_templates_by_path", None)
-                        if not isinstance(tpl_map, dict):
-                            tpl_map = {}
-                            self._word_numbering_templates_by_path = tpl_map
-                        tpl_map[Path(process_path)] = tpls
-                    except Exception as exc:  # noqa: BLE001
-                        logger.debug(f"阶段 1 共享 Document 读取编号模板失败：{exc!r}")
-                else:
-                    hidden_content = detect_hidden_word_content(process_path)
+                hidden_content = word_session.from_facts(
+                    process_path,
+                    word_document.word_hidden_content_from_facts,
+                    fallback=lambda p=process_path: detect_hidden_word_content(p),
+                )
             else:
-                hidden_content = detect_hidden_word_content(process_path)
+                shared_doc = word_session.open_shared_doc(
+                    process_path,
+                    open_doc=lambda p=process_path: Document(str(p)),
+                    read_templates=collect_numbering_templates,
+                )
+                hidden_content = (
+                    word_document.detect_hidden_word_content(process_path, _doc=shared_doc)
+                    if shared_doc is not None
+                    else detect_hidden_word_content(process_path)
+                )
             if hidden_content.found:
                 # 真正还读不到的只剩行内内容控件（日期、勾选框）：文字挂在 w:r 上、和正文
                 # 混在同一段里，本版当不成独立段落翻译。块级内容控件和未接受的修订已经
@@ -3027,7 +3003,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 # 覆盖率计划只看正文和表格，页眉页脚要单独取一次才能一起补译。
                 if self._translate_headers_footers:
                     if shared_doc is not None:
-                        header_segments = _wd_mod.extract_word_header_footer_segments(
+                        header_segments = word_document.extract_word_header_footer_segments(
                             process_path,
                             target_lang=target_lang,
                             source_lang=source_lang,
@@ -3056,7 +3032,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     )
                 # 文本框、脚注/尾注和未接受的修订也不在覆盖率计划里，同样单独取一次。
                 if shared_doc is not None:
-                    story_segments = _wd_mod.extract_word_story_segments(
+                    story_segments = word_document.extract_word_story_segments(
                         process_path,
                         target_lang=target_lang,
                         source_lang=source_lang,
@@ -3101,24 +3077,25 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
                 self._log_front_matter_boundary(file_item.name, coverage_plan.front_matter)
             else:
-                if word_facts is not None:
-                    segments = _wd_mod.word_segments_from_facts(
-                        word_facts,
+                segments = word_session.from_facts(
+                    process_path,
+                    lambda facts, p=process_path: word_document.word_segments_from_facts(
+                        facts,
                         target_lang=target_lang,
                         source_lang=source_lang,
                         include_headers_footers=self._translate_headers_footers,
                         revision_mode=self._revision_mode,
-                        log_new_charts_name=Path(process_path).name,
-                    )
-                else:
-                    segments = extract_word_segments(
-                        process_path,
+                        log_new_charts_name=Path(p).name,
+                    ),
+                    fallback=lambda p=process_path: extract_word_segments(
+                        p,
                         target_lang=target_lang,
                         source_lang=source_lang,
                         protect_front_matter=self._protect_front_matter,
                         include_headers_footers=self._translate_headers_footers,
                         revision_mode=self._revision_mode,
-                    )
+                    ),
+                )
                 coverage_plans.append(None)
                 for segment in segments:
                     if segment.marked_source:
@@ -3142,14 +3119,15 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 # extract_word_segments 只返回抽取好的词条，不携带边界信息；
                 # 全文翻译模式下要单独查一次正文边界才能把保护结果上报给前端，
                 # 这与补译模式下 coverage_plan.front_matter 已经"顺手"带出来不同。
-                if word_facts is not None and self._protect_front_matter:
-                    front_matter = _wd_mod.word_front_matter_from_facts(word_facts)
-                else:
-                    front_matter = (
-                        find_word_front_matter_boundary_for_path(process_path)
-                        if self._protect_front_matter
-                        else WordFrontMatterBoundary(body_start_index=None)
+                front_matter = (
+                    word_session.from_facts(
+                        process_path,
+                        word_document.word_front_matter_from_facts,
+                        fallback=lambda p=process_path: find_word_front_matter_boundary_for_path(p),
                     )
+                    if self._protect_front_matter
+                    else WordFrontMatterBoundary(body_start_index=None)
+                )
                 front_matter_summaries.append(
                     _front_matter_report(
                         front_matter,
@@ -3579,37 +3557,23 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
     def _numbering_templates(self, engine, source_path, target_lang: str, source_lang: str | None, file_name: str) -> dict[str, str]:
         """这份文件编号格式里的字（「Article %1」）请模型翻一次；翻不出来的沿用原格式。"""
-        from core import word_document as _wd_mod
-        from core import word_numbering as _wn_mod
-        from core.office_parse_cache import lookup_word_parse_facts
-        from core.parse_cache import parse_cache_enabled
+        session = getattr(self, "_word_facts_session", None) or office_parse_cache.WordFactsSession(
+            protect_front_matter=getattr(self, "_protect_front_matter", False),
+            revision_mode=getattr(self, "_revision_mode", "skip"),
+        )
 
-        templates: list[str] | None = None
-        if parse_cache_enabled() and collect_numbering_templates is _wn_mod.collect_numbering_templates:
-            source_key = Path(source_path)
-            facts_map = getattr(self, "_word_parse_facts_by_path", None)
-            if isinstance(facts_map, dict) and source_key in facts_map:
-                templates = _wd_mod.word_numbering_templates_from_facts(facts_map[source_key])
-            else:
-                tpl_map = getattr(self, "_word_numbering_templates_by_path", None)
-                if isinstance(tpl_map, dict) and source_key in tpl_map:
-                    templates = list(tpl_map[source_key])
-                else:
-                    cached = lookup_word_parse_facts(
-                        source_key,
-                        protect_front_matter=getattr(self, "_protect_front_matter", False),
-                        revision_mode=getattr(self, "_revision_mode", "skip"),
-                    )
-                    if cached is not None:
-                        templates = _wd_mod.word_numbering_templates_from_facts(cached)
-        if templates is None:
+        def _read_direct() -> list[str]:
             try:
-                from docx import Document
-
-                templates = collect_numbering_templates(Document(str(source_path)))
+                return list(collect_numbering_templates(Document(str(source_path))))
             except Exception as exc:  # noqa: BLE001 - 读不出编号格式就照原样写，不挡成品。
                 logger.debug(f"Word 编号格式读取失败 {file_name}：{exc!r}")
-                return {}
+                return []
+
+        templates = session.numbering_templates(
+            source_path,
+            from_facts=word_document.word_numbering_templates_from_facts,
+            fallback=_read_direct,
+        )
         if not templates:
             return {}
         translated = translate_numbering_templates(engine, templates, target_lang, source_lang or "auto")
@@ -4303,24 +4267,11 @@ def _build_prepared_word_source(
     temp_paths: list[Path],
     protect_front_matter: bool,
 ) -> _PreparedWordSource:
-    from core import word_document as _wd_mod
-    from core import word_layout_fixes as _wlb_mod
-    from core.office_parse_cache import (
-        NS_WORD_PREPARED,
-        NS_WORD_PREPARED_META,
-        disk_cache_allowed,
-        get_or_build_converted_file,
-        is_valid_zip_file,
-        word_prepared_parser_ver,
-    )
-    from core.parse_cache import parse_cache_enabled
-
     fallback_messages: list[str] = []
     process_path = source_path
     conversion_method = "not_required"
     conversion_fidelity = "not_required"
     numbering_fallback_messages: list[str] = []
-    allow_disk_cache = disk_cache_allowed(source_path)
 
     if is_legacy_word_doc(source_path):
         conversion = convert_doc_to_docx(
@@ -4335,85 +4286,49 @@ def _build_prepared_word_source(
         conversion_fidelity = conversion.fidelity
         temp_paths.append(conversion.path)
         fallback_messages.extend(conversion.fallback_messages)
-        if allow_disk_cache and not disk_cache_allowed(process_path):
-            allow_disk_cache = False
 
-    prep_unpatched = (
-        docx_has_possible_automatic_numbering
-        is _wd_mod.docx_has_possible_automatic_numbering
-        and normalize_docx_automatic_numbering
-        is _wd_mod.normalize_docx_automatic_numbering
-        and join_wrapped_line_breaks_in_file
-        is _wlb_mod.join_wrapped_line_breaks_in_file
-    )
+    input_docx = process_path
 
-    if parse_cache_enabled() and prep_unpatched and allow_disk_cache:
-        input_docx = process_path
-
-        def _build_prepared() -> tuple[Path, dict[str, object]]:
-            has_num = docx_has_possible_automatic_numbering(input_docx)
-            norm = normalize_docx_automatic_numbering(
-                input_docx,
-                protect_front_matter=protect_front_matter,
-                keep_numbering=True,
-            )
-            joined = join_wrapped_line_breaks_in_file(norm.path)
-            return norm.path, {
-                "schema": 1,
-                "has_automatic_numbering": bool(has_num),
-                "labels_seen": int(norm.stats.labels_seen),
-                "labels_prepended": int(norm.stats.labels_prepended),
-                "numbering_kept": int(norm.stats.numbering_kept),
-                "joined_breaks": int(joined),
-            }
-
-        prepared_path, meta, from_cache = get_or_build_converted_file(
-            input_docx,
-            namespace=NS_WORD_PREPARED,
-            meta_namespace=NS_WORD_PREPARED_META,
-            ext="docx",
-            parser_ver=word_prepared_parser_ver(),
-            opts={
-                "protect_front_matter": bool(protect_front_matter),
-                "keep_numbering": True,
-            },
-            dest_factory=lambda: _wd_mod._temp_docx_path(source_path),
-            builder=_build_prepared,
-            validator=is_valid_zip_file,
-            allow_disk_cache=allow_disk_cache,
-        )
-        process_path = prepared_path
-        temp_paths.append(prepared_path)
-        has_automatic_numbering = bool(meta.get("has_automatic_numbering", False))
-        labels_seen = int(meta.get("labels_seen", 0) or 0)
-        labels_prepended = int(meta.get("labels_prepended", 0) or 0)
-        numbering_kept = int(meta.get("numbering_kept", 0) or 0)
-        joined_breaks = int(meta.get("joined_breaks", 0) or 0)
-        if from_cache:
-            logger.debug(f"Word 预处理命中共用解析缓存：{source_path.name}")
-        if joined_breaks:
-            logger.info(f"Word 预处理：{joined_breaks} 处句中手动换行已并回句子 {source_path.name}")
-    else:
-        has_automatic_numbering = docx_has_possible_automatic_numbering(process_path)
+    def _build_prepared() -> tuple[Path, dict[str, object]]:
+        has_num = docx_has_possible_automatic_numbering(input_docx)
         # 成品保留 Word 自动编号（core/word_numbering.py，maple 2026-12-01）：不再在翻译前用
         # 本机 Word / LibreOffice 把编号转成文字，``use_native_preprocessing`` 只剩兼容旧设置。
         # 只有和受保护的封面/目录共用一个列表的编号，照旧由程序转成文字。
         # 「保护封面和目录」也必须管到这一步：预处理产物就是抽取和写回读的那份源文件，
         # 这里对全文扁平化等于在翻译之前就把封面/目录的自动编号改写成正文文字。
-        normalized = normalize_docx_automatic_numbering(
-            process_path,
+        norm = normalize_docx_automatic_numbering(
+            input_docx,
             protect_front_matter=protect_front_matter,
             keep_numbering=True,
         )
-        process_path = normalized.path
-        temp_paths.append(normalized.path)
         # 从 PDF 复制过来的段落里，句中折行的手动换行先换成空格，模型才拿得到整句
-        joined_breaks = join_wrapped_line_breaks_in_file(process_path)
-        if joined_breaks:
-            logger.info(f"Word 预处理：{joined_breaks} 处句中手动换行已并回句子 {source_path.name}")
-        labels_seen = normalized.stats.labels_seen
-        labels_prepended = normalized.stats.labels_prepended
-        numbering_kept = normalized.stats.numbering_kept
+        joined = join_wrapped_line_breaks_in_file(norm.path)
+        return norm.path, {
+            "schema": 1,
+            "has_automatic_numbering": bool(has_num),
+            "labels_seen": int(norm.stats.labels_seen),
+            "labels_prepended": int(norm.stats.labels_prepended),
+            "numbering_kept": int(norm.stats.numbering_kept),
+            "joined_breaks": int(joined),
+        }
+
+    prepared_path, meta, from_cache = office_parse_cache.get_or_build_word_prepared(
+        input_docx,
+        protect_front_matter=protect_front_matter,
+        dest_factory=lambda: word_document.temp_docx_path(source_path),
+        builder=_build_prepared,
+    )
+    process_path = prepared_path
+    temp_paths.append(prepared_path)
+    has_automatic_numbering = bool(meta.get("has_automatic_numbering", False))
+    labels_seen = int(meta.get("labels_seen", 0) or 0)
+    labels_prepended = int(meta.get("labels_prepended", 0) or 0)
+    numbering_kept = int(meta.get("numbering_kept", 0) or 0)
+    joined_breaks = int(meta.get("joined_breaks", 0) or 0)
+    if from_cache:
+        logger.debug(f"Word 预处理命中共用解析缓存：{source_path.name}")
+    if joined_breaks:
+        logger.info(f"Word 预处理：{joined_breaks} 处句中手动换行已并回句子 {source_path.name}")
 
     method_parts: list[str] = []
     if conversion_method != "not_required":
@@ -4437,7 +4352,6 @@ def _build_prepared_word_source(
         numbering_method="kept" if has_automatic_numbering else "not_needed",
         numbering_kept=numbering_kept,
         numbering_fallback_messages=tuple(numbering_fallback_messages),
-        allow_disk_cache=allow_disk_cache,
     )
 
 

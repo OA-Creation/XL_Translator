@@ -19,6 +19,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from core import office_parse_cache
 from core.excel_automation import probe_local_excel_automation
 from core.user_facing_errors import humanize_error
 
@@ -472,35 +473,17 @@ def convert_xls_cached(
     ``convert_fn`` returns ``(temp_xlsx_path, conversion_mode)``. Password-protected
     ``.xls`` files force ``allow_disk_cache=False`` (0 bytes written to L2).
     """
-    from core.office_parse_cache import (
-        NS_EXCEL_XLS_CONVERT,
-        NS_EXCEL_XLS_CONVERT_META,
-        get_or_build_converted_file,
-        is_valid_zip_file,
-        xls_converter_parser_ver,
-    )
-    from core.parse_cache import parse_cache_enabled
-
     source = Path(xls_path)
-    if not parse_cache_enabled() or not source.is_file():
-        return convert_fn()
 
     def _build() -> tuple[Path, dict[str, object]]:
         out_path, mode = convert_fn()
         return Path(out_path), {"schema": 1, "conversion_mode": str(mode)}
 
-    out_path, meta, from_cache = get_or_build_converted_file(
+    out_path, meta, from_cache = office_parse_cache.get_or_build_xls_conversion(
         source,
-        namespace=NS_EXCEL_XLS_CONVERT,
-        meta_namespace=NS_EXCEL_XLS_CONVERT_META,
-        ext="xlsx",
-        parser_ver=xls_converter_parser_ver(),
-        opts={"allow_fallback": bool(allow_fallback)},
+        allow_fallback=allow_fallback,
         dest_factory=lambda: _get_temp_xlsx_path(source),
         builder=_build,
-        validator=is_valid_zip_file,
-        # xlrd 纯取值（公式变数值）不缓存：下次重试 LibreOffice，失败时照常发 WARN。
-        cacheable=lambda m: m.get("conversion_mode") != "compatibility_fallback",
     )
     mode = str(meta.get("conversion_mode") or "compatibility_fallback")
     if from_cache:

@@ -38,6 +38,7 @@ from xml.etree import ElementTree
 
 from loguru import logger
 
+from core import office_parse_cache
 from core.user_facing_errors import humanize_error
 
 LEGACY_PPT_SUFFIXES = (".ppt", ".pps")
@@ -581,14 +582,6 @@ class PptConversionCache:
         self._entries: dict[str, _CacheEntry] = {}
 
     def convert(self, path: str | Path) -> PptConversionResult:
-        from core.office_parse_cache import (
-            NS_PPT_CONVERT,
-            NS_PPT_CONVERT_META,
-            get_or_build_converted_file,
-            ppt_converter_parser_ver,
-        )
-        from core.parse_cache import parse_cache_enabled
-
         source = Path(path)
         key, size, mtime_ns = self._stat(source)
         with self._lock:
@@ -602,7 +595,7 @@ class PptConversionCache:
                     entry = None
             if entry is None:
                 digest = _file_digest(source)
-                if self._persistent and parse_cache_enabled():
+                if self._persistent:
                     try:
                         def _build() -> tuple[Path, dict[str, object]]:
                             res = self._converter(source)
@@ -613,19 +606,11 @@ class PptConversionCache:
                                 "fallback_messages": list(res.fallback_messages),
                             }
 
-                        out_path, meta, from_cache = get_or_build_converted_file(
+                        out_path, meta, from_cache = office_parse_cache.get_or_build_ppt_conversion(
                             source,
-                            namespace=NS_PPT_CONVERT,
-                            meta_namespace=NS_PPT_CONVERT_META,
-                            ext="pptx",
-                            parser_ver=ppt_converter_parser_ver(),
-                            opts={},
                             dest_factory=lambda: _temp_pptx_path(source),
                             builder=_build,
                             validator=_is_valid_pptx_quiet,
-                            # 只缓存首选路径的结果；前一条路失败后退下来的产物下次重试。
-                            cacheable=lambda m: not m.get("fallback_messages"),
-                            src_sha256=digest,
                         )
                         raw_msgs = meta.get("fallback_messages")
                         fallback_messages = (
@@ -663,26 +648,8 @@ class PptConversionCache:
         """这个文件用完了（写出后，或转换失败要让下次重试）：忘掉它，删掉临时文件。"""
         with self._lock:
             self._drop(str(Path(path).resolve()))
-        if not (invalidate_disk and self._persistent):
-            return
-        from core.parse_cache import parse_cache_enabled
-
-        if not parse_cache_enabled():
-            return  # 缓存关闭时不探测 LibreOffice，和 main 一样。
-        from core.office_parse_cache import (
-            NS_PPT_CONVERT,
-            NS_PPT_CONVERT_META,
-            invalidate_converted_file,
-            ppt_converter_parser_ver,
-        )
-
-        invalidate_converted_file(
-            Path(path),
-            namespace=NS_PPT_CONVERT,
-            meta_namespace=NS_PPT_CONVERT_META,
-            parser_ver=ppt_converter_parser_ver(),
-            opts={},
-        )
+        if invalidate_disk and self._persistent:
+            office_parse_cache.invalidate_ppt_conversion(Path(path))
 
     def cleanup(self) -> None:
         with self._lock:

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from core import office_parse_cache
 from core.user_facing_errors import humanize_error
 
 SUPPORTED_WORD_SUFFIXES = {".docx", ".doc"}
@@ -70,26 +71,6 @@ def convert_doc_to_docx(
     if not is_legacy_word_doc(source_path):
         raise WordConversionError(f"不是旧版 .doc 文件：{source_path}")
 
-    from core.office_parse_cache import (
-        NS_WORD_DOC_CONVERT,
-        NS_WORD_DOC_CONVERT_META,
-        get_or_build_converted_file,
-        word_converter_parser_ver,
-    )
-    from core.parse_cache import parse_cache_enabled
-
-    if not parse_cache_enabled() or not source_path.is_file():
-        return _convert_doc_to_docx_uncached(
-            source_path,
-            prefer_native_word=prefer_native_word,
-            allow_compatibility_fallback=allow_compatibility_fallback,
-        )
-
-    opts = {
-        "allow_fallback": bool(allow_compatibility_fallback),
-        "fidelity_pref": "high" if prefer_native_word else "compat",
-    }
-
     def _build() -> tuple[Path, dict[str, object]]:
         res = _convert_doc_to_docx_uncached(
             source_path,
@@ -103,18 +84,13 @@ def convert_doc_to_docx(
             "fallback_messages": list(res.fallback_messages),
         }
 
-    out_path, meta, from_cache = get_or_build_converted_file(
+    out_path, meta, from_cache = office_parse_cache.get_or_build_doc_conversion(
         source_path,
-        namespace=NS_WORD_DOC_CONVERT,
-        meta_namespace=NS_WORD_DOC_CONVERT_META,
-        ext="docx",
-        parser_ver=word_converter_parser_ver(),
-        opts=opts,
+        prefer_native_word=prefer_native_word,
+        allow_compatibility_fallback=allow_compatibility_fallback,
         dest_factory=lambda: _get_temp_docx_path(source_path),
         builder=_build,
         validator=_is_valid_docx_quiet,
-        # Only the first-choice path is cached; a fallback after a failure retries next time.
-        cacheable=lambda m: not m.get("fallback_messages"),
     )
     method = str(meta.get("method") or "本地 Word")
     fidelity = str(meta.get("fidelity") or "high_fidelity")
@@ -429,6 +405,14 @@ def _find_soffice() -> Path | None:
         if found:
             return Path(found)
     return None
+
+
+def find_soffice() -> Path | None:
+    """Return the installed LibreOffice ``soffice`` executable, or ``None``."""
+    return _find_soffice()
+
+
+office_parse_cache.register_soffice_finder(find_soffice)
 
 
 def _get_temp_docx_path(original_path: Path) -> Path:

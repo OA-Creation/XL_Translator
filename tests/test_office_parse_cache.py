@@ -843,7 +843,7 @@ class CacheKeyCoverageTests(_OfficeCacheBase):
             lambda: opc.adapter_parse_parser_ver("text", "1.0.0", TEXT_ADAPTER_DIR),
         ]
         before = [fn() for fn in funcs]
-        with patch.object(opc, "APP_VERSION", "999.0.0"):
+        with patch("core.parse_cache.APP_VERSION", "999.0.0"):
             after = [fn() for fn in funcs]
         for old, new in zip(before, after, strict=True):
             self.assertNotEqual(old, new)
@@ -1251,7 +1251,7 @@ class EndToEndByteIdenticalTests(_OfficeCacheBase):
         set_parse_cache_enabled(False)
         probe = patch.object(opc, "is_password_protected_office_file", side_effect=AssertionError("probe"))
         lo_probe = patch.object(opc, "ppt_converter_parser_ver", side_effect=AssertionError("lo probe"))
-        wrapper = patch("core.adapter_runner._CachedAdapterHost", side_effect=AssertionError("wrapper"))
+        wrapper = patch("core.office_parse_cache._CachedAdapterHost", side_effect=AssertionError("wrapper"))
         with probe as probe_mock, lo_probe as lo_mock, wrapper as wrapper_mock:
             self.assertTrue(opc.disk_cache_allowed(WORD_FIXTURE))
             self._run_word(WORD_FIXTURE, self.work / "word_off")
@@ -1376,6 +1376,57 @@ class EndToEndByteIdenticalTests(_OfficeCacheBase):
         parts_off = _run_and_rewrite("off", cache_on=False)
         parts_on = _run_and_rewrite("on", cache_on=True)
         self.assertEqual(parts_off, parts_on)
+
+    def test_encrypted_office_l1_facts_released_after_task_scope(self) -> None:
+        """Encrypted / disk-denied Office facts share L1 inside task_scope() and vanish on exit."""
+        from core import office_parse_cache as opc
+        from core.parse_cache import task_scope
+
+        src = _make_sample_docx(self.work / "confidential.docx")
+        cache = default_parse_cache()
+        cache.clear_all()
+        builds = 0
+
+        def _build() -> dict:
+            nonlocal builds
+            builds += 1
+            return {"schema": opc.WORD_FACTS_SCHEMA, "scan_stats": {"paragraph_count": 1}}
+
+        # Outside task_scope(): disk-denied entry is never retained in L1 or L2.
+        opc.get_or_build_word_parse_facts(src, builder=_build, allow_disk_cache=False)
+        self.assertEqual(_l2_total_bytes(cache.root), 0)
+        self.assertEqual(cache.memory.stats()["light_entries"], 0)
+
+        # Inside task_scope(): reused within the task, then wiped when the task finishes.
+        with task_scope():
+            opc.get_or_build_word_parse_facts(src, builder=_build, allow_disk_cache=False)
+            opc.get_or_build_word_parse_facts(src, builder=_build, allow_disk_cache=False)
+            self.assertEqual(builds, 2)
+            self.assertEqual(cache.memory.stats()["light_entries"], 1)
+            self.assertEqual(_l2_total_bytes(cache.root), 0)
+
+        self.assertEqual(cache.memory.stats()["light_entries"], 0)
+        self.assertEqual(_l2_total_bytes(cache.root), 0)
+        opc.get_or_build_word_parse_facts(src, builder=_build, allow_disk_cache=False)
+        self.assertEqual(builds, 3)
+
+    def test_entrypoints_do_not_call_parse_cache_enabled(self) -> None:
+        """Switch checks live in parse_cache / office_parse_cache, never in parser/runner entrypoints."""
+        entrypoints = (
+            "adapters/pptx/adapter.py",
+            "core/adapter_runner.py",
+            "core/file_scanner.py",
+            "core/ppt_converter.py",
+            "core/pptx_text.py",
+            "core/task_runner.py",
+            "core/word_converter.py",
+            "core/word_document.py",
+            "core/word_task_runner.py",
+            "core/xls_converter.py",
+        )
+        for rel in entrypoints:
+            text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("parse_cache_enabled", text, rel)
 
 
 if __name__ == "__main__":

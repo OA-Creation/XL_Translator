@@ -18,6 +18,7 @@ from typing import Any
 from loguru import logger
 from lxml import etree
 
+from core import office_parse_cache
 from core.source_stats import DEFAULT_TIME_BUDGET_SECONDS, ScanBudget, file_size, xml_parts_size
 from core.user_facing_errors import humanize_error
 from core.output_metadata import is_translation_output
@@ -592,13 +593,24 @@ def _xlsx_has_formula_tags(path: Path) -> bool:
     return False
 
 
+def _xlsx_fact_modules() -> tuple[Any, Any, Any, Any]:
+    """Deferred import so startup does not pull in openpyxl, docx, or xlsx_patcher."""
+    from core import openpyxl_compat, xlsx_charts, xlsx_embedded_text, xlsx_rich_text
+
+    return openpyxl_compat, xlsx_charts, xlsx_embedded_text, xlsx_rich_text
+
+
+def _xlrd_module() -> Any:
+    """Deferred import so startup does not pull in xlrd."""
+    import xlrd
+
+    return xlrd
+
+
 def _build_xlsx_parse_facts(path: Path) -> dict[str, Any]:
     """Parse an ``.xlsx`` workbook into option-independent ``excel.parse_facts``."""
-    from core.office_parse_cache import EXCEL_FACTS_SCHEMA
-    from core.openpyxl_compat import load_workbook
-    from core.xlsx_charts import collect_chart_units
-    from core.xlsx_embedded_text import collect_embedded_units
-    from core.xlsx_rich_text import collect_marked_sources
+    openpyxl_compat, xlsx_charts, xlsx_embedded_text, xlsx_rich_text = _xlsx_fact_modules()
+    load_workbook = openpyxl_compat.load_workbook
 
     display_text_counts: dict[str, int] = {}
     text_cell_count = 0
@@ -639,7 +651,7 @@ def _build_xlsx_parse_facts(path: Path) -> dict[str, Any]:
     image_count, shape_text_count, comment_count = _count_xlsx_images_and_shapes(path)
 
     try:
-        marked_sources = collect_marked_sources(path, wanted=None)
+        marked_sources = xlsx_rich_text.collect_marked_sources(path, wanted=None)
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"收集 Excel 富文本标记失败（{path.name}）：{exc!r}")
         marked_sources = {}
@@ -647,7 +659,7 @@ def _build_xlsx_parse_facts(path: Path) -> dict[str, Any]:
     embedded_ok = True
     embedded_units: list[dict[str, str]] = []
     try:
-        for unit in collect_embedded_units(path, shapes=True, comments=True, coverage=None):
+        for unit in xlsx_embedded_text.collect_embedded_units(path, shapes=True, comments=True, coverage=None):
             embedded_units.append(
                 {
                     "key": unit.key,
@@ -663,14 +675,14 @@ def _build_xlsx_parse_facts(path: Path) -> dict[str, Any]:
     chart_texts: list[str] = []
     new_charts = 0
     try:
-        units, new_charts = collect_chart_units(path, coverage=None)
+        units, new_charts = xlsx_charts.collect_chart_units(path, coverage=None)
         chart_texts = [unit.text for unit in units]
     except Exception as exc:  # noqa: BLE001 - 读不出来留给执行器按原逻辑提示
         logger.debug(f"缓存收集 Excel 图表失败（{path.name}）：{exc!r}")
         chart_ok = False
 
     return {
-        "schema": EXCEL_FACTS_SCHEMA,
+        "schema": office_parse_cache.EXCEL_FACTS_SCHEMA,
         "format": "xlsx",
         "sheets": sheets,
         "text_cell_count": text_cell_count,
@@ -690,10 +702,7 @@ def _build_xlsx_parse_facts(path: Path) -> dict[str, Any]:
 
 def _build_xls_scan_facts(path: Path) -> dict[str, Any]:
     """Scan a legacy ``.xls`` workbook into minimal ``excel.parse_facts``."""
-    import xlrd
-
-    from core.office_parse_cache import EXCEL_FACTS_SCHEMA
-
+    xlrd = _xlrd_module()
     wb = xlrd.open_workbook(str(path), on_demand=True)
     try:
         sheets = list(wb.sheet_names())
@@ -701,11 +710,19 @@ def _build_xls_scan_facts(path: Path) -> dict[str, Any]:
     finally:
         wb.release_resources()
     return {
-        "schema": EXCEL_FACTS_SCHEMA,
+        "schema": office_parse_cache.EXCEL_FACTS_SCHEMA,
         "format": "xls",
         "sheets": sheets,
         "text_cell_count": text_cell_count,
     }
+
+
+def build_excel_parse_facts(path: str | Path) -> dict[str, Any]:
+    """Build uncached ``excel.parse_facts`` for ``.xlsx`` or ``.xls``."""
+    file_path = Path(path)
+    if file_path.suffix.lower() == ".xls":
+        return _build_xls_scan_facts(file_path)
+    return _build_xlsx_parse_facts(file_path)
 
 
 def get_excel_parse_facts(
@@ -714,41 +731,36 @@ def get_excel_parse_facts(
     allow_disk_cache: bool | None = None,
 ) -> dict[str, Any]:
     """Return cached or freshly built ``excel.parse_facts`` for ``.xlsx`` / ``.xls``."""
-    from core.office_parse_cache import get_or_build_excel_parse_facts
-
     file_path = Path(path)
-    if file_path.suffix.lower() == ".xls":
-        return get_or_build_excel_parse_facts(
-            file_path,
-            builder=lambda: _build_xls_scan_facts(file_path),
-            allow_disk_cache=allow_disk_cache,
-        )
-    return get_or_build_excel_parse_facts(
+    return office_parse_cache.get_or_build_excel_parse_facts(
         file_path,
-        builder=lambda: _build_xlsx_parse_facts(file_path),
+        builder=lambda: build_excel_parse_facts(file_path),
         allow_disk_cache=allow_disk_cache,
     )
 
 
-def _build_file_item(path: Path, *, root: Path | None = None) -> FileItem:
-    from core.parse_cache import parse_cache_enabled
+def _scan_file_item_counts_from_facts(
+    facts: dict[str, Any], *, is_xls: bool
+) -> tuple[list[str], int, int | None, int | None, int | None]:
+    raw_sheets = facts.get("sheets")
+    sheets = [str(s) for s in raw_sheets] if isinstance(raw_sheets, list) else []
+    text_cell_count = int(facts.get("text_cell_count", 0) or 0)
+    if is_xls:
+        return sheets, text_cell_count, None, None, None
+    return (
+        sheets,
+        text_cell_count,
+        int(facts.get("image_count", 0) or 0),
+        int(facts.get("shape_text_count", 0) or 0),
+        int(facts.get("comment_count", 0) or 0),
+    )
 
-    is_xls = path.suffix.lower() == ".xls"
-    if parse_cache_enabled():
-        facts = get_excel_parse_facts(path)
-        raw_sheets = facts.get("sheets")
-        sheets = [str(s) for s in raw_sheets] if isinstance(raw_sheets, list) else []
-        text_cell_count = int(facts.get("text_cell_count", 0) or 0)
-        if is_xls:
-            image_count = None
-            shape_text_count = None
-            comment_count = None
-        else:
-            image_count = int(facts.get("image_count", 0) or 0)
-            shape_text_count = int(facts.get("shape_text_count", 0) or 0)
-            comment_count = int(facts.get("comment_count", 0) or 0)
-    elif is_xls:
-        import xlrd
+
+def _scan_file_item_counts_uncached(
+    path: Path, *, is_xls: bool
+) -> tuple[list[str], int, int | None, int | None, int | None]:
+    if is_xls:
+        xlrd = _xlrd_module()
         wb = xlrd.open_workbook(str(path), on_demand=True)
         try:
             sheets = wb.sheet_names()
@@ -758,18 +770,28 @@ def _build_file_item(path: Path, *, root: Path | None = None) -> FileItem:
         # .xls（BIFF 老格式）扫描阶段读不到图片/文本框：这些部件是 OOXML
         # 概念，.xls 要先经 Excel COM 转换成 .xlsx 才谈得上。用 None 表示
         # 「未知」，不要猜成 0（那会被误读成「确认没有」）。
-        image_count = None
-        shape_text_count = None
-        comment_count = None
-    else:
-        from core.openpyxl_compat import load_workbook
-        wb = load_workbook(str(path), read_only=True, data_only=True)
-        try:
-            sheets = wb.sheetnames
-            text_cell_count = _count_xlsx_text_cells(wb)
-        finally:
-            wb.close()
-        image_count, shape_text_count, comment_count = _count_xlsx_images_and_shapes(path)
+        return sheets, text_cell_count, None, None, None
+    load_workbook = _xlsx_fact_modules()[0].load_workbook
+    wb = load_workbook(str(path), read_only=True, data_only=True)
+    try:
+        sheets = wb.sheetnames
+        text_cell_count = _count_xlsx_text_cells(wb)
+    finally:
+        wb.close()
+    image_count, shape_text_count, comment_count = _count_xlsx_images_and_shapes(path)
+    return sheets, text_cell_count, image_count, shape_text_count, comment_count
+
+
+def _build_file_item(path: Path, *, root: Path | None = None) -> FileItem:
+    is_xls = path.suffix.lower() == ".xls"
+    sheets, text_cell_count, image_count, shape_text_count, comment_count = (
+        office_parse_cache.with_excel_parse_facts(
+            path,
+            build_facts=lambda: build_excel_parse_facts(path),
+            from_facts=lambda facts: _scan_file_item_counts_from_facts(facts, is_xls=is_xls),
+            uncached=lambda: _scan_file_item_counts_uncached(path, is_xls=is_xls),
+        )
+    )
 
     size_kb = path.stat().st_size / 1024
 

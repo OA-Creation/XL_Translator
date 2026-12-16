@@ -1,7 +1,10 @@
 """Office (Word / Excel / PPT) and format-adapter parse cache helpers.
 
-Built on :mod:`core.parse_cache` (PR 4 of item 184). Covers the seven Office
-and adapter namespaces defined in the shared parse cache design:
+Built on :mod:`core.parse_cache` unified entry points (``get_or_compute``,
+``get_or_build_file_copy``, ``register_disk_policy``, ``task_scope``,
+``code_fingerprint``, ``parser_version``, ``register_memory_cache_clearer``).
+
+Covers the seven Office and adapter namespaces:
 
 - ``word.doc_convert`` (Tier B ``.docx`` + Tier A metadata): legacy ``.doc -> .docx``
 - ``word.prepared`` (Tier B ``.docx`` + Tier A metadata): numbering-normalized +
@@ -22,18 +25,17 @@ and adapter namespaces defined in the shared parse cache design:
 Privacy & safety guarantees:
 - Content SHA-256 keys only: source paths and filenames are never stored in cache
   keys, ``parser_ver``, options, or L2 payloads.
-- Password-protected Office files (encrypted OOXML, BIFF8 ``FILEPASS`` ``.xls``,
-  MS-DOC FIB ``fEncrypted`` ``.doc``, MS-PPT encrypted ``.ppt``/``.pps``, or
-  ZIP-encrypted packages) force ``allow_disk_cache=False`` and write 0 bytes to L2.
-- Tier B blobs returned by :meth:`SharedParseCache.get_blob_path` are always
-  copied immediately into a fresh caller-owned temp file; paths inside the cache
-  are never returned or retained for later use.
-- ``TRANSLATOR_PARSE_CACHE=0`` completely bypasses all caching.
+- Password-protected Office files (and temp files converted from them) are denied
+  L2 disk caching via ``register_disk_policy`` and their L1 entries live only inside
+  an active ``task_scope()``.
+- Tier B blobs are always copied atomically into a fresh caller-owned temp file;
+  paths inside ``cache/parse-v1/`` are never returned or retained.
+- When ``parse_cache_enabled()`` is False, all entry points invoke the original
+  unmodified function directly with zero probes or extra work.
 """
 
 from __future__ import annotations
 
-import hashlib
 import importlib.metadata
 import os
 import platform
@@ -42,20 +44,30 @@ import shutil
 import struct
 import threading
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from loguru import logger
 
-from app_meta import APP_VERSION
-
 from core.parse_cache import (
     SharedParseCache,
-    SingleFlightCancelled,
+    code_fingerprint,
     default_parse_cache,
+    disk_cache_allowed,
     parse_cache_enabled,
+    parser_version,
+    register_disk_policy,
+    register_memory_cache_clearer,
 )
+from translator_adapter import TextUnit
+
+try:
+    import xlrd as _xlrd
+except ImportError:
+    _xlrd = None
+
+T = TypeVar("T")
 
 # ── Namespaces & parser versions ──────────────────────────────────────────────
 
@@ -94,6 +106,9 @@ _OOXML_SUFFIXES = frozenset({".docx", ".xlsx", ".pptx", ".pptm", ".ppsx", ".potx
 _LEGACY_DOC_SUFFIXES = frozenset({".doc"})
 _LEGACY_XLS_SUFFIXES = frozenset({".xls"})
 _LEGACY_PPT_SUFFIXES = frozenset({".ppt", ".pps"})
+_OFFICE_SUFFIXES = (
+    _OOXML_SUFFIXES | _LEGACY_DOC_SUFFIXES | _LEGACY_XLS_SUFFIXES | _LEGACY_PPT_SUFFIXES
+)
 
 # Adapter options that only affect write-back (never extract output).
 # ``target_lang`` is NOT here: the adapter protocol lets ``extract`` see the target
@@ -110,10 +125,9 @@ ADAPTER_WRITE_ONLY_OPTION_KEYS = frozenset(
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # Source files whose code decides what each cached result contains. Their content
-# hash goes into ``parser_ver`` (with ``APP_VERSION`` as the backstop for packaged
-# builds, where the ``.py`` files may not exist on disk), so changing extraction
-# code never reuses facts or prepared files written by older code.
-# tests/test_office_parse_cache.py checks every listed file exists.
+# hash goes into ``parser_ver`` (with ``APP_VERSION`` via ``parser_version`` as
+# the backstop for packaged builds). tests/test_office_parse_cache.py checks
+# every listed file exists.
 WORD_CONV_CODE = ("core/word_converter.py",)
 WORD_PREP_CODE = (
     "core/word_task_runner.py",
@@ -159,15 +173,27 @@ PPTX_PARSE_CODE = (
     "core/opc_package.py",
     "translator_adapter/labels.py",
 )
-# Adapter SDK shared by bundled adapters and extensions (encoding detection etc.).
 ADAPTER_SDK_DIR = "translator_adapter"
 _ADAPTER_DIR_SKIP = frozenset({"__pycache__", "samples", ".git"})
 
 _dist_version_lock = threading.Lock()
 _dist_version_cache: dict[str, str] = {}
 
+_soffice_finder_lock = threading.Lock()
+_soffice_finder: Callable[[], Path | None] | None = None
+
+_disk_denied_lock = threading.Lock()
+_disk_denied_paths: set[str] = set()
+
 
 # ── Library & external tool fingerprinting (no paths in keys) ─────────────────
+
+
+def register_soffice_finder(finder: Callable[[], Path | None]) -> None:
+    """Register the LibreOffice binary locator (avoids importing ``word_converter`` here)."""
+    with _soffice_finder_lock:
+        global _soffice_finder
+        _soffice_finder = finder
 
 
 def _dist_version(name: str) -> str:
@@ -185,34 +211,19 @@ def _dist_version(name: str) -> str:
     return version
 
 
-def _hash_files(digest: Any, files: list[tuple[str, Path]], cache: SharedParseCache | None) -> None:
-    target = cache if cache is not None else default_parse_cache()
-    for label, file_path in files:
-        try:
-            file_sha = target.hash_file(file_path) if file_path.is_file() else "missing"
-        except OSError as exc:
-            logger.debug(f"[解析缓存] 读取解析代码哈希失败：{exc!r}")
-            file_sha = "error"
-        digest.update(f"{label}={file_sha}\n".encode())
+def _repo_code_part(rel_paths: tuple[str, ...]) -> str:
+    return f"code={code_fingerprint(_REPO_ROOT / rel for rel in rel_paths)}"
 
 
-def _code_fingerprint(rel_paths: tuple[str, ...], cache: SharedParseCache | None = None) -> str:
-    """``app=<version>|code=<hash>`` over the given repo-relative source files."""
-    digest = hashlib.sha256()
-    _hash_files(digest, [(rel, _REPO_ROOT / rel) for rel in rel_paths], cache)
-    return f"app={APP_VERSION}|code={digest.hexdigest()[:16]}"
-
-
-def _dir_files(directory: Path) -> list[tuple[str, Path]]:
+def _filtered_dir_files(directory: Path) -> list[Path]:
     if not directory.is_dir():
-        return [(directory.name, directory)]
-    files: list[tuple[str, Path]] = []
-    for item in sorted(directory.rglob("*")):
-        rel = item.relative_to(directory)
-        if any(part in _ADAPTER_DIR_SKIP for part in rel.parts) or not item.is_file():
-            continue
-        files.append((rel.as_posix(), item))
-    return files
+        return [directory]
+    return [
+        item
+        for item in sorted(directory.rglob("*"))
+        if item.is_file()
+        and not any(part in _ADAPTER_DIR_SKIP for part in item.relative_to(directory).parts)
+    ]
 
 
 def _binary_stat_fingerprint(path: Path | None) -> str:
@@ -220,8 +231,7 @@ def _binary_stat_fingerprint(path: Path | None) -> str:
     if path is None:
         return "none"
     try:
-        resolved = Path(path).resolve()
-        st = resolved.stat()
+        st = Path(path).resolve().stat()
     except OSError as exc:
         logger.debug(f"[解析缓存] 读取外部工具状态失败：{exc!r}")
         return "missing"
@@ -247,11 +257,30 @@ def _macos_bundle_version(app_path: Path) -> str:
         return "unknown"
 
 
-def _soffice_fingerprint() -> str:
-    try:
-        from core.word_converter import _find_soffice
+def _find_soffice_fallback() -> Path | None:
+    candidates: list[Path] = []
+    if platform.system() == "Darwin":
+        candidates.append(Path("/Applications/LibreOffice.app/Contents/MacOS/soffice"))
+    elif platform.system() == "Windows":
+        for env_name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            base = os.environ.get(env_name)
+            if base:
+                candidates.append(Path(base) / "LibreOffice" / "program" / "soffice.exe")
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    for executable in ("soffice", "libreoffice"):
+        found = shutil.which(executable)
+        if found:
+            return Path(found)
+    return None
 
-        soffice = _find_soffice()
+
+def _soffice_fingerprint() -> str:
+    with _soffice_finder_lock:
+        finder = _soffice_finder
+    try:
+        soffice = finder() if finder is not None else _find_soffice_fallback()
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"[解析缓存] 探测 LibreOffice 失败：{exc!r}")
         return "none"
@@ -279,20 +308,30 @@ def word_converter_parser_ver() -> str:
     else:
         word_fp = "none"
         tu_fp = "none"
-    return (
-        f"{WORD_CONV_VER}|{_code_fingerprint(WORD_CONV_CODE)}|sys={system}|word={word_fp}"
-        f"|lo={_soffice_fingerprint()}|tu={tu_fp}"
+    return parser_version(
+        WORD_CONV_VER,
+        _repo_code_part(WORD_CONV_CODE),
+        f"sys={system}",
+        f"word={word_fp}",
+        f"lo={_soffice_fingerprint()}",
+        f"tu={tu_fp}",
     )
 
 
 def word_prepared_parser_ver() -> str:
-    return f"{WORD_PREP_VER}|{_code_fingerprint(WORD_PREP_CODE)}|docx={_dist_version('python-docx')}"
+    return parser_version(
+        WORD_PREP_VER,
+        _repo_code_part(WORD_PREP_CODE),
+        f"docx={_dist_version('python-docx')}",
+    )
 
 
 def word_parse_parser_ver() -> str:
-    return (
-        f"{WORD_PARSE_VER}|{_code_fingerprint(WORD_PARSE_CODE)}"
-        f"|docx={_dist_version('python-docx')}|lxml={_dist_version('lxml')}"
+    return parser_version(
+        WORD_PARSE_VER,
+        _repo_code_part(WORD_PARSE_CODE),
+        f"docx={_dist_version('python-docx')}",
+        f"lxml={_dist_version('lxml')}",
     )
 
 
@@ -304,17 +343,24 @@ def xls_converter_parser_ver() -> str:
         excel_fp = f"win-com:{_dist_version('xlwings')}"
     else:
         excel_fp = "none"
-    return (
-        f"{XLS_CONV_VER}|{_code_fingerprint(XLS_CONV_CODE)}|sys={system}|excel={excel_fp}"
-        f"|lo={_soffice_fingerprint()}"
-        f"|xlrd={_dist_version('xlrd')}|openpyxl={_dist_version('openpyxl')}"
+    return parser_version(
+        XLS_CONV_VER,
+        _repo_code_part(XLS_CONV_CODE),
+        f"sys={system}",
+        f"excel={excel_fp}",
+        f"lo={_soffice_fingerprint()}",
+        f"xlrd={_dist_version('xlrd')}",
+        f"openpyxl={_dist_version('openpyxl')}",
     )
 
 
 def excel_parse_parser_ver() -> str:
-    return (
-        f"{EXCEL_PARSE_VER}|{_code_fingerprint(EXCEL_PARSE_CODE)}|openpyxl={_dist_version('openpyxl')}"
-        f"|xlrd={_dist_version('xlrd')}|lxml={_dist_version('lxml')}"
+    return parser_version(
+        EXCEL_PARSE_VER,
+        _repo_code_part(EXCEL_PARSE_CODE),
+        f"openpyxl={_dist_version('openpyxl')}",
+        f"xlrd={_dist_version('xlrd')}",
+        f"lxml={_dist_version('lxml')}",
     )
 
 
@@ -326,16 +372,21 @@ def ppt_converter_parser_ver() -> str:
         ppt_fp = f"win-com:{_dist_version('pywin32')}"
     else:
         ppt_fp = "none"
-    return (
-        f"{PPT_CONV_VER}|{_code_fingerprint(PPT_CONV_CODE)}|sys={system}|ppt={ppt_fp}"
-        f"|lo={_soffice_fingerprint()}"
+    return parser_version(
+        PPT_CONV_VER,
+        _repo_code_part(PPT_CONV_CODE),
+        f"sys={system}",
+        f"ppt={ppt_fp}",
+        f"lo={_soffice_fingerprint()}",
     )
 
 
-def pptx_parse_parser_ver(cache: SharedParseCache | None = None) -> str:
-    return (
-        f"{ADAPTER_PARSE_VER}|id=pptx|{_code_fingerprint(PPTX_PARSE_CODE, cache)}"
-        f"|lxml={_dist_version('lxml')}"
+def pptx_parse_parser_ver() -> str:
+    return parser_version(
+        ADAPTER_PARSE_VER,
+        "id=pptx",
+        _repo_code_part(PPTX_PARSE_CODE),
+        f"lxml={_dist_version('lxml')}",
     )
 
 
@@ -343,16 +394,16 @@ def adapter_parse_parser_ver(
     manifest_id: str,
     manifest_version: str,
     adapter_dir: Path,
-    cache: SharedParseCache | None = None,
 ) -> str:
     """Key over every file in the adapter folder plus the shared adapter SDK."""
-    digest = hashlib.sha256()
-    _hash_files(digest, _dir_files(Path(adapter_dir)), cache)
-    sdk_digest = hashlib.sha256()
-    _hash_files(sdk_digest, _dir_files(_REPO_ROOT / ADAPTER_SDK_DIR), cache)
-    return (
-        f"{ADAPTER_PARSE_VER}|id={manifest_id}|ver={manifest_version}|app={APP_VERSION}"
-        f"|code={digest.hexdigest()[:16]}|sdk={sdk_digest.hexdigest()[:16]}"
+    code_fp = code_fingerprint(_filtered_dir_files(Path(adapter_dir)))
+    sdk_fp = code_fingerprint(_filtered_dir_files(_REPO_ROOT / ADAPTER_SDK_DIR))
+    return parser_version(
+        ADAPTER_PARSE_VER,
+        f"id={manifest_id}",
+        f"ver={manifest_version}",
+        f"code={code_fp}",
+        f"sdk={sdk_fp}",
     )
 
 
@@ -360,8 +411,6 @@ def adapter_parse_parser_ver(
 
 
 _ENDOFCHAIN = 0xFFFFFFFE
-_FREESECT = 0xFFFFFFFF
-_NOSTREAM = 0xFFFFFFFF
 
 
 def _ole2_read_directory_and_streams(data: bytes) -> tuple[set[str], dict[str, bytes]]:
@@ -388,16 +437,12 @@ def _ole2_read_directory_and_streams(data: bytes) -> tuple[set[str], dict[str, b
         difat_start = struct.unpack_from("<I", data, 0x44)[0]
         difat_count = struct.unpack_from("<I", data, 0x48)[0]
 
-        def _sector_offset(sid: int) -> int:
-            return (sid + 1) * sector_size
-
         def _read_sector(sid: int) -> bytes:
-            off = _sector_offset(sid)
+            off = (sid + 1) * sector_size
             if off < 0 or off + sector_size > len(data):
                 return b""
             return data[off : off + sector_size]
 
-        # Collect FAT sector IDs from header DIFAT (109 entries) + extra DIFAT chain.
         fat_sids: list[int] = []
         for idx in range(109):
             sid = struct.unpack_from("<I", data, 0x4C + idx * 4)[0]
@@ -502,16 +547,7 @@ def _ole2_read_directory_and_streams(data: bytes) -> tuple[set[str], dict[str, b
 
 
 def is_password_protected_office_file(path: str | Path) -> bool:
-    """Return True if an Office file appears to be password-protected / encrypted.
-
-    Covers:
-    - Modern OOXML (``.docx``/``.xlsx``/``.pptx``/``.pptm``/``.ppsx``/``.potx``)
-      wrapped in an OLE2 ``EncryptedPackage`` container or ZIP-level encryption.
-    - Legacy ``.xls`` with BIFF8 ``FILEPASS`` record or OLE2 ``EncryptedPackage``.
-    - Legacy ``.doc`` with MS-DOC FIB ``fEncrypted`` bit (0x0100) or ``EncryptedPackage``.
-    - Legacy ``.ppt`` / ``.pps`` with encrypted ``Current User`` header token
-      (``0xF3D1C4DF``) or ``EncryptedPackage`` / ``EncryptedSummary`` streams.
-    """
+    """Return True if an Office file appears to be password-protected / encrypted."""
     file_path = Path(path)
     if not file_path.is_file():
         return False
@@ -524,7 +560,6 @@ def is_password_protected_office_file(path: str | Path) -> bool:
         return False
 
     if suffix in _OOXML_SUFFIXES:
-        # Password-protected OOXML is stored in an OLE2 container (EncryptedPackage).
         if head == _OLE2_MAGIC:
             return True
         if head[:4] == _ZIP_MAGIC:
@@ -539,12 +574,10 @@ def is_password_protected_office_file(path: str | Path) -> bool:
     if head != _OLE2_MAGIC:
         return False
 
-    if suffix in _LEGACY_XLS_SUFFIXES:
+    if suffix in _LEGACY_XLS_SUFFIXES and _xlrd is not None:
         try:
-            import xlrd
-
             with open(os.devnull, "w", encoding="utf-8") as quiet:
-                book = xlrd.open_workbook(
+                book = _xlrd.open_workbook(
                     str(file_path),
                     formatting_info=False,
                     on_demand=True,
@@ -557,7 +590,6 @@ def is_password_protected_office_file(path: str | Path) -> bool:
                 return True
             logger.debug(f"[解析缓存] xlrd 检测 .xls 加密状态返回异常（非加密）：{exc!r}")
 
-    # Inspect OLE2 container directory and stream headers (cap read at 8 MiB for safety).
     try:
         file_size = file_path.stat().st_size
         read_limit = min(file_size, 8 * 1024 * 1024)
@@ -589,14 +621,42 @@ def is_password_protected_office_file(path: str | Path) -> bool:
     return False
 
 
-# ── Safe Tier B blob copy & SingleFlight helpers ──────────────────────────────
+def mark_disk_denied(path: str | Path) -> None:
+    """Propagate disk-cache denial onto a temp file converted/prepared from an encrypted source."""
+    try:
+        resolved = str(Path(path).resolve())
+    except OSError as exc:
+        logger.debug(f"[解析缓存] 规范化禁盘路径失败：{exc!r}")
+        resolved = str(Path(path))
+    with _disk_denied_lock:
+        _disk_denied_paths.add(resolved)
 
 
-def disk_cache_allowed(path: str | Path) -> bool:
-    """``allow_disk_cache`` for a source file; skips the encryption probe when the cache is off."""
-    if not parse_cache_enabled():
-        return True
-    return not is_password_protected_office_file(path)
+def _is_office_disk_denied(path: Path) -> bool:
+    try:
+        resolved = str(path.resolve())
+    except OSError:
+        resolved = str(path)
+    with _disk_denied_lock:
+        if resolved in _disk_denied_paths:
+            return True
+    return is_password_protected_office_file(path)
+
+
+def _clear_office_cache_memos() -> int:
+    with _disk_denied_lock:
+        removed = len(_disk_denied_paths)
+        _disk_denied_paths.clear()
+    with _dist_version_lock:
+        _dist_version_cache.clear()
+    return removed
+
+
+register_disk_policy(_OFFICE_SUFFIXES, _is_office_disk_denied)
+register_memory_cache_clearer(_clear_office_cache_memos)
+
+
+# ── Tier B converted files via SharedParseCache.get_or_build_file_copy ────────
 
 
 def is_valid_zip_file(path: str | Path) -> bool:
@@ -612,149 +672,73 @@ def is_valid_zip_file(path: str | Path) -> bool:
         return False
 
 
-def copy_cached_blob(
-    cache: SharedParseCache,
-    cache_key: str,
-    dest_path: Path,
-    *,
-    allow_disk_cache: bool = True,
-) -> Path | None:
-    """Immediately copy a Tier B blob to ``dest_path``; never returns the cache path."""
-    blob_path = cache.get_blob_path(cache_key, allow_disk_cache=allow_disk_cache)
-    if blob_path is None:
-        return None
-    try:
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(blob_path, dest_path)
-        return dest_path
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 复制 Tier B 缓存文件失败，回退为未命中：{exc!r}")
-        try:
-            dest_path.unlink(missing_ok=True)
-        except OSError as unlink_exc:
-            logger.debug(f"[解析缓存] 清理半截目标副本失败：{unlink_exc!r}")
-        return None
-
-
 def get_or_build_converted_file(
     source_path: str | Path,
     *,
     namespace: str,
-    meta_namespace: str,
+    meta_namespace: str = "",
     ext: str,
-    parser_ver: str,
+    parser_ver: str | Callable[[], str],
     opts: Mapping[str, Any],
     dest_factory: Callable[[], Path],
     builder: Callable[[], tuple[Path, dict[str, Any]]],
     validator: Callable[[Path], bool] | None = None,
     cacheable: Callable[[Mapping[str, Any]], bool] | None = None,
     allow_disk_cache: bool | None = None,
-    src_sha256: str | None = None,
     cache: SharedParseCache | None = None,
 ) -> tuple[Path, dict[str, Any], bool]:
     """Lookup or build a Tier B converted Office file + Tier A metadata JSON.
 
+    Delegates single-flight, atomic copy, validation, degraded-result skipping,
+    and disk-denied bypass to :meth:`SharedParseCache.get_or_build_file_copy`.
     Returns ``(output_path, meta_dict, from_cache)``.
-    - Never returns a path inside ``cache/parse-v1/``.
-    - Writes 0 bytes to L2 when ``allow_disk_cache`` is False or the source is
-      password-protected.
-    - ``cacheable(meta)`` False (a degraded fallback conversion) returns the
-      result without storing it, and an old stored entry it rejects is ignored,
-      so the next run retries the better path and repeats its warnings.
-    - Deduplicates concurrent builds via ``SingleFlight`` while giving every
-      caller its own independent working copy.
     """
+    del meta_namespace  # unified API keys metadata under f"{namespace}.meta"
     if not parse_cache_enabled():
         built_path, meta = builder()
         return built_path, meta, False
 
     src = Path(source_path)
-    disk_ok = (
-        (not is_password_protected_office_file(src))
-        if allow_disk_cache is None
-        else bool(allow_disk_cache)
-    )
-    if not disk_ok:
-        built_path, meta = builder()
-        return built_path, meta, False
-
+    disk_ok = disk_cache_allowed(src) if allow_disk_cache is None else bool(allow_disk_cache)
+    ver = parser_ver() if callable(parser_ver) else parser_ver
     target_cache = cache if cache is not None else default_parse_cache()
-    try:
-        digest = src_sha256 or target_cache.hash_file(src)
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 计算源文件哈希失败，跳过缓存：{exc!r}")
+    dest = dest_factory() if disk_ok else src
+    built_holder: list[Path] = []
+
+    def _build(target: Path) -> dict[str, Any]:
         built_path, meta = builder()
-        return built_path, meta, False
-
-    blob_key = target_cache.make_key(namespace, digest, parser_ver, opts)
-    meta_key = target_cache.make_key(meta_namespace, digest, parser_ver, opts)
-
-    def _try_hit() -> tuple[Path, dict[str, Any]] | None:
-        meta = target_cache.get_json(meta_key, allow_disk_cache=True)
-        if not isinstance(meta, dict):
-            return None
+        built_holder.append(built_path)
+        if not disk_ok:
+            mark_disk_denied(built_path)
+            return meta
         if cacheable is not None and not cacheable(meta):
-            return None
-        dest = dest_factory()
-        copied = copy_cached_blob(target_cache, blob_key, dest, allow_disk_cache=True)
-        if copied is None:
-            return None
-        if validator is not None and not validator(copied):
-            try:
-                copied.unlink(missing_ok=True)
-            except OSError as exc:
-                logger.debug(f"[解析缓存] 删除无效缓存副本失败：{exc!r}")
-            target_cache.disk.invalidate_corrupt(blob_key, f"{namespace}_validation_failed")
-            target_cache.memory.delete(meta_key)
-            target_cache.disk.delete(meta_key)
-            return None
-        return copied, meta
+            return meta
+        if built_path != target:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(built_path, target)
+        return meta
 
-    hit = _try_hit()
-    if hit is not None:
-        return hit[0], hit[1], True
-
-    def _flight_build() -> tuple[int, Path, dict[str, Any], bool]:
-        inner = _try_hit()
-        if inner is not None:
-            return threading.get_ident(), inner[0], inner[1], True
-        built_path, meta = builder()
-        if cacheable is not None and not cacheable(meta):
-            logger.debug(f"[解析缓存] {namespace} 是降级转换结果，不写入缓存")
-        elif validator is None or validator(built_path):
-            stored = target_cache.put_blob_file(
-                blob_key,
-                built_path,
-                namespace=namespace,
-                ext=ext,
-                allow_disk_cache=True,
-            )
-            if stored is not None:
-                target_cache.put_json(
-                    meta_key,
-                    meta,
-                    namespace=meta_namespace,
-                    allow_disk_cache=True,
-                )
-        return threading.get_ident(), built_path, meta, False
-
-    try:
-        owner_tid, built_path, meta, inner_hit = target_cache.singleflight.do(
-            f"office_blob:{blob_key}",
-            _flight_build,
-        )
-    except SingleFlightCancelled:
-        built_path, meta = builder()
-        return built_path, meta, False
-
-    if threading.get_ident() == owner_tid:
-        return built_path, meta, inner_hit
-
-    # Waiter thread must get its own independent working copy from L2.
-    waiter_hit = _try_hit()
-    if waiter_hit is not None:
-        return waiter_hit[0], waiter_hit[1], True
-    built_path, meta = builder()
+    hit, raw_meta = target_cache.get_or_build_file_copy(
+        namespace,
+        src,
+        ver,
+        opts,
+        dest,
+        _build,
+        ext=ext,
+        validate=validator,
+        cacheable=cacheable,
+        allow_disk_cache=disk_ok,
+    )
+    meta = dict(raw_meta) if isinstance(raw_meta, Mapping) else {}
+    if hit:
+        return dest, meta, True
+    built_path = built_holder[-1]
+    if disk_ok and built_path != dest:
+        try:
+            dest.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug(f"[解析缓存] 清理转换暂存副本失败：{exc!r}")
     return built_path, meta, False
 
 
@@ -762,8 +746,8 @@ def invalidate_converted_file(
     source_path: str | Path,
     *,
     namespace: str,
-    meta_namespace: str,
-    parser_ver: str,
+    meta_namespace: str = "",
+    parser_ver: str | Callable[[], str],
     opts: Mapping[str, Any],
     cache: SharedParseCache | None = None,
 ) -> None:
@@ -776,34 +760,177 @@ def invalidate_converted_file(
     except OSError as exc:
         logger.debug(f"[解析缓存] 失效转换缓存时计算哈希失败：{exc!r}")
         return
-    blob_key = target_cache.make_key(namespace, digest, parser_ver, opts)
-    meta_key = target_cache.make_key(meta_namespace, digest, parser_ver, opts)
+    ver = parser_ver() if callable(parser_ver) else parser_ver
+    blob_key = target_cache.make_key(namespace, digest, ver, opts)
+    meta_ns = meta_namespace or f"{namespace}.meta"
+    meta_key = target_cache.make_key(meta_ns, blob_key, ver, opts)
     target_cache.disk.delete(blob_key)
     target_cache.memory.delete(meta_key)
     target_cache.disk.delete(meta_key)
 
 
-# ── Word parse_facts (Tier A) ─────────────────────────────────────────────────
+def get_or_build_doc_conversion(
+    source_path: str | Path,
+    *,
+    prefer_native_word: bool,
+    allow_compatibility_fallback: bool,
+    dest_factory: Callable[[], Path],
+    builder: Callable[[], tuple[Path, dict[str, Any]]],
+    validator: Callable[[Path], bool],
+    cache: SharedParseCache | None = None,
+) -> tuple[Path, dict[str, Any], bool]:
+    """Cache legacy ``.doc -> .docx`` conversion under ``word.doc_convert``."""
+    return get_or_build_converted_file(
+        source_path,
+        namespace=NS_WORD_DOC_CONVERT,
+        ext="docx",
+        parser_ver=word_converter_parser_ver,
+        opts={
+            "allow_fallback": bool(allow_compatibility_fallback),
+            "fidelity_pref": "high" if prefer_native_word else "compat",
+        },
+        dest_factory=dest_factory,
+        builder=builder,
+        validator=validator,
+        cacheable=lambda m: not m.get("fallback_messages"),
+        cache=cache,
+    )
 
 
-def _word_facts_key(
-    path: Path,
+def get_or_build_word_prepared(
+    source_path: str | Path,
     *,
     protect_front_matter: bool,
-    revision_mode: str,
-    cache: SharedParseCache,
-) -> str:
-    opts = {
-        "protect_front_matter": bool(protect_front_matter),
-        "revision_mode": str(revision_mode or "skip"),
-    }
-    key, _sha = cache.make_file_key(
-        NS_WORD_PARSE_FACTS,
-        path,
-        word_parse_parser_ver(),
-        opts,
+    dest_factory: Callable[[], Path],
+    builder: Callable[[], tuple[Path, dict[str, Any]]],
+    cache: SharedParseCache | None = None,
+) -> tuple[Path, dict[str, Any], bool]:
+    """Cache preprocessed ``.docx`` under ``word.prepared``."""
+    return get_or_build_converted_file(
+        source_path,
+        namespace=NS_WORD_PREPARED,
+        ext="docx",
+        parser_ver=word_prepared_parser_ver,
+        opts={
+            "protect_front_matter": bool(protect_front_matter),
+            "keep_numbering": True,
+        },
+        dest_factory=dest_factory,
+        builder=builder,
+        validator=is_valid_zip_file,
+        cache=cache,
     )
-    return key
+
+
+def get_or_build_xls_conversion(
+    source_path: str | Path,
+    *,
+    allow_fallback: bool,
+    dest_factory: Callable[[], Path],
+    builder: Callable[[], tuple[Path, dict[str, Any]]],
+    cache: SharedParseCache | None = None,
+) -> tuple[Path, dict[str, Any], bool]:
+    """Cache legacy ``.xls -> .xlsx`` conversion under ``excel.xls_convert``."""
+    return get_or_build_converted_file(
+        source_path,
+        namespace=NS_EXCEL_XLS_CONVERT,
+        ext="xlsx",
+        parser_ver=xls_converter_parser_ver,
+        opts={"allow_fallback": bool(allow_fallback)},
+        dest_factory=dest_factory,
+        builder=builder,
+        validator=is_valid_zip_file,
+        cacheable=lambda m: m.get("conversion_mode") != "compatibility_fallback",
+        cache=cache,
+    )
+
+
+def get_or_build_ppt_conversion(
+    source_path: str | Path,
+    *,
+    dest_factory: Callable[[], Path],
+    builder: Callable[[], tuple[Path, dict[str, Any]]],
+    validator: Callable[[Path], bool],
+    cache: SharedParseCache | None = None,
+) -> tuple[Path, dict[str, Any], bool]:
+    """Cache legacy ``.ppt/.pps -> .pptx`` conversion under ``ppt.ppt_convert``."""
+    return get_or_build_converted_file(
+        source_path,
+        namespace=NS_PPT_CONVERT,
+        ext="pptx",
+        parser_ver=ppt_converter_parser_ver,
+        opts={},
+        dest_factory=dest_factory,
+        builder=builder,
+        validator=validator,
+        cacheable=lambda m: not m.get("fallback_messages"),
+        cache=cache,
+    )
+
+
+def invalidate_ppt_conversion(
+    source_path: str | Path,
+    *,
+    cache: SharedParseCache | None = None,
+) -> None:
+    """Invalidate a cached legacy PPT conversion in L2."""
+    invalidate_converted_file(
+        source_path,
+        namespace=NS_PPT_CONVERT,
+        parser_ver=ppt_converter_parser_ver,
+        opts={},
+        cache=cache,
+    )
+
+
+# ── Tier A parse_facts via SharedParseCache.get_or_compute ────────────────────
+
+
+def _schema_decoder(
+    expected_schema: int,
+    *,
+    require_list_key: str | None = None,
+) -> Callable[[Any], dict[str, Any]]:
+    def _decode(raw: Any) -> dict[str, Any]:
+        if not isinstance(raw, dict) or raw.get("schema") != expected_schema:
+            raise ValueError(f"unexpected parse_facts schema (expected {expected_schema})")
+        if require_list_key is not None and not isinstance(raw.get(require_list_key), list):
+            raise ValueError(f"parse_facts missing list field {require_list_key!r}")
+        return raw
+
+    return _decode
+
+
+_WORD_FACTS_DECODE = _schema_decoder(WORD_FACTS_SCHEMA)
+_EXCEL_FACTS_DECODE = _schema_decoder(EXCEL_FACTS_SCHEMA)
+_PPTX_FACTS_DECODE = _schema_decoder(PPTX_FACTS_SCHEMA)
+_ADAPTER_FACTS_DECODE = _schema_decoder(ADAPTER_FACTS_SCHEMA, require_list_key="units")
+
+
+def _lookup_facts(
+    path: str | Path,
+    *,
+    namespace: str,
+    parser_ver_fn: Callable[[], str],
+    opts: Mapping[str, Any],
+    expected_schema: int,
+    allow_disk_cache: bool | None = None,
+    cache: SharedParseCache | None = None,
+) -> dict[str, Any] | None:
+    if not parse_cache_enabled():
+        return None
+    file_path = Path(path)
+    disk_ok = disk_cache_allowed(file_path) if allow_disk_cache is None else bool(allow_disk_cache)
+    target_cache = cache if cache is not None else default_parse_cache()
+    try:
+        key, _sha = target_cache.make_file_key(namespace, file_path, parser_ver_fn(), opts)
+    except OSError as exc:
+        logger.debug(f"[解析缓存] 查询 {namespace} 计算哈希失败：{exc!r}")
+        return None
+    cached = target_cache.get_json(key, allow_disk_cache=disk_ok)
+    if isinstance(cached, dict) and cached.get("schema") == expected_schema:
+        return cached
+    return None
 
 
 def lookup_word_parse_facts(
@@ -815,29 +942,18 @@ def lookup_word_parse_facts(
     cache: SharedParseCache | None = None,
 ) -> dict[str, Any] | None:
     """Lookup cached ``word.parse_facts`` without building on miss."""
-    if not parse_cache_enabled():
-        return None
-    file_path = Path(path)
-    disk_ok = (
-        (not is_password_protected_office_file(file_path))
-        if allow_disk_cache is None
-        else bool(allow_disk_cache)
+    return _lookup_facts(
+        path,
+        namespace=NS_WORD_PARSE_FACTS,
+        parser_ver_fn=word_parse_parser_ver,
+        opts={
+            "protect_front_matter": bool(protect_front_matter),
+            "revision_mode": str(revision_mode or "skip"),
+        },
+        expected_schema=WORD_FACTS_SCHEMA,
+        allow_disk_cache=allow_disk_cache,
+        cache=cache,
     )
-    target_cache = cache if cache is not None else default_parse_cache()
-    try:
-        key = _word_facts_key(
-            file_path,
-            protect_front_matter=protect_front_matter,
-            revision_mode=revision_mode,
-            cache=target_cache,
-        )
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 查询 word.parse_facts 计算哈希失败：{exc!r}")
-        return None
-    cached = target_cache.get_json(key, allow_disk_cache=disk_ok)
-    if isinstance(cached, dict) and cached.get("schema") == WORD_FACTS_SCHEMA:
-        return cached
-    return None
 
 
 def get_or_build_word_parse_facts(
@@ -852,48 +968,167 @@ def get_or_build_word_parse_facts(
     """Return cached ``word.parse_facts`` or build them in a single Document open."""
     if not parse_cache_enabled():
         return builder()
-    file_path = Path(path)
-    disk_ok = (
-        (not is_password_protected_office_file(file_path))
-        if allow_disk_cache is None
-        else bool(allow_disk_cache)
-    )
     target_cache = cache if cache is not None else default_parse_cache()
-    try:
-        key = _word_facts_key(
-            file_path,
-            protect_front_matter=protect_front_matter,
-            revision_mode=revision_mode,
-            cache=target_cache,
-        )
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 构建 word.parse_facts 计算哈希失败：{exc!r}")
-        return builder()
-    try:
-        result = target_cache.get_or_build_json(
-            key,
-            builder,
-            namespace=NS_WORD_PARSE_FACTS,
-            allow_disk_cache=disk_ok,
-        )
-    except SingleFlightCancelled:
-        return builder()
-    if isinstance(result, dict) and result.get("schema") == WORD_FACTS_SCHEMA:
-        return result
-    return builder()
-
-
-# ── Excel parse_facts (Tier A) ────────────────────────────────────────────────
-
-
-def _excel_facts_key(path: Path, *, cache: SharedParseCache) -> str:
-    key, _sha = cache.make_file_key(
-        NS_EXCEL_PARSE_FACTS,
-        path,
-        excel_parse_parser_ver(),
-        {},
+    opts = {
+        "protect_front_matter": bool(protect_front_matter),
+        "revision_mode": str(revision_mode or "skip"),
+    }
+    return target_cache.get_or_compute(
+        NS_WORD_PARSE_FACTS,
+        Path(path),
+        word_parse_parser_ver(),
+        opts,
+        builder,
+        decode=_WORD_FACTS_DECODE,
+        allow_disk_cache=allow_disk_cache,
     )
-    return key
+
+
+def with_word_parse_facts(
+    path: str | Path,
+    *,
+    protect_front_matter: bool = False,
+    revision_mode: str = "skip",
+    build_facts: Callable[[], dict[str, Any]],
+    from_facts: Callable[[dict[str, Any]], T],
+    uncached: Callable[[], T],
+    cache: SharedParseCache | None = None,
+) -> T:
+    """Read a slice of ``word.parse_facts`` when cache is on, else run ``uncached()``."""
+    if not parse_cache_enabled():
+        return uncached()
+    facts = get_or_build_word_parse_facts(
+        path,
+        protect_front_matter=protect_front_matter,
+        revision_mode=revision_mode,
+        builder=build_facts,
+        cache=cache,
+    )
+    return from_facts(facts)
+
+
+def with_cached_word_parse_facts(
+    path: str | Path,
+    *,
+    variants: Sequence[tuple[bool, str]],
+    from_facts: Callable[[dict[str, Any]], T],
+    uncached: Callable[[], T],
+    cache: SharedParseCache | None = None,
+) -> T:
+    """Hit-only ``word.parse_facts`` lookup across option variants; falls back to ``uncached()``."""
+    if not parse_cache_enabled():
+        return uncached()
+    for protect_fm, rev_mode in variants:
+        cached = lookup_word_parse_facts(
+            path,
+            protect_front_matter=protect_fm,
+            revision_mode=rev_mode,
+            cache=cache,
+        )
+        if cached is not None:
+            return from_facts(cached)
+    return uncached()
+
+
+class WordFactsSession:
+    """Per-task facade holding cached Word parse facts and shared-doc templates.
+
+    When the parse cache is disabled, every method is a direct pass-through to
+    its ``fallback`` callback (exact ``main`` behavior).
+    """
+
+    def __init__(
+        self,
+        *,
+        protect_front_matter: bool = False,
+        revision_mode: str = "skip",
+        cache: SharedParseCache | None = None,
+    ) -> None:
+        self._protect_front_matter = bool(protect_front_matter)
+        self._revision_mode = str(revision_mode or "skip")
+        self._cache = cache
+        self._facts_by_path: dict[Path, dict[str, Any]] = {}
+        self._templates_by_path: dict[Path, list[str]] = {}
+
+    def prepare_file(
+        self,
+        path: str | Path,
+        *,
+        build_facts: Callable[[], dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        if not parse_cache_enabled():
+            return None
+        file_path = Path(path)
+        facts = get_or_build_word_parse_facts(
+            file_path,
+            protect_front_matter=self._protect_front_matter,
+            revision_mode=self._revision_mode,
+            builder=build_facts,
+            cache=self._cache,
+        )
+        self._facts_by_path[file_path] = facts
+        return facts
+
+    def open_shared_doc(
+        self,
+        path: str | Path,
+        *,
+        open_doc: Callable[[], Any],
+        read_templates: Callable[[Any], Sequence[str]],
+    ) -> Any | None:
+        if not parse_cache_enabled():
+            return None
+        file_path = Path(path)
+        try:
+            doc = open_doc()
+        except Exception as exc:  # noqa: BLE001 - fall back to normal per-step opens
+            logger.debug(f"阶段 1 共享只读 Document 打开失败，回退常规读取：{exc!r}")
+            return None
+        try:
+            self._templates_by_path[file_path] = list(read_templates(doc))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"阶段 1 共享 Document 读取编号模板失败：{exc!r}")
+        return doc
+
+    def from_facts(
+        self,
+        path: str | Path,
+        extract: Callable[[dict[str, Any]], T],
+        *,
+        fallback: Callable[[], T],
+    ) -> T:
+        facts = self._facts_by_path.get(Path(path))
+        if facts is None:
+            return fallback()
+        return extract(facts)
+
+    def numbering_templates(
+        self,
+        path: str | Path,
+        *,
+        from_facts: Callable[[dict[str, Any]], list[str]],
+        fallback: Callable[[], list[str]],
+    ) -> list[str]:
+        if not parse_cache_enabled():
+            return fallback()
+        file_path = Path(path)
+        facts = self._facts_by_path.get(file_path)
+        if facts is not None:
+            return from_facts(facts)
+        if file_path in self._templates_by_path:
+            return list(self._templates_by_path[file_path])
+        cached = lookup_word_parse_facts(
+            file_path,
+            protect_front_matter=self._protect_front_matter,
+            revision_mode=self._revision_mode,
+            cache=self._cache,
+        )
+        if cached is not None:
+            return from_facts(cached)
+        return fallback()
+
+
+# ── Excel parse_facts & ExcelFactsView ────────────────────────────────────────
 
 
 def get_or_build_excel_parse_facts(
@@ -906,30 +1141,165 @@ def get_or_build_excel_parse_facts(
     """Return cached ``excel.parse_facts`` or build them once."""
     if not parse_cache_enabled():
         return builder()
-    file_path = Path(path)
-    disk_ok = (
-        (not is_password_protected_office_file(file_path))
-        if allow_disk_cache is None
-        else bool(allow_disk_cache)
-    )
     target_cache = cache if cache is not None else default_parse_cache()
-    try:
-        key = _excel_facts_key(file_path, cache=target_cache)
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 构建 excel.parse_facts 计算哈希失败：{exc!r}")
-        return builder()
-    try:
-        result = target_cache.get_or_build_json(
-            key,
-            builder,
-            namespace=NS_EXCEL_PARSE_FACTS,
-            allow_disk_cache=disk_ok,
-        )
-    except SingleFlightCancelled:
-        return builder()
-    if isinstance(result, dict) and result.get("schema") == EXCEL_FACTS_SCHEMA:
-        return result
-    return builder()
+    return target_cache.get_or_compute(
+        NS_EXCEL_PARSE_FACTS,
+        Path(path),
+        excel_parse_parser_ver(),
+        {},
+        builder,
+        decode=_EXCEL_FACTS_DECODE,
+        allow_disk_cache=allow_disk_cache,
+    )
+
+
+def with_excel_parse_facts(
+    path: str | Path,
+    *,
+    build_facts: Callable[[], dict[str, Any]],
+    from_facts: Callable[[dict[str, Any]], T],
+    uncached: Callable[[], T],
+    cache: SharedParseCache | None = None,
+) -> T:
+    """Read a slice of ``excel.parse_facts`` when cache is on, else run ``uncached()``."""
+    if not parse_cache_enabled():
+        return uncached()
+    facts = get_or_build_excel_parse_facts(path, builder=build_facts, cache=cache)
+    return from_facts(facts)
+
+
+class ExcelFactsView:
+    """Lazy per-workbook view over ``excel.parse_facts`` with direct pass-through when off."""
+
+    def __init__(
+        self,
+        path: str | Path,
+        *,
+        build_facts: Callable[[], dict[str, Any]],
+        cache: SharedParseCache | None = None,
+    ) -> None:
+        self._path = Path(path)
+        self._build_facts = build_facts
+        self._cache = cache
+        self._loaded = False
+        self._facts: dict[str, Any] | None = None
+
+    def _get_facts(self, *, suppress_errors: bool) -> dict[str, Any] | None:
+        if not parse_cache_enabled():
+            return None
+        if self._loaded:
+            return self._facts
+        self._loaded = True
+        if not self._path.is_file():
+            return None
+        try:
+            self._facts = get_or_build_excel_parse_facts(
+                self._path, builder=self._build_facts, cache=self._cache
+            )
+        except Exception as exc:  # noqa: BLE001
+            if not suppress_errors:
+                raise
+            logger.debug(f"[解析缓存] 读取 excel.parse_facts 失败，回退直接读取：{exc!r}")
+            self._facts = None
+        return self._facts
+
+    def marked_sources(
+        self,
+        wanted: set[str],
+        *,
+        fallback: Callable[[], dict[str, str]],
+    ) -> dict[str, str]:
+        facts = self._get_facts(suppress_errors=True)
+        if facts is not None:
+            raw = facts.get("marked_sources")
+            if isinstance(raw, dict):
+                return {str(k): str(v) for k, v in raw.items() if str(k) in wanted}
+        return fallback()
+
+    def embedded_units(
+        self,
+        *,
+        include_comments: bool,
+        shape_kind: str,
+        use_cache: bool = True,
+        fallback: Callable[[], list[tuple[str, str]] | None],
+    ) -> list[tuple[str, str]] | None:
+        if use_cache:
+            facts = self._get_facts(suppress_errors=True)
+            if (
+                facts is not None
+                and facts.get("embedded_ok")
+                and isinstance(facts.get("embedded_units"), list)
+            ):
+                return [
+                    (str(u.get("kind") or ""), str(u.get("text") or ""))
+                    for u in facts["embedded_units"]
+                    if isinstance(u, dict)
+                    and (str(u.get("kind") or "") == shape_kind or include_comments)
+                ]
+        return fallback()
+
+    def chart_texts(
+        self,
+        *,
+        use_cache: bool = True,
+        fallback: Callable[[], tuple[list[str], int] | None],
+    ) -> tuple[list[str], int] | None:
+        if use_cache:
+            facts = self._get_facts(suppress_errors=True)
+            if (
+                facts is not None
+                and facts.get("chart_ok")
+                and isinstance(facts.get("chart_texts"), list)
+            ):
+                return (
+                    [str(item) for item in facts["chart_texts"]],
+                    int(facts.get("new_charts", 0) or 0),
+                )
+        return fallback()
+
+    def display_text_counts(
+        self,
+        *,
+        fallback: Callable[[], dict[str, int] | None],
+    ) -> dict[str, int] | None:
+        if self._path.suffix.lower() != ".xls":
+            facts = self._get_facts(suppress_errors=True)
+            if facts is not None:
+                raw = facts.get("display_text_counts")
+                if isinstance(raw, dict):
+                    return {str(k): int(v) for k, v in raw.items()}
+        return fallback()
+
+    def sheet_texts(
+        self,
+        *,
+        formula_display_value_backfill: bool,
+        predicate: Callable[[str], bool],
+        fallback: Callable[[], tuple[list[str], int]],
+    ) -> tuple[list[str], int]:
+        facts = self._get_facts(suppress_errors=False)
+        if facts is None:
+            return fallback()
+        raw_sheets = facts.get("sheets")
+        sheet_count = len(raw_sheets) if isinstance(raw_sheets, list) else 0
+        if formula_display_value_backfill:
+            raw_counts = facts.get("display_text_counts")
+            candidates = list(raw_counts.keys()) if isinstance(raw_counts, dict) else []
+        else:
+            raw_non_formula = facts.get("non_formula_texts")
+            candidates = list(raw_non_formula) if isinstance(raw_non_formula, list) else []
+        return [str(t) for t in candidates if str(t) and predicate(str(t))], sheet_count
+
+
+def excel_facts_view(
+    path: str | Path,
+    *,
+    build_facts: Callable[[], dict[str, Any]],
+    cache: SharedParseCache | None = None,
+) -> ExcelFactsView:
+    """Create a lazy :class:`ExcelFactsView` for ``path``."""
+    return ExcelFactsView(path, build_facts=build_facts, cache=cache)
 
 
 # ── PPT & Generic Adapter parse_facts (Tier A) ────────────────────────────────
@@ -953,29 +1323,15 @@ def lookup_pptx_parse_facts(
     cache: SharedParseCache | None = None,
 ) -> dict[str, Any] | None:
     """Lookup cached ``adapter.parse_facts`` for a ``.pptx`` without building."""
-    if not parse_cache_enabled():
-        return None
-    file_path = Path(path)
-    disk_ok = (
-        (not is_password_protected_office_file(file_path))
-        if allow_disk_cache is None
-        else bool(allow_disk_cache)
+    return _lookup_facts(
+        path,
+        namespace=NS_ADAPTER_PARSE_FACTS,
+        parser_ver_fn=pptx_parse_parser_ver,
+        opts={},
+        expected_schema=PPTX_FACTS_SCHEMA,
+        allow_disk_cache=allow_disk_cache,
+        cache=cache,
     )
-    target_cache = cache if cache is not None else default_parse_cache()
-    try:
-        key, _sha = target_cache.make_file_key(
-            NS_ADAPTER_PARSE_FACTS,
-            file_path,
-            pptx_parse_parser_ver(target_cache),
-            {},
-        )
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 查询 PPT parse_facts 计算哈希失败：{exc!r}")
-        return None
-    cached = target_cache.get_json(key, allow_disk_cache=disk_ok)
-    if isinstance(cached, dict) and cached.get("schema") == PPTX_FACTS_SCHEMA:
-        return cached
-    return None
 
 
 def get_or_build_pptx_parse_facts(
@@ -988,35 +1344,47 @@ def get_or_build_pptx_parse_facts(
     """Return cached ``adapter.parse_facts`` for a ``.pptx`` or parse once."""
     if not parse_cache_enabled():
         return builder()
-    file_path = Path(path)
-    disk_ok = (
-        (not is_password_protected_office_file(file_path))
-        if allow_disk_cache is None
-        else bool(allow_disk_cache)
-    )
     target_cache = cache if cache is not None else default_parse_cache()
-    try:
-        key, _sha = target_cache.make_file_key(
-            NS_ADAPTER_PARSE_FACTS,
-            file_path,
-            pptx_parse_parser_ver(target_cache),
-            {},
-        )
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 构建 PPT parse_facts 计算哈希失败：{exc!r}")
-        return builder()
-    try:
-        result = target_cache.get_or_build_json(
-            key,
-            builder,
-            namespace=NS_ADAPTER_PARSE_FACTS,
-            allow_disk_cache=disk_ok,
-        )
-    except SingleFlightCancelled:
-        return builder()
-    if isinstance(result, dict) and result.get("schema") == PPTX_FACTS_SCHEMA:
-        return result
-    return builder()
+    return target_cache.get_or_compute(
+        NS_ADAPTER_PARSE_FACTS,
+        Path(path),
+        pptx_parse_parser_ver(),
+        {},
+        builder,
+        decode=_PPTX_FACTS_DECODE,
+        allow_disk_cache=allow_disk_cache,
+    )
+
+
+def with_pptx_parse_facts(
+    path: str | Path,
+    *,
+    build_facts: Callable[[], dict[str, Any]],
+    from_facts: Callable[[dict[str, Any]], T],
+    uncached: Callable[[], T],
+    cache: SharedParseCache | None = None,
+) -> T:
+    """Read a slice of PPTX ``adapter.parse_facts`` when cache is on, else run ``uncached()``."""
+    if not parse_cache_enabled():
+        return uncached()
+    facts = get_or_build_pptx_parse_facts(path, builder=build_facts, cache=cache)
+    return from_facts(facts)
+
+
+def with_cached_pptx_parse_facts(
+    path: str | Path,
+    *,
+    from_facts: Callable[[dict[str, Any]], T | None],
+    uncached: Callable[[], T],
+    cache: SharedParseCache | None = None,
+) -> T:
+    """Hit-only PPTX ``adapter.parse_facts`` lookup; falls back to ``uncached()``."""
+    cached = lookup_pptx_parse_facts(path, cache=cache)
+    if cached is not None:
+        projected = from_facts(cached)
+        if projected is not None:
+            return projected
+    return uncached()
 
 
 def get_or_build_adapter_extract_facts(
@@ -1033,47 +1401,82 @@ def get_or_build_adapter_extract_facts(
     """Return cached ``adapter.parse_facts`` unit dicts for a non-PPTX adapter."""
     if not parse_cache_enabled():
         return builder()
-    file_path = Path(path)
-    disk_ok = (
-        (not is_password_protected_office_file(file_path))
-        if allow_disk_cache is None
-        else bool(allow_disk_cache)
-    )
     target_cache = cache if cache is not None else default_parse_cache()
     opts = filter_adapter_extract_options(options)
     try:
-        parser_ver = adapter_parse_parser_ver(
-            manifest_id, manifest_version, adapter_dir, target_cache
-        )
-        key, _sha = target_cache.make_file_key(
-            NS_ADAPTER_PARSE_FACTS,
-            file_path,
-            parser_ver,
-            opts,
-        )
+        ver = adapter_parse_parser_ver(manifest_id, manifest_version, adapter_dir)
     except (OSError, TypeError, ValueError) as exc:
-        logger.debug(f"[解析缓存] 构建适配器缓存键失败（{manifest_id}）：{exc!r}")
+        logger.debug(f"[解析缓存] 构建适配器版本键失败（{manifest_id}）：{exc!r}")
         return builder()
+    result = target_cache.get_or_compute(
+        NS_ADAPTER_PARSE_FACTS,
+        Path(path),
+        ver,
+        opts,
+        lambda: {"schema": ADAPTER_FACTS_SCHEMA, "units": builder()},
+        decode=_ADAPTER_FACTS_DECODE,
+        allow_disk_cache=allow_disk_cache,
+    )
+    return list(result["units"])
 
-    def _wrapped() -> dict[str, Any]:
-        return {"schema": ADAPTER_FACTS_SCHEMA, "units": builder()}
 
-    try:
-        result = target_cache.get_or_build_json(
-            key,
-            _wrapped,
-            namespace=NS_ADAPTER_PARSE_FACTS,
-            allow_disk_cache=disk_ok,
+class _CachedAdapterHost:
+    """Thin AdapterHost proxy caching ``extract()`` under ``adapter.parse_facts`` (Tier A).
+
+    - Skips ``pptx`` (already cached in ``core/pptx_text.py`` with ``slide_titles``).
+    - Skips post-write readback calls (``_read_back=True``).
+    - Skips synthetic/in-memory test hosts without an ``adapter.py`` file on disk.
+    - Respects ``TRANSLATOR_PARSE_CACHE=0`` and password-protected files.
+    """
+
+    def __init__(self, host: Any) -> None:
+        self._host = host
+        self.manifest = host.manifest
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._host, name)
+
+    def scan(self, path: Path, options: Mapping[str, Any] | None = None) -> Any:
+        return self._host.scan(path, options)
+
+    def extract(self, path: Path, options: Mapping[str, Any] | None = None) -> list[TextUnit]:
+        if options and options.get("_read_back"):
+            return self._host.extract(path, options)
+        manifest = self._host.manifest
+        if getattr(manifest, "id", "") == "pptx":
+            return self._host.extract(path, options)
+        if not getattr(manifest, "cacheable", True):
+            return self._host.extract(path, options)
+        directory = getattr(self._host, "directory", None)
+        adapter_py = Path(directory) / "adapter.py" if directory is not None else None
+        if adapter_py is None or not adapter_py.is_file():
+            return self._host.extract(path, options)
+        if not Path(path).is_file():
+            return self._host.extract(path, options)
+        raw_units = get_or_build_adapter_extract_facts(
+            path,
+            manifest_id=str(manifest.id),
+            manifest_version=str(manifest.version),
+            adapter_dir=adapter_py.parent,
+            options=options,
+            builder=lambda: [unit.to_dict() for unit in self._host.extract(path, options)],
         )
-    except SingleFlightCancelled:
-        return builder()
-    if (
-        isinstance(result, dict)
-        and result.get("schema") == ADAPTER_FACTS_SCHEMA
-        and isinstance(result.get("units"), list)
-    ):
-        return result["units"]
-    return builder()
+        return [TextUnit.from_dict(item) for item in raw_units]
+
+    def write(
+        self,
+        path: Path,
+        units: Any,
+        mode: str,
+        out_path: Path,
+        options: Mapping[str, Any],
+    ) -> Any:
+        return self._host.write(path, units, mode, out_path, options)
+
+
+def wrap_adapter_host(host: Any) -> Any:
+    """Wrap ``host`` with ``adapter.parse_facts`` caching when enabled; return ``host`` when off."""
+    return _CachedAdapterHost(host) if parse_cache_enabled() else host
 
 
 __all__ = [
@@ -1082,6 +1485,7 @@ __all__ = [
     "ADAPTER_WRITE_ONLY_OPTION_KEYS",
     "EXCEL_FACTS_SCHEMA",
     "EXCEL_PARSE_VER",
+    "ExcelFactsView",
     "NS_ADAPTER_PARSE_FACTS",
     "NS_EXCEL_PARSE_FACTS",
     "NS_EXCEL_XLS_CONVERT",
@@ -1099,26 +1503,40 @@ __all__ = [
     "WORD_FACTS_SCHEMA",
     "WORD_PARSE_VER",
     "WORD_PREP_VER",
+    "WordFactsSession",
     "XLS_CONV_VER",
     "adapter_parse_parser_ver",
-    "copy_cached_blob",
+    "disk_cache_allowed",
+    "excel_facts_view",
     "excel_parse_parser_ver",
     "filter_adapter_extract_options",
     "get_or_build_adapter_extract_facts",
     "get_or_build_converted_file",
+    "get_or_build_doc_conversion",
     "get_or_build_excel_parse_facts",
+    "get_or_build_ppt_conversion",
     "get_or_build_pptx_parse_facts",
     "get_or_build_word_parse_facts",
+    "get_or_build_word_prepared",
+    "get_or_build_xls_conversion",
     "invalidate_converted_file",
-    "disk_cache_allowed",
+    "invalidate_ppt_conversion",
     "is_password_protected_office_file",
     "is_valid_zip_file",
     "lookup_pptx_parse_facts",
     "lookup_word_parse_facts",
+    "mark_disk_denied",
     "ppt_converter_parser_ver",
     "pptx_parse_parser_ver",
+    "register_soffice_finder",
+    "with_cached_pptx_parse_facts",
+    "with_cached_word_parse_facts",
+    "with_excel_parse_facts",
+    "with_pptx_parse_facts",
+    "with_word_parse_facts",
     "word_converter_parser_ver",
     "word_parse_parser_ver",
     "word_prepared_parser_ver",
+    "wrap_adapter_host",
     "xls_converter_parser_ver",
 ]

@@ -52,7 +52,9 @@ from core.excel_coverage import (
     workbook_sheet_titles,
     write_untranslated_excel_file,
 )
-from core.file_scanner import FileItem
+from core.file_scanner import FileItem, build_excel_parse_facts
+from core.office_parse_cache import ExcelFactsView, excel_facts_view
+from core.parse_cache import task_scope
 from core.file_progress import FileProgressReporter
 from core.language_registry import (
     AUTO_SOURCE_LANG,
@@ -439,6 +441,10 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
     # ── 全局聚合流水线主入口 ──────────────────────────────────────────────
 
     def _run(self) -> None:
+        with task_scope():
+            self._run_task()
+
+    def _run_task(self) -> None:
         start_ts     = datetime.now()
         settings     = self._settings
         excel_output = settings.excel_output
@@ -2292,9 +2298,6 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             xls_file_count += 1
 
         # .xls 格式转换（在阶段 1 顺便完成）
-        from core.office_parse_cache import disk_cache_allowed
-
-        allow_disk_cache = disk_cache_allowed(file_item.path)
         if source_is_xls:
             self._queue.put(StatusMsg(phase_desc=f"状态：[阶段 1/{phase_total}] 正在转换 .xls 文件：{file_item.name}"))
             from core.xls_converter import (
@@ -2404,31 +2407,15 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_item.name, coverage_plan, resume_baseline=resume_used
                 )
             else:
-                if (
-                    not allow_disk_cache
-                    and "_collect_texts" not in self.__dict__
-                    and type(self)._collect_texts is TaskRunner._collect_texts
-                ):
-                    texts, sheet_count = TaskRunner._collect_texts(
-                        process_path,
-                        file_item.name,
-                        target_lang=target_lang,
-                        source_lang=source_lang,
-                        formula_display_value_backfill=(
-                            excel_output.formula_display_value_backfill
-                        ),
-                        _allow_disk_cache=False,
-                    )
-                else:
-                    texts, sheet_count = self._collect_texts(
-                        process_path,
-                        file_item.name,
-                        target_lang=target_lang,
-                        source_lang=source_lang,
-                        formula_display_value_backfill=(
-                            excel_output.formula_display_value_backfill
-                        ),
-                    )
+                texts, sheet_count = self._collect_texts(
+                    process_path,
+                    file_item.name,
+                    target_lang=target_lang,
+                    source_lang=source_lang,
+                    formula_display_value_backfill=(
+                        excel_output.formula_display_value_backfill
+                    ),
+                )
                 coverage_plans.append(None)
         except Exception as e:
             # 底稿探活（load_workbook 打得开）过了、真正建补译计划才炸的
@@ -2524,33 +2511,14 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
                 return xls_file_count, total_sheet_count, raw_text_count
         text_set = set(texts)
+        facts_view = excel_facts_view(
+            process_path, build_facts=lambda: build_excel_parse_facts(Path(process_path))
+        )
         # 补译的底稿是上次的双语产物，格里是原文加译文，不加标记
         if coverage_plans[-1] is None and not self._untranslated_only:
-            from core import xlsx_rich_text as _xrt_mod
-            from core.file_scanner import get_excel_parse_facts
-            from core.parse_cache import parse_cache_enabled
-
-            marked_map: dict[str, str] | None = None
-            if (
-                parse_cache_enabled()
-                and collect_marked_sources is _xrt_mod.collect_marked_sources
-                and Path(process_path).is_file()
-            ):
-                try:
-                    facts = get_excel_parse_facts(
-                        process_path, allow_disk_cache=allow_disk_cache
-                    )
-                    raw_marked = facts.get("marked_sources")
-                    if isinstance(raw_marked, dict):
-                        marked_map = {
-                            str(k): str(v)
-                            for k, v in raw_marked.items()
-                            if str(k) in text_set
-                        }
-                except Exception as exc:  # noqa: BLE001 - fall back to direct scan
-                    logger.debug(f"从缓存读取 Excel 富文本标记失败，回退直接读取：{exc!r}")
-            if marked_map is None:
-                marked_map = collect_marked_sources(process_path, text_set)
+            marked_map = facts_view.marked_sources(
+                text_set, fallback=lambda: collect_marked_sources(process_path, text_set)
+            )
             for plain, marked in marked_map.items():
                 self._marked_sources.setdefault(plain, marked)
         text_set |= self._collect_embedded_texts(
@@ -2561,7 +2529,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             source_lang=source_lang,
             # 自动识别 + 补译：这一遍只是给语言预检取样，补译清单等识别完再重算。
             coverage=self._untranslated_only and not auto_source_lang,
-            allow_disk_cache=allow_disk_cache,
+            facts_view=facts_view,
         )
         file_texts.append(text_set)
         total_sheet_count += sheet_count
@@ -4269,49 +4237,19 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         target_lang: str,
         source_lang: str,
         coverage: bool,
-        allow_disk_cache: bool | None = None,
+        facts_view: ExcelFactsView | None = None,
     ) -> set[str]:
         """文本框里的字（始终）和批注（按设置开关），过一遍与单元格相同的「值不值得翻」判断。"""
-        from core import xlsx_embedded_text as _xet_mod
-        from core.file_scanner import get_excel_parse_facts
-        from core.parse_cache import parse_cache_enabled
-
         shapes = True
         comments = bool(getattr(excel_output, "translate_comments", False))
         coverage_langs = (
             (resolve_coverage_source_lang(source_lang), target_lang) if coverage else None
         )
-        cached_units: list[tuple[str, str]] | None = None
-        if (
-            parse_cache_enabled()
-            and coverage_langs is None
-            and collect_embedded_units is _xet_mod.collect_embedded_units
-            and Path(path).is_file()
-        ):
-            try:
-                facts = get_excel_parse_facts(path, allow_disk_cache=allow_disk_cache)
-                if facts.get("embedded_ok") and isinstance(facts.get("embedded_units"), list):
-                    cached_units = [
-                        (str(u.get("kind") or ""), str(u.get("text") or ""))
-                        for u in facts["embedded_units"]
-                        if isinstance(u, dict)
-                        and (str(u.get("kind") or "") == KIND_SHAPE or comments)
-                    ]
-            except Exception as exc:  # noqa: BLE001 - fall back to direct scan
-                logger.debug(f"从缓存读取 Excel 文本框/批注失败，回退直接读取：{exc!r}")
+        view = facts_view or excel_facts_view(
+            path, build_facts=lambda: build_excel_parse_facts(Path(path))
+        )
 
-        texts: set[str] = set()
-        shape_count = comment_count = 0
-        if cached_units is not None:
-            for kind, text in cached_units:
-                if not should_translate(text, target_lang=target_lang, source_lang=source_lang):
-                    continue
-                texts.add(text)
-                if kind == KIND_SHAPE:
-                    shape_count += 1
-                else:
-                    comment_count += 1
-        else:
+        def _read_embedded_direct() -> list[tuple[str, str]] | None:
             try:
                 units = collect_embedded_units(
                     path, shapes=shapes, comments=comments, coverage=coverage_langs
@@ -4319,22 +4257,34 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             except Exception as exc:  # noqa: BLE001 - 读不出来就只翻单元格，不连累整个文件
                 logger.debug(f"读取文本框/批注失败 {item_name}：{exc!r}")
                 self._log("WARN", f"{item_name}：文本框和批注读取失败，本次只翻译单元格。")
-                return set()
-            for unit in units:
-                if not should_translate(unit.text, target_lang=target_lang, source_lang=source_lang):
-                    continue
-                texts.add(unit.text)
-                if unit.kind == KIND_SHAPE:
-                    shape_count += 1
-                else:
-                    comment_count += 1
+                return None
+            return [(unit.kind, unit.text) for unit in units]
+
+        embedded = view.embedded_units(
+            include_comments=comments,
+            shape_kind=KIND_SHAPE,
+            use_cache=coverage_langs is None,
+            fallback=_read_embedded_direct,
+        )
+        if embedded is None:
+            return set()
+        texts: set[str] = set()
+        shape_count = comment_count = 0
+        for kind, text in embedded:
+            if not should_translate(text, target_lang=target_lang, source_lang=source_lang):
+                continue
+            texts.add(text)
+            if kind == KIND_SHAPE:
+                shape_count += 1
+            else:
+                comment_count += 1
         texts |= self._collect_chart_texts(
             path,
             item_name,
             target_lang=target_lang,
             source_lang=source_lang,
             coverage=coverage_langs,
-            allow_disk_cache=allow_disk_cache,
+            facts_view=view,
         )
         if shape_count and comment_count:
             self._log("INFO", f"  → {item_name}：另有文本框 {shape_count} 段、批注 {comment_count} 条待翻译")
@@ -4352,37 +4302,31 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         target_lang: str,
         source_lang: str,
         coverage: tuple[str, str] | None,
-        allow_disk_cache: bool | None = None,
+        facts_view: ExcelFactsView | None = None,
     ) -> set[str]:
         """图表和 SmartArt 里的字（core/xlsx_charts.py），同样过「值不值得翻」。"""
-        from core.file_scanner import get_excel_parse_facts
-        from core.parse_cache import parse_cache_enabled
         from core.xlsx_charts import collect_chart_units
 
-        chart_texts_raw: list[str] | None = None
-        new_charts = 0
-        if (
-            parse_cache_enabled()
-            and coverage is None
-            and getattr(collect_chart_units, "__module__", "") == "core.xlsx_charts"
-            and Path(path).is_file()
-        ):
-            try:
-                facts = get_excel_parse_facts(path, allow_disk_cache=allow_disk_cache)
-                if facts.get("chart_ok") and isinstance(facts.get("chart_texts"), list):
-                    chart_texts_raw = [str(item) for item in facts["chart_texts"]]
-                    new_charts = int(facts.get("new_charts", 0) or 0)
-            except Exception as exc:  # noqa: BLE001 - fall back to direct scan
-                logger.debug(f"从缓存读取 Excel 图表失败，回退直接读取：{exc!r}")
+        view = facts_view or excel_facts_view(
+            path, build_facts=lambda: build_excel_parse_facts(Path(path))
+        )
 
-        if chart_texts_raw is None:
+        def _read_charts_direct() -> tuple[list[str], int] | None:
             try:
-                units, new_charts = collect_chart_units(path, coverage=coverage)
+                units, found_new_charts = collect_chart_units(path, coverage=coverage)
             except Exception as exc:  # noqa: BLE001 - 读不出来就不翻图表，不连累整个文件
                 logger.debug(f"读取图表失败 {item_name}：{exc!r}")
                 self._log("WARN", f"{item_name}：图表读取失败，图表里的文字保持原文。")
-                return set()
-            chart_texts_raw = [unit.text for unit in units]
+                return None
+            return [unit.text for unit in units], int(found_new_charts)
+
+        chart_result = view.chart_texts(
+            use_cache=coverage is None,
+            fallback=_read_charts_direct,
+        )
+        if chart_result is None:
+            return set()
+        chart_texts_raw, new_charts = chart_result
 
         texts = {
             text
@@ -4442,28 +4386,15 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         counts: dict[str, int] = {}
         if not texts:
             return counts
-        from core.file_scanner import get_excel_parse_facts
         from core.openpyxl_compat import load_workbook
-        from core.parse_cache import parse_cache_enabled
 
-        for path in paths:
-            if parse_cache_enabled() and Path(path).suffix.lower() != ".xls":
-                try:
-                    facts = get_excel_parse_facts(path)
-                    display_counts = facts.get("display_text_counts")
-                    if isinstance(display_counts, dict):
-                        for text in texts:
-                            hit = display_counts.get(text)
-                            if hit:
-                                counts[text] = counts.get(text, 0) + int(hit)
-                        continue
-                except Exception as exc:  # noqa: BLE001 - counts are informational only
-                    logger.debug(f"从缓存统计出现次数失败 {path}：{exc!r}")
+        def _count_direct(path: Path) -> dict[str, int]:
+            file_counts: dict[str, int] = {}
             try:
                 wb = load_workbook(str(path), read_only=True, data_only=True)
             except Exception as exc:  # noqa: BLE001 - counts are informational only
                 logger.debug(f"统计出现次数时无法读取 {path}：{exc!r}")
-                continue
+                return file_counts
             try:
                 for ws in wb.worksheets:
                     for row in ws.iter_rows(values_only=True):
@@ -4471,11 +4402,22 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             if isinstance(value, str):
                                 text = value.strip()
                                 if text in texts:
-                                    counts[text] = counts.get(text, 0) + 1
+                                    file_counts[text] = file_counts.get(text, 0) + 1
             except Exception as exc:  # noqa: BLE001
                 logger.debug(f"统计出现次数时读取中断 {path}：{exc!r}")
             finally:
                 wb.close()
+            return file_counts
+
+        for path in paths:
+            file_counts = excel_facts_view(
+                path, build_facts=lambda p=Path(path): build_excel_parse_facts(p)
+            ).display_text_counts(fallback=lambda p=path: _count_direct(p))
+            if file_counts:
+                for text in texts:
+                    hit = file_counts.get(text)
+                    if hit:
+                        counts[text] = counts.get(text, 0) + int(hit)
         return counts
 
     @staticmethod
@@ -4486,7 +4428,6 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         target_lang: str = "",
         source_lang: str = "zh",
         formula_display_value_backfill: bool = True,
-        _allow_disk_cache: bool | None = None,
     ) -> tuple[list[str], int]:
         """用 openpyxl 快速读取文件中需要翻译的所有唯一词条，并返回工作表数量。
 
@@ -4494,60 +4435,47 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         显示值送去翻译——否则是白付一次 API 费用（审计 高-12），规则与
         excel_coverage 的补译计划保持一致。
         """
-        from core.file_scanner import get_excel_parse_facts
-        from core.parse_cache import parse_cache_enabled
-
-        if parse_cache_enabled():
-            facts = get_excel_parse_facts(real_path, allow_disk_cache=_allow_disk_cache)
-            raw_sheets = facts.get("sheets")
-            sheet_count = len(raw_sheets) if isinstance(raw_sheets, list) else 0
-            if formula_display_value_backfill:
-                raw_counts = facts.get("display_text_counts")
-                candidates = list(raw_counts.keys()) if isinstance(raw_counts, dict) else []
-            else:
-                raw_non_formula = facts.get("non_formula_texts")
-                candidates = list(raw_non_formula) if isinstance(raw_non_formula, list) else []
-            ordered = [
-                str(t)
-                for t in candidates
-                if str(t)
-                and should_translate(
-                    str(t),
-                    target_lang=target_lang,
-                    source_lang=source_lang,
-                )
-            ]
-            return ordered, sheet_count
-
         from core.openpyxl_compat import load_workbook
-        seen: set[str] = set()
-        # 回填开着读缓存的显示值；关着则读公式本身，好按 data_type 认出公式格跳过
-        wb = load_workbook(
-            str(real_path), read_only=True, data_only=formula_display_value_backfill
+
+        def _collect_direct() -> tuple[list[str], int]:
+            seen: set[str] = set()
+            # 回填开着读缓存的显示值；关着则读公式本身，好按 data_type 认出公式格跳过
+            wb = load_workbook(
+                str(real_path), read_only=True, data_only=formula_display_value_backfill
+            )
+            try:
+                worksheets = wb.worksheets
+                for ws in worksheets:
+                    for row in ws.iter_rows():
+                        for cell in row:
+                            if not formula_display_value_backfill and cell.data_type == "f":
+                                continue
+                            val = cell.value
+                            if isinstance(val, str):
+                                t = val.strip()
+                                if (
+                                    t
+                                    and t not in seen
+                                    and should_translate(
+                                        t,
+                                        target_lang=target_lang,
+                                        source_lang=source_lang,
+                                    )
+                                ):
+                                    seen.add(t)
+            finally:
+                wb.close()
+            return list(seen), len(worksheets)
+
+        return excel_facts_view(
+            real_path, build_facts=lambda: build_excel_parse_facts(Path(real_path))
+        ).sheet_texts(
+            formula_display_value_backfill=formula_display_value_backfill,
+            predicate=lambda t: should_translate(
+                t, target_lang=target_lang, source_lang=source_lang
+            ),
+            fallback=_collect_direct,
         )
-        try:
-            worksheets = wb.worksheets
-            for ws in worksheets:
-                for row in ws.iter_rows():
-                    for cell in row:
-                        if not formula_display_value_backfill and cell.data_type == "f":
-                            continue
-                        val = cell.value
-                        if isinstance(val, str):
-                            t = val.strip()
-                            if (
-                                t
-                                and t not in seen
-                                and should_translate(
-                                    t,
-                                    target_lang=target_lang,
-                                    source_lang=source_lang,
-                                )
-                            ):
-                                seen.add(t)
-        finally:
-            wb.close()
-        return list(seen), len(worksheets)
 
 
 def _excel_output_mode(excel_output) -> str:
