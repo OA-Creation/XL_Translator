@@ -33,6 +33,7 @@ Privacy & safety guarantees:
 
 from __future__ import annotations
 
+import hashlib
 import importlib.metadata
 import os
 import platform
@@ -46,6 +47,8 @@ from pathlib import Path
 from typing import Any
 
 from loguru import logger
+
+from app_meta import APP_VERSION
 
 from core.parse_cache import (
     SharedParseCache,
@@ -93,15 +96,72 @@ _LEGACY_XLS_SUFFIXES = frozenset({".xls"})
 _LEGACY_PPT_SUFFIXES = frozenset({".ppt", ".pps"})
 
 # Adapter options that only affect write-back (never extract output).
+# ``target_lang`` is NOT here: the adapter protocol lets ``extract`` see the target
+# language (core/format_adapter.py), so an extension may skip units by it.
 ADAPTER_WRITE_ONLY_OPTION_KEYS = frozenset(
     {
-        "target_lang",
         "bilingual",
         "layout_mode",
         "spacing",
         "_read_back",
     }
 )
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# Source files whose code decides what each cached result contains. Their content
+# hash goes into ``parser_ver`` (with ``APP_VERSION`` as the backstop for packaged
+# builds, where the ``.py`` files may not exist on disk), so changing extraction
+# code never reuses facts or prepared files written by older code.
+# tests/test_office_parse_cache.py checks every listed file exists.
+WORD_CONV_CODE = ("core/word_converter.py",)
+WORD_PREP_CODE = (
+    "core/word_task_runner.py",
+    "core/word_document.py",
+    "core/word_layout_fixes.py",
+    "core/word_numbering.py",
+)
+WORD_PARSE_CODE = (
+    "core/word_document.py",
+    "core/word_revisions.py",
+    "core/word_embedded_text.py",
+    "core/word_charts.py",
+    "core/word_numbering.py",
+    "core/word_inline_marks.py",
+    "core/word_layout_fixes.py",
+    "core/word_code.py",
+    "core/docx_fast_text.py",
+    "core/file_scanner.py",
+    "core/office_graphics.py",
+    "core/opc_package.py",
+)
+XLS_CONV_CODE = ("core/xls_converter.py",)
+EXCEL_PARSE_CODE = (
+    "core/file_scanner.py",
+    "core/xls_converter.py",
+    "core/xlsx_rich_text.py",
+    "core/xlsx_embedded_text.py",
+    "core/xlsx_charts.py",
+    "core/xlsx_names.py",
+    "core/xlsx_patcher.py",
+    "core/word_inline_marks.py",
+    "core/openpyxl_compat.py",
+    "core/office_graphics.py",
+    "core/opc_package.py",
+)
+PPT_CONV_CODE = ("core/ppt_converter.py",)
+PPTX_PARSE_CODE = (
+    "adapters/pptx/adapter.py",
+    "core/pptx_text.py",
+    "core/pptx_charts.py",
+    "core/pptx_smartart.py",
+    "core/drawingml_marks.py",
+    "core/opc_package.py",
+    "translator_adapter/labels.py",
+)
+# Adapter SDK shared by bundled adapters and extensions (encoding detection etc.).
+ADAPTER_SDK_DIR = "translator_adapter"
+_ADAPTER_DIR_SKIP = frozenset({"__pycache__", "samples", ".git"})
 
 _dist_version_lock = threading.Lock()
 _dist_version_cache: dict[str, str] = {}
@@ -123,6 +183,36 @@ def _dist_version(name: str) -> str:
     with _dist_version_lock:
         _dist_version_cache[name] = version
     return version
+
+
+def _hash_files(digest: Any, files: list[tuple[str, Path]], cache: SharedParseCache | None) -> None:
+    target = cache if cache is not None else default_parse_cache()
+    for label, file_path in files:
+        try:
+            file_sha = target.hash_file(file_path) if file_path.is_file() else "missing"
+        except OSError as exc:
+            logger.debug(f"[解析缓存] 读取解析代码哈希失败：{exc!r}")
+            file_sha = "error"
+        digest.update(f"{label}={file_sha}\n".encode())
+
+
+def _code_fingerprint(rel_paths: tuple[str, ...], cache: SharedParseCache | None = None) -> str:
+    """``app=<version>|code=<hash>`` over the given repo-relative source files."""
+    digest = hashlib.sha256()
+    _hash_files(digest, [(rel, _REPO_ROOT / rel) for rel in rel_paths], cache)
+    return f"app={APP_VERSION}|code={digest.hexdigest()[:16]}"
+
+
+def _dir_files(directory: Path) -> list[tuple[str, Path]]:
+    if not directory.is_dir():
+        return [(directory.name, directory)]
+    files: list[tuple[str, Path]] = []
+    for item in sorted(directory.rglob("*")):
+        rel = item.relative_to(directory)
+        if any(part in _ADAPTER_DIR_SKIP for part in rel.parts) or not item.is_file():
+            continue
+        files.append((rel.as_posix(), item))
+    return files
 
 
 def _binary_stat_fingerprint(path: Path | None) -> str:
@@ -189,15 +279,21 @@ def word_converter_parser_ver() -> str:
     else:
         word_fp = "none"
         tu_fp = "none"
-    return f"{WORD_CONV_VER}|sys={system}|word={word_fp}|lo={_soffice_fingerprint()}|tu={tu_fp}"
+    return (
+        f"{WORD_CONV_VER}|{_code_fingerprint(WORD_CONV_CODE)}|sys={system}|word={word_fp}"
+        f"|lo={_soffice_fingerprint()}|tu={tu_fp}"
+    )
 
 
 def word_prepared_parser_ver() -> str:
-    return f"{WORD_PREP_VER}|docx={_dist_version('python-docx')}"
+    return f"{WORD_PREP_VER}|{_code_fingerprint(WORD_PREP_CODE)}|docx={_dist_version('python-docx')}"
 
 
 def word_parse_parser_ver() -> str:
-    return f"{WORD_PARSE_VER}|docx={_dist_version('python-docx')}|lxml={_dist_version('lxml')}"
+    return (
+        f"{WORD_PARSE_VER}|{_code_fingerprint(WORD_PARSE_CODE)}"
+        f"|docx={_dist_version('python-docx')}|lxml={_dist_version('lxml')}"
+    )
 
 
 def xls_converter_parser_ver() -> str:
@@ -209,14 +305,15 @@ def xls_converter_parser_ver() -> str:
     else:
         excel_fp = "none"
     return (
-        f"{XLS_CONV_VER}|sys={system}|excel={excel_fp}|lo={_soffice_fingerprint()}"
+        f"{XLS_CONV_VER}|{_code_fingerprint(XLS_CONV_CODE)}|sys={system}|excel={excel_fp}"
+        f"|lo={_soffice_fingerprint()}"
         f"|xlrd={_dist_version('xlrd')}|openpyxl={_dist_version('openpyxl')}"
     )
 
 
 def excel_parse_parser_ver() -> str:
     return (
-        f"{EXCEL_PARSE_VER}|openpyxl={_dist_version('openpyxl')}"
+        f"{EXCEL_PARSE_VER}|{_code_fingerprint(EXCEL_PARSE_CODE)}|openpyxl={_dist_version('openpyxl')}"
         f"|xlrd={_dist_version('xlrd')}|lxml={_dist_version('lxml')}"
     )
 
@@ -229,19 +326,15 @@ def ppt_converter_parser_ver() -> str:
         ppt_fp = f"win-com:{_dist_version('pywin32')}"
     else:
         ppt_fp = "none"
-    return f"{PPT_CONV_VER}|sys={system}|ppt={ppt_fp}|lo={_soffice_fingerprint()}"
+    return (
+        f"{PPT_CONV_VER}|{_code_fingerprint(PPT_CONV_CODE)}|sys={system}|ppt={ppt_fp}"
+        f"|lo={_soffice_fingerprint()}"
+    )
 
 
 def pptx_parse_parser_ver(cache: SharedParseCache | None = None) -> str:
-    target = cache if cache is not None else default_parse_cache()
-    adapter_file = Path(__file__).resolve().parents[1] / "adapters" / "pptx" / "adapter.py"
-    try:
-        adapter_sha = target.hash_file(adapter_file)[:16] if adapter_file.is_file() else "missing"
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 读取 PPT 适配器源码哈希失败：{exc!r}")
-        adapter_sha = "error"
     return (
-        f"{ADAPTER_PARSE_VER}|id=pptx|ver=1.0.0|code={adapter_sha}"
+        f"{ADAPTER_PARSE_VER}|id=pptx|{_code_fingerprint(PPTX_PARSE_CODE, cache)}"
         f"|lxml={_dist_version('lxml')}"
     )
 
@@ -249,12 +342,18 @@ def pptx_parse_parser_ver(cache: SharedParseCache | None = None) -> str:
 def adapter_parse_parser_ver(
     manifest_id: str,
     manifest_version: str,
-    adapter_py_path: Path,
+    adapter_dir: Path,
     cache: SharedParseCache | None = None,
 ) -> str:
-    target = cache if cache is not None else default_parse_cache()
-    code_sha = target.hash_file(adapter_py_path)
-    return f"{ADAPTER_PARSE_VER}|id={manifest_id}|ver={manifest_version}|code={code_sha}"
+    """Key over every file in the adapter folder plus the shared adapter SDK."""
+    digest = hashlib.sha256()
+    _hash_files(digest, _dir_files(Path(adapter_dir)), cache)
+    sdk_digest = hashlib.sha256()
+    _hash_files(sdk_digest, _dir_files(_REPO_ROOT / ADAPTER_SDK_DIR), cache)
+    return (
+        f"{ADAPTER_PARSE_VER}|id={manifest_id}|ver={manifest_version}|app={APP_VERSION}"
+        f"|code={digest.hexdigest()[:16]}|sdk={sdk_digest.hexdigest()[:16]}"
+    )
 
 
 # ── Password-protected Office file detection (L2 privacy redline) ─────────────
@@ -910,7 +1009,7 @@ def get_or_build_adapter_extract_facts(
     *,
     manifest_id: str,
     manifest_version: str,
-    adapter_py_path: Path,
+    adapter_dir: Path,
     options: Mapping[str, Any] | None,
     builder: Callable[[], list[dict[str, Any]]],
     allow_disk_cache: bool | None = None,
@@ -929,7 +1028,7 @@ def get_or_build_adapter_extract_facts(
     opts = filter_adapter_extract_options(options)
     try:
         parser_ver = adapter_parse_parser_ver(
-            manifest_id, manifest_version, adapter_py_path, target_cache
+            manifest_id, manifest_version, adapter_dir, target_cache
         )
         key, _sha = target_cache.make_file_key(
             NS_ADAPTER_PARSE_FACTS,

@@ -641,7 +641,7 @@ class _CachedAdapterHost:
             path,
             manifest_id=str(manifest.id),
             manifest_version=str(manifest.version),
-            adapter_py_path=adapter_py,
+            adapter_dir=adapter_py.parent,
             options=options,
             builder=lambda: [unit.to_dict() for unit in self._host.extract(path, options)],
         )

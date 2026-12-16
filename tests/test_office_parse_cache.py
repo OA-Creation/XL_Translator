@@ -769,7 +769,7 @@ class PptAndAdapterParseCacheTests(_OfficeCacheBase):
             patch("core.tm_manager.lookup_batch", return_value={}),
             patch("core.tm_manager.insert_batch", return_value=0),
         ):
-            for idx, target_lang in enumerate(("fr", "en")):
+            for idx, (target_lang, bilingual) in enumerate((("fr", False), ("fr", True), ("en", False))):
                 out_dir = self.work / f"text_out_{idx}"
                 runner = AdapterTaskRunner(
                     [_item(src)],
@@ -779,7 +779,7 @@ class PptAndAdapterParseCacheTests(_OfficeCacheBase):
                     output_dir=out_dir,
                     target_lang=target_lang,
                     source_lang="zh",
-                    bilingual=(idx == 1),
+                    bilingual=bilingual,
                     label="文本",
                 )
                 runner.start()
@@ -787,12 +787,155 @@ class PptAndAdapterParseCacheTests(_OfficeCacheBase):
                 done = next(m for m in messages if isinstance(m, DoneMsg))
                 self.assertTrue(done.file_results[0]["success"])
 
-        # Only 1 source extract across both tasks (2nd run changed target_lang & bilingual -> cache hit!)
-        # Post-write readback calls (_read_back=True) ran directly on each output without polluting cache.
+        # Switching to bilingual (write-only option) hits the cache; a new target language
+        # does not, since extract may depend on it (adapter protocol). Post-write readback
+        # calls (_read_back=True) ran directly on each output without polluting cache.
         source_extracts = [
             call for call in extract_calls if not (call[1] and call[1].get("_read_back"))
         ]
-        self.assertEqual(len(source_extracts), 1)
+        self.assertEqual([c[1].get("target_lang") for c in source_extracts if c[1]], ["fr", "en"])
+
+
+class CacheKeyCoverageTests(_OfficeCacheBase):
+    """Cache keys change with the app version, the parsing code and the target language."""
+
+    _CODE_LISTS = (
+        "WORD_CONV_CODE",
+        "WORD_PREP_CODE",
+        "WORD_PARSE_CODE",
+        "XLS_CONV_CODE",
+        "EXCEL_PARSE_CODE",
+        "PPT_CONV_CODE",
+        "PPTX_PARSE_CODE",
+    )
+
+    def _fake_repo(self) -> Path:
+        from core import office_parse_cache as opc
+
+        root = self.work / "repo"
+        rels = {rel for name in self._CODE_LISTS for rel in getattr(opc, name)}
+        for rel in rels:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / rel, root / rel)
+        shutil.copytree(REPO_ROOT / opc.ADAPTER_SDK_DIR, root / opc.ADAPTER_SDK_DIR, dirs_exist_ok=True)
+        self.enterContext(patch.object(opc, "_REPO_ROOT", root))
+        return root
+
+    def test_listed_code_files_exist(self) -> None:
+        from core import office_parse_cache as opc
+
+        for name in self._CODE_LISTS:
+            for rel in getattr(opc, name):
+                self.assertTrue((REPO_ROOT / rel).is_file(), f"{name}: {rel}")
+        self.assertTrue((REPO_ROOT / opc.ADAPTER_SDK_DIR / "text_file.py").is_file())
+
+    def test_every_parser_ver_includes_app_version(self) -> None:
+        from core import office_parse_cache as opc
+
+        funcs = [
+            opc.word_converter_parser_ver,
+            opc.word_prepared_parser_ver,
+            opc.word_parse_parser_ver,
+            opc.xls_converter_parser_ver,
+            opc.excel_parse_parser_ver,
+            opc.ppt_converter_parser_ver,
+            opc.pptx_parse_parser_ver,
+            lambda: opc.adapter_parse_parser_ver("text", "1.0.0", TEXT_ADAPTER_DIR),
+        ]
+        before = [fn() for fn in funcs]
+        with patch.object(opc, "APP_VERSION", "999.0.0"):
+            after = [fn() for fn in funcs]
+        for old, new in zip(before, after, strict=True):
+            self.assertNotEqual(old, new)
+            self.assertIn("app=999.0.0", new)
+
+    def test_editing_extraction_code_changes_parser_ver(self) -> None:
+        from core import office_parse_cache as opc
+
+        root = self._fake_repo()
+        cases = [
+            (opc.word_parse_parser_ver, "core/word_revisions.py"),
+            (opc.word_prepared_parser_ver, "core/word_layout_fixes.py"),
+            (opc.excel_parse_parser_ver, "core/xlsx_embedded_text.py"),
+            (opc.pptx_parse_parser_ver, "core/pptx_text.py"),
+            (opc.pptx_parse_parser_ver, "core/pptx_charts.py"),
+            (opc.xls_converter_parser_ver, "core/xls_converter.py"),
+        ]
+        for fn, rel in cases:
+            before = fn()
+            with (root / rel).open("a", encoding="utf-8") as handle:
+                handle.write("\n# changed extraction rule\n")
+            self.assertNotEqual(before, fn(), rel)
+
+    def test_pptx_facts_rebuild_after_pptx_text_changes(self) -> None:
+        from core import office_parse_cache as opc
+
+        root = self._fake_repo()
+        src = self.work / "deck.pptx"
+        shutil.copyfile(PPT_MIXED_FIXTURE, src)
+        builds: list[int] = []
+
+        def _builder() -> dict:
+            builds.append(1)
+            return {"schema": opc.PPTX_FACTS_SCHEMA, "units": []}
+
+        opc.get_or_build_pptx_parse_facts(src, builder=_builder)
+        opc.get_or_build_pptx_parse_facts(src, builder=_builder)
+        self.assertEqual(len(builds), 1)
+        with (root / "core" / "pptx_text.py").open("a", encoding="utf-8") as handle:
+            handle.write("\n# changed extraction rule\n")
+        opc.get_or_build_pptx_parse_facts(src, builder=_builder)
+        self.assertEqual(len(builds), 2)
+
+    def test_adapter_key_covers_whole_folder_and_sdk(self) -> None:
+        from core import office_parse_cache as opc
+
+        root = self._fake_repo()
+        adapter_dir = self.work / "ext"
+        (adapter_dir / "samples").mkdir(parents=True)
+        (adapter_dir / "adapter.py").write_text("from .helper import run\n", encoding="utf-8")
+        (adapter_dir / "helper.py").write_text("def run():\n    return 1\n", encoding="utf-8")
+
+        def ver() -> str:
+            return opc.adapter_parse_parser_ver("ext", "1.0.0", adapter_dir)
+
+        base = ver()
+        (adapter_dir / "samples" / "demo.txt").write_text("sample", encoding="utf-8")
+        self.assertEqual(base, ver())
+        (adapter_dir / "helper.py").write_text("def run():\n    return 2\n", encoding="utf-8")
+        after_helper = ver()
+        self.assertNotEqual(base, after_helper)
+        with (root / opc.ADAPTER_SDK_DIR / "text_file.py").open("a", encoding="utf-8") as handle:
+            handle.write("\n# changed encoding detection\n")
+        self.assertNotEqual(after_helper, ver())
+
+    def test_adapter_extract_key_keeps_target_lang(self) -> None:
+        from core import office_parse_cache as opc
+
+        self.assertEqual(
+            opc.filter_adapter_extract_options(
+                {"target_lang": "fr", "bilingual": True, "layout_mode": "fit", "spacing": 1}
+            ),
+            {"target_lang": "fr"},
+        )
+        src = self.work / "notes.txt"
+        src.write_text("第一行。\n", encoding="utf-8")
+        builds: list[str] = []
+
+        def _extract(lang: str, bilingual: bool) -> list:
+            return opc.get_or_build_adapter_extract_facts(
+                src,
+                manifest_id="text",
+                manifest_version="1.0.0",
+                adapter_dir=TEXT_ADAPTER_DIR,
+                options={"target_lang": lang, "bilingual": bilingual},
+                builder=lambda: builds.append(lang) or [],
+            )
+
+        _extract("fr", False)
+        _extract("fr", True)
+        _extract("en", False)
+        self.assertEqual(builds, ["fr", "en"])
 
 
 class EndToEndByteIdenticalTests(_OfficeCacheBase):
