@@ -10,8 +10,10 @@
 
 from __future__ import annotations
 
+import html
 import math
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +23,7 @@ from loguru import logger
 from PIL import Image
 
 from core.pdf_component import require_fitz
-from core.pdf_vector.fonts import find_cjk_font
+from core.pdf_vector.fonts import FontSet, find_cjk_font, needs_shaping
 
 COLOR_ERROR: tuple[float, float, float] = (216 / 255.0, 44 / 255.0, 32 / 255.0)
 COLOR_CHECK: tuple[float, float, float] = (74 / 255.0, 144 / 255.0, 217 / 255.0)
@@ -41,6 +43,12 @@ _MIN_TABLE_FONT_SIZE = _TABLE_FONT_SIZES[-1]
 _TAG_FONT_SIZE, _TAG_HEIGHT, _FOOTER_FONT_SIZE = 6.5, 9.5, 8.0
 _CJK_FONT_NAME, _BUILTIN_CJK_FONT_NAME = "XLTReviewCJK", "china-s"
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+_RTL_BIDI_TYPES = frozenset({"R", "AL"})
+# Keep compound LTR tokens (dates, decimals, ratios, signed numbers, alphanumeric codes)
+# in left-to-right order inside RTL paragraphs when shaped by MuPDF's FriBidi engine.
+_LTR_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z\d])(?:[+\-]?[A-Za-z\d]+(?:[.,:/\-–#_][A-Za-z\d]+)+|[+\-]\d+(?:[.,]\d+)?)%?"
+)
 
 
 @dataclass(frozen=True)
@@ -68,10 +76,23 @@ class _FontSpec(NamedTuple):
     measure_font: Any
 
 
+class _HtmlFontContext(NamedTuple):
+    font_face_css: str
+    font_family: str
+    archive: Any | None
+    rtl_font_path: Path | None
+
+
+class _CellLayout(NamedTuple):
+    lines: list[str]
+    rtl_html: str | None
+    content_height: float
+
+
 class _RowLayout(NamedTuple):
     issue: _Issue
-    src_lines: list[str]
-    dst_lines: list[str]
+    src_cell: _CellLayout
+    dst_cell: _CellLayout
     note_lines: list[str]
     height: float
 
@@ -92,6 +113,113 @@ def _resolve_cjk_font(fitz: Any) -> _FontSpec:
         except Exception as exc:  # noqa: BLE001 - fall back to PyMuPDF built-in CJK font
             logger.debug(f"[PDF 复核页] 加载系统中文字体失败，改用内置字体：{font_path}：{exc!r}")
     return _FontSpec(_BUILTIN_CJK_FONT_NAME, None, fitz.Font(_BUILTIN_CJK_FONT_NAME))
+
+
+def _has_rtl(text: str) -> bool:
+    return any(unicodedata.bidirectional(ch) in _RTL_BIDI_TYPES for ch in text)
+
+
+def _needs_shaped_cell(text: str) -> bool:
+    return bool(text) and (_has_rtl(text) or needs_shaping(text))
+
+
+def _css_url(name: str) -> str:
+    return name.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _css_rgb(color: tuple[float, float, float]) -> str:
+    r, g, b = (max(0, min(255, round(c * 255))) for c in color)
+    return f"rgb({r}, {g}, {b})"
+
+
+def _resolve_rtl_font_context(fitz: Any, spec: _FontSpec, issues: list[_Issue]) -> _HtmlFontContext | None:
+    shaped_texts = [t for i in issues for t in (i.src_text, i.dst_text) if _needs_shaped_cell(t)]
+    if not shaped_texts:
+        return None
+    complex_chars = "".join(
+        dict.fromkeys(ch for t in shaped_texts for ch in t if not ch.isspace() and (_has_rtl(ch) or needs_shaping(ch)))
+    )
+    rtl_path: Path | None = None
+    if spec.fontfile is not None and complex_chars:
+        try:
+            if all(spec.measure_font.has_glyph(ord(ch)) for ch in complex_chars):
+                rtl_path = spec.fontfile
+        except Exception as exc:  # noqa: BLE001 - fall back to FontSet lookup
+            logger.debug(f"[PDF 复核页] 检查中文字体 RTL 字形覆盖失败：{exc!r}")
+    if rtl_path is None and complex_chars:
+        try:
+            font_set = FontSet()
+            choice = font_set.pick(complex_chars)
+            if choice is None:
+                letters = "".join(ch for ch in complex_chars if unicodedata.category(ch).startswith("L"))
+                if letters:
+                    choice = font_set.pick(letters)
+            if choice is not None and choice.path.is_file():
+                rtl_path = choice.path
+        except Exception as exc:  # noqa: BLE001 - fall back to MuPDF built-in Story fonts
+            logger.debug(f"[PDF 复核页] 查找 RTL 字体失败，改用 MuPDF 内置排版字体：{exc!r}")
+
+    rules: list[str] = []
+    families: list[str] = []
+    archive: Any | None = None
+    added_dirs: set[str] = set()
+
+    def _register_font(family: str, path: Path) -> None:
+        nonlocal archive
+        parent = str(path.parent)
+        if archive is None:
+            archive = fitz.Archive(parent)
+            added_dirs.add(parent)
+        elif parent not in added_dirs:
+            archive.add(parent)
+            added_dirs.add(parent)
+        rules.append(f'@font-face {{ font-family: {family}; src: url("{_css_url(path.name)}"); }}')
+        families.append(family)
+
+    if rtl_path is not None:
+        _register_font("XLTReviewRTL", rtl_path)
+    if spec.fontfile is not None and spec.fontfile != rtl_path:
+        _register_font("XLTReviewCJK", spec.fontfile)
+    families.append("sans-serif")
+    return _HtmlFontContext("\n".join(rules), ", ".join(families), archive, rtl_path)
+
+
+def _build_rtl_html(text: str) -> str:
+    paras: list[str] = []
+    for para in (text or "").split("\n"):
+        if not para:
+            paras.append("<div>&nbsp;</div>")
+            continue
+        protected = _LTR_TOKEN_RE.sub(lambda m: f"\u202a{m.group(0)}\u202c", para) if _has_rtl(para) else para
+        paras.append(f'<div dir="auto">{html.escape(protected)}</div>')
+    return "".join(paras) or "<div>&nbsp;</div>"
+
+
+def _rtl_css(ctx: _HtmlFontContext, fs: float, color: tuple[float, float, float]) -> str:
+    return (
+        f"{ctx.font_face_css}\n"
+        f"body {{ font-family: {ctx.font_family}; font-size: {fs:.2f}pt; "
+        f"line-height: 1.32; margin: 0; color: {_css_rgb(color)}; }}\n"
+        "div { margin: 0; padding: 0; overflow-wrap: break-word; }"
+    )
+
+
+def _measure_rtl_height(fitz: Any, ctx: _HtmlFontContext, html_str: str, fs: float, max_width: float) -> float:
+    lh = fs * 1.32
+    story = fitz.Story(html=html_str, user_css=_rtl_css(ctx, fs, _INK_PRIMARY), archive=ctx.archive)
+    _, filled = story.place(fitz.Rect(0, 0, max(8.0, max_width), 10000.0))
+    return max(lh, float(filled[3] - filled[1]) + 0.5)
+
+
+def _layout_cell(
+    fitz: Any, spec: _FontSpec, rtl_ctx: _HtmlFontContext | None, text: str, fs: float, max_width: float,
+) -> _CellLayout:
+    lh = fs * 1.32
+    if rtl_ctx is not None and _needs_shaped_cell(text):
+        html_str = _build_rtl_html(text)
+        return _CellLayout([], html_str, _measure_rtl_height(fitz, rtl_ctx, html_str, fs, max_width))
+    lines = _wrap_text(spec, text, fs, max_width)
+    return _CellLayout(lines, None, max(1, len(lines)) * lh)
 
 
 def _text_width(spec: _FontSpec, text: str, fontsize: float) -> float:
@@ -353,31 +481,36 @@ def _header_height(fs: float) -> float:
     return fs * 1.32 + max(2.2, fs * 0.30) * 2.0
 
 
-def _measure_rows(spec: _FontSpec, issues: list[_Issue], col_w: dict[str, float], fs: float, any_uncertain: bool) -> list[_RowLayout]:
+def _measure_rows(
+    fitz: Any, spec: _FontSpec, rtl_ctx: _HtmlFontContext | None,
+    issues: list[_Issue], col_w: dict[str, float], fs: float, any_uncertain: bool,
+) -> list[_RowLayout]:
     pad_x, pad_y, lh = 4.0, max(2.0, fs * 0.28), fs * 1.32
     s_max, d_max = max(20.0, col_w["src"] - 2.0 * pad_x), max(20.0, col_w["dst"] - 2.0 * pad_x)
     n_max = max(20.0, col_w["note"] - 2.0 * pad_x) if any_uncertain else 0.0
     out: list[_RowLayout] = []
     for issue in issues:
-        sl, dl = _wrap_text(spec, issue.src_text, fs, s_max), _wrap_text(spec, issue.dst_text, fs, d_max)
+        sc = _layout_cell(fitz, spec, rtl_ctx, issue.src_text, fs, s_max)
+        dc = _layout_cell(fitz, spec, rtl_ctx, issue.dst_text, fs, d_max)
         nl = _wrap_text(spec, UNCERTAIN_NOTE, fs, n_max) if (any_uncertain and issue.src_uncertain) else [""]
-        out.append(_RowLayout(issue, sl, dl, nl, max(max(1, len(sl), len(dl), len(nl)) * lh + pad_y * 2.0, _TAG_HEIGHT + pad_y * 1.5)))
+        content_h = max(sc.content_height, dc.content_height, max(1, len(nl)) * lh)
+        out.append(_RowLayout(issue, sc, dc, nl, max(content_h + pad_y * 2.0, _TAG_HEIGHT + pad_y * 1.5)))
     return out
 
 
 def _choose_table_plan(
-    spec: _FontSpec, issues: list[_Issue], col_w: dict[str, float],
+    fitz: Any, spec: _FontSpec, rtl_ctx: _HtmlFontContext | None, issues: list[_Issue], col_w: dict[str, float],
     *, avail_first: float, avail_first_note: float, avail_cont: float, any_uncertain: bool,
 ) -> _TablePlan:
     if not issues:
         return _TablePlan(_TABLE_FONT_SIZES[0], [], None, [], 0)
     for fs in _TABLE_FONT_SIZES:
-        rows = _measure_rows(spec, issues, col_w, fs, any_uncertain)
+        rows = _measure_rows(fitz, spec, rtl_ctx, issues, col_w, fs, any_uncertain)
         if _header_height(fs) + sum(r.height for r in rows) <= avail_first:
             return _TablePlan(fs, rows, None, [], 0)
 
     min_fs = _MIN_TABLE_FONT_SIZE
-    first_all = _measure_rows(spec, issues, col_w, min_fs, any_uncertain)
+    first_all = _measure_rows(fitz, spec, rtl_ctx, issues, col_w, min_fs, any_uncertain)
     used, split = _header_height(min_fs), 0
     for row in first_all:
         if used + row.height > avail_first_note and split > 0:
@@ -389,11 +522,11 @@ def _choose_table_plan(
 
     rem_issues = issues[split:]
     for fs in _TABLE_FONT_SIZES:
-        cont_rows = _measure_rows(spec, rem_issues, col_w, fs, any_uncertain)
+        cont_rows = _measure_rows(fitz, spec, rtl_ctx, rem_issues, col_w, fs, any_uncertain)
         if _header_height(fs) + sum(r.height for r in cont_rows) <= avail_cont:
             return _TablePlan(min_fs, first_all[:split], fs, cont_rows, 0)
 
-    cont_all = _measure_rows(spec, rem_issues, col_w, min_fs, any_uncertain)
+    cont_all = _measure_rows(fitz, spec, rtl_ctx, rem_issues, col_w, min_fs, any_uncertain)
     used_c, ov_h, kept = _header_height(min_fs), _header_height(min_fs), []
     for row in cont_all:
         if used_c + row.height + ov_h > avail_cont:
@@ -404,7 +537,7 @@ def _choose_table_plan(
 
 
 def _draw_table(
-    page: Any, fitz: Any, spec: _FontSpec, *, x0: float, y0: float, col_w: dict[str, float],
+    page: Any, fitz: Any, spec: _FontSpec, rtl_ctx: _HtmlFontContext | None, *, x0: float, y0: float, col_w: dict[str, float],
     any_uncertain: bool, rows: list[_RowLayout], fs: float, omitted: int = 0,
 ) -> float:
     table_w, pad_x, pad_y, lh, hdr_h = sum(col_w.values()), 4.0, max(2.0, fs * 0.28), fs * 1.32, _header_height(fs)
@@ -441,12 +574,25 @@ def _draw_table(
         page.insert_text((dx + dot + 3.0, _baseline(cur_y, cur_y + row.height, fs)), row.issue.color_label, fontname=spec.fontname, fontsize=fs, color=row.issue.color)
 
         ty0 = cur_y + pad_y + fs * 0.92
-        cell_cols = [(x_src, row.src_lines, _INK_PRIMARY), (x_dst, row.dst_lines, _INK_PRIMARY)]
+        for cx, cw, cell, col_color in (
+            (x_src, col_w["src"], row.src_cell, _INK_PRIMARY),
+            (x_dst, col_w["dst"], row.dst_cell, _INK_PRIMARY),
+        ):
+            if cell.rtl_html is not None and rtl_ctx is not None:
+                cell_rect = fitz.Rect(
+                    cx + pad_x, cur_y + pad_y,
+                    cx + max(pad_x + 8.0, cw - pad_x), cur_y + row.height - pad_y + 1.5,
+                )
+                page.insert_htmlbox(
+                    cell_rect, cell.rtl_html, css=_rtl_css(rtl_ctx, fs, col_color),
+                    archive=rtl_ctx.archive, scale_low=0.85,
+                )
+            else:
+                for li, line in enumerate(cell.lines):
+                    page.insert_text((cx + pad_x, ty0 + li * lh), line, fontname=spec.fontname, fontsize=fs, color=col_color)
         if any_uncertain and row.issue.src_uncertain:
-            cell_cols.append((x_note, row.note_lines, _INK_UNCERTAIN))
-        for cx, lines, col_color in cell_cols:
-            for li, line in enumerate(lines):
-                page.insert_text((cx + pad_x, ty0 + li * lh), line, fontname=spec.fontname, fontsize=fs, color=col_color)
+            for li, line in enumerate(row.note_lines):
+                page.insert_text((x_note + pad_x, ty0 + li * lh), line, fontname=spec.fontname, fontsize=fs, color=_INK_UNCERTAIN)
         cur_y += row.height
 
     if omitted > 0:
@@ -481,6 +627,7 @@ def build_review_page(doc: Any, insert_index: int, review: Mapping[str, Any], se
     tmp_doc = fitz.open()
     try:
         spec = _resolve_cjk_font(fitz)
+        rtl_ctx = _resolve_rtl_font_context(fitz, spec, issues)
         main_page = tmp_doc.new_page(width=page_w, height=page_h)
         if spec.fontfile is not None:
             main_page.insert_font(fontname=spec.fontname, fontfile=str(spec.fontfile))
@@ -494,13 +641,13 @@ def build_review_page(doc: Any, insert_index: int, review: Mapping[str, Any], se
         avail_cont = max(60.0, page_h - footer_res - 12.0 - (_MARGIN_TOP + 24.0))
         col_w = _column_widths(page_w, any_uncertain)
         plan = _choose_table_plan(
-            spec, issues, col_w, avail_first=avail_first, avail_first_note=max(40.0, avail_first - 12.0),
+            fitz, spec, rtl_ctx, issues, col_w, avail_first=avail_first, avail_first_note=max(40.0, avail_first - 12.0),
             avail_cont=avail_cont, any_uncertain=any_uncertain,
         )
         has_cont = bool(plan.cont_rows)
         _draw_footer(main_page, fitz, spec, page_w=page_w, page_h=page_h, setting_hint=setting_hint,
                      page_note="第 1/2 页（下页续表）" if has_cont else "")
-        _draw_table(main_page, fitz, spec, x0=_MARGIN_X, y0=table_top, col_w=col_w,
+        _draw_table(main_page, fitz, spec, rtl_ctx, x0=_MARGIN_X, y0=table_top, col_w=col_w,
                     any_uncertain=any_uncertain, rows=plan.first_rows, fs=plan.first_fs)
         if has_cont and plan.cont_fs is not None:
             cont_page = tmp_doc.new_page(width=page_w, height=page_h)
@@ -508,7 +655,7 @@ def build_review_page(doc: Any, insert_index: int, review: Mapping[str, Any], se
                 cont_page.insert_font(fontname=spec.fontname, fontfile=str(spec.fontfile))
             cont_top = _draw_header(cont_page, fitz, spec, page_w=page_w, title=cont_title, issues=issues, is_cont=True)
             _draw_footer(cont_page, fitz, spec, page_w=page_w, page_h=page_h, setting_hint=setting_hint, page_note="第 2/2 页")
-            _draw_table(cont_page, fitz, spec, x0=_MARGIN_X, y0=cont_top, col_w=col_w,
+            _draw_table(cont_page, fitz, spec, rtl_ctx, x0=_MARGIN_X, y0=cont_top, col_w=col_w,
                         any_uncertain=any_uncertain, rows=plan.cont_rows, fs=plan.cont_fs, omitted=plan.omitted)
         try:
             tmp_doc.subset_fonts()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -15,8 +16,12 @@ from core.pdf_review_page import (
     FOOTER_LINE_1,
     FOOTER_LINE_2_TEMPLATE,
     UNCERTAIN_NOTE,
+    _Issue,
+    _resolve_cjk_font,
+    _resolve_rtl_font_context,
     build_review_page,
 )
+from core.pdf_vector.fonts import FontSet
 
 
 def _make_synthetic_png(path: Path, size: tuple[int, int] = (800, 1120), bg: tuple[int, int, int] = (250, 250, 248)) -> Path:
@@ -402,4 +407,246 @@ def test_empty_issues_landscape_and_builtin_font_fallback(
     assert "本页未检出待复核项" in text
     assert FOOTER_LINE_1 in text
     assert FOOTER_LINE_2_TEMPLATE.format(setting_hint="附复核页") in text
+    doc.close()
+
+
+def _normalized_text(page: Any) -> str:
+    raw = unicodedata.normalize("NFKC", page.get_text()).replace("\xad", "-")
+    return " ".join(raw.split())
+
+
+def _raw_spans(page: Any) -> list[tuple[tuple[float, float, float, float], list[dict[str, Any]], str]]:
+    out: list[tuple[tuple[float, float, float, float], list[dict[str, Any]], str]] = []
+    for block in page.get_text("rawdict").get("blocks", []):
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                chars = span.get("chars") or []
+                if not chars:
+                    continue
+                nfkc = unicodedata.normalize("NFKC", "".join(c["c"] for c in chars)).replace("\xad", "-")
+                out.append((tuple(span["bbox"]), chars, nfkc))
+    return out
+
+
+def test_arabic_cells_render_shaped_rtl_and_extract_in_logical_order(tmp_path: Path) -> None:
+    fitz = require_fitz()
+    src = _make_synthetic_png(tmp_path / "src.png")
+    dst = _make_synthetic_png(tmp_path / "dst.png")
+
+    doc = fitz.open()
+    review = {
+        "source_page": 1,
+        "label": "阿语发票",
+        "src_image": str(src),
+        "dst_image": str(dst),
+        "attempts": 2,
+        "issues": [
+            {
+                "id": 1,
+                "severity": "error",
+                "src_bbox": [80, 210, 260, 265],
+                "src_uncertain": False,
+                "dst_bbox": [85, 215, 265, 270],
+                "src_text": "كيس 127",
+                "dst_text": "128 袋",
+            },
+            {
+                "id": 2,
+                "severity": "check",
+                "src_bbox": [80, 310, 260, 365],
+                "src_uncertain": False,
+                "dst_bbox": [85, 315, 265, 370],
+                "src_text": "رقم الفاتورة",
+                "dst_text": "الوزن الصافي",
+            },
+        ],
+    }
+    page = build_review_page(doc, 0, review, "图像翻译附复核页")
+    norm = _normalized_text(page)
+
+    assert "كيس 127" in norm
+    assert "سيك" not in norm
+    assert "ةروتافلا" not in norm
+    if FontSet().pick("رقم الفاتورة") is not None:
+        assert "رقم الفاتورة" in norm
+        assert "الوزن الصافي" in norm
+
+    spans = _raw_spans(page)
+    bag_spans = [(bbox, chars, txt) for bbox, chars, txt in spans if "كيس" in txt and "127" in txt]
+    assert bag_spans, f"expected shaped Arabic+digits span for 'كيس 127', got {[t for _, _, t in spans]}"
+    _, chars, _ = bag_spans[0]
+    by_norm = {unicodedata.normalize("NFKC", c["c"]): c for c in chars}
+    # RTL visual order: ك (rightmost) > ي > س (leftmost); digits LTR: 1 < 2 < 7
+    assert by_norm["ك"]["bbox"][0] > by_norm["ي"]["bbox"][0] > by_norm["س"]["bbox"][0]
+    assert by_norm["1"]["bbox"][0] < by_norm["2"]["bbox"][0] < by_norm["7"]["bbox"][0]
+    # Shaped Arabic letters use presentation forms (joined glyphs), not raw isolated U+06xx codepoints
+    assert any("\ufb50" <= by_norm[ch]["c"] <= "\ufeff" for ch in ("ك", "ي", "س"))
+    doc.close()
+
+
+def test_arabic_mixed_digits_dates_and_latin_codes_preserve_order(tmp_path: Path) -> None:
+    fitz = require_fitz()
+    src = _make_synthetic_png(tmp_path / "src.png")
+    dst = _make_synthetic_png(tmp_path / "dst.png")
+
+    doc = fitz.open()
+    review = {
+        "source_page": 2,
+        "label": "混排测试",
+        "src_image": str(src),
+        "dst_image": str(dst),
+        "attempts": 2,
+        "issues": [
+            {
+                "id": 1,
+                "severity": "error",
+                "src_bbox": [80, 200, 320, 250],
+                "src_uncertain": False,
+                "dst_bbox": [80, 200, 320, 250],
+                "src_text": "رقم الفاتورة: INV-2026-4819",
+                "dst_text": "发票编号：INV-2026-4816",
+            },
+            {
+                "id": 2,
+                "severity": "check",
+                "src_bbox": [80, 280, 320, 330],
+                "src_uncertain": False,
+                "dst_bbox": [80, 280, 320, 330],
+                "src_text": "تاريخ الإصدار: 2026-06-14 إلى 14/06/2026",
+                "dst_text": "日期：2026-06-14",
+            },
+            {
+                "id": 3,
+                "severity": "check",
+                "src_bbox": [80, 360, 320, 410],
+                "src_uncertain": False,
+                "dst_bbox": [80, 360, 320, 410],
+                "src_text": "الوزن الصافي: 22.735 طن — رمز 127-A و 2026-INV-01",
+                "dst_text": "净重 22.735 吨",
+            },
+        ],
+    }
+    page = build_review_page(doc, 0, review, "图像翻译附复核页")
+    norm = _normalized_text(page)
+
+    for token in ("INV-2026-4819", "2026-06-14", "14/06/2026", "22.735", "127-A", "2026-INV-01"):
+        assert token in norm, f"expected {token!r} in extracted text: {norm!r}"
+
+    # Verify visual left-to-right x-ordering of compound date and alphanumeric tokens inside RTL cells
+    spans = _raw_spans(page)
+    date_spans = [chars for _, chars, txt in spans if txt.strip() == "2026-06-14"]
+    assert date_spans, "expected dedicated LTR span for '2026-06-14'"
+    xs = [c["bbox"][0] for c in date_spans[0]]
+    assert xs == sorted(xs), f"date digits must increase left-to-right, got x={xs}"
+
+    code_spans = [chars for _, chars, txt in spans if txt.strip() == "127-A"]
+    assert code_spans, "expected dedicated LTR span for '127-A'"
+    cxs = [c["bbox"][0] for c in code_spans[0]]
+    assert cxs == sorted(cxs), f"alphanumeric code '127-A' must increase left-to-right, got x={cxs}"
+    doc.close()
+
+
+def test_arabic_long_text_wraps_within_column_and_expands_row_height(tmp_path: Path) -> None:
+    fitz = require_fitz()
+    src = _make_synthetic_png(tmp_path / "src.png")
+    dst = _make_synthetic_png(tmp_path / "dst.png")
+
+    doc = fitz.open()
+    long_ar = (
+        "الوزن الإجمالي الصافي للبضاعة المشحونة في الحاوية رقم 2026-06-14 "
+        "هو 22.735 طن متري مع فحص الجودة قبل الشحن النهائي"
+    )
+    review = {
+        "source_page": 3,
+        "label": "阿语换行",
+        "src_image": str(src),
+        "dst_image": str(dst),
+        "attempts": 2,
+        "issues": [
+            {
+                "id": 1,
+                "severity": "check",
+                "src_bbox": [80, 210, 420, 270],
+                "src_uncertain": False,
+                "dst_bbox": [80, 210, 420, 270],
+                "src_text": long_ar,
+                "dst_text": "简短译文",
+            },
+            {
+                "id": 2,
+                "severity": "error",
+                "src_bbox": [80, 320, 280, 370],
+                "src_uncertain": False,
+                "dst_bbox": [80, 320, 280, 370],
+                "src_text": "كيس 127",
+                "dst_text": "127 袋",
+            },
+        ],
+    }
+    page = build_review_page(doc, 0, review, "图像翻译附复核页")
+    # Locate table src column bounds using header labels
+    words = page.get_text("words")
+    src_hdr = next(w for w in words if w[4] == "原文")
+    dst_hdr = next(w for w in words if w[4] == "译文印成")
+    src_x0, src_x1, hdr_y1 = src_hdr[0] - 5.0, dst_hdr[0] - 3.0, src_hdr[3]
+
+    spans = _raw_spans(page)
+    bag_span = next((bbox for bbox, _, txt in spans if "كيس" in txt and "127" in txt), None)
+    assert bag_span is not None
+    # All spans belonging to row 1 in the src column lie above row 2 ("كيس 127")
+    row1_src_spans = [
+        bbox for bbox, _, _ in spans
+        if bbox[1] > hdr_y1 and bbox[3] < bag_span[1] + 1.0 and bbox[0] >= src_x0 and bbox[0] < src_x1
+    ]
+    assert row1_src_spans
+    distinct_lines = sorted({round(b[1], 0) for b in row1_src_spans})
+    assert len(distinct_lines) >= 2, f"expected wrapped multi-line Arabic row, got line y={distinct_lines}"
+    # No span in row 1 src column overflows horizontally into the dst column
+    assert all(b[2] <= src_x1 + 1.5 for b in row1_src_spans)
+    # Row 2 starts strictly below the last wrapped line of row 1
+    assert bag_span[1] > max(b[1] for b in row1_src_spans) + 5.0
+    doc.close()
+
+
+def test_arabic_picks_arabic_font_when_cjk_font_unavailable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fitz = require_fitz()
+    src = _make_synthetic_png(tmp_path / "src.png")
+    dst = _make_synthetic_png(tmp_path / "dst.png")
+
+    monkeypatch.setattr("core.pdf_review_page.find_cjk_font", lambda: None)
+
+    spec = _resolve_cjk_font(fitz)
+    assert spec.fontfile is None
+    probe_issue = _Issue(1, "error", None, True, None, "كيس 127", "127 袋")
+    rtl_ctx = _resolve_rtl_font_context(fitz, spec, [probe_issue])
+    assert rtl_ctx is not None
+    if FontSet().pick("كيس") is not None:
+        assert rtl_ctx.rtl_font_path is not None and rtl_ctx.rtl_font_path.is_file()
+
+    doc = fitz.open()
+    review = {
+        "source_page": 4,
+        "label": "无中文字体回退",
+        "src_image": str(src),
+        "dst_image": str(dst),
+        "attempts": 1,
+        "issues": [
+            {
+                "id": 1,
+                "severity": "error",
+                "src_bbox": [80, 210, 260, 265],
+                "src_uncertain": False,
+                "dst_bbox": [85, 215, 265, 270],
+                "src_text": "كيس 127",
+                "dst_text": "127 bags",
+            },
+        ],
+    }
+    page = build_review_page(doc, 0, review, "附复核页")
+    norm = _normalized_text(page)
+    assert "كيس 127" in norm
+    assert "سيك" not in norm
     doc.close()
