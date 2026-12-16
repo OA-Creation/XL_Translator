@@ -1222,13 +1222,16 @@ def translate_pdf_via_word(
     prefix = f"[{file_label}] " if file_label else ""
     work_dir.mkdir(parents=True, exist_ok=True)
     docx = work_dir / f"{pdf_path.stem}.docx"
+    from core.parse_cache import parse_cache_enabled
     from core.pdf_parse_cache import is_pdf_encrypted
 
-    encrypted_source = is_pdf_encrypted(pdf_path) or any(
+    # Only probe encryption when the cache is on: with it off the call path matches main
+    # (no whole-file hash, no extra PDF open).
+    encrypted_source = parse_cache_enabled() and (is_pdf_encrypted(pdf_path) or any(
         is_pdf_encrypted(candidate)
         for candidate in (term_file_paths or ())
         if Path(candidate).suffix.lower() == ".pdf" and Path(candidate).is_file()
-    )
+    ))
     try:
         if encrypted_source:
             convert_pdf_to_docx(pdf_path, docx, should_stop=should_stop,

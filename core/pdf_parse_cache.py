@@ -24,6 +24,7 @@ Privacy & safety guarantees:
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib.metadata
 import os
@@ -61,6 +62,11 @@ PDF_WORD_VER = "pdf-word-v1"
 PDF_RENDER_VER = "pdf-render-v1"
 
 _DOC_KINDS_SCHEMA = 1
+
+# Code whose output the doc_kinds / page_extract / word_docx entries hold. Its hash
+# goes into their parser_ver next to APP_VERSION, so neither an upgrade nor a code
+# change in a source checkout (batch before/after runs) reuses old results.
+_PDF_CODE_GLOBS = ("pdf_*.py", "pdf_vector/*.py")
 _PAGE_EXTRACT_SCHEMA = 1
 
 _HASH_CHUNK_BYTES = 1024 * 1024  # 1 MiB
@@ -231,6 +237,29 @@ def is_pdf_encrypted(
 
 
 # ── Version / tool fingerprints (never include paths or filenames) ────────────
+
+
+@functools.lru_cache(maxsize=1)
+def app_code_version() -> str:
+    """``APP_VERSION`` plus a hash of the PDF parsing source files that exist on disk."""
+    from app_meta import APP_VERSION
+
+    core_dir = Path(__file__).resolve().parent
+    digest = hashlib.sha256()
+    found = False
+    for pattern in _PDF_CODE_GLOBS:
+        for path in sorted(core_dir.glob(pattern)):
+            try:
+                data = path.read_bytes()
+            except OSError as exc:
+                logger.debug(f"[PDF解析缓存] 读取源码计算版本失败：{path.name} {exc!r}")
+                continue
+            digest.update(path.relative_to(core_dir).as_posix().encode("utf-8") + b"\0")
+            digest.update(hashlib.sha256(data).digest())
+            found = True
+    if not found:
+        return APP_VERSION
+    return f"{APP_VERSION}+src.{digest.hexdigest()[:16]}"
 
 
 def pymupdf_version() -> str:
@@ -546,7 +575,7 @@ def get_or_build_pdf_doc_kinds(
 
     encrypted = is_pdf_encrypted(file_path, src_sha256=src_sha256, cache=target)
     engine_ver = pymupdf_version() if engine == "fitz" else pdfium_version()
-    parser_ver = f"{PDF_CLASSIFY_VER}:{engine}:{engine_ver}"
+    parser_ver = f"{PDF_CLASSIFY_VER}:{app_code_version()}:{engine}:{engine_ver}"
     opts = {
         "hidden_scan": bool(is_enabled(PDF_SCAN_HIDDEN_TEXT)),
         "mixed_scan": bool(is_enabled(PDF_SCAN_MIXED_PAGE)),
@@ -671,7 +700,7 @@ def get_or_build_pdf_page_extract(
         else False
     )
 
-    parser_ver = f"{PDF_EXTRACT_VER}:fitz:{pymupdf_version()}:{backend_ver}"
+    parser_ver = f"{PDF_EXTRACT_VER}:{app_code_version()}:fitz:{pymupdf_version()}:{backend_ver}"
     opts = {
         "page_index": int(page_index),
         "dpi": _normalize_dpi(dpi),
@@ -758,7 +787,10 @@ def get_or_build_pdf_word_docx(
         builder()
         return False
 
-    parser_ver = f"{PDF_WORD_VER}:pdf2docx:{pdf2docx_version(active_converter)}:fitz:{pymupdf_version()}"
+    parser_ver = (
+        f"{PDF_WORD_VER}:{app_code_version()}:pdf2docx:{pdf2docx_version(active_converter)}"
+        f":fitz:{pymupdf_version()}"
+    )
     opts = {
         "pages": normalized_pages,
         "east_asian_locale": str(east_asian_locale or ""),
@@ -850,12 +882,16 @@ def lookup_pdf_page_png(
     dpi: float,
     dest_path: Path,
     doc_encrypted: bool = False,
+    expected_size: tuple[int, int] | None = None,
     cache: SharedParseCache | None = None,
 ) -> tuple[bool, str | None]:
     """Copy a cached raw page PNG into ``dest_path`` immediately if present.
 
     Returns ``(hit, cache_key)``. ``cache_key`` is ``None`` when the cache is
     disabled or the PDF is encrypted (so the caller skips writing to L2).
+    A copied PNG that does not decode, or whose pixel size differs from
+    ``expected_size``, is dropped from the cache and reported as a miss so the
+    caller renders the page again.
     """
     target = cache if cache is not None else default_parse_cache()
     cache_key = make_pdf_page_png_key(
@@ -868,8 +904,31 @@ def lookup_pdf_page_png(
     if cache_key is None:
         return False, None
     if _try_copy_cached_blob(target, cache_key, dest_path):
-        return True, cache_key
+        problem = _png_problem(dest_path, expected_size)
+        if problem is None:
+            return True, cache_key
+        target.disk.invalidate_corrupt(cache_key, f"invalid_pdf_page_png:{problem}")
+        target.memory.delete(cache_key)
+        try:
+            dest_path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug(f"[PDF解析缓存] 删除损坏的页面图失败：{exc!r}")
     return False, cache_key
+
+
+def _png_problem(path: Path, expected_size: tuple[int, int] | None) -> str | None:
+    """Return why a cached page PNG is unusable, or ``None`` when it decodes at the right size."""
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        with Image.open(path) as image:
+            image.load()
+            size = image.size
+    except (OSError, UnidentifiedImageError, ValueError, SyntaxError) as exc:
+        return f"decode:{type(exc).__name__}"
+    if expected_size is not None and tuple(size) != tuple(expected_size):
+        return f"size:{size[0]}x{size[1]}"
+    return None
 
 
 def store_pdf_page_png(
@@ -904,6 +963,7 @@ __all__ = [
     "PDF_EXTRACT_VER",
     "PDF_RENDER_VER",
     "PDF_WORD_VER",
+    "app_code_version",
     "clear_pdf_parse_cache_state",
     "get_or_build_pdf_doc_kinds",
     "get_or_build_pdf_page_extract",

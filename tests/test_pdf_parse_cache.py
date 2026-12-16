@@ -947,3 +947,144 @@ def test_paper_pdf_fake_model_output_identical_off_cold_warm(tmp_path, monkeypat
 
         assert docx_text_snapshot(out_off) == docx_text_snapshot(out_cold) == docx_text_snapshot(out_warm)
         assert out_cold.read_bytes() == out_warm.read_bytes()
+
+
+# ── 9. PR #704 review fixes ───────────────────────────────────────────────────
+
+
+def test_parser_ver_tracks_app_version_and_pdf_source(tmp_path, monkeypatch):
+    """Upgrading the app (or changing PDF parsing code) must not reuse old cache entries."""
+    import app_meta
+
+    parse_cache.set_parse_cache_enabled(True)
+    pdf = _make_sample_pdf(tmp_path / "ver.pdf")
+
+    calls = 0
+
+    def builder():
+        nonlocal calls
+        calls += 1
+        return [(595.0, 842.0)], [pdf_routes.PageKind(page_number=1, kind=KIND_TEXT, oversized=False)], False
+
+    pdf_parse_cache.app_code_version.cache_clear()
+    try:
+        assert pdf_parse_cache.app_code_version().startswith(app_meta.APP_VERSION)
+        pdf_parse_cache.get_or_build_pdf_doc_kinds(pdf, engine="fitz", builder=builder)
+        parse_cache.clear_process_memory_caches()
+        pdf_parse_cache.get_or_build_pdf_doc_kinds(pdf, engine="fitz", builder=builder)
+        assert calls == 1  # same version: L2 hit
+
+        monkeypatch.setattr(app_meta, "APP_VERSION", "999.0.0")
+        pdf_parse_cache.app_code_version.cache_clear()
+        assert pdf_parse_cache.app_code_version().startswith("999.0.0")
+        parse_cache.clear_process_memory_caches()
+        pdf_parse_cache.get_or_build_pdf_doc_kinds(pdf, engine="fitz", builder=builder)
+        assert calls == 2  # new version: rebuilt, old entry not reused
+
+        # A change to the PDF parsing source also changes the version string.
+        fake_core = tmp_path / "fake_core"
+        (fake_core / "pdf_vector").mkdir(parents=True)
+        (fake_core / "pdf_routes.py").write_text("A = 1\n", encoding="utf-8")
+        (fake_core / "pdf_vector" / "extract.py").write_text("B = 1\n", encoding="utf-8")
+        monkeypatch.setattr(pdf_parse_cache, "__file__", str(fake_core / "pdf_parse_cache.py"))
+        pdf_parse_cache.app_code_version.cache_clear()
+        before = pdf_parse_cache.app_code_version()
+        (fake_core / "pdf_vector" / "extract.py").write_text("B = 2\n", encoding="utf-8")
+        pdf_parse_cache.app_code_version.cache_clear()
+        assert pdf_parse_cache.app_code_version() != before
+    finally:
+        pdf_parse_cache.app_code_version.cache_clear()
+
+
+def test_word_route_skips_encryption_probe_when_cache_off(tmp_path, monkeypatch):
+    """With the cache off, translate_pdf_via_word must not hash/open the PDF for an encryption check."""
+    from settings import AppSettings
+
+    parse_cache.set_parse_cache_enabled(False)
+    pdf = _make_sample_pdf(tmp_path / "off.pdf")
+    probes: list[Path] = []
+    convert_kwargs: list[dict] = []
+
+    def fail_probe(path, **_kwargs):
+        probes.append(Path(path))
+        return False
+
+    def fake_convert(_pdf, _docx, **kwargs):
+        convert_kwargs.append(kwargs)
+        raise pdf_word_route.WordRouteStopped()
+
+    monkeypatch.setattr(pdf_parse_cache, "is_pdf_encrypted", fail_probe)
+    monkeypatch.setattr(pdf_word_route, "convert_pdf_to_docx", fake_convert)
+
+    result = pdf_word_route.translate_pdf_via_word(
+        pdf, tmp_path / "work", tmp_path / "out.docx", AppSettings(),
+        source_lang="en", should_stop=lambda: False, log=lambda *_a: None,
+        term_file_paths=[pdf],
+    )
+    assert result.stopped
+    assert probes == []
+    assert "allow_disk_cache" not in convert_kwargs[0]
+
+    # With the cache on, the probe runs (source and term files).
+    parse_cache.set_parse_cache_enabled(True)
+    pdf_word_route.translate_pdf_via_word(
+        pdf, tmp_path / "work2", tmp_path / "out2.docx", AppSettings(),
+        source_lang="en", should_stop=lambda: False, log=lambda *_a: None,
+        term_file_paths=[pdf],
+    )
+    assert probes == [pdf, pdf]
+
+
+def test_corrupt_cached_page_png_is_dropped_and_rerendered(tmp_path):
+    from settings import AppSettings
+
+    parse_cache.set_parse_cache_enabled(True)
+    pdf = _make_sample_pdf(tmp_path / "corrupt_src.pdf")
+    item = PdfFileItem(
+        path=pdf, name=pdf.stem, size_kb=1.0, page_count=2, source_type=SOURCE_TYPE_PDF,
+        relative_path=pdf.name, format="pdf",
+    )
+    settings = AppSettings()
+    settings.pdf.translation_route = "image"
+    runner = PdfImageTranslationRunner([item], settings)
+
+    def render(doc, out_dir):
+        return runner._render_source_page(
+            doc, page_index=0, page_count=2, source_pages_dir=out_dir, file_name=pdf.name,
+            source_pdf=str(pdf), source_path_key=str(pdf),
+        )
+
+    doc = _open_pdf_document(pdf)
+    try:
+        rec1 = render(doc, tmp_path / "r1")
+        good = Path(rec1.source_image_path).read_bytes()
+        cache = parse_cache.default_parse_cache()
+        key = pdf_parse_cache.make_pdf_page_png_key(pdf, page_index=0, dpi=rec1.render_dpi)
+        assert key is not None
+        blob = cache.get_blob_path(key, allow_disk_cache=True)
+        assert blob is not None
+
+        # Same size on disk, garbage content: the size-only disk check still passes.
+        blob.write_bytes(b"\x00" * len(good))
+        rec2 = render(doc, tmp_path / "r2")
+        assert rec2.status == "rendered"
+        assert Path(rec2.source_image_path).read_bytes() == good
+        assert (rec2.source_width_px, rec2.source_height_px) == (rec1.source_width_px, rec1.source_height_px)
+
+        # The re-render stored a good copy again, which the next run uses.
+        blob = cache.get_blob_path(key, allow_disk_cache=True)
+        assert blob is not None and blob.read_bytes() == good
+
+        # A valid PNG with the wrong pixel size is rejected as well.
+        buf = BytesIO()
+        Image.new("RGB", (10, 10), (0, 0, 0)).save(buf, format="PNG")
+        blob.write_bytes(buf.getvalue())
+        hit, _key = pdf_parse_cache.lookup_pdf_page_png(
+            pdf, page_index=0, dpi=rec1.render_dpi, dest_path=tmp_path / "probe.png",
+            expected_size=(rec1.source_width_px, rec1.source_height_px),
+        )
+        assert hit is False
+        assert not (tmp_path / "probe.png").exists()
+        assert cache.get_blob_path(key, allow_disk_cache=True) is None
+    finally:
+        doc.close()

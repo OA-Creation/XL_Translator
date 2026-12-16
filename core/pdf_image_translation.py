@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import inspect
 import json
+import math
 import os
 import queue
 import re
@@ -4680,6 +4681,11 @@ class PdfImageTranslationRunner(
                     dpi=render_dpi,
                     dest_path=source_path,
                     doc_encrypted=doc_encrypted,
+                    # Same size pdfium renders at (PdfPage.render: ceil(size * scale)).
+                    expected_size=(
+                        math.ceil(page_width_pt * scale),
+                        math.ceil(page_height_pt * scale),
+                    ),
                 )
             if png_hit:
                 straightened_image: Image.Image | None = None
