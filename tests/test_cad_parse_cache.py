@@ -17,6 +17,7 @@ from core.cad_cache import CadDxfCache, default_cad_cache
 from core.cad_translation import (
     CadLockReport,
     CadPipelineOptions,
+    CadStopRequested,
     CadTranslationPipeline,
     SubprocessCadConverter,
     extract_cad_text_units,
@@ -231,6 +232,77 @@ def test_dxf_convert_singleflight_deduplicates_concurrent_conversions(tmp_path: 
     assert len(outcomes) == 2
     assert sorted(flag for flag, _ in outcomes) == [False, True]
     assert (tmp_path / "out1.dxf").read_bytes() == (tmp_path / "out2.dxf").read_bytes()
+
+
+def test_dxf_convert_stop_of_leader_does_not_stop_waiter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stopping task A (the converting leader) must not stop task B waiting on the same DWG."""
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")
+    dwg = tmp_path / "shared.dwg"
+    dwg.write_text(_sample_dxf(), encoding="utf-8")
+    cache = CadDxfCache(tmp_path / "cache")
+
+    leader_started = threading.Event()
+    stop_leader = threading.Event()
+
+    def leader_convert(src: Path, dst: Path) -> Path:
+        leader_started.set()
+        stop_leader.wait(timeout=5.0)
+        raise CadStopRequested("A stopped")
+
+    def waiter_convert(src: Path, dst: Path) -> Path:
+        dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        return dst
+
+    results: dict[str, Any] = {}
+
+    def run(name: str, convert: Any) -> None:
+        try:
+            results[name] = cache.get_or_convert(
+                dwg, tmp_path / f"{name}.dxf", convert, stop_errors=(CadStopRequested,)
+            )
+        except BaseException as exc:  # noqa: BLE001
+            results[name] = exc
+
+    a = threading.Thread(target=run, args=("a", leader_convert))
+    b = threading.Thread(target=run, args=("b", waiter_convert))
+    a.start()
+    assert leader_started.wait(timeout=5.0)
+    b.start()
+    time.sleep(0.1)
+    stop_leader.set()
+    a.join(timeout=5.0)
+    b.join(timeout=5.0)
+
+    assert isinstance(results["a"], parse_cache.SingleFlightCancelled)
+    assert isinstance(results["a"].__cause__, CadStopRequested)
+    assert results["b"][0] is True
+    assert (tmp_path / "b.dxf").read_text(encoding="utf-8") == _sample_dxf()
+
+
+def test_dxf_convert_cache_write_error_keeps_converted_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")
+    dwg = tmp_path / "plan.dwg"
+    dwg.write_text(_sample_dxf(), encoding="utf-8")
+    cache = CadDxfCache(tmp_path / "cache")
+
+    def broken_put(*args: Any, **kwargs: Any) -> None:
+        raise PermissionError("cache dir not writable")
+
+    monkeypatch.setattr(cache._parse_cache, "put_blob_file", broken_put)
+
+    def convert(src: Path, dst: Path) -> Path:
+        dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        return dst
+
+    dest = tmp_path / "out.dxf"
+    converted, sha = cache.get_or_convert(dwg, dest, convert)
+    assert converted is True
+    assert dest.read_text(encoding="utf-8") == _sample_dxf()
+    assert sha == cache._hash_direct(dest)
 
 
 def test_copy_to_recovers_if_blob_deleted_between_lookup_and_copy(

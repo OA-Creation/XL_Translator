@@ -796,12 +796,16 @@ def inspect_cad_file(
             with tempfile.TemporaryDirectory(prefix="xl-cad-inspect-") as temporary:
                 dxf_path = Path(temporary) / f"{source.stem}.dxf"
                 if isinstance(cache, CadDxfCache) and parse_cache_enabled():
-                    converted, dxf_sha = cache.get_or_convert(
-                        source,
-                        dxf_path,
-                        converter.dwg_to_dxf,
-                        converter=converter,
-                    )
+                    try:
+                        converted, dxf_sha = cache.get_or_convert(
+                            source,
+                            dxf_path,
+                            converter.dwg_to_dxf,
+                            converter=converter,
+                            stop_errors=(CadStopRequested,),
+                        )
+                    except SingleFlightCancelled as exc:
+                        raise CadStopRequested("任务已停止。") from exc
                     facts = get_or_build_cad_parse_facts_from_dxf(
                         dxf_path,
                         read_only=True,
@@ -3448,6 +3452,7 @@ class CadTranslationPipeline:
                             converter=active_converter,
                             source_sha256=source_sha256,
                             should_stop=self.stop_requested,
+                            stop_errors=(CadStopRequested,),
                         )
                     except SingleFlightCancelled as exc:
                         raise CadStopRequested("任务已停止。") from exc

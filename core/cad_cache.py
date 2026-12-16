@@ -404,12 +404,17 @@ class CadDxfCache:
         converter: Any = None,
         source_sha256: str | None = None,
         should_stop: Callable[[], bool] | None = None,
+        stop_errors: tuple[type[BaseException], ...] = (),
     ) -> tuple[bool, str]:
         """Populate ``destination`` from cache or run ``convert_fn`` under SingleFlight.
 
         Returns ``(converted_by_this_call, dxf_sha256)``. When ``TRANSLATOR_PARSE_CACHE=0``
         SingleFlight and ``parse-v1`` are bypassed and the legacy ``cad-dxf-v1`` lookup/store
         path is used instead.
+
+        ``stop_errors`` are the caller's own "task stopped" exceptions. When the leader's
+        conversion raises one, it becomes :class:`parse_cache.SingleFlightCancelled` so other
+        tasks waiting on the same drawing retry instead of being stopped too.
         """
         src = Path(source)
         dest = Path(destination)
@@ -454,15 +459,22 @@ class CadDxfCache:
                     logger.debug(f"[CAD] 复用刚生成的缓存 DXF 失败，改由本线程转换：{exc!r}")
             with tempfile.TemporaryDirectory(prefix="xl-cad-sf-") as tmp_dir:
                 staged = Path(tmp_dir) / "converted.dxf"
-                convert_fn(src, staged)
+                try:
+                    convert_fn(src, staged)
+                except stop_errors as exc:
+                    raise parse_cache.SingleFlightCancelled(str(exc)) from exc
                 ran_here = True
                 dxf_sha = self._hash_direct(staged)
-                self._parse_cache.put_blob_file(
-                    cache_key,
-                    staged,
-                    namespace=CAD_DXF_CONVERT_NAMESPACE,
-                    ext="dxf",
-                )
+                try:
+                    self._parse_cache.put_blob_file(
+                        cache_key,
+                        staged,
+                        namespace=CAD_DXF_CONVERT_NAMESPACE,
+                        ext="dxf",
+                    )
+                except OSError as exc:
+                    # The DXF is already converted; a cache write failure must not fail the task.
+                    logger.debug(f"[CAD] 转换好的 DXF 写入解析缓存失败，本次照常使用：{exc!r}")
                 # Copy into caller's destination before the temp dir is cleaned up
                 # so even when L2 rejects a huge/low-disk entry, the leader succeeds.
                 dest.parent.mkdir(parents=True, exist_ok=True)
