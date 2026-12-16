@@ -15,7 +15,13 @@ from typing import Any
 from loguru import logger
 
 from app_meta import APP_NAME, APP_VERSION
-from config import CLOUD_ENGINES, normalize_cloud_base_url
+from config import (
+    CLOUD_ENGINES,
+    SUBSCRIPTION_CONCURRENCY_DEFAULT,
+    SUBSCRIPTION_CONCURRENCY_MAX,
+    SUBSCRIPTION_CONCURRENCY_MIN,
+    normalize_cloud_base_url,
+)
 from core.model_roles import (
     MODEL_ROLES,
     ROLE_CLEANER,
@@ -38,6 +44,7 @@ from settings import (
     KEY_ORIGIN_IMPORTED,
     AppSettings,
     ModelRoleSettings,
+    _clamp_int,
     delete_connection_key,
     get_connection_scoped_key,
     get_key,
@@ -105,6 +112,9 @@ def _configured_base_url(value: object) -> str:
 API_KEY_EXPORT_INCLUDED = "exported"
 API_KEY_EXPORT_WITHHELD_IMPORTED = "withheld_imported"
 API_KEY_EXPORT_MISSING = "missing"
+# 订阅账号的 OAuth 令牌与登录态永远不随配置导出，在回执里单独注明。
+API_KEY_EXPORT_SKIPPED_SUBSCRIPTION = "skipped_subscription"
+SUBSCRIPTION_EXPORT_NOTICE = "订阅账号登录态仅限本机，不会随配置导出。"
 # 回执里这一行说的是哪种东西：界面上看得见的连接，还是「这个角色记住的其他服务商配置」。
 API_KEY_EXPORT_KIND_CONNECTION = "connection"
 API_KEY_EXPORT_KIND_PROVIDER_MEMORY = "provider_memory"
@@ -208,6 +218,8 @@ def apply_model_config_import(
     dropped_connection_ids: list[str] = []
     review_key = MODEL_PROFILE_SETTING_KEY_BY_ROLE[ROLE_PDF_REVIEW]
     legacy_review = not imported.review_merged and review_key in imported.model_config
+    # 本机风险确认永远只读本机设置，绝不随配置文件导入传播。
+    payload["subscription_risk_ack"] = settings.subscription_risk_ack.model_dump(mode="json")
     if legacy_review:
         # 旧文件里审核是单独配置的。从旧版的默认审核（跟随文本翻译、模型留空）起步套上
         # 文件里那一节，下面再按升级同样的规则并进统一与复核。
@@ -251,6 +263,8 @@ def apply_model_config_import(
         profiles.update(imported.throughput_profiles)
         payload["model_throughput_profiles"] = profiles
 
+    # 本机风险确认永远只读本机设置，绝不随配置文件导入传播。
+    payload["subscription_risk_ack"] = settings.subscription_risk_ack.model_dump(mode="json")
     if legacy_review:
         from core.model_roles_merge import merge_legacy_review_payload
 
@@ -345,19 +359,22 @@ def apply_model_config_import(
     return updated
 
 
-def _connection_endpoint(connection: dict[str, Any]) -> tuple[str, str]:
+def _connection_endpoint(connection: dict[str, Any]) -> tuple[str, str, str]:
     """What "the same connection" means when a pool is replaced wholesale."""
+    if str(connection.get("connection_mode") or "").strip() == "subscription":
+        vendor = str(connection.get("sub_provider") or connection.get("provider") or "").strip().lower()
+        return "subscription", vendor, ""
     provider = str(connection.get("provider") or "").strip()
     base_url = str(connection.get("base_url") or "").strip()
     normalized = normalize_cloud_base_url(provider, base_url) if provider else base_url
-    return provider, normalized
+    return "endpoint", provider, normalized
 
 
 def _rebind_imported_connections(
     local: list[dict[str, Any]],
     incoming: list[dict[str, Any]],
     dropped_connection_ids: list[str],
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """Keep a slot's connection id when the imported entry is the same endpoint.
 
     连接池是整份替换的（见 ``connection_values``），而导出文件里从来不带 id——id 是
@@ -370,9 +387,12 @@ def _rebind_imported_connections(
     根本不存在了，那条 id 才真的没了主人——照旧删掉它的密钥，不然 keys.json 会随每
     次导入越堆越多，堆的还是没有任何界面能看见、能改、能删的凭据。
     """
-    rebound: list[dict[str, str]] = []
+    rebound: list[dict[str, Any]] = []
     for index, connection in enumerate(incoming):
         entry = dict(connection)
+        # 订阅账号绑定身份永远只来自本机，导入文件即使伪造这些字段也一律清掉。
+        entry["sub_account_id"] = ""
+        entry["sub_account_label"] = ""
         local_entry = local[index] if index < len(local) else None
         local_id = str((local_entry or {}).get("id") or "").strip()
         if (
@@ -381,6 +401,9 @@ def _rebind_imported_connections(
             and _connection_endpoint(local_entry) == _connection_endpoint(entry)
         ):
             entry["id"] = local_id
+            if str(entry.get("connection_mode") or "").strip() == "subscription":
+                entry["sub_account_id"] = str(local_entry.get("sub_account_id") or "").strip()
+                entry["sub_account_label"] = str(local_entry.get("sub_account_label") or "").strip()
         elif local_id:
             dropped_connection_ids.append(local_id)
         rebound.append(entry)
@@ -536,7 +559,7 @@ def _review_owner_for_old_apps(settings: AppSettings) -> dict[str, Any]:
         if connection.connection_mode == "follow":
             kept.append(connection)
             continue
-        if connection.connection_mode == "local":
+        if connection.connection_mode in {"local", "subscription"}:
             continue
         try:
             config = resolve_effective_model_config(
@@ -632,7 +655,7 @@ def _connections_for_export(
     is_imported_scoped_api_key: ImportedScopedApiKeyCheck,
     include_api_key: bool,
     api_key_report: list[dict[str, str]] | None = None,
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """Export a role's whole connection pool, not only its primary.
 
     The ``cloud`` block already describes entry 0, but a role can own several
@@ -646,13 +669,14 @@ def _connections_for_export(
     unchanged (see ``_rebind_imported_connections``) and mints a fresh one
     otherwise, resolving keys through the provider/Base URL scope written below.
     """
-    entries: list[dict[str, str]] = []
+    entries: list[dict[str, Any]] = []
     for index, raw in enumerate(owner.get("connections") or []):
         if not isinstance(raw, dict):
             continue
+        connection_mode = str(raw.get("connection_mode") or "cloud").strip() or "cloud"
         provider = str(raw.get("provider") or "").strip()
         base_url = _configured_base_url(raw.get("base_url"))
-        entry = {
+        entry: dict[str, Any] = {
             "label": str(raw.get("label") or "").strip(),
             "provider": provider,
             "model": str(raw.get("model") or "").strip(),
@@ -664,33 +688,55 @@ def _connections_for_export(
             "local_model": str(raw.get("local_model") or "").strip(),
             "local_base_url": str(raw.get("local_base_url") or "").strip(),
             "follow_model": str(raw.get("follow_model") or "").strip(),
-            "base_url": _configured_base_url(raw.get("base_url")),
+            "base_url": base_url,
             "api_mode": str(raw.get("api_mode") or "auto").strip() or "auto",
             "thinking": str(raw.get("thinking") or "auto").strip() or "auto",
-            "connection_mode": str(raw.get("connection_mode") or "cloud").strip(),
+            "connection_mode": connection_mode,
             "source_role": str(raw.get("source_role") or SOURCE_INDEPENDENT).strip(),
         }
-        if include_api_key:
-            api_key, status = _exportable_connection_key(
-                str(raw.get("id") or "").strip(),
-                provider,
-                base_url,
-                get_api_key=get_api_key,
-                get_scoped_api_key=get_scoped_api_key,
-                is_imported_api_key=is_imported_api_key,
-                is_imported_scoped_api_key=is_imported_scoped_api_key,
+        # 订阅连接仅导出非敏感结构（服务商、模型、并发上限）；绝不导出 OAuth 令牌、
+        # subscription-auth 目录内容或本机账号标识/邮箱。
+        if connection_mode == "subscription" or str(raw.get("sub_provider") or "").strip():
+            entry["sub_provider"] = str(raw.get("sub_provider") or "").strip().lower()
+            entry["sub_model"] = str(raw.get("sub_model") or "").strip()
+            entry["sub_max_concurrency"] = _clamp_int(
+                raw.get("sub_max_concurrency"),
+                minimum=SUBSCRIPTION_CONCURRENCY_MIN,
+                maximum=SUBSCRIPTION_CONCURRENCY_MAX,
+                fallback=SUBSCRIPTION_CONCURRENCY_DEFAULT,
             )
-            if api_key:
-                entry["api_key"] = api_key
-            if api_key_report is not None:
-                api_key_report.append({
-                    "kind": API_KEY_EXPORT_KIND_CONNECTION,
-                    "role": role,
-                    "role_label": role_label(role) if role else "",
-                    "connection": _connection_report_name(raw, index, base_url),
-                    "provider": provider,
-                    "status": status,
-                })
+        if include_api_key:
+            if connection_mode == "subscription":
+                if api_key_report is not None:
+                    api_key_report.append({
+                        "kind": API_KEY_EXPORT_KIND_CONNECTION,
+                        "role": role,
+                        "role_label": role_label(role) if role else "",
+                        "connection": _connection_report_name(raw, index, ""),
+                        "provider": str(raw.get("sub_provider") or provider).strip(),
+                        "status": API_KEY_EXPORT_SKIPPED_SUBSCRIPTION,
+                    })
+            else:
+                api_key, status = _exportable_connection_key(
+                    str(raw.get("id") or "").strip(),
+                    provider,
+                    base_url,
+                    get_api_key=get_api_key,
+                    get_scoped_api_key=get_scoped_api_key,
+                    is_imported_api_key=is_imported_api_key,
+                    is_imported_scoped_api_key=is_imported_scoped_api_key,
+                )
+                if api_key:
+                    entry["api_key"] = api_key
+                if api_key_report is not None:
+                    api_key_report.append({
+                        "kind": API_KEY_EXPORT_KIND_CONNECTION,
+                        "role": role,
+                        "role_label": role_label(role) if role else "",
+                        "connection": _connection_report_name(raw, index, base_url),
+                        "provider": provider,
+                        "status": status,
+                    })
         entries.append(entry)
     return entries
 
@@ -711,6 +757,8 @@ def _primary_key_for_export(
     """
     connections = list(owner.get("connections") or [])
     primary = connections[0] if connections and isinstance(connections[0], dict) else {}
+    if str(primary.get("connection_mode") or "").strip() == "subscription":
+        return ""
     provider = str(owner.get("cloud_provider") or "").strip()
     base_url = normalize_cloud_base_url(
         provider,
@@ -982,7 +1030,7 @@ def _parse_model_profiles(raw: dict[str, Any]) -> ImportedModelConfig:
                 values["cloud_provider_configs"] = provider_configs
         return values
 
-    def connection_values(profile: dict[str, Any]) -> list[dict[str, str]] | None:
+    def connection_values(profile: dict[str, Any]) -> list[dict[str, Any]] | None:
         """Read a pool back, or ``None`` when the file does not describe one.
 
         Files written before pools were exported have no ``connections`` key at
@@ -992,34 +1040,44 @@ def _parse_model_profiles(raw: dict[str, Any]) -> ImportedModelConfig:
         raw_connections = profile.get("connections")
         if not isinstance(raw_connections, list):
             return None
-        entries: list[dict[str, str]] = []
+        entries: list[dict[str, Any]] = []
         for raw in raw_connections:
             if not isinstance(raw, dict):
                 continue
+            connection_mode = str(raw.get("connection_mode") or "").strip()
             provider = str(raw.get("provider") or "").strip()
             base_url = str(raw.get("base_url") or "").strip()
-            if "api_key" in raw:
+            if "api_key" in raw and connection_mode != "subscription":
                 add_key(provider, base_url, str(raw.get("api_key") or ""))
-            entries.append(
-                {
-                    "label": str(raw.get("label") or "").strip(),
-                    "provider": provider,
-                    "model": str(raw.get("model") or "").strip(),
-                    "cloud_provider": str(raw.get("cloud_provider") or "").strip(),
-                    "cloud_model": str(raw.get("cloud_model") or "").strip(),
-                    "cloud_base_url": _configured_base_url(raw.get("cloud_base_url")),
-                    "cloud_api_mode": str(raw.get("cloud_api_mode") or "auto").strip() or "auto",
-                    "local_provider": str(raw.get("local_provider") or "").strip(),
-                    "local_model": str(raw.get("local_model") or "").strip(),
-                    "local_base_url": str(raw.get("local_base_url") or "").strip(),
-                    "follow_model": str(raw.get("follow_model") or "").strip(),
-                    "base_url": _configured_base_url(base_url),
-                    "api_mode": str(raw.get("api_mode") or "auto").strip() or "auto",
-                    "thinking": str(raw.get("thinking") or "auto").strip() or "auto",
-                    "connection_mode": str(raw.get("connection_mode") or "").strip(),
-                    "source_role": str(raw.get("source_role") or SOURCE_INDEPENDENT).strip(),
-                }
-            )
+            entry: dict[str, Any] = {
+                "label": str(raw.get("label") or "").strip(),
+                "provider": provider,
+                "model": str(raw.get("model") or "").strip(),
+                "cloud_provider": str(raw.get("cloud_provider") or "").strip(),
+                "cloud_model": str(raw.get("cloud_model") or "").strip(),
+                "cloud_base_url": _configured_base_url(raw.get("cloud_base_url")),
+                "cloud_api_mode": str(raw.get("cloud_api_mode") or "auto").strip() or "auto",
+                "local_provider": str(raw.get("local_provider") or "").strip(),
+                "local_model": str(raw.get("local_model") or "").strip(),
+                "local_base_url": str(raw.get("local_base_url") or "").strip(),
+                "follow_model": str(raw.get("follow_model") or "").strip(),
+                "base_url": "" if connection_mode == "subscription" else _configured_base_url(base_url),
+                "api_mode": str(raw.get("api_mode") or "auto").strip() or "auto",
+                "thinking": str(raw.get("thinking") or "auto").strip() or "auto",
+                "connection_mode": connection_mode,
+                "source_role": str(raw.get("source_role") or SOURCE_INDEPENDENT).strip(),
+                "sub_provider": str(raw.get("sub_provider") or "").strip().lower(),
+                "sub_model": str(raw.get("sub_model") or "").strip(),
+                "sub_account_id": "",
+                "sub_account_label": "",
+                "sub_max_concurrency": _clamp_int(
+                    raw.get("sub_max_concurrency"),
+                    minimum=SUBSCRIPTION_CONCURRENCY_MIN,
+                    maximum=SUBSCRIPTION_CONCURRENCY_MAX,
+                    fallback=SUBSCRIPTION_CONCURRENCY_DEFAULT,
+                ),
+            }
+            entries.append(entry)
         return entries or None
 
     for profile_key, profile in profiles_raw.items():
@@ -1048,8 +1106,8 @@ def _parse_model_profiles(raw: dict[str, Any]) -> ImportedModelConfig:
         # now that translation can follow and the cleaner can run locally.
         if "mode" in profile:
             mode = str(profile.get("mode") or "").strip()
-            if mode not in {"cloud", "local"}:
-                raise ValueError(f"{role} mode must be 'cloud' or 'local'.")
+            if mode not in {"cloud", "local", "subscription"}:
+                raise ValueError(f"{role} mode must be 'cloud', 'local', or 'subscription'.")
             values["mode"] = mode
         if "api_mode" in profile:
             values["api_mode"] = str(profile.get("api_mode") or "auto").strip() or "auto"

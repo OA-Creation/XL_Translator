@@ -41,6 +41,8 @@ Windows 构建产出 NSIS 安装器（`installMode: currentUser`，不需要管�
 
 1. 版本号改动（`app_meta.py` 等五处 + `docs/CHANGELOG.md` 顶部 `## VX.Y.Z`）合进 main，等 main 上的 PR checks 变绿。
 2. 运行 `release.yml`，`step=tag`、`version=X.Y.Z`，分支选 main。工作流核对版本号与 changelog、确认标签不存在、确认该提交的 PR checks 已通过，然后打 `vX.Y.Z` 标签，并以 `release=true` 触发 `build-distributions.yml`，产出**草稿** Release。
+   - **锁定指定提交（可选 `commit`）**：当验收通过的提交已经合进 main、而 main 同时继续合入后续 PR 时，可传 `commit=<完整 40 位 SHA>`（仅 `step=tag` 生效，拒绝短 SHA 或非 main 历史提交）。工作流会完整拉取 `origin/main` 并以 `git merge-base --is-ancestor` 校验该提交属于 main 历史，切换到该提交后按同一套规则核对版本元数据、CHANGELOG、标签未占用以及该提交上的绿色 PR checks，随后在该 SHA 上创建 `vX.Y.Z` 标签并以 `--ref vX.Y.Z` 触发 `build-distributions.yml`（构建全程检出该标签对应的锁定提交，而非 main 最新提交）。`commit` 留空时保持原路径不变，直接标记 main 最新提交。
+   - **试运行（可选 `dry_run=true`）**：仅 `step=tag` 生效（默认 `false`）。跑完全部校验并打印将要创建的标签与将要触发的构建目标，但在建标签和触发构建两步均受条件与脚本前置守卫双重拦截，不会创建标签也不会触发构建。正式打标签（`dry_run=false`）仍强制要求在 `refs/heads/main` 上运行；仅 `dry_run=true` 允许在非 main 分支预演校验。
    - 用 `GITHUB_TOKEN` 创建的标签不会触发 push 事件，所以这里显式 dispatch 构建；`release=true` 让它走与 tag push 完全相同的判定（只认稳定 `vX.Y.Z` 标签，Apple 密钥齐全才是 formal-release）。
    - 如果标签已建好但构建没触发起来，直接对该标签运行 `build-distributions.yml` 并勾选 `release` 即可，不要删标签重打。
 3. 构建完成后，把发布说明写进 `docs/release-notes/vX.Y.Z.md`（写法见该目录的 README），走 PR 合进 main。

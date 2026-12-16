@@ -26,7 +26,9 @@ from core.model_config import (
     API_KEY_EXPORT_KIND_CONNECTION,
     API_KEY_EXPORT_KIND_PROVIDER_MEMORY,
     API_KEY_EXPORT_MISSING,
+    API_KEY_EXPORT_SKIPPED_SUBSCRIPTION,
     API_KEY_EXPORT_WITHHELD_IMPORTED,
+    SUBSCRIPTION_EXPORT_NOTICE,
     apply_model_config_import,
     build_model_config_export_payload,
     parse_model_config_import,
@@ -64,9 +66,10 @@ def register(app: FastAPI) -> None:
         # 回执和导出文档分成两个字段：``document`` 是原样写盘的那份，格式一个字节都
         # 没变（导入侧不受影响）；``api_key_report`` 只给界面看，绝不能混进文件里，
         # 否则收到文件的人还附送一份本机连接清单。
+        current_settings = load_settings()
         report_rows: list[dict[str, str]] = []
         document = build_model_config_export_payload(
-            load_settings(),
+            current_settings,
             include_api_key=include_api_key,
             api_key_report=report_rows if include_api_key else None,
         )
@@ -83,6 +86,21 @@ def register(app: FastAPI) -> None:
             for row in report_rows
             if row.get("kind") == API_KEY_EXPORT_KIND_PROVIDER_MEMORY
         ]
+        subscription_connection_count = sum(
+            1
+            for owner in (current_settings.engine, current_settings.cleaner_model_role)
+            for conn in (owner.connections or [])
+            if conn.connection_mode == "subscription"
+        )
+        subscription_skipped_count = (
+            sum(
+                1
+                for row in connection_rows
+                if row["status"] == API_KEY_EXPORT_SKIPPED_SUBSCRIPTION
+            )
+            if include_api_key
+            else subscription_connection_count
+        )
         # 加密只在这一层做，不进 ``build_model_config_export_payload``：那个函数同时被
         # 原生 Qt 界面和测试当作「配置的可移植表示」在用，一旦它自己返回密文，任何
         # 想检查导出内容的调用方都得先解密。封装是写盘前的最后一道工序，就放在这里。
@@ -121,6 +139,10 @@ def register(app: FastAPI) -> None:
                     if row["status"] == API_KEY_EXPORT_MISSING
                 ),
                 "withheld_provider_memory_count": len(provider_memory_rows),
+                "subscription_skipped_count": subscription_skipped_count,
+                "subscription_notice": (
+                    SUBSCRIPTION_EXPORT_NOTICE if subscription_skipped_count > 0 else ""
+                ),
             },
         }
 

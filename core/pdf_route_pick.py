@@ -113,8 +113,10 @@ class PdfRoutePickMixin:
     _page_kind_info: Any
 
     def _scan_overlay_done(self, record: PdfFileRecord, page: Any) -> bool:
-        """扫描页识别后原位覆盖的页（开关 pdf_scan_overlay_fallback）不用这里的检查：原文那一页没有文字层可比，
-        译文里的数字都会算成「多出来的」；它的数字已在原位替换自己的检查里和识别出的原文对过。"""
+        """扫描页识别后原位覆盖的页（开关 pdf_scan_overlay_fallback 或图像重绘数字不一致回退）不用这里的检查：
+        原文那一页没有文字层可比，译文里的数字都会算成「多出来的」；它的数字已在原位替换自己的检查里和识别出的原文对过。"""
+        if (str(record.source_path), int(page.page_number)) in getattr(self, "_image_overlay_fallback_pages", ()):
+            return True
         from core.internal_switches import PDF_SCAN_OVERLAY_FALLBACK, is_enabled
         from core.pdf_routes import scan_overlay_page
 

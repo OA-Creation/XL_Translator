@@ -730,6 +730,7 @@ class PdfPageActionsMixin:
             "api_call_count": self._api_call_count,
             "issues": self._task_issues(file_records),
             "kpi": _pit._done_kpi(summary),
+            "image_review": _pit._task_image_review(file_records),
         }
 
 
