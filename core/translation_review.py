@@ -285,9 +285,9 @@ def number_problem(source: str, translation: str) -> str:
     按「数值」比：2.5 与 2,5、1500 与 1 500 是同一个数，换了位置也算；月份写成月份名
     也算。CAD、PDF 原位替换用它代替以前各自按顺序逐字比的写法。
     """
-    from core.translation_filter import _missing_number_tokens
+    from core.translation_filter import missing_number_tokens
 
-    missing = _missing_number_tokens(str(source or ""), str(translation or ""))
+    missing = missing_number_tokens(str(source or ""), str(translation or ""))
     if not missing:
         return ""
     shown: list[str] = []

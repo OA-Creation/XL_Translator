@@ -1,7 +1,7 @@
 """统一翻译核心：每页去重的走法（工作包 5.4，PDF 原位替换）。
 
 PDF 原位替换一页一页走：格式（``core.pdf_vector``）读出这一页的文字行、逐行定下翻不翻、把只差大小写
-和空格的几行并成一条，交到这里；这里从上到下走一遍，结果写在每一行上，格式再按它擦字、写回。没有
+和空格的几行并成一条，连同这一页专属的判断（``PageJob.fmt``）交到这里；这里从上到下走一遍，结果写在每一行上，格式再按它擦字、写回。没有
 登记成规则的几步是骨架（S 编号），写在流程里：
 
     基本提示词 → ④附加要求 → 文档说明(S6) → ③相邻文字 → 去重(S4) → 记忆库整段套用(S7)
@@ -21,6 +21,13 @@ from loguru import logger
 from core.translation_core import resume_ledger
 from core.translation_core.hooks import PAGE_POSITION_ORDER, DedupScope, Position
 from core.translation_core.page_job import PageJob
+from core.translation_core.page_send import (
+    request_error_reason,
+    supports_resend_unchanged,
+    takes_extra_check,
+    takes_source_lang,
+    translate_with_retry,
+)
 from core.translation_core.registry import StepSheet, TaskFacts, step_sheet
 
 
@@ -35,17 +42,15 @@ class _PageReplayTranslate:
         replay: resume_ledger.Replay | None,
         writer: resume_ledger.LedgerWriter | None,
     ) -> None:
-        from core.pdf_vector import classify as C
-
         self._inner = inner
         self._fp = fp
         self._replay = replay
         self._writer = writer
         self.replayed = 0
-        # 透传外层钩子能力标记，让 _translate_with_retry 保持原有行为。
-        self.takes_source_lang = C.takes_source_lang(inner)
-        self.takes_extra_check = C.takes_extra_check(inner)
-        self.resends_unchanged = C.supports_resend_unchanged(inner)
+        # 透传外层钩子能力标记，让 translate_with_retry 保持原有行为。
+        self.takes_source_lang = takes_source_lang(inner)
+        self.takes_extra_check = takes_extra_check(inner)
+        self.resends_unchanged = supports_resend_unchanged(inner)
 
     def __call__(self, texts: list[str], system_prompt: str, **extra: Any) -> Any:
         from core.text_translation_service import TranslationResults
@@ -181,14 +186,10 @@ class PageCoreFlow:
 
     def translate(self, job: PageJob) -> None:
         """记忆库 + 模型翻译 + 收下 + 修复 + 存记忆库，结果写在 ``job.to_model`` 的每一行上。"""
-        from core.pdf_vector import classify as C
-
         sheet = self.sheet(job)
         replay_wrapper: _PageReplayTranslate | None = None
         if job.to_model and job.translate is not None:
-            job.prompt = C.PROMPT.format(
-                src=C.SOURCE_LANG_NAMES.get(job.source_lang, "外文"), dst=C.target_language_name(job.target_lang)
-            )
+            job.prompt = job.fmt.prompt
             self._run(sheet, Position.PROMPT, job)
             # 指纹只基于稳定基础提示词（不含每页动态场景说明或邻居上下文），支持中断后续译命中。
             base_prompt = job.prompt
@@ -199,7 +200,7 @@ class PageCoreFlow:
                         [r["source_text"] for r in job.rows if any(ch.isalpha() for ch in r["source_text"])]
                     ) or ""
                 except Exception as exc:  # noqa: BLE001 - the description is optional
-                    job.errors.append(C._reason(exc))
+                    job.errors.append(request_error_reason(exc))
                 if job.scene:
                     from core.document_profile import append_profile
 
@@ -216,7 +217,7 @@ class PageCoreFlow:
                     )
                     job.from_memory = {k: v for k, v in job.session.hits.items() if v}
                 except Exception as exc:  # noqa: BLE001 - the memory is optional, the page still translates
-                    job.errors.append(C._reason(exc))
+                    job.errors.append(request_error_reason(exc))
                     job.session = None
 
             resume_on = job.resume_writer is not None or job.resume_replay is not None
@@ -250,15 +251,15 @@ class PageCoreFlow:
                     )
                     translate = replay_wrapper
                 extra = {"term_session": job.session} if job.session is not None else {}
-                if job.source_lang in C.SOURCE_LANG_NAMES and C.takes_source_lang(translate):
+                if job.fmt.named_source and takes_source_lang(translate):
                     extra["source_lang"] = job.source_lang
-                if C.takes_extra_check(translate):
+                if takes_extra_check(translate):
                     # 这一页的数字、比较符号、残留原文（R5.9）：和公共规则一起只放行，没过的交给模型复查。
-                    target_lang = job.target_lang
-                    extra["extra_check"] = lambda src, dst: C.page_rule_problem(src, dst, target_lang)
-                job.res, job.retried = C._translate_with_retry(
+                    extra["extra_check"] = job.fmt.page_rule_problem
+                job.res, job.retried = translate_with_retry(
                     ask, job.prompt, translate, job.errors,
-                    accepted=job.review_accepted, rejected=job.review_rejected, drafts=job.review_drafts, **extra,
+                    accepted=job.review_accepted, rejected=job.review_rejected, drafts=job.review_drafts,
+                    needs_another_try=job.fmt.needs_another_try, **extra,
                 )
             job.res.update(resumed_finals)
             job.res.update(job.from_memory)

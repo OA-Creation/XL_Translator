@@ -28,7 +28,7 @@ from typing import Any
 from loguru import logger
 
 from core.strong_retry import is_final_round
-from core.translation_filter import _missing_number_tokens
+from core.translation_filter import missing_number_tokens
 
 CODE_NUMERIC_DECIMAL = "numeric_decimal_mismatch"
 CODE_UNIT_CONVERSION = "unit_conversion_forbidden"
@@ -125,7 +125,7 @@ def _all_number_values(text: str) -> set[Decimal]:
 
 def _check_numbers_and_decimals(src: str, dst: str) -> list[QaIssue]:
     issues: list[QaIssue] = []
-    missing_tokens = _missing_number_tokens(src, dst)
+    missing_tokens = missing_number_tokens(src, dst)
     if missing_tokens:
         shown = list(dict.fromkeys(tok.token.strip() for tok in missing_tokens if tok.token.strip()))[:6]
         if shown:
