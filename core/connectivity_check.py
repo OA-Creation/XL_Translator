@@ -16,7 +16,7 @@ from config import (
     ZHIPU_OPENAI_BASE_URL,
     normalize_cloud_base_url,
 )
-from core import system_proxy
+from core import subscription_gate, system_proxy
 from core.text_transport import request_text, TextTransportError, TOTAL_TIMEOUT
 from core.user_facing_errors import QUOTA_EXHAUSTED_SENTENCE, humanize_error, is_quota_problem
 from settings import AppSettings, get_cloud_provider_config, get_key
@@ -579,26 +579,24 @@ def _check_connectivity(
     engine_settings = settings.engine
 
     if engine_settings.mode == "subscription":
-        from core import internal_switches
-
-        if not internal_switches.subscription_accounts_enabled():
+        target = subscription_gate.resolve_subscription_target(
+            settings=settings,
+            check_role=False,
+            fallback_provider=True,
+            require_account=False,
+            require_model=False,
+        )
+        if not target.ok:
             return ConnectivityResult(
                 ok=False,
-                status="subscription_disabled",
-                message=internal_switches.SUBSCRIPTION_DISABLED_MESSAGE,
+                status=target.status,
+                message=target.message,
             )
-        primary = engine_settings.connections[0] if engine_settings.connections else None
         return _check_subscription(
-            provider=(
-                (primary.sub_provider if primary is not None else "")
-                or (primary.provider if primary is not None else "")
-            ),
-            account_id=(primary.sub_account_id if primary is not None else ""),
-            model=(
-                (primary.sub_model if primary is not None else "")
-                or (primary.model if primary is not None else "")
-            ),
-            connection_id=(primary.id if primary is not None else ""),
+            provider=target.provider,
+            account_id=target.account_id,
+            model=target.model,
+            connection_id=target.connection_id,
             timeout_seconds=timeout_seconds,
         )
 

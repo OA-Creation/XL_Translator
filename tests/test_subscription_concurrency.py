@@ -54,6 +54,8 @@ from core.subscription_concurrency import (
     mark_subscription_account_sign_in_required,
     record_subscription_account_failure,
     record_subscription_account_success,
+    subscription_account_cap,
+    subscription_effective_concurrency,
     wait_for_upstream_retry_after,
 )
 from core.engine_dispatcher import TranslationBatchRunStats, translate_texts
@@ -79,8 +81,6 @@ from core.model_roles import (
 from core.surface_rate import (
     rate_overview,
     resolve_surface_rate,
-    subscription_account_cap,
-    subscription_effective_concurrency,
     task_role_rate,
     task_role_start,
 )

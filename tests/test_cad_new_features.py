@@ -448,7 +448,7 @@ def test_cache_misses_after_the_drawing_changes_and_prunes_to_its_size_limit(tmp
     source.write_text("two!", encoding="utf-8")
     assert cache.lookup(source) is None
     cache.store(source, dxf)
-    assert len(list((tmp_path / "cache").glob("*.dxf"))) == 1
+    assert len(list((tmp_path / "cache").rglob("*.dxf"))) == 1
 
 
 def test_scan_counts_a_dwg_from_the_cache_and_lists_others_as_pending(tmp_path):
@@ -457,7 +457,7 @@ def test_scan_counts_a_dwg_from_the_cache_and_lists_others_as_pending(tmp_path):
     counted = tmp_path / "counted.dwg"
     counted.write_text(_framed_drawing(), encoding="utf-8")
     pending = tmp_path / "pending.dwg"
-    pending.write_text(_framed_drawing(), encoding="utf-8")
+    pending.write_text(_framed_drawing().replace("一层平面图", "二层平面图"), encoding="utf-8")
     cache = CadDxfCache(tmp_path / "cache")
     inspect_cad_file(counted, converter=CountingConverter(), cache=cache, options=CadPipelineOptions(target_lang="fr"))
     summaries = {
@@ -476,6 +476,7 @@ def test_scan_leaves_large_drawings_to_the_per_drawing_count_and_remembers_it(tm
     """
     import core.cad_translation as cad
 
+    monkeypatch.setenv("TRANSLATOR_PARSE_CACHE", "0")
     monkeypatch.setattr(cad, "SCAN_PARSE_MAX_BYTES", 64)
     drawing = tmp_path / "big.dxf"
     drawing.write_text(_framed_drawing(), encoding="utf-8")
@@ -504,6 +505,67 @@ def test_scan_leaves_large_drawings_to_the_per_drawing_count_and_remembers_it(tm
             assert (again.text_entity_count, again.candidate_count) == (inspected.text_entity_count, inspected.candidate_count)
             assert again.path == path and again.format == path.suffix.lstrip(".")
             assert scan_cad_file(path, converter_available=True, options=CadPipelineOptions(target_lang="de"), cache=cache).counts_pending
+
+
+def test_scan_large_drawing_hits_parse_cache_on_language_switch(tmp_path, monkeypatch):
+    """开启共用解析缓存后：逐张统计写入 cad.parse_facts，切换目标语言（fr -> de）重扫无需再解析 DXF，
+    且计数与冷解析完全一致。
+    """
+    import core.cad_translation as cad
+
+    monkeypatch.setenv("TRANSLATOR_PARSE_CACHE", "1")
+    monkeypatch.setattr(cad, "SCAN_PARSE_MAX_BYTES", 64)
+    drawing = tmp_path / "big.dxf"
+    drawing.write_text(_framed_drawing(), encoding="utf-8")
+    converted = tmp_path / "big.dwg"
+    converted.write_text(_framed_drawing(), encoding="utf-8")
+    cache = CadDxfCache(tmp_path / "cache")
+    cache.store(converted, drawing)
+    fr = CadPipelineOptions(target_lang="fr")
+    de = CadPipelineOptions(target_lang="de")
+
+    def parse_forbidden(*args, **kwargs):
+        raise AssertionError("scan must not re-parse a large drawing")
+
+    # 首次扫描尚未入缓存，仍保持待统计且不解析。
+    with monkeypatch.context() as patch:
+        patch.setattr(cad, "_parse_dxf", parse_forbidden)
+        patch.setattr(cad, "_read_dxf_records", parse_forbidden)
+        for path in (drawing, converted):
+            summary = scan_cad_file(path, converter_available=True, options=fr, cache=cache)
+            assert summary.counts_pending and summary.text_entity_count is None
+            assert not summary.needs_conversion
+
+    # 逐张统计一次后，同语言与切换目标语言（de）均直接命中 cad.parse_facts，零重解析。
+    for path in (drawing, converted):
+        inspected = inspect_cad_file(path, converter=None, cache=cache, options=fr).summary
+        with monkeypatch.context() as patch:
+            patch.setattr(cad, "_parse_dxf", parse_forbidden)
+            patch.setattr(cad, "_read_dxf_records", parse_forbidden)
+            again = scan_cad_file(path, converter_available=True, options=fr, cache=cache)
+            assert not again.counts_pending
+            assert (again.text_entity_count, again.candidate_count) == (inspected.text_entity_count, inspected.candidate_count)
+            switched = scan_cad_file(path, converter_available=True, options=de, cache=cache)
+            assert not switched.counts_pending
+            assert switched.path == path and switched.format == path.suffix.lstrip(".")
+
+        # 与关闭缓存的冷解析逐项一致。
+        with monkeypatch.context() as patch:
+            patch.setenv("TRANSLATOR_PARSE_CACHE", "0")
+            from core.source_stats import SOURCE_STATS_MEMO
+
+            SOURCE_STATS_MEMO.clear()
+            cold = inspect_cad_file(
+                path,
+                converter=CountingConverter() if path.suffix == ".dwg" else None,
+                cache=CadDxfCache(tmp_path / f"cold-{path.suffix.lstrip('.')}"),
+                options=de,
+            ).summary
+        assert (switched.text_entity_count, switched.candidate_count, switched.uncertain_count) == (
+            cold.text_entity_count,
+            cold.candidate_count,
+            cold.uncertain_count,
+        )
 
 
 @pytest.mark.parametrize(
