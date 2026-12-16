@@ -938,6 +938,152 @@ class CacheKeyCoverageTests(_OfficeCacheBase):
         self.assertEqual(builds, ["fr", "en"])
 
 
+class DegradedConversionNotCachedTests(_OfficeCacheBase):
+    """A fallback conversion after a failure is never stored; the next run retries."""
+
+    def test_doc_libreoffice_fallback_is_not_cached(self) -> None:
+        doc_path = _write_encrypted_doc(self.work / "contract.doc", encrypted=False)
+        native_ok = False
+        calls: list[str] = []
+
+        def _fake_native(src: Path) -> Path:
+            calls.append("word")
+            if not native_ok:
+                raise RuntimeError("Word busy")
+            return _make_sample_docx(word_converter._get_temp_docx_path(src))
+
+        def _fake_lo(src: Path) -> Path:
+            calls.append("lo")
+            return _make_sample_docx(word_converter._get_temp_docx_path(src))
+
+        with patch.dict(
+            word_converter.convert_doc_to_docx.__globals__,
+            {"convert_with_native_word": _fake_native, "convert_with_libreoffice": _fake_lo},
+        ):
+            for _ in range(2):
+                res = word_converter.convert_doc_to_docx(doc_path, allow_compatibility_fallback=True)
+                self.addCleanup(res.path.unlink, missing_ok=True)
+                self.assertEqual(res.fidelity, "compatibility")
+                self.assertTrue(res.fallback_messages)
+            self.assertEqual(calls, ["word", "lo", "word", "lo"])
+            native_ok = True
+            for _ in range(2):
+                res = word_converter.convert_doc_to_docx(doc_path, allow_compatibility_fallback=True)
+                self.addCleanup(res.path.unlink, missing_ok=True)
+                self.assertEqual(res.fidelity, "high_fidelity")
+            self.assertEqual(calls, ["word", "lo", "word", "lo", "word"])
+
+    def test_ppt_fallback_is_not_cached(self) -> None:
+        ppt_path = _write_encrypted_ppt(self.work / "deck.ppt", encrypted=False)
+        calls = 0
+
+        def _fake_convert(src: Path) -> PptConversionResult:
+            nonlocal calls
+            calls += 1
+            out = self.work / f"deck_out_{calls}.pptx"
+            shutil.copyfile(PPT_MIXED_FIXTURE, out)
+            return PptConversionResult(
+                source=src,
+                path=out,
+                method="LibreOffice",
+                fallback_messages=["PowerPoint：暂时无响应"],
+                fidelity="compatibility",
+            )
+
+        cache = PptConversionCache(_fake_convert, persistent=True)
+        try:
+            first = cache.convert(ppt_path)
+            self.assertEqual(first.fallback_messages, ["PowerPoint：暂时无响应"])
+            cache.release(ppt_path)
+            default_parse_cache().clear_memory()
+            second = cache.convert(ppt_path)
+            self.assertEqual(calls, 2)
+            self.assertEqual(second.fallback_messages, ["PowerPoint：暂时无响应"])
+        finally:
+            cache.cleanup()
+
+    def test_xls_values_only_fallback_is_not_cached_and_old_entry_ignored(self) -> None:
+        from core import office_parse_cache as opc
+
+        xls_path = write_password_protected_xls(self.work / "boq.xls", encrypted=False)
+        calls = 0
+
+        def _fake_convert() -> tuple[Path, str]:
+            nonlocal calls
+            calls += 1
+            out = self.work / f"converted_{calls}.xlsx"
+            _make_sample_xlsx(out)
+            return out, "compatibility_fallback"
+
+        for _ in range(2):
+            out, mode = convert_xls_cached(xls_path, allow_fallback=True, convert_fn=_fake_convert)
+            self.assertEqual(mode, "compatibility_fallback")
+        self.assertEqual(calls, 2)
+
+        # An entry stored by an older build (before this rule) is not reused.
+        opc.get_or_build_converted_file(
+            xls_path,
+            namespace=opc.NS_EXCEL_XLS_CONVERT,
+            meta_namespace=opc.NS_EXCEL_XLS_CONVERT_META,
+            ext="xlsx",
+            parser_ver=opc.xls_converter_parser_ver(),
+            opts={"allow_fallback": True},
+            dest_factory=lambda: self.work / "planted_copy.xlsx",
+            builder=lambda: (_make_sample_xlsx(self.work / "planted.xlsx"), {"schema": 1, "conversion_mode": "compatibility_fallback"}),
+            validator=opc.is_valid_zip_file,
+        )
+        convert_xls_cached(xls_path, allow_fallback=True, convert_fn=_fake_convert)
+        self.assertEqual(calls, 3)
+
+    def test_task_runner_repeats_values_only_warning_with_cache_on(self) -> None:
+        from core import xls_converter
+        from core.task_runner_messages import LogMsg
+        from tests.test_phase4_excel_contracts import (
+            ExcelTaskRunnerContractTests,
+            _PreflightEngine,
+            _done_message,
+            _settings,
+        )
+
+        legacy = write_password_protected_xls(self.work / "legacy.xls", encrypted=False)
+        converted = self.work / "converted.xlsx"
+
+        def _fallback(_src: Path) -> Path:
+            _make_sample_xlsx(converted)
+            return converted
+
+        for run in range(2):
+            with ExitStack() as stack:
+                ExcelTaskRunnerContractTests._run_patches(
+                    self,  # type: ignore[arg-type]
+                    stack,
+                    root=self.work,
+                    engine=_PreflightEngine(),
+                    texts_by_path={converted: ["施工内容"]},
+                )
+                stack.enter_context(
+                    patch(
+                        "core.xls_converter.convert_with_libreoffice",
+                        side_effect=xls_converter.LibreOfficeConversionError("模拟转换失败"),
+                    )
+                )
+                stack.enter_context(patch("core.xls_converter.convert_with_fallback", side_effect=_fallback))
+                runner = TaskRunner(
+                    [FileItem(path=legacy, name="legacy", size_kb=1.0)],
+                    _settings(),
+                    source_root=self.work,
+                    allow_xls_fallback=True,
+                )
+                runner._run()
+            warns = [
+                m.message
+                for m in list(runner._queue.queue)
+                if isinstance(m, LogMsg) and m.level == "WARN" and "只保留计算结果" in m.message
+            ]
+            self.assertEqual(len(warns), 1, f"run {run}")
+            self.assertEqual(_done_message(runner).file_results[0]["conversion_mode"], "compatibility_fallback")
+
+
 class EndToEndByteIdenticalTests(_OfficeCacheBase):
     """Fake-model end-to-end Word / Excel / PPT output equivalence (cache=0 vs cold vs warm)."""
 

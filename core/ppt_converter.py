@@ -623,6 +623,8 @@ class PptConversionCache:
                             dest_factory=lambda: _temp_pptx_path(source),
                             builder=_build,
                             validator=_is_valid_pptx_quiet,
+                            # 只缓存首选路径的结果；前一条路失败后退下来的产物下次重试。
+                            cacheable=lambda m: not m.get("fallback_messages"),
                             src_sha256=digest,
                         )
                         raw_msgs = meta.get("fallback_messages")

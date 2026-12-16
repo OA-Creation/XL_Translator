@@ -499,6 +499,8 @@ def convert_xls_cached(
         dest_factory=lambda: _get_temp_xlsx_path(source),
         builder=_build,
         validator=is_valid_zip_file,
+        # xlrd 纯取值（公式变数值）不缓存：下次重试 LibreOffice，失败时照常发 WARN。
+        cacheable=lambda m: m.get("conversion_mode") != "compatibility_fallback",
     )
     mode = str(meta.get("conversion_mode") or "compatibility_fallback")
     if from_cache:

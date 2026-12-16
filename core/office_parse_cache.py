@@ -640,6 +640,7 @@ def get_or_build_converted_file(
     dest_factory: Callable[[], Path],
     builder: Callable[[], tuple[Path, dict[str, Any]]],
     validator: Callable[[Path], bool] | None = None,
+    cacheable: Callable[[Mapping[str, Any]], bool] | None = None,
     allow_disk_cache: bool | None = None,
     src_sha256: str | None = None,
     cache: SharedParseCache | None = None,
@@ -650,6 +651,9 @@ def get_or_build_converted_file(
     - Never returns a path inside ``cache/parse-v1/``.
     - Writes 0 bytes to L2 when ``allow_disk_cache`` is False or the source is
       password-protected.
+    - ``cacheable(meta)`` False (a degraded fallback conversion) returns the
+      result without storing it, and an old stored entry it rejects is ignored,
+      so the next run retries the better path and repeats its warnings.
     - Deduplicates concurrent builds via ``SingleFlight`` while giving every
       caller its own independent working copy.
     """
@@ -682,6 +686,8 @@ def get_or_build_converted_file(
         meta = target_cache.get_json(meta_key, allow_disk_cache=True)
         if not isinstance(meta, dict):
             return None
+        if cacheable is not None and not cacheable(meta):
+            return None
         dest = dest_factory()
         copied = copy_cached_blob(target_cache, blob_key, dest, allow_disk_cache=True)
         if copied is None:
@@ -706,7 +712,9 @@ def get_or_build_converted_file(
         if inner is not None:
             return threading.get_ident(), inner[0], inner[1], True
         built_path, meta = builder()
-        if validator is None or validator(built_path):
+        if cacheable is not None and not cacheable(meta):
+            logger.debug(f"[解析缓存] {namespace} 是降级转换结果，不写入缓存")
+        elif validator is None or validator(built_path):
             stored = target_cache.put_blob_file(
                 blob_key,
                 built_path,

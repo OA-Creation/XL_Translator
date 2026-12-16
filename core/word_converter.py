@@ -113,6 +113,8 @@ def convert_doc_to_docx(
         dest_factory=lambda: _get_temp_docx_path(source_path),
         builder=_build,
         validator=_is_valid_docx_quiet,
+        # Only the first-choice path is cached; a fallback after a failure retries next time.
+        cacheable=lambda m: not m.get("fallback_messages"),
     )
     method = str(meta.get("method") or "本地 Word")
     fidelity = str(meta.get("fidelity") or "high_fidelity")
