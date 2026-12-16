@@ -37,7 +37,7 @@
 | 位置 | 内容 |
 |---|---|
 | `api/app.py` | 只做装配：生命周期、CORS、令牌中间件、异常处理，然后按顺序调用各路由模块的 `register(app)` |
-| `api/routes/` | 按领域分的路由：`tasks`、`settings`、`keys`、`models`、`tm`、`domains`、`cad`、`config_transfer`、`maintenance`。路由的声明顺序有意义（Starlette 按顺序匹配），`app.py` 里的注册顺序不要随意调换 |
+| `api/routes/` | 按领域分的路由：`tasks`、`settings`、`keys`、`models`、`subscriptions`、`subscription_component`、`tm`、`domains`、`cad`、`config_transfer`、`maintenance`。路由的声明顺序有意义（Starlette 按顺序匹配），`app.py` 里的注册顺序不要随意调换 |
 | `api/schemas.py` | 所有请求体的 Pydantic 模型 |
 | `api/surfaces/` | **板块注册表**：每个翻译页面一个 `Surface` 子类（excel、word、pdf、cad，外加 TM 清洗）；运行时注册的类型（`ext:<id>`）也登记在这里，见下文「类型描述符与通用路径」 |
 | `api/routes/surfaces.py` | `GET /api/surfaces`：每个已注册页面的类型描述符 |
@@ -74,7 +74,8 @@
 | `core/residual_*.py` | 译文残留中文体检、确定性修复、修复阶梯 |
 | `core/language_preflight.py`、`mixed_language.py` | 自动识别源语言、混合语言段落 |
 | `core/model_*.py`、`engine_dispatcher.py`、`failover_engine.py`、`api_scheduler.py` | 模型配置、角色、吞吐量、失败切换、全局并发调度 |
-| `core/model_api_identity.py`、`task_resources.py`、`rate_lanes.py`、`adaptive_concurrency.py` | 并发池：同一地址（`upstream_url_key` 归一，主机名不分大小写、去掉 `/chat/completions` 等）加同一密钥的所有角色共用一个池；「自动」档从 20 起、请求排满且顺利时逐步加到最多 64，限速时整池退让；池内看图和生图合计最多 32、生图最多 16（`rate_lanes.lane_fits`）；本地模型固定 3 |
+| `core/subscription_component.py`、`subscription_proxy.py`、`subscription_accounts.py`、`subscription_auth_store.py` | 实验性 OAuth 订阅账号登录：受管 `CLIProxyAPI` 按需下载与 SHA-256 校验、本机 `127.0.0.1` 随机端口进程宿主（关闭 Web 面板）、`/v8/management` OAuth 授权与单账号 `acct_<id>` 前缀路由、凭据隔离目录与 OS 权限收紧 |
+| `core/model_api_identity.py`、`task_resources.py`、`rate_lanes.py`、`adaptive_concurrency.py` | 并发池：云端连接按同一地址（`upstream_url_key` 归一，主机名不分大小写、去掉 `/chat/completions` 等）加同一密钥共用一个池，「自动」档从 20 起逐步加到最多 64；订阅连接豁免本机地址误判（`core/local_endpoint.py`）并按 `("subscription", sub_provider, sub_account_id, "")` 建池，每账号默认上限 10、硬上限 50（`OA` 不突破）；池内看图和生图合计最多 32、生图最多 16（`rate_lanes.lane_fits`）；本地模型固定 3 |
 | `engines/` | `TranslationEngine` 基类和各厂商实现 |
 | `ui/src/views/workspace.ts` | 四个翻译页共用的页面模板；`excel.ts`、`word.ts`、`pdf.ts`、`cad.ts` 只是一行封装，运行时注册的类型由 `extension.ts` 按键生成同样的封装 |
 | `ui/src/views/home.ts`、`drop-dispatch.ts`、`drop-glow.ts` | 「翻译」入口页；拖入窗口的路径经 `POST /api/sources/classify`（`core/source_classify.py`，按扩展名计数）分到文件最多的类型页；投放区的光 |
@@ -433,6 +434,16 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 - **写回是重放**（`core/review_edit/replay.py`、`rewrite.py`）：用原任务的设置和文件再建一个同样的执行器，核心直接给出记下的结果并换上改过的句子，其余模型调用按记录作答；写出来等于「直接用改后译文翻一次」，不调用模型。记录里缺的问答一律拒绝写回，不去问模型。原文件翻译后改过（sha256）、输出文件被占用时不写；覆盖前留一份上一版。
 - **记忆库**（`core/review_edit/memory.py`）：短的（≤ 记忆库「短词」长度）存成手动维护、始终采用；长句只整段复用；保留原文的不存。CAD 对照表也按这条存。
 - CAD 仍走 `api/cad_review_service.py` 的对照表和重新写图，只是接到同一套接口上。
+
+## 模型接入方式（云端 API / 国内套餐预设 / OAuth 订阅账号）
+
+模型接入按认证与传输路径清晰分为三条线，避免把 API Key 套餐和 OAuth 本地代理混为一谈（见 `config.py`、`settings.py`、`core/model_roles.py`）：
+
+| 路径 | 认证与端点 | 并发与容错 | 凭据与适用角色 |
+|---|---|---|---|
+| **云端 API（OpenAI 兼容，默认推荐）** | 标准 API 密钥直连官方或兼容端点（`engines/openai_engine.py` 等） | 按 `(mode, "", base_url, sha256(key))` 建池；自动档 20→64；支持连接池自动故障切换 | 密钥存 `keys.json`（POSIX `0600` / Windows `icacls`）；适用于全部角色 |
+| **国内 7 家订阅套餐预设（云端 API · 零代理）** | 阿里百炼、火山方舟、智谱 GLM、Kimi Code、MiniMax、腾讯云（混元 / TokenHub）、百度千帆（连同小米 MiMo）的 Coding Plan / Token Plan 专属 API 密钥 + 专属 Base URL，配置在 `config.py` 的 `CLOUD_PROVIDER_BASE_URL_OPTIONS` / `CLOUD_PROVIDER_BASE_URL_HINTS` | 复用云端 API 路径与零代理直连，限流与额度判定和普通云端 API 相同（订阅账号的新分类不作用于 API Key 连接） | 与云端 API 共享 `keys.json` 隔离存储，不引入任何代理组件 |
+| **OAuth 订阅账号登录（实验性，默认关）** | 开关 `core/internal_switches.py` 的 `subscription_accounts_enabled`（`TRANSLATOR_ENABLE_SUBSCRIPTION=1` 打开）；关时不注册 `/api/subscriptions/*`、不下载不启动代理、订阅连接直接报「订阅登录未开启」，`api_concurrency_control.subscription_rules_apply` 让所有连接按原判法分类。受管开源组件 `CLIProxyAPI` v8（MIT），由 `core/subscription_component.py` 按需下载并校验 SHA-256，`core/subscription_proxy.py` 懒启动并仅绑定 `127.0.0.1` 随机端口、关闭自带 Web 面板，经 `core/subscription_accounts.py` 分配单账号 `acct_<id>` 前缀路由 | `core/local_endpoint.py` 豁免 `mode == "subscription"` 不当成本地模型；`core/model_api_identity.py` 按账号成池；`core/surface_rate.py` 施加每账号上限（默认 10、范围 1–50、`min(10, ceiling)` 平滑起步、`OA` 不突破 50）；`core/api_concurrency_control.py` + `core/connection_pool.py` 区分短时 429 降速重试（`Retry-After` 上限 90s / 最低档宽限 180s）、周期额度耗尽冷却切备用、以及认证失效标记 `sign_in_required` 无重试风暴 | 仅限「文本翻译」（`translation`）与「统一与复核」（`cleaner`），图像用途（`image` / `pdf_review`）拒绝订阅模式；单次风险提示记入本地 `subscription_risk_ack`；OAuth 凭据独立存于 `APP_DATA_DIR/subscription-auth/`（`core/subscription_auth_store.py`，`0600` / `icacls`），配置导出永远跳过（`api/routes/config_transfer.py`），日志与诊断自动脱敏 |
 
 ## 改什么去哪里
 
