@@ -1458,14 +1458,16 @@ def test_inplace_batch_retries_and_slowdowns_reach_the_report():
 def test_inplace_failure_reason_has_no_class_name():
     """「原位替换：…」那句给用户看：只要中文原因，不带 ApiKeyTemporarilyUnavailableError 这种类名。"""
     from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
-    from core.pdf_vector.classify import needs_another_try
+    from core.pdf_vector.classify import needs_another_try, request_error_reason
     from core.translation_core.page_send import translate_with_retry
 
     def translate(texts, prompt):
         raise ApiKeyTemporarilyUnavailableError("模型服务持续提示繁忙：已降至最低速度，170 秒内仍未恢复。")
 
     errors: list[str] = []
-    assert translate_with_retry(["Door"], "p", translate, errors, needs_another_try=needs_another_try) == ({}, 0)
+    assert translate_with_retry(
+        ["Door"], "p", translate, errors, needs_another_try=needs_another_try, error_reason=request_error_reason
+    ) == ({}, 0)
     assert errors and "Error" not in errors[0] and "模型服务" in errors[0]
 
 

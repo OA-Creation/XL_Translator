@@ -5,7 +5,7 @@
 （``tests/test_page_core_pdf.py``）。和按文件走、整个任务去重那两份同编号的工序是各自的写法（清单里的
 ◐），拉齐会改译文，要单独开关、尺子量过（细则 10.6）。
 
-这一页格式专属的判断（文字规整、数字、译文算不算原样退回、相邻文字）从 ``job.fmt`` 拿，不 import 格式模块。
+这一页格式专属的判断（文字规整、数字、译文算不算原样退回、相邻文字、失败提示）从 ``job.fmt`` 拿，不 import 格式模块。
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from __future__ import annotations
 import re
 
 from core.translation_core.page_job import PageJob
-from core.translation_core.page_send import request_error_reason
 
 # ── ④ 附加要求 ────────────────────────────────────────────────────────────
 
@@ -183,4 +182,4 @@ def short_words(job: PageJob) -> None:
     try:
         job.memory.close(session, learned, counts=counts)
     except Exception as exc:  # noqa: BLE001
-        job.errors.append(request_error_reason(exc))
+        job.errors.append(job.fmt.error_reason(exc))

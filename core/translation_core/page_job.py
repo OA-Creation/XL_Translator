@@ -38,6 +38,8 @@ class PageFormat:
     needs_another_try: Callable[[str, str | None], bool]
     #: 短文字在页面上和相邻文字连起来的样子（P3.1）。
     neighbour_block: Callable[[list[dict], list[dict]], str]
+    #: 请求失败时写进运行日志的那句话。
+    error_reason: Callable[[BaseException], str]
 
 
 @dataclass

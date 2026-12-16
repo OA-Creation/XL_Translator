@@ -655,7 +655,9 @@ class ClassifyTests(unittest.TestCase):
             calls.append(list(texts))
             return {} if len(calls) == 1 else {t: "Fosse" for t in texts}
 
-        res, retried = translate_with_retry(["设备基坑"], "p", translate, [], needs_another_try=ct.needs_another_try)
+        res, retried = translate_with_retry(
+            ["设备基坑"], "p", translate, [], needs_another_try=ct.needs_another_try, error_reason=ct.request_error_reason
+        )
         self.assertEqual(retried, 1)
         self.assertEqual(res, {"设备基坑": "Fosse"})
 

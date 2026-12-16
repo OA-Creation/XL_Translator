@@ -22,7 +22,6 @@ from core.translation_core import resume_ledger
 from core.translation_core.hooks import PAGE_POSITION_ORDER, DedupScope, Position
 from core.translation_core.page_job import PageJob
 from core.translation_core.page_send import (
-    request_error_reason,
     supports_resend_unchanged,
     takes_extra_check,
     takes_source_lang,
@@ -200,7 +199,7 @@ class PageCoreFlow:
                         [r["source_text"] for r in job.rows if any(ch.isalpha() for ch in r["source_text"])]
                     ) or ""
                 except Exception as exc:  # noqa: BLE001 - the description is optional
-                    job.errors.append(request_error_reason(exc))
+                    job.errors.append(job.fmt.error_reason(exc))
                 if job.scene:
                     from core.document_profile import append_profile
 
@@ -217,7 +216,7 @@ class PageCoreFlow:
                     )
                     job.from_memory = {k: v for k, v in job.session.hits.items() if v}
                 except Exception as exc:  # noqa: BLE001 - the memory is optional, the page still translates
-                    job.errors.append(request_error_reason(exc))
+                    job.errors.append(job.fmt.error_reason(exc))
                     job.session = None
 
             resume_on = job.resume_writer is not None or job.resume_replay is not None
@@ -259,7 +258,7 @@ class PageCoreFlow:
                 job.res, job.retried = translate_with_retry(
                     ask, job.prompt, translate, job.errors,
                     accepted=job.review_accepted, rejected=job.review_rejected, drafts=job.review_drafts,
-                    needs_another_try=job.fmt.needs_another_try, **extra,
+                    needs_another_try=job.fmt.needs_another_try, error_reason=job.fmt.error_reason, **extra,
                 )
             job.res.update(resumed_finals)
             job.res.update(job.from_memory)

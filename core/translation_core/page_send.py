@@ -1,7 +1,8 @@
-"""统一翻译核心：每页去重的走法把一页的文字送模型（S9），以及请求失败时写进运行日志的话。
+"""统一翻译核心：每页去重的走法把一页的文字送模型（S9）。
 
-原样从 ``core/pdf_vector/classify.py`` 搬来（C4，模块化修复 2026-12-16），行为不变。哪些译文要再问一次
-是格式自己的判断，由格式经 ``PageJob.fmt.needs_another_try`` 交进来（PDF：``classify.needs_another_try``）。
+原样从 ``core/pdf_vector/classify.py`` 搬来（C4，模块化修复 2026-12-16），行为不变。哪些译文要再问一次、
+请求失败时运行日志里写哪句话，是格式自己的判断，由格式经 ``PageJob.fmt`` 交进来
+（PDF：``classify.needs_another_try``、``classify.request_error_reason``）。
 """
 
 from __future__ import annotations
@@ -62,33 +63,19 @@ def takes_source_lang(fn) -> bool:
         return False
 
 
-def request_error_reason(exc: BaseException) -> str:
-    """The sentence the run log shows for a failed request (「原位替换：…」).
-
-    It used to read 「ApiKeyTemporarilyUnavailableError: 模型服务持续提示繁忙…」: the
-    class name means nothing to the user.  Same rule as the batch notices
-    (core.engine_dispatcher.user_facing_batch_reason); the raw error goes to the
-    debug log there.
-    """
-    from core.engine_dispatcher import user_facing_batch_reason
-    from core.raw_error_digest import with_raw_digest
-
-    # 这些句子只进运行日志（「原位替换：…」）和这一页的 manifest，括号里带上接口的原话
-    # （HTTP 状态码 + 正文开头，已脱敏），反馈 #39 那样的 503 才看得出中转站说了什么。
-    return with_raw_digest(user_facing_batch_reason(exc), exc)
-
-
 def translate_with_retry(texts: list[str], prompt: str, translate: Callable[..., Any], errors: list[str],
                          accepted: dict | None = None, rejected: dict | None = None,
                          drafts: dict | None = None, *,
-                         needs_another_try: Callable[[str, str | None], bool], **extra) -> tuple[dict, int]:
+                         needs_another_try: Callable[[str, str | None], bool],
+                         error_reason: Callable[[BaseException], str], **extra) -> tuple[dict, int]:
     """Texts the service gave up on are left out of the result (the app's
     translate hook drops them, see core/text_translation_service.py); words that
     came back untouched may be a model keeping a name.  Both get one more try
     before we believe it: still missing means "no translation" (review), still
     untouched means the model meant to keep it (company names and addresses
     really do stay).  ``needs_another_try(text, translated)`` is the format's
-    own judgement of which ones those are."""
+    own judgement of which ones those are; ``error_reason(exc)`` is the sentence
+    its run log shows for a failed request."""
     if supports_resend_unchanged(translate):
         # The app's service resends a batch's untouched words as soon as that batch
         # returns, instead of waiting here for the slowest batch first.
@@ -107,7 +94,7 @@ def translate_with_retry(texts: list[str], prompt: str, translate: Callable[...,
             _collect_review(raw, accepted, rejected, drafts)
             res = dict(raw)
         except Exception as exc:  # noqa: BLE001 - rows stay in review, the page keeps its source
-            errors.append(request_error_reason(exc))
+            errors.append(error_reason(exc))
             return {}, 0
         return res, len(picked)
     try:
@@ -115,7 +102,7 @@ def translate_with_retry(texts: list[str], prompt: str, translate: Callable[...,
         _collect_review(raw, accepted, rejected, drafts)
         res = dict(raw)
     except Exception as exc:  # noqa: BLE001 - rows stay in review, the page keeps its source
-        errors.append(request_error_reason(exc))
+        errors.append(error_reason(exc))
         return {}, 0
     # 规则没过、复查也没确认的不再问第二次：那不是「没拿到译文」。
     again = [t for t in texts if needs_another_try(t, res.get(t)) and t not in (rejected or {})]
@@ -132,5 +119,5 @@ def translate_with_retry(texts: list[str], prompt: str, translate: Callable[...,
                 for k in got:
                     rejected.pop(k, None)
         except Exception as exc:  # noqa: BLE001
-            errors.append(request_error_reason(exc))
+            errors.append(error_reason(exc))
     return res, len(again)

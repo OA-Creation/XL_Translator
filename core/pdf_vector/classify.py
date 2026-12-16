@@ -656,6 +656,22 @@ def page_rule_problem(source: str, translation: str, target_lang: str) -> str:
     return ""
 
 
+def request_error_reason(exc: BaseException) -> str:
+    """The sentence the run log shows for a failed request (「原位替换：…」).
+
+    It used to read 「ApiKeyTemporarilyUnavailableError: 模型服务持续提示繁忙…」: the
+    class name means nothing to the user.  Same rule as the batch notices
+    (core.engine_dispatcher.user_facing_batch_reason); the raw error goes to the
+    debug log there.
+    """
+    from core.engine_dispatcher import user_facing_batch_reason
+    from core.raw_error_digest import with_raw_digest
+
+    # 这些句子只进运行日志（「原位替换：…」）和这一页的 manifest，括号里带上接口的原话
+    # （HTTP 状态码 + 正文开头，已脱敏），反馈 #39 那样的 503 才看得出中转站说了什么。
+    return with_raw_digest(user_facing_batch_reason(exc), exc)
+
+
 def needs_another_try(text: str, translated: str | None) -> bool:
     """Words that came back missing or untouched get one more try (core.translation_core.page_send)."""
     has_words = bool(WORD_RE.search(text)) or bool(NON_LATIN_SCRIPT_RE.search(text))
@@ -674,6 +690,7 @@ def page_format(source_lang: str, target_lang: str) -> PageFormat:
         page_rule_problem=lambda src, dst: page_rule_problem(src, dst, target_lang),
         needs_another_try=needs_another_try,
         neighbour_block=neighbour_block,
+        error_reason=request_error_reason,
     )
 
 
