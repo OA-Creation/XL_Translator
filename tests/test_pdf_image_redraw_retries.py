@@ -771,6 +771,264 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
                 calls, _page = _run_case(mode, page_retry_attempts=0)
                 self.assertEqual(calls, 1)
 
+    def _run_mixed_redraw_sequence(
+        self,
+        *,
+        outcomes: list[bytes | Exception],
+        rows_by_luma: list[tuple[int, list[dict]]],
+        page_retry_attempts: int = 1,
+    ) -> tuple[list[dict], PdfPageRecord, list[tuple[str, str]], PdfImageTranslationRunner, Path]:
+        size = (1000, 1400)
+        src_rows = [
+            {"source_text": "Invoice No: 26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "Weight: 22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+        ]
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        src_img = root / "src_p2.png"
+        src_img.write_bytes(_solid_page_png(size, (250, 250, 250)))
+        src_pdf = root / "invoice.pdf"
+        src_pdf.write_bytes(b"%PDF-1.4\n")
+
+        class _SequenceClient:
+            def __init__(self) -> None:
+                self.calls: list[dict] = []
+
+            def generate_page(self, **kwargs):
+                idx = len(self.calls)
+                self.calls.append(kwargs)
+                item = outcomes[min(idx, len(outcomes) - 1)]
+                if isinstance(item, Exception):
+                    raise item
+                return item
+
+        def fake_ocr(gray, _progress=None, **_kw):
+            sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+            luma = gray.getpixel((5, 5))
+            if luma >= 248:
+                rows = src_rows
+            else:
+                rows = rows_by_luma[-1][1]
+                for threshold, candidate_rows in rows_by_luma:
+                    if luma >= threshold:
+                        rows = candidate_rows
+                        break
+            return [
+                {
+                    "source_text": r["source_text"],
+                    "display_box": [
+                        r["display_box"][0] * sx,
+                        r["display_box"][1] * sy,
+                        r["display_box"][2] * sx,
+                        r["display_box"][3] * sy,
+                    ],
+                }
+                for r in rows
+            ]
+
+        settings = AppSettings(target_lang="zh")
+        settings.pdf.target_lang = "zh"
+        settings.pdf.review_enabled = False
+        settings.pdf.page_retry_attempts = page_retry_attempts
+        settings.output.use_custom_output_dir = True
+        settings.output.custom_output_dir = str(root / "out")
+        settings.image_model_role.source_role = SOURCE_INDEPENDENT
+        settings.image_model_role.cloud_provider = "custom_openai"
+        settings.image_model_role.cloud_model = "gpt-image-2.6-flare"
+        settings.image_model_role.cloud_base_url = "https://images.example/v1"
+
+        client = _SequenceClient()
+        hooks = InplaceHooks(translate=lambda ts, _p, **_: {}, ocr_reader=fake_ocr)
+        runner = PdfImageTranslationRunner(
+            [], settings, source_root=root, image_client=client, task_logger_enabled=False, page_text_hooks=hooks
+        )
+        logs: list[tuple[str, str]] = []
+        original_log = runner._log
+        runner._log = lambda level, message, **kw: (logs.append((level, message)), original_log(level, message, **kw))
+
+        ctx = PageTextCheckContext(
+            source_texts=[r["source_text"] for r in src_rows],
+            approved_targets=["出口发票", "发票编号：26161008573", "重量：22735 KG"],
+            source_boxes=src_rows,
+            source_box_page_size=(float(size[0]), float(size[1])),
+            has_ocr_source=True,
+        )
+        key = (str(src_pdf), 2)
+        runner._page_text_cache[key] = [("Invoice No: 26161008573", "发票编号：26161008573")]
+        runner._page_text_contexts[key] = ctx
+
+        page = PdfPageRecord(
+            page_number=2,
+            source_image_path=str(src_img),
+            file_name="invoice.pdf",
+            status="rendered",
+            source_width_px=size[0],
+            source_height_px=size[1],
+            page_width_pt=595,
+            page_height_pt=842,
+        )
+        max_attempts = max_page_generation_attempts(settings.pdf.page_retry_attempts)
+        with patch("core.model_roles.get_key", return_value="secret"):
+            model_cfg = resolve_effective_model_config(settings, ROLE_IMAGE)
+            runner._generate_page_attempts(
+                page,
+                2,
+                root / "translated",
+                root / "candidates",
+                max_attempts,
+                WeightedApiScheduler(1),
+                WeightedApiScheduler(1),
+                model_cfg,
+                None,
+                page_source=str(src_pdf),
+            )
+        return client.calls, page, logs, runner, src_pdf
+
+    def test_upstream_failure_does_not_eat_content_redraw_budget_and_keeps_clean_pass(self) -> None:
+        size = (1000, 1400)
+        img_fail1 = _solid_page_png(size, (244, 244, 244))  # luma 244 -> 2 bad numbers
+        img_fail2 = _solid_page_png(size, (238, 242, 238))  # luma 240 -> 1 bad number
+        img_pass = _solid_page_png(size, (226, 234, 238))   # luma 232 -> 0 issues
+
+        fail1_rows = [
+            {"source_text": "发票编号：88888888", "display_box": [100.0, 200.0, 460.0, 230.0]},
+            {"source_text": "重量：99999 KG", "display_box": [100.0, 320.0, 360.0, 350.0]},
+        ]
+        fail2_rows = [
+            {"source_text": "发票编号：26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "重量：22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+            {"source_text": "999999", "display_box": [600.0, 800.0, 700.0, 830.0]},
+        ]
+        pass_rows = [
+            {"source_text": "发票编号：26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "重量：22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+        ]
+        rows_by_luma = [(243, fail1_rows), (237, fail2_rows), (0, pass_rows)]
+
+        # 场景 A：第 1 次核对未通过 -> 第 2 次上游 502 -> 第 3 次核对通过（默认 page_retry_attempts=1）
+        with self.subTest(case="fail_then_502_then_pass"):
+            calls, page, logs, _runner, _src_pdf = self._run_mixed_redraw_sequence(
+                outcomes=[img_fail1, RuntimeError("upstream 502 bad gateway"), img_pass],
+                rows_by_luma=rows_by_luma,
+                page_retry_attempts=1,
+            )
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(page.status, "success")
+            self.assertEqual(page.quality_flags, [])
+            self.assertTrue(calls[2]["review_feedback"])
+            with Image.open(page.translated_image_path) as out_im:
+                self.assertEqual(out_im.getpixel((5, 5)), (226, 234, 238))
+            messages = [m for _lvl, m in logs]
+            self.assertTrue(any("第 1/3 次译图核对未通过" in m for m in messages), messages)
+            self.assertTrue(any("第 1 次生成失败（网络重试 1/1）" in m for m in messages), messages)
+            self.assertTrue(any("第 2/3 次生成成功" in m for m in messages), messages)
+            self.assertFalse(any("2/2 次生成失败" in m for m in messages), messages)
+
+        # 场景 B：第 1 次核对未通过 -> 上游 502 -> 第 2 次核对未通过 -> 第 3 次内容重绘通过并保留
+        with self.subTest(case="fail_then_502_then_fail_then_third_content_pass"):
+            calls, page, logs, _runner, _src_pdf = self._run_mixed_redraw_sequence(
+                outcomes=[img_fail1, RuntimeError("upstream 502 bad gateway"), img_fail2, img_pass],
+                rows_by_luma=rows_by_luma,
+                page_retry_attempts=1,
+            )
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(page.status, "success")
+            self.assertEqual(page.quality_flags, [])
+            with Image.open(page.translated_image_path) as out_im:
+                self.assertEqual(out_im.getpixel((5, 5)), (226, 234, 238))
+            messages = [m for _lvl, m in logs]
+            self.assertTrue(any("第 1/3 次译图核对未通过" in m for m in messages), messages)
+            self.assertTrue(any("第 1 次生成失败（网络重试 1/1）" in m for m in messages), messages)
+            self.assertTrue(any("第 2/3 次译图核对未通过" in m for m in messages), messages)
+            self.assertTrue(any("第 3/3 次生成成功" in m for m in messages), messages)
+            self.assertFalse(any("2/2 次生成失败" in m for m in messages), messages)
+
+        # 场景 C：空图返回也走网络重试配额，不截断内容重绘
+        with self.subTest(case="fail_then_empty_image_then_pass"):
+            calls, page, logs, _runner, _src_pdf = self._run_mixed_redraw_sequence(
+                outcomes=[img_fail1, b"", img_pass],
+                rows_by_luma=rows_by_luma,
+                page_retry_attempts=1,
+            )
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(page.status, "success")
+            self.assertEqual(page.quality_flags, [])
+            with Image.open(page.translated_image_path) as out_im:
+                self.assertEqual(out_im.getpixel((5, 5)), (226, 234, 238))
+            messages = [m for _lvl, m in logs]
+            self.assertTrue(any("第 1 次自动检查未通过（网络重试 1/1）" in m for m in messages), messages)
+
+    def test_repeated_upstream_failures_stop_at_cap_and_keep_best_content_attempt(self) -> None:
+        size = (1000, 1400)
+        img_fail_worse = _solid_page_png(size, (244, 244, 244))  # luma 244 -> 2 bad numbers
+        img_fail_better = _solid_page_png(size, (238, 242, 238))  # luma 240 -> 1 bad number
+
+        worse_rows = [
+            {"source_text": "发票编号：88888888", "display_box": [100.0, 200.0, 460.0, 230.0]},
+            {"source_text": "重量：99999 KG", "display_box": [100.0, 320.0, 360.0, 350.0]},
+        ]
+        better_rows = [
+            {"source_text": "发票编号：26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "重量：22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+            {"source_text": "999999", "display_box": [600.0, 800.0, 700.0, 830.0]},
+        ]
+        rows_by_luma = [(243, worse_rows), (0, better_rows)]
+
+        # page_retry_attempts=1 -> 上游失败上限 2 次；1 次内容失败 + 2 次上游 502 后停在 3 次并保留第 1 次结果
+        with self.subTest(case="one_content_fail_then_repeated_502_default_budget"):
+            calls, page, logs, _runner, _src_pdf = self._run_mixed_redraw_sequence(
+                outcomes=[img_fail_worse, RuntimeError("upstream 502")],
+                rows_by_luma=rows_by_luma,
+                page_retry_attempts=1,
+            )
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(page.status, "success")
+            with Image.open(page.translated_image_path) as out_im:
+                self.assertEqual(out_im.getpixel((5, 5)), (244, 244, 244))
+            messages = [m for _lvl, m in logs]
+            self.assertTrue(any("第 1 次生成失败（网络重试 1/1）" in m for m in messages), messages)
+            self.assertTrue(any("第 2 次生成失败（网络重试 1/1 已用尽）" in m for m in messages), messages)
+
+        # page_retry_attempts=1 -> 总上限 3 + 1 = 4 次；2 次内容失败 + 2 次上游 502 停在 4 次并择优保留第 2 次结果
+        with self.subTest(case="two_content_fails_then_repeated_502_hits_total_cap_4"):
+            calls, page, _logs, _runner, _src_pdf = self._run_mixed_redraw_sequence(
+                outcomes=[img_fail_worse, img_fail_better, RuntimeError("upstream 502")],
+                rows_by_luma=rows_by_luma,
+                page_retry_attempts=1,
+            )
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(page.status, "success")
+            with Image.open(page.translated_image_path) as out_im:
+                self.assertEqual(out_im.getpixel((5, 5)), (238, 242, 238))
+
+        # page_retry_attempts=2 -> 总上限 3 + 2 = 5 次；2 次内容失败 + 3 次上游 502 停在 5 次并择优保留第 2 次结果
+        with self.subTest(case="two_content_fails_then_repeated_502_hits_total_cap_5"):
+            calls, page, _logs, _runner, _src_pdf = self._run_mixed_redraw_sequence(
+                outcomes=[img_fail_worse, img_fail_better, RuntimeError("upstream 502")],
+                rows_by_luma=rows_by_luma,
+                page_retry_attempts=2,
+            )
+            self.assertEqual(len(calls), 5)
+            self.assertEqual(page.status, "success")
+            with Image.open(page.translated_image_path) as out_im:
+                self.assertEqual(out_im.getpixel((5, 5)), (238, 242, 238))
+
+        # page_retry_attempts=0 -> 0 次网络重试；1 次内容失败 + 1 次上游 502 停在 2 次并保留第 1 次结果
+        with self.subTest(case="zero_network_retries_stops_on_first_502"):
+            calls, page, logs, _runner, _src_pdf = self._run_mixed_redraw_sequence(
+                outcomes=[img_fail_worse, RuntimeError("upstream 502")],
+                rows_by_luma=rows_by_luma,
+                page_retry_attempts=0,
+            )
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(page.status, "success")
+            with Image.open(page.translated_image_path) as out_im:
+                self.assertEqual(out_im.getpixel((5, 5)), (244, 244, 244))
+            messages = [m for _lvl, m in logs]
+            self.assertTrue(any("未开启网络重试" in m for m in messages), messages)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
