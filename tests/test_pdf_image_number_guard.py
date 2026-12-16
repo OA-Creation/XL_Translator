@@ -327,6 +327,42 @@ class UnitPreservationTests(unittest.TestCase):
     def test_french_mt_medium_voltage_with_kg_is_not_false_alarm(self) -> None:
         self.assertEqual(check_row_unit_swap("Cellule MT 50 kg", "中压开关柜 50 公斤"), "")
 
+    def test_22735_kg_and_22_735_gongjin_caught_even_when_source_ton_occluded(self) -> None:
+        # 场景 A：#43 第 2 页源页 طن 被水印遮挡（src_pairs 为空），译图既有竖排 22735/KG 又有「数量: 22.735 公斤」
+        issues_a = check_page_units(
+            ["فاتورة رقم: 26161008573", "22.735"],
+            ["22735", "KG", "总数量: 27 袋", "数量: 22.735 公斤"],
+        )
+        self.assertTrue(issues_a, "1000x ton->kg contradiction must be caught even when src_pairs is empty")
+        self.assertTrue(any("22.735" in item and "公斤" in item for item in issues_a), issues_a)
+        verdict_a = verify_redrawn_page(
+            source_texts=["فاتورة رقم: 26161008573", "22.735"],
+            approved_targets=["发票编号：26161008573"],
+            output_texts=["22735", "KG", "总数量: 27 袋", "数量: 22.735 公斤"],
+        )
+        self.assertIn(PDF_QC_UNIT_MISMATCH, verdict_a.flags)
+
+        # 场景 B：源页仅读出 22735 KG，译图把 22735 错写成 22738 KG 且把 22.735 吨误译为 22.735 公斤
+        issues_b = check_page_units(["22735 KG"], ["22738 KG", "数量: 22.735 公斤"])
+        self.assertTrue(any("22.735" in item for item in issues_b), issues_b)
+
+        # 场景 C：源页窄表格把 22.735 与 طن 拆成相邻两行
+        issues_c = check_page_units(["22.735", "طن"], ["22735 KG", "数量: 22.735 公斤"])
+        self.assertTrue(any("22.735" in item and "吨" in item for item in issues_c), issues_c)
+
+        # 场景 D：src_pairs 为空，但译图自身同页既有 22.735 吨又有 22.735 公斤（不再被空 src_pairs 提前 return 放过）
+        issues_d = check_page_units(["22.735"], ["22.735 吨", "数量: 22.735 公斤"])
+        self.assertTrue(any("22.735" in item for item in issues_d), issues_d)
+
+        # 场景 E：源页只有无歧义吨词 طن（未和数字同行），译图丢掉全部吨单位却把 22.735 写成公斤
+        issues_e = check_page_units(["الوزن الإجمالي", "طن"], ["数量: 22.735 公斤"])
+        self.assertTrue(any("22.735" in item for item in issues_e), issues_e)
+
+        # 干净页零误报：正常 22.735 吨 + 22735 KG、常规 0.5 kg + 500 kg 清单、法语物主代词 ton + 2.5 kg
+        self.assertEqual(check_page_units(["22.735"], ["22.735 吨", "22735 KG"]), [])
+        self.assertEqual(check_page_units(["Item A", "Item B"], ["0.5 kg", "500 kg"]), [])
+        self.assertEqual(check_page_units(["Vérifie ton compte"], ["核对你的账户", "2.5 kg"]), [])
+
 
 class InventedSentenceTests(unittest.TestCase):
     def test_invented_customs_note_caught_in_row_and_page(self) -> None:

@@ -518,19 +518,32 @@ def _route_summary_lines(record: PdfFileRecord) -> list[str]:
 
 
 def _ocr_patch_review_lines(record: PdfFileRecord) -> list[str]:
-    """图像重绘局部定位替换未能自动修好的条目：在页面报告里逐项列出「原文 vs 译图」。"""
+    """图像重绘局部定位替换未能自动修好的条目：在页面报告里分开列出真实错误（待复核）与轻度提示（核对提示）。"""
     lines: list[str] = []
     for page in sorted(record.pages, key=lambda item: item.page_number):
         items = getattr(page, "ocr_patch_review_items", None) or []
         if not items:
             continue
-        lines.append(f"- 第 {page.page_number} 页待复核数字/单位标记（{len(items)} 处，已在译图对应位置标出「待复核」）：")
-        for idx, item in enumerate(items, 1):
-            src_val = str(item.get("source_value") or "").strip() or "（未知）"
-            printed = str(item.get("printed_value") or "").strip() or "（缺失）"
-            reason = str(item.get("reason") or "").strip()
-            detail = f"（{reason}）" if reason else ""
-            lines.append(f"  - #{idx} 原文「{src_val}」 vs 译图「{printed}」{detail}")
+        errors = [it for it in items if str(it.get("severity") or "error") != "cosmetic"]
+        cosmetics = [it for it in items if str(it.get("severity") or "error") == "cosmetic"]
+        if errors:
+            lines.append(f"- 第 {page.page_number} 页待复核数字/单位标记（{len(errors)} 处，已在译图对应位置用红框标出「待复核」）：")
+            for idx, item in enumerate(errors, 1):
+                num_lbl = int(item.get("index") or idx)
+                src_val = str(item.get("source_value") or "").strip() or "（未知）"
+                printed = str(item.get("printed_value") or "").strip() or "（缺失）"
+                reason = str(item.get("reason") or "").strip()
+                detail = f"（{reason}）" if reason else ""
+                lines.append(f"  - #{num_lbl} 原文「{src_val}」 vs 译图「{printed}」{detail}")
+        if cosmetics:
+            lines.append(f"- 第 {page.page_number} 页轻度识别/排版提示（{len(cosmetics)} 处，译文内容正确，译图用浅蓝框标出「核对提示」）：")
+            for idx, item in enumerate(cosmetics, 1):
+                num_lbl = int(item.get("index") or idx)
+                src_val = str(item.get("source_value") or "").strip() or "（未知）"
+                printed = str(item.get("printed_value") or "").strip() or "（缺失）"
+                reason = str(item.get("reason") or "").strip()
+                detail = f"（{reason}）" if reason else ""
+                lines.append(f"  - #{num_lbl} 原文「{src_val}」 vs 译图「{printed}」{detail}")
     return lines
 
 

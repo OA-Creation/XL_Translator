@@ -32,6 +32,7 @@ from core.pdf_image_ocr_patch import (
     PatchOp,
     number_pair_distance,
     paste_crop_soft_edge,
+    render_review_comparison_image,
     replace_mismatched_regions_by_ocr,
 )
 from core.pdf_image_translation import PdfImageTranslationRunner
@@ -75,6 +76,22 @@ def _count_red_pixels(im: Image.Image, box: tuple[int, int, int, int]) -> int:
         for x in range(x0, x1):
             px = rgb.getpixel((x, y))
             if isinstance(px, tuple) and px[0] >= 180 and px[1] <= 90 and px[2] <= 80:
+                count += 1
+    return count
+
+
+def _count_slate_blue_pixels(im: Image.Image, box: tuple[int, int, int, int]) -> int:
+    rgb = im.convert("RGB")
+    w, h = rgb.size
+    x0 = max(0, box[0])
+    y0 = max(0, box[1])
+    x1 = min(w, box[2])
+    y1 = min(h, box[3])
+    count = 0
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            px = rgb.getpixel((x, y))
+            if isinstance(px, tuple) and px[2] >= 170 and px[2] - px[0] >= 45 and px[1] >= 120:
                 count += 1
     return count
 
@@ -406,6 +423,204 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
             # 32738 未缺失，绝不拿去覆盖 22738 KG；22738 保持原地并被标为 待复核
             self.assertEqual(res.replaced_count, 0)
             self.assertTrue(any(sp.printed_value == "22738" for sp in res.review_spots))
+
+    def test_unit_mismatch_22_735_gongjin_marks_exact_box_not_22735_kg(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 模拟 #43 第 2 页：源页只读出 22735 KG 和 22.735（طن 被水印遮挡），
+            # 译图同时印有合法的 22735 KG（y=320）和误译的 数量: 22.735 公斤（y=720）
+            src_im, src_boxes = _draw_text_page(
+                (1000, 1000),
+                [
+                    ("22735 KG", 120, 320, (25, 25, 25), 28),
+                    ("22.735", 120, 720, (25, 25, 25), 28),
+                ],
+            )
+            red_im, red_boxes = _draw_text_page(
+                (1000, 1000),
+                [
+                    ("22735 KG", 120, 320, (25, 25, 25), 28),
+                    ("Qty: 22.735 kg", 120, 720, (25, 25, 25), 28),
+                ],
+            )
+            src_path = root / "src_u.png"
+            red_path = root / "red_u.png"
+            out_path = root / "out_u.png"
+            src_im.save(src_path)
+            red_im.save(red_path)
+
+            call_n = {"i": 0}
+
+            def fake_ocr(gray, _progress=None, **_kw):
+                call_n["i"] += 1
+                sx = gray.size[0] / 1000.0
+                sy = gray.size[1] / 1000.0
+                if call_n["i"] == 1:
+                    return [
+                        {"source_text": txt, "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}
+                        for txt, b in src_boxes.items()
+                    ]
+                # 译图行：上面合法 22735 KG，下面错单位 数量: 22.735 公斤
+                b_kg = red_boxes["22735 KG"]
+                b_bad = red_boxes["Qty: 22.735 kg"]
+                return [
+                    {"source_text": "22735 KG", "display_box": [b_kg[0] * sx, b_kg[1] * sy, b_kg[2] * sx, b_kg[3] * sy]},
+                    {"source_text": "数量: 22.735 公斤", "display_box": [b_bad[0] * sx, b_bad[1] * sy, b_bad[2] * sx, b_bad[3] * sy]},
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=["22735 KG", "22.735"],
+                approved_targets=["22735 KG"],
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                src_path, red_path, out_path, ocr_reader=fake_ocr, check_ctx=ctx
+            )
+            self.assertTrue(res.applied)
+            self.assertFalse(res.recheck_passed)
+            unit_spots = [sp for sp in res.review_spots if sp.kind == "unit_mismatch"]
+            self.assertEqual(len(unit_spots), 1)
+            self.assertEqual(unit_spots[0].severity, "error")
+            self.assertIn("22.735", unit_spots[0].printed_value)
+            # 红框必须精准画在 y≈720 的「数量: 22.735 公斤」上，绝不能误框 y≈320 的「22735 KG」
+            b_kg = red_boxes["22735 KG"]
+            b_bad = red_boxes["Qty: 22.735 kg"]
+            with Image.open(out_path) as marked_im:
+                self.assertEqual(
+                    _count_red_pixels(marked_im, (b_kg[0] - 25, b_kg[1] - 40, b_kg[2] + 30, b_kg[3] + 25)),
+                    0,
+                    "valid 22735 KG box must NOT be marked red",
+                )
+                self.assertGreater(
+                    _count_red_pixels(marked_im, (b_bad[0] - 25, b_bad[1] - 40, b_bad[2] + 30, b_bad[3] + 25)),
+                    30,
+                    "wrong 22.735 公斤 box must be marked red",
+                )
+
+    def test_truncated_source_decimal_and_zero_noise_do_not_mispaste_or_flag_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 高分辨率源图（> 2300px）触发 2000px 补读，模拟补读产生 22.73 / 24961 截断噪点与 000 水印杂点
+            src_im, _ = _draw_text_page((2400, 1200), [("Total: 22.735 ton", 100, 200, (25, 25, 25), 32)])
+            red_im, _ = _draw_text_page((2400, 1200), [("Total: 22.735 ton", 100, 200, (25, 25, 25), 32)])
+            src_path = root / "src_trunc.png"
+            red_path = root / "red_trunc.png"
+            out_path = root / "out_trunc.png"
+            src_im.save(src_path)
+            red_im.save(red_path)
+
+            def fake_ocr(gray, _progress=None, **kw):
+                sx = gray.size[0] / 2400.0
+                sy = gray.size[1] / 1200.0
+                packs = kw.get("packs") or ()
+                # 源图语言包读出完整串；默认数字补读（packs=()）返回落入大框内的截断前缀 22.73 / 24961 和 000
+                if packs and gray.size[0] >= 2100:
+                    return [
+                        {"source_text": "Tel: (+965) 24961600", "display_box": [100 * sx, 900 * sy, 900 * sx, 940 * sy]},
+                        {"source_text": "Total: 22.735 ton", "display_box": [100 * sx, 200 * sy, 600 * sx, 240 * sy]},
+                    ]
+                if not packs and gray.size[0] <= 2050:
+                    return [
+                        {"source_text": "24961", "display_box": [450 * sx, 902 * sy, 580 * sx, 938 * sy]},
+                        {"source_text": "22.73", "display_box": [240 * sx, 202 * sy, 360 * sx, 238 * sy]},
+                        {"source_text": "000", "display_box": [1200 * sx, 400 * sy, 1290 * sx, 435 * sy]},
+                    ]
+                return [
+                    {"source_text": "Tel: (+965) 24961600", "display_box": [100 * sx, 900 * sy, 900 * sx, 940 * sy]},
+                    {"source_text": "Total: 22.735 ton", "display_box": [100 * sx, 200 * sy, 600 * sx, 240 * sy]},
+                ]
+
+            fake_ocr.packs = ("zh", "ar")  # type: ignore[attr-defined]
+            ctx = PageTextCheckContext(
+                source_texts=["Tel: (+965) 24961600", "Total: 22.735 ton"],
+                approved_targets=["Tel: (+965) 24961600", "Total: 22.735 ton"],
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                src_path, red_path, out_path, ocr_reader=fake_ocr, check_ctx=ctx, target_lang="zh"
+            )
+            self.assertTrue(res.applied)
+            self.assertTrue(res.recheck_passed)
+            self.assertEqual(res.replaced_count, 0)
+            self.assertEqual(res.review_spots, [])
+
+    def test_two_color_error_vs_cosmetic_markers_and_comparison_legend(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1 处真实错误（单价 86.0264 → 64 KD）+ 1 处页脚 OCR 字形噪声（(+965) 被读作 (+96S) 抽成 96）
+            src_im, src_boxes = _draw_text_page(
+                (1000, 1000),
+                [
+                    ("Price: 86.0264 KD", 100, 300, (25, 25, 25), 28),
+                    ("Fax: (+965) 24812763", 100, 820, (25, 25, 25), 28),
+                ],
+            )
+            red_im, red_boxes = _draw_text_page(
+                (1000, 1000),
+                [
+                    ("Price: 64 KD", 100, 300, (25, 25, 25), 28),
+                    ("Fax: (+96S) 24812763", 100, 820, (25, 25, 25), 28),
+                ],
+            )
+            src_path = root / "src_2c.png"
+            red_path = root / "red_2c.png"
+            out_path = root / "out_2c.png"
+            cmp_path = root / "cmp_2c.png"
+            src_im.save(src_path)
+            red_im.save(red_path)
+
+            call_n = {"i": 0}
+
+            def fake_ocr(gray, _progress=None, **_kw):
+                call_n["i"] += 1
+                sx = gray.size[0] / 1000.0
+                sy = gray.size[1] / 1000.0
+                boxes = src_boxes if call_n["i"] == 1 else red_boxes
+                return [
+                    {"source_text": txt, "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}
+                    for txt, b in boxes.items()
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=["Price: 86.0264 KD", "Fax: (+965) 24812763"],
+                approved_targets=["单价：86.0264 KD", "传真：(+965) 24812763"],
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                src_path, red_path, out_path, ocr_reader=fake_ocr, check_ctx=ctx
+            )
+            self.assertTrue(res.applied)
+            self.assertFalse(res.recheck_passed)
+            err_spots = [sp for sp in res.review_spots if sp.severity == "error"]
+            cos_spots = [sp for sp in res.review_spots if sp.severity == "cosmetic"]
+            self.assertTrue(any(sp.printed_value == "64" for sp in err_spots), res.review_spots)
+            self.assertTrue(any(sp.printed_value == "96" for sp in cos_spots), res.review_spots)
+
+            b_err = red_boxes["Price: 64 KD"]
+            b_cos = red_boxes["Fax: (+96S) 24812763"]
+            with Image.open(out_path) as marked_im:
+                self.assertGreater(
+                    _count_red_pixels(marked_im, (b_err[0] - 25, b_err[1] - 40, b_err[2] + 35, b_err[3] + 25)),
+                    30,
+                    "real error box must be red",
+                )
+                self.assertEqual(
+                    _count_red_pixels(marked_im, (b_cos[0] - 25, b_cos[1] - 40, b_cos[2] + 35, b_cos[3] + 25)),
+                    0,
+                    "cosmetic box must NOT be red",
+                )
+                self.assertGreater(
+                    _count_slate_blue_pixels(marked_im, (b_cos[0] - 25, b_cos[1] - 40, b_cos[2] + 35, b_cos[3] + 25)),
+                    30,
+                    "cosmetic box must use lighter slate-blue color",
+                )
+                saved = render_review_comparison_image(
+                    src_im, marked_im, res.review_spots, cmp_path, title="Test Comparison"
+                )
+                self.assertTrue(saved.is_file())
+                with Image.open(saved) as cmp_im:
+                    # 对比图包含底部图例，总高度应明显大于单页高度
+                    self.assertGreater(cmp_im.height, marked_im.height + 150)
 
 
 class RunnerOcrPatchIntegrationTests(unittest.TestCase):

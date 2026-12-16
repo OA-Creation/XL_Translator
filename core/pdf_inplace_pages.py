@@ -342,7 +342,8 @@ class PdfInplacePagesMixin:
             page.translated_image_path = patch_res.patched_image_path
             repaired_set.add((str(record.source_path), int(page.page_number), patch_res.patched_image_path))
 
-            if patch_res.recheck_passed and not patch_res.review_spots:
+            has_real_review = any(getattr(sp, "severity", "error") != "cosmetic" for sp in patch_res.review_spots)
+            if patch_res.recheck_passed and not has_real_review:
                 # 二次 OCR 复检全部数字/单位一致：清除数字/单位/自造句需复核标记，正常交付
                 cleared_flags = {PDF_QC_NUMBER_MISMATCH, PDF_QC_UNIT_MISMATCH, PDF_QC_INVENTED_TEXT}
                 page.quality_flags = [f for f in page.quality_flags if f not in cleared_flags]
@@ -355,7 +356,7 @@ class PdfInplacePagesMixin:
                     f"[{record.name}] 第 {page.page_number} 页：{patch_res.message}，已清除需复核标记。",
                 )
             else:
-                # 仍有未能自动修好或二次复检不一致的条目：译图已原地画可见「待复核」框并记录原文 vs 译图
+                # 仍有未能自动修好或二次复检不一致的真实错误：译图已原地画可见「待复核」框并记录原文 vs 译图
                 page.ocr_patch_review_items = [sp.to_dict() for sp in patch_res.review_spots]
                 if PDF_QC_NUMBER_MISMATCH not in page.quality_flags and PDF_QC_UNIT_MISMATCH not in page.quality_flags:
                     page.quality_flags.append(PDF_QC_NUMBER_MISMATCH)

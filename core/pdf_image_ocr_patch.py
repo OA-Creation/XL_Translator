@@ -208,7 +208,13 @@ class PatchOp:
 
 @dataclass(frozen=True)
 class ReviewSpot:
-    """未能自动修好、直接在译图对应位置画「待复核」框并写进页面报告的条目。"""
+    """未能自动修好、直接在译图对应位置画标注框并写进页面报告的条目。
+
+    ``severity`` 区分两档：
+    - ``"error"``：真实错误（错数、漏数、错单位、错编号、自造句），画醒目红色「待复核」框并触发页面「需复核」；
+    - ``"cosmetic"``：识别/排版轻度提示（译图实际内容正确、仅因 OCR 截断/字形误认或水印杂点产生），
+      画浅蓝灰色「核对提示」框，在图例和报告中单独列出，不单独触发页面「需复核」。
+    """
 
     source_value: str
     printed_value: str
@@ -216,6 +222,7 @@ class ReviewSpot:
     box_px: tuple[float, float, float, float] | None = None
     kind: str = "number"
     index: int = 0
+    severity: str = "error"
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -223,6 +230,7 @@ class ReviewSpot:
             "printed_value": self.printed_value,
             "reason": self.reason,
             "kind": self.kind,
+            "severity": self.severity,
         }
         if self.index > 0:
             out["index"] = self.index
@@ -537,14 +545,17 @@ def _compute_value_box(
     if len(parts) >= 2:
         t_digits = _digits_only(target_token) if target_token else ""
         t_key = _strict_num_key(target_token) if target_token else ""
+        t_is_dec = "." in t_key
         matched_boxes: list[tuple[float, float, float, float]] = []
         for idx, (ptxt, pbox) in enumerate(parts):
             if t_digits:
                 p_nums = _extract_number_tokens(ptxt)
                 p_raw_digits = _DIGITS_ONLY_RE.findall(_normalize_for_numbers(ptxt))
                 has_tok = any(
-                    _strict_num_key(pn) == t_key or _digits_only(pn) == t_digits for pn in p_nums
-                ) or (t_digits in p_raw_digits)
+                    _strict_num_key(pn) == t_key
+                    or (not t_is_dec and "." not in _strict_num_key(pn) and _digits_only(pn) == t_digits)
+                    for pn in p_nums
+                ) or (not t_is_dec and t_digits in p_raw_digits)
             else:
                 has_tok = bool(_extract_number_tokens(ptxt))
             if has_tok:
@@ -700,7 +711,8 @@ def extract_ocr_items(
 
     # 源页带非拉丁语言包时，再补一次默认西文/数字 OCR，把阿拉伯文包可能漏掉的纯数字补齐；
     # 若源页是高分辨率扫描图（长边 > 2300px，300 DPI 下切片接缝容易漏检小数字如 22735 与页脚号码），
-    # 再在 2000px 尺度补读一次纯数字/西文，用 IoU 去重（绝不用 min 面积比，避免大框吞小框）。
+    # 再在 2000px 尺度补读一次纯数字/西文，同时剔除落入已有长行内且只是截断前缀的噪点框（如 24961 / 22.73 / 47）
+    # 以及纯零水印杂点（如 000）。
     if also_default_digits and packs:
         digit_passes: list[list[dict[str, Any]]] = [_run_ocr_on_image(image, ocr_reader, packs=(), own="")]
         if max(img_w, img_h) > 2300:
@@ -710,23 +722,37 @@ def extract_ocr_items(
                 d_nums = _extract_number_tokens(dr["source_text"])
                 if not d_nums:
                     continue
+                if all(_is_pure_zero_token(t) for t in d_nums) and not _norm_label_cmp(dr["source_text"]):
+                    continue
                 dbox = dr["display_box"]
                 matched_existing = False
                 for er in raw_rows:
-                    if _box_iou(er["display_box"], dbox) >= 0.45:
+                    er_box = er["display_box"]
+                    iou = _box_iou(er_box, dbox)
+                    overlap = _box_overlap_ratio(er_box, dbox)
+                    if iou >= 0.45:
                         er_toks = _extract_number_tokens(er["source_text"])
                         er_keys = {_strict_num_key(t) for t in er_toks}
-                        er_digits_list = [_digits_only(t) for t in er_toks]
                         new_toks = [
                             t for t in d_nums
                             if _strict_num_key(t) not in er_keys
-                            and not any(_digits_only(t) in ed and len(ed) > len(_digits_only(t)) for ed in er_digits_list)
+                            and not _is_pure_zero_token(t)
+                            and not any(_is_truncated_token_of(t, et) for et in er_toks)
                         ]
                         if new_toks:
                             er["source_text"] = f"{er['source_text']} {dr['source_text']}".strip()
                         matched_existing = True
                         break
+                    if overlap >= 0.50:
+                        er_toks = _extract_number_tokens(er["source_text"])
+                        if er_toks and all(
+                            any(_strict_num_key(t) == _strict_num_key(et) or _is_truncated_token_of(t, et) for et in er_toks)
+                            for t in d_nums
+                        ):
+                            matched_existing = True
+                            break
                 if not matched_existing:
+                    dr["origin"] = "ocr_digit_pass"
                     raw_rows.append(dr)
 
     # 合并预读阶段留下的原生 PDF 文字层 / 视觉模型确认框（折算到 image.size）
@@ -776,6 +802,20 @@ def extract_ocr_items(
                         "ocr_vision_digit_conflict": bool(er.get("ocr_vision_digit_conflict")),
                     }
                 )
+            # 若高尺度补读框落在原生文字层/视觉确认框内且只是其数字截断前缀（如 22.73 ⊂ 22.735、24961 ⊂ 24961600），剔除该噪点框
+            if e_nums:
+                raw_rows = [
+                    rr for rr in raw_rows
+                    if not (
+                        rr.get("origin") == "ocr_digit_pass"
+                        and _box_overlap_ratio(ebox, rr["display_box"]) >= 0.50
+                        and (r_nums := _extract_number_tokens(rr["source_text"]))
+                        and all(
+                            any(_strict_num_key(rt) == _strict_num_key(et) or _is_truncated_token_of(rt, et) for et in e_nums)
+                            for rt in r_nums
+                        )
+                    )
+                ]
 
     # 水平紧邻碎块按同行聚类：限制高度比 <= 2.0 且间距按较矮盒高算，
     # 防止一个高大杂框/跨行表格框把整片页面或整行多列吞并成一个巨框。
@@ -984,10 +1024,14 @@ def _labels_match(
 def _item_has_token(item: OcrItem, token: str) -> bool:
     target_key = _strict_num_key(token)
     target_digits = _digits_only(token)
+    target_is_dec = "." in target_key
     for tok in item.numbers:
-        if _strict_num_key(tok) == target_key or (target_digits and _digits_only(tok) == target_digits):
+        tk = _strict_num_key(tok)
+        if tk == target_key:
             return True
-    if target_digits:
+        if not target_is_dec and "." not in tk and target_digits and _digits_only(tok) == target_digits:
+            return True
+    if target_digits and not target_is_dec:
         # 兼容斜杠/冒号复合串（如 307/26/11、10/12/2026、14:04:44）拆出的子数字段
         raw_parts = _DIGITS_ONLY_RE.findall(_normalize_for_numbers(item.text))
         if target_digits in raw_parts:
@@ -995,6 +1039,44 @@ def _item_has_token(item: OcrItem, token: str) -> bool:
         if len(target_digits) >= 3 and any(p.lstrip("0") == target_digits.lstrip("0") for p in raw_parts):
             return True
     return False
+
+
+def _is_pure_zero_token(token: str) -> bool:
+    """判断是否为无小数点的纯零串（如水印/印章噪点 `00`、`000`）。"""
+    raw = _normalize_for_numbers(token).strip()
+    if "." in raw:
+        return False
+    digits = _digits_only(raw)
+    return len(digits) >= 2 and set(digits) == {"0"}
+
+
+def _is_truncated_token_of(short_tok: str, full_tok: str) -> bool:
+    """判断 short_tok 是否是同类型（同为小数或同为整数）更长数字 full_tok 的截断子串（如 22.73 ⊂ 22.735、24961 ⊂ 24961600）。"""
+    sk = _strict_num_key(short_tok)
+    fk = _strict_num_key(full_tok)
+    if not sk or not fk or sk == fk:
+        return False
+    if ("." in sk) != ("." in fk):
+        return False
+    if "." in sk:
+        return len(fk) > len(sk) and fk.startswith(sk)
+    sd = _digits_only(sk)
+    fd = _digits_only(fk)
+    return len(sd) >= 2 and len(fd) > len(sd) and (fd.startswith(sd) or fd.endswith(sd))
+
+
+def _parse_unit_issue_target(issue_text: str) -> tuple[list[str], str]:
+    """从 check_page_units 的中文原因中解析出涉事数值列表与译图上的错误单位（"kg" / "ton" / ""）。"""
+    txt = str(issue_text or "")
+    # 括号内常附带对照数值（如「（同页存在 22735 公斤/kg，疑似将吨误译为公斤）」），涉事数值位于括号前
+    head = txt.split("（", 1)[0].split("(", 1)[0]
+    nums = list(_extract_number_tokens(head))
+    wrong_unit = ""
+    if any(k in txt for k in ("写成了公斤", "多出公斤", "误译为公斤", "同时出现吨与公斤")):
+        wrong_unit = "kg"
+    elif any(k in txt for k in ("写成了吨", "多出吨", "误译为吨")):
+        wrong_unit = "ton"
+    return nums, wrong_unit
 
 
 def _item_raw_number_tokens(item: OcrItem) -> list[str]:
@@ -1078,8 +1160,22 @@ def plan_ocr_replacements(
 
     # ── 2a. 单位错换（同数值不同重量单位，如 22.735 طن ↔ 22.735 公斤） ────────
     if verdict.unit_issues:
+        issue_num_keys: set[str] = set()
+        issue_wrong_units: set[str] = set()
+        for u_issue in verdict.unit_issues:
+            u_nums, u_wrong = _parse_unit_issue_target(u_issue)
+            for n in u_nums:
+                issue_num_keys.add(_strict_num_key(n))
+            if u_wrong:
+                issue_wrong_units.add(u_wrong)
         for ri, r_item in enumerate(redrawn_items):
             if ri in used_red or r_item.is_watermark or not r_item.unit_kind:
+                continue
+            if issue_wrong_units and r_item.unit_kind not in issue_wrong_units:
+                continue
+            if issue_num_keys and r_item.numbers and not any(
+                _strict_num_key(tok) in issue_num_keys for tok in r_item.numbers
+            ):
                 continue
             opp = "ton" if r_item.unit_kind == "kg" else "kg"
             matched_si: int | None = None
@@ -1092,6 +1188,13 @@ def plan_ocr_replacements(
             if matched_si is None:
                 for si, s_item in enumerate(source_items):
                     if si in used_src or s_item.is_watermark or s_item.unit_kind != opp:
+                        continue
+                    # 按标签兜底配对时，双方若都带数字则数字必须一致或近似（绝不拿 22.735 طن 覆盖 22735 KG）
+                    if r_item.numbers and s_item.numbers and not any(
+                        _strict_num_key(rt) == _strict_num_key(st) or number_pair_distance(st, rt) == 1
+                        for rt in r_item.numbers
+                        for st in s_item.numbers
+                    ):
                         continue
                     if _labels_match(s_item, r_item, translation_pairs):
                         matched_si = si
@@ -1277,6 +1380,11 @@ def plan_ocr_replacements(
     for tok in missing_tokens:
         tkey = _strict_num_key(tok)
         if tkey in resolved_missing:
+            continue
+        if _is_pure_zero_token(tok):
+            continue
+        # 若 tok 只是译图已完整存在数字的截断前缀（如 22.73 ⊂ 22.735、24961 ⊂ 24961600），绝不误贴源图切片
+        if any(_is_truncated_token_of(tok, rk) for rk in redrawn_num_keys):
             continue
         src_idx = next(
             (
@@ -1592,22 +1700,37 @@ def _load_marker_font(size: int):
     return ImageFont.load_default(size=size), False
 
 
-def draw_review_markers(image: Image.Image, spots: Sequence[ReviewSpot]) -> list[ReviewSpot]:
-    """在译图对应位置画醒目红框与「待复核」标签（绝不遮盖框内数字），返回带序号的条目列表。
+ERROR_MARKER_ACCENT: tuple[int, int, int] = (216, 44, 32)
+COSMETIC_MARKER_ACCENT: tuple[int, int, int] = (118, 154, 198)
+_OCR_CONFUSABLE_TRANS = str.maketrans(
+    {"S": "5", "s": "5", "O": "0", "o": "0", "I": "1", "l": "1", "B": "8", "Z": "2", "z": "2"}
+)
+_ALNUM_CONFUSABLE_RE = re.compile(r"[0-9SOoIlBZz]{2,}")
 
-    - 重叠 >= 50% 的多条标注共用同一个红框，防止同一行叠出多个红标签；
-    - 没有坐标框的条目合并为页面底角单条紧凑提示（绝不在右上角堆叠整排红条遮盖徽标）。"""
+
+def draw_review_markers(image: Image.Image, spots: Sequence[ReviewSpot]) -> list[ReviewSpot]:
+    """在译图对应位置画分级标注框（绝不遮盖框内数字），返回带序号的条目列表。
+
+    - 真实错误（``severity == "error"``）：醒目红框与「待复核」标签；
+    - 识别/排版轻度提示（``severity == "cosmetic"``）：浅蓝灰框与「核对提示」标签；
+    - 重叠 >= 50% 的多条标注共用同一个框（真实错误红框优先于浅蓝提示框）；
+    - 没有坐标框的条目按严重度合并为页面底角紧凑提示（绝不在右上角堆叠整排标签遮盖徽标）。"""
     if not spots:
         return []
     draw = ImageDraw.Draw(image)
     img_w, img_h = image.size
     line_w = max(2, round(min(img_w, img_h) / 450.0))
-    accent = (216, 44, 32)
+    cosmetic_w = max(2, line_w - 1)
     numbered: list[ReviewSpot] = []
-    drawn_boxes: list[tuple[float, float, float, float]] = []
-    unboxed_indices: list[int] = []
+    # 记录已画框及其严重度（真实错误红框优先，绝不被浅蓝框覆盖）
+    drawn_boxes: list[tuple[tuple[float, float, float, float], str]] = []
+    unboxed_error_indices: list[int] = []
+    unboxed_cosmetic_indices: list[int] = []
 
     for idx, spot in enumerate(spots, 1):
+        sev = "cosmetic" if spot.severity == "cosmetic" else "error"
+        accent = COSMETIC_MARKER_ACCENT if sev == "cosmetic" else ERROR_MARKER_ACCENT
+        cur_w = cosmetic_w if sev == "cosmetic" else line_w
         prefix = f"#{idx} " if len(spots) > 1 else ""
         if spot.box_px is not None and _box_valid(spot.box_px):
             x0, y0, x1, y1 = _clamp_box(spot.box_px, img_w, img_h)
@@ -1618,14 +1741,24 @@ def draw_review_markers(image: Image.Image, spots: Sequence[ReviewSpot]) -> list
             rx1 = min(float(img_w - 2), x1 + pad)
             ry1 = min(float(img_h - 2), y1 + pad)
             rect = (rx0, ry0, rx1, ry1)
-            already_boxed = next((db for db in drawn_boxes if _box_overlap_ratio(rect, db) >= 0.50), None)
+            already_boxed = next(
+                (
+                    db for db, db_sev in drawn_boxes
+                    if _box_overlap_ratio(rect, db) >= 0.50
+                    and (db_sev == "error" or sev == "cosmetic")
+                ),
+                None,
+            )
             if already_boxed is None:
-                drawn_boxes.append(rect)
-                draw.rectangle([rx0, ry0, rx1, ry1], outline=accent, width=line_w)
+                drawn_boxes.append((rect, sev))
+                draw.rectangle([rx0, ry0, rx1, ry1], outline=accent, width=cur_w)
 
                 font_size = max(14, min(24, round(min(bh, 42.0) * 0.65)))
                 font, has_cjk = _load_marker_font(font_size)
-                tag_text = f"{prefix}待复核" if has_cjk else f"{prefix}REVIEW"
+                if sev == "cosmetic":
+                    tag_text = f"{prefix}核对提示" if has_cjk else f"{prefix}NOTE"
+                else:
+                    tag_text = f"{prefix}待复核" if has_cjk else f"{prefix}REVIEW"
                 tb = draw.textbbox((0, 0), tag_text, font=font)
                 tw_px = (tb[2] - tb[0]) + 10
                 th_px = (tb[3] - tb[1]) + 6
@@ -1643,10 +1776,14 @@ def draw_review_markers(image: Image.Image, spots: Sequence[ReviewSpot]) -> list
                     box_px=already_boxed or rect,
                     kind=spot.kind,
                     index=idx,
+                    severity=sev,
                 )
             )
         else:
-            unboxed_indices.append(idx)
+            if sev == "cosmetic":
+                unboxed_cosmetic_indices.append(idx)
+            else:
+                unboxed_error_indices.append(idx)
             numbered.append(
                 ReviewSpot(
                     source_value=spot.source_value,
@@ -1655,43 +1792,311 @@ def draw_review_markers(image: Image.Image, spots: Sequence[ReviewSpot]) -> list
                     box_px=None,
                     kind=spot.kind,
                     index=idx,
+                    severity=sev,
                 )
             )
 
-    if unboxed_indices:
+    def _draw_bottom_pill(
+        indices: list[int],
+        *,
+        sev: str,
+        bottom_y: float,
+    ) -> tuple[float, float, float, float]:
+        accent = COSMETIC_MARKER_ACCENT if sev == "cosmetic" else ERROR_MARKER_ACCENT
         font_size = max(15, min(24, round(min(img_w, img_h) * 0.015)))
         font, has_cjk = _load_marker_font(font_size)
-        if len(unboxed_indices) == 1:
-            tag_text = f"#{unboxed_indices[0]} 待复核：请核对数字" if has_cjk else f"#{unboxed_indices[0]} REVIEW: CHECK DIGITS"
+        if sev == "cosmetic":
+            if len(indices) == 1:
+                tag_text = f"#{indices[0]} 核对提示：见页面报告" if has_cjk else f"#{indices[0]} NOTE: SEE REPORT"
+            else:
+                tag_text = (
+                    f"核对提示：{len(indices)} 处识别/排版提示见报告"
+                    if has_cjk
+                    else f"NOTE: {len(indices)} COSMETIC ITEMS"
+                )
         else:
-            tag_text = (
-                f"待复核：{len(unboxed_indices)} 处数字见页面报告"
-                if has_cjk
-                else f"REVIEW: {len(unboxed_indices)} DIGITS IN REPORT"
-            )
+            if len(indices) == 1:
+                tag_text = f"#{indices[0]} 待复核：请核对数字" if has_cjk else f"#{indices[0]} REVIEW: CHECK DIGITS"
+            else:
+                tag_text = (
+                    f"待复核：{len(indices)} 处数字见页面报告"
+                    if has_cjk
+                    else f"REVIEW: {len(indices)} DIGITS IN REPORT"
+                )
         tb = draw.textbbox((0, 0), tag_text, font=font)
         tw_px = (tb[2] - tb[0]) + 14
         th_px = (tb[3] - tb[1]) + 8
         tag_x0 = max(8.0, float(img_w - tw_px - 16))
-        tag_y0 = max(8.0, float(img_h - th_px - 14))
+        tag_y0 = max(8.0, bottom_y - th_px)
         draw.rectangle([tag_x0, tag_y0, tag_x0 + tw_px, tag_y0 + th_px], fill=accent)
         draw.text((tag_x0 + 7, tag_y0 + 3), tag_text, fill=(255, 255, 255), font=font)
-        pill_box = (tag_x0, tag_y0, tag_x0 + tw_px, tag_y0 + th_px)
+        return (tag_x0, tag_y0, tag_x0 + tw_px, tag_y0 + th_px)
+
+    pill_bottom = float(img_h - 14)
+    err_pill: tuple[float, float, float, float] | None = None
+    cos_pill: tuple[float, float, float, float] | None = None
+    if unboxed_error_indices:
+        err_pill = _draw_bottom_pill(unboxed_error_indices, sev="error", bottom_y=pill_bottom)
+        pill_bottom = err_pill[1] - 8.0
+    if unboxed_cosmetic_indices:
+        cos_pill = _draw_bottom_pill(unboxed_cosmetic_indices, sev="cosmetic", bottom_y=pill_bottom)
+
+    if err_pill is not None or cos_pill is not None:
         numbered = [
             ReviewSpot(
                 source_value=sp.source_value,
                 printed_value=sp.printed_value,
                 reason=sp.reason,
-                box_px=pill_box if sp.box_px is None else sp.box_px,
+                box_px=(
+                    (cos_pill if sp.severity == "cosmetic" else err_pill)
+                    if sp.box_px is None
+                    else sp.box_px
+                ),
                 kind=sp.kind,
                 index=sp.index,
+                severity=sp.severity,
             )
             for sp in numbered
         ]
     return numbered
 
 
-# ── 步骤 4 & 总入口：替换 + 二次 OCR 复检 + 待复核标注 ─────────────────────────
+def render_review_comparison_image(
+    source_im: Image.Image,
+    output_im: Image.Image,
+    spots: Sequence[ReviewSpot],
+    dest_path: Path | str,
+    *,
+    title: str = "原图 vs 译图对比",
+    max_panel_height: int = 1800,
+) -> Path:
+    """生成带图例的「原图 | 译图」双栏对比 PNG，红色「待复核」（真实错误）与浅蓝「核对提示」（识别/排版噪声）分开列出。"""
+    src_rgb = source_im.convert("RGB")
+    out_rgb = output_im.convert("RGB")
+    target_h = min(max_panel_height, max(src_rgb.height, out_rgb.height))
+    src_w = max(1, round(src_rgb.width * target_h / max(1, src_rgb.height)))
+    out_w = max(1, round(out_rgb.width * target_h / max(1, out_rgb.height)))
+    src_resized = src_rgb.resize((src_w, target_h), Image.Resampling.LANCZOS)
+    out_resized = out_rgb.resize((out_w, target_h), Image.Resampling.LANCZOS)
+
+    pad = 28
+    gap = 24
+    header_h = 64
+    sub_h = 34
+    canvas_w = pad * 2 + src_w + gap + out_w
+
+    error_spots = [sp for sp in spots if sp.severity != "cosmetic"]
+    cosmetic_spots = [sp for sp in spots if sp.severity == "cosmetic"]
+
+    title_font, _ = _load_marker_font(28)
+    sub_font, _ = _load_marker_font(22)
+    legend_hdr_font, _ = _load_marker_font(22)
+    legend_font, _ = _load_marker_font(18)
+
+    def _clip(text: str, limit: int = 44) -> str:
+        s = re.sub(r"\s+", " ", str(text or "")).strip()
+        return s if len(s) <= limit else f"{s[:limit - 1]}…"
+
+    err_lines = [
+        f"#{sp.index or i}  原文「{_clip(sp.source_value, 28)}」 → 译图「{_clip(sp.printed_value, 28)}」  （{_clip(sp.reason, 28)}）"
+        for i, sp in enumerate(error_spots, 1)
+    ] or ["无（全部数字、单位、编号与句段核对一致）"]
+    cos_lines = [
+        f"#{sp.index or i}  原文「{_clip(sp.source_value, 28)}」 → 译图「{_clip(sp.printed_value, 28)}」  （{_clip(sp.reason, 28)}）"
+        for i, sp in enumerate(cosmetic_spots, 1)
+    ] or ["无（未检出额外识别/排版轻度噪声）"]
+
+    line_h = 28
+    legend_rows = max(len(err_lines), len(cos_lines))
+    legend_h = 74 + legend_rows * line_h + 24
+    canvas_h = header_h + sub_h + target_h + 24 + legend_h + pad
+
+    canvas = Image.new("RGB", (canvas_w, canvas_h), (245, 246, 248))
+    draw = ImageDraw.Draw(canvas)
+
+    # 顶栏标题
+    draw.rectangle([0, 0, canvas_w, header_h], fill=(30, 41, 59))
+    draw.text((pad, 16), title, fill=(255, 255, 255), font=title_font)
+
+    # 左右副标题
+    draw.text((pad, header_h + 6), "原页（Source）", fill=(51, 65, 85), font=sub_font)
+    draw.text(
+        (pad + src_w + gap, header_h + 6),
+        f"译页（Output · 红色待复核 {len(error_spots)} 处 / 浅蓝核对提示 {len(cosmetic_spots)} 处）",
+        fill=(51, 65, 85),
+        font=sub_font,
+    )
+
+    img_y = header_h + sub_h
+    canvas.paste(src_resized, (pad, img_y))
+    canvas.paste(out_resized, (pad + src_w + gap, img_y))
+    draw.rectangle([pad - 1, img_y - 1, pad + src_w, img_y + target_h], outline=(203, 213, 225), width=2)
+    draw.rectangle(
+        [pad + src_w + gap - 1, img_y - 1, pad + src_w + gap + out_w, img_y + target_h],
+        outline=(203, 213, 225),
+        width=2,
+    )
+
+    # 底部双栏图例卡片
+    ly0 = img_y + target_h + 20
+    ly1 = ly0 + legend_h
+    draw.rectangle([pad, ly0, canvas_w - pad, ly1], fill=(255, 255, 255), outline=(203, 213, 225), width=2)
+
+    mid_x = canvas_w // 2
+    draw.line([(mid_x, ly0 + 16), (mid_x, ly1 - 16)], fill=(226, 232, 240), width=2)
+
+    # 左栏：红色待复核（真实错误）
+    lx_err = pad + 22
+    draw.rectangle([lx_err, ly0 + 22, lx_err + 22, ly0 + 44], fill=ERROR_MARKER_ACCENT)
+    draw.text(
+        (lx_err + 32, ly0 + 19),
+        f"红色「待复核」— 真实错误（{len(error_spots)} 处：错/漏数字、错单位、错编号、自造句）",
+        fill=(153, 27, 27),
+        font=legend_hdr_font,
+    )
+    for row_idx, line in enumerate(err_lines):
+        draw.text(
+            (lx_err, ly0 + 62 + row_idx * line_h),
+            line,
+            fill=(30, 41, 59) if error_spots else (100, 116, 139),
+            font=legend_font,
+        )
+
+    # 右栏：浅蓝核对提示（轻度/OCR 噪声）
+    lx_cos = mid_x + 22
+    draw.rectangle([lx_cos, ly0 + 22, lx_cos + 22, ly0 + 44], fill=COSMETIC_MARKER_ACCENT)
+    draw.text(
+        (lx_cos + 32, ly0 + 19),
+        f"浅蓝「核对提示」— 排版/OCR 轻度噪声（{len(cosmetic_spots)} 处：译文内容本身正确）",
+        fill=(51, 90, 138),
+        font=legend_hdr_font,
+    )
+    for row_idx, line in enumerate(cos_lines):
+        draw.text(
+            (lx_cos, ly0 + 62 + row_idx * line_h),
+            line,
+            fill=(51, 65, 85) if cosmetic_spots else (100, 116, 139),
+            font=legend_font,
+        )
+
+    out_dest = Path(dest_path)
+    out_dest.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(out_dest, format="PNG")
+    return out_dest
+
+
+# ── 步骤 4 & 总入口：替换 + 二次 OCR 复检 + 分级待复核标注 ──────────────────────
+
+
+def _locate_unit_mismatch_items(
+    u_issue: str,
+    recheck_items: Sequence[OcrItem],
+) -> list[OcrItem]:
+    """根据单位错换原因精准定位译图上出错的那一行/几行（绝不误框同页合法的 22735 KG）。"""
+    u_nums, wrong_unit = _parse_unit_issue_target(u_issue)
+    non_wm = [it for it in recheck_items if not it.is_watermark]
+
+    # 1. 最精准：同时命中涉事数值（如 22.735）与错误单位（如 kg/公斤）
+    if u_nums and wrong_unit:
+        exact = [
+            it for it in non_wm
+            if it.unit_kind == wrong_unit and any(_item_has_token(it, n) for n in u_nums)
+        ]
+        if exact:
+            return exact
+
+    # 2. 窄表格竖排拆行：数值与单位分处相邻两框时，命中涉事数值框
+    if u_nums:
+        by_num = [
+            it for it in non_wm
+            if any(_item_has_token(it, n) for n in u_nums)
+            and (not wrong_unit or it.unit_kind in ("", wrong_unit))
+        ]
+        if by_num:
+            return by_num
+
+    # 3. 兜底：至少按错误单位过滤，避免把合法 KG 框错标成吨错
+    if wrong_unit:
+        by_unit = [it for it in non_wm if it.unit_kind == wrong_unit]
+        if by_unit:
+            return [by_unit[0]]
+    any_unit = next((it for it in non_wm if it.unit_kind in {"kg", "ton"}), None)
+    return [any_unit] if any_unit is not None else []
+
+
+def _classify_spot_severity(
+    spot: ReviewSpot,
+    *,
+    source_num_keys: set[str],
+    recheck_num_keys: set[str],
+    recheck_items: Sequence[OcrItem],
+) -> str:
+    """区分真实错误（``"error"``）与识别/排版轻度提示（``"cosmetic"``）。
+
+    硬底线：绝不把真实错数、漏数、错单位、错编号或自造句降级为 cosmetic；
+    只有在译图实际内容已被确认正确（仅因 OCR 截断、字形误读如 96S↔965、或纯零水印杂点产生）时才标 cosmetic。
+    """
+    if spot.kind in {"unit_mismatch", "invented_sentence"}:
+        return "error"
+
+    if spot.kind == "missing_number":
+        tok = spot.source_value
+        if _is_pure_zero_token(tok):
+            return "cosmetic"
+        if any(_is_truncated_token_of(tok, rk) for rk in recheck_num_keys):
+            return "cosmetic"
+        # 译图对应行存在 OCR 易混字母（如 (+96S) 实为 (+965)），还原后正好命中缺失数字
+        tok_key = _strict_num_key(tok)
+        if tok_key and "." not in tok_key:
+            for it in recheck_items:
+                if it.is_watermark:
+                    continue
+                for m in _ALNUM_CONFUSABLE_RE.finditer(_normalize_for_numbers(it.text)):
+                    chunk = m.group(0)
+                    if any(ch.isalpha() for ch in chunk) and _strict_num_key(chunk.translate(_OCR_CONFUSABLE_TRANS)) == tok_key:
+                        return "cosmetic"
+        return "error"
+
+    if spot.kind == "extra_number":
+        tok = spot.printed_value
+        if _is_pure_zero_token(tok):
+            return "cosmetic"
+        td = _digits_only(tok)
+        # 完整原文数字已在译图完好存在时，多出的只是它的截断子串（绝不误降级缺失的 702718504）
+        if len(td) >= 4 and any(
+            _is_truncated_token_of(tok, rk) and rk in source_num_keys
+            for rk in recheck_num_keys
+        ):
+            return "cosmetic"
+        # 2–3 位短数字紧邻 OCR 易混字母（如页脚 (+96S) 实为 (+965)），还原后命中原文合法数字
+        if 2 <= len(td) <= 3 and spot.box_px is not None:
+            for it in recheck_items:
+                if it.is_watermark or _box_overlap_ratio(it.box, spot.box_px) < 0.30:
+                    continue
+                for m in _ALNUM_CONFUSABLE_RE.finditer(_normalize_for_numbers(it.text)):
+                    chunk = m.group(0)
+                    if td in chunk and any(ch.isalpha() for ch in chunk):
+                        repaired = chunk.translate(_OCR_CONFUSABLE_TRANS)
+                        if _strict_num_key(repaired) in source_num_keys:
+                            return "cosmetic"
+        # 未落框的空格拆分/重复识别噪点（如 "810 810"、"27 127"）
+        if spot.box_px is None and " " in tok.strip():
+            parts = [p for p in tok.strip().split() if _digits_only(p)]
+            if len(parts) >= 2 and all(
+                _strict_num_key(p) in source_num_keys
+                or any(
+                    len(_digits_only(p)) >= 2
+                    and _digits_only(sk) in _digits_only(p)
+                    and len(_digits_only(p)) - len(_digits_only(sk)) <= 1
+                    for sk in source_num_keys
+                    if "." not in sk and len(_digits_only(sk)) >= 2
+                )
+                for p in parts
+            ):
+                return "cosmetic"
+        return "error"
+
+    return "error"
 
 
 def _dedupe_spots(spots: Sequence[ReviewSpot]) -> list[ReviewSpot]:
@@ -1727,8 +2132,8 @@ def replace_mismatched_regions_by_ocr(
 
     - 若二次 OCR 复检全部数字、单位、编号与原文完全一致：`recheck_passed=True`、`review_spots=[]`，
       正常输出且不标「需复核」。
-    - 若存在无法配对、找不到标签或二次复检仍不一致的条目：保留译图并在对应位置画可见「待复核」
-      框与标签，同时在 `review_spots` 返回逐项「原文 vs 译图」记录。
+    - 若存在无法配对、找不到标签或二次复检仍不一致的真实错误：保留译图并在对应位置画红色「待复核」
+      框（轻度识别/排版噪声用浅蓝「核对提示」框单独区分），同时在 `review_spots` 返回逐项「原文 vs 译图」记录。
     """
     if ocr_reader is None:
         return OcrPatchResult(applied=False, recheck_passed=False, message="未安装本地文字识别组件，跳过局部定位替换")
@@ -1779,7 +2184,8 @@ def replace_mismatched_regions_by_ocr(
 
     source_texts = list(check_ctx.source_texts) if (check_ctx is not None and check_ctx.source_texts) else []
     # 把直接从源图 OCR 新检出的更完整数字/单位补入核对基线；若源图默认数字 OCR 读出了更长完整串
-    # （如 7027185045），同时替换掉预读里被语言包截断的短串（如 702718504），避免截断串被当成合法原值。
+    # （如 7027185045），同时替换掉预读里被语言包截断的短串（如 702718504），避免截断串被当成合法原值；
+    # 同时绝不把纯零水印杂点（000）或已有小数的截断前缀（如 22.73 ⊂ 22.735）混入核对基线。
     existing_src_keys = {
         _strict_num_key(t) for stxt in source_texts for t in _extract_number_tokens(stxt)
     }
@@ -1796,10 +2202,16 @@ def replace_mismatched_regions_by_ocr(
                         source_texts[idx] = tok
                         existing_src_joined = "\n".join(source_texts)
                         existing_src_keys.add(_strict_num_key(tok))
-        if si.numbers and any(_strict_num_key(t) not in existing_src_keys for t in si.numbers):
+        novel_nums = [
+            t for t in si.numbers
+            if _strict_num_key(t) not in existing_src_keys
+            and not _is_pure_zero_token(t)
+            and not any(_is_truncated_token_of(t, ek) for ek in existing_src_keys if "." in ek or len(_digits_only(t)) >= 4)
+        ]
+        if novel_nums:
             source_texts.append(si.text)
             existing_src_joined = f"{existing_src_joined}\n{si.text}"
-            for t in si.numbers:
+            for t in novel_nums:
                 existing_src_keys.add(_strict_num_key(t))
         elif si.unit_kind and si.text not in existing_src_joined:
             source_texts.append(si.text)
@@ -1935,21 +2347,30 @@ def replace_mismatched_regions_by_ocr(
             )
         )
 
-    # 二次复检仍存在的单位错换
+    # 二次复检仍存在的单位错换（精准匹配涉事数值与错误单位，绝不误框同页合法 22735 KG）
     for u_issue in recheck_verdict.unit_issues:
-        rec_u = next(
-            (it for it in recheck_items if not it.is_watermark and it.unit_kind in {"kg", "ton"}),
-            None,
-        )
-        final_spots.append(
-            ReviewSpot(
-                source_value=u_issue,
-                printed_value=rec_u.text if rec_u is not None else "（单位不一致）",
-                reason="二次 OCR 复检重量单位与原文仍不一致",
-                box_px=rec_u.box if rec_u is not None else None,
-                kind="unit_mismatch",
+        matched_u_items = _locate_unit_mismatch_items(u_issue, recheck_items)
+        if not matched_u_items:
+            final_spots.append(
+                ReviewSpot(
+                    source_value=u_issue,
+                    printed_value="（单位不一致）",
+                    reason="二次 OCR 复检重量单位与原文仍不一致",
+                    box_px=None,
+                    kind="unit_mismatch",
+                )
             )
-        )
+        else:
+            for rec_u in matched_u_items:
+                final_spots.append(
+                    ReviewSpot(
+                        source_value=u_issue,
+                        printed_value=rec_u.text,
+                        reason="二次 OCR 复检重量单位与原文仍不一致",
+                        box_px=rec_u.box,
+                        kind="unit_mismatch",
+                    )
+                )
 
     # 二次复检仍存在的自造句
     for sent in recheck_verdict.invented_sentences:
@@ -1978,9 +2399,52 @@ def replace_mismatched_regions_by_ocr(
 
     final_spots = _dedupe_spots(final_spots)
 
-    # 5. 保存输出：无待复核点 → 正常输出（无红框、清标记）；有待复核点 → 原位画「待复核」框
+    # 区分真实错误（红色待复核）与识别/排版轻度噪声（浅蓝核对提示）
+    source_num_keys_all = {
+        _strict_num_key(t)
+        for stxt in source_texts
+        for t in _extract_number_tokens(stxt)
+    } | {
+        _strict_num_key(t)
+        for s in source_items
+        if not s.is_watermark
+        for t in _item_raw_number_tokens(s)
+    }
+    recheck_num_keys_all = {
+        _strict_num_key(t)
+        for r in recheck_items
+        if not r.is_watermark
+        for t in _item_raw_number_tokens(r)
+    } | {
+        _strict_num_key(t)
+        for line in recheck_lines
+        for t in _extract_number_tokens(line)
+    }
+    classified_spots = [
+        ReviewSpot(
+            source_value=sp.source_value,
+            printed_value=sp.printed_value,
+            reason=sp.reason,
+            box_px=sp.box_px,
+            kind=sp.kind,
+            index=sp.index,
+            severity=_classify_spot_severity(
+                sp,
+                source_num_keys=source_num_keys_all,
+                recheck_num_keys=recheck_num_keys_all,
+                recheck_items=recheck_items,
+            ),
+        )
+        for sp in final_spots
+    ]
+    # 真实错误排在前面（红色框优先编号并优先生效），轻度识别提示排在后面（浅蓝框）
+    classified_spots.sort(key=lambda sp: 0 if sp.severity != "cosmetic" else 1)
+    error_spots = [sp for sp in classified_spots if sp.severity != "cosmetic"]
+    cosmetic_spots = [sp for sp in classified_spots if sp.severity == "cosmetic"]
+
+    # 5. 保存输出：无真实错误 → 正常输出（无框、清标记）；有真实错误 → 原位分级画框
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    if not final_spots:
+    if not error_spots:
         patched_im.save(out_path, format="PNG")
         msg = (
             f"已按 OCR 定位用原图替换 {len(ops)} 处（含 {wm_count} 处水印）并二次复检全部一致"
@@ -1998,14 +2462,20 @@ def replace_mismatched_regions_by_ocr(
             message=msg,
         )
 
-    numbered_spots = draw_review_markers(patched_im, final_spots)
+    numbered_spots = draw_review_markers(patched_im, classified_spots)
     patched_im.save(out_path, format="PNG")
+    numbered_errors = [sp for sp in numbered_spots if sp.severity != "cosmetic"]
     summary_pairs = "；".join(
-        f"原文「{sp.source_value}」vs 译图「{sp.printed_value}」" for sp in numbered_spots[:4]
+        f"原文「{sp.source_value}」vs 译图「{sp.printed_value}」" for sp in numbered_errors[:4]
     )
-    if len(numbered_spots) > 4:
-        summary_pairs += f" 等共 {len(numbered_spots)} 处"
-    prefix = f"已用原图替换 {len(ops)} 处，仍有 {len(numbered_spots)} 处待复核" if ops else f"有 {len(numbered_spots)} 处数字/单位无法自动替换，已原地标为待复核"
+    if len(numbered_errors) > 4:
+        summary_pairs += f" 等共 {len(numbered_errors)} 处"
+    cos_suffix = f"（另有 {len(cosmetic_spots)} 处浅蓝识别/排版提示）" if cosmetic_spots else ""
+    prefix = (
+        f"已用原图替换 {len(ops)} 处，仍有 {len(numbered_errors)} 处待复核{cos_suffix}"
+        if ops
+        else f"有 {len(numbered_errors)} 处数字/单位无法自动替换，已原地标为待复核{cos_suffix}"
+    )
     return OcrPatchResult(
         applied=True,
         recheck_passed=False,
