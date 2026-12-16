@@ -68,7 +68,7 @@
 | `core/pdf_reflow_core.py` | PDF 段落重排（BabelDOC）的页接统一核心：先取段、按文件走核心、再拿定稿排版；调用在 `core/pdf_babeldoc_pages.py` |
 | `core/pdf_leftover_words.py` | PDF 逐页检查（`core/pdf_babeldoc_check.py`）用：译成中日韩文时译文同一行里夹着没翻的原文虚词 |
 | `core/cad_task_runner.py` + `core/cad_translation.py` + `api/cad_plugin.py` | CAD 执行器、DWG/DXF 处理、外部 CAD 插件探测 |
-| `core/parse_cache.py` | 共用两级解析缓存底座（`SharedParseCache`）：L1 进程内有界内存（轻对象槽 64 MiB / 重对象槽 `min(1.5 GiB, 15% RAM)` 10 分钟空闲过期）+ L2 本机内容寻址磁盘缓存（`<APP_DATA_DIR>/cache/parse-v1/`，SQLite WAL 索引 + Tier A 512 MiB/30 天 + Tier B 2 GiB/14 天，默认总上限 2.5 GiB + 低磁盘保护，零磁盘 `pickle`，`TRANSLATOR_PARSE_CACHE=0/1` 回退开关）；`core/maintenance.py` 接入 `clear("parse_cache")` 与 `reset_all_local_data()`（含旧 `cache/cad-dxf-v1`），首期在 `data_overview()["parse_cache"]` 顶层暴露（与 `process_retention` 同例，后续独立 UI PR 再迁入 `categories` 并补确认文案） |
+| `core/parse_cache.py` | 共用两级解析缓存底座（`SharedParseCache`）：L1 进程内有界内存（轻对象槽 64 MiB / 重对象槽 `min(1.5 GiB, 15% RAM)` 10 分钟空闲过期）+ L2 本机内容寻址磁盘缓存（`<APP_DATA_DIR>/cache/parse-v1/`，SQLite WAL 索引 + Tier A 512 MiB/30 天 + Tier B 2 GiB/14 天，默认总上限 2.5 GiB + 低磁盘保护，零磁盘 `pickle`，默认关闭，`TRANSLATOR_PARSE_CACHE=1` 才开（`0` 强制关））；`core/maintenance.py` 接入 `clear("parse_cache")` 与 `reset_all_local_data()`（含旧 `cache/cad-dxf-v1`），首期在 `data_overview()["parse_cache"]` 顶层暴露（与 `process_retention` 同例，后续独立 UI PR 再迁入 `categories` 并补确认文案）。各格式只经统一接口接入：`get_or_compute`（解析结果）、`get_or_build_file_copy`（转换出的文件）、`register_disk_policy` / `disk_cache_allowed`（加密等禁盘探测）、`task_scope()`（禁盘文件的内存条目随任务释放）、`code_fingerprint` / `parser_version`（版本指纹）；开关关时这些接口直接调用解析函数，不碰缓存 |
 | `core/office_parse_cache.py` | Office（Word / Excel / PPT）与格式适配器共用解析缓存（PR 4，事项 184）：Word 缓存 `.doc→.docx`（`word.doc_convert`，Tier B）、预处理成品（`word.prepared`，Tier B）与单次只读 `Document` 提取的结构事实（`word.parse_facts`，Tier A，涵盖扫描统计、隐藏内容、封面边界、正文/表格/页眉页脚/内容控件/修订/文本框脚注/图表与编号模板）；Excel 缓存 `.xls→.xlsx`（`excel.xls_convert`，Tier B）与选项无关的工作簿事实（`excel.parse_facts`，Tier A，共享于扫描、双趟取字、出现次数统计、富文本、文本框批注与图表）；PPT 与扩展适配器将 `PptConversionCache` 升级为 L2 持久缓存（`ppt.ppt_convert`，Tier B），并缓存 `adapter.parse_facts`（Tier A，含 PPT `slide_titles`）；受密码保护 Office 文件强制 `allow_disk_cache=False`（L2 零落盘）；每个缓存键含应用版本和相关解析源码的哈希（文件清单 `*_CODE`），适配器键含整个适配器目录与 `translator_adapter` 的哈希及目标语言 |
 | `core/cad_layers.py` | CAD「分图层（可切换）」：原文、仅译文、双语各写一个图层（如 `XLT_ZH`、`XLT_FR`、`XLT_ZH-FR`），存三个图层状态，按所选那版复制布局并在视口里冻结其余图层；重译前先还原 |
 | `core/tm_manager.py`、`tm_hygiene.py`、`tm_cleaner.py`、`tm_fuzzy.py` | 翻译记忆库：查询、入库前清洗、AI 清洗、相似句当参考（Q8 实验，开关 `tm_fuzzy_examples` 默认关） |
@@ -535,6 +535,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/settings-flow.ts` | 设置 · 翻译流程：给用户看的「一份文件翻译时经过哪些步骤、各格式有没有这一步」 |
 | `ui/src/views/settings-models.ts` | 设置视图 · 子页①「模型服务」：各模型角色的接入方式、连接池、模型表单（含草稿保存 与失焦自动提交）、模型列表获取与测试连接，以及模型配置和 API Key 的导入导出 |
 | `ui/src/views/settings-rate.ts` | 设置 · 翻译参数：各文件类型的「速率与重试」（v38 起），以及记忆库卡片 |
+| `ui/src/views/settings-subscription.ts` | 设置视图 · 订阅账号登录（OAuth 消费级订阅，Issue #661 / PR-5） |
 | `ui/src/views/settings.ts` | 设置视图 —— 五个子页：模型服务 / 翻译参数 / 外观与语言 / 数据与维护 / 更新与关于 |
 | `ui/src/views/task-terms.ts` | 任务详情里的「记忆库」一节：读结果里的 terms（core/term_session.py 的 finish()） |
 | `ui/src/views/tasks-full-review.ts` | 任务详情里的「全文审校改动」一节（翻译升级工作包 4，细则 9.10） |

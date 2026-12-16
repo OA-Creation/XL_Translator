@@ -417,6 +417,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         reason = {
             "endpoint": "该连接的服务暂时不可用",
             "credential": "密钥被拒绝或额度耗尽",
+            # 订阅账号（#661，开关开时才会出现这两种）：
+            "quota": "订阅账号周期额度已用尽",
+            "auth_invalid": "订阅账号授权已失效，需要重新登录",
         }.get(failure_kind, failure_kind)
         # Batches run on a thread pool, so two threads can report a switch at once.
         with self._switch_lock:

@@ -102,6 +102,21 @@ import { ApiError } from "../api-client";
 import { isChineseLocale, localeTag, t, tx, localized } from "../i18n";
 import { motionAllowed } from "../motion";
 import { FIT_CLIP } from "../text-fit";
+import {
+  buildSubscriptionComponentRow,
+  buildSubscriptionFormFields,
+  clampSubscriptionConcurrency,
+  DEFAULT_SUBSCRIPTION_PROVIDER,
+  ensureSubscriptionUiData,
+  isHighSubscriptionConcurrency,
+  isSubscriptionFeatureEnabled,
+  isSubscriptionComponentInstalled,
+  isSubscriptionRiskAcknowledged,
+  openSubscriptionRiskNoticeModal,
+  subscriptionConnectionStatusView,
+  subscriptionProviderShortLabel,
+  type SubscriptionFormResult,
+} from "./settings-subscription";
 
 // ---------------------------------------------------------------------------
 // 全服务商自适应思考档位能力识别（与 core/thinking_capabilities.py 同源规则）
@@ -379,6 +394,9 @@ export function canAutoFetchModelCatalog(args: {
   const { following, accessDirty, catalogMatched, connection } = args;
   if (following || accessDirty || catalogMatched || !connection || !connection.id) return false;
   if (connection.config_problem) return false;
+  if (connection.connection_mode === "subscription") {
+    return Boolean((connection.sub_account_id || "").trim());
+  }
   const provider = (connection.provider || "").trim();
   if (LOCAL_PROVIDERS.includes(provider)) {
     return /^https?:\/\/[^/\s]+/i.test((connection.base_url || "").trim());
@@ -473,13 +491,25 @@ const MODEL_ROLE_PURPOSES: Record<string, string> = localized(() => ({
   image: t("用于 PDF「全部用图像翻译」和图片文件，需使用能生成图片的模型。PDF 翻译方式为「按页自动选择」时，只有扫描页和换方式的页会用到它。"),
 }));
 
+/** 判断某个模型用途是否允许使用「订阅账号」（仅文本翻译与统一与复核；图像翻译保持云端 API）。 */
+export function roleSupportsSubscription(role: string, savedRole?: JsonObject | null): boolean {
+  if (role === "image" || !isSubscriptionFeatureEnabled()) return false;
+  if (savedRole && typeof savedRole.supports_subscription === "boolean") {
+    return savedRole.supports_subscription;
+  }
+  return role === "translation" || role === "cleaner";
+}
+
 /** 连接方式的选项。label 是完整说法（下拉、悬停提示），short 是分段控件里放得下的短说法。 */
-function accessModeOptions(role: string): { value: string; label: string; short: string }[] {
-  const saved = record(modelRoles[role]);
+export function accessModeOptions(role: string, savedOverride?: JsonObject | null): { value: string; label: string; short: string }[] {
+  const saved = savedOverride ?? record(modelRoles[role]);
   const sources = Array.isArray(saved.source_role_options)
     ? (saved.source_role_options as unknown[]).map((item) => text(item))
     : ["independent"];
   const options = [{ value: "cloud", label: t("云端 API"), short: t("云端 API") }];
+  if (roleSupportsSubscription(role, saved)) {
+    options.push({ value: "subscription", label: t("订阅账号"), short: t("订阅账号") });
+  }
   if (saved.supports_local !== false) {
     options.push({ value: "local", label: t("本地模型"), short: t("本地模型") });
   }
@@ -525,18 +555,20 @@ function modelCatalogConnectionForRole(role: string): string {
   const payload = record(modelRoles[role]);
   const selected = activeConnection(role);
   if (selected) {
+    const mode = selected.connection_mode || "cloud";
     return modelCatalogConnectionKey({
       role,
-      mode: selected.connection_mode || "cloud",
-      provider: selected.provider,
-      baseUrl: selected.base_url,
+      mode,
+      provider: mode === "subscription" ? (selected.sub_provider || selected.provider) : selected.provider,
+      baseUrl: mode === "subscription" ? (selected.sub_account_id || "") : selected.base_url,
     });
   }
+  const mode = text(payload.mode, "cloud");
   return modelCatalogConnectionKey({
     role,
-    mode: text(payload.mode, "cloud"),
-    provider: text(payload.provider),
-    baseUrl: text(payload.base_url),
+    mode,
+    provider: mode === "subscription" ? text(payload.sub_provider, text(payload.provider)) : text(payload.provider),
+    baseUrl: mode === "subscription" ? text(payload.sub_account_id) : text(payload.base_url),
   });
 }
 
@@ -606,9 +638,11 @@ export function renderModelsPage(host: HTMLElement): void {
   const access = accessMode(role);
   const sourceRole = accessFollowSource(role);
   const following = sourceRole !== "independent";
+  const subscriptionMode = !following && access === "subscription";
   const followConnection = following ? roleConnections(sourceRole)[0] : null;
-  const followedProvider = followConnection?.provider || selected?.provider || "";
-  const cloudMode = access === "cloud" || (following && !LOCAL_PROVIDERS.includes(followedProvider));
+  const followedMode = followConnection?.connection_mode || "";
+  const followedProvider = (followedMode === "subscription" ? (followConnection?.sub_provider || followConnection?.provider) : followConnection?.provider) || selected?.provider || "";
+  const cloudMode = access === "cloud" || (following && followedMode !== "local" && !LOCAL_PROVIDERS.includes(followedProvider));
   const provider = role === "translation"
     ? (cloudMode ? text(engine.cloud_provider, "custom_openai") : text(engine.local_provider, "ollama"))
     : text(rolePayload.provider, cloudMode ? "custom_openai" : "ollama");
@@ -627,22 +661,42 @@ export function renderModelsPage(host: HTMLElement): void {
   const secondaryConnection = editableSecondaryConnection(role);
   const secondaryId = secondaryConnection?.id ?? "";
   // 模式切换只是草稿，selected 仍是切换前的已保存行。表单必须从目标模式自己的
-  // 记忆区取值；否则 cloud→local→cloud 会把 Ollama 地址和模型写回云端配置。
-  const formProvider = following
-    ? (followedProvider || provider)
-    : cloudMode
-      ? (selected?.connection_mode === "cloud" ? selected.provider : selected?.own_cloud_provider || (selected ? "custom_openai" : provider))
-      : (selected?.own_local_provider || (selected?.connection_mode === "local" ? selected.own_provider : "") || "ollama");
-  const formBaseUrl = following
-    ? (followConnection ? followConnection.base_url : selected?.base_url ?? baseUrl)
-    : cloudMode
-      ? (selected?.connection_mode === "cloud" ? selected.base_url : selected?.own_cloud_base_url ?? baseUrl)
-      : (selected?.own_local_base_url || (selected?.connection_mode === "local" ? selected.own_base_url : "") || LOCAL_PROVIDER_BASE_URL_DEFAULTS[formProvider] || "");
-  const formModel = following
-    ? (selected?.model ?? model)
-    : cloudMode
-      ? (selected?.connection_mode === "cloud" ? selected.model : selected?.own_cloud_model || (selected ? "" : model))
-      : (selected?.own_local_model || (selected?.connection_mode === "local" ? selected.own_model : "") || "");
+  // 记忆区取值；否则 cloud→local→cloud 或 subscription→cloud 会互相覆盖已填配置。
+  const formSubProvider = selected?.connection_mode === "subscription"
+    ? (selected.sub_provider || selected.provider || DEFAULT_SUBSCRIPTION_PROVIDER)
+    : (selected?.own_sub_provider || DEFAULT_SUBSCRIPTION_PROVIDER);
+  const formSubAccountId = selected?.connection_mode === "subscription"
+    ? (selected.sub_account_id || "")
+    : (selected?.own_sub_account_id || "");
+  const formSubAccountLabel = selected?.connection_mode === "subscription"
+    ? (selected.sub_account_label || "")
+    : (selected?.own_sub_account_label || "");
+  const formSubConcurrency = clampSubscriptionConcurrency(
+    selected?.connection_mode === "subscription"
+      ? selected.sub_max_concurrency
+      : selected?.own_sub_max_concurrency,
+  );
+  const formProvider = subscriptionMode
+    ? formSubProvider
+    : following
+      ? (followedProvider || provider)
+      : cloudMode
+        ? (selected?.connection_mode === "cloud" ? selected.provider : selected?.own_cloud_provider || (selected ? "custom_openai" : provider))
+        : (selected?.own_local_provider || (selected?.connection_mode === "local" ? selected.own_provider : "") || "ollama");
+  const formBaseUrl = subscriptionMode
+    ? ""
+    : following
+      ? (followConnection ? followConnection.base_url : selected?.base_url ?? baseUrl)
+      : cloudMode
+        ? (selected?.connection_mode === "cloud" ? selected.base_url : selected?.own_cloud_base_url ?? baseUrl)
+        : (selected?.own_local_base_url || (selected?.connection_mode === "local" ? selected.own_base_url : "") || LOCAL_PROVIDER_BASE_URL_DEFAULTS[formProvider] || "");
+  const formModel = subscriptionMode
+    ? (selected?.connection_mode === "subscription" ? selected.model : (selected?.own_sub_model || ""))
+    : following
+      ? (selected?.model ?? model)
+      : cloudMode
+        ? (selected?.connection_mode === "cloud" ? selected.model : selected?.own_cloud_model || (selected ? "" : model))
+        : (selected?.own_local_model || (selected?.connection_mode === "local" ? selected.own_model : "") || "");
 
   // 连接方式草稿只属于当前选中的连接；选中另一行时立即丢弃。失焦自动保存会把草稿
   // 一并交上去，所以它在这一页存活期间会变：要用的地方都现算，不在渲染时算死。
@@ -667,7 +721,7 @@ export function renderModelsPage(host: HTMLElement): void {
   // 连接方式属于当前选中的这一条连接；切换另一行不会改变它。两三项用分段控件，
   // 跟随的来源多、超过五项时退回下拉。
   const accessOptions = accessModeOptions(role);
-  const onAccessChange = (value: string) => {
+  const commitAccessChange = (value: string) => {
     modelAccessDraft[role] = value;
     renderBody();
     // 切换即保存，和这一页其它字段一样。以前切完要再点「保存配置」，否则一离开
@@ -678,6 +732,17 @@ export function renderModelsPage(host: HTMLElement): void {
       await ensureFormSavedBeforeCatalog();
       showToast({ message: t("已自动保存 · {0}", new Date().toLocaleTimeString(localeTag(), { hour: "2-digit", minute: "2-digit" })) });
     }, { preserveDraft: false });
+  };
+  const onAccessChange = (value: string) => {
+    // 首次选择「订阅账号」时弹出唯一一次简洁风险提示窗（无勾选框、无二次弹窗）。
+    if (value === "subscription" && !isSubscriptionRiskAcknowledged()) {
+      openSubscriptionRiskNoticeModal({
+        onContinue: () => commitAccessChange("subscription"),
+        onCancel: () => renderBody(),
+      });
+      return;
+    }
+    commitAccessChange(value);
   };
   const accessControl: HTMLElement = accessOptions.length <= 5
     ? createSegmented({
@@ -694,10 +759,14 @@ export function renderModelsPage(host: HTMLElement): void {
   }
   const accessBar = createField(t("连接方式"), accessControl);
   accessBar.classList.add("access-field");
-  // 四个以上选项时整行显示，分段里每一格才放得下「跟随…」。
-  if (accessOptions.length > 3) accessBar.classList.add("span2");
+  // 三个以上选项时整行显示，避免英法文「Cloud API | Subscription | Local model」挤在半列折行。
+  // 没有订阅选项时（开关关）沿用原规则：四个以上才整行。
+  const hasSubscriptionOption = accessOptions.some((option) => option.value === "subscription");
+  if (accessOptions.length > (hasSubscriptionOption ? 2 : 3)) accessBar.classList.add("span2");
   const accessLabel = accessBar.querySelector("label")!;
-  accessLabel.append(hintBadge(t("选择「跟随」时，将沿用另一用途主用连接的服务商、地址和密钥，只需单独选择模型。")));
+  accessLabel.append(hintBadge(roleSupportsSubscription(role, rolePayload)
+    ? t("「云端 API」为推荐方式（含国内套餐预设）；「订阅账号」用于个人 OAuth 订阅登录；「跟随」表示借用另一用途的连接。")
+    : t("选择「跟随」时，将沿用另一用途主用连接的服务商、地址和密钥，只需单独选择模型。")));
   const accessDirtyChip = createChip({ label: t("未保存"), tone: "warn" });
   if (accessDirty()) accessLabel.append(accessDirtyChip);
 
@@ -705,210 +774,33 @@ export function renderModelsPage(host: HTMLElement): void {
   grid.className = "grid2";
   grid.append(accessBar);
 
-  // onChange 需要拿到下面才创建的 baseUrlField，用可变引用打个转 —— select 的 change
-  // 事件只会在用户真的切换了选项时触发一次，天然满足「只在切换动作发生时重填，不覆盖
-  // 用户已手填内容」的要求（初次渲染、其他按钮触发的重画都不会 fire change）。
-  let onProviderChange: (value: string) => void = () => {};
-  setApplyProviderDerivedState(() => {});
-  const providerFieldHandle = selectField(
-    cloudMode ? t("服务商") : t("本地运行器"),
-    providers.map((item) => ({ value: item, label: providerLabel(item) })),
-    formProvider,
-    (value) => onProviderChange(value),
-    { disabled: following },
-  );
-  const providerSelectEl = providerFieldHandle.select;
-  providerSelectEl.id = "settings-model-provider";
-  // Whose form this is.  The draft restore compares it, so a re-render that
-  // lands on a different connection drops the draft instead of transplanting
-  // it — see MODEL_FORM_DRAFT_FIELD_IDS.
-  providerSelectEl.dataset.formScope = `${role}|${cloudMode ? "cloud" : "local"}|${selected?.id ?? ""}`;
-  grid.append(providerFieldHandle.root);
-  // 「获取 ↗ API 密钥」：打开所选服务商创建密钥的控制台，注册账号、建密钥都在那里。
-  // 自定义配置、跟随别的用途、本地模型没有这一页，不显示。
-  let selectedBaseUrlOption: BaseUrlOption | null = cloudMode && !following
-    ? baseUrlOptionFor(formProvider, formBaseUrl)
-    : null;
-  let paintApiKeyPlaceholder: (connection?: PoolConnection | null) => void = () => {};
-  const keyLink = document.createElement("button");
-  keyLink.type = "button";
-  keyLink.className = "resume-link";
-  keyLink.textContent = t("获取 ↗ API 密钥");
-  providerFieldHandle.root.querySelector("label")?.append(keyLink);
-  const keyPage = () => (cloudMode && !following
-    ? apiKeyPageFor(providerSelectEl.value, baseUrlField?.input.value ?? formBaseUrl, selectedBaseUrlOption)
-    : "");
-  const paintKeyLink = () => {
-    const url = keyPage();
-    keyLink.hidden = !url;
-    keyLink.title = url;
-  };
-  keyLink.addEventListener("click", () => {
-    const url = keyPage();
-    if (url) void openExternalUrl(url);
-  });
-
-  const baseUrlDisabledByProvider = cloudMode && providerBaseUrlDisabled.has(formProvider);
-  const baseUrlField = textField(
-    "Base URL",
-    baseUrlDisabledByProvider ? "" : formBaseUrl,
-    () => undefined,
-    {
-      placeholder: baseUrlDisabledByProvider ? disabledBaseUrlPlaceholder() : "https://.../v1",
-      disabled: following || baseUrlDisabledByProvider,
-    },
-  );
-  baseUrlField.input.id = "settings-model-base-url";
-  // 地址有讲究的服务商（小米 MiMo、阿里百炼、火山方舟等：套餐地址和按量付费地址不同）
-  // 在 Base URL 旁挂一个「?」说明，跟着所选服务商换；跟随别的用途、本地模型不显示。
-  const baseUrlLabel = baseUrlField.root.querySelector("label");
-  let baseUrlHint: HTMLElement | null = null;
-  const paintBaseUrlHint = (provider: string) => {
-    baseUrlHint?.remove();
-    baseUrlHint = null;
-    const hint = cloudMode && !following ? baseUrlHintFor(provider) : "";
-    if (hint && baseUrlLabel) {
-      baseUrlHint = hintBadge(hint);
-      baseUrlLabel.append(baseUrlHint);
-    }
-  };
-  // 同一类服务商的常用地址（各家 Coding Plan / Token Plan 与按量付费 API）做成下拉，点箭头
-  // 选；输入框照样能手填。没有常用地址的服务商不出箭头，外观和以前一样。
-  const baseUrlCombo = document.createElement("div");
-  baseUrlCombo.className = "combo";
-  baseUrlField.input.parentElement?.insertBefore(baseUrlCombo, baseUrlField.input);
-  baseUrlCombo.append(baseUrlField.input);
-  const baseUrlCaret = document.createElement("button");
-  baseUrlCaret.type = "button";
-  baseUrlCaret.className = "combo-caret";
-  baseUrlCaret.setAttribute("aria-label", t("展开常用地址"));
-  baseUrlCaret.title = t("从常用地址中选择");
-  baseUrlCaret.append(icon("chev", { size: "sm" }));
-  baseUrlCombo.append(baseUrlCaret);
-  const baseUrlPlanNote = document.createElement("p");
-  baseUrlPlanNote.className = "field-note";
-  baseUrlPlanNote.textContent = t("部分编程 / 套餐计划限交互式编程工具使用，大批量翻译可能触发限流。");
-  baseUrlField.root.append(baseUrlPlanNote);
-  let baseUrlOptionsProvider = formProvider;
-  baseUrlCaret.addEventListener("click", () => {
-    const options = baseUrlOptionsFor(baseUrlOptionsProvider);
-    if (!options.length || baseUrlField.input.disabled) return;
-    openMenu(
-      baseUrlCombo,
-      options.map((option) => ({
-        label: option.label,
-        description: option.url,
-        onSelect: () => {
-          selectedBaseUrlOption = option;
-          baseUrlField.input.value = option.url;
-          baseUrlField.input.dispatchEvent(new Event("input", { bubbles: true }));
-          baseUrlField.input.dispatchEvent(new Event("change", { bubbles: true }));
-        },
-      })),
-      { width: baseUrlCombo.getBoundingClientRect().width, maxHeight: 280 },
-    );
-  });
-  const paintBaseUrlOptions = (provider: string) => {
-    baseUrlOptionsProvider = provider;
-    const options = cloudMode && !following ? baseUrlOptionsFor(provider) : [];
-    baseUrlCaret.hidden = !options.length;
-    baseUrlCombo.classList.toggle("no-caret", baseUrlCaret.hidden);
-    baseUrlPlanNote.hidden = !options.some((option) => option.is_plan);
-  };
-  paintBaseUrlHint(formProvider);
-  paintBaseUrlOptions(formProvider);
-  // 只改 Base URL 的可填性和占位符，不动它的值——草稿回填时要按服务商重放这段联动，
-  // 但绝不能把用户刚敲的 Base URL 冲掉。
-  setApplyProviderDerivedState((value) => {
-    if (!cloudMode) return;
-    paintBaseUrlHint(value);
-    paintBaseUrlOptions(value);
-    if (providerBaseUrlDisabled.has(value)) {
-      selectedBaseUrlOption = null;
-      baseUrlField.input.disabled = true;
-      baseUrlField.input.placeholder = disabledBaseUrlPlaceholder();
-      paintKeyLink();
-      paintApiKeyPlaceholder();
-      return;
-    }
-    baseUrlField.input.disabled = following;
-    baseUrlField.input.placeholder = "https://.../v1";
-    selectedBaseUrlOption = baseUrlOptionFor(value, baseUrlField.input.value);
-    paintKeyLink();
-    paintApiKeyPlaceholder();
-  });
-  onProviderChange = (value) => {
-    if (!cloudMode) {
-      // 本地运行器换人时 Base URL 也得跟着换：Ollama 和 LM Studio 监听的是不同端口，
-      // 留着旧地址会被失焦自动保存原样存下去，之后每次「测试连接」都失败，而界面上
-      // 没有一处提示地址不对。语义和云端那支一致——只在切换动作真的发生时重填，
-      // 没有预设的自定义本地服务保持原样，不拿空字符串洗掉用户填的值。
-      const localDefault = LOCAL_PROVIDER_BASE_URL_DEFAULTS[value];
-      if (localDefault) baseUrlField.input.value = localDefault;
-      return;
-    }
-    baseUrlField.input.value = providerBaseUrlDisabled.has(value)
-      ? ""
-      : providerBaseUrlDefaults[value] ?? "";
-    applyProviderDerivedState(value);
-    // 换了服务商就清空模型名称：A 家的模型 ID 拿到 B 家去必定报错。不预填任何型号，
-    // 各家换代太快，写死的推荐很快过时；由用户获取模型列表后自己选。换到自定义配置
-    // （各家自建网关）时保持原样，不拿空字符串去洗掉用户填的值。
-    if (value !== "custom_openai") modelNameField.input.value = "";
-  };
-
-  const modelNameField = textField(t("模型名称"), formModel, () => undefined, { placeholder: cloudMode ? t("输入模型 ID") : t("例如 qwen2.5:7b"), hint: t("点击右侧箭头可展开候选列表；列表中没有的模型也可手动输入。") });
-  modelNameField.input.id = "settings-model-name";
-  const catalogConnection = modelCatalogConnectionForRole(role);
-  const renderedBaseUrl = baseUrlField.input.value;
-  // 模型列表属于「服务商 + Base URL」这个端点，和模型名无关：换个模型名不该把刚获取的
-  // 列表清掉（以前每次保存都会清，于是从列表里选了一个模型之后，箭头里就只剩一个
-  // 「服务商推荐型号」，想换回别的只能再获取一遍）。反过来，表单里换了服务商或地址，
-  // 列表就不再属于它，候选必须立刻消失，不能等重画——以前换到 B 家后箭头里列的
-  // 还是 A 家的模型。
-  const catalogStillMatches = () => modelCatalogConnection[role] === catalogConnection
-    && providerSelectEl.value === formProvider
-    && baseUrlField.input.value === renderedBaseUrl;
-  const currentCatalog = () => (catalogStillMatches() ? modelCatalog[role] || [] : []);
-  // 原来挂的是原生 <datalist>：候选只在输入框获得焦点且内容匹配时才冒出来，长得像一
-  // 条灰色系统条，跟这一页其余的下拉完全不是一套东西，用户也找不到「怎么把它调出来」。
-  // 改成输入框右侧一个箭头按钮，点开走 openMenu，和「浏览」那类锚定菜单同一套外观。
-  attachModelNameDropdown(modelNameField.input, currentCatalog);
-  baseUrlField.input.addEventListener("input", () => {
-    const normalizedInput = baseUrlField.input.value.trim().replace(/\/+$/, "").toLowerCase();
-    const normalizedSelected = (selectedBaseUrlOption?.url ?? "").trim().replace(/\/+$/, "").toLowerCase();
-    if (!selectedBaseUrlOption || normalizedInput !== normalizedSelected) {
-      selectedBaseUrlOption = baseUrlOptionFor(providerSelectEl.value, baseUrlField.input.value);
-    }
-    paintKeyLink();
-    paintApiKeyPlaceholder();
-  });
-  paintKeyLink();
-  // 两列：连接方式 | 服务商；模型名称 | Base URL；API 密钥 | 文本请求协议；连接名称整行。
-  // 都要等 modelNameField 建好之后再挂进 DOM，因为 onProviderChange 的闭包引用它。
-  grid.append(modelNameField.root, baseUrlField.root);
-  detailBody.append(grid);
-
+  let providerSelectEl: HTMLSelectElement;
+  let baseUrlInput: HTMLInputElement | null = null;
+  let apiKeyField: HTMLInputElement | null = null;
   let apiModeSelect: HTMLSelectElement | null = null;
   let apiModeRoot: HTMLElement | null = null;
-  if (cloudMode) {
-    const apiModeField = selectField(
-      t("文本请求协议"),
-      [
-        { value: "auto", label: t("自动识别") },
-        { value: "chat", label: "Chat Completions" },
-        { value: "responses", label: "Responses" },
-      ],
-      text(following ? followConnection?.api_mode || selected?.api_mode : selected?.connection_mode === "cloud" ? selected.api_mode : selected?.own_cloud_api_mode || (selected ? "auto" : rolePayload.api_mode), "auto"),
-      () => undefined,
-      { disabled: following, hint: t("如不确定，请选择「自动识别」；仅在服务商明确要求时手动指定。") },
-    );
-    apiModeSelect = apiModeField.select;
-    apiModeRoot = apiModeField.root;
-  }
+  let subFields: SubscriptionFormResult | null = null;
+  let paintApiKeyPlaceholder: (connection?: PoolConnection | null) => void = () => {};
+  let saveFormNowRef: () => void = () => {};
 
-  // 全服务商自适应思考档位：紧接在 API 密钥 / 文本请求协议下方、连接名称上方，跨两列展示。
-  // 不支持可调思考档位或模型名为空时 0 高度隐藏；支持时动态浮现真实档位胶囊，点选即自动保存。
+  const catalogConnection = modelCatalogConnectionForRole(role);
+  const modelNameField = textField(
+    t("模型名称"),
+    formModel,
+    () => undefined,
+    {
+      placeholder: subscriptionMode || cloudMode ? t("输入模型 ID") : t("例如 qwen2.5:7b"),
+      hint: t("点击右侧箭头可展开候选列表；列表中没有的模型也可手动输入。"),
+    },
+  );
+  modelNameField.input.id = "settings-model-name";
+
+  const labelField = textField(t("连接名称"), selected?.label ?? "", () => undefined, { placeholder: t("例如 主账号 / 备用厂商") });
+  const connectionLabelField = labelField.input;
+  connectionLabelField.id = "settings-model-connection-label";
+  if (!subscriptionMode) labelField.root.classList.add("span2");
+
+  // 全服务商自适应思考档位：不支持可调思考档位或模型名为空时 0 高度隐藏；支持时动态浮现真实档位胶囊。
   let currentThinkingValue = text(selected?.own_thinking, "auto");
   const thinkingSegHost = document.createElement("div");
   const thinkingRow = createField(t("思考档位"), thinkingSegHost);
@@ -919,6 +811,300 @@ export function renderModelsPage(host: HTMLElement): void {
   thinkingRow.querySelector("label")?.append(
     hintBadge(t("控制模型回复前的推理深度。文档翻译通常选择推荐档位更快、更省费用，且格式更稳定。")),
   );
+
+  let renderedBaseUrl = "";
+  let catalogStillMatches: () => boolean = () => false;
+
+  if (subscriptionMode) {
+    setApplyProviderDerivedState(() => {});
+    subFields = buildSubscriptionFormFields({
+      role,
+      selected,
+      formSubProvider,
+      formSubAccountId,
+      formSubAccountLabel,
+      formSubConcurrency,
+      onProviderChanged: (nextProvider) => {
+        if (nextProvider !== formSubProvider) modelNameField.input.value = "";
+      },
+      onConcurrencyChanged: () => {
+        saveFormNowRef();
+      },
+      onAccountBound: async ({ provider: nextProvider, accountId, accountLabel, models }) => {
+        if (!selected) return;
+        await reRenderAfter(async () => {
+          const form = readModelForm();
+          form.subProvider = nextProvider;
+          form.provider = nextProvider;
+          form.subAccountId = accountId;
+          form.subAccountLabel = accountLabel;
+          await queueModelFormSave(() => saveModel(form, { silent: true }));
+          if (models && models.length) {
+            modelCatalog[role] = models;
+            modelCatalogMessage[role] = t("已获取 {0} 个可用模型。", models.length);
+            modelCatalogConnection[role] = modelCatalogConnectionForRole(role);
+          }
+        }, { preserveDraft: false });
+      },
+      onAccountSignedOut: async () => {
+        await reRenderAfter(async () => {
+          await refreshModelRoles();
+          await refreshSettings();
+          clearModelCatalog(role, t("订阅账号已退出，请重新登录后获取模型列表。"));
+        }, { preserveDraft: false });
+      },
+    });
+    providerSelectEl = subFields.providerSelectEl;
+    renderedBaseUrl = formSubAccountId;
+    catalogStillMatches = () => modelCatalogConnection[role] === catalogConnection
+      && providerSelectEl.value === formSubProvider
+      && (subFields?.getSubAccountId() ?? "") === formSubAccountId;
+    const currentCatalog = () => (catalogStillMatches() ? modelCatalog[role] || [] : []);
+    attachModelNameDropdown(modelNameField.input, currentCatalog);
+
+    // 订阅账号两列：订阅服务商 | 账号授权状态；模型名称 | 该账号并发上限；思考档位（整行）；连接名称 | 状态与用量
+    grid.append(
+      subFields.providerFieldRoot,
+      subFields.authFieldRoot,
+      modelNameField.root,
+      subFields.concurrencyFieldRoot,
+      thinkingRow,
+      labelField.root,
+      subFields.statusFieldRoot,
+    );
+    detailBody.append(grid);
+  } else {
+    // onChange 需要拿到下面才创建的 baseUrlField，用可变引用打个转 —— select 的 change
+    // 事件只会在用户真的切换了选项时触发一次，天然满足「只在切换动作发生时重填，不覆盖
+    // 用户已手填内容」的要求（初次渲染、其他按钮触发的重画都不会 fire change）。
+    let onProviderChange: (value: string) => void = () => {};
+    setApplyProviderDerivedState(() => {});
+    const providerChoices = following && followedMode === "subscription" && formProvider && !providers.includes(formProvider)
+      ? [formProvider, ...providers]
+      : providers;
+    const providerFieldHandle = selectField(
+      cloudMode ? t("服务商") : t("本地运行器"),
+      providerChoices.map((item) => ({ value: item, label: providerLabel(item) })),
+      formProvider,
+      (value) => onProviderChange(value),
+      { disabled: following },
+    );
+    providerSelectEl = providerFieldHandle.select;
+    providerSelectEl.id = "settings-model-provider";
+    // Whose form this is.  The draft restore compares it, so a re-render that
+    // lands on a different connection drops the draft instead of transplanting
+    // it — see MODEL_FORM_DRAFT_FIELD_IDS.
+    providerSelectEl.dataset.formScope = `${role}|${cloudMode ? "cloud" : "local"}|${selected?.id ?? ""}`;
+    grid.append(providerFieldHandle.root);
+    // 「获取 ↗ API 密钥」：打开所选服务商创建密钥的控制台，注册账号、建密钥都在那里。
+    // 自定义配置、跟随别的用途、本地模型没有这一页，不显示。
+    let selectedBaseUrlOption: BaseUrlOption | null = cloudMode && !following
+      ? baseUrlOptionFor(formProvider, formBaseUrl)
+      : null;
+    const keyLink = document.createElement("button");
+    keyLink.type = "button";
+    keyLink.className = "resume-link";
+    keyLink.textContent = t("获取 ↗ API 密钥");
+    providerFieldHandle.root.querySelector("label")?.append(keyLink);
+    const keyPage = () => (cloudMode && !following
+      ? apiKeyPageFor(providerSelectEl.value, baseUrlField?.input.value ?? formBaseUrl, selectedBaseUrlOption)
+      : "");
+    const paintKeyLink = () => {
+      const url = keyPage();
+      keyLink.hidden = !url;
+      keyLink.title = url;
+    };
+    keyLink.addEventListener("click", () => {
+      const url = keyPage();
+      if (url) void openExternalUrl(url);
+    });
+
+    const baseUrlDisabledByProvider = cloudMode && providerBaseUrlDisabled.has(formProvider);
+    const baseUrlField = textField(
+      "Base URL",
+      baseUrlDisabledByProvider ? "" : formBaseUrl,
+      () => undefined,
+      {
+        placeholder: baseUrlDisabledByProvider ? disabledBaseUrlPlaceholder() : "https://.../v1",
+        disabled: following || baseUrlDisabledByProvider,
+      },
+    );
+    baseUrlField.input.id = "settings-model-base-url";
+    baseUrlInput = baseUrlField.input;
+    // 地址有讲究的服务商（小米 MiMo、阿里百炼、火山方舟等：套餐地址和按量付费地址不同）
+    // 在 Base URL 旁挂一个「?」说明，跟着所选服务商换；跟随别的用途、本地模型不显示。
+    const baseUrlLabel = baseUrlField.root.querySelector("label");
+    let baseUrlHint: HTMLElement | null = null;
+    const paintBaseUrlHint = (provider: string) => {
+      baseUrlHint?.remove();
+      baseUrlHint = null;
+      const hint = cloudMode && !following ? baseUrlHintFor(provider) : "";
+      if (hint && baseUrlLabel) {
+        baseUrlHint = hintBadge(hint);
+        baseUrlLabel.append(baseUrlHint);
+      }
+    };
+    // 同一类服务商的常用地址（各家 Coding Plan / Token Plan 与按量付费 API）做成下拉，点箭头
+    // 选；输入框照样能手填。没有常用地址的服务商不出箭头，外观和以前一样。
+    const baseUrlCombo = document.createElement("div");
+    baseUrlCombo.className = "combo";
+    baseUrlField.input.parentElement?.insertBefore(baseUrlCombo, baseUrlField.input);
+    baseUrlCombo.append(baseUrlField.input);
+    const baseUrlCaret = document.createElement("button");
+    baseUrlCaret.type = "button";
+    baseUrlCaret.className = "combo-caret";
+    baseUrlCaret.setAttribute("aria-label", t("展开常用地址"));
+    baseUrlCaret.title = t("从常用地址中选择");
+    baseUrlCaret.append(icon("chev", { size: "sm" }));
+    baseUrlCombo.append(baseUrlCaret);
+    const baseUrlPlanNote = document.createElement("p");
+    baseUrlPlanNote.className = "field-note";
+    baseUrlPlanNote.textContent = t("部分编程 / 套餐计划限交互式编程工具使用，大批量翻译可能触发限流。");
+    baseUrlField.root.append(baseUrlPlanNote);
+    let baseUrlOptionsProvider = formProvider;
+    baseUrlCaret.addEventListener("click", () => {
+      const options = baseUrlOptionsFor(baseUrlOptionsProvider);
+      if (!options.length || baseUrlField.input.disabled) return;
+      openMenu(
+        baseUrlCombo,
+        options.map((option) => ({
+          label: option.label,
+          description: option.url,
+          onSelect: () => {
+            selectedBaseUrlOption = option;
+            baseUrlField.input.value = option.url;
+            baseUrlField.input.dispatchEvent(new Event("input", { bubbles: true }));
+            baseUrlField.input.dispatchEvent(new Event("change", { bubbles: true }));
+          },
+        })),
+        { width: baseUrlCombo.getBoundingClientRect().width, maxHeight: 280 },
+      );
+    });
+    const paintBaseUrlOptions = (provider: string) => {
+      baseUrlOptionsProvider = provider;
+      const options = cloudMode && !following ? baseUrlOptionsFor(provider) : [];
+      baseUrlCaret.hidden = !options.length;
+      baseUrlCombo.classList.toggle("no-caret", baseUrlCaret.hidden);
+      baseUrlPlanNote.hidden = !options.some((option) => option.is_plan);
+    };
+    paintBaseUrlHint(formProvider);
+    paintBaseUrlOptions(formProvider);
+    // 只改 Base URL 的可填性和占位符，不动它的值——草稿回填时要按服务商重放这段联动，
+    // 但绝不能把用户刚敲的 Base URL 冲掉。
+    setApplyProviderDerivedState((value) => {
+      if (!cloudMode) return;
+      paintBaseUrlHint(value);
+      paintBaseUrlOptions(value);
+      if (providerBaseUrlDisabled.has(value)) {
+        selectedBaseUrlOption = null;
+        baseUrlField.input.disabled = true;
+        baseUrlField.input.placeholder = disabledBaseUrlPlaceholder();
+        paintKeyLink();
+        paintApiKeyPlaceholder();
+        return;
+      }
+      baseUrlField.input.disabled = following;
+      baseUrlField.input.placeholder = "https://.../v1";
+      selectedBaseUrlOption = baseUrlOptionFor(value, baseUrlField.input.value);
+      paintKeyLink();
+      paintApiKeyPlaceholder();
+    });
+    onProviderChange = (value) => {
+      if (!cloudMode) {
+        // 本地运行器换人时 Base URL 也得跟着换：Ollama 和 LM Studio 监听的是不同端口，
+        // 留着旧地址会被失焦自动保存原样存下去，之后每次「测试连接」都失败，而界面上
+        // 没有一处提示地址不对。语义和云端那支一致——只在切换动作真的发生时重填，
+        // 没有预设的自定义本地服务保持原样，不拿空字符串洗掉用户填的值。
+        const localDefault = LOCAL_PROVIDER_BASE_URL_DEFAULTS[value];
+        if (localDefault) baseUrlField.input.value = localDefault;
+        return;
+      }
+      baseUrlField.input.value = providerBaseUrlDisabled.has(value)
+        ? ""
+        : providerBaseUrlDefaults[value] ?? "";
+      applyProviderDerivedState(value);
+      // 换了服务商就清空模型名称：A 家的模型 ID 拿到 B 家去必定报错。不预填任何型号，
+      // 各家换代太快，写死的推荐很快过时；由用户获取模型列表后自己选。换到自定义配置
+      // （各家自建网关）时保持原样，不拿空字符串去洗掉用户填的值。
+      if (value !== "custom_openai") modelNameField.input.value = "";
+    };
+
+    renderedBaseUrl = baseUrlField.input.value;
+    // 模型列表属于「服务商 + Base URL」这个端点，和模型名无关：换个模型名不该把刚获取的
+    // 列表清掉（以前每次保存都会清，于是从列表里选了一个模型之后，箭头里就只剩一个
+    // 「服务商推荐型号」，想换回别的只能再获取一遍）。反过来，表单里换了服务商或地址，
+    // 列表就不再属于它，候选必须立刻消失，不能等重画——以前换到 B 家后箭头里列的
+    // 还是 A 家的模型。
+    catalogStillMatches = () => modelCatalogConnection[role] === catalogConnection
+      && providerSelectEl.value === formProvider
+      && baseUrlField.input.value === renderedBaseUrl;
+    const currentCatalog = () => (catalogStillMatches() ? modelCatalog[role] || [] : []);
+    // 原来挂的是原生 <datalist>：候选只在输入框获得焦点且内容匹配时才冒出来，长得像一
+    // 条灰色系统条，跟这一页其余的下拉完全不是一套东西，用户也找不到「怎么把它调出来」。
+    // 改成输入框右侧一个箭头按钮，点开走 openMenu，和「浏览」那类锚定菜单同一套外观。
+    attachModelNameDropdown(modelNameField.input, currentCatalog);
+    baseUrlField.input.addEventListener("input", () => {
+      const normalizedInput = baseUrlField.input.value.trim().replace(/\/+$/, "").toLowerCase();
+      const normalizedSelected = (selectedBaseUrlOption?.url ?? "").trim().replace(/\/+$/, "").toLowerCase();
+      if (!selectedBaseUrlOption || normalizedInput !== normalizedSelected) {
+        selectedBaseUrlOption = baseUrlOptionFor(providerSelectEl.value, baseUrlField.input.value);
+      }
+      paintKeyLink();
+      paintApiKeyPlaceholder();
+    });
+    paintKeyLink();
+    // 两列：连接方式 | 服务商；模型名称 | Base URL；API 密钥 | 文本请求协议；连接名称整行。
+    // 都要等 modelNameField 建好之后再挂进 DOM，因为 onProviderChange 的闭包引用它。
+    grid.append(modelNameField.root, baseUrlField.root);
+    detailBody.append(grid);
+
+    if (cloudMode) {
+      const apiModeField = selectField(
+        t("文本请求协议"),
+        [
+          { value: "auto", label: t("自动识别") },
+          { value: "chat", label: "Chat Completions" },
+          { value: "responses", label: "Responses" },
+        ],
+        text(following ? followConnection?.api_mode || selected?.api_mode : selected?.connection_mode === "cloud" ? selected.api_mode : selected?.own_cloud_api_mode || (selected ? "auto" : rolePayload.api_mode), "auto"),
+        () => undefined,
+        { disabled: following, hint: t("如不确定，请选择「自动识别」；仅在服务商明确要求时手动指定。") },
+      );
+      apiModeSelect = apiModeField.select;
+      apiModeRoot = apiModeField.root;
+
+      const currentKeyPrefixHint = () => {
+        if (!cloudMode || following) return "";
+        const activeOption = selectedBaseUrlOption ?? baseUrlOptionFor(providerSelectEl.value, baseUrlField.input.value);
+        return activeOption?.key_prefix_hint ?? "";
+      };
+      const preview = text(selected?.api_key_preview);
+      const keyInput = document.createElement("input");
+      keyInput.type = "password";
+      keyInput.autocomplete = "off";
+      // 已保存的密钥直接以掩码当占位符摆在框里，不再在下面挂一行注释：注释和输入框
+      // 中间隔着一段空白，「已保存」和「这个框是空的」看上去像在说两件互相矛盾的事。
+      keyInput.placeholder = apiKeyPlaceholder(selected, following, preview, currentKeyPrefixHint());
+      keyInput.disabled = following;
+      keyInput.id = "settings-model-api-key";
+      apiKeyField = keyInput;
+      paintApiKeyPlaceholder = (connection = selected) => {
+        keyInput.placeholder = apiKeyPlaceholder(
+          connection,
+          following,
+          text(connection?.api_key_preview),
+          currentKeyPrefixHint(),
+        );
+      };
+      const keyField = fieldWithHint(t("API 密钥"), keyInput, t("留空表示沿用已保存的密钥；密钥仅保存在本机密钥存储中，不随配置导出（选择「导出（含密钥）」时除外）。"));
+      grid.append(keyField);
+    }
+    if (apiModeRoot) grid.append(apiModeRoot);
+    grid.append(thinkingRow);
+    grid.append(labelField.root);
+  }
+
+  const currentCatalog = () => (catalogStillMatches() ? modelCatalog[role] || [] : []);
 
   const selectedServerCap = (() => {
     const rawCap = (selected as unknown as JsonObject | null)?.thinking_capability;
@@ -939,7 +1125,7 @@ export function renderModelsPage(host: HTMLElement): void {
       return;
     }
     const activeProvider = providerSelectEl.value;
-    const activeBaseUrl = baseUrlField.input.value;
+    const activeBaseUrl = baseUrlInput?.value ?? "";
     const activeModel = modelNameField.input.value.trim();
     const liveCatalogCaps = catalogStillMatches() ? modelCatalogCapabilities[role] : null;
     let effectiveCaps = liveCatalogCaps;
@@ -1004,54 +1190,20 @@ export function renderModelsPage(host: HTMLElement): void {
     }
   };
 
-  const labelField = textField(t("连接名称"), selected?.label ?? "", () => undefined, { placeholder: t("例如 主账号 / 备用厂商") });
-  const connectionLabelField = labelField.input;
-  connectionLabelField.id = "settings-model-connection-label";
-  labelField.root.classList.add("span2");
-
-  let apiKeyField: HTMLInputElement | null = null;
-  const currentKeyPrefixHint = () => {
-    if (!cloudMode || following) return "";
-    const activeOption = selectedBaseUrlOption ?? baseUrlOptionFor(providerSelectEl.value, baseUrlField.input.value);
-    return activeOption?.key_prefix_hint ?? "";
-  };
-  if (cloudMode) {
-    const preview = text(selected?.api_key_preview);
-    const keyInput = document.createElement("input");
-    keyInput.type = "password";
-    keyInput.autocomplete = "off";
-    // 已保存的密钥直接以掩码当占位符摆在框里，不再在下面挂一行注释：注释和输入框
-    // 中间隔着一段空白，「已保存」和「这个框是空的」看上去像在说两件互相矛盾的事。
-    keyInput.placeholder = apiKeyPlaceholder(selected, following, preview, currentKeyPrefixHint());
-    keyInput.disabled = following;
-    keyInput.id = "settings-model-api-key";
-    apiKeyField = keyInput;
-    paintApiKeyPlaceholder = (connection = selected) => {
-      keyInput.placeholder = apiKeyPlaceholder(
-        connection,
-        following,
-        text(connection?.api_key_preview),
-        currentKeyPrefixHint(),
-      );
-    };
-    const keyField = fieldWithHint(t("API 密钥"), keyInput, t("留空表示沿用已保存的密钥；密钥仅保存在本机密钥存储中，不随配置导出（选择「导出（含密钥）」时除外）。"));
-    grid.append(keyField);
-  }
-  if (apiModeRoot) grid.append(apiModeRoot);
-  grid.append(thinkingRow);
-  grid.append(labelField.root);
   paintThinkingRow(false);
   modelNameField.input.addEventListener("input", () => paintThinkingRow(true));
   modelNameField.input.addEventListener("change", () => paintThinkingRow(true));
   providerSelectEl.addEventListener("change", () => queueMicrotask(() => paintThinkingRow(true)));
-  baseUrlField.input.addEventListener("input", () => paintThinkingRow(true));
-  baseUrlField.input.addEventListener("change", () => paintThinkingRow(true));
+  baseUrlInput?.addEventListener("input", () => paintThinkingRow(true));
+  baseUrlInput?.addEventListener("change", () => paintThinkingRow(true));
 
   // 速率与重试不再按模型设置（v38 起在「翻译参数」里按文件类型设置），这里只留一句说明
   // 指过去。清洗记忆库没有对应的设置项，只说自动保存。
   const rateNote = document.createElement("p");
   rateNote.className = "sec-note rate-pointer";
-  if (role === "cleaner") {
+  if (subscriptionMode) {
+    rateNote.textContent = t("离开输入框后自动保存。订阅账号实际并发取「翻译参数」与「该账号并发上限」中的较小值；周期额度耗尽时自动切到备用连接。");
+  } else if (role === "cleaner") {
     rateNote.textContent = t("离开输入框后自动保存，也可点「保存配置」立即保存。");
   } else {
     rateNote.append(document.createTextNode(t("离开输入框后自动保存，也可点「保存配置」立即保存。速率与重试在「翻译参数」中按文件类型设置。")));
@@ -1170,12 +1322,18 @@ export function renderModelsPage(host: HTMLElement): void {
     secondaryId,
     selectedId: selected?.id ?? "",
     provider: providerSelectEl.value,
-    baseUrl: baseUrlField.input.value,
+    baseUrl: baseUrlInput?.value ?? "",
     model: modelNameField.input.value,
     apiKey: apiKeyField?.value ?? "",
     connectionLabel: connectionLabelField.value,
     apiMode: apiModeSelect?.value ?? "auto",
     thinking: currentThinkingValue,
+    ...(subscriptionMode && subFields ? {
+      subProvider: providerSelectEl.value,
+      subAccountId: subFields.getSubAccountId(),
+      subAccountLabel: subFields.getSubAccountLabel(),
+      subMaxConcurrency: subFields.getSubMaxConcurrency(),
+    } : {}),
   });
   setSubmitModelForm(() => {
     const form = readModelForm();
@@ -1235,8 +1393,9 @@ export function renderModelsPage(host: HTMLElement): void {
       }
     });
   };
+  saveFormNowRef = saveFormNow;
   saveThinkingSelection = () => saveFormNow();
-  for (const field of [providerSelectEl, baseUrlField.input, modelNameField.input, connectionLabelField, apiKeyField, apiModeSelect]) {
+  for (const field of [providerSelectEl, baseUrlInput, modelNameField.input, connectionLabelField, apiKeyField, apiModeSelect]) {
     field?.addEventListener("change", autoSaveOnBlur);
   }
 
@@ -1294,6 +1453,7 @@ export function renderModelsPage(host: HTMLElement): void {
     selected
     && attemptKey
     && !autoCatalogAttempted.has(attemptKey)
+    && (!subscriptionMode || isSubscriptionComponentInstalled())
     && canAutoFetchModelCatalog({
       following,
       accessDirty: accessDirty(),
@@ -1323,9 +1483,10 @@ export function renderModelsPage(host: HTMLElement): void {
       if (!detailCard.isConnected || !catalogStillMatches()) return;
       const activeEl = document.activeElement;
       const isTyping = activeEl === modelNameField.input
-        || activeEl === baseUrlField.input
+        || activeEl === baseUrlInput
         || activeEl === apiKeyField
-        || activeEl === connectionLabelField;
+        || activeEl === connectionLabelField
+        || activeEl === subFields?.concurrencyInput;
       if (isTyping) return;
       modelNameField.root.querySelector<HTMLButtonElement>(".combo-caret")?.dispatchEvent(new Event("pointerenter"));
       paintStatus(activeConnection(role));
@@ -1335,19 +1496,27 @@ export function renderModelsPage(host: HTMLElement): void {
     });
   }
 
-  // 多个任务同时运行：全局行为，不属于某个用途，放在页底。
+  // 多个任务同时运行 + 订阅登录运行组件：全局行为，不属于某个用途，放在页底。
+  const subscriptionFeature = isSubscriptionFeatureEnabled();
+  if (subscriptionFeature) {
+    const hasAnySubConnection = MODEL_ROLE_ORDER.some((r) => roleConnections(r).some((c) => c.connection_mode === "subscription"));
+    ensureSubscriptionUiData({ loadAccounts: hasAnySubConnection || subscriptionMode });
+  }
   const spreadSw = createSwitch({
     checked: Boolean(settings?.spread_tasks_across_connections),
     onChange: (checked) => void reRenderAfter(() => persistSettings({ spread_tasks_across_connections: checked })),
   });
   spreadSw.setAttribute("aria-label", t("多个任务同时运行时分散到不同连接"));
   const spreadSec = sec();
-  spreadSec.body.append(optRow({
-    title: t("多个任务同时运行时分散到不同连接"),
-    hint: t("关闭时，所有任务均使用主用连接，其他连接仅作故障切换备用；开启后，同时运行的任务各自占用一条空闲连接。"),
-    desc: t("多个任务共用同一条连接时，请求会叠加，可能被服务商限速，费用也会增加。"),
-    control: spreadSw,
-  }));
+  spreadSec.body.append(
+    optRow({
+      title: t("多个任务同时运行时分散到不同连接"),
+      hint: t("关闭时，所有任务均使用主用连接，其他连接仅作故障切换备用；开启后，同时运行的任务各自占用一条空闲连接。"),
+      desc: t("多个任务共用同一条连接时，请求会叠加，可能被服务商限速，费用也会增加。"),
+      control: spreadSw,
+    }),
+    ...(subscriptionFeature ? [buildSubscriptionComponentRow()] : []),
+  );
   host.append(spreadSec.root);
 }
 
@@ -1401,7 +1570,13 @@ function buildRoleSeg(): HTMLElement {
     const scope = following
       ? t("跟随{0}", MODEL_ROLE_SHORT_LABELS[primarySource] || primarySource)
       : MODEL_ROLE_SCOPES[role] || "";
-    const modeSummary = modelName || (following ? "" : primary?.connection_mode === "local" ? t("本地模型") : primary ? t("云端 API") : t("未配置"));
+    const modeSummary = modelName || (following
+      ? ""
+      : primary?.connection_mode === "subscription"
+        ? t("订阅账号")
+        : primary?.connection_mode === "local"
+          ? t("本地模型")
+          : primary ? t("云端 API") : t("未配置"));
     const span = document.createElement("span");
     span.className = "role-sub";
     const uses = MODEL_ROLE_USES[role];
@@ -1478,8 +1653,18 @@ function buildConnectionListCard(role: string): HTMLElement {
     return list;
   }
   for (const [index, connection] of connections.entries()) {
-    const tone = connection.availability_status === "available"
-      ? "ok" : connection.availability_status === "unavailable" ? "warn" : "mute";
+    const isSub = connection.connection_mode === "subscription";
+    const subStatus = isSub ? subscriptionConnectionStatusView(connection) : null;
+    const tone = isSub && subStatus
+      ? (subStatus.dotTone === "danger"
+        ? "danger"
+        : connection.availability_status === "available" && subStatus.kind === "signed_in"
+          ? "ok"
+          : connection.availability_status === "unavailable" || subStatus.kind !== "signed_in"
+            ? "warn"
+            : "mute")
+      : (connection.availability_status === "available"
+        ? "ok" : connection.availability_status === "unavailable" ? "warn" : "mute");
     const dot = document.createElement("span");
     dot.className = `cd ${tone}`;
     const name = document.createElement("b");
@@ -1488,7 +1673,10 @@ function buildConnectionListCard(role: string): HTMLElement {
     // 灰字「服务商 · 模型」：跟随行显示的是来源连接的服务商。
     const meta = document.createElement("span");
     meta.className = `conn-meta ${FIT_CLIP}`;
-    meta.textContent = [providerLabel(connection.provider), connection.model].filter(Boolean).join(" · ");
+    const providerText = isSub
+      ? subscriptionProviderShortLabel(connection.sub_provider || connection.provider)
+      : providerLabel(connection.provider);
+    meta.textContent = [providerText, connection.model].filter(Boolean).join(" · ");
     meta.title = meta.textContent;
     const chips: HTMLElement[] = [];
     if (index === 0) chips.push(createChip({ label: t("主用"), tone: "tint" }));
@@ -1497,7 +1685,21 @@ function buildConnectionListCard(role: string): HTMLElement {
     const followChip = t("跟随{0}", MODEL_ROLE_LABELS[connection.source_role || ""] || connection.source_role || t("其他用途"));
     if (connection.connection_mode === "follow" && name.textContent !== followChip) chips.push(createChip({ label: followChip, tone: "tint" }));
     if (connection.connection_mode === "local") chips.push(createChip({ label: t("本地"), tone: "mute" }));
-    if (!connection.has_api_key && !LOCAL_PROVIDERS.includes(connection.provider)) {
+    if (isSub && subStatus) {
+      chips.push(createChip({ label: t("订阅账号"), tone: "tint" }));
+      if (subStatus.kind === "unsigned") {
+        chips.push(createChip({ label: subStatus.chipLabel, tone: subStatus.chipTone }));
+      } else {
+        const conc = clampSubscriptionConcurrency(connection.sub_max_concurrency);
+        chips.push(createChip({
+          label: t("并发≤{0}", conc),
+          tone: isHighSubscriptionConcurrency(conc) ? "warn" : "mute",
+        }));
+        if (subStatus.kind !== "signed_in") {
+          chips.push(createChip({ label: subStatus.chipLabel, tone: subStatus.chipTone }));
+        }
+      }
+    } else if (!connection.has_api_key && !LOCAL_PROVIDERS.includes(connection.provider)) {
       chips.push(createChip({ label: t("无密钥"), tone: "warn" }));
     }
     // 测试结论：通过是绿的，没通过才是需要人处理的橙色；没测过不挂。
@@ -1571,11 +1773,21 @@ async function saveModel(
   // 跟随行的端点属于来源连接。把界面上展示的有效端点一并提交，会把它写进本行的
   // 独立配置，并在切回云端时覆盖用户原先保存的服务商与地址。
   if (!following) {
-    body.provider = form.provider;
-    body.base_url = form.baseUrl;
-    body.api_mode = form.apiMode;
-    body.thinking = form.thinking;
-    if (form.apiKey && connectionMode === "cloud") body.api_key = form.apiKey;
+    if (connectionMode === "subscription") {
+      const subProvider = form.subProvider || form.provider || DEFAULT_SUBSCRIPTION_PROVIDER;
+      body.provider = subProvider;
+      body.sub_provider = subProvider;
+      if (form.subAccountId !== undefined) body.sub_account_id = form.subAccountId;
+      if (form.subAccountLabel !== undefined) body.sub_account_label = form.subAccountLabel;
+      body.sub_max_concurrency = clampSubscriptionConcurrency(form.subMaxConcurrency);
+      body.thinking = form.thinking;
+    } else {
+      body.provider = form.provider;
+      body.base_url = form.baseUrl;
+      body.api_mode = form.apiMode;
+      body.thinking = form.thinking;
+      if (form.apiKey && connectionMode === "cloud") body.api_key = form.apiKey;
+    }
   }
   const problemsBefore = otherRoleProblems(role);
   modelRoles[role] = await client.request<JsonObject>(
@@ -1605,7 +1817,13 @@ async function saveModel(
   // /api/data/health，本次会话内横幅永远不露面——丢 Key 的提示必须在丢的那一刻
   // 给。失败静默，语义与 bootstrap 那次一致。
   void refreshDataHealth(mountToken);
-  if (!opts.silent) showToast({ message: t("连接已保存。密钥仅写入本机密钥存储。") });
+  if (!opts.silent) {
+    showToast({
+      message: connectionMode === "subscription"
+        ? t("订阅连接已保存。")
+        : t("连接已保存。密钥仅写入本机密钥存储。"),
+    });
+  }
 }
 
 async function testConnectionRow(role: string, connectionId: string): Promise<void> {
