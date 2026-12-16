@@ -759,3 +759,227 @@ def test_find_layout_merges_world_index_matches_obstacle_index(tmp_path: Path, m
     assert "配电房控制室" not in merged_texts and "水泵房值班室" not in merged_texts
     assert "施工要求" not in merged_texts
     assert [(g.kind, g.unit_ids, g.text) for g in fast] == [(g.kind, g.unit_ids, g.text) for g in slow]
+
+
+# ── 6. 超大/退化包围盒与 NaN/inf 防护（v11.4.0 4# 卡死回归） ─────────────────────────
+
+
+def test_spatial_grid_huge_bbox_matches_brute_force_and_stays_fast():
+    from core.cad_bilingual_v3 import (
+        DxfTextGeometry,
+        _CoarseBoxIndex,
+        _CompanionIndex,
+        _lowest_companion_bottom,
+        _TextCenterIndex,
+    )
+    from core.cad_layout_units import _Box, _BoxGrid
+
+    # 同时含细网格小物件与进 _CoarseBoxIndex 的大物件，验证退回线性扫描时不漏不重。
+    text_boxes = [
+        OrientedBox(10.0, 10.0, 8.0, 2.5, 0.0),
+        OrientedBox(500.0, 500.0, 400.0, 300.0, 0.0),  # > 256 格，进 _text_big
+        OrientedBox(-200.0, 30.0, 12.0, 3.0, 25.0),
+    ]
+    hard_segs = [
+        (5.0, 5.0, 15.0, 5.0),
+        (-1000.0, 20.0, 2000.0, 20.0),  # 贯穿长线，进 _hard_big
+    ]
+    bg_segs = [
+        (0.0, 0.0, 4.0, 4.0),
+        (8.0, 12.0, 12.0, 8.0),
+        (-2000.0, -50.0, 3000.0, 50.0),  # 贯穿长线，进 _bg_big
+        (1e5, 1e5, 1e5 + 10.0, 1e5 + 10.0),
+    ]
+    grid = _SpatialGridIndex(1.0, hard_segs, bg_segs, text_boxes)
+
+    huge_boxes = [
+        OrientedBox(0.0, 0.0, 1e9, 1e9, 0.0),
+        OrientedBox(0.0, 10.0, 1e9, 20.0, 0.0),  # 极宽扁条
+        OrientedBox(50.0, 50.0, 1e9, 100.0, 35.0),  # 旋转超大框
+        OrientedBox(0.0, 1e12, 1e9, 10.0, 0.0),  # 远离全部障碍（应返回 False / 0）
+    ]
+
+    started = time.perf_counter()
+    for cand in huge_boxes:
+        pad = 0.5
+        padded = cand.expanded(pad, pad)
+        expected_hard = any(padded.intersects(b) for b in text_boxes) or any(
+            cand.intersects_segment(*s, pad=pad * 0.5) for s in hard_segs
+        )
+        assert grid.hits_hard_obstacle(cand, pad) is expected_hard
+
+        # text_overlap 与暴力全扫一致
+        c_min_x, c_min_y, c_max_x, c_max_y = cand.aabb()
+        c_area = max(0.0, c_max_x - c_min_x) * max(0.0, c_max_y - c_min_y)
+        exp_worst, exp_total = 0.0, 0.0
+        for b in text_boxes:
+            o_min_x, o_min_y, o_max_x, o_max_y = b.aabb()
+            w = min(c_max_x, o_max_x) - max(c_min_x, o_min_x)
+            h = min(c_max_y, o_max_y) - max(c_min_y, o_min_y)
+            if w > 0 and h > 0:
+                other = (o_max_x - o_min_x) * (o_max_y - o_min_y)
+                exp_total += w * h
+                exp_worst = max(exp_worst, w * h / max(1e-12, min(c_area, other)))
+        got_worst, got_total = grid.text_overlap(cand)
+        assert math.isclose(got_worst, exp_worst, rel_tol=1e-12, abs_tol=1e-12)
+        assert math.isclose(got_total, exp_total, rel_tol=1e-12, abs_tol=1e-12)
+
+        # count_background_crossings 与暴力全扫一致（粗网格线段不可重复计数）
+        expected_bg = sum(1 for s in bg_segs if cand.intersects_segment(*s))
+        assert grid.count_background_crossings(cand) == expected_bg
+
+    # 直接调用 _query_indices、_CoarseBoxIndex、_CompanionIndex、_SegmentBoxIndex、_TextCenterIndex、_BoxGrid
+    assert grid._query_indices(grid._text_grid, (-1e9, -1e9, 1e9, 1e9)) == {0, 2}
+
+    coarse = _CoarseBoxIndex(1.0)
+    coarse.insert(0, 0.0, 0.0, 20.0, 20.0)
+    coarse.insert(1, -1e6, -1e6, 1e6, 1e6)
+    coarse.insert(2, -1e20, -1e20, 1e20, 1e20)  # 进 _everywhere
+    assert coarse.query(-1e18, -1e18, 1e18, 1e18) == {0, 1, 2}
+
+    companions = [
+        OrientedBox(10.0, -3.5, 8.0, 2.0, 0.0),
+        OrientedBox(500.0, -4.0, 300.0, 2.0, 0.0),
+        OrientedBox(20.0, -50.0, 8.0, 2.0, 0.0),
+    ]
+    comp_idx = _CompanionIndex(companions, 1.0)
+    huge_src = OrientedBox(0.0, 0.0, 1e9, 4.0, 0.0)
+    assert comp_idx.find_below(huge_src) == _lowest_companion_bottom(huge_src, companions)
+
+    seg_idx = _SegmentBoxIndex(bg_segs, 1.0)
+    assert seg_idx.query(-1e9, -1e9, 1e9, 1e9) == bg_segs
+
+    def _geom(box: OrientedBox) -> DxfTextGeometry:
+        left, right, bottom, top = box.local_bounds()
+        return DxfTextGeometry(
+            entity_type="TEXT", text="A", clean_text="A", anchor_x=box.cx, anchor_y=box.cy,
+            rotation_deg=box.rotation_deg, height=box.height, width_factor=1.0,
+            halign=0, valign=0, attachment_point=0, ref_width=0.0, layer="0",
+            style="Standard", font_class="shx", obb=box,
+            local_left=left, local_right=right, local_bottom=bottom, local_top=top,
+        )
+
+    center_items = [(i, _geom(b)) for i, b in enumerate(text_boxes)]
+    center_idx = _TextCenterIndex(center_items, 1.0)
+    assert center_idx.query_world_aabb(-1e9, -1e9, 1e9, 1e9) == center_items
+
+    unit_boxes = [
+        _Box("u0", "A", ("SPACE", "0"), 0.0, 2.0, 0.0, 0.0, 10.0, 2.0, 1, 0),
+        _Box("u1", "B", ("SPACE", "0"), 0.0, 2.0, 500.0, 500.0, 900.0, 800.0, 1, 0),
+    ]
+    box_grid = _BoxGrid(unit_boxes)
+    assert box_grid.query(-1e9, -1e9, 1e9, 1e9) == unit_boxes
+
+    elapsed = time.perf_counter() - started
+    assert elapsed < 2.0
+
+
+def test_spatial_grid_guards_nan_inf_and_inverted_bboxes():
+    from core.cad_bilingual_v3 import (
+        DxfTextGeometry,
+        _CoarseBoxIndex,
+        _CompanionIndex,
+        _TextCenterIndex,
+    )
+    from core.cad_layout_units import _Box, _BoxGrid
+
+    valid_box = OrientedBox(0.0, 0.0, 10.0, 4.0, 0.0)
+    nan_box = OrientedBox(math.nan, 0.0, 10.0, 4.0, 0.0)
+    inf_box = OrientedBox(0.0, 0.0, math.inf, 4.0, 0.0)
+    far_inf_box = OrientedBox(math.inf, 0.0, 10.0, 4.0, 0.0)
+    valid_seg = (-5.0, 0.0, 5.0, 0.0)
+    bad_segs = [(math.nan, 0.0, 1.0, 1.0), (0.0, -math.inf, 1.0, math.inf)]
+
+    started = time.perf_counter()
+
+    # 非有限 cell_size 与含 NaN/inf 的障碍不会崩溃
+    grid = _SpatialGridIndex(math.nan, [valid_seg, *bad_segs], [valid_seg, *bad_segs], [valid_box, nan_box, inf_box])
+    grid.add_text_box(nan_box)
+    grid.add_text_box(inf_box)
+    assert grid.hits_hard_obstacle(valid_box, 0.1) is True
+    for bad in (nan_box, inf_box, far_inf_box):
+        assert grid.hits_hard_obstacle(bad, 0.1) is False
+        assert grid.text_overlap(bad) == (0.0, 0.0)
+        assert grid.count_background_crossings(bad) == 0
+    assert grid.hits_hard_obstacle(valid_box, math.nan) is False
+    assert grid.hits_hard_obstacle(valid_box, math.inf) is False
+
+    # 倒置超大框（X 宽 1e9、Y 倒置导致面积乘积为负）必须瞬间返回空，不能绕过 4096 上限
+    fine_grid = _SpatialGridIndex(10.0, [valid_seg], [valid_seg], [valid_box])
+    assert fine_grid._query_indices(fine_grid._text_grid, (0.0, 10.0, 1e9, 0.0)) == set()
+    assert fine_grid._query_indices(fine_grid._text_grid, (math.nan, 0.0, 10.0, 10.0)) == set()
+    assert fine_grid._query_indices(fine_grid._text_grid, (-math.inf, -math.inf, math.inf, math.inf)) == {0}
+    assert fine_grid._query_indices(fine_grid._text_grid, (-1e308, -1e308, 1e308, 1e308)) == {0}
+    assert grid._text_big.query(-math.inf, -math.inf, math.inf, math.inf) == {0}
+
+    coarse = _CoarseBoxIndex(math.inf)
+    coarse.insert(0, 0.0, 0.0, 20.0, 20.0)
+    coarse.insert(1, math.nan, 0.0, 10.0, 10.0)
+    coarse.insert(2, -math.inf, 0.0, math.inf, 10.0)
+    assert coarse.query(math.nan, 0.0, 10.0, 10.0) == set()
+    assert coarse.query(0.0, 10.0, 1e9, 0.0) == set()
+    assert coarse.query(-math.inf, -math.inf, math.inf, math.inf) == {0, 2}
+
+    seg_idx = _SegmentBoxIndex([valid_seg, *bad_segs], 0.01)
+    assert seg_idx.query(math.nan, 0.0, 10.0, 10.0) == []
+    assert seg_idx.query(0.0, 10.0, 1e9, 0.0) == []
+    assert seg_idx.query(-math.inf, -math.inf, math.inf, math.inf) == [valid_seg, *bad_segs]
+    assert seg_idx.query(-1e308, -1e308, 1e308, 1e308) == [valid_seg, *bad_segs]
+
+    def _geom(box: OrientedBox) -> DxfTextGeometry:
+        return DxfTextGeometry(
+            entity_type="TEXT", text="A", clean_text="A", anchor_x=box.cx, anchor_y=box.cy,
+            rotation_deg=0.0, height=box.height, width_factor=1.0,
+            halign=0, valign=0, attachment_point=0, ref_width=0.0, layer="0",
+            style="Standard", font_class="shx", obb=box,
+            local_left=0.0, local_right=0.0, local_bottom=0.0, local_top=0.0,
+        )
+
+    huge_center = (1, _geom(OrientedBox(1e308, 0.0, 10.0, 4.0, 0.0)))
+    center_items = [(0, _geom(valid_box)), huge_center, (2, _geom(nan_box))]
+    center_idx = _TextCenterIndex(center_items, 0.01)
+    assert center_idx.query_world_aabb(math.nan, 0.0, 10.0, 10.0) == []
+    assert center_idx.query_world_aabb(0.0, 10.0, 1e9, 0.0) == []
+    assert center_idx.query_world_aabb(-math.inf, -math.inf, math.inf, math.inf) == center_items
+    assert center_idx.query_world_aabb(-1e308, -1e308, 1e308, 1e308) == center_items
+    # 1e308 * (1/0.01) 溢出的点进入 _overflow，常规查询不会漏且不崩溃
+    assert huge_center in center_idx.query_world_aabb(-1.0, -1.0, 1.0, 1.0)
+
+    comp_idx = _CompanionIndex([OrientedBox(0.0, -3.5, 8.0, 2.0, 0.0), nan_box, inf_box], 0.01)
+    assert comp_idx.find_below(nan_box) is None
+    assert comp_idx.find_below(inf_box) is None
+    assert comp_idx.find_below(valid_box) is not None
+
+    unit_boxes = [
+        _Box("u0", "A", ("SPACE", "0"), 0.0, 2.0, 0.0, 0.0, 10.0, 2.0, 1, 0),
+        _Box("u1", "B", ("SPACE", "0"), 0.0, 2.0, math.nan, 0.0, 10.0, 2.0, 1, 0),
+    ]
+    box_grid = _BoxGrid(unit_boxes)
+    assert box_grid.query(math.nan, 0.0, 10.0, 10.0) == []
+    assert box_grid.query(0.0, 10.0, 1e9, 0.0) == []
+    assert box_grid.query(-math.inf, -math.inf, math.inf, math.inf) == unit_boxes
+    assert box_grid.query(-1e308, -1e308, 1e308, 1e308) == unit_boxes
+
+    elapsed = time.perf_counter() - started
+    assert elapsed < 2.0
+
+
+def test_layout_core_with_zero_width_texts_and_huge_note_stays_fast():
+    # 大量空文本（width=0）不能把网格步长压成 1e-3，叠加超大说明框也必须在 2 秒内完成。
+    empty_boxes = [OrientedBox(float(i * 10), 0.0, 0.0, 300.0, 0.0) for i in range(50)]
+    normal_box = OrientedBox(0.0, 1000.0, 1200.0, 300.0, 0.0)
+    huge_note = OrientedBox(0.0, 5000.0, 1e8, 5e7, 0.0)
+    started = time.perf_counter()
+    core = LayoutCore(0.0, [*empty_boxes, normal_box, huge_note], [(0.0, 0.0, 1e8, 0.0)])
+    assert core.index.cell_size >= 100.0
+    placed = core.place([
+        LayoutItem(
+            key="n1",
+            translation="Fondation en béton armé",
+            source=normal_box,
+            char_height=300.0,
+            source_width=normal_box.width,
+        ),
+    ])
+    assert len(placed) == 1
+    assert time.perf_counter() - started < 2.0

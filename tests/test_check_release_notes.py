@@ -192,3 +192,22 @@ def test_build_workflow_accepts_dispatched_tag_releases_only_when_asked():
     assert "github.event_name == 'workflow_dispatch' && inputs.release" in workflow
     assert "default: false" in workflow
     assert "tag_name: ${{ github.ref_name }}" in workflow
+
+
+def test_release_workflow_tag_supports_pinned_commit_and_dry_run():
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    tag_block = workflow[workflow.index("\n  tag:"):workflow.index("\n  publish:")]
+    assert "commit:" in workflow[:workflow.index("\npermissions:")]
+    assert "dry_run:" in workflow[:workflow.index("\npermissions:")]
+    assert 'git merge-base --is-ancestor "$target_sha" origin/main' in tag_block
+    assert 'pr-checks.yml/runs?head_sha=$TARGET_SHA&status=success' in tag_block
+    assert '-f sha="$TARGET_SHA"' in tag_block
+    # dry_run 必须在建标签和触发构建之前同时有步骤级 if 和脚本内前置守卫，禁止落盘。
+    create_pos = tag_block.index("- name: Create the tag")
+    build_pos = tag_block.index("- name: Start the release build")
+    create_block = tag_block[create_pos:build_pos]
+    build_block = tag_block[build_pos:]
+    assert "if: ${{ !inputs.dry_run }}" in create_block
+    assert create_block.index('if [[ "$DRY_RUN" != "false" ]]') < create_block.index('repos/$GITHUB_REPOSITORY/git/refs')
+    assert "if: ${{ !inputs.dry_run }}" in build_block
+    assert build_block.index('if [[ "$DRY_RUN" != "false" ]]') < build_block.index('gh workflow run build-distributions.yml')

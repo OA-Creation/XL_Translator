@@ -140,6 +140,48 @@ def test_lone_label_next_to_unrelated_french_is_not_skipped(tmp_path):
     ) == {}
 
 
+def test_indented_bilingual_numbered_notes_reach_pair_check_and_cjk_unit_partner_skips(tmp_path):
+    """已有双语图纸里：
+    1) 带编号的中文条款下方、略去编号右缩进 1.5H–4.5H 的法文译文进入 unsure 交模型核对，
+       不再漏给模型或错配到下一条中文；
+    2) 中文对照含小写单位（mm）时仍可作中文对照，避免下方已有法文被重复译一遍。
+    """
+    from core.cad_pair_check import PairCheckResult, apply_model_check
+
+    path = _write_texts(
+        tmp_path / "bilingual_notes_indented.dxf",
+        ("1. 本结构上部采用标准框架体系计算分析。", 400, 0, 5000),
+        ("La structure superieure adopte un systeme de portique standard.", 300, 600, 4500),
+        ("(1) 建筑结构可靠性设计标准(GB50068-2018)", 400, 800, 3700),
+        ("Norme de fiabilite des structures de batiment (GB50068-2018)", 300, 2100, 3200),
+        ("保护层最小厚度（mm）", 400, 1000, 2000),
+        ("Epaisseur minimale d'enrobage du beton arme (mm)", 300, 200, 1500),
+    )
+    records, units = _units(path)
+    opts = CadPipelineOptions(source_lang="fr", target_lang="zh")
+    candidates, _ = ct._select_candidates(units, opts, ct.CadTranslationStats())
+    unsure = []
+    existing = find_existing_translations(
+        records, units, candidates, plain_text=ct._plain_text,
+        source_lang="fr", target_lang="zh", unsure=unsure,
+    )
+    # 含 (mm) 的中文表头仍识别为中文对照，直接跳过其下方的法文行
+    assert {item.source for item in existing.values()} == {"Epaisseur minimale d'enrobage du beton arme (mm)"}
+    # 两条右缩进法文不盲跳，全部进入 unsure 且配到正上方对应的中文条款
+    unsure_pairs = {item.source: item.partner for item in unsure}
+    assert unsure_pairs == {
+        "La structure superieure adopte un systeme de portique standard.": "1. 本结构上部采用标准框架体系计算分析。",
+        "Norme de fiabilite des structures de batiment (GB50068-2018)": "(1) 建筑结构可靠性设计标准(GB50068-2018)",
+    }
+
+    # 经模型核对确认后全部跳过
+    def confirm_all(checks, **_kwargs):
+        return PairCheckResult(confirmed={c.unit_id for c in checks}, asked=len(checks), requests=1)
+
+    updated, _ = apply_model_check(existing, unsure, confirm_all, source_lang="fr", target_lang="zh")
+    assert len(updated) == 3
+
+
 # ── 合成翻译单元 ────────────────────────────────────────────────────────────
 
 

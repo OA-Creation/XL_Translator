@@ -7,8 +7,10 @@ name: Release (tag / publish)
 #
 # 分开触发，打标签、发布、撤回每一步都要 maple 先在对话里确认：
 #
-#   step=tag      在 main 最新提交上打 v{version} 标签，并触发
-#                 build-distributions.yml 出草稿 Release。
+#   step=tag      在 main 最新提交（或通过 commit 指定的 main 历史完整 40 位 SHA）
+#                 上打 v{version} 标签，并触发 build-distributions.yml 出草稿 Release。
+#                 传 dry_run=true 时只跑全部校验并打印将要打标和构建的目标，不建标签、
+#                 不触发构建。
 #   step=publish  用仓库里的 docs/release-notes/v{version}.md 替换草稿正文，
 #                 读回核对一致后再取消草稿（AGENTS.md 第 9 条的顺序），
 #                 最后确认 releases/latest 和 latest.json 都指向新版本。
@@ -57,6 +59,16 @@ on:
         description: "版本号，例如 10.0.1（不带 v）"
         required: true
         type: string
+      commit:
+        description: "仅 step=tag：可选完整 40 位提交 SHA（必须是 main 历史中的祖先）；留空则在 main 最新提交上打标签"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "仅 step=tag：试运行，只做全部校验并打印将要打标与构建的目标，不创建标签、不触发构建"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -72,19 +84,57 @@ env:
 
 jobs:
   tag:
-    name: Tag v${{ inputs.version }} and start the build
+    name: ${{ inputs.dry_run && '[Dry run] ' || '' }}Tag v${{ inputs.version }} and start the build
     if: inputs.step == 'tag'
     runs-on: ubuntu-latest
+    env:
+      COMMIT: ${{ inputs.commit }}
+      DRY_RUN: ${{ inputs.dry_run == true }}
     steps:
       - name: Only from main
         shell: bash
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "::error::只能从 main 打发布标签（本次是 $GITHUB_REF）。"
-            exit 1
+            if [[ "$DRY_RUN" == "true" ]]; then
+              echo "::warning::dry_run=true 允许在非 main 分支（${GITHUB_REF}）试运行；正式打标签（dry_run=false）仍只能从 refs/heads/main 运行。"
+            else
+              echo "::error::只能从 main 打发布标签（本次是 ${GITHUB_REF}）。"
+              exit 1
+            fi
           fi
       - uses: actions/checkout@v6.0.3
+      - id: target
+        name: Resolve target commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$COMMIT" ]]; then
+            target_sha="$GITHUB_SHA"
+            echo "未指定 commit，沿用当前提交：$target_sha"
+          else
+            if [[ ! "$COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
+              echo "::error::commit 必须是完整的 40 位十六进制 SHA（收到：${COMMIT}）；不接受短 SHA 或分支名。"
+              exit 1
+            fi
+            target_sha="$(printf '%s' "$COMMIT" | tr 'A-F' 'a-f')"
+            if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+              git fetch --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
+            else
+              git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            fi
+            if [[ "$(git cat-file -t "$target_sha" 2>/dev/null || true)" != "commit" ]]; then
+              echo "::error::找不到提交 ${target_sha}（在 origin/main 完整历史中不存在，或不是 commit 对象）。"
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$target_sha" origin/main; then
+              echo "::error::提交 $target_sha 不在 origin/main 的历史中，拒绝打标签。"
+              exit 1
+            fi
+            git switch --detach "$target_sha"
+            echo "已验证 $target_sha 是 origin/main 的祖先并切换到该提交。"
+          fi
+          echo "sha=$target_sha" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v6.2.0
         with:
           python-version: "3.11"
@@ -103,31 +153,66 @@ jobs:
       # 跑全量测试，等价于 AGENTS.md 第 8 条在云端的那一半；macOS 构建里还会
       # 再跑一遍 release_env_tests.py。
       - name: Require green PR checks on this commit
+        env:
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          green="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pr-checks.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq '.total_count')"
+          green="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pr-checks.yml/runs?head_sha=$TARGET_SHA&status=success" --jq '.total_count')"
           if [[ "$green" == "0" ]]; then
-            echo "::error::main 的 $GITHUB_SHA 上还没有通过的 PR checks，等它变绿再打标签。"
+            echo "::error::提交 $TARGET_SHA 上还没有通过的 PR checks，等它变绿再打标签。"
             exit 1
           fi
-      - name: Create the tag
+      - name: Dry run summary
+        if: inputs.dry_run == true
+        env:
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
         shell: bash
         run: |
           set -euo pipefail
+          commit_subject="$(git log -1 --format=%s "$TARGET_SHA")"
+          echo "[DRY RUN] 全部校验通过；dry_run=true，未创建标签，未触发构建。"
+          echo "[DRY RUN] 将会创建标签：refs/tags/v${VERSION} -> ${TARGET_SHA} (${commit_subject})"
+          echo "[DRY RUN] 将会触发构建：gh workflow run build-distributions.yml --ref \"v${VERSION}\" -f release=true（构建提交 ${TARGET_SHA}）"
+          {
+            echo "### [Dry run] v${VERSION}"
+            echo
+            echo "- 校验结果：**全部通过**（版本元数据、CHANGELOG、标签未占用、目标提交 PR checks 绿色）"
+            echo "- 将会创建标签：\`v${VERSION}\` → \`${TARGET_SHA}\`（${commit_subject}）"
+            echo "- 将会触发构建：\`build-distributions.yml\`（\`--ref v${VERSION} -f release=true\`，检出并构建 \`${TARGET_SHA}\`）"
+            echo "- \`dry_run=true\`：**未创建标签，未触发任何构建工作流。**"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Create the tag
+        if: ${{ !inputs.dry_run }}
+        env:
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$DRY_RUN" != "false" ]]; then
+            echo "::error::dry_run 未关闭（DRY_RUN=${DRY_RUN}），禁止创建标签。"
+            exit 1
+          fi
           gh api "repos/$GITHUB_REPOSITORY/git/refs" \
             -f ref="refs/tags/v${VERSION}" \
-            -f sha="$GITHUB_SHA" >/dev/null
-          echo "已在 $GITHUB_SHA 上创建标签 v${VERSION}。"
+            -f sha="$TARGET_SHA" >/dev/null
+          echo "已在 $TARGET_SHA 上创建标签 v${VERSION}。"
       - name: Start the release build
+        if: ${{ !inputs.dry_run }}
+        env:
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$DRY_RUN" != "false" ]]; then
+            echo "::error::dry_run 未关闭（DRY_RUN=${DRY_RUN}），禁止触发构建。"
+            exit 1
+          fi
           gh workflow run build-distributions.yml --ref "v${VERSION}" -f release=true
           {
             echo "### v${VERSION}"
             echo
-            echo "- 标签：\`v${VERSION}\` → \`$GITHUB_SHA\`"
+            echo "- 标签：\`v${VERSION}\` → \`$TARGET_SHA\`"
             echo "- 已触发 Build Translator distributions，完成后会生成**草稿** Release。"
             echo "- 下一步：把发布说明写进 \`docs/release-notes/v${VERSION}.md\` 合进 main，再用 step=publish（或 step=prerelease 先发预发布）运行本工作流。"
           } >> "$GITHUB_STEP_SUMMARY"

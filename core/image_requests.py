@@ -53,10 +53,14 @@ _FIXED_OPENAI_BASE_URLS = {
 
 def image_base_url(provider: str, base_url: str) -> str:
     """图片请求发往的接口地址（不带结尾斜杠）。"""
-    fixed = _FIXED_OPENAI_BASE_URLS.get(str(provider or "").strip())
+    provider_name = str(provider or "").strip()
+    cleaned = str(base_url or "").strip()
+    if cleaned:
+        return normalize_cloud_base_url(provider_name, cleaned)
+    fixed = _FIXED_OPENAI_BASE_URLS.get(provider_name)
     if fixed:
         return fixed.rstrip("/")
-    return normalize_cloud_base_url(provider, base_url)
+    return normalize_cloud_base_url(provider_name, "")
 
 
 def provider_image_format(provider: str) -> str:
@@ -77,7 +81,18 @@ def supports_vision(provider: str) -> bool:
 # 智谱（GLM 视觉模型）、阿里百炼兼容模式（通义千问 VL）的官方看图示例同样只有
 # /chat/completions，不去试 /responses。
 CHAT_COMPLETIONS_ONLY_PROVIDERS = frozenset(
-    {"siliconflow", "deepseek", "xiaomi", "zhipu", "dashscope"}
+    {
+        "siliconflow",
+        "deepseek",
+        "xiaomi",
+        "zhipu",
+        "dashscope",
+        "volcengine",
+        "kimi",
+        "minimax",
+        "tencent",
+        "qianfan",
+    }
 )
 VISION_ROUTE_PATHS = {"chat": "chat/completions", "responses": "responses"}
 

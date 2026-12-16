@@ -362,6 +362,57 @@ class TranslateRowsTests(unittest.TestCase):
         self.assertLess(len(pairs), 40)
         self.assertLessEqual(sum(len(s) + len(t) + 4 for s, t in pairs), 200)
 
+    def test_dropped_number_in_rtl_segment_is_flagged_for_review_not_listed(self) -> None:
+        from core.pdf_vector.common import numbers
+
+        rows = [
+            {"source_text": "الوزن الصافي: 14.250 كجم.", "origin": "model_read", "display_rotation": 0},
+            {"source_text": "الكمية: 18 صندوق.", "origin": "model_read", "display_rotation": 0},
+        ]
+        translate = _Translator({
+            "الوزن الصافي: 14.250 كجم.": "净重：",
+            "الكمية: 18 صندوق.": "数量：18 箱。",
+        })
+        pairs = ptl.translate_rows(rows, translate=translate, profile=None, source_lang="ar", target_lang="zh")
+        self.assertEqual(pairs, [("الكمية: 18 صندوق.", "数量：18 箱。")])
+        self.assertEqual(rows[0]["decision"], "review")
+        self.assertEqual(rows[0]["decision_reason"], "numeric_mismatch")
+        # 阿拉伯-印度数字（١٤٫٢٥٠）和西文数字（14.250）核对时等价，漏译也会被拦下
+        self.assertEqual(numbers("الوزن الصافي: ١٤٫٢٥٠ كجم.", dates=True), ["14.250"])
+
+    def test_review_draft_missing_source_number_is_flagged_for_review_not_listed(self) -> None:
+        class _DraftResults(dict):
+            def __init__(self, data: dict[str, str], drafts: dict[str, str]) -> None:
+                super().__init__(data)
+                self.drafts = drafts
+
+        src = "الوزن الصافي: 14.250 كجم."
+        rows = [{"source_text": src, "origin": "model_read", "display_rotation": 0}]
+
+        def translate_with_draft(texts, prompt, **_extra):
+            return _DraftResults({src: "净重："}, {src: "译文缺少数值"})
+
+        pairs = ptl.translate_rows(rows, translate=translate_with_draft, profile=None, source_lang="ar", target_lang="zh")
+        self.assertEqual(pairs, [])
+        self.assertEqual(rows[0]["decision"], "review")
+        self.assertEqual(rows[0]["decision_reason"], "numeric_mismatch")
+
+    def test_review_draft_reformatting_thousands_separator_is_not_false_alarm(self) -> None:
+        class _DraftResults(dict):
+            def __init__(self, data: dict[str, str], drafts: dict[str, str]) -> None:
+                super().__init__(data)
+                self.drafts = drafts
+
+        src = "Total amount: 1,450.250 USD"
+        rows = [{"source_text": src, "origin": "model_read", "display_rotation": 0}]
+
+        def translate_with_draft(texts, prompt, **_extra):
+            return _DraftResults({src: "总金额：1450.250 美元"}, {src: "单位写法可调整"})
+
+        pairs = ptl.translate_rows(rows, translate=translate_with_draft, profile=None, source_lang="en", target_lang="zh")
+        self.assertEqual(pairs, [(src, "总金额：1450.250 美元")])
+        self.assertEqual(rows[0]["decision"], "write")
+
 
 @unittest.skipUnless(HAVE_FITZ, "需要 PyMuPDF")
 class RunnerTextLayerTests(unittest.TestCase):

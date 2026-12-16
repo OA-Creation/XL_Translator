@@ -93,7 +93,7 @@ class UpgradeTests(IsolatedAppDataTestCase):
 
         save_settings(settings)
         stored = json.loads(settings_module.SETTINGS_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(stored["settings_version"], 44)
+        self.assertEqual(stored["settings_version"], settings_module.SETTINGS_SCHEMA_VERSION)
         self.assertEqual(self._backups(), [])
 
     def test_different_review_model_is_kept_as_a_second_connection(self) -> None:

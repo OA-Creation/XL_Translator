@@ -154,6 +154,7 @@ def register(app: FastAPI) -> None:
         if category == "diagnostics":
             return maintenance.clear_diagnostics().as_dict()
         if category == "keys":
+            # Clears both API keys (keys.json) and local OAuth subscription credentials (subscription-auth/).
             return maintenance.clear_keys().as_dict()
         if category == "settings":
             return maintenance.reset_settings().as_dict()

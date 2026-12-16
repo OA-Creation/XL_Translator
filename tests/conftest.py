@@ -8,14 +8,40 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import os
 import sys
 
-import pytest
+from tests.app_data_isolation import (
+    assert_not_using_real_app_data,
+    ensure_isolated_app_data_env,
+)
+
+# Earliest possible hook in pytest: isolate TRANSLATOR_APP_DATA_DIR before any
+# project module (config.py / settings.py) is imported.
+ensure_isolated_app_data_env()
+
+import pytest  # noqa: E402
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    ensure_isolated_app_data_env()
     config.addinivalue_line("markers", "full_review: 真的跑全文审校（不把 core.full_review_step.run_step 换掉）")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _guard_real_app_data_session() -> Iterator[None]:
+    ensure_isolated_app_data_env()
+    import config as app_config
+
+    assert_not_using_real_app_data(config_module=app_config)
+    yield
+    assert_not_using_real_app_data(config_module=app_config)
+
+
+@pytest.fixture(autouse=True)
+def _guard_real_app_data_per_test() -> None:
+    assert_not_using_real_app_data()
 
 
 @pytest.fixture(autouse=True)
