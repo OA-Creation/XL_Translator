@@ -1,0 +1,26 @@
+{
+  "图像翻译页附复核页": {
+    "en": "Attach review pages for image translation",
+    "fr": "Joindre des pages de révision (traduction d'image)"
+  },
+  "图像翻译页有疑似问题时在后面附一页对照复核页；关闭则改为在 PDF 开头附提示页。": {
+    "en": "Adds a side-by-side review page after image-translated pages with issues; when off, adds a notice page at the start of the PDF instead.",
+    "fr": "Ajoute une page de révision côte à côte après les pages traduites en image avec un problème ; désactivé, insère une page d'avis au début du PDF."
+  },
+  "已开启图像翻译页附复核页。": {
+    "en": "Review pages for image-translated pages turned on.",
+    "fr": "Pages de révision pour la traduction d'image activées."
+  },
+  "已关闭图像翻译页附复核页。": {
+    "en": "Review pages for image-translated pages turned off.",
+    "fr": "Pages de révision pour la traduction d'image désactivées."
+  },
+  "有 {0} 页附了复核页：原文第 {1} 页": {
+    "en": "{0} {0|page has a review page|pages have review pages} attached: source {0|page|pages} {1}",
+    "fr": "{0} {0|page dispose d'une page de révision|pages disposent d'une page de révision} : {0|page source|pages source} {1}"
+  },
+  "有 {0} 页由图像重绘翻译（原文第 {1} 页），请核对页内数字，PDF 开头已附提示页": {
+    "en": "{0} {0|page was|pages were} translated by redrawing the image (source {0|page|pages} {1}); please check numbers — a notice page is at the start of the PDF",
+    "fr": "{0} {0|page a été traduite|pages ont été traduites} par redessin d'image ({0|page source|pages source} {1}) ; vérifiez les chiffres — une page d'avis figure au début du PDF"
+  }
+}

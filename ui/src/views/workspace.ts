@@ -64,7 +64,7 @@ import { stopConfirmBody, taskStateWord } from "../task-state-labels";
 import { noteTaskStarted } from "./tasks";
 import { fileProgressLabel, fileProgressTone, reduceFileProgress, type FileProgress } from "../file-progress";
 import { markMorphBoundary, morphNode } from "../morph";
-import { createTaskControlFoot, createTaskListPanel, createTaskLogLines, createTaskResultCard, createTaskRunBox, type TaskPipeStep } from "../task-panels";
+import { createTaskControlFoot, createTaskListPanel, createTaskLogLines, createTaskResultCard, createTaskRunBox, formatImageReviewHint, type TaskPipeStep } from "../task-panels";
 import { createTaskFeedbackButton } from "../task-feedback";
 import { normalizeUserPath, showPathWithMiddleEllipsis } from "../path-input";
 import { dispatchPaths, ownerSurfaceOf } from "../drop-dispatch";
@@ -509,6 +509,8 @@ type ResultTone = "ok" | "warn" | "fail";
 interface BannerInfo {
   title: string;
   subtitle: string;
+  /** 图像翻译复核页 / 提示页的单行说明（存在 task.result.image_review 时显示）。 */
+  note?: string;
   tone: ResultTone;
   /** 顶栏那颗徽章的字。和横幅同一份判断，不再靠对副标题做正则猜结论。 */
   statusLabel: string;
@@ -1532,6 +1534,7 @@ function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
   return createTaskResultCard({
     title: info.title,
     subtitle: info.subtitle,
+    note: info.note,
     tone: info.tone,
     actions,
     onClose: () => {
@@ -5466,6 +5469,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
     : terminalStateWord(task.state);
   const reason = tx(redactedText(result.message, ""));
   const reviewCount = review + pageProblems + (review === 0 ? openIssues : 0);
+  const imageReviewNote = tone !== "fail" ? formatImageReviewHint(result) : "";
   if (task.state === "stopped") {
     // 停止是用户自己的操作，不是失败：不报红、不弹错误 toast、按钮也不叫「查看失败原因」。
     // 后端的停止说明（如 CAD 的「已完成文件和断点均已保留」）只在这里出现一次。
@@ -5481,6 +5485,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
       title: generated > 0 ? t("{0} · 已生成 {1} 个文件", stateWord, generated) : t("{0} · 没有生成文件", stateWord),
       // 停止那一句只说进度；改存到桌面这件事得另外点明，不然用户去原位置找不到文件。
       subtitle: condensed ? [desktopClause, condensed].filter(Boolean).join(" · ") : [reason, ...clauses].filter(Boolean).join(" · "),
+      note: imageReviewNote || undefined,
       tone,
       statusLabel: savedToDesktop ? [stateWord, t("已改存到桌面")].join(" · ") : stateWord,
       hasOutput: generated > 0,
@@ -5521,6 +5526,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
           ? t("{0} · 已生成 {1} 个文件", stateWord, generated)
           : t("{0} · 尚未生成文件", stateWord),
       subtitle: clauses.join(" · "),
+      note: imageReviewNote || undefined,
       tone,
       statusLabel: suffix ? `${stateWord} · ${suffix}` : stateWord,
       // 停止或失败时一个文件都没写出，后端会把空的输出文件夹删掉、output_dir 置空；
