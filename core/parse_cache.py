@@ -47,6 +47,8 @@ from typing import Any, Generic, TypeVar
 
 from loguru import logger
 
+from app_meta import APP_VERSION
+
 # ── Kill switch ───────────────────────────────────────────────────────────────
 
 DEFAULT_ENABLED = True
@@ -1792,8 +1794,6 @@ def code_fingerprint(paths_or_modules: Iterable[str | Path | ModuleType]) -> str
 
 def parser_version(base: str, *parts: object) -> str:
     """``base|app=<APP_VERSION>|part...``: any release or listed part change gives new keys."""
-    from app_meta import APP_VERSION
-
     return "|".join([str(base), f"app={APP_VERSION}", *(str(part) for part in parts)])
 
 
