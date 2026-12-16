@@ -38,10 +38,11 @@ import time
 import uuid
 import zlib
 from collections import OrderedDict
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Generic, TypeVar
 
 from loguru import logger
@@ -1711,6 +1712,109 @@ class DiskParseStore:
         return removed
 
 
+# ── Shared entry points for format modules (disk policy, task scope, versions) ──
+
+_disk_policies: dict[str, Callable[[Path], bool]] = {}
+_disk_policy_lock = threading.Lock()
+
+
+def register_disk_policy(suffixes: Iterable[str], deny_fn: Callable[[Path], bool]) -> None:
+    """Register ``deny_fn(path) -> True`` = never write this file's results to disk (e.g. encrypted)."""
+    with _disk_policy_lock:
+        for suffix in suffixes:
+            _disk_policies["." + str(suffix).lower().lstrip(".")] = deny_fn
+
+
+def disk_cache_allowed(path: str | Path) -> bool:
+    """True when results for ``path`` may go to L2; never probes the file while the cache is off."""
+    if not parse_cache_enabled():
+        return True
+    source = Path(path)
+    with _disk_policy_lock:
+        deny_fn = _disk_policies.get(source.suffix.lower())
+    if deny_fn is None:
+        return True
+    try:
+        return not deny_fn(source)
+    except Exception as exc:  # noqa: BLE001 - unknown file state: keep it off disk
+        logger.debug(f"[解析缓存] 禁盘探测失败，按禁盘处理：{exc!r}")
+        return False
+
+
+_task_scope_lock = threading.Lock()
+_open_task_scopes: list[set[tuple[ProcessParseMemoryCache, str]]] = []
+
+
+@contextmanager
+def task_scope() -> Iterator[None]:
+    """Wrap one task: L1 entries of disk-denied files are dropped when it ends.
+
+    An entry joins every scope open at that moment and the first to close drops it
+    (thread-agnostic; nothing outlives a task). With no scope open they are not kept.
+    """
+    entries: set[tuple[ProcessParseMemoryCache, str]] = set()
+    with _task_scope_lock:
+        _open_task_scopes.append(entries)
+    try:
+        yield
+    finally:
+        with _task_scope_lock:
+            _open_task_scopes.remove(entries)
+            for memory, key in entries:
+                memory.delete(key)
+
+
+def _put_task_scoped(memory: ProcessParseMemoryCache, key: str, value: Any, size_bytes: int) -> None:
+    with _task_scope_lock:
+        if _open_task_scopes and memory.put_light(key, value, size_bytes=size_bytes):
+            for entries in _open_task_scopes:
+                entries.add((memory, key))
+
+
+def code_fingerprint(paths_or_modules: Iterable[str | Path | ModuleType]) -> str:
+    """16-hex digest of the given source files / folders / modules (content only, no paths)."""
+    digest = hashlib.sha256()
+    for item in paths_or_modules:
+        root = Path(item.__file__ or "") if isinstance(item, ModuleType) else Path(item)
+        files = [root]
+        if root.is_dir():
+            files = sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+        for file_path in files:
+            label = file_path.relative_to(root).as_posix() if root.is_dir() else root.name
+            try:
+                file_sha = _DEFAULT_CACHE.hash_file(file_path) if file_path.is_file() else "missing"
+            except OSError as exc:
+                logger.debug(f"[解析缓存] 计算代码指纹读取失败：{exc!r}")
+                file_sha = "error"
+            digest.update(f"{label}={file_sha}\n".encode())
+    return digest.hexdigest()[:16]
+
+
+def parser_version(base: str, *parts: object) -> str:
+    """``base|app=<APP_VERSION>|part...``: any release or listed part change gives new keys."""
+    from app_meta import APP_VERSION
+
+    return "|".join([str(base), f"app={APP_VERSION}", *(str(part) for part in parts)])
+
+
+def _copy_file_atomic(src: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{uuid.uuid4().hex}.part")
+    try:
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dest)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug(f"[解析缓存] 清理临时副本失败：{exc!r}")
+        raise
+
+
+class _StoppedInBuild(SingleFlightCancelled):
+    """The leader's own stop error; waiters retry, the leader re-raises ``__cause__``."""
+
+
 # ── Unified Facade: SharedParseCache ──────────────────────────────────────────
 
 
@@ -2083,6 +2187,163 @@ class SharedParseCache:
             should_stop=should_stop,
         )
 
+    # ── Unified entry points for format modules ───────────────────────────────
+
+    def _source_key(self, namespace: str, path_or_sha: str | Path, parser_ver: str,
+                    opts: Mapping[str, Any] | None, allow_disk_cache: bool | None) -> tuple[str, bool]:
+        """Return ``(cache_key, disk_ok)``; a bare sha needs an explicit ``allow_disk_cache``."""
+        is_sha = isinstance(path_or_sha, str) and _KEY_RE.match(path_or_sha) is not None
+        if allow_disk_cache is None:
+            if is_sha:
+                raise ValueError("allow_disk_cache is required when passing a sha256 instead of a path")
+            allow_disk_cache = disk_cache_allowed(path_or_sha)
+        sha = str(path_or_sha) if is_sha else self.hash_file(path_or_sha)
+        return self.make_key(namespace, sha, parser_ver, opts), bool(allow_disk_cache)
+
+    def _flight(self, key: str, build: Callable[[], T], should_stop: Callable[[], bool] | None,
+                stop_errors: tuple[type[BaseException], ...]) -> T:
+        def _guarded() -> T:
+            try:
+                return build()
+            except stop_errors as exc:
+                raise _StoppedInBuild("parse cache build stopped by its own task") from exc
+
+        try:
+            return self.singleflight.do(key, _guarded, should_stop=should_stop)
+        except _StoppedInBuild as exc:
+            raise (exc.__cause__ or exc) from None
+
+    def get_or_compute(
+        self, namespace: str, path_or_sha: str | Path, parser_ver: str, opts: Mapping[str, Any] | None,
+        compute: Callable[[], Any], *,
+        encode: Callable[[Any], Any] | None = None, decode: Callable[[Any], Any] | None = None,
+        allow_disk_cache: bool | None = None, should_stop: Callable[[], bool] | None = None,
+        stop_errors: tuple[type[BaseException], ...] = (),
+    ) -> Any:
+        """Cached ``compute()`` as Tier A JSON (off → ``compute()``).
+
+        ``encode``/``decode`` map the result to/from JSON data; a ``decode`` error
+        (ValueError/KeyError/TypeError) drops the entry. Disk-denied → L1 only, in a task_scope.
+        """
+        if not parse_cache_enabled():
+            return compute()
+        try:
+            key, disk_ok = self._source_key(namespace, path_or_sha, parser_ver, opts, allow_disk_cache)
+        except OSError as exc:
+            logger.debug(f"[解析缓存] 计算源文件哈希失败，直接解析：{exc!r}")
+            return compute()
+
+        def _lookup() -> tuple[bool, Any]:
+            hit, raw = self.lookup_json(key, allow_disk_cache=disk_ok)
+            if not hit or decode is None:
+                return hit, raw
+            try:
+                return True, decode(raw)
+            except (ValueError, KeyError, TypeError) as exc:
+                self.memory.delete(key)
+                self.disk.invalidate_corrupt(key, f"{namespace}: {exc!r}")
+                return False, None
+
+        hit, value = _lookup()
+        if hit:
+            return value
+        built_here = False
+
+        def _build() -> Any:
+            nonlocal built_here
+            built_here = True
+            inner_hit, inner = _lookup()
+            if inner_hit:
+                return inner
+            value = compute()
+            data = encode(value) if encode is not None else value
+            try:
+                if disk_ok:
+                    self.put_json(key, data, namespace=namespace)
+                else:
+                    _put_task_scoped(self.memory, key, copy.deepcopy(data), len(encode_json_zlib(data)))
+            except OSError as exc:
+                logger.debug(f"[解析缓存] 写入解析缓存失败，照常返回结果：{exc!r}")
+            return value
+
+        result = self._flight(f"compute:{key}", _build, should_stop, stop_errors)
+        if built_here:
+            return result
+        hit, value = _lookup()
+        return value if hit else compute()
+
+    def get_or_build_file_copy(
+        self, namespace: str, path_or_sha: str | Path, parser_ver: str, opts: Mapping[str, Any] | None,
+        dest: str | Path, build: Callable[[Path], Any], *, ext: str,
+        validate: Callable[[Path], bool] | None = None, cacheable: Callable[[Any], bool] | None = None,
+        allow_disk_cache: bool | None = None, should_stop: Callable[[], bool] | None = None,
+        stop_errors: tuple[type[BaseException], ...] = (),
+    ) -> tuple[bool, Any]:
+        """Fill ``dest`` (the caller's own copy) from cache, or run ``build(dest) -> meta``.
+
+        Returns ``(hit, meta)``; off or disk-denied → ``build(dest)``. ``cacheable(meta)``
+        false (degraded conversion) is never stored or served; ``validate(dest)`` false
+        drops the entry; cache write errors are only logged; if the leader stops with one
+        of ``stop_errors``, each waiter builds for itself.
+        """
+        target = Path(dest)
+        if not parse_cache_enabled():
+            return False, build(target)
+        try:
+            blob_key, disk_ok = self._source_key(namespace, path_or_sha, parser_ver, opts, allow_disk_cache)
+        except OSError as exc:
+            logger.debug(f"[解析缓存] 计算源文件哈希失败，直接转换：{exc!r}")
+            return False, build(target)
+        if not disk_ok:
+            return False, build(target)
+        meta_ns = f"{namespace}.meta"
+        meta_key = self.make_key(meta_ns, blob_key, parser_ver, opts)
+
+        def _try_hit() -> tuple[bool, Any]:
+            hit, meta = self.lookup_json(meta_key)
+            blob = self.get_blob_path(blob_key) if hit else None
+            if blob is None or (cacheable is not None and not cacheable(meta)):
+                return False, None
+            try:
+                _copy_file_atomic(blob, target)
+            except OSError as exc:
+                logger.debug(f"[解析缓存] 复制缓存文件失败，按未命中处理：{exc!r}")
+                return False, None
+            if validate is not None and not validate(target):
+                self.disk.invalidate_corrupt(blob_key, f"{namespace}: validation failed")
+                self.memory.delete(meta_key)
+                self.disk.delete(meta_key)
+                return False, None
+            return True, meta
+
+        hit, meta = _try_hit()
+        if hit:
+            return True, meta
+        built_here = False
+
+        def _build() -> tuple[bool, Any]:
+            nonlocal built_here
+            built_here = True
+            inner_hit, inner_meta = _try_hit()
+            if inner_hit:
+                return True, inner_meta
+            built_meta = build(target)
+            if cacheable is not None and not cacheable(built_meta):
+                logger.debug(f"[解析缓存] {namespace} 是降级结果，不写入缓存")
+            elif validate is None or validate(target):
+                try:
+                    if self.put_blob_file(blob_key, target, namespace=namespace, ext=ext) is not None:
+                        self.put_json(meta_key, built_meta, namespace=meta_ns)
+                except OSError as exc:
+                    logger.debug(f"[解析缓存] 写入转换缓存失败，照常返回结果：{exc!r}")
+            return False, built_meta
+
+        result = self._flight(f"file:{blob_key}", _build, should_stop, stop_errors)
+        if built_here:
+            return result
+        hit, meta = _try_hit()
+        return (True, meta) if hit else (False, build(target))
+
     # ── Lifecycle & maintenance ───────────────────────────────────────────────
 
     def prune(self) -> PruneStats:
@@ -2193,6 +2454,7 @@ __all__ = [
     "TIER_B_TTL_SECONDS",
     "TOUCH_THROTTLE_SECONDS",
     "build_cache_key",
+    "code_fingerprint",
     "clear_all_parse_caches",
     "clear_process_memory_caches",
     "decode_cadpack",
@@ -2200,10 +2462,14 @@ __all__ = [
     "default_heavy_l1_max_bytes",
     "default_parse_cache",
     "default_parse_cache_root",
+    "disk_cache_allowed",
     "encode_cadpack",
     "encode_json_zlib",
     "legacy_cad_cache_root",
     "normalize_options",
     "parse_cache_enabled",
+    "parser_version",
+    "register_disk_policy",
     "set_parse_cache_enabled",
+    "task_scope",
 ]
