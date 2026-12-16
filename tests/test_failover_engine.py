@@ -689,6 +689,14 @@ class FailoverAttributionTests(unittest.TestCase):
             "密钥被拒绝或额度耗尽",
         )
 
+    def test_subscription_failures_read_in_plain_words(self) -> None:
+        runner = self._runner()
+        pool = _pool(("订阅", "https://a.example/v1"), ("备用厂商", "https://b.example/v1"))
+        runner._report_connection_switch(pool[0], pool[1], "auth_invalid", "invalid_grant")
+        runner._report_connection_switch(pool[0], pool[1], "quota", "usage_limit_reached")
+        reasons = [item["reason"] for item in runner._connection_switch_summary()["switches"]]
+        self.assertEqual(reasons, ["订阅账号授权已失效，需要重新登录", "订阅账号周期额度已用尽"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

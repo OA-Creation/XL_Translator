@@ -18,11 +18,13 @@ from loguru import logger
 from core.text_transport import cancellable_text_operation
 
 from core.connection_pool import (
-    FAILURE_CREDENTIAL,
     FAILURE_ENDPOINT,
+    NON_RECOVERABLE_FAILURES,
     classify_connection_failure,
     endpoint_identity,
     failover_candidates,
+    record_subscription_account_failure,
+    record_subscription_account_success,
     should_switch_connection,
 )
 from engines.base_engine import TranslationEngine
@@ -120,9 +122,10 @@ class FailoverTranslationEngine(TranslationEngine):
                 connection = self._current
             tried.add(connection.id)
             try:
-                return invoke(engine)
+                result = invoke(engine)
             except Exception as exc:  # noqa: BLE001 - the failure is classified below
-                failure_kind = classify_connection_failure(exc)
+                record_subscription_account_failure(connection, exc)
+                failure_kind = classify_connection_failure(exc, connection=connection)
                 if not should_switch_connection(failure_kind):
                     # Rate limits and blips stay with the caller's own retry
                     # and backoff; burning a connection would not help.
@@ -134,6 +137,9 @@ class FailoverTranslationEngine(TranslationEngine):
                     # 下一批仍会在当前连接上试一次，网关恢复后自然接上。
                     _mark_no_replay(exc)
                     raise
+            else:
+                record_subscription_account_success(connection)
+                return result
 
     def translate_batch(
         self,
@@ -184,7 +190,7 @@ class FailoverTranslationEngine(TranslationEngine):
         不会好。以前链上都失败过就一直停在最后一条上：主连接断了一下网切到备用，备用的密钥早失效了，
         之后每一批都发给这条死掉的备用，主连接网好了也回不去，整份文件几乎没译（讲义 Mac 复查，2026-11-29）。"""
         for candidate in self._candidates:
-            if self._failed_kind.get(candidate.id) not in (FAILURE_CREDENTIAL, _FAILURE_BUILD):
+            if self._failed_kind.get(candidate.id) not in (*NON_RECOVERABLE_FAILURES, _FAILURE_BUILD):
                 return candidate
         return None
 
