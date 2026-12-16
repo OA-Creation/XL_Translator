@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING, Any
 
+from core.pdf_image_ocr_patch import augment_watermark_ocr_rows, build_redrawn_verify_lines
 from core.pdf_models import SOURCE_TYPE_PDF
 from core.raw_error_digest import with_raw_digest
 
@@ -768,7 +769,7 @@ class PdfImageGenerationMixin:
         cache_key: tuple[str, int] | None = None,
     ) -> Any:
         """用本地文字识别（若已安装）检查重绘页数字、单位与自造句；零模型调用。"""
-        from core.pdf_image_number_guard import merge_ocr_rows_to_lines, verify_redrawn_page
+        from core.pdf_image_number_guard import verify_redrawn_page
 
         ocr_res = self._read_redrawn_image_ocr(image_bytes)
         if ocr_res is None:
@@ -781,7 +782,7 @@ class PdfImageGenerationMixin:
                 )
                 with self._page_text_lock:
                     cache_map[cache_key] = (rows, orig_size)
-            output_texts = merge_ocr_rows_to_lines(rows)
+            output_texts = build_redrawn_verify_lines(rows, orig_size)
         return verify_redrawn_page(
             source_texts=check_ctx.source_texts,
             approved_targets=check_ctx.approved_targets,
@@ -933,6 +934,7 @@ class PdfImageGenerationMixin:
                 rows = ocr_reader(gray, None, packs=packs, own=packs[0])
             else:
                 rows = ocr_reader(gray)
+            rows = augment_watermark_ocr_rows(gray, list(rows or ()), ocr_reader, packs=packs, own=packs[0] if packs else "")
         except Exception as exc:  # noqa: BLE001 - local OCR check must never fail a translated page
             _pit.logger.debug(f"[PDF] 重绘页本地文字核对失败，跳过本轮内容校验：{exc!r}")
             return None

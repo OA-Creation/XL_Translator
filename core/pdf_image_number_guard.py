@@ -138,6 +138,33 @@ def _strict_num_key_set(text: str) -> set[str]:
     return {_strict_num_key(m.group(0)) for m in _RAW_NUM_TOKEN_RE.finditer(text)}
 
 
+def _append_strict_decimal_int_diffs(
+    missing: list[str], extra: list[str], src: str, dst: str
+) -> tuple[list[str], list[str]]:
+    """补抓被 residual_classifier 当成欧洲千分位互相抵消的整数↔小数差异（如 22735 vs 22.735）。"""
+    src_toks = [m.group(0) for m in _RAW_NUM_TOKEN_RE.finditer(src)]
+    dst_toks = [m.group(0) for m in _RAW_NUM_TOKEN_RE.finditer(dst)]
+    if not src_toks or not dst_toks:
+        return missing, extra
+
+    def _extend(base: list[str], mine: list[str], other: list[str]) -> list[str]:
+        other_keys = {_strict_num_key(t) for t in other}
+        other_by_d: dict[str, set[bool]] = {}
+        for ok in other_keys:
+            if ok:
+                other_by_d.setdefault(_digits_only(ok), set()).add("." in ok)
+        seen = {_strict_num_key(t) for t in base}
+        out = list(base)
+        for tok in mine:
+            tk = _strict_num_key(tok)
+            if tk and len(_digits_only(tk)) >= 2 and tk not in other_keys and tk not in seen and ("." not in tk) in other_by_d.get(_digits_only(tk), set()):
+                out.append(tok)
+                seen.add(tk)
+        return out
+
+    return _extend(missing, src_toks, dst_toks), _extend(extra, dst_toks, src_toks)
+
+
 _COMMA_PAIR_RE = re.compile(r"^(\d+),(\d+)$")
 
 
@@ -181,6 +208,7 @@ def compare_numbers(
     dst = _normalize_for_numbers(target_text)
     missing = missing_number_tokens(src, dst)
     extra = missing_number_tokens(dst, src)
+    missing, extra = _append_strict_decimal_int_diffs(missing, extra, src, dst)
     missing, extra = _reconcile_concatenated_tokens(missing, extra)
     missing, extra = _reconcile_comma_list_spacing(missing, extra, src, dst)
 
@@ -229,11 +257,12 @@ _TON_UNIT_PAT = (
     rf"|公?[吨噸]"
     rf"|{_LATIN_BOUND_L}(?:metric\s+tons?|tonnes?|tons?){_LATIN_BOUND_R})"
 )
-# 单字母 t 仅在紧跟数字时视作吨，避免普通字母误判
+# 单字母 t 仅在紧跟数字且后不接字母/数字时视作吨，避免普通字母或编号（如 2616101857T3）误判
 _TON_AFTER_NUM_PAT = (
     rf"(?:{_AR_BOUND_L}(?:طن(?:\s+متري)?|أطنان|اطنان){_AR_BOUND_R}"
     rf"|公?[吨噸]"
-    rf"|{_LATIN_BOUND_L}(?:metric\s+tons?|tonnes?|tons?|t){_LATIN_BOUND_R})"
+    rf"|{_LATIN_BOUND_L}(?:metric\s+tons?|tonnes?|tons?){_LATIN_BOUND_R}"
+    rf"|{_LATIN_BOUND_L}t(?![A-Za-z0-9]))"
 )
 _KG_UNIT_PAT = (
     rf"(?:{_AR_BOUND_L}(?:كيلوغرام(?:ات)?|كيلوجرام(?:ات)?|كجم|كغم|كغ|كيلو){_AR_BOUND_R}"
@@ -362,6 +391,30 @@ def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -
         if issues:
             return issues
 
+        # 数值同时改错 1 位且单位错换（如 22.735 吨 → 22.731 公斤）
+        for num, unit in src_pairs:
+            if "." not in num or _sig_digit_count(num) < 4:
+                continue
+            opposite = "kg" if unit == "ton" else "ton"
+            if (num, unit) in out_set:
+                continue
+            for out_num, out_unit in out_pairs:
+                if (
+                    out_unit == opposite
+                    and "." in out_num
+                    and (out_num, opposite) not in src_set
+                    and _is_one_digit_mutation(num, out_num)
+                    and (out_num, unit) not in seen_nums
+                ):
+                    seen_nums.add((out_num, unit))
+                    if unit == "ton":
+                        issues.append(f"{out_num} 译图写成了公斤/kg（原文对应 {num} 为吨）")
+                    else:
+                        issues.append(f"{out_num} 译图写成了吨（原文对应 {num} 为公斤/kg）")
+                    break
+        if issues:
+            return issues
+
         # 兜底：原文明确有「数值 + 吨」，但译图里一个「吨」都没有且多出了公斤/kg
         src_ton = sum(1 for _n, u in src_pairs if u == "ton")
         src_kg = sum(1 for _n, u in src_pairs if u == "kg")
@@ -401,6 +454,20 @@ def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -
             continue
         if kv > 0:
             kg_vals.append((knum, kv))
+    src_norm_joined = "\n".join(
+        unicodedata.normalize("NFKC", str(raw or "")).translate(_ARABIC_DIGITS) for raw in source_texts
+    )
+    src_ints_4 = {
+        _canonical_unit_number(m.group(0))
+        for m in _RAW_NUM_TOKEN_RE.finditer(src_norm_joined)
+        if "." not in m.group(0) and "," not in m.group(0) and len(m.group(0)) >= 4
+    }
+    src_decs_4 = {
+        _canonical_unit_number(m.group(0))
+        for m in _RAW_NUM_TOKEN_RE.finditer(src_norm_joined)
+        if ("." in m.group(0) or "," in m.group(0)) and "." in _canonical_unit_number(m.group(0))
+        and _sig_digit_count(_canonical_unit_number(m.group(0))) >= 4
+    }
     reported_1000x: set[str] = set()
     for num, unit in out_pairs:
         if unit != "kg" or "." not in num or num in reported_1000x:
@@ -431,6 +498,20 @@ def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -
         if matched_y:
             reported_1000x.add(num)
             issues.append(f"{num} 译图写成了公斤/kg（同页存在 {matched_y} 公斤/kg，疑似将吨误译为公斤）")
+            continue
+        # 2b) 原文水印遮挡导致 KG/طن 单位均未被 OCR 读出，但原文同时存在 1000 倍整数与对应小数（如 22735 与 22.735）
+        if sig_cnt >= 4 and src_ints_4 and src_decs_4:
+            for s_dec in src_decs_4:
+                if s_dec != num and not _is_one_digit_mutation(num, s_dec):
+                    continue
+                try:
+                    s_int = str(round(float(s_dec) * 1000.0))
+                except ValueError:
+                    continue
+                if s_int in src_ints_4 and (s_int == expected_int_str or _is_one_digit_mutation(expected_int_str, s_int)):
+                    reported_1000x.add(num)
+                    issues.append(f"{num} 译图写成了公斤/kg（原文同页含 {s_int} 与 {s_dec}，疑似将吨误译为公斤）")
+                    break
     if issues:
         return issues
 
@@ -466,6 +547,18 @@ _INVENTED_NOTE_PATTERNS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = (
     (
         re.compile(r"兹证明.*原产|原产于|hereby\s+certif(?:y|ies).*origin", re.IGNORECASE),
         re.compile(r"منشأ|منشا|تشهد|origin|certif|origine|certifie|原产|证明", re.IGNORECASE),
+    ),
+    (
+        re.compile(r"仅供.{1,8}用途|for\s+industrial\s+use\s+only", re.IGNORECASE),
+        re.compile(
+            r"(?:for\s+\w+\s+)?use\s+only|solely\s+for|exclusively\s+for|pour\s+usage\s+\w+\s+uniquement"
+            r"|للاستخدام\s+الصناعي|للأغراض\s+الصناعية|仅供.{0,6}用途|专用",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        re.compile(r"(?:根|棍)据(?:海关|法律|有关)?规?定|(?:第\s*)?[（(]\s*\d+\s*[）)]\s*号\s*(?:法令|条例|法规|法律)", re.IGNORECASE),
+        re.compile(r"customs|douane|decree|law|regulation|statute|ordinance|جمرك|جمارك|مرسوم|قانون|لائح|قرار\s*رقم|海关|法令|条例|法规", re.IGNORECASE),
     ),
 )
 
@@ -613,24 +706,34 @@ def check_page_invented_sentences(
             if _ngram_overlap(line, tgt_joined) < 0.35 and _ngram_overlap(line, ctx_clean) >= 0.55:
                 _add(line)
 
-    # 4) 所有原文行都已翻成清单（无遗漏未翻长句）时，译图凭空多出与任何定稿都对不上的完整长句
-    if tgt_list and unlisted_prose_count == 0:
+    # 4) 定稿清单较完整时，译图凭空多出与任何定稿及原文都对不上的完整长句（不因少量存疑行完全关闭）
+    allow_unknown_sentence = bool(
+        tgt_list
+        and (
+            unlisted_prose_count == 0
+            or (len(tgt_list) >= 4 and unlisted_prose_count <= max(3, len(tgt_list) // 4))
+        )
+    )
+    if allow_unknown_sentence:
+        strict_unlisted = unlisted_prose_count > 0
+        overlap_limit = 0.20 if strict_unlisted else 0.30
         for line in out_list:
             if not _is_substantial_sentence(line):
                 continue
             # 含句末标点或较长（>=12 汉字 / >=35 西文字母），且与整页定稿及原文几乎无重叠
             cjk_len = len(_CJK_CHAR_RE.findall(line))
             latin_len = sum(1 for ch in line if ch.isalpha() and not _CJK_CHAR_RE.match(ch))
+            has_end_punct = line.endswith(("。", "！", "？", ".", "!", "?", "）", ")"))
             looks_full_sentence = (
-                cjk_len >= 12
-                or latin_len >= 35
-                or line.endswith(("。", "！", "？", ".", "!", "?", "）", ")"))
+                ((cjk_len >= 12 or latin_len >= 35) and has_end_punct)
+                if strict_unlisted
+                else (cjk_len >= 12 or latin_len >= 35 or has_end_punct)
             )
             if not looks_full_sentence:
                 continue
             overlap_tgt = _ngram_overlap(line, tgt_joined)
             overlap_src = _ngram_overlap(line, src_joined)
-            if overlap_tgt < 0.30 and overlap_src < 0.30:
+            if overlap_tgt < overlap_limit and overlap_src < overlap_limit:
                 _add(line)
 
     return flagged
