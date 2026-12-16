@@ -255,6 +255,17 @@ _NUM_KG_RE = re.compile(
 )
 
 
+_UNAMBIGUOUS_TON_CUE_RE = re.compile(
+    rf"(?:{_AR_BOUND_L}(?:طن(?:\s+متري)?|أطنان|اطنان){_AR_BOUND_R}"
+    rf"|公?[吨噸]"
+    rf"|{_LATIN_BOUND_L}(?:metric\s+tons?|tonnes?){_LATIN_BOUND_R})",
+    re.IGNORECASE,
+)
+_TRAILING_NUM_LINE_RE = re.compile(rf"(?<!\d){_NUM_PAT}\s*$")
+_STANDALONE_TON_LINE_RE = re.compile(rf"^\s*{_TON_UNIT_PAT}\s*$", re.IGNORECASE)
+_STANDALONE_KG_LINE_RE = re.compile(rf"^\s*{_KG_UNIT_PAT}\s*$", re.IGNORECASE)
+
+
 def _canonical_unit_number(raw: str) -> str:
     text = unicodedata.normalize("NFKC", str(raw or "")).translate(_ARABIC_DIGITS).replace(",", ".")
     if "." in text:
@@ -265,19 +276,41 @@ def _canonical_unit_number(raw: str) -> str:
     return text.lstrip("0") or "0"
 
 
+def _sig_digit_count(canonical_num: str) -> int:
+    return len(canonical_num.replace(".", "").lstrip("0"))
+
+
+def _is_one_digit_mutation(a: str, b: str) -> bool:
+    if not a or not b or a == b or len(a) != len(b) or len(a) < 4:
+        return False
+    return sum(1 for ca, cb in zip(a, b) if ca != cb) == 1
+
+
 def _extract_number_unit_pairs(texts: Sequence[str]) -> list[tuple[str, str]]:
-    """提取每行里的 ``(规范化数值, "ton"|"kg")`` 配对。"""
+    """提取每行（及表格竖排拆成相邻两行）里的 ``(规范化数值, "ton"|"kg")`` 配对。"""
+    norm_lines = [unicodedata.normalize("NFKC", str(raw or "")).translate(_ARABIC_DIGITS) for raw in texts]
     found: list[tuple[str, str]] = []
-    for raw in texts:
-        line = unicodedata.normalize("NFKC", str(raw or "")).translate(_ARABIC_DIGITS)
+    for idx, line in enumerate(norm_lines):
+        line_hit = False
         for match in _NUM_TON_RE.finditer(line):
             num = match.group(1) or match.group(2)
             if num:
                 found.append((_canonical_unit_number(num), "ton"))
+                line_hit = True
         for match in _NUM_KG_RE.finditer(line):
             num = match.group(1) or match.group(2)
             if num:
                 found.append((_canonical_unit_number(num), "kg"))
+                line_hit = True
+        if not line_hit and idx + 1 < len(norm_lines):
+            # 窄表格单元格常见换行拆写：前一行末尾是数值（如 "22735" 或 "22.735"），下一行是独立单位（如 "KG" 或 "طن"）
+            trailing = _TRAILING_NUM_LINE_RE.search(line)
+            if trailing:
+                nxt = norm_lines[idx + 1]
+                if _STANDALONE_TON_LINE_RE.match(nxt):
+                    found.append((_canonical_unit_number(trailing.group(1)), "ton"))
+                elif _STANDALONE_KG_LINE_RE.match(nxt):
+                    found.append((_canonical_unit_number(trailing.group(1)), "kg"))
     return found
 
 
@@ -306,36 +339,111 @@ def check_row_unit_swap(source: str, target: str) -> str:
 
 
 def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -> list[str]:
-    """全页重量单位错换检查：即使同一页既有「22.735 吨」又有「22735 KG」，仍精准抓出 22.735 吨→公斤。"""
+    """全页重量单位错换检查：即使同一页既有「22.735 吨」又有「22735 KG」，或源页 `طن` 被水印遮挡漏检，
+    仍精准抓出 22.735 吨→公斤。"""
     src_pairs = _extract_number_unit_pairs(source_texts)
     out_pairs = _extract_number_unit_pairs(output_texts)
-    if not src_pairs:
+    if not out_pairs:
         return []
+    src_set = set(src_pairs)
     out_set = set(out_pairs)
     issues: list[str] = []
-    seen_nums: set[tuple[str, str]] = set()
+
+    if src_pairs:
+        seen_nums: set[tuple[str, str]] = set()
+        for num, unit in src_pairs:
+            opposite = "kg" if unit == "ton" else "ton"
+            if (num, unit) not in out_set and (num, opposite) in out_set and (num, unit) not in seen_nums:
+                seen_nums.add((num, unit))
+                if unit == "ton":
+                    issues.append(f"{num} 原文为吨，译图写成了公斤/kg")
+                else:
+                    issues.append(f"{num} 原文为公斤/kg，译图写成了吨")
+        if issues:
+            return issues
+
+        # 兜底：原文明确有「数值 + 吨」，但译图里一个「吨」都没有且多出了公斤/kg
+        src_ton = sum(1 for _n, u in src_pairs if u == "ton")
+        src_kg = sum(1 for _n, u in src_pairs if u == "kg")
+        out_ton = sum(1 for _n, u in out_pairs if u == "ton")
+        out_kg = sum(1 for _n, u in out_pairs if u == "kg")
+        if src_ton > 0 and out_ton == 0 and out_kg > src_kg:
+            nums = "、".join(list(dict.fromkeys(n for n, u in src_pairs if u == "ton"))[:3])
+            issues.append(f"{nums} 原文为吨，译图未保留吨且多出公斤/kg")
+        elif src_kg > 0 and out_kg == 0 and out_ton > src_ton:
+            nums = "、".join(list(dict.fromkeys(n for n, u in src_pairs if u == "kg"))[:3])
+            issues.append(f"{nums} 原文为公斤/kg，译图未保留公斤/kg 且多出吨")
+        if issues:
+            return issues
+
+    # 无论源页 OCR 是否抓全「数值+单位」配对，均继续检查以下三种确定性单位自相矛盾：
+    # 1) 同一个数值在译图中同时被标成「吨」和「公斤/kg」（例如一处 22.735 吨/طن、另一处误译成 22.735 公斤）
+    out_by_num: dict[str, set[str]] = {}
+    for num, unit in out_pairs:
+        out_by_num.setdefault(num, set()).add(unit)
+    src_by_num: dict[str, set[str]] = {}
     for num, unit in src_pairs:
-        opposite = "kg" if unit == "ton" else "ton"
-        if (num, unit) not in out_set and (num, opposite) in out_set and (num, unit) not in seen_nums:
-            seen_nums.add((num, unit))
-            if unit == "ton":
-                issues.append(f"{num} 原文为吨，译图写成了公斤/kg")
-            else:
-                issues.append(f"{num} 原文为公斤/kg，译图写成了吨")
+        src_by_num.setdefault(num, set()).add(unit)
+    for num, units in out_by_num.items():
+        if {"ton", "kg"}.issubset(units) and not {"ton", "kg"}.issubset(src_by_num.get(num, set())):
+            issues.append(f"{num} 在译图中同时出现吨与公斤/kg，单位不一致")
     if issues:
         return issues
 
-    # 兜底：原文明确有「数值 + 吨」，但译图里一个「吨」都没有且多出了公斤/kg
-    src_ton = sum(1 for _n, u in src_pairs if u == "ton")
-    src_kg = sum(1 for _n, u in src_pairs if u == "kg")
-    out_ton = sum(1 for _n, u in out_pairs if u == "ton")
-    out_kg = sum(1 for _n, u in out_pairs if u == "kg")
-    if src_ton > 0 and out_ton == 0 and out_kg > src_kg:
-        nums = "、".join(list(dict.fromkeys(n for n, u in src_pairs if u == "ton"))[:3])
-        issues.append(f"{nums} 原文为吨，译图未保留吨且多出公斤/kg")
-    elif src_kg > 0 and out_kg == 0 and out_ton > src_ton:
-        nums = "、".join(list(dict.fromkeys(n for n, u in src_pairs if u == "kg"))[:3])
-        issues.append(f"{nums} 原文为公斤/kg，译图未保留公斤/kg 且多出吨")
+    # 2) 1000 倍吨↔公斤换算矛盾：同页既有「22.735 公斤」又有「22735 KG」（或 1 位错写如 22738 KG），
+    #    且原文并未明确把 22.735 标成公斤/kg（至少 3 位有效数字，避免 0.5 kg 与 500 kg 正常清单误报）
+    kg_nums_all = list(dict.fromkeys(n for n, u in (*out_pairs, *src_pairs) if u == "kg"))
+    kg_vals: list[tuple[str, float]] = []
+    for knum in kg_nums_all:
+        try:
+            kv = float(knum)
+        except ValueError:
+            continue
+        if kv > 0:
+            kg_vals.append((knum, kv))
+    reported_1000x: set[str] = set()
+    for num, unit in out_pairs:
+        if unit != "kg" or "." not in num or num in reported_1000x:
+            continue
+        if (num, "kg") in src_set:
+            continue
+        sig_cnt = _sig_digit_count(num)
+        if sig_cnt < 3:
+            continue
+        try:
+            x_val = float(num)
+        except ValueError:
+            continue
+        if x_val <= 0:
+            continue
+        expected_kg = x_val * 1000.0
+        expected_int_str = str(round(expected_kg))
+        matched_y = ""
+        for other_num, other_val in kg_vals:
+            if other_num == num:
+                continue
+            if abs(expected_kg - other_val) < 1e-3:
+                matched_y = other_num
+                break
+            if sig_cnt >= 4 and "." not in other_num and _is_one_digit_mutation(expected_int_str, other_num):
+                matched_y = other_num
+                break
+        if matched_y:
+            reported_1000x.add(num)
+            issues.append(f"{num} 译图写成了公斤/kg（同页存在 {matched_y} 公斤/kg，疑似将吨误译为公斤）")
+    if issues:
+        return issues
+
+    # 3) 源页明确出现无歧义吨词（طن / 吨 / tonne / metric ton），但因遮挡未与数字同行配对，
+    #    译图却丢失全部吨单位、反而出现了源页未标公斤的小数公斤值（如 22.735 公斤）
+    out_ton_cnt = sum(1 for _n, u in out_pairs if u == "ton")
+    if out_ton_cnt == 0 and source_texts:
+        src_joined = "\n".join(unicodedata.normalize("NFKC", str(raw or "")).translate(_ARABIC_DIGITS) for raw in source_texts)
+        if _UNAMBIGUOUS_TON_CUE_RE.search(src_joined):
+            for num, unit in out_pairs:
+                if unit == "kg" and "." in num and (num, "kg") not in src_set and _sig_digit_count(num) >= 3:
+                    issues.append(f"{num} 原文含吨单位，译图未保留吨且写成了公斤/kg")
+                    break
     return issues
 
 
@@ -675,13 +783,16 @@ def merge_ocr_rows_to_lines(rows: Sequence[Any]) -> list[str]:
 
 @dataclass
 class PageTextCheckContext:
-    """预读字阶段为这一页留下的核对基线（供重绘后确定性校验使用）。"""
+    """预读字阶段为这一页留下的核对基线（供重绘后确定性校验与双图 OCR 定位替换使用）。"""
 
     source_texts: list[str] = field(default_factory=list)
     approved_targets: list[str] = field(default_factory=list)
     pre_read_issues: list[str] = field(default_factory=list)
     unlisted_prose_count: int = 0
     has_ocr_source: bool = False
+    translation_pairs: list[tuple[str, str]] = field(default_factory=list)
+    source_boxes: list[dict[str, Any]] = field(default_factory=list)
+    source_box_page_size: tuple[float, float] = (0.0, 0.0)
 
 
 @dataclass(frozen=True)
