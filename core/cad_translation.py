@@ -39,6 +39,7 @@ from core.output_dir_names import is_generated_output_dir_name
 from core.cad_cache import CadDxfCache
 from core import cad_layout, cad_parse_cache
 from core.cad_parse_cache import CachedCadEntity, CadFactsSession, CadParseFacts
+from core.cad_types import CadTextRun, CadTextUnit
 from core.source_stats import SOURCE_STATS_MEMO
 from core.cad_aligned_text import settle_aligned_texts
 from core.cad_list_layout import fit_bilingual_lists
@@ -422,75 +423,6 @@ class DxfValueRecord:
 
     code: int
     value: str
-
-
-@dataclass(frozen=True)
-class CadTextRun:
-    """A translatable run inside an entity, excluding MTEXT controls.
-
-    ``parts``：一句话被换字体、下划线这类格式代码切成几段时（「平面{\\fSimSun;图}」），
-    几段合成一个 run 送去翻译，写回时译文放在第一段，其余几段清空，格式代码照留。
-    空着表示整个 ``start:end`` 就是一段。
-    """
-
-    start: int
-    end: int
-    text: str
-    parts: tuple[tuple[int, int], ...] = ()
-
-
-@dataclass(frozen=True)
-class CadTextUnit:
-    """One logical text entity and the DXF record positions it occupies."""
-
-    unit_id: str
-    entity_type: str
-    record_indices: tuple[int, ...]
-    original: str
-    plain_text: str
-    visible: bool = True
-    metadata: bool = False
-    runs: tuple[CadTextRun, ...] = ()
-    # 尺寸标注 *D 匿名图块里显示的那份文字：不单独送翻译，跟着这里记的替代文字（原样，含 <>）的译文改
-    # （见 derive_dimension_translations）。空字符串表示普通文字。
-    derived_from: str = ""
-
-
-def _decode_cad_text_unit(raw: list[Any]) -> CadTextUnit:
-    (
-        unit_id,
-        entity_type,
-        record_indices,
-        original,
-        plain_text,
-        visible,
-        metadata,
-        raw_runs,
-        derived_from,
-    ) = raw
-    if not isinstance(record_indices, list) or not isinstance(raw_runs, list):
-        raise ValueError("Invalid unit indices or runs in cadpack")
-    runs: list[CadTextRun] = []
-    for raw_run in raw_runs:
-        if not isinstance(raw_run, list) or len(raw_run) not in (3, 4):
-            raise ValueError("Invalid encoded CadTextRun in cadpack")
-        parts_raw = raw_run[3] if len(raw_run) == 4 else ()
-        parts = tuple((int(pair[0]), int(pair[1])) for pair in parts_raw)
-        runs.append(CadTextRun(int(raw_run[0]), int(raw_run[1]), str(raw_run[2]), parts))
-    return CadTextUnit(
-        unit_id=str(unit_id),
-        entity_type=str(entity_type),
-        record_indices=tuple(int(i) for i in record_indices),
-        original=str(original),
-        plain_text=str(plain_text),
-        visible=bool(visible),
-        metadata=bool(metadata),
-        runs=tuple(runs),
-        derived_from=str(derived_from),
-    )
-
-
-cad_parse_cache.register_unit_codec(_decode_cad_text_unit)
 
 
 @dataclass(frozen=True)

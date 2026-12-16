@@ -39,6 +39,7 @@ from loguru import logger
 
 from core import parse_cache
 from core.cad_layout import Segments
+from core.cad_types import CadProxyProbeResult, CadTextRun, CadTextUnit
 from core.internal_switches import (
     CAD_DIMENSION_TEXT,
     CAD_MLEADER_TEXT,
@@ -47,8 +48,7 @@ from core.internal_switches import (
 )
 
 if TYPE_CHECKING:
-    from core.cad_scan import CadProxyProbeResult
-    from core.cad_translation import CadTextUnit, DxfRecord
+    from core.cad_translation import DxfRecord
 
 T = TypeVar("T")
 
@@ -71,9 +71,6 @@ _MERGE_LOCK = threading.RLock()
 _CODE_FP_LOCK = threading.Lock()
 _cached_code_fingerprint: str | None = None
 
-_unit_decoder: Callable[[list[Any]], Any] | None = None
-_proxy_probe_decoder: Callable[[list[Any]], Any] | None = None
-
 
 # ── Legacy CAD cache directory registration (B5) ─────────────────────────────
 
@@ -83,22 +80,12 @@ def legacy_cad_cache_root() -> Path:
     return parse_cache.default_parse_cache_root().parent / LEGACY_CAD_CACHE_DIRNAME
 
 
-parse_cache.register_legacy_cache_dir(legacy_cad_cache_root)
+def ensure_legacy_cache_dir_registered() -> None:
+    """Ensure legacy ``cache/cad-dxf-v1`` is registered with ``core.parse_cache``."""
+    parse_cache.register_legacy_cache_dir(legacy_cad_cache_root)
 
 
-# ── Codec registration hooks (keeps cad_parse_cache acyclic) ─────────────────
-
-
-def register_unit_codec(decode_fn: Callable[[list[Any]], Any]) -> None:
-    """Register decoder for ``CadTextUnit`` payloads (called by ``core.cad_translation``)."""
-    global _unit_decoder
-    _unit_decoder = decode_fn
-
-
-def register_proxy_probe_codec(decode_fn: Callable[[list[Any]], Any]) -> None:
-    """Register decoder for ``CadProxyProbeResult`` payloads (called by ``core.cad_scan``)."""
-    global _proxy_probe_decoder
-    _proxy_probe_decoder = decode_fn
+ensure_legacy_cache_dir_registered()
 
 
 # ── Hashing & Key helpers ─────────────────────────────────────────────────────
@@ -555,9 +542,37 @@ def _encode_unit(unit: CadTextUnit) -> list[Any]:
 def _decode_unit(raw: Any) -> CadTextUnit:
     if not isinstance(raw, list) or len(raw) != 9:
         raise ValueError("Invalid encoded CadTextUnit in cadpack")
-    if _unit_decoder is None:
-        raise ValueError("CAD text unit decoder is not registered")
-    return _unit_decoder(raw)
+    (
+        unit_id,
+        entity_type,
+        record_indices,
+        original,
+        plain_text,
+        visible,
+        metadata,
+        raw_runs,
+        derived_from,
+    ) = raw
+    if not isinstance(record_indices, list) or not isinstance(raw_runs, list):
+        raise ValueError("Invalid unit indices or runs in cadpack")
+    runs: list[CadTextRun] = []
+    for raw_run in raw_runs:
+        if not isinstance(raw_run, list) or len(raw_run) not in (3, 4):
+            raise ValueError("Invalid encoded CadTextRun in cadpack")
+        parts_raw = raw_run[3] if len(raw_run) == 4 else ()
+        parts = tuple((int(pair[0]), int(pair[1])) for pair in parts_raw)
+        runs.append(CadTextRun(int(raw_run[0]), int(raw_run[1]), str(raw_run[2]), parts))
+    return CadTextUnit(
+        unit_id=str(unit_id),
+        entity_type=str(entity_type),
+        record_indices=tuple(int(i) for i in record_indices),
+        original=str(original),
+        plain_text=str(plain_text),
+        visible=bool(visible),
+        metadata=bool(metadata),
+        runs=tuple(runs),
+        derived_from=str(derived_from),
+    )
 
 
 def facts_to_cadpack(facts: CadParseFacts) -> tuple[dict[str, Any], dict[str, array.array]]:
@@ -658,9 +673,14 @@ def cadpack_to_facts(
         raw_proxy = header.get("proxy_probe")
         if not isinstance(raw_proxy, list) or len(raw_proxy) != 6:
             raise ValueError("Invalid proxy_probe payload in cadpack")
-        if _proxy_probe_decoder is None:
-            raise ValueError("CAD proxy probe decoder is not registered")
-        proxy_probe = _proxy_probe_decoder(raw_proxy)
+        proxy_probe = CadProxyProbeResult(
+            has_proxy=bool(raw_proxy[0]),
+            proxy_entity_count=int(raw_proxy[1]),
+            tarch_marker_count=int(raw_proxy[2]),
+            markers=tuple(str(m) for m in raw_proxy[3]),
+            checked=bool(raw_proxy[4]),
+            note=str(raw_proxy[5]),
+        )
 
     facts = CadParseFacts(
         schema_version=CAD_FACTS_SCHEMA_VERSION,
@@ -1459,6 +1479,7 @@ __all__ = [
     "compute_tables_entity_delta",
     "decode_cadpack",
     "encode_cadpack",
+    "ensure_legacy_cache_dir_registered",
     "facts_to_cadpack",
     "get_cadpack",
     "get_or_build_cad_parse_facts",
@@ -1474,8 +1495,6 @@ __all__ = [
     "optional_hash_cad_file",
     "put_cadpack",
     "put_restored_dxf_records_cached",
-    "register_proxy_probe_codec",
-    "register_unit_codec",
     "resolve_parse_cache",
     "scan_dxf_cached",
     "store_cad_parse_facts",

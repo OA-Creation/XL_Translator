@@ -7,13 +7,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from loguru import logger
 
 from core import cad_parse_cache
+from core.cad_types import CadProxyProbeResult
 
 PROXY_ENTITY_WARNING = (
     "检出自定义代理对象（如天正构件），若其内部文字未翻出，建议先在原软件执行「图形导出 (T3)」后再翻译"
@@ -23,18 +23,6 @@ _BINARY_DXF_SENTINEL = b"AutoCAD Binary DXF"
 _CUSTOM_CLASS_CODES = frozenset({"0", "1", "2", "100"})
 _CUSTOM_PREFIXES = ("TCH_", "TD_")
 _MAX_RECORDED_MARKERS = 12
-
-
-@dataclass(frozen=True)
-class CadProxyProbeResult:
-    """单张图纸的代理实体快速体检结果。"""
-
-    has_proxy: bool = False
-    proxy_entity_count: int = 0
-    tarch_marker_count: int = 0
-    markers: tuple[str, ...] = ()
-    checked: bool = False
-    note: str = ""
 
 
 def _is_custom_proxy_marker(value_upper: str) -> bool:
@@ -129,20 +117,6 @@ def scan_dxf_proxy_entities(
         checked=True,
         note=PROXY_ENTITY_WARNING if has_proxy else "",
     )
-
-
-def _decode_proxy_probe(raw: list[Any]) -> CadProxyProbeResult:
-    return CadProxyProbeResult(
-        has_proxy=bool(raw[0]),
-        proxy_entity_count=int(raw[1]),
-        tarch_marker_count=int(raw[2]),
-        markers=tuple(str(m) for m in raw[3]),
-        checked=bool(raw[4]),
-        note=str(raw[5]),
-    )
-
-
-cad_parse_cache.register_proxy_probe_codec(_decode_proxy_probe)
 
 
 def probe_cad_proxy(path: str | Path, *, cache: Any = None) -> CadProxyProbeResult:

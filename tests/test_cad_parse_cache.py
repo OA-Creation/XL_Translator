@@ -894,3 +894,76 @@ def test_default_unset_env_keeps_parse_cache_off(
     assert not parse_root.exists() or list(parse_root.rglob("*")) == []
     assert parse_cache.default_parse_cache().memory.stats()["light_entries"] == 0
     assert parse_cache.default_parse_cache().memory.stats()["heavy_entries"] == 0
+
+
+def test_partial_import_cadpack_roundtrip_without_corrupt_invalidation(tmp_path: Path) -> None:
+    """Repro #1: fresh subprocesses importing only cad_translation or only cad_scan must hit
+    a combined .cadpack (core_facts + proxy_probe) without triggering invalidate_corrupt.
+    """
+    import os
+    import subprocess
+    import sys
+
+    app_data = tmp_path / "app-data"
+    dxf = tmp_path / "combined.dxf"
+    dxf.write_text(
+        _sample_dxf(extra_entities=((0, "ACAD_PROXY_ENTITY"), (5, "99"), (100, "TCH_WALL"))),
+        encoding="utf-8",
+    )
+
+    env = os.environ.copy()
+    env["TRANSLATOR_APP_DATA_DIR"] = str(app_data)
+    env["TRANSLATOR_PARSE_CACHE"] = "1"
+    env["PYTHONPATH"] = str(REPO_ROOT)
+
+    # Writer process populates BOTH core_facts and proxy_probe into one .cadpack blob.
+    writer_code = (
+        "from pathlib import Path\n"
+        "from core import cad_scan, parse_cache\n"
+        "from core.cad_translation import CadPipelineOptions, inspect_cad_file\n"
+        f"dxf = Path({str(dxf)!r})\n"
+        "inspect_cad_file(dxf, converter=None, options=CadPipelineOptions(target_lang='en'))\n"
+        "probe = cad_scan.probe_cad_proxy(dxf)\n"
+        "assert probe.has_proxy and probe.checked\n"
+        "blobs = list(parse_cache.default_parse_cache().root.rglob('*.cadpack'))\n"
+        "assert len(blobs) == 1, f'expected 1 cadpack, got {len(blobs)}'\n"
+    )
+    subprocess.run([sys.executable, "-c", writer_code], env=env, check=True)
+
+    # Subprocess A: imports ONLY cad_translation (not cad_scan) and reads cached facts.
+    reader_translation_code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from core import cad_parse_cache, parse_cache\n"
+        "from core.cad_translation import CadPipelineOptions, inspect_cad_file\n"
+        "assert 'core.cad_scan' not in sys.modules\n"
+        f"dxf = Path({str(dxf)!r})\n"
+        "sha = cad_parse_cache.hash_cad_file(dxf)\n"
+        "facts = cad_parse_cache.load_cad_parse_facts(sha)\n"
+        "assert facts is not None and facts.has_core_facts and facts.has_proxy_probe\n"
+        "assert facts.proxy_probe is not None and facts.proxy_probe.has_proxy\n"
+        "blobs = list(parse_cache.default_parse_cache().root.rglob('*.cadpack'))\n"
+        "assert len(blobs) == 1, f'cadpack deleted on partial import: {len(blobs)}'\n"
+        "res = inspect_cad_file(dxf, converter=None, options=CadPipelineOptions(target_lang='en'))\n"
+        "assert res.summary.text_entity_count is not None and res.summary.text_entity_count > 0\n"
+    )
+    subprocess.run([sys.executable, "-c", reader_translation_code], env=env, check=True)
+
+    # Subprocess B: imports ONLY cad_scan (not cad_translation) and reads cached proxy_probe.
+    reader_scan_code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from core import cad_parse_cache, cad_scan, parse_cache\n"
+        "assert 'core.cad_translation' not in sys.modules\n"
+        f"dxf = Path({str(dxf)!r})\n"
+        "def forbid(*_a, **_kw):\n"
+        "    raise AssertionError('should hit cached proxy_probe without re-scanning')\n"
+        "cad_scan.scan_dxf_proxy_entities = forbid\n"
+        "probe = cad_scan.probe_cad_proxy(dxf)\n"
+        "assert probe.has_proxy and probe.checked and 'TCH_WALL' in probe.markers\n"
+        "blobs = list(parse_cache.default_parse_cache().root.rglob('*.cadpack'))\n"
+        "assert len(blobs) == 1, f'cadpack deleted on partial scan import: {len(blobs)}'\n"
+        "facts = cad_parse_cache.load_cad_parse_facts(cad_parse_cache.hash_cad_file(dxf))\n"
+        "assert facts is not None and facts.has_core_facts and len(facts.raw_entities) > 0\n"
+    )
+    subprocess.run([sys.executable, "-c", reader_scan_code], env=env, check=True)

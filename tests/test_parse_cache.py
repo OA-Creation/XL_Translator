@@ -1021,3 +1021,40 @@ def test_reset_all_local_data_removes_parse_v1_and_legacy_cad_cache(
     # User source/output untouched.
     assert source.read_bytes() == b"source"
     assert output.read_bytes() == b"output"
+
+
+def test_maintenance_finds_and_clears_legacy_cad_cache_without_explicit_cad_import(
+    tmp_path: Path,
+):
+    """Repro #2: fresh subprocess importing only core.maintenance (never explicitly importing
+    core.cad_parse_cache or api.app) must still report and clear legacy cache/cad-dxf-v1.
+    """
+    import subprocess
+    import sys
+
+    app_data = tmp_path / "app-data"
+    legacy_dir = app_data / "cache" / "cad-dxf-v1"
+    legacy_dir.mkdir(parents=True, exist_ok=True)
+    (legacy_dir / "stale.dxf").write_bytes(b"legacy dxf bytes")
+
+    repo_root = Path(__file__).resolve().parent.parent
+    env = os.environ.copy()
+    env["TRANSLATOR_APP_DATA_DIR"] = str(app_data)
+    env["PYTHONPATH"] = str(repo_root)
+
+    code = (
+        "from pathlib import Path\n"
+        "from core import maintenance\n"
+        f"legacy = Path({str(legacy_dir)!r})\n"
+        "overview = maintenance.data_overview()['parse_cache']\n"
+        "assert overview['entry_count'] >= 1, f'expected legacy entry counted, got {overview}'\n"
+        "assert overview['size_bytes'] > 0, f'expected legacy size counted, got {overview}'\n"
+        "cleared = maintenance.clear_parse_cache()\n"
+        "assert cleared.removed_count >= 1, f'expected removed_count >= 1, got {cleared}'\n"
+        "assert not legacy.exists(), 'clear_parse_cache left legacy cad-dxf-v1 behind'\n"
+        "legacy.mkdir(parents=True, exist_ok=True)\n"
+        "(legacy / 'stale2.dxf').write_bytes(b'legacy dxf 2')\n"
+        "maintenance.reset_all_local_data()\n"
+        "assert not legacy.exists(), 'reset_all_local_data left legacy cad-dxf-v1 behind'\n"
+    )
+    subprocess.run([sys.executable, "-c", code], env=env, check=True)
