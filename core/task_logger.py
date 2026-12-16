@@ -44,7 +44,12 @@ _ABSOLUTE_PATH_RE = re.compile(
     r")"
 )
 _URL_RE = re.compile(r"\b(?:https?|wss?)://[^\s'\"<>]+", re.IGNORECASE)
-_API_SECRET_RE = re.compile(r"(?i)(?:bearer\s+|sk-[a-z0-9_-]{8,}|api[_ -]?key\s*[:=]\s*)[^\s,;]+")
+_API_SECRET_RE = re.compile(
+    r"(?i)(?:bearer\s+|sk-[a-z0-9_-]{8,}|eyJ[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}"
+    r"|(?:api[_ -]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|x[_-]?management[_-]?key)\s*[:=]\s*)"
+    r"[^\s,;\"']*"
+    r"|(?:[A-Za-z]:[\\/]|/)?[^\s'\"<>]*subscription-auth(?:[\\/][^\s'\"<>]*)?"
+)
 _CONTENT_MARKER_RE = re.compile(
     r"(?i)(?:source(?:_text)?|target(?:_text)?|translation|translated|"
     r"prompt|response|content|text)\s*[:=]"

@@ -112,7 +112,7 @@ Enter the provider, model name and API key under Settings → Models, then test 
 
 | Type | Services |
 |---|---|
-| Cloud | OpenAI, Claude, DeepSeek, Zhipu GLM, Alibaba Bailian, SiliconFlow and other OpenAI-compatible APIs |
+| Cloud | OpenAI, Claude, DeepSeek, Zhipu GLM, Alibaba Bailian, Volcengine Ark, Kimi, MiniMax, Tencent Cloud, Baidu Qianfan, SiliconFlow, Xiaomi MiMo (including domestic Coding Plan / Token Plan presets) and other OpenAI-compatible APIs |
 | Local | Ollama, LM Studio and other OpenAI-compatible local servers |
 | Scanned PDF pages and images | A model that can generate images; scanned text is read more accurately when the translation model accepts images |
 

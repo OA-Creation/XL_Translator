@@ -73,6 +73,8 @@ PDF_IMAGE_TRANSLATION_BASE_PROMPT = (
     "labels. Use compact wording, but do not omit source meaning or drop leading qualifiers from headings, "
     "field names, or labels. Put translated text inside the same original text box or table cell whenever possible. "
     "Keep numbers, units, dates, reference codes, proper names, contacts, stamps, signatures, logos, "
+    "background or diagonal watermarks and security patterns (never translate, redraw, or turn watermarks into "
+    "{target_language} text; keep them in their original language, angle, and faint appearance), "
     "and text already in {target_language} unchanged. If a cell or label contains only a number, code, "
     "date, unit, name, stamp, logo, signature, email, phone number, or document reference, keep it unchanged. "
     "Do not crop, rotate, summarize, add explanations, add watermarks, or add/remove rows, columns, images, "
@@ -541,12 +543,20 @@ def build_pdf_image_translation_prompt(
     context = str(document_context or "").strip()
     if context:
         # 「自动识别场景」翻译前读过整份 PDF 的文字层写的说明：单独一页上的「甲」「FM」
-        # 该按什么意思译，靠它。
-        prompt = (
-            f"{prompt}{sep}Document context, summarized from the whole document's text before "
-            "translation; use it to interpret terms, single characters and abbreviations "
-            f"on this page:\n{context}"
-        )
+        # 该按什么意思译，靠它。带清单重绘时明示仅作背景理解、严禁把说明内容画到页面上。
+        if page_translations:
+            prompt = (
+                f"{prompt}{sep}Document context, summarized from the whole document's text before "
+                "translation; use it only to interpret terms, single characters and abbreviations "
+                "on this page — never draw, print, or add any wording from this context onto the page:\n"
+                f"{context}"
+            )
+        else:
+            prompt = (
+                f"{prompt}{sep}Document context, summarized from the whole document's text before "
+                "translation; use it to interpret terms, single characters and abbreviations "
+                f"on this page:\n{context}"
+            )
     feedback = str(review_feedback or "").strip()
     if not feedback:
         return prompt

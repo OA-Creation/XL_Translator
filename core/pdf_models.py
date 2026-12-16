@@ -212,9 +212,11 @@ class PdfPageRecord:
     # 模型只支持固定尺寸时，输出比例注定和源页不同，这一页按源页比例补白边
     # 后再入册。这是该模型的已知代价，不是异常，不进 needs_review。
     ratio_letterboxed: bool = False
-    # 内容质检的疑点（near-blank / 分辨率过低）。页面照常进产物，文件标 needs_review。
+    # 内容质检的疑点（near-blank / 分辨率过低 / 数字单位不一致）。页面照常进产物，文件标 needs_review。
     quality_flags: list[str] = field(default_factory=list)
     quality_message: str = ""
+    # 重绘后双图 OCR 定位替换未能自动修好、记入复核页与页面报告的条目（原文 vs 译图；译图保持洁净）。
+    ocr_patch_review_items: list[dict[str, Any]] = field(default_factory=list)
     # 实际渲染 DPI；低于 PDF_RENDER_DPI_DEFAULT 表示这一页因为像素上限被降级。
     render_dpi: float = 0.0
     placeholder: bool = False
@@ -385,6 +387,7 @@ class PdfTaskSummary:
     compression_quality: int = PDF_COMPRESSED_JPEG_QUALITY_DEFAULT
     compression_max_long_edge_px: int = PDF_COMPRESSED_MAX_LONG_EDGE_PX
     review_enabled: bool = False
+    image_review_pages: bool = True
     # 审核模型中途确认不能识别图片、后面的页不再送审时的说明（core/image_input_check.py）。
     review_switched_off: str = ""
     reviewed_page_count: int = 0

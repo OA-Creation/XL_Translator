@@ -13,7 +13,7 @@ import uvicorn
 from loguru import logger
 
 from api.app import create_app
-from core import engine_file, http_pool, text_transport
+from core import engine_file, http_pool, subscription_proxy, text_transport
 
 # How long uvicorn waits for open connections (mainly SSE streams) before it
 # closes them itself and runs the app's shutdown hook.
@@ -222,6 +222,10 @@ def _start_parent_watchdog(server: uvicorn.Server, on_exit, stopped: threading.E
                 f"父进程消失后收尾 {WATCHDOG_FORCE_EXIT_SECONDS}s 仍未结束，看门狗强制退出"
             )
         # Leaving now would orphan whatever the engine started.
+        try:
+            subscription_proxy.shutdown_default_proxy(timeout=1.0)
+        except Exception as exc:  # noqa: BLE001 - best effort before child sweep
+            logger.debug(f"看门狗收尾关闭订阅代理失败，将由子进程清理兜底：{exc!r}")
         end_child_processes(timeout=1.0)
         os._exit(0)
 
@@ -284,6 +288,10 @@ def main() -> None:
             server.run(sockets=[sock])
         finally:
             engine_file.remove_engine_file()
+            try:
+                subscription_proxy.shutdown_default_proxy(timeout=2.0)
+            except Exception as exc:  # noqa: BLE001 - best effort before child sweep
+                logger.debug(f"关闭订阅代理进程失败，将由子进程清理兜底：{exc!r}")
             # 常驻连接池（工作包 1.5）：关掉，最多等 2 秒。
             http_pool.close_all()
             # Anything a runner started while it was unwinding.

@@ -517,6 +517,55 @@ def _route_summary_lines(record: PdfFileRecord) -> list[str]:
     return lines
 
 
+def _ocr_patch_review_lines(
+    record: PdfFileRecord,
+    *,
+    image_review_pages: bool | None = None,
+) -> list[str]:
+    """图像重绘局部定位替换未能自动修好的条目：在页面报告里分开列出真实错误（待复核）与轻度提示（核对提示）。"""
+    if image_review_pages is None:
+        normalized = _normalize_image_review(getattr(record, "image_review", None))
+        show_review_pages = normalized["mode"] == "review_pages" if normalized is not None else True
+    else:
+        show_review_pages = bool(image_review_pages)
+    lines: list[str] = []
+    for page in sorted(record.pages, key=lambda item: item.page_number):
+        items = getattr(page, "ocr_patch_review_items", None) or []
+        if not items:
+            continue
+        errors = [it for it in items if str(it.get("severity") or "error") != "cosmetic"]
+        cosmetics = [it for it in items if str(it.get("severity") or "error") == "cosmetic"]
+        if errors:
+            error_note = (
+                "已在紧随该页的复核页用红框标出「待复核」"
+                if show_review_pages
+                else "详见输出 PDF 开头的提示页"
+            )
+            lines.append(f"- 第 {page.page_number} 页待复核数字/单位标记（{len(errors)} 处，{error_note}）：")
+            for idx, item in enumerate(errors, 1):
+                num_lbl = int(item.get("index") or idx)
+                src_val = str(item.get("source_value") or "").strip() or "（未知）"
+                printed = str(item.get("printed_value") or "").strip() or "（缺失）"
+                reason = str(item.get("reason") or "").strip()
+                detail = f"（{reason}）" if reason else ""
+                lines.append(f"  - #{num_lbl} 原文「{src_val}」 vs 译图「{printed}」{detail}")
+        if cosmetics:
+            cosmetic_note = (
+                "已在紧随该页的复核页用浅蓝框标出「核对提示」"
+                if show_review_pages
+                else "详见输出 PDF 开头的提示页"
+            )
+            lines.append(f"- 第 {page.page_number} 页轻度识别/排版提示（{len(cosmetics)} 处，译文内容正确，{cosmetic_note}）：")
+            for idx, item in enumerate(cosmetics, 1):
+                num_lbl = int(item.get("index") or idx)
+                src_val = str(item.get("source_value") or "").strip() or "（未知）"
+                printed = str(item.get("printed_value") or "").strip() or "（缺失）"
+                reason = str(item.get("reason") or "").strip()
+                detail = f"（{reason}）" if reason else ""
+                lines.append(f"  - #{num_lbl} 原文「{src_val}」 vs 译图「{printed}」{detail}")
+    return lines
+
+
 def _route_report_lines(record: PdfFileRecord) -> list[str]:
     """翻译方式（Beta 分支）：文件判断成什么、走了哪条路、没有图像模型而保留的页。"""
     lines: list[str] = []
@@ -703,7 +752,12 @@ def _summary_to_manifest(summary: PdfTaskSummary) -> dict[str, Any]:
     return payload
 
 
-def _summary_to_report(summary: PdfTaskSummary, material_root: str | Path | None = None) -> str:
+def _summary_to_report(
+    summary: PdfTaskSummary,
+    material_root: str | Path | None = None,
+    *,
+    image_review_pages: bool | None = None,
+) -> str:
     """``material_root`` is where ``_pdf_pages`` really lives: the task's process
     folder for app-managed runs, not the delivery folder the user opens."""
     material_dir = Path(material_root) if material_root is not None else Path(summary.output_dir)
@@ -745,6 +799,14 @@ def _summary_to_report(summary: PdfTaskSummary, material_root: str | Path | None
     ]
     for file_record in summary.files:
         material_paths = _pdf_file_material_paths(summary, file_record, material_dir)
+        if image_review_pages is not None:
+            record_review_pages = bool(image_review_pages)
+        else:
+            normalized_review = _normalize_image_review(getattr(file_record, "image_review", None))
+            if normalized_review is not None:
+                record_review_pages = normalized_review["mode"] == "review_pages"
+            else:
+                record_review_pages = bool(getattr(summary, "image_review_pages", True))
         lines.extend(
             [
                 f"### {file_record.name}",
@@ -775,6 +837,7 @@ def _summary_to_report(summary: PdfTaskSummary, material_root: str | Path | None
                 f"{max(0, file_record.page_count - file_record.skipped_oversize_page_count)} 页参与翻译",
                 *_kept_by_setting_lines(file_record),
                 *_inplace_report_lines(file_record),
+                *_ocr_patch_review_lines(file_record, image_review_pages=record_review_pages),
                 *_route_report_lines(file_record),
                 f"- 自动修正比例的页：{file_record.emergency_ratio_normalized_count}",
                 f"- 自动检查发现问题、待复核的页：{file_record.quality_flagged_page_count}",
@@ -857,6 +920,41 @@ def _review_reason_lines(record: PdfFileRecord) -> list[str]:
     return ["- 需要复核的原因：", *(f"  - {reason}" for reason in reasons)]
 
 
+def _normalize_image_review(raw: Any) -> dict[str, Any] | None:
+    """规范化图像翻译复核页 / 提示页结果字段；无效或无页码时返回 None。"""
+    if not isinstance(raw, dict):
+        return None
+    mode = raw.get("mode")
+    if mode not in {"review_pages", "notice_page"}:
+        return None
+    raw_pages = raw.get("source_pages")
+    if not isinstance(raw_pages, (list, tuple)):
+        return None
+    pages = sorted({
+        int(p) for p in raw_pages
+        if not isinstance(p, bool) and isinstance(p, int) and p > 0
+    })
+    if not pages:
+        return None
+    return {"mode": mode, "source_pages": pages}
+
+
+def _task_image_review(file_records: list[PdfFileRecord]) -> dict[str, Any]:
+    """汇总整次 PDF 任务的 image_review 字段，供任务完成提示与任务中心横幅展示。"""
+    mode = ""
+    pages: set[int] = set()
+    for record in file_records:
+        normalized = _normalize_image_review(getattr(record, "image_review", None))
+        if normalized is None:
+            continue
+        if not mode:
+            mode = str(normalized["mode"])
+        pages.update(normalized["source_pages"])
+    if not mode or not pages:
+        return {}
+    return {"mode": mode, "source_pages": sorted(pages)}
+
+
 def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
     fully_skipped = _record_is_fully_skipped_oversize(record)
     # 全部页面都被大幅面跳过（或因别的原因全是原页）时产物只是源文件副本：文件
@@ -898,7 +996,7 @@ def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
         detail_parts.append(f"{record.quality_flagged_page_count} 页自动检查发现问题，待复核")
     if record.compression_error:
         detail_parts.append("压缩版生成失败")
-    return {
+    result: dict[str, Any] = {
         "file_id": file_progress_id(record.source_path),
         "name": record.name,
         "source_type": record.source_type,
@@ -938,6 +1036,10 @@ def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
         "high_quality_pdf_size_bytes": record.high_quality_pdf_size_bytes,
         "compressed_pdf_size_bytes": record.compressed_pdf_size_bytes,
     }
+    image_review = _normalize_image_review(getattr(record, "image_review", None))
+    if image_review is not None:
+        result["image_review"] = image_review
+    return result
 
 
 def _done_kpi(summary: PdfTaskSummary) -> dict[str, Any]:

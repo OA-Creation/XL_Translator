@@ -223,8 +223,16 @@ class ProviderDefaultsRouteTests(unittest.TestCase):
     def test_reports_providers_that_take_no_base_url(self) -> None:
         payload = self.client.get("/api/models/provider-defaults").json()
 
-        self.assertEqual(payload["base_url_disabled"], ["dashscope", "zhipu"])
+        self.assertEqual(payload["base_url_disabled"], [])
         self.assertTrue(payload["disabled_placeholder"])
+        self.assertEqual(
+            normalize_cloud_base_url("dashscope", "https://coding.dashscope.aliyuncs.com/v1"),
+            "https://coding.dashscope.aliyuncs.com/v1",
+        )
+        self.assertEqual(
+            normalize_cloud_base_url("zhipu", "https://open.bigmodel.cn/api/coding/paas/v4"),
+            "https://open.bigmodel.cn/api/coding/paas/v4",
+        )
 
     def test_prefills_no_model_name_and_links_every_named_provider_key_page(self) -> None:
         """不预填型号（各家换代太快，写死的推荐很快过时）；每家给一个创建密钥的控制台链接。"""
