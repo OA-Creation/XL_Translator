@@ -31,6 +31,7 @@ import re
 import shutil
 import sys
 import threading
+import zipfile
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -495,6 +496,9 @@ def get_or_build_pdf_doc_kinds(
 
     Shared across ``count_page_kinds``, ``pdf_component_need``, and ``classify_document``.
     """
+    if not parse_cache_enabled():
+        return builder()
+
     target = cache if cache is not None else default_parse_cache()
     engine_ver = pymupdf_version() if engine == "fitz" else pdfium_version()
     ver = parser_version(PDF_CLASSIFY_VER, f"src={pdf_code_fingerprint()}", f"{engine}={engine_ver}")
@@ -566,6 +570,9 @@ def get_or_build_pdf_page_extract(
     cache: SharedParseCache | None = None,
 ) -> dict[str, Any]:
     """Fetch or build single-page ``extract.run()`` output under ``pdf.page_extract``."""
+    if not parse_cache_enabled():
+        return builder()
+
     target = cache if cache is not None else default_parse_cache()
     backend_name, backend_ver, backend_disk_ok = ocr_backend_fingerprint(ocr_reader, tesseract)
     toc_entries = bool(is_enabled(PDF_INPLACE_TOC_ENTRIES))
@@ -607,8 +614,17 @@ def get_or_build_pdf_page_extract(
 # ── Namespace 3: pdf.word_docx ────────────────────────────────────────────────
 
 
-def _non_empty_file(path: Path) -> bool:
-    return path.is_file() and path.stat().st_size > 0
+def _valid_docx_file(path: Path) -> bool:
+    """Return True only when ``path`` is a readable .docx zip with a non-empty word/document.xml."""
+    try:
+        if not path.is_file() or path.stat().st_size <= 0:
+            return False
+        with zipfile.ZipFile(path, "r") as zf:
+            info = zf.getinfo("word/document.xml")
+            return info.file_size > 0
+    except (OSError, zipfile.BadZipFile, KeyError) as exc:
+        logger.debug(f"[PDF解析缓存] 校验缓存 .docx 失败：{exc!r}")
+        return False
 
 
 def get_or_build_pdf_word_docx(
@@ -677,7 +693,7 @@ def get_or_build_pdf_word_docx(
             docx_path,
             _build,
             ext="docx",
-            validate=_non_empty_file,
+            validate=_valid_docx_file,
             allow_disk_cache=True,
             should_stop=should_stop,
             stop_errors=stop_errors,
@@ -723,7 +739,7 @@ def render_page_png(
     """
     dest = Path(dest_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if source_pdf is None or not Path(source_pdf).is_file():
+    if not parse_cache_enabled() or source_pdf is None or not Path(source_pdf).is_file():
         image = render_fn()
         image.save(dest, format="PNG")
         return image

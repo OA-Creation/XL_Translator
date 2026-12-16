@@ -116,7 +116,7 @@ def _l2_file_bytes_total(root: Path) -> int:
 
 
 def _fake_translate(texts: list[str], *_args, **_kwargs) -> dict[str, str]:
-    return {t: f"译文：{t}" for t in texts}
+    return {t: f"Traduction: {t}" for t in texts}
 
 
 def _render_pdf_pages_rgb(pdf_path: Path, dpi: int = 96) -> list[tuple[int, int, bytes]]:
@@ -250,14 +250,14 @@ def test_page_extract_cached_across_inplace_retry_route_fallback_and_switch(tmp_
 
     monkeypatch.setattr(pdf_extract, "run", counting_run)
 
-    # Cold in-place run on page 0
+    # Cold in-place run on page 0 (Latin target language so Linux CI without CJK fonts writes back)
     res1 = translate_page_inplace(
         pdf,
         0,
         tmp_path / "work1",
         translate=_fake_translate,
         source_lang="en",
-        target_lang="zh",
+        target_lang="fr",
         native_only=True,
     )
     assert res1.ok
@@ -272,7 +272,7 @@ def test_page_extract_cached_across_inplace_retry_route_fallback_and_switch(tmp_
         tmp_path / "work2",
         translate=_fake_translate,
         source_lang="en",
-        target_lang="fr",
+        target_lang="de",
         native_only=True,
     )
     assert res2.ok
@@ -325,7 +325,7 @@ def test_page_extract_ocr_reader_versioning_and_ephemeral_isolation(tmp_path):
         tmp_path / "w1",
         translate=_fake_translate,
         source_lang="en",
-        target_lang="zh",
+        target_lang="fr",
         ocr_reader=versioned_reader,
     )
     assert ocr_calls == 1
@@ -338,7 +338,7 @@ def test_page_extract_ocr_reader_versioning_and_ephemeral_isolation(tmp_path):
         tmp_path / "w2",
         translate=_fake_translate,
         source_lang="en",
-        target_lang="zh",
+        target_lang="fr",
         ocr_reader=versioned_reader,
     )
     assert ocr_calls == 1
@@ -351,7 +351,7 @@ def test_page_extract_ocr_reader_versioning_and_ephemeral_isolation(tmp_path):
         tmp_path / "w3",
         translate=_fake_translate,
         source_lang="en",
-        target_lang="zh",
+        target_lang="fr",
         ocr_reader=versioned_reader,
     )
     assert ocr_calls == 2
@@ -369,7 +369,7 @@ def test_page_extract_ocr_reader_versioning_and_ephemeral_isolation(tmp_path):
         tmp_path / "w4",
         translate=_fake_translate,
         source_lang="en",
-        target_lang="zh",
+        target_lang="fr",
         ocr_reader=ephemeral_reader,
     )
     assert parse_cache.default_parse_cache().disk.entry_count() == entries_before
@@ -631,7 +631,7 @@ def test_encrypted_pdf_writes_zero_bytes_to_l2_across_all_caches(tmp_path, monke
         tmp_path / "enc_inplace",
         translate=_fake_translate,
         source_lang="en",
-        target_lang="zh",
+        target_lang="fr",
         native_only=True,
     )
     assert res.ok
@@ -741,7 +741,7 @@ def test_l2_contains_no_source_paths_or_filenames(tmp_path):
         tmp_path / "work_priv",
         translate=_fake_translate,
         source_lang="en",
-        target_lang="zh",
+        target_lang="fr",
         native_only=True,
     )
 
@@ -794,10 +794,10 @@ def test_kill_switch_disables_all_pdf_caches(tmp_path, monkeypatch):
     count_page_kinds(pdf)
     classify_document(pdf, is_oversized=exceeds_word_page)
     translate_page_inplace(
-        pdf, 0, tmp_path / "k1", translate=_fake_translate, source_lang="en", target_lang="zh", native_only=True
+        pdf, 0, tmp_path / "k1", translate=_fake_translate, source_lang="en", target_lang="fr", native_only=True
     )
     translate_page_inplace(
-        pdf, 0, tmp_path / "k2", translate=_fake_translate, source_lang="en", target_lang="zh", native_only=True
+        pdf, 0, tmp_path / "k2", translate=_fake_translate, source_lang="en", target_lang="fr", native_only=True
     )
     assert extract_calls == 2
 
@@ -843,7 +843,7 @@ def test_paper_pdf_fake_model_output_identical_off_cold_warm(tmp_path, monkeypat
                 tmp_path / f"inplace_{tag}_p{idx}",
                 translate=_fake_translate,
                 source_lang="en",
-                target_lang="zh",
+                target_lang="fr",
                 native_only=True,
             )
             assert res.ok
@@ -1172,3 +1172,162 @@ def test_word_docx_leader_stop_and_cache_write_error(tmp_path, monkeypatch):
     out_ro = tmp_path / "readonly_cache.docx"
     pdf_word_route.convert_pdf_to_docx(pdf, out_ro, target_lang="zh")
     assert out_ro.is_file() and out_ro.stat().st_size > 0
+
+
+def test_switch_off_short_circuits_all_pdf_cache_helpers(tmp_path, monkeypatch):
+    """When the parse cache is off (default or explicit), all 4 PDF entry points bypass cache prep."""
+    from docx import Document
+
+    from settings import AppSettings
+
+    monkeypatch.delenv(parse_cache.PARSE_CACHE_ENV, raising=False)
+    parse_cache.set_parse_cache_enabled(None)
+    assert parse_cache.parse_cache_enabled() is False
+
+    pdf = _make_sample_pdf(tmp_path / "bypass.pdf")
+    counts = {
+        "pdf_code_fingerprint": 0,
+        "ocr_backend_fingerprint": 0,
+        "hash_file": 0,
+        "is_pdf_encrypted": 0,
+        "pymupdf_version": 0,
+        "pdfium_version": 0,
+    }
+
+    def _spy(name: str):
+        def _wrapped(*_args, **_kwargs):
+            counts[name] += 1
+            raise AssertionError(f"{name} must not run while parse cache is off")
+
+        return _wrapped
+
+    fp_spy = _spy("pdf_code_fingerprint")
+    fp_spy.cache_clear = lambda: None  # type: ignore[attr-defined]
+    monkeypatch.setattr(pdf_parse_cache, "pdf_code_fingerprint", fp_spy)
+    monkeypatch.setattr(pdf_parse_cache, "ocr_backend_fingerprint", _spy("ocr_backend_fingerprint"))
+    monkeypatch.setattr(parse_cache.ContentHasher, "hash_file", _spy("hash_file"))
+    monkeypatch.setattr(pdf_parse_cache, "is_pdf_encrypted", _spy("is_pdf_encrypted"))
+    monkeypatch.setattr(pdf_parse_cache, "pymupdf_version", _spy("pymupdf_version"))
+    monkeypatch.setattr(pdf_parse_cache, "pdfium_version", _spy("pdfium_version"))
+
+    # 1) pdf.doc_kinds (pdfium + fitz)
+    assert count_page_kinds(pdf).text == 1
+    assert classify_document(pdf, is_oversized=exceeds_word_page).pages[0].kind == KIND_TEXT
+
+    # 2) pdf.page_extract (in-place + page_text_list)
+    res = translate_page_inplace(
+        pdf, 0, tmp_path / "off_inplace", translate=_fake_translate, source_lang="en", target_lang="fr", native_only=True
+    )
+    assert res.ok and res.written > 0
+    page_pdf = pdf_page_text_list.make_page_pdf(tmp_path / "off_ptl" / "page.pdf", source_pdf=pdf, page_index=0)
+    rows, _lang = pdf_page_text_list.read_rows(page_pdf, tmp_path / "off_ptl", source_pdf=pdf, page_index=0)
+    assert rows
+
+    # 3) pdf.word_docx
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    def fake_convert(_where, _pdf_path, docx_path, _timeout):
+        doc = Document()
+        doc.add_paragraph("Bypass docx")
+        doc.save(str(docx_path))
+
+    monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
+    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
+    pdf_word_route.convert_pdf_to_docx(pdf, tmp_path / "off.docx", target_lang="zh")
+    assert (tmp_path / "off.docx").is_file()
+
+    # 4) pdf.page_png
+    item = PdfFileItem(
+        path=pdf, name=pdf.stem, size_kb=1.0, page_count=2, source_type=SOURCE_TYPE_PDF,
+        relative_path=pdf.name, format="pdf",
+    )
+    settings = AppSettings()
+    settings.pdf.translation_route = "image"
+    runner = PdfImageTranslationRunner([item], settings)
+    doc = _open_pdf_document(pdf)
+    try:
+        rec = runner._render_source_page(
+            doc, page_index=0, page_count=2, source_pages_dir=tmp_path / "off_png",
+            file_name=pdf.name, source_pdf=str(pdf), source_path_key=str(pdf),
+        )
+        assert Path(rec.source_image_path).is_file()
+    finally:
+        doc.close()
+
+    assert counts == {key: 0 for key in counts}
+    assert parse_cache.default_parse_cache().disk.entry_count() == 0
+
+
+def test_corrupt_cached_word_docx_is_dropped_and_rebuilt(tmp_path, monkeypatch):
+    """Same-size corrupt .docx blobs (non-zip or missing word/document.xml) must self-heal."""
+    import zipfile
+
+    from docx import Document
+
+    pdf = _make_sample_pdf(tmp_path / "corrupt_word.pdf")
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    convert_calls = 0
+
+    def fake_convert(_where, _pdf_path, docx_path, _timeout):
+        nonlocal convert_calls
+        convert_calls += 1
+        doc = Document()
+        doc.add_paragraph(f"Valid converted body {convert_calls}")
+        doc.save(str(docx_path))
+
+    monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
+    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
+
+    out1 = tmp_path / "out1.docx"
+    pdf_word_route.convert_pdf_to_docx(pdf, out1, target_lang="zh")
+    assert convert_calls == 1
+    good = out1.read_bytes()
+
+    cache = parse_cache.default_parse_cache()
+    blobs = sorted(cache.root.rglob("*.docx"))
+    assert len(blobs) == 1
+    blob = blobs[0]
+
+    # 1) Same-size garbage bytes (passes DiskParseStore size check) -> invalidated & rebuilt.
+    blob.write_bytes(b"X" * len(good))
+    out2 = tmp_path / "out2.docx"
+    pdf_word_route.convert_pdf_to_docx(pdf, out2, target_lang="zh")
+    assert convert_calls == 2
+    assert zipfile.is_zipfile(out2)
+    with zipfile.ZipFile(out2, "r") as zf:
+        assert "word/document.xml" in zf.namelist()
+
+    # 2) Valid zip of the exact same size, but missing word/document.xml -> invalidated & rebuilt.
+    blobs = sorted(cache.root.rglob("*.docx"))
+    assert len(blobs) == 1
+    bad_zip_buf = BytesIO()
+    with zipfile.ZipFile(bad_zip_buf, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("dummy.txt", b"not a docx")
+    raw_bad_zip = bad_zip_buf.getvalue()
+    # Pad zip comment so total byte length matches the cached blob size exactly.
+    target_len = blobs[0].stat().st_size
+    if len(raw_bad_zip) < target_len:
+        pad = target_len - len(raw_bad_zip)
+        bad_zip_buf2 = BytesIO()
+        with zipfile.ZipFile(bad_zip_buf2, "w", compression=zipfile.ZIP_STORED) as zf:
+            zf.writestr("dummy.txt", b"not a docx")
+            zf.comment = b"0" * pad
+        raw_bad_zip = bad_zip_buf2.getvalue()
+    assert len(raw_bad_zip) == target_len
+    blobs[0].write_bytes(raw_bad_zip)
+
+    out3 = tmp_path / "out3.docx"
+    pdf_word_route.convert_pdf_to_docx(pdf, out3, target_lang="zh")
+    assert convert_calls == 3
+    with zipfile.ZipFile(out3, "r") as zf:
+        assert zf.getinfo("word/document.xml").file_size > 0
+
+    # 3) Next call hits the healed L2 blob cleanly.
+    out4 = tmp_path / "out4.docx"
+    pdf_word_route.convert_pdf_to_docx(pdf, out4, target_lang="zh")
+    assert convert_calls == 3
+    assert out4.read_bytes() == out3.read_bytes()
