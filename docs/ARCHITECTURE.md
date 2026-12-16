@@ -397,6 +397,9 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
   | 每页 `PAGE` | `page_flow.py` `PageCoreFlow` | `page_job.py` `PageJob` | PDF 原位替换（`core/pdf_vector/classify.py`）；整页图像翻译出图前先翻文字（`core/pdf_page_text_list.py`） |
   | 每张图纸 `DRAWING` | `drawing_flow.py` `DrawingCoreFlow` | `drawing_job.py` `DrawingJob` | CAD（`core/cad_translation.py`） |
 
+- **每页走法不 import 格式模块**：这一页格式专属的判断（基本提示词、文字规整、数字、译文算不算原样退回、相邻文字、
+  要不要再问一次、请求失败时日志里那句话）由格式构建 `PageJob` 时放进 `fmt`（`page_job.py` 的 `PageFormat`，
+  PDF 原位替换由 `classify.page_format` 构建）；送模型（`translate_with_retry`）在 `core/translation_core/page_send.py`。
 - **工序的实现**在 `rules_text.py` / `rules_units.py`（按文件）、`rules_task.py`、`rules_page.py`、`rules_drawing.py`。
   有些同编号的工序在几种走法里还是各写一份（清单里的 ◐，登记成编号相同的几行）；整个任务那份里残留修复、
   标题统一、关键信息核对、存记忆库等几道的实现还住在 Excel、Word 执行器里，经 job 的 `shell`（`_ExcelCoreShell`、

@@ -31,7 +31,7 @@ from PIL import Image
 from core.ocr_engine import png_bytes, tesseract_options
 from core.wrapped_lines import first_word, full, hanging, wrapped_text
 
-from .common import fitz, is_blank, join_words, norm_text, sha256, write_json
+from .common import fitz, geo, is_blank, join_words, norm_text, sha256, write_json
 
 Image.MAX_IMAGE_PIXELS = None
 TILE, STEP = 1800, 1560
@@ -818,17 +818,6 @@ def join_spaced_cjk(rows, others, V, Hs):
 
 # ------------------------------------------------------------- paragraphs
 
-def _geo(box, rot):
-    x0, y0, x1, y1 = box
-    if rot == 0:
-        return x0, y0, y1 - y0, x1 - x0      # start, cross_pos, thick, length
-    if rot == 180:
-        return -x1, -y1, y1 - y0, x1 - x0
-    if rot == 90:
-        return -y1, x0, x1 - x0, y1 - y0
-    return y0, -x1, x1 - x0, y1 - y0
-
-
 def _rule_between(a, b, rot, V, Hs, need_cell=False):
     """True if a rule separating two stacked lines spans both of them.
 
@@ -946,12 +935,12 @@ def _runs_in(rows, i, j, peers, rot, tol) -> int | None:
     Returns the row that heads the line (left of ``i``), or None."""
     if not _same_colour(rows[i], rows[j]):
         return None
-    si, ci, ti, _li = _geo(rows[i]["display_box"], rot)
-    sj = _geo(rows[j]["display_box"], rot)[0]
+    si, ci, ti, _li = geo(rows[i]["display_box"], rot)
+    sj = geo(rows[j]["display_box"], rot)[0]
     for k in peers:
         if k in (i, j):
             continue
-        sk, ck, tk, lk = _geo(rows[k]["display_box"], rot)
+        sk, ck, tk, lk = geo(rows[k]["display_box"], rot)
         if (abs((ck + tk / 2) - (ci + ti / 2)) <= 0.3 * ti and sk + lk <= si + 0.1 * ti
                 and abs(sk - sj) <= tol):
             # the line's own head may go on into j: then j is its next line, not ours
@@ -966,8 +955,8 @@ def _column_end(rows, i, idx, rot) -> float | None:
     that share its stretch.  A column is at least three rows, two of them reaching its end; a
     stack of labels (「Plan de toiture」「Mur coupe feu 1 heure」「Détection automatique
     d'incendie」) has only its longest label there, and is not one."""
-    si, ci, ti, li = _geo(rows[i]["display_box"], rot)
-    ends = [sk + lk for k in idx for sk, ck, _tk, lk in [_geo(rows[k]["display_box"], rot)]
+    si, ci, ti, li = geo(rows[i]["display_box"], rot)
+    ends = [sk + lk for k in idx for sk, ck, _tk, lk in [geo(rows[k]["display_box"], rot)]
             if abs(ck - ci) <= 8 * ti and _overlaps(sk, lk, si, li)]
     if len(ends) < 3 or sum(end >= max(ends) - ti for end in ends) < 2:
         return None
@@ -985,8 +974,8 @@ def _wraps(rows, i, j, idx, rot, hang: bool = False) -> bool:
     end = _column_end(rows, i, idx, rot)
     if end is None:
         return False
-    si, _ci, ti, li = _geo(rows[i]["display_box"], rot)
-    lj = _geo(rows[j]["display_box"], rot)[3]
+    si, _ci, ti, li = geo(rows[i]["display_box"], rot)
+    lj = geo(rows[j]["display_box"], rot)[3]
     return full(si + li, lj * len(first_word(nxt)) / len(nxt), end, ti)
 
 
@@ -1064,15 +1053,15 @@ def group_paragraphs(rows, V, Hs):
     toc_entries = is_enabled(PDF_INPLACE_TOC_ENTRIES)
     for rot, idx in by_rot.items():
         idx = [i for i in idx if is_prose(rows[i]["source_text"])]
-        idx.sort(key=lambda i: _geo(rows[i]["display_box"], rot)[1])
+        idx.sort(key=lambda i: geo(rows[i]["display_box"], rot)[1])
         for n, i in enumerate(idx):
-            si, ci, ti, li = _geo(rows[i]["display_box"], rot)
-            _bs, bci, bti, _bl = _geo(_text_box(rows[i]), rot)
+            si, ci, ti, li = geo(rows[i]["display_box"], rot)
+            _bs, bci, bti, _bl = geo(_text_box(rows[i]), rot)
             passed: list[tuple] = []
             run_in = None
             joined = False
             for j in idx[n + 1:]:
-                sj, cj, tj, lj = _geo(rows[j]["display_box"], rot)
+                sj, cj, tj, lj = geo(rows[j]["display_box"], rot)
                 gap = cj - (ci + ti)
                 if gap > 1.0 * max(ti, tj):
                     break
@@ -1092,7 +1081,7 @@ def group_paragraphs(rows, V, Hs):
                 # 整行的框或只算正文字号那些字的框，有一种合得上就行：第 7 页第 6 段那行里一个
                 # 20 pt 的「*」把行框往下撑了 11 pt，和下一行「the enter key to continue.」
                 # 重叠太多，原来接不上
-                _bs, bcj, btj, _bl = _geo(_text_box(rows[j]), rot)
+                _bs, bcj, btj, _bl = geo(_text_box(rows[j]), rot)
                 if not any(g >= -0.3 * t and lo_r <= tn / t <= hi_r
                            for g, t, tn in ((gap, ti, tj), (bcj - (bci + bti), bti, btj))):
                     continue
@@ -1152,9 +1141,9 @@ def group_paragraphs(rows, V, Hs):
             # column going on below it)
             if run_in is not None and not joined and find(run_in[0]) == run_in[0] and not any(
                     _overlaps(sm, lm, si, li) and abs(cm - rj[1]) <= 0.5 * rj[2]
-                    for rj in [_geo(rows[run_in[0]]["display_box"], rot)]
+                    for rj in [geo(rows[run_in[0]]["display_box"], rot)]
                     for m in by_rot[rot] if m not in (i, run_in[0])
-                    for sm, cm, _tm, lm in [_geo(rows[m]["display_box"], rot)]):
+                    for sm, cm, _tm, lm in [geo(rows[m]["display_box"], rot)]):
                 parent[run_in[0]] = find(i)
                 joined_below.add(run_in[0])
                 run_in_heads[i] = run_in[1]
@@ -1171,7 +1160,7 @@ def group_paragraphs(rows, V, Hs):
             out.append(rows[g[0]])
             continue
         rot = rows[g[0]]["display_rotation"]
-        g.sort(key=lambda i: _geo(rows[i]["display_box"], rot)[1])
+        g.sort(key=lambda i: geo(rows[i]["display_box"], rot)[1])
         mem = [rows[i] for i in g]
         boxes = [m["display_box"] for m in mem]
         scores = [m["ocr_score"] for m in mem if m.get("ocr_score") is not None]
@@ -1181,7 +1170,7 @@ def group_paragraphs(rows, V, Hs):
                                     max(b[2] for b in boxes), max(b[3] for b in boxes)],
                     "line_boxes": boxes, "line_texts": [m["source_text"] for m in mem],
                     # a sentence that began mid-line: its first line says nothing about the alignment
-                    "line_align": _stack_align([_geo(b, rot) for b in boxes][
+                    "line_align": _stack_align([geo(b, rot) for b in boxes][
                         1 if g[0] in run_in_heads or g[0] in hang_heads else 0:]),
                     # the row it follows on its first line: once that row is translated (「Implication.」
                     # → 「蕴含。」), this one may start right after it instead of leaving the gap

@@ -5,7 +5,8 @@
 中间这一段：提示词 → 文档说明 → 相邻文字 → 记忆库 → 送模型 → 收下 → 修复 → 进记忆库。结果直接
 写在每一行上（``decision``、``translation``……），格式按它写回。
 
-规则之间不直接互相调用，只通过这里的字段传递信息（细则 10.2）。
+规则之间不直接互相调用，只通过这里的字段传递信息（细则 10.2）。这一页格式专属的判断（提示词、文字怎么
+规整、译文算不算原样退回……）由格式放进 ``fmt``（:class:`PageFormat`），核心不 import 格式模块。
 """
 
 from __future__ import annotations
@@ -13,6 +14,32 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+
+
+@dataclass(frozen=True)
+class PageFormat:
+    """格式交给核心的这一页专属判断（PDF 原位替换：``core.pdf_vector.classify.page_format``）。"""
+
+    #: 基本提示词，已填好原文、目标语言。
+    prompt: str
+    #: 原文语言有名字（请求里带上 ``source_lang``）。
+    named_source: bool
+    #: 比对、检查用的规整写法（全角半角归一）。
+    norm_text: Callable[[str], str]
+    #: 写到页上的写法（只收拾控制字符和空格）。
+    clean_text: Callable[[str], str]
+    #: 文字里的数字（``numbers(text, dates=True)``）。
+    numbers: Callable[..., list[str]]
+    #: 收下时这条译文的问题：``retained_by_model`` / ``residual_source`` / 空串。
+    translation_problem: Callable[[str, str], str]
+    #: 送模型时这一页在公共规则之外多查的几条（交给模型复查），通过时为空串。
+    page_rule_problem: Callable[[str, str], str]
+    #: 没拿到、原样还回的要不要再问一次。
+    needs_another_try: Callable[[str, str | None], bool]
+    #: 短文字在页面上和相邻文字连起来的样子（P3.1）。
+    neighbour_block: Callable[[list[dict], list[dict]], str]
+    #: 请求失败时写进运行日志的那句话。
+    error_reason: Callable[[BaseException], str]
 
 
 @dataclass
@@ -72,3 +99,6 @@ class PageJob:
     resume_fp: str = ""
     #: 可选强模型最后一轮重译器（core.strong_retry.StrongRetry）。
     strong_retry: Any = None
+
+    #: 格式交来的这一页专属判断。
+    fmt: PageFormat = field(kw_only=True)
