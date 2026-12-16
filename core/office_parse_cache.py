@@ -592,6 +592,13 @@ def is_password_protected_office_file(path: str | Path) -> bool:
 # ── Safe Tier B blob copy & SingleFlight helpers ──────────────────────────────
 
 
+def disk_cache_allowed(path: str | Path) -> bool:
+    """``allow_disk_cache`` for a source file; skips the encryption probe when the cache is off."""
+    if not parse_cache_enabled():
+        return True
+    return not is_password_protected_office_file(path)
+
+
 def is_valid_zip_file(path: str | Path) -> bool:
     """Return True if ``path`` exists, is non-empty, and starts with a ZIP header."""
     p = Path(path)
@@ -1103,6 +1110,7 @@ __all__ = [
     "get_or_build_pptx_parse_facts",
     "get_or_build_word_parse_facts",
     "invalidate_converted_file",
+    "disk_cache_allowed",
     "is_password_protected_office_file",
     "is_valid_zip_file",
     "lookup_pptx_parse_facts",

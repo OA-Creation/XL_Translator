@@ -664,7 +664,10 @@ class _RunnerShell:
     def __init__(self, runner: AdapterTaskRunner) -> None:
         self._runner = runner
         self.service = runner._service
-        self.host = _CachedAdapterHost(runner._host)
+        from core.parse_cache import parse_cache_enabled
+
+        # 缓存关闭时原样用 host，和 main 一样。
+        self.host = _CachedAdapterHost(runner._host) if parse_cache_enabled() else runner._host
         self.target_lang = runner._target_lang
         self.source_lang = runner._source_lang
         self.mode = runner._mode

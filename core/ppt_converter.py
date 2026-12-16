@@ -663,21 +663,26 @@ class PptConversionCache:
         """这个文件用完了（写出后，或转换失败要让下次重试）：忘掉它，删掉临时文件。"""
         with self._lock:
             self._drop(str(Path(path).resolve()))
-        if invalidate_disk and self._persistent:
-            from core.office_parse_cache import (
-                NS_PPT_CONVERT,
-                NS_PPT_CONVERT_META,
-                invalidate_converted_file,
-                ppt_converter_parser_ver,
-            )
+        if not (invalidate_disk and self._persistent):
+            return
+        from core.parse_cache import parse_cache_enabled
 
-            invalidate_converted_file(
-                Path(path),
-                namespace=NS_PPT_CONVERT,
-                meta_namespace=NS_PPT_CONVERT_META,
-                parser_ver=ppt_converter_parser_ver(),
-                opts={},
-            )
+        if not parse_cache_enabled():
+            return  # 缓存关闭时不探测 LibreOffice，和 main 一样。
+        from core.office_parse_cache import (
+            NS_PPT_CONVERT,
+            NS_PPT_CONVERT_META,
+            invalidate_converted_file,
+            ppt_converter_parser_ver,
+        )
+
+        invalidate_converted_file(
+            Path(path),
+            namespace=NS_PPT_CONVERT,
+            meta_namespace=NS_PPT_CONVERT_META,
+            parser_ver=ppt_converter_parser_ver(),
+            opts={},
+        )
 
     def cleanup(self) -> None:
         with self._lock:

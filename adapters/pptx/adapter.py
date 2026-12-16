@@ -107,9 +107,9 @@ SCAN_LATER_EXTENSIONS = (".ppt", ".pps")
 
 
 def scan(path: str, options: Mapping[str, Any] | None = None) -> ScanItem:
-    from core.office_parse_cache import is_password_protected_office_file
+    from core.office_parse_cache import disk_cache_allowed
 
-    allow_disk_cache = not is_password_protected_office_file(path)
+    allow_disk_cache = disk_cache_allowed(path)
     readable, note = _readable(path)
     try:
         result = scan_file(
@@ -125,9 +125,9 @@ def scan(path: str, options: Mapping[str, Any] | None = None) -> ScanItem:
 
 
 def extract(path: str, options: Mapping[str, Any] | None = None) -> list[TextUnit]:
-    from core.office_parse_cache import is_password_protected_office_file
+    from core.office_parse_cache import disk_cache_allowed
 
-    allow_disk_cache = not is_password_protected_office_file(path)
+    allow_disk_cache = disk_cache_allowed(path)
     readable, _note = _readable(path)
     try:
         units = extract_units(

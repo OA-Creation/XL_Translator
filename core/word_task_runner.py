@@ -2836,14 +2836,14 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 self._position_sources[_file_result_identity(file_item, position_root)] = Path(process_path)
 
             from core import word_document as _wd_mod
-            from core.office_parse_cache import is_password_protected_office_file
+            from core.office_parse_cache import disk_cache_allowed
             from core.parse_cache import parse_cache_enabled
 
             prepared_allow = getattr(prepared, "allow_disk_cache", None) if prepared is not None else None
             allow_disk_cache = (
                 bool(prepared_allow)
                 if prepared_allow is not None
-                else (not is_password_protected_office_file(file_item.path))
+                else disk_cache_allowed(file_item.path)
             )
             use_word_facts = (
                 parse_cache_enabled()
@@ -4308,8 +4308,8 @@ def _build_prepared_word_source(
     from core.office_parse_cache import (
         NS_WORD_PREPARED,
         NS_WORD_PREPARED_META,
+        disk_cache_allowed,
         get_or_build_converted_file,
-        is_password_protected_office_file,
         is_valid_zip_file,
         word_prepared_parser_ver,
     )
@@ -4320,7 +4320,7 @@ def _build_prepared_word_source(
     conversion_method = "not_required"
     conversion_fidelity = "not_required"
     numbering_fallback_messages: list[str] = []
-    allow_disk_cache = not is_password_protected_office_file(source_path)
+    allow_disk_cache = disk_cache_allowed(source_path)
 
     if is_legacy_word_doc(source_path):
         conversion = convert_doc_to_docx(
@@ -4335,7 +4335,7 @@ def _build_prepared_word_source(
         conversion_fidelity = conversion.fidelity
         temp_paths.append(conversion.path)
         fallback_messages.extend(conversion.fallback_messages)
-        if allow_disk_cache and is_password_protected_office_file(process_path):
+        if allow_disk_cache and not disk_cache_allowed(process_path):
             allow_disk_cache = False
 
     prep_unpatched = (

@@ -1243,6 +1243,41 @@ class EndToEndByteIdenticalTests(_OfficeCacheBase):
                 self.assertEqual(expected, _ooxml_parts(out_warm_l1))
                 self.assertEqual(expected, _ooxml_parts(out_warm_l2))
 
+    def test_cache_off_skips_encryption_probe_libreoffice_probe_and_host_wrapper(self) -> None:
+        """TRANSLATOR_PARSE_CACHE=0 takes main's path: no extra probes or wrappers (#706 M5)."""
+        from core import office_parse_cache as opc
+        from core.adapter_runner import AdapterTaskRunner, _RunnerShell
+
+        set_parse_cache_enabled(False)
+        probe = patch.object(opc, "is_password_protected_office_file", side_effect=AssertionError("probe"))
+        lo_probe = patch.object(opc, "ppt_converter_parser_ver", side_effect=AssertionError("lo probe"))
+        wrapper = patch("core.adapter_runner._CachedAdapterHost", side_effect=AssertionError("wrapper"))
+        with probe as probe_mock, lo_probe as lo_mock, wrapper as wrapper_mock:
+            self.assertTrue(opc.disk_cache_allowed(WORD_FIXTURE))
+            self._run_word(WORD_FIXTURE, self.work / "word_off")
+            self._run_excel(EXCEL_FIXTURE, self.work / "excel_off")
+            self._run_ppt(PPT_MIXED_FIXTURE, self.work / "ppt_off")
+            ppt_path = _write_encrypted_ppt(self.work / "deck.ppt", encrypted=False)
+            PptConversionCache(lambda _src: None, persistent=True).release(ppt_path, invalidate_disk=True)
+        probe_mock.assert_not_called()
+        lo_mock.assert_not_called()
+        wrapper_mock.assert_not_called()
+
+        host = InProcessAdapterHost(TEXT_ADAPTER_DIR)
+        runner = AdapterTaskRunner(
+            [], host=host, service=None, source_root=self.work, output_dir=self.work, target_lang="fr"
+        )
+        self.assertIs(_RunnerShell(runner).host, host)
+        set_parse_cache_enabled(True)
+        self.assertIsNot(_RunnerShell(runner).host, host)
+
+    def test_cache_on_still_probes_encryption(self) -> None:
+        from core import office_parse_cache as opc
+
+        with patch.object(opc, "is_password_protected_office_file", return_value=True) as probe:
+            self.assertFalse(opc.disk_cache_allowed(WORD_FIXTURE))
+        probe.assert_called_once_with(WORD_FIXTURE)
+
     def test_review_edit_rewrite_replay_identical_with_parse_cache(self) -> None:
         """Review-edit rewrite replays identically with cache=0 vs cache=1."""
         from dataclasses import asdict

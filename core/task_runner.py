@@ -2289,9 +2289,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             xls_file_count += 1
 
         # .xls 格式转换（在阶段 1 顺便完成）
-        from core.office_parse_cache import is_password_protected_office_file
+        from core.office_parse_cache import disk_cache_allowed
 
-        allow_disk_cache = not is_password_protected_office_file(file_item.path)
+        allow_disk_cache = disk_cache_allowed(file_item.path)
         if source_is_xls:
             self._queue.put(StatusMsg(phase_desc=f"状态：[阶段 1/{phase_total}] 正在转换 .xls 文件：{file_item.name}"))
             from core.xls_converter import (
