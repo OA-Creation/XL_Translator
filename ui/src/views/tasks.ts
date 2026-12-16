@@ -17,6 +17,7 @@ import {
   clearElement,
   patchKeyedChildren,
   closeMenu,
+  createBanner,
   createChip,
   createButton,
   createEmptyState,
@@ -42,6 +43,7 @@ import {
 } from "../review-edit/pdf-helpers";
 import { refreshTermsAdvancedMode, renderTermsSection, resetTermsEntryCache } from "./task-terms";
 import { createTaskFeedbackButton } from "../task-feedback";
+import { formatImageReviewHint } from "../task-panels";
 import { renderFullReviewSection } from "./tasks-full-review";
 import { renderUserRulesSection } from "./tasks-user-rules";
 import { copyableSource, createCopySourceButton, positionLines, reviewFindHint, type PositionLines } from "./tasks-review-position";
@@ -2611,6 +2613,17 @@ function renderDetail(): void {
     acts.className = "acts";
     acts.append(buildActionButton({ label: t("打开"), path: fallbackDir, reveal: false }));
     banner.append(copy, acts);
+    detailRootEl.append(banner);
+  }
+
+  const imageReviewHint = formatImageReviewHint(record(task.result));
+  if (imageReviewHint) {
+    const banner = createBanner({
+      tone: "warn",
+      icon: "warn",
+      title: imageReviewHint,
+    });
+    banner.dataset.imageReviewHint = "1";
     detailRootEl.append(banner);
   }
 

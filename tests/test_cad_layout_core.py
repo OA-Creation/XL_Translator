@@ -1439,4 +1439,82 @@ def test_single_column_dynamic_mtext_embedded_wrap_width_and_extents(tmp_path, l
     assert tr_geom.obb.width <= 12500.0
 
 
+def test_single_column_mtext_extents_width_and_inline_height_prevent_right_overlap(tmp_path, layout_on):
+    """新排版开启时补读单栏 101/42 实排宽与标准 MTEXT 的 \\H 字高倍率，防止右侧译文压到原文末尾。"""
+    from core.cad_bilingual_v3 import resolve_dxf_text_geometry
+    from core.cad_layout import _entity_ranges
+
+    # 1) 单栏动态 MTEXT：TTF 字体估算宽约 72，AutoCAD 在 101/42 记录的真实实排宽为 105。
+    #    上下紧邻图例文字挡住上方/下方槽位，迫使译文走右侧同行位，必须落在 x >= 105 + 0.5*3.5 之后。
+    entities: list[tuple[int, object]] = [
+        # 上下多行相邻图例项（纯数字不翻译，模拟多行图例挡住 above / below 外移槽位）
+        (0, "TEXT"), (5, "601"), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbText"),
+        (10, 0.0), (20, 27.5), (30, 0.0), (40, 3.5), (1, "100-200-300-400"), (7, "Standard"),
+        (0, "TEXT"), (5, "60A"), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbText"),
+        (10, 0.0), (20, 32.0), (30, 0.0), (40, 3.5), (1, "100-200-300-400"), (7, "Standard"),
+        # 左侧色块文字障碍（挡住 left 槽位）
+        (0, "TEXT"), (5, "60B"), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbText"),
+        (10, -25.0), (20, 21.0), (30, 0.0), (40, 3.5), (1, "000-000"), (7, "Standard"),
+        # 待译单栏动态 MTEXT（101/42 = 105.0）
+        (0, "MTEXT"), (5, "602"), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbMText"),
+        (10, 0.0), (20, 24.5), (30, 0.0), (40, 3.5), (41, 350.0), (71, 1), (72, 5),
+        (1, r"{\fArial|b0|i0|c0|p34;Couche de fondation en deux passes egales}"), (7, "Standard"),
+        (101, "Embedded Object"), (70, 1), (10, 1.0), (20, 0.0), (30, 0.0),
+        (11, 0.0), (21, 24.5), (31, 0.0), (40, 350.0), (41, 0.0), (42, 105.0), (43, 3.6),
+        (71, 2), (72, 1), (44, 350.0), (45, 12.0),
+        # 下方多行相邻图例项
+        (0, "TEXT"), (5, "603"), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbText"),
+        (10, 0.0), (20, 16.5), (30, 0.0), (40, 3.5), (1, "300-400-500-600"), (7, "Standard"),
+        (0, "TEXT"), (5, "60C"), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbText"),
+        (10, 0.0), (20, 12.0), (30, 0.0), (40, 3.5), (1, "300-400-500-600"), (7, "Standard"),
+    ]
+    src = tmp_path / "legend_extents_width.dxf"
+    out = tmp_path / "legend_extents_width_out.dxf"
+    src.write_text(_minimal_r2018_dxf((), entities), encoding="utf-8")
+
+    src_records = ct._parse_dxf(src.read_text(encoding="utf-8"))
+    mtext_recs = next(
+        src_records[s:e]
+        for s, e in _entity_ranges(src_records)
+        if src_records[s].value.strip().upper() == "MTEXT"
+    )
+    geom_off = resolve_dxf_text_geometry(mtext_recs, style_fonts={"STANDARD": "ttf"}, use_column_extents=False)
+    geom_on = resolve_dxf_text_geometry(mtext_recs, style_fonts={"STANDARD": "ttf"}, use_column_extents=True)
+    assert geom_off.obb.width < 85.0
+    assert geom_on.obb.width == pytest.approx(105.0)
+
+    mapping = bench.translate_with_fake_model(src, out, source_lang="fr", target_lang="zh", display_mode="source_first")
+    assert len(mapping) >= 1
+    out_records = ct._parse_dxf(out.read_text(encoding="utf-8"))
+    added_mtexts = []
+    for s, e in _entity_ranges(out_records):
+        if out_records[s].value.strip().upper() == "MTEXT":
+            body = out_records[s + 1:e]
+            handle = next((r.value.strip() for r in body if r.code == 5), "")
+            if handle != "602":
+                added_mtexts.append(resolve_dxf_text_geometry(out_records[s:e]))
+    assert len(added_mtexts) == 1
+    # 译文必须排在 101/42 真实右边缘 105.0 之外，绝不能压在原文末尾
+    assert added_mtexts[0].local_left >= 105.0 + 0.5 * 3.5 - 1e-3
+
+    # 2) 无 101 分栏的标准 MTEXT 带整段 \H1.2x; 内联字高倍率：开路径应同步放大字高与估算宽，关路径不变。
+    plain_scaled = ct._parse_dxf(
+        "\n".join(
+            f"{code}\n{val}"
+            for code, val in [
+                (0, "MTEXT"), (5, "604"), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbMText"),
+                (10, 0.0), (20, 1000.0), (30, 0.0), (40, 300.0), (41, 50000.0), (71, 1), (72, 1),
+                (1, r"{\fCalibri|b0|i0|c0|p34;\H1.2x;Notice generale sur le calcul de structure}"), (7, "Standard"),
+            ]
+        )
+        + "\n"
+    )
+    scaled_off = resolve_dxf_text_geometry(plain_scaled, use_column_extents=False)
+    scaled_on = resolve_dxf_text_geometry(plain_scaled, use_column_extents=True)
+    assert scaled_off.height == pytest.approx(300.0)
+    assert scaled_on.height == pytest.approx(360.0)
+    assert scaled_on.obb.width == pytest.approx(scaled_off.obb.width * 1.2)
+
+
+
 

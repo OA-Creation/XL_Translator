@@ -234,7 +234,13 @@ class LayoutCore:
         if index is not None:
             self.index = index
         else:
-            heights = sorted(min(box.width, box.height) for box in text_boxes if box.height > 0) or [1.0]
+            heights = sorted(
+                min(box.width, box.height)
+                for box in text_boxes
+                if math.isfinite(box.width) and math.isfinite(box.height) and box.width > 0 and box.height > 0
+            ) or sorted(
+                box.height for box in text_boxes if math.isfinite(box.height) and box.height > 0
+            ) or [1.0]
             self.index = _SpatialGridIndex(
                 max(heights[len(heights) // 2] * 4.0, 1e-3), (), lines, text_boxes, check_stop=check_stop,
             )

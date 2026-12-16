@@ -123,6 +123,8 @@ class DoneMsg:
     # 首选输出位置写不进、改存到了哪里（目前只有 "desktop"）；空表示照首选位置写出。
     # 由 core.runner_base 在任务收尾时填上，界面据此提示「已改存到桌面」（12-04 删备用文件夹）。
     output_fallback: Any = ""  # str；写成 Any 是因为各 runner 用 **contract（dict[str, object]）构造这几个消息
+    # PDF 图像翻译复核页 / 提示页摘要：{"mode": "review_pages"|"notice_page", "source_pages": [...]}。
+    image_review: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass
@@ -154,6 +156,8 @@ class ErrorMsg:
     # 首选输出位置写不进、改存到了哪里（目前只有 "desktop"）；空表示照首选位置写出。
     # 由 core.runner_base 在任务收尾时填上，界面据此提示「已改存到桌面」（12-04 删备用文件夹）。
     output_fallback: Any = ""  # str；写成 Any 是因为各 runner 用 **contract（dict[str, object]）构造这几个消息
+    # PDF 图像翻译复核页 / 提示页摘要：{"mode": "review_pages"|"notice_page", "source_pages": [...]}。
+    image_review: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass
@@ -194,6 +198,8 @@ class StoppedMsg:
     # 首选输出位置写不进、改存到了哪里（目前只有 "desktop"）；空表示照首选位置写出。
     # 由 core.runner_base 在任务收尾时填上，界面据此提示「已改存到桌面」（12-04 删备用文件夹）。
     output_fallback: Any = ""  # str；写成 Any 是因为各 runner 用 **contract（dict[str, object]）构造这几个消息
+    # PDF 图像翻译复核页 / 提示页摘要：{"mode": "review_pages"|"notice_page", "source_pages": [...]}。
+    image_review: dict[str, object] = field(default_factory=dict)
 
 
 class TaskStopped(Exception):

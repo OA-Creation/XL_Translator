@@ -26,16 +26,31 @@ DIAGNOSTICS_DIR = APP_DATA_DIR / "diagnostics"
 DIAGNOSTIC_RECORDS_DIR = DIAGNOSTICS_DIR / "records"
 
 _SECRET_KEY_RE = re.compile(
-    r"(api[_-]?key|token|secret|password|authorization|credential)",
+    r"(api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|secret|password"
+    r"|authorization|credential|x[_-]?management[_-]?key|management[_-]?key|oauth"
+    r"|sub_account_(?:id|label|email)|account_email)",
     re.IGNORECASE,
 )
 _BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
+_JSON_SECRET_RE = re.compile(
+    r'("(?:[^"]*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|secret'
+    r'|password|authorization|x[_-]?management[_-]?key|management[_-]?key|credential'
+    r'|sub_account_(?:id|label|email)))"\s*:\s*")[^"]*(")',
+    re.IGNORECASE,
+)
 _ASSIGNMENT_SECRET_RE = re.compile(
-    r"((?:api[_-]?key|token|secret|password)\s*[=:]\s*)[^\s,;]+",
+    r"((?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|secret[_-]?key|secret"
+    r"|password|x[_-]?management[_-]?key|management[_-]?key)\s*[=:]\s*)[^\s,;\"']+",
     re.IGNORECASE,
 )
 _URL_SECRET_RE = re.compile(
-    r"([?&](?:api[_-]?key|key|token|secret|password)=)[^&\s]+",
+    r"([?&](?:api[_-]?key|key|access_token|refresh_token|id_token|token|secret|password"
+    r"|x-management-key|management_key)=)[^&\s]+",
+    re.IGNORECASE,
+)
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
+_SUBSCRIPTION_AUTH_PATH_RE = re.compile(
+    r"(?:[A-Za-z]:[\\/]|/)?[^\s'\"<>]*subscription-auth(?:[\\/][^\s'\"<>]*)?",
     re.IGNORECASE,
 )
 _SOURCE_EXCERPT_LIMIT = 220
@@ -480,12 +495,19 @@ def _connection_summary(settings: Any) -> list[dict[str, str]]:
     for role, value in roles:
         if value is None:
             continue
+        mode = _safe_category(getattr(value, "mode", "cloud"), fallback="unknown")
+        if mode == "subscription":
+            connections = list(getattr(value, "connections", None) or ())
+            primary = connections[0] if connections else None
+            raw_provider = getattr(primary, "sub_provider", "") or getattr(primary, "provider", "")
+        else:
+            raw_provider = getattr(value, "cloud_provider", "")
         result.append(
             {
                 "role": role,
-                "mode": _safe_category(getattr(value, "mode", "cloud"), fallback="unknown"),
+                "mode": mode,
                 "provider": _safe_category(
-                    getattr(value, "cloud_provider", ""),
+                    raw_provider,
                     fallback="unknown",
                 ),
             }
@@ -532,8 +554,11 @@ def _redact(value: Any) -> Any:
         return [_redact(item) for item in value]
     if isinstance(value, str):
         text = _BEARER_RE.sub(r"\1***", value)
+        text = _JSON_SECRET_RE.sub(r"\1***\2", text)
         text = _ASSIGNMENT_SECRET_RE.sub(r"\1***", text)
-        return _URL_SECRET_RE.sub(r"\1***", text)
+        text = _URL_SECRET_RE.sub(r"\1***", text)
+        text = _JWT_RE.sub("***", text)
+        return _SUBSCRIPTION_AUTH_PATH_RE.sub("[redacted:subscription-auth]", text)
     return value
 
 
@@ -712,6 +737,8 @@ def _zip_directory(root: Path, *, prefix: str) -> bytes:
 
 def _add_directory_to_zip(zf: zipfile.ZipFile, root: Path, prefix: Path) -> None:
     for path in sorted(root.rglob("*")):
-        if not path.is_file():
+        if not path.is_file() or path.is_symlink():
+            continue
+        if "subscription-auth" in path.parts:
             continue
         zf.write(path, prefix / path.relative_to(root))

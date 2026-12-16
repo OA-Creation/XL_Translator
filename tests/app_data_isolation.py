@@ -9,15 +9,147 @@ resolve their file from it when they are created.
 
 from __future__ import annotations
 
+import atexit
+from collections.abc import Callable, Mapping, MutableMapping
 import os
-
-import unittest
 from pathlib import Path
+import shutil
+import sys
+import tempfile
 from tempfile import TemporaryDirectory
+from types import ModuleType
+import unittest
 from unittest.mock import patch
 
-from core import diagnostics, process_artifacts, tm_manager
-import settings as settings_module
+APP_DATA_DIR_ENV = "TRANSLATOR_APP_DATA_DIR"
+REAL_APP_DATA_RELATIVE = Path("Library") / "Application Support" / "Translator"
+CONFIG_APP_DATA_ATTRS = (
+    "APP_DATA_DIR",
+    "DB_PATH",
+    "SETTINGS_PATH",
+    "KEYS_PATH",
+    "LOG_PATH",
+    "BACKUPS_DIR",
+)
+SETTINGS_APP_DATA_ATTRS = (
+    "APP_DATA_DIR",
+    "SETTINGS_PATH",
+    "KEYS_PATH",
+    "RECOVERY_PATH",
+    "BACKUPS_DIR",
+)
+
+
+def real_app_data_dir(home: Path | None = None) -> Path:
+    """Return the macOS real Translator app-data directory under ``home``."""
+    base_home = Path.home() if home is None else Path(home)
+    return base_home / REAL_APP_DATA_RELATIVE
+
+
+def _expand_path(candidate: str | os.PathLike[str], home: Path) -> Path:
+    text = os.fspath(candidate)
+    if text == "~":
+        return home
+    if text.startswith("~/") or text.startswith("~\\"):
+        return home / text[2:]
+    return Path(text).expanduser()
+
+
+def is_inside_real_app_data_dir(
+    candidate: str | os.PathLike[str],
+    *,
+    home: Path | None = None,
+) -> bool:
+    """Return True when ``candidate`` resolves to or inside the real app-data folder."""
+    text = os.fspath(candidate)
+    if not text or not text.strip():
+        return False
+    base_home = Path.home() if home is None else Path(home)
+    cand_resolved = _expand_path(text, base_home).resolve(strict=False)
+    real_resolved = (base_home / REAL_APP_DATA_RELATIVE).resolve(strict=False)
+    if cand_resolved.is_relative_to(real_resolved):
+        return True
+    if sys.platform in {"darwin", "win32"}:
+        return Path(str(cand_resolved).casefold()).is_relative_to(
+            Path(str(real_resolved).casefold())
+        )
+    return False
+
+
+def ensure_isolated_app_data_env(
+    env: MutableMapping[str, str] | None = None,
+    *,
+    home: Path | None = None,
+    temp_dir_factory: Callable[[], str] | None = None,
+) -> str:
+    """Ensure ``TRANSLATOR_APP_DATA_DIR`` is set and outside the real folder."""
+    target_env = os.environ if env is None else env
+    current = target_env.get(APP_DATA_DIR_ENV)
+    if current and current.strip() and not is_inside_real_app_data_dir(current, home=home):
+        return current
+    if temp_dir_factory is not None:
+        isolated = str(temp_dir_factory())
+    else:
+        isolated = tempfile.mkdtemp(prefix="translator-pytest-app-data-")
+        atexit.register(shutil.rmtree, isolated, ignore_errors=True)
+    target_env[APP_DATA_DIR_ENV] = isolated
+    return isolated
+
+
+def find_real_app_data_violations(
+    *,
+    config_module: ModuleType | None = None,
+    settings_module: ModuleType | None = None,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> list[str]:
+    """Return descriptions of any app-data paths resolving inside the real folder."""
+    violations: list[str] = []
+
+    cfg = sys.modules.get("config") if config_module is None else config_module
+    if cfg is not None:
+        for attr in CONFIG_APP_DATA_ATTRS:
+            value = getattr(cfg, attr, None)
+            if isinstance(value, (str, os.PathLike)) and is_inside_real_app_data_dir(value, home=home):
+                violations.append(f"config.{attr}={value}")
+
+    stg = sys.modules.get("settings") if settings_module is None else settings_module
+    if stg is not None:
+        for attr in SETTINGS_APP_DATA_ATTRS:
+            value = getattr(stg, attr, None)
+            if isinstance(value, (str, os.PathLike)) and is_inside_real_app_data_dir(value, home=home):
+                violations.append(f"settings.{attr}={value}")
+
+    target_env = os.environ if env is None else env
+    raw_env = target_env.get(APP_DATA_DIR_ENV)
+    if raw_env and raw_env.strip() and is_inside_real_app_data_dir(raw_env, home=home):
+        violations.append(f"os.environ[{APP_DATA_DIR_ENV!r}]={raw_env!r}")
+
+    return violations
+
+
+def assert_not_using_real_app_data(
+    *,
+    config_module: ModuleType | None = None,
+    settings_module: ModuleType | None = None,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> None:
+    """Fail immediately if any app-data path resolves inside the real folder."""
+    violations = find_real_app_data_violations(
+        config_module=config_module,
+        settings_module=settings_module,
+        env=env,
+        home=home,
+    )
+    if violations:
+        real_dir = real_app_data_dir(home=home)
+        details = "; ".join(violations)
+        raise AssertionError(
+            f"Refusing to run test against real app-data folder ({real_dir}): {details}. "
+            f"Set {APP_DATA_DIR_ENV} to a temporary directory before importing config/settings "
+            f"(or use IsolatedAppDataTestCase)."
+        )
 
 
 class IsolatedAppDataTestCase(unittest.TestCase):
@@ -25,9 +157,22 @@ class IsolatedAppDataTestCase(unittest.TestCase):
 
     def setUp(self) -> None:
         super().setUp()
+        import config as config_module
+        from core import diagnostics, process_artifacts, tm_manager
+        import settings as settings_module
+
+        assert_not_using_real_app_data(
+            config_module=config_module,
+            settings_module=settings_module,
+        )
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.app_data_dir = Path(temporary.name) / "app-data"
+        if is_inside_real_app_data_dir(self.app_data_dir):
+            raise AssertionError(
+                f"Refusing to run test: temporary app_data_dir ({self.app_data_dir}) "
+                f"resolves inside the real Translator folder ({real_app_data_dir()})."
+            )
         for patcher in (
             patch.object(settings_module, "APP_DATA_DIR", self.app_data_dir),
             patch.object(settings_module, "SETTINGS_PATH", self.app_data_dir / "settings.json"),

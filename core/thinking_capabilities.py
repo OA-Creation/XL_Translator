@@ -150,7 +150,7 @@ def _resolve_protocol(provider: str, host: str, stem: str) -> str:
         return "zhipu_thinking"
     if p == "gemini" or "generativelanguage.googleapis.com" in host:
         return "gemini_thinking"
-    if "volces.com" in host or "volcengine" in host:
+    if p == "volcengine" or "volces.com" in host or "volcengine" in host:
         return "doubao_thinking"
     if p == "siliconflow" or host.endswith(("siliconflow.cn", "siliconflow.com")):
         if re.match(

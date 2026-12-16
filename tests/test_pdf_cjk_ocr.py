@@ -289,6 +289,99 @@ def test_a_right_to_left_read_is_written_in_reading_order_without_words():
     assert rows[0]["words"] is None
 
 
+def test_rtl_unread_left_value_inside_detection_box_is_not_clipped():
+    from PIL import Image
+
+    # Synthetic RTL "label: number unit" line: detector covers [100, 100, 440, 145]
+    # (em ≈ 33 px). Unread "14.250 kg" ink sits on the left [108..252], separated by a
+    # 26 px (~0.78 em) colon space from the Arabic label [278..432] on the right.
+    # The RTL recogniser only emits the label on the right; _tighten must keep the
+    # unread left ink inside display_box so a vision model reading the box sees it.
+    page = _page_with_ink(rects=[*_letters(108, 252, y0=108, y1=136), *_letters(278, 432, y0=108, y1=136)])
+    visual = "ىفاصلا نزولا"
+    step = (432 - 285) / len(visual)
+    chars = [(ch, 0.94, 185 + n * step, 185 + (n + 1) * step) for n, ch in enumerate(visual)]
+    read = LineRead(visual, 0.94, chars, rtl=True)
+    rows = cjk_ocr.ppocr_rows(Image.fromarray(page), _FakeEngine((100, 100, 440, 145), [read]))
+    assert len(rows) == 1
+    assert rows[0]["display_box"][0] <= 112.0
+    assert rows[0]["display_box"][2] >= 425.0
+
+
+def test_unread_middle_digits_do_not_split_one_line_in_two():
+    from PIL import Image
+
+    # Synthetic RTL line where OCR skips digits in the middle [230..360] leaving a
+    # > 2.5 em gap between recognised words, even though lettering ink fills the gap.
+    page = _page_with_ink(rects=_letters(108, 490, y0=106, y1=124))
+    left = "طقف"
+    right = "غلبملا"
+    chars = [(ch, 0.9, 10 + 18 * n, 24 + 18 * n) for n, ch in enumerate(left)]
+    chars += [(ch, 0.9, 270 + 18 * n, 284 + 18 * n) for n, ch in enumerate(right)]
+    read = LineRead(f"{left} {right}", 0.9, chars, rtl=True)
+    rows = cjk_ocr.ppocr_rows(Image.fromarray(page), _FakeEngine((100, 100, 500, 127), [read]))
+    assert len(rows) == 1
+    assert rows[0]["display_box"][0] <= 112.0
+    assert rows[0]["display_box"][2] >= 480.0
+
+
+def test_trimmed_end_mark_still_stays_outside_tightened_box():
+    from PIL import Image
+
+    # A stray circle read as "o" after a space (~0.8 em) is dropped by trim_marks and
+    # must stay outside the tightened box even though untrimmed sides grow further.
+    page = _page_with_ink(rects=[*_letters(110, 210, y0=106, y1=124), (228, 110, 238, 120)])
+    chars = [(ch, 0.96, 10 + 18 * n, 24 + 18 * n) for n, ch in enumerate("Room")]
+    chars += [(" ", 0.9, 90, 100), ("o", 0.5, 128, 138)]
+    read = LineRead("Room o", 0.9, chars)
+    rows = cjk_ocr.ppocr_rows(Image.fromarray(page), _FakeEngine((100, 100, 250, 127), [read]))
+    assert [r["source_text"] for r in rows] == ["Room"]
+    assert rows[0]["display_box"][2] < 225.0
+
+
+def test_legend_swatch_between_two_labels_still_splits():
+    from PIL import Image
+
+    # Two chart legend labels separated by a single solid colour swatch (one contiguous
+    # ink run) must still split into two rows and never swallow the left swatch, for
+    # both non-RTL and RTL lines.
+    page = _page_with_ink(rects=[
+        (72, 108, 92, 128),               # left swatch
+        *_letters(110, 200, y0=106, y1=126),
+        (232, 108, 252, 128),             # middle swatch
+        *_letters(270, 380, y0=106, y1=126),
+    ])
+    chars = [(ch, 0.96, 40 + 18 * n, 54 + 18 * n) for n, ch in enumerate("Alpha")]
+    chars += [(" ", 0.96, 132, 196)]
+    chars += [(ch, 0.96, 200 + 18 * n, 214 + 18 * n) for n, ch in enumerate("Bravo")]
+    for rtl in (False, True):
+        read = LineRead("Alpha Bravo", 0.96, chars, rtl=rtl)
+        rows = cjk_ocr.ppocr_rows(Image.fromarray(page), _FakeEngine((70, 100, 390, 132), [read]))
+        assert len(rows) == 2, (rtl, rows)
+        if not rtl:
+            assert rows[0]["display_box"][0] >= 100.0
+        assert rows[0]["display_box"][2] < 230.0
+        assert rows[1]["display_box"][0] > 255.0
+
+
+def test_non_rtl_vertical_box_does_not_grow_across_gap_into_neighbour():
+    from PIL import Image
+
+    # A vertical detection box whose bottom unclip reaches a neighbouring equation number
+    # across a ~1.8 em vertical gap must not expand across that gap.
+    page = _page_with_ink(rects=[
+        (106, 110, 134, 150),             # read glyph (top)
+        (106, 204, 134, 240),             # neighbouring row 54 px (~1.8 em) below
+    ])
+    read = LineRead("AB", 0.95, [("A", 0.95, 10, 25), ("B", 0.95, 25, 45)])
+    # [up, down, col]: pick down so the reading sits at the top rect (y=110..145)
+    rows = cjk_ocr.ppocr_rows(
+        Image.fromarray(page), _FakeEngine((100, 100, 140, 245), [LineRead("", 0.0), read, LineRead("", 0.0)])
+    )
+    assert len(rows) == 1
+    assert rows[0]["display_box"][3] <= 160.0
+
+
 def test_on_a_russian_page_capitals_that_look_latin_are_read_as_cyrillic():
     # ОХРАНА: the base model is sure it is OXPAHA, the pack mixes both alphabets and is unsure
     base = [_read("OXPAHA", 1.0), _read("A-101", 0.99), _read("Gaine technique", 0.99)]

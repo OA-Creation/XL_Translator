@@ -3,7 +3,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from config import LEGACY_DOMAIN_PRESET_NAMES, NO_EXTRA_PROMPT, RESERVED_EXTRA_PROMPT_NAMES
+from config import (
+    LEGACY_DOMAIN_PRESET_NAMES,
+    NO_EXTRA_PROMPT,
+    RESERVED_EXTRA_PROMPT_NAMES,
+    SUBSCRIPTION_CONCURRENCY_DEFAULT,
+    SUBSCRIPTION_CONCURRENCY_MAX,
+    SUBSCRIPTION_CONCURRENCY_MIN,
+)
 
 
 def _extract_settings_version(data: dict) -> int:
@@ -415,3 +422,100 @@ def _migrate_output_mode_default(payload: dict, stored_version: int) -> dict:
     if isinstance(extensions, dict):
         migrated["extensions"] = {name: _output_mode_moved(entry) for name, entry in extensions.items()}
     return migrated
+
+
+# v45：连接池新增「订阅账号」连接方式（sub_* 字段、单账号并发 1–50）及本机风险提示确认。
+SUBSCRIPTION_SETTINGS_VERSION = 45
+_SUBSCRIPTION_ROLE_SECTIONS = (
+    "engine",
+    "cleaner_model_role",
+    "image_model_role",
+    "pdf_review_model_role",
+)
+_SUBSCRIPTION_DISALLOWED_ROLE_SECTIONS = frozenset({"image_model_role"})
+
+
+def _clamp_subscription_concurrency(raw: object) -> int:
+    if raw in ("", None) or isinstance(raw, bool):
+        return SUBSCRIPTION_CONCURRENCY_DEFAULT
+    try:
+        value = int(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return SUBSCRIPTION_CONCURRENCY_DEFAULT
+    return max(SUBSCRIPTION_CONCURRENCY_MIN, min(SUBSCRIPTION_CONCURRENCY_MAX, value))
+
+
+def _migrate_subscription_connection(entry: object, *, disallow_subscription: bool) -> object:
+    if not isinstance(entry, dict):
+        return entry
+    updated = dict(entry)
+    changed = False
+    if "sub_concurrency" in updated:
+        legacy_value = updated.pop("sub_concurrency")
+        if "sub_max_concurrency" not in updated:
+            updated["sub_max_concurrency"] = _clamp_subscription_concurrency(legacy_value)
+        changed = True
+    if "sub_max_concurrency" in updated:
+        clamped = _clamp_subscription_concurrency(updated.get("sub_max_concurrency"))
+        if updated.get("sub_max_concurrency") != clamped or isinstance(updated.get("sub_max_concurrency"), bool):
+            updated["sub_max_concurrency"] = clamped
+            changed = True
+    if disallow_subscription and str(updated.get("connection_mode") or "").strip() == "subscription":
+        updated["connection_mode"] = "cloud"
+        changed = True
+    return updated if changed else entry
+
+
+def _migrate_subscription_settings(payload: dict, stored_version: int) -> dict:
+    """v45：规范化早期/遗留的订阅连接字段，并确保图像翻译角色不保留订阅模式。
+
+    纯加法场景（普通 v44 及更早的云端/本地配置）不改写任何已有字段，原样返回以保持
+    零无谓备份与完全可逆；只有文件里确实带有需要改写的旧订阅字段（如原型键名
+    ``sub_concurrency``、超范围并发、裸字符串 ``subscription_risk_ack``，或落在
+    ``image_model_role`` 上的非法订阅连接）时才改写，并由 ``save_settings`` 在首次
+    写回前自动备份原文件。
+    """
+    if stored_version >= SUBSCRIPTION_SETTINGS_VERSION:
+        return payload
+    migrated = dict(payload)
+    changed = False
+
+    if "subscription_risk_ack" in migrated and isinstance(migrated["subscription_risk_ack"], str):
+        ts = migrated["subscription_risk_ack"].strip()
+        migrated["subscription_risk_ack"] = {
+            "version": 1 if ts else 0,
+            "acknowledged_at": ts,
+        }
+        changed = True
+
+    for section_key in _SUBSCRIPTION_ROLE_SECTIONS:
+        raw_section = migrated.get(section_key)
+        if not isinstance(raw_section, dict):
+            continue
+        disallow = section_key in _SUBSCRIPTION_DISALLOWED_ROLE_SECTIONS
+        section = dict(raw_section)
+        section_changed = False
+        if disallow and str(section.get("mode") or "").strip() == "subscription":
+            section["mode"] = "cloud"
+            section_changed = True
+        raw_connections = section.get("connections")
+        if isinstance(raw_connections, list):
+            new_connections = [
+                _migrate_subscription_connection(item, disallow_subscription=disallow)
+                for item in raw_connections
+            ]
+            if new_connections != raw_connections:
+                section["connections"] = new_connections
+                section_changed = True
+        if section_changed:
+            migrated[section_key] = section
+            changed = True
+
+    return migrated if changed else payload
+
+
+def _has_legacy_subscription_migration_changes(payload: dict | None) -> bool:
+    """Whether v45 migration rewrites any value in a pre-v45 settings payload."""
+    if not isinstance(payload, dict):
+        return False
+    return _migrate_subscription_settings(payload, 0) != payload

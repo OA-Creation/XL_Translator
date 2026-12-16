@@ -116,6 +116,7 @@ class MTextColumns:
     gutter: float  # 栏间距
     height: float  # 栏高
     extents_height: float  # AutoCAD 上次排好时实际用了多高（只用了一栏时就是这段文字的高）
+    extents_width: float = 0.0  # AutoCAD 上次排好时实际用了多宽（101 Embedded Object 组码 42）
 
 
 @dataclass(frozen=True)
@@ -167,7 +168,13 @@ def mtext_columns(body: Sequence[Any]) -> MTextColumns | None:
     if kind not in {1, 2} or count < 1 or width <= 0:
         return None
     return MTextColumns(
-        kind, count, width, _float(fields.get(45)), _float(fields.get(41)), _float(fields.get(43)),
+        kind,
+        count,
+        width,
+        _float(fields.get(45)),
+        _float(fields.get(41)),
+        _float(fields.get(43)),
+        _float(fields.get(42)),
     )
 
 
