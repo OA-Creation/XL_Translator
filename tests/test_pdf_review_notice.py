@@ -15,6 +15,7 @@ from core.pdf_review_notice import (
     build_notice_page,
     format_entry_title,
 )
+from tests._pdf_text_norm import normalise_pdf_text
 
 
 def _make_numbered_pdf(page_count: int) -> fitz.Document:
@@ -122,7 +123,7 @@ def test_notice_page_is_page_1_with_source_page_text_and_named_goto_links(tmp_pa
 
     with fitz.open(pdf_path) as reopened:
         assert len(reopened) == 6
-        page1_text = reopened[0].get_text()
+        page1_text = normalise_pdf_text(reopened[0].get_text())
         assert NOTICE_TITLE in page1_text
         assert "图像重绘" in page1_text
         assert "数字" in page1_text
@@ -168,7 +169,8 @@ def test_delete_other_page_save_reopen_preserves_links_and_bookmarks(tmp_path: P
 
     with fitz.open(after_path) as reopened:
         assert len(reopened) == 5
-        assert NOTICE_TITLE in reopened[0].get_text()
+        page1_text = normalise_pdf_text(reopened[0].get_text())
+        assert NOTICE_TITLE in page1_text
         assert [_page_marker(reopened, i) for i in range(1, 5)] == [
             "SOURCE_PAGE_1",
             "SOURCE_PAGE_3",
@@ -195,7 +197,7 @@ def test_delete_other_page_save_reopen_preserves_links_and_bookmarks(tmp_path: P
             assert lnk["kind"] == fitz.LINK_NAMED
             assert lnk["page"] == expected_idx
             assert _page_marker(reopened, lnk["page"]) == expected_marker
-            assert expected_text in reopened[0].get_text()
+            assert expected_text in page1_text
 
         toc = reopened.get_toc(simple=False)
         assert len(toc) == 3
@@ -308,7 +310,7 @@ def test_many_entries_overflow_to_continuation_notice_page(tmp_path: Path) -> No
     with fitz.open(pdf_path) as reopened:
         notice_pages = len(reopened) - count
         assert notice_pages >= 2
-        assert NOTICE_TITLE in reopened[0].get_text()
+        assert NOTICE_TITLE in normalise_pdf_text(reopened[0].get_text())
 
         all_links = []
         for idx in range(notice_pages):
@@ -338,7 +340,7 @@ def test_notice_page_cjk_fallback_when_no_system_font(
 
     assert pdf_path.stat().st_size < 100_000
     with fitz.open(pdf_path) as reopened:
-        text = str(reopened[0].get_text("text"))
+        text = normalise_pdf_text(str(reopened[0].get_text("text")))
         assert NOTICE_TITLE in text
         assert "原文第 2 页：发票 / Facture été" in text
         links = reopened[0].get_links()
@@ -353,7 +355,7 @@ def test_notice_page_empty_entries() -> None:
         notice = build_notice_page(doc, [])
         assert notice.number == 0
         assert len(doc) == 3
-        assert NOTICE_TITLE in str(doc[0].get_text("text"))
+        assert NOTICE_TITLE in normalise_pdf_text(str(doc[0].get_text("text")))
         assert doc[0].get_links() == []
     finally:
         doc.close()

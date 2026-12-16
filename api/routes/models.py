@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from core.connectivity_check import check_connectivity
 from core.image_generation import check_image_generation_connectivity
 from core.model_catalog import ModelCatalogResult, fetch_openai_compatible_models
-from core import subscription_accounts
+from core import internal_switches, subscription_accounts
 from core.model_roles import (
     MODEL_ROLES,
     ROLE_CLEANER,
@@ -120,7 +120,11 @@ def register(app: FastAPI) -> None:
                 provider: [dict(option) for option in options]
                 for provider, options in CLOUD_PROVIDER_BASE_URL_OPTIONS.items()
             },
-            "subscription_providers": subscription_accounts.list_subscription_providers(),
+            "subscription_providers": (
+                subscription_accounts.list_subscription_providers()
+                if internal_switches.subscription_accounts_enabled()
+                else []
+            ),
             "subscription_concurrency": {
                 "default": SUBSCRIPTION_CONCURRENCY_DEFAULT,
                 "min": SUBSCRIPTION_CONCURRENCY_MIN,
@@ -160,6 +164,7 @@ def register(app: FastAPI) -> None:
             "follow" if requested_source != "independent" else
             payload.mode or ("cloud" if primary.connection_mode == "follow" else primary.connection_mode)
         )
+        _reject_disabled_subscription(requested_mode)
         before_primary = primary.model_dump()
         try:
             update_role_connection(
@@ -216,8 +221,13 @@ def register(app: FastAPI) -> None:
         except Exception as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    def _reject_disabled_subscription(mode: str | None) -> None:
+        if mode == "subscription" and not internal_switches.subscription_accounts_enabled():
+            raise HTTPException(403, internal_switches.SUBSCRIPTION_DISABLED_MESSAGE)
+
     def _requested_connection_mode(payload: ConnectionUpsertPayload) -> str | None:
         mode = payload.connection_mode
+        _reject_disabled_subscription(mode)
         source = payload.source_role
         if mode is None and source is not None:
             return "cloud" if source == "independent" else "follow"
@@ -441,6 +451,15 @@ def register(app: FastAPI) -> None:
             str(getattr(payload, "connection_id", "") or "").strip(),
         )
         if config.mode == "subscription":
+            if not internal_switches.subscription_accounts_enabled():
+                return _json_safe(
+                    ModelCatalogResult(
+                        ok=False,
+                        models=[],
+                        status="subscription_disabled",
+                        message=internal_switches.SUBSCRIPTION_DISABLED_MESSAGE,
+                    )
+                )
             if not str(config.sub_account_id or "").strip():
                 return _json_safe(
                     ModelCatalogResult(

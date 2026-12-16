@@ -10,7 +10,7 @@ from typing import Any
 from loguru import logger
 
 from config import APP_DATA_DIR, KEYS_PATH, LOG_PATH, SETTINGS_PATH
-from core import diagnostics, feedback, process_artifacts, tm_manager
+from core import diagnostics, feedback, parse_cache, process_artifacts, tm_manager
 from core.subscription_auth_store import (
     clear_subscription_auth_dir,
     count_subscription_auth_files,
@@ -84,6 +84,9 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
         "categories": categories,
         # 任务过程文件（logs/process）的两类保留上限和当前占用，上限可在维护页调整。
         "process_retention": process_artifacts.retention_overview(),
+        # 共用解析缓存（cache/parse-v1 与旧 cache/cad-dxf-v1）的占用与配额概览；
+        # 顶层独立暴露（与 process_retention 同例），避免在设置页独立 UI PR 落地前渲染出未配文案的清理行。
+        "parse_cache": _parse_cache_overview(),
         "active_task_count": max(0, int(active_task_count)),
         "activity_guarded_categories": [
             "keys",
@@ -91,6 +94,7 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
             "task_history",
             "logs",
             "diagnostics",
+            "parse_cache",
             "reset_full",
         ],
         "outputs_protected": True,
@@ -235,6 +239,14 @@ def clear_diagnostics() -> MaintenanceResult:
     return MaintenanceResult(category="diagnostics", removed_count=diagnostics.clear_diagnostic_records())
 
 
+def clear_parse_cache() -> MaintenanceResult:
+    """Clear L2 parse cache (including legacy cad-dxf-v1) and L1 process parse caches."""
+    return MaintenanceResult(
+        category="parse_cache",
+        removed_count=parse_cache.clear_all_parse_caches(),
+    )
+
+
 def delete_diagnostic(record_id: str) -> MaintenanceResult:
     if not diagnostics.delete_diagnostic_record(record_id):
         raise MaintenanceError("找不到这条诊断记录，可能已被清除。")
@@ -264,6 +276,7 @@ def reset_all_local_data() -> MaintenanceResult:
     for path in _reset_paths():
         if _remove_owned_path(path):
             removed += 1
+    parse_cache.clear_process_memory_caches()
     return MaintenanceResult(
         category="reset_full",
         removed_count=removed,
@@ -299,6 +312,29 @@ def _tm_paths() -> list[Path]:
 
 def _log_paths() -> list[Path]:
     return [path for path in LOG_PATH.parent.glob(f"{LOG_PATH.name}*") if path.is_file()]
+
+
+def _parse_cache_paths() -> list[Path]:
+    # 晚读 settings.APP_DATA_DIR：与任务历史和旧 CAD 缓存一致，测试只 patch settings.APP_DATA_DIR 时也能同步生效。
+    return [
+        parse_cache.default_parse_cache_root(),
+        parse_cache.legacy_cad_cache_root(),
+    ]
+
+
+def _parse_cache_overview() -> dict[str, Any]:
+    info = _category("parse_cache", "解析缓存", _parse_cache_paths(), clearable=True)
+    disk_overview = parse_cache.default_parse_cache().disk.overview()
+    legacy = parse_cache.legacy_cad_cache_root()
+    legacy_count = _path_count(legacy) if legacy.exists() else 0
+    info["entry_count"] = int(disk_overview["entry_count"]) + legacy_count
+    info["enabled"] = parse_cache.parse_cache_enabled()
+    info["retention"] = {
+        "total_max_bytes": disk_overview["total_max_bytes"],
+        "tier_a": disk_overview["tier_a"],
+        "tier_b": disk_overview["tier_b"],
+    }
+    return info
 
 
 def _task_history_temp_paths() -> list[Path]:
@@ -349,6 +385,9 @@ def _reset_paths() -> list[Path]:
         # 备份目录里躺着损坏文件的原文（settings/tm/keys，其中 keys 是明文
         # Key）。恢复出厂承诺「回到首次启动状态」，必须连它一起清。
         settings_module.BACKUPS_DIR,
+        # 共用解析缓存（cache/parse-v1）及旧版 CAD 转换缓存（cache/cad-dxf-v1）里
+        # 存有客户文件的解析/转换派生数据，完整重置必须一并清除。
+        *_parse_cache_paths(),
     ]
 
 

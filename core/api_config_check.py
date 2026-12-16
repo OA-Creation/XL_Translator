@@ -24,7 +24,15 @@ def check_translation_api_config(settings: AppSettings) -> ApiConfigCheckResult:
     """Return whether the selected translation backend has required config."""
     engine = settings.engine
     if engine.mode == "subscription":
+        from core import internal_switches
         from core.model_roles import role_label, role_supports_subscription
+
+        if not internal_switches.subscription_accounts_enabled():
+            return ApiConfigCheckResult(
+                ok=False,
+                status="subscription_disabled",
+                message=internal_switches.SUBSCRIPTION_DISABLED_MESSAGE,
+            )
 
         model_role = str(getattr(settings, "_runtime_model_role", "translation") or "translation").strip()
         if not role_supports_subscription(model_role):
