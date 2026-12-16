@@ -24,6 +24,7 @@ from core.api_scheduler import (
     ApiConcurrencyLimitDecision,
     WeightedApiScheduler,
 )
+from core import internal_switches
 from core.user_facing_errors import humanize_error, is_quota_problem
 
 
@@ -90,6 +91,14 @@ class UpstreamErrorClassification:
 
 
 _CREDENTIAL_STATUS = {401, 402, 403}
+
+
+def subscription_rules_apply(subscription: bool) -> bool:
+    """订阅账号的新分类（周期额度、OAuth 失效、放宽的限流等待）只对订阅连接、且订阅登录开关开着时生效。
+
+    其余情况一律走 main 上原来的判法（``_legacy_*``），API Key 连接的行为不变。
+    """
+    return bool(subscription) and internal_switches.subscription_accounts_enabled()
 _CREDENTIAL_MARKERS = (
     "invalid api key",
     "incorrect api key",
@@ -453,7 +462,7 @@ def classify_upstream_error(
 
     if combined and (
         status == 429
-        or _has_concurrency_pattern(combined)
+        or any(pattern.search(combined) for pattern in _SUBSCRIPTION_LIMIT_PATTERNS)
         or is_rate_quota
     ):
         if is_rate_quota or not _has_non_temporary_limit_pattern_without_concurrency(combined):
@@ -481,27 +490,53 @@ def credential_rejection(
     subscription: bool = False,
 ) -> ApiCredentialRejectedError | None:
     """Return a task-fatal error when ``exc`` says the key/account was refused."""
+    if not subscription_rules_apply(subscription):
+        return _legacy_credential_rejection(exc)
     if isinstance(exc, ApiCredentialRejectedError):
         return exc
-    classification = classify_upstream_error(exc, subscription=subscription)
+    classification = classify_upstream_error(exc, subscription=True)
     if classification.kind == ERROR_CLASS_PERIOD_QUOTA_EXHAUSTED:
-        if subscription or classification.explicit_period_quota:
-            return _subscription_quota_error(
-                reset_at=classification.reset_at,
-                cooldown_seconds=classification.cooldown_seconds,
-            )
-        return ApiCredentialRejectedError(
-            "模型服务提示账户余额或额度不足。任务已停止，未生成仅含原文的文件。"
-            "请在「设置 → 模型服务」中检查此连接后重新开始。"
+        return _subscription_quota_error(
+            reset_at=classification.reset_at,
+            cooldown_seconds=classification.cooldown_seconds,
         )
     if classification.kind == ERROR_CLASS_AUTH_INVALID:
-        if subscription or classification.explicit_oauth_reauth:
-            return _subscription_auth_error()
-        return ApiCredentialRejectedError(
-            "模型服务拒绝了此连接的 API 密钥，密钥可能有误、已失效或无权使用该模型。"
-            "任务已停止，未生成仅含原文的文件。请在「设置 → 模型服务」中检查此连接后重新开始。"
-        )
+        return _subscription_auth_error()
     return None
+
+
+def _legacy_credential_rejection(exc: BaseException) -> ApiCredentialRejectedError | None:
+    """main 上 API Key 连接的判法，非订阅连接（或订阅登录开关关着）时照旧用它。"""
+    if isinstance(exc, ApiCredentialRejectedError):
+        return exc
+    status_code = getattr(exc, "status_code", None)
+    if status_code is None:
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+    try:
+        status = int(status_code)
+    except (TypeError, ValueError):
+        status = 0
+    message = str(exc or "")
+    lowered = message.casefold()
+    if status not in _CREDENTIAL_STATUS:
+        status = next((code for code in _CREDENTIAL_STATUS if f"'{code} " in message or f" {code} " in message), 0)
+    if not status and not any(marker in lowered for marker in _CREDENTIAL_MARKERS):
+        return None
+    if (
+        status == 402
+        or "quota" in lowered
+        or "billing" in lowered
+        or "余额" in message
+        or "额度" in message
+        # 中转站把原因写在响应正文里（「该令牌额度已用尽」「user quota is not enough」）。
+        or is_quota_problem(exc)
+    ):
+        reason = "模型服务提示账户余额或额度不足"
+    else:
+        reason = "模型服务拒绝了此连接的 API 密钥，密钥可能有误、已失效或无权使用该模型"
+    return ApiCredentialRejectedError(
+        f"{reason}。任务已停止，未生成仅含原文的文件。请在「设置 → 模型服务」中检查此连接后重新开始。"
+    )
 
 
 # A rate-limited key that has already been walked down to the minimum cap is
@@ -677,14 +712,22 @@ _CONCURRENCY_LIMIT_PATTERNS = tuple(
         r"\bconcurrency(?:\s+\w+){0,4}\s+(?:limit|limited|exceeded|reached|quota|capacity)\b",
         r"\b(?:limit|limited|exceeded|reached|quota|capacity)(?:\s+\w+){0,4}\s+concurren",
         r"\btoo\s+many\s+requests\b",
-        r"\brate[_\s-]*limit(?:ed|ing|[_\s-]*exceeded)?\b",
+        r"\brate\s+limit(?:ed|ing)?\b",
         r"\bresource\s+exhausted\b",
-        # 智谱 1302/1305 与 MiniMax 2045-2047 速率限流码（Issue #661 方案 §5.2）。
-        r'(?:["\']?(?:error[_\s-]*)?(?:status[_\s-]*)?code["\']?\s*[:=]\s*["\']?(?:1302|1305|2045|2046|2047)["\']?\b)',
         r"并发.{0,16}(?:上限|限制|限流|超限|过多|过高|达到|已满|超过|耗尽)",
         r"(?:上限|限制|限流|超限|过多|过高|达到|已满|超过|耗尽).{0,16}并发",
         r"同时.{0,12}请求.{0,12}(?:上限|限制|限流|超限|过多|过高|超过)",
         r"请求.{0,12}(?:过于频繁|太频繁|过多)",
+    )
+)
+
+# 订阅账号额外认的限流写法（Issue #661 方案 §5.2），只在 classify_upstream_error（订阅路径）里用。
+_SUBSCRIPTION_LIMIT_PATTERNS = _CONCURRENCY_LIMIT_PATTERNS + tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"\brate[_\s-]*limit(?:ed|ing|[_\s-]*exceeded)?\b",
+        # 智谱 1302/1305 与 MiniMax 2045-2047 速率限流码。
+        r'(?:["\']?(?:error[_\s-]*)?(?:status[_\s-]*)?code["\']?\s*[:=]\s*["\']?(?:1302|1305|2045|2046|2047)["\']?\b)',
     )
 )
 
@@ -716,7 +759,25 @@ def is_api_concurrency_limit_error(
     subscription: bool = False,
 ) -> bool:
     """Return True for upstream feedback that lowering concurrency may fix."""
-    return classify_upstream_error(exc, subscription=subscription).kind == ERROR_CLASS_SHORT_RATE_LIMIT
+    if not subscription_rules_apply(subscription):
+        return _legacy_is_api_concurrency_limit_error(exc)
+    return classify_upstream_error(exc, subscription=True).kind == ERROR_CLASS_SHORT_RATE_LIMIT
+
+
+def _legacy_is_api_concurrency_limit_error(exc: BaseException) -> bool:
+    """main 上的判法，非订阅连接（或订阅登录开关关着）时照旧用它。"""
+    texts = list(_collect_exception_texts(exc))
+    if not texts:
+        return False
+
+    combined = "\n".join(texts)
+    if _has_concurrency_pattern(combined) or _http_status_of(exc) == 429:
+        # HTTP 429 本身就是「请求太多」：中转站的正文常常只有一句中文（「当前分组上游负载
+        # 已饱和，请稍后再试」）或者空着，以前只认正文里的英文关键词，这种 429 被当成
+        # 定死的拒绝、第一次就整批放弃（PDF 原位替换中译英一整份 26 秒「全部失败」）。
+        # 余额、额度用完的 429 仍按「不是暂时的」处理。
+        return not _has_non_temporary_limit_pattern_without_concurrency(combined)
+    return False
 
 
 def _subscription_account_from_scheduler(scheduler: object) -> tuple[str, str] | None:
@@ -790,9 +851,13 @@ def handle_api_concurrency_limit(
     :class:`SubscriptionAuthInvalidError` without entering a retry storm.
     """
     account_key = _subscription_account_from_scheduler(scheduler)
-    is_sub = (account_key is not None) if subscription is None else bool(subscription)
+    is_sub = subscription_rules_apply((account_key is not None) if subscription is None else bool(subscription))
+    if not is_sub:
+        account_key = None
     local_descriptor_limit = is_local_descriptor_limit_error(exc)
-    if not local_descriptor_limit:
+    if not local_descriptor_limit and not is_sub and not _legacy_is_api_concurrency_limit_error(exc):
+        return None
+    if not local_descriptor_limit and is_sub:
         classification = classify_upstream_error(exc, subscription=is_sub)
         if classification.kind == ERROR_CLASS_PERIOD_QUOTA_EXHAUSTED:
             if account_key is not None and account_key[1]:
@@ -1123,7 +1188,7 @@ def extract_retry_after(
         if max_seconds is not None
         else (
             SUBSCRIPTION_RETRY_AFTER_MAX_SECONDS
-            if subscription
+            if subscription_rules_apply(subscription)
             else UPSTREAM_RETRY_AFTER_MAX_SECONDS
         )
     )

@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import httpx
+import pytest
 
 from core.adaptive_concurrency import forget_stable_levels
 from core.api_concurrency_control import (
@@ -84,6 +85,12 @@ from core.surface_rate import (
 from core.task_resources import TaskResourceRegistry
 from engines.base_engine import TranslationEngine
 from settings import AppSettings, ModelConnection, set_cloud_provider_config
+
+
+@pytest.fixture(autouse=True)
+def _subscription_switch_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 这些用例测订阅账号的新分类，打开订阅登录开关（默认关，关时的行为见 test_subscription_flag_concurrency.py）。
+    monkeypatch.setenv("TRANSLATOR_ENABLE_SUBSCRIPTION", "1")
 
 
 def _http_error(

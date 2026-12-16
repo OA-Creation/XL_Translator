@@ -23,6 +23,7 @@ from core.api_concurrency_control import (
     ERROR_CLASS_PERIOD_QUOTA_EXHAUSTED,
     ERROR_CLASS_SHORT_RATE_LIMIT,
     classify_upstream_error,
+    subscription_rules_apply,
 )
 from settings import ModelConnection
 
@@ -394,26 +395,31 @@ def classify_connection_failure(
     # raises no_replay (it never resends by itself), including a 503 or a
     # 401.  Checking the marker first kept every OpenAI-compatible connection
     # from ever handing over to its backup.
-    is_sub = (
+    is_sub = subscription_rules_apply(
         _is_subscription_connection(connection)
         if subscription is None
         else bool(subscription)
     )
     status = _status_code(exc)
-    classification = classify_upstream_error(exc, subscription=is_sub)
+    if not is_sub:
+        return _legacy_classify_connection_failure(exc, status)
+    classification = classify_upstream_error(exc, subscription=True)
     if classification.kind == ERROR_CLASS_PERIOD_QUOTA_EXHAUSTED:
-        if is_sub or status == 429 or classification.explicit_period_quota:
-            return FAILURE_QUOTA
-        return FAILURE_CREDENTIAL
+        return FAILURE_QUOTA
     if classification.kind == ERROR_CLASS_AUTH_INVALID:
-        if is_sub or classification.explicit_oauth_reauth:
-            return FAILURE_AUTH_INVALID
-        return FAILURE_CREDENTIAL
+        return FAILURE_AUTH_INVALID
     if classification.kind == ERROR_CLASS_SHORT_RATE_LIMIT:
         return FAILURE_TRANSIENT
 
     if status in _CREDENTIAL_STATUS:
-        return FAILURE_AUTH_INVALID if is_sub else FAILURE_CREDENTIAL
+        return FAILURE_AUTH_INVALID
+    return _legacy_classify_connection_failure(exc, status)
+
+
+def _legacy_classify_connection_failure(exc: BaseException, status: int) -> str:
+    """main 上的判法：非订阅连接（或订阅登录开关关着）时照旧用它。"""
+    if status in _CREDENTIAL_STATUS:
+        return FAILURE_CREDENTIAL
     if status == 429:
         return FAILURE_TRANSIENT
     if status in _ENDPOINT_STATUS:
