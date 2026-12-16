@@ -93,6 +93,8 @@ export type SubscriptionComponentInstallProgress = {
 };
 
 export type SubscriptionProxyComponentStatus = {
+  /** 后端订阅登录开关（internal_switches.subscription_accounts_enabled）；false 时整块订阅界面不出现。 */
+  enabled?: boolean;
   state: string;
   installed: boolean;
   version: string;
@@ -220,6 +222,9 @@ export const DEFAULT_SUBSCRIPTION_PROVIDERS: SubscriptionProviderInfo[] = [
 let hydratedProviders: SubscriptionProviderInfo[] = DEFAULT_SUBSCRIPTION_PROVIDERS;
 let hydratedConcurrency: SubscriptionConcurrencyConfig = { ...DEFAULT_SUBSCRIPTION_CONCURRENCY };
 let localRiskAcknowledged = false;
+// 订阅登录开关默认关：provider-defaults 返回非空 subscription_providers 才算开（关时后端给空列表），
+// 组件状态接口再报 enabled=false 也算关。关时模型服务页不出现任何订阅相关的选项、表单、提示和请求。
+let subscriptionFeatureOn = false;
 
 let componentStatus: SubscriptionProxyComponentStatus | null = null;
 let componentProbeInFlight = false;
@@ -254,6 +259,7 @@ export function applySubscriptionProviderDefaults(
   providers?: SubscriptionProviderInfo[] | null,
   concurrency?: Partial<SubscriptionConcurrencyConfig> | null,
 ): void {
+  subscriptionFeatureOn = Array.isArray(providers) && providers.length > 0;
   if (Array.isArray(providers) && providers.length) {
     hydratedProviders = providers.map((item) => ({ ...item }));
   } else {
@@ -269,6 +275,11 @@ export function applySubscriptionProviderDefaults(
   } else {
     hydratedConcurrency = { ...DEFAULT_SUBSCRIPTION_CONCURRENCY };
   }
+}
+
+/** 订阅登录开关是否打开（只读已有接口字段，见 subscriptionFeatureOn）。 */
+export function isSubscriptionFeatureEnabled(): boolean {
+  return subscriptionFeatureOn && componentStatus?.enabled !== false;
 }
 
 export function subscriptionProviders(): SubscriptionProviderInfo[] {
@@ -1498,12 +1509,13 @@ export function subscriptionConnectionStatusView(connection: PoolConnection): Su
 }
 
 /** 清空本地测试/重绘状态（单测用）。 */
-export function resetSubscriptionUiStateForTests(): void {
+export function resetSubscriptionUiStateForTests(opts: { componentStatus?: SubscriptionProxyComponentStatus | null } = {}): void {
   stopSubscriptionPolling();
+  subscriptionFeatureOn = false;
   hydratedProviders = DEFAULT_SUBSCRIPTION_PROVIDERS;
   hydratedConcurrency = { ...DEFAULT_SUBSCRIPTION_CONCURRENCY };
   localRiskAcknowledged = false;
-  componentStatus = null;
+  componentStatus = opts.componentStatus ?? null;
   componentProbeInFlight = false;
   accountsCache = [];
   accountsLoaded = false;
