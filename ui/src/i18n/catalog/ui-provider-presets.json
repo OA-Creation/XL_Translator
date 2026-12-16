@@ -50,5 +50,149 @@
   "从常用地址中选择": {
     "en": "Choose from common addresses",
     "fr": "Choisir parmi les adresses courantes"
+  },
+  "火山方舟": {
+    "en": "Volcengine Ark",
+    "fr": "Volcengine Ark"
+  },
+  "腾讯云": {
+    "en": "Tencent Cloud",
+    "fr": "Tencent Cloud"
+  },
+  "百度千帆": {
+    "en": "Baidu Qianfan",
+    "fr": "Baidu Qianfan"
+  },
+  "粘贴 API 密钥（{0} 开头）": {
+    "en": "Paste API key (starts with {0})",
+    "fr": "Coller la clé API (commence par {0})"
+  },
+  "部分编程 / 套餐计划限交互式编程工具使用，大批量翻译可能触发限流。": {
+    "en": "Some coding or token plans are limited to interactive coding tools; heavy batch translation may be throttled.",
+    "fr": "Certains forfaits de codage sont réservés aux outils interactifs ; la traduction par lots peut être limitée."
+  },
+  "Coding Plan（国内）": {
+    "en": "Coding Plan (China)",
+    "fr": "Coding Plan (Chine)"
+  },
+  "Coding Plan（国际）": {
+    "en": "Coding Plan (International)",
+    "fr": "Coding Plan (International)"
+  },
+  "方舟 Coding Plan": {
+    "en": "Ark Coding Plan",
+    "fr": "Ark Coding Plan"
+  },
+  "GLM Coding Plan": {
+    "en": "GLM Coding Plan",
+    "fr": "GLM Coding Plan"
+  },
+  "开放平台按量（国内）": {
+    "en": "Open Platform pay-as-you-go (China)",
+    "fr": "Plateforme ouverte à l'usage (Chine)"
+  },
+  "开放平台按量（国际）": {
+    "en": "Open Platform pay-as-you-go (International)",
+    "fr": "Plateforme ouverte à l'usage (International)"
+  },
+  "Kimi Code 会员": {
+    "en": "Kimi Code membership",
+    "fr": "Abonnement Kimi Code"
+  },
+  "按量付费 API（国内）": {
+    "en": "Pay-as-you-go API (China)",
+    "fr": "API à l'usage (Chine)"
+  },
+  "M Plan / Token Plan（国内）": {
+    "en": "M Plan / Token Plan (China)",
+    "fr": "M Plan / Token Plan (Chine)"
+  },
+  "按量付费 API（国际）": {
+    "en": "Pay-as-you-go API (International)",
+    "fr": "API à l'usage (International)"
+  },
+  "M Plan / Token Plan（国际）": {
+    "en": "M Plan / Token Plan (International)",
+    "fr": "M Plan / Token Plan (International)"
+  },
+  "混元标准 API（按量）": {
+    "en": "Hunyuan standard API (pay-as-you-go)",
+    "fr": "API standard Hunyuan (à l'usage)"
+  },
+  "知识引擎 LKEAP（按量）": {
+    "en": "LKEAP API (pay-as-you-go)",
+    "fr": "API LKEAP (à l'usage)"
+  },
+  "TokenHub Coding Plan": {
+    "en": "TokenHub Coding Plan",
+    "fr": "TokenHub Coding Plan"
+  },
+  "Token Plan 个人版": {
+    "en": "Token Plan Personal",
+    "fr": "Token Plan Personnel"
+  },
+  "Token Plan 企业版": {
+    "en": "Token Plan Enterprise",
+    "fr": "Token Plan Entreprise"
+  },
+  "Coding Plan": {
+    "en": "Coding Plan",
+    "fr": "Coding Plan"
+  },
+  "按量付费（sk- 开头）、Coding Plan（sk-sp- 开头）与 Token Plan 使用不同的地址且密钥不通用。默认填写按量付费地址；如使用套餐请从下拉列表中选择对应地址。": {
+    "en": "Pay-as-you-go (sk-), Coding Plan (sk-sp-) and Token Plan use different endpoints and separate keys. Pay-as-you-go is filled in by default; choose your plan address from the dropdown if you use a subscription.",
+    "fr": "Le paiement à l'usage (sk-), le Coding Plan (sk-sp-) et le Token Plan utilisent des adresses et des clés distinctes. L'adresse à l'usage est renseignée par défaut ; choisissez votre forfait dans la liste déroulante si vous avez un abonnement."
+  },
+  "火山方舟按量付费（/api/v3）与 Coding Plan（/api/coding/v3）地址不同且密钥不通用。如使用 Coding Plan 请从下拉列表中切换专属地址并填写套餐密钥。": {
+    "en": "Volcengine Ark pay-as-you-go (/api/v3) and Coding Plan (/api/coding/v3) use different endpoints and separate keys. Switch to the Coding Plan address from the dropdown and enter your plan key if you use Coding Plan.",
+    "fr": "Volcengine Ark à l'usage (/api/v3) et le Coding Plan (/api/coding/v3) utilisent des adresses et des clés distinctes. Sélectionnez l'adresse Coding Plan dans la liste déroulante et saisissez votre clé dédiée si vous utilisez le Coding Plan."
+  },
+  "智谱标准按量付费（/api/paas/v4）与 GLM Coding Plan（/api/coding/paas/v4）密钥不通用。如使用编程套餐请从下拉列表中选择 Coding Plan 地址并填写套餐专属密钥。": {
+    "en": "Zhipu pay-as-you-go (/api/paas/v4) and GLM Coding Plan (/api/coding/paas/v4) use separate keys. Choose the Coding Plan address from the dropdown and enter your plan key if you use GLM Coding Plan.",
+    "fr": "Zhipu à l'usage (/api/paas/v4) et GLM Coding Plan (/api/coding/paas/v4) utilisent des clés distinctes. Choisissez l'adresse Coding Plan dans la liste déroulante et saisissez votre clé dédiée si vous utilisez GLM Coding Plan."
+  },
+  "Moonshot 开放平台（国内 .cn / 国际 .ai）与 Kimi Code 会员（sk-kimi- 开头）地址和密钥均不通用。请从下拉列表中选择与密钥匹配的端点。": {
+    "en": "Moonshot Open Platform (China .cn / International .ai) and Kimi Code membership (sk-kimi-) use different endpoints and separate keys. Choose the endpoint that matches your key from the dropdown.",
+    "fr": "Moonshot Open Platform (Chine .cn / International .ai) et l'abonnement Kimi Code (sk-kimi-) utilisent des adresses et des clés distinctes. Choisissez le point de terminaison correspondant à votre clé dans la liste déroulante."
+  },
+  "国内站（api.minimaxi.com）与国际站（api.minimax.io）账号不通用；M Plan / Token Plan 须使用订阅专属密钥（sk-cp- 开头），不可与按量余额密钥混用。": {
+    "en": "China (api.minimaxi.com) and International (api.minimax.io) accounts are separate. M Plan / Token Plan requires a dedicated subscription key (sk-cp-) and cannot be mixed with pay-as-you-go balance keys.",
+    "fr": "Les comptes Chine (api.minimaxi.com) et International (api.minimax.io) sont distincts. M Plan / Token Plan nécessite une clé d'abonnement dédiée (sk-cp-), incompatible avec les clés à l'usage."
+  },
+  "混元标准 API、知识引擎 LKEAP（按量）与 TokenHub Coding Plan（sk-sp- 开头，/coding/v3）密钥不通用。请从下拉列表中选择对应地址。": {
+    "en": "Hunyuan standard API, LKEAP pay-as-you-go and TokenHub Coding Plan (sk-sp-, /coding/v3) use separate keys. Choose the matching address from the dropdown.",
+    "fr": "L'API standard Hunyuan, LKEAP à l'usage et TokenHub Coding Plan (sk-sp-, /coding/v3) utilisent des clés distinctes. Choisissez l'adresse correspondante dans la liste déroulante."
+  },
+  "按量付费（/v2）、Token Plan 个人版 / 企业版与旧版 Coding Plan 各自使用独立地址和专属密钥，不可混用。请从下拉列表中选择对应地址。": {
+    "en": "Pay-as-you-go (/v2), Token Plan Personal / Enterprise and legacy Coding Plan each use separate endpoints and keys. Choose the matching address from the dropdown.",
+    "fr": "Le paiement à l'usage (/v2), Token Plan Personnel / Entreprise et l'ancien Coding Plan utilisent chacun des adresses et clés distinctes. Choisissez l'adresse correspondante dans la liste déroulante."
+  },
+  "请检查 Base URL 与密钥是否匹配：Coding Plan 须使用专属密钥（sk-sp- 开头）并选择 Coding Plan 地址，按量付费使用通用密钥（sk- 开头）与默认地址，两者不互通。": {
+    "en": "Check that the Base URL matches your key: Coding Plan requires a dedicated key (sk-sp-) with a Coding Plan endpoint, while pay-as-you-go uses a standard key (sk-) with the default endpoint.",
+    "fr": "Vérifiez que la Base URL correspond à votre clé : le Coding Plan exige une clé dédiée (sk-sp-) avec son adresse dédiée, tandis que le paiement à l'usage utilise une clé standard (sk-) avec l'adresse par défaut."
+  },
+  "请检查 Base URL 与密钥是否匹配：方舟 Coding Plan 须使用套餐专属密钥并选择 Coding Plan 地址（/api/coding/v3），按量付费请使用默认地址（/api/v3）。": {
+    "en": "Check that the Base URL matches your key: Ark Coding Plan requires its dedicated plan key with /api/coding/v3, while pay-as-you-go uses the default /api/v3 endpoint.",
+    "fr": "Vérifiez que la Base URL correspond à votre clé : Ark Coding Plan exige sa clé dédiée avec /api/coding/v3, tandis que le paiement à l'usage utilise l'adresse par défaut /api/v3."
+  },
+  "请检查 Base URL 与密钥是否匹配：GLM Coding Plan 须使用编程套餐专属密钥并选择 Coding Plan 地址（/api/coding/paas/v4），按量付费请使用默认地址（/api/paas/v4）。": {
+    "en": "Check that the Base URL matches your key: GLM Coding Plan requires its dedicated plan key with /api/coding/paas/v4, while pay-as-you-go uses the default /api/paas/v4 endpoint.",
+    "fr": "Vérifiez que la Base URL correspond à votre clé : GLM Coding Plan exige sa clé dédiée avec /api/coding/paas/v4, tandis que le paiement à l'usage utilise l'adresse par défaut /api/paas/v4."
+  },
+  "请检查 Base URL 与密钥是否匹配：Kimi Code 会员须使用专属密钥（sk-kimi- 开头）并选择 Kimi Code 地址，开放平台国内站与国际站密钥不互通。": {
+    "en": "Check that the Base URL matches your key: Kimi Code requires a dedicated key (sk-kimi-) with the Kimi Code endpoint, and China/International Open Platform keys are not interchangeable.",
+    "fr": "Vérifiez que la Base URL correspond à votre clé : Kimi Code exige une clé dédiée (sk-kimi-) avec l'adresse Kimi Code, et les clés Chine et International de la plateforme ouverte ne sont pas interchangeables."
+  },
+  "请检查 Base URL 与密钥是否匹配：国内站（api.minimaxi.com）与国际站（api.minimax.io）密钥不互通；M Plan / Token Plan 须使用订阅专属密钥（sk-cp- 开头），不可与按量余额密钥混用。": {
+    "en": "Check that the Base URL matches your key: China (api.minimaxi.com) and International (api.minimax.io) keys are not interchangeable, and M Plan / Token Plan requires a dedicated subscription key (sk-cp-).",
+    "fr": "Vérifiez que la Base URL correspond à votre clé : les clés Chine (api.minimaxi.com) et International (api.minimax.io) ne sont pas interchangeables, et M Plan / Token Plan exige une clé d'abonnement dédiée (sk-cp-)."
+  },
+  "请检查 Base URL 与密钥是否匹配：TokenHub Coding Plan 须使用套餐专属密钥（sk-sp- 开头）并选择 Coding Plan 地址（/coding/v3），与按量及混元标准密钥不互通。": {
+    "en": "Check that the Base URL matches your key: TokenHub Coding Plan requires a dedicated plan key (sk-sp-) with /coding/v3, which is separate from pay-as-you-go and Hunyuan standard keys.",
+    "fr": "Vérifiez que la Base URL correspond à votre clé : TokenHub Coding Plan exige une clé dédiée (sk-sp-) avec /coding/v3, distincte des clés à l'usage et Hunyuan standard."
+  },
+  "请检查 Base URL 与密钥是否匹配：Token Plan 个人版、企业版、Coding Plan 与按量付费（/v2）各自使用专属密钥和对应地址，不可混用。": {
+    "en": "Check that the Base URL matches your key: Token Plan Personal, Enterprise, Coding Plan and pay-as-you-go (/v2) each require their own dedicated key and endpoint.",
+    "fr": "Vérifiez que la Base URL correspond à votre clé : Token Plan Personnel, Entreprise, Coding Plan et le paiement à l'usage (/v2) nécessitent chacun leur clé et adresse dédiées."
   }
 }

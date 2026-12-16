@@ -548,7 +548,19 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
             thinking=thinking,
         )
 
-    if provider in ("openai", "siliconflow", "custom_openai", "lanyi", "deepseek", "xiaomi"):
+    if provider in (
+        "openai",
+        "siliconflow",
+        "custom_openai",
+        "lanyi",
+        "deepseek",
+        "xiaomi",
+        "volcengine",
+        "kimi",
+        "minimax",
+        "tencent",
+        "qianfan",
+    ):
         from engines.openai_engine import OpenAIEngine
         # 本机的模型服务（如 Ollama 的 /v1 接口）接成了云端连接：引擎名按本地模型标，
         # 各板块据此一次只发一批、按本地的每批大小切分（core/local_endpoint.py）。
@@ -567,7 +579,12 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
 
     if provider == "zhipu":
         from engines.zhipu_engine import ZhipuEngine
-        return ZhipuEngine(api_key=api_key, model=cloud_model, thinking=thinking)
+        return ZhipuEngine(
+            api_key=api_key,
+            model=cloud_model,
+            thinking=thinking,
+            base_url=cloud_base_url,
+        )
 
     if provider == "dashscope":
         from engines.dashscope_engine import DashscopeEngine
@@ -575,6 +592,7 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
             api_key=api_key,
             model=cloud_model,
             thinking=thinking,
+            base_url=cloud_base_url,
         )
 
     raise ValueError(f"未知翻译引擎：{provider}")

@@ -39,6 +39,11 @@ OPENAI_COMPATIBLE_PROVIDERS = {
     "siliconflow",
     "deepseek",
     "xiaomi",
+    "volcengine",
+    "kimi",
+    "minimax",
+    "tencent",
+    "qianfan",
 }
 
 @dataclass(frozen=True)
@@ -299,6 +304,7 @@ def _check_zhipu(
     *,
     api_key: str,
     model: str,
+    base_url: str = "",
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> ConnectivityResult:
     if not api_key:
@@ -317,7 +323,8 @@ def _check_zhipu(
             provider="zhipu",
         )
 
-    url = _append_url_path(ZHIPU_OPENAI_BASE_URL, "/chat/completions")
+    normalized_base_url = normalize_cloud_base_url("zhipu", base_url) or ZHIPU_OPENAI_BASE_URL
+    url = _append_url_path(normalized_base_url, "/chat/completions")
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
@@ -341,6 +348,7 @@ def _check_zhipu(
             message=_user_error(exc, secret=api_key),
             provider="zhipu",
             model=model,
+            detail=normalized_base_url,
         )
 
     return ConnectivityResult(
@@ -349,6 +357,7 @@ def _check_zhipu(
         message=f"连接可用，模型 {model} 有响应。",
         provider="zhipu",
         model=model,
+        detail=normalized_base_url,
     )
 
 
@@ -356,6 +365,7 @@ def _check_dashscope(
     *,
     api_key: str,
     model: str,
+    base_url: str = "",
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     thinking: str = "auto",
 ) -> ConnectivityResult:
@@ -375,7 +385,8 @@ def _check_dashscope(
             provider="dashscope",
         )
 
-    url = _append_url_path(DASHSCOPE_OPENAI_BASE_URL, "/chat/completions")
+    normalized_base_url = normalize_cloud_base_url("dashscope", base_url) or DASHSCOPE_OPENAI_BASE_URL
+    url = _append_url_path(normalized_base_url, "/chat/completions")
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
@@ -412,6 +423,7 @@ def _check_dashscope(
             message=_user_error(exc, secret=api_key),
             provider="dashscope",
             model=model,
+            detail=normalized_base_url,
         )
 
     return ConnectivityResult(
@@ -420,6 +432,7 @@ def _check_dashscope(
         message=f"连接可用，模型 {model} 有响应。",
         provider="dashscope",
         model=model,
+        detail=normalized_base_url,
     )
 
 
@@ -633,6 +646,7 @@ def _check_connectivity(
         return _check_zhipu(
             api_key=get_key(provider, base_url),
             model=model,
+            base_url=base_url,
             timeout_seconds=timeout_seconds,
         )
 
@@ -640,6 +654,7 @@ def _check_connectivity(
         return _check_dashscope(
             api_key=get_key(provider, base_url),
             model=model,
+            base_url=base_url,
             timeout_seconds=timeout_seconds,
             thinking=getattr(settings, "_runtime_thinking", "auto"),
         )

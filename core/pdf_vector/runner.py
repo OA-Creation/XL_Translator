@@ -15,11 +15,14 @@ PDF 的读写用 PyMuPDF（AGPL-3.0，沿用其原许可，见 THIRD_PARTY_NOTIC
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from loguru import logger
 
 from core.text_language import NON_LATIN_LANGS
 from core.cad_layout import FitSettings, default_fit_settings
@@ -175,7 +178,62 @@ _REASON_TEXT = {
     "font_missing_glyph": "本机字体缺少译文中的字",
     "unsupported_script": "译文需要连写排版，暂不支持原位替换",
     "busy_background": "压在图片、印章、手写或色块边上，没有盖住原文",
+    "unsure_numeric": "水印遮挡或识别存疑，保留原文数字像素",
+    "unit_mismatch": "重量单位与原文不一致，保留原文像素",
+    "invented_text": "译文多出原文没有的说明句，保留原文像素",
 }
+
+
+# 阿拉伯文 / 希伯来文等从右到左文字：PP-OCR 的 RTL 识别模型会漏读行内/行侧嵌入的西文数字，
+# 若未经看图模型逐框确认（origin 仍为 ocr），扫描原图覆盖不得涂白盖住原行，以免抹掉原始数字。
+_RTL_SCRIPT_RE = re.compile(r"[\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
+
+
+def _render_gray_page(page_pdf: Path, dpi: float):
+    from PIL import Image
+
+    with fitz.open(page_pdf) as doc:
+        pix = doc[0].get_pixmap(matrix=fitz.Matrix(dpi / 72.0, dpi / 72.0), alpha=False)
+        return Image.frombytes("RGB", (pix.width, pix.height), pix.samples).convert("L")
+
+
+def _box_unread_digits(
+    gray,
+    display_box: list[float] | tuple[float, ...],
+    translation: str,
+    ocr_reader: Callable[..., list[dict]],
+) -> list[str]:
+    """用默认西文/数字 OCR 复检单个扫描行框，找出被语言包 OCR 漏读而未出现在译文里的数字。"""
+    from PIL import Image
+
+    from core.residual_classifier import missing_number_tokens
+
+    if gray is None or len(display_box) != 4:
+        return []
+    width, height = gray.size
+    x0, y0, x1, y1 = (float(v) for v in display_box)
+    pad = 6
+    left = max(0, int(x0) - pad)
+    top = max(0, int(y0) - pad)
+    right = min(width, int(x1) + pad)
+    bottom = min(height, int(y1) + pad)
+    if right <= left or bottom <= top:
+        return []
+    crop = gray.crop((left, top, right, bottom))
+    canvas = Image.new("L", (crop.width + 64, crop.height + 64), 255)
+    canvas.paste(crop, (32, 32))
+    try:
+        sub_rows = ocr_reader(canvas, None, packs=(), own="")
+    except TypeError as exc:
+        logger.debug(f"[原位替换] 扫描框默认数字复检：ocr_reader 不接受 packs 参数，跳过：{exc!r}")
+        return []
+    except Exception as exc:  # noqa: BLE001 - supplementary digit guard must not break overlay
+        logger.debug(f"[原位替换] 扫描框默认数字复检失败：{exc!r}")
+        return []
+    sub_text = " ".join(str(item.get("source_text") or "") for item in (sub_rows or []))
+    if not sub_text.strip():
+        return []
+    return list(missing_number_tokens(sub_text, translation))
 
 
 def reason_text(reason: str) -> str:
@@ -307,6 +365,72 @@ def translate_page_inplace(
         log=lambda level, message: say(level, f"{prefix}{message}"), target_lang=target_lang,
         resume_writer=resume_writer, resume_replay=resume_replay,
     )
+    if scan_page:
+        from core.pdf_image_number_guard import check_translation_row
+
+        gray_for_digit_check = None
+        for r in rows:
+            src_txt = str(r.get("source_text") or "")
+            if r.get("unsure_numeric") or r.get("ocr_vision_digit_conflict"):
+                if r.get("decision") == "write" or any(ch.isdigit() for ch in src_txt):
+                    r.update(
+                        translation=src_txt,
+                        translation_source="none",
+                        decision="review",
+                        decision_reason="unsure_numeric",
+                    )
+                continue
+            if r.get("decision") == "write":
+                if r.get("origin") == "ocr" and _RTL_SCRIPT_RE.search(src_txt):
+                    r.update(
+                        translation=src_txt,
+                        translation_source="none",
+                        decision="review",
+                        decision_reason="unsure_numeric",
+                        review_note="未获看图模型逐框确认的从右到左扫描行，可能含未读出的数字，已保留原图像素",
+                    )
+                    continue
+                guard_issue = check_translation_row(
+                    src_txt,
+                    str(r.get("translation") or ""),
+                    allow_review_accepted_digits=(r.get("decision_reason") == "model_review_accepted"),
+                )
+                if guard_issue is not None:
+                    r.update(
+                        translation=src_txt,
+                        translation_source="none",
+                        decision="review",
+                        decision_reason=guard_issue.reason,
+                        review_note=guard_issue.detail,
+                    )
+                    continue
+                if (
+                    r.get("origin") == "ocr"
+                    and packs
+                    and ocr_reader is not None
+                    and r.get("display_box")
+                ):
+                    if gray_for_digit_check is None:
+                        try:
+                            gray_for_digit_check = _render_gray_page(page_pdf, float(info.get("dpi", 200)))
+                        except Exception as exc:  # noqa: BLE001 - fallback cleanly if render fails
+                            logger.debug(f"[原位替换] 渲染灰度页用于数字复检失败：{exc!r}")
+                            gray_for_digit_check = False
+                    if gray_for_digit_check:
+                        missing_digits = _box_unread_digits(
+                            gray_for_digit_check,
+                            r["display_box"],
+                            str(r.get("translation") or ""),
+                            ocr_reader,
+                        )
+                        if missing_digits:
+                            r.update(
+                                translation=src_txt,
+                                translation_source="none",
+                                decision="review",
+                                decision_reason="unsure_numeric",
+                                review_note=f"扫描框内检测到未读出数字（{'、'.join(missing_digits[:4])}），已保留原图像素",
+                            )
     for err in summary.get("errors") or []:
         say("WARN", f"原位替换：{err}")
     if summary.get("review_accepted"):
