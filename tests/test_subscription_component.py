@@ -28,6 +28,12 @@ from core import subscription_proxy
 from core.component_download import RemoteFile
 
 
+@pytest.fixture(autouse=True)
+def _subscription_switch_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 这些用例测组件和代理本身，打开订阅登录开关（默认关，关时的行为见 test_subscription_flag.py）。
+    monkeypatch.setenv("TRANSLATOR_ENABLE_SUBSCRIPTION", "1")
+
+
 def _make_fake_binary_bytes() -> bytes:
     """生成一个可在本机直接运行的轻量假二进制（POSIX 脚本 / Windows 批处理）。"""
     if os.name == "nt":
