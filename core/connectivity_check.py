@@ -579,6 +579,14 @@ def _check_connectivity(
     engine_settings = settings.engine
 
     if engine_settings.mode == "subscription":
+        from core import internal_switches
+
+        if not internal_switches.subscription_accounts_enabled():
+            return ConnectivityResult(
+                ok=False,
+                status="subscription_disabled",
+                message=internal_switches.SUBSCRIPTION_DISABLED_MESSAGE,
+            )
         primary = engine_settings.connections[0] if engine_settings.connections else None
         return _check_subscription(
             provider=(

@@ -27,6 +27,7 @@ from core.pdf_task_report import (
 )
 from core.task_runner_messages import DoneMsg
 from settings import AppSettings
+from tests._pdf_text_norm import normalise_pdf_text
 
 
 def _make_distinct_png(path: Path, color: tuple[int, int, int], size: tuple[int, int] = (400, 560)) -> Path:
@@ -190,12 +191,14 @@ def test_setting_on_inserts_review_pages_after_flagged_pages_with_bookmarks_and_
         assert len(doc) == 6
         assert "CLEAN_OUT_1" in doc[0].get_text()
         assert "CLEAN_OUT_2" in doc[1].get_text()
-        assert "复核页 · 原文第 2 页：发票" in doc[2].get_text()
-        assert PDF_IMAGE_REVIEW_SETTING_HINT in doc[2].get_text()
+        review_p2_text = normalise_pdf_text(doc[2].get_text())
+        assert "复核页 · 原文第 2 页：发票" in review_p2_text
+        assert PDF_IMAGE_REVIEW_SETTING_HINT in review_p2_text
         assert "CLEAN_OUT_3" in doc[3].get_text()
         assert "CLEAN_OUT_4" in doc[4].get_text()
-        assert "复核页 · 原文第 4 页：装箱单" in doc[5].get_text()
-        assert PDF_IMAGE_REVIEW_SETTING_HINT in doc[5].get_text()
+        review_p4_text = normalise_pdf_text(doc[5].get_text())
+        assert "复核页 · 原文第 4 页：装箱单" in review_p4_text
+        assert PDF_IMAGE_REVIEW_SETTING_HINT in review_p4_text
 
         # Bookmarks exist in ascending order and point to the clean pages (indices 1 and 4).
         toc = doc.get_toc(simple=False)
@@ -249,9 +252,9 @@ def test_setting_on_respects_word_segment_page_offset(tmp_path: Path) -> None:
         assert len(doc) == 5
         assert "WORD_SEGMENT_1_2" in doc[0].get_text()
         assert "CLEAN_OUT_3" in doc[1].get_text()
-        assert "复核页 · 原文第 3 页：明细表" in doc[2].get_text()
+        assert "复核页 · 原文第 3 页：明细表" in normalise_pdf_text(doc[2].get_text())
         assert "CLEAN_OUT_4" in doc[3].get_text()
-        assert "复核页 · 原文第 4 页：装箱单" in doc[4].get_text()
+        assert "复核页 · 原文第 4 页：装箱单" in normalise_pdf_text(doc[4].get_text())
 
         toc = doc.get_toc(simple=False)
         assert [item[1] for item in toc] == ["原文第 3 页：明细表", "原文第 4 页：装箱单"]
@@ -273,7 +276,7 @@ def test_setting_off_prepends_notice_page_with_working_named_dest_links(tmp_path
     with fitz.open(prepared.translated_pdf_path) as doc:
         # 1 notice page + 4 clean pages = 5 pages; no review pages inserted.
         assert len(doc) == 5
-        notice_text = doc[0].get_text()
+        notice_text = normalise_pdf_text(doc[0].get_text())
         assert NOTICE_TITLE in notice_text
         assert "原文第 2 页：发票" in notice_text
         assert "原文第 4 页：装箱单" in notice_text
@@ -376,7 +379,7 @@ def test_bilingual_pdf_has_no_review_or_notice_pages(tmp_path: Path) -> None:
         with fitz.open(prepared.bilingual_pdf_path) as bi_doc:
             assert len(bi_doc) == 4
             for idx, num in enumerate(range(1, 5)):
-                txt = bi_doc[idx].get_text()
+                txt = normalise_pdf_text(bi_doc[idx].get_text())
                 assert f"SRC_PAGE_{num}" in txt
                 assert f"CLEAN_OUT_{num}" in txt
                 assert "复核页" not in txt

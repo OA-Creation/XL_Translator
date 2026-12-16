@@ -109,6 +109,8 @@ const subMod = await import(pathToFileURL(resolvePath(UI_SRC, "views/settings-su
 const i18nMod = await import(pathToFileURL(resolvePath(UI_SRC, "i18n/index.ts")).href);
 
 test("PR-5: subscription mode is allowed only for translation and cleaner, never for image", () => {
+  subMod.resetSubscriptionUiStateForTests();
+  subMod.applySubscriptionProviderDefaults(subMod.subscriptionProviders(), null);
   assert.equal(modelsMod.roleSupportsSubscription("translation", { supports_subscription: true }), true);
   assert.equal(modelsMod.roleSupportsSubscription("cleaner", { supports_subscription: true }), true);
   assert.equal(modelsMod.roleSupportsSubscription("image", { supports_subscription: false }), false);
@@ -305,4 +307,55 @@ test("PR-5: ui-subscription.json covers zh/en/fr cleanly and switches locales", 
   await i18nMod.setLocale("fr");
   assert.equal(i18nMod.t("订阅账号"), "Abonnement");
   await i18nMod.setLocale("zh");
+});
+
+// 订阅登录开关（后端 subscription_accounts_enabled，默认关）在界面上的接法：关时（provider-defaults 的
+// subscription_providers 为空 / 取不到，或组件状态 enabled=false）没有订阅选项、不请求订阅接口、页底没有组件行，
+// 连接方式一栏的宽度规则与 main 相同；开时才出现。
+const SAVED = { supports_local: true, supports_subscription: true, source_role_options: ["independent", "cleaner"] };
+const PROVIDERS = [{ id: "codex", label: "OpenAI · ChatGPT", auth_flow: "browser", high_risk: true }];
+
+function optionValues(role) {
+  return modelsMod.accessModeOptions(role, SAVED).map((option) => option.value);
+}
+
+test("switch off: empty or missing subscription_providers hides every subscription option", () => {
+  for (const providers of [[], null, undefined]) {
+    subMod.resetSubscriptionUiStateForTests();
+    subMod.applySubscriptionProviderDefaults(providers, null);
+    assert.equal(subMod.isSubscriptionFeatureEnabled(), false);
+    // 即使某处旧数据还写着 supports_subscription=true，也不给订阅选项。
+    assert.equal(modelsMod.roleSupportsSubscription("translation", SAVED), false);
+    assert.equal(modelsMod.roleSupportsSubscription("cleaner", SAVED), false);
+    assert.deepEqual(optionValues("translation"), ["cloud", "local", "follow:cleaner"]);
+  }
+});
+
+test("switch off: status enabled=false hides subscription even if providers were returned", () => {
+  subMod.resetSubscriptionUiStateForTests({ componentStatus: { enabled: false, state: "missing", installed: false } });
+  subMod.applySubscriptionProviderDefaults(PROVIDERS, null);
+  assert.equal(subMod.isSubscriptionFeatureEnabled(), false);
+  assert.ok(!optionValues("translation").includes("subscription"));
+});
+
+test("switch on: non-empty subscription_providers shows the option for text roles only", () => {
+  subMod.resetSubscriptionUiStateForTests({ componentStatus: { enabled: true, state: "missing", installed: false } });
+  subMod.applySubscriptionProviderDefaults(PROVIDERS, null);
+  assert.equal(subMod.isSubscriptionFeatureEnabled(), true);
+  assert.deepEqual(optionValues("translation"), ["cloud", "subscription", "local", "follow:cleaner"]);
+  assert.equal(modelsMod.roleSupportsSubscription("image", SAVED), false);
+  // 后端说这个用途不支持时仍不给。
+  assert.equal(modelsMod.roleSupportsSubscription("translation", { supports_subscription: false }), false);
+  subMod.resetSubscriptionUiStateForTests();
+});
+
+test("models page only probes subscription APIs and adds the component row when the switch is on", () => {
+  const source = readFileSync(resolvePath(HERE, "../src/views/settings-models.ts"), "utf8");
+  const gate = source.indexOf("const subscriptionFeature = isSubscriptionFeatureEnabled();");
+  assert.ok(gate > 0);
+  const ensureAt = source.indexOf("ensureSubscriptionUiData({");
+  assert.ok(ensureAt > gate && source.slice(gate, ensureAt).includes("if (subscriptionFeature) {"));
+  assert.match(source, /\.\.\.\(subscriptionFeature \? \[buildSubscriptionComponentRow\(\)\] : \[\]\)/);
+  // 没有订阅选项时连接方式一栏按 main 的规则：四个以上选项才整行。
+  assert.match(source, /accessOptions\.length > \(hasSubscriptionOption \? 2 : 3\)/);
 });

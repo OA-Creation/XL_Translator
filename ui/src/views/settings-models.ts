@@ -109,6 +109,7 @@ import {
   DEFAULT_SUBSCRIPTION_PROVIDER,
   ensureSubscriptionUiData,
   isHighSubscriptionConcurrency,
+  isSubscriptionFeatureEnabled,
   isSubscriptionComponentInstalled,
   isSubscriptionRiskAcknowledged,
   openSubscriptionRiskNoticeModal,
@@ -492,7 +493,7 @@ const MODEL_ROLE_PURPOSES: Record<string, string> = localized(() => ({
 
 /** 判断某个模型用途是否允许使用「订阅账号」（仅文本翻译与统一与复核；图像翻译保持云端 API）。 */
 export function roleSupportsSubscription(role: string, savedRole?: JsonObject | null): boolean {
-  if (role === "image") return false;
+  if (role === "image" || !isSubscriptionFeatureEnabled()) return false;
   if (savedRole && typeof savedRole.supports_subscription === "boolean") {
     return savedRole.supports_subscription;
   }
@@ -759,7 +760,9 @@ export function renderModelsPage(host: HTMLElement): void {
   const accessBar = createField(t("连接方式"), accessControl);
   accessBar.classList.add("access-field");
   // 三个以上选项时整行显示，避免英法文「Cloud API | Subscription | Local model」挤在半列折行。
-  if (accessOptions.length >= 3) accessBar.classList.add("span2");
+  // 没有订阅选项时（开关关）沿用原规则：四个以上才整行。
+  const hasSubscriptionOption = accessOptions.some((option) => option.value === "subscription");
+  if (accessOptions.length > (hasSubscriptionOption ? 2 : 3)) accessBar.classList.add("span2");
   const accessLabel = accessBar.querySelector("label")!;
   accessLabel.append(hintBadge(roleSupportsSubscription(role, rolePayload)
     ? t("「云端 API」为推荐方式（含国内套餐预设）；「订阅账号」用于个人 OAuth 订阅登录；「跟随」表示借用另一用途的连接。")
@@ -876,7 +879,7 @@ export function renderModelsPage(host: HTMLElement): void {
     // 用户已手填内容」的要求（初次渲染、其他按钮触发的重画都不会 fire change）。
     let onProviderChange: (value: string) => void = () => {};
     setApplyProviderDerivedState(() => {});
-    const providerChoices = following && formProvider && !providers.includes(formProvider)
+    const providerChoices = following && followedMode === "subscription" && formProvider && !providers.includes(formProvider)
       ? [formProvider, ...providers]
       : providers;
     const providerFieldHandle = selectField(
@@ -1494,8 +1497,11 @@ export function renderModelsPage(host: HTMLElement): void {
   }
 
   // 多个任务同时运行 + 订阅登录运行组件：全局行为，不属于某个用途，放在页底。
-  const hasAnySubConnection = MODEL_ROLE_ORDER.some((r) => roleConnections(r).some((c) => c.connection_mode === "subscription"));
-  ensureSubscriptionUiData({ loadAccounts: hasAnySubConnection || subscriptionMode });
+  const subscriptionFeature = isSubscriptionFeatureEnabled();
+  if (subscriptionFeature) {
+    const hasAnySubConnection = MODEL_ROLE_ORDER.some((r) => roleConnections(r).some((c) => c.connection_mode === "subscription"));
+    ensureSubscriptionUiData({ loadAccounts: hasAnySubConnection || subscriptionMode });
+  }
   const spreadSw = createSwitch({
     checked: Boolean(settings?.spread_tasks_across_connections),
     onChange: (checked) => void reRenderAfter(() => persistSettings({ spread_tasks_across_connections: checked })),
@@ -1509,7 +1515,7 @@ export function renderModelsPage(host: HTMLElement): void {
       desc: t("多个任务共用同一条连接时，请求会叠加，可能被服务商限速，费用也会增加。"),
       control: spreadSw,
     }),
-    buildSubscriptionComponentRow(),
+    ...(subscriptionFeature ? [buildSubscriptionComponentRow()] : []),
   );
   host.append(spreadSec.root);
 }

@@ -471,13 +471,15 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
     thinking = getattr(settings, "_runtime_thinking", "auto")
 
     if s.mode == "subscription":
-        from core import subscription_accounts
+        from core import internal_switches, subscription_accounts
         from core.model_roles import (
             ModelCapabilityError,
             role_label,
             role_supports_subscription,
         )
 
+        if not internal_switches.subscription_accounts_enabled():
+            raise ModelCapabilityError(internal_switches.SUBSCRIPTION_DISABLED_MESSAGE)
         model_role = str(getattr(settings, "_runtime_model_role", "translation") or "translation").strip()
         if not role_supports_subscription(model_role):
             raise ModelCapabilityError(

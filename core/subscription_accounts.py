@@ -113,6 +113,14 @@ _TOKEN_EXPIRED_MARKERS = (
     "oauth token",
     "sign in required",
 )
+_QUOTA_BLOCKED_MARKERS = (
+    "quota_blocked",
+    "usage_limit_reached",
+    "insufficient_quota",
+    "billing hard limit",
+    "quota exceeded",
+    "limit reached",
+)
 _REFRESH_NEEDED_RENEWAL_STATES = frozenset(
     {
         "expired",
@@ -394,24 +402,19 @@ def is_token_expired_error(exc: BaseException) -> bool:
 
 
 def is_quota_blocked_error(exc: BaseException) -> bool:
-    """Return whether ``exc`` signals periodic subscription quota exhaustion.
-
-    Delegates to :func:`core.api_concurrency_control.classify_upstream_error`
-    so short-term 429 messages (for example OpenAI's ``Rate limit reached`` or
-    per-minute rate quotas) stay in the adaptive slowdown/retry path instead of
-    being misclassified as periodic quota exhaustion.
-    """
+    """Return whether ``exc`` signals periodic subscription quota exhaustion."""
     if isinstance(exc, SubscriptionQuotaBlockedError):
         return True
-    from core.api_concurrency_control import (
-        ERROR_CLASS_PERIOD_QUOTA_EXHAUSTED,
-        classify_upstream_error,
-    )
-
-    return (
-        classify_upstream_error(exc, subscription=True).kind
-        == ERROR_CLASS_PERIOD_QUOTA_EXHAUSTED
-    )
+    if _status_code_from_exc(exc) == 402:
+        return True
+    text = str(exc or "").casefold()
+    response = getattr(exc, "response", None)
+    if response is not None:
+        try:
+            text = f"{text} {str(response.text or '').casefold()}"
+        except Exception as inner:  # noqa: BLE001 - best-effort body inspection
+            logger.debug(f"[订阅账号] 读取额度异常正文失败，已忽略：{type(inner).__name__}")
+    return any(marker in text for marker in _QUOTA_BLOCKED_MARKERS)
 
 
 @dataclass(frozen=True)

@@ -29,6 +29,7 @@ from typing import Any
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
 from fastapi.testclient import TestClient
 from loguru import logger
 
@@ -55,6 +56,12 @@ from core.subscription_proxy import ProxyEndpoint
 from core.text_transport import clear_protocol_cache
 from settings import AppSettings, load_settings, save_connection_key, save_settings
 from tests.app_data_isolation import IsolatedAppDataTestCase
+
+
+@pytest.fixture(autouse=True)
+def _subscription_switch_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 这些用例测订阅登录本身，打开开关（默认关，关时的行为见 test_subscription_flag.py）。
+    monkeypatch.setenv("TRANSLATOR_ENABLE_SUBSCRIPTION", "1")
 
 
 class _FakeCLIProxyState:
@@ -1046,7 +1053,7 @@ class SubscriptionOAuthBridgeTests(IsolatedAppDataTestCase):
             reply = failover_engine.chat("sys", "translate me")
             self.assertEqual(reply, "[backup-cloud|gpt-backup-1] translated")
             self.assertEqual(len(switched), 1)
-            self.assertEqual(switched[0], (sub_conn.id, backup_conn.id, "auth_invalid"))
+            self.assertEqual(switched[0], (sub_conn.id, backup_conn.id, "credential"))
             self.assertEqual(len(backup.requests), 1)
 
             # 2. Quota-blocked subscription also fails over cleanly to backup

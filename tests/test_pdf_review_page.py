@@ -23,6 +23,7 @@ from core.pdf_review_page import (
     build_review_page,
 )
 from core.pdf_vector.fonts import FontSet
+from tests._pdf_text_norm import normalise_pdf_text
 
 
 def _make_synthetic_png(path: Path, size: tuple[int, int] = (800, 1120), bg: tuple[int, int, int] = (250, 250, 248)) -> Path:
@@ -103,7 +104,7 @@ def test_renders_zero_uncertain_and_returns_inserted_page(tmp_path: Path) -> Non
     assert len(rects) == 2
     assert rects[0][2] < rects[1][0]  # source on the left, translated on the right
 
-    text = inserted.get_text()
+    text = normalise_pdf_text(inserted.get_text())
     assert "原文第 2 页：发票" in text
     assert "编号" in text and "原文" in text and "译文印成" in text
     assert "22735" in text and "22738" in text
@@ -161,7 +162,7 @@ def test_renders_some_uncertain_and_none_src_bbox_margin_marker(tmp_path: Path) 
     assert len(doc) == 1
     assert page.number == 0
 
-    text = page.get_text()
+    text = normalise_pdf_text(page.get_text())
     # Two issues are uncertain (#2 best guess, #3 None bbox)
     assert text.count(UNCERTAIN_NOTE) == 2
 
@@ -266,7 +267,7 @@ def test_colours_by_severity_and_numbers_on_both_sides(tmp_path: Path) -> None:
     assert {"1", "2"}.issubset(dst_digits)
     assert {"1", "2"}.issubset(table_digits)
 
-    text = page.get_text()
+    text = normalise_pdf_text(page.get_text())
     assert "红·错误" in text
     assert "浅蓝·核对" in text
     doc.close()
@@ -363,8 +364,8 @@ def test_long_list_shrinks_then_goes_to_one_continuation_page(tmp_path: Path) ->
     assert "BEFORE" in doc[0].get_text()
     assert "AFTER" in doc[3].get_text()
 
-    p1_text = doc[1].get_text()
-    p2_text = doc[2].get_text()
+    p1_text = normalise_pdf_text(doc[1].get_text())
+    p2_text = normalise_pdf_text(doc[2].get_text())
     assert "复核页 · 原文第 3 页：长明细表" in p1_text
     assert "复核页（续）· 原文第 3 页：长明细表" in p2_text
     assert FOOTER_LINE_1 in p1_text
@@ -403,7 +404,7 @@ def test_empty_issues_landscape_and_builtin_font_fallback(
     assert len(doc) == 1
     assert page.number == 0
     assert page.rect.width > page.rect.height
-    text = page.get_text()
+    text = normalise_pdf_text(page.get_text())
     assert "原文第 7 页：平面图" in text
     assert "本页未检出待复核项" in text
     assert FOOTER_LINE_1 in text
@@ -699,3 +700,18 @@ def test_arabic_picks_arabic_font_when_cjk_font_unavailable(
     assert "كيس 127" in norm
     assert "سيك" not in norm
     doc.close()
+
+
+def test_normalise_pdf_text_handles_windows_cmap_aliases() -> None:
+    assert normalise_pdf_text("原文第\xa02\xa0页：发票") == "原文第 2 页：发票"
+    assert normalise_pdf_text("红∙错误") == "红·错误"
+    assert normalise_pdf_text("浅蓝∙核对") == "浅蓝·核对"
+    assert normalise_pdf_text("复核页\xa0∙\xa0原文第\xa03\xa0页：长明细表") == "复核页 · 原文第 3 页：长明细表"
+    assert normalise_pdf_text("复核页（续）∙\xa0原文第\xa03\xa0页：长明细表") == "复核页（续）· 原文第 3 页：长明细表"
+    assert (
+        normalise_pdf_text("翻译参数\xa0→\xa0PDF\xa0→\xa0图像翻译页附复核页")
+        == "翻译参数 → PDF → 图像翻译页附复核页"
+    )
+    assert normalise_pdf_text("22.735\xa0t\n22.735\u202f吨") == "22.735 t\n22.735 吨"
+    # Preserves fullwidth Chinese punctuation and unrelated characters strictly.
+    assert normalise_pdf_text("原文（第 1 页）：「发票」") == "原文（第 1 页）：「发票」"
