@@ -76,6 +76,7 @@
 | `core/model_*.py`、`engine_dispatcher.py`、`failover_engine.py`、`api_scheduler.py` | 模型配置、角色、吞吐量、失败切换、全局并发调度 |
 | `core/subscription_component.py`、`subscription_proxy.py`、`subscription_accounts.py`、`subscription_auth_store.py` | 实验性 OAuth 订阅账号登录：受管 `CLIProxyAPI` 按需下载与 SHA-256 校验、本机 `127.0.0.1` 随机端口进程宿主（关闭 Web 面板）、`/v8/management` OAuth 授权与单账号 `acct_<id>` 前缀路由、凭据隔离目录与 OS 权限收紧 |
 | `core/model_api_identity.py`、`task_resources.py`、`rate_lanes.py`、`adaptive_concurrency.py` | 并发池：云端连接按同一地址（`upstream_url_key` 归一，主机名不分大小写、去掉 `/chat/completions` 等）加同一密钥共用一个池，「自动」档从 20 起逐步加到最多 64；订阅连接豁免本机地址误判（`core/local_endpoint.py`）并按 `("subscription", sub_provider, sub_account_id, "")` 建池，每账号默认上限 10、硬上限 50（`OA` 不突破）；池内看图和生图合计最多 32、生图最多 16（`rate_lanes.lane_fits`）；本地模型固定 3 |
+| `core/subscription_concurrency.py` | 订阅账号连接的限流、周期额度、授权失效分类和按账号的冷却/需重新登录表。通用的 `api_concurrency_control.py`（`register_limit_policy_resolver`）和 `connection_pool.py`（`register_connection_policy`）只留登记口，`core/subscription_accounts.py` 导入时登记；没登记时两者按 API Key 连接的规则走 |
 | `engines/` | `TranslationEngine` 基类和各厂商实现 |
 | `ui/src/views/workspace.ts` | 四个翻译页共用的页面模板；`excel.ts`、`word.ts`、`pdf.ts`、`cad.ts` 只是一行封装，运行时注册的类型由 `extension.ts` 按键生成同样的封装 |
 | `ui/src/views/home.ts`、`drop-dispatch.ts`、`drop-glow.ts` | 「翻译」入口页；拖入窗口的路径经 `POST /api/sources/classify`（`core/source_classify.py`，按扩展名计数）分到文件最多的类型页；投放区的光 |
