@@ -412,12 +412,18 @@ def _read_literal(row: dict) -> bool:
             and row.get("origin") in {"model_read", "ocr"})
 
 
-def _build_check_context(rows: list[dict]) -> Any:
-    """把预读与预翻结果整理成重绘后核对用的基线（可靠原文、定稿句、预检疑点、未列清单的正文行数）。"""
+def _build_check_context(
+    rows: list[dict],
+    *,
+    translation_pairs: list[tuple[str, str]] | None = None,
+    page_box_size: tuple[float, float] = (0.0, 0.0),
+) -> Any:
+    """把预读与预翻结果整理成重绘后核对用的基线（可靠原文、定稿句、预检疑点、未列清单的正文行数与源框）。"""
     from core.pdf_image_number_guard import PageTextCheckContext
 
     source_texts: list[str] = []
     approved_targets: list[str] = []
+    source_boxes: list[dict[str, Any]] = []
     unlisted_prose = 0
     num_bad = 0
     unit_bad = 0
@@ -432,6 +438,18 @@ def _build_check_context(rows: list[dict]) -> Any:
         decision = row.get("decision")
         reason = row.get("decision_reason")
         unsure_num = bool(row.get("unsure_numeric") or row.get("ocr_vision_digit_conflict"))
+        display_box = row.get("display_box")
+        if display_box and len(display_box) == 4:
+            source_boxes.append(
+                {
+                    "source_text": source,
+                    "display_box": [float(v) for v in display_box],
+                    "display_rotation": int(row.get("display_rotation") or 0),
+                    "origin": str(origin or "ocr"),
+                    "unsure_numeric": bool(row.get("unsure_numeric")),
+                    "ocr_vision_digit_conflict": bool(row.get("ocr_vision_digit_conflict")),
+                }
+            )
 
         if origin == "native":
             source_texts.append(source)
@@ -482,6 +500,9 @@ def _build_check_context(rows: list[dict]) -> Any:
         pre_read_issues=pre_issues,
         unlisted_prose_count=unlisted_prose,
         has_ocr_source=(ocr_like > 0 and ocr_like >= native_like),
+        translation_pairs=list(translation_pairs or ()),
+        source_boxes=source_boxes,
+        source_box_page_size=page_box_size,
     )
 
 
@@ -552,6 +573,7 @@ class PdfPageTextListMixin:
         if component_ready or not image_source:
             # 扫描页逐框读字可能要几分钟：开头先说一声，运行日志不会长时间没动静、像出图卡住了
             self._log("INFO", f"{prefix}先读这一页的字、翻好，再交给图像模型照着画……")
+        page_box_size: tuple[float, float] = (0.0, 0.0)
         if component_ready:
             with _LOCAL_LOCK:
                 page_pdf = make_page_pdf(
@@ -560,6 +582,15 @@ class PdfPageTextListMixin:
                     page_index=int(page.page_number) - 1,
                     image_path=Path(page.source_image_path) if image_source else None,
                 )
+                try:
+                    from core.pdf_vector.common import fitz
+
+                    with fitz.open(page_pdf) as _pdoc:
+                        rect = _pdoc[0].rect
+                        scale = READ_DPI / 72.0
+                        page_box_size = (float(rect.width) * scale, float(rect.height) * scale)
+                except Exception as exc:  # noqa: BLE001 - optional box coordinate metadata
+                    logger.debug(f"[PDF] 读取单页边界尺寸失败：{exc!r}")
                 rows, source_lang = read_rows(
                     page_pdf, work_dir, ocr_reader=getattr(hooks, "ocr_reader", None),
                     tesseract=getattr(hooks, "tesseract", None),
@@ -568,7 +599,12 @@ class PdfPageTextListMixin:
             hidden = [r for r in rows if r.get("invisible_text") and r.get("display_box")]
             for row in hidden:
                 row["origin"] = "ocr"
+            had_ocr_rows = any(r.get("origin") == "ocr" for r in rows)
             read_by = self._read_scanned_rows(rows, page_pdf, work_dir)
+            if read_by:
+                self._cache_page_reread_rows(str(source), int(page.page_number), rows)
+            elif had_ocr_rows and self._page_text_readers():
+                self._mark_page_reread_failed(str(source), int(page.page_number))
             for row in hidden:
                 if row.get("origin") == "ocr":
                     # 没有看图模型读：扫描仪认的字仍比让图像模型自己看准（实验里整页自己读错 12–26%）
@@ -601,7 +637,7 @@ class PdfPageTextListMixin:
             log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
         )
         how = "文字层" if native == len(rows) and not read_by else read_by or "本地文字识别"
-        check_ctx = _build_check_context(rows)
+        check_ctx = _build_check_context(rows, translation_pairs=pairs, page_box_size=page_box_size)
         with self._page_text_lock:
             self._page_text_contexts[(str(source), int(page.page_number))] = check_ctx
         if check_ctx.pre_read_issues:
@@ -622,6 +658,97 @@ class PdfPageTextListMixin:
         key = (str(page_source), int(page.page_number))
         with self._page_text_lock:
             return self._page_text_contexts.get(key)
+
+    def _mark_page_reread_failed(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int
+    ) -> None:
+        """记录预读字阶段看图逐框读字已失败的页，回退原图覆盖时避免重复等待同一次超时。"""
+        failed = getattr(self, "_page_reread_failed", None)
+        if failed is None:
+            return
+        with self._page_text_lock:
+            failed.add((str(source_path), int(page_number)))
+
+    def _reread_already_failed(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int
+    ) -> bool:
+        failed = getattr(self, "_page_reread_failed", None)
+        if failed is None:
+            return False
+        with self._page_text_lock:
+            return (str(source_path), int(page_number)) in failed
+
+    def _cache_page_reread_rows(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int, rows: list[dict]
+    ) -> None:
+        """把扫描页看图逐框读出的结果缓存起来，供重绘失败回退到原图覆盖时零额外调用复用。"""
+        cache = getattr(self, "_page_reread_cache", None)
+        if cache is None:
+            return
+        entries: list[dict[str, Any]] = []
+        for row in rows:
+            if row.get("origin") != "model_read" or not row.get("display_box"):
+                continue
+            entries.append(
+                {
+                    "box": tuple(float(v) for v in row["display_box"]),
+                    "ocr_text": str(row.get("ocr_text") or ""),
+                    "source_text": str(row.get("source_text") or ""),
+                    "model_read_unsure": bool(row.get("model_read_unsure")),
+                    "unsure_numeric": bool(row.get("unsure_numeric")),
+                    "ocr_vision_digit_conflict": bool(row.get("ocr_vision_digit_conflict")),
+                }
+            )
+        if entries:
+            with self._page_text_lock:
+                cache[(str(source_path), int(page_number))] = entries
+
+    def _apply_cached_reread(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int, rows: list[dict]
+    ) -> bool:
+        """如果这一页在图像重绘前已经用看图模型逐框读过，直接按框复用读字结果，不重复花一次视觉调用。"""
+        cache = getattr(self, "_page_reread_cache", None)
+        if cache is None:
+            return False
+        with self._page_text_lock:
+            entries = list(cache.get((str(source_path), int(page_number))) or ())
+        if not entries:
+            return False
+        targets = [
+            row
+            for row in rows
+            if row.get("origin") == "ocr" and str(row.get("source_text") or "").strip() and row.get("display_box")
+        ]
+        if not targets:
+            return True
+        used: set[int] = set()
+        matched = 0
+        for row in targets:
+            box = tuple(float(v) for v in row["display_box"])
+            ocr_text = str(row.get("source_text") or "")
+            best_idx = -1
+            for idx, entry in enumerate(entries):
+                if idx in used or entry["ocr_text"] != ocr_text:
+                    continue
+                eb = entry["box"]
+                if len(eb) == 4 and len(box) == 4 and all(abs(a - b) <= 6.0 for a, b in zip(box, eb)):
+                    best_idx = idx
+                    break
+            if best_idx < 0:
+                continue
+            used.add(best_idx)
+            entry = entries[best_idx]
+            row["ocr_text"] = ocr_text
+            row["source_text"] = entry["source_text"]
+            row["origin"] = "model_read"
+            if entry["model_read_unsure"]:
+                row["model_read_unsure"] = True
+            if entry["unsure_numeric"]:
+                row["unsure_numeric"] = True
+            if entry["ocr_vision_digit_conflict"]:
+                row["ocr_vision_digit_conflict"] = True
+            matched += 1
+        return matched > 0 and matched >= max(1, int(len(targets) * 0.8))
 
     def _read_scanned_rows(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
                            work_dir: Path) -> str:
