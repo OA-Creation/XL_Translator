@@ -16,7 +16,8 @@ Design boundaries (item 184):
   hashed blob names with no source paths or client filenames in ``index.db``,
   ``allow_disk_cache=False`` bypass for encrypted PDFs, and silent self-heal on
   any corrupt index/blob or filesystem/SQLite error.
-- Kill switch: ``TRANSLATOR_PARSE_CACHE=0/1`` (follows ``word_style_cache.py``;
+- Off by default on main: only ``TRANSLATOR_PARSE_CACHE=1`` turns it on
+  (``0`` forces off). Switch style (follows ``word_style_cache.py``;
   does not touch ``core/internal_switches.py``).
 """
 
@@ -48,7 +49,7 @@ from loguru import logger
 
 # ── Kill switch ───────────────────────────────────────────────────────────────
 
-DEFAULT_ENABLED = True
+DEFAULT_ENABLED = False
 PARSE_CACHE_ENV = "TRANSLATOR_PARSE_CACHE"
 
 _switch_lock = threading.RLock()
