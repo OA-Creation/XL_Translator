@@ -687,8 +687,9 @@ class RunnerPostRedrawIntegrationTests(unittest.TestCase):
             check_ctx=ctx,
             max_attempts=3,
         )
-        # 最多重做一次，绝不烧光剩余重试次数，也不丢页或留白
-        self.assertEqual(len(client.calls), 2)
+        # 最多重绘 2 次（共最多 3 次尝试），绝不丢页或留白
+        self.assertEqual(len(client.calls), 3)
+        self.assertEqual(page.attempts, 3)
         self.assertEqual(page.status, "success")
         self.assertFalse(page.placeholder)
         self.assertTrue(Path(page.translated_image_path).is_file())

@@ -247,13 +247,30 @@ class PdfInplacePagesMixin:
         if label:
             self._log("INFO", f"{head}扫描页的字由{label}逐框读过一遍。")
 
+    def get_record_page_reviews(
+        self: PdfImageTranslationRunner,
+        source_path: str,
+    ) -> list[dict[str, Any]]:
+        """返回指定 PDF 文件中仍有问题的图像页 PageReview 列表（按原页码升序，供输出阶段插复核页）。"""
+        reviews_map = getattr(self, "_image_page_reviews", None)
+        if not isinstance(reviews_map, dict):
+            return []
+        key_prefix = str(source_path)
+        found = [
+            dict(review)
+            for (src, _pg), review in reviews_map.items()
+            if src == key_prefix and isinstance(review, dict) and review.get("issues")
+        ]
+        found.sort(key=lambda item: int(item.get("source_page") or 0))
+        return found
+
     def _repair_image_number_mismatch_pages(
         self: PdfImageTranslationRunner,
         prepared_files: list,
     ) -> None:
-        """整页图像重绘在重试一次后仍有数字/单位不一致的页，执行双图 OCR 定位替换与原位「待复核」标注。
+        """图像重绘页贴回、数字复检与重绘择优收口，产出干净译图与每文件 PageReview 列表。
 
-        不自动回退整页原图覆盖；干净页零介入、零成本。"""
+        不在译图上画任何标注框；不自动回退整页原图覆盖；0 问题页零介入、不产出 PageReview。"""
         if self._stop_event.is_set():
             return
         for prepared in prepared_files:
@@ -266,13 +283,8 @@ class PdfInplacePagesMixin:
         self: PdfImageTranslationRunner,
         record: PdfFileRecord,
         prepared: _PreparedPdfFile,
-    ) -> None:
-        """单份文件中，对重试后仍检出数字/单位不一致的图像页做双图 OCR 定位替换 + 二次复检。
-
-        - 二次 OCR 复检全部一致：正常输出，清除「需复核」标记；
-        - 仍有无法替换或复检仍不一致的条目：保留译图并在对应位置画可见「待复核」框与标签，
-          在页面报告中逐项列出「原文 vs 译图」，标为「需复核」；不自动回退整页原图覆盖。
-        """
+    ) -> list[dict[str, Any]]:
+        """单份文件中，对图像页执行干净贴回、数字复检与重绘择优，并把 PageReview 列表挂在文件结果上。"""
         from core.pdf_image_number_guard import (
             PDF_QC_INVENTED_TEXT,
             PDF_QC_NUMBER_MISMATCH,
@@ -280,18 +292,26 @@ class PdfInplacePagesMixin:
         )
         from core.pdf_image_ocr_patch import (
             mark_unverified_numbers_on_page,
-            replace_mismatched_regions_by_ocr,
+            process_image_page_with_retries,
         )
 
+        reviews_map: dict[tuple[str, int], dict[str, Any]] = self.__dict__.setdefault("_image_page_reviews", {})
+
+        def _finalize() -> list[dict[str, Any]]:
+            record_reviews = self.get_record_page_reviews(record.source_path)
+            prepared.__dict__["page_reviews"] = record_reviews
+            record.__dict__["page_reviews"] = record_reviews
+            return record_reviews
+
         if self._stop_event.is_set():
-            return
+            return _finalize()
         hooks = self._inplace_hooks or self._page_text_hooks
         ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
 
         repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())
         out_dir = _pit.Path(prepared.translated_pages_dir)
 
-        # 1) 对未触发数字/单位异常标记但已缓存重绘 OCR 框的图像页，做只加红框的印出数字反查（零额外 OCR、零重绘）
+        # 1) 对未触发数字/单位异常标记但已缓存重绘 OCR 框的图像页，做零额外 OCR 的印出数字反查（保持干净图）
         ocr_cache = getattr(self, "_redrawn_ocr_cache", None)
         if isinstance(ocr_cache, dict) and ocr_cache:
             for page in sorted(record.pages, key=lambda item: item.page_number):
@@ -326,6 +346,8 @@ class PdfInplacePagesMixin:
                         ocr_image_size=cached[1],
                         check_ctx=check_ctx,
                         page_number=int(page.page_number),
+                        source_image_path=page.source_image_path,
+                        attempts=max(1, int(page.attempts or 1)),
                     )
                 except Exception as exc:  # noqa: BLE001 - mark-only check must never break a page
                     _pit.logger.debug(f"[PDF] 第 {page.page_number} 页印出数字反查失败：{exc!r}")
@@ -337,6 +359,8 @@ class PdfInplacePagesMixin:
                     page.translated_image_path = mark_res.patched_image_path
                     repaired_set.add((str(record.source_path), int(page.page_number), mark_res.patched_image_path))
                     page.ocr_patch_review_items = [sp.to_dict() for sp in mark_res.review_spots]
+                    if mark_res.page_review is not None:
+                        reviews_map[(str(record.source_path), int(page.page_number))] = mark_res.page_review
                     if PDF_QC_NUMBER_MISMATCH not in page.quality_flags:
                         page.quality_flags.append(PDF_QC_NUMBER_MISMATCH)
                     page.quality_message = mark_res.message
@@ -348,7 +372,7 @@ class PdfInplacePagesMixin:
                     repaired_set.add(sig)
 
         if ocr_reader is None:
-            return
+            return _finalize()
 
         candidates = [
             page
@@ -362,10 +386,11 @@ class PdfInplacePagesMixin:
             and (str(record.source_path), int(page.page_number), str(page.translated_image_path or "")) not in repaired_set
         ]
         if not candidates:
-            return
+            return _finalize()
 
         doc_ctx_map = getattr(self, "_page_doc_contexts", None)
         target_lang = str(self._settings.pdf.target_lang or "zh")
+        redraw_hook = getattr(self, "_page_redraw_fn", None)
 
         for page in candidates:
             if self._stop_event.is_set():
@@ -380,46 +405,58 @@ class PdfInplacePagesMixin:
                 with self._page_text_lock:
                     doc_ctx = str(doc_ctx_map.get((str(record.source_path), int(page.page_number))) or "")
             patched_png = out_dir / f"page_{page.page_number:04d}_ocr_patched.png"
+            page_redraw_cb = None
+            if callable(redraw_hook):
+                def _redraw_for_page(idx: int, fb: str, _pg: PdfPageRecord = page) -> Any:
+                    return redraw_hook(_pg, idx, fb)
+
+                page_redraw_cb = _redraw_for_page
             try:
-                patch_res = replace_mismatched_regions_by_ocr(
+                clean_res = process_image_page_with_retries(
                     page.source_image_path,
                     cur_img,
                     patched_png,
+                    source_page=int(page.page_number),
                     ocr_reader=ocr_reader,
                     check_ctx=check_ctx,
+                    redraw_fn=page_redraw_cb,
                     target_lang=target_lang,
                     document_context=doc_ctx,
-                    page_number=int(page.page_number),
+                    initial_attempts=max(1, int(page.attempts or 1)),
                 )
+                patch_res = clean_res.patch_result
             except Exception as exc:  # noqa: BLE001 - local patch failure keeps flagged redrawn page
                 _pit.logger.debug(f"[PDF] 第 {page.page_number} 页双图 OCR 定位替换失败：{exc!r}")
                 repaired_set.add(sig)
                 continue
 
-            if not patch_res.applied or not patch_res.patched_image_path:
+            if patch_res is None or not patch_res.applied or not clean_res.clean_image_path:
                 repaired_set.add(sig)
                 continue
 
-            if cur_img and cur_img != patch_res.patched_image_path:
+            if cur_img and cur_img != clean_res.clean_image_path:
                 page.previous_image_path = cur_img
-            page.translated_image_path = patch_res.patched_image_path
-            repaired_set.add((str(record.source_path), int(page.page_number), patch_res.patched_image_path))
+            page.translated_image_path = clean_res.clean_image_path
+            page.attempts = max(int(page.attempts or 0), int(clean_res.attempts or 1))
+            repaired_set.add((str(record.source_path), int(page.page_number), clean_res.clean_image_path))
 
-            has_real_review = any(getattr(sp, "severity", "error") != "cosmetic" for sp in patch_res.review_spots)
-            if patch_res.recheck_passed and not has_real_review:
-                # 二次 OCR 复检全部数字/单位一致：清除数字/单位/自造句需复核标记，正常交付
+            key = (str(record.source_path), int(page.page_number))
+            if clean_res.page_review is None:
+                # 0 条问题：清除数字/单位/自造句需复核标记，正常交付干净译图，不产出 PageReview
                 cleared_flags = {PDF_QC_NUMBER_MISMATCH, PDF_QC_UNIT_MISMATCH, PDF_QC_INVENTED_TEXT}
                 page.quality_flags = [f for f in page.quality_flags if f not in cleared_flags]
                 if not page.quality_flags:
                     page.quality_message = ""
                 page.ocr_patch_review_items = []
                 page.route_review = False
+                reviews_map.pop(key, None)
                 self._log(
                     "OK",
                     f"[{record.name}] 第 {page.page_number} 页：{patch_res.message}，已清除需复核标记。",
                 )
             else:
-                # 仍有未能自动修好或二次复检不一致的真实错误：译图已原地画可见「待复核」框并记录原文 vs 译图
+                # 仍有问题：译图保持干净无标注，记录 PageReview 供输出阶段使用
+                reviews_map[key] = clean_res.page_review
                 page.ocr_patch_review_items = [sp.to_dict() for sp in patch_res.review_spots]
                 if PDF_QC_NUMBER_MISMATCH not in page.quality_flags and PDF_QC_UNIT_MISMATCH not in page.quality_flags:
                     page.quality_flags.append(PDF_QC_NUMBER_MISMATCH)
@@ -428,6 +465,7 @@ class PdfInplacePagesMixin:
                     "WARN",
                     f"[{record.name}] 第 {page.page_number} 页：{patch_res.message}",
                 )
+        return _finalize()
 
     def _fallback_image_number_mismatch_pages(
         self: PdfImageTranslationRunner,

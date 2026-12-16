@@ -279,7 +279,7 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
                 ]
 
             res2 = replace_mismatched_regions_by_ocr(
-                src_path, red_nolbl_path, out_nolbl_path, ocr_reader=fake_ocr_nolbl, check_ctx=ctx
+                src_path, red_nolbl_path, out_nolbl_path, ocr_reader=fake_ocr_nolbl, check_ctx=ctx, page_number=1
             )
             self.assertTrue(res2.applied)
             self.assertFalse(res2.recheck_passed)
@@ -287,13 +287,14 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
             self.assertEqual(res2.review_spots[0].source_value, "7027185045")
             self.assertEqual(res2.review_spots[0].printed_value, "（缺失）")
             self.assertIsNotNone(res2.review_spots[0].box_px)
+            self.assertIsNotNone(res2.page_review)
+            assert res2.page_review is not None
+            self.assertEqual(len(res2.page_review["issues"]), 1)
+            self.assertFalse(res2.page_review["issues"][0]["src_uncertain"])
+            self.assertIsNotNone(res2.page_review["issues"][0]["src_bbox"])
+            # 干净译图绝不画任何红框或标注文字
             with Image.open(out_nolbl_path) as out_im2:
-                b = res2.review_spots[0].box_px
-                assert b is not None
-                self.assertGreater(
-                    _count_red_pixels(out_im2, (int(b[0]) - 20, int(b[1]) - 40, int(b[2]) + 40, int(b[3]) + 40)),
-                    30,
-                )
+                self.assertEqual(_count_red_pixels(out_im2, (0, 0, 1000, 1000)), 0)
 
     def test_no_region_limit_replaces_ten_mismatched_values_and_passes_recheck(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -484,20 +485,15 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
             self.assertEqual(len(unit_spots), 1)
             self.assertEqual(unit_spots[0].severity, "error")
             self.assertIn("22.735", unit_spots[0].printed_value)
-            # 红框必须精准画在 y≈720 的「数量: 22.735 公斤」上，绝不能误框 y≈320 的「22735 KG」
+            # 问题框必须精准指向 y≈720 的「数量: 22.735 公斤」，且干净译图上不画任何红框
             b_kg = red_boxes["22735 KG"]
             b_bad = red_boxes["Qty: 22.735 kg"]
-            with Image.open(out_path) as marked_im:
-                self.assertEqual(
-                    _count_red_pixels(marked_im, (b_kg[0] - 25, b_kg[1] - 40, b_kg[2] + 30, b_kg[3] + 25)),
-                    0,
-                    "valid 22735 KG box must NOT be marked red",
-                )
-                self.assertGreater(
-                    _count_red_pixels(marked_im, (b_bad[0] - 25, b_bad[1] - 40, b_bad[2] + 30, b_bad[3] + 25)),
-                    30,
-                    "wrong 22.735 公斤 box must be marked red",
-                )
+            self.assertIsNotNone(unit_spots[0].box_px)
+            assert unit_spots[0].box_px is not None
+            self.assertGreater(unit_spots[0].box_px[1], b_kg[3])
+            self.assertAlmostEqual(unit_spots[0].box_px[1], b_bad[1], delta=20)
+            with Image.open(out_path) as clean_im:
+                self.assertEqual(_count_red_pixels(clean_im, (0, 0, 1000, 1000)), 0)
 
     def test_truncated_source_decimal_and_zero_noise_do_not_mispaste_or_flag_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -598,31 +594,19 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
             self.assertTrue(any(sp.printed_value == "64" for sp in err_spots), res.review_spots)
             self.assertTrue(any(sp.printed_value == "96" for sp in cos_spots), res.review_spots)
 
-            b_err = red_boxes["Price: 64 KD"]
-            b_cos = red_boxes["Fax: (+96S) 24812763"]
-            with Image.open(out_path) as marked_im:
-                self.assertGreater(
-                    _count_red_pixels(marked_im, (b_err[0] - 25, b_err[1] - 40, b_err[2] + 35, b_err[3] + 25)),
-                    30,
-                    "real error box must be red",
-                )
-                self.assertEqual(
-                    _count_red_pixels(marked_im, (b_cos[0] - 25, b_cos[1] - 40, b_cos[2] + 35, b_cos[3] + 25)),
-                    0,
-                    "cosmetic box must NOT be red",
-                )
-                self.assertGreater(
-                    _count_slate_blue_pixels(marked_im, (b_cos[0] - 25, b_cos[1] - 40, b_cos[2] + 35, b_cos[3] + 25)),
-                    30,
-                    "cosmetic box must use lighter slate-blue color",
-                )
+            # 干净译图绝不画红色或浅蓝标注框；ReviewIssue 用 "error" / "check" 区分两档
+            self.assertTrue(any(it["severity"] == "error" and it["dst_text"] == "64" for it in res.review_issues))
+            self.assertTrue(any(it["severity"] == "check" and it["dst_text"] == "96" for it in res.review_issues))
+            with Image.open(out_path) as clean_im:
+                self.assertEqual(_count_red_pixels(clean_im, (0, 0, 1000, 1000)), 0)
+                self.assertEqual(_count_slate_blue_pixels(clean_im, (0, 0, 1000, 1000)), 0)
                 saved = render_review_comparison_image(
-                    src_im, marked_im, res.review_spots, cmp_path, title="Test Comparison"
+                    src_im, clean_im, res.review_spots, cmp_path, title="Test Comparison"
                 )
                 self.assertTrue(saved.is_file())
                 with Image.open(saved) as cmp_im:
                     # 对比图包含底部图例，总高度应明显大于单页高度
-                    self.assertGreater(cmp_im.height, marked_im.height + 150)
+                    self.assertGreater(cmp_im.height, clean_im.height + 150)
 
 
 class RunnerOcrPatchIntegrationTests(unittest.TestCase):
@@ -765,13 +749,14 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                     for item in page.ocr_patch_review_items
                 )
             )
-            b = red_boxes["Weight: 22738 KG"]
-            with Image.open(page.translated_image_path) as marked_im:
-                self.assertGreater(
-                    _count_red_pixels(marked_im, (b[0] - 25, b[1] - 45, b[2] + 35, b[3] + 35)),
-                    30,
-                    "visible 待复核 marker must be drawn right at the mismatched box",
-                )
+            # 干净译图绝不画红框；PageReview 挂在文件结果与运行器上供输出阶段使用
+            with Image.open(page.translated_image_path) as clean_im:
+                self.assertEqual(_count_red_pixels(clean_im, (0, 0, 1000, 1000)), 0)
+            reviews = runner.get_record_page_reviews(record.source_path)
+            self.assertEqual(len(reviews), 1)
+            self.assertEqual(prepared.page_reviews, reviews)
+            self.assertEqual(reviews[0]["source_page"], 1)
+            self.assertTrue(reviews[0]["issues"])
 
             summary = PdfTaskSummary(
                 status=PDF_OUTPUT_STATE_NEEDS_REVIEW,
@@ -901,22 +886,13 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             ]
             self.assertEqual(len(unverified_ones), 2, res.review_spots)
             self.assertTrue(all(sp.severity == "error" and sp.source_value == "（原文无此数字）" for sp in unverified_ones))
-            with Image.open(out_patch) as marked_im:
-                self.assertEqual(
-                    _count_red_pixels(marked_im, (b_serial[0] - 20, b_serial[1] - 35, b_serial[2] + 30, b_serial[3] + 20)),
-                    0,
-                    "serial column '1' must NOT be boxed",
-                )
-                self.assertGreater(
-                    _count_red_pixels(marked_im, (b_qty_1[0] - 20, b_qty_1[1] - 35, b_qty_1[2] + 35, b_qty_1[3] + 20)),
-                    30,
-                    "invented '1' in 数量 column must be boxed red",
-                )
-                self.assertGreater(
-                    _count_red_pixels(marked_im, (b_price_1[0] - 20, b_price_1[1] - 35, b_price_1[2] + 35, b_price_1[3] + 20)),
-                    30,
-                    "invented '1' in 单价 column must be boxed red",
-                )
+            # 干净译图不画红框；两个问题框精准指向「数量」「单价」两栏的「1」，不包含「序号」栏
+            one_boxes = [sp.box_px for sp in unverified_ones]
+            self.assertTrue(any(b is not None and abs(b[0] - b_qty_1[0]) < 10 for b in one_boxes), one_boxes)
+            self.assertTrue(any(b is not None and abs(b[0] - b_price_1[0]) < 10 for b in one_boxes), one_boxes)
+            self.assertFalse(any(b is not None and abs(b[0] - b_serial[0]) < 10 for b in one_boxes), one_boxes)
+            with Image.open(out_patch) as clean_im:
+                self.assertEqual(_count_red_pixels(clean_im, (0, 0, 1400, 1800)), 0)
 
             # 2) mark_unverified_numbers_on_page 路径（未触发重绘异常但缓存了 OCR 框）：同样抓出两处「1」
             mark_res = mark_unverified_numbers_on_page(
@@ -1067,16 +1043,19 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 runner._repair_image_number_mismatch_pages([prepared])
                 runner._refresh_file_record_counts(record)
 
-            # 零额外 OCR 调用，不回退整页，只画红框并写入报告条目
+            # 零额外 OCR 调用，不回退整页，干净译图不画红框，PageReview 与报告条目准确记录「1」
             self.assertEqual(ocr_calls["n"], 0)
             self.assertFalse(page.inplace_requested)
             self.assertIn(PDF_QC_NUMBER_MISMATCH, page.quality_flags)
             self.assertEqual(len(page.ocr_patch_review_items), 1)
             self.assertEqual(page.ocr_patch_review_items[0]["source_value"], "（原文无此数字）")
             self.assertEqual(page.ocr_patch_review_items[0]["printed_value"], "1")
-            with Image.open(page.translated_image_path) as marked_im:
-                self.assertGreater(_count_red_pixels(marked_im, (415, 455, 500, 540)), 30)
-                self.assertEqual(_count_red_pixels(marked_im, (115, 455, 195, 540)), 0)
+            with Image.open(page.translated_image_path) as clean_im:
+                self.assertEqual(_count_red_pixels(clean_im, (0, 0, 1200, 1600)), 0)
+            reviews = runner.get_record_page_reviews(record.source_path)
+            self.assertEqual(len(reviews), 1)
+            self.assertEqual(reviews[0]["issues"][0]["dst_text"], "1")
+            self.assertEqual(reviews[0]["issues"][0]["dst_bbox"], [440.0, 490.0, 460.0, 518.0])
 
 
 if __name__ == "__main__":

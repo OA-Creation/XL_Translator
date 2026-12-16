@@ -55,10 +55,11 @@ class PdfImageGenerationMixin:
         # 内容被画小的那张图：重做一次，重做没拿到可用结果时就交这张（不能让一页
         # 能看的译图变成失败占位页）。
         shrunk_fallback: tuple[bytes, PageQualityResult] | None = None
-        # 重绘页数字/单位/自造句核对没通过的那张图：最多重做一次，重做失败或无可用图时
-        # 保留这张并标需复核（「请核对数字」），绝不丢页或留白。
-        content_fallback: tuple[bytes, PageQualityResult] | None = None
-        content_retried = False
+        # 重绘页数字/单位/自造句核对没通过的候选：最多重绘 2 次（共最多 3 次尝试），
+        # 每轮先做 OCR 贴回与数字复检，按 (红色 error 数, 浅蓝 check 数) 计分择优，0 问题立即早停。
+        content_best: tuple[tuple[int, int], bytes, PageQualityResult, Any] | None = None
+        content_attempts = 0
+        final_patch_res: Any = None
         target_language = _pit.get_target_lang_display(
             self._settings.pdf.target_lang,
             self._settings.custom_target_langs,
@@ -236,28 +237,50 @@ class PdfImageGenerationMixin:
                     document_context=document_context,
                     cache_key=cache_key,
                 )
-                if verdict.has_issues:
-                    flagged_quality = _with_content_verdict(quality, verdict)
-                    if verdict.retryable and not content_retried and attempt < max_attempts:
-                        content_fallback = (image_bytes, flagged_quality)
-                        content_retried = True
-                        review_feedback = verdict.retry_feedback
-                        last_error = verdict.message
-                        self._record_page_retrying(page_record)
-                        self._log(
-                            "WARN",
-                            f"{self._page_log_prefix(page_record)}第 {attempt}/{max_attempts} 次译图核对未通过："
-                            f"{verdict.message}，重做一次。",
-                        )
-                        attempt += 1
-                        continue
-                    quality = flagged_quality
-                    last_quality = quality
-                    if content_fallback is not None:
-                        content_fallback = None
-                elif content_fallback is not None:
-                    # 重做后数字/单位/句子均通过核对：上一张有疑点的图作废。
-                    content_fallback = None
+                evaluated = self._evaluate_content_attempt(
+                    image_bytes=image_bytes,
+                    quality=quality,
+                    verdict=verdict,
+                    check_ctx=check_ctx,
+                    page_record=page_record,
+                    translated_pages_dir=translated_pages_dir,
+                    document_context=document_context,
+                    cache_key=cache_key,
+                    attempt=attempt,
+                )
+                if evaluated is None:
+                    # 0 条问题：提前停止，不重绘、不产生 PageReview
+                    content_best = None
+                    final_patch_res = None
+                else:
+                    score, cand_bytes, cand_quality, cand_patch, cand_feedback = evaluated
+                    content_attempts += 1
+                    if score == (0, 0):
+                        # 贴回后 0 条问题：采用干净贴回图并立即提前停止
+                        image_bytes = cand_bytes
+                        quality = cand_quality
+                        last_quality = quality
+                        final_patch_res = cand_patch
+                        content_best = None
+                    else:
+                        if content_best is None or score < content_best[0]:
+                            content_best = (score, cand_bytes, cand_quality, cand_patch)
+                        from core.pdf_image_ocr_patch import MAX_IMAGE_REDRAW_ATTEMPTS
+
+                        if cand_feedback and content_attempts < MAX_IMAGE_REDRAW_ATTEMPTS and attempt < max_attempts:
+                            review_feedback = cand_feedback
+                            last_error = cand_quality.review_message
+                            self._record_page_retrying(page_record)
+                            self._log(
+                                "WARN",
+                                f"{self._page_log_prefix(page_record)}第 {attempt}/{max_attempts} 次译图核对未通过："
+                                f"{cand_quality.review_message}，重绘重试。",
+                            )
+                            attempt += 1
+                            continue
+                        _, image_bytes, quality, final_patch_res = content_best
+                        last_quality = quality
+                        content_best = None
             self._apply_quality_flags(page_record, quality)
             last_image_bytes = image_bytes
             candidate_artifact: dict[str, Any] | None = None
@@ -406,6 +429,7 @@ class PdfImageGenerationMixin:
                         page_record.output_width_px = width
                         page_record.output_height_px = height
                         page_record.final_candidate_attempt = attempt
+                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, max(content_attempts, int(page_record.attempts or 1)))
                         self._record_page_review_failed()
                         self._mark_image_model_success()
                         self._record_page_recovered(page_record)
@@ -456,6 +480,7 @@ class PdfImageGenerationMixin:
                         page_record.output_width_px = width
                         page_record.output_height_px = height
                         page_record.final_candidate_attempt = attempt
+                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, max(content_attempts, int(page_record.attempts or 1)))
                         self._mark_image_model_success()
                         self._log(
                             "OK",
@@ -503,6 +528,7 @@ class PdfImageGenerationMixin:
                 page_record.translated_image_path = str(output_path)
                 page_record.output_width_px = width
                 page_record.output_height_px = height
+                self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, max(content_attempts, int(page_record.attempts or 1)))
                 self._log(
                     "OK",
                     self._page_success_log(
@@ -534,15 +560,18 @@ class PdfImageGenerationMixin:
                 last_review_failed=last_review_failed,
             )
 
-        if content_fallback is not None and page_record.status != "success":
-            return self._accept_quality_fallback(
+        if content_best is not None and page_record.status != "success":
+            _, best_bytes, best_quality, best_patch = content_best
+            accepted = self._accept_quality_fallback(
                 page_record,
-                content_fallback,
+                (best_bytes, best_quality),
                 page_count=page_count,
                 translated_pages_dir=translated_pages_dir,
                 preserve_model_format=preserve_model_format,
                 last_review_failed=last_review_failed,
             )
+            self._record_generation_patch_result(accepted, page_source, _pit.Path(accepted.translated_image_path), best_patch, max(content_attempts, int(accepted.attempts or 1)))
+            return accepted
 
         if (
             source_type != _pit.SOURCE_TYPE_IMAGE
@@ -731,6 +760,113 @@ class PdfImageGenerationMixin:
             pre_read_issues=check_ctx.pre_read_issues,
             has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)),
         )
+
+    def _evaluate_content_attempt(
+        self: PdfImageTranslationRunner,
+        *,
+        image_bytes: bytes,
+        quality: PageQualityResult,
+        verdict: Any,
+        check_ctx: Any,
+        page_record: PdfPageRecord,
+        translated_pages_dir: Path,
+        document_context: str,
+        cache_key: tuple[str, int] | None,
+        attempt: int,
+    ) -> tuple[tuple[int, int], bytes, PageQualityResult, Any, str] | None:
+        """对单轮重绘译图做贴回 + 数字核对并计分；0 问题返回 None。"""
+        from core.pdf_image_number_guard import PDF_QC_NUMBER_MISMATCH
+        from core.pdf_image_ocr_patch import (
+            _box_valid,
+            _has_unverified_ocr_numbers,
+            replace_mismatched_regions_by_ocr,
+            review_issue_score,
+        )
+
+        ocr_cache = getattr(self, "_redrawn_ocr_cache", None)
+        cached = ocr_cache.get(cache_key) if (cache_key is not None and isinstance(ocr_cache, dict)) else None
+        has_ocr_boxes = bool(cached and any(_box_valid(r.get("display_box")) for r in cached[0]))
+
+        unverified_found = False
+        if not verdict.has_issues:
+            if not (has_ocr_boxes and cached is not None and _has_unverified_ocr_numbers(cached[0], cached[1], check_ctx, int(page_record.page_number))):
+                return None
+            unverified_found = True
+
+        hooks = self._inplace_hooks or self._page_text_hooks
+        ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
+        src_img_path = _pit.Path(page_record.source_image_path) if page_record.source_image_path else None
+        if ocr_reader is not None and has_ocr_boxes and src_img_path is not None and src_img_path.is_file():
+            raw_tmp = translated_pages_dir / f".p{page_record.page_number:04d}_try{attempt}_raw.png"
+            clean_tmp = translated_pages_dir / f".p{page_record.page_number:04d}_try{attempt}_clean.png"
+            translated_pages_dir.mkdir(parents=True, exist_ok=True)
+            patch_res, clean_bytes = None, image_bytes
+            try:
+                raw_tmp.write_bytes(image_bytes)
+                patch_res = replace_mismatched_regions_by_ocr(
+                    src_img_path, raw_tmp, clean_tmp,
+                    ocr_reader=ocr_reader, check_ctx=check_ctx,
+                    target_lang=str(self._settings.pdf.target_lang or "zh"),
+                    document_context=document_context, page_number=int(page_record.page_number), attempts=attempt,
+                )
+                clean_bytes = clean_tmp.read_bytes() if clean_tmp.is_file() else image_bytes
+            except Exception as exc:  # noqa: BLE001 - fall back to verdict scoring if patch fails
+                _pit.logger.debug(f"[PDF] 第 {page_record.page_number} 页第 {attempt} 轮贴回核对失败：{exc!r}")
+            finally:
+                for tmp in (raw_tmp, clean_tmp):
+                    try:
+                        if tmp.is_file():
+                            tmp.unlink()
+                    except OSError as exc:
+                        _pit.logger.debug(f"[PDF] 清理重绘临时文件 {tmp} 失败：{exc!r}")
+
+            if patch_res is not None and patch_res.applied:
+                score = review_issue_score(patch_res.review_issues)
+                if score == (0, 0):
+                    return (score, clean_bytes, quality, patch_res, "")
+                flagged = _with_content_verdict(quality, verdict) if verdict.has_issues else quality
+                reasons = list(flagged.review_reasons)
+                if PDF_QC_NUMBER_MISMATCH not in reasons and score[0] > 0:
+                    reasons.append(PDF_QC_NUMBER_MISMATCH)
+                flagged = dataclasses.replace(flagged, review_reasons=reasons, review_message=patch_res.message or flagged.review_message)
+                fb = patch_res.retry_feedback or (verdict.retry_feedback if verdict.retryable else "")
+                if not fb and unverified_found:
+                    fb = "Remove or correct numbers not found in the source page."
+                return (score, clean_bytes, flagged, patch_res, fb)
+
+        flagged_quality = _with_content_verdict(quality, verdict)
+        err_cnt = len(verdict.missing_numbers) + len(verdict.extra_numbers) + len(verdict.unit_issues) + len(verdict.invented_sentences)
+        return ((max(1, err_cnt), 0), image_bytes, flagged_quality, None, verdict.retry_feedback if verdict.retryable else "")
+
+    def _record_generation_patch_result(
+        self: PdfImageTranslationRunner,
+        page_record: PdfPageRecord,
+        page_source: str,
+        output_path: Path,
+        patch_res: Any,
+        attempts: int,
+    ) -> None:
+        """把生成阶段已完成的贴回与 PageReview 结论登记到页记录和运行器，避免后置阶段重复 OCR。"""
+        if patch_res is None:
+            return
+        from core.pdf_image_ocr_patch import build_page_review
+
+        repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())
+        reviews_map: dict[tuple[str, int], dict[str, Any]] = self.__dict__.setdefault("_image_page_reviews", {})
+        key = (str(page_source), int(page_record.page_number))
+        repaired_set.add((key[0], key[1], str(output_path)))
+        if patch_res.review_issues:
+            page_record.ocr_patch_review_items = [sp.to_dict() for sp in patch_res.review_spots]
+            review = build_page_review(
+                source_page=int(page_record.page_number), label=str((patch_res.page_review or {}).get("label") or ""),
+                src_image=page_record.source_image_path, dst_image=output_path,
+                issues=patch_res.review_issues, attempts=attempts,
+            )
+            if review is not None:
+                reviews_map[key] = review
+        else:
+            page_record.ocr_patch_review_items = []
+            reviews_map.pop(key, None)
 
     def _read_redrawn_image_ocr(
         self: PdfImageTranslationRunner, image_bytes: bytes

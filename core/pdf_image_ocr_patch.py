@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import logging
 import re
+import shutil
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, TypeGuard
 
@@ -48,6 +50,7 @@ from core.pdf_image_number_guard import (
 logger = logging.getLogger(__name__)
 
 OCR_TARGET_LONG_EDGE = 2200.0
+MAX_IMAGE_REDRAW_ATTEMPTS = 3
 _NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,/:]\d+)*")
 _NON_ALNUM_RE = re.compile(r"[^\w\u3400-\u9fff\u0600-\u06ff]+")
 _RTL_CHAR_RE = re.compile(r"[\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
@@ -209,12 +212,11 @@ class PatchOp:
 
 @dataclass(frozen=True)
 class ReviewSpot:
-    """未能自动修好、直接在译图对应位置画标注框并写进页面报告的条目。
+    """未能自动修好、记录进复核清单与页面报告的条目（不在译图上绘制任何框线或文字）。
 
     ``severity`` 区分两档：
-    - ``"error"``：真实错误（错数、漏数、错单位、错编号、自造句），画醒目红色「待复核」框并触发页面「需复核」；
-    - ``"cosmetic"``：识别/排版轻度提示（译图实际内容正确、仅因 OCR 截断/字形误认或水印杂点产生），
-      画浅蓝灰色「核对提示」框，在图例和报告中单独列出，不单独触发页面「需复核」。
+    - ``"error"``：真实错误（错数、漏数、错单位、错编号、自造句），在复核页用红色标出并触发页面「需复核」；
+    - ``"cosmetic"``：识别/排版轻度提示（可能存在识别/排版疑点），在复核页映射为浅蓝 ``"check"``。
     """
 
     source_value: str
@@ -224,6 +226,8 @@ class ReviewSpot:
     kind: str = "number"
     index: int = 0
     severity: str = "error"
+    src_box_px: tuple[float, float, float, float] | None = None
+    src_uncertain: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -237,12 +241,16 @@ class ReviewSpot:
             out["index"] = self.index
         if self.box_px is not None:
             out["box_px"] = [round(float(v), 1) for v in self.box_px]
+        if self.src_box_px is not None:
+            out["src_box_px"] = [round(float(v), 1) for v in self.src_box_px]
+        if self.src_uncertain:
+            out["src_uncertain"] = True
         return out
 
 
 @dataclass
 class OcrPatchResult:
-    """双图 OCR 定位替换 + 二次 OCR 复检 + 原位待复核标注的最终结论。"""
+    """双图 OCR 定位替换 + 二次 OCR 复检的最终结论（译图保持干净，不画标注框）。"""
 
     applied: bool = False
     recheck_passed: bool = False
@@ -250,8 +258,22 @@ class OcrPatchResult:
     watermark_replaced_count: int = 0
     patched_image_path: str = ""
     review_spots: list[ReviewSpot] = field(default_factory=list)
+    review_issues: list[dict[str, Any]] = field(default_factory=list)
+    page_review: dict[str, Any] | None = None
     replaced_details: list[str] = field(default_factory=list)
+    retry_feedback: str = ""
     message: str = ""
+
+
+@dataclass
+class CleanPageResult:
+    """单页图像重绘「贴回 + 核对 + 最多重绘 2 次择优」结果，供输出阶段获取干净页与可选 PageReview。"""
+
+    clean_image_path: str
+    page_review: dict[str, Any] | None = None
+    attempts: int = 1
+    patch_result: OcrPatchResult | None = None
+    score: tuple[int, int] = (0, 0)
 
 
 # ── 基础文本、数字与标签辅助 ──────────────────────────────────────────────────
@@ -1513,6 +1535,8 @@ def plan_ocr_replacements(
                     reason="译图缺失该数字且未找到对应标签",
                     box_px=_proportional_box(src_crop, (src_w, src_h), (red_w, red_h)),
                     kind="missing_number",
+                    src_box_px=src_crop,
+                    src_uncertain=False,
                 )
             )
             continue
@@ -1525,6 +1549,8 @@ def plan_ocr_replacements(
                     reason="译图找到标签但周围无足够空白放置缺失数字",
                     box_px=label_match.box,
                     kind="missing_number",
+                    src_box_px=src_crop,
+                    src_uncertain=False,
                 )
             )
             continue
@@ -1778,159 +1804,6 @@ _OCR_CONFUSABLE_TRANS = str.maketrans(
     {"S": "5", "s": "5", "O": "0", "o": "0", "I": "1", "l": "1", "B": "8", "Z": "2", "z": "2"}
 )
 _ALNUM_CONFUSABLE_RE = re.compile(r"[0-9SOoIlBZz]{2,}")
-
-
-def draw_review_markers(image: Image.Image, spots: Sequence[ReviewSpot]) -> list[ReviewSpot]:
-    """在译图对应位置画分级标注框（绝不遮盖框内数字），返回带序号的条目列表。
-
-    - 真实错误（``severity == "error"``）：醒目红框与「待复核」标签；
-    - 识别/排版轻度提示（``severity == "cosmetic"``）：浅蓝灰框与「核对提示」标签；
-    - 重叠 >= 50% 的多条标注共用同一个框（真实错误红框优先于浅蓝提示框）；
-    - 没有坐标框的条目按严重度合并为页面底角紧凑提示（绝不在右上角堆叠整排标签遮盖徽标）。"""
-    if not spots:
-        return []
-    draw = ImageDraw.Draw(image)
-    img_w, img_h = image.size
-    line_w = max(2, round(min(img_w, img_h) / 450.0))
-    cosmetic_w = max(2, line_w - 1)
-    numbered: list[ReviewSpot] = []
-    # 记录已画框及其严重度（真实错误红框优先，绝不被浅蓝框覆盖）
-    drawn_boxes: list[tuple[tuple[float, float, float, float], str]] = []
-    unboxed_error_indices: list[int] = []
-    unboxed_cosmetic_indices: list[int] = []
-
-    for idx, spot in enumerate(spots, 1):
-        sev = "cosmetic" if spot.severity == "cosmetic" else "error"
-        accent = COSMETIC_MARKER_ACCENT if sev == "cosmetic" else ERROR_MARKER_ACCENT
-        cur_w = cosmetic_w if sev == "cosmetic" else line_w
-        prefix = f"#{idx} " if len(spots) > 1 else ""
-        if spot.box_px is not None and _box_valid(spot.box_px):
-            x0, y0, x1, y1 = _clamp_box(spot.box_px, img_w, img_h)
-            bh = max(14.0, y1 - y0)
-            pad = max(4.0, min(10.0, bh * 0.16))
-            rx0 = max(1.0, x0 - pad)
-            ry0 = max(1.0, y0 - pad)
-            rx1 = min(float(img_w - 2), x1 + pad)
-            ry1 = min(float(img_h - 2), y1 + pad)
-            rect = (rx0, ry0, rx1, ry1)
-            already_boxed = next(
-                (
-                    db for db, db_sev in drawn_boxes
-                    if _box_overlap_ratio(rect, db) >= 0.50
-                    and (db_sev == "error" or sev == "cosmetic")
-                ),
-                None,
-            )
-            if already_boxed is None:
-                drawn_boxes.append((rect, sev))
-                draw.rectangle([rx0, ry0, rx1, ry1], outline=accent, width=cur_w)
-
-                font_size = max(14, min(24, round(min(bh, 42.0) * 0.65)))
-                font, has_cjk = _load_marker_font(font_size)
-                if sev == "cosmetic":
-                    tag_text = f"{prefix}核对提示" if has_cjk else f"{prefix}NOTE"
-                else:
-                    tag_text = f"{prefix}待复核" if has_cjk else f"{prefix}REVIEW"
-                tb = draw.textbbox((0, 0), tag_text, font=font)
-                tw_px = (tb[2] - tb[0]) + 10
-                th_px = (tb[3] - tb[1]) + 6
-                tag_x0 = max(1.0, min(float(img_w - tw_px - 2), rx0))
-                tag_y0 = ry0 - th_px - 2
-                if tag_y0 < 1.0:
-                    tag_y0 = min(float(img_h - th_px - 2), ry1 + 2)
-                draw.rectangle([tag_x0, tag_y0, tag_x0 + tw_px, tag_y0 + th_px], fill=accent)
-                draw.text((tag_x0 + 5, tag_y0 + 2), tag_text, fill=(255, 255, 255), font=font)
-            numbered.append(
-                ReviewSpot(
-                    source_value=spot.source_value,
-                    printed_value=spot.printed_value,
-                    reason=spot.reason,
-                    box_px=already_boxed or rect,
-                    kind=spot.kind,
-                    index=idx,
-                    severity=sev,
-                )
-            )
-        else:
-            if sev == "cosmetic":
-                unboxed_cosmetic_indices.append(idx)
-            else:
-                unboxed_error_indices.append(idx)
-            numbered.append(
-                ReviewSpot(
-                    source_value=spot.source_value,
-                    printed_value=spot.printed_value,
-                    reason=spot.reason,
-                    box_px=None,
-                    kind=spot.kind,
-                    index=idx,
-                    severity=sev,
-                )
-            )
-
-    def _draw_bottom_pill(
-        indices: list[int],
-        *,
-        sev: str,
-        bottom_y: float,
-    ) -> tuple[float, float, float, float]:
-        accent = COSMETIC_MARKER_ACCENT if sev == "cosmetic" else ERROR_MARKER_ACCENT
-        font_size = max(15, min(24, round(min(img_w, img_h) * 0.015)))
-        font, has_cjk = _load_marker_font(font_size)
-        if sev == "cosmetic":
-            if len(indices) == 1:
-                tag_text = f"#{indices[0]} 核对提示：见页面报告" if has_cjk else f"#{indices[0]} NOTE: SEE REPORT"
-            else:
-                tag_text = (
-                    f"核对提示：{len(indices)} 处识别/排版提示见报告"
-                    if has_cjk
-                    else f"NOTE: {len(indices)} COSMETIC ITEMS"
-                )
-        else:
-            if len(indices) == 1:
-                tag_text = f"#{indices[0]} 待复核：请核对数字" if has_cjk else f"#{indices[0]} REVIEW: CHECK DIGITS"
-            else:
-                tag_text = (
-                    f"待复核：{len(indices)} 处数字见页面报告"
-                    if has_cjk
-                    else f"REVIEW: {len(indices)} DIGITS IN REPORT"
-                )
-        tb = draw.textbbox((0, 0), tag_text, font=font)
-        tw_px = (tb[2] - tb[0]) + 14
-        th_px = (tb[3] - tb[1]) + 8
-        tag_x0 = max(8.0, float(img_w - tw_px - 16))
-        tag_y0 = max(8.0, bottom_y - th_px)
-        draw.rectangle([tag_x0, tag_y0, tag_x0 + tw_px, tag_y0 + th_px], fill=accent)
-        draw.text((tag_x0 + 7, tag_y0 + 3), tag_text, fill=(255, 255, 255), font=font)
-        return (tag_x0, tag_y0, tag_x0 + tw_px, tag_y0 + th_px)
-
-    pill_bottom = float(img_h - 14)
-    err_pill: tuple[float, float, float, float] | None = None
-    cos_pill: tuple[float, float, float, float] | None = None
-    if unboxed_error_indices:
-        err_pill = _draw_bottom_pill(unboxed_error_indices, sev="error", bottom_y=pill_bottom)
-        pill_bottom = err_pill[1] - 8.0
-    if unboxed_cosmetic_indices:
-        cos_pill = _draw_bottom_pill(unboxed_cosmetic_indices, sev="cosmetic", bottom_y=pill_bottom)
-
-    if err_pill is not None or cos_pill is not None:
-        numbered = [
-            ReviewSpot(
-                source_value=sp.source_value,
-                printed_value=sp.printed_value,
-                reason=sp.reason,
-                box_px=(
-                    (cos_pill if sp.severity == "cosmetic" else err_pill)
-                    if sp.box_px is None
-                    else sp.box_px
-                ),
-                kind=sp.kind,
-                index=sp.index,
-                severity=sp.severity,
-            )
-            for sp in numbered
-        ]
-    return numbered
 
 
 def render_review_comparison_image(
@@ -2751,6 +2624,257 @@ def find_unverified_printed_numbers(
     return found_spots
 
 
+_PAGE_LABEL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("发票", re.compile(r"发票|invoice|فاتور[ةه]|facture", re.IGNORECASE)),
+    ("装箱单", re.compile(r"装箱单|packing\s*list|قائمة\s*التعبئة|liste\s*de\s*colisage", re.IGNORECASE)),
+    ("产地证", re.compile(r"原产地证|产地证|certificate\s+of\s+origin|شهادة\s*منشأ", re.IGNORECASE)),
+    ("提单", re.compile(r"提单|bill\s+of\s+lading|بوليصة\s*شحن", re.IGNORECASE)),
+    ("收据", re.compile(r"收据|receipt|إيصال|reçu", re.IGNORECASE)),
+    ("合同", re.compile(r"合同|contract|عقد|contrat", re.IGNORECASE)),
+    ("报价单", re.compile(r"报价单|quotation|عرض\s*سعر|devis", re.IGNORECASE)),
+)
+
+
+def review_issue_score(issues: Sequence[dict[str, Any]]) -> tuple[int, int]:
+    """按严重度计分：(红色 error 条数, 浅蓝 check 条数)，越小越好。"""
+    red = sum(1 for item in issues if str(item.get("severity") or "error") == "error")
+    return (red, len(issues) - red)
+
+
+def _infer_page_label(check_ctx: PageTextCheckContext | None, redrawn_items: Sequence[OcrItem] = ()) -> str:
+    pool = [
+        *(str(t) for t in (getattr(check_ctx, "approved_targets", ()) or ())[:12] if t),
+        *(str(t) for t in (getattr(check_ctx, "source_texts", ()) or ())[:12] if t),
+        *(it.text for it in redrawn_items[:12] if not it.is_watermark and it.text),
+    ]
+    for text in pool:
+        for label, pattern in _PAGE_LABEL_PATTERNS:
+            if pattern.search(text):
+                return label
+    return ""
+
+
+def _round_bbox(box: Sequence[float], size: tuple[int, int]) -> list[float]:
+    clamped = _clamp_box(box, size[0], size[1]) if (size[0] > 0 and size[1] > 0) else tuple(float(v) for v in box[:4])
+    return [round(float(v), 1) for v in clamped]
+
+
+def _is_valid_rect(box: tuple[float, float, float, float] | None) -> TypeGuard[tuple[float, float, float, float]]:
+    return box is not None and box[2] > box[0] + 1.0 and box[3] > box[1] + 1.0
+
+
+def _resolve_source_region(
+    spot: ReviewSpot,
+    *,
+    source_items: Sequence[OcrItem],
+    redrawn_items: Sequence[OcrItem],
+    ops: Sequence[PatchOp],
+    source_size: tuple[int, int],
+    dst_size: tuple[int, int],
+    translation_pairs: Sequence[tuple[str, str]] = (),
+    recheck_num_keys: set[str] | None = None,
+) -> tuple[tuple[float, float, float, float] | None, bool, str]:
+    """定位源图位置：已有 OCR 配对 src_uncertain=False；否则按同标签/同行/相近文字猜测（True）；无匹配则 None。"""
+    src_items = [it for it in source_items if not it.is_watermark]
+    red_items = [it for it in redrawn_items if not it.is_watermark]
+    recheck_keys = recheck_num_keys or set()
+    spot_box = spot.box_px if _is_valid_rect(spot.box_px) else None
+
+    # A. 直接 OCR 配对
+    if _is_valid_rect(spot.src_box_px) and not spot.src_uncertain:
+        return (spot.src_box_px, False, "")
+    for op in ops:
+        if not _is_valid_rect(op.src_box):
+            continue
+        if (spot_box is not None and _box_overlap_ratio(spot_box, op.dst_box) >= 0.45) or (
+            _extract_number_tokens(spot.source_value) and _strict_num_key(spot.source_value) == _strict_num_key(op.source_value)
+            and _extract_number_tokens(spot.printed_value) and _strict_num_key(spot.printed_value) == _strict_num_key(op.printed_value)
+        ):
+            return (op.src_box, False, op.source_value)
+    if spot.kind == "missing_number":
+        for si in src_items:
+            if _item_has_token(si, spot.source_value):
+                return (_compute_value_box(si.text, si.box, si.parts, None, spot.source_value), False, si.text)
+    elif spot.kind == "unit_mismatch":
+        u_nums, wrong_u = _parse_unit_issue_target(spot.source_value)
+        u_nums = u_nums or list(_extract_number_tokens(spot.printed_value))
+        opp = "ton" if wrong_u == "kg" else ("kg" if wrong_u == "ton" else "")
+        for req_opp in (True, False):
+            for si in src_items:
+                if (not req_opp or (opp and si.unit_kind == opp)) and any(_item_has_token(si, n) for n in u_nums):
+                    return (si.value_box if si.label_text else si.box, False, si.text)
+    elif spot.kind in {"extra_number", "unverified_number"}:
+        if not spot.source_value.startswith("（原文"):
+            for tok in _extract_number_tokens(spot.source_value):
+                for si in src_items:
+                    if _item_has_token(si, tok):
+                        return (_compute_value_box(si.text, si.box, si.parts, None, tok), False, si.text)
+        near = [
+            (d, si, st) for si in src_items for st in si.numbers
+            if _strict_num_key(st) not in recheck_keys and (d := number_pair_distance(st, spot.printed_value)) is not None
+        ]
+        if near:
+            _, si, st = min(near, key=lambda x: x[0])
+            return (_compute_value_box(si.text, si.box, si.parts, None, st), False, si.text)
+
+    if not src_items:
+        return (None, True, "")
+
+    # B. 无直接配对：同标签 / 同行 / 相近文字猜测（src_uncertain=True）
+    dst_item: OcrItem | None = None
+    if spot_box is not None and red_items:
+        best_ov, best_ri = max(((_box_overlap_ratio(spot_box, ri.box), ri) for ri in red_items), key=lambda c: c[0])
+        if best_ov >= 0.30:
+            dst_item = best_ri
+
+    sw, sh = source_size
+    dw, dh = dst_size
+    has_sz = sw > 0 and sh > 0 and dw > 0 and dh > 0
+    rtl = any(bool(_RTL_CHAR_RE.search(si.text)) for si in src_items)
+    dxc = ((spot_box[0] + spot_box[2]) * 0.5 / dw) if (has_sz and spot_box is not None) else 0.5
+    dyc = ((spot_box[1] + spot_box[3]) * 0.5 / dh) if (has_sz and spot_box is not None) else 0.5
+
+    def _dist(si: OcrItem) -> float:
+        if not has_sz or spot_box is None:
+            return 0.0
+        sxc, syc = (si.box[0] + si.box[2]) * 0.5 / sw, (si.box[1] + si.box[3]) * 0.5 / sh
+        return (min(abs(sxc - dxc), abs(1.0 - sxc - dxc)) if rtl else abs(sxc - dxc)) + abs(syc - dyc) * 1.5
+
+    if dst_item is not None:
+        dlk = dst_item.label_key or _canonical_label_key(_column_header_above(dst_item, red_items))
+        lbl_cands = [
+            si for si in src_items
+            if (dlk and (si.label_key or _canonical_label_key(_column_header_above(si, src_items))) == dlk)
+            or _labels_match(si, dst_item, translation_pairs)
+        ]
+        if lbl_cands:
+            c = min(lbl_cands, key=lambda si: (0 if (si.numbers or _extract_single_digit_tokens(si.text)) else 1, _dist(si)))
+            return (c.value_box if (c.numbers and c.label_text) else c.box, True, c.text)
+
+    if has_sz and spot_box is not None and spot.kind != "invented_sentence":
+        is_num = spot.kind in {"number", "missing_number", "extra_number", "unverified_number", "unit_mismatch"}
+        row_cands = []
+        for si in src_items:
+            dy = abs((si.box[1] + si.box[3]) * 0.5 / sh - dyc)
+            if dy > 0.045:
+                continue
+            sxc = (si.box[0] + si.box[2]) * 0.5 / sw
+            dx = min(abs(sxc - dxc), abs(1.0 - sxc - dxc)) if rtl else abs(sxc - dxc)
+            has_n = bool(si.numbers or _extract_single_digit_tokens(si.text))
+            if dx <= (0.55 if (is_num and has_n) else 0.35):
+                row_cands.append(((0 if (is_num and has_n) else 1, dx + dy * 2.0), si))
+        if row_cands:
+            c = min(row_cands, key=lambda p: p[0])[1]
+            return (c.box, True, c.text)
+
+    queries = [q for q in (dst_item.text if dst_item else "", "" if spot.printed_value.startswith("（") else spot.printed_value, "" if spot.source_value.startswith("（原文") else spot.source_value) if q]
+    for q in queries:
+        qn = _norm_label_cmp(q)
+        if len(qn) >= 3:
+            for ps, pd in translation_pairs:
+                pns, pnd = _norm_label_cmp(ps), _norm_label_cmp(pd)
+                if pns and pnd and (qn in pnd or pnd in qn or SequenceMatcher(None, qn, pnd).ratio() >= 0.65):
+                    hit = next((si for si in src_items if (sn := _norm_label_cmp(si.text)) and (pns in sn or sn in pns or SequenceMatcher(None, pns, sn).ratio() >= 0.65)), None)
+                    if hit is not None:
+                        return (hit.box, True, hit.text)
+    sim_cands = []
+    for q in queries:
+        qn, qd = _norm_label_cmp(q), _digits_only(q)
+        for si in src_items:
+            sn, sd = _norm_label_cmp(si.text), _digits_only(si.text)
+            sim = max(
+                SequenceMatcher(None, qn, sn).ratio() if (len(qn) >= 4 and len(sn) >= 4) else 0.0,
+                SequenceMatcher(None, qd, sd).ratio() if (len(qd) >= 4 and len(sd) >= 4) else 0.0,
+            )
+            if sim >= 0.55:
+                sim_cands.append((-sim, _dist(si), si))
+    if sim_cands:
+        c = min(sim_cands, key=lambda x: (x[0], x[1]))[2]
+        return (c.box, True, c.text)
+    return (None, True, "")
+
+
+def _build_review_issues(
+    spots: Sequence[ReviewSpot],
+    *,
+    source_items: Sequence[OcrItem],
+    redrawn_items: Sequence[OcrItem],
+    ops: Sequence[PatchOp],
+    source_size: tuple[int, int],
+    dst_size: tuple[int, int],
+    translation_pairs: Sequence[tuple[str, str]] = (),
+    recheck_num_keys: set[str] | None = None,
+) -> tuple[list[ReviewSpot], list[dict[str, Any]]]:
+    numbered: list[ReviewSpot] = []
+    issues: list[dict[str, Any]] = []
+    for idx, sp in enumerate(spots, 1):
+        sev_spot = "cosmetic" if sp.severity == "cosmetic" else "error"
+        sbox, sunc, matched_src = _resolve_source_region(
+            sp, source_items=source_items, redrawn_items=redrawn_items, ops=ops,
+            source_size=source_size, dst_size=dst_size, translation_pairs=translation_pairs, recheck_num_keys=recheck_num_keys,
+        )
+        if _is_valid_rect(sp.box_px):
+            dbox: tuple[float, float, float, float] | None = _clamp_box(sp.box_px, dst_size[0], dst_size[1]) if (dst_size[0] > 0 and dst_size[1] > 0) else sp.box_px
+        elif sbox is not None and source_size[0] > 0 and source_size[1] > 0 and dst_size[0] > 0 and dst_size[1] > 0:
+            dbox = _proportional_box(sbox, source_size, dst_size)
+        else:
+            dbox = None
+        src_bbox = _round_bbox(sbox, source_size) if sbox is not None else None
+        sunc = True if src_bbox is None else bool(sunc)
+        src_text = matched_src if (sp.source_value.startswith("（原文") and matched_src) else sp.source_value
+        numbered.append(ReviewSpot(sp.source_value, sp.printed_value, sp.reason, dbox, sp.kind, idx, sev_spot, sbox, sunc))
+        issues.append({
+            "id": idx, "severity": "check" if sev_spot == "cosmetic" else "error",
+            "src_bbox": src_bbox, "src_uncertain": sunc,
+            "dst_bbox": _round_bbox(dbox, dst_size) if dbox is not None else [0.0, 0.0, 0.0, 0.0],
+            "src_text": str(src_text), "dst_text": str(sp.printed_value),
+        })
+    return numbered, issues
+
+
+def build_page_review(
+    *, source_page: int, label: str, src_image: Path | str, dst_image: Path | str,
+    issues: Sequence[dict[str, Any]], attempts: int,
+) -> dict[str, Any] | None:
+    if not issues:
+        return None
+    return {
+        "source_page": int(source_page), "label": str(label or ""),
+        "src_image": str(src_image), "dst_image": str(dst_image),
+        "issues": [dict(item) for item in issues], "attempts": max(1, int(attempts)),
+    }
+
+
+def _source_items_from_ctx(check_ctx: PageTextCheckContext | None, source_image_path: Path | str = "") -> tuple[list[OcrItem], tuple[int, int]]:
+    src_boxes = list(getattr(check_ctx, "source_boxes", ()) or ()) if check_ctx is not None else []
+    box_sz = getattr(check_ctx, "source_box_page_size", (0.0, 0.0)) if check_ctx is not None else (0.0, 0.0)
+    if not (src_boxes and box_sz and box_sz[0] > 0 and box_sz[1] > 0):
+        return [], (0, 0)
+    img_sz = (int(round(box_sz[0])), int(round(box_sz[1])))
+    if source_image_path and Path(source_image_path).is_file():
+        with Image.open(source_image_path) as s_im:
+            img_sz = s_im.size
+    sx, sy = img_sz[0] / float(box_sz[0]), img_sz[1] / float(box_sz[1])
+    rows = [
+        {**sb, "display_box": (float(sb["display_box"][0]) * sx, float(sb["display_box"][1]) * sy, float(sb["display_box"][2]) * sx, float(sb["display_box"][3]) * sy)}
+        for sb in src_boxes if _box_valid(sb.get("display_box"))
+    ]
+    return _build_items_from_ocr_rows(rows, img_sz), img_sz
+
+
+def _has_unverified_ocr_numbers(
+    ocr_rows: Sequence[dict[str, Any]], ocr_size: tuple[int, int], check_ctx: PageTextCheckContext | None, page_number: int = 0
+) -> bool:
+    if check_ctx is None or not ocr_rows:
+        return False
+    red_items = _build_items_from_ocr_rows(ocr_rows, ocr_size, approved_targets=list(getattr(check_ctx, "approved_targets", ()) or ()))
+    src_items, _ = _source_items_from_ctx(check_ctx)
+    return bool(find_unverified_printed_numbers(
+        source_texts=list(check_ctx.source_texts or ()), source_items=src_items,
+        redrawn_items=red_items, img_size=ocr_size, page_number=page_number,
+    ))
+
+
 def mark_unverified_numbers_on_page(
     translated_image_path: Path | str,
     output_path: Path | str,
@@ -2759,15 +2883,15 @@ def mark_unverified_numbers_on_page(
     ocr_image_size: tuple[int, int],
     check_ctx: PageTextCheckContext | None,
     page_number: int = 0,
+    source_image_path: Path | str = "",
+    page_label: str = "",
+    attempts: int = 1,
 ) -> OcrPatchResult:
-    """仅对已缓存 OCR 结果的干净重绘页做「印出数字反查」并加红框（零额外 OCR、零重绘、零回退）。
-
-    若译图全部印出数字都能在原文中找到，不改图、不加标记，返回 ``applied=False``。
-    """
+    """对已缓存 OCR 结果的干净重绘页做「印出数字反查」（零额外 OCR、零改图、不在译图画任何框）。"""
+    _ = output_path
     if check_ctx is None or not ocr_rows:
         return OcrPatchResult(applied=False, recheck_passed=True)
     red_path = Path(translated_image_path)
-    out_path = Path(output_path)
     if not red_path.is_file():
         return OcrPatchResult(applied=False, recheck_passed=True)
 
@@ -2796,14 +2920,7 @@ def mark_unverified_numbers_on_page(
             (img_w, img_h),
             approved_targets=list(getattr(check_ctx, "approved_targets", ()) or ()),
         )
-        src_boxes = list(getattr(check_ctx, "source_boxes", ()) or ())
-        src_size = getattr(check_ctx, "source_box_page_size", (0.0, 0.0))
-        source_items: list[OcrItem] = []
-        if src_boxes and src_size and src_size[0] > 0 and src_size[1] > 0:
-            source_items = _build_items_from_ocr_rows(
-                src_boxes,
-                (int(round(src_size[0])), int(round(src_size[1]))),
-            )
+        source_items, src_img_size = _source_items_from_ctx(check_ctx, source_image_path)
 
         spots = find_unverified_printed_numbers(
             source_texts=list(check_ctx.source_texts or ()),
@@ -2816,11 +2933,26 @@ def mark_unverified_numbers_on_page(
         if not spots:
             return OcrPatchResult(applied=False, recheck_passed=True)
 
-        marked_im = im.convert("RGB")
-        numbered = draw_review_markers(marked_im, spots)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        marked_im.save(out_path, format="PNG")
+        numbered, review_issues = _build_review_issues(
+            spots,
+            source_items=source_items,
+            redrawn_items=redrawn_items,
+            ops=(),
+            source_size=src_img_size,
+            dst_size=(img_w, img_h),
+            translation_pairs=list(getattr(check_ctx, "translation_pairs", ()) or ()),
+        )
+        page_review = build_page_review(
+            source_page=page_number,
+            label=page_label or _infer_page_label(check_ctx, redrawn_items),
+            src_image=str(source_image_path or ""),
+            dst_image=str(red_path),
+            issues=review_issues,
+            attempts=attempts,
+        )
 
+    bad_nums = list(dict.fromkeys(sp.printed_value for sp in numbered[:6]))
+    retry_fb = f"Remove or correct numbers not found in the source page: {', '.join(bad_nums)}." if bad_nums else ""
     summary_pairs = "；".join(f"译图「{sp.printed_value}」" for sp in numbered[:4])
     if len(numbered) > 4:
         summary_pairs += f" 等共 {len(numbered)} 处"
@@ -2829,9 +2961,12 @@ def mark_unverified_numbers_on_page(
         recheck_passed=False,
         replaced_count=0,
         watermark_replaced_count=0,
-        patched_image_path=str(out_path),
+        patched_image_path=str(red_path),
         review_spots=numbered,
-        message=f"译图发现 {len(numbered)} 处原文未找到的数字（{summary_pairs}），已原地标为待复核，请核对数字",
+        review_issues=review_issues,
+        page_review=page_review,
+        retry_feedback=retry_fb,
+        message=f"译图发现 {len(numbered)} 处原文未找到的数字（{summary_pairs}），已记入复核清单，请核对数字",
     )
 
 
@@ -2845,13 +2980,13 @@ def replace_mismatched_regions_by_ocr(
     target_lang: str = "zh",
     document_context: str = "",
     page_number: int = 0,
+    page_label: str = "",
+    attempts: int = 1,
 ) -> OcrPatchResult:
-    """对重绘重试后仍不一致的译图执行双图 OCR 定位替换、二次 OCR 复检与原位「待复核」标注。
+    """对重绘译图执行双图 OCR 定位贴回与二次 OCR 复检，输出干净译图与复核问题清单（不画标注框）。
 
-    - 若二次 OCR 复检全部数字、单位、编号与原文完全一致：`recheck_passed=True`、`review_spots=[]`，
-      正常输出且不标「需复核」。
-    - 若存在无法配对、找不到标签或二次复检仍不一致的真实错误：保留译图并在对应位置画红色「待复核」
-      框（轻度识别/排版噪声用浅蓝「核对提示」框单独区分），同时在 `review_spots` 返回逐项「原文 vs 译图」记录。
+    - 若二次 OCR 复检 0 条问题：`recheck_passed=True`、`review_spots=[]`、`page_review=None`；
+    - 若仍有问题：保留干净译图原样输出，返回 `review_spots`、`review_issues` 与 `page_review`。
     """
     if ocr_reader is None:
         return OcrPatchResult(applied=False, recheck_passed=False, message="未安装本地文字识别组件，跳过局部定位替换")
@@ -3022,13 +3157,19 @@ def replace_mismatched_regions_by_ocr(
         op_match = next((op for op in ops if _strict_num_key(op.source_value) == _strict_num_key(tok)), None)
         if op_match is not None:
             box = op_match.dst_box
+            src_box: tuple[float, float, float, float] | None = op_match.src_box
             reason = "局部替换后二次 OCR 复检仍未检出正确数字"
             printed = op_match.printed_value
         else:
             src_item = next((it for it in source_items if not it.is_watermark and _item_has_token(it, tok)), None)
-            box = (
-                _proportional_box(src_item.value_box, source_im.size, patched_im.size)
+            src_box = (
+                _compute_value_box(src_item.text, src_item.box, src_item.parts, None, tok)
                 if src_item is not None
+                else None
+            )
+            box = (
+                _proportional_box(src_box, source_im.size, patched_im.size)
+                if src_box is not None
                 else None
             )
             reason = "二次 OCR 复检仍缺失该原文数字"
@@ -3040,6 +3181,8 @@ def replace_mismatched_regions_by_ocr(
                 reason=reason,
                 box_px=box,
                 kind="missing_number",
+                src_box_px=src_box,
+                src_uncertain=src_box is None,
             )
         )
 
@@ -3062,6 +3205,8 @@ def replace_mismatched_regions_by_ocr(
                 reason="二次 OCR 复检数字与原文仍不一致",
                 box_px=box,
                 kind="extra_number",
+                src_box_px=op_match.src_box if op_match is not None else None,
+                src_uncertain=op_match is None,
             )
         )
 
@@ -3115,7 +3260,7 @@ def replace_mismatched_regions_by_ocr(
             )
         )
 
-    # 反向全量核对译图印出的每一个数字（含表格单元格内的单个数字如「1」）是否能在原文找到；找不到即标红框
+    # 反向全量核对译图印出的每一个数字（含表格单元格内的单个数字如「1」）是否能在原文找到
     unverified_spots = find_unverified_printed_numbers(
         source_texts=source_texts,
         source_items=source_items,
@@ -3128,7 +3273,7 @@ def replace_mismatched_regions_by_ocr(
 
     final_spots = _dedupe_spots(final_spots)
 
-    # 区分真实错误（红色待复核）与识别/排版轻度噪声（浅蓝核对提示）
+    # 区分真实错误（红色 error）与识别/排版轻度提示（浅蓝 check / cosmetic）
     source_num_keys_all = {
         _strict_num_key(t)
         for stxt in source_texts
@@ -3163,18 +3308,19 @@ def replace_mismatched_regions_by_ocr(
                 recheck_num_keys=recheck_num_keys_all,
                 recheck_items=recheck_items,
             ),
+            src_box_px=sp.src_box_px,
+            src_uncertain=sp.src_uncertain,
         )
         for sp in final_spots
     ]
-    # 真实错误排在前面（红色框优先编号并优先生效），轻度识别提示排在后面（浅蓝框）
+    # 真实错误排在前面，轻度提示排在后面
     classified_spots.sort(key=lambda sp: 0 if sp.severity != "cosmetic" else 1)
-    error_spots = [sp for sp in classified_spots if sp.severity != "cosmetic"]
-    cosmetic_spots = [sp for sp in classified_spots if sp.severity == "cosmetic"]
 
-    # 5. 保存输出：无真实错误 → 正常输出（无框、清标记）；有真实错误 → 原位分级画框
+    # 5. 保存干净译图（绝不在译图上绘制任何框、标签或提示文字）
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    if not error_spots:
-        patched_im.save(out_path, format="PNG")
+    patched_im.save(out_path, format="PNG")
+
+    if not classified_spots:
         msg = (
             f"已按 OCR 定位用原图替换 {len(ops)} 处（含 {wm_count} 处水印）并二次复检全部一致"
             if ops
@@ -3187,24 +3333,61 @@ def replace_mismatched_regions_by_ocr(
             watermark_replaced_count=wm_count,
             patched_image_path=str(out_path),
             review_spots=[],
+            review_issues=[],
+            page_review=None,
             replaced_details=replaced_details,
             message=msg,
         )
 
-    numbered_spots = draw_review_markers(patched_im, classified_spots)
-    patched_im.save(out_path, format="PNG")
+    numbered_spots, review_issues = _build_review_issues(
+        classified_spots,
+        source_items=source_items,
+        redrawn_items=recheck_items,
+        ops=ops,
+        source_size=source_im.size,
+        dst_size=patched_im.size,
+        translation_pairs=translation_pairs,
+        recheck_num_keys=recheck_num_keys_all,
+    )
+    resolved_label = page_label or _infer_page_label(check_ctx, recheck_items)
+    page_review = build_page_review(
+        source_page=page_number,
+        label=resolved_label,
+        src_image=src_path,
+        dst_image=out_path,
+        issues=review_issues,
+        attempts=attempts,
+    )
+
+    feedback_parts: list[str] = []
+    if recheck_verdict.retry_feedback:
+        feedback_parts.append(recheck_verdict.retry_feedback)
+    unverified_vals = list(
+        dict.fromkeys(sp.printed_value for sp in numbered_spots if sp.kind == "unverified_number")
+    )
+    if unverified_vals:
+        feedback_parts.append(
+            f"Remove or correct numbers not found in the source page: {', '.join(unverified_vals[:6])}."
+        )
+    retry_fb = " ".join(feedback_parts).strip()
+
     numbered_errors = [sp for sp in numbered_spots if sp.severity != "cosmetic"]
+    numbered_cosmetic = [sp for sp in numbered_spots if sp.severity == "cosmetic"]
+    shown_spots = numbered_errors or numbered_cosmetic
     summary_pairs = "；".join(
-        f"原文「{sp.source_value}」vs 译图「{sp.printed_value}」" for sp in numbered_errors[:4]
+        f"原文「{sp.source_value}」vs 译图「{sp.printed_value}」" for sp in shown_spots[:4]
     )
-    if len(numbered_errors) > 4:
-        summary_pairs += f" 等共 {len(numbered_errors)} 处"
-    cos_suffix = f"（另有 {len(cosmetic_spots)} 处浅蓝识别/排版提示）" if cosmetic_spots else ""
-    prefix = (
-        f"已用原图替换 {len(ops)} 处，仍有 {len(numbered_errors)} 处待复核{cos_suffix}"
-        if ops
-        else f"有 {len(numbered_errors)} 处数字/单位无法自动替换，已原地标为待复核{cos_suffix}"
-    )
+    if len(shown_spots) > 4:
+        summary_pairs += f" 等共 {len(shown_spots)} 处"
+    cos_suffix = f"（另有 {len(numbered_cosmetic)} 处浅蓝核对提示）" if (numbered_errors and numbered_cosmetic) else ""
+    if numbered_errors:
+        prefix = (
+            f"已用原图替换 {len(ops)} 处，仍有 {len(numbered_errors)} 处待复核{cos_suffix}"
+            if ops
+            else f"有 {len(numbered_errors)} 处数字/单位待复核{cos_suffix}"
+        )
+    else:
+        prefix = f"有 {len(numbered_cosmetic)} 处轻度核对提示"
     return OcrPatchResult(
         applied=True,
         recheck_passed=False,
@@ -3212,6 +3395,110 @@ def replace_mismatched_regions_by_ocr(
         watermark_replaced_count=wm_count,
         patched_image_path=str(out_path),
         review_spots=numbered_spots,
+        review_issues=review_issues,
+        page_review=page_review,
         replaced_details=replaced_details,
+        retry_feedback=retry_fb,
         message=f"{prefix}（{summary_pairs}），请核对数字",
     )
+
+
+def process_image_page_with_retries(
+    source_image_path: Path | str,
+    initial_redrawn_path: Path | str,
+    output_path: Path | str,
+    *,
+    source_page: int,
+    ocr_reader: Callable[..., list[dict]] | None = None,
+    check_ctx: PageTextCheckContext | None = None,
+    redraw_fn: Callable[[int, str], Path | str | bytes | None] | None = None,
+    evaluate_fn: Callable[[Path | str, Path | str, int], OcrPatchResult] | None = None,
+    max_attempts: int = MAX_IMAGE_REDRAW_ATTEMPTS,
+    target_lang: str = "zh",
+    document_context: str = "",
+    page_label: str = "",
+    initial_attempts: int = 1,
+) -> CleanPageResult:
+    """单页「贴回 + 核对 + 最多重绘 2 次择优」，返回干净页路径与可选 PageReview（0 问题早停且不返 PageReview）。"""
+    src_path, out_path = Path(source_image_path), Path(output_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    best: tuple[tuple[int, int], Path, OcrPatchResult] | None = None
+    temp_files: list[Path] = []
+    attempts_run, last_feedback = 0, ""
+
+    for attempt_idx in range(1, max(1, int(max_attempts)) + 1):
+        if attempt_idx == 1:
+            candidate_path = Path(initial_redrawn_path)
+        else:
+            if redraw_fn is None:
+                break
+            try:
+                redrawn = redraw_fn(attempt_idx, last_feedback)
+            except Exception as exc:  # noqa: BLE001 - redraw failure keeps best prior attempt
+                logger.debug(f"[PDF 重绘重试] 第 {source_page} 页第 {attempt_idx} 次重绘失败：{exc!r}")
+                break
+            if redrawn is None:
+                break
+            if isinstance(redrawn, (bytes, bytearray)):
+                candidate_path = out_path.with_name(f".{out_path.stem}_raw_try{attempt_idx}.png")
+                candidate_path.write_bytes(bytes(redrawn))
+                temp_files.append(candidate_path)
+            else:
+                candidate_path = Path(redrawn)
+            if not candidate_path.is_file():
+                break
+
+        attempts_run = attempt_idx
+        attempt_out = out_path.with_name(f".{out_path.stem}_clean_try{attempt_idx}.png")
+        temp_files.append(attempt_out)
+        patch_res = (
+            evaluate_fn(src_path, candidate_path, attempt_idx)
+            if evaluate_fn is not None
+            else replace_mismatched_regions_by_ocr(
+                src_path, candidate_path, attempt_out,
+                ocr_reader=ocr_reader, check_ctx=check_ctx, target_lang=target_lang,
+                document_context=document_context, page_number=source_page,
+                page_label=page_label, attempts=attempt_idx,
+            )
+        )
+        produced = Path(patch_res.patched_image_path) if patch_res.patched_image_path else candidate_path
+        issues_for_score = patch_res.review_issues or (list(patch_res.page_review.get("issues", ())) if patch_res.page_review else [])
+        score = review_issue_score(issues_for_score) if issues_for_score else (
+            sum(1 for sp in patch_res.review_spots if sp.severity != "cosmetic"),
+            sum(1 for sp in patch_res.review_spots if sp.severity == "cosmetic"),
+        )
+        if best is None or score < best[0]:
+            best = (score, produced, patch_res)
+        last_feedback = patch_res.retry_feedback or patch_res.message
+        if score == (0, 0):
+            break
+
+    total_attempts = max(attempts_run, int(initial_attempts) - 1 + attempts_run) if attempts_run else max(1, int(initial_attempts))
+    winner_src = best[1] if (best is not None and best[1].is_file()) else Path(initial_redrawn_path)
+    if winner_src.is_file() and winner_src.resolve() != out_path.resolve():
+        shutil.copyfile(winner_src, out_path)
+    for tmp in temp_files:
+        try:
+            if tmp.is_file() and tmp.resolve() != out_path.resolve():
+                tmp.unlink()
+        except OSError as exc:
+            logger.debug(f"[PDF 重绘重试] 清理临时文件 {tmp} 失败：{exc!r}")
+
+    final_score = best[0] if best is not None else (0, 0)
+    best_patch = best[2] if best is not None else None
+    final_page_review: dict[str, Any] | None = None
+    if best_patch is not None:
+        best_patch.patched_image_path = str(out_path)
+        if final_score != (0, 0):
+            raw_issues = best_patch.review_issues or (list(best_patch.page_review.get("issues", ())) if best_patch.page_review else [])
+            if not raw_issues and best_patch.review_spots:
+                _, raw_issues = _build_review_issues(
+                    best_patch.review_spots, source_items=(), redrawn_items=(), ops=(), source_size=(0, 0), dst_size=(0, 0),
+                )
+            resolved_label = page_label or (str(best_patch.page_review.get("label") or "") if best_patch.page_review else "") or _infer_page_label(check_ctx)
+            final_page_review = build_page_review(
+                source_page=source_page, label=resolved_label, src_image=src_path,
+                dst_image=out_path, issues=raw_issues, attempts=total_attempts,
+            )
+        best_patch.page_review = final_page_review
+    return CleanPageResult(str(out_path), final_page_review, total_attempts, best_patch, final_score)
