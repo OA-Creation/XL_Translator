@@ -304,7 +304,21 @@ export const MODEL_ROLE_LABELS: Record<string, string> = localized(() => ({
 export const MODEL_ROLE_ORDER = ["translation", "cleaner", "image"];
 export const FOLLOW_PREFIX = "follow:";
 
-export const CLOUD_PROVIDERS = ["custom_openai", "openai", "claude", "zhipu", "dashscope", "siliconflow", "deepseek", "xiaomi"];
+export const CLOUD_PROVIDERS = [
+  "custom_openai",
+  "openai",
+  "claude",
+  "zhipu",
+  "dashscope",
+  "volcengine",
+  "kimi",
+  "minimax",
+  "tencent",
+  "qianfan",
+  "siliconflow",
+  "deepseek",
+  "xiaomi",
+];
 export const LOCAL_PROVIDERS = ["ollama", "lm_studio", "custom_local"];
 const PROVIDER_LABELS: Record<string, string> = localized(() => ({
   custom_openai: t("自定义配置"),
@@ -312,6 +326,11 @@ const PROVIDER_LABELS: Record<string, string> = localized(() => ({
   claude: "Anthropic",
   zhipu: t("智谱 GLM"),
   dashscope: t("阿里百炼"),
+  volcengine: t("火山方舟"),
+  kimi: "Kimi",
+  minimax: "MiniMax",
+  tencent: t("腾讯云"),
+  qianfan: t("百度千帆"),
   siliconflow: t("硅基流动"),
   deepseek: "DeepSeek",
   xiaomi: t("小米 MiMo"),
@@ -331,7 +350,31 @@ export let providerBaseUrlDefaults: Record<string, string> = {};
 // 国内站、国际站账号不通用，链接要跟着当前地址走。
 let providerApiKeyPages: Record<string, string> = {};
 let apiKeyPagesByHost: Record<string, string> = {};
-export function apiKeyPageFor(provider: string, baseUrl: string): string {
+function normalizeBaseUrlForMatch(url: string): string {
+  return (url || "").trim().replace(/\/+$/, "").toLowerCase();
+}
+export function baseUrlOptionFor(provider: string, baseUrl: string): BaseUrlOption | null {
+  const target = normalizeBaseUrlForMatch(baseUrl);
+  if (!target) return null;
+  const matched = baseUrlOptionsFor(provider).filter(
+    (option) => normalizeBaseUrlForMatch(option.url) === target,
+  );
+  return matched.length === 1 ? matched[0] : null;
+}
+export function apiKeyPageFor(
+  provider: string,
+  baseUrl: string,
+  preferredOption?: BaseUrlOption | null,
+): string {
+  const target = normalizeBaseUrlForMatch(baseUrl);
+  if (
+    preferredOption?.api_key_page
+    && (!target || normalizeBaseUrlForMatch(preferredOption.url) === target)
+  ) {
+    return preferredOption.api_key_page;
+  }
+  const matched = baseUrlOptionFor(provider, baseUrl);
+  if (matched?.api_key_page) return matched.api_key_page;
   let host = "";
   try {
     host = new URL(baseUrl.trim()).hostname.toLowerCase();
@@ -353,12 +396,21 @@ export function baseUrlHintFor(provider: string): string {
   const source = providerBaseUrlHintSources[provider];
   return source ? tx(source) : "";
 }
-// Base URL 下拉里的常用地址（同一接口下发），例如小米各地区的 Token Plan 和按量付费
-// API。名称是后端原文，显示时翻译；没有常用地址的服务商返回空数组，不出箭头。
-export type BaseUrlOption = { label: string; url: string };
+// Base URL 下拉里的常用地址（同一接口下发），例如小米与国内各家 Coding Plan / Token Plan
+// 套餐和按量付费 API。名称是后端原文，显示时翻译；没有常用地址的服务商返回空数组，不出箭头。
+export type BaseUrlOption = {
+  label: string;
+  url: string;
+  api_key_page?: string;
+  key_prefix_hint?: string;
+  is_plan?: boolean;
+};
 let providerBaseUrlOptions: Record<string, BaseUrlOption[]> = {};
 export function baseUrlOptionsFor(provider: string): BaseUrlOption[] {
-  return (providerBaseUrlOptions[provider] ?? []).map((option) => ({ label: tx(option.label), url: option.url }));
+  return (providerBaseUrlOptions[provider] ?? []).map((option) => ({
+    ...option,
+    label: tx(option.label),
+  }));
 }
 
 // 本地运行器的 Base URL 预填表。上面「不留第二份硬编码」的约定只对云端成立——

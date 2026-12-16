@@ -33,7 +33,9 @@ import {
   apiKeyPageFor,
   applyProviderDerivedState,
   attachModelNameDropdown,
+  type BaseUrlOption,
   baseUrlHintFor,
+  baseUrlOptionFor,
   baseUrlOptionsFor,
   client,
   CLOUD_PROVIDERS,
@@ -126,6 +128,11 @@ const CATALOG_CAPABLE_CLOUD_PROVIDERS = new Set([
   "xiaomi",
   "zhipu",
   "dashscope",
+  "volcengine",
+  "kimi",
+  "minimax",
+  "tencent",
+  "qianfan",
   "claude",
 ]);
 
@@ -233,7 +240,7 @@ function resolveThinkingProtocol(provider: string, host: string, stem: string): 
   if (p === "claude" || host.includes("anthropic.com")) return "anthropic_thinking";
   if (p === "zhipu" || host.includes("bigmodel.cn")) return "zhipu_thinking";
   if (p === "gemini" || host.includes("generativelanguage.googleapis.com")) return "gemini_thinking";
-  if (host.includes("volces.com") || host.includes("volcengine") || stem.startsWith("doubao-")) return "doubao_thinking";
+  if (p === "volcengine" || host.includes("volces.com") || host.includes("volcengine") || stem.startsWith("doubao-")) return "doubao_thinking";
   if (p === "siliconflow" || host.endsWith("siliconflow.cn") || host.endsWith("siliconflow.com")) {
     if (/^(?:qwen[3-9]\d*|glm-(?:4\.[5-9]|[5-9]\d*)|deepseek-v(?:3\.[1-9]|[4-9]\d*))/.test(stem)) return "dashscope_thinking";
     return "openai_effort";
@@ -719,13 +726,17 @@ export function renderModelsPage(host: HTMLElement): void {
   grid.append(providerFieldHandle.root);
   // 「获取 ↗ API 密钥」：打开所选服务商创建密钥的控制台，注册账号、建密钥都在那里。
   // 自定义配置、跟随别的用途、本地模型没有这一页，不显示。
+  let selectedBaseUrlOption: BaseUrlOption | null = cloudMode && !following
+    ? baseUrlOptionFor(formProvider, formBaseUrl)
+    : null;
+  let paintApiKeyPlaceholder: (connection?: PoolConnection | null) => void = () => {};
   const keyLink = document.createElement("button");
   keyLink.type = "button";
   keyLink.className = "resume-link";
   keyLink.textContent = t("获取 ↗ API 密钥");
   providerFieldHandle.root.querySelector("label")?.append(keyLink);
   const keyPage = () => (cloudMode && !following
-    ? apiKeyPageFor(providerSelectEl.value, baseUrlField?.input.value ?? formBaseUrl)
+    ? apiKeyPageFor(providerSelectEl.value, baseUrlField?.input.value ?? formBaseUrl, selectedBaseUrlOption)
     : "");
   const paintKeyLink = () => {
     const url = keyPage();
@@ -748,8 +759,8 @@ export function renderModelsPage(host: HTMLElement): void {
     },
   );
   baseUrlField.input.id = "settings-model-base-url";
-  // 地址有讲究的服务商（小米 MiMo：套餐地址和按量付费地址不同）在 Base URL 旁挂一个
-  // 「?」说明，跟着所选服务商换；跟随别的用途、本地模型不显示。
+  // 地址有讲究的服务商（小米 MiMo、阿里百炼、火山方舟等：套餐地址和按量付费地址不同）
+  // 在 Base URL 旁挂一个「?」说明，跟着所选服务商换；跟随别的用途、本地模型不显示。
   const baseUrlLabel = baseUrlField.root.querySelector("label");
   let baseUrlHint: HTMLElement | null = null;
   const paintBaseUrlHint = (provider: string) => {
@@ -761,7 +772,7 @@ export function renderModelsPage(host: HTMLElement): void {
       baseUrlLabel.append(baseUrlHint);
     }
   };
-  // 同一类服务商的常用地址（小米：各地区 Token Plan 与按量付费 API）做成下拉，点箭头
+  // 同一类服务商的常用地址（各家 Coding Plan / Token Plan 与按量付费 API）做成下拉，点箭头
   // 选；输入框照样能手填。没有常用地址的服务商不出箭头，外观和以前一样。
   const baseUrlCombo = document.createElement("div");
   baseUrlCombo.className = "combo";
@@ -774,6 +785,10 @@ export function renderModelsPage(host: HTMLElement): void {
   baseUrlCaret.title = t("从常用地址中选择");
   baseUrlCaret.append(icon("chev", { size: "sm" }));
   baseUrlCombo.append(baseUrlCaret);
+  const baseUrlPlanNote = document.createElement("p");
+  baseUrlPlanNote.className = "field-note";
+  baseUrlPlanNote.textContent = t("部分编程 / 套餐计划限交互式编程工具使用，大批量翻译可能触发限流。");
+  baseUrlField.root.append(baseUrlPlanNote);
   let baseUrlOptionsProvider = formProvider;
   baseUrlCaret.addEventListener("click", () => {
     const options = baseUrlOptionsFor(baseUrlOptionsProvider);
@@ -784,6 +799,7 @@ export function renderModelsPage(host: HTMLElement): void {
         label: option.label,
         description: option.url,
         onSelect: () => {
+          selectedBaseUrlOption = option;
           baseUrlField.input.value = option.url;
           baseUrlField.input.dispatchEvent(new Event("input", { bubbles: true }));
           baseUrlField.input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -794,8 +810,10 @@ export function renderModelsPage(host: HTMLElement): void {
   });
   const paintBaseUrlOptions = (provider: string) => {
     baseUrlOptionsProvider = provider;
-    baseUrlCaret.hidden = !(cloudMode && !following && baseUrlOptionsFor(provider).length);
+    const options = cloudMode && !following ? baseUrlOptionsFor(provider) : [];
+    baseUrlCaret.hidden = !options.length;
     baseUrlCombo.classList.toggle("no-caret", baseUrlCaret.hidden);
+    baseUrlPlanNote.hidden = !options.some((option) => option.is_plan);
   };
   paintBaseUrlHint(formProvider);
   paintBaseUrlOptions(formProvider);
@@ -806,12 +824,18 @@ export function renderModelsPage(host: HTMLElement): void {
     paintBaseUrlHint(value);
     paintBaseUrlOptions(value);
     if (providerBaseUrlDisabled.has(value)) {
+      selectedBaseUrlOption = null;
       baseUrlField.input.disabled = true;
       baseUrlField.input.placeholder = disabledBaseUrlPlaceholder();
+      paintKeyLink();
+      paintApiKeyPlaceholder();
       return;
     }
     baseUrlField.input.disabled = following;
     baseUrlField.input.placeholder = "https://.../v1";
+    selectedBaseUrlOption = baseUrlOptionFor(value, baseUrlField.input.value);
+    paintKeyLink();
+    paintApiKeyPlaceholder();
   });
   onProviderChange = (value) => {
     if (!cloudMode) {
@@ -823,15 +847,14 @@ export function renderModelsPage(host: HTMLElement): void {
       if (localDefault) baseUrlField.input.value = localDefault;
       return;
     }
-    applyProviderDerivedState(value);
     baseUrlField.input.value = providerBaseUrlDisabled.has(value)
       ? ""
       : providerBaseUrlDefaults[value] ?? "";
+    applyProviderDerivedState(value);
     // 换了服务商就清空模型名称：A 家的模型 ID 拿到 B 家去必定报错。不预填任何型号，
     // 各家换代太快，写死的推荐很快过时；由用户获取模型列表后自己选。换到自定义配置
     // （各家自建网关）时保持原样，不拿空字符串去洗掉用户填的值。
     if (value !== "custom_openai") modelNameField.input.value = "";
-    paintKeyLink();
   };
 
   const modelNameField = textField(t("模型名称"), formModel, () => undefined, { placeholder: cloudMode ? t("输入模型 ID") : t("例如 qwen2.5:7b"), hint: t("点击右侧箭头可展开候选列表；列表中没有的模型也可手动输入。") });
@@ -851,7 +874,15 @@ export function renderModelsPage(host: HTMLElement): void {
   // 条灰色系统条，跟这一页其余的下拉完全不是一套东西，用户也找不到「怎么把它调出来」。
   // 改成输入框右侧一个箭头按钮，点开走 openMenu，和「浏览」那类锚定菜单同一套外观。
   attachModelNameDropdown(modelNameField.input, currentCatalog);
-  baseUrlField.input.addEventListener("input", paintKeyLink);
+  baseUrlField.input.addEventListener("input", () => {
+    const normalizedInput = baseUrlField.input.value.trim().replace(/\/+$/, "").toLowerCase();
+    const normalizedSelected = (selectedBaseUrlOption?.url ?? "").trim().replace(/\/+$/, "").toLowerCase();
+    if (!selectedBaseUrlOption || normalizedInput !== normalizedSelected) {
+      selectedBaseUrlOption = baseUrlOptionFor(providerSelectEl.value, baseUrlField.input.value);
+    }
+    paintKeyLink();
+    paintApiKeyPlaceholder();
+  });
   paintKeyLink();
   // 两列：连接方式 | 服务商；模型名称 | Base URL；API 密钥 | 文本请求协议；连接名称整行。
   // 都要等 modelNameField 建好之后再挂进 DOM，因为 onProviderChange 的闭包引用它。
@@ -979,6 +1010,11 @@ export function renderModelsPage(host: HTMLElement): void {
   labelField.root.classList.add("span2");
 
   let apiKeyField: HTMLInputElement | null = null;
+  const currentKeyPrefixHint = () => {
+    if (!cloudMode || following) return "";
+    const activeOption = selectedBaseUrlOption ?? baseUrlOptionFor(providerSelectEl.value, baseUrlField.input.value);
+    return activeOption?.key_prefix_hint ?? "";
+  };
   if (cloudMode) {
     const preview = text(selected?.api_key_preview);
     const keyInput = document.createElement("input");
@@ -986,10 +1022,18 @@ export function renderModelsPage(host: HTMLElement): void {
     keyInput.autocomplete = "off";
     // 已保存的密钥直接以掩码当占位符摆在框里，不再在下面挂一行注释：注释和输入框
     // 中间隔着一段空白，「已保存」和「这个框是空的」看上去像在说两件互相矛盾的事。
-    keyInput.placeholder = apiKeyPlaceholder(selected, following, preview);
+    keyInput.placeholder = apiKeyPlaceholder(selected, following, preview, currentKeyPrefixHint());
     keyInput.disabled = following;
     keyInput.id = "settings-model-api-key";
     apiKeyField = keyInput;
+    paintApiKeyPlaceholder = (connection = selected) => {
+      keyInput.placeholder = apiKeyPlaceholder(
+        connection,
+        following,
+        text(connection?.api_key_preview),
+        currentKeyPrefixHint(),
+      );
+    };
     const keyField = fieldWithHint(t("API 密钥"), keyInput, t("留空表示沿用已保存的密钥；密钥仅保存在本机密钥存储中，不随配置导出（选择「导出（含密钥）」时除外）。"));
     grid.append(keyField);
   }
@@ -1167,7 +1211,7 @@ export function renderModelsPage(host: HTMLElement): void {
       // 密钥已经存进本机密钥存储，框里不该继续留着明文；之后每次失焦保存也不会再
       // 把同一把密钥重复提交、把测试结论一次次打回「未测试」。
       if (sentApiKey && apiKeyField.value === sentApiKey) apiKeyField.value = "";
-      apiKeyField.placeholder = apiKeyPlaceholder(fresh, following, text(fresh?.api_key_preview));
+      paintApiKeyPlaceholder(fresh);
     }
   };
   const autoSaveOnBlur = (event: Event) => {
@@ -1307,12 +1351,20 @@ export function renderModelsPage(host: HTMLElement): void {
   host.append(spreadSec.root);
 }
 
-function apiKeyPlaceholder(connection: PoolConnection | null, following: boolean, preview: string): string {
+function apiKeyPlaceholder(
+  connection: PoolConnection | null,
+  following: boolean,
+  preview: string,
+  keyPrefixHint = "",
+): string {
   // 跟随行的 has_api_key 来自来源连接。草稿刚从跟随切到云端时，不能把来源的
   // 掩码冒充为当前行已存的独立密钥。
   if (following) return t("跟随时使用来源连接的密钥");
-  return connection?.connection_mode === "cloud" && connection.has_api_key
-    ? t("{0}（已保存 · 留空则不改）", preview || "••••••")
+  if (connection?.connection_mode === "cloud" && connection.has_api_key) {
+    return t("{0}（已保存 · 留空则不改）", preview || "••••••");
+  }
+  return keyPrefixHint
+    ? t("粘贴 API 密钥（{0} 开头）", keyPrefixHint)
     : t("粘贴该连接的 API 密钥");
 }
 
