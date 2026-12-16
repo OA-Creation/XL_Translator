@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -271,6 +272,67 @@ def _extract_number_tokens(text: str) -> tuple[str, ...]:
         if len(digits) >= 2 or "." in tok or "," in tok or "/" in tok or ":" in tok:
             out.append(tok)
     return tuple(out)
+
+
+_SINGLE_DIGIT_TOKEN_RE = re.compile(r"(?<![\d.,:/-])(\d)(?![\d.,:/-])")
+_STANDALONE_SINGLE_VALUE_RE = re.compile(
+    r"^\s*(\d)\s*(?:(?:KD|USD|EUR|RMB|CNY|SAR|AED|GBP|JPY|KG|TON|T|MT|PCS|BAGS?|吨|公斤|千克|袋|件|箱|个|台|套|包|支|根|米|m|cm|mm|%)\.?)?\s*$",
+    re.IGNORECASE,
+)
+_SERIAL_COL_HEADER_RE = re.compile(
+    r"^(?:no\.?|#|s/?n|sr\.?(?:\s*no\.?)?|item(?:\s*no\.?)?|seq\.?|line|序号|序|编号|项次|项号|行号|م|الرقم)$",
+    re.IGNORECASE,
+)
+_DATA_VALUE_LABEL_KEYS: frozenset[str] = frozenset(
+    {
+        "qty",
+        "unit_price",
+        "weight",
+        "total",
+        "invoice_no",
+        "ref_no",
+        "reg_no",
+        "civil_id",
+        "hs_code",
+        "tax_no",
+        "customer_id",
+        "order_no",
+    }
+)
+_PAGE_NUM_LINE_RE = re.compile(
+    r"^\s*(?:[-–—]?\s*\d{1,4}\s*[-–—]?|page\s*\d{1,4}(?:\s*(?:of|/)\s*\d{1,4})?|第\s*\d{1,4}\s*页(?:\s*/\s*共\s*\d{1,4}\s*页)?|\d{1,4}\s*/\s*\d{1,4})\s*$",
+    re.IGNORECASE,
+)
+_MATH_OR_CODE_CUE_RE = re.compile(
+    r"[=←→≤≥<>+−∂∈⊆∉∪∩∀∃{}\^_∑∫λαβσψφντ∆·]|\b(?:def|return|for|while|if|range|pop|sin|cos|exp|tan|log|lim)\b"
+)
+_STRUCTURAL_SINGLE_PREFIX_RE = re.compile(
+    r"(?:figure|fig\.?|table|tab\.?|algorithm|alg\.?|theorem|thm\.?|definition|def\.?|exercise|ex\.?|"
+    r"section|sec\.?|chapter|ch\.?|paragraph|para\.?|step|part|item|page|p\.?|vol\.?|no\.?|"
+    r"图|表|算法|定理|定义|例|练习|习题|第|节|章|段|段落|步|步骤|页|行|条|项|卷)\s*$",
+    re.IGNORECASE,
+)
+_STRUCTURAL_SINGLE_SUFFIX_RE = re.compile(
+    r"^\s*(?:st|nd|rd|th|[.):、]|区|号|楼|层|室|栋|幢|单元|节|章|段|步|页|行|条|项|版|类|级|等|代|期|次|倍|年|月|日|周|天|时|分|秒)",
+    re.IGNORECASE,
+)
+_DATE_PARTS_RE = re.compile(
+    r"(?:\b(\d{4})[./-](\d{1,2})[./-](\d{1,2})\b|\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b|(\d{4})\s*年\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*日)?|(\d{1,2})\s*月\s*(\d{1,2})\s*日)"
+)
+
+
+def _extract_single_digit_tokens(text: str) -> tuple[str, ...]:
+    norm = _normalize_for_numbers(text)
+    return tuple(m.group(1) for m in _SINGLE_DIGIT_TOKEN_RE.finditer(norm))
+
+
+def _extract_all_number_tokens(text: str) -> tuple[str, ...]:
+    """返回文本中所有数字 token（包含 2 位以上数字/小数，以及独立单位数字 0–9）。"""
+    multi = list(_extract_number_tokens(text))
+    for d in _extract_single_digit_tokens(text):
+        if d not in multi:
+            multi.append(d)
+    return tuple(multi)
 
 
 def _detect_unit_kind(text: str) -> str:
@@ -719,7 +781,7 @@ def extract_ocr_items(
             digit_passes.append(_run_ocr_on_image(image, ocr_reader, packs=(), own="", force_long_edge=2000.0))
         for digit_rows in digit_passes:
             for dr in digit_rows:
-                d_nums = _extract_number_tokens(dr["source_text"])
+                d_nums = _extract_all_number_tokens(dr["source_text"])
                 if not d_nums:
                     continue
                 if all(_is_pure_zero_token(t) for t in d_nums) and not _norm_label_cmp(dr["source_text"]):
@@ -731,7 +793,7 @@ def extract_ocr_items(
                     iou = _box_iou(er_box, dbox)
                     overlap = _box_overlap_ratio(er_box, dbox)
                     if iou >= 0.45:
-                        er_toks = _extract_number_tokens(er["source_text"])
+                        er_toks = _extract_all_number_tokens(er["source_text"])
                         er_keys = {_strict_num_key(t) for t in er_toks}
                         new_toks = [
                             t for t in d_nums
@@ -744,9 +806,14 @@ def extract_ocr_items(
                         matched_existing = True
                         break
                     if overlap >= 0.50:
-                        er_toks = _extract_number_tokens(er["source_text"])
+                        er_toks = _extract_all_number_tokens(er["source_text"])
                         if er_toks and all(
-                            any(_strict_num_key(t) == _strict_num_key(et) or _is_truncated_token_of(t, et) for et in er_toks)
+                            any(
+                                _strict_num_key(t) == _strict_num_key(et)
+                                or _is_truncated_token_of(t, et)
+                                or (len(_digits_only(t)) == 1 and _digits_only(t) in _digits_only(et))
+                                for et in er_toks
+                            )
                             for t in d_nums
                         ):
                             matched_existing = True
@@ -950,19 +1017,21 @@ def _collapse_group(group: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _attach_neighbor_labels(items: list[OcrItem]) -> None:
-    """为纯数值框挂接同行紧邻或正上方表头标签（例如「单价」下方「64 KD」或「发票号」右侧「7027185045」）。"""
+    """为纯数值框（含单元格内的单个数字如「1」）挂接同行紧邻或正上方表头标签（例如「数量」下方「1」、「单价」下方「64 KD」）。"""
     label_candidates = [
         it
         for it in items
         if not it.is_watermark
         and it.rotation % 180 == 0
         and not it.numbers
-        and (it.label_key or len(_norm_label_cmp(it.text)) >= 2)
+        and not _extract_single_digit_tokens(it.text)
+        and (it.label_key or len(_norm_label_cmp(it.text)) >= 2 or _SERIAL_COL_HEADER_RE.match(it.text.strip()))
     ]
     if not label_candidates:
         return
     for it in items:
-        if it.label_key or it.label_text or not it.numbers or it.rotation % 180 != 0:
+        has_any_num = bool(it.numbers or _extract_single_digit_tokens(it.text))
+        if it.label_key or it.label_text or not has_any_num or it.rotation % 180 != 0:
             continue
         x0, y0, x1, y1 = it.box
         h = max(8.0, y1 - y0)
@@ -973,20 +1042,23 @@ def _attach_neighbor_labels(items: list[OcrItem]) -> None:
             cx0, cy0, cx1, cy1 = cand.box
             ch = max(8.0, cy1 - cy0)
             cyc = (cy0 + cy1) * 0.5
-            # 同行左侧或右侧（兼顾 LTR 与 RTL）
+            cand_is_known = bool(cand.label_key or _SERIAL_COL_HEADER_RE.match(cand.text.strip()))
+            cand_has_colon = cand.text.rstrip().endswith((":", "："))
+            # 同行左侧或右侧（兼顾 LTR 与 RTL）；无冒号且非标准标签的普通文字（如表格「描述」列内容）加惩罚，避免抢走正上方表头
             if abs(yc - cyc) <= 0.85 * max(h, ch):
                 horiz_gap = x0 - cx1 if cx1 <= x0 + 6.0 else (cx0 - x1 if x1 <= cx0 + 6.0 else -1.0)
                 if 0.0 <= horiz_gap <= 9.0 * max(h, ch):
-                    score = horiz_gap
+                    penalty = 0.0 if (cand_is_known or cand_has_colon) else 5.0 * max(h, ch)
+                    score = horiz_gap + penalty
                     if score < best_score:
                         best_score = score
                         best_cand = cand
-            # 正上方（如表格表头或两行字段）
+            # 正上方（如表格表头或两行字段；兼容多行说明拉高的表格行）
             if cy1 <= y0 + 4.0:
                 vgap = y0 - cy1
                 h_overlap = min(x1, cx1) - max(x0, cx0)
-                if 0.0 <= vgap <= 4.5 * max(h, ch) and h_overlap >= -0.5 * max(h, ch):
-                    score = vgap + 2.5 * max(h, ch)
+                if 0.0 <= vgap <= 6.0 * max(h, ch) and h_overlap >= -0.6 * max(h, ch):
+                    score = vgap + (1.0 if cand_is_known else 2.5) * max(h, ch)
                     if score < best_score:
                         best_score = score
                         best_cand = cand
@@ -2036,7 +2108,7 @@ def _classify_spot_severity(
     硬底线：绝不把真实错数、漏数、错单位、错编号或自造句降级为 cosmetic；
     只有在译图实际内容已被确认正确（仅因 OCR 截断、字形误读如 96S↔965、或纯零水印杂点产生）时才标 cosmetic。
     """
-    if spot.kind in {"unit_mismatch", "invented_sentence"}:
+    if spot.kind in {"unit_mismatch", "invented_sentence", "unverified_number"}:
         return "error"
 
     if spot.kind == "missing_number":
@@ -2100,22 +2172,667 @@ def _classify_spot_severity(
 
 
 def _dedupe_spots(spots: Sequence[ReviewSpot]) -> list[ReviewSpot]:
+    """去重同一位置的重复标注，但保留位于不同边界框的多处同类错误（如表格数量栏与单价栏各凭空印出 1 个「1」）。"""
     out: list[ReviewSpot] = []
-    seen_keys: set[tuple[str, str]] = set()
     for sp in spots:
-        key = (sp.source_value.strip(), sp.printed_value.strip())
-        if key in seen_keys:
-            continue
-        if sp.box_px is not None and any(
-            ex.box_px is not None
-            and _box_overlap_ratio(sp.box_px, ex.box_px) >= 0.70
-            and ex.printed_value == sp.printed_value
-            for ex in out
-        ):
-            continue
-        seen_keys.add(key)
-        out.append(sp)
+        s_src = sp.source_value.strip()
+        s_prt = sp.printed_value.strip()
+        is_dup = False
+        for ex in out:
+            same_pair = ex.source_value.strip() == s_src and ex.printed_value.strip() == s_prt
+            if sp.box_px is None or ex.box_px is None:
+                if same_pair:
+                    is_dup = True
+                    break
+            else:
+                ov = _box_overlap_ratio(sp.box_px, ex.box_px)
+                if same_pair and ov >= 0.30:
+                    is_dup = True
+                    break
+                if ov >= 0.70 and ex.printed_value.strip() == s_prt:
+                    is_dup = True
+                    break
+        if not is_dup:
+            out.append(sp)
     return out
+
+
+# ── 步骤 4b：译图印出数字全量反查（含表格单元格内的单个数字如「1」，只加红框不改其他规则） ──
+
+
+def _build_items_from_ocr_rows(
+    raw_rows: Sequence[dict[str, Any]],
+    img_size: tuple[int, int],
+    *,
+    approved_targets: Sequence[str] = (),
+) -> list[OcrItem]:
+    """把已有的 OCR 原始行列表组装成带邻居/表头标签的 OcrItem 列表（零额外 OCR 调用）。"""
+    img_w, img_h = img_size
+    cleaned: list[dict[str, Any]] = []
+    for r in raw_rows:
+        txt = str(r.get("source_text") or "").strip()
+        box = r.get("display_box")
+        if not txt or not _box_valid(box):
+            continue
+        cleaned.append(
+            {
+                "source_text": txt,
+                "display_box": _clamp_box(box, img_w, img_h),
+                "display_rotation": int(r.get("display_rotation") or 0),
+                "origin": str(r.get("origin") or "ocr"),
+                "unsure_numeric": bool(r.get("unsure_numeric")),
+                "ocr_vision_digit_conflict": bool(r.get("ocr_vision_digit_conflict")),
+                **({"words": r["words"]} if isinstance(r.get("words"), list) else {}),
+            }
+        )
+    if not cleaned:
+        return []
+
+    horizontal = [r for r in cleaned if int(r.get("display_rotation") or 0) % 180 == 0]
+    rotated = [r for r in cleaned if int(r.get("display_rotation") or 0) % 180 != 0]
+    horizontal.sort(key=lambda r: ((r["display_box"][1] + r["display_box"][3]) * 0.5, r["display_box"][0]))
+
+    lines: list[list[dict[str, Any]]] = []
+    for r in horizontal:
+        _x0, y0, _x1, y1 = r["display_box"]
+        h = y1 - y0
+        yc = (y0 + y1) * 0.5
+        placed = False
+        if h <= img_h * 0.08:
+            for line in reversed(lines[-6:]):
+                ly0 = min(item["display_box"][1] for item in line)
+                ly1 = max(item["display_box"][3] for item in line)
+                lh = ly1 - ly0
+                if lh > img_h * 0.08 or max(h, lh) > 2.0 * max(1.0, min(h, lh)):
+                    continue
+                lyc = (ly0 + ly1) * 0.5
+                overlap = min(y1, ly1) - max(y0, ly0)
+                if overlap >= 0.55 * min(h, lh) and abs(yc - lyc) <= 0.45 * min(h, lh):
+                    line.append(r)
+                    placed = True
+                    break
+        if not placed:
+            lines.append([r])
+
+    merged_rows: list[dict[str, Any]] = []
+    for line in lines:
+        line.sort(key=lambda r: r["display_box"][0])
+        group: list[dict[str, Any]] = [line[0]]
+        for r in line[1:]:
+            prev_x1 = max(item["display_box"][2] for item in group)
+            prev_h = max(item["display_box"][3] - item["display_box"][1] for item in group)
+            h = r["display_box"][3] - r["display_box"][1]
+            gap = r["display_box"][0] - prev_x1
+            if max(prev_h, h) <= 2.0 * max(1.0, min(prev_h, h)) and gap <= 0.65 * min(prev_h, h):
+                group.append(r)
+            else:
+                merged_rows.append(_collapse_group(group))
+                group = [r]
+        merged_rows.append(_collapse_group(group))
+    for r in rotated:
+        merged_rows.append(_collapse_group([r]))
+
+    items: list[OcrItem] = []
+    for mr in merged_rows:
+        text = str(mr["source_text"])
+        box = mr["display_box"]
+        parts = tuple(mr.get("parts") or ((text, box),))
+        words = mr.get("words")
+        nums = _extract_number_tokens(text)
+        unit_kind = _detect_unit_kind(text)
+        label_text, _ = _split_inline_label_and_value(text)
+        label_key = _canonical_label_key(label_text) or _canonical_label_key(text)
+        value_box = _compute_value_box(text, box, parts, words) if nums else box
+        items.append(
+            OcrItem(
+                text=text,
+                box=box,
+                rotation=int(mr.get("display_rotation") or 0),
+                numbers=nums,
+                unit_kind=unit_kind,
+                label_text=label_text,
+                label_key=label_key,
+                value_box=value_box,
+                parts=parts,
+                origin=str(mr.get("origin") or "ocr"),
+                unsure_numeric=bool(mr.get("unsure_numeric")),
+                ocr_vision_digit_conflict=bool(mr.get("ocr_vision_digit_conflict")),
+                is_watermark=False,
+            )
+        )
+    _attach_neighbor_labels(items)
+    return items
+
+
+def _collect_source_number_baseline(
+    source_texts: Sequence[str],
+    source_items: Sequence[OcrItem],
+) -> tuple[set[str], set[str], Counter[str], set[tuple[str, str]], set[str]]:
+    """从源页文本与源图 OCR 框构建核对基线。
+
+    返回 ``(multi_keys, date_parts, single_counts, label_singles, label_has_multi)``：
+    - ``multi_keys``：源页所有 >=2 位数字/小数严格键、斜杠/冒号子段及相邻拼接串（如电话号）；
+    - ``date_parts``：源页日期里拆出的年/月/日数字（含去前导零，如 05→5）；
+    - ``single_counts``：源页独立单位数字 0–9 的出现次数（取 source_texts 与 source_items 的逐数字最大值）；
+    - ``label_singles``：源页明确在某标签下出现的 ``(label_key, digit)``；
+    - ``label_has_multi``：源页某标签下存在多位数/小数的 ``label_key`` 集合。
+    """
+    multi_keys: set[str] = set()
+    date_parts: set[str] = set()
+    text_single_counts: Counter[str] = Counter()
+    item_single_counts: Counter[str] = Counter()
+    label_singles: set[tuple[str, str]] = set()
+    label_has_multi: set[str] = set()
+
+    def _ingest_text(raw: str, counter: Counter[str], label_key: str = "") -> None:
+        norm = _normalize_for_numbers(raw)
+        if not norm:
+            return
+        for tok in _extract_number_tokens(norm):
+            tk = _strict_num_key(tok)
+            if tk:
+                multi_keys.add(tk)
+                if label_key:
+                    label_has_multi.add(label_key)
+        raw_parts = _DIGITS_ONLY_RE.findall(norm)
+        for p in raw_parts:
+            if len(p) >= 2:
+                multi_keys.add(_strict_num_key(p))
+        # 相邻由空格或连字符隔开的整数拼接（如 +966 565659839 → 966565659839）
+        for m in re.finditer(r"(?<!\d)(\d+)(?:[\s\-–—]+(\d+)){1,3}(?!\d)", norm):
+            joined = "".join(_DIGITS_ONLY_RE.findall(m.group(0)))
+            if len(joined) >= 5:
+                multi_keys.add(_strict_num_key(joined))
+        # 日期组件（兼容 10/12/2026 ↔ 2026年12月10日、05/03/2026 ↔ 5月3日）
+        for dm in _DATE_PARTS_RE.finditer(norm):
+            for grp in dm.groups():
+                if grp:
+                    stripped = grp.lstrip("0") or "0"
+                    date_parts.add(grp)
+                    date_parts.add(stripped)
+                    if len(grp) >= 2:
+                        multi_keys.add(_strict_num_key(grp))
+        # 独立单数字（含斜杠/集合里的孤立单数字如 24814815/6、{1, 2}、1/2，但不拆 26161008573）
+        for m in _SINGLE_DIGIT_TOKEN_RE.finditer(norm):
+            d = m.group(1)
+            counter[d] += 1
+            if label_key:
+                label_singles.add((label_key, d))
+        for m in re.finditer(r"(?:^|[/,{(\s])(\d)(?=[/,})\s]|$)", norm):
+            d = m.group(1)
+            # 避免与上面 _SINGLE_DIGIT_TOKEN_RE 重复计数：只补算紧挨 '/' 的斜杠子段（如 /6、1/2）
+            s_idx, e_idx = m.start(1), m.end(1)
+            prev_ch = norm[s_idx - 1] if s_idx > 0 else ""
+            next_ch = norm[e_idx] if e_idx < len(norm) else ""
+            if prev_ch == "/" or next_ch == "/":
+                counter[d] += 1
+                if label_key:
+                    label_singles.add((label_key, d))
+
+    for stxt in source_texts:
+        lbl_txt, _ = _split_inline_label_and_value(stxt)
+        lkey = _canonical_label_key(lbl_txt) or _canonical_label_key(stxt)
+        _ingest_text(stxt, text_single_counts, lkey)
+
+    for si in source_items:
+        if si.is_watermark:
+            continue
+        _ingest_text(si.text, item_single_counts, si.label_key)
+
+    single_counts: Counter[str] = Counter()
+    for d in set(text_single_counts) | set(item_single_counts):
+        single_counts[d] = max(text_single_counts[d], item_single_counts[d])
+    return multi_keys, date_parts, single_counts, label_singles, label_has_multi
+
+
+def _is_page_number_box(text: str, box: tuple[float, float, float, float], img_h: int) -> bool:
+    if img_h <= 0:
+        return False
+    yc = (box[1] + box[3]) * 0.5
+    if not (yc < 0.08 * img_h or yc > 0.92 * img_h):
+        return False
+    return bool(_PAGE_NUM_LINE_RE.match(_normalize_for_numbers(text)))
+
+
+def _is_left_heading_or_list_digit(item: OcrItem, all_items: Sequence[OcrItem]) -> bool:
+    """判断单个数字框是否像章节/列表编号（如左侧孤立的「1」紧邻右侧单个标题「Introduction」或「Sequences」）。"""
+    if item.label_key in _DATA_VALUE_LABEL_KEYS:
+        return False
+    x0, y0, x1, y1 = item.box
+    h = max(8.0, y1 - y0)
+    yc = (y0 + y1) * 0.5
+    has_left_sibling = False
+    right_siblings = 0
+    has_right_heading = False
+    for other in all_items:
+        if other is item or other.is_watermark or other.rotation % 180 != 0:
+            continue
+        ox0, oy0, ox1, oy1 = other.box
+        oh = max(8.0, oy1 - oy0)
+        oyc = (oy0 + oy1) * 0.5
+        if abs(yc - oyc) > 0.70 * max(h, oh):
+            continue
+        if ox1 <= x0 + 4.0:
+            has_left_sibling = True
+        elif ox0 >= x1 - 4.0:
+            right_siblings += 1
+            if (ox0 - x1) <= 3.5 * max(h, oh) and not other.numbers and not _extract_single_digit_tokens(other.text) and len(_norm_label_cmp(other.text)) >= 2:
+                has_right_heading = True
+    # 多列表格行（右侧 >= 2 栏）绝不是章节标题
+    return has_right_heading and not has_left_sibling and right_siblings == 1
+
+
+def _is_near_math_or_code_item(item: OcrItem, all_items: Sequence[OcrItem]) -> bool:
+    """判断孤立单数字框是否紧挨公式/代码行（如分式分子 1、积分上下限 0/1）。"""
+    if _MATH_OR_CODE_CUE_RE.search(item.text):
+        return True
+    if item.label_key in _DATA_VALUE_LABEL_KEYS:
+        return False
+    x0, y0, x1, y1 = item.box
+    h = max(8.0, y1 - y0)
+    for other in all_items:
+        if other is item or other.is_watermark or other.rotation % 180 != 0:
+            continue
+        if not _MATH_OR_CODE_CUE_RE.search(other.text):
+            continue
+        ox0, oy0, ox1, oy1 = other.box
+        h_gap = max(0.0, max(x0 - ox1, ox0 - x1))
+        v_gap = max(0.0, max(y0 - oy1, oy0 - y1))
+        if h_gap <= 2.5 * h and v_gap <= 1.8 * h:
+            return True
+    return False
+
+
+def _is_single_digit_ocr_split(
+    digit: str,
+    item: OcrItem,
+    all_items: Sequence[OcrItem],
+    source_multi_keys: set[str],
+) -> bool:
+    """判断孤立单数字是否是同行紧邻数字的 OCR 拆块（如 1 + 955.810 → 1955.810、24814815 + 6 → 24814815/6）。"""
+    x0, y0, x1, y1 = item.box
+    h = max(8.0, y1 - y0)
+    yc = (y0 + y1) * 0.5
+    for other in all_items:
+        if other is item or other.is_watermark or other.rotation % 180 != 0:
+            continue
+        ox0, oy0, ox1, oy1 = other.box
+        oh = max(8.0, oy1 - oy0)
+        oyc = (oy0 + oy1) * 0.5
+        if abs(yc - oyc) > 0.70 * max(h, oh):
+            continue
+        gap = ox0 - x1 if ox0 >= x1 - 4.0 else (x0 - ox1 if x0 >= ox1 - 4.0 else -1.0)
+        if not (0.0 <= gap <= 2.0 * max(h, oh)):
+            continue
+        for otok in other.numbers:
+            combined = f"{digit}{otok}" if ox0 >= x1 - 4.0 else f"{otok}{digit}"
+            if _strict_num_key(combined) in source_multi_keys:
+                return True
+    return False
+
+
+def _is_structural_single_digit_in_text(norm_text: str, match: re.Match[str]) -> bool:
+    """判断行内单数字是否属于列表项、公式编号、文献引用、图表编号、日期或地址序号。"""
+    s_idx, e_idx = match.start(1), match.end(1)
+    before = norm_text[:s_idx]
+    after = norm_text[e_idx:]
+    if before.rstrip().endswith(("(", "[")) and after.lstrip().startswith((")", "]")):
+        return True
+    if not before.strip() and re.match(r"^\s*[.):、]", after):
+        return True
+    if _STRUCTURAL_SINGLE_PREFIX_RE.search(before):
+        return True
+    if _STRUCTURAL_SINGLE_SUFFIX_RE.match(after):
+        return True
+    return False
+
+
+def _column_header_above(item: OcrItem, all_items: Sequence[OcrItem]) -> str:
+    """查找正上方表头文字（优先直接扫描正上方同列纯文字表头，其次退回行内「标签：值」标签）。"""
+    inline_lbl, _ = _split_inline_label_and_value(item.text)
+    if inline_lbl and (_canonical_label_key(inline_lbl) or _SERIAL_COL_HEADER_RE.match(inline_lbl.strip())):
+        return inline_lbl.strip()
+    x0, y0, x1, y1 = item.box
+    h = max(8.0, y1 - y0)
+    best_vgap = float("inf")
+    best_txt = ""
+    for cand in all_items:
+        if cand is item or cand.is_watermark or cand.rotation % 180 != 0:
+            continue
+        if cand.numbers or _extract_single_digit_tokens(cand.text):
+            continue
+        cx0, cy0, cx1, cy1 = cand.box
+        ch = max(8.0, cy1 - cy0)
+        if cy1 > y0 + 4.0:
+            continue
+        vgap = y0 - cy1
+        h_overlap = min(x1, cx1) - max(x0, cx0)
+        if 0.0 <= vgap <= 6.0 * max(h, ch) and h_overlap >= -0.6 * max(h, ch):
+            if vgap < best_vgap:
+                best_vgap = vgap
+                best_txt = cand.text.strip()
+    if best_txt:
+        return best_txt
+    return item.label_text.strip() if item.label_text else ""
+
+
+def _count_horizontal_row_siblings(item: OcrItem, all_items: Sequence[OcrItem]) -> int:
+    """统计同一水平行上的其他非水印框数量（>=2 说明处于多列表格行内）。"""
+    _x0, y0, _x1, y1 = item.box
+    h = max(8.0, y1 - y0)
+    yc = (y0 + y1) * 0.5
+    count = 0
+    for other in all_items:
+        if other is item or other.is_watermark or other.rotation % 180 != 0:
+            continue
+        _ox0, oy0, _ox1, oy1 = other.box
+        oh = max(8.0, oy1 - oy0)
+        oyc = (oy0 + oy1) * 0.5
+        if abs(yc - oyc) <= max(h, oh) * 1.1:
+            count += 1
+    return count
+
+
+def _extract_inline_value_single_digit(item: OcrItem) -> str:
+    """提取独立单数字单元格（如「1」「1 KD」「1 袋」）或带数据标签冒号的单数字值（如「数量：1」）。"""
+    norm = _normalize_for_numbers(item.text).strip()
+    m = _STANDALONE_SINGLE_VALUE_RE.match(norm)
+    if m:
+        return m.group(1)
+    if item.label_key in _DATA_VALUE_LABEL_KEYS:
+        _lbl, val = _split_inline_label_and_value(norm)
+        if val:
+            vm = _STANDALONE_SINGLE_VALUE_RE.match(val.strip())
+            if vm:
+                return vm.group(1)
+    return ""
+
+
+def find_unverified_printed_numbers(
+    *,
+    source_texts: Sequence[str],
+    redrawn_items: Sequence[OcrItem],
+    img_size: tuple[int, int],
+    source_items: Sequence[OcrItem] = (),
+    existing_spots: Sequence[ReviewSpot] = (),
+    page_number: int = 0,
+) -> list[ReviewSpot]:
+    """反向核对译图印出的每一个数字（含表格单元格内的单个数字如「1」）是否都能在原文数字里找到。
+
+    只产出标红「待复核」用的 ReviewSpot，不改写其他规则、不触发重绘或整页回退。
+    排除页码、列表/章节/公式/图表编号、原文已有日期组件、数学/代码表达式与 OCR 拆块噪点。
+    """
+    if not source_texts and not source_items:
+        return []
+    non_wm = [it for it in redrawn_items if not it.is_watermark]
+    if not non_wm:
+        return []
+
+    _img_w, img_h = img_size
+    source_multi_keys, source_date_parts, source_single_counts, source_label_singles, source_label_has_multi = (
+        _collect_source_number_baseline(source_texts, source_items)
+    )
+    redrawn_multi_keys = {
+        _strict_num_key(t)
+        for it in non_wm
+        for t in _item_raw_number_tokens(it)
+        if len(_digits_only(t)) >= 2 or "." in t
+    }
+
+    horiz_heights = sorted(
+        max(6.0, it.box[3] - it.box[1])
+        for it in non_wm
+        if it.rotation % 180 == 0
+    )
+    median_h = horiz_heights[len(horiz_heights) // 2] if horiz_heights else 24.0
+
+    def _already_covered(printed_val: str, box: tuple[float, float, float, float]) -> bool:
+        pv_key = _strict_num_key(printed_val)
+        for sp in existing_spots:
+            if sp.box_px is None:
+                continue
+            if _box_overlap_ratio(box, sp.box_px) >= 0.45 and (
+                sp.printed_value.strip() == printed_val
+                or (pv_key and _strict_num_key(sp.printed_value) == pv_key)
+            ):
+                return True
+        return False
+
+    found_spots: list[ReviewSpot] = []
+
+    # 1. 多位数字与小数反查（兜底未被 compare_numbers 覆盖的译图凭空数字）
+    for it in non_wm:
+        if _is_page_number_box(it.text, it.box, img_h):
+            continue
+        norm = _normalize_for_numbers(it.text)
+        for tok in it.numbers:
+            if _is_pure_zero_token(tok):
+                continue
+            tk = _strict_num_key(tok)
+            td = _digits_only(tok)
+            if not tk or not td:
+                continue
+            if tk in source_multi_keys or tok in source_date_parts or td in source_date_parts:
+                continue
+            if page_number > 0 and td == str(page_number) and _is_page_number_box(it.text, it.box, img_h):
+                continue
+            # 复合串（如日期 10/12/2026、电话 24814815/6）的各段均在原文中出现则放行
+            sub_parts = _DIGITS_ONLY_RE.findall(tok)
+            if len(sub_parts) >= 2 and all(
+                (_strict_num_key(p) in source_multi_keys if len(p) >= 2 else source_single_counts.get(p, 0) > 0)
+                or p in source_date_parts
+                or (p.lstrip("0") or "0") in source_date_parts
+                for p in sub_parts
+            ):
+                continue
+            # 完整原文数字已在译图完好存在时，截断子串属于 OCR 拆块，不判为凭空数字
+            if len(td) >= 4 and any(
+                _is_truncated_token_of(tok, rk) and rk in source_multi_keys
+                for rk in redrawn_multi_keys
+            ):
+                continue
+            # 2–3 位紧邻 OCR 易混字母（如 (+96S) 实为 (+965)）属于 OCR 字形噪声，不判为凭空数字
+            if 2 <= len(td) <= 3 and any(
+                td in m.group(0)
+                and any(ch.isalpha() for ch in m.group(0))
+                and _strict_num_key(m.group(0).translate(_OCR_CONFUSABLE_TRANS)) in source_multi_keys
+                for m in _ALNUM_CONFUSABLE_RE.finditer(norm)
+            ):
+                continue
+            tok_box = _compute_value_box(it.text, it.box, it.parts, None, tok)
+            if _already_covered(tok, tok_box):
+                continue
+            col_lbl = _column_header_above(it, non_wm)
+            reason = f"译图「{col_lbl}」栏印出的数字在原文中未找到" if col_lbl and len(col_lbl) <= 12 else "译图印出的数字在原文中未找到"
+            found_spots.append(
+                ReviewSpot(
+                    source_value="（原文无此数字）",
+                    printed_value=tok,
+                    reason=reason,
+                    box_px=tok_box,
+                    kind="unverified_number",
+                    severity="error",
+                )
+            )
+
+    # 2. 独立单数字（0–9）反查：重点抓表格单元格内凭空冒出的「1」（如 v2 数量栏与单价栏的「1」），
+    #    同时严格排除页码、序号列、列表/章节/公式/图表编号、日期、数学代码与表格竖线误认。
+    serial_counts: Counter[str] = Counter()
+    # 记录待裁决的非序号单数字候选：(item, digit, col_header, is_value_col, in_table_row)
+    single_candidates: list[tuple[OcrItem, str, str, bool, bool]] = []
+
+    for it in non_wm:
+        if it.rotation % 180 != 0:
+            continue
+        if _is_page_number_box(it.text, it.box, img_h):
+            continue
+        digit = _extract_inline_value_single_digit(it)
+        if not digit:
+            continue
+        norm = _normalize_for_numbers(it.text).strip()
+        # 过滤竖向表格边框线 `|` 被 OCR 误认成 `1` 或 `0`
+        bw = max(1.0, it.box[2] - it.box[0])
+        bh = max(1.0, it.box[3] - it.box[1])
+        if norm in {"1", "0"} and (bh > 2.4 * median_h or bh / bw > 4.2):
+            continue
+        # 先识别表格「序号/No」列（计入 serial_counts 扣减原文单数字预算，绝不跳过计数）
+        col_hdr = _column_header_above(it, non_wm)
+        if col_hdr and _SERIAL_COL_HEADER_RE.match(col_hdr):
+            serial_counts[digit] += 1
+            continue
+        # 过滤结构化编号、章节左数字、公式/代码附近与 OCR 拆块
+        m_first = _SINGLE_DIGIT_TOKEN_RE.search(norm)
+        if m_first is not None and _is_structural_single_digit_in_text(norm, m_first):
+            continue
+        if _is_left_heading_or_list_digit(it, non_wm):
+            continue
+        if _is_near_math_or_code_item(it, non_wm):
+            continue
+        if _is_single_digit_ocr_split(digit, it, non_wm, source_multi_keys):
+            continue
+
+        is_value_col = it.label_key in _DATA_VALUE_LABEL_KEYS or _canonical_label_key(col_hdr) in _DATA_VALUE_LABEL_KEYS
+        in_table_row = _count_horizontal_row_siblings(it, non_wm) >= 2
+        single_candidates.append((it, digit, col_hdr, is_value_col, in_table_row))
+
+    # 按数字分组统计非序号候选次数，并与原文单数字预算对比
+    cand_by_digit: dict[str, list[tuple[OcrItem, str, str, bool, bool]]] = {}
+    for cand in single_candidates:
+        cand_by_digit.setdefault(cand[1], []).append(cand)
+
+    for digit, cands in cand_by_digit.items():
+        src_cnt = source_single_counts.get(digit, 0)
+        rem_budget = max(0, src_cnt - serial_counts.get(digit, 0))
+        # 先区分明确异常的数据值栏与普通表格行；若超过剩余预算，优先标出数据值栏中的凭空数字
+        flagged_items: list[tuple[OcrItem, str, str]] = []
+        for it, d, col_hdr, is_value_col, in_table_row in cands:
+            lkey = it.label_key or _canonical_label_key(col_hdr)
+            if src_cnt == 0:
+                # 原文完全没有该独立单数字（也不在原文日期组件里）
+                if d in source_date_parts and not is_value_col and not in_table_row:
+                    continue
+                if is_value_col or in_table_row or len(_normalize_for_numbers(it.text).strip()) >= 2:
+                    flagged_items.append((it, d, col_hdr))
+            elif is_value_col:
+                # 位于数量/单价/重量/总计等数据值栏：原文同栏并未写该单数字，且超出剩余预算或原文该栏本是多数值
+                if (lkey, d) not in source_label_singles and (
+                    len(cands) > rem_budget or lkey in source_label_has_multi
+                ):
+                    flagged_items.append((it, d, col_hdr))
+            elif in_table_row and len(cands) > rem_budget:
+                # 多列表格行内出现次数超过原文非序号预算
+                flagged_items.append((it, d, col_hdr))
+
+        for it, d, col_hdr in flagged_items:
+            use_val_box = bool(
+                it.label_text
+                and it.value_box[2] > it.value_box[0] + 1.0
+                and it.value_box[3] > it.value_box[1] + 1.0
+            )
+            box: tuple[float, float, float, float] = it.value_box if use_val_box else it.box
+            if _already_covered(d, box):
+                continue
+            reason = (
+                f"译图「{col_hdr}」栏印出的数字在原文中未找到"
+                if col_hdr and len(col_hdr) <= 12
+                else "译图印出的数字在原文中未找到"
+            )
+            found_spots.append(
+                ReviewSpot(
+                    source_value="（原文无此数字）",
+                    printed_value=d,
+                    reason=reason,
+                    box_px=box,
+                    kind="unverified_number",
+                    severity="error",
+                )
+            )
+
+    return found_spots
+
+
+def mark_unverified_numbers_on_page(
+    translated_image_path: Path | str,
+    output_path: Path | str,
+    *,
+    ocr_rows: Sequence[dict[str, Any]],
+    ocr_image_size: tuple[int, int],
+    check_ctx: PageTextCheckContext | None,
+    page_number: int = 0,
+) -> OcrPatchResult:
+    """仅对已缓存 OCR 结果的干净重绘页做「印出数字反查」并加红框（零额外 OCR、零重绘、零回退）。
+
+    若译图全部印出数字都能在原文中找到，不改图、不加标记，返回 ``applied=False``。
+    """
+    if check_ctx is None or not ocr_rows:
+        return OcrPatchResult(applied=False, recheck_passed=True)
+    red_path = Path(translated_image_path)
+    out_path = Path(output_path)
+    if not red_path.is_file():
+        return OcrPatchResult(applied=False, recheck_passed=True)
+
+    with Image.open(red_path) as im:
+        img_w, img_h = im.size
+        sx = img_w / float(max(1, ocr_image_size[0]))
+        sy = img_h / float(max(1, ocr_image_size[1]))
+        scaled_rows: list[dict[str, Any]] = []
+        for r in ocr_rows:
+            b = r.get("display_box")
+            if not _box_valid(b):
+                continue
+            scaled_rows.append(
+                {
+                    **r,
+                    "display_box": (
+                        float(b[0]) * sx,
+                        float(b[1]) * sy,
+                        float(b[2]) * sx,
+                        float(b[3]) * sy,
+                    ),
+                }
+            )
+        redrawn_items = _build_items_from_ocr_rows(
+            scaled_rows,
+            (img_w, img_h),
+            approved_targets=list(getattr(check_ctx, "approved_targets", ()) or ()),
+        )
+        src_boxes = list(getattr(check_ctx, "source_boxes", ()) or ())
+        src_size = getattr(check_ctx, "source_box_page_size", (0.0, 0.0))
+        source_items: list[OcrItem] = []
+        if src_boxes and src_size and src_size[0] > 0 and src_size[1] > 0:
+            source_items = _build_items_from_ocr_rows(
+                src_boxes,
+                (int(round(src_size[0])), int(round(src_size[1]))),
+            )
+
+        spots = find_unverified_printed_numbers(
+            source_texts=list(check_ctx.source_texts or ()),
+            source_items=source_items,
+            redrawn_items=redrawn_items,
+            img_size=(img_w, img_h),
+            page_number=page_number,
+        )
+        spots = _dedupe_spots(spots)
+        if not spots:
+            return OcrPatchResult(applied=False, recheck_passed=True)
+
+        marked_im = im.convert("RGB")
+        numbered = draw_review_markers(marked_im, spots)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        marked_im.save(out_path, format="PNG")
+
+    summary_pairs = "；".join(f"译图「{sp.printed_value}」" for sp in numbered[:4])
+    if len(numbered) > 4:
+        summary_pairs += f" 等共 {len(numbered)} 处"
+    return OcrPatchResult(
+        applied=True,
+        recheck_passed=False,
+        replaced_count=0,
+        watermark_replaced_count=0,
+        patched_image_path=str(out_path),
+        review_spots=numbered,
+        message=f"译图发现 {len(numbered)} 处原文未找到的数字（{summary_pairs}），已原地标为待复核，请核对数字",
+    )
 
 
 def replace_mismatched_regions_by_ocr(
@@ -2127,6 +2844,7 @@ def replace_mismatched_regions_by_ocr(
     check_ctx: PageTextCheckContext | None,
     target_lang: str = "zh",
     document_context: str = "",
+    page_number: int = 0,
 ) -> OcrPatchResult:
     """对重绘重试后仍不一致的译图执行双图 OCR 定位替换、二次 OCR 复检与原位「待复核」标注。
 
@@ -2396,6 +3114,17 @@ def replace_mismatched_regions_by_ocr(
                 kind="invented_sentence",
             )
         )
+
+    # 反向全量核对译图印出的每一个数字（含表格单元格内的单个数字如「1」）是否能在原文找到；找不到即标红框
+    unverified_spots = find_unverified_printed_numbers(
+        source_texts=source_texts,
+        source_items=source_items,
+        redrawn_items=recheck_items,
+        img_size=patched_im.size,
+        existing_spots=final_spots,
+        page_number=page_number,
+    )
+    final_spots.extend(unverified_spots)
 
     final_spots = _dedupe_spots(final_spots)
 

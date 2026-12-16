@@ -229,10 +229,12 @@ class PdfImageGenerationMixin:
                     if isinstance(doc_ctx_map, dict):
                         with self._page_text_lock:
                             doc_ctx_map[(str(page_source), int(page_record.page_number))] = str(document_context or "")
+                cache_key = (str(page_source), int(page_record.page_number)) if page_source else None
                 verdict = self._verify_redrawn_page_content(
                     image_bytes,
                     check_ctx,
                     document_context=document_context,
+                    cache_key=cache_key,
                 )
                 if verdict.has_issues:
                     flagged_quality = _with_content_verdict(quality, verdict)
@@ -703,11 +705,23 @@ class PdfImageGenerationMixin:
         check_ctx: Any,
         *,
         document_context: str = "",
+        cache_key: tuple[str, int] | None = None,
     ) -> Any:
         """用本地文字识别（若已安装）检查重绘页数字、单位与自造句；零模型调用。"""
-        from core.pdf_image_number_guard import verify_redrawn_page
+        from core.pdf_image_number_guard import merge_ocr_rows_to_lines, verify_redrawn_page
 
-        output_texts = self._read_redrawn_image_texts(image_bytes)
+        ocr_res = self._read_redrawn_image_ocr(image_bytes)
+        if ocr_res is None:
+            output_texts: list[str] | None = None
+        else:
+            rows, orig_size = ocr_res
+            if cache_key is not None:
+                cache_map: dict[tuple[str, int], tuple[list[dict[str, Any]], tuple[int, int]]] = (
+                    self.__dict__.setdefault("_redrawn_ocr_cache", {})
+                )
+                with self._page_text_lock:
+                    cache_map[cache_key] = (rows, orig_size)
+            output_texts = merge_ocr_rows_to_lines(rows)
         return verify_redrawn_page(
             source_texts=check_ctx.source_texts,
             approved_targets=check_ctx.approved_targets,
@@ -718,8 +732,10 @@ class PdfImageGenerationMixin:
             has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)),
         )
 
-    def _read_redrawn_image_texts(self: PdfImageTranslationRunner, image_bytes: bytes) -> list[str] | None:
-        """用本地 PP-OCR 读出重绘页图里的文字行；未安装识别组件或读取失败时返回 None。"""
+    def _read_redrawn_image_ocr(
+        self: PdfImageTranslationRunner, image_bytes: bytes
+    ) -> tuple[list[dict[str, Any]], tuple[int, int]] | None:
+        """用本地 PP-OCR 读出重绘页图里的文字框（坐标已折算回原图尺寸）；未安装识别组件或读取失败时返回 None。"""
         hooks = self._inplace_hooks or self._page_text_hooks
         ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
         if ocr_reader is None:
@@ -733,13 +749,15 @@ class PdfImageGenerationMixin:
         try:
             with Image.open(BytesIO(image_bytes)) as img:
                 gray = img.convert("L")
-            long_edge = max(gray.size)
+            orig_w, orig_h = gray.size
+            long_edge = max(orig_w, orig_h)
             if 0 < long_edge < 2000:
                 scale = 2200.0 / long_edge
                 gray = gray.resize(
-                    (max(1, int(round(gray.width * scale))), max(1, int(round(gray.height * scale)))),
+                    (max(1, round(orig_w * scale)), max(1, round(orig_h * scale))),
                     Image.Resampling.BICUBIC,
                 )
+            work_w, work_h = gray.size
             target_code = str(self._settings.pdf.target_lang or "zh").split("-")[0].casefold()
             available = frozenset(getattr(ocr_reader, "packs", None) or ())
             pack = PACK_FOR_LANG.get(target_code)
@@ -751,9 +769,32 @@ class PdfImageGenerationMixin:
         except Exception as exc:  # noqa: BLE001 - local OCR check must never fail a translated page
             _pit.logger.debug(f"[PDF] 重绘页本地文字核对失败，跳过本轮内容校验：{exc!r}")
             return None
+        sx = orig_w / float(max(1, work_w))
+        sy = orig_h / float(max(1, work_h))
+        scaled: list[dict[str, Any]] = []
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            item = dict(row)
+            box = row.get("display_box")
+            if isinstance(box, (list, tuple)) and len(box) == 4:
+                item["display_box"] = [
+                    float(box[0]) * sx,
+                    float(box[1]) * sy,
+                    float(box[2]) * sx,
+                    float(box[3]) * sy,
+                ]
+            scaled.append(item)
+        return scaled, (orig_w, orig_h)
+
+    def _read_redrawn_image_texts(self: PdfImageTranslationRunner, image_bytes: bytes) -> list[str] | None:
+        """用本地 PP-OCR 读出重绘页图里的文字行；未安装识别组件或读取失败时返回 None。"""
+        ocr_res = self._read_redrawn_image_ocr(image_bytes)
+        if ocr_res is None:
+            return None
         from core.pdf_image_number_guard import merge_ocr_rows_to_lines
 
-        return merge_ocr_rows_to_lines(rows or [])
+        return merge_ocr_rows_to_lines(ocr_res[0])
 
     def _apply_quality_flags(
         self: PdfImageTranslationRunner,

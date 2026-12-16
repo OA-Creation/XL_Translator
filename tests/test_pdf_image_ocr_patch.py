@@ -30,6 +30,8 @@ from core.pdf_image_number_guard import (
 )
 from core.pdf_image_ocr_patch import (
     PatchOp,
+    find_unverified_printed_numbers,
+    mark_unverified_numbers_on_page,
     number_pair_distance,
     paste_crop_soft_edge,
     render_review_comparison_image,
@@ -816,6 +818,265 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             self.assertEqual(page.quality_flags, [])
             self.assertEqual(page.ocr_patch_review_items, [])
             self.assertEqual(record_review_reasons(record), [])
+
+    def test_v2_invented_single_digit_1_in_quantity_and_price_columns_both_boxed_red(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 精确复现 #43 第 2 页 v2 表格：原文序号=1，数量=27 袋/22.735 吨，单价=86.0264 KD，总计=1,955.810 KD；
+            # 重绘表在「数量」和「单价」两栏各凭空印出单个数字「1」，必须只红框这两处而绝不误框「序号」栏的「1」。
+            src_im = Image.new("RGB", (1400, 1800), (248, 248, 248))
+            red_im = Image.new("RGB", (1400, 1800), (248, 248, 248))
+            src_path = root / "src_v2.png"
+            red_path = root / "red_v2.png"
+            out_patch = root / "out_v2_patch.png"
+            out_mark = root / "out_v2_mark.png"
+            src_im.save(src_path)
+            red_im.save(red_path)
+
+            src_rows = [
+                {"source_text": "No", "display_box": [120, 760, 170, 790]},
+                {"source_text": "Quantity", "display_box": [440, 760, 560, 790]},
+                {"source_text": "Price", "display_box": [600, 760, 680, 790]},
+                {"source_text": "Weight", "display_box": [720, 760, 820, 790]},
+                {"source_text": "Total", "display_box": [960, 760, 1080, 790]},
+                {"source_text": "1", "display_box": [135, 860, 155, 888]},
+                {"source_text": "27 كيس / 22.735 طن", "display_box": [430, 860, 570, 892]},
+                {"source_text": "86.0264 KD", "display_box": [595, 860, 695, 888]},
+                {"source_text": "22735 KG", "display_box": [720, 860, 825, 888]},
+                {"source_text": "1,955.810 KD", "display_box": [950, 860, 1100, 888]},
+            ]
+            # 译图表格：序号=1（合法）、描述、数量=1（凭空）、单价=1（凭空）、总计=1,955.810 KD
+            b_serial = (135, 860, 155, 888)
+            b_qty_1 = (490, 860, 510, 888)
+            b_price_1 = (630, 860, 650, 888)
+            red_rows = [
+                {"source_text": "序号", "display_box": [120, 760, 175, 790]},
+                {"source_text": "描述", "display_box": [240, 760, 380, 790]},
+                {"source_text": "数量", "display_box": [470, 760, 535, 790]},
+                {"source_text": "单价", "display_box": [610, 760, 675, 790]},
+                {"source_text": "总计", "display_box": [960, 760, 1040, 790]},
+                {"source_text": "1", "display_box": list(b_serial)},
+                {"source_text": "再生通用聚苯乙烯原料", "display_box": [220, 850, 410, 900]},
+                {"source_text": "1", "display_box": list(b_qty_1)},
+                {"source_text": "1", "display_box": list(b_price_1)},
+                {"source_text": "1,955.810 KD", "display_box": [950, 860, 1110, 888]},
+            ]
+
+            call_n = {"i": 0}
+
+            def fake_ocr(gray, _progress=None, **_kw):
+                call_n["i"] += 1
+                sx = gray.size[0] / 1400.0
+                sy = gray.size[1] / 1800.0
+                rows = src_rows if call_n["i"] == 1 else red_rows
+                return [
+                    {
+                        "source_text": r["source_text"],
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=[r["source_text"] for r in src_rows],
+                approved_targets=["序号", "数量", "单价", "总计", "1,955.810 KD"],
+                source_boxes=src_rows,
+                source_box_page_size=(1400.0, 1800.0),
+                has_ocr_source=True,
+            )
+
+            # 1) 完整 replace_mismatched_regions_by_ocr 路径：数量栏与单价栏的「1」都被红框标出，序号栏的「1」不被框
+            res = replace_mismatched_regions_by_ocr(
+                src_path, red_path, out_patch, ocr_reader=fake_ocr, check_ctx=ctx, page_number=2
+            )
+            self.assertTrue(res.applied)
+            self.assertFalse(res.recheck_passed)
+            unverified_ones = [
+                sp for sp in res.review_spots if sp.kind == "unverified_number" and sp.printed_value == "1"
+            ]
+            self.assertEqual(len(unverified_ones), 2, res.review_spots)
+            self.assertTrue(all(sp.severity == "error" and sp.source_value == "（原文无此数字）" for sp in unverified_ones))
+            with Image.open(out_patch) as marked_im:
+                self.assertEqual(
+                    _count_red_pixels(marked_im, (b_serial[0] - 20, b_serial[1] - 35, b_serial[2] + 30, b_serial[3] + 20)),
+                    0,
+                    "serial column '1' must NOT be boxed",
+                )
+                self.assertGreater(
+                    _count_red_pixels(marked_im, (b_qty_1[0] - 20, b_qty_1[1] - 35, b_qty_1[2] + 35, b_qty_1[3] + 20)),
+                    30,
+                    "invented '1' in 数量 column must be boxed red",
+                )
+                self.assertGreater(
+                    _count_red_pixels(marked_im, (b_price_1[0] - 20, b_price_1[1] - 35, b_price_1[2] + 35, b_price_1[3] + 20)),
+                    30,
+                    "invented '1' in 单价 column must be boxed red",
+                )
+
+            # 2) mark_unverified_numbers_on_page 路径（未触发重绘异常但缓存了 OCR 框）：同样抓出两处「1」
+            mark_res = mark_unverified_numbers_on_page(
+                red_path,
+                out_mark,
+                ocr_rows=red_rows,
+                ocr_image_size=(1400, 1800),
+                check_ctx=ctx,
+                page_number=2,
+            )
+            self.assertTrue(mark_res.applied)
+            self.assertEqual(len(mark_res.review_spots), 2, mark_res.review_spots)
+
+            # 3) 对照：若原文数量栏本身就是 Quantity=1，则译图 数量=1 不得误报
+            clean_src_rows = [
+                {"source_text": "No", "display_box": [120, 760, 170, 790]},
+                {"source_text": "Quantity", "display_box": [440, 760, 560, 790]},
+                {"source_text": "1", "display_box": [135, 860, 155, 888]},
+                {"source_text": "1", "display_box": [490, 860, 510, 888]},
+            ]
+            clean_red_rows = [
+                {"source_text": "序号", "display_box": [120, 760, 175, 790]},
+                {"source_text": "数量", "display_box": [470, 760, 535, 790]},
+                {"source_text": "1", "display_box": [135, 860, 155, 888]},
+                {"source_text": "1", "display_box": [490, 860, 510, 888]},
+            ]
+            clean_ctx = PageTextCheckContext(
+                source_texts=["No", "Quantity: 1", "1"],
+                source_boxes=clean_src_rows,
+                source_box_page_size=(1400.0, 1800.0),
+            )
+            clean_mark = mark_unverified_numbers_on_page(
+                red_path,
+                root / "out_clean_qty1.png",
+                ocr_rows=clean_red_rows,
+                ocr_image_size=(1400, 1800),
+                check_ctx=clean_ctx,
+                page_number=1,
+            )
+            self.assertFalse(clean_mark.applied)
+            self.assertEqual(clean_mark.review_spots, [])
+
+    def test_unverified_number_check_ignores_page_numbers_lists_dates_math_and_ocr_splits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            im = Image.new("RGB", (1200, 1600), (255, 255, 255))
+            red_path = root / "clean_academic.png"
+            im.save(red_path)
+
+            source_texts = [
+                "1 Introduction",
+                "Figure 1: Predicted temperature",
+                "1. First point",
+                "2. Second point",
+                "1: lo ← 0, hi ← n - 1",
+                "2: while lo <= hi do",
+                "Theorem 3.1",
+                "1 / (1 - r)",
+                "For example {1} ⊆ {1, 2}",
+                "Date: 10/12/2026 and 05/03/2026",
+                "Total: 1,955.810 KD",
+                "Tel: 24814815/6",
+            ]
+            red_rows = [
+                # 章节左编号（孤立单数字 + 右侧标题）
+                {"source_text": "1", "display_box": [80, 180, 98, 206]},
+                {"source_text": "引言概述", "display_box": [112, 180, 260, 206]},
+                # 图表/定理/公式/文献编号
+                {"source_text": "图 1：预测温度变化", "display_box": [80, 240, 380, 266]},
+                {"source_text": "定理 3.1", "display_box": [80, 290, 200, 316]},
+                {"source_text": "(1)", "display_box": [1040, 340, 1080, 366]},
+                {"source_text": "[2]", "display_box": [80, 380, 120, 406]},
+                # 列表与算法行号
+                {"source_text": "1. 第一条结论", "display_box": [80, 430, 320, 456]},
+                {"source_text": "2. 第二条结论", "display_box": [80, 470, 320, 496]},
+                {"source_text": "1: lo ← 0, hi ← n - 1", "display_box": [80, 520, 420, 546]},
+                # 数学分式分子 1（紧邻公式行）
+                {"source_text": "1", "display_box": [420, 580, 436, 604]},
+                {"source_text": "1 − r", "display_box": [400, 610, 460, 634]},
+                # 原文已有日期改写为中文日期
+                {"source_text": "2026年12月10日", "display_box": [80, 700, 280, 726]},
+                {"source_text": "5月3日", "display_box": [320, 700, 420, 726]},
+                # OCR 拆块：1,955.810 拆成 "1" + "955.810 KD"，24814815/6 拆成 "24814815" + "6"
+                {"source_text": "1", "display_box": [80, 780, 96, 806]},
+                {"source_text": "955.810 KD", "display_box": [104, 780, 240, 806]},
+                {"source_text": "24814815", "display_box": [320, 780, 440, 806]},
+                {"source_text": "6", "display_box": [450, 780, 466, 806]},
+                # 细长竖线边框被误认成 1（宽高比异常）
+                {"source_text": "1", "display_box": [700, 820, 706, 940]},
+                # 底边距页码（y > 92%）
+                {"source_text": "2", "display_box": [590, 1520, 610, 1546]},
+            ]
+            ctx = PageTextCheckContext(source_texts=source_texts, approved_targets=source_texts)
+            res = mark_unverified_numbers_on_page(
+                red_path,
+                root / "out_academic.png",
+                ocr_rows=red_rows,
+                ocr_image_size=(1200, 1600),
+                check_ctx=ctx,
+                page_number=2,
+            )
+            self.assertFalse(res.applied, res.review_spots)
+            self.assertTrue(res.recheck_passed)
+            self.assertEqual(res.review_spots, [])
+            # 直接调用 find_unverified_printed_numbers 也应返回空
+            from core.pdf_image_ocr_patch import _build_items_from_ocr_rows
+
+            items = _build_items_from_ocr_rows(red_rows, (1200, 1600))
+            self.assertEqual(
+                find_unverified_printed_numbers(
+                    source_texts=source_texts,
+                    redrawn_items=items,
+                    img_size=(1200, 1600),
+                    page_number=2,
+                ),
+                [],
+            )
+
+    def test_unflagged_page_with_invented_table_digit_gets_marked_without_extra_ocr_or_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            im = Image.new("RGB", (1200, 1600), (250, 250, 250))
+            ocr_calls = {"n": 0}
+
+            def counting_ocr(_gray, _progress=None, **_kw):
+                ocr_calls["n"] += 1
+                return []
+
+            ctx = PageTextCheckContext(
+                source_texts=["No", "Quantity", "1", "27 bags / 22.735 ton"],
+                approved_targets=["序号", "数量"],
+                has_ocr_source=True,
+            )
+            runner, record, page, prepared = self._make_runner_and_page(
+                root, src_im=im, red_im=im, ocr_reader=counting_ocr, flags=[], check_ctx=ctx
+            )
+            # 模拟 _verify_redrawn_page_content 留下的单次 OCR 缓存（无多位数错、仅数量栏凭空多出「1」）
+            cached_rows = [
+                {"source_text": "序号", "display_box": [120, 400, 180, 430]},
+                {"source_text": "数量", "display_box": [420, 400, 480, 430]},
+                {"source_text": "1", "display_box": [140, 490, 160, 518]},
+                {"source_text": "1", "display_box": [440, 490, 460, 518]},
+                {"source_text": "再生塑料", "display_box": [220, 490, 360, 518]},
+            ]
+            runner._redrawn_ocr_cache = {(str(record.source_path), 1): (cached_rows, (1200, 1600))}
+
+            with patch("core.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call fallback")):
+                runner._repair_image_number_mismatch_pages([prepared])
+                runner._refresh_file_record_counts(record)
+
+            # 零额外 OCR 调用，不回退整页，只画红框并写入报告条目
+            self.assertEqual(ocr_calls["n"], 0)
+            self.assertFalse(page.inplace_requested)
+            self.assertIn(PDF_QC_NUMBER_MISMATCH, page.quality_flags)
+            self.assertEqual(len(page.ocr_patch_review_items), 1)
+            self.assertEqual(page.ocr_patch_review_items[0]["source_value"], "（原文无此数字）")
+            self.assertEqual(page.ocr_patch_review_items[0]["printed_value"], "1")
+            with Image.open(page.translated_image_path) as marked_im:
+                self.assertGreater(_count_red_pixels(marked_im, (415, 455, 500, 540)), 30)
+                self.assertEqual(_count_red_pixels(marked_im, (115, 455, 195, 540)), 0)
 
 
 if __name__ == "__main__":

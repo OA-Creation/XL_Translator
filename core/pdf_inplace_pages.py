@@ -278,12 +278,75 @@ class PdfInplacePagesMixin:
             PDF_QC_NUMBER_MISMATCH,
             PDF_QC_UNIT_MISMATCH,
         )
-        from core.pdf_image_ocr_patch import replace_mismatched_regions_by_ocr
+        from core.pdf_image_ocr_patch import (
+            mark_unverified_numbers_on_page,
+            replace_mismatched_regions_by_ocr,
+        )
 
         if self._stop_event.is_set():
             return
         hooks = self._inplace_hooks or self._page_text_hooks
         ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
+
+        repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())
+        out_dir = _pit.Path(prepared.translated_pages_dir)
+
+        # 1) 对未触发数字/单位异常标记但已缓存重绘 OCR 框的图像页，做只加红框的印出数字反查（零额外 OCR、零重绘）
+        ocr_cache = getattr(self, "_redrawn_ocr_cache", None)
+        if isinstance(ocr_cache, dict) and ocr_cache:
+            for page in sorted(record.pages, key=lambda item: item.page_number):
+                if self._stop_event.is_set():
+                    break
+                if (
+                    page.status not in {"success", "emergency_normalized"}
+                    or page.placeholder
+                    or page.inplace_requested
+                    or not page.translated_image_path
+                    or PDF_QC_NUMBER_MISMATCH in page.quality_flags
+                    or PDF_QC_UNIT_MISMATCH in page.quality_flags
+                ):
+                    continue
+                cur_img = str(page.translated_image_path or "")
+                sig = (str(record.source_path), int(page.page_number), cur_img)
+                if sig in repaired_set:
+                    continue
+                with self._page_text_lock:
+                    cached = ocr_cache.get((str(record.source_path), int(page.page_number)))
+                if cached is None:
+                    continue
+                check_ctx = self._page_text_check_context(page, record.source_path)
+                if check_ctx is None:
+                    continue
+                patched_png = out_dir / f"page_{page.page_number:04d}_ocr_patched.png"
+                try:
+                    mark_res = mark_unverified_numbers_on_page(
+                        cur_img,
+                        patched_png,
+                        ocr_rows=cached[0],
+                        ocr_image_size=cached[1],
+                        check_ctx=check_ctx,
+                        page_number=int(page.page_number),
+                    )
+                except Exception as exc:  # noqa: BLE001 - mark-only check must never break a page
+                    _pit.logger.debug(f"[PDF] 第 {page.page_number} 页印出数字反查失败：{exc!r}")
+                    repaired_set.add(sig)
+                    continue
+                if mark_res.applied and mark_res.patched_image_path and mark_res.review_spots:
+                    if cur_img and cur_img != mark_res.patched_image_path:
+                        page.previous_image_path = cur_img
+                    page.translated_image_path = mark_res.patched_image_path
+                    repaired_set.add((str(record.source_path), int(page.page_number), mark_res.patched_image_path))
+                    page.ocr_patch_review_items = [sp.to_dict() for sp in mark_res.review_spots]
+                    if PDF_QC_NUMBER_MISMATCH not in page.quality_flags:
+                        page.quality_flags.append(PDF_QC_NUMBER_MISMATCH)
+                    page.quality_message = mark_res.message
+                    self._log(
+                        "WARN",
+                        f"[{record.name}] 第 {page.page_number} 页：{mark_res.message}",
+                    )
+                else:
+                    repaired_set.add(sig)
+
         if ocr_reader is None:
             return
 
@@ -296,14 +359,13 @@ class PdfInplacePagesMixin:
             and bool(page.source_image_path)
             and bool(page.translated_image_path)
             and (PDF_QC_NUMBER_MISMATCH in page.quality_flags or PDF_QC_UNIT_MISMATCH in page.quality_flags)
+            and (str(record.source_path), int(page.page_number), str(page.translated_image_path or "")) not in repaired_set
         ]
         if not candidates:
             return
 
-        repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())
         doc_ctx_map = getattr(self, "_page_doc_contexts", None)
         target_lang = str(self._settings.pdf.target_lang or "zh")
-        out_dir = _pit.Path(prepared.translated_pages_dir)
 
         for page in candidates:
             if self._stop_event.is_set():
@@ -327,6 +389,7 @@ class PdfInplacePagesMixin:
                     check_ctx=check_ctx,
                     target_lang=target_lang,
                     document_context=doc_ctx,
+                    page_number=int(page.page_number),
                 )
             except Exception as exc:  # noqa: BLE001 - local patch failure keeps flagged redrawn page
                 _pit.logger.debug(f"[PDF] 第 {page.page_number} 页双图 OCR 定位替换失败：{exc!r}")
