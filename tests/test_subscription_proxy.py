@@ -35,6 +35,22 @@ def _subscription_switch_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TRANSLATOR_ENABLE_SUBSCRIPTION", "1")
 
 
+# 假代理子进程使用自定义 server_bind 跳过 HTTPServer.server_bind 默认触发的
+# socket.getfqdn("127.0.0.1") 反向 DNS 查询：在 GitHub 托管 macos-15 运行器上，
+# 全新子进程冷启动调用 gethostbyaddr("127.0.0.1") 会阻塞 30s+，导致 listen() 永远
+# 来不及执行并在启动超时前全部失败（真实 Go 版 CLIProxyAPI 直接 net.Listen，不走反向 DNS）。
+_LOOPBACK_HTTP_SERVER_DEF = textwrap.dedent(
+    """
+    class _LoopbackHTTPServer(http.server.ThreadingHTTPServer):
+        def server_bind(self):
+            socketserver.TCPServer.server_bind(self)
+            host, port = self.server_address[:2]
+            self.server_name = host
+            self.server_port = port
+    """
+).strip()
+
+
 def _write_fake_proxy_binary(
     directory: Path,
     *,
@@ -44,12 +60,14 @@ def _write_fake_proxy_binary(
     meta_file: Path | None = None,
 ) -> Path:
     """构造可在 macOS / Linux / Windows 上直接执行的假 CLIProxyAPI 二进制。"""
+    server_def = textwrap.indent(_LOOPBACK_HTTP_SERVER_DEF, "        ")
     script = textwrap.dedent(
         f"""
         import http.server
         import json
         import os
         import signal
+        import socketserver
         import subprocess
         import sys
         import time
@@ -163,7 +181,9 @@ def _write_fake_proxy_binary(
             def log_message(self, format, *args):
                 return
 
-        server = http.server.ThreadingHTTPServer((parsed["host"], parsed["port"]), Handler)
+{server_def}
+
+        server = _LoopbackHTTPServer((parsed["host"], parsed["port"]), Handler)
 
         def _handle_stop(_signum, _frame):
             raise SystemExit(0)
@@ -266,10 +286,12 @@ def test_proxy_host_force_kills_unresponsive_child_on_stop(tmp_path: Path) -> No
     """进程忽略 SIGTERM 时，stop() 超时后应强制终止且不留残留进程与临时目录。"""
     if os.name == "nt":
         pytest.skip("POSIX SIGTERM ignore test")
+    server_def = textwrap.indent(_LOOPBACK_HTTP_SERVER_DEF, "        ")
     script = f"#!{sys.executable}\n" + textwrap.dedent(
-        """
+        f"""
         import http.server
         import signal
+        import socketserver
         import sys
         from pathlib import Path
 
@@ -282,13 +304,18 @@ def test_proxy_host_force_kills_unresponsive_child_on_stop(tmp_path: Path) -> No
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                body = b'{{"status":"ok"}}'
                 self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(b'{"status":"ok"}')
+                self.wfile.write(body)
             def log_message(self, *args):
                 return
 
-        http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+{server_def}
+
+        _LoopbackHTTPServer(("127.0.0.1", port), H).serve_forever()
         """
     ).lstrip()
     stubborn = tmp_path / "stubborn-proxy"
@@ -655,10 +682,46 @@ def test_app_lifespan_shutdown_stops_default_proxy(monkeypatch: pytest.MonkeyPat
         stop_mock.assert_called_once()
 
 
+def test_fake_proxy_binds_loopback_without_reverse_dns_lookup(tmp_path: Path) -> None:
+    """假代理绑定 127.0.0.1 时不得触发 socket.getfqdn / gethostbyaddr 反向 DNS（避免 macos-15 30s 卡死）。"""
+    fake_bin = _write_fake_proxy_binary(tmp_path / "bin")
+    impl_path = fake_bin.with_name("fake_proxy_impl.py") if os.name == "nt" else fake_bin
+    poison = (
+        "import socket as _guard_socket\n"
+        "def _forbid_reverse_dns(*_args, **_kwargs):\n"
+        "    raise AssertionError('fake proxy must not trigger reverse DNS lookup')\n"
+        "_guard_socket.getfqdn = _forbid_reverse_dns\n"
+        "_guard_socket.gethostbyaddr = _forbid_reverse_dns\n"
+    )
+    source = impl_path.read_text(encoding="utf-8")
+    assert "import http.server\n" in source
+    impl_path.write_text(source.replace("import http.server\n", f"import http.server\n{poison}", 1), encoding="utf-8")
+    if os.name != "nt":
+        impl_path.chmod(0o755)
+
+    auth_dir = tmp_path / "auth"
+    auth_dir.mkdir()
+    host = proxy_mod.SubscriptionProxyHost(
+        binary_resolver=lambda: fake_bin,
+        auth_dir_resolver=lambda: auth_dir,
+        runtime_root_resolver=lambda: tmp_path / "runtime",
+        proxy_url_resolver=lambda: "",
+        startup_timeout=5.0,
+        shutdown_timeout=2.0,
+    )
+    try:
+        endpoint = host.ensure_started()
+        assert endpoint.port > 0
+        assert host.is_healthy() is True
+    finally:
+        host.stop()
+
+
 def test_real_sidecar_exit_leaves_zero_proxy_processes(tmp_path: Path) -> None:
     """端到端验证：通过真实 api.launcher 启停侧车，退出后零残留订阅代理进程。"""
     fake_bin = _write_fake_proxy_binary(tmp_path / "bin", spawn_grandchild=True)
     meta_file = tmp_path / "sidecar-proxy-meta.json"
+    stderr_file = tmp_path / "sidecar.stderr"
     # 通过一段启动脚本先在侧车里拉起受管代理，再走标准 /api/system/shutdown 关机。
     runner = textwrap.dedent(
         f"""
@@ -676,7 +739,7 @@ def test_real_sidecar_exit_leaves_zero_proxy_processes(tmp_path: Path) -> None:
         launcher.main()
         """
     )
-    with tempfile.TemporaryDirectory() as app_data:
+    with tempfile.TemporaryDirectory() as app_data, stderr_file.open("w+", encoding="utf-8") as stderr_handle:
         env = {
             **os.environ,
             "TRANSLATOR_APP_DATA_DIR": app_data,
@@ -689,7 +752,7 @@ def test_real_sidecar_exit_leaves_zero_proxy_processes(tmp_path: Path) -> None:
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=stderr_handle,
             text=True,
         )
         try:
@@ -705,7 +768,16 @@ def test_real_sidecar_exit_leaves_zero_proxy_processes(tmp_path: Path) -> None:
             try:
                 handshake = line_queue.get(timeout=30.0)
             except queue.Empty as exc:
-                raise AssertionError("sidecar 启动握手在 30s 内未返回") from exc
+                stderr_handle.flush()
+                stderr_tail = stderr_file.read_text(encoding="utf-8", errors="replace")[-1000:].strip()
+                detail = f" (returncode={process.poll()}, stderr={stderr_tail!r})" if stderr_tail else ""
+                raise AssertionError(f"sidecar 启动握手在 30s 内未返回{detail}") from exc
+            if not handshake.strip():
+                stderr_handle.flush()
+                stderr_tail = stderr_file.read_text(encoding="utf-8", errors="replace")[-1000:].strip()
+                raise AssertionError(
+                    f"sidecar 启动握手为空 (returncode={process.poll()}, stderr={stderr_tail!r})"
+                )
             fields = dict(part.split("=", 1) for part in handshake.split())
             meta = json.loads(meta_file.read_text(encoding="utf-8"))
             proxy_pid = int(meta["proxy_pid"])
