@@ -10,7 +10,7 @@ from typing import Any
 from loguru import logger
 
 from config import APP_DATA_DIR, KEYS_PATH, LOG_PATH, SETTINGS_PATH
-from core import cad_parse_cache, diagnostics, feedback, parse_cache, process_artifacts, tm_manager
+from core import diagnostics, feedback, parse_cache, process_artifacts, tm_manager
 from core.subscription_auth_store import (
     clear_subscription_auth_dir,
     count_subscription_auth_files,
@@ -36,9 +36,6 @@ API_HEALTH_STATE_PATH = APP_DATA_DIR / "api_health_state.json"
 _TASK_HISTORY_LIMIT = 200
 _LOG_FILE_LIMIT = 5
 _LOG_FILE_SIZE_LIMIT = 5 * 1024 * 1024
-
-# 确保维护概览、清理与完全重置始终包含旧版 cache/cad-dxf-v1，不依赖其他模块的导入顺序。
-cad_parse_cache.ensure_legacy_cache_dir_registered()
 
 
 class MaintenanceError(RuntimeError):

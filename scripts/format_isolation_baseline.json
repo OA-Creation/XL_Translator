@@ -1,6 +1,6 @@
 {
  "counts": {
-  "core_imports_format": 36,
+  "core_imports_format": 35,
   "cross_format_import": 13,
   "format_boundary": 75
  },
@@ -54,11 +54,6 @@
   {
    "source": "core/image_generation.py:524",
    "target": "core.pdf_image_list_prompt",
-   "rule": "core_imports_format"
-  },
-  {
-   "source": "core/maintenance.py:13",
-   "target": "core.cad_parse_cache",
    "rule": "core_imports_format"
   },
   {

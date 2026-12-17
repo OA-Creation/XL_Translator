@@ -2184,6 +2184,11 @@ def clear_process_memory_caches() -> int:
     return removed
 
 
+# Known legacy cache directory names under ``<APP_DATA_DIR>/cache/`` that
+# maintenance overview, cache clearing, and full local-data reset must always
+# cover regardless of which format modules have been imported.
+LEGACY_CACHE_DIRNAMES: tuple[str, ...] = ("cad-dxf-v1",)
+
 _legacy_cache_dirs: dict[str, Callable[[], Path]] = {}
 _legacy_cache_dirs_lock = threading.Lock()
 
@@ -2198,13 +2203,25 @@ def register_legacy_cache_dir(root_fn: Callable[[], Path]) -> None:
 
 
 def registered_legacy_cache_dirs() -> list[Path]:
-    """Return resolved paths for all registered legacy disk cache directories."""
+    """Return deduplicated paths for all default and registered legacy disk cache directories."""
+    cache_parent = default_parse_cache_root().parent
+    paths: list[Path] = []
+    seen: set[str] = set()
+
+    def _add(candidate: Path) -> None:
+        key = os.path.normcase(os.path.normpath(str(candidate)))
+        if key not in seen:
+            seen.add(key)
+            paths.append(candidate)
+
+    for dirname in LEGACY_CACHE_DIRNAMES:
+        _add(cache_parent / dirname)
+
     with _legacy_cache_dirs_lock:
         resolvers = list(_legacy_cache_dirs.items())
-    paths: list[Path] = []
     for name, fn in resolvers:
         try:
-            paths.append(fn())
+            _add(fn())
         except Exception as exc:  # noqa: BLE001 - best-effort legacy dir lookup
             logger.debug(f"[解析缓存] 解析已登记旧缓存目录 {name} 失败：{exc!r}")
     return paths
@@ -2240,6 +2257,7 @@ __all__ = [
     "L1_LIGHT_MAX_BYTES",
     "L1_LIGHT_MAX_ENTRIES",
     "L1_LIGHT_MAX_ENTRY_BYTES",
+    "LEGACY_CACHE_DIRNAMES",
     "LOW_DISK_CHECK_MIN_ENTRY_BYTES",
     "LOW_DISK_ENTRY_MULTIPLIER",
     "LOW_DISK_MIN_FREE_BYTES",
