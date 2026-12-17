@@ -252,12 +252,16 @@ def _api_key_lookup_scopes(provider: str, base_url: str = "") -> list[str]:
     return list(dict.fromkeys(scope for scope in scopes if scope))
 
 
-def _clamp_int(value, *, minimum: int, maximum: int, fallback: int) -> int:
+def clamp_int(value, *, minimum: int, maximum: int, fallback: int) -> int:
     try:
         number = int(value)
     except (TypeError, ValueError):
         return fallback
     return max(minimum, min(maximum, number))
+
+
+# 旧私有名别名（保留兼容外部/历史导入）
+_clamp_int = clamp_int
 
 
 def _normalize_hex_color(value: str, *, fallback: str) -> str:
@@ -467,7 +471,7 @@ class ModelConnection(TextProtocolSettings):
             if raw in ("", None) or isinstance(raw, bool):
                 migrated["sub_max_concurrency"] = SUBSCRIPTION_CONCURRENCY_DEFAULT
             else:
-                migrated["sub_max_concurrency"] = _clamp_int(
+                migrated["sub_max_concurrency"] = clamp_int(
                     raw,
                     minimum=SUBSCRIPTION_CONCURRENCY_MIN,
                     maximum=SUBSCRIPTION_CONCURRENCY_MAX,
@@ -493,7 +497,7 @@ class ModelConnection(TextProtocolSettings):
         self.sub_model = str(self.sub_model or "").strip()
         self.sub_account_id = str(self.sub_account_id or "").strip()
         self.sub_account_label = str(self.sub_account_label or "").strip()
-        self.sub_max_concurrency = _clamp_int(
+        self.sub_max_concurrency = clamp_int(
             self.sub_max_concurrency,
             minimum=SUBSCRIPTION_CONCURRENCY_MIN,
             maximum=SUBSCRIPTION_CONCURRENCY_MAX,
@@ -528,7 +532,7 @@ class ModelConnection(TextProtocolSettings):
             return _renamed_follow_label(self.label)
         if self.connection_mode == "subscription":
             vendor = self.sub_provider or self.provider or DEFAULT_SUBSCRIPTION_PROVIDER
-            name = _SUBSCRIPTION_PROVIDER_DISPLAY_NAMES.get(vendor, vendor)
+            name = SUBSCRIPTION_PROVIDER_DISPLAY_NAMES.get(vendor, vendor)
             return f"{name} · {self.sub_account_label}" if self.sub_account_label else name
         # 没起名的连接以前直接显示 Base URL 或内部标识（custom_openai），设置页
         # 和任务中心里读起来像代码。改成服务商名，有地址时补上主机名好区分多条连接。
@@ -629,7 +633,7 @@ _PROVIDER_DISPLAY_NAMES = {
     "custom_local": "自定义本地模型",
 }
 
-_SUBSCRIPTION_PROVIDER_DISPLAY_NAMES = {
+SUBSCRIPTION_PROVIDER_DISPLAY_NAMES = {
     **{value: label for label, value in SUBSCRIPTION_PROVIDERS.items()},
     "openai": "OpenAI · ChatGPT",
     "chatgpt": "OpenAI · ChatGPT",
@@ -637,6 +641,9 @@ _SUBSCRIPTION_PROVIDER_DISPLAY_NAMES = {
     "google": "Google · Gemini / Antigravity",
     "gemini": "Google · Gemini / Antigravity",
 }
+
+# 旧私有名别名（保留兼容外部/历史导入）
+_SUBSCRIPTION_PROVIDER_DISPLAY_NAMES = SUBSCRIPTION_PROVIDER_DISPLAY_NAMES
 
 
 def _sync_connection_pool(owner) -> None:
@@ -952,7 +959,7 @@ class EngineSettings(TextProtocolSettings):
                 migrated["concurrency"] = legacy
 
         if "concurrency" in migrated:
-            migrated["concurrency"] = _clamp_int(
+            migrated["concurrency"] = clamp_int(
                 migrated.get("concurrency"),
                 minimum=1,
                 maximum=get_concurrency_cap(),
@@ -960,7 +967,7 @@ class EngineSettings(TextProtocolSettings):
             )
 
         if "ollama_concurrency" in migrated:
-            migrated["ollama_concurrency"] = _clamp_int(
+            migrated["ollama_concurrency"] = clamp_int(
                 migrated.get("ollama_concurrency"),
                 minimum=1,
                 maximum=get_concurrency_cap(),

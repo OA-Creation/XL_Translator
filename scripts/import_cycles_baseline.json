@@ -1,8 +1,8 @@
 {
- "largest_cycle": 129,
+ "largest_cycle": 130,
  "cycles": 7,
- "cycle_edge_count": 532,
- "local_import_count": 916,
+ "cycle_edge_count": 535,
+ "local_import_count": 909,
  "cycle_edges": [
   "api.babeldoc_plugin -> api.pdf2docx_plugin",
   "api.babeldoc_plugin -> api.pdf_components_plugin",
@@ -57,8 +57,6 @@
   "core.engine_dispatcher -> core.numbered_batch",
   "core.engine_dispatcher -> core.raw_error_digest",
   "core.engine_dispatcher -> core.strong_retry",
-  "core.engine_dispatcher -> core.subscription_accounts",
-  "core.engine_dispatcher -> core.subscription_proxy",
   "core.engine_dispatcher -> core.surface_settings",
   "core.engine_dispatcher -> core.text_transport",
   "core.engine_dispatcher -> core.translation_coverage",
@@ -70,6 +68,7 @@
   "core.engine_dispatcher -> engines.dashscope_engine",
   "core.engine_dispatcher -> engines.ollama_engine",
   "core.engine_dispatcher -> engines.openai_engine",
+  "core.engine_dispatcher -> engines.subscription_engine",
   "core.engine_dispatcher -> engines.zhipu_engine",
   "core.engine_dispatcher -> settings",
   "core.excel_coverage -> core.bilingual_writer",
@@ -531,6 +530,10 @@
   "engines.openai_engine -> core.numbered_batch",
   "engines.openai_engine -> core.text_transport",
   "engines.openai_engine -> engines.base_engine",
+  "engines.subscription_engine -> core.subscription_accounts",
+  "engines.subscription_engine -> core.subscription_proxy",
+  "engines.subscription_engine -> core.text_transport",
+  "engines.subscription_engine -> engines.openai_engine",
   "engines.zhipu_engine -> engines.openai_engine",
   "settings -> core.model_roles",
   "settings -> core.model_roles_merge",
@@ -577,7 +580,7 @@
   "core/context_pack.py": 4,
   "core/document_terms.py": 6,
   "core/docx_fast_text.py": 4,
-  "core/engine_dispatcher.py": 19,
+  "core/engine_dispatcher.py": 12,
   "core/excel_automation.py": 2,
   "core/excel_coverage.py": 2,
   "core/excel_review_positions.py": 2,
@@ -731,5 +734,19 @@
   "engines/claude_engine.py": 2,
   "engines/ollama_engine.py": 1,
   "settings.py": 14
- }
+ },
+ "exceptions": [
+  {
+   "pr": "KlaraGraff/refactor-move-subscription-engines",
+   "module": "engines.subscription_engine",
+   "reason": "订阅引擎类从 engine_dispatcher 拆出，原有依赖改记新模块，耦合未增；拆 settings 大环时收回",
+   "edges": [
+    "core.engine_dispatcher -> engines.subscription_engine",
+    "engines.subscription_engine -> core.subscription_accounts",
+    "engines.subscription_engine -> core.subscription_proxy",
+    "engines.subscription_engine -> core.text_transport",
+    "engines.subscription_engine -> engines.openai_engine"
+   ]
+  }
+ ]
 }

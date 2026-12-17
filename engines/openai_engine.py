@@ -50,6 +50,12 @@ class OpenAIEngine(BatchTranslateMixin, TranslationEngine):
     def engine_name(self) -> str:
         return f"{self._engine_name_prefix}/{self._model}"
 
+    def rebind(self, api_key: str, base_url: str, model: str) -> None:
+        """Update credentials, endpoint, and model in place (e.g. after token refresh)."""
+        self._api_key = api_key
+        self._base_url = base_url.rstrip("/")
+        self._model = model
+
     def _call_api(self, system: str, user_msg: str) -> str:
         extra = self._chat_extra
         if (

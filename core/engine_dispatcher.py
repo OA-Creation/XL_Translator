@@ -59,8 +59,8 @@ from core.api_concurrency_control import (
 )
 from core.language_registry import append_prompt_block, build_target_lang_note_block
 from core.language_preflight import TranslationLanguageResult
-from core import subscription_gate
 from core.local_endpoint import is_this_computer_url
+from core.model_roles import ModelCapabilityError
 from core.call_ledger import REASON_RULE_FAILED, ledger_purpose, ledger_scope, note_plan, note_rejected
 from core.prompt_cache import carry_meter
 from core.length_anomaly import length_anomaly
@@ -79,6 +79,7 @@ from engines.base_engine import (
     is_context_length_error,
     split_oversized_text,
 )
+from engines.subscription_engine import build_subscription_engine
 from settings import AppSettings, get_cloud_provider_config, get_key
 from core.translation_filter import (  # 质量闭环拦截
     VALIDATION_PROFILE_STRICT,
@@ -329,142 +330,6 @@ def is_local_engine_name(engine_name: str) -> bool:
     return str(engine_name or "").startswith(("ollama/", "local_openai/"))
 
 
-_SUBSCRIPTION_ENGINE_CLS: type[Any] | None = None
-
-
-def _get_subscription_engine_class() -> type[Any]:
-    """Lazily construct the OpenAI-backed subscription proxy engine class."""
-    global _SUBSCRIPTION_ENGINE_CLS
-    if _SUBSCRIPTION_ENGINE_CLS is not None:
-        return _SUBSCRIPTION_ENGINE_CLS
-
-    from core import subscription_accounts
-    from core.subscription_accounts import (
-        SubscriptionAccountError,
-        SubscriptionQuotaBlockedError,
-        SubscriptionReauthRequiredError,
-        SubscriptionRoute,
-        is_quota_blocked_error,
-        is_token_expired_error,
-    )
-    from core.subscription_proxy import SubscriptionProxyError
-    from core.text_transport import clear_protocol_cache
-    from engines.openai_engine import OpenAIEngine
-
-    class SubscriptionOpenAIEngine(OpenAIEngine):
-        """OpenAI-compatible engine routed through local CLIProxyAPI with account prefix."""
-
-        def __init__(
-            self,
-            *,
-            route: SubscriptionRoute,
-            connection_id: str = "",
-            model_role: str = "translation",
-            thinking: str = "auto",
-        ) -> None:
-            super().__init__(
-                api_key=route.api_key,
-                model=route.routed_model,
-                base_url=route.base_url,
-                api_mode="auto",
-                connection_id=connection_id,
-                model_role=model_role,
-                engine_name_prefix=f"subscription/{route.provider}",
-                response_label=f"Subscription({route.provider})",
-                provider=route.provider,
-                thinking=thinking,
-            )
-            self._route = route
-            self._raw_model = route.raw_model
-            self._pending_error: Exception | None = route.pending_error
-            self._refresh_lock = threading.Lock()
-            self._refresh_generation = 0
-
-        @property
-        def engine_name(self) -> str:
-            return f"subscription/{self._route.provider}/{self._raw_model}"
-
-        @property
-        def subscription_route(self) -> SubscriptionRoute:
-            return self._route
-
-        def _apply_route(self, route: SubscriptionRoute) -> None:
-            self._route = route
-            self._api_key = route.api_key
-            self._base_url = route.base_url.rstrip("/")
-            self._model = route.routed_model
-            self._pending_error = route.pending_error
-
-        def _invoke_with_token_refresh(self, invoke: Callable[[], str]) -> str:
-            if self._pending_error is not None:
-                raise self._pending_error
-            generation = self._refresh_generation
-            try:
-                return invoke()
-            except Exception as exc:  # noqa: BLE001 - classified for refresh or failover
-                if is_quota_blocked_error(exc):
-                    raise SubscriptionQuotaBlockedError(
-                        account_id=self._route.account_id,
-                    ) from exc
-                if not is_token_expired_error(exc):
-                    raise
-
-                with self._refresh_lock:
-                    if self._refresh_generation == generation:
-                        try:
-                            subscription_accounts.refresh_account_token(
-                                self._route.credential_name or self._route.account_id,
-                                provider=self._route.provider,
-                            )
-                            refreshed_route = subscription_accounts.resolve_subscription_route(
-                                provider=self._route.provider,
-                                account_id=self._route.account_id,
-                                model=self._raw_model,
-                                allow_deferred_error=False,
-                            )
-                        except SubscriptionReauthRequiredError as reauth_exc:
-                            self._pending_error = reauth_exc
-                            raise
-                        except (SubscriptionAccountError, SubscriptionProxyError) as refresh_exc:
-                            reauth_exc = SubscriptionReauthRequiredError(
-                                f"订阅账号令牌刷新失败（{refresh_exc}），请重新授权登录或切换备用连接。",
-                                account_id=self._route.account_id,
-                            )
-                            self._pending_error = reauth_exc
-                            raise reauth_exc from refresh_exc
-                        self._apply_route(refreshed_route)
-                        clear_protocol_cache()
-                        self._refresh_generation += 1
-
-                try:
-                    return invoke()
-                except Exception as retry_exc:  # noqa: BLE001 - map persistent auth/quota error for failover
-                    if is_token_expired_error(retry_exc):
-                        reauth_exc = SubscriptionReauthRequiredError(
-                            account_id=self._route.account_id,
-                        )
-                        self._pending_error = reauth_exc
-                        raise reauth_exc from retry_exc
-                    if is_quota_blocked_error(retry_exc):
-                        raise SubscriptionQuotaBlockedError(
-                            account_id=self._route.account_id,
-                        ) from retry_exc
-                    raise
-
-        def _call_api(self, system: str, user_msg: str) -> str:
-            return self._invoke_with_token_refresh(
-                lambda: super(SubscriptionOpenAIEngine, self)._call_api(system, user_msg)
-            )
-
-        def _call_responses_api(self, system: str, user_msg: str) -> str:
-            return self._invoke_with_token_refresh(
-                lambda: super(SubscriptionOpenAIEngine, self)._call_responses_api(system, user_msg)
-            )
-
-    _SUBSCRIPTION_ENGINE_CLS = SubscriptionOpenAIEngine
-    return _SUBSCRIPTION_ENGINE_CLS
-
-
 def build_engine(settings: AppSettings) -> TranslationEngine:
     """根据当前配置构建并返回翻译引擎实例。"""
     s = settings.engine
@@ -472,30 +337,10 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
     thinking = getattr(settings, "_runtime_thinking", "auto")
 
     if s.mode == "subscription":
-        from core import subscription_accounts
-        from core.model_roles import ModelCapabilityError
-
-        target = subscription_gate.resolve_subscription_target(
-            settings=settings,
-            check_role=True,
-            fallback_provider=True,
-            require_account=False,
-            require_model=False,
-        )
-        if not target.ok:
-            raise ModelCapabilityError(target.message)
-        route = subscription_accounts.resolve_subscription_route(
-            provider=target.provider,
-            account_id=target.account_id,
-            model=target.model,
-            allow_deferred_error=True,
-        )
-        engine_cls = _get_subscription_engine_class()
-        return engine_cls(
-            route=route,
-            connection_id=target.connection_id,
-            model_role=target.role,
+        return build_subscription_engine(
+            settings,
             thinking=thinking,
+            capability_error_cls=ModelCapabilityError,
         )
 
     if s.mode == "local":

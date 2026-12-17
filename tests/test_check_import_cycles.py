@@ -82,5 +82,33 @@ def test_type_checking_imports_do_not_count(tmp_path: Path) -> None:
     assert cic.check(tmp_path, baseline, SOURCES) == 0
 
 
+def test_exceptions_are_honored_preserved_and_auto_pruned(tmp_path: Path) -> None:
+    baseline = _baseline(tmp_path, BASE)
+    _write(tmp_path, {"pkg/a.py": "from pkg import b\nfrom pkg import c\n"})
+    # Without exception, new cycle edges fail.
+    assert cic.check(tmp_path, baseline, SOURCES) == 1
+    # Adding explicit exception lets those specific edges pass.
+    raw = json.loads(baseline.read_text(encoding="utf-8"))
+    raw["exceptions"] = [
+        {
+            "pr": "branch-example",
+            "module": "pkg.c",
+            "reason": "split from pkg.a",
+            "edges": ["pkg.a -> pkg.c", "pkg.c -> pkg.a"],
+        }
+    ]
+    baseline.write_text(json.dumps(raw, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    assert cic.check(tmp_path, baseline, SOURCES) == 0
+    # --update-baseline preserves active exceptions.
+    assert cic.check(tmp_path, baseline, SOURCES, update=True) == 0
+    updated = json.loads(baseline.read_text(encoding="utf-8"))
+    assert updated["exceptions"][0]["edges"] == ["pkg.a -> pkg.c", "pkg.c -> pkg.a"]
+    # Once the cycle is broken, --update-baseline automatically retires the exception.
+    _write(tmp_path, {"pkg/a.py": "from pkg import b\n"})
+    assert cic.check(tmp_path, baseline, SOURCES, update=True) == 0
+    retired = json.loads(baseline.read_text(encoding="utf-8"))
+    assert "exceptions" not in retired
+
+
 def test_real_repository_matches_baseline() -> None:
     assert cic.check(cic.ROOT, cic.BASELINE) == 0
