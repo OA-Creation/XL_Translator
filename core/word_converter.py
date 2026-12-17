@@ -13,6 +13,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from core import office_parse_cache
 from core.user_facing_errors import humanize_error
 
 SUPPORTED_WORD_SUFFIXES = {".docx", ".doc"}
@@ -42,6 +43,15 @@ def is_legacy_word_doc(path: str | Path) -> bool:
     return Path(path).suffix.lower() == ".doc"
 
 
+def _is_valid_docx_quiet(path: Path) -> bool:
+    try:
+        _validate_docx(path)
+        return True
+    except Exception as exc:  # noqa: BLE001 - validation probe for cache self-heal
+        logger.debug(f"[解析缓存] 缓存 .docx 校验未通过：{exc!r}")
+        return False
+
+
 def convert_doc_to_docx(
     doc_path: str | Path,
     *,
@@ -61,6 +71,47 @@ def convert_doc_to_docx(
     if not is_legacy_word_doc(source_path):
         raise WordConversionError(f"不是旧版 .doc 文件：{source_path}")
 
+    def _build() -> tuple[Path, dict[str, object]]:
+        res = _convert_doc_to_docx_uncached(
+            source_path,
+            prefer_native_word=prefer_native_word,
+            allow_compatibility_fallback=allow_compatibility_fallback,
+        )
+        return res.path, {
+            "schema": 1,
+            "method": res.method,
+            "fidelity": res.fidelity,
+            "fallback_messages": list(res.fallback_messages),
+        }
+
+    out_path, meta, from_cache = office_parse_cache.get_or_build_doc_conversion(
+        source_path,
+        prefer_native_word=prefer_native_word,
+        allow_compatibility_fallback=allow_compatibility_fallback,
+        dest_factory=lambda: _get_temp_docx_path(source_path),
+        builder=_build,
+        validator=_is_valid_docx_quiet,
+    )
+    method = str(meta.get("method") or "本地 Word")
+    fidelity = str(meta.get("fidelity") or "high_fidelity")
+    raw_messages = meta.get("fallback_messages")
+    fallback_messages = [str(m) for m in raw_messages] if isinstance(raw_messages, list) else []
+    if from_cache:
+        logger.debug(f".doc 转换命中共用解析缓存：{source_path.name} -> {out_path.name} ({method})")
+    return WordConversionResult(
+        path=out_path,
+        method=method,
+        fallback_messages=fallback_messages,
+        fidelity=fidelity,
+    )
+
+
+def _convert_doc_to_docx_uncached(
+    source_path: Path,
+    *,
+    prefer_native_word: bool = True,
+    allow_compatibility_fallback: bool = False,
+) -> WordConversionResult:
     high_fidelity_attempts: list[tuple[str, object]] = []
     if prefer_native_word:
         high_fidelity_attempts.append(("本地 Word", convert_with_native_word))
@@ -354,6 +405,14 @@ def _find_soffice() -> Path | None:
         if found:
             return Path(found)
     return None
+
+
+def find_soffice() -> Path | None:
+    """Return the installed LibreOffice ``soffice`` executable, or ``None``."""
+    return _find_soffice()
+
+
+office_parse_cache.register_soffice_finder(find_soffice)
 
 
 def _get_temp_docx_path(original_path: Path) -> Path:

@@ -36,6 +36,7 @@ from unittest.mock import MagicMock, patch
 from docx import Document
 
 from core.api_config_check import ApiConfigCheckResult
+from core.parse_cache import set_parse_cache_enabled
 from core.task_runner import StoppedMsg
 from core.word_document import WordFileItem, WordSegment
 from core.word_document import write_bilingual_docx as real_write_bilingual_docx
@@ -136,6 +137,8 @@ class WordStopWritesPartialTranslationTests(IsolatedAppDataTestCase):
         core/word_document.py 的测试范围，且该文件另有代理在改）。
         """
 
+        set_parse_cache_enabled(False)
+        stack.callback(set_parse_cache_enabled, None)
         writer = stack.enter_context(
             patch(
                 "core.word_task_runner.write_bilingual_docx",

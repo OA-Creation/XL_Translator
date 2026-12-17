@@ -11,10 +11,13 @@ from unittest.mock import patch
 from docx import Document
 
 from core import word_document
+from core.parse_cache import set_parse_cache_enabled
 
 
 class WordScanCountCacheTests(unittest.TestCase):
     def setUp(self) -> None:
+        set_parse_cache_enabled(False)
+        self.addCleanup(set_parse_cache_enabled, None)
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "说明.docx"
         doc = Document()

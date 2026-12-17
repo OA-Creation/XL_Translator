@@ -462,8 +462,11 @@ def _unit_already_translated(unit: RevisionUnit, *, target_lang: str, source_lan
     )
 
 
-def _unit_sources(unit: RevisionUnit) -> list[str]:
+def unit_sources(unit: RevisionUnit) -> list[str]:
     return [unit.before, unit.after] if unit.has_revisions else [unit.plain]
+
+
+_unit_sources = unit_sources
 
 
 def extract_revision_segments(
@@ -971,7 +974,7 @@ def _already_translated(paragraphs: list[Paragraph], index: int, *, target_lang:
     )
 
 
-def _control_entries(doc, *, front_matter=None):
+def control_entries(doc, *, front_matter=None):
     """内容控件段落清单，外加按控件归组的段落（补译判定要看「下一段是不是已有译文」）。"""
     body = doc.element.body
     entries = content_control_paragraph_entries(
@@ -985,6 +988,9 @@ def _control_entries(doc, *, front_matter=None):
     for paragraph, control_index, _paragraph_index in entries:
         control_paragraphs.setdefault(control_index, []).append(paragraph)
     return entries, control_paragraphs
+
+
+_control_entries = control_entries
 
 
 def extract_content_control_segments(

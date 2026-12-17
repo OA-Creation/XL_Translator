@@ -65,6 +65,7 @@ from core.drawingml_marks import (
     read_pieces,
     write_paragraph,
 )
+from core import office_parse_cache
 from core.opc_package import OpcPackage, OpcParts, PackageVerificationError, PartRel, parse_part
 from core.pptx_fit import DEFAULT_GAP_PT, LAYOUT_FIT, FitIssue, SharedParts, fit_after_write
 
@@ -719,9 +720,112 @@ def protected_text(text: str) -> list[str]:
     return [item for item in dict.fromkeys(found) if item in text]
 
 
-def extract_units(path: str | Path, *, translate_notes: bool = True) -> list[PptxUnit]:
-    """文件里要翻译的段落，按幻灯片顺序。"""
-    with _open(Path(path)) as package:
+def _build_pptx_parse_facts(path: Path) -> dict[str, Any]:
+    """Single-pass parse of ``.pptx`` extracting units, scan warnings, and slide titles."""
+    with _open(path) as package:
+        deck = _Deck(package)
+        units: list[dict[str, Any]] = []
+        titles: dict[str, str] = {}
+        slide_number = 0
+        for scope, slots in _Walker(deck, include_notes=True).parts():
+            if scope.kind == "slide":
+                slide_number += 1
+                heading = next((slot for slot in slots if slot.kind == labels.HEADING), None)
+                if heading is not None:
+                    titles[str(slide_number)] = " ".join(heading.marks.plain.split())[:80]
+            is_notes = scope.kind == "notes"
+            if scope.graphic is not None:
+                for g_unit in scope.graphic.units():
+                    units.append(
+                        {
+                            "id": g_unit.id,
+                            "text": g_unit.text,
+                            "context": g_unit.context,
+                            "kind": g_unit.kind,
+                            "marked": g_unit.marked,
+                            "protected": list(g_unit.protected),
+                            "is_notes": False,
+                        }
+                    )
+            for slot in slots:
+                units.append(
+                    {
+                        "id": slot.unit_id,
+                        "text": slot.marks.plain,
+                        "context": slot.context,
+                        "kind": slot.kind,
+                        "marked": slot.marks.marked,
+                        "protected": _protected(slot.marks),
+                        "is_notes": is_notes,
+                    }
+                )
+        pictures = objects = charts = diagrams = comments = 0
+        for slide in deck.slides:
+            root = deck.root(slide)
+            tree = root.find(f"{_p('cSld')}/{_p('spTree')}") if root is not None else None
+            if tree is not None:
+                shape: Any
+                for shape in _all_shapes(tree):
+                    if shape.tag == P_PIC:
+                        pictures += 1
+                    elif shape.tag == P_GRAPHIC_FRAME:
+                        uri = _graphic_uri(shape)
+                        objects += uri == URI_OLE
+                        if (
+                            uri in (URI_CHART, URI_CHART_EX, URI_DIAGRAM)
+                            and graphic_text(deck, slide, shape, "") is None
+                        ):
+                            charts += uri != URI_DIAGRAM
+                            diagrams += uri == URI_DIAGRAM
+            for rel in deck.rels(slide):
+                if rel.external or rel.type not in (REL_COMMENTS, REL_MODERN_COMMENTS):
+                    continue
+                comment_root = deck.root(rel.target)
+                if comment_root is not None:
+                    comments += sum(
+                        1
+                        for item in comment_root
+                        if isinstance(item.tag, str) and etree.QName(item).localname == "cm"
+                    )
+    warnings: list[str] = []
+    if pictures:
+        warnings.append(f"{pictures} 张图片中的文字未翻译")
+    if objects:
+        warnings.append(f"{objects} 个嵌入对象中的文字未翻译")
+    if charts:
+        warnings.append(f"{charts} 个图表中的文字未翻译")
+    if diagrams:
+        warnings.append(f"{diagrams} 个 SmartArt 图形中的文字未翻译")
+    if comments:
+        warnings.append(f"{comments} 条批注未翻译")
+    return {
+        "schema": office_parse_cache.PPTX_FACTS_SCHEMA,
+        "units": units,
+        "warnings": warnings,
+        "slide_titles": titles,
+    }
+
+
+def _extract_units_from_facts(facts: dict[str, Any], *, translate_notes: bool) -> list[PptxUnit]:
+    raw_units = facts.get("units")
+    if not isinstance(raw_units, list):
+        return []
+    return [
+        PptxUnit(
+            id=str(item["id"]),
+            text=str(item["text"]),
+            context=str(item["context"]),
+            kind=str(item["kind"]),
+            marked=str(item.get("marked") or ""),
+            protected=[str(p) for p in (item.get("protected") or ())],
+        )
+        for item in raw_units
+        if isinstance(item, dict) and (translate_notes or not bool(item.get("is_notes")))
+    ]
+
+
+def _extract_units_uncached(file_path: Path, *, translate_notes: bool) -> list[PptxUnit]:
+    with _open(file_path) as package:
         deck = _Deck(package)
         units: list[PptxUnit] = []
         for scope, slots in _Walker(deck, include_notes=translate_notes).parts():
@@ -741,10 +845,25 @@ def extract_units(path: str | Path, *, translate_notes: bool = True) -> list[Ppt
         return units
 
 
-def slide_titles(path: str | Path) -> dict[int, str]:
-    """每张幻灯片标题占位符里的文字（第几张 → 标题），复核表「位置」第二行用；没有标题的不在里面。"""
+def extract_units(path: str | Path, *, translate_notes: bool = True) -> list[PptxUnit]:
+    """文件里要翻译的段落，按幻灯片顺序。"""
+    file_path = Path(path)
+    return office_parse_cache.with_pptx_parse_facts(
+        file_path,
+        build_facts=lambda: _build_pptx_parse_facts(file_path),
+        from_facts=lambda facts: _extract_units_from_facts(facts, translate_notes=translate_notes),
+        uncached=lambda: _extract_units_uncached(file_path, translate_notes=translate_notes),
+    )
+
+
+def _slide_titles_from_facts(facts: dict[str, Any]) -> dict[int, str] | None:
+    raw = facts.get("slide_titles")
+    return {int(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else None
+
+
+def _slide_titles_uncached(file_path: Path) -> dict[int, str]:
     titles: dict[int, str] = {}
-    with _open(Path(path)) as package:
+    with _open(file_path) as package:
         deck = _Deck(package)
         walker = _Walker(deck, include_notes=False)
         # 只看幻灯片本身，不碰图表、SmartArt、母版：一张坏图表不该让所有标题都取不到。
@@ -768,15 +887,40 @@ def slide_titles(path: str | Path) -> dict[int, str]:
     return titles
 
 
+def slide_titles(path: str | Path) -> dict[int, str]:
+    """每张幻灯片标题占位符里的文字（第几张 → 标题），复核表「位置」第二行用；没有标题的不在里面。"""
+    file_path = Path(path)
+    return office_parse_cache.with_cached_pptx_parse_facts(
+        file_path,
+        from_facts=_slide_titles_from_facts,
+        uncached=lambda: _slide_titles_uncached(file_path),
+    )
+
+
 @dataclass
 class PptxScan:
     unit_count: int
     warnings: list[str]
 
 
-def scan_file(path: str | Path, *, translate_notes: bool = True) -> PptxScan:
-    """单元数，和不翻的内容（图片、嵌入对象、认不出的图表和 SmartArt、批注）各有几处。"""
-    with _open(Path(path)) as package:
+def _scan_from_facts(facts: dict[str, Any], *, translate_notes: bool) -> PptxScan:
+    raw_units = facts.get("units")
+    raw_warnings = facts.get("warnings")
+    count = (
+        sum(
+            1
+            for item in raw_units
+            if isinstance(item, dict) and (translate_notes or not bool(item.get("is_notes")))
+        )
+        if isinstance(raw_units, list)
+        else 0
+    )
+    warnings = [str(w) for w in raw_warnings] if isinstance(raw_warnings, list) else []
+    return PptxScan(unit_count=count, warnings=warnings)
+
+
+def _scan_file_uncached(file_path: Path, *, translate_notes: bool) -> PptxScan:
+    with _open(file_path) as package:
         deck = _Deck(package)
         count = 0
         for scope, slots in _Walker(deck, include_notes=translate_notes).parts():
@@ -788,6 +932,7 @@ def scan_file(path: str | Path, *, translate_notes: bool = True) -> PptxScan:
             root = deck.root(slide)
             tree = root.find(f"{_p('cSld')}/{_p('spTree')}") if root is not None else None
             if tree is not None:
+                shape: Any
                 for shape in _all_shapes(tree):
                     if shape.tag == P_PIC:
                         pictures += 1
@@ -817,6 +962,17 @@ def scan_file(path: str | Path, *, translate_notes: bool = True) -> PptxScan:
     if comments:
         warnings.append(f"{comments} 条批注未翻译")
     return PptxScan(unit_count=count, warnings=warnings)
+
+
+def scan_file(path: str | Path, *, translate_notes: bool = True) -> PptxScan:
+    """单元数，和不翻的内容（图片、嵌入对象、认不出的图表和 SmartArt、批注）各有几处。"""
+    file_path = Path(path)
+    return office_parse_cache.with_pptx_parse_facts(
+        file_path,
+        build_facts=lambda: _build_pptx_parse_facts(file_path),
+        from_facts=lambda facts: _scan_from_facts(facts, translate_notes=translate_notes),
+        uncached=lambda: _scan_file_uncached(file_path, translate_notes=translate_notes),
+    )
 
 
 def _all_shapes(container) -> Iterator[object]:

@@ -1604,6 +1604,27 @@ class DiskParseStore:
 
 _disk_policies: dict[str, Callable[[Path], bool]] = {}
 _disk_policy_lock = threading.Lock()
+_DISK_DENIED_PATHS_MAX = 4096
+_disk_denied_paths: OrderedDict[str, None] = OrderedDict()
+_disk_denied_lock = threading.Lock()
+
+
+def _normalize_denied_path(path: str | Path) -> str:
+    try:
+        return os.path.normcase(str(Path(path).resolve()))
+    except OSError as exc:
+        logger.debug(f"[解析缓存] 规范化禁盘路径失败：{exc!r}")
+        return os.path.normcase(os.path.normpath(str(Path(path))))
+
+
+def mark_disk_denied(path: str | Path) -> None:
+    """Mark a derived/temp file path as off-limits for L2 disk caching (bounded, format-neutral)."""
+    key = _normalize_denied_path(path)
+    with _disk_denied_lock:
+        _disk_denied_paths[key] = None
+        _disk_denied_paths.move_to_end(key)
+        while len(_disk_denied_paths) > _DISK_DENIED_PATHS_MAX:
+            _disk_denied_paths.popitem(last=False)
 
 
 def register_disk_policy(suffixes: Iterable[str], deny_fn: Callable[[Path], bool]) -> None:
@@ -1618,6 +1639,11 @@ def disk_cache_allowed(path: str | Path) -> bool:
     if not parse_cache_enabled():
         return True
     source = Path(path)
+    key = _normalize_denied_path(source)
+    with _disk_denied_lock:
+        if key in _disk_denied_paths:
+            _disk_denied_paths.move_to_end(key)
+            return False
     with _disk_policy_lock:
         deny_fn = _disk_policies.get(source.suffix.lower())
     if deny_fn is None:
@@ -1996,13 +2022,15 @@ class SharedParseCache:
         self, namespace: str, path_or_sha: str | Path, parser_ver: str, opts: Mapping[str, Any] | None,
         compute: Callable[[], Any], *,
         encode: Callable[[Any], Any] | None = None, decode: Callable[[Any], Any] | None = None,
+        cacheable: Callable[[Any], bool] | None = None,
         allow_disk_cache: bool | None = None, should_stop: Callable[[], bool] | None = None,
         stop_errors: tuple[type[BaseException], ...] = (),
     ) -> Any:
         """Cached ``compute()`` as Tier A JSON (off → ``compute()``).
 
         ``encode``/``decode`` map the result to/from JSON data; a ``decode`` error
-        (ValueError/KeyError/TypeError) drops the entry. Disk-denied → L1 only, in a task_scope.
+        (ValueError/KeyError/TypeError) drops the entry. ``cacheable(value)`` false
+        skips storing and serving incomplete/degraded values. Disk-denied → L1 only, in a task_scope.
         """
         if not parse_cache_enabled():
             return compute()
@@ -2014,14 +2042,22 @@ class SharedParseCache:
 
         def _lookup() -> tuple[bool, Any]:
             hit, raw = self.lookup_json(key, allow_disk_cache=disk_ok)
-            if not hit or decode is None:
-                return hit, raw
-            try:
-                return True, decode(raw)
-            except (ValueError, KeyError, TypeError) as exc:
-                self.memory.delete(key)
-                self.disk.invalidate_corrupt(key, f"{namespace}: {exc!r}")
+            if not hit:
                 return False, None
+            if decode is not None:
+                try:
+                    value = decode(raw)
+                except (ValueError, KeyError, TypeError) as exc:
+                    self.memory.delete(key)
+                    self.disk.invalidate_corrupt(key, f"{namespace}: {exc!r}")
+                    return False, None
+            else:
+                value = raw
+            if cacheable is not None and not cacheable(value):
+                self.memory.delete(key)
+                self.disk.delete(key)
+                return False, None
+            return True, value
 
         hit, value = _lookup()
         if hit:
@@ -2035,6 +2071,9 @@ class SharedParseCache:
             if inner_hit:
                 return inner
             value = compute()
+            if cacheable is not None and not cacheable(value):
+                logger.debug(f"[解析缓存] {namespace} 结果不可缓存，跳过写入")
+                return value
             data = encode(value) if encode is not None else value
             try:
                 if disk_ok:
@@ -2172,8 +2211,11 @@ def register_memory_cache_clearer(fn: Callable[[], int | None]) -> None:
 
 
 def clear_process_memory_caches() -> int:
-    """Clear L1 parse cache, ContentHasher, and every registered module memo."""
+    """Clear L1 parse cache, ContentHasher, disk-denied paths, and every registered module memo."""
     removed = _DEFAULT_CACHE.clear_memory()
+    with _disk_denied_lock:
+        removed += len(_disk_denied_paths)
+        _disk_denied_paths.clear()
     with _memory_cache_clearers_lock:
         clearers = list(_memory_cache_clearers.items())
     for name, fn in clearers:
@@ -2288,6 +2330,7 @@ __all__ = [
     "default_parse_cache_root",
     "disk_cache_allowed",
     "encode_json_zlib",
+    "mark_disk_denied",
     "normalize_options",
     "parse_cache_enabled",
     "parser_version",
