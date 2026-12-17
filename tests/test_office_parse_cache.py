@@ -2315,6 +2315,102 @@ class RecheckBatch2RegressionTests(_OfficeCacheBase):
         self.assertLess(elapsed, 0.5, f"malformed OLE2 probe took too long: {elapsed:.3f}s")
         self.assertLess(peak, 4 * 1024 * 1024, f"malformed OLE2 probe allocated too much memory: {peak} B")
 
+    def test_ole2_duplicate_named_streams_cannot_mask_encrypted_header(self) -> None:
+        """Duplicate stream names (e.g. embedded ObjectPool WordDocument) must not overwrite an encrypted header."""
+        from core import office_parse_cache as opc
+        from core.parse_cache import disk_cache_allowed
+
+        def _write_two_stream_ole2(dest: Path, stream_name: str, first: bytes, second: bytes) -> Path:
+            pad1 = first + b"\x00" * max(0, 4096 - len(first))
+            pad2 = second + b"\x00" * max(0, 4096 - len(second))
+            if len(pad1) % _SECTOR:
+                pad1 += b"\x00" * (_SECTOR - len(pad1) % _SECTOR)
+            if len(pad2) % _SECTOR:
+                pad2 += b"\x00" * (_SECTOR - len(pad2) % _SECTOR)
+            s1_cnt = len(pad1) // _SECTOR
+            s2_cnt = len(pad2) // _SECTOR
+            s1_start = 2
+            s2_start = s1_start + s1_cnt
+            fat_entries = [_FATSECT, _ENDOFCHAIN]
+            for idx in range(s1_cnt):
+                fat_entries.append(s1_start + idx + 1 if idx + 1 < s1_cnt else _ENDOFCHAIN)
+            for idx in range(s2_cnt):
+                fat_entries.append(s2_start + idx + 1 if idx + 1 < s2_cnt else _ENDOFCHAIN)
+            fat = fat_entries + [_FREESECT] * (_SECTOR // 4 - len(fat_entries))
+            directory = (
+                _ole2_dir_entry("Root Entry", 5, _ENDOFCHAIN, 0, child=1)
+                + _ole2_dir_entry(stream_name, 2, s1_start, len(pad1), right=2)
+                + _ole2_dir_entry(stream_name, 2, s2_start, len(pad2))
+                + bytes(128)
+            )
+            header = bytearray(_SECTOR)
+            header[:8] = _OLE2_MAGIC
+            struct.pack_into("<H", header, 0x18, 0x003E)
+            struct.pack_into("<H", header, 0x1A, 0x0003)
+            struct.pack_into("<H", header, 0x1C, 0xFFFE)
+            struct.pack_into("<H", header, 0x1E, 9)
+            struct.pack_into("<H", header, 0x20, 6)
+            struct.pack_into("<I", header, 0x2C, 1)
+            struct.pack_into("<I", header, 0x30, 1)
+            struct.pack_into("<I", header, 0x38, 4096)
+            struct.pack_into("<I", header, 0x3C, _ENDOFCHAIN)
+            struct.pack_into("<I", header, 0x44, _ENDOFCHAIN)
+            for slot in range(109):
+                struct.pack_into("<I", header, 0x4C + slot * 4, 0 if slot == 0 else _FREESECT)
+            dest.write_bytes(bytes(header) + struct.pack(f"<{len(fat)}I", *fat) + directory + pad1 + pad2)
+            return dest
+
+        fib_enc = bytearray(64)
+        struct.pack_into("<H", fib_enc, 0, 0xA5EC)
+        struct.pack_into("<H", fib_enc, 10, 0x0100)
+        fib_plain = bytearray(64)
+        struct.pack_into("<H", fib_plain, 0, 0xA5EC)
+
+        # Encrypted root WordDocument followed by unencrypted embedded ObjectPool WordDocument -> MUST deny.
+        doc_enc_then_plain = _write_two_stream_ole2(
+            self.work / "enc_then_plain.doc", "WordDocument", bytes(fib_enc), bytes(fib_plain)
+        )
+        doc_plain_then_enc = _write_two_stream_ole2(
+            self.work / "plain_then_enc.doc", "WordDocument", bytes(fib_plain), bytes(fib_enc)
+        )
+        doc_plain_twice = _write_two_stream_ole2(
+            self.work / "plain_twice.doc", "WordDocument", bytes(fib_plain), bytes(fib_plain)
+        )
+        self.assertTrue(is_password_protected_office_file(doc_enc_then_plain))
+        self.assertFalse(disk_cache_allowed(doc_enc_then_plain))
+        self.assertTrue(is_password_protected_office_file(doc_plain_then_enc))
+        self.assertFalse(disk_cache_allowed(doc_plain_then_enc))
+        self.assertFalse(is_password_protected_office_file(doc_plain_twice))
+        self.assertTrue(disk_cache_allowed(doc_plain_twice))
+
+        # Encrypted Current User followed by unencrypted Current User -> MUST deny.
+        cu_enc = bytearray(32)
+        struct.pack_into("<I", cu_enc, 12, 0xF3D1C4DF)
+        cu_plain = bytearray(32)
+        struct.pack_into("<I", cu_plain, 12, 0xE391C05F)
+        ppt_enc_then_plain = _write_two_stream_ole2(
+            self.work / "enc_then_plain.ppt", "Current User", bytes(cu_enc), bytes(cu_plain)
+        )
+        self.assertTrue(is_password_protected_office_file(ppt_enc_then_plain))
+        self.assertFalse(disk_cache_allowed(ppt_enc_then_plain))
+
+        # Encrypted BIFF8 Workbook (FILEPASS 0x002F) followed by plain Workbook -> MUST deny before xlrd.
+        bof = struct.pack("<HH", 0x0809, 16) + bytes(16)
+        filepass = struct.pack("<HH", 0x002F, 6) + bytes(6)
+        eof = struct.pack("<HH", 0x000A, 0)
+        xls_enc_then_plain = _write_two_stream_ole2(
+            self.work / "enc_then_plain.xls", "Workbook", bof + filepass + eof, bof + eof
+        )
+
+        class _FailIfCalledXlrd:
+            @staticmethod
+            def open_workbook(*_args, **_kwargs):
+                raise AssertionError("FILEPASS in first Workbook stream should already deny")
+
+        with patch.object(opc, "_xlrd", _FailIfCalledXlrd):
+            self.assertTrue(is_password_protected_office_file(xls_enc_then_plain))
+            self.assertFalse(disk_cache_allowed(xls_enc_then_plain))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -425,14 +425,16 @@ def _biff8_has_filepass(data: bytes) -> bool:
 def _ole2_read_directory_and_streams(
     handle: BinaryIO,
     file_size: int,
-) -> tuple[bool, set[str], dict[str, bytes]]:
+) -> tuple[bool, set[str], dict[str, list[bytes]]]:
     """Seek-based stdlib OLE2 (CFB) reader for encryption detection (bounded, fail-closed).
 
-    Returns ``(ok, stream_names, selected_stream_headers)``. ``ok=False`` signals a
-    malformed, truncated, cyclic, oversized, or unreadable OLE2 container so callers fail-closed.
+    Returns ``(ok, stream_names, selected_stream_headers)`` where each stream name maps to
+    a list of headers in directory order (preserving duplicate stream names across embedded
+    ObjectPool sub-storages). ``ok=False`` signals a malformed, truncated, cyclic, oversized,
+    or unreadable OLE2 container so callers fail-closed.
     """
     names: set[str] = set()
-    headers: dict[str, bytes] = {}
+    headers: dict[str, list[bytes]] = {}
     if file_size < 512:
         return False, names, headers
     try:
@@ -644,13 +646,13 @@ def _ole2_read_directory_and_streams(
             for name, start_sid, stream_size, want_bytes in wanted:
                 read_len = min(want_bytes, stream_size) if stream_size > 0 else 0
                 if read_len == 0:
-                    headers[name] = b""
+                    headers.setdefault(name, []).append(b"")
                     continue
                 if stream_size >= mini_cutoff or mini_cutoff == 0:
                     ok_stream, chunk = _read_chain(start_sid, read_len, allow_truncate=True)
                     if not ok_stream or len(chunk) < read_len:
                         return False, names, headers
-                    headers[name] = chunk[:read_len]
+                    headers.setdefault(name, []).append(chunk[:read_len])
                 else:
                     if not _ensure_mini_tables():
                         return False, names, headers
@@ -670,7 +672,7 @@ def _ole2_read_directory_and_streams(
                         sid = mini_fat[sid]
                     if len(out) < read_len:
                         return False, names, headers
-                    headers[name] = bytes(out[:read_len])
+                    headers.setdefault(name, []).append(bytes(out[:read_len]))
         return True, names, headers
     except Exception as exc:  # noqa: BLE001 - fail-closed on malformed OLE2
         logger.debug(f"[解析缓存] 检查 OLE2 加密标记失败，按禁盘处理：{exc!r}")
@@ -741,9 +743,9 @@ def is_password_protected_office_file(path: str | Path) -> bool:
 
     if suffix in _LEGACY_XLS_SUFFIXES:
         for stream_name in ("Workbook", "Book"):
-            stream_data = headers.get(stream_name)
-            if stream_data and _biff8_has_filepass(stream_data):
-                return True
+            for stream_data in headers.get(stream_name, ()):
+                if stream_data and _biff8_has_filepass(stream_data):
+                    return True
         if _xlrd is None:
             logger.debug("[解析缓存] 缺少 xlrd 无法确认 .xls 加密状态，按禁盘处理")
             return True
@@ -762,23 +764,29 @@ def is_password_protected_office_file(path: str | Path) -> bool:
             return True
 
     if suffix in _LEGACY_DOC_SUFFIXES:
-        wd = headers.get("WordDocument", b"")
-        if len(wd) < 12:
+        wd_headers = headers.get("WordDocument")
+        if not wd_headers:
             return True
-        w_ident = struct.unpack_from("<H", wd, 0)[0]
-        flags = struct.unpack_from("<H", wd, 10)[0]
-        # Fail-closed: only known Word 95 (0xA5DC) / Word 97-2003 (0xA5EC) FIB headers with fEncrypted=0 pass.
-        if w_ident not in (0xA5EC, 0xA5DC) or bool(flags & 0x0100):
-            return True
+        for wd in wd_headers:
+            if len(wd) < 12:
+                return True
+            w_ident = struct.unpack_from("<H", wd, 0)[0]
+            flags = struct.unpack_from("<H", wd, 10)[0]
+            # Fail-closed: every WordDocument stream must be a known Word 95/97-2003 FIB with fEncrypted=0.
+            if w_ident not in (0xA5EC, 0xA5DC) or bool(flags & 0x0100):
+                return True
 
     if suffix in _LEGACY_PPT_SUFFIXES:
-        cu = headers.get("Current User", b"")
-        if len(cu) < 16:
+        cu_headers = headers.get("Current User")
+        if not cu_headers:
             return True
-        header_token = struct.unpack_from("<I", cu, 12)[0]
-        # Fail-closed: only the unencrypted MS-PPT CurrentUserAtom headerToken (0xE391C05F) passes.
-        if header_token != 0xE391C05F:
-            return True
+        for cu in cu_headers:
+            if len(cu) < 16:
+                return True
+            header_token = struct.unpack_from("<I", cu, 12)[0]
+            # Fail-closed: every Current User stream must carry the unencrypted headerToken (0xE391C05F).
+            if header_token != 0xE391C05F:
+                return True
 
     return False
 
