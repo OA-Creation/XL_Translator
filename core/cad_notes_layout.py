@@ -32,12 +32,12 @@ from core.cad_control_codes import (
     strip_cad_controls,
 )
 from core.cad_segment_directions import SegmentDirections
-from core.cad_layout import (
-    _box,
-    _clip,
-    _TextEntity,
-    _to_local,
+from core.cad_geometry import (
+    TextEntity,
+    clip_segment,
     estimate_text_width,
+    text_box,
+    to_local,
 )
 
 logger = logging.getLogger(__name__)
@@ -359,11 +359,11 @@ class NoteTextItem:
         return (self.left, self.right, self.bottom, self.top)
 
 
-def note_items_from_text_entities(entities: Sequence[_TextEntity]) -> list[NoteTextItem]:
+def note_items_from_text_entities(entities: Sequence[TextEntity]) -> list[NoteTextItem]:
     """将 ``core.cad_layout._TextEntity`` 序列转为 ``NoteTextItem`` 列表。"""
     out: list[NoteTextItem] = []
     for ent in entities:
-        box = _box(ent)
+        box = text_box(ent)
         out.append(
             NoteTextItem(
                 entity_id=ent.entity_no,
@@ -623,10 +623,10 @@ def _local_box(box: Box, rotation: float) -> Box:
         return box
     x0, x1, y0, y1 = box
     pts = [
-        _to_local(x0, y0, rotation),
-        _to_local(x1, y0, rotation),
-        _to_local(x0, y1, rotation),
-        _to_local(x1, y1, rotation),
+        to_local(x0, y0, rotation),
+        to_local(x1, y0, rotation),
+        to_local(x0, y1, rotation),
+        to_local(x1, y1, rotation),
     ]
     return (
         min(p[0] for p in pts),
@@ -1508,7 +1508,7 @@ def _count_collisions(
             if _boxes_overlap(box, obs):
                 collisions += 1
         for seg in obstacle_segments:
-            if _clip(seg, box[0], box[2], box[1], box[3]) is not None:
+            if clip_segment(seg, box[0], box[2], box[1], box[3]) is not None:
                 collisions += 1
     return collisions
 

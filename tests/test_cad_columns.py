@@ -8,7 +8,6 @@ from core.cad_columns import (
     OUTSIDE_SIDES,
     OutsideLabels,
     _calibration,
-    _collect_entities,
     _column_texts,
     _entity_points,
     _locate_ends,
@@ -18,6 +17,7 @@ from core.cad_columns import (
     outside_order,
     split_columns,
 )
+from core.cad_geometry import collect_entities as _collect_entities
 from core.cad_translation import _parse_dxf, _plain_text
 from tests.test_cad_bilingual_list import _line
 from tests.test_cad_new_features import _drawing, _entities, _field, _text, _translate

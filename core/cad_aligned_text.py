@@ -24,13 +24,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from core.cad_layout import (
-    FitSettings,
-    _collect_entities,
-    _float,
-    _format_number,
+from core.cad_geometry import (
+    collect_entities,
     estimate_text_width,
+    format_number,
+    parse_float,
 )
+from core.cad_layout import FitSettings
 
 ALIGNED = 3
 FIT = 5
@@ -46,7 +46,7 @@ def _style_width_factors(records: Sequence[Any]) -> dict[str, float]:
 
     def flush() -> None:
         if current is not None and 2 in current:
-            factors[current[2].strip().upper()] = _float(current.get(41), 1.0) or 1.0
+            factors[current[2].strip().upper()] = parse_float(current.get(41), 1.0) or 1.0
 
     for index, record in enumerate(records):
         if record.code == 0:
@@ -82,7 +82,7 @@ def _fields(records: Sequence[Any], start: int, end: int) -> dict[int, int]:
 
 def _set(records: list[Any], positions: Mapping[int, int], code: int, value: float | int) -> None:
     index = positions[code]
-    text = str(value) if isinstance(value, int) else _format_number(value)
+    text = str(value) if isinstance(value, int) else format_number(value)
     records[index] = replace(records[index], value=text)
 
 
@@ -105,15 +105,15 @@ def settle_aligned_texts(
     settings = (settings or FitSettings()).normalized()
     style_factors: dict[str, float] | None = None
     changed: list[dict[str, Any]] = []
-    for entity in _collect_entities(records, plain_text):
+    for entity in collect_entities(records, plain_text):
         source = originals.get(entity.entity_no)
         if source is None or entity.entity_type not in {"TEXT", "ATTRIB"} or entity.halign not in {ALIGNED, FIT}:
             continue
         positions = _fields(records, entity.start, entity.end)
         if not {10, 20, 11, 21, 72} <= positions.keys():
             continue
-        x1, y1 = _float(records[positions[10]].value), _float(records[positions[20]].value)
-        x2, y2 = _float(records[positions[11]].value), _float(records[positions[21]].value)
+        x1, y1 = parse_float(records[positions[10]].value), parse_float(records[positions[20]].value)
+        x2, y2 = parse_float(records[positions[11]].value), parse_float(records[positions[21]].value)
         span = math.hypot(x2 - x1, y2 - y1)
         if span <= 0:
             continue
