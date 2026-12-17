@@ -30,6 +30,7 @@ from typing import Any
 import httpx
 from loguru import logger
 
+from core import subscription_auth_store
 from core.app_paths import get_app_data_dir
 from core.component_download import (
     ComponentDownloadError,
@@ -152,30 +153,24 @@ def component_root() -> Path:
 
 
 def auth_dir() -> Path:
-    """订阅账号 OAuth 凭据隔离目录（随 TRANSLATOR_APP_DATA_DIR 自动隔离）。"""
-    return get_app_data_dir() / "subscription-auth"
+    """订阅账号 OAuth 凭据隔离目录（统一由 ``subscription_auth_store`` 解析）。"""
+    return subscription_auth_store.subscription_auth_dir()
 
 
 def tighten_path_permissions(path: Path, *, is_dir: bool = False) -> None:
-    """收紧文件或目录权限：POSIX 0700/0600，Windows 调用 icacls 仅限当前用户。"""
-    if os.name == "nt":
-        from settings import restrict_windows_file_to_owner
+    """收紧文件或目录权限（委托给 ``subscription_auth_store.restrict_path_to_owner``）。
 
-        restrict_windows_file_to_owner(path)
-        return
-    mode = 0o700 if is_dir else 0o600
-    try:
-        path.chmod(mode)
-    except OSError as exc:
-        logger.debug(f"[{COMPONENT_NAME}] 收紧权限失败（已忽略）：{exc!r}")
+    保留 ``is_dir`` 关键字参数以兼容现有调用方；实际按路径类型在 POSIX 设
+    ``0700``/``0600``，在 Windows 经 ``icacls`` 收紧（目录 ``(OI)(CI)F``、文件
+    ``F``），并跳过符号链接与不存在路径。
+    """
+    _ = is_dir
+    subscription_auth_store.restrict_path_to_owner(path)
 
 
 def ensure_auth_dir() -> Path:
-    """创建并收紧 OAuth 凭据隔离目录权限。"""
-    directory = auth_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    tighten_path_permissions(directory, is_dir=True)
-    return directory
+    """创建并收紧 OAuth 凭据隔离目录权限（委托给 ``subscription_auth_store``）。"""
+    return subscription_auth_store.ensure_subscription_auth_dir()
 
 
 def _record_path() -> Path:

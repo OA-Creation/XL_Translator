@@ -9,6 +9,7 @@ import json
 import os
 import socketserver
 import stat
+import subprocess
 import sys
 import tarfile
 import threading
@@ -21,10 +22,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+import settings as settings_module
 from api.app import create_app
 from api.routes import subscription_component as route_mod
+from core import maintenance, subscription_auth_store, subscription_proxy
 from core import subscription_component as comp
-from core import subscription_proxy
 from core.component_download import RemoteFile
 
 
@@ -128,6 +130,7 @@ class _FakeAssetServer:
 def isolated_app_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     data_dir = tmp_path / "app-data"
     monkeypatch.setenv("TRANSLATOR_APP_DATA_DIR", str(data_dir))
+    monkeypatch.setattr(settings_module, "APP_DATA_DIR", data_dir)
     return data_dir
 
 
@@ -428,3 +431,244 @@ def test_subscription_component_routes_error_cases(
         monkeypatch.setattr(route_mod._JOB, "running", lambda: True)
         conflict = client.post("/api/plugins/subscription-proxy/uninstall")
         assert conflict.status_code == 409
+
+
+def test_auth_dir_single_source_matches_when_only_settings_app_data_dir_patched(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """只 patch settings.APP_DATA_DIR（不改环境变量）时，代理写凭据目录与维护页目录完全一致。"""
+    env_dir = tmp_path / "env-other"
+    patched_dir = tmp_path / "settings-patched"
+    monkeypatch.setenv("TRANSLATOR_APP_DATA_DIR", str(env_dir))
+    monkeypatch.setattr(settings_module, "APP_DATA_DIR", patched_dir)
+    monkeypatch.setattr(settings_module, "KEYS_PATH", patched_dir / "keys.json")
+
+    expected = patched_dir / "subscription-auth"
+    assert comp.auth_dir() == expected
+    assert subscription_auth_store.subscription_auth_dir() == expected
+
+    proxy_host = subscription_proxy.SubscriptionProxyHost()
+    proxy_auth_dir = proxy_host._auth_dir_resolver()
+    assert proxy_auth_dir == expected
+    assert proxy_auth_dir.is_dir()
+
+    cred_file = proxy_auth_dir / "codex-patched.json"
+    cred_file.write_text('{"access_token": "tok"}', encoding="utf-8")
+    assert subscription_auth_store.count_subscription_auth_files() == 1
+    overview = maintenance.data_overview()
+    keys_cat = next(c for c in overview["categories"] if c["id"] == "keys")
+    assert keys_cat["subscription_auth_count"] == 1
+
+    cleared = maintenance.clear_keys()
+    assert cleared.removed_count >= 1
+    assert subscription_auth_store.count_subscription_auth_files() == 0
+    assert not expected.exists()
+
+
+def test_auth_dir_single_source_matches_under_env_override_and_production_default(
+    tmp_path: Path,
+) -> None:
+    """进程启动前通过 TRANSLATOR_APP_DATA_DIR 覆盖及默认生产路径下，两端目录完全一致。"""
+    repo_root = Path(__file__).resolve().parents[1]
+
+    # 1) TRANSLATOR_APP_DATA_DIR 覆盖：代理写凭据目录 == 维护页计数与清理目录 == get_app_data_dir()/subscription-auth
+    override_dir = tmp_path / "env-override-app-data"
+    override_env = os.environ.copy()
+    override_env["TRANSLATOR_APP_DATA_DIR"] = str(override_dir)
+    override_env["PYTHONPATH"] = str(repo_root)
+    override_script = (
+        "import json, os\n"
+        "from pathlib import Path\n"
+        "env_dir = os.environ.get('TRANSLATOR_APP_DATA_DIR', '')\n"
+        f"assert env_dir and Path(env_dir).resolve() == Path({str(override_dir)!r}).resolve()\n"
+        "from core import app_paths, maintenance, subscription_auth_store, subscription_component, subscription_proxy\n"
+        "expected = app_paths.get_app_data_dir() / 'subscription-auth'\n"
+        "assert subscription_component.auth_dir() == expected\n"
+        "assert subscription_auth_store.subscription_auth_dir() == expected\n"
+        "proxy_dir = subscription_proxy.SubscriptionProxyHost()._auth_dir_resolver()\n"
+        "assert proxy_dir == expected\n"
+        "(proxy_dir / 'sub.json').write_text(json.dumps({'k': 'v'}), encoding='utf-8')\n"
+        "overview = maintenance.data_overview()\n"
+        "keys_cat = next(c for c in overview['categories'] if c['id'] == 'keys')\n"
+        "assert keys_cat['subscription_auth_count'] == 1\n"
+        "maintenance.clear_keys()\n"
+        "assert subscription_auth_store.count_subscription_auth_files() == 0\n"
+        "assert not expected.exists()\n"
+    )
+    proc_override = subprocess.run(
+        [sys.executable, "-c", override_script],
+        cwd=str(repo_root),
+        env=override_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_override.returncode == 0, proc_override.stderr or proc_override.stdout
+
+    # 2) 未设 TRANSLATOR_APP_DATA_DIR（模拟生产默认解析，改写临时 HOME/LOCALAPPDATA/XDG，不触碰真实用户目录）
+    fake_home = tmp_path / "fake-home"
+    prod_env = os.environ.copy()
+    prod_env.pop("TRANSLATOR_APP_DATA_DIR", None)
+    prod_env["HOME"] = str(fake_home)
+    prod_env["USERPROFILE"] = str(fake_home)
+    prod_env["LOCALAPPDATA"] = str(fake_home / "AppData" / "Local")
+    prod_env["XDG_DATA_HOME"] = str(fake_home / ".local" / "share")
+    prod_env["PYTHONPATH"] = str(repo_root)
+    prod_script = (
+        "import os\n"
+        "from pathlib import Path\n"
+        f"fake_root = Path({str(fake_home)!r}).resolve()\n"
+        "assert Path.home().resolve() == fake_root\n"
+        "assert Path(os.environ['LOCALAPPDATA']).resolve().is_relative_to(fake_root)\n"
+        "from core import app_paths, subscription_auth_store, subscription_component\n"
+        "expected = app_paths.get_app_data_dir() / 'subscription-auth'\n"
+        "assert expected.resolve().is_relative_to(fake_root)\n"
+        "assert subscription_component.auth_dir() == expected\n"
+        "assert subscription_auth_store.subscription_auth_dir() == expected\n"
+    )
+    proc_prod = subprocess.run(
+        [sys.executable, "-c", prod_script],
+        cwd=str(repo_root),
+        env=prod_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_prod.returncode == 0, proc_prod.stderr or proc_prod.stdout
+
+
+def test_tighten_path_permissions_posix_modes_match_auth_store(
+    isolated_app_data: Path,
+) -> None:
+    """POSIX 上目录 0700、文件 0600 与 origin/main 及 subscription_auth_store 一致。"""
+    if os.name == "nt":
+        pytest.skip("POSIX chmod mode check only applies off Windows")
+
+    auth_directory = comp.ensure_auth_dir()
+    assert auth_directory == isolated_app_data / "subscription-auth"
+    assert stat.S_IMODE(auth_directory.stat().st_mode) == 0o700
+
+    auth_directory.chmod(0o755)
+    comp.tighten_path_permissions(auth_directory, is_dir=True)
+    assert stat.S_IMODE(auth_directory.stat().st_mode) == 0o700
+
+    config_file = auth_directory / "config.yaml"
+    config_file.write_text("port: 0\n", encoding="utf-8")
+    config_file.chmod(0o644)
+    comp.tighten_path_permissions(config_file, is_dir=False)
+    assert stat.S_IMODE(config_file.stat().st_mode) == 0o600
+
+
+def test_ensure_auth_dir_and_tighten_permissions_windows_mock_parity(
+    isolated_app_data: Path,
+    tmp_path: Path,
+) -> None:
+    """Windows 分支下，component 与 auth_store 走完全一致的 icacls 目录 (OI)(CI)F 与文件 F 调用。"""
+    completed = subprocess.CompletedProcess(args=["icacls"], returncode=0, stdout=b"", stderr=b"")
+    runtime_dir = tmp_path / "runtime"
+    runtime_dir.mkdir()
+    secret_file = runtime_dir / "config.yaml"
+    secret_file.write_text("k: v\n", encoding="utf-8")
+
+    with (
+        patch.object(subscription_auth_store.os, "name", "nt"),
+        patch.object(settings_module.os, "name", "nt"),
+        patch.dict(os.environ, {"USERNAME": "maple", "USERDOMAIN": "WORKSTATION"}, clear=False),
+        patch.object(subprocess, "run", return_value=completed) as run_mock,
+    ):
+        auth_directory = comp.ensure_auth_dir()
+        comp.tighten_path_permissions(runtime_dir, is_dir=True)
+        comp.tighten_path_permissions(secret_file, is_dir=False)
+
+    assert auth_directory == isolated_app_data / "subscription-auth"
+    assert run_mock.call_count == 3
+    auth_cmd = run_mock.call_args_list[0].args[0]
+    assert auth_cmd[:4] == ["icacls", str(auth_directory), "/inheritance:r", "/grant:r"]
+    assert "WORKSTATION\\maple:(OI)(CI)F" in auth_cmd
+
+    runtime_cmd = run_mock.call_args_list[1].args[0]
+    assert runtime_cmd[:4] == ["icacls", str(runtime_dir), "/inheritance:r", "/grant:r"]
+    assert "WORKSTATION\\maple:(OI)(CI)F" in runtime_cmd
+
+    file_cmd = run_mock.call_args_list[2].args[0]
+    assert file_cmd[:4] == ["icacls", str(secret_file), "/inheritance:r", "/grant:r"]
+    assert "WORKSTATION\\maple:F" in file_cmd
+
+
+def test_ensure_auth_dir_upgrades_legacy_acl_in_place_without_losing_data(
+    isolated_app_data: Path,
+) -> None:
+    """已存在且按旧 ACL/宽松权限建的凭据目录，下次调用补设新 ACL，不删不搬已有凭据文件（Windows 与 POSIX 均真跑）。"""
+    auth_directory = isolated_app_data / "subscription-auth"
+    auth_directory.mkdir(parents=True, exist_ok=True)
+    existing = auth_directory / "existing-account.json"
+    payload = '{"refresh_token": "keep-existing-credential"}'
+    existing.write_text(payload, encoding="utf-8")
+
+    if os.name == "nt":
+        # 模拟旧版 component.tighten_path_permissions(..., is_dir=True) 留下的目录 ACL（无 (OI)(CI) 继承）。
+        assert settings_module.restrict_windows_file_to_owner(auth_directory) is True
+    else:
+        auth_directory.chmod(0o755)
+        existing.chmod(0o644)
+
+    resolved = comp.ensure_auth_dir()
+    assert resolved == auth_directory
+    assert existing.is_file()
+    assert existing.read_text(encoding="utf-8") == payload
+    assert list(auth_directory.iterdir()) == [existing]
+
+    if os.name == "nt":
+        inspected = subprocess.run(
+            ["icacls", str(auth_directory)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert "(oi)(ci)(f)" in inspected.stdout.lower(), inspected.stdout
+    else:
+        assert stat.S_IMODE(auth_directory.stat().st_mode) == 0o700
+
+
+def test_ensure_auth_dir_rejects_symlink_or_junction_directory_without_fallback(
+    isolated_app_data: Path,
+    tmp_path: Path,
+) -> None:
+    """凭据目录若是符号链接（含 Windows 目录联接点）应报清晰中文错，不静默改用别处也不改外部目录（Windows 与 POSIX 均真跑）。"""
+    isolated_app_data.mkdir(parents=True, exist_ok=True)
+    outside = tmp_path / "outside-target"
+    outside.mkdir(parents=True, exist_ok=True)
+    sentinel = outside / "keep.txt"
+    sentinel.write_text("do-not-touch", encoding="utf-8")
+    if os.name != "nt":
+        outside.chmod(0o755)
+
+    link_path = isolated_app_data / "subscription-auth"
+    try:
+        link_path.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        import _winapi
+
+        _winapi.CreateJunction(str(outside), str(link_path))
+
+    try:
+        with pytest.raises(ValueError, match="符号链接"):
+            comp.ensure_auth_dir()
+
+        # 不静默另建目录，也不修改外部目标。
+        assert list(isolated_app_data.iterdir()) == [link_path]
+        assert list(outside.iterdir()) == [sentinel]
+        assert sentinel.read_text(encoding="utf-8") == "do-not-touch"
+
+        # tighten_path_permissions 遇到符号链接/联接点同样不穿透到外部目录。
+        comp.tighten_path_permissions(link_path, is_dir=True)
+        if os.name != "nt":
+            assert stat.S_IMODE(outside.stat().st_mode) == 0o755
+    finally:
+        if link_path.is_symlink():
+            link_path.unlink()
+        elif os.name == "nt" and link_path.exists():
+            os.rmdir(link_path)

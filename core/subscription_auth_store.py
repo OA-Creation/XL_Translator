@@ -87,9 +87,34 @@ def restrict_windows_dir_to_owner(path: Path) -> bool:
     return True
 
 
+def _is_symlink_or_junction(path: Path) -> bool:
+    """Return True if ``path`` is a symlink or (on Windows) an NTFS directory junction."""
+    if path.is_symlink():
+        return True
+    if os.name != "nt":
+        return False
+    isjunction = getattr(os.path, "isjunction", None)
+    if callable(isjunction):
+        try:
+            return bool(isjunction(path))
+        except OSError as exc:
+            logger.debug(f"检查 Windows 目录联接点失败：{type(exc).__name__}")
+            return False
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        logger.debug(f"读取路径元数据失败：{type(exc).__name__}")
+        return False
+    mount_point_tag = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+    symlink_tag = getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C)
+    return getattr(st, "st_reparse_tag", 0) in (mount_point_tag, symlink_tag)
+
+
 def restrict_path_to_owner(path: Path) -> bool:
     """Apply owner-only permissions to one regular file or directory (never symlinks)."""
-    if path.is_symlink() or not path.exists():
+    if _is_symlink_or_junction(path) or not path.exists():
         return False
     if path.is_dir():
         if os.name == "nt":
@@ -113,7 +138,7 @@ def restrict_path_to_owner(path: Path) -> bool:
 def ensure_subscription_auth_dir(app_data_dir: Path | None = None) -> Path:
     """Create ``subscription-auth/`` if absent and tighten its OS permissions."""
     target = subscription_auth_dir(app_data_dir)
-    if target.is_symlink():
+    if _is_symlink_or_junction(target):
         raise ValueError("订阅凭据目录不能是符号链接。")
     target.mkdir(parents=True, exist_ok=True)
     restrict_path_to_owner(target)
