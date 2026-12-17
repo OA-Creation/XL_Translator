@@ -1185,12 +1185,12 @@ def test_word_docx_leader_stop_and_cache_write_error(tmp_path, monkeypatch):
 
 
 def test_switch_off_short_circuits_all_pdf_cache_helpers(tmp_path, monkeypatch):
-    """When the parse cache is off (default or explicit), all 4 PDF entry points bypass cache prep."""
+    """When the parse cache is explicitly off (TRANSLATOR_PARSE_CACHE=0), all 4 PDF entry points bypass cache prep."""
     from docx import Document
 
     from settings import AppSettings
 
-    monkeypatch.delenv(parse_cache.PARSE_CACHE_ENV, raising=False)
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "0")
     parse_cache.set_parse_cache_enabled(None)
     assert parse_cache.parse_cache_enabled() is False
 

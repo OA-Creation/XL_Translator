@@ -877,11 +877,13 @@ def test_modular_boundaries_parse_cache_and_cad_translation() -> None:
     assert "parse_cache_enabled" not in cad_source
 
 
-def test_default_unset_env_keeps_parse_cache_off(
+def test_default_unset_env_enables_parse_cache_and_zero_uses_legacy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With TRANSLATOR_PARSE_CACHE unset (default), CAD stays off parse-v1 and uses legacy cad-dxf-v1."""
-    monkeypatch.delenv(parse_cache.PARSE_CACHE_ENV, raising=False)
+    """With TRANSLATOR_PARSE_CACHE=0, CAD stays off parse-v1 and uses legacy cad-dxf-v1;
+    with TRANSLATOR_PARSE_CACHE unset (default), CAD enables parse-v1.
+    """
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "0")
     parse_cache.set_parse_cache_enabled(None)
     assert parse_cache.parse_cache_enabled() is False
     cache = default_cad_cache()
@@ -889,12 +891,21 @@ def test_default_unset_env_keeps_parse_cache_off(
     dxf = tmp_path / "default_off.dxf"
     dxf.write_text(_sample_dxf(), encoding="utf-8")
     CadTranslationPipeline(converter=None, translator=_fake_translator).translate_file(
-        dxf, tmp_path / "out.dxf", options=CadPipelineOptions(target_lang="en")
+        dxf, tmp_path / "out_off.dxf", options=CadPipelineOptions(target_lang="en")
     )
     parse_root = parse_cache.default_parse_cache().root
     assert not parse_root.exists() or list(parse_root.rglob("*")) == []
     assert parse_cache.default_parse_cache().memory.stats()["light_entries"] == 0
     assert parse_cache.default_parse_cache().memory.stats()["heavy_entries"] == 0
+
+    monkeypatch.delenv(parse_cache.PARSE_CACHE_ENV, raising=False)
+    parse_cache.set_parse_cache_enabled(None)
+    assert parse_cache.parse_cache_enabled() is True
+    assert default_cad_cache().root == parse_root
+    CadTranslationPipeline(converter=None, translator=_fake_translator).translate_file(
+        dxf, tmp_path / "out_on.dxf", options=CadPipelineOptions(target_lang="en")
+    )
+    assert list(parse_root.rglob("*.cadpack")) != []
 
 
 def test_partial_import_cadpack_roundtrip_without_corrupt_invalidation(tmp_path: Path) -> None:

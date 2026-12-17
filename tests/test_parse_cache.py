@@ -193,11 +193,17 @@ def test_content_hasher_stat_hit_and_move_invariance(tmp_path: Path):
 # ── Kill switch & encrypted PDF bypass ────────────────────────────────────────
 
 
-def test_parse_cache_off_by_default(monkeypatch: pytest.MonkeyPatch):
+def test_parse_cache_on_by_default(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv(parse_cache.PARSE_CACHE_ENV, raising=False)
     parse_cache.set_parse_cache_enabled(None)
-    assert parse_cache.DEFAULT_ENABLED is False
-    assert parse_cache.parse_cache_enabled() is False
+    assert parse_cache.DEFAULT_ENABLED is True
+    assert parse_cache.parse_cache_enabled() is True
+    for off_val in ("0", "false", "off", "no", "OFF"):
+        monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, off_val)
+        assert parse_cache.parse_cache_enabled() is False
+    for on_val in ("1", "true", "on", "yes", "ON"):
+        monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, on_val)
+        assert parse_cache.parse_cache_enabled() is True
 
 
 def test_env_kill_switch_bypasses_l1_and_l2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
@@ -1055,13 +1061,13 @@ def test_reset_all_local_data_removes_parse_v1_and_legacy_cad_cache(
     assert output.read_bytes() == b"output"
 
 
-@pytest.mark.parametrize("parse_cache_env", [None, "1"], ids=["default_off", "enabled"])
+@pytest.mark.parametrize("parse_cache_env", ["0", None, "1"], ids=["disabled", "default_on", "enabled"])
 def test_maintenance_finds_and_clears_legacy_cad_cache_without_explicit_cad_import(
     tmp_path: Path,
     parse_cache_env: str | None,
 ):
     """Fresh subprocess importing only core.maintenance (no CAD modules loaded) must still
-    report and clear legacy cache/cad-dxf-v1 under both default-off and TRANSLATOR_PARSE_CACHE=1.
+    report and clear legacy cache/cad-dxf-v1 under disabled, default-on, and explicit-on modes.
     """
     import subprocess
     import sys
@@ -1081,7 +1087,7 @@ def test_maintenance_finds_and_clears_legacy_cad_cache_without_explicit_cad_impo
     else:
         env[parse_cache.PARSE_CACHE_ENV] = parse_cache_env
 
-    expected_enabled = parse_cache_env == "1"
+    expected_enabled = parse_cache_env != "0"
     code = (
         "import sys\n"
         "from pathlib import Path\n"
@@ -1112,13 +1118,13 @@ def test_maintenance_finds_and_clears_legacy_cad_cache_without_explicit_cad_impo
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
 
 
-@pytest.mark.parametrize("parse_cache_env", [None, "1"], ids=["default_off", "enabled"])
+@pytest.mark.parametrize("parse_cache_env", ["0", None, "1"], ids=["disabled", "default_on", "enabled"])
 def test_parse_cache_clear_all_clears_legacy_cad_cache_without_cad_import(
     tmp_path: Path,
     parse_cache_env: str | None,
 ):
     """Fresh subprocess importing only core.parse_cache (no CAD or maintenance imports) must
-    still discover and clear legacy cache/cad-dxf-v1 under both default-off and enabled modes.
+    still discover and clear legacy cache/cad-dxf-v1 under disabled, default-on, and explicit-on modes.
     """
     import subprocess
     import sys
@@ -1137,7 +1143,7 @@ def test_parse_cache_clear_all_clears_legacy_cad_cache_without_cad_import(
     else:
         env[parse_cache.PARSE_CACHE_ENV] = parse_cache_env
 
-    expected_enabled = parse_cache_env == "1"
+    expected_enabled = parse_cache_env != "0"
     code = (
         "import sys\n"
         "from pathlib import Path\n"
