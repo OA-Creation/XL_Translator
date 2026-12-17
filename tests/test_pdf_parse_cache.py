@@ -1667,3 +1667,450 @@ def test_stable_pdf_content_hash_normalizes_pdfium_trailer_id_across_processes(t
     pdf_word_route.convert_pdf_to_docx(seg2, out2, target_lang="zh")
     assert convert_calls == 1
     assert out1.read_bytes() == out2.read_bytes()
+
+
+# ── 10. PR #704 round-2 review hardening (A1) ────────────────────────────────
+
+
+def _corrupt_zip_member_payload_same_size(zip_bytes: bytes, member_name: str) -> bytes:
+    """Flip bits inside ``member_name`` payload in-place, preserving total zip size and headers."""
+    import struct
+    import zipfile
+
+    with zipfile.ZipFile(BytesIO(zip_bytes), "r") as zf:
+        info = zf.getinfo(member_name)
+        header_off = info.header_offset
+        compress_size = info.compress_size
+    assert compress_size > 4
+    fname_len, extra_len = struct.unpack_from("<HH", zip_bytes, header_off + 26)
+    data_start = header_off + 30 + fname_len + extra_len
+    data_end = data_start + compress_size
+    buf = bytearray(zip_bytes)
+    # Flip several bytes near the start and middle of the entry payload so both
+    # DEFLATE streams (zlib.error / bad CRC) and STORED entries (bad CRC) break.
+    for idx in (data_start + 1, data_start + compress_size // 2, data_end - 2):
+        buf[idx] ^= 0xFF
+    out = bytes(buf)
+    assert len(out) == len(zip_bytes)
+    return out
+
+
+def test_valid_docx_file_detects_compressed_stream_bit_flip_and_rebuilds(tmp_path, monkeypatch):
+    """Bit-flips inside compressed/stored word/document.xml must fail validation and trigger rebuild."""
+    import zipfile
+
+    from docx import Document
+
+    pdf = _make_sample_pdf(tmp_path / "bitflip_word.pdf")
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    convert_calls = 0
+
+    def fake_convert(_where, _pdf_path, docx_path, _timeout):
+        nonlocal convert_calls
+        convert_calls += 1
+        doc = Document()
+        doc.add_paragraph(f"Bitflip resilient body paragraph {convert_calls} " * 20)
+        doc.save(str(docx_path))
+
+    monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
+
+    out1 = tmp_path / "out1.docx"
+    pdf_word_route.convert_pdf_to_docx(pdf, out1, target_lang="zh")
+    assert convert_calls == 1
+
+    cache = parse_cache.default_parse_cache()
+    blobs = sorted(cache.root.rglob("*.docx"))
+    assert len(blobs) == 1
+    blob = blobs[0]
+    original_bytes = blob.read_bytes()
+
+    # Confirm python-docx wrote DEFLATE-compressed word/document.xml, then flip bits inside its stream.
+    with zipfile.ZipFile(BytesIO(original_bytes), "r") as zf:
+        assert zf.getinfo("word/document.xml").compress_type == zipfile.ZIP_DEFLATED
+    flipped_deflate = _corrupt_zip_member_payload_same_size(original_bytes, "word/document.xml")
+    # Metadata-only check (file_size > 0) still looks valid on the corrupted archive.
+    with zipfile.ZipFile(BytesIO(flipped_deflate), "r") as zf:
+        assert zf.getinfo("word/document.xml").file_size > 0
+
+    blob.write_bytes(flipped_deflate)
+    assert pdf_parse_cache._valid_docx_file(blob) is False
+
+    out2 = tmp_path / "out2.docx"
+    pdf_word_route.convert_pdf_to_docx(pdf, out2, target_lang="zh")
+    assert convert_calls == 2
+    with zipfile.ZipFile(out2, "r") as zf:
+        assert bool(zf.read("word/document.xml"))
+
+    # Also verify a STORED zip with a bad CRC-32 fails _valid_docx_file (BadZipFile).
+    stored_buf = BytesIO()
+    with zipfile.ZipFile(stored_buf, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("word/document.xml", b"<w:document>hello world</w:document>")
+    stored_corrupt = _corrupt_zip_member_payload_same_size(stored_buf.getvalue(), "word/document.xml")
+    stored_path = tmp_path / "stored_bad_crc.docx"
+    stored_path.write_bytes(stored_corrupt)
+    assert pdf_parse_cache._valid_docx_file(stored_path) is False
+
+    # Subsequent call hits the healed L2 blob without rebuilding again.
+    out3 = tmp_path / "out3.docx"
+    pdf_word_route.convert_pdf_to_docx(pdf, out3, target_lang="zh")
+    assert convert_calls == 2
+    assert out3.read_bytes() == out2.read_bytes()
+
+
+def test_word_docx_malformed_pictured_regions_rejected_and_recovery_guarded(tmp_path, monkeypatch):
+    """Malformed pictured_regions in L2 meta must trigger rebuild, and sidecar recovery must guard ValueError/TypeError."""
+    from docx import Document
+
+    pdf = _make_sample_pdf(tmp_path / "bad_meta_word.pdf")
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    convert_calls = 0
+
+    def fake_convert(_where, _pdf_path, docx_path, _timeout):
+        nonlocal convert_calls
+        convert_calls += 1
+        doc = Document()
+        doc.add_paragraph(f"Valid body {convert_calls}")
+        doc.save(str(docx_path))
+
+    monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
+
+    out1 = tmp_path / "out1.docx"
+    pdf_word_route.convert_pdf_to_docx(pdf, out1, target_lang="zh")
+    assert convert_calls == 1
+
+    cache = parse_cache.default_parse_cache()
+    with sqlite3.connect(str(cache.root / "index.db")) as conn:
+        rows = conn.execute(
+            "SELECT cache_key FROM cache_entries WHERE namespace = ?",
+            (f"{pdf_parse_cache.NS_PDF_WORD_DOCX}.meta",),
+        ).fetchall()
+    assert len(rows) == 1
+    meta_key = rows[0][0]
+
+    malformed_payloads = [
+        {"east_asian_locale": "zh-CN", "pictured_regions": {"not_an_int": [[1.0, 2.0, 3.0, 4.0]]}},
+        {"east_asian_locale": "zh-CN", "pictured_regions": {"1": [[1.0, 2.0, 3.0]]}},
+        {"east_asian_locale": "zh-CN", "pictured_regions": {"1": [["bad", 2.0, 3.0, 4.0]]}},
+        {"east_asian_locale": "zh-CN", "pictured_regions": {"1": "not-a-list"}},
+        {"east_asian_locale": "zh-CN", "pictured_regions": {"1": [[True, 2.0, 3.0, 4.0]]}},
+    ]
+    expected_calls = 1
+    for idx, bad_meta in enumerate(malformed_payloads):
+        cache.clear_memory()
+        cache.put_json(meta_key, bad_meta, namespace=f"{pdf_parse_cache.NS_PDF_WORD_DOCX}.meta")
+        cache.clear_memory()
+        out = tmp_path / f"rebuilt_{idx}.docx"
+        pdf_word_route.convert_pdf_to_docx(pdf, out, target_lang="zh")
+        expected_calls += 1
+        assert convert_calls == expected_calls
+        assert out.is_file() and out.stat().st_size > 0
+
+    # Defense-in-depth: even if get_or_build_file_copy returns malformed meta directly,
+    # get_or_build_pdf_word_docx must catch ValueError/TypeError from write_pictured_regions.
+    for bad_meta in (
+        {"pictured_regions": {"bad_page": [[1.0, 2.0, 3.0, 4.0]]}},
+        {"pictured_regions": {"1": [None]}},
+    ):
+        fake_cache = SimpleNamespace(
+            hash_file=cache.hash_file,
+            get_or_build_file_copy=lambda *_a, _m=bad_meta, **_kw: (True, _m),
+        )
+        hit = pdf_parse_cache.get_or_build_pdf_word_docx(
+            pdf,
+            tmp_path / "direct_hit.docx",
+            active_converter=("manual", fake_exe),
+            east_asian_locale="zh-CN",
+            builder=lambda: None,
+            cache=fake_cache,  # type: ignore[arg-type]
+        )
+        assert hit is True
+
+
+def test_probe_pdf_file_encrypted_fail_closed_on_missing_pdfium_c_raw_or_error(tmp_path, monkeypatch):
+    """Missing pdfium_c, missing doc.raw, or pdfium_c errors must fall back to fitz or fail-closed (None/True)."""
+    enc_pdf = _make_sample_pdf(tmp_path / "enc_owner_probe.pdf", encrypt_owner="owner-pw", encrypt_user="")
+    plain_pdf = _make_sample_pdf(tmp_path / "plain_probe_a1.pdf")
+    cache = parse_cache.default_parse_cache()
+    enc_sha = cache.hash_file(enc_pdf)
+    plain_sha = cache.hash_file(plain_pdf)
+
+    # 1) pdfium_c is None while pdfium is present:
+    #    - fitz unavailable -> _probe_pdf_file_encrypted returns None; is_pdf_encrypted fails closed without memoizing.
+    monkeypatch.setattr(pdf_parse_cache, "pdfium_c", None)
+    monkeypatch.setattr(pdf_component, "is_available", lambda refresh=False: False)
+    pdf_parse_cache.clear_pdf_parse_cache_state()
+    assert pdf_parse_cache._probe_pdf_file_encrypted(enc_pdf) is None
+    assert pdf_parse_cache._probe_pdf_file_encrypted(plain_pdf) is None
+    assert pdf_parse_cache.is_pdf_encrypted(enc_pdf) is True
+    assert pdf_parse_cache.is_pdf_encrypted(plain_pdf) is True
+    assert pdf_parse_cache._lookup_encrypted_sha(enc_sha) is None
+    assert pdf_parse_cache._lookup_encrypted_sha(plain_sha) is None
+
+    #    - fitz available -> falls back to fitz and detects true encryption state accurately.
+    monkeypatch.setattr(pdf_component, "is_available", lambda refresh=False: True)
+    assert pdf_parse_cache._probe_pdf_file_encrypted(enc_pdf) is True
+    assert pdf_parse_cache._probe_pdf_file_encrypted(plain_pdf) is False
+
+    # 2) pdfium returns a doc whose .raw is None:
+    monkeypatch.undo()
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")
+    pdf_parse_cache.clear_pdf_parse_cache_state()
+
+    class _NoRawDoc:
+        raw = None
+
+        def close(self) -> None:
+            pass
+
+    class _NoRawPdfium:
+        @staticmethod
+        def PdfDocument(_path: str) -> _NoRawDoc:
+            return _NoRawDoc()
+
+    monkeypatch.setattr(pdf_parse_cache, "pdfium", _NoRawPdfium)
+    monkeypatch.setattr(pdf_component, "is_available", lambda refresh=False: False)
+    assert pdf_parse_cache._probe_pdf_file_encrypted(enc_pdf) is None
+    assert pdf_parse_cache._probe_pdf_file_encrypted(plain_pdf) is None
+    assert pdf_parse_cache.is_pdf_encrypted(enc_pdf) is True
+    assert pdf_parse_cache._lookup_encrypted_sha(enc_sha) is None
+
+    monkeypatch.setattr(pdf_component, "is_available", lambda refresh=False: True)
+    assert pdf_parse_cache._probe_pdf_file_encrypted(enc_pdf) is True
+    assert pdf_parse_cache._probe_pdf_file_encrypted(plain_pdf) is False
+
+    # 3) pdfium_c.FPDF_GetSecurityHandlerRevision raises an exception:
+    monkeypatch.undo()
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")
+    pdf_parse_cache.clear_pdf_parse_cache_state()
+
+    class _RaisingPdfiumC:
+        @staticmethod
+        def FPDF_GetSecurityHandlerRevision(_raw: object) -> int:
+            raise RuntimeError("pdfium security probe error")
+
+    monkeypatch.setattr(pdf_parse_cache, "pdfium_c", _RaisingPdfiumC)
+    monkeypatch.setattr(pdf_component, "is_available", lambda refresh=False: False)
+    assert pdf_parse_cache._probe_pdf_file_encrypted(enc_pdf) is None
+    assert pdf_parse_cache._probe_pdf_file_encrypted(plain_pdf) is None
+    assert pdf_parse_cache.is_pdf_encrypted(plain_pdf) is True
+    assert pdf_parse_cache._lookup_encrypted_sha(plain_sha) is None
+
+    monkeypatch.setattr(pdf_component, "is_available", lambda refresh=False: True)
+    assert pdf_parse_cache._probe_pdf_file_encrypted(enc_pdf) is True
+    assert pdf_parse_cache._probe_pdf_file_encrypted(plain_pdf) is False
+
+    # 4) PyMuPDF inspection raising an exception (with pdfium unavailable) must also fail-closed.
+    monkeypatch.undo()
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")
+    pdf_parse_cache.clear_pdf_parse_cache_state()
+
+    class _ExplodingFitzDoc:
+        def __enter__(self) -> _ExplodingFitzDoc:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        @property
+        def is_encrypted(self) -> bool:
+            raise RuntimeError("fitz encryption probe failed")
+
+    class _ExplodingFitz:
+        @staticmethod
+        def open(_path: Path) -> _ExplodingFitzDoc:
+            return _ExplodingFitzDoc()
+
+    monkeypatch.setattr(pdf_parse_cache, "pdfium", None)
+    monkeypatch.setattr(pdf_component, "is_available", lambda refresh=False: True)
+    monkeypatch.setattr(pdf_component, "require_fitz", lambda: _ExplodingFitz)
+    assert pdf_parse_cache._probe_pdf_file_encrypted(plain_pdf) is None
+    assert pdf_parse_cache.is_pdf_encrypted(plain_pdf) is True
+    assert pdf_parse_cache._lookup_encrypted_sha(plain_sha) is None
+
+
+def test_non_finite_floats_degrade_to_uncached_without_raising(tmp_path, monkeypatch):
+    """NaN/Inf in page_extract, doc_kinds, word_docx meta, or dpi must skip caching and return normally."""
+    import math
+
+    from docx import Document
+
+    pdf = _make_sample_pdf(tmp_path / "nan_inf.pdf")
+    page_pdf = pdf_page_text_list.make_page_pdf(tmp_path / "page0.pdf", source_pdf=pdf, page_index=0)
+    cache = parse_cache.default_parse_cache()
+
+    # 1) pdf.page_extract with NaN / +Inf / -Inf (disk-allowed AND disk-denied inside task_scope)
+    for bad_val in (float("nan"), float("inf"), float("-inf")):
+        calls = 0
+
+        def _nan_extract_builder(_v: float = bad_val) -> dict:
+            nonlocal calls
+            calls += 1
+            return {
+                "source": str(page_pdf),
+                "source_sha256": "abc",
+                "dpi": 200.0,
+                "langs": "eng",
+                "rows": [
+                    {
+                        "id": "R0001",
+                        "source_text": "hello",
+                        "display_box": [0.0, 0.0, 100.0, 20.0],
+                        "ocr_score": _v,
+                    }
+                ],
+            }
+
+        res1 = pdf_parse_cache.get_or_build_pdf_page_extract(
+            pdf,
+            page_index=0,
+            page_pdf=page_pdf,
+            dpi=200.0,
+            ocr_reader=None,
+            tesseract=None,
+            ocr_packs=(),
+            ocr_own="",
+            ocr_langs="eng",
+            rotations=(0,),
+            scan_page=False,
+            builder=_nan_extract_builder,
+            cache=cache,
+        )
+        assert not math.isfinite(res1["rows"][0]["ocr_score"])
+        assert calls == 1
+        assert cache.disk.entry_count() == 0
+        assert cache.memory.stats()["light_entries"] == 0
+
+        # Second call rebuilds instead of hitting cache.
+        res2 = pdf_parse_cache.get_or_build_pdf_page_extract(
+            pdf,
+            page_index=0,
+            page_pdf=page_pdf,
+            dpi=200.0,
+            ocr_reader=None,
+            tesseract=None,
+            ocr_packs=(),
+            ocr_own="",
+            ocr_langs="eng",
+            rotations=(0,),
+            scan_page=False,
+            builder=_nan_extract_builder,
+            cache=cache,
+        )
+        assert calls == 2
+        assert not math.isfinite(res2["rows"][0]["ocr_score"])
+
+        # Disk-denied path (ephemeral reader inside task_scope) also degrades without ValueError.
+        def _ephemeral_reader(_gray, _progress=None, packs=(), own=""):
+            return []
+
+        with parse_cache.task_scope():
+            res3 = pdf_parse_cache.get_or_build_pdf_page_extract(
+                pdf,
+                page_index=0,
+                page_pdf=page_pdf,
+                dpi=200.0,
+                ocr_reader=_ephemeral_reader,
+                tesseract=None,
+                ocr_packs=(),
+                ocr_own="",
+                ocr_langs="eng",
+                rotations=(0,),
+                scan_page=False,
+                builder=_nan_extract_builder,
+                cache=cache,
+            )
+            assert calls == 3
+            assert not math.isfinite(res3["rows"][0]["ocr_score"])
+            assert cache.memory.stats()["light_entries"] == 0
+
+    # 2) pdf.doc_kinds with NaN in page_sizes and Inf in prose_share
+    dk_calls = 0
+
+    def _nan_doc_kinds_builder():
+        nonlocal dk_calls
+        dk_calls += 1
+        return (
+            [(595.0, float("nan"))],
+            [pdf_routes.PageKind(page_number=1, kind=KIND_TEXT, oversized=False, prose_share=float("inf"))],
+        )
+
+    sizes, pages = pdf_parse_cache.get_or_build_pdf_doc_kinds(
+        pdf, engine="fitz", builder=_nan_doc_kinds_builder, cache=cache
+    )
+    assert dk_calls == 1
+    assert math.isnan(sizes[0][1])
+    assert math.isinf(pages[0].prose_share)
+    assert cache.disk.entry_count() == 0
+    assert cache.memory.stats()["light_entries"] == 0
+
+    # 3) Non-finite dpi in get_or_build_pdf_page_extract and render_page_png degrades without ValueError
+    dpi_extract_calls = 0
+
+    def _plain_extract_builder() -> dict:
+        nonlocal dpi_extract_calls
+        dpi_extract_calls += 1
+        return {"source": str(page_pdf), "rows": []}
+
+    dpi_res = pdf_parse_cache.get_or_build_pdf_page_extract(
+        pdf,
+        page_index=0,
+        page_pdf=page_pdf,
+        dpi=float("nan"),
+        ocr_reader=None,
+        tesseract=None,
+        ocr_packs=(),
+        ocr_own="",
+        ocr_langs="eng",
+        rotations=(0,),
+        scan_page=False,
+        builder=_plain_extract_builder,
+        cache=cache,
+    )
+    assert dpi_extract_calls == 1
+    assert dpi_res["rows"] == []
+
+    img_out = tmp_path / "nan_dpi.png"
+    img = pdf_parse_cache.render_page_png(
+        pdf,
+        page_index=0,
+        dpi=float("inf"),
+        dest_path=img_out,
+        render_fn=lambda: Image.new("RGB", (16, 16), (120, 120, 120)),
+        cache=cache,
+    )
+    assert img.size == (16, 16)
+    assert img_out.is_file()
+    assert cache.disk.entry_count() == 0
+
+    # 4) pdf.word_docx with NaN in pictured_regions degrades to uncached without raising ValueError
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    out_docx = tmp_path / "nan_pictured.docx"
+
+    def _make_docx() -> None:
+        doc = Document()
+        doc.add_paragraph("NaN pictured regions body")
+        doc.save(str(out_docx))
+
+    monkeypatch.setattr(
+        pdf_parse_cache,
+        "read_pictured_regions",
+        lambda _p: {1: [(0.0, float("nan"), 10.0, 20.0)]},
+    )
+    hit = pdf_parse_cache.get_or_build_pdf_word_docx(
+        pdf,
+        out_docx,
+        active_converter=("manual", fake_exe),
+        east_asian_locale="zh-CN",
+        builder=_make_docx,
+        cache=cache,
+    )
+    assert hit is False
+    assert out_docx.is_file()
+    assert cache.disk.entry_count() == 0
