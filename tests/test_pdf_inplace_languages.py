@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from core.cad_layout import DEFAULT_FIT_SETTINGS, DEFAULT_FIT_SETTINGS_ZH, FitSettings
+from core.drawing import DEFAULT_FIT_SETTINGS, DEFAULT_FIT_SETTINGS_ZH, FitSettings
 from core.pdf_vector import classify as ct
 from core.pdf_vector.common import norm_text, numbers
 from core.pdf_vector.fonts import FontSet, find_cjk_font, looks_bold, looks_serif, needs_shaping, target_supported

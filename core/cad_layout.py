@@ -60,10 +60,7 @@ from core.cad_geometry import (
     mtext_raw,
     parse_float,
     parse_int,
-    pick_scale,
     read_style_fonts,
-    scale_parts,
-    scale_splits,
     table_block_names,
     text_box,
     vertical_span,
@@ -71,58 +68,18 @@ from core.cad_geometry import (
     write_size,
 )
 from core.cad_source_shrink import choose_source_scales
-
-# 默认比例之后每档再缩多少。
-_SCALE_STEP = 0.1
-# 设置的取值范围（界面同样限制，这里兜底旧数据和手改的 settings.json）。
-DEFAULT_SCALE_RANGE = (0.5, 1.0)
-MIN_SCALE_RANGE = (0.3, 1.0)
-
-def is_chinese_target(target_lang: str) -> bool:
-    """目标语言是不是中文（简体、繁体都算）。"""
-    return str(target_lang or "").strip().lower().startswith(("zh", "cn"))
-
-
-@dataclass(frozen=True)
-class FitSettings:
-    """放不下时缩到多少：先到 ``default_scale``，再按 0.1 一档降到 ``min_scale``。"""
-
-    default_scale: float = 0.7
-    min_scale: float = 0.4
-
-    def normalized(self) -> "FitSettings":
-        default = min(max(parse_float(self.default_scale, 0.7), DEFAULT_SCALE_RANGE[0]), DEFAULT_SCALE_RANGE[1])
-        minimum = min(max(parse_float(self.min_scale, 0.4), MIN_SCALE_RANGE[0]), default)
-        return FitSettings(round(default, 2), round(minimum, 2))
-
-    def tiers(self) -> list[float]:
-        """从大到小的各档整体缩放比例，第一档是默认比例，最后一档是最小比例。"""
-        settings = self.normalized()
-        tiers = [settings.default_scale]
-        current = settings.default_scale
-        while current - _SCALE_STEP > settings.min_scale + 1e-9:
-            current = round(current - _SCALE_STEP, 2)
-            tiers.append(current)
-        if tiers[-1] > settings.min_scale + 1e-9:
-            tiers.append(settings.min_scale)
-        return tiers
-
-
-# 两套默认比例，按目标语言自动套用（2026-10-13 用 4 张真实图纸实测，见 PR 说明）：
-# * 中文译成外文：译文普遍是原文的三四倍宽，同一张图里要缩的字成百上千，先统一缩到 0.7，
-#   同一张图里缩过的字大小一致；再往下最多到 0.4；降到 0.3 也只多放下约一成，字却小得难认。
-# * 外文译成中文：只有百分之几的译文比原文宽，多是「C → 丙」「N° → 序号」这类只长两三成的，
-#   刚好放下要 0.8 上下。初始比例取 1.0：不预先统一缩小，放不下时从原字号起每次缩 0.1，
-#   缩到刚好放下为止，整张图的观感和原图一致。最小比例同样 0.4：
-#   双语时新增的中文行要挤进原文和下一行之间，提高到 0.5，放不下的行会从约四成升到六成多。
-DEFAULT_FIT_SETTINGS = FitSettings(0.7, 0.4)
-DEFAULT_FIT_SETTINGS_ZH = FitSettings(1.0, 0.4)
-
-
-def default_fit_settings(target_lang: str) -> FitSettings:
-    """目标语言对应的那套默认比例。"""
-    return DEFAULT_FIT_SETTINGS_ZH if is_chinese_target(target_lang) else DEFAULT_FIT_SETTINGS
-
+from core.drawing import (
+    DEFAULT_FIT_SETTINGS as DEFAULT_FIT_SETTINGS,
+    DEFAULT_FIT_SETTINGS_ZH as DEFAULT_FIT_SETTINGS_ZH,
+    DEFAULT_SCALE_RANGE as DEFAULT_SCALE_RANGE,
+    MIN_SCALE_RANGE as MIN_SCALE_RANGE,
+    FitSettings as FitSettings,
+    default_fit_settings as default_fit_settings,
+    is_chinese_target as is_chinese_target,
+    pick_scale as pick_scale,
+    scale_parts as scale_parts,
+    scale_splits as scale_splits,
+)
 
 
 def fit_translated_texts(
