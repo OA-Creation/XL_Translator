@@ -734,7 +734,7 @@ def _table_with_blocks_dxf(blocks: tuple[tuple[int, object], ...], inserts: tupl
 
 
 def _entities_section_lines(records) -> dict[str, tuple[float, float, float, float]]:
-    from core.cad_layout import _entity_ranges
+    from core.cad_geometry import entity_ranges as _entity_ranges
 
     found: dict[str, tuple[float, float, float, float]] = {}
     in_entities = False
@@ -967,7 +967,7 @@ def _minimal_r2018_dxf(
 
 
 def _block_entities_by_name(records) -> dict[str, list[list]]:
-    from core.cad_layout import _entity_ranges
+    from core.cad_geometry import entity_ranges as _entity_ranges
 
     out: dict[str, list[list]] = {}
     cur_block = ""
@@ -1252,7 +1252,7 @@ def test_side_table_preserves_cad_rebar_and_diameter_control_codes(tmp_path, lay
     out_records = ct._parse_dxf(out.read_text(encoding="utf-8"))
     assert len(_entities_section_lines(out_records)) > len(_entities_section_lines(ct._parse_dxf(src.read_text(encoding="utf-8"))))
 
-    from core.cad_layout import _entity_ranges
+    from core.cad_geometry import entity_ranges as _entity_ranges
 
     added_mtexts: list[tuple[str, str]] = []
     for s, e in _entity_ranges(out_records):
@@ -1315,7 +1315,7 @@ def test_side_table_geometric_centering_and_horizontal_same_cell_items(tmp_path,
 
     bench.translate_with_fake_model(src, out, source_lang="zh", target_lang="fr", display_mode="source_first")
     out_records = ct._parse_dxf(out.read_text(encoding="utf-8"))
-    from core.cad_layout import _entity_ranges
+    from core.cad_geometry import entity_ranges as _entity_ranges
 
     mtext_by_raw: dict[str, tuple[float, float, int]] = {}
     for s, e in _entity_ranges(out_records):
@@ -1340,7 +1340,7 @@ def test_side_table_geometric_centering_and_horizontal_same_cell_items(tmp_path,
 def test_single_column_dynamic_mtext_embedded_wrap_width_and_extents(tmp_path, layout_on):
     """单栏动态 MTEXT 在新排版开启时补读 101/44 折行宽、\\H/^J 与 101/43 实排高度，开关关闭路径不变。"""
     from core.cad_bilingual_v3 import resolve_dxf_text_geometry
-    from core.cad_layout import _entity_ranges
+    from core.cad_geometry import entity_ranges as _entity_ranges
 
     # 1) 主体组码 41=0 但 101 Embedded Object 44=3000：关路径维持 ref_width=0（1 行），开路径按 101/44 折行。
     long_note = (
@@ -1442,7 +1442,7 @@ def test_single_column_dynamic_mtext_embedded_wrap_width_and_extents(tmp_path, l
 def test_single_column_mtext_extents_width_and_inline_height_prevent_right_overlap(tmp_path, layout_on):
     """新排版开启时补读单栏 101/42 实排宽与标准 MTEXT 的 \\H 字高倍率，防止右侧译文压到原文末尾。"""
     from core.cad_bilingual_v3 import resolve_dxf_text_geometry
-    from core.cad_layout import _entity_ranges
+    from core.cad_geometry import entity_ranges as _entity_ranges
 
     # 1) 单栏动态 MTEXT：TTF 字体估算宽约 72，AutoCAD 在 101/42 记录的真实实排宽为 105。
     #    上下紧邻图例文字挡住上方/下方槽位，迫使译文走右侧同行位，必须落在 x >= 105 + 0.5*3.5 之后。

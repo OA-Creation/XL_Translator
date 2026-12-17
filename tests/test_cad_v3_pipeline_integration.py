@@ -19,7 +19,7 @@ from core.cad_bilingual_v3 import (
     OrientedBox,
     resolve_dxf_text_geometry,
 )
-from core.cad_layout import _style_fonts
+from core.cad_geometry import read_style_fonts as _style_fonts
 from core.cad_task_runner import CadTaskRunner
 from core.cad_translation import (
     CadPipelineOptions,

@@ -26,6 +26,7 @@ from core.cad_bilingual_v3 import (
     OrientedBox,
     plan_local_callout_bilingual,
 )
+from core.cad_geometry import from_local, to_local
 from core.cad_notes_layout import NoteTextItem, cluster_note_blocks
 from core.cad_segment_directions import SegmentDirections
 from tests import _cad_layout_reference as ref
@@ -55,8 +56,8 @@ def _site(seed: int, n_items: int = 260, n_long: int = 160, n_exempt: int = 700,
     for i in range(n_exempt):
         if i % 5 == 0 and items:  # 紧贴在某条标注正下方的副标
             src = items[rng.randrange(len(items))].source_obb
-            lx, ly = v3._to_local(src.cx, src.cy, src.rotation_deg)
-            wx, wy = v3._from_local(lx, ly - src.height * rng.uniform(1.0, 2.0), src.rotation_deg)
+            lx, ly = to_local(src.cx, src.cy, src.rotation_deg)
+            wx, wy = from_local(lx, ly - src.height * rng.uniform(1.0, 2.0), src.rotation_deg)
             exempt.append(OrientedBox(wx, wy, src.width * 0.6, src.height * 0.8, src.rotation_deg))
         else:
             exempt.append(OrientedBox(rng.uniform(0, width), rng.uniform(0, width), 10.5, 2.5, rng.choice([0.0, 90.0])))
@@ -86,7 +87,7 @@ def _site(seed: int, n_items: int = 260, n_long: int = 160, n_exempt: int = 700,
 
 def _old_plan(monkeypatch, items, obstacles):
     with monkeypatch.context() as patch:
-        patch.setattr(v3, "_SpatialGridIndex", ref.OldSpatialGridIndex)
+        patch.setattr(v3, "SpatialGridIndex", ref.OldSpatialGridIndex)
         patch.setattr(v3, "_CompanionIndex", ref.OldCompanionLookup)
         patch.setattr(v3, "_detect_array_clusters", ref.old_detect_array_clusters)
         return plan_local_callout_bilingual(items, obstacles)
@@ -183,7 +184,7 @@ def test_segment_directions_keep_every_axis_aligned_segment():
         for rotation in range(0, 360, 7):
             kept = set(directions.axis_aligned(float(rotation)))
             for seg in segments:
-                (ax, ay), (bx, by) = v3._to_local(seg[0], seg[1], rotation), v3._to_local(seg[2], seg[3], rotation)
+                (ax, ay), (bx, by) = to_local(seg[0], seg[1], rotation), to_local(seg[2], seg[3], rotation)
                 dx, dy = abs(bx - ax), abs(by - ay)
                 if tolerance == 1e-5:
                     straight = dy <= 1e-5 * max(dx, 1.0) or dx <= 1e-5 * max(dy, 1.0)
@@ -241,7 +242,7 @@ def _note_items(seed: int) -> tuple[list[NoteTextItem], list[tuple[float, float,
         eid += 1
         width = len(text) * h * 0.7
         # (x, y) 是文字自身坐标系里的左下角
-        corners = [v3._from_local(x + dx, y + dy, rot) for dx in (0.0, width) for dy in (0.0, h)]
+        corners = [from_local(x + dx, y + dy, rot) for dx in (0.0, width) for dy in (0.0, h)]
         xs, ys = [c[0] for c in corners], [c[1] for c in corners]
         items.append(NoteTextItem(
             entity_id=eid, text=text, left=min(xs), right=max(xs), bottom=min(ys), top=max(ys),
@@ -263,7 +264,7 @@ def _note_items(seed: int) -> tuple[list[NoteTextItem], list[tuple[float, float,
             add(f"{line + 1}. Les tuyaux seront posés sur lit de sable compacté", lx0 - line * 3.0, ly0 - line * 4.0, 2.5)
     for _ in range(1500):  # 散落的标高数字和短标注
         rot = rng.choice([0.0, 0.0, 0.0, 90.0, float(rng.randrange(360))])
-        x, y = v3._to_local(rng.uniform(0, 3000), rng.uniform(0, 3000), rot)
+        x, y = to_local(rng.uniform(0, 3000), rng.uniform(0, 3000), rot)
         add(rng.choice([f"{rng.uniform(10, 200):.2f}", "Regard", "C25/30", "Conduite PVC"]), x, y, 2.5, rot)
     segments = []
     for _ in range(600):

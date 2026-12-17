@@ -28,16 +28,17 @@ from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from core.cad_layout import (
-    _box,
-    _clip,
-    _collect_entities,
-    _entity_ranges,
-    _geometry,
-    _local,
-    _TextEntity,
+from core.cad_geometry import (
+    TextEntity,
+    clip_segment,
+    collect_entities,
+    entity_ranges,
     estimate_text_width,
+    extract_geometry,
+    local_anchor,
+    text_box,
 )
+from core.cad_spatial_index import SegmentBoxIndex, local_rect_world_aabb
 
 # 竖向拆行（CAD_translator 的阈值）：两行之间的空至少 0.25 倍字高，基线到基线至多 3 倍字高。
 _LINE_GAP_MIN = 0.25
@@ -110,7 +111,7 @@ class MergeGroup:
 @dataclass
 class _Item:
     unit_id: str
-    entity: _TextEntity
+    entity: TextEntity
     layer: str
     style: str
     text: str
@@ -160,18 +161,14 @@ class _Lines:
         if self._shared_index is not None:
             return self._shared_index()
         if self._own_index is None:
-            from core.cad_bilingual_v3 import _SegmentBoxIndex
-
-            self._own_index = _SegmentBoxIndex(self._segments, 4.0)
+            self._own_index = SegmentBoxIndex(self._segments, 4.0)
         return self._own_index
 
     def crossed(self, left: float, bottom: float, right: float, top: float, *, across_x: bool) -> bool:
         """矩形里有没有一条横穿（``across_x``）或竖穿它大半的线。"""
         if not self._has_items or right - left <= 1e-9 or top - bottom <= 1e-9:
             return False
-        from core.cad_bilingual_v3 import _local_rect_world_aabb
-
-        world_aabb = _local_rect_world_aabb(left, right, bottom, top, self._rotation)
+        world_aabb = local_rect_world_aabb(left, right, bottom, top, self._rotation)
         candidates = self._index().query(*world_aabb)
         if not candidates:
             return False
@@ -188,7 +185,7 @@ class _Lines:
                     -x2 * sin_r + y2 * cos_r,
                 )
             )
-            piece = _clip(seg, left, bottom, right, top)
+            piece = clip_segment(seg, left, bottom, right, top)
             if piece is None:
                 continue
             dx, dy = abs(piece[2] - piece[0]), abs(piece[3] - piece[1])
@@ -241,7 +238,7 @@ def _items(
     candidate_ids: set[str],
     plain_text: Callable[[str], str],
 ) -> list[_Item]:
-    by_start = {entity.start: entity for entity in _collect_entities(records, plain_text)}
+    by_start = {entity.start: entity for entity in collect_entities(records, plain_text)}
     referenced = _referenced_handles(records)
     items: list[_Item] = []
     for unit in units:
@@ -255,8 +252,8 @@ def _items(
         layer, style, handle, reactors = _entity_fields(records, start, entity.end)
         if reactors or (handle and handle in referenced):
             continue
-        box = _box(entity)
-        x, y = _local(entity)
+        box = text_box(entity)
+        x, y = local_anchor(entity)
         items.append(_Item(
             unit_id=unit.unit_id, entity=entity, layer=layer, style=style, text=unit.plain_text.strip(),
             offset=unit.record_indices[0] - start, candidate=unit.unit_id in candidate_ids,
@@ -451,11 +448,9 @@ def _container_segment_index_factory(
         def get() -> Any:
             idx = cache.get(container)
             if idx is None:
-                from core.cad_bilingual_v3 import _SegmentBoxIndex
-
                 heights = sorted(heights_by_container.get(container, ())) or [1.0]
                 cell_size = max(heights[len(heights) // 2] * 4.0, 1e-3)
-                idx = _SegmentBoxIndex(segments_by_container.get(container, ()), cell_size, check_stop=check_stop)
+                idx = SegmentBoxIndex(segments_by_container.get(container, ()), cell_size, check_stop=check_stop)
                 cache[container] = idx
             return idx
 
@@ -483,7 +478,7 @@ def find_text_merges(
         buckets.setdefault(_signature(item), []).append(item)
     groups: list[MergeGroup] = []
     used: set[str] = set()
-    segments = solid_segments if solid_segments is not None else (_geometry(records)[0] if items else {})
+    segments = solid_segments if solid_segments is not None else (extract_geometry(records)[0] if items else {})
     seg_index_for = _container_segment_index_factory(segments, items, check_stop=check_stop)
     for bucket in buckets.values():
         if check_stop is not None:
@@ -582,11 +577,11 @@ def _row_chains(items: Sequence[_Item], lines: _Lines, join_gap: float) -> list[
     return chains
 
 
-def _leader_segments(records: Sequence[Any]) -> dict[tuple[str, str], list[tuple[float, float, float, float]]]:
+def leader_segments(records: Sequence[Any]) -> dict[tuple[str, str], list[tuple[float, float, float, float]]]:
     """各容器里引线（LEADER）的各段：每条引线的肩线托着一条标注，隔着肩线的两段字不是一句话。"""
     found: dict[tuple[str, str], list[tuple[float, float, float, float]]] = {}
     block = ""
-    for start, end in _entity_ranges(records):
+    for start, end in entity_ranges(records):
         if start >= end:
             continue
         kind = records[start].value.strip().upper()
@@ -643,8 +638,8 @@ def find_layout_merges(
     ]
     groups: list[MergeGroup] = []
     used: set[str] = set()
-    segments = solid_segments if solid_segments is not None else (_geometry(records)[0] if items else {})
-    leaders = _leader_segments(records) if items else {}
+    segments = solid_segments if solid_segments is not None else (extract_geometry(records)[0] if items else {})
+    leaders = leader_segments(records) if items else {}
     combined_segments = {
         container: [*segments.get(container, ()), *leaders.get(container, ())]
         for container in {*segments, *leaders}
@@ -827,7 +822,7 @@ def write_text_merges(
     """
     result = MergeWriteResult()
     removed: set[int] = set()
-    entities = {id(records[entity.start]): entity for entity in _collect_entities(records, plain_text)}
+    entities = {id(records[entity.start]): entity for entity in collect_entities(records, plain_text)}
     writes: list[tuple[Any, int, str, MergeGroup]] = []
     for group in groups:
         translation = str(translations.get(group.text) or "").strip()
@@ -883,7 +878,7 @@ def _without_entities(records: Sequence[Any], removed: set[int]) -> list[Any]:
     return kept
 
 
-def _align_to_span(records: list[Any], start: int, group: MergeGroup, entities: Mapping[int, _TextEntity]) -> None:
+def _align_to_span(records: list[Any], start: int, group: MergeGroup, entities: Mapping[int, TextEntity]) -> None:
     """同一基线逐字：居中、右对齐的字，对齐点挪到整串的中间、右端（左对齐的不用动）。"""
     members = [entities.get(id(head)) for head in group.heads]
     if any(member is None for member in members):
@@ -892,10 +887,10 @@ def _align_to_span(records: list[Any], start: int, group: MergeGroup, entities: 
     assert first is not None
     if first.halign == 0:
         return
-    boxes = [_box(member) for member in members if member is not None]
+    boxes = [text_box(member) for member in members if member is not None]
     left, right = min(box.left for box in boxes), max(box.right for box in boxes)
     x_local = (left + right) / 2 if first.halign == 1 else right
-    _, y_local = _local(first)
+    _, y_local = local_anchor(first)
     x, y = _world(x_local, y_local, first.rotation)
     end = _entity_end(records, start)
     _set_field(records, start, end, 11, x, 1)
@@ -904,13 +899,13 @@ def _align_to_span(records: list[Any], start: int, group: MergeGroup, entities: 
 
 
 def _turn_along_column(
-    records: list[Any], start: int, group: MergeGroup, entities: Mapping[int, _TextEntity],
+    records: list[Any], start: int, group: MergeGroup, entities: Mapping[int, TextEntity],
 ) -> None:
     """竖排逐字：译文从最下面那个字的底边起，转 90 度往上写，字身落在这一列的宽度里。"""
     members = [entities.get(id(head)) for head in group.heads]
     if any(member is None for member in members):
         return
-    boxes = [_box(member) for member in members if member is not None]
+    boxes = [text_box(member) for member in members if member is not None]
     left, right = min(box.left for box in boxes), max(box.right for box in boxes)
     bottom = min(box.bottom for box in boxes)
     height = group.height

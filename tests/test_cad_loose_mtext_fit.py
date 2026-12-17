@@ -9,7 +9,11 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_layout import _mtext_extent, _mtext_paragraphs, mtext_narrowing
+from core.cad_geometry import (
+    mtext_extent as _mtext_extent,
+    mtext_narrowing,
+    mtext_paragraphs as _mtext_paragraphs,
+)
 from core.internal_switches import CAD_LOOSE_MTEXT_FIT, env_name
 from tests.test_cad_cell_mtext_fit import _line, _mtext, _schedule, _translate_schedule
 from tests.test_cad_new_features import _drawing, _entities, _field, _text, _translate

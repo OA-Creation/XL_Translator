@@ -30,19 +30,19 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.cad_layout import (  # noqa: E402
-    _box,
-    _collect_entities,
-    _geometry,
-    _horizontal_span,
-    _local,
-    _mtext_extent,
-    _mtext_paragraphs,
-    _mtext_raw,
-    _TextEntity,
-    _to_local,
-    _vertical_span,
+from core.cad_geometry import (  # noqa: E402
+    TextEntity as _TextEntity,
+    collect_entities as _collect_entities,
+    extract_geometry as _geometry,
+    horizontal_span as _horizontal_span,
+    local_anchor as _local,
+    mtext_extent as _mtext_extent,
     mtext_narrowing,
+    mtext_paragraphs as _mtext_paragraphs,
+    mtext_raw as _mtext_raw,
+    text_box as _box,
+    to_local as _to_local,
+    vertical_span as _vertical_span,
 )
 from core.cad_translation import _parse_dxf, _plain_text  # noqa: E402
 

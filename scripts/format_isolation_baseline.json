@@ -1,14 +1,14 @@
 {
  "counts": {
-  "core_imports_format": 36,
+  "core_imports_format": 35,
   "cross_format_import": 13,
   "format_boundary": 75
  },
- "internal_private_count": 375,
+ "internal_private_count": 264,
  "internal_private_by_format": {
-  "cad": 115,
+  "cad": 14,
   "office": 159,
-  "pdf": 101
+  "pdf": 91
  },
  "violations": [
   {
@@ -54,11 +54,6 @@
   {
    "source": "core/image_generation.py:524",
    "target": "core.pdf_image_list_prompt",
-   "rule": "core_imports_format"
-  },
-  {
-   "source": "core/maintenance.py:13",
-   "target": "core.cad_parse_cache",
    "rule": "core_imports_format"
   },
   {
@@ -202,12 +197,12 @@
    "rule": "cross_format_import"
   },
   {
-   "source": "core/pdf_image_translation.py:123",
+   "source": "core/pdf_image_translation.py:124",
    "target": "core.task_runner",
    "rule": "cross_format_import"
   },
   {
-   "source": "core/pdf_vector/runner.py:28",
+   "source": "core/pdf_vector/runner.py:27",
    "target": "core.cad_layout",
    "rule": "cross_format_import"
   },
@@ -217,27 +212,27 @@
    "rule": "cross_format_import"
   },
   {
-   "source": "core/pdf_word_route.py:1197",
+   "source": "core/pdf_word_route.py:1217",
    "target": "core.task_runner",
    "rule": "cross_format_import"
   },
   {
-   "source": "core/pdf_word_route.py:1198",
+   "source": "core/pdf_word_route.py:1218",
    "target": "core.word_document",
    "rule": "cross_format_import"
   },
   {
-   "source": "core/pdf_word_route.py:1199",
+   "source": "core/pdf_word_route.py:1219",
    "target": "core.word_task_runner",
    "rule": "cross_format_import"
   },
   {
-   "source": "core/pdf_word_route.py:1359",
+   "source": "core/pdf_word_route.py:1391",
    "target": "core.word_converter",
    "rule": "cross_format_import"
   },
   {
-   "source": "core/pdf_word_route.py:1385",
+   "source": "core/pdf_word_route.py:1417",
    "target": "core.word_converter",
    "rule": "cross_format_import"
   },
@@ -572,12 +567,12 @@
    "rule": "format_boundary"
   },
   {
-   "source": "core/pdf_word_route.py:1359",
+   "source": "core/pdf_word_route.py:1391",
    "target": "core.word_converter._find_soffice",
    "rule": "format_boundary"
   },
   {
-   "source": "core/pdf_word_route.py:1385",
+   "source": "core/pdf_word_route.py:1417",
    "target": "core.word_converter._find_soffice",
    "rule": "format_boundary"
   },
@@ -634,238 +629,23 @@
  ],
  "internal_private_imports": [
   {
-   "source": "core/cad_aligned_text.py:27",
-   "target": "core.cad_layout._collect_entities",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_aligned_text.py:27",
-   "target": "core.cad_layout._float",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_aligned_text.py:27",
-   "target": "core.cad_layout._format_number",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._CellIndex",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._DESCENDER",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._MTEXT_LINE_SPACING",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._POLYLINE_NOT_FLAT",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._TextBox",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._Viewport",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._arc_chords",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._bulge_chords",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._collect_entities",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._entity_ranges",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._float",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._format_number",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._geometry",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._has_descender",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._horizontal_span",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._int",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._linetypes",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._mtext_extent",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._mtext_paragraphs",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._solid",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._style_fonts",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._table_block_names",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._to_local",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._vertical_span",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:59",
-   "target": "core.cad_layout._viewport_segments",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:91",
+   "source": "core/cad_bilingual_v3.py:108",
    "target": "core.cad_writeback._copy",
    "format": "cad"
   },
   {
-   "source": "core/cad_bilingual_v3.py:91",
+   "source": "core/cad_bilingual_v3.py:108",
    "target": "core.cad_writeback._ensure_table_record",
    "format": "cad"
   },
   {
-   "source": "core/cad_bilingual_v3.py:91",
+   "source": "core/cad_bilingual_v3.py:108",
    "target": "core.cad_writeback._table_bounds",
    "format": "cad"
   },
   {
-   "source": "core/cad_bilingual_v3.py:91",
+   "source": "core/cad_bilingual_v3.py:108",
    "target": "core.cad_writeback._table_record_names",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_bilingual_v3.py:4299",
-   "target": "core.cad_text_merge._leader_segments",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._MTEXT_CHUNK_TOKEN_RE",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._MTEXT_LINE_SPACING",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._MTEXT_TOKEN_RE",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._TextEntity",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._box",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._collect_entities",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._entity_ranges",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._float",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._format_number",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._geometry",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._int",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._mtext_paragraphs",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._to_local",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_columns.py:36",
-   "target": "core.cad_layout._wrap_lines",
    "format": "cad"
   },
   {
@@ -899,303 +679,13 @@
    "format": "cad"
   },
   {
-   "source": "core/cad_layout.py:1266",
+   "source": "core/cad_layout.py:333",
    "target": "core.cad_writeback._strip_owned_extras",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_layout_core.py:24",
-   "target": "core.cad_bilingual_v3._SpatialGridIndex",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_layout_core.py:24",
-   "target": "core.cad_bilingual_v3._from_local",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_layout_core.py:24",
-   "target": "core.cad_bilingual_v3._to_local",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_layout_units.py:27",
-   "target": "core.cad_bilingual_v3._CoarseBoxIndex",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_layout_units.py:27",
-   "target": "core.cad_bilingual_v3._QUERY_MAX_CELLS",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_layout_units.py:27",
-   "target": "core.cad_bilingual_v3._grid_cell_range",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_layout_units.py:27",
-   "target": "core.cad_bilingual_v3._safe_cell_size",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_layout_units.py:27",
-   "target": "core.cad_bilingual_v3._slack",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_layout_units.py:35",
-   "target": "core.cad_layout._collect_entities",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_layout_units.py:35",
-   "target": "core.cad_layout._style_fonts",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._TextEntity",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._box",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._collect_entities",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._entity_ranges",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._float",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._format_number",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._horizontal_span",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._line_segments",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._mtext_extent",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._mtext_paragraphs",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._mtext_raw",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._table_block_names",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._vertical_span",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._write_mtext_content",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_list_layout.py:30",
-   "target": "core.cad_layout._write_size",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._MTEXT_WIDTH_CODE_RE",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._PAD_EM",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._RoomFinder",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._TextBox",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._TextEntity",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._allowed_width",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._collect_entities",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._format_number",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._horizontal_span",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._local",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._mtext_extent",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._mtext_paragraphs",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._mtext_raw",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._pick_scale",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._splits",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._table_block_names",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._vertical_span",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_loose_mtext.py:24",
-   "target": "core.cad_layout._write_mtext_size",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_notes_layout.py:35",
-   "target": "core.cad_layout._TextEntity",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_notes_layout.py:35",
-   "target": "core.cad_layout._box",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_notes_layout.py:35",
-   "target": "core.cad_layout._clip",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_notes_layout.py:35",
-   "target": "core.cad_layout._to_local",
    "format": "cad"
   },
   {
    "source": "core/cad_review.py:25",
    "target": "core.cad_translation._has_translatable_content",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_source_shrink.py:48",
-   "target": "core.cad_layout._local",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_text_merge.py:31",
-   "target": "core.cad_layout._TextEntity",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_text_merge.py:31",
-   "target": "core.cad_layout._box",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_text_merge.py:31",
-   "target": "core.cad_layout._clip",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_text_merge.py:31",
-   "target": "core.cad_layout._collect_entities",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_text_merge.py:31",
-   "target": "core.cad_layout._entity_ranges",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_text_merge.py:31",
-   "target": "core.cad_layout._geometry",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_text_merge.py:31",
-   "target": "core.cad_layout._local",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_text_merge.py:163",
-   "target": "core.cad_bilingual_v3._SegmentBoxIndex",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_text_merge.py:172",
-   "target": "core.cad_bilingual_v3._local_rect_world_aabb",
-   "format": "cad"
-  },
-  {
-   "source": "core/cad_text_merge.py:454",
-   "target": "core.cad_bilingual_v3._SegmentBoxIndex",
    "format": "cad"
   },
   {
@@ -2059,252 +1549,202 @@
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._COMMA_PAIR_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._DIGITS_ONLY_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._KG_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._NUM_KG_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._NUM_TON_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._STANDALONE_KG_LINE_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._STANDALONE_TON_LINE_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._TON_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._normalize_for_numbers",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._strict_num_key",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_translation.py:167",
+   "source": "core/pdf_image_translation.py:170",
    "target": "core.pdf_models._PDF_PAGE_REGENERABLE_STATUSES",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:167",
+   "source": "core/pdf_image_translation.py:170",
    "target": "core.pdf_models._PDF_PAGE_SKIPPABLE_STATUSES",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:167",
+   "source": "core/pdf_image_translation.py:170",
    "target": "core.pdf_models._PreparedPdfFile",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:209",
+   "source": "core/pdf_image_translation.py:212",
    "target": "core.pdf_word_segments._extract_pdf_pages",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._completed_image_file_count",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._completed_pdf_file_count",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._done_kpi",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._escape_table",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._file_record_to_result",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._finished_page_count",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._finished_page_numbers",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._format_file_size",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._generated_progress_label",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._last_contiguous_finished_page",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._last_finished_page_label",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._no_usable_translated_pages_error",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._page_archive_stem",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._page_progress_label",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._page_review_issue_text",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._pdf_artifact_label",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._pdf_file_material_paths",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._pdf_file_status_label",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._pdf_status_label",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._pending_inplace_page_count",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._real_generated_page_count",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._record_has_usable_translated_pages",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._record_is_fully_skipped_oversize",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._record_translated_nothing",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._review_failure_summary",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._review_feedback_text",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._summary_issues",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._summary_terminal_reason",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._summary_terminal_reason_label",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._summary_to_manifest",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._summary_to_report",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._task_image_review",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._unfinished_image_file_count",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._unfinished_pdf_file_count",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:222",
+   "source": "core/pdf_image_translation.py:225",
    "target": "core.pdf_task_report._unstarted_page_count",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_translation.py:643",
+   "source": "core/pdf_image_translation.py:646",
    "target": "core.pdf_routes._text_lines",
    "format": "pdf"
   },
@@ -2314,12 +1754,12 @@
    "format": "pdf"
   },
   {
-   "source": "core/pdf_page_text_list.py:107",
+   "source": "core/pdf_page_text_list.py:109",
    "target": "core.pdf_vector.runner._PACKS",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_page_text_list.py:107",
+   "source": "core/pdf_page_text_list.py:109",
    "target": "core.pdf_vector.runner._READER_SCRIPTS",
    "format": "pdf"
   },
@@ -2474,17 +1914,17 @@
    "format": "pdf"
   },
   {
-   "source": "core/pdf_word_segments.py:384",
+   "source": "core/pdf_word_segments.py:386",
    "target": "core.pdf_word_route._pdf_page_count",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_word_segments.py:463",
+   "source": "core/pdf_word_segments.py:465",
    "target": "core.pdf_image_translation._load_pdfium",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_word_segments.py:492",
+   "source": "core/pdf_word_segments.py:494",
    "target": "core.pdf_image_translation._load_pdfium",
    "format": "pdf"
   },

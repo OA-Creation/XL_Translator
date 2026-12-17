@@ -74,6 +74,8 @@
 | `core/pdf_routes_types.py` | PDF 逐页分类数据类型（`PageKind`），独立叶子模块避免 `core/pdf_routes.py` 与 `core/pdf_parse_cache.py` 循环导入 |
 | `core/office_parse_cache.py` + `core/adapter_parse_cache.py` | Office（Word / Excel / PPT）与通用格式适配器共用解析缓存（经 `core/parse_cache.py` 统一接口 `get_or_compute` / `get_or_build_file_copy` / `register_disk_policy` / `task_scope` / `code_fingerprint` / `parser_version` 接入）：Word 缓存 `.doc→.docx`（`word.doc_convert`，Tier B）、预处理成品（`word.prepared`，Tier B）与单次只读 `Document` 提取的结构事实（`word.parse_facts`，Tier A，`WordFactsSession`）；Excel 缓存 `.xls→.xlsx`（`excel.xls_convert`，Tier B）与选项无关的工作簿事实（`excel.parse_facts`，Tier A，`ExcelFactsView`）；PPT 缓存 `ppt.ppt_convert`（Tier B）与 `adapter.parse_facts`（Tier A，含 PPT `slide_titles`）；通用格式适配器提取缓存与 `wrap_adapter_host` 代理留在中立模块 `core/adapter_parse_cache.py` 保持格式隔离；受密码保护 Office 文件（及衍生临时件）经 `register_disk_policy` 禁盘（L2 零落盘）且 L1 随 `task_scope()` 释放；接入点不判断开关，关时直接调原函数 |
 | `core/cad_layers.py` | CAD「分图层（可切换）」：原文、仅译文、双语各写一个图层（如 `XLT_ZH`、`XLT_FR`、`XLT_ZH-FR`），存三个图层状态，按所选那版复制布局并在视口里冻结其余图层；重译前先还原 |
+| `core/cad_geometry.py` | CAD 零依赖共用几何与 MTEXT 原语：文字宽估算、实体/线段/视口解析（`collect_entities`、`extract_geometry`、`Segments`、`CellIndex`、`RoomFinder`）、局部坐标换算（`to_local` / `from_local`）与 MTEXT 分段/折行/写回辅助 |
+| `core/cad_spatial_index.py` | CAD 2D 空间索引与有向包围盒（OBB）原语：`OrientedBox`、多层粗网格 `CoarseBoxIndex`、障碍碰撞网格 `SpatialGridIndex` 与线段网格 `SegmentBoxIndex`（供 `cad_bilingual_v3`、`cad_layout_core`、`cad_layout_units`、`cad_text_merge` 共享） |
 | `core/tm_manager.py`、`tm_hygiene.py`、`tm_cleaner.py`、`tm_fuzzy.py` | 翻译记忆库：查询、入库前清洗、AI 清洗、相似句当参考（Q8 实验，开关 `tm_fuzzy_examples` 默认关） |
 | `core/residual_*.py` | 译文残留中文体检、确定性修复、修复阶梯 |
 | `core/language_preflight.py`、`mixed_language.py` | 自动识别源语言、混合语言段落 |

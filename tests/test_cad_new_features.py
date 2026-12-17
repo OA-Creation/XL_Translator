@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from core.cad_cache import CadDxfCache
-from core.cad_layout import DEFAULT_FIT_SETTINGS, DEFAULT_FIT_SETTINGS_ZH, FitSettings, _pick_scale, default_fit_settings
+from core.cad_geometry import pick_scale as _pick_scale
+from core.cad_layout import DEFAULT_FIT_SETTINGS, DEFAULT_FIT_SETTINGS_ZH, FitSettings, default_fit_settings
 from core.cad_translation import (
     CadPipelineOptions,
     CadTranslationPipeline,
@@ -610,7 +611,7 @@ def test_dxf_read_in_chunks_matches_whole_text_parse(tmp_path, monkeypatch):
 
 
 def test_compact_segments_read_back_the_same_tuples():
-    from core.cad_layout import _Segments
+    from core.cad_geometry import Segments as _Segments
 
     raw = [(0.0, -0.0, 1.5, 2.25), (1e-300, 3.0, -4.0, 5.0), (6.0, 7.0, 8.0, 9.0)]
     segments = _Segments(raw)

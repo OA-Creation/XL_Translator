@@ -1,7 +1,8 @@
 """双语放不下时缩小中文原文（core.cad_source_shrink，maple 2026-12-04）。"""
 from __future__ import annotations
 
-from core.cad_layout import FitSettings, _AddedLinePlan, _collect_entities
+from core.cad_geometry import collect_entities as _collect_entities
+from core.cad_layout import FitSettings, _AddedLinePlan
 from core.cad_source_shrink import choose_source_scales
 from core.cad_translation import _parse_dxf
 from core.cad_writeback import MARK_SCALED, read_marker, restore_previous_run

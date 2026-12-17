@@ -1023,11 +1023,70 @@ def test_reset_all_local_data_removes_parse_v1_and_legacy_cad_cache(
     assert output.read_bytes() == b"output"
 
 
+@pytest.mark.parametrize("parse_cache_env", [None, "1"], ids=["default_off", "enabled"])
 def test_maintenance_finds_and_clears_legacy_cad_cache_without_explicit_cad_import(
     tmp_path: Path,
+    parse_cache_env: str | None,
 ):
-    """Repro #2: fresh subprocess importing only core.maintenance (never explicitly importing
-    core.cad_parse_cache or api.app) must still report and clear legacy cache/cad-dxf-v1.
+    """Fresh subprocess importing only core.maintenance (no CAD modules loaded) must still
+    report and clear legacy cache/cad-dxf-v1 under both default-off and TRANSLATOR_PARSE_CACHE=1.
+    """
+    import subprocess
+    import sys
+
+    app_data = tmp_path / "app-data"
+    legacy_dir = app_data / "cache" / "cad-dxf-v1"
+    legacy_dir.mkdir(parents=True, exist_ok=True)
+    payload = b"legacy dxf bytes"
+    (legacy_dir / "stale.dxf").write_bytes(payload)
+
+    repo_root = Path(__file__).resolve().parent.parent
+    env = os.environ.copy()
+    env["TRANSLATOR_APP_DATA_DIR"] = str(app_data)
+    env["PYTHONPATH"] = str(repo_root)
+    if parse_cache_env is None:
+        env.pop(parse_cache.PARSE_CACHE_ENV, None)
+    else:
+        env[parse_cache.PARSE_CACHE_ENV] = parse_cache_env
+
+    expected_enabled = parse_cache_env == "1"
+    code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from core import maintenance\n"
+        "cad_mods = [m for m in sys.modules if m.startswith('core.cad_')]\n"
+        "assert not cad_mods, f'importing maintenance unexpectedly imported CAD modules: {cad_mods}'\n"
+        f"legacy = Path({str(legacy_dir)!r})\n"
+        "cleared = maintenance.clear_parse_cache()\n"
+        "assert cleared.removed_count >= 1, f'expected removed_count >= 1, got {cleared}'\n"
+        "assert not legacy.exists(), 'clear_parse_cache left legacy cad-dxf-v1 behind'\n"
+        "legacy.mkdir(parents=True, exist_ok=True)\n"
+        "(legacy / 'stale2.dxf').write_bytes(b'legacy dxf 2')\n"
+        "maintenance.reset_all_local_data()\n"
+        "assert not legacy.exists(), 'reset_all_local_data left legacy cad-dxf-v1 behind'\n"
+        "cad_mods_after_clear = [m for m in sys.modules if m.startswith('core.cad_')]\n"
+        "assert not cad_mods_after_clear, (\n"
+        "    f'clear_parse_cache/reset_all_local_data imported CAD modules: {cad_mods_after_clear}'\n"
+        ")\n"
+        "legacy.mkdir(parents=True, exist_ok=True)\n"
+        f"(legacy / 'stale3.dxf').write_bytes({payload!r})\n"
+        "overview = maintenance.data_overview()['parse_cache']\n"
+        f"assert overview['enabled'] is {expected_enabled!r}, f'unexpected enabled flag: {{overview}}'\n"
+        "assert overview['entry_count'] == 1, f'expected 1 legacy entry counted, got {overview}'\n"
+        f"assert overview['size_bytes'] == {len(payload)}, f'expected exact legacy size, got {{overview}}'\n"
+        "assert 'core.cad_parse_cache' not in sys.modules\n"
+        "assert 'core.cad_cache' not in sys.modules\n"
+    )
+    subprocess.run([sys.executable, "-c", code], env=env, check=True)
+
+
+@pytest.mark.parametrize("parse_cache_env", [None, "1"], ids=["default_off", "enabled"])
+def test_parse_cache_clear_all_clears_legacy_cad_cache_without_cad_import(
+    tmp_path: Path,
+    parse_cache_env: str | None,
+):
+    """Fresh subprocess importing only core.parse_cache (no CAD or maintenance imports) must
+    still discover and clear legacy cache/cad-dxf-v1 under both default-off and enabled modes.
     """
     import subprocess
     import sys
@@ -1041,20 +1100,55 @@ def test_maintenance_finds_and_clears_legacy_cad_cache_without_explicit_cad_impo
     env = os.environ.copy()
     env["TRANSLATOR_APP_DATA_DIR"] = str(app_data)
     env["PYTHONPATH"] = str(repo_root)
+    if parse_cache_env is None:
+        env.pop(parse_cache.PARSE_CACHE_ENV, None)
+    else:
+        env[parse_cache.PARSE_CACHE_ENV] = parse_cache_env
 
+    expected_enabled = parse_cache_env == "1"
     code = (
+        "import sys\n"
         "from pathlib import Path\n"
-        "from core import maintenance\n"
+        "from core import parse_cache\n"
+        "cad_mods = [m for m in sys.modules if m.startswith('core.cad_')]\n"
+        "assert not cad_mods, f'parse_cache unexpectedly imported CAD modules: {cad_mods}'\n"
+        f"assert parse_cache.parse_cache_enabled() is {expected_enabled!r}\n"
         f"legacy = Path({str(legacy_dir)!r})\n"
-        "overview = maintenance.data_overview()['parse_cache']\n"
-        "assert overview['entry_count'] >= 1, f'expected legacy entry counted, got {overview}'\n"
-        "assert overview['size_bytes'] > 0, f'expected legacy size counted, got {overview}'\n"
-        "cleared = maintenance.clear_parse_cache()\n"
-        "assert cleared.removed_count >= 1, f'expected removed_count >= 1, got {cleared}'\n"
-        "assert not legacy.exists(), 'clear_parse_cache left legacy cad-dxf-v1 behind'\n"
-        "legacy.mkdir(parents=True, exist_ok=True)\n"
-        "(legacy / 'stale2.dxf').write_bytes(b'legacy dxf 2')\n"
-        "maintenance.reset_all_local_data()\n"
-        "assert not legacy.exists(), 'reset_all_local_data left legacy cad-dxf-v1 behind'\n"
+        "dirs = parse_cache.registered_legacy_cache_dirs()\n"
+        "assert legacy in dirs, f'expected {legacy} in {dirs}'\n"
+        "removed = parse_cache.clear_all_parse_caches()\n"
+        "assert removed >= 1, f'expected removed >= 1, got {removed}'\n"
+        "assert not legacy.exists(), 'clear_all_parse_caches left legacy cad-dxf-v1 behind'\n"
+        "cad_mods_after = [m for m in sys.modules if m.startswith('core.cad_')]\n"
+        "assert not cad_mods_after, f'clear_all_parse_caches imported CAD modules: {cad_mods_after}'\n"
     )
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
+
+
+def test_registered_legacy_cache_dirs_deduplicates_default_and_registered(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Default LEGACY_CACHE_DIRNAMES and cad_parse_cache's explicit registration must not double-count."""
+    app_data = _isolate_app_data(monkeypatch, tmp_path)
+    monkeypatch.setattr(parse_cache, "_legacy_cache_dirs", dict(parse_cache._legacy_cache_dirs))
+
+    assert cad_parse_cache.LEGACY_CAD_CACHE_DIRNAME == "cad-dxf-v1"
+    assert cad_parse_cache.LEGACY_CAD_CACHE_DIRNAME in parse_cache.LEGACY_CACHE_DIRNAMES
+
+    cad_parse_cache.ensure_legacy_cache_dir_registered()
+    expected_legacy = cad_parse_cache.legacy_cad_cache_root()
+    dirs = parse_cache.registered_legacy_cache_dirs()
+    assert dirs.count(expected_legacy) == 1
+
+    expected_legacy.mkdir(parents=True, exist_ok=True)
+    payload = b"0123456789abcdef"
+    (expected_legacy / "only_one.dxf").write_bytes(payload)
+    pc = maintenance.data_overview()["parse_cache"]
+    assert pc["size_bytes"] == len(payload)
+    assert pc["count"] == 1
+    assert pc["entry_count"] == 1
+
+    extra_dir = app_data / "cache" / "legacy-extra-v0"
+    parse_cache.register_legacy_cache_dir(lambda: extra_dir)
+    dirs_with_extra = parse_cache.registered_legacy_cache_dirs()
+    assert dirs_with_extra == [expected_legacy, extra_dir]

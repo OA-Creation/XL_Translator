@@ -33,23 +33,23 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from core.cad_source_shrink import MIN_TRANSLATION_RATIO, SOURCE_TIERS
-from core.cad_layout import (
-    _MTEXT_CHUNK_TOKEN_RE,
-    _MTEXT_LINE_SPACING,
-    _MTEXT_TOKEN_RE,
-    FitSettings,
-    _box,
-    _collect_entities,
-    _entity_ranges,
-    _float,
-    _format_number,
-    _geometry,
-    _int,
-    _mtext_paragraphs,
-    _TextEntity,
-    _to_local,
-    _wrap_lines,
+from core.cad_geometry import (
+    MTEXT_CHUNK_TOKEN_RE,
+    MTEXT_LINE_SPACING,
+    MTEXT_TOKEN_RE,
+    TextEntity,
+    collect_entities,
+    entity_ranges,
+    extract_geometry,
+    format_number,
+    mtext_paragraphs,
+    parse_float,
+    parse_int,
+    text_box,
+    to_local,
+    wrap_lines,
 )
+from core.cad_layout import FitSettings
 
 # 中文最后一行和英文第一行之间空多少（按中文字高）。
 _GAP = 0.5
@@ -164,17 +164,17 @@ def mtext_columns(body: Sequence[Any]) -> MTextColumns | None:
         fields.setdefault(record.code, record.value)
     if not seen:
         return None
-    kind, count, width = _int(fields.get(71)), _int(fields.get(72)), _float(fields.get(44))
+    kind, count, width = parse_int(fields.get(71)), parse_int(fields.get(72)), parse_float(fields.get(44))
     if kind not in {1, 2} or count < 1 or width <= 0:
         return None
     return MTextColumns(
         kind,
         count,
         width,
-        _float(fields.get(45)),
-        _float(fields.get(41)),
-        _float(fields.get(43)),
-        _float(fields.get(42)),
+        parse_float(fields.get(45)),
+        parse_float(fields.get(41)),
+        parse_float(fields.get(43)),
+        parse_float(fields.get(42)),
     )
 
 
@@ -221,7 +221,7 @@ def _main_raw(body: Sequence[Any]) -> str:
 
 
 def _line_spacing(fields: Mapping[int, str]) -> float:
-    factor = _float(fields.get(44), 1.0)
+    factor = parse_float(fields.get(44), 1.0)
     return factor if 0.25 <= factor <= 4.0 else 1.0
 
 
@@ -230,7 +230,7 @@ def _lines(paragraphs: Sequence[tuple[float, str]], height: float, wrap: float, 
     lines: list[float] = []
     for factor, text in paragraphs:
         line_height = height * factor
-        count, _width = _wrap_lines(text, line_height * calibration, wrap, font)
+        count, _width = wrap_lines(text, line_height * calibration, wrap, font)
         lines.extend([line_height] * count)
     return lines
 
@@ -238,14 +238,14 @@ def _lines(paragraphs: Sequence[tuple[float, str]], height: float, wrap: float, 
 def _stack(lines: Sequence[float], spacing: float) -> float:
     if not lines:
         return 0.0
-    return lines[0] + _MTEXT_LINE_SPACING * spacing * sum(lines[1:])
+    return lines[0] + MTEXT_LINE_SPACING * spacing * sum(lines[1:])
 
 
 def _flow_end(lines: Sequence[float], spacing: float, capacity: float, count: int) -> tuple[int, float]:
     """一栏一栏往下排：``(最后一栏的序号, 最后一栏用了多高)``。最后一栏放不下就接着往下长。"""
     column, used = 0, 0.0
     for line in lines:
-        step = line if used == 0 else _MTEXT_LINE_SPACING * spacing * line
+        step = line if used == 0 else MTEXT_LINE_SPACING * spacing * line
         if used > 0 and used + step > capacity + 1e-6 and column < count - 1:
             column, used = column + 1, line
         else:
@@ -257,7 +257,7 @@ def _flow_end(lines: Sequence[float], spacing: float, capacity: float, count: in
 class _ColumnText:
     """图上一段分栏多行文字：位置、分栏、按栏排好的中文占了哪些地方。"""
 
-    entity: _TextEntity
+    entity: TextEntity
     columns: MTextColumns
     left: float
     top: float
@@ -306,7 +306,7 @@ def _calibration(texts: Sequence[_ColumnText]) -> float:
 
 
 def _column_texts(
-    records: Sequence[Any], entities: Sequence[_TextEntity], plain_text: Callable[[str], str],
+    records: Sequence[Any], entities: Sequence[TextEntity], plain_text: Callable[[str], str],
 ) -> dict[int, _ColumnText]:
     """模型空间、图纸空间里不旋转、左上对齐的分栏多行文字，按实体序号。"""
     out: dict[int, _ColumnText] = {}
@@ -320,12 +320,12 @@ def _column_texts(
             columns,
             container_kind=entity.container[0],
             rotation_deg=entity.rotation,
-            attachment_point=_int(fields.get(71), 1),
+            attachment_point=parse_int(fields.get(71), 1),
         ):
             continue
         assert columns is not None
         raw = _main_raw(body)
-        paragraphs = _mtext_paragraphs(raw, entity.height)
+        paragraphs = mtext_paragraphs(raw, entity.height)
         out[entity.entity_no] = _ColumnText(
             entity, columns, entity.anchor_x, entity.anchor_y, _line_spacing(fields), paragraphs, raw=raw,
         )
@@ -369,7 +369,7 @@ def _write_mtext_height(records: list[Any], start: int, end: int, height: float)
         if record.code == 101:
             break
         if record.code == 40:
-            records[index] = replace(record, value=_format_number(height))
+            records[index] = replace(record, value=format_number(height))
             return record.value
     return None
 
@@ -386,7 +386,7 @@ def _top_paragraphs(raw: str) -> list[str]:
     """按不在大括号里的 ``\\P`` 把内容切成段落（各段自己的格式代码跟着走）。"""
     cuts: list[tuple[int, int]] = []
     depth = 0
-    for match in _MTEXT_TOKEN_RE.finditer(raw):
+    for match in MTEXT_TOKEN_RE.finditer(raw):
         if match.group("open") is not None:
             depth += 1
         elif match.group("close") is not None:
@@ -406,7 +406,7 @@ def _english_paragraphs(raw: str, height: float) -> list[tuple[str, float, str]]
     """英文按段：``(段落内容, 字高倍数, 纯文字)``；中文里给表格留的一串空行，英文里只留一行。"""
     out: list[tuple[str, float, str]] = []
     for part in _top_paragraphs(raw):
-        factor, text = _mtext_paragraphs(part, height)[0]
+        factor, text = mtext_paragraphs(part, height)[0]
         if not text.strip() and (not out or not out[-1][2].strip()):
             continue
         out.append((part, factor, text))
@@ -493,10 +493,10 @@ def _fill(
     """按段往各块里排：一段放不下就整段挪到下一块。都放下了返回每块排了哪几段，否则 None。"""
     placed: list[tuple[_Slot, list[str]]] = []
     index, used, current = 0, 0.0, []
-    pitch = _MTEXT_LINE_SPACING * spacing
+    pitch = MTEXT_LINE_SPACING * spacing
     for part, factor, text in paragraphs:
         line = height * factor
-        count, _width = _wrap_lines(text, line, wrap, font)
+        count, _width = wrap_lines(text, line, wrap, font)
         while True:
             if index >= len(slots):
                 return None
@@ -517,7 +517,7 @@ def _fill(
 def _text_records(template: Any, raw: str) -> list[Any]:
     chunks: list[str] = []
     current = ""
-    for token in _MTEXT_CHUNK_TOKEN_RE.findall(raw):
+    for token in MTEXT_CHUNK_TOKEN_RE.findall(raw):
         if current and len(current) + len(token) > _CHUNK:
             chunks.append(current)
             current = ""
@@ -587,13 +587,13 @@ def plain_mtext(
             # 原来的栏高：不分栏以后这段文字按内容自己长高。
             continue
         if code == 10:
-            record = replace(record, value=_format_number(x))
+            record = replace(record, value=format_number(x))
         elif code == 20:
-            record = replace(record, value=_format_number(y))
+            record = replace(record, value=format_number(y))
         elif code == 40 and height is not None:
-            record = replace(record, value=_format_number(height))
+            record = replace(record, value=format_number(height))
         elif code == 41:
-            record = replace(record, value=_format_number(width))
+            record = replace(record, value=format_number(width))
         elif code == 71:
             record = replace(record, value="1".rjust(len(record.value)))
         out.append(record)
@@ -603,12 +603,12 @@ def plain_mtext(
 _Box = tuple[float, float, float, float]  # (左, 右, 下, 上)
 
 
-def _world_box(entity: _TextEntity) -> _Box:
+def _world_box(entity: TextEntity) -> _Box:
     """文字大约占的地方，图纸坐标。斜着写的按它转过去以后的外框算。"""
-    box = _box(entity)
+    box = text_box(entity)
     if min(entity.rotation % 360.0, 360.0 - entity.rotation % 360.0) <= 0.1:
         return box.left, box.right, box.bottom, box.top
-    corners = [_to_local(x, y, -entity.rotation) for x in (box.left, box.right) for y in (box.bottom, box.top)]
+    corners = [to_local(x, y, -entity.rotation) for x in (box.left, box.right) for y in (box.bottom, box.top)]
     xs = [x for x, _y in corners]
     ys = [y for _x, y in corners]
     return min(xs), max(xs), min(ys), max(ys)
@@ -692,7 +692,7 @@ def _entity_points(records: Sequence[Any]) -> dict[str, list[tuple[float, float]
     """
     out: dict[str, list[tuple[float, float]]] = {}
     section = ""
-    for start, end in _entity_ranges(records):
+    for start, end in entity_ranges(records):
         kind = records[start].value.strip().upper()
         body = records[start + 1:end]
         if kind == "SECTION":
@@ -715,9 +715,9 @@ def _entity_points(records: Sequence[Any]) -> dict[str, list[tuple[float, float]
             if code == 67:
                 space = "1" if record.value.strip() == "1" else "0"
             elif 10 <= code <= 18:
-                xs[code] = _float(record.value)
+                xs[code] = parse_float(record.value)
             elif 20 <= code <= 28 and code - 10 in xs:
-                point = (xs.pop(code - 10), _float(record.value))
+                point = (xs.pop(code - 10), parse_float(record.value))
                 if kind == "ELLIPSE" and code == 21:
                     major = point
                 elif code - 10 not in vectors:
@@ -764,7 +764,7 @@ class _Unfit:
     """原位放不下的一段：改放到图框外。"""
 
     number: int
-    entity: _TextEntity
+    entity: TextEntity
     text: _ColumnText
     item: ColumnTranslation
     english: list[tuple[str, float, str]]
@@ -871,7 +871,7 @@ def _english_heights(
 
 def _fit_english(
     text: _ColumnText,
-    entity: _TextEntity,
+    entity: TextEntity,
     english: Sequence[tuple[str, float, str]],
     others: Sequence[_Box],
     lines: Sequence[tuple[float, float, float, float]],
@@ -894,7 +894,7 @@ def _fit_english(
 def _choose_column_scales(
     pending: Mapping[int, ColumnTranslation],
     texts: Mapping[int, _ColumnText],
-    by_number: Mapping[int, _TextEntity],
+    by_number: Mapping[int, TextEntity],
     obstacles: Mapping[str, Sequence[tuple[int, _Box]]],
     segments: Mapping[tuple[str, str], Sequence[tuple[float, float, float, float]]],
     *,
@@ -919,7 +919,7 @@ def _choose_column_scales(
         others = [box for owner, box in obstacles.get(space, []) if owner != number]
         lines = segments.get(("SPACE", space), [])
 
-        def fit(trial: _ColumnText, scale: float, entity: _TextEntity = entity,
+        def fit(trial: _ColumnText, scale: float, entity: TextEntity = entity,
                 english: list[tuple[str, float, str]] = english, others: list[_Box] = others,
                 lines: Sequence[tuple[float, float, float, float]] = lines) -> bool:
             heights = _english_heights(entity.height, scale, bilingual_scale, settings, shrink=True)
@@ -986,12 +986,12 @@ def place_column_translations(
     """
     if not pending:
         return 0, 0
-    entities = _collect_entities(records, plain_text)
+    entities = collect_entities(records, plain_text)
     by_number = {entity.entity_no: entity for entity in entities}
     texts = _column_texts(records, entities, plain_text)
     calibration = _calibration(list(texts.values()))
     _locate_ends(texts, calibration)
-    geometry = _geometry(records)
+    geometry = extract_geometry(records)
     segments = geometry[0]
     # 挡着英文的：别的文字（分栏文字按它中文实际占的各栏），已经排上去的英文。
     obstacles: dict[str, list[tuple[int, _Box]]] = {}
@@ -1080,7 +1080,7 @@ def place_column_translations(
             )
             pieces.append([*piece, *marker(piece[0])])
             used = _stack(
-                _lines(_mtext_paragraphs("\\P".join(parts), height), height, text.columns.width, entity.font_class, 1.0),
+                _lines(mtext_paragraphs("\\P".join(parts), height), height, text.columns.width, entity.font_class, 1.0),
                 text.spacing,
             )
             obstacles.setdefault(space, []).append(
@@ -1193,7 +1193,7 @@ def _place_unfit(
 def column_mtext_count(records: Sequence[Any]) -> int:
     """图里有几段分了不止一栏的多行文字（存老版本前要不要拆栏）。"""
     count = 0
-    for start, end in _entity_ranges(records):
+    for start, end in entity_ranges(records):
         if records[start].value.strip().upper() != "MTEXT":
             continue
         columns = mtext_columns(records[start + 1:end])
@@ -1216,7 +1216,7 @@ def split_columns(
     丢了字时由写完读回的核对改存 2018。
     """
     split = added = 0
-    for start, end in reversed(_entity_ranges(records)):
+    for start, end in reversed(entity_ranges(records)):
         if records[start].value.strip().upper() != "MTEXT":
             continue
         body = records[start + 1:end]

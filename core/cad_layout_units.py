@@ -24,15 +24,15 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from core.cad_bilingual_v3 import (
-    _QUERY_MAX_CELLS,
-    _CoarseBoxIndex,
-    _grid_cell_range,
-    _safe_cell_size,
-    _slack,
-    resolve_dxf_text_geometry,
+from core.cad_bilingual_v3 import resolve_dxf_text_geometry
+from core.cad_geometry import collect_entities, read_style_fonts
+from core.cad_spatial_index import (
+    QUERY_MAX_CELLS,
+    CoarseBoxIndex,
+    bbox_slack,
+    grid_cell_range,
+    safe_cell_size,
 )
-from core.cad_layout import _collect_entities, _style_fonts
 from core.text_language import (
     FOREIGN,
     classify_text_language,
@@ -165,8 +165,8 @@ def _content_matches(source: str, partner: str, source_lang: str, target_lang: s
 
 
 def _boxes(records: Sequence[Any], units: Sequence[Any], plain_text: Callable[[str], str]) -> list[_Box]:
-    fonts = _style_fonts(records)
-    by_start = {entity.start: entity for entity in _collect_entities(records, plain_text)}
+    fonts = read_style_fonts(records)
+    by_start = {entity.start: entity for entity in collect_entities(records, plain_text)}
     boxes: list[_Box] = []
     for unit in units:
         if not unit.record_indices or unit.entity_type not in {"TEXT", "MTEXT", "ATTRIB"}:
@@ -283,14 +283,14 @@ class _BoxGrid:
     def __init__(self, boxes: Sequence[_Box]) -> None:
         self._boxes = list(boxes)
         heights = sorted(b.height for b in self._boxes if math.isfinite(b.height) and b.height > 0) or [1.0]
-        self._cell = _safe_cell_size(heights[len(heights) // 2] * 4.0)
+        self._cell = safe_cell_size(heights[len(heights) // 2] * 4.0)
         self._grid: dict[tuple[int, int], list[int]] = {}
-        self._big = _CoarseBoxIndex(self._cell)
+        self._big = CoarseBoxIndex(self._cell)
         inv = 1.0 / self._cell
         for idx, b in enumerate(self._boxes):
             if not (math.isfinite(b.left) and math.isfinite(b.bottom) and math.isfinite(b.right) and math.isfinite(b.top)):
                 continue
-            cells = _grid_cell_range(b.left, b.bottom, b.right, b.top, inv, 256)
+            cells = grid_cell_range(b.left, b.bottom, b.right, b.top, inv, 256)
             if cells is None:
                 self._big.insert(idx, b.left, b.bottom, b.right, b.top)
                 continue
@@ -302,8 +302,8 @@ class _BoxGrid:
     def query(self, min_x: float, min_y: float, max_x: float, max_y: float) -> list[_Box]:
         if not self._boxes:
             return []
-        s_min_x, s_min_y, s_max_x, s_max_y = _slack((min_x, min_y, max_x, max_y))
-        cells = _grid_cell_range(s_min_x, s_min_y, s_max_x, s_max_y, 1.0 / self._cell, _QUERY_MAX_CELLS)
+        s_min_x, s_min_y, s_max_x, s_max_y = bbox_slack((min_x, min_y, max_x, max_y))
+        cells = grid_cell_range(s_min_x, s_min_y, s_max_x, s_max_y, 1.0 / self._cell, QUERY_MAX_CELLS)
         if cells is None:
             return list(self._boxes)
         ix0, ix1, iy0, iy1 = cells

@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from core.cad_geometry import local_anchor
+
 if TYPE_CHECKING:  # pragma: no cover
     from core.cad_layout import FitSettings, _AddedLinePlan
 
@@ -45,14 +47,12 @@ def _bad(lines: dict[int, tuple[bool, float, float]], members: list[int]) -> int
 
 def source_columns(plan: "_AddedLinePlan") -> list[list[tuple[int, int]]]:
     """按原文分列：每列是 ``[(译文行序号, 原文序号), ...]``，从上往下。"""
-    from core.cad_layout import _local
-
     buckets: dict[tuple[Any, ...], list[tuple[float, int, int]]] = {}
     for added_no, (source_no, _below) in plan.order:
         source = plan.by_no[source_no]
         if source.entity_type != "TEXT" or source.text.rstrip().endswith((":", "：")):
             continue
-        x, y = _local(source)
+        x, y = local_anchor(source)
         key = (source.container, round(source.rotation, 1), source.halign, source.font_class,
                round(x / (0.1 * source.height)), round(source.height, 3))
         buckets.setdefault(key, []).append((y, added_no, source_no))
