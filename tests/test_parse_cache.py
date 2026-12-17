@@ -751,22 +751,25 @@ def test_atomic_blob_write_passes_o_binary_and_preserves_lf_bytes(
     root = tmp_path / "parse-v1"
     store = parse_cache.DiskParseStore(root=root)
 
-    fake_o_binary = 0x8000
+    has_native_o_binary = hasattr(os, "O_BINARY")
+    o_binary = getattr(os, "O_BINARY", 0x8000)
     seen_flags: list[int] = []
     real_open = os.open
 
     def spy_open(path, flags, mode=0o777, *args, **kwargs):
         seen_flags.append(flags)
-        return real_open(path, flags & ~fake_o_binary, mode, *args, **kwargs)
+        actual_flags = flags if has_native_o_binary else (flags & ~o_binary)
+        return real_open(path, actual_flags, mode, *args, **kwargs)
 
-    monkeypatch.setattr(os, "O_BINARY", fake_o_binary, raising=False)
+    if not has_native_o_binary:
+        monkeypatch.setattr(os, "O_BINARY", o_binary, raising=False)
     monkeypatch.setattr(os, "open", spy_open)
 
     payload = b"\x89PNG\r\n\x1a\nline1\nline2\n\x00\x0a\xff"
     key = parse_cache.build_cache_key("pdf.page_png", "a" * 64, "v1")
     target = store.put_bytes(key, namespace="pdf.page_png", tier=parse_cache.TIER_A, ext="png", data=payload)
     assert target is not None
-    assert any(flag & fake_o_binary for flag in seen_flags)
+    assert any(flag & o_binary for flag in seen_flags)
     assert target.read_bytes() == payload
     assert store.get_bytes(key) == payload
 
