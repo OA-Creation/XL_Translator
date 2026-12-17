@@ -34,20 +34,20 @@ from typing import Any, TypeGuard
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from core.pdf_image_number_guard import (
+    COMMA_PAIR_RE,
+    DIGITS_ONLY_RE,
+    KG_RE,
+    NUM_KG_RE,
+    NUM_TON_RE,
+    STANDALONE_KG_LINE_RE,
+    STANDALONE_TON_LINE_RE,
+    TON_RE,
     PageTextCheckContext,
     RedrawnPageVerdict,
-    _COMMA_PAIR_RE,
-    _DIGITS_ONLY_RE,
-    _KG_RE,
-    _NUM_KG_RE,
-    _NUM_TON_RE,
-    _STANDALONE_KG_LINE_RE,
-    _STANDALONE_TON_LINE_RE,
-    _TON_RE,
-    _normalize_for_numbers,
-    _strict_num_key,
     compare_numbers,
     merge_ocr_rows_to_lines,
+    normalize_for_numbers,
+    strict_num_key,
     verify_redrawn_page,
 )
 
@@ -287,11 +287,11 @@ class CleanPageResult:
 
 
 def _digits_only(token: str) -> str:
-    return "".join(_DIGITS_ONLY_RE.findall(_normalize_for_numbers(token)))
+    return "".join(DIGITS_ONLY_RE.findall(normalize_for_numbers(token)))
 
 
 def _extract_number_tokens(text: str) -> tuple[str, ...]:
-    norm = _normalize_for_numbers(text)
+    norm = normalize_for_numbers(text)
     out: list[str] = []
     for m in _NUMBER_TOKEN_RE.finditer(norm):
         tok = m.group(0).strip(".,:/")
@@ -351,7 +351,7 @@ _DATE_PARTS_RE = re.compile(
 
 
 def _extract_single_digit_tokens(text: str) -> tuple[str, ...]:
-    norm = _normalize_for_numbers(text)
+    norm = normalize_for_numbers(text)
     return tuple(m.group(1) for m in _SINGLE_DIGIT_TOKEN_RE.finditer(norm))
 
 
@@ -365,9 +365,9 @@ def _extract_all_number_tokens(text: str) -> tuple[str, ...]:
 
 
 def _detect_unit_kind(text: str) -> str:
-    norm = _normalize_for_numbers(text)
-    has_ton = bool(_TON_RE.search(norm) or _NUM_TON_RE.search(norm))
-    has_kg = bool(_KG_RE.search(norm) or _NUM_KG_RE.search(norm))
+    norm = normalize_for_numbers(text)
+    has_ton = bool(TON_RE.search(norm) or NUM_TON_RE.search(norm))
+    has_kg = bool(KG_RE.search(norm) or NUM_KG_RE.search(norm))
     if has_ton and not has_kg:
         return "ton"
     if has_kg and not has_ton:
@@ -440,7 +440,7 @@ def number_pair_distance(src_tok: str, red_tok: str) -> int | None:
     """判断两个数字/编号串是否属于「差 1–2 位或截断」的近似配对；不匹配返回 None。
 
     整数与小数（如 22735 与 22.733）绝不互相配对。"""
-    if ("." in _normalize_for_numbers(src_tok)) != ("." in _normalize_for_numbers(red_tok)):
+    if ("." in normalize_for_numbers(src_tok)) != ("." in normalize_for_numbers(red_tok)):
         return None
     sd = _digits_only(src_tok)
     rd = _digits_only(red_tok)
@@ -635,16 +635,16 @@ def _compute_value_box(
     #    避免表格同行里多个单元格合框时把整行全部圈进去。
     if len(parts) >= 2:
         t_digits = _digits_only(target_token) if target_token else ""
-        t_key = _strict_num_key(target_token) if target_token else ""
+        t_key = strict_num_key(target_token) if target_token else ""
         t_is_dec = "." in t_key
         matched_boxes: list[tuple[float, float, float, float]] = []
         for idx, (ptxt, pbox) in enumerate(parts):
             if t_digits:
                 p_nums = _extract_number_tokens(ptxt)
-                p_raw_digits = _DIGITS_ONLY_RE.findall(_normalize_for_numbers(ptxt))
+                p_raw_digits = DIGITS_ONLY_RE.findall(normalize_for_numbers(ptxt))
                 has_tok = any(
-                    _strict_num_key(pn) == t_key
-                    or (not t_is_dec and "." not in _strict_num_key(pn) and _digits_only(pn) == t_digits)
+                    strict_num_key(pn) == t_key
+                    or (not t_is_dec and "." not in strict_num_key(pn) and _digits_only(pn) == t_digits)
                     for pn in p_nums
                 ) or (not t_is_dec and t_digits in p_raw_digits)
             else:
@@ -898,10 +898,10 @@ def extract_ocr_items(
                     overlap = _box_overlap_ratio(er_box, dbox)
                     if iou >= 0.45:
                         er_toks = _extract_all_number_tokens(er["source_text"])
-                        er_keys = {_strict_num_key(t) for t in er_toks}
+                        er_keys = {strict_num_key(t) for t in er_toks}
                         new_toks = [
                             t for t in d_nums
-                            if _strict_num_key(t) not in er_keys
+                            if strict_num_key(t) not in er_keys
                             and not _is_pure_zero_token(t)
                             and not any(_is_truncated_token_of(t, et) for et in er_toks)
                         ]
@@ -913,7 +913,7 @@ def extract_ocr_items(
                         er_toks = _extract_all_number_tokens(er["source_text"])
                         if er_toks and all(
                             any(
-                                _strict_num_key(t) == _strict_num_key(et)
+                                strict_num_key(t) == strict_num_key(et)
                                 or _is_truncated_token_of(t, et)
                                 or (len(_digits_only(t)) == 1 and _digits_only(t) in _digits_only(et))
                                 for et in er_toks
@@ -994,7 +994,7 @@ def extract_ocr_items(
                         and _box_overlap_ratio(ebox, rr["display_box"]) >= 0.50
                         and (r_nums := _extract_number_tokens(rr["source_text"]))
                         and all(
-                            any(_strict_num_key(rt) == _strict_num_key(et) or _is_truncated_token_of(rt, et) for et in e_nums)
+                            any(strict_num_key(rt) == strict_num_key(et) or _is_truncated_token_of(rt, et) for et in e_nums)
                             for rt in r_nums
                         )
                     )
@@ -1189,8 +1189,8 @@ def _attach_vertical_units(items: list[OcrItem]) -> None:
     for u_it in items:
         if u_it.is_watermark or u_it.rotation % 180 != 0 or u_it.numbers:
             continue
-        norm = _normalize_for_numbers(u_it.text).strip()
-        u_kind = "ton" if _STANDALONE_TON_LINE_RE.match(norm) else ("kg" if _STANDALONE_KG_LINE_RE.match(norm) else "")
+        norm = normalize_for_numbers(u_it.text).strip()
+        u_kind = "ton" if STANDALONE_TON_LINE_RE.match(norm) else ("kg" if STANDALONE_KG_LINE_RE.match(norm) else "")
         if not u_kind:
             continue
         ux0, uy0, ux1, uy1 = u_it.box
@@ -1217,7 +1217,7 @@ def _build_logical_sentence_lines(items: Sequence[OcrItem], img_w: int) -> list[
     horiz = [
         it for it in items
         if not it.is_watermark and it.rotation % 180 == 0 and it.text.strip()
-        and not _STANDALONE_SINGLE_VALUE_RE.match(_normalize_for_numbers(it.text).strip())
+        and not _STANDALONE_SINGLE_VALUE_RE.match(normalize_for_numbers(it.text).strip())
     ]
     if len(horiz) < 2:
         return []
@@ -1304,18 +1304,18 @@ def _labels_match(
 
 
 def _item_has_token(item: OcrItem, token: str) -> bool:
-    target_key = _strict_num_key(token)
+    target_key = strict_num_key(token)
     target_digits = _digits_only(token)
     target_is_dec = "." in target_key
     for tok in item.numbers:
-        tk = _strict_num_key(tok)
+        tk = strict_num_key(tok)
         if tk == target_key:
             return True
         if not target_is_dec and "." not in tk and target_digits and _digits_only(tok) == target_digits:
             return True
     if target_digits and not target_is_dec:
         # 兼容斜杠/冒号复合串（如 307/26/11、10/12/2026、14:04:44）拆出的子数字段
-        raw_parts = _DIGITS_ONLY_RE.findall(_normalize_for_numbers(item.text))
+        raw_parts = DIGITS_ONLY_RE.findall(normalize_for_numbers(item.text))
         if target_digits in raw_parts:
             return True
         if len(target_digits) >= 3 and any(p.lstrip("0") == target_digits.lstrip("0") for p in raw_parts):
@@ -1325,7 +1325,7 @@ def _item_has_token(item: OcrItem, token: str) -> bool:
 
 def _is_pure_zero_token(token: str) -> bool:
     """判断是否为无小数点的纯零串（如水印/印章噪点 `00`、`000`）。"""
-    raw = _normalize_for_numbers(token).strip()
+    raw = normalize_for_numbers(token).strip()
     if "." in raw:
         return False
     digits = _digits_only(raw)
@@ -1334,8 +1334,8 @@ def _is_pure_zero_token(token: str) -> bool:
 
 def _is_truncated_token_of(short_tok: str, full_tok: str) -> bool:
     """判断 short_tok 是否是同类型（同为小数或同为整数）更长数字 full_tok 的截断子串（如 22.73 ⊂ 22.735、24961 ⊂ 24961600）。"""
-    sk = _strict_num_key(short_tok)
-    fk = _strict_num_key(full_tok)
+    sk = strict_num_key(short_tok)
+    fk = strict_num_key(full_tok)
     if not sk or not fk or sk == fk:
         return False
     if ("." in sk) != ("." in fk):
@@ -1364,7 +1364,7 @@ def _parse_unit_issue_target(issue_text: str) -> tuple[list[str], str]:
 def _item_raw_number_tokens(item: OcrItem) -> list[str]:
     """返回条目的完整数字串及复合日期/编号里的子段（去重保序）。"""
     out = list(item.numbers)
-    for sub in _DIGITS_ONLY_RE.findall(_normalize_for_numbers(item.text)):
+    for sub in DIGITS_ONLY_RE.findall(normalize_for_numbers(item.text)):
         if len(sub) >= 2 and sub not in out:
             out.append(sub)
     return out
@@ -1447,7 +1447,7 @@ def plan_ocr_replacements(
         for u_issue in verdict.unit_issues:
             u_nums, u_wrong = _parse_unit_issue_target(u_issue)
             for n in u_nums:
-                issue_num_keys.add(_strict_num_key(n))
+                issue_num_keys.add(strict_num_key(n))
             if u_wrong:
                 issue_wrong_units.add(u_wrong)
         for ri, r_item in enumerate(redrawn_items):
@@ -1456,7 +1456,7 @@ def plan_ocr_replacements(
             if issue_wrong_units and r_item.unit_kind not in issue_wrong_units:
                 continue
             if issue_num_keys and r_item.numbers and not any(
-                _strict_num_key(tok) in issue_num_keys for tok in r_item.numbers
+                strict_num_key(tok) in issue_num_keys for tok in r_item.numbers
             ):
                 continue
             opp = "ton" if r_item.unit_kind == "kg" else "kg"
@@ -1473,7 +1473,7 @@ def plan_ocr_replacements(
                         continue
                     # 按标签兜底配对时，双方若都带数字则数字必须一致或近似（绝不拿 22.735 طن 覆盖 22735 KG）
                     if r_item.numbers and s_item.numbers and not any(
-                        _strict_num_key(rt) == _strict_num_key(st) or number_pair_distance(st, rt) == 1
+                        strict_num_key(rt) == strict_num_key(st) or number_pair_distance(st, rt) == 1
                         for rt in r_item.numbers
                         for st in s_item.numbers
                     ):
@@ -1496,9 +1496,9 @@ def plan_ocr_replacements(
                     )
                 )
                 for tok in s_item.numbers:
-                    resolved_missing.add(_strict_num_key(tok))
+                    resolved_missing.add(strict_num_key(tok))
                 for tok in r_item.numbers:
-                    resolved_extra.add(_strict_num_key(tok))
+                    resolved_extra.add(strict_num_key(tok))
 
     # 收集含缺失数字的源项与含错/多出数字的译图项
     missing_tokens = list(dict.fromkeys(verdict.missing_numbers))
@@ -1540,21 +1540,21 @@ def plan_ocr_replacements(
                 )
             )
             for tok in _item_raw_number_tokens(s_item):
-                resolved_missing.add(_strict_num_key(tok))
+                resolved_missing.add(strict_num_key(tok))
             for tok in _item_raw_number_tokens(r_item):
-                resolved_extra.add(_strict_num_key(tok))
+                resolved_extra.add(strict_num_key(tok))
 
     # ── 2b. 近似数字配对（差 1–2 位或截断，如 22735 ↔ 22738、7027185045 ↔ 702718504）
     # 硬护栏：标签/单位互斥拦截；多源平局/歧义拒贴；禁止源项复用；源裁剪框含未识别超宽标签或 OCR 截断短串拒贴。
-    redrawn_num_keys = {_strict_num_key(t) for r in redrawn_items if not r.is_watermark for t in _item_raw_number_tokens(r)}
-    source_num_keys = {_strict_num_key(t) for s in source_items if not s.is_watermark for t in _item_raw_number_tokens(s)}
+    redrawn_num_keys = {strict_num_key(t) for r in redrawn_items if not r.is_watermark for t in _item_raw_number_tokens(r)}
+    source_num_keys = {strict_num_key(t) for s in source_items if not s.is_watermark for t in _item_raw_number_tokens(s)}
     cands_by_ri: dict[int, list[tuple[Any, ...]]] = {}
     for si, s_item in enumerate(source_items):
         if si in used_src or s_item.is_watermark or not s_item.numbers or s_item.rotation % 180 != 0:
             continue
         s_missing = [
             t for t in s_item.numbers
-            if _strict_num_key(t) not in redrawn_num_keys or any(_strict_num_key(t) == _strict_num_key(m) for m in missing_tokens)
+            if strict_num_key(t) not in redrawn_num_keys or any(strict_num_key(t) == strict_num_key(m) for m in missing_tokens)
         ]
         if not s_missing:
             continue
@@ -1572,7 +1572,7 @@ def plan_ocr_replacements(
             for st in s_missing:
                 sd_len = len(_digits_only(st))
                 for rt in r_item.numbers:
-                    if _strict_num_key(rt) in source_num_keys:
+                    if strict_num_key(rt) in source_num_keys:
                         continue
                     dist = number_pair_distance(st, rt)
                     if dist is None:
@@ -1613,8 +1613,8 @@ def plan_ocr_replacements(
         used_src_by_near.add(si)
         used_red.add(ri)
         ops.append(PatchOp("number", st, rt, src_crop, dst_crop, s_item.label_key or r_item.label_key or s_item.label_text))
-        resolved_missing.add(_strict_num_key(st))
-        resolved_extra.add(_strict_num_key(rt))
+        resolved_missing.add(strict_num_key(st))
+        resolved_extra.add(strict_num_key(rt))
     used_src.update(used_src_by_near)
 
     # ── 2c. 同标签字段配对（如「发票编号：2616100006」↔「26161008573 : فاتورة رقم」）
@@ -1625,8 +1625,8 @@ def plan_ocr_replacements(
         r_bad_toks = [
             t for t in r_item.numbers
             if len(_digits_only(t)) >= 3
-            and _strict_num_key(t) not in resolved_extra
-            and any(_strict_num_key(t) == _strict_num_key(e) for e in extra_tokens)
+            and strict_num_key(t) not in resolved_extra
+            and any(strict_num_key(t) == strict_num_key(e) for e in extra_tokens)
         ]
         if not r_bad_toks:
             continue
@@ -1640,8 +1640,8 @@ def plan_ocr_replacements(
             s_miss = [
                 t for t in s_item.numbers
                 if len(_digits_only(t)) >= 3
-                and _strict_num_key(t) not in resolved_missing
-                and any(_strict_num_key(t) == _strict_num_key(m) for m in missing_tokens)
+                and strict_num_key(t) not in resolved_missing
+                and any(strict_num_key(t) == strict_num_key(m) for m in missing_tokens)
             ]
             if s_miss:
                 if s_item.origin != "native" and _is_truncated_token_of(s_miss[0], r_bad_toks[0]):
@@ -1668,12 +1668,12 @@ def plan_ocr_replacements(
                     label=s_item.label_key or r_item.label_key or s_item.label_text,
                 )
             )
-            resolved_missing.add(_strict_num_key(matched_st))
-            resolved_extra.add(_strict_num_key(rt))
+            resolved_missing.add(strict_num_key(matched_st))
+            resolved_extra.add(strict_num_key(rt))
 
     # ── 2d. 缺失值补回（如 7027185045）：在译图找到同标签并贴在右侧或下方；找不到则标「待复核」
     for tok in missing_tokens:
-        tkey = _strict_num_key(tok)
+        tkey = strict_num_key(tok)
         if tkey in resolved_missing:
             continue
         if _is_pure_zero_token(tok):
@@ -1823,8 +1823,8 @@ def plan_ocr_replacements(
             continue
         bad_extra = [
             t for t in _item_raw_number_tokens(r_item)
-            if _strict_num_key(t) not in resolved_extra
-            and any(_strict_num_key(t) == _strict_num_key(e) for e in extra_tokens)
+            if strict_num_key(t) not in resolved_extra
+            and any(strict_num_key(t) == strict_num_key(e) for e in extra_tokens)
         ]
         if bad_extra:
             tok_box = _compute_value_box(r_item.text, r_item.box, r_item.parts, None, bad_extra[0])
@@ -2183,14 +2183,14 @@ def _classify_spot_severity(
         if any(_is_truncated_token_of(tok, rk) for rk in recheck_num_keys):
             return "cosmetic"
         # 译图对应行存在 OCR 易混字母（如 (+96S) 实为 (+965)），还原后正好命中缺失数字
-        tok_key = _strict_num_key(tok)
+        tok_key = strict_num_key(tok)
         if tok_key and "." not in tok_key:
             for it in recheck_items:
                 if it.is_watermark:
                     continue
-                for m in _ALNUM_CONFUSABLE_RE.finditer(_normalize_for_numbers(it.text)):
+                for m in _ALNUM_CONFUSABLE_RE.finditer(normalize_for_numbers(it.text)):
                     chunk = m.group(0)
-                    if any(ch.isalpha() for ch in chunk) and _strict_num_key(chunk.translate(_OCR_CONFUSABLE_TRANS)) == tok_key:
+                    if any(ch.isalpha() for ch in chunk) and strict_num_key(chunk.translate(_OCR_CONFUSABLE_TRANS)) == tok_key:
                         return "cosmetic"
         return "error"
 
@@ -2210,17 +2210,17 @@ def _classify_spot_severity(
             for it in recheck_items:
                 if it.is_watermark or _box_overlap_ratio(it.box, spot.box_px) < 0.30:
                     continue
-                for m in _ALNUM_CONFUSABLE_RE.finditer(_normalize_for_numbers(it.text)):
+                for m in _ALNUM_CONFUSABLE_RE.finditer(normalize_for_numbers(it.text)):
                     chunk = m.group(0)
                     if td in chunk and any(ch.isalpha() for ch in chunk):
                         repaired = chunk.translate(_OCR_CONFUSABLE_TRANS)
-                        if _strict_num_key(repaired) in source_num_keys:
+                        if strict_num_key(repaired) in source_num_keys:
                             return "cosmetic"
         # 未落框的空格拆分/重复识别噪点（如 "810 810"、"27 127"）
         if spot.box_px is None and " " in tok.strip():
             parts = [p for p in tok.strip().split() if _digits_only(p)]
             if len(parts) >= 2 and all(
-                _strict_num_key(p) in source_num_keys
+                strict_num_key(p) in source_num_keys
                 or any(
                     len(_digits_only(p)) >= 2
                     and _digits_only(sk) in _digits_only(p)
@@ -2406,11 +2406,11 @@ def _collect_source_number_baseline(
         label_key: str = "",
         item_box: tuple[float, float, float, float] | None = None,
     ) -> None:
-        norm = _normalize_for_numbers(raw)
+        norm = normalize_for_numbers(raw)
         if not norm:
             return
         for tok in _extract_number_tokens(norm):
-            tk = _strict_num_key(tok)
+            tk = strict_num_key(tok)
             if tk:
                 multi_keys.add(tk)
                 if label_key:
@@ -2422,15 +2422,15 @@ def _collect_source_number_baseline(
                             continue
                         prev_boxes.append(item_box)
                     multi_counter[tk] += 1
-        raw_parts = _DIGITS_ONLY_RE.findall(norm)
+        raw_parts = DIGITS_ONLY_RE.findall(norm)
         for p in raw_parts:
             if len(p) >= 2:
-                multi_keys.add(_strict_num_key(p))
+                multi_keys.add(strict_num_key(p))
         # 相邻由空格或连字符隔开的整数拼接（如 +966 565659839 → 966565659839）
         for m in re.finditer(r"(?<!\d)(\d+)(?:[\s\-–—]+(\d+)){1,3}(?!\d)", norm):
-            joined = "".join(_DIGITS_ONLY_RE.findall(m.group(0)))
+            joined = "".join(DIGITS_ONLY_RE.findall(m.group(0)))
             if len(joined) >= 5:
-                multi_keys.add(_strict_num_key(joined))
+                multi_keys.add(strict_num_key(joined))
         # 日期组件（兼容 10/12/2026 ↔ 2026年12月10日、05/03/2026 ↔ 5月3日）
         for dm in _DATE_PARTS_RE.finditer(norm):
             for grp in dm.groups():
@@ -2439,7 +2439,7 @@ def _collect_source_number_baseline(
                     date_parts.add(grp)
                     date_parts.add(stripped)
                     if len(grp) >= 2:
-                        multi_keys.add(_strict_num_key(grp))
+                        multi_keys.add(strict_num_key(grp))
         # 独立单数字（含斜杠/集合里的孤立单数字如 24814815/6、{1, 2}、1/2，但不拆 26161008573）
         for m in _SINGLE_DIGIT_TOKEN_RE.finditer(norm):
             d = m.group(1)
@@ -2482,7 +2482,7 @@ def _is_page_number_box(text: str, box: tuple[float, float, float, float], img_h
     yc = (box[1] + box[3]) * 0.5
     if not (yc < 0.08 * img_h or yc > 0.92 * img_h):
         return False
-    return bool(_PAGE_NUM_LINE_RE.match(_normalize_for_numbers(text)))
+    return bool(_PAGE_NUM_LINE_RE.match(normalize_for_numbers(text)))
 
 
 def _is_left_heading_or_list_digit(item: OcrItem, all_items: Sequence[OcrItem]) -> bool:
@@ -2557,7 +2557,7 @@ def _is_single_digit_ocr_split(
             continue
         for otok in other.numbers:
             combined = f"{digit}{otok}" if ox0 >= x1 - 4.0 else f"{otok}{digit}"
-            if _strict_num_key(combined) in source_multi_keys:
+            if strict_num_key(combined) in source_multi_keys:
                 return True
     return False
 
@@ -2626,7 +2626,7 @@ def _count_horizontal_row_siblings(item: OcrItem, all_items: Sequence[OcrItem]) 
 
 def _extract_inline_value_single_digit(item: OcrItem) -> str:
     """提取独立单数字单元格（如「1」「1 KD」「1 袋」）或带数据标签冒号的单数字值（如「数量：1」）。"""
-    norm = _normalize_for_numbers(item.text).strip()
+    norm = normalize_for_numbers(item.text).strip()
     m = _STANDALONE_SINGLE_VALUE_RE.match(norm)
     if m:
         return m.group(1)
@@ -2668,9 +2668,9 @@ def find_unverified_printed_numbers(
         source_label_has_multi,
         source_multi_counts,
     ) = _collect_source_number_baseline(source_texts, source_items)
-    src_joined_norm = "\n".join(_normalize_for_numbers(t) for t in source_texts if t)
+    src_joined_norm = "\n".join(normalize_for_numbers(t) for t in source_texts if t)
     redrawn_multi_boxes: list[tuple[str, tuple[float, float, float, float]]] = [
-        (_strict_num_key(t), it.box)
+        (strict_num_key(t), it.box)
         for it in non_wm
         for t in _item_raw_number_tokens(it)
         if len(_digits_only(t)) >= 2 or "." in t
@@ -2684,13 +2684,13 @@ def find_unverified_printed_numbers(
     median_h = horiz_heights[len(horiz_heights) // 2] if horiz_heights else 24.0
 
     def _already_covered(printed_val: str, box: tuple[float, float, float, float]) -> bool:
-        pv_key = _strict_num_key(printed_val)
+        pv_key = strict_num_key(printed_val)
         for sp in existing_spots:
             if sp.box_px is None:
                 continue
             if _box_overlap_ratio(box, sp.box_px) >= 0.45 and (
                 sp.printed_value.strip() == printed_val
-                or (pv_key and _strict_num_key(sp.printed_value) == pv_key)
+                or (pv_key and strict_num_key(sp.printed_value) == pv_key)
             ):
                 return True
         return False
@@ -2702,11 +2702,11 @@ def find_unverified_printed_numbers(
     for it in non_wm:
         if _is_page_number_box(it.text, it.box, img_h):
             continue
-        norm = _normalize_for_numbers(it.text)
+        norm = normalize_for_numbers(it.text)
         for tok in it.numbers:
             if _is_pure_zero_token(tok):
                 continue
-            tk = _strict_num_key(tok)
+            tk = strict_num_key(tok)
             td = _digits_only(tok)
             if not tk or not td:
                 continue
@@ -2717,15 +2717,15 @@ def find_unverified_printed_numbers(
                     if not any(_box_overlap_ratio(tok_box, ob) >= 0.45 for _, ob, _ in occs):
                         occs.append((tok, tok_box, it))
                 continue
-            cm = _COMMA_PAIR_RE.match(tok)
+            cm = COMMA_PAIR_RE.match(tok)
             if cm and src_joined_norm and re.search(rf"(?<!\d){cm.group(1)}\s*,\s*{cm.group(2)}(?!\d)", src_joined_norm):
                 continue
             if page_number > 0 and td == str(page_number) and _is_page_number_box(it.text, it.box, img_h):
                 continue
             # 复合串（如日期 10/12/2026、电话 24814815/6）的各段均在原文中出现则放行
-            sub_parts = _DIGITS_ONLY_RE.findall(tok)
+            sub_parts = DIGITS_ONLY_RE.findall(tok)
             if len(sub_parts) >= 2 and all(
-                (_strict_num_key(p) in source_multi_keys if len(p) >= 2 else source_single_counts.get(p, 0) > 0)
+                (strict_num_key(p) in source_multi_keys if len(p) >= 2 else source_single_counts.get(p, 0) > 0)
                 or p in source_date_parts
                 or (p.lstrip("0") or "0") in source_date_parts
                 for p in sub_parts
@@ -2743,7 +2743,7 @@ def find_unverified_printed_numbers(
             if 2 <= len(td) <= 3 and any(
                 td in m.group(0)
                 and any(ch.isalpha() for ch in m.group(0))
-                and _strict_num_key(m.group(0).translate(_OCR_CONFUSABLE_TRANS)) in source_multi_keys
+                and strict_num_key(m.group(0).translate(_OCR_CONFUSABLE_TRANS)) in source_multi_keys
                 for m in _ALNUM_CONFUSABLE_RE.finditer(norm)
             ):
                 continue
@@ -2771,7 +2771,7 @@ def find_unverified_printed_numbers(
             continue
         s_lk = si.label_key or _canonical_label_key(_column_header_above(si, source_items))
         for st in si.numbers:
-            stk = _strict_num_key(st)
+            stk = strict_num_key(st)
             if stk and (len(_digits_only(stk)) >= 4 or "." in stk):
                 src_boxes_by_key.setdefault(stk, []).append((si.box, s_lk))
     for tk, occs in dst_multi_occs.items():
@@ -2828,7 +2828,7 @@ def find_unverified_printed_numbers(
         digit = _extract_inline_value_single_digit(it)
         if not digit:
             continue
-        norm = _normalize_for_numbers(it.text).strip()
+        norm = normalize_for_numbers(it.text).strip()
         # 过滤竖向表格边框线 `|` 被 OCR 误认成 `1` 或 `0`
         bw = max(1.0, it.box[2] - it.box[0])
         bh = max(1.0, it.box[3] - it.box[1])
@@ -2870,7 +2870,7 @@ def find_unverified_printed_numbers(
                 # 原文完全没有该独立单数字（也不在原文日期组件里）
                 if d in source_date_parts and not is_value_col and not in_table_row:
                     continue
-                if is_value_col or in_table_row or len(_normalize_for_numbers(it.text).strip()) >= 2:
+                if is_value_col or in_table_row or len(normalize_for_numbers(it.text).strip()) >= 2:
                     flagged_items.append((it, d, col_hdr))
             elif is_value_col:
                 # 位于数量/单价/重量/总计等数据值栏：原文同栏并未写该单数字，且超出剩余预算或原文该栏本是多数值
@@ -2975,8 +2975,8 @@ def _resolve_source_region(
         if not _is_valid_rect(op.src_box):
             continue
         if (spot_box is not None and _box_overlap_ratio(spot_box, op.dst_box) >= 0.45) or (
-            _extract_number_tokens(spot.source_value) and _strict_num_key(spot.source_value) == _strict_num_key(op.source_value)
-            and _extract_number_tokens(spot.printed_value) and _strict_num_key(spot.printed_value) == _strict_num_key(op.printed_value)
+            _extract_number_tokens(spot.source_value) and strict_num_key(spot.source_value) == strict_num_key(op.source_value)
+            and _extract_number_tokens(spot.printed_value) and strict_num_key(spot.printed_value) == strict_num_key(op.printed_value)
         ):
             return (op.src_box, False, op.source_value)
     if spot.kind == "missing_number":
@@ -2999,7 +2999,7 @@ def _resolve_source_region(
                         return (_compute_value_box(si.text, si.box, si.parts, None, tok), False, si.text)
         near = [
             (d, si, st) for si in src_items for st in si.numbers
-            if _strict_num_key(st) not in recheck_keys and (d := number_pair_distance(st, spot.printed_value)) is not None
+            if strict_num_key(st) not in recheck_keys and (d := number_pair_distance(st, spot.printed_value)) is not None
         ]
         if near:
             _, si, st = min(near, key=lambda x: x[0])
@@ -3330,7 +3330,7 @@ def replace_mismatched_regions_by_ocr(
     # （如 7027185045），同时替换掉预读里被语言包截断的短串（如 702718504），避免截断串被当成合法原值；
     # 同时绝不把纯零水印杂点（000）或已有小数的截断前缀（如 22.73 ⊂ 22.735）混入核对基线。
     existing_src_keys = {
-        _strict_num_key(t) for stxt in source_texts for t in _extract_number_tokens(stxt)
+        strict_num_key(t) for stxt in source_texts for t in _extract_number_tokens(stxt)
     }
     existing_src_joined = "\n".join(source_texts)
     for si in source_items:
@@ -3344,10 +3344,10 @@ def replace_mismatched_regions_by_ocr(
                     if sd and len(sd) >= 5 and sd != td and (sd in td) and (len(td) - len(sd)) <= 2 and stxt.strip().isdigit():
                         source_texts[idx] = tok
                         existing_src_joined = "\n".join(source_texts)
-                        existing_src_keys.add(_strict_num_key(tok))
+                        existing_src_keys.add(strict_num_key(tok))
         novel_nums = [
             t for t in si.numbers
-            if _strict_num_key(t) not in existing_src_keys
+            if strict_num_key(t) not in existing_src_keys
             and not _is_pure_zero_token(t)
             and not any(_is_truncated_token_of(t, ek) for ek in existing_src_keys if "." in ek or len(_digits_only(t)) >= 4)
         ]
@@ -3356,7 +3356,7 @@ def replace_mismatched_regions_by_ocr(
             source_texts.append(src_line_txt)
             existing_src_joined = f"{existing_src_joined}\n{src_line_txt}"
             for t in novel_nums:
-                existing_src_keys.add(_strict_num_key(t))
+                existing_src_keys.add(strict_num_key(t))
         elif si.unit_kind and src_line_txt not in existing_src_joined:
             source_texts.append(src_line_txt)
             existing_src_joined = f"{existing_src_joined}\n{src_line_txt}"
@@ -3437,20 +3437,20 @@ def replace_mismatched_regions_by_ocr(
     # 规划阶段就未能配对或找不到标签的条目，若二次复检依然存在，保留其精确标注位置
     for sp in planned_unfixed:
         if sp.kind == "missing_number" and not any(
-            _strict_num_key(m) == _strict_num_key(sp.source_value) for m in remaining_missing
+            strict_num_key(m) == strict_num_key(sp.source_value) for m in remaining_missing
         ):
             continue
         if sp.kind == "extra_number" and not any(
-            _strict_num_key(e) == _strict_num_key(sp.printed_value) for e in remaining_extra
+            strict_num_key(e) == strict_num_key(sp.printed_value) for e in remaining_extra
         ):
             continue
         final_spots.append(sp)
 
     # 二次复检新发现或替换后仍不一致的缺失数字
     for tok in remaining_missing:
-        if any(_strict_num_key(sp.source_value) == _strict_num_key(tok) for sp in final_spots):
+        if any(strict_num_key(sp.source_value) == strict_num_key(tok) for sp in final_spots):
             continue
-        op_match = next((op for op in ops if _strict_num_key(op.source_value) == _strict_num_key(tok)), None)
+        op_match = next((op for op in ops if strict_num_key(op.source_value) == strict_num_key(tok)), None)
         if op_match is not None:
             box = op_match.dst_box
             src_box: tuple[float, float, float, float] | None = op_match.src_box
@@ -3484,10 +3484,10 @@ def replace_mismatched_regions_by_ocr(
 
     # 二次复检仍存在的错/多出数字
     for tok in remaining_extra:
-        if any(_strict_num_key(sp.printed_value) == _strict_num_key(tok) for sp in final_spots):
+        if any(strict_num_key(sp.printed_value) == strict_num_key(tok) for sp in final_spots):
             continue
         rec_item = next((it for it in recheck_items if not it.is_watermark and _item_has_token(it, tok)), None)
-        op_match = next((op for op in ops if _strict_num_key(op.printed_value) == _strict_num_key(tok)), None)
+        op_match = next((op for op in ops if strict_num_key(op.printed_value) == strict_num_key(tok)), None)
         box = (
             _compute_value_box(rec_item.text, rec_item.box, rec_item.parts, None, tok)
             if rec_item is not None
@@ -3561,22 +3561,22 @@ def replace_mismatched_regions_by_ocr(
 
     # 区分真实错误（红色 error）与识别/排版轻度提示（浅蓝 check / cosmetic）
     source_num_keys_all = {
-        _strict_num_key(t)
+        strict_num_key(t)
         for stxt in source_texts
         for t in _extract_number_tokens(stxt)
     } | {
-        _strict_num_key(t)
+        strict_num_key(t)
         for s in source_items
         if not s.is_watermark
         for t in _item_raw_number_tokens(s)
     }
     recheck_num_keys_all = {
-        _strict_num_key(t)
+        strict_num_key(t)
         for r in recheck_items
         if not r.is_watermark
         for t in _item_raw_number_tokens(r)
     } | {
-        _strict_num_key(t)
+        strict_num_key(t)
         for line in recheck_lines
         for t in _extract_number_tokens(line)
     }
