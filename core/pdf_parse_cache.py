@@ -182,8 +182,12 @@ def is_pdfium_doc_encrypted(doc: Any) -> bool:
         return False
 
 
-def _probe_pdf_file_encrypted(path: Path) -> bool:
-    """Inspect a PDF file on disk for encryption without leaking any content."""
+def _probe_pdf_file_encrypted(path: Path) -> bool | None:
+    """Inspect a PDF file on disk for encryption without leaking any content.
+
+    Returns ``True`` when encrypted, ``False`` when conclusively unencrypted, or
+    ``None`` when every engine failed or was unavailable (callers must fail-closed).
+    """
     if pdfium is not None:
         try:
             doc = pdfium.PdfDocument(str(path))
@@ -207,7 +211,9 @@ def _probe_pdf_file_encrypted(path: Path) -> bool:
         if "password" in msg or "encrypt" in msg:
             return True
         logger.debug(f"[PDF解析缓存] 通过 PyMuPDF 检测加密状态失败：{exc!r}")
-    return False
+
+    logger.debug("[PDF解析缓存] 所有引擎均无法确认 PDF 加密状态，按禁盘处理（fail-closed）")
+    return None
 
 
 def is_pdf_encrypted(
@@ -232,10 +238,12 @@ def is_pdf_encrypted(
         memo = _lookup_encrypted_sha(digest)
         if memo is not None:
             return memo
-    encrypted = _probe_pdf_file_encrypted(file_path)
+    probed = _probe_pdf_file_encrypted(file_path)
+    if probed is None:
+        return True
     if digest:
-        _remember_encrypted_sha(digest, encrypted)
-    return encrypted
+        _remember_encrypted_sha(digest, probed)
+    return probed
 
 
 def _deny_encrypted_pdf(path: Path) -> bool:
@@ -651,7 +659,11 @@ def get_or_build_pdf_word_docx(
         return False
 
     target = cache if cache is not None else default_parse_cache()
-    disk_ok = disk_cache_allowed(pdf_path) and (source_pdf is None or disk_cache_allowed(source_pdf))
+    if source_pdf is not None and not Path(source_pdf).is_file():
+        logger.debug("[PDF解析缓存] pdf.word_docx 源 PDF 不存在，无法确认加密状态，按禁盘处理")
+        disk_ok = False
+    else:
+        disk_ok = disk_cache_allowed(pdf_path) and (source_pdf is None or disk_cache_allowed(source_pdf))
     if not disk_ok:
         builder()
         return False

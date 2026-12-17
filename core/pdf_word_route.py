@@ -1206,6 +1206,8 @@ def translate_pdf_via_word(
     key_overrides: dict[str, str] | None = None,
     term_file_paths: list[Path] | None = None,
     document_profile: str | None = None,
+    source_pdf: Path | None = None,
+    pages: Sequence[int] | None = None,
 ) -> WordRouteResult:
     """Convert, translate with the Word pipeline, and place the .docx at final_path.
 
@@ -1221,15 +1223,20 @@ def translate_pdf_via_word(
     prefix = f"[{file_label}] " if file_label else ""
     work_dir.mkdir(parents=True, exist_ok=True)
     docx = work_dir / f"{pdf_path.stem}.docx"
-    origin_pdf = next(
-        (Path(candidate) for candidate in (term_file_paths or ()) if Path(candidate).suffix.lower() == ".pdf"),
-        None,
+    origin_pdf = (
+        Path(source_pdf)
+        if source_pdf is not None
+        else next(
+            (Path(candidate) for candidate in (term_file_paths or ()) if Path(candidate).suffix.lower() == ".pdf"),
+            None,
+        )
     )
     try:
         convert_pdf_to_docx(
             pdf_path, docx, should_stop=should_stop,
             target_lang=settings.pdf.target_lang or settings.target_lang,
             source_pdf=origin_pdf,
+            pages=pages,
         )
     except WordRouteStopped:
         return WordRouteResult(ok=False, stopped=True, error="任务已停止")

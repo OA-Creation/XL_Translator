@@ -227,6 +227,8 @@ class PdfWordSegmentsMixin:
                         file_label=f"{record.name} {label}", key_overrides=self._key_overrides,
                         term_file_paths=[Path(record.source_path)], progress=segment_progress,
                         document_profile=self._shared_document_profile(record.source_path, seg),
+                        source_pdf=Path(record.source_copy_path),
+                        pages=seg,
                     )
                     if result.broken_pages:
                         # pdf2docx 把其中几页转坏了（大图塞满表格、拆成上千个浮动块）：这几页

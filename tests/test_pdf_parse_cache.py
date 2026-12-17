@@ -1331,3 +1331,190 @@ def test_corrupt_cached_word_docx_is_dropped_and_rebuilt(tmp_path, monkeypatch):
     pdf_word_route.convert_pdf_to_docx(pdf, out4, target_lang="zh")
     assert convert_calls == 3
     assert out4.read_bytes() == out3.read_bytes()
+
+
+def test_encryption_probe_fails_closed_without_poisoning_memo(tmp_path, monkeypatch):
+    """When every PDF engine fails or is unavailable, encryption probe must fail-closed without memoizing."""
+    pdf = _make_sample_pdf(tmp_path / "plain_probe.pdf")
+    cache = parse_cache.default_parse_cache()
+    sha = cache.hash_file(pdf)
+
+    # 1) pdfium raises a non-password error and PyMuPDF component is unavailable -> fail-closed.
+    class _BrokenPdfium:
+        @staticmethod
+        def PdfDocument(_path: str):
+            raise RuntimeError("transient pdfium load error")
+
+    monkeypatch.setattr(pdf_parse_cache, "pdfium", _BrokenPdfium)
+    monkeypatch.setattr(pdf_component, "is_available", lambda refresh=False: False)
+
+    assert pdf_parse_cache.is_pdf_encrypted(pdf) is True
+    assert parse_cache.disk_cache_allowed(pdf) is False
+    assert pdf_parse_cache._lookup_encrypted_sha(sha) is None
+
+    # 2) Both pdfium and PyMuPDF unavailable -> still fail-closed and still not memoized.
+    monkeypatch.setattr(pdf_parse_cache, "pdfium", None)
+    assert pdf_parse_cache.is_pdf_encrypted(pdf) is True
+    assert parse_cache.disk_cache_allowed(pdf) is False
+    assert pdf_parse_cache._lookup_encrypted_sha(sha) is None
+
+    # 3) Once pdfium recovers (without clearing memo), probing succeeds and returns False.
+    monkeypatch.undo()
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")
+    assert pdf_parse_cache.is_pdf_encrypted(pdf) is False
+    assert parse_cache.disk_cache_allowed(pdf) is True
+    assert pdf_parse_cache._lookup_encrypted_sha(sha) is False
+
+
+def test_word_docx_missing_source_pdf_fails_closed_zero_l2(tmp_path, monkeypatch):
+    """If parent source_pdf is missing on disk, pdf.word_docx must fail-closed (0 bytes to L2)."""
+    from docx import Document
+
+    from settings import AppSettings
+
+    enc_orig = _make_sample_pdf(tmp_path / "removable_drive.pdf", encrypt_owner="owner-pw", encrypt_user="")
+    seg_pdf = tmp_path / "seg_p1.pdf"
+    _extract_pdf_pages(enc_orig, seg_pdf, 1, 1)
+    assert pdf_parse_cache.is_pdf_encrypted(seg_pdf) is False
+    # Simulate original file removed/moved before Word conversion runs.
+    enc_orig.unlink()
+    assert not enc_orig.exists()
+
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    def fake_convert(_where, _pdf_path, docx_path, _timeout):
+        doc = Document()
+        doc.add_paragraph("Segment body")
+        doc.save(str(docx_path))
+
+    monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
+    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
+
+    cache = parse_cache.default_parse_cache()
+    pdf_word_route.convert_pdf_to_docx(seg_pdf, tmp_path / "direct.docx", target_lang="zh", source_pdf=enc_orig)
+    assert cache.disk.entry_count() == 0
+    assert _l2_file_bytes_total(cache.root) == 0
+
+    with patch("core.word_task_runner.WordTaskRunner") as mock_runner_cls:
+        mock_runner = mock_runner_cls.return_value
+        mock_runner.needs_poll.return_value = False
+        mock_runner.batch_stats = None
+        pdf_word_route.translate_pdf_via_word(
+            seg_pdf,
+            tmp_path / "work",
+            tmp_path / "final.docx",
+            AppSettings(),
+            source_lang="en",
+            should_stop=lambda: False,
+            log=lambda _lvl, _msg: None,
+            term_file_paths=[enc_orig],
+        )
+    assert cache.disk.entry_count() == 0
+    assert _l2_file_bytes_total(cache.root) == 0
+
+
+def test_word_segments_explicit_source_copy_and_pages_keeps_encrypted_off_l2(tmp_path, monkeypatch):
+    """_run_word_segments passes source_copy_path + pages so encrypted segments stay off L2 even if source_path is gone."""
+    from docx import Document
+
+    from core.pdf_models import PdfFileRecord, _PreparedPdfFile
+    from settings import AppSettings
+
+    enc_orig = _make_sample_pdf(tmp_path / "orig_encrypted.pdf", encrypt_owner="owner-pw", encrypt_user="")
+    enc_copy = tmp_path / "task_copy.pdf"
+    shutil.copy2(enc_orig, enc_copy)
+    # Remove original path while task copy remains intact.
+    enc_orig.unlink()
+
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    convert_calls = 0
+
+    def fake_convert(_where, _pdf_path, docx_path, _timeout):
+        nonlocal convert_calls
+        convert_calls += 1
+        doc = Document()
+        doc.add_paragraph(f"Converted segment {convert_calls}")
+        doc.save(str(docx_path))
+
+    monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
+    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
+
+    seen_kwargs: list[dict] = []
+    orig_translate_word = pdf_word_route.translate_pdf_via_word
+
+    def spy_translate_word(*args, **kwargs):
+        seen_kwargs.append(dict(kwargs))
+        return orig_translate_word(*args, **kwargs)
+
+    monkeypatch.setattr(pdf_word_route, "translate_pdf_via_word", spy_translate_word)
+
+    item = PdfFileItem(
+        path=enc_orig,
+        name=enc_orig.name,
+        size_kb=1.0,
+        page_count=2,
+        source_type=SOURCE_TYPE_PDF,
+        relative_path=enc_orig.name,
+        format="pdf",
+    )
+    settings = AppSettings()
+    settings.pdf.translation_route = "auto"
+    runner = PdfImageTranslationRunner([item], settings)
+    translated_dir = tmp_path / "translated"
+    translated_dir.mkdir()
+    record = PdfFileRecord(
+        name=enc_orig.name,
+        relative_path=enc_orig.name,
+        source_path=str(enc_orig),
+        source_copy_path=str(enc_copy),
+        source_type=SOURCE_TYPE_PDF,
+        page_count=2,
+    )
+    prepared = _PreparedPdfFile(
+        item=item,
+        relative_pdf=Path(enc_orig.name),
+        record=record,
+        source_pages_dir=tmp_path / "src_pages",
+        translated_pages_dir=translated_dir,
+        review_candidates_dir=tmp_path / "review",
+        translated_pdf_path=tmp_path / "out.pdf",
+        compressed_pdf_path=tmp_path / "out_compressed.pdf",
+        app_managed=False,
+        final_output_dir=tmp_path,
+    )
+    monkeypatch.setattr(runner, "_planned_word_pages", lambda _p: [1])
+    monkeypatch.setattr(runner, "_image_grid_pages", lambda _p: set())
+    monkeypatch.setattr(runner, "_word_segments_possible", lambda: "")
+    monkeypatch.setattr(runner, "_shared_document_profile", lambda _s, _p: None)
+
+    cache = parse_cache.default_parse_cache()
+    with patch("core.word_task_runner.WordTaskRunner") as mock_runner_cls:
+        mock_runner = mock_runner_cls.return_value
+        mock_runner.needs_poll.return_value = False
+        mock_runner.batch_stats = None
+        runner._run_word_segments([prepared], total_pages=2)
+
+    assert len(seen_kwargs) == 1
+    assert seen_kwargs[0]["source_pdf"] == enc_copy
+    assert seen_kwargs[0]["pages"] == [1]
+    assert convert_calls == 1
+    assert cache.disk.entry_count() == 0
+    assert _l2_file_bytes_total(cache.root) == 0
+
+    # Unencrypted real PDF with explicit source_pdf + pages hits L2 across freshly extracted slices.
+    plain_src = PAPER_PDF if PAPER_PDF.is_file() else _make_sample_pdf(tmp_path / "plain_src.pdf")
+    seg_a = tmp_path / "plain_seg_a.pdf"
+    seg_b = tmp_path / "plain_seg_b.pdf"
+    _extract_pdf_pages(plain_src, seg_a, 1, 1)
+    _extract_pdf_pages(plain_src, seg_b, 1, 1)
+    convert_calls_before = convert_calls
+    pdf_word_route.convert_pdf_to_docx(seg_a, tmp_path / "plain_a.docx", target_lang="zh", source_pdf=plain_src, pages=[1])
+    assert convert_calls == convert_calls_before + 1
+    cache.clear_memory()
+    pdf_word_route.convert_pdf_to_docx(seg_b, tmp_path / "plain_b.docx", target_lang="zh", source_pdf=plain_src, pages=[1])
+    assert convert_calls == convert_calls_before + 1
+    assert (tmp_path / "plain_a.docx").read_bytes() == (tmp_path / "plain_b.docx").read_bytes()
