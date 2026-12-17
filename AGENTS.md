@@ -109,6 +109,17 @@ Import cycles (cola, 2026-12-16):
   (`scripts/import_cycles_baseline.json`). Do not add a function-level import to get around a cycle; move the shared
   type or helper to a lower module. After you remove some, run `python scripts/check_import_cycles.py --update-baseline`.
 
+### Format isolation
+
+Format isolation (maple, 2026-12-16):
+- PR checks run `scripts/check_format_isolation.py`: imports inside functions count (`if TYPE_CHECKING:` ones do not).
+  Three rules are ratcheted against `scripts/format_isolation_baseline.json` (counts may only go down): (1) neutral
+  core (`core/translation_core/` and shared core modules) may not import format modules; (2) CAD, PDF, Office and
+  bundled adapters may not import one another (move shared helpers to a neutral module); (3) outside a format (including
+  `api/` and `cli/`), callers may only import the format's public entry and may not import `_private` names from format
+  modules. Cross-module `_private` imports within the same format are tracked separately and ratcheted downward as well.
+  After removing violations, run `python scripts/check_format_isolation.py --update-baseline`.
+
 ### How a PR gets into main: the merge queue (2026-12-06; updated 2026-12-10)
 
 The repository lives at `OA-Creation/XL_Translator` and `main` is protected by the ruleset `protect-main` with a merge
