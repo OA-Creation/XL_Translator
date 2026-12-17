@@ -16,8 +16,8 @@ Design boundaries (item 184):
   hashed blob names with no source paths or client filenames in ``index.db``,
   ``allow_disk_cache=False`` bypass for encrypted PDFs, and silent self-heal on
   any corrupt index/blob or filesystem/SQLite error.
-- Off by default on main: only ``TRANSLATOR_PARSE_CACHE=1`` turns it on
-  (``0`` forces off). Switch style (follows ``word_style_cache.py``;
+- On by default on main: ``TRANSLATOR_PARSE_CACHE=0`` (or ``false``/``off``/``no``)
+  forces it off; ``1`` forces it on. Switch style (follows ``word_style_cache.py``;
   does not touch ``core/internal_switches.py``).
 """
 
@@ -52,7 +52,7 @@ from core.app_paths import get_app_data_dir
 
 # ── Kill switch ───────────────────────────────────────────────────────────────
 
-DEFAULT_ENABLED = False
+DEFAULT_ENABLED = True
 PARSE_CACHE_ENV = "TRANSLATOR_PARSE_CACHE"
 
 _switch_lock = threading.RLock()
