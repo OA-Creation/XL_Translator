@@ -37,6 +37,7 @@ Privacy & safety guarantees:
 from __future__ import annotations
 
 import array
+import importlib
 import importlib.metadata
 import os
 import platform
@@ -45,6 +46,7 @@ import shutil
 import struct
 import threading
 import zipfile
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO, TypeVar
@@ -211,12 +213,45 @@ def register_excel_collectors(
         _excel_chart_collector = chart_units
 
 
+def _ensure_default_excel_collectors() -> None:
+    """Lazily load default xlsx collectors on first parse so startup stays lazy."""
+    global _excel_marked_collector, _excel_embedded_collector, _excel_chart_collector
+    with _excel_collectors_lock:
+        if (
+            _excel_marked_collector is not None
+            and _excel_embedded_collector is not None
+            and _excel_chart_collector is not None
+        ):
+            return
+    loaded: dict[str, Any] = {}
+    for key, mod_name in (
+        ("marked", "core.xlsx_rich_text"),
+        ("embedded", "core.xlsx_embedded_text"),
+        ("chart", "core.xlsx_charts"),
+    ):
+        try:
+            loaded[key] = importlib.import_module(mod_name)
+        except Exception as exc:  # noqa: BLE001 - leave missing collector None so cache skips incomplete facts
+            logger.debug(f"[解析缓存] 延迟加载 Excel 收集器 {mod_name} 失败：{exc!r}")
+    with _excel_collectors_lock:
+        if _excel_marked_collector is None and "marked" in loaded:
+            mod_marked = loaded["marked"]
+            _excel_marked_collector = lambda path, wanted=None: mod_marked.collect_marked_sources(path, wanted)  # noqa: E731
+        if _excel_embedded_collector is None and "embedded" in loaded:
+            mod_embedded = loaded["embedded"]
+            _excel_embedded_collector = lambda path, **kw: mod_embedded.collect_embedded_units(path, **kw)  # noqa: E731
+        if _excel_chart_collector is None and "chart" in loaded:
+            mod_chart = loaded["chart"]
+            _excel_chart_collector = lambda path, **kw: mod_chart.collect_chart_units(path, **kw)  # noqa: E731
+
+
 def excel_collectors() -> tuple[
     Callable[..., dict[str, str]] | None,
     Callable[..., Any] | None,
     Callable[..., tuple[Any, int]] | None,
 ]:
     """Return registered ``(marked_sources, embedded_units, chart_units)`` collectors."""
+    _ensure_default_excel_collectors()
     with _excel_collectors_lock:
         return _excel_marked_collector, _excel_embedded_collector, _excel_chart_collector
 
@@ -775,17 +810,58 @@ register_memory_cache_clearer(_clear_office_cache_memos)
 # ── Tier B converted files via SharedParseCache.get_or_build_file_copy ────────
 
 
-def is_valid_zip_file(path: str | Path) -> bool:
-    """Return True if ``path`` exists, is non-empty, and starts with a ZIP header."""
+def _valid_ooxml_zip(path: str | Path, required_member: str) -> bool:
+    """Return True only when ``path`` is a readable OOXML zip with a non-empty, CRC-valid core part."""
     p = Path(path)
     try:
         if not p.is_file() or p.stat().st_size <= 0:
             return False
-        with p.open("rb") as handle:
-            return handle.read(4) == _ZIP_MAGIC
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 校验 ZIP 文件头失败：{exc!r}")
+        with zipfile.ZipFile(p, "r") as zf:
+            return bool(zf.read(required_member))
+    except (OSError, zipfile.BadZipFile, KeyError, zlib.error) as exc:
+        logger.debug(f"[解析缓存] 校验 OOXML 缓存文件失败（{required_member}）：{exc!r}")
         return False
+
+
+def is_valid_zip_file(path: str | Path) -> bool:
+    """Return True if ``path`` exists, is non-empty, and opens as a valid ZIP archive."""
+    p = Path(path)
+    try:
+        if not p.is_file() or p.stat().st_size <= 0:
+            return False
+        with zipfile.ZipFile(p, "r") as zf:
+            return bool(zf.namelist())
+    except (OSError, zipfile.BadZipFile, zlib.error) as exc:
+        logger.debug(f"[解析缓存] 校验 ZIP 缓存文件失败：{exc!r}")
+        return False
+
+
+def _is_cacheable_conversion_meta(meta: Any) -> bool:
+    return (
+        isinstance(meta, Mapping)
+        and meta.get("schema") == 1
+        and isinstance(meta.get("fallback_messages"), list)
+        and not meta["fallback_messages"]
+    )
+
+
+def _is_cacheable_word_prepared_meta(meta: Any) -> bool:
+    return (
+        isinstance(meta, Mapping)
+        and meta.get("schema") == 1
+        and isinstance(meta.get("has_automatic_numbering"), bool)
+        and all(
+            isinstance(meta.get(key), int) and not isinstance(meta.get(key), bool)
+            for key in ("labels_seen", "labels_prepended", "numbering_kept", "joined_breaks")
+        )
+    )
+
+
+def _is_cacheable_xls_meta(meta: Any) -> bool:
+    if not isinstance(meta, Mapping) or meta.get("schema") != 1:
+        return False
+    mode = meta.get("conversion_mode")
+    return isinstance(mode, str) and bool(mode.strip()) and mode != "compatibility_fallback"
 
 
 def get_or_build_converted_file(
@@ -821,13 +897,26 @@ def get_or_build_converted_file(
     dest = dest_factory() if disk_ok else src
     built_holder: list[Path] = []
 
+    def _safe_cacheable(meta_obj: Any) -> bool:
+        if cacheable is None:
+            return True
+        if not isinstance(meta_obj, Mapping):
+            return False
+        try:
+            return bool(cacheable(meta_obj))
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            logger.debug(f"[解析缓存] 校验 {namespace} 元数据失败，按未命中处理：{exc!r}")
+            return False
+
+    cacheable_fn = _safe_cacheable if cacheable is not None else None
+
     def _build(target: Path) -> dict[str, Any]:
         built_path, meta = builder()
         built_holder.append(built_path)
         if not disk_ok:
             mark_disk_denied(built_path)
             return meta
-        if cacheable is not None and not cacheable(meta):
+        if cacheable_fn is not None and not cacheable_fn(meta):
             return meta
         if built_path != target:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -843,7 +932,7 @@ def get_or_build_converted_file(
         _build,
         ext=ext,
         validate=validator,
-        cacheable=cacheable,
+        cacheable=cacheable_fn,
         allow_disk_cache=disk_ok,
     )
     meta = dict(raw_meta) if isinstance(raw_meta, Mapping) else {}
@@ -908,7 +997,7 @@ def get_or_build_doc_conversion(
         dest_factory=dest_factory,
         builder=builder,
         validator=validator,
-        cacheable=lambda m: not m.get("fallback_messages"),
+        cacheable=_is_cacheable_conversion_meta,
         cache=cache,
     )
 
@@ -933,7 +1022,8 @@ def get_or_build_word_prepared(
         },
         dest_factory=dest_factory,
         builder=builder,
-        validator=is_valid_zip_file,
+        validator=lambda p: _valid_ooxml_zip(p, "word/document.xml"),
+        cacheable=_is_cacheable_word_prepared_meta,
         cache=cache,
     )
 
@@ -955,8 +1045,8 @@ def get_or_build_xls_conversion(
         opts={"allow_fallback": bool(allow_fallback)},
         dest_factory=dest_factory,
         builder=builder,
-        validator=is_valid_zip_file,
-        cacheable=lambda m: m.get("conversion_mode") != "compatibility_fallback",
+        validator=lambda p: _valid_ooxml_zip(p, "xl/workbook.xml"),
+        cacheable=_is_cacheable_xls_meta,
         cache=cache,
     )
 
@@ -979,7 +1069,7 @@ def get_or_build_ppt_conversion(
         dest_factory=dest_factory,
         builder=builder,
         validator=validator,
-        cacheable=lambda m: not m.get("fallback_messages"),
+        cacheable=_is_cacheable_conversion_meta,
         cache=cache,
     )
 
@@ -1246,6 +1336,20 @@ class WordFactsSession:
 # ── Excel parse_facts & ExcelFactsView ────────────────────────────────────────
 
 
+def _is_complete_excel_facts(facts: Any) -> bool:
+    """Reject partial/degraded excel.parse_facts (e.g. failed collector) from being cached."""
+    if not isinstance(facts, Mapping) or facts.get("schema") != EXCEL_FACTS_SCHEMA:
+        return False
+    if facts.get("format") == "xls":
+        return isinstance(facts.get("sheets"), list)
+    return (
+        facts.get("format") == "xlsx"
+        and isinstance(facts.get("marked_sources"), dict)
+        and bool(facts.get("embedded_ok"))
+        and bool(facts.get("chart_ok"))
+    )
+
+
 def get_or_build_excel_parse_facts(
     path: str | Path,
     *,
@@ -1264,6 +1368,7 @@ def get_or_build_excel_parse_facts(
         {},
         builder,
         decode=_EXCEL_FACTS_DECODE,
+        cacheable=_is_complete_excel_facts,
         allow_disk_cache=allow_disk_cache,
     )
 

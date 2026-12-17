@@ -2022,13 +2022,15 @@ class SharedParseCache:
         self, namespace: str, path_or_sha: str | Path, parser_ver: str, opts: Mapping[str, Any] | None,
         compute: Callable[[], Any], *,
         encode: Callable[[Any], Any] | None = None, decode: Callable[[Any], Any] | None = None,
+        cacheable: Callable[[Any], bool] | None = None,
         allow_disk_cache: bool | None = None, should_stop: Callable[[], bool] | None = None,
         stop_errors: tuple[type[BaseException], ...] = (),
     ) -> Any:
         """Cached ``compute()`` as Tier A JSON (off → ``compute()``).
 
         ``encode``/``decode`` map the result to/from JSON data; a ``decode`` error
-        (ValueError/KeyError/TypeError) drops the entry. Disk-denied → L1 only, in a task_scope.
+        (ValueError/KeyError/TypeError) drops the entry. ``cacheable(value)`` false
+        skips storing and serving incomplete/degraded values. Disk-denied → L1 only, in a task_scope.
         """
         if not parse_cache_enabled():
             return compute()
@@ -2040,14 +2042,22 @@ class SharedParseCache:
 
         def _lookup() -> tuple[bool, Any]:
             hit, raw = self.lookup_json(key, allow_disk_cache=disk_ok)
-            if not hit or decode is None:
-                return hit, raw
-            try:
-                return True, decode(raw)
-            except (ValueError, KeyError, TypeError) as exc:
-                self.memory.delete(key)
-                self.disk.invalidate_corrupt(key, f"{namespace}: {exc!r}")
+            if not hit:
                 return False, None
+            if decode is not None:
+                try:
+                    value = decode(raw)
+                except (ValueError, KeyError, TypeError) as exc:
+                    self.memory.delete(key)
+                    self.disk.invalidate_corrupt(key, f"{namespace}: {exc!r}")
+                    return False, None
+            else:
+                value = raw
+            if cacheable is not None and not cacheable(value):
+                self.memory.delete(key)
+                self.disk.delete(key)
+                return False, None
+            return True, value
 
         hit, value = _lookup()
         if hit:
@@ -2061,6 +2071,9 @@ class SharedParseCache:
             if inner_hit:
                 return inner
             value = compute()
+            if cacheable is not None and not cacheable(value):
+                logger.debug(f"[解析缓存] {namespace} 结果不可缓存，跳过写入")
+                return value
             data = encode(value) if encode is not None else value
             try:
                 if disk_ok:

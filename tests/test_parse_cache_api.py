@@ -126,6 +126,43 @@ def test_get_or_compute_encode_decode_and_bad_entry(tmp_path: Path):
     assert compute.calls == 2
 
 
+def test_get_or_compute_cacheable_false_is_not_stored_or_served(tmp_path: Path):
+    src = _source(tmp_path)
+    cache = SharedParseCache(root=tmp_path / "cache")
+    compute = _Counter(value={"complete": False, "rows": []})
+
+    def is_complete(val) -> bool:
+        return isinstance(val, dict) and bool(val.get("complete"))
+
+    # Incomplete results are returned to caller but never stored in L1 or L2.
+    assert cache.get_or_compute("t.facts", src, "v1", {}, compute, cacheable=is_complete) == {
+        "complete": False,
+        "rows": [],
+    }
+    assert cache.get_or_compute("t.facts", src, "v1", {}, compute, cacheable=is_complete) == {
+        "complete": False,
+        "rows": [],
+    }
+    assert compute.calls == 2
+    assert cache.disk_entry_count() == 0
+    assert cache.memory.stats()["light_entries"] == 0
+
+    # An older incomplete entry already on disk is dropped and recomputed.
+    cache.get_or_compute("t.facts", src, "v1", {}, _Counter(value={"complete": False}))
+    assert cache.disk_entry_count() == 1
+    compute.value = {"complete": True, "rows": [42]}
+    assert cache.get_or_compute("t.facts", src, "v1", {}, compute, cacheable=is_complete) == {
+        "complete": True,
+        "rows": [42],
+    }
+    assert compute.calls == 3
+    assert cache.get_or_compute("t.facts", src, "v1", {}, compute, cacheable=is_complete) == {
+        "complete": True,
+        "rows": [42],
+    }
+    assert compute.calls == 3
+
+
 def test_get_or_compute_sha_needs_explicit_disk_flag(tmp_path: Path):
     cache = SharedParseCache(root=tmp_path / "cache")
     sha = "ab" * 32

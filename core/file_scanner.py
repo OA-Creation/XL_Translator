@@ -656,7 +656,7 @@ def _build_xlsx_parse_facts(path: Path) -> dict[str, Any]:
             marked_sources = marked_fn(path, wanted=None)
         except Exception as exc:  # noqa: BLE001
             logger.debug(f"收集 Excel 富文本标记失败（{path.name}）：{exc!r}")
-            marked_sources = {}
+            marked_sources = None
 
     embedded_ok = embedded_fn is not None
     embedded_units: list[dict[str, str]] = []

@@ -1716,5 +1716,390 @@ class EndToEndByteIdenticalTests(_OfficeCacheBase):
             self.assertNotIn("parse_cache_enabled", text, rel)
 
 
+class RecheckBatch2RegressionTests(_OfficeCacheBase):
+    """Regressions for PR #706 recheck items 3, 4, and 5."""
+
+    def test_word_prepared_and_xls_convert_heal_same_size_corrupt_pk_blobs_and_missing_core_part(self) -> None:
+        from openpyxl import load_workbook
+
+        cache = default_parse_cache()
+        src_docx = _make_sample_docx(self.work / "heal_prep.docx")
+
+        # 1) word.prepared: populate, corrupt blob with same-size PK\x03\x04 + garbage -> must heal.
+        prep1 = _prepare_word_source_for_translation(
+            src_docx, use_native_preprocessing=False, protect_front_matter=True
+        )
+        for t in prep1.temp_paths:
+            self.addCleanup(lambda p=t: p.unlink(missing_ok=True))
+        blobs = sorted(cache.root.rglob("*.docx"))
+        self.assertEqual(len(blobs), 1)
+        good_bytes = blobs[0].read_bytes()
+        blobs[0].write_bytes(b"PK\x03\x04" + b"X" * (len(good_bytes) - 4))
+        cache.clear_memory()
+
+        prep2 = _prepare_word_source_for_translation(
+            src_docx, use_native_preprocessing=False, protect_front_matter=True
+        )
+        for t in prep2.temp_paths:
+            self.addCleanup(lambda p=t: p.unlink(missing_ok=True))
+        reopened = Document(str(prep2.path))
+        self.assertGreater(len(reopened.paragraphs), 0)
+        # Valid zip missing word/document.xml must also be rejected and rebuilt.
+        blobs = sorted(cache.root.rglob("*.docx"))
+        self.assertEqual(len(blobs), 1)
+        with zipfile.ZipFile(blobs[0], "w") as zf:
+            zf.writestr("not_word.txt", b"wrong member")
+        cache.clear_memory()
+        prep3 = _prepare_word_source_for_translation(
+            src_docx, use_native_preprocessing=False, protect_front_matter=True
+        )
+        for t in prep3.temp_paths:
+            self.addCleanup(lambda p=t: p.unlink(missing_ok=True))
+        self.assertGreater(len(Document(str(prep3.path)).paragraphs), 0)
+
+        # 2) excel.xls_convert: same-size PK\x03\x04 + garbage & missing xl/workbook.xml -> must rebuild.
+        cache.clear_all()
+        xls_path = write_password_protected_xls(self.work / "heal_boq.xls", encrypted=False)
+        calls = 0
+
+        def _fake_xls_convert() -> tuple[Path, str]:
+            nonlocal calls
+            calls += 1
+            out = self.work / f"heal_boq_{calls}.xlsx"
+            _make_sample_xlsx(out)
+            return out, "libreoffice"
+
+        out1, mode1 = convert_xls_cached(xls_path, allow_fallback=True, convert_fn=_fake_xls_convert)
+        self.assertEqual(calls, 1)
+        self.assertEqual(mode1, "libreoffice")
+        self.assertTrue(out1.is_file())
+
+        xlsx_blobs = sorted(cache.root.rglob("*.xlsx"))
+        self.assertEqual(len(xlsx_blobs), 1)
+        good_xlsx = xlsx_blobs[0].read_bytes()
+        xlsx_blobs[0].write_bytes(b"PK\x03\x04" + b"X" * (len(good_xlsx) - 4))
+        cache.clear_memory()
+
+        out2, mode2 = convert_xls_cached(xls_path, allow_fallback=True, convert_fn=_fake_xls_convert)
+        self.assertEqual(calls, 2)
+        self.assertEqual(mode2, "libreoffice")
+        wb = load_workbook(str(out2), read_only=True)
+        try:
+            self.assertIn("工程清单", wb.sheetnames)
+        finally:
+            wb.close()
+
+        # Valid zip missing xl/workbook.xml must also be rejected and rebuilt.
+        xlsx_blobs = sorted(cache.root.rglob("*.xlsx"))
+        self.assertEqual(len(xlsx_blobs), 1)
+        with zipfile.ZipFile(xlsx_blobs[0], "w") as zf:
+            zf.writestr("not_excel.txt", b"wrong member")
+        cache.clear_memory()
+        out3, _mode3 = convert_xls_cached(xls_path, allow_fallback=True, convert_fn=_fake_xls_convert)
+        self.assertEqual(calls, 3)
+        wb3 = load_workbook(str(out3), read_only=True)
+        try:
+            self.assertIn("工程清单", wb3.sheetnames)
+        finally:
+            wb3.close()
+
+    def test_conversion_caches_treat_non_dict_and_corrupt_meta_as_miss_without_crashing(self) -> None:
+        cache = default_parse_cache()
+
+        def _corrupt_meta(meta_ns: str, payload: object) -> None:
+            db_path = cache.root / "index.db"
+            with sqlite3.connect(str(db_path)) as conn:
+                rows = conn.execute(
+                    "SELECT cache_key FROM cache_entries WHERE namespace = ?", (meta_ns,)
+                ).fetchall()
+            self.assertEqual(len(rows), 1, f"expected 1 meta entry for {meta_ns}")
+            cache.put_json(rows[0][0], payload, namespace=meta_ns)
+            cache.clear_memory()
+
+        # 1) word.doc_convert
+        doc_path = _write_encrypted_doc(self.work / "meta_test.doc", encrypted=False)
+        doc_calls = 0
+
+        def _fake_doc(src: Path) -> Path:
+            nonlocal doc_calls
+            doc_calls += 1
+            out = word_converter._get_temp_docx_path(src)
+            _make_sample_docx(out)
+            return out
+
+        with patch.dict(
+            word_converter.convert_doc_to_docx.__globals__,
+            {"convert_with_native_word": _fake_doc},
+        ):
+            r1 = word_converter.convert_doc_to_docx(doc_path)
+            self.addCleanup(lambda: r1.path.unlink(missing_ok=True))
+            self.assertEqual(doc_calls, 1)
+            _corrupt_meta("word.doc_convert.meta", ["not", "a", "dict"])
+            r2 = word_converter.convert_doc_to_docx(doc_path)
+            self.addCleanup(lambda: r2.path.unlink(missing_ok=True))
+            self.assertEqual(doc_calls, 2)
+            self.assertTrue(r2.path.is_file())
+
+        # 2) word.prepared
+        src_docx = _make_sample_docx(self.work / "meta_prep.docx")
+        p1 = _prepare_word_source_for_translation(
+            src_docx, use_native_preprocessing=False, protect_front_matter=False
+        )
+        for t in p1.temp_paths:
+            self.addCleanup(lambda p=t: p.unlink(missing_ok=True))
+        _corrupt_meta("word.prepared.meta", {"schema": 1})  # missing required stats keys
+        p2 = _prepare_word_source_for_translation(
+            src_docx, use_native_preprocessing=False, protect_front_matter=False
+        )
+        for t in p2.temp_paths:
+            self.addCleanup(lambda p=t: p.unlink(missing_ok=True))
+        self.assertGreater(len(Document(str(p2.path)).paragraphs), 0)
+
+        # 3) excel.xls_convert
+        xls_path = write_password_protected_xls(self.work / "meta_boq.xls", encrypted=False)
+        xls_calls = 0
+
+        def _fake_xls() -> tuple[Path, str]:
+            nonlocal xls_calls
+            xls_calls += 1
+            out = self.work / f"meta_xls_{xls_calls}.xlsx"
+            _make_sample_xlsx(out)
+            return out, "libreoffice"
+
+        convert_xls_cached(xls_path, allow_fallback=True, convert_fn=_fake_xls)
+        self.assertEqual(xls_calls, 1)
+        _corrupt_meta("excel.xls_convert.meta", ["bad-list"])
+        _out2, mode2 = convert_xls_cached(xls_path, allow_fallback=True, convert_fn=_fake_xls)
+        self.assertEqual(xls_calls, 2)
+        self.assertEqual(mode2, "libreoffice")
+
+        # 4) ppt.ppt_convert
+        ppt_path = _write_encrypted_ppt(self.work / "meta_deck.ppt", encrypted=False)
+        ppt_calls = 0
+
+        def _fake_ppt(src: Path) -> PptConversionResult:
+            nonlocal ppt_calls
+            ppt_calls += 1
+            out = self.work / f"meta_ppt_{ppt_calls}.pptx"
+            shutil.copyfile(PPT_MIXED_FIXTURE, out)
+            return PptConversionResult(source=src, path=out, method="PowerPoint")
+
+        ppt_cache = PptConversionCache(_fake_ppt, persistent=True)
+        try:
+            ppt_cache.convert(ppt_path)
+            self.assertEqual(ppt_calls, 1)
+            ppt_cache.release(ppt_path)
+            _corrupt_meta("ppt.ppt_convert.meta", "bad-string")
+            res_ppt = ppt_cache.convert(ppt_path)
+            self.assertEqual(ppt_calls, 2)
+            self.assertTrue(res_ppt.path.is_file())
+        finally:
+            ppt_cache.cleanup()
+
+    def test_adapter_cache_keys_separate_extensions_for_txt_md_and_srt_vtt(self) -> None:
+        from core.adapter_parse_cache import CachedAdapterHost
+
+        # 1) Same bytes as .txt and .md must NOT collide, and .md must translate identically to cache=0.
+        md_content = (
+            "# 第一章 桥梁工程总则\n\n"
+            "- 钢筋混凝土基础施工要求\n"
+            "- 行内代码 `bridge_calc()` 保持原样\n\n"
+            "```python\n"
+            "def keep_code():\n"
+            "    return 'unchanged'\n"
+            "```\n"
+        )
+        same_txt = self.work / "same.txt"
+        same_md = self.work / "same.md"
+        same_txt.write_text(md_content, encoding="utf-8")
+        same_md.write_text(md_content, encoding="utf-8")
+
+        raw_text_host = InProcessAdapterHost(TEXT_ADAPTER_DIR)
+        cached_text_host = CachedAdapterHost(raw_text_host)
+        txt_units = cached_text_host.extract(same_txt, {"target_lang": "fr"})
+        md_units = cached_text_host.extract(same_md, {"target_lang": "fr"})
+        self.assertEqual([u.to_dict() for u in md_units], [u.to_dict() for u in raw_text_host.extract(same_md, {"target_lang": "fr"})])
+        self.assertNotEqual([u.kind for u in txt_units], [u.kind for u in md_units])
+        self.assertIn("heading", [u.kind for u in md_units])
+        self.assertIn("list_item", [u.kind for u in md_units])
+        self.assertNotIn("def keep_code():", " ".join(u.text for u in md_units if not u.locked))
+
+        # End-to-end AdapterTaskRunner: translate .txt then .md with cache=1 vs cache=0.
+        def _translate_pair(tag: str, *, cache_on: bool) -> bytes:
+            set_parse_cache_enabled(cache_on)
+            if cache_on:
+                clear_all_parse_caches()
+            manifest = load_manifest(TEXT_ADAPTER_DIR)
+            host = InProcessAdapterHost(TEXT_ADAPTER_DIR, manifest)
+            surface = AdapterSurface(manifest, host)
+            settings = AppSettings(
+                target_lang="fr",
+                source_lang="zh",
+                engine=EngineSettings(provider="openai", model="fake"),
+                extensions={"text": ExtensionSettings(bilingual=False)},
+            )
+            out_dir = self.work / f"md_pair_{tag}"
+            with (
+                patch("core.engine_dispatcher.build_role_engine", return_value=_DeterministicFakeEngine()),
+                patch("core.tm_manager.lookup_batch", return_value={}),
+                patch("core.tm_manager.insert_batch", return_value=0),
+            ):
+                for src in (same_txt, same_md):
+                    req = RunnerRequest(
+                        files=[_item(src)],
+                        settings=settings,
+                        source_root=src.parent,
+                        options=TaskOptions(batch_output_dir=str(out_dir)),
+                        source_lang="zh",
+                        key_overrides={},
+                    )
+                    runner = surface.build_runner(req)
+                    runner.start()
+                    msgs = _drain(runner, timeout=60)
+                    done = next(m for m in msgs if isinstance(m, DoneMsg))
+                    self.assertTrue(done.file_results[0]["success"])
+                    if src == same_md:
+                        return Path(done.file_results[0]["output_path"]).read_bytes()
+            raise AssertionError("same.md was not translated")
+
+        md_off = _translate_pair("off", cache_on=False)
+        md_on = _translate_pair("on", cache_on=True)
+        self.assertEqual(md_on, md_off)
+        md_text = md_on.decode("utf-8")
+        self.assertIn("Trad", md_text)
+        self.assertIn("def keep_code():", md_text)
+        self.assertNotEqual(md_text, md_content)
+
+        # 2) Same bytes as .srt and .vtt must NOT collide.
+        set_parse_cache_enabled(True)
+        clear_all_parse_caches()
+        sub_content = "1\n00:00:01,000 --> 00:00:03,000\n第一句工程字幕\n\n"
+        same_srt = self.work / "same.srt"
+        same_vtt = self.work / "same.vtt"
+        same_srt.write_text(sub_content, encoding="utf-8")
+        same_vtt.write_text(sub_content, encoding="utf-8")
+        sub_dir = BUNDLED_ADAPTERS_DIR / "subtitle"
+        raw_sub_host = InProcessAdapterHost(sub_dir)
+        cached_sub_host = CachedAdapterHost(raw_sub_host)
+        srt_units = cached_sub_host.extract(same_srt, {"target_lang": "fr"})
+        vtt_units = cached_sub_host.extract(same_vtt, {"target_lang": "fr"})
+        self.assertEqual(
+            [u.to_dict() for u in vtt_units],
+            [u.to_dict() for u in raw_sub_host.extract(same_vtt, {"target_lang": "fr"})],
+        )
+        self.assertGreater(len(srt_units), 0)
+        self.assertEqual(default_parse_cache().disk.entry_count(), 2)
+
+    def test_excel_scan_before_task_runner_builds_complete_facts_across_subprocesses(self) -> None:
+        """Real desktop order: process 1 scans without importing task_runner; process 2 hits full facts."""
+        import json
+        import os
+        import subprocess
+        import sys
+
+        xlsx_path = _make_sample_xlsx(self.work / "desktop_order.xlsx")
+        app_data = Path(os.environ["TRANSLATOR_APP_DATA_DIR"])
+        env = os.environ.copy()
+        env["TRANSLATOR_APP_DATA_DIR"] = str(app_data)
+        env["TRANSLATOR_PARSE_CACHE"] = "1"
+
+        # Process 1: ONLY scan_excel_sources; assert core.task_runner is NOT loaded!
+        probe_scan = (
+            "import json, sys; "
+            "from pathlib import Path; "
+            "from core.file_scanner import scan_excel_sources; "
+            "res = scan_excel_sources(Path(sys.argv[1])); "
+            "assert 'core.task_runner' not in sys.modules, 'task_runner must stay deferred during scan'; "
+            "print(json.dumps({'count': len(res.items), 'comments': res.items[0].comment_count}))"
+        )
+        p1 = subprocess.run(
+            [sys.executable, "-c", probe_scan, str(xlsx_path)],
+            cwd=REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        )
+        scan_info = json.loads(p1.stdout.strip().splitlines()[-1])
+        self.assertEqual(scan_info["count"], 1)
+        self.assertEqual(scan_info["comments"], 1)
+
+        # Process 2: import TaskRunner and consume ExcelFactsView; ALL 3 sub-collectors must hit L2 (0 fallbacks)!
+        probe_run = (
+            "import json, sys; "
+            "from pathlib import Path; "
+            "from core import task_runner, xlsx_charts, xlsx_embedded_text, xlsx_rich_text; "
+            "from core.file_scanner import build_excel_parse_facts; "
+            "from core.office_parse_cache import excel_facts_view; "
+            "p = Path(sys.argv[1]); "
+            "view = excel_facts_view(p, build_facts=lambda: (_ for _ in ()).throw(AssertionError('cache miss'))); "
+            "marked = view.marked_sources({'主体钢结构安装'}, fallback=lambda: (_ for _ in ()).throw(AssertionError('marked fallback'))); "
+            "embedded = view.embedded_units(include_comments=True, shape_kind='shape', fallback=lambda: (_ for _ in ()).throw(AssertionError('embedded fallback'))); "
+            "charts = view.chart_texts(fallback=lambda: (_ for _ in ()).throw(AssertionError('chart fallback'))); "
+            "print(json.dumps({'marked': marked, 'embedded': embedded, 'charts': list(charts)}))"
+        )
+        p2 = subprocess.run(
+            [sys.executable, "-c", probe_run, str(xlsx_path)],
+            cwd=REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        )
+        run_info = json.loads(p2.stdout.strip().splitlines()[-1])
+        self.assertIn("主体钢结构安装", run_info["marked"])
+        self.assertTrue(any("需要现场复核尺寸" in text for _kind, text in run_info["embedded"]))
+        self.assertEqual(run_info["charts"], [[], 0])
+
+    def test_excel_collector_failures_keep_marked_none_and_do_not_write_partial_cache(self) -> None:
+        from core import office_parse_cache as opc
+        from core.file_scanner import get_excel_parse_facts
+
+        xlsx_path = _make_sample_xlsx(self.work / "partial_err.xlsx")
+        cache = default_parse_cache()
+        orig_marked, orig_embedded, orig_chart = opc.excel_collectors()
+        self.addCleanup(
+            lambda: opc.register_excel_collectors(
+                marked_sources=orig_marked,
+                embedded_units=orig_embedded,
+                chart_units=orig_chart,
+            )
+        )
+
+        def _boom(*_args, **_kwargs):
+            raise RuntimeError("collector failure")
+
+        # 1) marked_fn raises -> marked_sources stays None (not {}) and nothing is written to L1/L2.
+        cache.clear_all()
+        opc.register_excel_collectors(marked_sources=_boom, embedded_units=orig_embedded, chart_units=orig_chart)
+        facts_m = get_excel_parse_facts(xlsx_path)
+        self.assertIsNone(facts_m["marked_sources"])
+        self.assertEqual(cache.disk.entry_count(), 0)
+        self.assertEqual(cache.memory.stats()["light_entries"], 0)
+
+        # 2) embedded_fn raises -> embedded_ok is False and nothing is cached.
+        opc.register_excel_collectors(marked_sources=orig_marked, embedded_units=_boom, chart_units=orig_chart)
+        facts_e = get_excel_parse_facts(xlsx_path)
+        self.assertFalse(facts_e["embedded_ok"])
+        self.assertEqual(cache.disk.entry_count(), 0)
+
+        # 3) chart_fn raises -> chart_ok is False and nothing is cached.
+        opc.register_excel_collectors(marked_sources=orig_marked, embedded_units=orig_embedded, chart_units=_boom)
+        facts_c = get_excel_parse_facts(xlsx_path)
+        self.assertFalse(facts_c["chart_ok"])
+        self.assertEqual(cache.disk.entry_count(), 0)
+
+        # 4) Once collectors recover, the complete entry IS cached cleanly.
+        opc.register_excel_collectors(marked_sources=orig_marked, embedded_units=orig_embedded, chart_units=orig_chart)
+        facts_ok = get_excel_parse_facts(xlsx_path)
+        self.assertIsInstance(facts_ok["marked_sources"], dict)
+        self.assertIn("主体钢结构安装", facts_ok["marked_sources"])
+        self.assertTrue(facts_ok["embedded_ok"])
+        self.assertTrue(facts_ok["chart_ok"])
+        self.assertEqual(cache.disk.entry_count(), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

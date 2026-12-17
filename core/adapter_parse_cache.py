@@ -111,6 +111,9 @@ def get_or_build_adapter_extract_facts(
         return builder()
     target_cache = cache if cache is not None else default_parse_cache()
     opts = filter_adapter_extract_options(options)
+    # File extension decides parser mode for multi-extension adapters (.txt/.md, .srt/.vtt/.ass);
+    # keep only the lowercase suffix (never a path or filename).
+    opts["_suffix"] = Path(path).suffix.lower()
     try:
         ver = adapter_parse_parser_ver(
             manifest_id, manifest_version, adapter_dir, sdk_dir=sdk_dir
