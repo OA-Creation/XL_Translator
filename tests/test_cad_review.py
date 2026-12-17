@@ -421,3 +421,55 @@ def test_review_edit_page_works_for_cad(tmp_path, monkeypatch):
         assert rewrite["results"][0]["ok"], rewrite
         output = tmp_path / "results" / page["files"][0]["output_name"]
         assert "Faux plafond" in _texts(output)
+
+
+def test_concurrent_load_review_during_rewrite_never_sees_corrupt_manifest(tmp_path, monkeypatch):
+    # 后台线程反复写回图纸并更新逐张 manifest 时，前台轮询 load_review 不应撞上写到一半的截断文件。
+    import threading
+
+    entities: list[str] = []
+    translations: dict[str, str] = {}
+    for index in range(40):
+        source = f"墙体拆除说明_{index:02d}_配筋详图与做法要求"
+        translations[source] = f"Note de démolition de mur {index:02d} - détails de ferraillage"
+        entities.extend(_text(f"{100 + index:X}", source, y=index * 10))
+
+    batch = _run_task(
+        tmp_path,
+        monkeypatch,
+        drawing=_drawing(*entities),
+        translator=lambda texts, glossary, **_: {t: translations[t] for t in texts if t in translations},
+    )
+    key = load_review(batch)["files"][0]["key"]
+    done = threading.Event()
+    writer_errors: list[Exception] = []
+
+    def writer() -> None:
+        try:
+            for _ in range(30):
+                results = rewrite_files(batch, [key], converter=None)
+                assert results and results[0]["ok"], results
+        except Exception as exc:  # pragma: no cover - 仅失败时回传主线程
+            writer_errors.append(exc)
+        finally:
+            done.set()
+
+    thread = threading.Thread(target=writer)
+    thread.start()
+    reads = 0
+    read_errors: list[str] = []
+    while not done.is_set():
+        try:
+            review = load_review(batch)
+            assert len(review["files"][0]["rows"]) == 40
+            reads += 1
+        except CadReviewError as exc:
+            read_errors.append(str(exc))
+    thread.join()
+
+    assert not writer_errors, writer_errors
+    assert reads > 0
+    assert not read_errors, f"并发写回期间 load_review 命中 {len(read_errors)} 次损坏/截断：{read_errors[0]}"
+    manifest_path = Path(key)
+    leftovers = [p.name for p in manifest_path.parent.iterdir() if p.name.startswith(f".{manifest_path.name}.")]
+    assert not leftovers, leftovers
