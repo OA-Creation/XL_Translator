@@ -70,6 +70,7 @@ from core.adapter_parse_cache import (
 )
 from core.parse_cache import (
     SharedParseCache,
+    SingleFlightCancelled,
     code_fingerprint,
     default_parse_cache,
     disk_cache_allowed,
@@ -895,6 +896,8 @@ def get_or_build_converted_file(
     validator: Callable[[Path], bool] | None = None,
     cacheable: Callable[[Mapping[str, Any]], bool] | None = None,
     allow_disk_cache: bool | None = None,
+    should_stop: Callable[[], bool] | None = None,
+    stop_errors: tuple[type[BaseException], ...] = (),
     cache: SharedParseCache | None = None,
 ) -> tuple[Path, dict[str, Any], bool]:
     """Lookup or build a Tier B converted Office file + Tier A metadata JSON.
@@ -941,18 +944,28 @@ def get_or_build_converted_file(
             shutil.copyfile(built_path, target)
         return meta
 
-    hit, raw_meta = target_cache.get_or_build_file_copy(
-        namespace,
-        src,
-        ver,
-        opts,
-        dest,
-        _build,
-        ext=ext,
-        validate=validator,
-        cacheable=cacheable_fn,
-        allow_disk_cache=disk_ok,
-    )
+    try:
+        hit, raw_meta = target_cache.get_or_build_file_copy(
+            namespace,
+            src,
+            ver,
+            opts,
+            dest,
+            _build,
+            ext=ext,
+            validate=validator,
+            cacheable=cacheable_fn,
+            allow_disk_cache=disk_ok,
+            should_stop=should_stop,
+            stop_errors=stop_errors,
+        )
+    except BaseException:
+        if disk_ok and dest != src:
+            try:
+                dest.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.debug(f"[解析缓存] 异常时清理转换暂存副本失败：{exc!r}")
+        raise
     meta = dict(raw_meta) if isinstance(raw_meta, Mapping) else {}
     if hit:
         return dest, meta, True
@@ -1000,6 +1013,7 @@ def get_or_build_doc_conversion(
     dest_factory: Callable[[], Path],
     builder: Callable[[], tuple[Path, dict[str, Any]]],
     validator: Callable[[Path], bool],
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> tuple[Path, dict[str, Any], bool]:
     """Cache legacy ``.doc -> .docx`` conversion under ``word.doc_convert``."""
@@ -1016,6 +1030,7 @@ def get_or_build_doc_conversion(
         builder=builder,
         validator=validator,
         cacheable=_is_cacheable_conversion_meta,
+        should_stop=should_stop,
         cache=cache,
     )
 
@@ -1026,6 +1041,7 @@ def get_or_build_word_prepared(
     protect_front_matter: bool,
     dest_factory: Callable[[], Path],
     builder: Callable[[], tuple[Path, dict[str, Any]]],
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> tuple[Path, dict[str, Any], bool]:
     """Cache preprocessed ``.docx`` under ``word.prepared``."""
@@ -1042,6 +1058,7 @@ def get_or_build_word_prepared(
         builder=builder,
         validator=lambda p: _valid_ooxml_zip(p, "word/document.xml"),
         cacheable=_is_cacheable_word_prepared_meta,
+        should_stop=should_stop,
         cache=cache,
     )
 
@@ -1052,6 +1069,7 @@ def get_or_build_xls_conversion(
     allow_fallback: bool,
     dest_factory: Callable[[], Path],
     builder: Callable[[], tuple[Path, dict[str, Any]]],
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> tuple[Path, dict[str, Any], bool]:
     """Cache legacy ``.xls -> .xlsx`` conversion under ``excel.xls_convert``."""
@@ -1065,6 +1083,7 @@ def get_or_build_xls_conversion(
         builder=builder,
         validator=lambda p: _valid_ooxml_zip(p, "xl/workbook.xml"),
         cacheable=_is_cacheable_xls_meta,
+        should_stop=should_stop,
         cache=cache,
     )
 
@@ -1075,6 +1094,7 @@ def get_or_build_ppt_conversion(
     dest_factory: Callable[[], Path],
     builder: Callable[[], tuple[Path, dict[str, Any]]],
     validator: Callable[[Path], bool],
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> tuple[Path, dict[str, Any], bool]:
     """Cache legacy ``.ppt/.pps -> .pptx`` conversion under ``ppt.ppt_convert``."""
@@ -1088,6 +1108,7 @@ def get_or_build_ppt_conversion(
         builder=builder,
         validator=validator,
         cacheable=_is_cacheable_conversion_meta,
+        should_stop=should_stop,
         cache=cache,
     )
 
@@ -1186,6 +1207,7 @@ def get_or_build_word_parse_facts(
     revision_mode: str = "skip",
     builder: Callable[[], dict[str, Any]],
     allow_disk_cache: bool | None = None,
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> dict[str, Any]:
     """Return cached ``word.parse_facts`` or build them in a single Document open."""
@@ -1204,6 +1226,7 @@ def get_or_build_word_parse_facts(
         builder,
         decode=_WORD_FACTS_DECODE,
         allow_disk_cache=allow_disk_cache,
+        should_stop=should_stop,
     )
 
 
@@ -1215,6 +1238,7 @@ def with_word_parse_facts(
     build_facts: Callable[[], dict[str, Any]],
     from_facts: Callable[[dict[str, Any]], T],
     uncached: Callable[[], T],
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> T:
     """Read a slice of ``word.parse_facts`` when cache is on, else run ``uncached()``."""
@@ -1225,6 +1249,7 @@ def with_word_parse_facts(
         protect_front_matter=protect_front_matter,
         revision_mode=revision_mode,
         builder=build_facts,
+        should_stop=should_stop,
         cache=cache,
     )
     return from_facts(facts)
@@ -1265,10 +1290,12 @@ class WordFactsSession:
         *,
         protect_front_matter: bool = False,
         revision_mode: str = "skip",
+        should_stop: Callable[[], bool] | None = None,
         cache: SharedParseCache | None = None,
     ) -> None:
         self._protect_front_matter = bool(protect_front_matter)
         self._revision_mode = str(revision_mode or "skip")
+        self._should_stop = should_stop
         self._cache = cache
         self._facts_by_path: dict[Path, dict[str, Any]] = {}
         self._templates_by_path: dict[Path, list[str]] = {}
@@ -1278,6 +1305,7 @@ class WordFactsSession:
         path: str | Path,
         *,
         build_facts: Callable[[], dict[str, Any]],
+        should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, Any] | None:
         if not parse_cache_enabled():
             return None
@@ -1287,6 +1315,7 @@ class WordFactsSession:
             protect_front_matter=self._protect_front_matter,
             revision_mode=self._revision_mode,
             builder=build_facts,
+            should_stop=should_stop if should_stop is not None else self._should_stop,
             cache=self._cache,
         )
         self._facts_by_path[file_path] = facts
@@ -1383,6 +1412,7 @@ def get_or_build_excel_parse_facts(
     builder: Callable[[], dict[str, Any]],
     scope: str = "full",
     allow_disk_cache: bool | None = None,
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> dict[str, Any]:
     """Return cached ``excel.parse_facts`` for ``scope`` (``'scan'`` or ``'full'``) or build once."""
@@ -1399,6 +1429,7 @@ def get_or_build_excel_parse_facts(
         decode=_EXCEL_FACTS_DECODE,
         cacheable=lambda facts: _is_complete_excel_facts(facts, scope=normalized_scope),
         allow_disk_cache=allow_disk_cache,
+        should_stop=should_stop,
     )
 
 
@@ -1409,12 +1440,19 @@ def with_excel_parse_facts(
     from_facts: Callable[[dict[str, Any]], T],
     uncached: Callable[[], T],
     scope: str = "full",
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> T:
     """Read a slice of ``excel.parse_facts`` when cache is on, else run ``uncached()``."""
     if not parse_cache_enabled():
         return uncached()
-    facts = get_or_build_excel_parse_facts(path, builder=build_facts, scope=scope, cache=cache)
+    facts = get_or_build_excel_parse_facts(
+        path,
+        builder=build_facts,
+        scope=scope,
+        should_stop=should_stop,
+        cache=cache,
+    )
     return from_facts(facts)
 
 
@@ -1426,10 +1464,12 @@ class ExcelFactsView:
         path: str | Path,
         *,
         build_facts: Callable[[], dict[str, Any]],
+        should_stop: Callable[[], bool] | None = None,
         cache: SharedParseCache | None = None,
     ) -> None:
         self._path = Path(path)
         self._build_facts = build_facts
+        self._should_stop = should_stop
         self._cache = cache
         self._loaded = False
         self._facts: dict[str, Any] | None = None
@@ -1444,8 +1484,14 @@ class ExcelFactsView:
             return None
         try:
             self._facts = get_or_build_excel_parse_facts(
-                self._path, builder=self._build_facts, cache=self._cache
+                self._path,
+                builder=self._build_facts,
+                should_stop=self._should_stop,
+                cache=self._cache,
             )
+        except SingleFlightCancelled:
+            self._loaded = False
+            raise
         except Exception as exc:  # noqa: BLE001
             if not suppress_errors:
                 raise
@@ -1550,10 +1596,16 @@ def excel_facts_view(
     path: str | Path,
     *,
     build_facts: Callable[[], dict[str, Any]],
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> ExcelFactsView:
     """Create a lazy :class:`ExcelFactsView` for ``path``."""
-    return ExcelFactsView(path, build_facts=build_facts, cache=cache)
+    return ExcelFactsView(
+        path,
+        build_facts=build_facts,
+        should_stop=should_stop,
+        cache=cache,
+    )
 
 
 # ── PPT & Generic Adapter parse_facts (Tier A) ────────────────────────────────
@@ -1582,6 +1634,7 @@ def get_or_build_pptx_parse_facts(
     *,
     builder: Callable[[], dict[str, Any]],
     allow_disk_cache: bool | None = None,
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> dict[str, Any]:
     """Return cached ``adapter.parse_facts`` for a ``.pptx`` or parse once."""
@@ -1596,6 +1649,7 @@ def get_or_build_pptx_parse_facts(
         builder,
         decode=_PPTX_FACTS_DECODE,
         allow_disk_cache=allow_disk_cache,
+        should_stop=should_stop,
     )
 
 
@@ -1603,15 +1657,24 @@ def with_pptx_parse_facts(
     path: str | Path,
     *,
     build_facts: Callable[[], dict[str, Any]],
-    from_facts: Callable[[dict[str, Any]], T],
+    from_facts: Callable[[dict[str, Any]], T | None],
     uncached: Callable[[], T],
+    should_stop: Callable[[], bool] | None = None,
     cache: SharedParseCache | None = None,
 ) -> T:
     """Read a slice of PPTX ``adapter.parse_facts`` when cache is on, else run ``uncached()``."""
     if not parse_cache_enabled():
         return uncached()
-    facts = get_or_build_pptx_parse_facts(path, builder=build_facts, cache=cache)
-    return from_facts(facts)
+    facts = get_or_build_pptx_parse_facts(
+        path,
+        builder=build_facts,
+        should_stop=should_stop,
+        cache=cache,
+    )
+    projected = from_facts(facts)
+    if projected is not None:
+        return projected
+    return uncached()
 
 
 def with_cached_pptx_parse_facts(

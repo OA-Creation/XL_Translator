@@ -41,6 +41,7 @@ from __future__ import annotations
 import re
 import shutil
 import zipfile
+import zlib
 from collections.abc import Callable, Iterator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -469,9 +470,17 @@ def _has_letters(text: str) -> bool:
 class _Walker:
     """按固定顺序走一遍所有要翻的段落；取字和写回走同一遍，单元 id 一一对得上。"""
 
-    def __init__(self, deck: _Deck, *, include_notes: bool) -> None:
+    def __init__(
+        self,
+        deck: _Deck,
+        *,
+        include_notes: bool,
+        tolerate_broken_notes: bool = False,
+    ) -> None:
         self.deck = deck
         self.include_notes = include_notes
+        self.tolerate_broken_notes = tolerate_broken_notes
+        self.notes_broken = False
 
     def parts(self) -> Iterator[tuple[_Scope, list[_Slot]]]:
         deck = self.deck
@@ -491,7 +500,18 @@ class _Walker:
             yield from self._graphics(scope, seen)
             if self.include_notes:
                 for notes in deck.related(slide, REL_NOTES_SLIDE)[:1]:
-                    yield _Scope(notes, f"第 {number} 页备注", "notes"), self._notes_slots(notes, f"第 {number} 页备注")
+                    if self.tolerate_broken_notes:
+                        try:
+                            notes_slots = self._notes_slots(notes, f"第 {number} 页备注")
+                        except (PptxError, zipfile.BadZipFile, zlib.error, OSError) as exc:
+                            logger.debug(
+                                f"[解析缓存] 第 {number} 页备注解析失败，仅缓存非备注内容：{exc!r}"
+                            )
+                            self.notes_broken = True
+                            continue
+                    else:
+                        notes_slots = self._notes_slots(notes, f"第 {number} 页备注")
+                    yield _Scope(notes, f"第 {number} 页备注", "notes"), notes_slots
         for number, master in enumerate(deck.masters, start=1):
             master_root = deck.root(master)
             scope = _Scope(master, f"母版 {number}", "master", master=master_root)
@@ -727,7 +747,8 @@ def _build_pptx_parse_facts(path: Path) -> dict[str, Any]:
         units: list[dict[str, Any]] = []
         titles: dict[str, str] = {}
         slide_number = 0
-        for scope, slots in _Walker(deck, include_notes=True).parts():
+        walker = _Walker(deck, include_notes=True, tolerate_broken_notes=True)
+        for scope, slots in walker.parts():
             if scope.kind == "slide":
                 slide_number += 1
                 heading = next((slot for slot in slots if slot.kind == labels.HEADING), None)
@@ -798,15 +819,22 @@ def _build_pptx_parse_facts(path: Path) -> dict[str, Any]:
         warnings.append(f"{diagrams} 个 SmartArt 图形中的文字未翻译")
     if comments:
         warnings.append(f"{comments} 条批注未翻译")
+    if walker.notes_broken:
+        units = [item for item in units if not item.get("is_notes")]
     return {
         "schema": office_parse_cache.PPTX_FACTS_SCHEMA,
         "units": units,
         "warnings": warnings,
         "slide_titles": titles,
+        "notes_broken": walker.notes_broken,
     }
 
 
-def _extract_units_from_facts(facts: dict[str, Any], *, translate_notes: bool) -> list[PptxUnit]:
+def _extract_units_from_facts(
+    facts: dict[str, Any], *, translate_notes: bool
+) -> list[PptxUnit] | None:
+    if translate_notes and bool(facts.get("notes_broken")):
+        return None
     raw_units = facts.get("units")
     if not isinstance(raw_units, list):
         return []
@@ -914,7 +942,9 @@ class PptxScan:
     warnings: list[str]
 
 
-def _scan_from_facts(facts: dict[str, Any], *, translate_notes: bool) -> PptxScan:
+def _scan_from_facts(facts: dict[str, Any], *, translate_notes: bool) -> PptxScan | None:
+    if translate_notes and bool(facts.get("notes_broken")):
+        return None
     raw_units = facts.get("units")
     raw_warnings = facts.get("warnings")
     count = (

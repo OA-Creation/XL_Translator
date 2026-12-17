@@ -58,7 +58,7 @@ from core.format_adapter import TARGET_LANG_OPTION_KEY, AdapterHost
 from core.language_preflight import AUTO_SOURCE_LANG
 from core.language_registry import get_target_lang_display
 from core.adapter_parse_cache import wrap_adapter_host
-from core.parse_cache import task_scope
+from core.parse_cache import SingleFlightCancelled, task_scope
 from core.request_progress import BATCH_EVENT_DONE
 from core.runner_base import BaseTaskRunner
 from core.user_facing_errors import user_facing_reason
@@ -241,7 +241,7 @@ class AdapterTaskRunner(BaseTaskRunner):
 
     def _run(self) -> None:
         """任务包在一个过程目录里：没做完（停止、出错、软件退出）记录就留着，下次接着翻。"""
-        with task_scope():
+        with task_scope(should_stop=self._stop_event.is_set):
             self._open_resume()
             status = "interrupted"
             try:
@@ -420,7 +420,7 @@ class AdapterTaskRunner(BaseTaskRunner):
             outcome = self._core.process_file(index, item, self._output_path(path))
         except Failure as failure:
             return self._failed(item, failure.cause, fallback=failure.fallback)
-        except Stopped:
+        except (Stopped, SingleFlightCancelled):
             self._file_progress.emit(path, "stopped", "not_started", force=True)
             return self._file_result(item, status="stopped", success=False)
         job, ledger, review_count = outcome.job, outcome.ledger, outcome.review_count

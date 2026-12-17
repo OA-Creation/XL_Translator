@@ -23,6 +23,7 @@ Design boundaries (item 184):
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import hashlib
 import json
@@ -1668,21 +1669,36 @@ def disk_cache_allowed(path: str | Path) -> bool:
 
 _task_scope_lock = threading.Lock()
 _open_task_scopes: list[set[tuple[ProcessParseMemoryCache, str]]] = []
+_active_should_stop: contextvars.ContextVar[Callable[[], bool] | None] = contextvars.ContextVar(
+    "parse_cache_should_stop",
+    default=None,
+)
+
+
+def _resolve_should_stop(
+    should_stop: Callable[[], bool] | None,
+) -> Callable[[], bool] | None:
+    return should_stop if should_stop is not None else _active_should_stop.get()
 
 
 @contextmanager
-def task_scope() -> Iterator[None]:
+def task_scope(should_stop: Callable[[], bool] | None = None) -> Iterator[None]:
     """Wrap one task: L1 entries of disk-denied files are dropped when it ends.
 
     An entry joins every scope open at that moment and the first to close drops it
     (thread-agnostic; nothing outlives a task). With no scope open they are not kept.
+    If ``should_stop`` is given, SingleFlight waits inside this context observe it
+    unless overridden by an explicit ``should_stop`` argument.
     """
     entries: set[tuple[ProcessParseMemoryCache, str]] = set()
+    token = _active_should_stop.set(should_stop) if should_stop is not None else None
     with _task_scope_lock:
         _open_task_scopes.append(entries)
     try:
         yield
     finally:
+        if token is not None:
+            _active_should_stop.reset(token)
         with _task_scope_lock:
             _open_task_scopes.remove(entries)
             for memory, key in entries:
@@ -1873,7 +1889,7 @@ class SharedParseCache:
         result = self.singleflight.do(
             f"json:{cache_key}",
             _build,
-            should_stop=should_stop,
+            should_stop=_resolve_should_stop(should_stop),
         )
         return copy.deepcopy(result)
 
@@ -1960,7 +1976,7 @@ class SharedParseCache:
         return self.singleflight.do(
             f"blob:{cache_key}",
             _build,
-            should_stop=should_stop,
+            should_stop=_resolve_should_stop(should_stop),
         )
 
     # ── L1-only heavy objects (e.g. large immutable parsed structures) ────────
@@ -2000,7 +2016,7 @@ class SharedParseCache:
         return self.singleflight.do(
             f"heavy:{cache_key}",
             _build,
-            should_stop=should_stop,
+            should_stop=_resolve_should_stop(should_stop),
         )
 
     # ── Unified entry points for format modules ───────────────────────────────
@@ -2018,6 +2034,8 @@ class SharedParseCache:
 
     def _flight(self, key: str, build: Callable[[], T], should_stop: Callable[[], bool] | None,
                 stop_errors: tuple[type[BaseException], ...]) -> T:
+        effective_stop = _resolve_should_stop(should_stop)
+
         def _guarded() -> T:
             try:
                 return build()
@@ -2025,7 +2043,7 @@ class SharedParseCache:
                 raise _StoppedInBuild("parse cache build stopped by its own task") from exc
 
         try:
-            return self.singleflight.do(key, _guarded, should_stop=should_stop)
+            return self.singleflight.do(key, _guarded, should_stop=effective_stop)
         except _StoppedInBuild as exc:
             raise (exc.__cause__ or exc) from None
 
@@ -2095,11 +2113,16 @@ class SharedParseCache:
                 logger.debug(f"[解析缓存] 写入解析缓存失败，照常返回结果：{exc!r}")
             return value
 
-        result = self._flight(f"compute:{key}", _build, should_stop, stop_errors)
+        effective_stop = _resolve_should_stop(should_stop)
+        result = self._flight(f"compute:{key}", _build, effective_stop, stop_errors)
         if built_here:
             return result
         hit, value = _lookup()
-        return value if hit else compute()
+        if hit:
+            return value
+        if effective_stop is not None and effective_stop():
+            raise SingleFlightCancelled("cancelled before fallback parse cache build")
+        return compute()
 
     def get_or_build_file_copy(
         self, namespace: str, path_or_sha: str | Path, parser_ver: str, opts: Mapping[str, Any] | None,
@@ -2167,11 +2190,16 @@ class SharedParseCache:
                     logger.debug(f"[解析缓存] 写入转换缓存失败，照常返回结果：{exc!r}")
             return False, built_meta
 
-        result = self._flight(f"file:{blob_key}", _build, should_stop, stop_errors)
+        effective_stop = _resolve_should_stop(should_stop)
+        result = self._flight(f"file:{blob_key}", _build, effective_stop, stop_errors)
         if built_here:
             return result
         hit, meta = _try_hit()
-        return (True, meta) if hit else (False, build(target))
+        if hit:
+            return True, meta
+        if effective_stop is not None and effective_stop():
+            raise SingleFlightCancelled("cancelled before fallback parse cache file build")
+        return False, build(target)
 
     # ── Lifecycle & maintenance ───────────────────────────────────────────────
 
