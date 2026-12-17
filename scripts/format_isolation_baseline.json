@@ -1,0 +1,2512 @@
+{
+ "counts": {
+  "core_imports_format": 36,
+  "cross_format_import": 13,
+  "format_boundary": 75
+ },
+ "internal_private_count": 375,
+ "internal_private_by_format": {
+  "cad": 115,
+  "office": 159,
+  "pdf": 101
+ },
+ "violations": [
+  {
+   "source": "core/adapter_runner.py:51",
+   "target": "core.slide_review_positions",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/aligned_quality_steps.py:257",
+   "target": "core.cad_pair_check",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/bilingual_writer.py:309",
+   "target": "core.xlsx_patcher",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/bilingual_writer.py:379",
+   "target": "core.xlsx_patcher",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/coverage_review.py:39",
+   "target": "core.word_batching",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/document_terms.py:689",
+   "target": "core.task_runner",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/format_adapter.py:533",
+   "target": "core.word_inline_marks",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/full_review.py:483",
+   "target": "core.word_batching",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/image_generation.py:524",
+   "target": "core.pdf_image_list_prompt",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/maintenance.py:13",
+   "target": "core.cad_parse_cache",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/post_write_check.py:19",
+   "target": "core.excel_coverage",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/post_write_check.py:82",
+   "target": "core.openpyxl_compat",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/residual_repair.py:40",
+   "target": "core.word_batching",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/residual_replay.py:163",
+   "target": "core.openpyxl_compat",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/resume_detection.py:21",
+   "target": "core.excel_coverage",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/resume_detection.py:29",
+   "target": "core.pdf_image_translation",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/resume_detection.py:34",
+   "target": "core.word_coverage",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/resume_detection.py:35",
+   "target": "core.word_document",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/review_edit/replay.py:169",
+   "target": "core.word_inline_marks",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/translation_core/job.py:14",
+   "target": "core.word_inline_marks",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/translation_core/rules_page.py:22",
+   "target": "core.babeldoc_component",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/translation_core/rules_units.py:18",
+   "target": "core.word_inline_marks",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/translation_filter.py:700",
+   "target": "core.pdf_leftover_words",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/translation_filter.py:701",
+   "target": "core.pdf_vector.classify",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/translation_filter.py:724",
+   "target": "core.pdf_vector.classify",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/unit_order.py:357",
+   "target": "core.sheet_regions",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/unit_order.py:463",
+   "target": "core.sheet_regions",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/unit_order.py:528",
+   "target": "core.xlsx_embedded_text",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/unit_order.py:598",
+   "target": "core.word_document",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/unit_order.py:706",
+   "target": "core.word_document",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "settings.py:1191",
+   "target": "core.cad_layout",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "settings.py:1203",
+   "target": "core.cad_layout",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "settings.py:1211",
+   "target": "core.cad_layers",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "settings.py:1223",
+   "target": "core.cad_columns",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "settings.py:1553",
+   "target": "core.cad_layout",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "settings.py:1561",
+   "target": "core.cad_layout",
+   "rule": "core_imports_format"
+  },
+  {
+   "source": "core/cad_task_runner.py:36",
+   "target": "core.task_runner",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/pdf_babeldoc_pages.py:27",
+   "target": "core.task_runner",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/pdf_image_translation.py:123",
+   "target": "core.task_runner",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/pdf_vector/runner.py:28",
+   "target": "core.cad_layout",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/pdf_vector/writeback.py:35",
+   "target": "core.cad_layout",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/pdf_word_route.py:1197",
+   "target": "core.task_runner",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/pdf_word_route.py:1198",
+   "target": "core.word_document",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/pdf_word_route.py:1199",
+   "target": "core.word_task_runner",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/pdf_word_route.py:1359",
+   "target": "core.word_converter",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/pdf_word_route.py:1385",
+   "target": "core.word_converter",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/pdf_word_segments.py:36",
+   "target": "core.task_runner",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/review_edit/pdf_ledger.py:30",
+   "target": "core.cad_layout",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "core/review_edit/pdf_rewrite.py:355",
+   "target": "core.cad_layout",
+   "rule": "cross_format_import"
+  },
+  {
+   "source": "api/babeldoc_plugin.py:15",
+   "target": "core.babeldoc_component_install",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/babeldoc_plugin.py:16",
+   "target": "core.pdf_component_install",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/babeldoc_plugin.py:22",
+   "target": "core.babeldoc_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/babeldoc_plugin.py:30",
+   "target": "core.pdf2docx_plugin",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/babeldoc_plugin.py:31",
+   "target": "core.pdf_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/cad_plugin.py:33",
+   "target": "core.oda_component_install",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/cad_review_service.py:18",
+   "target": "core.cad_cache",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/cad_review_service.py:19",
+   "target": "core.cad_review",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/ocr_plugin.py:17",
+   "target": "core.ocr_component_install",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/ocr_plugin.py:18",
+   "target": "core.ppocr_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/ocr_plugin.py:19",
+   "target": "core.ppocr_component_install",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/ocr_plugin.py:20",
+   "target": "core.pdf_component_install",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/ocr_plugin.py:21",
+   "target": "core.pdf_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/ocr_plugin.py:22",
+   "target": "core.pdf2docx_plugin",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/ocr_plugin.py:23",
+   "target": "core.ocr_engine",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/pdf2docx_plugin.py:17",
+   "target": "core.pdf_component_install",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/pdf2docx_plugin.py:18",
+   "target": "core.pdf2docx_plugin",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/pdf2docx_plugin.py:19",
+   "target": "core.pdf_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/pdf_components_plugin.py:16",
+   "target": "core.babeldoc_component_install",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/pdf_components_plugin.py:17",
+   "target": "core.pdf_component_install",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/pdf_components_plugin.py:18",
+   "target": "core.ppocr_component_install",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/pdf_components_plugin.py:43",
+   "target": "core.pdf_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/pdf_components_plugin.py:44",
+   "target": "core.ppocr_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/pdf_components_plugin.py:89",
+   "target": "core.pdf2docx_plugin",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/pdf_components_plugin.py:90",
+   "target": "core.pdf_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/review_ask_service.py:169",
+   "target": "core.review_edit.pdf_ledger",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/review_edit_service.py:157",
+   "target": "core.babeldoc_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/review_edit_service.py:158",
+   "target": "core.review_edit.pdf_babeldoc_rewrite",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/review_edit_service.py:251",
+   "target": "core.review_edit.pdf_ledger",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/review_edit_service.py:335",
+   "target": "core.babeldoc_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/review_edit_service.py:336",
+   "target": "core.review_edit.pdf_babeldoc_rewrite",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/review_edit_service.py:343",
+   "target": "core.review_edit.pdf_ledger",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/review_edit_service.py:482",
+   "target": "core.review_edit.pdf_rewrite",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/review_edit_service.py:585",
+   "target": "core.review_edit.pdf_ledger",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/review_edit_service.py:663",
+   "target": "core.review_edit.pdf_ledger",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/routes/cad.py:24",
+   "target": "core.cad_cache",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/routes/models.py:44",
+   "target": "core.pdf_review",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/routes/pdf_routes.py:19",
+   "target": "core.pdf_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/routes/pdf_routes.py:38",
+   "target": "core.pdf_vector.fonts",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/routes/pdf_routes.py:57",
+   "target": "core.babeldoc_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/cad.py:36",
+   "target": "core.cad_cache",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/cad.py:37",
+   "target": "core.cad_columns",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/cad.py:38",
+   "target": "core.cad_layers",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/cad.py:39",
+   "target": "core.cad_scan",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/cad.py:80",
+   "target": "core.cad_layout",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/cad.py:135",
+   "target": "core.cad_layout",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/excel.py:20",
+   "target": "core.file_scanner",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/excel.py:22",
+   "target": "core.xls_converter",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/pdf.py:46",
+   "target": "core.pdf_models",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/pdf.py:399",
+   "target": "core.pdf_review",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/pdf.py:446",
+   "target": "core.pdf_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/pdf.py:450",
+   "target": "core.pdf_component_needs",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/pdf.py:515",
+   "target": "core.ocr_engine",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/pdf.py:517",
+   "target": "core.ppocr_component",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/pdf.py:518",
+   "target": "core.pdf_vector.classify",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/word.py:20",
+   "target": "core.word_converter",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/word.py:67",
+   "target": "core.word_document",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/word.py:73",
+   "target": "core.word_document",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/surfaces/word.py:78",
+   "target": "core.word_document",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/task_manager.py:26",
+   "target": "core.pdf_models",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/task_manager.py:1445",
+   "target": "core.pdf_page_snapshot",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/task_manager.py:1493",
+   "target": "core.pdf_page_snapshot",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "api/task_manager.py:2219",
+   "target": "core.review_edit.pdf_ledger",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/pdf_word_route.py:1359",
+   "target": "core.word_converter._find_soffice",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/pdf_word_route.py:1385",
+   "target": "core.word_converter._find_soffice",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/post_write_check.py:19",
+   "target": "core.excel_coverage._is_generated_original_sheet",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/resume_detection.py:35",
+   "target": "core.word_document._normalize_word_output_name",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/unit_order.py:598",
+   "target": "core.word_document._collect_numbering_labels",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/unit_order.py:598",
+   "target": "core.word_document._detect_heading_level",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/unit_order.py:598",
+   "target": "core.word_document._heading_text",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/unit_order.py:598",
+   "target": "core.word_document._is_toc_or_field_paragraph",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/unit_order.py:598",
+   "target": "core.word_document._iter_body_block_items",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/unit_order.py:598",
+   "target": "core.word_document._paragraph_source_text",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/unit_order.py:706",
+   "target": "core.word_document._cell_source_text",
+   "rule": "format_boundary"
+  },
+  {
+   "source": "core/unit_order.py:706",
+   "target": "core.word_document._paragraph_source_text",
+   "rule": "format_boundary"
+  }
+ ],
+ "internal_private_imports": [
+  {
+   "source": "core/cad_aligned_text.py:27",
+   "target": "core.cad_layout._collect_entities",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_aligned_text.py:27",
+   "target": "core.cad_layout._float",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_aligned_text.py:27",
+   "target": "core.cad_layout._format_number",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._CellIndex",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._DESCENDER",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._MTEXT_LINE_SPACING",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._POLYLINE_NOT_FLAT",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._TextBox",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._Viewport",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._arc_chords",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._bulge_chords",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._collect_entities",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._entity_ranges",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._float",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._format_number",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._geometry",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._has_descender",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._horizontal_span",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._int",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._linetypes",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._mtext_extent",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._mtext_paragraphs",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._solid",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._style_fonts",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._table_block_names",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._to_local",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._vertical_span",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:59",
+   "target": "core.cad_layout._viewport_segments",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:91",
+   "target": "core.cad_writeback._copy",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:91",
+   "target": "core.cad_writeback._ensure_table_record",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:91",
+   "target": "core.cad_writeback._table_bounds",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:91",
+   "target": "core.cad_writeback._table_record_names",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_bilingual_v3.py:4299",
+   "target": "core.cad_text_merge._leader_segments",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._MTEXT_CHUNK_TOKEN_RE",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._MTEXT_LINE_SPACING",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._MTEXT_TOKEN_RE",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._TextEntity",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._box",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._collect_entities",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._entity_ranges",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._float",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._format_number",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._geometry",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._int",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._mtext_paragraphs",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._to_local",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:36",
+   "target": "core.cad_layout._wrap_lines",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_columns.py:550",
+   "target": "core.cad_writeback._strip_owned_extras",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layers.py:27",
+   "target": "core.cad_writeback._copy",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layers.py:27",
+   "target": "core.cad_writeback._ensure_table_record",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layers.py:27",
+   "target": "core.cad_writeback._entity_ranges",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layers.py:27",
+   "target": "core.cad_writeback._strip_owned_extras",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layers.py:27",
+   "target": "core.cad_writeback._table_bounds",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout.py:1266",
+   "target": "core.cad_writeback._strip_owned_extras",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout_core.py:24",
+   "target": "core.cad_bilingual_v3._SpatialGridIndex",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout_core.py:24",
+   "target": "core.cad_bilingual_v3._from_local",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout_core.py:24",
+   "target": "core.cad_bilingual_v3._to_local",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout_units.py:27",
+   "target": "core.cad_bilingual_v3._CoarseBoxIndex",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout_units.py:27",
+   "target": "core.cad_bilingual_v3._QUERY_MAX_CELLS",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout_units.py:27",
+   "target": "core.cad_bilingual_v3._grid_cell_range",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout_units.py:27",
+   "target": "core.cad_bilingual_v3._safe_cell_size",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout_units.py:27",
+   "target": "core.cad_bilingual_v3._slack",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout_units.py:35",
+   "target": "core.cad_layout._collect_entities",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_layout_units.py:35",
+   "target": "core.cad_layout._style_fonts",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._TextEntity",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._box",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._collect_entities",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._entity_ranges",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._float",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._format_number",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._horizontal_span",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._line_segments",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._mtext_extent",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._mtext_paragraphs",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._mtext_raw",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._table_block_names",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._vertical_span",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._write_mtext_content",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_list_layout.py:30",
+   "target": "core.cad_layout._write_size",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._MTEXT_WIDTH_CODE_RE",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._PAD_EM",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._RoomFinder",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._TextBox",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._TextEntity",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._allowed_width",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._collect_entities",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._format_number",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._horizontal_span",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._local",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._mtext_extent",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._mtext_paragraphs",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._mtext_raw",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._pick_scale",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._splits",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._table_block_names",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._vertical_span",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_loose_mtext.py:24",
+   "target": "core.cad_layout._write_mtext_size",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_notes_layout.py:35",
+   "target": "core.cad_layout._TextEntity",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_notes_layout.py:35",
+   "target": "core.cad_layout._box",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_notes_layout.py:35",
+   "target": "core.cad_layout._clip",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_notes_layout.py:35",
+   "target": "core.cad_layout._to_local",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_review.py:25",
+   "target": "core.cad_translation._has_translatable_content",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_source_shrink.py:48",
+   "target": "core.cad_layout._local",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_text_merge.py:31",
+   "target": "core.cad_layout._TextEntity",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_text_merge.py:31",
+   "target": "core.cad_layout._box",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_text_merge.py:31",
+   "target": "core.cad_layout._clip",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_text_merge.py:31",
+   "target": "core.cad_layout._collect_entities",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_text_merge.py:31",
+   "target": "core.cad_layout._entity_ranges",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_text_merge.py:31",
+   "target": "core.cad_layout._geometry",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_text_merge.py:31",
+   "target": "core.cad_layout._local",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_text_merge.py:163",
+   "target": "core.cad_bilingual_v3._SegmentBoxIndex",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_text_merge.py:172",
+   "target": "core.cad_bilingual_v3._local_rect_world_aabb",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_text_merge.py:454",
+   "target": "core.cad_bilingual_v3._SegmentBoxIndex",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_translation.py:124",
+   "target": "core.cad_writeback._entity_ranges",
+   "format": "cad"
+  },
+  {
+   "source": "core/cad_translation.py:155",
+   "target": "core.cad_control_codes._find_stack_separator",
+   "format": "cad"
+  },
+  {
+   "source": "core/office_graphics.py:26",
+   "target": "core.pptx_text._Context",
+   "format": "office"
+  },
+  {
+   "source": "core/office_graphics.py:26",
+   "target": "core.pptx_text._is_cjk",
+   "format": "office"
+  },
+  {
+   "source": "core/ppt_converter.py:444",
+   "target": "core.word_converter._find_soffice",
+   "format": "office"
+  },
+  {
+   "source": "core/pptx_charts.py:47",
+   "target": "core.pptx_text._Context",
+   "format": "office"
+  },
+  {
+   "source": "core/pptx_charts.py:47",
+   "target": "core.pptx_text._parse",
+   "format": "office"
+  },
+  {
+   "source": "core/pptx_charts.py:47",
+   "target": "core.pptx_text._protected",
+   "format": "office"
+  },
+  {
+   "source": "core/pptx_charts.py:47",
+   "target": "core.pptx_text._r",
+   "format": "office"
+  },
+  {
+   "source": "core/pptx_charts.py:47",
+   "target": "core.pptx_text._serialize",
+   "format": "office"
+  },
+  {
+   "source": "core/pptx_smartart.py:34",
+   "target": "core.pptx_text._Context",
+   "format": "office"
+  },
+  {
+   "source": "core/pptx_smartart.py:34",
+   "target": "core.pptx_text._parse",
+   "format": "office"
+  },
+  {
+   "source": "core/pptx_smartart.py:34",
+   "target": "core.pptx_text._protected",
+   "format": "office"
+  },
+  {
+   "source": "core/pptx_smartart.py:34",
+   "target": "core.pptx_text._r",
+   "format": "office"
+  },
+  {
+   "source": "core/pptx_smartart.py:34",
+   "target": "core.pptx_text._serialize",
+   "format": "office"
+  },
+  {
+   "source": "core/word_code.py:123",
+   "target": "core.word_document._cell_source_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_code.py:123",
+   "target": "core.word_document._iter_unique_table_cells",
+   "format": "office"
+  },
+  {
+   "source": "core/word_code.py:123",
+   "target": "core.word_document._paragraph_source_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._append_translation_to_cell",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._apply_cell_review_mark",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._apply_content_control_translations",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._apply_paragraph_review_mark",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._apply_revision_translations",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._apply_story_translations",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._atomic_docx_writer",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._cell_has_review_highlight",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._cell_text_paragraphs",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._copy_math_to_translation",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._ensure_owner_writable",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._insert_translation_paragraph_after",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._is_toc_or_field_paragraph",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._iter_cell_direct_paragraphs",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._iter_unique_table_cells",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._normalize_existing_highlight_policy",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._normalize_review_mark_colors",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._normalize_review_marks",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._normalize_word_output_name",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._paragraph_has_field",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._paragraph_has_review_highlight",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._paragraph_source_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._replace_cell_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._replace_paragraph_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._replace_paragraph_text_around_fields",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._review_mark_highlight_values",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._revision_layout",
+   "format": "office"
+  },
+  {
+   "source": "core/word_coverage.py:42",
+   "target": "core.word_document._sanitize_filename_fragment",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:254",
+   "target": "core.word_document._is_toc_or_field_paragraph",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:254",
+   "target": "core.word_document._is_translatable_source",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:254",
+   "target": "core.word_document._paragraph_source_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:290",
+   "target": "core.word_document._apply_paragraph_review_mark",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:290",
+   "target": "core.word_document._insert_translation_paragraph_after",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:290",
+   "target": "core.word_document._paragraph_has_field",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:290",
+   "target": "core.word_document._replace_paragraph_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:290",
+   "target": "core.word_document._replace_paragraph_text_around_fields",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:290",
+   "target": "core.word_document._resolve_translation",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:462",
+   "target": "core.word_document._apply_paragraph_review_mark",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:462",
+   "target": "core.word_document._copy_run_shape",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:587",
+   "target": "core.word_document._paragraph_effective_half_points",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:739",
+   "target": "core.word_document._paragraph_effective_half_points",
+   "format": "office"
+  },
+  {
+   "source": "core/word_embedded_text.py:739",
+   "target": "core.word_document._rpr_half_points",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._CHINESE_NUMBER_FORMATS",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._LABEL_SEPARATORS",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._format_numbering_label",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._get_paragraph_numbering_info",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._materialize_numbering_indent",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._paragraph_source_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._prepend_paragraph_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._read_numbering_level_definition",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._remove_paragraph_numbering",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._sort_paragraph_properties",
+   "format": "office"
+  },
+  {
+   "source": "core/word_numbering.py:37",
+   "target": "core.word_document._to_int",
+   "format": "office"
+  },
+  {
+   "source": "core/word_positions.py:95",
+   "target": "core.word_document._HAND_TYPED_TOC_LEADER_RE",
+   "format": "office"
+  },
+  {
+   "source": "core/word_positions.py:95",
+   "target": "core.word_document._collect_numbering_labels",
+   "format": "office"
+  },
+  {
+   "source": "core/word_positions.py:95",
+   "target": "core.word_document._detect_heading_level",
+   "format": "office"
+  },
+  {
+   "source": "core/word_positions.py:95",
+   "target": "core.word_document._heading_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_positions.py:95",
+   "target": "core.word_document._is_toc_or_field_paragraph",
+   "format": "office"
+  },
+  {
+   "source": "core/word_positions.py:95",
+   "target": "core.word_document._paragraph_source_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_positions.py:193",
+   "target": "core.word_document._iter_unique_table_cells",
+   "format": "office"
+  },
+  {
+   "source": "core/word_positions.py:266",
+   "target": "core.word_document._iter_unique_table_cells",
+   "format": "office"
+  },
+  {
+   "source": "core/word_positions.py:276",
+   "target": "core.word_embedded_text._inside_fallback",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:115",
+   "target": "core.word_document._is_toc_content_control",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:174",
+   "target": "core.word_document._is_toc_or_field_paragraph",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:478",
+   "target": "core.word_document._is_translatable_source",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:509",
+   "target": "core.word_inline_marks._no_word_spaces",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:723",
+   "target": "core.word_document._insert_translation_paragraph_after",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:736",
+   "target": "core.word_document._drop_emptied_hyperlinks",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:784",
+   "target": "core.word_document._insert_translation_paragraph_after",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:784",
+   "target": "core.word_document._is_translatable_source",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:784",
+   "target": "core.word_document._paragraph_has_field",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:784",
+   "target": "core.word_document._replace_paragraph_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:784",
+   "target": "core.word_document._resolve_translation",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1007",
+   "target": "core.word_document._is_toc_or_field_paragraph",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1007",
+   "target": "core.word_document._is_translatable_source",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1007",
+   "target": "core.word_document._paragraph_source_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1062",
+   "target": "core.word_document._insert_translation_paragraph_after",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1062",
+   "target": "core.word_document._is_toc_or_field_paragraph",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1062",
+   "target": "core.word_document._is_translatable_source",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1062",
+   "target": "core.word_document._paragraph_has_field",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1062",
+   "target": "core.word_document._paragraph_source_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1062",
+   "target": "core.word_document._replace_paragraph_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1062",
+   "target": "core.word_document._replace_paragraph_text_around_fields",
+   "format": "office"
+  },
+  {
+   "source": "core/word_revisions.py:1062",
+   "target": "core.word_document._resolve_translation",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:198",
+   "target": "core.word_batching._join_translated_parts",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:198",
+   "target": "core.word_batching._split_long_word_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._POST_WRITE_COVERAGE_ISSUE_LIMIT",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._WORD_ISSUE_SEVERITY_LABELS",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._WORD_REVIEW_MARK_PRIORITY",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._add_quality_issues",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._append_post_write_coverage_issues",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._append_residual_cjk_issues",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._apply_mixed_language_word_results",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._build_source_excerpt",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._build_translation_scope_lines",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._format_location_label",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._format_output_location_label",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._merge_sentences",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._set_review_mark",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._word_cell_line_mismatch_issue",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._word_write_issue",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:219",
+   "target": "core.word_quality_report._write_word_quality_report",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._CJK_RE",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._FOREIGN_RUN_RES",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._FOREIGN_SCRIPTS",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._FOREIGN_SCRIPT_RES",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._MainTranslationDrainGate",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._SEMANTIC_MIN_LENGTH_RATIO",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._SEMANTIC_RESIDUAL_CJK_COUNT_BLOCK",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._SEMANTIC_RESIDUAL_CJK_RATIO_BLOCK",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._SEMANTIC_VERDICT_EQUIVALENT",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._SEMANTIC_VERDICT_LABELS",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._SEMANTIC_VERDICT_NOT_EQUIVALENT",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._SEMANTIC_VERDICT_UNCERTAIN",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._SemanticArbitrationResult",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._TARGET_SCRIPTS",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._WordRecoveryOutcome",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._WordRecoveryPool",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._WordRecoveryState",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._WordRecoveryTicket",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._WordRetryEvaluation",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._build_semantic_arbitration_prompt",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._candidate_validation_text",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._evaluate_word_translation",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._iter_source_location_labels",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._run_semantic_arbitration",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._semantic_candidate_is_eligible",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._semantic_review_validation",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._source_position_count",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._sources_position_count",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._unexpected_script_fragments",
+   "format": "office"
+  },
+  {
+   "source": "core/word_task_runner.py:237",
+   "target": "core.word_recovery_pool._unexpected_script_issue",
+   "format": "office"
+  },
+  {
+   "source": "core/xls_converter.py:154",
+   "target": "core.word_converter._find_soffice",
+   "format": "office"
+  },
+  {
+   "source": "core/xls_converter.py:194",
+   "target": "core.word_converter._find_soffice",
+   "format": "office"
+  },
+  {
+   "source": "core/xlsx_charts.py:188",
+   "target": "core.xlsx_embedded_text._note_review",
+   "format": "office"
+  },
+  {
+   "source": "core/xlsx_embedded_text.py:35",
+   "target": "core.xlsx_patcher._ILLEGAL_XML_CHAR_RE",
+   "format": "office"
+  },
+  {
+   "source": "core/xlsx_embedded_text.py:35",
+   "target": "core.xlsx_patcher._Package",
+   "format": "office"
+  },
+  {
+   "source": "core/xlsx_embedded_text.py:35",
+   "target": "core.xlsx_patcher._parse",
+   "format": "office"
+  },
+  {
+   "source": "core/xlsx_embedded_text.py:35",
+   "target": "core.xlsx_patcher._rels_path",
+   "format": "office"
+  },
+  {
+   "source": "core/xlsx_embedded_text.py:35",
+   "target": "core.xlsx_patcher._resolve_part",
+   "format": "office"
+  },
+  {
+   "source": "core/xlsx_embedded_text.py:35",
+   "target": "core.xlsx_patcher._serialize",
+   "format": "office"
+  },
+  {
+   "source": "core/xlsx_patcher.py:2969",
+   "target": "core.excel_sheet_naming._rewrite_formula",
+   "format": "office"
+  },
+  {
+   "source": "core/xlsx_patcher.py:2996",
+   "target": "core.excel_sheet_naming._rewrite_part",
+   "format": "office"
+  },
+  {
+   "source": "core/babeldoc_component.py:34",
+   "target": "core.pdf_component._sidecar_command",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_babeldoc_check.py:158",
+   "target": "core.pdf_layout_loss._SCRIPT_SHIFT",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_babeldoc_check.py:158",
+   "target": "core.pdf_layout_loss._SCRIPT_SIZE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_babeldoc_check.py:170",
+   "target": "core.pdf_layout_loss._SCRIPT_SIZE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_babeldoc_check.py:276",
+   "target": "core.pdf_babeldoc_geometry._SCRIPTS",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_babeldoc_check.py:276",
+   "target": "core.pdf_babeldoc_geometry._TARGET_SCRIPTS",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_babeldoc_pages.py:24",
+   "target": "core.pdf_models._PreparedPdfFile",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_babeldoc_pages.py:206",
+   "target": "core.pdf_word_segments._extract_pdf_pages",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_generation.py:811",
+   "target": "core.pdf_image_ocr_patch._box_valid",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_generation.py:811",
+   "target": "core.pdf_image_ocr_patch._has_unverified_ocr_numbers",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_number_guard.py:23",
+   "target": "core.pdf_vector.common._ARABIC_DIGITS",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._COMMA_PAIR_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._DIGITS_ONLY_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._KG_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._NUM_KG_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._NUM_TON_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._STANDALONE_KG_LINE_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._STANDALONE_TON_LINE_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._TON_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._normalize_for_numbers",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._strict_num_key",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:167",
+   "target": "core.pdf_models._PDF_PAGE_REGENERABLE_STATUSES",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:167",
+   "target": "core.pdf_models._PDF_PAGE_SKIPPABLE_STATUSES",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:167",
+   "target": "core.pdf_models._PreparedPdfFile",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:209",
+   "target": "core.pdf_word_segments._extract_pdf_pages",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._completed_image_file_count",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._completed_pdf_file_count",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._done_kpi",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._escape_table",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._file_record_to_result",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._finished_page_count",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._finished_page_numbers",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._format_file_size",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._generated_progress_label",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._last_contiguous_finished_page",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._last_finished_page_label",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._no_usable_translated_pages_error",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._page_archive_stem",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._page_progress_label",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._page_review_issue_text",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._pdf_artifact_label",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._pdf_file_material_paths",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._pdf_file_status_label",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._pdf_status_label",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._pending_inplace_page_count",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._real_generated_page_count",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._record_has_usable_translated_pages",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._record_is_fully_skipped_oversize",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._record_translated_nothing",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._review_failure_summary",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._review_feedback_text",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._summary_issues",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._summary_terminal_reason",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._summary_terminal_reason_label",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._summary_to_manifest",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._summary_to_report",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._task_image_review",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._unfinished_image_file_count",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._unfinished_pdf_file_count",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:222",
+   "target": "core.pdf_task_report._unstarted_page_count",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_translation.py:643",
+   "target": "core.pdf_routes._text_lines",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_layout_first.py:23",
+   "target": "core.pdf_route_pick._check_single_pages",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_page_text_list.py:107",
+   "target": "core.pdf_vector.runner._PACKS",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_page_text_list.py:107",
+   "target": "core.pdf_vector.runner._READER_SCRIPTS",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_vector/cjk_ocr.py:210",
+   "target": "core.ppocr_engine._cv2",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_vector/cjk_ocr.py:467",
+   "target": "core.ppocr_engine._cv2",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_vector/qa.py:21",
+   "target": "core.pdf_vector.writeback._item_geom",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_vector/qa.py:21",
+   "target": "core.pdf_vector.writeback._kept_native",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_bars.py:21",
+   "target": "core.pdf_word_shading._PageChars",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_bars.py:21",
+   "target": "core.pdf_word_shading._cell_fill",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_bars.py:21",
+   "target": "core.pdf_word_shading._differs",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_bars.py:21",
+   "target": "core.pdf_word_shading._keys",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_bars.py:21",
+   "target": "core.pdf_word_shading._own_paragraphs",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_bars.py:21",
+   "target": "core.pdf_word_shading._paragraph_text",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_char_order.py:23",
+   "target": "core.pdf_word_rules._alignment",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_char_order.py:23",
+   "target": "core.pdf_word_rules._page_chars",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_char_order.py:23",
+   "target": "core.pdf_word_rules._positions",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_figures.py:23",
+   "target": "core.pdf_word_shading._compact",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_figures.py:82",
+   "target": "core.pdf_word_lines._full_alignment",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_figures.py:83",
+   "target": "core.pdf_word_rules._page_chars",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_figures.py:83",
+   "target": "core.pdf_word_rules._positions",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_follow.py:102",
+   "target": "core.pdf_word_fit._anchors",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_follow.py:102",
+   "target": "core.pdf_word_fit._tails",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_grid.py:31",
+   "target": "core.pdf_word_rules._alignment",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_grid.py:31",
+   "target": "core.pdf_word_rules._page_chars",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_grid.py:31",
+   "target": "core.pdf_word_rules._positions",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_lines.py:42",
+   "target": "core.pdf_word_rules._MIN_MATCH",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_lines.py:42",
+   "target": "core.pdf_word_rules._alignment",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_lines.py:42",
+   "target": "core.pdf_word_rules._page_chars",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_lines.py:42",
+   "target": "core.pdf_word_rules._plain_run",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_lines.py:42",
+   "target": "core.pdf_word_rules._positions",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_lines.py:42",
+   "target": "core.pdf_word_rules._split",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_segments.py:17",
+   "target": "core.pdf_models._PreparedPdfFile",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_segments.py:161",
+   "target": "core.pdf_word_route._pdf_page_count",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_segments.py:384",
+   "target": "core.pdf_word_route._pdf_page_count",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_segments.py:463",
+   "target": "core.pdf_image_translation._load_pdfium",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_word_segments.py:492",
+   "target": "core.pdf_image_translation._load_pdfium",
+   "format": "pdf"
+  },
+  {
+   "source": "core/ppocr_component.py:31",
+   "target": "core.pdf_component._sidecar_command",
+   "format": "pdf"
+  },
+  {
+   "source": "core/review_edit/pdf_babeldoc_rewrite.py:560",
+   "target": "core.pdf_route_pick._remove_stray_rules",
+   "format": "pdf"
+  },
+  {
+   "source": "core/review_edit/pdf_rewrite.py:736",
+   "target": "core.pdf_vector.runner._qa_reason",
+   "format": "pdf"
+  },
+  {
+   "source": "core/review_edit/pdf_rewrite.py:736",
+   "target": "core.pdf_vector.runner._rows_that_removed_graphics",
+   "format": "pdf"
+  }
+ ]
+}

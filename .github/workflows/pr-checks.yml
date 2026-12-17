@@ -109,6 +109,9 @@ jobs:
       # 循环依赖只许减少（AGENTS.md §2）：环里不许多边，函数内 import 不许变多。
       - name: No new import cycles or function-level imports
         run: python scripts/check_import_cycles.py
+      # 格式隔离只许收紧（AGENTS.md §2）：核心不引用格式、格式互不引用、格式外只走公开入口且不用私有名。
+      - name: No new format isolation violations
+        run: python scripts/check_format_isolation.py
       # 文档不过时（AGENTS.md §11）：现行文档指向的文件必须存在，生成的表和代码一致；
       # PR 里改了关键代码而对应文档没动会报红（提交说明里写「docs-ok: 原因」放行）。
       - name: Documents match the code
