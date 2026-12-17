@@ -4,20 +4,17 @@
 pdfium 每导入一页又复制一份。"""
 from __future__ import annotations
 
-import re
 import tempfile
 import unittest
 from pathlib import Path
 
 import pytest
 
+from tests._pdf_id_norm import strip_pdf_id
+
 fitz = pytest.importorskip("fitz")
 
 _CJK_FONT = Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc")
-# 文件标识的第二段每次存盘都重新生成，比字节时去掉。MuPDF 按内容把它写成 <十六进制> 或 (字面串)，
-# 随机字节里可打印的多时是后者，以前只认前者，CI 上偶发对不上。
-_ID_PART = rb"(?:<[0-9A-Fa-f]*>|\((?:\\.|[^\\)])*\))"
-_FILE_ID = re.compile(rb"/ID\s*\[\s*" + _ID_PART + rb"\s*" + _ID_PART + rb"\s*\]", re.DOTALL)
 
 
 def _same_as_garbage4(test: unittest.TestCase, path: Path) -> None:
@@ -28,7 +25,7 @@ def _same_as_garbage4(test: unittest.TestCase, path: Path) -> None:
     with fitz.open(str(path), filetype="pdf") as doc:
         doc.save(str(expected), garbage=4, deflate=True)
     test.assertTrue(merge_identical_objects(path))
-    test.assertEqual(_FILE_ID.sub(b"", path.read_bytes()), _FILE_ID.sub(b"", expected.read_bytes()))
+    test.assertEqual(strip_pdf_id(path.read_bytes()), strip_pdf_id(expected.read_bytes()))
 
 
 def _font() -> Path | None:

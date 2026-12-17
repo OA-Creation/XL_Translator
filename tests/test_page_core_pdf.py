@@ -24,6 +24,7 @@ from core.term_session import DocumentTermMemory
 from core.text_translation_service import TranslationResults
 from core.translation_core.hooks import PAGE_POSITION_ORDER, DedupScope, Hook
 from core.translation_core.registry import REGISTRY, TaskFacts, check_registry, step_sheet
+from tests._pdf_id_norm import strip_pdf_id
 
 TM_SETTINGS = SimpleNamespace(
     apply_in_sentences=True,
@@ -256,7 +257,7 @@ class PageFlowWholePageTests(unittest.TestCase):
         text = json.dumps({"rows": manifest["rows"], "summary": manifest["summary"], "calls": model.calls},
                           ensure_ascii=False, default=str)
         # 文件标识（/ID）每次保存随机生成，不算内容
-        pdf = re.sub(rb"/ID\s*\[<[0-9A-Fa-f]+>\s*<[0-9A-Fa-f]+>\]", b"/ID[]", Path(res.output_pdf).read_bytes())
+        pdf = strip_pdf_id(Path(res.output_pdf).read_bytes())
         return pdf, re.sub(r"/(first|second)/", "/", text)
 
     def test_whole_page_output_is_identical(self) -> None:
