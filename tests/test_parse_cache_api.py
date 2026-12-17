@@ -505,6 +505,157 @@ def test_mark_disk_denied_is_format_neutral_bounded_and_cleared_with_memory_cach
     assert parse_cache.disk_cache_allowed(p4) is True
 
 
+def test_task_scope_propagates_should_stop_to_singleflight_waiters(tmp_path: Path):
+    src = _source(tmp_path, "shared.docx")
+    cache = SharedParseCache(root=tmp_path / "cache")
+    leader_started = threading.Event()
+    release_leader = threading.Event()
+    waiter_stop = threading.Event()
+    waiter_error: list[BaseException] = []
+
+    def slow_compute():
+        leader_started.set()
+        release_leader.wait(5)
+        return {"ok": True}
+
+    leader = threading.Thread(
+        target=lambda: cache.get_or_compute("t.facts", src, "v1", {}, slow_compute)
+    )
+    leader.start()
+    assert leader_started.wait(2)
+
+    def run_waiter():
+        with parse_cache.task_scope(should_stop=waiter_stop.is_set):
+            try:
+                cache.get_or_compute("t.facts", src, "v1", {}, lambda: {"ok": False})
+            except BaseException as exc:  # noqa: BLE001 - captured for assertion
+                waiter_error.append(exc)
+
+    waiter = threading.Thread(target=run_waiter)
+    waiter.start()
+    time.sleep(0.05)
+    t0 = time.monotonic()
+    waiter_stop.set()
+    waiter.join(timeout=2)
+    elapsed = time.monotonic() - t0
+    release_leader.set()
+    leader.join(timeout=2)
+
+    assert not waiter.is_alive()
+    assert elapsed < 1.0
+    assert len(waiter_error) == 1
+    assert isinstance(waiter_error[0], parse_cache.SingleFlightCancelled)
+
+    # Exiting task_scope restores the default (None), and file copy waits also observe task_scope.
+    src2 = _source(tmp_path, "shared2.doc")
+    leader2_started = threading.Event()
+    release_leader2 = threading.Event()
+    waiter2_stop = threading.Event()
+    waiter2_error: list[BaseException] = []
+
+    def slow_file_build(dest: Path):
+        leader2_started.set()
+        release_leader2.wait(5)
+        dest.write_bytes(b"converted")
+        return {"ok": True}
+
+    leader2 = threading.Thread(
+        target=lambda: cache.get_or_build_file_copy(
+            "t.conv", src2, "v1", {}, tmp_path / "l2.docx", slow_file_build, ext="docx"
+        )
+    )
+    leader2.start()
+    assert leader2_started.wait(2)
+
+    def run_waiter2():
+        with parse_cache.task_scope(should_stop=waiter2_stop.is_set):
+            try:
+                cache.get_or_build_file_copy(
+                    "t.conv",
+                    src2,
+                    "v1",
+                    {},
+                    tmp_path / "w2.docx",
+                    lambda p: {"ok": False},
+                    ext="docx",
+                )
+            except BaseException as exc:  # noqa: BLE001 - captured for assertion
+                waiter2_error.append(exc)
+
+    waiter2 = threading.Thread(target=run_waiter2)
+    waiter2.start()
+    time.sleep(0.05)
+    waiter2_stop.set()
+    waiter2.join(timeout=2)
+    release_leader2.set()
+    leader2.join(timeout=2)
+
+    assert not waiter2.is_alive()
+    assert len(waiter2_error) == 1
+    assert isinstance(waiter2_error[0], parse_cache.SingleFlightCancelled)
+
+
+def test_waiter_fallback_respects_should_stop_on_uncacheable_leader(tmp_path: Path):
+    src = _source(tmp_path, "degraded.xls")
+    cache = SharedParseCache(root=tmp_path / "cache")
+    leader_started = threading.Event()
+    release_leader = threading.Event()
+    waiter_stop = threading.Event()
+    waiter_computed = False
+    waiter_error: list[BaseException] = []
+
+    def leader_compute():
+        leader_started.set()
+        release_leader.wait(5)
+        # Leader sets waiter_stop right as it returns a non-cacheable result so the waiter
+        # wakes up from SingleFlight, misses lookup, and must check should_stop before fallback.
+        waiter_stop.set()
+        return {"cacheable": False}
+
+    def waiter_compute():
+        nonlocal waiter_computed
+        waiter_computed = True
+        return {"cacheable": True}
+
+    leader = threading.Thread(
+        target=lambda: cache.get_or_compute(
+            "t.facts",
+            src,
+            "v1",
+            {},
+            leader_compute,
+            cacheable=lambda v: bool(v.get("cacheable")),
+        )
+    )
+    leader.start()
+    assert leader_started.wait(2)
+
+    def run_waiter():
+        try:
+            cache.get_or_compute(
+                "t.facts",
+                src,
+                "v1",
+                {},
+                waiter_compute,
+                cacheable=lambda v: bool(v.get("cacheable")),
+                should_stop=waiter_stop.is_set,
+            )
+        except BaseException as exc:  # noqa: BLE001 - captured for assertion
+            waiter_error.append(exc)
+
+    waiter = threading.Thread(target=run_waiter)
+    waiter.start()
+    time.sleep(0.05)
+    release_leader.set()
+    leader.join(timeout=2)
+    waiter.join(timeout=2)
+
+    assert not waiter_computed
+    assert len(waiter_error) == 1
+    assert isinstance(waiter_error[0], parse_cache.SingleFlightCancelled)
+
+
 def test_parse_cache_does_not_import_its_users():
     source = Path(parse_cache.__file__).read_text(encoding="utf-8")
     assert "core.source_stats" not in source and "pdf_routes" not in source

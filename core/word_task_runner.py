@@ -160,7 +160,7 @@ from core.header_footer_channel import (
 from docx import Document
 
 from core import office_parse_cache, word_document
-from core.parse_cache import task_scope
+from core.parse_cache import SingleFlightCancelled, task_scope
 from core.word_document import (
     WordFileItem,
     WordFrontMatterBoundary,
@@ -454,6 +454,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         self._word_facts_session = office_parse_cache.WordFactsSession(
             protect_front_matter=self._protect_front_matter,
             revision_mode=self._revision_mode,
+            should_stop=self.stop_requested,
         )
         self._resume_output_dir = Path(resume_output_dir) if resume_output_dir else None
         # 同一批任务共用的输出文件夹；设了就不再新建自己的。
@@ -810,13 +811,14 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
 
     def _run(self) -> None:
-        with task_scope():
+        with task_scope(should_stop=self.stop_requested):
             self._run_task()
 
     def _run_task(self) -> None:
         self._word_facts_session = office_parse_cache.WordFactsSession(
             protect_front_matter=self._protect_front_matter,
             revision_mode=self._revision_mode,
+            should_stop=self.stop_requested,
         )
         start_ts = datetime.now()
         settings = self._settings
@@ -1345,6 +1347,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             self._log("OK", "全部 Word 文件已生成")
         except TaskStopped as exc:
             stopped_message = str(exc)
+        except SingleFlightCancelled:
+            stopped_message = "任务已停止"
         except ApiKeyTemporarilyUnavailableError as exc:
             fatal_error_message = str(exc)
         except Exception as exc:  # noqa: BLE001 - 兜底：没有它线程会静默死亡
@@ -2821,6 +2825,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                     allow_doc_fallback=self._allow_doc_fallback,
                     protect_front_matter=self._protect_front_matter,
+                    should_stop=self.stop_requested,
                 )
                 process_path = prepared.path
                 converted_temp_paths.extend(prepared.temp_paths)
@@ -3141,6 +3146,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             self._log("INFO", f"  → {file_item.name}：{len(text_set)} 处待翻译段落位置")
             self._task_logger.file_collected(file_item.name, len(text_set), elapsed)
             self._file_progress.emit(file_item.path, "waiting", "translate")
+        except SingleFlightCancelled:
+            raise TaskStopped("任务已停止") from None
         except Exception as exc:
             if len(process_paths) < index + 1:
                 process_paths.append(file_item.path)
@@ -3560,6 +3567,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         session = getattr(self, "_word_facts_session", None) or office_parse_cache.WordFactsSession(
             protect_front_matter=getattr(self, "_protect_front_matter", False),
             revision_mode=getattr(self, "_revision_mode", "skip"),
+            should_stop=getattr(self, "stop_requested", None),
         )
 
         def _read_direct() -> list[str]:
@@ -4231,6 +4239,7 @@ def _prepare_word_source_for_translation(
     # api/surfaces/word.py 的 saved_request_defaults）。关掉这个选项的调用方必须显式传
     # False——否则受保护的封面会被编号扁平化改写，跟没保护一样。
     protect_front_matter: bool = True,
+    should_stop: Callable[[], bool] | None = None,
 ) -> _PreparedWordSource:
     """预处理一份 Word 源文件，中途失败时把本次已生成的临时 docx 一并删掉。
 
@@ -4248,6 +4257,7 @@ def _prepare_word_source_for_translation(
             allow_doc_fallback=allow_doc_fallback,
             temp_paths=temp_paths,
             protect_front_matter=protect_front_matter,
+            should_stop=should_stop,
         )
     except BaseException:
         # 停止信号、Ctrl-C 也是中途抛出，同样得先回收再往外抛。
@@ -4266,6 +4276,7 @@ def _build_prepared_word_source(
     allow_doc_fallback: bool,
     temp_paths: list[Path],
     protect_front_matter: bool,
+    should_stop: Callable[[], bool] | None = None,
 ) -> _PreparedWordSource:
     fallback_messages: list[str] = []
     process_path = source_path
@@ -4301,8 +4312,16 @@ def _build_prepared_word_source(
             protect_front_matter=protect_front_matter,
             keep_numbering=True,
         )
-        # 从 PDF 复制过来的段落里，句中折行的手动换行先换成空格，模型才拿得到整句
-        joined = join_wrapped_line_breaks_in_file(norm.path)
+        temp_paths.append(norm.path)
+        try:
+            # 从 PDF 复制过来的段落里，句中折行的手动换行先换成空格，模型才拿得到整句
+            joined = join_wrapped_line_breaks_in_file(norm.path)
+        except BaseException:
+            try:
+                norm.path.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.debug(f"清理预处理临时 Word 文件失败 {norm.path}：{exc}")
+            raise
         return norm.path, {
             "schema": 1,
             "has_automatic_numbering": bool(has_num),
@@ -4317,6 +4336,7 @@ def _build_prepared_word_source(
         protect_front_matter=protect_front_matter,
         dest_factory=lambda: word_document.temp_docx_path(source_path),
         builder=_build_prepared,
+        should_stop=should_stop,
     )
     process_path = prepared_path
     temp_paths.append(prepared_path)
