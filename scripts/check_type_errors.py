@@ -31,10 +31,11 @@ def _git(*args: str) -> str:
 def _changed_python_files(base: str) -> tuple[list[str], list[str], dict[str, str]]:
     """返回 (now_paths, before_paths, new_to_old_rename_map)。
 
-    用 `-M --name-status --diff-filter=AMRD` 跟踪纯重命名（`git mv`）和删除：
-    搬家文件在基线工作树里按旧路径查 pyright，避免把原样带过去的老错误误算成新增。
+    用 `-M --name-status --diff-filter=AMR` 仅跟踪新增/修改/重命名（删除文件 D 不计入基线，
+    避免删掉老文件抵消别处新增的类型错误）：把业务文件重命名到新路径时，在基线工作树里按
+    旧路径查 pyright，避免把原样带过去的老错误误算成新增。
     """
-    out = _git("diff", "-M", "--name-status", "--diff-filter=AMRD", base, "--", "*.py")
+    out = _git("diff", "-M", "--name-status", "--diff-filter=AMR", base, "--", "*.py")
     now_paths: list[str] = []
     before_paths: list[str] = []
     rename_map: dict[str, str] = {}
@@ -45,15 +46,11 @@ def _changed_python_files(base: str) -> tuple[list[str], list[str], dict[str, st
         status = parts[0]
         if status.startswith("R") and len(parts) >= 3:
             old, new = parts[1], parts[2]
-            if not old.startswith(SKIP_PREFIXES):
-                before_paths.append(old)
             if not new.startswith(SKIP_PREFIXES):
                 now_paths.append(new)
                 if not old.startswith(SKIP_PREFIXES):
+                    before_paths.append(old)
                     rename_map[new] = old
-        elif status == "D" and len(parts) >= 2:
-            if not parts[1].startswith(SKIP_PREFIXES):
-                before_paths.append(parts[1])
         elif status == "A" and len(parts) >= 2:
             if not parts[1].startswith(SKIP_PREFIXES):
                 now_paths.append(parts[1])
@@ -80,11 +77,13 @@ def _errors(root: str, files: list[str]) -> dict[str, list[dict]]:
         raise SystemExit(f"pyright 没有输出结果：\n{result.stdout[-2000:]}\n{result.stderr[-2000:]}")
     by_file: dict[str, list[dict]] = {path: [] for path in present}
     prefix = os.path.realpath(root) + os.sep
+    prefix_norm = os.path.normcase(prefix)
     for item in payload.get("generalDiagnostics", []):
         if item.get("severity") != "error":
             continue
         path = os.path.realpath(item["file"])
-        rel = path[len(prefix):] if path.startswith(prefix) else path
+        rel = path[len(prefix):] if os.path.normcase(path).startswith(prefix_norm) else path
+        rel = rel.replace("\\", "/")
         if rel in by_file:
             by_file[rel].append(item)
     return by_file

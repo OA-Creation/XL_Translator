@@ -33,11 +33,12 @@ def _merge_base(base: str) -> str:
 def _changed_python_files(base: str) -> tuple[list[str], list[str], dict[str, str]]:
     """返回 (now_paths, before_paths, new_to_old_rename_map)。
 
-    用 `-M --name-status --diff-filter=AMRD` 跟踪纯重命名（`git mv`）和删除：
-    把老文件原样搬到新路径时，基线里按旧路径计旧数、现况里按新路径计新数，不把旧错误误算成新增。
+    用 `-M --name-status --diff-filter=AMR` 仅跟踪新增/修改/重命名（删除文件 D 不计入基线，
+    避免删掉老文件抵消别处新增的违规）：把业务文件重命名到新路径时，基线里按旧路径计旧数、
+    现况里按新路径计新数，不把原样搬过去的老写法误算成新增。
     """
     out = subprocess.run(
-        ["git", "diff", "-M", "--name-status", "--diff-filter=AMRD", base, "--", "*.py"],
+        ["git", "diff", "-M", "--name-status", "--diff-filter=AMR", base, "--", "*.py"],
         check=True,
         capture_output=True,
         text=True,
@@ -52,15 +53,11 @@ def _changed_python_files(base: str) -> tuple[list[str], list[str], dict[str, st
         status = parts[0]
         if status.startswith("R") and len(parts) >= 3:
             old, new = parts[1], parts[2]
-            if not old.startswith(SKIP_PREFIXES):
-                before_paths.append(old)
             if not new.startswith(SKIP_PREFIXES):
                 now_paths.append(new)
                 if not old.startswith(SKIP_PREFIXES):
+                    before_paths.append(old)
                     rename_map[new] = old
-        elif status == "D" and len(parts) >= 2:
-            if not parts[1].startswith(SKIP_PREFIXES):
-                before_paths.append(parts[1])
         elif status == "A" and len(parts) >= 2:
             if not parts[1].startswith(SKIP_PREFIXES):
                 now_paths.append(parts[1])
