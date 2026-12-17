@@ -24,6 +24,7 @@ Privacy & safety guarantees:
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import hashlib
 import importlib.metadata
@@ -44,7 +45,7 @@ from typing import Any
 from loguru import logger
 from PIL import Image, UnidentifiedImageError
 
-from core.formats.pdf import pdf_component, ppocr_component, ppocr_component_install
+from core.formats.pdf import ocr_component_install, pdf_component, ppocr_component, ppocr_component_install
 from core.internal_switches import (
     PDF_INPLACE_TOC_ENTRIES,
     PDF_SCAN_HIDDEN_TEXT,
@@ -94,7 +95,18 @@ _PAGE_EXTRACT_SCHEMA = 1
 # Code whose output the doc_kinds / page_extract / word_docx entries hold. Its digest
 # goes into parser_ver next to APP_VERSION, so neither an upgrade nor a code change
 # in a source checkout reuses stale entries.
-_PDF_CODE_GLOBS = ("pdf_*.py", "pdf_vector/*.py")
+# Relative to core/formats/pdf/ (this module's directory).
+_PDF_CODE_GLOBS = (
+    "pdf_*.py",
+    "pdf2docx_*.py",
+    "pdf_vector/*.py",
+    "ppocr_engine.py",
+    "ppocr_component.py",
+    "ocr_engine.py",
+    "wrapped_lines.py",
+)
+# Shared core/ modules outside core/formats/pdf/ that directly affect PDF parsing results.
+_PDF_CORE_CODE_GLOBS = ("math_words.py",)
 
 _HASH_CHUNK_BYTES = 1024 * 1024  # 1 MiB
 _PDFIUM_HEADER_PEEK_BYTES = 4096
@@ -113,8 +125,10 @@ _PDFIUM_TRAILER_ID_RE = re.compile(
 # ── Process-local encryption memo ─────────────────────────────────────────────
 
 _ENCRYPTED_SHA_MAX = 1024
+_TRAINEDDATA_HASH_MAX = 128
 _state_lock = threading.Lock()
 _encrypted_by_sha: OrderedDict[str, bool] = OrderedDict()
+_traineddata_hash_by_stat: OrderedDict[tuple[str, int, int, int], str] = OrderedDict()
 
 
 def _remember_encrypted_sha(src_sha256: str, encrypted: bool) -> None:
@@ -144,9 +158,17 @@ def _clear_encrypted_memo() -> int:
         return removed
 
 
+def _clear_traineddata_memo() -> int:
+    with _state_lock:
+        removed = len(_traineddata_hash_by_stat)
+        _traineddata_hash_by_stat.clear()
+        return removed
+
+
 def clear_pdf_parse_cache_state() -> None:
-    """Reset process-local PDF encryption memo and code-fingerprint cache (for tests)."""
+    """Reset process-local PDF encryption memo, traineddata hash memo, and code-fingerprint cache (for tests)."""
     _clear_encrypted_memo()
+    _clear_traineddata_memo()
     pdf_code_fingerprint.cache_clear()
 
 
@@ -280,6 +302,7 @@ def _deny_encrypted_pdf(path: Path) -> bool:
 
 register_disk_policy((".pdf",), _deny_encrypted_pdf)
 register_memory_cache_clearer(_clear_encrypted_memo)
+register_memory_cache_clearer(_clear_traineddata_memo)
 
 
 # ── Version / tool fingerprints (never include paths or filenames) ────────────
@@ -288,8 +311,20 @@ register_memory_cache_clearer(_clear_encrypted_memo)
 @functools.lru_cache(maxsize=1)
 def pdf_code_fingerprint() -> str:
     """16-hex content digest of PDF parsing source files on disk."""
-    core_dir = Path(__file__).resolve().parent
-    files = [path for pattern in _PDF_CODE_GLOBS for path in sorted(core_dir.glob(pattern))]
+    pdf_dir = Path(__file__).resolve().parent
+    seen: set[Path] = set()
+    files: list[Path] = []
+    for pattern in _PDF_CODE_GLOBS:
+        for path in sorted(pdf_dir.glob(pattern)):
+            if path not in seen:
+                seen.add(path)
+                files.append(path)
+    core_dir = pdf_dir.parents[1] if pdf_dir.name == "pdf" and pdf_dir.parent.name == "formats" else pdf_dir
+    for pattern in _PDF_CORE_CODE_GLOBS:
+        for path in sorted(core_dir.glob(pattern)):
+            if path not in seen:
+                seen.add(path)
+                files.append(path)
     return code_fingerprint(files)
 
 
@@ -406,6 +441,163 @@ def _ppocr_component_fingerprint() -> str:
     return token or "unknown"
 
 
+def _resolve_tesseract_exe(tesseract: str | None) -> Path | None:
+    if not tesseract:
+        return None
+    exe = Path(tesseract)
+    if not exe.is_file():
+        located = shutil.which(str(tesseract))
+        if located:
+            exe = Path(located)
+    return exe if exe.is_file() else None
+
+
+def _parse_tesseract_langs(ocr_langs: str) -> tuple[str, ...]:
+    raw = str(ocr_langs or "eng")
+    langs = sorted(
+        {
+            part.strip()
+            for part in raw.split("+")
+            if part.strip()
+            and "/" not in part
+            and "\\" not in part
+            and part.strip() not in {".", ".."}
+        }
+    )
+    return tuple(langs) or ("eng",)
+
+
+def _hash_traineddata_file(path: Path) -> str:
+    """Return content SHA-256 of one traineddata file, cached in-process by stat metadata."""
+    before = path.stat()
+    resolved = str(path.resolve())
+    stat_key = (resolved, before.st_size, before.st_mtime_ns, before.st_ino)
+    with _state_lock:
+        cached = _traineddata_hash_by_stat.get(stat_key)
+        if cached is not None:
+            _traineddata_hash_by_stat.move_to_end(stat_key)
+            return cached
+
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(_HASH_CHUNK_BYTES)
+            if not chunk:
+                break
+            digest.update(chunk)
+    hex_digest = digest.hexdigest()
+
+    try:
+        after = path.stat()
+        stable = (
+            after.st_size == before.st_size
+            and after.st_mtime_ns == before.st_mtime_ns
+            and after.st_ino == before.st_ino
+        )
+    except OSError as exc:
+        logger.debug(f"[PDF解析缓存] 复查 traineddata 文件状态失败，跳过进程内哈希缓存：{exc!r}")
+        stable = False
+
+    if stable:
+        with _state_lock:
+            _traineddata_hash_by_stat[stat_key] = hex_digest
+            _traineddata_hash_by_stat.move_to_end(stat_key)
+            while len(_traineddata_hash_by_stat) > _TRAINEDDATA_HASH_MAX:
+                _traineddata_hash_by_stat.popitem(last=False)
+    return hex_digest
+
+
+def _resolve_tesseract_tessdata_dir(exe: Path, langs: Sequence[str]) -> Path | None:
+    """Locate the tessdata directory used by ``exe`` for ``langs`` (best-effort, no subprocess)."""
+    try:
+        managed = ocr_component_install.tessdata_dir(exe)
+        if managed is not None and managed.is_dir():
+            return managed
+    except Exception as exc:  # noqa: BLE001 - best-effort managed tessdata lookup
+        logger.debug(f"[PDF解析缓存] 查找一键安装 tessdata 目录失败：{exc!r}")
+
+    prefix_raw = str(os.environ.get("TESSDATA_PREFIX") or "").strip()
+    if prefix_raw:
+        prefix = Path(prefix_raw).expanduser()
+        if prefix.is_dir():
+            if any((prefix / f"{lang}.traineddata").is_file() for lang in langs):
+                return prefix
+            nested = prefix / "tessdata"
+            if nested.is_dir() and any((nested / f"{lang}.traineddata").is_file() for lang in langs):
+                return nested
+            try:
+                if next(prefix.glob("*.traineddata"), None) is not None:
+                    return prefix
+            except OSError as exc:
+                logger.debug(f"[PDF解析缓存] 扫描 TESSDATA_PREFIX 目录失败：{exc!r}")
+            if nested.is_dir():
+                return nested
+            return prefix
+        return None
+
+    roots: list[Path] = [exe]
+    try:
+        resolved = exe.resolve(strict=True)
+        if resolved != exe:
+            roots.append(resolved)
+    except OSError as exc:
+        logger.debug(f"[PDF解析缓存] 解析 tesseract 路径失败：{exc!r}")
+
+    candidates: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(candidate: Path) -> None:
+        if candidate not in seen:
+            seen.add(candidate)
+            candidates.append(candidate)
+
+    for base in roots:
+        _add(base.parent / "tessdata")
+        _add(base.parent.parent / "tessdata")
+        if len(base.parents) >= 5 and base.parents[3].name == "Cellar":
+            _add(base.parents[4] / "share" / "tessdata")
+        _add(base.parent.parent / "share" / "tessdata")
+        _add(base.parent.parent / "share" / "tesseract-ocr" / "5" / "tessdata")
+        _add(base.parent.parent / "share" / "tesseract-ocr" / "4.00" / "tessdata")
+        _add(base.parent.parent / "share" / "tesseract-ocr" / "tessdata")
+
+    best_dir: Path | None = None
+    best_hits = 0
+    for candidate in candidates:
+        if not candidate.is_dir():
+            continue
+        hits = sum(1 for lang in langs if (candidate / f"{lang}.traineddata").is_file())
+        if hits > best_hits:
+            best_hits = hits
+            best_dir = candidate
+            if best_hits == len(langs):
+                break
+    return best_dir
+
+
+def _tesseract_traineddata_fingerprint(exe: Path, ocr_langs: str) -> str:
+    """Return a path-free 16-hex digest of the traineddata files used for ``ocr_langs``."""
+    langs = _parse_tesseract_langs(ocr_langs)
+    tessdata = _resolve_tesseract_tessdata_dir(exe, langs)
+    if tessdata is None:
+        return "missing"
+    hasher = hashlib.sha256()
+    found_any = False
+    for lang in langs:
+        td_file = tessdata / f"{lang}.traineddata"
+        try:
+            if td_file.is_file():
+                file_sha = _hash_traineddata_file(td_file)
+                found_any = True
+            else:
+                file_sha = "missing"
+        except OSError as exc:
+            logger.debug(f"[PDF解析缓存] 计算 {lang}.traineddata 摘要失败：{exc!r}")
+            file_sha = "error"
+        hasher.update(f"{lang}={file_sha}\n".encode())
+    return hasher.hexdigest()[:16] if found_any else "missing"
+
+
 def ocr_backend_fingerprint(
     ocr_reader: Any,
     tesseract: str | None,
@@ -426,12 +618,8 @@ def ocr_backend_fingerprint(
         return "ppocr", f"ppocr:ephemeral:{id(ocr_reader)}", False
 
     if tesseract:
-        exe = Path(tesseract)
-        if not exe.is_file():
-            located = shutil.which(str(tesseract))
-            if located:
-                exe = Path(located)
-        if exe.is_file():
+        exe = _resolve_tesseract_exe(tesseract)
+        if exe is not None:
             return "tesseract", f"tesseract:{_stat_fingerprint(exe)}", True
         return "tesseract", f"tesseract:ephemeral:{tesseract}", False
 
@@ -544,6 +732,64 @@ def stable_pdf_content_hash(pdf_path: str | Path, *, cache: SharedParseCache | N
 # ── Namespace 1: pdf.doc_kinds ────────────────────────────────────────────────
 
 
+def _serialize_page_kind(page: PageKind) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for field in dataclasses.fields(PageKind):
+        if not field.init:
+            continue
+        val = getattr(page, field.name)
+        declared = field.type
+        if declared in (bool, "bool"):
+            out[field.name] = bool(val)
+        elif declared in (int, "int"):
+            if isinstance(val, bool):
+                raise ValueError(f"invalid_page_kind_int:{field.name}")
+            out[field.name] = int(val)
+        elif declared in (float, "float"):
+            if isinstance(val, bool):
+                raise ValueError(f"invalid_page_kind_float:{field.name}")
+            out[field.name] = float(val)
+        elif declared in (str, "str"):
+            out[field.name] = str(val or "")
+        else:
+            out[field.name] = val
+    return out
+
+
+def _coerce_page_kind_field(field: dataclasses.Field[Any], raw: Any) -> Any:
+    declared = field.type
+    if declared in (bool, "bool"):
+        if not isinstance(raw, bool):
+            raise ValueError(f"invalid_page_kind_bool:{field.name}")
+        return raw
+    if declared in (int, "int"):
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise ValueError(f"invalid_page_kind_int:{field.name}")
+        return int(raw)
+    if declared in (float, "float"):
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(float(raw)):
+            raise ValueError(f"invalid_page_kind_float:{field.name}")
+        return float(raw)
+    if declared in (str, "str"):
+        if not isinstance(raw, str):
+            raise ValueError(f"invalid_page_kind_str:{field.name}")
+        return raw
+    return raw
+
+
+def _deserialize_page_kind(item: Any) -> PageKind:
+    if not isinstance(item, dict):
+        raise ValueError("invalid_pdf_doc_kinds_page")
+    kwargs: dict[str, Any] = {}
+    for field in dataclasses.fields(PageKind):
+        if not field.init:
+            continue
+        if field.name not in item:
+            raise ValueError(f"missing_page_kind_field:{field.name}")
+        kwargs[field.name] = _coerce_page_kind_field(field, item[field.name])
+    return PageKind(**kwargs)
+
+
 def _serialize_doc_kinds(
     value: tuple[Sequence[tuple[float, float]], Sequence[PageKind]],
 ) -> dict[str, Any]:
@@ -552,22 +798,7 @@ def _serialize_doc_kinds(
         "schema": _DOC_KINDS_SCHEMA,
         "page_count": len(pages),
         "page_sizes": [[float(w), float(h)] for w, h in page_sizes],
-        "pages": [
-            {
-                "page_number": int(p.page_number),
-                "kind": str(p.kind),
-                "oversized": bool(p.oversized),
-                "words": int(p.words),
-                "vector_items": int(p.vector_items),
-                "slanted_items": int(p.slanted_items),
-                "image_grid": bool(p.image_grid),
-                "prose_share": float(p.prose_share),
-                "layout": bool(p.layout),
-                "garbled_text_layer": bool(p.garbled_text_layer),
-                "garbled_reason": str(p.garbled_reason or ""),
-            }
-            for p in pages
-        ],
+        "pages": [_serialize_page_kind(p) for p in pages],
     }
 
 
@@ -578,23 +809,15 @@ def _deserialize_doc_kinds(data: Any) -> tuple[list[tuple[float, float]], list[P
     raw_pages = data.get("pages")
     if not isinstance(raw_sizes, list) or not isinstance(raw_pages, list) or len(raw_sizes) != len(raw_pages):
         raise ValueError("invalid_pdf_doc_kinds_payload")
-    sizes = [(float(pair[0]), float(pair[1])) for pair in raw_sizes]
-    pages = [
-        PageKind(
-            page_number=int(item["page_number"]),
-            kind=str(item["kind"]),
-            oversized=bool(item["oversized"]),
-            words=int(item.get("words", 0)),
-            vector_items=int(item.get("vector_items", 0)),
-            slanted_items=int(item.get("slanted_items", 0)),
-            image_grid=bool(item.get("image_grid", False)),
-            prose_share=float(item.get("prose_share", 0.0)),
-            layout=bool(item.get("layout", False)),
-            garbled_text_layer=bool(item.get("garbled_text_layer", False)),
-            garbled_reason=str(item.get("garbled_reason", "")),
-        )
-        for item in raw_pages
-    ]
+    sizes: list[tuple[float, float]] = []
+    for pair in raw_sizes:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise ValueError("invalid_pdf_doc_kinds_size")
+        w, h = pair
+        if not (_is_finite_number(w) and _is_finite_number(h)):
+            raise ValueError("invalid_pdf_doc_kinds_size")
+        sizes.append((float(w), float(h)))
+    pages = [_deserialize_page_kind(item) for item in raw_pages]
     return sizes, pages
 
 
@@ -609,7 +832,7 @@ def _doc_kinds_cacheable(
             if len(pair) != 2 or not (_is_finite_number(pair[0]) and _is_finite_number(pair[1])):
                 return False
         for page in pages:
-            if not _is_finite_number(page.prose_share):
+            if not _is_finite_json_value(_serialize_page_kind(page)):
                 return False
     except (TypeError, ValueError, AttributeError) as exc:
         logger.debug(f"[PDF解析缓存] pdf.doc_kinds 结果不可缓存：{exc!r}")
@@ -649,7 +872,7 @@ def get_or_build_pdf_doc_kinds(
         cacheable=_doc_kinds_cacheable,
     )
     # Return fresh copies so callers cannot mutate shared objects.
-    return list(sizes), [PageKind(**vars(p)) for p in pages]
+    return list(sizes), [dataclasses.replace(p) for p in pages]
 
 
 # ── Namespace 2: pdf.page_extract ─────────────────────────────────────────────
@@ -723,24 +946,29 @@ def get_or_build_pdf_page_extract(
         if scan_page
         else False
     )
-    ver = parser_version(
+    langs_for_info = str(ocr_langs or "eng")
+    ver_parts = [
         PDF_EXTRACT_VER,
         f"src={pdf_code_fingerprint()}",
         f"fitz={pymupdf_version()}",
         backend_ver,
-    )
+    ]
+    if backend_name == "tesseract" and backend_disk_ok:
+        tess_exe = _resolve_tesseract_exe(tesseract)
+        if tess_exe is not None:
+            ver_parts.append(f"tessdata={_tesseract_traineddata_fingerprint(tess_exe, langs_for_info)}")
+    ver = parser_version(*ver_parts)
     opts = {
         "page_index": int(page_index),
         "dpi": _normalize_dpi(dpi),
         "ocr_packs": sorted(str(p) for p in ocr_packs) if backend_name == "ppocr" else [],
         "ocr_own": str(ocr_own or "") if backend_name == "ppocr" else "",
-        "ocr_langs": str(ocr_langs or "eng") if backend_name == "tesseract" else "",
+        "ocr_langs": langs_for_info if backend_name == "tesseract" else "",
         "rotations": [int(r) for r in rotations] if backend_name == "tesseract" else [],
         "scan_page": bool(scan_page),
         "scan_drop_hidden_only": scan_drop_hidden_only,
         "toc_entries": toc_entries,
     }
-    langs_for_info = str(ocr_langs or "eng")
     return target.get_or_compute(
         NS_PDF_PAGE_EXTRACT,
         source_path,
