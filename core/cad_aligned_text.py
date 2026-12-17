@@ -30,7 +30,7 @@ from core.cad_geometry import (
     format_number,
     parse_float,
 )
-from core.cad_layout import FitSettings
+from core.drawing import FitSettings
 
 ALIGNED = 3
 FIT = 5

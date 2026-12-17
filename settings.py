@@ -20,6 +20,7 @@ from typing import Any, Literal
 from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
+from core.drawing import DEFAULT_FIT_SETTINGS, FitSettings, is_chinese_target
 from core.parse_cache import register_app_data_dir_provider
 from config import (
     APP_DATA_DIR,
@@ -252,12 +253,16 @@ def _api_key_lookup_scopes(provider: str, base_url: str = "") -> list[str]:
     return list(dict.fromkeys(scope for scope in scopes if scope))
 
 
-def _clamp_int(value, *, minimum: int, maximum: int, fallback: int) -> int:
+def clamp_int(value, *, minimum: int, maximum: int, fallback: int) -> int:
     try:
         number = int(value)
     except (TypeError, ValueError):
         return fallback
     return max(minimum, min(maximum, number))
+
+
+# 旧私有名别名（保留兼容外部/历史导入）
+_clamp_int = clamp_int
 
 
 def _normalize_hex_color(value: str, *, fallback: str) -> str:
@@ -467,7 +472,7 @@ class ModelConnection(TextProtocolSettings):
             if raw in ("", None) or isinstance(raw, bool):
                 migrated["sub_max_concurrency"] = SUBSCRIPTION_CONCURRENCY_DEFAULT
             else:
-                migrated["sub_max_concurrency"] = _clamp_int(
+                migrated["sub_max_concurrency"] = clamp_int(
                     raw,
                     minimum=SUBSCRIPTION_CONCURRENCY_MIN,
                     maximum=SUBSCRIPTION_CONCURRENCY_MAX,
@@ -493,7 +498,7 @@ class ModelConnection(TextProtocolSettings):
         self.sub_model = str(self.sub_model or "").strip()
         self.sub_account_id = str(self.sub_account_id or "").strip()
         self.sub_account_label = str(self.sub_account_label or "").strip()
-        self.sub_max_concurrency = _clamp_int(
+        self.sub_max_concurrency = clamp_int(
             self.sub_max_concurrency,
             minimum=SUBSCRIPTION_CONCURRENCY_MIN,
             maximum=SUBSCRIPTION_CONCURRENCY_MAX,
@@ -528,7 +533,7 @@ class ModelConnection(TextProtocolSettings):
             return _renamed_follow_label(self.label)
         if self.connection_mode == "subscription":
             vendor = self.sub_provider or self.provider or DEFAULT_SUBSCRIPTION_PROVIDER
-            name = _SUBSCRIPTION_PROVIDER_DISPLAY_NAMES.get(vendor, vendor)
+            name = SUBSCRIPTION_PROVIDER_DISPLAY_NAMES.get(vendor, vendor)
             return f"{name} · {self.sub_account_label}" if self.sub_account_label else name
         # 没起名的连接以前直接显示 Base URL 或内部标识（custom_openai），设置页
         # 和任务中心里读起来像代码。改成服务商名，有地址时补上主机名好区分多条连接。
@@ -629,7 +634,7 @@ _PROVIDER_DISPLAY_NAMES = {
     "custom_local": "自定义本地模型",
 }
 
-_SUBSCRIPTION_PROVIDER_DISPLAY_NAMES = {
+SUBSCRIPTION_PROVIDER_DISPLAY_NAMES = {
     **{value: label for label, value in SUBSCRIPTION_PROVIDERS.items()},
     "openai": "OpenAI · ChatGPT",
     "chatgpt": "OpenAI · ChatGPT",
@@ -637,6 +642,9 @@ _SUBSCRIPTION_PROVIDER_DISPLAY_NAMES = {
     "google": "Google · Gemini / Antigravity",
     "gemini": "Google · Gemini / Antigravity",
 }
+
+# 旧私有名别名（保留兼容外部/历史导入）
+_SUBSCRIPTION_PROVIDER_DISPLAY_NAMES = SUBSCRIPTION_PROVIDER_DISPLAY_NAMES
 
 
 def _sync_connection_pool(owner) -> None:
@@ -952,7 +960,7 @@ class EngineSettings(TextProtocolSettings):
                 migrated["concurrency"] = legacy
 
         if "concurrency" in migrated:
-            migrated["concurrency"] = _clamp_int(
+            migrated["concurrency"] = clamp_int(
                 migrated.get("concurrency"),
                 minimum=1,
                 maximum=get_concurrency_cap(),
@@ -960,7 +968,7 @@ class EngineSettings(TextProtocolSettings):
             )
 
         if "ollama_concurrency" in migrated:
-            migrated["ollama_concurrency"] = _clamp_int(
+            migrated["ollama_concurrency"] = clamp_int(
                 migrated.get("ollama_concurrency"),
                 minimum=1,
                 maximum=get_concurrency_cap(),
@@ -1140,7 +1148,7 @@ class CadOutputSettings(BaseModel):
     # 按默认值补齐（加法改动，无需迁移）。
     # 译文会压到旁边的文字时缩小字号；先缩到默认比例，再按 0.1 一档缩到最小比例。
     # 比例按目标语言分两套：下面这对用于中文以外的目标语言，``*_zh`` 那对用于目标语言为中文
-    # （默认值见 core.cad_layout.default_fit_settings）。开关两套共用。
+    # （默认值见 core.drawing.default_fit_settings）。开关两套共用。
     fit_layout: bool = True
     fit_default_scale: float = 0.7
     fit_min_scale: float = 0.4
@@ -1188,7 +1196,6 @@ class CadOutputSettings(BaseModel):
     def _seed_chinese_fit_scales(cls, data):
         if not isinstance(data, dict) or "fit_default_scale_zh" in data or "fit_min_scale_zh" in data:
             return data
-        from core.cad_layout import DEFAULT_FIT_SETTINGS, FitSettings
 
         legacy = FitSettings(
             data.get("fit_default_scale", DEFAULT_FIT_SETTINGS.default_scale),
@@ -1200,8 +1207,6 @@ class CadOutputSettings(BaseModel):
 
     @model_validator(mode="after")
     def _normalize_cad_layout(self):
-        from core.cad_layout import FitSettings
-
         fit = FitSettings(self.fit_default_scale, self.fit_min_scale).normalized()
         self.fit_default_scale = fit.default_scale
         self.fit_min_scale = fit.min_scale
@@ -1538,7 +1543,7 @@ class PdfSettings(BaseModel):
     # 译文字体：sans 无衬线字体；original 接近原文字体（原文是衬线字体时用衬线字体）。
     # 放不下时先缩到初始比例、再按 0.1 一档缩到最小比例，仍放不下就按下面的策略处理。
     # 比例按目标语言分两套，``*_zh`` 那对用于中文，默认值与 CAD 相同
-    # （core.cad_layout.default_fit_settings）。加法字段，旧文件按默认值补齐，不升版本号。
+    # （core.drawing.default_fit_settings）。加法字段，旧文件按默认值补齐，不升版本号。
     inplace_font: Literal["sans", "original"] = "sans"
     # write_translation：有译文就写入，超出原位的项目列入复核；
     # preserve_original：版式优先，放不下时保留原文。
@@ -1549,17 +1554,13 @@ class PdfSettings(BaseModel):
     inplace_fit_min_scale_zh: float = PDF_INPLACE_FIT_MIN_SCALE_ZH
 
     def inplace_fit(self, target_lang: str | None = None):
-        """目标语言对应的那对缩放比例（core.cad_layout.FitSettings）。"""
-        from core.cad_layout import FitSettings, is_chinese_target
-
+        """目标语言对应的那对缩放比例（core.drawing.FitSettings）。"""
         if is_chinese_target(self.target_lang if target_lang is None else target_lang):
             return FitSettings(self.inplace_fit_default_scale_zh, self.inplace_fit_min_scale_zh).normalized()
         return FitSettings(self.inplace_fit_default_scale, self.inplace_fit_min_scale).normalized()
 
     @model_validator(mode="after")
     def _normalize_inplace_layout(self):
-        from core.cad_layout import FitSettings
-
         fit = FitSettings(self.inplace_fit_default_scale, self.inplace_fit_min_scale).normalized()
         self.inplace_fit_default_scale, self.inplace_fit_min_scale = fit.default_scale, fit.min_scale
         fit_zh = FitSettings(self.inplace_fit_default_scale_zh, self.inplace_fit_min_scale_zh).normalized()

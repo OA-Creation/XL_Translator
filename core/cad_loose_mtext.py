@@ -35,14 +35,11 @@ from core.cad_geometry import (
     mtext_extent,
     mtext_paragraphs,
     mtext_raw,
-    pick_scale,
-    scale_parts,
-    scale_splits,
     table_block_names,
     vertical_span,
     write_mtext_size,
 )
-from core.cad_layout import FitSettings
+from core.drawing import FitSettings, pick_scale, scale_parts, scale_splits
 
 # 译文的估算宽度、高度比原文多出这么一点以内不算变长（估算误差）。
 _GROWTH_TOLERANCE = 1.02

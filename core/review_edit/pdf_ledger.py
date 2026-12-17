@@ -27,7 +27,7 @@ from typing import Any
 
 from loguru import logger
 
-from core.cad_layout import FitSettings, default_fit_settings
+from core.drawing import FitSettings, default_fit_settings
 from core.output_metadata import metadata_parameters
 from core.pdf_bilingual import bilingual_page_pairs
 from core.pdf_models import SCREENSHOT_INPLACE_NOTE, SOURCE_TYPE_IMAGE
