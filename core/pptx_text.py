@@ -845,9 +845,20 @@ def _extract_units_uncached(file_path: Path, *, translate_notes: bool) -> list[P
         return units
 
 
-def extract_units(path: str | Path, *, translate_notes: bool = True) -> list[PptxUnit]:
+def extract_units(
+    path: str | Path,
+    *,
+    translate_notes: bool = True,
+    read_only: bool = False,
+) -> list[PptxUnit]:
     """文件里要翻译的段落，按幻灯片顺序。"""
     file_path = Path(path)
+    if read_only:
+        return office_parse_cache.with_cached_pptx_parse_facts(
+            file_path,
+            from_facts=lambda facts: _extract_units_from_facts(facts, translate_notes=translate_notes),
+            uncached=lambda: _extract_units_uncached(file_path, translate_notes=translate_notes),
+        )
     return office_parse_cache.with_pptx_parse_facts(
         file_path,
         build_facts=lambda: _build_pptx_parse_facts(file_path),

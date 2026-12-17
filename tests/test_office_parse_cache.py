@@ -1204,9 +1204,18 @@ class CacheKeyCoverageTests(_OfficeCacheBase):
     def test_adapter_extract_key_keeps_target_lang(self) -> None:
         from core import office_parse_cache as opc
 
+        # Generic layer only strips protocol-level write-only keys (bilingual, _read_back);
+        # format-specific keys like layout_mode/spacing are kept unless declared via extra_write_only.
         self.assertEqual(
             opc.filter_adapter_extract_options(
-                {"target_lang": "fr", "bilingual": True, "layout_mode": "fit", "spacing": 1}
+                {"target_lang": "fr", "bilingual": True, "_read_back": True, "layout_mode": "fit", "spacing": 1}
+            ),
+            {"target_lang": "fr", "layout_mode": "fit", "spacing": 1},
+        )
+        self.assertEqual(
+            opc.filter_adapter_extract_options(
+                {"target_lang": "fr", "bilingual": True, "layout_mode": "fit", "spacing": 1},
+                extra_write_only=("layout_mode", "spacing"),
             ),
             {"target_lang": "fr"},
         )

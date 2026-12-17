@@ -7,7 +7,7 @@ packages so :mod:`core.adapter_runner` stays format-isolated.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -20,21 +20,20 @@ from core.parse_cache import (
     parse_cache_enabled,
     parser_version,
 )
-from translator_adapter import TextUnit
+from translator_adapter import READ_BACK_OPTION, TextUnit
 
 NS_ADAPTER_PARSE_FACTS = "adapter.parse_facts"
 ADAPTER_PARSE_VER = "adapter-parse-v1"
 ADAPTER_FACTS_SCHEMA = 1
 
-# Adapter options that only affect write-back (never extract output).
+# Generic adapter protocol options that only affect write-back (never extract output).
+# Format-specific write-only options must be declared by each adapter (``manifest.write_only_options``).
 # ``target_lang`` is NOT here: the adapter protocol lets ``extract`` see the target
 # language (core/format_adapter.py), so an extension may skip units by it.
 ADAPTER_WRITE_ONLY_OPTION_KEYS = frozenset(
     {
         "bilingual",
-        "layout_mode",
-        "spacing",
-        "_read_back",
+        READ_BACK_OPTION,
     }
 )
 
@@ -54,14 +53,23 @@ def _filtered_dir_files(directory: Path) -> list[Path]:
     ]
 
 
-def filter_adapter_extract_options(options: Mapping[str, Any] | None) -> dict[str, Any]:
+def filter_adapter_extract_options(
+    options: Mapping[str, Any] | None,
+    *,
+    extra_write_only: Iterable[str] | None = None,
+) -> dict[str, Any]:
     """Keep only parse/extract-relevant adapter options (strip write-only keys)."""
     if not options:
         return {}
+    ignored = (
+        ADAPTER_WRITE_ONLY_OPTION_KEYS | {str(key) for key in extra_write_only}
+        if extra_write_only
+        else ADAPTER_WRITE_ONLY_OPTION_KEYS
+    )
     return {
         str(k): v
         for k, v in options.items()
-        if str(k) not in ADAPTER_WRITE_ONLY_OPTION_KEYS
+        if str(k) not in ignored
     }
 
 
@@ -105,12 +113,13 @@ def get_or_build_adapter_extract_facts(
     allow_disk_cache: bool | None = None,
     cache: SharedParseCache | None = None,
     sdk_dir: Path | None = None,
+    write_only_options: Iterable[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Return cached ``adapter.parse_facts`` unit dicts for a non-PPTX adapter."""
+    """Return cached ``adapter.parse_facts`` unit dicts for a cacheable adapter."""
     if not parse_cache_enabled():
         return builder()
     target_cache = cache if cache is not None else default_parse_cache()
-    opts = filter_adapter_extract_options(options)
+    opts = filter_adapter_extract_options(options, extra_write_only=write_only_options)
     # File extension decides parser mode for multi-extension adapters (.txt/.md, .srt/.vtt/.ass);
     # keep only the lowercase suffix (never a path or filename).
     opts["_suffix"] = Path(path).suffix.lower()
@@ -136,7 +145,7 @@ def get_or_build_adapter_extract_facts(
 class CachedAdapterHost:
     """Thin AdapterHost proxy caching ``extract()`` under ``adapter.parse_facts`` (Tier A).
 
-    - Skips ``pptx`` (cached in ``core/pptx_text.py`` with ``slide_titles``).
+    - Skips adapters whose manifest declares ``cacheable = False`` (e.g. formats with their own cache).
     - Skips post-write readback calls (``_read_back=True``).
     - Skips synthetic/in-memory test hosts without an ``adapter.py`` file on disk.
     - Respects ``TRANSLATOR_PARSE_CACHE=0`` and registered disk policies.
@@ -153,11 +162,11 @@ class CachedAdapterHost:
         return self._host.scan(path, options)
 
     def extract(self, path: Path, options: Mapping[str, Any] | None = None) -> list[TextUnit]:
-        if options and options.get("_read_back"):
+        if not parse_cache_enabled():
+            return self._host.extract(path, options)
+        if options and options.get(READ_BACK_OPTION):
             return self._host.extract(path, options)
         manifest = self._host.manifest
-        if getattr(manifest, "id", "") == "pptx":
-            return self._host.extract(path, options)
         if not getattr(manifest, "cacheable", True):
             return self._host.extract(path, options)
         directory = getattr(self._host, "directory", None)
@@ -173,6 +182,7 @@ class CachedAdapterHost:
             adapter_dir=adapter_py.parent,
             options=options,
             builder=lambda: [unit.to_dict() for unit in self._host.extract(path, options)],
+            write_only_options=getattr(manifest, "write_only_options", None),
         )
         return [TextUnit.from_dict(item) for item in raw_units]
 
