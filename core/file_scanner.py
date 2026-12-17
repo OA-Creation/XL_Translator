@@ -11,6 +11,7 @@
 import dataclasses
 import re
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -607,10 +608,36 @@ def _xlrd_module() -> Any:
     return xlrd
 
 
-def _build_xlsx_parse_facts(path: Path) -> dict[str, Any]:
-    """Parse an ``.xlsx`` workbook into option-independent ``excel.parse_facts``."""
+def _build_xlsx_scan_facts(path: Path) -> dict[str, Any]:
+    """Scan an ``.xlsx`` workbook into lightweight ``excel.parse_facts`` (``scope='scan'``)."""
     load_workbook = _openpyxl_compat().load_workbook
-    marked_fn, embedded_fn, chart_fn = office_parse_cache.excel_collectors()
+    wb = load_workbook(str(path), read_only=True, data_only=True)
+    try:
+        sheets = list(wb.sheetnames)
+        text_cell_count = _count_xlsx_text_cells(wb)
+    finally:
+        wb.close()
+    image_count, shape_text_count, comment_count = _count_xlsx_images_and_shapes(path)
+    return {
+        "schema": office_parse_cache.EXCEL_FACTS_SCHEMA,
+        "format": "xlsx",
+        "sheets": sheets,
+        "text_cell_count": text_cell_count,
+        "image_count": image_count,
+        "shape_text_count": shape_text_count,
+        "comment_count": comment_count,
+    }
+
+
+def _build_xlsx_parse_facts(
+    path: Path,
+    *,
+    marked_fn: Callable[..., dict[str, str]] | None = None,
+    embedded_fn: Callable[..., Any] | None = None,
+    chart_fn: Callable[..., tuple[Any, int]] | None = None,
+) -> dict[str, Any]:
+    """Parse an ``.xlsx`` workbook into full option-independent ``excel.parse_facts``."""
+    load_workbook = _openpyxl_compat().load_workbook
 
     display_text_counts: dict[str, int] = {}
     text_cell_count = 0
@@ -721,24 +748,60 @@ def _build_xls_scan_facts(path: Path) -> dict[str, Any]:
     }
 
 
-def build_excel_parse_facts(path: str | Path) -> dict[str, Any]:
-    """Build uncached ``excel.parse_facts`` for ``.xlsx`` or ``.xls``."""
+def build_excel_scan_facts(path: str | Path) -> dict[str, Any]:
+    """Build uncached lightweight scan facts for ``.xlsx`` or ``.xls`` (no xlsx_* collectors)."""
     file_path = Path(path)
     if file_path.suffix.lower() == ".xls":
         return _build_xls_scan_facts(file_path)
-    return _build_xlsx_parse_facts(file_path)
+    return _build_xlsx_scan_facts(file_path)
+
+
+def build_excel_parse_facts(
+    path: str | Path,
+    *,
+    marked_fn: Callable[..., dict[str, str]] | None = None,
+    embedded_fn: Callable[..., Any] | None = None,
+    chart_fn: Callable[..., tuple[Any, int]] | None = None,
+) -> dict[str, Any]:
+    """Build uncached full ``excel.parse_facts`` for ``.xlsx`` or ``.xls``."""
+    file_path = Path(path)
+    if file_path.suffix.lower() == ".xls":
+        return _build_xls_scan_facts(file_path)
+    return _build_xlsx_parse_facts(
+        file_path,
+        marked_fn=marked_fn,
+        embedded_fn=embedded_fn,
+        chart_fn=chart_fn,
+    )
 
 
 def get_excel_parse_facts(
     path: str | Path,
     *,
+    scope: str = "full",
+    marked_fn: Callable[..., dict[str, str]] | None = None,
+    embedded_fn: Callable[..., Any] | None = None,
+    chart_fn: Callable[..., tuple[Any, int]] | None = None,
     allow_disk_cache: bool | None = None,
 ) -> dict[str, Any]:
     """Return cached or freshly built ``excel.parse_facts`` for ``.xlsx`` / ``.xls``."""
     file_path = Path(path)
+    builder = (
+        (lambda: build_excel_scan_facts(file_path))
+        if scope == "scan"
+        else (
+            lambda: build_excel_parse_facts(
+                file_path,
+                marked_fn=marked_fn,
+                embedded_fn=embedded_fn,
+                chart_fn=chart_fn,
+            )
+        )
+    )
     return office_parse_cache.get_or_build_excel_parse_facts(
         file_path,
-        builder=lambda: build_excel_parse_facts(file_path),
+        builder=builder,
+        scope=scope,
         allow_disk_cache=allow_disk_cache,
     )
 
@@ -791,7 +854,8 @@ def _build_file_item(path: Path, *, root: Path | None = None) -> FileItem:
     sheets, text_cell_count, image_count, shape_text_count, comment_count = (
         office_parse_cache.with_excel_parse_facts(
             path,
-            build_facts=lambda: build_excel_parse_facts(path),
+            scope="scan",
+            build_facts=lambda: build_excel_scan_facts(path),
             from_facts=lambda facts: _scan_file_item_counts_from_facts(facts, is_xls=is_xls),
             uncached=lambda: _scan_file_item_counts_uncached(path, is_xls=is_xls),
         )

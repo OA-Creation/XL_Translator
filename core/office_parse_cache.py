@@ -37,7 +37,6 @@ Privacy & safety guarantees:
 from __future__ import annotations
 
 import array
-import importlib
 import importlib.metadata
 import os
 import platform
@@ -183,11 +182,6 @@ _dist_version_cache: dict[str, str] = {}
 _soffice_finder_lock = threading.Lock()
 _soffice_finder: Callable[[], Path | None] | None = None
 
-_excel_collectors_lock = threading.Lock()
-_excel_marked_collector: Callable[..., dict[str, str]] | None = None
-_excel_embedded_collector: Callable[..., Any] | None = None
-_excel_chart_collector: Callable[..., tuple[Any, int]] | None = None
-
 
 # ── Library & external tool fingerprinting (no paths in keys) ─────────────────
 
@@ -197,63 +191,6 @@ def register_soffice_finder(finder: Callable[[], Path | None]) -> None:
     with _soffice_finder_lock:
         global _soffice_finder
         _soffice_finder = finder
-
-
-def register_excel_collectors(
-    *,
-    marked_sources: Callable[..., dict[str, str]],
-    embedded_units: Callable[..., Any],
-    chart_units: Callable[..., tuple[Any, int]],
-) -> None:
-    """Register rich-text / embedded / chart collectors so ``file_scanner`` avoids xlsx_* cycles."""
-    global _excel_marked_collector, _excel_embedded_collector, _excel_chart_collector
-    with _excel_collectors_lock:
-        _excel_marked_collector = marked_sources
-        _excel_embedded_collector = embedded_units
-        _excel_chart_collector = chart_units
-
-
-def _ensure_default_excel_collectors() -> None:
-    """Lazily load default xlsx collectors on first parse so startup stays lazy."""
-    global _excel_marked_collector, _excel_embedded_collector, _excel_chart_collector
-    with _excel_collectors_lock:
-        if (
-            _excel_marked_collector is not None
-            and _excel_embedded_collector is not None
-            and _excel_chart_collector is not None
-        ):
-            return
-    loaded: dict[str, Any] = {}
-    for key, mod_name in (
-        ("marked", "core.xlsx_rich_text"),
-        ("embedded", "core.xlsx_embedded_text"),
-        ("chart", "core.xlsx_charts"),
-    ):
-        try:
-            loaded[key] = importlib.import_module(mod_name)
-        except Exception as exc:  # noqa: BLE001 - leave missing collector None so cache skips incomplete facts
-            logger.debug(f"[解析缓存] 延迟加载 Excel 收集器 {mod_name} 失败：{exc!r}")
-    with _excel_collectors_lock:
-        if _excel_marked_collector is None and "marked" in loaded:
-            mod_marked = loaded["marked"]
-            _excel_marked_collector = lambda path, wanted=None: mod_marked.collect_marked_sources(path, wanted)  # noqa: E731
-        if _excel_embedded_collector is None and "embedded" in loaded:
-            mod_embedded = loaded["embedded"]
-            _excel_embedded_collector = lambda path, **kw: mod_embedded.collect_embedded_units(path, **kw)  # noqa: E731
-        if _excel_chart_collector is None and "chart" in loaded:
-            mod_chart = loaded["chart"]
-            _excel_chart_collector = lambda path, **kw: mod_chart.collect_chart_units(path, **kw)  # noqa: E731
-
-
-def excel_collectors() -> tuple[
-    Callable[..., dict[str, str]] | None,
-    Callable[..., Any] | None,
-    Callable[..., tuple[Any, int]] | None,
-]:
-    """Return registered ``(marked_sources, embedded_units, chart_units)`` collectors."""
-    _ensure_default_excel_collectors()
-    with _excel_collectors_lock:
-        return _excel_marked_collector, _excel_embedded_collector, _excel_chart_collector
 
 
 def _dist_version(name: str) -> str:
@@ -457,10 +394,12 @@ def adapter_parse_parser_ver(
 
 
 _ENDOFCHAIN = 0xFFFFFFFE
+_FREESECT = 0xFFFFFFFF
 _OLE2_MAX_DIFAT_SECTORS = 4096
 _OLE2_MAX_FAT_SECTORS = 16384
 _OLE2_MAX_DIR_BYTES = 4 * 1024 * 1024
 _OLE2_MAX_MINIFAT_BYTES = 4 * 1024 * 1024
+_OLE2_MAX_TOTAL_READ_BYTES = 16 * 1024 * 1024
 _OLE2_STREAM_HEADER_BYTES: dict[str, int] = {
     "WordDocument": 64,
     "Current User": 64,
@@ -487,10 +426,10 @@ def _ole2_read_directory_and_streams(
     handle: BinaryIO,
     file_size: int,
 ) -> tuple[bool, set[str], dict[str, bytes]]:
-    """Seek-based stdlib OLE2 (CFB) reader for encryption detection (no size truncation).
+    """Seek-based stdlib OLE2 (CFB) reader for encryption detection (bounded, fail-closed).
 
     Returns ``(ok, stream_names, selected_stream_headers)``. ``ok=False`` signals a
-    malformed/truncated/unreadable OLE2 container so callers fail-closed.
+    malformed, truncated, cyclic, oversized, or unreadable OLE2 container so callers fail-closed.
     """
     names: set[str] = set()
     headers: dict[str, bytes] = {}
@@ -507,33 +446,66 @@ def _ole2_read_directory_and_streams(
             return False, names, headers
         sector_size = 1 << sector_shift
         mini_sector_size = 1 << mini_shift
+        if file_size < sector_size:
+            return False, names, headers
         dir_start = struct.unpack_from("<I", hdr, 0x30)[0]
         mini_cutoff = struct.unpack_from("<I", hdr, 0x38)[0]
         mini_fat_start = struct.unpack_from("<I", hdr, 0x3C)[0]
         difat_start = struct.unpack_from("<I", hdr, 0x44)[0]
         difat_count = struct.unpack_from("<I", hdr, 0x48)[0]
-        if difat_count > _OLE2_MAX_DIFAT_SECTORS:
+
+        max_file_sectors = max(0, (file_size - sector_size) // sector_size)
+        if max_file_sectors <= 0:
+            return False, names, headers
+        entries_per_fat = sector_size // 4
+        needed_fat_for_file = (max_file_sectors + entries_per_fat - 1) // entries_per_fat + 1
+        max_fat_sectors = min(_OLE2_MAX_FAT_SECTORS, max_file_sectors, needed_fat_for_file)
+        max_difat_sectors = min(_OLE2_MAX_DIFAT_SECTORS, max_file_sectors)
+        if difat_count > max_difat_sectors:
             return False, names, headers
 
+        total_bytes_read = 512
+
         def _read_sector(sid: int) -> bytes:
+            nonlocal total_bytes_read
+            if sid < 0 or sid >= max_file_sectors:
+                return b""
+            if total_bytes_read + sector_size > _OLE2_MAX_TOTAL_READ_BYTES:
+                return b""
             off = (sid + 1) * sector_size
             if off < 0 or off + sector_size > file_size:
                 return b""
             handle.seek(off)
             sec = handle.read(sector_size)
-            return sec if len(sec) == sector_size else b""
+            if len(sec) != sector_size:
+                return b""
+            total_bytes_read += sector_size
+            return sec
 
         fat_sids: list[int] = []
+        seen_fat_sids: set[int] = set()
+
+        def _append_fat_sid(sid: int) -> bool:
+            if sid in (_FREESECT, _ENDOFCHAIN):
+                return True
+            if sid >= 0xFFFFFFFA or sid >= max_file_sectors:
+                return False
+            if sid in seen_fat_sids:
+                return False
+            seen_fat_sids.add(sid)
+            fat_sids.append(sid)
+            return len(fat_sids) <= max_fat_sectors
+
         for idx in range(109):
             sid = struct.unpack_from("<I", hdr, 0x4C + idx * 4)[0]
-            if sid < 0xFFFFFFFA:
-                fat_sids.append(sid)
+            if not _append_fat_sid(sid):
+                return False, names, headers
         curr_difat = difat_start
         seen_difat: set[int] = set()
         for _ in range(difat_count):
-            if curr_difat >= 0xFFFFFFFA:
+            if curr_difat in (_FREESECT, _ENDOFCHAIN):
                 break
-            if curr_difat in seen_difat:
+            if curr_difat >= 0xFFFFFFFA or curr_difat in seen_difat:
                 return False, names, headers
             seen_difat.add(curr_difat)
             sec = _read_sector(curr_difat)
@@ -542,11 +514,11 @@ def _ole2_read_directory_and_streams(
             entries_per_sec = sector_size // 4 - 1
             for idx in range(entries_per_sec):
                 sid = struct.unpack_from("<I", sec, idx * 4)[0]
-                if sid < 0xFFFFFFFA:
-                    fat_sids.append(sid)
+                if not _append_fat_sid(sid):
+                    return False, names, headers
             curr_difat = struct.unpack_from("<I", sec, entries_per_sec * 4)[0]
 
-        if not fat_sids or len(fat_sids) > _OLE2_MAX_FAT_SECTORS:
+        if not fat_sids:
             return False, names, headers
 
         fat = array.array("I")
@@ -554,11 +526,18 @@ def _ole2_read_directory_and_streams(
             sec = _read_sector(sid)
             if not sec:
                 return False, names, headers
-            fat.extend(struct.unpack(f"<{sector_size // 4}I", sec))
+            fat.extend(struct.unpack(f"<{entries_per_fat}I", sec))
 
-        def _read_chain(start_sid: int, max_bytes: int) -> tuple[bool, bytes]:
-            if start_sid >= 0xFFFFFFFA:
+        def _read_chain(
+            start_sid: int,
+            max_bytes: int,
+            *,
+            allow_truncate: bool = False,
+        ) -> tuple[bool, bytes]:
+            if start_sid == _ENDOFCHAIN:
                 return True, b""
+            if start_sid >= 0xFFFFFFFA:
+                return False, b""
             out = bytearray()
             sid = start_sid
             seen: set[int] = set()
@@ -571,9 +550,11 @@ def _ole2_read_directory_and_streams(
                     return False, b""
                 out.extend(sec)
                 sid = fat[sid]
+            if not allow_truncate and sid != _ENDOFCHAIN:
+                return False, b""
             return True, bytes(out[:max_bytes])
 
-        dir_ok, dir_bytes = _read_chain(dir_start, _OLE2_MAX_DIR_BYTES)
+        dir_ok, dir_bytes = _read_chain(dir_start, _OLE2_MAX_DIR_BYTES, allow_truncate=False)
         if not dir_ok or len(dir_bytes) < 128:
             return False, names, headers
 
@@ -613,9 +594,11 @@ def _ole2_read_directory_and_streams(
                 nonlocal root_chain, mini_fat
                 if root_chain is not None and mini_fat is not None:
                     return True
-                if root_start >= 0xFFFFFFFA or root_size <= 0:
+                if root_start >= 0xFFFFFFFA or root_size <= 0 or root_size > file_size:
                     return False
-                mf_ok, mf_bytes = _read_chain(mini_fat_start, _OLE2_MAX_MINIFAT_BYTES)
+                mf_ok, mf_bytes = _read_chain(
+                    mini_fat_start, _OLE2_MAX_MINIFAT_BYTES, allow_truncate=False
+                )
                 if not mf_ok or len(mf_bytes) < 4:
                     return False
                 mini_fat = array.array("I")
@@ -624,14 +607,18 @@ def _ole2_read_directory_and_streams(
                 sid = root_start
                 seen_root: set[int] = set()
                 needed_sectors = (root_size + sector_size - 1) // sector_size
+                if needed_sectors > max_file_sectors:
+                    return False
                 while sid < 0xFFFFFFFA and len(chain) < needed_sectors:
-                    if sid in seen_root or sid >= len(fat):
+                    if sid in seen_root or sid >= len(fat) or sid >= max_file_sectors:
                         return False
                     seen_root.add(sid)
                     chain.append(sid)
                     sid = fat[sid]
+                if len(chain) < needed_sectors:
+                    return False
                 root_chain = chain
-                return bool(root_chain)
+                return True
 
             def _read_mini_bytes(byte_offset: int, length: int) -> bytes:
                 assert root_chain is not None
@@ -660,8 +647,8 @@ def _ole2_read_directory_and_streams(
                     headers[name] = b""
                     continue
                 if stream_size >= mini_cutoff or mini_cutoff == 0:
-                    ok_stream, chunk = _read_chain(start_sid, read_len)
-                    if not ok_stream:
+                    ok_stream, chunk = _read_chain(start_sid, read_len, allow_truncate=True)
+                    if not ok_stream or len(chunk) < read_len:
                         return False, names, headers
                     headers[name] = chunk[:read_len]
                 else:
@@ -681,6 +668,8 @@ def _ole2_read_directory_and_streams(
                             return False, names, headers
                         out.extend(chunk)
                         sid = mini_fat[sid]
+                    if len(out) < read_len:
+                        return False, names, headers
                     headers[name] = bytes(out[:read_len])
         return True, names, headers
     except Exception as exc:  # noqa: BLE001 - fail-closed on malformed OLE2
@@ -778,7 +767,8 @@ def is_password_protected_office_file(path: str | Path) -> bool:
             return True
         w_ident = struct.unpack_from("<H", wd, 0)[0]
         flags = struct.unpack_from("<H", wd, 10)[0]
-        if w_ident == 0xA5EC and bool(flags & 0x0100):
+        # Fail-closed: only known Word 95 (0xA5DC) / Word 97-2003 (0xA5EC) FIB headers with fEncrypted=0 pass.
+        if w_ident not in (0xA5EC, 0xA5DC) or bool(flags & 0x0100):
             return True
 
     if suffix in _LEGACY_PPT_SUFFIXES:
@@ -786,7 +776,8 @@ def is_password_protected_office_file(path: str | Path) -> bool:
         if len(cu) < 16:
             return True
         header_token = struct.unpack_from("<I", cu, 12)[0]
-        if header_token == 0xF3D1C4DF:
+        # Fail-closed: only the unencrypted MS-PPT CurrentUserAtom headerToken (0xE391C05F) passes.
+        if header_token != 0xE391C05F:
             return True
 
     return False
@@ -818,7 +809,7 @@ def _valid_ooxml_zip(path: str | Path, required_member: str) -> bool:
             return False
         with zipfile.ZipFile(p, "r") as zf:
             return bool(zf.read(required_member))
-    except (OSError, zipfile.BadZipFile, KeyError, zlib.error) as exc:
+    except (OSError, zipfile.BadZipFile, KeyError, zlib.error, RuntimeError) as exc:
         logger.debug(f"[解析缓存] 校验 OOXML 缓存文件失败（{required_member}）：{exc!r}")
         return False
 
@@ -1336,15 +1327,21 @@ class WordFactsSession:
 # ── Excel parse_facts & ExcelFactsView ────────────────────────────────────────
 
 
-def _is_complete_excel_facts(facts: Any) -> bool:
+def _is_complete_excel_facts(facts: Any, *, scope: str = "full") -> bool:
     """Reject partial/degraded excel.parse_facts (e.g. failed collector) from being cached."""
     if not isinstance(facts, Mapping) or facts.get("schema") != EXCEL_FACTS_SCHEMA:
         return False
     if facts.get("format") == "xls":
         return isinstance(facts.get("sheets"), list)
+    if facts.get("format") != "xlsx" or not isinstance(facts.get("sheets"), list):
+        return False
+    if scope == "scan":
+        return all(
+            isinstance(facts.get(key), int) and not isinstance(facts.get(key), bool)
+            for key in ("text_cell_count", "image_count", "shape_text_count", "comment_count")
+        )
     return (
-        facts.get("format") == "xlsx"
-        and isinstance(facts.get("marked_sources"), dict)
+        isinstance(facts.get("marked_sources"), dict)
         and bool(facts.get("embedded_ok"))
         and bool(facts.get("chart_ok"))
     )
@@ -1354,21 +1351,23 @@ def get_or_build_excel_parse_facts(
     path: str | Path,
     *,
     builder: Callable[[], dict[str, Any]],
+    scope: str = "full",
     allow_disk_cache: bool | None = None,
     cache: SharedParseCache | None = None,
 ) -> dict[str, Any]:
-    """Return cached ``excel.parse_facts`` or build them once."""
+    """Return cached ``excel.parse_facts`` for ``scope`` (``'scan'`` or ``'full'``) or build once."""
     if not parse_cache_enabled():
         return builder()
     target_cache = cache if cache is not None else default_parse_cache()
+    normalized_scope = str(scope or "full")
     return target_cache.get_or_compute(
         NS_EXCEL_PARSE_FACTS,
         Path(path),
         excel_parse_parser_ver(),
-        {},
+        {"scope": normalized_scope},
         builder,
         decode=_EXCEL_FACTS_DECODE,
-        cacheable=_is_complete_excel_facts,
+        cacheable=lambda facts: _is_complete_excel_facts(facts, scope=normalized_scope),
         allow_disk_cache=allow_disk_cache,
     )
 
@@ -1379,12 +1378,13 @@ def with_excel_parse_facts(
     build_facts: Callable[[], dict[str, Any]],
     from_facts: Callable[[dict[str, Any]], T],
     uncached: Callable[[], T],
+    scope: str = "full",
     cache: SharedParseCache | None = None,
 ) -> T:
     """Read a slice of ``excel.parse_facts`` when cache is on, else run ``uncached()``."""
     if not parse_cache_enabled():
         return uncached()
-    facts = get_or_build_excel_parse_facts(path, builder=build_facts, cache=cache)
+    facts = get_or_build_excel_parse_facts(path, builder=build_facts, scope=scope, cache=cache)
     return from_facts(facts)
 
 
@@ -1651,7 +1651,6 @@ __all__ = [
     "XLS_CONV_VER",
     "adapter_parse_parser_ver",
     "disk_cache_allowed",
-    "excel_collectors",
     "excel_facts_view",
     "excel_parse_parser_ver",
     "filter_adapter_extract_options",
@@ -1673,7 +1672,6 @@ __all__ = [
     "mark_disk_denied",
     "ppt_converter_parser_ver",
     "pptx_parse_parser_ver",
-    "register_excel_collectors",
     "register_soffice_finder",
     "with_cached_pptx_parse_facts",
     "with_cached_word_parse_facts",

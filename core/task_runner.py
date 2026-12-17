@@ -174,6 +174,15 @@ from core.excel_review_positions import attach_excel_positions
 from settings import AppSettings
 
 
+def _build_full_excel_facts(path: Path) -> dict[str, object]:
+    return build_excel_parse_facts(
+        path,
+        marked_fn=lambda p, wanted=None: collect_marked_sources(p, wanted),
+        embedded_fn=lambda p, **kw: collect_embedded_units(p, **kw),
+        chart_fn=lambda p, **kw: xlsx_charts.collect_chart_units(p, **kw),
+    )
+
+
 @with_purpose("language")
 def _detect_post_failure_source_language(
     *,
@@ -2514,7 +2523,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 return xls_file_count, total_sheet_count, raw_text_count
         text_set = set(texts)
         facts_view = excel_facts_view(
-            process_path, build_facts=lambda: build_excel_parse_facts(Path(process_path))
+            process_path, build_facts=lambda: _build_full_excel_facts(Path(process_path))
         )
         # 补译的底稿是上次的双语产物，格里是原文加译文，不加标记
         if coverage_plans[-1] is None and not self._untranslated_only:
@@ -4248,7 +4257,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             (resolve_coverage_source_lang(source_lang), target_lang) if coverage else None
         )
         view = facts_view or excel_facts_view(
-            path, build_facts=lambda: build_excel_parse_facts(Path(path))
+            path, build_facts=lambda: _build_full_excel_facts(Path(path))
         )
 
         def _read_embedded_direct() -> list[tuple[str, str]] | None:
@@ -4308,7 +4317,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
     ) -> set[str]:
         """图表和 SmartArt 里的字（core/xlsx_charts.py），同样过「值不值得翻」。"""
         view = facts_view or excel_facts_view(
-            path, build_facts=lambda: build_excel_parse_facts(Path(path))
+            path, build_facts=lambda: _build_full_excel_facts(Path(path))
         )
 
         def _read_charts_direct() -> tuple[list[str], int] | None:
@@ -4411,7 +4420,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
         for path in paths:
             file_counts = excel_facts_view(
-                path, build_facts=lambda p=Path(path): build_excel_parse_facts(p)
+                path, build_facts=lambda p=Path(path): _build_full_excel_facts(p)
             ).display_text_counts(fallback=lambda p=path: _count_direct(p))
             if file_counts:
                 for text in texts:
@@ -4468,7 +4477,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             return list(seen), len(worksheets)
 
         return excel_facts_view(
-            real_path, build_facts=lambda: build_excel_parse_facts(Path(real_path))
+            real_path, build_facts=lambda: _build_full_excel_facts(Path(real_path))
         ).sheet_texts(
             formula_display_value_backfill=formula_display_value_backfill,
             predicate=lambda t: should_translate(

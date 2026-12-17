@@ -871,17 +871,18 @@ class ExcelParseCacheTests(_OfficeCacheBase):
             return real_load(*args, **kwargs)
 
         with patch.object(openpyxl_compat, "load_workbook", side_effect=_counting_load):
-            # Scan populates excel.parse_facts (has a formula, so 2 openpyxl passes once)
+            # Scan populates lightweight scope="scan" in 1 openpyxl pass (no formula pass, no xlsx_*).
             scan1 = scan_excel_sources(xlsx_path)
             self.assertEqual(len(scan1.items), 1)
-            initial_loads = load_calls
-            self.assertGreaterEqual(initial_loads, 1)
+            self.assertEqual(load_calls, 1)
 
-            # Warm scan, _collect_texts (backfill=True and False), _count_cell_occurrences -> 0 extra opens!
+            # Warm scan hits scope="scan" with 0 extra opens.
             scan2 = scan_excel_sources(xlsx_path)
             self.assertEqual(scan1.items[0].text_cell_count, scan2.items[0].text_cell_count)
             self.assertEqual(scan1.items[0].comment_count, 1)
+            self.assertEqual(load_calls, 1)
 
+            # First TaskRunner call populates scope="full" once (formula workbook -> 2 passes).
             texts_on, sheets_on = TaskRunner._collect_texts(
                 xlsx_path,
                 "boq",
@@ -889,6 +890,10 @@ class ExcelParseCacheTests(_OfficeCacheBase):
                 source_lang="zh",
                 formula_display_value_backfill=True,
             )
+            full_loads = load_calls
+            self.assertGreater(full_loads, 1)
+
+            # Subsequent backfill=False, _count_cell_occurrences, and L2 reload hit scope="full" with 0 opens!
             texts_off, sheets_off = TaskRunner._collect_texts(
                 xlsx_path,
                 "boq",
@@ -897,7 +902,7 @@ class ExcelParseCacheTests(_OfficeCacheBase):
                 formula_display_value_backfill=False,
             )
             occ = TaskRunner._count_cell_occurrences([xlsx_path], {"钢筋混凝土基础施工"})
-            self.assertEqual(load_calls, initial_loads)
+            self.assertEqual(load_calls, full_loads)
             self.assertEqual(sheets_on, 1)
             self.assertEqual(sheets_off, 1)
             self.assertEqual(occ.get("钢筋混凝土基础施工"), 2)
@@ -913,7 +918,7 @@ class ExcelParseCacheTests(_OfficeCacheBase):
                 source_lang="zh",
                 formula_display_value_backfill=True,
             )
-            self.assertEqual(load_calls, initial_loads)
+            self.assertEqual(load_calls, full_loads)
             self.assertEqual(texts_on, texts_l2)
 
         # Verify kill switch = 0 produces identical results
@@ -2003,13 +2008,14 @@ class RecheckBatch2RegressionTests(_OfficeCacheBase):
         env["TRANSLATOR_APP_DATA_DIR"] = str(app_data)
         env["TRANSLATOR_PARSE_CACHE"] = "1"
 
-        # Process 1: ONLY scan_excel_sources; assert core.task_runner is NOT loaded!
+        # Process 1: ONLY scan_excel_sources; assert BOTH task_runner and xlsx_patcher stay deferred!
         probe_scan = (
             "import json, sys; "
             "from pathlib import Path; "
             "from core.file_scanner import scan_excel_sources; "
             "res = scan_excel_sources(Path(sys.argv[1])); "
             "assert 'core.task_runner' not in sys.modules, 'task_runner must stay deferred during scan'; "
+            "assert 'core.xlsx_patcher' not in sys.modules, 'xlsx_patcher must stay deferred during scan'; "
             "print(json.dumps({'count': len(res.items), 'comments': res.items[0].comment_count}))"
         )
         p1 = subprocess.run(
@@ -2025,12 +2031,31 @@ class RecheckBatch2RegressionTests(_OfficeCacheBase):
         self.assertEqual(scan_info["count"], 1)
         self.assertEqual(scan_info["comments"], 1)
 
-        # Process 2: import TaskRunner and consume ExcelFactsView; ALL 3 sub-collectors must hit L2 (0 fallbacks)!
-        probe_run = (
+        # Process 2: import TaskRunner and run _collect_texts; builds complete scope="full" without scan pollution!
+        probe_build_full = (
             "import json, sys; "
             "from pathlib import Path; "
-            "from core import task_runner, xlsx_charts, xlsx_embedded_text, xlsx_rich_text; "
-            "from core.file_scanner import build_excel_parse_facts; "
+            "from core.task_runner import TaskRunner; "
+            "texts, sheets = TaskRunner._collect_texts(Path(sys.argv[1]), 'desktop_order', target_lang='fr', source_lang='zh'); "
+            "print(json.dumps({'sheets': sheets, 'has_rich': '主体钢结构安装' in texts}))"
+        )
+        p2 = subprocess.run(
+            [sys.executable, "-c", probe_build_full, str(xlsx_path)],
+            cwd=REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        )
+        build_info = json.loads(p2.stdout.strip().splitlines()[-1])
+        self.assertEqual(build_info["sheets"], 1)
+        self.assertTrue(build_info["has_rich"])
+
+        # Process 3: fresh process hits L2 scope="full" for ALL 3 sub-collectors with 0 fallbacks and 0 rebuilds!
+        probe_hit = (
+            "import json, sys; "
+            "from pathlib import Path; "
             "from core.office_parse_cache import excel_facts_view; "
             "p = Path(sys.argv[1]); "
             "view = excel_facts_view(p, build_facts=lambda: (_ for _ in ()).throw(AssertionError('cache miss'))); "
@@ -2039,8 +2064,8 @@ class RecheckBatch2RegressionTests(_OfficeCacheBase):
             "charts = view.chart_texts(fallback=lambda: (_ for _ in ()).throw(AssertionError('chart fallback'))); "
             "print(json.dumps({'marked': marked, 'embedded': embedded, 'charts': list(charts)}))"
         )
-        p2 = subprocess.run(
-            [sys.executable, "-c", probe_run, str(xlsx_path)],
+        p3 = subprocess.run(
+            [sys.executable, "-c", probe_hit, str(xlsx_path)],
             cwd=REPO_ROOT,
             env=env,
             capture_output=True,
@@ -2048,57 +2073,247 @@ class RecheckBatch2RegressionTests(_OfficeCacheBase):
             check=True,
             timeout=60,
         )
-        run_info = json.loads(p2.stdout.strip().splitlines()[-1])
+        run_info = json.loads(p3.stdout.strip().splitlines()[-1])
         self.assertIn("主体钢结构安装", run_info["marked"])
         self.assertTrue(any("需要现场复核尺寸" in text for _kind, text in run_info["embedded"]))
         self.assertEqual(run_info["charts"], [[], 0])
 
     def test_excel_collector_failures_keep_marked_none_and_do_not_write_partial_cache(self) -> None:
-        from core import office_parse_cache as opc
+        from core import xlsx_charts, xlsx_embedded_text, xlsx_rich_text
         from core.file_scanner import get_excel_parse_facts
 
         xlsx_path = _make_sample_xlsx(self.work / "partial_err.xlsx")
         cache = default_parse_cache()
-        orig_marked, orig_embedded, orig_chart = opc.excel_collectors()
-        self.addCleanup(
-            lambda: opc.register_excel_collectors(
-                marked_sources=orig_marked,
-                embedded_units=orig_embedded,
-                chart_units=orig_chart,
-            )
-        )
+        orig_marked = lambda p, wanted=None: xlsx_rich_text.collect_marked_sources(p, wanted)  # noqa: E731
+        orig_embedded = lambda p, **kw: xlsx_embedded_text.collect_embedded_units(p, **kw)  # noqa: E731
+        orig_chart = lambda p, **kw: xlsx_charts.collect_chart_units(p, **kw)  # noqa: E731
 
         def _boom(*_args, **_kwargs):
             raise RuntimeError("collector failure")
 
-        # 1) marked_fn raises -> marked_sources stays None (not {}) and nothing is written to L1/L2.
+        # 0) Missing collectors on scope="full" must not write incomplete facts to cache.
         cache.clear_all()
-        opc.register_excel_collectors(marked_sources=_boom, embedded_units=orig_embedded, chart_units=orig_chart)
-        facts_m = get_excel_parse_facts(xlsx_path)
+        facts_none = get_excel_parse_facts(xlsx_path, scope="full")
+        self.assertIsNone(facts_none["marked_sources"])
+        self.assertEqual(cache.disk.entry_count(), 0)
+        self.assertEqual(cache.memory.stats()["light_entries"], 0)
+
+        # 1) marked_fn raises -> marked_sources stays None (not {}) and nothing is written to L1/L2.
+        facts_m = get_excel_parse_facts(
+            xlsx_path, scope="full", marked_fn=_boom, embedded_fn=orig_embedded, chart_fn=orig_chart
+        )
         self.assertIsNone(facts_m["marked_sources"])
         self.assertEqual(cache.disk.entry_count(), 0)
         self.assertEqual(cache.memory.stats()["light_entries"], 0)
 
         # 2) embedded_fn raises -> embedded_ok is False and nothing is cached.
-        opc.register_excel_collectors(marked_sources=orig_marked, embedded_units=_boom, chart_units=orig_chart)
-        facts_e = get_excel_parse_facts(xlsx_path)
+        facts_e = get_excel_parse_facts(
+            xlsx_path, scope="full", marked_fn=orig_marked, embedded_fn=_boom, chart_fn=orig_chart
+        )
         self.assertFalse(facts_e["embedded_ok"])
         self.assertEqual(cache.disk.entry_count(), 0)
 
         # 3) chart_fn raises -> chart_ok is False and nothing is cached.
-        opc.register_excel_collectors(marked_sources=orig_marked, embedded_units=orig_embedded, chart_units=_boom)
-        facts_c = get_excel_parse_facts(xlsx_path)
+        facts_c = get_excel_parse_facts(
+            xlsx_path, scope="full", marked_fn=orig_marked, embedded_fn=orig_embedded, chart_fn=_boom
+        )
         self.assertFalse(facts_c["chart_ok"])
         self.assertEqual(cache.disk.entry_count(), 0)
 
         # 4) Once collectors recover, the complete entry IS cached cleanly.
-        opc.register_excel_collectors(marked_sources=orig_marked, embedded_units=orig_embedded, chart_units=orig_chart)
-        facts_ok = get_excel_parse_facts(xlsx_path)
+        facts_ok = get_excel_parse_facts(
+            xlsx_path, scope="full", marked_fn=orig_marked, embedded_fn=orig_embedded, chart_fn=orig_chart
+        )
         self.assertIsInstance(facts_ok["marked_sources"], dict)
         self.assertIn("主体钢结构安装", facts_ok["marked_sources"])
         self.assertTrue(facts_ok["embedded_ok"])
         self.assertTrue(facts_ok["chart_ok"])
         self.assertEqual(cache.disk.entry_count(), 1)
+
+    def test_office_parse_cache_has_no_dynamic_imports(self) -> None:
+        import ast
+
+        for rel in (
+            "core/office_parse_cache.py",
+            "core/adapter_parse_cache.py",
+            "core/file_scanner.py",
+        ):
+            tree = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"), filename=rel)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    if isinstance(node.func, ast.Name) and node.func.id == "__import__":
+                        self.fail(f"{rel} calls __import__")
+                    if isinstance(node.func, ast.Attribute) and node.func.attr == "import_module":
+                        self.fail(f"{rel} calls import_module")
+
+    def test_ole2_hardened_against_dir_truncation_bad_headers_word95_oversized_root_and_fat_amplification(
+        self,
+    ) -> None:
+        import time
+        import tracemalloc
+
+        from core.parse_cache import disk_cache_allowed
+
+        sec4k = 4096
+
+        # 1) Word 95 encrypted (0xA5DC, fEncrypted=1), Word 95 plain (0xA5DC, fEncrypted=0),
+        #    corrupt WordDocument (0x0000), and corrupt Current User (0x00000000 / 0xDEADBEEF).
+        w95_enc_fib = bytearray(64)
+        struct.pack_into("<H", w95_enc_fib, 0, 0xA5DC)
+        struct.pack_into("<H", w95_enc_fib, 10, 0x0100)
+        w95_enc = _write_minimal_ole2(self.work / "w95_enc.doc", "WordDocument", bytes(w95_enc_fib))
+
+        w95_plain_fib = bytearray(64)
+        struct.pack_into("<H", w95_plain_fib, 0, 0xA5DC)
+        w95_plain = _write_minimal_ole2(self.work / "w95_plain.doc", "WordDocument", bytes(w95_plain_fib))
+
+        zero_doc = _write_minimal_ole2(self.work / "zero_hdr.doc", "WordDocument", bytes(64))
+        zero_ppt = _write_minimal_ole2(self.work / "zero_hdr.ppt", "Current User", bytes(32))
+        bogus_cu = bytearray(32)
+        struct.pack_into("<I", bogus_cu, 12, 0xDEADBEEF)
+        bogus_ppt = _write_minimal_ole2(self.work / "bogus_hdr.ppt", "Current User", bytes(bogus_cu))
+
+        self.assertTrue(is_password_protected_office_file(w95_enc))
+        self.assertFalse(disk_cache_allowed(w95_enc))
+        self.assertFalse(is_password_protected_office_file(w95_plain))
+        self.assertTrue(disk_cache_allowed(w95_plain))
+        self.assertTrue(is_password_protected_office_file(zero_doc))
+        self.assertFalse(disk_cache_allowed(zero_doc))
+        self.assertTrue(is_password_protected_office_file(zero_ppt))
+        self.assertFalse(disk_cache_allowed(zero_ppt))
+        self.assertTrue(is_password_protected_office_file(bogus_ppt))
+        self.assertFalse(disk_cache_allowed(bogus_ppt))
+
+        # 2) >4 MiB v4 directory chain (1025 dir sectors = 4 MiB + 4 KiB) with EncryptedPackage in last sector.
+        oversized_dir = self.work / "oversized_dir.doc"
+        n_dir = 1025  # 1025 * 4096 > 4 MiB limit
+        wd_sid = 2 + n_dir
+        fat_v4 = [_FREESECT] * (2 * (sec4k // 4))
+        fat_v4[0] = _FATSECT
+        fat_v4[1] = _FATSECT
+        for idx in range(n_dir):
+            sid = 2 + idx
+            fat_v4[sid] = sid + 1 if idx + 1 < n_dir else _ENDOFCHAIN
+        fat_v4[wd_sid] = _ENDOFCHAIN
+
+        hdr_v4 = bytearray(sec4k)
+        hdr_v4[:8] = _OLE2_MAGIC
+        struct.pack_into("<H", hdr_v4, 0x18, 0x003E)
+        struct.pack_into("<H", hdr_v4, 0x1A, 0x0004)
+        struct.pack_into("<H", hdr_v4, 0x1C, 0xFFFE)
+        struct.pack_into("<H", hdr_v4, 0x1E, 12)
+        struct.pack_into("<H", hdr_v4, 0x20, 6)
+        struct.pack_into("<I", hdr_v4, 0x2C, 2)
+        struct.pack_into("<I", hdr_v4, 0x30, 2)
+        struct.pack_into("<I", hdr_v4, 0x38, 4096)
+        struct.pack_into("<I", hdr_v4, 0x3C, _ENDOFCHAIN)
+        struct.pack_into("<I", hdr_v4, 0x44, _ENDOFCHAIN)
+        for slot in range(109):
+            struct.pack_into("<I", hdr_v4, 0x4C + slot * 4, slot if slot < 2 else _FREESECT)
+
+        plain_fib_4k = bytearray(sec4k)
+        struct.pack_into("<H", plain_fib_4k, 0, 0xA5EC)
+        first_dir_sec = (
+            _ole2_dir_entry("Root Entry", 5, _ENDOFCHAIN, 0, child=1)
+            + _ole2_dir_entry("WordDocument", 2, wd_sid, sec4k)
+            + bytes(sec4k - 256)
+        )
+        last_dir_sec = _ole2_dir_entry("EncryptedPackage", 2, wd_sid, sec4k) + bytes(sec4k - 128)
+        empty_sec = bytes(sec4k)
+        with oversized_dir.open("wb") as f:
+            f.write(hdr_v4)
+            f.write(struct.pack(f"<{len(fat_v4)}I", *fat_v4))
+            f.write(first_dir_sec)
+            for _ in range(n_dir - 2):
+                f.write(empty_sec)
+            f.write(last_dir_sec)
+            f.write(plain_fib_4k)
+
+        self.assertTrue(is_password_protected_office_file(oversized_dir))
+        self.assertFalse(disk_cache_allowed(oversized_dir))
+
+        # 3) Oversized root_size = (1 << 63) - 1 on 1-sector mini-stream v4 .doc -> must fail-closed.
+        oversized_root = self.work / "oversized_root.doc"
+        hdr_root = bytearray(sec4k)
+        hdr_root[:8] = _OLE2_MAGIC
+        struct.pack_into("<H", hdr_root, 0x18, 0x003E)
+        struct.pack_into("<H", hdr_root, 0x1A, 0x0004)
+        struct.pack_into("<H", hdr_root, 0x1C, 0xFFFE)
+        struct.pack_into("<H", hdr_root, 0x1E, 12)
+        struct.pack_into("<H", hdr_root, 0x20, 6)
+        struct.pack_into("<I", hdr_root, 0x2C, 1)
+        struct.pack_into("<I", hdr_root, 0x30, 1)
+        struct.pack_into("<I", hdr_root, 0x38, 4096)
+        struct.pack_into("<I", hdr_root, 0x3C, 3)
+        struct.pack_into("<I", hdr_root, 0x40, 1)
+        struct.pack_into("<I", hdr_root, 0x44, _ENDOFCHAIN)
+        for slot in range(109):
+            struct.pack_into("<I", hdr_root, 0x4C + slot * 4, 0 if slot == 0 else _FREESECT)
+
+        fat_root = [_FREESECT] * (sec4k // 4)
+        fat_root[0] = _FATSECT
+        fat_root[1] = _ENDOFCHAIN
+        fat_root[2] = _ENDOFCHAIN
+        fat_root[3] = _ENDOFCHAIN
+        root_entry = bytearray(_ole2_dir_entry("Root Entry", 5, 2, 0, child=1))
+        struct.pack_into("<Q", root_entry, 0x78, (1 << 63) - 1)
+        dir_root = bytes(root_entry) + _ole2_dir_entry("WordDocument", 2, 0, 64) + bytes(sec4k - 256)
+        mini_fat_root = [_ENDOFCHAIN] + [_FREESECT] * (sec4k // 4 - 1)
+        oversized_root.write_bytes(
+            bytes(hdr_root)
+            + struct.pack(f"<{len(fat_root)}I", *fat_root)
+            + dir_root
+            + bytes(plain_fib_4k)
+            + struct.pack(f"<{len(mini_fat_root)}I", *mini_fat_root)
+        )
+        self.assertTrue(is_password_protected_office_file(oversized_root))
+        self.assertFalse(disk_cache_allowed(oversized_root))
+
+        # 4) 72 KiB malformed v4 .doc with duplicate fat_sids across 16 DIFAT sectors (amplification bomb).
+        dup_fat_bomb = self.work / "dup_fat_72kb.doc"
+        n_difat = 16
+        hdr_bomb = bytearray(sec4k)
+        hdr_bomb[:8] = _OLE2_MAGIC
+        struct.pack_into("<H", hdr_bomb, 0x18, 0x003E)
+        struct.pack_into("<H", hdr_bomb, 0x1A, 0x0004)
+        struct.pack_into("<H", hdr_bomb, 0x1C, 0xFFFE)
+        struct.pack_into("<H", hdr_bomb, 0x1E, 12)
+        struct.pack_into("<H", hdr_bomb, 0x20, 6)
+        struct.pack_into("<I", hdr_bomb, 0x2C, 16384)
+        struct.pack_into("<I", hdr_bomb, 0x30, 0)
+        struct.pack_into("<I", hdr_bomb, 0x38, 4096)
+        struct.pack_into("<I", hdr_bomb, 0x3C, _ENDOFCHAIN)
+        struct.pack_into("<I", hdr_bomb, 0x44, 1)
+        struct.pack_into("<I", hdr_bomb, 0x48, n_difat)
+        for slot in range(109):
+            struct.pack_into("<I", hdr_bomb, 0x4C + slot * 4, 0)
+        with dup_fat_bomb.open("wb") as f:
+            f.write(hdr_bomb)
+            f.write(struct.pack(f"<{sec4k // 4}I", *([_ENDOFCHAIN] * (sec4k // 4))))
+            for d_idx in range(n_difat):
+                next_sid = 2 + d_idx if d_idx + 1 < n_difat else _ENDOFCHAIN
+                f.write(struct.pack(f"<{sec4k // 4}I", *([0] * (sec4k // 4 - 1) + [next_sid])))
+        self.assertEqual(dup_fat_bomb.stat().st_size, 18 * sec4k)
+
+        # 5) Malformed v4 .doc with difat_count=4096 exceeding physical file size.
+        huge_difat = self.work / "huge_difat.doc"
+        hdr_hd = bytearray(hdr_bomb)
+        struct.pack_into("<I", hdr_hd, 0x48, 4096)
+        huge_difat.write_bytes(bytes(hdr_hd) + empty_sec)
+
+        tracemalloc.start()
+        try:
+            t0 = time.perf_counter()
+            self.assertTrue(is_password_protected_office_file(dup_fat_bomb))
+            self.assertFalse(disk_cache_allowed(dup_fat_bomb))
+            self.assertTrue(is_password_protected_office_file(huge_difat))
+            self.assertFalse(disk_cache_allowed(huge_difat))
+            elapsed = time.perf_counter() - t0
+            _cur, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(elapsed, 0.5, f"malformed OLE2 probe took too long: {elapsed:.3f}s")
+        self.assertLess(peak, 4 * 1024 * 1024, f"malformed OLE2 probe allocated too much memory: {peak} B")
 
 
 if __name__ == "__main__":
