@@ -18,8 +18,11 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
+import uuid
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -614,16 +617,37 @@ def read_pictured_regions(docx_path: Path) -> dict[int, list[tuple[float, float,
         return {}
 
 
-def _record_regions(docx_path: Path, regions: dict[int, list[tuple]]) -> None:
-    """换成图的原文范围记下来：之后拿译文和原文比数字、上下标时，图里的字看不见，不能算丢了
-    （core.pdf_babeldoc_check 的 ``pictured``）。"""
+def write_pictured_regions(docx_path: Path, regions: Mapping[Any, Sequence[Sequence[Any]]]) -> None:
+    """Write (or remove when empty) the ``.formula_pictures.json`` sidecar next to ``docx_path``."""
     path = pictured_regions_path(docx_path)
     if not regions:
         path.unlink(missing_ok=True)
         return
-    pages = {str(page): [[round(float(value), 2) for value in box] for box in boxes]
-             for page, boxes in sorted(regions.items())}
-    path.write_text(json.dumps({"pages": pages}), encoding="utf-8")
+    pages = {
+        str(int(page)): [[round(float(value), 2) for value in box[:4]] for box in boxes]
+        for page, boxes in sorted(regions.items(), key=lambda item: int(item[0]))
+        if boxes
+    }
+    if not pages:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps({"pages": pages}), encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug(f"[PDF] 清理临时公式位置文件失败：{exc!r}")
+        raise
+
+
+def _record_regions(docx_path: Path, regions: dict[int, list[tuple]]) -> None:
+    """换成图的原文范围记下来：之后拿译文和原文比数字、上下标时，图里的字看不见，不能算丢了
+    （core.pdf_babeldoc_check 的 ``pictured``）。"""
+    write_pictured_regions(docx_path, regions)
 
 
 def picture_formulas(docx_path: Path, pdf_path: Path) -> int:

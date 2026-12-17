@@ -120,7 +120,7 @@ def _has_pymupdf(site_dir: Path) -> bool:
     return (site_dir / "pymupdf" / "__init__.py").is_file()
 
 
-def _nearby_site_dirs(exe: Path) -> list[Path]:
+def nearby_site_dirs(exe: Path) -> list[Path]:
     """常见布局：虚拟环境 bin/ 或 Scripts\\ 的上一级、Windows 全局安装 Scripts\\ 的上一级、
     macOS「pip install --user」的 ~/Library/Python/3.x/bin 的上一级。"""
     found: list[Path] = []
@@ -224,7 +224,7 @@ def locate_site_dir(exe: Path) -> Path | None:
         exe = exe.resolve()
     except OSError:
         pass
-    for site_dir in _nearby_site_dirs(exe):
+    for site_dir in nearby_site_dirs(exe):
         if _has_pymupdf(site_dir):
             return site_dir
     for python in _interpreter_candidates(exe):
