@@ -105,6 +105,19 @@ def _message_payload(message: Any) -> dict[str, Any]:
     return dict(message) if isinstance(message, Mapping) else {}
 
 
+def _wait_runner_exit(runner: Any, *, timeout: float = 5.0) -> None:
+    """等执行器线程跑完 finally 收尾（如释放 logs/process/.store.lock），避免 Windows 清理临时目录报占用。"""
+    thread = getattr(runner, "_thread", None)
+    if thread is not None and hasattr(thread, "join"):
+        thread.join(timeout=timeout)
+        return
+    is_running = getattr(runner, "is_running", None)
+    if callable(is_running):
+        deadline = time.monotonic() + timeout
+        while is_running() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+
 def _run(runner: Any, *, stop_requested: Callable[[], bool] | None) -> Any:
     from core.task_runner_messages import DoneMsg, ErrorMsg, StoppedMsg
 
@@ -115,10 +128,12 @@ def _run(runner: Any, *, stop_requested: Callable[[], bool] | None) -> Any:
             runner.stop()
         message = runner.get_message(timeout=0.2)
         if isinstance(message, (DoneMsg, ErrorMsg, StoppedMsg)):
+            _wait_runner_exit(runner)
             return message
         if message is None and not runner.needs_poll():
             break
     runner.stop()
+    _wait_runner_exit(runner)
     raise RewriteError("写回没有完成，请重试。")
 
 

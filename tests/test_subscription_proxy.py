@@ -447,6 +447,7 @@ def test_proxy_host_full_lifecycle_secret_redaction_proxy_passthrough_and_zero_l
         logger.remove(sink_id)
 
 
+@pytest.mark.timeout(60, method="thread")
 def test_proxy_host_restarts_cleanly_after_unexpected_crash(tmp_path: Path) -> None:
     fake_bin = _write_fake_proxy_binary(tmp_path / "bin")
     auth_dir = tmp_path / "auth"
@@ -471,6 +472,84 @@ def test_proxy_host_restarts_cleanly_after_unexpected_crash(tmp_path: Path) -> N
         assert host.is_healthy() is True
     finally:
         host.stop()
+
+
+def test_cleanup_skips_stdout_close_while_reader_thread_alive(tmp_path: Path) -> None:
+    """Windows 上读线程仍阻塞在管道 ReadFile 时，主线程不得同步 close() 管道，避免永久死锁。"""
+    closed: list[bool] = []
+
+    class _FakeStdout:
+        def close(self) -> None:
+            closed.append(True)
+
+    class _FakeProcess:
+        pid = 999999
+        stdout = _FakeStdout()
+
+        def poll(self) -> int:
+            return 0
+
+    class _StuckReader:
+        def is_alive(self) -> bool:
+            return True
+
+        def join(self, timeout: float | None = None) -> None:
+            return
+
+    host = proxy_mod.SubscriptionProxyHost(
+        binary_resolver=lambda: None,
+        auth_dir_resolver=lambda: tmp_path / "auth",
+        runtime_root_resolver=lambda: tmp_path / "runtime",
+        proxy_url_resolver=lambda: "",
+    )
+    host._process = _FakeProcess()  # type: ignore[assignment]
+    host._reader_thread = _StuckReader()  # type: ignore[assignment]
+    with patch.object(proxy_mod, "_terminate_process_tree"):
+        host.stop(timeout=0.1)
+    assert closed == []
+
+
+def test_terminate_process_tree_windows_reaps_orphans_after_parent_exit() -> None:
+    """父进程（如 .cmd 包装的 cmd.exe）先退出时，按 ppid 与启动时间仍应回收遗留子进程。"""
+    terminated: list[int] = []
+
+    class _FakeProc:
+        def __init__(self, pid: int, ppid: int, create_time: float, kids: list[_FakeProc] | None = None) -> None:
+            self.pid = pid
+            self.info = {"pid": pid, "ppid": ppid, "create_time": create_time}
+            self._kids = kids or []
+            self._running = True
+
+        def children(self, recursive: bool = True) -> list[_FakeProc]:
+            return list(self._kids)
+
+        def terminate(self) -> None:
+            terminated.append(self.pid)
+            self._running = False
+
+        def is_running(self) -> bool:
+            return self._running
+
+        def status(self) -> str:
+            return psutil.STATUS_RUNNING
+
+    class _ExitedParent:
+        pid = 4242
+
+        def poll(self) -> int:
+            return 1
+
+    grandchild = _FakeProc(pid=4244, ppid=4243, create_time=1001.0)
+    child = _FakeProc(pid=4243, ppid=4242, create_time=1000.5, kids=[grandchild])
+    unrelated_old = _FakeProc(pid=4299, ppid=4242, create_time=900.0)
+
+    with (
+        patch.object(proxy_mod.psutil, "Process", side_effect=psutil.NoSuchProcess(4242)),
+        patch.object(proxy_mod.psutil, "process_iter", return_value=[child, unrelated_old]),
+    ):
+        proxy_mod._terminate_process_tree_windows(_ExitedParent(), timeout=0.2, started_after=1000.0)  # type: ignore[arg-type]
+
+    assert sorted(terminated) == [4243, 4244]
 
 
 def test_proxy_host_reports_startup_crash_and_cleans_runtime_dir(tmp_path: Path) -> None:

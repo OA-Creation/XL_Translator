@@ -359,11 +359,39 @@ def _terminate_process_tree_posix(process: subprocess.Popen[str], timeout: float
     _signal_group(signal.SIGKILL)
 
 
-def _terminate_process_tree_windows(process: subprocess.Popen[str], timeout: float) -> None:
+def _find_orphaned_windows_children(parent_pid: int, started_after: float | None) -> list[psutil.Process]:
+    """父进程已先退出时，按 ppid 与启动时间兜底找回仍在运行的子进程树。"""
+    found: dict[int, psutil.Process] = {}
+    min_create_time = (started_after - 2.0) if started_after is not None else None
+    for proc in psutil.process_iter(["pid", "ppid", "create_time"]):
+        try:
+            info = proc.info
+            if info.get("ppid") != parent_pid:
+                continue
+            create_time = info.get("create_time")
+            if min_create_time is not None and create_time is not None and float(create_time) < min_create_time:
+                continue
+            found[proc.pid] = proc
+            for grandchild in proc.children(recursive=True):
+                found[grandchild.pid] = grandchild
+        except psutil.Error as exc:
+            logger.debug(f"[订阅代理] 扫描遗留子进程失败（已忽略）：{exc!r}")
+    return list(found.values())
+
+
+def _terminate_process_tree_windows(
+    process: subprocess.Popen[str],
+    timeout: float,
+    *,
+    started_after: float | None = None,
+) -> None:
     """Windows 上使用 psutil 枚举并回收代理进程及其全部派生子进程。"""
     descendants: list[psutil.Process] = []
     try:
         descendants = psutil.Process(process.pid).children(recursive=True)
+    except psutil.NoSuchProcess as exc:
+        logger.debug(f"[订阅代理] 主进程 {process.pid} 已退出，改为按父 PID 扫描遗留子进程：{exc!r}")
+        descendants = _find_orphaned_windows_children(process.pid, started_after)
     except psutil.Error as exc:
         logger.debug(f"[订阅代理] 获取子进程树失败（进程可能已退出）：{exc!r}")
 
@@ -410,10 +438,15 @@ def _terminate_process_tree_windows(process: subprocess.Popen[str], timeout: flo
             psutil.wait_procs(alive, timeout=1.0)
 
 
-def _terminate_process_tree(process: subprocess.Popen[str], timeout: float) -> None:
+def _terminate_process_tree(
+    process: subprocess.Popen[str],
+    timeout: float,
+    *,
+    started_after: float | None = None,
+) -> None:
     """优雅结束代理进程及其派生的全部子进程，超时后强制结束。"""
     if os.name == "nt":
-        _terminate_process_tree_windows(process, timeout)
+        _terminate_process_tree_windows(process, timeout, started_after=started_after)
     else:
         _terminate_process_tree_posix(process, timeout)
 
@@ -445,6 +478,7 @@ class SubscriptionProxyHost:
         self._endpoint: ProxyEndpoint | None = None
         self._runtime_dir: Path | None = None
         self._started_at: float | None = None
+        self._process_started_wall: float | None = None
         self._proxy_configured: bool = False
         self._output_lines: collections.deque[str] = collections.deque(maxlen=_OUTPUT_TAIL_LINES)
         self._reader_thread: threading.Thread | None = None
@@ -556,6 +590,11 @@ class SubscriptionProxyHost:
                     logger.debug(f"[订阅代理] {line}")
             except (OSError, ValueError) as exc:
                 logger.debug(f"[订阅代理] 读取输出流结束：{exc!r}")
+            finally:
+                try:
+                    stream.close()
+                except OSError as exc:
+                    logger.debug(f"[订阅代理] 读线程关闭输出管道失败（已忽略）：{exc!r}")
 
         thread = threading.Thread(target=_drain, name="subscription-proxy-output", daemon=True)
         thread.start()
@@ -608,9 +647,11 @@ class SubscriptionProxyHost:
         if os.name != "nt":
             # POSIX 独立进程组，便于停止时一次性向主进程及全部派生子进程发信号。
             popen_kwargs["start_new_session"] = True
+        self._process_started_wall = time.time()
         try:
             process = subprocess.Popen(command, **popen_kwargs)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            self._process_started_wall = None
             raise SubscriptionProxyError(f"无法启动订阅代理进程：{exc}") from exc
 
         self._process = process
@@ -655,23 +696,30 @@ class SubscriptionProxyHost:
         process = self._process
         reader = self._reader_thread
         runtime_dir = self._runtime_dir
+        started_after = self._process_started_wall
         self._process = None
         self._endpoint = None
         self._started_at = None
+        self._process_started_wall = None
         self._proxy_configured = False
         self._reader_thread = None
         self._runtime_dir = None
         self._secrets_to_hide = ()
 
         if process is not None:
-            _terminate_process_tree(process, timeout=timeout)
+            _terminate_process_tree(process, timeout=timeout, started_after=started_after)
             if reader is not None and reader.is_alive():
                 reader.join(timeout=0.5)
             if process.stdout is not None:
-                try:
-                    process.stdout.close()
-                except OSError as exc:
-                    logger.debug(f"[订阅代理] 关闭输出管道失败（已忽略）：{exc!r}")
+                # Windows 上若读线程仍阻塞在管道 ReadFile 中，主线程同步 close() 会永久死锁；
+                # 仅在读线程已结束时关闭，否则由后台守护读线程在管道 EOF 时自行关闭。
+                if reader is None or not reader.is_alive():
+                    try:
+                        process.stdout.close()
+                    except OSError as exc:
+                        logger.debug(f"[订阅代理] 关闭输出管道失败（已忽略）：{exc!r}")
+                else:
+                    logger.debug("[订阅代理] 输出读线程尚未退出，跳过同步关闭管道以避免阻塞")
 
         if runtime_dir is not None:
             shutil.rmtree(runtime_dir, ignore_errors=True)
