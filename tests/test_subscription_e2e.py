@@ -56,11 +56,7 @@ from core.api_config_check import check_translation_api_config
 from core.connection_pool import (
     FAILURE_AUTH_INVALID,
     FAILURE_QUOTA,
-    SUBSCRIPTION_ACCOUNT_COOLING_DOWN,
-    SUBSCRIPTION_ACCOUNT_SIGN_IN_REQUIRED,
     allocate_connection,
-    clear_subscription_account_health,
-    get_subscription_account_health,
 )
 from core.engine_dispatcher import (
     build_engine,
@@ -87,6 +83,12 @@ from core.subscription_accounts import (
     SubscriptionAccountService,
     is_quota_blocked_error,
     make_account_prefix,
+)
+from core.subscription_concurrency import (
+    SUBSCRIPTION_ACCOUNT_COOLING_DOWN,
+    SUBSCRIPTION_ACCOUNT_SIGN_IN_REQUIRED,
+    clear_subscription_account_health,
+    get_subscription_account_health,
 )
 from core.subscription_proxy import ProxyEndpoint
 from core.surface_rate import resolve_surface_rate

@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 import settings as settings_module
 from api.app import create_app
-from core import diagnostics, feedback, maintenance, parse_cache, pdf_routes, tm_manager
+from core import cad_parse_cache, diagnostics, feedback, maintenance, parse_cache, pdf_routes, tm_manager
 from core.document_config import build_document_config_export_payload
 from core.model_config import build_model_config_export_payload
 from core.source_stats import SOURCE_STATS_MEMO
@@ -223,8 +223,9 @@ def test_env_kill_switch_bypasses_l1_and_l2(monkeypatch: pytest.MonkeyPatch, tmp
     assert (tmp_path / "parse-v1" / "index.db").is_file()
 
 
-def test_allow_disk_cache_false_never_writes_to_disk(tmp_path: Path):
+def test_allow_disk_cache_false_never_writes_to_disk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """Encrypted PDFs use allow_disk_cache=False: L1 works, L2 stays completely empty."""
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     root = tmp_path / "parse-v1"
     cache = parse_cache.SharedParseCache(root=root)
     key = cache.make_key("pdf.page_extract", "c" * 64, "v1", {"page_index": 0})
@@ -262,7 +263,8 @@ def test_allow_disk_cache_false_never_writes_to_disk(tmp_path: Path):
 # ── Serialization (.json.zlib & .cadpack) ─────────────────────────────────────
 
 
-def test_cadpack_roundtrip_and_l1_mutation_isolation(tmp_path: Path):
+def test_cadpack_roundtrip_and_l1_mutation_isolation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     cache = parse_cache.SharedParseCache(root=tmp_path / "parse-v1")
     key = cache.make_key("cad.parse_facts", "d" * 64, "v1", {})
     header = {"encoding": "utf-8", "containers": {"layers": ["0", "TEXT"]}}
@@ -271,20 +273,20 @@ def test_cadpack_roundtrip_and_l1_mutation_isolation(tmp_path: Path):
         "curves": array.array("d", [3.141592653589793, 2.718281828459045]),
     }
 
-    assert cache.put_cadpack(key, header, arrays, namespace="cad.parse_facts")
+    assert cad_parse_cache.put_cadpack(cache, key, header, arrays, namespace="cad.parse_facts")
 
     # Mutate caller's copies after put -> L1 must remain untouched.
     header["containers"]["layers"].append("MUTATED")
     arrays["solid"][0] = 999.0
 
-    got_h, got_a = cache.get_cadpack(key)  # type: ignore[misc]
+    got_h, got_a = cad_parse_cache.get_cadpack(cache, key)  # type: ignore[misc]
     assert got_h["containers"]["layers"] == ["0", "TEXT"]
     assert list(got_a["solid"]) == [0.0, 1.5, -2.25, 100.125]
     assert list(got_a["curves"]) == [3.141592653589793, 2.718281828459045]
 
     # Clear L1 and reload from L2 disk.
     cache.clear_memory()
-    got_h2, got_a2 = cache.get_cadpack(key)  # type: ignore[misc]
+    got_h2, got_a2 = cad_parse_cache.get_cadpack(cache, key)  # type: ignore[misc]
     assert got_h2 == {"encoding": "utf-8", "containers": {"layers": ["0", "TEXT"]}}
     assert list(got_a2["solid"]) == [0.0, 1.5, -2.25, 100.125]
 
@@ -292,7 +294,8 @@ def test_cadpack_roundtrip_and_l1_mutation_isolation(tmp_path: Path):
 # ── Multi-thread SingleFlight & concurrency races ─────────────────────────────
 
 
-def test_multithread_singleflight_deduplicates_and_isolates_results(tmp_path: Path):
+def test_multithread_singleflight_deduplicates_and_isolates_results(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     cache = parse_cache.SharedParseCache(root=tmp_path / "parse-v1")
     key = cache.make_key("word.parse_facts", "e" * 64, "v1", {})
     entered = threading.Event()
@@ -564,6 +567,7 @@ def test_l2_tiered_lru_ttl_total_cap_and_orphan_sweep(tmp_path: Path):
 def test_corrupt_index_and_corrupt_blobs_self_heal_silently(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     app_data = _isolate_app_data(monkeypatch, tmp_path)
     cache = parse_cache.SharedParseCache(root=app_data / "cache" / "parse-v1")
 
@@ -581,12 +585,12 @@ def test_corrupt_index_and_corrupt_blobs_self_heal_silently(
 
     # 2. Corrupt cadpack blob -> self-heals cleanly.
     k_cad = cache.make_key("cad.parse_facts", "2" * 64, "v1")
-    assert cache.put_cadpack(k_cad, {"enc": "utf-8"}, {"lines": [1.0, 2.0]}, namespace="cad.parse_facts")
+    assert cad_parse_cache.put_cadpack(cache, k_cad, {"enc": "utf-8"}, {"lines": [1.0, 2.0]}, namespace="cad.parse_facts")
     blob_cad = cache.disk.get_blob_path(k_cad)
     assert blob_cad is not None
     blob_cad.write_bytes(b"X" * blob_cad.stat().st_size)
     cache.clear_memory()
-    assert cache.get_cadpack(k_cad) is None
+    assert cad_parse_cache.get_cadpack(cache, k_cad) is None
     assert not blob_cad.exists()
 
     # 3. Missing blob file -> self-heals cleanly.
@@ -619,13 +623,13 @@ def test_corrupt_index_and_corrupt_blobs_self_heal_silently(
 
 
 def test_cadpack_decoder_rejects_malformed_inputs():
-    good = parse_cache.encode_cadpack({"ok": True}, {"pts": [1.0, 2.0]})
+    good = cad_parse_cache.encode_cadpack({"ok": True}, {"pts": [1.0, 2.0]})
     with pytest.raises(ValueError):
-        parse_cache.decode_cadpack(b"BADMAG\x01\x00")
+        cad_parse_cache.decode_cadpack(b"BADMAG\x01\x00")
     with pytest.raises(ValueError):
-        parse_cache.decode_cadpack(parse_cache.CADPACK_MAGIC + b"\x02\x00" + good[8:])
+        cad_parse_cache.decode_cadpack(cad_parse_cache.CADPACK_MAGIC + b"\x02\x00" + good[8:])
     with pytest.raises(ValueError):
-        parse_cache.decode_cadpack(good[:-2])
+        cad_parse_cache.decode_cadpack(good[:-2])
 
 
 # ── Low-disk degrade ──────────────────────────────────────────────────────────
@@ -849,6 +853,7 @@ def test_locked_index_db_degrades_without_resetting_or_losing_rows(
 def test_privacy_permissions_and_bundles_never_include_cache(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     _isolate_app_data(monkeypatch, tmp_path)
     cache = parse_cache.default_parse_cache()
 
@@ -860,7 +865,7 @@ def test_privacy_permissions_and_bundles_never_include_cache(
     assert cache.put_json(key, {"text": sentinel_secret}, namespace="cad.parse_facts")
 
     # Legacy cache directory with sentinel too.
-    legacy_dir = parse_cache.legacy_cad_cache_root()
+    legacy_dir = cad_parse_cache.legacy_cad_cache_root()
     legacy_dir.mkdir(parents=True, exist_ok=True)
     legacy_file = legacy_dir / "legacy_bridge.dxf"
     legacy_file.write_text(sentinel_secret, encoding="utf-8")
@@ -937,6 +942,7 @@ def test_privacy_permissions_and_bundles_never_include_cache(
 def test_maintenance_overview_top_level_parse_cache_and_api_clear(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     app_data = _isolate_app_data(monkeypatch, tmp_path)
     cache = parse_cache.default_parse_cache()
     src = tmp_path / "sample.docx"
@@ -945,7 +951,7 @@ def test_maintenance_overview_top_level_parse_cache_and_api_clear(
     assert cache.put_json(key, {"paragraphs": 10}, namespace="word.parse_facts")
 
     # Populate legacy cad-dxf-v1, SOURCE_STATS_MEMO, and _PAGE_KIND_CACHE as well.
-    legacy = parse_cache.legacy_cad_cache_root()
+    legacy = cad_parse_cache.legacy_cad_cache_root()
     legacy.mkdir(parents=True, exist_ok=True)
     (legacy / "old.dxf").write_bytes(b"legacy dxf bytes")
     SOURCE_STATS_MEMO.put("word", src, {"units": 10})
@@ -990,6 +996,7 @@ def test_maintenance_overview_top_level_parse_cache_and_api_clear(
 def test_reset_all_local_data_removes_parse_v1_and_legacy_cad_cache(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
+    monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")  # cache defaults off on main; these exercise it on
     app_data = _isolate_app_data(monkeypatch, tmp_path)
     source = tmp_path / "user_source.dwg"
     output = tmp_path / "user_output.dwg"
@@ -999,7 +1006,7 @@ def test_reset_all_local_data_removes_parse_v1_and_legacy_cad_cache(
     cache = parse_cache.default_parse_cache()
     key = cache.make_key("cad.parse_facts", "a" * 64, "v1")
     assert cache.put_json(key, {"units": 5}, namespace="cad.parse_facts")
-    legacy = parse_cache.legacy_cad_cache_root()
+    legacy = cad_parse_cache.legacy_cad_cache_root()
     legacy.mkdir(parents=True, exist_ok=True)
     (legacy / "stale.dxf").write_bytes(b"old dxf")
     SOURCE_STATS_MEMO.put("cad", source, {"units": 5})
@@ -1014,3 +1021,40 @@ def test_reset_all_local_data_removes_parse_v1_and_legacy_cad_cache(
     # User source/output untouched.
     assert source.read_bytes() == b"source"
     assert output.read_bytes() == b"output"
+
+
+def test_maintenance_finds_and_clears_legacy_cad_cache_without_explicit_cad_import(
+    tmp_path: Path,
+):
+    """Repro #2: fresh subprocess importing only core.maintenance (never explicitly importing
+    core.cad_parse_cache or api.app) must still report and clear legacy cache/cad-dxf-v1.
+    """
+    import subprocess
+    import sys
+
+    app_data = tmp_path / "app-data"
+    legacy_dir = app_data / "cache" / "cad-dxf-v1"
+    legacy_dir.mkdir(parents=True, exist_ok=True)
+    (legacy_dir / "stale.dxf").write_bytes(b"legacy dxf bytes")
+
+    repo_root = Path(__file__).resolve().parent.parent
+    env = os.environ.copy()
+    env["TRANSLATOR_APP_DATA_DIR"] = str(app_data)
+    env["PYTHONPATH"] = str(repo_root)
+
+    code = (
+        "from pathlib import Path\n"
+        "from core import maintenance\n"
+        f"legacy = Path({str(legacy_dir)!r})\n"
+        "overview = maintenance.data_overview()['parse_cache']\n"
+        "assert overview['entry_count'] >= 1, f'expected legacy entry counted, got {overview}'\n"
+        "assert overview['size_bytes'] > 0, f'expected legacy size counted, got {overview}'\n"
+        "cleared = maintenance.clear_parse_cache()\n"
+        "assert cleared.removed_count >= 1, f'expected removed_count >= 1, got {cleared}'\n"
+        "assert not legacy.exists(), 'clear_parse_cache left legacy cad-dxf-v1 behind'\n"
+        "legacy.mkdir(parents=True, exist_ok=True)\n"
+        "(legacy / 'stale2.dxf').write_bytes(b'legacy dxf 2')\n"
+        "maintenance.reset_all_local_data()\n"
+        "assert not legacy.exists(), 'reset_all_local_data left legacy cad-dxf-v1 behind'\n"
+    )
+    subprocess.run([sys.executable, "-c", code], env=env, check=True)

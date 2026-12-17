@@ -9,9 +9,8 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 
 from api.component_install_job import InstallJob
-from core import internal_switches
 from core import subscription_component as installer
-from core import subscription_proxy
+from core import subscription_gate, subscription_proxy
 
 
 def _on_install_success() -> None:
@@ -45,7 +44,7 @@ def probe_status() -> dict[str, Any]:
     info = installer.installed_info()
     reason = _unsupported_reason()
     return {
-        "enabled": internal_switches.subscription_accounts_enabled(),
+        "enabled": subscription_gate.is_subscription_enabled(),
         "state": "connected" if info["installed"] else "missing",
         "installed": bool(info["installed"]),
         "version": str(info.get("cliproxyapi") or ""),
@@ -63,8 +62,7 @@ def probe_status() -> dict[str, Any]:
 
 def start_install() -> dict[str, Any]:
     """在后台启动按需下载与安装；已在安装中时返回当前进度。开关关着时拒绝。"""
-    if not internal_switches.subscription_accounts_enabled():
-        raise subscription_proxy.SubscriptionDisabledError(internal_switches.SUBSCRIPTION_DISABLED_MESSAGE)
+    subscription_gate.require_subscription_enabled(subscription_proxy.SubscriptionDisabledError)
     reason = _unsupported_reason()
     if reason:
         raise ValueError(reason)

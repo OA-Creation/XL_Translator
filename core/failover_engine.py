@@ -23,8 +23,7 @@ from core.connection_pool import (
     classify_connection_failure,
     endpoint_identity,
     failover_candidates,
-    record_subscription_account_failure,
-    record_subscription_account_success,
+    record_connection_result,
     should_switch_connection,
 )
 from engines.base_engine import TranslationEngine
@@ -124,7 +123,7 @@ class FailoverTranslationEngine(TranslationEngine):
             try:
                 result = invoke(engine)
             except Exception as exc:  # noqa: BLE001 - the failure is classified below
-                record_subscription_account_failure(connection, exc)
+                record_connection_result(connection, exc)
                 failure_kind = classify_connection_failure(exc, connection=connection)
                 if not should_switch_connection(failure_kind):
                     # Rate limits and blips stay with the caller's own retry
@@ -138,7 +137,7 @@ class FailoverTranslationEngine(TranslationEngine):
                     _mark_no_replay(exc)
                     raise
             else:
-                record_subscription_account_success(connection)
+                record_connection_result(connection)
                 return result
 
     def translate_batch(

@@ -14,8 +14,7 @@ from __future__ import annotations
 
 from core.grid_context import GridIndex, TextBox, describe
 
-from .common import norm_text
-from .extract import _geo
+from .common import geo, norm_text
 
 SHORT_WORDS = 2
 SHORT_CHARS = 24
@@ -68,7 +67,7 @@ def _clip(text: str, limit: int = NEIGHBOUR_CHARS) -> str:
 
 
 def _box(key, rot: int, box, text: str) -> TextBox:
-    s, c, t, length = _geo(box, rot)
+    s, c, t, length = geo(box, rot)
     return TextBox(key=key, text=norm_text(text), left=s, top=c, right=s + length, bottom=c + t, group=rot)
 
 
@@ -88,12 +87,12 @@ def neighbour_lines(rows: list[dict], labels: list[dict]) -> list[str]:
         if key in seen:
             continue
         rot = r.get("display_rotation", 0)
-        g = _geo(r["display_box"], rot)
+        g = geo(r["display_box"], rot)
         near = []
         for o, orot, box, text in units:
             if o is r or orot != rot:
                 continue
-            go = _geo(box, rot)
+            go = geo(box, rot)
             d = _near(g, go)
             if d is not None:
                 near.append((d, go, text))

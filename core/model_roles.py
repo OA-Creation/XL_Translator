@@ -15,10 +15,19 @@ from config import (
     DEFAULT_CLOUD_MODEL,
     DEFAULT_CLOUD_PROVIDER,
     DEFAULT_SUBSCRIPTION_PROVIDER,
+    MODEL_ROLE_LABELS,
+    ROLE_CLEANER,
+    ROLE_IMAGE,
+    ROLE_PDF_REVIEW,
+    ROLE_TRANSLATION,
     SUBSCRIPTION_CONCURRENCY_DEFAULT,
     SUBSCRIPTION_CONCURRENCY_MAX,
     SUBSCRIPTION_CONCURRENCY_MIN,
     normalize_cloud_base_url,
+)
+from core.subscription_gate import (
+    SUBSCRIPTION_ALLOWED_ROLES as SUBSCRIPTION_ALLOWED_ROLES,
+    role_supports_subscription,
 )
 from settings import (
     _PROVIDER_DISPLAY_NAMES,
@@ -37,20 +46,7 @@ from settings import (
     set_cloud_provider_config,
 )
 
-ROLE_TRANSLATION = "translation"
-ROLE_CLEANER = "cleaner"
-ROLE_IMAGE = "image"
-ROLE_PDF_REVIEW = "pdf_review"
-
 SOURCE_INDEPENDENT = "independent"
-
-MODEL_ROLE_LABELS = {
-    ROLE_TRANSLATION: "文本翻译模型",
-    ROLE_CLEANER: "统一与复核模型",
-    ROLE_IMAGE: "图像翻译模型",
-    # v44 起逐页审核由统一与复核来做，pdf_review 只是它的镜像（见 core/model_roles_merge.py）。
-    ROLE_PDF_REVIEW: "统一与复核模型",
-}
 
 MODEL_ROLE_CAPABILITIES = {
     ROLE_TRANSLATION: "text",
@@ -114,12 +110,6 @@ def unsupported_capability_message(label: str, provider: str, capability: str) -
 # account.  Image generation and image understanding stay cloud-only.
 LOCAL_CAPABLE_CAPABILITIES = frozenset({"text"})
 SUBSCRIPTION_CAPABLE_CAPABILITIES = frozenset({"text"})
-SUBSCRIPTION_ALLOWED_ROLES = frozenset({ROLE_TRANSLATION, ROLE_CLEANER})
-
-
-def role_supports_subscription(role: str) -> bool:
-    """Return whether ``role`` may use a subscription OAuth connection."""
-    return str(role or "").strip() in SUBSCRIPTION_ALLOWED_ROLES
 
 
 class ModelRoleConfigError(ValueError):

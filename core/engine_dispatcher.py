@@ -59,6 +59,7 @@ from core.api_concurrency_control import (
 )
 from core.language_registry import append_prompt_block, build_target_lang_note_block
 from core.language_preflight import TranslationLanguageResult
+from core import subscription_gate
 from core.local_endpoint import is_this_computer_url
 from core.call_ledger import REASON_RULE_FAILED, ledger_purpose, ledger_scope, note_plan, note_rejected
 from core.prompt_cache import carry_meter
@@ -471,42 +472,29 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
     thinking = getattr(settings, "_runtime_thinking", "auto")
 
     if s.mode == "subscription":
-        from core import internal_switches, subscription_accounts
-        from core.model_roles import (
-            ModelCapabilityError,
-            role_label,
-            role_supports_subscription,
-        )
+        from core import subscription_accounts
+        from core.model_roles import ModelCapabilityError
 
-        if not internal_switches.subscription_accounts_enabled():
-            raise ModelCapabilityError(internal_switches.SUBSCRIPTION_DISABLED_MESSAGE)
-        model_role = str(getattr(settings, "_runtime_model_role", "translation") or "translation").strip()
-        if not role_supports_subscription(model_role):
-            raise ModelCapabilityError(
-                f"{role_label(model_role)}只能使用云端 API，不能使用订阅账号。"
-            )
-        primary = s.connections[0] if s.connections else None
-        sub_provider = str(
-            (primary.sub_provider if primary is not None else "")
-            or (primary.provider if primary is not None else "")
-        ).strip().lower()
-        sub_account_id = str(primary.sub_account_id if primary is not None else "").strip()
-        sub_model = str(
-            (primary.sub_model if primary is not None else "")
-            or (primary.model if primary is not None else "")
-        ).strip()
-        connection_id = str(primary.id if primary is not None else "").strip()
+        target = subscription_gate.resolve_subscription_target(
+            settings=settings,
+            check_role=True,
+            fallback_provider=True,
+            require_account=False,
+            require_model=False,
+        )
+        if not target.ok:
+            raise ModelCapabilityError(target.message)
         route = subscription_accounts.resolve_subscription_route(
-            provider=sub_provider,
-            account_id=sub_account_id,
-            model=sub_model,
+            provider=target.provider,
+            account_id=target.account_id,
+            model=target.model,
             allow_deferred_error=True,
         )
         engine_cls = _get_subscription_engine_class()
         return engine_cls(
             route=route,
-            connection_id=connection_id,
-            model_role=model_role,
+            connection_id=target.connection_id,
+            model_role=target.role,
             thinking=thinking,
         )
 

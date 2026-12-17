@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import inspect
 import json
+import math
 import os
 import queue
 import re
@@ -133,7 +134,9 @@ from core.task_runner import (
 )
 from core.process_artifacts import ProcessArtifacts, find_process_dirs
 from settings import AppSettings, provider_key_overrides  # noqa: F401
+from core.parse_cache import task_scope
 from core.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
+from core.pdf_parse_cache import render_page_png
 from core.pdf_shared_objects import merge_identical_objects
 
 # 数据模型与结果整理已拆到独立模块，这里原样再导出，保持旧的导入路径可用。
@@ -1130,19 +1133,19 @@ def _with_stop(translate, should_stop):
 
 
 def _takes_extra_check(translate) -> bool:
-    from core.pdf_vector.classify import takes_extra_check
+    from core.translation_core.page_send import takes_extra_check
 
     return takes_extra_check(translate)
 
 
 def _supports_resend_unchanged(translate) -> bool:
-    from core.pdf_vector.classify import supports_resend_unchanged
+    from core.translation_core.page_send import supports_resend_unchanged
 
     return supports_resend_unchanged(translate)
 
 
 def _takes_source_lang(translate) -> bool:
-    from core.pdf_vector.classify import takes_source_lang
+    from core.translation_core.page_send import takes_source_lang
 
     return takes_source_lang(translate)
 
@@ -1237,7 +1240,7 @@ class _InplacePageProgress:
         def wrapped(texts, prompt, **extra):
             self._translate_calls += 1
             # 第一次是这一页全部要翻的文字；第二次只补原样返回、没拿到译文的几条
-            # （core/pdf_vector/classify.py _translate_with_retry），不再推进度。
+            # （core/translation_core/page_send.py translate_with_retry），不再推进度。
             counts = self._translate_calls == 1
             total = len(texts)
             log = lambda level, message: self._runner._log(level, f"[{self._batch_label}] {message}")  # noqa: E731
@@ -2458,6 +2461,10 @@ class PdfImageTranslationRunner(
         logger.info(f"[PDF][{level}] {message}")
 
     def _run(self) -> None:
+        with task_scope():
+            self._run_pdf_task()
+
+    def _run_pdf_task(self) -> None:
         started = datetime.now()
         output_dir: Path | None = None
         file_records: list[PdfFileRecord] = []
@@ -4647,26 +4654,45 @@ class PdfImageTranslationRunner(
                     f"[PDF] [{file_name}] 第 {page_index + 1} 页渲染 DPI 从 {PDF_RENDER_DPI_DEFAULT} "
                     f"降到 {render_dpi:.0f}（单页像素上限 {PDF_PAGE_MAX_RENDER_PIXELS // 1_000_000} MP）"
                 )
-            bitmap = page.render(scale=scale, rev_byteorder=True)
-            try:
-                source_path = source_pages_dir / page_image_name(page_index + 1, page_count)
-                source_path.parent.mkdir(parents=True, exist_ok=True)
-                image = bitmap.to_pil()
-                scan_rotation = self._detect_scan_page_rotation(image)
-                if scan_rotation in {90, 180, 270}:
-                    from core.pdf_vector.classify import straighten_scan_image
+            source_path = source_pages_dir / page_image_name(page_index + 1, page_count)
+            source_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_pdf = next(
+                (Path(c) for c in (source_pdf, source_path_key) if c and Path(c).is_file()),
+                None,
+            )
 
-                    image = straighten_scan_image(image, scan_rotation)
-                    self._scan_page_rotations[(source_path_key, page_index + 1)] = scan_rotation
-                    self._log(
-                        "INFO",
-                        f"[{file_name}] 第 {page_index + 1} 页检出扫描方向旋转 {scan_rotation}°，"
-                        "已自动扶正识别并在装配时还原方向。",
-                    )
+            def _render_raw_pil() -> Image.Image:
+                bitmap = page.render(scale=scale, rev_byteorder=True)
+                try:
+                    return bitmap.to_pil()
+                finally:
+                    bitmap.close()
+
+            image = render_page_png(
+                cache_pdf,
+                page_index=page_index,
+                dpi=render_dpi,
+                dest_path=source_path,
+                render_fn=_render_raw_pil,
+                # Same size pdfium renders at (PdfPage.render: ceil(size * scale)).
+                expected_size=(
+                    math.ceil(page_width_pt * scale),
+                    math.ceil(page_height_pt * scale),
+                ),
+            )
+            scan_rotation = self._detect_scan_page_rotation(image)
+            if scan_rotation in {90, 180, 270}:
+                from core.pdf_vector.classify import straighten_scan_image
+
+                image = straighten_scan_image(image, scan_rotation)
+                self._scan_page_rotations[(source_path_key, page_index + 1)] = scan_rotation
+                self._log(
+                    "INFO",
+                    f"[{file_name}] 第 {page_index + 1} 页检出扫描方向旋转 {scan_rotation}°，"
+                    "已自动扶正识别并在装配时还原方向。",
+                )
                 image.save(source_path, format="PNG")
-                source_width_px, source_height_px = image.size
-            finally:
-                bitmap.close()
+            source_width_px, source_height_px = image.size
         finally:
             page.close()
 

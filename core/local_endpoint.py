@@ -13,6 +13,8 @@ from __future__ import annotations
 import ipaddress
 from urllib.parse import urlsplit
 
+from core.mode_policy import is_non_local_mode
+
 _LOCAL_HOST_NAMES = {"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"}
 
 
@@ -50,11 +52,11 @@ def _mode_of(obj: object) -> str:
 def config_runs_locally(config: object) -> bool:
     """一个模型连接（``EffectiveModelConfig`` 或 ``ModelConnection``）的模型是不是在本机算。
 
-    本地连接或指向本机的云端连接按本机算；订阅账号（``mode == "subscription"``）经本机受管
-    CLIProxyAPI（``127.0.0.1``）转发到云端订阅服务，推理不在本机发生，显式豁免。
+    本地连接或指向本机的云端连接按本机算；经 ``core.mode_policy`` 声明 ``never_local``
+    的连接模式（如经本机受管代理转发到云端的模式）显式豁免。
     """
     mode = _mode_of(config)
-    if mode == "subscription":
+    if is_non_local_mode(mode):
         return False
     if mode == "local":
         return True
@@ -65,13 +67,14 @@ def settings_runs_locally(settings: object) -> bool:
     """按这份设置建出来的文本翻译引擎是不是在本机算。
 
     ``settings`` 是 ``build_engine`` 用的那份（多半已由 ``settings_for_text_role`` 换成这一用途
-    的连接）：本地模式，或云端连接的 Base URL 指向本机。订阅模式经本机代理转发云端，不按本机算。
+    的连接）：本地模式，或云端连接的 Base URL 指向本机；经 ``core.mode_policy`` 声明
+    ``never_local`` 的连接模式不按本机算。
     """
     engine = getattr(settings, "engine", None)
     if engine is None:
         return False
     mode = _mode_of(engine)
-    if mode == "subscription":
+    if is_non_local_mode(mode):
         return False
     if mode == "local":
         return True

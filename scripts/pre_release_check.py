@@ -36,6 +36,8 @@ def steps(args: argparse.Namespace, out: Path) -> list[tuple[str, list[str], Pat
         ("代码风格（ruff）", [py, "-m", "ruff", "check", *RUFF_TARGETS], ROOT),
         ("文档和代码一致", [py, "scripts/check_docs.py"], ROOT),
         ("界面规范（写死的值、页面自写弹窗）", [py, "scripts/check_ui_rules.py"], ROOT),
+        ("循环依赖（只许减少）", [py, "scripts/check_import_cycles.py"], ROOT),
+        ("格式隔离（只许减少）", [py, "scripts/check_format_isolation.py"], ROOT),
         ("界面词表（三种语言齐全）", [py, "scripts/check_i18n.py"], ROOT),
         ("架构规范（规则只经统一核心调用）", [py, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_architecture_rules.py"], ROOT),
         ("界面类型检查", [npm, "run", "check"], ROOT / "ui"),

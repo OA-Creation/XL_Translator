@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import HTTPException
 from loguru import logger
 
-from core import internal_switches
+from core import subscription_gate
 from core.model_roles import (
     ROLE_CLEANER,
     ROLE_IMAGE,
@@ -23,7 +23,6 @@ from core.model_roles import (
     normalize_source_role,
     provider_supports_capability,
     resolve_effective_model_config,
-    role_supports_subscription,
 )
 from core.image_input_check import image_input_verdict
 from core.thinking_capabilities import detect_thinking_capability
@@ -174,9 +173,7 @@ def _model_role_payload(settings: AppSettings, role: str) -> dict[str, Any]:
         "source_role_options": allowed_source_roles(role, settings),
         "supports_local": config.capability in LOCAL_CAPABLE_CAPABILITIES,
         # 订阅登录开关关着时不给面板提供订阅账号这个选项。
-        "supports_subscription": (
-            internal_switches.subscription_accounts_enabled() and role_supports_subscription(config.role)
-        ),
+        "supports_subscription": subscription_gate.subscription_role_available(config.role),
         "sub_provider": config.sub_provider,
         "sub_account_id": config.sub_account_id,
         "sub_account_label": config.sub_account_label,

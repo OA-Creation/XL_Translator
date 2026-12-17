@@ -20,7 +20,7 @@ from config import (
     SUBSCRIPTION_CONCURRENCY_MIN,
     SUBSCRIPTION_CONCURRENCY_WARN_THRESHOLD,
 )
-from core import internal_switches, subscription_accounts, subscription_proxy
+from core import subscription_accounts, subscription_gate, subscription_proxy
 from core.model_roles import (
     ROLE_CLEANER,
     ROLE_TRANSLATION,
@@ -113,7 +113,7 @@ def register(app: FastAPI) -> None:
     While the ``subscription_accounts_enabled`` switch is off nothing is registered, so every
     ``/api/subscriptions/*`` path answers 404.
     """
-    if not internal_switches.subscription_accounts_enabled():
+    if not subscription_gate.is_subscription_enabled():
         return
 
     @app.get("/api/subscriptions/providers")

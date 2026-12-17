@@ -24,6 +24,7 @@ from core.pdf_vector.classify import (
     assess_text_layer_health,
     detect_scan_image_rotation,
     is_garbled_text_layer,
+    page_format,
     restore_scan_image,
     straighten_scan_image,
 )
@@ -94,6 +95,7 @@ class TestA01PdfResumeLedger(IsolatedAppDataTestCase):
             target_lang="zh",
             resume_writer=writer,
             resume_file="sample.pdf",
+            fmt=page_format("en", "zh"),
         )
         PageCoreFlow().translate(job1)
         assert len(calls_run1) >= 1
@@ -125,6 +127,7 @@ class TestA01PdfResumeLedger(IsolatedAppDataTestCase):
             resume_writer=writer2,
             resume_replay=replay,
             resume_file="sample.pdf",
+            fmt=page_format("en", "zh"),
         )
         PageCoreFlow().translate(job2)
         assert calls_run2 == [["Foundation beam"]]
