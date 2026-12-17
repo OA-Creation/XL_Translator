@@ -50,6 +50,7 @@ class StartupLazyImportTests(unittest.TestCase):
 
         loaded = _modules_after_create_app()
         self.assertEqual(sorted(name for name in DEFERRED_MODULES if name in loaded), [])
+        self.assertNotIn("xlrd", loaded)
 
     def test_switch_off_restores_eager_loading(self) -> None:
         from core.startup_imports import DEFERRED_MODULES, LAZY_SWITCH

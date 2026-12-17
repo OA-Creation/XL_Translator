@@ -2412,5 +2412,195 @@ class RecheckBatch2RegressionTests(_OfficeCacheBase):
             self.assertFalse(disk_cache_allowed(xls_enc_then_plain))
 
 
+class OfficeParseCacheCleanupTests(_OfficeCacheBase):
+    """Regressions for PR #706 round-2 non-blocking suggestions (B1)."""
+
+    def test_office_parse_cache_loads_xlrd_on_demand_only_for_xls_probe(self) -> None:
+        import json
+        import os
+        import subprocess
+        import sys
+
+        from core import office_parse_cache as opc
+
+        plain_docx = _make_sample_docx(self.work / "lazy.docx")
+        plain_xlsx = _make_sample_xlsx(self.work / "lazy.xlsx")
+        plain_doc = _write_encrypted_doc(self.work / "lazy.doc", encrypted=False)
+        plain_ppt = _write_encrypted_ppt(self.work / "lazy.ppt", encrypted=False)
+        plain_xls = write_password_protected_xls(self.work / "lazy_plain.xls", encrypted=False)
+        bof = struct.pack("<HH", 0x0809, 16) + bytes(16)
+        filepass = struct.pack("<HH", 0x002F, 6) + bytes(6)
+        eof = struct.pack("<HH", 0x000A, 0)
+        biff_enc = _write_minimal_ole2(self.work / "lazy_filepass.xls", "Workbook", bof + filepass + eof)
+
+        probe = (
+            "import json, os, pathlib, sys; "
+            "d = os.environ.get('TRANSLATOR_APP_DATA_DIR', ''); "
+            "assert d and pathlib.Path(d).resolve() != (pathlib.Path.home() / 'Library/Application Support/Translator').resolve(), d; "
+            "from core import file_scanner, office_parse_cache as opc; "
+            "after_import = 'xlrd' in sys.modules; "
+            "non_xls = [opc.is_password_protected_office_file(p) for p in sys.argv[1:5]]; "
+            "after_non_xls = 'xlrd' in sys.modules; "
+            "filepass_enc = opc.is_password_protected_office_file(sys.argv[5]); "
+            "after_filepass = 'xlrd' in sys.modules; "
+            "plain_xls_enc = opc.is_password_protected_office_file(sys.argv[6]); "
+            "after_plain_xls = 'xlrd' in sys.modules; "
+            "print(json.dumps({"
+            "'after_import': after_import, "
+            "'non_xls': non_xls, "
+            "'after_non_xls': after_non_xls, "
+            "'filepass_enc': filepass_enc, "
+            "'after_filepass': after_filepass, "
+            "'plain_xls_enc': plain_xls_enc, "
+            "'after_plain_xls': after_plain_xls"
+            "}))"
+        )
+        env = os.environ.copy()
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                probe,
+                str(plain_docx),
+                str(plain_xlsx),
+                str(plain_doc),
+                str(plain_ppt),
+                str(biff_enc),
+                str(plain_xls),
+            ],
+            cwd=REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        )
+        info = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertFalse(info["after_import"])
+        self.assertEqual(info["non_xls"], [False, False, False, False])
+        self.assertFalse(info["after_non_xls"])
+        self.assertTrue(info["filepass_enc"])
+        self.assertFalse(info["after_filepass"])
+        self.assertFalse(info["plain_xls_enc"])
+        self.assertTrue(info["after_plain_xls"])
+
+        # When xlrd is not installed, on-demand loader fails closed without crashing.
+        with (
+            patch.object(opc, "_xlrd", opc._XLRD_UNSET),
+            patch.object(opc, "import_xlrd", side_effect=ImportError("xlrd missing")),
+        ):
+            self.assertTrue(is_password_protected_office_file(plain_xls))
+            self.assertIs(opc._xlrd, opc._XLRD_UNSET)
+
+    def test_excel_chartsheet_sheet_count_matches_main_across_cache_modes(self) -> None:
+        from openpyxl.chart import BarChart, Reference
+
+        from core import office_parse_cache as opc
+        from core.file_scanner import build_excel_parse_facts, build_excel_scan_facts
+
+        xlsx_path = self.work / "with_chartsheet.xlsx"
+        wb = Workbook()
+        ws = wb.active
+        assert ws is not None
+        ws.title = "数据表"
+        ws["A1"] = "钢筋混凝土基础"
+        ws["B1"] = 100
+        ws["A2"] = "=A1"
+        cs = wb.create_chartsheet(title="图表页")
+        chart = BarChart()
+        chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=1))
+        cs.add_chart(chart)
+        wb.save(str(xlsx_path))
+
+        scan_facts = build_excel_scan_facts(xlsx_path)
+        self.assertEqual(scan_facts["sheets"], ["数据表", "图表页"])
+        self.assertEqual(scan_facts["worksheet_count"], 1)
+
+        full_facts = build_excel_parse_facts(xlsx_path)
+        self.assertEqual(full_facts["sheets"], ["数据表", "图表页"])
+        self.assertEqual(full_facts["worksheet_count"], 1)
+
+        # Cache OFF (main) vs cache ON (cold) vs cache ON (warm) must match identically.
+        set_parse_cache_enabled(False)
+        off_scan = scan_excel_sources(xlsx_path)
+        off_true_texts, off_true_sheets = TaskRunner._collect_texts(
+            xlsx_path, "with_chartsheet", target_lang="fr", source_lang="zh", formula_display_value_backfill=True
+        )
+        off_false_texts, off_false_sheets = TaskRunner._collect_texts(
+            xlsx_path, "with_chartsheet", target_lang="fr", source_lang="zh", formula_display_value_backfill=False
+        )
+        self.assertEqual(off_scan.items[0].sheets, ["数据表", "图表页"])
+        self.assertEqual(off_scan.summary["sheet_count"], 2)
+        self.assertEqual(off_true_sheets, 1)
+        self.assertEqual(off_false_sheets, 1)
+
+        set_parse_cache_enabled(True)
+        clear_all_parse_caches()
+        cold_scan = scan_excel_sources(xlsx_path)
+        warm_scan = scan_excel_sources(xlsx_path)
+        self.assertEqual(cold_scan.items[0].sheets, off_scan.items[0].sheets)
+        self.assertEqual(warm_scan.items[0].sheets, off_scan.items[0].sheets)
+        self.assertEqual(cold_scan.summary, off_scan.summary)
+        self.assertEqual(warm_scan.summary, off_scan.summary)
+
+        cold_true_texts, cold_true_sheets = TaskRunner._collect_texts(
+            xlsx_path, "with_chartsheet", target_lang="fr", source_lang="zh", formula_display_value_backfill=True
+        )
+        warm_true_texts, warm_true_sheets = TaskRunner._collect_texts(
+            xlsx_path, "with_chartsheet", target_lang="fr", source_lang="zh", formula_display_value_backfill=True
+        )
+        warm_false_texts, warm_false_sheets = TaskRunner._collect_texts(
+            xlsx_path, "with_chartsheet", target_lang="fr", source_lang="zh", formula_display_value_backfill=False
+        )
+        self.assertEqual(cold_true_sheets, 1)
+        self.assertEqual(warm_true_sheets, 1)
+        self.assertEqual(warm_false_sheets, 1)
+        self.assertEqual(set(cold_true_texts), set(off_true_texts))
+        self.assertEqual(set(warm_true_texts), set(off_true_texts))
+        self.assertEqual(set(warm_false_texts), set(off_false_texts))
+
+        # Legacy dict without worksheet_count still falls back cleanly to len(sheets).
+        legacy_facts = {
+            "schema": opc.EXCEL_FACTS_SCHEMA,
+            "format": "xlsx",
+            "sheets": ["Sheet1", "Sheet2"],
+            "display_text_counts": {"钢筋混凝土基础": 1},
+            "non_formula_texts": ["钢筋混凝土基础"],
+        }
+        view = opc.excel_facts_view(xlsx_path, build_facts=lambda: legacy_facts)
+        with patch.object(view, "_get_facts", return_value=legacy_facts):
+            texts, count = view.sheet_texts(
+                formula_display_value_backfill=True,
+                predicate=lambda _t: True,
+                fallback=lambda: ([], 0),
+            )
+        self.assertEqual(texts, ["钢筋混凝土基础"])
+        self.assertEqual(count, 2)
+
+    def test_valid_ooxml_zip_treats_encrypted_zip_member_runtime_error_as_corrupt(self) -> None:
+        from core import office_parse_cache as opc
+
+        enc_zip = self.work / "encrypted_member.xlsx"
+        with zipfile.ZipFile(enc_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+            zf.writestr("xl/workbook.xml", b"<workbook/>")
+
+        raw = bytearray(enc_zip.read_bytes())
+        lfh = raw.find(b"PK\x03\x04")
+        cdh = raw.find(b"PK\x01\x02")
+        self.assertGreaterEqual(lfh, 0)
+        self.assertGreaterEqual(cdh, 0)
+        # Set general-purpose bit 0 (encrypted) in both local and central headers.
+        lfh_flags = struct.unpack_from("<H", raw, lfh + 6)[0] | 0x0001
+        cdh_flags = struct.unpack_from("<H", raw, cdh + 8)[0] | 0x0001
+        struct.pack_into("<H", raw, lfh + 6, lfh_flags)
+        struct.pack_into("<H", raw, cdh + 8, cdh_flags)
+        enc_zip.write_bytes(bytes(raw))
+
+        with zipfile.ZipFile(enc_zip, "r") as zf, self.assertRaises(RuntimeError):
+            zf.read("xl/workbook.xml")
+
+        self.assertFalse(opc._valid_ooxml_zip(enc_zip, "xl/workbook.xml"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
