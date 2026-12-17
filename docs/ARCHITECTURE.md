@@ -404,6 +404,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
   | 每页 `PAGE` | `page_flow.py` `PageCoreFlow` | `page_job.py` `PageJob` | PDF 原位替换（`core/pdf_vector/classify.py`）；整页图像翻译出图前先翻文字（`core/pdf_page_text_list.py`） |
   | 每张图纸 `DRAWING` | `drawing_flow.py` `DrawingCoreFlow` | `drawing_job.py` `DrawingJob` | CAD（`core/cad_translation.py`） |
 
+- **图纸接入点①（已有译文第 2 层核对 `R1.16`）**：CAD 规则层几何配对留在 `core/cad_layout_units.py` / `core/cad_pair_check.py`，拿不准的成对条目经 `DrawingJob.pair_checks` 交由 `DrawingCoreFlow.select()` 跑登记在 `Position.TEXT_ROUTE`（接入点①）的 `rules_drawing.check_existing_translations`（条件：开关 `cad_layout_units`、双语模式；提示词与分批协议在中立模块 `core/translation_core/pair_check.py`，模型对话入口取自 `ServiceQualitySteps.cleaner_chat`），核对结果写回 `DrawingJob.pair_check_result`，执行器不直接调模型。
 - **每页走法不 import 格式模块**：这一页格式专属的判断（基本提示词、文字规整、数字、译文算不算原样退回、相邻文字、
   要不要再问一次、请求失败时日志里那句话）由格式构建 `PageJob` 时放进 `fmt`（`page_job.py` 的 `PageFormat`，
   PDF 原位替换由 `classify.page_format` 构建）；送模型（`translate_with_retry`）在 `core/translation_core/page_send.py`。

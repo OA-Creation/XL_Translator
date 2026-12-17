@@ -9,11 +9,15 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from core.aligned_quality_steps import ServiceQualitySteps
 from core.cad_layout_units import ExistingTranslation
+from core.cad_translation import CadPipelineOptions, CadTranslationStats
+from core.translation_core.drawing_flow import DrawingCoreFlow
+from core.translation_core.drawing_job import DrawingJob
 from engines.base_engine import get_target_lang_name
 from core.cad_pair_check import (
     MAX_CANDIDATE_CHARS,
@@ -127,30 +131,86 @@ class _Service:
         return self._engine_obj
 
 
-def test_service_step_asks_the_translation_model_when_no_review_model_is_set():
+def _selection_job(
+    steps: object | None,
+    checks: list[PairCheck],
+    *,
+    display_mode: str = "source_first",
+    source_lang: str = "zh",
+    target_lang: str = "fr",
+) -> tuple[DrawingJob, list[tuple]]:
+    emitted: list[tuple] = []
+    shell = SimpleNamespace(
+        quality_steps=steps,
+        stop_requested=None,
+        profile_requester=None,
+        _emit=lambda *args, **kwargs: emitted.append((args, kwargs)),
+    )
+    job = DrawingJob(
+        shell=shell,
+        source=Path("sample.dxf"),
+        options=CadPipelineOptions(source_lang=source_lang, target_lang=target_lang, display_mode=display_mode),
+        records=[],
+        units=[],
+        candidates=[],
+        texts=[],
+        uncertain_texts=set(),
+        glossary={},
+        stats=CadTranslationStats(),
+        timings={},
+        started_at=0.0,
+        pair_checks=checks,
+    )
+    return job, emitted
+
+
+def test_service_step_asks_the_translation_model_when_no_review_model_is_set(monkeypatch):
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", "1")
     engine = _Engine('{"1": "yes"}')
     steps = ServiceQualitySteps(_Service(engine))
-    result = steps.judge_translation_pairs(
-        [PairCheck("u", "钢材 Q345B", "Acier S355", "near")], source_lang="zh", target_lang="fr",
-    )
+    assert not hasattr(steps, "judge_translation_pairs")
+    job, emitted = _selection_job(steps, [PairCheck("u", "钢材 Q345B", "Acier S355", "near")])
+    DrawingCoreFlow().select(job)
+    result = job.pair_check_result
     assert result is not None and result.confirmed == {"u"} and result.answered_by == "translation"
-    assert len(engine.calls) == 1
-    assert ServiceQualitySteps(_Service(object())).judge_translation_pairs(
-        [PairCheck("u", "a", "b", "near")], source_lang="zh", target_lang="fr",
-    ) is None  # 引擎不能对话：按规则那层办
+    assert len(engine.calls) == 1 and len(emitted) == 1
+
+    no_chat_job, no_chat_emitted = _selection_job(
+        ServiceQualitySteps(_Service(object())), [PairCheck("u", "a", "b", "near")],
+    )
+    DrawingCoreFlow().select(no_chat_job)
+    assert no_chat_job.pair_check_result is None and not no_chat_emitted  # 引擎不能对话：按规则那层办
 
 
 def test_service_step_prefers_the_review_model(monkeypatch):
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", "1")
     review = _Engine('{"1": "no"}')
     fallback = _Engine('{"1": "yes"}')
     monkeypatch.setattr("core.document_terms.cleaner_engine_factory", lambda _settings: (lambda: review))
     service = _Service(fallback)
     service.settings = object()
-    result = ServiceQualitySteps(service).judge_translation_pairs(
-        [PairCheck("u", "详图 1", "Voir note 3", "near")], source_lang="zh", target_lang="fr",
-    )
+    job, _ = _selection_job(ServiceQualitySteps(service), [PairCheck("u", "详图 1", "Voir note 3", "near")])
+    DrawingCoreFlow().select(job)
+    result = job.pair_check_result
     assert result is not None and result.rejected == {"u"} and result.answered_by == "cleaner"
     assert len(review.calls) == 1 and not fallback.calls
+
+
+def test_core_select_skips_when_switch_off_or_not_bilingual(monkeypatch):
+    engine = _Engine('{"1": "yes"}')
+    steps = ServiceQualitySteps(_Service(engine))
+    checks = [PairCheck("u", "钢材 Q345B", "Acier S355", "near")]
+
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", "0")
+    off_job, _ = _selection_job(steps, checks, display_mode="source_first")
+    DrawingCoreFlow().select(off_job)
+    assert off_job.pair_check_result is None and not engine.calls
+
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", "1")
+    for mode in ("translation", "layered"):
+        non_bilingual_job, _ = _selection_job(steps, checks, display_mode=mode)
+        DrawingCoreFlow().select(non_bilingual_job)
+        assert non_bilingual_job.pair_check_result is None and not engine.calls
 
 
 @pytest.fixture

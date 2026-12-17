@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from core.document_profile import is_context_sensitive
 from core import typography_step
 from core.aligned_quality_steps import residual_reason
@@ -19,11 +21,67 @@ from core.language_registry import get_target_lang_display
 from core.key_info_check import find_key_info_issues, review_detail
 from core.review_context import neighbour_contexts
 from core.translation_core.drawing_job import DrawingJob
+from core.translation_core.pair_check import PairCheckResult, check_pairs
 from core.translation_core.rules_memory import final_for_session
 from core.translation_core.wording import REASON_RESIDUAL, REASON_WRONG_LANGUAGE
 
 #: 重译后仍不是目标语言的需复核那一类（``quality_review`` 的 kind）。
 WRONG_LANGUAGE = "wrong_language"
+
+# ── ① 每条单元：翻不翻 ──
+
+
+def check_existing_translations(job: DrawingJob) -> None:
+    """R1.16：双语图纸已有译文三层识别的第 2 层（开关 cad_layout_units）。
+
+    规则层（``core.cad_layout_units.find_existing_translations``）拿不准的原文/候选译文对放在
+    ``job.pair_checks``，这里批量问「统一与复核」模型（没配用文本翻译模型），结果写回
+    ``job.pair_check_result``。没有要问的或没有能对话的模型时不发请求。
+    """
+    job.pair_check_result = None
+    checks = job.pair_checks
+    steps = job.shell.quality_steps
+    if not checks or steps is None:
+        return
+    options = job.options
+    judge = getattr(steps, "judge_translation_pairs", None)
+    result: PairCheckResult | None
+    if callable(judge):
+        raw_result: Any = judge(
+            checks,
+            source_lang=options.source_lang,
+            target_lang=options.target_lang,
+            should_stop=job.shell.stop_requested,
+        )
+        result = raw_result
+    else:
+        cleaner_chat = getattr(steps, "cleaner_chat", None)
+        if not callable(cleaner_chat):
+            return
+        chosen: Any = cleaner_chat(
+            purpose="pair_check",
+            fallback_log="统一与复核模型建不起来，改用文本翻译模型核对已有译文",
+        )
+        if chosen is None:
+            return
+        send, answered_by = chosen
+        result = check_pairs(
+            checks,
+            send,
+            source_lang=options.source_lang,
+            target_lang=options.target_lang,
+            should_stop=job.shell.stop_requested,
+        )
+        result.answered_by = answered_by
+    job.pair_check_result = result
+    if result is not None:
+        job.shell._emit(
+            "scan", 1, 1,
+            f"拿不准的 {result.asked} 处已有译文请模型核对（{result.requests} 次请求）："
+            f"{len(result.confirmed)} 处是译文、{len(result.rejected)} 处不是"
+            + (f"，{result.failed_requests} 次没答上、按原判断办" if result.failed_requests else ""),
+        )
+
 
 # ── ③ 上下文 ──
 

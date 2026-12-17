@@ -122,9 +122,11 @@ PAGE_POSITION_ORDER: tuple[Position, ...] = (
     Position.MEMORY,
 )
 
-#: 每张图纸去重的走法访问位置的先后（``drawing_flow.DrawingCoreFlow``，CAD）。文档说明、记忆库、术语表是骨架，
+#: 每张图纸去重的走法访问位置的先后（``drawing_flow.DrawingCoreFlow``，CAD）。取文字并完成规则层几何配对后，
+#: 先跑接入点①（``TEXT_ROUTE``，如 R1.16 已有译文第 2 层模型核对）；去重进翻译后，文档说明、记忆库、术语表是骨架，
 #: 先走；然后附前后文、送模型、收下（含请模型确认语种的那一路）、修复、定稿检查、进记忆库。
 DRAWING_POSITION_ORDER: tuple[Position, ...] = (
+    Position.TEXT_ROUTE,
     Position.CONTEXT,
     Position.RECEIVE,
     Position.FIX,
