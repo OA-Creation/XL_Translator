@@ -25,6 +25,11 @@
   "icon": "ppt",
   "visible_by_default": true,
   "sidebar_after": "word",
+  "cacheable": false,
+  "write_only_options": [
+    "layout_mode",
+    "spacing"
+  ],
   "extensions": [
     "pptx",
     "pptm",

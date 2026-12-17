@@ -603,9 +603,7 @@ def _openpyxl_compat() -> Any:
 
 def _xlrd_module() -> Any:
     """Deferred import so startup does not pull in xlrd."""
-    import xlrd
-
-    return xlrd
+    return office_parse_cache.import_xlrd()
 
 
 def _build_xlsx_scan_facts(path: Path) -> dict[str, Any]:
@@ -614,6 +612,7 @@ def _build_xlsx_scan_facts(path: Path) -> dict[str, Any]:
     wb = load_workbook(str(path), read_only=True, data_only=True)
     try:
         sheets = list(wb.sheetnames)
+        worksheet_count = len(wb.worksheets)
         text_cell_count = _count_xlsx_text_cells(wb)
     finally:
         wb.close()
@@ -622,6 +621,7 @@ def _build_xlsx_scan_facts(path: Path) -> dict[str, Any]:
         "schema": office_parse_cache.EXCEL_FACTS_SCHEMA,
         "format": "xlsx",
         "sheets": sheets,
+        "worksheet_count": worksheet_count,
         "text_cell_count": text_cell_count,
         "image_count": image_count,
         "shape_text_count": shape_text_count,
@@ -644,7 +644,9 @@ def _build_xlsx_parse_facts(
     wb = load_workbook(str(path), read_only=True, data_only=True)
     try:
         sheets = list(wb.sheetnames)
-        for ws in wb.worksheets:
+        worksheets = wb.worksheets
+        worksheet_count = len(worksheets)
+        for ws in worksheets:
             for row in ws.iter_rows(values_only=True):
                 for value in row:
                     if isinstance(value, str):
@@ -716,6 +718,7 @@ def _build_xlsx_parse_facts(
         "schema": office_parse_cache.EXCEL_FACTS_SCHEMA,
         "format": "xlsx",
         "sheets": sheets,
+        "worksheet_count": worksheet_count,
         "text_cell_count": text_cell_count,
         "display_text_counts": display_text_counts,
         "non_formula_texts": non_formula_texts,
@@ -744,6 +747,7 @@ def _build_xls_scan_facts(path: Path) -> dict[str, Any]:
         "schema": office_parse_cache.EXCEL_FACTS_SCHEMA,
         "format": "xls",
         "sheets": sheets,
+        "worksheet_count": len(sheets),
         "text_cell_count": text_cell_count,
     }
 

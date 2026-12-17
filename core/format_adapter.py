@@ -295,6 +295,10 @@ class AdapterManifest(BaseModel):
     visible_by_default: bool = False
     #: 只对随应用提供的类型生效：侧栏默认顺序里紧跟在哪个类型后面（如 ``word``）；空表示排在最后。
     sidebar_after: str = ""
+    #: ``extract`` 结果是否允许由通用解析缓存按文件内容缓存（默认 ``true``）；自带专用缓存或结果依赖外部状态的适配器可设为 ``false``。
+    cacheable: bool = True
+    #: 仅影响 ``write``、不影响 ``extract`` 的选项 key（通用解析缓存建键时忽略，默认空）。
+    write_only_options: list[str] = Field(default_factory=list)
 
     @field_validator("id")
     @classmethod
@@ -397,6 +401,21 @@ class AdapterManifest(BaseModel):
         if value:
             _version_tuple(value)
         return value
+
+    @field_validator("write_only_options", mode="before")
+    @classmethod
+    def _write_only_options(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("write_only_options 必须是选项 key 列表")
+        normalized: list[str] = []
+        for item in value:
+            if not isinstance(item, str) or not _OPTION_KEY_RE.match(item):
+                raise ValueError(f"write_only_options 里的 key 只能用小写字母、数字和下划线，以字母开头：{item!r}")
+            if item not in normalized:
+                normalized.append(item)
+        return normalized
 
     @property
     def key(self) -> str:

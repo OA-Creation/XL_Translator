@@ -37,7 +37,7 @@ from core.format_adapter import AdapterError, parse_number_value
 from core.ppt_converter import PptConversionCache, PptConversionError, converted_name, is_legacy_ppt
 from core.pptx_fit import DEFAULT_GAP_PT, LAYOUT_FIT, LAYOUT_MODES
 from core.pptx_text import PptxError, Translation, extract_units, scan_file, write_file
-from translator_adapter import MODE_BILINGUAL, OutputFile, ScanItem, TextUnit, TranslatedUnit
+from translator_adapter import MODE_BILINGUAL, READ_BACK_OPTION, OutputFile, ScanItem, TextUnit, TranslatedUnit
 
 NOTES_OPTION = "translate_notes"
 #: The target language the app passes along with the switches (``lang`` of the written text).
@@ -120,7 +120,11 @@ def scan(path: str, options: Mapping[str, Any] | None = None) -> ScanItem:
 def extract(path: str, options: Mapping[str, Any] | None = None) -> list[TextUnit]:
     readable, _note = _readable(path)
     try:
-        units = extract_units(readable, translate_notes=_notes(options))
+        units = extract_units(
+            readable,
+            translate_notes=_notes(options),
+            read_only=bool((options or {}).get(READ_BACK_OPTION)),
+        )
     except PptxError as exc:
         _LEGACY.release(path)
         raise AdapterError(str(exc)) from exc
