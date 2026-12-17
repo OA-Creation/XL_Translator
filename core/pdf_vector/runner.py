@@ -5,7 +5,7 @@
 自检。自检不过的页不交付，调用方保留原页。
 
 译成哪种语言都行，只要那种文字是一个字一个字从左往右写的（fonts.target_supported）；
-放不下时按 CAD 的那套比例缩小、再换行（core.cad_layout.FitSettings）。原文能从文字层
+放不下时按图纸共用的那套比例缩小、再换行（core.drawing.FitSettings）。原文能从文字层
 读到的，中文也照样翻。画成线条的字：文字识别组件装的是 PP-OCR 时中文、日文和西文都认
 （core.ppocr_component）；只有 Tesseract 时只认拉丁字母（只带了西文的识别数据）。
 原文是认不了的文字（只有 Tesseract 时的中日文，韩文、俄文、阿拉伯文等）时不跑识别。
@@ -24,7 +24,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from core.cad_layout import FitSettings, default_fit_settings
+from core.drawing import FitSettings, default_fit_settings
 from core.pdf_parse_cache import get_or_build_pdf_page_extract
 from core.ppocr_component_install import PACK_FOR_LANG
 from core.text_language import NON_LATIN_LANGS

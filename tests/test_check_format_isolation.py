@@ -158,5 +158,11 @@ def test_type_checking_imports_do_not_count(tmp_path: Path) -> None:
     assert _check(tmp_path, baseline) == 0
 
 
+def test_core_drawing_is_neutral_and_does_not_match_drawingml() -> None:
+    assert cfi.format_of("core.drawing") is None
+    assert cfi.format_of("core.drawing.fit") is None
+    assert cfi.format_of("core.drawingml_marks") == "office"
+
+
 def test_real_repository_matches_baseline() -> None:
     assert cfi.check(cfi.ROOT, cfi.BASELINE) == 0

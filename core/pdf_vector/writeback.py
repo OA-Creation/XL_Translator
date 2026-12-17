@@ -14,7 +14,7 @@ original text and are reported as ``source_not_removable``.
 
 The translation size is derived from the source glyph height, not squeezed
 into the tight OCR rectangle.  Lines may extend into verified blank space; when
-that space runs out they shrink by the same tiers as CAD (core.cad_layout:
+that space runs out they shrink by the same tiers as CAD (core.drawing.fit:
 first narrower, from 70 % also smaller, down to the user's minimum), and only
 then wrap into verified blank lines below.  Lines of a paragraph always flow
 through its own source line slots.  Colour is sampled from the source ink.
@@ -32,7 +32,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from core.cad_layout import DEFAULT_FIT_SETTINGS_ZH, FitSettings, scale_parts
+from core.drawing import DEFAULT_FIT_SETTINGS_ZH, FitSettings, scale_parts
 
 from .common import (
     fitz,

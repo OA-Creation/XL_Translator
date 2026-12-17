@@ -20,6 +20,7 @@ from typing import Any, Literal
 from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
+from core.drawing import DEFAULT_FIT_SETTINGS, FitSettings, is_chinese_target
 from core.parse_cache import register_app_data_dir_provider
 from config import (
     APP_DATA_DIR,
@@ -1147,7 +1148,7 @@ class CadOutputSettings(BaseModel):
     # 按默认值补齐（加法改动，无需迁移）。
     # 译文会压到旁边的文字时缩小字号；先缩到默认比例，再按 0.1 一档缩到最小比例。
     # 比例按目标语言分两套：下面这对用于中文以外的目标语言，``*_zh`` 那对用于目标语言为中文
-    # （默认值见 core.cad_layout.default_fit_settings）。开关两套共用。
+    # （默认值见 core.drawing.default_fit_settings）。开关两套共用。
     fit_layout: bool = True
     fit_default_scale: float = 0.7
     fit_min_scale: float = 0.4
@@ -1195,7 +1196,6 @@ class CadOutputSettings(BaseModel):
     def _seed_chinese_fit_scales(cls, data):
         if not isinstance(data, dict) or "fit_default_scale_zh" in data or "fit_min_scale_zh" in data:
             return data
-        from core.cad_layout import DEFAULT_FIT_SETTINGS, FitSettings
 
         legacy = FitSettings(
             data.get("fit_default_scale", DEFAULT_FIT_SETTINGS.default_scale),
@@ -1207,8 +1207,6 @@ class CadOutputSettings(BaseModel):
 
     @model_validator(mode="after")
     def _normalize_cad_layout(self):
-        from core.cad_layout import FitSettings
-
         fit = FitSettings(self.fit_default_scale, self.fit_min_scale).normalized()
         self.fit_default_scale = fit.default_scale
         self.fit_min_scale = fit.min_scale
@@ -1545,7 +1543,7 @@ class PdfSettings(BaseModel):
     # 译文字体：sans 无衬线字体；original 接近原文字体（原文是衬线字体时用衬线字体）。
     # 放不下时先缩到初始比例、再按 0.1 一档缩到最小比例，仍放不下就按下面的策略处理。
     # 比例按目标语言分两套，``*_zh`` 那对用于中文，默认值与 CAD 相同
-    # （core.cad_layout.default_fit_settings）。加法字段，旧文件按默认值补齐，不升版本号。
+    # （core.drawing.default_fit_settings）。加法字段，旧文件按默认值补齐，不升版本号。
     inplace_font: Literal["sans", "original"] = "sans"
     # write_translation：有译文就写入，超出原位的项目列入复核；
     # preserve_original：版式优先，放不下时保留原文。
@@ -1556,17 +1554,13 @@ class PdfSettings(BaseModel):
     inplace_fit_min_scale_zh: float = PDF_INPLACE_FIT_MIN_SCALE_ZH
 
     def inplace_fit(self, target_lang: str | None = None):
-        """目标语言对应的那对缩放比例（core.cad_layout.FitSettings）。"""
-        from core.cad_layout import FitSettings, is_chinese_target
-
+        """目标语言对应的那对缩放比例（core.drawing.FitSettings）。"""
         if is_chinese_target(self.target_lang if target_lang is None else target_lang):
             return FitSettings(self.inplace_fit_default_scale_zh, self.inplace_fit_min_scale_zh).normalized()
         return FitSettings(self.inplace_fit_default_scale, self.inplace_fit_min_scale).normalized()
 
     @model_validator(mode="after")
     def _normalize_inplace_layout(self):
-        from core.cad_layout import FitSettings
-
         fit = FitSettings(self.inplace_fit_default_scale, self.inplace_fit_min_scale).normalized()
         self.inplace_fit_default_scale, self.inplace_fit_min_scale = fit.default_scale, fit.min_scale
         fit_zh = FitSettings(self.inplace_fit_default_scale_zh, self.inplace_fit_min_scale_zh).normalized()
