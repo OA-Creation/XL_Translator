@@ -53,7 +53,7 @@ from core.excel_coverage import (
     write_untranslated_excel_file,
 )
 from core.file_scanner import FileItem, build_excel_parse_facts
-from core.office_parse_cache import ExcelFactsView, excel_facts_view
+from core.office_parse_cache import ExcelFactsView, excel_facts_view, register_excel_collectors
 from core.parse_cache import task_scope
 from core.file_progress import FileProgressReporter
 from core.language_registry import (
@@ -136,6 +136,7 @@ from config import REVIEW_MARK_KEY_INFO, REVIEW_MARK_TERM_NOT_APPLIED
 from core.key_info_check import KeyInfoIssue, review_summary
 from core.term_session import TaskTermSession
 from core import tm_manager
+from core import xlsx_charts, xlsx_embedded_text, xlsx_rich_text
 from core.xlsx_embedded_text import KIND_SHAPE, EmbeddedTextOptions, collect_embedded_units
 from core.xlsx_patcher import is_generated_original_sheet_title
 from core.xlsx_rich_text import collect_marked_sources
@@ -171,6 +172,12 @@ from core.task_runner_messages import (  # noqa: F401 - re-exported, imported fr
 )
 from core.excel_review_positions import attach_excel_positions
 from settings import AppSettings
+
+register_excel_collectors(
+    marked_sources=lambda path, wanted=None: xlsx_rich_text.collect_marked_sources(path, wanted),
+    embedded_units=lambda path, **kw: xlsx_embedded_text.collect_embedded_units(path, **kw),
+    chart_units=lambda path, **kw: xlsx_charts.collect_chart_units(path, **kw),
+)
 
 @with_purpose("language")
 def _detect_post_failure_source_language(
@@ -4305,15 +4312,13 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         facts_view: ExcelFactsView | None = None,
     ) -> set[str]:
         """图表和 SmartArt 里的字（core/xlsx_charts.py），同样过「值不值得翻」。"""
-        from core.xlsx_charts import collect_chart_units
-
         view = facts_view or excel_facts_view(
             path, build_facts=lambda: build_excel_parse_facts(Path(path))
         )
 
         def _read_charts_direct() -> tuple[list[str], int] | None:
             try:
-                units, found_new_charts = collect_chart_units(path, coverage=coverage)
+                units, found_new_charts = xlsx_charts.collect_chart_units(path, coverage=coverage)
             except Exception as exc:  # noqa: BLE001 - 读不出来就不翻图表，不连累整个文件
                 logger.debug(f"读取图表失败 {item_name}：{exc!r}")
                 self._log("WARN", f"{item_name}：图表读取失败，图表里的文字保持原文。")

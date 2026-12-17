@@ -57,7 +57,7 @@ from core.file_progress import FileProgressReporter, file_progress_id
 from core.format_adapter import TARGET_LANG_OPTION_KEY, AdapterHost
 from core.language_preflight import AUTO_SOURCE_LANG
 from core.language_registry import get_target_lang_display
-from core.office_parse_cache import wrap_adapter_host
+from core.adapter_parse_cache import wrap_adapter_host
 from core.parse_cache import task_scope
 from core.request_progress import BATCH_EVENT_DONE
 from core.runner_base import BaseTaskRunner

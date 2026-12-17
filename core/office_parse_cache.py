@@ -50,6 +50,22 @@ from typing import Any, TypeVar
 
 from loguru import logger
 
+from core.adapter_parse_cache import (
+    ADAPTER_FACTS_SCHEMA,
+    ADAPTER_PARSE_VER,
+    ADAPTER_SDK_DIR,
+    ADAPTER_WRITE_ONLY_OPTION_KEYS,
+    NS_ADAPTER_PARSE_FACTS,
+    CachedAdapterHost,
+    filter_adapter_extract_options,
+    wrap_adapter_host,
+)
+from core.adapter_parse_cache import (
+    adapter_parse_parser_ver as _adapter_parse_parser_ver,
+)
+from core.adapter_parse_cache import (
+    get_or_build_adapter_extract_facts as _get_or_build_adapter_extract_facts,
+)
 from core.parse_cache import (
     SharedParseCache,
     code_fingerprint,
@@ -60,7 +76,6 @@ from core.parse_cache import (
     register_disk_policy,
     register_memory_cache_clearer,
 )
-from translator_adapter import TextUnit
 
 try:
     import xlrd as _xlrd
@@ -84,20 +99,16 @@ NS_EXCEL_PARSE_FACTS = "excel.parse_facts"
 NS_PPT_CONVERT = "ppt.ppt_convert"
 NS_PPT_CONVERT_META = "ppt.ppt_convert.meta"
 
-NS_ADAPTER_PARSE_FACTS = "adapter.parse_facts"
-
 WORD_CONV_VER = "word-conv-v1"
 WORD_PREP_VER = "word-prep-v1"
 WORD_PARSE_VER = "word-parse-v1"
 XLS_CONV_VER = "xls-conv-v1"
 EXCEL_PARSE_VER = "excel-parse-v1"
 PPT_CONV_VER = "ppt-conv-v1"
-ADAPTER_PARSE_VER = "adapter-parse-v1"
 
 WORD_FACTS_SCHEMA = 1
 EXCEL_FACTS_SCHEMA = 1
 PPTX_FACTS_SCHEMA = 1
-ADAPTER_FACTS_SCHEMA = 1
 
 _OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _ZIP_MAGIC = b"PK\x03\x04"
@@ -108,18 +119,6 @@ _LEGACY_XLS_SUFFIXES = frozenset({".xls"})
 _LEGACY_PPT_SUFFIXES = frozenset({".ppt", ".pps"})
 _OFFICE_SUFFIXES = (
     _OOXML_SUFFIXES | _LEGACY_DOC_SUFFIXES | _LEGACY_XLS_SUFFIXES | _LEGACY_PPT_SUFFIXES
-)
-
-# Adapter options that only affect write-back (never extract output).
-# ``target_lang`` is NOT here: the adapter protocol lets ``extract`` see the target
-# language (core/format_adapter.py), so an extension may skip units by it.
-ADAPTER_WRITE_ONLY_OPTION_KEYS = frozenset(
-    {
-        "bilingual",
-        "layout_mode",
-        "spacing",
-        "_read_back",
-    }
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -173,14 +172,17 @@ PPTX_PARSE_CODE = (
     "core/opc_package.py",
     "translator_adapter/labels.py",
 )
-ADAPTER_SDK_DIR = "translator_adapter"
-_ADAPTER_DIR_SKIP = frozenset({"__pycache__", "samples", ".git"})
 
 _dist_version_lock = threading.Lock()
 _dist_version_cache: dict[str, str] = {}
 
 _soffice_finder_lock = threading.Lock()
 _soffice_finder: Callable[[], Path | None] | None = None
+
+_excel_collectors_lock = threading.Lock()
+_excel_marked_collector: Callable[..., dict[str, str]] | None = None
+_excel_embedded_collector: Callable[..., Any] | None = None
+_excel_chart_collector: Callable[..., tuple[Any, int]] | None = None
 
 _disk_denied_lock = threading.Lock()
 _disk_denied_paths: set[str] = set()
@@ -194,6 +196,30 @@ def register_soffice_finder(finder: Callable[[], Path | None]) -> None:
     with _soffice_finder_lock:
         global _soffice_finder
         _soffice_finder = finder
+
+
+def register_excel_collectors(
+    *,
+    marked_sources: Callable[..., dict[str, str]],
+    embedded_units: Callable[..., Any],
+    chart_units: Callable[..., tuple[Any, int]],
+) -> None:
+    """Register rich-text / embedded / chart collectors so ``file_scanner`` avoids xlsx_* cycles."""
+    global _excel_marked_collector, _excel_embedded_collector, _excel_chart_collector
+    with _excel_collectors_lock:
+        _excel_marked_collector = marked_sources
+        _excel_embedded_collector = embedded_units
+        _excel_chart_collector = chart_units
+
+
+def excel_collectors() -> tuple[
+    Callable[..., dict[str, str]] | None,
+    Callable[..., Any] | None,
+    Callable[..., tuple[Any, int]] | None,
+]:
+    """Return registered ``(marked_sources, embedded_units, chart_units)`` collectors."""
+    with _excel_collectors_lock:
+        return _excel_marked_collector, _excel_embedded_collector, _excel_chart_collector
 
 
 def _dist_version(name: str) -> str:
@@ -213,17 +239,6 @@ def _dist_version(name: str) -> str:
 
 def _repo_code_part(rel_paths: tuple[str, ...]) -> str:
     return f"code={code_fingerprint(_REPO_ROOT / rel for rel in rel_paths)}"
-
-
-def _filtered_dir_files(directory: Path) -> list[Path]:
-    if not directory.is_dir():
-        return [directory]
-    return [
-        item
-        for item in sorted(directory.rglob("*"))
-        if item.is_file()
-        and not any(part in _ADAPTER_DIR_SKIP for part in item.relative_to(directory).parts)
-    ]
 
 
 def _binary_stat_fingerprint(path: Path | None) -> str:
@@ -396,14 +411,11 @@ def adapter_parse_parser_ver(
     adapter_dir: Path,
 ) -> str:
     """Key over every file in the adapter folder plus the shared adapter SDK."""
-    code_fp = code_fingerprint(_filtered_dir_files(Path(adapter_dir)))
-    sdk_fp = code_fingerprint(_filtered_dir_files(_REPO_ROOT / ADAPTER_SDK_DIR))
-    return parser_version(
-        ADAPTER_PARSE_VER,
-        f"id={manifest_id}",
-        f"ver={manifest_version}",
-        f"code={code_fp}",
-        f"sdk={sdk_fp}",
+    return _adapter_parse_parser_ver(
+        manifest_id,
+        manifest_version,
+        adapter_dir,
+        sdk_dir=_REPO_ROOT / ADAPTER_SDK_DIR,
     )
 
 
@@ -904,7 +916,6 @@ def _schema_decoder(
 _WORD_FACTS_DECODE = _schema_decoder(WORD_FACTS_SCHEMA)
 _EXCEL_FACTS_DECODE = _schema_decoder(EXCEL_FACTS_SCHEMA)
 _PPTX_FACTS_DECODE = _schema_decoder(PPTX_FACTS_SCHEMA)
-_ADAPTER_FACTS_DECODE = _schema_decoder(ADAPTER_FACTS_SCHEMA, require_list_key="units")
 
 
 def _lookup_facts(
@@ -1305,17 +1316,6 @@ def excel_facts_view(
 # ── PPT & Generic Adapter parse_facts (Tier A) ────────────────────────────────
 
 
-def filter_adapter_extract_options(options: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Keep only parse/extract-relevant adapter options (strip write-only keys)."""
-    if not options:
-        return {}
-    return {
-        str(k): v
-        for k, v in options.items()
-        if str(k) not in ADAPTER_WRITE_ONLY_OPTION_KEYS
-    }
-
-
 def lookup_pptx_parse_facts(
     path: str | Path,
     *,
@@ -1399,90 +1399,25 @@ def get_or_build_adapter_extract_facts(
     cache: SharedParseCache | None = None,
 ) -> list[dict[str, Any]]:
     """Return cached ``adapter.parse_facts`` unit dicts for a non-PPTX adapter."""
-    if not parse_cache_enabled():
-        return builder()
-    target_cache = cache if cache is not None else default_parse_cache()
-    opts = filter_adapter_extract_options(options)
-    try:
-        ver = adapter_parse_parser_ver(manifest_id, manifest_version, adapter_dir)
-    except (OSError, TypeError, ValueError) as exc:
-        logger.debug(f"[解析缓存] 构建适配器版本键失败（{manifest_id}）：{exc!r}")
-        return builder()
-    result = target_cache.get_or_compute(
-        NS_ADAPTER_PARSE_FACTS,
-        Path(path),
-        ver,
-        opts,
-        lambda: {"schema": ADAPTER_FACTS_SCHEMA, "units": builder()},
-        decode=_ADAPTER_FACTS_DECODE,
+    return _get_or_build_adapter_extract_facts(
+        path,
+        manifest_id=manifest_id,
+        manifest_version=manifest_version,
+        adapter_dir=adapter_dir,
+        options=options,
+        builder=builder,
         allow_disk_cache=allow_disk_cache,
+        cache=cache,
+        sdk_dir=_REPO_ROOT / ADAPTER_SDK_DIR,
     )
-    return list(result["units"])
-
-
-class _CachedAdapterHost:
-    """Thin AdapterHost proxy caching ``extract()`` under ``adapter.parse_facts`` (Tier A).
-
-    - Skips ``pptx`` (already cached in ``core/pptx_text.py`` with ``slide_titles``).
-    - Skips post-write readback calls (``_read_back=True``).
-    - Skips synthetic/in-memory test hosts without an ``adapter.py`` file on disk.
-    - Respects ``TRANSLATOR_PARSE_CACHE=0`` and password-protected files.
-    """
-
-    def __init__(self, host: Any) -> None:
-        self._host = host
-        self.manifest = host.manifest
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._host, name)
-
-    def scan(self, path: Path, options: Mapping[str, Any] | None = None) -> Any:
-        return self._host.scan(path, options)
-
-    def extract(self, path: Path, options: Mapping[str, Any] | None = None) -> list[TextUnit]:
-        if options and options.get("_read_back"):
-            return self._host.extract(path, options)
-        manifest = self._host.manifest
-        if getattr(manifest, "id", "") == "pptx":
-            return self._host.extract(path, options)
-        if not getattr(manifest, "cacheable", True):
-            return self._host.extract(path, options)
-        directory = getattr(self._host, "directory", None)
-        adapter_py = Path(directory) / "adapter.py" if directory is not None else None
-        if adapter_py is None or not adapter_py.is_file():
-            return self._host.extract(path, options)
-        if not Path(path).is_file():
-            return self._host.extract(path, options)
-        raw_units = get_or_build_adapter_extract_facts(
-            path,
-            manifest_id=str(manifest.id),
-            manifest_version=str(manifest.version),
-            adapter_dir=adapter_py.parent,
-            options=options,
-            builder=lambda: [unit.to_dict() for unit in self._host.extract(path, options)],
-        )
-        return [TextUnit.from_dict(item) for item in raw_units]
-
-    def write(
-        self,
-        path: Path,
-        units: Any,
-        mode: str,
-        out_path: Path,
-        options: Mapping[str, Any],
-    ) -> Any:
-        return self._host.write(path, units, mode, out_path, options)
-
-
-def wrap_adapter_host(host: Any) -> Any:
-    """Wrap ``host`` with ``adapter.parse_facts`` caching when enabled; return ``host`` when off."""
-    return _CachedAdapterHost(host) if parse_cache_enabled() else host
 
 
 __all__ = [
     "ADAPTER_FACTS_SCHEMA",
     "ADAPTER_PARSE_VER",
+    "ADAPTER_SDK_DIR",
     "ADAPTER_WRITE_ONLY_OPTION_KEYS",
+    "CachedAdapterHost",
     "EXCEL_FACTS_SCHEMA",
     "EXCEL_PARSE_VER",
     "ExcelFactsView",
@@ -1507,6 +1442,7 @@ __all__ = [
     "XLS_CONV_VER",
     "adapter_parse_parser_ver",
     "disk_cache_allowed",
+    "excel_collectors",
     "excel_facts_view",
     "excel_parse_parser_ver",
     "filter_adapter_extract_options",
@@ -1528,6 +1464,7 @@ __all__ = [
     "mark_disk_denied",
     "ppt_converter_parser_ver",
     "pptx_parse_parser_ver",
+    "register_excel_collectors",
     "register_soffice_finder",
     "with_cached_pptx_parse_facts",
     "with_cached_word_parse_facts",

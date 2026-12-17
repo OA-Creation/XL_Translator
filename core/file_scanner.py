@@ -593,11 +593,11 @@ def _xlsx_has_formula_tags(path: Path) -> bool:
     return False
 
 
-def _xlsx_fact_modules() -> tuple[Any, Any, Any, Any]:
-    """Deferred import so startup does not pull in openpyxl, docx, or xlsx_patcher."""
-    from core import openpyxl_compat, xlsx_charts, xlsx_embedded_text, xlsx_rich_text
+def _openpyxl_compat() -> Any:
+    """Deferred import so startup does not pull in openpyxl."""
+    from core import openpyxl_compat
 
-    return openpyxl_compat, xlsx_charts, xlsx_embedded_text, xlsx_rich_text
+    return openpyxl_compat
 
 
 def _xlrd_module() -> Any:
@@ -609,8 +609,8 @@ def _xlrd_module() -> Any:
 
 def _build_xlsx_parse_facts(path: Path) -> dict[str, Any]:
     """Parse an ``.xlsx`` workbook into option-independent ``excel.parse_facts``."""
-    openpyxl_compat, xlsx_charts, xlsx_embedded_text, xlsx_rich_text = _xlsx_fact_modules()
-    load_workbook = openpyxl_compat.load_workbook
+    load_workbook = _openpyxl_compat().load_workbook
+    marked_fn, embedded_fn, chart_fn = office_parse_cache.excel_collectors()
 
     display_text_counts: dict[str, int] = {}
     text_cell_count = 0
@@ -650,36 +650,40 @@ def _build_xlsx_parse_facts(path: Path) -> dict[str, Any]:
 
     image_count, shape_text_count, comment_count = _count_xlsx_images_and_shapes(path)
 
-    try:
-        marked_sources = xlsx_rich_text.collect_marked_sources(path, wanted=None)
-    except Exception as exc:  # noqa: BLE001
-        logger.debug(f"收集 Excel 富文本标记失败（{path.name}）：{exc!r}")
-        marked_sources = {}
+    marked_sources: dict[str, str] | None = None
+    if marked_fn is not None:
+        try:
+            marked_sources = marked_fn(path, wanted=None)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"收集 Excel 富文本标记失败（{path.name}）：{exc!r}")
+            marked_sources = {}
 
-    embedded_ok = True
+    embedded_ok = embedded_fn is not None
     embedded_units: list[dict[str, str]] = []
-    try:
-        for unit in xlsx_embedded_text.collect_embedded_units(path, shapes=True, comments=True, coverage=None):
-            embedded_units.append(
-                {
-                    "key": unit.key,
-                    "kind": unit.kind,
-                    "text": unit.text,
-                }
-            )
-    except Exception as exc:  # noqa: BLE001 - 读不出来留给执行器按原逻辑提示
-        logger.debug(f"缓存收集 Excel 文本框/批注失败（{path.name}）：{exc!r}")
-        embedded_ok = False
+    if embedded_fn is not None:
+        try:
+            for unit in embedded_fn(path, shapes=True, comments=True, coverage=None):
+                embedded_units.append(
+                    {
+                        "key": unit.key,
+                        "kind": unit.kind,
+                        "text": unit.text,
+                    }
+                )
+        except Exception as exc:  # noqa: BLE001 - 读不出来留给执行器按原逻辑提示
+            logger.debug(f"缓存收集 Excel 文本框/批注失败（{path.name}）：{exc!r}")
+            embedded_ok = False
 
-    chart_ok = True
+    chart_ok = chart_fn is not None
     chart_texts: list[str] = []
     new_charts = 0
-    try:
-        units, new_charts = xlsx_charts.collect_chart_units(path, coverage=None)
-        chart_texts = [unit.text for unit in units]
-    except Exception as exc:  # noqa: BLE001 - 读不出来留给执行器按原逻辑提示
-        logger.debug(f"缓存收集 Excel 图表失败（{path.name}）：{exc!r}")
-        chart_ok = False
+    if chart_fn is not None:
+        try:
+            units, new_charts = chart_fn(path, coverage=None)
+            chart_texts = [unit.text for unit in units]
+        except Exception as exc:  # noqa: BLE001 - 读不出来留给执行器按原逻辑提示
+            logger.debug(f"缓存收集 Excel 图表失败（{path.name}）：{exc!r}")
+            chart_ok = False
 
     return {
         "schema": office_parse_cache.EXCEL_FACTS_SCHEMA,
@@ -771,7 +775,7 @@ def _scan_file_item_counts_uncached(
         # 概念，.xls 要先经 Excel COM 转换成 .xlsx 才谈得上。用 None 表示
         # 「未知」，不要猜成 0（那会被误读成「确认没有」）。
         return sheets, text_cell_count, None, None, None
-    load_workbook = _xlsx_fact_modules()[0].load_workbook
+    load_workbook = _openpyxl_compat().load_workbook
     wb = load_workbook(str(path), read_only=True, data_only=True)
     try:
         sheets = wb.sheetnames

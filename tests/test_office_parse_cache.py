@@ -1251,7 +1251,7 @@ class EndToEndByteIdenticalTests(_OfficeCacheBase):
         set_parse_cache_enabled(False)
         probe = patch.object(opc, "is_password_protected_office_file", side_effect=AssertionError("probe"))
         lo_probe = patch.object(opc, "ppt_converter_parser_ver", side_effect=AssertionError("lo probe"))
-        wrapper = patch("core.office_parse_cache._CachedAdapterHost", side_effect=AssertionError("wrapper"))
+        wrapper = patch("core.adapter_parse_cache.CachedAdapterHost", side_effect=AssertionError("wrapper"))
         with probe as probe_mock, lo_probe as lo_mock, wrapper as wrapper_mock:
             self.assertTrue(opc.disk_cache_allowed(WORD_FIXTURE))
             self._run_word(WORD_FIXTURE, self.work / "word_off")
