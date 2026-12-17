@@ -4,11 +4,11 @@
   "cross_format_import": 13,
   "format_boundary": 75
  },
- "internal_private_count": 372,
+ "internal_private_count": 375,
  "internal_private_by_format": {
   "cad": 115,
   "office": 159,
-  "pdf": 98
+  "pdf": 101
  },
  "violations": [
   {
@@ -2044,12 +2044,12 @@
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_generation.py:810",
+   "source": "core/pdf_image_generation.py:811",
    "target": "core.pdf_image_ocr_patch._box_valid",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_generation.py:810",
+   "source": "core/pdf_image_generation.py:811",
    "target": "core.pdf_image_ocr_patch._has_unverified_ocr_numbers",
    "format": "pdf"
   },
@@ -2059,37 +2059,52 @@
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_ocr_patch.py:35",
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._COMMA_PAIR_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
    "target": "core.pdf_image_number_guard._DIGITS_ONLY_RE",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_ocr_patch.py:35",
+   "source": "core/pdf_image_ocr_patch.py:36",
    "target": "core.pdf_image_number_guard._KG_RE",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_ocr_patch.py:35",
+   "source": "core/pdf_image_ocr_patch.py:36",
    "target": "core.pdf_image_number_guard._NUM_KG_RE",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_ocr_patch.py:35",
+   "source": "core/pdf_image_ocr_patch.py:36",
    "target": "core.pdf_image_number_guard._NUM_TON_RE",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_ocr_patch.py:35",
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._STANDALONE_KG_LINE_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
+   "target": "core.pdf_image_number_guard._STANDALONE_TON_LINE_RE",
+   "format": "pdf"
+  },
+  {
+   "source": "core/pdf_image_ocr_patch.py:36",
    "target": "core.pdf_image_number_guard._TON_RE",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_ocr_patch.py:35",
+   "source": "core/pdf_image_ocr_patch.py:36",
    "target": "core.pdf_image_number_guard._normalize_for_numbers",
    "format": "pdf"
   },
   {
-   "source": "core/pdf_image_ocr_patch.py:35",
+   "source": "core/pdf_image_ocr_patch.py:36",
    "target": "core.pdf_image_number_guard._strict_num_key",
    "format": "pdf"
   },
