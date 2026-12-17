@@ -44,7 +44,7 @@ from core.cad_geometry import (
     write_mtext_content,
     write_size,
 )
-from core.cad_layout import FitSettings
+from core.drawing import FitSettings
 
 # 上下两条之间的空不超过这么多（按字高计）才算同一列。
 _ROW_GAP = 3.0

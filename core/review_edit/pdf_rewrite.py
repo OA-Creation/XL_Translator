@@ -29,6 +29,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.drawing import FitSettings, default_fit_settings
 from core.output_metadata import build_translation_metadata, write_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
@@ -352,7 +353,6 @@ def _validate_dirty_files(
 def _build_render_params(
     replay: Mapping[str, Any],
 ) -> tuple[str, Any, Any, str]:
-    from core.cad_layout import FitSettings, default_fit_settings
     from core.pdf_vector.fonts import FontSet
 
     target_lang = str(replay.get("target_lang") or "zh")

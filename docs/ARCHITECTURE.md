@@ -73,6 +73,7 @@
 | `core/pdf_parse_cache.py` | PDF 共用解析缓存适配层（基于 `core/parse_cache.py`）：统一 `count_page_kinds`、`pdf_component_need`、`classify_document` 共享 `pdf.doc_kinds`（Tier A），缓存单页文字层/OCR 提取 `pdf.page_extract`（Tier A，原位替换与整页图前读字共用）、`convert_pdf_to_docx` 后处理成品 `pdf.word_docx`（Tier B）及 300 DPI 原页渲染图 `pdf.page_png`（Tier B）；受加密 PDF 经 `register_disk_policy` 禁盘（L2 零落盘，`task_scope()` 退出时释放 L1 内存条目） |
 | `core/pdf_routes_types.py` | PDF 逐页分类数据类型（`PageKind`），独立叶子模块避免 `core/pdf_routes.py` 与 `core/pdf_parse_cache.py` 循环导入 |
 | `core/cad_layers.py` | CAD「分图层（可切换）」：原文、仅译文、双语各写一个图层（如 `XLT_ZH`、`XLT_FR`、`XLT_ZH-FR`），存三个图层状态，按所选那版复制布局并在视口里冻结其余图层；重译前先还原 |
+| `core/drawing/` | 图纸类格式（CAD 与 PDF 原位替换）共用的零格式依赖中立包：`core/drawing/fit.py` 提供 `FitSettings`、`default_fit_settings`、`DEFAULT_FIT_SETTINGS`、`DEFAULT_FIT_SETTINGS_ZH`、`is_chinese_target`、`scale_parts`、`pick_scale`、`scale_splits`（由 `settings.py`、`api/`、PDF 与 CAD 共同调用，`core/cad_layout.py` 与 `core/cad_geometry.py` 保留同名重导出兼容既有引用） |
 | `core/cad_geometry.py` | CAD 零依赖共用几何与 MTEXT 原语：文字宽估算、实体/线段/视口解析（`collect_entities`、`extract_geometry`、`Segments`、`CellIndex`、`RoomFinder`）、局部坐标换算（`to_local` / `from_local`）与 MTEXT 分段/折行/写回辅助 |
 | `core/cad_spatial_index.py` | CAD 2D 空间索引与有向包围盒（OBB）原语：`OrientedBox`、多层粗网格 `CoarseBoxIndex`、障碍碰撞网格 `SpatialGridIndex` 与线段网格 `SegmentBoxIndex`（供 `cad_bilingual_v3`、`cad_layout_core`、`cad_layout_units`、`cad_text_merge` 共享） |
 | `core/tm_manager.py`、`tm_hygiene.py`、`tm_cleaner.py`、`tm_fuzzy.py` | 翻译记忆库：查询、入库前清洗、AI 清洗、相似句当参考（Q8 实验，开关 `tm_fuzzy_examples` 默认关） |

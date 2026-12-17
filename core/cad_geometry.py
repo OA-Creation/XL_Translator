@@ -12,7 +12,13 @@ import unicodedata
 from array import array
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Protocol
+from typing import Any
+
+from core.drawing.fit import (
+    pick_scale as pick_scale,
+    scale_parts as scale_parts,
+    scale_splits as scale_splits,
+)
 
 # 单个字符的前进宽度，单位是「字高 × 宽度比例」。
 # SHX：GBCBIG 等大字体的汉字约 0.73，SIMPLEX/gbenor 等西文平均约 0.59（盛泰
@@ -42,9 +48,6 @@ _HERSHEY_WIDTHS = dict(zip(
 _HERSHEY_ALIASES = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u00a0": " "}
 _HERSHEY_DEFAULT = 19
 
-# 整体缩放（字高缩放 × 字宽缩放）不小于 0.7 时只收字宽，字高不变，和旁边的文字、
-# 标注线还对得齐；再多才开始降字高，字宽停在原来的 0.7。
-_WIDTH_ONLY_SCALE = 0.7
 # 收缩后与相邻文字之间留的空隙（按原字高 × 原宽度比例计）。
 PAD_EM = 0.3
 
@@ -82,10 +85,6 @@ MTEXT_CHUNK_TOKEN_RE = re.compile(r"\\U\+[0-9A-Fa-f]{4}|\\M\+[1-5][0-9A-Fa-f]{4}
 MTEXT_WIDTH_CODE_RE = re.compile(r"\\[wW]")
 
 Segment = tuple[float, float, float, float]
-
-
-class _HasTiers(Protocol):
-    def tiers(self) -> list[float]: ...
 
 
 @dataclass(frozen=True)
@@ -840,28 +839,6 @@ def text_box(entity: TextEntity) -> TextBox:
     return TextBox(entity.entity_no, left, right, bottom, top)
 
 
-def scale_parts(scale: float) -> tuple[float, float]:
-    """``(字高缩放, 字宽缩放)``，两者相乘等于 ``scale``：先收字宽，收到 0.7 再降字高。
-
-    PDF 原位替换写回译文时用同一套拆法（core/pdf_vector/writeback.py）。"""
-    if scale >= _WIDTH_ONLY_SCALE:
-        return 1.0, scale
-    return scale / _WIDTH_ONLY_SCALE, _WIDTH_ONLY_SCALE
-
-
-def pick_scale(fit: float, settings: _HasTiers) -> tuple[float, bool]:
-    """按档位挑整体缩放比例：``(比例, 是否放得下)``。
-
-    ``fit`` 是刚好放下需要的比例。能放下的最大一档就是答案；连最小比例都放不下时
-    停在最小比例。
-    """
-    tiers = settings.tiers()
-    for tier in tiers:
-        if tier <= fit + 1e-9:
-            return tier, True
-    return tiers[-1], False
-
-
 def format_number(value: float) -> str:
     return format(value, ".12g")
 
@@ -1218,12 +1195,3 @@ def write_mtext_size(
     if width_factor < 1.0 - 1e-9:
         end = next((index for index in range(start + 1, len(records)) if records[index].code == 0), len(records))
         write_mtext_content(records, start, end, f"\\W{format_number(width_factor)};" + mtext_raw(records, start, end))
-
-
-def scale_splits(scale: float, can_narrow: bool) -> list[tuple[float, float]]:
-    """整体缩放 ``scale`` 可以怎么拆成 ``(字高比例, 压窄比例)``：先试和单行文字一样先压窄的拆法
-    （字高不变，和旁边对得齐），横向放得下、竖向放不下（双语多一行、折行）时再试只降字高。"""
-    splits = [scale_parts(scale)] if can_narrow else []
-    if (scale, 1.0) not in splits:
-        splits.append((scale, 1.0))
-    return splits

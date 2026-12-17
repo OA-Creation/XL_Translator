@@ -49,7 +49,7 @@ from core.cad_geometry import (
     to_local,
     wrap_lines,
 )
-from core.cad_layout import FitSettings
+from core.drawing import FitSettings
 
 # 中文最后一行和英文第一行之间空多少（按中文字高）。
 _GAP = 0.5

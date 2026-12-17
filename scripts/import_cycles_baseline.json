@@ -2,7 +2,7 @@
  "largest_cycle": 129,
  "cycles": 7,
  "cycle_edge_count": 532,
- "local_import_count": 916,
+ "local_import_count": 909,
  "cycle_edges": [
   "api.babeldoc_plugin -> api.pdf2docx_plugin",
   "api.babeldoc_plugin -> api.pdf_components_plugin",
@@ -553,7 +553,7 @@
   "api/routes/settings.py": 1,
   "api/routes/tasks.py": 5,
   "api/surfaces/adapter.py": 1,
-  "api/surfaces/cad.py": 4,
+  "api/surfaces/cad.py": 2,
   "api/surfaces/excel.py": 1,
   "api/surfaces/pdf.py": 20,
   "api/surfaces/word.py": 5,
@@ -671,7 +671,7 @@
   "core/review_edit/memory.py": 4,
   "core/review_edit/pdf_babeldoc_rewrite.py": 8,
   "core/review_edit/pdf_ledger.py": 4,
-  "core/review_edit/pdf_rewrite.py": 19,
+  "core/review_edit/pdf_rewrite.py": 18,
   "core/review_edit/record.py": 1,
   "core/review_edit/replay.py": 1,
   "core/review_edit/rewrite.py": 1,
@@ -730,6 +730,6 @@
   "engines/base_engine.py": 1,
   "engines/claude_engine.py": 2,
   "engines/ollama_engine.py": 1,
-  "settings.py": 14
+  "settings.py": 10
  }
 }

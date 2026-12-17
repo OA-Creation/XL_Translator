@@ -56,8 +56,8 @@ from core.cad_columns import (
 from core.cad_layout_units import ExistingTranslation, find_existing_translations, restore_legacy_text
 from core.cad_pair_check import apply_pair_check_result, checks_for
 from core.cad_text_merge import MergeGroup, find_layout_merges, find_text_merges, write_text_merges
+from core.drawing import FitSettings
 from core.cad_layout import (
-    FitSettings,
     fit_added_lines,
     fit_cell_mtext,
     fit_table_cells,
