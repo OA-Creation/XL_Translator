@@ -2382,3 +2382,298 @@ def test_non_finite_floats_degrade_to_uncached_without_raising(tmp_path, monkeyp
     assert hit is False
     assert out_docx.is_file()
     assert cache.disk.entry_count() == 0
+
+
+# ── 11. PR #704 round-2 review follow-ups (A2: suggestions 4, 6, 7) ──────────
+
+
+def test_tesseract_traineddata_change_invalidates_page_extract_cache(tmp_path, monkeypatch):
+    """Suggestion 4: Tesseract parser_ver must include a digest of used traineddata files, cached in-process."""
+    from core.formats.pdf import ocr_component_install
+
+    pdf = _make_sample_pdf(tmp_path / "tess_td.pdf")
+    page_pdf = pdf_page_text_list.make_page_pdf(tmp_path / "page0.pdf", source_pdf=pdf, page_index=0)
+    cache = parse_cache.default_parse_cache()
+
+    canary_root = tmp_path / "CANARY_TESS_DIR_9911"
+    fake_tess = canary_root / "bin" / "tesseract"
+    fake_tess.parent.mkdir(parents=True)
+    fake_tess.write_text("#!/bin/sh\n", encoding="utf-8")
+    tessdata_dir = canary_root / "tessdata"
+    tessdata_dir.mkdir(parents=True)
+    eng_td = tessdata_dir / "eng.traineddata"
+    fra_td = tessdata_dir / "fra.traineddata"
+    deu_td = tessdata_dir / "deu.traineddata"
+    eng_td.write_bytes(b"eng-traineddata-v1-fast")
+    fra_td.write_bytes(b"fra-traineddata-v1-fast")
+    deu_td.write_bytes(b"deu-traineddata-v1-fast")
+
+    monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
+    monkeypatch.setattr(ocr_component_install, "tessdata_dir", lambda _exe: None)
+
+    calls = 0
+
+    def _builder() -> dict:
+        nonlocal calls
+        calls += 1
+        return {
+            "source": str(page_pdf),
+            "source_sha256": "abc",
+            "dpi": 200.0,
+            "langs": "fra+eng",
+            "rows": [{"id": "R0001", "source_text": f"call-{calls}", "display_box": [0.0, 0.0, 40.0, 12.0]}],
+        }
+
+    def _fetch(langs: str = "fra+eng") -> dict:
+        return pdf_parse_cache.get_or_build_pdf_page_extract(
+            pdf,
+            page_index=0,
+            page_pdf=page_pdf,
+            dpi=200.0,
+            ocr_reader=None,
+            tesseract=str(fake_tess),
+            ocr_packs=(),
+            ocr_own="",
+            ocr_langs=langs,
+            rotations=(0,),
+            scan_page=False,
+            builder=_builder,
+            cache=cache,
+        )
+
+    # 1) Cold build + warm L2 hit with unchanged traineddata; verify traineddata is hashed once in-process
+    hash_reads: list[str] = []
+    orig_open = Path.open
+
+    def _counting_open(self: Path, *args, **kwargs):
+        mode = str(args[0] if args else kwargs.get("mode", "r"))
+        if self.name.endswith(".traineddata") and "r" in mode:
+            hash_reads.append(self.name)
+        return orig_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", _counting_open)
+
+    r1 = _fetch()
+    assert calls == 1
+    assert r1["rows"][0]["source_text"] == "call-1"
+    assert sorted(hash_reads) == ["eng.traineddata", "fra.traineddata"]
+
+    cache.clear_memory()
+    r2 = _fetch()
+    assert calls == 1
+    assert r2["rows"][0]["source_text"] == "call-1"
+    # Unchanged traineddata must hit the in-process stat->sha256 memo with 0 extra disk reads
+    assert sorted(hash_reads) == ["eng.traineddata", "fra.traineddata"]
+
+    # Unrelated language pack change (deu.traineddata not in fra+eng) does not bust fra+eng cache
+    deu_td.write_bytes(b"deu-traineddata-v2-completely-different-size")
+    cache.clear_memory()
+    _fetch()
+    assert calls == 1
+    assert sorted(hash_reads) == ["eng.traineddata", "fra.traineddata"]
+
+    # 2) Replacing a used traineddata file (fra.traineddata) MUST re-hash it once and invalidate the cache
+    fra_td.write_bytes(b"fra-traineddata-v2-best-model-larger-payload")
+    cache.clear_memory()
+    r3 = _fetch()
+    assert calls == 2
+    assert r3["rows"][0]["source_text"] == "call-2"
+    assert hash_reads.count("fra.traineddata") == 2
+    assert hash_reads.count("eng.traineddata") == 1
+
+    # Subsequent lookup with the updated traineddata hits both in-process hash memo and L2 cache
+    cache.clear_memory()
+    r4 = _fetch()
+    assert calls == 2
+    assert r4["rows"][0]["source_text"] == "call-2"
+    assert hash_reads.count("fra.traineddata") == 2
+    assert hash_reads.count("eng.traineddata") == 1
+
+    # 3) Switching TESSDATA_PREFIX to another directory with different traineddata invalidates
+    alt_td = tmp_path / "alt_tessdata"
+    alt_td.mkdir()
+    (alt_td / "eng.traineddata").write_bytes(b"eng-alt-v3-model-data")
+    (alt_td / "fra.traineddata").write_bytes(b"fra-alt-v3-model-data")
+    monkeypatch.setenv("TESSDATA_PREFIX", str(alt_td))
+    cache.clear_memory()
+    _fetch()
+    assert calls == 3
+    cache.clear_memory()
+    _fetch()
+    assert calls == 3
+
+    # 4) Managed tessdata_dir takes precedence over TESSDATA_PREFIX and invalidates on update
+    managed_td = tmp_path / "managed_tessdata"
+    managed_td.mkdir()
+    (managed_td / "eng.traineddata").write_bytes(b"eng-managed-v1")
+    (managed_td / "fra.traineddata").write_bytes(b"fra-managed-v1")
+    monkeypatch.setattr(ocr_component_install, "tessdata_dir", lambda _exe: managed_td)
+    cache.clear_memory()
+    _fetch()
+    assert calls == 4
+    (managed_td / "eng.traineddata").write_bytes(b"eng-managed-v2-upgraded")
+    cache.clear_memory()
+    _fetch()
+    assert calls == 5
+
+    # 5) Privacy: tessdata directory name must never leak into L2 index.db or blobs
+    with sqlite3.connect(str(cache.root / "index.db")) as conn:
+        rows = conn.execute("SELECT * FROM cache_entries").fetchall()
+    assert "CANARY_TESS_DIR_9911" not in repr(rows)
+    for file_path in cache.root.rglob("*"):
+        if file_path.is_file():
+            assert b"CANARY_TESS_DIR_9911" not in file_path.read_bytes()
+
+
+def test_pdf_code_fingerprint_tracks_all_parsing_modules(tmp_path, monkeypatch):
+    """Suggestion 6: _PDF_CODE_GLOBS must cover all post-#734 modules affecting PDF parse cache outputs."""
+    pdf_parse_cache.pdf_code_fingerprint.cache_clear()
+    parse_cache.clear_process_memory_caches()
+    baseline = pdf_parse_cache.pdf_code_fingerprint()
+
+    expected_modules = (
+        "core/formats/pdf/ppocr_engine.py",
+        "core/formats/pdf/ppocr_component.py",
+        "core/formats/pdf/ocr_engine.py",
+        "core/formats/pdf/wrapped_lines.py",
+        "core/formats/pdf/pdf2docx_curves.py",
+        "core/formats/pdf/pdf2docx_plugin.py",
+        "core/math_words.py",
+    )
+    orig_hash_file = parse_cache._DEFAULT_CACHE.hash_file
+    for rel_path in expected_modules:
+        target = (ROOT / rel_path).resolve()
+        assert target.is_file(), f"expected module missing: {rel_path}"
+
+        def _fake_hash(path, _orig=orig_hash_file, _target=target) -> str:
+            if Path(path).resolve() == _target:
+                return "f" * 64
+            return _orig(path)
+
+        monkeypatch.setattr(parse_cache._DEFAULT_CACHE, "hash_file", _fake_hash)
+        pdf_parse_cache.pdf_code_fingerprint.cache_clear()
+        changed = pdf_parse_cache.pdf_code_fingerprint()
+        assert changed != baseline, f"changing {rel_path} did not alter pdf_code_fingerprint()"
+
+    # Also verify on an isolated core/formats/pdf/ tree that real file edits change the digest.
+    monkeypatch.undo()
+    fake_root = tmp_path / "core"
+    fake_pdf = fake_root / "formats" / "pdf"
+    (fake_pdf / "pdf_vector").mkdir(parents=True)
+    (fake_pdf / "pdf_routes.py").write_text("A = 1\n", encoding="utf-8")
+    (fake_pdf / "ppocr_engine.py").write_text("P = 1\n", encoding="utf-8")
+    (fake_root / "math_words.py").write_text("M = 1\n", encoding="utf-8")
+    monkeypatch.setattr(pdf_parse_cache, "__file__", str(fake_pdf / "pdf_parse_cache.py"))
+
+    pdf_parse_cache.pdf_code_fingerprint.cache_clear()
+    parse_cache.clear_process_memory_caches()
+    fp1 = pdf_parse_cache.pdf_code_fingerprint()
+
+    (fake_pdf / "ppocr_engine.py").write_text("P = 222\n", encoding="utf-8")
+    pdf_parse_cache.pdf_code_fingerprint.cache_clear()
+    parse_cache.clear_process_memory_caches()
+    fp2 = pdf_parse_cache.pdf_code_fingerprint()
+    assert fp2 != fp1
+
+    (fake_root / "math_words.py").write_text("M = 333\n", encoding="utf-8")
+    pdf_parse_cache.pdf_code_fingerprint.cache_clear()
+    parse_cache.clear_process_memory_caches()
+    fp3 = pdf_parse_cache.pdf_code_fingerprint()
+    assert fp3 != fp2
+
+
+def test_page_kind_roundtrip_dataclasses_fields_and_missing_field_invalidates(tmp_path, monkeypatch):
+    """Suggestion 7: PageKind serialization uses dataclasses.fields and missing fields invalidate cache."""
+    import dataclasses
+
+    pdf = _make_sample_pdf(tmp_path / "page_kind_rt.pdf")
+    cache = parse_cache.default_parse_cache()
+
+    rich_page = pdf_routes.PageKind(
+        page_number=2,
+        kind=KIND_SCAN,
+        oversized=True,
+        words=123,
+        vector_items=45,
+        slanted_items=6,
+        image_grid=True,
+        prose_share=0.42,
+        layout=True,
+        garbled_text_layer=True,
+        garbled_reason="pua_ratio",
+    )
+    calls = 0
+
+    def _builder():
+        nonlocal calls
+        calls += 1
+        return [(842.0, 595.0)], [rich_page]
+
+    # 1) Full roundtrip through L2 preserves every field exactly
+    sizes1, pages1 = pdf_parse_cache.get_or_build_pdf_doc_kinds(pdf, engine="fitz", builder=_builder, cache=cache)
+    assert calls == 1
+    assert sizes1 == [(842.0, 595.0)]
+    assert pages1 == [rich_page]
+
+    cache.clear_memory()
+    sizes2, pages2 = pdf_parse_cache.get_or_build_pdf_doc_kinds(pdf, engine="fitz", builder=_builder, cache=cache)
+    assert calls == 1
+    assert sizes2 == [(842.0, 595.0)]
+    assert pages2 == [rich_page]
+
+    # 2) Omitting ANY field (including optional/default fields like garbled_text_layer or words)
+    #    must fail deserialization so stale entries are treated as cache misses.
+    payload = pdf_parse_cache._serialize_doc_kinds(([(842.0, 595.0)], [rich_page]))
+    for f in dataclasses.fields(pdf_routes.PageKind):
+        incomplete = {
+            **payload,
+            "pages": [{k: v for k, v in payload["pages"][0].items() if k != f.name}],
+        }
+        with pytest.raises(ValueError):
+            pdf_parse_cache._deserialize_doc_kinds(incomplete)
+
+    # End-to-end cache miss when L2 holds an old entry missing an optional field
+    with sqlite3.connect(str(cache.root / "index.db")) as conn:
+        rows = conn.execute(
+            "SELECT cache_key FROM cache_entries WHERE namespace = ?",
+            (pdf_parse_cache.NS_PDF_DOC_KINDS,),
+        ).fetchall()
+    assert len(rows) == 1
+    cache_key = rows[0][0]
+    old_payload = {
+        **payload,
+        "pages": [{k: v for k, v in payload["pages"][0].items() if k != "garbled_text_layer"}],
+    }
+    cache.clear_memory()
+    cache.put_json(cache_key, old_payload, namespace=pdf_parse_cache.NS_PDF_DOC_KINDS)
+    cache.clear_memory()
+
+    sizes3, pages3 = pdf_parse_cache.get_or_build_pdf_doc_kinds(pdf, engine="fitz", builder=_builder, cache=cache)
+    assert calls == 2
+    assert sizes3 == [(842.0, 595.0)]
+    assert pages3 == [rich_page]
+
+    # 3) Dynamic field coverage via dataclasses.fields: a new field on PageKind is serialized
+    #    and deserialized automatically, and an entry lacking that new field is rejected.
+    @dataclasses.dataclass
+    class _ExtendedPageKind(pdf_routes.PageKind):
+        extra_flag: bool = False
+        extra_tag: str = ""
+
+    monkeypatch.setattr(pdf_parse_cache, "PageKind", _ExtendedPageKind)
+    ext_page = _ExtendedPageKind(
+        page_number=1,
+        kind=KIND_TEXT,
+        oversized=False,
+        extra_flag=True,
+        extra_tag="extended-v2",
+    )
+    encoded_ext = pdf_parse_cache._serialize_doc_kinds(([(595.0, 842.0)], [ext_page]))
+    assert encoded_ext["pages"][0]["extra_flag"] is True
+    assert encoded_ext["pages"][0]["extra_tag"] == "extended-v2"
+    _sz, decoded_ext = pdf_parse_cache._deserialize_doc_kinds(encoded_ext)
+    assert decoded_ext == [ext_page]
+
+    # Old payload (without extra_flag / extra_tag) must fail deserialization under ExtendedPageKind
+    with pytest.raises(ValueError):
+        pdf_parse_cache._deserialize_doc_kinds(payload)
