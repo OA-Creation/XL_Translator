@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import json
-import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +14,7 @@ from unittest import mock
 import pytest
 
 from core.formats.pdf.pdf_vector import column_uniform
+from tests._pdf_id_norm import strip_pdf_id
 
 fitz = pytest.importorskip("fitz")
 
@@ -96,12 +96,6 @@ def _translate(texts, prompt, **_extra):
     return {t: FR.get(t.strip(), t) for t in texts}
 
 
-def _no_id(data: bytes) -> bytes:
-    # the trailer /ID is random on every save; each half is written as <hex> or, now and then, as a (literal) string
-    half = rb"(?:<[0-9a-fA-F]*>|\((?:\\.|[^\\)])*\))"
-    return re.sub(rb"/ID\s*\[\s*" + half + rb"\s*" + half + rb"\s*\]", b"", data, flags=re.S)
-
-
 class EndToEndTests(unittest.TestCase):
     def _run(self, root: Path, uniform: bool):
         """``uniform=False``：对照，不找可统一的列（``groups`` 返回空），每格各缩各的。"""
@@ -148,7 +142,7 @@ class EndToEndTests(unittest.TestCase):
             doc.save(root / "source.pdf")
             _rep_off, pdf_off = self._run(root, False)
             rep_on, pdf_on = self._run(root, True)
-        self.assertEqual(_no_id(pdf_off), _no_id(pdf_on))
+        self.assertEqual(strip_pdf_id(pdf_off), strip_pdf_id(pdf_on))
         self.assertEqual(rep_on["metrics"]["column_uniform"]["columns"], 0)
 
 

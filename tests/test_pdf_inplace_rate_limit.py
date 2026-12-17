@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,7 @@ import httpx
 from core.api_scheduler import WeightedApiScheduler
 from core.text_transport import TextTransportHTTPError
 from settings import AppSettings, PdfSettings
+from tests._pdf_id_norm import strip_pdf_id
 
 
 def _relay_429() -> TextTransportHTTPError:
@@ -87,6 +89,26 @@ class PdfInplaceRateLimitTests(unittest.TestCase):
         self.assertLess(scheduler.capacity, 4)
 
 
+class StripPdfIdTests(unittest.TestCase):
+    def test_strips_hex_and_escaped_literal_id_forms(self) -> None:
+        prefix = b"%PDF-1.7\ntrailer\n<</Size 9"
+        suffix = b"/Root 1 0 R>>\n%%EOF\n"
+        expected = prefix + b"/ID[]" + suffix
+        samples = (
+            # Both halves as <HEX>
+            b"/ID[<0D3FEA5A4E5A870F3C3538CADCDC593F><AAAA1111BBBB2222CCCC3333DDDD4444>]",
+            # Mixed <HEX> and literal (...) with escaped \) and literal ]
+            b"/ID[<4F3AC3BCC3B9C3924318C3801C45C2A3>('\\372S6L>\\313\\321\\262?*\\)I]{\\026)]",
+            # Mixed literal (...) and <HEX>
+            b"/ID[(@%\\000\\303\\263\\303\\264'<qB.e7UZ)<0C9B69DE816F1EED37C945E7DF0EE281>]",
+            # Both halves as literal (...) with escaped (, ), trailing \\, \\\), and newline
+            b"/ID[ (a\\(b\\)c\\\\) (x\\\\\\)y]z\\\n\\n) ]",
+        )
+        for id_entry in samples:
+            with self.subTest(id_entry=id_entry):
+                self.assertEqual(strip_pdf_id(prefix + id_entry + suffix), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -104,8 +126,6 @@ class PdfInplaceRateLimitOutputTests(unittest.TestCase):
     限流的逐字节相同（假模型；PDF 的 /ID 和生成时间每次保存都不同，比较前去掉）。"""
 
     def _output(self, failures: int) -> tuple[bytes, int]:
-        import re
-
         from api.surfaces.pdf import _inplace_hooks
         from core import tm_manager
         from tests.test_pdf_inplace import A2, LABELS, InplaceTaskTests
@@ -150,7 +170,7 @@ class PdfInplaceRateLimitOutputTests(unittest.TestCase):
         self.assertEqual(page.inplace_status, "done")
         self.assertEqual(page.inplace_untranslated, 0)
         # 文件标识（/ID）和生成时间每次保存都不同，不算内容。
-        data = re.sub(rb"/ID\s*\[<[0-9A-Fa-f]+>\s*<[0-9A-Fa-f]+>\]", b"/ID[]", data)
+        data = strip_pdf_id(data)
         data = re.sub(rb"/(CreationDate|ModDate)\s*\(D:[^)]*\)", rb"/\1()", data)
         return data, state["calls"]
 
