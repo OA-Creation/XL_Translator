@@ -173,6 +173,121 @@ def _write_encrypted_ooxml(dest: Path) -> Path:
     return _write_minimal_ole2(dest, "EncryptedPackage", b"ciphertext-payload")
 
 
+def _write_large_ole2(
+    dest: Path,
+    stream_name: str,
+    payload: bytes,
+    *,
+    pad_bytes: int = 8_600_000,
+    use_mini_stream: bool = False,
+) -> Path:
+    """Write a valid >8 MiB v3 OLE2 container (using DIFAT) with directory & stream past 8 MiB."""
+    difsect = 0xFFFFFFFC
+    pad_sectors = (pad_bytes + _SECTOR - 1) // _SECTOR
+    if use_mini_stream:
+        mini_container_sid = pad_sectors
+        mini_fat_sid = pad_sectors + 1
+        dir_sid = pad_sectors + 2
+        num_payload_total = pad_sectors + 3
+        stream_start = 0
+        stream_size = len(payload)
+        root_start = mini_container_sid
+        root_size = _SECTOR
+    else:
+        padded = payload + b"\x00" * max(0, 4096 - len(payload))
+        if len(padded) % _SECTOR:
+            padded += b"\x00" * (_SECTOR - (len(padded) % _SECTOR))
+        target_sectors = len(padded) // _SECTOR
+        stream_start = pad_sectors
+        stream_size = len(padded)
+        dir_sid = pad_sectors + target_sectors
+        num_payload_total = dir_sid + 1
+        mini_fat_sid = _ENDOFCHAIN
+        root_start = _ENDOFCHAIN
+        root_size = 0
+
+    n_fat = 1
+    n_difat = 0
+    while True:
+        total = num_payload_total + n_fat + n_difat
+        need_fat = (total + 127) // 128
+        need_difat = max(0, (need_fat - 109 + 126) // 127)
+        if need_fat == n_fat and need_difat == n_difat:
+            break
+        n_fat, n_difat = need_fat, need_difat
+
+    fat_start = num_payload_total
+    difat_start = fat_start + n_fat
+    fat = [_FREESECT] * (n_fat * 128)
+    for sid in range(pad_sectors):
+        fat[sid] = sid + 1 if sid + 1 < pad_sectors else _ENDOFCHAIN
+    if use_mini_stream:
+        fat[mini_container_sid] = _ENDOFCHAIN
+        fat[mini_fat_sid] = _ENDOFCHAIN
+    else:
+        for idx in range(target_sectors):
+            sid = stream_start + idx
+            fat[sid] = sid + 1 if idx + 1 < target_sectors else _ENDOFCHAIN
+    fat[dir_sid] = _ENDOFCHAIN
+    for i in range(n_fat):
+        fat[fat_start + i] = _FATSECT
+    for i in range(n_difat):
+        fat[difat_start + i] = difsect
+
+    directory = (
+        _ole2_dir_entry("Root Entry", 5, root_start, root_size, child=1)
+        + _ole2_dir_entry("Pictures", 2, 0, pad_sectors * _SECTOR, right=2)
+        + _ole2_dir_entry(stream_name, 2, stream_start, stream_size)
+        + bytes(128)
+    )
+
+    header = bytearray(_SECTOR)
+    header[:8] = _OLE2_MAGIC
+    struct.pack_into("<H", header, 0x18, 0x003E)
+    struct.pack_into("<H", header, 0x1A, 0x0003)
+    struct.pack_into("<H", header, 0x1C, 0xFFFE)
+    struct.pack_into("<H", header, 0x1E, 9)
+    struct.pack_into("<H", header, 0x20, 6)
+    struct.pack_into("<I", header, 0x2C, n_fat)
+    struct.pack_into("<I", header, 0x30, dir_sid)
+    struct.pack_into("<I", header, 0x38, 4096)
+    struct.pack_into("<I", header, 0x3C, mini_fat_sid)
+    struct.pack_into("<I", header, 0x40, 1 if use_mini_stream else 0)
+    struct.pack_into("<I", header, 0x44, difat_start if n_difat else _ENDOFCHAIN)
+    struct.pack_into("<I", header, 0x48, n_difat)
+    for slot in range(109):
+        struct.pack_into("<I", header, 0x4C + slot * 4, fat_start + slot if slot < n_fat else _FREESECT)
+
+    with dest.open("wb") as handle:
+        handle.write(header)
+        zero_chunk = bytes(65536)
+        remaining = pad_sectors * _SECTOR
+        while remaining > 0:
+            take = min(remaining, len(zero_chunk))
+            handle.write(zero_chunk[:take])
+            remaining -= take
+        if use_mini_stream:
+            mini_container = bytearray(_SECTOR)
+            mini_container[: len(payload)] = payload
+            handle.write(mini_container)
+            mini_fat = [_ENDOFCHAIN] + [_FREESECT] * (_SECTOR // 4 - 1)
+            handle.write(struct.pack(f"<{_SECTOR // 4}I", *mini_fat))
+        else:
+            handle.write(padded)
+        handle.write(directory)
+        handle.write(struct.pack(f"<{len(fat)}I", *fat))
+        for d_idx in range(n_difat):
+            entries: list[int] = []
+            base = 109 + d_idx * 127
+            for k in range(127):
+                f_idx = base + k
+                entries.append(fat_start + f_idx if f_idx < n_fat else _FREESECT)
+            next_difat = difat_start + d_idx + 1 if d_idx + 1 < n_difat else _ENDOFCHAIN
+            entries.append(next_difat)
+            handle.write(struct.pack("<128I", *entries))
+    return dest
+
+
 def _l2_total_bytes(cache_root: Path) -> int:
     if not cache_root.exists():
         return 0
@@ -304,6 +419,178 @@ class PasswordProtectedPrivacyTests(_OfficeCacheBase):
         self.assertFalse(is_password_protected_office_file(plain_ppt))
         self.assertFalse(is_password_protected_office_file(plain_docx))
         self.assertFalse(is_password_protected_office_file(plain_xlsx))
+
+    def test_large_ole2_over_8mib_detects_encrypted_doc_and_ppt_regular_and_mini_stream(self) -> None:
+        from core.parse_cache import disk_cache_allowed
+
+        fib_enc = bytearray(64)
+        struct.pack_into("<H", fib_enc, 0, 0xA5EC)
+        struct.pack_into("<H", fib_enc, 10, 0x0100)
+        fib_plain = bytearray(64)
+        struct.pack_into("<H", fib_plain, 0, 0xA5EC)
+
+        ppt_enc = bytearray(32)
+        struct.pack_into("<I", ppt_enc, 12, 0xF3D1C4DF)
+        ppt_plain = bytearray(32)
+        struct.pack_into("<I", ppt_plain, 12, 0xE391C05F)
+
+        for use_mini in (False, True):
+            tag = "mini" if use_mini else "reg"
+            enc_doc = _write_large_ole2(
+                self.work / f"large_enc_{tag}.doc", "WordDocument", bytes(fib_enc), use_mini_stream=use_mini
+            )
+            plain_doc = _write_large_ole2(
+                self.work / f"large_plain_{tag}.doc", "WordDocument", bytes(fib_plain), use_mini_stream=use_mini
+            )
+            enc_ppt = _write_large_ole2(
+                self.work / f"large_enc_{tag}.ppt", "Current User", bytes(ppt_enc), use_mini_stream=use_mini
+            )
+            plain_ppt = _write_large_ole2(
+                self.work / f"large_plain_{tag}.ppt", "Current User", bytes(ppt_plain), use_mini_stream=use_mini
+            )
+            for p in (enc_doc, plain_doc, enc_ppt, plain_ppt):
+                self.assertGreater(p.stat().st_size, 8 * 1024 * 1024)
+
+            self.assertTrue(is_password_protected_office_file(enc_doc))
+            self.assertFalse(disk_cache_allowed(enc_doc))
+            self.assertFalse(is_password_protected_office_file(plain_doc))
+            self.assertTrue(disk_cache_allowed(plain_doc))
+
+            self.assertTrue(is_password_protected_office_file(enc_ppt))
+            self.assertFalse(disk_cache_allowed(enc_ppt))
+            self.assertFalse(is_password_protected_office_file(plain_ppt))
+            self.assertTrue(disk_cache_allowed(plain_ppt))
+
+    def test_encryption_detection_fails_closed_on_corrupt_missing_oserror_and_xlrd_failures(self) -> None:
+        from core import office_parse_cache as opc
+        from core.parse_cache import disk_cache_allowed
+
+        # 1. Corrupt ZIP OOXML & non-ZIP/non-OLE2 OOXML
+        for ext in (".docx", ".xlsx", ".pptx"):
+            bad_zip = self.work / f"corrupt{ext}"
+            bad_zip.write_bytes(b"PK\x03\x04" + b"X" * 256)
+            self.assertTrue(is_password_protected_office_file(bad_zip))
+            self.assertFalse(disk_cache_allowed(bad_zip))
+
+            bogus = self.work / f"bogus{ext}"
+            bogus.write_bytes(b"NOT_A_ZIP_OR_OLE2_HEADER_PAYLOAD")
+            self.assertTrue(is_password_protected_office_file(bogus))
+            self.assertFalse(disk_cache_allowed(bogus))
+
+        # 2. Corrupt OLE2 (bad header / empty FAT) and missing required stream
+        for ext in (".doc", ".ppt", ".xls"):
+            bad_ole = self.work / f"corrupt{ext}"
+            bad_ole.write_bytes(_OLE2_MAGIC + b"\x00" * 1024)
+            self.assertTrue(is_password_protected_office_file(bad_ole))
+            self.assertFalse(disk_cache_allowed(bad_ole))
+
+        missing_wd = _write_minimal_ole2(self.work / "no_wd.doc", "OtherStream", b"hello" * 8)
+        missing_cu = _write_minimal_ole2(self.work / "no_cu.ppt", "OtherStream", b"hello" * 8)
+        self.assertTrue(is_password_protected_office_file(missing_wd))
+        self.assertFalse(disk_cache_allowed(missing_wd))
+        self.assertTrue(is_password_protected_office_file(missing_cu))
+        self.assertFalse(disk_cache_allowed(missing_cu))
+
+        # 3. Missing file & OSError while reading header
+        missing = self.work / "does_not_exist.docx"
+        self.assertTrue(is_password_protected_office_file(missing))
+        self.assertFalse(disk_cache_allowed(missing))
+
+        plain_docx = _make_sample_docx(self.work / "readable.docx")
+        with patch.object(Path, "open", side_effect=PermissionError("denied")):
+            self.assertTrue(is_password_protected_office_file(plain_docx))
+            self.assertFalse(disk_cache_allowed(plain_docx))
+
+        # 4. .xls with _xlrd=None or xlrd.open_workbook raising a non-encryption error
+        plain_xls = write_password_protected_xls(self.work / "plain_failclosed.xls", encrypted=False)
+        self.assertFalse(is_password_protected_office_file(plain_xls))
+        with patch.object(opc, "_xlrd", None):
+            self.assertTrue(is_password_protected_office_file(plain_xls))
+            self.assertFalse(disk_cache_allowed(plain_xls))
+
+        class _BrokenXlrd:
+            @staticmethod
+            def open_workbook(*_args, **_kwargs):
+                raise RuntimeError("unexpected xlrd failure")
+
+        with patch.object(opc, "_xlrd", _BrokenXlrd):
+            self.assertTrue(is_password_protected_office_file(plain_xls))
+            self.assertFalse(disk_cache_allowed(plain_xls))
+
+        # 5. BIFF8 FILEPASS (0x002F) detected directly in Workbook stream even if xlrd wouldn't raise
+        bof = struct.pack("<HH", 0x0809, 16) + bytes(16)
+        filepass = struct.pack("<HH", 0x002F, 6) + bytes(6)
+        eof = struct.pack("<HH", 0x000A, 0)
+        biff_enc = _write_minimal_ole2(self.work / "biff_filepass.xls", "Workbook", bof + filepass + eof)
+
+        class _PermissiveXlrd:
+            @staticmethod
+            def open_workbook(*_args, **_kwargs):
+                raise AssertionError("FILEPASS should already deny before calling xlrd")
+
+        with patch.object(opc, "_xlrd", _PermissiveXlrd):
+            self.assertTrue(is_password_protected_office_file(biff_enc))
+            self.assertFalse(disk_cache_allowed(biff_enc))
+
+    def test_encrypted_pdf_via_word_route_writes_zero_bytes_to_l2_with_real_word_runner(self) -> None:
+        """Encrypted PDF through translate_pdf_via_word (real scan_word_path + real WordTaskRunner) writes 0 B to L2."""
+        import pymupdf as fitz
+
+        from core import pdf_word_route
+
+        enc_pdf = self.work / "secret_contract.pdf"
+        pdf_doc = fitz.open()
+        page = pdf_doc.new_page(width=595, height=842)
+        page.insert_text((72, 72), "Confidential Bridge Engineering Specification", fontsize=12)
+        pdf_doc.save(
+            enc_pdf,
+            encryption=int(getattr(fitz, "PDF_ENCRYPT_AES_256", 4)),
+            owner_pw="owner-secret",
+            user_pw="",
+        )
+        pdf_doc.close()
+
+        fake_exe = self.work / "pdf2docx"
+        fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+
+        def _fake_convert(_where, _pdf_path, docx_path, _timeout):
+            _make_sample_docx(Path(docx_path))
+
+        settings = AppSettings(
+            target_lang="fr",
+            source_lang="zh",
+            engine=EngineSettings(provider="openai", model="fake"),
+        )
+        settings.pdf.target_lang = "fr"
+        cache = default_parse_cache()
+        final_docx = self.work / "final_encrypted_out.docx"
+
+        with (
+            patch.object(pdf_word_route, "_active_converter", return_value=("manual", fake_exe)),
+            patch("core.pdf2docx_plugin.convert_with_plugin", side_effect=_fake_convert),
+            patch.object(pdf_word_route, "broken_docx_pages", return_value=[]),
+            patch("core.word_task_runner.check_translation_api_config", return_value=ApiConfigCheckResult(ok=True)),
+            patch("core.word_task_runner.build_engine", return_value=_DeterministicFakeEngine()),
+            patch("core.word_task_runner.resolve_effective_model_config", return_value=object()),
+            patch("core.word_task_runner.resolve_surface_rate", side_effect=pinned_surface_rate()),
+            patch("core.word_task_runner.tm_manager.lookup_batch", return_value={}),
+            patch("core.word_task_runner.tm_manager.insert_batch", return_value=0),
+        ):
+            result = pdf_word_route.translate_pdf_via_word(
+                enc_pdf,
+                self.work / "pdf_word_work",
+                final_docx,
+                settings,
+                source_lang="zh",
+                should_stop=lambda: False,
+                log=lambda _lvl, _msg: None,
+            )
+
+        self.assertTrue(result.ok, msg=result.error)
+        self.assertTrue(final_docx.is_file())
+        self.assertEqual(cache.disk.entry_count(), 0)
+        self.assertEqual(_l2_total_bytes(cache.root), 0)
+        self.assertEqual(cache.memory.stats()["light_entries"], 0)
 
     def test_password_protected_files_write_zero_bytes_to_l2(self) -> None:
         cache_root = default_parse_cache().root

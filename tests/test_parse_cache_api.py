@@ -420,6 +420,54 @@ def test_registered_memory_clearers_run_and_failures_do_not_stop_others(monkeypa
     assert source_stats.SOURCE_STATS_MEMO.get("word", Path(__file__)) is None
 
 
+def test_mark_disk_denied_is_format_neutral_bounded_and_cleared_with_memory_caches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    probes: list[Path] = []
+    parse_cache.register_disk_policy([".txt"], lambda p: probes.append(p) or False)
+    derived = _source(tmp_path, "derived.txt")
+
+    assert parse_cache.disk_cache_allowed(derived) is True
+    assert len(probes) == 1
+
+    # Marking the path denied short-circuits before suffix policies, including non-normalized aliases.
+    parse_cache.mark_disk_denied(derived)
+    assert parse_cache.disk_cache_allowed(derived) is False
+    assert parse_cache.disk_cache_allowed(tmp_path / "." / "derived.txt") is False
+    assert len(probes) == 1
+
+    # Switch off still returns True immediately without touching policies or denied paths.
+    parse_cache.set_parse_cache_enabled(False)
+    assert parse_cache.disk_cache_allowed(derived) is True
+    parse_cache.set_parse_cache_enabled(True)
+    assert parse_cache.disk_cache_allowed(derived) is False
+
+    # Bounded LRU eviction keeps the table capped at _DISK_DENIED_PATHS_MAX.
+    parse_cache.clear_process_memory_caches()
+    monkeypatch.setattr(parse_cache, "_DISK_DENIED_PATHS_MAX", 3)
+    p1 = _source(tmp_path, "p1.txt")
+    p2 = _source(tmp_path, "p2.txt")
+    p3 = _source(tmp_path, "p3.txt")
+    p4 = _source(tmp_path, "p4.txt")
+    for p in (p1, p2, p3):
+        parse_cache.mark_disk_denied(p)
+    # Touch p1 so p2 becomes the least recently used entry.
+    assert parse_cache.disk_cache_allowed(p1) is False
+    parse_cache.mark_disk_denied(p4)
+    assert len(parse_cache._disk_denied_paths) == 3
+    assert parse_cache.disk_cache_allowed(p1) is False
+    assert parse_cache.disk_cache_allowed(p3) is False
+    assert parse_cache.disk_cache_allowed(p4) is False
+    assert parse_cache.disk_cache_allowed(p2) is True
+
+    # clear_process_memory_caches() empties the denied-path registry as well.
+    removed = parse_cache.clear_process_memory_caches()
+    assert removed >= 3
+    assert len(parse_cache._disk_denied_paths) == 0
+    assert parse_cache.disk_cache_allowed(p4) is True
+
+
 def test_parse_cache_does_not_import_its_users():
     source = Path(parse_cache.__file__).read_text(encoding="utf-8")
     assert "core.source_stats" not in source and "pdf_routes" not in source
+    assert "office_parse_cache" not in source and "pdf_parse_cache" not in source

@@ -36,6 +36,7 @@ Privacy & safety guarantees:
 
 from __future__ import annotations
 
+import array
 import importlib.metadata
 import os
 import platform
@@ -46,7 +47,7 @@ import threading
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, BinaryIO, TypeVar
 
 from loguru import logger
 
@@ -71,6 +72,7 @@ from core.parse_cache import (
     code_fingerprint,
     default_parse_cache,
     disk_cache_allowed,
+    mark_disk_denied,
     parse_cache_enabled,
     parser_version,
     register_disk_policy,
@@ -183,9 +185,6 @@ _excel_collectors_lock = threading.Lock()
 _excel_marked_collector: Callable[..., dict[str, str]] | None = None
 _excel_embedded_collector: Callable[..., Any] | None = None
 _excel_chart_collector: Callable[..., tuple[Any, int]] | None = None
-
-_disk_denied_lock = threading.Lock()
-_disk_denied_paths: set[str] = set()
 
 
 # ── Library & external tool fingerprinting (no paths in keys) ─────────────────
@@ -423,52 +422,88 @@ def adapter_parse_parser_ver(
 
 
 _ENDOFCHAIN = 0xFFFFFFFE
+_OLE2_MAX_DIFAT_SECTORS = 4096
+_OLE2_MAX_FAT_SECTORS = 16384
+_OLE2_MAX_DIR_BYTES = 4 * 1024 * 1024
+_OLE2_MAX_MINIFAT_BYTES = 4 * 1024 * 1024
+_OLE2_STREAM_HEADER_BYTES: dict[str, int] = {
+    "WordDocument": 64,
+    "Current User": 64,
+    "Workbook": 4096,
+    "Book": 4096,
+}
 
 
-def _ole2_read_directory_and_streams(data: bytes) -> tuple[set[str], dict[str, bytes]]:
-    """Minimal stdlib OLE2 (CFB) reader for encryption detection only.
+def _biff8_has_filepass(data: bytes) -> bool:
+    """Scan leading BIFF records of a Workbook/Book stream for FILEPASS (0x002F)."""
+    pos = 0
+    limit = len(data)
+    while pos + 4 <= limit:
+        rec_type, rec_len = struct.unpack_from("<HH", data, pos)
+        if rec_type == 0x002F:
+            return True
+        if rec_type == 0x000A:
+            return False
+        pos += 4 + rec_len
+    return False
 
-    Returns ``(stream_names, selected_stream_headers)`` where ``selected_stream_headers``
-    contains up to the first 64 bytes of ``WordDocument`` / ``Current User`` streams
-    when present. Never raises on malformed data.
+
+def _ole2_read_directory_and_streams(
+    handle: BinaryIO,
+    file_size: int,
+) -> tuple[bool, set[str], dict[str, bytes]]:
+    """Seek-based stdlib OLE2 (CFB) reader for encryption detection (no size truncation).
+
+    Returns ``(ok, stream_names, selected_stream_headers)``. ``ok=False`` signals a
+    malformed/truncated/unreadable OLE2 container so callers fail-closed.
     """
     names: set[str] = set()
     headers: dict[str, bytes] = {}
-    if len(data) < 512 or data[:8] != _OLE2_MAGIC:
-        return names, headers
+    if file_size < 512:
+        return False, names, headers
     try:
-        sector_shift = struct.unpack_from("<H", data, 0x1E)[0]
-        mini_shift = struct.unpack_from("<H", data, 0x20)[0]
-        if sector_shift not in (9, 12) or mini_shift > sector_shift:
-            return names, headers
+        handle.seek(0)
+        hdr = handle.read(512)
+        if len(hdr) < 512 or hdr[:8] != _OLE2_MAGIC:
+            return False, names, headers
+        sector_shift = struct.unpack_from("<H", hdr, 0x1E)[0]
+        mini_shift = struct.unpack_from("<H", hdr, 0x20)[0]
+        if sector_shift not in (9, 12) or mini_shift < 1 or mini_shift > sector_shift:
+            return False, names, headers
         sector_size = 1 << sector_shift
         mini_sector_size = 1 << mini_shift
-        dir_start = struct.unpack_from("<I", data, 0x30)[0]
-        mini_cutoff = struct.unpack_from("<I", data, 0x38)[0]
-        mini_fat_start = struct.unpack_from("<I", data, 0x3C)[0]
-        difat_start = struct.unpack_from("<I", data, 0x44)[0]
-        difat_count = struct.unpack_from("<I", data, 0x48)[0]
+        dir_start = struct.unpack_from("<I", hdr, 0x30)[0]
+        mini_cutoff = struct.unpack_from("<I", hdr, 0x38)[0]
+        mini_fat_start = struct.unpack_from("<I", hdr, 0x3C)[0]
+        difat_start = struct.unpack_from("<I", hdr, 0x44)[0]
+        difat_count = struct.unpack_from("<I", hdr, 0x48)[0]
+        if difat_count > _OLE2_MAX_DIFAT_SECTORS:
+            return False, names, headers
 
         def _read_sector(sid: int) -> bytes:
             off = (sid + 1) * sector_size
-            if off < 0 or off + sector_size > len(data):
+            if off < 0 or off + sector_size > file_size:
                 return b""
-            return data[off : off + sector_size]
+            handle.seek(off)
+            sec = handle.read(sector_size)
+            return sec if len(sec) == sector_size else b""
 
         fat_sids: list[int] = []
         for idx in range(109):
-            sid = struct.unpack_from("<I", data, 0x4C + idx * 4)[0]
+            sid = struct.unpack_from("<I", hdr, 0x4C + idx * 4)[0]
             if sid < 0xFFFFFFFA:
                 fat_sids.append(sid)
         curr_difat = difat_start
         seen_difat: set[int] = set()
-        for _ in range(min(difat_count, 1024)):
-            if curr_difat >= 0xFFFFFFFA or curr_difat in seen_difat:
+        for _ in range(difat_count):
+            if curr_difat >= 0xFFFFFFFA:
                 break
+            if curr_difat in seen_difat:
+                return False, names, headers
             seen_difat.add(curr_difat)
             sec = _read_sector(curr_difat)
             if not sec:
-                break
+                return False, names, headers
             entries_per_sec = sector_size // 4 - 1
             for idx in range(entries_per_sec):
                 sid = struct.unpack_from("<I", sec, idx * 4)[0]
@@ -476,34 +511,40 @@ def _ole2_read_directory_and_streams(data: bytes) -> tuple[set[str], dict[str, b
                     fat_sids.append(sid)
             curr_difat = struct.unpack_from("<I", sec, entries_per_sec * 4)[0]
 
-        fat: list[int] = []
-        for sid in fat_sids[:4096]:
+        if not fat_sids or len(fat_sids) > _OLE2_MAX_FAT_SECTORS:
+            return False, names, headers
+
+        fat = array.array("I")
+        for sid in fat_sids:
             sec = _read_sector(sid)
             if not sec:
-                break
+                return False, names, headers
             fat.extend(struct.unpack(f"<{sector_size // 4}I", sec))
 
-        def _read_chain(start_sid: int, max_bytes: int) -> bytes:
+        def _read_chain(start_sid: int, max_bytes: int) -> tuple[bool, bytes]:
             if start_sid >= 0xFFFFFFFA:
-                return b""
+                return True, b""
             out = bytearray()
             sid = start_sid
             seen: set[int] = set()
-            while sid < 0xFFFFFFFA and sid not in seen and len(out) < max_bytes:
+            while sid < 0xFFFFFFFA and len(out) < max_bytes:
+                if sid in seen or sid >= len(fat):
+                    return False, b""
                 seen.add(sid)
                 sec = _read_sector(sid)
                 if not sec:
-                    break
+                    return False, b""
                 out.extend(sec)
-                if sid >= len(fat):
-                    break
                 sid = fat[sid]
-            return bytes(out[:max_bytes])
+            return True, bytes(out[:max_bytes])
 
-        dir_bytes = _read_chain(dir_start, 256 * 1024)
+        dir_ok, dir_bytes = _read_chain(dir_start, _OLE2_MAX_DIR_BYTES)
+        if not dir_ok or len(dir_bytes) < 128:
+            return False, names, headers
+
         root_start = _ENDOFCHAIN
         root_size = 0
-        wanted: list[tuple[str, int, int]] = []
+        wanted: list[tuple[str, int, int, int]] = []
         for pos in range(0, len(dir_bytes) - 127, 128):
             entry = dir_bytes[pos : pos + 128]
             name_len = struct.unpack_from("<H", entry, 0x40)[0]
@@ -519,57 +560,120 @@ def _ole2_read_directory_and_streams(data: bytes) -> tuple[set[str], dict[str, b
                 continue
             names.add(name)
             start_sid = struct.unpack_from("<I", entry, 0x74)[0]
-            stream_size = struct.unpack_from("<I", entry, 0x78)[0]
+            stream_size = struct.unpack_from("<Q" if sector_shift == 12 else "<I", entry, 0x78)[0]
             if obj_type == 5:
                 root_start = start_sid
                 root_size = stream_size
-            elif obj_type == 2 and name in {"WordDocument", "Current User"}:
-                wanted.append((name, start_sid, stream_size))
+            elif obj_type == 2 and name in _OLE2_STREAM_HEADER_BYTES:
+                wanted.append((name, start_sid, stream_size, _OLE2_STREAM_HEADER_BYTES[name]))
+
+        if not names:
+            return False, names, headers
 
         if wanted:
-            mini_stream = b""
-            mini_fat: list[int] = []
-            for name, start_sid, stream_size in wanted:
+            root_chain: list[int] | None = None
+            mini_fat: array.array | None = None
+
+            def _ensure_mini_tables() -> bool:
+                nonlocal root_chain, mini_fat
+                if root_chain is not None and mini_fat is not None:
+                    return True
+                if root_start >= 0xFFFFFFFA or root_size <= 0:
+                    return False
+                mf_ok, mf_bytes = _read_chain(mini_fat_start, _OLE2_MAX_MINIFAT_BYTES)
+                if not mf_ok or len(mf_bytes) < 4:
+                    return False
+                mini_fat = array.array("I")
+                mini_fat.extend(struct.unpack_from(f"<{len(mf_bytes) // 4}I", mf_bytes, 0))
+                chain: list[int] = []
+                sid = root_start
+                seen_root: set[int] = set()
+                needed_sectors = (root_size + sector_size - 1) // sector_size
+                while sid < 0xFFFFFFFA and len(chain) < needed_sectors:
+                    if sid in seen_root or sid >= len(fat):
+                        return False
+                    seen_root.add(sid)
+                    chain.append(sid)
+                    sid = fat[sid]
+                root_chain = chain
+                return bool(root_chain)
+
+            def _read_mini_bytes(byte_offset: int, length: int) -> bytes:
+                assert root_chain is not None
+                if byte_offset < 0 or byte_offset + length > root_size:
+                    return b""
+                buf = bytearray()
+                rem = length
+                cur = byte_offset
+                while rem > 0:
+                    sec_idx = cur // sector_size
+                    sec_off = cur % sector_size
+                    if sec_idx >= len(root_chain):
+                        return b""
+                    sec = _read_sector(root_chain[sec_idx])
+                    if not sec:
+                        return b""
+                    take = min(rem, sector_size - sec_off)
+                    buf.extend(sec[sec_off : sec_off + take])
+                    cur += take
+                    rem -= take
+                return bytes(buf)
+
+            for name, start_sid, stream_size, want_bytes in wanted:
+                read_len = min(want_bytes, stream_size) if stream_size > 0 else 0
+                if read_len == 0:
+                    headers[name] = b""
+                    continue
                 if stream_size >= mini_cutoff or mini_cutoff == 0:
-                    headers[name] = _read_chain(start_sid, 64)
+                    ok_stream, chunk = _read_chain(start_sid, read_len)
+                    if not ok_stream:
+                        return False, names, headers
+                    headers[name] = chunk[:read_len]
                 else:
-                    if not mini_stream and root_start < 0xFFFFFFFA and root_size > 0:
-                        mini_stream = _read_chain(root_start, min(root_size, 2 * 1024 * 1024))
-                        mf_bytes = _read_chain(mini_fat_start, 256 * 1024)
-                        if len(mf_bytes) >= 4:
-                            count = len(mf_bytes) // 4
-                            mini_fat = list(struct.unpack_from(f"<{count}I", mf_bytes, 0))
-                    if mini_stream:
-                        out = bytearray()
-                        sid = start_sid
-                        seen_mini: set[int] = set()
-                        while sid < 0xFFFFFFFA and sid not in seen_mini and len(out) < 64:
-                            seen_mini.add(sid)
-                            off = sid * mini_sector_size
-                            if off + mini_sector_size > len(mini_stream):
-                                break
-                            out.extend(mini_stream[off : off + mini_sector_size])
-                            if sid >= len(mini_fat):
-                                break
-                            sid = mini_fat[sid]
-                        headers[name] = bytes(out[:64])
-    except Exception as exc:  # noqa: BLE001 - conservative fallback on corrupt OLE2
-        logger.debug(f"[解析缓存] 检查 OLE2 加密标记失败：{exc!r}")
-    return names, headers
+                    if not _ensure_mini_tables():
+                        return False, names, headers
+                    assert mini_fat is not None
+                    out = bytearray()
+                    sid = start_sid
+                    seen_mini: set[int] = set()
+                    while sid < 0xFFFFFFFA and len(out) < read_len:
+                        if sid in seen_mini or sid >= len(mini_fat):
+                            return False, names, headers
+                        seen_mini.add(sid)
+                        take = min(mini_sector_size, read_len - len(out))
+                        chunk = _read_mini_bytes(sid * mini_sector_size, take)
+                        if len(chunk) < take:
+                            return False, names, headers
+                        out.extend(chunk)
+                        sid = mini_fat[sid]
+                    headers[name] = bytes(out[:read_len])
+        return True, names, headers
+    except Exception as exc:  # noqa: BLE001 - fail-closed on malformed OLE2
+        logger.debug(f"[解析缓存] 检查 OLE2 加密标记失败，按禁盘处理：{exc!r}")
+        return False, names, headers
 
 
 def is_password_protected_office_file(path: str | Path) -> bool:
-    """Return True if an Office file appears to be password-protected / encrypted."""
+    """Return True if an Office file is password-protected or its encryption state cannot be verified.
+
+    Fail-closed: unreadable, missing, truncated, corrupt, or uncheckable files return ``True``
+    so potentially encrypted content is never written to L2 disk cache.
+    """
     file_path = Path(path)
     if not file_path.is_file():
-        return False
+        logger.debug(f"[解析缓存] Office 文件不存在或不可读，按禁盘处理：{file_path.name}")
+        return True
     suffix = file_path.suffix.lower()
     try:
+        file_size = file_path.stat().st_size
         with file_path.open("rb") as handle:
             head = handle.read(8)
     except OSError as exc:
-        logger.debug(f"[解析缓存] 读取文件头检测加密状态失败：{exc!r}")
-        return False
+        logger.debug(f"[解析缓存] 读取文件头检测加密状态失败，按禁盘处理：{exc!r}")
+        return True
+
+    if len(head) < 4:
+        return True
 
     if suffix in _OOXML_SUFFIXES:
         if head == _OLE2_MAGIC:
@@ -579,14 +683,46 @@ def is_password_protected_office_file(path: str | Path) -> bool:
                 with zipfile.ZipFile(file_path) as archive:
                     return any(bool(info.flag_bits & 0x1) for info in archive.infolist())
             except (zipfile.BadZipFile, OSError) as exc:
-                logger.debug(f"[解析缓存] 检测 ZIP 加密标志失败：{exc!r}")
-                return False
-        return False
+                logger.debug(f"[解析缓存] 检测 ZIP 加密标志失败，按禁盘处理：{exc!r}")
+                return True
+        logger.debug(f"[解析缓存] OOXML 文件头既非 ZIP 也非 OLE2，按禁盘处理：{file_path.name}")
+        return True
+
+    if head[:4] == _ZIP_MAGIC:
+        try:
+            with zipfile.ZipFile(file_path) as archive:
+                return any(bool(info.flag_bits & 0x1) for info in archive.infolist())
+        except (zipfile.BadZipFile, OSError) as exc:
+            logger.debug(f"[解析缓存] 检测 ZIP 加密标志失败，按禁盘处理：{exc!r}")
+            return True
+
+    if len(head) < 8:
+        return True
 
     if head != _OLE2_MAGIC:
         return False
 
-    if suffix in _LEGACY_XLS_SUFFIXES and _xlrd is not None:
+    try:
+        with file_path.open("rb") as handle:
+            ole2_ok, names, headers = _ole2_read_directory_and_streams(handle, file_size)
+    except OSError as exc:
+        logger.debug(f"[解析缓存] 读取 OLE2 文件检测加密失败，按禁盘处理：{exc!r}")
+        return True
+
+    if not ole2_ok or not names:
+        return True
+
+    if "EncryptedPackage" in names or "EncryptionInfo" in names or "EncryptedSummary" in names:
+        return True
+
+    if suffix in _LEGACY_XLS_SUFFIXES:
+        for stream_name in ("Workbook", "Book"):
+            stream_data = headers.get(stream_name)
+            if stream_data and _biff8_has_filepass(stream_data):
+                return True
+        if _xlrd is None:
+            logger.debug("[解析缓存] 缺少 xlrd 无法确认 .xls 加密状态，按禁盘处理")
+            return True
         try:
             with open(os.devnull, "w", encoding="utf-8") as quiet:
                 book = _xlrd.open_workbook(
@@ -597,74 +733,42 @@ def is_password_protected_office_file(path: str | Path) -> bool:
                     logfile=quiet,
                 )
                 book.release_resources()
-        except Exception as exc:  # noqa: BLE001
-            if "encrypted" in str(exc).lower():
-                return True
-            logger.debug(f"[解析缓存] xlrd 检测 .xls 加密状态返回异常（非加密）：{exc!r}")
-
-    try:
-        file_size = file_path.stat().st_size
-        read_limit = min(file_size, 8 * 1024 * 1024)
-        with file_path.open("rb") as handle:
-            raw = handle.read(read_limit)
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 读取 OLE2 文件检测加密失败：{exc!r}")
-        return False
-
-    names, headers = _ole2_read_directory_and_streams(raw)
-    if "EncryptedPackage" in names or "EncryptionInfo" in names or "EncryptedSummary" in names:
-        return True
+        except Exception as exc:  # noqa: BLE001 - fail-closed on any xlrd failure
+            logger.debug(f"[解析缓存] xlrd 检测 .xls 加密状态失败，按禁盘处理：{exc!r}")
+            return True
 
     if suffix in _LEGACY_DOC_SUFFIXES:
         wd = headers.get("WordDocument", b"")
-        if len(wd) >= 12:
-            w_ident = struct.unpack_from("<H", wd, 0)[0]
-            flags = struct.unpack_from("<H", wd, 10)[0]
-            if w_ident == 0xA5EC and bool(flags & 0x0100):
-                return True
+        if len(wd) < 12:
+            return True
+        w_ident = struct.unpack_from("<H", wd, 0)[0]
+        flags = struct.unpack_from("<H", wd, 10)[0]
+        if w_ident == 0xA5EC and bool(flags & 0x0100):
+            return True
 
     if suffix in _LEGACY_PPT_SUFFIXES:
         cu = headers.get("Current User", b"")
-        if len(cu) >= 16:
-            header_token = struct.unpack_from("<I", cu, 12)[0]
-            if header_token == 0xF3D1C4DF:
-                return True
+        if len(cu) < 16:
+            return True
+        header_token = struct.unpack_from("<I", cu, 12)[0]
+        if header_token == 0xF3D1C4DF:
+            return True
 
     return False
 
 
-def mark_disk_denied(path: str | Path) -> None:
-    """Propagate disk-cache denial onto a temp file converted/prepared from an encrypted source."""
-    try:
-        resolved = str(Path(path).resolve())
-    except OSError as exc:
-        logger.debug(f"[解析缓存] 规范化禁盘路径失败：{exc!r}")
-        resolved = str(Path(path))
-    with _disk_denied_lock:
-        _disk_denied_paths.add(resolved)
-
-
-def _is_office_disk_denied(path: Path) -> bool:
-    try:
-        resolved = str(path.resolve())
-    except OSError:
-        resolved = str(path)
-    with _disk_denied_lock:
-        if resolved in _disk_denied_paths:
-            return True
+def _deny_encrypted_office(path: Path) -> bool:
     return is_password_protected_office_file(path)
 
 
 def _clear_office_cache_memos() -> int:
-    with _disk_denied_lock:
-        removed = len(_disk_denied_paths)
-        _disk_denied_paths.clear()
     with _dist_version_lock:
+        removed = len(_dist_version_cache)
         _dist_version_cache.clear()
     return removed
 
 
-register_disk_policy(_OFFICE_SUFFIXES, _is_office_disk_denied)
+register_disk_policy(_OFFICE_SUFFIXES, _deny_encrypted_office)
 register_memory_cache_clearer(_clear_office_cache_memos)
 
 
