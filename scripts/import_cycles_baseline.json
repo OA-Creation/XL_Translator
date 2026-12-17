@@ -737,7 +737,7 @@
  },
  "exceptions": [
   {
-   "pr": "KlaraGraff/refactor-move-subscription-engines",
+   "pr": "#730",
    "module": "engines.subscription_engine",
    "reason": "订阅引擎类从 engine_dispatcher 拆出，原有依赖改记新模块，耦合未增；拆 settings 大环时收回",
    "edges": [
