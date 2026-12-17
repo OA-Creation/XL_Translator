@@ -561,14 +561,16 @@ class PdfInplacePagesMixin:
 
             key = (str(record.source_path), int(page.page_number))
             if clean_res.page_review is None:
-                # 0 条问题：清除数字/单位/自造句需复核标记，正常交付干净译图，不产出 PageReview
+                # 0 条问题：清除数字/单位/自造句需复核标记，正常交付干净译图，不产出 PageReview；
+                # 但比例修正兜底页必须保留兜底复核项与复核页，不得清除。
                 cleared_flags = {PDF_QC_NUMBER_MISMATCH, PDF_QC_UNIT_MISMATCH, PDF_QC_INVENTED_TEXT}
                 page.quality_flags = [f for f in page.quality_flags if f not in cleared_flags]
                 if not page.quality_flags:
                     page.quality_message = ""
-                page.ocr_patch_review_items = []
-                page.route_review = False
-                reviews_map.pop(key, None)
+                if not page.emergency_ratio_normalized:
+                    page.ocr_patch_review_items = []
+                    page.route_review = False
+                    reviews_map.pop(key, None)
                 self._log(
                     "OK",
                     f"[{record.name}] 第 {page.page_number} 页：{patch_res.message}，已清除需复核标记。",

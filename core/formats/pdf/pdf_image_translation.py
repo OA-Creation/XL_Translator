@@ -795,10 +795,22 @@ def normalize_image_to_source_ratio(
     source_height: int,
     output_path: Path,
 ) -> tuple[int, int]:
+    target_w = max(1, int(source_width))
+    target_h = max(1, int(source_height))
     with Image.open(BytesIO(image_bytes)) as source:
         image = source.convert("RGB")
-    canvas = Image.new("RGB", (int(source_width), int(source_height)), "white")
-    image.thumbnail((int(source_width), int(source_height)), Image.Resampling.LANCZOS)
+    img_w, img_h = image.size
+    if img_w > 0 and img_h > 0:
+        # 按原页尺寸等比缩放（允许放大）到贴满一边，只在比例不足的短边补白，避免小图居中四周留白。
+        if img_w * target_h <= img_h * target_w:
+            new_h = target_h
+            new_w = max(1, min(target_w, round(img_w * target_h / img_h)))
+        else:
+            new_w = target_w
+            new_h = max(1, min(target_h, round(img_h * target_w / img_w)))
+        if (new_w, new_h) != (img_w, img_h):
+            image = image.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", (target_w, target_h), "white")
     x = (canvas.width - image.width) // 2
     y = (canvas.height - image.height) // 2
     canvas.paste(image, (x, y))

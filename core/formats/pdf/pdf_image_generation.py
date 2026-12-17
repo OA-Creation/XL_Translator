@@ -14,9 +14,27 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING, Any
 
-from core.formats.pdf.pdf_image_ocr_patch import augment_watermark_ocr_rows, build_redrawn_verify_lines
+from PIL import Image
+
+from core.formats.pdf.pdf_image_number_guard import (
+    PDF_QC_INVENTED_TEXT,
+    PDF_QC_NUMBER_MISMATCH,
+    PDF_QC_UNIT_MISMATCH,
+)
+from core.formats.pdf.pdf_image_ocr_patch import (
+    MAX_IMAGE_REDRAW_ATTEMPTS,
+    ReviewSpot,
+    augment_watermark_ocr_rows,
+    build_page_review,
+    build_redrawn_verify_lines,
+    replace_mismatched_regions_by_ocr,
+    review_issue_score,
+)
 from core.formats.pdf.pdf_models import SOURCE_TYPE_PDF
 from core.raw_error_digest import with_raw_digest
+
+PDF_QC_EMERGENCY_RATIO_NORMALIZED = "emergency_ratio_normalized"
+EMERGENCY_RATIO_REVIEW_TEXT = "模型输出比例异常，已自动修正，请核对整页内容是否完整"
 
 if TYPE_CHECKING:
     from core.formats.pdf.pdf_image_translation import (  # noqa: F401
@@ -59,6 +77,13 @@ class PdfImageGenerationMixin:
         # 重绘页数字/单位/自造句核对没通过的候选：最多重绘 2 次（共最多 3 次尝试），
         # 每轮先做 OCR 贴回与数字复检，按 (红色 error 数, 浅蓝 check 数) 计分择优，0 问题立即早停。
         content_best: tuple[tuple[int, int], bytes, PageQualityResult, Any] | None = None
+        # 比例异常候选：先按重绘次数上限重画，全部用尽且没有任何正常比例候选时才走比例修正兜底。
+        ratio_fallback: tuple[bytes, PageQualityResult] | None = None
+        initial_quality_flags = list(page_record.quality_flags)
+        initial_quality_message = str(page_record.quality_message or "")
+        initial_review_items = [
+            dict(item) for item in (page_record.ocr_patch_review_items or []) if isinstance(item, dict)
+        ]
         content_attempts = 0
         final_patch_res: Any = None
         target_language = _pit.get_target_lang_display(
@@ -110,8 +135,6 @@ class PdfImageGenerationMixin:
                 "不再重试。",
                 visible=False,
             )
-        from core.formats.pdf.pdf_image_ocr_patch import MAX_IMAGE_REDRAW_ATTEMPTS
-
         # 内容重绘与上游/非内容失败分开计预算，避免单次上游波动吞掉内容重绘配额：
         # - 内容核对尝试（拿到图并完成内容检查）最多 MAX_IMAGE_REDRAW_ATTEMPTS (3) 次，0 问题立即早停；
         # - 上游异常 / 空图 / 质检或审核失败最多容忍 network_failure_limit (= page_retry_attempts + 1) 次；
@@ -296,7 +319,8 @@ class PdfImageGenerationMixin:
                         _, image_bytes, quality, final_patch_res = content_best
                         last_quality = quality
                         content_best = None
-            self._apply_quality_flags(page_record, quality)
+            if quality.ok:
+                self._apply_quality_flags(page_record, quality)
             last_image_bytes = image_bytes
             candidate_artifact: dict[str, Any] | None = None
             candidate_path: Path | None = None
@@ -569,6 +593,32 @@ class PdfImageGenerationMixin:
                 self._record_page_recovered(page_record)
                 return page_record
 
+            if (
+                quality.status == "ratio_error"
+                and source_type != _pit.SOURCE_TYPE_IMAGE
+                and not _is_siliconflow_ratio_reject(model_config, page_record, quality)
+            ):
+                ratio_fallback = (image_bytes, quality)
+                content_attempts += 1
+                last_review_failed = False
+                last_error = quality.message
+                if content_attempts < MAX_IMAGE_REDRAW_ATTEMPTS:
+                    review_feedback = _with_ratio_retry_feedback(review_feedback, page_record)
+                    self._record_page_retrying(page_record)
+                    self._log(
+                        "WARN",
+                        f"{self._page_log_prefix(page_record)}第 {content_attempts}/{MAX_IMAGE_REDRAW_ATTEMPTS} 次自动检查未通过："
+                        f"{quality.message}，重绘重试。",
+                    )
+                    attempt += 1
+                    continue
+                self._log(
+                    "WARN",
+                    f"{self._page_log_prefix(page_record)}第 {content_attempts}/{MAX_IMAGE_REDRAW_ATTEMPTS} 次自动检查未通过："
+                    f"{quality.message}，重绘次数已用尽。",
+                )
+                break
+
             non_content_failures += 1
             last_review_failed = False
             last_error = quality.message
@@ -607,24 +657,20 @@ class PdfImageGenerationMixin:
 
         if (
             source_type != _pit.SOURCE_TYPE_IMAGE
-            and
-            not last_review_failed
-            and last_quality is not None
-            and last_quality.status == "ratio_error"
-            and last_image_bytes
-        ):
-            siliconflow_route = _pit.image_generation_method(
-                str(getattr(model_config, "provider", "") or ""),
-                str(getattr(model_config, "base_url", "") or ""),
-            ) == "siliconflow"
-            source_ratio = _pit._safe_ratio(page_record.source_width_px, page_record.source_height_px)
-            output_ratio = _pit._safe_ratio(last_quality.width, last_quality.height)
-            ratio_delta = (
-                abs(source_ratio - output_ratio) / source_ratio
-                if source_ratio > 0 and output_ratio > 0
-                else 1.0
+            and not last_review_failed
+            and (
+                ratio_fallback is not None
+                or (
+                    last_quality is not None
+                    and last_quality.status == "ratio_error"
+                    and bool(last_image_bytes)
+                )
             )
-            if siliconflow_route and ratio_delta > _pit.PDF_RATIO_LETTERBOX_THRESHOLD:
+        ):
+            fallback_bytes, fallback_quality = (
+                ratio_fallback if ratio_fallback is not None else (last_image_bytes, last_quality)
+            )
+            if fallback_quality is not None and _is_siliconflow_ratio_reject(model_config, page_record, fallback_quality):
                 # SiliconFlow's free-form image-edit route can return a square or otherwise
                 # reshaped page.  Stretching that candidate into A4 creates a misleading
                 # "successful" PDF with unreadable content; keep the failure visible and tell
@@ -645,21 +691,21 @@ class PdfImageGenerationMixin:
                     f"{_pit.IMAGE_MODEL_ADVICE}",
                 )
                 return page_record
-            width, height = _pit.normalize_image_to_source_ratio(
-                last_image_bytes,
-                source_width=page_record.source_width_px,
-                source_height=page_record.source_height_px,
+            return self._finalize_emergency_ratio_fallback(
+                page_record,
+                fallback_bytes,
                 output_path=output_path,
+                translated_pages_dir=translated_pages_dir,
+                ratio_tolerance=ratio_tolerance,
+                check_ctx=check_ctx,
+                document_context=document_context,
+                page_source=page_source,
+                last_error=last_error,
+                attempts=max(1, int(page_record.attempts or content_attempts or 1)),
+                initial_quality_flags=initial_quality_flags,
+                initial_quality_message=initial_quality_message,
+                initial_review_items=initial_review_items,
             )
-            page_record.status = "emergency_normalized"
-            page_record.emergency_ratio_normalized = True
-            page_record.translated_image_path = str(output_path)
-            page_record.output_width_px = width
-            page_record.output_height_px = height
-            page_record.error = last_error
-            self._record_page_recovered(page_record)
-            self._log("WARN", f"{self._page_log_prefix(page_record)}已自动修正页面比例{self._page_elapsed_text(page_record)}")
-            return page_record
 
         if self._stopping_page_attempts():
             # 中止时这一页没跑出任何可用结果：它可能一次模型调用都没发生（在队列里
@@ -696,6 +742,181 @@ class PdfImageGenerationMixin:
         page_record.error = last_error or "此页未能生成译图"
         self._record_page_placeholder(page_record)
         self._log_page_not_generated(page_record)
+        return page_record
+
+    def _finalize_emergency_ratio_fallback(
+        self: PdfImageTranslationRunner,
+        page_record: PdfPageRecord,
+        fallback_bytes: bytes,
+        *,
+        output_path: Path,
+        translated_pages_dir: Path,
+        ratio_tolerance: float,
+        check_ctx: Any,
+        document_context: str,
+        page_source: str,
+        last_error: str,
+        attempts: int,
+        initial_quality_flags: list[str],
+        initial_quality_message: str,
+        initial_review_items: list[dict[str, Any]],
+    ) -> PdfPageRecord:
+        """重绘次数用尽后走自动修正页面比例兜底：补跑完整数字校验/贴回/复检，保留已有复核项并强制附复核页。"""
+        width, height = _pit.normalize_image_to_source_ratio(
+            fallback_bytes,
+            source_width=page_record.source_width_px,
+            source_height=page_record.source_height_px,
+            output_path=output_path,
+        )
+        normalized_bytes = output_path.read_bytes()
+        norm_qc = _pit.check_page_quality(
+            normalized_bytes,
+            source_width=page_record.source_width_px,
+            source_height=page_record.source_height_px,
+            ratio_tolerance=ratio_tolerance,
+            source_image_path=page_record.source_image_path or None,
+        )
+
+        cache_key = (str(page_source), int(page_record.page_number)) if page_source else None
+        if page_source:
+            doc_ctx_map = getattr(self, "_page_doc_contexts", None)
+            if isinstance(doc_ctx_map, dict):
+                with self._page_text_lock:
+                    doc_ctx_map[(str(page_source), int(page_record.page_number))] = str(document_context or "")
+        verdict = (
+            self._verify_redrawn_page_content(
+                normalized_bytes,
+                check_ctx,
+                document_context=document_context,
+                cache_key=cache_key,
+            )
+            if check_ctx is not None
+            else None
+        )
+
+        hooks = self._inplace_hooks or self._page_text_hooks
+        ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
+        src_img_path = _pit.Path(page_record.source_image_path) if page_record.source_image_path else None
+        patch_res: Any = None
+        if ocr_reader is not None and src_img_path is not None and src_img_path.is_file():
+            raw_tmp = translated_pages_dir / f".p{page_record.page_number:04d}_emerg_raw.png"
+            clean_tmp = translated_pages_dir / f".p{page_record.page_number:04d}_emerg_clean.png"
+            translated_pages_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                raw_tmp.write_bytes(normalized_bytes)
+                patch_res = replace_mismatched_regions_by_ocr(
+                    src_img_path,
+                    raw_tmp,
+                    clean_tmp,
+                    ocr_reader=ocr_reader,
+                    check_ctx=check_ctx,
+                    target_lang=str(self._settings.pdf.target_lang or "zh"),
+                    document_context=document_context,
+                    page_number=int(page_record.page_number),
+                    attempts=attempts,
+                )
+                if patch_res is not None and patch_res.applied and clean_tmp.is_file():
+                    output_path.write_bytes(clean_tmp.read_bytes())
+                    with Image.open(output_path) as patched_im:
+                        width, height = patched_im.size
+            except Exception as exc:  # noqa: BLE001 - fall back to verdict and emergency review item
+                _pit.logger.debug(f"[PDF] 第 {page_record.page_number} 页比例修正兜底贴回核对失败：{exc!r}")
+            finally:
+                for tmp in (raw_tmp, clean_tmp):
+                    try:
+                        if tmp.is_file():
+                            tmp.unlink()
+                    except OSError as exc:
+                        _pit.logger.debug(f"[PDF] 清理比例修正临时文件 {tmp} 失败：{exc!r}")
+
+        pre_issues = list(
+            dict.fromkeys(
+                str(item).strip()
+                for item in (getattr(check_ctx, "pre_read_issues", ()) or ())
+                if str(item).strip()
+            )
+        )
+        numbered_spots, numbered_issues = _collect_emergency_review_entries(
+            initial_review_items=initial_review_items,
+            pre_read_issues=pre_issues,
+            patch_res=patch_res,
+            verdict=verdict,
+        )
+
+        flags: list[str] = list(dict.fromkeys(initial_quality_flags))
+        if PDF_QC_EMERGENCY_RATIO_NORMALIZED not in flags:
+            flags.append(PDF_QC_EMERGENCY_RATIO_NORMALIZED)
+        norm_extra_flags = [r for r in norm_qc.review_reasons if r != _pit.PDF_QC_CONTENT_SHRUNK]
+        for flag in norm_extra_flags:
+            if flag not in flags:
+                flags.append(flag)
+        if verdict is not None:
+            for flag in verdict.flags:
+                if flag not in flags:
+                    flags.append(flag)
+        if pre_issues and PDF_QC_NUMBER_MISMATCH not in flags:
+            flags.append(PDF_QC_NUMBER_MISMATCH)
+        if patch_res is not None and patch_res.applied and patch_res.review_issues:
+            if any(sp.kind == "unit_mismatch" for sp in patch_res.review_spots) and PDF_QC_UNIT_MISMATCH not in flags:
+                flags.append(PDF_QC_UNIT_MISMATCH)
+            if any(sp.kind == "invented_sentence" for sp in patch_res.review_spots) and PDF_QC_INVENTED_TEXT not in flags:
+                flags.append(PDF_QC_INVENTED_TEXT)
+            if review_issue_score(patch_res.review_issues)[0] > 0 and PDF_QC_NUMBER_MISMATCH not in flags:
+                flags.append(PDF_QC_NUMBER_MISMATCH)
+
+        msg_parts: list[str] = [EMERGENCY_RATIO_REVIEW_TEXT]
+        if initial_quality_message and initial_quality_message not in msg_parts:
+            msg_parts.append(initial_quality_message)
+        for pre_issue in pre_issues:
+            if not any(pre_issue in part for part in msg_parts):
+                msg_parts.append(pre_issue)
+        if patch_res is not None and patch_res.applied and patch_res.review_issues and patch_res.message:
+            if not any(patch_res.message in part for part in msg_parts):
+                msg_parts.append(patch_res.message)
+        elif verdict is not None and verdict.message:
+            if not any(verdict.message in part for part in msg_parts):
+                msg_parts.append(verdict.message)
+        if norm_extra_flags and norm_qc.review_message:
+            if not any(norm_qc.review_message in part for part in msg_parts):
+                msg_parts.append(norm_qc.review_message)
+        merged_message = "；".join(part for part in msg_parts if part)
+        merged_error = (
+            f"{last_error}；{merged_message}"
+            if last_error and last_error not in merged_message
+            else merged_message
+        )
+
+        page_record.status = "emergency_normalized"
+        page_record.emergency_ratio_normalized = True
+        page_record.translated_image_path = str(output_path)
+        page_record.output_width_px = width
+        page_record.output_height_px = height
+        page_record.quality_flags = flags
+        page_record.quality_message = merged_message
+        page_record.error = merged_error
+        page_record.ocr_patch_review_items = [sp.to_dict() for sp in numbered_spots]
+
+        repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())
+        reviews_map: dict[tuple[str, int], dict[str, Any]] = self.__dict__.setdefault("_image_page_reviews", {})
+        key = (str(page_source), int(page_record.page_number))
+        repaired_set.add((key[0], key[1], str(output_path)))
+        resolved_label = str(((patch_res.page_review if patch_res is not None else None) or {}).get("label") or "")
+        review = build_page_review(
+            source_page=int(page_record.page_number),
+            label=resolved_label,
+            src_image=page_record.source_image_path,
+            dst_image=output_path,
+            issues=numbered_issues,
+            attempts=attempts,
+        )
+        if review is not None:
+            reviews_map[key] = review
+        self._record_page_recovered(page_record)
+        self._log(
+            "WARN",
+            f"{self._page_log_prefix(page_record)}已自动修正页面比例并完成内容核对"
+            f"（共 {len(numbered_issues)} 项待复核）{self._page_elapsed_text(page_record)}",
+        )
         return page_record
 
     def _accept_shrunk_fallback(
@@ -807,12 +1028,9 @@ class PdfImageGenerationMixin:
         attempt: int,
     ) -> tuple[tuple[int, int], bytes, PageQualityResult, Any, str] | None:
         """对单轮重绘译图做贴回 + 数字核对并计分；0 问题返回 None。"""
-        from core.formats.pdf.pdf_image_number_guard import PDF_QC_NUMBER_MISMATCH
         from core.formats.pdf.pdf_image_ocr_patch import (
             _box_valid,
             _has_unverified_ocr_numbers,
-            replace_mismatched_regions_by_ocr,
-            review_issue_score,
         )
 
         ocr_cache = getattr(self, "_redrawn_ocr_cache", None)
@@ -881,7 +1099,6 @@ class PdfImageGenerationMixin:
         """把生成阶段已完成的贴回与 PageReview 结论登记到页记录和运行器，避免后置阶段重复 OCR。"""
         if patch_res is None:
             return
-        from core.formats.pdf.pdf_image_ocr_patch import build_page_review
 
         repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())
         reviews_map: dict[tuple[str, int], dict[str, Any]] = self.__dict__.setdefault("_image_page_reviews", {})
@@ -909,8 +1126,6 @@ class PdfImageGenerationMixin:
         if ocr_reader is None:
             return None
         from io import BytesIO
-
-        from PIL import Image
 
         from core.formats.pdf.ppocr_component_install import PACK_FOR_LANG
 
@@ -1225,6 +1440,174 @@ class PdfImageGenerationMixin:
             visible=False,
         )
         return width, height
+
+
+def _is_siliconflow_ratio_reject(
+    model_config: Any,
+    page_record: PdfPageRecord,
+    quality: PageQualityResult,
+) -> bool:
+    """硅基流动改图路线严重比例失控时不走比例修正兜底，直接判失败占位并建议换模型。"""
+    if (
+        _pit.image_generation_method(
+            str(getattr(model_config, "provider", "") or ""),
+            str(getattr(model_config, "base_url", "") or ""),
+        )
+        != "siliconflow"
+    ):
+        return False
+    source_ratio = _pit._safe_ratio(page_record.source_width_px, page_record.source_height_px)
+    output_ratio = _pit._safe_ratio(quality.width, quality.height)
+    ratio_delta = (
+        abs(source_ratio - output_ratio) / source_ratio
+        if source_ratio > 0 and output_ratio > 0
+        else 1.0
+    )
+    return ratio_delta > _pit.PDF_RATIO_LETTERBOX_THRESHOLD
+
+
+def _with_ratio_retry_feedback(existing_feedback: str, page_record: PdfPageRecord) -> str:
+    """为比例不符的重绘重试补上清晰的比例保持要求，避免重复输出正方形图或裁切丢列。"""
+    w = int(page_record.source_width_px or 0)
+    h = int(page_record.source_height_px or 0)
+    shape_hint = f" ({w}x{h})" if w > 0 and h > 0 else ""
+    ratio_fb = (
+        f"Match the exact original page aspect ratio{shape_hint} and preserve all columns, rows, totals, and footers; "
+        "do not crop or output a square image."
+    )
+    if existing_feedback and ratio_fb not in existing_feedback:
+        return f"{existing_feedback} {ratio_fb}".strip()
+    return existing_feedback or ratio_fb
+
+
+def _spot_and_issue_from_dict(item: dict[str, Any]) -> tuple[ReviewSpot, dict[str, Any]]:
+    """把已有的 ocr_patch_review_items 字典还原为 (ReviewSpot, ReviewIssue)，确保兜底时不丢失已有复核项。"""
+    src_val = str(item.get("source_value") or "").strip() or "（原文待核对）"
+    dst_val = str(item.get("printed_value") or "").strip() or "请对照原文核对"
+    reason = str(item.get("reason") or "").strip() or dst_val
+    kind = str(item.get("kind") or "number")
+    sev_spot = "cosmetic" if str(item.get("severity") or "").strip().lower() == "cosmetic" else "error"
+    raw_box = item.get("box_px")
+    box_px = (
+        (float(raw_box[0]), float(raw_box[1]), float(raw_box[2]), float(raw_box[3]))
+        if isinstance(raw_box, (list, tuple)) and len(raw_box) == 4
+        else None
+    )
+    raw_src_box = item.get("src_box_px")
+    src_box_px = (
+        (float(raw_src_box[0]), float(raw_src_box[1]), float(raw_src_box[2]), float(raw_src_box[3]))
+        if isinstance(raw_src_box, (list, tuple)) and len(raw_src_box) == 4
+        else None
+    )
+    src_uncertain = bool(item.get("src_uncertain")) or src_box_px is None
+    spot = ReviewSpot(
+        source_value=src_val,
+        printed_value=dst_val,
+        reason=reason,
+        box_px=box_px,
+        kind=kind,
+        severity=sev_spot,
+        src_box_px=src_box_px,
+        src_uncertain=src_uncertain,
+    )
+    issue = {
+        "id": 0,
+        "severity": "check" if sev_spot == "cosmetic" else "error",
+        "src_bbox": list(src_box_px) if src_box_px is not None else None,
+        "src_uncertain": src_uncertain,
+        "dst_bbox": list(box_px) if box_px is not None else None,
+        "src_text": src_val,
+        "dst_text": dst_val,
+    }
+    return spot, issue
+
+
+def _collect_emergency_review_entries(
+    *,
+    initial_review_items: list[dict[str, Any]],
+    pre_read_issues: list[str],
+    patch_res: Any,
+    verdict: Any,
+) -> tuple[list[ReviewSpot], list[dict[str, Any]]]:
+    """合并比例修正兜底项、已有复核项、预读存疑项与 OCR 核对发现项，并统一从 1 开始连续编号。"""
+    pairs: list[tuple[ReviewSpot, dict[str, Any]]] = []
+    seen_keys: set[tuple[str, str, str]] = set()
+
+    def _add(spot: ReviewSpot, issue: dict[str, Any]) -> None:
+        sig = (spot.kind, spot.source_value, spot.printed_value)
+        if sig in seen_keys:
+            return
+        seen_keys.add(sig)
+        pairs.append((spot, issue))
+
+    def _add_page_note(kind: str, src_val: str, dst_val: str, reason: str) -> None:
+        _add(
+            ReviewSpot(
+                source_value=src_val,
+                printed_value=dst_val,
+                reason=reason,
+                box_px=None,
+                kind=kind,
+                severity="error",
+                src_box_px=None,
+                src_uncertain=True,
+            ),
+            {
+                "id": 0,
+                "severity": "error",
+                "src_bbox": None,
+                "src_uncertain": True,
+                "dst_bbox": None,
+                "src_text": src_val,
+                "dst_text": dst_val,
+            },
+        )
+
+    _add_page_note(
+        "emergency_ratio_normalized",
+        "整页比例与内容完整性",
+        EMERGENCY_RATIO_REVIEW_TEXT,
+        EMERGENCY_RATIO_REVIEW_TEXT,
+    )
+    for item in initial_review_items:
+        _add(*_spot_and_issue_from_dict(item))
+    for pre_issue in pre_read_issues:
+        _add_page_note("pre_read_issue", pre_issue, "请对照原文核对", pre_issue)
+
+    if patch_res is not None and patch_res.applied:
+        spots = list(patch_res.review_spots or ())
+        issues = list(patch_res.review_issues or ())
+        if spots and len(spots) == len(issues):
+            for sp, iss in zip(spots, issues, strict=True):
+                _add(sp, dict(iss))
+        elif spots:
+            for sp in spots:
+                sev_issue = "check" if sp.severity == "cosmetic" else "error"
+                _add(
+                    sp,
+                    {
+                        "id": 0,
+                        "severity": sev_issue,
+                        "src_bbox": list(sp.src_box_px) if sp.src_box_px is not None else None,
+                        "src_uncertain": bool(sp.src_uncertain) or sp.src_box_px is None,
+                        "dst_bbox": list(sp.box_px) if sp.box_px is not None else None,
+                        "src_text": str(sp.source_value),
+                        "dst_text": str(sp.printed_value),
+                    },
+                )
+    elif verdict is not None:
+        for tok in verdict.missing_numbers:
+            _add_page_note("missing_number", str(tok), "（缺失）", "译图缺失该原文数字")
+        for tok in verdict.extra_numbers:
+            _add_page_note("extra_number", "（原文无此数字）", str(tok), "译图多出或改动数字")
+        for u_issue in verdict.unit_issues:
+            _add_page_note("unit_mismatch", str(u_issue), "（单位不一致）", "译图重量单位与原文不一致")
+        for sent in verdict.invented_sentences:
+            _add_page_note("invented_sentence", "（原文无此句）", str(sent)[:40], "译图多出或重复原文没有的句子")
+
+    numbered_spots = [dataclasses.replace(sp, index=idx) for idx, (sp, _iss) in enumerate(pairs, 1)]
+    numbered_issues = [{**iss, "id": idx} for idx, (_sp, iss) in enumerate(pairs, 1)]
+    return numbered_spots, numbered_issues
 
 
 def _network_retry_note(failure_count: int, retry_limit: int) -> str:
