@@ -19,7 +19,7 @@ def _atom(text):
 
 
 def test_found_in_any_order_and_not_inside_words():
-    from core.pdf_vector.inline_math import locate
+    from core.formats.pdf.pdf_vector.inline_math import locate
 
     atoms = [_atom("T(z, t)"), _atom("H"), _atom("c")]
     text = "厚度为 H 的板内温度 T(z,t) 满足，单位 cm，c 为比热"
@@ -29,7 +29,7 @@ def test_found_in_any_order_and_not_inside_words():
 
 
 def test_a_dot_written_after_the_letter_still_matches():
-    from core.pdf_vector.inline_math import locate
+    from core.formats.pdf.pdf_vector.inline_math import locate
 
     text = "其中 Q̇ 为生热速率"
     (s, e, n), = locate(text, [_atom("̇Q")])
@@ -37,7 +37,7 @@ def test_a_dot_written_after_the_letter_still_matches():
 
 
 def test_same_formula_twice_takes_two_places():
-    from core.pdf_vector.inline_math import with_slots
+    from core.formats.pdf.pdf_vector.inline_math import with_slots
 
     text, slots = with_slots("特征值 λn 满足 λn tan λn = Bi", [_atom("λn"), _atom("λn tan λn = Bi")])
     assert text.count("") + text.count("") == 2 and len(slots) == 2
@@ -45,7 +45,7 @@ def test_same_formula_twice_takes_two_places():
 
 
 def test_atoms_of_a_line_from_the_paper():
-    from core.pdf_vector import extract
+    from core.formats.pdf.pdf_vector import extract
 
     page = fitz.open(PAPER)[0]
     rows = extract.native_rows(page, 72)
@@ -57,7 +57,7 @@ def test_atoms_of_a_line_from_the_paper():
 
 
 def test_formulas_keep_their_glyphs_in_the_output(tmp_path):
-    from core.pdf_vector import find_cjk_font, translate_page_inplace
+    from core.formats.pdf.pdf_vector import find_cjk_font, translate_page_inplace
 
     if not find_cjk_font():
         pytest.skip("no CJK font on this machine: in place cannot write Chinese")
@@ -92,7 +92,7 @@ def test_formulas_keep_their_glyphs_in_the_output(tmp_path):
 
 def test_a_rule_carried_with_its_formula_is_not_misplaced():
     # 「∆T」上的横线跟着公式块贴到了新位置：原处没了不算「横线和字错开了」；原处的线上面挨着的是上一行的字
-    from core.pdf_babeldoc_geometry import _carried
+    from core.formats.pdf.pdf_babeldoc_geometry import _carried
 
     rule = (100.0, 389.7, 115.8, 390.3)
     sides = ({"t", "h", "e"}, {"∆", "T"})
@@ -107,7 +107,7 @@ def test_a_rule_carried_with_its_formula_is_not_misplaced():
 
 def test_a_single_letter_next_to_latin_words_is_left_alone():
     # 「W/(m K)」里的 K 是单位，不是公式里的 K
-    from core.pdf_vector.inline_math import locate
+    from core.formats.pdf.pdf_vector.inline_math import locate
 
     assert locate("导热系数 2.6 W/(m K)", [_atom("K")]) == []
     assert locate("温度 K 为", [_atom("K")]) == [(3, 4, 0)]
@@ -115,7 +115,7 @@ def test_a_single_letter_next_to_latin_words_is_left_alone():
 
 def test_the_rule_still_in_its_old_place_is_not_carried():
     # 分子挪走了、分母还在，分数线还在原处：不能因为「下面还贴着原来的字」就放过
-    from core.pdf_babeldoc_geometry import misplaced_rules
+    from core.formats.pdf.pdf_babeldoc_geometry import misplaced_rules
 
     src = fitz.open()
     page = src.new_page(width=200, height=200)

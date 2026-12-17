@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-import core.pdf_word_route as route
+import core.formats.pdf.pdf_word_route as route
 from core.task_runner_messages import DoneMsg, LogMsg
 from settings import AppSettings
 

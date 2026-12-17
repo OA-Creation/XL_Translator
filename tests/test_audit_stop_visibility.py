@@ -4,7 +4,7 @@ docs/archive/AUDIT_FIX_PLAN_2026-08-29.md 第 70-71 行）。
 covers:
   ① PDF 逐页状态要把「已停止」和「失败」分开（ui/src/views/workspace-pdf-pages.ts）
   ② 停止收尾横幅要报出「还剩多少没跑到」（ui/src/views/workspace.ts）
-  ③ 单页重新生成失败要说清「旧产物已保留」（core/pdf_image_translation.py）
+  ③ 单页重新生成失败要说清「旧产物已保留」（core/formats/pdf/pdf_image_translation.py）
   ④ Excel 停止时没来得及自动修复的残留中文，要归因到「停止」，不能算成
     「修复失败」（core/task_runner.py）
 
@@ -108,7 +108,7 @@ class PdfRegenerateFailureKeepsOldArtifactWordingTests(unittest.TestCase):
         # 未来的改动里把这句安抚文案又漏掉（071e130 之前就是「有原因文本时不带
         # 这句话」的老毛病，这里既钉住有文案分支也钉住默认兜底分支）。
         repo = Path(__file__).resolve().parents[1]
-        source = (repo / "core" / "pdf_page_actions.py").read_text(encoding="utf-8")
+        source = (repo / "core" / "formats" / "pdf" / "pdf_page_actions.py").read_text(encoding="utf-8")
         match = re.search(r"    def _execute_page_rerun\(.*?\n    def ", source, re.S)
         assert match, "在源码里找不到 _execute_page_rerun"
         body = match.group(0)

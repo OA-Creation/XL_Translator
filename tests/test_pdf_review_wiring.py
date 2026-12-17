@@ -9,17 +9,17 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from core.pdf_component import require_fitz
-from core.pdf_image_translation import PdfImageTranslationRunner
-from core.pdf_inplace_pages import PDF_IMAGE_REVIEW_SETTING_HINT
-from core.pdf_models import PdfFileRecord, PdfPageRecord
-from core.pdf_review_notice import NOTICE_TITLE
-from core.pdf_review_page import (
+from core.formats.pdf.pdf_component import require_fitz
+from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
+from core.formats.pdf.pdf_inplace_pages import PDF_IMAGE_REVIEW_SETTING_HINT
+from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord
+from core.formats.pdf.pdf_review_notice import NOTICE_TITLE
+from core.formats.pdf.pdf_review_page import (
     COLOR_ERROR,
     _place_tag,
     build_review_page,
 )
-from core.pdf_task_report import (
+from core.formats.pdf.pdf_task_report import (
     _file_record_to_result,
     _ocr_patch_review_lines,
     _summary_to_report,

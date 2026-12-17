@@ -8,7 +8,7 @@ import pytest
 from pathlib import Path
 
 
-from core.pdf_routes import (
+from core.formats.pdf.pdf_routes import (
     KIND_BLANK,
     KIND_DRAWING,
     KIND_MIXED,
@@ -18,7 +18,7 @@ from core.pdf_routes import (
     exceeds_word_page,
     page_route,
 )
-from core.pdf_word_route import normalize_fonts_xml
+from core.formats.pdf.pdf_word_route import normalize_fonts_xml
 from settings import AppSettings, PdfSettings
 
 # PyMuPDF 属于「PDF 处理组件」，不随安装包分发；没装它的环境跳过这些测试。
@@ -80,7 +80,7 @@ class PageRouteTests(unittest.TestCase):
         self.assertEqual(_route(pdf, a3=True, big=True, kind=KIND_TEXT), "inplace")
 
     def test_safety_net_is_chosen_by_the_program(self) -> None:
-        from core.pdf_routes import fallback_route
+        from core.formats.pdf.pdf_routes import fallback_route
 
         self.assertEqual(fallback_route(oversized=False, image_available=True), "image")
         self.assertEqual(fallback_route(oversized=True, image_available=True), "skip")   # no blurry drawings
@@ -152,7 +152,7 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(self._classify([lambda d: d.new_page(width=A1[0], height=A1[1])]).kind, KIND_SCAN)
 
     def test_ocr_only_where_it_can_find_something(self) -> None:
-        from core.pdf_routes import needs_ocr
+        from core.formats.pdf.pdf_routes import needs_ocr
 
         big_text = self._classify([lambda d: _text_page(d, A1)]).pages[0]
         self.assertEqual(big_text.kind, KIND_DRAWING)
@@ -179,7 +179,7 @@ class PageKindCountTests(unittest.TestCase):
 
     def test_counts_follow_the_page_route_rules(self) -> None:
         from api.routes.pdf_routes import page_kinds
-        from core.pdf_routes import count_page_kinds
+        from core.formats.pdf.pdf_routes import count_page_kinds
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -233,7 +233,7 @@ class WritebackGeometryTests(unittest.TestCase):
     def test_white_text_on_a_dark_band_counts_as_ink(self) -> None:
         from PIL import Image, ImageDraw
 
-        from core.pdf_vector.writeback import ink_count
+        from core.formats.pdf.pdf_vector.writeback import ink_count
 
         im = Image.new("L", (100, 20), 30)            # dark title bar
         ImageDraw.Draw(im).rectangle((10, 5, 40, 14), fill=255)  # white "text"
@@ -243,7 +243,7 @@ class WritebackGeometryTests(unittest.TestCase):
     def test_content_box_is_the_outermost_ink(self) -> None:
         from PIL import Image, ImageDraw
 
-        from core.pdf_vector.writeback import Layout, content_box
+        from core.formats.pdf.pdf_vector.writeback import Layout, content_box
 
         im = Image.new("L", (600, 800), 255)
         ImageDraw.Draw(im).rectangle((80, 100, 520, 700), outline=0)
@@ -258,7 +258,7 @@ class TextInkGroundTests(unittest.TestCase):
     """删没删干净按原文所在的底色数墨迹：只数字，不数色带。"""
 
     def _count(self, im, color, lines=()):
-        from core.pdf_vector.writeback import ink_count_beside_lines, text_ink_levels
+        from core.formats.pdf.pdf_vector.writeback import ink_count_beside_lines, text_ink_levels
 
         box = (0, 0, im.width, im.height)
         lo, hi, ground = text_ink_levels(im, box, color)
@@ -287,7 +287,7 @@ class TextInkGroundTests(unittest.TestCase):
     def test_bold_letters_filling_a_tight_box_still_count(self) -> None:
         from PIL import Image, ImageDraw
 
-        from core.pdf_vector.writeback import ink_count_beside_lines, text_ink_levels
+        from core.formats.pdf.pdf_vector.writeback import ink_count_beside_lines, text_ink_levels
 
         im = Image.new("L", (120, 40), 255)
         ImageDraw.Draw(im).rectangle((10, 10, 109, 29), fill=0)  # the letters cover the whole box
@@ -326,7 +326,7 @@ class WordConversionCleanupTests(unittest.TestCase):
     def test_wrapped_title_lines_become_one_paragraph(self) -> None:
         from docx import Document
 
-        from core.pdf_word_route import merge_wrapped_lines
+        from core.formats.pdf.pdf_word_route import merge_wrapped_lines
 
         path = self._doc([
             ("Early-Age Strength of Mortars Prepared with ", 16, True),
@@ -346,7 +346,7 @@ class WordConversionCleanupTests(unittest.TestCase):
         from docx import Document
         from docx.shared import Pt
 
-        from core.pdf_word_route import merge_wrapped_lines
+        from core.formats.pdf.pdf_word_route import merge_wrapped_lines
 
         path = self._doc([
             ("When we are trying to visualise set operations it is", 10, False),
@@ -368,7 +368,7 @@ class WordConversionCleanupTests(unittest.TestCase):
         from docx import Document
         from docx.shared import Pt
 
-        from core.pdf_word_route import merge_wrapped_lines
+        from core.formats.pdf.pdf_word_route import merge_wrapped_lines
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -399,7 +399,7 @@ class WordConversionCleanupTests(unittest.TestCase):
         from docx.enum.text import WD_ALIGN_PARAGRAPH
         from docx.shared import Pt
 
-        from core.pdf_word_route import merge_wrapped_lines
+        from core.formats.pdf.pdf_word_route import merge_wrapped_lines
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -435,7 +435,7 @@ class WordConversionCleanupTests(unittest.TestCase):
         from docx.oxml import parse_xml
         from docx.oxml.ns import nsdecls, qn
 
-        from core.pdf_word_route import merge_wrapped_lines
+        from core.formats.pdf.pdf_word_route import merge_wrapped_lines
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -458,7 +458,7 @@ class WordConversionCleanupTests(unittest.TestCase):
         from docx import Document
         from docx.shared import Pt
 
-        from core.pdf_word_route import merge_wrapped_lines
+        from core.formats.pdf.pdf_word_route import merge_wrapped_lines
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -476,7 +476,7 @@ class WordConversionCleanupTests(unittest.TestCase):
         from docx import Document
         from docx.enum.text import WD_BREAK
 
-        from core.pdf_word_route import restore_word_spaces
+        from core.formats.pdf.pdf_word_route import restore_word_spaces
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -512,7 +512,7 @@ class WordConversionCleanupTests(unittest.TestCase):
     def test_restored_space_stays_outside_a_formatted_run(self) -> None:
         from docx import Document
 
-        from core.pdf_word_route import restore_word_spaces
+        from core.formats.pdf.pdf_word_route import restore_word_spaces
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -531,7 +531,7 @@ class WordConversionCleanupTests(unittest.TestCase):
         from docx import Document
         from docx.enum.text import WD_BREAK
 
-        from core.pdf_word_route import merge_wrapped_lines
+        from core.formats.pdf.pdf_word_route import merge_wrapped_lines
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -547,7 +547,7 @@ class WordConversionCleanupTests(unittest.TestCase):
                          "may open the cabinet and replace the fuses after isolation.")
 
     def test_row_heights_are_loosened(self) -> None:
-        from core.pdf_word_route import loosen_row_heights_xml
+        from core.formats.pdf.pdf_word_route import loosen_row_heights_xml
 
         self.assertIn('w:hRule="atLeast"', loosen_row_heights_xml('<w:trHeight w:hRule="exact" w:val="306"/>'))
 
@@ -558,7 +558,7 @@ class WordConversionCleanupTests(unittest.TestCase):
         from docx import Document
         from docx.oxml.ns import qn
 
-        from core.pdf_word_route import normalize_docx_fonts
+        from core.formats.pdf.pdf_word_route import normalize_docx_fonts
 
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "rows.docx"
@@ -650,7 +650,7 @@ class DominantRunShapeTests(unittest.TestCase):
 
 class EastAsianLangTests(unittest.TestCase):
     def test_default_east_asian_language_follows_the_target(self) -> None:
-        from core.pdf_word_route import east_asian_locale, set_default_east_asian_lang_xml
+        from core.formats.pdf.pdf_word_route import east_asian_locale, set_default_east_asian_lang_xml
 
         xml = ('<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/>'
                '<w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults>')
@@ -668,7 +668,7 @@ class NumberedLineMergeTests(unittest.TestCase):
         from docx.enum.text import WD_BREAK
         from docx.shared import Pt
 
-        from core.pdf_word_route import merge_wrapped_lines
+        from core.formats.pdf.pdf_word_route import merge_wrapped_lines
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -717,14 +717,14 @@ class OfficePdfTests(unittest.TestCase):
         return path
 
     def test_chinese_that_renders_blank_is_caught(self) -> None:
-        from core.pdf_word_route import cjk_text_visible
+        from core.formats.pdf.pdf_word_route import cjk_text_visible
 
         self.assertTrue(cjk_text_visible(self._pdf(0)))
         self.assertFalse(cjk_text_visible(self._pdf(3)))   # text layer present, nothing drawn
 
     def test_light_grey_and_white_on_dark_chinese_counts_as_visible(self) -> None:
         """设备手册的浅灰正文译成中文、转回 PDF 后照样看得见，不能当成「中文显示不出来」。"""
-        from core.pdf_word_route import cjk_text_visible
+        from core.formats.pdf.pdf_word_route import cjk_text_visible
 
         for grey in (0.55, 0.7, 0.8):
             self.assertTrue(cjk_text_visible(self._pdf(0, color=(grey, grey, grey), fontsize=9)), grey)
@@ -737,7 +737,7 @@ class OfficePdfTests(unittest.TestCase):
 
         from api.routes.pdf_routes import route_capabilities
 
-        with patch("core.pdf_word_route.office_pdf_engine", return_value=("", "none")):
+        with patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("", "none")):
             caps = route_capabilities()
         self.assertEqual(set(caps), {"image_model_ready", "image_model_message", "word_component",
                                      "inplace_component", "inplace_component_message",

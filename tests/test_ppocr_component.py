@@ -19,9 +19,9 @@ import httpx
 import pytest
 from PIL import Image
 
-from core import pdf_component, ppocr_component
-from core import pdf_component_install
-from core import ppocr_component_install as installer
+from core.formats.pdf import pdf_component, ppocr_component
+from core.formats.pdf import pdf_component_install
+from core.formats.pdf import ppocr_component_install as installer
 from core.component_download import RemoteFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -357,7 +357,7 @@ def test_download_size_is_about_seventy_megabytes(monkeypatch):
 
 def test_language_packs_are_pinned():
     pytest.importorskip("numpy")  # core.ppocr_engine needs numpy, an optional dependency
-    from core.ppocr_engine import PACK_SCRIPTS
+    from core.formats.pdf.ppocr_engine import PACK_SCRIPTS
 
     assert set(installer.LANG_PACKS) == set(PACK_SCRIPTS)
     for item in installer.LANG_PACKS.values():
@@ -383,8 +383,8 @@ def test_one_click_install_updates_the_old_tesseract_through_the_api(hermetic, m
 
     from api import ocr_plugin
     from api.app import create_app
-    from core import ocr_component_install as tesseract_installer
-    from core import ocr_engine
+    from core.formats.pdf import ocr_component_install as tesseract_installer
+    from core.formats.pdf import ocr_engine
     from tests.test_ocr_component import _fake_install_sources
 
     monkeypatch.setattr(ocr_engine, "_known_locations", lambda: [])
@@ -424,7 +424,7 @@ def test_one_click_install_automatically_installs_the_pdf_component_first(hermet
 
     from api import ocr_plugin
     from api.app import create_app
-    from core import pdf_component_install as pdf_installer
+    from core.formats.pdf import pdf_component_install as pdf_installer
 
     monkeypatch.setattr(ppocr_component, "numpy_site_dir", lambda: None)
     # 模拟两份发布清单，避免测试依赖当前开发机的 Python 版本。

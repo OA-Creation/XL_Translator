@@ -28,7 +28,7 @@ class BaseSizeRuleTests(unittest.TestCase):
     """不用中文字体也能跑的部分（CI 上没有中文字体）。"""
 
     def test_mixed_case_source_keeps_its_size_and_all_caps_is_set_to_cap_height(self):
-        from core.pdf_vector.writeback import row_base_size
+        from core.formats.pdf.pdf_vector.writeback import row_base_size
 
         self.assertEqual(row_base_size({"_em": 9.0, "source_text": "Rated power", "translation": "额定功率"}), 9.0)
         self.assertAlmostEqual(row_base_size({"_em": 9.0, "source_text": "SECTION A-A", "translation": "A-A 剖面"}),
@@ -36,7 +36,7 @@ class BaseSizeRuleTests(unittest.TestCase):
         self.assertEqual(row_base_size({"_em": 9.0, "source_text": "Rated power", "translation": "Puissance"}), 9.0)
 
     def test_an_exact_text_layer_size_is_not_snapped_to_its_neighbours(self):
-        from core.pdf_vector.writeback import smooth_em
+        from core.formats.pdf.pdf_vector.writeback import smooth_em
 
         def row(size, y):
             return {"font_size_pt": size, "display_box": [100, y, 400, y + 3 * size], "origin": "native"}
@@ -46,11 +46,11 @@ class BaseSizeRuleTests(unittest.TestCase):
         self.assertEqual([r["_em"] for r in rows], [12, 9.5, 9.5])
 
 
-@unittest.skipUnless(__import__("core.pdf_vector", fromlist=["find_cjk_font"]).find_cjk_font(),
+@unittest.skipUnless(__import__("core.formats.pdf.pdf_vector", fromlist=["find_cjk_font"]).find_cjk_font(),
                      "no CJK font on this machine: in place cannot write Chinese")
 class ChineseSizeTests(unittest.TestCase):
     def _written(self) -> dict[str, float]:
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

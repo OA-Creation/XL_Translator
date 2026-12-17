@@ -21,8 +21,8 @@ import core.process_artifacts as process_artifacts
 import settings as app_settings
 from api.app import create_app
 from api.task_manager import TaskOptions, TranslationTaskManager
-from core.cad_task_runner import CadTaskRunner, _BATCH_PROGRESS_SCALE
-from core.cad_translation import (
+from core.formats.cad.cad_task_runner import CadTaskRunner, _BATCH_PROGRESS_SCALE
+from core.formats.cad.cad_translation import (
     CAD_DWG_STAGE_WEIGHTS,
     CAD_STAGE_WEIGHTS,
     CadPipelineOptions,

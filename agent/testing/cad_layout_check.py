@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.cad_geometry import (  # noqa: E402
+from core.formats.cad.cad_geometry import (  # noqa: E402
     TextEntity as _TextEntity,
     collect_entities as _collect_entities,
     extract_geometry as _geometry,
@@ -44,7 +44,7 @@ from core.cad_geometry import (  # noqa: E402
     to_local as _to_local,
     vertical_span as _vertical_span,
 )
-from core.cad_translation import _parse_dxf, _plain_text  # noqa: E402
+from core.formats.cad.cad_translation import _parse_dxf, _plain_text  # noqa: E402
 
 
 @dataclass(frozen=True)

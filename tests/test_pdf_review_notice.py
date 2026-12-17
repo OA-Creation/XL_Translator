@@ -9,7 +9,7 @@ import pymupdf as fitz
 import pypdfium2 as pdfium
 import pytest
 
-from core.pdf_review_notice import (
+from core.formats.pdf.pdf_review_notice import (
     NOTICE_TITLE,
     add_page_anchor,
     build_notice_page,
@@ -325,7 +325,7 @@ def test_many_entries_overflow_to_continuation_notice_page(tmp_path: Path) -> No
 def test_notice_page_cjk_fallback_when_no_system_font(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from core import pdf_review_notice
+    from core.formats.pdf import pdf_review_notice
 
     monkeypatch.setattr(pdf_review_notice.FontSet, "pick", lambda self, _text: None)
 

@@ -41,7 +41,7 @@ from core.model_throughput import (
     set_model_throughput,
     throughput_profile_keys,
 )
-from core.pdf_review import check_cleaner_image_input
+from core.formats.pdf.pdf_review import check_cleaner_image_input
 from config import (
     CLOUD_PROVIDER_BASE_URL_DEFAULTS,
     CLOUD_API_KEY_PAGES_BY_HOST,

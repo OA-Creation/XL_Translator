@@ -17,7 +17,7 @@ fitz = pytest.importorskip("fitz")
 
 class FontFamilyParagraphTests(unittest.TestCase):
     def _texts(self, label_font: str) -> list[str]:
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -63,7 +63,7 @@ class LegendAndArrowTests(unittest.TestCase):
         return doc, page
 
     def test_leading_spaces_do_not_stretch_the_box_over_the_colour_dot(self):
-        from core.pdf_vector.extract import native_rows
+        from core.formats.pdf.pdf_vector.extract import native_rows
 
         def build(page):
             page.draw_circle((79, 210), 5, color=None, fill=(0.14, 0.12, 0.13))
@@ -75,7 +75,7 @@ class LegendAndArrowTests(unittest.TestCase):
         self.assertGreater(row["display_box"][0], 85)  # starts at 'B', right of the dot
 
     def test_a_drawn_arrow_between_two_words_makes_two_labels(self):
-        from core.pdf_vector.extract import native_rows
+        from core.formats.pdf.pdf_vector.extract import native_rows
 
         def build(page):
             page.insert_text((242.6, 308), "Press          (right)", fontsize=10, fontname="helv")
@@ -87,13 +87,13 @@ class LegendAndArrowTests(unittest.TestCase):
         self.assertEqual([r["source_text"] for r in native_rows(page, 72)], ["Press", "(right)"])
 
     def test_words_with_only_space_between_stay_one_line(self):
-        from core.pdf_vector.extract import native_rows
+        from core.formats.pdf.pdf_vector.extract import native_rows
 
         doc, page = self._page(lambda page: page.insert_text((100, 300), "Press          enter", fontsize=10))
         self.assertEqual([r["source_text"] for r in native_rows(page, 72)], ["Press enter"])
 
     def test_a_standalone_minus_at_the_end_does_not_continue_into_the_next_line(self):
-        from core.pdf_vector.extract import continues
+        from core.formats.pdf.pdf_vector.extract import continues
 
         self.assertFalse(continues("Grey zone -", "Green earth (screen)"))
         self.assertTrue(continues("the exam-", "Ple of the beam"))
@@ -103,7 +103,7 @@ class NumberedListPageTests(unittest.TestCase):
     """说明书第 7 页（2026-11-27）：编号第 6 段、小标题「stage two」、第 7 段和下面的红字。"""
 
     def _groups(self) -> list[str]:
-        from core.pdf_vector.extract import group_paragraphs, native_rows, rules
+        from core.formats.pdf.pdf_vector.extract import group_paragraphs, native_rows, rules
 
         doc = fitz.open()
         page = doc.new_page(width=595, height=842)
@@ -145,7 +145,7 @@ class BadgeAndRunInTests(unittest.TestCase):
     GREY, RED, WHITE, BLACK = (0.63, 0.64, 0.65), (0.82, 0.14, 0.16), (1, 1, 1), (0.14, 0.12, 0.13)
 
     def _rows(self, build, grouped=False):
-        from core.pdf_vector.extract import group_paragraphs, native_rows, rules
+        from core.formats.pdf.pdf_vector.extract import group_paragraphs, native_rows, rules
 
         doc = fitz.open()
         page = doc.new_page(width=595, height=842)
@@ -211,8 +211,8 @@ class BadgeAndRunInTests(unittest.TestCase):
         self.assertIn("seen", rows)
 
     def test_whole_page_keeps_the_disc_number_and_writes_the_sentence_where_it_began(self):
-        from core.pdf_vector import translate_page_inplace
-        from core.pdf_vector.fonts import find_cjk_font
+        from core.formats.pdf.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector.fonts import find_cjk_font
 
         if not find_cjk_font():
             self.skipTest("no CJK font on this machine: in place cannot write Chinese")
@@ -261,7 +261,7 @@ class RunInHeadingTests(unittest.TestCase):
     折回行首继续。整段一起翻，按左对齐写，不因第一行起点靠右被当成居中。"""
 
     def test_paragraph_after_a_run_in_heading_is_one_left_aligned_paragraph(self):
-        from core.pdf_vector.extract import group_paragraphs, native_rows, rules
+        from core.formats.pdf.pdf_vector.extract import group_paragraphs, native_rows, rules
 
         doc = fitz.open()
         page = doc.new_page(width=595, height=842)
@@ -284,8 +284,8 @@ class RunInGapTests(unittest.TestCase):
     原来从英文正文的起点开始写，中间空一大截；现在接在「蕴含。」后面。"""
 
     def test_the_sentence_starts_right_after_the_translated_heading(self):
-        from core.pdf_vector import translate_page_inplace
-        from core.pdf_vector.fonts import find_cjk_font
+        from core.formats.pdf.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector.fonts import find_cjk_font
 
         if not find_cjk_font():
             self.skipTest("no CJK font on this machine: in place cannot write Chinese")
@@ -322,7 +322,7 @@ class NeighbourContextTests(unittest.TestCase):
     连起来的样子。"""
 
     def test_a_short_label_is_sent_with_the_lines_next_to_it(self):
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -359,7 +359,7 @@ class LineStartPunctuationTests(unittest.TestCase):
     """讲义第 18 页（2026-11-27 Mac 复查）：页尾最后一句的「。」单独掉到下一行。"""
 
     def setUp(self):
-        from core.pdf_vector.fonts import find_cjk_font
+        from core.formats.pdf.pdf_vector.fonts import find_cjk_font
 
         path = find_cjk_font()
         if not path:
@@ -367,7 +367,7 @@ class LineStartPunctuationTests(unittest.TestCase):
         self.font = fitz.Font(fontfile=str(path))
 
     def test_a_full_stop_takes_the_character_before_it_down(self):
-        from core.pdf_vector.writeback import wrap
+        from core.formats.pdf.pdf_vector.writeback import wrap
 
         self.assertEqual(wrap("一二三四五。", self.font, 10, [51, 50]), ["一二三四", "五。"])
         self.assertEqual(wrap("一二三四五。六", self.font, 10, [51, 50]), ["一二三四", "五。六"])
@@ -375,7 +375,7 @@ class LineStartPunctuationTests(unittest.TestCase):
 
     def test_nothing_hangs_past_the_end_of_the_line(self):
         """讲义第 18 页「示例」框（2026-11-27 Mac 复查 #353）：挂在行尾的「。）」伸出框线 3.5 pt。"""
-        from core.pdf_vector.writeback import wrap
+        from core.formats.pdf.pdf_vector.writeback import wrap
 
         self.assertEqual(wrap("一二三四真。）", self.font, 10, [51, 50]), ["一二三四", "真。）"])
         for text, widths in (("一二三四真。）", [51, 50]), ("一二三。）四五", [31, 50]), ("一二三四五，六七。", [51, 50])):
@@ -387,7 +387,7 @@ class LineStartPunctuationTests(unittest.TestCase):
         self.assertIsNone(wrap("一二三四五。", self.font, 10, [51]))  # no room: a smaller size, not an overrun
 
     def test_ordinary_wrapping_is_unchanged(self):
-        from core.pdf_vector.writeback import wrap
+        from core.formats.pdf.pdf_vector.writeback import wrap
 
         self.assertEqual(wrap("一二三四五六七", self.font, 10, [40, 40]), ["一二三四", "五六七"])
         self.assertEqual(wrap("one two three four", self.font, 10, [45, 80]), ["one two", "three four"])

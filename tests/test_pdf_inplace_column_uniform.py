@@ -14,7 +14,7 @@ from unittest import mock
 
 import pytest
 
-from core.pdf_vector import column_uniform
+from core.formats.pdf.pdf_vector import column_uniform
 
 fitz = pytest.importorskip("fitz")
 
@@ -105,7 +105,7 @@ def _no_id(data: bytes) -> bytes:
 class EndToEndTests(unittest.TestCase):
     def _run(self, root: Path, uniform: bool):
         """``uniform=False``：对照，不找可统一的列（``groups`` 返回空），每格各缩各的。"""
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         src = root / "source.pdf"
         if not src.exists():

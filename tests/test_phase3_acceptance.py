@@ -36,7 +36,7 @@ from core.model_roles import (
     model_config_signature,
     resolve_effective_model_config,
 )
-from core.pdf_review import (
+from core.formats.pdf.pdf_review import (
     PdfPageReviewResult,
     check_pdf_review_connectivity,
 )

@@ -22,7 +22,7 @@ from PIL import Image
 from core.bilingual_writer import bilingual_output_name, write_bilingual_file
 from core.language_registry import get_target_lang_display
 from core.file_scanner import GENERATED_OUTPUT_DIR_MARKER
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_MANIFEST_FILENAME,
     PDF_OUTPUT_STATE_COMPLETED,
     PdfFileRecord,

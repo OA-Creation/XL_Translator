@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core import pdf2docx_plugin as plugin
+from core.formats.pdf import pdf2docx_plugin as plugin
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="fake executables are POSIX shell scripts")
 
@@ -211,7 +211,7 @@ def test_status_shape_when_missing(hermetic):
 
 def test_default_config_path_is_outside_the_cad_and_ocr_plugin_folders(hermetic):
     from api.cad_plugin import _oda_config_path
-    from core.ocr_engine import default_ocr_config_path
+    from core.formats.pdf.ocr_engine import default_ocr_config_path
 
     path = plugin.default_pdf2docx_config_path()
     assert path.parent.name == "pdf2docx-support"
@@ -265,7 +265,7 @@ def test_convert_raises_on_timeout(hermetic):
 
 
 def test_word_route_available_follows_the_plugin(hermetic, monkeypatch):
-    from core import pdf_word_route
+    from core.formats.pdf import pdf_word_route
 
     assert pdf_word_route.word_route_available() is False
     exe = hermetic / "pdf2docx"
@@ -277,14 +277,14 @@ def test_word_route_available_follows_the_plugin(hermetic, monkeypatch):
 
 
 def test_convert_pdf_to_docx_raises_without_plugin(hermetic):
-    from core import pdf_word_route
+    from core.formats.pdf import pdf_word_route
 
     with pytest.raises(plugin.Pdf2DocxPluginError):
         pdf_word_route.convert_pdf_to_docx(hermetic / "in.pdf", hermetic / "out.docx")
 
 
 def test_convert_pdf_to_docx_checks_should_stop_before_starting(hermetic):
-    from core import pdf_word_route
+    from core.formats.pdf import pdf_word_route
 
     exe = hermetic / "pdf2docx"
     _write_fake_pdf2docx(exe)

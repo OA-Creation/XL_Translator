@@ -20,8 +20,8 @@ from openpyxl import load_workbook
 
 import core.process_artifacts as process_artifacts
 from core import engine_dispatcher
-from core.cad_task_runner import CadTaskRunner
-from core.cad_translation import CadPipelineOptions
+from core.formats.cad.cad_task_runner import CadTaskRunner
+from core.formats.cad.cad_translation import CadPipelineOptions
 from core.file_scanner import FileItem
 from core.nothing_translated import NothingTranslatedError, raise_if_nothing_translated
 from core.task_runner import ErrorMsg, TaskRunner
@@ -270,7 +270,7 @@ def test_word_task_with_one_failing_paragraph_still_finishes(tmp_path):
 def test_pdf_via_word_reports_the_same_failure(tmp_path, broken_engine):
     from docx import Document
 
-    from core.pdf_word_route import translate_pdf_via_word
+    from core.formats.pdf.pdf_word_route import translate_pdf_via_word
     from settings import AppSettings
 
     def fake_convert(_pdf_path, docx, **_kwargs):
@@ -281,7 +281,7 @@ def test_pdf_via_word_reports_the_same_failure(tmp_path, broken_engine):
 
     settings = AppSettings(source_lang="zh", target_lang="en")
     settings.pdf.target_lang = "en"
-    with patch("core.pdf_word_route.convert_pdf_to_docx", fake_convert), \
+    with patch("core.formats.pdf.pdf_word_route.convert_pdf_to_docx", fake_convert), \
             patch("core.word_task_runner.build_engine", return_value=broken_engine), \
             patch("core.word_task_runner.check_translation_api_config") as check, \
             patch("core.word_task_runner.tm_manager.lookup_batch", return_value={}):

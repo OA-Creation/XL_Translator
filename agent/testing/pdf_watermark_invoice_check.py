@@ -24,14 +24,14 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from core.pdf_component import require_fitz  # noqa: E402
-from core.pdf_image_number_guard import PageTextCheckContext  # noqa: E402
-from core.pdf_image_ocr_patch import (  # noqa: E402
+from core.formats.pdf.pdf_component import require_fitz  # noqa: E402
+from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext  # noqa: E402
+from core.formats.pdf.pdf_image_ocr_patch import (  # noqa: E402
     _has_faint_watermark,
     replace_mismatched_regions_by_ocr,
 )
-from core.pdf_page_text_list import READ_DPI, make_page_pdf, read_rows  # noqa: E402
-from core.ppocr_component import make_reader, shutdown_reader  # noqa: E402
+from core.formats.pdf.pdf_page_text_list import READ_DPI, make_page_pdf, read_rows  # noqa: E402
+from core.formats.pdf.ppocr_component import make_reader, shutdown_reader  # noqa: E402
 
 
 def _render_source_page(pdf_path: Path, page_index: int, out_png: Path, dpi: float = 300.0) -> Path:

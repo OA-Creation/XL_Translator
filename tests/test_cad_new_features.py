@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from core.cad_cache import CadDxfCache
-from core.cad_geometry import pick_scale as _pick_scale
-from core.cad_layout import DEFAULT_FIT_SETTINGS, DEFAULT_FIT_SETTINGS_ZH, FitSettings, default_fit_settings
-from core.cad_translation import (
+from core.formats.cad.cad_cache import CadDxfCache
+from core.formats.cad.cad_geometry import pick_scale as _pick_scale
+from core.formats.cad.cad_layout import DEFAULT_FIT_SETTINGS, DEFAULT_FIT_SETTINGS_ZH, FitSettings, default_fit_settings
+from core.formats.cad.cad_translation import (
     CadPipelineOptions,
     CadTranslationPipeline,
     _parse_dxf,
@@ -19,7 +19,7 @@ from core.cad_translation import (
     parse_lock_patterns,
     scan_cad_file,
 )
-from core.cad_writeback import APP_NAME, TRANSLATION_STYLE
+from core.formats.cad.cad_writeback import APP_NAME, TRANSLATION_STYLE
 
 
 def _dxf(*pairs):
@@ -244,7 +244,7 @@ def test_locked_block_keeps_its_text_attributes_and_nested_blocks():
     records = _parse_dxf(_framed_drawing())
     every = {unit.plain_text for unit in extract_cad_text_units(records)}
     assert {"设计单位", "公司标志", "图名", "一层平面图", "防火门", "设备基础", "会签栏"} <= every
-    from core.cad_translation import CadLockReport
+    from core.formats.cad.cad_translation import CadLockReport
 
     report = CadLockReport()
     kept = {
@@ -453,7 +453,7 @@ def test_cache_misses_after_the_drawing_changes_and_prunes_to_its_size_limit(tmp
 
 
 def test_scan_counts_a_dwg_from_the_cache_and_lists_others_as_pending(tmp_path):
-    from core.cad_translation import scan_cad_paths
+    from core.formats.cad.cad_translation import scan_cad_paths
 
     counted = tmp_path / "counted.dwg"
     counted.write_text(_framed_drawing(), encoding="utf-8")
@@ -475,7 +475,7 @@ def test_scan_leaves_large_drawings_to_the_per_drawing_count_and_remembers_it(tm
 
     逐张统计数过之后，同样的语言对重扫直接用记下的数；换了目标语言就重新等统计。
     """
-    import core.cad_translation as cad
+    import core.formats.cad.cad_translation as cad
 
     monkeypatch.setenv("TRANSLATOR_PARSE_CACHE", "0")
     monkeypatch.setattr(cad, "SCAN_PARSE_MAX_BYTES", 64)
@@ -512,7 +512,7 @@ def test_scan_large_drawing_hits_parse_cache_on_language_switch(tmp_path, monkey
     """开启共用解析缓存后：逐张统计写入 cad.parse_facts，切换目标语言（fr -> de）重扫无需再解析 DXF，
     且计数与冷解析完全一致。
     """
-    import core.cad_translation as cad
+    import core.formats.cad.cad_translation as cad
 
     monkeypatch.setenv("TRANSLATOR_PARSE_CACHE", "1")
     monkeypatch.setattr(cad, "SCAN_PARSE_MAX_BYTES", 64)
@@ -582,14 +582,14 @@ def test_scan_large_drawing_hits_parse_cache_on_language_switch(tmp_path, monkey
     ],
 )
 def test_dxf_parser_keeps_every_line_and_line_ending(text):
-    from core.cad_translation import _serialize_dxf
+    from core.formats.cad.cad_translation import _serialize_dxf
 
     assert _serialize_dxf(_parse_dxf(text)) == text
 
 
 @pytest.mark.parametrize("text", ["0\n", "0\nEOF\n0\n", "0\nEOF\n\n", "x\nEOF\n", "0"])
 def test_dxf_parser_rejects_unpaired_or_invalid_lines(text):
-    from core.cad_translation import CadPipelineError
+    from core.formats.cad.cad_translation import CadPipelineError
 
     with pytest.raises(CadPipelineError):
         _parse_dxf(text)
@@ -597,7 +597,7 @@ def test_dxf_parser_rejects_unpaired_or_invalid_lines(text):
 
 def test_dxf_read_in_chunks_matches_whole_text_parse(tmp_path, monkeypatch):
     """分块读（大图纸不整份装进内存）和整份读解析出来一模一样，块边界落在 \r\n 中间也一样。"""
-    import core.cad_translation as cad
+    import core.formats.cad.cad_translation as cad
 
     text = _framed_drawing().replace("\n", "\r\n").replace("AC1032", "AC1032\x85中")
     path = tmp_path / "plan.dxf"
@@ -611,7 +611,7 @@ def test_dxf_read_in_chunks_matches_whole_text_parse(tmp_path, monkeypatch):
 
 
 def test_compact_segments_read_back_the_same_tuples():
-    from core.cad_geometry import Segments as _Segments
+    from core.formats.cad.cad_geometry import Segments as _Segments
 
     raw = [(0.0, -0.0, 1.5, 2.25), (1e-300, 3.0, -4.0, 5.0), (6.0, 7.0, 8.0, 9.0)]
     segments = _Segments(raw)

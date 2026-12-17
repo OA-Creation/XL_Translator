@@ -154,8 +154,8 @@ class ReviewEditService:
                     else:
                         has_non_babeldoc_rows = True
             if has_babeldoc_rows or int(raw_scope.get("babeldoc_pages") or 0) > 0:
-                from core.babeldoc_component import component_paths
-                from core.review_edit.pdf_babeldoc_rewrite import (
+                from core.formats.pdf.babeldoc_component import component_paths
+                from core.formats.pdf.review_edit.pdf_babeldoc_rewrite import (
                     BABELDOC_MISSING_ROW_REASON,
                 )
 
@@ -248,7 +248,7 @@ class ReviewEditService:
         rewritable = bool(ledger.get("rewritable"))
         reason = str(ledger.get("reason") or "")
         if is_pdf and rewritable:
-            from core.review_edit import pdf_ledger
+            from core.formats.pdf.review_edit import pdf_ledger
 
             if pdf_ledger.load_pdf_replay(task_id) is None:
                 rewritable = False
@@ -332,15 +332,15 @@ class ReviewEditService:
                     str(row.get("reason") or "原文位于图片或不可安全擦除区域，无法原位改写")
                 )
             if ledger.get("flow") == _PDF_FLOW and str(row.get("route") or "") == "babeldoc" and cleaned != CONFIRMED:
-                from core.babeldoc_component import component_paths
-                from core.review_edit.pdf_babeldoc_rewrite import (
+                from core.formats.pdf.babeldoc_component import component_paths
+                from core.formats.pdf.review_edit.pdf_babeldoc_rewrite import (
                     BABELDOC_MISSING_ROW_REASON,
                 )
 
                 if component_paths() is None:
                     raise TaskInputError(BABELDOC_MISSING_ROW_REASON)
             if ledger.get("flow") == _PDF_FLOW and cleaned not in (KEEP_SOURCE, CONFIRMED):
-                from core.review_edit import pdf_ledger
+                from core.formats.pdf.review_edit import pdf_ledger
 
                 validation_error = pdf_ledger.validate_edit_value(row, cleaned)
                 if validation_error:
@@ -479,7 +479,7 @@ class ReviewEditService:
     def _rewrite_now(self, task_id: str) -> dict[str, Any]:
         ledger = self._ledger(task_id)
         if ledger.get("flow") == _PDF_FLOW:
-            from core.review_edit import pdf_rewrite
+            from core.formats.pdf.review_edit import pdf_rewrite
 
             shutdown = getattr(self._tasks, "_shutdown", None)
             shutdown_is_set = getattr(shutdown, "is_set", None)
@@ -582,7 +582,7 @@ class ReviewEditService:
         is_pdf = page["kind"] == "pdf"
         format_location = None
         if is_pdf:
-            from core.review_edit import pdf_ledger
+            from core.formats.pdf.review_edit import pdf_ledger
 
             format_location = pdf_ledger.format_export_location
         workbook = Workbook()
@@ -660,7 +660,7 @@ class ReviewEditService:
         loc_indices: dict[str, dict[str, dict[str, Any]]] = {}
         normalize_loc = None
         if is_pdf:
-            from core.review_edit import pdf_ledger
+            from core.formats.pdf.review_edit import pdf_ledger
 
             normalize_loc = pdf_ledger.normalize_export_location
             for file in page["files"]:

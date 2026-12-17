@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from core.cad_control_codes import (
+from core.formats.cad.cad_control_codes import (
     CAD_PROTECT_HINT,
     REASON_CAD_CONTROL_BROKEN,
     cad_control_problem,
@@ -16,8 +16,8 @@ from core.cad_control_codes import (
     restore_cad_controls,
     strip_cad_controls,
 )
-from core.cad_review import load_review, rewrite_files, save_edits
-from core.cad_translation import (
+from core.formats.cad.cad_review import load_review, rewrite_files, save_edits
+from core.formats.cad.cad_translation import (
     CadPipelineOptions,
     CadTranslationPipeline,
     _ascii_chunks,

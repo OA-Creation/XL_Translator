@@ -17,7 +17,7 @@ try:
 except ImportError:  # pragma: no cover - PyMuPDF is in requirements-test.txt
     pymupdf = None
 
-from core.pdf_word_bars import trim_bar_padding
+from core.formats.pdf.pdf_word_bars import trim_bar_padding
 
 DARK = (0x4D / 255, 0, 0)
 LIGHT = (1.0, 0.95, 0.95)

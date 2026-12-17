@@ -35,11 +35,8 @@ SOURCES = (
 # - 两及以上格式共用的模块（bilingual_writer、drawing、grid_context、math_words 等）归中立核心；
 #   word_inline_marks、word_batching 暂留 office 以暴露核心反向依赖。
 FORMAT_RULES: dict[str, tuple[str, ...]] = {
-    "cad": ("core.cad_", "core.oda_component_install"),
-    "pdf": (
-        "core.pdf_", "core.pdf2docx_", "core.babeldoc_", "core.ocr_", "core.ppocr_",
-        "core.wrapped_lines", "core.review_edit.pdf_",
-    ),
+    "cad": ("core.formats.cad",),
+    "pdf": ("core.formats.pdf",),
     "office": (
         "core.word_", "core.docx_", "core.excel_", "core.xls_", "core.xlsx_",
         "core.ppt_", "core.pptx_", "core.office_", "core.ooxml_", "core.opc_package",
@@ -54,10 +51,13 @@ FORMAT_RULES: dict[str, tuple[str, ...]] = {
 
 # 各格式当前被任务调度 / surfaces 实际调用的公开入口（入口数 > 1 的后续收成一个）。
 PUBLIC_ENTRIES: dict[str, tuple[str, ...]] = {
-    "cad": ("core.cad_task_runner", "core.cad_translation"),
+    "cad": ("core.formats.cad.cad_task_runner", "core.formats.cad.cad_translation"),
     "pdf": (
-        "core.pdf_image_translation", "core.pdf_vector", "core.pdf_babeldoc_pages",
-        "core.pdf_word_route", "core.pdf_routes",
+        "core.formats.pdf.pdf_image_translation",
+        "core.formats.pdf.pdf_vector",
+        "core.formats.pdf.pdf_babeldoc_pages",
+        "core.formats.pdf.pdf_word_route",
+        "core.formats.pdf.pdf_routes",
     ),
     "office": ("core.task_runner", "core.word_task_runner", "adapters.pptx.adapter"),
     "text": ("adapters.text.adapter",),

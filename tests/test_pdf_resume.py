@@ -11,7 +11,7 @@ from PIL import Image
 
 import core.process_artifacts as process_artifacts_module
 from core.model_roles import SOURCE_INDEPENDENT
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_MANIFEST_FILENAME,
     PDF_OUTPUT_STATE_COMPLETED,
     SOURCE_TYPE_IMAGE,

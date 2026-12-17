@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core.cad_translation import CadPipelineError, SubprocessCadConverter
+from core.formats.cad.cad_translation import CadPipelineError, SubprocessCadConverter
 
 
 class MacOdaEndedWithTheEngineTests(unittest.TestCase):
@@ -27,8 +27,8 @@ class MacOdaEndedWithTheEngineTests(unittest.TestCase):
 
         converter = SubprocessCadConverter("/Applications/ODAFileConverter.app/Contents/MacOS/ODAFileConverter")
         # Windows 上 shutil.which("open") 可能找到别的程序，这里固定成 Mac 的 open。
-        with patch("core.cad_translation.subprocess.run", side_effect=fake_run), \
-                patch("core.cad_translation.shutil.which", return_value="/usr/bin/open"):
+        with patch("core.formats.cad.cad_translation.subprocess.run", side_effect=fake_run), \
+                patch("core.formats.cad.cad_translation.shutil.which", return_value="/usr/bin/open"):
             with self.assertRaises(CadPipelineError):
                 converter._run_macos_app(
                     Path("/Applications/ODAFileConverter.app"),
@@ -45,7 +45,7 @@ class MacOdaEndedWithTheEngineTests(unittest.TestCase):
             raise subprocess.CalledProcessError(1, command, output="", stderr="LSOpenURLsWithRole() failed")
 
         converter = SubprocessCadConverter("/Applications/ODAFileConverter.app/Contents/MacOS/ODAFileConverter")
-        with patch("core.cad_translation.subprocess.run", side_effect=fake_run):
+        with patch("core.formats.cad.cad_translation.subprocess.run", side_effect=fake_run):
             with self.assertRaises(CadPipelineError):
                 converter._run_macos_app(
                     Path("/Applications/ODAFileConverter.app"), ["/tmp/in", "/tmp/out"], Path("/tmp/out"), "a", "DXF", 60,

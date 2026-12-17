@@ -15,7 +15,7 @@ from unittest import mock
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from core.internal_switches import PDF_SCAN_OVERLAY_FALLBACK, env_name
-from core.pdf_routes import (
+from core.formats.pdf.pdf_routes import (
     KIND_SCAN,
     KIND_TEXT,
     ROUTE_IMAGE,
@@ -25,10 +25,10 @@ from core.pdf_routes import (
     fallback_route,
     scan_overlay_page,
 )
-from core.pdf_screenshot import wrap_image_as_pdf
-from core.pdf_vector import find_cjk_font
-from core.pdf_vector.common import fitz
-from core.pdf_vector.writeback import busy_ground
+from core.formats.pdf.pdf_screenshot import wrap_image_as_pdf
+from core.formats.pdf.pdf_vector import find_cjk_font
+from core.formats.pdf.pdf_vector.common import fitz
+from core.formats.pdf.pdf_vector.writeback import busy_ground
 
 
 def _px(image: Image.Image) -> list:
@@ -152,7 +152,7 @@ class ScanOverlayRouteTests(unittest.TestCase):
             self.assertFalse(scan_overlay_page(None))
 
     def _runner(self, *, image_missing: str, ocr_reader=object(), component: bool = True):
-        from core.pdf_image_translation import PdfImageTranslationRunner
+        from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
 
         runner = PdfImageTranslationRunner.__new__(PdfImageTranslationRunner)
         runner._settings = SimpleNamespace(pdf=SimpleNamespace(translation_route="auto", target_lang="zh",
@@ -189,7 +189,7 @@ class ScanOverlayRouteTests(unittest.TestCase):
 
     def test_overlaid_scan_page_is_not_judged_by_its_missing_text_layer(self):
         # 扫描原页没有文字层：段落重排那套逐页检查会把译文里的数字都算「多出来的」，这种页不用它查
-        from core.pdf_models import PdfFileRecord, PdfPageRecord
+        from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord
 
         runner = self._runner(image_missing="没有设置图像翻译模型")
         record = PdfFileRecord(name="a.pdf", source_path="a.pdf", relative_path="a.pdf")
@@ -200,8 +200,8 @@ class ScanOverlayRouteTests(unittest.TestCase):
             self.assertFalse(runner._scan_overlay_done(record, page))
 
     def test_lines_left_uncovered_make_the_file_need_review(self):
-        from core.pdf_models import PdfFileRecord, PdfPageRecord
-        from core.pdf_task_report import _summary_issues, record_review_reasons
+        from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord
+        from core.formats.pdf.pdf_task_report import _summary_issues, record_review_reasons
 
         record = PdfFileRecord(name="a.pdf", source_path="a.pdf", relative_path="a.pdf")
         page = PdfPageRecord(page_number=2, source_image_path="", inplace_requested=True, inplace_status="done",
@@ -250,7 +250,7 @@ class ScanOverlayPageTests(unittest.TestCase):
         self.assertFalse(busy_ground(im, body))
 
     def _translate_page(self, work: Path, *, target_lang: str = "zh", translate=_translate, **kw):
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         return translate_page_inplace(
             self.pdf, 0, work, translate=translate, ocr_reader=_reader(self.boxes, 1100), source_lang="fr",

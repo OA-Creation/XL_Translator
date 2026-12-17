@@ -13,8 +13,8 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from core.pdf_word_columns import columns_to_tables
-from core.pdf_word_fit import page_groups
+from core.formats.pdf.pdf_word_columns import columns_to_tables
+from core.formats.pdf.pdf_word_fit import page_groups
 
 _COLS = '<w:cols w:num="2" w:equalWidth="0"><w:col w:w="4500" w:space="0"/><w:col w:w="5200" w:space="0"/></w:cols>'
 

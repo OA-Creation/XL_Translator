@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from core.cad_columns import (
+from core.formats.cad.cad_columns import (
     OUTSIDE_SIDES,
     OutsideLabels,
     _calibration,
@@ -17,8 +17,8 @@ from core.cad_columns import (
     outside_order,
     split_columns,
 )
-from core.cad_geometry import collect_entities as _collect_entities
-from core.cad_translation import _parse_dxf, _plain_text
+from core.formats.cad.cad_geometry import collect_entities as _collect_entities
+from core.formats.cad.cad_translation import _parse_dxf, _plain_text
 from tests.test_cad_bilingual_list import _line
 from tests.test_cad_new_features import _drawing, _entities, _field, _text, _translate
 
@@ -308,7 +308,7 @@ def _entities_from(records, kind):
 
 def test_2007_column_parts_are_read_in_the_order_the_main_text_links_them(tmp_path):
     """2007 格式：第一栏是主段，扩展数据按顺序列着后面几栏（各是一段多行文字）的句柄。"""
-    from core.cad_translation import read_column_parts
+    from core.formats.cad.cad_translation import read_column_parts
     from tests.test_cad_new_features import _dxf
 
     def mtext(handle, x, raw, xdata=()):

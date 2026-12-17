@@ -9,8 +9,8 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("cv2")
 
-from core.pdf_vector import cjk_ocr  # noqa: E402
-from core.ppocr_engine import LineRead  # noqa: E402
+from core.formats.pdf.pdf_vector import cjk_ocr  # noqa: E402
+from core.formats.pdf.ppocr_engine import LineRead  # noqa: E402
 
 
 def _box(x0, y0, x1, y1, clipped=False):
@@ -237,7 +237,7 @@ def test_a_box_that_ends_inside_the_lettering_is_read_again_grown():
 
 def _engine_with_packs(base_reads, pack_reads):
     """A PPOCR whose models are replaced by fixed readings (base, and per language pack)."""
-    from core import ppocr_engine
+    from core.formats.pdf import ppocr_engine
 
     engine = object.__new__(ppocr_engine.PPOCR)
     engine._pack_files = {name: f"{name}.onnx" for name in pack_reads}
@@ -269,7 +269,7 @@ def test_the_surest_of_several_packs_wins():
 
 
 def test_right_to_left_lines_come_back_in_reading_order():
-    from core.ppocr_engine import logical_order
+    from core.formats.pdf.ppocr_engine import logical_order
 
     # CTC reads left to right; Latin runs and numbers keep their own order (PaddleOCR's pred_reverse)
     assert logical_order("ﺏﺍﺏ") == "ﺏﺍﺏ"[::-1]

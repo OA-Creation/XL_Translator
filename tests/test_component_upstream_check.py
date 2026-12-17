@@ -21,8 +21,8 @@ def fake_upstream(monkeypatch):
 
 def test_reads_pins_from_every_component_manifest():
     pinned = {(component, name): version for component, name, version in check._pinned()}
-    from core.babeldoc_component_manifest import BABELDOC_VERSION
-    from core.ppocr_component_install import ONNXRUNTIME_VERSION
+    from core.formats.pdf.babeldoc_component_manifest import BABELDOC_VERSION
+    from core.formats.pdf.ppocr_component_install import ONNXRUNTIME_VERSION
 
     assert pinned[("段落重排组件", "babeldoc")] == BABELDOC_VERSION
     assert pinned[("文字识别组件（PP-OCR）", "onnxruntime")] == ONNXRUNTIME_VERSION

@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 from core import zh_hant
-from core.cad_writeback import compatible_font
+from core.formats.cad.cad_writeback import compatible_font
 from core.image_generation import build_pdf_image_translation_prompt
 from core.language_registry import (
     build_custom_target_lang_code,
@@ -17,8 +17,8 @@ from core.language_registry import (
     get_target_lang_prompt_name,
     resolve_language_code,
 )
-from core.pdf_vector.fonts import text_script
-from core.pdf_word_route import east_asian_locale
+from core.formats.pdf.pdf_vector.fonts import text_script
+from core.formats.pdf.pdf_word_route import east_asian_locale
 from core.pptx_text import lang_tag
 from core.tm_terms import is_cjk_target
 from core.translation_filter import should_translate, validate_translation

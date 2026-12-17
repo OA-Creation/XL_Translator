@@ -1,0 +1,872 @@
+"""整页图像翻译前，先把这一页的字读准、翻好，「原文 => 译文」清单交给图像模型照着画（#277）。
+
+以前只给图像模型一句「把这页翻成某语言」，它会编工程名称、改数字、漏翻，繁体里夹简体。
+2026-12-05/06 的四轮实验（分支 claude/project-thread-rqqh6s 的 exp277/，结论在项目文件
+prompt-277/实验结论.md）得出：
+
+- 文本翻译模型先把这页的字翻好，提示词里给清单（core/pdf_image_list_prompt.py），图像模型
+  照着画：内容基本全对，编造几乎消失；
+- 图像模型几乎照抄清单（故意塞 30 处错，照抄 25–26 处），所以清单里的原文必须读准：
+  - 有文字层的字：直接取文字层；
+  - 扫描页、画成线条的字：本地文字识别（PP-OCR）只找出每行字在哪，再请能看图的模型逐框读
+    （先文本翻译模型，它不收图就用统一与复核模型）。重度模糊页上逐框读错字 1–3%，本地识别
+    3–7%，让模型看整页自己读 12–26% 还会编，所以不整页读；
+  - 都不能看图时用本地识别读到的字，只用识别把握大的（core.pdf_vector.classify 判断）。
+- 读出的字走和原位替换同一套正式翻译（统一核心：记忆库、术语、我的规则、检查和复查）。
+
+maple 12-06：这是固定步骤，不设开关、不给用户选项。读不出字、文本翻译模型不可用时，这一页照旧
+只给图像模型翻译要求。
+
+PdfPageTextListMixin 由 PdfImageTranslationRunner 用；用到的 core.pdf_image_translation 模块级
+名字写成 ``_pit.名字``（与其它 mixin 相同）。
+"""
+
+# pyright: reportGeneralTypeIssues=false
+
+from __future__ import annotations
+
+import html
+import json
+import re
+import shutil
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from loguru import logger
+
+from core.formats.pdf.pdf_image_list_prompt import one_line
+from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
+
+if TYPE_CHECKING:
+    from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner, PdfPageRecord  # noqa: F401
+
+# 读页面用的分辨率（与原位替换相同：行的坐标按这个分辨率的像素算）
+READ_DPI = 200.0
+# 发给看图模型的页图，长边最多这么多像素
+READ_IMAGE_LONG_SIDE = 2048
+# 看图读字一页最多等多久（实验里文本翻译模型一页 1–2.5 分钟）
+READ_TIMEOUT_SECONDS = 240.0
+# 看图逐框读一次最多问这么多个框（实验里重度模糊的报告页约 100 行一次问完，1–2.5 分钟）；行更多的
+# 页（图纸）分组同时问，免得一次超时
+MAX_BOXES_PER_READ = 120
+# 清单太长时截断（gpt-image 的提示词上限约 3 万字符，留出规则的位置）
+MAX_LIST_CHARS = 24000
+
+READ_BOXES_PROMPT = (
+    "You are an OCR engine for scanned documents. Image 1 is the page. Image 2 is the same page with numbered red "
+    "boxes around each detected text line. For every box id, write exactly the text printed inside that box on the "
+    "page (use image 1 to read it; image 2 only shows where the box is). A local OCR reading is given for each box "
+    "as a hint; it may be wrong. Copy characters exactly; do not translate or convert Simplified/Traditional Chinese. "
+    "Never guess, extrapolate, or borrow digits from another box to fill characters hidden by a watermark, stamp, or "
+    "line. Set \"unsure\": true when you cannot read it with confidence or any digit/word is obstructed. Return only "
+    "JSON: {\"boxes\": [{\"id\": 1, \"text\": \"...\", \"unsure\": false}, ...]}\nBoxes (id: local reading):\n"
+)
+
+# PyMuPDF 和文字识别子进程不宜多线程同时用：本地读页这一段一次一页（发请求、翻译不锁）
+_LOCAL_LOCK = threading.Lock()
+
+AskFn = Callable[[str, str, list[Path]], str]
+
+
+# ── 读这一页的字 ─────────────────────────────────────────────────────────────
+
+
+def make_page_pdf(dest: Path, *, source_pdf: Path | None = None, page_index: int = 0,
+                  image_path: Path | None = None) -> Path:
+    """这一页单独存成一页 PDF：PDF 取第 page_index 页；单独的图片包成一页（core.pdf_screenshot）。"""
+    from core.formats.pdf.pdf_vector.common import fitz
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if image_path is not None:
+        from core.formats.pdf.pdf_screenshot import wrap_image_as_pdf
+
+        wrap_image_as_pdf(image_path, dest)
+        return dest
+    with fitz.open(source_pdf) as src:
+        one = fitz.open()
+        try:
+            one.insert_pdf(src, from_page=page_index, to_page=page_index)
+            one.save(dest)
+        finally:
+            one.close()
+    return dest
+
+
+def read_rows(page_pdf: Path, work_dir: Path, *, ocr_reader: Any = None, tesseract: str | None = None,
+              tesseract_languages: list[str] | None = None, source_pdf: Path | None = None,
+              page_index: int = 0) -> tuple[list[dict], str]:
+    """这一页的行（文字层 + 识别出的线条字、扫描字，段落已合并）和看出来的原文语言。
+
+    识别组件的用法与原位替换相同（core.pdf_vector.runner.translate_page_inplace）。"""
+    import os
+
+    from core.formats.pdf.pdf_vector import extract
+    from core.formats.pdf.pdf_vector.common import fitz
+    from core.formats.pdf.pdf_vector.runner import _PACKS, _READER_SCRIPTS, NON_LATIN_LANGS, guess_language, ocr_languages
+
+    with fitz.open(page_pdf) as doc:
+        page_lang = guess_language([doc[0].get_text()], fallback="")
+    source_lang = page_lang or "fr"
+    available = frozenset(getattr(ocr_reader, "packs", None) or ())
+    if not page_lang:
+        packs: tuple[str, ...] = tuple(sorted(available))
+        own = ""
+    else:
+        packs = (_PACKS[page_lang],) if _PACKS.get(page_lang) in available else ()
+        own = packs[0] if packs else ""
+    latin_source = source_lang not in NON_LATIN_LANGS
+    use_reader = ocr_reader is not None and (latin_source or source_lang in _READER_SCRIPTS or bool(packs))
+    # 与原位替换相同：reader(gray, progress) 调识别组件，只用这一页语言的识别包
+    reader = partial(ocr_reader, packs=packs, own=own) if use_reader and ocr_reader is not None else None
+    langs = ""
+    if tesseract and latin_source and not use_reader:
+        langs = ocr_languages(source_lang, tesseract_languages)
+    exe = tesseract if langs else None
+    cache_source = source_pdf if source_pdf is not None else page_pdf
+    cache_page_index = int(page_index) if source_pdf is not None else 0
+    info = get_or_build_pdf_page_extract(
+        cache_source,
+        page_index=cache_page_index,
+        page_pdf=page_pdf,
+        dpi=READ_DPI,
+        ocr_reader=ocr_reader if use_reader else None,
+        tesseract=exe,
+        ocr_packs=packs,
+        ocr_own=own,
+        ocr_langs=langs or "eng",
+        rotations=(0, 90, 270),
+        scan_page=False,
+        builder=lambda: extract.run(
+            page_pdf,
+            work_dir / "extract",
+            READ_DPI,
+            langs or "eng",
+            (0, 90, 270),
+            max(2, (os.cpu_count() or 4) - 2),
+            exe,
+            reader=reader,
+        ),
+    )
+    rows = list(info.get("rows") or [])
+    if use_reader and not page_lang:
+        # 文字层看不出语言（扫描页）：按识别出来的字定
+        source_lang = guess_language([r.get("source_text", "") for r in rows], fallback=source_lang)
+    if _text_layer_is_invisible(page_pdf):
+        # 扫描仪做过文字识别的「可搜索 PDF」：看得见的是图，文字层是扫描仪认的字，可能认错。标出来，
+        # 有看图模型时和本地识别的行一样逐框再读（_build_page_text_pairs）
+        for row in rows:
+            if row.get("origin") == "native":
+                row["invisible_text"] = True
+    return rows, source_lang
+
+
+def _text_layer_is_invisible(page_pdf: Path) -> bool:
+    """这一页的文字层几乎都看不见（渲染模式 3 或全透明）：扫描件上叠的文字识别结果。"""
+    from core.formats.pdf.pdf_vector.common import fitz
+
+    visible = hidden = 0
+    with fitz.open(page_pdf) as doc:
+        for span in doc[0].get_texttrace():
+            count = len(span.get("chars", ()))
+            if span.get("type") == 3 or span.get("opacity", 1) <= 0:
+                hidden += count
+            else:
+                visible += count
+    return hidden >= 20 and hidden > visible * 4
+
+
+def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
+    """没装「PDF 处理组件」时的保底：只取这一页的文字层（PDF 库 pdfium），一行一条。
+
+    pdfium 不能在两个线程里同时用（任务线程同时在渲染页面），所以只在任务线程里调
+    （PdfPageTextListMixin._prefetch_page_text_layer），不在出图的线程里调。"""
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(str(source_pdf))
+    try:
+        page = doc[page_index]
+        try:
+            textpage = page.get_textpage()
+            try:
+                text = textpage.get_text_bounded()
+            finally:
+                textpage.close()
+        finally:
+            page.close()
+    finally:
+        doc.close()
+    return [{"source_text": line.strip(), "origin": "native", "display_rotation": 0}
+            for line in str(text or "").splitlines() if line.strip()]
+
+
+# ── 看图模型逐框读 ───────────────────────────────────────────────────────────
+
+
+def box_images(page_pdf: Path, rows: list[dict], work_dir: Path,
+               long_side: int = READ_IMAGE_LONG_SIDE) -> tuple[Path, Path]:
+    """给看图模型的两张图：这一页，和同一页上框出每行字并标了号（从 1 起，与 rows 的顺序一致）。"""
+    from PIL import Image, ImageDraw, ImageFont
+
+    from core.formats.pdf.pdf_vector.common import fitz
+
+    with fitz.open(page_pdf) as doc:
+        page = doc[0]
+        longest_pt = max(page.rect.width, page.rect.height) or 1.0
+        dpi = min(READ_DPI, long_side * 72.0 / longest_pt)
+        pix = page.get_pixmap(matrix=fitz.Matrix(dpi / 72.0, dpi / 72.0), alpha=False)
+        image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    page_png = work_dir / "page.png"
+    boxes_png = work_dir / "boxes.png"
+    image.save(page_png)
+    scale = dpi / READ_DPI
+    marked = image.copy()
+    draw = ImageDraw.Draw(marked)
+    font_size = max(12, round(18 * scale * 1.2))
+    font = ImageFont.load_default(size=font_size)
+    for number, row in enumerate(rows, 1):
+        x0, y0, x1, y1 = (float(v) * scale for v in row["display_box"])
+        draw.rectangle([x0, y0, x1, y1], outline=(230, 0, 0), width=2)
+        draw.text((x0, max(0.0, y0 - font_size - 2)), str(number), fill=(230, 0, 0), font=font)
+    marked.save(boxes_png)
+    return page_png, boxes_png
+
+
+def parse_box_reply(text: str) -> dict[int, tuple[str, bool]]:
+    """看图模型的回答 → {框号: (读出的字, 读不准)}；解析不出来时为空。"""
+    reply = str(text or "").strip()
+    # 整段就是 JSON；不是时取其中最外层的 {...}，再不行取 [...]（模型有时在前后加话、加代码块）
+    candidates = [reply] + [m.group(0) for m in (re.search(r"\{.*\}", reply, re.S), re.search(r"\[.*\]", reply, re.S))
+                            if m]
+    data: Any = None
+    for candidate in candidates:
+        try:
+            data = json.loads(candidate)
+            break
+        except (ValueError, TypeError) as exc:
+            logger.debug(f"[PDF] 看图读字的回答不是 JSON：{exc!r}")
+    items = data.get("boxes") if isinstance(data, dict) else data
+    out: dict[int, tuple[str, bool]] = {}
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        raw_id = item.get("id")
+        if not isinstance(raw_id, (int, str)):
+            continue
+        try:
+            number = int(raw_id)
+        except ValueError:
+            logger.debug(f"[PDF] 看图读字的回答里框号不是数字：{raw_id!r}")
+            continue
+        out[number] = (str(item.get("text") or ""), bool(item.get("unsure")))
+    return out
+
+
+def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask: AskFn) -> int:
+    """识别出来的行（origin 为 ocr）请看图模型逐框再读一遍，读出的字换掉本地识别的。返回换了几行。
+
+    「读不准」的也采用：实验里逐框读标了读不准的行，字仍有 94–99% 是对的，比交给图像模型自己
+    看强（它看不清就编）。行多的页（图纸）分成每组最多 MAX_BOXES_PER_READ 个框同时问。有一组没
+    答上来（超时、答非所问）时，答上来的组照样换上，再抛出那一组的错，调用方换下一个模型读剩下的。"""
+    targets = [r for r in rows if r.get("origin") == "ocr" and str(r.get("source_text") or "").strip()
+               and r.get("display_box")]
+    groups = [targets[start:start + MAX_BOXES_PER_READ] for start in range(0, len(targets), MAX_BOXES_PER_READ)]
+    if not groups:
+        return 0
+    images: list[tuple[Path, Path]] = []
+    with _LOCAL_LOCK:
+        for number, group in enumerate(groups, 1):
+            images.append(box_images(page_pdf, group, work_dir / f"boxes{number}"))
+
+    def read(index: int) -> dict[int, tuple[str, bool]]:
+        hints = "\n".join(f"{number}: {one_line(r['source_text'])}" for number, r in enumerate(groups[index], 1))
+        readings = parse_box_reply(ask(READ_BOXES_PROMPT + hints, "Read every box.", list(images[index])))
+        if not readings:
+            raise ValueError("看图模型没有按要求逐框回答")
+        return readings
+
+    from core.formats.pdf.pdf_image_number_guard import has_ocr_vision_digit_conflict
+    from core.prompt_cache import carry_meter
+
+    native_count = sum(1 for r in rows if r.get("origin") == "native")
+    mostly_native = native_count > len(targets)
+
+    replaced = 0
+    failure: BaseException | None = None
+    with ThreadPoolExecutor(max_workers=min(len(groups), 4)) as pool:
+        # 账本和计数器随线程带过去（线程池不继承 ContextVar）
+        futures = [pool.submit(carry_meter(read), index) for index in range(len(groups))]
+        for group, future in zip(groups, futures):
+            try:
+                readings = future.result()
+            except Exception as exc:  # noqa: BLE001 - keep the groups that were read, report the first failure
+                logger.debug(f"[PDF] 看图读字有一组没读成：{exc!r}")
+                failure = failure or exc
+                continue
+            for number, row in enumerate(group, 1):
+                text, unsure = readings.get(number, ("", False))
+                text = _unescape_reading(text, str(row.get("source_text") or ""))
+                if not text.strip():
+                    continue
+                ocr_text = str(row.get("source_text") or "")
+                ocr_score = float(row.get("ocr_score") or 0.0)
+                cleaned = text.strip()
+                row["ocr_text"] = ocr_text
+                row["source_text"] = cleaned
+                # 不再是「识别出来的」：按文字层的字一样判断要不要翻（core.pdf_vector.classify）
+                row["origin"] = "model_read"
+                # 电子排版 PDF（主体是文字层）里，本地 OCR 偶发框住的 1–2 字符无数字矢量符号
+                # （如公式里的 '=' / '_' / '□' / '二' / '一'）不是水印数字，不升级为页面级数字存疑警告。
+                tiny_graphic_ocr = mostly_native and len(ocr_text.strip()) <= 2 and not re.search(r"\d{2,}", ocr_text)
+                if unsure:
+                    row["model_read_unsure"] = True
+                    if not tiny_graphic_ocr and (
+                        re.search(r"\d[.,]\d|\d{2,}", cleaned) or re.search(r"\d[.,]\d|\d{2,}", ocr_text)
+                    ):
+                        row["unsure_numeric"] = True
+                if not tiny_graphic_ocr and has_ocr_vision_digit_conflict(
+                    ocr_text, cleaned, ocr_score=ocr_score, unsure=unsure
+                ):
+                    row["ocr_vision_digit_conflict"] = True
+                replaced += 1
+    if failure is not None:
+        raise failure
+    return replaced
+
+
+_HTML_ENTITY = re.compile(r"&(?:[a-zA-Z]{2,8}|#\d{1,6}|#x[0-9a-fA-F]{1,6});")
+
+
+def _unescape_reading(text: str, hint: str) -> str:
+    """看图模型读出的字里有 HTML 转义（「Method ……&nbsp;61」，GB50204 目录，事项 178）时还原成字，不换行空格
+    换成普通空格；本地识别读到的字本来就有这个转义的不动。开关 ``pdf_inplace_toc_entries``。"""
+    if "&" not in text or not _HTML_ENTITY.search(text):
+        return text
+    from core.internal_switches import PDF_INPLACE_TOC_ENTRIES, is_enabled
+
+    if not is_enabled(PDF_INPLACE_TOC_ENTRIES):
+        return text
+    return _HTML_ENTITY.sub(lambda m: m.group(0) if m.group(0) in hint
+                            else html.unescape(m.group(0)).replace("\u00a0", " "), text)
+
+
+# ── 翻译 ────────────────────────────────────────────────────────────────────
+
+
+def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lang: str, target_lang: str,
+                   memory: Any = None, memory_file: Path | str | None = None, memory_location: str = "",
+                   log: Any = None) -> list[tuple[str, str]]:
+    """和原位替换同一套正式翻译（统一核心），返回「原文 => 译文」清单：只收译好写回的行，同一原文只一条。
+
+    没译好的（review）和已是目标语言的字不进清单。数字、编号（keep_source）只在是从图上读出来的（扫描页逐框读、
+    本地识别）时以「原文 => 原文」进清单：模糊页上图像模型自己看会画错（#277 实验：门号 M0921 画成 M1021），
+    文字层页上的照原图就准，不放。"""
+    from core.formats.pdf.pdf_image_number_guard import check_translation_row
+    from core.formats.pdf.pdf_vector.classify import classify_and_translate
+
+    classify_and_translate(rows, translate=translate, profile=profile, source_lang=source_lang or "fr",
+                           memory=memory, memory_file=memory_file, memory_location=memory_location, log=log,
+                           target_lang=target_lang)
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    used = 0
+    for row in rows:
+        source = one_line(row.get("source_text", ""))
+        if row.get("unsure_numeric") or row.get("ocr_vision_digit_conflict"):
+            # 水印遮挡/识别存疑或与高置信度 OCR 数字冲突的行不进权威清单，免得图像模型照抄错数。
+            if row.get("decision") == "write" or _has_digits(source):
+                row.update(
+                    translation=row.get("source_text", ""),
+                    translation_source="none",
+                    decision="review",
+                    decision_reason="unsure_numeric",
+                )
+            continue
+        if _read_literal(row):
+            target = source
+        elif row.get("decision") == "write":
+            target = one_line(row.get("translation", ""))
+            if source == target:
+                continue
+            # 兜底：双向核对数字（缺失/改位/凭空多出）、吨↔公斤单位错换、凭空加注释句。
+            # 没过的改标需复核、不写入对照清单，避免图像模型照抄错数/错单位/自造句。
+            guard_issue = check_translation_row(
+                source,
+                target,
+                allow_review_accepted_digits=(row.get("decision_reason") == "model_review_accepted"),
+            )
+            if guard_issue is not None:
+                row.update(
+                    translation=row.get("source_text", ""),
+                    translation_source="none",
+                    decision="review",
+                    decision_reason=guard_issue.reason,
+                    review_note=guard_issue.detail,
+                )
+                continue
+        else:
+            continue
+        if not source or not target or source in seen:
+            continue
+        used += len(source) + len(target) + 4
+        if used > MAX_LIST_CHARS:
+            break
+        seen.add(source)
+        pairs.append((source, target))
+    return pairs
+
+
+def _has_digits(text: str) -> bool:
+    from core.formats.pdf.pdf_vector.common import numbers
+
+    return bool(numbers(text, dates=True))
+
+
+def _read_literal(row: dict) -> bool:
+    """从图上读出来的纯数字、编号（原样保留的那几类）。单个字母、圈号（轴号、识别的杂点）不放。
+    水印遮挡或识别存疑/冲突的数字不写入权威对照清单，避免图像模型按错数照抄。"""
+    if row.get("model_read_unsure") or row.get("unsure_numeric") or row.get("ocr_vision_digit_conflict"):
+        return False
+    text = str(row.get("source_text") or "").strip()
+    return (len(text) >= 2 and any(ch.isdigit() for ch in text)
+            and row.get("decision") == "keep_source"
+            and row.get("decision_reason") in {"retained_numeric", "retained_identifier"}
+            and row.get("origin") in {"model_read", "ocr"})
+
+
+def _build_check_context(
+    rows: list[dict],
+    *,
+    translation_pairs: list[tuple[str, str]] | None = None,
+    page_box_size: tuple[float, float] = (0.0, 0.0),
+) -> Any:
+    """把预读与预翻结果整理成重绘后核对用的基线（可靠原文、定稿句、预检疑点、未列清单的正文行数与源框）。"""
+    from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext
+
+    source_texts: list[str] = []
+    approved_targets: list[str] = []
+    source_boxes: list[dict[str, Any]] = []
+    unlisted_prose = 0
+    num_bad = 0
+    unit_bad = 0
+    invented_bad = 0
+    unsure_bad = 0
+
+    for row in rows:
+        source = one_line(row.get("source_text", ""))
+        if not source:
+            continue
+        origin = row.get("origin")
+        decision = row.get("decision")
+        reason = row.get("decision_reason")
+        unsure_num = bool(row.get("unsure_numeric") or row.get("ocr_vision_digit_conflict"))
+        display_box = row.get("display_box")
+        if display_box and len(display_box) == 4:
+            source_boxes.append(
+                {
+                    "source_text": source,
+                    "display_box": [float(v) for v in display_box],
+                    "display_rotation": int(row.get("display_rotation") or 0),
+                    "origin": str(origin or "ocr"),
+                    "unsure_numeric": bool(row.get("unsure_numeric")),
+                    "ocr_vision_digit_conflict": bool(row.get("ocr_vision_digit_conflict")),
+                }
+            )
+
+        if origin == "native":
+            source_texts.append(source)
+        elif origin == "model_read" and not unsure_num:
+            source_texts.append(source)
+        elif origin == "ocr" and decision in {"write", "keep_source"} and float(row.get("ocr_score") or 0.0) >= 0.75:
+            source_texts.append(source)
+
+        if _read_literal(row):
+            approved_targets.append(source)
+        elif decision == "write":
+            target = one_line(row.get("translation", ""))
+            if target:
+                approved_targets.append(target)
+        elif decision == "keep_source" and reason in {"already_target", "retained_by_model", "retained_numeric", "retained_identifier"}:
+            approved_targets.append(source)
+
+        if decision == "review":
+            if reason == "numeric_mismatch":
+                num_bad += 1
+            elif reason == "unit_mismatch":
+                unit_bad += 1
+            elif reason == "invented_text":
+                invented_bad += 1
+            elif reason == "unsure_numeric" or unsure_num:
+                unsure_bad += 1
+            if reason not in {"ocr_garbage", "ocr_short_fragment"} and sum(c.isalpha() for c in source) >= 6:
+                unlisted_prose += 1
+        elif unsure_num:
+            unsure_bad += 1
+
+    pre_issues: list[str] = []
+    if num_bad:
+        pre_issues.append(f"有 {num_bad} 处译文数字与原文不一致")
+    if unit_bad:
+        pre_issues.append(f"有 {unit_bad} 处单位（吨/公斤）与原文不一致")
+    if invented_bad:
+        pre_issues.append(f"有 {invented_bad} 处译文多出原文没有的说明句")
+    if unsure_bad:
+        pre_issues.append(f"有 {unsure_bad} 处水印遮挡或识别存疑的数字")
+
+    ocr_like = sum(1 for r in rows if r.get("origin") in {"ocr", "model_read"})
+    native_like = sum(1 for r in rows if r.get("origin") == "native")
+
+    return PageTextCheckContext(
+        source_texts=source_texts,
+        approved_targets=approved_targets,
+        pre_read_issues=pre_issues,
+        unlisted_prose_count=unlisted_prose,
+        has_ocr_source=(ocr_like > 0 and ocr_like >= native_like),
+        translation_pairs=list(translation_pairs or ()),
+        source_boxes=source_boxes,
+        source_box_page_size=page_box_size,
+    )
+
+
+# ── 任务里怎么用 ─────────────────────────────────────────────────────────────
+
+
+class PdfPageTextListMixin:
+    def _page_text_pairs(self: PdfImageTranslationRunner, page: PdfPageRecord, page_source: str, source_type: str,
+                         work_root: Path) -> list[tuple[str, str]]:
+        """这一页的「原文 => 译文」清单；读不出字、文本翻译模型不可用时为空（照旧只给翻译要求）。
+
+        同一页（用户点重新生成、截图原位替换不成改用图像模型）翻好过就不再读、不再翻；没翻出清单
+        （出错、请求失败、任务停下）时不记，下次用到再试。"""
+        if not page_source or self._stop_event.is_set():
+            return []
+        key = (page_source, int(page.page_number))
+        with self._page_text_lock:
+            cached = self._page_text_cache.get(key)
+        if cached is not None:
+            # 单页重新生成、截图原位替换不成改用图像模型时走这里：不再读、不再翻，但运行日志里也要看得到
+            self._log("INFO", f"{self._page_log_prefix(page)}沿用之前读好、翻好的 {len(cached)} 处文字，"
+                      "交给图像模型照着画")
+            return cached
+        work_dir = Path(work_root) / "page_text" / f"p{int(page.page_number):04d}"
+        try:
+            pairs = self._build_page_text_pairs(page, Path(page_source), source_type, work_dir)
+        except Exception as exc:  # noqa: BLE001 - the page still goes to the image model with the plain request
+            logger.debug(f"[PDF] 第 {page.page_number} 页先翻文字失败：{exc!r}")
+            self._log("INFO", f"{self._page_log_prefix(page)}先读字、翻好再画没有成功，"
+                      "这一页照旧只给图像模型翻译要求：" + _pit.user_facing_reason(exc, fallback="读字或翻译时出错。"))
+            return []
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
+            # 没读到字、出错的页也要交上（空的），等着写整份说明的页才不会白等（core/pdf_scan_scene.py）
+            self._scan_scene_offer(page_source, page)
+        if pairs and not self._stop_event.is_set():
+            with self._page_text_lock:
+                self._page_text_cache[key] = pairs
+        return pairs
+
+    def _prefetch_page_text_layer(self: PdfImageTranslationRunner, page: PdfPageRecord, page_source: str,
+                                  source_type: str) -> None:
+        """在任务线程里（交给出图线程之前）读好这一页的文字层：只在没装「PDF 处理组件」、要用 pdfium
+        保底时用。pdfium 不能两个线程同时用，任务线程同时在渲染别的页。"""
+        if (source_type != _pit.SOURCE_TYPE_PDF or not page_source or self._page_text_component_ready()
+                or (self._inplace_hooks or self._page_text_hooks) is None):
+            return
+        key = (str(page_source), int(page.page_number))
+        with self._page_text_lock:
+            if key in self._page_text_cache or key in self._page_text_layer_rows:
+                return
+        try:
+            rows = text_layer_rows(Path(page_source), int(page.page_number) - 1)
+        except Exception as exc:  # noqa: BLE001 - the page then goes to the image model with the plain request
+            logger.debug(f"[PDF] 第 {page.page_number} 页读文字层失败：{exc!r}")
+            return
+        with self._page_text_lock:
+            self._page_text_layer_rows[key] = rows
+
+    def _build_page_text_pairs(self: PdfImageTranslationRunner, page: PdfPageRecord, source: Path,
+                               source_type: str, work_dir: Path) -> list[tuple[str, str]]:
+        hooks = self._inplace_hooks or self._page_text_hooks
+        if hooks is None or hooks.translate is None:
+            return []
+        image_source = source_type == _pit.SOURCE_TYPE_IMAGE
+        prefix = self._page_log_prefix(page)
+        component_ready = self._page_text_component_ready()
+        if component_ready or not image_source:
+            # 扫描页逐框读字可能要几分钟：开头先说一声，运行日志不会长时间没动静、像出图卡住了
+            self._log("INFO", f"{prefix}先读这一页的字、翻好，再交给图像模型照着画……")
+        page_box_size: tuple[float, float] = (0.0, 0.0)
+        if component_ready:
+            with _LOCAL_LOCK:
+                page_pdf = make_page_pdf(
+                    work_dir / "page.pdf",
+                    source_pdf=None if image_source else source,
+                    page_index=int(page.page_number) - 1,
+                    image_path=Path(page.source_image_path) if image_source else None,
+                )
+                try:
+                    from core.formats.pdf.pdf_vector.common import fitz
+
+                    with fitz.open(page_pdf) as _pdoc:
+                        rect = _pdoc[0].rect
+                        scale = READ_DPI / 72.0
+                        page_box_size = (float(rect.width) * scale, float(rect.height) * scale)
+                except Exception as exc:  # noqa: BLE001 - optional box coordinate metadata
+                    logger.debug(f"[PDF] 读取单页边界尺寸失败：{exc!r}")
+                rows, source_lang = read_rows(
+                    page_pdf, work_dir, ocr_reader=getattr(hooks, "ocr_reader", None),
+                    tesseract=getattr(hooks, "tesseract", None),
+                    tesseract_languages=getattr(hooks, "tesseract_languages", None),
+                    source_pdf=Path(page.source_image_path) if image_source else source,
+                    page_index=0 if image_source else int(page.page_number) - 1,
+                )
+            hidden = [r for r in rows if r.get("invisible_text") and r.get("display_box")]
+            for row in hidden:
+                row["origin"] = "ocr"
+            had_ocr_rows = any(r.get("origin") == "ocr" for r in rows)
+            read_by = self._read_scanned_rows(rows, page_pdf, work_dir)
+            if read_by:
+                self._cache_page_reread_rows(str(source), int(page.page_number), rows)
+            elif had_ocr_rows and self._page_text_readers():
+                self._mark_page_reread_failed(str(source), int(page.page_number))
+            for row in hidden:
+                if row.get("origin") == "ocr":
+                    # 没有看图模型读：扫描仪认的字仍比让图像模型自己看准（实验里整页自己读错 12–26%）
+                    row["origin"] = "native"
+        elif not image_source:
+            with self._page_text_lock:
+                rows = self._page_text_layer_rows.pop((str(source), int(page.page_number)), None) or []
+            from core.formats.pdf.pdf_vector.runner import guess_language
+
+            source_lang = guess_language([r["source_text"] for r in rows], fallback="fr")
+            read_by = ""
+        else:
+            return []
+        if not rows or self._stop_event.is_set():
+            return []
+        native = sum(1 for r in rows if r.get("origin") == "native")
+        # 扫描件：前几页读完字后写一份整份说明，这一页等它写好再翻（core/pdf_scan_scene.py）
+        scene = self._scan_scene_after_reading(source, page, rows)
+        pairs = translate_rows(
+            rows,
+            translate=_pit._with_stop(hooks.translate, self._stop_event.is_set),
+            # 「自动识别场景」的说明与原位替换页同一规则（整份文件就是这一页时沿用，否则这一页自己写）
+            profile=(lambda _texts, scene=scene: scene) if scene else _pit._reuse_profile(
+                self._shared_document_profile(str(source), [page.page_number]), hooks.profile),
+            source_lang=source_lang,
+            target_lang=str(self._settings.pdf.target_lang or "zh"),
+            memory=getattr(hooks, "memory", None),
+            memory_file=source,
+            memory_location=f"第 {page.page_number} 页",
+            log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
+        )
+        how = "文字层" if native == len(rows) and not read_by else read_by or "本地文字识别"
+        check_ctx = _build_check_context(rows, translation_pairs=pairs, page_box_size=page_box_size)
+        with self._page_text_lock:
+            self._page_text_contexts[(str(source), int(page.page_number))] = check_ctx
+        if check_ctx.pre_read_issues:
+            self._log(
+                "WARN",
+                f"{prefix}{'；'.join(check_ctx.pre_read_issues)}，已标为需复核，未写入对照清单",
+            )
+        self._log(
+            "INFO",
+            f"{prefix}先读出 {len(rows)} 处文字（{how}），翻好 {len(pairs)} 处，交给图像模型照着画",
+        )
+        return pairs
+
+    def _page_text_check_context(self: PdfImageTranslationRunner, page: PdfPageRecord, page_source: str) -> Any:
+        """取回这一页预读字阶段留下的数字/单位/定稿句核对基线，没有时返回 None。"""
+        if not page_source:
+            return None
+        key = (str(page_source), int(page.page_number))
+        with self._page_text_lock:
+            return self._page_text_contexts.get(key)
+
+    def _mark_page_reread_failed(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int
+    ) -> None:
+        """记录预读字阶段看图逐框读字已失败的页，回退原图覆盖时避免重复等待同一次超时。"""
+        failed = getattr(self, "_page_reread_failed", None)
+        if failed is None:
+            return
+        with self._page_text_lock:
+            failed.add((str(source_path), int(page_number)))
+
+    def _reread_already_failed(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int
+    ) -> bool:
+        failed = getattr(self, "_page_reread_failed", None)
+        if failed is None:
+            return False
+        with self._page_text_lock:
+            return (str(source_path), int(page_number)) in failed
+
+    def _cache_page_reread_rows(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int, rows: list[dict]
+    ) -> None:
+        """把扫描页看图逐框读出的结果缓存起来，供重绘失败回退到原图覆盖时零额外调用复用。"""
+        cache = getattr(self, "_page_reread_cache", None)
+        if cache is None:
+            return
+        entries: list[dict[str, Any]] = []
+        for row in rows:
+            if row.get("origin") != "model_read" or not row.get("display_box"):
+                continue
+            entries.append(
+                {
+                    "box": tuple(float(v) for v in row["display_box"]),
+                    "ocr_text": str(row.get("ocr_text") or ""),
+                    "source_text": str(row.get("source_text") or ""),
+                    "model_read_unsure": bool(row.get("model_read_unsure")),
+                    "unsure_numeric": bool(row.get("unsure_numeric")),
+                    "ocr_vision_digit_conflict": bool(row.get("ocr_vision_digit_conflict")),
+                }
+            )
+        if entries:
+            with self._page_text_lock:
+                cache[(str(source_path), int(page_number))] = entries
+
+    def _apply_cached_reread(
+        self: PdfImageTranslationRunner, source_path: str, page_number: int, rows: list[dict]
+    ) -> bool:
+        """如果这一页在图像重绘前已经用看图模型逐框读过，直接按框复用读字结果，不重复花一次视觉调用。"""
+        cache = getattr(self, "_page_reread_cache", None)
+        if cache is None:
+            return False
+        with self._page_text_lock:
+            entries = list(cache.get((str(source_path), int(page_number))) or ())
+        if not entries:
+            return False
+        targets = [
+            row
+            for row in rows
+            if row.get("origin") == "ocr" and str(row.get("source_text") or "").strip() and row.get("display_box")
+        ]
+        if not targets:
+            return True
+        used: set[int] = set()
+        matched = 0
+        for row in targets:
+            box = tuple(float(v) for v in row["display_box"])
+            ocr_text = str(row.get("source_text") or "")
+            best_idx = -1
+            for idx, entry in enumerate(entries):
+                if idx in used or entry["ocr_text"] != ocr_text:
+                    continue
+                eb = entry["box"]
+                if len(eb) == 4 and len(box) == 4 and all(abs(a - b) <= 6.0 for a, b in zip(box, eb)):
+                    best_idx = idx
+                    break
+            if best_idx < 0:
+                continue
+            used.add(best_idx)
+            entry = entries[best_idx]
+            row["ocr_text"] = ocr_text
+            row["source_text"] = entry["source_text"]
+            row["origin"] = "model_read"
+            if entry["model_read_unsure"]:
+                row["model_read_unsure"] = True
+            if entry["unsure_numeric"]:
+                row["unsure_numeric"] = True
+            if entry["ocr_vision_digit_conflict"]:
+                row["ocr_vision_digit_conflict"] = True
+            matched += 1
+        return matched > 0 and matched >= max(1, int(len(targets) * 0.8))
+
+    def _read_scanned_rows(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
+                           work_dir: Path) -> str:
+        """识别出来的行请看图模型逐框再读：先文本翻译模型，不收图就换统一与复核模型。返回读字的模型；
+        都用不了时为空，留本地识别读到的字。"""
+        if not any(r.get("origin") == "ocr" for r in rows):
+            return ""
+        for label, config in self._page_text_readers():
+            if self._stop_event.is_set():
+                return ""
+
+            def ask(instructions: str, user_text: str, images: list[Path], config: Any = config) -> str:
+                from core import call_ledger
+                from core.formats.pdf.pdf_review import OpenAICompatiblePdfReviewClient
+
+                client = OpenAICompatiblePdfReviewClient(timeout_seconds=READ_TIMEOUT_SECONDS)
+                with call_ledger.external_call(
+                    "pdf_read", model=config.model, base_url=str(getattr(config, "base_url", "") or "")
+                ):
+                    return client.read_images(model_config=config, instructions=instructions,
+                                              user_text=user_text, images=images)
+
+            try:
+                read_boxes_with_model(rows, page_pdf, work_dir, ask)
+                return label
+            except Exception as exc:  # noqa: BLE001 - try the next model, then keep the local reading
+                logger.debug(f"[PDF] {label}看图读字失败：{exc!r}")
+                if self._reader_refuses_images(exc):
+                    with self._page_text_lock:
+                        self._page_text_readers_off.add(label)
+                    self._log("INFO", f"{label}不能识别图片，扫描页的字改由下一个能看图的模型读。", visible=False)
+        return ""
+
+    @staticmethod
+    def _reader_refuses_images(exc: BaseException) -> bool:
+        from core.image_input_check import looks_like_no_image_input
+        from core.formats.pdf.pdf_review import PdfReviewModelUnavailableError
+
+        return isinstance(exc, PdfReviewModelUnavailableError) or looks_like_no_image_input(exc)
+
+    def _page_text_readers(self: PdfImageTranslationRunner) -> list[tuple[str, Any]]:
+        """能看图读字的模型，按先后：文本翻译模型（一般便宜、量大）→ 统一与复核模型。
+
+        不支持看图的服务商、设置里测出「不能识别图片」的、这次任务里报过不收图的都跳过。"""
+        with self._page_text_lock:
+            if self._page_text_reader_configs is None:
+                self._page_text_reader_configs = _reader_configs(self._settings)
+            return [(label, config) for label, config in self._page_text_reader_configs
+                    if label not in self._page_text_readers_off]
+
+    def _page_text_component_ready(self: PdfImageTranslationRunner) -> bool:
+        """读页面要用的 PyMuPDF（「PDF 处理组件」）能不能用。只查一次；没装时只取文字层。"""
+        with self._page_text_lock:
+            if self._page_text_component_ok is None:
+                from core.formats.pdf.pdf_component import is_available
+
+                self._page_text_component_ok = bool(is_available(refresh=False))
+            return self._page_text_component_ok
+
+
+def _reader_configs(settings: Any) -> list[tuple[str, Any]]:
+    from core.image_input_check import IMAGE_INPUT_NO, IMAGE_INPUT_UNSEEN, image_input_verdict
+    from core.model_roles import (
+        ROLE_PDF_REVIEW,
+        ROLE_TRANSLATION,
+        provider_supports_capability,
+        resolve_effective_model_config,
+    )
+
+    configs: list[tuple[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for role, label in ((ROLE_TRANSLATION, "文本翻译模型"), (ROLE_PDF_REVIEW, "统一与复核模型")):
+        try:
+            config = resolve_effective_model_config(settings, role)
+        except Exception as exc:  # noqa: BLE001 - this role is simply not available for reading
+            logger.debug(f"[PDF] 看图读字：{label}的设置不可用：{exc!r}")
+            continue
+        if not config.model or not provider_supports_capability(config.provider, "vision_text"):
+            continue
+        if getattr(config, "mode", "cloud") == "cloud" and not config.api_key:
+            continue
+        if image_input_verdict(settings, config) in (IMAGE_INPUT_NO, IMAGE_INPUT_UNSEEN):
+            continue
+        same = (str(config.base_url or ""), str(config.model or ""), str(config.api_key or ""))
+        if same in seen:
+            # 审核模型跟随文本翻译模型时是同一个，不必再试一遍
+            continue
+        seen.add(same)
+        configs.append((label, config))
+    return configs
+
+
+import core.formats.pdf.pdf_image_translation as _pit  # noqa: E402  (mixin 读宿主模块的名字，与其它 mixin 相同)

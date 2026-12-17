@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from core.component_download import with_cdn_mirrors
-from core.ocr_component_install import _tessdata
+from core.formats.pdf.ocr_component_install import _tessdata
 
 NODES = ("cdn", "gcore", "fastly", "testingcf")
 

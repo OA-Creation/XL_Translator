@@ -19,9 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from docx import Document
 
-import core.pdf_word_route as route
-from core.pdf_word_fit import page_groups
-from core.pdf_word_rules import _strokes, pdf_rules
+import core.formats.pdf.pdf_word_route as route
+from core.formats.pdf.pdf_word_fit import page_groups
+from core.formats.pdf.pdf_word_rules import _strokes, pdf_rules
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"

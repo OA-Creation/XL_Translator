@@ -13,9 +13,9 @@ from unittest.mock import patch
 
 import pytest
 
-from core.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
-from core.pdf_image_translation import resolve_translated_pdf_output_paths
-from core.pdf_vector import find_cjk_font
+from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
+from core.formats.pdf.pdf_image_translation import resolve_translated_pdf_output_paths
+from core.formats.pdf.pdf_vector import find_cjk_font
 from settings import AppSettings
 from tests import test_pdf_inplace as inplace
 
@@ -26,7 +26,7 @@ pdfium = pytest.importorskip("pypdfium2")
 @pytest.fixture(autouse=True)
 def _layout_pages_follow_the_old_route(monkeypatch):
     # 合成的单行页算版式页；这里量文字页的段落重排 / Word 路线，不让它们先走原位替换
-    monkeypatch.setattr("core.pdf_routes.layout_inplace_first", lambda _settings: False)
+    monkeypatch.setattr("core.formats.pdf.pdf_routes.layout_inplace_first", lambda _settings: False)
 
 
 def _page(number: int, *, segment: int | None = None) -> SimpleNamespace:
@@ -103,7 +103,7 @@ class SideBySideTests(unittest.TestCase):
 
     def test_many_pages_keep_their_order_whatever_the_block_size(self):
         # 拼页按块进行（maple 2026-12-14）：块大小不影响页序、每页左右内容和页数。
-        import core.pdf_bilingual as bilingual
+        import core.formats.pdf.pdf_bilingual as bilingual
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -167,7 +167,7 @@ class BilingualTaskTests(unittest.TestCase):
     """整条 PDF 任务（转 Word 段 + 原位替换页）跑完，双语版按原文页序配对。"""
 
     def _run_mixed(self, extra):
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_word_route import WordRouteResult
 
         def fake_word(pdf_path, work_dir, final_path, settings, **kwargs):
             final_path.parent.mkdir(parents=True, exist_ok=True)
@@ -182,8 +182,8 @@ class BilingualTaskTests(unittest.TestCase):
             doc.save(pdf_path)
             return "word"
 
-        with patch("core.pdf_word_route.translate_pdf_via_word", fake_word), \
-                patch("core.pdf_word_route.docx_to_pdf", fake_docx_to_pdf):
+        with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", fake_word), \
+                patch("core.formats.pdf.pdf_word_route.docx_to_pdf", fake_docx_to_pdf):
             return inplace.InplaceTaskTests._run(
                 self, sizes=(inplace.A4, inplace.A4, inplace.A2), text=(True, True, True),
                 office=("word", "test"), extra=extra,
@@ -213,7 +213,7 @@ class BilingualTaskTests(unittest.TestCase):
         self.assertIn("屋面平面图", right)
         self.assertNotIn("Plan de toiture", right)
         # 任务结果里带着这份文件，任务中心才列得出来
-        from core.pdf_task_report import _file_record_to_result  # noqa: PLC0415
+        from core.formats.pdf.pdf_task_report import _file_record_to_result  # noqa: PLC0415
 
         self.assertEqual(_file_record_to_result(record)["bilingual_output"], str(bilingual))
         del runner
@@ -227,7 +227,7 @@ class BilingualTaskTests(unittest.TestCase):
 
 class ReviewRewriteRefreshTests(unittest.TestCase):
     def test_rewrite_rebuilds_the_bilingual_copy_from_the_new_translation(self):
-        from core.review_edit.pdf_rewrite import _refresh_bilingual_outputs
+        from core.formats.pdf.review_edit.pdf_rewrite import _refresh_bilingual_outputs
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

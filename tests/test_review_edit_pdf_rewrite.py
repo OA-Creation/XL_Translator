@@ -37,7 +37,7 @@ from core.model_roles import (
     SOURCE_INDEPENDENT,
     resolve_effective_model_config,
 )
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_NEEDS_REVIEW,
     SOURCE_TYPE_IMAGE,
@@ -48,9 +48,10 @@ from core.pdf_image_translation import (
     _PreparedPdfFile,
     max_page_generation_attempts,
 )
-from core.pdf_vector import InplaceHooks, find_cjk_font
+from core.formats.pdf.pdf_vector import InplaceHooks, find_cjk_font
 from core.review_edit import history as review_history
-from core.review_edit import pdf_ledger, pdf_rewrite, store
+from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite
+from core.review_edit import store
 from core.review_edit.rewrite import RewriteError
 from core.review_edit.surfaces import review_edit_supported, uses_generic_review_recorder
 from core.task_history import TaskHistoryStore
@@ -182,10 +183,10 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         runner._process_work_dir = process_dir
         with (
             patch("core.model_roles.get_key", return_value="secret"),
-            patch("core.pdf_word_route.word_route_available", return_value=True),
-            patch("core.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")),
-            patch("core.pdf_word_segments._word_page_problems", return_value={}),
-            patch("core.pdf_routes.layout_inplace_first", return_value=False),  # 合成单行页算版式页，这里量文字页路线
+            patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True),
+            patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")),
+            patch("core.formats.pdf.pdf_word_segments._word_page_problems", return_value={}),
+            patch("core.formats.pdf.pdf_routes.layout_inplace_first", return_value=False),  # 合成单行页算版式页，这里量文字页路线
         ):
             prepared = runner._prepare_pdf_files(output_dir=out_dir, app_managed=True)[0]
             runner._run_word_segments([prepared])
@@ -241,8 +242,8 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
 
         # 断言写回过程不触发任何提取/OCR/模型调用
         with (
-            patch("core.pdf_vector.extract.run", side_effect=AssertionError("写回禁止跑提取/OCR")),
-            patch("core.pdf_vector.classify.classify_and_translate", side_effect=AssertionError("写回禁止调模型")),
+            patch("core.formats.pdf.pdf_vector.extract.run", side_effect=AssertionError("写回禁止跑提取/OCR")),
+            patch("core.formats.pdf.pdf_vector.classify.classify_and_translate", side_effect=AssertionError("写回禁止调模型")),
         ):
             outcome = pdf_rewrite.rewrite(task_id)
 
@@ -331,7 +332,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             "numbers": {"failures": []},
             "unexpected_written_collisions": [],
         }
-        with patch("core.pdf_vector.qa.run", return_value=fake_bad_qa), self.assertRaises(RewriteError) as ctx:
+        with patch("core.formats.pdf.pdf_vector.qa.run", return_value=fake_bad_qa), self.assertRaises(RewriteError) as ctx:
             pdf_rewrite.rewrite(task_id)
         self.assertIn("图片有变化", str(ctx.exception))
         self.assertEqual(out_pdf.read_bytes(), before_bytes)
@@ -428,7 +429,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             return real_replace(src, dst)
 
         with (
-            patch("core.review_edit.pdf_rewrite.os.replace", side_effect=fail_on_compressed),
+            patch("core.formats.pdf.review_edit.pdf_rewrite.os.replace", side_effect=fail_on_compressed),
             self.assertRaises(RewriteError) as ctx,
         ):
             pdf_rewrite.rewrite(task_id)
@@ -562,7 +563,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         fkey, row = _find_row(ledger, "Plan de toiture")
         store.save_edits(task_id, {fkey: {row["key"]: store.CONFIRMED}})
 
-        with patch("core.pdf_vector.writeback.run", side_effect=AssertionError("仅标 CONFIRMED 不得触发 writeback.run")):
+        with patch("core.formats.pdf.pdf_vector.writeback.run", side_effect=AssertionError("仅标 CONFIRMED 不得触发 writeback.run")):
             outcome = pdf_rewrite.rewrite(task_id, task_manager=manager)
 
         self.assertEqual(outcome.written, [])
@@ -670,7 +671,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         fkey, row = _find_row(ledger, "Les semelles sont coulées")
         store.save_edits(task_id, {fkey: {row["key"]: "独立基础浇筑完成"}})
 
-        with patch("core.pdf_vector.extract.run", side_effect=AssertionError("截图写回不得跑 OCR")):
+        with patch("core.formats.pdf.pdf_vector.extract.run", side_effect=AssertionError("截图写回不得跑 OCR")):
             outcome = pdf_rewrite.rewrite(task_id)
 
         self.assertEqual(outcome.written, [out_png.name])
@@ -794,7 +795,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         store.save_edits(task_id, {fkey: {row["key"]: "校验测试"}})
 
         # 输出文件被占用时拦截
-        with patch("core.review_edit.pdf_rewrite._locked", return_value=True), self.assertRaises(
+        with patch("core.formats.pdf.review_edit.pdf_rewrite._locked", return_value=True), self.assertRaises(
             RewriteError
         ) as lock_err:
             pdf_rewrite.rewrite(task_id)

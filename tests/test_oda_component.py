@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api import cad_plugin as cad
-from core import oda_component_install as oda
+from core.formats.cad import oda_component_install as oda
 
 MACH_O = b"\xcf\xfa\xed\xfe" + b"\0" * 128
 DMG = b"\0" * 4096 + b"koly" + b"\0" * 508
@@ -265,7 +265,7 @@ def test_package_magic():
 
 
 def test_self_test_round_trips_a_drawing(monkeypatch, tmp_path):
-    from core import cad_translation
+    from core.formats.cad import cad_translation
 
     class Converter:
         def __init__(self, executable, timeout=600):

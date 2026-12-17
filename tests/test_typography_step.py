@@ -16,9 +16,9 @@ from docx import Document
 from openpyxl import load_workbook
 
 from core import typography_step
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
 from core.file_scanner import FileItem
-from core.pdf_vector import classify as ct
+from core.formats.pdf.pdf_vector import classify as ct
 from core.task_runner import DoneMsg, TaskRunner
 from core.word_document import WordFileItem, WordSegment
 from core.word_task_runner import WordTaskRunner

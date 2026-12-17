@@ -28,7 +28,7 @@ from core.model_roles import (
     SOURCE_INDEPENDENT,
     resolve_effective_model_config,
 )
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_MANIFEST_FILENAME,
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_STOPPED,
@@ -46,7 +46,7 @@ from core.pdf_image_translation import (
     max_page_generation_attempts,
     write_pdf_manifest_and_report,
 )
-from core.pdf_review import PdfPageReviewResult, PdfReviewIssue
+from core.formats.pdf.pdf_review import PdfPageReviewResult, PdfReviewIssue
 from core.task_runner import DoneMsg, StoppedMsg
 from settings import AppSettings
 from tests.test_pdf_image_translation import (
@@ -588,7 +588,7 @@ class AuditPdfLowSeverityTests(unittest.TestCase):
                 "core.model_roles.get_key",
                 return_value="secret",
             ), patch(
-                "core.pdf_image_translation.handle_api_concurrency_limit",
+                "core.formats.pdf.pdf_image_translation.handle_api_concurrency_limit",
                 side_effect=spy,
             ):
                 started = time.monotonic()
@@ -962,7 +962,7 @@ class AuditPdfThirdRoundTests(unittest.TestCase):
                 delivered_bytes = delivered.read_bytes()
                 _drain_all_messages(runner)
 
-                with patch("core.pdf_image_translation.shutil.copy2", copy2):
+                with patch("core.formats.pdf.pdf_image_translation.shutil.copy2", copy2):
                     self.assertTrue(runner.can_rerun_pages())
                     runner.rerun_page(relative_path=record.relative_path, page_number=1)
                     _await_rerun(self, runner)

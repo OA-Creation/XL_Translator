@@ -1,4 +1,4 @@
-"""几种方式都没通过检查的页挑毛病最轻的一份（core/pdf_route_pick.py）。"""
+"""几种方式都没通过检查的页挑毛病最轻的一份（core/formats/pdf/pdf_route_pick.py）。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core.pdf_babeldoc_check import (
+from core.formats.pdf.pdf_babeldoc_check import (
     LIST_JOINED_DETAIL,
     REASON_FRAMES,
     REASON_LIST,
@@ -18,9 +18,9 @@ from core.pdf_babeldoc_check import (
     REASON_UNTRANSLATED,
     PageVerdict,
 )
-from core.pdf_babeldoc_pages import PdfBabelDocPagesMixin
-from core.pdf_models import PdfFileRecord, PdfPageRecord
-from core.pdf_route_pick import (
+from core.formats.pdf.pdf_babeldoc_pages import PdfBabelDocPagesMixin
+from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord
+from core.formats.pdf.pdf_route_pick import (
     ROUTE_INPLACE,
     ROUTE_REFLOW,
     ROUTE_WORD,
@@ -106,7 +106,7 @@ def _setup(tmp_path: Path, inplace_reasons: list[str], *, reflow: list[str] | No
 def test_reflow_copy_is_used_when_it_is_the_least_bad(tmp_path):
     runner, prepared, record, page, check, checked = _setup(
         tmp_path, [REASON_TINY, REASON_SUBSCRIPTS], reflow=[REASON_TINY], word=[REASON_SUBSCRIPTS, REASON_LIST])
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
         runner._pick_least_bad_pages([prepared])          # the page loop may run again: checked once only
     assert checked == [("inplace.pdf", [1], {1: 1}, True)]
@@ -122,7 +122,7 @@ def test_word_copy_becomes_a_one_page_segment(tmp_path):
     runner, prepared, record, page, check, _checked = _setup(
         tmp_path, [REASON_UNTRANSLATED], reflow=[REASON_NUMBERS], word=[REASON_SUBSCRIPTS])
     record.word_segments = [{"segment": 4, "first_page": 2, "last_page": 3, "status": "done", "pdf_path": "x"}]
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
     assert page.word_requested and page.word_status == "done" and page.word_segment == 5
     assert record.word_segments[-1] == {"segment": 5, "first_page": 1, "last_page": 1, "docx_path": "p1.docx",
@@ -133,13 +133,13 @@ def test_word_copy_becomes_a_one_page_segment(tmp_path):
 
 def test_in_place_that_passes_or_is_lightest_stays(tmp_path):
     runner, prepared, _record, page, check, _checked = _setup(tmp_path, [], reflow=[REASON_TINY], word=None)
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
     assert page.inplace_requested and page.route_note == NOTE and runner.logs == []
 
     runner, prepared, _record, page, check, _checked = _setup(
         tmp_path, [REASON_SUBSCRIPTS], reflow=[REASON_TINY], word=[REASON_NUMBERS])
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
     assert page.inplace_requested and page.route_note.endswith("，用了问题最少的原位替换")
 
@@ -148,8 +148,8 @@ def test_stray_rules_are_dropped_from_the_copy_that_is_used(tmp_path):
     runner, prepared, _record, page, check, _checked = _setup(
         tmp_path, [REASON_RULES, REASON_SUBSCRIPTS], reflow=[REASON_RULES], word=[REASON_NUMBERS])
     dropped: list[tuple[int, str]] = []
-    with patch("core.pdf_babeldoc_check.check_pages", check), \
-            patch("core.pdf_route_pick._remove_stray_rules",
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check), \
+            patch("core.formats.pdf.pdf_route_pick._remove_stray_rules",
                   lambda _source, number, pdf: dropped.append((number, Path(pdf).name)) or 1):
         runner._pick_least_bad_pages([prepared])
     assert dropped == [(1, "reflow.pdf")] and page.babeldoc_status == "done"
@@ -157,8 +157,8 @@ def test_stray_rules_are_dropped_from_the_copy_that_is_used(tmp_path):
     runner, prepared, _record, page, check, _checked = _setup(
         tmp_path, [REASON_RULES], reflow=[REASON_RULES], word=[REASON_FRAMES])
     dropped.clear()
-    with patch("core.pdf_babeldoc_check.check_pages", check), \
-            patch("core.pdf_route_pick._remove_stray_rules",
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check), \
+            patch("core.formats.pdf.pdf_route_pick._remove_stray_rules",
                   lambda _source, number, pdf: dropped.append((number, Path(pdf).name)) or 1):
         runner._pick_least_bad_pages([prepared])
     assert dropped == [] and page.word_status == "done"
@@ -183,7 +183,7 @@ def test_a_rule_left_behind_is_removed_and_nothing_else(tmp_path):
     # 讲义第 14 页段落重排：½ 挪走了，原来的分数线成了练习框右边一小段孤立的「−」
     import pymupdf
 
-    from core.pdf_route_pick import _remove_stray_rules
+    from core.formats.pdf.pdf_route_pick import _remove_stray_rules
 
     overline = (100.0, 107.0, 90.0)   # Ā 的上划线
     underline = (60.0, 75.0, 152.0)   # 还贴着字的那条
@@ -205,7 +205,7 @@ def test_a_page_not_rerouted_without_copies_is_not_checked(tmp_path):
     # 不是换过来的原位替换页（没有 route_note、也没有另存的两份）：和以前一样不查
     runner, prepared, _record, page, check, checked = _setup(tmp_path, [REASON_TINY], reflow=None, word=None)
     page.route_note = ""
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
     assert checked == [] and not page.route_review
 
@@ -266,7 +266,7 @@ def test_squeezed_reflow_list_loses_the_tie_to_in_place(tmp_path):
     runner, prepared, _record, page, check, _checked = _setup(
         tmp_path, [REASON_LIST], reflow=[REASON_LIST], word=None, reflow_joined=True,
         inplace_details=["list markers 7 -> 3"])
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
     assert page.inplace_requested and page.route_note.endswith("，用了问题最少的原位替换")
 
@@ -274,7 +274,7 @@ def test_squeezed_reflow_list_loses_the_tie_to_in_place(tmp_path):
     runner, prepared, _record, page, check, _checked = _setup(
         tmp_path, [REASON_LIST], reflow=[REASON_LIST], word=None, reflow_joined=True,
         inplace_details=[f"{LIST_JOINED_DETAIL}: ['2.']"])
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
     assert not page.inplace_requested and page.babeldoc_status == "done"
 
@@ -291,7 +291,7 @@ def test_the_kept_reflow_copy_remembers_whether_list_items_were_squeezed(tmp_pat
 def test_issue_pages_finds_the_page_of_each_word_issue(tmp_path):
     import fitz
 
-    from core.pdf_word_segments import _issue_pages
+    from core.formats.pdf.pdf_word_segments import _issue_pages
 
     doc = fitz.open()
     for text in ("Fes le, 06 decembre 2026 Monsieur le Directeur", "Prix Unitaire H.T en Dhs total general"):
@@ -305,16 +305,16 @@ def test_issue_pages_finds_the_page_of_each_word_issue(tmp_path):
 
 def test_fallback_in_place_without_other_copies_is_checked_too(tmp_path):
     # maple 12-07：换了方式、新方式过了检查才不算复核。没有另存的段落重排、Word 可比时，改用的原位替换也查
-    from core.pdf_task_report import record_review_reasons
+    from core.formats.pdf.pdf_task_report import record_review_reasons
 
     runner, prepared, record, page, check, checked = _setup(tmp_path, [], reflow=None, word=None)
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
     assert checked == [("inplace.pdf", [1], {1: 1}, True)]
     assert not page.route_review and page.route_note == NOTE and record_review_reasons(record) == []
 
     runner, prepared, record, page, check, _checked = _setup(tmp_path, [REASON_TINY], reflow=None, word=None)
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
     assert page.route_review and page.inplace_requested
     assert page.route_note.endswith("；改用的原位替换也没通过检查（字缩得太小）"), page.route_note
@@ -327,7 +327,7 @@ def test_a_check_that_errors_leaves_the_rerouted_page_for_review(tmp_path):
     def broken(*_args, **_kwargs):
         raise RuntimeError("boom")
 
-    with patch("core.pdf_babeldoc_check.check_pages", broken):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", broken):
         runner._pick_least_bad_pages([prepared])
     assert page.route_review and page.inplace_requested and page.route_note == NOTE
 
@@ -339,7 +339,7 @@ def test_stop_ends_the_page_checks_and_unchecked_pages_keep_their_review_mark(tm
     runner, prepared, _record, page, check, checked = _setup(tmp_path, [], reflow=[REASON_TINY], word=None)
     runner._stop_event = threading.Event()
     runner._stop_event.set()
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._pick_least_bad_pages([prepared])
     assert checked == []
     assert page.route_review is True and page.inplace_requested and page.route_note == NOTE

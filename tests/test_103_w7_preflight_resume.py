@@ -19,15 +19,15 @@ from api.surfaces.pdf import (
     probe_pdf_page_composition,
 )
 from api.task_contracts import REASON_NEEDS_CONFIRMATION, TaskInputError, TaskOptions
-from core.cad_scan import PROXY_ENTITY_WARNING, probe_cad_proxy, scan_dxf_proxy_entities
-from core.cad_task_runner import CadTaskRunner
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
+from core.formats.cad.cad_scan import PROXY_ENTITY_WARNING, probe_cad_proxy, scan_dxf_proxy_entities
+from core.formats.cad.cad_task_runner import CadTaskRunner
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
 from core.legacy_office_converter import (
     convert_legacy_office_silent,
     probe_legacy_office_converter,
 )
-from core.pdf_models import PdfFileItem, PdfScanResult, SOURCE_TYPE_PDF
-from core.pdf_routes import PageKindCounts
+from core.formats.pdf.pdf_models import PdfFileItem, PdfScanResult, SOURCE_TYPE_PDF
+from core.formats.pdf.pdf_routes import PageKindCounts
 from core.translation_core import resume_ledger
 from core.translation_core.drawing_flow import attach_resume_ledger
 from settings import AppSettings
@@ -342,7 +342,7 @@ def test_b05_pdf_page_composition_human_summary_formats_and_probes(tmp_path: Pat
     items = [
         PdfFileItem(path=fake_pdf, name="spec.pdf", size_kb=100.0, page_count=18, source_type=SOURCE_TYPE_PDF),
     ]
-    with patch("core.pdf_routes.count_page_kinds", return_value=PageKindCounts(text=14, drawing=0, scan=4)):
+    with patch("core.formats.pdf.pdf_routes.count_page_kinds", return_value=PageKindCounts(text=14, drawing=0, scan=4)):
         info = probe_pdf_page_composition(items, budget_seconds=0.9)
     assert info["text_page_count"] == 14
     assert info["scan_page_count"] == 4
@@ -350,8 +350,8 @@ def test_b05_pdf_page_composition_human_summary_formats_and_probes(tmp_path: Pat
 
     raw_scan = PdfScanResult(root=tmp_path, include_images=False, items=items)
     with (
-        patch("core.pdf_image_translation.scan_pdf_sources", return_value=raw_scan),
-        patch("core.pdf_routes.count_page_kinds", return_value=PageKindCounts(text=14, drawing=0, scan=4)),
+        patch("core.formats.pdf.pdf_image_translation.scan_pdf_sources", return_value=raw_scan),
+        patch("core.formats.pdf.pdf_routes.count_page_kinds", return_value=PageKindCounts(text=14, drawing=0, scan=4)),
     ):
         scanned = PdfSurface().scan_sources(tmp_path, SimpleNamespace(include_images=False))
         summary = scanned.summary

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_geometry import (
+from core.formats.cad.cad_geometry import (
     Viewport as _Viewport,
     estimate_text_width,
     viewport_segments as _viewport_segments,

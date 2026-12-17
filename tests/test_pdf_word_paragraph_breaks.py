@@ -24,7 +24,7 @@ def _paragraph(*parts: str) -> str:
 
 class SplitAtIndentedBreaksTests(unittest.TestCase):
     def _merged(self, *parts: str) -> list[str]:
-        from core.pdf_word_route import merge_wrapped_lines
+        from core.formats.pdf.pdf_word_route import merge_wrapped_lines
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -47,7 +47,7 @@ class SplitAtIndentedBreaksTests(unittest.TestCase):
         self.assertEqual(texts, ["If C is unsatisfiable, then A is equivalent to B."])
 
     def test_split_paragraph_keeps_spacing_before_only_on_the_first(self) -> None:
-        from core.pdf_word_paragraph_breaks import split_at_indented_breaks
+        from core.formats.pdf.pdf_word_paragraph_breaks import split_at_indented_breaks
 
         p = parse_xml(_paragraph("first part", "BR", "TAB", "Second part"))
         body = parse_xml(f'<w:body {nsdecls("w")}/>')

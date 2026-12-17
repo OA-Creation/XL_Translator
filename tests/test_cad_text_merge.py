@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_text_merge import join_lines, split_translation
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline, _parse_dxf
+from core.formats.cad.cad_text_merge import join_lines, split_translation
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline, _parse_dxf
 
 
 def _dxf(*pairs):

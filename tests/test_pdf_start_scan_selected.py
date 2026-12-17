@@ -13,7 +13,7 @@ from unittest import mock
 
 import fitz
 
-import core.pdf_image_translation as pit
+import core.formats.pdf.pdf_image_translation as pit
 from api.surfaces.pdf import PdfSurface
 from api.task_contracts import TaskOptions
 

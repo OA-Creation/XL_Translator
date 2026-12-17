@@ -23,7 +23,9 @@ from fastapi.testclient import TestClient
 
 import settings as settings_module
 from api.app import create_app
-from core import cad_parse_cache, diagnostics, feedback, maintenance, parse_cache, pdf_routes, tm_manager
+from core.formats.cad import cad_parse_cache
+from core import diagnostics, feedback, maintenance, parse_cache, tm_manager
+from core.formats.pdf import pdf_routes
 from core.document_config import build_document_config_export_payload
 from core.model_config import build_model_config_export_payload
 from core.source_stats import SOURCE_STATS_MEMO
@@ -1084,7 +1086,7 @@ def test_maintenance_finds_and_clears_legacy_cad_cache_without_explicit_cad_impo
         "import sys\n"
         "from pathlib import Path\n"
         "from core import maintenance\n"
-        "cad_mods = [m for m in sys.modules if m.startswith('core.cad_')]\n"
+        "cad_mods = [m for m in sys.modules if m.startswith('core.formats.cad')]\n"
         "assert not cad_mods, f'importing maintenance unexpectedly imported CAD modules: {cad_mods}'\n"
         f"legacy = Path({str(legacy_dir)!r})\n"
         "cleared = maintenance.clear_parse_cache()\n"
@@ -1094,7 +1096,7 @@ def test_maintenance_finds_and_clears_legacy_cad_cache_without_explicit_cad_impo
         "(legacy / 'stale2.dxf').write_bytes(b'legacy dxf 2')\n"
         "maintenance.reset_all_local_data()\n"
         "assert not legacy.exists(), 'reset_all_local_data left legacy cad-dxf-v1 behind'\n"
-        "cad_mods_after_clear = [m for m in sys.modules if m.startswith('core.cad_')]\n"
+        "cad_mods_after_clear = [m for m in sys.modules if m.startswith('core.formats.cad')]\n"
         "assert not cad_mods_after_clear, (\n"
         "    f'clear_parse_cache/reset_all_local_data imported CAD modules: {cad_mods_after_clear}'\n"
         ")\n"
@@ -1104,8 +1106,8 @@ def test_maintenance_finds_and_clears_legacy_cad_cache_without_explicit_cad_impo
         f"assert overview['enabled'] is {expected_enabled!r}, f'unexpected enabled flag: {{overview}}'\n"
         "assert overview['entry_count'] == 1, f'expected 1 legacy entry counted, got {overview}'\n"
         f"assert overview['size_bytes'] == {len(payload)}, f'expected exact legacy size, got {{overview}}'\n"
-        "assert 'core.cad_parse_cache' not in sys.modules\n"
-        "assert 'core.cad_cache' not in sys.modules\n"
+        "assert 'core.formats.cad.cad_parse_cache' not in sys.modules\n"
+        "assert 'core.formats.cad.cad_cache' not in sys.modules\n"
     )
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
 
@@ -1140,7 +1142,7 @@ def test_parse_cache_clear_all_clears_legacy_cad_cache_without_cad_import(
         "import sys\n"
         "from pathlib import Path\n"
         "from core import parse_cache\n"
-        "cad_mods = [m for m in sys.modules if m.startswith('core.cad_')]\n"
+        "cad_mods = [m for m in sys.modules if m.startswith('core.formats.cad')]\n"
         "assert not cad_mods, f'parse_cache unexpectedly imported CAD modules: {cad_mods}'\n"
         f"assert parse_cache.parse_cache_enabled() is {expected_enabled!r}\n"
         f"legacy = Path({str(legacy_dir)!r})\n"
@@ -1149,7 +1151,7 @@ def test_parse_cache_clear_all_clears_legacy_cad_cache_without_cad_import(
         "removed = parse_cache.clear_all_parse_caches()\n"
         "assert removed >= 1, f'expected removed >= 1, got {removed}'\n"
         "assert not legacy.exists(), 'clear_all_parse_caches left legacy cad-dxf-v1 behind'\n"
-        "cad_mods_after = [m for m in sys.modules if m.startswith('core.cad_')]\n"
+        "cad_mods_after = [m for m in sys.modules if m.startswith('core.formats.cad')]\n"
         "assert not cad_mods_after, f'clear_all_parse_caches imported CAD modules: {cad_mods_after}'\n"
     )
     subprocess.run([sys.executable, "-c", code], env=env, check=True)

@@ -28,9 +28,37 @@ def _git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
-def _changed_python_files(base: str) -> list[str]:
-    out = _git("diff", "--name-only", "--diff-filter=AMR", base, "--", "*.py")
-    return [path for path in out.splitlines() if path and not path.startswith(SKIP_PREFIXES)]
+def _changed_python_files(base: str) -> tuple[list[str], list[str], dict[str, str]]:
+    """返回 (now_paths, before_paths, new_to_old_rename_map)。
+
+    用 `-M --name-status --diff-filter=AMR` 仅跟踪新增/修改/重命名（删除文件 D 不计入基线，
+    避免删掉老文件抵消别处新增的类型错误）：把业务文件重命名到新路径时，在基线工作树里按
+    旧路径查 pyright，避免把原样带过去的老错误误算成新增。
+    """
+    out = _git("diff", "-M", "--name-status", "--diff-filter=AMR", base, "--", "*.py")
+    now_paths: list[str] = []
+    before_paths: list[str] = []
+    rename_map: dict[str, str] = {}
+    for line in out.splitlines():
+        if not line:
+            continue
+        parts = line.split("\t")
+        status = parts[0]
+        if status.startswith("R") and len(parts) >= 3:
+            old, new = parts[1], parts[2]
+            if not new.startswith(SKIP_PREFIXES):
+                now_paths.append(new)
+                if not old.startswith(SKIP_PREFIXES):
+                    before_paths.append(old)
+                    rename_map[new] = old
+        elif status == "A" and len(parts) >= 2:
+            if not parts[1].startswith(SKIP_PREFIXES):
+                now_paths.append(parts[1])
+        elif len(parts) >= 2:
+            if not parts[1].startswith(SKIP_PREFIXES):
+                before_paths.append(parts[1])
+                now_paths.append(parts[1])
+    return now_paths, before_paths, rename_map
 
 
 def _errors(root: str, files: list[str]) -> dict[str, list[dict]]:
@@ -49,11 +77,13 @@ def _errors(root: str, files: list[str]) -> dict[str, list[dict]]:
         raise SystemExit(f"pyright 没有输出结果：\n{result.stdout[-2000:]}\n{result.stderr[-2000:]}")
     by_file: dict[str, list[dict]] = {path: [] for path in present}
     prefix = os.path.realpath(root) + os.sep
+    prefix_norm = os.path.normcase(prefix)
     for item in payload.get("generalDiagnostics", []):
         if item.get("severity") != "error":
             continue
         path = os.path.realpath(item["file"])
-        rel = path[len(prefix):] if path.startswith(prefix) else path
+        rel = path[len(prefix):] if os.path.normcase(path).startswith(prefix_norm) else path
+        rel = rel.replace("\\", "/")
         if rel in by_file:
             by_file[rel].append(item)
     return by_file
@@ -64,25 +94,26 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     base = _git("merge-base", argv[1], "HEAD").strip()
-    files = _changed_python_files(base)
-    if not files:
+    now_files, before_files, rename_map = _changed_python_files(base)
+    if not now_files and not before_files:
         print("通过：没有改到业务代码文件。")
         return 0
-    now = _errors(os.getcwd(), files)
+    now = _errors(os.getcwd(), now_files)
     with tempfile.TemporaryDirectory() as tmp:
         worktree = os.path.join(tmp, "base")
         _git("worktree", "add", "--detach", worktree, base)
         try:
-            before = _errors(worktree, files)
+            before = _errors(worktree, before_files)
         finally:
             _git("worktree", "remove", "--force", worktree)
-    # 比的是这批文件的总数：把代码从一个文件搬到新文件时，新文件的错误是从老文件带过来的，不算新增。
-    total_now = sum(len(now.get(path, [])) for path in files)
-    total_before = sum(len(before.get(path, [])) for path in files)
+    # 比的是这批文件的总数：把代码从一个文件搬到新文件（含 git mv 重命名）时，带过去的老错误不算新增。
+    total_now = sum(len(now.get(path, [])) for path in now_files)
+    total_before = sum(len(before.get(path, [])) for path in before_files)
     if total_now > total_before:
-        print(f"改过的 {len(files)} 个文件里，类型错误从 {total_before} 处变成 {total_now} 处：")
-        for path in files:
-            old_keys = Counter((e.get("rule"), e.get("message")) for e in before.get(path, []))
+        print(f"改过的 {len(now_files)} 个文件里，类型错误从 {total_before} 处变成 {total_now} 处：")
+        for path in now_files:
+            old_path = rename_map.get(path, path)
+            old_keys = Counter((e.get("rule"), e.get("message")) for e in before.get(old_path, []))
             for item in now.get(path, []):
                 key = (item.get("rule"), item.get("message"))
                 if old_keys[key] > 0:
@@ -95,7 +126,7 @@ def main(argv: list[str]) -> int:
             "确实是误报的，在那一行写 `# pyright: ignore[<规则名>]`。"
         )
         return 1
-    print(f"通过：改过的 {len(files)} 个文件里类型错误 {total_before} → {total_now} 处，没有变多。")
+    print(f"通过：改过的 {len(now_files)} 个文件里类型错误 {total_before} → {total_now} 处，没有变多。")
     return 0
 
 

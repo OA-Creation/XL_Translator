@@ -1,8 +1,8 @@
-"""重新生成「段落重排组件（BabelDOC）」的固定文件清单 core/babeldoc_component_manifest.py。
+"""重新生成「段落重排组件（BabelDOC）」的固定文件清单 core/formats/pdf/babeldoc_component_manifest.py。
 
 升级 BabelDOC 或它的依赖时在开发机上跑（要能连 PyPI 和 GitHub，装了 uv）：
 
-    python scripts/babeldoc_component_manifest.py            # 写 core/babeldoc_component_manifest.py
+    python scripts/babeldoc_component_manifest.py            # 写 core/formats/pdf/babeldoc_component_manifest.py
     python scripts/babeldoc_component_manifest.py --check    # 只核对，清单过期时退出 1
     python scripts/babeldoc_component_manifest.py --babeldoc-version 0.9.0   # 升版本：改本文件里的版本号再生成
 
@@ -37,10 +37,10 @@ from packaging import tags
 from packaging.utils import canonicalize_name, parse_wheel_filename
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "core" / "babeldoc_component_manifest.py"
+OUTPUT = ROOT / "core" / "formats" / "pdf" / "babeldoc_component_manifest.py"
 BABELDOC_VERSION = "0.8.2"
 
-# 「PDF 处理组件」里已有的，组件不再带一份（core/pdf_component_install.py 里的版本）。
+# 「PDF 处理组件」里已有的，组件不再带一份（core/formats/pdf/pdf_component_install.py 里的版本）。
 PDF_COMPONENT_PINS = {"numpy": "2.2.6", "opencv-python-headless": "4.10.0.84", "pymupdf": "1.28.2"}
 # 还支持 macOS 12 的最后一版（与文字识别组件相同）。
 EXTRA_PINS = {"onnxruntime": "1.19.2"}
@@ -198,7 +198,7 @@ def render(manifest: dict[str, list[dict]], assets: list[dict]) -> str:
         '"""「段落重排组件（BabelDOC）」的固定文件清单。',
         "",
         "由 scripts/babeldoc_component_manifest.py 生成，不要手改；升级时重新生成并把",
-        "core/babeldoc_component_install.py 的 MANIFEST_VERSION 加一。",
+        "core/formats/pdf/babeldoc_component_install.py 的 MANIFEST_VERSION 加一。",
         '"""',
         "from __future__ import annotations",
         "",
@@ -261,7 +261,7 @@ def main() -> int:
     if args.check:
         current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
         if current != text:
-            print("core/babeldoc_component_manifest.py is out of date", file=sys.stderr)
+            print("core/formats/pdf/babeldoc_component_manifest.py is out of date", file=sys.stderr)
             return 1
         return 0
     OUTPUT.write_text(text, encoding="utf-8")

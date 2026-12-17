@@ -10,8 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core import tm_manager
-from core.cad_review import _rows
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
+from core.formats.cad.cad_review import _rows
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
 from core.engine_dispatcher import translate_texts
 from core.term_session import DocumentTermMemory, merge_term_results
 from engines.base_engine import TranslationEngine
@@ -166,7 +166,7 @@ class CadTermMemoryTests(_IsolatedTm):
 class CadRunnerTermTests(_IsolatedTm):
     def test_runner_marks_the_file_and_reports_terms(self):
         import core.process_artifacts as process_artifacts
-        from core.cad_task_runner import CadTaskRunner
+        from core.formats.cad.cad_task_runner import CadTaskRunner
 
         engine = FakeEngine({"设备基础": "Fondation d'équipement"}, comply=False)
         source = self.root / "drawing.dxf"
@@ -216,7 +216,7 @@ class InplaceTermMemoryTests(_IsolatedTm):
         ]
 
     def _run(self, *, comply: bool):
-        from core.pdf_vector.classify import classify_and_translate
+        from core.formats.pdf.pdf_vector.classify import classify_and_translate
 
         prompts: list[str] = []
 
@@ -268,7 +268,7 @@ class InplaceTermMemoryTests(_IsolatedTm):
 
 class PdfWordRouteScopeTests(unittest.TestCase):
     def test_word_route_judges_scope_by_the_original_pdf(self):
-        from core import pdf_word_route
+        from core.formats.pdf import pdf_word_route
         from core.task_runner import DoneMsg
 
         captured = {}
@@ -352,7 +352,7 @@ class FreshDataDirTests(unittest.TestCase):
         self.assertEqual([item for item in logs if item[0] in {"WARN", "ERROR"}], [])
 
     def test_inplace_page_uses_memory_on_a_fresh_database(self):
-        from core.pdf_vector.classify import classify_and_translate
+        from core.formats.pdf.pdf_vector.classify import classify_and_translate
 
         class Engine(TranslationEngine):
             engine_name = "test/mock"

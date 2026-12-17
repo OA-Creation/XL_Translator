@@ -17,7 +17,7 @@ try:
 except ImportError:  # pragma: no cover - PyMuPDF is in requirements-test.txt
     pymupdf = None
 
-from core.pdf_word_grid import refine_tables_from_pdf
+from core.formats.pdf.pdf_word_grid import refine_tables_from_pdf
 
 # 原文：3 列 5 行，A、B 两列之间没有竖线，B 和 A&B 之间有一条
 _ROWS = [("A", "B", "AB"), ("T", "T", "T"), ("T", "F", "F"), ("F", "T", "F"), ("F", "F", "F")]

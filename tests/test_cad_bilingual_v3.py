@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from core.cad_bilingual_v3 import (
+from core.formats.cad.cad_bilingual_v3 import (
     DEFAULT_LAYER_LINEWEIGHT,
     DEFAULT_LAYER_TRUE_COLOR,
     MTEXT_BG_MASK_BORDER_OFFSET,
@@ -29,8 +29,8 @@ from core.cad_bilingual_v3 import (
     sanitize_companion_layer_name,
     strip_dxf_control_shells,
 )
-from core.cad_translation import DxfRecord
-from core.cad_writeback import (
+from core.formats.cad.cad_translation import DxfRecord
+from core.formats.cad.cad_writeback import (
     APP_NAME,
     MARK_ADDED,
     MARK_COMBINED,
@@ -627,7 +627,7 @@ def test_ensure_companion_layer_and_build_bilingual_mtext_and_leader():
 
 def test_c3_multiline_mtext_uses_glyph_height_wraps_to_ref_width_and_keeps_para_breaks(tmp_path, monkeypatch):
     """默认开关下（cad_layout_core=0），多行 MTEXT 走 C3 时保持原单行字高、按 41 折行并保留 \\P 换行。"""
-    from core.cad_translation import (
+    from core.formats.cad.cad_translation import (
         CadPipelineOptions,
         CadTextRun,
         CadTextUnit,

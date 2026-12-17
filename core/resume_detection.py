@@ -26,7 +26,7 @@ from core.output_dir_names import (
 )
 from core.language_registry import get_target_lang_display
 from core.output_metadata import read_translation_metadata
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     read_pdf_resume_manifest,
     reusable_pdf_pages,
 )

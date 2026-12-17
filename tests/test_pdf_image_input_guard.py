@@ -23,7 +23,7 @@ from core.api_scheduler import WeightedApiScheduler
 from core.image_generation import ImageModelUnavailableError
 from core.image_input_check import IMAGE_INPUT_NO
 from core.model_roles import ROLE_IMAGE, ROLE_PDF_REVIEW, SOURCE_INDEPENDENT, resolve_effective_model_config
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_PAGE_STATUS_SKIPPED_OVERSIZE,
     ROUTE_IMAGE,
     SOURCE_TYPE_PDF,
@@ -33,7 +33,7 @@ from core.pdf_image_translation import (
     max_page_generation_attempts,
     write_pdf_manifest_and_report,
 )
-from core.pdf_review import PdfPageReviewResult
+from core.formats.pdf.pdf_review import PdfPageReviewResult
 from settings import AppSettings
 from tests.test_pdf_image_translation import (
     _FakeImageClient,
@@ -109,11 +109,11 @@ class GuardRunTests(unittest.TestCase):
             patch.dict(sys.modules, {"pypdfium2": _fake_pdfium_module({"source.pdf": 3})}),
             patch("core.model_roles.get_key", return_value="secret"),
             patch(
-                "core.pdf_image_translation.save_image_input_verdict",
+                "core.formats.pdf.pdf_image_translation.save_image_input_verdict",
                 side_effect=lambda config, result, message, **kw: self.saved_verdicts.append((config, result, kw)),
             ),
             patch(
-                "core.pdf_image_translation.save_role_availability",
+                "core.formats.pdf.pdf_image_translation.save_role_availability",
                 side_effect=lambda config, role, **kw: self.saved_roles.append((config, role, kw)),
             ),
         ):

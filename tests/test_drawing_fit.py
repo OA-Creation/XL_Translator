@@ -1,7 +1,8 @@
 """中性包 core.drawing 的导出、缩放档位行为与旧路径重导出兼容测试。"""
 from __future__ import annotations
 
-from core import cad_geometry, cad_layout, drawing
+from core.formats.cad import cad_geometry, cad_layout
+from core import drawing
 from core.drawing import (
     DEFAULT_FIT_SETTINGS,
     DEFAULT_FIT_SETTINGS_ZH,

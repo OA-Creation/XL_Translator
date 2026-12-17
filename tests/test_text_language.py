@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from core.text_language import FOREIGN, TARGET, UNSURE, classify_text_language
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline, scan_cad_file
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline, scan_cad_file
 
 
 def _dxf(*texts: str) -> str:
@@ -171,7 +171,7 @@ def test_multibyte_escaped_chinese_is_decoded_and_translated(tmp_path: Path):
 
 
 def test_undecodable_multibyte_escape_is_left_as_is():
-    from core.cad_translation import _plain_text
+    from core.formats.cad.cad_translation import _plain_text
 
     assert _plain_text("\\M+5FFFF") == "\\M+5FFFF"
 

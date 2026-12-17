@@ -16,8 +16,8 @@ def route_capabilities() -> dict[str, Any]:
     """图像翻译模型能不能用、本机能不能把译好的 Word 转回 PDF。不启动任何程序。"""
     from api.surfaces.base import TaskInputError
     from api.surfaces.pdf import _validate_image_model
-    from core.pdf_component import component_state
-    from core.pdf_word_route import office_pdf_engine, word_route_available
+    from core.formats.pdf.pdf_component import component_state
+    from core.formats.pdf.pdf_word_route import office_pdf_engine, word_route_available
 
     settings = load_settings()
     try:
@@ -34,8 +34,8 @@ def route_capabilities() -> dict[str, Any]:
     engine, office_message = office_pdf_engine() if word_component else ("", "未安装「PDF 处理组件」。")
     # 原位替换要用组件里的 PyMuPDF；装了 pdf2docx 但 PyMuPDF 加载不了时，转 Word 照常可用。
     component = component_state(refresh=True)
-    from core.pdf_routes import inplace_target_supported
-    from core.pdf_vector.fonts import COMPLEX_SCRIPT_TARGETS
+    from core.formats.pdf.pdf_routes import inplace_target_supported
+    from core.formats.pdf.pdf_vector.fonts import COMPLEX_SCRIPT_TARGETS
 
     return {
         "image_model_ready": image_ready,
@@ -54,7 +54,7 @@ def route_capabilities() -> dict[str, Any]:
 
 
 def _babeldoc_installed() -> bool:
-    from core.babeldoc_component import component_paths
+    from core.formats.pdf.babeldoc_component import component_paths
 
     return component_paths() is not None
 
@@ -62,7 +62,7 @@ def _babeldoc_installed() -> bool:
 def page_kinds(paths: list[str]) -> dict[str, Any]:
     """所选 PDF 各有几页文字页、图纸、扫描页：PDF 页「翻译方式」下面那行「这批文件会怎样处理」
     按它写。读不了的文件记 None（界面不猜），任务里照常报错。"""
-    from core.pdf_routes import count_page_kinds
+    from core.formats.pdf.pdf_routes import count_page_kinds
 
     counts: dict[str, Any] = {}
     for path in paths[:_PAGE_KINDS_MAX_FILES]:

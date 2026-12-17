@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_OUTPUT_STATE_COMPLETED,
     PdfFileItem,
     PdfImageTranslationRunner,

@@ -5,7 +5,7 @@ import pytest
 
 fitz = pytest.importorskip("fitz")
 
-from core.pdf_vector import find_cjk_font, translate_page_inplace  # noqa: E402
+from core.formats.pdf.pdf_vector import find_cjk_font, translate_page_inplace  # noqa: E402
 
 UNDERLINE_Y = 125.55
 
@@ -41,7 +41,7 @@ def _run(tmp_path, name):
 
 @pytest.mark.skipif(not find_cjk_font(), reason="no CJK font on this machine: in place cannot write Chinese")
 def test_chinese_on_an_underlined_line_sits_above_the_line(tmp_path, monkeypatch):
-    from core.pdf_vector import underline
+    from core.formats.pdf.pdf_vector import underline
 
     # 对照：不挪（lift 原样返回），就是没有这一步时的位置
     with monkeypatch.context() as m:

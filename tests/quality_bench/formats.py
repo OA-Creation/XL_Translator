@@ -1,7 +1,7 @@
 """The bench samples written out as PowerPoint, plain text and CAD drawings.
 
 PowerPoint, text and subtitles (the extension formats) and CAD drawings go
-through their own runner (``core/adapter_runner.py``, ``core/cad_translation.py``),
+through their own runner (``core/adapter_runner.py``, ``core/formats/cad/cad_translation.py``),
 not Word's or Excel's.  To measure them with the same checkpoints, terms and
 blind units, a sample written for Word or Excel is laid out as another file
 type (``Doc.fmt``); the units keep the ids of the Word / Excel sample, so

@@ -1,7 +1,7 @@
 """Overall progress folding for the task progress bar (api/task_manager.py)."""
 
 from api.task_manager import overall_progress_percent
-from core.pdf_image_translation import PdfFileRecord, PdfImageTranslationRunner
+from core.formats.pdf.pdf_image_translation import PdfFileRecord, PdfImageTranslationRunner
 
 
 def test_pdf_page_phase_covers_most_of_the_bar():

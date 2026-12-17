@@ -14,13 +14,13 @@ import sys
 from typing import Any
 
 from api.component_install_job import InstallJob
-from core import ocr_component_install as tesseract_installer
-from core import ppocr_component
-from core import ppocr_component_install as installer
-from core import pdf_component_install as pdf_installer
-from core import pdf_component
-from core.pdf2docx_plugin import prefer_managed
-from core.ocr_engine import clear_tesseract_path, ocr_status, save_tesseract_path
+from core.formats.pdf import ocr_component_install as tesseract_installer
+from core.formats.pdf import ppocr_component
+from core.formats.pdf import ppocr_component_install as installer
+from core.formats.pdf import pdf_component_install as pdf_installer
+from core.formats.pdf import pdf_component
+from core.formats.pdf.pdf2docx_plugin import prefer_managed
+from core.formats.pdf.ocr_engine import clear_tesseract_path, ocr_status, save_tesseract_path
 
 OFFICIAL_OCR_URL = "https://github.com/PaddlePaddle/PaddleOCR"
 

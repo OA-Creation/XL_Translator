@@ -23,7 +23,7 @@ try:
 except ImportError:  # pragma: no cover - pdf2docx is in requirements-test.txt
     pdf2docx = None
 
-from core.pdf2docx_curves import fills_its_box, outline
+from core.formats.pdf.pdf2docx_curves import fills_its_box, outline
 
 _PIC = "{http://schemas.openxmlformats.org/drawingml/2006/picture}pic"
 _ANCHOR = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}anchor"
@@ -171,7 +171,7 @@ class ConvertKeepsCurvesTests(unittest.TestCase):
         self.assertEqual(list(_document(docx).iter(_PIC)), [])
 
     def test_component_conversion_keeps_circles_as_pictures_and_labels_as_text(self) -> None:
-        from core.pdf_component import _convert_in_process
+        from core.formats.pdf.pdf_component import _convert_in_process
 
         docx = self.folder / "fixed.docx"
         _convert_in_process(Path(pdf2docx.__file__).resolve().parents[1], self.pdf, docx)
@@ -189,7 +189,7 @@ class ConvertKeepsCurvesTests(unittest.TestCase):
     def test_pdf2docx_is_left_as_it_was_after_converting(self) -> None:
         from pdf2docx.shape import Path as path_module
 
-        from core.pdf2docx_curves import curves_measured_on_the_curve
+        from core.formats.pdf.pdf2docx_curves import curves_measured_on_the_curve
 
         before = path_module.Segments.__dict__["is_iso_oriented"]
         with curves_measured_on_the_curve():

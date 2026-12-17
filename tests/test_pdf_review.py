@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from core.pdf_review import (
+from core.formats.pdf.pdf_review import (
     PdfPageReviewResult,
     PdfReviewIssue,
     _extract_json_object,
@@ -127,7 +127,7 @@ if __name__ == "__main__":
 
 def test_parse_review_keeps_plain_string_issues():
     # 反馈 #36：审核模型把逐条问题写成字符串列表，过去会被整串丢掉。
-    from core.pdf_review import parse_pdf_review_result
+    from core.formats.pdf.pdf_review import parse_pdf_review_result
 
     result = parse_pdf_review_result(
         '{"pass": false, "summary": "不能使用。", '

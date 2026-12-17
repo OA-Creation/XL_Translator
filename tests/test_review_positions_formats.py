@@ -45,7 +45,7 @@ def test_excel_review_item_gets_column_and_row_names(tmp_path):
 def test_pdf_page_section_comes_from_bookmarks(tmp_path):
     import fitz
 
-    from core.pdf_review_positions import bookmark_path, page_position
+    from core.formats.pdf.pdf_review_positions import bookmark_path, page_position
 
     path = tmp_path / "cps.pdf"
     doc = fitz.open()
@@ -62,7 +62,7 @@ def test_pdf_page_section_comes_from_bookmarks(tmp_path):
 
 def test_pdf_bookmarks_out_of_page_order_and_page_less_parents(monkeypatch, tmp_path):
     """书签不按页码排、上级书签没有目标页时，也取「这一页之前最近的那个」连上它的上级。"""
-    from core import pdf_review_positions
+    from core.formats.pdf import pdf_review_positions
 
     path = tmp_path / "annexes.pdf"
     path.write_bytes(b"%PDF")
@@ -82,7 +82,7 @@ def test_pdf_bookmarks_out_of_page_order_and_page_less_parents(monkeypatch, tmp_
 def test_pdf_without_bookmarks_gives_no_position(tmp_path):
     import fitz
 
-    from core.pdf_review_positions import page_position
+    from core.formats.pdf.pdf_review_positions import page_position
 
     path = tmp_path / "plain.pdf"
     doc = fitz.open()

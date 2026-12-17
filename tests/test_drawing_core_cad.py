@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core import tm_manager
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
 from core.nothing_translated import NothingTranslatedError
 from core.term_session import DocumentTermMemory
 from core.translation_core.hooks import DRAWING_POSITION_ORDER, DedupScope, Hook

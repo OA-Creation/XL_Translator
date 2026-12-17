@@ -103,8 +103,8 @@ def _min_char(row: dict) -> float:
 
 def _decide(rows: list[dict], lang: str, target: str) -> None:
     """Each row's decision under the in-place rules (core.pdf_vector.classify), no model call."""
-    from core.pdf_vector.classify import classify, harmonize
-    from core.pdf_vector.common import norm_text
+    from core.formats.pdf.pdf_vector.classify import classify, harmonize
+    from core.formats.pdf.pdf_vector.common import norm_text
 
     harmonize(rows, lang)
     strong = {norm_text(r["source_text"]).casefold() for r in rows
@@ -131,7 +131,7 @@ def _miss_kind(want: str, got: str) -> str:
 
 def _why_single(r: dict, rows: list[dict], V, Hs) -> tuple[str, str]:
     """一个没和邻字合起来的单个汉字：最近的同一行邻字为什么没合（对照 extract.join_spaced_cjk）。"""
-    from core.pdf_vector.extract import SPACED_GAP_H, _spaced_candidate
+    from core.formats.pdf.pdf_vector.extract import SPACED_GAP_H, _spaced_candidate
 
     if not _spaced_candidate(r):
         return "self_not_candidate", f"rot={r.get('display_rotation')} col={bool(r.get('vertical_column'))}"
@@ -231,8 +231,8 @@ def _fetch_model(kind: str, name: str, cache: Path) -> Path | None:
 
 def _use_models(det: Path | None, rec: Path | None, out: Path) -> dict[str, float]:
     """这次运行的识别进程改用给定的模型；返回用到的两个模型各多少 MB。"""
-    from core import ppocr_component
-    from core.ppocr_component_install import DET_MODEL, REC_MODEL
+    from core.formats.pdf import ppocr_component
+    from core.formats.pdf.ppocr_component_install import DET_MODEL, REC_MODEL
 
     paths = ppocr_component.reader_paths()
     if paths is None:
@@ -356,7 +356,7 @@ class VisionReader:
     def __init__(self, connection_id: str = "", model: str = "", workers: int = 4) -> None:
         from config import normalize_cloud_base_url
         from core.model_roles import ROLE_PDF_REVIEW, resolve_effective_model_config
-        from core.pdf_review import review_routes
+        from core.formats.pdf.pdf_review import review_routes
         from settings import load_settings
 
         self.cfg = resolve_effective_model_config(load_settings(), ROLE_PDF_REVIEW, connection_id=connection_id)
@@ -392,7 +392,7 @@ class VisionReader:
     def _ask(self, text: str, parts: list) -> dict:
         import httpx
 
-        from core.pdf_review import _extract_json_object, _extract_response_text
+        from core.formats.pdf.pdf_review import _extract_json_object, _extract_response_text
         from core.text_transport import extract_chat_text
 
         headers = {"Authorization": f"Bearer {self.cfg.api_key}", "Content-Type": "application/json"}
@@ -465,7 +465,7 @@ class VisionReader:
 
 
 def _install(tesseract: bool) -> None:
-    from core import ocr_component_install, pdf_component_install, ppocr_component_install
+    from core.formats.pdf import ocr_component_install, pdf_component_install, ppocr_component_install
 
     if pdf_component_install.installed_site_dir() is None:
         print("installing the PDF component …", flush=True)
@@ -504,7 +504,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--vlm-model", default="", help="another model name on that connection")
     args = parser.parse_args(argv)
     dpi = args.dpi
-    from core.pdf_vector.extract import OCR_DPI
+    from core.formats.pdf.pdf_vector.extract import OCR_DPI
 
     args.ocr_dpi = args.ocr_dpi or OCR_DPI
     layouts = [x for x in args.vlm.replace(" ", "").split(",") if x]
@@ -521,9 +521,9 @@ def main(argv: list[str]) -> int:
 
     from PIL import Image, ImageDraw
 
-    from core.pdf_component import require_fitz
-    from core.pdf_vector import extract
-    from core.ppocr_component import make_reader, shutdown_reader
+    from core.formats.pdf.pdf_component import require_fitz
+    from core.formats.pdf.pdf_vector import extract
+    from core.formats.pdf.ppocr_component import make_reader, shutdown_reader
 
     fitz = require_fitz()
     reader = make_reader()
@@ -532,7 +532,7 @@ def main(argv: list[str]) -> int:
         return 1
     tesseract = None
     if args.tesseract:
-        from core.ocr_engine import resolve_tesseract
+        from core.formats.pdf.ocr_engine import resolve_tesseract
 
         exe = resolve_tesseract()
         tesseract = str(exe) if exe else None
@@ -552,7 +552,7 @@ def main(argv: list[str]) -> int:
     single_why: Counter = Counter()  # ... and why each was not joined with its neighbour
     single_log: list[str] = []
 
-    from core.pdf_vector.runner import guess_language
+    from core.formats.pdf.pdf_vector.runner import guess_language
 
     def add(kind: str, exact: bool, acc: float) -> None:
         total = totals.setdefault(kind, {"lines": 0, "exact": 0, "char_acc": 0.0})

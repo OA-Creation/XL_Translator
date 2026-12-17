@@ -25,8 +25,8 @@ import pytest
 from PIL import Image
 
 import settings as settings_module
-from core import (
-    parse_cache,
+from core import parse_cache
+from core.formats.pdf import (
     pdf_component,
     pdf_page_text_list,
     pdf_parse_cache,
@@ -40,14 +40,14 @@ from core.internal_switches import (
     env_name,
     is_enabled,
 )
-from core.pdf_component_needs import pdf_component_need
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_component_needs import pdf_component_need
+from core.formats.pdf.pdf_image_translation import (
     SOURCE_TYPE_PDF,
     PdfFileItem,
     PdfImageTranslationRunner,
     _open_pdf_document,
 )
-from core.pdf_routes import (
+from core.formats.pdf.pdf_routes import (
     KIND_DRAWING,
     KIND_SCAN,
     KIND_TEXT,
@@ -55,9 +55,9 @@ from core.pdf_routes import (
     count_page_kinds,
     exceeds_word_page,
 )
-from core.pdf_vector import extract as pdf_extract
-from core.pdf_vector.runner import translate_page_inplace
-from core.pdf_word_segments import _extract_pdf_pages
+from core.formats.pdf.pdf_vector import extract as pdf_extract
+from core.formats.pdf.pdf_vector.runner import translate_page_inplace
+from core.formats.pdf.pdf_word_segments import _extract_pdf_pages
 
 ROOT = Path(__file__).resolve().parents[1]
 PAPER_PDF = ROOT / "tests" / "quality_bench" / "readme_samples" / "paper.pdf"
@@ -395,7 +395,7 @@ def test_word_docx_cache_hits_locale_scoping_and_segment_stability(tmp_path, mon
         doc.save(str(docx_path))
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert_plugin)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert_plugin)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
 
     out1 = tmp_path / "out1.docx"
@@ -463,7 +463,7 @@ def test_word_docx_handles_concurrent_prune_and_singleflight(tmp_path, monkeypat
         doc.save(str(docx_path))
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", slow_convert)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", slow_convert)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
 
     out_a = tmp_path / "a.docx"
@@ -651,7 +651,7 @@ def test_encrypted_pdf_writes_zero_bytes_to_l2_across_all_caches(tmp_path, monke
         doc.save(str(docx_path))
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert_plugin)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert_plugin)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
 
     pdf_word_route.convert_pdf_to_docx(enc_owner, tmp_path / "enc_direct.docx", target_lang="zh")
@@ -813,7 +813,7 @@ def test_kill_switch_disables_all_pdf_caches(tmp_path, monkeypatch):
         doc.save(str(docx_path))
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
 
     pdf_word_route.convert_pdf_to_docx(pdf, tmp_path / "k1.docx", target_lang="zh")
@@ -941,7 +941,7 @@ def test_paper_pdf_fake_model_output_identical_off_cold_warm(tmp_path, monkeypat
             tables = [[cell.text for row in tbl.rows for cell in row.cells] for tbl in doc.tables]
             return paras, tables
 
-        from core.pdf_word_formulas import read_pictured_regions
+        from core.formats.pdf.pdf_word_formulas import read_pictured_regions
 
         out_off = tmp_path / "paper_off.docx"
         out_cold = tmp_path / "paper_cold.docx"
@@ -1023,7 +1023,7 @@ def test_word_route_skips_encryption_probe_when_cache_off(tmp_path, monkeypatch)
 
     monkeypatch.setattr(pdf_parse_cache, "is_pdf_encrypted", fail_probe)
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", stop_convert)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", stop_convert)
 
     result = pdf_word_route.translate_pdf_via_word(
         pdf, tmp_path / "work", tmp_path / "out.docx", AppSettings(),
@@ -1141,7 +1141,7 @@ def test_word_docx_leader_stop_and_cache_write_error(tmp_path, monkeypatch):
         doc.save(str(docx_path))
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", flaky_convert)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", flaky_convert)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
 
     results: dict[str, object] = {}
@@ -1242,7 +1242,7 @@ def test_switch_off_short_circuits_all_pdf_cache_helpers(tmp_path, monkeypatch):
         doc.save(str(docx_path))
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
     pdf_word_route.convert_pdf_to_docx(pdf, tmp_path / "off.docx", target_lang="zh")
     assert (tmp_path / "off.docx").is_file()
@@ -1288,7 +1288,7 @@ def test_corrupt_cached_word_docx_is_dropped_and_rebuilt(tmp_path, monkeypatch):
         doc.save(str(docx_path))
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
 
     out1 = tmp_path / "out1.docx"
@@ -1398,7 +1398,7 @@ def test_word_docx_missing_source_pdf_fails_closed_zero_l2(tmp_path, monkeypatch
         doc.save(str(docx_path))
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
 
     cache = parse_cache.default_parse_cache()
@@ -1428,7 +1428,7 @@ def test_word_segments_explicit_source_copy_and_pages_keeps_encrypted_off_l2(tmp
     """_run_word_segments passes source_copy_path + pages so encrypted segments stay off L2 even if source_path is gone."""
     from docx import Document
 
-    from core.pdf_models import PdfFileRecord, _PreparedPdfFile
+    from core.formats.pdf.pdf_models import PdfFileRecord, _PreparedPdfFile
     from settings import AppSettings
 
     enc_orig = _make_sample_pdf(tmp_path / "orig_encrypted.pdf", encrypt_owner="owner-pw", encrypt_user="")
@@ -1449,7 +1449,7 @@ def test_word_segments_explicit_source_copy_and_pages_keeps_encrypted_off_l2(tmp
         doc.save(str(docx_path))
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
 
     seen_kwargs: list[dict] = []
@@ -1533,7 +1533,7 @@ def test_word_docx_cache_restores_formula_pictured_regions_and_clears_stale(tmp_
     """pdf.word_docx warm L2 hits must restore .formula_pictures.json (and remove stale sidecars when empty)."""
     from docx import Document
 
-    from core.pdf_word_formulas import pictured_regions_path, read_pictured_regions, write_pictured_regions
+    from core.formats.pdf.pdf_word_formulas import pictured_regions_path, read_pictured_regions, write_pictured_regions
 
     pdf_with_formula = _make_sample_pdf(tmp_path / "formula_doc.pdf")
     pdf_plain = _make_sample_pdf(
@@ -1561,7 +1561,7 @@ def test_word_docx_cache_restores_formula_pictured_regions_and_clears_stale(tmp_
         return 0
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
     monkeypatch.setattr(pdf_word_route, "picture_formulas", fake_picture_formulas)
 
@@ -1636,7 +1636,7 @@ def test_stable_pdf_content_hash_normalizes_pdfium_trailer_id_across_processes(t
     extract_cmd = (
         "import sys; from pathlib import Path; "
         f"sys.path.insert(0, {str(ROOT)!r}); "
-        "from core.pdf_word_segments import _extract_pdf_pages; "
+        "from core.formats.pdf.pdf_word_segments import _extract_pdf_pages; "
         "_extract_pdf_pages(Path(sys.argv[1]), Path(sys.argv[2]), 1, 2)"
     )
     subprocess.run([sys.executable, "-c", extract_cmd, str(PAPER_PDF), str(seg1)], check=True)
@@ -1656,7 +1656,7 @@ def test_stable_pdf_content_hash_normalizes_pdfium_trailer_id_across_processes(t
         doc.save(str(docx_path))
 
     monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
-    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", fake_convert)
     monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
 
     out1 = tmp_path / "proc1.docx"

@@ -9,7 +9,7 @@ import pytest
 
 import core.process_artifacts as process_artifacts
 from api.cad_review_service import memory_pair
-from core.cad_review import (
+from core.formats.cad.cad_review import (
     CadReviewError,
     clear_applied_edits,
     export_workbook,
@@ -18,8 +18,8 @@ from core.cad_review import (
     rewrite_files,
     save_edits,
 )
-from core.cad_task_runner import CadTaskRunner
-from core.cad_translation import CadPipelineOptions
+from core.formats.cad.cad_task_runner import CadTaskRunner
+from core.formats.cad.cad_translation import CadPipelineOptions
 from tests.test_cad_new_features import _drawing, _entities, _field, _text
 
 TRANSLATIONS = {"墙体拆除图": "Plan de démolition", "天花图": "Plan de plafond"}

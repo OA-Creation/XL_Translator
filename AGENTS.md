@@ -170,7 +170,7 @@ Translation steps live in the unified core (2026-12-04):
   write back. See "统一翻译核心" in `docs/ARCHITECTURE.md`.
 - **A new translation step (a check, a repair, a whole-document pass, a memory rule) is registered in
   `core/translation_core/registry.py`, with its code in `core/translation_core/rules_*.py`. Never add it to an executor**
-  (`core/task_runner.py`, `core/word_task_runner.py`, `core/cad_translation.py`, `core/pdf_vector/`, `core/adapter_runner.py`).
+  (`core/task_runner.py`, `core/word_task_runner.py`, `core/formats/cad/cad_translation.py`, `core/formats/pdf/pdf_vector/`, `core/adapter_runner.py`).
 - Conditions in the registry use labels, constraints, output mode, target language and internal switches, not file types;
   a step that truly applies to one format only goes in `FORMAT_EXCEPTIONS` with the reason.
 - A step that may change translations sits behind a switch in `core/internal_switches.py` (off by default) and goes on
@@ -180,14 +180,14 @@ Translation steps live in the unified core (2026-12-04):
 ### Large files and new parts
 
 Where new code goes (maple, 2026-10-31):
-- Some files are large: `core/pdf_image_translation.py`, `core/word_task_runner.py`, `settings.py`, `core/task_runner.py`, `core/word_document.py`.
+- Some files are large: `core/formats/pdf/pdf_image_translation.py`, `core/word_task_runner.py`, `settings.py`, `core/task_runner.py`, `core/word_document.py`.
   There is no separate "split the big files" task. Splitting is worth it only for two things: a thread reading a huge file misses related code, and parallel threads collide on the same file.
 - Split by independent parts, never by line count. A part is independent when changing it never touches the others: each PDF translation mode (in-place, to-Word, image), and in `settings.py` the old-data migration rules.
   A step-by-step main flow (most of `WordTaskRunner._run`) stays in one place; cutting it into many files only makes it harder to follow.
 - When your change lands inside an independent part of a large file, first move that part into its own module with no behaviour change (tests green). Then make your change there. Keep the move and the change in separate commits.
 - A new independent part (a new mode, a new format, a new group of settings) gets its own module from the start. The large file only gets the call into it.
 - Known independent parts to move out when you touch them (maple, 2026-11-02):
-  - `core/pdf_image_translation.py`: done 2026-11-02 — in-place pages (`pdf_inplace_pages.py`), page generation / review attempts
+  - `core/formats/pdf/pdf_image_translation.py`: done 2026-11-02 — in-place pages (`pdf_inplace_pages.py`), page generation / review attempts
     (`pdf_image_generation.py`) and single-page rerun / restore (`pdf_page_actions.py`) are mixins next to it; to-Word was already
     `pdf_word_segments.py`. Inside those mixins, module-level names of `pdf_image_translation` are read as `_pit.<name>`
     so test patches on the host module still apply; keep that pattern when adding code there.

@@ -15,7 +15,7 @@ try:
 except ImportError:  # pragma: no cover - PyMuPDF is in requirements-test.txt
     pymupdf = None
 
-from core.pdf_word_figures import uncover_pictures
+from core.formats.pdf.pdf_word_figures import uncover_pictures
 
 _WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 

@@ -10,7 +10,7 @@ from docx import Document
 from docx.enum.section import WD_SECTION
 from docx.oxml import parse_xml
 
-from core.pdf_word_guard import (
+from core.formats.pdf.pdf_word_guard import (
     MAX_ANCHORS_PER_PAGE,
     MAX_SAME_IMAGE_PER_PAGE,
     broken_docx_pages,
@@ -77,7 +77,7 @@ class SegmentGrowthTests(unittest.TestCase):
 
 class PageSpanTests(unittest.TestCase):
     def test_each_source_page_gets_its_own_count(self):
-        from core.pdf_word_guard import page_spans
+        from core.formats.pdf.pdf_word_guard import page_spans
 
         # 第 1 页排成两页，其余一页对一页
         self.assertEqual(page_spans([0, 2, 3, 4], 5), [2, 1, 1, 1])
@@ -92,7 +92,7 @@ class ImageGridPageTests(unittest.TestCase):
         cls.fitz = pytest.importorskip("fitz")
 
     def _kind(self, *, lines: int, image_share: float = 0.6):
-        from core.pdf_routes import classify_page
+        from core.formats.pdf.pdf_routes import classify_page
 
         fitz = self.fitz
         doc = fitz.open()

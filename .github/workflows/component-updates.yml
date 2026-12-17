@@ -116,7 +116,7 @@ jobs:
           After: 固定 BabelDOC ${VERSION}，三个平台的 wheel 清单按 scripts/babeldoc_component_manifest.py 重新生成；已装旧版的用户会在插件页和打开软件时看到「可更新」。
 
           每周检查自动开的（${RUN_URL}）。合并前：
-          - 看 BabelDOC ${VERSION} 的更新说明，确认我们用到的参数和接口（core/babeldoc_component.py）没变；
+          - 看 BabelDOC ${VERSION} 的更新说明，确认我们用到的参数和接口（core/formats/pdf/babeldoc_component.py）没变；
           - 全套检查是在这个分支上手动触发的 pr-checks.yml，要全绿；
           - 依赖改动单独验（AGENTS.md），在 Windows 和 Mac 上真装一次组件、排一份 PDF；
           - 加 needs-mac-check。
@@ -164,7 +164,7 @@ jobs:
         run: |
           set -euo pipefail
           title="插件上游有新版本（每周检查）"
-          body="$(printf '每周检查（%s）发现下面标「有新版」的包。PDF 处理组件和文字识别组件的清单是手工挑的：在 core/pdf_component_install.py、core/ppocr_component_install.py、core/ocr_component_install.py 里换成新版的文件、大小和 SHA-256，跑全套测试，依赖改动单独验。不打算跟的写进 scripts/component_upstream_check.py 的 HOLD。\n\n' "$RUN_URL"; cat upstream.md)"
+          body="$(printf '每周检查（%s）发现下面标「有新版」的包。PDF 处理组件和文字识别组件的清单是手工挑的：在 core/formats/pdf/pdf_component_install.py、core/formats/pdf/ppocr_component_install.py、core/formats/pdf/ocr_component_install.py 里换成新版的文件、大小和 SHA-256，跑全套测试，依赖改动单独验。不打算跟的写进 scripts/component_upstream_check.py 的 HOLD。\n\n' "$RUN_URL"; cat upstream.md)"
           number=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
             --jq "map(select(.pull_request == null and .title == \"${title}\")) | .[0].number // empty")
           if [ -n "$number" ]; then

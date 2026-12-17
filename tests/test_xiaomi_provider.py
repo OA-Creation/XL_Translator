@@ -45,7 +45,7 @@ from core.model_roles import (
     provider_supports_capability,
     role_capability,
 )
-from core.pdf_review import check_pdf_review_connectivity
+from core.formats.pdf.pdf_review import check_pdf_review_connectivity
 from engines.openai_engine import OpenAIEngine
 from settings import AppSettings, _api_key_env_names, load_settings, save_key, save_settings
 from tests.app_data_isolation import IsolatedAppDataTestCase

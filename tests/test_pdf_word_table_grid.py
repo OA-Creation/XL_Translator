@@ -13,7 +13,7 @@ from docx import Document
 from docx.oxml.ns import qn
 from docx.shared import Twips
 
-from core.pdf_word_route import sync_table_grids
+from core.formats.pdf.pdf_word_route import sync_table_grids
 
 
 def _grid(path: Path, index: int = 0) -> list[str]:

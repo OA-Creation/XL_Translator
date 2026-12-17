@@ -13,7 +13,7 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from core.pdf_word_symbols import MATH_FONT, math_symbols_in_math_font
+from core.formats.pdf.pdf_word_symbols import MATH_FONT, math_symbols_in_math_font
 
 SENTENCE = "假设 A 是任意命题。则 A ∨ (¬A) 恒真。"
 
@@ -102,7 +102,7 @@ class TexGlyphTests(unittest.TestCase):
         return path
 
     def test_big_operators_and_blackboard_letters(self) -> None:
-        from core.pdf_word_symbols import tex_glyphs_to_unicode
+        from core.formats.pdf.pdf_word_symbols import tex_glyphs_to_unicode
 
         path = self._doc([
             ("LMRoman10", "Prove that "), ("LMMathExtension10", "P"), ("LMMathItalic10", "n k"),
@@ -117,7 +117,7 @@ class TexGlyphTests(unittest.TestCase):
         self.assertEqual(runs[8][1].get(qn("w:ascii")), "LMRoman10")  # 正文里的字母不动
 
     def test_display_operators_keep_their_size(self) -> None:
-        from core.pdf_word_symbols import tex_glyphs_to_unicode
+        from core.formats.pdf.pdf_word_symbols import tex_glyphs_to_unicode
 
         # 独立公式的 ∑（X）、∫（Z）放大到原文画出来的高度；行内的 ∑（P）和正文一样高
         path = self._doc([("LMMathExtension10", "P"), ("LMRoman10", " and "), ("CMEX10", "X Z")], size="20")
@@ -135,7 +135,7 @@ class TexGlyphTests(unittest.TestCase):
         self.assertEqual(looks, [("∑", "20", None), (" and ", "20", None), ("∑ ", "30", "-2"), ("∫", "34", "-4")])
 
     def test_display_operator_without_size_is_only_mapped(self) -> None:
-        from core.pdf_word_symbols import tex_glyphs_to_unicode
+        from core.formats.pdf.pdf_word_symbols import tex_glyphs_to_unicode
 
         path = self._doc([("CMEX10", "X")])
         tex_glyphs_to_unicode(path)
@@ -144,7 +144,7 @@ class TexGlyphTests(unittest.TestCase):
         self.assertIsNone(run.find(f"{qn('w:rPr')}/{qn('w:position')}"))
 
     def test_tall_delimiter_pieces_become_one_character(self) -> None:
-        from core.pdf_word_symbols import tex_glyphs_to_unicode
+        from core.formats.pdf.pdf_word_symbols import tex_glyphs_to_unicode
 
         # 拼高的大括号：上段 { + 中段 + 下段 + 竖线段，只留一个 {
         path = self._doc([("CMEX10", "8&lt;:&gt;")])

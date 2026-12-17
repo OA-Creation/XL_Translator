@@ -36,8 +36,8 @@ def _progress(name: str):
 
 
 def _pdf() -> bool:
-    from core import pdf_component
-    from core import pdf_component_install as installer
+    from core.formats.pdf import pdf_component
+    from core.formats.pdf import pdf_component_install as installer
 
     print(f"[pdf] platform: {installer.platform_key() or 'unsupported'}, {installer.download_size() / 1048576:.1f} MB")
     started = time.monotonic()
@@ -54,7 +54,7 @@ def _pdf() -> bool:
 
 
 def _ocr() -> bool:
-    from core import ocr_component_install as installer
+    from core.formats.pdf import ocr_component_install as installer
 
     print(f"[ocr] platform: {installer.platform_key() or 'unsupported'}, {installer.download_size() / 1048576:.1f} MB")
     started = time.monotonic()
@@ -67,7 +67,7 @@ def _ocr() -> bool:
     # 再按 PDF 原位替换的调用方式认一行字（图片走 stdin，语言数据给相对路径）。
     from PIL import Image, ImageDraw, ImageFont
 
-    from core.pdf_vector import extract
+    from core.formats.pdf.pdf_vector import extract
 
     image = Image.new("L", (900, 160), 255)
     ImageDraw.Draw(image).text((20, 40), "Plan de masse 2026", fill=0, font=ImageFont.load_default(size=56))
@@ -78,9 +78,9 @@ def _ocr() -> bool:
 
 
 def _ppocr() -> bool:
-    from core import pdf_component_install as pdf_installer
-    from core import ppocr_component
-    from core import ppocr_component_install as installer
+    from core.formats.pdf import pdf_component_install as pdf_installer
+    from core.formats.pdf import ppocr_component
+    from core.formats.pdf import ppocr_component_install as installer
 
     print(f"[ppocr] platform: {installer.platform_key() or 'unsupported'}, {installer.download_size() / 1048576:.1f} MB")
     # NumPy、OpenCV 用「PDF 处理组件」里的那份
@@ -97,7 +97,7 @@ def _ppocr() -> bool:
     # 再按原位替换的调用方式读一行中文和法文（识别子进程、按块识别）
     from PIL import Image, ImageDraw, ImageFont
 
-    from core.pdf_vector.fonts import find_cjk_font
+    from core.formats.pdf.pdf_vector.fonts import find_cjk_font
 
     font_path = find_cjk_font()
     text = "低压配电间 Salle 2026" if font_path else "Salle de repos 2026"
@@ -139,9 +139,9 @@ def _ppocr() -> bool:
 
 
 def _babeldoc() -> bool:
-    from core import babeldoc_component
-    from core import babeldoc_component_install as installer
-    from core import pdf_component_install as pdf_installer
+    from core.formats.pdf import babeldoc_component
+    from core.formats.pdf import babeldoc_component_install as installer
+    from core.formats.pdf import pdf_component_install as pdf_installer
 
     print(f"[babeldoc] platform: {installer.platform_key() or 'unsupported'}, "
           f"{installer.download_size() / 1048576:.1f} MB")
@@ -159,7 +159,7 @@ def _babeldoc() -> bool:
     print(f"[babeldoc] installed in {time.monotonic() - started:.0f}s: {info}")
     # 再按 PDF 任务的调用方式翻两页：要译文的请求经 stdin/stdout 交回这边，这里替模型按 BabelDOC
     # 要的格式作答（每段译文 = 「TR 」+ 原文）。
-    from core.pdf_component import forget_failures, require_fitz
+    from core.formats.pdf.pdf_component import forget_failures, require_fitz
 
     forget_failures()
     fitz = require_fitz()

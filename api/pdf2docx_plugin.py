@@ -14,9 +14,9 @@ from __future__ import annotations
 from typing import Any
 
 from api.component_install_job import InstallJob
-from core import pdf_component_install as installer
-from core.pdf2docx_plugin import clear_pdf2docx_path, pdf2docx_status, prefer_managed, save_pdf2docx_path
-from core.pdf_component import (
+from core.formats.pdf import pdf_component_install as installer
+from core.formats.pdf.pdf2docx_plugin import clear_pdf2docx_path, pdf2docx_status, prefer_managed, save_pdf2docx_path
+from core.formats.pdf.pdf_component import (
     SOURCE_MANAGED,
     SOURCE_MANUAL,
     active_converter,

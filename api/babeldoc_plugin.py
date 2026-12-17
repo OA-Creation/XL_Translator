@@ -12,14 +12,14 @@ from __future__ import annotations
 from typing import Any
 
 from api.component_install_job import InstallJob
-from core import babeldoc_component_install as installer
-from core import pdf_component_install as pdf_installer
+from core.formats.pdf import babeldoc_component_install as installer
+from core.formats.pdf import pdf_component_install as pdf_installer
 
 OFFICIAL_BABELDOC_URL = "https://github.com/funstory-ai/BabelDOC"
 
 
 def _pdf_component_missing() -> bool:
-    from core.babeldoc_component import numpy_site_dir
+    from core.formats.pdf.babeldoc_component import numpy_site_dir
 
     return numpy_site_dir() is None
 
@@ -27,8 +27,8 @@ def _pdf_component_missing() -> bool:
 def install_pdf_dependency(*, progress=None, cancel=None, base: int = 0, total: int = 0) -> None:
     """没有「PDF 处理组件」时先装它（NumPy、OpenCV、PyMuPDF 用它的）。进度记作 dependency_*。"""
     from api import pdf2docx_plugin
-    from core.pdf2docx_plugin import prefer_managed
-    from core.pdf_component import forget_failures
+    from core.formats.pdf.pdf2docx_plugin import prefer_managed
+    from core.formats.pdf.pdf_component import forget_failures
 
     if pdf2docx_plugin.install_progress().get("running"):
         raise installer.ComponentInstallError("PDF 处理组件正在安装，请稍候。")

@@ -66,7 +66,7 @@ BUCKETS = (
 
 
 def classify(page: dict) -> str:
-    """一页最后用了哪条路线。``route_note`` 里写着首选为什么没用上（见 core/pdf_image_translation.py）。"""
+    """一页最后用了哪条路线。``route_note`` 里写着首选为什么没用上（见 core/formats/pdf/pdf_image_translation.py）。"""
     note = str(page.get("route_note") or "")
     if page.get("babeldoc_status") == "done":
         return "babeldoc"
@@ -136,7 +136,7 @@ def run(*, label: str, pages: int, babeldoc: bool, model: str, cleaner: str, bas
             seed += ["--cleaner-model", cleaner] + (["--cleaner-key-env", judge_key_env] if env.get(judge_key_env) else [])
         subprocess.run(seed, cwd=ROOT, env=env, check=True, capture_output=True, timeout=120)
         if babeldoc:
-            code = ("from core.babeldoc_component_install import install, installed_dirs; "
+            code = ("from core.formats.pdf.babeldoc_component_install import install, installed_dirs; "
                     "install(); assert installed_dirs(), 'BabelDOC not installed'")
             done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True,
                                   text=True, timeout=1800, check=False)

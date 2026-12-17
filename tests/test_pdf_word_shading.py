@@ -18,8 +18,8 @@ try:
 except ImportError:  # pragma: no cover - PyMuPDF is in requirements-test.txt
     pymupdf = None
 
-from core.pdf_word_scripts import pdf_scripts, restore_scripts_from_pdf
-from core.pdf_word_shading import recolor_cells_from_pdf
+from core.formats.pdf.pdf_word_scripts import pdf_scripts, restore_scripts_from_pdf
+from core.formats.pdf.pdf_word_shading import recolor_cells_from_pdf
 
 DARK = (10 / 255, 10 / 255, 90 / 255)
 LIGHT = (0.88, 0.92, 1.0)

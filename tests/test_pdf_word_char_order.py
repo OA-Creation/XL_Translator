@@ -15,8 +15,8 @@ try:
 except ImportError:  # pragma: no cover - PyMuPDF is in requirements-test.txt
     pymupdf = None
 
-from core import pdf_word_char_order
-from core.pdf_word_char_order import restore_char_order_from_pdf, reversed_lines
+from core.formats.pdf import pdf_word_char_order
+from core.formats.pdf.pdf_word_char_order import restore_char_order_from_pdf, reversed_lines
 
 ROWS = [("3.4", True), ("3.5", True), ("4.3", False)]
 

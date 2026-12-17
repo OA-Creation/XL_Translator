@@ -38,8 +38,8 @@ HOLD = {
 
 def _pinned() -> list[tuple[str, str, str]]:
     """(组件, 包名, 现在锁的版本)。BabelDOC 组件只看 babeldoc 本身：依赖由生成脚本按它重新解出。"""
-    from core import pdf_component_install, ppocr_component_install
-    from core.babeldoc_component_manifest import BABELDOC_VERSION
+    from core.formats.pdf import pdf_component_install, ppocr_component_install
+    from core.formats.pdf.babeldoc_component_manifest import BABELDOC_VERSION
 
     rows: dict[tuple[str, str], str] = {("段落重排组件", "babeldoc"): BABELDOC_VERSION}
     for component, manifest in (("PDF 处理组件", pdf_component_install.MANIFEST),
@@ -81,7 +81,7 @@ def _conda_latest(name: str) -> str:
 
 
 def check() -> list[dict]:
-    from core.ocr_component_install import TESSERACT_VERSION
+    from core.formats.pdf.ocr_component_install import TESSERACT_VERSION
 
     rows = [{"component": c, "package": n, "pinned": v, "source": "pypi"} for c, n, v in _pinned()]
     rows.append({"component": "文字识别组件（Tesseract）", "package": "tesseract", "pinned": TESSERACT_VERSION,

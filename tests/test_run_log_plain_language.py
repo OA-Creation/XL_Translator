@@ -15,8 +15,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core.cad_task_runner import CadTaskRunner
-from core.cad_translation import CadPipelineOptions, CadProgress
+from core.formats.cad.cad_task_runner import CadTaskRunner
+from core.formats.cad.cad_translation import CadPipelineOptions, CadProgress
 from core.file_scanner import FileItem
 from core.language_preflight import TranslationLanguageResult
 from core.mixed_language import translate_mixed_language_texts
@@ -199,9 +199,9 @@ class CadStageNameTests(unittest.TestCase):
 
 class PdfStageNameTests(unittest.TestCase):
     def test_pdf_runner_reports_only_shared_stage_names(self) -> None:
-        core = Path(__file__).resolve().parent.parent / "core"
+        pdf_dir = Path(__file__).resolve().parent.parent / "core" / "formats" / "pdf"
         text = "\n".join(
-            (core / name).read_text(encoding="utf-8")
+            (pdf_dir / name).read_text(encoding="utf-8")
             for name in (
                 "pdf_image_translation.py",
                 "pdf_inplace_pages.py",

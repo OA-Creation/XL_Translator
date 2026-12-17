@@ -23,7 +23,7 @@ from PIL import Image
 from api.app import create_app
 from api.task_manager import TranslationTaskManager
 from core.model_api_identity import TaskApiContext
-from core.pdf_image_translation import PdfPageActionError
+from core.formats.pdf.pdf_image_translation import PdfPageActionError
 from core.task_runner import DoneMsg, StoppedMsg
 from core.task_history import TaskHistoryStore, TaskHistoryError
 from settings import AppSettings

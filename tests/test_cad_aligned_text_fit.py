@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_layout import estimate_text_width
+from core.formats.cad.cad_layout import estimate_text_width
 from core.internal_switches import CAD_ALIGNED_TEXT_FIT, env_name
 from tests.test_cad_new_features import _drawing, _entities, _field, _text, _translate
 

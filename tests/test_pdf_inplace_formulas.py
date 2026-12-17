@@ -36,7 +36,7 @@ def _inked(*parts: tuple[str, str]):
     (("min", "ABCDEF+CMR7"),),
 ])
 def test_formula_pieces_are_kept(parts):
-    from core.pdf_vector.extract import _formula_only
+    from core.formats.pdf.pdf_vector.extract import _formula_only
 
     assert _formula_only(_inked(*parts))
 
@@ -52,13 +52,13 @@ def test_formula_pieces_are_kept(parts):
     (("the series solution", "CMR10"),),
 ])
 def test_text_pieces_are_translated(parts):
-    from core.pdf_vector.extract import _formula_only
+    from core.formats.pdf.pdf_vector.extract import _formula_only
 
     assert not _formula_only(_inked(*parts))
 
 
 def test_a_formula_row_keeps_its_source():
-    from core.pdf_vector.classify import classify
+    from core.formats.pdf.pdf_vector.classify import classify
 
     row = {"source_text": "Tad(t) = T∞", "origin": "native", "formula": True}
     assert classify(row, 0.45, "en", None, "zh") == ("keep_source", "retained_formula")
@@ -67,7 +67,7 @@ def test_a_formula_row_keeps_its_source():
 
 
 def test_a_column_paragraph_stays_in_its_column(tmp_path):
-    from core.pdf_vector import find_cjk_font, translate_page_inplace
+    from core.formats.pdf.pdf_vector import find_cjk_font, translate_page_inplace
 
     if not find_cjk_font():
         pytest.skip("no CJK font on this machine: in place cannot write Chinese")
@@ -106,7 +106,7 @@ def test_a_column_paragraph_stays_in_its_column(tmp_path):
 def test_a_formula_line_does_not_join_the_sentence_below():
     # 第 2 页：整行公式「∆σ(z, ti) = Kr E(ti) αT」和下面「where αT is the coefficient …」并成一段，整段跟着
     # 公式原样留下，那段话没翻（行的位置、字体照样本论文第 2 页）
-    from core.pdf_vector.extract import group_paragraphs
+    from core.formats.pdf.pdf_vector.extract import group_paragraphs
 
     def row(text, box, families, formula):
         return {"origin": "native", "source_text": text, "display_box": box, "display_rotation": 0,
@@ -137,7 +137,7 @@ def _word_pieces(words, y, size=10.0, font="NimbusRomNo9L-Regu"):
 def test_a_justified_line_stored_word_by_word_is_one_line():
     # 第 2 页「where E_a is the apparent activation energy, R =」：LaTeX 撑开了词距，PDF 里一个词一截，
     # 「is」原样留着、其余一个词一个词分开翻。排满这一栏（两头和别的整行对齐）的才接回一行
-    from core.pdf_vector.extract import _join_spread_lines
+    from core.formats.pdf.pdf_vector.extract import _join_spread_lines
 
     full_lines = [p for y in (100, 112) for p in _word_pieces([(54, "x" * 49)], y)]  # 54–299 的整行
     spread = _word_pieces([(54, "where"), (88, "the"), (111, "apparent"), (159, "activation"),

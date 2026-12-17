@@ -8,8 +8,8 @@ import json
 
 import pytest
 
-from core import babeldoc_component as babeldoc_component
-from core import babeldoc_component_install as babeldoc_installer
+from core.formats.pdf import babeldoc_component as babeldoc_component
+from core.formats.pdf import babeldoc_component_install as babeldoc_installer
 from core.component_download import RemoteFile, files_fingerprint, manifest_fingerprint, record_outdated
 from tests.test_babeldoc_component import _fake_sources
 
@@ -77,7 +77,7 @@ def test_every_installer_records_and_compares_the_fingerprint(module_name, monke
     import inspect
 
     monkeypatch.setenv("TRANSLATOR_APP_DATA_DIR", str(tmp_path / "app-data"))
-    module = importlib.import_module(f"core.{module_name}")
+    module = importlib.import_module(f"core.formats.pdf.{module_name}")
     assert '"fingerprint": fingerprint()' in inspect.getsource(module.install)
     record = {"version": module.MANIFEST_VERSION, "fingerprint": "something-else"}
     current = module.fingerprint()

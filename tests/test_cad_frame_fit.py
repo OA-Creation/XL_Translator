@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_geometry import estimate_text_width, line_segments as _line_segments
-from core.cad_translation import _parse_dxf
+from core.formats.cad.cad_geometry import estimate_text_width, line_segments as _line_segments
+from core.formats.cad.cad_translation import _parse_dxf
 from tests.test_cad_new_features import _drawing, _dxf, _entities, _field, _text, _translate
 
 NOTE = "说明"
@@ -265,7 +265,7 @@ def test_long_name_in_a_narrow_cell_is_split_into_two_lines_inside_it(tmp_path):
 
 
 def test_split_lines_of_a_bilingual_translation_are_both_removed_on_the_next_run(tmp_path):
-    from core.cad_writeback import restore_previous_run
+    from core.formats.cad.cad_writeback import restore_previous_run
 
     # 双语的译文行字高是原文的 0.8，房间再窄一些它才放不下。
     result, output, _messages = _translate(tmp_path, _room_drawing(2200), {ROOM: ROOM_FR}, display_mode="source_first")

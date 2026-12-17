@@ -17,7 +17,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core.cad_translation import (
+from core.formats.cad.cad_translation import (
     CadPipelineOptions,
     CadTextUnit,
     CadTranslationStats,

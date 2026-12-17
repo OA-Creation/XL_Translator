@@ -22,10 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from docx import Document
 
-import core.pdf_word_figures as figures
-import core.pdf_word_route as route
-from core.pdf_word_fit import page_groups
-from core.pdf_word_shading import _compact
+import core.formats.pdf.pdf_word_figures as figures
+import core.formats.pdf.pdf_word_route as route
+from core.formats.pdf.pdf_word_fit import page_groups
+from core.formats.pdf.pdf_word_shading import _compact
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
@@ -124,7 +124,7 @@ def main() -> None:
         raise SystemExit(2)
     pdf = Path(args[0])
     pages = [int(arg) for arg in args[1:]]
-    from core.pdf_component import require_fitz
+    from core.formats.pdf.pdf_component import require_fitz
 
     fitz = require_fitz()
     original = route.uncover_pictures

@@ -13,7 +13,7 @@ from pathlib import Path
 import openpyxl
 from docx import Document
 
-from core.cad_translation import list_cad_files
+from core.formats.cad.cad_translation import list_cad_files
 from core.file_scanner import scan_excel_sources
 from core.source_classify import classify_source_paths
 from core.word_document import scan_word_sources

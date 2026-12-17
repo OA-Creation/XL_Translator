@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_geometry import (
+from core.formats.cad.cad_geometry import (
     mtext_extent as _mtext_extent,
     mtext_narrowing,
     mtext_paragraphs as _mtext_paragraphs,

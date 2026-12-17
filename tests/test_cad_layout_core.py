@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-import core.cad_translation as ct
+import core.formats.cad.cad_translation as ct
 
-from core.cad_bilingual_v3 import ClosedCellBounds, OrientedBox, estimate_clean_text_width
-from core.cad_layout_core import (
+from core.formats.cad.cad_bilingual_v3 import ClosedCellBounds, OrientedBox, estimate_clean_text_width
+from core.formats.cad.cad_layout_core import (
     REVIEW_CROWDED,
     REVIEW_NOTE_OUTSIDE,
     TableText,
@@ -330,7 +330,7 @@ def test_side_table_stacks_two_texts_of_one_cell():
 
 
 def test_clause_number_goes_to_the_front_of_the_translation():
-    from core.cad_bilingual_v3 import _number_first
+    from core.formats.cad.cad_bilingual_v3 import _number_first
 
     assert _number_first("2.", 2, "Escalier acier fondation exécution 2.") == "2. Escalier acier fondation exécution"
     assert _number_first("1、", 1, "1. Les tirants") == "1. Les tirants"
@@ -430,8 +430,8 @@ def test_switch_off_keeps_old_layout(tmp_path, monkeypatch):
 
 
 def test_side_table_is_removed_when_translated_again(tmp_path, layout_on, monkeypatch):
-    import core.cad_layout_core as layout_core
-    from core.cad_writeback import restore_previous_run
+    import core.formats.cad.cad_layout_core as layout_core
+    from core.formats.cad.cad_writeback import restore_previous_run
 
     # 格里排不下（这里假装排不下）才另画并排译文表。
     monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
@@ -465,7 +465,7 @@ def test_garbled_notes_with_partial_french_translate_only_the_rest(tmp_path, lay
 
 def test_cell_stack_shrinks_every_original_in_the_cell_by_the_same_ratio():
     """图签一格「项目负责人 / P. MANAGER」：译文排进同一格，格里两段原文同比缩小，最小 70%。"""
-    from core.cad_layout_core import CellText, plan_cell_stack
+    from core.formats.cad.cad_layout_core import CellText, plan_cell_stack
 
     cell = ClosedCellBounds(0, 100, 0, 30)
     zh = CellText("zh", OrientedBox(20, 22, 30, 10, 0.0), 10.0, 30.0, "Chef de projet")
@@ -485,7 +485,7 @@ def test_cell_stack_shrinks_every_original_in_the_cell_by_the_same_ratio():
 
 
 def test_cell_stack_leaves_side_by_side_cells_and_tight_cells_alone():
-    from core.cad_layout_core import CellText, plan_cell_stack
+    from core.formats.cad.cad_layout_core import CellText, plan_cell_stack
 
     cell = ClosedCellBounds(0, 100, 0, 14)
     row = [CellText("a", OrientedBox(20, 7, 30, 10, 0.0), 10.0, 30.0, "Conception"),
@@ -496,7 +496,7 @@ def test_cell_stack_leaves_side_by_side_cells_and_tight_cells_alone():
 
 
 def test_cell_stack_is_listed_and_undone_when_translated_again(tmp_path, layout_on):
-    from core.cad_writeback import restore_previous_run
+    from core.formats.cad.cad_writeback import restore_previous_run
 
     sample = ("tests/fixtures/cad/layout_bench/title_block.dxf", "zh", "fr")
     bench.run_samples(tmp_path, [sample])
@@ -734,7 +734,7 @@ def _table_with_blocks_dxf(blocks: tuple[tuple[int, object], ...], inserts: tupl
 
 
 def _entities_section_lines(records) -> dict[str, tuple[float, float, float, float]]:
-    from core.cad_geometry import entity_ranges as _entity_ranges
+    from core.formats.cad.cad_geometry import entity_ranges as _entity_ranges
 
     found: dict[str, tuple[float, float, float, float]] = {}
     in_entities = False
@@ -757,7 +757,7 @@ def _entities_section_lines(records) -> dict[str, tuple[float, float, float, flo
 
 
 def test_collect_insert_segments_transforms_nested_and_special_blocks():
-    from core.cad_bilingual_v3 import _collect_insert_segments
+    from core.formats.cad.cad_bilingual_v3 import _collect_insert_segments
 
     dxf = _pairs_to_dxf(
         (0, "SECTION"), (2, "BLOCKS"),
@@ -818,7 +818,7 @@ def test_collect_insert_segments_transforms_nested_and_special_blocks():
 
 def test_side_table_avoids_nested_insert_block_and_picks_other_side(tmp_path, layout_on, monkeypatch):
     """右侧有一个由嵌套图块（虚线层，_geometry 会跳过）画出的截面表：并排表避开右侧，改落到左侧。"""
-    import core.cad_layout_core as layout_core
+    import core.formats.cad.cad_layout_core as layout_core
 
     monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
     blocks: tuple[tuple[int, object], ...] = (
@@ -847,7 +847,7 @@ def test_side_table_avoids_nested_insert_block_and_picks_other_side(tmp_path, la
 
 def test_side_table_falls_back_to_cell_when_both_sides_blocked_by_inserts(tmp_path, layout_on, monkeypatch):
     """左右两侧都被图块（嵌套虚线块 + 旋转 90° 的多段线块）占满：不画并排表，退回格内排。"""
-    import core.cad_layout_core as layout_core
+    import core.formats.cad.cad_layout_core as layout_core
 
     monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
     blocks: tuple[tuple[int, object], ...] = (
@@ -967,7 +967,7 @@ def _minimal_r2018_dxf(
 
 
 def _block_entities_by_name(records) -> dict[str, list[list]]:
-    from core.cad_geometry import entity_ranges as _entity_ranges
+    from core.formats.cad.cad_geometry import entity_ranges as _entity_ranges
 
     out: dict[str, list[list]] = {}
     cur_block = ""
@@ -1183,7 +1183,7 @@ def _grid_table_dxf(
 
 def test_side_table_skips_already_bilingual_fr_to_zh_table(tmp_path, layout_on, monkeypatch):
     """fr→zh 原图已中法双语的表绝不整表复制；纯法文单语表仍正常画并排译文表。"""
-    import core.cad_layout_core as layout_core
+    import core.formats.cad.cad_layout_core as layout_core
 
     monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
     xs = [15000.0, 18500.0, 22500.0, 26500.0]
@@ -1229,7 +1229,7 @@ def test_side_table_skips_already_bilingual_fr_to_zh_table(tmp_path, layout_on, 
 
 def test_side_table_preserves_cad_rebar_and_diameter_control_codes(tmp_path, layout_on, monkeypatch):
     """并排译文表原样抄写未翻译格时保留 %%132 / %%c / %%p 控制码及原字体样式，不得篡改为字母 x。"""
-    import core.cad_layout_core as layout_core
+    import core.formats.cad.cad_layout_core as layout_core
 
     monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
     extra_styles = (
@@ -1252,7 +1252,7 @@ def test_side_table_preserves_cad_rebar_and_diameter_control_codes(tmp_path, lay
     out_records = ct._parse_dxf(out.read_text(encoding="utf-8"))
     assert len(_entities_section_lines(out_records)) > len(_entities_section_lines(ct._parse_dxf(src.read_text(encoding="utf-8"))))
 
-    from core.cad_geometry import entity_ranges as _entity_ranges
+    from core.formats.cad.cad_geometry import entity_ranges as _entity_ranges
 
     added_mtexts: list[tuple[str, str]] = []
     for s, e in _entity_ranges(out_records):
@@ -1271,7 +1271,7 @@ def test_side_table_preserves_cad_rebar_and_diameter_control_codes(tmp_path, lay
 
 def test_side_table_geometric_centering_and_horizontal_same_cell_items(tmp_path, layout_on, monkeypatch):
     """并排表识别手动摆在格中央的 72=0 居中文字，并保持同格同行并排项水平排列（不竖叠）。"""
-    import core.cad_layout_core as layout_core
+    import core.formats.cad.cad_layout_core as layout_core
 
     # 1) 纯几何单测：同格同行两项（source_y 相同、source_x 不同）保持同行左右排列，不竖叠。
     cell = ClosedCellBounds(0.0, 2000.0, -800.0, 0.0)
@@ -1315,7 +1315,7 @@ def test_side_table_geometric_centering_and_horizontal_same_cell_items(tmp_path,
 
     bench.translate_with_fake_model(src, out, source_lang="zh", target_lang="fr", display_mode="source_first")
     out_records = ct._parse_dxf(out.read_text(encoding="utf-8"))
-    from core.cad_geometry import entity_ranges as _entity_ranges
+    from core.formats.cad.cad_geometry import entity_ranges as _entity_ranges
 
     mtext_by_raw: dict[str, tuple[float, float, int]] = {}
     for s, e in _entity_ranges(out_records):
@@ -1339,8 +1339,8 @@ def test_side_table_geometric_centering_and_horizontal_same_cell_items(tmp_path,
 
 def test_single_column_dynamic_mtext_embedded_wrap_width_and_extents(tmp_path, layout_on):
     """单栏动态 MTEXT 在新排版开启时补读 101/44 折行宽、\\H/^J 与 101/43 实排高度，开关关闭路径不变。"""
-    from core.cad_bilingual_v3 import resolve_dxf_text_geometry
-    from core.cad_geometry import entity_ranges as _entity_ranges
+    from core.formats.cad.cad_bilingual_v3 import resolve_dxf_text_geometry
+    from core.formats.cad.cad_geometry import entity_ranges as _entity_ranges
 
     # 1) 主体组码 41=0 但 101 Embedded Object 44=3000：关路径维持 ref_width=0（1 行），开路径按 101/44 折行。
     long_note = (
@@ -1441,8 +1441,8 @@ def test_single_column_dynamic_mtext_embedded_wrap_width_and_extents(tmp_path, l
 
 def test_single_column_mtext_extents_width_and_inline_height_prevent_right_overlap(tmp_path, layout_on):
     """新排版开启时补读单栏 101/42 实排宽与标准 MTEXT 的 \\H 字高倍率，防止右侧译文压到原文末尾。"""
-    from core.cad_bilingual_v3 import resolve_dxf_text_geometry
-    from core.cad_geometry import entity_ranges as _entity_ranges
+    from core.formats.cad.cad_bilingual_v3 import resolve_dxf_text_geometry
+    from core.formats.cad.cad_geometry import entity_ranges as _entity_ranges
 
     # 1) 单栏动态 MTEXT：TTF 字体估算宽约 72，AutoCAD 在 101/42 记录的真实实排宽为 105。
     #    上下紧邻图例文字挡住上方/下方槽位，迫使译文走右侧同行位，必须落在 x >= 105 + 0.5*3.5 之后。

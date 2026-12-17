@@ -14,19 +14,19 @@ import pytest
 import settings as app_settings
 from api.task_contracts import TaskOptions
 from api.task_manager import TranslationTaskManager
-from core.cad_bilingual_v3 import (
+from core.formats.cad.cad_bilingual_v3 import (
     UNIFIED_TRANSLATION_LAYER,
     OrientedBox,
     resolve_dxf_text_geometry,
 )
-from core.cad_geometry import read_style_fonts as _style_fonts
-from core.cad_task_runner import CadTaskRunner
-from core.cad_translation import (
+from core.formats.cad.cad_geometry import read_style_fonts as _style_fonts
+from core.formats.cad.cad_task_runner import CadTaskRunner
+from core.formats.cad.cad_translation import (
     CadPipelineOptions,
     CadTranslationPipeline,
     _parse_dxf,
 )
-from core.cad_writeback import APP_NAME, restore_previous_run
+from core.formats.cad.cad_writeback import APP_NAME, restore_previous_run
 from settings import AppSettings, CadOutputSettings, load_settings, save_settings
 
 

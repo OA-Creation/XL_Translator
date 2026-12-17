@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.cad_translation import (
+from core.formats.cad.cad_translation import (
     CadPipelineOptions,
     CadTranslationPipeline,
     _parse_dxf,
@@ -284,7 +284,7 @@ def test_fit_scales_default_by_target_language_when_not_sent():
 def test_underlined_latin_text_is_not_swallowed_by_the_format_code(tmp_path):
     # 带下划线的标题：译成法文后 \L 紧跟单词，读回时整段被当成格式代码删掉，
     # 校验数出来少一条，「仅译文」整张图被拦下不出图。
-    from core.cad_translation import _mtext_runs, _plain_text
+    from core.formats.cad.cad_translation import _mtext_runs, _plain_text
 
     assert _plain_text("\\LPlan de démolition\\l") == "Plan de démolition"
     assert _plain_text("{\\OAbc\\o; et \\KXyz\\k}") == "Abc; et Xyz"
@@ -301,7 +301,7 @@ def test_underlined_latin_text_is_not_swallowed_by_the_format_code(tmp_path):
 
 def test_text_split_by_an_inline_font_change_is_translated_as_one_phrase(tmp_path):
     # 「平面图」中间夹着换字体的代码：以前拆成「平面」「图」分别翻译，拼回成「Vue en planDessin」。
-    from core.cad_translation import _mtext_runs
+    from core.formats.cad.cad_translation import _mtext_runs
 
     assert [run.text for run in _mtext_runs("平面{\\fSimSun|b0|i0|c134|p2;图}")] == ["平面图"]
     assert [run.text for run in _mtext_runs("{\\fA;平面}{\\fB;图}\\P说明")] == ["平面图", "说明"]
@@ -383,7 +383,7 @@ def test_text_still_lost_after_writing_is_listed_for_review(tmp_path):
 
 
 def test_lost_texts_matches_by_content_and_counts_repeats():
-    from core.cad_translation import lost_texts
+    from core.formats.cad.cad_translation import lost_texts
 
     # 只差空白不算丢；同样的文字写了两次就要读回两次
     assert lost_texts(["设计 说明", "A"], ["设计说明", "A"]) == []

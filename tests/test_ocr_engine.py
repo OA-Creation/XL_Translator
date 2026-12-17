@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core import ocr_engine as ocr
+from core.formats.pdf import ocr_engine as ocr
 
 
 def _write_fake_tesseract(path: Path, *, version: str = "5.3.1", langs: tuple[str, ...] = ("eng", "chi_sim")) -> None:

@@ -18,7 +18,7 @@ try:
 except ImportError:  # pragma: no cover - PyMuPDF is in requirements-test.txt
     pymupdf = None
 
-from core.pdf_word_lines import _fits, _Line, _prune, restore_line_order
+from core.formats.pdf.pdf_word_lines import _fits, _Line, _prune, restore_line_order
 
 _STEPS = [(100, 100, "1. Alpha one"), (120, 118, "2. Beta two"), (100, 136, "3. Gamma three")]
 

@@ -12,14 +12,14 @@ from PIL import Image, ImageDraw
 
 from core.api_scheduler import WeightedApiScheduler
 from core.model_roles import ROLE_IMAGE, SOURCE_INDEPENDENT, resolve_effective_model_config
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     CONTENT_SHRUNK_RETRY_FEEDBACK,
     PDF_QC_CONTENT_SHRUNK,
     PdfImageTranslationRunner,
     PdfPageRecord,
     check_page_quality,
 )
-from core.pdf_page_content_scale import content_scale
+from core.formats.pdf.pdf_page_content_scale import content_scale
 from settings import AppSettings
 
 A4 = (1240, 1754)

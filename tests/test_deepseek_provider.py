@@ -37,7 +37,7 @@ from core.model_roles import (
     provider_supports_capability,
     role_capability,
 )
-from core.pdf_review import REVIEW_MODEL_ADVICE, check_pdf_review_connectivity
+from core.formats.pdf.pdf_review import REVIEW_MODEL_ADVICE, check_pdf_review_connectivity
 from core.user_facing_errors import MODEL_NOT_FOUND_MESSAGE
 from engines.openai_engine import OpenAIEngine
 from settings import AppSettings, _api_key_env_names

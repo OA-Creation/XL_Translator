@@ -14,12 +14,12 @@ from pathlib import Path
 
 import pytest
 
-import core.cad_translation as ct
-from core.cad_layout_units import find_existing_translations, restore_legacy_text
-from core.cad_writeback import restore_previous_run
+import core.formats.cad.cad_translation as ct
+from core.formats.cad.cad_layout_units import find_existing_translations, restore_legacy_text
+from core.formats.cad.cad_writeback import restore_previous_run
 from core.target_language_check import wrong_target_language
-from core.cad_text_merge import find_layout_merges
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
+from core.formats.cad.cad_text_merge import find_layout_merges
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCH = ROOT / "tests" / "fixtures" / "cad" / "layout_bench"
@@ -146,7 +146,7 @@ def test_indented_bilingual_numbered_notes_reach_pair_check_and_cjk_unit_partner
        不再漏给模型或错配到下一条中文；
     2) 中文对照含小写单位（mm）时仍可作中文对照，避免下方已有法文被重复译一遍。
     """
-    from core.cad_pair_check import PairCheckResult, apply_model_check
+    from core.formats.cad.cad_pair_check import PairCheckResult, apply_model_check
 
     path = _write_texts(
         tmp_path / "bilingual_notes_indented.dxf",

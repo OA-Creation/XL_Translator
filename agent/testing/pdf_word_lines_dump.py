@@ -21,9 +21,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from docx import Document
 
-import core.pdf_word_lines as lines_module
-import core.pdf_word_route as route
-from core.pdf_word_fit import page_groups
+import core.formats.pdf.pdf_word_lines as lines_module
+import core.formats.pdf.pdf_word_route as route
+from core.formats.pdf.pdf_word_fit import page_groups
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
