@@ -80,10 +80,28 @@ from core.parse_cache import (
     register_memory_cache_clearer,
 )
 
-try:
-    import xlrd as _xlrd
-except ImportError:
-    _xlrd = None
+_XLRD_UNSET = object()
+_xlrd: Any = _XLRD_UNSET
+
+
+def import_xlrd() -> Any:
+    """Import optional third-party ``xlrd`` on demand so startup lazy mode stays clean."""
+    import xlrd
+
+    return xlrd
+
+
+def _load_xlrd() -> Any:
+    """Return cached or patched ``xlrd`` module, importing it only on ``.xls`` probes."""
+    global _xlrd
+    if _xlrd is not _XLRD_UNSET:
+        return _xlrd
+    try:
+        _xlrd = import_xlrd()
+    except ImportError as exc:
+        logger.debug(f"[解析缓存] 按需加载 xlrd 失败：{exc!r}")
+        return None
+    return _xlrd
 
 T = TypeVar("T")
 
@@ -746,12 +764,13 @@ def is_password_protected_office_file(path: str | Path) -> bool:
             for stream_data in headers.get(stream_name, ()):
                 if stream_data and _biff8_has_filepass(stream_data):
                     return True
-        if _xlrd is None:
+        xlrd_mod = _load_xlrd()
+        if xlrd_mod is None:
             logger.debug("[解析缓存] 缺少 xlrd 无法确认 .xls 加密状态，按禁盘处理")
             return True
         try:
             with open(os.devnull, "w", encoding="utf-8") as quiet:
-                book = _xlrd.open_workbook(
+                book = xlrd_mod.open_workbook(
                     str(file_path),
                     formatting_info=False,
                     on_demand=True,
@@ -1343,6 +1362,9 @@ def _is_complete_excel_facts(facts: Any, *, scope: str = "full") -> bool:
         return isinstance(facts.get("sheets"), list)
     if facts.get("format") != "xlsx" or not isinstance(facts.get("sheets"), list):
         return False
+    raw_ws_count = facts.get("worksheet_count")
+    if not isinstance(raw_ws_count, int) or isinstance(raw_ws_count, bool):
+        return False
     if scope == "scan":
         return all(
             isinstance(facts.get(key), int) and not isinstance(facts.get(key), bool)
@@ -1509,8 +1531,12 @@ class ExcelFactsView:
         facts = self._get_facts(suppress_errors=False)
         if facts is None:
             return fallback()
-        raw_sheets = facts.get("sheets")
-        sheet_count = len(raw_sheets) if isinstance(raw_sheets, list) else 0
+        raw_worksheet_count = facts.get("worksheet_count")
+        if isinstance(raw_worksheet_count, int) and not isinstance(raw_worksheet_count, bool):
+            sheet_count = raw_worksheet_count
+        else:
+            raw_sheets = facts.get("sheets")
+            sheet_count = len(raw_sheets) if isinstance(raw_sheets, list) else 0
         if formula_display_value_backfill:
             raw_counts = facts.get("display_text_counts")
             candidates = list(raw_counts.keys()) if isinstance(raw_counts, dict) else []
@@ -1671,6 +1697,7 @@ __all__ = [
     "get_or_build_word_parse_facts",
     "get_or_build_word_prepared",
     "get_or_build_xls_conversion",
+    "import_xlrd",
     "invalidate_converted_file",
     "invalidate_ppt_conversion",
     "is_password_protected_office_file",
