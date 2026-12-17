@@ -3748,14 +3748,20 @@ class PdfImageTranslationRunner(
                     )
 
         finally:
-            # 致命错误（模型/审核模型不可用）是直接 raise 出去的，收敛循环再也回不来；
-            # 还在飞的页由执行器 __exit__ 等回来，工作线程就地把它们标成
-            # stopped_unstarted。这个状态只是「撤回这条页记录」的内部信号，一旦跟着
-            # 异常留在 record.pages 里，就会被写进清单、送进逐页面板——前端不认识它，
-            # 会把一张连译文图都没有的页显示成「已跑完·未审核」，报告的「未开始页面」
-            # 也漏计。所以不论从哪条路离开，都在这里统一撤干净。
-            self._discard_stopped_pages(prepared_files)
-            wait_notice.stop()
+            try:
+                # 挂起在 yield 上的生成器里还开着源 PDF 的 pdfium 句柄；致命异常路径
+                # 下异常回溯与 done/future 会形成引用循环，不在这里显式关闭的话，
+                # source.pdf 在 Windows 上会一直占着句柄直到下一次循环 GC。
+                page_iter.close()
+            finally:
+                # 致命错误（模型/审核模型不可用）是直接 raise 出去的，收敛循环再也回不来；
+                # 还在飞的页由执行器 __exit__ 等回来，工作线程就地把它们标成
+                # stopped_unstarted。这个状态只是「撤回这条页记录」的内部信号，一旦跟着
+                # 异常留在 record.pages 里，就会被写进清单、送进逐页面板——前端不认识它，
+                # 会把一张连译文图都没有的页显示成「已跑完·未审核」，报告的「未开始页面」
+                # 也漏计。所以不论从哪条路离开，都在这里统一撤干净。
+                self._discard_stopped_pages(prepared_files)
+                wait_notice.stop()
         return False
 
     @staticmethod
