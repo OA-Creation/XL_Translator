@@ -4,7 +4,7 @@
 为什么要有：文档没人盯就会过时，过时的文档会把后面的任务带偏（2026-12-04 才发现架构说明落后了一个月）。
 规则写在 AGENTS.md 的「Documents」一节，这里是它的把关。
 
-查五件事：
+查六件事：
 1. 现行文档里用反引号或链接写的仓库路径必须存在（`core/x.py`、[text](docs/X.md)）。
    用户数据文件名、占位写法、仓库外路径不查，见 scripts/docs_check_allowlist.txt。
 2. docs/ 顶层的每份文档开头要有一行「现行文档」说明它管什么；按日期命名的记录不该留在顶层
@@ -15,6 +15,9 @@
 5. 帮助页、快速开始里列文件类型的句子（前一行注释写「类型清单：」）要列全左边栏默认显示的翻译类型：
    内置的 Excel、Word、PDF、CAD，加上随应用提供、默认显示的扩展（adapters/*/adapter.json 里
    visible_by_default 为 true 的，用它的中文名，如 PPT）。以后加新类型忘了改帮助就报红。
+6. core/、api/、engines/ 下的每个 .py 模块（含子包，不含这三个顶层 __init__.py）必须被某份现行文档
+   （不含 NARRATIVE）里的具体路径、子包目录或通配（如 `core/cad_*.py`、`core/review_edit/`）覆盖；
+   没覆盖就报红并提示在 docs/ARCHITECTURE.md 登记。
 
 历史文档（docs/archive/）、发布说明、更新日志、尺子报告不查：它们是当时的记录。
 
@@ -70,6 +73,17 @@ LOOKS_LIKE_PATH = re.compile(rf"^[\w.@\-/一-鿿]+\.{PATH_EXT}$|^[\w.@\-]+(?:/[\
 VIEWS_BEGIN = "<!-- 界面文件速查：由 scripts/check_docs.py --fix 生成，不要手改 -->"
 VIEWS_END = "<!-- 界面文件速查结束 -->"
 MISSING_SUMMARY = "（文件开头没有说明）"
+
+MODULE_PREFIXES = ("core/", "api/", "engines/")
+TOP_LEVEL_INITS = {f"{prefix}__init__.py" for prefix in MODULE_PREFIXES}
+_CATCHALL_PROBES = tuple(
+    probe
+    for prefix in MODULE_PREFIXES
+    for probe in (
+        f"{prefix}__unregistered_module_probe__.py",
+        f"{prefix}__subpkg_probe__/__unregistered_module_probe__.py",
+    )
+)
 
 
 def git(*args: str) -> str:
@@ -258,6 +272,91 @@ def check_type_lists() -> list[str]:
     return problems
 
 
+def _glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """把路径通配（* 不跨目录，** 跨目录，? 单字符）转成正则。"""
+    parts = pattern.split("**")
+    regex_parts = [re.escape(part).replace(r"\*", "[^/]*").replace(r"\?", "[^/]") for part in parts]
+    return re.compile("^" + ".*".join(regex_parts) + "$")
+
+
+def _extract_doc_path_tokens(doc: str, root: Path) -> list[str]:
+    base = Path(doc).parent
+    resolved_root = root.resolve()
+    tokens: list[str] = []
+    in_fence = False
+    for line in (root / doc).read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        candidates = CODE_SPAN.findall(line) + [
+            m for m in MD_LINK.findall(line) if "://" not in m and not m.startswith(("#", "mailto:"))
+        ]
+        for raw in candidates:
+            token = raw.strip().split("#", 1)[0]
+            token = re.sub(r":\d+(?:-\d+)?$", "", token)
+            if token.startswith("./"):
+                token = token[2:]
+            if not token:
+                continue
+            if token.startswith(".."):
+                had_slash = token.endswith("/")
+                try:
+                    token = str((root / base / token).resolve().relative_to(resolved_root)).replace("\\", "/")
+                except ValueError:
+                    continue  # noqa: S112 路径超出仓库根目录
+                if had_slash and not token.endswith("/"):
+                    token += "/"
+            tokens.append(token)
+    return tokens
+
+
+def check_modules(files: list[str], docs: list[str], root: Path = ROOT) -> list[str]:
+    """检查 core/、api/、engines/ 下的 .py 模块是否都在现行文档里登记。"""
+    modules = sorted(
+        f for f in files if f.startswith(MODULE_PREFIXES) and f.endswith(".py") and f not in TOP_LEVEL_INITS
+    )
+    module_set = set(modules)
+    exact: set[str] = set()
+    subdirs: set[str] = set()
+    globs: list[re.Pattern[str]] = []
+
+    for doc in docs:
+        if doc in NARRATIVE:
+            continue
+        for token in _extract_doc_path_tokens(doc, root):
+            if not token.startswith(MODULE_PREFIXES):
+                continue
+            if "*" in token or "?" in token:
+                rx = _glob_to_regex(token)
+                if any(rx.match(probe) for probe in _CATCHALL_PROBES):
+                    continue
+                globs.append(rx)
+            elif token.endswith("/"):
+                if token not in MODULE_PREFIXES:
+                    subdirs.add(token)
+            elif token.endswith(".py"):
+                exact.add(token)
+            elif (token + ".py") in module_set:
+                exact.add(token + ".py")
+            elif token.count("/") >= 1 and any(m.startswith(token + "/") for m in modules):
+                subdirs.add(token + "/")
+            else:
+                mod_part, _, _ = token.rpartition(".")
+                if mod_part and (mod_part + ".py") in module_set:
+                    exact.add(mod_part + ".py")
+
+    problems: list[str] = []
+    for mod in modules:
+        if mod in exact or any(mod.startswith(sd) for sd in subdirs) or any(rx.match(mod) for rx in globs):
+            continue
+        problems.append(
+            f"{mod}: 模块未在现行文档中登记，请在 docs/ARCHITECTURE.md 登记（可写具体路径、子包目录或通配如 `core/cad_*.py`）"
+        )
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base", help="和哪个提交比（如 origin/main）。给了才查联动。")
@@ -265,7 +364,13 @@ def main() -> int:
     args = parser.parse_args()
     files = tracked()
     docs = current_docs(files)
-    problems = check_generated(files, args.fix) + check_refs(files, docs) + check_headers(docs) + check_type_lists()
+    problems = (
+        check_generated(files, args.fix)
+        + check_refs(files, docs)
+        + check_headers(docs)
+        + check_type_lists()
+        + check_modules(files, docs)
+    )
     if args.base:
         problems += check_linked(args.base)
     for problem in problems:
