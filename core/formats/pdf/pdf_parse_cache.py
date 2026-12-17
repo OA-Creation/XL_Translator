@@ -27,12 +27,14 @@ from __future__ import annotations
 import functools
 import hashlib
 import importlib.metadata
+import math
 import os
 import re
 import shutil
 import sys
 import threading
 import zipfile
+import zlib
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -150,10 +152,10 @@ def clear_pdf_parse_cache_state() -> None:
 # ── Encryption detection & disk-policy registration ───────────────────────────
 
 
-def is_fitz_doc_encrypted(doc: Any) -> bool:
-    """Return True if a PyMuPDF document is encrypted (including empty user password)."""
+def _probe_fitz_doc_encrypted(doc: Any) -> bool | None:
+    """Return True/False when PyMuPDF conclusively reports encryption state, else None."""
     if doc is None:
-        return False
+        return None
     try:
         if bool(getattr(doc, "is_encrypted", False)):
             return True
@@ -171,22 +173,33 @@ def is_fitz_doc_encrypted(doc: Any) -> bool:
                     return True
     except Exception as exc:  # noqa: BLE001 - treat detection errors defensively
         logger.debug(f"[PDF解析缓存] 检测 PyMuPDF 加密标记失败：{exc!r}")
+        return None
     return False
 
 
-def is_pdfium_doc_encrypted(doc: Any) -> bool:
-    """Return True if a pypdfium2 PdfDocument carries a PDF security handler."""
+def is_fitz_doc_encrypted(doc: Any) -> bool:
+    """Return True if a PyMuPDF document is encrypted (including empty user password)."""
+    return bool(_probe_fitz_doc_encrypted(doc))
+
+
+def _probe_pdfium_doc_encrypted(doc: Any) -> bool | None:
+    """Return True/False when pdfium conclusively reports encryption state, else None."""
     if doc is None or pdfium_c is None:
-        return False
+        return None
     raw = getattr(doc, "raw", None)
     if raw is None:
-        return False
+        return None
     try:
         rev = int(pdfium_c.FPDF_GetSecurityHandlerRevision(raw))
         return rev >= 0
     except Exception as exc:  # noqa: BLE001 - mock or unsupported pdfium doc
         logger.debug(f"[PDF解析缓存] 检测 pdfium 加密标记失败：{exc!r}")
-        return False
+        return None
+
+
+def is_pdfium_doc_encrypted(doc: Any) -> bool:
+    """Return True if a pypdfium2 PdfDocument carries a PDF security handler."""
+    return bool(_probe_pdfium_doc_encrypted(doc))
 
 
 def _probe_pdf_file_encrypted(path: Path) -> bool | None:
@@ -195,11 +208,15 @@ def _probe_pdf_file_encrypted(path: Path) -> bool | None:
     Returns ``True`` when encrypted, ``False`` when conclusively unencrypted, or
     ``None`` when every engine failed or was unavailable (callers must fail-closed).
     """
-    if pdfium is not None:
+    if pdfium is not None and pdfium_c is not None:
         try:
             doc = pdfium.PdfDocument(str(path))
             try:
-                return is_pdfium_doc_encrypted(doc)
+                if getattr(doc, "raw", None) is not None:
+                    probed = _probe_pdfium_doc_encrypted(doc)
+                    if probed is not None:
+                        return probed
+                logger.debug("[PDF解析缓存] pdfium 无法确认加密状态，尝试回退")
             finally:
                 doc.close()
         except Exception as exc:  # noqa: BLE001 - password error means encrypted
@@ -212,7 +229,10 @@ def _probe_pdf_file_encrypted(path: Path) -> bool | None:
         if pdf_component.is_available(refresh=False):
             fitz = pdf_component.require_fitz()
             with fitz.open(path) as fz_doc:
-                return is_fitz_doc_encrypted(fz_doc)
+                probed = _probe_fitz_doc_encrypted(fz_doc)
+                if probed is not None:
+                    return probed
+            logger.debug("[PDF解析缓存] PyMuPDF 无法确认加密状态，按禁盘处理")
     except Exception as exc:  # noqa: BLE001 - unreadable file handled by caller
         msg = str(exc).lower()
         if "password" in msg or "encrypt" in msg:
@@ -417,6 +437,55 @@ def ocr_backend_fingerprint(
     return "none", "none", True
 
 
+def _is_finite_number(value: Any) -> bool:
+    """Return True when ``value`` is a non-bool number convertible to a finite float."""
+    if isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError) as exc:
+        logger.debug(f"[PDF解析缓存] 非有限数值：{exc!r}")
+        return False
+
+
+def _is_finite_json_value(value: Any, _visiting: set[int] | None = None) -> bool:
+    """Return True when ``value`` is acyclic and JSON-serializable under ``allow_nan=False``."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        obj_id = id(value)
+        visiting = _visiting if _visiting is not None else set()
+        if obj_id in visiting:
+            return False
+        visiting.add(obj_id)
+        try:
+            for key, item in value.items():
+                if not (
+                    key is None
+                    or isinstance(key, (bool, int, str))
+                    or (isinstance(key, float) and math.isfinite(key))
+                ):
+                    return False
+                if not _is_finite_json_value(item, visiting):
+                    return False
+            return True
+        finally:
+            visiting.discard(obj_id)
+    if isinstance(value, (list, tuple)):
+        obj_id = id(value)
+        visiting = _visiting if _visiting is not None else set()
+        if obj_id in visiting:
+            return False
+        visiting.add(obj_id)
+        try:
+            return all(_is_finite_json_value(item, visiting) for item in value)
+        finally:
+            visiting.discard(obj_id)
+    return False
+
+
 def _normalize_dpi(dpi: float) -> int | float:
     val = float(dpi)
     if val.is_integer():
@@ -528,6 +597,25 @@ def _deserialize_doc_kinds(data: Any) -> tuple[list[tuple[float, float]], list[P
     return sizes, pages
 
 
+def _doc_kinds_cacheable(
+    value: tuple[Sequence[tuple[float, float]], Sequence[PageKind]],
+) -> bool:
+    try:
+        page_sizes, pages = value
+        if len(page_sizes) != len(pages):
+            return False
+        for pair in page_sizes:
+            if len(pair) != 2 or not (_is_finite_number(pair[0]) and _is_finite_number(pair[1])):
+                return False
+        for page in pages:
+            if not _is_finite_number(page.prose_share):
+                return False
+    except (TypeError, ValueError, AttributeError) as exc:
+        logger.debug(f"[PDF解析缓存] pdf.doc_kinds 结果不可缓存：{exc!r}")
+        return False
+    return True
+
+
 def get_or_build_pdf_doc_kinds(
     path: str | Path,
     *,
@@ -557,6 +645,7 @@ def get_or_build_pdf_doc_kinds(
         builder,
         encode=_serialize_doc_kinds,
         decode=_deserialize_doc_kinds,
+        cacheable=_doc_kinds_cacheable,
     )
     # Return fresh copies so callers cannot mutate shared objects.
     return list(sizes), [PageKind(**vars(p)) for p in pages]
@@ -596,6 +685,12 @@ def _decode_extract_info(
     return result
 
 
+def _extract_info_cacheable(info: Any) -> bool:
+    if not isinstance(info, dict) or not isinstance(info.get("rows"), list):
+        return False
+    return _is_finite_json_value(_sanitize_extract_info(info))
+
+
 def get_or_build_pdf_page_extract(
     source_path: str | Path,
     *,
@@ -614,6 +709,9 @@ def get_or_build_pdf_page_extract(
 ) -> dict[str, Any]:
     """Fetch or build single-page ``extract.run()`` output under ``pdf.page_extract``."""
     if not parse_cache_enabled():
+        return builder()
+    if not _is_finite_number(dpi):
+        logger.debug(f"[PDF解析缓存] pdf.page_extract DPI 非有限数（{dpi!r}），跳过缓存")
         return builder()
 
     target = cache if cache is not None else default_parse_cache()
@@ -650,6 +748,7 @@ def get_or_build_pdf_page_extract(
         builder,
         encode=_sanitize_extract_info,
         decode=lambda cached: _decode_extract_info(cached, page_pdf=page_pdf, langs=langs_for_info, cache=target),
+        cacheable=_extract_info_cacheable,
         allow_disk_cache=None if backend_disk_ok else False,
     )
 
@@ -663,11 +762,48 @@ def _valid_docx_file(path: Path) -> bool:
         if not path.is_file() or path.stat().st_size <= 0:
             return False
         with zipfile.ZipFile(path, "r") as zf:
-            info = zf.getinfo("word/document.xml")
-            return info.file_size > 0
-    except (OSError, zipfile.BadZipFile, KeyError) as exc:
+            return bool(zf.read("word/document.xml"))
+    except (
+        OSError,
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        zlib.error,
+        KeyError,
+        RuntimeError,
+        EOFError,
+        NotImplementedError,
+    ) as exc:
         logger.debug(f"[PDF解析缓存] 校验缓存 .docx 失败：{exc!r}")
         return False
+
+
+def _valid_pictured_regions(regions: Any) -> bool:
+    """Return True when ``regions`` maps int-convertible page keys to lists of 4 finite-number boxes."""
+    if not isinstance(regions, dict):
+        return False
+    for page_key, boxes in regions.items():
+        if isinstance(page_key, bool) or not isinstance(page_key, (int, str)):
+            return False
+        try:
+            int(page_key)
+        except (ValueError, TypeError) as exc:
+            logger.debug(f"[PDF解析缓存] 公式图位置页码键无效：{exc!r}")
+            return False
+        if not isinstance(boxes, (list, tuple)):
+            return False
+        for box in boxes:
+            if not isinstance(box, (list, tuple)) or len(box) != 4:
+                return False
+            for coord in box:
+                if isinstance(coord, bool) or not isinstance(coord, (int, float)):
+                    return False
+                if not math.isfinite(coord):
+                    return False
+    return True
+
+
+def _valid_word_docx_meta(meta: Any) -> bool:
+    return isinstance(meta, dict) and _valid_pictured_regions(meta.get("pictured_regions"))
 
 
 def get_or_build_pdf_word_docx(
@@ -757,7 +893,7 @@ def get_or_build_pdf_word_docx(
             _build,
             ext="docx",
             validate=_valid_docx_file,
-            cacheable=lambda m: isinstance(m, dict) and isinstance(m.get("pictured_regions"), dict),
+            cacheable=_valid_word_docx_meta,
             allow_disk_cache=True,
             should_stop=should_stop,
             stop_errors=stop_errors,
@@ -770,7 +906,7 @@ def get_or_build_pdf_word_docx(
         raw_pictured = meta.get("pictured_regions") if isinstance(meta, dict) else None
         try:
             write_pictured_regions(docx_path, raw_pictured if isinstance(raw_pictured, dict) else {})
-        except OSError as exc:
+        except (OSError, ValueError, TypeError) as exc:
             logger.debug(f"[PDF解析缓存] 恢复公式图位置旁路文件失败：{exc!r}")
     return hit
 
@@ -809,7 +945,7 @@ def render_page_png(
     """
     dest = Path(dest_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if not parse_cache_enabled() or source_pdf is None or not Path(source_pdf).is_file():
+    if not parse_cache_enabled() or source_pdf is None or not Path(source_pdf).is_file() or not _is_finite_number(dpi):
         image = render_fn()
         image.save(dest, format="PNG")
         return image
