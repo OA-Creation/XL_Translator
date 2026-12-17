@@ -7,14 +7,14 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_layout import (
-    _mtext_extent,
-    _mtext_paragraphs,
-    _mtext_raw,
-    _wrap_lines,
-    _write_mtext_size,
+from core.cad_geometry import (
     estimate_text_width,
+    mtext_extent as _mtext_extent,
     mtext_narrowing,
+    mtext_paragraphs as _mtext_paragraphs,
+    mtext_raw as _mtext_raw,
+    wrap_lines as _wrap_lines,
+    write_mtext_size as _write_mtext_size,
 )
 from core.cad_translation import _parse_dxf, _plain_text
 from tests.test_cad_new_features import _drawing, _entities, _field, _translate

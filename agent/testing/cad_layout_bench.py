@@ -69,7 +69,7 @@ if str(ROOT) not in sys.path:
 
 from core.cad_bilingual_v3 import resolve_dxf_text_geometry  # noqa: E402
 from core.cad_control_codes import strip_cad_controls  # noqa: E402
-from core.cad_layout import _style_fonts  # noqa: E402
+from core.cad_geometry import read_style_fonts as _style_fonts  # noqa: E402
 from core.cad_layout_units import _content_matches  # noqa: E402
 from core.cad_translation import (  # noqa: E402
     CadPipelineOptions,

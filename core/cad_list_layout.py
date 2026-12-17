@@ -27,24 +27,24 @@ from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import Any
 
-from core.cad_layout import (
-    FitSettings,
-    _box,
-    _collect_entities,
-    _entity_ranges,
-    _float,
-    _format_number,
-    _horizontal_span,
-    _line_segments,
-    _mtext_extent,
-    _mtext_paragraphs,
-    _mtext_raw,
-    _table_block_names,
-    _TextEntity,
-    _vertical_span,
-    _write_mtext_content,
-    _write_size,
+from core.cad_geometry import (
+    TextEntity,
+    collect_entities,
+    entity_ranges,
+    format_number,
+    horizontal_span,
+    line_segments,
+    mtext_extent,
+    mtext_paragraphs,
+    mtext_raw,
+    parse_float,
+    table_block_names,
+    text_box,
+    vertical_span,
+    write_mtext_content,
+    write_size,
 )
+from core.cad_layout import FitSettings
 
 # 上下两条之间的空不超过这么多（按字高计）才算同一列。
 _ROW_GAP = 3.0
@@ -80,7 +80,7 @@ class _Row:
     bottom: float
     # 现在（加了译文后）的内容上边，挪图块时用。
     current_top: float = 0.0
-    entity: _TextEntity | None = None
+    entity: TextEntity | None = None
     seed: bool = False
     paragraphs: list[tuple[float, str]] = field(default_factory=list)
     translation: tuple[int, int] = (0, 0)  # 译文段落在 paragraphs 里的 [起, 止)
@@ -102,7 +102,7 @@ def _move(records: list[Any], start: int, end: int, kind: str, dy: float) -> Non
         if record.code == 101:
             break
         if record.code in codes:
-            records[index] = replace(record, value=_format_number(_float(record.value) + dy))
+            records[index] = replace(record, value=format_number(parse_float(record.value) + dy))
 
 
 def _set_attachment(records: list[Any], start: int, end: int, attachment: int) -> None:
@@ -119,7 +119,7 @@ def _text_only_blocks(records: Sequence[Any]) -> dict[str, tuple[float, float]]:
     """只有单行/多行文字的图块：名字（大写）→ 基点。"""
     blocks: dict[str, tuple[float, float]] = {}
     name, base, only_text, has_text = "", (0.0, 0.0), True, False
-    for start, end in _entity_ranges(records):
+    for start, end in entity_ranges(records):
         if start >= end:
             continue
         entity_type = records[start].value.strip().upper()
@@ -128,7 +128,7 @@ def _text_only_blocks(records: Sequence[Any]) -> dict[str, tuple[float, float]]:
             for record in records[start + 1:end]:
                 fields.setdefault(record.code, record.value)
             name = str(fields.get(2, "")).strip().upper()
-            base = (_float(fields.get(10)), _float(fields.get(20)))
+            base = (parse_float(fields.get(10)), parse_float(fields.get(20)))
             only_text, has_text = True, False
         elif entity_type == "ENDBLK":
             if name and only_text and has_text:
@@ -142,12 +142,12 @@ def _text_only_blocks(records: Sequence[Any]) -> dict[str, tuple[float, float]]:
     return blocks
 
 
-def _source_box(entity: _TextEntity, source: str) -> tuple[float, float, float, float]:
+def _source_box(entity: TextEntity, source: str) -> tuple[float, float, float, float]:
     """原文（双语之前）排出来的 ``(左, 右, 下, 上)``。"""
     paragraphs = [(1.0, line) for line in source.split("\n")]
-    width, height = _mtext_extent(paragraphs, entity.height, entity.ref_width, entity.font_class)
-    left, right = _horizontal_span(entity.halign, entity.anchor_x, width)
-    bottom, top = _vertical_span(entity.valign, entity.anchor_y, height)
+    width, height = mtext_extent(paragraphs, entity.height, entity.ref_width, entity.font_class)
+    left, right = horizontal_span(entity.halign, entity.anchor_x, width)
+    bottom, top = vertical_span(entity.valign, entity.anchor_y, height)
     return left, right, bottom, top
 
 
@@ -159,8 +159,8 @@ def _content_height(row: _Row, scale: float, wrap: float) -> float:
     font = row.entity.font_class if row.entity else "shx"
     if row.kind == "INSERT":
         # 图块里的文字按图块自己的坐标排，再乘纵向比例。
-        return _mtext_extent(paragraphs, row.height / row.scale_y, wrap, font)[1] * row.scale_y
-    return _mtext_extent(paragraphs, row.height, wrap, font)[1]
+        return mtext_extent(paragraphs, row.height / row.scale_y, wrap, font)[1] * row.scale_y
+    return mtext_extent(paragraphs, row.height, wrap, font)[1]
 
 
 def fit_bilingual_lists(
@@ -182,13 +182,13 @@ def fit_bilingual_lists(
     if not sources:
         return 0
     settings = (settings or FitSettings()).normalized()
-    entities = _collect_entities(records, plain_text)
-    table_blocks = _table_block_names(records)
+    entities = collect_entities(records, plain_text)
+    table_blocks = table_block_names(records)
     text_blocks = {name: base for name, base in _text_only_blocks(records).items() if name not in table_blocks}
 
     # 每个容器里的候选：文字实体和只有文字的图块。
     items: dict[str, list[_Row]] = {}
-    block_entities: dict[str, list[_TextEntity]] = {}
+    block_entities: dict[str, list[TextEntity]] = {}
     for entity in entities:
         if entity.container[0] == "BLOCK":
             block_entities.setdefault(entity.container[1], []).append(entity)
@@ -200,8 +200,8 @@ def fit_bilingual_lists(
         if source is not None and entity.entity_type == "MTEXT" and not rotated:
             source = plain_text(source)
             left, right, bottom, top = _source_box(entity, source)
-            raw = _mtext_raw(records, entity.start, entity.end)
-            paragraphs = _mtext_paragraphs(raw, entity.height)
+            raw = mtext_raw(records, entity.start, entity.end)
+            paragraphs = mtext_paragraphs(raw, entity.height)
             count = len(source.split("\n"))
             if len(paragraphs) <= count:
                 continue
@@ -209,7 +209,7 @@ def fit_bilingual_lists(
             row = _Row("MTEXT", entity.start, entity.end, entity.height, left, right, top, bottom,
                        entity=entity, seed=True, paragraphs=paragraphs, translation=translation, source=source)
         else:
-            box = _box(entity)
+            box = text_box(entity)
             row = _Row(entity.entity_type, entity.start, entity.end, entity.height,
                        box.left, box.right, box.top, box.bottom, entity=entity)
             if rotated:
@@ -217,7 +217,7 @@ def fit_bilingual_lists(
         row.current_top = row.top
         items.setdefault(entity.container[1], []).append(row)
     inserts = []
-    for start, end in _entity_ranges(records):
+    for start, end in entity_ranges(records):
         if records[start].value.strip().upper() != "INSERT":
             continue
         fields: dict[int, str] = {}
@@ -232,21 +232,21 @@ def fit_bilingual_lists(
         references[name] = references.get(name, 0) + 1
     for start, end, fields in inserts:
         name = str(fields.get(2, "")).strip().upper()
-        if name not in text_blocks or abs(_float(fields.get(50))) > 0.1:
+        if name not in text_blocks or abs(parse_float(fields.get(50))) > 0.1:
             continue
-        sx, sy = _float(fields.get(41), 1.0) or 1.0, _float(fields.get(42), 1.0) or 1.0
+        sx, sy = parse_float(fields.get(41), 1.0) or 1.0, parse_float(fields.get(42), 1.0) or 1.0
         if sx <= 0 or sy <= 0 or not block_entities.get(name):
             continue
         bx, by = text_blocks[name]
-        x, y = _float(fields.get(10)), _float(fields.get(20))
-        boxes = [_box(member) for member in block_entities[name]]
+        x, y = parse_float(fields.get(10)), parse_float(fields.get(20))
+        boxes = [text_box(member) for member in block_entities[name]]
         originals = []
         for member in block_entities[name]:
             source = sources.get(member.entity_no)
             if source is not None and member.entity_type == "MTEXT":
                 originals.append(_source_box(member, plain_text(source)))
             else:
-                box = _box(member)
+                box = text_box(member)
                 originals.append((box.left, box.right, box.bottom, box.top))
 
         def place_x(value: float, x: float = x, bx: float = bx, sx: float = sx) -> float:
@@ -269,7 +269,7 @@ def fit_bilingual_lists(
             # 图块里只有这一段双语文字（旁边可以有上标一类的小字）、图块只插入了一次：
             # 和直接放着的一样排（译文可缩小）。
             source = plain_text(sources[inner.entity_no])
-            paragraphs = _mtext_paragraphs(_mtext_raw(records, inner.start, inner.end), inner.height)
+            paragraphs = mtext_paragraphs(mtext_raw(records, inner.start, inner.end), inner.height)
             count = len(source.split("\n"))
             if len(paragraphs) > count:
                 row.seed, row.entity, row.source, row.paragraphs = True, inner, source, paragraphs
@@ -279,7 +279,7 @@ def fit_bilingual_lists(
         container = "1" if str(fields.get(67, "0")).strip() == "1" else "0"
         items.setdefault(container, []).append(row)
 
-    segments = _line_segments(records)
+    segments = line_segments(records)
     changed = 0
     moves: list[tuple[str, int, int, float]] = []
     edits: list[tuple[_Row, float, float, float]] = []  # (条目, 新顶边, 译文比例, 换行宽度)
@@ -333,20 +333,20 @@ def _apply_mtext(records: list[Any], row: _Row, new_top: float, scale: float, wr
     assert entity is not None
     start, end = entity.start, entity.end
     # 顶边对齐，插入点放到新的顶边上。
-    current = next((int(_float(r.value)) for r in records[start + 1:end] if r.code == 71), 1)
+    current = next((int(parse_float(r.value)) for r in records[start + 1:end] if r.code == 71), 1)
     if current in _TOP_ATTACHMENT:
         _set_attachment(records, start, end, _TOP_ATTACHMENT[current])
     _move(records, start, end, "MTEXT", new_top - entity.anchor_y)
     if abs(wrap - entity.ref_width) > 1e-6:
-        _write_size(records, start, end, entity.height, wrap)
+        write_size(records, start, end, entity.height, wrap)
         end = next((index for index in range(start + 1, len(records)) if records[index].code == 0), len(records))
     if abs(scale - bilingual_scale) > 1e-9:
-        raw = _mtext_raw(records, start, end)
+        raw = mtext_raw(records, start, end)
         marker = f"{{\\H{bilingual_scale}x;"
         position = raw.rfind(marker) if below else raw.find(marker)
         if position >= 0:
-            raw = raw[:position] + f"{{\\H{_format_number(scale)}x;" + raw[position + len(marker):]
-            _write_mtext_content(records, start, end, raw)
+            raw = raw[:position] + f"{{\\H{format_number(scale)}x;" + raw[position + len(marker):]
+            write_mtext_content(records, start, end, raw)
 
 
 def _columns(rows: Sequence[_Row], lines: Sequence[tuple[float, float, float, float]]) -> list[list[_Row]]:

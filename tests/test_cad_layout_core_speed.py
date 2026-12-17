@@ -26,13 +26,13 @@ import pytest
 import core.cad_bilingual_v3 as v3
 import core.cad_layout_units as layout_units
 import core.cad_translation as cad_translation
-from core.cad_bilingual_v3 import (
+from core.cad_geometry import ObstacleIndex as _ObstacleIndex, to_local as _to_local
+from core.cad_spatial_index import (
     OrientedBox,
-    _local_rect_world_aabb,
-    _SegmentBoxIndex,
-    _SpatialGridIndex,
+    SegmentBoxIndex as _SegmentBoxIndex,
+    SpatialGridIndex as _SpatialGridIndex,
+    local_rect_world_aabb as _local_rect_world_aabb,
 )
-from core.cad_layout import _ObstacleIndex, _to_local
 from core.cad_layout_core import LayoutCore, LayoutItem, LayoutParams, find_shoulder
 from core.cad_layout_units import (
     ExistingTranslation,
@@ -735,7 +735,7 @@ def test_find_layout_merges_world_index_matches_obstacle_index(tmp_path: Path, m
             last = min(math.floor((top - idx.low) / idx.size), idx._BUCKETS)
             for bucket in range(first, last + 1):
                 for seg in idx.segments(bucket):
-                    piece = tm._clip(seg, left, bottom, right, top)
+                    piece = tm.clip_segment(seg, left, bottom, right, top)
                     if piece is None:
                         continue
                     dx, dy = abs(piece[2] - piece[0]), abs(piece[3] - piece[1])
@@ -767,11 +767,11 @@ def test_find_layout_merges_world_index_matches_obstacle_index(tmp_path: Path, m
 def test_spatial_grid_huge_bbox_matches_brute_force_and_stays_fast():
     from core.cad_bilingual_v3 import (
         DxfTextGeometry,
-        _CoarseBoxIndex,
         _CompanionIndex,
         _lowest_companion_bottom,
         _TextCenterIndex,
     )
+    from core.cad_spatial_index import CoarseBoxIndex as _CoarseBoxIndex
     from core.cad_layout_units import _Box, _BoxGrid
 
     # 同时含细网格小物件与进 _CoarseBoxIndex 的大物件，验证退回线性扫描时不漏不重。
@@ -877,10 +877,10 @@ def test_spatial_grid_huge_bbox_matches_brute_force_and_stays_fast():
 def test_spatial_grid_guards_nan_inf_and_inverted_bboxes():
     from core.cad_bilingual_v3 import (
         DxfTextGeometry,
-        _CoarseBoxIndex,
         _CompanionIndex,
         _TextCenterIndex,
     )
+    from core.cad_spatial_index import CoarseBoxIndex as _CoarseBoxIndex
     from core.cad_layout_units import _Box, _BoxGrid
 
     valid_box = OrientedBox(0.0, 0.0, 10.0, 4.0, 0.0)

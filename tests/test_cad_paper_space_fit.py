@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_layout import _Viewport, _viewport_segments, estimate_text_width
+from core.cad_geometry import (
+    Viewport as _Viewport,
+    estimate_text_width,
+    viewport_segments as _viewport_segments,
+)
 from tests.test_cad_new_features import _drawing, _entities, _field, _translate
 
 NOTE = "焊接"

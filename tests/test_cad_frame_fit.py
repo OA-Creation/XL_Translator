@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_layout import _line_segments, estimate_text_width
+from core.cad_geometry import estimate_text_width, line_segments as _line_segments
 from core.cad_translation import _parse_dxf
 from tests.test_cad_new_features import _drawing, _dxf, _entities, _field, _text, _translate
 

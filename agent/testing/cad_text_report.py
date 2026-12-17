@@ -22,13 +22,13 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.cad_layout import (  # noqa: E402
-    _float,
-    _int,
-    _single_line_fields,
-    _style_fonts,
+from core.cad_geometry import (  # noqa: E402
     estimate_text_width,
+    parse_float as _float,
+    parse_int as _int,
+    read_style_fonts as _style_fonts,
 )
+from core.cad_layout import _single_line_fields  # noqa: E402
 from core.cad_translation import _parse_dxf, _plain_text, _read_dxf_text  # noqa: E402
 
 COLUMNS = (

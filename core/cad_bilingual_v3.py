@@ -56,35 +56,52 @@ from core.text_language import (
     classify_text_language,
     has_latin_words,
 )
-from core.cad_layout import (
-    _DESCENDER,
-    _MTEXT_LINE_SPACING,
-    _POLYLINE_NOT_FLAT,
-    _arc_chords,
-    _bulge_chords,
-    _CellIndex,
-    _collect_entities,
-    _entity_ranges,
-    _float,
-    _format_number,
-    _geometry,
-    _has_descender,
-    _horizontal_span,
-    _int,
-    _linetypes,
-    _mtext_extent,
-    _mtext_paragraphs,
-    _solid,
-    _style_fonts,
-    _table_block_names,
-    _TextBox,
-    _to_local,
-    _vertical_span,
-    _Viewport,
-    _viewport_segments,
+from core.cad_geometry import (
+    DESCENDER,
+    MTEXT_LINE_SPACING,
+    POLYLINE_NOT_FLAT,
+    CellIndex,
+    TextBox,
+    Viewport,
+    arc_chords,
+    bulge_chords,
+    collect_entities,
+    entity_ranges,
     estimate_text_width,
+    extract_geometry,
+    format_number,
+    from_local,
+    has_descender,
+    horizontal_span,
+    is_solid_linetype,
+    linetypes,
+    mtext_extent,
     mtext_narrowing,
+    mtext_paragraphs,
+    parse_float,
+    parse_int,
+    read_style_fonts,
+    table_block_names,
+    to_local,
+    vertical_span,
+    viewport_segments,
 )
+from core.cad_spatial_index import (
+    COARSE_QUERY_SLACK,
+    QUERY_MAX_CELLS,
+    STOP_CHECK_EVERY,
+    CoarseBoxIndex,
+    OrientedBox as OrientedBox,
+    Segment2D as Segment2D,
+    SegmentBoxIndex,
+    SpatialGridIndex,
+    bbox_slack,
+    grid_cell_range,
+    is_finite_obb,
+    local_rect_world_aabb,
+    safe_cell_size,
+)
+from core.cad_text_merge import leader_segments
 from core.cad_record_index import TrackedRecords, entity_spans
 from core.cad_segment_directions import SegmentDirections
 from core.internal_switches import CAD_LAYOUT_CORE, is_enabled
@@ -165,144 +182,11 @@ _ILLEGAL_LAYER_CHAR_RE = re.compile(r'[<>\/\\\":;\?\*\|=`\x00-\x1f]')
 _MTEXT_CHUNK_LIMIT = 250
 _MTEXT_CHUNK_TOKEN_RE = re.compile(r"\\U\+[0-9A-Fa-f]{4}|\\M\+[1-5][0-9A-Fa-f]{4}|.", re.DOTALL)
 
-Segment2D = tuple[float, float, float, float]
-
 # 双语写回各级的步骤名（进度回调的第一个参数，界面运行日志里也用这几个词）。
 V3_STEP_NOTES = "设计说明"
 V3_STEP_CELLS = "表格格子"
 V3_STEP_CALLOUTS = "图上标注"
 V3_STEP_CALLOUT_WRITES = "写入图上标注"
-
-
-# ── 基础几何工具与有向包围盒（OBB） ────────────────────────────────────────────
-
-
-def _from_local(lx: float, ly: float, rotation_deg: float) -> tuple[float, float]:
-    """将文字局部坐标系 ``(lx, ly)`` 逆旋转回世界坐标 ``(x, y)``。"""
-    angle = math.radians(rotation_deg)
-    cos_a, sin_a = math.cos(angle), math.sin(angle)
-    return lx * cos_a - ly * sin_a, lx * sin_a + ly * cos_a
-
-
-def _segment_intersects_aabb(
-    x1: float, y1: float, x2: float, y2: float,
-    left: float, bottom: float, right: float, top: float,
-) -> bool:
-    """Liang-Barsky 精确判定 2D 线段与轴对齐矩形是否相交。"""
-    dx = x2 - x1
-    dy = y2 - y1
-    t0, t1 = 0.0, 1.0
-    for p, q in ((-dx, x1 - left), (dx, right - x1), (-dy, y1 - bottom), (dy, top - y1)):
-        if abs(p) < 1e-12:
-            if q < 0.0:
-                return False
-            continue
-        t = q / p
-        if p < 0.0:
-            if t > t1:
-                return False
-            t0 = max(t0, t)
-        else:
-            if t < t0:
-                return False
-            t1 = min(t1, t)
-    return t0 <= t1
-
-
-@dataclass(frozen=True, slots=True)
-class OrientedBox:
-    """任意旋转角的 2D 有向包围盒（OBB）。"""
-
-    cx: float
-    cy: float
-    width: float
-    height: float
-    rotation_deg: float = 0.0
-
-    def axes(self) -> tuple[tuple[float, float], tuple[float, float]]:
-        angle = math.radians(self.rotation_deg)
-        cos_a, sin_a = math.cos(angle), math.sin(angle)
-        return (cos_a, sin_a), (-sin_a, cos_a)
-
-    def corners(self) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]:
-        (ux, uy), (vx, vy) = self.axes()
-        hw, hh = self.width * 0.5, self.height * 0.5
-        return (
-            (self.cx - ux * hw - vx * hh, self.cy - uy * hw - vy * hh),
-            (self.cx + ux * hw - vx * hh, self.cy + uy * hw - vy * hh),
-            (self.cx + ux * hw + vx * hh, self.cy + uy * hw + vy * hh),
-            (self.cx - ux * hw + vx * hh, self.cy - uy * hw + vy * hh),
-        )
-
-    def aabb(self) -> tuple[float, float, float, float]:
-        (ux, uy), (vx, vy) = self.axes()
-        hw, hh = self.width * 0.5, self.height * 0.5
-        ex = abs(ux) * hw + abs(vx) * hh
-        ey = abs(uy) * hw + abs(vy) * hh
-        return self.cx - ex, self.cy - ey, self.cx + ex, self.cy + ey
-
-    def local_bounds(self) -> tuple[float, float, float, float]:
-        """在自身旋转坐标系中的 ``(left, right, bottom, top)``。"""
-        lx, ly = _to_local(self.cx, self.cy, self.rotation_deg)
-        hw, hh = self.width * 0.5, self.height * 0.5
-        return lx - hw, lx + hw, ly - hh, ly + hh
-
-    def expanded(self, pad_x: float, pad_y: float | None = None) -> OrientedBox:
-        py = pad_x if pad_y is None else pad_y
-        return OrientedBox(
-            cx=self.cx,
-            cy=self.cy,
-            width=max(0.0, self.width + 2.0 * pad_x),
-            height=max(0.0, self.height + 2.0 * py),
-            rotation_deg=self.rotation_deg,
-        )
-
-    def intersects(self, other: OrientedBox, eps: float = 1e-6) -> bool:
-        """2D 分离轴定理（SAT）精确判定两个任意角度 OBB 是否重叠。"""
-        ax1, ay1, ax2, ay2 = self.aabb()
-        bx1, by1, bx2, by2 = other.aabb()
-        if ax2 <= bx1 + eps or bx2 <= ax1 + eps or ay2 <= by1 + eps or by2 <= ay1 + eps:
-            return False
-        dx = other.cx - self.cx
-        dy = other.cy - self.cy
-        u1, v1 = self.axes()
-        u2, v2 = other.axes()
-        hw1, hh1 = self.width * 0.5, self.height * 0.5
-        hw2, hh2 = other.width * 0.5, other.height * 0.5
-        for ax, ay in (u1, v1, u2, v2):
-            dist = abs(dx * ax + dy * ay)
-            r1 = hw1 * abs(u1[0] * ax + u1[1] * ay) + hh1 * abs(v1[0] * ax + v1[1] * ay)
-            r2 = hw2 * abs(u2[0] * ax + u2[1] * ay) + hh2 * abs(v2[0] * ax + v2[1] * ay)
-            if dist >= r1 + r2 - eps:
-                return False
-        return True
-
-    def intersects_segment(self, x1: float, y1: float, x2: float, y2: float, pad: float = 0.0) -> bool:
-        """将线段变换到 OBB 局部系后做精确相交判定。"""
-        (ux, uy), (vx, vy) = self.axes()
-        d1x, d1y = x1 - self.cx, y1 - self.cy
-        d2x, d2y = x2 - self.cx, y2 - self.cy
-        lx1, ly1 = d1x * ux + d1y * uy, d1x * vx + d1y * vy
-        lx2, ly2 = d2x * ux + d2y * uy, d2x * vx + d2y * vy
-        hw = self.width * 0.5 + pad
-        hh = self.height * 0.5 + pad
-        return _segment_intersects_aabb(lx1, ly1, lx2, ly2, -hw, -hh, hw, hh)
-
-    def edge_point_toward(self, tx: float, ty: float) -> tuple[float, float]:
-        """从 OBB 中心射向目标点 ``(tx, ty)`` 与 OBB 外边界的交点（确保引线不压字）。"""
-        (ux, uy), (vx, vy) = self.axes()
-        dx, dy = tx - self.cx, ty - self.cy
-        lx = dx * ux + dy * uy
-        ly = dx * vx + dy * vy
-        if abs(lx) < 1e-12 and abs(ly) < 1e-12:
-            return self.cx, self.cy
-        hw = max(self.width * 0.5, 1e-9)
-        hh = max(self.height * 0.5, 1e-9)
-        scale_x = hw / abs(lx) if abs(lx) > 1e-12 else math.inf
-        scale_y = hh / abs(ly) if abs(ly) > 1e-12 else math.inf
-        t = min(scale_x, scale_y)
-        ex, ey = lx * t, ly * t
-        return self.cx + ex * ux + ey * vx, self.cy + ex * uy + ey * vy
 
 
 # ── 模块 1：控制码剥离计宽与精确 DXF 文字几何解析 ────────────────────────────────
@@ -471,7 +355,7 @@ def resolve_dxf_text_geometry(
     else:
         resolved_font = "shx" if has_cjk(clean) else "hershey"
 
-    height = max(_float(fields.get(40), 0.0), 0.0)
+    height = max(parse_float(fields.get(40), 0.0), 0.0)
     ref_width = 0.0
     attachment_point = 0
     line_count = 1
@@ -479,23 +363,23 @@ def resolve_dxf_text_geometry(
     if etype == "MTEXT":
         # MTEXT 旋转根因修复：优先解析 11/21 方向向量，仅零向量或缺失时回退组码 50。
         has_dir_vec = 11 in fields or 21 in fields
-        dx = _float(fields.get(11), 0.0)
-        dy = _float(fields.get(21), 0.0)
+        dx = parse_float(fields.get(11), 0.0)
+        dy = parse_float(fields.get(21), 0.0)
         if has_dir_vec and math.hypot(dx, dy) > 1e-9:
             rotation_deg = math.degrees(math.atan2(dy, dx)) % 360.0
         else:
-            rotation_deg = _float(fields.get(50), 0.0) % 360.0
+            rotation_deg = parse_float(fields.get(50), 0.0) % 360.0
 
-        anchor_x = _float(fields.get(10), 0.0)
-        anchor_y = _float(fields.get(20), 0.0)
-        attachment_point = _int(fields.get(71), 1)
+        anchor_x = parse_float(fields.get(10), 0.0)
+        anchor_y = parse_float(fields.get(20), 0.0)
+        attachment_point = parse_int(fields.get(71), 1)
         if attachment_point not in _MTEXT_ATTACH_TO_ALIGN:
             attachment_point = 1
         halign, valign = _MTEXT_ATTACH_TO_ALIGN[attachment_point]
         width_factor = mtext_narrowing(raw)
         if width_factor <= 0.0:
             width_factor = 1.0
-        ref_width = max(_float(fields.get(41), 0.0), 0.0)
+        ref_width = max(parse_float(fields.get(41), 0.0), 0.0)
         cols = (
             mtext_columns(entity_records[1:] if entity_records and entity_records[0].code == 0 else entity_records)
             if use_column_extents
@@ -504,15 +388,15 @@ def resolve_dxf_text_geometry(
         if use_column_extents:
             if cols is not None and cols.count == 1 and cols.width > 0.0 and math.isfinite(cols.width):
                 ref_width = cols.width
-            raw_paragraphs = _mtext_paragraphs(raw.replace("^J", "\\P"), height)
+            raw_paragraphs = mtext_paragraphs(raw.replace("^J", "\\P"), height)
             paragraphs = [(factor, strip_dxf_control_shells(text)) for factor, text in raw_paragraphs] or [(1.0, "")]
             nonempty_factors = [factor for factor, text in paragraphs if text.strip()]
             eff_height = max((height * factor for factor in nonempty_factors), default=height)
-            box_w, box_h = _mtext_extent(paragraphs, height, ref_width, resolved_font, width_factor)
+            box_w, box_h = mtext_extent(paragraphs, height, ref_width, resolved_font, width_factor)
             recorded_w = (
                 cols.extents_width
                 if cols is not None and cols.count == 1
-                else _float(fields.get(42), 0.0)
+                else parse_float(fields.get(42), 0.0)
             )
             if (
                 text_override is None
@@ -525,7 +409,7 @@ def resolve_dxf_text_geometry(
             recorded_h = (
                 cols.extents_height
                 if cols is not None and cols.count == 1
-                else _float(fields.get(43), 0.0)
+                else parse_float(fields.get(43), 0.0)
             )
             if (
                 text_override is None
@@ -535,31 +419,31 @@ def resolve_dxf_text_geometry(
             ):
                 box_h = recorded_h
             if eff_height > 0.0 and box_h > eff_height:
-                line_count = max(1, round(1.0 + (box_h - eff_height) / (_MTEXT_LINE_SPACING * eff_height)))
+                line_count = max(1, round(1.0 + (box_h - eff_height) / (MTEXT_LINE_SPACING * eff_height)))
             if nonempty_factors and max(nonempty_factors) - min(nonempty_factors) <= 1e-3:
                 cand_h = height * nonempty_factors[0]
                 if height > 0.0 and 0.25 * height <= cand_h <= 4.0 * height:
                     height = cand_h
         else:
             paragraphs = [(1.0, line) for line in clean.split("\n")] or [(1.0, "")]
-            box_w, box_h = _mtext_extent(paragraphs, height, ref_width, resolved_font, width_factor)
+            box_w, box_h = mtext_extent(paragraphs, height, ref_width, resolved_font, width_factor)
             if height > 0.0 and box_h > height:
-                line_count = max(1, round(1.0 + (box_h - height) / (_MTEXT_LINE_SPACING * height)))
+                line_count = max(1, round(1.0 + (box_h - height) / (MTEXT_LINE_SPACING * height)))
         if box_h <= 0.0:
             box_h = height
-        lx, ly = _to_local(anchor_x, anchor_y, rotation_deg)
-        local_left, local_right = _horizontal_span(halign, lx, box_w)
-        local_bottom, local_top = _vertical_span(valign, ly, box_h)
+        lx, ly = to_local(anchor_x, anchor_y, rotation_deg)
+        local_left, local_right = horizontal_span(halign, lx, box_w)
+        local_bottom, local_top = vertical_span(valign, ly, box_h)
     else:
-        rotation_deg = _float(fields.get(50), 0.0) % 360.0
-        halign = _int(fields.get(72), 0)
-        valign = _int(fields.get(74 if etype in {"ATTRIB", "ATTDEF"} else 73), 0)
-        width_factor = _float(fields.get(41), 1.0)
+        rotation_deg = parse_float(fields.get(50), 0.0) % 360.0
+        halign = parse_int(fields.get(72), 0)
+        valign = parse_int(fields.get(74 if etype in {"ATTRIB", "ATTDEF"} else 73), 0)
+        width_factor = parse_float(fields.get(41), 1.0)
         if width_factor <= 0.0:
             width_factor = 1.0
-        x10, y20 = _float(fields.get(10), 0.0), _float(fields.get(20), 0.0)
+        x10, y20 = parse_float(fields.get(10), 0.0), parse_float(fields.get(20), 0.0)
         has_second = 11 in fields or 21 in fields
-        x11, y21 = _float(fields.get(11), x10), _float(fields.get(21), y20)
+        x11, y21 = parse_float(fields.get(11), x10), parse_float(fields.get(21), y20)
 
         if halign in {3, 5} and has_second:
             # 72=3（Aligned）/ 72=5（Fit）：两端点 (10,20) 到 (11,21) 精确决定宽度与方向。
@@ -569,7 +453,7 @@ def resolve_dxf_text_geometry(
                 rotation_deg = math.degrees(math.atan2(span_dy, span_dx)) % 360.0
             anchor_x, anchor_y = (x10 + x11) * 0.5, (y20 + y21) * 0.5
             box_w = span_len if span_len > 1e-9 else estimate_clean_text_width(raw, height, width_factor, resolved_font)
-            lx, ly = _to_local(anchor_x, anchor_y, rotation_deg)
+            lx, ly = to_local(anchor_x, anchor_y, rotation_deg)
             local_left, local_right = lx - box_w * 0.5, lx + box_w * 0.5
             local_bottom, local_top = ly, ly + height
         else:
@@ -578,13 +462,13 @@ def resolve_dxf_text_geometry(
             else:
                 anchor_x, anchor_y = x10, y20
             box_w = estimate_clean_text_width(raw, height, width_factor, resolved_font)
-            lx, ly = _to_local(anchor_x, anchor_y, rotation_deg)
-            local_left, local_right = _horizontal_span(halign, lx, box_w)
-            local_bottom, local_top = _vertical_span(valign, ly, height)
+            lx, ly = to_local(anchor_x, anchor_y, rotation_deg)
+            local_left, local_right = horizontal_span(halign, lx, box_w)
+            local_bottom, local_top = vertical_span(valign, ly, height)
 
     local_cx = (local_left + local_right) * 0.5
     local_cy = (local_bottom + local_top) * 0.5
-    world_cx, world_cy = _from_local(local_cx, local_cy, rotation_deg)
+    world_cx, world_cy = from_local(local_cx, local_cy, rotation_deg)
     obb = OrientedBox(
         cx=world_cx,
         cy=world_cy,
@@ -656,18 +540,18 @@ class ClosedCellGridIndex:
 
     def __init__(self, segments: Sequence[Segment2D], rotation_deg: float = 0.0) -> None:
         self.rotation_deg = rotation_deg % 360.0
-        self._index: _CellIndex | None = None
+        self._index: CellIndex | None = None
         if not segments:
             return
         xs: list[float] = []
         ys: list[float] = []
         for x1, y1, x2, y2 in segments:
-            lx1, ly1 = _to_local(x1, y1, self.rotation_deg)
-            lx2, ly2 = _to_local(x2, y2, self.rotation_deg)
+            lx1, ly1 = to_local(x1, y1, self.rotation_deg)
+            lx2, ly2 = to_local(x2, y2, self.rotation_deg)
             xs.extend((lx1, lx2))
             ys.extend((ly1, ly2))
         extent = (min(xs), max(xs), min(ys), max(ys))
-        self._index = _CellIndex(segments, self.rotation_deg, extent)
+        self._index = CellIndex(segments, self.rotation_deg, extent)
 
     def find_cell(self, geometry: DxfTextGeometry | OrientedBox) -> ClosedCellBounds | None:
         """定位包裹目标文字的最小封闭单元格；未处于四边封闭格内时返回 ``None``。"""
@@ -677,18 +561,18 @@ class ClosedCellGridIndex:
             left, right = geometry.local_left, geometry.local_right
             bottom, top = geometry.local_bottom, geometry.local_top
             if abs((geometry.rotation_deg - self.rotation_deg) % 360.0) > 1e-3:
-                corners = [_to_local(cx, cy, self.rotation_deg) for cx, cy in geometry.obb.corners()]
+                corners = [to_local(cx, cy, self.rotation_deg) for cx, cy in geometry.obb.corners()]
                 left = min(pt[0] for pt in corners)
                 right = max(pt[0] for pt in corners)
                 bottom = min(pt[1] for pt in corners)
                 top = max(pt[1] for pt in corners)
         else:
-            corners = [_to_local(cx, cy, self.rotation_deg) for cx, cy in geometry.corners()]
+            corners = [to_local(cx, cy, self.rotation_deg) for cx, cy in geometry.corners()]
             left = min(pt[0] for pt in corners)
             right = max(pt[0] for pt in corners)
             bottom = min(pt[1] for pt in corners)
             top = max(pt[1] for pt in corners)
-        found = self._index.cell(_TextBox(-1, left, right, bottom, top))
+        found = self._index.cell(TextBox(-1, left, right, bottom, top))
         if found is None or found.right <= found.left or found.top <= found.bottom:
             return None
         return ClosedCellBounds(
@@ -766,7 +650,7 @@ def _make_cell_slot(
     xdata_marker: str,
 ) -> CellTextSlot:
     est_w = estimate_clean_text_width(text, height, width_factor, font_class)
-    wx, wy = _from_local(local_x, local_y, rotation_deg)
+    wx, wy = from_local(local_x, local_y, rotation_deg)
     obb = OrientedBox(cx=wx, cy=wy, width=est_w, height=height, rotation_deg=rotation_deg)
     return CellTextSlot(
         role=role,
@@ -817,7 +701,7 @@ def _layout_stacked_slots(
     """按 ``y_mid`` 对称重锚定排布 N 行完全等大文字，保证上下留白严格对称（含下伸笔画）。"""
     n_lines = len(line_specs)
     bottom_text = line_specs[-1][1]
-    desc = (_DESCENDER * height) if _has_descender(bottom_text) else 0.0
+    desc = (DESCENDER * height) if has_descender(bottom_text) else 0.0
     gap = gap_ratio * height
     block_top = cell.y_mid + (n_lines * height + (n_lines - 1) * gap - desc) * 0.5
     is_attrib = entity_type.upper() == "ATTRIB"
@@ -908,7 +792,7 @@ def plan_closed_cell_bilingual(
     # ── Step 1: 宽矮格或极矮格优先走 B1 同行 100% 满字高 + 工程长仿宋安全宽比 ──
     wf_floor_b1 = B1_WF_FLOOR_NORMAL if h_ratio >= 2.2 else B1_WF_FLOOR_SHORT
     inline_text = f"{trn}{separator}{src}" if trn_first else f"{src}{separator}{trn}"
-    desc_inline = (_DESCENDER * h_orig) if _has_descender(inline_text) else 0.0
+    desc_inline = (DESCENDER * h_orig) if has_descender(inline_text) else 0.0
     inline_v_fits = (h_orig + desc_inline) <= bounds.height + 1e-9
     if (
         (aspect >= B3_INLINE_ASPECT_THRESHOLD or h_ratio < B3_INLINE_HRATIO_THRESHOLD)
@@ -923,7 +807,7 @@ def plan_closed_cell_bilingual(
             wf_b1 = B1_WF_CEIL
         est_w = u_inline * h_orig * wf_b1
         y_center = bounds.y_mid + desc_inline * 0.5
-        wx, wy = _from_local(bounds.x_mid, y_center, bounds.rotation_deg)
+        wx, wy = from_local(bounds.x_mid, y_center, bounds.rotation_deg)
         slot = CellTextSlot(
             role="combined",
             text=inline_text,
@@ -954,7 +838,7 @@ def plan_closed_cell_bilingual(
 
     # ── Step 2: 单元格中心重锚定对称等大双行（锁定 h_src == h_trn） ────────────
     bottom_text_2 = src if trn_first else trn
-    desc_2 = _DESCENDER if _has_descender(bottom_text_2) else 0.0
+    desc_2 = DESCENDER if has_descender(bottom_text_2) else 0.0
     v_div2 = 2.0 + 0.20 + desc_2
     max_u_floor = max(u_src, u_trn) * B2_WF_FLOOR
     h_w2 = avail_w / max_u_floor if max_u_floor > 1e-9 else h_orig
@@ -972,7 +856,7 @@ def plan_closed_cell_bilingual(
             u_p1 = estimate_clean_text_width(part1, 1.0, 1.0, f_trn)
             u_p2 = estimate_clean_text_width(part2, 1.0, 1.0, f_trn)
             last_line = src if trn_first else part2
-            desc_3 = _DESCENDER if _has_descender(last_line) else 0.0
+            desc_3 = DESCENDER if has_descender(last_line) else 0.0
             v_div3 = 3.0 + 2.0 * 0.18 + desc_3
             u_max3 = max(u_src, u_p1, u_p2) * B2_WF_FLOOR
             h_w3 = avail_w / u_max3 if u_max3 > 1e-9 else h_orig
@@ -1150,414 +1034,6 @@ class CalloutPlacement:
     attachment_point: int = 5
 
 
-def _safe_cell_size(cell_size: float) -> float:
-    return cell_size if math.isfinite(cell_size) and cell_size > 1e-3 else 1e-3
-
-
-def _is_finite_obb(box: OrientedBox) -> bool:
-    return (
-        math.isfinite(box.cx)
-        and math.isfinite(box.cy)
-        and math.isfinite(box.width)
-        and math.isfinite(box.height)
-        and math.isfinite(box.rotation_deg)
-    )
-
-
-def _grid_cell_range(
-    min_x: float,
-    min_y: float,
-    max_x: float,
-    max_y: float,
-    inv_cell: float,
-    max_cells: int,
-) -> tuple[int, int, int, int] | None:
-    """计算轴对齐框覆盖的网格下标范围 ``(ix0, ix1, iy0, iy1)``。
-
-    - 坐标含 ``NaN`` 或包围盒倒置（``min > max``）时返回 ``(1, 0, 1, 0)``（空范围，0 次迭代）；
-    - 坐标含 ``±inf``、乘以 ``inv_cell`` 溢出、或覆盖格数超过 ``max_cells`` 时返回 ``None``，
-      由调用方退回线性扫描（不建百万次循环，也不抛 ``OverflowError`` / ``ValueError``）。
-    """
-    if math.isnan(min_x) or math.isnan(min_y) or math.isnan(max_x) or math.isnan(max_y):
-        return (1, 0, 1, 0)
-    if min_x > max_x or min_y > max_y:
-        return (1, 0, 1, 0)
-    sx0, sx1 = min_x * inv_cell, max_x * inv_cell
-    sy0, sy1 = min_y * inv_cell, max_y * inv_cell
-    if not (math.isfinite(sx0) and math.isfinite(sx1) and math.isfinite(sy0) and math.isfinite(sy1)):
-        return None
-    ix0, ix1 = math.floor(sx0), math.floor(sx1)
-    iy0, iy1 = math.floor(sy0), math.floor(sy1)
-    if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > max_cells:
-        return None
-    return ix0, ix1, iy0, iy1
-
-
-class _CoarseBoxIndex:
-    """跨很多格子的大物件（贯穿全图的长线、超大文字框）用的多层粗网格。
-
-    以前这类物件全塞进一个「每次都查」的公共桶，市政总图里长管线、道路、等高线成千上万，
-    每个候选框都要把它们挨个算一遍，几千条标注就排上半小时。这里按包围盒大小放进每格
-    边长 ``base × 8^k`` 的那一层（盒子在该层不超过 ``_COARSE_MAX_CELLS`` 格），只回包围盒
-    和查询框所在格子相交的那些；真正相不相交仍由调用方逐个精确判定，所以结果与逐个比对相同。
-    """
-
-    __slots__ = ("_base", "_levels", "_level_items", "_everywhere")
-
-    def __init__(self, base_cell: float) -> None:
-        self._base = _safe_cell_size(base_cell)
-        self._levels: dict[int, dict[tuple[int, int], list[int]]] = {}
-        self._level_items: dict[int, list[int]] = {}
-        self._everywhere: list[int] = []
-
-    def insert(self, idx: int, min_x: float, min_y: float, max_x: float, max_y: float) -> None:
-        if math.isnan(min_x) or math.isnan(min_y) or math.isnan(max_x) or math.isnan(max_y):
-            return
-        if min_x > max_x or min_y > max_y:
-            return
-        if not (math.isfinite(min_x) and math.isfinite(min_y) and math.isfinite(max_x) and math.isfinite(max_y)):
-            self._everywhere.append(idx)
-            return
-        for level in range(1, _COARSE_LEVELS + 1):
-            size = self._base * (8.0 ** level)
-            if not math.isfinite(size) or size <= 0.0:
-                break
-            cells = _grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / size, _COARSE_MAX_CELLS)
-            if cells is not None:
-                ix0, ix1, iy0, iy1 = cells
-                grid = self._levels.setdefault(level, {})
-                self._level_items.setdefault(level, []).append(idx)
-                for ix in range(ix0, ix1 + 1):
-                    for iy in range(iy0, iy1 + 1):
-                        grid.setdefault((ix, iy), []).append(idx)
-                return
-        self._everywhere.append(idx)
-
-    def query(self, min_x: float, min_y: float, max_x: float, max_y: float) -> set[int]:
-        if math.isnan(min_x) or math.isnan(min_y) or math.isnan(max_x) or math.isnan(max_y):
-            return set()
-        if min_x > max_x or min_y > max_y:
-            return set()
-        found: set[int] = set(self._everywhere)
-        for level, grid in self._levels.items():
-            size = self._base * (8.0 ** level)
-            if not math.isfinite(size) or size <= 0.0:
-                found.update(self._level_items[level])
-                continue
-            cells = _grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / size, _QUERY_MAX_CELLS)
-            if cells is None:
-                found.update(self._level_items[level])
-                continue
-            ix0, ix1, iy0, iy1 = cells
-            for ix in range(ix0, ix1 + 1):
-                for iy in range(iy0, iy1 + 1):
-                    bucket = grid.get((ix, iy))
-                    if bucket:
-                        found.update(bucket)
-        return found
-
-
-_COARSE_LEVELS = 12
-# 排图上标注时每处理这么多个物件看一次停止。
-_STOP_CHECK_EVERY = 2000
-_COARSE_MAX_CELLS = 64
-# 单次网格查询最多扫描的格数；超大或退化包围盒超过上限时退回线性扫描，防止百万次循环卡死。
-_QUERY_MAX_CELLS = 4096
-# 查大物件时把查询框再放宽一点，抵消浮点舍入，保证不漏（多查出来的会被精确判定滤掉）。
-_COARSE_QUERY_SLACK = 1e-6
-
-
-def _slack(bbox: tuple[float, float, float, float], pad: float = 0.0) -> tuple[float, float, float, float]:
-    min_x, min_y, max_x, max_y = bbox
-    if math.isnan(pad) or math.isnan(min_x) or math.isnan(min_y) or math.isnan(max_x) or math.isnan(max_y):
-        return (math.nan, math.nan, math.nan, math.nan)
-    if min_x > max_x or min_y > max_y:
-        return bbox
-    if not (math.isfinite(min_x) and math.isfinite(min_y) and math.isfinite(max_x) and math.isfinite(max_y)):
-        return bbox
-    margin = pad + _COARSE_QUERY_SLACK * (1.0 + abs(min_x) + abs(min_y) + abs(max_x) + abs(max_y))
-    if not math.isfinite(margin):
-        return (-math.inf, -math.inf, math.inf, math.inf) if margin > 0 else bbox
-    return min_x - margin, min_y - margin, max_x + margin, max_y + margin
-
-
-class _SpatialGridIndex:
-    """2D 均匀网格空间哈希，加速 OBB 与线段碰撞查询。"""
-
-    def __init__(
-        self,
-        cell_size: float,
-        hard_segments: Sequence[Segment2D],
-        bg_segments: Sequence[Segment2D],
-        text_boxes: Sequence[OrientedBox],
-        check_stop: Callable[[], None] | None = None,
-    ) -> None:
-        self.cell_size = _safe_cell_size(cell_size)
-        self._hard_segs: list[Segment2D] = []
-        self._bg_segs: list[Segment2D] = []
-        self._texts: list[OrientedBox] = []
-        self._hard_grid: dict[tuple[int, int], list[int]] = {}
-        self._bg_grid: dict[tuple[int, int], list[int]] = {}
-        self._text_grid: dict[tuple[int, int], list[int]] = {}
-        self._hard_big = _CoarseBoxIndex(self.cell_size)
-        self._bg_big = _CoarseBoxIndex(self.cell_size)
-        self._text_big = _CoarseBoxIndex(self.cell_size)
-        for step, seg in enumerate(hard_segments):
-            if check_stop is not None and step % _STOP_CHECK_EVERY == 0:
-                check_stop()
-            if not (math.isfinite(seg[0]) and math.isfinite(seg[1]) and math.isfinite(seg[2]) and math.isfinite(seg[3])):
-                continue
-            idx = len(self._hard_segs)
-            self._hard_segs.append(seg)
-            self._insert_bbox(
-                self._hard_grid, self._hard_big, idx,
-                min(seg[0], seg[2]), min(seg[1], seg[3]), max(seg[0], seg[2]), max(seg[1], seg[3]),
-            )
-        for step, seg in enumerate(bg_segments):
-            if check_stop is not None and step % _STOP_CHECK_EVERY == 0:
-                check_stop()
-            if not (math.isfinite(seg[0]) and math.isfinite(seg[1]) and math.isfinite(seg[2]) and math.isfinite(seg[3])):
-                continue
-            idx = len(self._bg_segs)
-            self._bg_segs.append(seg)
-            self._insert_bbox(
-                self._bg_grid, self._bg_big, idx,
-                min(seg[0], seg[2]), min(seg[1], seg[3]), max(seg[0], seg[2]), max(seg[1], seg[3]),
-            )
-        for step, box in enumerate(text_boxes):
-            if check_stop is not None and step % _STOP_CHECK_EVERY == 0:
-                check_stop()
-            self.add_text_box(box)
-
-    def _cells(self, min_x: float, min_y: float, max_x: float, max_y: float) -> tuple[int, int, int, int]:
-        inv = 1.0 / self.cell_size
-        return (
-            math.floor(min_x * inv),
-            math.floor(max_x * inv),
-            math.floor(min_y * inv),
-            math.floor(max_y * inv),
-        )
-
-    def _insert_bbox(
-        self,
-        grid: dict[tuple[int, int], list[int]],
-        big: _CoarseBoxIndex,
-        idx: int,
-        min_x: float, min_y: float, max_x: float, max_y: float,
-    ) -> None:
-        if not (math.isfinite(min_x) and math.isfinite(min_y) and math.isfinite(max_x) and math.isfinite(max_y)):
-            return
-        if min_x > max_x or min_y > max_y:
-            return
-        cells = _grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / self.cell_size, 256)
-        # 超过 256 格的大物件（贯穿全图的线段等）不铺满细网格，放进多层粗网格。
-        if cells is None:
-            big.insert(idx, min_x, min_y, max_x, max_y)
-            return
-        ix0, ix1, iy0, iy1 = cells
-        for ix in range(ix0, ix1 + 1):
-            for iy in range(iy0, iy1 + 1):
-                grid.setdefault((ix, iy), []).append(idx)
-
-    def add_text_box(self, box: OrientedBox) -> None:
-        if not _is_finite_obb(box):
-            return
-        aabb = box.aabb()
-        if not (math.isfinite(aabb[0]) and math.isfinite(aabb[1]) and math.isfinite(aabb[2]) and math.isfinite(aabb[3])):
-            return
-        idx = len(self._texts)
-        self._texts.append(box)
-        self._insert_bbox(self._text_grid, self._text_big, idx, *aabb)
-
-    @staticmethod
-    def _query_cells(
-        grid: dict[tuple[int, int], list[int]],
-        cells: tuple[int, int, int, int],
-    ) -> set[int]:
-        ix0, ix1, iy0, iy1 = cells
-        found: set[int] = set()
-        for ix in range(ix0, ix1 + 1):
-            for iy in range(iy0, iy1 + 1):
-                bucket = grid.get((ix, iy))
-                if bucket:
-                    found.update(bucket)
-        return found
-
-    def _query_indices(self, grid: dict[tuple[int, int], list[int]], bbox: tuple[float, float, float, float]) -> set[int]:
-        cells = _grid_cell_range(*bbox, 1.0 / self.cell_size, _QUERY_MAX_CELLS)
-        if cells is None:
-            found: set[int] = set()
-            for bucket in grid.values():
-                found.update(bucket)
-            return found
-        return self._query_cells(grid, cells)
-
-    def hits_hard_obstacle(self, candidate: OrientedBox, text_pad: float, extra_boxes: Sequence[OrientedBox] = ()) -> bool:
-        """硬红线：命中任意其他文字（含保护垫）、尺寸线或表格格线即返回 True（一票否决）。"""
-        if not _is_finite_obb(candidate) or not math.isfinite(text_pad):
-            return False
-        padded = candidate.expanded(text_pad, text_pad)
-        if not _is_finite_obb(padded):
-            return False
-        if self._texts:
-            pbbox = padded.aabb()
-            p_cells = _grid_cell_range(*pbbox, 1.0 / self.cell_size, _QUERY_MAX_CELLS)
-            if p_cells is None:
-                for box in self._texts:
-                    if padded.intersects(box):
-                        return True
-            else:
-                for idx in self._query_cells(self._text_grid, p_cells):
-                    if padded.intersects(self._texts[idx]):
-                        return True
-                for idx in self._text_big.query(*_slack(pbbox)):
-                    if padded.intersects(self._texts[idx]):
-                        return True
-        for box in extra_boxes:
-            if _is_finite_obb(box) and padded.intersects(box):
-                return True
-        if self._hard_segs:
-            cbbox = candidate.aabb()
-            c_cells = _grid_cell_range(*cbbox, 1.0 / self.cell_size, _QUERY_MAX_CELLS)
-            if c_cells is None:
-                for seg in self._hard_segs:
-                    if candidate.intersects_segment(*seg, pad=text_pad * 0.5):
-                        return True
-            else:
-                for idx in self._query_cells(self._hard_grid, c_cells):
-                    if candidate.intersects_segment(*self._hard_segs[idx], pad=text_pad * 0.5):
-                        return True
-                # 线段判定带 0.5×保护垫，候选框转任意角后包围盒最多外扩 √2 倍垫宽。
-                for idx in self._hard_big.query(*_slack(cbbox, abs(text_pad) * 0.75)):
-                    if candidate.intersects_segment(*self._hard_segs[idx], pad=text_pad * 0.5):
-                        return True
-        return False
-
-    def text_overlap(self, candidate: OrientedBox) -> tuple[float, float]:
-        """候选框和已有文字的重叠（按外接矩形近似）：``(最大重叠比例, 重叠面积合计)``。
-
-        比例 = 重叠面积 ÷ 两框中较小的那个的面积。排版核心兜底时用：挑压得最少的位置，只差保护垫、
-        几乎碰不到字的不算压字。"""
-        if not self._texts or not _is_finite_obb(candidate):
-            return 0.0, 0.0
-        min_x, min_y, max_x, max_y = candidate.aabb()
-        if not (math.isfinite(min_x) and math.isfinite(min_y) and math.isfinite(max_x) and math.isfinite(max_y)):
-            return 0.0, 0.0
-        area = max(0.0, max_x - min_x) * max(0.0, max_y - min_y)
-        cells = _grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / self.cell_size, _QUERY_MAX_CELLS)
-        if cells is None:
-            candidates: Iterable[int] = range(len(self._texts))
-        else:
-            fine = self._query_cells(self._text_grid, cells)
-            big = self._text_big.query(*_slack((min_x, min_y, max_x, max_y)))
-            candidates = [*fine, *(idx for idx in big if idx not in fine)]
-        worst = 0.0
-        total = 0.0
-        for idx in candidates:
-            o_min_x, o_min_y, o_max_x, o_max_y = self._texts[idx].aabb()
-            w = min(max_x, o_max_x) - max(min_x, o_min_x)
-            h = min(max_y, o_max_y) - max(min_y, o_min_y)
-            if w <= 0 or h <= 0:
-                continue
-            other = (o_max_x - o_min_x) * (o_max_y - o_min_y)
-            total += w * h
-            worst = max(worst, w * h / max(1e-12, min(area, other)))
-        return worst, total
-
-    def count_background_crossings(self, candidate: OrientedBox) -> int:
-        """统计候选框穿过的背景虚线/墙线/细钢筋线数量（不否决，用于平局计分与 90=3 判定）。"""
-        if not self._bg_segs or not _is_finite_obb(candidate):
-            return 0
-        cbbox = candidate.aabb()
-        cells = _grid_cell_range(*cbbox, 1.0 / self.cell_size, _QUERY_MAX_CELLS)
-        if cells is None:
-            return sum(1 for seg in self._bg_segs if candidate.intersects_segment(*seg))
-        count = 0
-        for idx in self._query_cells(self._bg_grid, cells):
-            if candidate.intersects_segment(*self._bg_segs[idx]):
-                count += 1
-        for idx in self._bg_big.query(*_slack(cbbox)):
-            if candidate.intersects_segment(*self._bg_segs[idx]):
-                count += 1
-        return count
-
-
-def _local_rect_world_aabb(
-    left: float, right: float, bottom: float, top: float, rotation_deg: float,
-) -> tuple[float, float, float, float]:
-    """文字局部坐标系矩形 ``[left, right] × [bottom, top]`` 在世界坐标系里的外接轴对齐框。"""
-    if abs(rotation_deg % 360.0) < 1e-9:
-        return left, bottom, right, top
-    angle = math.radians(rotation_deg)
-    cos, sin = math.cos(angle), math.sin(angle)
-    xs = (
-        left * cos - bottom * sin,
-        right * cos - bottom * sin,
-        left * cos - top * sin,
-        right * cos - top * sin,
-    )
-    ys = (
-        left * sin + bottom * cos,
-        right * sin + bottom * cos,
-        left * sin + top * cos,
-        right * sin + top * cos,
-    )
-    return min(xs), min(ys), max(xs), max(ys)
-
-
-class _SegmentBoxIndex:
-    """世界坐标系线段的 2D 网格 + 多层粗网格索引，按原顺序返回包围盒相交的候选线段。"""
-
-    __slots__ = ("_segs", "_cell", "_grid", "_big")
-
-    def __init__(
-        self,
-        segments: Sequence[Segment2D],
-        cell_size: float,
-        check_stop: Callable[[], None] | None = None,
-    ) -> None:
-        self._segs = list(segments)
-        self._cell = _safe_cell_size(cell_size)
-        self._grid: dict[tuple[int, int], list[int]] = {}
-        self._big = _CoarseBoxIndex(self._cell)
-        inv = 1.0 / self._cell
-        for idx, (x1, y1, x2, y2) in enumerate(self._segs):
-            if check_stop is not None and idx % _STOP_CHECK_EVERY == 0:
-                check_stop()
-            if not (math.isfinite(x1) and math.isfinite(y1) and math.isfinite(x2) and math.isfinite(y2)):
-                continue
-            min_x, max_x = (x1, x2) if x1 <= x2 else (x2, x1)
-            min_y, max_y = (y1, y2) if y1 <= y2 else (y2, y1)
-            cells = _grid_cell_range(min_x, min_y, max_x, max_y, inv, 256)
-            if cells is None:
-                self._big.insert(idx, min_x, min_y, max_x, max_y)
-                continue
-            ix0, ix1, iy0, iy1 = cells
-            for ix in range(ix0, ix1 + 1):
-                for iy in range(iy0, iy1 + 1):
-                    self._grid.setdefault((ix, iy), []).append(idx)
-
-    def query(self, min_x: float, min_y: float, max_x: float, max_y: float) -> list[Segment2D]:
-        if not self._segs:
-            return []
-        s_min_x, s_min_y, s_max_x, s_max_y = _slack((min_x, min_y, max_x, max_y))
-        cells = _grid_cell_range(s_min_x, s_min_y, s_max_x, s_max_y, 1.0 / self._cell, _QUERY_MAX_CELLS)
-        if cells is None:
-            return list(self._segs)
-        ix0, ix1, iy0, iy1 = cells
-        if ix0 > ix1 or iy0 > iy1:
-            return []
-        found: set[int] = set(self._big.query(s_min_x, s_min_y, s_max_x, s_max_y))
-        grid = self._grid
-        for ix in range(ix0, ix1 + 1):
-            for iy in range(iy0, iy1 + 1):
-                bucket = grid.get((ix, iy))
-                if bucket:
-                    found.update(bucket)
-        segs = self._segs
-        return [segs[idx] for idx in sorted(found)]
-
-
 class _TextCenterIndex:
     """按文字中心 ``(obb.cx, obb.cy)`` 建的 2D 网格，加速「某个矩形格里有哪些文字」查询。"""
 
@@ -1565,7 +1041,7 @@ class _TextCenterIndex:
 
     def __init__(self, items: Sequence[tuple[int, DxfTextGeometry]], cell_size: float) -> None:
         self._items = list(items)
-        self._cell = _safe_cell_size(cell_size)
+        self._cell = safe_cell_size(cell_size)
         self._grid: dict[tuple[int, int], list[int]] = {}
         self._overflow: list[int] = []
         inv = 1.0 / self._cell
@@ -1585,8 +1061,8 @@ class _TextCenterIndex:
     ) -> list[tuple[int, DxfTextGeometry]]:
         if not self._items:
             return []
-        s_min_x, s_min_y, s_max_x, s_max_y = _slack((min_x, min_y, max_x, max_y))
-        cells = _grid_cell_range(s_min_x, s_min_y, s_max_x, s_max_y, 1.0 / self._cell, _QUERY_MAX_CELLS)
+        s_min_x, s_min_y, s_max_x, s_max_y = bbox_slack((min_x, min_y, max_x, max_y))
+        cells = grid_cell_range(s_min_x, s_min_y, s_max_x, s_max_y, 1.0 / self._cell, QUERY_MAX_CELLS)
         if cells is None:
             return list(self._items)
         ix0, ix1, iy0, iy1 = cells
@@ -1675,25 +1151,25 @@ def _candidate_obb_from_local(
     height: float,
     rotation_deg: float,
 ) -> OrientedBox:
-    wx, wy = _from_local(local_cx, local_cy, rotation_deg)
+    wx, wy = from_local(local_cx, local_cy, rotation_deg)
     return OrientedBox(cx=wx, cy=wy, width=width, height=height, rotation_deg=rotation_deg)
 
 
 def _lowest_companion_bottom(src_obb: OrientedBox, boxes: Iterable[OrientedBox]) -> float | None:
     """查找紧贴原文正下方 ``≤ 1.2H`` 处的免译短副标（如 ``L=2.20m``），返回其局部底边 y。"""
-    if not _is_finite_obb(src_obb):
+    if not is_finite_obb(src_obb):
         return None
     rot = src_obb.rotation_deg
     s_left, s_right, s_bottom, s_top = src_obb.local_bounds()
     h = max(s_top - s_bottom, 1e-6)
     lowest_companion_bottom: float | None = None
     for box in boxes:
-        if not _is_finite_obb(box):
+        if not is_finite_obb(box):
             continue
         angle_diff = abs((box.rotation_deg - rot + 90.0) % 180.0 - 90.0)
         if angle_diff > 10.0:
             continue
-        corners = [_to_local(x, y, rot) for x, y in box.corners()]
+        corners = [to_local(x, y, rot) for x, y in box.corners()]
         b_left = min(pt[0] for pt in corners)
         b_right = max(pt[0] for pt in corners)
         b_bottom = min(pt[1] for pt in corners)
@@ -1724,15 +1200,15 @@ class _CompanionIndex:
     __slots__ = ("_boxes", "_cell", "_grid", "_big")
 
     def __init__(self, boxes: Sequence[OrientedBox], cell_size: float) -> None:
-        self._boxes = [box for box in boxes if _is_finite_obb(box)]
-        self._cell = _safe_cell_size(cell_size)
+        self._boxes = [box for box in boxes if is_finite_obb(box)]
+        self._cell = safe_cell_size(cell_size)
         self._grid: dict[tuple[int, int], list[int]] = {}
-        self._big = _CoarseBoxIndex(self._cell)
+        self._big = CoarseBoxIndex(self._cell)
         inv = 1.0 / self._cell
         for idx, box in enumerate(self._boxes):
             reach = math.hypot(box.width, box.height) * 0.5 * math.sqrt(2.0)
-            min_x, min_y, max_x, max_y = _slack((box.cx - reach, box.cy - reach, box.cx + reach, box.cy + reach))
-            cells = _grid_cell_range(min_x, min_y, max_x, max_y, inv, 256)
+            min_x, min_y, max_x, max_y = bbox_slack((box.cx - reach, box.cy - reach, box.cx + reach, box.cy + reach))
+            cells = grid_cell_range(min_x, min_y, max_x, max_y, inv, 256)
             if cells is None:
                 self._big.insert(idx, min_x, min_y, max_x, max_y)
                 continue
@@ -1742,21 +1218,21 @@ class _CompanionIndex:
                     self._grid.setdefault((ix, iy), []).append(idx)
 
     def find_below(self, src_obb: OrientedBox) -> float | None:
-        if not self._boxes or not _is_finite_obb(src_obb):
+        if not self._boxes or not is_finite_obb(src_obb):
             return None
         rot = src_obb.rotation_deg
         s_left, s_right, s_bottom, s_top = src_obb.local_bounds()
         h = max(s_top - s_bottom, 1e-6)
         band_low = s_bottom - C3_COMPANION_MAX_GAP_RATIO * h
         band_high = s_bottom + 0.25 * h
-        corners = [_from_local(x, y, rot) for x in (s_left, s_right) for y in (band_low, band_high)]
-        min_x, min_y, max_x, max_y = _slack((
+        corners = [from_local(x, y, rot) for x in (s_left, s_right) for y in (band_low, band_high)]
+        min_x, min_y, max_x, max_y = bbox_slack((
             min(pt[0] for pt in corners),
             min(pt[1] for pt in corners),
             max(pt[0] for pt in corners),
             max(pt[1] for pt in corners),
         ))
-        cells = _grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / self._cell, _QUERY_MAX_CELLS)
+        cells = grid_cell_range(min_x, min_y, max_x, max_y, 1.0 / self._cell, QUERY_MAX_CELLS)
         if cells is None:
             return _lowest_companion_bottom(src_obb, self._boxes)
         ix0, ix1, iy0, iy1 = cells
@@ -1800,7 +1276,7 @@ def _measure_callout_text(
     normalized = raw_text.replace("^J", "\n")
     lines, max_line_w = wrap_lines(normalized, target_wrap, trn_h, trn_wf, fclass)
     box_w = max(max_line_w, 1e-6)
-    box_h = trn_h + max(0, len(lines) - 1) * _MTEXT_LINE_SPACING * trn_h
+    box_h = trn_h + max(0, len(lines) - 1) * MTEXT_LINE_SPACING * trn_h
     return "\n".join(lines), box_w, box_h, target_wrap, 1
 
 
@@ -1896,7 +1372,7 @@ def _detect_array_clusters(
         if len(indices) < 2:
             continue
         locals_map = {
-            idx: _to_local(items[idx].source_obb.cx, items[idx].source_obb.cy, angle_key)
+            idx: to_local(items[idx].source_obb.cx, items[idx].source_obb.cy, angle_key)
             for idx in indices
         }
         # 先检测同水平排（Δy < 0.5H），再检测同垂直列（Δx < 0.5H）。
@@ -1914,7 +1390,7 @@ def _detect_array_clusters(
             perp_keys = [locals_map[i][1] if axis == "row" else locals_map[i][0] for i in remaining]
             windowed = all(math.isfinite(key) for key in perp_keys)
             for seed_no, seed in enumerate(remaining):
-                if check_stop is not None and seed_no % _STOP_CHECK_EVERY == 0:
+                if check_stop is not None and seed_no % STOP_CHECK_EVERY == 0:
                     check_stop()
                 if seed in visited:
                     continue
@@ -1926,7 +1402,7 @@ def _detect_array_clusters(
                 if windowed:
                     seed_perp = sy if axis == "row" else sx
                     reach = C3_ARRAY_ALIGN_TOLERANCE_RATIO * seed_h
-                    reach += _COARSE_QUERY_SLACK * (1.0 + abs(seed_perp) + reach)
+                    reach += COARSE_QUERY_SLACK * (1.0 + abs(seed_perp) + reach)
                     lo = bisect.bisect_left(perp_keys, seed_perp - reach)
                     hi = bisect.bisect_right(perp_keys, seed_perp + reach)
                     scan = remaining[lo:hi]
@@ -2009,7 +1485,7 @@ def _make_callout_placement(
 
 def _solve_single_callout(
     item: CalloutItem,
-    index: _SpatialGridIndex,
+    index: SpatialGridIndex,
     companion_bottom: float | None,
     target_layer: str,
 ) -> CalloutPlacement:
@@ -2216,7 +1692,7 @@ def plan_local_callout_bilingual(
     hard_segments: list[Segment2D] = [*obs.dimension_segments, *obs.table_segments]
     heights = sorted(max(item.source_obb.height, 1e-3) for item in items)
     median_h = heights[len(heights) // 2]
-    grid = _SpatialGridIndex(
+    grid = SpatialGridIndex(
         cell_size=max(median_h * 8.0, 0.5),
         hard_segments=hard_segments,
         bg_segments=obs.background_segments,
@@ -2303,13 +1779,13 @@ def plan_local_callout_bilingual(
         aligned_staged = staged
         if locked_slot in {"above_flush", "below_flush"} and len(staged) >= 2 and all(row[7] == 5 for row in staged):
             ref_rot = items[staged[0][0]].source_obb.rotation_deg
-            local_ys = [_to_local(cand.cx, cand.cy, ref_rot)[1] for _, cand, _, _, _, _, _, _ in staged]
+            local_ys = [to_local(cand.cx, cand.cy, ref_rot)[1] for _, cand, _, _, _, _, _, _ in staged]
             unified_y = max(local_ys) if locked_slot == "above_flush" else min(local_ys)
             realigned: list[tuple[int, OrientedBox, float, float, int, str, float, int]] = []
             realigned_obbs: list[OrientedBox] = []
             all_ok = True
             for idx, cand, trn_h, trn_wf, _, emit_text, out_ref_w, out_att in staged:
-                lx, _ = _to_local(cand.cx, cand.cy, ref_rot)
+                lx, _ = to_local(cand.cx, cand.cy, ref_rot)
                 new_cand = _candidate_obb_from_local(lx, unified_y, cand.width, cand.height, cand.rotation_deg)
                 h_src = _callout_char_height(items[idx])
                 if grid.hits_hard_obstacle(new_cand, 0.08 * h_src, extra_boxes=realigned_obbs):
@@ -2582,7 +2058,7 @@ def build_bilingual_mtext_records(
 
     payload = str(text or "").replace("\r\n", "\n").replace("\n", "\\P")
     if 0.0 < width_factor < 1.0 - 1e-6 and not payload.startswith(("\\W", "\\w")):
-        payload = f"\\W{_format_number(round(width_factor, 4))};{payload}"
+        payload = f"\\W{format_number(round(width_factor, 4))};{payload}"
     chunks = _chunk_mtext_payload(payload)
 
     out: list[Any] = [_make_record(template, 0, "MTEXT")]
@@ -2602,11 +2078,11 @@ def build_bilingual_mtext_records(
         out.append(_make_record(template, 370, str(lineweight)))
 
     out.append(_make_record(template, 100, "AcDbMText"))
-    out.append(_make_record(template, 10, _format_number(x)))
-    out.append(_make_record(template, 20, _format_number(y)))
+    out.append(_make_record(template, 10, format_number(x)))
+    out.append(_make_record(template, 20, format_number(y)))
     out.append(_make_record(template, 30, "0.0"))
-    out.append(_make_record(template, 40, _format_number(max(height, 1e-6))))
-    out.append(_make_record(template, 41, _format_number(max(ref_width, 0.0))))
+    out.append(_make_record(template, 40, format_number(max(height, 1e-6))))
+    out.append(_make_record(template, 41, format_number(max(ref_width, 0.0))))
     out.append(_make_record(template, 71, str(attach)))
     out.append(_make_record(template, 72, "5"))
     for chunk in chunks[:-1]:
@@ -2614,15 +2090,15 @@ def build_bilingual_mtext_records(
     out.append(_make_record(template, 1, chunks[-1]))
     if style:
         out.append(_make_record(template, 7, style))
-    out.append(_make_record(template, 11, _format_number(dir_x)))
-    out.append(_make_record(template, 21, _format_number(dir_y)))
+    out.append(_make_record(template, 11, format_number(dir_x)))
+    out.append(_make_record(template, 21, format_number(dir_y)))
     out.append(_make_record(template, 31, "0.0"))
-    out.append(_make_record(template, 50, _format_number(rotation_deg % 360.0)))
+    out.append(_make_record(template, 50, format_number(rotation_deg % 360.0)))
 
     if use_background_mask:
         clamped_offset = min(max(float(mask_border_offset), 1.0), 5.0)
         out.append(_make_record(template, 90, str(int(mask_flags))))
-        out.append(_make_record(template, 45, _format_number(clamped_offset)))
+        out.append(_make_record(template, 45, format_number(clamped_offset)))
         out.append(_make_record(template, 441, "0"))
 
     if xdata_kind is not None:
@@ -2666,8 +2142,8 @@ def build_bilingual_leader_records(
     out.append(_make_record(template, 73, "3"))  # 独立引线（不绑定外挂标注）
     out.append(_make_record(template, 76, str(len(pts))))
     for px, py in pts:
-        out.append(_make_record(template, 10, _format_number(px)))
-        out.append(_make_record(template, 20, _format_number(py)))
+        out.append(_make_record(template, 10, format_number(px)))
+        out.append(_make_record(template, 20, format_number(py)))
         out.append(_make_record(template, 30, "0.0"))
     if xdata_kind is not None:
         out.extend(marker_records(out[0], xdata_kind, ""))
@@ -2699,7 +2175,7 @@ def build_line_records(
     out.append(_make_record(template, 8, layer))
     out.append(_make_record(template, 100, "AcDbLine"))
     for code, value in ((10, x1), (20, y1), (30, 0.0), (11, x2), (21, y2), (31, 0.0)):
-        out.append(_make_record(template, code, _format_number(value)))
+        out.append(_make_record(template, code, format_number(value)))
     if xdata_kind is not None:
         out.extend(marker_records(out[0], xdata_kind, ""))
     return out
@@ -2767,7 +2243,7 @@ def _existing_layer_names(records: Sequence[Any]) -> set[str]:
 
 def _block_insert_counts(records: Sequence[Any]) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for start, end in _entity_ranges(records):
+    for start, end in entity_ranges(records):
         if records[start].value.strip().upper() != "INSERT":
             continue
         for rec in records[start + 1:end]:
@@ -2825,12 +2301,12 @@ def _collect_non_solid_and_dim_segments(
     records: Sequence[Any],
 ) -> tuple[dict[tuple[str, str], list[Segment2D]], dict[tuple[str, str], list[Segment2D]]]:
     """收集 ``DIMENSION``/标注层线段（硬障碍）与非实线（虚线/轴网/配筋线，背景轻权障碍）。"""
-    layers = _linetypes(records)
+    layers = linetypes(records)
     dim_segs: dict[tuple[str, str], list[Segment2D]] = {}
     dashed_segs: dict[tuple[str, str], list[Segment2D]] = {}
     block = ""
 
-    for start, end in _entity_ranges(records):
+    for start, end in entity_ranges(records):
         if start >= end:
             continue
         etype = records[start].value.strip().upper()
@@ -2853,9 +2329,9 @@ def _collect_non_solid_and_dim_segments(
             if rec.code == 101 or rec.code >= 1000:
                 break
             if etype == "LWPOLYLINE" and rec.code == 10:
-                lw_pts.append((_float(rec.value), 0.0))
+                lw_pts.append((parse_float(rec.value), 0.0))
             elif etype == "LWPOLYLINE" and rec.code == 20 and lw_pts:
-                lw_pts[-1] = (lw_pts[-1][0], _float(rec.value))
+                lw_pts[-1] = (lw_pts[-1][0], parse_float(rec.value))
             else:
                 fields.setdefault(rec.code, rec.value)
         container = ("BLOCK", block) if block else ("SPACE", "1" if str(fields.get(67, "0")).strip() == "1" else "0")
@@ -2866,7 +2342,7 @@ def _collect_non_solid_and_dim_segments(
             pts: list[tuple[float, float]] = []
             for x_code, y_code in ((10, 20), (13, 23), (14, 24)):
                 if x_code in fields and y_code in fields:
-                    pts.append((_float(fields[x_code]), _float(fields[y_code])))
+                    pts.append((parse_float(fields[x_code]), parse_float(fields[y_code])))
             if len(pts) >= 2:
                 for p1, p2 in itertools.pairwise(pts):
                     if p1 != p2:
@@ -2875,11 +2351,11 @@ def _collect_non_solid_and_dim_segments(
 
         segs_local: list[Segment2D] = []
         if etype == "LINE":
-            x1, y1, x2, y2 = (_float(fields.get(c)) for c in (10, 20, 11, 21))
+            x1, y1, x2, y2 = (parse_float(fields.get(c)) for c in (10, 20, 11, 21))
             if (x1, y1) != (x2, y2):
                 segs_local.append((x1, y1, x2, y2))
         elif etype == "LWPOLYLINE" and len(lw_pts) >= 2:
-            closed = bool(_int(fields.get(70)) & 1)
+            closed = bool(parse_int(fields.get(70)) & 1)
             pairs = list(zip(lw_pts, lw_pts[1:] + (lw_pts[:1] if closed else []), strict=False))
             for (x1, y1), (x2, y2) in pairs:
                 if (x1, y1) != (x2, y2):
@@ -2889,7 +2365,7 @@ def _collect_non_solid_and_dim_segments(
             continue
         if is_dim_layer:
             dim_segs.setdefault(container, []).extend(segs_local)
-        elif not _solid(fields, layers):
+        elif not is_solid_linetype(fields, layers):
             dashed_segs.setdefault(container, []).extend(segs_local)
 
     return dim_segs, dashed_segs
@@ -3003,7 +2479,7 @@ def _ellipse_chords(
     return [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in itertools.pairwise(pts) if (x1, y1) != (x2, y2)]
 
 
-def _viewport_to_model_bbox(viewport: _Viewport, box: _BBox2D) -> _BBox2D:
+def _viewport_to_model_bbox(viewport: Viewport, box: _BBox2D) -> _BBox2D:
     x0, y0, x1, y1 = box
     cos_t, sin_t = math.cos(viewport.twist), math.sin(viewport.twist)
     inv_scale = 1.0 / viewport.scale
@@ -3029,7 +2505,7 @@ class _BlockSegmentIndex:
         self._own: dict[str, list[Segment2D]] = {}
         self._refs: dict[tuple[str, str], list[_BlockRef]] = {}
         self._bases: dict[str, tuple[float, float]] = {}
-        self._viewports: dict[tuple[str, str], list[_Viewport]] = {}
+        self._viewports: dict[tuple[str, str], list[Viewport]] = {}
         self._bbox_cache: dict[str, _BBox2D | None] = {}
         dim_fallbacks: list[tuple[str, str, list[Segment2D]]] = []
 
@@ -3044,7 +2520,7 @@ class _BlockSegmentIndex:
                 if abs(bulge) <= 1e-9:
                     segs.append((x1, y1, x2, y2))
                 else:
-                    segs.extend(_bulge_chords(x1, y1, x2, y2, bulge))
+                    segs.extend(bulge_chords(x1, y1, x2, y2, bulge))
             if mirror:
                 segs = [(-x1, y1, -x2, y2) for x1, y1, x2, y2 in segs]
             if segs:
@@ -3052,7 +2528,7 @@ class _BlockSegmentIndex:
 
         block = ""
         polyline: tuple[str, bool, bool, list[tuple[float, float, float]]] | None = None
-        for start, end in _entity_ranges(records):
+        for start, end in entity_ranges(records):
             if start >= end:
                 continue
             etype = records[start].value.strip().upper()
@@ -3063,8 +2539,8 @@ class _BlockSegmentIndex:
                     if rec.code == 101 or rec.code >= 1000:
                         break
                     vfields.setdefault(rec.code, rec.value)
-                if not (_int(vfields.get(70)) & 128):
-                    polyline[3].append((_float(vfields.get(10)), _float(vfields.get(20)), _float(vfields.get(42))))
+                if not (parse_int(vfields.get(70)) & 128):
+                    polyline[3].append((parse_float(vfields.get(10)), parse_float(vfields.get(20)), parse_float(vfields.get(42))))
                 continue
             if polyline is not None:
                 add_polyline(polyline[0], polyline[3], polyline[1], polyline[2])
@@ -3077,7 +2553,7 @@ class _BlockSegmentIndex:
                     bfields.setdefault(rec.code, rec.value)
                 block = str(bfields.get(2, "")).strip().upper()
                 if block:
-                    self._bases[block] = (_float(bfields.get(10)), _float(bfields.get(20)))
+                    self._bases[block] = (parse_float(bfields.get(10)), parse_float(bfields.get(20)))
                 continue
             if etype in {"ENDBLK", "SECTION", "ENDSEC"}:
                 block = ""
@@ -3096,26 +2572,26 @@ class _BlockSegmentIndex:
                 if etype == "ACAD_TABLE" and rec.code == 100 and rec.value.strip() == "AcDbTable":
                     break
                 if etype == "LWPOLYLINE" and rec.code == 10:
-                    lw_pts.append((_float(rec.value), 0.0, 0.0))
+                    lw_pts.append((parse_float(rec.value), 0.0, 0.0))
                 elif etype == "LWPOLYLINE" and rec.code == 20 and lw_pts:
-                    lw_pts[-1] = (lw_pts[-1][0], _float(rec.value), lw_pts[-1][2])
+                    lw_pts[-1] = (lw_pts[-1][0], parse_float(rec.value), lw_pts[-1][2])
                 elif etype == "LWPOLYLINE" and rec.code == 42 and lw_pts:
-                    lw_pts[-1] = (lw_pts[-1][0], lw_pts[-1][1], _float(rec.value))
+                    lw_pts[-1] = (lw_pts[-1][0], lw_pts[-1][1], parse_float(rec.value))
                 elif etype in {"LEADER", "SPLINE"} and rec.code == 10:
-                    pts_10.append((_float(rec.value), 0.0))
+                    pts_10.append((parse_float(rec.value), 0.0))
                 elif etype in {"LEADER", "SPLINE"} and rec.code == 20 and pts_10:
-                    pts_10[-1] = (pts_10[-1][0], _float(rec.value))
+                    pts_10[-1] = (pts_10[-1][0], parse_float(rec.value))
                 elif etype == "SPLINE" and rec.code == 11:
-                    pts_11.append((_float(rec.value), 0.0))
+                    pts_11.append((parse_float(rec.value), 0.0))
                 elif etype == "SPLINE" and rec.code == 21 and pts_11:
-                    pts_11[-1] = (pts_11[-1][0], _float(rec.value))
+                    pts_11[-1] = (pts_11[-1][0], parse_float(rec.value))
                 else:
                     fields.setdefault(rec.code, rec.value)
 
             container = ("BLOCK", block) if block else ("SPACE", "1" if str(fields.get(67, "0")).strip() == "1" else "0")
 
             if etype == "VIEWPORT":
-                viewport = _Viewport.parse(fields)
+                viewport = Viewport.parse(fields)
                 if viewport is not None:
                     self._viewports.setdefault(container, []).append(viewport)
                 continue
@@ -3125,20 +2601,20 @@ class _BlockSegmentIndex:
                 if not name:
                     continue
                 if etype in {"INSERT", "MINSERT"}:
-                    col_sp = _float(fields.get(44))
-                    row_sp = _float(fields.get(45))
-                    cols = min(max(_int(fields.get(70), 1), 1), _MAX_BLOCK_ARRAY_DIM) if abs(col_sp) > 1e-9 else 1
-                    rows = min(max(_int(fields.get(71), 1), 1), _MAX_BLOCK_ARRAY_DIM) if abs(row_sp) > 1e-9 else 1
+                    col_sp = parse_float(fields.get(44))
+                    row_sp = parse_float(fields.get(45))
+                    cols = min(max(parse_int(fields.get(70), 1), 1), _MAX_BLOCK_ARRAY_DIM) if abs(col_sp) > 1e-9 else 1
+                    rows = min(max(parse_int(fields.get(71), 1), 1), _MAX_BLOCK_ARRAY_DIM) if abs(row_sp) > 1e-9 else 1
                 else:
                     cols, rows, col_sp, row_sp = 1, 1, 0.0, 0.0
                 self._refs.setdefault(container, []).append(_BlockRef(
                     name=name,
-                    x=_float(fields.get(10)),
-                    y=_float(fields.get(20)),
-                    scale_x=_float(fields.get(41), 1.0) or 1.0,
-                    scale_y=_float(fields.get(42), 1.0) or 1.0,
-                    rotation_deg=_float(fields.get(50)),
-                    mirror_ocs=_float(fields.get(230), 1.0) < 0.0,
+                    x=parse_float(fields.get(10)),
+                    y=parse_float(fields.get(20)),
+                    scale_x=parse_float(fields.get(41), 1.0) or 1.0,
+                    scale_y=parse_float(fields.get(42), 1.0) or 1.0,
+                    rotation_deg=parse_float(fields.get(50)),
+                    mirror_ocs=parse_float(fields.get(230), 1.0) < 0.0,
                     cols=cols,
                     rows=rows,
                     col_spacing=col_sp,
@@ -3152,8 +2628,8 @@ class _BlockSegmentIndex:
                     # DXF DIMENSION 匿名块 *D... 已在所属空间定位好，仅 12/22 为块偏移。
                     self._refs.setdefault(container, []).append(_BlockRef(
                         name=dim_block,
-                        x=_float(fields.get(12)),
-                        y=_float(fields.get(22)),
+                        x=parse_float(fields.get(12)),
+                        y=parse_float(fields.get(22)),
                         scale_x=1.0,
                         scale_y=1.0,
                         rotation_deg=0.0,
@@ -3162,7 +2638,7 @@ class _BlockSegmentIndex:
                     pts: list[tuple[float, float]] = []
                     for x_code, y_code in ((10, 20), (13, 23), (14, 24)):
                         if x_code in fields and y_code in fields:
-                            pts.append((_float(fields[x_code]), _float(fields[y_code])))
+                            pts.append((parse_float(fields[x_code]), parse_float(fields[y_code])))
                     if len(pts) >= 2:
                         fb = [(p1[0], p1[1], p2[0], p2[1]) for p1, p2 in itertools.pairwise(pts) if p1 != p2]
                         if fb:
@@ -3176,49 +2652,49 @@ class _BlockSegmentIndex:
                 continue
 
             if etype == "LINE":
-                x1, y1, x2, y2 = (_float(fields.get(c)) for c in (10, 20, 11, 21))
+                x1, y1, x2, y2 = (parse_float(fields.get(c)) for c in (10, 20, 11, 21))
                 if (x1, y1) != (x2, y2):
                     self._own.setdefault(block, []).append((x1, y1, x2, y2))
             elif etype == "LWPOLYLINE":
-                add_polyline(block, lw_pts, bool(_int(fields.get(70)) & 1), _float(fields.get(230), 1.0) < 0.0)
+                add_polyline(block, lw_pts, bool(parse_int(fields.get(70)) & 1), parse_float(fields.get(230), 1.0) < 0.0)
             elif etype == "POLYLINE":
-                flags = _int(fields.get(70))
-                if not (flags & _POLYLINE_NOT_FLAT):
-                    polyline = (block, bool(flags & 1), _float(fields.get(230), 1.0) < 0.0, [])
+                flags = parse_int(fields.get(70))
+                if not (flags & POLYLINE_NOT_FLAT):
+                    polyline = (block, bool(flags & 1), parse_float(fields.get(230), 1.0) < 0.0, [])
             elif etype in {"ARC", "CIRCLE"}:
-                cx, cy, radius = _float(fields.get(10)), _float(fields.get(20)), _float(fields.get(40))
+                cx, cy, radius = parse_float(fields.get(10)), parse_float(fields.get(20)), parse_float(fields.get(40))
                 if etype == "ARC":
-                    start_a = math.radians(_float(fields.get(50)))
-                    sweep = (math.radians(_float(fields.get(51))) - start_a) % (2.0 * math.pi) or (2.0 * math.pi)
+                    start_a = math.radians(parse_float(fields.get(50)))
+                    sweep = (math.radians(parse_float(fields.get(51))) - start_a) % (2.0 * math.pi) or (2.0 * math.pi)
                 else:
                     start_a, sweep = 0.0, 2.0 * math.pi
-                chords = _arc_chords(cx, cy, radius, start_a, sweep)
-                if _float(fields.get(230), 1.0) < 0.0:
+                chords = arc_chords(cx, cy, radius, start_a, sweep)
+                if parse_float(fields.get(230), 1.0) < 0.0:
                     chords = [(-x1, y1, -x2, y2) for x1, y1, x2, y2 in chords]
                 if chords:
                     self._own.setdefault(block, []).extend(chords)
             elif etype == "ELLIPSE":
                 chords = _ellipse_chords(
-                    _float(fields.get(10)), _float(fields.get(20)),
-                    _float(fields.get(11)), _float(fields.get(21)),
-                    _float(fields.get(40), 1.0),
-                    _float(fields.get(41), 0.0), _float(fields.get(42), 2.0 * math.pi),
-                    _float(fields.get(230), 1.0) < 0.0,
+                    parse_float(fields.get(10)), parse_float(fields.get(20)),
+                    parse_float(fields.get(11)), parse_float(fields.get(21)),
+                    parse_float(fields.get(40), 1.0),
+                    parse_float(fields.get(41), 0.0), parse_float(fields.get(42), 2.0 * math.pi),
+                    parse_float(fields.get(230), 1.0) < 0.0,
                 )
                 if chords:
                     self._own.setdefault(block, []).extend(chords)
             elif etype in {"SOLID", "TRACE", "3DFACE"}:
                 if all(c in fields for c in (10, 20, 11, 21, 12, 22)):
-                    p0 = (_float(fields[10]), _float(fields[20]))
-                    p1 = (_float(fields[11]), _float(fields[21]))
-                    p2 = (_float(fields[12]), _float(fields[22]))
-                    p3 = (_float(fields[13]), _float(fields[23])) if (13 in fields and 23 in fields) else p2
+                    p0 = (parse_float(fields[10]), parse_float(fields[20]))
+                    p1 = (parse_float(fields[11]), parse_float(fields[21]))
+                    p2 = (parse_float(fields[12]), parse_float(fields[22]))
+                    p3 = (parse_float(fields[13]), parse_float(fields[23])) if (13 in fields and 23 in fields) else p2
                     if etype == "3DFACE":
                         verts = [p0, p1, p2] if p3 == p2 else [p0, p1, p2, p3]
                         mirror = False
                     else:
                         verts = [p0, p1, p2] if p3 == p2 else [p0, p1, p3, p2]
-                        mirror = _float(fields.get(230), 1.0) < 0.0
+                        mirror = parse_float(fields.get(230), 1.0) < 0.0
                     edges = list(zip(verts, verts[1:] + verts[:1], strict=False))
                     segs = [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in edges if (x1, y1) != (x2, y2)]
                     if mirror:
@@ -3344,7 +2820,7 @@ class _BlockSegmentIndex:
                 model_boxes = [_viewport_to_model_bbox(viewport, cb) for cb in clipped_boxes]
                 model_segs = self.segments_in(("SPACE", "0"), model_boxes)
                 if model_segs:
-                    out.extend(_viewport_segments(viewport, model_segs))
+                    out.extend(viewport_segments(viewport, model_segs))
 
         return out
 
@@ -3375,12 +2851,12 @@ def detect_v3_note_blocks(
     """
     from core.cad_notes_layout import cluster_note_blocks, note_items_from_text_entities
 
-    solid_segments, curve_segments = geometry if geometry is not None else _geometry(records)
-    entities = _collect_entities(records, plain_text_fn)
+    solid_segments, curve_segments = geometry if geometry is not None else extract_geometry(records)
+    entities = collect_entities(records, plain_text_fn)
     if not entities:
         return V3NoteBlockContext(solid_segments=solid_segments, curve_segments=curve_segments)
 
-    table_blocks = _table_block_names(records)
+    table_blocks = table_block_names(records)
     entity_no_to_head_id = {ent.entity_no: id(records[ent.start]) for ent in entities}
     entity_no_by_head_id = {id(records[ent.start]): ent.entity_no for ent in entities}
 
@@ -3626,12 +3102,12 @@ def _update_entity_in_place_v3(
         out = strip_marker(out)
 
     updates: dict[int, str] = {
-        10: _format_number(world_x),
-        20: _format_number(world_y),
-        11: _format_number(world_x),
-        21: _format_number(world_y),
-        40: _format_number(max(height, 1e-6)),
-        41: _format_number(round(max(width_factor, 0.1), 4)),
+        10: format_number(world_x),
+        20: format_number(world_y),
+        11: format_number(world_x),
+        21: format_number(world_y),
+        40: format_number(max(height, 1e-6)),
+        41: format_number(round(max(width_factor, 0.1), 4)),
         72: str(int(halign)),
         valign_code: str(int(valign)),
     }
@@ -3738,7 +3214,7 @@ def _layout_group_obbs(
             bottom, top = line[2], line[3]
         else:
             bottom, top = min(b[2] for b in bounds), max(b[3] for b in bounds)
-        cx, cy = _from_local((left + right) / 2, (bottom + top) / 2, rotation)
+        cx, cy = from_local((left + right) / 2, (bottom + top) / 2, rotation)
         found[member_ids[0]] = OrientedBox(cx, cy, right - left, top - bottom, rotation)
     return found
 
@@ -4296,19 +3772,18 @@ def _apply_layout_core(
         plan_side_table,
         side_table_candidate_boxes,
     )
-    from core.cad_text_merge import _leader_segments
 
     if check_stop is not None:
         check_stop()
     params = LayoutParams(side="above" if display_mode == "translation_first" else "below")
     head_ranges = _entity_head_to_range(records)
-    leaders = _leader_segments(records)
+    leaders = leader_segments(records)
     # 每条要排的：(容器, 方向) → [(排版条目, 落位的实体, 这条盖住的实体, 原文, 译文, 原图层, 原样式, 原宽度系数)]
     groups: dict[tuple[tuple[str, str], float], list[_CoreJob]] = {}
     frame_caches: dict[tuple[str, str], _SheetFrameCache] = {}
-    shoulder_indices: dict[tuple[str, str], _SegmentBoxIndex] = {}
-    side_seg_indices: dict[tuple[str, str], _SegmentBoxIndex] = {}
-    container_core_indices: dict[tuple[str, str], _SpatialGridIndex] = {}
+    shoulder_indices: dict[tuple[str, str], SegmentBoxIndex] = {}
+    side_seg_indices: dict[tuple[str, str], SegmentBoxIndex] = {}
+    container_core_indices: dict[tuple[str, str], SpatialGridIndex] = {}
 
     def container_cell_size(container: tuple[str, str]) -> float:
         geoms = [g for _hid, g in obbs_by_container.get(container, ())]
@@ -4319,25 +3794,25 @@ def _apply_layout_core(
         ) or sorted(
             g.obb.height for g in geoms if math.isfinite(g.obb.height) and g.obb.height > 0
         ) or [1.0]
-        return _safe_cell_size(heights[len(heights) // 2] * 4.0)
+        return safe_cell_size(heights[len(heights) // 2] * 4.0)
 
-    def get_shoulder_index(container: tuple[str, str]) -> _SegmentBoxIndex:
+    def get_shoulder_index(container: tuple[str, str]) -> SegmentBoxIndex:
         idx = shoulder_indices.get(container)
         if idx is None:
             segs = [*solid_segments.get(container, ()), *leaders.get(container, ())]
-            idx = _SegmentBoxIndex(segs, container_cell_size(container), check_stop=check_stop)
+            idx = SegmentBoxIndex(segs, container_cell_size(container), check_stop=check_stop)
             shoulder_indices[container] = idx
         return idx
 
-    def get_side_seg_index(container: tuple[str, str]) -> _SegmentBoxIndex:
+    def get_side_seg_index(container: tuple[str, str]) -> SegmentBoxIndex:
         idx = side_seg_indices.get(container)
         if idx is None:
             segs = [*line_segments.get(container, ()), *leaders.get(container, ())]
-            idx = _SegmentBoxIndex(segs, container_cell_size(container), check_stop=check_stop)
+            idx = SegmentBoxIndex(segs, container_cell_size(container), check_stop=check_stop)
             side_seg_indices[container] = idx
         return idx
 
-    def get_container_core_index(container: tuple[str, str]) -> _SpatialGridIndex:
+    def get_container_core_index(container: tuple[str, str]) -> SpatialGridIndex:
         idx = container_core_indices.get(container)
         if idx is None:
             texts = [geom.obb for _hid, geom in obbs_by_container.get(container, ())]
@@ -4349,8 +3824,8 @@ def _apply_layout_core(
             ) or sorted(
                 box.height for box in all_texts if math.isfinite(box.height) and box.height > 0
             ) or [1.0]
-            idx = _SpatialGridIndex(
-                _safe_cell_size(heights[len(heights) // 2] * 4.0),
+            idx = SpatialGridIndex(
+                safe_cell_size(heights[len(heights) // 2] * 4.0),
                 (),
                 line_segments.get(container, ()),
                 all_texts,
@@ -4483,7 +3958,7 @@ def _apply_layout_core(
         shoulder = None
         if cell is None and not note:
             # 肩线必落入原文正下方 [left, right] × [bottom - 0.65h, bottom + 0.20h]，用世界空间索引只查附近线段。
-            band_aabb = _local_rect_world_aabb(left, right, bottom - 0.65 * h, bottom + 0.20 * h, rotation)
+            band_aabb = local_rect_world_aabb(left, right, bottom - 0.65 * h, bottom + 0.20 * h, rotation)
             nearby = get_shoulder_index(ent.container).query(*band_aabb)
             if nearby:
                 if abs(rotation % 360.0) < 1e-9:
@@ -4731,8 +4206,8 @@ def _apply_v3_bilingual_writeback(
     dxf_version = _read_dxf_version(records)
     existing_layers = _existing_layer_names(records)
     ensured_layers: set[str] = set()
-    style_fonts = _style_fonts(records)
-    table_blocks = _table_block_names(records)
+    style_fonts = read_style_fonts(records)
+    table_blocks = table_block_names(records)
     dim_segments_map, dashed_segments_map = _collect_non_solid_and_dim_segments(records)
     solid_segments = note_ctx.solid_segments
     curve_segments = note_ctx.curve_segments
@@ -4777,7 +4252,7 @@ def _apply_v3_bilingual_writeback(
 
     # 预先采集所有文字实体的精确几何（OBB + 容器），供三层共享。
     layout_core_on = is_enabled(CAD_LAYOUT_CORE)
-    all_entities = _collect_entities(records, plain_text_fn)
+    all_entities = collect_entities(records, plain_text_fn)
     entity_info_by_head: dict[int, tuple[Any, DxfTextGeometry]] = {}
     obbs_by_container: dict[tuple[str, str], list[tuple[int, DxfTextGeometry]]] = {}
     for ent in all_entities:
@@ -5109,11 +4584,11 @@ def _apply_v3_bilingual_writeback(
             return False
         # 单占用判定：格内若有其他文字中心，不强行重锚定至格心防重叠。
         tol = 0.05 * h
-        cell_aabb = _local_rect_world_aabb(cell.x_min, cell.x_max, cell.y_min, cell.y_max, cell.rotation_deg)
+        cell_aabb = local_rect_world_aabb(cell.x_min, cell.x_max, cell.y_min, cell.y_max, cell.rotation_deg)
         for other_hid, other_geom in get_text_center_index(container).query_world_aabb(*cell_aabb):
             if other_hid == own_hid:
                 continue
-            olx, oly = _to_local(other_geom.obb.cx, other_geom.obb.cy, cell.rotation_deg)
+            olx, oly = to_local(other_geom.obb.cx, other_geom.obb.cy, cell.rotation_deg)
             if (cell.x_min + tol) < olx < (cell.x_max - tol) and (cell.y_min + tol) < oly < (cell.y_max - tol):
                 return False
         return True
@@ -5205,10 +4680,10 @@ def _apply_v3_bilingual_writeback(
         stats.closed_cells_placed += 1
 
         # 将本封闭格 4 条边界登记为 Tier 3 的硬障碍表格线。
-        c00 = _from_local(cell.x_min, cell.y_min, cell.rotation_deg)
-        c10 = _from_local(cell.x_max, cell.y_min, cell.rotation_deg)
-        c11 = _from_local(cell.x_max, cell.y_max, cell.rotation_deg)
-        c01 = _from_local(cell.x_min, cell.y_max, cell.rotation_deg)
+        c00 = from_local(cell.x_min, cell.y_min, cell.rotation_deg)
+        c10 = from_local(cell.x_max, cell.y_min, cell.rotation_deg)
+        c11 = from_local(cell.x_max, cell.y_max, cell.rotation_deg)
+        c01 = from_local(cell.x_min, cell.y_max, cell.rotation_deg)
         tier2_cell_segments.setdefault(ent.container, []).extend([
             (c00[0], c00[1], c10[0], c10[1]),
             (c10[0], c10[1], c11[0], c11[1]),
@@ -5405,7 +4880,7 @@ def _apply_v3_bilingual_writeback(
             )
             if placed.attachment_point == 1:
                 p_left, _p_right, _p_bottom, p_top = placed.obb.local_bounds()
-                wx, wy = _from_local(p_left, p_top, placed.obb.rotation_deg)
+                wx, wy = from_local(p_left, p_top, placed.obb.rotation_deg)
             else:
                 wx, wy = placed.obb.cx, placed.obb.cy
             emitted = build_bilingual_mtext_records(

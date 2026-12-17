@@ -23,13 +23,10 @@ from dataclasses import dataclass, field
 
 from core.cad_bilingual_v3 import (
     ClosedCellBounds,
-    OrientedBox,
-    Segment2D,
-    _from_local,
-    _SpatialGridIndex,
-    _to_local,
     estimate_clean_text_width,
 )
+from core.cad_geometry import from_local, to_local
+from core.cad_spatial_index import OrientedBox, Segment2D, SpatialGridIndex
 
 # ── 参数（方案第 6 节，【实测】来自原图样板） ──────────────────────────────────
 
@@ -226,7 +223,7 @@ class LayoutCore:
         lines: Sequence[Segment2D],
         params: LayoutParams | None = None,
         check_stop: Callable[[], None] | None = None,
-        index: _SpatialGridIndex | None = None,
+        index: SpatialGridIndex | None = None,
     ) -> None:
         self.rotation = rotation % 360.0
         self.params = params or LayoutParams()
@@ -241,14 +238,14 @@ class LayoutCore:
             ) or sorted(
                 box.height for box in text_boxes if math.isfinite(box.height) and box.height > 0
             ) or [1.0]
-            self.index = _SpatialGridIndex(
+            self.index = SpatialGridIndex(
                 max(heights[len(heights) // 2] * 4.0, 1e-3), (), lines, text_boxes, check_stop=check_stop,
             )
         self.stats = LayoutStats()
 
     # 坐标换算：文字局部坐标（沿文字方向）↔ 世界坐标。
     def _box(self, left: float, right: float, bottom: float, top: float) -> OrientedBox:
-        cx, cy = _from_local((left + right) / 2, (bottom + top) / 2, self.rotation)
+        cx, cy = from_local((left + right) / 2, (bottom + top) / 2, self.rotation)
         return OrientedBox(cx, cy, max(right - left, 0.0), max(top - bottom, 0.0), self.rotation)
 
     def _blocked(self, box: OrientedBox, height: float, extra: Sequence[OrientedBox] = ()) -> bool:
@@ -270,8 +267,8 @@ class LayoutCore:
             key=lambda item: (-1 if item.note else
                               0 if item.cell is not None and item.sole and item.movable else
                               1 if item.shoulder is not None else 2,
-                              -round(_to_local(item.source.cx, item.source.cy, self.rotation)[1], 6),
-                              round(_to_local(item.source.cx, item.source.cy, self.rotation)[0], 6)),
+                              -round(to_local(item.source.cx, item.source.cy, self.rotation)[1], 6),
+                              round(to_local(item.source.cx, item.source.cy, self.rotation)[0], 6)),
         )
         placed: list[Placement] = []
         locked = self._place_rows(order)
@@ -562,7 +559,7 @@ class LayoutCore:
         column = (best.attachment - 1) % 3
         x = (best.left, (best.left + best.right) / 2, best.right)[column]
         y = best.top if best.attachment <= 3 else best.bottom if best.attachment >= 7 else (best.top + best.bottom) / 2
-        anchor = _from_local(x, y, self.rotation)
+        anchor = from_local(x, y, self.rotation)
         return Placement(
             key=item.key, kind=kind, slot=best.slot, lines=best.lines, height=best.height,
             width_factor=item.width_factor, box=self._box(best.left, best.right, best.bottom, best.top),
@@ -707,7 +704,7 @@ class LayoutCore:
             start = max(cell.x_min + pad, min(left, cell.x_max - pad - max(s_w, t_w)))
             t_left, t_right = start, start + t_w
             s_x, s_halign, column = start, 0, 1
-        sx, sy = _from_local(s_x, s_top - s_h / 2, self.rotation)
+        sx, sy = from_local(s_x, s_top - s_h / 2, self.rotation)
         move = SourceMove(sx, sy, s_h, s_halign, 2)
         self.stats.cells += 1
         candidate = _Candidate("cell", 0.0, t_left, t_right, t_bottom, t_top, tuple(lines), t_h, column)
@@ -813,7 +810,7 @@ def plan_side_table(
     frame: tuple[float, float, float, float] | None,
     sides: Sequence[str] = ("right", "left"),
     params: LayoutParams = LayoutParams(),
-    text_index: _SpatialGridIndex | None = None,
+    text_index: SpatialGridIndex | None = None,
     segment_query: Callable[[tuple[float, float, float, float]], Sequence[Segment2D]] | None = None,
 ) -> SideTable | None:
     """旁边有同样大的空白，就在那里画一张同样格子的译文表（原图设计院的做法）。
@@ -857,7 +854,7 @@ def plan_side_table(
         for t in members:
             ratios[t.key] = ratio
 
-    index = text_index if text_index is not None else _SpatialGridIndex(max(h * 4.0, 1e-3), (), (), text_boxes)
+    index = text_index if text_index is not None else SpatialGridIndex(max(h * 4.0, 1e-3), (), (), text_boxes)
     for side in sides:
         dx = (right + gap - left) if side == "right" else (left - gap - right)
         n_l, n_r = left + dx, right + dx

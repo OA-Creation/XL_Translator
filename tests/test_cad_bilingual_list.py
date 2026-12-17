@@ -5,7 +5,13 @@ import re
 
 import pytest
 
-from core.cad_layout import _collect_entities, _mtext_extent, _mtext_paragraphs, _mtext_raw, _vertical_span
+from core.cad_geometry import (
+    collect_entities as _collect_entities,
+    mtext_extent as _mtext_extent,
+    mtext_paragraphs as _mtext_paragraphs,
+    mtext_raw as _mtext_raw,
+    vertical_span as _vertical_span,
+)
 from core.cad_translation import _parse_dxf, _plain_text
 from tests.test_cad_new_features import _drawing, _entities, _translate
 

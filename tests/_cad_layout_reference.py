@@ -15,8 +15,8 @@ from core.cad_bilingual_v3 import (
     CalloutItem,
     OrientedBox,
     Segment2D,
-    _to_local,
 )
+from core.cad_geometry import to_local as _to_local
 from core.cad_notes_layout import (
     Box,
     NoteTextItem,
