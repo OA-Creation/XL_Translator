@@ -245,33 +245,48 @@ def test_isolated_app_data_test_case_setup_succeeds_when_isolated(
         case.doCleanups()
 
 
-@pytest.mark.parametrize("env_mode", ("unset", "points_to_real"))
-def test_pytest_conftest_isolates_env_before_config_import(tmp_path: Path, env_mode: str) -> None:
-    fake_home, fake_real = _make_fake_home(tmp_path)
-    probe = tmp_path / "test_probe_isolation.py"
-    probe.write_text(
-        "from pathlib import Path\n"
-        "import config\n"
-        "\n"
-        "def test_config_is_isolated() -> None:\n"
-        "    real = (Path.home() / 'Library' / 'Application Support' / 'Translator').resolve(strict=False)\n"
-        "    assert not config.APP_DATA_DIR.resolve(strict=False).is_relative_to(real)\n"
-        "    assert not config.SETTINGS_PATH.resolve(strict=False).is_relative_to(real)\n",
-        encoding="utf-8",
-    )
+def _run_probe_pytest(
+    tmp_path: Path,
+    fake_home: Path,
+    probe_name: str,
+    probe_source: str,
+    *,
+    app_data_env: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run a child pytest confined strictly to an isolated probe directory.
+
+    Without an explicit ini/rootdir/confcutdir inside the probe directory,
+    running pytest from ``REPO_ROOT`` against a file under system ``TEMP``
+    (especially across drives on Windows, e.g. ``D:\\`` vs ``C:\\``) leaves
+    ``confcutdir`` at ``REPO_ROOT`` so ``Session.collect()`` walks every
+    ancestor of ``probe`` including system ``TEMP`` and ``lstat()``s sibling
+    directories created/deleted by parallel xdist workers.
+    """
+    probe_dir = tmp_path / "probe"
+    probe_dir.mkdir()
+    (probe_dir / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    probe = probe_dir / probe_name
+    probe.write_text(probe_source, encoding="utf-8")
+
+    child_tmp = tmp_path / "child-tmp"
+    child_tmp.mkdir()
+    child_basetemp = tmp_path / "child-basetemp"
 
     env = {
         **os.environ,
         "HOME": str(fake_home),
         "USERPROFILE": str(fake_home),
         "PYTHONPATH": str(REPO_ROOT),
+        "TMPDIR": str(child_tmp),
+        "TEMP": str(child_tmp),
+        "TMP": str(child_tmp),
     }
-    if env_mode == "unset":
+    if app_data_env is None:
         env.pop(APP_DATA_DIR_ENV, None)
     else:
-        env[APP_DATA_DIR_ENV] = str(fake_real)
+        env[APP_DATA_DIR_ENV] = app_data_env
 
-    result = subprocess.run(
+    return subprocess.run(
         [
             sys.executable,
             "-m",
@@ -281,13 +296,48 @@ def test_pytest_conftest_isolates_env_before_config_import(tmp_path: Path, env_m
             "no:cacheprovider",
             "-p",
             "tests.conftest",
-            str(probe),
+            "-c",
+            "pytest.ini",
+            "--rootdir",
+            ".",
+            "--confcutdir",
+            ".",
+            "--basetemp",
+            str(child_basetemp),
+            probe.name,
         ],
-        cwd=REPO_ROOT,
+        cwd=probe_dir,
         env=env,
         capture_output=True,
         text=True,
         timeout=60,
+    )
+
+
+@pytest.mark.parametrize("env_mode", ("unset", "points_to_real"))
+def test_pytest_conftest_isolates_env_before_config_import(tmp_path: Path, env_mode: str) -> None:
+    fake_home, fake_real = _make_fake_home(tmp_path)
+    result = _run_probe_pytest(
+        tmp_path,
+        fake_home,
+        "test_probe_isolation.py",
+        (
+            "from pathlib import Path\n"
+            "import config\n"
+            "import pytest\n"
+            "\n"
+            "def test_config_is_isolated(request: pytest.FixtureRequest) -> None:\n"
+            "    real = (Path.home() / 'Library' / 'Application Support' / 'Translator').resolve(strict=False)\n"
+            "    assert not config.APP_DATA_DIR.resolve(strict=False).is_relative_to(real)\n"
+            "    assert not config.SETTINGS_PATH.resolve(strict=False).is_relative_to(real)\n"
+            "    collected_dirs = [\n"
+            "        node.path.resolve()\n"
+            "        for node in request.node.listchain()\n"
+            "        if isinstance(node, pytest.Directory)\n"
+            "    ]\n"
+            "    assert collected_dirs == [Path(__file__).resolve().parent]\n"
+        ),
+        app_data_env=None if env_mode == "unset" else str(fake_real),
     )
 
     assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
@@ -297,43 +347,20 @@ def test_pytest_conftest_isolates_env_before_config_import(tmp_path: Path, env_m
 def test_pytest_autouse_guard_blocks_test_body_when_config_points_to_real_folder(tmp_path: Path) -> None:
     fake_home, fake_real = _make_fake_home(tmp_path)
     sentinel = tmp_path / "body-ran.txt"
-    probe = tmp_path / "test_probe_guard_trips.py"
-    probe.write_text(
-        "from pathlib import Path\n"
-        "import config\n"
-        "\n"
-        "config.SETTINGS_PATH = Path.home() / 'Library' / 'Application Support' / 'Translator' / 'settings.json'\n"
-        "\n"
-        "def test_body_must_never_run() -> None:\n"
-        f"    Path({str(sentinel)!r}).write_text('ran', encoding='utf-8')\n",
-        encoding="utf-8",
-    )
-
-    env = {
-        **os.environ,
-        "HOME": str(fake_home),
-        "USERPROFILE": str(fake_home),
-        "PYTHONPATH": str(REPO_ROOT),
-    }
-    env.pop(APP_DATA_DIR_ENV, None)
-
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-q",
-            "-p",
-            "no:cacheprovider",
-            "-p",
-            "tests.conftest",
-            str(probe),
-        ],
-        cwd=REPO_ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
+    result = _run_probe_pytest(
+        tmp_path,
+        fake_home,
+        "test_probe_guard_trips.py",
+        (
+            "from pathlib import Path\n"
+            "import config\n"
+            "\n"
+            "config.SETTINGS_PATH = Path.home() / 'Library' / 'Application Support' / 'Translator' / 'settings.json'\n"
+            "\n"
+            "def test_body_must_never_run() -> None:\n"
+            f"    Path({str(sentinel)!r}).write_text('ran', encoding='utf-8')\n"
+        ),
+        app_data_env=None,
     )
 
     assert result.returncode != 0
