@@ -118,6 +118,10 @@ STAGES: tuple[Stage, ...] = (
                  ids=("R1.1",), static=_all(YES, pdf_text=NO)),  # Excel、Word、CAD、PDF 图纸页在格式那边判断
             Step(T("跳过已经是目标语言的内容", "Skip text already in the target language", "Ignorer le texte déjà dans la langue cible"),
                  ids=("R1.2",), static=_four(YES, file=NO)),  # 按文件的走法按登记表；Excel、Word、CAD 在格式那边判断
+            Step(T("双语图纸旁边已有目标语言对照的不再重复翻译，拿不准的请模型核对",
+                   "On bilingual drawings, skip text that already has a target-language translation beside it; ask the model when unsure",
+                   "Sur les plans bilingues, ignorer le texte déjà accompagné de sa traduction dans la langue cible ; demander au modèle en cas de doute"),
+                 ids=("R1.16",)),
             Step(T("相同的句子只翻译一次，各处译法相同", "Translate identical sentences once, the same way everywhere",
                    "Traduire une seule fois les phrases identiques, de la même façon partout"),
                  static=_all(T("整批文件", "Whole batch", "Tout le lot"),

@@ -54,7 +54,7 @@ from core.cad_columns import (
     split_columns,
 )
 from core.cad_layout_units import ExistingTranslation, find_existing_translations, restore_legacy_text
-from core.cad_pair_check import apply_model_check
+from core.cad_pair_check import apply_pair_check_result, checks_for
 from core.cad_text_merge import MergeGroup, find_layout_merges, find_text_merges, write_text_merges
 from core.cad_layout import (
     FitSettings,
@@ -3608,6 +3608,14 @@ class CadTranslationPipeline:
                 ]
                 | None
             ) = None
+            from core.translation_core.drawing_flow import DrawingCoreFlow
+
+            flow = DrawingCoreFlow()
+            job = DrawingJob(
+                shell=self, source=source, options=options, records=records, units=units,
+                candidates=candidates, texts=[], uncertain_texts=set(),
+                glossary=dict(glossary or {}), stats=stats, timings=timings, started_at=started_at,
+            )
             if bilingual and use_bilingual_v3 and is_enabled(CAD_LAYOUT_UNITS):
                 unsure_existing: list[ExistingTranslation] = []
                 existing = find_existing_translations(
@@ -3615,20 +3623,13 @@ class CadTranslationPipeline:
                     source_lang=options.source_lang, target_lang=options.target_lang, unsure=unsure_existing,
                     check_stop=self._check_stop,
                 )
-                # 第 2 层：规则拿不准的成对问「统一与复核」的模型（批量，一次几十对；没模型按规则那层办）。
-                existing, pair_check = apply_model_check(
-                    existing, unsure_existing, getattr(self.quality_steps, "judge_translation_pairs", None),
-                    source_lang=options.source_lang, target_lang=options.target_lang,
-                    should_stop=self.stop_requested,
-                )
+                # 第 2 层：规则拿不准的成对交给统一核心接入点①（R1.16）问模型，执行器不直接调模型。
+                job.pair_checks = checks_for(existing, unsure_existing)
+                flow.select(job)
+                pair_check = job.pair_check_result
+                existing = apply_pair_check_result(existing, unsure_existing, pair_check)
                 if pair_check is not None:
                     existing_model_check = pair_check.report()
-                    self._emit(
-                        "scan", 1, 1,
-                        f"拿不准的 {pair_check.asked} 处已有译文请模型核对（{pair_check.requests} 次请求）："
-                        f"{len(pair_check.confirmed)} 处是译文、{len(pair_check.rejected)} 处不是"
-                        + (f"，{pair_check.failed_requests} 次没答上、按原判断办" if pair_check.failed_requests else ""),
-                    )
                 if existing:
                     existing_ids = set(existing)
                     existing_skipped = [item.source for item in existing.values()]
@@ -3735,17 +3736,14 @@ class CadTranslationPipeline:
                     uncertain_texts = {folded_from.get(text, text) for text in uncertain_texts} - set(legacy.values())
             # 翻译这一段（文档说明 → 记忆库 → 术语表 → 送模型 → 收下 → 修复 → 定稿检查 → 进记忆库）：
             # 由统一核心「每张图纸去重」的走法驱动（core.translation_core.drawing_flow），调下面的 _drawing_* 方法。
-            job = DrawingJob(
-                shell=self, source=source, options=options, records=records, units=units,
-                candidates=candidates, texts=texts, uncertain_texts=uncertain_texts,
-                glossary=dict(glossary or {}), stats=stats, timings=timings, started_at=started_at,
-                text_keys=folded_from,
-            )
-            from core.translation_core.drawing_flow import DrawingCoreFlow
+            job.candidates = candidates
+            job.texts = texts
+            job.uncertain_texts = uncertain_texts
+            job.text_keys = folded_from
 
             self._active_facts_session = session
             try:
-                DrawingCoreFlow().translate(job)
+                flow.translate(job)
             finally:
                 self._active_facts_session = None
             translations = job.translations

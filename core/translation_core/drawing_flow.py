@@ -95,6 +95,11 @@ class DrawingCoreFlow:
         for rule in sheet.at(position):
             rule.run(job)
 
+    def select(self, job: DrawingJob) -> None:
+        """接入点①（翻不翻）：执行登记在 ``Position.TEXT_ROUTE`` 的规则（如 R1.16 已有译文第 2 层核对）。"""
+        sheet = self.sheet(job)
+        self._run(sheet, Position.TEXT_ROUTE, job)
+
     def translate(self, job: DrawingJob) -> None:
         shell = job.shell
         sheet = self.sheet(job)

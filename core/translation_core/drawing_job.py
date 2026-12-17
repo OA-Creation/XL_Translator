@@ -42,6 +42,12 @@ class DrawingJob:
     timings: dict[str, float]
     started_at: float
 
+    # ── ① 翻不翻：已有译文第 2 层模型核对（R1.16） ──
+    #: 规则层拿不准、交由统一核心问模型的原文/候选译文对（``core.translation_core.pair_check.PairCheck``）。
+    pair_checks: list[Any] = field(default_factory=list)
+    #: 核心核对结果（``PairCheckResult``）；没问模型或没有可用模型时为 ``None``。
+    pair_check_result: Any = None
+
     # ── 记忆库、术语表、续译账本 ──
     memory_hits: dict[str, str] = field(default_factory=dict)
     glossary_hits: dict[str, str] = field(default_factory=dict)
