@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import gc
 import io
 import json
 import os
@@ -15,6 +16,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+import psutil
 from PIL import Image, ImageDraw
 
 from config import PDF_RENDER_DPI_DEFAULT
@@ -85,7 +87,7 @@ from core.formats.pdf.pdf_image_translation import (
     write_pdf_manifest_and_report,
 )
 from core.formats.pdf.pdf_review import PdfPageReviewResult, PdfReviewIssue
-from core.task_runner import DoneMsg, LogMsg, StoppedMsg
+from core.task_runner import DoneMsg, ErrorMsg, LogMsg, StoppedMsg
 from settings import AppSettings
 
 
@@ -1380,6 +1382,67 @@ class PdfImageTranslationTests(unittest.TestCase):
                 self.assertNotIn("invalid api key", text)
                 self.assertIn("API 密钥", text)
                 self.assertIn("请在设置中检查", text)
+
+    def test_model_unavailable_releases_source_pdf_handle_without_gc(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_pdf = root / "source.pdf"
+            _write_multi_page_pdf(
+                source_pdf,
+                [{"media_box": (0, 0, 120, 160)} for _ in range(3)],
+            )
+            settings = AppSettings(target_lang="en")
+            settings.pdf.translation_route = "image"
+            settings.pdf.page_retry_attempts = 0
+            settings.pdf.page_generation_concurrency = 1
+            settings.pdf_output.use_custom_output_dir = True
+            settings.pdf_output.custom_output_dir = str(root / "pdf-output")
+            settings.image_model_role.source_role = SOURCE_INDEPENDENT
+            settings.image_model_role.cloud_provider = "custom_openai"
+            settings.image_model_role.cloud_model = "image-model"
+            settings.image_model_role.cloud_base_url = "https://images.example/v1"
+            runner = PdfImageTranslationRunner(
+                [PdfFileItem(path=source_pdf, name="source", size_kb=1.0, page_count=3)],
+                settings,
+                source_root=root,
+                image_client=_UnavailableImageClient(),
+                task_logger_enabled=False,
+            )
+
+            gc.collect()
+            gc_was_enabled = gc.isenabled()
+            gc.disable()
+            try:
+                with (
+                    patch("core.model_roles.get_key", return_value="secret"),
+                    patch("core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT", 0),
+                ):
+                    runner.start()
+                    try:
+                        assert runner._thread is not None
+                        runner._thread.join(30)
+                    finally:
+                        if runner.is_running():
+                            runner.stop()
+                            assert runner._thread is not None
+                            runner._thread.join(10)
+
+                self.assertFalse(runner.is_running())
+                messages = _drain_all_messages(runner)
+                self.assertTrue(any(isinstance(message, ErrorMsg) for message in messages))
+
+                root_norm = os.path.normcase(str(root.resolve()))
+                open_under_root = [
+                    entry.path
+                    for entry in psutil.Process().open_files()
+                    if os.path.normcase(str(Path(entry.path).resolve())).startswith(root_norm + os.sep)
+                ]
+                self.assertEqual(open_under_root, [])
+                # 不调用 gc.collect()，源文件应可立刻删除（Windows 上无句柄占用）。
+                source_pdf.unlink()
+            finally:
+                if gc_was_enabled:
+                    gc.enable()
 
     def test_review_failure_regenerates_from_source_and_keeps_candidates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
