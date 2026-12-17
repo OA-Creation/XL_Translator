@@ -1,6 +1,6 @@
 {
  "counts": {
-  "core_imports_format": 35,
+  "core_imports_format": 34,
   "cross_format_import": 13,
   "format_boundary": 75
  },
@@ -14,11 +14,6 @@
   {
    "source": "core/adapter_runner.py:51",
    "target": "core.slide_review_positions",
-   "rule": "core_imports_format"
-  },
-  {
-   "source": "core/aligned_quality_steps.py:257",
-   "target": "core.cad_pair_check",
    "rule": "core_imports_format"
   },
   {

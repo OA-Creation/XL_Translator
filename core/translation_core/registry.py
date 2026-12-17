@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.internal_switches import (
+    CAD_LAYOUT_UNITS,
     CAD_TARGET_LANGUAGE_CHECK,
     is_enabled,
 )
@@ -131,6 +132,8 @@ _ALWAYS = When()
 #: 只在例外清单里用（:data:`FORMAT_EXCEPTIONS`）。
 _EXCEL = frozenset({"excel"})
 _WORD = frozenset({"word"})
+#: 图纸双语输出方式（``CadPipelineOptions.display_mode``）。
+_CAD_BILINGUAL_MODES = frozenset({"source_first", "translation_first"})
 
 #: 登记表。同一位置内按这里的先后跑；位置之间按主流程（``hooks.POSITION_ORDER``）。
 REGISTRY: tuple[Rule, ...] = (
@@ -438,7 +441,18 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     # ════ 每张图纸去重的走法（drawing_flow.DrawingCoreFlow；5.5 起 CAD） ════
     # 实现是图纸执行器（core/cad_translation.py CadTranslationPipeline）上原来那几段抽成的方法，旧流程调同一个
-    # 方法，先后一字不差。取字、逐条定翻不翻（编号轴号、已是目标语言、锁定的图块图层）、写回和缩字在格式那边。
+    # 方法，先后一字不差。取字、逐条定翻不翻（编号轴号、已是目标语言、锁定的图块图层、规则层几何配对）、写回和缩字在格式那边；
+    # 拿不准的已有译文第 2 层模型核对登记在接入点①（R1.16），由核心驱动。
+    # ── ① 翻不翻：已有译文第 2 层核对 ──
+    Rule(
+        "R1.16", "existing_translation_check",
+        "双语图纸里规则拿不准的已有译文，成对批量请「统一与复核」模型核对（没配用文本翻译模型）",
+        Position.TEXT_ROUTE, D.check_existing_translations,
+        When(switch=CAD_LAYOUT_UNITS, modes=_CAD_BILINGUAL_MODES),
+        origin="CAD 排版方案 2026-12-14 已有译文三层识别第 2 层（#667）",
+        tests=("test_cad_pair_check", "test_drawing_core_cad"),
+        scope=DedupScope.DRAWING,
+    ),
     # ── ③ 上下文 ──
     Rule(
         "R3.2", "review_neighbours", "复查时带前后各 3 条文字（按图纸里文字实体的先后）",

@@ -15,7 +15,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from core.internal_switches import CAD_TARGET_LANGUAGE_CHECK, env_name
+from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, env_name
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, TaskFacts, registered_rule
 from core.translation_core.user_flow import COLUMN_KEYS, COLUMNS, HIDDEN, STAGES, cell, flow_table, unlisted_rules
@@ -62,6 +62,11 @@ def test_switched_row_follows_its_active_switch() -> None:
         assert cell(step, _column("cad")) is True
     with switches(**{CAD_TARGET_LANGUAGE_CHECK: False}):
         assert cell(step, _column("cad")) is False
+    pair_step = _step("R1.16")
+    with switches(**{CAD_LAYOUT_UNITS: True}):
+        assert cell(pair_step, _column("cad")) is True
+    with switches(**{CAD_LAYOUT_UNITS: False}):
+        assert cell(pair_step, _column("cad")) is False
 
 
 def test_dedup_cell_for_file_formats_is_whole_batch() -> None:

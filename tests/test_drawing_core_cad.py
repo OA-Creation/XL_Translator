@@ -334,21 +334,31 @@ def _drawing_rules():
 def test_drawing_rules_are_registered_in_drawing_order() -> None:
     assert check_registry() == []
     rules = _drawing_rules()
-    assert [rule.id for rule in rules] == ["R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
+    assert [rule.id for rule in rules] == [
+        "R1.16", "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R9.3", "R9.1",
+    ]
     assert all(rule.position in DRAWING_POSITION_ORDER for rule in rules)
     # 图纸的规则只按走法挑，不写文件类型（例外清单不因为 CAD 变长）
     assert not any(rule.when.formats for rule in rules)
-    assert {rule.hook for rule in rules} == {Hook.CONTEXT, Hook.CHECK, Hook.FIX, Hook.MEMORY}
+    assert {rule.hook for rule in rules} == {Hook.SELECT, Hook.CONTEXT, Hook.CHECK, Hook.FIX, Hook.MEMORY}
 
 
 def test_drawing_step_sheet(monkeypatch) -> None:
     facts = TaskFacts(target_lang="fr", source_lang="zh", mode="translation_only", smart=False, fmt="cad")
     monkeypatch.delenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", raising=False)
+    monkeypatch.delenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", raising=False)
     assert step_sheet(facts, scope=DedupScope.DRAWING).ids() == [
         "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
     monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", "0")
     assert step_sheet(facts, scope=DedupScope.DRAWING).ids() == [
         "R3.2", "R5.9", "R5.6", "R6.2", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
+    bilingual = TaskFacts(target_lang="fr", source_lang="zh", mode="source_first", smart=False, fmt="cad")
+    monkeypatch.delenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", raising=False)
+    assert step_sheet(bilingual, scope=DedupScope.DRAWING).ids() == [
+        "R1.16", "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", "0")
+    assert step_sheet(bilingual, scope=DedupScope.DRAWING).ids() == [
+        "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
 
 
 if __name__ == "__main__":
