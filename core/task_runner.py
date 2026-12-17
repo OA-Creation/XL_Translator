@@ -54,7 +54,7 @@ from core.excel_coverage import (
 )
 from core.file_scanner import FileItem, build_excel_parse_facts
 from core.office_parse_cache import ExcelFactsView, excel_facts_view
-from core.parse_cache import task_scope
+from core.parse_cache import SingleFlightCancelled, task_scope
 from core.file_progress import FileProgressReporter
 from core.language_registry import (
     AUTO_SOURCE_LANG,
@@ -452,7 +452,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
     # ── 全局聚合流水线主入口 ──────────────────────────────────────────────
 
     def _run(self) -> None:
-        with task_scope():
+        with task_scope(should_stop=self.stop_requested):
             self._run_task()
 
     def _run_task(self) -> None:
@@ -1250,6 +1250,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 self._log("INFO", "已启用「保持行高，缩小字号」，不再自动调整行高。")
         except TaskStopped as e:
             stopped_message = str(e)
+        except SingleFlightCancelled:
+            stopped_message = "任务已停止"
         except ApiKeyTemporarilyUnavailableError as e:
             fatal_error_message = str(e)
         finally:
@@ -2352,6 +2354,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
                 file_conversion_modes[str(file_item.path)] = conv_mode
                 self._log("INFO", f"格式转换完成 {file_item.name}，耗时 {(datetime.now() - t_conv).total_seconds():.2f}s")
+            except SingleFlightCancelled:
+                raise TaskStopped("任务已停止") from None
             except Exception as e:
                 logger.debug(f"源文件转换失败 {file_item.name} 原始错误：{e!r}")
                 conversion_reason = user_facing_reason(
@@ -2428,6 +2432,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                 )
                 coverage_plans.append(None)
+        except SingleFlightCancelled:
+            raise TaskStopped("任务已停止") from None
         except Exception as e:
             # 底稿探活（load_workbook 打得开）过了、真正建补译计划才炸的
             # 区间：底稿不行不等于源文件不行。用户只是选了「接着上次继续」，
@@ -2488,6 +2494,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         )
                         coverage_plans.append(None)
                     degraded = True
+                except SingleFlightCancelled:
+                    raise TaskStopped("任务已停止") from None
                 except Exception as retry_error:
                     e = retry_error
             if not degraded:
@@ -2523,7 +2531,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 return xls_file_count, total_sheet_count, raw_text_count
         text_set = set(texts)
         facts_view = excel_facts_view(
-            process_path, build_facts=lambda: _build_full_excel_facts(Path(process_path))
+            process_path,
+            build_facts=lambda: _build_full_excel_facts(Path(process_path)),
+            should_stop=self.stop_requested,
         )
         # 补译的底稿是上次的双语产物，格里是原文加译文，不加标记
         if coverage_plans[-1] is None and not self._untranslated_only:
@@ -4257,7 +4267,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             (resolve_coverage_source_lang(source_lang), target_lang) if coverage else None
         )
         view = facts_view or excel_facts_view(
-            path, build_facts=lambda: _build_full_excel_facts(Path(path))
+            path,
+            build_facts=lambda: _build_full_excel_facts(Path(path)),
+            should_stop=self.stop_requested,
         )
 
         def _read_embedded_direct() -> list[tuple[str, str]] | None:
@@ -4317,7 +4329,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
     ) -> set[str]:
         """图表和 SmartArt 里的字（core/xlsx_charts.py），同样过「值不值得翻」。"""
         view = facts_view or excel_facts_view(
-            path, build_facts=lambda: _build_full_excel_facts(Path(path))
+            path,
+            build_facts=lambda: _build_full_excel_facts(Path(path)),
+            should_stop=self.stop_requested,
         )
 
         def _read_charts_direct() -> tuple[list[str], int] | None:

@@ -30,11 +30,14 @@ import shutil
 import sqlite3
 import struct
 import tempfile
+import threading
+import time
 import unittest
 import zipfile
 import zlib
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from docx import Document
@@ -2609,6 +2612,531 @@ class OfficeParseCacheCleanupTests(_OfficeCacheBase):
             zf.read("xl/workbook.xml")
 
         self.assertFalse(opc._valid_ooxml_zip(enc_zip, "xl/workbook.xml"))
+
+    def test_pptx_corrupt_notes_xml_matches_main_when_translate_notes_false(self) -> None:
+        """Corrupt notesSlide XML must not break translate_notes=False under cache, and still fails when True."""
+        broken_pptx = self.work / "corrupt_notes.pptx"
+        notes_replaced = 0
+        with (
+            zipfile.ZipFile(PPT_MIXED_FIXTURE, "r") as zin,
+            zipfile.ZipFile(broken_pptx, "w", compression=zipfile.ZIP_DEFLATED) as zout,
+        ):
+            for info in zin.infolist():
+                data = zin.read(info.filename)
+                if info.filename.startswith("ppt/notesSlides/notesSlide") and info.filename.endswith(".xml"):
+                    data = b"<p:notes><broken"
+                    notes_replaced += 1
+                zout.writestr(info, data)
+        self.assertGreater(notes_replaced, 0, "PPT_MIXED_FIXTURE must contain at least one notesSlide XML part")
+
+        # Main baseline (cache OFF): translate_notes=False succeeds; translate_notes=True raises PptxError.
+        set_parse_cache_enabled(False)
+        off_units = pptx_text.extract_units(broken_pptx, translate_notes=False)
+        off_scan = pptx_text.scan_file(broken_pptx, translate_notes=False)
+        off_titles = pptx_text.slide_titles(broken_pptx)
+        self.assertGreater(len(off_units), 0)
+        self.assertEqual(off_scan.unit_count, len(off_units))
+        with self.assertRaises(pptx_text.PptxError):
+            pptx_text.extract_units(broken_pptx, translate_notes=True)
+        with self.assertRaises(pptx_text.PptxError):
+            pptx_text.scan_file(broken_pptx, translate_notes=True)
+
+        # Cache ON (cold build + warm hit + read_only + L2 reload): exact parity with main.
+        set_parse_cache_enabled(True)
+        clear_all_parse_caches()
+        real_open = pptx_text._open
+        open_calls = 0
+
+        def _counting_open(path: Path):
+            nonlocal open_calls
+            open_calls += 1
+            return real_open(path)
+
+        with patch.object(pptx_text, "_open", side_effect=_counting_open):
+            cold_units = pptx_text.extract_units(broken_pptx, translate_notes=False)
+            warm_units = pptx_text.extract_units(broken_pptx, translate_notes=False)
+            readonly_units = pptx_text.extract_units(broken_pptx, translate_notes=False, read_only=True)
+            warm_scan = pptx_text.scan_file(broken_pptx, translate_notes=False)
+            warm_titles = pptx_text.slide_titles(broken_pptx)
+            self.assertEqual(open_calls, 1)
+            self.assertEqual(cold_units, off_units)
+            self.assertEqual(warm_units, off_units)
+            self.assertEqual(readonly_units, off_units)
+            self.assertEqual(warm_scan, off_scan)
+            self.assertEqual(warm_titles, off_titles)
+
+            # L2 hit after clearing L1 still serves translate_notes=False with 0 extra opens.
+            default_parse_cache().clear_memory()
+            l2_units = pptx_text.extract_units(broken_pptx, translate_notes=False)
+            self.assertEqual(open_calls, 1)
+            self.assertEqual(l2_units, off_units)
+
+        # translate_notes=True must still raise PptxError even when facts are cached.
+        with self.assertRaises(pptx_text.PptxError):
+            pptx_text.extract_units(broken_pptx, translate_notes=True)
+        with self.assertRaises(pptx_text.PptxError):
+            pptx_text.extract_units(broken_pptx, translate_notes=True, read_only=True)
+        with self.assertRaises(pptx_text.PptxError):
+            pptx_text.scan_file(broken_pptx, translate_notes=True)
+
+    def test_build_prepared_and_converted_file_clean_temp_files_on_error(self) -> None:
+        """Errors in _build_prepared and get_or_build_converted_file must unlink temp files."""
+        import shutil as _shutil
+
+        from core import office_parse_cache as opc
+        from core import word_task_runner as wtr
+
+        src = _make_sample_docx(self.work / "prep_err.docx")
+
+        # 1) join_wrapped_line_breaks_in_file failure inside _build_prepared must clean norm.path
+        #    for both cache ON and cache OFF.
+        for cache_on in (True, False):
+            set_parse_cache_enabled(cache_on)
+            clear_all_parse_caches()
+            created_norms: list[Path] = []
+            real_norm = wtr.normalize_docx_automatic_numbering
+
+            def _capture_norm(*args, **kwargs):
+                res = real_norm(*args, **kwargs)
+                created_norms.append(res.path)
+                return res
+
+            with (
+                patch.object(wtr, "normalize_docx_automatic_numbering", side_effect=_capture_norm),
+                patch.object(wtr, "join_wrapped_line_breaks_in_file", side_effect=RuntimeError("join boom")),
+                self.assertRaisesRegex(RuntimeError, "join boom"),
+            ):
+                _prepare_word_source_for_translation(
+                    src,
+                    use_native_preprocessing=False,
+                    protect_front_matter=True,
+                )
+            self.assertEqual(len(created_norms), 1)
+            self.assertFalse(
+                created_norms[0].exists(),
+                f"norm.path leaked when cache_on={cache_on}: {created_norms[0]}",
+            )
+
+        # 2) Failure in get_or_build_converted_file after writing dest must clean dest (and norm.path).
+        set_parse_cache_enabled(True)
+        clear_all_parse_caches()
+        dest_copy = self.work / "staging_dest.docx"
+        real_copyfile = _shutil.copyfile
+
+        def _partial_copy_then_fail(src_p, dst_p, *args, **kwargs):
+            if Path(dst_p) in {dest_copy, dest_copy_2}:
+                Path(dst_p).write_bytes(b"partial-copy")
+                raise OSError("simulated disk full")
+            return real_copyfile(src_p, dst_p, *args, **kwargs)
+
+        dest_copy_2 = self.work / "staging_dest_2.docx"
+
+        with (
+            patch.object(opc.shutil, "copyfile", side_effect=_partial_copy_then_fail),
+            self.assertRaisesRegex(OSError, "simulated disk full"),
+        ):
+            opc.get_or_build_converted_file(
+                src,
+                namespace=opc.NS_WORD_PREPARED,
+                ext="docx",
+                parser_ver=opc.word_prepared_parser_ver(),
+                opts={"protect_front_matter": True, "keep_numbering": True},
+                dest_factory=lambda: dest_copy,
+                builder=lambda: (_make_sample_docx(self.work / "built_src.docx"), {
+                    "schema": 1,
+                    "has_automatic_numbering": False,
+                    "labels_seen": 0,
+                    "labels_prepended": 0,
+                    "numbering_kept": 0,
+                    "joined_breaks": 0,
+                }),
+                validator=lambda p: opc._valid_ooxml_zip(p, "word/document.xml"),
+                cacheable=opc._is_cacheable_word_prepared_meta,
+            )
+        self.assertFalse(dest_copy.exists(), "get_or_build_converted_file leaked staging dest on error")
+
+        # Also verify _prepare_word_source_for_translation cleans both norm.path and dest if copyfile fails.
+        created_norms_2: list[Path] = []
+        real_norm = wtr.normalize_docx_automatic_numbering
+
+        def _capture_norm_2(*args, **kwargs):
+            res = real_norm(*args, **kwargs)
+            created_norms_2.append(res.path)
+            return res
+
+        with (
+            patch.object(wtr, "normalize_docx_automatic_numbering", side_effect=_capture_norm_2),
+            patch.object(wtr.word_document, "temp_docx_path", return_value=dest_copy_2),
+            patch.object(opc.shutil, "copyfile", side_effect=_partial_copy_then_fail),
+            self.assertRaisesRegex(OSError, "simulated disk full"),
+        ):
+            _prepare_word_source_for_translation(
+                src,
+                use_native_preprocessing=False,
+                protect_front_matter=True,
+            )
+        self.assertEqual(len(created_norms_2), 1)
+        self.assertFalse(created_norms_2[0].exists(), "norm.path leaked when copyfile failed")
+        self.assertFalse(dest_copy_2.exists(), "dest leaked when copyfile failed")
+        self.assertIs(opc.shutil.copyfile, real_copyfile)
+
+    def test_office_cache_helpers_and_runners_propagate_should_stop(self) -> None:
+        """Waiting on a SingleFlight key exits promptly on should_stop across Office helpers and runners."""
+        from core import office_parse_cache as opc
+        from core.parse_cache import SingleFlightCancelled
+
+        docx_src = _make_sample_docx(self.work / "stop_wait.docx")
+        xlsx_src = _make_sample_xlsx(self.work / "stop_wait.xlsx")
+
+        # 1) Explicit should_stop on get_or_build_word_parse_facts & ExcelFactsView (even suppress_errors=True).
+        leader_started = threading.Event()
+        release_leader = threading.Event()
+        stop_waiter = threading.Event()
+        waiter_exc: list[BaseException] = []
+
+        def _slow_word_facts() -> dict[str, Any]:
+            leader_started.set()
+            release_leader.wait(5)
+            return {"schema": opc.WORD_FACTS_SCHEMA}
+
+        leader = threading.Thread(
+            target=lambda: opc.get_or_build_word_parse_facts(docx_src, builder=_slow_word_facts)
+        )
+        leader.start()
+        self.assertTrue(leader_started.wait(2))
+
+        def _wait_word() -> None:
+            session = opc.WordFactsSession(should_stop=stop_waiter.is_set)
+            try:
+                session.prepare_file(docx_src, build_facts=lambda: {"schema": opc.WORD_FACTS_SCHEMA})
+            except BaseException as exc:  # noqa: BLE001
+                waiter_exc.append(exc)
+
+        waiter = threading.Thread(target=_wait_word)
+        waiter.start()
+        time.sleep(0.05)
+        t0 = time.monotonic()
+        stop_waiter.set()
+        waiter.join(timeout=2)
+        elapsed = time.monotonic() - t0
+        release_leader.set()
+        leader.join(timeout=2)
+
+        self.assertFalse(waiter.is_alive())
+        self.assertLess(elapsed, 1.0)
+        self.assertEqual(len(waiter_exc), 1)
+        self.assertIsInstance(waiter_exc[0], SingleFlightCancelled)
+
+        # 2) ExcelFactsView must re-raise SingleFlightCancelled even on suppress_errors=True methods.
+        x_started = threading.Event()
+        x_release = threading.Event()
+        x_stop = threading.Event()
+        x_exc: list[BaseException] = []
+
+        def _slow_excel_facts() -> dict[str, Any]:
+            x_started.set()
+            x_release.wait(5)
+            return {
+                "schema": opc.EXCEL_FACTS_SCHEMA,
+                "format": "xlsx",
+                "sheets": ["工程清单"],
+                "worksheet_count": 1,
+                "marked_sources": {},
+                "embedded_ok": True,
+                "embedded_units": [],
+                "chart_ok": True,
+                "chart_texts": [],
+                "new_charts": 0,
+            }
+
+        x_leader = threading.Thread(
+            target=lambda: opc.get_or_build_excel_parse_facts(xlsx_src, builder=_slow_excel_facts)
+        )
+        x_leader.start()
+        self.assertTrue(x_started.wait(2))
+
+        def _wait_excel() -> None:
+            view = opc.excel_facts_view(
+                xlsx_src,
+                build_facts=lambda: {"schema": opc.EXCEL_FACTS_SCHEMA},
+                should_stop=x_stop.is_set,
+            )
+            try:
+                view.marked_sources({"工程内容"}, fallback=lambda: {})
+            except BaseException as exc:  # noqa: BLE001
+                x_exc.append(exc)
+
+        x_waiter = threading.Thread(target=_wait_excel)
+        x_waiter.start()
+        time.sleep(0.05)
+        x_stop.set()
+        x_waiter.join(timeout=2)
+        x_release.set()
+        x_leader.join(timeout=2)
+
+        self.assertFalse(x_waiter.is_alive())
+        self.assertEqual(len(x_exc), 1)
+        self.assertIsInstance(x_exc[0], SingleFlightCancelled)
+
+        # 3) WordTaskRunner, TaskRunner, AdapterTaskRunner all exit cleanly with StoppedMsg when stopped
+        #    while waiting on an in-flight SingleFlight build for the same file.
+        self._assert_word_runner_stops_while_waiting_on_singleflight()
+        self._assert_excel_runner_stops_while_waiting_on_singleflight()
+        self._assert_adapter_runner_stops_while_waiting_on_singleflight()
+
+    def _assert_word_runner_stops_while_waiting_on_singleflight(self) -> None:
+        from core import office_parse_cache as opc
+        from core.task_runner import ErrorMsg, StoppedMsg
+
+        clear_all_parse_caches()
+        src = _make_sample_docx(self.work / "runner_stop.docx")
+        leader_started = threading.Event()
+        release_leader = threading.Event()
+
+        def _slow_prepared() -> tuple[Path, dict[str, Any]]:
+            leader_started.set()
+            release_leader.wait(5)
+            return _make_sample_docx(self.work / "runner_stop_built.docx"), {
+                "schema": 1,
+                "has_automatic_numbering": False,
+                "labels_seen": 0,
+                "labels_prepended": 0,
+                "numbering_kept": 0,
+                "joined_breaks": 0,
+            }
+
+        leader = threading.Thread(
+            target=lambda: opc.get_or_build_word_prepared(
+                src,
+                protect_front_matter=True,
+                dest_factory=lambda: self.work / "leader_prepared.docx",
+                builder=_slow_prepared,
+            )
+        )
+        leader.start()
+        self.assertTrue(leader_started.wait(2))
+
+        settings = AppSettings(
+            source_lang="zh",
+            target_lang="en",
+            engine=EngineSettings(provider="openai", model="fake"),
+        )
+        runner = WordTaskRunner(
+            [WordFileItem(path=src, name=src.stem, size_kb=1.0)],
+            settings,
+            source_root=self.work,
+            batch_output_dir=str(self.work / "word_stop_out"),
+            source_lang="zh",
+            protect_front_matter=True,
+        )
+        thread_err: list[BaseException] = []
+
+        def _run_word() -> None:
+            try:
+                with ExitStack() as stack:
+                    stack.enter_context(
+                        patch(
+                            "core.word_task_runner.check_translation_api_config",
+                            return_value=ApiConfigCheckResult(ok=True),
+                        )
+                    )
+                    stack.enter_context(
+                        patch("core.word_task_runner.build_engine", return_value=_DeterministicFakeEngine())
+                    )
+                    stack.enter_context(
+                        patch("core.word_task_runner.resolve_effective_model_config", return_value=object())
+                    )
+                    stack.enter_context(
+                        patch("core.word_task_runner.resolve_surface_rate", side_effect=pinned_surface_rate())
+                    )
+                    runner._run()
+            except BaseException as exc:  # noqa: BLE001
+                thread_err.append(exc)
+
+        t = threading.Thread(target=_run_word)
+        t.start()
+        time.sleep(0.2)
+        t0 = time.monotonic()
+        runner.stop()
+        t.join(timeout=3)
+        elapsed = time.monotonic() - t0
+        release_leader.set()
+        leader.join(timeout=2)
+
+        self.assertEqual(thread_err, [])
+        self.assertFalse(t.is_alive())
+        self.assertLess(elapsed, 1.5)
+        msgs = list(runner._queue.queue)
+        self.assertTrue(any(isinstance(m, StoppedMsg) for m in msgs), f"expected StoppedMsg, got {msgs}")
+        self.assertFalse(any(isinstance(m, ErrorMsg) for m in msgs), f"unexpected ErrorMsg in {msgs}")
+
+    def _assert_excel_runner_stops_while_waiting_on_singleflight(self) -> None:
+        from core import office_parse_cache as opc
+        from core.task_runner import ErrorMsg, StoppedMsg
+
+        clear_all_parse_caches()
+        src = _make_sample_xlsx(self.work / "runner_stop.xlsx")
+        leader_started = threading.Event()
+        release_leader = threading.Event()
+
+        def _slow_excel() -> dict[str, Any]:
+            leader_started.set()
+            release_leader.wait(5)
+            return {
+                "schema": opc.EXCEL_FACTS_SCHEMA,
+                "format": "xlsx",
+                "sheets": ["工程清单"],
+                "worksheet_count": 1,
+                "display_text_counts": {"项目编码": 1},
+                "non_formula_texts": ["项目编码"],
+                "marked_sources": {},
+                "embedded_ok": True,
+                "embedded_units": [],
+                "chart_ok": True,
+                "chart_texts": [],
+                "new_charts": 0,
+            }
+
+        leader = threading.Thread(
+            target=lambda: opc.get_or_build_excel_parse_facts(src, builder=_slow_excel)
+        )
+        leader.start()
+        self.assertTrue(leader_started.wait(2))
+
+        settings = AppSettings(
+            source_lang="zh",
+            target_lang="en",
+            engine=EngineSettings(provider="openai", model="fake"),
+        )
+        runner = TaskRunner(
+            [FileItem(path=src, name=src.stem, size_kb=1.0, sheets=["工程清单"])],
+            settings,
+            source_root=self.work,
+            batch_output_dir=str(self.work / "excel_stop_out"),
+            source_lang="zh",
+        )
+        thread_err: list[BaseException] = []
+
+        def _run_excel() -> None:
+            try:
+                with ExitStack() as stack:
+                    stack.enter_context(
+                        patch(
+                            "core.task_runner.check_translation_api_config",
+                            return_value=ApiConfigCheckResult(ok=True),
+                        )
+                    )
+                    stack.enter_context(
+                        patch("core.task_runner.build_engine", return_value=_DeterministicFakeEngine())
+                    )
+                    stack.enter_context(
+                        patch("core.task_runner.resolve_effective_model_config", return_value=object())
+                    )
+                    stack.enter_context(
+                        patch("core.task_runner.resolve_surface_rate", side_effect=pinned_surface_rate())
+                    )
+                    runner._run()
+            except BaseException as exc:  # noqa: BLE001
+                thread_err.append(exc)
+
+        t = threading.Thread(target=_run_excel)
+        t.start()
+        time.sleep(0.2)
+        t0 = time.monotonic()
+        runner.stop()
+        t.join(timeout=3)
+        elapsed = time.monotonic() - t0
+        release_leader.set()
+        leader.join(timeout=2)
+
+        self.assertEqual(thread_err, [])
+        self.assertFalse(t.is_alive())
+        self.assertLess(elapsed, 1.5)
+        msgs = list(runner._queue.queue)
+        self.assertTrue(any(isinstance(m, StoppedMsg) for m in msgs), f"expected StoppedMsg, got {msgs}")
+        self.assertFalse(any(isinstance(m, ErrorMsg) for m in msgs), f"unexpected ErrorMsg in {msgs}")
+
+    def _assert_adapter_runner_stops_while_waiting_on_singleflight(self) -> None:
+        from core import office_parse_cache as opc
+        from core.task_runner import ErrorMsg, StoppedMsg
+        from core.text_translation_service import TextTranslationService
+
+        clear_all_parse_caches()
+        src = self.work / "runner_stop.pptx"
+        src.write_bytes(PPT_MIXED_FIXTURE.read_bytes())
+        leader_started = threading.Event()
+        release_leader = threading.Event()
+
+        def _slow_pptx() -> dict[str, Any]:
+            leader_started.set()
+            release_leader.wait(5)
+            return {
+                "schema": opc.PPTX_FACTS_SCHEMA,
+                "units": [],
+                "warnings": [],
+                "slide_titles": {},
+                "notes_broken": False,
+            }
+
+        leader = threading.Thread(
+            target=lambda: opc.get_or_build_pptx_parse_facts(src, builder=_slow_pptx)
+        )
+        leader.start()
+        self.assertTrue(leader_started.wait(2))
+
+        manifest = load_manifest(PPTX_ADAPTER_DIR)
+        host = InProcessAdapterHost(PPTX_ADAPTER_DIR, manifest)
+        settings = AppSettings(
+            source_lang="zh",
+            target_lang="en",
+            engine=EngineSettings(provider="openai", model="fake"),
+        )
+        service = TextTranslationService(
+            settings,
+            surface_key="ext:pptx",
+            rate_surface="word",
+            target_lang="en",
+            source_lang="zh",
+        )
+        runner = AdapterTaskRunner(
+            [_item(src)],
+            host=host,
+            service=service,
+            source_root=self.work,
+            output_dir=self.work / "ppt_stop_out",
+            target_lang="en",
+            source_lang="zh",
+            label="PPT",
+        )
+        thread_err: list[BaseException] = []
+
+        def _run_adapter() -> None:
+            try:
+                with (
+                    patch("core.engine_dispatcher.build_role_engine", return_value=_DeterministicFakeEngine()),
+                    patch("core.tm_manager.lookup_batch", return_value={}),
+                    patch("core.tm_manager.insert_batch", return_value=0),
+                ):
+                    runner._run()
+            except BaseException as exc:  # noqa: BLE001
+                thread_err.append(exc)
+
+        t = threading.Thread(target=_run_adapter)
+        t.start()
+        time.sleep(0.2)
+        t0 = time.monotonic()
+        runner.stop()
+        t.join(timeout=3)
+        elapsed = time.monotonic() - t0
+        release_leader.set()
+        leader.join(timeout=2)
+
+        self.assertEqual(thread_err, [])
+        self.assertFalse(t.is_alive())
+        self.assertLess(elapsed, 1.5)
+        msgs = list(runner._queue.queue)
+        self.assertTrue(any(isinstance(m, StoppedMsg) for m in msgs), f"expected StoppedMsg, got {msgs}")
+        self.assertFalse(any(isinstance(m, ErrorMsg) for m in msgs), f"unexpected ErrorMsg in {msgs}")
 
 
 if __name__ == "__main__":
