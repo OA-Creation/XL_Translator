@@ -57,6 +57,8 @@ from core.file_progress import FileProgressReporter, file_progress_id
 from core.format_adapter import TARGET_LANG_OPTION_KEY, AdapterHost
 from core.language_preflight import AUTO_SOURCE_LANG
 from core.language_registry import get_target_lang_display
+from core.adapter_parse_cache import wrap_adapter_host
+from core.parse_cache import task_scope
 from core.request_progress import BATCH_EVENT_DONE
 from core.runner_base import BaseTaskRunner
 from core.user_facing_errors import user_facing_reason
@@ -239,16 +241,17 @@ class AdapterTaskRunner(BaseTaskRunner):
 
     def _run(self) -> None:
         """任务包在一个过程目录里：没做完（停止、出错、软件退出）记录就留着，下次接着翻。"""
-        self._open_resume()
-        status = "interrupted"
-        try:
-            status = self._run_files()
-        finally:
-            if self._process_artifacts is not None:
-                try:
-                    self._process_artifacts.finish(status)
-                except (OSError, ValueError) as exc:
-                    logger.warning(f"[{self._label or '扩展'}] 续译记录收尾失败：{exc!r}")
+        with task_scope():
+            self._open_resume()
+            status = "interrupted"
+            try:
+                status = self._run_files()
+            finally:
+                if self._process_artifacts is not None:
+                    try:
+                        self._process_artifacts.finish(status)
+                    except (OSError, ValueError) as exc:
+                        logger.warning(f"[{self._label or '扩展'}] 续译记录收尾失败：{exc!r}")
 
     def _open_resume(self) -> None:
         from core.process_artifacts import ProcessArtifacts, latest_resumable
@@ -604,7 +607,7 @@ class _RunnerShell:
     def __init__(self, runner: AdapterTaskRunner) -> None:
         self._runner = runner
         self.service = runner._service
-        self.host = runner._host
+        self.host = wrap_adapter_host(runner._host)
         self.target_lang = runner._target_lang
         self.source_lang = runner._source_lang
         self.mode = runner._mode

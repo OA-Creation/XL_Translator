@@ -19,6 +19,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from core import office_parse_cache
 from core.excel_automation import probe_local_excel_automation
 from core.user_facing_errors import humanize_error
 
@@ -459,3 +460,32 @@ def convert_with_fallback(xls_path: Path) -> Path:
         wb_in.release_resources()
 
     return out_path
+
+
+def convert_xls_cached(
+    xls_path: Path,
+    *,
+    allow_fallback: bool,
+    convert_fn,
+) -> tuple[Path, str]:
+    """Convert ``.xls -> .xlsx`` via ``convert_fn`` with L2 ``excel.xls_convert`` caching.
+
+    ``convert_fn`` returns ``(temp_xlsx_path, conversion_mode)``. Password-protected
+    ``.xls`` files force ``allow_disk_cache=False`` (0 bytes written to L2).
+    """
+    source = Path(xls_path)
+
+    def _build() -> tuple[Path, dict[str, object]]:
+        out_path, mode = convert_fn()
+        return Path(out_path), {"schema": 1, "conversion_mode": str(mode)}
+
+    out_path, meta, from_cache = office_parse_cache.get_or_build_xls_conversion(
+        source,
+        allow_fallback=allow_fallback,
+        dest_factory=lambda: _get_temp_xlsx_path(source),
+        builder=_build,
+    )
+    mode = str(meta.get("conversion_mode") or "compatibility_fallback")
+    if from_cache:
+        logger.debug(f".xls 转换命中共用解析缓存：{source.name} -> {out_path.name} ({mode})")
+    return out_path, mode

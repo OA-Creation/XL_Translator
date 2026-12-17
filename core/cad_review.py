@@ -16,6 +16,8 @@ import os
 import re
 import shutil
 import tempfile
+import time
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, fields
 from pathlib import Path
@@ -38,18 +40,53 @@ EXPORT_HEADERS = ("图纸", "原文", "译文", "状态", "出现次数")
 _STATUS_LABELS = {"translated": "已翻译", "kept": "保留原文", "unresolved": "未译出", "review": "需复核", "edited": "已修改"}
 
 
+_REPLACE_ATTEMPTS = 6
+
+
 class CadReviewError(Exception):
     """对照表做不了这件事：消息直接给用户看。"""
 
 
-def _read_json(path: Path) -> dict[str, Any]:
+def _atomic_replace(path: Path, write_staged: Callable[[Path], Any], *, suffix: str = ".tmp") -> None:
+    """写到同目录临时文件再原子替换，避免并发读取撞上写到一半的截断文件。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staged = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}{suffix}")
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise CadReviewError("这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。") from exc
-    if not isinstance(value, dict):
-        raise CadReviewError("这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。")
-    return value
+        write_staged(staged)
+        # Windows 上读取方正打开目标文件时 os.replace 可能短暂报 PermissionError，稍等重试。
+        for attempt in range(_REPLACE_ATTEMPTS):
+            try:
+                os.replace(staged, path)
+                return
+            except PermissionError:
+                if attempt == _REPLACE_ATTEMPTS - 1:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+
+
+def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    _atomic_replace(path, lambda staged: staged.write_text(text, encoding="utf-8"))
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except PermissionError as exc:
+            if attempt == _REPLACE_ATTEMPTS - 1:
+                raise CadReviewError("这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。") from exc
+            time.sleep(0.02 * (attempt + 1))
+            continue
+        except (OSError, ValueError) as exc:
+            raise CadReviewError("这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。") from exc
+        if not isinstance(value, dict):
+            raise CadReviewError("这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。")
+        return value
+    raise CadReviewError("这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。")
 
 
 def _edits_path(batch_manifest: Path) -> Path:
@@ -77,9 +114,7 @@ def load_edits(batch_manifest: Path) -> dict[str, dict[str, str]]:
 def _write_edits(batch_manifest: Path, edits: Mapping[str, Mapping[str, str]]) -> None:
     path = _edits_path(batch_manifest)
     payload = {"schema_version": 1, "files": {key: dict(value) for key, value in edits.items() if value}}
-    staged = path.with_name(f".{path.name}.tmp")
-    staged.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(staged, path)
+    _write_json(path, payload)
 
 
 def _file_entries(batch: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -408,10 +443,7 @@ def _rewrite_one(
             dxf_cache=dxf_cache,
             trust_translations=True,
         ).translate_file(source, staged, options=options, stop_requested=stop_requested)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        publish = output.with_name(f".{output.name}.rewrite")
-        shutil.copy2(result.output, publish)
-        os.replace(publish, output)
+        _atomic_replace(output, lambda publish: shutil.copy2(result.output, publish), suffix=".rewrite")
         # 新的逐张清单换掉旧的：对照表里的「第一次译文」从此就是这次写进图纸的译文，
         # 已经写进去的修改从修改记录里拿掉。
         new_manifest = _read_json(Path(result.manifest))
@@ -436,7 +468,7 @@ def _rewrite_one(
                 if source_text in still_review and unit.get("status") == "translated":
                     unit["status"] = "review"
                     unit["reason"] = reasons.get(source_text, "")
-        manifest_path.write_text(json.dumps(new_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        _write_json(manifest_path, new_manifest)
         # 核对每条修改是否真的写进了图纸：没写进去的留在修改记录里，不能悄悄丢掉。
         written = {
             str(unit.get("source") or "")

@@ -38,6 +38,7 @@ from xml.etree import ElementTree
 
 from loguru import logger
 
+from core import office_parse_cache
 from core.user_facing_errors import humanize_error
 
 LEGACY_PPT_SUFFIXES = (".ppt", ".pps")
@@ -547,6 +548,15 @@ class _CacheEntry:
     outcome: PptConversionResult | PptConversionError
 
 
+def _is_valid_pptx_quiet(path: Path) -> bool:
+    try:
+        validate_pptx(path)
+        return True
+    except Exception as exc:  # noqa: BLE001 - validation probe for cache self-heal
+        logger.debug(f"[解析缓存] 缓存 .pptx 校验未通过：{exc!r}")
+        return False
+
+
 class PptConversionCache:
     """同一个文件只转一次：读取时转的那份，开始翻译时取字、写出接着用。
 
@@ -554,10 +564,20 @@ class PptConversionCache:
     杀毒软件只碰了修改时间时内容没变，不该再拉起一遍 PowerPoint；内容真变了才重转。
     失败也记住：没有 PowerPoint 的机器上，扫描已经失败过一次的文件，翻译时不必再
     拉起一遍 LibreOffice 等它再失败。用完调 ``cleanup()``（或用 with）删掉临时文件。
+
+    当使用默认转换器（或显式传入 ``persistent=True``）且共用解析缓存启用时，成功的
+    转换产物同步写入 L2 ``ppt.ppt_convert``，跨任务 / 复核写回 / 重启可直接复用；
+    ``release()`` 与 ``cleanup()`` 只删除本次临时副本，保留 L2 持久缓存。
     """
 
-    def __init__(self, converter: Callable[[Path], PptConversionResult] | None = None) -> None:
+    def __init__(
+        self,
+        converter: Callable[[Path], PptConversionResult] | None = None,
+        *,
+        persistent: bool | None = None,
+    ) -> None:
         self._converter = converter or convert_ppt_to_pptx
+        self._persistent = (converter is None) if persistent is None else bool(persistent)
         self._lock = threading.Lock()
         self._entries: dict[str, _CacheEntry] = {}
 
@@ -575,10 +595,47 @@ class PptConversionCache:
                     entry = None
             if entry is None:
                 digest = _file_digest(source)
-                try:
-                    outcome: PptConversionResult | PptConversionError = self._converter(source)
-                except PptConversionError as exc:
-                    outcome = exc
+                if self._persistent:
+                    try:
+                        def _build() -> tuple[Path, dict[str, object]]:
+                            res = self._converter(source)
+                            return res.path, {
+                                "schema": 1,
+                                "method": res.method,
+                                "fidelity": res.fidelity,
+                                "fallback_messages": list(res.fallback_messages),
+                            }
+
+                        out_path, meta, from_cache = office_parse_cache.get_or_build_ppt_conversion(
+                            source,
+                            dest_factory=lambda: _temp_pptx_path(source),
+                            builder=_build,
+                            validator=_is_valid_pptx_quiet,
+                        )
+                        raw_msgs = meta.get("fallback_messages")
+                        fallback_messages = (
+                            [str(m) for m in raw_msgs] if isinstance(raw_msgs, list) else []
+                        )
+                        method = str(meta.get("method") or METHOD_POWERPOINT)
+                        fidelity = str(meta.get("fidelity") or FIDELITY_HIGH)
+                        if from_cache:
+                            logger.debug(
+                                f"旧版 PPT 转换命中共用解析缓存：{source.name} -> {out_path.name}（{method}）"
+                            )
+                        outcome: PptConversionResult | PptConversionError = PptConversionResult(
+                            source=source,
+                            path=out_path,
+                            method=method,
+                            fallback_messages=fallback_messages,
+                            fidelity=fidelity,
+                        )
+                    except PptConversionError as exc:
+                        outcome = exc
+                else:
+                    try:
+                        outcome = self._converter(source)
+                    except PptConversionError as exc:
+                        outcome = exc
                 entry = _CacheEntry(size, mtime_ns, digest, outcome)
                 self._entries[key] = entry
             else:
@@ -587,10 +644,12 @@ class PptConversionCache:
             raise entry.outcome
         return entry.outcome
 
-    def release(self, path: str | Path) -> None:
+    def release(self, path: str | Path, *, invalidate_disk: bool = False) -> None:
         """这个文件用完了（写出后，或转换失败要让下次重试）：忘掉它，删掉临时文件。"""
         with self._lock:
             self._drop(str(Path(path).resolve()))
+        if invalidate_disk and self._persistent:
+            office_parse_cache.invalidate_ppt_conversion(Path(path))
 
     def cleanup(self) -> None:
         with self._lock:

@@ -54,6 +54,7 @@ from core.parse_cache import (
     code_fingerprint,
     default_parse_cache,
     disk_cache_allowed,
+    mark_disk_denied,
     parse_cache_enabled,
     parser_version,
     register_disk_policy,
@@ -699,7 +700,11 @@ def get_or_build_pdf_word_docx(
     else:
         disk_ok = disk_cache_allowed(pdf_path) and (source_pdf is None or disk_cache_allowed(source_pdf))
     if not disk_ok:
-        builder()
+        mark_disk_denied(docx_path)
+        try:
+            builder()
+        finally:
+            mark_disk_denied(docx_path)
         return False
 
     try:
@@ -711,7 +716,11 @@ def get_or_build_pdf_word_docx(
             normalized_pages = [int(p) for p in pages] if pages is not None else []
     except OSError as exc:
         logger.debug(f"[PDF解析缓存] 计算 pdf.word_docx 源文件哈希失败，直通转换：{exc!r}")
-        builder()
+        mark_disk_denied(docx_path)
+        try:
+            builder()
+        finally:
+            mark_disk_denied(docx_path)
         return False
 
     ver = parser_version(

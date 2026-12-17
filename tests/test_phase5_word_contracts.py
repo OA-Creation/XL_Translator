@@ -31,6 +31,7 @@ from core.api_config_check import ApiConfigCheckResult
 from core.language_preflight import TranslationLanguageResult
 from core.mixed_language import MIXED_MARK_UNRESOLVED
 from core.model_api_identity import TaskApiContext
+from core.parse_cache import set_parse_cache_enabled
 from core.task_runner import DoneMsg, WordRecoveryStatusMsg
 from core.tm_hygiene import sanitize_tm_pairs as real_sanitize_tm_pairs
 from core.word_converter import WordConversionError, convert_doc_to_docx
@@ -369,6 +370,10 @@ class WordTaskResultContractTests(IsolatedAppDataTestCase):
             Document().save(path)
             return path
 
+        # Contract tests patch ``extract_word_segments`` on empty dummy .docx files;
+        # disable parse cache so the patched extraction seam runs directly.
+        set_parse_cache_enabled(False)
+        stack.callback(set_parse_cache_enabled, None)
         writer = stack.enter_context(
             patch(
                 "core.word_task_runner.write_bilingual_docx",

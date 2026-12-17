@@ -126,6 +126,43 @@ def test_get_or_compute_encode_decode_and_bad_entry(tmp_path: Path):
     assert compute.calls == 2
 
 
+def test_get_or_compute_cacheable_false_is_not_stored_or_served(tmp_path: Path):
+    src = _source(tmp_path)
+    cache = SharedParseCache(root=tmp_path / "cache")
+    compute = _Counter(value={"complete": False, "rows": []})
+
+    def is_complete(val) -> bool:
+        return isinstance(val, dict) and bool(val.get("complete"))
+
+    # Incomplete results are returned to caller but never stored in L1 or L2.
+    assert cache.get_or_compute("t.facts", src, "v1", {}, compute, cacheable=is_complete) == {
+        "complete": False,
+        "rows": [],
+    }
+    assert cache.get_or_compute("t.facts", src, "v1", {}, compute, cacheable=is_complete) == {
+        "complete": False,
+        "rows": [],
+    }
+    assert compute.calls == 2
+    assert cache.disk_entry_count() == 0
+    assert cache.memory.stats()["light_entries"] == 0
+
+    # An older incomplete entry already on disk is dropped and recomputed.
+    cache.get_or_compute("t.facts", src, "v1", {}, _Counter(value={"complete": False}))
+    assert cache.disk_entry_count() == 1
+    compute.value = {"complete": True, "rows": [42]}
+    assert cache.get_or_compute("t.facts", src, "v1", {}, compute, cacheable=is_complete) == {
+        "complete": True,
+        "rows": [42],
+    }
+    assert compute.calls == 3
+    assert cache.get_or_compute("t.facts", src, "v1", {}, compute, cacheable=is_complete) == {
+        "complete": True,
+        "rows": [42],
+    }
+    assert compute.calls == 3
+
+
 def test_get_or_compute_sha_needs_explicit_disk_flag(tmp_path: Path):
     cache = SharedParseCache(root=tmp_path / "cache")
     sha = "ab" * 32
@@ -420,6 +457,54 @@ def test_registered_memory_clearers_run_and_failures_do_not_stop_others(monkeypa
     assert source_stats.SOURCE_STATS_MEMO.get("word", Path(__file__)) is None
 
 
+def test_mark_disk_denied_is_format_neutral_bounded_and_cleared_with_memory_caches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    probes: list[Path] = []
+    parse_cache.register_disk_policy([".txt"], lambda p: probes.append(p) or False)
+    derived = _source(tmp_path, "derived.txt")
+
+    assert parse_cache.disk_cache_allowed(derived) is True
+    assert len(probes) == 1
+
+    # Marking the path denied short-circuits before suffix policies, including non-normalized aliases.
+    parse_cache.mark_disk_denied(derived)
+    assert parse_cache.disk_cache_allowed(derived) is False
+    assert parse_cache.disk_cache_allowed(tmp_path / "." / "derived.txt") is False
+    assert len(probes) == 1
+
+    # Switch off still returns True immediately without touching policies or denied paths.
+    parse_cache.set_parse_cache_enabled(False)
+    assert parse_cache.disk_cache_allowed(derived) is True
+    parse_cache.set_parse_cache_enabled(True)
+    assert parse_cache.disk_cache_allowed(derived) is False
+
+    # Bounded LRU eviction keeps the table capped at _DISK_DENIED_PATHS_MAX.
+    parse_cache.clear_process_memory_caches()
+    monkeypatch.setattr(parse_cache, "_DISK_DENIED_PATHS_MAX", 3)
+    p1 = _source(tmp_path, "p1.txt")
+    p2 = _source(tmp_path, "p2.txt")
+    p3 = _source(tmp_path, "p3.txt")
+    p4 = _source(tmp_path, "p4.txt")
+    for p in (p1, p2, p3):
+        parse_cache.mark_disk_denied(p)
+    # Touch p1 so p2 becomes the least recently used entry.
+    assert parse_cache.disk_cache_allowed(p1) is False
+    parse_cache.mark_disk_denied(p4)
+    assert len(parse_cache._disk_denied_paths) == 3
+    assert parse_cache.disk_cache_allowed(p1) is False
+    assert parse_cache.disk_cache_allowed(p3) is False
+    assert parse_cache.disk_cache_allowed(p4) is False
+    assert parse_cache.disk_cache_allowed(p2) is True
+
+    # clear_process_memory_caches() empties the denied-path registry as well.
+    removed = parse_cache.clear_process_memory_caches()
+    assert removed >= 3
+    assert len(parse_cache._disk_denied_paths) == 0
+    assert parse_cache.disk_cache_allowed(p4) is True
+
+
 def test_parse_cache_does_not_import_its_users():
     source = Path(parse_cache.__file__).read_text(encoding="utf-8")
     assert "core.source_stats" not in source and "pdf_routes" not in source
+    assert "office_parse_cache" not in source and "pdf_parse_cache" not in source
