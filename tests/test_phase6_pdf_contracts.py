@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import tempfile
 import threading
 import time
@@ -18,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import psutil
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -169,6 +171,9 @@ class _PdfLifecycleRunner:
         return None
 
 
+_EVENT_WAIT_TIMEOUT_SEC = 15.0
+
+
 class _FirstPageBlockingImageClient:
     """Lets the test pause after exactly one page has been submitted."""
 
@@ -181,7 +186,7 @@ class _FirstPageBlockingImageClient:
         self.calls += 1
         if self.calls == 1:
             self.first_call_started.set()
-            self.release_first_call.wait(3)
+            self.release_first_call.wait(_EVENT_WAIT_TIMEOUT_SEC)
         with tempfile.TemporaryDirectory() as temporary:
             image_path = Path(temporary) / "page.png"
             _write_png(image_path, size=(1200, 1600))
@@ -391,14 +396,17 @@ class PdfPauseAndSseContractTests(IsolatedAppDataTestCase):
             runner, client, patches = self._start_real_paused_runner(Path(temporary))
             with patches[0], patches[1]:
                 runner.start()
-                self.assertTrue(client.first_call_started.wait(3))
-                runner.pause()
-                client.release_first_call.set()
-                _wait_until_paused(self, runner)
-                self.assertEqual(client.calls, 1)
-                runner.resume()
-                assert runner._thread is not None
-                runner._thread.join(30)  # 整套测试并行压着 CPU 时，三页加收尾可能超过 5 秒
+                try:
+                    self.assertTrue(client.first_call_started.wait(_EVENT_WAIT_TIMEOUT_SEC))
+                    runner.pause()
+                    client.release_first_call.set()
+                    _wait_until_paused(self, runner)
+                    self.assertEqual(client.calls, 1)
+                    runner.resume()
+                    assert runner._thread is not None
+                    runner._thread.join(30)  # 整套测试并行压着 CPU 时，三页加收尾可能超过 5 秒
+                finally:
+                    _cleanup_runner(runner, client)
 
             self.assertFalse(runner.is_running())
             messages = _drain_runner_messages(runner)
@@ -431,10 +439,13 @@ class PdfPauseAndSseContractTests(IsolatedAppDataTestCase):
             runner._process_prepared_pages = resume_as_soon_as_pages_return
             with patches[0], patches[1]:
                 runner.start()
-                self.assertTrue(client.first_call_started.wait(3))
-                runner.pause()
-                client.release_first_call.set()
-                self._assert_resume_finishes_all_pages(runner, client)
+                try:
+                    self.assertTrue(client.first_call_started.wait(_EVENT_WAIT_TIMEOUT_SEC))
+                    runner.pause()
+                    client.release_first_call.set()
+                    self._assert_resume_finishes_all_pages(runner, client)
+                finally:
+                    _cleanup_runner(runner, client)
 
     def test_resume_between_the_submit_check_and_the_pause_check_still_finishes(self) -> None:
         # 同一个空档的另一头：提交新页时还是暂停，紧接着查暂停时已经继续了。
@@ -443,24 +454,30 @@ class PdfPauseAndSseContractTests(IsolatedAppDataTestCase):
             runner._pause_event = _ResumeRightAfterFirstReadEvent(runner)
             with patches[0], patches[1]:
                 runner.start()
-                self.assertTrue(client.first_call_started.wait(3))
-                runner.pause()
-                client.release_first_call.set()
-                self._assert_resume_finishes_all_pages(runner, client)
+                try:
+                    self.assertTrue(client.first_call_started.wait(_EVENT_WAIT_TIMEOUT_SEC))
+                    runner.pause()
+                    client.release_first_call.set()
+                    self._assert_resume_finishes_all_pages(runner, client)
+                finally:
+                    _cleanup_runner(runner, client)
 
     def test_real_runner_end_while_paused_writes_stopped_manifest_and_report(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             runner, client, patches = self._start_real_paused_runner(Path(temporary))
             with patches[0], patches[1]:
                 runner.start()
-                self.assertTrue(client.first_call_started.wait(3))
-                runner.pause()
-                client.release_first_call.set()
-                _wait_until_paused(self, runner)
-                self.assertEqual(client.calls, 1)
-                runner.end_paused()
-                assert runner._thread is not None
-                runner._thread.join(30)  # 整套测试并行压着 CPU 时，三页加收尾可能超过 5 秒
+                try:
+                    self.assertTrue(client.first_call_started.wait(_EVENT_WAIT_TIMEOUT_SEC))
+                    runner.pause()
+                    client.release_first_call.set()
+                    _wait_until_paused(self, runner)
+                    self.assertEqual(client.calls, 1)
+                    runner.end_paused()
+                    assert runner._thread is not None
+                    runner._thread.join(30)  # 整套测试并行压着 CPU 时，三页加收尾可能超过 5 秒
+                finally:
+                    _cleanup_runner(runner, client)
 
             self.assertFalse(runner.is_running())
             terminal = [
@@ -511,15 +528,19 @@ class PdfPauseAndSseContractTests(IsolatedAppDataTestCase):
                 patch("core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT", 0),
             ):
                 runner.start()
-                self.assertTrue(client.first_call_started.wait(3))
-                runner.pause()
-                client.release_first_call.set()
-                _wait_until_paused(self, runner)
-                self.assertEqual(client.calls, 1)
-                runner.end_paused()
-                assert runner._thread is not None
-                runner._thread.join(30)  # 整套测试并行压着 CPU 时，三页加收尾可能超过 5 秒
+                try:
+                    self.assertTrue(client.first_call_started.wait(_EVENT_WAIT_TIMEOUT_SEC))
+                    runner.pause()
+                    client.release_first_call.set()
+                    _wait_until_paused(self, runner)
+                    self.assertEqual(client.calls, 1)
+                    runner.end_paused()
+                    assert runner._thread is not None
+                    runner._thread.join(30)  # 整套测试并行压着 CPU 时，三页加收尾可能超过 5 秒
+                finally:
+                    _cleanup_runner(runner, client)
 
+            self.assertFalse(runner.is_running())
             terminal = [
                 message
                 for message in _drain_runner_messages(runner)
@@ -529,6 +550,34 @@ class PdfPauseAndSseContractTests(IsolatedAppDataTestCase):
             manifest = json.loads(Path(terminal[0].manifest_path).read_text(encoding="utf-8"))
             self.assertEqual(manifest["status"], "stopped")
             self.assertEqual(manifest["terminal_reason"], "end_paused")
+
+    def test_end_paused_and_stop_release_source_dir_file_handles(self) -> None:
+        for action in ("end_paused", "stop"):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                runner, client, patches = self._start_real_paused_runner(root)
+                with patches[0], patches[1]:
+                    runner.start()
+                    try:
+                        self.assertTrue(client.first_call_started.wait(_EVENT_WAIT_TIMEOUT_SEC))
+                        if action == "end_paused":
+                            runner.pause()
+                            client.release_first_call.set()
+                            _wait_until_paused(self, runner)
+                            self.assertEqual(_open_files_under(root), [])
+                            runner.end_paused()
+                        else:
+                            runner.stop()
+                            client.release_first_call.set()
+                        assert runner._thread is not None
+                        runner._thread.join(30)
+                    finally:
+                        _cleanup_runner(runner, client)
+
+                self.assertFalse(runner.is_running())
+                self.assertEqual(_open_files_under(root), [])
+                # 验证源文件句柄已释放，Windows 上删除或移动不会触发 WinError 32。
+                (root / "source.pdf").unlink()
 
     def test_pause_resume_end_paused_routes_preserve_sse_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -548,33 +597,37 @@ class PdfPauseAndSseContractTests(IsolatedAppDataTestCase):
                     return_value=TaskApiContext(frozenset(), {}),
                 ),
             ):
-                started = client.post(
-                    "/api/tasks",
-                    json={"surface": "pdf", "source_path": str(root)},
-                )
-                self.assertEqual(started.status_code, 202, started.text)
-                task_id = started.json()["task_id"]
-                self.assertEqual(
-                    client.post(f"/api/tasks/{task_id}/pause").json()["state"],
-                    "paused",
-                )
-                self.assertEqual(
-                    client.post(f"/api/tasks/{task_id}/resume").json()["state"],
-                    "running",
-                )
-                self.assertEqual(
-                    client.post(f"/api/tasks/{task_id}/pause").json()["state"],
-                    "paused",
-                )
-                ending = client.post(f"/api/tasks/{task_id}/end-paused")
+                try:
+                    started = client.post(
+                        "/api/tasks",
+                        json={"surface": "pdf", "source_path": str(root)},
+                    )
+                    self.assertEqual(started.status_code, 202, started.text)
+                    task_id = started.json()["task_id"]
+                    self.assertEqual(
+                        client.post(f"/api/tasks/{task_id}/pause").json()["state"],
+                        "paused",
+                    )
+                    self.assertEqual(
+                        client.post(f"/api/tasks/{task_id}/resume").json()["state"],
+                        "running",
+                    )
+                    self.assertEqual(
+                        client.post(f"/api/tasks/{task_id}/pause").json()["state"],
+                        "paused",
+                    )
+                    ending = client.post(f"/api/tasks/{task_id}/end-paused")
 
-                self.assertEqual(ending.status_code, 200, ending.text)
-                deadline = time.monotonic() + 1.0
-                status = client.get(f"/api/tasks/{task_id}").json()
-                while not status["terminal"] and time.monotonic() < deadline:
-                    time.sleep(0.02)
+                    self.assertEqual(ending.status_code, 200, ending.text)
+                    deadline = time.monotonic() + _EVENT_WAIT_TIMEOUT_SEC
                     status = client.get(f"/api/tasks/{task_id}").json()
-                events = client.get(f"/api/tasks/{task_id}/events")
+                    while not status["terminal"] and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                        status = client.get(f"/api/tasks/{task_id}").json()
+                    events = client.get(f"/api/tasks/{task_id}/events")
+                finally:
+                    if not runner._stopped:
+                        runner.stop()
 
             self.assertEqual(runner.pause_calls, 2)
             self.assertEqual(runner.resume_calls, 1)
@@ -707,6 +760,29 @@ class _ResumeRightAfterFirstReadEvent(threading.Event):
             self._fired = True
             self.clear()
         return value
+
+
+def _cleanup_runner(
+    runner: PdfImageTranslationRunner,
+    client: _FirstPageBlockingImageClient,
+) -> None:
+    """Stop and join a background runner before TemporaryDirectory tears down,
+    so a failed assertion never leaves source.pdf open on Windows (WinError 32)."""
+    client.release_first_call.set()
+    if runner.is_running():
+        runner.stop()
+        if runner._thread is not None:
+            runner._thread.join(30)
+
+
+def _open_files_under(root: Path) -> list[str]:
+    root_norm = os.path.normcase(str(root.resolve()))
+    prefix = root_norm + os.sep
+    return sorted(
+        entry.path
+        for entry in psutil.Process().open_files()
+        if os.path.normcase(str(Path(entry.path).resolve())).startswith(prefix)
+    )
 
 
 def _wait_until_paused(case: unittest.TestCase, runner: PdfImageTranslationRunner) -> None:
