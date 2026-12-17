@@ -72,3 +72,29 @@ def test_only_chinese_or_detected_sources_are_folded(source_lang, folds):
     from core.formats.cad.cad_translation import _folds_cjk_spaces
 
     assert _folds_cjk_spaces(source_lang) is folds
+
+
+def test_legacy_gbk_spaced_chinese_dedups_with_normal_spaced_chinese(tmp_path, monkeypatch):
+    """老编码 GBK 还原出的带空格中文应与普通带空格中文一起折叠去重，只送翻一次且写回同一译文。"""
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_CJK_SPACES", "1")
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", "1")
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", "1")
+    spaced = "设 计 说 明 表"
+    garbled = spaced.encode("gbk").decode("cp1252")
+    source = tmp_path / "legacy_spaced.dxf"
+    source.write_text(_drawing((spaced, 100), (garbled, 40)), encoding="utf-8")
+    output = tmp_path / "legacy_spaced_fr.dxf"
+    seen: list[str] = []
+
+    def translate(texts, glossary):
+        seen.extend(texts)
+        return {text: f"TR_{idx}" for idx, text in enumerate(texts)}
+
+    options = CadPipelineOptions(target_lang="fr", source_lang="zh", display_mode="source_first", bilingual_v3=True)
+    CadTranslationPipeline(converter=None, translator=translate, trust_translations=True).translate_file(
+        source, output, options=options
+    )
+    assert seen == ["设计说明表"]
+    written = output.read_text(encoding="utf-8")
+    assert written.count("TR_0") == 2
+    assert "TR_1" not in written
