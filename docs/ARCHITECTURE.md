@@ -37,7 +37,9 @@
 | 位置 | 内容 |
 |---|---|
 | `api/app.py` | 只做装配：生命周期、CORS、令牌中间件、异常处理，然后按顺序调用各路由模块的 `register(app)` |
-| `api/routes/` | 按领域分的路由：`tasks`、`settings`、`keys`、`models`、`subscriptions`、`subscription_component`、`tm`、`domains`、`cad`、`config_transfer`、`maintenance`。路由的声明顺序有意义（Starlette 按顺序匹配），`app.py` 里的注册顺序不要随意调换 |
+| `api/routes/` | 按领域分的路由：`tasks`、`settings`、`keys`、`models`、`subscriptions`（`api/routes/subscriptions.py`）、`subscription_component`（`api/routes/subscription_component.py`）、`tm`、`domains`、`cad`、`config_transfer`、`maintenance`。路由的声明顺序有意义（Starlette 按顺序匹配），`app.py` 里的注册顺序不要随意调换 |
+| `api/*_plugin.py`、`api/component_install_job.py` | 扩展「组件」页的插件检测与一键安装后台任务（CAD、BabelDOC、OCR、pdf2docx、PDF 组件大类），供 `api/routes/` 与前端插件页调用 |
+| `api/review_edit_service.py`、`api/review_ask_service.py`、`core/review_edit/` | 翻完后「复核译文」与小窗「按要求重译」的接口、旁听记录、重放写回与记忆库入库；Word、Excel、扩展格式和 CAD 共用，见下文「复核译文」 |
 | `api/schemas.py` | 所有请求体的 Pydantic 模型 |
 | `api/surfaces/` | **板块注册表**：每个翻译页面一个 `Surface` 子类（excel、word、pdf、cad，外加 TM 清洗）；运行时注册的类型（`ext:<id>`）也登记在这里，见下文「类型描述符与通用路径」 |
 | `api/routes/surfaces.py` | `GET /api/surfaces`：每个已注册页面的类型描述符 |
@@ -57,18 +59,19 @@
 | `core/text_translation_service.py` | 共享的文本翻译接线 `TextTranslationService`（速率与重试、引擎、提示词、分批请求、记忆库），CAD、PDF 原位替换和格式适配器在用 |
 | `core/surface_settings.py` | 按页面取设置：内置页面读平铺字段，运行时注册的类型读 `settings.extensions` |
 | `core/task_runner_messages.py` | 执行器发给任务管理器的消息类型（进度、状态、日志、完成、出错、已停止……） |
-| `core/task_runner.py` | Excel 执行器 |
-| `core/word_task_runner.py` | Word 执行器 |
-| `core/pptx_charts.py`、`core/pptx_smartart.py`、`core/office_graphics.py`、`core/xlsx_charts.py`、`core/word_charts.py` | 图表和 SmartArt 的取字、写回：PPT、Word、Excel 共用前两个（包的读法是 `core/opc_package.py` 的 `OpcParts`）；`core/office_graphics.py` 在 Word、Excel 里找到它们，`core/xlsx_charts.py` 是 Excel 那一段（缓存跟着格子的译文），`core/word_charts.py` 是 Word 那一段（正文保存后再改图表部件） |
-| `core/pdf_image_translation.py` | PDF 与图片执行器（按页出图、复核、单页重跑） |
-| `core/pdf_inplace_pages.py` / `pdf_image_generation.py` / `pdf_page_actions.py` | PDF 执行器的三块：原位替换逐页、生图与审图尝试、单页重译与换回 |
-| `core/pdf_page_text_list.py` / `pdf_image_list_prompt.py` | 整页图像翻译前先读准这一页的字（文字层；扫描页本地识别定位、看图模型逐框读）、走统一核心翻好，「原文 => 译文」清单写进图像模型的提示词（#277，固定步骤，没有开关） |
+| `core/task_runner.py`、`core/excel_*.py`、`core/xlsx_*.py`、`core/xls_converter.py`、`core/sheet_regions.py`、`core/openpyxl_compat.py`、`core/bilingual_writer.py` | Excel 执行器及专属处理：`.xls` 转换、openpyxl 兼容、工作表切表、富文本/名称/批注/补丁写回、双语导出、覆盖与自动列宽（仅 Excel 执行器与 `api/surfaces/excel.py` 使用） |
+| `core/word_task_runner.py`、`core/word_*.py`、`core/docx_fast_text.py` | Word 执行器及专属处理：`.doc` 转换、快速段读写、分批、段内标记、文本框/脚注、编号、修订、页眉页脚避图、版面修复、恢复补译池、覆盖与复核位置（仅 Word 执行器与 `api/surfaces/word.py` 使用） |
+| `core/pptx_*.py`、`core/ppt_converter.py`、`core/slide_review_positions.py`、`core/drawingml_marks.py`、`core/office_graphics.py`、`core/ooxml_package_check.py`、`core/legacy_office_converter.py`、`core/xlsx_charts.py`、`core/word_charts.py` | 图表、SmartArt 与 PPT/旧版 Office 支撑：PPT 取字/缩字/图表/SmartArt/幻灯片复核位置（`adapters/pptx/`、Word、Excel 共用，包读法是 `core/opc_package.py` 的 `OpcParts`）；`core/office_graphics.py` 在 Word、Excel 里找到它们，`core/xlsx_charts.py`、`core/word_charts.py` 各自写回；另有 DrawingML 段内标记、写后 OOXML 部件核对与 `.xls`/`.doc` 静默转换 |
+| `core/pdf_image_translation.py`、`core/pdf_*.py`、`core/pdf2docx_*.py` | PDF 与图片执行器及逐页流水线（按页出图、复核、单页重跑、路由判定、截图/审图/组件探测等） |
+| `core/pdf_inplace_pages.py` / `core/pdf_image_generation.py` / `core/pdf_page_actions.py` | PDF 执行器的三块：原位替换逐页、生图与审图尝试、单页重译与换回 |
+| `core/pdf_page_text_list.py` / `core/pdf_image_list_prompt.py` | 整页图像翻译前先读准这一页的字（文字层；扫描页本地识别定位、看图模型逐框读）、走统一核心翻好，「原文 => 译文」清单写进图像模型的提示词（#277，固定步骤，没有开关） |
 | `core/pdf_bilingual.py` | PDF 双语对照输出：在最终装配后把原文页和译文页并排拼到同一页（左原文、右译文），与翻译方式无关；设置 `pdf.generate_bilingual_pdf`，复核写回后跟着重拼 |
 | `core/pdf_scan_scene.py` | 扫描件开始时写不出整份文档说明：读出前几页的字后写一份，整份共用（翻译和图像模型） |
 | `core/pdf_reflow_core.py` | PDF 段落重排（BabelDOC）的页接统一核心：先取段、按文件走核心、再拿定稿排版；调用在 `core/pdf_babeldoc_pages.py` |
 | `core/pdf_leftover_words.py` | PDF 逐页检查（`core/pdf_babeldoc_check.py`）用：译成中日韩文时译文同一行里夹着没翻的原文虚词 |
-| `core/cad_task_runner.py` + `core/cad_translation.py` + `api/cad_plugin.py` | CAD 执行器、DWG/DXF 处理、外部 CAD 插件探测 |
-| `core/parse_cache.py` | 共用两级解析缓存底座（`SharedParseCache`）：L1 进程内有界内存（轻对象槽 64 MiB / 重对象槽 `min(1.5 GiB, 15% RAM)` 10 分钟空闲过期）+ L2 本机内容寻址磁盘缓存（`<APP_DATA_DIR>/cache/parse-v1/`，SQLite WAL 索引 + Tier A 512 MiB/30 天 + Tier B 2 GiB/14 天，默认总上限 2.5 GiB + 低磁盘保护，零磁盘 `pickle`，默认关闭，`TRANSLATOR_PARSE_CACHE=1` 才开（`0` 强制关））；`core/maintenance.py` 接入 `clear("parse_cache")` 与 `reset_all_local_data()`（含各格式登记的旧缓存目录），首期在 `data_overview()["parse_cache"]` 顶层暴露（与 `process_retention` 同例，后续独立 UI PR 再迁入 `categories` 并补确认文案）。各格式只经统一接口接入：`get_or_compute`（解析结果）、`get_or_build_file_copy`（转换出的文件）、`register_disk_policy` / `disk_cache_allowed` / `mark_disk_denied`（加密等禁盘探测与衍生路径跨格式传播）、`task_scope()`（禁盘文件的内存条目随任务释放）、`register_memory_cache_clearer` / `register_legacy_cache_dir`（清理登记）、`code_fingerprint` / `parser_version`（版本指纹）；开关关时这些接口直接调用解析函数，不碰缓存 |
+| `core/pdf_word_*.py` | PDF「转成 Word 再翻译」的路由、分段与排版后处理（公式、分栏、网格、底色、上下标、字号收缩、折行修正等），仅 PDF 执行器内部使用 |
+| `core/cad_task_runner.py` + `core/cad_translation.py` + `core/cad_*.py` + `api/cad_plugin.py` | CAD 执行器、DWG/DXF 处理、外部 CAD 插件探测，以及 CAD 扫描体检（`core/cad_scan.py`）、控制码保护、拆句合并（`core/cad_text_merge.py`）、分栏（`core/cad_columns.py`）、已有译文配对核对（`core/cad_pair_check.py`）、排版写回与对照表复核（`core/cad_review.py`） |
+| `core/parse_cache.py`、`core/*_parse_cache.py` | 共用两级解析缓存底座（`SharedParseCache`，各格式适配层见下四行）：L1 进程内有界内存（轻对象槽 64 MiB / 重对象槽 `min(1.5 GiB, 15% RAM)` 10 分钟空闲过期）+ L2 本机内容寻址磁盘缓存（`<APP_DATA_DIR>/cache/parse-v1/`，SQLite WAL 索引 + Tier A 512 MiB/30 天 + Tier B 2 GiB/14 天，默认总上限 2.5 GiB + 低磁盘保护，零磁盘 `pickle`，默认关闭，`TRANSLATOR_PARSE_CACHE=1` 才开（`0` 强制关））；`core/maintenance.py` 接入 `clear("parse_cache")` 与 `reset_all_local_data()`（含各格式登记的旧缓存目录），首期在 `data_overview()["parse_cache"]` 顶层暴露（与 `process_retention` 同例，后续独立 UI PR 再迁入 `categories` 并补确认文案）。各格式只经统一接口接入：`get_or_compute`（解析结果）、`get_or_build_file_copy`（转换出的文件）、`register_disk_policy` / `disk_cache_allowed` / `mark_disk_denied`（加密等禁盘探测与衍生路径跨格式传播）、`task_scope()`（禁盘文件的内存条目随任务释放）、`register_memory_cache_clearer` / `register_legacy_cache_dir`（清理登记）、`code_fingerprint` / `parser_version`（版本指纹）；开关关时这些接口直接调用解析函数，不碰缓存 |
 | `core/cad_cache.py` + `core/cad_parse_cache.py` + `core/cad_types.py` | CAD 读图与转换共用缓存（PR 2，事项 184）：`core/cad_types.py` 放零依赖共享数据结构（`CadTextRun`、`CadTextUnit`、`CadProxyProbeResult`）；`CadDxfCache` 通过单一 `_backend()` 分派接入 `SharedParseCache.get_or_build_file_copy`（Tier B `cad.dxf_convert`，支持 `ACAD2018` 与分栏 `ACAD2007`），关闭时回退旧 `cad-dxf-v1`；`core/cad_parse_cache.py` 维护 `.cadpack` 编解码、旧 `cad-dxf-v1` 目录清理登记（由 `core/maintenance.py` 顶层确保生效）、L1 `cad.records_mem` 与 `CadFactsSession` 会话对象（开关判断收敛于缓存模块内，CAD 取字规则唯一归属 `core/cad_translation.py`） |
 | `core/pdf_parse_cache.py` | PDF 共用解析缓存适配层（基于 `core/parse_cache.py`）：统一 `count_page_kinds`、`pdf_component_need`、`classify_document` 共享 `pdf.doc_kinds`（Tier A），缓存单页文字层/OCR 提取 `pdf.page_extract`（Tier A，原位替换与整页图前读字共用）、`convert_pdf_to_docx` 后处理成品 `pdf.word_docx`（Tier B）及 300 DPI 原页渲染图 `pdf.page_png`（Tier B）；受加密 PDF 经 `register_disk_policy` 禁盘（L2 零落盘，`task_scope()` 退出时释放 L1 内存条目） |
 | `core/pdf_routes_types.py` | PDF 逐页分类数据类型（`PageKind`），独立叶子模块避免 `core/pdf_routes.py` 与 `core/pdf_parse_cache.py` 循环导入 |
@@ -77,15 +80,24 @@
 | `core/drawing/` | 图纸类格式（CAD 与 PDF 原位替换）共用的零格式依赖中立包：`core/drawing/fit.py` 提供 `FitSettings`、`default_fit_settings`、`DEFAULT_FIT_SETTINGS`、`DEFAULT_FIT_SETTINGS_ZH`、`is_chinese_target`、`scale_parts`、`pick_scale`、`scale_splits`（由 `settings.py`、`api/`、PDF 与 CAD 共同调用，`core/cad_layout.py` 与 `core/cad_geometry.py` 保留同名重导出兼容既有引用） |
 | `core/cad_geometry.py` | CAD 零依赖共用几何与 MTEXT 原语：文字宽估算、实体/线段/视口解析（`collect_entities`、`extract_geometry`、`Segments`、`CellIndex`、`RoomFinder`）、局部坐标换算（`to_local` / `from_local`）与 MTEXT 分段/折行/写回辅助 |
 | `core/cad_spatial_index.py` | CAD 2D 空间索引与有向包围盒（OBB）原语：`OrientedBox`、多层粗网格 `CoarseBoxIndex`、障碍碰撞网格 `SpatialGridIndex` 与线段网格 `SegmentBoxIndex`（供 `cad_bilingual_v3`、`cad_layout_core`、`cad_layout_units`、`cad_text_merge` 共享） |
-| `core/tm_manager.py`、`tm_hygiene.py`、`tm_cleaner.py`、`tm_fuzzy.py` | 翻译记忆库：查询、入库前清洗、AI 清洗、相似句当参考（Q8 实验，开关 `tm_fuzzy_examples` 默认关） |
-| `core/residual_*.py` | 译文残留中文体检、确定性修复、修复阶梯 |
-| `core/language_preflight.py`、`mixed_language.py` | 自动识别源语言、混合语言段落 |
-| `core/model_*.py`、`engine_dispatcher.py`、`failover_engine.py`、`api_scheduler.py` | 模型配置、角色、吞吐量、失败切换、全局并发调度 |
-| `core/subscription_component.py`、`subscription_proxy.py`、`subscription_accounts.py`、`subscription_auth_store.py` | 实验性 OAuth 订阅账号登录：受管 `CLIProxyAPI` 按需下载与 SHA-256 校验、本机 `127.0.0.1` 随机端口进程宿主（关闭 Web 面板）、`/v8/management` OAuth 授权与单账号 `acct_<id>` 前缀路由、凭据隔离目录与 OS 权限收紧 |
+| `core/tm_*.py`、`core/term_engine.py`、`core/term_session.py` | 翻译记忆库与词条会话：查询、入库前清洗、AI 清洗、体检、冲突裁决、导入解析、相似句参考（Q8 实验，开关 `tm_fuzzy_examples` 默认关）及单次任务的词条匹配与统计，所有格式共用 |
+| `core/user_rules/` | 「我的规则」规则库、生效筛选、样例检查、混合语言与单次任务命中会话，供界面与统一翻译核心共用 |
+| `core/residual_*.py` | 译文残留中文体检、确定性修复、修复阶梯，供统一核心与各执行器共用 |
+| `core/language_preflight.py`、`core/mixed_language.py`、`core/language_registry.py`、`core/zh_hant/` | 自动识别源语言、混合语言段落、目标语言注册排序、繁体中文判定与简转繁，全格式共用 |
+| `core/document_profile.py`、`core/document_terms.py`、`core/context_pack.py`、`core/grid_context.py`、`core/batch_tiers.py`、`core/numbered_batch.py`、`core/unit_ledger.py`、`core/unit_order.py`、`core/header_footer_channel.py`、`core/translation_filter.py`、`core/translation_protocol.py` | 翻译前准备与分批骨架：自动识别场景、全文统一词、上下文包、表格行列上下文、自适应批大小、编号分批、单元台账与顺序、页眉页脚通道、过滤与返回协议，供统一核心与执行器共用 |
+| `core/aligned_quality_steps.py`、`core/full_review.py`、`core/full_review_step.py`、`core/review_context.py`、`core/review_quiz.py`、`core/translation_review.py`、`core/translation_coverage.py`、`core/coverage_arbitration.py`、`core/key_info_check.py`、`core/length_anomaly.py`、`core/nothing_translated.py`、`core/strong_retry.py`、`core/target_language_check.py`、`core/post_write_check.py` | 通用质量检查、模型复查、全文审校、覆盖率与补译仲裁、关键信息/长度/目标语/全失败校验、强模型重译与写后核对，由统一核心与各执行器调用 |
+| `core/typography_*.py`、`core/math_words.py`、`core/pinyin_readings.py`、`core/font_metrics.py`、`core/text_box_fit.py`、`core/wrapped_lines.py` | 语言排印规则与词表、公式词判定、汉字读音表、字体测量、文本框缩字估算与折行续行判断，跨格式中立辅助 |
+| `core/babeldoc_*.py`、`core/ocr_*.py`、`core/oda_*.py`、`core/ppocr_*.py`、`core/install_failures.py` | 可选外部组件（BabelDOC、Tesseract OCR、PP-OCR、ODA）的清单、一键安装、运行时调用与失败诊断记录 |
+| `core/file_scanner.py`、`core/source_stats.py`、`core/source_layout.py`、`core/phase_progress.py`、`core/task_history.py`、`core/task_logger.py`、`core/process_artifacts.py`、`core/resume_detection.py`、`core/output_metadata.py`、`core/output_name_translation.py`、`core/safe_filename.py`、`core/path_utils.py` | 任务通用设施：扫描与统计、输出相对布局与命名、阶段进度、历史与日志、过程产物目录、续译检测、元信息与跨平台安全路径 |
+| `core/document_config.py`、`core/config_file_detect.py`、`core/config_crypto.py`、`core/_embedded_key.py`、`core/diagnostics.py`、`core/feedback.py`、`core/raw_error_digest.py`、`core/user_facing_errors.py`、`core/startup_imports.py`、`core/startup_timing.py`、`core/repo_stars.py` | 配置包导入导出与加密、诊断包与反馈、错误脱敏与用户文案、懒加载与启动耗时记录、GitHub Star 计数 |
+| `core/model_*.py`、`core/engine_dispatcher.py`、`core/failover_engine.py`、`core/api_scheduler.py`、`core/api_config_check.py`、`core/connectivity_check.py`、`core/connection_switch_report.py` | 模型配置、角色、吞吐量、连通性/配置检查、失败切换、运行中切换汇报与全局并发调度 |
+| `core/http_pool.py`、`core/text_transport.py`、`core/concurrent_calls.py`、`core/system_proxy.py`、`core/prompt_cache.py`、`core/sampling.py`、`core/thinking_capabilities.py`、`core/call_ledger.py`、`core/request_log.py`、`core/request_progress.py` | 模型请求传输与观测：常驻 HTTP 连接池、OpenAI 协议协商、并发调用、系统代理、提示词缓存、采样温度、思考档位映射、调用账本与请求进度日志 |
+| `core/image_generation.py`、`core/image_input_check.py`、`core/image_requests.py` | 图像模型连通、看图能力预检与图片发包统一入口（PDF 整页图翻译与看图复核使用） |
+| `core/subscription_component.py`、`core/subscription_proxy.py`、`core/subscription_accounts.py`、`core/subscription_auth_store.py` | 实验性 OAuth 订阅账号登录：受管 `CLIProxyAPI` 按需下载与 SHA-256 校验、本机 `127.0.0.1` 随机端口进程宿主（关闭 Web 面板）、`/v8/management` OAuth 授权与单账号 `acct_<id>` 前缀路由、凭据隔离目录与 OS 权限收紧（见下文「订阅账号连接」） |
 | `core/subscription_gate.py`、`core/mode_policy.py` | `core/subscription_gate.py` 是 `subscription_accounts_enabled()` 开关的唯一入口，同时统一订阅目标解析（开关 → 角色 → 主连接字段与回退）；`core/mode_policy.py` 为通用层（`core/local_endpoint.py`、`core/model_api_identity.py`、`core/surface_rate.py`）提供按连接模式登记的中性扩展口，`core/subscription_gate.py` 导入时登记 `"subscription"` 模式的非本机豁免、按账号建池键和每账号并发上限 |
-| `core/model_api_identity.py`、`task_resources.py`、`rate_lanes.py`、`adaptive_concurrency.py` | 并发池：云端连接按同一地址（`upstream_url_key` 归一，主机名不分大小写、去掉 `/chat/completions` 等）加同一密钥共用一个池，「自动」档从 20 起逐步加到最多 64；订阅连接豁免本机地址误判（`core/local_endpoint.py`）并按 `("subscription", sub_provider, sub_account_id, "")` 建池，每账号默认上限 10、硬上限 50（`OA` 不突破）；池内看图和生图合计最多 32、生图最多 16（`rate_lanes.lane_fits`）；本地模型固定 3 |
-| `core/subscription_concurrency.py` | 订阅账号连接的限流、周期额度、授权失效分类和按账号的冷却/需重新登录表。通用的 `api_concurrency_control.py`（`register_limit_policy_resolver`）和 `connection_pool.py`（`register_connection_policy`）只留登记口，`core/subscription_accounts.py` 导入时登记；没登记时两者按 API Key 连接的规则走 |
-| `engines/` | `TranslationEngine` 基类和各厂商实现（含 `engines/subscription_engine.py` 的 `SubscriptionOpenAIEngine` 与 `build_subscription_engine`） |
+| `core/model_api_identity.py`、`core/task_resources.py`、`core/rate_lanes.py`、`core/adaptive_concurrency.py` | 并发池：云端连接按同一地址（`upstream_url_key` 归一，主机名不分大小写、去掉 `/chat/completions` 等）加同一密钥共用一个池，「自动」档从 20 起逐步加到最多 64；订阅连接豁免本机地址误判（`core/local_endpoint.py`）并按 `("subscription", sub_provider, sub_account_id, "")` 建池，每账号默认上限 10、硬上限 50（`OA` 不突破）；池内看图和生图合计最多 32、生图最多 16（`rate_lanes.lane_fits`）；本地模型固定 3 |
+| `core/subscription_concurrency.py` | 订阅账号连接的限流、周期额度、授权失效分类和按账号的冷却/需重新登录表。通用的 `core/api_concurrency_control.py`（`register_limit_policy_resolver`）和 `core/connection_pool.py`（`register_connection_policy`）只留登记口，`core/subscription_accounts.py` 导入时登记；没登记时两者按 API Key 连接的规则走 |
+| `engines/*_engine.py` | `TranslationEngine` 基类（`engines/base_engine.py`）和各厂商实现（含 `engines/subscription_engine.py` 的 `SubscriptionOpenAIEngine` 与 `build_subscription_engine`），由 `core/engine_dispatcher.py` 按厂商/模式构建 |
 | `ui/src/views/workspace.ts` | 四个翻译页共用的页面模板；`excel.ts`、`word.ts`、`pdf.ts`、`cad.ts` 只是一行封装，运行时注册的类型由 `extension.ts` 按键生成同样的封装 |
 | `ui/src/views/home.ts`、`drop-dispatch.ts`、`drop-glow.ts` | 「翻译」入口页；拖入窗口的路径经 `POST /api/sources/classify`（`core/source_classify.py`，按扩展名计数）分到文件最多的类型页；投放区的光 |
 | `ui/src/surface-descriptors.ts` | 启动时拉一次类型描述符，按当前界面语言取名称、图标、文件名词 |
@@ -458,6 +470,19 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | **国内 7 家订阅套餐预设（云端 API · 零代理）** | 阿里百炼、火山方舟、智谱 GLM、Kimi Code、MiniMax、腾讯云（混元 / TokenHub）、百度千帆（连同小米 MiMo）的 Coding Plan / Token Plan 专属 API 密钥 + 专属 Base URL，配置在 `config.py` 的 `CLOUD_PROVIDER_BASE_URL_OPTIONS` / `CLOUD_PROVIDER_BASE_URL_HINTS` | 复用云端 API 路径与零代理直连，限流与额度判定和普通云端 API 相同（订阅账号的新分类不作用于 API Key 连接） | 与云端 API 共享 `keys.json` 隔离存储，不引入任何代理组件 |
 | **OAuth 订阅账号登录（实验性，默认关）** | 开关 `core/internal_switches.py` 的 `subscription_accounts_enabled`（`TRANSLATOR_ENABLE_SUBSCRIPTION=1` 打开）经 `core/subscription_gate.py` 唯一把门；关时不注册 `/api/subscriptions/*`、不下载不启动代理、订阅连接直接报「订阅登录未开启」，`core/subscription_concurrency.py` 的 `subscription_rules_apply` 让所有连接按原判法分类。受管开源组件 `CLIProxyAPI` v8（MIT），由 `core/subscription_component.py` 按需下载并校验 SHA-256，`core/subscription_proxy.py` 懒启动并仅绑定 `127.0.0.1` 随机端口、关闭自带 Web 面板，经 `core/subscription_accounts.py` 分配单账号 `acct_<id>` 前缀路由，由 `engines/subscription_engine.py`（`SubscriptionOpenAIEngine`）经 `OpenAIEngine.rebind()` 完成令牌刷新重绑与授权/额度错误分类 | `core/subscription_gate.py` 经 `core/mode_policy.py` 中性登记口为 `core/local_endpoint.py`（豁免本机误判）、`core/model_api_identity.py`（按账号成池）、`core/surface_rate.py`（每账号上限默认 10、范围 1–50、`min(10, ceiling)` 平滑起步、`OA` 不突破 50）提供模式规则；`core/subscription_concurrency.py` 经中性登记口接入 `core/api_concurrency_control.py` + `core/connection_pool.py` 区分短时 429 降速重试（`Retry-After` 上限 90s / 最低档宽限 180s）、周期额度耗尽冷却切备用、以及认证失效标记 `sign_in_required` 无重试风暴 | 仅限「文本翻译」（`translation`）与「统一与复核」（`cleaner`），图像用途（`image` / `pdf_review`）拒绝订阅模式；单次风险提示记入本地 `subscription_risk_ack`；OAuth 凭据独立存于 `APP_DATA_DIR/subscription-auth/`（`core/subscription_auth_store.py`，`0600` / `icacls`），配置导出永远跳过（`api/routes/config_transfer.py`），日志与诊断自动脱敏 |
 
+### 订阅账号连接
+
+- **开关**：`core/internal_switches.py` 的 `subscription_accounts_enabled`（默认关，唯一入口 `core/subscription_gate.py`）；关时不注册路由、不下载也不拉起代理，所有连接走原 API Key 规则。
+- **凭据目录**：唯一归属 `core/subscription_auth_store.py`（`APP_DATA_DIR/subscription-auth/`，POSIX `0700`/`0600` 与 Windows `icacls` 收紧），配置导出永远跳过，日志与诊断自动脱敏。
+- **模块分工**：
+  - `core/subscription_gate.py`：总开关与订阅目标解析，导入时向 `core/mode_policy.py` 登记 `"subscription"` 模式规则。
+  - `core/subscription_component.py`：受管 `CLIProxyAPI` 组件探测、按需下载与 SHA-256 校验。
+  - `core/subscription_proxy.py`：本机 `127.0.0.1` 随机端口代理进程宿主（懒启动、关闭 Web 面板）。
+  - `core/subscription_accounts.py`：OAuth 授权、账号清单与单账号 `acct_<id>` 前缀路由，导入时登记并发/限流策略。
+  - `core/subscription_concurrency.py`：订阅限流、周期额度与授权失效分类，以及按账号的冷却/需重新登录状态。
+  - `engines/subscription_engine.py`：`SubscriptionOpenAIEngine` 与 `build_subscription_engine`（由 `core/engine_dispatcher.py` 构建）。
+  - `api/routes/subscriptions.py`、`api/routes/subscription_component.py`：账号登录/管理与代理组件安装的 HTTP 路由（仅开关开启时注册）。
+
 ## 改什么去哪里
 
 | 想做的事 | 去哪里 |
@@ -600,4 +625,4 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | [archive/](archive/README.md) | 历史文档：旧审计、做完的方案、验收记录、样稿。**描述的是当时的代码，不要据此改代码** |
 
 文档由 `scripts/check_docs.py` 把关（PR 检查里跑）：现行文档指向的文件必须存在，`docs/` 顶层每份文档开头写明
-管什么，上面的界面文件速查和代码一致，改了关键代码要同步改对应文档。做完的方案和记录移到 `docs/archive/`。
+管什么，上面的界面文件速查和代码一致，`core/`、`api/`、`engines/` 下的模块须在现行文档登记，改了关键代码要同步改对应文档。做完的方案和记录移到 `docs/archive/`。
