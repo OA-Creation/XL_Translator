@@ -4,11 +4,11 @@
   "cross_format_import": 13,
   "format_boundary": 75
  },
- "internal_private_count": 375,
+ "internal_private_count": 365,
  "internal_private_by_format": {
   "cad": 115,
   "office": 159,
-  "pdf": 101
+  "pdf": 91
  },
  "violations": [
   {
@@ -2056,56 +2056,6 @@
   {
    "source": "core/pdf_image_number_guard.py:23",
    "target": "core.pdf_vector.common._ARABIC_DIGITS",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._COMMA_PAIR_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._DIGITS_ONLY_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._KG_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._NUM_KG_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._NUM_TON_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._STANDALONE_KG_LINE_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._STANDALONE_TON_LINE_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._TON_RE",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._normalize_for_numbers",
-   "format": "pdf"
-  },
-  {
-   "source": "core/pdf_image_ocr_patch.py:36",
-   "target": "core.pdf_image_number_guard._strict_num_key",
    "format": "pdf"
   },
   {

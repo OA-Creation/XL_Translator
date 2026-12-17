@@ -30,7 +30,7 @@ PDF_QC_INVENTED_TEXT = "invented_text"
 # ── 数字规整与双向比对 ────────────────────────────────────────────────────────
 
 _SPACED_DATE_SEP_RE = re.compile(r"(?<=\d)\s*([/:])\s*(?=\d)")
-_DIGITS_ONLY_RE = re.compile(r"\d+")
+DIGITS_ONLY_RE = re.compile(r"\d+")
 _SPELLED_NUMBER_RE = re.compile(
     r"(?<![A-Za-z])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|"
     r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
@@ -42,7 +42,7 @@ _SPELLED_NUMBER_RE = re.compile(
 )
 
 
-def _normalize_for_numbers(text: str) -> str:
+def normalize_for_numbers(text: str) -> str:
     """将全角/阿拉伯-印度数字与常见日期写法规整为便于比对的形式。"""
     normalized = unicodedata.normalize("NFKC", str(text or "")).translate(_ARABIC_DIGITS)
     normalized = _SPACED_DATE_SEP_RE.sub(r"\1", normalized)
@@ -50,7 +50,7 @@ def _normalize_for_numbers(text: str) -> str:
 
 
 def _digits_only(token: str) -> str:
-    return "".join(_DIGITS_ONLY_RE.findall(str(token or "")))
+    return "".join(DIGITS_ONLY_RE.findall(str(token or "")))
 
 
 def _is_decimal_token(token: str) -> bool:
@@ -115,7 +115,7 @@ def _filter_page_significant_numbers(tokens: list[str], *, min_digits: int) -> l
 _RAW_NUM_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*")
 
 
-def _strict_num_key(token: str) -> str:
+def strict_num_key(token: str) -> str:
     """保留小数点语义的严格数字键：把千分位逗号（如 1,955.810 → 1955.810）归并，但绝不把 22.735 当成 22735。"""
     raw = str(token or "").strip()
     if not raw:
@@ -135,7 +135,7 @@ def _strict_num_key(token: str) -> str:
 
 
 def _strict_num_key_set(text: str) -> set[str]:
-    return {_strict_num_key(m.group(0)) for m in _RAW_NUM_TOKEN_RE.finditer(text)}
+    return {strict_num_key(m.group(0)) for m in _RAW_NUM_TOKEN_RE.finditer(text)}
 
 
 def _append_strict_decimal_int_diffs(
@@ -148,15 +148,15 @@ def _append_strict_decimal_int_diffs(
         return missing, extra
 
     def _extend(base: list[str], mine: list[str], other: list[str]) -> list[str]:
-        other_keys = {_strict_num_key(t) for t in other}
+        other_keys = {strict_num_key(t) for t in other}
         other_by_d: dict[str, set[bool]] = {}
         for ok in other_keys:
             if ok:
                 other_by_d.setdefault(_digits_only(ok), set()).add("." in ok)
-        seen = {_strict_num_key(t) for t in base}
+        seen = {strict_num_key(t) for t in base}
         out = list(base)
         for tok in mine:
-            tk = _strict_num_key(tok)
+            tk = strict_num_key(tok)
             if tk and len(_digits_only(tk)) >= 2 and tk not in other_keys and tk not in seen and ("." not in tk) in other_by_d.get(_digits_only(tk), set()):
                 out.append(tok)
                 seen.add(tk)
@@ -165,7 +165,7 @@ def _append_strict_decimal_int_diffs(
     return _extend(missing, src_toks, dst_toks), _extend(extra, dst_toks, src_toks)
 
 
-_COMMA_PAIR_RE = re.compile(r"^(\d+),(\d+)$")
+COMMA_PAIR_RE = re.compile(r"^(\d+),(\d+)$")
 
 
 def _reconcile_comma_list_spacing(
@@ -175,7 +175,7 @@ def _reconcile_comma_list_spacing(
     if extra:
         kept_extra: list[str] = []
         for tok in extra:
-            m = _COMMA_PAIR_RE.match(tok)
+            m = COMMA_PAIR_RE.match(tok)
             if m and re.search(rf"(?<!\d){m.group(1)}\s*,\s*{m.group(2)}(?!\d)", src):
                 continue
             kept_extra.append(tok)
@@ -183,7 +183,7 @@ def _reconcile_comma_list_spacing(
     if missing:
         kept_missing: list[str] = []
         for tok in missing:
-            m = _COMMA_PAIR_RE.match(tok)
+            m = COMMA_PAIR_RE.match(tok)
             if m and re.search(rf"(?<!\d){m.group(1)}\s*,\s*{m.group(2)}(?!\d)", dst):
                 continue
             kept_missing.append(tok)
@@ -204,8 +204,8 @@ def compare_numbers(
     - ``page_level=True``（全页重绘 OCR 核对）：跳过孤立 1 位整数以防表格线/序号误报，
       对所有 >=2 位数字与小数严格双向把关（7027185045 vs 702718504、22735 vs 22738、2616100006 等必抓）。
     """
-    src = _normalize_for_numbers(source_text)
-    dst = _normalize_for_numbers(target_text)
+    src = normalize_for_numbers(source_text)
+    dst = normalize_for_numbers(target_text)
     missing = missing_number_tokens(src, dst)
     extra = missing_number_tokens(dst, src)
     missing, extra = _append_strict_decimal_int_diffs(missing, extra, src, dst)
@@ -230,11 +230,11 @@ def compare_numbers(
     extra_sig = _filter_page_significant_numbers(extra, min_digits=2)
     # 全页重绘 OCR 核对按「去重集合」比对：同一个原文数字在页中出现多次（如发票总价 1,955.810
     # 或数量 27 在表内表外各出现一次），即便扫描预读漏框了一次、重绘页画出了两次，也不算编造；
-    # 用 _strict_num_key 区分小数与整数（22.735 ≠ 22735），确保 22735→22738、7027185045→702718504 等必抓。
+    # 用 strict_num_key 区分小数与整数（22.735 ≠ 22735），确保 22735→22738、7027185045→702718504 等必抓。
     src_keys = _strict_num_key_set(src)
     dst_keys = _strict_num_key_set(dst)
-    missing_sig = [tok for tok in dict.fromkeys(missing_sig) if _strict_num_key(tok) not in dst_keys]
-    extra_sig = [tok for tok in dict.fromkeys(extra_sig) if _strict_num_key(tok) not in src_keys]
+    missing_sig = [tok for tok in dict.fromkeys(missing_sig) if strict_num_key(tok) not in dst_keys]
+    extra_sig = [tok for tok in dict.fromkeys(extra_sig) if strict_num_key(tok) not in src_keys]
     if not missing_sig and extra_sig and _SPELLED_NUMBER_RE.search(source_text):
         extra_sig = [
             tok
@@ -270,15 +270,15 @@ _KG_UNIT_PAT = (
     rf"|{_LATIN_BOUND_L}(?:kilogrammes?|kilograms?|kgs?){_LATIN_BOUND_R})"
 )
 
-_TON_RE = re.compile(_TON_UNIT_PAT, re.IGNORECASE)
-_KG_RE = re.compile(_KG_UNIT_PAT, re.IGNORECASE)
+TON_RE = re.compile(_TON_UNIT_PAT, re.IGNORECASE)
+KG_RE = re.compile(_KG_UNIT_PAT, re.IGNORECASE)
 
 _NUM_PAT = r"(\d+(?:[.,]\d+)?)"
-_NUM_TON_RE = re.compile(
+NUM_TON_RE = re.compile(
     rf"(?<!\d){_NUM_PAT}\s*{_TON_AFTER_NUM_PAT}|{_TON_UNIT_PAT}\s*{_NUM_PAT}(?!\d)",
     re.IGNORECASE,
 )
-_NUM_KG_RE = re.compile(
+NUM_KG_RE = re.compile(
     rf"(?<!\d){_NUM_PAT}\s*{_KG_UNIT_PAT}|{_KG_UNIT_PAT}\s*{_NUM_PAT}(?!\d)",
     re.IGNORECASE,
 )
@@ -291,8 +291,8 @@ _UNAMBIGUOUS_TON_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 _TRAILING_NUM_LINE_RE = re.compile(rf"(?<!\d){_NUM_PAT}\s*$")
-_STANDALONE_TON_LINE_RE = re.compile(rf"^\s*{_TON_UNIT_PAT}\s*$", re.IGNORECASE)
-_STANDALONE_KG_LINE_RE = re.compile(rf"^\s*{_KG_UNIT_PAT}\s*$", re.IGNORECASE)
+STANDALONE_TON_LINE_RE = re.compile(rf"^\s*{_TON_UNIT_PAT}\s*$", re.IGNORECASE)
+STANDALONE_KG_LINE_RE = re.compile(rf"^\s*{_KG_UNIT_PAT}\s*$", re.IGNORECASE)
 
 
 def _canonical_unit_number(raw: str) -> str:
@@ -321,12 +321,12 @@ def _extract_number_unit_pairs(texts: Sequence[str]) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     for idx, line in enumerate(norm_lines):
         line_hit = False
-        for match in _NUM_TON_RE.finditer(line):
+        for match in NUM_TON_RE.finditer(line):
             num = match.group(1) or match.group(2)
             if num:
                 found.append((_canonical_unit_number(num), "ton"))
                 line_hit = True
-        for match in _NUM_KG_RE.finditer(line):
+        for match in NUM_KG_RE.finditer(line):
             num = match.group(1) or match.group(2)
             if num:
                 found.append((_canonical_unit_number(num), "kg"))
@@ -336,9 +336,9 @@ def _extract_number_unit_pairs(texts: Sequence[str]) -> list[tuple[str, str]]:
             trailing = _TRAILING_NUM_LINE_RE.search(line)
             if trailing:
                 nxt = norm_lines[idx + 1]
-                if _STANDALONE_TON_LINE_RE.match(nxt):
+                if STANDALONE_TON_LINE_RE.match(nxt):
                     found.append((_canonical_unit_number(trailing.group(1)), "ton"))
-                elif _STANDALONE_KG_LINE_RE.match(nxt):
+                elif STANDALONE_KG_LINE_RE.match(nxt):
                     found.append((_canonical_unit_number(trailing.group(1)), "kg"))
     return found
 
@@ -347,10 +347,10 @@ def check_row_unit_swap(source: str, target: str) -> str:
     """单行重量单位错换检查：吨↔公斤/kg 互换时返回中文原因，无误返回空串。"""
     src = unicodedata.normalize("NFKC", str(source or "")).translate(_ARABIC_DIGITS)
     dst = unicodedata.normalize("NFKC", str(target or "")).translate(_ARABIC_DIGITS)
-    src_has_ton = bool(_TON_RE.search(src) or _NUM_TON_RE.search(src))
-    src_has_kg = bool(_KG_RE.search(src) or _NUM_KG_RE.search(src))
-    dst_has_ton = bool(_TON_RE.search(dst) or _NUM_TON_RE.search(dst))
-    dst_has_kg = bool(_KG_RE.search(dst) or _NUM_KG_RE.search(dst))
+    src_has_ton = bool(TON_RE.search(src) or NUM_TON_RE.search(src))
+    src_has_kg = bool(KG_RE.search(src) or NUM_KG_RE.search(src))
+    dst_has_ton = bool(TON_RE.search(dst) or NUM_TON_RE.search(dst))
+    dst_has_kg = bool(KG_RE.search(dst) or NUM_KG_RE.search(dst))
 
     if src_has_ton and not src_has_kg and dst_has_kg and not dst_has_ton:
         return "原文单位为吨（ton/طن），译文误译为公斤/kg"
@@ -990,8 +990,8 @@ def verify_redrawn_page(
     )
     src_num_pool: list[str] = []
     if source_ocr_incomplete and extra_nums:
-        src_num_pool = list(missing_nums) + _DIGITS_ONLY_RE.findall(
-            _normalize_for_numbers("\n".join(str(t) for t in source_texts if t))
+        src_num_pool = list(missing_nums) + DIGITS_ONLY_RE.findall(
+            normalize_for_numbers("\n".join(str(t) for t in source_texts if t))
         )
     feedback_extra_nums = (
         [tok for tok in extra_nums if _is_near_number_mutation(tok, src_num_pool)]
