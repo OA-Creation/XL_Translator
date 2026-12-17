@@ -509,14 +509,31 @@ def test_cleanup_skips_stdout_close_while_reader_thread_alive(tmp_path: Path) ->
     assert closed == []
 
 
-def test_terminate_process_tree_windows_reaps_orphans_after_parent_exit() -> None:
-    """父进程（如 .cmd 包装的 cmd.exe）先退出时，按 ppid 与启动时间仍应回收遗留子进程。"""
+def test_terminate_process_tree_windows_reaps_orphans_after_parent_exit(tmp_path: Path) -> None:
+    """父进程（如 .cmd 包装的 cmd.exe）先退出时，仅回收命令行或可执行路径匹配本次代理的遗留子进程。"""
     terminated: list[int] = []
+    run_dir = tmp_path / "runtime" / "run-deadbeef1234"
+    proxy_bin = tmp_path / "plugins" / "subscription-proxy" / "cli-proxy-api.exe"
 
     class _FakeProc:
-        def __init__(self, pid: int, ppid: int, create_time: float, kids: list[_FakeProc] | None = None) -> None:
+        def __init__(
+            self,
+            pid: int,
+            ppid: int,
+            create_time: float,
+            *,
+            cmdline: list[str],
+            exe: str,
+            kids: list[_FakeProc] | None = None,
+        ) -> None:
             self.pid = pid
-            self.info = {"pid": pid, "ppid": ppid, "create_time": create_time}
+            self.info = {
+                "pid": pid,
+                "ppid": ppid,
+                "create_time": create_time,
+                "cmdline": cmdline,
+                "exe": exe,
+            }
             self._kids = kids or []
             self._running = True
 
@@ -539,17 +556,69 @@ def test_terminate_process_tree_windows_reaps_orphans_after_parent_exit() -> Non
         def poll(self) -> int:
             return 1
 
-    grandchild = _FakeProc(pid=4244, ppid=4243, create_time=1001.0)
-    child = _FakeProc(pid=4243, ppid=4242, create_time=1000.5, kids=[grandchild])
-    unrelated_old = _FakeProc(pid=4299, ppid=4242, create_time=900.0)
+    grandchild = _FakeProc(
+        pid=4244,
+        ppid=4243,
+        create_time=1001.0,
+        cmdline=["python.exe", "-c", "import time; time.sleep(120)"],
+        exe=r"C:\Python311\python.exe",
+    )
+    child_by_cmdline = _FakeProc(
+        pid=4243,
+        ppid=4242,
+        create_time=1000.5,
+        cmdline=["python.exe", "fake_proxy_impl.py", "-config", str(run_dir / "config.yaml")],
+        exe=r"C:\Python311\python.exe",
+        kids=[grandchild],
+    )
+    child_by_exe = _FakeProc(
+        pid=4245,
+        ppid=4242,
+        create_time=1000.6,
+        cmdline=[str(proxy_bin)],
+        exe=str(proxy_bin),
+    )
+    unrelated_old = _FakeProc(
+        pid=4299,
+        ppid=4242,
+        create_time=900.0,
+        cmdline=["python.exe", "-config", str(run_dir / "config.yaml")],
+        exe=r"C:\Python311\python.exe",
+    )
+    # 模拟 Windows 复用父 PID 4242 后由无关用户进程派生的子进程：ppid 与启动时间都匹配，但命令行与 exe 均不匹配。
+    unrelated_reused_pid = _FakeProc(
+        pid=4300,
+        ppid=4242,
+        create_time=1001.2,
+        cmdline=["notepad.exe", r"C:\Users\alice\Documents\notes.txt"],
+        exe=r"C:\Windows\System32\notepad.exe",
+    )
 
     with (
         patch.object(proxy_mod.psutil, "Process", side_effect=psutil.NoSuchProcess(4242)),
-        patch.object(proxy_mod.psutil, "process_iter", return_value=[child, unrelated_old]),
+        patch.object(
+            proxy_mod.psutil,
+            "process_iter",
+            return_value=[child_by_cmdline, child_by_exe, unrelated_old, unrelated_reused_pid],
+        ),
     ):
-        proxy_mod._terminate_process_tree_windows(_ExitedParent(), timeout=0.2, started_after=1000.0)  # type: ignore[arg-type]
+        proxy_mod._terminate_process_tree_windows(
+            _ExitedParent(),  # type: ignore[arg-type]
+            timeout=0.2,
+            started_after=1000.0,
+            runtime_dir=run_dir,
+            binary=proxy_bin,
+        )
 
-    assert sorted(terminated) == [4243, 4244]
+    assert sorted(terminated) == [4243, 4244, 4245]
+    assert 4300 not in terminated
+
+
+def test_find_orphaned_windows_children_never_kills_without_identity_anchor() -> None:
+    """既未提供 runtime_dir 也未提供 binary 时，不得仅凭 ppid 匹配回收任何进程。"""
+    with patch.object(proxy_mod.psutil, "process_iter") as iter_mock:
+        assert proxy_mod._find_orphaned_windows_children(4242, 1000.0) == []
+    iter_mock.assert_not_called()
 
 
 def test_proxy_host_reports_startup_crash_and_cleans_runtime_dir(tmp_path: Path) -> None:

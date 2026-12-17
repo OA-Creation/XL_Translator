@@ -359,17 +359,65 @@ def _terminate_process_tree_posix(process: subprocess.Popen[str], timeout: float
     _signal_group(signal.SIGKILL)
 
 
-def _find_orphaned_windows_children(parent_pid: int, started_after: float | None) -> list[psutil.Process]:
-    """父进程已先退出时，按 ppid 与启动时间兜底找回仍在运行的子进程树。"""
+def _normalize_windows_path(raw: str | Path | None) -> str:
+    if raw is None:
+        return ""
+    return str(raw).strip().replace("\\", "/").rstrip("/").lower()
+
+
+def _matches_proxy_process(
+    info: dict[str, Any],
+    *,
+    runtime_dir_norm: str,
+    binary_norm: str,
+) -> bool:
+    """确认候选进程属于本次受管代理实例，防止 Windows PID 复用误杀无关用户进程。"""
+    exe_raw = info.get("exe")
+    if binary_norm and isinstance(exe_raw, str) and exe_raw.strip():
+        if _normalize_windows_path(exe_raw) == binary_norm:
+            return True
+    cmdline = info.get("cmdline")
+    if runtime_dir_norm and isinstance(cmdline, (list, tuple)):
+        for arg in cmdline:
+            if not isinstance(arg, str) or not arg.strip():
+                continue
+            arg_norm = _normalize_windows_path(arg)
+            if (
+                arg_norm == runtime_dir_norm
+                or arg_norm.startswith(f"{runtime_dir_norm}/")
+                or f"={runtime_dir_norm}/" in arg_norm
+            ):
+                return True
+    return False
+
+
+def _find_orphaned_windows_children(
+    parent_pid: int,
+    started_after: float | None,
+    *,
+    runtime_dir: Path | None = None,
+    binary: Path | None = None,
+) -> list[psutil.Process]:
+    """父进程已先退出时，仅回收 ppid、启动时间与命令行/可执行路径均匹配本次代理的遗留子进程树。"""
+    runtime_dir_norm = _normalize_windows_path(runtime_dir)
+    binary_norm = _normalize_windows_path(binary)
+    if not runtime_dir_norm and not binary_norm:
+        return []
     found: dict[int, psutil.Process] = {}
     min_create_time = (started_after - 2.0) if started_after is not None else None
-    for proc in psutil.process_iter(["pid", "ppid", "create_time"]):
+    for proc in psutil.process_iter(["pid", "ppid", "create_time", "cmdline", "exe"]):
         try:
             info = proc.info
             if info.get("ppid") != parent_pid:
                 continue
             create_time = info.get("create_time")
             if min_create_time is not None and create_time is not None and float(create_time) < min_create_time:
+                continue
+            if not _matches_proxy_process(
+                info,
+                runtime_dir_norm=runtime_dir_norm,
+                binary_norm=binary_norm,
+            ):
                 continue
             found[proc.pid] = proc
             for grandchild in proc.children(recursive=True):
@@ -384,6 +432,8 @@ def _terminate_process_tree_windows(
     timeout: float,
     *,
     started_after: float | None = None,
+    runtime_dir: Path | None = None,
+    binary: Path | None = None,
 ) -> None:
     """Windows 上使用 psutil 枚举并回收代理进程及其全部派生子进程。"""
     descendants: list[psutil.Process] = []
@@ -391,7 +441,12 @@ def _terminate_process_tree_windows(
         descendants = psutil.Process(process.pid).children(recursive=True)
     except psutil.NoSuchProcess as exc:
         logger.debug(f"[订阅代理] 主进程 {process.pid} 已退出，改为按父 PID 扫描遗留子进程：{exc!r}")
-        descendants = _find_orphaned_windows_children(process.pid, started_after)
+        descendants = _find_orphaned_windows_children(
+            process.pid,
+            started_after,
+            runtime_dir=runtime_dir,
+            binary=binary,
+        )
     except psutil.Error as exc:
         logger.debug(f"[订阅代理] 获取子进程树失败（进程可能已退出）：{exc!r}")
 
@@ -443,10 +498,18 @@ def _terminate_process_tree(
     timeout: float,
     *,
     started_after: float | None = None,
+    runtime_dir: Path | None = None,
+    binary: Path | None = None,
 ) -> None:
     """优雅结束代理进程及其派生的全部子进程，超时后强制结束。"""
     if os.name == "nt":
-        _terminate_process_tree_windows(process, timeout, started_after=started_after)
+        _terminate_process_tree_windows(
+            process,
+            timeout,
+            started_after=started_after,
+            runtime_dir=runtime_dir,
+            binary=binary,
+        )
     else:
         _terminate_process_tree_posix(process, timeout)
 
@@ -479,6 +542,7 @@ class SubscriptionProxyHost:
         self._runtime_dir: Path | None = None
         self._started_at: float | None = None
         self._process_started_wall: float | None = None
+        self._process_binary: Path | None = None
         self._proxy_configured: bool = False
         self._output_lines: collections.deque[str] = collections.deque(maxlen=_OUTPUT_TAIL_LINES)
         self._reader_thread: threading.Thread | None = None
@@ -648,10 +712,12 @@ class SubscriptionProxyHost:
             # POSIX 独立进程组，便于停止时一次性向主进程及全部派生子进程发信号。
             popen_kwargs["start_new_session"] = True
         self._process_started_wall = time.time()
+        self._process_binary = binary
         try:
             process = subprocess.Popen(command, **popen_kwargs)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             self._process_started_wall = None
+            self._process_binary = None
             raise SubscriptionProxyError(f"无法启动订阅代理进程：{exc}") from exc
 
         self._process = process
@@ -697,17 +763,25 @@ class SubscriptionProxyHost:
         reader = self._reader_thread
         runtime_dir = self._runtime_dir
         started_after = self._process_started_wall
+        binary = self._process_binary
         self._process = None
         self._endpoint = None
         self._started_at = None
         self._process_started_wall = None
+        self._process_binary = None
         self._proxy_configured = False
         self._reader_thread = None
         self._runtime_dir = None
         self._secrets_to_hide = ()
 
         if process is not None:
-            _terminate_process_tree(process, timeout=timeout, started_after=started_after)
+            _terminate_process_tree(
+                process,
+                timeout=timeout,
+                started_after=started_after,
+                runtime_dir=runtime_dir,
+                binary=binary,
+            )
             if reader is not None and reader.is_alive():
                 reader.join(timeout=0.5)
             if process.stdout is not None:
