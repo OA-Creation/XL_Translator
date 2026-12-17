@@ -18,7 +18,7 @@ Privacy & safety guarantees:
   L2); any L1 memory entries only live inside :func:`core.parse_cache.task_scope`.
 - Tier B blobs are copied atomically into the caller's destination via
   :meth:`SharedParseCache.get_or_build_file_copy`.
-- ``TRANSLATOR_PARSE_CACHE=0`` (the default) bypasses the cache via the unified
+- Enabled by default; ``TRANSLATOR_PARSE_CACHE=0`` forces off and bypasses the cache via the unified
   :mod:`core.parse_cache` entry points.
 """
 
