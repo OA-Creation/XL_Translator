@@ -1043,6 +1043,7 @@ def test_word_route_skips_encryption_probe_when_cache_off(tmp_path, monkeypatch)
     assert pdf in probes
 
 
+@pytest.mark.timeout(60, method="thread")
 def test_corrupt_cached_page_png_is_dropped_and_rerendered(tmp_path):
     from settings import AppSettings
 
@@ -1083,7 +1084,10 @@ def test_corrupt_cached_page_png_is_dropped_and_rerendered(tmp_path):
 
         # The re-render stored a good copy again, which the next run uses.
         blobs = _find_png_blobs(cache.root)
-        assert len(blobs) == 1 and blobs[0].read_bytes() == good
+        assert len(blobs) == 1
+        actual_blob = blobs[0].read_bytes()
+        assert len(actual_blob) == len(good)
+        assert actual_blob == good
 
         # A valid PNG with the wrong pixel size is rejected and re-rendered as well.
         buf = BytesIO()

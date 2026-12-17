@@ -164,3 +164,52 @@ def test_registered_for_the_file_flow() -> None:
     # 修复（含排印规则）之后、定稿检查之前。
     file_rules = [rule.id for rule in REGISTRY if rule.scope is DedupScope.FILE]
     assert file_rules.index("Q7") < file_rules.index("R7.7") < file_rules.index("R5.11")
+
+
+def test_rewrite_run_waits_for_runner_thread_cleanup_before_returning() -> None:
+    """写回收到 DoneMsg 后要等执行器线程跑完 finally 收尾，避免 Windows 删除临时目录撞上 .store.lock。"""
+    import queue
+    import threading
+
+    from core.review_edit.rewrite import _run
+    from core.task_runner_messages import DoneMsg
+
+    finished = threading.Event()
+
+    class _SlowFinallyRunner:
+        def __init__(self) -> None:
+            self._queue: queue.Queue[object] = queue.Queue()
+            self._thread: threading.Thread | None = None
+
+        def start(self) -> None:
+            def _worker() -> None:
+                self._queue.put(
+                    DoneMsg(
+                        output_dir="",
+                        file_results=[],
+                        elapsed_sec=0.0,
+                        tm_hit_count=0,
+                        api_call_count=0,
+                    )
+                )
+                time.sleep(0.08)
+                finished.set()
+
+            self._thread = threading.Thread(target=_worker, daemon=True)
+            self._thread.start()
+
+        def stop(self) -> None:
+            return
+
+        def needs_poll(self) -> bool:
+            return (self._thread is not None and self._thread.is_alive()) or not self._queue.empty()
+
+        def get_message(self, timeout: float = 0.05):
+            try:
+                return self._queue.get(timeout=timeout)
+            except queue.Empty:
+                return None
+
+    msg = _run(_SlowFinallyRunner(), stop_requested=None)
+    assert isinstance(msg, DoneMsg)
+    assert finished.is_set()

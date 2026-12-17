@@ -807,7 +807,12 @@ class DiskParseStore:
             lock_path = root / ".prune.lock"
             if lock_path.is_symlink():
                 raise OSError("Parse cache prune lock cannot be a symlink")
-            flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+            flags = (
+                os.O_RDWR
+                | os.O_CREAT
+                | getattr(os, "O_BINARY", 0)
+                | getattr(os, "O_NOFOLLOW", 0)
+            )
             fd = os.open(lock_path, flags, 0o600)
             try:
                 if sys.platform == "win32":
@@ -1099,7 +1104,13 @@ class DiskParseStore:
         _ensure_private_dir(root, target.parent)
         tmp_name = f".{cache_key}.{os.getpid()}.{uuid.uuid4().hex}.part"
         tmp_path = target.parent / tmp_name
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        flags = (
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_EXCL
+            | getattr(os, "O_BINARY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+        )
         fd: int | None = None
         try:
             fd = os.open(tmp_path, flags, 0o600)

@@ -744,6 +744,36 @@ def test_windows_replace_retry_and_in_use_prune_skip(
     assert store.entry_count() == 0
 
 
+def test_atomic_blob_write_passes_o_binary_and_preserves_lf_bytes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Windows os.open() must include O_BINARY so 0x0A bytes are never expanded to CRLF."""
+    root = tmp_path / "parse-v1"
+    store = parse_cache.DiskParseStore(root=root)
+
+    has_native_o_binary = hasattr(os, "O_BINARY")
+    o_binary = getattr(os, "O_BINARY", 0x8000)
+    seen_flags: list[int] = []
+    real_open = os.open
+
+    def spy_open(path, flags, mode=0o777, *args, **kwargs):
+        seen_flags.append(flags)
+        actual_flags = flags if has_native_o_binary else (flags & ~o_binary)
+        return real_open(path, actual_flags, mode, *args, **kwargs)
+
+    if not has_native_o_binary:
+        monkeypatch.setattr(os, "O_BINARY", o_binary, raising=False)
+    monkeypatch.setattr(os, "open", spy_open)
+
+    payload = b"\x89PNG\r\n\x1a\nline1\nline2\n\x00\x0a\xff"
+    key = parse_cache.build_cache_key("pdf.page_png", "a" * 64, "v1")
+    target = store.put_bytes(key, namespace="pdf.page_png", tier=parse_cache.TIER_A, ext="png", data=payload)
+    assert target is not None
+    assert any(flag & o_binary for flag in seen_flags)
+    assert target.read_bytes() == payload
+    assert store.get_bytes(key) == payload
+
+
 def test_sqlite_wal_fallback_works_cleanly(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     root = tmp_path / "parse-v1"
     store = parse_cache.DiskParseStore(root=root)
