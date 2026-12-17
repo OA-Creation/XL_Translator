@@ -1,8 +1,8 @@
 # Translator 版本更新日志
 
-## V11.5.0
+## V11.4.1
 
-v11.4.0 已撤回，其全部改动均包含在 11.5.0 中。本版默认开启覆盖 Word、Excel、PPT、PDF、CAD 与格式扩展的共用两级解析缓存（#702–#704、#706、#717、#735–#737、#739–#742，`TRANSLATOR_PARSE_CACHE=0` 可关闭），云端 API 新增国内 7 家 Coding Plan / Token Plan 套餐预设（#691），修复 #43 PDF 图像翻译带水印扫描件漏检、数字错贴与幻觉句漏检（#723），并完成 CAD/PDF 格式模块化拆分与循环依赖/格式隔离棘轮检查。仍默认关、不随本版生效的开关：`tm_fuzzy_examples` 与 `subscription_accounts_enabled`（订阅账号登录 #661，未对用户开放；见 `docs/VERIFICATION_BATCHES.md` 与 `core/internal_switches.py`）。
+v11.4.0 已撤回，其全部改动均包含在 11.4.1 中。本版默认开启覆盖 Word、Excel、PPT、PDF、CAD 与格式扩展的共用两级解析缓存（#702–#704、#706、#717、#735–#737、#739–#742，`TRANSLATOR_PARSE_CACHE=0` 可关闭），云端 API 新增国内 7 家 Coding Plan / Token Plan 套餐预设（#691），修复 #43 PDF 图像翻译带水印扫描件漏检、数字错贴与幻觉句漏检（#723），并完成 CAD/PDF 格式模块化拆分与循环依赖/格式隔离棘轮检查。仍默认关、不随本版生效的开关：`tm_fuzzy_examples` 与 `subscription_accounts_enabled`（订阅账号登录 #661，未对用户开放；见 `docs/VERIFICATION_BATCHES.md` 与 `core/internal_switches.py`）。
 
 **新功能**
 - **共用解析缓存默认开启**（#702、#703、#704、#706、#716、#717、#735–#737、#739–#742）：新增 L1 内存 + L2 本地内容寻址磁盘解析缓存（默认 2.5 GiB 分层配额自动淘汰、带密码保护的加密文件禁盘），覆盖 CAD 读取与格式转换、PDF 页面分类 / OCR / 转换 / 页图渲染、Word / Excel / PPT 解析转换及格式扩展；扫描、打开、重译、续译与复核改字复用缓存提速且输出逐字节一致；`core/maintenance.py` 支持清理缓存并在「完整本地重置」时一并清除。
