@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import shutil
 import unicodedata
@@ -35,10 +36,13 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from core.pdf_image_number_guard import (
     PageTextCheckContext,
     RedrawnPageVerdict,
+    _COMMA_PAIR_RE,
     _DIGITS_ONLY_RE,
     _KG_RE,
     _NUM_KG_RE,
     _NUM_TON_RE,
+    _STANDALONE_KG_LINE_RE,
+    _STANDALONE_TON_LINE_RE,
     _TON_RE,
     _normalize_for_numbers,
     _strict_num_key,
@@ -51,6 +55,8 @@ logger = logging.getLogger(__name__)
 
 OCR_TARGET_LONG_EDGE = 2200.0
 MAX_IMAGE_REDRAW_ATTEMPTS = 3
+FAINT_WATERMARK_PIXEL_RATIO = 0.14
+WATERMARK_INK_LUMA_CUTOFF = 155
 _NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,/:]\d+)*")
 _NON_ALNUM_RE = re.compile(r"[^\w\u3400-\u9fff\u0600-\u06ff]+")
 _RTL_CHAR_RE = re.compile(r"[\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
@@ -195,6 +201,7 @@ class OcrItem:
     unsure_numeric: bool = False
     ocr_vision_digit_conflict: bool = False
     is_watermark: bool = False
+    vertical_unit_text: str = ""
 
 
 @dataclass(frozen=True)
@@ -737,7 +744,7 @@ def _is_watermark_candidate(
     norm_key = _norm_label_cmp(text)
     if norm_key and norm_key in approved_norm_keys:
         return False
-    if _extract_number_tokens(text):
+    if _extract_number_tokens(text) or _detect_unit_kind(text):
         return False
     img_w, img_h = gray.size
     bw = box[2] - box[0]
@@ -762,6 +769,80 @@ def _is_watermark_candidate(
     return False
 
 
+def _faint_watermark_pixel_ratio(gray: Image.Image) -> float:
+    """估算页面中淡灰水印/底纹像素（灰度 155..235）占比，供判断是否触发去水印深墨补检。"""
+    w, h = gray.size
+    if w <= 0 or h <= 0:
+        return 0.0
+    long_edge = max(w, h)
+    sample = gray.resize((max(1, round(w * 600.0 / long_edge)), max(1, round(h * 600.0 / long_edge))), Image.Resampling.BILINEAR) if long_edge > 600 else gray
+    hist = sample.histogram()[:256]
+    total = sum(hist)
+    return (sum(hist[WATERMARK_INK_LUMA_CUTOFF:236]) / float(total)) if total > 0 else 0.0
+
+
+def _has_faint_watermark(gray: Image.Image, items: Sequence[OcrItem] = ()) -> bool:
+    """只在检测到淡灰水印的页触发去水印深墨通道 OCR（无水印电子排版页零触发）。"""
+    return any(it.is_watermark for it in items) or _faint_watermark_pixel_ratio(gray) >= FAINT_WATERMARK_PIXEL_RATIO
+
+
+def _merge_missing_ocr_rows(base_rows: list[dict[str, Any]], extra_rows: Sequence[dict[str, Any]], *, origin_tag: str) -> None:
+    """将去水印深墨通道新检出或补齐更长数字的文本框并入 raw_rows。"""
+    for nr in extra_rows:
+        ntxt = str(nr.get("source_text") or "").strip()
+        nbox = nr.get("display_box")
+        if not ntxt or not _box_valid(nbox):
+            continue
+        nbox_t = (float(nbox[0]), float(nbox[1]), float(nbox[2]), float(nbox[3]))
+        n_nums = _extract_all_number_tokens(ntxt)
+        matched = False
+        for er in base_rows:
+            er_box = er["display_box"]
+            if _box_iou(er_box, nbox_t) >= 0.35 or _box_overlap_ratio(er_box, nbox_t) >= 0.50:
+                er_nums = _extract_all_number_tokens(er["source_text"])
+                if n_nums and er_nums and any(_is_truncated_token_of(et, nt) for et in er_nums for nt in n_nums):
+                    er["source_text"] = ntxt
+                matched = True
+                break
+        if not matched and (n_nums or _detect_unit_kind(ntxt) or len(_norm_label_cmp(ntxt)) >= 2):
+            base_rows.append({**nr, "display_box": nbox_t, "origin": origin_tag})
+
+
+def augment_watermark_ocr_rows(
+    gray: Image.Image,
+    rows: list[dict[str, Any]],
+    ocr_reader: Callable[..., list[dict]],
+    *,
+    packs: tuple[str, ...] = (),
+    own: str = "",
+) -> list[dict[str, Any]]:
+    """若检测到淡灰水印，补跑一次深墨通道 OCR 并合并新检出的文字框（无水印页零额外调用）。"""
+    if not _has_faint_watermark(gray):
+        return rows
+    ink_gray = gray.point([255 if i >= WATERMARK_INK_LUMA_CUTOFF else i for i in range(256)])
+    extra = ocr_reader(ink_gray, None, packs=packs, own=own) if packs else ocr_reader(ink_gray)
+    base: list[dict[str, Any]] = [
+        {**r, "source_text": str(r.get("source_text") or "").strip(), "display_box": tuple(float(v) for v in r["display_box"][:4])}
+        for r in rows
+        if isinstance(r, dict) and str(r.get("source_text") or "").strip() and _box_valid(r.get("display_box"))
+    ]
+    _merge_missing_ocr_rows(base, extra or (), origin_tag="ocr_watermark_ink")
+    return base
+
+
+def build_redrawn_verify_lines(rows: Sequence[dict[str, Any]], img_size: tuple[int, int]) -> list[str]:
+    """在原有行合并结果上补充竖排单位归并（如 22.731 公斤）与破折号逻辑整行（不改变原有正常行拼接）。"""
+    lines = merge_ocr_rows_to_lines(rows)
+    items = _build_items_from_ocr_rows(rows, img_size)
+    for it in items:
+        if not it.is_watermark and it.vertical_unit_text and it.vertical_unit_text not in lines:
+            lines.append(it.vertical_unit_text)
+    for ltxt, _ in _build_logical_sentence_lines(items, img_size[0]):
+        if ltxt not in lines:
+            lines.append(ltxt)
+    return lines
+
+
 def extract_ocr_items(
     image: Image.Image,
     ocr_reader: Callable[..., list[dict]],
@@ -773,6 +854,7 @@ def extract_ocr_items(
     approved_targets: Sequence[str] = (),
     also_default_digits: bool = False,
     watermark_require_target_script: bool = False,
+    watermark_ink_hint: bool = False,
 ) -> list[OcrItem]:
     """对单张页面图像做 OCR 并聚合成行级 OcrItem（含紧贴子框、标签归属与水印识别）。"""
     gray = image.convert("L")
@@ -843,6 +925,18 @@ def extract_ocr_items(
                 if not matched_existing:
                     dr["origin"] = "ocr_digit_pass"
                     raw_rows.append(dr)
+
+    # 仅在检测到淡灰水印的页补跑一次去水印深墨通道 OCR（淡灰 >=155 推白），捞回被斜水印压住的表格数字/单位
+    approved_norm_keys_pre = {_norm_label_cmp(t) for t in approved_targets if _norm_label_cmp(t)}
+    has_wm_box = any(
+        _is_watermark_candidate(gray, str(r["source_text"]), r["display_box"], approved_norm_keys=approved_norm_keys_pre, require_target_script=watermark_require_target_script)
+        for r in raw_rows
+    )
+    if watermark_ink_hint or has_wm_box or _faint_watermark_pixel_ratio(gray) >= FAINT_WATERMARK_PIXEL_RATIO:
+        ink_gray = gray.point([255 if i >= WATERMARK_INK_LUMA_CUTOFF else i for i in range(256)])
+        ink_packs = () if (also_default_digits and packs) else packs
+        ink_own = "" if not ink_packs else own
+        _merge_missing_ocr_rows(raw_rows, _run_ocr_on_image(ink_gray, ocr_reader, packs=ink_packs, own=ink_own), origin_tag="ocr_watermark_ink")
 
     # 合并预读阶段留下的原生 PDF 文字层 / 视觉模型确认框（折算到 image.size）
     if extra_rows and extra_page_size and extra_page_size[0] > 0 and extra_page_size[1] > 0:
@@ -993,6 +1087,7 @@ def extract_ocr_items(
         )
 
     _attach_neighbor_labels(items)
+    _attach_vertical_units(items)
     return items
 
 
@@ -1089,6 +1184,99 @@ def _attach_neighbor_labels(items: list[OcrItem]) -> None:
             it.label_key = best_cand.label_key or _canonical_label_key(best_cand.text)
 
 
+def _attach_vertical_units(items: list[OcrItem]) -> None:
+    """将多列表格中竖排拆成上下两行的独立重量单位（如 22.731 上 + 公斤 下、22735 上 + KG 下）按几何同列归并。"""
+    for u_it in items:
+        if u_it.is_watermark or u_it.rotation % 180 != 0 or u_it.numbers:
+            continue
+        norm = _normalize_for_numbers(u_it.text).strip()
+        u_kind = "ton" if _STANDALONE_TON_LINE_RE.match(norm) else ("kg" if _STANDALONE_KG_LINE_RE.match(norm) else "")
+        if not u_kind:
+            continue
+        ux0, uy0, ux1, uy1 = u_it.box
+        uw, uh, uxc = max(8.0, ux1 - ux0), max(8.0, uy1 - uy0), (ux0 + ux1) * 0.5
+        best_vgap, best_num = float("inf"), None
+        for n_it in items:
+            if n_it is u_it or n_it.is_watermark or n_it.rotation % 180 != 0 or not n_it.numbers or n_it.unit_kind:
+                continue
+            nx0, ny0, nx1, ny1 = n_it.box
+            nw, nh = max(8.0, nx1 - nx0), max(8.0, ny1 - ny0)
+            vgap = uy0 - ny1
+            if ny1 > uy0 + 4.0 or vgap > 1.8 * max(nh, uh):
+                continue
+            if min(nx1, ux1) - max(nx0, ux0) >= -0.35 * max(nw, uw) and abs((nx0 + nx1) * 0.5 - uxc) <= 0.65 * max(nw, uw):
+                if vgap < best_vgap:
+                    best_vgap, best_num = vgap, n_it
+        if best_num is not None:
+            best_num.unit_kind = u_kind
+            best_num.vertical_unit_text = f"{best_num.text} {u_it.text.strip()}"
+
+
+def _build_logical_sentence_lines(items: Sequence[OcrItem], img_w: int) -> list[tuple[str, tuple[float, float, float, float]]]:
+    """把同一水平行上被破折号或较宽间隔拆散的短句段聚合成逻辑整行（仅用于自造句检测与定位）。"""
+    horiz = [
+        it for it in items
+        if not it.is_watermark and it.rotation % 180 == 0 and it.text.strip()
+        and not _STANDALONE_SINGLE_VALUE_RE.match(_normalize_for_numbers(it.text).strip())
+    ]
+    if len(horiz) < 2:
+        return []
+    horiz.sort(key=lambda it: ((it.box[1] + it.box[3]) * 0.5, it.box[0]))
+    rows: list[list[OcrItem]] = []
+    for it in horiz:
+        h, yc = max(4.0, it.box[3] - it.box[1]), (it.box[1] + it.box[3]) * 0.5
+        placed = False
+        for row in reversed(rows[-6:]):
+            ry0, ry1 = min(x.box[1] for x in row), max(x.box[3] for x in row)
+            rh = max(4.0, ry1 - ry0)
+            if max(h, rh) <= 1.8 * min(h, rh) and abs(yc - (ry0 + ry1) * 0.5) <= 0.45 * min(h, rh):
+                row.append(it)
+                placed = True
+                break
+        if not placed:
+            rows.append([it])
+
+    logical: list[tuple[str, tuple[float, float, float, float]]] = []
+    for row in rows:
+        if not (2 <= len(row) <= 5):
+            continue
+        row.sort(key=lambda it: it.box[0])
+        if (
+            sum(1 for it in row if not it.numbers and (it.label_key or _SERIAL_COL_HEADER_RE.match(it.text.strip()))) >= 2
+            or sum(1 for it in row if it.numbers and not _norm_label_cmp(it.text)) >= 2
+        ):
+            continue
+        gap_limit = max(6.5 * max(max(8.0, it.box[3] - it.box[1]) for it in row), float(img_w) * 0.12)
+        if any((row[i + 1].box[0] - row[i].box[2]) > gap_limit for i in range(len(row) - 1)):
+            continue
+        logical.append((
+            " —— ".join(it.text.strip() for it in row),
+            (min(it.box[0] for it in row), min(it.box[1] for it in row), max(it.box[2] for it in row), max(it.box[3] for it in row)),
+        ))
+    return logical
+
+
+def _locate_sentence_box(
+    sent: str, items: Sequence[OcrItem], logical_lines: Sequence[tuple[str, tuple[float, float, float, float]]]
+) -> tuple[float, float, float, float] | None:
+    sent_key = _norm_label_cmp(sent)
+    if not sent_key:
+        return None
+    for ltxt, lbox in logical_lines:
+        if len(lk := _norm_label_cmp(ltxt)) >= 6 and sent_key == lk:
+            return lbox
+    for it in items:
+        if not it.is_watermark and len(ik := _norm_label_cmp(it.text)) >= 6 and (sent_key == ik or sent_key in ik):
+            return it.box
+    for ltxt, lbox in logical_lines:
+        if len(lk := _norm_label_cmp(ltxt)) >= 6 and (sent_key in lk or lk in sent_key):
+            return lbox
+    for it in items:
+        if not it.is_watermark and len(ik := _norm_label_cmp(it.text)) >= 6 and ik in sent_key:
+            return it.box
+    return None
+
+
 # ── 步骤 2：按内容与标签配对（不依赖坐标） ───────────────────────────────────
 
 
@@ -1153,7 +1341,7 @@ def _is_truncated_token_of(short_tok: str, full_tok: str) -> bool:
     if ("." in sk) != ("." in fk):
         return False
     if "." in sk:
-        return len(fk) > len(sk) and fk.startswith(sk)
+        return len(fk) > len(sk) and (fk.startswith(sk) or (len(_digits_only(sk)) >= 3 and sk in fk))
     sd = _digits_only(sk)
     fd = _digits_only(fk)
     return len(sd) >= 2 and len(fd) > len(sd) and (fd.startswith(sd) or fd.endswith(sd))
@@ -1357,63 +1545,74 @@ def plan_ocr_replacements(
                 resolved_extra.add(_strict_num_key(tok))
 
     # ── 2b. 近似数字配对（差 1–2 位或截断，如 22735 ↔ 22738、7027185045 ↔ 702718504）
-    # 同一个源数值允许修补译图里重复出现的多个错写副本（例如 702718504 在译图出现两处）。
-    # 只允许确实在译图里缺失的源数字（按严格小数键判断：22.735 ≠ 22735）参与跨位置近似配对；
-    # 若某个源数字（例如商业登记号 32738）已在译图完好出现、并不缺失，绝不能拿去误覆盖另一列里
-    # 恰好相差 1 位的错数（如 22738 KG）。
-    redrawn_num_keys = {
-        _strict_num_key(t)
-        for r in redrawn_items
-        if not r.is_watermark
-        for t in _item_raw_number_tokens(r)
-    }
-    source_num_keys = {
-        _strict_num_key(t)
-        for s in source_items
-        if not s.is_watermark
-        for t in _item_raw_number_tokens(s)
-    }
-    near_candidates: list[tuple[int, int, int, str, str]] = []
+    # 硬护栏：标签/单位互斥拦截；多源平局/歧义拒贴；禁止源项复用；源裁剪框含未识别超宽标签或 OCR 截断短串拒贴。
+    redrawn_num_keys = {_strict_num_key(t) for r in redrawn_items if not r.is_watermark for t in _item_raw_number_tokens(r)}
+    source_num_keys = {_strict_num_key(t) for s in source_items if not s.is_watermark for t in _item_raw_number_tokens(s)}
+    cands_by_ri: dict[int, list[tuple[Any, ...]]] = {}
     for si, s_item in enumerate(source_items):
         if si in used_src or s_item.is_watermark or not s_item.numbers or s_item.rotation % 180 != 0:
             continue
         s_missing = [
             t for t in s_item.numbers
-            if _strict_num_key(t) not in redrawn_num_keys
-            or any(_strict_num_key(t) == _strict_num_key(m) for m in missing_tokens)
+            if _strict_num_key(t) not in redrawn_num_keys or any(_strict_num_key(t) == _strict_num_key(m) for m in missing_tokens)
         ]
         if not s_missing:
             continue
+        s_lk = s_item.label_key or _canonical_label_key(_column_header_above(s_item, source_items))
+        sxc, syc = (s_item.box[0] + s_item.box[2]) * 0.5 / max(1, src_w), (s_item.box[1] + s_item.box[3]) * 0.5 / max(1, src_h)
         for ri, r_item in enumerate(redrawn_items):
             if ri in used_red or r_item.is_watermark or not r_item.numbers or r_item.rotation % 180 != 0:
                 continue
+            r_lk = r_item.label_key or _canonical_label_key(_column_header_above(r_item, redrawn_items))
+            if (s_lk and r_lk and s_lk != r_lk) or (s_item.unit_kind and r_item.unit_kind and s_item.unit_kind != r_item.unit_kind):
+                continue
+            rxc, ryc = (r_item.box[0] + r_item.box[2]) * 0.5 / max(1, red_w), (r_item.box[1] + r_item.box[3]) * 0.5 / max(1, red_h)
+            dy, rel_dist = abs(syc - ryc), math.hypot(sxc - rxc, syc - ryc)
+            lbl_ok = _labels_match(s_item, r_item, translation_pairs) or bool(s_lk and s_lk == r_lk)
             for st in s_missing:
+                sd_len = len(_digits_only(st))
                 for rt in r_item.numbers:
-                    # 译图里的数字本身已是源页有效原值（如 22.735）时，绝不用别的残缺读数（如 22.73）覆盖它
                     if _strict_num_key(rt) in source_num_keys:
                         continue
                     dist = number_pair_distance(st, rt)
-                    if dist is not None:
-                        near_candidates.append((dist, si, ri, st, rt))
-    near_candidates.sort(key=lambda x: (x[0], -len(_digits_only(x[3]))))
-    used_src_by_near: set[int] = set()
-    for _dist, si, ri, st, rt in near_candidates:
-        if ri in used_red:
+                    if dist is None:
+                        continue
+                    src_crop = _compute_value_box(s_item.text, s_item.box, s_item.parts, None, st)
+                    dst_crop = _compute_value_box(r_item.text, r_item.box, r_item.parts, None, rt)
+                    src_aspect = max(1.0, src_crop[2] - src_crop[0]) / max(1.0, src_crop[3] - src_crop[1])
+                    dst_aspect = max(1.0, dst_crop[2] - dst_crop[0]) / max(1.0, dst_crop[3] - dst_crop[1])
+                    overwide = src_aspect > max(4.2, len(st) * 1.15) and (src_aspect > dst_aspect * 1.8 or src_aspect > 6.0)
+                    far_unlabeled = (not lbl_ok) and sd_len <= 6 and (dy > 0.14 or (rel_dist > 0.30 and dy > 0.08))
+                    unit_far = (bool(s_item.unit_kind) != bool(r_item.unit_kind)) and not lbl_ok and rel_dist > 0.12
+                    ocr_truncated_src = s_item.origin != "native" and _is_truncated_token_of(st, rt)
+                    cands_by_ri.setdefault(ri, []).append(
+                        (0 if lbl_ok else 1, dist, rel_dist, -sd_len, si, ri, st, rt, src_crop, dst_crop, not (overwide or far_unlabeled or unit_far or ocr_truncated_src))
+                    )
+
+    chosen_near: list[tuple[Any, ...]] = []
+    for r_cands in cands_by_ri.values():
+        r_cands.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+        best = r_cands[0]
+        if not best[10]:
             continue
-        s_item = source_items[si]
-        r_item = redrawn_items[ri]
+        distinct_others = [c for c in r_cands[1:] if c[4] != best[4]]
+        if distinct_others and best[0] != 0:
+            second = distinct_others[0]
+            if second[1] == best[1] or (second[1] == best[1] + 1 and len(_digits_only(best[7])) <= 6 and second[2] + 0.05 < best[2]):
+                continue
+        if distinct_others and best[0] == 0 and distinct_others[0][0] == 0 and distinct_others[0][1] == best[1]:
+            continue
+        chosen_near.append(best[:10])
+
+    chosen_near.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+    used_src_by_near: set[int] = set()
+    for _lm, _dist, _rdist, _nlen, si, ri, st, rt, src_crop, dst_crop in chosen_near:
+        if si in used_src_by_near or ri in used_red:
+            continue
+        s_item, r_item = source_items[si], redrawn_items[ri]
         used_src_by_near.add(si)
         used_red.add(ri)
-        ops.append(
-            PatchOp(
-                kind="number",
-                source_value=st,
-                printed_value=rt,
-                src_box=_compute_value_box(s_item.text, s_item.box, s_item.parts, None, st),
-                dst_box=_compute_value_box(r_item.text, r_item.box, r_item.parts, None, rt),
-                label=s_item.label_key or r_item.label_key or s_item.label_text,
-            )
-        )
+        ops.append(PatchOp("number", st, rt, src_crop, dst_crop, s_item.label_key or r_item.label_key or s_item.label_text))
         resolved_missing.add(_strict_num_key(st))
         resolved_extra.add(_strict_num_key(rt))
     used_src.update(used_src_by_near)
@@ -1445,6 +1644,8 @@ def plan_ocr_replacements(
                 and any(_strict_num_key(t) == _strict_num_key(m) for m in missing_tokens)
             ]
             if s_miss:
+                if s_item.origin != "native" and _is_truncated_token_of(s_miss[0], r_bad_toks[0]):
+                    continue
                 matched_si = si
                 matched_st = s_miss[0]
                 break
@@ -1637,18 +1838,9 @@ def plan_ocr_replacements(
                 )
             )
 
+    logical_red_lines = _build_logical_sentence_lines(redrawn_items, red_w)
     for sent in verdict.invented_sentences:
-        sent_key = _norm_label_cmp(sent)
-        matched_box = next(
-            (
-                r_item.box for r_item in redrawn_items
-                if not r_item.is_watermark
-                and sent_key
-                and len(_norm_label_cmp(r_item.text)) >= 6
-                and (sent_key in _norm_label_cmp(r_item.text) or _norm_label_cmp(r_item.text) in sent_key)
-            ),
-            None,
-        )
+        matched_box = _locate_sentence_box(sent, redrawn_items, logical_red_lines)
         unfixed.append(
             ReviewSpot(
                 source_value="（原文无此句）",
@@ -2051,7 +2243,7 @@ def _dedupe_spots(spots: Sequence[ReviewSpot]) -> list[ReviewSpot]:
         s_src = sp.source_value.strip()
         s_prt = sp.printed_value.strip()
         is_dup = False
-        for ex in out:
+        for idx, ex in enumerate(out):
             same_pair = ex.source_value.strip() == s_src and ex.printed_value.strip() == s_prt
             if sp.box_px is None or ex.box_px is None:
                 if same_pair:
@@ -2063,6 +2255,11 @@ def _dedupe_spots(spots: Sequence[ReviewSpot]) -> list[ReviewSpot]:
                     is_dup = True
                     break
                 if ov >= 0.70 and ex.printed_value.strip() == s_prt:
+                    is_dup = True
+                    break
+                if ov >= 0.70 and sp.kind == "invented_sentence" and ex.kind == "invented_sentence":
+                    if len(s_prt) > len(ex.printed_value.strip()):
+                        out[idx] = sp
                     is_dup = True
                     break
         if not is_dup:
@@ -2174,30 +2371,41 @@ def _build_items_from_ocr_rows(
             )
         )
     _attach_neighbor_labels(items)
+    _attach_vertical_units(items)
     return items
 
 
 def _collect_source_number_baseline(
     source_texts: Sequence[str],
     source_items: Sequence[OcrItem],
-) -> tuple[set[str], set[str], Counter[str], set[tuple[str, str]], set[str]]:
+) -> tuple[set[str], set[str], Counter[str], set[tuple[str, str]], set[str], Counter[str]]:
     """从源页文本与源图 OCR 框构建核对基线。
 
-    返回 ``(multi_keys, date_parts, single_counts, label_singles, label_has_multi)``：
+    返回 ``(multi_keys, date_parts, single_counts, label_singles, label_has_multi, multi_counts)``：
     - ``multi_keys``：源页所有 >=2 位数字/小数严格键、斜杠/冒号子段及相邻拼接串（如电话号）；
     - ``date_parts``：源页日期里拆出的年/月/日数字（含去前导零，如 05→5）；
     - ``single_counts``：源页独立单位数字 0–9 的出现次数（取 source_texts 与 source_items 的逐数字最大值）；
     - ``label_singles``：源页明确在某标签下出现的 ``(label_key, digit)``；
-    - ``label_has_multi``：源页某标签下存在多位数/小数的 ``label_key`` 集合。
+    - ``label_has_multi``：源页某标签下存在多位数/小数的 ``label_key`` 集合；
+    - ``multi_counts``：源页每个 >=4 位数字或小数的独立出现次数（防错贴/重复印错隐身）。
     """
     multi_keys: set[str] = set()
     date_parts: set[str] = set()
     text_single_counts: Counter[str] = Counter()
     item_single_counts: Counter[str] = Counter()
+    text_multi_counts: Counter[str] = Counter()
+    item_multi_counts: Counter[str] = Counter()
+    seen_src_item_boxes: dict[str, list[tuple[float, float, float, float]]] = {}
     label_singles: set[tuple[str, str]] = set()
     label_has_multi: set[str] = set()
 
-    def _ingest_text(raw: str, counter: Counter[str], label_key: str = "") -> None:
+    def _ingest_text(
+        raw: str,
+        counter: Counter[str],
+        multi_counter: Counter[str],
+        label_key: str = "",
+        item_box: tuple[float, float, float, float] | None = None,
+    ) -> None:
         norm = _normalize_for_numbers(raw)
         if not norm:
             return
@@ -2207,6 +2415,13 @@ def _collect_source_number_baseline(
                 multi_keys.add(tk)
                 if label_key:
                     label_has_multi.add(label_key)
+                if len(_digits_only(tk)) >= 4 or "." in tk:
+                    if item_box is not None:
+                        prev_boxes = seen_src_item_boxes.setdefault(tk, [])
+                        if any(_box_overlap_ratio(item_box, pb) >= 0.45 for pb in prev_boxes):
+                            continue
+                        prev_boxes.append(item_box)
+                    multi_counter[tk] += 1
         raw_parts = _DIGITS_ONLY_RE.findall(norm)
         for p in raw_parts:
             if len(p) >= 2:
@@ -2245,17 +2460,20 @@ def _collect_source_number_baseline(
     for stxt in source_texts:
         lbl_txt, _ = _split_inline_label_and_value(stxt)
         lkey = _canonical_label_key(lbl_txt) or _canonical_label_key(stxt)
-        _ingest_text(stxt, text_single_counts, lkey)
+        _ingest_text(stxt, text_single_counts, text_multi_counts, lkey)
 
     for si in source_items:
         if si.is_watermark:
             continue
-        _ingest_text(si.text, item_single_counts, si.label_key)
+        _ingest_text(si.text, item_single_counts, item_multi_counts, si.label_key, si.box)
 
     single_counts: Counter[str] = Counter()
     for d in set(text_single_counts) | set(item_single_counts):
         single_counts[d] = max(text_single_counts[d], item_single_counts[d])
-    return multi_keys, date_parts, single_counts, label_singles, label_has_multi
+    multi_counts: Counter[str] = Counter()
+    for k in set(text_multi_counts) | set(item_multi_counts):
+        multi_counts[k] = max(text_multi_counts[k], item_multi_counts[k])
+    return multi_keys, date_parts, single_counts, label_singles, label_has_multi, multi_counts
 
 
 def _is_page_number_box(text: str, box: tuple[float, float, float, float], img_h: int) -> bool:
@@ -2441,16 +2659,22 @@ def find_unverified_printed_numbers(
     if not non_wm:
         return []
 
-    _img_w, img_h = img_size
-    source_multi_keys, source_date_parts, source_single_counts, source_label_singles, source_label_has_multi = (
-        _collect_source_number_baseline(source_texts, source_items)
-    )
-    redrawn_multi_keys = {
-        _strict_num_key(t)
+    img_w, img_h = img_size
+    (
+        source_multi_keys,
+        source_date_parts,
+        source_single_counts,
+        source_label_singles,
+        source_label_has_multi,
+        source_multi_counts,
+    ) = _collect_source_number_baseline(source_texts, source_items)
+    src_joined_norm = "\n".join(_normalize_for_numbers(t) for t in source_texts if t)
+    redrawn_multi_boxes: list[tuple[str, tuple[float, float, float, float]]] = [
+        (_strict_num_key(t), it.box)
         for it in non_wm
         for t in _item_raw_number_tokens(it)
         if len(_digits_only(t)) >= 2 or "." in t
-    }
+    ]
 
     horiz_heights = sorted(
         max(6.0, it.box[3] - it.box[1])
@@ -2472,6 +2696,7 @@ def find_unverified_printed_numbers(
         return False
 
     found_spots: list[ReviewSpot] = []
+    dst_multi_occs: dict[str, list[tuple[str, tuple[float, float, float, float], OcrItem]]] = {}
 
     # 1. 多位数字与小数反查（兜底未被 compare_numbers 覆盖的译图凭空数字）
     for it in non_wm:
@@ -2485,7 +2710,15 @@ def find_unverified_printed_numbers(
             td = _digits_only(tok)
             if not tk or not td:
                 continue
+            tok_box = _compute_value_box(it.text, it.box, it.parts, None, tok)
             if tk in source_multi_keys or tok in source_date_parts or td in source_date_parts:
+                if (len(td) >= 4 or "." in tk) and tk in source_multi_keys:
+                    occs = dst_multi_occs.setdefault(tk, [])
+                    if not any(_box_overlap_ratio(tok_box, ob) >= 0.45 for _, ob, _ in occs):
+                        occs.append((tok, tok_box, it))
+                continue
+            cm = _COMMA_PAIR_RE.match(tok)
+            if cm and src_joined_norm and re.search(rf"(?<!\d){cm.group(1)}\s*,\s*{cm.group(2)}(?!\d)", src_joined_norm):
                 continue
             if page_number > 0 and td == str(page_number) and _is_page_number_box(it.text, it.box, img_h):
                 continue
@@ -2498,10 +2731,12 @@ def find_unverified_printed_numbers(
                 for p in sub_parts
             ):
                 continue
-            # 完整原文数字已在译图完好存在时，截断子串属于 OCR 拆块，不判为凭空数字
+            # 仅当同一重叠位置存在更长原文数字时视作 OCR 拆块豁免；跨位置的残缺小数/编号绝不豁免
             if len(td) >= 4 and any(
-                _is_truncated_token_of(tok, rk) and rk in source_multi_keys
-                for rk in redrawn_multi_keys
+                _is_truncated_token_of(tok, rk)
+                and rk in source_multi_keys
+                and _box_overlap_ratio(tok_box, rbox) >= 0.45
+                for rk, rbox in redrawn_multi_boxes
             ):
                 continue
             # 2–3 位紧邻 OCR 易混字母（如 (+96S) 实为 (+965)）属于 OCR 字形噪声，不判为凭空数字
@@ -2512,7 +2747,6 @@ def find_unverified_printed_numbers(
                 for m in _ALNUM_CONFUSABLE_RE.finditer(norm)
             ):
                 continue
-            tok_box = _compute_value_box(it.text, it.box, it.parts, None, tok)
             if _already_covered(tok, tok_box):
                 continue
             col_lbl = _column_header_above(it, non_wm)
@@ -2523,6 +2757,58 @@ def find_unverified_printed_numbers(
                     printed_value=tok,
                     reason=reason,
                     box_px=tok_box,
+                    kind="unverified_number",
+                    severity="error",
+                )
+            )
+
+    # 1b. 方案 B 兜底：>=4 位非年份整数在译图出现次数多于原文，或原文仅 1 次的小数被跨标签重复印出时，标出多余位置
+    src_boxes_by_key: dict[str, list[tuple[tuple[float, float, float, float], str]]] = {}
+    src_max_x = max((si.box[2] for si in source_items if not si.is_watermark), default=float(max(1, img_w)))
+    src_max_y = max((si.box[3] for si in source_items if not si.is_watermark), default=float(max(1, img_h)))
+    for si in source_items:
+        if si.is_watermark:
+            continue
+        s_lk = si.label_key or _canonical_label_key(_column_header_above(si, source_items))
+        for st in si.numbers:
+            stk = _strict_num_key(st)
+            if stk and (len(_digits_only(stk)) >= 4 or "." in stk):
+                src_boxes_by_key.setdefault(stk, []).append((si.box, s_lk))
+    for tk, occs in dst_multi_occs.items():
+        src_cnt = source_multi_counts.get(tk, 0)
+        if src_cnt <= 0 or len(occs) <= src_cnt:
+            continue
+        td = _digits_only(tk)
+        if "." not in tk and (tk in source_date_parts or td in source_date_parts or (len(td) == 4 and 1900 <= int(td) <= 2100)):
+            continue
+        s_entries = src_boxes_by_key.get(tk, [])
+        src_lks = {lk for _, lk in s_entries if lk}
+        if "." in tk and (src_cnt > 1 or not src_lks):
+            continue
+
+        def _min_src_dist(occ: tuple[str, tuple[float, float, float, float], OcrItem]) -> float:
+            if not s_entries or img_w <= 0 or img_h <= 0:
+                return 0.0
+            ob = occ[1]
+            ox, oy = (ob[0] + ob[2]) * 0.5 / float(img_w), (ob[1] + ob[3]) * 0.5 / float(img_h)
+            return min(
+                math.hypot(ox - (sb[0] + sb[2]) * 0.5 / max(1.0, src_max_x), oy - (sb[1] + sb[3]) * 0.5 / max(1.0, src_max_y))
+                for sb, _ in s_entries
+            )
+
+        for tok, occ_box, o_it in sorted(occs, key=_min_src_dist)[src_cnt:]:
+            if "." in tk:
+                r_lk = o_it.label_key or _canonical_label_key(_column_header_above(o_it, non_wm))
+                if not r_lk or r_lk in src_lks:
+                    continue
+            if _already_covered(tok, occ_box):
+                continue
+            found_spots.append(
+                ReviewSpot(
+                    source_value="（原文无此多余重复）",
+                    printed_value=tok,
+                    reason=f"译图该数字出现 {len(occs)} 次，多于原文的 {src_cnt} 次",
+                    box_px=occ_box,
                     kind="unverified_number",
                     severity="error",
                 )
@@ -2675,6 +2961,8 @@ def _resolve_source_region(
     recheck_num_keys: set[str] | None = None,
 ) -> tuple[tuple[float, float, float, float] | None, bool, str]:
     """定位源图位置：已有 OCR 配对 src_uncertain=False；否则按同标签/同行/相近文字猜测（True）；无匹配则 None。"""
+    if spot.kind == "invented_sentence":
+        return (None, True, "")
     src_items = [it for it in source_items if not it.is_watermark]
     red_items = [it for it in redrawn_items if not it.is_watermark]
     recheck_keys = recheck_num_keys or set()
@@ -3026,6 +3314,7 @@ def replace_mismatched_regions_by_ocr(
         approved_targets=(),
         also_default_digits=True,
     )
+    src_has_watermark = _has_faint_watermark(source_im.convert("L"), source_items)
     redrawn_items = extract_ocr_items(
         redrawn_im,
         ocr_reader,
@@ -3033,6 +3322,7 @@ def replace_mismatched_regions_by_ocr(
         own=red_packs[0] if red_packs else "",
         approved_targets=approved_targets,
         watermark_require_target_script=(target_code in {"zh", "ja", "ko"}),
+        watermark_ink_hint=src_has_watermark,
     )
 
     source_texts = list(check_ctx.source_texts) if (check_ctx is not None and check_ctx.source_texts) else []
@@ -3061,16 +3351,19 @@ def replace_mismatched_regions_by_ocr(
             and not _is_pure_zero_token(t)
             and not any(_is_truncated_token_of(t, ek) for ek in existing_src_keys if "." in ek or len(_digits_only(t)) >= 4)
         ]
+        src_line_txt = si.vertical_unit_text or si.text
         if novel_nums:
-            source_texts.append(si.text)
-            existing_src_joined = f"{existing_src_joined}\n{si.text}"
+            source_texts.append(src_line_txt)
+            existing_src_joined = f"{existing_src_joined}\n{src_line_txt}"
             for t in novel_nums:
                 existing_src_keys.add(_strict_num_key(t))
-        elif si.unit_kind and si.text not in existing_src_joined:
-            source_texts.append(si.text)
-            existing_src_joined = f"{existing_src_joined}\n{si.text}"
+        elif si.unit_kind and src_line_txt not in existing_src_joined:
+            source_texts.append(src_line_txt)
+            existing_src_joined = f"{existing_src_joined}\n{src_line_txt}"
 
-    redrawn_lines = [it.text for it in redrawn_items if not it.is_watermark]
+    redrawn_logical = _build_logical_sentence_lines(redrawn_items, redrawn_im.size[0])
+    redrawn_lines = [it.vertical_unit_text or it.text for it in redrawn_items if not it.is_watermark]
+    redrawn_lines.extend(ltxt for ltxt, _ in redrawn_logical if ltxt not in redrawn_lines)
     initial_verdict = verify_redrawn_page(
         source_texts=source_texts,
         approved_targets=approved_targets,
@@ -3112,13 +3405,16 @@ def replace_mismatched_regions_by_ocr(
         approved_targets=approved_targets,
         also_default_digits=bool(recheck_packs),
         watermark_require_target_script=(target_code in {"zh", "ja", "ko"}),
+        watermark_ink_hint=src_has_watermark,
     )
     recheck_raw_rows = [
-        {"source_text": it.text, "display_box": list(it.box), "display_rotation": it.rotation}
+        {"source_text": it.vertical_unit_text or it.text, "display_box": list(it.box), "display_rotation": it.rotation}
         for it in recheck_items
         if not it.is_watermark
     ]
+    recheck_logical = _build_logical_sentence_lines(recheck_items, patched_im.size[0])
     recheck_lines = merge_ocr_rows_to_lines(recheck_raw_rows)
+    recheck_lines.extend(ltxt for ltxt, _ in recheck_logical if ltxt not in recheck_lines)
     recheck_verdict = verify_redrawn_page(
         source_texts=source_texts,
         approved_targets=approved_targets,
@@ -3228,7 +3524,7 @@ def replace_mismatched_regions_by_ocr(
                 final_spots.append(
                     ReviewSpot(
                         source_value=u_issue,
-                        printed_value=rec_u.text,
+                        printed_value=rec_u.vertical_unit_text or rec_u.text,
                         reason="二次 OCR 复检重量单位与原文仍不一致",
                         box_px=rec_u.box,
                         kind="unit_mismatch",
@@ -3239,23 +3535,13 @@ def replace_mismatched_regions_by_ocr(
     for sent in recheck_verdict.invented_sentences:
         if any(sp.kind == "invented_sentence" and sp.printed_value == sent[:40] for sp in final_spots):
             continue
-        sent_key = _norm_label_cmp(sent)
-        rec_s = next(
-            (
-                it for it in recheck_items
-                if not it.is_watermark
-                and sent_key
-                and len(_norm_label_cmp(it.text)) >= 6
-                and (sent_key in _norm_label_cmp(it.text) or _norm_label_cmp(it.text) in sent_key)
-            ),
-            None,
-        )
+        rec_box = _locate_sentence_box(sent, recheck_items, recheck_logical)
         final_spots.append(
             ReviewSpot(
                 source_value="（原文无此句）",
                 printed_value=sent[:40],
                 reason="译图多出或重复原文没有的句子",
-                box_px=rec_s.box if rec_s is not None else None,
+                box_px=rec_box,
                 kind="invented_sentence",
             )
         )
