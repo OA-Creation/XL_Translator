@@ -554,7 +554,8 @@ class WordRouteTaskTests(unittest.TestCase):
         settings.image_model_role.cloud_provider = "custom_openai"
         settings.image_model_role.cloud_model = image_model
         settings.image_model_role.cloud_base_url = "https://images.example/v1"
-        client = _RecordingImageClient(_png_bytes(10, 10))
+        # 原页为 A4 竖版；用同比例 A4 假图避免误触发 ratio_error → emergency_normalized 复核页
+        client = _RecordingImageClient(_png_bytes(2481, 3508))
         runner = PdfImageTranslationRunner(
             [PdfFileItem(path=src, name="source", size_kb=1.0, page_count=len(sizes))], settings,
             source_root=root, image_client=client, task_logger_enabled=False,

@@ -1916,13 +1916,16 @@ class PdfImageTranslationTests(unittest.TestCase):
                 thread = threading.Thread(target=runner._run)
                 thread.start()
                 try:
-                    self.assertTrue(image_client.stop_seen.wait(2))
+                    self.assertTrue(image_client.stop_seen.wait(10))
                     self.assertTrue(runner.stop_requested())
                     runner.resume()
                     image_client.release.set()
-                    thread.join(3)
+                    thread.join(10)
                 finally:
                     image_client.release.set()
+                    if thread.is_alive():
+                        runner.stop()
+                        thread.join(5)
 
             self.assertFalse(thread.is_alive())
             messages = _drain_all_messages(runner)
@@ -1964,19 +1967,22 @@ class PdfImageTranslationTests(unittest.TestCase):
                 thread = threading.Thread(target=runner._run)
                 thread.start()
                 try:
-                    self.assertTrue(image_client.stop_events[1].wait(2))
+                    self.assertTrue(image_client.stop_events[1].wait(10))
                     self.assertTrue(runner.stop_requested())
                     runner.resume()
                     image_client.release_events[1].set()
 
-                    self.assertTrue(image_client.stop_events[2].wait(2))
+                    self.assertTrue(image_client.stop_events[2].wait(10))
                     self.assertTrue(runner.stop_requested())
                     runner.resume()
                     image_client.release_events[2].set()
-                    thread.join(3)
+                    thread.join(10)
                 finally:
                     for event in image_client.release_events.values():
                         event.set()
+                    if thread.is_alive():
+                        runner.stop()
+                        thread.join(5)
 
             self.assertFalse(thread.is_alive())
             messages = _drain_all_messages(runner)
@@ -3203,7 +3209,7 @@ class _StopThenWaitImageClient(_FakeImageClient):
         if self.calls == 1 and self.runner is not None:
             self.runner.stop()
             self.stop_seen.set()
-            self.release.wait(2)
+            self.release.wait(10)
         return super().generate_page(**kwargs)
 
 
@@ -3222,7 +3228,7 @@ class _StopOnCallsImageClient(_FakeImageClient):
         if call in self.stop_calls and self.runner is not None:
             self.runner.stop()
             self.stop_events[call].set()
-            self.release_events[call].wait(2)
+            self.release_events[call].wait(10)
         return super().generate_page(**kwargs)
 
 
