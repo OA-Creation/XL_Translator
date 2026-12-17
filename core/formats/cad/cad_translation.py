@@ -3717,23 +3717,27 @@ class CadTranslationPipeline:
                 for text in ([run.text for run in unit.runs] or [unit.plain_text])
                 if classify_text_language(strip_cad_controls(text), options.target_lang) == _LANG_UNSURE
             }
-            # 汉字之间的空格去掉再去重、查记忆库、送模型（开关 cad_cjk_spaces）：原文 → 去掉空格的那句。
             folded_from: dict[str, str] = {}
-            if is_enabled(CAD_CJK_SPACES) and _folds_cjk_spaces(options.source_lang):
-                folded_from = {text: fold_cjk_spaces(text) for text in texts if fold_cjk_spaces(text) != text}
-                if folded_from:
-                    texts = list(dict.fromkeys(folded_from.get(text, text) for text in texts))
-                    uncertain_texts = {folded_from.get(text, text) for text in uncertain_texts}
-            # 老编码中文：送还原出来的中文去翻，写回时按乱码原文找译文（和去掉空格的同一条路）。
+            fold_cjk = is_enabled(CAD_CJK_SPACES) and _folds_cjk_spaces(options.source_lang)
+            # 老编码中文：先还原成中文，再和普通中文一起按 cad_cjk_spaces 去掉汉字间空格，
+            # 避免普通带空格中文和乱码还原出的带空格中文被分成两条去重失败并相互遮蔽。
             if stats.legacy_text_restored:
                 legacy = {
-                    text: value for text in texts
+                    text: (fold_cjk_spaces(value) if fold_cjk else value)
+                    for text in texts
                     if (value := _legacy_chinese(text)) is not None
                 }
                 if legacy:
                     folded_from.update(legacy)
                     texts = list(dict.fromkeys(folded_from.get(text, text) for text in texts))
                     uncertain_texts = {folded_from.get(text, text) for text in uncertain_texts} - set(legacy.values())
+            # 汉字之间的空格去掉再去重、查记忆库、送模型（开关 cad_cjk_spaces）：原文 → 去掉空格的那句。
+            if fold_cjk:
+                cjk_folded = {text: fold_cjk_spaces(text) for text in texts if fold_cjk_spaces(text) != text}
+                if cjk_folded:
+                    folded_from.update(cjk_folded)
+                    texts = list(dict.fromkeys(cjk_folded.get(text, text) for text in texts))
+                    uncertain_texts = {cjk_folded.get(text, text) for text in uncertain_texts}
             # 翻译这一段（文档说明 → 记忆库 → 术语表 → 送模型 → 收下 → 修复 → 定稿检查 → 进记忆库）：
             # 由统一核心「每张图纸去重」的走法驱动（core.translation_core.drawing_flow），调下面的 _drawing_* 方法。
             job.candidates = candidates
