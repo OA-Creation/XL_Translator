@@ -61,13 +61,16 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.formats.cad.cad_bilingual_v3 import resolve_dxf_text_geometry  # noqa: E402
+from core.formats.cad.cad_bilingual_v3 import (  # noqa: E402
+    resolve_dxf_text_geometry,
+    strip_dxf_control_shells,
+)
 from core.formats.cad.cad_control_codes import strip_cad_controls  # noqa: E402
 from core.formats.cad.cad_geometry import read_style_fonts as _style_fonts  # noqa: E402
 from core.formats.cad.cad_layout_units import _content_matches  # noqa: E402
@@ -75,12 +78,31 @@ from core.formats.cad.cad_translation import (  # noqa: E402
     CadPipelineOptions,
     CadTranslationPipeline,
     _detect_dxf_encoding,
-    _read_dxf_records,
 )
+from core.internal_switches import CAD_LAYOUT_CORE, is_enabled  # noqa: E402
 from core.text_language import TARGET, classify_text_language  # noqa: E402
 
 SAMPLES_DIR = ROOT / "tests" / "fixtures" / "cad" / "layout_bench"
 TEXT_TYPES = {"TEXT", "MTEXT", "ATTRIB"}
+_DIMENSION_TYPES = frozenset({"DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION"})
+_MLEADER_TYPES = frozenset({"MULTILEADER", "MLEADER"})
+_KEEP_ENTITIES = frozenset({
+    "BLOCK", "ENDBLK", *TEXT_TYPES, "INSERT", "MINSERT", "LINE", "LWPOLYLINE",
+    *_DIMENSION_TYPES, *_MLEADER_TYPES,
+})
+_CODE_FILTERS: dict[str, frozenset[int]] = {
+    "BLOCK": frozenset({2, 10, 20}),
+    "ENDBLK": frozenset(),
+    "INSERT": frozenset({2, 5, 10, 20, 41, 42, 50}),
+    "MINSERT": frozenset({2, 5, 10, 20, 41, 42, 50}),
+    "LINE": frozenset({10, 20, 11, 21}),
+    "LWPOLYLINE": frozenset({10, 20, 70}),
+    "DIMENSION": frozenset({1, 5}),
+    "ARC_DIMENSION": frozenset({1, 5}),
+    "LARGE_RADIAL_DIMENSION": frozenset({1, 5}),
+    "MULTILEADER": frozenset({5, 304}),
+    "MLEADER": frozenset({5, 304}),
+}
 _CJK = re.compile(r"[㐀-鿿]")
 
 # (样图, 原文语言, 目标语言)。合成样图见 tests/fixtures/cad/layout_bench/make_samples.py。
@@ -127,6 +149,8 @@ class Drawing:
     texts: list[TextItem]
     horizontals: list[tuple[float, float, float]]  # y, x0, x1
     verticals: list[tuple[float, float, float]]  # x, y0, y1
+    # 标注、引线、非活动图纸空间（*Paper_Space*）与未引用块内的文字：仅用于核对 unplaced，不混入模型空间几何压字统计。
+    extra_texts: list[tuple[str, str]] = field(default_factory=list)
     _line_index: _LineIndex | None = field(default=None, init=False, repr=False, compare=False)
     _container_cache: dict[
         tuple[tuple[float, float, float, float], float],
@@ -213,93 +237,32 @@ _MAX_BLOCK_DEPTH = 32
 _MAX_SEGMENTS = 200_000
 
 
-def _section_entities(records: list[Any], section: str) -> Iterable[tuple[str, list[Any]]]:
-    """指定段（如 ENTITIES、BLOCKS）里的每个实体（类型, 记录切片）。"""
-    target = section.upper()
-    in_section = False
-    starts: list[int] = []
-    for index, record in enumerate(records):
-        value = str(record.value).strip().upper()
-        if record.code == 0 and value == "SECTION":
-            in_section = False
-        if (
-            record.code == 2
-            and value == target
-            and index > 0
-            and records[index - 1].code == 0
-            and str(records[index - 1].value).strip().upper() == "SECTION"
-        ):
-            in_section = True
-            continue
-        if in_section and record.code == 0:
-            starts.append(index)
-            if value == "ENDSEC":
-                break
-    for start, end in itertools.pairwise(starts):
-        yield str(records[start].value).strip().upper(), records[start:end]
+def _try_float(raw: str) -> float | None:
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
 
 
-def _entities(records: list[Any]) -> Iterable[tuple[str, list[Any]]]:
-    """ENTITIES 段里的每个实体（类型, 记录切片）。"""
-    return _section_entities(records, "ENTITIES")
+def _try_int(raw: str) -> int | None:
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return None
 
 
 def _field(chunk: list[Any], code: int, default: str = "") -> str:
     return next((str(r.value).strip() for r in chunk if r.code == code), default)
 
 
-def _floats(chunk: list[Any], code: int) -> list[float]:
-    out = []
+def _float_field(chunk: list[Any], code: int, default: float = 0.0) -> float:
     for record in chunk:
         if record.code == code:
-            try:
-                out.append(float(record.value))
-            except ValueError:
-                continue
-    return out
-
-
-def _float_field(chunk: list[Any], code: int, default: float = 0.0) -> float:
-    for value in _floats(chunk, code):
-        if math.isfinite(value):
-            return value
+            value = _try_float(str(record.value))
+            if value is not None:
+                return value
     return default
-
-
-def _int_field(chunk: list[Any], code: int, default: int = 0) -> int:
-    raw = _field(chunk, code)
-    if not raw:
-        return default
-    try:
-        return int(raw)
-    except ValueError:
-        return default
-
-
-def _blocks(records: list[Any]) -> dict[str, tuple[tuple[float, float], list[tuple[str, list[Any]]]]]:
-    """BLOCKS 段里每个图块定义：块名（大写）→ ``((base_x, base_y), [(etype, chunk), ...])``。"""
-    blocks: dict[str, tuple[tuple[float, float], list[tuple[str, list[Any]]]]] = {}
-    current_name = ""
-    current_base = (0.0, 0.0)
-    current_entities: list[tuple[str, list[Any]]] = []
-    for etype, chunk in _section_entities(records, "BLOCKS"):
-        if etype == "BLOCK":
-            if current_name:
-                blocks[current_name] = (current_base, current_entities)
-            current_name = _field(chunk, 2).upper()
-            current_base = (_float_field(chunk, 10, 0.0), _float_field(chunk, 20, 0.0))
-            current_entities = []
-        elif etype == "ENDBLK":
-            if current_name:
-                blocks[current_name] = (current_base, current_entities)
-            current_name = ""
-            current_base = (0.0, 0.0)
-            current_entities = []
-        elif current_name:
-            current_entities.append((etype, chunk))
-    if current_name:
-        blocks[current_name] = (current_base, current_entities)
-    return blocks
 
 
 def _insert_transform(chunk: list[Any], base: tuple[float, float]) -> _Transform:
@@ -354,13 +317,167 @@ def _transform_text_box(geometry: Any, transform: _Transform) -> tuple[tuple[flo
     return (left, bottom, right, top), height or (top - bottom)
 
 
+class _Rec(NamedTuple):
+    code: int
+    value: str
+
+
+def _stream_dxf_sections(
+    path: Path,
+) -> tuple[
+    list[_Rec],
+    dict[str, tuple[tuple[float, float], list[tuple[str, list[_Rec]]]]],
+    list[tuple[str, list[_Rec]]],
+]:
+    """单遍流式读取 DXF：只保留 STYLE 表、BLOCKS 和 ENTITIES 中体检需要的实体与组码，跳过 HATCH/OBJECTS 等大段。"""
+    encoding = _detect_dxf_encoding(path)
+    style_records: list[_Rec] = []
+    blocks: dict[str, tuple[tuple[float, float], list[tuple[str, list[_Rec]]]]] = {}
+    ms_entities: list[tuple[str, list[_Rec]]] = []
+
+    section = ""
+    expect_section_name = False
+    in_style_table = False
+    expect_table_name = False
+    cur_etype = ""
+    cur_chunk: list[_Rec] | None = None
+    cur_filter: frozenset[int] | None = None
+
+    cur_block_name = ""
+    cur_block_base = (0.0, 0.0)
+    cur_block_entities: list[tuple[str, list[_Rec]]] = []
+
+    def flush_entity() -> None:
+        nonlocal cur_etype, cur_chunk, cur_filter, cur_block_name, cur_block_base, cur_block_entities
+        if cur_chunk is None:
+            return
+        if section == "BLOCKS":
+            if cur_etype == "BLOCK":
+                if cur_block_name:
+                    blocks[cur_block_name] = (cur_block_base, cur_block_entities)
+                cur_block_name = _field(cur_chunk, 2).upper()
+                cur_block_base = (_float_field(cur_chunk, 10, 0.0), _float_field(cur_chunk, 20, 0.0))
+                cur_block_entities = []
+            elif cur_etype == "ENDBLK":
+                if cur_block_name:
+                    blocks[cur_block_name] = (cur_block_base, cur_block_entities)
+                cur_block_name = ""
+                cur_block_base = (0.0, 0.0)
+                cur_block_entities = []
+            elif cur_block_name:
+                cur_block_entities.append((cur_etype, cur_chunk))
+        elif section == "ENTITIES":
+            ms_entities.append((cur_etype, cur_chunk))
+        cur_etype = ""
+        cur_chunk = None
+        cur_filter = None
+
+    with path.open("r", encoding=encoding, errors="replace", newline="\n") as fh:
+        first_line = True
+        for raw_code, raw_val in zip(fh, fh, strict=False):
+            if first_line:
+                raw_code = raw_code.lstrip("\ufeff")
+                first_line = False
+            code_str = raw_code.strip()
+            if code_str == "0":
+                val = raw_val.rstrip("\r\n")
+                upper = val.strip().upper()
+                if expect_section_name:
+                    expect_section_name = False
+                if upper == "SECTION":
+                    flush_entity()
+                    if section == "BLOCKS" and cur_block_name:
+                        blocks[cur_block_name] = (cur_block_base, cur_block_entities)
+                        cur_block_name = ""
+                    section = ""
+                    in_style_table = False
+                    expect_table_name = False
+                    expect_section_name = True
+                    continue
+                if upper == "ENDSEC":
+                    flush_entity()
+                    if section == "BLOCKS" and cur_block_name:
+                        blocks[cur_block_name] = (cur_block_base, cur_block_entities)
+                        cur_block_name = ""
+                    section = ""
+                    in_style_table = False
+                    expect_table_name = False
+                    continue
+                if section == "TABLES":
+                    if upper == "TABLE":
+                        expect_table_name = True
+                        in_style_table = False
+                    elif upper == "ENDTAB":
+                        if in_style_table:
+                            style_records.append(_Rec(0, val))
+                        in_style_table = False
+                        expect_table_name = False
+                    elif upper == "STYLE" and in_style_table:
+                        style_records.append(_Rec(0, val))
+                    continue
+                if section in {"BLOCKS", "ENTITIES"}:
+                    flush_entity()
+                    if upper in _KEEP_ENTITIES:
+                        cur_etype = upper
+                        cur_chunk = [_Rec(0, val)]
+                        cur_filter = _CODE_FILTERS.get(upper)
+                continue
+
+            if expect_section_name and code_str == "2":
+                section = raw_val.strip().upper()
+                expect_section_name = False
+                continue
+            if expect_table_name and code_str == "2":
+                tname = raw_val.strip().upper()
+                expect_table_name = False
+                if tname == "STYLE":
+                    in_style_table = True
+                    style_records.append(_Rec(0, "TABLE"))
+                    style_records.append(_Rec(2, raw_val.rstrip("\r\n")))
+                continue
+            if in_style_table:
+                if code_str in {"2", "3"}:
+                    style_records.append(_Rec(int(code_str), raw_val.rstrip("\r\n")))
+                continue
+            if cur_chunk is None:
+                continue
+            code = _try_int(code_str)
+            if code is None:
+                continue
+            if cur_filter is not None and code not in cur_filter:
+                continue
+            cur_chunk.append(_Rec(code, raw_val.rstrip("\r\n")))
+
+    flush_entity()
+    if cur_block_name:
+        blocks[cur_block_name] = (cur_block_base, cur_block_entities)
+    return style_records, blocks, ms_entities
+
+
+def _extract_raw_text(etype: str, chunk: list[Any]) -> str:
+    """从 DIMENSION / MULTILEADER / 未展开块文字中提取去控制壳后的纯文本，供 unplaced 核对。"""
+    if etype in _DIMENSION_TYPES:
+        raw = "".join(str(r.value) for r in chunk if r.code == 1)
+    elif etype in _MLEADER_TYPES:
+        raw = "\n".join(str(r.value) for r in chunk if r.code == 304)
+    else:
+        parts = [str(r.value) for r in chunk if r.code == 3] + [str(r.value) for r in chunk if r.code == 1]
+        raw = "".join(parts)
+    if not raw:
+        return ""
+    return " ".join(strip_dxf_control_shells(raw).split())
+
+
 def load_drawing(path: Path) -> Drawing:
-    records = _read_dxf_records(path, _detect_dxf_encoding(path), read_only=True)
-    fonts = _style_fonts(records)
-    blocks = _blocks(records)
+    style_records, blocks, ms_entities = _stream_dxf_sections(path)
+    fonts = _style_fonts(style_records)
+    use_column_extents = is_enabled(CAD_LAYOUT_CORE)
     texts: list[TextItem] = []
+    extra_texts: list[tuple[str, str]] = []
     horizontals: list[tuple[float, float, float]] = []
     verticals: list[tuple[float, float, float]] = []
+    visited_blocks: set[str] = set()
+    geom_cache: dict[int, Any] = {}
 
     def add_segment(x0: float, y0: float, x1: float, y1: float) -> None:
         if len(horizontals) + len(verticals) >= _MAX_SEGMENTS:
@@ -378,13 +495,20 @@ def load_drawing(path: Path) -> Drawing:
     ) -> None:
         insert_seq = 0
         text_seq = 0
+        extra_seq = 0
         for etype, chunk in entities:
             if etype in TEXT_TYPES:
-                try:
-                    geometry = resolve_dxf_text_geometry(chunk, style_fonts=fonts)
-                except Exception as exc:  # noqa: BLE001 体检脚本：坏实体跳过，不影响别的
-                    print(f"跳过一个读不出外框的文字（{_field(chunk, 5)}）：{exc}", file=sys.stderr)
-                    continue
+                chunk_id = id(chunk)
+                geometry = geom_cache.get(chunk_id)
+                if geometry is None:
+                    try:
+                        geometry = resolve_dxf_text_geometry(
+                            chunk, style_fonts=fonts, use_column_extents=use_column_extents,
+                        )
+                    except Exception as exc:  # noqa: BLE001 体检脚本：坏实体跳过，不影响别的
+                        print(f"跳过一个读不出外框的文字（{_field(chunk, 5)}）：{exc}", file=sys.stderr)
+                        continue
+                    geom_cache[chunk_id] = geometry
                 clean = " ".join(geometry.clean_text.split())
                 if not clean:
                     continue
@@ -411,26 +535,79 @@ def load_drawing(path: Path) -> Drawing:
                 block = blocks.get(name)
                 if block is None:
                     continue
+                visited_blocks.add(name)
                 base, block_entities = block
                 child_transform = _compose(transform, _insert_transform(chunk, base))
                 child_prefix = f"{prefix}/{ins_id}" if prefix else ins_id
                 collect(block_entities, child_transform, child_prefix, stack | {name})
+            elif etype in _DIMENSION_TYPES or etype in _MLEADER_TYPES:
+                clean = _extract_raw_text(etype, chunk)
+                if clean:
+                    raw_handle = _field(chunk, 5) or f"x{extra_seq}"
+                    extra_seq += 1
+                    handle = f"{prefix}/{raw_handle}" if prefix else raw_handle
+                    extra_texts.append((handle, clean))
             elif etype == "LINE":
-                xs, ys, xe, ye = _floats(chunk, 10), _floats(chunk, 20), _floats(chunk, 11), _floats(chunk, 21)
-                if xs and ys and xe and ye:
-                    x0, y0 = _apply_point(transform, xs[0], ys[0])
-                    x1, y1 = _apply_point(transform, xe[0], ye[0])
+                if len(horizontals) + len(verticals) >= _MAX_SEGMENTS:
+                    continue
+                x0_v = y0_v = x1_v = y1_v = None
+                for record in chunk:
+                    c = record.code
+                    if c == 10 and x0_v is None:
+                        x0_v = _try_float(record.value)
+                    elif c == 20 and y0_v is None:
+                        y0_v = _try_float(record.value)
+                    elif c == 11 and x1_v is None:
+                        x1_v = _try_float(record.value)
+                    elif c == 21 and y1_v is None:
+                        y1_v = _try_float(record.value)
+                if x0_v is not None and y0_v is not None and x1_v is not None and y1_v is not None:
+                    x0, y0 = _apply_point(transform, x0_v, y0_v)
+                    x1, y1 = _apply_point(transform, x1_v, y1_v)
                     add_segment(x0, y0, x1, y1)
             elif etype == "LWPOLYLINE":
-                xs, ys = _floats(chunk, 10), _floats(chunk, 20)
+                if len(horizontals) + len(verticals) >= _MAX_SEGMENTS:
+                    continue
+                xs: list[float] = []
+                ys: list[float] = []
+                closed = False
+                for record in chunk:
+                    c = record.code
+                    if c == 10:
+                        val = _try_float(record.value)
+                        if val is not None:
+                            xs.append(val)
+                    elif c == 20:
+                        val = _try_float(record.value)
+                        if val is not None:
+                            ys.append(val)
+                    elif c == 70:
+                        flag = _try_int(record.value)
+                        if flag is not None:
+                            closed = (flag & 1) == 1
                 points = [_apply_point(transform, x, y) for x, y in zip(xs, ys, strict=False)]
-                closed = (_int_field(chunk, 70, 0) & 1) == 1
-                pairs = list(itertools.pairwise(points)) + ([(points[-1], points[0])] if closed and len(points) > 2 else [])
-                for (x0, y0), (x1, y1) in pairs:
+                for (x0, y0), (x1, y1) in itertools.pairwise(points):
                     add_segment(x0, y0, x1, y1)
+                if closed and len(points) > 2:
+                    add_segment(points[-1][0], points[-1][1], points[0][0], points[0][1])
 
-    collect(_entities(records), _IDENTITY, "", frozenset())
-    return Drawing(texts=texts, horizontals=horizontals, verticals=verticals)
+    collect(ms_entities, _IDENTITY, "", frozenset())
+
+    # 未被 ENTITIES INSERT 引用的图块（非活动 *Paper_Space* 布局、*D 匿名标注块、未引用库块）：
+    # 提取其中文字供 unplaced 统计，避免把已写回其他布局或标注的译文误报为未落位。
+    for block_name, (_base, block_entities) in blocks.items():
+        if block_name in visited_blocks:
+            continue
+        seq = 0
+        for etype, chunk in block_entities:
+            if etype in TEXT_TYPES or etype in _DIMENSION_TYPES or etype in _MLEADER_TYPES:
+                clean = _extract_raw_text(etype, chunk)
+                if clean:
+                    raw_handle = _field(chunk, 5) or f"u{seq}"
+                    seq += 1
+                    extra_texts.append((f"BLK:{block_name}/{raw_handle}", clean))
+
+    return Drawing(texts=texts, horizontals=horizontals, verticals=verticals, extra_texts=extra_texts)
 
 
 # ── 几何 ─────────────────────────────────────────────────────────────────────
@@ -875,11 +1052,11 @@ def measure(
     output_grid = _BoxGrid(output.texts)
     output_areas = [_area(t.box) for t in output.texts]
 
-    def is_translation(item: TextItem) -> list[str]:
-        """这段新文字里含哪些译文（返回原文键）；真图模式按语言判断。"""
+    def _match_translation_keys(raw_text: str) -> list[str]:
+        """从一段变更后的文字里认出命中的译文（返回原文键）；真图模式按语言判断。"""
         if translations is None:
-            return ["?"] if _classify_lang(item.text, target_lang) == TARGET else []
-        text = _norm(item.text)
+            return ["?"] if _classify_lang(raw_text, target_lang) == TARGET else []
+        text = _norm(raw_text)
         if not text:
             return []
         exact_key = norm_values.get(text)
@@ -916,6 +1093,10 @@ def measure(
             keys = partial if len(partial) == 1 else []
         return keys
 
+    def is_translation(item: TextItem) -> list[str]:
+        """这段新文字里含哪些译文（返回原文键）；真图模式按语言判断。"""
+        return _match_translation_keys(item.text)
+
     def sources_for(item: TextItem, keys: list[str]) -> list[TextItem]:
         prefix = _insert_prefix(item.handle)
         if translations is None:
@@ -950,8 +1131,21 @@ def measure(
                 same = [s for s in pool if _insert_prefix(s.handle) == prefix]
                 if same:
                     pool = same
-            near = min(pool, key=lambda s: _gap(s.box, item.box))
-            found.extend(s for s in pool if _gap(s.box, near.box) <= 3 * max(near.height, 1e-6))
+            if item.height > 0:
+                compat = [
+                    s for s in pool
+                    if s.height > 0
+                    and 0.4 * s.height <= item.height <= 1.6 * s.height
+                    and _gap(s.box, item.box) <= 5.0 * max(item.height, s.height)
+                ]
+                near = min(compat or pool, key=lambda s: _gap(s.box, item.box))
+            else:
+                near = min(pool, key=lambda s: _gap(s.box, item.box))
+            found.extend(
+                s for s in pool
+                if _gap(s.box, near.box) <= 3 * max(near.height, 1e-6)
+                and (near.height <= 0 or s.height <= 0 or 0.5 * near.height <= s.height <= 2.0 * near.height)
+            )
         return found
 
     placed_keys: set[str] = set()
@@ -1032,6 +1226,14 @@ def measure(
             metrics.joined_single_line += 1
             metrics.example("joined_single_line", item.text)
 
+    # 标注、引线、非活动图纸空间与未引用块内的新增/改写文字：补齐 placed_keys，避免误报 unplaced。
+    if translations is not None and output.extra_texts:
+        extra_source_text_of = dict(source.extra_texts)
+        for handle, text in output.extra_texts:
+            if extra_source_text_of.get(handle) == text:
+                continue
+            placed_keys.update(_match_translation_keys(text))
+
     # 原文侧：翻了哪些、重复翻译、拆片、老编码漏译。
     placed_by_norm: dict[str, str] = {}
     placed_norm_pairs: list[tuple[str, str]] = []
@@ -1040,6 +1242,10 @@ def measure(
         placed_by_norm.setdefault(pk, k)
         if pk:
             placed_norm_pairs.append((k, pk))
+        stripped = _norm(strip_dxf_control_shells(k))
+        if stripped and stripped != pk:
+            placed_by_norm.setdefault(stripped, k)
+            placed_norm_pairs.append((k, stripped))
     placed_norm_set = set(placed_by_norm)
     placed_norm_nonempty = [pk for _, pk in placed_norm_pairs]
     got_cache: dict[str, bool] = {}

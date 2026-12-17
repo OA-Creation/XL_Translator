@@ -317,3 +317,124 @@ def test_fragments_y_sorted_handles_height_tolerance():
     ).summary()
     assert summary["fragment_groups"] == 1
     assert summary["fragment_texts"] == 2
+
+
+def _dxf(*pairs: tuple[int, object]) -> str:
+    return "".join(f"{code}\n{value}\n" for code, value in pairs)
+
+
+def test_load_drawing_tracks_dimension_mleader_paperspace_and_unreferenced_blocks(tmp_path):
+    """DIMENSION、MULTILEADER、非活动 *Paper_Space* 与未引用块内已落位译文不误报 unplaced，且不污染模型空间压字。"""
+    src_dxf = _dxf(
+        (0, "SECTION"), (2, "BLOCKS"),
+        (0, "BLOCK"), (2, "*Paper_Space1"), (10, 0), (20, 0),
+        (0, "TEXT"), (5, "P1"), (8, "0"), (10, 0), (20, 0), (40, 2.0), (1, "图框标题"),
+        (0, "ENDBLK"),
+        (0, "BLOCK"), (2, "UNUSED_BLK"), (10, 0), (20, 0),
+        (0, "TEXT"), (5, "U1"), (8, "0"), (10, 0), (20, 0), (40, 2.0), (1, "备用设备"),
+        (0, "ENDBLK"),
+        (0, "ENDSEC"),
+        (0, "SECTION"), (2, "ENTITIES"),
+        (0, "TEXT"), (5, "M1"), (8, "0"), (10, 0), (20, 0), (40, 2.0), (1, "柱"),
+        (0, "DIMENSION"), (5, "D1"), (8, "0"), (1, "门洞宽"),
+        (0, "MULTILEADER"), (5, "L1"), (8, "0"), (304, "排污明沟"),
+        (0, "ENDSEC"), (0, "EOF"),
+    )
+    out_dxf = _dxf(
+        (0, "SECTION"), (2, "BLOCKS"),
+        (0, "BLOCK"), (2, "*Paper_Space1"), (10, 0), (20, 0),
+        (0, "TEXT"), (5, "P1"), (8, "0"), (10, 0), (20, 0), (40, 2.0), (1, "图框标题"),
+        (0, "MTEXT"), (5, "P2"), (8, "0"), (10, 0), (20, 0), (40, 2.0), (1, "Titre cartouche"),
+        (0, "ENDBLK"),
+        (0, "BLOCK"), (2, "UNUSED_BLK"), (10, 0), (20, 0),
+        (0, "TEXT"), (5, "U1"), (8, "0"), (10, 0), (20, 0), (40, 2.0), (1, "备用设备"),
+        (0, "MTEXT"), (5, "U2"), (8, "0"), (10, 0), (20, 0), (40, 2.0), (1, "Equipement secours"),
+        (0, "ENDBLK"),
+        (0, "ENDSEC"),
+        (0, "SECTION"), (2, "ENTITIES"),
+        (0, "TEXT"), (5, "M1"), (8, "0"), (10, 0), (20, 0), (40, 2.0), (1, "柱"),
+        (0, "MTEXT"), (5, "M2"), (8, "0"), (10, 0), (20, -4), (40, 1.6), (1, "Poteau"),
+        (0, "DIMENSION"), (5, "D1"), (8, "0"), (1, "门洞宽\\PLargeur baie"),
+        (0, "MULTILEADER"), (5, "L1"), (8, "0"), (304, "排污明沟\\PCaniveau"),
+        (0, "ENDSEC"), (0, "EOF"),
+    )
+    src_path, out_path = tmp_path / "s.dxf", tmp_path / "o.dxf"
+    src_path.write_text(src_dxf, encoding="utf-8")
+    out_path.write_text(out_dxf, encoding="utf-8")
+    translations = {
+        "柱": "Poteau",
+        "门洞宽": "Largeur baie",
+        "排污明沟": "Caniveau",
+        "图框标题": "Titre cartouche",
+        "备用设备": "Equipement secours",
+        "真正漏掉的词": "Texte manquant",
+    }
+    summary = bench.measure(
+        "extra", bench.load_drawing(src_path), bench.load_drawing(out_path),
+        source_lang="zh", target_lang="fr", translations=translations,
+    ).summary()
+    assert summary["unplaced"] == 1
+    assert summary["translation_entities"] == 1
+    assert summary["overlap_rate"] == 0.0
+
+
+def test_merged_source_prefers_height_compatible_fragment_without_hiding_giant_text():
+    """合并原文配对时不被更近的小号无关字抢配导致 3.2x 字高比假象，但真正放大字号仍照常检出。"""
+    source = bench.Drawing(texts=[
+        _item("BIG1", "面积", 0.0, 1000.0, 840.0, height=700.0),
+        _item("BIG2", ":100m", 1120.0, 1000.0, 3000.0, height=700.0),
+        _item("TINY", "面积", 0.0, 1000.0 - 460.0 - 175.0, 210.0, height=175.0),
+    ], horizontals=[], verticals=[])
+    output = bench.Drawing(texts=[
+        *source.texts,
+        # 位于 BIG1 下方 490（0.7h），但离 TINY 仅 460；应配给 BIG1+BIG2（字高比 0.80），而非 TINY（3.20）。
+        _item("TR", "Surface 100m", 0.0, 1000.0 - 490.0 - 560.0, 5000.0, height=560.0),
+    ], horizontals=[], verticals=[])
+    summary = bench.measure(
+        "merge_h", source, output, source_lang="zh", target_lang="fr",
+        translations={"面积:100m": "Surface 100m"},
+    ).summary()
+    assert summary["height_ratio_max"] == 0.8
+
+    # 若附近只有小号原文而译文真的放大 3.2 倍，仍应检出。
+    only_tiny_src = bench.Drawing(texts=[_item("TINY", "面积", 0.0, 500.0, 210.0, height=175.0)], horizontals=[], verticals=[])
+    only_tiny_out = bench.Drawing(texts=[
+        *only_tiny_src.texts,
+        _item("TR", "Surface 100m", 0.0, -100.0, 5000.0, height=560.0),
+    ], horizontals=[], verticals=[])
+    giant = bench.measure(
+        "giant", only_tiny_src, only_tiny_out, source_lang="zh", target_lang="fr",
+        translations={"面积:100m": "Surface 100m"},
+    ).summary()
+    assert giant["height_ratio_max"] == 3.2
+
+
+def test_legacy_gbk_matches_control_shell_translation_key():
+    """老编码中文含 %%133 等控制码时，clean_text 剥壳后仍能与翻译键对上，不误报老编码漏译。"""
+    garbled = "外侧配筋".encode("gbk").decode("cp1252") + "x10@300"
+    source = bench.Drawing(texts=[_item("G1", garbled, 0.0, 0.0, 6.0)], horizontals=[], verticals=[])
+    output = bench.Drawing(texts=[
+        *source.texts,
+        _item("T1", "Ferraillage 13310 300", 0.0, -2.0, 10.0),
+    ], horizontals=[], verticals=[])
+    summary = bench.measure(
+        "gbk_ctrl", source, output, source_lang="zh", target_lang="fr",
+        translations={"外侧配筋%%13310@300": "Ferraillage 13310 300"},
+    ).summary()
+    assert summary["legacy_gbk_untranslated"] == 0
+
+
+def test_load_drawing_reads_inline_mtext_height_with_layout_core_on(tmp_path, monkeypatch):
+    """新排版核心开启时，load_drawing 与产品一致按 use_column_extents=True 读取 MTEXT 内联 \\H 字高。"""
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_CORE", "1")
+    dxf = _dxf(
+        (0, "SECTION"), (2, "ENTITIES"),
+        (0, "MTEXT"), (5, "M1"), (8, "0"), (10, 0), (20, 100), (40, 300.0), (41, 20000.0), (71, 1),
+        (1, "{\\H0.5x;Note technique}"),
+        (0, "ENDSEC"), (0, "EOF"),
+    )
+    path = tmp_path / "inline_h.dxf"
+    path.write_text(dxf, encoding="utf-8")
+    drawing = bench.load_drawing(path)
+    assert len(drawing.texts) == 1
+    assert abs(drawing.texts[0].height - 150.0) < 1e-6
