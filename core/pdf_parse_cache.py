@@ -27,6 +27,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import importlib.metadata
+import os
 import re
 import shutil
 import sys
@@ -59,6 +60,7 @@ from core.parse_cache import (
     register_memory_cache_clearer,
 )
 from core.pdf_routes_types import PageKind
+from core.pdf_word_formulas import read_pictured_regions, write_pictured_regions
 
 pdfium: Any
 pdfium_c: Any
@@ -92,12 +94,16 @@ _PDF_CODE_GLOBS = ("pdf_*.py", "pdf_vector/*.py")
 
 _HASH_CHUNK_BYTES = 1024 * 1024  # 1 MiB
 _PDFIUM_HEADER_PEEK_BYTES = 4096
-# pypdfium2 embeds a fresh wall-clock /CreationDate every time _extract_pdf_pages
-# saves a page-range slice. Normalizing only this PDFium-generated timestamp keeps
-# segment hashes content-addressed and deterministic across retries/runs.
+_PDFIUM_TRAILER_PEEK_BYTES = 4096
+# pypdfium2 embeds a fresh wall-clock /CreationDate and random trailer /ID every time
+# _extract_pdf_pages saves a page-range slice. Normalizing only these PDFium-generated
+# metadata fields keeps segment hashes content-addressed and deterministic across runs.
 _PDFIUM_CREATION_DATE_RE = re.compile(
     rb"/CreationDate\(D:\d{14}(?:[+-]\d{2}'\d{2}'|Z)?\)"
     rb"(?=/Creator\(PDFium\)/Producer\(PDFium\))"
+)
+_PDFIUM_TRAILER_ID_RE = re.compile(
+    rb"/ID\s*\[\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\]"
 )
 
 # ── Process-local encryption memo ─────────────────────────────────────────────
@@ -417,22 +423,50 @@ def _normalize_dpi(dpi: float) -> int | float:
     return round(val, 3)
 
 
+def _zero_trailer_id(match: re.Match[bytes]) -> bytes:
+    return b"/ID[<" + (b"0" * len(match.group(1))) + b"><" + (b"0" * len(match.group(2))) + b">]"
+
+
+def _normalize_pdfium_trailer(tail: bytes) -> bytes:
+    marker = tail.rfind(b"trailer")
+    if marker < 0:
+        return tail
+    return tail[:marker] + _PDFIUM_TRAILER_ID_RE.sub(_zero_trailer_id, tail[marker:])
+
+
 def stable_pdf_content_hash(pdf_path: str | Path, *, cache: SharedParseCache | None = None) -> str:
-    """Content SHA-256 of ``pdf_path``, normalizing PDFium slice creation timestamps."""
+    """Content SHA-256 of ``pdf_path``, normalizing PDFium slice creation timestamps and trailer ``/ID``."""
     path = Path(pdf_path)
     target = cache if cache is not None else default_parse_cache()
     with path.open("rb") as handle:
         head = handle.read(_PDFIUM_HEADER_PEEK_BYTES)
-        if b"/Creator(PDFium)/Producer(PDFium)" not in head or not _PDFIUM_CREATION_DATE_RE.search(head):
+        if b"/Creator(PDFium)/Producer(PDFium)" not in head:
             # Normal PDF: reuse SharedParseCache ContentHasher (stat -> sha256 memo).
             return target.hash_file(path)
+        total_size = os.fstat(handle.fileno()).st_size
         digest = hashlib.sha256()
-        digest.update(_PDFIUM_CREATION_DATE_RE.sub(b"/CreationDate(D:00000000000000)", head, count=1))
-        while True:
-            chunk = handle.read(_HASH_CHUNK_BYTES)
+        if total_size <= _PDFIUM_HEADER_PEEK_BYTES + _PDFIUM_TRAILER_PEEK_BYTES:
+            data = head + handle.read()
+            data = _PDFIUM_CREATION_DATE_RE.sub(b"/CreationDate(D:00000000000000)", data, count=1)
+            if len(data) > _PDFIUM_TRAILER_PEEK_BYTES:
+                split = len(data) - _PDFIUM_TRAILER_PEEK_BYTES
+                data = data[:split] + _normalize_pdfium_trailer(data[split:])
+            else:
+                data = _normalize_pdfium_trailer(data)
+            digest.update(data)
+            return digest.hexdigest()
+
+        head_norm = _PDFIUM_CREATION_DATE_RE.sub(b"/CreationDate(D:00000000000000)", head, count=1)
+        digest.update(head_norm)
+        middle_remaining = total_size - len(head) - _PDFIUM_TRAILER_PEEK_BYTES
+        while middle_remaining > 0:
+            chunk = handle.read(min(_HASH_CHUNK_BYTES, middle_remaining))
             if not chunk:
                 break
             digest.update(chunk)
+            middle_remaining -= len(chunk)
+        tail = handle.read()
+        digest.update(_normalize_pdfium_trailer(tail))
         return digest.hexdigest()
 
 
@@ -691,13 +725,21 @@ def get_or_build_pdf_word_docx(
         "east_asian_locale": str(east_asian_locale or ""),
     }
 
-    def _build(_dest: Path) -> dict[str, str]:
+    def _build(_dest: Path) -> dict[str, Any]:
         builder()
-        return {"east_asian_locale": str(east_asian_locale or "")}
+        pictured = read_pictured_regions(docx_path)
+        pictured_payload = {
+            str(page): [[round(float(v), 2) for v in box] for box in boxes]
+            for page, boxes in sorted(pictured.items())
+        }
+        return {
+            "east_asian_locale": str(east_asian_locale or ""),
+            "pictured_regions": pictured_payload,
+        }
 
     stop_errors = (stop_error,) if stop_error is not None else ()
     try:
-        hit, _meta = target.get_or_build_file_copy(
+        hit, meta = target.get_or_build_file_copy(
             NS_PDF_WORD_DOCX,
             src_sha256,
             ver,
@@ -706,6 +748,7 @@ def get_or_build_pdf_word_docx(
             _build,
             ext="docx",
             validate=_valid_docx_file,
+            cacheable=lambda m: isinstance(m, dict) and isinstance(m.get("pictured_regions"), dict),
             allow_disk_cache=True,
             should_stop=should_stop,
             stop_errors=stop_errors,
@@ -714,6 +757,12 @@ def get_or_build_pdf_word_docx(
         if stop_error is not None:
             raise stop_error() from None
         raise
+    if hit:
+        raw_pictured = meta.get("pictured_regions") if isinstance(meta, dict) else None
+        try:
+            write_pictured_regions(docx_path, raw_pictured if isinstance(raw_pictured, dict) else {})
+        except OSError as exc:
+            logger.debug(f"[PDF解析缓存] 恢复公式图位置旁路文件失败：{exc!r}")
     return hit
 
 

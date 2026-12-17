@@ -941,6 +941,8 @@ def test_paper_pdf_fake_model_output_identical_off_cold_warm(tmp_path, monkeypat
             tables = [[cell.text for row in tbl.rows for cell in row.cells] for tbl in doc.tables]
             return paras, tables
 
+        from core.pdf_word_formulas import read_pictured_regions
+
         out_off = tmp_path / "paper_off.docx"
         out_cold = tmp_path / "paper_cold.docx"
         out_warm = tmp_path / "paper_warm.docx"
@@ -949,10 +951,13 @@ def test_paper_pdf_fake_model_output_identical_off_cold_warm(tmp_path, monkeypat
         pdf_word_route.convert_pdf_to_docx(PAPER_PDF, out_off, target_lang="zh")
         monkeypatch.setenv(parse_cache.PARSE_CACHE_ENV, "1")
         pdf_word_route.convert_pdf_to_docx(PAPER_PDF, out_cold, target_lang="zh")
+        parse_cache.default_parse_cache().clear_memory()
         pdf_word_route.convert_pdf_to_docx(PAPER_PDF, out_warm, target_lang="zh")
 
         assert docx_text_snapshot(out_off) == docx_text_snapshot(out_cold) == docx_text_snapshot(out_warm)
         assert out_cold.read_bytes() == out_warm.read_bytes()
+        assert read_pictured_regions(out_off) == read_pictured_regions(out_cold) == read_pictured_regions(out_warm)
+        assert read_pictured_regions(out_warm)  # paper.pdf has formula picture regions
 
 
 # ── 9. PR #704 review fixes ───────────────────────────────────────────────────
@@ -1518,3 +1523,143 @@ def test_word_segments_explicit_source_copy_and_pages_keeps_encrypted_off_l2(tmp
     pdf_word_route.convert_pdf_to_docx(seg_b, tmp_path / "plain_b.docx", target_lang="zh", source_pdf=plain_src, pages=[1])
     assert convert_calls == convert_calls_before + 1
     assert (tmp_path / "plain_a.docx").read_bytes() == (tmp_path / "plain_b.docx").read_bytes()
+
+
+def test_word_docx_cache_restores_formula_pictured_regions_and_clears_stale(tmp_path, monkeypatch):
+    """pdf.word_docx warm L2 hits must restore .formula_pictures.json (and remove stale sidecars when empty)."""
+    from docx import Document
+
+    from core.pdf_word_formulas import pictured_regions_path, read_pictured_regions, write_pictured_regions
+
+    pdf_with_formula = _make_sample_pdf(tmp_path / "formula_doc.pdf")
+    pdf_plain = _make_sample_pdf(
+        tmp_path / "plain_doc.pdf",
+        text_lines=["Plain prose document without any standalone formula lines."],
+    )
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    expected_regions = {2: [(477.02, 271.06, 524.89, 284.8), (53.0, 430.68, 183.71, 463.86)]}
+    convert_calls = 0
+
+    def fake_convert(_where, _pdf_path, docx_path, _timeout):
+        nonlocal convert_calls
+        convert_calls += 1
+        doc = Document()
+        doc.add_paragraph(f"Doc body {convert_calls}")
+        doc.save(str(docx_path))
+
+    def fake_picture_formulas(docx_path, pdf_path):
+        if Path(pdf_path) == pdf_with_formula:
+            write_pictured_regions(docx_path, expected_regions)
+            return 2
+        write_pictured_regions(docx_path, {})
+        return 0
+
+    monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
+    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
+    monkeypatch.setattr(pdf_word_route, "picture_formulas", fake_picture_formulas)
+
+    # 1) Cold conversion produces sidecar; warm L2 hit in fresh dir restores identical regions.
+    out_cold = tmp_path / "cold" / "formula.docx"
+    out_cold.parent.mkdir()
+    pdf_word_route.convert_pdf_to_docx(pdf_with_formula, out_cold, target_lang="zh")
+    assert convert_calls == 1
+    assert read_pictured_regions(out_cold) == expected_regions
+
+    parse_cache.default_parse_cache().clear_memory()
+    out_warm = tmp_path / "warm" / "formula.docx"
+    out_warm.parent.mkdir()
+    pdf_word_route.convert_pdf_to_docx(pdf_with_formula, out_warm, target_lang="zh")
+    assert convert_calls == 1
+    assert out_warm.read_bytes() == out_cold.read_bytes()
+    assert read_pictured_regions(out_warm) == expected_regions
+
+    # 2) Warm hit of a PDF with no formula pictures removes any pre-existing stale sidecar.
+    plain_cold = tmp_path / "plain_cold.docx"
+    pdf_word_route.convert_pdf_to_docx(pdf_plain, plain_cold, target_lang="zh")
+    assert convert_calls == 2
+    assert read_pictured_regions(plain_cold) == {}
+
+    plain_warm = tmp_path / "plain_warm.docx"
+    write_pictured_regions(plain_warm, {1: [(10.0, 20.0, 30.0, 40.0)]})
+    assert pictured_regions_path(plain_warm).is_file()
+    parse_cache.default_parse_cache().clear_memory()
+    pdf_word_route.convert_pdf_to_docx(pdf_plain, plain_warm, target_lang="zh")
+    assert convert_calls == 2
+    assert not pictured_regions_path(plain_warm).exists()
+    assert read_pictured_regions(plain_warm) == {}
+
+
+def test_stable_pdf_content_hash_normalizes_pdfium_trailer_id_across_processes(tmp_path, monkeypatch):
+    """PDFium segments from two independent processes (different /CreationDate and trailer /ID) hash identically and hit L2."""
+    import subprocess
+    import sys
+
+    from docx import Document
+
+    # 1) Chunk-boundary resilience on >1 MiB and <=8 KiB PDFium-like payloads.
+    for filler_len in (128, 3900, 1024 * 1024 + 37):
+        body = b"X" * filler_len
+        p_a = tmp_path / f"syn_a_{filler_len}.pdf"
+        p_b = tmp_path / f"syn_b_{filler_len}.pdf"
+        p_c = tmp_path / f"syn_c_{filler_len}.pdf"
+        p_a.write_bytes(
+            b"%PDF-1.7\n<</CreationDate(D:20261217000001)/Creator(PDFium)/Producer(PDFium)>>\n"
+            + body
+            + b"\ntrailer\r\n<<\r\n/Size 9/ID[<0D3FEA5A4E5A870F3C3538CADCDC593F><AAAA1111BBBB2222CCCC3333DDDD4444>]>>\r\n%%EOF\r\n"
+        )
+        p_b.write_bytes(
+            b"%PDF-1.7\n<</CreationDate(D:20261217000099)/Creator(PDFium)/Producer(PDFium)>>\n"
+            + body
+            + b"\ntrailer\r\n<<\r\n/Size 9/ID[<76922803877BA1583C3538CADCDC593F><99998888777766665555444433332222>]>>\r\n%%EOF\r\n"
+        )
+        p_c.write_bytes(
+            b"%PDF-1.7\n<</CreationDate(D:20261217000099)/Creator(PDFium)/Producer(PDFium)>>\n"
+            + b"Y" + body[1:]
+            + b"\ntrailer\r\n<<\r\n/Size 9/ID[<76922803877BA1583C3538CADCDC593F><99998888777766665555444433332222>]>>\r\n%%EOF\r\n"
+        )
+        assert pdf_parse_cache.stable_pdf_content_hash(p_a) == pdf_parse_cache.stable_pdf_content_hash(p_b)
+        assert pdf_parse_cache.stable_pdf_content_hash(p_a) != pdf_parse_cache.stable_pdf_content_hash(p_c)
+
+    if not PAPER_PDF.is_file():
+        return
+
+    # 2) Real paper.pdf extracted by two independent subprocesses -> identical hash + L2 cache hit.
+    seg1 = tmp_path / "proc1_seg.pdf"
+    seg2 = tmp_path / "proc2_seg.pdf"
+    extract_cmd = (
+        "import sys; from pathlib import Path; "
+        f"sys.path.insert(0, {str(ROOT)!r}); "
+        "from core.pdf_word_segments import _extract_pdf_pages; "
+        "_extract_pdf_pages(Path(sys.argv[1]), Path(sys.argv[2]), 1, 2)"
+    )
+    subprocess.run([sys.executable, "-c", extract_cmd, str(PAPER_PDF), str(seg1)], check=True)
+    subprocess.run([sys.executable, "-c", extract_cmd, str(PAPER_PDF), str(seg2)], check=True)
+    assert seg1.read_bytes() != seg2.read_bytes()
+    assert pdf_parse_cache.stable_pdf_content_hash(seg1) == pdf_parse_cache.stable_pdf_content_hash(seg2)
+
+    fake_exe = tmp_path / "pdf2docx"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    convert_calls = 0
+
+    def fake_convert(_where, _pdf_path, docx_path, _timeout):
+        nonlocal convert_calls
+        convert_calls += 1
+        doc = Document()
+        doc.add_paragraph(f"Segment conversion {convert_calls}")
+        doc.save(str(docx_path))
+
+    monkeypatch.setattr(pdf_word_route, "_active_converter", lambda: ("manual", fake_exe))
+    monkeypatch.setattr("core.pdf2docx_plugin.convert_with_plugin", fake_convert)
+    monkeypatch.setattr(pdf_word_route, "broken_docx_pages", lambda _d, _p: [])
+
+    out1 = tmp_path / "proc1.docx"
+    out2 = tmp_path / "proc2.docx"
+    pdf_word_route.convert_pdf_to_docx(seg1, out1, target_lang="zh")
+    assert convert_calls == 1
+    parse_cache.default_parse_cache().clear_memory()
+    pdf_word_route.convert_pdf_to_docx(seg2, out2, target_lang="zh")
+    assert convert_calls == 1
+    assert out1.read_bytes() == out2.read_bytes()
