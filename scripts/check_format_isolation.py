@@ -32,7 +32,7 @@ SOURCES = (
 
 # 格式归属表（按 docs/ARCHITECTURE.md 与实际 import 整理）：
 # - 以 "_" 结尾按前缀匹配；其余按精确模块或子包匹配（避免 core.task_runner 误匹配 core.task_runner_messages）。
-# - 两及以上格式共用的模块（bilingual_writer、grid_context、math_words 等）归中立核心；
+# - 两及以上格式共用的模块（bilingual_writer、drawing、grid_context、math_words 等）归中立核心；
 #   word_inline_marks、word_batching 暂留 office 以暴露核心反向依赖。
 FORMAT_RULES: dict[str, tuple[str, ...]] = {
     "cad": ("core.cad_", "core.oda_component_install"),

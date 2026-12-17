@@ -1,8 +1,8 @@
 {
  "counts": {
-  "core_imports_format": 34,
-  "cross_format_import": 13,
-  "format_boundary": 75
+  "core_imports_format": 30,
+  "cross_format_import": 9,
+  "format_boundary": 73
  },
  "internal_private_count": 264,
  "internal_private_by_format": {
@@ -152,33 +152,13 @@
    "rule": "core_imports_format"
   },
   {
-   "source": "settings.py:1191",
-   "target": "core.cad_layout",
-   "rule": "core_imports_format"
-  },
-  {
-   "source": "settings.py:1203",
-   "target": "core.cad_layout",
-   "rule": "core_imports_format"
-  },
-  {
-   "source": "settings.py:1211",
+   "source": "settings.py:1209",
    "target": "core.cad_layers",
    "rule": "core_imports_format"
   },
   {
-   "source": "settings.py:1223",
+   "source": "settings.py:1221",
    "target": "core.cad_columns",
-   "rule": "core_imports_format"
-  },
-  {
-   "source": "settings.py:1553",
-   "target": "core.cad_layout",
-   "rule": "core_imports_format"
-  },
-  {
-   "source": "settings.py:1561",
-   "target": "core.cad_layout",
    "rule": "core_imports_format"
   },
   {
@@ -194,16 +174,6 @@
   {
    "source": "core/pdf_image_translation.py:124",
    "target": "core.task_runner",
-   "rule": "cross_format_import"
-  },
-  {
-   "source": "core/pdf_vector/runner.py:27",
-   "target": "core.cad_layout",
-   "rule": "cross_format_import"
-  },
-  {
-   "source": "core/pdf_vector/writeback.py:35",
-   "target": "core.cad_layout",
    "rule": "cross_format_import"
   },
   {
@@ -234,16 +204,6 @@
   {
    "source": "core/pdf_word_segments.py:36",
    "target": "core.task_runner",
-   "rule": "cross_format_import"
-  },
-  {
-   "source": "core/review_edit/pdf_ledger.py:30",
-   "target": "core.cad_layout",
-   "rule": "cross_format_import"
-  },
-  {
-   "source": "core/review_edit/pdf_rewrite.py:355",
-   "target": "core.cad_layout",
    "rule": "cross_format_import"
   },
   {
@@ -467,16 +427,6 @@
    "rule": "format_boundary"
   },
   {
-   "source": "api/surfaces/cad.py:80",
-   "target": "core.cad_layout",
-   "rule": "format_boundary"
-  },
-  {
-   "source": "api/surfaces/cad.py:135",
-   "target": "core.cad_layout",
-   "rule": "format_boundary"
-  },
-  {
    "source": "api/surfaces/excel.py:20",
    "target": "core.file_scanner",
    "rule": "format_boundary"
@@ -674,7 +624,7 @@
    "format": "cad"
   },
   {
-   "source": "core/cad_layout.py:333",
+   "source": "core/cad_layout.py:290",
    "target": "core.cad_writeback._strip_owned_extras",
    "format": "cad"
   },

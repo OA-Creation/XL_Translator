@@ -37,6 +37,7 @@ from core.cad_cache import default_cad_cache
 from core.cad_columns import outside_order
 from core.cad_layers import CAD_DISPLAY_MODES
 from core.cad_scan import PROXY_ENTITY_WARNING, probe_cad_proxy
+from core.drawing import FitSettings, default_fit_settings, is_chinese_target
 from core.aligned_quality_steps import ServiceQualitySteps
 from core.translation_core import resume_ledger
 from core.document_terms import make_term_picker
@@ -77,8 +78,6 @@ _CAD_OPTION_FIELDS = (
 
 def cad_fit_settings(options: TaskOptions, target_lang: str) -> Any:
     """任务的字号比例：界面按目标语言传了就用传来的，没传的那项取目标语言对应的默认值。"""
-    from core.cad_layout import FitSettings, default_fit_settings
-
     default = default_fit_settings(target_lang)
     return FitSettings(
         default.default_scale if options.cad_fit_default_scale is None else options.cad_fit_default_scale,
@@ -132,8 +131,6 @@ class CadSurface(Surface):
     def saved_request_defaults(self, settings: AppSettings, *, target_lang: str) -> dict[str, Any]:
         # 与 workspace.ts buildPayload 的 CAD 分支逐项对应：右栏开关和排版选项都存在
         # cad_output 下，字号比例按目标语言取两套中的一套，已是目标语言的文字一律不送翻译。
-        from core.cad_layout import default_fit_settings, is_chinese_target
-
         cad = settings.cad_output
         fallback = default_fit_settings(target_lang)
         chinese = is_chinese_target(target_lang)

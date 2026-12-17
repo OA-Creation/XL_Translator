@@ -22,7 +22,8 @@ from typing import TYPE_CHECKING, Any
 from core.cad_geometry import local_anchor
 
 if TYPE_CHECKING:  # pragma: no cover
-    from core.cad_layout import FitSettings, _AddedLinePlan
+    from core.cad_layout import _AddedLinePlan
+    from core.drawing import FitSettings
 
 # 原文从大到小试的比例；最后一档是底线。
 SOURCE_TIERS = (0.9, 0.8, 0.7, 0.6)
