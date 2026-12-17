@@ -179,9 +179,30 @@ def _summary(data: dict) -> dict:
     }
 
 
+def _exception_edges(baseline: dict) -> set[str]:
+    edges: set[str] = set()
+    for entry in baseline.get("exceptions", []):
+        if isinstance(entry, dict):
+            edges.update(str(edge) for edge in entry.get("edges", []))
+    return edges
+
+
+def _prune_exceptions(existing: object, active_edges: set[str]) -> list[dict]:
+    if not isinstance(existing, list):
+        return []
+    kept: list[dict] = []
+    for entry in existing:
+        if not isinstance(entry, dict):
+            continue
+        remaining = [edge for edge in entry.get("edges", []) if edge in active_edges]
+        if remaining:
+            kept.append({**entry, "edges": remaining})
+    return kept
+
+
 def compare(baseline: dict, data: dict) -> list[str]:
     problems: list[str] = []
-    known = set(baseline.get("cycle_edges", []))
+    known = set(baseline.get("cycle_edges", [])) | _exception_edges(baseline)
     for edge, where in sorted(data["cycle_edges"].items()):
         if edge not in known:
             places = "，".join(f"{file}:{line}" for file, line in where)
@@ -202,6 +223,11 @@ def check(root: Path, baseline_path: Path, sources: tuple[str, ...] = SOURCES, u
     summary = _summary(data)
     summary["local_imports_per_file"] = {f: len(v) for f, v in sorted(data["local_imports"].items())}
     if update:
+        if baseline_path.exists():
+            previous = json.loads(baseline_path.read_text(encoding="utf-8"))
+            exceptions = _prune_exceptions(previous.get("exceptions"), set(summary["cycle_edges"]))
+            if exceptions:
+                summary["exceptions"] = exceptions
         baseline_path.write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print(f"已写回名单：{baseline_path.name}")
         return 0

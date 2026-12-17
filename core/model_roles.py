@@ -31,13 +31,13 @@ from core.subscription_gate import (
 )
 from settings import (
     _PROVIDER_DISPLAY_NAMES,
-    _SUBSCRIPTION_PROVIDER_DISPLAY_NAMES,
+    SUBSCRIPTION_PROVIDER_DISPLAY_NAMES,
     AppSettings,
     EngineSettings,
     ModelConnection,
     ModelRoleSettings,
-    _clamp_int,
     api_key_scope,
+    clamp_int,
     connection_key_scope,
     get_cloud_provider_config,
     get_connection_scoped_key,
@@ -90,7 +90,7 @@ def provider_display_name(provider: str) -> str:
         return "未选择的服务商"
     if value in _PROVIDER_DISPLAY_NAMES:
         return _PROVIDER_DISPLAY_NAMES[value]
-    return _SUBSCRIPTION_PROVIDER_DISPLAY_NAMES.get(value.lower(), value)
+    return SUBSCRIPTION_PROVIDER_DISPLAY_NAMES.get(value.lower(), value)
 
 
 def unsupported_capability_message(label: str, provider: str, capability: str) -> str:
@@ -414,7 +414,7 @@ def add_role_connection(
         sub_model=(own_model if subscription else ""),
         sub_account_id=str(sub_account_id or "").strip(),
         sub_account_label=str(sub_account_label or "").strip(),
-        sub_max_concurrency=_clamp_int(
+        sub_max_concurrency=clamp_int(
             sub_max_concurrency,
             minimum=SUBSCRIPTION_CONCURRENCY_MIN,
             maximum=SUBSCRIPTION_CONCURRENCY_MAX,
@@ -518,7 +518,7 @@ def update_role_connection(
     if sub_account_label is not None:
         connection.sub_account_label = str(sub_account_label).strip()
     if sub_max_concurrency is not None:
-        connection.sub_max_concurrency = _clamp_int(
+        connection.sub_max_concurrency = clamp_int(
             sub_max_concurrency,
             minimum=SUBSCRIPTION_CONCURRENCY_MIN,
             maximum=SUBSCRIPTION_CONCURRENCY_MAX,

@@ -44,7 +44,7 @@ from settings import (
     KEY_ORIGIN_IMPORTED,
     AppSettings,
     ModelRoleSettings,
-    _clamp_int,
+    clamp_int,
     delete_connection_key,
     get_connection_scoped_key,
     get_key,
@@ -699,7 +699,7 @@ def _connections_for_export(
         if connection_mode == "subscription" or str(raw.get("sub_provider") or "").strip():
             entry["sub_provider"] = str(raw.get("sub_provider") or "").strip().lower()
             entry["sub_model"] = str(raw.get("sub_model") or "").strip()
-            entry["sub_max_concurrency"] = _clamp_int(
+            entry["sub_max_concurrency"] = clamp_int(
                 raw.get("sub_max_concurrency"),
                 minimum=SUBSCRIPTION_CONCURRENCY_MIN,
                 maximum=SUBSCRIPTION_CONCURRENCY_MAX,
@@ -1070,7 +1070,7 @@ def _parse_model_profiles(raw: dict[str, Any]) -> ImportedModelConfig:
                 "sub_model": str(raw.get("sub_model") or "").strip(),
                 "sub_account_id": "",
                 "sub_account_label": "",
-                "sub_max_concurrency": _clamp_int(
+                "sub_max_concurrency": clamp_int(
                     raw.get("sub_max_concurrency"),
                     minimum=SUBSCRIPTION_CONCURRENCY_MIN,
                     maximum=SUBSCRIPTION_CONCURRENCY_MAX,
