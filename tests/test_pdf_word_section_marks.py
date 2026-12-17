@@ -9,8 +9,8 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from core.pdf_word_fit import page_groups
-from core.pdf_word_section_marks import split_justified_section_marks
+from core.formats.pdf.pdf_word_fit import page_groups
+from core.formats.pdf.pdf_word_section_marks import split_justified_section_marks
 
 
 def _page_end(text: str, jc: str) -> str:

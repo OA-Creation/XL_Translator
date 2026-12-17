@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from core.pdf_image_translation import _record_has_raster_pages
+from core.formats.pdf.pdf_image_translation import _record_has_raster_pages
 
 
 def _page(**kw):

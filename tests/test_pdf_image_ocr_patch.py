@@ -1,4 +1,4 @@
-"""双图 OCR 定位替换与原位「待复核」标注的单元测试（core/pdf_image_ocr_patch.py）。
+"""双图 OCR 定位替换与原位「待复核」标注的单元测试（core/formats/pdf/pdf_image_ocr_patch.py）。
 
 覆盖 maple 定稿的全部要求：
 1. 按内容与同标签跨版面配对（差 1–2 位如 22735↔22738、7027185045↔702718504，单位错换 22.735 طن↔22.735 公斤，
@@ -24,11 +24,11 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw, ImageFont
 
-from core.pdf_image_number_guard import (
+from core.formats.pdf.pdf_image_number_guard import (
     PDF_QC_NUMBER_MISMATCH,
     PageTextCheckContext,
 )
-from core.pdf_image_ocr_patch import (
+from core.formats.pdf.pdf_image_ocr_patch import (
     PatchOp,
     find_unverified_printed_numbers,
     mark_unverified_numbers_on_page,
@@ -37,15 +37,15 @@ from core.pdf_image_ocr_patch import (
     render_review_comparison_image,
     replace_mismatched_regions_by_ocr,
 )
-from core.pdf_image_translation import PdfImageTranslationRunner
-from core.pdf_models import (
+from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
+from core.formats.pdf.pdf_models import (
     PDF_OUTPUT_STATE_NEEDS_REVIEW,
     PdfFileRecord,
     PdfPageRecord,
     PdfTaskSummary,
 )
-from core.pdf_task_report import _summary_issues, _summary_to_report, record_review_reasons
-from core.pdf_vector.runner import InplaceHooks
+from core.formats.pdf.pdf_task_report import _summary_issues, _summary_to_report, record_review_reasons
+from core.formats.pdf.pdf_vector.runner import InplaceHooks
 from settings import AppSettings
 
 
@@ -741,7 +741,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 root, src_im=src_im, red_im=red_im, ocr_reader=fake_ocr, flags=[PDF_QC_NUMBER_MISMATCH], check_ctx=ctx
             )
 
-            with patch("core.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call whole-page fallback")):
+            with patch("core.formats.pdf.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call whole-page fallback")):
                 runner._repair_image_number_mismatch_pages([prepared])
                 runner._refresh_file_record_counts(record)
 
@@ -779,7 +779,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 root, src_im=src_im, red_im=red_im, ocr_reader=fake_ocr, flags=[PDF_QC_NUMBER_MISMATCH], check_ctx=ctx
             )
 
-            with patch("core.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call whole-page fallback")):
+            with patch("core.formats.pdf.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call whole-page fallback")):
                 runner._repair_image_number_mismatch_pages([prepared])
                 runner._refresh_file_record_counts(record)
 
@@ -841,7 +841,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             runner, record, page, prepared = self._make_runner_and_page(
                 root, src_im=im, red_im=im, ocr_reader=counting_ocr, flags=[], check_ctx=ctx
             )
-            with patch("core.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call fallback")):
+            with patch("core.formats.pdf.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call fallback")):
                 runner._repair_image_number_mismatch_pages([prepared])
                 runner._refresh_file_record_counts(record)
 
@@ -1044,7 +1044,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             self.assertTrue(res.recheck_passed)
             self.assertEqual(res.review_spots, [])
             # 直接调用 find_unverified_printed_numbers 也应返回空
-            from core.pdf_image_ocr_patch import _build_items_from_ocr_rows
+            from core.formats.pdf.pdf_image_ocr_patch import _build_items_from_ocr_rows
 
             items = _build_items_from_ocr_rows(red_rows, (1200, 1600))
             self.assertEqual(
@@ -1085,7 +1085,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             ]
             runner._redrawn_ocr_cache = {(str(record.source_path), 1): (cached_rows, (1200, 1600))}
 
-            with patch("core.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call fallback")):
+            with patch("core.formats.pdf.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call fallback")):
                 runner._repair_image_number_mismatch_pages([prepared])
                 runner._refresh_file_record_counts(record)
 

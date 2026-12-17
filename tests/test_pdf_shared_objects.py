@@ -22,7 +22,7 @@ _FILE_ID = re.compile(rb"/ID\s*\[\s*" + _ID_PART + rb"\s*" + _ID_PART + rb"\s*\]
 
 def _same_as_garbage4(test: unittest.TestCase, path: Path) -> None:
     """merge_identical_objects 存出的文件和 PyMuPDF garbage=4 存的逐字节相同（/ID 除外）。"""
-    from core.pdf_shared_objects import merge_identical_objects
+    from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 
     expected = path.with_name("garbage4.pdf")
     with fitz.open(str(path), filetype="pdf") as doc:
@@ -57,8 +57,8 @@ class MergeIdenticalObjectsTests(unittest.TestCase):
         doc.close()
 
     def _assembled(self) -> Path:
-        from core.pdf_image_translation import _load_pdfium
-        from core.pdf_word_segments import _extract_pdf_pages
+        from core.formats.pdf.pdf_image_translation import _load_pdfium
+        from core.formats.pdf.pdf_word_segments import _extract_pdf_pages
 
         pdfium = _load_pdfium()
         out = pdfium.PdfDocument.new()
@@ -78,7 +78,7 @@ class MergeIdenticalObjectsTests(unittest.TestCase):
         return target
 
     def test_each_page_no_longer_carries_its_own_copy_of_the_font(self):
-        from core.pdf_shared_objects import merge_identical_objects
+        from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 
         assembled = self._assembled()
         before = assembled.stat().st_size
@@ -95,7 +95,7 @@ class MergeIdenticalObjectsTests(unittest.TestCase):
         _same_as_garbage4(self, self._assembled())
 
     def test_nothing_to_merge_leaves_the_file_alone(self):
-        from core.pdf_shared_objects import merge_identical_objects
+        from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 
         copy = self.dir / "copy.pdf"
         copy.write_bytes(self.whole.read_bytes())
@@ -110,7 +110,7 @@ class MergeIdenticalObjectsTests(unittest.TestCase):
             self.assertEqual(copy.read_bytes(), self.whole.read_bytes())
 
     def test_a_broken_file_is_left_as_it_is(self):
-        from core.pdf_shared_objects import merge_identical_objects
+        from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 
         broken = self.dir / "broken.pdf"
         broken.write_bytes(b"not a pdf")

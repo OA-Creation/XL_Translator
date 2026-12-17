@@ -12,10 +12,10 @@ from pathlib import Path
 import pytest
 
 from core.drawing import DEFAULT_FIT_SETTINGS, DEFAULT_FIT_SETTINGS_ZH, FitSettings
-from core.pdf_vector import classify as ct
-from core.pdf_vector.common import norm_text, numbers
-from core.pdf_vector.fonts import FontSet, find_cjk_font, looks_bold, looks_serif, needs_shaping, target_supported
-from core.pdf_vector.runner import guess_language
+from core.formats.pdf.pdf_vector import classify as ct
+from core.formats.pdf.pdf_vector.common import norm_text, numbers
+from core.formats.pdf.pdf_vector.fonts import FontSet, find_cjk_font, looks_bold, looks_serif, needs_shaping, target_supported
+from core.formats.pdf.pdf_vector.runner import guess_language
 from core.translation_core.page_send import translate_with_retry
 from settings import PdfSettings
 
@@ -55,7 +55,7 @@ class _PageCase(unittest.TestCase):
         self.root = Path(tmp.name)
 
     def _run(self, build, mapping, target, **kwargs):
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         source = self.root / "source.pdf"
         doc = fitz.open()
@@ -125,7 +125,7 @@ class FrenchToEnglishTests(_PageCase):
     def test_text_layer_reads_plain_spaces_and_hyphens(self):
         # Arial on macOS draws the space and U+00A0, the hyphen and U+00AD with one glyph each;
         # MuPDF's map then read 「1\xadhour\xa0fire\xa0wall」.  Same map on the font here.
-        from core.pdf_vector.writeback import set_to_unicode
+        from core.formats.pdf.pdf_vector.writeback import set_to_unicode
 
         path, text = _latin_font(), "1-hour fire wall"
         font = fitz.Font(fontfile=str(path))
@@ -330,7 +330,7 @@ class ChineseLetteringReadByTheComponentTests(_PageCase):
             seen.extend(texts)
             return {t: {"姓名": "Nom"}.get(t, t) for t in texts}
 
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         source = self.root / "source.pdf"
         doc = fitz.open()
@@ -370,7 +370,7 @@ class ChineseLetteringReadByTheComponentTests(_PageCase):
 
     def test_russian_and_arabic_strokes_are_not_read_as_latin_look_alikes(self):
         # 识别模型和 Tesseract 都只认拉丁字母：俄文 ОХРАНА 会读成 OXPAHA（把握满分）拿去乱翻。
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         source = self.root / "source.pdf"
         doc = fitz.open()
@@ -405,7 +405,7 @@ class ChineseLetteringReadByTheComponentTests(_PageCase):
         for text, x, y in rows:
             _strokes(page, x, y, len(text))
         doc.save(source)
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         prompts: list[str] = []
         self.owns: list = []
@@ -425,7 +425,7 @@ class ChineseLetteringReadByTheComponentTests(_PageCase):
         doc = fitz.open()
         self._build(doc.new_page(width=842, height=595))
         doc.save(source)
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         def packs_for(lang, have=("arabic", "cyrillic", "korean")):
             calls: list = []
@@ -447,7 +447,7 @@ class ChineseLetteringReadByTheComponentTests(_PageCase):
         self.assertEqual(packs_for("ru", have=("korean",)), [])
 
     def test_cyrillic_and_arabic_text_layers_name_their_language(self):
-        from core.pdf_vector.runner import guess_language
+        from core.formats.pdf.pdf_vector.runner import guess_language
 
         self.assertEqual(guess_language(["ПЛАН ПЕРВОГО ЭТАЖА", "M 1:100"]), "ru")
         self.assertEqual(guess_language(["مخطط الطابق الأرضي", "A-101"]), "ar")
@@ -456,7 +456,7 @@ class ChineseLetteringReadByTheComponentTests(_PageCase):
     def test_the_page_note_says_what_would_read_the_strokes(self):
         from types import SimpleNamespace
 
-        from core.pdf_image_translation import _inplace_nothing_written_message
+        from core.formats.pdf.pdf_image_translation import _inplace_nothing_written_message
 
         def message(lang):
             result = SimpleNamespace(review_items=[], kept=0, source_lang=lang)
@@ -475,7 +475,7 @@ class ChineseLetteringReadByTheComponentTests(_PageCase):
         # 只装了旧 Tesseract、原文「自动识别」：结果要带上标记，页面说明据此提示更新组件。
         from unittest.mock import patch
 
-        from core.pdf_vector import extract
+        from core.formats.pdf.pdf_vector import extract
 
         real_run = extract.run
 
@@ -487,13 +487,13 @@ class ChineseLetteringReadByTheComponentTests(_PageCase):
             page.insert_text((60, 60), "PLAN DE MASSE", fontsize=14)
 
         seen: list = []
-        with patch("core.pdf_vector.runner.ocr_languages", return_value="fra"), \
+        with patch("core.formats.pdf.pdf_vector.runner.ocr_languages", return_value="fra"), \
                 patch.object(extract, "run", side_effect=run_without_tesseract):
             result, _prompts = self._run(build, {"PLAN DE MASSE": "总平面图"}, "zh", tesseract="/old/tesseract")
         self.assertEqual(seen, ["/old/tesseract"])
         self.assertTrue(result.ocr_latin_only)
         # 有新识别模型时不标
-        with patch("core.pdf_vector.runner.ocr_languages", return_value="fra"):
+        with patch("core.formats.pdf.pdf_vector.runner.ocr_languages", return_value="fra"):
             result, _prompts = self._run(build, {"PLAN DE MASSE": "总平面图"}, "zh", tesseract="/old/tesseract",
                                          ocr_reader=lambda gray, progress=None: [])
         self.assertFalse(result.ocr_latin_only)
@@ -503,7 +503,7 @@ class SharperRasterTests(unittest.TestCase):
     """线条字从更清楚的图上读（真实图纸上 200 dpi 漏掉的淡灰小字，300 dpi 能找到）。"""
 
     def test_resolution_is_300_dpi_up_to_an_a0_sheet_and_capped_beyond(self):
-        from core.pdf_vector import extract
+        from core.formats.pdf.pdf_vector import extract
 
         a3 = fitz.open().new_page(width=1191, height=842)
         a0 = fitz.open().new_page(width=2384, height=3370)
@@ -517,7 +517,7 @@ class SharperRasterTests(unittest.TestCase):
         self.assertEqual(extract.ocr_resolution(fitz.open().new_page(width=40000, height=40000), 200), 200)
 
     def test_rows_come_back_in_page_pixels(self):
-        from core.pdf_vector import extract
+        from core.formats.pdf.pdf_vector import extract
 
         page = fitz.open().new_page(width=842, height=595)
         seen = []
@@ -540,7 +540,7 @@ class LetterSpacedLabelTests(unittest.TestCase):
     """图签里拉开字距的「姓　名」「给 排 水」：检测时一个字一个框，单独翻译意思就变了。"""
 
     def _join(self, rows, V=(), Hs=(), others=()):
-        from core.pdf_vector.extract import join_spaced_cjk
+        from core.formats.pdf.pdf_vector.extract import join_spaced_cjk
 
         return sorted(join_spaced_cjk(rows, list(others), list(V), list(Hs)), key=lambda r: r["display_box"][0])
 
@@ -691,7 +691,7 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(numbers("Le mur mai", dates=True), [])
 
     def test_normalize_dates_preserves_non_dates_and_normalizes_date_variants(self):
-        from core.pdf_vector.common import normalize_dates
+        from core.formats.pdf.pdf_vector.common import normalize_dates
 
         self.assertEqual(numbers("06 décembre 2026", dates=True), ["6", "12", "2026"])
         self.assertEqual(numbers("December 06, 2026", dates=True), ["12", "6", "2026"])
@@ -743,7 +743,7 @@ class ClassifyTests(unittest.TestCase):
                 self.assertEqual(decide(text, lang, char=0.5), ("review", "low_ocr_confidence"))
 
     def test_chinese_words_join_without_spaces(self):
-        from core.pdf_vector.common import join_words
+        from core.formats.pdf.pdf_vector.common import join_words
 
         words = [{"text": "配", "sp": False}, {"text": "电", "sp": False}, {"text": "TN3000", "sp": True}]
         self.assertEqual(join_words(words), "配电 TN3000")

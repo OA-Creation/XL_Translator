@@ -31,13 +31,13 @@ from core.internal_switches import (
     env_name,
     is_enabled,
 )
-from core.pdf_babeldoc_check import (
+from core.formats.pdf.pdf_babeldoc_check import (
     _ROTATED_MIN_LETTERS,
     _Line,
     _rotated_untranslated,
     _rotated_untranslated_mixed,
 )
-from core.pdf_routes import (
+from core.formats.pdf.pdf_routes import (
     KIND_SCAN,
     KIND_TEXT,
     ROUTE_INPLACE,
@@ -408,13 +408,13 @@ def test_classify_page_fitz_path_with_mock_page_respects_mixed_scan_switch(monke
         mock.patch.dict(
             "sys.modules",
             {
-                "core.pdf_vector": SimpleNamespace(),
-                "core.pdf_vector.hidden_text": fake_hidden_mod,
-                "core.pdf_vector.classify": fake_classify_mod,
+                "core.formats.pdf.pdf_vector": SimpleNamespace(),
+                "core.formats.pdf.pdf_vector.hidden_text": fake_hidden_mod,
+                "core.formats.pdf.pdf_vector.classify": fake_classify_mod,
             },
         ),
-        mock.patch("core.pdf_component.require_fitz", return_value=fake_fitz),
-        mock.patch("core.pdf_routes._lines_over_big_image", return_value=0),
+        mock.patch("core.formats.pdf.pdf_component.require_fitz", return_value=fake_fitz),
+        mock.patch("core.formats.pdf.pdf_routes._lines_over_big_image", return_value=0),
     ):
         with mock.patch.dict(os.environ, {env_name(PDF_SCAN_MIXED_PAGE): "0"}):
             assert classify_page(_FakePage(), 2, oversized=False).kind == KIND_TEXT
@@ -435,8 +435,8 @@ def test_drop_text_layer_keeps_visible_text_when_mixed_page_switch_is_on(monkeyp
         called_drop_hidden.append((page, check_cover))
         return 0
 
-    if "core.pdf_vector.runner" in sys.modules:
-        runner_mod = importlib.import_module("core.pdf_vector.runner")
+    if "core.formats.pdf.pdf_vector.runner" in sys.modules:
+        runner_mod = importlib.import_module("core.formats.pdf.pdf_vector.runner")
         monkeypatch.delenv(env_name(PDF_SCAN_MIXED_PAGE), raising=False)
         with (
             mock.patch.object(runner_mod, "drop_hidden_text", side_effect=_fake_drop_hidden),
@@ -450,7 +450,7 @@ def test_drop_text_layer_keeps_visible_text_when_mixed_page_switch_is_on(monkeyp
         fake_page.add_redact_annot.assert_not_called()
     else:
         # 无 PyMuPDF 时用源码验证分支逻辑
-        src = Path("core/pdf_vector/runner.py").read_text(encoding="utf-8")
+        src = Path("core/formats/pdf/pdf_vector/runner.py").read_text(encoding="utf-8")
         assert "is_enabled(PDF_SCAN_HIDDEN_TEXT) or is_enabled(PDF_SCAN_MIXED_PAGE)" in src
 
 
@@ -461,7 +461,7 @@ def test_drop_text_layer_keeps_visible_text_when_mixed_page_switch_is_on(monkeyp
 
 def test_fitz_end_to_end_check_pages_rotated_mixed(tmp_path, monkeypatch):
     fitz = pytest.importorskip("fitz")
-    from core.pdf_babeldoc_check import REASON_UNTRANSLATED, check_pages
+    from core.formats.pdf.pdf_babeldoc_check import REASON_UNTRANSLATED, check_pages
 
     src_pdf = tmp_path / "src.pdf"
     out_shattered = tmp_path / "out_shattered.pdf"

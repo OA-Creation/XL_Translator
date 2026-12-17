@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_geometry import estimate_text_width, mtext_narrowing, mtext_paragraphs as _mtext_paragraphs
-from core.cad_layout import FitSettings, fit_table_cells
-from core.cad_translation import _parse_dxf, _plain_text
+from core.formats.cad.cad_geometry import estimate_text_width, mtext_narrowing, mtext_paragraphs as _mtext_paragraphs
+from core.formats.cad.cad_layout import FitSettings, fit_table_cells
+from core.formats.cad.cad_translation import _parse_dxf, _plain_text
 from tests.test_cad_new_features import _drawing, _entities, _field, _translate
 
 ROW = 483.0

@@ -14,12 +14,12 @@ from types import SimpleNamespace
 import pytest
 
 from core.aligned_quality_steps import ServiceQualitySteps
-from core.cad_layout_units import ExistingTranslation
-from core.cad_translation import CadPipelineOptions, CadTranslationStats
+from core.formats.cad.cad_layout_units import ExistingTranslation
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationStats
 from core.translation_core.drawing_flow import DrawingCoreFlow
 from core.translation_core.drawing_job import DrawingJob
 from engines.base_engine import get_target_lang_name
-from core.cad_pair_check import (
+from core.formats.cad.cad_pair_check import (
     MAX_CANDIDATE_CHARS,
     PairCheck,
     PairCheckResult,

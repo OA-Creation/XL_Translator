@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 
-from core.cad_bilingual_v3 import (
+from core.formats.cad.cad_bilingual_v3 import (
     C3_ARRAY_ALIGN_TOLERANCE_RATIO,
     C3_ARRAY_MAX_SPACING_RATIO,
     C3_COMPANION_MAX_GAP_RATIO,
@@ -16,8 +16,8 @@ from core.cad_bilingual_v3 import (
     OrientedBox,
     Segment2D,
 )
-from core.cad_geometry import to_local as _to_local
-from core.cad_notes_layout import (
+from core.formats.cad.cad_geometry import to_local as _to_local
+from core.formats.cad.cad_notes_layout import (
     Box,
     NoteTextItem,
     Segment,

@@ -23,18 +23,18 @@ from pathlib import Path
 
 import pytest
 
-import core.cad_bilingual_v3 as v3
-import core.cad_layout_units as layout_units
-import core.cad_translation as cad_translation
-from core.cad_geometry import ObstacleIndex as _ObstacleIndex, to_local as _to_local
-from core.cad_spatial_index import (
+import core.formats.cad.cad_bilingual_v3 as v3
+import core.formats.cad.cad_layout_units as layout_units
+import core.formats.cad.cad_translation as cad_translation
+from core.formats.cad.cad_geometry import ObstacleIndex as _ObstacleIndex, to_local as _to_local
+from core.formats.cad.cad_spatial_index import (
     OrientedBox,
     SegmentBoxIndex as _SegmentBoxIndex,
     SpatialGridIndex as _SpatialGridIndex,
     local_rect_world_aabb as _local_rect_world_aabb,
 )
-from core.cad_layout_core import LayoutCore, LayoutItem, LayoutParams, find_shoulder
-from core.cad_layout_units import (
+from core.formats.cad.cad_layout_core import LayoutCore, LayoutItem, LayoutParams, find_shoulder
+from core.formats.cad.cad_layout_units import (
     ExistingTranslation,
     _column_beside,
     _comparable,
@@ -48,11 +48,11 @@ from core.cad_layout_units import (
     find_existing_translations,
     restore_legacy_text,
 )
-from core.cad_layout_units import (
+from core.formats.cad.cad_layout_units import (
     _boxes as _unit_boxes,
 )
-from core.cad_text_merge import find_layout_merges
-from core.cad_translation import (
+from core.formats.cad.cad_text_merge import find_layout_merges
+from core.formats.cad.cad_translation import (
     CadPipelineOptions,
     CadStopRequested,
     CadTranslationPipeline,
@@ -640,7 +640,7 @@ def test_find_existing_translations_grid_matches_brute_force(tmp_path: Path, mon
 
 
 def test_find_layout_merges_world_index_matches_obstacle_index(tmp_path: Path, monkeypatch):
-    import core.cad_text_merge as tm
+    import core.formats.cad.cad_text_merge as tm
 
     h_seq = 0x500
 
@@ -765,14 +765,14 @@ def test_find_layout_merges_world_index_matches_obstacle_index(tmp_path: Path, m
 
 
 def test_spatial_grid_huge_bbox_matches_brute_force_and_stays_fast():
-    from core.cad_bilingual_v3 import (
+    from core.formats.cad.cad_bilingual_v3 import (
         DxfTextGeometry,
         _CompanionIndex,
         _lowest_companion_bottom,
         _TextCenterIndex,
     )
-    from core.cad_spatial_index import CoarseBoxIndex as _CoarseBoxIndex
-    from core.cad_layout_units import _Box, _BoxGrid
+    from core.formats.cad.cad_spatial_index import CoarseBoxIndex as _CoarseBoxIndex
+    from core.formats.cad.cad_layout_units import _Box, _BoxGrid
 
     # 同时含细网格小物件与进 _CoarseBoxIndex 的大物件，验证退回线性扫描时不漏不重。
     text_boxes = [
@@ -875,13 +875,13 @@ def test_spatial_grid_huge_bbox_matches_brute_force_and_stays_fast():
 
 
 def test_spatial_grid_guards_nan_inf_and_inverted_bboxes():
-    from core.cad_bilingual_v3 import (
+    from core.formats.cad.cad_bilingual_v3 import (
         DxfTextGeometry,
         _CompanionIndex,
         _TextCenterIndex,
     )
-    from core.cad_spatial_index import CoarseBoxIndex as _CoarseBoxIndex
-    from core.cad_layout_units import _Box, _BoxGrid
+    from core.formats.cad.cad_spatial_index import CoarseBoxIndex as _CoarseBoxIndex
+    from core.formats.cad.cad_layout_units import _Box, _BoxGrid
 
     valid_box = OrientedBox(0.0, 0.0, 10.0, 4.0, 0.0)
     nan_box = OrientedBox(math.nan, 0.0, 10.0, 4.0, 0.0)

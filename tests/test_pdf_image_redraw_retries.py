@@ -13,8 +13,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from core.api_scheduler import WeightedApiScheduler
 from core.model_roles import ROLE_IMAGE, SOURCE_INDEPENDENT, resolve_effective_model_config
-from core.pdf_image_number_guard import PageTextCheckContext
-from core.pdf_image_ocr_patch import (
+from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext
+from core.formats.pdf.pdf_image_ocr_patch import (
     CleanPageResult,
     OcrPatchResult,
     ReviewSpot,
@@ -22,7 +22,7 @@ from core.pdf_image_ocr_patch import (
     replace_mismatched_regions_by_ocr,
     review_issue_score,
 )
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_QC_CONTENT_SHRUNK,
     PageQualityResult,
     PdfFileRecord,
@@ -30,7 +30,7 @@ from core.pdf_image_translation import (
     PdfPageRecord,
     max_page_generation_attempts,
 )
-from core.pdf_vector import InplaceHooks
+from core.formats.pdf.pdf_vector import InplaceHooks
 from settings import AppSettings
 
 EXPECTED_PAGE_REVIEW_KEYS = {"source_page", "label", "src_image", "dst_image", "issues", "attempts"}
@@ -363,7 +363,7 @@ class SourcePositionAndUncertaintyTests(unittest.TestCase):
                 self.assertEqual(_count_marker_pixels(clean_im), 0)
 
     def test_nearest_similar_text_fallback_sets_src_uncertain_true(self) -> None:
-        from core.pdf_image_ocr_patch import OcrItem, _build_review_issues
+        from core.formats.pdf.pdf_image_ocr_patch import OcrItem, _build_review_issues
 
         src_items = [
             OcrItem(text="Polystyrene Resin 9001", box=(100.0, 200.0, 420.0, 232.0), numbers=("9001",)),
@@ -731,7 +731,7 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
                 with patch("core.model_roles.get_key", return_value="secret"):
                     model_cfg = resolve_effective_model_config(settings, ROLE_IMAGE)
                     if mode == "shrunk":
-                        with patch("core.pdf_image_translation.check_page_quality", return_value=shrunk_quality):
+                        with patch("core.formats.pdf.pdf_image_translation.check_page_quality", return_value=shrunk_quality):
                             runner._generate_page_attempts(
                                 page,
                                 1,

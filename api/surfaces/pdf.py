@@ -43,7 +43,7 @@ from core.model_roles import (
     resolve_effective_model_config,
     unsupported_capability_message,
 )
-from core.pdf_models import (
+from core.formats.pdf.pdf_models import (
     PdfScanResult,
     SOURCE_TYPE_IMAGE,
     SOURCE_TYPE_PDF,
@@ -94,7 +94,7 @@ def probe_pdf_page_composition(
     budget_seconds: float = _PDF_PREFLIGHT_BUDGET_SECONDS,
 ) -> dict[str, Any]:
     """在 1 秒预算内静默统计扫描到的 PDF 页面构成（文字页/图纸页/扫描图页）。"""
-    from core.pdf_routes import count_page_kinds
+    from core.formats.pdf.pdf_routes import count_page_kinds
 
     pdf_items = [item for item in items if getattr(item, "source_type", SOURCE_TYPE_PDF) == SOURCE_TYPE_PDF]
     image_count = sum(1 for item in items if getattr(item, "source_type", "") == SOURCE_TYPE_IMAGE)
@@ -204,7 +204,7 @@ class PdfSurface(Surface):
         return {"include_images": bool(settings.pdf.include_images)}
 
     def scan(self, root: Path, options: TaskOptions, *, selected_paths=None) -> list[Any]:
-        from core.pdf_image_translation import scan_pdf_path, scan_pdf_selected  # 用到时再加载（工作包 1.9）
+        from core.formats.pdf.pdf_image_translation import scan_pdf_path, scan_pdf_selected  # 用到时再加载（工作包 1.9）
 
         if selected_paths and root.is_dir():
             # 点开始时只读勾选的文件，不再把整个来源文件夹重读一遍。
@@ -213,7 +213,7 @@ class PdfSurface(Surface):
 
     # PDF 读取只读页数和每页尺寸，不解析内容（1000 页约 1.7 秒），不设 scan_budget。
     def scan_sources(self, root: Path, request: Any, budget: ScanBudget | None = None) -> Any:
-        from core.pdf_image_translation import scan_pdf_sources  # 用到时再加载（工作包 1.9）
+        from core.formats.pdf.pdf_image_translation import scan_pdf_sources  # 用到时再加载（工作包 1.9）
 
         raw = scan_pdf_sources(root, include_images=request.include_images)
         return _PdfPreflightScanResult(
@@ -366,7 +366,7 @@ class PdfSurface(Surface):
             )
         else:
             page_text_hooks = _page_text_hooks(settings)
-        from core.pdf_image_translation import PdfImageTranslationRunner  # 用到时再加载（工作包 1.9）
+        from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner  # 用到时再加载（工作包 1.9）
 
         return PdfImageTranslationRunner(
             request.files,
@@ -396,7 +396,7 @@ def _check_review_image_input(settings: AppSettings, review_model: Any) -> str:
     只试一次、最多等 30 秒。网络、密钥这类没结论的失败不拦，交给任务中的保底
     （连续两页不收图就不再审核）。有结论就存进设置，下次不再测。
     """
-    from core.pdf_review import (
+    from core.formats.pdf.pdf_review import (
         OpenAICompatiblePdfReviewClient,
         image_input_availability_message,
     )
@@ -443,11 +443,11 @@ def _check_pdf_component(files: list[Any], settings: AppSettings, *, image_avail
     """
     if getattr(settings.pdf, "translation_route", "image") != "auto":
         return
-    from core.pdf_component import is_available
+    from core.formats.pdf.pdf_component import is_available
 
     if is_available(refresh=True):
         return
-    from core.pdf_component_needs import pdf_component_need
+    from core.formats.pdf.pdf_component_needs import pdf_component_need
 
     need = pdf_component_need(files, settings.pdf, image_available=image_available)
     if not need.needed:
@@ -512,10 +512,10 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
     引擎在第一次用到时才建（在任务线程里，拿任务开始时的密钥快照）。引擎、分批请求
     和记忆库的接线在 core/text_translation_service.py，与 CAD 共用。
     """
-    from core.ocr_engine import resolve_tesseract, tesseract_languages
-    from core.pdf_vector import InplaceHooks
-    from core.ppocr_component import make_reader
-    from core.pdf_vector.classify import target_language_name
+    from core.formats.pdf.ocr_engine import resolve_tesseract, tesseract_languages
+    from core.formats.pdf.pdf_vector import InplaceHooks
+    from core.formats.pdf.ppocr_component import make_reader
+    from core.formats.pdf.pdf_vector.classify import target_language_name
     from core.text_translation_service import TextTranslationService
     from engines.base_engine import engine_supports_chat
 
@@ -577,7 +577,7 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
         return service.engine().chat(system, user)
 
     def fixed_terms(source_path: str) -> list[tuple[str, str]]:
-        from core.pdf_babeldoc_pages import fixed_glossary
+        from core.formats.pdf.pdf_babeldoc_pages import fixed_glossary
 
         return fixed_glossary(target_lang, list(service.memory_pairs), source_path)
 

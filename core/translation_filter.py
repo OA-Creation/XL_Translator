@@ -697,8 +697,8 @@ _NAMED_RUN_MIN = 4
 
 def _all_caps_sentence(run: str, source_words: set[str]) -> bool:
     """一串全大写的外文像整句照抄：原文里也有的法文、英文词典词至少 ``_NAMED_RUN_MIN`` 个，且至少一个是虚词。"""
-    from core.pdf_leftover_words import FUNCTION_WORDS
-    from core.pdf_vector.classify import in_lexicon
+    from core.formats.pdf.pdf_leftover_words import FUNCTION_WORDS
+    from core.formats.pdf.pdf_vector.classify import in_lexicon
 
     words = run.split()
     if not words or any(not word.isupper() for word in words):
@@ -721,7 +721,7 @@ def _untranslated_source_words(original: str, translated: str) -> list[str]:
     tran = _ASIDE_RE.sub(" ", _URLISH_RE.sub(" ", translated))
     if not _LOWER_WORD_RE.search(tran) and not _CAPS_RUN_RE.search(tran):
         return []
-    from core.pdf_vector.classify import in_lexicon
+    from core.formats.pdf.pdf_vector.classify import in_lexicon
 
     source_words = {word.casefold() for word in _WORD_RE.findall(_URLISH_RE.sub(" ", original))}
     left: list[str] = []

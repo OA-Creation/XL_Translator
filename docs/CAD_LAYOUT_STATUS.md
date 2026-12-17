@@ -1,6 +1,6 @@
 # CAD 双语排版重构：现状和待办
 
-> **现行文档** · 管：2026-12-14 那轮 CAD 双语排版重构做到哪、定了哪些规则、剩下哪些事 · 对应代码：`core/cad_layout_units.py`、`core/cad_layout_core.py`、`core/cad_bilingual_v3.py`、`core/cad_writeback.py`、`agent/testing/cad_layout_bench.py`。全部做完、开关转正后移到 docs/archive/
+> **现行文档** · 管：2026-12-14 那轮 CAD 双语排版重构做到哪、定了哪些规则、剩下哪些事 · 对应代码：`core/formats/cad/cad_layout_units.py`、`core/formats/cad/cad_layout_core.py`、`core/formats/cad/cad_bilingual_v3.py`、`core/formats/cad/cad_writeback.py`、`agent/testing/cad_layout_bench.py`。全部做完、开关转正后移到 docs/archive/
 
 这一轮在 2026-12-14 收尾（用户换到别的工作环境继续，原来的讨论频道删除），没做完的都记在这里和对应的 issue 里。
 

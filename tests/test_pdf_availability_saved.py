@@ -17,7 +17,7 @@ from unittest.mock import patch
 import settings as settings_module
 from core.image_generation import ImageModelUnavailableError
 from core.model_roles import ROLE_IMAGE, update_role_connection
-from core.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
+from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
 from tests.test_pdf_image_translation import (
     _FakeImageClient,
     _UnavailableImageClient,

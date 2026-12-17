@@ -7,8 +7,8 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
 from docx.text.paragraph import Paragraph
 
-from core.pdf_word_box_lines import join_cell_pieces
-from core.pdf_word_follow import picture_shift
+from core.formats.pdf.pdf_word_box_lines import join_cell_pieces
+from core.formats.pdf.pdf_word_follow import picture_shift
 
 
 class PictureShiftTests(unittest.TestCase):

@@ -495,7 +495,7 @@ def test_pdf_samples_are_large_drawings_left_out_of_formats():
     """PDF 原位替换的样本（5.4）：每页大到放不进 Word，按页自动选择时走原位替换；不在 formats 组里。"""
     import fitz
 
-    from core.pdf_routes import KIND_DRAWING, classify_document, exceeds_word_page
+    from core.formats.pdf.pdf_routes import KIND_DRAWING, classify_document, exceeds_word_page
     from tests.quality_bench.__main__ import _select
 
     assert not any(d.fmt == "pdf" for d in _select(["formats"]))

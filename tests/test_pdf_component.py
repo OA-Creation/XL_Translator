@@ -15,8 +15,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from core import component_download, pdf_component
-from core import pdf_component_install as installer
+from core import component_download
+from core.formats.pdf import pdf_component
+from core.formats.pdf import pdf_component_install as installer
 from core.component_download import ComponentDownloadError, RemoteFile, download_files, extract_wheel
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def hermetic(monkeypatch, tmp_path):
-    from core import pdf2docx_plugin
+    from core.formats.pdf import pdf2docx_plugin
 
     monkeypatch.setattr(pdf2docx_plugin.shutil, "which", lambda name: None)
     monkeypatch.setenv("TRANSLATOR_APP_DATA_DIR", str(tmp_path / "app-data"))
@@ -272,7 +273,7 @@ def _write_fake_pdf2docx(path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="fake executables are POSIX shell scripts")
 def test_a_chosen_location_wins_over_the_one_click_install_until_install_again(hermetic, monkeypatch):
-    from core import pdf2docx_plugin
+    from core.formats.pdf import pdf2docx_plugin
 
     _fake_manifest(monkeypatch)
     monkeypatch.setattr(pdf_component, "probe_in_subprocess", lambda site_dir, convert=False: (True, "9.9.9", ""))
@@ -368,9 +369,9 @@ def test_the_finder_only_serves_pymupdf(tmp_path):
 
 def test_lazy_fitz_raises_a_clear_error_when_missing(hermetic, monkeypatch):
     monkeypatch.setattr(pdf_component, "_bundled_module", lambda: None)
-    import core.pdf_vector  # noqa: F401 - importing must not need PyMuPDF
+    import core.formats.pdf.pdf_vector  # noqa: F401 - importing must not need PyMuPDF
 
-    from core.pdf_vector import common
+    from core.formats.pdf.pdf_vector import common
 
     with pytest.raises(pdf_component.PdfComponentMissing, match="PDF 处理组件"):
         common.fitz.open()
@@ -401,7 +402,7 @@ def _sample_pdf(path: Path) -> None:
 
 
 def test_pdfium_classification_matches_pymupdf(tmp_path):
-    from core.pdf_routes import _classify_with_pdfium, classify_document
+    from core.formats.pdf.pdf_routes import _classify_with_pdfium, classify_document
 
     path = tmp_path / "sample.pdf"
     _sample_pdf(path)
@@ -413,7 +414,7 @@ def test_pdfium_classification_matches_pymupdf(tmp_path):
 
 
 def test_classification_works_without_the_component(hermetic, monkeypatch, tmp_path):
-    from core.pdf_routes import classify_document
+    from core.formats.pdf.pdf_routes import classify_document
 
     path = tmp_path / "sample.pdf"
     _sample_pdf(path)

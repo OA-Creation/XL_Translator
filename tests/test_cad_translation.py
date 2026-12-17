@@ -4,7 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from core.cad_translation import (
+from core.formats.cad.cad_translation import (
     CadPipelineOptions,
     CadProgress,
     CadTranslationPipeline,
@@ -14,9 +14,9 @@ from core.cad_translation import (
     scan_cad_paths,
     SubprocessCadConverter,
 )
-from core.cad_translation import _parse_dxf, _serialize_dxf
-from core.cad_translation import CadPipelineError
-from core.cad_translation import _is_likely_target_language
+from core.formats.cad.cad_translation import _parse_dxf, _serialize_dxf
+from core.formats.cad.cad_translation import CadPipelineError
+from core.formats.cad.cad_translation import _is_likely_target_language
 
 
 class FakeConverter:
@@ -292,9 +292,9 @@ def test_macos_oda_does_not_force_missing_offscreen_qt_plugin(tmp_path, monkeypa
         output_dir = Path(command[2])
         (output_dir / "sample.dwg").write_text("DWG", encoding="utf-8")
 
-    monkeypatch.setattr("core.cad_translation.platform.system", lambda: "Darwin")
+    monkeypatch.setattr("core.formats.cad.cad_translation.platform.system", lambda: "Darwin")
     monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
-    monkeypatch.setattr("core.cad_translation.subprocess.run", fake_run)
+    monkeypatch.setattr("core.formats.cad.cad_translation.subprocess.run", fake_run)
 
     SubprocessCadConverter("/tmp/ODAFileConverter").dxf_to_dwg(source, destination)
 
@@ -315,9 +315,9 @@ def _fake_oda_app(tmp_path, monkeypatch, on_run):
             return on_run(command, kwargs["timeout"])
         return None
 
-    monkeypatch.setattr("core.cad_translation.platform.system", lambda: "Darwin")
-    monkeypatch.setattr("core.cad_translation.subprocess.run", fake_run)
-    monkeypatch.setattr("core.cad_translation.shutil.which", lambda name: "/usr/bin/open")
+    monkeypatch.setattr("core.formats.cad.cad_translation.platform.system", lambda: "Darwin")
+    monkeypatch.setattr("core.formats.cad.cad_translation.subprocess.run", fake_run)
+    monkeypatch.setattr("core.formats.cad.cad_translation.shutil.which", lambda name: "/usr/bin/open")
     return app_executable, calls
 
 
@@ -449,7 +449,7 @@ def test_numbers_and_other_language_text_do_not_force_review(tmp_path):
 
 
 def test_stop_raises_dedicated_stop_error(tmp_path):
-    from core.cad_translation import CadStopRequested
+    from core.formats.cad.cad_translation import CadStopRequested
 
     source = tmp_path / "a.dxf"
     source.write_text(_dxf((0, "TEXT"), (1, "Door")), encoding="utf-8")
@@ -475,7 +475,7 @@ def test_scan_paths_collects_unreadable_files_when_asked(tmp_path):
 
 
 def test_numbers_next_to_chinese_characters_are_kept_in_the_check():
-    from core.cad_translation import _numeric_tokens, _valid_translation
+    from core.formats.cad.cad_translation import _numeric_tokens, _valid_translation
 
     assert _numeric_tokens("共12页") == ["12"]
     assert _numeric_tokens("M10 螺栓 Q235") == []
@@ -563,7 +563,7 @@ def _translate_label_value(tmp_path, drawing, **options):
 
 
 def test_translated_label_is_narrowed_instead_of_running_into_the_value(tmp_path):
-    from core.cad_layout import estimate_text_width
+    from core.formats.cad.cad_layout import estimate_text_width
 
     result, (label, value, lone), messages = _translate_label_value(tmp_path, _label_value_drawing())
     assert label[1] == "Equipment pit:"
@@ -579,7 +579,7 @@ def test_translated_label_is_narrowed_instead_of_running_into_the_value(tmp_path
 
 
 def test_missing_width_factor_is_added_next_to_the_height(tmp_path):
-    from core.cad_layout import estimate_text_width
+    from core.formats.cad.cad_layout import estimate_text_width
 
     # 没写 41 的单行文字宽度比例是 1：收缩时要补上这一项，并且紧跟在字高后面。
     _result, (label, value, _lone), _messages = _translate_label_value(
@@ -610,8 +610,8 @@ def test_label_with_room_to_spare_and_disabled_fitting_are_left_alone(tmp_path):
 
 
 def test_text_on_another_line_or_in_another_block_is_not_a_neighbour():
-    from core.cad_layout import fit_translated_texts
-    from core.cad_translation import _plain_text
+    from core.formats.cad.cad_layout import fit_translated_texts
+    from core.formats.cad.cad_translation import _plain_text
 
     records = _parse_dxf(_dxf(
         (0, "SECTION"), (2, "BLOCKS"),
@@ -710,7 +710,7 @@ def test_old_or_unversioned_dxf_keeps_unicode_escapes(tmp_path, acadver):
 
 def test_windows_oda_runs_with_hidden_window(tmp_path, monkeypatch):
     # 实测 Windows 上 ODA 命令行转换也会弹窗口抢前台：SW_HIDE + CREATE_NO_WINDOW 才不弹。
-    import core.cad_translation as cad
+    import core.formats.cad.cad_translation as cad
 
     class FakeStartupInfo:
         def __init__(self):
@@ -740,7 +740,7 @@ def test_windows_oda_runs_with_hidden_window(tmp_path, monkeypatch):
 
 
 def test_non_windows_oda_gets_no_window_options(monkeypatch):
-    import core.cad_translation as cad
+    import core.formats.cad.cad_translation as cad
 
     monkeypatch.setattr(cad, "_ON_WINDOWS", False)
     assert cad._hidden_window_options() == {}

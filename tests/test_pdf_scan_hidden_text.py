@@ -1,4 +1,4 @@
-"""扫描件叠着看不见的文字层（可搜索 PDF，开关 pdf_scan_hidden_text，core/pdf_vector/hidden_text.py）。
+"""扫描件叠着看不见的文字层（可搜索 PDF，开关 pdf_scan_hidden_text，core/formats/pdf/pdf_vector/hidden_text.py）。
 
 页面是 tests/test_pdf_scan_overlay.py 的合成扫描件（PIL 画的 JPEG），文字层是这里用 PyMuPDF 叠的：
 渲染模式 3、字画在扫描图下面、透明度 0、扫描图上另加一行看得见的页脚。另有两种不该算扫描页的文字页：
@@ -20,7 +20,7 @@ from core.internal_switches import (
     PDF_SCAN_OVERLAY_FALLBACK,
     env_name,
 )
-from core.pdf_routes import (
+from core.formats.pdf.pdf_routes import (
     KIND_SCAN,
     KIND_TEXT,
     ROUTE_INPLACE,
@@ -31,9 +31,9 @@ from core.pdf_routes import (
     fallback_route,
     scan_overlay_page,
 )
-from core.pdf_screenshot import wrap_image_as_pdf
-from core.pdf_vector.common import fitz
-from core.pdf_vector.hidden_text import drop_hidden_text, text_visibility
+from core.formats.pdf.pdf_screenshot import wrap_image_as_pdf
+from core.formats.pdf.pdf_vector.common import fitz
+from core.formats.pdf.pdf_vector.hidden_text import drop_hidden_text, text_visibility
 from tests.test_pdf_scan_overlay import PARAGRAPH, TITLE, _reader, _translate_en, draw_scan
 
 LAYER = [TITLE, *PARAGRAPH, "Visa du controle technique", "Photo du chantier", "Reserve levee le jeudi"]
@@ -151,7 +151,7 @@ class HiddenTextClassifyTests(unittest.TestCase):
     def test_page_text_layer_fallback_agrees(self):
         import pypdfium2 as pdfium
 
-        from core.pdf_image_translation import _page_has_text_layer
+        from core.formats.pdf.pdf_image_translation import _page_has_text_layer
 
         for how, env, expected in (("under", ON, False), ("under", OFF, True), ("footer", ON, False)):
             path = self.s.make(how)
@@ -201,7 +201,7 @@ class HiddenTextOverlayTests(unittest.TestCase):
         self.s = _Samples(self.root)
 
     def _run(self, how: str):
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         with mock.patch.dict(os.environ, ON):
             return translate_page_inplace(
@@ -229,7 +229,7 @@ class HiddenTextOverlayTests(unittest.TestCase):
 
 class HiddenTextRunnerRouteTests(unittest.TestCase):
     def test_runner_routes_a_searchable_scan_to_the_overlay(self):
-        from core.pdf_image_translation import PdfImageTranslationRunner
+        from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
 
         with tempfile.TemporaryDirectory() as tmp:
             path = _Samples(Path(tmp)).make("under")

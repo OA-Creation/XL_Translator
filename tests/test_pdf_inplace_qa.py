@@ -44,7 +44,7 @@ class RemovedPathTests(unittest.TestCase):
         return path
 
     def _check(self, output: Path) -> dict:
-        from core.pdf_vector import qa
+        from core.formats.pdf.pdf_vector import qa
 
         source = self._page("source", hidden=True, visible=True)
         manifest, report = self.root / "manifest.json", self.root / "writeback.json"
@@ -95,7 +95,7 @@ class ImageListTests(unittest.TestCase):
         return path
 
     def _check(self, output: Path) -> dict:
-        from core.pdf_vector import qa
+        from core.formats.pdf.pdf_vector import qa
 
         source = self._page("source", hidden=True, visible=True)
         manifest, report = self.root / "manifest.json", self.root / "writeback.json"
@@ -122,8 +122,8 @@ class ReviewedNumberTests(unittest.TestCase):
     算数：自检不再因为这一行整页退回。"""
 
     def test_a_number_change_the_review_accepted_does_not_fail_the_page(self):
-        from core.pdf_vector import translate_page_inplace
-        from core.pdf_vector.fonts import find_cjk_font
+        from core.formats.pdf.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector.fonts import find_cjk_font
 
         if not find_cjk_font():
             self.skipTest("no CJK font on this machine: in place cannot write Chinese")

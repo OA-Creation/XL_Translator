@@ -64,8 +64,8 @@ class SidecarSpecDataSourceTests(unittest.TestCase):
         """这三份表漏收不会报错，只会悄悄失去功能，所以必须逐个写进 datas。"""
         sources = _spec_sources()
         for required in (
-            "core/pdf_vector/lexicon/eng.words.txt.gz",
-            "core/pdf_vector/lexicon/fra.words.txt.gz",
+            "core/formats/pdf/pdf_vector/lexicon/eng.words.txt.gz",
+            "core/formats/pdf/pdf_vector/lexicon/fra.words.txt.gz",
             "core/zh_hant/opencc_s2twp.txt.gz",
         ):
             self.assertIn(required, sources, f"{required} 没有写进 spec 的 datas")

@@ -30,7 +30,7 @@ from loguru import logger
 from api.component_install_job import InstallJob
 from app_meta import APP_VERSION
 from config import APP_DATA_DIR
-from core import oda_component_install as oda_installer
+from core.formats.cad import oda_component_install as oda_installer
 
 PLUGIN_ID = "cad-support"
 PLUGIN_VERSION = "0.1.0"

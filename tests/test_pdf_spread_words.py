@@ -1,8 +1,8 @@
 """PDF 原位替换：两端对齐、一个词一截存的行接回整行，和译文里夹着没翻的原文虚词（rtcm-bee 12-07）。"""
 import fitz
 
-from core.pdf_leftover_words import leftover_function_words
-from core.pdf_vector.extract import _join_spread_lines
+from core.formats.pdf.pdf_leftover_words import leftover_function_words
+from core.formats.pdf.pdf_vector.extract import _join_spread_lines
 
 
 def _pieces(words, y, size=12.0, width=6.0):
@@ -90,7 +90,7 @@ def test_capital_sentence_left_in_chinese_fails():
 
 def test_filled_paragraph_stops_at_its_column_on_a_single_column_page():
     # rtcm-bee 第 2 页：单栏幻灯片上排满的一段，以前译文一行写到页边（右上角的日期把整页墨迹框撑宽）
-    from core.pdf_vector.writeback import _column_end_along
+    from core.formats.pdf.pdf_vector.writeback import _column_end_along
 
     geo = [(134.0, 326.0, 143.0, 12.0), (134.0, 326.5, 164.0, 12.0), (134.0, 270.0, 229.0, 12.0)]
     row = {"display_box": [134, 137, 460, 235], "display_rotation": 0}

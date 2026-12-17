@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_writeback import TRANSLATION_STYLE, compatible_font, inline_font
+from core.formats.cad.cad_writeback import TRANSLATION_STYLE, compatible_font, inline_font
 from tests.test_cad_new_features import _drawing, _entities, _field, _text, _translate
 
 TRANSLATIONS = {"设备基坑": "Приямок оборудования", "说明": "Примечание", "1号泵房": "Насосная 1号"}

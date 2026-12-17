@@ -21,8 +21,8 @@ from api.cad_plugin import (
     start_install,
     uninstall,
 )
-from core.cad_cache import default_cad_cache
-from core.cad_translation import (
+from core.formats.cad.cad_cache import default_cad_cache
+from core.formats.cad.cad_translation import (
     CadPipelineError,
     CadPipelineOptions,
     SubprocessCadConverter,

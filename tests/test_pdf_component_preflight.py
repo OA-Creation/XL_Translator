@@ -24,8 +24,8 @@ from api.task_contracts import (
     TaskInputError,
     TaskOptions,
 )
-from core.pdf_component_needs import pdf_component_need
-from core.pdf_image_translation import PdfFileItem
+from core.formats.pdf.pdf_component_needs import pdf_component_need
+from core.formats.pdf.pdf_image_translation import PdfFileItem
 from settings import AppSettings
 
 # 测试 PDF 用 PyMuPDF 画；被测的判断本身只用随安装包分发的 pypdfium2。
@@ -108,7 +108,7 @@ class PreflightTests(unittest.TestCase):
                 raise TaskInputError("请先填写图像翻译模型的名称。", reason="image_model_missing")
 
         for patcher in (
-            patch("core.pdf_component.is_available", side_effect=lambda **_kw: self.component),
+            patch("core.formats.pdf.pdf_component.is_available", side_effect=lambda **_kw: self.component),
             patch.object(pdf_surface, "resolve_effective_model_config", return_value=model),
             patch.object(pdf_surface, "_validate_image_model", side_effect=image_check),
         ):

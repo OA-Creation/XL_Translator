@@ -28,10 +28,10 @@ LAZY_SWITCH = "TRANSLATOR_STARTUP_LAZY_IMPORTS"
 DEFERRED_MODULES: tuple[str, ...] = (
     "core.task_runner",
     "core.word_task_runner",
-    "core.cad_task_runner",
+    "core.formats.cad.cad_task_runner",
     "core.adapter_runner",
-    "core.pdf_page_snapshot",
-    "core.pdf_image_translation",
+    "core.formats.pdf.pdf_page_snapshot",
+    "core.formats.pdf.pdf_image_translation",
     "core.word_document",
     "core.xlsx_patcher",
     "openpyxl",

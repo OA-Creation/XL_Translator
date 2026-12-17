@@ -39,9 +39,9 @@ from openpyxl import Workbook
 
 from api.review_edit_service import ReviewEditService
 from api.task_contracts import TaskInputError
-from core import babeldoc_component as component
-from core import babeldoc_component_install as bd_installer
-from core.pdf_babeldoc_check import (
+from core.formats.pdf import babeldoc_component as component
+from core.formats.pdf import babeldoc_component_install as bd_installer
+from core.formats.pdf.pdf_babeldoc_check import (
     REASON_FIGURES,
     REASON_FRAMES,
     REASON_MARKUP,
@@ -52,20 +52,21 @@ from core.pdf_babeldoc_check import (
     REASON_UNTRANSLATED,
     PageVerdict,
 )
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PdfFileItem,
     PdfFileRecord,
     PdfImageTranslationRunner,
     PdfPageRecord,
 )
-from core.pdf_reflow_core import (
+from core.formats.pdf.pdf_reflow_core import (
     CollectedParagraph,
     load_collected_paragraphs,
     reapply_babeldoc_styles,
     validate_babeldoc_edit,
 )
-from core.pdf_vector import find_cjk_font
-from core.review_edit import pdf_babeldoc_rewrite, pdf_ledger, pdf_rewrite, store
+from core.formats.pdf.pdf_vector import find_cjk_font
+from core.formats.pdf.review_edit import pdf_babeldoc_rewrite, pdf_ledger, pdf_rewrite
+from core.review_edit import store
 from core.review_edit.rewrite import RewriteError
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.test_pdf_image_translation import _RecordingImageClient
@@ -672,7 +673,7 @@ class PdfReviewEditBabeldocTests(IsolatedAppDataTestCase):
         runner._babeldoc_verdict_reasons[(str(source_pdf), 3)] = []
 
         # 手动设置第 1 页 inplace、第 2 页 image、第 3 页 babeldoc、第 4 页 blank skip 并走完整装订
-        from core.pdf_vector import runner as vec_runner
+        from core.formats.pdf.pdf_vector import runner as vec_runner
 
         p1_work = process_dir / "inplace" / "page_0001"
         p1_work.mkdir(parents=True, exist_ok=True)
@@ -801,7 +802,7 @@ class PdfReviewEditBabeldocTests(IsolatedAppDataTestCase):
 
         with patch.object(component, "component_paths", return_value=self.fake_bd_paths), \
                 patch.object(component, "translate_pdf", side_effect=fake_bd_rewrite), \
-                patch("core.review_edit.pdf_rewrite.os.replace", side_effect=fail_on_compressed), \
+                patch("core.formats.pdf.review_edit.pdf_rewrite.os.replace", side_effect=fail_on_compressed), \
                 self.assertRaises(RewriteError):
             pdf_rewrite.rewrite(task_id)
         self.assertEqual(out_pdf.read_bytes(), hd_before)
@@ -874,8 +875,8 @@ class PdfReviewEditBabeldocTests(IsolatedAppDataTestCase):
 
         with patch.object(component, "component_paths", return_value=self.fake_bd_paths), \
                 patch.object(component, "translate_pdf", side_effect=fake_bd), \
-                patch("core.pdf_babeldoc_check.check_pages", side_effect=fake_check), \
-                patch("core.pdf_route_pick._remove_stray_rules", side_effect=lambda src_p, pnum, pdf_p: stray_calls.append(pnum) or 2):
+                patch("core.formats.pdf.pdf_babeldoc_check.check_pages", side_effect=fake_check), \
+                patch("core.formats.pdf.pdf_route_pick._remove_stray_rules", side_effect=lambda src_p, pnum, pdf_p: stray_calls.append(pnum) or 2):
             outcome = pdf_rewrite.rewrite("t5-layout-stray")
 
         self.assertEqual(outcome.updated_pages, {fkey: [2]})
@@ -936,7 +937,7 @@ class PdfReviewEditBabeldocTests(IsolatedAppDataTestCase):
         mdoc.close()
         settings = _make_settings()
         hooks = _make_hooks(lambda texts, _p: {t: {"Plan de toiture": "屋面平面图"}.get(t, t) for t in texts})
-        from core.pdf_vector import runner as vec_runner
+        from core.formats.pdf.pdf_vector import runner as vec_runner
 
         p1_work = self.root / "t6_p1"
         p1_work.mkdir(parents=True, exist_ok=True)

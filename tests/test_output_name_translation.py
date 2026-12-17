@@ -16,7 +16,7 @@ from core.output_name_translation import (
     translate_names,
     translate_output_stem,
 )
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PdfFileItem,
     PdfFileRecord,
     PdfImageTranslationRunner,

@@ -31,7 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # 本来就该是全仓零引用，这个文件自己写出全名，等于给下面的断言送一条假引用。
 CANDIDATES = {
     "core/header_footer_channel.py": "_preserved" + "_tokens",
-    "core/pdf_image_translation.py": "_should_skip_scanned" + "_pdf",
+    "core/formats/pdf/pdf_image_translation.py": "_should_skip_scanned" + "_pdf",
     "core/translation_filter.py": "_check_numbers" + "_intact",
 }
 PRODUCTION_DIRS = ("core", "api", "engines")
@@ -120,7 +120,7 @@ class ModuleGapReportTests(unittest.TestCase):
         # 里还有别的函数被测试碰到也算数，所以比审计那份行覆盖率口径宽松。）
         named = {row["module"]: row for row in self.rows}
         for module in (
-            "core/pdf_image_translation.py",
+            "core/formats/pdf/pdf_image_translation.py",
             "core/word_document.py",
             "core/word_task_runner.py",
             "core/task_runner.py",
@@ -135,7 +135,7 @@ class ModuleGapReportTests(unittest.TestCase):
         # 也算数，所以比审计那份行覆盖率口径宽松得多（core/task_runner.py 顶层只有 8 个
         # 函数、api/app.py 只有 2 个，大半逻辑在类方法和路由装饰器里）。
         for module in (
-            "core/pdf_image_translation.py",
+            "core/formats/pdf/pdf_image_translation.py",
             "core/word_document.py",
             "core/word_task_runner.py",
             "core/task_runner.py",

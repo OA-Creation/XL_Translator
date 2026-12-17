@@ -18,9 +18,9 @@ from core.engine_dispatcher import (
     translate_texts_with_sources,
 )
 from core.language_preflight import TranslationLanguageResult
-from core.pdf_babeldoc_pages import PdfBabelDocPagesMixin
-from core.pdf_routes import KIND_SCAN, ROUTE_IMAGE, classify_page, page_route
-from core.pdf_vector.classify import (
+from core.formats.pdf.pdf_babeldoc_pages import PdfBabelDocPagesMixin
+from core.formats.pdf.pdf_routes import KIND_SCAN, ROUTE_IMAGE, classify_page, page_route
+from core.formats.pdf.pdf_vector.classify import (
     assess_text_layer_health,
     detect_scan_image_rotation,
     is_garbled_text_layer,

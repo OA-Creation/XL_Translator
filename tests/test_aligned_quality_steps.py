@@ -21,7 +21,7 @@ from unittest.mock import patch
 
 from core import tm_manager
 from core.aligned_quality_steps import ServiceQualitySteps, repair_residuals, store_final_sentences
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
 from core.format_adapter import InProcessAdapterHost
 from core.post_write_check import PROBLEM_UNIT, excel_cells_still_source, missing_translations, source_pieces
 from core.task_runner_messages import DoneMsg

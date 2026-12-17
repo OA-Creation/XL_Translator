@@ -8,23 +8,23 @@ from unittest.mock import patch
 
 import pytest
 
-from core.pdf_babeldoc_check import (
+from core.formats.pdf.pdf_babeldoc_check import (
     REASON_NUMBERS,
     REASON_TINY,
     REASON_UNTRANSLATED,
     PageVerdict,
 )
-from core.pdf_font_family import SANS, SERIF, dominant_family, font_class
-from core.pdf_layout_first import PdfLayoutFirstMixin
-from core.pdf_models import PdfFileRecord, PdfPageRecord
-from core.pdf_route_pick import (
+from core.formats.pdf.pdf_font_family import SANS, SERIF, dominant_family, font_class
+from core.formats.pdf.pdf_layout_first import PdfLayoutFirstMixin
+from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord
+from core.formats.pdf.pdf_route_pick import (
     ROUTE_INPLACE,
     ROUTE_REFLOW,
     PdfRoutePickMixin,
     least_bad,
 )
-from core.pdf_routes import KIND_TEXT, ROUTE_BABELDOC, classify_page, page_route
-from core.pdf_routes import ROUTE_INPLACE as PAGE_INPLACE
+from core.formats.pdf.pdf_routes import KIND_TEXT, ROUTE_BABELDOC, classify_page, page_route
+from core.formats.pdf.pdf_routes import ROUTE_INPLACE as PAGE_INPLACE
 
 fitz = pytest.importorskip("fitz")
 
@@ -65,7 +65,7 @@ def test_dominant_family_follows_most_letters(tmp_path):
 
 
 def test_reflow_job_carries_the_font_family(tmp_path):
-    from core import babeldoc_component as component
+    from core.formats.pdf import babeldoc_component as component
 
     seen: dict = {}
 
@@ -168,7 +168,7 @@ def _setup(tmp_path: Path, inplace_reasons: list[str], reflow: dict | None):
 
 def test_passing_in_place_page_is_kept(tmp_path):
     runner, prepared, page, check = _setup(tmp_path, [], reflow=None)
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])
     assert runner.reflow_runs == [] and page.inplace_requested and not page.route_note and not page.route_review
 
@@ -176,7 +176,7 @@ def test_passing_in_place_page_is_kept(tmp_path):
 def test_failing_in_place_page_uses_passing_reflow(tmp_path):
     reflow = {"status": "done", "message": "", "pdf_path": _file(tmp_path / "reflow.pdf")}
     runner, prepared, page, check = _setup(tmp_path, [REASON_NUMBERS], reflow=reflow)
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])
         runner._layout_pages_fallback([prepared])          # 页面循环再走一轮：不再查、不再排
     assert runner.reflow_runs == [{str(tmp_path / "source.pdf"): [1]}]
@@ -189,7 +189,7 @@ def test_both_failing_with_equal_cost_keep_in_place(tmp_path):
     candidate = {"pdf_path": _file(tmp_path / "reflow.pdf"), "reasons": [REASON_TINY], "joined_list": False}
     runner, prepared, page, check = _setup(tmp_path, [REASON_TINY],
                                            reflow={"status": "failed", "message": "x", "candidate": candidate})
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])
     assert page.inplace_requested and page.route_review
     assert page.route_note.endswith("用了问题最少的原位替换")
@@ -199,7 +199,7 @@ def test_both_failing_reflow_wins_when_lighter(tmp_path):
     candidate = {"pdf_path": _file(tmp_path / "reflow.pdf"), "reasons": [REASON_TINY], "joined_list": False}
     runner, prepared, page, check = _setup(tmp_path, [REASON_UNTRANSLATED],
                                            reflow={"status": "failed", "message": "x", "candidate": candidate})
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])
     assert page.babeldoc_status == "done" and page.route_review
     assert page.route_note.endswith("用了问题最少的段落重排结果")
@@ -207,7 +207,7 @@ def test_both_failing_reflow_wins_when_lighter(tmp_path):
 
 def test_without_reflow_component_in_place_stays_for_review(tmp_path):
     runner, prepared, page, check = _setup(tmp_path, [REASON_NUMBERS], reflow=None)
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])
     assert page.inplace_requested and page.route_review
     assert page.route_note == "原位替换没通过检查（数字和原文对不上）"
@@ -217,6 +217,6 @@ def test_nothing_happens_when_translating_into_a_latin_language(tmp_path):
     # 译成拉丁文字时版式页不先走原位替换（layout_inplace_first 为假），这一步不做
     runner, prepared, page, check = _setup(tmp_path, [REASON_NUMBERS], reflow=None)
     runner._settings = SimpleNamespace(pdf=_auto("en"))
-    with patch("core.pdf_babeldoc_check.check_pages", check):
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])
     assert runner.reflow_runs == [] and not page.route_note

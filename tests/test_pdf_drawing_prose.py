@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from core.pdf_routes import (
+from core.formats.pdf.pdf_routes import (
     KIND_DRAWING,
     KIND_TEXT,
     classify_document,
@@ -115,7 +115,7 @@ def _save(builders) -> Path:
 class ProsePageWithFigureTests(unittest.TestCase):
     def _kinds(self, builders, *, component=True):
         path = _save(builders)
-        with patch("core.pdf_component.is_available", return_value=component):
+        with patch("core.formats.pdf.pdf_component.is_available", return_value=component):
             return classify_document(path, is_oversized=exceeds_word_page).pages
 
     def test_text_page_with_a_dense_flowchart_stays_a_text_page(self):

@@ -20,8 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from docx import Document
 from docx.oxml.ns import qn
 
-import core.pdf_word_route as route
-from core.pdf_word_fit import page_groups
+import core.formats.pdf.pdf_word_route as route
+from core.formats.pdf.pdf_word_fit import page_groups
 
 
 def _pdf_fills(pdf: Path, page_number: int) -> None:

@@ -45,7 +45,7 @@ from core.model_roles import (
     ROLE_IMAGE,
     resolve_effective_model_config,
 )
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     SOURCE_TYPE_IMAGE,
     PdfFileItem,
     PdfFileRecord,
@@ -54,8 +54,9 @@ from core.pdf_image_translation import (
     _PreparedPdfFile,
     max_page_generation_attempts,
 )
-from core.pdf_vector import find_cjk_font
-from core.review_edit import pdf_ledger, pdf_rewrite, store
+from core.formats.pdf.pdf_vector import find_cjk_font
+from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite
+from core.review_edit import store
 from core.review_edit.surfaces import (
     review_edit_supported,
     uses_generic_review_recorder,
@@ -189,10 +190,10 @@ class PdfReviewEditServiceTests(IsolatedAppDataTestCase):
         runner._document_contexts = {str(source_pdf): profile_text}
         with (
             patch("core.model_roles.get_key", return_value="secret"),
-            patch("core.pdf_word_route.word_route_available", return_value=True),
-            patch("core.pdf_word_route.office_pdf_engine", return_value=("", "no office")),
-            patch("core.pdf_word_segments._word_page_problems", return_value={}),
-            patch("core.pdf_routes.layout_inplace_first", return_value=False),  # 合成单行页算版式页，这里量文字页路线
+            patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True),
+            patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("", "no office")),
+            patch("core.formats.pdf.pdf_word_segments._word_page_problems", return_value={}),
+            patch("core.formats.pdf.pdf_routes.layout_inplace_first", return_value=False),  # 合成单行页算版式页，这里量文字页路线
         ):
             prepared = runner._prepare_pdf_files(output_dir=out_dir, app_managed=True)[0]
             runner._run_word_segments([prepared])
@@ -259,10 +260,10 @@ class PdfReviewEditServiceTests(IsolatedAppDataTestCase):
         runner._process_work_dir = process_dir
         with (
             patch("core.model_roles.get_key", return_value="secret"),
-            patch("core.pdf_word_route.word_route_available", return_value=True),
-            patch("core.pdf_word_route.office_pdf_engine", return_value=("", "no office")),
-            patch("core.pdf_word_segments._word_page_problems", return_value={}),
-            patch("core.pdf_routes.layout_inplace_first", return_value=False),  # 合成单行页算版式页，这里量文字页路线
+            patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True),
+            patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("", "no office")),
+            patch("core.formats.pdf.pdf_word_segments._word_page_problems", return_value={}),
+            patch("core.formats.pdf.pdf_routes.layout_inplace_first", return_value=False),  # 合成单行页算版式页，这里量文字页路线
         ):
             prepared = runner._prepare_pdf_files(output_dir=out_dir, app_managed=True)[0]
             runner._run_word_segments([prepared])
@@ -671,7 +672,7 @@ class PdfReviewEditServiceTests(IsolatedAppDataTestCase):
             self.assertEqual(resp.status_code, 200, resp.text)
 
         # 确认 writeback.run 不会被调用，输出 PDF 逐字节不变
-        with patch("core.pdf_vector.writeback.run", side_effect=AssertionError("仅确认没问题不应触发 PDF 重渲染")):
+        with patch("core.formats.pdf.pdf_vector.writeback.run", side_effect=AssertionError("仅确认没问题不应触发 PDF 重渲染")):
             rw = self.client.post(f"/api/tasks/{task_id}/review-edit/rewrite")
             self.assertEqual(rw.status_code, 200, rw.text)
             state = self._wait_rewrite(task_id)
@@ -820,7 +821,7 @@ class PdfReviewEditServiceTests(IsolatedAppDataTestCase):
             manual_count=1,
             remembered=1,
         )
-        with patch("core.review_edit.pdf_rewrite.rewrite", return_value=fake_outcome) as mock_rw:
+        with patch("core.formats.pdf.review_edit.pdf_rewrite.rewrite", return_value=fake_outcome) as mock_rw:
             resp = self.client.post(f"/api/tasks/{task_id}/review-edit/rewrite")
             self.assertEqual(resp.status_code, 200, resp.text)
             state = self._wait_rewrite(task_id)

@@ -14,8 +14,8 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from core import pdf_word_fit
-from core.pdf_word_fit import (
+from core.formats.pdf import pdf_word_fit
+from core.formats.pdf.pdf_word_fit import (
     _anchors,
     _tails,
     fit_pages,
@@ -257,7 +257,7 @@ class PdfWordFitTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
 
     def test_failure_midway_restores_both_files(self):
-        from core.pdf_word_segments import PdfWordSegmentsMixin
+        from core.formats.pdf.pdf_word_segments import PdfWordSegmentsMixin
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

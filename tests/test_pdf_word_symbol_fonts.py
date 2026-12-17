@@ -7,7 +7,7 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
 
-from core.pdf_word_symbol_fonts import unicode_out_of_symbol_fonts
+from core.formats.pdf.pdf_word_symbol_fonts import unicode_out_of_symbol_fonts
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 

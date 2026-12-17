@@ -53,7 +53,7 @@ class PdfInplaceRateLimitTests(unittest.TestCase):
             patch("core.engine_dispatcher.build_role_engine", return_value=engine),
             patch("core.engine_dispatcher._backoff_sleep", lambda *args, **kwargs: None),
             patch("core.api_concurrency_control._interruptible_sleep", lambda *args, **kwargs: None),
-            patch("core.ocr_engine.resolve_tesseract", return_value=None),
+            patch("core.formats.pdf.ocr_engine.resolve_tesseract", return_value=None),
             patch.object(tm_manager, "DB_PATH", Path(tmp.name) / "tm.db"),
             patch.object(tm_manager, "BACKUPS_DIR", Path(tmp.name) / "backups"),
         ):
@@ -92,7 +92,7 @@ if __name__ == "__main__":
 
 
 try:
-    from core.pdf_vector import find_cjk_font as _find_cjk_font
+    from core.formats.pdf.pdf_vector import find_cjk_font as _find_cjk_font
 except Exception:  # noqa: BLE001 - PyMuPDF missing: the whole-page test below is skipped
     def _find_cjk_font():
         return None
@@ -132,7 +132,7 @@ class PdfInplaceRateLimitOutputTests(unittest.TestCase):
             patch("core.engine_dispatcher.build_role_engine", return_value=Engine()),
             patch("core.engine_dispatcher._backoff_sleep", lambda *args, **kwargs: None),
             patch("core.api_concurrency_control._interruptible_sleep", lambda *args, **kwargs: None),
-            patch("core.ocr_engine.resolve_tesseract", return_value=None),
+            patch("core.formats.pdf.ocr_engine.resolve_tesseract", return_value=None),
             patch.object(tm_manager, "DB_PATH", Path(tmp.name) / "tm.db"),
             patch.object(tm_manager, "BACKUPS_DIR", Path(tmp.name) / "backups"),
         ]

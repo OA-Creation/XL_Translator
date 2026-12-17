@@ -1,4 +1,4 @@
-"""整页图像翻译前先读字、翻好，「原文 => 译文」清单交给图像模型照着画（#277，core/pdf_page_text_list.py）。
+"""整页图像翻译前先读字、翻好，「原文 => 译文」清单交给图像模型照着画（#277，core/formats/pdf/pdf_page_text_list.py）。
 
 全部用假模型：文本翻译是按原文给译文的函数，看图读字是固定回答，图像模型只记下收到的参数。
 """
@@ -15,23 +15,23 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from core import pdf_page_text_list as ptl
+from core.formats.pdf import pdf_page_text_list as ptl
 from core.image_generation import (
     PDF_IMAGE_TRANSLATION_BASE_PROMPT,
     _pdf_image_translation_language_rule,
     build_pdf_image_translation_prompt,
 )
 from core.model_roles import SOURCE_INDEPENDENT
-from core.pdf_image_list_prompt import LIST_LANGUAGE_RULES, LIST_SECTION, build_list_prompt, one_line
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_list_prompt import LIST_LANGUAGE_RULES, LIST_SECTION, build_list_prompt, one_line
+from core.formats.pdf.pdf_image_translation import (
     SOURCE_TYPE_IMAGE,
     SOURCE_TYPE_PDF,
     PdfFileItem,
     PdfImageTranslationRunner,
     PdfPageRecord,
 )
-from core.pdf_review import PdfReviewModelUnavailableError
-from core.pdf_vector import InplaceHooks
+from core.formats.pdf.pdf_review import PdfReviewModelUnavailableError
+from core.formats.pdf.pdf_vector import InplaceHooks
 from settings import AppSettings
 
 try:
@@ -153,7 +153,7 @@ class ListPromptTests(unittest.TestCase):
         self.assertNotIn(PDF_IMAGE_TRANSLATION_BASE_PROMPT.format(target_language="简体中文"), prompt)
 
     def test_literal_note_only_when_the_list_has_identical_lines(self) -> None:
-        from core.pdf_image_list_prompt import LIST_LITERAL_NOTE
+        from core.formats.pdf.pdf_image_list_prompt import LIST_LITERAL_NOTE
 
         plain = build_list_prompt("English", "en", [("出口", "Exit")])
         self.assertNotIn(LIST_LITERAL_NOTE, plain)
@@ -363,7 +363,7 @@ class TranslateRowsTests(unittest.TestCase):
         self.assertLessEqual(sum(len(s) + len(t) + 4 for s, t in pairs), 200)
 
     def test_dropped_number_in_rtl_segment_is_flagged_for_review_not_listed(self) -> None:
-        from core.pdf_vector.common import numbers
+        from core.formats.pdf.pdf_vector.common import numbers
 
         rows = [
             {"source_text": "الوزن الصافي: 14.250 كجم.", "origin": "model_read", "display_rotation": 0},
@@ -564,7 +564,7 @@ class RunLogTests(unittest.TestCase):
         self.assertTrue(any("先读字、翻好再画没有成功" in line for line in _visible_logs(runner)))
 
     def test_report_names_the_pages_drawn_from_a_list(self) -> None:
-        from core.pdf_task_report import _route_summary_lines
+        from core.formats.pdf.pdf_task_report import _route_summary_lines
 
         page = PdfPageRecord(page_number=2, source_image_path="", status="success", page_text_pairs=5)
         plain = PdfPageRecord(page_number=3, source_image_path="", status="success")
@@ -644,7 +644,7 @@ class SearchableScanTests(unittest.TestCase):
             return json.dumps({"boxes": [{"id": 1, "text": "Porte coupe-feu classe A"},
                                          {"id": 2, "text": "Sortie de secours"}]})
 
-        with patch("core.pdf_review.OpenAICompatiblePdfReviewClient.read_images", autospec=True,
+        with patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images", autospec=True,
                    side_effect=read_images):
             pairs = runner._page_text_pairs(self.page, str(self.source), SOURCE_TYPE_PDF, self.root / "w")
         self.assertEqual(hints, ["1: Porte coupe-feu classe A\n2: Sortie de secours"])
@@ -697,7 +697,7 @@ class ScannedPageTests(unittest.TestCase):
     def _pairs(self, refuse: set[str]):
         rows = [dict(row) for row in self.rows]
         with patch.object(ptl, "read_rows", return_value=(rows, "fr")), \
-                patch("core.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
+                patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
                       autospec=True, side_effect=self._read_images(refuse)):
             return self.runner._build_page_text_pairs(self.page, self.image, SOURCE_TYPE_IMAGE, self.root / "w")
 

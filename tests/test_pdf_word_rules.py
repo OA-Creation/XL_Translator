@@ -17,7 +17,7 @@ try:
 except ImportError:  # pragma: no cover - PyMuPDF is in requirements-test.txt
     pymupdf = None
 
-from core.pdf_word_rules import OVERLINE, UNDERLINE, pdf_rules, restore_rules_from_pdf
+from core.formats.pdf.pdf_word_rules import OVERLINE, UNDERLINE, pdf_rules, restore_rules_from_pdf
 
 
 def _text_box(page, text: str):
@@ -92,7 +92,7 @@ class RestoreRulesTests(unittest.TestCase):
             '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>n+1</w:t></w:r></w:p>'
         ))
         paragraph = doc.paragraphs[0]._p
-        from core.pdf_word_rules import _apply, _positions
+        from core.formats.pdf.pdf_word_rules import _apply, _positions
 
         _text, where = _positions(paragraph)
         self.assertTrue(_apply(paragraph, where, 0, 6, UNDERLINE))
@@ -162,7 +162,7 @@ class RestoreRulesTests(unittest.TestCase):
             '<w:r><w:t xml:space="preserve">1 - r</w:t></w:r><w:r><w:t>,</w:t></w:r></w:p>'
         ))
         paragraph = doc.paragraphs[0]._p
-        from core.pdf_word_rules import _apply_fraction, _positions
+        from core.formats.pdf.pdf_word_rules import _apply_fraction, _positions
 
         text, where = _positions(paragraph)
         start = text.index("11-r")

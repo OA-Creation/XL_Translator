@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from docx import Document
 
-from core.pdf_word_route import translate_pdf_via_word
+from core.formats.pdf.pdf_word_route import translate_pdf_via_word
 from core.task_runner import DoneMsg, LogMsg
 from core.word_document import WordFileItem
 from core.word_task_runner import WordTaskRunner, _is_title_like, _title_review_change_ok, _title_term_groups
@@ -207,7 +207,7 @@ class PdfRouteRelayTests(unittest.TestCase):
                 doc.add_paragraph(TITLE)
                 doc.save(docx)
 
-            with patch("core.pdf_word_route.convert_pdf_to_docx", fake_convert), \
+            with patch("core.formats.pdf.pdf_word_route.convert_pdf_to_docx", fake_convert), \
                     patch("core.word_task_runner.WordTaskRunner", FakeWordRunner):
                 result = translate_pdf_via_word(
                     root / "plan.pdf",

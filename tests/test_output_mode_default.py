@@ -268,8 +268,8 @@ class CadResumeInTheSourceFolderTests(unittest.TestCase):
         from unittest import mock
 
         from core import process_artifacts
-        from core.cad_translation import CadPipelineOptions
-        from core.cad_task_runner import CadTaskRunner
+        from core.formats.cad.cad_translation import CadPipelineOptions
+        from core.formats.cad.cad_task_runner import CadTaskRunner
 
         source = root / "plan.dxf"
         source.write_text("0\nEOF\n", encoding="utf-8")

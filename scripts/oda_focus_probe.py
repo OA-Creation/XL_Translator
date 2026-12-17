@@ -218,7 +218,7 @@ def _app_code_runner(executable: Path) -> Callable[[list[str]], None]:
     """软件实际用的那条路：SubprocessCadConverter。"""
 
     def app_code(args: list[str]) -> None:
-        from core.cad_translation import SubprocessCadConverter
+        from core.formats.cad.cad_translation import SubprocessCadConverter
 
         converter = SubprocessCadConverter(executable, timeout=180)
         sample = Path(args[0]) / next(iter(os.listdir(args[0])))
@@ -265,8 +265,8 @@ def main() -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     os.environ["TRANSLATOR_APP_DATA_DIR"] = tempfile.mkdtemp(prefix="oda-focus-")
-    from core import oda_component_install as oda
-    from core.cad_translation import DWG_DEFAULT_OUTPUT
+    from core.formats.cad import oda_component_install as oda
+    from core.formats.cad.cad_translation import DWG_DEFAULT_OUTPUT
 
     info = oda.install()
     executable = oda.installed_executable()

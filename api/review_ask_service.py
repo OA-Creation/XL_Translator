@@ -166,7 +166,7 @@ class ReviewAskService:
         replay = store.load_replay(task_id) or {}
         source_lang = str((replay.get("request") or {}).get("source_lang") or "")
         if not source_lang and ledger.get("flow") == "pdf_pages":
-            from core.review_edit import pdf_ledger
+            from core.formats.pdf.review_edit import pdf_ledger
 
             pdf_replay = pdf_ledger.load_pdf_replay(task_id) or {}
             rfile = (pdf_replay.get("files") or {}).get(str(file_key)) or {}

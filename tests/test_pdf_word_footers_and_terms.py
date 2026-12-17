@@ -15,7 +15,7 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from core.pdf_word_route import move_running_footers
+from core.formats.pdf.pdf_word_route import move_running_footers
 from core.word_task_runner import (
     _evaluate_word_translation,
     _short_text_term_conflicts,

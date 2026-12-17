@@ -1,8 +1,8 @@
 """PDF 原位替换：目录的条目不再接成一段，以虚词结尾的条目接上缩进的下一行，看图读字的 HTML 转义还原（事项 178）。
 
 几何按一份英文版规范目录扫描页的识别结果（标题和引导点识别成两截），文字是合成的。"""
-from core.pdf_page_text_list import _unescape_reading
-from core.pdf_vector import extract
+from core.formats.pdf.pdf_page_text_list import _unescape_reading
+from core.formats.pdf.pdf_vector import extract
 
 SWITCH = "TRANSLATOR_SWITCH_PDF_INPLACE_TOC_ENTRIES"
 

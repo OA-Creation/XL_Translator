@@ -5,8 +5,8 @@ import time
 from types import SimpleNamespace
 from pathlib import Path
 
-from core.cad_task_runner import CAD_PAUSED_IN_FILE_STATUS, CadTaskRunner
-from core.cad_translation import CadPipelineOptions
+from core.formats.cad.cad_task_runner import CAD_PAUSED_IN_FILE_STATUS, CadTaskRunner
+from core.formats.cad.cad_translation import CadPipelineOptions
 import core.process_artifacts as process_artifacts
 
 
@@ -263,7 +263,7 @@ def test_cad_issues_say_needs_review_like_the_file_status(tmp_path, monkeypatch)
     任务中心只认 severity 判断待办。宣传视频回放里，排版放不下的 3 处没带它，
     任务徽章写「已完成」，同一页的文件状态却是「已生成 · 需复核」。
     """
-    import core.cad_task_runner as cad_task_runner
+    import core.formats.cad.cad_task_runner as cad_task_runner
 
     monkeypatch.setattr(process_artifacts, "APP_DATA_DIR", tmp_path / "app-data")
     original = cad_task_runner.CadTranslationPipeline.translate_file

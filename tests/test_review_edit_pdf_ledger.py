@@ -31,7 +31,7 @@ from core.model_roles import (
     SOURCE_INDEPENDENT,
     resolve_effective_model_config,
 )
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_PAGE_STATUS_SKIPPED_OVERSIZE,
     SOURCE_TYPE_IMAGE,
     PdfFileItem,
@@ -41,8 +41,9 @@ from core.pdf_image_translation import (
     _PreparedPdfFile,
     max_page_generation_attempts,
 )
-from core.pdf_vector import InplaceHooks, find_cjk_font
-from core.review_edit import pdf_ledger, store
+from core.formats.pdf.pdf_vector import InplaceHooks, find_cjk_font
+from core.formats.pdf.review_edit import pdf_ledger
+from core.review_edit import store
 from core.review_edit.surfaces import review_edit_supported, uses_generic_review_recorder
 from settings import AppSettings, PdfSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
@@ -198,10 +199,10 @@ class PdfReviewLedgerTests(IsolatedAppDataTestCase):
         )
         with (
             patch("core.model_roles.get_key", return_value="secret"),
-            patch("core.pdf_word_route.word_route_available", return_value=True),
-            patch("core.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")),
-            patch("core.pdf_word_segments._word_page_problems", return_value={}),
-            patch("core.pdf_routes.layout_inplace_first", return_value=False),  # 合成单行页算版式页，这里量文字页路线
+            patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True),
+            patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")),
+            patch("core.formats.pdf.pdf_word_segments._word_page_problems", return_value={}),
+            patch("core.formats.pdf.pdf_routes.layout_inplace_first", return_value=False),  # 合成单行页算版式页，这里量文字页路线
         ):
             prepared = runner._prepare_pdf_files(output_dir=out_dir, app_managed=True)[0]
             runner._run_word_segments([prepared])
@@ -789,11 +790,11 @@ class PdfReviewLedgerTests(IsolatedAppDataTestCase):
         manager = TranslationTaskManager.__new__(TranslationTaskManager)
         manager._review_recorders = {}
         fake_task = SimpleNamespace(task_id="tm-pdf-hook", surface="pdf", runner=object())
-        with patch("core.review_edit.pdf_ledger.save") as mock_save:
+        with patch("core.formats.pdf.review_edit.pdf_ledger.save") as mock_save:
             manager._save_review_ledger(fake_task, "completed", {"output_dir": "/tmp/out"})
         mock_save.assert_called_once_with(fake_task.runner, task_id="tm-pdf-hook", state="completed", result={"output_dir": "/tmp/out"})
 
         # 旁路异常必须被吞掉并记录日志，不能向外抛出拖垮主任务
-        with patch("core.review_edit.pdf_ledger._save", side_effect=RuntimeError("disk full")):
+        with patch("core.formats.pdf.review_edit.pdf_ledger._save", side_effect=RuntimeError("disk full")):
             result = pdf_ledger.save(object(), task_id="err-safe", state="completed", result={})
         self.assertIsNone(result)

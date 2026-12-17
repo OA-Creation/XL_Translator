@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 from config import PDF_RENDER_DPI_DEFAULT
 from core import diagnostics
-from core import pdf_image_translation
+from core.formats.pdf import pdf_image_translation
 from core.process_artifacts import ProcessArtifacts
 from core.file_progress import FileProgressMsg, file_progress_id
 from core.api_scheduler import WeightedApiScheduler
@@ -36,7 +36,7 @@ from core.model_roles import (
     SOURCE_INDEPENDENT,
     resolve_effective_model_config,
 )
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_MANIFEST_FILENAME,
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_FAILED,
@@ -84,7 +84,7 @@ from core.pdf_image_translation import (
     translated_pdf_base_name,
     write_pdf_manifest_and_report,
 )
-from core.pdf_review import PdfPageReviewResult, PdfReviewIssue
+from core.formats.pdf.pdf_review import PdfPageReviewResult, PdfReviewIssue
 from core.task_runner import DoneMsg, LogMsg, StoppedMsg
 from settings import AppSettings
 
@@ -295,11 +295,11 @@ class PdfFileProgressTests(unittest.TestCase):
     def _run_stubbed_pipeline(self, runner: PdfImageTranslationRunner, root: Path) -> None:
         model_config = types.SimpleNamespace(provider="mock", model="mock-image")
         with (
-            patch("core.pdf_image_translation.resolve_effective_model_config", return_value=model_config),
-            patch("core.pdf_image_translation.image_model_signature", return_value="mock-signature"),
-            patch("core.pdf_image_translation.provider_supports_capability", return_value=True),
-            patch("core.pdf_image_translation.build_pdf_output_dir", return_value=root / "out"),
-            patch("core.pdf_image_translation.is_app_managed_pdf_output_dir", return_value=False),
+            patch("core.formats.pdf.pdf_image_translation.resolve_effective_model_config", return_value=model_config),
+            patch("core.formats.pdf.pdf_image_translation.image_model_signature", return_value="mock-signature"),
+            patch("core.formats.pdf.pdf_image_translation.provider_supports_capability", return_value=True),
+            patch("core.formats.pdf.pdf_image_translation.build_pdf_output_dir", return_value=root / "out"),
+            patch("core.formats.pdf.pdf_image_translation.is_app_managed_pdf_output_dir", return_value=False),
             patch.object(runner, "_resolve_pdf_concurrency", return_value=1),
         ):
             runner._run()
@@ -1910,7 +1910,7 @@ class PdfImageTranslationTests(unittest.TestCase):
                 sys.modules,
                 {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": 2})},
             ), patch("core.model_roles.get_key", return_value="secret"), patch(
-                "core.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
+                "core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
                 0,
             ):
                 thread = threading.Thread(target=runner._run)
@@ -1958,7 +1958,7 @@ class PdfImageTranslationTests(unittest.TestCase):
                 sys.modules,
                 {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": 3})},
             ), patch("core.model_roles.get_key", return_value="secret"), patch(
-                "core.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
+                "core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
                 0,
             ):
                 thread = threading.Thread(target=runner._run)
@@ -2017,7 +2017,7 @@ class PdfImageTranslationTests(unittest.TestCase):
                 sys.modules,
                 {"pypdfium2": _fake_pdfium_module_by_page_count({"first.pdf": 1, "second.pdf": 1})},
             ), patch("core.model_roles.get_key", return_value="secret"), patch(
-                "core.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
+                "core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
                 0,
             ):
                 thread = threading.Thread(target=runner._run)
@@ -2077,10 +2077,10 @@ class PdfImageTranslationTests(unittest.TestCase):
                 sys.modules,
                 {"pypdfium2": _fake_pdfium_module_by_page_count({"first.pdf": 1, "second.pdf": 1})},
             ), patch("core.model_roles.get_key", return_value="secret"), patch(
-                "core.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
+                "core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
                 0,
             ), patch(
-                "core.pdf_image_translation.Path.unlink",
+                "core.formats.pdf.pdf_image_translation.Path.unlink",
                 side_effect=OSError("locked"),
             ):
                 thread = threading.Thread(target=runner._run)
@@ -2280,7 +2280,7 @@ class PdfImageTranslationTests(unittest.TestCase):
                 sys.modules,
                 {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": 1})},
             ), patch("core.model_roles.get_key", return_value="secret"), patch(
-                "core.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
+                "core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
                 0,
             ):
                 thread = threading.Thread(target=runner._run)
@@ -2348,7 +2348,7 @@ class PdfImageTranslationTests(unittest.TestCase):
                 sys.modules,
                 {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": 2})},
             ), patch("core.model_roles.get_key", return_value="secret"), patch(
-                "core.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
+                "core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
                 0,
             ):
                 thread = threading.Thread(target=runner._run)
@@ -2527,7 +2527,7 @@ class PdfImageTranslationTests(unittest.TestCase):
                 sys.modules,
                 {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": 2})},
             ), patch("core.model_roles.get_key", return_value="secret"), patch(
-                "core.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
+                "core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
                 0,
             ):
                 runner._run()
@@ -2613,7 +2613,7 @@ class PdfImageTranslationTests(unittest.TestCase):
                 sys.modules,
                 {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": 2})},
             ), patch("core.model_roles.get_key", return_value="secret"), patch(
-                "core.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
+                "core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT",
                 0,
             ):
                 thread = threading.Thread(target=runner._run)
@@ -2948,7 +2948,7 @@ class PdfImageTranslationTests(unittest.TestCase):
         # 「读不出来」和「确认没有大幅面页」必须是两个不同的值：前者是 None，
         # 不能悄悄退化成 0，否则界面会把「无法判断」误显示成「零大幅面页」。
         with patch(
-            "core.pdf_image_translation._open_pdf_document",
+            "core.formats.pdf.pdf_image_translation._open_pdf_document",
             side_effect=RuntimeError("corrupt pdf"),
         ):
             self.assertIsNone(_read_pdf_oversized_page_count(Path("/nonexistent/does-not-matter.pdf")))
@@ -3986,7 +3986,7 @@ class PdfDefectRegressionTests(unittest.TestCase):
             )
 
             source_pages_dir = root / "src"
-            with patch("core.pdf_image_translation.PDF_PAGE_MAX_RENDER_PIXELS", 1_000_000):
+            with patch("core.formats.pdf.pdf_image_translation.PDF_PAGE_MAX_RENDER_PIXELS", 1_000_000):
                 document = _open_pdf_document(source_pdf)
                 try:
                     page_record = runner._render_source_page(
@@ -4274,7 +4274,7 @@ class PdfSmartContextTests(unittest.TestCase):
                 sys.modules,
                 {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": 2})},
             ), patch(
-                "core.pdf_image_translation._pdf_text_lines", return_value=["甲", "防火门"]
+                "core.formats.pdf.pdf_image_translation._pdf_text_lines", return_value=["甲", "防火门"]
             ), patch("core.model_roles.get_key", return_value="secret"):
                 runner._run()
 
@@ -4302,7 +4302,7 @@ class PdfSmartContextTests(unittest.TestCase):
             with patch.dict(
                 sys.modules,
                 {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": 1})},
-            ), patch("core.pdf_image_translation._pdf_text_lines", return_value=[]), patch(
+            ), patch("core.formats.pdf.pdf_image_translation._pdf_text_lines", return_value=[]), patch(
                 "core.model_roles.get_key", return_value="secret"
             ):
                 runner._run()

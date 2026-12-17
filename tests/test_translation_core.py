@@ -305,4 +305,4 @@ def test_rules_do_not_import_any_format() -> None:
     for path in ROOT.joinpath("core", "translation_core").glob("*.py"):
         for name in _imports(path):
             assert not name.startswith(_FORMAT_MODULES), f"{path.name} 引用了格式的读写模块 {name}"
-            assert not name.startswith(("core.word_task_runner", "core.task_runner", "core.cad_")), path.name
+            assert not name.startswith(("core.word_task_runner", "core.task_runner", "core.formats.cad")), path.name

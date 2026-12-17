@@ -85,7 +85,7 @@ def _pdf_rows() -> list[dict]:
 
 class PdfNeighbourTests(unittest.TestCase):
     def test_lone_character_in_a_drawing_table_gets_row_and_header(self) -> None:
-        from core.pdf_vector.neighbours import neighbour_block
+        from core.formats.pdf.pdf_vector.neighbours import neighbour_block
 
         rows = _pdf_rows()
         labels = [r for r in rows if r["source_text"] in {"合", "分"}]
@@ -95,7 +95,7 @@ class PdfNeighbourTests(unittest.TestCase):
         self.assertIn("按它所在列的表头", block)
 
     def test_text_already_shown_as_a_close_neighbour_is_not_repeated(self) -> None:
-        from core.pdf_vector.neighbours import neighbour_lines
+        from core.formats.pdf.pdf_vector.neighbours import neighbour_lines
 
         # 「Xtra」紧挨在「the Firebeam」下面：照旧连起来，同一列往上不再重复写一遍
         rows = [
@@ -108,7 +108,7 @@ class PdfNeighbourTests(unittest.TestCase):
 
 class CadGridTests(unittest.TestCase):
     def test_drawing_table_short_texts_get_row_and_header(self) -> None:
-        from core import cad_translation as ct
+        from core.formats.cad import cad_translation as ct
         from tests.quality_bench import formats
         from tests.quality_bench.samples import zh_d
 

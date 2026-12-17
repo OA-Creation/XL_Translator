@@ -13,9 +13,9 @@ from typing import Any
 from loguru import logger
 
 from api.component_install_job import InstallJob
-from core import babeldoc_component_install as babeldoc_installer
-from core import pdf_component_install as pdf_installer
-from core import ppocr_component_install as ocr_installer
+from core.formats.pdf import babeldoc_component_install as babeldoc_installer
+from core.formats.pdf import pdf_component_install as pdf_installer
+from core.formats.pdf import ppocr_component_install as ocr_installer
 
 ITEM_PDF = "pdf"
 ITEM_BABELDOC = "babeldoc"
@@ -40,8 +40,8 @@ def _set_result(item: str, status: str, error: str = "") -> None:
 
 def _item_missing(item: str) -> bool:
     if item == ITEM_PDF:
-        from core.pdf_component import active_converter
-        from core.ppocr_component import numpy_site_dir
+        from core.formats.pdf.pdf_component import active_converter
+        from core.formats.pdf.ppocr_component import numpy_site_dir
 
         info = pdf_installer.installed_info()
         return active_converter() is None or numpy_site_dir() is None or bool(info.get("outdated"))
@@ -86,8 +86,8 @@ def _plan() -> list[str]:
 
 def _install_item(item: str, *, progress, cancel) -> None:
     if item == ITEM_PDF:
-        from core.pdf2docx_plugin import prefer_managed
-        from core.pdf_component import forget_failures
+        from core.formats.pdf.pdf2docx_plugin import prefer_managed
+        from core.formats.pdf.pdf_component import forget_failures
 
         pdf_installer.install(progress=progress, cancel=cancel)
         prefer_managed()

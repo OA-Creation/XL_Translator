@@ -4,11 +4,11 @@ from docx import Document
 from openpyxl import Workbook
 
 from api.surfaces.adapter import list_files
-from core.cad_translation import list_cad_files
+from core.formats.cad.cad_translation import list_cad_files
 from core.bilingual_writer import bilingual_output_name
 from core.file_scanner import scan_excel_sources
 from core.output_metadata import build_translation_metadata, write_translation_metadata
-from core.pdf_image_translation import scan_pdf_sources
+from core.formats.pdf.pdf_image_translation import scan_pdf_sources
 from core.resume_detection import match_source_folder_output
 from core.word_document import scan_word_sources
 

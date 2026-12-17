@@ -23,7 +23,7 @@ from api.task_manager import TranslationTaskManager
 from core.image_input_check import IMAGE_INPUT_NO, IMAGE_INPUT_UNSEEN, IMAGE_INPUT_YES, image_input_verdict
 from core.model_api_identity import TaskApiContext
 from core.model_roles import ROLE_PDF_REVIEW, SOURCE_INDEPENDENT, resolve_effective_model_config
-from core.pdf_image_translation import PdfFileItem
+from core.formats.pdf.pdf_image_translation import PdfFileItem
 from settings import AppSettings, load_settings, save_settings, set_cloud_provider_config
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.image_probe_reader import read_probe_png
@@ -98,7 +98,7 @@ class ReviewImageInputPreflightTests(IsolatedAppDataTestCase):
         self.captured: list[dict] = []
         for patcher in (
             patch("core.model_roles.get_key", return_value="review-secret"),
-            patch("core.pdf_review.OpenAICompatiblePdfReviewClient", _FakeReviewClient),
+            patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient", _FakeReviewClient),
             patch("api.task_manager.task_api_context_for_page", return_value=TaskApiContext(frozenset(), {})),
             patch("api.task_manager.threading.Thread"),
         ):

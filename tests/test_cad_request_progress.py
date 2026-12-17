@@ -9,8 +9,8 @@ from __future__ import annotations
 import threading
 import time
 
-import core.cad_translation as cad_translation
-from core.cad_translation import CadPipelineOptions, CadProgress, CadTranslationPipeline
+import core.formats.cad.cad_translation as cad_translation
+from core.formats.cad.cad_translation import CadPipelineOptions, CadProgress, CadTranslationPipeline
 from core.engine_dispatcher import translate_texts
 from core.request_progress import (
     BATCH_EVENT_DONE,

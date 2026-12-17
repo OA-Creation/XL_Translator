@@ -37,7 +37,7 @@ def _pdf(path: Path, body: str, side: str) -> Path:
 
 
 def _verdict(tmp_path: Path, source_side: str, output_side: str):
-    from core.pdf_babeldoc_check import check_pages
+    from core.formats.pdf.pdf_babeldoc_check import check_pages
 
     src = _pdf(tmp_path / "source.pdf", BODY, source_side)
     out = _pdf(tmp_path / "output.pdf", BODY_ZH, output_side)
@@ -50,7 +50,7 @@ def switch_on(monkeypatch):
 
 
 def test_a_rotated_line_kept_as_is_sends_the_page_back(tmp_path, switch_on):
-    from core.pdf_babeldoc_check import REASON_UNTRANSLATED
+    from core.formats.pdf.pdf_babeldoc_check import REASON_UNTRANSLATED
 
     verdict = _verdict(tmp_path, SIDE, SIDE)
     assert REASON_UNTRANSLATED in verdict.reasons, verdict
@@ -58,14 +58,14 @@ def test_a_rotated_line_kept_as_is_sends_the_page_back(tmp_path, switch_on):
 
 
 def test_a_translated_rotated_line_passes(tmp_path, switch_on):
-    from core.pdf_babeldoc_check import REASON_UNTRANSLATED
+    from core.formats.pdf.pdf_babeldoc_check import REASON_UNTRANSLATED
 
     verdict = _verdict(tmp_path, SIDE, SIDE_ZH)
     assert REASON_UNTRANSLATED not in verdict.reasons, verdict
 
 
 def test_an_arxiv_stamp_in_the_margin_is_not_untranslated(tmp_path, switch_on):
-    from core.pdf_babeldoc_check import REASON_UNTRANSLATED
+    from core.formats.pdf.pdf_babeldoc_check import REASON_UNTRANSLATED
 
     verdict = _verdict(tmp_path, ARXIV, ARXIV)
     assert REASON_UNTRANSLATED not in verdict.reasons, verdict
@@ -78,7 +78,7 @@ needs_arabic_font = pytest.mark.skipif(not any(path.exists() for path in _ARABIC
 @needs_arabic_font
 def test_rotated_arabic_labels_kept_as_is_send_the_page_back(tmp_path, switch_on):
     # 以前「漏翻」只认拉丁/西里尔单词，竖排阿拉伯文原样留着也判通过（反馈 #43）
-    from core.pdf_babeldoc_check import REASON_UNTRANSLATED
+    from core.formats.pdf.pdf_babeldoc_check import REASON_UNTRANSLATED
 
     verdict = _verdict(tmp_path, ARABIC_SIDE, ARABIC_SIDE)
     assert REASON_UNTRANSLATED in verdict.reasons, verdict
@@ -87,7 +87,7 @@ def test_rotated_arabic_labels_kept_as_is_send_the_page_back(tmp_path, switch_on
 
 @needs_arabic_font
 def test_switch_off_keeps_the_old_verdict(tmp_path, monkeypatch):
-    from core.pdf_babeldoc_check import REASON_UNTRANSLATED
+    from core.formats.pdf.pdf_babeldoc_check import REASON_UNTRANSLATED
 
     monkeypatch.setenv(env_name(PDF_CHECK_ROTATED_UNTRANSLATED), "0")
     monkeypatch.setenv(env_name(PDF_CHECK_ROTATED_MIXED), "0")
@@ -96,7 +96,7 @@ def test_switch_off_keeps_the_old_verdict(tmp_path, monkeypatch):
 
 
 def test_foreign_letters_follow_the_target_script():
-    from core.pdf_babeldoc_check import _foreign_letters
+    from core.formats.pdf.pdf_babeldoc_check import _foreign_letters
 
     assert _foreign_letters("فاتورة تجارية", "zh") == 12
     assert _foreign_letters("商业发票", "zh") == 0

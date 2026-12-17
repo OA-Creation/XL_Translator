@@ -521,7 +521,7 @@ def build_pdf_image_translation_prompt(
 ) -> str:
     if page_translations:
         # 这一页的字已由文本翻译模型翻好：图像模型照着清单画（#277，core/pdf_image_list_prompt.py）。
-        from core.pdf_image_list_prompt import build_list_prompt
+        from core.formats.pdf.pdf_image_list_prompt import build_list_prompt
 
         prompt = build_list_prompt(
             target_language,

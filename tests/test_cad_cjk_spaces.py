@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline, fold_cjk_spaces
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline, fold_cjk_spaces
 
 
 def _dxf(*pairs):
@@ -69,6 +69,6 @@ def test_spaces_stay_while_switch_is_off(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("source_lang, folds", [("zh", True), ("zh-TW", True), ("auto", True), ("fr", False), ("en", False)])
 def test_only_chinese_or_detected_sources_are_folded(source_lang, folds):
-    from core.cad_translation import _folds_cjk_spaces
+    from core.formats.cad.cad_translation import _folds_cjk_spaces
 
     assert _folds_cjk_spaces(source_lang) is folds

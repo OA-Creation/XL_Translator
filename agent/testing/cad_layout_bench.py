@@ -67,11 +67,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.cad_bilingual_v3 import resolve_dxf_text_geometry  # noqa: E402
-from core.cad_control_codes import strip_cad_controls  # noqa: E402
-from core.cad_geometry import read_style_fonts as _style_fonts  # noqa: E402
-from core.cad_layout_units import _content_matches  # noqa: E402
-from core.cad_translation import (  # noqa: E402
+from core.formats.cad.cad_bilingual_v3 import resolve_dxf_text_geometry  # noqa: E402
+from core.formats.cad.cad_control_codes import strip_cad_controls  # noqa: E402
+from core.formats.cad.cad_geometry import read_style_fonts as _style_fonts  # noqa: E402
+from core.formats.cad.cad_layout_units import _content_matches  # noqa: E402
+from core.formats.cad.cad_translation import (  # noqa: E402
     CadPipelineOptions,
     CadTranslationPipeline,
     _detect_dxf_encoding,
@@ -1216,7 +1216,7 @@ class FakePairJudge:
 
     def judge_translation_pairs(self, checks: Any, *, source_lang: str, target_lang: str,
                                 should_stop: Any = None) -> Any:
-        from core.cad_pair_check import check_pairs
+        from core.formats.cad.cad_pair_check import check_pairs
 
         kinds = {(c.source.strip(), c.candidate.strip()[:200]): c.kind for c in checks}
 
@@ -1436,7 +1436,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         converter = None
         if args.converter is not None:
-            from core.cad_translation import SubprocessCadConverter
+            from core.formats.cad.cad_translation import SubprocessCadConverter
 
             converter = SubprocessCadConverter(args.converter, timeout=600)
         results = run_samples(args.out, samples, display_mode=args.mode, converter=converter)

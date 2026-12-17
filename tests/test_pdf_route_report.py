@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from core.pdf_models import PdfFileRecord, PdfPageRecord
-from core.pdf_task_report import ROUTE_USED_LABELS, _page_ranges, _route_report_lines, page_route_used
+from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord
+from core.formats.pdf.pdf_task_report import ROUTE_USED_LABELS, _page_ranges, _route_report_lines, page_route_used
 
 
 def _page(number: int, **fields) -> PdfPageRecord:
@@ -61,7 +61,7 @@ def test_whole_page_image_translation_has_no_route_summary():
 
 
 def test_a_page_that_ended_on_the_least_bad_reflow_copy_is_not_counted_as_image_translation():
-    from core.pdf_task_report import _file_record_to_result
+    from core.formats.pdf.pdf_task_report import _file_record_to_result
 
     record = PdfFileRecord(name="notes.pdf", source_path="notes.pdf", relative_path="notes.pdf", document_kind="text")
     record.pages = [_page(1, babeldoc_status="done", skipped_oversize=True,

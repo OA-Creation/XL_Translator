@@ -12,13 +12,13 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from core.pdf_image_number_guard import (
+from core.formats.pdf.pdf_image_number_guard import (
     PageTextCheckContext,
     check_page_invented_sentences,
     check_page_units,
     compare_numbers,
 )
-from core.pdf_image_ocr_patch import (
+from core.formats.pdf.pdf_image_ocr_patch import (
     _build_items_from_ocr_rows,
     _detect_unit_kind,
     find_unverified_printed_numbers,
@@ -126,7 +126,7 @@ class AntiWrongPatchTests(unittest.TestCase):
         src_items = _build_items_from_ocr_rows(src_rows, src_im.size)
         red_items = _build_items_from_ocr_rows(red_rows, red_im.size)
 
-        from core.pdf_image_number_guard import verify_redrawn_page
+        from core.formats.pdf.pdf_image_number_guard import verify_redrawn_page
 
         verdict = verify_redrawn_page(
             source_texts=[r["source_text"] for r in src_rows],
@@ -163,7 +163,7 @@ class AntiWrongPatchTests(unittest.TestCase):
         src_items = _build_items_from_ocr_rows(src_rows, src_im.size)
         red_items = _build_items_from_ocr_rows(red_rows, red_im.size)
 
-        from core.pdf_image_number_guard import verify_redrawn_page
+        from core.formats.pdf.pdf_image_number_guard import verify_redrawn_page
 
         verdict = verify_redrawn_page(
             source_texts=["Commercial Reg: 64819"],
@@ -186,7 +186,7 @@ class AntiWrongPatchTests(unittest.TestCase):
         src_items = _build_items_from_ocr_rows(src_rows, src_im.size)
         red_items = _build_items_from_ocr_rows(red_rows, red_im.size)
 
-        from core.pdf_image_number_guard import verify_redrawn_page
+        from core.formats.pdf.pdf_image_number_guard import verify_redrawn_page
 
         verdict = verify_redrawn_page(
             source_texts=["Tax ID: 884210093"],

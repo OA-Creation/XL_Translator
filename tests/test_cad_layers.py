@@ -9,14 +9,14 @@ import json
 import shutil
 from pathlib import Path
 
-from core.cad_layers import (
+from core.formats.cad.cad_layers import (
     MARK_LAYER_SOURCE,
     guess_source_code,
     layer_names,
     restore_layered,
 )
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline, _parse_dxf
-from core.cad_writeback import MARK_ADDED, _entity_ranges, read_marker, restore_previous_run
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline, _parse_dxf
+from core.formats.cad.cad_writeback import MARK_ADDED, _entity_ranges, read_marker, restore_previous_run
 from tests.test_cad_new_features import _drawing, _text
 
 SAMPLE = Path(__file__).parent / "fixtures" / "cad" / "layered_sample.dxf"

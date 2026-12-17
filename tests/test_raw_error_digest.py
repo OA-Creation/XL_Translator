@@ -139,12 +139,12 @@ class OnePageRunTests(unittest.TestCase):
     """反馈 #40：一页的文件，两次都拿不到图。以前日志和最终原因里都没有「填了文字模型」那句。"""
 
     def test_one_page_file_says_it_is_probably_a_text_model(self) -> None:
-        from core.pdf_image_translation import (
+        from core.formats.pdf.pdf_image_translation import (
             PdfFileItem,
             PdfImageTranslationRunner,
             max_page_generation_attempts,
         )
-        from core.pdf_task_report import _no_usable_translated_pages_error
+        from core.formats.pdf.pdf_task_report import _no_usable_translated_pages_error
         from tests.test_pdf_image_translation import _fake_pdfium_module, _run_single_file
 
         class NoImageClient:
@@ -168,7 +168,7 @@ class OnePageRunTests(unittest.TestCase):
             lines: list[tuple[str, str]] = []
             with patch.dict(sys.modules, {"pypdfium2": _fake_pdfium_module({"source.pdf": 1})}), \
                     patch("core.model_roles.get_key", return_value="secret"), \
-                    patch("core.pdf_image_translation.save_role_availability"):
+                    patch("core.formats.pdf.pdf_image_translation.save_role_availability"):
                 runner = PdfImageTranslationRunner(
                     [PdfFileItem(path=source, name="source", size_kb=1.0, page_count=1)],
                     settings, source_root=root, image_client=NoImageClient(), task_logger_enabled=False,

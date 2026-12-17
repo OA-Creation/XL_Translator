@@ -536,7 +536,7 @@ class PasswordProtectedPrivacyTests(_OfficeCacheBase):
         """Encrypted PDF through translate_pdf_via_word (real scan_word_path + real WordTaskRunner) writes 0 B to L2."""
         import pymupdf as fitz
 
-        from core import pdf_word_route
+        from core.formats.pdf import pdf_word_route
 
         enc_pdf = self.work / "secret_contract.pdf"
         pdf_doc = fitz.open()
@@ -567,7 +567,7 @@ class PasswordProtectedPrivacyTests(_OfficeCacheBase):
 
         with (
             patch.object(pdf_word_route, "_active_converter", return_value=("manual", fake_exe)),
-            patch("core.pdf2docx_plugin.convert_with_plugin", side_effect=_fake_convert),
+            patch("core.formats.pdf.pdf2docx_plugin.convert_with_plugin", side_effect=_fake_convert),
             patch.object(pdf_word_route, "broken_docx_pages", return_value=[]),
             patch("core.word_task_runner.check_translation_api_config", return_value=ApiConfigCheckResult(ok=True)),
             patch("core.word_task_runner.build_engine", return_value=_DeterministicFakeEngine()),

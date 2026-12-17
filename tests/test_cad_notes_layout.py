@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from core.cad_layout import estimate_text_width
-from core.cad_notes_layout import (
+from core.formats.cad.cad_layout import estimate_text_width
+from core.formats.cad.cad_notes_layout import (
     BlockSpaceContext,
     CandidateRect,
     NoteBlock,

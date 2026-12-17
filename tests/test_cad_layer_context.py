@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from core.cad_layer_context import LAYER_HEADING, layer_context_block
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
+from core.formats.cad.cad_layer_context import LAYER_HEADING, layer_context_block
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
 
 
 def _dxf(*pairs):
@@ -62,7 +62,7 @@ def test_nothing_is_attached_while_switch_is_off(tmp_path, monkeypatch):
 
 
 def test_drawing_with_only_plain_layers_gets_no_block():
-    from core.cad_translation import _parse_dxf, extract_cad_text_units
+    from core.formats.cad.cad_translation import _parse_dxf, extract_cad_text_units
 
     records = _parse_dxf(_drawing(("0", "Porte", 10), ("1", "Fenêtre", 5)))
     units = extract_cad_text_units(records)

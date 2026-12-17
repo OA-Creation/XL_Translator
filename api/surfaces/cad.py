@@ -22,7 +22,7 @@ from api.surfaces.base import (
 )
 from api.task_contracts import Runner, TaskInputError, TaskOptions
 from core import bilingual_writer
-from core.cad_translation import (
+from core.formats.cad.cad_translation import (
     CAD_OUTPUT_VERSIONS,
     CAD_SUPPORTED_EXTENSIONS,
     CadPipelineError,
@@ -33,10 +33,10 @@ from core.cad_translation import (
     parse_lock_patterns,
     scan_cad_paths,
 )
-from core.cad_cache import default_cad_cache
-from core.cad_columns import outside_order
-from core.cad_layers import CAD_DISPLAY_MODES
-from core.cad_scan import PROXY_ENTITY_WARNING, probe_cad_proxy
+from core.formats.cad.cad_cache import default_cad_cache
+from core.formats.cad.cad_columns import outside_order
+from core.formats.cad.cad_layers import CAD_DISPLAY_MODES
+from core.formats.cad.cad_scan import PROXY_ENTITY_WARNING, probe_cad_proxy
 from core.drawing import FitSettings, default_fit_settings, is_chinese_target
 from core.aligned_quality_steps import ServiceQualitySteps
 from core.translation_core import resume_ledger
@@ -552,7 +552,7 @@ class CadSurface(Surface):
             else None
         )
 
-        from core.cad_task_runner import CadTaskRunner  # 用到时再加载（工作包 1.9）
+        from core.formats.cad.cad_task_runner import CadTaskRunner  # 用到时再加载（工作包 1.9）
 
         return CadTaskRunner(
             files,

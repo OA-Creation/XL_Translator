@@ -1,6 +1,6 @@
 """PDF 原位替换：「20 à 25%」这类夹着连接短词的行、折成两行的大写问句标题（RTCM 翻译示例 12-07）。"""
-from core.pdf_vector import extract
-from core.pdf_vector.classify import classify
+from core.formats.pdf.pdf_vector import extract
+from core.formats.pdf.pdf_vector.classify import classify
 
 
 def _native(text, box):
@@ -39,7 +39,7 @@ def test_question_heading_needs_capitals_and_a_question():
 
 def test_url_gaps_survive_babeldoc():
     # RTCM 封面：三行网址被 BabelDOC 并成一段，排中文时普通空格被丢掉、连成一串
-    from core.babeldoc_component import URL_GAP, keep_url_gaps
+    from core.formats.pdf.babeldoc_component import URL_GAP, keep_url_gaps
 
     text = ("<style id='1'>法国环境与能源管理署（ADEME）：</style><style id='3'>www.youtube.com/watch?v</style>{v5}"
             "<style id='6'>MOELYi5-G7Y www.ademe.fr www.supertaqa.ma</style>")

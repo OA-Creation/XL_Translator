@@ -30,15 +30,15 @@ _CRITICAL_IMPORTS = (
     "core.config_crypto",
     "core.task_runner",
     "core.word_task_runner",
-    "core.pdf_image_translation",
+    "core.formats.pdf.pdf_image_translation",
     # 格式适配器的协议包：适配器按文件加载，冻结时漏掉它只会在打开对应页面时才暴露。
     "translator_adapter",
     "core.format_adapter",
     # 一键安装「文字识别组件」靠它解压；它是原生扩展，冻结时漏掉只会在用户点安装时才暴露。
     "zstandard",
     # 中文识别模型的安装和识别子进程的入口（NumPy、ONNX Runtime 只在子进程里从组件加载）。
-    "core.ppocr_component",
-    "core.ppocr_component_install",
+    "core.formats.pdf.ppocr_component",
+    "core.formats.pdf.ppocr_component_install",
 )
 
 #: Translation types shipped in adapters/ that GET /api/surfaces must list.
@@ -249,7 +249,7 @@ def run_smoke_test() -> int:
                     f"required distribution has no version: {distribution_name}"
                 )
         # 原位替换的词表是数据文件，漏收时 import 照样成功，只会悄悄把识别结果都判成「查不到」。
-        from core.pdf_vector.classify import lexicon
+        from core.formats.pdf.pdf_vector.classify import lexicon
 
         for lang in ("fr", "en"):
             if not lexicon(lang):

@@ -27,7 +27,7 @@ from api.task_manager import TaskOptions, TranslationTaskManager
 from core.model_api_identity import TaskApiContext
 from core.model_roles import SOURCE_INDEPENDENT
 from core.bilingual_writer import resolve_output_directory
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_MANIFEST_FILENAME,
     PDF_REPORT_FILENAME,
     SOURCE_TYPE_IMAGE,
@@ -40,7 +40,7 @@ from core.pdf_image_translation import (
     _write_review_json,
     write_pdf_manifest_and_report,
 )
-from core.pdf_review import PDF_PAGE_REVIEW_PROMPT, PdfPageReviewResult, PdfReviewIssue
+from core.formats.pdf.pdf_review import PDF_PAGE_REVIEW_PROMPT, PdfPageReviewResult, PdfReviewIssue
 from core.task_runner import DoneMsg, PdfPageRecoveryStatusMsg, PdfReviewStatusMsg, StatusMsg, StoppedMsg
 from settings import AppSettings, set_cloud_provider_config
 from tests.app_data_isolation import IsolatedAppDataTestCase
@@ -382,7 +382,7 @@ class PdfPauseAndSseContractTests(IsolatedAppDataTestCase):
         )
         patches = (
             patch("core.model_roles.get_key", return_value="pdf-route-secret"),
-            patch("core.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT", 0),
+            patch("core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT", 0),
         )
         return runner, client, patches
 
@@ -508,7 +508,7 @@ class PdfPauseAndSseContractTests(IsolatedAppDataTestCase):
             )
             with (
                 patch("core.model_roles.get_key", return_value="pdf-route-secret"),
-                patch("core.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT", 0),
+                patch("core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT", 0),
             ):
                 runner.start()
                 self.assertTrue(client.first_call_started.wait(3))

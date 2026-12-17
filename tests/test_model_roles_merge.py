@@ -28,7 +28,7 @@ from core.model_roles import (
     update_role_connection,
 )
 from tests.image_probe_reader import read_probe_png
-from core.pdf_review import (
+from core.formats.pdf.pdf_review import (
     REVIEW_SKIPPED_NOTE,
     REVIEW_VISION_NO_NOTE,
     REVIEW_VISION_OK_NOTE,
@@ -465,7 +465,7 @@ class VisionCheckTests(unittest.TestCase):
     def test_failed_text_test_skips_the_image_test(self) -> None:
         settings = _cleaner_settings()
         failed = self.Result(False, "连不上")
-        with patch("core.pdf_review.check_pdf_review_connectivity") as probe:
+        with patch("core.formats.pdf.pdf_review.check_pdf_review_connectivity") as probe:
             result = check_cleaner_image_input(settings, failed, client=_Reader())
         probe.assert_not_called()
         self.assertIs(result, failed)

@@ -15,8 +15,8 @@ except ImportError:  # pragma: no cover - PyMuPDF is in requirements-test.txt
     pymupdf = None
 
 from core.math_words import is_word
-from core.pdf_word_formulas import formula_blocks, picture_formulas
-from core.pdf_word_symbols import upright_tex_symbols
+from core.formats.pdf.pdf_word_formulas import formula_blocks, picture_formulas
+from core.formats.pdf.pdf_word_symbols import upright_tex_symbols
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 

@@ -16,7 +16,7 @@ fitz = pytest.importorskip("fitz")
 
 
 def _latin_font() -> bool:
-    from core.pdf_vector.fonts import FontSet
+    from core.formats.pdf.pdf_vector.fonts import FontSet
 
     return bool(FontSet("fr").pick("Manuel AQ 0%"))
 
@@ -25,7 +25,7 @@ def _latin_font() -> bool:
 @unittest.skipUnless(_latin_font(), "no Latin font on this machine")
 class FrameEdgeTests(unittest.TestCase):
     def _run(self, build) -> dict:
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -69,7 +69,7 @@ class ReservedSpaceTests(unittest.TestCase):
     后空出来的地方，那条译文被挤到 5.7pt。擦掉的原文那块地方留给它自己的译文。"""
 
     def test_a_paragraph_does_not_grow_into_the_place_of_another_line(self):
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         red = (0.82, 0.14, 0.16)
         lines = ["Reflections from nearby objects will", "limit the output power and prevent",

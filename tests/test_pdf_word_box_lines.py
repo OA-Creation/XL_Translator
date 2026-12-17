@@ -10,10 +10,10 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.text.paragraph import Paragraph
 
-from core.pdf_word_box_lines import join_box_rows, join_split_cells, order_box_rows
-from core.pdf_word_cjk_room import make_room_above_tables, pdf_gap_below
-from core.pdf_word_full_lines import full_lines
-from core.pdf_word_route import merge_wrapped_lines, paragraph_continues
+from core.formats.pdf.pdf_word_box_lines import join_box_rows, join_split_cells, order_box_rows
+from core.formats.pdf.pdf_word_cjk_room import make_room_above_tables, pdf_gap_below
+from core.formats.pdf.pdf_word_full_lines import full_lines
+from core.formats.pdf.pdf_word_route import merge_wrapped_lines, paragraph_continues
 
 
 def _row(text: str, *, fill: str = "F2F2FF", jc: str = "center", height: int = 270, width: int = 9582) -> str:

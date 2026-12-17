@@ -143,7 +143,7 @@ class PageFlowEquivalenceTests(unittest.TestCase):
 
     def _run(self, model_factory, *, memory=True, profile=None, target_lang="zh", source_lang="fr",
              rows=None):
-        from core.pdf_vector.classify import classify_and_translate
+        from core.formats.pdf.pdf_vector.classify import classify_and_translate
 
         self._fresh_tm()
         model = model_factory()
@@ -222,7 +222,7 @@ class PageFlowEquivalenceTests(unittest.TestCase):
 
     def test_nothing_to_send_and_no_translate_hook(self) -> None:
         self.assertRuns(lambda: FakeModel({}), rows=[_row(0, "12.50"), _row(1, "HA12")])
-        from core.pdf_vector.classify import classify_and_translate
+        from core.formats.pdf.pdf_vector.classify import classify_and_translate
 
         rows = self._rows()
         classify_and_translate(rows, translate=None, source_lang="fr", target_lang="zh")
@@ -243,7 +243,7 @@ class PageFlowWholePageTests(unittest.TestCase):
         doc.save(path, deflate=True, no_new_id=True)
 
     def _run(self, name: str, root: Path) -> tuple[bytes, str]:
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         model = FakeModel(ANSWERS_FR_ZH | {"COUPE A-A": "A-A 剖面"}, accepted={"Escalier de secours"},
                           drafts={"Local technique"})
@@ -260,7 +260,7 @@ class PageFlowWholePageTests(unittest.TestCase):
         return pdf, re.sub(r"/(first|second)/", "/", text)
 
     def test_whole_page_output_is_identical(self) -> None:
-        from core.pdf_vector.fonts import find_cjk_font
+        from core.formats.pdf.pdf_vector.fonts import find_cjk_font
 
         if not find_cjk_font():
             self.skipTest("no CJK font on this machine: in place cannot write Chinese")

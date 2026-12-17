@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-import core.cad_bilingual_v3 as v3
-from core.cad_notes_layout import _crossed_by_horizontal_line, _HorizontalLines
-from core.cad_record_index import EntitySpans, TrackedRecords, entity_ranges, entity_spans
-from core.cad_translation import (
+import core.formats.cad.cad_bilingual_v3 as v3
+from core.formats.cad.cad_notes_layout import _crossed_by_horizontal_line, _HorizontalLines
+from core.formats.cad.cad_record_index import EntitySpans, TrackedRecords, entity_ranges, entity_spans
+from core.formats.cad.cad_translation import (
     CadPipelineError,
     CadPipelineOptions,
     CadStopRequested,

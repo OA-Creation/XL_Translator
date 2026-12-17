@@ -22,11 +22,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core.cad_task_runner import CadTaskRunner
-from core.cad_translation import CadPipelineOptions
+from core.formats.cad.cad_task_runner import CadTaskRunner
+from core.formats.cad.cad_translation import CadPipelineOptions
 from core.concurrent_calls import map_concurrently
 from core.file_scanner import FileItem
-from core.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
+from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
 from core.residual_repair import run_repair_ladder
 from core.task_runner import StatusMsg, TaskRunner
 from core.word_document import WordFileItem
@@ -231,7 +231,7 @@ class PdfProfileConcurrencyTests(unittest.TestCase):
                 sys.modules,
                 {"pypdfium2": pdf_helpers._fake_pdfium_module_by_page_count({"a.pdf": 1, "b.pdf": 1})},
             ), patch(
-                "core.pdf_image_translation._pdf_text_lines", side_effect=lambda path: [Path(path).stem]
+                "core.formats.pdf.pdf_image_translation._pdf_text_lines", side_effect=lambda path: [Path(path).stem]
             ), patch("core.model_roles.get_key", return_value="secret"):
                 runner._run()
 

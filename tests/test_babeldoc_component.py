@@ -21,8 +21,8 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from core import babeldoc_component as component
-from core import babeldoc_component_install as installer
+from core.formats.pdf import babeldoc_component as component
+from core.formats.pdf import babeldoc_component_install as installer
 from core.component_download import RemoteFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def _layout_pages_follow_the_old_route(monkeypatch):
     """这些测试量的是文字页的段落重排 / Word 路线本身；版式页先原位替换另有测试（tests/test_pdf_layout_first.py）。
     合成的单行页正文占比不到 12%，算版式页，这里让它们照旧先走段落重排。"""
-    monkeypatch.setattr("core.pdf_routes.layout_inplace_first", lambda _settings: False)
+    monkeypatch.setattr("core.formats.pdf.pdf_routes.layout_inplace_first", lambda _settings: False)
 
 
 @pytest.fixture
@@ -224,7 +224,7 @@ def test_installed_record_cannot_point_outside_the_component_folder(hermetic):
 
 
 def test_manifest_pins_every_platform_we_ship():
-    from core.babeldoc_component_manifest import ASSETS, BABELDOC_VERSION, WHEELS
+    from core.formats.pdf.babeldoc_component_manifest import ASSETS, BABELDOC_VERSION, WHEELS
     from scripts import babeldoc_component_manifest as generator
 
     # 版本号只写在生成脚本里一处（每周自动升级 PR 只改那里），清单要和它一致
@@ -345,7 +345,7 @@ def _translate(kind: str, text: str) -> str:
 _PIPES_CHILD = textwrap.dedent('''
     import json, multiprocessing, os, stat, sys
     sys.path.insert(0, sys.argv[1])
-    from core.babeldoc_component import _Calls, _Protocol
+    from core.formats.pdf.babeldoc_component import _Calls, _Protocol
 
     def child(queue):
         # BabelDOC 写 PDF 时另开的进程接过的标准输入，不能是收回话的管道。
@@ -470,7 +470,7 @@ def _pdf(path: Path, pages: list[list[tuple[str, float]]]) -> Path:
 
 def _check(tmp_path: Path, source: list[list[tuple[str, float]]], output: list[list[tuple[str, float]]],
            pages: list[int] | None = None):
-    from core.pdf_babeldoc_check import check_pages
+    from core.formats.pdf.pdf_babeldoc_check import check_pages
 
     src = _pdf(tmp_path / "source.pdf", source)
     out = _pdf(tmp_path / "output.pdf", output)
@@ -487,7 +487,7 @@ def test_a_well_translated_page_passes(tmp_path):
 
 
 def test_each_problem_has_its_own_reason(tmp_path):
-    from core import pdf_babeldoc_check as check
+    from core.formats.pdf import pdf_babeldoc_check as check
 
     cases = {
         check.REASON_UNTRANSLATED: _lines(SOURCE_LINES),
@@ -503,7 +503,7 @@ def test_each_problem_has_its_own_reason(tmp_path):
 
 def test_one_lost_digit_is_enough_to_send_the_page_back(tmp_path):
     # ICAO 第 19 页：表题「Table 6.」整个没了，只少一个数字，原来放过了
-    from core.pdf_babeldoc_check import REASON_NUMBERS
+    from core.formats.pdf.pdf_babeldoc_check import REASON_NUMBERS
 
     source = _lines(["Table 6. READ BINARY Command Format When Offset is Greater than 32 767 Bytes"])
     lost = _check(tmp_path, [source], [_lines(["偏移量大于 32 767 字节时的 READ BINARY 命令格式"])])[1]
@@ -517,7 +517,7 @@ def test_one_lost_digit_is_enough_to_send_the_page_back(tmp_path):
 
 def test_numbers_glued_together_send_the_page_back(tmp_path):
     # 讲义目录：几行并成一行，页码 3 和下一节编号 1.2 粘成「31.2」，数字字符一个没少
-    from core.pdf_babeldoc_check import REASON_NUMBERS
+    from core.formats.pdf.pdf_babeldoc_check import REASON_NUMBERS
 
     source = _lines(["1.1 The maximum-matching problem 3", "1.2 A naive approach 5"])
     glued = _check(tmp_path, [source], [_lines(["1.1 最大匹配问题 .31.2 朴素方法 .5"])])[1]
@@ -541,7 +541,7 @@ def _html_pdf(path: Path, html: str) -> Path:
 def test_superscript_marks_read_together_are_not_lost_numbers(tmp_path):
     # README 样本论文第 1 页（2026-12-03）：段落重排把单位前的「¹」挪到了作者行「Coauthor²」后面，读出来是
     # 「Coauthor21」，以前算少了 1 和 2，整页退给原位替换（那一页原位替换把公式也翻了）。
-    from core.pdf_babeldoc_check import REASON_NUMBERS, check_pages
+    from core.formats.pdf.pdf_babeldoc_check import REASON_NUMBERS, check_pages
 
     head = '<p style="font-size:12pt">Sample Author<sup>1</sup>, Example Coauthor<sup>2</sup></p>'
     src = _html_pdf(tmp_path / "source.pdf", head + '<p style="font-size:9pt"><sup>1</sup>Department of Civil '
@@ -570,7 +570,7 @@ def test_superscript_marks_read_together_are_not_lost_numbers(tmp_path):
 
 
 def test_translated_dates_with_month_words_and_leading_zeros_pass(tmp_path):
-    from core.pdf_babeldoc_check import REASON_NUMBERS
+    from core.formats.pdf.pdf_babeldoc_check import REASON_NUMBERS
 
     # 法文月份词 + 前导零 → 中文各种空格与前导零写法均不误判
     french_source = _lines(["Document dated 06 décembre 2026 for reference 402."])
@@ -598,7 +598,7 @@ def test_translated_dates_with_month_words_and_leading_zeros_pass(tmp_path):
 
 
 def test_date_and_number_errors_still_fail_with_date_normalization(tmp_path):
-    from core.pdf_babeldoc_check import REASON_NUMBERS
+    from core.formats.pdf.pdf_babeldoc_check import REASON_NUMBERS
 
     bad_cases = [
         # 月/日/年翻错
@@ -621,14 +621,14 @@ def test_date_and_number_errors_still_fail_with_date_normalization(tmp_path):
 
 def test_a_formula_placeholder_with_a_broken_bracket_is_markup(tmp_path):
     # 讲义第 47 页：「{v38>」漏进正文，以前只有数字检查碰巧挡住
-    from core.pdf_babeldoc_check import REASON_MARKUP
+    from core.formats.pdf.pdf_babeldoc_check import REASON_MARKUP
 
     verdict = _check(tmp_path, [_lines(SOURCE_LINES)], [_lines([GOOD_LINES[0] + " {v38>", GOOD_LINES[1]])])[1]
     assert REASON_MARKUP in verdict.reasons, verdict
 
 
 def test_a_list_merged_into_one_paragraph_fails(tmp_path):
-    from core.pdf_babeldoc_check import REASON_LIST
+    from core.formats.pdf.pdf_babeldoc_check import REASON_LIST
 
     source = _lines(["- check the passport", "- check the visa", "- check the ticket", "- check the insurance"])
     verdict = _check(tmp_path, [source], [_lines(["核对护照；核对签证；核对机票；核对保险"])])[1]
@@ -639,7 +639,7 @@ def test_a_list_merged_into_one_paragraph_fails(tmp_path):
 
 def test_a_list_losing_three_markers_fails_even_above_sixty_percent(tmp_path):
     # 讲义第 21 页：几组「(i) … (ii) …」各并成一行，13 个列表标记剩 10 个（77%），原来放过了
-    from core.pdf_babeldoc_check import REASON_LIST
+    from core.formats.pdf.pdf_babeldoc_check import REASON_LIST
 
     source = _lines([f"({mark}) check item {index}" for index, mark in enumerate(
         ["i", "ii", "i", "ii", "i", "ii", "i", "ii", "i", "ii"], start=1)])
@@ -656,7 +656,7 @@ def test_a_list_losing_three_markers_fails_even_above_sixty_percent(tmp_path):
 def test_one_list_item_glued_onto_the_line_before_fails(tmp_path):
     # 讲义第 21、49 页段落重排：「(i) A ∧B 且 B ∧」下一行「A.(ii) A ∨B 且 B ∨A.」，第 43 页 (1)(2) 排进
     # 同一行；少的标记不到 3 个，以前放过了。
-    from core.pdf_babeldoc_check import REASON_LIST
+    from core.formats.pdf.pdf_babeldoc_check import REASON_LIST
 
     source = _lines(["(i) A and B commute.", "(ii) A or B commute.", "Some text after the list."])
     glued = _check(tmp_path, [source], [_lines(["(i) A 与 B 可交换。(ii) A 或 B 可交换。", "列表后面的一段话。"])])[1]
@@ -687,7 +687,7 @@ def _two_column_pdf(path: Path, left: list[str], right: list[str]) -> Path:
 def test_a_list_in_the_right_column_merged_into_one_paragraph_fails(tmp_path):
     # README 样本论文第 2 页（2026-12-03）：右栏结论 1. 2. 3. 和参考文献 [1] [2] [3] 各并成一段；左栏同一高度
     # 有字，以前右栏行首的标记都算成「行中间」，检查放过了。
-    from core.pdf_babeldoc_check import REASON_LIST, check_pages
+    from core.formats.pdf.pdf_babeldoc_check import REASON_LIST, check_pages
 
     left = ["The model was applied to a raft cast in a single lift."] * 9
     source = ["1. A model predicts the core temperature.", "2. The cracking index is most sensitive.",
@@ -711,7 +711,7 @@ def test_a_list_in_the_right_column_merged_into_one_paragraph_fails(tmp_path):
 
 def test_a_citation_wrapped_to_a_line_start_is_not_a_reference_entry():
     # 正文里折到行首的引用「[2] and [3] showed…」，译文排到行中间：不是参考文献表并了段
-    from core.pdf_layout_loss import joined_list_items
+    from core.formats.pdf.pdf_layout_loss import joined_list_items
 
     source = [("Earlier work", (54, 100, 300, 110)), ("[2] and [3] showed the same trend.", (54, 112, 300, 122)),
               ("[1] ACI Committee 207, Guide.", (312, 500, 558, 510)), ("[2] H. S. Carslaw, Heat.", (312, 530, 558, 540)),
@@ -724,7 +724,7 @@ def test_a_citation_wrapped_to_a_line_start_is_not_a_reference_entry():
 
 def test_a_list_marker_in_its_own_span_still_counts():
     # Word 转出的 PDF：「(1)」单独一截，右边隔一个 Tab 是这一条的字；第 (2) 条并进上一行要拦
-    from core.pdf_layout_loss import joined_list_items
+    from core.formats.pdf.pdf_layout_loss import joined_list_items
 
     source = [("(1)", (60, 100, 72, 110)), ("Check the passport.", (90, 100, 300, 110)),
               ("(2)", (60, 112, 72, 122)), ("Check the visa.", (90, 112, 300, 122))]
@@ -734,7 +734,7 @@ def test_a_list_marker_in_its_own_span_still_counts():
 
 def test_equation_numbers_are_not_list_markers():
     # 公式编号「(3)」「(4)」单独一截排在公式右边，换了位置也不算清单并行
-    from core.pdf_layout_loss import joined_list_items
+    from core.formats.pdf.pdf_layout_loss import joined_list_items
 
     source = [("(3)", (540, 100, 555, 110)), ("(4)", (540, 160, 555, 170)), ("where the heat flows", (310, 180, 500, 190))]
     output = [("(3)", (540, 100, 555, 110)), ("其中 T = 0 (4)", (310, 160, 555, 170))]
@@ -743,7 +743,7 @@ def test_equation_numbers_are_not_list_markers():
 
 def test_letters_of_another_language_send_the_page_back(tmp_path):
     # 讲义第 7、60 页：「Convince yourself」译成了「убедитесь」
-    from core.pdf_babeldoc_check import REASON_SCRIPT, check_pages
+    from core.formats.pdf.pdf_babeldoc_check import REASON_SCRIPT, check_pages
 
     source = _lines(["Convince yourself that flipping the edges gives a larger matching here."])
     verdict = _check(tmp_path, [source], [_lines(["убедитесь，翻转这些边后得到的匹配更大。"])])[1]
@@ -752,7 +752,7 @@ def test_letters_of_another_language_send_the_page_back(tmp_path):
     src = _pdf(tmp_path / "src_ru.pdf", [source])
     russian = _pdf(tmp_path / "out_ru.pdf", [_lines(["Convince", "yourself"])])
     assert check_pages(src, russian, [1], target_lang="ru")[1].reasons.count(REASON_SCRIPT) == 0
-    from core.pdf_babeldoc_geometry import foreign_script
+    from core.formats.pdf.pdf_babeldoc_geometry import foreign_script
 
     assert foreign_script("Let α, β, γ be angles.", "设 α、β、γ 为角。", "zh") == ""
     assert foreign_script("Let a be an angle.", "设 α、β、γ 为角。", "zh").startswith("greek")
@@ -771,7 +771,7 @@ def _ruled_pdf(path: Path, texts: list[tuple[float, float, str]], rules: list[tu
 
 
 def _check_ruled(tmp_path: Path, source, output):
-    from core.pdf_babeldoc_check import check_pages
+    from core.formats.pdf.pdf_babeldoc_check import check_pages
 
     src = _ruled_pdf(tmp_path / "source.pdf", *source)
     out = _ruled_pdf(tmp_path / "output.pdf", *output)
@@ -780,7 +780,7 @@ def _check_ruled(tmp_path: Path, source, output):
 
 def test_an_overline_left_behind_by_the_reflow_fails(tmp_path):
     # 讲义第 17、48 页：Ā 的横线留在原处，A 挪走了，译文只剩 A（意思变成了 A 本身）
-    from core.pdf_babeldoc_check import REASON_RULES
+    from core.formats.pdf.pdf_babeldoc_check import REASON_RULES
 
     overline = (100.0, 91.0, 107.0, 91.0)
     source = ([(60, 100, "the notations"), (100, 100, "A"), (110, 100, ", or NOT(A) for the complement")], [overline])
@@ -793,7 +793,7 @@ def test_an_overline_left_behind_by_the_reflow_fails(tmp_path):
 
 def test_an_underline_under_a_date_line_is_not_a_formula_rule(tmp_path):
     # 报价单（12-07）：「Fès le, 06 décembre 2026」下面分段画的下划线被当成公式横线，三种方式都没过检查
-    from core.pdf_babeldoc_check import REASON_RULES
+    from core.formats.pdf.pdf_babeldoc_check import REASON_RULES
 
     underline = [(60.0, 101.6, 95.0, 101.6), (100.0, 101.6, 125.0, 101.6)]
     source = ([(60, 100, "Fès le,"), (100, 100, "Mardi")], underline)
@@ -803,7 +803,7 @@ def test_an_underline_under_a_date_line_is_not_a_formula_rule(tmp_path):
 
 def test_a_fraction_bar_is_still_a_formula_rule(tmp_path):
     # 分数线下面贴着分母，不算下划线：分子分母挪走、线留在原处照旧报错开
-    from core.pdf_babeldoc_check import REASON_RULES
+    from core.formats.pdf.pdf_babeldoc_check import REASON_RULES
 
     bar = (100.0, 101.6, 118.0, 101.6)
     source = ([(60, 100, "ratio"), (100, 100, "xy"), (100, 112, "2z"), (130, 100, "is small")], [bar])
@@ -813,7 +813,7 @@ def test_a_fraction_bar_is_still_a_formula_rule(tmp_path):
 
 def test_the_end_of_proof_box_is_not_a_formula_rule(tmp_path):
     # 证明结束的小方框（□）四条边留在原处是对的，不算横线错开
-    from core.pdf_babeldoc_check import REASON_RULES
+    from core.formats.pdf.pdf_babeldoc_check import REASON_RULES
 
     box = [(500.0, 92.0, 506.0, 92.0), (500.0, 98.0, 506.0, 98.0), (500.0, 92.0, 500.0, 98.0), (506.0, 92.0, 506.0, 98.0)]
     source = ([(60, 100, "which is what we wanted to prove the claim"), (480, 100, "d2.")], box)
@@ -823,7 +823,7 @@ def test_the_end_of_proof_box_is_not_a_formula_rule(tmp_path):
 
 def test_text_running_across_a_table_column_line_fails(tmp_path):
     # 讲义第 5 页：两列的小表（Server 1 | Task 1）排成了一段，字横穿中间的竖线
-    from core.pdf_babeldoc_check import REASON_COLUMNS
+    from core.formats.pdf.pdf_babeldoc_check import REASON_COLUMNS
 
     column = (150.0, 80.0, 150.0, 160.0)
     rows = [(f"Server {index}", f"Task {index}") for index in range(1, 6)]
@@ -840,7 +840,7 @@ def test_text_running_across_a_table_column_line_fails(tmp_path):
 
 
 def test_a_page_missing_from_the_output_fails(tmp_path):
-    from core.pdf_babeldoc_check import REASON_MISSING_PAGE
+    from core.formats.pdf.pdf_babeldoc_check import REASON_MISSING_PAGE
 
     verdicts = _check(tmp_path, [_lines(SOURCE_LINES), _lines(SOURCE_LINES)], [_lines(GOOD_LINES)])
     assert verdicts[1].ok and verdicts[2].reasons == [REASON_MISSING_PAGE]
@@ -860,7 +860,7 @@ def _layout_pdf(path: Path, spans: list[tuple[float, float, str, float]], boxes:
 
 
 def _check_layout(tmp_path: Path, source, output, *, kept_layout=True):
-    from core.pdf_babeldoc_check import check_pages
+    from core.formats.pdf.pdf_babeldoc_check import check_pages
 
     src = _layout_pdf(tmp_path / "source.pdf", *source)
     out = _layout_pdf(tmp_path / "output.pdf", *output)
@@ -883,7 +883,7 @@ def _formula(x: float, y: float, scripted: bool) -> list[tuple[float, float, str
 
 def test_flattened_sub_and_superscripts_fail(tmp_path):
     # 讲义整本转 Word：50 多页 {x₁, x₂} 成了 {x1, x2}、aₙbⁿ 成了 anbn
-    from core.pdf_babeldoc_check import REASON_SUBSCRIPTS
+    from core.formats.pdf.pdf_babeldoc_check import REASON_SUBSCRIPTS
 
     source = (_formula(60, 100, True), [])
     flat = _check_layout(tmp_path, source, (_formula(60, 100, False), []), kept_layout=False)
@@ -894,7 +894,7 @@ def test_flattened_sub_and_superscripts_fail(tmp_path):
 
 def test_lost_frames_and_figures_fail(tmp_path):
     # 讲义整本转 Word：第 51、104 页整个「Summary」框没了，第 90、96 页例题框的线没了
-    from core.pdf_babeldoc_check import REASON_FIGURES, REASON_FRAMES
+    from core.formats.pdf.pdf_babeldoc_check import REASON_FIGURES, REASON_FRAMES
 
     text = [(70, 120, "Summary of the section", 11.0)]
     frames = [(50, 100, 545, 400), (50, 450, 545, 700)]
@@ -924,7 +924,7 @@ def _box_pdf(path: Path, text: str, *, border: bool) -> Path:
 def test_a_box_left_with_only_its_title_bar_fails(tmp_path):
     # Mac 上按页组合跑讲义（#372）：转 Word 的第 43 页「Summary」框只剩黑标题条，框的边没了；整页的墨
     # 还有七成多，「图或框线丢了」拦不住
-    from core.pdf_babeldoc_check import REASON_FIGURES, REASON_FRAMES, check_pages
+    from core.formats.pdf.pdf_babeldoc_check import REASON_FIGURES, REASON_FRAMES, check_pages
 
     source = _box_pdf(tmp_path / "source.pdf", "Summary of the section", border=True)
     bare = _box_pdf(tmp_path / "bare.pdf", "本节小结", border=False)
@@ -937,7 +937,7 @@ def test_a_box_left_with_only_its_title_bar_fails(tmp_path):
 def test_an_algorithm_run_together_into_a_paragraph_fails(tmp_path):
     # Mac 上按页组合跑讲义（#372）：段落重排第 90 页 Algorithm 3 十几行并成了三行，行号没粘上，
     # 「数字对不上」没拦住
-    from core.pdf_babeldoc_check import REASON_ROWS
+    from core.formats.pdf.pdf_babeldoc_check import REASON_ROWS
 
     body = [(60, 80, "This is a long line of body text that runs across the whole width of the page here.", 11.0)]
     steps = [(80, 110 + 14 * index, f"{index + 1}: let q be q plus {index}", 11.0) for index in range(8)]
@@ -955,7 +955,7 @@ def test_an_algorithm_run_together_into_a_paragraph_fails(tmp_path):
 
 def test_a_column_shrunk_to_two_thirds_fails_only_where_text_stays_in_place(tmp_path):
     # 讲义第 27–33 页段落重排：证明表右栏「∧Elim 1」从 11 磅缩到 5.5–7 磅，旁边的字照常大小
-    from core.pdf_babeldoc_check import REASON_TINY
+    from core.formats.pdf.pdf_babeldoc_check import REASON_TINY
 
     rows = [(60, 100 + 20 * index, f"{index}. P and Q", 11.0) for index in range(1, 6)]
     notes = [(300, 100 + 20 * index, f"Intro rule {index}", 11.0) for index in range(1, 6)]
@@ -970,7 +970,7 @@ def test_a_column_shrunk_to_two_thirds_fails_only_where_text_stays_in_place(tmp_
 
 def test_word_output_is_compared_with_the_page_it_landed_on(tmp_path):
     # 转 Word：原文第 2 页在转回的 PDF 里是第 3 页（第 1 页排成了两页）
-    from core.pdf_babeldoc_check import check_pages
+    from core.formats.pdf.pdf_babeldoc_check import check_pages
 
     src = _pdf(tmp_path / "source.pdf", [_lines(SOURCE_LINES), _lines(SOURCE_LINES[::-1])])
     out = _pdf(tmp_path / "output.pdf", [_lines(GOOD_LINES[:1]), _lines(GOOD_LINES[1:]), _lines(GOOD_LINES[::-1])])
@@ -979,8 +979,8 @@ def test_word_output_is_compared_with_the_page_it_landed_on(tmp_path):
 
 
 def test_reasons_have_english_and_french_entries():
-    from core import pdf_babeldoc_check as check
-    from core.pdf_babeldoc_pages import BABELDOC_CHECK_FAILED, BABELDOC_DONE_NOTE
+    from core.formats.pdf import pdf_babeldoc_check as check
+    from core.formats.pdf.pdf_babeldoc_pages import BABELDOC_CHECK_FAILED, BABELDOC_DONE_NOTE
 
     catalog: dict[str, dict[str, str]] = {}
     for path in (ROOT / "ui" / "src" / "i18n" / "catalog").glob("*.json"):
@@ -1050,9 +1050,9 @@ class _Runs:
 def _run_task(tmp_path: Path, *, fake_babeldoc, installed=True, chat=True, pages=2, target="zh"):
     from core.api_scheduler import WeightedApiScheduler
     from core.model_roles import ROLE_IMAGE, SOURCE_INDEPENDENT, resolve_effective_model_config
-    from core.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner, max_page_generation_attempts
-    from core.pdf_vector import InplaceHooks
-    from core.pdf_word_route import WordRouteResult
+    from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner, max_page_generation_attempts
+    from core.formats.pdf.pdf_vector import InplaceHooks
+    from core.formats.pdf.pdf_word_route import WordRouteResult
     from settings import AppSettings, PdfSettings
     from tests.test_pdf_image_translation import _png_bytes, _RecordingImageClient
 
@@ -1102,10 +1102,10 @@ def _run_task(tmp_path: Path, *, fake_babeldoc, installed=True, chat=True, pages
 
     site = tmp_path / "bd"
     with patch("core.model_roles.get_key", return_value="secret"), \
-            patch("core.pdf_word_route.word_route_available", return_value=True), \
-            patch("core.pdf_word_route.office_pdf_engine", return_value=("word", "test")), \
-            patch("core.pdf_word_route.translate_pdf_via_word", fake_word), \
-            patch("core.pdf_word_route.docx_to_pdf", fake_docx_to_pdf), \
+            patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True), \
+            patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("word", "test")), \
+            patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", fake_word), \
+            patch("core.formats.pdf.pdf_word_route.docx_to_pdf", fake_docx_to_pdf), \
             patch.object(component, "component_paths", lambda: (site, site, site) if installed else None), \
             patch.object(component, "translate_pdf", fake_babeldoc):
         prepared = runner._prepare_pdf_files(output_dir=tmp_path / "out", app_managed=True)[0]
@@ -1264,7 +1264,7 @@ def test_reflowed_pages_share_one_copy_of_the_font(tmp_path):
 def test_installing_the_component_needs_no_setting(monkeypatch):
     """装好就用：按页自动选择的文字页先用段落重排，不用再改设置（原来装好后要把「文字页」改成它）。"""
     import api.babeldoc_plugin as plugin
-    from core.pdf_babeldoc_pages import PdfBabelDocPagesMixin
+    from core.formats.pdf.pdf_babeldoc_pages import PdfBabelDocPagesMixin
     from settings import PdfSettings
 
     assert "auto_text_route" not in PdfSettings.model_fields
@@ -1284,7 +1284,7 @@ def test_installing_the_component_needs_no_setting(monkeypatch):
 
 def test_fixed_glossary_takes_only_unambiguous_always_entries(monkeypatch):
     from core import tm_terms
-    from core.pdf_babeldoc_pages import fixed_glossary
+    from core.formats.pdf.pdf_babeldoc_pages import fixed_glossary
 
     def entry(entry_id, source, target, usage):
         return tm_terms.TermEntry(id=entry_id, source=source, target=target, lang_pair="en-zh", note="",
@@ -1398,7 +1398,7 @@ def test_single_item_installs_wait_for_install_all(monkeypatch):
 def test_formula_lines_pictured_from_the_source_are_not_counted_as_lost(tmp_path):
     # 讲义第 80、87、91 页：转 Word 时整行公式换成了原文的图，图里的数字、上下标检查读不到，
     # 以前算成「数字和原文对不上」「上下标被排成了正文大小」，含公式行的页几乎选不上经 Word
-    from core.pdf_babeldoc_check import REASON_NUMBERS, REASON_SUBSCRIPTS, check_pages
+    from core.formats.pdf.pdf_babeldoc_check import REASON_NUMBERS, REASON_SUBSCRIPTS, check_pages
 
     src = tmp_path / "source.pdf"
     doc = fitz.open()
@@ -1424,7 +1424,7 @@ def test_an_underline_is_not_removed_as_a_stray_rule():
     # 用了问题最少的那份、又因别的公式横线去孤立横线时，日期下面的下划线不能跟着删
     import fitz
 
-    from core.pdf_babeldoc_geometry import stray_rules
+    from core.formats.pdf.pdf_babeldoc_geometry import stray_rules
 
     def page_with(text):
         doc = fitz.open()

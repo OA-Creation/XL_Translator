@@ -19,7 +19,7 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from core.pdf_word_route import merge_wrapped_lines, split_glued_bullets
+from core.formats.pdf.pdf_word_route import merge_wrapped_lines, split_glued_bullets
 
 GLUED = (
     '<w:p {ns}><w:pPr><w:spacing w:line="259" w:lineRule="auto" w:before="128" w:after="40"/>'

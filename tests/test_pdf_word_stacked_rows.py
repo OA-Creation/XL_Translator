@@ -9,7 +9,7 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from core.pdf_word_stacked_rows import unstack_rows
+from core.formats.pdf.pdf_word_stacked_rows import unstack_rows
 
 
 def _table(height: int, before: int, text: str, width: int = 9000) -> str:

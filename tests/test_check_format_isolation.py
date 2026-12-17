@@ -164,5 +164,17 @@ def test_core_drawing_is_neutral_and_does_not_match_drawingml() -> None:
     assert cfi.format_of("core.drawingml_marks") == "office"
 
 
+def test_core_formats_packages_classify_cad_and_pdf() -> None:
+    assert cfi.format_of("core.formats") is None
+    assert cfi.format_of("core.formats.cad") == "cad"
+    assert cfi.format_of("core.formats.cad.cad_translation") == "cad"
+    assert cfi.format_of("core.formats.cad.oda_component_install") == "cad"
+    assert cfi.format_of("core.formats.pdf") == "pdf"
+    assert cfi.format_of("core.formats.pdf.pdf_image_translation") == "pdf"
+    assert cfi.format_of("core.formats.pdf.pdf_vector.classify") == "pdf"
+    assert cfi.format_of("core.formats.pdf.review_edit.pdf_ledger") == "pdf"
+    assert cfi.format_of("core.review_edit.ledger") is None
+
+
 def test_real_repository_matches_baseline() -> None:
     assert cfi.check(cfi.ROOT, cfi.BASELINE) == 0

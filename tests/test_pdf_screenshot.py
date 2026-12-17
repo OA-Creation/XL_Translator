@@ -1,4 +1,4 @@
-"""截图改走「文字识别 + 原位替换」（core/pdf_screenshot.py），图像模型保底。
+"""截图改走「文字识别 + 原位替换」（core/formats/pdf/pdf_screenshot.py），图像模型保底。
 
 图都是在这里用 PIL 画的合成截图，识别用假的识别函数（按画字的位置给出各行），
 不需要真的文字识别组件，也不用任何真实文件。"""
@@ -13,16 +13,16 @@ from unittest import mock
 
 from PIL import Image, ImageDraw, ImageFont
 
-from core.pdf_screenshot import (
+from core.formats.pdf.pdf_screenshot import (
     PdfScreenshotPagesMixin,
     looks_like_screenshot,
     render_pdf_png,
     too_many_problems,
     wrap_image_as_pdf,
 )
-from core.pdf_vector.common import fitz
-from core.pdf_vector.fonts import find_cjk_font
-from core.pdf_vector.writeback import line_ground, mend_line, sample_color, text_colour
+from core.formats.pdf.pdf_vector.common import fitz
+from core.formats.pdf.pdf_vector.fonts import find_cjk_font
+from core.formats.pdf.pdf_vector.writeback import line_ground, mend_line, sample_color, text_colour
 
 
 GROUND = (255, 255, 255)
@@ -186,7 +186,7 @@ class ScreenshotInplaceTests(unittest.TestCase):
         self.boxes = _screenshot(self.png)
 
     def _run(self):
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         pdf = self.dir / "chat.pdf"
         size = wrap_image_as_pdf(self.png, pdf)
@@ -359,7 +359,7 @@ class ScreenshotTaskTests(unittest.TestCase):
     def _run(self, image: Path, hooks):
         from core.api_scheduler import WeightedApiScheduler
         from core.model_roles import ROLE_IMAGE, SOURCE_INDEPENDENT, resolve_effective_model_config
-        from core.pdf_image_translation import (
+        from core.formats.pdf.pdf_image_translation import (
             PdfFileItem,
             PdfImageTranslationRunner,
             max_page_generation_attempts,
@@ -394,7 +394,7 @@ class ScreenshotTaskTests(unittest.TestCase):
         return runner, prepared.record, client
 
     def _hooks(self, boxes, width, translate=_translate):
-        from core.pdf_vector import InplaceHooks
+        from core.formats.pdf.pdf_vector import InplaceHooks
 
         return InplaceHooks(translate=translate, profile=None, tesseract=None, tesseract_languages=None,
                             ocr_reader=_reader(boxes, width), source_lang="fr", ocr_wanted=True)
@@ -413,7 +413,7 @@ class ScreenshotTaskTests(unittest.TestCase):
         with Image.open(record.translated_image_path) as out:
             self.assertEqual(out.size, (2000, 1800))
         # 文件结果不说「改用图像翻译」：截图是按首选方式译好的
-        from core.pdf_task_report import _file_record_to_result
+        from core.formats.pdf.pdf_task_report import _file_record_to_result
 
         self.assertNotIn("改用图像翻译", str(_file_record_to_result(record)))
 
@@ -427,7 +427,7 @@ class ScreenshotTaskTests(unittest.TestCase):
         self.assertEqual(len(client.calls), 1)
         self.assertEqual(record.pages[0].status, "success")
         self.assertIn("改用图像翻译模型", record.pages[0].route_note)
-        from core.pdf_task_report import _file_record_to_result
+        from core.formats.pdf.pdf_task_report import _file_record_to_result
 
         self.assertIn("1 页改用图像翻译", str(_file_record_to_result(record)))
 

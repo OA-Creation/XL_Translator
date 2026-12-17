@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from core import pdf_page_text_list as ptl
+from core.formats.pdf import pdf_page_text_list as ptl
 from core.api_scheduler import WeightedApiScheduler
 from core.image_generation import build_pdf_image_translation_prompt
 from core.model_roles import (
@@ -19,7 +19,7 @@ from core.model_roles import (
     SOURCE_INDEPENDENT,
     resolve_effective_model_config,
 )
-from core.pdf_image_number_guard import (
+from core.formats.pdf.pdf_image_number_guard import (
     PDF_QC_INVENTED_TEXT,
     PDF_QC_NUMBER_MISMATCH,
     PDF_QC_UNIT_MISMATCH,
@@ -34,19 +34,19 @@ from core.pdf_image_number_guard import (
     merge_ocr_rows_to_lines,
     verify_redrawn_page,
 )
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_NEEDS_REVIEW,
     PdfFileRecord,
     PdfImageTranslationRunner,
     PdfPageRecord,
 )
-from core.pdf_task_report import (
+from core.formats.pdf.pdf_task_report import (
     _summary_issues,
     _summary_to_report,
     record_review_reasons,
 )
-from core.pdf_vector import InplaceHooks
+from core.formats.pdf.pdf_vector import InplaceHooks
 from settings import AppSettings
 
 A4 = (1240, 1754)
@@ -451,7 +451,7 @@ class InventedSentenceTests(unittest.TestCase):
     def test_repo_pdf_regression_pages_produce_zero_false_alarms_when_clean(self) -> None:
         import pymupdf as fitz
 
-        from core.pdf_vector.extract import native_rows
+        from core.formats.pdf.pdf_vector.extract import native_rows
 
         root = Path(__file__).resolve().parents[1]
         fixtures = [
@@ -714,7 +714,7 @@ class RunnerPostRedrawIntegrationTests(unittest.TestCase):
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0]["severity"], "needs_review")
         self.assertIn("请核对数字", issues[0]["problem"])
-        from core.pdf_models import PdfTaskSummary
+        from core.formats.pdf.pdf_models import PdfTaskSummary
 
         summary = PdfTaskSummary(
             status=PDF_OUTPUT_STATE_NEEDS_REVIEW,
@@ -859,9 +859,9 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
     def test_scan_overlay_keeps_original_pixels_for_numbers_and_unsure_rows(self) -> None:
         from PIL import ImageChops, ImageFont
 
-        from core.pdf_screenshot import wrap_image_as_pdf
-        from core.pdf_vector import find_cjk_font, translate_page_inplace
-        from core.pdf_vector.common import fitz
+        from core.formats.pdf.pdf_screenshot import wrap_image_as_pdf
+        from core.formats.pdf.pdf_vector import find_cjk_font, translate_page_inplace
+        from core.formats.pdf.pdf_vector.common import fitz
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -959,10 +959,10 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
     def test_runner_falls_back_to_scan_overlay_when_number_mismatch_persists_and_assembles_it(self) -> None:
         from types import SimpleNamespace
 
-        from core.pdf_models import PdfTaskSummary
-        from core.pdf_routes import KIND_SCAN, PageKind
-        from core.pdf_screenshot import wrap_image_as_pdf
-        from core.pdf_vector.runner import InplaceResult
+        from core.formats.pdf.pdf_models import PdfTaskSummary
+        from core.formats.pdf.pdf_routes import KIND_SCAN, PageKind
+        from core.formats.pdf.pdf_screenshot import wrap_image_as_pdf
+        from core.formats.pdf.pdf_vector.runner import InplaceResult
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1036,7 +1036,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 return InplaceResult(ok=True, output_pdf=str(overlay_marked), written=6, kept=4)
 
             with (
-                patch("core.pdf_vector.translate_page_inplace", side_effect=fake_inplace),
+                patch("core.formats.pdf.pdf_vector.translate_page_inplace", side_effect=fake_inplace),
                 patch.object(runner, "_pdf_component_ready", return_value=True),
             ):
                 runner._fallback_image_number_mismatch_pages([prepared])
@@ -1087,9 +1087,9 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
     def test_overlay_fallback_failure_rolls_back_to_flagged_redrawn_image_and_clean_page_is_untouched(self) -> None:
         from types import SimpleNamespace
 
-        from core.pdf_routes import KIND_SCAN, PageKind
-        from core.pdf_screenshot import wrap_image_as_pdf
-        from core.pdf_vector.runner import InplaceResult
+        from core.formats.pdf.pdf_routes import KIND_SCAN, PageKind
+        from core.formats.pdf.pdf_screenshot import wrap_image_as_pdf
+        from core.formats.pdf.pdf_vector.runner import InplaceResult
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1158,7 +1158,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 return InplaceResult(ok=False, error="自检没有通过")
 
             with (
-                patch("core.pdf_vector.translate_page_inplace", side_effect=fail_inplace),
+                patch("core.formats.pdf.pdf_vector.translate_page_inplace", side_effect=fail_inplace),
                 patch.object(runner, "_pdf_component_ready", return_value=True),
             ):
                 runner._fallback_image_number_mismatch_pages([prepared])
@@ -1176,9 +1176,9 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
     def test_scan_overlay_keeps_unconfirmed_rtl_ocr_rows_untouched_and_allows_vision_confirmed_rows(self) -> None:
         from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-        from core.pdf_screenshot import wrap_image_as_pdf
-        from core.pdf_vector import find_cjk_font, translate_page_inplace
-        from core.pdf_vector.common import fitz
+        from core.formats.pdf.pdf_screenshot import wrap_image_as_pdf
+        from core.formats.pdf.pdf_vector import find_cjk_font, translate_page_inplace
+        from core.formats.pdf.pdf_vector.common import fitz
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1318,9 +1318,9 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
     def test_scan_overlay_catches_unread_digits_in_packed_non_rtl_ocr_box(self) -> None:
         from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-        from core.pdf_screenshot import wrap_image_as_pdf
-        from core.pdf_vector import find_cjk_font, translate_page_inplace
-        from core.pdf_vector.common import fitz
+        from core.formats.pdf.pdf_screenshot import wrap_image_as_pdf
+        from core.formats.pdf.pdf_vector import find_cjk_font, translate_page_inplace
+        from core.formats.pdf.pdf_vector.common import fitz
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

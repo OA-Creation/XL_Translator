@@ -9,9 +9,9 @@ import pytest
 
 from core import engine_dispatcher
 from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
-from core.cad_translation import CadTranslationPipeline, _valid_translation, cad_rule_problem
+from core.formats.cad.cad_translation import CadTranslationPipeline, _valid_translation, cad_rule_problem
 from core.engine_dispatcher import TranslationBatchRunStats, quality_rule_problem, translate_texts
-from core.pdf_vector import classify as pdf_classify
+from core.formats.pdf.pdf_vector import classify as pdf_classify
 from core.text_translation_service import TranslationResults
 from core.translation_review import (
     OUTCOME_ACCEPTED,

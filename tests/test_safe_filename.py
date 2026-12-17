@@ -15,7 +15,7 @@ from unittest.mock import patch
 from PIL import Image
 
 from core.model_roles import ROLE_IMAGE, SOURCE_INDEPENDENT, resolve_effective_model_config
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_OUTPUT_STATE_COMPLETED,
     PdfFileItem,
     PdfImageTranslationRunner,

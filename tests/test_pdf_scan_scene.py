@@ -1,4 +1,4 @@
-"""扫描件读出前几页的字后写一份整份说明（core/pdf_scan_scene.py）。"""
+"""扫描件读出前几页的字后写一份整份说明（core/formats/pdf/pdf_scan_scene.py）。"""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
-from core.pdf_scan_scene import ScanSceneGate
-from core.pdf_vector import InplaceHooks
+from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
+from core.formats.pdf.pdf_scan_scene import ScanSceneGate
+from core.formats.pdf.pdf_vector import InplaceHooks
 from tests.test_pdf_page_text_list import (
     _pdf_with_text,
     _png_bytes,

@@ -25,7 +25,7 @@ from core.image_generation import (
     check_image_generation_connectivity,
 )
 from core.model_roles import ROLE_IMAGE, ROLE_PDF_REVIEW, SOURCE_INDEPENDENT, EffectiveModelConfig
-from core.pdf_review import (
+from core.formats.pdf.pdf_review import (
     REVIEW_MODEL_ADVICE,
     OpenAICompatiblePdfReviewClient,
     check_pdf_review_connectivity,

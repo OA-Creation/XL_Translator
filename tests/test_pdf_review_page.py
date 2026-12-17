@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 from PIL import Image, ImageDraw
 
-from core.pdf_component import require_fitz
-from core.pdf_review_page import (
+from core.formats.pdf.pdf_component import require_fitz
+from core.formats.pdf.pdf_review_page import (
     COLOR_CHECK,
     COLOR_ERROR,
     FOOTER_LINE_1,
@@ -22,7 +22,7 @@ from core.pdf_review_page import (
     _resolve_rtl_font_context,
     build_review_page,
 )
-from core.pdf_vector.fonts import FontSet
+from core.formats.pdf.pdf_vector.fonts import FontSet
 from tests._pdf_text_norm import normalise_pdf_text
 
 
@@ -388,7 +388,7 @@ def test_empty_issues_landscape_and_builtin_font_fallback(
     src = _make_synthetic_png(tmp_path / "wide_src.png", size=(1200, 700))
     dst = _make_synthetic_png(tmp_path / "wide_dst.png", size=(1200, 700))
 
-    monkeypatch.setattr("core.pdf_review_page.find_cjk_font", lambda: None)
+    monkeypatch.setattr("core.formats.pdf.pdf_review_page.find_cjk_font", lambda: None)
 
     doc = fitz.open()
     review = {
@@ -666,7 +666,7 @@ def test_arabic_picks_arabic_font_when_cjk_font_unavailable(
     src = _make_synthetic_png(tmp_path / "src.png")
     dst = _make_synthetic_png(tmp_path / "dst.png")
 
-    monkeypatch.setattr("core.pdf_review_page.find_cjk_font", lambda: None)
+    monkeypatch.setattr("core.formats.pdf.pdf_review_page.find_cjk_font", lambda: None)
 
     spec = _resolve_cjk_font(fitz)
     assert spec.fontfile is None

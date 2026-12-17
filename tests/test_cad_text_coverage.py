@@ -11,14 +11,14 @@ import json
 
 import pytest
 
-from core.cad_control_codes import freeze_cad_controls
-from core.cad_translation import (
+from core.formats.cad.cad_control_codes import freeze_cad_controls
+from core.formats.cad.cad_translation import (
     CadPipelineOptions,
     CadTranslationPipeline,
     _parse_dxf,
     extract_cad_text_units,
 )
-from core.cad_writeback import restore_previous_run
+from core.formats.cad.cad_writeback import restore_previous_run
 
 
 def _dxf(*pairs):
@@ -219,7 +219,7 @@ def test_multileader_bilingual_attributes_restore_on_retranslate(tmp_path, monke
 
 
 def test_unread_text_summary_counts_unhandled_types_and_embedded_objects(monkeypatch):
-    from core.cad_translation import unread_text_summary
+    from core.formats.cad.cad_translation import unread_text_summary
 
     content = _dxf(
         (0, "SECTION"), (2, "ENTITIES"),
@@ -261,7 +261,8 @@ def test_report_lists_unread_text(tmp_path):
 def test_publish_retries_through_replace_file(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    from core import cad_task_runner, component_download
+    from core.formats.cad import cad_task_runner
+    from core import component_download
 
     calls: list[int] = []
 
@@ -305,7 +306,7 @@ def test_old_chinese_codepage_dxf_writes_french_accents_as_unicode_escapes(tmp_p
 
 
 def test_fallback_reason_names_letters_missing_from_the_codepage():
-    from core.cad_translation import fallback_reason
+    from core.formats.cad.cad_translation import fallback_reason
 
     lost = [{"source": "Équipement de façade, œuvre"}]
     # é è ê à 在 GBK 的拼音区里有，ç œ ô É 没有：逐个按代码页判断，只报真的存不下的

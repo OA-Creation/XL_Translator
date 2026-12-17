@@ -15,8 +15,8 @@ from loguru import logger
 
 from api.cad_plugin import probe_status
 from api.task_contracts import TaskConflictError, TaskInputError
-from core.cad_cache import default_cad_cache
-from core.cad_review import (
+from core.formats.cad.cad_cache import default_cad_cache
+from core.formats.cad.cad_review import (
     CadReviewError,
     clear_applied_edits,
     export_workbook,
@@ -25,7 +25,7 @@ from core.cad_review import (
     rewrite_files,
     save_edits,
 )
-from core.cad_translation import SubprocessCadConverter
+from core.formats.cad.cad_translation import SubprocessCadConverter
 from core.review_edit import memory as review_memory
 
 # 语言对判断和长短句规则和「复核译文」共用一份（core.review_edit.memory）。

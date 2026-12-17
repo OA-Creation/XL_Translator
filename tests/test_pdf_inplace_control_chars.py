@@ -16,19 +16,19 @@ fitz = pytest.importorskip("fitz")
 
 
 def _latin_font() -> bool:
-    from core.pdf_vector.fonts import FontSet
+    from core.formats.pdf.pdf_vector.fonts import FontSet
 
     return bool(FontSet("fr").pick("Important : suivez les étapes."))
 
 
 class ControlCharacterTests(unittest.TestCase):
     def test_norm_text_turns_control_characters_into_spaces(self):
-        from core.pdf_vector.common import norm_text
+        from core.formats.pdf.pdf_vector.common import norm_text
 
         self.assertEqual(norm_text("1. \x07Important.\x00 Done\x7f"), "1. Important. Done")
 
     def test_a_line_with_only_a_control_character_is_not_a_row(self):
-        from core.pdf_vector.extract import native_rows
+        from core.formats.pdf.pdf_vector.extract import native_rows
 
         doc = fitz.open()
         page = doc.new_page(width=595, height=842)
@@ -40,7 +40,7 @@ class ControlCharacterTests(unittest.TestCase):
     # 译成法文：构建机上没有中文字体，拉丁字体总有
     @unittest.skipUnless(_latin_font(), "no Latin font on this machine")
     def test_a_numbered_item_with_a_control_character_is_written(self):
-        from core.pdf_vector import translate_page_inplace
+        from core.formats.pdf.pdf_vector import translate_page_inplace
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

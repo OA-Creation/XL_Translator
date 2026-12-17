@@ -19,8 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from docx import Document
 
-import core.pdf_word_route as route
-from core.pdf_word_fit import _default_size, page_groups, shrink_group
+import core.formats.pdf.pdf_word_route as route
+from core.formats.pdf.pdf_word_fit import _default_size, page_groups, shrink_group
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"

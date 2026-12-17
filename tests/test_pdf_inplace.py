@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from core.api_scheduler import WeightedApiScheduler
 from core.model_roles import ROLE_IMAGE, SOURCE_INDEPENDENT, resolve_effective_model_config
-from core.pdf_image_translation import (
+from core.formats.pdf.pdf_image_translation import (
     PDF_OUTPUT_STATE_FAILED,
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_NEEDS_REVIEW,
@@ -20,7 +20,7 @@ from core.pdf_image_translation import (
     PdfImageTranslationRunner,
     max_page_generation_attempts,
 )
-from core.pdf_vector import InplaceHooks, find_cjk_font
+from core.formats.pdf.pdf_vector import InplaceHooks, find_cjk_font
 from settings import AppSettings, PdfSettings
 from tests.test_pdf_image_translation import _png_bytes, _RecordingImageClient
 
@@ -44,7 +44,7 @@ LABELS = {
 def _layout_pages_follow_the_old_route(monkeypatch):
     """这些测试量的是文字页的段落重排 / Word 路线本身；版式页先原位替换另有测试（tests/test_pdf_layout_first.py）。
     合成的单行页正文占比不到 12%，算版式页，这里让它们照旧先走段落重排。"""
-    monkeypatch.setattr("core.pdf_routes.layout_inplace_first", lambda _settings: False)
+    monkeypatch.setattr("core.formats.pdf.pdf_routes.layout_inplace_first", lambda _settings: False)
 
 
 def _write_pdf(path: Path, sizes, *, with_text: list[bool], blank=(), scan=()) -> None:
@@ -102,9 +102,9 @@ class InplaceTaskTests(unittest.TestCase):
         office = office or ("", "no office engine in tests")
         # 转回的页逐页检查（core.pdf_babeldoc_check）另有测试；这里的假 PDF 只有一行字，不查。
         with patch("core.model_roles.get_key", return_value="secret"), \
-                patch("core.pdf_word_route.word_route_available", return_value=True), \
-                patch("core.pdf_word_route.office_pdf_engine", return_value=office), \
-                patch("core.pdf_word_segments._word_page_problems", return_value={}):
+                patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True), \
+                patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=office), \
+                patch("core.formats.pdf.pdf_word_segments._word_page_problems", return_value={}):
             prepared = runner._prepare_pdf_files(output_dir=root / "out", app_managed=True)[0]
             if prefill:
                 prefill(prepared)   # what 「继续上次翻译」 adopts from the previous run
@@ -140,7 +140,7 @@ class InplaceTaskTests(unittest.TestCase):
     def test_without_the_pdf_component_drawings_take_the_safety_net(self):
         # 没装「PDF 处理组件」：页面类型照常判断（pypdfium2），原位替换的页改用保底方式，
         # 大幅面图纸保留原样，A4 文字页照常走图像翻译。
-        with patch("core.pdf_component.is_available", return_value=False):
+        with patch("core.formats.pdf.pdf_component.is_available", return_value=False):
             runner, record, client = self._run(text=(False, True), scan=(0,))
         self.assertEqual(len(client.calls), 1)
         page = sorted(record.pages, key=lambda p: p.page_number)[1]
@@ -166,13 +166,13 @@ class InplaceTaskTests(unittest.TestCase):
     def test_old_latin_only_ocr_with_auto_source_says_to_update_the_component(self):
         # 从旧版升级、还没点「更新」：原文「自动识别」时线条中文交给旧 Tesseract 读成乱码，
         # 页面和整份文件都要说去更新「文字识别组件」，不能只说「识别结果像乱码」。
-        from core.pdf_vector import InplaceResult
+        from core.formats.pdf.pdf_vector import InplaceResult
 
         garbled = InplaceResult(ok=True, written=0, review=2, ocr_used=True, ocr_latin_only=True, review_items=[
             {"text": "fevvpevee", "reason": "识别结果像乱码", "box_px": [0, 0, 1, 1]},
             {"text": "Ans", "reason": "识别结果像乱码", "box_px": [0, 0, 1, 1]},
         ])
-        with patch("core.pdf_vector.translate_page_inplace", return_value=garbled):
+        with patch("core.formats.pdf.pdf_vector.translate_page_inplace", return_value=garbled):
             _runner, record, _client = self._run(sizes=(A2,), text=(True,))
         page = record.pages[0]
         self.assertEqual(page.inplace_status, "kept_original")
@@ -184,12 +184,12 @@ class InplaceTaskTests(unittest.TestCase):
         self.assertIn("更新「文字识别组件」", record.error)
 
     def test_old_latin_only_ocr_hint_only_when_strokes_came_out_garbled(self):
-        from core.pdf_vector import InplaceResult
+        from core.formats.pdf.pdf_vector import InplaceResult
 
         def message(items):
             result = InplaceResult(ok=True, written=3, kept=1, review=len(items), ocr_used=True,
                                    ocr_latin_only=True, review_items=items)
-            with patch("core.pdf_vector.translate_page_inplace", return_value=result):
+            with patch("core.formats.pdf.pdf_vector.translate_page_inplace", return_value=result):
                 _runner, record, _client = self._run(sizes=(A2,), text=(True,))
             return record.pages[0].inplace_message
 
@@ -202,14 +202,14 @@ class InplaceTaskTests(unittest.TestCase):
     def test_large_page_where_only_rotated_text_was_found_says_so(self):
         # 只有一页大幅面图纸，识别到的字都是旋转的、没能确认：页面和整份文件都要照实说，
         # 不能说成「全部页面因幅面过大被跳过，请关闭「跳过 A3 及更大的页面」」。
-        from core.pdf_task_report import _file_record_to_result
-        from core.pdf_vector import InplaceResult
+        from core.formats.pdf.pdf_task_report import _file_record_to_result
+        from core.formats.pdf.pdf_vector import InplaceResult
 
         rotated = InplaceResult(ok=True, written=0, review=2, review_items=[
             {"text": "NIVEAU R+1", "reason": "旋转的文字未能确认", "box_px": [0, 0, 1, 1]},
             {"text": "COUPE A-A", "reason": "旋转的文字未能确认", "box_px": [0, 0, 1, 1]},
         ])
-        with patch("core.pdf_vector.translate_page_inplace", return_value=rotated):
+        with patch("core.formats.pdf.pdf_vector.translate_page_inplace", return_value=rotated):
             runner, record, client = self._run(sizes=(A2,), text=(True,))
         self.assertEqual(len(client.calls), 0)
         page = record.pages[0]
@@ -277,7 +277,7 @@ class InplaceTaskTests(unittest.TestCase):
         self.assertEqual(record.skipped_oversize_page_count, 0)
 
     def _fake_word_and_pdf(self, pages_out=1):
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_word_route import WordRouteResult
 
         def fake_word(pdf_path, work_dir, final_path, settings, **kwargs):
             final_path.parent.mkdir(parents=True, exist_ok=True)
@@ -295,8 +295,8 @@ class InplaceTaskTests(unittest.TestCase):
 
     def test_text_document_comes_back_as_pdf(self):
         fake_word, fake_pdf = self._fake_word_and_pdf()
-        with patch("core.pdf_word_route.translate_pdf_via_word", fake_word), \
-                patch("core.pdf_word_route.docx_to_pdf", fake_pdf):
+        with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", fake_word), \
+                patch("core.formats.pdf.pdf_word_route.docx_to_pdf", fake_pdf):
             _runner, record, client = self._run(sizes=(A4, A4), office=("word", "test"))
         self.assertEqual(len(client.calls), 0)
         self.assertTrue(record.translated_pdf_path.endswith(".pdf"))
@@ -306,8 +306,8 @@ class InplaceTaskTests(unittest.TestCase):
 
     def test_also_save_word_for_a_whole_text_document(self):
         fake_word, fake_pdf = self._fake_word_and_pdf()
-        with patch("core.pdf_word_route.translate_pdf_via_word", fake_word), \
-                patch("core.pdf_word_route.docx_to_pdf", fake_pdf):
+        with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", fake_word), \
+                patch("core.formats.pdf.pdf_word_route.docx_to_pdf", fake_pdf):
             _runner, record, _client = self._run(sizes=(A4, A4), office=("word", "test"),
                                                  extra={"also_save_word": True})
         self.assertTrue(record.translated_docx_path.endswith(".docx"))
@@ -315,14 +315,14 @@ class InplaceTaskTests(unittest.TestCase):
 
     def test_no_word_copy_for_a_mixed_file(self):
         fake_word, fake_pdf = self._fake_word_and_pdf()
-        with patch("core.pdf_word_route.translate_pdf_via_word", fake_word), \
-                patch("core.pdf_word_route.docx_to_pdf", fake_pdf):
+        with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", fake_word), \
+                patch("core.formats.pdf.pdf_word_route.docx_to_pdf", fake_pdf):
             _runner, record, _client = self._run(sizes=(A4, A2), office=("word", "test"),
                                                  extra={"also_save_word": True})
         self.assertEqual(record.translated_docx_path, "")
 
     def test_text_pages_of_a_mixed_file_become_a_word_segment(self):
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_word_route import WordRouteResult
 
         def fake_word(pdf_path, work_dir, final_path, settings, **kwargs):
             with fitz.open(pdf_path) as part:
@@ -337,8 +337,8 @@ class InplaceTaskTests(unittest.TestCase):
             doc.save(pdf_path)
             return "word"
 
-        with patch("core.pdf_word_route.translate_pdf_via_word", fake_word), \
-                patch("core.pdf_word_route.docx_to_pdf", fake_docx_to_pdf):
+        with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", fake_word), \
+                patch("core.formats.pdf.pdf_word_route.docx_to_pdf", fake_docx_to_pdf):
             _runner, record, client = self._run(sizes=(A4, A4, A2), text=(True, True, True),
                                                 office=("word", "test"))
         pages = sorted(record.pages, key=lambda p: p.page_number)
@@ -355,7 +355,7 @@ class InplaceTaskTests(unittest.TestCase):
             self.assertIn("屋面平面图", out[1].get_text())
 
     def _word_spy(self, seen: list[int]):
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_word_route import WordRouteResult
 
         def fake_word(pdf_path, work_dir, final_path, settings, **kwargs):
             with fitz.open(pdf_path) as part:
@@ -367,7 +367,7 @@ class InplaceTaskTests(unittest.TestCase):
         return fake_word
 
     def test_page_reused_by_resume_is_not_translated_again_via_word(self):
-        from core.pdf_models import PdfPageRecord
+        from core.formats.pdf.pdf_models import PdfPageRecord
 
         def prefill(prepared):
             image = Path(prepared.translated_pages_dir) / "page_002.png"
@@ -379,8 +379,8 @@ class InplaceTaskTests(unittest.TestCase):
 
         seen: list[int] = []
         _fake, fake_pdf = self._fake_word_and_pdf()
-        with patch("core.pdf_word_route.translate_pdf_via_word", self._word_spy(seen)), \
-                patch("core.pdf_word_route.docx_to_pdf", fake_pdf):
+        with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", self._word_spy(seen)), \
+                patch("core.formats.pdf.pdf_word_route.docx_to_pdf", fake_pdf):
             _runner, record, client = self._run(sizes=(A4, A4, A4), text=(True, True, True),
                                                 office=("word", "test"), prefill=prefill)
         self.assertEqual(seen, [1, 1])                  # pages 1 and 3, each on its own
@@ -392,8 +392,8 @@ class InplaceTaskTests(unittest.TestCase):
     def test_blank_page_inside_a_text_document_stays_in_one_segment(self):
         seen: list[int] = []
         _fake, fake_pdf = self._fake_word_and_pdf(pages_out=3)
-        with patch("core.pdf_word_route.translate_pdf_via_word", self._word_spy(seen)), \
-                patch("core.pdf_word_route.docx_to_pdf", fake_pdf):
+        with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", self._word_spy(seen)), \
+                patch("core.formats.pdf.pdf_word_route.docx_to_pdf", fake_pdf):
             _runner, record, client = self._run(sizes=(A4, A4, A4), text=(True, False, True), blank=(1,),
                                                 office=("word", "test"), extra={"also_save_word": True})
         self.assertEqual(seen, [3])
@@ -407,8 +407,8 @@ class InplaceTaskTests(unittest.TestCase):
     def test_blank_letter_page_is_called_blank_not_oversized(self):
         # #30 ICAO 9303：空白的第 2 页（Letter）不在转 Word 的段里，原样放进输出，
         # 日志、报告计数和逐页表都不能把它说成「大幅面」。
-        from core.pdf_image_translation import pdf_page_snapshot_entry
-        from core.pdf_task_report import _file_record_to_result
+        from core.formats.pdf.pdf_image_translation import pdf_page_snapshot_entry
+        from core.formats.pdf.pdf_task_report import _file_record_to_result
 
         letter = (612.0, 792.0)
         logs: list[str] = []
@@ -428,7 +428,7 @@ class InplaceTaskTests(unittest.TestCase):
             self.assertEqual(len(out), 3)
 
     def test_rerouted_and_kept_pages_are_explained_in_the_report(self):
-        from core.pdf_task_report import _file_record_to_result, _route_report_lines
+        from core.formats.pdf.pdf_task_report import _file_record_to_result, _route_report_lines
 
         _runner, record, _client = self._run(target="ar", sizes=(A4, A2), text=(True, True))
         lines = "\n".join(_route_report_lines(record))
@@ -441,12 +441,12 @@ class InplaceTaskTests(unittest.TestCase):
 
     def test_failed_word_segment_tries_in_place_first(self):
         # maple 2026-11-26：转不成 Word 的文字页先原位替换（数字、编号照原样），不先交给图像翻译。
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_word_route import WordRouteResult
 
         def broken_word(*_args, **_kwargs):
             return WordRouteResult(ok=False, error="转成 Word 失败")
 
-        with patch("core.pdf_word_route.translate_pdf_via_word", broken_word):
+        with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", broken_word):
             _runner, record, client = self._run(sizes=(A4, A2), text=(True, True), office=("word", "test"))
         first = sorted(record.pages, key=lambda p: p.page_number)[0]
         self.assertFalse(first.word_requested)
@@ -514,7 +514,7 @@ class TextLayerTests(unittest.TestCase):
 
 class WordPageSizeTests(unittest.TestCase):
     def test_pages_larger_than_word_allows(self):
-        from core.pdf_routes import exceeds_word_page
+        from core.formats.pdf.pdf_routes import exceeds_word_page
 
         self.assertFalse(exceeds_word_page(*A4))
         self.assertFalse(exceeds_word_page(*A3))
@@ -528,7 +528,7 @@ if __name__ == "__main__":
 
 
 def _no_fit(pdf):
-    from core.pdf_word_fit import FitResult
+    from core.formats.pdf.pdf_word_fit import FitResult
 
     with fitz.open(pdf) as doc:
         return FitResult(pages=len(doc), located=False)
@@ -539,7 +539,7 @@ class WordRouteTaskTests(unittest.TestCase):
 
     def _run_task(self, fake_word, *, route="auto", sizes=(A4, A4), threshold="A3", text=(True, True), kinds=None,
                   out_pages=1, image_model="image-model", fit=None, hooks=None, inplace=True, word_check=None):
-        from core.pdf_routes import DocumentKind, PageKind
+        from core.formats.pdf.pdf_routes import DocumentKind, PageKind
         from core.task_runner import DoneMsg, ErrorMsg, StoppedMsg
 
         tmp = tempfile.TemporaryDirectory()
@@ -567,15 +567,15 @@ class WordRouteTaskTests(unittest.TestCase):
             doc.save(pdf_path)
             return "word"
 
-        with patch("core.pdf_word_route.translate_pdf_via_word", lambda *a, **k: fake_word(runner, *a, **k)), \
-                patch("core.pdf_word_route.docx_to_pdf", fake_docx_to_pdf), \
-                patch("core.pdf_word_route.office_pdf_engine", return_value=("word", "test")), \
-                patch("core.pdf_word_route.word_route_available", return_value=True), \
-                patch("core.pdf_image_translation.classify_document", return_value=kinds), \
+        with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", lambda *a, **k: fake_word(runner, *a, **k)), \
+                patch("core.formats.pdf.pdf_word_route.docx_to_pdf", fake_docx_to_pdf), \
+                patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("word", "test")), \
+                patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True), \
+                patch("core.formats.pdf.pdf_image_translation.classify_document", return_value=kinds), \
                 patch("core.model_roles.get_key", return_value="secret"), \
-                patch("core.pdf_image_translation._save_image_model_availability", lambda *a, **k: None), \
-                patch("core.pdf_word_fit.fit_pages", fit or (lambda _docx, pdf, _n, _export: _no_fit(pdf))), \
-                patch("core.pdf_babeldoc_check.check_pages", word_check or (lambda *_args, **_kwargs: {})):
+                patch("core.formats.pdf.pdf_image_translation._save_image_model_availability", lambda *a, **k: None), \
+                patch("core.formats.pdf.pdf_word_fit.fit_pages", fit or (lambda _docx, pdf, _n, _export: _no_fit(pdf))), \
+                patch("core.formats.pdf.pdf_babeldoc_check.check_pages", word_check or (lambda *_args, **_kwargs: {})):
             runner._run()
         final = None
         while True:
@@ -587,7 +587,7 @@ class WordRouteTaskTests(unittest.TestCase):
         return runner, final, client
 
     def test_stop_during_the_word_run_stops_the_task(self):
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_word_route import WordRouteResult
         from core.task_runner import StoppedMsg
 
         def fake(runner, *_args, **_kwargs):
@@ -601,8 +601,8 @@ class WordRouteTaskTests(unittest.TestCase):
     def test_pause_holds_the_next_word_segment(self):
         import threading
 
-        from core.pdf_routes import DocumentKind, PageKind
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_routes import DocumentKind, PageKind
+        from core.formats.pdf.pdf_word_route import WordRouteResult
         from core.task_runner import DoneMsg
 
         events: list[str] = []
@@ -623,7 +623,7 @@ class WordRouteTaskTests(unittest.TestCase):
         self.assertEqual(events, ["segment", "resumed", "segment"])   # the second waited for 继续
 
     def test_word_issues_make_the_task_need_review(self):
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_word_route import WordRouteResult
         from core.task_runner import DoneMsg
 
         def fake(_runner, _pdf, _work, final_path, _settings, **_kwargs):
@@ -639,7 +639,7 @@ class WordRouteTaskTests(unittest.TestCase):
 
     def test_word_items_already_handled_do_not_need_review(self):
         # 报价单（12-07）：Word 报告「已自动处理 3、需人工复核 0」，以前也算待复核
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_word_route import WordRouteResult
         from core.task_runner import DoneMsg
 
         def fake(_runner, _pdf, _work, final_path, _settings, **_kwargs):
@@ -656,8 +656,8 @@ class WordRouteTaskTests(unittest.TestCase):
 
     def test_a3_text_pages_go_to_word(self):
         # 先看内容再看尺寸：A3 放得进 Word，文字页照常转 Word，不再按大幅面送去原位替换。
-        from core.pdf_routes import DocumentKind, PageKind
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_routes import DocumentKind, PageKind
+        from core.formats.pdf.pdf_word_route import WordRouteResult
         from core.task_runner import DoneMsg
 
         calls: list[int] = []
@@ -679,7 +679,7 @@ class WordRouteTaskTests(unittest.TestCase):
 
     @staticmethod
     def _ok_word(calls: list[tuple[int, int]], broken_first: list[int] | None = None):
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_word_route import WordRouteResult
 
         def fake(_runner, pdf, _work, final_path, _settings, **_kwargs):
             with fitz.open(pdf) as doc:
@@ -695,7 +695,7 @@ class WordRouteTaskTests(unittest.TestCase):
     def test_pages_pdf2docx_broke_take_the_safety_net_and_the_rest_is_converted_again(self):
         # 地勘报告（maple 2026-10-31）：pdf2docx 把柱状图那一页转坏了。这一页改走整页图像翻译，
         # 前后的页各自重新转 Word，输出仍是一页对一页。
-        from core.pdf_word_guard import REASON_BROKEN_PAGE
+        from core.formats.pdf.pdf_word_guard import REASON_BROKEN_PAGE
         from core.task_runner import DoneMsg
 
         calls: list[tuple[int, int]] = []
@@ -714,8 +714,8 @@ class WordRouteTaskTests(unittest.TestCase):
             self.assertEqual(len(out), 3)
 
     def test_image_grid_pages_never_go_to_word(self):
-        from core.pdf_routes import DocumentKind, PageKind
-        from core.pdf_word_guard import REASON_IMAGE_GRID
+        from core.formats.pdf.pdf_routes import DocumentKind, PageKind
+        from core.formats.pdf.pdf_word_guard import REASON_IMAGE_GRID
         from core.task_runner import DoneMsg
 
         calls: list[tuple[int, int]] = []
@@ -733,7 +733,7 @@ class WordRouteTaskTests(unittest.TestCase):
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine: in place cannot write Chinese")
     def test_segment_that_comes_back_far_longer_is_not_assembled(self):
-        from core.pdf_word_guard import REASON_PAGE_GROWTH
+        from core.formats.pdf.pdf_word_guard import REASON_PAGE_GROWTH
         from core.task_runner import DoneMsg
 
         calls: list[tuple[int, int]] = []
@@ -751,7 +751,7 @@ class WordRouteTaskTests(unittest.TestCase):
 
     def test_pages_in_place_could_not_do_go_to_image_translation(self):
         # 原位替换也没成功（这里是翻译请求出错）：这一页重新排队，按保底方式整页图像翻译。
-        from core.pdf_word_guard import REASON_PAGE_GROWTH
+        from core.formats.pdf.pdf_word_guard import REASON_PAGE_GROWTH
         from core.task_runner import DoneMsg
 
         def broken(_texts, _prompt):
@@ -786,8 +786,8 @@ class WordRouteTaskTests(unittest.TestCase):
     def test_only_the_pages_that_grew_fall_back(self):
         # #30 ICAO 9303：一整段转回的 PDF 页数多了一大截，以前整段退回。现在逐页看：缩到最小字号
         # 仍占了不止一页的页退回，其余照常拼入（2026-11-29 起一页变两页就退，不等整段多出一半）。
-        from core.pdf_word_fit import FitResult
-        from core.pdf_word_guard import REASON_PAGE_SPLIT
+        from core.formats.pdf.pdf_word_fit import FitResult
+        from core.formats.pdf.pdf_word_guard import REASON_PAGE_SPLIT
         from core.task_runner import DoneMsg
 
         calls: list[tuple[int, int]] = []
@@ -812,8 +812,8 @@ class WordRouteTaskTests(unittest.TestCase):
     def test_a_word_page_that_fails_the_check_is_replaced_in_place(self):
         # 讲义（#28）整本转 Word：上下标排成了正文大小、例题框丢了，以前照单拼入。现在逐页和原文比，
         # 没通过的页改用原位替换，前后的页照常拼入，不重新翻译。
-        from core.pdf_babeldoc_check import REASON_FIGURES, PageVerdict
-        from core.pdf_word_guard import WORD_CHECK_FAILED
+        from core.formats.pdf.pdf_babeldoc_check import REASON_FIGURES, PageVerdict
+        from core.formats.pdf.pdf_word_guard import WORD_CHECK_FAILED
         from core.task_runner import DoneMsg
 
         seen: list[dict] = []
@@ -854,7 +854,7 @@ class WordRouteTaskTests(unittest.TestCase):
             self.assertNotIn("SEGMENT", out[1].get_text())
             self.assertIn("SEGMENT", out[2].get_text())
         # 报告里写清每页用的方式；没过检查的那页的原因只写一次（不再另按转 Word 的段列一遍）
-        from core.pdf_task_report import _route_report_lines
+        from core.formats.pdf.pdf_task_report import _route_report_lines
 
         lines = _route_report_lines(record)
         self.assertIn("- 每页用的方式：", lines)
@@ -863,7 +863,7 @@ class WordRouteTaskTests(unittest.TestCase):
         self.assertEqual(sum(REASON_FIGURES in line for line in lines), 1, lines)
 
     def _run_with_word_and_inplace_failing(self, word_reasons, inplace_reasons):
-        from core.pdf_babeldoc_check import PageVerdict
+        from core.formats.pdf.pdf_babeldoc_check import PageVerdict
 
         def check(_source, _output, pages, *, target_lang, output_pages=None, kept_layout=True, pictured=None):
             verdicts = {number: PageVerdict(number) for number in pages}
@@ -881,7 +881,7 @@ class WordRouteTaskTests(unittest.TestCase):
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine: in place cannot write Chinese")
     def test_in_place_worse_than_word_keeps_the_word_page(self):
         # 讲义第 28 页（Mac 真跑）：转 Word 只是上下标压平，原位替换右栏缩到 6 磅、上下标也压平。
-        from core.pdf_babeldoc_check import REASON_SUBSCRIPTS, REASON_TINY
+        from core.formats.pdf.pdf_babeldoc_check import REASON_SUBSCRIPTS, REASON_TINY
         from core.task_runner import DoneMsg
 
         final, client, record, pages = self._run_with_word_and_inplace_failing(
@@ -898,7 +898,7 @@ class WordRouteTaskTests(unittest.TestCase):
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine: in place cannot write Chinese")
     def test_in_place_lighter_than_word_stays(self):
-        from core.pdf_babeldoc_check import REASON_FIGURES, REASON_NUMBERS, REASON_SUBSCRIPTS
+        from core.formats.pdf.pdf_babeldoc_check import REASON_FIGURES, REASON_NUMBERS, REASON_SUBSCRIPTS
         from core.task_runner import DoneMsg
 
         final, _client, record, pages = self._run_with_word_and_inplace_failing(
@@ -910,7 +910,7 @@ class WordRouteTaskTests(unittest.TestCase):
         # 几种方式都没过：要复核，报告写出原因
         self.assertTrue(pages[1].route_review)
         self.assertEqual(record.status, PDF_OUTPUT_STATE_NEEDS_REVIEW)
-        from core.pdf_task_report import record_review_reasons
+        from core.formats.pdf.pdf_task_report import record_review_reasons
 
         self.assertEqual(record_review_reasons(record), [f"第 2 页：{pages[1].route_note}"])
         with fitz.open(record.translated_pdf_path) as out:
@@ -919,8 +919,8 @@ class WordRouteTaskTests(unittest.TestCase):
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine: in place cannot write Chinese")
     def test_word_issues_of_a_page_not_used_are_not_counted(self):
         # 报价单（12-07）：第 1、2 页一起转 Word，没过检查的那页的待复核条目以前整笔算到别的页上
-        from core.pdf_babeldoc_check import REASON_FIGURES, PageVerdict
-        from core.pdf_word_route import WordRouteResult
+        from core.formats.pdf.pdf_babeldoc_check import REASON_FIGURES, PageVerdict
+        from core.formats.pdf.pdf_word_route import WordRouteResult
         from core.task_runner import DoneMsg
 
         def word(_runner, _pdf, _work, final_path, _settings, **_kwargs):
@@ -935,14 +935,14 @@ class WordRouteTaskTests(unittest.TestCase):
                 verdicts[2].add(REASON_FIGURES, "graphics ink cells 5000 -> 10")
             return verdicts
 
-        with patch("core.pdf_word_segments._issue_pages", return_value=[2, 2]):
+        with patch("core.formats.pdf.pdf_word_segments._issue_pages", return_value=[2, 2]):
             runner, final, _client = self._run_task(word, sizes=(A4,) * 3, text=(True,) * 3, out_pages=3,
                                                     word_check=check)
         self.assertIsInstance(final, DoneMsg)
         record = runner._prepared_files[0].record
         self.assertEqual(record.word_issue_count, 0)
         self.assertEqual(record.status, PDF_OUTPUT_STATE_COMPLETED)
-        with patch("core.pdf_word_segments._issue_pages", return_value=[1, None]):
+        with patch("core.formats.pdf.pdf_word_segments._issue_pages", return_value=[1, None]):
             runner, _final, _client = self._run_task(word, sizes=(A4,) * 3, text=(True,) * 3, out_pages=3,
                                                      word_check=check)
         record = runner._prepared_files[0].record
@@ -950,7 +950,7 @@ class WordRouteTaskTests(unittest.TestCase):
         self.assertEqual(record.status, PDF_OUTPUT_STATE_NEEDS_REVIEW)
 
     def test_kept_pages_say_why_image_translation_was_not_used(self):
-        from core.pdf_word_guard import REASON_PAGE_GROWTH
+        from core.formats.pdf.pdf_word_guard import REASON_PAGE_GROWTH
         from core.task_runner import DoneMsg
 
         logs: list[str] = []
@@ -967,7 +967,7 @@ class WordRouteTaskTests(unittest.TestCase):
                             for line in logs), logs)
 
     def test_large_scans_are_scanned_pages(self):
-        from core.pdf_routes import DocumentKind, PageKind
+        from core.formats.pdf.pdf_routes import DocumentKind, PageKind
         from core.task_runner import DoneMsg
 
         def never(*_args, **_kwargs):
@@ -1024,7 +1024,7 @@ class InplaceApiGaveUpTests(unittest.TestCase):
         for patcher in (
             patch("core.engine_dispatcher.build_role_engine", return_value=Engine()),
             patch("core.engine_dispatcher._backoff_sleep", lambda *args, **kwargs: None),
-            patch("core.ocr_engine.resolve_tesseract", return_value=None),
+            patch("core.formats.pdf.ocr_engine.resolve_tesseract", return_value=None),
             patch.object(tm_manager, "DB_PATH", Path(tmp.name) / "tm.db"),
             patch.object(tm_manager, "BACKUPS_DIR", Path(tmp.name) / "backups"),
         ):
@@ -1035,7 +1035,7 @@ class InplaceApiGaveUpTests(unittest.TestCase):
         return hooks, calls
 
     def test_labels_the_api_gave_up_on_are_untranslated_and_need_review(self):
-        from core.pdf_task_report import _inplace_report_lines, _summary_issues
+        from core.formats.pdf.pdf_task_report import _inplace_report_lines, _summary_issues
 
         hooks, calls = self._service_hooks({"Mur coupe feu 1 heure"})
         runner, record, _client = self._run(hooks=hooks, sizes=(A2,), text=(True,))
@@ -1085,7 +1085,7 @@ class InplaceApiGaveUpTests(unittest.TestCase):
         self.assertFalse(record.translated_pdf_path)
 
     def test_memory_hit_on_a_page_whose_requests_all_fail_still_writes_it(self):
-        from core.pdf_task_report import text_requests_all_failed
+        from core.formats.pdf.pdf_task_report import text_requests_all_failed
 
         hooks, _calls = self._service_hooks(set(LABELS))
         _runner, record, _client = self._run(hooks=hooks, sizes=(A2,), text=(True,))
@@ -1124,8 +1124,8 @@ class InplaceProgressTests(unittest.TestCase):
             task_logger_enabled=False, inplace_hooks=hooks,
         )
         with patch("core.model_roles.get_key", return_value="secret"), \
-                patch("core.pdf_word_route.word_route_available", return_value=True), \
-                patch("core.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")):
+                patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True), \
+                patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")):
             runner._run()
         messages = []
         while not runner._queue.empty():
@@ -1171,9 +1171,9 @@ class InplaceProgressTests(unittest.TestCase):
             task_logger_enabled=False, inplace_hooks=_hooks(),
         )
         with patch("core.model_roles.get_key", return_value="secret"), \
-                patch("core.pdf_word_route.word_route_available", return_value=True), \
-                patch("core.pdf_word_route.office_pdf_engine", return_value=("word", "test")), \
-                patch("core.pdf_word_route.convert_pdf_to_docx", fake_convert), \
+                patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True), \
+                patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("word", "test")), \
+                patch("core.formats.pdf.pdf_word_route.convert_pdf_to_docx", fake_convert), \
                 patch("core.word_task_runner.build_engine", return_value=Refused()), \
                 patch("core.word_task_runner.check_translation_api_config") as check, \
                 patch("core.word_task_runner.tm_manager.lookup_batch", return_value={}), \
@@ -1229,8 +1229,8 @@ class InplaceProgressTests(unittest.TestCase):
 
         hooks.translate = spying_translate
         with patch("core.model_roles.get_key", return_value="secret"), \
-                patch("core.pdf_word_route.word_route_available", return_value=True), \
-                patch("core.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")):
+                patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True), \
+                patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")):
             runner._run()
 
         messages = []
@@ -1285,7 +1285,7 @@ class InplaceProgressTests(unittest.TestCase):
 
     def test_ocr_tiles_move_the_page_forward(self):
         """识别画成线条的字按块计：块数一出来就有一行日志，进度跟着识别完的块走。"""
-        from core.pdf_image_translation import _InplacePageProgress
+        from core.formats.pdf.pdf_image_translation import _InplacePageProgress
 
         sent: list[float] = []
         lines: list[str] = []
@@ -1351,8 +1351,8 @@ class InplaceStopTests(unittest.TestCase):
             task_logger_enabled=False, inplace_hooks=_hooks(translate),
         )
         with patch("core.model_roles.get_key", return_value="secret"), \
-                patch("core.pdf_word_route.word_route_available", return_value=True), \
-                patch("core.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")):
+                patch("core.formats.pdf.pdf_word_route.word_route_available", return_value=True), \
+                patch("core.formats.pdf.pdf_word_route.office_pdf_engine", return_value=("", "no office engine in tests")):
             runner._run()
         messages = []
         while not runner._queue.empty():
@@ -1365,8 +1365,8 @@ class InplaceStopTests(unittest.TestCase):
         return runner, finals[0], progress[-1], recovery[-1], logs, root
 
     def _assert_stopped_after(self, done_pages, runner, final, progress, recovery, out, pages=3):
-        from core.pdf_image_translation import PDF_OUTPUT_STATE_STOPPED
-        from core.pdf_task_report import (
+        from core.formats.pdf.pdf_image_translation import PDF_OUTPUT_STATE_STOPPED
+        from core.formats.pdf.pdf_task_report import (
             _inplace_report_lines,
             _summary_issues,
             record_review_reasons,
@@ -1432,7 +1432,7 @@ class InplaceStopTests(unittest.TestCase):
 
 def test_inplace_batch_retries_and_slowdowns_reach_the_report():
     """原位替换这一页的批次重试和降速次数要记进 PDF 报告（以前报告写 0）。"""
-    from core.pdf_image_translation import _InplacePageProgress
+    from core.formats.pdf.pdf_image_translation import _InplacePageProgress
 
     runner = PdfImageTranslationRunner(
         [], AppSettings(), image_client=_RecordingImageClient(_png_bytes(10, 10)), task_logger_enabled=False,
@@ -1458,7 +1458,7 @@ def test_inplace_batch_retries_and_slowdowns_reach_the_report():
 def test_inplace_failure_reason_has_no_class_name():
     """「原位替换：…」那句给用户看：只要中文原因，不带 ApiKeyTemporarilyUnavailableError 这种类名。"""
     from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
-    from core.pdf_vector.classify import needs_another_try, request_error_reason
+    from core.formats.pdf.pdf_vector.classify import needs_another_try, request_error_reason
     from core.translation_core.page_send import translate_with_retry
 
     def translate(texts, prompt):
@@ -1473,7 +1473,7 @@ def test_inplace_failure_reason_has_no_class_name():
 
 def test_word_segment_progress_folds_the_word_phases():
     """转 Word 的正文段：Word 流程每个阶段各自从 0 数起，要按 Word 的阶段权重折成整段的份额。"""
-    from core.pdf_word_route import _word_run_fraction
+    from core.formats.pdf.pdf_word_route import _word_run_fraction
 
     assert _word_run_fraction(1, 3, 1, 1) == pytest.approx(0.05)
     assert _word_run_fraction(2, 3, 5, 10) == pytest.approx(0.45)
@@ -1484,7 +1484,7 @@ class SharedDocumentProfileTests(unittest.TestCase):
     """「自动识别场景」：整份文件走同一种方式时沿用开头的说明，混合文件各部分自己写。"""
 
     def _runner(self, kinds, *, requester=True):
-        from core.pdf_routes import DocumentKind, PageKind
+        from core.formats.pdf.pdf_routes import DocumentKind, PageKind
 
         runner = PdfImageTranslationRunner(
             [], AppSettings(), image_client=_RecordingImageClient(_png_bytes(10, 10)),

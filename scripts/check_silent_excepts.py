@@ -30,15 +30,45 @@ def _merge_base(base: str) -> str:
     ).stdout.strip()
 
 
-def _changed_python_files(base: str) -> list[str]:
-    # 和工作区比，本地没提交的改动也算进去。
+def _changed_python_files(base: str) -> tuple[list[str], list[str], dict[str, str]]:
+    """返回 (now_paths, before_paths, new_to_old_rename_map)。
+
+    用 `-M --name-status --diff-filter=AMRD` 跟踪纯重命名（`git mv`）和删除：
+    把老文件原样搬到新路径时，基线里按旧路径计旧数、现况里按新路径计新数，不把旧错误误算成新增。
+    """
     out = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=AMR", base, "--", "*.py"],
+        ["git", "diff", "-M", "--name-status", "--diff-filter=AMRD", base, "--", "*.py"],
         check=True,
         capture_output=True,
         text=True,
     ).stdout
-    return [path for path in out.splitlines() if path and not path.startswith(SKIP_PREFIXES)]
+    now_paths: list[str] = []
+    before_paths: list[str] = []
+    rename_map: dict[str, str] = {}
+    for line in out.splitlines():
+        if not line:
+            continue
+        parts = line.split("\t")
+        status = parts[0]
+        if status.startswith("R") and len(parts) >= 3:
+            old, new = parts[1], parts[2]
+            if not old.startswith(SKIP_PREFIXES):
+                before_paths.append(old)
+            if not new.startswith(SKIP_PREFIXES):
+                now_paths.append(new)
+                if not old.startswith(SKIP_PREFIXES):
+                    rename_map[new] = old
+        elif status == "D" and len(parts) >= 2:
+            if not parts[1].startswith(SKIP_PREFIXES):
+                before_paths.append(parts[1])
+        elif status == "A" and len(parts) >= 2:
+            if not parts[1].startswith(SKIP_PREFIXES):
+                now_paths.append(parts[1])
+        elif len(parts) >= 2:
+            if not parts[1].startswith(SKIP_PREFIXES):
+                before_paths.append(parts[1])
+                now_paths.append(parts[1])
+    return now_paths, before_paths, rename_map
 
 
 def _findings(path: str, source: str) -> list[dict]:
@@ -66,15 +96,20 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     base = _merge_base(argv[1])
-    # 比的是这批文件的总数：把代码从一个文件搬到新文件时，带过去的老写法不算新增。
-    total_now = total_before = 0
+    # 比的是这批文件的总数：把代码从一个文件搬到新文件（含 git mv 重命名）时，带过去的老写法不算新增。
+    now_paths, before_paths, rename_map = _changed_python_files(base)
+    before_by_path: dict[str, list[dict]] = {
+        path: _findings(path, _base_source(base, path)) for path in before_paths
+    }
+    total_before = sum(len(items) for items in before_by_path.values())
+    total_now = 0
     report: list[str] = []
-    for path in _changed_python_files(base):
+    for path in now_paths:
         with open(path, encoding="utf-8") as handle:
             now = _findings(path, handle.read())
-        before = _findings(path, _base_source(base, path))
+        old_path = rename_map.get(path, path)
+        before = before_by_path.get(old_path, [])
         total_now += len(now)
-        total_before += len(before)
         if len(now) > len(before):
             report.append(f"{path}：{len(before)} 处 → {len(now)} 处")
             report.extend(f"  第 {item['location']['row']} 行 {item['code']}" for item in now)

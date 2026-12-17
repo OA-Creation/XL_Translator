@@ -20,7 +20,7 @@ def _run() -> int:
 
     if len(sys.argv) >= 3 and sys.argv[1] == "--babeldoc-worker":
         # 段落重排组件：BabelDOC 和它的依赖只进这个子进程，翻译请求经管道交回翻译引擎。
-        from core.babeldoc_component import worker_main as babeldoc_worker_main
+        from core.formats.pdf.babeldoc_component import worker_main as babeldoc_worker_main
 
         return babeldoc_worker_main(sys.argv[2])
 
@@ -42,19 +42,19 @@ def _run() -> int:
 
     if len(sys.argv) >= 3 and sys.argv[1] == "--probe-pdf-component":
         # 检测「PDF 处理组件」时在子进程里试加载 PyMuPDF（见 core.pdf_component）。
-        from core.pdf_component import probe_main
+        from core.formats.pdf.pdf_component import probe_main
 
         return probe_main(sys.argv[2], convert="--convert" in sys.argv[3:])
 
     if len(sys.argv) >= 5 and sys.argv[1] == "--pdf2docx-convert":
         # 一键安装的组件把 PDF 转成 Word：NumPy、OpenCV 只进这个子进程。
-        from core.pdf_component import convert_main
+        from core.formats.pdf.pdf_component import convert_main
 
         return convert_main(sys.argv[2], sys.argv[3], sys.argv[4])
 
     if len(sys.argv) >= 5 and sys.argv[1] == "--ppocr-worker":
         # 原位替换识别中文、日文线条字：NumPy、OpenCV、ONNX Runtime 只进这个子进程。
-        from core.ppocr_component import worker_main
+        from core.formats.pdf.ppocr_component import worker_main
 
         return worker_main(sys.argv[2], sys.argv[3], sys.argv[4])
 

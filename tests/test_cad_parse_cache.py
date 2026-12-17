@@ -12,10 +12,11 @@ from typing import Any
 
 import pytest
 
-import core.cad_translation as cad
-from core import cad_layout, cad_parse_cache, cad_review, cad_scan, parse_cache
-from core.cad_cache import CadDxfCache, default_cad_cache
-from core.cad_translation import (
+import core.formats.cad.cad_translation as cad
+from core.formats.cad import cad_layout, cad_parse_cache, cad_review, cad_scan
+from core import parse_cache
+from core.formats.cad.cad_cache import CadDxfCache, default_cad_cache
+from core.formats.cad.cad_translation import (
     CadLockReport,
     CadPipelineOptions,
     CadStopRequested,
@@ -919,8 +920,9 @@ def test_partial_import_cadpack_roundtrip_without_corrupt_invalidation(tmp_path:
     # Writer process populates BOTH core_facts and proxy_probe into one .cadpack blob.
     writer_code = (
         "from pathlib import Path\n"
-        "from core import cad_scan, parse_cache\n"
-        "from core.cad_translation import CadPipelineOptions, inspect_cad_file\n"
+        "from core import parse_cache\n"
+        "from core.formats.cad import cad_scan\n"
+        "from core.formats.cad.cad_translation import CadPipelineOptions, inspect_cad_file\n"
         f"dxf = Path({str(dxf)!r})\n"
         "inspect_cad_file(dxf, converter=None, options=CadPipelineOptions(target_lang='en'))\n"
         "probe = cad_scan.probe_cad_proxy(dxf)\n"
@@ -934,9 +936,10 @@ def test_partial_import_cadpack_roundtrip_without_corrupt_invalidation(tmp_path:
     reader_translation_code = (
         "import sys\n"
         "from pathlib import Path\n"
-        "from core import cad_parse_cache, parse_cache\n"
-        "from core.cad_translation import CadPipelineOptions, inspect_cad_file\n"
-        "assert 'core.cad_scan' not in sys.modules\n"
+        "from core import parse_cache\n"
+        "from core.formats.cad import cad_parse_cache\n"
+        "from core.formats.cad.cad_translation import CadPipelineOptions, inspect_cad_file\n"
+        "assert 'core.formats.cad.cad_scan' not in sys.modules\n"
         f"dxf = Path({str(dxf)!r})\n"
         "sha = cad_parse_cache.hash_cad_file(dxf)\n"
         "facts = cad_parse_cache.load_cad_parse_facts(sha)\n"
@@ -953,8 +956,9 @@ def test_partial_import_cadpack_roundtrip_without_corrupt_invalidation(tmp_path:
     reader_scan_code = (
         "import sys\n"
         "from pathlib import Path\n"
-        "from core import cad_parse_cache, cad_scan, parse_cache\n"
-        "assert 'core.cad_translation' not in sys.modules\n"
+        "from core import parse_cache\n"
+        "from core.formats.cad import cad_parse_cache, cad_scan\n"
+        "assert 'core.formats.cad.cad_translation' not in sys.modules\n"
         f"dxf = Path({str(dxf)!r})\n"
         "def forbid(*_a, **_kw):\n"
         "    raise AssertionError('should hit cached proxy_probe without re-scanning')\n"

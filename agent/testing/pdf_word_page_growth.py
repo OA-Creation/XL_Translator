@@ -30,8 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from docx import Document
 from docx.oxml.ns import qn
 
-import core.pdf_word_route as route
-from core.pdf_word_fit import _anchors, page_groups, pages_per_group, pdf_page_texts
+import core.formats.pdf.pdf_word_route as route
+from core.formats.pdf.pdf_word_fit import _anchors, page_groups, pages_per_group, pdf_page_texts
 
 # LaTeX 正文字体（不含数学字体：那些已经换成 Cambria Math）
 _TEX_TEXT_FONT = re.compile(r"^(?:[A-Z]{6}\+)?(?:LMRoman|LMSans|CMR\d|CMBX|CMTI|CMSL|CMSS|SFRM|SFBX|SFTI)", re.IGNORECASE)

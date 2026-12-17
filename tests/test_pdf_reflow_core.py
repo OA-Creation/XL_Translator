@@ -1,4 +1,4 @@
-"""PDF 段落重排（BabelDOC）的页接进统一翻译核心（开关 pdf_reflow_core，core/pdf_reflow_core.py）。
+"""PDF 段落重排（BabelDOC）的页接进统一翻译核心（开关 pdf_reflow_core，core/formats/pdf/pdf_reflow_core.py）。
 
 钉住：BabelDOC 的占位符怎么变成核心的受保护片段和段内格式标记、再换回去；「我的规则」、记忆库整句复用、
 翻完存记忆库在段落重排的页上生效；开关开着时任务先取段、核心翻、再拿定稿排版（查不到的段照旧问模型），
@@ -16,10 +16,10 @@ from unittest.mock import patch
 
 import pytest
 
-from core import babeldoc_component as component
+from core.formats.pdf import babeldoc_component as component
 from core import tm_manager
-from core.babeldoc_component import batch_items, single_item
-from core.pdf_reflow_core import AnswerLookup, ParagraphCollector, babeldoc_answer, paragraph_unit, translate_paragraphs
+from core.formats.pdf.babeldoc_component import batch_items, single_item
+from core.formats.pdf.pdf_reflow_core import AnswerLookup, ParagraphCollector, babeldoc_answer, paragraph_unit, translate_paragraphs
 from core.text_translation_service import TextTranslationService
 from core.user_rules.model import KIND_KEEP, KIND_PROTECT, MODE_CONTAINS, MODE_EQUALS, Match, Pack, Rule
 from core.user_rules.session import RuleSession, activate, deactivate
@@ -118,7 +118,7 @@ def test_unpaired_styles_are_left_as_text_and_protected():
 def test_pages_are_found_around_formulas(tmp_path):
     import fitz
 
-    from core.pdf_reflow_core import locate_pages
+    from core.formats.pdf.pdf_reflow_core import locate_pages
 
     source = tmp_path / "two.pdf"
     doc = fitz.open()
@@ -249,18 +249,18 @@ class _CoreRuns:
 
 def _layout_pages_follow_the_old_route(monkeypatch) -> None:
     """这里量段落重排本身：合成的单行页算版式页，不让它们先走原位替换。"""
-    monkeypatch.setattr("core.pdf_routes.layout_inplace_first", lambda _settings: False)
+    monkeypatch.setattr("core.formats.pdf.pdf_routes.layout_inplace_first", lambda _settings: False)
 
 
 def test_the_task_collects_translates_then_typesets(tm, tmp_path, monkeypatch):
-    from core.pdf_vector import InplaceHooks
+    from core.formats.pdf.pdf_vector import InplaceHooks
     from tests.test_babeldoc_component import _run_task, _sorted_pages
 
     _layout_pages_follow_the_old_route(monkeypatch)
     engine = Engine()
     service = _service(engine)
     fake = _CoreRuns(good_pages={1})
-    with patch("core.pdf_vector.InplaceHooks", functools.partial(InplaceHooks, text_service=service)):
+    with patch("core.formats.pdf.pdf_vector.InplaceHooks", functools.partial(InplaceHooks, text_service=service)):
         _runner, record, client, logs, chats, word = _run_task(tmp_path, fake_babeldoc=fake)
     collect, typeset, retry = fake.calls
     assert collect["collect_only"] and collect["workers"] == 1 and collect["answers"] == _PARAGRAPHS
@@ -278,7 +278,7 @@ def test_the_task_collects_translates_then_typesets(tm, tmp_path, monkeypatch):
 
 
 def test_without_a_model_answer_in_the_layout_pass_failing_pages_are_not_laid_out_again(tm, tmp_path, monkeypatch):
-    from core.pdf_vector import InplaceHooks
+    from core.formats.pdf.pdf_vector import InplaceHooks
     from tests.test_babeldoc_component import _run_task
 
     class _AllKnown(_CoreRuns):
@@ -290,20 +290,20 @@ def test_without_a_model_answer_in_the_layout_pass_failing_pages_are_not_laid_ou
 
     _layout_pages_follow_the_old_route(monkeypatch)
     fake = _AllKnown(good_pages={1})
-    with patch("core.pdf_vector.InplaceHooks", functools.partial(InplaceHooks, text_service=_service(Engine()))):
+    with patch("core.formats.pdf.pdf_vector.InplaceHooks", functools.partial(InplaceHooks, text_service=_service(Engine()))):
         _runner, _record, _client, _logs, chats, word = _run_task(tmp_path, fake_babeldoc=fake)
     assert len(fake.calls) == 2 and word == [1] and chats == []
 
 
 def test_an_error_in_the_core_sends_the_pages_to_word_not_the_task_down(tm, tmp_path, monkeypatch):
-    from core.pdf_vector import InplaceHooks
+    from core.formats.pdf.pdf_vector import InplaceHooks
     from tests.test_babeldoc_component import _run_task, _sorted_pages
 
     _layout_pages_follow_the_old_route(monkeypatch)
     service = _service(Engine())
     fake = _CoreRuns(good_pages={1, 2})
-    with patch("core.pdf_vector.InplaceHooks", functools.partial(InplaceHooks, text_service=service)), \
-            patch("core.pdf_reflow_core.translate_paragraphs", side_effect=OSError("disk full")):
+    with patch("core.formats.pdf.pdf_vector.InplaceHooks", functools.partial(InplaceHooks, text_service=service)), \
+            patch("core.formats.pdf.pdf_reflow_core.translate_paragraphs", side_effect=OSError("disk full")):
         _runner, record, _client, logs, _chats, word = _run_task(tmp_path, fake_babeldoc=fake)
     assert len(fake.calls) == 1 and word == [2]
     assert all(page.babeldoc_status != "done" for page in _sorted_pages(record))
@@ -339,7 +339,7 @@ def test_collecting_stops_once_babeldoc_has_asked_for_every_paragraph():
 
 
 def test_the_profile_written_for_the_whole_pdf_is_reused():
-    from core.pdf_reflow_core import _ReflowService
+    from core.formats.pdf.pdf_reflow_core import _ReflowService
 
     asked: list[list[str]] = []
     service = type("S", (), {"document_profile": lambda self, texts, **_k: asked.append(texts) or "new",

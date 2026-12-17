@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 import settings as settings_module
 from core import tm_manager
-from core.cad_translation import CadPipelineOptions, CadTranslationPipeline
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
 from core.prompt_cache import plain_system
 from core.document_profile import (
     append_profile,

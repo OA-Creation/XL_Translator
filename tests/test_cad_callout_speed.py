@@ -17,18 +17,18 @@ import time
 
 import pytest
 
-import core.cad_bilingual_v3 as v3
-import core.cad_notes_layout as notes
-from core.cad_bilingual_v3 import (
+import core.formats.cad.cad_bilingual_v3 as v3
+import core.formats.cad.cad_notes_layout as notes
+from core.formats.cad.cad_bilingual_v3 import (
     CalloutItem,
     CalloutObstacles,
     ClosedCellGridIndex,
     OrientedBox,
     plan_local_callout_bilingual,
 )
-from core.cad_geometry import from_local, to_local
-from core.cad_notes_layout import NoteTextItem, cluster_note_blocks
-from core.cad_segment_directions import SegmentDirections
+from core.formats.cad.cad_geometry import from_local, to_local
+from core.formats.cad.cad_notes_layout import NoteTextItem, cluster_note_blocks
+from core.formats.cad.cad_segment_directions import SegmentDirections
 from tests import _cad_layout_reference as ref
 
 # ── 造一片「市政总图」：散落标注、成排标注、标高数字、贯穿长线、短线、尺寸线 ────────────
@@ -305,7 +305,7 @@ def test_note_clustering_stops_when_asked():
 
 
 def test_pipeline_reports_callout_layout_before_writing_them(tmp_path, monkeypatch):
-    import core.cad_translation as cad_translation
+    import core.formats.cad.cad_translation as cad_translation
     from tests.test_cad_writeback_speed import _sample_drawing, _translate
 
     steps: list[tuple[str, int, int]] = []

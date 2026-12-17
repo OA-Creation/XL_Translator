@@ -428,11 +428,12 @@ def test_get_or_compute_cache_write_error_still_returns_result(tmp_path: Path, m
 
 
 def test_registered_memory_clearers_run_and_failures_do_not_stop_others(monkeypatch: pytest.MonkeyPatch):
-    from core import pdf_routes, source_stats
+    from core.formats.pdf import pdf_routes
+    from core import source_stats
 
     monkeypatch.setattr(parse_cache, "_memory_cache_clearers", dict(parse_cache._memory_cache_clearers))
     registered = set(parse_cache._memory_cache_clearers)
-    assert "core.pdf_routes._clear_page_kind_cache" in registered
+    assert "core.formats.pdf.pdf_routes._clear_page_kind_cache" in registered
     assert "core.source_stats.SourceStatsMemo.clear" in registered
 
     calls: list[str] = []

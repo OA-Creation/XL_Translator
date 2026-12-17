@@ -1213,7 +1213,7 @@ class CadOutputSettings(BaseModel):
         fit_zh = FitSettings(self.fit_default_scale_zh, self.fit_min_scale_zh).normalized()
         self.fit_default_scale_zh = fit_zh.default_scale
         self.fit_min_scale_zh = fit_zh.min_scale
-        from core.cad_layers import CAD_DISPLAY_MODES
+        from core.formats.cad.cad_layers import CAD_DISPLAY_MODES
 
         if self.display_mode not in CAD_DISPLAY_MODES:
             self.display_mode = "source_first"
@@ -1225,7 +1225,7 @@ class CadOutputSettings(BaseModel):
             self.output_version = "source"
         if self.notes_layout_mode not in CAD_NOTES_LAYOUT_MODES:
             self.notes_layout_mode = "auto"
-        from core.cad_columns import outside_order
+        from core.formats.cad.cad_columns import outside_order
 
         self.outside_order = ",".join(outside_order(self.outside_order))
         self.locked_blocks = str(self.locked_blocks or "")[:4000]

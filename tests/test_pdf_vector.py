@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from core.pdf_vector import classify as ct
-from core.pdf_vector import extract
-from core.pdf_vector.common import insert_rotate
-from core.pdf_vector import find_cjk_font
-from core.pdf_vector.writeback import FONT_NAME, apply_removal, place_line, render
+from core.formats.pdf.pdf_vector import classify as ct
+from core.formats.pdf.pdf_vector import extract
+from core.formats.pdf.pdf_vector.common import insert_rotate
+from core.formats.pdf.pdf_vector import find_cjk_font
+from core.formats.pdf.pdf_vector.writeback import FONT_NAME, apply_removal, place_line, render
 
 # PyMuPDF 属于「PDF 处理组件」，不随安装包分发；没装它的环境跳过这些测试。
 fitz = pytest.importorskip("fitz")
@@ -203,7 +203,7 @@ def test_wall_line_through_two_line_label_does_not_split_it():
 
 
 def test_underline_stored_with_label_is_redrawn_letters_are_not():
-    from core.pdf_vector.writeback import path_sigs, replay_non_glyph
+    from core.formats.pdf.pdf_vector.writeback import path_sigs, replay_non_glyph
     d = fitz.open()
     p = d.new_page(width=300, height=200)
     sh = p.new_shape()

@@ -17,10 +17,11 @@ import pytest
 import zstandard
 from fastapi.testclient import TestClient
 
-from core import component_download, ocr_engine
-from core import ocr_component_install as installer
+from core import component_download
+from core.formats.pdf import ocr_engine
+from core.formats.pdf import ocr_component_install as installer
 from core.component_download import ComponentDownloadError, RemoteFile, extract_conda, stream_conda_files
-from core.ocr_component_install import CondaPackage, OcrManifest, TesseractStream
+from core.formats.pdf.ocr_component_install import CondaPackage, OcrManifest, TesseractStream
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="fake tesseract is a shell script")
 
@@ -218,7 +219,7 @@ def test_manifest_pins_every_file():
 
 
 def test_manifest_covers_every_language_the_inplace_route_asks_for():
-    from core.pdf_vector.runner import _OCR_LANGS
+    from core.formats.pdf.pdf_vector.runner import _OCR_LANGS
 
     wanted = {lang for value in _OCR_LANGS.values() for lang in value.split("+")}
     assert wanted <= set(installer.languages())
@@ -384,7 +385,7 @@ def test_installed_record_cannot_point_outside_the_component_folder(hermetic):
 def test_inplace_ocr_runs_the_managed_program_with_its_language_data(hermetic, monkeypatch, tmp_path):
     from PIL import Image
 
-    from core.pdf_vector import extract
+    from core.formats.pdf.pdf_vector import extract
 
     managed = _fake_managed(hermetic)
     seen: list[dict] = []
