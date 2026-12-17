@@ -37,6 +37,7 @@ import zipfile
 import zlib
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -936,27 +937,25 @@ def render_page_png(
     render_fn: Callable[[], Image.Image],
     expected_size: tuple[int, int] | None = None,
     cache: SharedParseCache | None = None,
+    transform_fn: Callable[[Image.Image], Image.Image | None] | None = None,
 ) -> Image.Image:
-    """Return the raw rendered PIL image for one PDF page and ensure its PNG is at ``dest_path``.
+    """Return the rendered PIL image for one PDF page and ensure its PNG is at ``dest_path``.
 
-    Caches the raw (pre-straighten) PNG in Tier B ``pdf.page_png`` via
-    :meth:`SharedParseCache.get_or_build_file_copy`. Corrupt or wrong-sized blobs
-    are automatically invalidated and re-rendered.
+    Caches the raw (pre-straighten) PNG in Tier B ``pdf.page_png``. When
+    ``transform_fn`` is provided, it receives the raw PIL image and may return a
+    transformed replacement (for example, a straightened scan page) or ``None``
+    to keep the raw image; ``dest_path`` is written only once with the final
+    image while L2 still caches the raw PNG. Corrupt or wrong-sized blobs are
+    automatically invalidated and re-rendered.
     """
     dest = Path(dest_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
     if not parse_cache_enabled() or source_pdf is None or not Path(source_pdf).is_file() or not _is_finite_number(dpi):
         image = render_fn()
-        image.save(dest, format="PNG")
-        return image
-
-    rendered: list[Image.Image] = []
-
-    def _build(target_path: Path) -> dict[str, list[int]]:
-        image = render_fn()
-        image.save(target_path, format="PNG")
-        rendered.append(image)
-        return {"size": [int(image.size[0]), int(image.size[1])]}
+        transformed = transform_fn(image) if transform_fn is not None else None
+        out = transformed if transformed is not None else image
+        out.save(dest, format="PNG")
+        return out
 
     target = cache if cache is not None else default_parse_cache()
     ver = parser_version(PDF_RENDER_VER, f"pdfium={pdfium_version()}")
@@ -964,21 +963,133 @@ def render_page_png(
         "page_index": int(page_index),
         "dpi": _normalize_dpi(dpi),
     }
-    hit, _meta = target.get_or_build_file_copy(
-        NS_PDF_PAGE_PNG,
-        source_pdf,
-        ver,
-        opts,
-        dest,
-        _build,
-        ext="png",
-        validate=lambda path: _png_problem(path, expected_size) is None,
-    )
-    if not hit and rendered:
-        return rendered[-1]
-    with Image.open(dest) as cached_image:
-        cached_image.load()
-        return cached_image.copy()
+
+    if transform_fn is None:
+        rendered: list[Image.Image] = []
+
+        def _build(target_path: Path) -> dict[str, list[int]]:
+            image = render_fn()
+            image.save(target_path, format="PNG")
+            rendered.append(image)
+            return {"size": [int(image.size[0]), int(image.size[1])]}
+
+        hit, _meta = target.get_or_build_file_copy(
+            NS_PDF_PAGE_PNG,
+            source_pdf,
+            ver,
+            opts,
+            dest,
+            _build,
+            ext="png",
+            validate=lambda path: _png_problem(path, expected_size) is None,
+        )
+        if not hit and rendered:
+            return rendered[-1]
+        with Image.open(dest) as cached_image:
+            cached_image.load()
+            return cached_image.copy()
+
+    def _finish_direct() -> Image.Image:
+        image = render_fn()
+        transformed = transform_fn(image)
+        out = transformed if transformed is not None else image
+        out.save(dest, format="PNG")
+        return out
+
+    if not disk_cache_allowed(source_pdf):
+        return _finish_direct()
+
+    try:
+        blob_key, _src_sha = target.make_file_key(NS_PDF_PAGE_PNG, source_pdf, ver, opts)
+    except OSError as exc:
+        logger.debug(f"[PDF解析缓存] 计算 pdf.page_png 源文件哈希失败，直通渲染：{exc!r}")
+        return _finish_direct()
+
+    meta_ns = f"{NS_PDF_PAGE_PNG}.meta"
+    meta_key = target.make_key(meta_ns, blob_key, ver, opts)
+
+    def _try_load_cached() -> tuple[Image.Image, bytes] | None:
+        hit, _meta = target.lookup_json(meta_key)
+        blob = target.get_blob_path(blob_key) if hit else None
+        if blob is None:
+            return None
+        try:
+            raw_bytes = blob.read_bytes()
+        except OSError as exc:
+            logger.debug(f"[PDF解析缓存] 读取缓存页图失败，按未命中处理：{exc!r}")
+            return None
+        try:
+            with Image.open(BytesIO(raw_bytes)) as cached_image:
+                cached_image.load()
+                size = cached_image.size
+                raw_image = cached_image.copy()
+        except (OSError, UnidentifiedImageError, ValueError, SyntaxError) as exc:
+            logger.debug(f"[PDF解析缓存] 缓存页图解码失败，作废并重渲：{exc!r}")
+            target.disk.invalidate_corrupt(blob_key, f"{NS_PDF_PAGE_PNG}: decode:{type(exc).__name__}")
+            target.memory.delete(meta_key)
+            target.disk.delete(meta_key)
+            return None
+        if expected_size is not None and tuple(size) != tuple(expected_size):
+            target.disk.invalidate_corrupt(blob_key, f"{NS_PDF_PAGE_PNG}: size:{size[0]}x{size[1]}")
+            target.memory.delete(meta_key)
+            target.disk.delete(meta_key)
+            return None
+        return raw_image, raw_bytes
+
+    def _write_final(raw_image: Image.Image, raw_bytes: bytes | None) -> Image.Image:
+        transformed = transform_fn(raw_image)
+        if transformed is not None and transformed is not raw_image:
+            transformed.save(dest, format="PNG")
+            return transformed
+        if raw_bytes is not None:
+            tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{threading.get_ident()}.part")
+            try:
+                tmp.write_bytes(raw_bytes)
+                os.replace(tmp, dest)
+            except BaseException:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError as exc:
+                    logger.debug(f"[PDF解析缓存] 清理临时页图副本失败：{exc!r}")
+                raise
+            return raw_image
+        raw_image.save(dest, format="PNG")
+        return raw_image
+
+    cached = _try_load_cached()
+    if cached is not None:
+        return _write_final(cached[0], cached[1])
+
+    built_result: list[tuple[Image.Image, bytes]] = []
+
+    def _build_raw() -> None:
+        inner = _try_load_cached()
+        if inner is not None:
+            built_result.append(inner)
+            return
+        raw_image = render_fn()
+        buf = BytesIO()
+        raw_image.save(buf, format="PNG")
+        raw_bytes = buf.getvalue()
+        if expected_size is None or tuple(raw_image.size) == tuple(expected_size):
+            try:
+                if target.put_blob_bytes(blob_key, raw_bytes, namespace=NS_PDF_PAGE_PNG, ext="png") is not None:
+                    target.put_json(
+                        meta_key,
+                        {"size": [int(raw_image.size[0]), int(raw_image.size[1])]},
+                        namespace=meta_ns,
+                    )
+            except OSError as exc:
+                logger.debug(f"[PDF解析缓存] 写入页图缓存失败，照常返回结果：{exc!r}")
+        built_result.append((raw_image, raw_bytes))
+
+    target.singleflight.do(f"png:{blob_key}", _build_raw)
+    if built_result:
+        return _write_final(built_result[0][0], built_result[0][1])
+    cached_after = _try_load_cached()
+    if cached_after is not None:
+        return _write_final(cached_after[0], cached_after[1])
+    return _finish_direct()
 
 
 __all__ = [

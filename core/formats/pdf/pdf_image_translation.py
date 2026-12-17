@@ -4668,6 +4668,21 @@ class PdfImageTranslationRunner(
                 finally:
                     bitmap.close()
 
+            def _straighten_if_rotated(raw_image: Image.Image) -> Image.Image | None:
+                scan_rotation = self._detect_scan_page_rotation(raw_image)
+                if scan_rotation not in {90, 180, 270}:
+                    return None
+                from core.formats.pdf.pdf_vector.classify import straighten_scan_image
+
+                straightened = straighten_scan_image(raw_image, scan_rotation)
+                self._scan_page_rotations[(source_path_key, page_index + 1)] = scan_rotation
+                self._log(
+                    "INFO",
+                    f"[{file_name}] 第 {page_index + 1} 页检出扫描方向旋转 {scan_rotation}°，"
+                    "已自动扶正识别并在装配时还原方向。",
+                )
+                return straightened
+
             image = render_page_png(
                 cache_pdf,
                 page_index=page_index,
@@ -4679,19 +4694,8 @@ class PdfImageTranslationRunner(
                     math.ceil(page_width_pt * scale),
                     math.ceil(page_height_pt * scale),
                 ),
+                transform_fn=_straighten_if_rotated,
             )
-            scan_rotation = self._detect_scan_page_rotation(image)
-            if scan_rotation in {90, 180, 270}:
-                from core.formats.pdf.pdf_vector.classify import straighten_scan_image
-
-                image = straighten_scan_image(image, scan_rotation)
-                self._scan_page_rotations[(source_path_key, page_index + 1)] = scan_rotation
-                self._log(
-                    "INFO",
-                    f"[{file_name}] 第 {page_index + 1} 页检出扫描方向旋转 {scan_rotation}°，"
-                    "已自动扶正识别并在装配时还原方向。",
-                )
-                image.save(source_path, format="PNG")
             source_width_px, source_height_px = image.size
         finally:
             page.close()

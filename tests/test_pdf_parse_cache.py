@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 import threading
@@ -1667,6 +1668,273 @@ def test_stable_pdf_content_hash_normalizes_pdfium_trailer_id_across_processes(t
     pdf_word_route.convert_pdf_to_docx(seg2, out2, target_lang="zh")
     assert convert_calls == 1
     assert out1.read_bytes() == out2.read_bytes()
+
+
+def test_rotated_scan_page_writes_source_png_once_and_caches_raw_in_l2(tmp_path, monkeypatch):
+    """Rotated scan pages write dest_path only once (straightened) across off/cold/warm/encrypted,
+    while L2 continues caching the raw unstraightened PNG.
+    """
+    from settings import AppSettings
+
+    pdf = _make_sample_pdf(tmp_path / "rot_scan.pdf")
+    enc_pdf = _make_sample_pdf(tmp_path / "rot_scan_enc.pdf", encrypt_owner="owner-pw", encrypt_user="")
+
+    def _make_runner(target_pdf: Path) -> PdfImageTranslationRunner:
+        item = PdfFileItem(
+            path=target_pdf,
+            name=target_pdf.stem,
+            size_kb=1.0,
+            page_count=2,
+            source_type=SOURCE_TYPE_PDF,
+            relative_path=target_pdf.name,
+            format="pdf",
+        )
+        cfg = AppSettings()
+        cfg.pdf.translation_route = "image"
+        return PdfImageTranslationRunner([item], cfg)
+
+    orig_save = Image.Image.save
+    orig_replace = os.replace
+
+    def _run_and_track(
+        runner: PdfImageTranslationRunner,
+        doc,
+        target_pdf: Path,
+        out_dir: Path,
+        angle: int,
+    ):
+        dest_save_sizes: list[tuple[int, int]] = []
+        dest_replaces: list[Path] = []
+        expected_dest = (out_dir / "page_001.png").resolve()
+
+        def spy_save(self_img, fp, *args, **kwargs):
+            if isinstance(fp, (str, Path)) and Path(fp).resolve() == expected_dest:
+                dest_save_sizes.append(tuple(self_img.size))
+            return orig_save(self_img, fp, *args, **kwargs)
+
+        def spy_replace(src, dst, *args, **kwargs):
+            if Path(dst).resolve() == expected_dest:
+                dest_replaces.append(Path(dst).resolve())
+            return orig_replace(src, dst, *args, **kwargs)
+
+        with (
+            patch.object(Image.Image, "save", spy_save),
+            patch.object(pdf_parse_cache.os, "replace", spy_replace),
+            patch.object(runner, "_detect_scan_page_rotation", return_value=angle),
+        ):
+            rec = runner._render_source_page(
+                doc,
+                page_index=0,
+                page_count=2,
+                source_pages_dir=out_dir,
+                file_name=target_pdf.name,
+                source_pdf=str(target_pdf),
+                source_path_key=str(target_pdf),
+            )
+        return rec, dest_save_sizes, dest_replaces
+
+    doc = _open_pdf_document(pdf)
+    try:
+        # First get raw unrotated size as baseline (595x842 portrait -> raw_w < raw_h)
+        parse_cache.set_parse_cache_enabled(False)
+        raw_runner = _make_runner(pdf)
+        raw_rec, raw_saves, raw_replaces = _run_and_track(raw_runner, doc, pdf, tmp_path / "raw_base", 0)
+        raw_size = (raw_rec.source_width_px, raw_rec.source_height_px)
+        raw_bytes = Path(raw_rec.source_image_path).read_bytes()
+        assert raw_size[0] < raw_size[1]
+        assert raw_saves == [raw_size]
+        assert raw_replaces == []
+
+        for angle in (90, 180, 270):
+            expected_size = (raw_size[1], raw_size[0]) if angle in {90, 270} else raw_size
+            parse_cache.default_parse_cache().clear_all()
+
+            # 1) Cache OFF: exactly 1 write to dest (straightened only)
+            parse_cache.set_parse_cache_enabled(False)
+            runner_off = _make_runner(pdf)
+            rec_off, saves_off, replaces_off = _run_and_track(runner_off, doc, pdf, tmp_path / f"off_{angle}", angle)
+            bytes_off = Path(rec_off.source_image_path).read_bytes()
+            assert saves_off == [expected_size]
+            assert replaces_off == []
+            assert runner_off._scan_page_rotations[(str(pdf), 1)] == angle
+
+            # 2) Cache ON (cold): exactly 1 write to dest (straightened only), L2 stores raw PNG
+            parse_cache.set_parse_cache_enabled(True)
+            render_calls = 0
+            orig_get_page = doc.get_page
+
+            def counting_get_page(index: int, _orig=orig_get_page):
+                page = _orig(index)
+                orig_render = page.render
+
+                def wrapped_render(*args, **kwargs):
+                    nonlocal render_calls
+                    render_calls += 1
+                    return orig_render(*args, **kwargs)
+
+                setattr(page, "render", wrapped_render)
+                return page
+
+            setattr(doc, "get_page", counting_get_page)
+            try:
+                runner_cold = _make_runner(pdf)
+                rec_cold, saves_cold, replaces_cold = _run_and_track(
+                    runner_cold, doc, pdf, tmp_path / f"cold_{angle}", angle
+                )
+                bytes_cold = Path(rec_cold.source_image_path).read_bytes()
+                assert render_calls == 1
+                assert saves_cold == [expected_size]
+                assert replaces_cold == []
+                assert bytes_cold == bytes_off
+                assert runner_cold._scan_page_rotations[(str(pdf), 1)] == angle
+
+                # Verify L2 blob holds the raw (unstraightened) PNG
+                blobs = sorted(parse_cache.default_parse_cache().root.rglob("*.png"))
+                assert len(blobs) == 1
+                l2_bytes = blobs[0].read_bytes()
+                assert l2_bytes == raw_bytes
+                with Image.open(BytesIO(l2_bytes)) as l2_img:
+                    assert l2_img.size == raw_size
+
+                # 3) Cache ON (warm): 0 pdfium renders, exactly 1 write to dest (straightened only)
+                runner_warm = _make_runner(pdf)
+                rec_warm, saves_warm, replaces_warm = _run_and_track(
+                    runner_warm, doc, pdf, tmp_path / f"warm_{angle}", angle
+                )
+                bytes_warm = Path(rec_warm.source_image_path).read_bytes()
+                assert render_calls == 1
+                assert saves_warm == [expected_size]
+                assert replaces_warm == []
+                assert bytes_warm == bytes_off
+                assert runner_warm._scan_page_rotations[(str(pdf), 1)] == angle
+                assert blobs[0].read_bytes() == raw_bytes
+            finally:
+                setattr(doc, "get_page", orig_get_page)
+    finally:
+        doc.close()
+
+    # 4) Cache ON + encrypted PDF (disk-denied): 1 write to dest, 0 bytes to L2
+    parse_cache.default_parse_cache().clear_all()
+    parse_cache.set_parse_cache_enabled(True)
+    enc_doc = _open_pdf_document(enc_pdf)
+    try:
+        runner_enc = _make_runner(enc_pdf)
+        rec_enc, saves_enc, replaces_enc = _run_and_track(runner_enc, enc_doc, enc_pdf, tmp_path / "enc_90", 90)
+        assert saves_enc == [(raw_size[1], raw_size[0])]
+        assert replaces_enc == []
+        assert runner_enc._scan_page_rotations[(str(enc_pdf), 1)] == 90
+        assert parse_cache.default_parse_cache().disk.entry_count() == 0
+        assert list(parse_cache.default_parse_cache().root.rglob("*.png")) == []
+    finally:
+        enc_doc.close()
+
+
+@pytest.mark.timeout(60, method="thread")
+def test_render_page_png_transform_fn_corrupt_and_concurrent(tmp_path):
+    """transform_fn path invalidates corrupt/wrong-size L2 blobs and isolates concurrent waiters."""
+    pdf = _make_sample_pdf(tmp_path / "tx_concurrent.pdf")
+    parse_cache.set_parse_cache_enabled(True)
+    cache = parse_cache.default_parse_cache()
+    cache.clear_all()
+
+    raw_size = (40, 80)
+    rot_size = (80, 40)
+    render_calls = 0
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_render() -> Image.Image:
+        nonlocal render_calls
+        render_calls += 1
+        started.set()
+        release.wait(timeout=5.0)
+        return Image.new("RGB", raw_size, (12, 34, 56))
+
+    results: dict[str, tuple[tuple[int, int], tuple[int, int]]] = {}
+    errors: list[BaseException] = []
+
+    def worker(name: str, rotate: bool) -> None:
+        try:
+            dest = tmp_path / f"{name}.png"
+            img = pdf_parse_cache.render_page_png(
+                pdf,
+                page_index=0,
+                dpi=150.0,
+                dest_path=dest,
+                render_fn=slow_render,
+                expected_size=raw_size,
+                transform_fn=(lambda im: im.rotate(90, expand=True)) if rotate else (lambda _im: None),
+            )
+            with Image.open(dest) as written:
+                results[name] = (img.size, written.size)
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            errors.append(exc)
+
+    t1 = threading.Thread(target=worker, args=("rotated", True))
+    t2 = threading.Thread(target=worker, args=("plain", False))
+    t1.start()
+    assert started.wait(timeout=5.0)
+    t2.start()
+    time.sleep(0.1)
+    release.set()
+    t1.join(timeout=10.0)
+    t2.join(timeout=10.0)
+
+    assert not errors
+    assert render_calls == 1
+    assert results["rotated"] == (rot_size, rot_size)
+    assert results["plain"] == (raw_size, raw_size)
+
+    blobs = sorted(cache.root.rglob("*.png"))
+    assert len(blobs) == 1
+    with Image.open(blobs[0]) as l2_img:
+        assert l2_img.size == raw_size
+
+    # Corrupt L2 blob (garbage bytes) is dropped and re-rendered with transform_fn applied.
+    blobs[0].write_bytes(b"\x00" * 64)
+    fresh_calls = 0
+
+    def fast_render() -> Image.Image:
+        nonlocal fresh_calls
+        fresh_calls += 1
+        return Image.new("RGB", raw_size, (90, 80, 70))
+
+    dest_corrupt = tmp_path / "after_corrupt.png"
+    img_after = pdf_parse_cache.render_page_png(
+        pdf,
+        page_index=0,
+        dpi=150.0,
+        dest_path=dest_corrupt,
+        render_fn=fast_render,
+        expected_size=raw_size,
+        transform_fn=lambda im: im.rotate(90, expand=True),
+    )
+    assert fresh_calls == 1
+    assert img_after.size == rot_size
+    with Image.open(dest_corrupt) as written:
+        assert written.size == rot_size
+
+    # Wrong-sized valid PNG in L2 is also dropped and re-rendered.
+    blobs = sorted(cache.root.rglob("*.png"))
+    assert len(blobs) == 1
+    bad_buf = BytesIO()
+    Image.new("RGB", (10, 10), (0, 0, 0)).save(bad_buf, format="PNG")
+    blobs[0].write_bytes(bad_buf.getvalue())
+
+    dest_wrong_size = tmp_path / "after_wrong_size.png"
+    img_after2 = pdf_parse_cache.render_page_png(
+        pdf,
+        page_index=0,
+        dpi=150.0,
+        dest_path=dest_wrong_size,
+        render_fn=fast_render,
+        expected_size=raw_size,
+        transform_fn=lambda im: im.rotate(90, expand=True),
+    )
+    assert fresh_calls == 2
+    assert img_after2.size == rot_size
+    with Image.open(dest_wrong_size) as written:
+        assert written.size == rot_size
 
 
 # ── 10. PR #704 round-2 review hardening (A1) ────────────────────────────────
