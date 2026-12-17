@@ -500,8 +500,12 @@ def test_auth_dir_single_source_matches_under_env_override_and_production_defaul
         [sys.executable, "-c", override_script],
         cwd=str(repo_root),
         env=override_env,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
         check=False,
     )
     assert proc_override.returncode == 0, proc_override.stderr or proc_override.stdout
@@ -531,8 +535,12 @@ def test_auth_dir_single_source_matches_under_env_override_and_production_defaul
         [sys.executable, "-c", prod_script],
         cwd=str(repo_root),
         env=prod_env,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
         check=False,
     )
     assert proc_prod.returncode == 0, proc_prod.stderr or proc_prod.stdout
@@ -586,14 +594,54 @@ def test_ensure_auth_dir_and_tighten_permissions_windows_mock_parity(
     auth_cmd = run_mock.call_args_list[0].args[0]
     assert auth_cmd[:4] == ["icacls", str(auth_directory), "/inheritance:r", "/grant:r"]
     assert "WORKSTATION\\maple:(OI)(CI)F" in auth_cmd
+    assert "/Q" in auth_cmd
+    assert run_mock.call_args_list[0].kwargs.get("stdin") is subprocess.DEVNULL
+    assert run_mock.call_args_list[0].kwargs.get("timeout") == 10
 
     runtime_cmd = run_mock.call_args_list[1].args[0]
     assert runtime_cmd[:4] == ["icacls", str(runtime_dir), "/inheritance:r", "/grant:r"]
     assert "WORKSTATION\\maple:(OI)(CI)F" in runtime_cmd
+    assert "/Q" in runtime_cmd
+    assert run_mock.call_args_list[1].kwargs.get("stdin") is subprocess.DEVNULL
+    assert run_mock.call_args_list[1].kwargs.get("timeout") == 10
 
     file_cmd = run_mock.call_args_list[2].args[0]
     assert file_cmd[:4] == ["icacls", str(secret_file), "/inheritance:r", "/grant:r"]
     assert "WORKSTATION\\maple:F" in file_cmd
+    assert "/Q" in file_cmd
+    assert run_mock.call_args_list[2].kwargs.get("stdin") is subprocess.DEVNULL
+    assert run_mock.call_args_list[2].kwargs.get("timeout") == 10
+
+
+def test_icacls_timeout_logs_warning_and_returns_false_without_blocking(tmp_path: Path) -> None:
+    """icacls 超时应记 warning 并返回 False，不得抛异常或阻塞。"""
+    from loguru import logger
+
+    dir_target = tmp_path / "dir-timeout"
+    dir_target.mkdir()
+    file_target = dir_target / "secret.json"
+    file_target.write_text("{}", encoding="utf-8")
+
+    warnings: list[str] = []
+    sink_id = logger.add(lambda msg: warnings.append(str(msg)), level="WARNING")
+    try:
+        with (
+            patch.object(subscription_auth_store.os, "name", "nt"),
+            patch.object(settings_module.os, "name", "nt"),
+            patch.dict(os.environ, {"USERNAME": "maple", "USERDOMAIN": "WORKSTATION"}, clear=False),
+            patch.object(
+                subprocess,
+                "run",
+                side_effect=subprocess.TimeoutExpired(cmd=["icacls"], timeout=10),
+            ),
+        ):
+            assert subscription_auth_store.restrict_windows_dir_to_owner(dir_target) is False
+            assert settings_module.restrict_windows_file_to_owner(file_target) is False
+    finally:
+        logger.remove(sink_id)
+
+    assert any("超时" in line for line in warnings), warnings
+    assert len(warnings) >= 2
 
 
 def test_ensure_auth_dir_upgrades_legacy_acl_in_place_without_losing_data(
@@ -622,8 +670,12 @@ def test_ensure_auth_dir_upgrades_legacy_acl_in_place_without_losing_data(
     if os.name == "nt":
         inspected = subprocess.run(
             ["icacls", str(auth_directory)],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
             check=True,
         )
         assert "(oi)(ci)(f)" in inspected.stdout.lower(), inspected.stdout
@@ -670,5 +722,5 @@ def test_ensure_auth_dir_rejects_symlink_or_junction_directory_without_fallback(
     finally:
         if link_path.is_symlink():
             link_path.unlink()
-        elif os.name == "nt" and link_path.exists():
+        elif os.name == "nt" and os.path.lexists(link_path):
             os.rmdir(link_path)

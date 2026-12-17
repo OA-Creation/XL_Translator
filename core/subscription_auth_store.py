@@ -27,6 +27,8 @@ import settings as settings_module
 SUBSCRIPTION_AUTH_DIRNAME = "subscription-auth"
 SUBSCRIPTION_AUTH_DIR_MODE = stat.S_IRWXU  # 0o700
 SUBSCRIPTION_AUTH_FILE_MODE = stat.S_IRUSR | stat.S_IWUSR  # 0o600
+_ICACLS_TIMEOUT_SECONDS = 10
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
 def subscription_auth_dir(app_data_dir: Path | None = None) -> Path:
@@ -65,6 +67,14 @@ def restrict_windows_dir_to_owner(path: Path) -> bool:
     principal = _windows_owner_principal()
     if not principal:
         return False
+    run_kwargs: dict[str, object] = {
+        "stdin": subprocess.DEVNULL,
+        "capture_output": True,
+        "timeout": _ICACLS_TIMEOUT_SECONDS,
+        "check": False,
+    }
+    if _NO_WINDOW:
+        run_kwargs["creationflags"] = _NO_WINDOW
     try:
         completed = subprocess.run(
             [
@@ -73,11 +83,13 @@ def restrict_windows_dir_to_owner(path: Path) -> bool:
                 "/inheritance:r",
                 "/grant:r",
                 f"{principal}:(OI)(CI)F",
+                "/Q",
             ],
-            capture_output=True,
-            timeout=10,
-            check=False,
+            **run_kwargs,  # pyright: ignore[reportArgumentType,reportCallIssue]
         )
+    except subprocess.TimeoutExpired:
+        logger.warning(f"未能收紧订阅凭据目录权限（icacls 超时 {_ICACLS_TIMEOUT_SECONDS}s，已跳过）")
+        return False
     except Exception as exc:  # noqa: BLE001 - best-effort ACL tightening
         logger.warning(f"未能收紧订阅凭据目录权限（icacls 不可用）：{type(exc).__name__}")
         return False

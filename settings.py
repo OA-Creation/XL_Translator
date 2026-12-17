@@ -2395,6 +2395,15 @@ def restrict_windows_file_to_owner(path: Path) -> bool:
         return False
     domain = (os.environ.get("USERDOMAIN") or "").strip()
     principal = f"{domain}\\{account}" if domain else account
+    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    run_kwargs: dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "capture_output": True,
+        "timeout": 10,
+        "check": False,
+    }
+    if no_window:
+        run_kwargs["creationflags"] = no_window
     try:
         completed = subprocess.run(
             [
@@ -2403,11 +2412,13 @@ def restrict_windows_file_to_owner(path: Path) -> bool:
                 "/inheritance:r",
                 "/grant:r",
                 f"{principal}:F",
+                "/Q",
             ],
-            capture_output=True,
-            timeout=10,
-            check=False,
+            **run_kwargs,
         )
+    except subprocess.TimeoutExpired:
+        logger.warning("未能收紧文件权限（icacls 超时 10s，已跳过）")
+        return False
     except Exception as exc:
         logger.warning(f"未能收紧文件权限（icacls 不可用）：{type(exc).__name__}")
         return False

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import stat
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -102,7 +104,12 @@ def _write_fake_proxy_binary(
 
         grandchild = None
         if {spawn_grandchild!r}:
-            grandchild = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+            grandchild = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(120)"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
 
         meta_path = {str(meta_file) if meta_file is not None else ''!r}
         if meta_path:
@@ -532,13 +539,25 @@ def test_real_sidecar_exit_leaves_zero_proxy_processes(tmp_path: Path) -> None:
             [sys.executable, "-c", runner],
             cwd=REPO_ROOT,
             env=env,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
         )
         try:
             assert process.stdout is not None
-            handshake = process.stdout.readline()
+            line_queue: queue.Queue[str] = queue.Queue(maxsize=1)
+
+            def _read_handshake() -> None:
+                assert process.stdout is not None
+                line_queue.put(process.stdout.readline())
+
+            reader = threading.Thread(target=_read_handshake, daemon=True)
+            reader.start()
+            try:
+                handshake = line_queue.get(timeout=30.0)
+            except queue.Empty as exc:
+                raise AssertionError("sidecar 启动握手在 30s 内未返回") from exc
             fields = dict(part.split("=", 1) for part in handshake.split())
             meta = json.loads(meta_file.read_text(encoding="utf-8"))
             proxy_pid = int(meta["proxy_pid"])
@@ -562,7 +581,18 @@ def test_real_sidecar_exit_leaves_zero_proxy_processes(tmp_path: Path) -> None:
             assert not (psutil.pid_exists(proxy_pid) and psutil.Process(proxy_pid).status() != psutil.STATUS_ZOMBIE)
         finally:
             if process.poll() is None:
+                try:
+                    for child in psutil.Process(process.pid).children(recursive=True):
+                        try:
+                            child.kill()
+                        except psutil.Error:
+                            pass
+                except psutil.Error:
+                    pass
                 process.kill()
-                process.wait()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
             if process.stdout is not None:
                 process.stdout.close()
