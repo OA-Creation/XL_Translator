@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +28,15 @@ from core.formats.pdf.pdf_task_report import (
 )
 from core.task_runner_messages import DoneMsg
 from settings import AppSettings
+from tests._pdf_id_norm import strip_pdf_id
 from tests._pdf_text_norm import normalise_pdf_text
+
+_PDF_DATE_RE = re.compile(rb"/(CreationDate|ModDate)\s*\(D:[^)]*\)")
+
+
+def _normalise_pdf_bytes(data: bytes) -> bytes:
+    """Normalise per-save PDF metadata (/ID, /CreationDate, /ModDate) for byte comparison."""
+    return _PDF_DATE_RE.sub(rb"/\1()", strip_pdf_id(data))
 
 
 def _make_distinct_png(path: Path, color: tuple[int, int, int], size: tuple[int, int] = (400, 560)) -> Path:
@@ -348,7 +357,9 @@ def test_clean_file_is_unchanged_and_skips_review_pipeline(tmp_path: Path) -> No
         runner._assemble_translated_pdf(record, out_off)
         mock_apply.assert_not_called()
 
-    assert out_on.read_bytes() == out_off.read_bytes()
+    # PDFium writes a wall-clock /CreationDate (1-second precision) and trailer /ID on save;
+    # normalise those per-save fields so crossing a second boundary does not cause flakes.
+    assert _normalise_pdf_bytes(out_on.read_bytes()) == _normalise_pdf_bytes(out_off.read_bytes())
     with fitz.open(out_on) as doc:
         assert len(doc) == 2
         assert doc.get_toc() == []
