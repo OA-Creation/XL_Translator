@@ -1776,6 +1776,42 @@ class WrittenNumberAndSealDateGuardTests(unittest.TestCase):
         self.assertEqual([(sp.source_value, sp.printed_value) for sp in bad], [("+971 501234567", "971 501234567+")])
         self.assertEqual(self._spots(src, [self._mk_item("电话: +971 501234567", (100.0, 300.0, 500.0, 330.0))]), [])
 
+    def test_plus_moved_to_end_is_flagged_when_rtl_source_reading_also_ends_with_plus(self) -> None:
+        # 阿文行看图读字记成「971 501234567+」（书写方向造成），译图照抄到中文行里仍要标出
+        src = [self._mk_item("رقم الهاتف: 971 501234567+", (600.0, 300.0, 1100.0, 330.0))]
+        bad = self._spots(src, [self._mk_item("电话：971 501234567+", (600.0, 300.0, 1100.0, 330.0))])
+        self.assertEqual([(sp.source_value, sp.printed_value) for sp in bad], [("+971 501234567", "971 501234567+")])
+        self.assertEqual(self._spots(src, [self._mk_item("电话：+971 501234567", (600.0, 300.0, 1100.0, 330.0))]), [])
+
+    def test_plus_at_end_in_ltr_source_line_is_not_flagged(self) -> None:
+        src = [self._mk_item("Tel: 971 501234567+", (100.0, 300.0, 500.0, 330.0))]
+        self.assertEqual(self._spots(src, [self._mk_item("电话: 971 501234567+", (100.0, 300.0, 500.0, 330.0))]), [])
+
+    def test_swapped_subunit_fraction_is_flagged(self) -> None:
+        src = [
+            self._mk_item("Total 2,736.450 AED", (700.0, 600.0, 1000.0, 630.0)),
+            self._mk_item("المبلغ: 2,736.450 درهم و 1000/450 فلس فقط", (100.0, 700.0, 1100.0, 730.0)),
+        ]
+        bad = [
+            self._mk_item("总计 2,736.450 迪拉姆", (700.0, 600.0, 1000.0, 630.0)),
+            self._mk_item("金额：2,736.450 迪拉姆（又 1000/450 菲尔斯）", (100.0, 700.0, 1100.0, 730.0)),
+        ]
+        hits = [(sp.source_value, sp.printed_value) for sp in self._spots(src, bad)]
+        self.assertEqual(hits, [("450/1000", "1000/450")])
+
+    def test_correct_subunit_fraction_from_rtl_source_line_is_not_flagged(self) -> None:
+        # 原文阿文行看着是 1000/450，译文按正确读序写成 450/1000：不报；阿文译文行照原样写也不报
+        src = [
+            self._mk_item("Total 2,736.450 AED", (700.0, 600.0, 1000.0, 630.0)),
+            self._mk_item("المبلغ: 2,736.450 درهم و 1000/450 فلس فقط", (100.0, 700.0, 1100.0, 730.0)),
+        ]
+        for line in ("金额：2,736.450 迪拉姆（又 450/1000 菲尔斯）", "المبلغ: 2,736.450 درهم و 1000/450 فلس فقط"):
+            dst = [
+                self._mk_item("总计 2,736.450 迪拉姆", (700.0, 600.0, 1000.0, 630.0)),
+                self._mk_item(line, (100.0, 700.0, 1100.0, 730.0)),
+            ]
+            self.assertEqual([sp.printed_value for sp in self._spots(src, dst) if sp.kind == "unverified_number"], [], line)
+
     def _seal_page(self, dst_issue_items):
         src = [
             self._mk_item("检验结束日期", (100.0, 500.0, 300.0, 530.0)),

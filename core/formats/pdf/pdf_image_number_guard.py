@@ -1448,6 +1448,7 @@ def find_missing_unit_and_cell_numbers(*, source_texts: Sequence[str], source_it
 
 _CN_UNIT_WORD_AFTER = "克米瓦伏帕牛焦卡赫分"
 _CN_CAPITAL_GARBLED_RE = re.compile(r"[零壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬]*[壹贰貳叁參肆伍陆陸柒捌玖][仟佰拾萬]([^\s\d零壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬億])[仟佰拾][零壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬]*")
+_RTL_LETTER_RE = re.compile(r"[\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]")
 _LEADING_PLUS_PHONE_RE = re.compile(r"\+\s*(\d[\d \-]{5,}\d)(?!\d)")
 _TRAILING_PLUS_PHONE_RE = re.compile(r"(?<![\d+])(\d[\d \-]{5,}\d)\s*\+(?![\s\-]*\d)")
 
@@ -1486,13 +1487,31 @@ def find_written_number_mismatches(*, source_texts: Sequence[str], source_items:
         for m in _CN_CAPITAL_GARBLED_RE.finditer(text):
             fixed = next((v for d in "壹贰叁肆伍陆柒捌玖" for v in cn_amount_values(m.group(0).replace(m.group(1), d)) if v in src_vals and v >= 100), None)
             out.append(UnitOrDateMismatch("unverified_number", str(fixed) if fixed is not None else "（原文金额）", m.group(0), f"译图大写金额「{m.group(0)}」里的「{m.group(1)}」不是数字，金额无法读出" + (f"（原文 {fixed}）" if fixed is not None else ""), it.box, src_vals.get(fixed) if fixed is not None else None))
-    # 国际电话的「+」跑到号码末尾（原文 +966 565659839 → 译图 966 565659839+）：数字都对，号码却拨不通
-    src_join = "\n".join(normalize_for_numbers(t) for t in (*source_texts, *(str(getattr(it, "text", "") or "") for it in source_items)))
+    # 国际电话的「+」跑到号码末尾（原文 +966 565659839 → 译图 966 565659839+）：数字都对，号码却拨不通。
+    # 阿文等从右往左的原文行里，看图读字常把号码记成「966 565659839+」，那是书写方向造成的，仍算原文带前置「+」；
+    # 只有从左往右的原文行本身写成末尾「+」时才不报。
+    src_lines = [normalize_for_numbers(t) for t in (*source_texts, *(str(getattr(it, "text", "") or "") for it in source_items))]
+    lead_plus = {_digits_only(sm.group(1)) for ln in src_lines for sm in _LEADING_PLUS_PHONE_RE.finditer(ln)}
+    lead_plus |= {_digits_only(sm.group(1)) for ln in src_lines if _RTL_LETTER_RE.search(ln) for sm in _TRAILING_PLUS_PHONE_RE.finditer(ln)}
+    lead_plus -= {_digits_only(sm.group(1)) for ln in src_lines if not _RTL_LETTER_RE.search(ln) for sm in _TRAILING_PLUS_PHONE_RE.finditer(ln)}
     for it in redrawn_items:
-        for m in _TRAILING_PLUS_PHONE_RE.finditer(normalize_for_numbers(str(getattr(it, "text", "") or ""))):
-            digits = _digits_only(m.group(1))
-            if any(_digits_only(sm.group(1)) == digits for sm in _LEADING_PLUS_PHONE_RE.finditer(src_join)) and not any(_digits_only(sm.group(1)) == digits for sm in _TRAILING_PLUS_PHONE_RE.finditer(src_join)):
+        text = normalize_for_numbers(str(getattr(it, "text", "") or ""))
+        for m in () if _RTL_LETTER_RE.search(text) else _TRAILING_PLUS_PHONE_RE.finditer(text):
+            if _digits_only(m.group(1)) in lead_plus:
                 out.append(UnitOrDateMismatch("unverified_number", f"+{m.group(1).strip()}", m.group(0).strip(), f"译图电话号码的「+」号位置与原文不同（原文 +{m.group(1).strip()}，译图 {m.group(0).strip()}）", it.box, None))
+    # 辅币分式分子分母颠倒（原文 1,955.810 → 810/1000 fils，译图写成 1000/810）：阿文原文行从右往左读，看着是
+    # 1000/810，照抄进从左往右的译文就颠倒了。以原文金额的小数位或原文里正序的分式为准，阿文译文行不查
+    src_join = "\n".join(src_lines)
+    for it in redrawn_items:
+        text = normalize_for_numbers(str(getattr(it, "text", "") or ""))
+        if _RTL_LETTER_RE.search(text):
+            continue
+        for m in _SUBUNIT_FRACTION_RE.finditer(text):
+            den, num = m.group(1), m.group(2)
+            if den not in {"100", "1000"} or len(num) != len(den) - 1 or int(num) >= int(den):
+                continue
+            if re.search(rf"\d\.{num}(?!\d)|(?<![\d.,]){num}\s*/\s*{den}(?![\d.,])", src_join):
+                out.append(UnitOrDateMismatch("unverified_number", f"{num}/{den}", m.group(0), f"译图辅币分式「{m.group(0)}」分子分母颠倒（原文金额尾数为 {num}，应为 {num}/{den}）", it.box, None))
     return out
 
 
