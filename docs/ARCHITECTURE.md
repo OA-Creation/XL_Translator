@@ -69,6 +69,7 @@
 | `core/formats/pdf/pdf_scan_scene.py` | 扫描件开始时写不出整份文档说明：读出前几页的字后写一份，整份共用（翻译和图像模型） |
 | `core/formats/pdf/pdf_reflow_core.py` | PDF 段落重排（BabelDOC）的页接统一核心：先取段、按文件走核心、再拿定稿排版；调用在 `core/formats/pdf/pdf_babeldoc_pages.py` |
 | `core/formats/pdf/pdf_leftover_words.py` | PDF 逐页检查（`core/formats/pdf/pdf_babeldoc_check.py`）用：译成中日韩文时译文同一行里夹着没翻的原文虚词 |
+| `core/formats/pdf/pdf_image_metric_check.py` | PDF 图像重绘同行指标值核对（默认关，开关 `pdf_image_metric_line_check`）：按行配对核对带比较符/公差符或指标/结果列内的数值与符号，接入 `core/formats/pdf/pdf_image_ocr_patch.py` |
 | `core/formats/pdf/pdf_word_*.py` | PDF「转成 Word 再翻译」的路由、分段与排版后处理（公式、分栏、网格、底色、上下标、字号收缩、折行修正等），仅 PDF 执行器内部使用 |
 | `core/formats/cad/`（`cad_task_runner.py`、`cad_translation.py`、`cad_*.py`、`oda_component_install.py`）+ `api/cad_plugin.py` | CAD 格式专属包：执行器、DWG/DXF 处理、ODA 组件与外部 CAD 插件探测，以及 CAD 扫描体检（`core/formats/cad/cad_scan.py`）、控制码保护、拆句合并（`core/formats/cad/cad_text_merge.py`）、分栏（`core/formats/cad/cad_columns.py`）、已有译文配对核对（`core/formats/cad/cad_pair_check.py`）、排版写回与对照表复核（`core/formats/cad/cad_review.py`） |
 | `core/formats/` | 格式专属包根命名空间（当前收拢 `core/formats/cad/` 与 `core/formats/pdf/`，由 `scripts/check_format_isolation.py` 按包名把关隔离） |

@@ -34,6 +34,7 @@ from typing import Any, TypeGuard
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+from core.formats.pdf.pdf_image_metric_check import check_metric_lines
 from core.formats.pdf.pdf_image_number_guard import (
     COMMA_PAIR_RE,
     DIGITS_ONLY_RE,
@@ -52,6 +53,7 @@ from core.formats.pdf.pdf_image_number_guard import (
     strict_num_key,
     verify_redrawn_page,
 )
+from core.internal_switches import PDF_IMAGE_METRIC_LINE_CHECK, is_enabled
 from core.residual_classifier import (
     CATEGORY_CN_DATE_UNIT,
     CATEGORY_SENTENCE_BLOCK,
@@ -5364,6 +5366,19 @@ def replace_mismatched_regions_by_ocr(
             *residual_spots,
             *final_spots,
         ]
+    if is_enabled(PDF_IMAGE_METRIC_LINE_CHECK):
+        final_spots.extend(
+            check_metric_lines(
+                source_items,
+                recheck_items,
+                source_size=source_im.size,
+                redrawn_size=patched_im.size,
+                translation_pairs=translation_pairs,
+                group_rows=_group_horizontal_rows,
+                labels_match=_labels_match,
+                spot_factory=ReviewSpot,
+            )
+        )
     if recheck_verdict.pre_read_issues:
         final_spots.extend(_pre_read_issue_spots(recheck_verdict.pre_read_issues))
 
