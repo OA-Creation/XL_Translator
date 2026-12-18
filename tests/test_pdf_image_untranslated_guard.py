@@ -850,6 +850,38 @@ class UntranslatedDetectorAndRankScoreUnitTests(unittest.TestCase):
             self.assertTrue(res.recheck_passed, res.review_spots)
             self.assertEqual(res.review_spots, [])
 
+    def test_en_to_zh_kept_english_company_address_not_flagged_as_residual(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import (
+            OcrItem,
+            detect_residual_source_blocks,
+            has_residual_source_blocks,
+        )
+
+        size = (1200, 1600)
+        en_address = "Northstar Polymer Materials Trading Limited Industrial Park West Avenue"
+        items = [
+            OcrItem("出口检验报告", (240.0, 100.0, 760.0, 136.0)),
+            OcrItem("报告编号：NS-2026-44108", (140.0, 200.0, 540.0, 232.0), numbers=("2026", "44108")),
+            OcrItem(en_address, (140.0, 320.0, 1040.0, 354.0)),
+        ]
+        ctx = PageTextCheckContext(
+            source_texts=["Export Test Report", "Report No: NS-2026-44108", en_address],
+            approved_targets=["出口检验报告", "报告编号：NS-2026-44108", "北方聚合物材料贸易有限公司"],
+            has_ocr_source=True,
+        )
+        self.assertEqual(
+            detect_residual_source_blocks(
+                items,
+                img_size=size,
+                target_lang="zh",
+                source_texts=ctx.source_texts,
+                approved_targets=ctx.approved_targets,
+            ),
+            [],
+        )
+        rows = [{"source_text": it.text, "display_box": list(it.box)} for it in items]
+        self.assertFalse(has_residual_source_blocks(rows, size, ctx, target_lang="zh"))
+
 
 if __name__ == "__main__":
     assert os.environ.get("TRANSLATOR_APP_DATA_DIR"), "TRANSLATOR_APP_DATA_DIR must be set"

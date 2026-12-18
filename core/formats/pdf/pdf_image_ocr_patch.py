@@ -52,7 +52,7 @@ from core.formats.pdf.pdf_image_number_guard import (
     verify_redrawn_page,
 )
 from core.residual_classifier import CATEGORY_CN_DATE_UNIT, CATEGORY_SENTENCE_BLOCK, CJK_SPAN_RE, classify_residual_spans, is_residual_exempt_target
-from core.text_language import FOREIGN, LATIN_TARGET_LANGS, NON_LATIN_LANGS, NON_LATIN_SCRIPT_RE, TARGET, base_lang, classify_text_language, is_residual_foreign_text, latin_language_scores, target_script_pattern
+from core.text_language import FOREIGN, LATIN_TARGET_LANGS, NON_LATIN_SCRIPT_RE, TARGET, base_lang, classify_text_language, is_residual_foreign_text, latin_language_scores, target_script_pattern
 
 logger = logging.getLogger(__name__)
 
@@ -4160,17 +4160,13 @@ def detect_residual_source_blocks(
     source_texts: Sequence[str] = (), approved_targets: Sequence[str] = (), source_lang: str = "",
     redrawn_image: Image.Image | Path | str | bytes | None = None,
 ) -> list[ReviewSpot]:
-    """贴回后扫描译图正文区局部源语言残留（不因 is_watermark 跳过正文行；豁免印章/骑缝章/签名，签发日期照查）。"""
+    """贴回后扫描拉丁目标语译图正文区局部源语言残留（不因 is_watermark 跳过正文行；豁免印章/骑缝章/签名，签发日期照查）。"""
     target_code = base_lang(target_lang or "zh")
-    if source_lang and base_lang(source_lang) == target_code:
+    if (source_lang and base_lang(source_lang) == target_code) or target_code not in LATIN_TARGET_LANGS:
         return []
-    is_latin = target_code in LATIN_TARGET_LANGS
-    if (not is_latin and target_code not in NON_LATIN_LANGS) or (is_latin and source_texts and not any(NON_LATIN_SCRIPT_RE.search(str(s or "")) for s in source_texts)):
+    if source_texts and not any(NON_LATIN_SCRIPT_RE.search(str(s or "")) for s in source_texts):
         return []
-    target_pat = target_script_pattern(target_lang or "zh")
-    target_re = re.compile(target_pat) if target_pat else None
     approved_keys = {_norm_label_cmp(t) for t in approved_targets if _norm_label_cmp(t)}
-    approved_has_target = bool(target_re and approved_targets and any(target_re.search(str(t or "")) for t in approved_targets))
     rgb_im = _open_image_mode(redrawn_image, "RGB")
     spots: list[ReviewSpot] = []
     for it in redrawn_items:
@@ -4178,23 +4174,18 @@ def detect_residual_source_blocks(
         if not text or (it.is_watermark and (_WATERMARK_KEYWORD_RE.search(text) or ((it.rotation % 180) != 0 and len(re.sub(r"\s+", "", text)) <= 6))):
             continue
         nk = _norm_label_cmp(text)
-        if _matches_approved_target(nk, approved_keys) and (not is_latin or any(NON_LATIN_SCRIPT_RE.search(ak) for ak in approved_keys if nk in ak or ak in nk)):
+        if _matches_approved_target(nk, approved_keys) and any(NON_LATIN_SCRIPT_RE.search(ak) for ak in approved_keys if nk in ak or ak in nk):
             continue
         if not is_residual_foreign_text(text, target_lang):
             continue
-        flagged, cjk_chars, is_date = False, 0, False
-        if is_latin:
-            cjk_runs = CJK_SPAN_RE.findall(text)
-            cjk_chars, max_cjk = sum(len(r) for r in cjk_runs), max((len(r) for r in cjk_runs), default=0)
-            spans = classify_residual_spans(text, target_lang=target_lang) if not is_residual_exempt_target(target_lang, text) else []
-            has_sent = any(sp.category == CATEGORY_SENTENCE_BLOCK for sp in spans)
-            has_date_u = any(sp.category == CATEGORY_CN_DATE_UNIT for sp in spans)
-            is_date = bool(_RESIDUAL_DATE_FIELD_RE.search(text) or has_date_u)
-            max_other = max((len(r) for r in _NON_LATIN_NON_CJK_RUN_RE.findall(text)), default=0)
-            flagged = (is_date and (cjk_chars >= 2 or has_date_u)) or (has_sent and (max_cjk >= 4 or cjk_chars >= 5)) or max_other >= 4
-        else:
-            other_runs = [r for r in _NON_LATIN_NON_CJK_RUN_RE.findall(text) if not (target_re and target_re.search(r))]
-            flagged = max((len(r) for r in other_runs), default=0) >= 4 or (approved_has_target and len(_LATIN_WORD_TOKEN_RE.findall(text)) >= 6 and not (target_re and target_re.search(text)))
+        cjk_runs = CJK_SPAN_RE.findall(text)
+        cjk_chars, max_cjk = sum(len(r) for r in cjk_runs), max((len(r) for r in cjk_runs), default=0)
+        spans = classify_residual_spans(text, target_lang=target_lang) if not is_residual_exempt_target(target_lang, text) else []
+        has_sent = any(sp.category == CATEGORY_SENTENCE_BLOCK for sp in spans)
+        has_date_u = any(sp.category == CATEGORY_CN_DATE_UNIT for sp in spans)
+        is_date = bool(_RESIDUAL_DATE_FIELD_RE.search(text) or has_date_u)
+        max_other = max((len(r) for r in _NON_LATIN_NON_CJK_RUN_RE.findall(text)), default=0)
+        flagged = (is_date and (cjk_chars >= 2 or has_date_u)) or (has_sent and (max_cjk >= 4 or cjk_chars >= 5)) or max_other >= 4
         if flagged and not _is_exempt_seal_or_signature(it, redrawn_items, img_size, cjk_chars=cjk_chars, is_date_field=is_date, rgb_im=rgb_im):
             spots.append(ReviewSpot(RESIDUAL_SOURCE_REVIEW_SRC_TEXT, text[:40], RESIDUAL_SOURCE_REASON, it.box, RESIDUAL_SOURCE_SPOT_KIND, severity="error"))
     return spots
