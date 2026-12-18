@@ -140,6 +140,10 @@ TM_STANDALONE_CASE = "tm_standalone_case"
 #: 除 TRANSLATOR_SWITCH_SUBSCRIPTION_ACCOUNTS_ENABLED 外，TRANSLATOR_ENABLE_SUBSCRIPTION=1 也能打开。
 SUBSCRIPTION_ACCOUNTS_ENABLED = "subscription_accounts_enabled"
 SUBSCRIPTION_DISABLED_MESSAGE = "订阅登录未开启。"
+#: PDF 图像重绘同行指标值核对（core/formats/pdf/pdf_image_metric_check.py）：对带比较符/公差符
+#: （≥ ≤ > < ± 及全角/ASCII 变体）或明确指标/结果列内的数值按行配对核对，补抓同页数字碰撞漏检的
+#: 2–3 位错数（如 ≥40 误印成 ≥10）。11.4.1 默认关；待实测误报率后再决定是否开启。
+PDF_IMAGE_METRIC_LINE_CHECK = "pdf_image_metric_line_check"
 _DEFAULTS: dict[str, bool] = {
     JSON_OUTPUT: False,
     SAMPLING_TEMPERATURE: False,
@@ -164,6 +168,7 @@ _DEFAULTS: dict[str, bool] = {
     CAD_LAYOUT_CORE: True,
     TM_STANDALONE_CASE: True,
     SUBSCRIPTION_ACCOUNTS_ENABLED: False,
+    PDF_IMAGE_METRIC_LINE_CHECK: False,
 }
 
 _TRUE = {"1", "true", "on", "yes"}

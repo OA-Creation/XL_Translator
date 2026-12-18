@@ -34,6 +34,7 @@ from typing import Any, TypeGuard
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+from core.formats.pdf.pdf_image_metric_check import check_metric_lines
 from core.formats.pdf.pdf_image_number_guard import (
     COMMA_PAIR_RE,
     DIGITS_ONLY_RE,
@@ -51,6 +52,7 @@ from core.formats.pdf.pdf_image_number_guard import (
     strict_num_key,
     verify_redrawn_page,
 )
+from core.internal_switches import PDF_IMAGE_METRIC_LINE_CHECK, is_enabled
 from core.text_language import FOREIGN, LATIN_TARGET_LANGS, TARGET, base_lang, classify_text_language, latin_language_scores, target_script_pattern
 
 logger = logging.getLogger(__name__)
@@ -4728,6 +4730,19 @@ def replace_mismatched_regions_by_ocr(
             *(ReviewSpot(li.source_label, li.summary, li.summary, li.dst_box, li.kind, severity="error", src_box_px=li.src_box, src_uncertain=li.src_box is None) for li in layout_issues),
             *final_spots,
         ]
+    if is_enabled(PDF_IMAGE_METRIC_LINE_CHECK):
+        final_spots.extend(
+            check_metric_lines(
+                source_items,
+                recheck_items,
+                source_size=source_im.size,
+                redrawn_size=patched_im.size,
+                translation_pairs=translation_pairs,
+                group_rows=_group_horizontal_rows,
+                labels_match=_labels_match,
+                spot_factory=ReviewSpot,
+            )
+        )
     if recheck_verdict.pre_read_issues:
         final_spots.extend(_pre_read_issue_spots(recheck_verdict.pre_read_issues))
 
