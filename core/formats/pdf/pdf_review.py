@@ -19,7 +19,18 @@ from core.image_generation import (
     is_model_unavailable_error,
     looks_like_wrong_image_model,
 )
-from core.image_requests import VISION_ROUTE_PATHS, build_vision_payload, image_base_url, vision_routes
+from core.image_requests import (
+    ANTHROPIC_FORMAT,
+    ANTHROPIC_VISION_PATH,
+    VISION_ROUTE_PATHS,
+    anthropic_vision_headers,
+    build_anthropic_vision_payload,
+    build_vision_payload,
+    extract_anthropic_vision_text,
+    image_base_url,
+    provider_image_format,
+    vision_routes,
+)
 from core.user_facing_errors import MODEL_NOT_FOUND_MESSAGE, humanize_error
 from core.model_roles import (
     EffectiveModelConfig,
@@ -43,13 +54,28 @@ PDF_REVIEW_TEST_MAX_ATTEMPTS = 3
 
 PDF_PAGE_REVIEW_PROMPT = (
     "You are auditing a PDF page image translation. Compare the source page image and "
-    "the translated page image. Decide only whether the translated page can be used. "
-    "Blocking issues include missing translated text, wrong translation, copied neighboring "
-    "cell labels, changed numbers, dates, units, reference codes, proper names, contacts, "
-    "stamps or signatures, table/grid changes, added or removed rows/columns, crop, rotation, "
-    "watermarks, summaries, or layout redesign. Minor style suggestions may be reported, but "
-    "they must not change the pass/fail decision. Return strict JSON only with keys: pass "
-    "(boolean), blocking_issues (array), minor_suggestions (array of strings), summary (string)."
+    "the translated page image, judging whole-page and whole-cell meaning first. "
+    "Decide only whether the translated page can be used. "
+    "NOT blocking (must NOT fail the page): "
+    "localized date formats with the same calendar date; "
+    "page-number word order changes (e.g. 'Page 2 of 5'); "
+    "natural professional synonyms with equivalent meaning; "
+    "and line wraps, taller rows, or small position shifts caused by accurate translation. "
+    "Translation accuracy comes first: never ask to shorten, summarize, or drop translated text "
+    "to fit layout. "
+    "Blocking issues (must fail the page): "
+    "untranslated source-language sentences or Chinese/English (source/target) overprint in the "
+    "body (allowed to remain unchanged: seals, riding seals, background watermarks, standard "
+    "numbers, and signatures); "
+    "any real change to numbers, dates, units, reference codes, proper names, or contacts; "
+    "missing translated text, copied neighboring cell labels, lost negation, or reversed meaning; "
+    "table structure errors (missing column, duplicated header, misaligned column, added/removed "
+    "rows or columns, or missing block); "
+    "and page crop, rotation, summaries replacing full text, or layout redesign. "
+    "Minor style suggestions may be reported in minor_suggestions, but must not change the "
+    "pass/fail decision. "
+    "Return strict JSON only with keys: pass (boolean), blocking_issues (array), "
+    "minor_suggestions (array of strings), summary (string)."
 )
 
 
@@ -234,6 +260,35 @@ class OpenAICompatiblePdfReviewClient:
 
         try:
             with system_proxy.http_client(timeout=self.timeout_seconds) as client:
+                if provider_image_format(model_config.provider) == ANTHROPIC_FORMAT:
+                    url = f"{base_url}/{ANTHROPIC_VISION_PATH}"
+                    anthropic_headers = anthropic_vision_headers(model_config.api_key)
+                    payload = build_anthropic_vision_payload(
+                        model=effective_model,
+                        instructions=instructions,
+                        user_text=user_text,
+                        images=images,
+                    )
+                    try:
+                        response = client.post(url, headers=anthropic_headers, json=payload)
+                        response.raise_for_status()
+                        return extract_anthropic_vision_text(response.json())
+                    except httpx.HTTPStatusError as exc:
+                        kind, _param = classify_http_error(exc)
+                        if kind != "model":
+                            raise
+                        previous = rollback_upgraded_model(
+                            model_config.connection_id, effective_model,
+                            model_config.base_url, api_key=model_config.api_key,
+                            model_role=ROLE_PDF_REVIEW,
+                        )
+                        if not previous:
+                            raise
+                        payload["model"] = previous
+                        response = client.post(url, headers=anthropic_headers, json=payload)
+                        response.raise_for_status()
+                        return extract_anthropic_vision_text(response.json())
+
                 routes = review_routes(model_config)
                 for index, route in enumerate(routes):
                     use_stream = self.stream

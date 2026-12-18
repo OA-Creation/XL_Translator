@@ -176,9 +176,11 @@ class FollowerCapabilitySaveTests(unittest.TestCase):
         self._switch_translation_to("claude", "claude-text-model")
         settings = self._pdf_ready_settings()
         settings.pdf.review_enabled = True
-        with patch("core.model_roles.get_key", return_value="secret"), self.assertRaises(
-            TaskInputError
-        ) as caught:
+        with (
+            patch.dict("core.image_requests.PROVIDER_IMAGE_FORMATS", {"claude": "unwired_format"}),
+            patch("core.model_roles.get_key", return_value="secret"),
+            self.assertRaises(TaskInputError) as caught,
+        ):
             get_surface("pdf").validate_preflight(
                 files=[object()], settings=settings, options=TaskOptions()
             )
@@ -186,7 +188,10 @@ class FollowerCapabilitySaveTests(unittest.TestCase):
         self.assertIn("跳过逐页审核", str(caught.exception))
         self.assertIn("译文照常输出", str(caught.exception))
         # 用户选「跳过审核，直接开始」：这一次不审核，能开始。
-        with patch("core.model_roles.get_key", return_value="secret"):
+        with (
+            patch.dict("core.image_requests.PROVIDER_IMAGE_FORMATS", {"claude": "unwired_format"}),
+            patch("core.model_roles.get_key", return_value="secret"),
+        ):
             get_surface("pdf").validate_preflight(
                 files=[object()], settings=settings, options=TaskOptions(allow_skip_pdf_review=True)
             )

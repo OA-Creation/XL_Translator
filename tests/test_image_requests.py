@@ -9,7 +9,12 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 
 from core.image_requests import (
+    ANTHROPIC_API_VERSION,
+    ANTHROPIC_VISION_MAX_TOKENS,
+    anthropic_vision_headers,
+    build_anthropic_vision_payload,
     build_vision_payload,
+    extract_anthropic_vision_text,
     image_base_url,
     image_generation_method,
     is_gpt_image_2_family,
@@ -31,8 +36,11 @@ class VisionSupportTests(unittest.TestCase):
     def test_a_new_provider_defaults_to_the_openai_format(self) -> None:
         self.assertTrue(supports_vision("some_new_provider"))
 
-    def test_anthropic_format_is_not_wired_yet(self) -> None:
-        self.assertFalse(supports_vision("claude"))
+    def test_anthropic_format_is_wired_for_vision_only(self) -> None:
+        self.assertTrue(supports_vision("claude"))
+        self.assertTrue(provider_supports_capability("claude", "vision_text"))
+        self.assertFalse(supports_image_generation("claude"))
+        self.assertFalse(provider_supports_capability("claude", "image"))
 
     def test_local_runners_never_send_images(self) -> None:
         for provider in ("ollama", "lm_studio", "custom_local", ""):
@@ -51,6 +59,12 @@ class VisionSupportTests(unittest.TestCase):
         self.assertEqual(image_base_url("zhipu", ""), ZHIPU_OPENAI_BASE_URL.rstrip("/"))
         self.assertEqual(image_base_url("dashscope", ""), DASHSCOPE_OPENAI_BASE_URL.rstrip("/"))
         self.assertEqual(image_base_url("openai", ""), "https://api.openai.com/v1")
+        self.assertEqual(image_base_url("claude", ""), "https://api.anthropic.com/v1")
+        self.assertEqual(image_base_url("claude", "https://api.anthropic.com"), "https://api.anthropic.com/v1")
+        self.assertEqual(
+            image_base_url("claude", "https://relay.example/anthropic/v1/"),
+            "https://relay.example/anthropic/v1",
+        )
 
     def test_payload_carries_every_image_in_both_formats(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -71,6 +85,66 @@ class VisionSupportTests(unittest.TestCase):
                 [p["type"] for p in responses["input"][0]["content"]],
                 ["input_text", "input_image", "input_image"],
             )
+
+    def test_anthropic_payload_headers_and_reply_extraction(self) -> None:
+        import base64
+
+        headers = anthropic_vision_headers("sk-ant-fake")
+        self.assertEqual(
+            headers,
+            {
+                "x-api-key": "sk-ant-fake",
+                "anthropic-version": ANTHROPIC_API_VERSION,
+                "content-type": "application/json",
+            },
+        )
+        with TemporaryDirectory() as tmp:
+            png_path = Path(tmp) / "a.png"
+            jpg_path = Path(tmp) / "b.jpg"
+            Image.new("RGB", (4, 4), "white").save(png_path, format="PNG")
+            Image.new("RGB", (4, 4), "black").save(jpg_path, format="JPEG")
+            payload = build_anthropic_vision_payload(
+                model="claude-sonnet-4-5",
+                instructions="sys",
+                user_text="hi",
+                images=[png_path, jpg_path],
+            )
+            self.assertEqual(payload["model"], "claude-sonnet-4-5")
+            self.assertEqual(payload["max_tokens"], ANTHROPIC_VISION_MAX_TOKENS)
+            self.assertEqual(payload["system"], "sys")
+            self.assertEqual(len(payload["messages"]), 1)
+            self.assertEqual(payload["messages"][0]["role"], "user")
+            parts = payload["messages"][0]["content"]
+            self.assertEqual(parts[0], {"type": "text", "text": "hi"})
+            self.assertEqual(parts[1]["type"], "image")
+            self.assertEqual(parts[1]["source"]["type"], "base64")
+            self.assertEqual(parts[1]["source"]["media_type"], "image/png")
+            self.assertEqual(base64.b64decode(parts[1]["source"]["data"]), png_path.read_bytes())
+            self.assertEqual(parts[2]["source"]["media_type"], "image/jpeg")
+            self.assertEqual(base64.b64decode(parts[2]["source"]["data"]), jpg_path.read_bytes())
+
+            without_system = build_anthropic_vision_payload(
+                model="claude-sonnet-4-5",
+                instructions="",
+                user_text="hi",
+                images=[png_path],
+            )
+            self.assertNotIn("system", without_system)
+
+        self.assertEqual(
+            extract_anthropic_vision_text(
+                {
+                    "content": [
+                        {"type": "thinking", "thinking": "ignored"},
+                        {"type": "text", "text": "AC"},
+                        {"type": "text", "text": "D3"},
+                    ]
+                }
+            ),
+            "ACD3",
+        )
+        self.assertEqual(extract_anthropic_vision_text({"content": []}), "")
+        self.assertEqual(extract_anthropic_vision_text("not-a-dict"), "")
 
 
 class ImageGenerationSupportTests(unittest.TestCase):
