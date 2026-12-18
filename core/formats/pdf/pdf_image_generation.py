@@ -27,11 +27,16 @@ from core.formats.pdf.pdf_image_number_guard import (
 )
 from core.formats.pdf.pdf_image_ocr_patch import (
     MAX_IMAGE_REDRAW_ATTEMPTS,
+    PDF_QC_UNTRANSLATED_PAGE,
+    UNTRANSLATED_PAGE_REVIEW_TEXT,
+    UNTRANSLATED_PAGE_SPOT_KIND,
     ReviewSpot,
     augment_watermark_ocr_rows,
     build_page_review,
     build_redrawn_verify_lines,
+    build_untranslated_patch_result,
     candidate_rank_score,
+    detect_untranslated_page,
     has_layout_completeness_issues,
     replace_mismatched_regions_by_ocr,
     review_issue_score,
@@ -81,9 +86,9 @@ class PdfImageGenerationMixin:
         # 内容被画小的那张图：重做一次，重做没拿到可用结果时就交这张（不能让一页
         # 能看的译图变成失败占位页）。
         shrunk_fallback: tuple[bytes, PageQualityResult] | None = None
-        # 重绘页数字/单位/自造句/版面结构核对没通过的候选：最多重绘 2 次（共最多 3 次尝试），
-        # 每轮先做 OCR 贴回与结构/数字复检，按四维分层评分 (结构缺陷, 关键缺失权重, 红标, 浅蓝) 择优，0 问题立即早停。
-        content_best: tuple[tuple[int, int, int, int], bytes, PageQualityResult, Any] | None = None
+        # 重绘页数字/单位/自造句/版面结构/整页未翻译核对没通过的候选：最多重绘 2 次（共最多 3 次尝试），
+        # 每轮按五维分层评分 (整页未翻译, 结构缺陷, 关键缺失权重, 红标, 浅蓝) 择优，0 问题立即早停。
+        content_best: tuple[tuple[int, int, int, int, int], bytes, PageQualityResult, Any] | None = None
         # 比例异常候选：先按重绘次数上限重画，全部用尽且没有任何正常比例候选时才走比例修正兜底。
         ratio_fallback: tuple[bytes, PageQualityResult] | None = None
         initial_quality_flags = list(page_record.quality_flags)
@@ -309,7 +314,7 @@ class PdfImageGenerationMixin:
                     final_patch_res = None
                 else:
                     score, cand_bytes, cand_quality, cand_patch, cand_feedback = evaluated
-                    if score == (0, 0, 0, 0):
+                    if score == (0, 0, 0, 0, 0):
                         # 贴回后 0 条问题：采用干净贴回图并立即提前停止
                         image_bytes = cand_bytes
                         quality = cand_quality
@@ -330,9 +335,10 @@ class PdfImageGenerationMixin:
                             )
                             attempt += 1
                             continue
-                        _, image_bytes, quality, final_patch_res = content_best
-                        last_quality = quality
-                        content_best = None
+                        best_score, image_bytes, quality, final_patch_res = content_best
+                        last_quality, content_best = quality, None
+                        if best_score[0] > 0:
+                            self._log("WARN", f"{self._page_log_prefix(page_record)}连续 {content_attempts} 次重绘均未完成翻译，{UNTRANSLATED_PAGE_REVIEW_TEXT}。")
             if quality.ok:
                 self._apply_quality_flags(page_record, quality)
             last_image_bytes = image_bytes
@@ -662,7 +668,9 @@ class PdfImageGenerationMixin:
             return accepted
 
         if content_best is not None and page_record.status != "success":
-            _, best_bytes, best_quality, best_patch = content_best
+            best_score, best_bytes, best_quality, best_patch = content_best
+            if best_score[0] > 0:
+                self._log("WARN", f"{self._page_log_prefix(page_record)}连续 {max(1, content_attempts)} 次重绘均未完成翻译，{UNTRANSLATED_PAGE_REVIEW_TEXT}。")
             accepted = self._accept_quality_fallback(
                 page_record,
                 (best_bytes, best_quality),
@@ -1048,8 +1056,8 @@ class PdfImageGenerationMixin:
         document_context: str,
         cache_key: tuple[str, int] | None,
         attempt: int,
-    ) -> tuple[tuple[int, int, int, int], bytes, PageQualityResult, Any, str] | None:
-        """对单轮重绘译图做贴回 + 版面结构/数字核对并分层计分；0 问题返回 None。"""
+    ) -> tuple[tuple[int, int, int, int, int], bytes, PageQualityResult, Any, str] | None:
+        """对单轮重绘译图做整页未翻译拦截 + 贴回 + 版面结构/数字核对并分层计分；0 问题返回 None。"""
         from core.formats.pdf.pdf_image_ocr_patch import (
             _box_valid,
             _has_unverified_ocr_numbers,
@@ -1058,6 +1066,21 @@ class PdfImageGenerationMixin:
         ocr_cache = getattr(self, "_redrawn_ocr_cache", None)
         cached = ocr_cache.get(cache_key) if (cache_key is not None and isinstance(ocr_cache, dict)) else None
         has_ocr_boxes = bool(cached and any(_box_valid(r.get("display_box")) for r in cached[0]))
+        target_lang = str(self._settings.pdf.target_lang or "zh")
+        src_img_path = _pit.Path(page_record.source_image_path) if page_record.source_image_path else None
+        cached_texts = (
+            [str(r.get("source_text") or "") for r in cached[0] if str(r.get("source_text") or "").strip()]
+            if cached is not None
+            else None
+        )
+        untranslated_issue = detect_untranslated_page(
+            source_texts=list(getattr(check_ctx, "source_texts", ()) or ()),
+            approved_targets=list(getattr(check_ctx, "approved_targets", ()) or ()),
+            redrawn_texts=cached_texts,
+            target_lang=target_lang,
+            source_image=src_img_path if (src_img_path is not None and src_img_path.is_file()) else None,
+            redrawn_image=image_bytes,
+        )
 
         unverified_found = bool(
             not verdict.has_issues and has_ocr_boxes and cached is not None
@@ -1067,12 +1090,11 @@ class PdfImageGenerationMixin:
             not verdict.has_issues and has_ocr_boxes and cached is not None
             and has_layout_completeness_issues(cached[0], cached[1], check_ctx, page_record.source_image_path or "")
         )
-        if not verdict.has_issues and not unverified_found and not layout_issue_found:
+        if not verdict.has_issues and not unverified_found and not layout_issue_found and untranslated_issue is None:
             return None
 
         hooks = self._inplace_hooks or self._page_text_hooks
         ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
-        src_img_path = _pit.Path(page_record.source_image_path) if page_record.source_image_path else None
         if ocr_reader is not None and has_ocr_boxes and src_img_path is not None and src_img_path.is_file():
             raw_tmp = translated_pages_dir / f".p{page_record.page_number:04d}_try{attempt}_raw.png"
             clean_tmp = translated_pages_dir / f".p{page_record.page_number:04d}_try{attempt}_clean.png"
@@ -1083,7 +1105,7 @@ class PdfImageGenerationMixin:
                 patch_res = replace_mismatched_regions_by_ocr(
                     src_img_path, raw_tmp, clean_tmp,
                     ocr_reader=ocr_reader, check_ctx=check_ctx,
-                    target_lang=str(self._settings.pdf.target_lang or "zh"),
+                    target_lang=target_lang,
                     document_context=document_context, page_number=int(page_record.page_number), attempts=attempt,
                 )
                 clean_bytes = clean_tmp.read_bytes() if clean_tmp.is_file() else image_bytes
@@ -1099,11 +1121,13 @@ class PdfImageGenerationMixin:
 
             if patch_res is not None and patch_res.applied:
                 score = candidate_rank_score(patch_res)
-                if score == (0, 0, 0, 0):
+                if score == (0, 0, 0, 0, 0):
                     return (score, clean_bytes, quality, patch_res, "")
                 flagged = _with_content_verdict(quality, verdict) if verdict.has_issues else quality
                 reasons = list(flagged.review_reasons)
-                if PDF_QC_NUMBER_MISMATCH not in reasons and (score[0] > 0 or score[2] > 0):
+                if score[0] > 0 and PDF_QC_UNTRANSLATED_PAGE not in reasons:
+                    reasons.append(PDF_QC_UNTRANSLATED_PAGE)
+                if PDF_QC_NUMBER_MISMATCH not in reasons and (score[1] > 0 or score[3] > 0):
                     reasons.append(PDF_QC_NUMBER_MISMATCH)
                 flagged = dataclasses.replace(flagged, review_reasons=reasons, review_message=patch_res.message or flagged.review_message)
                 only_pre_read = bool(patch_res.review_spots) and all(sp.kind == "pre_read_issue" for sp in patch_res.review_spots)
@@ -1114,11 +1138,25 @@ class PdfImageGenerationMixin:
                     fb = "Restore all missing table columns and page sections from the source page."
                 return (score, clean_bytes, flagged, patch_res, fb)
 
+        if untranslated_issue is not None:
+            untrans_patch = build_untranslated_patch_result(
+                untranslated_issue, pre_read_issues=list(getattr(check_ctx, "pre_read_issues", ()) or ()),
+                page_number=int(page_record.page_number), source_image_path=page_record.source_image_path or "", attempts=attempt, applied=False,
+            )
+            reasons = list(quality.review_reasons)
+            if PDF_QC_UNTRANSLATED_PAGE not in reasons:
+                reasons.append(PDF_QC_UNTRANSLATED_PAGE)
+            return (
+                candidate_rank_score(untrans_patch), image_bytes,
+                dataclasses.replace(quality, review_reasons=reasons, review_message=untrans_patch.message),
+                untrans_patch, untranslated_issue.feedback,
+            )
+
         flagged_quality = _with_content_verdict(quality, verdict)
         err_cnt = max(1, len(verdict.missing_numbers) + len(verdict.extra_numbers) + len(verdict.unit_issues) + len(verdict.invented_sentences))
         miss_w = sum(3 if (len("".join(c for c in str(t) if c.isdigit())) >= 5 or "." in strict_num_key(str(t))) else 1 for t in verdict.missing_numbers)
         crit_w = max(1, miss_w + 3 * len(verdict.unit_issues) + 3 * len(verdict.invented_sentences) + len(verdict.extra_numbers))
-        return ((len(verdict.invented_sentences), crit_w, err_cnt, 0), image_bytes, flagged_quality, None, verdict.retry_feedback if verdict.retryable else "")
+        return ((0, len(verdict.invented_sentences), crit_w, err_cnt, 0), image_bytes, flagged_quality, None, verdict.retry_feedback if verdict.retryable else "")
 
     def _record_generation_patch_result(
         self: PdfImageTranslationRunner, page_record: PdfPageRecord, page_source: str,
@@ -1140,8 +1178,9 @@ class PdfImageGenerationMixin:
         if missing_pre:
             pre_spots = [ReviewSpot(item, "请对照原文核对", item, None, "pre_read_issue", 0, "error", None, True) for item in missing_pre]
             pre_dicts = [{"id": 0, "severity": "error", "src_bbox": None, "src_uncertain": True, "dst_bbox": None, "src_text": item, "dst_text": "请对照原文核对"} for item in missing_pre]
-            spots = [dataclasses.replace(sp, index=idx) for idx, sp in enumerate([*pre_spots, *spots], 1)]
-            issues = [{**it, "id": idx} for idx, it in enumerate([*pre_dicts, *issues], 1)]
+            top_n = sum(1 for sp in spots if sp.kind == UNTRANSLATED_PAGE_SPOT_KIND)
+            spots = [dataclasses.replace(sp, index=idx) for idx, sp in enumerate([*spots[:top_n], *pre_spots, *spots[top_n:]], 1)]
+            issues = [{**it, "id": idx} for idx, it in enumerate([*issues[:top_n], *pre_dicts, *issues[top_n:]], 1)]
         if issues:
             page_record.ocr_patch_review_items = [sp.to_dict() for sp in spots]
             review = build_page_review(

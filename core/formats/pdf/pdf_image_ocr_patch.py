@@ -28,10 +28,11 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from io import BytesIO
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from core.formats.pdf.pdf_image_number_guard import (
     COMMA_PAIR_RE,
@@ -50,6 +51,7 @@ from core.formats.pdf.pdf_image_number_guard import (
     strict_num_key,
     verify_redrawn_page,
 )
+from core.text_language import FOREIGN, LATIN_TARGET_LANGS, TARGET, base_lang, classify_text_language, latin_language_scores, target_script_pattern
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +68,30 @@ MAX_VERTICAL_STRIP_WIDTH_RATIO = 0.12
 MAX_PATCH_BODY_ITEMS_OVERLAP = 3
 OVERSIZED_PATCH_REASON = "替换区域过大，已拒绝自动贴回，请人工核对"
 PRE_READ_REVIEW_DST_TEXT = "请对照原文核对"
+
+# ── 整页未翻译硬拦截常量（依据反馈 #43 复测与多语脚本密度） ──────────────────
+# 原页有效可译文字量下限（CJK 计 2，其余字母计 1；约 ≥12 汉字或 ≥24 字母），纯数字/纯图/短代码页免误报。
+UNTRANSLATED_MIN_SOURCE_TRANSLATABLE_UNITS = 24
+# 源页目标语文字占比 ≥50% 时视作源/目标同语种页，豁免拦截。
+UNTRANSLATED_SAME_LANG_SOURCE_RATIO = 0.50
+# 非拉丁目标语译图占比下限：正常译页通常 ≥25%，未译原页为 0%（容忍个别 OCR 误认仍远低于 8%）。
+UNTRANSLATED_TARGET_SCRIPT_RATIO_FLOOR = 0.08
+# 像素灰度平均绝对差上限（0–255 刻度，256px 采样）：反馈 #43 未译原页实测约 5.2/255，取 10.0 兼容重压缩；
+# 同步要求前景墨迹区（<220）平均差 ≤32.0，防止大片白底少字已译页误判。
+UNTRANSLATED_PIXEL_MAD_THRESHOLD = 10.0
+UNTRANSLATED_INK_MAD_THRESHOLD = 32.0
+UNTRANSLATED_PIXEL_SAMPLE_EDGE = 256
+# 拉丁语系跨语互译（如 en↔fr）文本归一化相似度 ≥0.85 且译文仍为外语时判未翻译。
+UNTRANSLATED_TEXT_SIMILARITY_FLOOR = 0.85
+UNTRANSLATED_PAGE_SPOT_KIND = "untranslated_page"
+UNTRANSLATED_PAGE_REVIEW_SRC_TEXT = "整页未翻译"
+UNTRANSLATED_PAGE_REVIEW_TEXT = "本页模型未完成翻译，请单页重译"
+PDF_QC_UNTRANSLATED_PAGE = "untranslated_page"
+
+_URL_EMAIL_STRIP_RE = re.compile(r"(?:https?://|www\.)\S+|\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b|\b[A-Za-z0-9-]+\.(?:com|org|net|gov|edu|io|kw|cn|fr|uk)\b(?:\.[A-Za-z]{2,})*", re.IGNORECASE)
+_GLUED_ALNUM_CODE_RE = re.compile(r"[A-Za-zÀ-ÿ]+\d+[A-Za-zÀ-ÿ\d]*|\d+[A-Za-zÀ-ÿ]+[A-Za-zÀ-ÿ\d]*")
+_CJK_UNIT_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]")
+_LATIN_WORD_TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ]+")
 _NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,/:]\d+)*")
 _NON_ALNUM_RE = re.compile(r"[^\w\u3400-\u9fff\u0600-\u06ff]+")
 _RTL_CHAR_RE = re.compile(r"[\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
@@ -275,6 +301,17 @@ class LayoutIssue:
     src_box: tuple[float, float, float, float] | None = None
     dst_box: tuple[float, float, float, float] | None = None
     severe: bool = True
+
+
+@dataclass(frozen=True)
+class UntranslatedPageIssue:
+    """整页未翻译硬拦截结论（译图目标语占比过低，或译图与原图几乎相同）。"""
+
+    reason: str  # "low_target_language_ratio" | "near_identical_pixels" | "both"
+    detail: str
+    feedback: str
+    target_ratio: float | None = None
+    pixel_mad: float | None = None
 
 
 @dataclass
@@ -3592,6 +3629,163 @@ def has_layout_completeness_issues(
     return bool(check_layout_completeness(src_items, red_items, source_size=src_sz, redrawn_size=ocr_size))
 
 
+def _translatable_text_stats(texts: Sequence[str]) -> tuple[str, int, int, int]:
+    """提取可译文本并统计：(清洗后文本, CJK 单位数, 其他非拉丁字母数, 有效拉丁字母数)。"""
+    cleaned = _GLUED_ALNUM_CODE_RE.sub(" ", _URL_EMAIL_STRIP_RE.sub(" ", " ".join(str(t or "") for t in texts)))
+    cjk_units = 2 * len(_CJK_UNIT_RE.findall(cleaned))
+    latin_units = sum(len(w) for w in _LATIN_WORD_TOKEN_RE.findall(cleaned) if len(w) >= 2 and not (w.isupper() and len(w) <= 3))
+    other_non_latin = sum(1 for ch in _LATIN_WORD_TOKEN_RE.sub(" ", _CJK_UNIT_RE.sub(" ", cleaned)) if ch.isalpha())
+    return cleaned, cjk_units, other_non_latin, latin_units
+
+
+def _open_grayscale_image(image_or_path: Image.Image | Path | str | bytes | None) -> Image.Image | None:
+    if image_or_path is None:
+        return None
+    try:
+        if isinstance(image_or_path, Image.Image):
+            return image_or_path.convert("L")
+        src: Any = BytesIO(image_or_path) if isinstance(image_or_path, (bytes, bytearray)) else Path(image_or_path)
+        if isinstance(src, Path) and not src.is_file():
+            return None
+        with Image.open(src) as im:
+            return im.convert("L")
+    except Exception as exc:  # noqa: BLE001 - unreadable image skips pixel diff check
+        logger.debug(f"[PDF 未翻译检测] 读取灰度图失败：{exc!r}")
+        return None
+
+
+def _compute_image_pixel_diff(
+    source_image: Image.Image | Path | str | bytes | None, redrawn_image: Image.Image | Path | str | bytes | None,
+    *, sample_edge: int = UNTRANSLATED_PIXEL_SAMPLE_EDGE,
+) -> tuple[float, float | None] | None:
+    """计算源图与译图缩放至同尺寸后的全图灰度平均差与前景墨迹区（<220）平均差（0–255 刻度）。"""
+    src_gray, red_gray = _open_grayscale_image(source_image), _open_grayscale_image(redrawn_image)
+    if src_gray is None or red_gray is None:
+        return None
+    sw, sh = src_gray.size
+    if sw <= 0 or sh <= 0 or red_gray.size[0] <= 0 or red_gray.size[1] <= 0:
+        return None
+    scale = min(1.0, float(sample_edge) / float(max(sw, sh)))
+    tw, th = max(1, round(sw * scale)), max(1, round(sh * scale))
+    s_small, r_small = src_gray.resize((tw, th), Image.Resampling.BILINEAR), red_gray.resize((tw, th), Image.Resampling.BILINEAR)
+    diff_im = ImageChops.difference(s_small, r_small)
+    hist = diff_im.histogram()[:256]
+    total_px = sum(hist)
+    if total_px <= 0:
+        return None
+    whole_mad = sum(val * cnt for val, cnt in enumerate(hist)) / float(total_px)
+    ink_vals = [dv for sv, rv, dv in zip(s_small.tobytes(), r_small.tobytes(), diff_im.tobytes(), strict=True) if sv < 220 or rv < 220]
+    return whole_mad, (sum(ink_vals) / float(len(ink_vals)) if len(ink_vals) >= 32 else None)
+
+
+def detect_untranslated_page(
+    *, source_texts: Sequence[str], approved_targets: Sequence[str] = (), redrawn_texts: Sequence[str] | None = None,
+    target_lang: str = "zh", source_lang: str = "",
+    source_image: Image.Image | Path | str | bytes | None = None, redrawn_image: Image.Image | Path | str | bytes | None = None,
+) -> UntranslatedPageIssue | None:
+    """硬拦截「整页未翻译」：目标语言文字占比过低或译图与原图几乎相同；纯数字/纯图/同语种页免误报。"""
+    target_code = base_lang(target_lang or "zh")
+    if source_lang and base_lang(source_lang) == target_code:
+        return None
+    src_cleaned, src_cjk, src_other, src_latin = _translatable_text_stats(source_texts)
+    src_total = src_cjk + src_other + src_latin
+    if src_total < UNTRANSLATED_MIN_SOURCE_TRANSLATABLE_UNITS:
+        return None
+
+    target_pat = target_script_pattern(target_lang or "zh")
+    target_re = re.compile(target_pat) if target_pat else None
+    if approved_targets and target_re is not None:
+        app_cleaned = _translatable_text_stats(approved_targets)[0]
+        if not target_re.search(app_cleaned):
+            s_cmp, a_cmp = re.sub(r"\s+", " ", src_cleaned).strip().casefold(), re.sub(r"\s+", " ", app_cleaned).strip().casefold()
+            if s_cmp and a_cmp and SequenceMatcher(None, s_cmp, a_cmp).ratio() >= UNTRANSLATED_TEXT_SIMILARITY_FLOOR:
+                return None
+
+    has_dst_text = redrawn_texts is not None and any(str(t or "").strip() for t in redrawn_texts)
+    dst_cleaned, dst_cjk, dst_other, dst_latin = _translatable_text_stats(redrawn_texts or ()) if has_dst_text else ("", 0, 0, 0)
+    dst_total = dst_cjk + dst_other + dst_latin
+    target_ratio: float | None = None
+    low_target_ratio, ocr_confirms_translated = False, False
+
+    if target_re is not None:
+        t_weight = 2 if target_code in {"zh", "ja", "ko"} else 1
+        src_target_units = len(target_re.findall(src_cleaned)) * t_weight
+        src_foreign_units = max(0, src_total - src_target_units)
+        if src_foreign_units < UNTRANSLATED_MIN_SOURCE_TRANSLATABLE_UNITS or (src_target_units / float(src_total)) >= UNTRANSLATED_SAME_LANG_SOURCE_RATIO:
+            return None
+        if has_dst_text:
+            target_ratio = (len(target_re.findall(dst_cleaned)) * t_weight) / float(max(src_foreign_units, dst_total))
+            low_target_ratio = target_ratio < UNTRANSLATED_TARGET_SCRIPT_RATIO_FLOOR
+            ocr_confirms_translated = not low_target_ratio
+    elif target_code in LATIN_TARGET_LANGS:
+        src_non_latin = src_cjk + src_other
+        if src_non_latin < src_total * 0.20:
+            scores = latin_language_scores(src_cleaned)
+            t_score, other_best = scores.get(target_code, 0), max((v for k, v in scores.items() if k != target_code), default=0)
+            if classify_text_language(src_cleaned, target_lang) == TARGET or (t_score >= 2 and t_score >= other_best):
+                return None
+        if has_dst_text:
+            if src_non_latin >= UNTRANSLATED_MIN_SOURCE_TRANSLATABLE_UNITS:
+                target_ratio = dst_latin / float(max(src_non_latin, dst_total))
+                low_target_ratio = target_ratio < UNTRANSLATED_TARGET_SCRIPT_RATIO_FLOOR
+                ocr_confirms_translated = not low_target_ratio
+            else:
+                s_w, d_w = " ".join(_LATIN_WORD_TOKEN_RE.findall(src_cleaned.casefold())), " ".join(_LATIN_WORD_TOKEN_RE.findall(dst_cleaned.casefold()))
+                sim = SequenceMatcher(None, s_w, d_w).ratio() if (len(s_w) >= 20 and len(d_w) >= 20) else 0.0
+                low_target_ratio = sim >= UNTRANSLATED_TEXT_SIMILARITY_FLOOR and classify_text_language(dst_cleaned, target_lang) == FOREIGN
+                ocr_confirms_translated = (sim < UNTRANSLATED_TEXT_SIMILARITY_FLOOR) or (classify_text_language(dst_cleaned, target_lang) == TARGET)
+    else:
+        return None
+
+    pixel_mad: float | None = None
+    near_identical = False
+    if not ocr_confirms_translated and source_image is not None and redrawn_image is not None:
+        if (pix := _compute_image_pixel_diff(source_image, redrawn_image)) is not None:
+            pixel_mad = pix[0]
+            near_identical = pix[0] <= UNTRANSLATED_PIXEL_MAD_THRESHOLD and (pix[1] is None or pix[1] <= UNTRANSLATED_INK_MAD_THRESHOLD)
+    if not low_target_ratio and not near_identical:
+        return None
+
+    reason = "both" if (low_target_ratio and near_identical) else ("low_target_language_ratio" if low_target_ratio else "near_identical_pixels")
+    parts: list[str] = []
+    if low_target_ratio:
+        parts.append(f"目标语言文字占比 {target_ratio:.1%}（低于 {UNTRANSLATED_TARGET_SCRIPT_RATIO_FLOOR:.0%}）" if target_ratio is not None else "译图正文几乎与原文一致且未译成目标语言")
+    if near_identical and pixel_mad is not None:
+        parts.append(f"译图与原图几乎相同（像素平均差 {pixel_mad:.1f}/255）")
+    t_lbl = str(target_lang or "target language").strip()
+    fb = (
+        f"CRITICAL: The previous output was NOT translated into {t_lbl} (it kept the source language or copied the source image). "
+        f"Translate ALL visible text on the page into {t_lbl} while preserving all original numbers, columns, and layout."
+    )
+    return UntranslatedPageIssue(reason, "，且".join(parts), fb, target_ratio, pixel_mad)
+
+
+def build_untranslated_patch_result(
+    issue: UntranslatedPageIssue, *, pre_read_issues: Sequence[str] = (), page_number: int = 0,
+    page_label: str = "", source_image_path: Path | str = "", output_path: Path | str = "",
+    attempts: int = 1, applied: bool = True,
+) -> OcrPatchResult:
+    """为「整页未翻译」候选构造置顶红标复核结论与重试指令。"""
+    top_spot = ReviewSpot(
+        UNTRANSLATED_PAGE_REVIEW_SRC_TEXT, UNTRANSLATED_PAGE_REVIEW_TEXT, issue.detail or UNTRANSLATED_PAGE_REVIEW_TEXT,
+        None, UNTRANSLATED_PAGE_SPOT_KIND, 0, "error", None, True,
+    )
+    numbered_spots, review_issues = _build_review_issues(
+        [top_spot, *_pre_read_issue_spots(pre_read_issues)],
+        source_items=(), redrawn_items=(), ops=(), source_size=(0, 0), dst_size=(0, 0),
+    )
+    page_review = build_page_review(
+        source_page=page_number, label=page_label, src_image=source_image_path,
+        dst_image=output_path, issues=review_issues, attempts=attempts,
+    )
+    msg = f"{UNTRANSLATED_PAGE_REVIEW_TEXT}（{issue.detail}）" if issue.detail else UNTRANSLATED_PAGE_REVIEW_TEXT
+    return OcrPatchResult(
+        applied=applied, recheck_passed=False, patched_image_path=str(output_path) if output_path else "",
+        review_spots=numbered_spots, review_issues=review_issues, page_review=page_review,
+        retry_feedback=issue.feedback, message=msg,
+    )
+
+
 def review_issue_score(issues: Sequence[dict[str, Any]]) -> tuple[int, int]:
     """按严重度计分：(红色 error 条数, 浅蓝 check 条数)，越小越好。"""
     red = sum(1 for item in issues if str(item.get("severity") or "error") == "error")
@@ -3600,20 +3794,23 @@ def review_issue_score(issues: Sequence[dict[str, Any]]) -> tuple[int, int]:
 
 def candidate_rank_score(
     patch_res_or_spots: OcrPatchResult | Sequence[ReviewSpot] | None, issues: Sequence[dict[str, Any]] | None = None
-) -> tuple[int, int, int, int]:
-    """重绘选版四维分层打分（越小越好）：(严重结构缺陷数, 关键缺失权重, 红标数, 浅蓝核对数)。"""
+) -> tuple[int, int, int, int, int]:
+    """重绘选版五维分层打分（越小越好）：(整页未翻译标记, 严重结构缺陷数, 关键缺失权重, 红标数, 浅蓝核对数)。"""
     if isinstance(patch_res_or_spots, OcrPatchResult):
         spots: Sequence[ReviewSpot] = patch_res_or_spots.review_spots
         raw_issues = issues if issues is not None else (patch_res_or_spots.review_issues or (list(patch_res_or_spots.page_review.get("issues", ())) if patch_res_or_spots.page_review else []))
     else:
         spots, raw_issues = patch_res_or_spots or (), issues or ()
     red_cnt, check_cnt = review_issue_score(raw_issues) if raw_issues else (sum(1 for sp in spots if sp.severity != "cosmetic"), sum(1 for sp in spots if sp.severity == "cosmetic"))
-    severe_cnt, crit_weight = 0, 0
+    untranslated_flag, severe_cnt, crit_weight = 0, 0, 0
     if spots:
         for sp in spots:
             if sp.severity == "cosmetic":
                 continue
-            if sp.kind in _LAYOUT_SEVERE_KINDS or sp.kind == "invented_sentence":
+            if sp.kind == UNTRANSLATED_PAGE_SPOT_KIND:
+                untranslated_flag = 1
+                crit_weight += 3
+            elif sp.kind in _LAYOUT_SEVERE_KINDS or sp.kind == "invented_sentence":
                 severe_cnt += 1
                 crit_weight += 3
             elif sp.kind == "missing_number":
@@ -3626,12 +3823,15 @@ def candidate_rank_score(
             if str(item.get("severity") or "error") != "error":
                 continue
             stxt, dtxt = str(item.get("src_text") or ""), str(item.get("dst_text") or "")
-            if stxt == "（原文无此句）" or "建议单页重译" in dtxt:
+            if stxt == UNTRANSLATED_PAGE_REVIEW_SRC_TEXT or UNTRANSLATED_PAGE_REVIEW_TEXT in dtxt:
+                untranslated_flag = 1
+                crit_weight += 3
+            elif stxt == "（原文无此句）" or "建议单页重译" in dtxt:
                 severe_cnt += 1
                 crit_weight += 3
             else:
                 crit_weight += 3 if (dtxt == "（缺失）" and (len(_digits_only(stxt)) >= 5 or "." in strict_num_key(stxt))) else 1
-    return (severe_cnt, crit_weight, red_cnt, check_cnt)
+    return (untranslated_flag, severe_cnt, crit_weight, red_cnt, check_cnt)
 
 
 def _infer_page_label(check_ctx: PageTextCheckContext | None, redrawn_items: Sequence[OcrItem] = ()) -> str:
@@ -3669,7 +3869,7 @@ def _resolve_source_region(
     coord_mapper: _CoordMapper | None = None,
 ) -> tuple[tuple[float, float, float, float] | None, bool, str]:
     """定位源图位置：已有 OCR 配对 src_uncertain=False；否则按同标签/同行/相近文字猜测（True）；无匹配则 None。"""
-    if spot.kind in {"invented_sentence", "pre_read_issue"}:
+    if spot.kind in {"invented_sentence", "pre_read_issue", UNTRANSLATED_PAGE_SPOT_KIND}:
         return (None, True, "")
     if spot.kind == "oversized_patch":
         return (spot.src_box_px, False, "") if (_is_valid_rect(spot.src_box_px) and not spot.src_uncertain) else (None, True, "")
@@ -3830,7 +4030,7 @@ def _build_review_issues(
         issues.append({
             "id": idx, "severity": "check" if sev_spot == "cosmetic" else "error",
             "src_bbox": src_bbox, "src_uncertain": sunc,
-            "dst_bbox": _round_bbox(dbox, dst_size) if dbox is not None else (None if sp.kind == "pre_read_issue" else [0.0, 0.0, 0.0, 0.0]),
+            "dst_bbox": _round_bbox(dbox, dst_size) if dbox is not None else (None if sp.kind in {"pre_read_issue", UNTRANSLATED_PAGE_SPOT_KIND} else [0.0, 0.0, 0.0, 0.0]),
             "src_text": str(src_text), "dst_text": str(sp.printed_value),
         })
     return numbered, issues
@@ -4085,6 +4285,21 @@ def replace_mismatched_regions_by_ocr(
     redrawn_logical = _build_logical_sentence_lines(redrawn_items, redrawn_im.size[0])
     redrawn_lines = [it.vertical_unit_text or it.text for it in redrawn_items if not it.is_watermark]
     redrawn_lines.extend(ltxt for ltxt, _ in redrawn_logical if ltxt not in redrawn_lines)
+
+    # 1b. 整页未翻译硬拦截：目标语文字占比过低或译图与原图几乎相同 -> 跳过无效贴回，置顶红标并要求重绘
+    untrans_src = list(dict.fromkeys([*source_texts, *(it.text for it in source_items if not it.is_watermark and it.text.strip())]))
+    if (untrans_issue := detect_untranslated_page(
+        source_texts=untrans_src, approved_targets=approved_targets, redrawn_texts=redrawn_lines,
+        target_lang=target_lang, source_image=source_im, redrawn_image=redrawn_im,
+    )) is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        redrawn_im.save(out_path, format="PNG")
+        return build_untranslated_patch_result(
+            untrans_issue, pre_read_issues=pre_read_issues, page_number=page_number,
+            page_label=page_label or _infer_page_label(check_ctx, source_items),
+            source_image_path=src_path, output_path=out_path, attempts=attempts, applied=True,
+        )
+
     initial_verdict = verify_redrawn_page(
         source_texts=source_texts,
         approved_targets=approved_targets,
@@ -4446,7 +4661,7 @@ def process_image_page_with_retries(
     """单页「贴回 + 核对 + 最多重绘 2 次择优」，返回干净页路径与可选 PageReview（0 问题早停且不返 PageReview）。"""
     src_path, out_path = Path(source_image_path), Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    best: tuple[tuple[int, int, int, int], tuple[int, int], Path, OcrPatchResult] | None = None
+    best: tuple[tuple[int, int, int, int, int], tuple[int, int], Path, OcrPatchResult] | None = None
     temp_files: list[Path] = []
     attempts_run, last_feedback = 0, ""
 
@@ -4487,13 +4702,16 @@ def process_image_page_with_retries(
         )
         produced = Path(patch_res.patched_image_path) if patch_res.patched_image_path else candidate_path
         rank_score = candidate_rank_score(patch_res)
-        simple_score = (rank_score[2], rank_score[3])
+        simple_score = (rank_score[3], rank_score[4])
         if best is None or rank_score < best[0]:
             best = (rank_score, simple_score, produced, patch_res)
         last_feedback = patch_res.retry_feedback or patch_res.message
         only_pre_read = bool(patch_res.review_spots) and all(sp.kind == "pre_read_issue" for sp in patch_res.review_spots)
-        if rank_score == (0, 0, 0, 0) or (not patch_res.retry_feedback and only_pre_read):
+        if rank_score == (0, 0, 0, 0, 0) or (not patch_res.retry_feedback and only_pre_read):
             break
+
+    if best is not None and best[0][0] > 0:
+        logger.warning(f"[PDF 重绘重试] 第 {source_page} 页连续 {attempts_run} 次重绘均未完成翻译：{UNTRANSLATED_PAGE_REVIEW_TEXT}")
 
     total_attempts = max(attempts_run, int(initial_attempts) - 1 + attempts_run) if attempts_run else max(1, int(initial_attempts))
     winner_src = best[2] if (best is not None and best[2].is_file()) else Path(initial_redrawn_path)

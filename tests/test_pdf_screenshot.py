@@ -422,8 +422,16 @@ class ScreenshotTaskTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         png = Path(tmp.name) / "chat.png"
         boxes = _screenshot(png)
-        # 文本翻译一个字都没译出来：交给图像模型
-        runner, record, client = self._run(png, self._hooks(boxes, 1000, translate=lambda texts, _p, **_k: {}))
+        # 文本翻译一个字都没译出来：交给图像模型；假 OCR 桩对原图返回法文、对图像模型返回的译图（纯白测试图）返回已译中文
+        src_reader = _reader(boxes, 1000)
+        dst_reader = _reader({ZH.get(t, t): box for t, box in boxes.items()}, 1000)
+
+        def _split_reader(gray, progress=None, **kw):
+            return dst_reader(gray, progress, **kw) if gray.getextrema() == (255, 255) else src_reader(gray, progress, **kw)
+
+        hooks = self._hooks(boxes, 1000, translate=lambda texts, _p, **_k: {})
+        hooks.ocr_reader = _split_reader
+        runner, record, client = self._run(png, hooks)
         self.assertEqual(len(client.calls), 1)
         self.assertEqual(record.pages[0].status, "success")
         self.assertIn("改用图像翻译模型", record.pages[0].route_note)
