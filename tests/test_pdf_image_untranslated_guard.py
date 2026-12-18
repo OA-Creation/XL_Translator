@@ -472,6 +472,48 @@ class UntranslatedRedrawGuardTests(unittest.TestCase):
         self.assertEqual(page2.quality_flags, [])
         self.assertEqual(reviews2, [])
 
+    def test_residual_chinese_sentence_triggers_retry_and_clean_english_wins(self) -> None:
+        size = (1200, 1600)
+        zh_src_rows = [
+            {"source_text": "北方复合材料实验室检测报告", "display_box": [240, 100, 960, 136]},
+            {"source_text": "报告编号：NS-2026-44108", "display_box": [140, 200, 540, 232]},
+            {"source_text": "检验项目：拉伸强度与耐候性", "display_box": [140, 320, 760, 354]},
+            {"source_text": "备注", "display_box": [120, 820, 220, 854]},
+            {"source_text": "注：耐候性老化试验按委托方提供的工况时长执行。", "display_box": [260, 820, 1040, 854]},
+            {"source_text": "签发日期：2026年5月12日", "display_box": [660, 1240, 1040, 1274]},
+        ]
+        en_with_residual_rows = [
+            {"source_text": "Northstar Composite Lab Test Report", "display_box": [240, 100, 960, 136]},
+            {"source_text": "Report No: NS-2026-44108", "display_box": [140, 200, 540, 232]},
+            {"source_text": "Test Items: Tensile Strength and Weathering", "display_box": [140, 320, 780, 354]},
+            {"source_text": "Remarks", "display_box": [120, 820, 240, 854]},
+            {"source_text": "注：耐候性老化试验按委托方提供的工况时长执行。", "display_box": [260, 820, 1040, 854]},
+            {"source_text": "Date of Issue: May 12, 2026", "display_box": [660, 1240, 1040, 1274]},
+        ]
+        en_clean_rows = [
+            {**r, "source_text": "Note: Weathering aging tests were performed per client duration."}
+            if "耐候性老化试验" in r["source_text"]
+            else dict(r)
+            for r in en_with_residual_rows
+        ]
+        src_png = _draw_fictional_page_png(size, (248, 248, 248), zh_src_rows, tag_pixel=(240, 240, 240))
+        cand1_png = _draw_fictional_page_png(size, (248, 248, 248), en_with_residual_rows, tag_pixel=(120, 120, 120))
+        cand2_png = _draw_fictional_page_png(size, (248, 248, 248), en_clean_rows, tag_pixel=(30, 30, 30))
+
+        calls, page, reviews, _logs, chosen_tag = self._run_page_attempts(
+            size=size,
+            src_bytes=src_png,
+            outcomes=[cand1_png, cand2_png],
+            src_rows=zh_src_rows,
+            rows_by_tag_r=[(200, zh_src_rows), (90, en_with_residual_rows), (0, en_clean_rows)],
+            target_lang="en",
+            approved_targets=[r["source_text"] for r in en_clean_rows],
+        )
+        self.assertEqual(len(calls), 2, "residual Chinese line must trigger retry instead of silently passing")
+        self.assertEqual(chosen_tag, (30, 30, 30), "clean English retry must beat candidate with residual Chinese")
+        self.assertEqual(reviews, [], f"clean winning candidate should have 0 review issues, got {reviews}")
+        self.assertFalse(page.route_review)
+
 
 class UntranslatedDetectorAndRankScoreUnitTests(unittest.TestCase):
     def test_candidate_rank_score_untranslated_always_loses_to_translated(self) -> None:
@@ -651,6 +693,194 @@ class UntranslatedDetectorAndRankScoreUnitTests(unittest.TestCase):
             assert res.page_review is not None
             self.assertEqual(res.page_review["issues"][0]["dst_text"], _EXPECTED_UNTRANSLATED_NOTICE)
             self.assertTrue(any(_EXPECTED_UNTRANSLATED_NOTICE in msg for msg in captured.output))
+
+    def test_residual_chinese_sentence_and_date_field_flagged_severe_and_ranked_lower(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import (
+            OcrItem,
+            RESIDUAL_SOURCE_SPOT_KIND,
+            ReviewSpot,
+            candidate_rank_score,
+            detect_residual_source_blocks,
+        )
+
+        size = (1200, 1600)
+        # 构造带红色印章压住「签发日期」以及正文表格备注行残留中文句的合成译图
+        red_im = Image.new("RGB", size, (250, 250, 250))
+        rd = ImageDraw.Draw(red_im)
+        # 红章压在签发日期上方（按 section 六 item 3 选项 1，签发日期仍须纳入校验）
+        rd.ellipse([660, 1180, 960, 1340], outline=(215, 45, 45), width=8)
+        rd.rectangle([680, 1245, 950, 1278], fill=(215, 45, 45))
+
+        items = [
+            OcrItem("Report No: NS-2026-44108", (140.0, 140.0, 520.0, 172.0), numbers=("2026", "44108")),
+            OcrItem("Remarks", (120.0, 820.0, 240.0, 852.0)),
+            # 故意标为 is_watermark=True 以验证贴回后残留检测绝不因 is_watermark 跳过正文行
+            OcrItem(
+                "注：耐候性老化试验按委托方提供的工况时长执行。",
+                (260.0, 820.0, 1020.0, 854.0),
+                is_watermark=True,
+            ),
+            OcrItem("签发日期：二〇二六年五月十二日", (680.0, 1245.0, 950.0, 1278.0)),
+        ]
+        spots = detect_residual_source_blocks(
+            items,
+            img_size=size,
+            target_lang="en",
+            source_texts=[
+                "报告编号：NS-2026-44108",
+                "备注",
+                "注：耐候性老化试验按委托方提供的工况时长执行。",
+                "签发日期：二〇二六年五月十二日",
+            ],
+            approved_targets=[
+                "Report No: NS-2026-44108",
+                "Remarks",
+                "Note: Weathering aging tests were performed according to the duration specified by the client.",
+                "Date of Issue: May 12, 2026",
+            ],
+            redrawn_image=red_im,
+        )
+        self.assertGreaterEqual(len(spots), 2, spots)
+        self.assertTrue(all(sp.kind == RESIDUAL_SOURCE_SPOT_KIND and sp.severity == "error" for sp in spots))
+        joined_printed = "\n".join(sp.printed_value for sp in spots)
+        self.assertIn("耐候性老化试验", joined_printed)
+        self.assertIn("签发日期", joined_printed)
+
+        # 选版打分：含 1 条局部源语言残留（severe_cnt=1）必须严格劣于仅有 1 条普通非严重红标的候选
+        residual_score = candidate_rank_score([spots[0]])
+        minor_score = candidate_rank_score([ReviewSpot("12", "13", "minor", kind="extra_number", severity="error")])
+        self.assertGreaterEqual(residual_score[1], 1, residual_score)
+        self.assertGreater(residual_score, minor_score)
+
+    def test_seal_edge_riding_fragment_ring_text_and_signature_not_flagged(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import (
+            OcrItem,
+            detect_residual_source_blocks,
+            replace_mismatched_regions_by_ocr,
+        )
+
+        size = (1200, 1600)
+        red_im = Image.new("RGB", size, (250, 250, 250))
+        rd = ImageDraw.Draw(red_im)
+        # 圆形红章外圈环字区域
+        rd.ellipse([780, 1080, 960, 1260], outline=(215, 45, 45), width=10)
+        rd.rectangle([800, 1140, 940, 1180], fill=(215, 45, 45))
+        # 右边缘骑缝章残字
+        rd.rectangle([1135, 760, 1190, 920], fill=(210, 50, 50))
+        # 正文与签字栏深黑像素
+        rd.rectangle([140, 180, 560, 212], fill=(24, 24, 24))
+        rd.rectangle([140, 320, 860, 354], fill=(24, 24, 24))
+        rd.rectangle([700, 1410, 850, 1442], fill=(24, 24, 24))
+        rd.rectangle([865, 1410, 960, 1442], fill=(24, 24, 24))
+
+        items = [
+            OcrItem("Report No: NS-2026-44108", (140.0, 180.0, 560.0, 212.0), numbers=("2026", "44108")),
+            OcrItem("All test parameters conform to the technical specification.", (140.0, 320.0, 860.0, 354.0)),
+            # 页边旋转骑缝章残字
+            OcrItem("检验骑缝章", (1135.0, 760.0, 1190.0, 920.0), rotation=90),
+            # 页边横向短残字
+            OcrItem("检测专用", (1120.0, 620.0, 1190.0, 654.0)),
+            # 红色公章外圈环字
+            OcrItem("质检专用章", (800.0, 1140.0, 940.0, 1180.0)),
+            # 页尾手写签名（紧邻 Approved by: 标签）
+            OcrItem("Approved by:", (700.0, 1410.0, 850.0, 1442.0)),
+            OcrItem("林志远", (865.0, 1410.0, 960.0, 1442.0)),
+        ]
+        spots = detect_residual_source_blocks(
+            items,
+            img_size=size,
+            target_lang="en",
+            source_texts=["报告编号：NS-2026-44108", "所有检验参数符合技术规范要求。"],
+            approved_targets=[
+                "Report No: NS-2026-44108",
+                "All test parameters conform to the technical specification.",
+                "Approved by:",
+            ],
+            redrawn_image=red_im,
+        )
+        self.assertEqual(spots, [], f"seal fragments and handwritten signatures must be exempt, got {spots}")
+
+        # 同时验证 replace_mismatched_regions_by_ocr 整链 0 误报
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_im = Image.new("RGB", size, (250, 250, 250))
+            ImageDraw.Draw(src_im).rectangle([2, 2, 14, 14], fill=(10, 10, 10))
+            p_src, p_red, p_out = root / "s.png", root / "r.png", root / "o.png"
+            src_im.save(p_src)
+            red_im.save(p_red)
+            src_rows = [
+                {"source_text": "报告编号：NS-2026-44108", "display_box": [140, 180, 560, 212]},
+                {"source_text": "所有检验参数符合技术规范要求。", "display_box": [140, 320, 860, 354]},
+            ]
+            red_rows = [
+                {"source_text": it.text, "display_box": list(it.box), "display_rotation": it.rotation}
+                for it in items
+            ]
+
+            def fake_ocr(gray: Image.Image, _progress=None, **_kw):
+                sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+                rows = src_rows if int(gray.getpixel((6, 6))) < 100 else red_rows
+                return [
+                    {
+                        **r,
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=[r["source_text"] for r in src_rows],
+                approved_targets=[
+                    "Report No: NS-2026-44108",
+                    "All test parameters conform to the technical specification.",
+                    "Approved by:",
+                ],
+                source_boxes=src_rows,
+                source_box_page_size=(float(size[0]), float(size[1])),
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                p_src, p_red, p_out, ocr_reader=fake_ocr, check_ctx=ctx, target_lang="en", page_number=7
+            )
+            self.assertTrue(res.recheck_passed, res.review_spots)
+            self.assertEqual(res.review_spots, [])
+
+    def test_en_to_zh_kept_english_company_address_not_flagged_as_residual(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import (
+            OcrItem,
+            detect_residual_source_blocks,
+            has_residual_source_blocks,
+        )
+
+        size = (1200, 1600)
+        en_address = "Northstar Polymer Materials Trading Limited Industrial Park West Avenue"
+        items = [
+            OcrItem("出口检验报告", (240.0, 100.0, 760.0, 136.0)),
+            OcrItem("报告编号：NS-2026-44108", (140.0, 200.0, 540.0, 232.0), numbers=("2026", "44108")),
+            OcrItem(en_address, (140.0, 320.0, 1040.0, 354.0)),
+        ]
+        ctx = PageTextCheckContext(
+            source_texts=["Export Test Report", "Report No: NS-2026-44108", en_address],
+            approved_targets=["出口检验报告", "报告编号：NS-2026-44108", "北方聚合物材料贸易有限公司"],
+            has_ocr_source=True,
+        )
+        self.assertEqual(
+            detect_residual_source_blocks(
+                items,
+                img_size=size,
+                target_lang="zh",
+                source_texts=ctx.source_texts,
+                approved_targets=ctx.approved_targets,
+            ),
+            [],
+        )
+        rows = [{"source_text": it.text, "display_box": list(it.box)} for it in items]
+        self.assertFalse(has_residual_source_blocks(rows, size, ctx, target_lang="zh"))
 
 
 if __name__ == "__main__":
