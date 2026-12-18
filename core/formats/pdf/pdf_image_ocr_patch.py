@@ -3993,8 +3993,27 @@ def _analyze_table_body(
                 empty_gap = chain[j + 1][0] - chain[j][1]
                 c_dist = ((chain[j + 1][0] + chain[j + 1][1]) - (chain[j][0] + chain[j][1])) * 0.5
                 if empty_gap >= max(0.16 * table_w, 1.75 * med_pitch) and c_dist >= 2.2 * med_pitch:
-                    extra_cols += 1
+                    # 空洞宽到可容纳多列（如「单位」「单价」两列同被水印遮挡）时按中位列距补计，最多 3 列
+                    extra_cols += max(1, min(3, round(c_dist / med_pitch) - 1))
     return extra_cols, max(it.box[3] for it in body), slot_body
+
+
+def _trim_stray_edge_slots(
+    slots: list[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]], horiz_items: Sequence[OcrItem]
+) -> list[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]]:
+    """去掉表头行两端被同一 y 带误并入的表外单字杂讯（如侧栏竖排字识别出的「ま」）：无列族、不超过 2 个字且正下方没有任何正文，避免虚增列数掩盖缺列。"""
+    while len(slots) >= 3:
+        for edge in (len(slots) - 1, 0):
+            (x0, _, x1, y1), sf, cells = slots[edge]
+            hh = max(8.0, y1 - min(c.box[1] for c in cells))
+            if not sf and len(_norm_label_cmp(" ".join(c.text for c in cells))) <= 2 and not any(
+                it not in cells and y1 - 0.25 * hh <= it.box[1] <= y1 + 8.0 * hh and min(it.box[2], x1) - max(it.box[0], x0) > 0 for it in horiz_items
+            ):
+                slots = [s for i, s in enumerate(slots) if i != edge]
+                break
+        else:
+            break
+    return slots
 
 
 def _extract_table_structures(
@@ -4035,6 +4054,7 @@ def _extract_table_structures(
                 slots[-1] = ((min(pbox[0], sbox[0]), min(pbox[1], sbox[1]), max(pbox[2], sbox[2]), max(pbox[3], sbox[3])), merged_fams, [*pcells, scell])
             else:
                 slots.append((sbox, set(sf), [scell]))
+        slots = _trim_stray_edge_slots(slots, horiz_items)
         if len(slots) < 2:
             continue
         fams = set().union(*(s[1] for s in slots))
@@ -4191,6 +4211,14 @@ def _has_non_summary_label(item: OcrItem) -> bool:
     return any(k in _NON_SUMMARY_LABEL_KEYS and pat.search(item.text) for k, pat in _LABEL_PATTERNS)
 
 
+def _has_foreign_inline_label(text: str) -> bool:
+    """金额前带非合计/金额类的行内标签（如「仅限：1,955.810 KD」「电话：+810」），说明该金额已不是原表底合计行。"""
+    if ":" not in text and "：" not in text:
+        return False
+    lbl, val = _split_inline_label_and_value(text)
+    return bool(lbl and val and _norm_label_cmp(lbl)) and not (_TABLE_SUMMARY_CELL_RE.match(lbl) or _summary_row_kind(lbl) or _SUMMARY_ROW_LABEL_RE.search(lbl))
+
+
 def _find_missing_table_bottom_totals(
     sslots: Sequence[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]],
     sfams: set[str],
@@ -4230,12 +4258,16 @@ def _find_missing_table_bottom_totals(
             (it.box[1] + it.box[3]) * 0.5 / dst_h
             for it in dst_horiz
             if not _has_non_summary_label(it)
+            and not _has_foreign_inline_label(it.text)
+            and d_top + 0.01 <= (it.box[1] + it.box[3]) * 0.5 / dst_h <= d_bot + 0.08
             and any(strict_num_key(t) == tk or _is_truncated_token_of(strict_num_key(t), tk) for t in _item_raw_number_tokens(it) if "." in strict_num_key(t))
         ]
-        if len(dst_nys) >= 2 and (max(dst_nys) - min(dst_nys)) >= 0.018:
+        # 译图在同一范围内出现次数不少于原文（数据行 + 表底合计行 + 表下发票金额行）才算合计行仍在
+        if len(dst_nys) >= max(2, len(occs)) and (max(dst_nys) - min(dst_nys)) >= 0.018:
             continue
         has_bot_lbl = any(
-            d_top + 0.02 <= (it.box[1] + it.box[3]) * 0.5 / dst_h <= d_bot + 0.08
+            # 合计标签须紧贴表体下沿（表下两三行处的「发票金额」不算表底合计行）
+            d_top + 0.02 <= (it.box[1] + it.box[3]) * 0.5 / dst_h <= d_bot + 0.045
             and (bool(_TABLE_SUMMARY_CELL_RE.match(it.text)) or _summary_row_kind(it.text) == "amount")
             for it in dst_horiz
         )
@@ -4243,6 +4275,79 @@ def _find_missing_table_bottom_totals(
             _, sample_tok, bot_it = max(occs, key=lambda o: o[0])
             out.append(LayoutIssue("missing_summary_row", f"表格底部合计行（{sample_tok}）", f"译图缺少表格底部含 {sample_tok} 的合计行，建议单页重译", f"Restore the missing table-bottom Total row with {sample_tok} from the source page.", bot_it.box, _proportional_box(bot_it.box, source_size, redrawn_size), severe=False))
     return out
+
+
+def _under_table_num_keys(text: str) -> list[str]:
+    return [t for t in _extract_number_tokens(_DATE_TIME_STRIP_RE.sub(" ", text)) if len(_digits_only(t)) >= 4 and not _is_pure_zero_token(t)]
+
+
+def _num_tok_match(a: str, b: str) -> bool:
+    ka, kb = strict_num_key(a), strict_num_key(b)
+    if ka == kb or _is_truncated_token_of(ka, kb) or _is_truncated_token_of(kb, ka) or number_pair_distance(a, b) is not None:
+        return True
+    # 阿拉伯文从右往左排的分数（1000/810）在译文里按从左往右写成 810/1000
+    return "/" in ka and "/" in kb and sorted(ka.split("/")) == sorted(kb.split("/"))
+
+
+def _find_missing_under_table_rows(
+    sslots: Sequence[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]],
+    s_span: tuple[float, float],
+    d_span: tuple[float, float],
+    src_horiz: Sequence[OcrItem],
+    dst_horiz: Sequence[OcrItem],
+    source_size: tuple[int, int],
+    redrawn_size: tuple[int, int],
+    prior: Sequence[LayoutIssue],
+) -> list[LayoutIssue]:
+    """检出商业单据表格正下方汇总行（毛重、发票金额等）整行缺失：原文表下紧随各行里 >=4 位的数字，在译图表格及其下方出现次数少于原文即判该行缺失。"""
+    (s_top, s_bot), (d_top, d_bot) = s_span, d_span
+    if not any(sf & {"total", "unit_price", "weight"} for _, sf, _ in sslots):
+        return []
+    src_w, src_h = source_size
+    dst_h = redrawn_size[1]
+
+    def _ny(it: OcrItem, h: int) -> float:
+        return (it.box[1] + it.box[3]) * 0.5 / h
+
+    x0, x1 = min(s[0][0] for s in sslots) - 0.05 * src_w, max(s[0][2] for s in sslots) + 0.08 * src_w
+    cands = [it for it in src_horiz if s_bot + 0.003 < _ny(it, src_h) <= s_bot + 0.15 and x0 <= (it.box[0] + it.box[2]) * 0.5 <= x1 and not _has_non_summary_label(it)]
+    block: list[list[OcrItem]] = []
+    last = s_bot
+    for row in sorted(_group_horizontal_rows(cands, src_h), key=lambda r: min(_ny(it, src_h) for it in r)):
+        if min(_ny(it, src_h) for it in row) - last > 0.045:
+            break
+        block.append(row)
+        last = max(_ny(it, src_h) for it in row)
+    if not block:
+        return []
+    shift = d_bot - s_bot
+    src_pool = [t for it in src_horiz if s_top <= _ny(it, src_h) <= last + 0.005 and not _has_non_summary_label(it) for t in _under_table_num_keys(it.text)]
+    dst_pool = [t for it in dst_horiz if d_top <= _ny(it, dst_h) <= last + shift + 0.10 and not _has_non_summary_label(it) for t in _under_table_num_keys(it.text)]
+    flagged = {strict_num_key(t) for li in prior if li.kind == "missing_summary_row" for t in _extract_number_tokens(li.source_label)}
+    rows_toks = [(row, list(dict.fromkeys(t for it in row for t in _under_table_num_keys(it.text)))) for row in block]
+    deficit = {t: sum(_num_tok_match(t, s) for s in src_pool) - sum(_num_tok_match(t, d) for d in dst_pool) for _, toks in rows_toks for t in toks}
+    missing: list[tuple[list[OcrItem], list[str]]] = []
+    # 自下而上按缺口次数逐行认领：同一金额在合计行与发票金额行各出现一次、译图只少一次时只算一行缺失
+    for row, toks in reversed(rows_toks):
+        if toks and not any(strict_num_key(t) in flagged for t in toks) and all(deficit[t] > 0 for t in toks):
+            for t in toks:
+                deficit[t] -= 1
+            # 显示该行最有辨识度的写法：原文同页出现最少的那个，识别截断（22.73）时换成同页更完整的写法（22.735）
+            key = min(toks, key=lambda t: sum(_num_tok_match(t, s) for s in src_pool))
+            missing.insert(0, (row, [max((s for s in src_pool if _num_tok_match(key, s)), key=len, default=key)]))
+    if not missing:
+        return []
+    shown = "、".join(dict.fromkeys(t for _, ts in missing for t in ts[:1]))
+    s_box = _union_box([it for row, _ in missing for it in row])
+    return [LayoutIssue(
+        "missing_summary_row",
+        f"表格下方汇总行（{shown}）",
+        f"译图表格下方缺少原文含 {shown} 的 {len(missing)} 行汇总行，建议单页重译",
+        f"Restore the {len(missing)} missing line(s) below the table (with {shown}) from the source page, e.g. gross weight and invoice amount lines.",
+        s_box,
+        _proportional_box(s_box, source_size, redrawn_size) if s_box else None,
+        severe=False,
+    )]
 
 
 def _find_missing_side_and_block_defects(
@@ -4337,16 +4442,25 @@ def _find_missing_side_and_block_defects(
             src_tr = [it for it in src_norm if (it.box[1] + it.box[3]) * 0.5 / src_h < top_cap + 0.05 and (it.box[0] + it.box[2]) * 0.5 / src_w >= 0.55]
             dst_tl = [it for it in dst_top_text if (it.box[0] + it.box[2]) * 0.5 / dst_w < 0.48 and it.box[0] / dst_w < 0.40]
             dst_same_cap = [it for it in dst_top_text if (it.box[1] + it.box[3]) * 0.5 / dst_h < top_cap]
+            # 抬头行数变少（如公司名整行丢失、副标题顶到公司名位置）：原文左上 >=2 行文字，译图左上仍有字但行数更少
+            s_tl_rows, d_tl_rows = len(_group_horizontal_rows(src_tl, src_h)), len(_group_horizontal_rows(dst_tl, dst_h))
+            lost_line = s_tl_rows >= 2 and 0 < d_tl_rows < s_tl_rows
             if (
                 src_tr
-                and not dst_tl
-                and (len(src_tl) >= 2 or (len(src_tl) == 1 and len(re.sub(r"\s+", "", src_tl[0].text)) >= 14))
-                and len(dst_same_cap) <= len(src_top_text) - len(src_tl)
+                and (
+                    lost_line
+                    or (
+                        not dst_tl
+                        and (len(src_tl) >= 2 or (len(src_tl) == 1 and len(re.sub(r"\s+", "", src_tl[0].text)) >= 14))
+                        and len(dst_same_cap) <= len(src_top_text) - len(src_tl)
+                    )
+                )
                 and not any(s_lo <= 0.10 <= s_hi for s_lo, s_hi, _ in flagged_region_spans)
             ):
                 flagged_region_spans.append((0.0, top_cap, "页头区域"))
                 s_box = _union_box(src_tl)
-                out.append(LayoutIssue("missing_page_region", f"页头左上区域（原文 {len(src_tl)} 行抬头）", "译图缺失页头左上角抬头区块，建议单页重译", "Restore the missing top-left letterhead/company block from the source page.", s_box, _proportional_box(s_box, source_size, redrawn_size) if s_box else None))
+                summary = f"译图页头左上抬头少了一行（原文 {s_tl_rows} 行，译图 {d_tl_rows} 行），疑似缺失公司名，建议单页重译" if lost_line else "译图缺失页头左上角抬头区块，建议单页重译"
+                out.append(LayoutIssue("missing_page_region", f"页头左上区域（原文 {len(src_tl)} 行抬头）", summary, "Restore the missing top-left letterhead/company block from the source page.", s_box, _proportional_box(s_box, source_size, redrawn_size) if s_box else None))
 
     # C. 底部/正文非签章字段内容留空或原产地证明缺国名
     for it in dst_norm:
@@ -4356,9 +4470,19 @@ def _find_missing_side_and_block_defects(
         it_yc = (it.box[1] + it.box[3]) * 0.5
         if txt.endswith((":", "：")) and len(txt) <= 20 and not _EMPTY_FIELD_EXEMPT_LABEL_RE.search(txt):
             has_right = any(o is not it and _same_y_band(it.box, o.box) and -0.01 * dst_w <= (o.box[0] - it.box[2]) <= 0.30 * dst_w for o in dst_norm)
-            has_below = any(o is not it and (o.box[1] + o.box[3]) * 0.5 > it_yc and (o.box[1] - it.box[3]) <= 2.8 * ih and (min(o.box[2], it.box[2] + 0.08 * dst_w) - max(o.box[0], it.box[0] - 0.18 * dst_w)) > 0 for o in dst_norm)
+            # 页脚的邮政信箱/电话/传真行是另一个字段，不能算作上方空字段的值
+            has_below = any(o is not it and (o.box[1] + o.box[3]) * 0.5 > it_yc and (o.box[1] - it.box[3]) <= 2.8 * ih and (min(o.box[2], it.box[2] + 0.08 * dst_w) - max(o.box[0], it.box[0] - 0.18 * dst_w)) > 0 and not _has_non_summary_label(o) for o in dst_norm)
             if not has_right and not has_below:
                 src_near = [s for s in src_norm if abs((s.box[1] + s.box[3]) * 0.5 / src_h - d_ny) <= 0.10 and (min(s.box[2] / src_w, it.box[2] / dst_w + 0.12) - max(s.box[0] / src_w, it.box[0] / dst_w - 0.18)) > 0]
+                # 从右往左排的原文（阿拉伯文）标签在右侧：同高度附近有带值的原文冒号标签也算原文有内容
+                src_lbl_val = [
+                    (lb, v) for lb in src_norm
+                    if abs((lb.box[1] + lb.box[3]) * 0.5 / src_h - d_ny) <= 0.05 and lb.text.strip().endswith((":", "：")) and len(lb.text.strip()) <= 24
+                    for v in src_norm
+                    if v is not lb and not v.text.strip().endswith((":", "：")) and (min(v.box[2], lb.box[2]) - max(v.box[0], lb.box[0])) > 0 and -0.5 * max(8.0, lb.box[3] - lb.box[1]) <= (v.box[1] - lb.box[3]) <= 1.5 * max(8.0, lb.box[3] - lb.box[1])
+                ]
+                if src_lbl_val:
+                    src_near = [src_lbl_val[0][0], src_lbl_val[0][1]]
                 if len(src_near) >= 2 and any((b.box[1] + b.box[3]) * 0.5 > (a.box[1] + a.box[3]) * 0.5 + 0.25 * max(8.0, a.box[3] - a.box[1]) for i, a in enumerate(src_near) for b in src_near[i + 1 :]):
                     s_box = _union_box(src_near[-2:])
                     out.append(LayoutIssue("missing_page_region", f"字段「{txt}」内容缺失", f"译图字段「{txt}」内容留空缺失，建议单页重译", f"Fill in the missing value for '{txt}' from the source page; do not leave the field blank.", s_box, it.box))
@@ -4388,7 +4512,45 @@ def _find_missing_side_and_block_defects(
                     s_box = _union_box(src_near[:2])
                     out.append(LayoutIssue("missing_page_region", "原产地证明（缺失国名/产地）", "译图原产地声明缺少国名/产地内容，建议单页重译", "Restore the missing origin country/location after the origin certification statement from the source page.", s_box, it.box))
                     break
+
+    # D. 页头以下表格外相邻两行印出完全相同的文字（如印章处原文阿拉伯文、英文两行公司名都译成同一行再印两遍）
+    if (dup := _find_duplicated_body_line(src_norm, dst_norm, src_table_y_ranges, source_size, redrawn_size, min_ny=min(0.15, first_table_top - 0.02) + 0.02)) is not None:
+        out.append(dup)
     return out
+
+
+def _find_duplicated_body_line(
+    src_norm: Sequence[OcrItem],
+    dst_norm: Sequence[OcrItem],
+    src_table_y_ranges: Sequence[tuple[float, float]],
+    source_size: tuple[int, int],
+    redrawn_size: tuple[int, int],
+    *,
+    min_ny: float,
+) -> LayoutIssue | None:
+    src_h, dst_h = source_size[1], redrawn_size[1]
+    rows = _group_horizontal_rows(dst_norm, dst_h)
+    cand = [
+        it for row in rows if len(row) <= 2 for it in row
+        if (it.box[1] + it.box[3]) * 0.5 / dst_h >= min_ny
+        and len(_norm_label_cmp(it.text)) >= 8 and not _extract_all_number_tokens(it.text)
+        and not any(ty0 - 0.01 <= (it.box[1] + it.box[3]) * 0.5 / dst_h <= ty1 + 0.01 for ty0, ty1 in src_table_y_ranges)
+    ]
+    src_dups = {_norm_label_cmp(a.text) for i, a in enumerate(src_norm) for b in src_norm[i + 1:] if _norm_label_cmp(a.text) == _norm_label_cmp(b.text)}
+    for a in sorted(cand, key=lambda x: x.box[1]):
+        na = _norm_label_cmp(a.text)
+        ah = max(8.0, a.box[3] - a.box[1])
+        for b in cand:
+            if b is a or b.box[1] <= a.box[1] or _norm_label_cmp(b.text) != na or na in src_dups:
+                continue
+            x_ov = min(a.box[2], b.box[2]) - max(a.box[0], b.box[0])
+            if x_ov >= 0.60 * min(a.box[2] - a.box[0], b.box[2] - b.box[0]) and (b.box[1] - a.box[3]) <= 1.2 * ah:
+                ny = (a.box[1] + b.box[3]) * 0.5 / dst_h
+                src_near = [s for s in src_norm if abs((s.box[1] + s.box[3]) * 0.5 / src_h - ny) <= 0.05]
+                s_box = _union_box(src_near) if src_near else None
+                txt = a.text.strip()[:24]
+                return LayoutIssue("missing_page_region", f"重复行「{txt}」", f"译图相邻两行重复印出「{txt}」，原文此处两行内容不同，建议单页重译", f"Do not print '{txt}' twice; restore the two different source lines at this position.", s_box, _union_box([a, b]))
+    return None
 
 
 def check_layout_completeness(
@@ -4423,7 +4585,9 @@ def check_layout_completeness(
         missing_all = sorted(sfams - dfams)
         unclassified_d = sum(1 for _, df, _ in dslots if not df)
         d_row_box = _union_box([it for _, _, its in dslots for it in its])
-        if (d_cols < s_cols and (missing_core or d_cols <= s_cols - 2 or (s_unh > 0 and d_unh == 0))) or (missing_core and len(missing_core) > (unclassified_d + d_unh)):
+        # 非核心列（如「序号」）整列消失：原文该列表头下有数据，译图少一列且无可顶替的未识别列
+        lost_noncore = d_cols < s_cols and len(missing_all) > (unclassified_d + d_unh) and any(body for (_, sf, _), body in zip(sslots, s_slot_body, strict=True) if sf & set(missing_all))
+        if (d_cols < s_cols and (missing_core or d_cols <= s_cols - 2 or (s_unh > 0 and d_unh == 0) or lost_noncore)) or (missing_core and len(missing_core) > (unclassified_d + d_unh)):
             shown = missing_core or missing_all
             zh_n = "、".join(_HEADER_FAMILY_DISPLAY.get(k, (k, k))[0] for k in shown)
             en_n = ", ".join(_HEADER_FAMILY_DISPLAY.get(k, (k, k))[1] for k in shown)
@@ -4479,6 +4643,7 @@ def check_layout_completeness(
             issues.append(LayoutIssue("misaligned_table_column", "表格列内容错位", f"表格列内容与表头不符（{zh_m}），建议单页重译", f"Fix misaligned table columns ({en_m}) so every value sits directly under its matching column header.", s_row_box, mis_box))
 
         issues.extend(_find_missing_table_bottom_totals(sslots, sfams, s_top, s_bot, d_top, d_bot, src_horiz, dst_horiz, source_size, redrawn_size))
+        issues.extend(_find_missing_under_table_rows(sslots, (s_top, s_bot), (d_top, d_bot), src_horiz, dst_horiz, source_size, redrawn_size, issues))
 
     # 2. 页面 5 等高垂向条带大段缺失检测
     flagged_bands: set[int] = set()
