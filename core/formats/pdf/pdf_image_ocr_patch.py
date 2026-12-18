@@ -26,7 +26,7 @@ import shutil
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from io import BytesIO
 from pathlib import Path
@@ -46,6 +46,7 @@ from core.formats.pdf.pdf_image_number_guard import (
     TON_RE,
     PageTextCheckContext,
     RedrawnPageVerdict,
+    check_page_invented_sentences,
     compare_numbers,
     merge_ocr_rows_to_lines,
     normalize_for_numbers,
@@ -53,7 +54,14 @@ from core.formats.pdf.pdf_image_number_guard import (
     verify_redrawn_page,
 )
 from core.internal_switches import PDF_IMAGE_METRIC_LINE_CHECK, is_enabled
-from core.residual_classifier import CATEGORY_CN_DATE_UNIT, CATEGORY_SENTENCE_BLOCK, CJK_SPAN_RE, classify_residual_spans, is_residual_exempt_target
+from core.residual_classifier import (
+    CATEGORY_CN_DATE_UNIT,
+    CATEGORY_SENTENCE_BLOCK,
+    CJK_SPAN_RE,
+    chinese_numeral_values,
+    classify_residual_spans,
+    is_residual_exempt_target,
+)
 from core.text_language import FOREIGN, LATIN_TARGET_LANGS, NON_LATIN_SCRIPT_RE, TARGET, base_lang, classify_text_language, is_residual_foreign_text, latin_language_scores, target_script_pattern
 
 logger = logging.getLogger(__name__)
@@ -374,6 +382,23 @@ def _digits_only(token: str) -> str:
     return "".join(DIGITS_ONLY_RE.findall(normalize_for_numbers(token)))
 
 
+def _is_adjacent_space_split_in_text(tok: str, text: str) -> bool:
+    """判断本地 OCR 粘连数字（>=3 位，含小数）是否已作为同行物理紧邻空格分隔的两段数字存在于 text 中。"""
+    if not text:
+        return False
+    norm = strict_num_key(tok)
+    if not norm or len(_digits_only(norm)) < 3 or not re.fullmatch(r"\d+(?:\.\d+)?", norm):
+        return False
+    for idx in range(1, len(norm)):
+        left, right = norm[:idx], norm[idx:]
+        if left[-1] == "." or right[0] == ".":
+            continue
+        pat = rf"(?<!\d)(?<!\d[.,]){re.escape(left)}[^\S\r\n]+{re.escape(right)}(?!\d)(?![.,]\d)"
+        if re.search(pat, text):
+            return True
+    return False
+
+
 def _extract_number_tokens(text: str) -> tuple[str, ...]:
     norm = normalize_for_numbers(text)
     out: list[str] = []
@@ -413,9 +438,20 @@ _DATA_VALUE_LABEL_KEYS: frozenset[str] = frozenset(
     }
 )
 _PAGE_NUM_LINE_RE = re.compile(
-    r"^\s*(?:[-–—]?\s*\d{1,4}\s*[-–—]?|page\s*\d{1,4}(?:\s*(?:of|/)\s*\d{1,4})?|第\s*\d{1,4}\s*页(?:\s*/\s*共\s*\d{1,4}\s*页)?|\d{1,4}\s*/\s*\d{1,4})\s*$",
+    r"^\s*(?:[-–—]?\s*\d{1,4}\s*[-–—]?|page\s*\d{1,4}(?:\s*(?:of|/)\s*\d{1,4})?"
+    r"|第\s*\d{1,4}\s*页(?:\s*[/／]?\s*共\s*\d{1,4}\s*页)?"
+    r"|共\s*\d{1,4}\s*页\s*[/／]?\s*第\s*\d{1,4}\s*页"
+    r"|\d{1,4}\s*/\s*\d{1,4})\s*$",
     re.IGNORECASE,
 )
+_EXPLICIT_PAGE_NUM_LINE_RE = re.compile(
+    r"^\s*(?:page\s*\d{1,4}(?:\s*(?:of|/)\s*\d{1,4})?"
+    r"|第\s*\d{1,4}\s*页(?:\s*[/／]?\s*共\s*\d{1,4}\s*页)?"
+    r"|共\s*\d{1,4}\s*页\s*[/／]?\s*第\s*\d{1,4}\s*页)\s*$",
+    re.IGNORECASE,
+)
+_DUPLICATE_SENT_WRAPPER_RE = re.compile(r"^重复出现「(.+?)」$")
+_ADJACENT_NUM_PAIR_RE = re.compile(r"(?<!\d)(\d+(?:\.\d+)?)[^\S\r\n]+(\d+(?:\.\d+)?)(?!\d)")
 _MATH_OR_CODE_CUE_RE = re.compile(
     r"[=←→≤≥<>+−∂∈⊆∉∪∩∀∃{}\^_∑∫λαβσψφντ∆·]|\b(?:def|return|for|while|if|range|pop|sin|cos|exp|tan|log|lim)\b"
 )
@@ -936,15 +972,12 @@ def augment_watermark_ocr_rows(
 
 
 def build_redrawn_verify_lines(rows: Sequence[dict[str, Any]], img_size: tuple[int, int]) -> list[str]:
-    """在原有行合并结果上补充竖排单位归并（如 22.731 公斤）与破折号逻辑整行（不改变原有正常行拼接）。"""
+    """在原有行合并结果上补充竖排单位归并（如 22.731 公斤）；不混入逻辑拼接行，避免自重复误报。"""
     lines = merge_ocr_rows_to_lines(rows)
     items = _build_items_from_ocr_rows(rows, img_size)
     for it in items:
         if not it.is_watermark and it.vertical_unit_text and it.vertical_unit_text not in lines:
             lines.append(it.vertical_unit_text)
-    for ltxt, _ in _build_logical_sentence_lines(items, img_size[0]):
-        if ltxt not in lines:
-            lines.append(ltxt)
     return lines
 
 
@@ -1072,33 +1105,67 @@ def extract_ocr_items(
                 img_h,
             )
             e_nums = _extract_number_tokens(etxt)
+            e_rot = int(er.get("display_rotation") or 0)
             origin = str(er.get("origin") or "ocr")
-            replaced = False
-            for idx, rr in enumerate(raw_rows):
-                if _box_iou(rr["display_box"], ebox) >= 0.50:
-                    # 原生文字层或视觉模型确认过且包含更多数字时覆盖原 OCR 文本
-                    if origin in {"native", "model_read"} and len(_digits_only(etxt)) >= len(_digits_only(rr["source_text"])):
-                        raw_rows[idx] = {
-                            **rr,
+            unsure_num = bool(er.get("unsure_numeric"))
+            digit_conflict = bool(er.get("ocr_vision_digit_conflict"))
+            trusted_extra = origin in {"native", "model_read"} and not unsure_num and not digit_conflict
+            if trusted_extra:
+                # 视觉预读/原生文字层无冲突时无条件优先于本地 OCR，并剔除已被合并框覆盖的局部 OCR 噪点框
+                new_row: dict[str, Any] = {
+                    "source_text": etxt,
+                    "display_box": ebox,
+                    "display_rotation": e_rot,
+                    "origin": origin,
+                    "unsure_numeric": False,
+                    "ocr_vision_digit_conflict": False,
+                }
+                if isinstance(er.get("words"), list):
+                    new_row["words"] = er["words"]
+                kept_rows: list[dict[str, Any]] = []
+                inserted = False
+                for rr in raw_rows:
+                    rr_origin = str(rr.get("origin") or "ocr")
+                    rr_box = rr["display_box"]
+                    same_orient = int(rr.get("display_rotation") or 0) % 180 == e_rot % 180
+                    if rr_origin not in {"native", "model_read"} and same_orient:
+                        covered_ratio = _box_intersection_area(ebox, rr_box) / max(1.0, _box_area(rr_box))
+                        if _box_iou(rr_box, ebox) >= 0.50 or covered_ratio >= 0.65:
+                            if not inserted:
+                                kept_rows.append(new_row)
+                                inserted = True
+                            continue
+                    kept_rows.append(rr)
+                if not inserted:
+                    kept_rows.append(new_row)
+                raw_rows = kept_rows
+            else:
+                replaced = False
+                for idx, rr in enumerate(raw_rows):
+                    if _box_iou(rr["display_box"], ebox) >= 0.50:
+                        # 存在 unsure / 冲突标记时维持保守策略：仅在数字不少于原 OCR 时覆盖
+                        if origin in {"native", "model_read"} and len(_digits_only(etxt)) >= len(_digits_only(rr["source_text"])):
+                            raw_rows[idx] = {
+                                **rr,
+                                "source_text": etxt,
+                                "display_box": ebox,
+                                "origin": origin,
+                                "unsure_numeric": unsure_num,
+                                "ocr_vision_digit_conflict": digit_conflict,
+                            }
+                        replaced = True
+                        break
+                if not replaced and (origin in {"native", "model_read"} or e_nums):
+                    raw_rows.append(
+                        {
                             "source_text": etxt,
                             "display_box": ebox,
+                            "display_rotation": e_rot,
                             "origin": origin,
-                            "unsure_numeric": bool(er.get("unsure_numeric")),
-                            "ocr_vision_digit_conflict": bool(er.get("ocr_vision_digit_conflict")),
+                            "unsure_numeric": unsure_num,
+                            "ocr_vision_digit_conflict": digit_conflict,
                         }
-                    replaced = True
-                    break
-            if not replaced and (origin in {"native", "model_read"} or e_nums):
-                raw_rows.append(
-                    {
-                        "source_text": etxt,
-                        "display_box": ebox,
-                        "display_rotation": int(er.get("display_rotation") or 0),
-                        "origin": origin,
-                        "unsure_numeric": bool(er.get("unsure_numeric")),
-                        "ocr_vision_digit_conflict": bool(er.get("ocr_vision_digit_conflict")),
-                    }
-                )
+                    )
             # 若高尺度补读框落在原生文字层/视觉确认框内且只是其数字截断前缀（如 22.73 ⊂ 22.735、24961 ⊂ 24961600），剔除该噪点框
             if e_nums:
                 raw_rows = [
@@ -1391,9 +1458,21 @@ def _build_logical_sentence_lines(items: Sequence[OcrItem], img_w: int) -> list[
 def _locate_sentence_box(
     sent: str, items: Sequence[OcrItem], logical_lines: Sequence[tuple[str, tuple[float, float, float, float]]]
 ) -> tuple[float, float, float, float] | None:
-    sent_key = _norm_label_cmp(sent)
+    raw = str(sent or "").strip()
+    m_dup = _DUPLICATE_SENT_WRAPPER_RE.match(raw)
+    if m_dup:
+        raw = m_dup.group(1)
+    sent_key = _norm_label_cmp(raw)
     if not sent_key:
         return None
+    if m_dup:
+        dup_matches = [
+            it.box
+            for it in items
+            if not it.is_watermark and len(ik := _norm_label_cmp(it.text)) >= 6 and (sent_key == ik or sent_key in ik or ik in sent_key)
+        ]
+        if dup_matches:
+            return dup_matches[1] if len(dup_matches) >= 2 else dup_matches[0]
     for ltxt, lbox in logical_lines:
         if len(lk := _norm_label_cmp(ltxt)) >= 6 and sent_key == lk:
             return lbox
@@ -2885,7 +2964,7 @@ def _collect_source_number_baseline(
             joined = "".join(DIGITS_ONLY_RE.findall(m.group(0)))
             if len(joined) >= 5:
                 multi_keys.add(strict_num_key(joined))
-        # 日期组件（兼容 10/12/2026 ↔ 2026年12月10日、05/03/2026 ↔ 5月3日）
+        # 日期组件（兼容 10/12/2026 ↔ 2026年12月10日、05/03/2026 ↔ 5月3日、二〇二五年七月十六日 ↔ July 16, 2025）
         for dm in _DATE_PARTS_RE.finditer(norm):
             for grp in dm.groups():
                 if grp:
@@ -2894,6 +2973,10 @@ def _collect_source_number_baseline(
                     date_parts.add(stripped)
                     if len(grp) >= 2:
                         multi_keys.add(strict_num_key(grp))
+        # 吸纳中文汉字整数（与 compare_numbers / absorb_chinese_numerals 口径对齐）
+        for cn_val in chinese_numeral_values(norm):
+            if 10 <= cn_val <= 999_999_999:
+                multi_keys.add(str(cn_val))
         # 独立单数字（含斜杠/集合里的孤立单数字如 24814815/6、{1, 2}、1/2，但不拆 26161008573）
         for m in _SINGLE_DIGIT_TOKEN_RE.finditer(norm):
             d = m.group(1)
@@ -2934,9 +3017,12 @@ def _is_page_number_box(text: str, box: tuple[float, float, float, float], img_h
     if img_h <= 0:
         return False
     yc = (box[1] + box[3]) * 0.5
-    if not (yc < 0.08 * img_h or yc > 0.92 * img_h):
-        return False
-    return bool(_PAGE_NUM_LINE_RE.match(normalize_for_numbers(text)))
+    norm = normalize_for_numbers(text)
+    if yc < 0.08 * img_h or yc > 0.92 * img_h:
+        return bool(_PAGE_NUM_LINE_RE.match(norm))
+    if yc < 0.16 * img_h:
+        return bool(_EXPLICIT_PAGE_NUM_LINE_RE.match(norm))
+    return False
 
 
 def _is_left_heading_or_list_digit(item: OcrItem, all_items: Sequence[OcrItem]) -> bool:
@@ -3175,6 +3261,14 @@ def find_unverified_printed_numbers(
             if cm and src_joined_norm and re.search(rf"(?<!\d){cm.group(1)}\s*,\s*{cm.group(2)}(?!\d)", src_joined_norm):
                 continue
             if page_number > 0 and td == str(page_number) and _is_page_number_box(it.text, it.box, img_h):
+                continue
+            # 同行物理紧邻的两段空格数字拼回源图 OCR 粘连数字时放行（如译图「4.0 10」↔ 源 OCR「4.010」）
+            if any(
+                not ("." in pm.group(1) and "." in pm.group(2))
+                and tk in {strict_num_key(pm.group(1)), strict_num_key(pm.group(2))}
+                and strict_num_key(pm.group(1) + pm.group(2)) in source_multi_keys
+                for pm in _ADJACENT_NUM_PAIR_RE.finditer(norm)
+            ):
                 continue
             # 复合串（如日期 10/12/2026、电话 24814815/6）的各段均在原文中出现则放行
             sub_parts = DIGITS_ONLY_RE.findall(tok)
@@ -4720,6 +4814,10 @@ def replace_mismatched_regions_by_ocr(
             if strict_num_key(t) not in existing_src_keys
             and not _is_pure_zero_token(t)
             and not any(_is_truncated_token_of(t, ek) for ek in existing_src_keys if "." in ek or len(_digits_only(t)) >= 4)
+            and not (
+                si.origin not in {"native", "model_read"}
+                and _is_adjacent_space_split_in_text(t, existing_src_joined)
+            )
         ]
         src_line_txt = si.vertical_unit_text or si.text
         if novel_nums:
@@ -4732,9 +4830,9 @@ def replace_mismatched_regions_by_ocr(
             existing_src_joined = f"{existing_src_joined}\n{src_line_txt}"
 
     pre_read_issues = _extract_pre_read_issues(check_ctx)
+    unlisted_prose_count = int(getattr(check_ctx, "unlisted_prose_count", 0) or 0) if check_ctx is not None else 0
     redrawn_logical = _build_logical_sentence_lines(redrawn_items, redrawn_im.size[0])
     redrawn_lines = [it.vertical_unit_text or it.text for it in redrawn_items if not it.is_watermark]
-    redrawn_lines.extend(ltxt for ltxt, _ in redrawn_logical if ltxt not in redrawn_lines)
 
     # 1b. 整页未翻译硬拦截：目标语文字占比过低或译图与原图几乎相同 -> 跳过无效贴回，置顶红标并要求重绘
     untrans_src = list(dict.fromkeys([*source_texts, *(it.text for it in source_items if not it.is_watermark and it.text.strip())]))
@@ -4755,11 +4853,26 @@ def replace_mismatched_regions_by_ocr(
         approved_targets=approved_targets,
         output_texts=redrawn_lines,
         document_context=document_context,
-        unlisted_prose_count=int(getattr(check_ctx, "unlisted_prose_count", 0) or 0) if check_ctx is not None else 0,
+        unlisted_prose_count=unlisted_prose_count,
         pre_read_issues=pre_read_issues,
         has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)) if check_ctx is not None else True,
         source_boxes=extra_rows,
     )
+    if redrawn_logical:
+        initial_logical_invented = check_page_invented_sentences(
+            source_texts,
+            approved_targets,
+            (),
+            logical_lines=[ltxt for ltxt, _ in redrawn_logical],
+            document_context=document_context,
+            unlisted_prose_count=unlisted_prose_count,
+        )
+        extra_init_inv = [s for s in initial_logical_invented if s not in initial_verdict.invented_sentences]
+        if extra_init_inv:
+            initial_verdict = replace(
+                initial_verdict,
+                invented_sentences=[*initial_verdict.invented_sentences, *extra_init_inv],
+            )
 
     # 2. 按内容与标签配对差异；比例兜底路径按补白/缩放换算坐标，超大区域拒绝贴回并留复核页
     scaled_extra_body_boxes: list[tuple[float, float, float, float]] = []
@@ -4822,17 +4935,30 @@ def replace_mismatched_regions_by_ocr(
     ]
     recheck_logical = _build_logical_sentence_lines(recheck_items, patched_im.size[0])
     recheck_lines = merge_ocr_rows_to_lines(recheck_raw_rows)
-    recheck_lines.extend(ltxt for ltxt, _ in recheck_logical if ltxt not in recheck_lines)
     recheck_verdict = verify_redrawn_page(
         source_texts=source_texts,
         approved_targets=approved_targets,
         output_texts=recheck_lines,
         document_context=document_context,
-        unlisted_prose_count=int(getattr(check_ctx, "unlisted_prose_count", 0) or 0) if check_ctx is not None else 0,
+        unlisted_prose_count=unlisted_prose_count,
         pre_read_issues=pre_read_issues,
         has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)) if check_ctx is not None else True,
         source_boxes=extra_rows,
     )
+    recheck_logical_extra_invented: list[str] = []
+    if recheck_logical:
+        recheck_logical_extra_invented = [
+            s
+            for s in check_page_invented_sentences(
+                source_texts,
+                approved_targets,
+                (),
+                logical_lines=[ltxt for ltxt, _ in recheck_logical],
+                document_context=document_context,
+                unlisted_prose_count=unlisted_prose_count,
+            )
+            if s not in recheck_verdict.invented_sentences
+        ]
 
     # 额外严格比对全部源图 OCR 数值与复检 OCR 数值
     src_joined = "\n".join(source_texts)
@@ -4936,8 +5062,8 @@ def replace_mismatched_regions_by_ocr(
                     )
                 )
 
-    # 二次复检仍存在的自造句
-    for sent in recheck_verdict.invented_sentences:
+    # 二次复检仍存在的自造句（物理行重复句 + 逻辑拼接行自造声明/文档说明串入）
+    for sent in (*recheck_verdict.invented_sentences, *recheck_logical_extra_invented):
         if any(sp.kind == "invented_sentence" and sp.printed_value == sent[:40] for sp in final_spots):
             continue
         rec_box = _locate_sentence_box(sent, recheck_items, recheck_logical)
@@ -5095,6 +5221,12 @@ def replace_mismatched_regions_by_ocr(
         feedback_parts.append("Fix page layout structure first: " + " ".join(layout_fbs))
     if recheck_verdict.retry_feedback:
         feedback_parts.append(recheck_verdict.retry_feedback)
+    if recheck_logical_extra_invented:
+        feedback_parts.append(
+            "Remove any added notes, captions, or duplicated sentences not present in the source at that location: "
+            + "; ".join(recheck_logical_extra_invented[:3])
+            + "."
+        )
     unverified_vals = list(
         dict.fromkeys(sp.printed_value for sp in numbered_spots if sp.kind == "unverified_number")
     )

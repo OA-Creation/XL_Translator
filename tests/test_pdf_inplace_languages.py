@@ -705,6 +705,16 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(normalize_dates("02 日本"), "02 日本")
         self.assertEqual(normalize_dates("Section 3 may apply."), "Section 3 may apply.")
         self.assertEqual(normalize_dates("2026 年 12 月 06 日"), "2026 年 12 月 6 日")
+        # 汉字日期（仅完整 年…月…日 / 年…月 / 月…日 语境）归一为阿拉伯数字日期，非日期语境不变
+        self.assertEqual(normalize_dates("二〇二五年七月十六日"), "2025年7月16日")
+        self.assertEqual(normalize_dates("二零二六年十二月三十一日"), "2026年12月31日")
+        self.assertEqual(normalize_dates("二〇二五年七月"), "2025年7月")
+        self.assertEqual(normalize_dates("七月十六日"), "7月16日")
+        self.assertEqual(normalize_dates("二〇二五年十月一日"), "2025年10月1日")
+        self.assertEqual(normalize_dates("七月"), "七月")
+        self.assertEqual(normalize_dates("三年五月"), "三年五月")
+        self.assertEqual(normalize_dates("十六日"), "十六日")
+        self.assertEqual(normalize_dates("二〇二五年"), "二〇二五年")
 
     def test_chinese_lettering_read_by_the_component_is_judged_by_its_scores(self):
         def decide(text, score=0.98, char=0.98, rotation=0):

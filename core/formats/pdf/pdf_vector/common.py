@@ -147,6 +147,19 @@ _DATE_AFTER_RE = re.compile(
     re.IGNORECASE,
 )
 _NUMERIC_DATE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})(?!(?:\d|[.,]\d))")
+_CN_DATE_DIGITS: dict[str, int] = {
+    "零": 0, "〇": 0, "○": 0, "0": 0,
+    "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+}
+_CN_DATE_CHAR_RE = re.compile(r"[零〇○一二三四五六七八九十廿]")
+_CN_DATE_YEAR_PART = r"(?:[零〇○0一二三四五六七八九]{4}|\d{2,4})"
+_CN_DATE_MONTH_PART = r"(?:十[一二]|[零〇○]?[一二三四五六七八九]|十|\d{1,2})"
+_CN_DATE_DAY_PART = r"(?:二十[一二三四五六七八九]?|三十一?|廿[一二三四五六七八九]?|一?十[一二三四五六七八九]?|[零〇○]?[一二三四五六七八九]|\d{1,2})"
+_CN_DATE_RE = re.compile(
+    rf"(?:(?<![\d零〇○一二三四五六七八九十廿])({_CN_DATE_YEAR_PART})({_HSPACE}*年{_HSPACE}*))?"
+    rf"(?<![\d零〇○一二三四五六七八九十廿])({_CN_DATE_MONTH_PART})({_HSPACE}*月)"
+    rf"(?:({_HSPACE}*)({_CN_DATE_DAY_PART})({_HSPACE}*日))?"
+)
 _CJK_DATE_RE = re.compile(
     rf"(?:(?<!\d)(?<!\d[.,])(\d{{2,4}})({_HSPACE}*[年년]{_HSPACE}*))?"
     rf"(?<!\d)(?<!\d[.,])(\d{{1,2}})({_HSPACE}*[月월])"
@@ -156,6 +169,59 @@ _CJK_DATE_RE = re.compile(
 
 def _strip_date_zero(part: str) -> str:
     return part[1:] if len(part) == 2 and part[0] == "0" and part[1] != "0" else part
+
+
+def _parse_cn_date_year(token: str) -> str | None:
+    if token.isdigit():
+        return token
+    if len(token) == 4 and all(ch in _CN_DATE_DIGITS for ch in token):
+        return "".join(str(_CN_DATE_DIGITS[ch]) for ch in token)
+    return None
+
+
+def _parse_cn_date_int(token: str, *, low: int, high: int) -> str | None:
+    if token.isdigit():
+        val = int(token)
+    elif token in _CN_DATE_DIGITS:
+        val = _CN_DATE_DIGITS[token]
+    elif len(token) == 2 and token[0] in "零〇○" and token[1] in _CN_DATE_DIGITS:
+        val = _CN_DATE_DIGITS[token[1]]
+    elif token.startswith("廿"):
+        tail = token[1:]
+        if not tail:
+            val = 20
+        elif tail in _CN_DATE_DIGITS:
+            val = 20 + _CN_DATE_DIGITS[tail]
+        else:
+            return None
+    elif "十" in token:
+        head, tail = token.split("十", 1)
+        tens = 1 if not head else _CN_DATE_DIGITS.get(head, -1)
+        ones = 0 if not tail else _CN_DATE_DIGITS.get(tail, -1)
+        if tens < 1 or ones < 0:
+            return None
+        val = tens * 10 + ones
+    else:
+        return None
+    return str(val) if low <= val <= high else None
+
+
+def _replace_cn_date(m: re.Match[str]) -> str:
+    year, y_sep, month, m_sep, d_space, day, d_sep = m.groups()
+    if year is None and day is None:
+        return m.group(0)
+    if not _CN_DATE_CHAR_RE.search(m.group(0)):
+        return m.group(0)
+    y_str = _parse_cn_date_year(year) if year is not None else None
+    m_str = _parse_cn_date_int(month, low=1, high=12)
+    d_str = _parse_cn_date_int(day, low=1, high=31) if day is not None else None
+    if m_str is None or (year is not None and y_str is None) or (day is not None and d_str is None):
+        return m.group(0)
+    out = f"{y_str}{y_sep}" if y_str is not None else ""
+    out += f"{m_str}{m_sep}"
+    if d_str is not None:
+        out += f"{d_space}{d_str}{d_sep}"
+    return out
 
 
 def _month_numbers(s: str) -> str:
@@ -210,9 +276,10 @@ def normalize_dates(s: str) -> str:
     """把常见日期写法归一成不含前导零的年/月/日数字（不改非日期里的前导零和小数）。
 
     「06 décembre 2026」「December 06, 2026」「06/12/2026」「2026 年 12 月 06 日」
-    「2026年12月6日」归一后都含同样的数字 6、12、2026，非日期编号（如「SFID 02」）保持原样。"""
+    「二〇二五年七月十六日」「2026年12月6日」归一后都含同样的数字，非日期编号（如「SFID 02」）保持原样。"""
     text = _month_numbers(str(s or ""))
     text = _NUMERIC_DATE_RE.sub(_replace_numeric_date, text)
+    text = _CN_DATE_RE.sub(_replace_cn_date, text)
     return _CJK_DATE_RE.sub(_replace_cjk_date, text)
 
 
