@@ -1516,5 +1516,214 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 mocked.assert_not_called()
 
 
+class UnitFrequencyAndDateFieldGuardTests(unittest.TestCase):
+    """覆盖带单位数值频次、指标列频次与日期字段核对（全虚构样本）。"""
+
+    @staticmethod
+    def _mk_item(text: str, box: tuple[float, float, float, float], *, origin: str = "ocr", is_watermark: bool = False):
+        from core.formats.pdf.pdf_image_ocr_patch import OcrItem, _extract_number_tokens
+
+        return OcrItem(
+            text=text,
+            box=box,
+            numbers=_extract_number_tokens(text),
+            origin=origin,
+            is_watermark=is_watermark,
+        )
+
+    def test_dropped_duplicated_unit_value_is_flagged(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import find_unverified_printed_numbers
+
+        src_items = [
+            self._mk_item("指标", (600.0, 200.0, 820.0, 230.0)),
+            self._mk_item("检验结果", (860.0, 200.0, 1080.0, 230.0)),
+            self._mk_item("边缘偏差不得超过10mm", (600.0, 420.0, 840.0, 455.0)),
+            self._mk_item("距芯部1000mm内不应有10mm以上裂纹", (600.0, 560.0, 840.0, 595.0)),
+            self._mk_item("每段长度不应少于1000mm并加长150mm", (600.0, 740.0, 840.0, 775.0)),
+        ]
+        # 译图丢掉了第 2 处的 10mm 与第 2 处的 1000mm（同页仍各保留 1 处）
+        dst_items = [
+            self._mk_item("Requirement", (600.0, 200.0, 820.0, 230.0)),
+            self._mk_item("Test Result", (860.0, 200.0, 1080.0, 230.0)),
+            self._mk_item("Edge deviation shall not exceed 10mm", (600.0, 420.0, 840.0, 455.0)),
+            self._mk_item("At 1000 mm from the core, free of defects", (600.0, 560.0, 840.0, 595.0)),
+            self._mk_item("Each segment cut neat and extended by 150 mm", (600.0, 740.0, 840.0, 775.0)),
+        ]
+        spots = find_unverified_printed_numbers(
+            source_texts=[it.text for it in src_items],
+            source_items=src_items,
+            redrawn_items=dst_items,
+            img_size=(1200, 1600),
+            source_size=(1200, 1600),
+        )
+        missing_unit = [sp for sp in spots if sp.kind == "missing_unit_value"]
+        flagged_vals = {sp.source_value for sp in missing_unit}
+        self.assertIn("10mm", flagged_vals)
+        self.assertIn("1000mm", flagged_vals)
+        self.assertEqual(len(missing_unit), 2)
+
+    def test_unit_value_moved_within_same_row_is_not_flagged(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import find_unverified_printed_numbers
+
+        src_items = [
+            self._mk_item("边缘偏差不得超过10mm", (580.0, 420.0, 840.0, 455.0)),
+            self._mk_item("距芯部1000mm内不应有10mm以上裂纹", (580.0, 560.0, 840.0, 595.0)),
+            self._mk_item("每段长度不应少于1000mm并加长150mm", (580.0, 740.0, 840.0, 775.0)),
+        ]
+        # 译图在同行内调整了语序与横向位置，但全部重复带单位数值完整保留
+        dst_items = [
+            self._mk_item("10 mm maximum edge deviation", (540.0, 424.0, 860.0, 458.0)),
+            self._mk_item("No cracks over 10 mm beyond 1000 mm from core", (540.0, 566.0, 860.0, 600.0)),
+            self._mk_item("Extended by 150 mm, minimum segment length 1000 mm", (540.0, 746.0, 860.0, 780.0)),
+        ]
+        spots = find_unverified_printed_numbers(
+            source_texts=[it.text for it in src_items],
+            source_items=src_items,
+            redrawn_items=dst_items,
+            img_size=(1200, 1600),
+            source_size=(1200, 1600),
+        )
+        self.assertEqual([sp for sp in spots if sp.kind == "missing_unit_value"], [])
+
+    def test_incomplete_issue_date_vs_chinese_date_is_flagged_even_when_split_near_seal(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import find_unverified_printed_numbers
+
+        src_items = [
+            self._mk_item("到样日期", (700.0, 600.0, 840.0, 630.0)),
+            self._mk_item("2025-06-04", (900.0, 600.0, 1060.0, 630.0)),
+            self._mk_item("检验结束日期", (700.0, 680.0, 860.0, 710.0)),
+            self._mk_item("2025-07-11", (900.0, 680.0, 1060.0, 710.0)),
+            self._mk_item("签发日期：二〇二五年七月十六日", (720.0, 1280.0, 1080.0, 1315.0), origin="model_read"),
+        ]
+        # 模拟公章横穿导致译图签发日期拆成 3 个相邻框，且丢失日号 16 印成 "2025 Year July Day"
+        dst_items = [
+            self._mk_item("Sample Receipt Date", (700.0, 600.0, 860.0, 630.0)),
+            self._mk_item("2025-06-04", (900.0, 600.0, 1060.0, 630.0)),
+            self._mk_item("Inspection End Date", (700.0, 680.0, 860.0, 710.0)),
+            self._mk_item("2025-07-11", (900.0, 680.0, 1060.0, 710.0)),
+            self._mk_item("Issue Date:", (720.0, 1280.0, 835.0, 1310.0)),
+            self._mk_item("2025 Year", (842.0, 1282.0, 948.0, 1308.0)),
+            self._mk_item("July Day", (972.0, 1282.0, 1075.0, 1312.0), is_watermark=True),
+        ]
+        spots = find_unverified_printed_numbers(
+            source_texts=[it.text for it in src_items],
+            source_items=src_items,
+            redrawn_items=dst_items,
+            img_size=(1200, 1600),
+            source_size=(1200, 1600),
+        )
+        date_spots = [sp for sp in spots if sp.kind == "date_mismatch"]
+        self.assertEqual(len(date_spots), 1)
+        self.assertEqual(date_spots[0].source_value, "2025-07-16")
+        self.assertIn("July Day", date_spots[0].printed_value)
+
+        # 即使源页公章遮挡导致本地 OCR 没读出 16，译图 "2025 Year July Day" 残缺占位仍须标出
+        occ_src_items = [
+            *src_items[:-1],
+            self._mk_item("签发日期：二〇二五年七月  日", (720.0, 1280.0, 1080.0, 1315.0)),
+        ]
+        occ_spots = find_unverified_printed_numbers(
+            source_texts=[it.text for it in occ_src_items],
+            source_items=occ_src_items,
+            redrawn_items=dst_items,
+            img_size=(1200, 1600),
+            source_size=(1200, 1600),
+        )
+        self.assertTrue(any(sp.kind == "date_mismatch" for sp in occ_spots))
+
+    def test_valid_english_date_matching_chinese_numeral_date_is_not_flagged(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import find_unverified_printed_numbers
+
+        src_items = [
+            self._mk_item("到样日期", (700.0, 600.0, 840.0, 630.0)),
+            self._mk_item("2025-06-04", (900.0, 600.0, 1060.0, 630.0)),
+            self._mk_item("签发日期：二〇二五年七月十六日", (720.0, 1280.0, 1080.0, 1315.0), origin="model_read"),
+        ]
+        for valid_dst in ("Issue Date: July 16, 2025", "Date of Issue: 16 July 2025"):
+            dst_items = [
+                self._mk_item("Sample Receipt Date", (700.0, 600.0, 860.0, 630.0)),
+                self._mk_item("2025-06-04", (900.0, 600.0, 1060.0, 630.0)),
+                self._mk_item(valid_dst, (720.0, 1280.0, 1080.0, 1315.0)),
+            ]
+            spots = find_unverified_printed_numbers(
+                source_texts=[it.text for it in src_items],
+                source_items=src_items,
+                redrawn_items=dst_items,
+                img_size=(1200, 1600),
+                source_size=(1200, 1600),
+            )
+            self.assertEqual([sp for sp in spots if sp.kind == "date_mismatch"], [], valid_dst)
+
+    def test_changed_day_month_or_year_in_date_field_is_flagged(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import find_unverified_printed_numbers
+
+        src_items = [
+            self._mk_item("到样日期 2025-06-04", (700.0, 600.0, 1060.0, 630.0)),
+            self._mk_item("检验结束日期 2025-07-11", (700.0, 680.0, 1060.0, 710.0)),
+            self._mk_item("签发日期：二〇二五年七月十六日", (720.0, 1280.0, 1080.0, 1315.0), origin="model_read"),
+        ]
+        for bad_date in ("Issue Date: July 11, 2025", "Issue Date: June 16, 2025", "Issue Date: July 16, 2024"):
+            dst_items = [
+                self._mk_item("Sample Receipt Date 2025-06-04", (700.0, 600.0, 1060.0, 630.0)),
+                self._mk_item("Inspection End Date 2025-07-11", (700.0, 680.0, 1060.0, 710.0)),
+                self._mk_item(bad_date, (720.0, 1280.0, 1080.0, 1315.0)),
+            ]
+            spots = find_unverified_printed_numbers(
+                source_texts=[it.text for it in src_items],
+                source_items=src_items,
+                redrawn_items=dst_items,
+                img_size=(1200, 1600),
+                source_size=(1200, 1600),
+            )
+            self.assertTrue(any(sp.kind == "date_mismatch" for sp in spots), bad_date)
+
+    def test_seal_ring_text_stays_exempt_while_date_field_near_seal_is_checked(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import detect_residual_source_blocks, find_unverified_printed_numbers
+
+        im = Image.new("RGB", (1200, 1600), (255, 255, 255))
+        draw = ImageDraw.Draw(im)
+        # 在印章区域画红墨（公章环字）
+        draw.ellipse((780, 1180, 1040, 1380), outline=(210, 30, 30), width=6)
+        ring_item = self._mk_item("某某检测认证检验检测专用章", (800.0, 1190.0, 1020.0, 1230.0))
+        ok_date_item = self._mk_item("Date of Issue: July 16, 2025", (740.0, 1280.0, 1060.0, 1315.0))
+        # 印章环字在残留原文与日期核对中均保持豁免
+        residual = detect_residual_source_blocks(
+            [ring_item, ok_date_item],
+            img_size=(1200, 1600),
+            target_lang="en",
+            source_texts=["签发日期：二〇二五年七月十六日"],
+            redrawn_image=im,
+        )
+        self.assertEqual(residual, [])
+        spots = find_unverified_printed_numbers(
+            source_texts=["签发日期：二〇二五年七月十六日"],
+            source_items=[self._mk_item("签发日期：二〇二五年七月十六日", (740.0, 1280.0, 1060.0, 1315.0))],
+            redrawn_items=[ring_item, ok_date_item],
+            img_size=(1200, 1600),
+            source_size=(1200, 1600),
+        )
+        self.assertEqual(spots, [])
+
+    def test_768_regressions_glued_ocr_and_page_numbers_remain_clean(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import find_unverified_printed_numbers
+
+        src_items = [
+            self._mk_item("共5页第2页", (960.0, 180.0, 1120.0, 210.0)),
+            self._mk_item("型号 SBS 4.010mm", (600.0, 420.0, 900.0, 455.0), origin="ocr"),
+        ]
+        dst_items = [
+            self._mk_item("Page 2 of 5", (960.0, 175.0, 1120.0, 205.0)),
+            self._mk_item("Model SBS 4.0 10 mm", (600.0, 420.0, 900.0, 455.0)),
+        ]
+        spots = find_unverified_printed_numbers(
+            source_texts=[it.text for it in src_items],
+            source_items=src_items,
+            redrawn_items=dst_items,
+            img_size=(1200, 1600),
+            source_size=(1200, 1600),
+        )
+        self.assertEqual([sp for sp in spots if sp.kind in {"missing_unit_value", "date_mismatch"}], [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

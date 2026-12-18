@@ -48,6 +48,8 @@ from core.formats.pdf.pdf_image_number_guard import (
     RedrawnPageVerdict,
     check_page_invented_sentences,
     compare_numbers,
+    find_date_field_mismatches,
+    find_missing_unit_and_cell_numbers,
     merge_ocr_rows_to_lines,
     normalize_for_numbers,
     strict_num_key,
@@ -883,7 +885,7 @@ def _is_watermark_candidate(
 ) -> bool:
     """判断 OCR 框是否为低对比度水印（排除正文与已批准折行译文；译图侧严禁把多词正文或超宽单行标为水印）。"""
     compact = re.sub(r"\s+", "", text)
-    if not compact or _matches_approved_target(_norm_label_cmp(text), approved_norm_keys) or _extract_number_tokens(text) or _detect_unit_kind(text):
+    if not compact or _matches_approved_target(_norm_label_cmp(text), approved_norm_keys) or _extract_number_tokens(text) or _detect_unit_kind(text) or _RESIDUAL_DATE_FIELD_RE.search(text):
         return False
     img_w, img_h = gray.size
     bw, bh = box[2] - box[0], box[3] - box[1]
@@ -2854,7 +2856,7 @@ def _classify_spot_severity(
     硬底线：绝不把真实错数、漏数、错单位、错编号或自造句降级为 cosmetic；
     只有在译图实际内容已被确认正确（仅因 OCR 截断、字形误读如 96S↔965、或纯零水印杂点产生）时才标 cosmetic。
     """
-    if spot.kind in {"unit_mismatch", "invented_sentence", "unverified_number", RESIDUAL_SOURCE_SPOT_KIND}:
+    if spot.kind in {"unit_mismatch", "invented_sentence", "unverified_number", "missing_unit_value", "date_mismatch", RESIDUAL_SOURCE_SPOT_KIND}:
         return "error"
 
     if spot.kind == "missing_number":
@@ -3335,6 +3337,7 @@ def find_unverified_printed_numbers(
     source_items: Sequence[OcrItem] = (),
     existing_spots: Sequence[ReviewSpot] = (),
     page_number: int = 0,
+    source_size: tuple[int, int] | None = None,
 ) -> list[ReviewSpot]:
     """反向核对译图印出的每一个数字（含表格单元格内的单个数字如「1」）是否都能在原文数字里找到。
 
@@ -3602,6 +3605,22 @@ def find_unverified_printed_numbers(
                     severity="error",
                 )
             )
+
+    # 3. 带单位数值/指标结果列重复值频次缺失 & 日期字段（含印章下签发日期与汉字日期）核对
+    eff_src_size = source_size if (source_size and source_size[0] > 0 and source_size[1] > 0) else (
+        (max(img_w, int(max((si.box[2] for si in source_items), default=float(img_w)))), max(img_h, int(max((si.box[3] for si in source_items), default=float(img_h)))))
+        if source_items else img_size
+    )
+    for hit in (
+        *find_missing_unit_and_cell_numbers(source_texts=source_texts, source_items=source_items, redrawn_items=redrawn_items, source_size=eff_src_size, redrawn_size=img_size, is_page_number_fn=_is_page_number_box),
+        *find_date_field_mismatches(source_texts=source_texts, source_items=source_items, redrawn_items=redrawn_items, source_size=eff_src_size, redrawn_size=img_size),
+    ):
+        covered = hit.box_px is not None and (
+            _already_covered(hit.printed_value, hit.box_px)
+            or (hit.kind == "date_mismatch" and any(sp.box_px is not None and _box_overlap_ratio(hit.box_px, sp.box_px) >= 0.45 for sp in (*existing_spots, *found_spots)))
+        )
+        if not covered:
+            found_spots.append(ReviewSpot(hit.source_value, hit.printed_value, hit.reason, hit.box_px, hit.kind, severity="error", src_box_px=hit.src_box_px, src_uncertain=hit.src_box_px is None))
 
     return found_spots
 
@@ -4602,7 +4621,7 @@ def candidate_rank_score(
                 severe_cnt += 1 if sp.reason == _PATCH_FAILED_REASON else 0
                 crit_weight += 3 if (len(_digits_only(sp.source_value)) >= 5 or "." in strict_num_key(sp.source_value)) else 1
             else:
-                crit_weight += 3 if sp.kind in {"unit_mismatch", "missing_summary_row"} else 1
+                crit_weight += 3 if sp.kind in {"unit_mismatch", "missing_summary_row", "missing_unit_value", "date_mismatch"} else 1
     else:
         for item in raw_issues:
             if str(item.get("severity") or "error") != "error":
@@ -4869,10 +4888,10 @@ def _has_unverified_ocr_numbers(
     if check_ctx is None or not ocr_rows:
         return False
     red_items = _build_items_from_ocr_rows(ocr_rows, ocr_size, approved_targets=list(getattr(check_ctx, "approved_targets", ()) or ()))
-    src_items, _ = _source_items_from_ctx(check_ctx)
+    src_items, src_img_size = _source_items_from_ctx(check_ctx)
     return bool(find_unverified_printed_numbers(
         source_texts=list(check_ctx.source_texts or ()), source_items=src_items,
-        redrawn_items=red_items, img_size=ocr_size, page_number=page_number,
+        redrawn_items=red_items, img_size=ocr_size, page_number=page_number, source_size=src_img_size,
     ))
 
 
@@ -4929,6 +4948,7 @@ def mark_unverified_numbers_on_page(
             redrawn_items=redrawn_items,
             img_size=(img_w, img_h),
             page_number=page_number,
+            source_size=src_img_size,
         )
         pre_issues = _extract_pre_read_issues(check_ctx)
         if pre_issues:
@@ -5345,6 +5365,7 @@ def replace_mismatched_regions_by_ocr(
         img_size=patched_im.size,
         existing_spots=final_spots,
         page_number=page_number,
+        source_size=source_im.size,
     )
     final_spots.extend(unverified_spots)
 
@@ -5494,6 +5515,10 @@ def replace_mismatched_regions_by_ocr(
         feedback_parts.append(
             f"Remove or correct numbers not found in the source page: {', '.join(unverified_vals[:6])}."
         )
+    if missing_unit_vals := list(dict.fromkeys(sp.source_value for sp in numbered_spots if sp.kind == "missing_unit_value")):
+        feedback_parts.append(f"Restore all dropped measurement/requirement values from the source page (keep repeated values verbatim): {', '.join(missing_unit_vals[:6])}.")
+    if date_mismatch_vals := list(dict.fromkeys(f"{sp.source_value} (got {sp.printed_value})" for sp in numbered_spots if sp.kind == "date_mismatch")):
+        feedback_parts.append(f"Fix incomplete or altered dates (including issue dates near seals) to preserve exact year, month, and day: {'; '.join(date_mismatch_vals[:4])}.")
     residual_vals = list(
         dict.fromkeys(sp.printed_value for sp in numbered_spots if sp.kind == RESIDUAL_SOURCE_SPOT_KIND)
     )
