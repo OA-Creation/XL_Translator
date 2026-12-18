@@ -1362,6 +1362,105 @@ class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
         self.assertEqual(page.quality_flags, [])
         self.assertEqual(reviews, [])
 
+    def test_watermarked_6col_missing_consignee_candidate_loses_to_complete_8col_candidate(self) -> None:
+        """复现第三次候选第 1 轮第 2 页：源页 8 列表头被水印遮掉 3 列，候选 1 仅 6 列且缺收件人（被侧栏顶替）不得胜出。"""
+        from core.formats.pdf.pdf_image_ocr_patch import has_layout_completeness_issues
+
+        size = (1400, 1800)
+        src_rows = [
+            {"source_text": "Invoice No: 88421009312", "display_box": [740, 260, 1080, 288]},
+            {"source_text": "Commercial Reg: 58529", "display_box": [780, 390, 1080, 418]},
+            {"source_text": "9104827361", "display_box": [180, 505, 360, 533]},
+            {"source_text": "To: Horizon Polymer Factory", "display_box": [680, 500, 1080, 528]},
+            {"source_text": "Civil ID: 2039485761", "display_box": [680, 535, 1040, 563]},
+            {"source_text": "Tel: +971 501234567", "display_box": [680, 570, 1020, 598]},
+            # 源图 8 列表头仅 5 个清晰（Quantity/Unit/Price 表头被斜水印遮住，数据行 8 列完整）
+            {"source_text": "No", "display_box": [110, 640, 150, 666]},
+            {"source_text": "Description", "display_box": [220, 640, 340, 666]},
+            {"source_text": "Weight", "display_box": [835, 640, 915, 666]},
+            {"source_text": "Origin", "display_box": [965, 640, 1045, 666]},
+            {"source_text": "Total", "display_box": [1120, 640, 1200, 666]},
+            {"source_text": "1", "display_box": [122, 710, 138, 734]},
+            {"source_text": "Polypropylene Resin", "display_box": [175, 705, 420, 730]},
+            {"source_text": "32 كيس / 48.520 طن", "display_box": [465, 710, 600, 736]},
+            {"source_text": "طن", "display_box": [635, 710, 675, 736]},
+            {"source_text": "50.71 USD", "display_box": [710, 710, 805, 736]},
+            {"source_text": "48520", "display_box": [845, 706, 910, 730]},
+            {"source_text": "KG", "display_box": [860, 736, 895, 756]},
+            {"source_text": "Gulf City", "display_box": [965, 710, 1050, 736]},
+            {"source_text": "2,460.640 USD", "display_box": [1095, 710, 1230, 736]},
+        ]
+        # 候选 1（第 1/3 次残缺版）：6 列（5 个清晰表头，缺单位+重量）+ 收件人整段缺失（原位被侧栏编号顶替）
+        cand1_6col_rows = [
+            {"source_text": "发票编号：88421009312", "display_box": [740, 260, 1080, 288]},
+            {"source_text": "商业登记号：58529", "display_box": [780, 390, 1080, 418]},
+            {"source_text": "409/26/12 : 参考编号", "display_box": [680, 505, 1060, 533]},
+            {"source_text": "770219405 : 发票编号", "display_box": [740, 540, 1080, 568]},
+            {"source_text": "序号", "display_box": [100, 640, 155, 666]},
+            {"source_text": "品名", "display_box": [230, 640, 305, 666]},
+            {"source_text": "单价", "display_box": [700, 640, 775, 666]},
+            {"source_text": "产地", "display_box": [910, 640, 985, 666]},
+            {"source_text": "总计", "display_box": [1110, 640, 1190, 666]},
+            {"source_text": "1", "display_box": [118, 710, 134, 734]},
+            {"source_text": "聚丙烯树脂", "display_box": [185, 710, 360, 736]},
+            {"source_text": "2,460.640", "display_box": [475, 706, 610, 730]},
+            {"source_text": "58529", "display_box": [705, 706, 775, 730]},
+            {"source_text": "海湾城", "display_box": [915, 710, 985, 736]},
+            {"source_text": "2,460.640 USD", "display_box": [1090, 710, 1225, 736]},
+        ]
+        # 候选 2（完整 8 列 + 收件人完整，但带多条 OCR 拆分 extra_number 红标）
+        cand2_complete_rows = [
+            {"source_text": "发票编号：88421009312", "display_box": [740, 260, 1080, 288]},
+            {"source_text": "商业登记号：58529", "display_box": [780, 390, 1080, 418]},
+            {"source_text": "9104827361", "display_box": [180, 505, 360, 533]},
+            {"source_text": "收件人：地平线聚合物工厂", "display_box": [680, 500, 1080, 528]},
+            {"source_text": "民事登记号：2039485761", "display_box": [680, 535, 1040, 563]},
+            {"source_text": "电话：+971 501234567", "display_box": [680, 570, 1020, 598]},
+            {"source_text": "序号", "display_box": [110, 640, 155, 666]},
+            {"source_text": "品名", "display_box": [220, 640, 290, 666]},
+            {"source_text": "重量", "display_box": [835, 640, 910, 666]},
+            {"source_text": "产地", "display_box": [965, 640, 1040, 666]},
+            {"source_text": "总计", "display_box": [1120, 640, 1190, 666]},
+            {"source_text": "1", "display_box": [122, 710, 138, 734]},
+            {"source_text": "聚丙烯树脂", "display_box": [175, 705, 420, 730]},
+            {"source_text": "32 袋 / 48.520 吨", "display_box": [465, 710, 600, 736]},
+            {"source_text": "吨", "display_box": [635, 710, 675, 736]},
+            {"source_text": "50.71 USD", "display_box": [710, 710, 805, 736]},
+            {"source_text": "48520", "display_box": [845, 706, 910, 730]},
+            {"source_text": "KG", "display_box": [860, 736, 895, 756]},
+            {"source_text": "海湾城", "display_box": [965, 710, 1050, 736]},
+            {"source_text": "2,460.640 USD", "display_box": [1095, 710, 1230, 736]},
+            {"source_text": "7001 7002 7003 7004 7005 7006 7007 7008 7009", "display_box": [140, 1460, 900, 1490]},
+        ]
+        ctx = PageTextCheckContext(
+            source_texts=[r["source_text"] for r in src_rows],
+            approved_targets=["出口发票", "总计"],
+            source_boxes=src_rows,
+            source_box_page_size=(float(size[0]), float(size[1])),
+            has_ocr_source=True,
+        )
+        self.assertTrue(has_layout_completeness_issues(cand1_6col_rows, size, ctx))
+        self.assertFalse(has_layout_completeness_issues(cand2_complete_rows, size, ctx))
+
+        img_cand1 = self._invoice_png_with_boxes(size, (240, 238, 238), cand1_6col_rows)
+        img_cand2 = self._invoice_png_with_boxes(size, (244, 248, 244), cand2_complete_rows)
+        calls, page, _reviews = self._run_selection_case(
+            outcomes=[img_cand1, img_cand2, img_cand1],
+            rows_by_luma=[(243, cand2_complete_rows), (0, cand1_6col_rows)],
+            src_rows=src_rows,
+            size=size,
+        )
+        self.assertEqual(len(calls), 3)
+        fb_round2 = str(calls[1].get("review_feedback") or "")
+        self.assertIn("8 table columns", fb_round2, fb_round2)
+        self.assertIn("Weight", fb_round2, fb_round2)
+        self.assertIn("consignee", fb_round2.lower(), fb_round2)
+        self.assertEqual(
+            page.__dict__["_test_chosen_rgb"],
+            (244, 248, 244),
+            "complete 8-column candidate must beat 6-column + missing-consignee candidate",
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
