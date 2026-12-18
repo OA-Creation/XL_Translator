@@ -112,8 +112,25 @@ def vision_routes(provider: str, base_url: str, api_mode: str = "") -> list[str]
     return ["responses", "chat"]
 
 
+def _image_mime_type(path: Path, raw: bytes) -> str:
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+        return "image/webp"
+    suffix = path.suffix.lower()
+    if suffix in {".jpg", ".jpeg"}:
+        return "image/jpeg"
+    if suffix == ".webp":
+        return "image/webp"
+    return "image/png"
+
+
 def image_data_url(path: Path) -> str:
-    return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    raw = path.read_bytes()
+    mime = _image_mime_type(path, raw)
+    return f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
 
 
 def build_vision_payload(
@@ -123,6 +140,7 @@ def build_vision_payload(
     instructions: str,
     user_text: str,
     images: list[Path],
+    stream: bool = False,
 ) -> dict[str, Any]:
     """同一组「说明 + 文字 + 若干图片」按接口写成请求体。"""
     if route == "chat":
@@ -134,7 +152,7 @@ def build_vision_payload(
                 {"role": "system", "content": instructions},
                 {"role": "user", "content": content},
             ],
-            "stream": False,
+            "stream": bool(stream),
         }
     content = [{"type": "input_text", "text": user_text}]
     content += [{"type": "input_image", "image_url": image_data_url(p)} for p in images]
@@ -143,7 +161,7 @@ def build_vision_payload(
         "instructions": instructions,
         "input": [{"role": "user", "content": content}],
         "store": False,
-        "stream": False,
+        "stream": bool(stream),
     }
 
 

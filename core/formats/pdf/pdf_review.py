@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -127,8 +128,9 @@ class PdfPageReviewClient(Protocol):
 class OpenAICompatiblePdfReviewClient:
     """Multimodal page-review client for OpenAI-compatible Responses APIs."""
 
-    def __init__(self, *, timeout_seconds: float = PDF_REVIEW_TIMEOUT_SECONDS):
+    def __init__(self, *, timeout_seconds: float = PDF_REVIEW_TIMEOUT_SECONDS, stream: bool = False):
         self.timeout_seconds = timeout_seconds
+        self.stream = bool(stream)
 
     def review_page(
         self,
@@ -185,7 +187,12 @@ class OpenAICompatiblePdfReviewClient:
             effective_model_after_rollback,
             rollback_upgraded_model,
         )
-        from core.text_transport import classify_http_error, extract_chat_text
+        from core.text_transport import (
+            ChatEvents,
+            ResponsesEvents,
+            classify_http_error,
+            extract_chat_text,
+        )
 
         effective_model = effective_model_after_rollback(
             model_config.connection_id, model_config.model,
@@ -195,23 +202,63 @@ class OpenAICompatiblePdfReviewClient:
             "Authorization": f"Bearer {model_config.api_key}",
             "Content-Type": "application/json",
         }
+
+        def _extract_json_reply(route_name: str, payload_obj: Any) -> str:
+            if route_name == "chat":
+                return extract_chat_text(payload_obj)
+            return _extract_response_text(payload_obj)
+
+        def _send_once(client: httpx.Client, route_name: str, url: str, payload: dict[str, Any], use_stream: bool) -> str:
+            if not use_stream:
+                response = client.post(url, headers=headers, json=payload)
+                response.raise_for_status()
+                return _extract_json_reply(route_name, response.json())
+            stream_headers = {**headers, "Accept": "text/event-stream, application/json"}
+            deadline = time.monotonic() + self.timeout_seconds
+            with client.stream("POST", url, headers=stream_headers, json=payload) as response:
+                if response.is_error:
+                    response.read()
+                    response.raise_for_status()
+                content_type = str(response.headers.get("content-type") or "").lower()
+                if "text/event-stream" not in content_type:
+                    response.read()
+                    return _extract_json_reply(route_name, response.json())
+                parser: Any = ChatEvents() if route_name == "chat" else ResponsesEvents()
+                for line in response.iter_lines():
+                    if time.monotonic() > deadline:
+                        raise httpx.ReadTimeout(f"vision stream exceeded {self.timeout_seconds:.0f}s timeout")
+                    parser.feed(line)
+                    if parser.done:
+                        break
+                return parser.finish()
+
         try:
             with system_proxy.http_client(timeout=self.timeout_seconds) as client:
                 routes = review_routes(model_config)
                 for index, route in enumerate(routes):
+                    use_stream = self.stream
                     payload = build_vision_payload(
                         route,
                         model=effective_model,
                         instructions=instructions,
                         user_text=user_text,
                         images=images,
+                        stream=use_stream,
                     )
                     url = f"{base_url}/{VISION_ROUTE_PATHS[route]}"
-                    response = client.post(url, headers=headers, json=payload)
                     try:
-                        response.raise_for_status()
+                        return _send_once(client, route, url, payload, use_stream)
                     except httpx.HTTPStatusError as exc:
-                        kind = classify_http_error(exc)[0]
+                        kind, param = classify_http_error(exc)
+                        if use_stream and kind == "parameter" and param == "stream":
+                            logger.debug(f"[PDF审核] {url} 不支持流式看图，自动改用非流式重发。")
+                            use_stream = False
+                            payload["stream"] = False
+                            try:
+                                return _send_once(client, route, url, payload, False)
+                            except httpx.HTTPStatusError as non_stream_exc:
+                                exc = non_stream_exc
+                                kind, _param = classify_http_error(exc)
                         if index + 1 < len(routes) and _route_missing(exc, kind):
                             # 自动模式：这家没有这种接口，换另一种再发一次。
                             logger.debug(f"[PDF审核] {url} 不可用（{exc.response.status_code}），改用下一种接口。")
@@ -226,10 +273,7 @@ class OpenAICompatiblePdfReviewClient:
                         if not previous:
                             raise
                         payload["model"] = previous
-                        response = client.post(url, headers=headers, json=payload)
-                        response.raise_for_status()
-                    response_payload = response.json()
-                    break
+                        return _send_once(client, route, url, payload, use_stream)
         except Exception as exc:  # noqa: BLE001 - caller classifies page/model errors.
             if is_model_unavailable_error(exc):
                 logger.debug(f"[PDF审核] 审核模型不可用原始错误：{exc!r}")
@@ -244,9 +288,7 @@ class OpenAICompatiblePdfReviewClient:
                 ) from exc
             raise
 
-        if route == "chat":
-            return extract_chat_text(response_payload)
-        return _extract_response_text(response_payload)
+        raise PdfReviewModelUnavailableError("统一与复核模型没有可用的看图接口")
 
 
 def parse_pdf_review_result(text: str) -> PdfPageReviewResult:

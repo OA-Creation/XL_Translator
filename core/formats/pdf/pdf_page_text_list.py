@@ -30,13 +30,16 @@ import json
 import re
 import shutil
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import httpx
 from loguru import logger
+from PIL import Image, ImageDraw, ImageFont
 
 from core.formats.pdf.pdf_image_list_prompt import one_line
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
@@ -46,10 +49,22 @@ if TYPE_CHECKING:
 
 # 读页面用的分辨率（与原位替换相同：行的坐标按这个分辨率的像素算）
 READ_DPI = 200.0
-# 发给看图模型的页图，长边最多这么多像素
-READ_IMAGE_LONG_SIDE = 2048
-# 看图读字一页最多等多久（实验里文本翻译模型一页 1–2.5 分钟）
-READ_TIMEOUT_SECONDS = 240.0
+# 发给看图模型的页图，长边最多这么多像素（1600 足够清晰识别 200 DPI 扫描件小字与数字，
+# 像素面积比 2048 降 ~39%，配合高质量 JPEG 体积降 6–8 倍）
+READ_IMAGE_LONG_SIDE = 1600
+# 首次看图超时/瞬态失败后，改用更小长边重试一次，进一步减轻图像 token 与上传负担
+READ_RETRY_IMAGE_LONG_SIDE = 1280
+READ_IMAGE_JPEG_QUALITY = 85
+# 分段超时上限（理由：1600px JPEG 减负后正常慢页落在 ~40–110s，首次 120s 与 text_transport.READ_TIMEOUT
+# 对齐；超时后降 1280px 重试 1 次给 80s；单页视觉预读硬预算 200s，算上 ~45–50s 预翻最坏 ~250s，
+# 明确短于原 240s 死等 / ~290s 总耗时）
+READ_TIMEOUT_SECONDS = 120.0
+READ_RETRY_TIMEOUT_SECONDS = 80.0
+READ_TOTAL_BUDGET_SECONDS = 200.0
+_READ_MIN_REMAINING_SECONDS = 15.0
+_WATERMARK_INK_LUMA_CUTOFF = 155
+_FAINT_WATERMARK_PIXEL_RATIO = 0.14
+_WATERMARK_FALLBACK_ISSUE = "视觉预读未成功已退回本地文字识别，水印遮挡处数字可能不准，请人工核对"
 # 看图逐框读一次最多问这么多个框（实验里重度模糊的报告页约 100 行一次问完，1–2.5 分钟）；行更多的
 # 页（图纸）分组同时问，免得一次超时
 MAX_BOXES_PER_READ = 120
@@ -209,8 +224,6 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
 def box_images(page_pdf: Path, rows: list[dict], work_dir: Path,
                long_side: int = READ_IMAGE_LONG_SIDE) -> tuple[Path, Path]:
     """给看图模型的两张图：这一页，和同一页上框出每行字并标了号（从 1 起，与 rows 的顺序一致）。"""
-    from PIL import Image, ImageDraw, ImageFont
-
     from core.formats.pdf.pdf_vector.common import fitz
 
     with fitz.open(page_pdf) as doc:
@@ -220,9 +233,9 @@ def box_images(page_pdf: Path, rows: list[dict], work_dir: Path,
         pix = page.get_pixmap(matrix=fitz.Matrix(dpi / 72.0, dpi / 72.0), alpha=False)
         image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     work_dir.mkdir(parents=True, exist_ok=True)
-    page_png = work_dir / "page.png"
-    boxes_png = work_dir / "boxes.png"
-    image.save(page_png)
+    page_jpg = work_dir / "page.jpg"
+    boxes_jpg = work_dir / "boxes.jpg"
+    image.save(page_jpg, format="JPEG", quality=READ_IMAGE_JPEG_QUALITY, optimize=True)
     scale = dpi / READ_DPI
     marked = image.copy()
     draw = ImageDraw.Draw(marked)
@@ -232,8 +245,8 @@ def box_images(page_pdf: Path, rows: list[dict], work_dir: Path,
         x0, y0, x1, y1 = (float(v) * scale for v in row["display_box"])
         draw.rectangle([x0, y0, x1, y1], outline=(230, 0, 0), width=2)
         draw.text((x0, max(0.0, y0 - font_size - 2)), str(number), fill=(230, 0, 0), font=font)
-    marked.save(boxes_png)
-    return page_png, boxes_png
+    marked.save(boxes_jpg, format="JPEG", quality=READ_IMAGE_JPEG_QUALITY, optimize=True)
+    return page_jpg, boxes_jpg
 
 
 def parse_box_reply(text: str) -> dict[int, tuple[str, bool]]:
@@ -266,7 +279,8 @@ def parse_box_reply(text: str) -> dict[int, tuple[str, bool]]:
     return out
 
 
-def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask: AskFn) -> int:
+def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask: AskFn,
+                          *, long_side: int = READ_IMAGE_LONG_SIDE) -> int:
     """识别出来的行（origin 为 ocr）请看图模型逐框再读一遍，读出的字换掉本地识别的。返回换了几行。
 
     「读不准」的也采用：实验里逐框读标了读不准的行，字仍有 94–99% 是对的，比交给图像模型自己
@@ -280,7 +294,7 @@ def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask:
     images: list[tuple[Path, Path]] = []
     with _LOCAL_LOCK:
         for number, group in enumerate(groups, 1):
-            images.append(box_images(page_pdf, group, work_dir / f"boxes{number}"))
+            images.append(box_images(page_pdf, group, work_dir / f"boxes{number}", long_side=long_side))
 
     def read(index: int) -> dict[int, tuple[str, bool]]:
         hints = "\n".join(f"{number}: {one_line(r['source_text'])}" for number, r in enumerate(groups[index], 1))
@@ -438,11 +452,83 @@ def _read_literal(row: dict) -> bool:
             and row.get("origin") in {"model_read", "ocr"})
 
 
+_RETRYABLE_READ_ERRORS = (
+    httpx.TimeoutException,
+    TimeoutError,
+    httpx.ReadError,
+    httpx.RemoteProtocolError,
+    httpx.ConnectError,
+)
+
+
+def _is_retryable_read_error(exc: BaseException) -> bool:
+    """超时、网关瞬态、连接中断或空/格式异常回包值得降分辨率重试一次。"""
+    if isinstance(exc, _RETRYABLE_READ_ERRORS):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in {408, 429} or exc.response.status_code >= 500
+    if isinstance(exc, ValueError):
+        return str(getattr(exc, "kind", "") or "") in {"", "read_timeout", "total_timeout", "incomplete"}
+    return False
+
+
+def _describe_read_failure(exc: BaseException, *, retried: bool = False) -> str:
+    """将看图读字异常归类为脱敏中文原因（不暴露密钥或完整请求地址）。"""
+    kind = str(getattr(exc, "kind", "") or "")
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError)) or kind in {"read_timeout", "total_timeout"}:
+        return "重试后仍请求超时" if retried else "请求超时"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"接口返回 HTTP {exc.response.status_code}"
+    if kind == "incomplete":
+        return "响应中断"
+    if isinstance(exc, ValueError):
+        return "模型回答格式异常"
+    return "网络连接中断" if isinstance(exc, httpx.HTTPError) else "看图请求失败"
+
+
+def _image_has_faint_watermark(image: Image.Image) -> bool:
+    """按与 pdf_image_ocr_patch 相同的灰度直方图口径检测淡灰水印/底纹。"""
+    gray = image.convert("L")
+    w, h = gray.size
+    if w <= 0 or h <= 0:
+        return False
+    long_edge = max(w, h)
+    if long_edge > 600:
+        scale = 600.0 / long_edge
+        gray = gray.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.Resampling.BILINEAR)
+    hist = gray.histogram()[:256]
+    total = sum(hist)
+    return bool(total and (sum(hist[_WATERMARK_INK_LUMA_CUTOFF:236]) / float(total)) >= _FAINT_WATERMARK_PIXEL_RATIO)
+
+
+def _page_has_faint_watermark(page_pdf: Path, work_dir: Path, source_image_path: Path | None = None,
+                              *, fitz_mod: Any = None) -> bool:
+    """视觉预读退回本地 OCR 时检测源页是否含淡灰水印（优先复用已有源图或刚渲染的预读图）。"""
+    try:
+        paths = [source_image_path] if source_image_path else []
+        paths += [work_dir / rel for rel in ("read1/boxes1/page.jpg", "read2/boxes1/page.jpg", "boxes1/page.jpg")]
+        for path in paths:
+            if path is not None and path.is_file():
+                with Image.open(path) as im:
+                    return _image_has_faint_watermark(im)
+        if fitz_mod is not None and page_pdf.is_file():
+            with _LOCAL_LOCK, fitz_mod.open(page_pdf) as doc:
+                page = doc[0]
+                dpi = min(READ_DPI, 600.0 * 72.0 / (max(page.rect.width, page.rect.height) or 1.0))
+                pix = page.get_pixmap(matrix=fitz_mod.Matrix(dpi / 72.0, dpi / 72.0), alpha=False)
+                im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            return _image_has_faint_watermark(im)
+    except Exception as exc:  # noqa: BLE001 - optional watermark warning fallback
+        logger.debug(f"[PDF] 检测源图水印失败，已跳过：{exc!r}")
+    return False
+
+
 def _build_check_context(
     rows: list[dict],
     *,
     translation_pairs: list[tuple[str, str]] | None = None,
     page_box_size: tuple[float, float] = (0.0, 0.0),
+    watermark_fallback: bool = False,
 ) -> Any:
     """把预读与预翻结果整理成重绘后核对用的基线（可靠原文、定稿句、预检疑点、未列清单的正文行数与源框）。"""
     from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext
@@ -516,6 +602,8 @@ def _build_check_context(
         pre_issues.append(f"有 {invented_bad} 处译文多出原文没有的说明句")
     if unsure_bad:
         pre_issues.append(f"有 {unsure_bad} 处水印遮挡或识别存疑的数字")
+    if watermark_fallback and _WATERMARK_FALLBACK_ISSUE not in pre_issues:
+        pre_issues.append(_WATERMARK_FALLBACK_ISSUE)
 
     ocr_like = sum(1 for r in rows if r.get("origin") in {"ocr", "model_read"})
     native_like = sum(1 for r in rows if r.get("origin") == "native")
@@ -600,7 +688,9 @@ class PdfPageTextListMixin:
             # 扫描页逐框读字可能要几分钟：开头先说一声，运行日志不会长时间没动静、像出图卡住了
             self._log("INFO", f"{prefix}先读这一页的字、翻好，再交给图像模型照着画……")
         page_box_size: tuple[float, float] = (0.0, 0.0)
+        watermark_fallback = False
         if component_ready:
+            fitz_mod: Any = None
             with _LOCAL_LOCK:
                 page_pdf = make_page_pdf(
                     work_dir / "page.pdf",
@@ -609,9 +699,9 @@ class PdfPageTextListMixin:
                     image_path=Path(page.source_image_path) if image_source else None,
                 )
                 try:
-                    from core.formats.pdf.pdf_vector.common import fitz
+                    from core.formats.pdf.pdf_vector.common import fitz as fitz_mod
 
-                    with fitz.open(page_pdf) as _pdoc:
+                    with fitz_mod.open(page_pdf) as _pdoc:
                         rect = _pdoc[0].rect
                         scale = READ_DPI / 72.0
                         page_box_size = (float(rect.width) * scale, float(rect.height) * scale)
@@ -628,15 +718,19 @@ class PdfPageTextListMixin:
             for row in hidden:
                 row["origin"] = "ocr"
             had_ocr_rows = any(r.get("origin") == "ocr" for r in rows)
-            read_by = self._read_scanned_rows(rows, page_pdf, work_dir)
+            had_readers = bool(self._page_text_readers())
+            read_by = self._read_scanned_rows(rows, page_pdf, work_dir, log_prefix=prefix)
             if read_by:
                 self._cache_page_reread_rows(str(source), int(page.page_number), rows)
-            elif had_ocr_rows and self._page_text_readers():
+            elif had_ocr_rows and had_readers:
                 self._mark_page_reread_failed(str(source), int(page.page_number))
             for row in hidden:
                 if row.get("origin") == "ocr":
                     # 没有看图模型读：扫描仪认的字仍比让图像模型自己看准（实验里整页自己读错 12–26%）
                     row["origin"] = "native"
+            if not read_by and had_ocr_rows and any(r.get("origin") == "ocr" for r in rows) and not self._stop_event.is_set():
+                src_img = Path(page.source_image_path) if page.source_image_path else None
+                watermark_fallback = _page_has_faint_watermark(page_pdf, work_dir, src_img, fitz_mod=fitz_mod)
         elif not image_source:
             with self._page_text_lock:
                 rows = self._page_text_layer_rows.pop((str(source), int(page.page_number)), None) or []
@@ -665,14 +759,16 @@ class PdfPageTextListMixin:
             log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
         )
         how = "文字层" if native == len(rows) and not read_by else read_by or "本地文字识别"
-        check_ctx = _build_check_context(rows, translation_pairs=pairs, page_box_size=page_box_size)
+        check_ctx = _build_check_context(rows, translation_pairs=pairs, page_box_size=page_box_size,
+                                         watermark_fallback=watermark_fallback)
         with self._page_text_lock:
             self._page_text_contexts[(str(source), int(page.page_number))] = check_ctx
         if check_ctx.pre_read_issues:
-            self._log(
-                "WARN",
-                f"{prefix}{'；'.join(check_ctx.pre_read_issues)}，已标为需复核，未写入对照清单",
-            )
+            regular = [item for item in check_ctx.pre_read_issues if item != _WATERMARK_FALLBACK_ISSUE]
+            if regular:
+                self._log("WARN", f"{prefix}{'；'.join(regular)}，已标为需复核，未写入对照清单")
+            if _WATERMARK_FALLBACK_ISSUE in check_ctx.pre_read_issues:
+                self._log("WARN", f"{prefix}{_WATERMARK_FALLBACK_ISSUE}")
         self._log(
             "INFO",
             f"{prefix}先读出 {len(rows)} 处文字（{how}），翻好 {len(pairs)} 处，交给图像模型照着画",
@@ -779,35 +875,61 @@ class PdfPageTextListMixin:
         return matched > 0 and matched >= max(1, int(len(targets) * 0.8))
 
     def _read_scanned_rows(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
-                           work_dir: Path) -> str:
+                           work_dir: Path, *, log_prefix: str = "") -> str:
         """识别出来的行请看图模型逐框再读：先文本翻译模型，不收图就换统一与复核模型。返回读字的模型；
-        都用不了时为空，留本地识别读到的字。"""
+        超时或瞬态失败时降分辨率重试一次，都用不了时记 WARN 并留本地识别读到的字。"""
         if not any(r.get("origin") == "ocr" for r in rows):
             return ""
-        for label, config in self._page_text_readers():
+        readers = self._page_text_readers()
+        if not readers:
+            return ""
+        deadline = time.monotonic() + READ_TOTAL_BUDGET_SECONDS
+        last_failure: tuple[str, str] | None = None
+        for label, config in readers:
             if self._stop_event.is_set():
                 return ""
+            attempts = (
+                (READ_IMAGE_LONG_SIDE, READ_TIMEOUT_SECONDS, work_dir / "read1"),
+                (READ_RETRY_IMAGE_LONG_SIDE, READ_RETRY_TIMEOUT_SECONDS, work_dir / "read2"),
+            )
+            for attempt_idx, (long_side, step_timeout, attempt_dir) in enumerate(attempts):
+                remaining = deadline - time.monotonic()
+                if self._stop_event.is_set() or remaining <= 0 or (attempt_idx > 0 and remaining < _READ_MIN_REMAINING_SECONDS):
+                    break
+                timeout_seconds = max(1.0, min(step_timeout, remaining))
 
-            def ask(instructions: str, user_text: str, images: list[Path], config: Any = config) -> str:
-                from core import call_ledger
-                from core.formats.pdf.pdf_review import OpenAICompatiblePdfReviewClient
+                def ask(instructions: str, user_text: str, images: list[Path],
+                        config: Any = config, timeout_seconds: float = timeout_seconds) -> str:
+                    from core import call_ledger
+                    from core.formats.pdf.pdf_review import OpenAICompatiblePdfReviewClient
 
-                client = OpenAICompatiblePdfReviewClient(timeout_seconds=READ_TIMEOUT_SECONDS)
-                with call_ledger.external_call(
-                    "pdf_read", model=config.model, base_url=str(getattr(config, "base_url", "") or "")
-                ):
-                    return client.read_images(model_config=config, instructions=instructions,
-                                              user_text=user_text, images=images)
+                    client = OpenAICompatiblePdfReviewClient(timeout_seconds=timeout_seconds, stream=True)
+                    with call_ledger.external_call(
+                        "pdf_read", model=config.model, base_url=str(getattr(config, "base_url", "") or "")
+                    ):
+                        return client.read_images(model_config=config, instructions=instructions,
+                                                  user_text=user_text, images=images)
 
-            try:
-                read_boxes_with_model(rows, page_pdf, work_dir, ask)
-                return label
-            except Exception as exc:  # noqa: BLE001 - try the next model, then keep the local reading
-                logger.debug(f"[PDF] {label}看图读字失败：{exc!r}")
-                if self._reader_refuses_images(exc):
-                    with self._page_text_lock:
-                        self._page_text_readers_off.add(label)
-                    self._log("INFO", f"{label}不能识别图片，扫描页的字改由下一个能看图的模型读。", visible=False)
+                try:
+                    read_boxes_with_model(rows, page_pdf, attempt_dir, ask, long_side=long_side)
+                    return label
+                except Exception as exc:  # noqa: BLE001 - retry smaller once, then try the next model
+                    logger.debug(f"[PDF] {label}看图读字失败（第 {attempt_idx + 1} 次，长边 {long_side}px）：{exc!r}")
+                    if self._reader_refuses_images(exc):
+                        with self._page_text_lock:
+                            self._page_text_readers_off.add(label)
+                        self._log("INFO", f"{label}不能识别图片，扫描页的字改由下一个能看图的模型读。", visible=False)
+                        last_failure = (label, "模型不支持图片输入或当前不可用")
+                        break
+                    reason = _describe_read_failure(exc, retried=(attempt_idx > 0))
+                    last_failure = (label, reason)
+                    if (attempt_idx > 0 or not _is_retryable_read_error(exc)
+                            or self._stop_event.is_set() or (deadline - time.monotonic()) < _READ_MIN_REMAINING_SECONDS):
+                        break
+                    self._log("INFO", f"{log_prefix}{label}看图读字{reason}，改用更小图片重试一次……", visible=False)
+        if last_failure is not None and not self._stop_event.is_set():
+            fail_label, fail_reason = last_failure
+            self._log("WARN", f"{log_prefix}{fail_label}看图读字未成功（{fail_reason}），已退回本地文字识别")
         return ""
 
     @staticmethod

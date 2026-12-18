@@ -13,7 +13,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from PIL import Image
+import httpx
+from PIL import Image, ImageDraw, ImageFont
 
 from core.formats.pdf import pdf_page_text_list as ptl
 from core.image_generation import (
@@ -243,7 +244,10 @@ class ReadBoxesTests(unittest.TestCase):
         instructions = asked[0][0]
         self.assertTrue(instructions.startswith(ptl.READ_BOXES_PROMPT))
         self.assertTrue(instructions.endswith("1: P0rte\n2: Sort1e de secours\n3: Mur"))
-        self.assertEqual([p.name for p in asked[0][2]], ["page.png", "boxes.png"])
+        self.assertEqual([p.name for p in asked[0][2]], ["page.jpg", "boxes.jpg"])
+        for img_path in asked[0][2]:
+            with Image.open(img_path) as im:
+                self.assertEqual(im.format, "JPEG")
         self.assertEqual(rows[0]["source_text"], "Porte coupe-feu")
         self.assertEqual(rows[0]["origin"], "native")
         self.assertEqual((rows[1]["source_text"], rows[1]["ocr_text"], rows[1]["origin"]), ("Porte", "P0rte", "model_read"))
@@ -514,16 +518,38 @@ class RunnerTextLayerTests(unittest.TestCase):
         self.assertNotIn("page_translations", image_client.kwargs[0])
 
 
-def _visible_logs(runner: PdfImageTranslationRunner) -> list[str]:
-    """运行日志（界面上看得到的那些行）；取过的消息不放回。"""
+def _visible_log_entries(runner: PdfImageTranslationRunner) -> list[tuple[str, str]]:
+    """运行日志（界面上看得到的 (级别, 文案)）；取过的消息不放回。"""
     from core.task_runner_messages import LogMsg
 
-    lines: list[str] = []
+    entries: list[tuple[str, str]] = []
     while not runner._queue.empty():
         message = runner._queue.get_nowait()
         if isinstance(message, LogMsg) and message.visible:
-            lines.append(message.message)
-    return lines
+            entries.append((message.level, message.message))
+    return entries
+
+
+def _visible_logs(runner: PdfImageTranslationRunner) -> list[str]:
+    """运行日志（界面上看得到的那些行）；取过的消息不放回。"""
+    return [message for _level, message in _visible_log_entries(runner)]
+
+
+def _synthetic_watermarked_invoice_image(size: tuple[int, int]) -> Image.Image:
+    """完全虚构的带淡灰波纹与斜向水印合成发票底图（不含任何真实客户信息）。"""
+    overlay = Image.new("RGB", size, (250, 250, 250))
+    draw = ImageDraw.Draw(overlay)
+    w, h = size
+    for y in range(20, h, 14):
+        draw.line([(0, y), (w, y)], fill=(210, 210, 210), width=4)
+    wm_layer = Image.new("RGBA", size, (0, 0, 0, 0))
+    wm_draw = ImageDraw.Draw(wm_layer)
+    wm_font = ImageFont.load_default(72)
+    for offset in range(-h, w + h, 260):
+        wm_draw.text((offset, h // 2), "SAMPLE CHAMBER WATERMARK", fill=(185, 185, 185, 220), font=wm_font)
+    rotated = wm_layer.rotate(38, expand=False)
+    overlay.paste(rotated, (0, 0), rotated)
+    return overlay
 
 
 class _LedgerImageClient(_RecordingImageClient):
@@ -739,6 +765,264 @@ class ScannedPageTests(unittest.TestCase):
             self.assertEqual(self.runner._build_page_text_pairs(self.page, self.image, SOURCE_TYPE_IMAGE,
                                                                 self.root / "w"), [])
         self.assertEqual(len(seen), 1)
+
+    def test_vision_read_timeout_retries_smaller_jpeg_and_warns_on_fallback(self) -> None:
+        # T4：使用完全虚构的阿/英出口发票数据（Al-Noor Materials Trading Co. / 88421009312 / 48520 KG）
+        # 子场景 1：首次超时后自动以更小长边 JPEG 重试一次并成功返回；总超时预算显著低于原 240s/290s。
+        hi_res = self.root / "synthetic_invoice_hires.png"
+        Image.new("RGB", (1800, 2400), "white").save(hi_res)
+        page_hi = PdfPageRecord(page_number=2, source_image_path=str(hi_res))
+        invoice_rows = [
+            _ocr_row("Invoice No: 88421009312", (120, 140, 760, 190), ocr_score=0.92),
+            _ocr_row("Weight: 48520 KG", (120, 320, 620, 370), ocr_score=0.92),
+        ]
+        translate = _Translator({
+            "Invoice No: 88421009312": "发票号：88421009312",
+            "Weight: 48520 KG": "重量：48520 公斤",
+        })
+        runner = _runner(self.root, hi_res, hooks=InplaceHooks(translate=translate, ocr_reader=None))
+        runner._page_text_reader_configs = [("统一与复核模型", _reader_config("terra"))]
+
+        attempts: list[dict] = []
+
+        def retry_then_ok(client, *, model_config, instructions, user_text, images):
+            specs = []
+            for img_path in images:
+                with Image.open(img_path) as im:
+                    specs.append((img_path.suffix.lower(), im.format, max(im.size)))
+            attempts.append({"timeout": client.timeout_seconds, "images": specs})
+            if len(attempts) == 1:
+                raise httpx.ReadTimeout("upstream vision read timed out")
+            return json.dumps({
+                "boxes": [
+                    {"id": 1, "text": "Invoice No: 88421009312", "unsure": False},
+                    {"id": 2, "text": "Weight: 48520 KG", "unsure": False},
+                ]
+            })
+
+        with patch.object(ptl, "read_rows", return_value=([dict(r) for r in invoice_rows], "en")), \
+                patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
+                      autospec=True, side_effect=retry_then_ok):
+            pairs = runner._build_page_text_pairs(page_hi, hi_res, SOURCE_TYPE_IMAGE, self.root / "w_retry")
+
+        self.assertEqual(len(attempts), 2)
+        for attempt in attempts:
+            self.assertEqual(len(attempt["images"]), 2)
+            for suffix, fmt, _edge in attempt["images"]:
+                self.assertEqual(suffix, ".jpg")
+                self.assertEqual(fmt, "JPEG")
+        first_long = attempts[0]["images"][0][2]
+        retry_long = attempts[1]["images"][0][2]
+        self.assertLessEqual(first_long, 1600)
+        self.assertLess(retry_long, first_long)
+        self.assertLessEqual(retry_long, 1280)
+        self.assertLess(attempts[0]["timeout"] + attempts[1]["timeout"], 240.0)
+        self.assertEqual(
+            pairs,
+            [("Invoice No: 88421009312", "发票号：88421009312"), ("Weight: 48520 KG", "重量：48520 公斤")],
+        )
+        retry_warns = [msg for lvl, msg in _visible_log_entries(runner) if lvl == "WARN" and "本地文字识别" in msg]
+        self.assertEqual(retry_warns, [])
+
+        # 子场景 2：带斜水印虚构发票两次均超时退回本地 OCR -> 任务日志写 WARN 说明原因 + pre_read_issues 注入水印存疑提醒。
+        wm_path = self.root / "synthetic_invoice_watermark.png"
+        _synthetic_watermarked_invoice_image((1400, 1800)).save(wm_path)
+        page_wm = PdfPageRecord(page_number=2, source_image_path=str(wm_path))
+        runner_wm = _runner(self.root, wm_path, hooks=InplaceHooks(translate=translate, ocr_reader=None))
+        runner_wm._page_text_reader_configs = [("统一与复核模型", _reader_config("terra"))]
+        wm_calls = 0
+
+        def always_timeout(client, *, model_config, instructions, user_text, images):
+            nonlocal wm_calls
+            wm_calls += 1
+            raise httpx.ReadTimeout("timed out against https://terra.example/v1?key=secret_token")
+
+        with patch.object(ptl, "read_rows", return_value=([dict(r) for r in invoice_rows], "en")), \
+                patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
+                      autospec=True, side_effect=always_timeout):
+            runner_wm._build_page_text_pairs(page_wm, wm_path, SOURCE_TYPE_IMAGE, self.root / "w_wm")
+
+        self.assertEqual(wm_calls, 2)
+        wm_logs = _visible_log_entries(runner_wm)
+        fallback_warns = [msg for lvl, msg in wm_logs if lvl == "WARN" and "本地文字识别" in msg]
+        self.assertTrue(fallback_warns, wm_logs)
+        self.assertTrue(any("超时" in msg for msg in fallback_warns), fallback_warns)
+        self.assertFalse(any("secret_token" in msg or "https://" in msg for _lvl, msg in wm_logs), wm_logs)
+        wm_ctx = runner_wm._page_text_check_context(page_wm, str(wm_path))
+        self.assertIsNotNone(wm_ctx)
+        self.assertTrue(
+            any("水印" in issue and "本地文字识别" in issue for issue in wm_ctx.pre_read_issues),
+            wm_ctx.pre_read_issues,
+        )
+
+        # 子场景 3（对照）：无水印白底源图两次超时退回本地 OCR -> 有 WARN，但不误报水印存疑提醒。
+        clean_path = self.root / "synthetic_invoice_clean.png"
+        Image.new("RGB", (1400, 1800), "white").save(clean_path)
+        page_clean = PdfPageRecord(page_number=2, source_image_path=str(clean_path))
+        runner_clean = _runner(self.root, clean_path, hooks=InplaceHooks(translate=translate, ocr_reader=None))
+        runner_clean._page_text_reader_configs = [("统一与复核模型", _reader_config("terra"))]
+        with patch.object(ptl, "read_rows", return_value=([dict(r) for r in invoice_rows], "en")), \
+                patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
+                      autospec=True, side_effect=always_timeout):
+            runner_clean._build_page_text_pairs(page_clean, clean_path, SOURCE_TYPE_IMAGE, self.root / "w_clean")
+        clean_logs = _visible_log_entries(runner_clean)
+        self.assertTrue(any(lvl == "WARN" and "本地文字识别" in msg for lvl, msg in clean_logs), clean_logs)
+        clean_ctx = runner_clean._page_text_check_context(page_clean, str(clean_path))
+        self.assertIsNotNone(clean_ctx)
+        self.assertFalse(any("水印" in issue for issue in clean_ctx.pre_read_issues), clean_ctx.pre_read_issues)
+
+    def test_504_retries_once_and_non_timeout_path_is_unchanged(self) -> None:
+        # 正常不超时路径：仅请求 1 次，不写退回本地 OCR 的 WARN，不注入水印兜底
+        wm_path = self.root / "wm_ok.png"
+        _synthetic_watermarked_invoice_image((1400, 1800)).save(wm_path)
+        page_wm = PdfPageRecord(page_number=2, source_image_path=str(wm_path))
+        rows = [_ocr_row("Weight: 48520 KG", (120, 320, 620, 370), ocr_score=0.9)]
+        translate = _Translator({"Weight: 48520 KG": "重量：48520 公斤"})
+        runner_ok = _runner(self.root, wm_path, hooks=InplaceHooks(translate=translate, ocr_reader=None))
+        runner_ok._page_text_reader_configs = [("统一与复核模型", _reader_config("terra"))]
+        calls = 0
+
+        def ok_first_try(_client, *, model_config, instructions, user_text, images):
+            nonlocal calls
+            calls += 1
+            return json.dumps({"boxes": [{"id": 1, "text": "Weight: 48520 KG", "unsure": False}]})
+
+        with patch.object(ptl, "read_rows", return_value=([dict(r) for r in rows], "en")), \
+                patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
+                      autospec=True, side_effect=ok_first_try):
+            pairs = runner_ok._build_page_text_pairs(page_wm, wm_path, SOURCE_TYPE_IMAGE, self.root / "w_ok")
+        self.assertEqual(calls, 1)
+        self.assertEqual(pairs, [("Weight: 48520 KG", "重量：48520 公斤")])
+        ctx_ok = runner_ok._page_text_check_context(page_wm, str(wm_path))
+        self.assertIsNotNone(ctx_ok)
+        self.assertEqual(ctx_ok.pre_read_issues, [])
+
+        # HTTP 504 网关超时也会降分辨率重试一次并成功
+        runner_504 = _runner(self.root, wm_path, hooks=InplaceHooks(translate=translate, ocr_reader=None))
+        runner_504._page_text_reader_configs = [("统一与复核模型", _reader_config("terra"))]
+        calls_504 = 0
+
+        def fail_504_once(_client, *, model_config, instructions, user_text, images):
+            nonlocal calls_504
+            calls_504 += 1
+            if calls_504 == 1:
+                req = httpx.Request("POST", "https://terra.example/v1/responses")
+                resp = httpx.Response(504, text="Gateway Timeout", request=req)
+                raise httpx.HTTPStatusError("504", request=req, response=resp)
+            return json.dumps({"boxes": [{"id": 1, "text": "Weight: 48520 KG", "unsure": False}]})
+
+        with patch.object(ptl, "read_rows", return_value=([dict(r) for r in rows], "en")), \
+                patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
+                      autospec=True, side_effect=fail_504_once):
+            pairs_504 = runner_504._build_page_text_pairs(page_wm, wm_path, SOURCE_TYPE_IMAGE, self.root / "w_504")
+        self.assertEqual(calls_504, 2)
+        self.assertEqual(pairs_504, [("Weight: 48520 KG", "重量：48520 公斤")])
+
+
+class ImageRequestsAndVisionStreamTests(unittest.TestCase):
+    def test_image_data_url_detects_jpeg_and_keeps_png(self) -> None:
+        from core.image_requests import build_vision_payload, image_data_url
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            jpg_path = root / "sample.jpg"
+            png_path = root / "sample.png"
+            Image.new("RGB", (8, 8), "white").save(jpg_path, format="JPEG", quality=85)
+            Image.new("RGB", (8, 8), "white").save(png_path, format="PNG")
+            self.assertTrue(image_data_url(jpg_path).startswith("data:image/jpeg;base64,"))
+            self.assertTrue(image_data_url(png_path).startswith("data:image/png;base64,"))
+            default_payload = build_vision_payload("chat", model="m", instructions="sys", user_text="hi", images=[jpg_path])
+            self.assertIs(default_payload["stream"], False)
+            self.assertTrue(default_payload["messages"][1]["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+            stream_payload = build_vision_payload(
+                "responses", model="m", instructions="sys", user_text="hi", images=[jpg_path], stream=True
+            )
+            self.assertIs(stream_payload["stream"], True)
+
+    def test_review_client_stream_chat_responses_json_and_unsupported_fallback(self) -> None:
+        from core.formats.pdf.pdf_review import OpenAICompatiblePdfReviewClient
+        from core.model_roles import EffectiveModelConfig
+
+        with tempfile.TemporaryDirectory() as tmp:
+            img = Path(tmp) / "p.jpg"
+            Image.new("RGB", (8, 8), "white").save(img, format="JPEG", quality=85)
+
+            # 1) chat SSE 流式回包
+            chat_sse = (
+                'data: {"choices":[{"delta":{"content":"{\\"boxes\\":"}}]}\n\n'
+                'data: {"choices":[{"delta":{"content":"[]}"},"finish_reason":"stop"}]}\n\n'
+                "data: [DONE]\n\n"
+            )
+            cfg_chat = EffectiveModelConfig(
+                role="pdf_review", label="统一与复核模型", capability="vision_text", mode="cloud",
+                provider="custom_openai", model="vision-m", api_key="k",
+                base_url="https://relay.example/v1", api_mode="chat",
+            )
+            transport_chat = httpx.MockTransport(
+                lambda _req: httpx.Response(200, headers={"content-type": "text/event-stream"}, text=chat_sse)
+            )
+            with patch("core.system_proxy.http_client", side_effect=lambda **_kw: httpx.Client(transport=transport_chat)):
+                reply = OpenAICompatiblePdfReviewClient(timeout_seconds=30.0, stream=True).read_images(
+                    model_config=cfg_chat, instructions="sys", user_text="hi", images=[img]
+                )
+            self.assertEqual(reply, '{"boxes":[]}')
+
+            # 2) responses SSE 流式回包
+            resp_sse = (
+                'data: {"type":"response.output_text.delta","delta":"{\\"boxes\\":[]"}\n\n'
+                'data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\\"boxes\\":[]}"}]}]}}\n\n'
+            )
+            cfg_resp = EffectiveModelConfig(
+                role="pdf_review", label="统一与复核模型", capability="vision_text", mode="cloud",
+                provider="custom_openai", model="vision-m", api_key="k",
+                base_url="https://relay.example/v1", api_mode="responses",
+            )
+            transport_resp = httpx.MockTransport(
+                lambda _req: httpx.Response(200, headers={"content-type": "text/event-stream"}, text=resp_sse)
+            )
+            with patch("core.system_proxy.http_client", side_effect=lambda **_kw: httpx.Client(transport=transport_resp)):
+                reply_resp = OpenAICompatiblePdfReviewClient(timeout_seconds=30.0, stream=True).read_images(
+                    model_config=cfg_resp, instructions="sys", user_text="hi", images=[img]
+                )
+            self.assertEqual(reply_resp, '{"boxes":[]}')
+
+            # 3) 上游忽略 stream=True 直接回 application/json
+            transport_json = httpx.MockTransport(
+                lambda _req: httpx.Response(
+                    200,
+                    headers={"content-type": "application/json"},
+                    json={"choices": [{"finish_reason": "stop", "message": {"content": '{"boxes":[{"id":1,"text":"JSON"}]}'}}]},
+                )
+            )
+            with patch("core.system_proxy.http_client", side_effect=lambda **_kw: httpx.Client(transport=transport_json)):
+                reply_json = OpenAICompatiblePdfReviewClient(timeout_seconds=30.0, stream=True).read_images(
+                    model_config=cfg_chat, instructions="sys", user_text="hi", images=[img]
+                )
+            self.assertEqual(reply_json, '{"boxes":[{"id":1,"text":"JSON"}]}')
+
+            # 4) 上游拒收 stream 参数（400 unsupported parameter: stream）时自动退回非流式
+            seen_streams: list[bool] = []
+
+            def fallback_handler(request: httpx.Request) -> httpx.Response:
+                body = json.loads(request.content.decode("utf-8"))
+                seen_streams.append(bool(body.get("stream")))
+                if body.get("stream"):
+                    return httpx.Response(
+                        400,
+                        json={"error": {"message": "unsupported parameter: stream", "param": "stream"}},
+                    )
+                return httpx.Response(
+                    200,
+                    json={"choices": [{"finish_reason": "stop", "message": {"content": '{"boxes":[{"id":1,"text":"OK"}]}'}}]},
+                )
+
+            transport_fb = httpx.MockTransport(fallback_handler)
+            with patch("core.system_proxy.http_client", side_effect=lambda **_kw: httpx.Client(transport=transport_fb)):
+                reply_fb = OpenAICompatiblePdfReviewClient(timeout_seconds=30.0, stream=True).read_images(
+                    model_config=cfg_chat, instructions="sys", user_text="hi", images=[img]
+                )
+            self.assertEqual(seen_streams, [True, False])
+            self.assertEqual(reply_fb, '{"boxes":[{"id":1,"text":"OK"}]}')
 
 
 class ReaderConfigTests(unittest.TestCase):
