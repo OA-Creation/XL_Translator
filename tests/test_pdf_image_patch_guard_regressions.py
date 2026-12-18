@@ -1565,6 +1565,198 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
             [],
         )
 
+    def test_long_black_disclaimer_line_luma_and_zero_step2e_paste_without_watermark(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import _box_ink_luma
+
+        size = (1400, 1800)
+        src_im = Image.new("RGB", size, (252, 252, 252))
+        red_im = Image.new("RGB", size, (252, 252, 252))
+        sd = ImageDraw.Draw(src_im)
+        rd = ImageDraw.Draw(red_im)
+
+        # 模拟细长单行黑字（1000×35 免责声明 + 折行两行备注 + 结论首行）：
+        # 源图用深蓝黑（灰度约 33）以便检测是否被 Step 2e 错贴到译图上；译图用纯黑（灰度 22）。
+        disclaimer_box = (180.0, 720.0, 1180.0, 755.0)
+        conclusion_box = (180.0, 1020.0, 1160.0, 1058.0)
+        remarks_l1_box = (180.0, 1220.0, 1120.0, 1256.0)
+        remarks_l2_box = (180.0, 1262.0, 620.0, 1296.0)
+
+        def _draw_fine_strokes(draw: ImageDraw.ImageDraw, box: tuple[float, float, float, float], color: tuple[int, int, int]) -> None:
+            x0, y0, x1, y1 = (int(v) for v in box)
+            # 模拟真实 2px 细笔画文字（约 8% 墨迹覆盖率，旧 thumbnail+BILINEAR 会把它糊成 luma > 135）
+            for x in range(x0 + 8, x1 - 8, 16):
+                draw.line([(x, y0 + 7), (x, y1 - 7)], fill=color, width=2)
+                draw.line([(x, y0 + 14), (x + 6, y0 + 14)], fill=color, width=2)
+
+        for bx in (disclaimer_box, conclusion_box, remarks_l1_box, remarks_l2_box):
+            _draw_fine_strokes(sd, bx, (10, 20, 165))
+            _draw_fine_strokes(rd, bx, (22, 22, 22))
+        # 顶部报告号
+        sd.rectangle([200, 180, 560, 206], fill=(22, 22, 22))
+        rd.rectangle([200, 180, 560, 206], fill=(22, 22, 22))
+
+        self.assertLess(_box_ink_luma(src_im.convert("L"), disclaimer_box), 80.0)
+        self.assertLess(_box_ink_luma(red_im.convert("L"), disclaimer_box), 80.0)
+        self.assertLess(_box_ink_luma(red_im.convert("L"), remarks_l1_box), 80.0)
+
+        src_rows = [
+            {"source_text": "报告编号：NS-2026-44108", "display_box": [200, 180, 560, 206]},
+            {"source_text": "本报告仅对送检实验室样品有效，未经书面授权不得部分复制。", "display_box": list(disclaimer_box)},
+            {"source_text": "检验结论：该样品耐候性能符合项目技术规范要求。", "display_box": list(conclusion_box)},
+            {"source_text": "注：耐候性老化试验按委托方提供的工况时长执行。", "display_box": list(remarks_l1_box)},
+        ]
+        # 译图备注自然折成 2 行（无法全等命中单行 approved_targets）
+        red_rows = [
+            {"source_text": "Report No: NS-2026-44108", "display_box": [200, 180, 560, 206]},
+            {
+                "source_text": "This report is valid solely for the submitted laboratory specimen without partial reproduction.",
+                "display_box": list(disclaimer_box),
+            },
+            {
+                "source_text": "Inspection Conclusion: The sample meets all project technical specification requirements.",
+                "display_box": list(conclusion_box),
+            },
+            {
+                "source_text": "Note: Weathering aging tests were performed according to the duration",
+                "display_box": list(remarks_l1_box),
+            },
+            {
+                "source_text": "specified by the commissioning client.",
+                "display_box": list(remarks_l2_box),
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p_src, p_red, p_out = root / "clean_zh.png", root / "clean_en.png", root / "clean_out.png"
+            # 左上角标记像素仅供 fake_ocr 区分源图与译图
+            ImageDraw.Draw(src_im).rectangle([2, 2, 12, 12], fill=(5, 5, 5))
+            src_im.save(p_src)
+            red_im.save(p_red)
+
+            def fake_ocr(gray: Image.Image, _progress=None, **_kw):
+                sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+                rows = src_rows if int(gray.getpixel((5, 5))) < 100 else red_rows
+                return [
+                    {
+                        "source_text": r["source_text"],
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=[r["source_text"] for r in src_rows],
+                approved_targets=[
+                    "Report No: NS-2026-44108",
+                    "This report is valid solely for the submitted laboratory specimen without partial reproduction.",
+                    "Inspection Conclusion: The sample meets all project technical specification requirements.",
+                    "Note: Weathering aging tests were performed according to the duration specified by the commissioning client.",
+                ],
+                source_boxes=src_rows,
+                source_box_page_size=(float(size[0]), float(size[1])),
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                p_src, p_red, p_out, ocr_reader=fake_ocr, check_ctx=ctx, target_lang="en", page_number=2
+            )
+            self.assertEqual(res.watermark_replaced_count, 0, res.replaced_details)
+            self.assertEqual(res.replaced_count, 0, res.replaced_details)
+            self.assertTrue(res.recheck_passed, res.review_spots)
+            # 确认输出译图的免责声明与备注区未混入任何源图深蓝像素
+            with Image.open(p_out) as out_im:
+                for bx in (disclaimer_box, conclusion_box, remarks_l1_box):
+                    raw = out_im.crop(tuple(int(v) for v in bx)).convert("RGB").tobytes()
+                    src_blue = sum(
+                        1 for i in range(0, len(raw), 3) if raw[i + 2] > raw[i] + 60 and raw[i + 2] > 100
+                    )
+                    self.assertEqual(src_blue, 0, f"Step 2e must not paste source pixels onto clean body line {bx}")
+
+    def test_real_light_grey_diagonal_watermark_still_patched_and_distant_wide_blocked(self) -> None:
+        size = (1400, 1800)
+        src_im = _make_synthetic_invoice_image(size, with_diagonal_watermark=True)
+        red_im = _make_synthetic_invoice_image(size, with_diagonal_watermark=True)
+        sd = ImageDraw.Draw(src_im)
+        rd = ImageDraw.Draw(red_im)
+
+        # 左上角标记源图，供 fake_ocr 区分
+        sd.rectangle([2, 2, 14, 14], fill=(10, 10, 10))
+        # 真实浅灰水印区（带轻微浅蓝特征色，灰度约 185，方便验证是否被贴回）
+        src_wm_box = (420.0, 520.0, 680.0, 610.0)
+        red_wm_box = (428.0, 525.0, 685.0, 614.0)
+        sd.rectangle([int(v) for v in src_wm_box], fill=(175, 190, 225))
+        rd.rectangle([int(v) for v in red_wm_box], fill=(185, 185, 185))
+        # 远处无关位置（dy = 0.25 > 0.06，源图该处无水印）与单行超宽正文（wr = 0.65 > 0.45）：均不得被贴回
+        far_box = (420.0, 980.0, 680.0, 1070.0)
+        wide_body_box = (160.0, 1240.0, 1070.0, 1276.0)
+        sd.rectangle([int(v) for v in far_box], fill=(250, 250, 250))
+        rd.rectangle([int(v) for v in far_box], fill=(185, 185, 185))
+        rd.rectangle([int(v) for v in wide_body_box], fill=(185, 185, 185))
+        sd.rectangle([int(v) for v in wide_body_box], fill=(24, 24, 24))
+        sd.rectangle([200, 180, 560, 208], fill=(24, 24, 24))
+        rd.rectangle([200, 180, 560, 208], fill=(24, 24, 24))
+
+        src_rows = [
+            {"source_text": "Invoice No: 9920144", "display_box": [200, 180, 560, 208]},
+            {"source_text": "SAMPLE", "display_box": list(src_wm_box)},
+            {"source_text": "General contract terms apply to this shipment.", "display_box": list(wide_body_box)},
+        ]
+        red_rows = [
+            {"source_text": "发票号：9920144", "display_box": [200, 180, 560, 208]},
+            {"source_text": "样章", "display_box": list(red_wm_box)},
+            {"source_text": "远距", "display_box": list(far_box)},
+            {"source_text": "通用合同条款适用于本批次交付货物说明", "display_box": list(wide_body_box)},
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p_src, p_red, p_out = root / "wm_src.png", root / "wm_red.png", root / "wm_out.png"
+            src_im.save(p_src)
+            red_im.save(p_red)
+
+            def fake_ocr(gray: Image.Image, _progress=None, **_kw):
+                sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+                rows = src_rows if int(gray.getpixel((6, 6))) < 100 else red_rows
+                return [
+                    {
+                        "source_text": r["source_text"],
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=[r["source_text"] for r in src_rows],
+                approved_targets=["发票号：9920144"],
+                source_boxes=src_rows,
+                source_box_page_size=(float(size[0]), float(size[1])),
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                p_src, p_red, p_out, ocr_reader=fake_ocr, check_ctx=ctx, target_lang="zh", page_number=1
+            )
+            self.assertEqual(res.watermark_replaced_count, 1, res.replaced_details)
+            with Image.open(p_out) as out_im:
+                # 真实水印位置应贴入源图浅蓝水印像素
+                wm_px = out_im.convert("RGB").getpixel((550, 565))
+                self.assertGreater(wm_px[2] - wm_px[0], 25, f"expected source watermark pasted, got {wm_px}")
+                # 远处无关位置不应被源图水印跨区贴入
+                far_px = out_im.convert("RGB").getpixel((550, 1025))
+                self.assertLess(abs(far_px[2] - far_px[0]), 10, f"distant box must not be patched, got {far_px}")
+                # 单行超宽正文位置不应被源图黑字贴入
+                wide_px = out_im.convert("RGB").getpixel((550, 1258))
+                self.assertGreater(wide_px[0], 150, f"wide body line must not be patched, got {wide_px}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

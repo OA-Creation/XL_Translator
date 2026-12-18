@@ -51,7 +51,8 @@ from core.formats.pdf.pdf_image_number_guard import (
     strict_num_key,
     verify_redrawn_page,
 )
-from core.text_language import FOREIGN, LATIN_TARGET_LANGS, TARGET, base_lang, classify_text_language, latin_language_scores, target_script_pattern
+from core.residual_classifier import CATEGORY_CN_DATE_UNIT, CATEGORY_SENTENCE_BLOCK, CJK_SPAN_RE, classify_residual_spans, is_residual_exempt_target
+from core.text_language import FOREIGN, LATIN_TARGET_LANGS, NON_LATIN_LANGS, NON_LATIN_SCRIPT_RE, TARGET, base_lang, classify_text_language, is_residual_foreign_text, latin_language_scores, target_script_pattern
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +67,15 @@ MAX_PATCH_SPAN_HEIGHT_RATIO = 0.08
 MAX_PATCH_TALL_HEIGHT_RATIO = 0.22
 MAX_VERTICAL_STRIP_WIDTH_RATIO = 0.12
 MAX_PATCH_BODY_ITEMS_OVERLAP = 3
+MAX_WATERMARK_SINGLE_LINE_WIDTH_RATIO = 0.45
+MAX_WATERMARK_MATCH_DX = 0.08
+MAX_WATERMARK_MATCH_DY = 0.06
+MAX_WATERMARK_ASPECT_RATIO_DIFF = 1.8
 OVERSIZED_PATCH_REASON = "替换区域过大，已拒绝自动贴回，请人工核对"
 PRE_READ_REVIEW_DST_TEXT = "请对照原文核对"
+RESIDUAL_SOURCE_SPOT_KIND = "residual_source_text"
+RESIDUAL_SOURCE_REVIEW_SRC_TEXT = "残留原文未翻译"
+RESIDUAL_SOURCE_REASON = "译图正文区域残留未译源语言文字，建议单页重译"
 
 # ── 整页未翻译硬拦截常量（依据反馈 #43 复测与多语脚本密度） ──────────────────
 # 原页有效可译文字量下限（CJK 计 2，其余字母计 1；约 ≥12 汉字或 ≥24 字母），纯数字/纯图/短代码页免误报。
@@ -217,6 +225,21 @@ _WATERMARK_KEYWORD_RE = re.compile(
     r"watermark|confidential|draft|sample|copy\s+only|chamber\s+of\s+commerce|origina[l1]",
     re.IGNORECASE,
 )
+_RESIDUAL_DATE_FIELD_RE = re.compile(
+    r"签发日期|批准日期|检测日期|检验日期|报告日期|发证日期|出报告日期|日期|date\s+of\s+issue|issue\s+date"
+    r"|(?:二[〇零0O]|[一二三四五六七八九十〇零]{2,4})\s*年\s*[一二三四五六七八九十\d]{1,3}\s*月",
+    re.IGNORECASE,
+)
+_SEAL_TEXT_RE = re.compile(
+    r"专用章|公章|检测章|检验章|骑缝章|认证章|备案章|有效章|财务章|合同章|检定章|测试中心|CMA|CNAS|CAL|ILAC",
+    re.IGNORECASE,
+)
+_SIGNATURE_LABEL_RE = re.compile(
+    r"主检|审核|批准|签字|签名|签发人|校核|编制|检验员|approved|checked|reviewed|prepared|signed|signature|inspector|tester",
+    re.IGNORECASE,
+)
+_NON_LATIN_NON_CJK_RUN_RE = re.compile(r"[\u0600-\u06ff\u0400-\u04ff\u0590-\u05ff\u0e00-\u0e7f\uac00-\ud7af\u0900-\u097f]+")
+_SENTENCE_PUNCT_RE = re.compile(r"[，。；：！？,.;:!?]")
 
 
 @dataclass
@@ -564,31 +587,34 @@ def _clamp_box(
     return (x0, y0, x1, y1)
 
 
-def _box_ink_luma(gray: Image.Image, box: tuple[float, float, float, float]) -> float:
-    """估算框内文字墨迹（最暗 15% 像素）的平均灰度：深黑正文通常 < 90，淡灰水印通常 >= 115。"""
+def _box_ink_luma_and_faint_share(gray: Image.Image, box: tuple[float, float, float, float]) -> tuple[float, float]:
+    """估算框内非白纸背景（< 235）最暗 25% 墨迹均值及淡灰占比；仅 >200,000px 按原比例 NEAREST 抽样。"""
     w, h = gray.size
     x0, y0, x1, y1 = _clamp_box(box, w, h)
     crop = gray.crop((int(x0), int(y0), max(int(x0) + 1, int(x1)), max(int(y0) + 1, int(y1))))
-    if crop.width * crop.height > 20_000:
-        crop.thumbnail((160, 160), Image.Resampling.BILINEAR)
+    if (area := crop.width * crop.height) > 200_000:
+        scale = math.sqrt(200_000.0 / float(area))
+        crop = crop.resize((max(1, round(crop.width * scale)), max(1, round(crop.height * scale))), Image.Resampling.NEAREST)
     hist = crop.histogram()[:256]
     total = sum(hist)
-    if total <= 0:
-        return 255.0
-    # 忽略白纸背景（>= 245），看非背景像素里最暗的 15%
-    dark_budget = max(1, int(total * 0.12))
-    acc_count = 0
-    acc_sum = 0
-    for level in range(256):
-        c = hist[level]
-        if not c:
+    non_bg = sum(hist[:235])
+    if total <= 0 or non_bg < max(1, int(total * 0.002)):
+        return 255.0, 0.0
+    dark_budget, acc_count, acc_sum = max(1, int(non_bg * 0.25)), 0, 0
+    for level in range(235):
+        if not (c := hist[level]):
             continue
         take = min(c, dark_budget - acc_count)
         acc_sum += take * level
         acc_count += take
         if acc_count >= dark_budget:
             break
-    return acc_sum / max(1, acc_count)
+    return acc_sum / max(1, acc_count), sum(hist[WATERMARK_INK_LUMA_CUTOFF:235]) / float(non_bg)
+
+
+def _box_ink_luma(gray: Image.Image, box: tuple[float, float, float, float]) -> float:
+    """估算框内非白纸背景墨迹（最暗 25%）平均灰度：深黑正文 20–70，淡灰水印 135–220。"""
+    return _box_ink_luma_and_faint_share(gray, box)[0]
 
 
 # ── 步骤 1：双图 OCR 收集数值、单位、编号、标签与框 ─────────────────────────────
@@ -784,48 +810,66 @@ def _compute_value_box(
     return full_box
 
 
-def _is_watermark_candidate(
-    gray: Image.Image,
-    text: str,
-    box: tuple[float, float, float, float],
-    *,
-    approved_norm_keys: set[str],
-    require_target_script: bool = False,
-) -> bool:
-    """判断一个 OCR 框是否像页面里的低对比度水印文字（排除正文与已批准译文）。
+def _matches_approved_target(norm_key: str, approved_norm_keys: set[str]) -> bool:
+    """判断单行译文规范串是否命中已批准译文白名单（含折行子串与 2-gram 重叠 >= 0.70）。"""
+    if not norm_key or not approved_norm_keys:
+        return False
+    if norm_key in approved_norm_keys:
+        return True
+    if len(norm_key) < 6:
+        return False
+    if any(norm_key in ak or (len(ak) >= 6 and ak in norm_key and len(ak) >= len(norm_key) * 0.70) for ak in approved_norm_keys):
+        return True
+    if len(norm_key) < 8:
+        return False
+    text_grams = Counter(norm_key[i : i + 2] for i in range(len(norm_key) - 1))
+    total_grams = float(max(1, sum(text_grams.values())))
+    for ak in approved_norm_keys:
+        if len(ak) >= 6:
+            ak_grams = Counter(ak[i : i + 2] for i in range(len(ak) - 1))
+            if sum(min(cnt, ak_grams[bg]) for bg, cnt in text_grams.items()) / total_grams >= 0.70:
+                return True
+    return False
 
-    ``require_target_script=True``（用于译图）时，只把被图像模型误重绘成目标语言乱码
-    （如淡灰中文大字「新」「司」）或超大稀疏杂字的框当作待替换水印，绝不破坏已经按提示词
-    原样保留的英文/拉丁淡灰原水印片段（如 "Rt"、"N"、"CBT"）。"""
+
+def _looks_like_horizontal_body_sentence(text: str, bh: float, img_h: float, rotation: int = 0) -> bool:
+    """判断一个 OCR 框是否明显是正常水平多词正文句（而非背景水印）。"""
+    if rotation % 180 != 0 or bh >= 0.045 * img_h or _WATERMARK_KEYWORD_RE.search(text):
+        return False
+    return len(_LATIN_WORD_TOKEN_RE.findall(text)) >= 4 or len(_CJK_CHAR_RE.findall(text)) >= 8
+
+
+def _is_watermark_candidate(
+    gray: Image.Image, text: str, box: tuple[float, float, float, float], *,
+    approved_norm_keys: set[str], require_target_script: bool = False, is_redrawn: bool = False, rotation: int = 0,
+) -> bool:
+    """判断 OCR 框是否为低对比度水印（排除正文与已批准折行译文；译图侧严禁把多词正文或超宽单行标为水印）。"""
     compact = re.sub(r"\s+", "", text)
-    if not compact:
-        return False
-    norm_key = _norm_label_cmp(text)
-    if norm_key and norm_key in approved_norm_keys:
-        return False
-    if _extract_number_tokens(text) or _detect_unit_kind(text):
+    if not compact or _matches_approved_target(_norm_label_cmp(text), approved_norm_keys) or _extract_number_tokens(text) or _detect_unit_kind(text):
         return False
     img_w, img_h = gray.size
-    bw = box[2] - box[0]
-    bh = box[3] - box[1]
-    ink_luma = _box_ink_luma(gray, box)
-    if require_target_script:
-        has_cjk = bool(_CJK_CHAR_RE.search(compact))
-        if not has_cjk:
-            return False
-        if bh >= 0.045 * img_h and len(compact) <= 6 and ink_luma >= 100.0:
-            return True
-        if ink_luma >= 135.0 and ink_luma <= 240.0 and bw >= 24.0 and bh >= 16.0:
-            return True
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    if _looks_like_horizontal_body_sentence(text, bh, float(img_h), rotation):
         return False
-    # 源图：识别淡灰原水印区域，供需要替换译图乱码水印时作为源切片参考
-    if _WATERMARK_KEYWORD_RE.search(text) and ink_luma >= 115.0:
-        return True
-    if bh >= 0.045 * img_h and len(compact) <= 6 and ink_luma >= 100.0:
-        return True
-    if ink_luma >= 135.0 and ink_luma <= 240.0 and bw >= 24.0 and bh >= 14.0:
-        return True
-    return False
+    ink_luma, faint_share = _box_ink_luma_and_faint_share(gray, box)
+    giant_sparse = bh >= 0.045 * img_h and len(compact) <= 6
+    if require_target_script:
+        if not _CJK_CHAR_RE.search(compact):
+            return False
+        return (giant_sparse and (ink_luma >= 100.0 or faint_share >= 0.30)) or (135.0 <= ink_luma <= 240.0 and bw >= 24.0 and bh >= 16.0)
+    if is_redrawn:
+        if rotation % 180 == 0 and bw > MAX_WATERMARK_SINGLE_LINE_WIDTH_RATIO * img_w and bh < 0.045 * img_h and not _WATERMARK_KEYWORD_RE.search(text):
+            return False
+        return (
+            (giant_sparse and (ink_luma >= 115.0 or faint_share >= 0.30))
+            or bool(_WATERMARK_KEYWORD_RE.search(text) and 135.0 <= ink_luma <= 240.0)
+            or (135.0 <= ink_luma <= 240.0 and bw >= 24.0 and bh >= 16.0 and (rotation % 180 != 0 or len(compact) <= 12))
+        )
+    return (
+        bool(_WATERMARK_KEYWORD_RE.search(text) and ink_luma >= 115.0)
+        or (giant_sparse and (ink_luma >= 100.0 or faint_share >= 0.30))
+        or (135.0 <= ink_luma <= 240.0 and bw >= 24.0 and bh >= 14.0)
+    )
 
 
 def _faint_watermark_pixel_ratio(gray: Image.Image) -> float:
@@ -914,6 +958,7 @@ def extract_ocr_items(
     also_default_digits: bool = False,
     watermark_require_target_script: bool = False,
     watermark_ink_hint: bool = False,
+    watermark_is_redrawn: bool = False,
 ) -> list[OcrItem]:
     """对单张页面图像做 OCR 并聚合成行级 OcrItem（含紧贴子框、标签归属与水印识别）。"""
     gray = image.convert("L")
@@ -988,7 +1033,15 @@ def extract_ocr_items(
     # 仅在检测到淡灰水印的页补跑一次去水印深墨通道 OCR（淡灰 >=155 推白），捞回被斜水印压住的表格数字/单位
     approved_norm_keys_pre = {_norm_label_cmp(t) for t in approved_targets if _norm_label_cmp(t)}
     has_wm_box = any(
-        _is_watermark_candidate(gray, str(r["source_text"]), r["display_box"], approved_norm_keys=approved_norm_keys_pre, require_target_script=watermark_require_target_script)
+        _is_watermark_candidate(
+            gray,
+            str(r["source_text"]),
+            r["display_box"],
+            approved_norm_keys=approved_norm_keys_pre,
+            require_target_script=watermark_require_target_script,
+            is_redrawn=watermark_is_redrawn,
+            rotation=int(r.get("display_rotation") or 0),
+        )
         for r in raw_rows
     )
     if watermark_ink_hint or has_wm_box or _faint_watermark_pixel_ratio(gray) >= FAINT_WATERMARK_PIXEL_RATIO:
@@ -1126,6 +1179,8 @@ def extract_ocr_items(
             box,
             approved_norm_keys=approved_norm_keys,
             require_target_script=watermark_require_target_script,
+            is_redrawn=watermark_is_redrawn,
+            rotation=int(mr.get("display_rotation") or 0),
         )
         items.append(
             OcrItem(
@@ -1661,25 +1716,50 @@ def _box_exceeds_patch_limit(box: tuple[float, float, float, float], ref_w: floa
 
 
 def _src_box_overlaps_body_block(
-    src_box: tuple[float, float, float, float], source_items: Sequence[OcrItem], *, min_items: int = MAX_PATCH_BODY_ITEMS_OVERLAP, require_multi_row: bool = False
+    src_box: tuple[float, float, float, float], source_items: Sequence[OcrItem], *,
+    min_items: int = MAX_PATCH_BODY_ITEMS_OVERLAP, require_multi_row: bool = False,
+    include_watermark_body_lines: bool = False, extra_body_boxes: Sequence[tuple[float, float, float, float]] = (),
+    src_size: tuple[int, int] = (0, 0),
 ) -> bool:
-    hits = [it for it in source_items if not it.is_watermark and it.rotation % 180 == 0 and _box_overlap_ratio(src_box, it.box) >= 0.35]
-    if len(hits) < min_items:
+    hit_boxes: list[tuple[float, float, float, float]] = []
+    for it in source_items:
+        if it.rotation % 180 != 0 or _box_overlap_ratio(src_box, it.box) < 0.35:
+            continue
+        if it.is_watermark:
+            bh = max(1.0, it.box[3] - it.box[1])
+            if not include_watermark_body_lines or not (
+                it.numbers or it.origin in {"native", "model_read"}
+                or _looks_like_horizontal_body_sentence(it.text, bh, float(src_size[1] or 1000), it.rotation)
+            ):
+                continue
+        hit_boxes.append(it.box)
+    for eb in extra_body_boxes:
+        if _box_overlap_ratio(src_box, eb) >= 0.35 and not any(_box_overlap_ratio(eb, hb) >= 0.65 for hb in hit_boxes):
+            hit_boxes.append(eb)
+    if len(hit_boxes) < min_items:
         return False
     if not require_multi_row:
         return True
-    ys = sorted((it.box[1] + it.box[3]) * 0.5 for it in hits)
-    return (ys[-1] - ys[0]) >= (sum(max(8.0, it.box[3] - it.box[1]) for it in hits) / len(hits)) * 1.35
+    ys = sorted((b[1] + b[3]) * 0.5 for b in hit_boxes)
+    return (ys[-1] - ys[0]) >= (sum(max(8.0, b[3] - b[1]) for b in hit_boxes) / len(hit_boxes)) * 1.35
 
 
-def _is_oversized_patch_op(op: PatchOp, *, source_items: Sequence[OcrItem], src_size: tuple[int, int], mapper: _CoordMapper) -> bool:
+def _is_oversized_patch_op(
+    op: PatchOp, *, source_items: Sequence[OcrItem], src_size: tuple[int, int], mapper: _CoordMapper,
+    extra_body_boxes: Sequence[tuple[float, float, float, float]] = (), is_rotated: bool = False,
+) -> bool:
     is_vstrip = op.label == "vertical_strip"
     cw, ch = mapper.content_size
+    if op.kind == "watermark" and not is_rotated and (
+        (op.src_box[2] - op.src_box[0]) / max(1.0, float(src_size[0])) > MAX_WATERMARK_SINGLE_LINE_WIDTH_RATIO
+        or (op.dst_box[2] - op.dst_box[0]) / max(1.0, cw) > MAX_WATERMARK_SINGLE_LINE_WIDTH_RATIO
+    ):
+        return True
     return (
         _box_exceeds_patch_limit(op.src_box, float(src_size[0]), float(src_size[1]), is_vertical_strip=is_vstrip)
         or _box_exceeds_patch_limit(op.dst_box, cw, ch, is_vertical_strip=is_vstrip)
         or (not is_vstrip and _src_box_overlaps_body_block(op.src_box, source_items, min_items=MAX_PATCH_BODY_ITEMS_OVERLAP, require_multi_row=True))
-        or (op.kind == "watermark" and _src_box_overlaps_body_block(op.src_box, source_items, min_items=2, require_multi_row=False))
+        or (op.kind == "watermark" and _src_box_overlaps_body_block(op.src_box, source_items, min_items=1, require_multi_row=False, include_watermark_body_lines=True, extra_body_boxes=extra_body_boxes, src_size=src_size))
     )
 
 
@@ -1715,6 +1795,8 @@ def plan_ocr_replacements(
     verdict: RedrawnPageVerdict,
     translation_pairs: Sequence[tuple[str, str]] = (),
     dst_content_rect: tuple[float, float, float, float] | None = None,
+    src_has_watermark: bool | None = None,
+    extra_source_boxes: Sequence[tuple[float, float, float, float]] = (),
 ) -> tuple[list[PatchOp], list[ReviewSpot]]:
     """按内容与标签配对错数、错单位、缺失值与乱码水印；超大块（如整块表格）拒绝贴回并转入复核清单。"""
     src_w, src_h = source_image.size
@@ -1723,8 +1805,15 @@ def plan_ocr_replacements(
     ops: list[PatchOp] = []
     unfixed: list[ReviewSpot] = []
 
-    def _try_accept_op(op: PatchOp) -> bool:
-        if _is_oversized_patch_op(op, source_items=source_items, src_size=(src_w, src_h), mapper=mapper):
+    def _try_accept_op(op: PatchOp, *, is_rotated: bool = False) -> bool:
+        if _is_oversized_patch_op(
+            op,
+            source_items=source_items,
+            src_size=(src_w, src_h),
+            mapper=mapper,
+            extra_body_boxes=extra_source_boxes,
+            is_rotated=is_rotated,
+        ):
             kind = "oversized_patch" if op.kind == "watermark" else ("missing_number" if op.kind == "missing_value" else ("unit_mismatch" if op.kind == "unit" else "extra_number"))
             unfixed.append(ReviewSpot(op.source_value, op.printed_value, OVERSIZED_PATCH_REASON, op.dst_box, kind, 0, "error", op.src_box, False))
             return False
@@ -2102,9 +2191,14 @@ def plan_ocr_replacements(
         ):
             resolved_missing.add(tkey)
 
-    # ── 2e. 译图乱码水印替换（用源图水印切片替换，重叠深色正文时保留深色译文像素）
+    # ── 2e. 译图乱码水印替换（硬门控：无淡灰水印页零贴回；收紧匹配半径/长宽比并保护单行超宽正文）
     src_gray = source_image.convert("L")
     src_wm_items = [it for it in source_items if it.is_watermark]
+    effective_src_has_wm = (
+        src_has_watermark
+        if src_has_watermark is not None
+        else (_has_faint_watermark(src_gray, source_items) or (mapper.is_letterboxed and any(it.is_watermark for it in redrawn_items)))
+    )
     dark_body_boxes = [
         it.box for it in redrawn_items if not it.is_watermark and (it.numbers or len(_norm_label_cmp(it.text)) >= 2)
     ]
@@ -2116,29 +2210,49 @@ def plan_ocr_replacements(
             used_red.add(ri)
             unfixed.append(ReviewSpot("（原图水印）", r_item.text, OVERSIZED_PATCH_REASON, r_item.box, "oversized_patch", 0, "error", None, True))
             continue
+        if not effective_src_has_wm:
+            continue
+        is_rot = (r_item.rotation % 180) != 0
+        r_bw = max(1.0, r_item.box[2] - r_item.box[0])
+        r_bh = max(1.0, r_item.box[3] - r_item.box[1])
+        if not is_rot and (r_bw / max(1.0, cw)) > MAX_WATERMARK_SINGLE_LINE_WIDTH_RATIO:
+            continue
+        r_ar = r_bw / r_bh
         overlaps_body = any(_box_overlap_ratio(r_item.box, bb) >= 0.05 for bb in dark_body_boxes)
-        # 在源图定位对应水印框：优先已识别的源图水印框，否则按修正坐标换算（严禁落到源图正文/表格上）
+        # 在源图定位对应水印框：优先已识别的源图水印框（收紧 dx/dy 半径与长宽比），否则按修正坐标换算（严禁落到源图正文/表格上）
         src_wm_box: tuple[float, float, float, float] | None = None
         rx_c, ry_c = mapper.dst_point_to_src_norm((r_item.box[0] + r_item.box[2]) * 0.5, (r_item.box[1] + r_item.box[3]) * 0.5)
         if src_wm_items:
-            same_dir = [s for s in src_wm_items if (s.rotation % 180) == (r_item.rotation % 180)]
-            if same_dir:
-                best_wm = min(
-                    same_dir,
-                    key=lambda s: (
-                        ((s.box[0] + s.box[2]) * 0.5 / max(1, src_w) - rx_c) ** 2
-                        + ((s.box[1] + s.box[3]) * 0.5 / max(1, src_h) - ry_c) ** 2
-                    ),
-                )
-                dist2 = (
-                    ((best_wm.box[0] + best_wm.box[2]) * 0.5 / max(1, src_w) - rx_c) ** 2
-                    + ((best_wm.box[1] + best_wm.box[3]) * 0.5 / max(1, src_h) - ry_c) ** 2
-                )
-                if dist2 <= 0.09:
-                    src_wm_box = best_wm.box
+            cands: list[tuple[float, OcrItem]] = []
+            for s in src_wm_items:
+                if (s.rotation % 180) != (r_item.rotation % 180):
+                    continue
+                sx_c = (s.box[0] + s.box[2]) * 0.5 / max(1, src_w)
+                sy_c = (s.box[1] + s.box[3]) * 0.5 / max(1, src_h)
+                dx, dy = abs(sx_c - rx_c), abs(sy_c - ry_c)
+                if dx > MAX_WATERMARK_MATCH_DX or dy > MAX_WATERMARK_MATCH_DY:
+                    continue
+                s_ar = max(1.0, s.box[2] - s.box[0]) / max(1.0, s.box[3] - s.box[1])
+                if max(s_ar / r_ar, r_ar / s_ar) > MAX_WATERMARK_ASPECT_RATIO_DIFF:
+                    continue
+                cands.append((dx * dx + dy * dy, s))
+            if cands:
+                src_wm_box = min(cands, key=lambda pair: pair[0])[1].box
         if src_wm_box is None:
             cand_src = mapper.dst_to_src(r_item.box)
-            if cand_src is not None and 105.0 <= _box_ink_luma(src_gray, cand_src) <= 242.0 and not _src_box_overlaps_body_block(cand_src, source_items, min_items=1, require_multi_row=False):
+            if (
+                cand_src is not None
+                and 105.0 <= _box_ink_luma(src_gray, cand_src) <= 242.0
+                and not _src_box_overlaps_body_block(
+                    cand_src,
+                    source_items,
+                    min_items=1,
+                    require_multi_row=False,
+                    include_watermark_body_lines=True,
+                    extra_body_boxes=extra_source_boxes,
+                    src_size=(src_w, src_h),
+                )
+            ):
                 src_wm_box = cand_src
         if src_wm_box is not None:
             used_red.add(ri)
@@ -2151,7 +2265,8 @@ def plan_ocr_replacements(
                     dst_box=r_item.box,
                     label="watermark",
                     preserve_dark_body=overlaps_body,
-                )
+                ),
+                is_rotated=is_rot,
             )
 
     # ── 2f. 仍未配对的错/多出数字、未解单位错换或自造句 → 直接记入待复核位置
@@ -2510,7 +2625,7 @@ def _classify_spot_severity(
     硬底线：绝不把真实错数、漏数、错单位、错编号或自造句降级为 cosmetic；
     只有在译图实际内容已被确认正确（仅因 OCR 截断、字形误读如 96S↔965、或纯零水印杂点产生）时才标 cosmetic。
     """
-    if spot.kind in {"unit_mismatch", "invented_sentence", "unverified_number"}:
+    if spot.kind in {"unit_mismatch", "invented_sentence", "unverified_number", RESIDUAL_SOURCE_SPOT_KIND}:
         return "error"
 
     if spot.kind == "missing_number":
@@ -3864,20 +3979,24 @@ def _translatable_text_stats(texts: Sequence[str]) -> tuple[str, int, int, int]:
     return cleaned, cjk_units, other_non_latin, latin_units
 
 
-def _open_grayscale_image(image_or_path: Image.Image | Path | str | bytes | None) -> Image.Image | None:
+def _open_image_mode(image_or_path: Image.Image | Path | str | bytes | None, mode: str) -> Image.Image | None:
     if image_or_path is None:
         return None
     try:
         if isinstance(image_or_path, Image.Image):
-            return image_or_path.convert("L")
+            return image_or_path.convert(mode)
         src: Any = BytesIO(image_or_path) if isinstance(image_or_path, (bytes, bytearray)) else Path(image_or_path)
         if isinstance(src, Path) and not src.is_file():
             return None
         with Image.open(src) as im:
-            return im.convert("L")
-    except Exception as exc:  # noqa: BLE001 - unreadable image skips pixel diff check
-        logger.debug(f"[PDF 未翻译检测] 读取灰度图失败：{exc!r}")
+            return im.convert(mode)
+    except Exception as exc:  # noqa: BLE001 - unreadable image skips pixel/seal check
+        logger.debug(f"[PDF 像素检测] 读取 {mode} 图像失败：{exc!r}")
         return None
+
+
+def _open_grayscale_image(image_or_path: Image.Image | Path | str | bytes | None) -> Image.Image | None:
+    return _open_image_mode(image_or_path, "L")
 
 
 def _compute_image_pixel_diff(
@@ -3986,6 +4105,117 @@ def detect_untranslated_page(
     return UntranslatedPageIssue(reason, "，且".join(parts), fb, target_ratio, pixel_mad)
 
 
+def _is_red_seal_crop(rgb_im: Image.Image, box: tuple[float, float, float, float]) -> bool:
+    """判断裁剪框内是否为红色印章墨迹主导（豁免公章外圈环字，不豁免签发日期等受保护字段）。"""
+    x0, y0, x1, y1 = _clamp_box(box, *rgb_im.size)
+    crop = rgb_im.crop((int(x0), int(y0), max(int(x0) + 1, int(x1)), max(int(y0) + 1, int(y1))))
+    if (area := crop.width * crop.height) > 40_000:
+        scale = math.sqrt(40_000.0 / float(area))
+        crop = crop.resize((max(1, round(crop.width * scale)), max(1, round(crop.height * scale))), Image.Resampling.NEAREST)
+    raw = crop.tobytes()
+    non_white = red_px = 0
+    for i in range(0, len(raw), 3):
+        r, g, b = raw[i], raw[i + 1], raw[i + 2]
+        if r >= 230 and g >= 230 and b >= 230:
+            continue
+        non_white += 1
+        if r >= 120 and (r - max(g, b)) >= 45:
+            red_px += 1
+    return red_px >= 12 and non_white > 0 and (red_px / float(non_white)) >= 0.35
+
+
+def _is_exempt_seal_or_signature(
+    item: OcrItem, all_items: Sequence[OcrItem], img_size: tuple[int, int], *,
+    cjk_chars: int, is_date_field: bool, rgb_im: Image.Image | None,
+) -> bool:
+    """豁免印章外圈环字、页边骑缝章残字与手写签名；正文宽行与签发日期字段绝不豁免。"""
+    if is_date_field:
+        return False
+    img_w, img_h = max(1, img_size[0]), max(1, img_size[1])
+    x0, y0, x1, y1 = item.box
+    bw, bh, xc, yc = max(1.0, x1 - x0), max(1.0, y1 - y0), (x0 + x1) * 0.5, (y0 + y1) * 0.5
+    is_rot = (item.rotation % 180) != 0
+    if not is_rot and bw >= 0.35 * img_w and cjk_chars >= 12:
+        return False
+    near_edge = xc <= 0.12 * img_w or xc >= 0.88 * img_w or x0 <= 0.05 * img_w or x1 >= 0.95 * img_w
+    if near_edge and (is_rot or bh > bw * 1.15 or (cjk_chars <= 8 and bw <= 0.16 * img_w)):
+        return True
+    if (_SEAL_TEXT_RE.search(item.text) and cjk_chars <= 14) or (is_rot and cjk_chars <= 10) or (rgb_im is not None and cjk_chars <= 14 and _is_red_seal_crop(rgb_im, item.box)):
+        return True
+    if 0 < cjk_chars <= 4 and not _SENTENCE_PUNCT_RE.search(item.text):
+        for other in all_items:
+            if other is item or not _SIGNATURE_LABEL_RE.search(other.text):
+                continue
+            obh = max(8.0, other.box[3] - other.box[1])
+            h_gap = min(abs(x0 - other.box[2]), abs(other.box[0] - x1), abs(xc - (other.box[0] + other.box[2]) * 0.5))
+            if abs(yc - (other.box[1] + other.box[3]) * 0.5) <= max(bh, obh) * 1.6 and h_gap <= 0.22 * img_w:
+                return True
+        if yc >= 0.70 * img_h and bw <= 0.18 * img_w:
+            return True
+    return False
+
+
+def detect_residual_source_blocks(
+    redrawn_items: Sequence[OcrItem], *, img_size: tuple[int, int], target_lang: str = "zh",
+    source_texts: Sequence[str] = (), approved_targets: Sequence[str] = (), source_lang: str = "",
+    redrawn_image: Image.Image | Path | str | bytes | None = None,
+) -> list[ReviewSpot]:
+    """贴回后扫描译图正文区局部源语言残留（不因 is_watermark 跳过正文行；豁免印章/骑缝章/签名，签发日期照查）。"""
+    target_code = base_lang(target_lang or "zh")
+    if source_lang and base_lang(source_lang) == target_code:
+        return []
+    is_latin = target_code in LATIN_TARGET_LANGS
+    if (not is_latin and target_code not in NON_LATIN_LANGS) or (is_latin and source_texts and not any(NON_LATIN_SCRIPT_RE.search(str(s or "")) for s in source_texts)):
+        return []
+    target_pat = target_script_pattern(target_lang or "zh")
+    target_re = re.compile(target_pat) if target_pat else None
+    approved_keys = {_norm_label_cmp(t) for t in approved_targets if _norm_label_cmp(t)}
+    approved_has_target = bool(target_re and approved_targets and any(target_re.search(str(t or "")) for t in approved_targets))
+    rgb_im = _open_image_mode(redrawn_image, "RGB")
+    spots: list[ReviewSpot] = []
+    for it in redrawn_items:
+        text = str(it.text or "").strip()
+        if not text or (it.is_watermark and (_WATERMARK_KEYWORD_RE.search(text) or ((it.rotation % 180) != 0 and len(re.sub(r"\s+", "", text)) <= 6))):
+            continue
+        nk = _norm_label_cmp(text)
+        if _matches_approved_target(nk, approved_keys) and (not is_latin or any(NON_LATIN_SCRIPT_RE.search(ak) for ak in approved_keys if nk in ak or ak in nk)):
+            continue
+        if not is_residual_foreign_text(text, target_lang):
+            continue
+        flagged, cjk_chars, is_date = False, 0, False
+        if is_latin:
+            cjk_runs = CJK_SPAN_RE.findall(text)
+            cjk_chars, max_cjk = sum(len(r) for r in cjk_runs), max((len(r) for r in cjk_runs), default=0)
+            spans = classify_residual_spans(text, target_lang=target_lang) if not is_residual_exempt_target(target_lang, text) else []
+            has_sent = any(sp.category == CATEGORY_SENTENCE_BLOCK for sp in spans)
+            has_date_u = any(sp.category == CATEGORY_CN_DATE_UNIT for sp in spans)
+            is_date = bool(_RESIDUAL_DATE_FIELD_RE.search(text) or has_date_u)
+            max_other = max((len(r) for r in _NON_LATIN_NON_CJK_RUN_RE.findall(text)), default=0)
+            flagged = (is_date and (cjk_chars >= 2 or has_date_u)) or (has_sent and (max_cjk >= 4 or cjk_chars >= 5)) or max_other >= 4
+        else:
+            other_runs = [r for r in _NON_LATIN_NON_CJK_RUN_RE.findall(text) if not (target_re and target_re.search(r))]
+            flagged = max((len(r) for r in other_runs), default=0) >= 4 or (approved_has_target and len(_LATIN_WORD_TOKEN_RE.findall(text)) >= 6 and not (target_re and target_re.search(text)))
+        if flagged and not _is_exempt_seal_or_signature(it, redrawn_items, img_size, cjk_chars=cjk_chars, is_date_field=is_date, rgb_im=rgb_im):
+            spots.append(ReviewSpot(RESIDUAL_SOURCE_REVIEW_SRC_TEXT, text[:40], RESIDUAL_SOURCE_REASON, it.box, RESIDUAL_SOURCE_SPOT_KIND, severity="error"))
+    return spots
+
+
+def has_residual_source_blocks(
+    ocr_rows: Sequence[dict[str, Any]], ocr_size: tuple[int, int], check_ctx: PageTextCheckContext | None,
+    *, target_lang: str = "zh", redrawn_image: Image.Image | Path | str | bytes | None = None,
+) -> bool:
+    """用已缓存的重绘 OCR 框快速判定是否存在正文局部源语言残留（零额外 OCR）。"""
+    if check_ctx is None or not ocr_rows:
+        return False
+    red_items = _build_items_from_ocr_rows(ocr_rows, ocr_size, approved_targets=list(getattr(check_ctx, "approved_targets", ()) or ()))
+    return bool(detect_residual_source_blocks(
+        red_items, img_size=ocr_size, target_lang=target_lang,
+        source_texts=list(getattr(check_ctx, "source_texts", ()) or ()),
+        approved_targets=list(getattr(check_ctx, "approved_targets", ()) or ()),
+        redrawn_image=redrawn_image,
+    ))
+
+
 def build_untranslated_patch_result(
     issue: UntranslatedPageIssue, *, pre_read_issues: Sequence[str] = (), page_number: int = 0,
     page_label: str = "", source_image_path: Path | str = "", output_path: Path | str = "",
@@ -4036,7 +4266,7 @@ def candidate_rank_score(
             if sp.kind == UNTRANSLATED_PAGE_SPOT_KIND:
                 untranslated_flag = 1
                 crit_weight += 3
-            elif sp.kind in _LAYOUT_SEVERE_KINDS or sp.kind == "invented_sentence":
+            elif sp.kind in _LAYOUT_SEVERE_KINDS or sp.kind in {"invented_sentence", RESIDUAL_SOURCE_SPOT_KIND}:
                 severe_cnt += 1
                 crit_weight += 3
             elif sp.kind == "missing_number":
@@ -4052,7 +4282,7 @@ def candidate_rank_score(
             if stxt == UNTRANSLATED_PAGE_REVIEW_SRC_TEXT or UNTRANSLATED_PAGE_REVIEW_TEXT in dtxt:
                 untranslated_flag = 1
                 crit_weight += 3
-            elif stxt == "（原文无此句）" or "建议单页重译" in dtxt:
+            elif stxt in {"（原文无此句）", RESIDUAL_SOURCE_REVIEW_SRC_TEXT} or "建议单页重译" in dtxt or "残留未译" in dtxt:
                 severe_cnt += 1
                 crit_weight += 3
             else:
@@ -4469,6 +4699,7 @@ def replace_mismatched_regions_by_ocr(
         approved_targets=approved_targets,
         watermark_require_target_script=(target_code in {"zh", "ja", "ko"}),
         watermark_ink_hint=src_has_watermark,
+        watermark_is_redrawn=True,
     )
 
     source_texts = list(check_ctx.source_texts) if (check_ctx is not None and check_ctx.source_texts) else []
@@ -4538,6 +4769,22 @@ def replace_mismatched_regions_by_ocr(
     )
 
     # 2. 按内容与标签配对差异；比例兜底路径按补白/缩放换算坐标，超大区域拒绝贴回并留复核页
+    scaled_extra_body_boxes: list[tuple[float, float, float, float]] = []
+    if extra_rows and extra_page_size and extra_page_size[0] > 0 and extra_page_size[1] > 0:
+        esx = source_im.size[0] / float(extra_page_size[0])
+        esy = source_im.size[1] / float(extra_page_size[1])
+        for er in extra_rows:
+            etxt = str(er.get("source_text") or "").strip()
+            ebox = er.get("display_box")
+            if not etxt or not _box_valid(ebox) or int(er.get("display_rotation") or 0) % 180 != 0 or _WATERMARK_KEYWORD_RE.search(etxt):
+                continue
+            scaled_extra_body_boxes.append(
+                _clamp_box(
+                    (float(ebox[0]) * esx, float(ebox[1]) * esy, float(ebox[2]) * esx, float(ebox[3]) * esy),
+                    source_im.size[0],
+                    source_im.size[1],
+                )
+            )
     coord_mapper = _build_coord_mapper(source_items, redrawn_items, source_im.size, redrawn_im.size, dst_content_rect)
     ops, planned_unfixed = plan_ocr_replacements(
         source_items,
@@ -4547,6 +4794,8 @@ def replace_mismatched_regions_by_ocr(
         verdict=initial_verdict,
         translation_pairs=translation_pairs,
         dst_content_rect=dst_content_rect,
+        src_has_watermark=src_has_watermark,
+        extra_source_boxes=scaled_extra_body_boxes,
     )
 
     # 3. 裁剪、缩放并柔化边缘贴回（先贴水印再贴数字/单位/缺失值，避免水印贴片盖掉刚修好的数字）
@@ -4571,6 +4820,7 @@ def replace_mismatched_regions_by_ocr(
         also_default_digits=bool(recheck_packs),
         watermark_require_target_script=(target_code in {"zh", "ja", "ko"}),
         watermark_ink_hint=src_has_watermark,
+        watermark_is_redrawn=True,
     )
     recheck_raw_rows = [
         {"source_text": it.vertical_unit_text or it.text, "display_box": list(it.box), "display_rotation": it.rotation}
@@ -4719,13 +4969,22 @@ def replace_mismatched_regions_by_ocr(
     )
     final_spots.extend(unverified_spots)
 
-    # 版面结构完整度检测（缺列、大段区域缺失、汇总行缺失）：置顶写入复核清单与重绘纠偏反馈
+    # 版面结构完整度检测（缺列、大段区域缺失、汇总行缺失）与贴回后局部源语言残留拦截：置顶写入复核清单与重绘纠偏反馈
     layout_issues = check_layout_completeness(
         source_items, recheck_items, source_size=source_im.size, redrawn_size=patched_im.size
     )
-    if layout_issues:
+    residual_spots = detect_residual_source_blocks(
+        recheck_items,
+        img_size=patched_im.size,
+        target_lang=target_lang,
+        source_texts=source_texts,
+        approved_targets=approved_targets,
+        redrawn_image=patched_im,
+    )
+    if layout_issues or residual_spots:
         final_spots = [
             *(ReviewSpot(li.source_label, li.summary, li.summary, li.dst_box, li.kind, severity="error", src_box_px=li.src_box, src_uncertain=li.src_box is None) for li in layout_issues),
+            *residual_spots,
             *final_spots,
         ]
     if recheck_verdict.pre_read_issues:
@@ -4773,8 +5032,12 @@ def replace_mismatched_regions_by_ocr(
         )
         for sp in final_spots
     ]
-    # 结构残缺置顶，其次预读存疑提醒，再次其余真实错误，最后轻度提示
-    classified_spots.sort(key=lambda sp: 0 if sp.kind in _STRUCTURAL_SPOT_KINDS else (1 if sp.kind == "pre_read_issue" else (2 if sp.severity != "cosmetic" else 3)))
+    # 结构残缺与局部源语言残留置顶，其次预读存疑提醒，再次其余真实错误，最后轻度提示
+    classified_spots.sort(
+        key=lambda sp: 0
+        if (sp.kind in _STRUCTURAL_SPOT_KINDS or sp.kind == RESIDUAL_SOURCE_SPOT_KIND)
+        else (1 if sp.kind == "pre_read_issue" else (2 if sp.severity != "cosmetic" else 3))
+    )
 
     # 5. 保存干净译图（绝不在译图上绘制任何框、标签或提示文字）
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -4833,13 +5096,27 @@ def replace_mismatched_regions_by_ocr(
         feedback_parts.append(
             f"Remove or correct numbers not found in the source page: {', '.join(unverified_vals[:6])}."
         )
+    residual_vals = list(
+        dict.fromkeys(sp.printed_value for sp in numbered_spots if sp.kind == RESIDUAL_SOURCE_SPOT_KIND)
+    )
+    if residual_vals:
+        t_lbl = str(target_lang or "target language").strip()
+        feedback_parts.append(
+            f"Translate remaining untranslated source-language text into {t_lbl} (do not leave source-language body sentences or dates untranslated): {'; '.join(residual_vals[:4])}."
+        )
     retry_fb = " ".join(feedback_parts).strip()
 
     numbered_errors = [sp for sp in numbered_spots if sp.severity != "cosmetic"]
     numbered_cosmetic = [sp for sp in numbered_spots if sp.severity == "cosmetic"]
     shown_spots = numbered_errors or numbered_cosmetic
     summary_pairs = "；".join(
-        sp.printed_value if sp.kind in _STRUCTURAL_SPOT_KINDS else (sp.source_value if sp.kind == "pre_read_issue" else f"原文「{sp.source_value}」vs 译图「{sp.printed_value}」")
+        sp.printed_value
+        if sp.kind in _STRUCTURAL_SPOT_KINDS
+        else (
+            f"残留未译原文「{sp.printed_value}」"
+            if sp.kind == RESIDUAL_SOURCE_SPOT_KIND
+            else (sp.source_value if sp.kind == "pre_read_issue" else f"原文「{sp.source_value}」vs 译图「{sp.printed_value}」")
+        )
         for sp in shown_spots[:4]
     )
     if len(shown_spots) > 4:

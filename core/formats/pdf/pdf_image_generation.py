@@ -38,6 +38,7 @@ from core.formats.pdf.pdf_image_ocr_patch import (
     candidate_rank_score,
     detect_untranslated_page,
     has_layout_completeness_issues,
+    has_residual_source_blocks,
     replace_mismatched_regions_by_ocr,
     review_issue_score,
 )
@@ -1090,7 +1091,19 @@ class PdfImageGenerationMixin:
             not verdict.has_issues and has_ocr_boxes and cached is not None
             and has_layout_completeness_issues(cached[0], cached[1], check_ctx, page_record.source_image_path or "")
         )
-        if not verdict.has_issues and not unverified_found and not layout_issue_found and untranslated_issue is None:
+        residual_source_found = bool(
+            not verdict.has_issues and has_ocr_boxes and cached is not None
+            and has_residual_source_blocks(
+                cached[0], cached[1], check_ctx, target_lang=target_lang, redrawn_image=image_bytes
+            )
+        )
+        if (
+            not verdict.has_issues
+            and not unverified_found
+            and not layout_issue_found
+            and not residual_source_found
+            and untranslated_issue is None
+        ):
             return None
 
         hooks = self._inplace_hooks or self._page_text_hooks
@@ -1136,6 +1149,8 @@ class PdfImageGenerationMixin:
                     fb = "Remove or correct numbers not found in the source page."
                 if not only_pre_read and not fb and layout_issue_found:
                     fb = "Restore all missing table columns and page sections from the source page."
+                if not only_pre_read and not fb and residual_source_found:
+                    fb = f"Translate remaining untranslated source-language text into {target_lang}."
                 return (score, clean_bytes, flagged, patch_res, fb)
 
         if untranslated_issue is not None:
