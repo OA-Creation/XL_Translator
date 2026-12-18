@@ -327,7 +327,7 @@ class ReviewSpot:
 class LayoutIssue:
     """确定性版面结构完整度缺陷（缺列、重复表头、列内容错位、大段区域缺失、汇总行缺失）。"""
 
-    kind: str  # "missing_table_column" | "duplicate_table_header" | "misaligned_table_column" | "missing_page_region" | "missing_summary_row"
+    kind: str  # "missing_table_column" | "extra_table_column" | "duplicate_table_header" | "misaligned_table_column" | "missing_page_region" | "missing_summary_row"
     source_label: str
     summary: str
     feedback: str
@@ -1740,23 +1740,51 @@ class _CoordMapper:
         return (((x - self.ox) / max(1e-6, self.sx)) / float(max(1, self.src_size[0])), ((y - self.oy) / max(1e-6, self.sy)) / float(max(1, self.src_size[1])))
 
 
-def _fit_axis_from_anchors(pairs: Sequence[tuple[float, float]], src_dim: int, dst_dim: int, base_s: float, base_o: float) -> tuple[float, float]:
-    """用唯一数字锚点校正裁切+补白后的缩放与偏移（仅当拟合显著优于基础补白映射时采纳）。"""
-    if len(pairs) < 2 or src_dim <= 0 or dst_dim <= 0 or (max(p[0] for p in pairs) - min(p[0] for p in pairs)) < 0.12 * src_dim:
+def _fit_axis_from_anchors(
+    pairs: Sequence[tuple[float, float]],
+    src_dim: int,
+    dst_dim: int,
+    base_s: float,
+    base_o: float,
+    *,
+    min_anchors: int = 2,
+    scale_bounds: tuple[float, float] = (0.35, 2.5),
+    max_shift_ratio: float | None = None,
+    min_base_err_ratio: float = 0.0,
+) -> tuple[float, float]:
+    """用唯一数字锚点校正缩放与偏移（仅当拟合残差显著优于基础映射时采纳）。"""
+    if len(pairs) < min_anchors or src_dim <= 0 or dst_dim <= 0:
         return base_s, base_o
-    lo_s, hi_s, min_gap = base_s * 0.35, base_s * 2.5, 0.08 * src_dim
-    slopes = sorted(
-        (pairs[j][1] - pairs[i][1]) / (pairs[j][0] - pairs[i][0])
-        for i in range(len(pairs)) for j in range(i + 1, len(pairs))
-        if abs(pairs[j][0] - pairs[i][0]) >= min_gap and lo_s <= (pairs[j][1] - pairs[i][1]) / (pairs[j][0] - pairs[i][0]) <= hi_s
-    )
-    if not slopes:
-        return base_s, base_o
-    est_s = slopes[len(slopes) // 2]
-    est_o = sorted(d - est_s * s for s, d in pairs)[len(pairs) // 2]
     base_err = sorted(abs(d - (base_s * s + base_o)) for s, d in pairs)[len(pairs) // 2]
-    est_err = sorted(abs(d - (est_s * s + est_o)) for s, d in pairs)[len(pairs) // 2]
-    return (est_s, est_o) if (est_err < 0.035 * dst_dim and est_err < base_err * 0.65) else (base_s, base_o)
+    if base_err < min_base_err_ratio * dst_dim:
+        return base_s, base_o
+    cands: list[tuple[float, float, float]] = []
+    if max_shift_ratio is not None:
+        trans_o = sorted(d - base_s * s for s, d in pairs)[len(pairs) // 2]
+        if abs(trans_o - base_o) <= max_shift_ratio * dst_dim:
+            trans_err = sorted(abs(d - (base_s * s + trans_o)) for s, d in pairs)[len(pairs) // 2]
+            cands.append((trans_err, base_s, trans_o))
+    if (max(p[0] for p in pairs) - min(p[0] for p in pairs)) >= 0.12 * src_dim:
+        lo_s, hi_s, min_gap = base_s * scale_bounds[0], base_s * scale_bounds[1], 0.08 * src_dim
+        slopes = sorted(
+            (pairs[j][1] - pairs[i][1]) / (pairs[j][0] - pairs[i][0])
+            for i in range(len(pairs)) for j in range(i + 1, len(pairs))
+            if abs(pairs[j][0] - pairs[i][0]) >= min_gap and lo_s <= (pairs[j][1] - pairs[i][1]) / (pairs[j][0] - pairs[i][0]) <= hi_s
+        )
+        if slopes:
+            est_s = slopes[len(slopes) // 2]
+            est_o = sorted(d - est_s * s for s, d in pairs)[len(pairs) // 2]
+            shift_ok = max_shift_ratio is None or (
+                abs(est_o - base_o) <= max_shift_ratio * dst_dim
+                and abs((est_s * 0.5 * src_dim + est_o) - (base_s * 0.5 * src_dim + base_o)) <= max_shift_ratio * dst_dim
+            )
+            if shift_ok:
+                est_err = sorted(abs(d - (est_s * s + est_o)) for s, d in pairs)[len(pairs) // 2]
+                cands.append((est_err, est_s, est_o))
+    if not cands:
+        return base_s, base_o
+    best_err, best_s, best_o = min(cands, key=lambda c: c[0])
+    return (best_s, best_o) if (best_err < 0.035 * dst_dim and best_err < base_err * 0.65) else (base_s, base_o)
 
 
 def _build_coord_mapper(
@@ -1767,12 +1795,6 @@ def _build_coord_mapper(
     sw, sh = max(1, int(source_size[0])), max(1, int(source_size[1]))
     dw, dh = max(1, int(dst_size[0])), max(1, int(dst_size[1]))
     full_rect = (0.0, 0.0, float(dw), float(dh))
-    if dst_content_rect is None or not _is_valid_rect(dst_content_rect):
-        return _CoordMapper((sw, sh), (dw, dh), dw / float(sw), 0.0, dh / float(sh), 0.0, full_rect, False)
-    rect = _clamp_box(dst_content_rect, dw, dh)
-    cw, ch = rect[2] - rect[0], rect[3] - rect[1]
-    if cw >= dw * 0.98 and ch >= dh * 0.98:
-        return _CoordMapper((sw, sh), (dw, dh), dw / float(sw), 0.0, dh / float(sh), 0.0, full_rect, False)
     def _index_unique(items: Sequence[OcrItem]) -> dict[str, list[OcrItem]]:
         out: dict[str, list[OcrItem]] = {}
         for it in items:
@@ -1783,9 +1805,117 @@ def _build_coord_mapper(
         return out
     src_by_key, dst_by_key = _index_unique(source_items), _index_unique(redrawn_items)
     anchors = [(s[0].box, d[0].box) for k, s in src_by_key.items() if (d := dst_by_key.get(k)) and len(s) == 1 and len(d) == 1]
-    sx, ox = _fit_axis_from_anchors([((sb[0] + sb[2]) * 0.5, (db[0] + db[2]) * 0.5) for sb, db in anchors], sw, dw, cw / float(sw), rect[0])
-    sy, oy = _fit_axis_from_anchors([((sb[1] + sb[3]) * 0.5, (db[1] + db[3]) * 0.5) for sb, db in anchors], sh, dh, ch / float(sh), rect[1])
-    return _CoordMapper((sw, sh), (dw, dh), sx, ox, sy, oy, rect, True)
+    x_pairs = [((sb[0] + sb[2]) * 0.5, (db[0] + db[2]) * 0.5) for sb, db in anchors]
+    y_pairs = [((sb[1] + sb[3]) * 0.5, (db[1] + db[3]) * 0.5) for sb, db in anchors]
+
+    is_letterboxed = False
+    rect = full_rect
+    base_sx, base_ox, base_sy, base_oy = dw / float(sw), 0.0, dh / float(sh), 0.0
+    if dst_content_rect is not None and _is_valid_rect(dst_content_rect):
+        cand_rect = _clamp_box(dst_content_rect, dw, dh)
+        cw, ch = cand_rect[2] - cand_rect[0], cand_rect[3] - cand_rect[1]
+        if cw < dw * 0.98 or ch < dh * 0.98:
+            is_letterboxed, rect = True, cand_rect
+            base_sx, base_ox, base_sy, base_oy = cw / float(sw), cand_rect[0], ch / float(sh), cand_rect[1]
+
+    if is_letterboxed:
+        sx, ox = _fit_axis_from_anchors(x_pairs, sw, dw, base_sx, base_ox)
+        sy, oy = _fit_axis_from_anchors(y_pairs, sh, dh, base_sy, base_oy)
+    else:
+        sx, ox = _fit_axis_from_anchors(x_pairs, sw, dw, base_sx, base_ox, min_anchors=3, scale_bounds=(0.92, 1.08), max_shift_ratio=0.05, min_base_err_ratio=0.004)
+        sy, oy = _fit_axis_from_anchors(y_pairs, sh, dh, base_sy, base_oy, min_anchors=3, scale_bounds=(0.92, 1.08), max_shift_ratio=0.05, min_base_err_ratio=0.004)
+    return _CoordMapper((sw, sh), (dw, dh), sx, ox, sy, oy, rect, is_letterboxed)
+
+
+def _locate_missing_dst_box(
+    src_item: OcrItem | None,
+    src_crop: tuple[float, float, float, float] | None,
+    *,
+    redrawn_items: Sequence[OcrItem],
+    mapper: _CoordMapper | None,
+    source_size: tuple[int, int] = (0, 0),
+    dst_size: tuple[int, int] = (0, 0),
+    translation_pairs: Sequence[tuple[str, str]] = (),
+) -> tuple[float, float, float, float] | None:
+    """为缺失数字复核框优先定位译图实际单元格（同标签 / 同行邻近容器），找不到再退回校准投影。"""
+    sw, sh = mapper.src_size if mapper is not None else source_size
+    dw, dh = mapper.dst_size if mapper is not None else dst_size
+    proj_crop = (
+        mapper.src_to_dst(src_crop)
+        if (mapper is not None and src_crop is not None)
+        else (_proportional_box(src_crop, (sw, sh), (dw, dh)) if (src_crop is not None and sw > 0 and sh > 0 and dw > 0 and dh > 0) else None)
+    )
+    if src_item is None or not redrawn_items or sw <= 0 or sh <= 0 or dw <= 0 or dh <= 0:
+        return proj_crop
+
+    src_is_data = bool(src_item.numbers or _extract_single_digit_tokens(src_item.text))
+    red_cands = [
+        r for r in redrawn_items
+        if not r.is_watermark and r.rotation % 180 == 0 and r.text.strip()
+        and not (src_is_data and _is_table_header_item(r, redrawn_items))
+    ]
+    if not red_cands:
+        return proj_crop
+
+    sxc = (src_item.box[0] + src_item.box[2]) * 0.5 / float(sw)
+    syc = (src_item.box[1] + src_item.box[3]) * 0.5 / float(sh)
+    has_src_label = bool(src_item.label_key or src_item.label_text or ":" in src_item.text or "：" in src_item.text)
+    if has_src_label:
+        lbl_hits: list[tuple[float, OcrItem]] = []
+        for r in red_cands:
+            if not _labels_match(src_item, r, translation_pairs):
+                continue
+            rcx, rcy = (r.box[0] + r.box[2]) * 0.5, (r.box[1] + r.box[3]) * 0.5
+            rxc, ryc = mapper.dst_point_to_src_norm(rcx, rcy) if mapper is not None else (rcx / float(dw), rcy / float(dh))
+            dy, dx = abs(ryc - syc), abs(rxc - sxc)
+            if dy <= 0.14 and dx <= 0.45:
+                lbl_hits.append((dy * 2.0 + dx, r))
+        if lbl_hits:
+            best_lbl = min(lbl_hits, key=lambda p: p[0])[1]
+            is_bare_lbl = (
+                not best_lbl.numbers
+                and (
+                    best_lbl.text.rstrip().endswith((":", "："))
+                    or (proj_crop is not None and best_lbl.box[2] <= proj_crop[0] + 0.03 * dw)
+                )
+            )
+            if is_bare_lbl:
+                adj = [
+                    v for v in red_cands
+                    if v is not best_lbl and _same_y_band(best_lbl.box, v.box)
+                    and -0.01 * dw <= (v.box[0] - best_lbl.box[2]) <= 0.25 * dw
+                ]
+                if adj:
+                    return min(adj, key=lambda v: max(0.0, v.box[0] - best_lbl.box[2])).box
+            if best_lbl.label_text and _is_valid_rect(best_lbl.value_box):
+                return best_lbl.value_box
+            return best_lbl.box
+
+    proj_item = (
+        mapper.src_to_dst(src_item.box)
+        if mapper is not None
+        else _proportional_box(src_item.box, (sw, sh), (dw, dh))
+    ) or proj_crop
+    if proj_item is None:
+        return proj_crop
+
+    pcx, pcy = (proj_item[0] + proj_item[2]) * 0.5, (proj_item[1] + proj_item[3]) * 0.5
+    pw = max(1.0, proj_item[2] - proj_item[0])
+    src_toks = {t.upper() for t in re.findall(r"[A-Za-z]{2,}|\d{2,}", src_item.text)}
+    row_hits: list[tuple[int, float, OcrItem]] = []
+    for r in red_cands:
+        rcx, rcy = (r.box[0] + r.box[2]) * 0.5, (r.box[1] + r.box[3]) * 0.5
+        dy, dx = abs(rcy - pcy) / float(dh), abs(rcx - pcx) / float(dw)
+        if dy > 0.06:
+            continue
+        rw = max(1.0, r.box[2] - r.box[0])
+        x_ov = min(r.box[2], proj_item[2]) - max(r.box[0], proj_item[0])
+        shared = bool(src_toks and (src_toks & {t.upper() for t in re.findall(r"[A-Za-z]{2,}|\d{2,}", r.text)}))
+        if (shared and dx <= 0.35) or (x_ov >= 0.15 * min(rw, pw) and dx <= 0.20) or (x_ov >= -0.025 * dw and dx <= 0.10 and dy <= 0.04):
+            row_hits.append((0 if shared else 1, dy * 2.0 + dx, r))
+    if row_hits:
+        return min(row_hits, key=lambda c: (c[0], c[1]))[2].box
+    return proj_crop
 
 
 def _box_exceeds_patch_limit(box: tuple[float, float, float, float], ref_w: float, ref_h: float, *, is_vertical_strip: bool = False) -> bool:
@@ -2179,7 +2309,13 @@ def plan_ocr_replacements(
                     source_value=tok,
                     printed_value="（缺失）",
                     reason="译图已有近似错数，避免跨位错贴，请人工核对",
-                    box_px=mapper.src_to_dst(src_crop),
+                    box_px=_locate_missing_dst_box(
+                        s_item,
+                        src_crop,
+                        redrawn_items=redrawn_items,
+                        mapper=mapper,
+                        translation_pairs=translation_pairs,
+                    ),
                     kind="missing_number",
                     src_box_px=src_crop,
                     src_uncertain=False,
@@ -2236,7 +2372,13 @@ def plan_ocr_replacements(
                     source_value=tok,
                     printed_value="（缺失）",
                     reason="译图缺失该数字且未找到对应标签",
-                    box_px=mapper.src_to_dst(src_crop),
+                    box_px=_locate_missing_dst_box(
+                        s_item,
+                        src_crop,
+                        redrawn_items=redrawn_items,
+                        mapper=mapper,
+                        translation_pairs=translation_pairs,
+                    ),
                     kind="missing_number",
                     src_box_px=src_crop,
                     src_uncertain=False,
@@ -2252,7 +2394,13 @@ def plan_ocr_replacements(
                     source_value=tok,
                     printed_value="（缺失）",
                     reason="译图找到标签但周围无足够空白放置缺失数字",
-                    box_px=label_match.box,
+                    box_px=_locate_missing_dst_box(
+                        s_item,
+                        src_crop,
+                        redrawn_items=redrawn_items,
+                        mapper=mapper,
+                        translation_pairs=translation_pairs,
+                    ) or label_match.box,
                     kind="missing_number",
                     src_box_px=src_crop,
                     src_uncertain=False,
@@ -3469,11 +3617,16 @@ _PAGE_LABEL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-_LAYOUT_SEVERE_KINDS: frozenset[str] = frozenset({"missing_table_column", "duplicate_table_header", "misaligned_table_column", "missing_page_region"})
+_LAYOUT_SEVERE_KINDS: frozenset[str] = frozenset({"missing_table_column", "extra_table_column", "duplicate_table_header", "misaligned_table_column", "missing_page_region"})
 _STRUCTURAL_SPOT_KINDS: frozenset[str] = _LAYOUT_SEVERE_KINDS | {"missing_summary_row"}
 _PATCH_FAILED_REASON = "局部替换后二次 OCR 复检仍未检出正确数字"
-_CORE_HEADER_FAMILIES: frozenset[str] = frozenset({"qty", "unit", "weight", "unit_price", "total", "date", "hs_code"})
+_CORE_HEADER_FAMILIES: frozenset[str] = frozenset({"qty", "unit", "weight", "unit_price", "total", "date", "hs_code", "test_item", "requirement", "test_result", "assessment"})
 _UNIT_PRICE_STRIP_RE = re.compile(r"unit\s*price|prix\s*unitaire|سعر\s*ال?وحد[ةه]|单价", re.IGNORECASE)
+_ORG_UNIT_STRIP_RE = re.compile(
+    r"(?:受检|委托|生产|检[验测]|施工|建设|监理|送检|承建|使用|申请|制造|供货|收货|发货)单位"
+    r"|\b(?:inspected|client|testing|test|inspection|commissioning|production|manufacturing|construction|supervision|applicant|submitting)\s+units?\b",
+    re.IGNORECASE,
+)
 _TOTAL_COMPOUND_STRIP_RE = re.compile(r"(?:total|gross|net)\s*(?:weight|wt\.?|qty|quantity)|إجمالي\s*ال?(?:وزن|كمي[ةه])|总(?:数量|重量?)", re.IGNORECASE)
 _EXTRA_HEADER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("total", re.compile(r"总计|小计|总额|总值|\bsubtotal\b|net\s*total|\bvalue\b|إجمالي|مجموع|القيمة|قيمة", re.IGNORECASE)),
@@ -3481,11 +3634,15 @@ _EXTRA_HEADER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("unit", re.compile(r"\b(?:units?|u\.?o\.?m\.?|u/m)\b|计量单位|单位|ال?وحد[ةه]|unit[ée]s?", re.IGNORECASE)),
     ("weight", re.compile(r"\b(?:wt\.?|g\.?w\.?|n\.?w\.?)\b|公斤|千克|\bmasse\b|وزن", re.IGNORECASE)),
     ("qty", re.compile(r"件数|\bcount\b|\bpcs\b|كمي[ةه]", re.IGNORECASE)),
+    ("test_item", re.compile(r"[检檢][验驗测測]项目|试验项目|测试项目|项目名称|\b(?:test(?:ing)?|inspection)\s*items?\b|\btest\s*parameters?\b", re.IGNORECASE)),
+    ("requirement", re.compile(r"标准要求|技术要求|技术指标|指标要求|标准指标|规定指标|标准值|指\s*标|\b(?:standard\s*)?requirements?\b|\bstandard\s*(?:value|index|criteria)\b|\btechnical\s*(?:requirements?|indicators?|index|spec(?:ification)?s?)\b|\bcriteria\b", re.IGNORECASE)),
+    ("test_result", re.compile(r"[检檢][验驗测測]结果|试验结果|测试结果|实测值|实测结果|测定值|检测值|\b(?:test(?:ing)?|inspection|measured)\s*(?:results?|values?|data)\b|\bresults?\b", re.IGNORECASE)),
+    ("assessment", re.compile(r"单项\s*(?:评定|结论|判定)|评定结果|判定结果|单项|评定|判定|\b(?:individual\s*|item\s*|single\s*)?(?:assessment|evaluation|judg(?:e)?ment|determination|verdict)\b|\bpass\s*/\s*fail\b|\bconformity\b", re.IGNORECASE)),
     ("origin", re.compile(r"\borigin\b|country\s+of\s+origin|原?产(?:地|国)|国别|来源地?|制造国|ال?منشأ|ال?مصدر|\borigine\b", re.IGNORECASE)),
     ("description", re.compile(r"\bdesc(?:ription)?\b|\bparticulars\b|\bgoods\b|\bproduct\b|\bcommodity\b|品名|货名|货品|商品名称|货物名称|描述|规格|البيان|الوصف|الصنف|البضاع[ةه]|d[ée]signation", re.IGNORECASE)),
     ("serial", re.compile(r"^\s*(?:no\.?|sr\.?\s*no\.?|s\s*/\s*n|item\s*no\.?|n[°o]\.?|#|序号|项号|编号|行号|م\.?)\s*$", re.IGNORECASE)),
 )
-_DISTINCT_QUALIFIER_RE = re.compile(r"毛|净|开票|到期|起|止|始|终|发|收|本币|外币|含税|不含税|税前|税后|美元|人民币|欧元|gross|net|tare|issue|due|start|end|from|to|ship|order|tax|local|foreign|usd|eur|cny|kd", re.IGNORECASE)
+_DISTINCT_QUALIFIER_RE = re.compile(r"毛|净|开票|到期|起|止|始|终|发|收|本币|外币|含税|不含税|税前|税后|美元|人民币|欧元|到样|抽样|生产|检[测验]|签发|报告|有效|gross|net|tare|issue|due|start|end|from|to|ship|order|tax|local|foreign|usd|eur|cny|kd|receipt|received|sample|sampling|inspection|test(?:ing|ed)?|production|delivery|expiry|report", re.IGNORECASE)
 _CURRENCY_VALUE_RE = re.compile(r"(?:[$€£¥₹]|(?<![A-Za-z])(?:USD|EUR|GBP|CNY|RMB|JPY|KD|KWD|SAR|AED|QAR|BHD|OMR|CHF|CAD|AUD|HKD|SGD|INR|KRW|TRY|ZAR|EGP|JOD|MAD)(?![A-Za-z])|美元|欧元|英镑|日元|人民币|迪纳尔|第纳尔|里亚尔|迪拉姆|(?<=\d)\s*元(?![件年])|د\.?ك|ر\.?س|د\.?إ)", re.IGNORECASE)
 _WEIGHT_UNIT_VALUE_RE = re.compile(r"(?<![A-Za-z])(?:kgs?|m\.?t\.?|tons?|tonnes?|lbs?)(?![A-Za-z])|公斤|千克|公吨|(?<!\S)吨|(?<=\d)\s*吨|طن|كجم|كيلو", re.IGNORECASE)
 _PER_WEIGHT_RATE_RE = re.compile(r"(?:/|\bper\b|每)\s*(?:kgs?|m\.?t\.?|tons?|tonnes?|lbs?|公斤|千克|公吨|吨|طن|كجم)", re.IGNORECASE)
@@ -3495,6 +3652,8 @@ _HEADER_FAMILY_DISPLAY: dict[str, tuple[str, str]] = {
     "qty": ("数量", "Quantity"), "unit": ("单位", "Unit"), "weight": ("重量", "Weight"),
     "unit_price": ("单价", "Unit Price"), "total": ("合计", "Total"), "date": ("日期", "Date"),
     "hs_code": ("海关编码", "HS Code"), "origin": ("产地", "Origin"), "description": ("品名", "Description"), "serial": ("序号", "No."),
+    "test_item": ("检验项目", "Test Item"), "requirement": ("指标", "Requirement"),
+    "test_result": ("检验结果", "Test Result"), "assessment": ("单项评定", "Assessment"),
 }
 _PAGE_BANDS: tuple[tuple[float, float, str, str], ...] = (
     (0.00, 0.20, "页头区域", "top header section"),
@@ -3525,7 +3684,8 @@ def _cell_header_family_positions(text: str) -> dict[str, int]:
     cleaned = unicodedata.normalize("NFKC", str(text or "")).strip()
     if not cleaned:
         return {}
-    no_up, no_tc = _UNIT_PRICE_STRIP_RE.sub(" ", cleaned), _TOTAL_COMPOUND_STRIP_RE.sub(" ", cleaned)
+    no_up = _ORG_UNIT_STRIP_RE.sub(" ", _UNIT_PRICE_STRIP_RE.sub(" ", cleaned))
+    no_tc = _TOTAL_COMPOUND_STRIP_RE.sub(" ", cleaned)
     pos: dict[str, int] = {}
     for k, pat in _LABEL_PATTERNS:
         if k in _CORE_HEADER_FAMILIES and (m := pat.search(no_tc if k == "total" else cleaned)):
@@ -3646,7 +3806,7 @@ def _analyze_table_body(
     hx0, hy0, hx1, hy1 = min(s[0][0] for s in slots), min(s[0][1] for s in slots), max(s[0][2] for s in slots), max(s[0][3] for s in slots)
     hh, table_w = max(10.0, hy1 - hy0), max(1.0, hx1 - hx0)
     hdr_boxes = [it.box for _, _, its in slots for it in its]
-    max_y = hy1 + min(0.16 * img_h, max(6.0 * hh, 0.08 * img_h))
+    max_y = hy1 + min(0.20 * img_h, max(7.0 * hh, 0.10 * img_h))
     raw_body = sorted(
         (it for it in horiz_items if it.box[1] >= hy1 - 0.25 * hh and (it.box[1] + it.box[3]) * 0.5 <= max_y and (it.box[2] - it.box[0]) <= 0.45 * table_w and hx0 - 0.14 * table_w <= it.box[0] and it.box[2] <= hx1 + 0.03 * img_w and all(_box_overlap_ratio(it.box, hb) < 0.30 for hb in hdr_boxes)),
         key=lambda it: ((it.box[1] + it.box[3]) * 0.5, it.box[0]),
@@ -3654,7 +3814,7 @@ def _analyze_table_body(
     body, last_y1 = [], hy1
     for row in _group_horizontal_rows(raw_body, img_h):
         ry0, ry1 = min(it.box[1] for it in row), max(it.box[3] for it in row)
-        if body and ((ry0 - last_y1) > 2.5 * hh or any(_SUMMARY_ROW_LABEL_RE.search(it.text) or _TABLE_SUMMARY_CELL_RE.match(it.text) for it in row)):
+        if body and ((ry0 - last_y1) > 3.0 * hh or any(_SUMMARY_ROW_LABEL_RE.search(it.text) or _TABLE_SUMMARY_CELL_RE.match(it.text) for it in row)):
             break
         body.extend(row)
         last_y1 = max(last_y1, ry1)
@@ -3688,6 +3848,55 @@ def _analyze_table_body(
             if v_matches:
                 assigned.add(idx)
                 slot_body[max(v_matches)[2]].append(bi)
+
+    # 相邻列槽中心线中点（Voronoi）归列：容忍窄表头下译文单元格轻微左右偏移，同时保留大空隙内的未标头列及其多行子项
+    vor_bounds = [
+        (
+            (slot_centers[si - 1] + slot_centers[si]) * 0.5 if si > 0 else hx0 - 0.04 * table_w,
+            (slot_centers[si] + slot_centers[si + 1]) * 0.5 if si + 1 < len(slots) else hx1 + 0.04 * table_w,
+        )
+        for si in range(len(slots))
+    ]
+    blocked_unheaded_boxes = [
+        bi.box
+        for idx, bi in enumerate(body)
+        if idx not in assigned
+        and (si := next((i for i, (lo, hi) in enumerate(vor_bounds) if lo <= (bi.box[0] + bi.box[2]) * 0.5 <= hi), -1)) >= 0
+        and any(_same_y_band(bi.box, ai.box) for ai in slot_body[si])
+    ]
+    for idx, bi in enumerate(body):
+        if idx in assigned:
+            continue
+        bx0, _, bx1, _ = bi.box
+        if bx1 <= hx0 and "serial" not in slots[0][1] and bi.text.strip() in {"1", "01", "1."}:
+            continue
+        bxc = (bx0 + bx1) * 0.5
+        si = next((i for i, (lo, hi) in enumerate(vor_bounds) if lo <= bxc <= hi), -1)
+        if si < 0 or any(_same_y_band(bi.box, ai.box) for ai in slot_body[si]):
+            continue
+        if any(not _same_y_band(bi.box, ub) and (min(bx1, ub[2]) - max(bx0, ub[0])) >= -pad for ub in blocked_unheaded_boxes):
+            continue
+        sbox = slots[si][0]
+        if bxc > sbox[2] and si + 1 < len(slots):
+            side_gap, edge_dist = slots[si + 1][0][0] - sbox[2], max(0.0, bx0 - sbox[2])
+        elif bxc < sbox[0] and si > 0:
+            side_gap, edge_dist = sbox[0] - slots[si - 1][0][2], max(0.0, sbox[0] - bx1)
+        else:
+            side_gap, edge_dist = 0.0, 0.0
+        if side_gap >= 0.12 * table_w and edge_dist > 0.045 * table_w:
+            continue
+        assigned.add(idx)
+        slot_body[si].append(bi)
+
+    for idx, bi in enumerate(body):
+        if idx in assigned:
+            continue
+        bx0, _, bx1, _ = bi.box
+        bxc = (bx0 + bx1) * 0.5
+        v_matches = [(min(bx1, ai.box[2]) - max(bx0, ai.box[0]), -abs(bxc - slot_centers[si]), si) for si, items_in_slot in enumerate(slot_body) for ai in items_in_slot if not _same_y_band(bi.box, ai.box) and (min(bx1, ai.box[2]) - max(bx0, ai.box[0])) >= -pad]
+        if v_matches:
+            assigned.add(idx)
+            slot_body[max(v_matches)[2]].append(bi)
 
     unassigned = sorted((body[i] for i in range(len(body)) if i not in assigned and (body[i].numbers or _extract_single_digit_tokens(body[i].text) or _norm_label_cmp(body[i].text))), key=lambda it: it.box[0])
     clusters: list[tuple[float, float, list[OcrItem]]] = []
@@ -3830,7 +4039,6 @@ def _find_misaligned_table_columns(
     for (_, sf, _), s_items in zip(sslots, s_slot_body, strict=True):
         if len(sf) == 1:
             src_fam_body.setdefault(next(iter(sf)), []).extend(s_items)
-    src_has_digits = any(_extract_all_number_tokens(it.text) for items in s_slot_body for it in items)
     weight_empty_neighbor = any(df2 == {"weight"} and not items2 for (_, df2, _), items2 in zip(dslots, d_slot_body, strict=True))
 
     mismatches: list[tuple[str, str, list[OcrItem]]] = []
@@ -3848,7 +4056,7 @@ def _find_misaligned_table_columns(
         has_large_or_dec = any(len(_digits_only(tok)) >= 4 or "." in strict_num_key(tok) for t in col_texts for tok in _extract_number_tokens(t))
         s_items = src_fam_body.get(fam, [])
         s_joined = " ".join(it.vertical_unit_text or it.text for it in s_items)
-        s_has_digits = any(_extract_all_number_tokens(it.text) for it in s_items) if s_items else src_has_digits
+        s_has_digits = any(_extract_all_number_tokens(it.text) for it in s_items)
         box_items = [*dcells, *d_items]
         if fam == "origin":
             if has_weight and not (s_joined and _has_pure_weight_value(s_joined)):
@@ -3951,10 +4159,42 @@ def check_layout_completeness(
                 src_lbl, summary, fb = f"表格结构（含「{zh_n}」列）", f"表格缺少「{zh_n}」列，建议单页重译", f"Restore the missing {en_n} column in the table from the source page."
             issues.append(LayoutIssue("missing_table_column", src_lbl, summary, fb, s_box, d_row_box))
 
-        if dups := _find_duplicate_table_headers(sslots, dslots, s_cols, d_cols, missing_core):
+        dups = _find_duplicate_table_headers(sslots, dslots, s_cols, d_cols, missing_core)
+        if dups:
             dup_zh, dup_en = "、".join(dict.fromkeys(z for z, _, _ in dups)), ", ".join(dict.fromkeys(e for _, e, _ in dups))
             dup_box = _union_box([c for _, _, cs in dups for c in cs]) or d_row_box
             issues.append(LayoutIssue("duplicate_table_header", f"表格表头（重复「{dup_zh}」列）", f"表格表头重复出现「{dup_zh}」列，建议单页重译", f"Remove the duplicate '{dup_en}' table column header and restore all {s_cols} distinct columns from the source page.", s_row_box, dup_box))
+
+        dst_tw = max(1.0, max(s[0][2] for s in dslots) - min(s[0][0] for s in dslots))
+        split_merges = sum(
+            1
+            for di in range(len(dslots) - 1)
+            if (dslots[di + 1][0][0] - dslots[di][0][2]) < min(0.015 * dst_tw, 1.2 * max(8.0, min(dslots[di][0][3] - dslots[di][0][1], dslots[di + 1][0][3] - dslots[di + 1][0][1])))
+            and (
+                not d_slot_body[di]
+                or not d_slot_body[di + 1]
+                or len(_cell_header_families(f"{' '.join(c.text for c in dslots[di][2])} {' '.join(c.text for c in dslots[di + 1][2])}")) == 1
+            )
+        )
+        eff_d_hdr_cols = len(dslots) - split_merges
+        if not dups and s_unh == 0 and any(s_slot_body) and eff_d_hdr_cols > s_cols:
+            src_fam_cnt = Counter(f for _, sf, _ in sslots for f in sf)
+            dst_fam_cnt = Counter(f for _, df, _ in dslots for f in df)
+            extra_slots = (
+                [cs for _, df, cs in dslots if not df or any(dst_fam_cnt[f] >= 2 and dst_fam_cnt[f] > src_fam_cnt.get(f, 0) for f in df)]
+                or [cs for _, df, cs in dslots if any(dst_fam_cnt[f] > src_fam_cnt.get(f, 0) for f in df)]
+                or [cs for _, _, cs in dslots]
+            )
+            extra_lbl = "、".join(dict.fromkeys(" ".join(c.text.strip() for c in cs) for cs in extra_slots[:2] if cs))
+            extra_box = _union_box([c for cs in extra_slots for c in cs]) or d_row_box
+            issues.append(LayoutIssue(
+                "extra_table_column",
+                f"表格结构（原文 {s_cols} 列）",
+                f"表格多拆出「{extra_lbl}」列（原文 {s_cols} 列，译图 {eff_d_hdr_cols} 列），建议单页重译" if extra_lbl else f"表格多拆出额外列（原文 {s_cols} 列，译图 {eff_d_hdr_cols} 列），建议单页重译",
+                f"Preserve the exact {s_cols}-column table structure from the source page; remove the extra split column '{extra_lbl}' (currently {eff_d_hdr_cols} columns)." if extra_lbl else f"Preserve the exact {s_cols}-column table structure from the source page (currently {eff_d_hdr_cols} columns).",
+                s_row_box,
+                extra_box,
+            ))
 
         if mismatches := _find_misaligned_table_columns(sslots, s_slot_body, sfams, dslots, d_slot_body):
             zh_m, en_m = "；".join(dict.fromkeys(z for z, _, _ in mismatches[:3])), "; ".join(dict.fromkeys(e for _, e, _ in mismatches[:3]))
@@ -3976,8 +4216,10 @@ def check_layout_completeness(
         if len(s_long) >= 2:
             missing_reg = (len(d_band) == 0 or len(d_band) < len(s_band) * 0.25) and (not (s_long & d_all_long_keys) or (len(d_band) == 0 and len(s_long - d_all_long_keys) >= 2))
         else:
-            d_close = [it for it in dst_horiz if (lo - 0.03) <= (it.box[1] + it.box[3]) * 0.5 / dst_h < (hi + 0.03)]
-            missing_reg = len(d_band) == 0 and len(d_close) < len(s_band) * 0.25 and not (s_long & d_all_long_keys) and len(dst_horiz) <= len(src_horiz) - max(1, len(s_band) - 1)
+            s_lo = min((it.box[1] + it.box[3]) * 0.5 / src_h for it in s_band)
+            s_hi = max((it.box[1] + it.box[3]) * 0.5 / src_h for it in s_band)
+            d_close = [it for it in dst_horiz if (s_lo - 0.08) <= (it.box[1] + it.box[3]) * 0.5 / dst_h <= (s_hi + 0.08)]
+            missing_reg = len(d_band) == 0 and len(d_close) < len(s_band) * 0.25 and not (s_long & d_all_long_keys) and len(dst_horiz) <= len(src_horiz) - max(2, len(s_band) - 1)
         if missing_reg:
             flagged_bands.add(b_idx)
             flagged_region_spans.append((lo, hi, zh_band))
@@ -4006,11 +4248,11 @@ def check_layout_completeness(
             continue
         m_y0, m_y1, m_items = missing_entries[0][0], missing_entries[-1][0], [e[1] for e in missing_entries]
         m_labels = set().union(*(_block_semantic_labels(it) for it in m_items), *(_block_semantic_labels(adj) for adj in non_table_src if (m_y0 - 0.04) <= (adj.box[1] + adj.box[3]) * 0.5 / src_h <= (m_y1 + 0.04) and not _extract_identifying_num_keys(adj.text, adj.label_key)))
-        dst_band_labels = set().union(*(_block_semantic_labels(it) for it in dst_horiz if (m_y0 - 0.12) <= (it.box[1] + it.box[3]) * 0.5 / dst_h <= (m_y1 + 0.12)), set())
+        dst_band_labels = set().union(*(_block_semantic_labels(it) for it in dst_horiz if (m_y0 - 0.18) <= (it.box[1] + it.box[3]) * 0.5 / dst_h <= (m_y1 + 0.18)), set())
         if m_labels:
             if (len(missing_nums) / float(len(cluster_nums))) < 0.60 or (m_labels & dst_band_labels):
                 continue
-        elif len(missing_nums) < len(cluster_nums) or sum(1 for it in dst_horiz if (m_y0 - 0.02) <= (it.box[1] + it.box[3]) * 0.5 / dst_h <= (m_y1 + 0.02)) >= len(missing_entries) * 0.5:
+        elif len(missing_nums) < len(cluster_nums) or sum(1 for it in dst_horiz if (m_y0 - 0.06) <= (it.box[1] + it.box[3]) * 0.5 / dst_h <= (m_y1 + 0.06)) >= len(missing_entries) * 0.5:
             continue
         mid_y = (m_y0 + m_y1) * 0.5
         if m_labels & {"consignee", "civil_id"} or ("phone" in m_labels and mid_y < 0.45):
@@ -4047,7 +4289,7 @@ def check_layout_completeness(
             continue
         s_ny, sample_tok, s_it = sum_occs[0]
         src_sum_kind = _summary_row_kind(s_it.text) or _summary_row_kind(s_it.label_text)
-        has_matching_sum_lbl = any(abs((it.box[1] + it.box[3]) * 0.5 / dst_h - s_ny) <= 0.10 and (_summary_row_kind(it.text) == src_sum_kind if src_sum_kind else bool(_SUMMARY_ROW_LABEL_RE.search(it.text))) for it in dst_horiz)
+        has_matching_sum_lbl = any(abs((it.box[1] + it.box[3]) * 0.5 / dst_h - s_ny) <= 0.18 and (_summary_row_kind(it.text) == src_sum_kind if src_sum_kind else bool(_SUMMARY_ROW_LABEL_RE.search(it.text))) for it in dst_horiz)
         if int(min(4, max(0, s_ny // 0.20))) not in flagged_bands and not has_matching_sum_lbl:
             issues.append(LayoutIssue("missing_summary_row", f"汇总行（{sample_tok}）", f"译图疑似缺少含 {sample_tok} 的汇总行（毛重/总重），请核对", f"Restore the missing summary row (e.g. Gross Weight / Total with {sample_tok}) below the table.", s_it.box, _proportional_box(s_it.box, source_size, redrawn_size), severe=False))
     return issues
@@ -4563,7 +4805,19 @@ def _build_review_issues(
         if _is_valid_rect(sp.box_px):
             dbox: tuple[float, float, float, float] | None = _clamp_box(sp.box_px, dst_size[0], dst_size[1]) if (dst_size[0] > 0 and dst_size[1] > 0) else sp.box_px
         elif sbox is not None and source_size[0] > 0 and source_size[1] > 0 and dst_size[0] > 0 and dst_size[1] > 0:
-            dbox = coord_mapper.src_to_dst(sbox) if coord_mapper is not None else _proportional_box(sbox, source_size, dst_size)
+            if sp.kind == "missing_number":
+                matched_src_it = next((si for si in source_items if not si.is_watermark and _item_has_token(si, sp.source_value)), None)
+                dbox = _locate_missing_dst_box(
+                    matched_src_it,
+                    sbox,
+                    redrawn_items=redrawn_items,
+                    mapper=coord_mapper,
+                    source_size=source_size,
+                    dst_size=dst_size,
+                    translation_pairs=translation_pairs,
+                )
+            else:
+                dbox = coord_mapper.src_to_dst(sbox) if coord_mapper is not None else _proportional_box(sbox, source_size, dst_size)
         else:
             dbox = None
         src_bbox = _round_bbox(sbox, source_size) if sbox is not None else None
@@ -4998,7 +5252,13 @@ def replace_mismatched_regions_by_ocr(
                 if src_item is not None
                 else None
             )
-            box = coord_mapper.src_to_dst(src_box) if src_box is not None else None
+            box = _locate_missing_dst_box(
+                src_item,
+                src_box,
+                redrawn_items=recheck_items,
+                mapper=coord_mapper,
+                translation_pairs=translation_pairs,
+            )
             reason = "二次 OCR 复检仍缺失该原文数字"
             printed = "（缺失）"
         final_spots.append(
