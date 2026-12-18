@@ -2202,6 +2202,365 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
             dst_bbox = issue_40["dst_bbox"]
             self.assertLessEqual(abs(dst_bbox[1] - target_cell_box[1]), 6.0, f"review dst_bbox missed cell: {issue_40}")
 
+    def test_missing_unit_column_caught_after_header_widened_or_occluded_by_watermark(self) -> None:
+        """合成用例：表头加宽/Voronoi 邻列贴近或水印整列遮挡「单位」列时，7 列缺单位与 6 列重头均须检出，完整 8 列与窄表头偏移保持零误报。"""
+        from core.formats.pdf.pdf_image_ocr_patch import check_layout_completeness
+
+        size = (1400, 1800)
+        # 场景 A：源表 8 列，Quantity/Unit/Price 表头被斜水印遮挡，Price 正文格（52 USD）紧贴 Weight（仅差 0.042 表宽且与 48520 纵距 2px），
+        # 且 Unit 整列被不透明水印完全挡空（Quantity 与 Price 之间留出 0.22 表宽纯空洞）
+        src_wm_occluded = [
+            {"source_text": "No", "display_box": [160, 660, 185, 682]},
+            {"source_text": "Description", "display_box": [250, 660, 340, 682]},
+            {"source_text": "Weight", "display_box": [835, 660, 905, 682]},
+            {"source_text": "Origin", "display_box": [960, 660, 1020, 682]},
+            {"source_text": "Total", "display_box": [1100, 660, 1155, 682]},
+            {"source_text": "1", "display_box": [168, 710, 178, 732]},
+            {"source_text": "Polymer Granules Grade B", "display_box": [210, 710, 410, 736]},
+            {"source_text": "32 bags / 48.520", "display_box": [440, 710, 520, 736]},
+            # Price 单元格 y=[738, 760] 仅低于 Weight 单元格 y=[714, 736] 2px，横向离 Weight 左沿 42px（0.042*995）
+            {"source_text": "52 USD", "display_box": [738, 738, 793, 760]},
+            {"source_text": "48520", "display_box": [838, 714, 902, 736]},
+            {"source_text": "KG", "display_box": [852, 742, 888, 762]},
+            {"source_text": "Northport", "display_box": [958, 738, 1025, 760]},
+            {"source_text": "2,460.640 USD", "display_box": [1065, 738, 1195, 760]},
+        ]
+        # 译图 1：缺「单位」列仅剩 7 列，且各表头被拉宽铺满表宽
+        red_7col_wider = [
+            {"source_text": "序号", "display_box": [150, 660, 200, 684]},
+            {"source_text": "品名", "display_box": [275, 660, 350, 684]},
+            {"source_text": "数量", "display_box": [455, 660, 535, 684]},
+            {"source_text": "单价", "display_box": [620, 660, 695, 684]},
+            {"source_text": "重量", "display_box": [785, 660, 860, 684]},
+            {"source_text": "原产地", "display_box": [935, 660, 1020, 684]},
+            {"source_text": "合计", "display_box": [1095, 660, 1165, 684]},
+            {"source_text": "1", "display_box": [168, 725, 180, 748]},
+            {"source_text": "聚合颗粒 B 级", "display_box": [240, 725, 385, 748]},
+            {"source_text": "32 袋 / 48.520 吨", "display_box": [435, 725, 555, 748]},
+            {"source_text": "52 USD", "display_box": [625, 725, 690, 748]},
+            {"source_text": "48520 KG", "display_box": [780, 725, 865, 748]},
+            {"source_text": "北港", "display_box": [955, 725, 1000, 748]},
+            {"source_text": "2,460.640 USD", "display_box": [1065, 725, 1195, 748]},
+        ]
+        issues_7 = check_layout_completeness(
+            _build_items_from_ocr_rows(src_wm_occluded, size),
+            _build_items_from_ocr_rows(red_7col_wider, size),
+            source_size=size,
+            redrawn_size=size,
+        )
+        col_7 = [li for li in issues_7 if li.kind == "missing_table_column"]
+        self.assertEqual(len(col_7), 1, issues_7)
+        self.assertIn("原文 8 列", col_7[0].summary)
+        self.assertIn("译图仅 7 列", col_7[0].summary)
+
+        # 场景 B：源表 Quantity/Price 表头加宽后紧贴未标头 Unit 单元格（طن），Voronoi 绝不可把 Unit 吞入已填满的邻列
+        src_wider_hdr = [
+            {"source_text": "No", "display_box": [150, 660, 190, 684]},
+            {"source_text": "Description", "display_box": [240, 660, 380, 684]},
+            {"source_text": "Quantity", "display_box": [430, 660, 565, 684]},
+            # Unit 表头被遮，仅正文格「MT」在 [605, 638]，距加宽的 Quantity 右沿 40px（<0.045*1005）
+            {"source_text": "Unit Price", "display_box": [685, 660, 795, 684]},
+            {"source_text": "Weight", "display_box": [840, 660, 915, 684]},
+            {"source_text": "Origin", "display_box": [960, 660, 1030, 684]},
+            {"source_text": "Total", "display_box": [1095, 660, 1155, 684]},
+            {"source_text": "1", "display_box": [165, 720, 178, 742]},
+            {"source_text": "Polymer Granules", "display_box": [230, 720, 390, 744]},
+            {"source_text": "32 bags / 48.520", "display_box": [440, 710, 555, 732]},
+            {"source_text": "MT", "display_box": [605, 735, 638, 757]},
+            {"source_text": "52 USD", "display_box": [695, 720, 785, 742]},
+            {"source_text": "48520 KG", "display_box": [835, 720, 920, 742]},
+            {"source_text": "Northport", "display_box": [958, 720, 1035, 742]},
+            {"source_text": "2,460.640 USD", "display_box": [1065, 720, 1195, 742]},
+        ]
+        issues_wider = check_layout_completeness(
+            _build_items_from_ocr_rows(src_wider_hdr, size),
+            _build_items_from_ocr_rows(red_7col_wider, size),
+            source_size=size,
+            redrawn_size=size,
+        )
+        self.assertTrue(
+            any(li.kind == "missing_table_column" and "原文 8 列" in li.summary and "译图仅 7 列" in li.summary for li in issues_wider),
+            issues_wider,
+        )
+
+        # 对照：完整 8 列译图零误报
+        red_8col_ok = [
+            {"source_text": "序号", "display_box": [150, 660, 195, 684]},
+            {"source_text": "品名", "display_box": [250, 660, 330, 684]},
+            {"source_text": "数量", "display_box": [445, 660, 515, 684]},
+            {"source_text": "单位", "display_box": [585, 660, 640, 684]},
+            {"source_text": "单价", "display_box": [700, 660, 770, 684]},
+            {"source_text": "重量", "display_box": [835, 660, 905, 684]},
+            {"source_text": "原产地", "display_box": [955, 660, 1025, 684]},
+            {"source_text": "合计", "display_box": [1095, 660, 1165, 684]},
+            {"source_text": "1", "display_box": [168, 725, 180, 748]},
+            {"source_text": "聚合颗粒 B 级", "display_box": [220, 725, 365, 748]},
+            {"source_text": "32 袋 / 48.520 吨", "display_box": [430, 725, 540, 748]},
+            {"source_text": "吨", "display_box": [602, 725, 626, 748]},
+            {"source_text": "52 USD", "display_box": [702, 725, 770, 748]},
+            {"source_text": "48520 KG", "display_box": [830, 725, 912, 748]},
+            {"source_text": "北港", "display_box": [968, 725, 1015, 748]},
+            {"source_text": "2,460.640 USD", "display_box": [1065, 725, 1195, 748]},
+        ]
+        self.assertEqual(
+            check_layout_completeness(
+                _build_items_from_ocr_rows(src_wm_occluded, size),
+                _build_items_from_ocr_rows(red_8col_ok, size),
+                source_size=size,
+                redrawn_size=size,
+            ),
+            [],
+        )
+
+    def test_missing_table_bottom_total_and_below_table_summary_rows_flagged(self) -> None:
+        """合成用例：表底合计行整行缺失、表下毛重行因 OCR 截断一位（48.52 vs 48.520）或被误印成「电话号码：48.520」均须报 missing_summary_row。"""
+        from core.formats.pdf.pdf_image_ocr_patch import check_layout_completeness
+
+        size = (1400, 1800)
+        src_rows = [
+            {"source_text": "No", "display_box": [120, 620, 155, 644]},
+            {"source_text": "Description", "display_box": [220, 620, 340, 644]},
+            {"source_text": "Quantity", "display_box": [430, 620, 515, 644]},
+            {"source_text": "Weight", "display_box": [740, 620, 820, 644]},
+            {"source_text": "Origin", "display_box": [880, 620, 955, 644]},
+            {"source_text": "Total", "display_box": [1040, 620, 1110, 644]},
+            {"source_text": "1", "display_box": [132, 680, 145, 704]},
+            {"source_text": "Polymer Sheet", "display_box": [205, 680, 360, 704]},
+            {"source_text": "48.520", "display_box": [445, 680, 510, 704]},
+            {"source_text": "48520 KG", "display_box": [735, 680, 825, 704]},
+            {"source_text": "Northport", "display_box": [875, 680, 960, 704]},
+            {"source_text": "2,460.640 USD", "display_box": [1015, 680, 1165, 704]},
+            # 表底合计行（距数据行 dy = 0.032，Total 标签被水印遮挡仅剩金额）
+            {"source_text": "2,460.640 USD", "display_box": [1015, 738, 1165, 762]},
+            # 表下汇总：第 1 行为总数量，第 2 行为毛重（OCR 截断为 48.52 且缺少标签文字）
+            {"source_text": "Total Qty: 32 bags", "display_box": [880, 792, 1165, 818]},
+            {"source_text": "48.52", "display_box": [920, 826, 1165, 852]},
+        ]
+        src_items = _build_items_from_ocr_rows(src_rows, size)
+
+        # 译图 1：表底合计行整行缺失，且表下仅有「总数量：32 袋」无毛重行 -> 两条汇总缺失均须检出
+        red_missing_both = [
+            {"source_text": "序号", "display_box": [120, 620, 160, 644]},
+            {"source_text": "品名", "display_box": [220, 620, 290, 644]},
+            {"source_text": "数量", "display_box": [430, 620, 495, 644]},
+            {"source_text": "重量", "display_box": [740, 620, 805, 644]},
+            {"source_text": "产地", "display_box": [880, 620, 945, 644]},
+            {"source_text": "合计", "display_box": [1040, 620, 1105, 644]},
+            {"source_text": "1", "display_box": [132, 680, 145, 704]},
+            {"source_text": "聚合板材", "display_box": [210, 680, 320, 704]},
+            {"source_text": "48.520", "display_box": [445, 680, 510, 704]},
+            {"source_text": "48520 KG", "display_box": [735, 680, 825, 704]},
+            {"source_text": "北港", "display_box": [890, 680, 940, 704]},
+            {"source_text": "2,460.640 USD", "display_box": [1015, 680, 1165, 704]},
+            {"source_text": "总数量：32 袋", "display_box": [920, 792, 1165, 818]},
+        ]
+        issues_both = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_missing_both, size), source_size=size, redrawn_size=size
+        )
+        sum_both = [li for li in issues_both if li.kind == "missing_summary_row"]
+        self.assertTrue(any("2,460.640" in li.summary for li in sum_both), issues_both)
+        self.assertTrue(any("48.520" in li.summary for li in sum_both), issues_both)
+
+        # 译图 2：表底合计存在，但表下毛重行错印成「电话号码：48.520」 -> 仍须检出缺失 48.520 汇总行
+        red_wrong_phone_lbl = [
+            *red_missing_both[:-1],
+            {"source_text": "2,460.640 USD", "display_box": [1015, 738, 1165, 762]},
+            {"source_text": "电话号码：48.520", "display_box": [900, 826, 1165, 852]},
+        ]
+        issues_phone = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_wrong_phone_lbl, size), source_size=size, redrawn_size=size
+        )
+        self.assertTrue(
+            any(li.kind == "missing_summary_row" and "48.520" in li.summary for li in issues_phone),
+            issues_phone,
+        )
+
+        # 对照：表底合计行 + 表下总数量/毛重齐全 -> 0 误报
+        red_complete = [
+            *red_missing_both,
+            {"source_text": "2,460.640 USD", "display_box": [1015, 738, 1165, 762]},
+            {"source_text": "毛重：48.520 吨", "display_box": [920, 826, 1165, 852]},
+        ]
+        self.assertEqual(
+            check_layout_completeness(
+                src_items, _build_items_from_ocr_rows(red_complete, size), source_size=size, redrawn_size=size
+            ),
+            [],
+        )
+
+    def test_missing_left_consignee_column_flagged_while_right_column_present(self) -> None:
+        """合成用例：表上收件人双栏布局中左栏（总部+统一编号）整块留空而右栏健在时必报 missing_page_region；双栏齐全与 RTL 换边零误报。"""
+        from core.formats.pdf.pdf_image_ocr_patch import check_layout_completeness
+
+        size = (1400, 1800)
+        src_rows = [
+            {"source_text": "Invoice No: 88421009312", "display_box": [780, 220, 1140, 248]},
+            {"source_text": "Export Invoice", "display_box": [540, 380, 760, 412]},
+            # 左栏收件人信息（x=[160..390]）
+            {"source_text": "HQ: East Bay", "display_box": [180, 465, 360, 492]},
+            {"source_text": "National ID: 9104827361", "display_box": [160, 505, 420, 532]},
+            # 右栏收件人信息（x=[660..1120]）
+            {"source_text": "To: Meridian Plastics Ltd.", "display_box": [660, 465, 1100, 492]},
+            {"source_text": "Civil ID: 2039485761", "display_box": [660, 505, 1020, 532]},
+            {"source_text": "Tel: +971 501234567", "display_box": [660, 545, 990, 572]},
+            # 表格表头位于 y=660
+            {"source_text": "No", "display_box": [120, 660, 155, 684]},
+            {"source_text": "Description", "display_box": [220, 660, 340, 684]},
+            {"source_text": "Quantity", "display_box": [460, 660, 550, 684]},
+            {"source_text": "Weight", "display_box": [740, 660, 820, 684]},
+            {"source_text": "Total", "display_box": [1020, 660, 1100, 684]},
+        ]
+        src_items = _build_items_from_ocr_rows(src_rows, size)
+
+        # 译图 1：左栏完全留空，右栏和表格完整
+        red_no_left = [
+            {"source_text": "发票编号：88421009312", "display_box": [780, 220, 1140, 248]},
+            {"source_text": "出口发票", "display_box": [560, 380, 720, 412]},
+            {"source_text": "致：子午线塑料有限公司", "display_box": [660, 465, 1100, 492]},
+            {"source_text": "民事登记号：2039485761", "display_box": [660, 505, 1020, 532]},
+            {"source_text": "电话：+971 501234567", "display_box": [660, 545, 990, 572]},
+            {"source_text": "序号", "display_box": [120, 660, 160, 684]},
+            {"source_text": "品名", "display_box": [220, 660, 290, 684]},
+            {"source_text": "数量", "display_box": [460, 660, 530, 684]},
+            {"source_text": "重量", "display_box": [740, 660, 810, 684]},
+            {"source_text": "合计", "display_box": [1020, 660, 1090, 684]},
+        ]
+        issues = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_no_left, size), source_size=size, redrawn_size=size
+        )
+        self.assertTrue(
+            any(li.kind == "missing_page_region" and "左栏" in li.summary for li in issues),
+            issues,
+        )
+
+        # 对照 1：左栏齐全 -> 0 误报
+        red_with_left = [
+            *red_no_left[:2],
+            {"source_text": "总部：东湾", "display_box": [180, 465, 340, 492]},
+            {"source_text": "统一编号：9104827361", "display_box": [160, 505, 430, 532]},
+            *red_no_left[2:],
+        ]
+        self.assertEqual(
+            check_layout_completeness(
+                src_items, _build_items_from_ocr_rows(red_with_left, size), source_size=size, redrawn_size=size
+            ),
+            [],
+        )
+
+        # 对照 2：RTL↔LTR 左右换边（编号 9104827361 移到右侧）-> 0 误报
+        red_swapped_lr = [
+            *red_no_left[:2],
+            {"source_text": "致：子午线塑料有限公司", "display_box": [140, 465, 520, 492]},
+            {"source_text": "民事登记号：2039485761", "display_box": [140, 505, 480, 532]},
+            {"source_text": "电话：+971 501234567", "display_box": [140, 545, 460, 572]},
+            {"source_text": "总部：东湾", "display_box": [760, 465, 940, 492]},
+            {"source_text": "统一编号：9104827361", "display_box": [760, 505, 1060, 532]},
+            *red_no_left[5:],
+        ]
+        self.assertEqual(
+            check_layout_completeness(
+                src_items, _build_items_from_ocr_rows(red_swapped_lr, size), source_size=size, redrawn_size=size
+            ),
+            [],
+        )
+
+    def test_page1_missing_or_duplicated_top_left_header_and_blank_bottom_fields_flagged(self) -> None:
+        """合成用例：第 1 页左上抬头整块缺失或被重复副标题顶替、底部字段留空或原产地声明缺国名均须检出；正常完整页零误报。"""
+        from core.formats.pdf.pdf_image_ocr_patch import check_layout_completeness
+
+        size = (1400, 1800)
+        src_p1 = [
+            {"source_text": "NORDIC CREST TRADING CO.", "display_box": [95, 110, 560, 148]},
+            {"source_text": "MANUFACTURERS MERCHANTS & CONTRACTORS", "display_box": [95, 162, 560, 190]},
+            {"source_text": "CRESTMARK", "display_box": [1020, 130, 1260, 185]},
+            {"source_text": "2026 / 12 / 10", "display_box": [160, 265, 340, 292]},
+            {"source_text": "Invoice No: 88421009312", "display_box": [860, 265, 1240, 292]},
+            {"source_text": "We certify that the goods are of origin", "display_box": [320, 1420, 960, 1455]},
+            {"source_text": "Northport", "display_box": [840, 1462, 960, 1492]},
+            {"source_text": "Member Name:", "display_box": [810, 1520, 960, 1548]},
+            {"source_text": "Nordic Crest Trading LLC", "display_box": [660, 1554, 960, 1584]},
+        ]
+        src_items = _build_items_from_ocr_rows(src_p1, size)
+
+        # 1) 左上角抬头整块缺失（右侧标志与下方发票号均在）
+        red_no_tl = [
+            {"source_text": "CRESTMARK", "display_box": [1020, 130, 1260, 185]},
+            {"source_text": "2026 / 12 / 10", "display_box": [160, 265, 340, 292]},
+            {"source_text": "发票编号：88421009312", "display_box": [860, 265, 1240, 292]},
+            {"source_text": "兹证明本发票所列货物原产于北港。", "display_box": [320, 1420, 960, 1455]},
+            {"source_text": "北港", "display_box": [880, 1462, 960, 1492]},
+            {"source_text": "会员名称：", "display_box": [810, 1520, 960, 1548]},
+            {"source_text": "北欧峰贸易有限公司", "display_box": [680, 1554, 960, 1584]},
+        ]
+        issues_no_tl = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_no_tl, size), source_size=size, redrawn_size=size
+        )
+        self.assertTrue(
+            any(li.kind == "missing_page_region" and "左上" in li.summary for li in issues_no_tl),
+            issues_no_tl,
+        )
+
+        # 2) 左上角公司名被重复副标题顶替
+        red_dup_tl = [
+            {"source_text": "制造商、商户及承包商", "display_box": [95, 110, 520, 148]},
+            {"source_text": "制造商、商户及承包商", "display_box": [95, 162, 460, 190]},
+            *red_no_tl,
+        ]
+        issues_dup_tl = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_dup_tl, size), source_size=size, redrawn_size=size
+        )
+        self.assertTrue(
+            any(li.kind == "missing_page_region" and "重复印出" in li.summary for li in issues_dup_tl),
+            issues_dup_tl,
+        )
+
+        # 3) 底部「会员名称：」留空 + 4) 底部「原产地为」缺国名
+        red_ok_top = [
+            {"source_text": "北欧峰贸易公司", "display_box": [95, 110, 440, 148]},
+            {"source_text": "制造商、商户及承包商", "display_box": [95, 162, 460, 190]},
+            *red_no_tl[:3],
+        ]
+        red_blank_member = [
+            *red_ok_top,
+            {"source_text": "兹证明本发票所列货物原产于北港。", "display_box": [320, 1420, 960, 1455]},
+            {"source_text": "北港", "display_box": [880, 1462, 960, 1492]},
+            {"source_text": "会员名称：", "display_box": [810, 1520, 960, 1548]},
+        ]
+        issues_blank = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_blank_member, size), source_size=size, redrawn_size=size
+        )
+        self.assertTrue(
+            any(li.kind == "missing_page_region" and "会员名称" in li.summary for li in issues_blank),
+            issues_blank,
+        )
+
+        red_missing_country = [
+            *red_ok_top,
+            {"source_text": "兹证明本发票所列货物原产地为", "display_box": [320, 1420, 840, 1455]},
+            {"source_text": "会员名称：", "display_box": [810, 1500, 960, 1528]},
+            {"source_text": "北欧峰贸易有限公司", "display_box": [680, 1532, 960, 1562]},
+        ]
+        issues_country = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_missing_country, size), source_size=size, redrawn_size=size
+        )
+        self.assertTrue(
+            any(li.kind == "missing_page_region" and "国名" in li.summary for li in issues_country),
+            issues_country,
+        )
+
+        # 对照：抬头、原产地、会员名称与免检「签名：」均正常 -> 0 误报
+        red_full_ok = [
+            *red_ok_top,
+            {"source_text": "签名：", "display_box": [120, 1250, 210, 1280]},
+            *red_no_tl[3:],
+        ]
+        self.assertEqual(
+            check_layout_completeness(
+                src_items, _build_items_from_ocr_rows(red_full_ok, size), source_size=size, redrawn_size=size
+            ),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
