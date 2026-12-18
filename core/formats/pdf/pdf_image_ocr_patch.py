@@ -50,6 +50,7 @@ from core.formats.pdf.pdf_image_number_guard import (
     compare_numbers,
     find_date_field_mismatches,
     find_missing_unit_and_cell_numbers,
+    find_written_number_mismatches,
     merge_ocr_rows_to_lines,
     normalize_for_numbers,
     strict_num_key,
@@ -3614,6 +3615,7 @@ def find_unverified_printed_numbers(
     for hit in (
         *find_missing_unit_and_cell_numbers(source_texts=source_texts, source_items=source_items, redrawn_items=redrawn_items, source_size=eff_src_size, redrawn_size=img_size, is_page_number_fn=_is_page_number_box),
         *find_date_field_mismatches(source_texts=source_texts, source_items=source_items, redrawn_items=redrawn_items, source_size=eff_src_size, redrawn_size=img_size),
+        *find_written_number_mismatches(source_texts=source_texts, source_items=source_items, redrawn_items=redrawn_items),
     ):
         covered = hit.box_px is not None and (
             _already_covered(hit.printed_value, hit.box_px)
