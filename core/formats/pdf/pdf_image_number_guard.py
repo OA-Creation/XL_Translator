@@ -549,16 +549,34 @@ _INVENTED_NOTE_PATTERNS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = (
         re.compile(r"منشأ|منشا|تشهد|origin|certif|origine|certifie|原产|证明", re.IGNORECASE),
     ),
     (
-        re.compile(r"仅供.{1,8}用途|for\s+industrial\s+use\s+only", re.IGNORECASE),
         re.compile(
-            r"(?:for\s+\w+\s+)?use\s+only|solely\s+for|exclusively\s+for|pour\s+usage\s+\w+\s+uniquement"
-            r"|للاستخدام\s+الصناعي|للأغراض\s+الصناعية|仅供.{0,6}用途|专用",
+            r"(?:仅供|仅限|只供|只限).{0,10}(?:用途|使用|出口|进口|工业|报关|清关)|for\s+(?:industrial|export)\s+use\s+only",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"(?:for\s+\w+\s+)?use\s+only|for\s+(?:export|import|industrial|customs)\s+only"
+            r"|solely\s+for|exclusively\s+for|restricted\s+to|pour\s+usage\s+\w+\s+uniquement"
+            r"|للاستخدام\s+الصناعي|للأغراض\s+الصناعية|للتصدير\s+فقط|للاستعمال.{0,12}فقط"
+            r"|仅供|仅限|只供|只限|专用",
             re.IGNORECASE,
         ),
     ),
     (
-        re.compile(r"(?:根|棍)据(?:海关|法律|有关)?规?定|(?:第\s*)?[（(]\s*\d+\s*[）)]\s*号\s*(?:法令|条例|法规|法律)", re.IGNORECASE),
+        re.compile(
+            r"(?:根|棍|货根)据?(?:海关|法律|有关)?规?定"
+            r"|(?:根|棍|货根)据?.{0,4}第\s*[（(]?\s*\d{2,5}\s*[）)]?\s*号"
+            r"|(?:第\s*)?[（(]\s*\d+\s*[）)]\s*号\s*(?:法令|条例|法规|法律)"
+            r"|第\s*[（(]?\s*\d{2,5}\s*[）)]?\s*号\s*(?:法令|条例|法规|法律|行政|决定|令|公告|.{0,4}(?:决|令|规))",
+            re.IGNORECASE,
+        ),
         re.compile(r"customs|douane|decree|law|regulation|statute|ordinance|جمرك|جمارك|مرسوم|قانون|لائح|قرار\s*رقم|海关|法令|条例|法规", re.IGNORECASE),
+    ),
+    (
+        re.compile(
+            r"有效期.{0,12}\d+\s*(?:天|日|月|年)|valid(?:ity)?\s*(?:for|of)\s*\d+\s*(?:days?|months?|years?)",
+            re.IGNORECASE,
+        ),
+        re.compile(r"valid|expir|صلاحي|ساري|有效|失效|到期", re.IGNORECASE),
     ),
 )
 
@@ -571,6 +589,38 @@ _ORIGIN_SRC_CUE_RE = re.compile(r"منشأ|منشا|تشهد|origin|certif|origi
 
 _CJK_CHAR_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 _WORD_RE = re.compile(r"[A-Za-z\u00c0-\u024f\u0400-\u04ff\u0600-\u06ff]{2,}")
+_COLON_KV_LINE_RE = re.compile(r"^[^，,；;。！？!?]{1,12}[：:]\s*[^，,；;。！？!?]+$")
+_CLAUSE_LIMIT_OR_LEGAL_RE = re.compile(
+    r"仅限|仅供|只限|只供|专供|专用|法令|条例|法规|决定|有效期|海关|用途|条款|声明|证明|须于|须按|抽检|复核|核验|凭证|备注|附注"
+)
+_ADDRESS_OR_ENTITY_RE = re.compile(
+    r"有限公司|股份公司|贸易公司|物流公司|实业公司|大街|路\s*\d+|号地块|工业园|大厦|信箱|p\.?\s*o\.?\s*box"
+    r"|\b(?:co\.?|ltd\.?|llc|street|road|block|plot)\b",
+    re.IGNORECASE,
+)
+
+
+def _longest_unseen_cjk_run(candidate: str, reference_pool: str) -> int:
+    """计算 candidate 中连续未在 reference_pool 出现（按 2-gram 判定）的最长汉字片段长度。"""
+    cjk_chars = "".join(_CJK_CHAR_RE.findall(candidate))
+    if not cjk_chars:
+        return 0
+    ref = _sentence_norm_key(reference_pool)
+    if not ref:
+        return len(cjk_chars)
+    best = 0
+    cur = 0
+    n = len(cjk_chars)
+    for i in range(n):
+        seen_left = i > 0 and cjk_chars[i - 1 : i + 1] in ref
+        seen_right = i + 1 < n and cjk_chars[i : i + 2] in ref
+        if seen_left or seen_right:
+            cur = 0
+        else:
+            cur += 1
+            if cur > best:
+                best = cur
+    return best
 
 
 def _clean_sentence(text: str) -> str:
@@ -720,20 +770,43 @@ def check_page_invented_sentences(
         for line in out_list:
             if not _is_substantial_sentence(line):
                 continue
-            # 含句末标点或较长（>=12 汉字 / >=35 西文字母），且与整页定稿及原文几乎无重叠
+            # 含句末标点、或含句内分句标点/足够长且非简单键值行（兼容水印截断尾巴），进入重叠度判断
             cjk_len = len(_CJK_CHAR_RE.findall(line))
             latin_len = sum(1 for ch in line if ch.isalpha() and not _CJK_CHAR_RE.match(ch))
             has_end_punct = line.endswith(("。", "！", "？", ".", "!", "?", "）", ")"))
+            has_clause_punct = any(ch in line for ch in ("，", "；", "、", ",", ";"))
+            is_colon_kv = bool(_COLON_KV_LINE_RE.match(line))
+            truncated_sentence = not is_colon_kv and (
+                (has_clause_punct and cjk_len >= 10) or cjk_len >= 14 or latin_len >= 42
+            )
             looks_full_sentence = (
-                ((cjk_len >= 12 or latin_len >= 35) and has_end_punct)
+                (((cjk_len >= 12 or latin_len >= 35) and has_end_punct) or truncated_sentence)
                 if strict_unlisted
                 else (cjk_len >= 12 or latin_len >= 35 or has_end_punct)
             )
             if not looks_full_sentence:
                 continue
+            has_clause_cue = bool(_CLAUSE_LIMIT_OR_LEGAL_RE.search(line))
+            is_pure_addr_or_entity = bool(_ADDRESS_OR_ENTITY_RE.search(line)) and not has_clause_cue
             overlap_tgt = _ngram_overlap(line, tgt_joined)
             overlap_src = _ngram_overlap(line, src_joined)
             if overlap_tgt < overlap_limit and overlap_src < overlap_limit:
+                if not (strict_unlisted and is_pure_addr_or_entity):
+                    _add(line)
+                continue
+            # 防整页拼盘击穿：借用页内地名/常用词拉高整页重叠时，检查单行最大重叠与连续未见汉字新片段
+            if is_pure_addr_or_entity or overlap_src >= 0.20:
+                continue
+            best_single_tgt = max(tgt_list, key=lambda t: _ngram_overlap(line, t))
+            max_single_tgt_overlap = _ngram_overlap(line, best_single_tgt)
+            if (
+                max_single_tgt_overlap < 0.25
+                and _longest_unseen_cjk_run(line, tgt_joined) >= 5
+            ) or (
+                max_single_tgt_overlap < 0.45
+                and has_clause_cue
+                and _longest_unseen_cjk_run(line, best_single_tgt) >= 5
+            ):
                 _add(line)
 
     return flagged

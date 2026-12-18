@@ -1249,8 +1249,24 @@ def _build_logical_sentence_lines(items: Sequence[OcrItem], img_w: int) -> list[
         gap_limit = max(6.5 * max(max(8.0, it.box[3] - it.box[1]) for it in row), float(img_w) * 0.12)
         if any((row[i + 1].box[0] - row[i].box[2]) > gap_limit for i in range(len(row) - 1)):
             continue
+        parts_joined: list[str] = [row[0].text.strip()]
+        for i in range(len(row) - 1):
+            nxt = row[i + 1].text.strip()
+            pair_gap = row[i + 1].box[0] - row[i].box[2]
+            pair_h = max(8.0, row[i].box[3] - row[i].box[1], row[i + 1].box[3] - row[i + 1].box[1])
+            if pair_gap <= 2.5 * pair_h:
+                prev_t = parts_joined[-1]
+                tight = bool(
+                    _CJK_CHAR_RE.search(prev_t[-1:])
+                    or _CJK_CHAR_RE.search(nxt[:1])
+                    or prev_t.endswith(("，", "、", "：", ":", "（", "("))
+                    or nxt.startswith(("，", "、", "：", ":", "）", ")", "。", ".", "！", "？"))
+                )
+                parts_joined.append(nxt if tight else f" {nxt}")
+            else:
+                parts_joined.append(f" —— {nxt}")
         logical.append((
-            " —— ".join(it.text.strip() for it in row),
+            "".join(parts_joined),
             (min(it.box[0] for it in row), min(it.box[1] for it in row), max(it.box[2] for it in row), max(it.box[3] for it in row)),
         ))
     return logical
@@ -1285,20 +1301,98 @@ def _labels_match(
     red_item: OcrItem,
     translation_pairs: Sequence[tuple[str, str]],
 ) -> bool:
-    if src_item.label_key and red_item.label_key and src_item.label_key == red_item.label_key:
-        return True
+    if src_item.label_key and red_item.label_key:
+        return src_item.label_key == red_item.label_key
     s_lbl = _norm_label_cmp(src_item.label_text or src_item.text)
     r_lbl = _norm_label_cmp(red_item.label_text or red_item.text)
     if not s_lbl or not r_lbl:
         return False
     if s_lbl == r_lbl and len(s_lbl) >= 2:
         return True
+    if len(s_lbl) < 2 or len(r_lbl) < 2:
+        return False
     for pair_src, pair_dst in translation_pairs:
         ps = _norm_label_cmp(pair_src)
         pd = _norm_label_cmp(pair_dst)
         if not ps or not pd:
             continue
-        if (s_lbl in ps or ps in s_lbl) and (r_lbl in pd or pd in r_lbl):
+        src_hit = (
+            s_lbl == ps
+            or (s_lbl in ps and len(s_lbl) / len(ps) >= 0.55)
+            or (ps in s_lbl and len(ps) / len(s_lbl) >= 0.55)
+        )
+        dst_hit = (
+            r_lbl == pd
+            or (r_lbl in pd and len(r_lbl) / len(pd) >= 0.55)
+            or (pd in r_lbl and len(pd) / len(r_lbl) >= 0.55)
+        )
+        if src_hit and dst_hit:
+            return True
+    return False
+
+
+def _is_table_header_item(item: OcrItem, all_items: Sequence[OcrItem]) -> bool:
+    """判断 OCR 框是否位于水平表格表头行（同一水平基线存在 >=2 个无数字无冒号的短列头）。"""
+    if item.is_watermark or item.rotation % 180 != 0 or item.numbers or _extract_single_digit_tokens(item.text):
+        return False
+    txt = item.text.strip()
+    if not txt or txt.endswith((":", "：")) or len(_norm_label_cmp(txt)) > 18:
+        return False
+    h = max(8.0, item.box[3] - item.box[1])
+    yc = (item.box[1] + item.box[3]) * 0.5
+    header_peers = 0
+    known_headers = 1 if (item.label_key or _SERIAL_COL_HEADER_RE.match(txt)) else 0
+    for other in all_items:
+        if other is item or other.is_watermark or other.rotation % 180 != 0:
+            continue
+        if other.numbers or _extract_single_digit_tokens(other.text):
+            continue
+        otxt = other.text.strip()
+        if not otxt or otxt.endswith((":", "：")) or len(_norm_label_cmp(otxt)) > 18:
+            continue
+        oh = max(8.0, other.box[3] - other.box[1])
+        oyc = (other.box[1] + other.box[3]) * 0.5
+        if abs(yc - oyc) <= 0.85 * max(h, oh):
+            header_peers += 1
+            if other.label_key or _SERIAL_COL_HEADER_RE.match(otxt):
+                known_headers += 1
+    return header_peers >= 2 or (header_peers >= 1 and known_headers >= 2)
+
+
+def _is_table_column_data_item(item: OcrItem, all_items: Sequence[OcrItem]) -> bool:
+    """判断数值项是否属于表格数据列单元格（标签来自正上方表头行，而非行内冒号键值对）。"""
+    if item.is_watermark or item.rotation % 180 != 0:
+        return False
+    if ":" in item.text or "：" in item.text:
+        inline_lbl, _ = _split_inline_label_and_value(item.text)
+        if inline_lbl:
+            return False
+    x0, y0, x1, y1 = item.box
+    h = max(8.0, y1 - y0)
+    yc = (y0 + y1) * 0.5
+    for other in all_items:
+        if other is item or other.is_watermark or other.rotation % 180 != 0:
+            continue
+        if other.numbers or _extract_single_digit_tokens(other.text):
+            continue
+        if not other.text.rstrip().endswith((":", "：")):
+            continue
+        oh = max(8.0, other.box[3] - other.box[1])
+        oyc = (other.box[1] + other.box[3]) * 0.5
+        if abs(yc - oyc) <= 0.85 * max(h, oh):
+            gap = x0 - other.box[2] if other.box[2] <= x0 + 6.0 else (other.box[0] - x1 if x1 <= other.box[0] + 6.0 else -1.0)
+            if 0.0 <= gap <= 9.0 * max(h, oh):
+                return False
+    for cand in all_items:
+        if cand is item or not _is_table_header_item(cand, all_items):
+            continue
+        cx0, cy0, cx1, cy1 = cand.box
+        ch = max(8.0, cy1 - cy0)
+        if cy1 > y0 + 4.0:
+            continue
+        vgap = y0 - cy1
+        h_overlap = min(x1, cx1) - max(x0, cx0)
+        if 0.0 <= vgap <= 6.0 * max(h, ch) and h_overlap >= -0.6 * max(h, ch):
             return True
     return False
 
@@ -1376,8 +1470,10 @@ def _place_missing_value_near_label(
     redrawn_items: Sequence[OcrItem],
     img_w: int,
     img_h: int,
+    *,
+    redrawn_gray: Image.Image | None = None,
 ) -> tuple[float, float, float, float] | None:
-    """在译图对应标签的右侧（优先）或正下方按周围字高找不碰撞的落点框；放不下返回 None。"""
+    """在译图对应标签的右侧（优先）或正下方按周围字高找不碰撞且背景洁净的落点框；放不下返回 None。"""
     lx0, ly0, lx1, ly1 = label_item.box
     lh = max(10.0, ly1 - ly0)
     sw = max(1.0, src_box[2] - src_box[0])
@@ -1401,6 +1497,8 @@ def _place_missing_value_near_label(
         if cx0 < 0 or cy0 < 0 or cx1 > img_w or cy1 > img_h:
             continue
         if any(_box_overlap_ratio(cand, ob) >= 0.15 for ob in other_boxes):
+            continue
+        if redrawn_gray is not None and _box_ink_luma(redrawn_gray, cand) < 190.0:
             continue
         return cand
     return None
@@ -1672,6 +1770,7 @@ def plan_ocr_replacements(
             resolved_extra.add(strict_num_key(rt))
 
     # ── 2d. 缺失值补回（如 7027185045）：在译图找到同标签并贴在右侧或下方；找不到则标「待复核」
+    red_gray = redrawn_image.convert("L")
     for tok in missing_tokens:
         tkey = strict_num_key(tok)
         if tkey in resolved_missing:
@@ -1701,33 +1800,68 @@ def plan_ocr_replacements(
             continue
         s_item = source_items[src_idx]
         src_crop = _compute_value_box(s_item.text, s_item.box, s_item.parts, None, tok)
+        # 若译图已有未消费且仅差 1 位的近似错数（如缺列导致 2b 拦截），禁止另找空白硬贴，留复核页标红
+        if any(
+            strict_num_key(et) not in resolved_extra and number_pair_distance(tok, et) == 1
+            for et in extra_tokens
+        ):
+            unfixed.append(
+                ReviewSpot(
+                    source_value=tok,
+                    printed_value="（缺失）",
+                    reason="译图已有近似错数，避免跨位错贴，请人工核对",
+                    box_px=_proportional_box(src_crop, (src_w, src_h), (red_w, red_h)),
+                    kind="missing_number",
+                    src_box_px=src_crop,
+                    src_uncertain=False,
+                )
+            )
+            continue
         tok_digits = _digits_only(tok)
         s_lbl_norm = _norm_label_cmp(s_item.label_text)
         has_real_label = bool(s_item.label_key or (2 <= len(s_lbl_norm) <= 24))
         crop_w = src_crop[2] - src_crop[0]
         crop_h = max(8.0, src_crop[3] - src_crop[1])
         crop_reasonable = crop_w <= max(3.5 * max(4, len(tok)) * crop_h * 0.7, 260.0)
+        is_table_cell = _is_table_column_data_item(s_item, source_items)
         can_place_by_label = (
-            s_item.rotation % 180 == 0
+            not is_table_cell
+            and s_item.rotation % 180 == 0
             and (len(tok_digits) >= 4 or "." in tok)
             and has_real_label
             and crop_reasonable
         )
-        label_match = (
-            next(
-                (
-                    r_item for ri, r_item in enumerate(redrawn_items)
-                    if ri not in used_red
-                    and not r_item.is_watermark
-                    and r_item.rotation % 180 == 0
-                    and _labels_match(s_item, r_item, translation_pairs)
-                    and not _item_has_token(r_item, tok)
-                ),
-                None,
-            )
-            if can_place_by_label
-            else None
-        )
+        label_match: OcrItem | None = None
+        if can_place_by_label:
+            sxc = (s_item.box[0] + s_item.box[2]) * 0.5 / max(1, src_w)
+            syc = (s_item.box[1] + s_item.box[3]) * 0.5 / max(1, src_h)
+            label_cands: list[tuple[float, float, OcrItem]] = []
+            for ri, r_item in enumerate(redrawn_items):
+                if (
+                    ri in used_red
+                    or r_item.is_watermark
+                    or r_item.rotation % 180 != 0
+                    or r_item.numbers
+                    or _is_table_header_item(r_item, redrawn_items)
+                    or not _labels_match(s_item, r_item, translation_pairs)
+                    or _item_has_token(r_item, tok)
+                ):
+                    continue
+                rxc = (r_item.box[0] + r_item.box[2]) * 0.5 / max(1, red_w)
+                ryc = (r_item.box[1] + r_item.box[3]) * 0.5 / max(1, red_h)
+                dy = abs(syc - ryc)
+                strong_inline_key = bool(
+                    s_item.label_key
+                    and r_item.label_key
+                    and s_item.label_key == r_item.label_key
+                    and r_item.text.rstrip().endswith((":", "："))
+                )
+                if dy > (0.35 if strong_inline_key else 0.18):
+                    continue
+                label_cands.append((dy, math.hypot(sxc - rxc, syc - ryc), r_item))
+            # 多个同标签无值框存在歧义时拒贴；唯一命中时按空间最近落位
+            if len(label_cands) == 1:
+                label_match = label_cands[0][2]
         if label_match is None:
             unfixed.append(
                 ReviewSpot(
@@ -1741,7 +1875,9 @@ def plan_ocr_replacements(
                 )
             )
             continue
-        dst_box = _place_missing_value_near_label(label_match, src_crop, redrawn_items, red_w, red_h)
+        dst_box = _place_missing_value_near_label(
+            label_match, src_crop, redrawn_items, red_w, red_h, redrawn_gray=red_gray
+        )
         if dst_box is None:
             unfixed.append(
                 ReviewSpot(

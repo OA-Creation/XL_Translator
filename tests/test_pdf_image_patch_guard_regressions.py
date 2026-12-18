@@ -17,10 +17,12 @@ from core.formats.pdf.pdf_image_number_guard import (
     check_page_invented_sentences,
     check_page_units,
     compare_numbers,
+    verify_redrawn_page,
 )
 from core.formats.pdf.pdf_image_ocr_patch import (
     _build_items_from_ocr_rows,
     _detect_unit_kind,
+    _labels_match,
     find_unverified_printed_numbers,
     plan_ocr_replacements,
     replace_mismatched_regions_by_ocr,
@@ -66,6 +68,58 @@ def _is_ink_cleaned_image(gray: Image.Image) -> bool:
     total = sum(hist) or 1
     faint = sum(hist[155:236]) / total
     return faint < 0.01
+
+
+def _build_synthetic_ar_en_export_invoice() -> tuple[list[dict], list[dict], tuple[int, int]]:
+    """构造完全虚构的 8 列→7 列阿/英双语出口发票夹具（供 T1/T2 复现表头错贴与错列错数）。"""
+    size = (1400, 1800)
+    src_rows = [
+        {"source_text": "فاتورة تصدير", "display_box": [580, 120, 800, 154]},
+        {"source_text": "Invoice No: 88421009312", "display_box": [860, 220, 1180, 248]},
+        {"source_text": "Commercial Reg: 58529", "display_box": [860, 270, 1140, 298]},
+        {"source_text": "No", "display_box": [120, 620, 160, 646]},
+        {"source_text": "Description", "display_box": [200, 620, 340, 646]},
+        {"source_text": "Quantity", "display_box": [410, 620, 500, 646]},
+        {"source_text": "Unit", "display_box": [540, 620, 600, 646]},
+        {"source_text": "Price", "display_box": [640, 620, 710, 646]},
+        {"source_text": "Weight", "display_box": [755, 620, 840, 646]},
+        {"source_text": "Origin", "display_box": [880, 620, 960, 646]},
+        {"source_text": "Total", "display_box": [1020, 620, 1100, 646]},
+        {"source_text": "1", "display_box": [132, 682, 146, 706]},
+        {"source_text": "Polypropylene Resin", "display_box": [195, 682, 375, 706]},
+        {"source_text": "32 كيس / 48.520 طن", "display_box": [400, 682, 520, 706]},
+        {"source_text": "طن", "display_box": [555, 682, 588, 706]},
+        {"source_text": "50.71 USD", "display_box": [630, 682, 725, 706]},
+        {"source_text": "48520", "display_box": [765, 682, 835, 706]},
+        {"source_text": "KG", "display_box": [782, 712, 816, 732]},
+        {"source_text": "Gulf City", "display_box": [880, 682, 965, 706]},
+        {"source_text": "2,460.640 USD", "display_box": [1005, 682, 1135, 706]},
+        {"source_text": "Gross Weight: 48.520 ton", "display_box": [760, 840, 1060, 866]},
+        {"source_text": "640/1000 Fils only", "display_box": [200, 900, 460, 926]},
+    ]
+    # 译图缺「重量」列剩 7 列，表头「数量」与「单位」之间留出斜水印空隙，错数 58520/KG 落在「单价」列下方
+    red_rows = [
+        {"source_text": "出口发票", "display_box": [580, 120, 760, 154]},
+        {"source_text": "发票编号：88421009312", "display_box": [860, 220, 1180, 248]},
+        {"source_text": "商业登记号：58529", "display_box": [860, 270, 1120, 298]},
+        {"source_text": "序号", "display_box": [120, 620, 165, 646]},
+        {"source_text": "品名", "display_box": [205, 620, 270, 646]},
+        {"source_text": "数量", "display_box": [430, 620, 495, 646]},
+        {"source_text": "单位", "display_box": [615, 620, 675, 646]},
+        {"source_text": "单价", "display_box": [725, 620, 790, 646]},
+        {"source_text": "原产地", "display_box": [875, 620, 955, 646]},
+        {"source_text": "合计", "display_box": [1020, 620, 1085, 646]},
+        {"source_text": "1", "display_box": [132, 682, 146, 706]},
+        {"source_text": "聚丙烯树脂", "display_box": [200, 682, 340, 706]},
+        {"source_text": "32 袋 / 48.520 吨", "display_box": [410, 682, 540, 706]},
+        {"source_text": "吨", "display_box": [628, 682, 662, 706]},
+        {"source_text": "58520", "display_box": [725, 682, 795, 706]},
+        {"source_text": "KG", "display_box": [744, 712, 778, 732]},
+        {"source_text": "海湾城", "display_box": [885, 682, 950, 706]},
+        {"source_text": "2,460.640 USD", "display_box": [1005, 682, 1135, 706]},
+        {"source_text": "毛重：48.520 吨", "display_box": [760, 840, 1010, 866]},
+    ]
+    return src_rows, red_rows, size
 
 
 class StrictDecimalAndUnitGuardTests(unittest.TestCase):
@@ -201,6 +255,125 @@ class AntiWrongPatchTests(unittest.TestCase):
             any(op.source_value == "884210093" and op.printed_value == "8842100931" for op in ops),
             f"OCR truncated source must never overwrite longer redrawn number: {ops}",
         )
+
+    def test_missing_weight_never_pastes_onto_table_header_row(self) -> None:
+        """T1: 缺失数值绝不能贴到表头行，且 _labels_match 必须拦住不同 label_key 穿透到多列合并表头。"""
+        src_rows, red_rows, size = _build_synthetic_ar_en_export_invoice()
+        src_im = _make_synthetic_invoice_image(size, with_diagonal_watermark=False)
+        red_im = _make_synthetic_invoice_image(size, with_diagonal_watermark=False)
+        src_items = _build_items_from_ocr_rows(src_rows, size)
+        red_items = _build_items_from_ocr_rows(red_rows, size)
+
+        # 1) _labels_match 互斥：weight 与 qty 即使 translation_pairs 含合并表头也必须返回 False
+        src_weight_item = next(it for it in src_items if "48520" in it.text)
+        red_qty_header = next(it for it in red_items if it.text == "数量")
+        self.assertEqual(src_weight_item.label_key, "weight")
+        self.assertEqual(red_qty_header.label_key, "qty")
+        self.assertFalse(
+            _labels_match(src_weight_item, red_qty_header, [("Quantity Weight", "数量 重量")]),
+            "_labels_match must reject conflicting label_key even with merged header translation_pairs",
+        )
+
+        # 2) 子用例 1：译图缺「重量」列、错数 58520 落在「单价」列下，且 translation_pairs 含合并表头
+        verdict = verify_redrawn_page(
+            source_texts=[r["source_text"] for r in src_rows],
+            approved_targets=[],
+            output_texts=[r["source_text"] for r in red_rows],
+            has_ocr_source=True,
+        )
+        self.assertIn("48520", verdict.missing_numbers)
+        self.assertIn("58520", verdict.extra_numbers)
+        ops, unfixed = plan_ocr_replacements(
+            src_items,
+            red_items,
+            source_image=src_im,
+            redrawn_image=red_im,
+            verdict=verdict,
+            translation_pairs=[("Quantity Weight", "数量 重量")],
+        )
+        self.assertFalse(
+            any(op.dst_box[1] < 660.0 for op in ops),
+            f"missing weight must never paste onto table header row: {ops}",
+        )
+        self.assertFalse(
+            any(op.kind == "missing_value" and op.source_value == "48520" for op in ops),
+            f"missing_value 48520 must not paste when near wrong number 58520 exists: {ops}",
+        )
+        self.assertTrue(any(sp.source_value == "48520" for sp in unfixed), unfixed)
+        self.assertTrue(any(sp.printed_value == "58520" for sp in unfixed), unfixed)
+
+        # 3) 子用例 2：translation_pairs 为空、译图保留同族表头「重量」但数据行完全缺失 48520（无近似错数）
+        red_rows_same_hdr = [
+            r for r in red_rows if r["source_text"] not in {"58520", "KG"}
+        ] + [{"source_text": "重量", "display_box": [795, 620, 855, 646]}]
+        red_items_same_hdr = _build_items_from_ocr_rows(red_rows_same_hdr, size)
+        verdict_missing_only = verify_redrawn_page(
+            source_texts=[r["source_text"] for r in src_rows],
+            approved_targets=[],
+            output_texts=[r["source_text"] for r in red_rows_same_hdr],
+            has_ocr_source=True,
+        )
+        ops2, unfixed2 = plan_ocr_replacements(
+            src_items,
+            red_items_same_hdr,
+            source_image=src_im,
+            redrawn_image=red_im,
+            verdict=verdict_missing_only,
+            translation_pairs=[],
+        )
+        self.assertFalse(
+            any(op.dst_box[1] < 660.0 for op in ops2),
+            f"missing value must never paste onto matching table header row: {ops2}",
+        )
+        self.assertFalse(
+            any(op.kind == "missing_value" and op.source_value == "48520" for op in ops2),
+            f"table data cell 48520 must not inline-paste onto table header: {ops2}",
+        )
+        self.assertTrue(any(sp.source_value == "48520" for sp in unfixed2), unfixed2)
+
+        # 4) 子用例 3：落点背景洁净度护栏 —— 行内键值对若标签右侧/下方均有深色边框或重水印覆盖，应拒贴并交复核
+        dirty_red_im = _make_synthetic_invoice_image((1000, 1000), with_diagonal_watermark=False)
+        ImageDraw.Draw(dirty_red_im).rectangle([250, 200, 560, 290], fill=(120, 120, 120))
+        ImageDraw.Draw(dirty_red_im).rectangle([80, 235, 360, 320], fill=(120, 120, 120))
+        kv_src_im = _make_synthetic_invoice_image((1000, 1000), with_diagonal_watermark=False)
+        kv_src_items = _build_items_from_ocr_rows(
+            [
+                {"source_text": "Customer No:", "display_box": [80, 200, 240, 230]},
+                {"source_text": "9104827361", "display_box": [260, 200, 420, 230]},
+            ],
+            (1000, 1000),
+        )
+        kv_red_items = _build_items_from_ocr_rows(
+            [{"source_text": "Customer No:", "display_box": [80, 200, 240, 230]}],
+            (1000, 1000),
+        )
+        kv_verdict = verify_redrawn_page(
+            source_texts=["Customer No: 9104827361"],
+            approved_targets=["Customer No:"],
+            output_texts=["Customer No:"],
+            has_ocr_source=True,
+        )
+        ops_dirty, unfixed_dirty = plan_ocr_replacements(
+            kv_src_items,
+            kv_red_items,
+            source_image=kv_src_im,
+            redrawn_image=dirty_red_im,
+            verdict=kv_verdict,
+        )
+        self.assertEqual(ops_dirty, [], f"dirty background must block missing_value paste: {ops_dirty}")
+        self.assertTrue(any(sp.source_value == "9104827361" for sp in unfixed_dirty), unfixed_dirty)
+        # 对照：白底行内键值对正常路径仍可成功补回
+        clean_red_im = _make_synthetic_invoice_image((1000, 1000), with_diagonal_watermark=False)
+        ops_clean, _unfixed_clean = plan_ocr_replacements(
+            kv_src_items,
+            kv_red_items,
+            source_image=kv_src_im,
+            redrawn_image=clean_red_im,
+            verdict=kv_verdict,
+        )
+        self.assertEqual(len(ops_clean), 1, ops_clean)
+        self.assertEqual(ops_clean[0].kind, "missing_value")
+        self.assertEqual(ops_clean[0].source_value, "9104827361")
 
 
 class WatermarkInkOcrAndSyntheticInvoiceTests(unittest.TestCase):
@@ -364,6 +537,95 @@ class WatermarkInkOcrAndSyntheticInvoiceTests(unittest.TestCase):
                     self.assertEqual(issue["src_text"], "（原文无此句）", issue)
                     self.assertIsNone(issue["src_bbox"], issue)
 
+    def test_wrong_weight_in_shifted_column_is_flagged_without_header_mispaste(self) -> None:
+        """T2: 端到端带斜水印发票缺列错位时，严禁贴回表头行，且错数 58520 与缺数 48520 必须在复核页标出。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_rows, red_rows, size = _build_synthetic_ar_en_export_invoice()
+            wm_src = _make_synthetic_invoice_image(size, with_diagonal_watermark=True)
+            ImageDraw.Draw(wm_src).rectangle([4, 4, 24, 24], fill=(10, 10, 10))
+            wm_red = _make_synthetic_invoice_image(size, with_diagonal_watermark=True)
+            _draw_dark_text_boxes(wm_src, src_rows)
+            _draw_dark_text_boxes(wm_red, red_rows)
+            p_src, p_red, p_out = root / "t2_src.png", root / "t2_red.png", root / "t2_out.png"
+            wm_src.save(p_src)
+            wm_red.save(p_red)
+
+            header_before_bytes = wm_red.crop((100, 610, 1120, 656)).tobytes()
+
+            def _scale_rows(rows: list[dict], gray: Image.Image) -> list[dict]:
+                sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+                return [
+                    {
+                        **r,
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            def fake_ocr(gray, _progress=None, **_kw):
+                px = gray.getpixel((10, 10))
+                is_source = isinstance(px, int) and px < 50
+                return _scale_rows(src_rows if is_source else red_rows, gray)
+
+            ctx = PageTextCheckContext(
+                source_texts=[r["source_text"] for r in src_rows],
+                approved_targets=[
+                    "出口发票",
+                    "发票编号：88421009312",
+                    "聚丙烯树脂",
+                    "毛重：48.520 吨",
+                ],
+                translation_pairs=[("Quantity Weight", "数量 重量")],
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                p_src, p_red, p_out, ocr_reader=fake_ocr, check_ctx=ctx, target_lang="zh", page_number=2
+            )
+            self.assertTrue(res.applied)
+            self.assertFalse(res.recheck_passed)
+            # ① 绝不把 48520 贴回表头行，且洁净译图表头区域像素原封不动
+            self.assertFalse(
+                any("missing_value:48520" in d for d in res.replaced_details),
+                f"48520 must never be pasted as missing_value onto header: {res.replaced_details}",
+            )
+            with Image.open(p_out) as out_im:
+                self.assertEqual(
+                    out_im.crop((100, 610, 1120, 656)).tobytes(),
+                    header_before_bytes,
+                    "table header pixels must remain untouched",
+                )
+            # ② 复核页 review_spots 与 review_issues 必须标出 58520 错数与 48520 缺失
+            self.assertTrue(
+                any(sp.printed_value == "58520" and sp.severity == "error" for sp in res.review_spots),
+                res.review_spots,
+            )
+            self.assertTrue(
+                any(sp.source_value == "48520" and sp.severity == "error" for sp in res.review_spots),
+                res.review_spots,
+            )
+            self.assertTrue(
+                any(it["dst_text"] == "58520" and it["severity"] == "error" for it in res.review_issues),
+                res.review_issues,
+            )
+            self.assertTrue(
+                any(it["src_text"] == "48520" and it["severity"] == "error" for it in res.review_issues),
+                res.review_issues,
+            )
+            # ③ 不得产生指向表头行 y=620..646 的缺失红框
+            for sp in res.review_spots:
+                if sp.source_value == "48520" and sp.box_px is not None:
+                    self.assertGreaterEqual(
+                        sp.box_px[1],
+                        660.0,
+                        f"48520 review box must not point to table header row: {sp}",
+                    )
+
 
 class InventedSentenceAndFallbackBTests(unittest.TestCase):
     def test_invented_sentences_caught_even_with_unlisted_prose_and_no_digits(self) -> None:
@@ -395,6 +657,118 @@ class InventedSentenceAndFallbackBTests(unittest.TestCase):
         self.assertIn("仅供工业用途", joined, flagged)
         self.assertIn("法令", joined, flagged)
         self.assertIn("质量检验手续", joined, flagged)
+
+    def test_garbled_export_only_and_truncated_decree_hallucinations_caught(self) -> None:
+        """T3: 无句末标点的乱字法令句与借用地名的限定句必须检出并进入复核页，且合法正行零误报。"""
+        source_texts = [
+            "فاتورة تصدير",
+            "Address: Gulf City, Industrial Area, Plot 4",
+            "Origin: Gulf City",
+            "640/1000 Fils only",
+            "Weight: 48520 KG",
+        ]
+        approved_targets = [
+            "出口发票",
+            "地址：海湾城，工业区，4号地块",
+            "原产地：海湾城",
+            "单价：50.71 USD",
+            "重量：48520 KG",
+        ]
+        output_texts = [
+            "出口发票",
+            "地址：海湾城，工业区，4号地块",
+            "原产地：海湾城",
+            "重量：48520 KG",
+            "货根第640号行皷决空，仅限出口",
+            "海湾城，工业区须，仅限出口用途)",
+            "发发票的有效期为自开票之日起640天)",
+            "海湾城，工业区须，专供保税区核验凭证)",
+            "本批出口单据须按港口新规执行抽检复核",
+        ]
+        flagged = check_page_invented_sentences(
+            source_texts=source_texts,
+            approved_targets=approved_targets,
+            output_texts=output_texts,
+            unlisted_prose_count=2,
+        )
+        joined = "\n".join(flagged)
+        self.assertIn("货根第640号行皷决空", joined, flagged)
+        self.assertIn("仅限出口用途)", joined, flagged)
+        self.assertIn("有效期为自开票之日起640天", joined, flagged)
+        self.assertIn("专供保税区核验凭证", joined, flagged)
+        self.assertIn("港口新规执行抽检复核", joined, flagged)
+        # 合法正文零误报
+        self.assertNotIn("原产地:海湾城", flagged)
+        self.assertNotIn("地址:海湾城,工业区,4号地块", flagged)
+        self.assertNotIn("出口发票", flagged)
+
+        # 端到端 replace_mismatched_regions_by_ocr 校验：两类幻觉句进入 review_issues 且 src_text=="（原文无此句）"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            size = (1400, 1800)
+            src_im = _make_synthetic_invoice_image(size, with_diagonal_watermark=False)
+            ImageDraw.Draw(src_im).rectangle([4, 4, 24, 24], fill=(10, 10, 10))
+            red_im = _make_synthetic_invoice_image(size, with_diagonal_watermark=False)
+            src_rows = [
+                {"source_text": "فاتورة تصدير", "display_box": [560, 120, 780, 152]},
+                {"source_text": "Address: Gulf City, Industrial Area, Plot 4", "display_box": [160, 260, 760, 290]},
+                {"source_text": "Origin: Gulf City", "display_box": [160, 320, 420, 350]},
+                {"source_text": "Weight: 48520 KG", "display_box": [160, 680, 420, 710]},
+                {"source_text": "640/1000 Fils only", "display_box": [160, 900, 460, 930]},
+            ]
+            # 译图把无标点乱字法令句拆成紧邻两段（模拟斜水印切段），加借用地名限定句
+            red_rows = [
+                {"source_text": "出口发票", "display_box": [560, 120, 740, 152]},
+                {"source_text": "地址：海湾城，工业区，4号地块", "display_box": [160, 260, 640, 290]},
+                {"source_text": "原产地：海湾城", "display_box": [160, 320, 380, 350]},
+                {"source_text": "重量：48520 KG", "display_box": [160, 680, 400, 710]},
+                {"source_text": "货根第640号", "display_box": [180, 960, 340, 988]},
+                {"source_text": "行皷决空，仅限出口", "display_box": [375, 960, 620, 988]},
+                {"source_text": "海湾城，工业区须，仅限出口用途)", "display_box": [180, 1010, 600, 1038]},
+            ]
+            _draw_dark_text_boxes(src_im, src_rows)
+            _draw_dark_text_boxes(red_im, red_rows)
+            p_src, p_red, p_out = root / "t3_src.png", root / "t3_red.png", root / "t3_out.png"
+            src_im.save(p_src)
+            red_im.save(p_red)
+
+            def fake_ocr(gray, _progress=None, **_kw):
+                sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+                px = gray.getpixel((10, 10))
+                rows = src_rows if (isinstance(px, int) and px < 50) else red_rows
+                return [
+                    {
+                        **r,
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=source_texts,
+                approved_targets=approved_targets,
+                unlisted_prose_count=2,
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                p_src, p_red, p_out, ocr_reader=fake_ocr, check_ctx=ctx, target_lang="zh", page_number=2
+            )
+            self.assertTrue(res.applied)
+            self.assertFalse(res.recheck_passed)
+            inv_issues = [
+                it for it in res.review_issues if it.get("src_text") == "（原文无此句）"
+            ]
+            inv_dst_joined = "\n".join(str(it.get("dst_text") or "") for it in inv_issues)
+            self.assertIn("货根第640号", inv_dst_joined, res.review_issues)
+            self.assertIn("仅限出口用途", inv_dst_joined, res.review_issues)
+            for it in inv_issues:
+                self.assertEqual(it["src_text"], "（原文无此句）", it)
+                self.assertIsNone(it["src_bbox"], it)
 
     def test_fallback_b_catches_excess_occurrences_and_cross_location_truncation_without_comma_false_alarms(self) -> None:
         # 1) 原文只有 1 处 64819，译图却出现 2 处（右上角 + 表格错贴）→ 必须标出多余那处
