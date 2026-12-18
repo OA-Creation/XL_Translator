@@ -238,7 +238,8 @@ class ModelRoleTests(unittest.TestCase):
         self.assertTrue(config.follows)
         self.assertEqual(config.model, "")
         self.assertTrue(provider_supports_capability("custom_openai", "vision_text"))
-        self.assertFalse(provider_supports_capability("claude", "vision_text"))
+        self.assertTrue(provider_supports_capability("claude", "vision_text"))
+        self.assertFalse(provider_supports_capability("ollama", "vision_text"))
 
         record_pdf_review_model_availability(
             settings,

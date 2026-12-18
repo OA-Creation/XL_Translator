@@ -37,8 +37,8 @@ PROVIDER_IMAGE_FORMATS: dict[str, str] = {
     "claude": ANTHROPIC_FORMAT,
 }
 
-# 本软件已经实现的看图写法。Anthropic 的写法尚未实现，接入时按其官方文档补上。
-IMPLEMENTED_VISION_FORMATS = frozenset({OPENAI_FORMAT})
+# 本软件已经实现的看图写法。
+IMPLEMENTED_VISION_FORMATS = frozenset({OPENAI_FORMAT, ANTHROPIC_FORMAT})
 
 # 本地运行器只做文字翻译，不参与图片请求。
 LOCAL_PROVIDERS = frozenset({"ollama", "lm_studio", "custom_local"})
@@ -127,10 +127,15 @@ def _image_mime_type(path: Path, raw: bytes) -> str:
     return "image/png"
 
 
-def image_data_url(path: Path) -> str:
+def _image_mime_and_b64(path: Path) -> tuple[str, str]:
     raw = path.read_bytes()
     mime = _image_mime_type(path, raw)
-    return f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
+    return mime, base64.b64encode(raw).decode("ascii")
+
+
+def image_data_url(path: Path) -> str:
+    mime, data = _image_mime_and_b64(path)
+    return f"data:{mime};base64,{data}"
 
 
 def build_vision_payload(
@@ -163,6 +168,70 @@ def build_vision_payload(
         "store": False,
         "stream": bool(stream),
     }
+
+
+# ── 看图：Anthropic Messages API ─────────────────────────────
+ANTHROPIC_VISION_PATH = "messages"
+ANTHROPIC_API_VERSION = "2023-06-01"
+ANTHROPIC_VISION_MAX_TOKENS = 4096
+
+
+def anthropic_vision_headers(api_key: str) -> dict[str, str]:
+    """Anthropic Messages API 看图请求头。"""
+    return {
+        "x-api-key": api_key,
+        "anthropic-version": ANTHROPIC_API_VERSION,
+        "content-type": "application/json",
+    }
+
+
+def build_anthropic_vision_payload(
+    *,
+    model: str,
+    instructions: str,
+    user_text: str,
+    images: list[Path],
+    max_tokens: int = ANTHROPIC_VISION_MAX_TOKENS,
+) -> dict[str, Any]:
+    """同一组「说明 + 文字 + 若干图片」按 Anthropic Messages API 写成请求体。"""
+    content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
+    for path in images:
+        mime, data = _image_mime_and_b64(path)
+        content.append(
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": mime,
+                    "data": data,
+                },
+            }
+        )
+    payload: dict[str, Any] = {
+        "model": model,
+        "max_tokens": int(max_tokens),
+        "messages": [{"role": "user", "content": content}],
+    }
+    if instructions:
+        payload["system"] = instructions
+    return payload
+
+
+def extract_anthropic_vision_text(payload: Any) -> str:
+    """从 Anthropic Messages 回包的 content 里拼接所有 text 块的正文。"""
+    if not isinstance(payload, dict):
+        return ""
+    content = payload.get("content")
+    if not isinstance(content, list):
+        return ""
+    parts = [
+        block["text"]
+        for block in content
+        if isinstance(block, dict)
+        and block.get("type") == "text"
+        and isinstance(block.get("text"), str)
+    ]
+    return "".join(parts).strip()
 
 
 # ── 出图：只接已确认过的方式 ───────────────────────────────
