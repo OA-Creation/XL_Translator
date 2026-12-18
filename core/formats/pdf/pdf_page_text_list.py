@@ -49,18 +49,27 @@ if TYPE_CHECKING:
 
 # 读页面用的分辨率（与原位替换相同：行的坐标按这个分辨率的像素算）
 READ_DPI = 200.0
-# 发给看图模型的页图，长边最多这么多像素（1600 足够清晰识别 200 DPI 扫描件小字与数字，
-# 像素面积比 2048 降 ~39%，配合高质量 JPEG 体积降 6–8 倍）
-READ_IMAGE_LONG_SIDE = 1600
-# 首次看图超时/瞬态失败后，改用更小长边重试一次，进一步减轻图像 token 与上传负担
-READ_RETRY_IMAGE_LONG_SIDE = 1280
-READ_IMAGE_JPEG_QUALITY = 85
-# 分段超时上限（理由：1600px JPEG 减负后正常慢页落在 ~40–110s，首次 120s 与 text_transport.READ_TIMEOUT
-# 对齐；超时后降 1280px 重试 1 次给 80s；单页视觉预读硬预算 200s，算上 ~45–50s 预翻最坏 ~250s，
-# 明确短于原 240s 死等 / ~290s 总耗时）
-READ_TIMEOUT_SECONDS = 120.0
-READ_RETRY_TIMEOUT_SECONDS = 80.0
-READ_TOTAL_BUDGET_SECONDS = 200.0
+# 发给看图模型的页图长边上限：恢复为 2048px（#756 降到 1600px 后四次预读全超时，既未提速也没有
+# 证据表明对小字/水印数字准确度无害）。格式保留高质量 4:4:4 JPEG（quality=90, subsampling=0）：
+# 扫描页 2048px 体积可从无损 PNG 的 ~2–4 MB 降到 ~0.8–1.3 MB，同时不降色度分辨率，避免 boxes.jpg
+# 上的细红框与红字编号发虚。
+READ_IMAGE_LONG_SIDE = 2048
+READ_IMAGE_JPEG_QUALITY = 90
+# 实测模型成功看图读字的耗时基线（含安全余量）：
+# 来源：v11.4.1 第二次候选复测日志（#756 之前，单次 240s），第 1 页视觉预读两次均成功——
+# Run 1 为 23:24:45→23:27:46（预读+预翻 181s），Run 2 为 23:39:31→~23:42:46（预读+预翻 ~195s，
+# 扣预翻后纯看图读字实测约 143–183s）。按最长成功读字耗时 183s 留约 20% 余量定为 220s，
+# 首次等待的实际生效值不得低于此值，防止后续改动再次像 #756（120s）那样截断慢模型请求。
+OBSERVED_VISION_READ_MIN_WAIT_SECONDS = 220.0
+# 首次看图读字等待上限：恢复到 240s（与 PDF_REVIEW_TIMEOUT_SECONDS / IMAGE_GENERATION_TIMEOUT_SECONDS
+# 一致，且高于实测基线 220s）。若首次请求发生超时，不再用更短时间重试同一个慢模型，直接退回本地 OCR。
+READ_TIMEOUT_SECONDS = 240.0
+# 仅对 5xx / 连接中断 / 响应中断或格式异常这类瞬态错误重试 1 次（非超时），重试仍给足读字窗口并受总预算封顶。
+READ_RETRY_TIMEOUT_SECONDS = 240.0
+# 单页视觉预读总耗时硬上限（不含后续 translate_rows 预翻）：
+# - 首次超时时不重试，视觉预读总耗时 = 240s（加预翻 ~12–50s 合计 ~252–290s，与第二次候选 ~290s 持平）；
+# - 首次遇快速 5xx/断连并重试 1 次时，总视觉预读严格封顶 260s（加预翻最坏 ~272–310s，仅多 ~20s）。
+READ_TOTAL_BUDGET_SECONDS = 260.0
 _READ_MIN_REMAINING_SECONDS = 15.0
 _WATERMARK_INK_LUMA_CUTOFF = 155
 _FAINT_WATERMARK_PIXEL_RATIO = 0.14
@@ -235,7 +244,7 @@ def box_images(page_pdf: Path, rows: list[dict], work_dir: Path,
     work_dir.mkdir(parents=True, exist_ok=True)
     page_jpg = work_dir / "page.jpg"
     boxes_jpg = work_dir / "boxes.jpg"
-    image.save(page_jpg, format="JPEG", quality=READ_IMAGE_JPEG_QUALITY, optimize=True)
+    image.save(page_jpg, format="JPEG", quality=READ_IMAGE_JPEG_QUALITY, subsampling=0, optimize=True)
     scale = dpi / READ_DPI
     marked = image.copy()
     draw = ImageDraw.Draw(marked)
@@ -245,7 +254,7 @@ def box_images(page_pdf: Path, rows: list[dict], work_dir: Path,
         x0, y0, x1, y1 = (float(v) * scale for v in row["display_box"])
         draw.rectangle([x0, y0, x1, y1], outline=(230, 0, 0), width=2)
         draw.text((x0, max(0.0, y0 - font_size - 2)), str(number), fill=(230, 0, 0), font=font)
-    marked.save(boxes_jpg, format="JPEG", quality=READ_IMAGE_JPEG_QUALITY, optimize=True)
+    marked.save(boxes_jpg, format="JPEG", quality=READ_IMAGE_JPEG_QUALITY, subsampling=0, optimize=True)
     return page_jpg, boxes_jpg
 
 
@@ -453,8 +462,6 @@ def _read_literal(row: dict) -> bool:
 
 
 _RETRYABLE_READ_ERRORS = (
-    httpx.TimeoutException,
-    TimeoutError,
     httpx.ReadError,
     httpx.RemoteProtocolError,
     httpx.ConnectError,
@@ -462,13 +469,16 @@ _RETRYABLE_READ_ERRORS = (
 
 
 def _is_retryable_read_error(exc: BaseException) -> bool:
-    """超时、网关瞬态、连接中断或空/格式异常回包值得降分辨率重试一次。"""
+    """仅对 5xx/429、连接中断、响应中断或空/格式异常回包这类瞬态失败重试一次；
+    客户端超时不再用更短时间重试同一个慢模型。"""
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
+        return False
     if isinstance(exc, _RETRYABLE_READ_ERRORS):
         return True
     if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code in {408, 429} or exc.response.status_code >= 500
+        return exc.response.status_code == 429 or exc.response.status_code >= 500
     if isinstance(exc, ValueError):
-        return str(getattr(exc, "kind", "") or "") in {"", "read_timeout", "total_timeout", "incomplete"}
+        return str(getattr(exc, "kind", "") or "") in {"", "incomplete"}
     return False
 
 
@@ -877,7 +887,8 @@ class PdfPageTextListMixin:
     def _read_scanned_rows(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
                            work_dir: Path, *, log_prefix: str = "") -> str:
         """识别出来的行请看图模型逐框再读：先文本翻译模型，不收图就换统一与复核模型。返回读字的模型；
-        超时或瞬态失败时降分辨率重试一次，都用不了时记 WARN 并留本地识别读到的字。"""
+        首次请求给足等待时间（超时不再用更短时间重试同一慢模型），仅对 5xx/连接中断等瞬态失败重试一次，
+        都用不了时记 WARN 并留本地识别读到的字。"""
         if not any(r.get("origin") == "ocr" for r in rows):
             return ""
         readers = self._page_text_readers()
@@ -885,16 +896,17 @@ class PdfPageTextListMixin:
             return ""
         deadline = time.monotonic() + READ_TOTAL_BUDGET_SECONDS
         last_failure: tuple[str, str] | None = None
-        for label, config in readers:
+        for reader_idx, (label, config) in enumerate(readers):
             if self._stop_event.is_set():
                 return ""
             attempts = (
                 (READ_IMAGE_LONG_SIDE, READ_TIMEOUT_SECONDS, work_dir / "read1"),
-                (READ_RETRY_IMAGE_LONG_SIDE, READ_RETRY_TIMEOUT_SECONDS, work_dir / "read2"),
+                (READ_IMAGE_LONG_SIDE, READ_RETRY_TIMEOUT_SECONDS, work_dir / "read2"),
             )
             for attempt_idx, (long_side, step_timeout, attempt_dir) in enumerate(attempts):
                 remaining = deadline - time.monotonic()
-                if self._stop_event.is_set() or remaining <= 0 or (attempt_idx > 0 and remaining < _READ_MIN_REMAINING_SECONDS):
+                if (self._stop_event.is_set() or remaining <= 0
+                        or ((attempt_idx > 0 or reader_idx > 0) and remaining < _READ_MIN_REMAINING_SECONDS)):
                     break
                 timeout_seconds = max(1.0, min(step_timeout, remaining))
 
@@ -903,7 +915,9 @@ class PdfPageTextListMixin:
                     from core import call_ledger
                     from core.formats.pdf.pdf_review import OpenAICompatiblePdfReviewClient
 
-                    client = OpenAICompatiblePdfReviewClient(timeout_seconds=timeout_seconds, stream=True)
+                    # 预读保持非流式：第 1/2 次候选非流式 180–195s 稳定成功且 0 次断流；
+                    # 第 3 次候选改用 stream=True 未提速，反而在第 2 轮第 2 页引入 32s 流式响应中断。
+                    client = OpenAICompatiblePdfReviewClient(timeout_seconds=timeout_seconds, stream=False)
                     with call_ledger.external_call(
                         "pdf_read", model=config.model, base_url=str(getattr(config, "base_url", "") or "")
                     ):
@@ -913,7 +927,7 @@ class PdfPageTextListMixin:
                 try:
                     read_boxes_with_model(rows, page_pdf, attempt_dir, ask, long_side=long_side)
                     return label
-                except Exception as exc:  # noqa: BLE001 - retry smaller once, then try the next model
+                except Exception as exc:  # noqa: BLE001 - retry transient error once, then try the next model
                     logger.debug(f"[PDF] {label}看图读字失败（第 {attempt_idx + 1} 次，长边 {long_side}px）：{exc!r}")
                     if self._reader_refuses_images(exc):
                         with self._page_text_lock:
@@ -926,7 +940,7 @@ class PdfPageTextListMixin:
                     if (attempt_idx > 0 or not _is_retryable_read_error(exc)
                             or self._stop_event.is_set() or (deadline - time.monotonic()) < _READ_MIN_REMAINING_SECONDS):
                         break
-                    self._log("INFO", f"{log_prefix}{label}看图读字{reason}，改用更小图片重试一次……", visible=False)
+                    self._log("INFO", f"{log_prefix}{label}看图读字{reason}，重试一次……", visible=False)
         if last_failure is not None and not self._stop_event.is_set():
             fail_label, fail_reason = last_failure
             self._log("WARN", f"{log_prefix}{fail_label}看图读字未成功（{fail_reason}），已退回本地文字识别")
