@@ -482,7 +482,7 @@ class PdfImageGenerationMixin:
                         page_record.output_width_px = width
                         page_record.output_height_px = height
                         page_record.final_candidate_attempt = attempt
-                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1))
+                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1), check_ctx=check_ctx)
                         self._record_page_review_failed()
                         self._mark_image_model_success()
                         self._record_page_recovered(page_record)
@@ -533,7 +533,7 @@ class PdfImageGenerationMixin:
                         page_record.output_width_px = width
                         page_record.output_height_px = height
                         page_record.final_candidate_attempt = attempt
-                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1))
+                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1), check_ctx=check_ctx)
                         self._mark_image_model_success()
                         log_attempt, log_limit = (
                             (min(content_attempts, MAX_IMAGE_REDRAW_ATTEMPTS), MAX_IMAGE_REDRAW_ATTEMPTS)
@@ -589,7 +589,7 @@ class PdfImageGenerationMixin:
                 page_record.translated_image_path = str(output_path)
                 page_record.output_width_px = width
                 page_record.output_height_px = height
-                self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1))
+                self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1), check_ctx=check_ctx)
                 log_attempt, log_limit = (
                     (min(content_attempts, MAX_IMAGE_REDRAW_ATTEMPTS), MAX_IMAGE_REDRAW_ATTEMPTS)
                     if content_attempts > 1
@@ -647,7 +647,7 @@ class PdfImageGenerationMixin:
             attempt += 1
 
         if shrunk_fallback is not None and page_record.status != "success":
-            return self._accept_shrunk_fallback(
+            accepted = self._accept_shrunk_fallback(
                 page_record,
                 shrunk_fallback,
                 page_count=page_count,
@@ -655,6 +655,11 @@ class PdfImageGenerationMixin:
                 preserve_model_format=preserve_model_format,
                 last_review_failed=last_review_failed,
             )
+            self._record_generation_patch_result(
+                accepted, page_source, _pit.Path(accepted.translated_image_path), None,
+                content_attempts or int(accepted.attempts or 1), check_ctx=check_ctx,
+            )
+            return accepted
 
         if content_best is not None and page_record.status != "success":
             _, best_bytes, best_quality, best_patch = content_best
@@ -666,7 +671,7 @@ class PdfImageGenerationMixin:
                 preserve_model_format=preserve_model_format,
                 last_review_failed=last_review_failed,
             )
-            self._record_generation_patch_result(accepted, page_source, _pit.Path(accepted.translated_image_path), best_patch, content_attempts or int(accepted.attempts or 1))
+            self._record_generation_patch_result(accepted, page_source, _pit.Path(accepted.translated_image_path), best_patch, content_attempts or int(accepted.attempts or 1), check_ctx=check_ctx)
             return accepted
 
         if (
@@ -782,6 +787,7 @@ class PdfImageGenerationMixin:
             source_height=page_record.source_height_px,
             output_path=output_path,
         )
+        dst_content_rect = _normalized_content_rect(fallback_bytes, canvas_width=width, canvas_height=height)
         normalized_bytes = output_path.read_bytes()
         norm_qc = _pit.check_page_quality(
             normalized_bytes,
@@ -828,6 +834,7 @@ class PdfImageGenerationMixin:
                     document_context=document_context,
                     page_number=int(page_record.page_number),
                     attempts=attempts,
+                    dst_content_rect=dst_content_rect,
                 )
                 if patch_res is not None and patch_res.applied and clean_tmp.is_file():
                     output_path.write_bytes(clean_tmp.read_bytes())
@@ -1099,10 +1106,11 @@ class PdfImageGenerationMixin:
                 if PDF_QC_NUMBER_MISMATCH not in reasons and (score[0] > 0 or score[2] > 0):
                     reasons.append(PDF_QC_NUMBER_MISMATCH)
                 flagged = dataclasses.replace(flagged, review_reasons=reasons, review_message=patch_res.message or flagged.review_message)
-                fb = patch_res.retry_feedback or (verdict.retry_feedback if verdict.retryable else "")
-                if not fb and unverified_found:
+                only_pre_read = bool(patch_res.review_spots) and all(sp.kind == "pre_read_issue" for sp in patch_res.review_spots)
+                fb = "" if only_pre_read else (patch_res.retry_feedback or (verdict.retry_feedback if verdict.retryable else ""))
+                if not only_pre_read and not fb and unverified_found:
                     fb = "Remove or correct numbers not found in the source page."
-                if not fb and layout_issue_found:
+                if not only_pre_read and not fb and layout_issue_found:
                     fb = "Restore all missing table columns and page sections from the source page."
                 return (score, clean_bytes, flagged, patch_res, fb)
 
@@ -1113,27 +1121,32 @@ class PdfImageGenerationMixin:
         return ((len(verdict.invented_sentences), crit_w, err_cnt, 0), image_bytes, flagged_quality, None, verdict.retry_feedback if verdict.retryable else "")
 
     def _record_generation_patch_result(
-        self: PdfImageTranslationRunner,
-        page_record: PdfPageRecord,
-        page_source: str,
-        output_path: Path,
-        patch_res: Any,
-        attempts: int,
+        self: PdfImageTranslationRunner, page_record: PdfPageRecord, page_source: str,
+        output_path: Path, patch_res: Any, attempts: int, *, check_ctx: Any = None,
     ) -> None:
-        """把生成阶段已完成的贴回与 PageReview 结论登记到页记录和运行器，避免后置阶段重复 OCR。"""
-        if patch_res is None:
+        """登记生成阶段的贴回与 PageReview 结论，并确保 pre_read_issues 不丢失。"""
+        pre_issues = list(dict.fromkeys(str(x).strip() for x in (getattr(check_ctx, "pre_read_issues", ()) or ()) if str(x).strip()))
+        if patch_res is None and not pre_issues:
             return
-
         repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())
         reviews_map: dict[tuple[str, int], dict[str, Any]] = self.__dict__.setdefault("_image_page_reviews", {})
         key = (str(page_source), int(page_record.page_number))
-        repaired_set.add((key[0], key[1], str(output_path)))
-        if patch_res.review_issues:
-            page_record.ocr_patch_review_items = [sp.to_dict() for sp in patch_res.review_spots]
+        if patch_res is not None:
+            repaired_set.add((key[0], key[1], str(output_path)))
+        spots: list[ReviewSpot] = list(patch_res.review_spots or ()) if patch_res is not None else []
+        issues: list[dict[str, Any]] = [dict(it) for it in (patch_res.review_issues or ())] if patch_res is not None else []
+        seen = {str(it.get("src_text") or "").strip() for it in issues} | {sp.source_value.strip() for sp in spots if sp.kind == "pre_read_issue"}
+        missing_pre = [item for item in pre_issues if item not in seen]
+        if missing_pre:
+            pre_spots = [ReviewSpot(item, "请对照原文核对", item, None, "pre_read_issue", 0, "error", None, True) for item in missing_pre]
+            pre_dicts = [{"id": 0, "severity": "error", "src_bbox": None, "src_uncertain": True, "dst_bbox": None, "src_text": item, "dst_text": "请对照原文核对"} for item in missing_pre]
+            spots = [dataclasses.replace(sp, index=idx) for idx, sp in enumerate([*pre_spots, *spots], 1)]
+            issues = [{**it, "id": idx} for idx, it in enumerate([*pre_dicts, *issues], 1)]
+        if issues:
+            page_record.ocr_patch_review_items = [sp.to_dict() for sp in spots]
             review = build_page_review(
-                source_page=int(page_record.page_number), label=str((patch_res.page_review or {}).get("label") or ""),
-                src_image=page_record.source_image_path, dst_image=output_path,
-                issues=patch_res.review_issues, attempts=attempts,
+                source_page=int(page_record.page_number), label=str(((patch_res.page_review if patch_res is not None else None) or {}).get("label") or ""),
+                src_image=page_record.source_image_path, dst_image=output_path, issues=issues, attempts=attempts,
             )
             if review is not None:
                 reviews_map[key] = review
@@ -1464,6 +1477,26 @@ class PdfImageGenerationMixin:
             visible=False,
         )
         return width, height
+
+
+def _normalized_content_rect(image_bytes: bytes, *, canvas_width: int, canvas_height: int) -> tuple[float, float, float, float] | None:
+    """计算 normalize_image_to_source_ratio 贴进画布后的非补白内容矩形 (x0, y0, x1, y1)。"""
+    if canvas_width <= 0 or canvas_height <= 0:
+        return None
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as src:
+            raw_w, raw_h = src.size
+    except Exception as exc:  # noqa: BLE001 - fallback to full canvas if unreadable
+        _pit.logger.debug(f"[PDF] 读取比例修正前原图尺寸失败：{exc!r}")
+        return None
+    if raw_w <= 0 or raw_h <= 0:
+        return None
+    if raw_w * canvas_height <= raw_h * canvas_width:
+        new_w, new_h = max(1, min(canvas_width, round(raw_w * canvas_height / raw_h))), canvas_height
+    else:
+        new_w, new_h = canvas_width, max(1, min(canvas_height, round(raw_h * canvas_width / raw_w)))
+    pad_x, pad_y = (canvas_width - new_w) // 2, (canvas_height - new_h) // 2
+    return (float(pad_x), float(pad_y), float(pad_x + new_w), float(pad_y + new_h))
 
 
 def _maybe_force_ratio_error_for_diag(

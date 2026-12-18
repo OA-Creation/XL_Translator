@@ -57,6 +57,15 @@ OCR_TARGET_LONG_EDGE = 2200.0
 MAX_IMAGE_REDRAW_ATTEMPTS = 3
 FAINT_WATERMARK_PIXEL_RATIO = 0.14
 WATERMARK_INK_LUMA_CUTOFF = 155
+# 单次 OCR 局部贴回的尺寸安全上限：整块表格或大面积区域绝不盲贴，拒绝贴回并留在复核页。
+MAX_PATCH_AREA_RATIO = 0.08
+MAX_PATCH_SPAN_WIDTH_RATIO = 0.48
+MAX_PATCH_SPAN_HEIGHT_RATIO = 0.08
+MAX_PATCH_TALL_HEIGHT_RATIO = 0.22
+MAX_VERTICAL_STRIP_WIDTH_RATIO = 0.12
+MAX_PATCH_BODY_ITEMS_OVERLAP = 3
+OVERSIZED_PATCH_REASON = "替换区域过大，已拒绝自动贴回，请人工核对"
+PRE_READ_REVIEW_DST_TEXT = "请对照原文核对"
 _NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,/:]\d+)*")
 _NON_ALNUM_RE = re.compile(r"[^\w\u3400-\u9fff\u0600-\u06ff]+")
 _RTL_CHAR_RE = re.compile(r"[\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]")
@@ -1517,6 +1526,135 @@ def _place_missing_value_near_label(
     return None
 
 
+@dataclass(frozen=True)
+class _CoordMapper:
+    """源图与译图（含比例修正补白偏移与裁切/缩放）之间的双向坐标映射。"""
+
+    src_size: tuple[int, int]
+    dst_size: tuple[int, int]
+    sx: float
+    ox: float
+    sy: float
+    oy: float
+    dst_content_rect: tuple[float, float, float, float]
+    is_letterboxed: bool = False
+
+    @property
+    def content_size(self) -> tuple[float, float]:
+        return (max(1.0, self.dst_content_rect[2] - self.dst_content_rect[0]), max(1.0, self.dst_content_rect[3] - self.dst_content_rect[1]))
+
+    def src_to_dst(self, src_box: tuple[float, float, float, float]) -> tuple[float, float, float, float] | None:
+        raw = (src_box[0] * self.sx + self.ox, src_box[1] * self.sy + self.oy, src_box[2] * self.sx + self.ox, src_box[3] * self.sy + self.oy)
+        if not self.is_letterboxed:
+            return _clamp_box(raw, self.dst_size[0], self.dst_size[1])
+        area = _box_area(raw)
+        if area <= 1.0 or (_box_intersection_area(raw, self.dst_content_rect) / area) < 0.25:
+            return None
+        cx0, cy0, cx1, cy1 = self.dst_content_rect
+        x0, y0 = max(cx0, min(cx1 - 1.0, raw[0])), max(cy0, min(cy1 - 1.0, raw[1]))
+        return (x0, y0, max(x0 + 1.0, min(cx1, raw[2])), max(y0 + 1.0, min(cy1, raw[3])))
+
+    def dst_to_src(self, dst_box: tuple[float, float, float, float]) -> tuple[float, float, float, float] | None:
+        if self.sx <= 1e-6 or self.sy <= 1e-6:
+            return None
+        raw = ((dst_box[0] - self.ox) / self.sx, (dst_box[1] - self.oy) / self.sy, (dst_box[2] - self.ox) / self.sx, (dst_box[3] - self.oy) / self.sy)
+        area = _box_area(raw)
+        if area <= 1.0 or (_box_intersection_area(raw, (0.0, 0.0, float(self.src_size[0]), float(self.src_size[1]))) / area) < 0.50:
+            return None
+        return _clamp_box(raw, self.src_size[0], self.src_size[1])
+
+    def dst_point_to_src_norm(self, x: float, y: float) -> tuple[float, float]:
+        return (((x - self.ox) / max(1e-6, self.sx)) / float(max(1, self.src_size[0])), ((y - self.oy) / max(1e-6, self.sy)) / float(max(1, self.src_size[1])))
+
+
+def _fit_axis_from_anchors(pairs: Sequence[tuple[float, float]], src_dim: int, dst_dim: int, base_s: float, base_o: float) -> tuple[float, float]:
+    """用唯一数字锚点校正裁切+补白后的缩放与偏移（仅当拟合显著优于基础补白映射时采纳）。"""
+    if len(pairs) < 2 or src_dim <= 0 or dst_dim <= 0 or (max(p[0] for p in pairs) - min(p[0] for p in pairs)) < 0.12 * src_dim:
+        return base_s, base_o
+    lo_s, hi_s, min_gap = base_s * 0.35, base_s * 2.5, 0.08 * src_dim
+    slopes = sorted(
+        (pairs[j][1] - pairs[i][1]) / (pairs[j][0] - pairs[i][0])
+        for i in range(len(pairs)) for j in range(i + 1, len(pairs))
+        if abs(pairs[j][0] - pairs[i][0]) >= min_gap and lo_s <= (pairs[j][1] - pairs[i][1]) / (pairs[j][0] - pairs[i][0]) <= hi_s
+    )
+    if not slopes:
+        return base_s, base_o
+    est_s = slopes[len(slopes) // 2]
+    est_o = sorted(d - est_s * s for s, d in pairs)[len(pairs) // 2]
+    base_err = sorted(abs(d - (base_s * s + base_o)) for s, d in pairs)[len(pairs) // 2]
+    est_err = sorted(abs(d - (est_s * s + est_o)) for s, d in pairs)[len(pairs) // 2]
+    return (est_s, est_o) if (est_err < 0.035 * dst_dim and est_err < base_err * 0.65) else (base_s, base_o)
+
+
+def _build_coord_mapper(
+    source_items: Sequence[OcrItem], redrawn_items: Sequence[OcrItem],
+    source_size: tuple[int, int], dst_size: tuple[int, int],
+    dst_content_rect: tuple[float, float, float, float] | None = None,
+) -> _CoordMapper:
+    sw, sh = max(1, int(source_size[0])), max(1, int(source_size[1]))
+    dw, dh = max(1, int(dst_size[0])), max(1, int(dst_size[1]))
+    full_rect = (0.0, 0.0, float(dw), float(dh))
+    if dst_content_rect is None or not _is_valid_rect(dst_content_rect):
+        return _CoordMapper((sw, sh), (dw, dh), dw / float(sw), 0.0, dh / float(sh), 0.0, full_rect, False)
+    rect = _clamp_box(dst_content_rect, dw, dh)
+    cw, ch = rect[2] - rect[0], rect[3] - rect[1]
+    if cw >= dw * 0.98 and ch >= dh * 0.98:
+        return _CoordMapper((sw, sh), (dw, dh), dw / float(sw), 0.0, dh / float(sh), 0.0, full_rect, False)
+    def _index_unique(items: Sequence[OcrItem]) -> dict[str, list[OcrItem]]:
+        out: dict[str, list[OcrItem]] = {}
+        for it in items:
+            if not it.is_watermark and it.rotation % 180 == 0:
+                for tok in it.numbers:
+                    if len(_digits_only(tok)) >= 3 and (k := strict_num_key(tok)):
+                        out.setdefault(k, []).append(it)
+        return out
+    src_by_key, dst_by_key = _index_unique(source_items), _index_unique(redrawn_items)
+    anchors = [(s[0].box, d[0].box) for k, s in src_by_key.items() if (d := dst_by_key.get(k)) and len(s) == 1 and len(d) == 1]
+    sx, ox = _fit_axis_from_anchors([((sb[0] + sb[2]) * 0.5, (db[0] + db[2]) * 0.5) for sb, db in anchors], sw, dw, cw / float(sw), rect[0])
+    sy, oy = _fit_axis_from_anchors([((sb[1] + sb[3]) * 0.5, (db[1] + db[3]) * 0.5) for sb, db in anchors], sh, dh, ch / float(sh), rect[1])
+    return _CoordMapper((sw, sh), (dw, dh), sx, ox, sy, oy, rect, True)
+
+
+def _box_exceeds_patch_limit(box: tuple[float, float, float, float], ref_w: float, ref_h: float, *, is_vertical_strip: bool = False) -> bool:
+    bw, bh = max(0.0, box[2] - box[0]), max(0.0, box[3] - box[1])
+    wr, hr = bw / max(1.0, ref_w), bh / max(1.0, ref_h)
+    if (bw * bh) / max(1.0, ref_w * ref_h) > MAX_PATCH_AREA_RATIO or (wr > MAX_PATCH_SPAN_WIDTH_RATIO and hr > MAX_PATCH_SPAN_HEIGHT_RATIO):
+        return True
+    return wr > MAX_VERTICAL_STRIP_WIDTH_RATIO if is_vertical_strip else (wr > MAX_VERTICAL_STRIP_WIDTH_RATIO and hr > MAX_PATCH_TALL_HEIGHT_RATIO)
+
+
+def _src_box_overlaps_body_block(
+    src_box: tuple[float, float, float, float], source_items: Sequence[OcrItem], *, min_items: int = MAX_PATCH_BODY_ITEMS_OVERLAP, require_multi_row: bool = False
+) -> bool:
+    hits = [it for it in source_items if not it.is_watermark and it.rotation % 180 == 0 and _box_overlap_ratio(src_box, it.box) >= 0.35]
+    if len(hits) < min_items:
+        return False
+    if not require_multi_row:
+        return True
+    ys = sorted((it.box[1] + it.box[3]) * 0.5 for it in hits)
+    return (ys[-1] - ys[0]) >= (sum(max(8.0, it.box[3] - it.box[1]) for it in hits) / len(hits)) * 1.35
+
+
+def _is_oversized_patch_op(op: PatchOp, *, source_items: Sequence[OcrItem], src_size: tuple[int, int], mapper: _CoordMapper) -> bool:
+    is_vstrip = op.label == "vertical_strip"
+    cw, ch = mapper.content_size
+    return (
+        _box_exceeds_patch_limit(op.src_box, float(src_size[0]), float(src_size[1]), is_vertical_strip=is_vstrip)
+        or _box_exceeds_patch_limit(op.dst_box, cw, ch, is_vertical_strip=is_vstrip)
+        or (not is_vstrip and _src_box_overlaps_body_block(op.src_box, source_items, min_items=MAX_PATCH_BODY_ITEMS_OVERLAP, require_multi_row=True))
+        or (op.kind == "watermark" and _src_box_overlaps_body_block(op.src_box, source_items, min_items=2, require_multi_row=False))
+    )
+
+
+def _extract_pre_read_issues(check_ctx: PageTextCheckContext | None) -> list[str]:
+    raw = getattr(check_ctx, "pre_read_issues", ()) if check_ctx is not None else ()
+    return list(dict.fromkeys(str(item).strip() for item in (raw or ()) if str(item).strip()))
+
+
+def _pre_read_issue_spots(pre_issues: Sequence[str]) -> list[ReviewSpot]:
+    return [ReviewSpot(issue, PRE_READ_REVIEW_DST_TEXT, issue, None, "pre_read_issue", 0, "error", None, True) for issue in pre_issues]
+
+
 def _proportional_box(
     src_box: tuple[float, float, float, float],
     src_size: tuple[int, int],
@@ -1539,12 +1677,22 @@ def plan_ocr_replacements(
     redrawn_image: Image.Image,
     verdict: RedrawnPageVerdict,
     translation_pairs: Sequence[tuple[str, str]] = (),
+    dst_content_rect: tuple[float, float, float, float] | None = None,
 ) -> tuple[list[PatchOp], list[ReviewSpot]]:
-    """按内容与标签配对所有错数、错单位、缺失值与乱码水印（无数量与面积上限）。"""
+    """按内容与标签配对错数、错单位、缺失值与乱码水印；超大块（如整块表格）拒绝贴回并转入复核清单。"""
     src_w, src_h = source_image.size
     red_w, red_h = redrawn_image.size
+    mapper = _build_coord_mapper(source_items, redrawn_items, (src_w, src_h), (red_w, red_h), dst_content_rect)
     ops: list[PatchOp] = []
     unfixed: list[ReviewSpot] = []
+
+    def _try_accept_op(op: PatchOp) -> bool:
+        if _is_oversized_patch_op(op, source_items=source_items, src_size=(src_w, src_h), mapper=mapper):
+            kind = "oversized_patch" if op.kind == "watermark" else ("missing_number" if op.kind == "missing_value" else ("unit_mismatch" if op.kind == "unit" else "extra_number"))
+            unfixed.append(ReviewSpot(op.source_value, op.printed_value, OVERSIZED_PATCH_REASON, op.dst_box, kind, 0, "error", op.src_box, False))
+            return False
+        ops.append(op)
+        return True
 
     used_src: set[int] = set()
     used_red: set[int] = set()
@@ -1596,7 +1744,7 @@ def plan_ocr_replacements(
                 s_item = source_items[matched_si]
                 used_src.add(matched_si)
                 used_red.add(ri)
-                ops.append(
+                if _try_accept_op(
                     PatchOp(
                         kind="unit",
                         source_value=s_item.text,
@@ -1605,11 +1753,11 @@ def plan_ocr_replacements(
                         dst_box=r_item.value_box if r_item.label_text else r_item.box,
                         label=s_item.label_key or s_item.label_text,
                     )
-                )
-                for tok in s_item.numbers:
-                    resolved_missing.add(strict_num_key(tok))
-                for tok in r_item.numbers:
-                    resolved_extra.add(strict_num_key(tok))
+                ):
+                    for tok in s_item.numbers:
+                        resolved_missing.add(strict_num_key(tok))
+                    for tok in r_item.numbers:
+                        resolved_extra.add(strict_num_key(tok))
 
     # 收集含缺失数字的源项与含错/多出数字的译图项
     missing_tokens = list(dict.fromkeys(verdict.missing_numbers))
@@ -1640,7 +1788,7 @@ def plan_ocr_replacements(
         for (si, s_item), (ri, r_item) in zip(rot_src, rot_red):
             used_src.add(si)
             used_red.add(ri)
-            ops.append(
+            if _try_accept_op(
                 PatchOp(
                     kind="number",
                     source_value=s_item.text[:60],
@@ -1649,11 +1797,11 @@ def plan_ocr_replacements(
                     dst_box=r_item.box,
                     label="vertical_strip",
                 )
-            )
-            for tok in _item_raw_number_tokens(s_item):
-                resolved_missing.add(strict_num_key(tok))
-            for tok in _item_raw_number_tokens(r_item):
-                resolved_extra.add(strict_num_key(tok))
+            ):
+                for tok in _item_raw_number_tokens(s_item):
+                    resolved_missing.add(strict_num_key(tok))
+                for tok in _item_raw_number_tokens(r_item):
+                    resolved_extra.add(strict_num_key(tok))
 
     # ── 2b. 近似数字配对（差 1–2 位或截断，如 22735 ↔ 22738、7027185045 ↔ 702718504）
     # 硬护栏：标签/单位互斥拦截；多源平局/歧义拒贴；禁止源项复用；源裁剪框含未识别超宽标签或 OCR 截断短串拒贴。
@@ -1677,7 +1825,7 @@ def plan_ocr_replacements(
             r_lk = r_item.label_key or _canonical_label_key(_column_header_above(r_item, redrawn_items))
             if (s_lk and r_lk and s_lk != r_lk) or (s_item.unit_kind and r_item.unit_kind and s_item.unit_kind != r_item.unit_kind):
                 continue
-            rxc, ryc = (r_item.box[0] + r_item.box[2]) * 0.5 / max(1, red_w), (r_item.box[1] + r_item.box[3]) * 0.5 / max(1, red_h)
+            rxc, ryc = mapper.dst_point_to_src_norm((r_item.box[0] + r_item.box[2]) * 0.5, (r_item.box[1] + r_item.box[3]) * 0.5)
             dy, rel_dist = abs(syc - ryc), math.hypot(sxc - rxc, syc - ryc)
             lbl_ok = _labels_match(s_item, r_item, translation_pairs) or bool(s_lk and s_lk == r_lk)
             for st in s_missing:
@@ -1723,9 +1871,10 @@ def plan_ocr_replacements(
         s_item, r_item = source_items[si], redrawn_items[ri]
         used_src_by_near.add(si)
         used_red.add(ri)
-        ops.append(PatchOp("number", st, rt, src_crop, dst_crop, s_item.label_key or r_item.label_key or s_item.label_text))
-        resolved_missing.add(strict_num_key(st))
-        resolved_extra.add(strict_num_key(rt))
+        cand_op = PatchOp("number", st, rt, src_crop, dst_crop, s_item.label_key or r_item.label_key or s_item.label_text)
+        if _try_accept_op(cand_op):
+            resolved_missing.add(strict_num_key(st))
+            resolved_extra.add(strict_num_key(rt))
     used_src.update(used_src_by_near)
 
     # ── 2c. 同标签字段配对（如「发票编号：2616100006」↔「26161008573 : فاتورة رقم」）
@@ -1769,7 +1918,7 @@ def plan_ocr_replacements(
             rt = r_bad_toks[0]
             used_src.add(matched_si)
             used_red.add(ri)
-            ops.append(
+            if _try_accept_op(
                 PatchOp(
                     kind="number",
                     source_value=matched_st,
@@ -1778,9 +1927,9 @@ def plan_ocr_replacements(
                     dst_box=_compute_value_box(r_item.text, r_item.box, r_item.parts, None, rt),
                     label=s_item.label_key or r_item.label_key or s_item.label_text,
                 )
-            )
-            resolved_missing.add(strict_num_key(matched_st))
-            resolved_extra.add(strict_num_key(rt))
+            ):
+                resolved_missing.add(strict_num_key(matched_st))
+                resolved_extra.add(strict_num_key(rt))
 
     # ── 2d. 缺失值补回（如 7027185045）：在译图找到同标签并贴在右侧或下方；找不到则标「待复核」
     red_gray = redrawn_image.convert("L")
@@ -1823,7 +1972,7 @@ def plan_ocr_replacements(
                     source_value=tok,
                     printed_value="（缺失）",
                     reason="译图已有近似错数，避免跨位错贴，请人工核对",
-                    box_px=_proportional_box(src_crop, (src_w, src_h), (red_w, red_h)),
+                    box_px=mapper.src_to_dst(src_crop),
                     kind="missing_number",
                     src_box_px=src_crop,
                     src_uncertain=False,
@@ -1860,8 +2009,7 @@ def plan_ocr_replacements(
                     or _item_has_token(r_item, tok)
                 ):
                     continue
-                rxc = (r_item.box[0] + r_item.box[2]) * 0.5 / max(1, red_w)
-                ryc = (r_item.box[1] + r_item.box[3]) * 0.5 / max(1, red_h)
+                rxc, ryc = mapper.dst_point_to_src_norm((r_item.box[0] + r_item.box[2]) * 0.5, (r_item.box[1] + r_item.box[3]) * 0.5)
                 dy = abs(syc - ryc)
                 strong_inline_key = bool(
                     s_item.label_key
@@ -1881,7 +2029,7 @@ def plan_ocr_replacements(
                     source_value=tok,
                     printed_value="（缺失）",
                     reason="译图缺失该数字且未找到对应标签",
-                    box_px=_proportional_box(src_crop, (src_w, src_h), (red_w, red_h)),
+                    box_px=mapper.src_to_dst(src_crop),
                     kind="missing_number",
                     src_box_px=src_crop,
                     src_uncertain=False,
@@ -1905,7 +2053,7 @@ def plan_ocr_replacements(
             )
             continue
         used_src.add(src_idx)
-        ops.append(
+        if _try_accept_op(
             PatchOp(
                 kind="missing_value",
                 source_value=tok,
@@ -1914,8 +2062,8 @@ def plan_ocr_replacements(
                 dst_box=dst_box,
                 label=s_item.label_key or s_item.label_text,
             )
-        )
-        resolved_missing.add(tkey)
+        ):
+            resolved_missing.add(tkey)
 
     # ── 2e. 译图乱码水印替换（用源图水印切片替换，重叠深色正文时保留深色译文像素）
     src_gray = source_image.convert("L")
@@ -1923,14 +2071,18 @@ def plan_ocr_replacements(
     dark_body_boxes = [
         it.box for it in redrawn_items if not it.is_watermark and (it.numbers or len(_norm_label_cmp(it.text)) >= 2)
     ]
+    cw, ch = mapper.content_size
     for ri, r_item in enumerate(redrawn_items):
         if ri in used_red or not r_item.is_watermark:
             continue
+        if _box_exceeds_patch_limit(r_item.box, cw, ch):
+            used_red.add(ri)
+            unfixed.append(ReviewSpot("（原图水印）", r_item.text, OVERSIZED_PATCH_REASON, r_item.box, "oversized_patch", 0, "error", None, True))
+            continue
         overlaps_body = any(_box_overlap_ratio(r_item.box, bb) >= 0.05 for bb in dark_body_boxes)
-        # 在源图定位对应水印框：优先已识别的源图水印框，否则取同相对位置（要求源图该处确实存在淡灰水印）
+        # 在源图定位对应水印框：优先已识别的源图水印框，否则按修正坐标换算（严禁落到源图正文/表格上）
         src_wm_box: tuple[float, float, float, float] | None = None
-        rx_c = (r_item.box[0] + r_item.box[2]) * 0.5 / max(1, red_w)
-        ry_c = (r_item.box[1] + r_item.box[3]) * 0.5 / max(1, red_h)
+        rx_c, ry_c = mapper.dst_point_to_src_norm((r_item.box[0] + r_item.box[2]) * 0.5, (r_item.box[1] + r_item.box[3]) * 0.5)
         if src_wm_items:
             same_dir = [s for s in src_wm_items if (s.rotation % 180) == (r_item.rotation % 180)]
             if same_dir:
@@ -1948,13 +2100,12 @@ def plan_ocr_replacements(
                 if dist2 <= 0.09:
                     src_wm_box = best_wm.box
         if src_wm_box is None:
-            cand_src = _proportional_box(r_item.box, (red_w, red_h), (src_w, src_h))
-            src_luma = _box_ink_luma(src_gray, cand_src)
-            if 105.0 <= src_luma <= 242.0:
+            cand_src = mapper.dst_to_src(r_item.box)
+            if cand_src is not None and 105.0 <= _box_ink_luma(src_gray, cand_src) <= 242.0 and not _src_box_overlaps_body_block(cand_src, source_items, min_items=1, require_multi_row=False):
                 src_wm_box = cand_src
         if src_wm_box is not None:
             used_red.add(ri)
-            ops.append(
+            _try_accept_op(
                 PatchOp(
                     kind="watermark",
                     source_value="（原图水印）",
@@ -3515,10 +3666,13 @@ def _resolve_source_region(
     dst_size: tuple[int, int],
     translation_pairs: Sequence[tuple[str, str]] = (),
     recheck_num_keys: set[str] | None = None,
+    coord_mapper: _CoordMapper | None = None,
 ) -> tuple[tuple[float, float, float, float] | None, bool, str]:
     """定位源图位置：已有 OCR 配对 src_uncertain=False；否则按同标签/同行/相近文字猜测（True）；无匹配则 None。"""
-    if spot.kind == "invented_sentence":
+    if spot.kind in {"invented_sentence", "pre_read_issue"}:
         return (None, True, "")
+    if spot.kind == "oversized_patch":
+        return (spot.src_box_px, False, "") if (_is_valid_rect(spot.src_box_px) and not spot.src_uncertain) else (None, True, "")
     src_items = [it for it in source_items if not it.is_watermark]
     red_items = [it for it in redrawn_items if not it.is_watermark]
     recheck_keys = recheck_num_keys or set()
@@ -3575,8 +3729,12 @@ def _resolve_source_region(
     dw, dh = dst_size
     has_sz = sw > 0 and sh > 0 and dw > 0 and dh > 0
     rtl = any(bool(_RTL_CHAR_RE.search(si.text)) for si in src_items)
-    dxc = ((spot_box[0] + spot_box[2]) * 0.5 / dw) if (has_sz and spot_box is not None) else 0.5
-    dyc = ((spot_box[1] + spot_box[3]) * 0.5 / dh) if (has_sz and spot_box is not None) else 0.5
+    if not has_sz or spot_box is None:
+        dxc, dyc = 0.5, 0.5
+    elif coord_mapper is not None:
+        dxc, dyc = coord_mapper.dst_point_to_src_norm((spot_box[0] + spot_box[2]) * 0.5, (spot_box[1] + spot_box[3]) * 0.5)
+    else:
+        dxc, dyc = (spot_box[0] + spot_box[2]) * 0.5 / dw, (spot_box[1] + spot_box[3]) * 0.5 / dh
 
     def _dist(si: OcrItem) -> float:
         if not has_sz or spot_box is None:
@@ -3648,6 +3806,7 @@ def _build_review_issues(
     dst_size: tuple[int, int],
     translation_pairs: Sequence[tuple[str, str]] = (),
     recheck_num_keys: set[str] | None = None,
+    coord_mapper: _CoordMapper | None = None,
 ) -> tuple[list[ReviewSpot], list[dict[str, Any]]]:
     numbered: list[ReviewSpot] = []
     issues: list[dict[str, Any]] = []
@@ -3655,12 +3814,13 @@ def _build_review_issues(
         sev_spot = "cosmetic" if sp.severity == "cosmetic" else "error"
         sbox, sunc, matched_src = _resolve_source_region(
             sp, source_items=source_items, redrawn_items=redrawn_items, ops=ops,
-            source_size=source_size, dst_size=dst_size, translation_pairs=translation_pairs, recheck_num_keys=recheck_num_keys,
+            source_size=source_size, dst_size=dst_size, translation_pairs=translation_pairs,
+            recheck_num_keys=recheck_num_keys, coord_mapper=coord_mapper,
         )
         if _is_valid_rect(sp.box_px):
             dbox: tuple[float, float, float, float] | None = _clamp_box(sp.box_px, dst_size[0], dst_size[1]) if (dst_size[0] > 0 and dst_size[1] > 0) else sp.box_px
         elif sbox is not None and source_size[0] > 0 and source_size[1] > 0 and dst_size[0] > 0 and dst_size[1] > 0:
-            dbox = _proportional_box(sbox, source_size, dst_size)
+            dbox = coord_mapper.src_to_dst(sbox) if coord_mapper is not None else _proportional_box(sbox, source_size, dst_size)
         else:
             dbox = None
         src_bbox = _round_bbox(sbox, source_size) if sbox is not None else None
@@ -3670,7 +3830,7 @@ def _build_review_issues(
         issues.append({
             "id": idx, "severity": "check" if sev_spot == "cosmetic" else "error",
             "src_bbox": src_bbox, "src_uncertain": sunc,
-            "dst_bbox": _round_bbox(dbox, dst_size) if dbox is not None else [0.0, 0.0, 0.0, 0.0],
+            "dst_bbox": _round_bbox(dbox, dst_size) if dbox is not None else (None if sp.kind == "pre_read_issue" else [0.0, 0.0, 0.0, 0.0]),
             "src_text": str(src_text), "dst_text": str(sp.printed_value),
         })
     return numbered, issues
@@ -3773,6 +3933,9 @@ def mark_unverified_numbers_on_page(
             img_size=(img_w, img_h),
             page_number=page_number,
         )
+        pre_issues = _extract_pre_read_issues(check_ctx)
+        if pre_issues:
+            spots = [*_pre_read_issue_spots(pre_issues), *spots]
         spots = _dedupe_spots(spots)
         if not spots:
             return OcrPatchResult(applied=False, recheck_passed=True)
@@ -3795,7 +3958,7 @@ def mark_unverified_numbers_on_page(
             attempts=attempts,
         )
 
-    bad_nums = list(dict.fromkeys(sp.printed_value for sp in numbered[:6]))
+    bad_nums = list(dict.fromkeys(sp.printed_value for sp in numbered if sp.kind != "pre_read_issue"))[:6]
     retry_fb = f"Remove or correct numbers not found in the source page: {', '.join(bad_nums)}." if bad_nums else ""
     summary_pairs = "；".join(f"译图「{sp.printed_value}」" for sp in numbered[:4])
     if len(numbered) > 4:
@@ -3826,6 +3989,7 @@ def replace_mismatched_regions_by_ocr(
     page_number: int = 0,
     page_label: str = "",
     attempts: int = 1,
+    dst_content_rect: tuple[float, float, float, float] | None = None,
 ) -> OcrPatchResult:
     """对重绘译图执行双图 OCR 定位贴回与二次 OCR 复检，输出干净译图与复核问题清单（不画标注框）。
 
@@ -3917,6 +4081,7 @@ def replace_mismatched_regions_by_ocr(
             source_texts.append(src_line_txt)
             existing_src_joined = f"{existing_src_joined}\n{src_line_txt}"
 
+    pre_read_issues = _extract_pre_read_issues(check_ctx)
     redrawn_logical = _build_logical_sentence_lines(redrawn_items, redrawn_im.size[0])
     redrawn_lines = [it.vertical_unit_text or it.text for it in redrawn_items if not it.is_watermark]
     redrawn_lines.extend(ltxt for ltxt, _ in redrawn_logical if ltxt not in redrawn_lines)
@@ -3926,12 +4091,13 @@ def replace_mismatched_regions_by_ocr(
         output_texts=redrawn_lines,
         document_context=document_context,
         unlisted_prose_count=int(getattr(check_ctx, "unlisted_prose_count", 0) or 0) if check_ctx is not None else 0,
-        pre_read_issues=(),
+        pre_read_issues=pre_read_issues,
         has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)) if check_ctx is not None else True,
         source_boxes=extra_rows,
     )
 
-    # 2. 按内容与标签配对全部差异（无 6 处 / 20% 上限）
+    # 2. 按内容与标签配对差异；比例兜底路径按补白/缩放换算坐标，超大区域拒绝贴回并留复核页
+    coord_mapper = _build_coord_mapper(source_items, redrawn_items, source_im.size, redrawn_im.size, dst_content_rect)
     ops, planned_unfixed = plan_ocr_replacements(
         source_items,
         redrawn_items,
@@ -3939,6 +4105,7 @@ def replace_mismatched_regions_by_ocr(
         redrawn_image=redrawn_im,
         verdict=initial_verdict,
         translation_pairs=translation_pairs,
+        dst_content_rect=dst_content_rect,
     )
 
     # 3. 裁剪、缩放并柔化边缘贴回（先贴水印再贴数字/单位/缺失值，避免水印贴片盖掉刚修好的数字）
@@ -3978,7 +4145,7 @@ def replace_mismatched_regions_by_ocr(
         output_texts=recheck_lines,
         document_context=document_context,
         unlisted_prose_count=int(getattr(check_ctx, "unlisted_prose_count", 0) or 0) if check_ctx is not None else 0,
-        pre_read_issues=(),
+        pre_read_issues=pre_read_issues,
         has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)) if check_ctx is not None else True,
         source_boxes=extra_rows,
     )
@@ -4021,11 +4188,7 @@ def replace_mismatched_regions_by_ocr(
                 if src_item is not None
                 else None
             )
-            box = (
-                _proportional_box(src_box, source_im.size, patched_im.size)
-                if src_box is not None
-                else None
-            )
+            box = coord_mapper.src_to_dst(src_box) if src_box is not None else None
             reason = "二次 OCR 复检仍缺失该原文数字"
             printed = "（缺失）"
         final_spots.append(
@@ -4124,6 +4287,8 @@ def replace_mismatched_regions_by_ocr(
             *(ReviewSpot(li.source_label, li.summary, li.summary, li.dst_box, li.kind, severity="error", src_box_px=li.src_box, src_uncertain=li.src_box is None) for li in layout_issues),
             *final_spots,
         ]
+    if recheck_verdict.pre_read_issues:
+        final_spots.extend(_pre_read_issue_spots(recheck_verdict.pre_read_issues))
 
     final_spots = _dedupe_spots(final_spots)
 
@@ -4167,8 +4332,8 @@ def replace_mismatched_regions_by_ocr(
         )
         for sp in final_spots
     ]
-    # 结构残缺置顶第 1 条，其次真实错误，最后轻度提示
-    classified_spots.sort(key=lambda sp: 0 if sp.kind in _STRUCTURAL_SPOT_KINDS else (1 if sp.severity != "cosmetic" else 2))
+    # 结构残缺置顶，其次预读存疑提醒，再次其余真实错误，最后轻度提示
+    classified_spots.sort(key=lambda sp: 0 if sp.kind in _STRUCTURAL_SPOT_KINDS else (1 if sp.kind == "pre_read_issue" else (2 if sp.severity != "cosmetic" else 3)))
 
     # 5. 保存干净译图（绝不在译图上绘制任何框、标签或提示文字）
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -4202,6 +4367,7 @@ def replace_mismatched_regions_by_ocr(
         dst_size=patched_im.size,
         translation_pairs=translation_pairs,
         recheck_num_keys=recheck_num_keys_all,
+        coord_mapper=coord_mapper,
     )
     resolved_label = page_label or _infer_page_label(check_ctx, recheck_items)
     page_review = build_page_review(
@@ -4232,7 +4398,7 @@ def replace_mismatched_regions_by_ocr(
     numbered_cosmetic = [sp for sp in numbered_spots if sp.severity == "cosmetic"]
     shown_spots = numbered_errors or numbered_cosmetic
     summary_pairs = "；".join(
-        sp.printed_value if sp.kind in _STRUCTURAL_SPOT_KINDS else f"原文「{sp.source_value}」vs 译图「{sp.printed_value}」"
+        sp.printed_value if sp.kind in _STRUCTURAL_SPOT_KINDS else (sp.source_value if sp.kind == "pre_read_issue" else f"原文「{sp.source_value}」vs 译图「{sp.printed_value}」")
         for sp in shown_spots[:4]
     )
     if len(shown_spots) > 4:
@@ -4325,7 +4491,8 @@ def process_image_page_with_retries(
         if best is None or rank_score < best[0]:
             best = (rank_score, simple_score, produced, patch_res)
         last_feedback = patch_res.retry_feedback or patch_res.message
-        if rank_score == (0, 0, 0, 0):
+        only_pre_read = bool(patch_res.review_spots) and all(sp.kind == "pre_read_issue" for sp in patch_res.review_spots)
+        if rank_score == (0, 0, 0, 0) or (not patch_res.retry_feedback and only_pre_read):
             break
 
     total_attempts = max(attempts_run, int(initial_attempts) - 1 + attempts_run) if attempts_run else max(1, int(initial_attempts))
