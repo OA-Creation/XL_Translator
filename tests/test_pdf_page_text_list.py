@@ -766,9 +766,9 @@ class ScannedPageTests(unittest.TestCase):
                                                                 self.root / "w"), [])
         self.assertEqual(len(seen), 1)
 
-    def test_vision_read_timeout_retries_smaller_jpeg_and_warns_on_fallback(self) -> None:
-        # T4：使用完全虚构的阿/英出口发票数据（Al-Noor Materials Trading Co. / 88421009312 / 48520 KG）
-        # 子场景 1：首次超时后自动以更小长边 JPEG 重试一次并成功返回；总超时预算显著低于原 240s/290s。
+    def test_vision_read_timeout_does_not_retry_short_and_transient_error_retries_with_watermark_warn(self) -> None:
+        # 使用完全虚构的阿/英出口发票数据（Al-Noor Materials Trading Co. / 88421009312 / 48520 KG）
+        # 子场景 1：瞬态连接中断（RemoteProtocolError）会保持 2048px JPEG 重试一次并成功返回，不写退回本地 OCR 告警。
         hi_res = self.root / "synthetic_invoice_hires.png"
         Image.new("RGB", (1800, 2400), "white").save(hi_res)
         page_hi = PdfPageRecord(page_number=2, source_image_path=str(hi_res))
@@ -783,16 +783,19 @@ class ScannedPageTests(unittest.TestCase):
         runner = _runner(self.root, hi_res, hooks=InplaceHooks(translate=translate, ocr_reader=None))
         runner._page_text_reader_configs = [("统一与复核模型", _reader_config("terra"))]
 
+        fake_now = [500.0]
         attempts: list[dict] = []
 
-        def retry_then_ok(client, *, model_config, instructions, user_text, images):
+        def transient_then_ok(client, *, model_config, instructions, user_text, images):
             specs = []
             for img_path in images:
                 with Image.open(img_path) as im:
                     specs.append((img_path.suffix.lower(), im.format, max(im.size)))
-            attempts.append({"timeout": client.timeout_seconds, "images": specs})
+            attempts.append({"timeout": client.timeout_seconds, "stream": client.stream, "images": specs})
             if len(attempts) == 1:
-                raise httpx.ReadTimeout("upstream vision read timed out")
+                fake_now[0] += 8.0
+                raise httpx.RemoteProtocolError("upstream connection reset")
+            fake_now[0] += 60.0
             return json.dumps({
                 "boxes": [
                     {"id": 1, "text": "Invoice No: 88421009312", "unsure": False},
@@ -800,23 +803,22 @@ class ScannedPageTests(unittest.TestCase):
                 ]
             })
 
-        with patch.object(ptl, "read_rows", return_value=([dict(r) for r in invoice_rows], "en")), \
+        with patch.object(ptl.time, "monotonic", side_effect=lambda: fake_now[0]), \
+                patch.object(ptl, "read_rows", return_value=([dict(r) for r in invoice_rows], "en")), \
                 patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
-                      autospec=True, side_effect=retry_then_ok):
+                      autospec=True, side_effect=transient_then_ok):
             pairs = runner._build_page_text_pairs(page_hi, hi_res, SOURCE_TYPE_IMAGE, self.root / "w_retry")
 
         self.assertEqual(len(attempts), 2)
         for attempt in attempts:
+            self.assertIs(attempt["stream"], False)
             self.assertEqual(len(attempt["images"]), 2)
-            for suffix, fmt, _edge in attempt["images"]:
+            for suffix, fmt, long_edge in attempt["images"]:
                 self.assertEqual(suffix, ".jpg")
                 self.assertEqual(fmt, "JPEG")
-        first_long = attempts[0]["images"][0][2]
-        retry_long = attempts[1]["images"][0][2]
-        self.assertLessEqual(first_long, 1600)
-        self.assertLess(retry_long, first_long)
-        self.assertLessEqual(retry_long, 1280)
-        self.assertLess(attempts[0]["timeout"] + attempts[1]["timeout"], 240.0)
+                self.assertEqual(long_edge, 2048)
+        self.assertGreaterEqual(attempts[0]["timeout"], 240.0)
+        self.assertGreaterEqual(attempts[1]["timeout"], 240.0)
         self.assertEqual(
             pairs,
             [("Invoice No: 88421009312", "发票号：88421009312"), ("Weight: 48520 KG", "重量：48520 公斤")],
@@ -824,7 +826,8 @@ class ScannedPageTests(unittest.TestCase):
         retry_warns = [msg for lvl, msg in _visible_log_entries(runner) if lvl == "WARN" and "本地文字识别" in msg]
         self.assertEqual(retry_warns, [])
 
-        # 子场景 2：带斜水印虚构发票两次均超时退回本地 OCR -> 任务日志写 WARN 说明原因 + pre_read_issues 注入水印存疑提醒。
+        # 子场景 2：带斜水印虚构发票首次请求超时 -> 不再用更短时间重试同一慢模型（只请求 1 次），
+        # 直接退回本地 OCR，任务日志写 WARN 说明原因（不泄露 URL/密钥）+ pre_read_issues 注入水印存疑提醒。
         wm_path = self.root / "synthetic_invoice_watermark.png"
         _synthetic_watermarked_invoice_image((1400, 1800)).save(wm_path)
         page_wm = PdfPageRecord(page_number=2, source_image_path=str(wm_path))
@@ -842,7 +845,7 @@ class ScannedPageTests(unittest.TestCase):
                       autospec=True, side_effect=always_timeout):
             runner_wm._build_page_text_pairs(page_wm, wm_path, SOURCE_TYPE_IMAGE, self.root / "w_wm")
 
-        self.assertEqual(wm_calls, 2)
+        self.assertEqual(wm_calls, 1)
         wm_logs = _visible_log_entries(runner_wm)
         fallback_warns = [msg for lvl, msg in wm_logs if lvl == "WARN" and "本地文字识别" in msg]
         self.assertTrue(fallback_warns, wm_logs)
@@ -855,21 +858,50 @@ class ScannedPageTests(unittest.TestCase):
             wm_ctx.pre_read_issues,
         )
 
-        # 子场景 3（对照）：无水印白底源图两次超时退回本地 OCR -> 有 WARN，但不误报水印存疑提醒。
+        # 子场景 3（对照）：无水印白底源图超时退回本地 OCR -> 只请求 1 次、有 WARN，但不误报水印存疑提醒。
         clean_path = self.root / "synthetic_invoice_clean.png"
         Image.new("RGB", (1400, 1800), "white").save(clean_path)
         page_clean = PdfPageRecord(page_number=2, source_image_path=str(clean_path))
         runner_clean = _runner(self.root, clean_path, hooks=InplaceHooks(translate=translate, ocr_reader=None))
         runner_clean._page_text_reader_configs = [("统一与复核模型", _reader_config("terra"))]
+        clean_calls = 0
+
+        def always_timeout_clean(client, *, model_config, instructions, user_text, images):
+            nonlocal clean_calls
+            clean_calls += 1
+            raise httpx.ReadTimeout("timed out")
+
         with patch.object(ptl, "read_rows", return_value=([dict(r) for r in invoice_rows], "en")), \
                 patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
-                      autospec=True, side_effect=always_timeout):
+                      autospec=True, side_effect=always_timeout_clean):
             runner_clean._build_page_text_pairs(page_clean, clean_path, SOURCE_TYPE_IMAGE, self.root / "w_clean")
+        self.assertEqual(clean_calls, 1)
         clean_logs = _visible_log_entries(runner_clean)
         self.assertTrue(any(lvl == "WARN" and "本地文字识别" in msg for lvl, msg in clean_logs), clean_logs)
         clean_ctx = runner_clean._page_text_check_context(page_clean, str(clean_path))
         self.assertIsNotNone(clean_ctx)
         self.assertFalse(any("水印" in issue for issue in clean_ctx.pre_read_issues), clean_ctx.pre_read_issues)
+
+        # 子场景 4：瞬态错误发生很晚、剩余总预算不足时不再重试，确保单页总预读耗时严格受总预算封顶。
+        late_now = [2000.0]
+        late_calls = 0
+        runner_late = _runner(self.root, clean_path, hooks=InplaceHooks(translate=translate, ocr_reader=None))
+        runner_late._page_text_reader_configs = [("统一与复核模型", _reader_config("terra"))]
+
+        def late_504(client, *, model_config, instructions, user_text, images):
+            nonlocal late_calls
+            late_calls += 1
+            late_now[0] += ptl.READ_TOTAL_BUDGET_SECONDS - 5.0
+            req = httpx.Request("POST", "https://terra.example/v1/responses")
+            resp = httpx.Response(504, text="Gateway Timeout", request=req)
+            raise httpx.HTTPStatusError("504", request=req, response=resp)
+
+        with patch.object(ptl.time, "monotonic", side_effect=lambda: late_now[0]), \
+                patch.object(ptl, "read_rows", return_value=([dict(r) for r in invoice_rows], "en")), \
+                patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
+                      autospec=True, side_effect=late_504):
+            runner_late._build_page_text_pairs(page_clean, clean_path, SOURCE_TYPE_IMAGE, self.root / "w_late")
+        self.assertEqual(late_calls, 1)
 
     def test_504_retries_once_and_non_timeout_path_is_unchanged(self) -> None:
         # 正常不超时路径：仅请求 1 次，不写退回本地 OCR 的 WARN，不注入水印兜底
@@ -917,6 +949,101 @@ class ScannedPageTests(unittest.TestCase):
             pairs_504 = runner_504._build_page_text_pairs(page_wm, wm_path, SOURCE_TYPE_IMAGE, self.root / "w_504")
         self.assertEqual(calls_504, 2)
         self.assertEqual(pairs_504, [("Weight: 48520 KG", "重量：48520 公斤")])
+
+    def test_slow_vision_model_returning_after_150s_succeeds_without_timeout_fallback(self) -> None:
+        # 复现 #756 预读回退：实测模型看图读字需要 120s 以上（第二次候选第 1 页实测 ~143–183s）。
+        # 用假时钟模拟 150s 返回的慢模型，预读必须成功，不能超时退回本地 OCR。
+        hi_res = self.root / "synthetic_invoice_slow_150s.png"
+        Image.new("RGB", (1800, 2400), "white").save(hi_res)
+        page_hi = PdfPageRecord(page_number=1, source_image_path=str(hi_res))
+        invoice_rows = [
+            _ocr_row("Invoice No: 88421009312", (120, 140, 760, 190), ocr_score=0.3),
+            _ocr_row("Weight: 48520 KG", (120, 320, 620, 370), ocr_score=0.3),
+        ]
+        translate = _Translator({
+            "Invoice No: 88421009312": "发票号：88421009312",
+            "Weight: 48520 KG": "重量：48520 公斤",
+        })
+        runner = _runner(self.root, hi_res, hooks=InplaceHooks(translate=translate, ocr_reader=None))
+        runner._page_text_reader_configs = [("统一与复核模型", _reader_config("terra"))]
+
+        fake_now = [1000.0]
+        calls: list[dict] = []
+        model_latency_seconds = 150.0
+
+        def slow_model_read(client, *, model_config, instructions, user_text, images):
+            specs = []
+            for img_path in images:
+                with Image.open(img_path) as im:
+                    specs.append((img_path.suffix.lower(), im.format, max(im.size)))
+            calls.append({
+                "timeout": client.timeout_seconds,
+                "stream": client.stream,
+                "images": specs,
+            })
+            if client.timeout_seconds < model_latency_seconds:
+                fake_now[0] += client.timeout_seconds
+                raise httpx.ReadTimeout(f"model still reading at {client.timeout_seconds:.0f}s")
+            fake_now[0] += model_latency_seconds
+            return json.dumps({
+                "boxes": [
+                    {"id": 1, "text": "Invoice No: 88421009312", "unsure": False},
+                    {"id": 2, "text": "Weight: 48520 KG", "unsure": False},
+                ]
+            })
+
+        with patch.object(ptl.time, "monotonic", side_effect=lambda: fake_now[0]), \
+                patch.object(ptl, "read_rows", return_value=([dict(r) for r in invoice_rows], "en")), \
+                patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
+                      autospec=True, side_effect=slow_model_read):
+            pairs = runner._build_page_text_pairs(page_hi, hi_res, SOURCE_TYPE_IMAGE, self.root / "w_slow150")
+
+        self.assertEqual(len(calls), 1)
+        self.assertGreaterEqual(calls[0]["timeout"], 240.0)
+        self.assertIs(calls[0]["stream"], False)
+        self.assertEqual(calls[0]["images"][0][1], "JPEG")
+        self.assertEqual(calls[0]["images"][0][2], 2048)
+        self.assertEqual(
+            pairs,
+            [("Invoice No: 88421009312", "发票号：88421009312"), ("Weight: 48520 KG", "重量：48520 公斤")],
+        )
+        fallback_warns = [msg for lvl, msg in _visible_log_entries(runner) if lvl == "WARN" and "本地文字识别" in msg]
+        self.assertEqual(fallback_warns, [])
+
+    def test_first_vision_read_wait_never_shorter_than_observed_model_read_time(self) -> None:
+        # 守门测试（防止以后再次像 #756 一样把首次等待调到低于实测模型读字时间）：
+        # 按实际运行时生效给 OpenAICompatiblePdfReviewClient 的 timeout_seconds 断言（覆盖多常量组合结果）。
+        observed_floor = ptl.OBSERVED_VISION_READ_MIN_WAIT_SECONDS
+        self.assertGreaterEqual(observed_floor, 180.0)
+
+        sample = self.root / "synthetic_invoice_floor.png"
+        Image.new("RGB", (1400, 1800), "white").save(sample)
+        page_sample = PdfPageRecord(page_number=1, source_image_path=str(sample))
+        rows = [_ocr_row("Weight: 48520 KG", (120, 320, 620, 370), ocr_score=0.9)]
+        runner = _runner(
+            self.root,
+            sample,
+            hooks=InplaceHooks(translate=_Translator({"Weight: 48520 KG": "重量：48520 公斤"}), ocr_reader=None),
+        )
+        runner._page_text_reader_configs = [("统一与复核模型", _reader_config("terra"))]
+
+        effective_timeouts: list[float] = []
+
+        def capture_timeout(client, *, model_config, instructions, user_text, images):
+            effective_timeouts.append(float(client.timeout_seconds))
+            return json.dumps({"boxes": [{"id": 1, "text": "Weight: 48520 KG", "unsure": False}]})
+
+        with patch.object(ptl, "read_rows", return_value=([dict(r) for r in rows], "en")), \
+                patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images",
+                      autospec=True, side_effect=capture_timeout):
+            runner._build_page_text_pairs(page_sample, sample, SOURCE_TYPE_IMAGE, self.root / "w_floor")
+
+        self.assertEqual(len(effective_timeouts), 1)
+        effective_first_wait = effective_timeouts[0]
+        self.assertGreaterEqual(effective_first_wait, observed_floor)
+        self.assertGreaterEqual(effective_first_wait, 240.0)
+        self.assertGreaterEqual(ptl.READ_TOTAL_BUDGET_SECONDS, effective_first_wait)
+        self.assertLessEqual(ptl.READ_TOTAL_BUDGET_SECONDS, 290.0)
 
 
 class ImageRequestsAndVisionStreamTests(unittest.TestCase):
