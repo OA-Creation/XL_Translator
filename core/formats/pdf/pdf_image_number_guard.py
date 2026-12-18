@@ -1015,6 +1015,30 @@ def _is_near_number_mutation(candidate: str, references: Sequence[str]) -> bool:
     return False
 
 
+def _filter_feedback_missing_numbers(
+    missing_nums: Sequence[str], *, has_ocr_source: bool, source_boxes: Sequence[dict[str, Any]]
+) -> list[str]:
+    """预读退回本地 OCR 时，过滤掉低把握 2–3 位短噪点（如 `127`），避免反馈喂给图像模型画进译图。"""
+    if not has_ocr_source or not missing_nums:
+        return list(missing_nums)
+    trusted: set[str] = set()
+    unsure: set[str] = set()
+    has_local_ocr = not source_boxes
+    for box in source_boxes:
+        if not isinstance(box, dict):
+            continue
+        origin = str(box.get("origin") or "ocr")
+        has_local_ocr = has_local_ocr or origin == "ocr"
+        keys = {k for m in _RAW_NUM_TOKEN_RE.finditer(normalize_for_numbers(str(box.get("source_text") or ""))) if (k := strict_num_key(m.group(0)))}
+        if box.get("unsure_numeric") or box.get("ocr_vision_digit_conflict"):
+            unsure.update(keys)
+        elif origin in {"native", "model_read"} or (origin == "ocr" and float(box.get("ocr_score") or 0.0) >= 0.90):
+            trusted.update(keys)
+    if not has_local_ocr:
+        return [t for t in missing_nums if not (strict_num_key(t) in unsure and max((len(p) for p in DIGITS_ONLY_RE.findall(t)), default=0) < 4 and not _is_decimal_token(t))]
+    return [t for t in missing_nums if max((len(p) for p in DIGITS_ONLY_RE.findall(t)), default=0) >= 4 or _is_decimal_token(t) or strict_num_key(t) in trusted]
+
+
 def verify_redrawn_page(
     *,
     source_texts: Sequence[str],
@@ -1024,6 +1048,7 @@ def verify_redrawn_page(
     unlisted_prose_count: int = 0,
     pre_read_issues: Sequence[str] = (),
     has_ocr_source: bool = False,
+    source_boxes: Sequence[dict[str, Any]] = (),
 ) -> RedrawnPageVerdict:
     """对比源页预读文字与重绘页 OCR 文字，给出质检标记、提示文案与精准重绘意见。
 
@@ -1066,6 +1091,9 @@ def verify_redrawn_page(
         src_num_pool = list(missing_nums) + DIGITS_ONLY_RE.findall(
             normalize_for_numbers("\n".join(str(t) for t in source_texts if t))
         )
+    feedback_missing_nums = _filter_feedback_missing_numbers(
+        missing_nums, has_ocr_source=has_ocr_source, source_boxes=source_boxes
+    )
     feedback_extra_nums = (
         [tok for tok in extra_nums if _is_near_number_mutation(tok, src_num_pool)]
         if source_ocr_incomplete
@@ -1086,10 +1114,10 @@ def verify_redrawn_page(
         elif extra_nums and source_ocr_incomplete:
             sub.append("另有部分遮挡/漏检区域数字未自动核对")
         msg_parts.append("译图数字与原文不一致（" + "；".join(sub) + "）")
-        if missing_nums or feedback_extra_nums:
+        if feedback_missing_nums or feedback_extra_nums:
             fb = "Fix numbers so every digit matches the source page exactly."
-            if missing_nums:
-                fb += f" Keep these source numbers verbatim: {', '.join(dict.fromkeys(missing_nums[:6]))}."
+            if feedback_missing_nums:
+                fb += f" Keep these source numbers verbatim: {', '.join(dict.fromkeys(feedback_missing_nums[:6]))}."
             if feedback_extra_nums:
                 fb += f" Remove or correct these altered/invented numbers: {', '.join(dict.fromkeys(feedback_extra_nums[:6]))}."
             if source_ocr_incomplete:
@@ -1128,7 +1156,7 @@ def verify_redrawn_page(
     if "请核对数字" not in message:
         message = f"{message}，{notice}"
 
-    retryable = bool(missing_nums or feedback_extra_nums or unit_issues or invented)
+    retryable = bool(feedback_missing_nums or feedback_extra_nums or unit_issues or invented)
     retry_feedback = " ".join(feedback_parts).strip()
     return RedrawnPageVerdict(
         flags=flags,

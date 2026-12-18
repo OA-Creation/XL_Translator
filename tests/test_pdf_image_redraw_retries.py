@@ -1030,5 +1030,338 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
             self.assertTrue(any("未开启网络重试" in m for m in messages), messages)
 
 
+class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
+    """T5: 版面结构完整度检测、分层选版打分与结构纠偏 retry_feedback 集成回归测试（完全虚构发票）。"""
+
+    @staticmethod
+    def _build_fictional_invoice_fixture() -> tuple[
+        tuple[int, int],
+        list[dict],
+        list[dict],
+        list[dict],
+        list[dict],
+    ]:
+        size = (1400, 1800)
+        # 源图：抬头 + 中上部收件人段 + 8 列表格 + 表下毛重汇总行 + 底部页脚联系段
+        src_rows = [
+            {"source_text": "فاتورة تصدير", "display_box": [560.0, 90.0, 820.0, 126.0], "origin": "ocr", "ocr_score": 0.92},
+            {"source_text": "Invoice No: 88421009312", "display_box": [860.0, 160.0, 1220.0, 190.0], "origin": "ocr", "ocr_score": 0.95},
+            {"source_text": "Commercial Reg: 58529", "display_box": [860.0, 210.0, 1180.0, 240.0], "origin": "ocr", "ocr_score": 0.94},
+            # 中上部（band 1: y=360..720）收件人段（2 个长编号/电话 + 地址正文）
+            {"source_text": "Consignee: Al-Noor Materials Trading Co.", "display_box": [120.0, 390.0, 680.0, 420.0], "origin": "ocr", "ocr_score": 0.88},
+            {"source_text": "Address: Industrial Zone, Gulf City", "display_box": [120.0, 440.0, 600.0, 470.0], "origin": "ocr", "ocr_score": 0.90},
+            {"source_text": "Civil ID: 9104827361", "display_box": [120.0, 490.0, 440.0, 520.0], "origin": "ocr", "ocr_score": 0.93},
+            {"source_text": "Mobile: 501234567", "display_box": [120.0, 540.0, 460.0, 570.0], "origin": "ocr", "ocr_score": 0.91},
+            # 中部（band 2: y=720..1080）8 列表格表头与正文行
+            {"source_text": "No", "display_box": [110.0, 760.0, 155.0, 788.0], "origin": "ocr", "ocr_score": 0.95},
+            {"source_text": "Description", "display_box": [190.0, 760.0, 330.0, 788.0], "origin": "ocr", "ocr_score": 0.95},
+            {"source_text": "Quantity", "display_box": [390.0, 760.0, 485.0, 788.0], "origin": "ocr", "ocr_score": 0.95},
+            {"source_text": "Unit", "display_box": [525.0, 760.0, 585.0, 788.0], "origin": "ocr", "ocr_score": 0.95},
+            {"source_text": "Price", "display_box": [625.0, 760.0, 700.0, 788.0], "origin": "ocr", "ocr_score": 0.95},
+            {"source_text": "Weight", "display_box": [745.0, 760.0, 835.0, 788.0], "origin": "ocr", "ocr_score": 0.95},
+            {"source_text": "Origin", "display_box": [875.0, 760.0, 960.0, 788.0], "origin": "ocr", "ocr_score": 0.95},
+            {"source_text": "Total", "display_box": [1010.0, 760.0, 1100.0, 788.0], "origin": "ocr", "ocr_score": 0.95},
+            {"source_text": "1", "display_box": [125.0, 825.0, 140.0, 850.0], "origin": "ocr", "ocr_score": 0.95},
+            {"source_text": "Polypropylene Resin", "display_box": [185.0, 825.0, 365.0, 850.0], "origin": "ocr", "ocr_score": 0.93},
+            {"source_text": "32 كيس / 48.520 طن", "display_box": [385.0, 825.0, 520.0, 850.0], "origin": "ocr", "ocr_score": 0.90},
+            {"source_text": "طن", "display_box": [540.0, 825.0, 575.0, 850.0], "origin": "ocr", "ocr_score": 0.90},
+            {"source_text": "50.71 USD", "display_box": [615.0, 825.0, 715.0, 850.0], "origin": "ocr", "ocr_score": 0.94},
+            {"source_text": "48520 KG", "display_box": [740.0, 825.0, 845.0, 850.0], "origin": "ocr", "ocr_score": 0.94},
+            {"source_text": "Gulf City", "display_box": [875.0, 825.0, 965.0, 850.0], "origin": "ocr", "ocr_score": 0.92},
+            {"source_text": "2,460.640 USD", "display_box": [1000.0, 825.0, 1140.0, 850.0], "origin": "ocr", "ocr_score": 0.95},
+            # 中下部（band 3: y=1080..1440）汇总行（含本地 OCR 低把握 3 位短噪点 127）
+            {"source_text": "Total Qty: 32 127", "display_box": [740.0, 1120.0, 1020.0, 1148.0], "origin": "ocr", "ocr_score": 0.78},
+            {"source_text": "Gross Weight: 48.520 ton", "display_box": [740.0, 1170.0, 1080.0, 1198.0], "origin": "ocr", "ocr_score": 0.94},
+            # 底部页脚（band 4: y=1440..1800）联系地址、电话与传真
+            {"source_text": "P.O.Box 612 Gulf City Industrial Zone", "display_box": [140.0, 1540.0, 680.0, 1568.0], "origin": "ocr", "ocr_score": 0.90},
+            {"source_text": "Tel: 31804215", "display_box": [140.0, 1590.0, 420.0, 1618.0], "origin": "ocr", "ocr_score": 0.89},
+            {"source_text": "Fax: 31809563", "display_box": [620.0, 1590.0, 880.0, 1618.0], "origin": "ocr", "ocr_score": 0.91},
+        ]
+
+        # 候选 1（完整版）：8 列完整 + 收件人完整 + 汇总行完整 + 页脚完整，
+        # 但页脚电话和杂项被 OCR 拆出 8 条 extra_number 红标（共 9 红标，多于残缺版的 6 红标）
+        complete_noisy_rows = [
+            {"source_text": "出口发票", "display_box": [560.0, 90.0, 760.0, 126.0]},
+            {"source_text": "发票编号：88421009312", "display_box": [860.0, 160.0, 1220.0, 190.0]},
+            {"source_text": "商业登记号：58529", "display_box": [860.0, 210.0, 1160.0, 240.0]},
+            {"source_text": "收件人：努尔材料贸易公司", "display_box": [120.0, 390.0, 640.0, 420.0]},
+            {"source_text": "地址：工业区，海湾城", "display_box": [120.0, 440.0, 560.0, 470.0]},
+            {"source_text": "民事登记号：9104827361", "display_box": [120.0, 490.0, 460.0, 520.0]},
+            {"source_text": "手机：501234567", "display_box": [120.0, 540.0, 440.0, 570.0]},
+            {"source_text": "序号", "display_box": [110.0, 760.0, 160.0, 788.0]},
+            {"source_text": "品名", "display_box": [195.0, 760.0, 280.0, 788.0]},
+            {"source_text": "数量", "display_box": [395.0, 760.0, 465.0, 788.0]},
+            {"source_text": "单位", "display_box": [525.0, 760.0, 585.0, 788.0]},
+            {"source_text": "单价", "display_box": [625.0, 760.0, 695.0, 788.0]},
+            {"source_text": "重量", "display_box": [745.0, 760.0, 815.0, 788.0]},
+            {"source_text": "原产地", "display_box": [875.0, 760.0, 955.0, 788.0]},
+            {"source_text": "合计", "display_box": [1015.0, 760.0, 1085.0, 788.0]},
+            {"source_text": "1", "display_box": [125.0, 825.0, 140.0, 850.0]},
+            {"source_text": "聚丙烯树脂", "display_box": [185.0, 825.0, 340.0, 850.0]},
+            {"source_text": "32 袋 / 48.520 吨", "display_box": [385.0, 825.0, 520.0, 850.0]},
+            {"source_text": "吨", "display_box": [540.0, 825.0, 575.0, 850.0]},
+            {"source_text": "50.71 USD", "display_box": [615.0, 825.0, 715.0, 850.0]},
+            {"source_text": "48520 KG", "display_box": [740.0, 825.0, 845.0, 850.0]},
+            {"source_text": "海湾城", "display_box": [875.0, 825.0, 950.0, 850.0]},
+            {"source_text": "2,460.640 USD", "display_box": [1000.0, 825.0, 1140.0, 850.0]},
+            {"source_text": "总数量：32 袋", "display_box": [740.0, 1120.0, 960.0, 1148.0]},
+            {"source_text": "毛重：48.520 吨", "display_box": [740.0, 1170.0, 1020.0, 1198.0]},
+            {"source_text": "信箱 612 海湾城工业区", "display_box": [140.0, 1540.0, 620.0, 1568.0]},
+            {"source_text": "电话：31804215", "display_box": [140.0, 1590.0, 420.0, 1618.0]},
+            {"source_text": "传真：31809563", "display_box": [620.0, 1590.0, 860.0, 1618.0]},
+            # 页脚/印章边缘 OCR 拆出的 8 条短/拆分 extra_number 红标（版面本身完整）
+            {"source_text": "8156", "display_box": [140.0, 1640.0, 200.0, 1664.0]},
+            {"source_text": "1601", "display_box": [230.0, 1640.0, 290.0, 1664.0]},
+            {"source_text": "2482", "display_box": [320.0, 1640.0, 380.0, 1664.0]},
+            {"source_text": "2497", "display_box": [410.0, 1640.0, 470.0, 1664.0]},
+            {"source_text": "2764", "display_box": [500.0, 1640.0, 560.0, 1664.0]},
+            {"source_text": "5013", "display_box": [590.0, 1640.0, 650.0, 1664.0]},
+            {"source_text": "6120", "display_box": [680.0, 1640.0, 740.0, 1664.0]},
+            {"source_text": "9710", "display_box": [770.0, 1640.0, 830.0, 1664.0]},
+        ]
+
+        # 候选 2（严重残缺版）：缺 Weight 列（仅 7 列）+ 删光收件人段（band 1）+ 删光毛重汇总行 + 删光整个页脚（band 4），
+        # 但纯按数字比对只有 6 条缺失红标（少于候选 1 的 8 条 OCR 拆块红标）
+        truncated_rows = [
+            {"source_text": "出口发票", "display_box": [560.0, 90.0, 760.0, 126.0]},
+            {"source_text": "发票编号：88421009312", "display_box": [860.0, 160.0, 1220.0, 190.0]},
+            {"source_text": "商业登记号：58529", "display_box": [860.0, 210.0, 1160.0, 240.0]},
+            # 收件人段整段缺失（band 1 为空）
+            # 表格缺「重量」列（仅 7 列）
+            {"source_text": "序号", "display_box": [110.0, 760.0, 160.0, 788.0]},
+            {"source_text": "品名", "display_box": [195.0, 760.0, 280.0, 788.0]},
+            {"source_text": "数量", "display_box": [395.0, 760.0, 465.0, 788.0]},
+            {"source_text": "单位", "display_box": [525.0, 760.0, 585.0, 788.0]},
+            {"source_text": "单价", "display_box": [645.0, 760.0, 715.0, 788.0]},
+            {"source_text": "原产地", "display_box": [860.0, 760.0, 940.0, 788.0]},
+            {"source_text": "合计", "display_box": [1015.0, 760.0, 1085.0, 788.0]},
+            {"source_text": "1", "display_box": [125.0, 825.0, 140.0, 850.0]},
+            {"source_text": "聚丙烯树脂", "display_box": [185.0, 825.0, 340.0, 850.0]},
+            {"source_text": "32 袋 / 48.520 吨", "display_box": [385.0, 825.0, 520.0, 850.0]},
+            {"source_text": "吨", "display_box": [540.0, 825.0, 575.0, 850.0]},
+            {"source_text": "50.71 USD", "display_box": [635.0, 825.0, 735.0, 850.0]},
+            {"source_text": "48520 KG", "display_box": [745.0, 825.0, 850.0, 850.0]},
+            {"source_text": "海湾城", "display_box": [865.0, 825.0, 940.0, 850.0]},
+            {"source_text": "2,460.640 USD", "display_box": [1000.0, 825.0, 1140.0, 850.0]},
+            # 毛重汇总行缺失、页脚整段缺失（band 4 为空）
+            {"source_text": "总数量：32 袋", "display_box": [740.0, 1120.0, 960.0, 1148.0]},
+        ]
+
+        # 干净完整版（0 问题）
+        clean_complete_rows = [r for r in complete_noisy_rows if r["display_box"][1] < 1630.0] + [
+            {"source_text": "127", "display_box": [970.0, 1120.0, 1015.0, 1148.0]},
+        ]
+        return size, src_rows, complete_noisy_rows, truncated_rows, clean_complete_rows
+
+    @staticmethod
+    def _invoice_png_with_boxes(
+        size: tuple[int, int], bg: tuple[int, int, int], rows: list[dict], *, mark_source: bool = False
+    ) -> bytes:
+        """生成带外框和真实深色正文笔迹的合成发票图（避免纯白底框被 _is_watermark_candidate 误判为水印）。"""
+        width, height = size
+        im = Image.new("RGB", size, bg)
+        draw = ImageDraw.Draw(im)
+        mx, my = int(width * 0.04), int(height * 0.03)
+        draw.rectangle([mx, my, width - mx, height - my], outline=(24, 24, 24), width=4)
+        if mark_source:
+            draw.rectangle([4, 4, 24, 24], fill=(10, 10, 10))
+        for row in rows:
+            x0, y0, x1, y1 = (int(v) for v in row["display_box"])
+            mid_y = (y0 + y1) // 2
+            draw.rectangle([x0 + 3, max(y0 + 2, mid_y - 4), max(x0 + 6, x1 - 3), min(y1 - 2, mid_y + 4)], fill=(25, 25, 25))
+        buf = io.BytesIO()
+        im.save(buf, format="PNG")
+        return buf.getvalue()
+
+    def _run_selection_case(
+        self,
+        *,
+        outcomes: list[bytes],
+        rows_by_luma: list[tuple[int, list[dict]]],
+        src_rows: list[dict],
+        size: tuple[int, int],
+        source_texts: list[str] | None = None,
+    ) -> tuple[list[dict], PdfPageRecord, list[dict]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_img = root / "src_p2.png"
+            src_img.write_bytes(self._invoice_png_with_boxes(size, (250, 250, 250), src_rows, mark_source=True))
+            src_pdf = root / "export_invoice.pdf"
+            src_pdf.write_bytes(b"%PDF-1.4\n")
+
+            class _SequenceImageClient:
+                def __init__(self) -> None:
+                    self.calls: list[dict] = []
+
+                def generate_page(self, **kwargs):
+                    idx = len(self.calls)
+                    self.calls.append(kwargs)
+                    return outcomes[min(idx, len(outcomes) - 1)]
+
+            def fake_ocr(gray, _progress=None, **_kw):
+                sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+                corner = gray.getpixel((10, 10))
+                if isinstance(corner, int) and corner < 50:
+                    rows = src_rows
+                else:
+                    luma = gray.getpixel((5, 5))
+                    rows = rows_by_luma[-1][1]
+                    for threshold, candidate_rows in rows_by_luma:
+                        if luma >= threshold:
+                            rows = candidate_rows
+                            break
+                return [
+                    {
+                        "source_text": r["source_text"],
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            settings = AppSettings(target_lang="zh")
+            settings.pdf.target_lang = "zh"
+            settings.pdf.review_enabled = False
+            settings.output.use_custom_output_dir = True
+            settings.output.custom_output_dir = str(root / "out")
+            settings.image_model_role.source_role = SOURCE_INDEPENDENT
+            settings.image_model_role.cloud_provider = "custom_openai"
+            settings.image_model_role.cloud_model = "gpt-image-2.6-flare"
+            settings.image_model_role.cloud_base_url = "https://images.example/v1"
+
+            client = _SequenceImageClient()
+            hooks = InplaceHooks(translate=lambda ts, _p, **_: {}, ocr_reader=fake_ocr)
+            runner = PdfImageTranslationRunner(
+                [], settings, source_root=root, image_client=client, task_logger_enabled=False, page_text_hooks=hooks
+            )
+            ctx = PageTextCheckContext(
+                source_texts=source_texts if source_texts is not None else [r["source_text"] for r in src_rows],
+                approved_targets=[
+                    "出口发票",
+                    "发票编号：88421009312",
+                    "商业登记号：58529",
+                    "聚丙烯树脂",
+                    "毛重：48.520 吨",
+                ],
+                source_boxes=src_rows,
+                source_box_page_size=(float(size[0]), float(size[1])),
+                has_ocr_source=True,
+            )
+            key = (str(src_pdf), 2)
+            runner._page_text_cache[key] = [("Invoice No: 88421009312", "发票编号：88421009312")]
+            runner._page_text_contexts[key] = ctx
+
+            page = PdfPageRecord(
+                page_number=2,
+                source_image_path=str(src_img),
+                file_name="export_invoice.pdf",
+                status="rendered",
+                source_width_px=size[0],
+                source_height_px=size[1],
+                page_width_pt=595,
+                page_height_pt=842,
+            )
+            with patch("core.model_roles.get_key", return_value="secret"):
+                model_cfg = resolve_effective_model_config(settings, ROLE_IMAGE)
+                runner._generate_page_attempts(
+                    page,
+                    2,
+                    root / "translated",
+                    root / "candidates",
+                    2,
+                    WeightedApiScheduler(1),
+                    WeightedApiScheduler(1),
+                    model_cfg,
+                    None,
+                    page_source=str(src_pdf),
+                )
+
+            with Image.open(page.translated_image_path) as chosen_im:
+                chosen_rgb = chosen_im.getpixel((5, 5))
+            page.__dict__["_test_chosen_rgb"] = chosen_rgb
+            reviews = runner.get_record_page_reviews(str(src_pdf))
+            return client.calls, page, reviews
+
+    def test_redraw_selection_prefers_complete_layout_over_truncated_page_with_fewer_ocr_splits(self) -> None:
+        """T5: 残缺页不能因为红标条数少淘汰完整页，且首次缺列/缺页脚必须发送明确结构修复指令而非短噪点 127。"""
+        size, src_rows, complete_noisy_rows, truncated_rows, _clean_rows = self._build_fictional_invoice_fixture()
+        # 完整但带 8 条 OCR 拆分红标（luma≈246 -> RGB(244, 248, 244)，高于淡灰水印区间）
+        img_complete_noisy = self._invoice_png_with_boxes(size, (244, 248, 244), complete_noisy_rows)
+        # 严重残缺但只有 6 条数字缺失红标（luma≈239 -> RGB(240, 238, 238)，高于淡灰水印区间）
+        img_truncated = self._invoice_png_with_boxes(size, (240, 238, 238), truncated_rows)
+        rows_by_luma = [(243, complete_noisy_rows), (0, truncated_rows)]
+
+        # 1) 候选 1（完整 8 列 + 页脚完整，8 条拆分红标）vs 候选 2（缺列 + 缺收件人 + 缺页脚，仅 6 条缺失红标）
+        #    最终必须选中候选 1，严禁逆向淘汰
+        with self.subTest(case="complete_candidate_beats_truncated_with_fewer_plain_reds"):
+            calls, page, _reviews = self._run_selection_case(
+                outcomes=[img_complete_noisy, img_truncated, img_truncated],
+                rows_by_luma=rows_by_luma,
+                src_rows=src_rows,
+                size=size,
+            )
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(page.status, "success")
+            self.assertEqual(
+                page.__dict__["_test_chosen_rgb"],
+                (244, 248, 244),
+                "complete layout candidate must beat truncated page even with more OCR-split extra_number marks",
+            )
+
+        # 2) 第 1 次产生缺列/缺页脚/缺收件人时：发往第 2 次的 review_feedback 必须有明确结构修复指令，
+        #    且绝不能把本地 OCR 低把握 3 位短噪点 127 注入 Keep these source numbers verbatim
+        with self.subTest(case="truncated_attempt1_emits_structural_feedback_without_short_ocr_noise"):
+            calls, page, _reviews = self._run_selection_case(
+                outcomes=[img_truncated, img_complete_noisy, img_truncated],
+                rows_by_luma=rows_by_luma,
+                src_rows=src_rows,
+                size=size,
+            )
+            self.assertEqual(len(calls), 3)
+            fb_round2 = str(calls[1].get("review_feedback") or "")
+            self.assertIn("Weight", fb_round2, fb_round2)
+            self.assertIn("column", fb_round2.lower(), fb_round2)
+            self.assertIn("footer", fb_round2.lower(), fb_round2)
+            self.assertNotIn("127", fb_round2, f"low-confidence short local OCR noise 127 must not be injected: {fb_round2}")
+            self.assertEqual(page.__dict__["_test_chosen_rgb"], (244, 248, 244))
+
+        # 3) 3 次重绘全部残缺耗尽后，复核页第 1 条必须置顶红标结构提示，明确告知缺失列或区块
+        with self.subTest(case="all_truncated_attempts_pin_structural_alert_at_top_of_review"):
+            calls, page, reviews = self._run_selection_case(
+                outcomes=[img_truncated, img_truncated, img_truncated],
+                rows_by_luma=rows_by_luma,
+                src_rows=src_rows,
+                size=size,
+            )
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(len(reviews), 1)
+            first_issue = reviews[0]["issues"][0]
+            self.assertEqual(first_issue["severity"], "error", first_issue)
+            self.assertTrue(
+                any(k in str(first_issue.get("dst_text") or "") for k in ("缺少", "缺列", "建议单页重译")),
+                f"top review item must be structural completeness alert: {first_issue}",
+            )
+
+    def test_normal_complete_page_selection_matches_main_behavior(self) -> None:
+        """正常完整页（无缺列/缺区域）早停与按错数择优结果与 main 完全一致。"""
+        size, src_rows, complete_noisy_rows, _truncated_rows, clean_complete_rows = self._build_fictional_invoice_fixture()
+        img_clean = self._invoice_png_with_boxes(size, (244, 248, 244), clean_complete_rows)
+        img_noisy = self._invoice_png_with_boxes(size, (240, 238, 238), complete_noisy_rows)
+        calls, page, reviews = self._run_selection_case(
+            outcomes=[img_clean, img_noisy],
+            rows_by_luma=[(243, clean_complete_rows), (0, complete_noisy_rows)],
+            src_rows=src_rows,
+            size=size,
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(page.status, "success")
+        self.assertEqual(page.quality_flags, [])
+        self.assertEqual(reviews, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
