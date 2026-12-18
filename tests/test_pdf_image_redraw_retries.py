@@ -1461,6 +1461,94 @@ class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
             "complete 8-column candidate must beat 6-column + missing-consignee candidate",
         )
 
+    def test_7col_duplicate_header_missing_two_columns_loses_to_complete_8col_candidate(self) -> None:
+        """I1(a) 端到端选版：7 列重复表头（「数量」重复）+ 缺单位/重量 + 错列的候选不得胜过完整 8 列候选。"""
+        from core.formats.pdf.pdf_image_ocr_patch import has_layout_completeness_issues
+
+        size = (1400, 1800)
+        src_rows = [
+            {"source_text": "Invoice No: 88421009312", "display_box": [740, 260, 1080, 288]},
+            {"source_text": "No", "display_box": [110, 640, 150, 666]},
+            {"source_text": "Description", "display_box": [220, 640, 340, 666]},
+            {"source_text": "Quantity", "display_box": [455, 640, 540, 666]},
+            # Unit 表头被水印遮挡，正文紧邻 Quantity（间距 10px）
+            {"source_text": "Price", "display_box": [685, 640, 755, 666]},
+            {"source_text": "Weight", "display_box": [835, 640, 915, 666]},
+            {"source_text": "Origin", "display_box": [965, 640, 1045, 666]},
+            {"source_text": "Total", "display_box": [1120, 640, 1200, 666]},
+            {"source_text": "1", "display_box": [122, 710, 138, 734]},
+            {"source_text": "Polypropylene Resin", "display_box": [175, 705, 410, 730]},
+            {"source_text": "32 كيس / 48.520 طن", "display_box": [430, 710, 585, 736]},
+            {"source_text": "طن", "display_box": [595, 710, 635, 736]},
+            {"source_text": "50.71 USD", "display_box": [665, 710, 765, 736]},
+            {"source_text": "48520 KG", "display_box": [830, 710, 925, 736]},
+            {"source_text": "Gulf City", "display_box": [960, 710, 1055, 736]},
+            {"source_text": "2,460.640 USD", "display_box": [1095, 710, 1230, 736]},
+        ]
+        # 候选 1（残缺 7 列）：表头「序号|货物描述|提量|数量|单价|产地|总计」，缺单位与重量，丢 48520 KG，但普通数字红标较少
+        cand_7col_bad = [
+            {"source_text": "发票编号：88421009312", "display_box": [740, 260, 1080, 288]},
+            {"source_text": "序号", "display_box": [110, 640, 155, 666]},
+            {"source_text": "货物描述", "display_box": [220, 640, 340, 666]},
+            {"source_text": "提量", "display_box": [460, 640, 520, 666]},
+            {"source_text": "数量", "display_box": [600, 640, 665, 666]},
+            {"source_text": "单价", "display_box": [745, 640, 810, 666]},
+            {"source_text": "产地", "display_box": [910, 640, 975, 666]},
+            {"source_text": "总计", "display_box": [1110, 640, 1190, 666]},
+            {"source_text": "1", "display_box": [122, 710, 138, 734]},
+            {"source_text": "聚丙烯树脂", "display_box": [200, 710, 360, 736]},
+            {"source_text": "32 袋 / 48.520 吨", "display_box": [430, 710, 565, 736]},
+            {"source_text": "64 USD", "display_box": [595, 710, 675, 736]},
+            {"source_text": "海湾城", "display_box": [740, 710, 820, 736]},
+            {"source_text": "城", "display_box": [930, 710, 955, 736]},
+            {"source_text": "2,460.640 USD", "display_box": [1090, 710, 1225, 736]},
+        ]
+        # 候选 2（完整 8 列）：结构全齐，但带 8 条 OCR 拆分短数字红标
+        cand_8col_complete = [
+            {"source_text": "发票编号：88421009312", "display_box": [740, 260, 1080, 288]},
+            {"source_text": "序号", "display_box": [110, 640, 155, 666]},
+            {"source_text": "货物描述", "display_box": [220, 640, 340, 666]},
+            {"source_text": "数量", "display_box": [455, 640, 535, 666]},
+            {"source_text": "单位", "display_box": [590, 640, 645, 666]},
+            {"source_text": "单价", "display_box": [685, 640, 755, 666]},
+            {"source_text": "重量", "display_box": [835, 640, 910, 666]},
+            {"source_text": "产地", "display_box": [965, 640, 1040, 666]},
+            {"source_text": "总计", "display_box": [1120, 640, 1190, 666]},
+            {"source_text": "1", "display_box": [122, 710, 138, 734]},
+            {"source_text": "聚丙烯树脂", "display_box": [175, 705, 410, 730]},
+            {"source_text": "32 袋 / 48.520 吨", "display_box": [430, 710, 585, 736]},
+            {"source_text": "吨", "display_box": [600, 710, 635, 736]},
+            {"source_text": "50.71 USD", "display_box": [665, 710, 765, 736]},
+            {"source_text": "48520 KG", "display_box": [830, 710, 925, 736]},
+            {"source_text": "海湾城", "display_box": [960, 710, 1055, 736]},
+            {"source_text": "2,460.640 USD", "display_box": [1095, 710, 1230, 736]},
+            {"source_text": "7001 7002 7003 7004 7005 7006 7007 7008", "display_box": [140, 1460, 900, 1490]},
+        ]
+        ctx = PageTextCheckContext(
+            source_texts=[r["source_text"] for r in src_rows],
+            approved_targets=["出口发票", "总计"],
+            source_boxes=src_rows,
+            source_box_page_size=(float(size[0]), float(size[1])),
+            has_ocr_source=True,
+        )
+        self.assertTrue(has_layout_completeness_issues(cand_7col_bad, size, ctx))
+        self.assertFalse(has_layout_completeness_issues(cand_8col_complete, size, ctx))
+
+        img_bad = self._invoice_png_with_boxes(size, (240, 238, 238), cand_7col_bad)
+        img_good = self._invoice_png_with_boxes(size, (244, 248, 244), cand_8col_complete)
+        calls, page, _reviews = self._run_selection_case(
+            outcomes=[img_bad, img_good, img_bad],
+            rows_by_luma=[(243, cand_8col_complete), (0, cand_7col_bad)],
+            src_rows=src_rows,
+            size=size,
+        )
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(
+            page.__dict__["_test_chosen_rgb"],
+            (244, 248, 244),
+            "complete 8-column candidate must beat 7-column garbled/missing-weight candidate",
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

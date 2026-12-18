@@ -1260,6 +1260,311 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
             [],
         )
 
+    def test_duplicate_header_and_two_missing_columns_caught_and_loses_in_rank_score(self) -> None:
+        """I1(a): 译图 7 列且表头重复「数量」（或第 3 列糊字/遮挡）、缺「单位+重量」两列必须检出，并在选版打分中输给完整候选。"""
+        from core.formats.pdf.pdf_image_ocr_patch import (
+            OcrPatchResult,
+            ReviewSpot,
+            candidate_rank_score,
+            check_layout_completeness,
+        )
+
+        size = (1400, 1800)
+        # 虚构 8 列源表：Unit 表头被水印遮挡、Quantity 与 Unit 数据格间距仅 10px（旧逻辑会把原文 8 列误数成 7 列）
+        src_8col_wm_rows = [
+            {"source_text": "Invoice No: 88421009312", "display_box": [780, 200, 1120, 228]},
+            {"source_text": "No", "display_box": [110, 640, 150, 666]},
+            {"source_text": "Description", "display_box": [220, 640, 340, 666]},
+            {"source_text": "Quantity", "display_box": [455, 640, 540, 666]},
+            # Unit 表头被斜水印遮挡，仅数据格 "طن" 可见且紧邻 Quantity 数据格（间距 10px）
+            {"source_text": "Price", "display_box": [685, 640, 755, 666]},
+            {"source_text": "Weight", "display_box": [835, 640, 915, 666]},
+            {"source_text": "Origin", "display_box": [965, 640, 1045, 666]},
+            {"source_text": "Total", "display_box": [1120, 640, 1200, 666]},
+            {"source_text": "1", "display_box": [122, 710, 138, 734]},
+            {"source_text": "Polypropylene Resin", "display_box": [175, 705, 410, 730]},
+            {"source_text": "32 كيس / 48.520 طن", "display_box": [430, 710, 585, 736]},
+            {"source_text": "طن", "display_box": [595, 710, 635, 736]},
+            {"source_text": "50.71 USD", "display_box": [665, 710, 765, 736]},
+            {"source_text": "48520 KG", "display_box": [830, 710, 925, 736]},
+            {"source_text": "Gulf City", "display_box": [960, 710, 1055, 736]},
+            {"source_text": "2,460.640 USD", "display_box": [1095, 710, 1230, 736]},
+        ]
+        src_items = _build_items_from_ocr_rows(src_8col_wm_rows, size)
+
+        # 变体 1：7 列，第 3 列糊字「提量」（未归类），第 4 列「数量」，缺单位与重量；且「数量」下印 64 USD、「单价」下印海湾城
+        red_7col_garbled = [
+            {"source_text": "发票编号：88421009312", "display_box": [780, 200, 1120, 228]},
+            {"source_text": "序号", "display_box": [110, 640, 155, 666]},
+            {"source_text": "货物描述", "display_box": [220, 640, 340, 666]},
+            {"source_text": "提量", "display_box": [460, 640, 520, 666]},
+            {"source_text": "数量", "display_box": [600, 640, 665, 666]},
+            {"source_text": "单价", "display_box": [745, 640, 810, 666]},
+            {"source_text": "产地", "display_box": [910, 640, 975, 666]},
+            {"source_text": "总计", "display_box": [1110, 640, 1190, 666]},
+            {"source_text": "1", "display_box": [122, 710, 138, 734]},
+            {"source_text": "聚丙烯树脂", "display_box": [200, 710, 360, 736]},
+            {"source_text": "32 袋 / 48.520 吨", "display_box": [430, 710, 565, 736]},
+            {"source_text": "64 USD", "display_box": [595, 710, 675, 736]},
+            {"source_text": "海湾城", "display_box": [740, 710, 820, 736]},
+            {"source_text": "城", "display_box": [930, 710, 955, 736]},
+            {"source_text": "2,460.640 USD", "display_box": [1090, 710, 1225, 736]},
+        ]
+        issues_garbled = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_7col_garbled, size), source_size=size, redrawn_size=size
+        )
+        kinds_garbled = {li.kind for li in issues_garbled}
+        self.assertIn("missing_table_column", kinds_garbled, issues_garbled)
+        self.assertIn("misaligned_table_column", kinds_garbled, issues_garbled)
+        col_g = next(li for li in issues_garbled if li.kind == "missing_table_column")
+        self.assertIn("原文 8 列", col_g.summary)
+        self.assertIn("译图仅 7 列", col_g.summary)
+        self.assertIn("重量", col_g.summary)
+
+        # 变体 2：7 列，表头直接重复「数量 | 数量」，缺单位与重量
+        red_7col_dup = [
+            {**r, "source_text": "数量"} if r["source_text"] == "提量" else r for r in red_7col_garbled
+        ]
+        issues_dup = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_7col_dup, size), source_size=size, redrawn_size=size
+        )
+        kinds_dup = {li.kind for li in issues_dup}
+        self.assertIn("duplicate_table_header", kinds_dup, issues_dup)
+        self.assertIn("missing_table_column", kinds_dup, issues_dup)
+        self.assertIn("misaligned_table_column", kinds_dup, issues_dup)
+
+        # 即使完整源表 8 列表头全齐（含 Unit+Weight），译图 8 列但重复「数量」顶替「重量」仍须报 duplicate_table_header
+        full_src_rows, _, _ = _build_synthetic_ar_en_export_invoice()
+        full_src_items = _build_items_from_ocr_rows(full_src_rows, size)
+        issues_full_dup = check_layout_completeness(
+            full_src_items, _build_items_from_ocr_rows(red_7col_dup, size), source_size=size, redrawn_size=size
+        )
+        col_fd = next(li for li in issues_full_dup if li.kind == "missing_table_column")
+        self.assertIn("单位", col_fd.summary)
+        self.assertIn("重量", col_fd.summary)
+        self.assertTrue(any(li.kind == "duplicate_table_header" for li in issues_full_dup), issues_full_dup)
+
+        # candidate_rank_score：带重复表头/错列的残缺候选必须输给结构完整（即使红标条数更多）的候选
+        bad_spots = [
+            ReviewSpot(li.source_label, li.summary, li.summary, li.dst_box, li.kind, severity="error")
+            for li in issues_dup
+        ]
+        bad_res = OcrPatchResult(
+            applied=True,
+            review_spots=bad_spots,
+            review_issues=[{"id": i + 1, "severity": "error"} for i in range(len(bad_spots))],
+        )
+        complete_noisy_res = OcrPatchResult(
+            applied=True,
+            review_spots=[
+                ReviewSpot("（原文无此数字）", f"900{i}", "拆块", kind="extra_number", severity="error")
+                for i in range(8)
+            ],
+            review_issues=[{"id": i + 1, "severity": "error"} for i in range(8)],
+        )
+        self.assertLess(candidate_rank_score(complete_noisy_res), candidate_rank_score(bad_res))
+
+    def test_misaligned_column_content_and_origin_alias_caught(self) -> None:
+        """I1(b): 「来源」列印重量 48520 KG、「总重量」列印产地「海湾城」必须判出错列（即使列数相同也能判出）。"""
+        from core.formats.pdf.pdf_image_ocr_patch import check_layout_completeness
+
+        size = (1400, 1800)
+        # 场景 1：源图 8 列，译图 7 列缺「单位」且「来源」与「总重量」内容互换
+        full_src_rows, _, _ = _build_synthetic_ar_en_export_invoice()
+        full_src_items = _build_items_from_ocr_rows(full_src_rows, size)
+        red_swapped_7col = [
+            {"source_text": "发票编号：88421009312", "display_box": [780, 200, 1120, 228]},
+            {"source_text": "序号", "display_box": [110, 620, 155, 646]},
+            {"source_text": "品名", "display_box": [220, 620, 290, 646]},
+            {"source_text": "数量", "display_box": [410, 620, 480, 646]},
+            {"source_text": "单价", "display_box": [585, 620, 655, 646]},
+            {"source_text": "来源", "display_box": [720, 620, 790, 646]},
+            {"source_text": "总重量", "display_box": [855, 620, 935, 646]},
+            {"source_text": "合计", "display_box": [1015, 620, 1085, 646]},
+            {"source_text": "1", "display_box": [125, 682, 140, 706]},
+            {"source_text": "聚丙烯树脂", "display_box": [185, 682, 340, 706]},
+            {"source_text": "32 袋 / 48.520 吨", "display_box": [385, 682, 520, 706]},
+            {"source_text": "50.71 USD", "display_box": [575, 682, 670, 706]},
+            {"source_text": "48520 KG", "display_box": [705, 682, 810, 706]},
+            {"source_text": "海湾城", "display_box": [860, 682, 935, 706]},
+            {"source_text": "2,460.640 USD", "display_box": [995, 682, 1130, 706]},
+        ]
+        issues = check_layout_completeness(
+            full_src_items, _build_items_from_ocr_rows(red_swapped_7col, size), source_size=size, redrawn_size=size
+        )
+        kinds = {li.kind for li in issues}
+        self.assertIn("missing_table_column", kinds, issues)
+        self.assertIn("misaligned_table_column", kinds, issues)
+        mis = next(li for li in issues if li.kind == "misaligned_table_column")
+        self.assertIn("产地", mis.summary)
+        self.assertIn("重量", mis.summary)
+
+        # 场景 2：源图本身仅 7 列（无 Unit），译图也是 7 列但「来源」印重量、「总重量」印产地 -> 仍须判出 misaligned_table_column
+        src_7col = [r for r in full_src_rows if r["source_text"] not in {"Unit", "طن"}]
+        issues_same_cols = check_layout_completeness(
+            _build_items_from_ocr_rows(src_7col, size),
+            _build_items_from_ocr_rows(red_swapped_7col, size),
+            source_size=size,
+            redrawn_size=size,
+        )
+        self.assertTrue(
+            any(li.kind == "misaligned_table_column" for li in issues_same_cols),
+            issues_same_cols,
+        )
+
+        # 场景 3：源图 8 列但 Unit 表头被水印遮挡（仅正文 طن 可见），译图 7 列缺 Unit 且「来源」「总重量」互换 -> 须同时判出缺列与错列
+        src_8col_unit_wm = [r for r in full_src_rows if r["source_text"] != "Unit"]
+        issues_wm_unit = check_layout_completeness(
+            _build_items_from_ocr_rows(src_8col_unit_wm, size),
+            _build_items_from_ocr_rows(red_swapped_7col, size),
+            source_size=size,
+            redrawn_size=size,
+        )
+        kinds_wm = {li.kind for li in issues_wm_unit}
+        self.assertIn("missing_table_column", kinds_wm, issues_wm_unit)
+        self.assertIn("misaligned_table_column", kinds_wm, issues_wm_unit)
+        col_wm = next(li for li in issues_wm_unit if li.kind == "missing_table_column")
+        self.assertIn("原文 8 列", col_wm.summary)
+        self.assertIn("译图仅 7 列", col_wm.summary)
+
+    def test_source_8col_count_accurate_under_tight_gaps_and_bilingual_headers(self) -> None:
+        """I1(d): 源图 8 列在紧密间距水印遮挡与双语两行表头轻度擦边下均须准确数出 8 列，不得误数成 7 列。"""
+        from core.formats.pdf.pdf_image_ocr_patch import _extract_table_structures
+
+        size = (1400, 1800)
+        # 1) Quantity 与 Unit 表头均被水印遮挡，正文格间距仅 15px（< 旧阈值 0.015 * 1400 = 21px）
+        src_both_occluded = _build_items_from_ocr_rows(
+            [
+                {"source_text": "No", "display_box": [110, 640, 150, 666]},
+                {"source_text": "Description", "display_box": [220, 640, 340, 666]},
+                {"source_text": "Price", "display_box": [685, 640, 755, 666]},
+                {"source_text": "Weight", "display_box": [835, 640, 915, 666]},
+                {"source_text": "Origin", "display_box": [965, 640, 1045, 666]},
+                {"source_text": "Total", "display_box": [1120, 640, 1200, 666]},
+                {"source_text": "1", "display_box": [122, 710, 138, 734]},
+                {"source_text": "Polypropylene Resin", "display_box": [175, 705, 410, 730]},
+                {"source_text": "32 كيس / 48.520 طن", "display_box": [455, 710, 590, 736]},
+                {"source_text": "طن", "display_box": [605, 710, 640, 736]},
+                {"source_text": "50.71 USD", "display_box": [665, 710, 765, 736]},
+                {"source_text": "48520 KG", "display_box": [830, 710, 925, 736]},
+                {"source_text": "Gulf City", "display_box": [960, 710, 1055, 736]},
+                {"source_text": "2,460.640 USD", "display_box": [1095, 710, 1230, 736]},
+            ],
+            size,
+        )
+        t1 = _extract_table_structures(src_both_occluded, src_both_occluded, size[0], size[1])
+        self.assertTrue(t1)
+        self.assertEqual(t1[0][3], 8, f"expected 8 source columns, got {t1[0][3]}")
+
+        # 2) 双语两行表头：阿拉伯文行与英文行纵向轻度交叠 3px，且「الوحدة」与「Unit Price」横向擦边 4px -> 仍须数出 8 列
+        src_bilingual_grazing = _build_items_from_ocr_rows(
+            [
+                {"source_text": "م", "display_box": [115, 610, 145, 636]},
+                {"source_text": "البيان", "display_box": [230, 610, 320, 636]},
+                {"source_text": "الكمية", "display_box": [430, 610, 505, 636]},
+                {"source_text": "وحدة", "display_box": [525, 610, 580, 636]},
+                {"source_text": "السعر", "display_box": [605, 610, 675, 636]},
+                {"source_text": "وزن", "display_box": [745, 610, 815, 636]},
+                {"source_text": "المنشأ", "display_box": [880, 610, 950, 636]},
+                {"source_text": "الإجمالي", "display_box": [1020, 610, 1100, 636]},
+                # 英文第 2 行：y0=633（与上行 y1=636 交叠 3px），Unit Price x0=576（与 وحدة x1=580 擦边 4px）
+                {"source_text": "No", "display_box": [112, 633, 148, 659]},
+                {"source_text": "Description", "display_box": [210, 633, 335, 659]},
+                {"source_text": "Quantity", "display_box": [425, 633, 510, 659]},
+                {"source_text": "Unit", "display_box": [530, 633, 572, 659]},
+                {"source_text": "Unit Price", "display_box": [576, 633, 685, 659]},
+                {"source_text": "Weight", "display_box": [740, 633, 820, 659]},
+                {"source_text": "Origin", "display_box": [880, 633, 955, 659]},
+                {"source_text": "Total", "display_box": [1025, 633, 1095, 659]},
+            ],
+            size,
+        )
+        t2 = _extract_table_structures(src_bilingual_grazing, src_bilingual_grazing, size[0], size[1])
+        self.assertTrue(t2)
+        self.assertEqual(t2[0][3], 8, f"expected 8 bilingual source columns, got {t2[0][3]}")
+
+    def test_complete_8col_variants_and_valid_special_tables_zero_false_positives(self) -> None:
+        """I1(c): 完整 8 列正常页（含「来源」「货物描述」「总重量」、表内合计行、按重量计单价、毛/净重双列、N/A 占位）均须 0 误报。"""
+        from core.formats.pdf.pdf_image_ocr_patch import check_layout_completeness
+
+        size = (1400, 1800)
+        full_src_rows, _, _ = _build_synthetic_ar_en_export_invoice()
+        src_items = _build_items_from_ocr_rows(full_src_rows, size)
+
+        # 1) 完整 8 列（用「货物描述」「总重量」「来源」「总计」）+ 表内底部合计行（合计字样落在产地列）
+        complete_8col_with_summary = [
+            {"source_text": "出口发票", "display_box": [560, 90, 760, 126]},
+            {"source_text": "发票编号：88421009312", "display_box": [840, 160, 1180, 188]},
+            {"source_text": "序号", "display_box": [110, 620, 155, 646]},
+            {"source_text": "货物描述", "display_box": [195, 620, 315, 646]},
+            {"source_text": "数量", "display_box": [395, 620, 465, 646]},
+            {"source_text": "单位", "display_box": [525, 620, 585, 646]},
+            {"source_text": "单价", "display_box": [625, 620, 695, 646]},
+            {"source_text": "总重量", "display_box": [745, 620, 825, 646]},
+            {"source_text": "来源", "display_box": [875, 620, 945, 646]},
+            {"source_text": "总计", "display_box": [1015, 620, 1085, 646]},
+            {"source_text": "1", "display_box": [125, 682, 140, 706]},
+            {"source_text": "聚丙烯树脂", "display_box": [185, 682, 340, 706]},
+            {"source_text": "32 袋 / 48.520 吨", "display_box": [385, 682, 520, 706]},
+            {"source_text": "吨", "display_box": [540, 682, 575, 706]},
+            {"source_text": "50.71 USD/KG", "display_box": [610, 682, 720, 706]},
+            {"source_text": "48520 KG", "display_box": [740, 682, 845, 706]},
+            {"source_text": "海湾城", "display_box": [875, 682, 950, 706]},
+            {"source_text": "2,460.640 USD", "display_box": [1000, 682, 1140, 706]},
+            # 表内合计行：「合计」文字落在「来源」列，不应误报
+            {"source_text": "合计", "display_box": [880, 740, 940, 766]},
+            {"source_text": "2,460.640 USD", "display_box": [1000, 740, 1140, 766]},
+            {"source_text": "毛重：48.520 吨", "display_box": [720, 920, 1010, 946]},
+        ]
+        self.assertEqual(
+            check_layout_completeness(
+                src_items,
+                _build_items_from_ocr_rows(complete_8col_with_summary, size),
+                source_size=size,
+                redrawn_size=size,
+            ),
+            [],
+        )
+
+        # 2) 合法双重量列（Net Weight / Gross Weight -> 净重 / 毛重）+ 合法占位符「免费」 -> 0 误报
+        src_dual_wt = [
+            {"source_text": "Item", "display_box": [120, 620, 260, 646]},
+            {"source_text": "Qty", "display_box": [340, 620, 410, 646]},
+            {"source_text": "Unit Price", "display_box": [480, 620, 580, 646]},
+            {"source_text": "Net Weight", "display_box": [650, 620, 760, 646]},
+            {"source_text": "Gross Weight", "display_box": [820, 620, 945, 646]},
+            {"source_text": "Total", "display_box": [1010, 620, 1090, 646]},
+            {"source_text": "Sample Part", "display_box": [120, 682, 270, 706]},
+            {"source_text": "10 pcs", "display_box": [340, 682, 415, 706]},
+            {"source_text": "Free", "display_box": [495, 682, 555, 706]},
+            {"source_text": "120 KG", "display_box": [660, 682, 745, 706]},
+            {"source_text": "135 KG", "display_box": [835, 682, 920, 706]},
+            {"source_text": "0.00 USD", "display_box": [1005, 682, 1105, 706]},
+        ]
+        red_dual_wt = [
+            {"source_text": "品名", "display_box": [120, 620, 240, 646]},
+            {"source_text": "数量", "display_box": [340, 620, 410, 646]},
+            {"source_text": "单价", "display_box": [480, 620, 560, 646]},
+            {"source_text": "净重", "display_box": [660, 620, 735, 646]},
+            {"source_text": "毛重", "display_box": [835, 620, 910, 646]},
+            {"source_text": "总计", "display_box": [1010, 620, 1090, 646]},
+            {"source_text": "样品件", "display_box": [120, 682, 240, 706]},
+            {"source_text": "10 件", "display_box": [340, 682, 415, 706]},
+            {"source_text": "免费", "display_box": [495, 682, 550, 706]},
+            {"source_text": "120 KG", "display_box": [660, 682, 745, 706]},
+            {"source_text": "135 KG", "display_box": [835, 682, 920, 706]},
+            {"source_text": "0.00 USD", "display_box": [1005, 682, 1105, 706]},
+        ]
+        self.assertEqual(
+            check_layout_completeness(
+                _build_items_from_ocr_rows(src_dual_wt, size),
+                _build_items_from_ocr_rows(red_dual_wt, size),
+                source_size=size,
+                redrawn_size=size,
+            ),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
