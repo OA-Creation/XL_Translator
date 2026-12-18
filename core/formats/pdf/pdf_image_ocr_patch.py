@@ -292,9 +292,9 @@ class ReviewSpot:
 
 @dataclass(frozen=True)
 class LayoutIssue:
-    """确定性版面结构完整度缺陷（缺列、大段区域缺失、汇总行缺失）。"""
+    """确定性版面结构完整度缺陷（缺列、重复表头、列内容错位、大段区域缺失、汇总行缺失）。"""
 
-    kind: str  # "missing_table_column" | "missing_page_region" | "missing_summary_row"
+    kind: str  # "missing_table_column" | "duplicate_table_header" | "misaligned_table_column" | "missing_page_region" | "missing_summary_row"
     source_label: str
     summary: str
     feedback: str
@@ -3258,22 +3258,28 @@ _PAGE_LABEL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-_LAYOUT_SEVERE_KINDS: frozenset[str] = frozenset({"missing_table_column", "missing_page_region"})
+_LAYOUT_SEVERE_KINDS: frozenset[str] = frozenset({"missing_table_column", "duplicate_table_header", "misaligned_table_column", "missing_page_region"})
 _STRUCTURAL_SPOT_KINDS: frozenset[str] = _LAYOUT_SEVERE_KINDS | {"missing_summary_row"}
 _PATCH_FAILED_REASON = "局部替换后二次 OCR 复检仍未检出正确数字"
 _CORE_HEADER_FAMILIES: frozenset[str] = frozenset({"qty", "unit", "weight", "unit_price", "total", "date", "hs_code"})
-_UNIT_PRICE_STRIP_RE = re.compile(r"unit\s*price|prix\s*unitaire|سعر\s*الوحد[ةه]|单价", re.IGNORECASE)
-_TOTAL_COMPOUND_STRIP_RE = re.compile(r"(?:total|gross|net)\s*(?:weight|wt\.?|qty|quantity)|إجمالي\s*(?:الوزن|الكمي[ةه])|总(?:数量|重量?)", re.IGNORECASE)
+_UNIT_PRICE_STRIP_RE = re.compile(r"unit\s*price|prix\s*unitaire|سعر\s*ال?وحد[ةه]|单价", re.IGNORECASE)
+_TOTAL_COMPOUND_STRIP_RE = re.compile(r"(?:total|gross|net)\s*(?:weight|wt\.?|qty|quantity)|إجمالي\s*ال?(?:وزن|كمي[ةه])|总(?:数量|重量?)", re.IGNORECASE)
 _EXTRA_HEADER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("total", re.compile(r"总计|小计|总额|\bsubtotal\b|net\s*total", re.IGNORECASE)),
-    ("unit_price", re.compile(r"^\s*(?:price|价格|prix|السعر)\s*$|\bu\.?\s*price\b", re.IGNORECASE)),
-    ("unit", re.compile(r"\bunits?\b|计量单位|单位|الوحد[ةه]|unit[ée]s?", re.IGNORECASE)),
-    ("weight", re.compile(r"\b(?:wt\.?|g\.?w\.?|n\.?w\.?)\b|公斤|千克|\bmasse\b", re.IGNORECASE)),
-    ("qty", re.compile(r"件数|\bcount\b|\bpcs\b", re.IGNORECASE)),
-    ("origin", re.compile(r"\borigin\b|country\s+of\s+origin|原?产地|国别|المنشأ|\borigine\b", re.IGNORECASE)),
-    ("description", re.compile(r"\bdesc(?:ription)?\b|\bparticulars\b|\bgoods\b|\bproduct\b|品名|货名|商品名称|货物名称|描述|规格|البيان|الوصف|الصنف|d[ée]signation", re.IGNORECASE)),
-    ("serial", re.compile(r"^\s*(?:no\.?|sr\.?\s*no\.?|s\s*/\s*n|item\s*no\.?|n[°o]\.?|#|序号|项号|编号|م)\s*$", re.IGNORECASE)),
+    ("total", re.compile(r"总计|小计|总额|总值|\bsubtotal\b|net\s*total|\bvalue\b|إجمالي|مجموع|القيمة|قيمة", re.IGNORECASE)),
+    ("unit_price", re.compile(r"^\s*(?:price|价格|prix|السعر|سعر)(?:\s*[\(（/][^\)）]{1,12}[\)）]?)?\s*$|\bu\.?\s*price\b|\bprice\s*/\s*unit\b", re.IGNORECASE)),
+    ("unit", re.compile(r"\b(?:units?|u\.?o\.?m\.?|u/m)\b|计量单位|单位|ال?وحد[ةه]|unit[ée]s?", re.IGNORECASE)),
+    ("weight", re.compile(r"\b(?:wt\.?|g\.?w\.?|n\.?w\.?)\b|公斤|千克|\bmasse\b|وزن", re.IGNORECASE)),
+    ("qty", re.compile(r"件数|\bcount\b|\bpcs\b|كمي[ةه]", re.IGNORECASE)),
+    ("origin", re.compile(r"\borigin\b|country\s+of\s+origin|原?产(?:地|国)|国别|来源地?|制造国|ال?منشأ|ال?مصدر|\borigine\b", re.IGNORECASE)),
+    ("description", re.compile(r"\bdesc(?:ription)?\b|\bparticulars\b|\bgoods\b|\bproduct\b|\bcommodity\b|品名|货名|货品|商品名称|货物名称|描述|规格|البيان|الوصف|الصنف|البضاع[ةه]|d[ée]signation", re.IGNORECASE)),
+    ("serial", re.compile(r"^\s*(?:no\.?|sr\.?\s*no\.?|s\s*/\s*n|item\s*no\.?|n[°o]\.?|#|序号|项号|编号|行号|م\.?)\s*$", re.IGNORECASE)),
 )
+_DISTINCT_QUALIFIER_RE = re.compile(r"毛|净|开票|到期|起|止|始|终|发|收|本币|外币|含税|不含税|税前|税后|美元|人民币|欧元|gross|net|tare|issue|due|start|end|from|to|ship|order|tax|local|foreign|usd|eur|cny|kd", re.IGNORECASE)
+_CURRENCY_VALUE_RE = re.compile(r"(?:[$€£¥₹]|(?<![A-Za-z])(?:USD|EUR|GBP|CNY|RMB|JPY|KD|KWD|SAR|AED|QAR|BHD|OMR|CHF|CAD|AUD|HKD|SGD|INR|KRW|TRY|ZAR|EGP|JOD|MAD)(?![A-Za-z])|美元|欧元|英镑|日元|人民币|迪纳尔|第纳尔|里亚尔|迪拉姆|(?<=\d)\s*元(?![件年])|د\.?ك|ر\.?س|د\.?إ)", re.IGNORECASE)
+_WEIGHT_UNIT_VALUE_RE = re.compile(r"(?<![A-Za-z])(?:kgs?|m\.?t\.?|tons?|tonnes?|lbs?)(?![A-Za-z])|公斤|千克|公吨|(?<!\S)吨|(?<=\d)\s*吨|طن|كجم|كيلو", re.IGNORECASE)
+_PER_WEIGHT_RATE_RE = re.compile(r"(?:/|\bper\b|每)\s*(?:kgs?|m\.?t\.?|tons?|tonnes?|lbs?|公斤|千克|公吨|吨|طن|كجم)", re.IGNORECASE)
+_NON_NUMERIC_CELL_OK_RE = re.compile(r"^(?:[-—–/._*]+|n/?a|none|nil|tbd|free|foc|f\.o\.c\.?|incl(?:uded)?|same|as\s+above|negotiable|无|略|免费|赠品|含|已含|同上|待定|面议|另议|不适用)$", re.IGNORECASE)
+_TABLE_SUMMARY_CELL_RE = re.compile(r"^\s*(?:total|subtotal|grand\s*total|合计|总计|小计|总金额)\s*[:：]?\s*$", re.IGNORECASE)
 _HEADER_FAMILY_DISPLAY: dict[str, tuple[str, str]] = {
     "qty": ("数量", "Quantity"), "unit": ("单位", "Unit"), "weight": ("重量", "Weight"),
     "unit_price": ("单价", "Unit Price"), "total": ("合计", "Total"), "date": ("日期", "Date"),
@@ -3304,14 +3310,24 @@ _SUMMARY_ROW_LABEL_RE = re.compile(
 )
 
 
-def _cell_header_families(text: str) -> set[str]:
+def _cell_header_family_positions(text: str) -> dict[str, int]:
     cleaned = unicodedata.normalize("NFKC", str(text or "")).strip()
     if not cleaned:
-        return set()
+        return {}
     no_up, no_tc = _UNIT_PRICE_STRIP_RE.sub(" ", cleaned), _TOTAL_COMPOUND_STRIP_RE.sub(" ", cleaned)
-    fams = {k for k, pat in _LABEL_PATTERNS if k in _CORE_HEADER_FAMILIES and pat.search(no_tc if k == "total" else cleaned)}
-    fams |= {k for k, pat in _EXTRA_HEADER_PATTERNS if pat.search(no_up if k == "unit" else (no_tc if k == "total" else cleaned))}
-    return fams
+    pos: dict[str, int] = {}
+    for k, pat in _LABEL_PATTERNS:
+        if k in _CORE_HEADER_FAMILIES and (m := pat.search(no_tc if k == "total" else cleaned)):
+            pos[k] = min(pos.get(k, m.start()), m.start())
+    for k, pat in _EXTRA_HEADER_PATTERNS:
+        target = no_up if k == "unit" else (no_tc if k == "total" else cleaned)
+        if m := pat.search(target):
+            pos[k] = min(pos.get(k, m.start()), m.start())
+    return pos
+
+
+def _cell_header_families(text: str) -> set[str]:
+    return set(_cell_header_family_positions(text))
 
 
 def _group_horizontal_rows(items: Sequence[OcrItem], img_h: int) -> list[list[OcrItem]]:
@@ -3342,80 +3358,162 @@ def _is_header_cell(item: OcrItem, max_len: int = 32) -> bool:
 
 
 def _header_cell_slots(cell: OcrItem) -> list[tuple[tuple[float, float, float, float], set[str], OcrItem]]:
-    fams = _cell_header_families(cell.text)
+    fam_pos = _cell_header_family_positions(cell.text)
+    fams = set(fam_pos)
     if len(cell.parts) >= 2:
         non_empty = [(pb, pf) for pt, pb in cell.parts if (pf := _cell_header_families(pt))]
         if len(non_empty) >= 2 and len(set().union(*(pf for _, pf in non_empty))) >= 2:
             return [(pb, pf, cell) for pb, pf in non_empty]
     if len(fams) >= 2 and "/" not in cell.text:
+        ordered = sorted(fam_pos, key=lambda f: (fam_pos[f], f))
+        if _RTL_CHAR_RE.search(cell.text) and not re.search(r"[A-Za-z]", cell.text):
+            ordered.reverse()
         x0, y0, x1, y1 = cell.box
-        step = max(1.0, (x1 - x0) / float(len(fams)))
-        return [((x0 + i * step, y0, x0 + (i + 1) * step, y1), {f}, cell) for i, f in enumerate(sorted(fams))]
+        step = max(1.0, (x1 - x0) / float(len(ordered)))
+        return [((x0 + i * step, y0, x0 + (i + 1) * step, y1), {f}, cell) for i, f in enumerate(ordered)]
     return [(cell.box, fams, cell)]
 
 
-def _count_unheaded_body_columns(
-    slots: Sequence[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]], horiz_items: Sequence[OcrItem], img_w: int, img_h: int
-) -> tuple[int, float]:
-    """统计表头下方紧邻数据行中落在表头空隙内的独立列簇数，补回被斜水印遮挡的表头列。"""
+def _can_merge_header_slot(
+    pbox: tuple[float, float, float, float], pf: set[str], sbox: tuple[float, float, float, float], sf: set[str], img_w: int
+) -> bool:
+    x_ov = min(sbox[2], pbox[2]) - max(sbox[0], pbox[0])
+    y_ov = min(sbox[3], pbox[3]) - max(sbox[1], pbox[1])
+    min_w = max(1.0, min(pbox[2] - pbox[0], sbox[2] - sbox[0]))
+    min_h = max(1.0, min(pbox[3] - pbox[1], sbox[3] - sbox[1]))
+    if y_ov >= 0.40 * min_h:
+        return x_ov >= 0.50 * min_w
+    if pf and sf and not (pf & sf):
+        return x_ov >= 0.45 * min_w
+    return x_ov >= 0.35 * min_w or abs((sbox[0] + sbox[2]) * 0.5 - (pbox[0] + pbox[2]) * 0.5) <= 0.02 * img_w
+
+
+def _same_y_band(b1: tuple[float, float, float, float], b2: tuple[float, float, float, float]) -> bool:
+    min_h = max(1.0, min(b1[3] - b1[1], b2[3] - b2[1]))
+    return (min(b1[3], b2[3]) - max(b1[1], b2[1])) >= 0.40 * min_h
+
+
+def _unpack_glued_body_parts(
+    body: Sequence[OcrItem], slots: Sequence[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]], table_w: float, pad: float
+) -> list[OcrItem]:
+    """拆分被行合并按行距粘合的相邻表格单元（保留原始 OCR 子框）。"""
+    out: list[OcrItem] = []
+    for bi in body:
+        if len(bi.parts) < 2:
+            out.append(bi)
+            continue
+        chunks: list[list[tuple[str, tuple[float, float, float, float]]]] = [[bi.parts[0]]]
+        for pt, pb in bi.parts[1:]:
+            prev_t, prev_b = chunks[-1][-1]
+            min_h = max(4.0, min(prev_b[3] - prev_b[1], pb[3] - pb[1]))
+            p_si = next((si for si, s in enumerate(slots) if min(prev_b[2], s[0][2]) - max(prev_b[0], s[0][0]) >= -pad), -1)
+            c_si = next((si for si, s in enumerate(slots) if min(pb[2], s[0][2]) - max(pb[0], s[0][0]) >= -pad), -1)
+            prev_pure_num = bool(_extract_all_number_tokens(prev_t)) and not _norm_label_cmp(prev_t)
+            cur_suffix = bool(_CURRENCY_VALUE_RE.search(f"1 {pt}") or _WEIGHT_UNIT_VALUE_RE.search(f"1 {pt}"))
+            if (
+                (pb[0] - prev_b[2]) >= 0.32 * min_h
+                and not (prev_pure_num and cur_suffix)
+                and (p_si != c_si or (p_si < 0 and abs((pb[0] + pb[2]) * 0.5 - (prev_b[0] + prev_b[2]) * 0.5) >= 0.045 * table_w))
+            ):
+                chunks.append([(pt, pb)])
+            else:
+                chunks[-1].append((pt, pb))
+        if len(chunks) == 1:
+            out.append(bi)
+            continue
+        for ch in chunks:
+            ct = " ".join(t.strip() for t, _ in ch if t.strip())
+            cb = (min(b[0] for _, b in ch), min(b[1] for _, b in ch), max(b[2] for _, b in ch), max(b[3] for _, b in ch))
+            out.append(OcrItem(ct, cb, bi.rotation, _extract_number_tokens(ct), _detect_unit_kind(ct), parts=tuple(ch), origin=bi.origin))
+    return out
+
+
+def _analyze_table_body(
+    slots: Sequence[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]], horiz_items: Sequence[OcrItem], img_w: int, img_h: int, *, unpack_glued: bool = True
+) -> tuple[int, float, list[list[OcrItem]]]:
+    """统计表头下方数据行在表头空隙中的未归列数，并按列槽返回非汇总正文单元格（不吞并紧邻未标头列）。"""
     hx0, hy0, hx1, hy1 = min(s[0][0] for s in slots), min(s[0][1] for s in slots), max(s[0][2] for s in slots), max(s[0][3] for s in slots)
     hh, table_w = max(10.0, hy1 - hy0), max(1.0, hx1 - hx0)
     hdr_boxes = [it.box for _, _, its in slots for it in its]
     max_y = hy1 + min(0.16 * img_h, max(6.0 * hh, 0.08 * img_h))
     raw_body = sorted(
-        (it for it in horiz_items if it.box[1] >= hy1 - 0.25 * hh and (it.box[1] + it.box[3]) * 0.5 <= max_y and (it.box[2] - it.box[0]) <= 0.45 * table_w and hx0 - 0.03 * img_w <= it.box[0] and it.box[2] <= hx1 + 0.03 * img_w and all(_box_overlap_ratio(it.box, hb) < 0.30 for hb in hdr_boxes)),
+        (it for it in horiz_items if it.box[1] >= hy1 - 0.25 * hh and (it.box[1] + it.box[3]) * 0.5 <= max_y and (it.box[2] - it.box[0]) <= 0.45 * table_w and hx0 - 0.14 * table_w <= it.box[0] and it.box[2] <= hx1 + 0.03 * img_w and all(_box_overlap_ratio(it.box, hb) < 0.30 for hb in hdr_boxes)),
         key=lambda it: ((it.box[1] + it.box[3]) * 0.5, it.box[0]),
     )
     body, last_y1 = [], hy1
-    for it in raw_body:
-        if body and (_SUMMARY_ROW_LABEL_RE.search(it.text) or (it.box[1] - last_y1) > 2.5 * hh):
+    for row in _group_horizontal_rows(raw_body, img_h):
+        ry0, ry1 = min(it.box[1] for it in row), max(it.box[3] for it in row)
+        if body and ((ry0 - last_y1) > 2.5 * hh or any(_SUMMARY_ROW_LABEL_RE.search(it.text) or _TABLE_SUMMARY_CELL_RE.match(it.text) for it in row)):
             break
-        body.append(it)
-        last_y1 = max(last_y1, it.box[3])
+        body.extend(row)
+        last_y1 = max(last_y1, ry1)
+    slot_body: list[list[OcrItem]] = [[] for _ in slots]
     if not body:
-        return 0, hy1 + hh
+        return 0, hy1 + hh, slot_body
 
-    envs, pad, assigned = [[s[0][0], s[0][2]] for s in slots], 0.008 * img_w, set()
+    pad = 0.004 * img_w
+    if unpack_glued:
+        body = _unpack_glued_body_parts(body, slots, table_w, pad)
+    slot_centers = [(s[0][0] + s[0][2]) * 0.5 for s in slots]
+    assigned: set[int] = set()
+    for idx, bi in enumerate(body):
+        bx0, _, bx1, _ = bi.box
+        if sum(1 for sc in slot_centers if bx0 <= sc <= bx1) >= 2:
+            assigned.add(idx)
+            continue
+        bxc = (bx0 + bx1) * 0.5
+        matches = [(min(bx1, s[0][2]) - max(bx0, s[0][0]), -abs(bxc - slot_centers[si]), si) for si, s in enumerate(slots) if min(bx1, s[0][2]) - max(bx0, s[0][0]) >= -pad]
+        if matches:
+            assigned.add(idx)
+            slot_body[max(matches)[2]].append(bi)
+
     for _ in range(2):
         for idx, bi in enumerate(body):
             if idx in assigned:
                 continue
             bx0, _, bx1, _ = bi.box
             bxc = (bx0 + bx1) * 0.5
-            matches = [(min(bx1, ex1) - max(bx0, ex0), -abs(bxc - (slots[si][0][0] + slots[si][0][2]) * 0.5), si) for si, (ex0, ex1) in enumerate(envs) if min(bx1, ex1) - max(bx0, ex0) >= -pad]
-            if matches:
-                best_si = max(matches)[2]
+            v_matches = [(min(bx1, ai.box[2]) - max(bx0, ai.box[0]), -abs(bxc - slot_centers[si]), si) for si, items_in_slot in enumerate(slot_body) for ai in items_in_slot if not _same_y_band(bi.box, ai.box) and (min(bx1, ai.box[2]) - max(bx0, ai.box[0])) >= -pad]
+            if v_matches:
                 assigned.add(idx)
-                envs[best_si][0] = max(slots[best_si - 1][0][2] if best_si > 0 else 0.0, min(envs[best_si][0], bx0))
-                envs[best_si][1] = min(slots[best_si + 1][0][0] if best_si + 1 < len(slots) else float(img_w), max(envs[best_si][1], bx1))
+                slot_body[max(v_matches)[2]].append(bi)
 
-    unassigned = sorted((body[i] for i in range(len(body)) if i not in assigned and hx0 <= body[i].box[0] and body[i].box[2] <= hx1 and (body[i].numbers or _extract_single_digit_tokens(body[i].text) or _norm_label_cmp(body[i].text))), key=lambda it: it.box[0])
-    clusters: list[list[float]] = []
+    unassigned = sorted((body[i] for i in range(len(body)) if i not in assigned and (body[i].numbers or _extract_single_digit_tokens(body[i].text) or _norm_label_cmp(body[i].text))), key=lambda it: it.box[0])
+    clusters: list[tuple[float, float, list[OcrItem]]] = []
     for bi in unassigned:
-        if clusters and bi.box[0] <= clusters[-1][1] + 0.015 * img_w:
-            clusters[-1][1] = max(clusters[-1][1], bi.box[2])
+        merged_idx = next((ci for ci, (cx0, cx1, c_items) in enumerate(clusters) if (min(bi.box[2], cx1) - max(bi.box[0], cx0)) >= -pad or (not any(_same_y_band(bi.box, it.box) for it in c_items) and bi.box[0] <= cx1 + 0.012 * img_w and bi.box[2] >= cx0 - 0.012 * img_w)), -1)
+        if merged_idx >= 0:
+            cx0, cx1, c_items = clusters[merged_idx]
+            clusters[merged_idx] = (min(cx0, bi.box[0]), max(cx1, bi.box[2]), [*c_items, bi])
         else:
-            clusters.append([bi.box[0], bi.box[2]])
-    extra_cols = 0
-    for cx0, cx1 in clusters:
+            clusters.append((bi.box[0], bi.box[2], [bi]))
+
+    extra_cols, prev_cxc = 0, -1e9
+    for cx0, cx1, c_items in clusters:
         cxc = (cx0 + cx1) * 0.5
+        if cx1 <= hx0 and "serial" not in slots[0][1] and (hx0 - cx0) <= 0.14 * table_w:
+            if any(it.text.strip() in {"1", "01", "1."} for it in c_items):
+                extra_cols, prev_cxc = extra_cols + 1, cxc
+            continue
+        if cx0 < hx0 or cx1 > hx1:
+            continue
         for si in range(len(slots) - 1):
             lbox, rbox = slots[si][0], slots[si + 1][0]
             if lbox[2] <= cxc <= rbox[0]:
-                if (rbox[0] - lbox[2]) >= 0.055 * table_w and min(abs(cxc - (lbox[0] + lbox[2]) * 0.5), abs(cxc - (rbox[0] + rbox[2]) * 0.5)) >= 0.045 * table_w:
-                    extra_cols += 1
+                if (rbox[0] - lbox[2]) >= 0.045 * table_w and min(abs(cxc - slot_centers[si]), abs(cxc - slot_centers[si + 1])) >= 0.038 * table_w and abs(cxc - prev_cxc) >= 0.038 * table_w:
+                    extra_cols, prev_cxc = extra_cols + 1, cxc
                 break
-    return extra_cols, max(it.box[3] for it in body)
+    return extra_cols, max(it.box[3] for it in body), slot_body
 
 
 def _extract_table_structures(
-    all_items: Sequence[OcrItem], horiz_items: Sequence[OcrItem], img_w: int, img_h: int
-) -> list[tuple[list[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]], set[str], float, int, int, float, float]]:
-    """提取页面表格结构：(列槽列表, 列族集合, 归一化表头 y, 总列数, 补列数, 表头顶 y_norm, 表体底 y_norm)。"""
-    rec_wm = [it for it in all_items if it.is_watermark and it.rotation % 180 == 0 and (it.box[3] - it.box[1]) <= img_h * 0.045 and _is_header_cell(it, 36) and bool(_cell_header_families(it.text)) and not _WATERMARK_KEYWORD_RE.search(it.text)]
+    all_items: Sequence[OcrItem], horiz_items: Sequence[OcrItem], img_w: int, img_h: int, *, unpack_glued: bool = True
+) -> list[tuple[list[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]], set[str], float, int, int, float, float, list[list[OcrItem]]]]:
+    """提取页面表格结构：(列槽列表, 列族集合, 归一化表头 y, 总列数, 补列数, 表头顶 y_norm, 表体底 y_norm, 各列正文格)。"""
+    rec_wm = [it for it in all_items if it.is_watermark and it.rotation % 180 == 0 and (it.box[3] - it.box[1]) <= img_h * 0.045 and _is_header_cell(it, 48) and bool(_cell_header_families(it.text)) and not _WATERMARK_KEYWORD_RE.search(it.text)]
     cand_rows: list[tuple[float, float, list[OcrItem], bool, set[str]]] = []
     for row in _group_horizontal_rows([*horiz_items, *rec_wm], img_h):
-        cells = [it for it in row if _is_header_cell(it, 36)]
+        cells = [it for it in row if _is_header_cell(it, 48)]
         if len(cells) >= 2:
             has_nums = any(it.numbers or _extract_single_digit_tokens(it.text) for it in row)
             rfams = set().union(*(_cell_header_families(c.text) for c in cells))
@@ -3428,28 +3526,146 @@ def _extract_table_structures(
         if not has_nums and i + 1 < len(cand_rows):
             ny0, ny1, ncells, nhas_nums, nfams = cand_rows[i + 1]
             has_num_between = any((it.numbers or _extract_single_digit_tokens(it.text)) and y1 < (it.box[1] + it.box[3]) * 0.5 < ny0 for it in horiz_items)
-            if not nhas_nums and bool(nfams) and 0.0 <= (ny0 - y1) <= 1.3 * max(y1 - y0, ny1 - ny0) and not has_num_between and ((rfams | nfams) & _CORE_HEADER_FAMILIES):
+            if not nhas_nums and bool(nfams) and -0.35 * min(y1 - y0, ny1 - ny0) <= (ny0 - y1) <= 1.3 * max(y1 - y0, ny1 - ny0) and not has_num_between and ((rfams | nfams) & _CORE_HEADER_FAMILIES):
                 cur.extend(ncells)
                 i += 1
         merged_bars.append(cur)
         i += 1
 
-    tables: list[tuple[list[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]], set[str], float, int, int, float, float]] = []
+    tables: list[tuple[list[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]], set[str], float, int, int, float, float, list[list[OcrItem]]]] = []
     for bar in merged_bars:
         slots: list[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]] = []
         for sbox, sf, scell in sorted((slot for c in bar for slot in _header_cell_slots(c)), key=lambda s: s[0][0]):
-            if slots and (min(sbox[2], slots[-1][0][2]) > max(sbox[0], slots[-1][0][0]) or abs((sbox[0] + sbox[2]) * 0.5 - (slots[-1][0][0] + slots[-1][0][2]) * 0.5) <= 0.02 * img_w):
+            if slots and _can_merge_header_slot(slots[-1][0], slots[-1][1], sbox, sf, img_w):
                 pbox, pf, pcells = slots[-1]
-                slots[-1] = ((min(pbox[0], sbox[0]), min(pbox[1], sbox[1]), max(pbox[2], sbox[2]), max(pbox[3], sbox[3])), pf | sf, [*pcells, scell])
+                merged_fams = pf | sf
+                if merged_fams == {"unit", "unit_price"} and len(pcells) == 1 and _cell_header_families(f"{pcells[0].text} {scell.text}") == {"unit_price"}:
+                    merged_fams = {"unit_price"}
+                slots[-1] = ((min(pbox[0], sbox[0]), min(pbox[1], sbox[1]), max(pbox[2], sbox[2]), max(pbox[3], sbox[3])), merged_fams, [*pcells, scell])
             else:
                 slots.append((sbox, set(sf), [scell]))
         if len(slots) < 2:
             continue
         fams = set().union(*(s[1] for s in slots))
         ny = sum((s[0][1] + s[0][3]) * 0.5 for s in slots) / (len(slots) * img_h)
-        unheaded, body_y_max = _count_unheaded_body_columns(slots, horiz_items, img_w, img_h)
-        tables.append((slots, fams, ny, len(slots) + unheaded, unheaded, min(s[0][1] for s in slots) / img_h, body_y_max / img_h))
+        unheaded, body_y_max, slot_body = _analyze_table_body(slots, horiz_items, img_w, img_h, unpack_glued=unpack_glued)
+        tables.append((slots, fams, ny, len(slots) + unheaded, unheaded, min(s[0][1] for s in slots) / img_h, body_y_max / img_h, slot_body))
     return tables
+
+
+def _has_currency_value(text: str) -> bool:
+    return bool(_extract_all_number_tokens(text)) and bool(_CURRENCY_VALUE_RE.search(text))
+
+
+def _has_pure_weight_value(text: str) -> bool:
+    return bool(_extract_all_number_tokens(text)) and bool(_WEIGHT_UNIT_VALUE_RE.search(text)) and not _CURRENCY_VALUE_RE.search(text) and not _PER_WEIGHT_RATE_RE.search(text)
+
+
+def _find_duplicate_table_headers(
+    sslots: Sequence[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]],
+    dslots: Sequence[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]],
+    s_cols: int,
+    d_cols: int,
+    missing_core: Sequence[str],
+) -> list[tuple[str, str, list[OcrItem]]]:
+    """检出译图表头中重复出现的列名或无区分修饰词的重复核心列族（如两列均为「数量」）。"""
+    src_fam_counts: Counter[str] = Counter(f for _, sf, _ in sslots for f in sf)
+    src_text_counts: Counter[str] = Counter(nt for _, _, cs in sslots if (nt := _norm_label_cmp(" ".join(c.text for c in cs))))
+    src_max_repeat = max(src_text_counts.values(), default=1)
+    by_text: dict[str, list[tuple[set[str], list[OcrItem]]]] = {}
+    for _, df, cells in dslots:
+        nt = _norm_label_cmp(" ".join(c.text for c in cells))
+        if nt and (len(nt) >= 2 or df):
+            by_text.setdefault(nt, []).append((df, cells))
+
+    dups: list[tuple[str, str, list[OcrItem]]] = []
+    seen_fams: set[str] = set()
+    for nt, grp in by_text.items():
+        if len(grp) < 2:
+            continue
+        grp_fams = set().union(*(df for df, _ in grp))
+        grp_cells = [c for _, cs in grp for c in cs]
+        if len(grp_fams) == 1:
+            fam = next(iter(grp_fams))
+            if src_fam_counts.get(fam, 0) < len(grp):
+                zh, en = _HEADER_FAMILY_DISPLAY.get(fam, (grp_cells[0].text.strip(), nt))
+                dups.append((zh, en, grp_cells))
+                seen_fams.add(fam)
+        elif not grp_fams and len(grp) > max(src_max_repeat, src_text_counts.get(nt, 0)) and (d_cols <= s_cols or bool(missing_core)):
+            lbl = grp_cells[0].text.strip()
+            dups.append((lbl, lbl, grp_cells))
+
+    for fam in sorted(_CORE_HEADER_FAMILIES - seen_fams):
+        f_slots = [cells for _, df, cells in dslots if df == {fam}]
+        if len(f_slots) < 2 or len(f_slots) <= src_fam_counts.get(fam, 0):
+            continue
+        qual_sets = [{m.group(0).casefold() for m in _DISTINCT_QUALIFIER_RE.finditer(" ".join(c.text for c in cs))} for cs in f_slots]
+        has_distinct_quals = all(qs for qs in qual_sets) and len({frozenset(qs) for qs in qual_sets}) == len(f_slots)
+        if not has_distinct_quals and (d_cols < s_cols or bool(missing_core)):
+            zh, en = _HEADER_FAMILY_DISPLAY.get(fam, (fam, fam))
+            dups.append((zh, en, [c for cs in f_slots for c in cs]))
+    return dups
+
+
+def _find_misaligned_table_columns(
+    sslots: Sequence[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]],
+    s_slot_body: Sequence[Sequence[OcrItem]],
+    sfams: set[str],
+    dslots: Sequence[tuple[tuple[float, float, float, float], set[str], list[OcrItem]]],
+    d_slot_body: Sequence[Sequence[OcrItem]],
+) -> list[tuple[str, str, list[OcrItem]]]:
+    """检出译图表格列内容与表头语义明显矛盾的错列（如重量值落在产地列、产地文字落在单价/重量列、金额落在数量列）。"""
+    src_fam_body: dict[str, list[OcrItem]] = {}
+    for (_, sf, _), s_items in zip(sslots, s_slot_body, strict=True):
+        if len(sf) == 1:
+            src_fam_body.setdefault(next(iter(sf)), []).extend(s_items)
+    src_has_digits = any(_extract_all_number_tokens(it.text) for items in s_slot_body for it in items)
+    weight_empty_neighbor = any(df2 == {"weight"} and not items2 for (_, df2, _), items2 in zip(dslots, d_slot_body, strict=True))
+
+    mismatches: list[tuple[str, str, list[OcrItem]]] = []
+    for (_, df, dcells), d_items in zip(dslots, d_slot_body, strict=True):
+        if len(df) != 1 or not d_items:
+            continue
+        fam = next(iter(df))
+        col_texts = [t for it in d_items if (t := (it.vertical_unit_text or it.text).strip())]
+        if not col_texts:
+            continue
+        joined = " ".join(col_texts)
+        has_digits = any(_extract_all_number_tokens(t) for t in col_texts)
+        has_currency, has_weight = _has_currency_value(joined), _has_pure_weight_value(joined)
+        has_real_text = any(len(_norm_label_cmp(t)) >= 2 and not _NON_NUMERIC_CELL_OK_RE.match(t) for t in col_texts)
+        has_large_or_dec = any(len(_digits_only(tok)) >= 4 or "." in strict_num_key(tok) for t in col_texts for tok in _extract_number_tokens(t))
+        s_items = src_fam_body.get(fam, [])
+        s_joined = " ".join(it.vertical_unit_text or it.text for it in s_items)
+        s_has_digits = any(_extract_all_number_tokens(it.text) for it in s_items) if s_items else src_has_digits
+        box_items = [*dcells, *d_items]
+        if fam == "origin":
+            if has_weight and not (s_joined and _has_pure_weight_value(s_joined)):
+                mismatches.append(("「产地」列错印重量值", "Origin column contains weight value", box_items))
+            elif has_currency and not (s_joined and _has_currency_value(s_joined)):
+                mismatches.append(("「产地」列错印金额/价格", "Origin column contains currency/price value", box_items))
+        elif fam == "qty" and has_currency and not (s_joined and _has_currency_value(s_joined)):
+            mismatches.append(("「数量」列错印金额/价格", "Quantity column contains currency/price value", box_items))
+        elif fam == "unit_price":
+            if has_weight and not weight_empty_neighbor and not (s_joined and _has_pure_weight_value(s_joined)):
+                mismatches.append(("「单价」列错印重量值", "Unit Price column contains weight value", box_items))
+            elif not has_digits and has_real_text and s_has_digits:
+                mismatches.append(("「单价」列错印非数字文字", "Unit Price column contains non-numeric text", box_items))
+        elif fam == "weight":
+            if has_currency and not (s_joined and _has_currency_value(s_joined)):
+                mismatches.append(("「重量」列错印金额/价格", "Weight column contains currency/price value", box_items))
+            elif not has_digits and has_real_text and s_has_digits:
+                mismatches.append(("「重量」列错印非数字文字", "Weight column contains non-numeric text", box_items))
+        elif fam == "total":
+            if has_weight and "weight" in sfams and not (s_joined and _has_pure_weight_value(s_joined)):
+                mismatches.append(("「合计」列错印重量值", "Total column contains weight value", box_items))
+            elif not has_digits and has_real_text and s_has_digits:
+                mismatches.append(("「合计」列错印非数字文字", "Total column contains non-numeric text", box_items))
+        elif fam == "unit" and (has_currency or has_large_or_dec):
+            s_has_large = bool(s_joined) and (_has_currency_value(s_joined) or any(len(_digits_only(tok)) >= 4 or "." in strict_num_key(tok) for tok in _extract_number_tokens(s_joined)))
+            if not s_has_large:
+                mismatches.append(("「单位」列错印数值/金额", "Unit column contains numeric/currency value", box_items))
+    return mismatches
 
 
 def _extract_identifying_num_keys(text: str, label_key: str = "") -> list[str]:
@@ -3493,11 +3709,11 @@ def check_layout_completeness(
         return []
     issues: list[LayoutIssue] = []
 
-    # 1. 表格缺列检测（含水印遮挡表头的数据行补列、双语两行表头归并、合并多列表头拆分）
-    src_tables = _extract_table_structures(source_items, src_horiz, src_w, src_h)
-    dst_tables = _extract_table_structures(redrawn_items, dst_horiz, dst_w, dst_h)
+    # 1. 表格缺列、重复表头与列内容错位检测（含水印遮挡表头的数据行补列、双语两行表头归并、合并多列表头拆分）
+    src_tables = _extract_table_structures(source_items, src_horiz, src_w, src_h, unpack_glued=True)
+    dst_tables = _extract_table_structures(redrawn_items, dst_horiz, dst_w, dst_h, unpack_glued=False)
     src_table_y_ranges: list[tuple[float, float]] = []
-    for sslots, sfams, sny, s_cols, _s_unh, s_top, s_bot in src_tables:
+    for sslots, sfams, sny, s_cols, s_unh, s_top, s_bot, s_slot_body in src_tables:
         if s_cols < 4 or len(sslots) < 3 or len(sfams & _CORE_HEADER_FAMILIES) < 2:
             continue
         src_table_y_ranges.append((s_top, s_bot))
@@ -3506,23 +3722,33 @@ def check_layout_completeness(
         if not near_dst:
             issues.append(LayoutIssue("missing_table_column", f"表格表头（原文 {s_cols} 列）", f"译图缺少整行表格表头（原文 {s_cols} 列），建议单页重译", f"Preserve the full {s_cols}-column table header and every column from the source page.", s_row_box, _proportional_box(s_row_box, source_size, redrawn_size) if s_row_box else None))
             continue
-        dslots, dfams, _, d_cols, d_unh, _, _ = max(near_dst, key=lambda t: (len(sfams & t[1]), t[3], -abs(t[2] - sny)))
+        dslots, dfams, _, d_cols, d_unh, _, _, d_slot_body = max(near_dst, key=lambda t: (len(sfams & t[1]), t[3], -abs(t[2] - sny)))
         missing_core = sorted((sfams & _CORE_HEADER_FAMILIES) - dfams)
         missing_all = sorted(sfams - dfams)
         unclassified_d = sum(1 for _, df, _ in dslots if not df)
-        if (d_cols < s_cols and (missing_core or d_cols <= s_cols - 2)) or (missing_core and unclassified_d == 0 and d_unh == 0):
+        d_row_box = _union_box([it for _, _, its in dslots for it in its])
+        if (d_cols < s_cols and (missing_core or d_cols <= s_cols - 2 or (s_unh > 0 and d_unh == 0 and unclassified_d == 0))) or (missing_core and len(missing_core) > (unclassified_d + d_unh)):
             shown = missing_core or missing_all
             zh_n = "、".join(_HEADER_FAMILY_DISPLAY.get(k, (k, k))[0] for k in shown)
             en_n = ", ".join(_HEADER_FAMILY_DISPLAY.get(k, (k, k))[1] for k in shown)
             s_box = _union_box([it for _, f, its in sslots if f & set(shown) for it in its]) or s_row_box
-            d_box = _union_box([it for _, _, its in dslots for it in its])
             if d_cols < s_cols:
                 src_lbl = f"表格结构（原文 {s_cols} 列，含「{zh_n}」列）" if zh_n else f"表格结构（原文 {s_cols} 列）"
                 summary = f"表格缺少「{zh_n}」列（原文 {s_cols} 列，译图仅 {d_cols} 列），建议单页重译" if zh_n else f"表格列数残缺（原文 {s_cols} 列，译图仅 {d_cols} 列），建议单页重译"
                 fb = f"Preserve all {s_cols} table columns from the source page; restore the missing {en_n} column (currently only {d_cols} columns)." if en_n else f"Preserve all {s_cols} table columns from the source page (currently only {d_cols} columns)."
             else:
                 src_lbl, summary, fb = f"表格结构（含「{zh_n}」列）", f"表格缺少「{zh_n}」列，建议单页重译", f"Restore the missing {en_n} column in the table from the source page."
-            issues.append(LayoutIssue("missing_table_column", src_lbl, summary, fb, s_box, d_box))
+            issues.append(LayoutIssue("missing_table_column", src_lbl, summary, fb, s_box, d_row_box))
+
+        if dups := _find_duplicate_table_headers(sslots, dslots, s_cols, d_cols, missing_core):
+            dup_zh, dup_en = "、".join(dict.fromkeys(z for z, _, _ in dups)), ", ".join(dict.fromkeys(e for _, e, _ in dups))
+            dup_box = _union_box([c for _, _, cs in dups for c in cs]) or d_row_box
+            issues.append(LayoutIssue("duplicate_table_header", f"表格表头（重复「{dup_zh}」列）", f"表格表头重复出现「{dup_zh}」列，建议单页重译", f"Remove the duplicate '{dup_en}' table column header and restore all {s_cols} distinct columns from the source page.", s_row_box, dup_box))
+
+        if mismatches := _find_misaligned_table_columns(sslots, s_slot_body, sfams, dslots, d_slot_body):
+            zh_m, en_m = "；".join(dict.fromkeys(z for z, _, _ in mismatches[:3])), "; ".join(dict.fromkeys(e for _, e, _ in mismatches[:3]))
+            mis_box = _union_box([it for _, _, its in mismatches for it in its]) or d_row_box
+            issues.append(LayoutIssue("misaligned_table_column", "表格列内容错位", f"表格列内容与表头不符（{zh_m}），建议单页重译", f"Fix misaligned table columns ({en_m}) so every value sits directly under its matching column header.", s_row_box, mis_box))
 
     # 2. 页面 5 等高垂向条带大段缺失检测
     flagged_bands: set[int] = set()
