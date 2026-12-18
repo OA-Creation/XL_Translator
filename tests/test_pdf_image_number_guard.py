@@ -1725,5 +1725,85 @@ class UnitFrequencyAndDateFieldGuardTests(unittest.TestCase):
         self.assertEqual([sp for sp in spots if sp.kind in {"missing_unit_value", "date_mismatch"}], [])
 
 
+class WrittenNumberAndSealDateGuardTests(unittest.TestCase):
+    """汉字/大写金额、辅币分式、「+」号位置与公章下签发日期的核对（全虚构样本）。"""
+
+    _mk_item = staticmethod(UnitFrequencyAndDateFieldGuardTests._mk_item)
+
+    def _spots(self, src_items, dst_items, *, source_texts=None):
+        from core.formats.pdf.pdf_image_ocr_patch import find_unverified_printed_numbers
+
+        return find_unverified_printed_numbers(
+            source_texts=[it.text for it in src_items] if source_texts is None else source_texts,
+            source_items=src_items,
+            redrawn_items=dst_items,
+            img_size=(1200, 1600),
+            source_size=(1200, 1600),
+        )
+
+    def test_capital_amount_and_subunit_fraction_count_as_present(self) -> None:
+        src = "Two Thousand Seven Hundred Thirty-Six Dirhams and 450/1000 Fils only. Total 2,736.450\nفلس 1000/450 درهم"
+        dst = "贰仟柒佰叁拾陆迪拉姆零肆佰伍拾菲尔斯整 总计 2,736.450\n二千七百三十六迪拉姆四百五十菲尔斯"
+        self.assertEqual(compare_numbers(src, dst, page_level=True), ([], []))
+
+    def test_subunit_fraction_with_dropped_numerator_is_still_missing(self) -> None:
+        missing, _ = compare_numbers("Total 2,736.450 and 45/100 cents", "总计 2,736.450", page_level=True)
+        self.assertEqual(sorted(missing), ["100", "45"])
+
+    def test_chinese_amount_with_dropped_digits_is_flagged(self) -> None:
+        src = [self._mk_item("Total 2,736.450 AED", (700.0, 600.0, 1000.0, 630.0))]
+        dst = [
+            self._mk_item("贰仟柒佰叁迪拉姆零肆佰伍拾菲尔斯整", (100.0, 600.0, 600.0, 630.0)),
+            self._mk_item("金额（二千七百三十迪拉姆）", (100.0, 700.0, 600.0, 730.0)),
+            self._mk_item("总计 2,736.450 迪拉姆（贰仟柒佰叁拾陆）", (700.0, 600.0, 1000.0, 630.0)),
+            self._mk_item("三百名员工，两千克样品", (100.0, 800.0, 600.0, 830.0)),
+        ]
+        hits = [(sp.source_value, sp.printed_value) for sp in self._spots(src, dst) if sp.kind == "unverified_number"]
+        self.assertEqual(hits, [("2736", "贰仟柒佰叁"), ("2736", "二千七百三十")])
+
+    def test_capital_amount_with_non_numeral_char_in_digit_slot_is_flagged(self) -> None:
+        src = [self._mk_item("Total 2,736.450 AED", (700.0, 600.0, 1000.0, 630.0))]
+        dst = [
+            self._mk_item("贰仟钦佰叁拾陆迪拉姆整", (100.0, 600.0, 600.0, 630.0)),
+            self._mk_item("总计 2,736.450（贰仟柒佰叁拾陆）", (700.0, 600.0, 1000.0, 630.0)),
+        ]
+        hits = [(sp.source_value, sp.printed_value) for sp in self._spots(src, dst) if sp.kind == "unverified_number"]
+        self.assertEqual(hits, [("2736", "贰仟钦佰叁拾陆")])
+
+    def test_plus_sign_moved_to_end_of_phone_number_is_flagged(self) -> None:
+        src = [self._mk_item("Tel: +971 501234567", (100.0, 300.0, 500.0, 330.0))]
+        bad = self._spots(src, [self._mk_item("电话: 971 501234567+", (100.0, 300.0, 500.0, 330.0))])
+        self.assertEqual([(sp.source_value, sp.printed_value) for sp in bad], [("+971 501234567", "971 501234567+")])
+        self.assertEqual(self._spots(src, [self._mk_item("电话: +971 501234567", (100.0, 300.0, 500.0, 330.0))]), [])
+
+    def _seal_page(self, dst_issue_items):
+        src = [
+            self._mk_item("检验结束日期", (100.0, 500.0, 300.0, 530.0)),
+            self._mk_item("2024-03-08", (400.0, 500.0, 600.0, 530.0)),
+            self._mk_item("检验检测专用章", (700.0, 1240.0, 950.0, 1280.0)),
+        ]
+        dst = [
+            self._mk_item("Inspection End", (100.0, 500.0, 300.0, 530.0)),
+            self._mk_item("2024-03-08", (400.0, 500.0, 600.0, 530.0)),
+            self._mk_item("Inspection & Testing Seal", (700.0, 1240.0, 950.0, 1280.0)),
+            *dst_issue_items,
+        ]
+        return [sp for sp in self._spots(src, dst) if sp.kind == "date_mismatch"]
+
+    def test_issue_date_under_seal_copied_from_other_field_is_flagged(self) -> None:
+        spots = self._seal_page([self._mk_item("Date of Issue: 2024-03-08", (600.0, 1200.0, 900.0, 1230.0))])
+        self.assertEqual([sp.printed_value for sp in spots], ["2024-03-08"])
+
+    def test_issue_date_cut_to_stray_digit_by_seal_is_flagged(self) -> None:
+        spots = self._seal_page([
+            self._mk_item("Date of Issue", (500.0, 1200.0, 680.0, 1230.0)),
+            self._mk_item("2", (900.0, 1200.0, 915.0, 1230.0)),
+        ])
+        self.assertEqual([sp.printed_value for sp in spots], ["2"])
+
+    def test_unverifiable_but_distinct_issue_date_is_not_flagged(self) -> None:
+        self.assertEqual(self._seal_page([self._mk_item("Date of Issue: 2024-03-15", (600.0, 1200.0, 900.0, 1230.0))]), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

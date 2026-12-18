@@ -21,7 +21,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from core.formats.pdf.pdf_vector.common import MONTHS, _ARABIC_DIGITS, normalize_cn_dates, normalize_dates
-from core.residual_classifier import missing_number_tokens
+from core.residual_classifier import chinese_numeral_values, missing_number_tokens
 
 PDF_QC_NUMBER_MISMATCH = "number_mismatch"
 PDF_QC_UNIT_MISMATCH = "unit_mismatch"
@@ -40,6 +40,22 @@ _SPELLED_NUMBER_RE = re.compile(
     r"واحد|اثنان|اثنين|ثلاثة|أربعة|خمسة|ستة|سبعة|ثمانية|تسعة|عشرة|مائة|مئة|ألف|الف)(?![A-Za-z])",
     re.IGNORECASE,
 )
+
+
+# 中文大写金额字（壹贰叁…拾佰仟萬）→ 小写汉字数字，交给 residual_classifier.chinese_numeral_values 解析
+_CN_CAPITAL_NUM_TABLE = str.maketrans("壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬億", "一二二三三四五六六七八九十百千万亿")
+_CN_AMOUNT_RUN_RE = re.compile(
+    r"[零〇一二两三四五六七八九十壹贰貳叁參肆伍陆陸柒捌玖拾]"
+    r"[零〇一二两三四五六七八九十百千万亿壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬億]*"
+)
+_CN_AMOUNT_UNIT_CHARS = frozenset("十百千万亿拾佰仟萬億")
+# 金额小数部分的分式写法（如 "810/1000 Fils"、"45/100 dollars"）：分母只是辅币进位，不是独立数字
+_SUBUNIT_FRACTION_RE = re.compile(r"(?<![\d.,])(\d{1,4})\s*/\s*(\d{1,4})(?![\d.,])")
+
+
+def cn_amount_values(text: str) -> list[int]:
+    """译文里用汉字小写或中文大写金额（如「壹仟玖佰伍拾伍」「一千九百五十五」）写的整数。"""
+    return chinese_numeral_values(str(text or "").translate(_CN_CAPITAL_NUM_TABLE))
 
 
 def normalize_for_numbers(text: str) -> str:
@@ -236,6 +252,24 @@ def _reconcile_comma_list_spacing(
     return missing, extra
 
 
+def _drop_spelled_subunit_fractions(missing: list[str], src: str, dst: str, dst_keys: set[str]) -> list[str]:
+    """原文金额尾数写成分式（810/1000 Fils，阿拉伯文行里也可能是 1000/810），译图把分子写成数字、
+    汉字/大写金额（八百一十 / 捌佰壹拾）或小数位（1,955.810）时，分子和分母（100/1000）都不算缺失。"""
+    if not missing:
+        return missing
+    cn_vals = set(cn_amount_values(dst))
+    drop: set[str] = set()
+    for m in _SUBUNIT_FRACTION_RE.finditer(src):
+        a, b = m.group(1), m.group(2)
+        num, den = (b, a) if a in {"100", "1000"} and int(b) < int(a) else (a, b)
+        if den not in {"100", "1000"}:
+            continue
+        nk = num.lstrip("0") or "0"
+        if nk in dst_keys or int(num) in cn_vals or re.search(rf"\d\.{re.escape(num)}(?!\d)", dst):
+            drop.update({nk, den})
+    return [tok for tok in missing if strict_num_key(tok) not in drop]
+
+
 def compare_numbers(
     source_text: str,
     target_text: str,
@@ -251,7 +285,8 @@ def compare_numbers(
     """
     src = normalize_for_numbers(source_text)
     dst = normalize_for_numbers(target_text)
-    missing = missing_number_tokens(src, dst)
+    # 全页核对时译图的中文大写金额（捌佰壹拾）与汉字小写数（八百一十）一样抵掉同值原文数字
+    missing = missing_number_tokens(src, dst.translate(_CN_CAPITAL_NUM_TABLE) if page_level else dst)
     extra = missing_number_tokens(dst, src)
     missing, extra = _append_strict_decimal_int_diffs(missing, extra, src, dst)
     missing, extra = _reconcile_concatenated_tokens(missing, extra, src, dst, page_level=page_level)
@@ -278,7 +313,9 @@ def compare_numbers(
     # 用 strict_num_key 区分小数与整数（22.735 ≠ 22735），确保 22735→22738、7027185045→702718504 等必抓。
     src_keys = _strict_num_key_set(src)
     dst_keys = _strict_num_key_set(dst)
-    missing_sig = [tok for tok in dict.fromkeys(missing_sig) if strict_num_key(tok) not in dst_keys]
+    missing_sig = _drop_spelled_subunit_fractions(
+        [tok for tok in dict.fromkeys(missing_sig) if strict_num_key(tok) not in dst_keys], src, dst, dst_keys
+    )
     extra_sig = [tok for tok in dict.fromkeys(extra_sig) if strict_num_key(tok) not in src_keys]
     if not missing_sig and extra_sig and _SPELLED_NUMBER_RE.search(source_text):
         extra_sig = [
@@ -1232,7 +1269,7 @@ _Box4 = tuple[float, float, float, float]
 
 @dataclass(frozen=True)
 class UnitOrDateMismatch:
-    kind: str  # "missing_unit_value" | "date_mismatch"
+    kind: str  # "missing_unit_value" | "date_mismatch" | "unverified_number"（汉字金额错数）
     source_value: str
     printed_value: str
     reason: str
@@ -1409,6 +1446,56 @@ def find_missing_unit_and_cell_numbers(*, source_texts: Sequence[str], source_it
     return mismatches
 
 
+_CN_UNIT_WORD_AFTER = "克米瓦伏帕牛焦卡赫分"
+_CN_CAPITAL_GARBLED_RE = re.compile(r"[零壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬]*[壹贰貳叁參肆伍陆陸柒捌玖][仟佰拾萬]([^\s\d零壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬億])[仟佰拾][零壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬]*")
+_LEADING_PLUS_PHONE_RE = re.compile(r"\+\s*(\d[\d \-]{5,}\d)(?!\d)")
+_TRAILING_PLUS_PHONE_RE = re.compile(r"(?<![\d+])(\d[\d \-]{5,}\d)\s*\+(?![\s\-]*\d)")
+
+
+def find_written_number_mismatches(*, source_texts: Sequence[str], source_items: Sequence[Any], redrawn_items: Sequence[Any]) -> list[UnitOrDateMismatch]:
+    """译图写法层面的数字错：汉字/大写金额与原文数值不符，电话号码的「+」号挪到末尾。
+
+    汉字小写或中文大写写出的金额（>=100）逐个与原文数值核对：
+
+    原文没有这个值、却有位数相近且前两位相同的数时判为错数（如原文 1,955.810，译图「壹仟玖佰伍」=1905、
+    「一千九百五十」=1950，即漏写了「拾伍」「五」）；与原文数值毫不相干的汉字数不报，避免误报。
+    """
+    src_vals: dict[int, _Box4 | None] = {}
+    for txt, box in (*((t, None) for t in source_texts), *((str(getattr(it, "text", "") or ""), it.box) for it in source_items if not getattr(it, "is_watermark", False))):
+        norm = normalize_for_numbers(txt)
+        vals = [*cn_amount_values(norm), *(int(p) for m in _RAW_NUM_TOKEN_RE.finditer(norm) for p in strict_num_key(m.group(0)).split(".") if p.isdigit())]
+        for v in vals:
+            if src_vals.get(v) is None:
+                src_vals[v] = box
+    refs = sorted((str(v) for v in src_vals if v >= 100), key=len, reverse=True)
+    out: list[UnitOrDateMismatch] = []
+    for it in redrawn_items:
+        text = str(getattr(it, "text", "") or "")
+        if getattr(it, "is_watermark", False) or not text:
+            continue
+        for m in _CN_AMOUNT_RUN_RE.finditer(text):
+            run = m.group(0)
+            if not (_CN_AMOUNT_UNIT_CHARS & set(run)) or (run[-1] in "千百" and text[m.end():m.end() + 1] in _CN_UNIT_WORD_AFTER):
+                continue
+            if len(vals := cn_amount_values(run)) != 1 or (v := vals[0]) < 100 or v in src_vals:
+                continue
+            vs = str(v)
+            if (near := next((r for r in refs if abs(len(r) - len(vs)) <= 1 and r[:2] == vs[:2]), None)) is not None and not any(o.printed_value == run for o in out):
+                out.append(UnitOrDateMismatch("unverified_number", near, run, f"译图汉字/大写金额「{run}」（= {v}）与原文数值 {near} 不一致，疑似漏写或改动数位", it.box, src_vals.get(int(near))))
+        # 大写金额里一个数位被写成别的字（壹仟钦佰伍拾伍）：译图读不出金额
+        for m in _CN_CAPITAL_GARBLED_RE.finditer(text):
+            fixed = next((v for d in "壹贰叁肆伍陆柒捌玖" for v in cn_amount_values(m.group(0).replace(m.group(1), d)) if v in src_vals and v >= 100), None)
+            out.append(UnitOrDateMismatch("unverified_number", str(fixed) if fixed is not None else "（原文金额）", m.group(0), f"译图大写金额「{m.group(0)}」里的「{m.group(1)}」不是数字，金额无法读出" + (f"（原文 {fixed}）" if fixed is not None else ""), it.box, src_vals.get(fixed) if fixed is not None else None))
+    # 国际电话的「+」跑到号码末尾（原文 +966 565659839 → 译图 966 565659839+）：数字都对，号码却拨不通
+    src_join = "\n".join(normalize_for_numbers(t) for t in (*source_texts, *(str(getattr(it, "text", "") or "") for it in source_items)))
+    for it in redrawn_items:
+        for m in _TRAILING_PLUS_PHONE_RE.finditer(normalize_for_numbers(str(getattr(it, "text", "") or ""))):
+            digits = _digits_only(m.group(1))
+            if any(_digits_only(sm.group(1)) == digits for sm in _LEADING_PLUS_PHONE_RE.finditer(src_join)) and not any(_digits_only(sm.group(1)) == digits for sm in _TRAILING_PLUS_PHONE_RE.finditer(src_join)):
+                out.append(UnitOrDateMismatch("unverified_number", f"+{m.group(1).strip()}", m.group(0).strip(), f"译图电话号码的「+」号位置与原文不同（原文 +{m.group(1).strip()}，译图 {m.group(0).strip()}）", it.box, None))
+    return out
+
+
 # ── 日期字段完整性与组件核对（印章下日期照查，印章环字豁免） ───────────────────
 _MONTH_ALT = "|".join(sorted(map(re.escape, MONTHS), key=len, reverse=True))
 _DATE_LABEL_RE = re.compile(r"签发日期|批准日期|检测日期|检验日期|报告日期|发证日期|出报告日期|到样日期|抽样日期|生产日期|检验开始日期|检验结束日期|签发日|日期|date\s+of\s+issue|issue\s+date|date\s+issued|report\s+date|test\s+date|inspection\s+(?:start|end)?\s*date|sample\s+receipt\s+date|production\s+date|invoice\s+date|\bdate\b|date\s+d['’]?[ée]mission|تاريخ", re.IGNORECASE)
@@ -1581,4 +1668,34 @@ def find_date_field_mismatches(*, source_texts: Sequence[str], source_items: Seq
     for pi, (dpd, dbox, _) in enumerate(dst_part):
         if pi not in used_part and (occ := next((ob for _, ob in src_occ_rows if abs(_ny(ob, sh) - _ny(dbox, dh)) <= 0.18), None)) is not None:
             mismatches.append(UnitOrDateMismatch("date_mismatch", "（签发日期）", dpd.raw[:48], f"译图签发日期不完整，缺少月或日（译图 {dpd.raw[:32]}）", dbox, occ))
+    # 公章压住的签发日期：原文常被印章盖得预读和本地识别都读不出，只能按译图核：
+    # 签发日期抄成了本页别的字段的日期（译图比原文多一处同一日期），或只剩零散数字、没有完整日期
+    src_rows_by_date = [(spd, rt) for rt, _ in src_rows for spd in parse_dates_from_text(rt) if spd.is_full()]
+    for value, ibox in _issue_date_value_rows(redrawn_items, redrawn_size) if src_full else ():
+        if any(m.box_px is not None and _ov4(ibox, m.box_px) >= 0.45 for m in mismatches):
+            continue
+        if pds := [pd for pd in parse_dates_from_text(value) if pd.is_full()]:
+            dpd = pds[0]
+            n_src, n_dst = sum(1 for spd, _ in src_full if spd.matches(dpd)), sum(1 for d, _, _ in dst_full if d.matches(dpd))
+            if 0 < n_src < n_dst and not any(spd.matches(dpd) and _ISSUE_DATE_LABEL_RE.search(rt) for spd, rt in src_rows_by_date):
+                disp = dpd.canonical_display()
+                mismatches.append(UnitOrDateMismatch("date_mismatch", "（签发日期，原文被印章遮挡）", disp, f"译图签发日期 {disp} 与本页其它字段的日期相同（原文该日期只出现 {n_src} 处，译图 {n_dst} 处），疑似抄错，请对照原文核对签发日期", ibox, None))
+        elif not parse_dates_from_text(value) and DIGITS_ONLY_RE.search(normalize_for_numbers(value)):
+            shown = " ".join(DIGITS_ONLY_RE.findall(normalize_for_numbers(value)))[:24]
+            mismatches.append(UnitOrDateMismatch("date_mismatch", "（签发日期，原文被印章遮挡）", shown, f"译图签发日期不完整（译图只印出「{shown}」），请对照原文核对年、月、日", ibox, None))
     return mismatches
+
+
+def _issue_date_value_rows(items: Sequence[Any], img_size: tuple[int, int]) -> list[tuple[str, _Box4]]:
+    """译图每个「签发日期 / Date of Issue」标签与其同一行右侧文字（印章常把标签和日期隔开成几个框）。"""
+    img_w = max(1, img_size[0])
+    flat = [it for it in items if not getattr(it, "is_watermark", False) and int(getattr(it, "rotation", 0)) % 180 == 0 and str(getattr(it, "text", "") or "").strip()]
+    out: list[tuple[str, _Box4]] = []
+    for it in flat:
+        if (m := _ISSUE_DATE_LABEL_RE.search(txt := str(it.text))) is None:
+            continue
+        h, yc = max(4.0, float(it.box[3]) - float(it.box[1])), (float(it.box[1]) + float(it.box[3])) * 0.5
+        right = sorted((o for o in flat if o is not it and abs((float(o.box[1]) + float(o.box[3])) * 0.5 - yc) <= 0.6 * h and float(it.box[2]) - h <= float(o.box[0]) <= float(it.box[2]) + 0.4 * img_w), key=lambda o: float(o.box[0]))
+        boxes = [it.box, *(o.box for o in right)]
+        out.append((" ".join([txt[m.end():], *(str(o.text) for o in right)]), (min(float(b[0]) for b in boxes), min(float(b[1]) for b in boxes), max(float(b[2]) for b in boxes), max(float(b[3]) for b in boxes))))
+    return out
