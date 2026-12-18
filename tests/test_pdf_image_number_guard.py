@@ -283,6 +283,93 @@ class DigitPreservationTests(unittest.TestCase):
                 missing, extra = compare_numbers(src, dst, page_level=True)
                 self.assertEqual((missing, extra), ([], []))
 
+    def test_chinese_character_date_reconciles_exact_and_flags_wrong_day(self) -> None:
+        self.assertEqual(
+            compare_numbers("签发日期：二〇二五年七月十六日", "Issue Date: July 16, 2025", page_level=True),
+            ([], []),
+        )
+        self.assertEqual(
+            compare_numbers("签发日期：二〇二五年七月十六日", "Issue Date: July 16, 2025", page_level=False),
+            ([], []),
+        )
+        missing, extra = compare_numbers(
+            "签发日期：二〇二五年七月十六日",
+            "Issue Date: July 11, 2025",
+            page_level=True,
+        )
+        self.assertIn("16", missing)
+        self.assertIn("11", extra)
+
+    def test_space_split_number_reconciliation_requires_same_line_adjacent_order(self) -> None:
+        # 紧邻同行同序空格拆分对账通过（含小数与 3–4 位整数，及拆出项已出现在别处导致 extra 为空的场景）
+        self.assertEqual(compare_numbers("Spec A 4.010", "Spec A 4.0 10", page_level=True), ([], []))
+        self.assertEqual(compare_numbers("Spec A 4.010", "Spec A 4.0 10", page_level=False), ([], []))
+        self.assertEqual(compare_numbers("Type B 410 req", "Type B 4 10 req", page_level=True), ([], []))
+        self.assertEqual(compare_numbers("Type B 410 req", "Type B 4 10 req", page_level=False), ([], []))
+        self.assertEqual(
+            compare_numbers(
+                "Spec A 4.010\nThickness 4.0\nLength 10",
+                "Spec A 4.0 10\nThickness 4.0\nLength 10",
+                page_level=True,
+            ),
+            ([], []),
+        )
+
+        # 跨行、倒序、不紧邻均不得对账，必须继续报缺
+        for src, dst in (
+            ("Spec A 4.010", "Spec A 4.0\n10"),
+            ("Spec A 4.010", "Spec A 10 4.0"),
+            ("Spec A 4.010", "Spec A 4.0 mm 10"),
+            ("Type B 410", "Type B 4\n10"),
+            ("Type B 410", "Type B 10 4"),
+            ("Type B 410", "Type B 4 mm 10"),
+            ("Spec A 4.010", "Spec A 4.020"),
+            ("Spec A 4.010", "Spec A 4.0"),
+        ):
+            with self.subTest(src=src, dst=dst):
+                missing, _extra = compare_numbers(src, dst, page_level=True)
+                self.assertTrue(missing, f"expected mismatch for {src!r} vs {dst!r}")
+
+    def test_logical_lines_do_not_trigger_self_duplicate_while_true_duplicates_still_flagged(self) -> None:
+        std_phrase = "Standard XY-2024 Synthetic Polymer Membrane Technical Specification"
+        conclusion = (
+            f"Inspection passed according to {std_phrase} Grade II Class B requirements."
+        )
+        # 独立 logical_lines 不参与重复句计数，避免物理行与逻辑拼接行自己和自己判重
+        flagged = check_page_invented_sentences(
+            source_texts=["判定依据", std_phrase],
+            approved_targets=["Basis", std_phrase],
+            output_texts=["Basis", std_phrase],
+            logical_lines=[f"Basis —— {std_phrase}"],
+        )
+        self.assertEqual(flagged, [])
+
+        # 标准短语既独立出现、又作为子串出现在另一段 approved_targets 中时，译图两行合法出现不误报
+        flagged_sub = check_page_invented_sentences(
+            source_texts=["判定依据", std_phrase, conclusion],
+            approved_targets=["Basis", std_phrase, conclusion],
+            output_texts=["Basis", std_phrase, std_phrase],
+        )
+        self.assertEqual(flagged_sub, [])
+
+        # 真正重复绘制的两条物理行仍必须标出
+        flagged_dup = check_page_invented_sentences(
+            source_texts=["判定依据", std_phrase],
+            approved_targets=["Basis", std_phrase],
+            output_texts=["Basis", std_phrase, std_phrase],
+            logical_lines=[f"Basis —— {std_phrase}"],
+        )
+        self.assertTrue(any("重复出现" in s for s in flagged_dup), flagged_dup)
+
+        # 逻辑拼接行仍能拦截跨间隔拆分的自造声明句
+        flagged_note = check_page_invented_sentences(
+            source_texts=["Export Invoice"],
+            approved_targets=["出口发票"],
+            output_texts=["出口发票", "本单据", "仅供海关清关用途"],
+            logical_lines=["本单据 —— 仅供海关清关用途"],
+        )
+        self.assertTrue(any("仅供海关清关用途" in s for s in flagged_note), flagged_note)
+
 
 class UnitPreservationTests(unittest.TestCase):
     def test_ton_to_kg_caught_in_row(self) -> None:

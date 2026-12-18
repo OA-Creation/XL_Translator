@@ -1103,6 +1103,240 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             self.assertEqual(reviews[0]["issues"][0]["dst_text"], "1")
             self.assertEqual(reviews[0]["issues"][0]["dst_bbox"], [440.0, 490.0, 460.0, 518.0])
 
+    def test_chinese_date_baseline_reconciles_july_16_and_flags_july_11(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import _build_items_from_ocr_rows
+
+        size = (1200, 1600)
+        src_texts = ["报告编号：2025A0102", "签发日期：二〇二五年七月十六日"]
+
+        good_items = _build_items_from_ocr_rows(
+            [
+                {"source_text": "Report No.: 2025A0102", "display_box": [120, 120, 520, 150]},
+                {"source_text": "Issue Date: July 16, 2025", "display_box": [120, 1320, 540, 1350]},
+            ],
+            size,
+        )
+        self.assertEqual(
+            find_unverified_printed_numbers(
+                source_texts=src_texts,
+                redrawn_items=good_items,
+                img_size=size,
+                page_number=1,
+            ),
+            [],
+        )
+
+        bad_items = _build_items_from_ocr_rows(
+            [
+                {"source_text": "Report No.: 2025A0102", "display_box": [120, 120, 520, 150]},
+                {"source_text": "Issue Date: July 11, 2025", "display_box": [120, 1320, 540, 1350]},
+            ],
+            size,
+        )
+        spots = find_unverified_printed_numbers(
+            source_texts=src_texts,
+            redrawn_items=bad_items,
+            img_size=size,
+            page_number=1,
+        )
+        self.assertEqual([sp.printed_value for sp in spots], ["11"])
+
+    def test_model_read_page_number_overrides_ocr_noise_in_source_texts(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import _is_page_number_box
+
+        size = (1200, 1600)
+        self.assertTrue(_is_page_number_box("共5页第2页", (900.0, 205.0, 1080.0, 232.0), 1600))
+        self.assertFalse(_is_page_number_box("55", (900.0, 205.0, 960.0, 232.0), 1600))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_im = Image.new("RGB", size, (250, 250, 250))
+            red_im = Image.new("RGB", size, (250, 250, 250))
+            ImageDraw.Draw(src_im).rectangle([4, 4, 24, 24], fill=(10, 10, 10))
+            p_src, p_red, p_out = root / "src_p3.png", root / "red_p3.png", root / "out_p3.png"
+            src_im.save(p_src)
+            red_im.save(p_red)
+
+            # 本地 OCR 把「共5页第2页」误读成「55页第2页」，把「4 10」粘连成「410」
+            src_ocr_rows = [
+                {"source_text": "报告编号：2025A0102", "display_box": [120, 120, 480, 150]},
+                {"source_text": "55页第2页", "display_box": [900, 205, 1080, 232]},
+                {"source_text": "符合要求", "display_box": [120, 500, 320, 528]},
+                {"source_text": "型号 410 指标", "display_box": [120, 540, 360, 568]},
+            ]
+            red_ocr_rows = [
+                {"source_text": "Report No.: 2025A0102", "display_box": [120, 120, 480, 150]},
+                {"source_text": "Page 2 of 5", "display_box": [900, 195, 1080, 222]},
+                {"source_text": "Meets model 4 10 requirements.", "display_box": [120, 505, 520, 545]},
+            ]
+
+            def fake_ocr(gray, _progress=None, **_kw):
+                sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+                px = gray.getpixel((10, 10))
+                rows = src_ocr_rows if (isinstance(px, int) and px < 50) else red_ocr_rows
+                return [
+                    {
+                        **r,
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=["报告编号：2025A0102", "共5页第2页", "符合要求 型号 4 10 指标"],
+                approved_targets=["Report No.: 2025A0102", "Page 2 of 5", "Meets model 4 10 requirements."],
+                source_boxes=[
+                    {
+                        "source_text": "报告编号：2025A0102",
+                        "display_box": [120, 120, 480, 150],
+                        "origin": "model_read",
+                    },
+                    {
+                        "source_text": "共5页第2页",
+                        "display_box": [900, 205, 1080, 232],
+                        "origin": "model_read",
+                    },
+                    {
+                        "source_text": "符合要求 型号 4 10 指标",
+                        "display_box": [115, 496, 370, 574],
+                        "origin": "model_read",
+                    },
+                ],
+                source_box_page_size=(float(size[0]), float(size[1])),
+                has_ocr_source=True,
+            )
+
+            res = replace_mismatched_regions_by_ocr(
+                p_src, p_red, p_out, ocr_reader=fake_ocr, check_ctx=ctx, target_lang="en", page_number=3
+            )
+            self.assertTrue(res.recheck_passed, res.review_spots)
+            self.assertEqual(res.review_spots, [])
+
+            # 当 model_read 标了 unsure_numeric 或 ocr_vision_digit_conflict 时，仍保留更高位数的本地 OCR 护栏
+            from core.formats.pdf.pdf_image_ocr_patch import extract_ocr_items
+
+            def conflict_ocr(_gray, _progress=None, **_kw):
+                return [{"source_text": "Reg 7027185045", "display_box": [120.0, 200.0, 420.0, 232.0]}]
+
+            kept_items = extract_ocr_items(
+                src_im,
+                conflict_ocr,
+                extra_rows=[
+                    {
+                        "source_text": "Reg 702718504",
+                        "display_box": [120.0, 200.0, 420.0, 232.0],
+                        "origin": "model_read",
+                        "ocr_vision_digit_conflict": True,
+                    }
+                ],
+                extra_page_size=(float(size[0]), float(size[1])),
+            )
+            self.assertTrue(any("7027185045" in it.text for it in kept_items), kept_items)
+
+    def test_duplicate_sentence_locates_real_repeated_row_instead_of_origin(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import _build_items_from_ocr_rows, _locate_sentence_box
+
+        size = (1200, 1600)
+        dup_sent = "Standard XY-2024 Synthetic Polymer Membrane Technical Specification"
+        items = _build_items_from_ocr_rows(
+            [
+                {"source_text": "Basis", "display_box": [100, 320, 220, 350]},
+                {"source_text": dup_sent, "display_box": [260, 320, 1020, 350]},
+                {"source_text": dup_sent, "display_box": [260, 720, 1020, 750]},
+            ],
+            size,
+        )
+        box = _locate_sentence_box(f"重复出现「{dup_sent[:30]}」", items, [])
+        self.assertIsNotNone(box)
+        assert box is not None
+        self.assertEqual(box, (260.0, 720.0, 1020.0, 750.0))
+
+        # 端到端：译图只有一条物理行 + 左侧短标签形成逻辑行时零自重复误报
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_im = Image.new("RGB", size, (250, 250, 250))
+            red_im = Image.new("RGB", size, (250, 250, 250))
+            ImageDraw.Draw(src_im).rectangle([4, 4, 24, 24], fill=(10, 10, 10))
+            p_src, p_red, p_out = root / "src_dup.png", root / "red_dup.png", root / "out_dup.png"
+            src_im.save(p_src)
+            red_im.save(p_red)
+
+            src_rows = [
+                {"source_text": "判定依据", "display_box": [100, 320, 220, 350]},
+                {"source_text": "XY-2024 合成高分子防水膜技术规范", "display_box": [260, 320, 920, 350]},
+            ]
+            # 间隙 100px (> 2.5*30px)，触发 _build_logical_sentence_lines 拼出「Basis —— Standard XY-2024...」
+            red_rows = [
+                {"source_text": "Basis", "display_box": [100, 320, 160, 350]},
+                {"source_text": dup_sent, "display_box": [260, 320, 1020, 350]},
+            ]
+
+            def fake_ocr(gray, _progress=None, **_kw):
+                sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+                px = gray.getpixel((10, 10))
+                rows = src_rows if (isinstance(px, int) and px < 50) else red_rows
+                return [
+                    {
+                        **r,
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=["判定依据", "XY-2024 合成高分子防水膜技术规范"],
+                approved_targets=["Basis", dup_sent],
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                p_src, p_red, p_out, ocr_reader=fake_ocr, check_ctx=ctx, target_lang="en", page_number=2
+            )
+            self.assertTrue(res.recheck_passed, res.review_spots)
+            self.assertEqual(res.review_spots, [])
+
+            # 端到端：真正重复绘制的两条物理行必须报出，且定位框落在真实重复行（绝非 (0, 0)）
+            dup_red_rows = [
+                *red_rows,
+                {"source_text": dup_sent, "display_box": [260, 720, 1020, 750]},
+            ]
+
+            def fake_ocr_dup(gray, _progress=None, **_kw):
+                sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+                px = gray.getpixel((10, 10))
+                rows = src_rows if (isinstance(px, int) and px < 50) else dup_red_rows
+                return [
+                    {
+                        **r,
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            res_dup = replace_mismatched_regions_by_ocr(
+                p_src, p_red, p_out, ocr_reader=fake_ocr_dup, check_ctx=ctx, target_lang="en", page_number=2
+            )
+            self.assertFalse(res_dup.recheck_passed)
+            inv_spots = [sp for sp in res_dup.review_spots if sp.kind == "invented_sentence"]
+            self.assertEqual(len(inv_spots), 1, res_dup.review_spots)
+            self.assertIsNotNone(inv_spots[0].box_px)
+            assert inv_spots[0].box_px is not None
+            self.assertGreater(inv_spots[0].box_px[1], 700.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
