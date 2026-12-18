@@ -57,12 +57,32 @@ def _is_decimal_token(token: str) -> bool:
     return bool(re.search(r"\d[.,]\d", str(token or "")))
 
 
+def _find_adjacent_space_split(tok: str, text: str) -> tuple[str, str] | None:
+    """若粘连数字 tok（>=3 位，允许小数）在 text 同一行内以物理紧邻空格拆成两段同序数字，返回 (left, right)。"""
+    if not text:
+        return None
+    norm = strict_num_key(tok)
+    if not norm or len(_digits_only(norm)) < 3 or not re.fullmatch(r"\d+(?:\.\d+)?", norm):
+        return None
+    for idx in range(1, len(norm)):
+        left, right = norm[:idx], norm[idx:]
+        if left[-1] == "." or right[0] == ".":
+            continue
+        pat = rf"(?<!\d)(?<!\d[.,]){re.escape(left)}[^\S\r\n]+{re.escape(right)}(?!\d)(?![.,]\d)"
+        if re.search(pat, text):
+            return left, right
+    return None
+
+
 def _reconcile_concatenated_tokens(
-    missing: list[str], extra: list[str]
+    missing: list[str],
+    extra: list[str],
+    src: str = "",
+    dst: str = "",
+    *,
+    page_level: bool = False,
 ) -> tuple[list[str], list[str]]:
-    """消去仅因空格/连字符合并或拆分导致的假差异（如 `+966 565659839` vs `+966565659839`）。"""
-    if not missing or not extra:
-        return missing, extra
+    """消去仅因空格/连字符合并或拆分导致的假差异（如 `+966 565659839` vs `+966565659839`、`4.010` vs `4.0 10`）。"""
 
     def _collapse(small: list[str], big: list[str]) -> tuple[list[str], list[str]]:
         used_small: set[int] = set()
@@ -98,8 +118,33 @@ def _reconcile_concatenated_tokens(
             [tok for i, tok in enumerate(big) if i not in used_big],
         )
 
-    missing, extra = _collapse(missing, extra)
-    extra, missing = _collapse(extra, missing)
+    def _reconcile_space_splits(
+        primary: list[str], counterpart: list[str], counterpart_text: str
+    ) -> tuple[list[str], list[str]]:
+        if not primary or not counterpart_text:
+            return primary, counterpart
+        kept_primary: list[str] = []
+        remaining_counter = list(counterpart)
+        for tok in primary:
+            split = _find_adjacent_space_split(tok, counterpart_text)
+            if split is None:
+                kept_primary.append(tok)
+                continue
+            for part_key in (strict_num_key(split[0]), strict_num_key(split[1])):
+                if page_level:
+                    remaining_counter = [c for c in remaining_counter if strict_num_key(c) != part_key]
+                else:
+                    for c_idx, c_tok in enumerate(remaining_counter):
+                        if strict_num_key(c_tok) == part_key:
+                            remaining_counter.pop(c_idx)
+                            break
+        return kept_primary, remaining_counter
+
+    if missing and extra:
+        missing, extra = _collapse(missing, extra)
+        extra, missing = _collapse(extra, missing)
+    missing, extra = _reconcile_space_splits(missing, extra, dst)
+    extra, missing = _reconcile_space_splits(extra, missing, src)
     return missing, extra
 
 
@@ -209,7 +254,7 @@ def compare_numbers(
     missing = missing_number_tokens(src, dst)
     extra = missing_number_tokens(dst, src)
     missing, extra = _append_strict_decimal_int_diffs(missing, extra, src, dst)
-    missing, extra = _reconcile_concatenated_tokens(missing, extra)
+    missing, extra = _reconcile_concatenated_tokens(missing, extra, src, dst, page_level=page_level)
     missing, extra = _reconcile_comma_list_spacing(missing, extra, src, dst)
 
     if not page_level:
@@ -670,16 +715,19 @@ def check_page_invented_sentences(
     approved_targets: Sequence[str],
     output_texts: Sequence[str],
     *,
+    logical_lines: Sequence[str] = (),
     document_context: str = "",
     unlisted_prose_count: int = 0,
 ) -> list[str]:
     """检测重绘页中原文不存在的自造句、重复句和文档说明串入。返回可疑句子列表（去重）。"""
-    if not output_texts:
+    if not output_texts and not logical_lines:
         return []
     src_joined = "\n".join(_clean_sentence(t) for t in source_texts if t)
     tgt_list = [_clean_sentence(t) for t in approved_targets if _clean_sentence(t)]
     tgt_joined = "\n".join(tgt_list)
     out_list = [_clean_sentence(t) for t in output_texts if _clean_sentence(t)]
+    logical_list = [_clean_sentence(t) for t in logical_lines if _clean_sentence(t)]
+    check_lines = [*out_list, *(ln for ln in logical_list if ln not in out_list)]
     ctx_clean = _clean_sentence(document_context)
 
     flagged: list[str] = []
@@ -689,14 +737,14 @@ def check_page_invented_sentences(
             flagged.append(label)
 
     # 1) 凭空捏造的注释/免责声明句（如「（注：此发票仅用于海关目的）」）
-    for line in out_list:
+    for line in check_lines:
         for dst_re, src_cue_re in _INVENTED_NOTE_PATTERNS:
             if dst_re.search(line) and not src_cue_re.search(src_joined) and not dst_re.search(tgt_joined):
                 _add(line)
                 break
 
     # 2) 长定稿句在译图中被错误重复绘制（如「兹证明本发票所列货物原产于科威特。」原页 1 次、译图出现 2 次）
-    # 用同一套匹配口径分别统计定稿与译图的命中数，并要求数字序列相同，避免编号段落（Paragraph 1 / Paragraph 2）误报。
+    # 仅统计物理行 out_list（绝不把逻辑拼接行计入重复次数），并把长短语作为完整子串出现在其他定稿段落中的次数计入预期。
     def _same_sentence(a: str, b: str) -> bool:
         if not a or not b or _digits_only(a) != _digits_only(b):
             return False
@@ -710,6 +758,7 @@ def check_page_invented_sentences(
             return SequenceMatcher(None, a, b).ratio() >= 0.90
         return False
 
+    all_tgt_norm_keys = [_sentence_norm_key(t) for t in tgt_list if _sentence_norm_key(t)]
     tgt_keys: list[tuple[str, str]] = []
     for tgt in tgt_list:
         # 重复句检测只针对完整长句（>=15 汉字或 >=40 西文字母），不误伤公司全称、栏目标题、页眉页脚
@@ -721,14 +770,20 @@ def check_page_invented_sentences(
         if len(key) >= 15:
             tgt_keys.append((key, tgt))
 
-    if tgt_keys:
+    if tgt_keys and out_list:
         out_keys = [_sentence_norm_key(line) for line in out_list]
         checked_keys: set[str] = set()
         for key, rep in tgt_keys:
             if key in checked_keys:
                 continue
             checked_keys.add(key)
-            expected = sum(1 for tk, _ in tgt_keys if _same_sentence(key, tk))
+            expected = 0
+            for tk in all_tgt_norm_keys:
+                if _same_sentence(key, tk):
+                    expected += 1
+                elif key in tk:
+                    expected += tk.count(key)
+            expected = max(1, expected)
             matched_lines = sum(1 for ok in out_keys if _same_sentence(key, ok))
             if matched_lines > expected:
                 _add(f"重复出现「{rep[:30]}」")
@@ -750,7 +805,7 @@ def check_page_invented_sentences(
 
     # 3) 文档说明（document_context）内容被图像模型直接画到了页面上
     if ctx_clean and tgt_joined:
-        for line in out_list:
+        for line in check_lines:
             if not _is_substantial_sentence(line):
                 continue
             if _ngram_overlap(line, tgt_joined) < 0.35 and _ngram_overlap(line, ctx_clean) >= 0.55:
@@ -767,7 +822,7 @@ def check_page_invented_sentences(
     if allow_unknown_sentence:
         strict_unlisted = unlisted_prose_count > 0
         overlap_limit = 0.20 if strict_unlisted else 0.30
-        for line in out_list:
+        for line in check_lines:
             if not _is_substantial_sentence(line):
                 continue
             # 含句末标点、或含句内分句标点/足够长且非简单键值行（兼容水印截断尾巴），进入重叠度判断
