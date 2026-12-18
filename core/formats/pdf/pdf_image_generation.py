@@ -20,6 +20,7 @@ from core.formats.pdf.pdf_image_number_guard import (
     PDF_QC_INVENTED_TEXT,
     PDF_QC_NUMBER_MISMATCH,
     PDF_QC_UNIT_MISMATCH,
+    strict_num_key,
 )
 from core.formats.pdf.pdf_image_ocr_patch import (
     MAX_IMAGE_REDRAW_ATTEMPTS,
@@ -27,6 +28,8 @@ from core.formats.pdf.pdf_image_ocr_patch import (
     augment_watermark_ocr_rows,
     build_page_review,
     build_redrawn_verify_lines,
+    candidate_rank_score,
+    has_layout_completeness_issues,
     replace_mismatched_regions_by_ocr,
     review_issue_score,
 )
@@ -74,9 +77,9 @@ class PdfImageGenerationMixin:
         # 内容被画小的那张图：重做一次，重做没拿到可用结果时就交这张（不能让一页
         # 能看的译图变成失败占位页）。
         shrunk_fallback: tuple[bytes, PageQualityResult] | None = None
-        # 重绘页数字/单位/自造句核对没通过的候选：最多重绘 2 次（共最多 3 次尝试），
-        # 每轮先做 OCR 贴回与数字复检，按 (红色 error 数, 浅蓝 check 数) 计分择优，0 问题立即早停。
-        content_best: tuple[tuple[int, int], bytes, PageQualityResult, Any] | None = None
+        # 重绘页数字/单位/自造句/版面结构核对没通过的候选：最多重绘 2 次（共最多 3 次尝试），
+        # 每轮先做 OCR 贴回与结构/数字复检，按四维分层评分 (结构缺陷, 关键缺失权重, 红标, 浅蓝) 择优，0 问题立即早停。
+        content_best: tuple[tuple[int, int, int, int], bytes, PageQualityResult, Any] | None = None
         # 比例异常候选：先按重绘次数上限重画，全部用尽且没有任何正常比例候选时才走比例修正兜底。
         ratio_fallback: tuple[bytes, PageQualityResult] | None = None
         initial_quality_flags = list(page_record.quality_flags)
@@ -295,7 +298,7 @@ class PdfImageGenerationMixin:
                     final_patch_res = None
                 else:
                     score, cand_bytes, cand_quality, cand_patch, cand_feedback = evaluated
-                    if score == (0, 0):
+                    if score == (0, 0, 0, 0):
                         # 贴回后 0 条问题：采用干净贴回图并立即提前停止
                         image_bytes = cand_bytes
                         quality = cand_quality
@@ -1012,6 +1015,7 @@ class PdfImageGenerationMixin:
             unlisted_prose_count=check_ctx.unlisted_prose_count,
             pre_read_issues=check_ctx.pre_read_issues,
             has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)),
+            source_boxes=list(getattr(check_ctx, "source_boxes", ()) or ()),
         )
 
     def _evaluate_content_attempt(
@@ -1026,8 +1030,8 @@ class PdfImageGenerationMixin:
         document_context: str,
         cache_key: tuple[str, int] | None,
         attempt: int,
-    ) -> tuple[tuple[int, int], bytes, PageQualityResult, Any, str] | None:
-        """对单轮重绘译图做贴回 + 数字核对并计分；0 问题返回 None。"""
+    ) -> tuple[tuple[int, int, int, int], bytes, PageQualityResult, Any, str] | None:
+        """对单轮重绘译图做贴回 + 版面结构/数字核对并分层计分；0 问题返回 None。"""
         from core.formats.pdf.pdf_image_ocr_patch import (
             _box_valid,
             _has_unverified_ocr_numbers,
@@ -1037,11 +1041,16 @@ class PdfImageGenerationMixin:
         cached = ocr_cache.get(cache_key) if (cache_key is not None and isinstance(ocr_cache, dict)) else None
         has_ocr_boxes = bool(cached and any(_box_valid(r.get("display_box")) for r in cached[0]))
 
-        unverified_found = False
-        if not verdict.has_issues:
-            if not (has_ocr_boxes and cached is not None and _has_unverified_ocr_numbers(cached[0], cached[1], check_ctx, int(page_record.page_number))):
-                return None
-            unverified_found = True
+        unverified_found = bool(
+            not verdict.has_issues and has_ocr_boxes and cached is not None
+            and _has_unverified_ocr_numbers(cached[0], cached[1], check_ctx, int(page_record.page_number))
+        )
+        layout_issue_found = bool(
+            not verdict.has_issues and has_ocr_boxes and cached is not None
+            and has_layout_completeness_issues(cached[0], cached[1], check_ctx, page_record.source_image_path or "")
+        )
+        if not verdict.has_issues and not unverified_found and not layout_issue_found:
+            return None
 
         hooks = self._inplace_hooks or self._page_text_hooks
         ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
@@ -1071,22 +1080,26 @@ class PdfImageGenerationMixin:
                         _pit.logger.debug(f"[PDF] 清理重绘临时文件 {tmp} 失败：{exc!r}")
 
             if patch_res is not None and patch_res.applied:
-                score = review_issue_score(patch_res.review_issues)
-                if score == (0, 0):
+                score = candidate_rank_score(patch_res)
+                if score == (0, 0, 0, 0):
                     return (score, clean_bytes, quality, patch_res, "")
                 flagged = _with_content_verdict(quality, verdict) if verdict.has_issues else quality
                 reasons = list(flagged.review_reasons)
-                if PDF_QC_NUMBER_MISMATCH not in reasons and score[0] > 0:
+                if PDF_QC_NUMBER_MISMATCH not in reasons and (score[0] > 0 or score[2] > 0):
                     reasons.append(PDF_QC_NUMBER_MISMATCH)
                 flagged = dataclasses.replace(flagged, review_reasons=reasons, review_message=patch_res.message or flagged.review_message)
                 fb = patch_res.retry_feedback or (verdict.retry_feedback if verdict.retryable else "")
                 if not fb and unverified_found:
                     fb = "Remove or correct numbers not found in the source page."
+                if not fb and layout_issue_found:
+                    fb = "Restore all missing table columns and page sections from the source page."
                 return (score, clean_bytes, flagged, patch_res, fb)
 
         flagged_quality = _with_content_verdict(quality, verdict)
-        err_cnt = len(verdict.missing_numbers) + len(verdict.extra_numbers) + len(verdict.unit_issues) + len(verdict.invented_sentences)
-        return ((max(1, err_cnt), 0), image_bytes, flagged_quality, None, verdict.retry_feedback if verdict.retryable else "")
+        err_cnt = max(1, len(verdict.missing_numbers) + len(verdict.extra_numbers) + len(verdict.unit_issues) + len(verdict.invented_sentences))
+        miss_w = sum(3 if (len("".join(c for c in str(t) if c.isdigit())) >= 5 or "." in strict_num_key(str(t))) else 1 for t in verdict.missing_numbers)
+        crit_w = max(1, miss_w + 3 * len(verdict.unit_issues) + 3 * len(verdict.invented_sentences) + len(verdict.extra_numbers))
+        return ((len(verdict.invented_sentences), crit_w, err_cnt, 0), image_bytes, flagged_quality, None, verdict.retry_feedback if verdict.retryable else "")
 
     def _record_generation_patch_result(
         self: PdfImageTranslationRunner,

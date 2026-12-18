@@ -807,5 +807,128 @@ class InventedSentenceAndFallbackBTests(unittest.TestCase):
         self.assertNotIn("1,2", printed, spots)
 
 
+class LayoutCompletenessDetectionTests(unittest.TestCase):
+    """PR-4: 确定性版面结构完整度检测、分层选版打分与本地 OCR 短噪点滤波单元测试。"""
+
+    def test_check_layout_completeness_catches_missing_column_regions_and_summary_row(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import check_layout_completeness
+
+        src_rows, red_7col_rows, size = _build_synthetic_ar_en_export_invoice()
+        # 补上中上部收件人段（band 1: y=360..720）与底部页脚段（band 4: y=1440..1800），构造完整源页
+        full_src_rows = [
+            *src_rows,
+            {"source_text": "Consignee: Al-Noor Materials Co.", "display_box": [120, 380, 620, 408]},
+            {"source_text": "Civil ID: 9104827361", "display_box": [120, 430, 440, 458]},
+            {"source_text": "Mobile: +971 501234567", "display_box": [120, 480, 460, 508]},
+            {"source_text": "P.O.Box 612 Gulf City", "display_box": [140, 1540, 560, 1568]},
+            {"source_text": "Tel: 31804215 - 31946100", "display_box": [140, 1590, 560, 1618]},
+            {"source_text": "Fax: 31809563", "display_box": [620, 1590, 860, 1618]},
+        ]
+        src_items = _build_items_from_ocr_rows(full_src_rows, size)
+
+        # 1) 缺 Weight 列 + 缺收件人 + 缺页脚 + 缺毛重汇总行
+        truncated_red_rows = [r for r in red_7col_rows if "毛重" not in r["source_text"]]
+        trunc_items = _build_items_from_ocr_rows(truncated_red_rows, size)
+        issues = check_layout_completeness(src_items, trunc_items, source_size=size, redrawn_size=size)
+        kinds = [li.kind for li in issues]
+        self.assertIn("missing_table_column", kinds, issues)
+        self.assertIn("missing_page_region", kinds, issues)
+        self.assertIn("missing_summary_row", kinds, issues)
+        col_issue = next(li for li in issues if li.kind == "missing_table_column")
+        self.assertIn("重量", col_issue.summary)
+        self.assertIn("Weight", col_issue.feedback)
+        region_fbs = " ".join(li.feedback for li in issues if li.kind == "missing_page_region")
+        self.assertIn("footer", region_fbs.lower(), issues)
+
+        # 2) 完整 8 列 + 完整收件人 + 完整汇总行 + 完整页脚（含轻微 2% 纵向位移）-> 零结构告警
+        complete_red_rows = [
+            *red_7col_rows,
+            {"source_text": "重量", "display_box": [800, 620, 855, 646]},
+            {"source_text": "收件人：努尔材料公司", "display_box": [120, 395, 580, 423]},
+            {"source_text": "民事登记号：9104827361", "display_box": [120, 445, 460, 473]},
+            {"source_text": "手机：+971 501234567", "display_box": [120, 495, 480, 523]},
+            {"source_text": "信箱 612 海湾城", "display_box": [140, 1560, 520, 1588]},
+            {"source_text": "电话：31804215 - 31946100", "display_box": [140, 1610, 560, 1638]},
+            {"source_text": "传真：31809563", "display_box": [620, 1610, 840, 1638]},
+        ]
+        complete_items = _build_items_from_ocr_rows(complete_red_rows, size)
+        self.assertEqual(
+            check_layout_completeness(src_items, complete_items, source_size=size, redrawn_size=size),
+            [],
+        )
+
+    def test_candidate_rank_score_prioritizes_layout_and_critical_missing_while_keeping_review_issue_score_compat(
+        self,
+    ) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import (
+            OcrPatchResult,
+            ReviewSpot,
+            candidate_rank_score,
+            review_issue_score,
+        )
+
+        # 完整候选：8 条 OCR 拆分 extra_number 红标
+        complete_spots = [
+            ReviewSpot("（原文无此数字）", f"800{i}", "拆块", kind="extra_number", severity="error")
+            for i in range(8)
+        ]
+        complete_issues = [{"id": i + 1, "severity": "error"} for i in range(8)]
+        complete_res = OcrPatchResult(applied=True, review_spots=complete_spots, review_issues=complete_issues)
+
+        # 残缺候选：1 条缺列 + 3 条缺失数字（总红标仅 4 条，少于完整候选的 8 条）
+        truncated_spots = [
+            ReviewSpot("表格结构", "表格缺少「重量」列", "缺列", kind="missing_table_column", severity="error"),
+            ReviewSpot("48520", "（缺失）", "缺失", kind="missing_number", severity="error"),
+            ReviewSpot("31809563", "（缺失）", "缺失", kind="missing_number", severity="error"),
+            ReviewSpot("9104827361", "（缺失）", "缺失", kind="missing_number", severity="error"),
+        ]
+        truncated_issues = [{"id": i + 1, "severity": "error"} for i in range(4)]
+        truncated_res = OcrPatchResult(applied=True, review_spots=truncated_spots, review_issues=truncated_issues)
+
+        # review_issue_score 保持向后兼容返回 (red, check)
+        self.assertEqual(review_issue_score(complete_issues), (8, 0))
+        self.assertEqual(review_issue_score(truncated_issues), (4, 0))
+        # candidate_rank_score 分层打分：完整候选绝对优于残缺候选
+        self.assertLess(candidate_rank_score(complete_res), candidate_rank_score(truncated_res))
+
+        # 同为 0 结构缺陷时：4 条 extra_number 电话拆块（权重 4）优于 2 条 5+ 位关键编号完全缺失（权重 6）
+        split_4_res = OcrPatchResult(
+            applied=True,
+            review_spots=[ReviewSpot("（原文无此数字）", f"248{i}", "拆块", kind="extra_number") for i in range(4)],
+            review_issues=[{"id": i + 1, "severity": "error"} for i in range(4)],
+        )
+        miss_2_res = OcrPatchResult(
+            applied=True,
+            review_spots=[
+                ReviewSpot("88421009312", "（缺失）", "缺失", kind="missing_number"),
+                ReviewSpot("48520", "（缺失）", "缺失", kind="missing_number"),
+            ],
+            review_issues=[{"id": 1, "severity": "error"}, {"id": 2, "severity": "error"}],
+        )
+        self.assertLess(candidate_rank_score(split_4_res), candidate_rank_score(miss_2_res))
+
+    def test_verify_redrawn_page_filters_low_confidence_short_local_ocr_noise_from_retry_feedback(self) -> None:
+        from core.formats.pdf.pdf_image_number_guard import verify_redrawn_page
+
+        source_boxes = [
+            {"source_text": "Total Qty: 32 127", "origin": "ocr", "ocr_score": 0.78},
+            {"source_text": "Weight: 48520 KG", "origin": "ocr", "ocr_score": 0.82},
+            {"source_text": "Gross Weight: 48.520 ton", "origin": "ocr", "ocr_score": 0.80},
+            {"source_text": "Code: 612", "origin": "ocr", "ocr_score": 0.95},
+        ]
+        verdict = verify_redrawn_page(
+            source_texts=[b["source_text"] for b in source_boxes],
+            approved_targets=["总数量：32 袋"],
+            output_texts=["总数量：32 袋"],
+            has_ocr_source=True,
+            source_boxes=source_boxes,
+        )
+        # 4+ 位数字 48520、小数 48.520、高置信度 >=0.90 的 612 保留在重试反馈中；低把握 3 位短噪点 127 绝不注入
+        self.assertIn("48520", verdict.retry_feedback)
+        self.assertIn("48.520", verdict.retry_feedback)
+        self.assertIn("612", verdict.retry_feedback)
+        self.assertNotIn("127", verdict.retry_feedback)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

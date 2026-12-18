@@ -255,6 +255,19 @@ class ReviewSpot:
         return out
 
 
+@dataclass(frozen=True)
+class LayoutIssue:
+    """确定性版面结构完整度缺陷（缺列、大段区域缺失、汇总行缺失）。"""
+
+    kind: str  # "missing_table_column" | "missing_page_region" | "missing_summary_row"
+    source_label: str
+    summary: str
+    feedback: str
+    src_box: tuple[float, float, float, float] | None = None
+    dst_box: tuple[float, float, float, float] | None = None
+    severe: bool = True
+
+
 @dataclass
 class OcrPatchResult:
     """双图 OCR 定位替换 + 二次 OCR 复检的最终结论（译图保持干净，不画标注框）。"""
@@ -3057,10 +3070,207 @@ _PAGE_LABEL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+_LAYOUT_SEVERE_KINDS: frozenset[str] = frozenset({"missing_table_column", "missing_page_region"})
+_STRUCTURAL_SPOT_KINDS: frozenset[str] = _LAYOUT_SEVERE_KINDS | {"missing_summary_row"}
+_PATCH_FAILED_REASON = "局部替换后二次 OCR 复检仍未检出正确数字"
+_CORE_HEADER_FAMILIES: frozenset[str] = frozenset({"qty", "weight", "unit_price", "total", "date", "hs_code"})
+_BARE_PRICE_HEADER_RE = re.compile(r"^\s*(?:price|价格|prix)\s*$", re.IGNORECASE)
+_HEADER_FAMILY_DISPLAY: dict[str, tuple[str, str]] = {
+    "qty": ("数量", "Quantity"), "weight": ("重量", "Weight"), "unit_price": ("单价", "Unit Price"),
+    "total": ("合计", "Total"), "date": ("日期", "Date"), "hs_code": ("海关编码", "HS Code"),
+}
+_PAGE_BANDS: tuple[tuple[float, float, str, str], ...] = (
+    (0.00, 0.20, "页头区域", "top header section"),
+    (0.20, 0.40, "中上部区域（收件人/抬头明细）", "upper-middle section (consignee/recipient details)"),
+    (0.40, 0.60, "中部区域", "middle section"),
+    (0.60, 0.80, "中下部区域（汇总/说明段）", "lower-middle section (summary/totals)"),
+    (0.80, 1.01, "页脚区域（联系地址/电话/传真）", "bottom footer section (address, telephone, fax)"),
+)
+_SUMMARY_ROW_LABEL_RE = re.compile(
+    r"(?:gross|net|total)\s*(?:weight|wt|qty|quantity|amount)"
+    r"|الوزن\s*(?:الإجمالي|الصافي|الكلي)|إجمالي\s*(?:الوزن|الكمي[ةه]|المبلغ)|(?:毛|净|总)重量?|总数量|总金额|总计",
+    re.IGNORECASE,
+)
+
+
+def _cell_header_families(text: str) -> set[str]:
+    cleaned = unicodedata.normalize("NFKC", str(text or "")).strip()
+    if not cleaned:
+        return set()
+    fams = {k for k, pat in _LABEL_PATTERNS if k in _CORE_HEADER_FAMILIES and pat.search(cleaned)}
+    if _BARE_PRICE_HEADER_RE.match(cleaned):
+        fams.add("unit_price")
+    return fams
+
+
+def _group_horizontal_rows(items: Sequence[OcrItem], img_h: int) -> list[list[OcrItem]]:
+    rows: list[list[OcrItem]] = []
+    for it in sorted(items, key=lambda x: ((x.box[1] + x.box[3]) * 0.5, x.box[0])):
+        h = max(4.0, it.box[3] - it.box[1])
+        if h > img_h * 0.08:
+            continue
+        yc = (it.box[1] + it.box[3]) * 0.5
+        for row in reversed(rows[-6:]):
+            ry0, ry1 = min(x.box[1] for x in row), max(x.box[3] for x in row)
+            rh = max(4.0, ry1 - ry0)
+            if max(h, rh) <= 2.2 * min(h, rh) and abs(yc - (ry0 + ry1) * 0.5) <= 0.75 * max(h, rh):
+                row.append(it)
+                break
+        else:
+            rows.append([it])
+    return [sorted(row, key=lambda x: x.box[0]) for row in rows]
+
+
+def _union_box(items: Sequence[OcrItem]) -> tuple[float, float, float, float] | None:
+    return (min(x.box[0] for x in items), min(x.box[1] for x in items), max(x.box[2] for x in items), max(x.box[3] for x in items)) if items else None
+
+
+def _is_header_cell(item: OcrItem, max_len: int = 32) -> bool:
+    txt = item.text.strip()
+    return bool(txt) and len(txt) <= max_len and not txt.endswith((":", "：")) and not item.numbers and not _extract_single_digit_tokens(txt)
+
+
+def check_layout_completeness(
+    source_items: Sequence[OcrItem], redrawn_items: Sequence[OcrItem], *, source_size: tuple[int, int], redrawn_size: tuple[int, int]
+) -> list[LayoutIssue]:
+    """确定性版面结构完整度检测（零模型调用）：检出表格缺列、页面垂向条带大段缺失与重要重复汇总行缺失。"""
+    src_w, src_h = source_size
+    dst_w, dst_h = redrawn_size
+    if src_w <= 0 or src_h <= 0 or dst_w <= 0 or dst_h <= 0:
+        return []
+    src_horiz = [it for it in source_items if not it.is_watermark and it.rotation % 180 == 0 and it.text.strip()]
+    dst_horiz = [it for it in redrawn_items if not it.is_watermark and it.rotation % 180 == 0 and it.text.strip()]
+    if len(src_horiz) < 3:
+        return []
+    issues: list[LayoutIssue] = []
+
+    # 1. 表格缺列检测
+    dst_hdrs = [
+        (dc, set().union(*(_cell_header_families(c.text) for c in dc)), sum((c.box[1] + c.box[3]) * 0.5 for c in dc) / (len(dc) * dst_h))
+        for drow in _group_horizontal_rows(dst_horiz, dst_h)
+        if len(dc := [it for it in drow if _is_header_cell(it, 36)]) >= 2
+    ]
+    for srow in _group_horizontal_rows(src_horiz, src_h):
+        scells = [it for it in srow if _is_header_cell(it)]
+        if len(scells) < 4 or len(sfams := set().union(*(_cell_header_families(c.text) for c in scells))) < 2:
+            continue
+        sny = sum((c.box[1] + c.box[3]) * 0.5 for c in scells) / (len(scells) * src_h)
+        near_dst = [c for c in dst_hdrs if abs(c[2] - sny) <= 0.35]
+        s_row_box = _union_box(scells)
+        if not near_dst:
+            issues.append(LayoutIssue("missing_table_column", f"表格表头（原文 {len(scells)} 列）", f"译图缺少整行表格表头（原文 {len(scells)} 列），建议单页重译", f"Preserve the full {len(scells)}-column table header and every column from the source page.", s_row_box, _proportional_box(s_row_box, source_size, redrawn_size) if s_row_box else None))
+            continue
+        dcells, dfams, _ = max(near_dst, key=lambda c: (len(sfams & c[1]), len(c[0]), -abs(c[2] - sny)))
+        missing_fams = sorted(sfams - dfams)
+        if len(dcells) < len(scells) and (missing_fams or (len(scells) >= 5 and len(dcells) <= len(scells) - 2)):
+            zh_n = "、".join(_HEADER_FAMILY_DISPLAY.get(k, (k, k))[0] for k in missing_fams)
+            en_n = ", ".join(_HEADER_FAMILY_DISPLAY.get(k, (k, k))[1] for k in missing_fams)
+            s_box = _union_box([c for c in scells if _cell_header_families(c.text) & set(missing_fams)]) or s_row_box
+            src_lbl = f"表格结构（原文 {len(scells)} 列，含「{zh_n}」列）" if zh_n else f"表格结构（原文 {len(scells)} 列）"
+            summary = f"表格缺少「{zh_n}」列（原文 {len(scells)} 列，译图仅 {len(dcells)} 列），建议单页重译" if zh_n else f"表格列数残缺（原文 {len(scells)} 列，译图仅 {len(dcells)} 列），建议单页重译"
+            fb = f"Preserve all {len(scells)} table columns from the source page; restore the missing {en_n} column (currently only {len(dcells)} columns)." if en_n else f"Preserve all {len(scells)} table columns from the source page (currently only {len(dcells)} columns)."
+            issues.append(LayoutIssue("missing_table_column", src_lbl, summary, fb, s_box, _union_box(dcells)))
+
+    # 2. 页面 5 等高垂向条带大段缺失检测
+    flagged_bands: set[int] = set()
+    for b_idx, (lo, hi, zh_band, en_band) in enumerate(_PAGE_BANDS):
+        s_band = [it for it in src_horiz if lo <= (it.box[1] + it.box[3]) * 0.5 / src_h < hi]
+        if len(s_band) < 2:
+            continue
+        s_long = {strict_num_key(t) for it in s_band for t in _item_raw_number_tokens(it) if len(_digits_only(t)) >= 4 or "." in strict_num_key(t)}
+        if len(s_long) < 2 and sum(len(re.sub(r"\s+", "", it.text)) for it in s_band) < 20:
+            continue
+        d_band = [it for it in dst_horiz if lo <= (it.box[1] + it.box[3]) * 0.5 / dst_h < hi]
+        d_near_keys = {strict_num_key(t) for it in dst_horiz if (lo - 0.06) <= (it.box[1] + it.box[3]) * 0.5 / dst_h < (hi + 0.06) for t in _item_raw_number_tokens(it) if len(_digits_only(t)) >= 4 or "." in strict_num_key(t)}
+        if len(s_long) >= 2:
+            missing_reg = (len(d_band) == 0 or len(d_band) < len(s_band) * 0.25) and not (s_long & d_near_keys)
+        else:
+            d_close = [it for it in dst_horiz if (lo - 0.03) <= (it.box[1] + it.box[3]) * 0.5 / dst_h < (hi + 0.03)]
+            missing_reg = len(d_band) == 0 and len(d_close) < len(s_band) * 0.25 and not (s_long & d_near_keys) and len(dst_horiz) <= len(src_horiz) - max(1, len(s_band) - 1)
+        if missing_reg:
+            flagged_bands.add(b_idx)
+            s_box = _union_box(s_band)
+            issues.append(LayoutIssue("missing_page_region", f"{zh_band}（原文 {len(s_band)} 处正文）", f"译图大段缺失{zh_band}，建议单页重译", f"Restore the missing {en_band} from the source page; do not omit any block, consignee details, or footer.", s_box, _proportional_box(s_box, source_size, redrawn_size) if s_box else None))
+
+    # 3. 重要小数重复频次骤降检测（表内 + 表下毛重/总重汇总行）
+    src_dec: dict[str, list[tuple[float, str, OcrItem]]] = {}
+    dst_dec: dict[str, list[float]] = {}
+    for it in src_horiz:
+        ny = (it.box[1] + it.box[3]) * 0.5 / src_h
+        for tok in _item_raw_number_tokens(it):
+            if "." in (tk := strict_num_key(tok)) and len(_digits_only(tk)) >= 3:
+                src_dec.setdefault(tk, []).append((ny, tok, it))
+    for it in dst_horiz:
+        ny = (it.box[1] + it.box[3]) * 0.5 / dst_h
+        for tok in _item_raw_number_tokens(it):
+            if "." in (tk := strict_num_key(tok)) and len(_digits_only(tk)) >= 3:
+                dst_dec.setdefault(tk, []).append(ny)
+    for tk, occs in src_dec.items():
+        if len(occs) < 2 or max(o[0] for o in occs) - min(o[0] for o in occs) < 0.08:
+            continue
+        sum_occs = [o for o in occs if _SUMMARY_ROW_LABEL_RE.search(o[2].text) or _SUMMARY_ROW_LABEL_RE.search(o[2].label_text) or any(x is not o[2] and abs((x.box[1] + x.box[3]) * 0.5 / src_h - o[0]) <= 0.025 and _SUMMARY_ROW_LABEL_RE.search(x.text) for x in src_horiz)]
+        dst_nys = dst_dec.get(tk, [])
+        if not sum_occs or not dst_nys or max(dst_nys) - min(dst_nys) >= 0.08:
+            continue
+        s_ny, sample_tok, s_it = sum_occs[0]
+        if int(min(4, max(0, s_ny // 0.20))) not in flagged_bands and not any(abs((it.box[1] + it.box[3]) * 0.5 / dst_h - s_ny) <= 0.10 and _SUMMARY_ROW_LABEL_RE.search(it.text) for it in dst_horiz):
+            issues.append(LayoutIssue("missing_summary_row", f"汇总行（{sample_tok}）", f"译图疑似缺少含 {sample_tok} 的汇总行（毛重/总重），请核对", f"Restore the missing summary row (e.g. Gross Weight / Total with {sample_tok}) below the table.", s_it.box, _proportional_box(s_it.box, source_size, redrawn_size), severe=False))
+    return issues
+
+
+def has_layout_completeness_issues(
+    ocr_rows: Sequence[dict[str, Any]], ocr_size: tuple[int, int], check_ctx: PageTextCheckContext | None, source_image_path: Path | str = ""
+) -> bool:
+    """用已缓存的重绘 OCR 框快速判定是否存在缺列/大段缺失/汇总行缺失（零额外 OCR）。"""
+    if check_ctx is None or not ocr_rows:
+        return False
+    src_items, src_sz = _source_items_from_ctx(check_ctx, source_image_path)
+    if not src_items:
+        return False
+    red_items = _build_items_from_ocr_rows(ocr_rows, ocr_size, approved_targets=list(getattr(check_ctx, "approved_targets", ()) or ()))
+    return bool(check_layout_completeness(src_items, red_items, source_size=src_sz, redrawn_size=ocr_size))
+
+
 def review_issue_score(issues: Sequence[dict[str, Any]]) -> tuple[int, int]:
     """按严重度计分：(红色 error 条数, 浅蓝 check 条数)，越小越好。"""
     red = sum(1 for item in issues if str(item.get("severity") or "error") == "error")
     return (red, len(issues) - red)
+
+
+def candidate_rank_score(
+    patch_res_or_spots: OcrPatchResult | Sequence[ReviewSpot] | None, issues: Sequence[dict[str, Any]] | None = None
+) -> tuple[int, int, int, int]:
+    """重绘选版四维分层打分（越小越好）：(严重结构缺陷数, 关键缺失权重, 红标数, 浅蓝核对数)。"""
+    if isinstance(patch_res_or_spots, OcrPatchResult):
+        spots: Sequence[ReviewSpot] = patch_res_or_spots.review_spots
+        raw_issues = issues if issues is not None else (patch_res_or_spots.review_issues or (list(patch_res_or_spots.page_review.get("issues", ())) if patch_res_or_spots.page_review else []))
+    else:
+        spots, raw_issues = patch_res_or_spots or (), issues or ()
+    red_cnt, check_cnt = review_issue_score(raw_issues) if raw_issues else (sum(1 for sp in spots if sp.severity != "cosmetic"), sum(1 for sp in spots if sp.severity == "cosmetic"))
+    severe_cnt, crit_weight = 0, 0
+    if spots:
+        for sp in spots:
+            if sp.severity == "cosmetic":
+                continue
+            if sp.kind in _LAYOUT_SEVERE_KINDS or sp.kind == "invented_sentence":
+                severe_cnt += 1
+                crit_weight += 3
+            elif sp.kind == "missing_number":
+                severe_cnt += 1 if sp.reason == _PATCH_FAILED_REASON else 0
+                crit_weight += 3 if (len(_digits_only(sp.source_value)) >= 5 or "." in strict_num_key(sp.source_value)) else 1
+            else:
+                crit_weight += 3 if sp.kind in {"unit_mismatch", "missing_summary_row"} else 1
+    else:
+        for item in raw_issues:
+            if str(item.get("severity") or "error") != "error":
+                continue
+            stxt, dtxt = str(item.get("src_text") or ""), str(item.get("dst_text") or "")
+            if stxt == "（原文无此句）" or "建议单页重译" in dtxt:
+                severe_cnt += 1
+                crit_weight += 3
+            else:
+                crit_weight += 3 if (dtxt == "（缺失）" and (len(_digits_only(stxt)) >= 5 or "." in strict_num_key(stxt))) else 1
+    return (severe_cnt, crit_weight, red_cnt, check_cnt)
 
 
 def _infer_page_label(check_ctx: PageTextCheckContext | None, redrawn_items: Sequence[OcrItem] = ()) -> str:
@@ -3508,6 +3718,7 @@ def replace_mismatched_regions_by_ocr(
         unlisted_prose_count=int(getattr(check_ctx, "unlisted_prose_count", 0) or 0) if check_ctx is not None else 0,
         pre_read_issues=(),
         has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)) if check_ctx is not None else True,
+        source_boxes=extra_rows,
     )
 
     # 2. 按内容与标签配对全部差异（无 6 处 / 20% 上限）
@@ -3559,6 +3770,7 @@ def replace_mismatched_regions_by_ocr(
         unlisted_prose_count=int(getattr(check_ctx, "unlisted_prose_count", 0) or 0) if check_ctx is not None else 0,
         pre_read_issues=(),
         has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)) if check_ctx is not None else True,
+        source_boxes=extra_rows,
     )
 
     # 额外严格比对全部源图 OCR 数值与复检 OCR 数值
@@ -3693,6 +3905,16 @@ def replace_mismatched_regions_by_ocr(
     )
     final_spots.extend(unverified_spots)
 
+    # 版面结构完整度检测（缺列、大段区域缺失、汇总行缺失）：置顶写入复核清单与重绘纠偏反馈
+    layout_issues = check_layout_completeness(
+        source_items, recheck_items, source_size=source_im.size, redrawn_size=patched_im.size
+    )
+    if layout_issues:
+        final_spots = [
+            *(ReviewSpot(li.source_label, li.summary, li.summary, li.dst_box, li.kind, severity="error", src_box_px=li.src_box, src_uncertain=li.src_box is None) for li in layout_issues),
+            *final_spots,
+        ]
+
     final_spots = _dedupe_spots(final_spots)
 
     # 区分真实错误（红色 error）与识别/排版轻度提示（浅蓝 check / cosmetic）
@@ -3735,8 +3957,8 @@ def replace_mismatched_regions_by_ocr(
         )
         for sp in final_spots
     ]
-    # 真实错误排在前面，轻度提示排在后面
-    classified_spots.sort(key=lambda sp: 0 if sp.severity != "cosmetic" else 1)
+    # 结构残缺置顶第 1 条，其次真实错误，最后轻度提示
+    classified_spots.sort(key=lambda sp: 0 if sp.kind in _STRUCTURAL_SPOT_KINDS else (1 if sp.severity != "cosmetic" else 2))
 
     # 5. 保存干净译图（绝不在译图上绘制任何框、标签或提示文字）
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -3782,6 +4004,9 @@ def replace_mismatched_regions_by_ocr(
     )
 
     feedback_parts: list[str] = []
+    layout_fbs = list(dict.fromkeys(li.feedback for li in layout_issues if li.feedback))
+    if layout_fbs:
+        feedback_parts.append("Fix page layout structure first: " + " ".join(layout_fbs))
     if recheck_verdict.retry_feedback:
         feedback_parts.append(recheck_verdict.retry_feedback)
     unverified_vals = list(
@@ -3797,7 +4022,8 @@ def replace_mismatched_regions_by_ocr(
     numbered_cosmetic = [sp for sp in numbered_spots if sp.severity == "cosmetic"]
     shown_spots = numbered_errors or numbered_cosmetic
     summary_pairs = "；".join(
-        f"原文「{sp.source_value}」vs 译图「{sp.printed_value}」" for sp in shown_spots[:4]
+        sp.printed_value if sp.kind in _STRUCTURAL_SPOT_KINDS else f"原文「{sp.source_value}」vs 译图「{sp.printed_value}」"
+        for sp in shown_spots[:4]
     )
     if len(shown_spots) > 4:
         summary_pairs += f" 等共 {len(shown_spots)} 处"
@@ -3844,7 +4070,7 @@ def process_image_page_with_retries(
     """单页「贴回 + 核对 + 最多重绘 2 次择优」，返回干净页路径与可选 PageReview（0 问题早停且不返 PageReview）。"""
     src_path, out_path = Path(source_image_path), Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    best: tuple[tuple[int, int], Path, OcrPatchResult] | None = None
+    best: tuple[tuple[int, int, int, int], tuple[int, int], Path, OcrPatchResult] | None = None
     temp_files: list[Path] = []
     attempts_run, last_feedback = 0, ""
 
@@ -3884,19 +4110,16 @@ def process_image_page_with_retries(
             )
         )
         produced = Path(patch_res.patched_image_path) if patch_res.patched_image_path else candidate_path
-        issues_for_score = patch_res.review_issues or (list(patch_res.page_review.get("issues", ())) if patch_res.page_review else [])
-        score = review_issue_score(issues_for_score) if issues_for_score else (
-            sum(1 for sp in patch_res.review_spots if sp.severity != "cosmetic"),
-            sum(1 for sp in patch_res.review_spots if sp.severity == "cosmetic"),
-        )
-        if best is None or score < best[0]:
-            best = (score, produced, patch_res)
+        rank_score = candidate_rank_score(patch_res)
+        simple_score = (rank_score[2], rank_score[3])
+        if best is None or rank_score < best[0]:
+            best = (rank_score, simple_score, produced, patch_res)
         last_feedback = patch_res.retry_feedback or patch_res.message
-        if score == (0, 0):
+        if rank_score == (0, 0, 0, 0):
             break
 
     total_attempts = max(attempts_run, int(initial_attempts) - 1 + attempts_run) if attempts_run else max(1, int(initial_attempts))
-    winner_src = best[1] if (best is not None and best[1].is_file()) else Path(initial_redrawn_path)
+    winner_src = best[2] if (best is not None and best[2].is_file()) else Path(initial_redrawn_path)
     if winner_src.is_file() and winner_src.resolve() != out_path.resolve():
         shutil.copyfile(winner_src, out_path)
     for tmp in temp_files:
@@ -3906,8 +4129,8 @@ def process_image_page_with_retries(
         except OSError as exc:
             logger.debug(f"[PDF 重绘重试] 清理临时文件 {tmp} 失败：{exc!r}")
 
-    final_score = best[0] if best is not None else (0, 0)
-    best_patch = best[2] if best is not None else None
+    final_score = best[1] if best is not None else (0, 0)
+    best_patch = best[3] if best is not None else None
     final_page_review: dict[str, Any] | None = None
     if best_patch is not None:
         best_patch.patched_image_path = str(out_path)
