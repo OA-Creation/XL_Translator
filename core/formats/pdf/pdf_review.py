@@ -19,7 +19,18 @@ from core.image_generation import (
     is_model_unavailable_error,
     looks_like_wrong_image_model,
 )
-from core.image_requests import VISION_ROUTE_PATHS, build_vision_payload, image_base_url, vision_routes
+from core.image_requests import (
+    ANTHROPIC_FORMAT,
+    ANTHROPIC_VISION_PATH,
+    VISION_ROUTE_PATHS,
+    anthropic_vision_headers,
+    build_anthropic_vision_payload,
+    build_vision_payload,
+    extract_anthropic_vision_text,
+    image_base_url,
+    provider_image_format,
+    vision_routes,
+)
 from core.user_facing_errors import MODEL_NOT_FOUND_MESSAGE, humanize_error
 from core.model_roles import (
     EffectiveModelConfig,
@@ -234,6 +245,35 @@ class OpenAICompatiblePdfReviewClient:
 
         try:
             with system_proxy.http_client(timeout=self.timeout_seconds) as client:
+                if provider_image_format(model_config.provider) == ANTHROPIC_FORMAT:
+                    url = f"{base_url}/{ANTHROPIC_VISION_PATH}"
+                    anthropic_headers = anthropic_vision_headers(model_config.api_key)
+                    payload = build_anthropic_vision_payload(
+                        model=effective_model,
+                        instructions=instructions,
+                        user_text=user_text,
+                        images=images,
+                    )
+                    try:
+                        response = client.post(url, headers=anthropic_headers, json=payload)
+                        response.raise_for_status()
+                        return extract_anthropic_vision_text(response.json())
+                    except httpx.HTTPStatusError as exc:
+                        kind, _param = classify_http_error(exc)
+                        if kind != "model":
+                            raise
+                        previous = rollback_upgraded_model(
+                            model_config.connection_id, effective_model,
+                            model_config.base_url, api_key=model_config.api_key,
+                            model_role=ROLE_PDF_REVIEW,
+                        )
+                        if not previous:
+                            raise
+                        payload["model"] = previous
+                        response = client.post(url, headers=anthropic_headers, json=payload)
+                        response.raise_for_status()
+                        return extract_anthropic_vision_text(response.json())
+
                 routes = review_routes(model_config)
                 for index, route in enumerate(routes):
                     use_stream = self.stream

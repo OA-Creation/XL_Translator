@@ -172,7 +172,8 @@ class Phase3ModelContractTests(unittest.TestCase):
         self.assertTrue(provider_supports_capability("custom_openai", "image"))
         self.assertTrue(provider_supports_capability("custom_openai", "vision_text"))
         self.assertFalse(provider_supports_capability("claude", "image"))
-        self.assertFalse(provider_supports_capability("claude", "vision_text"))
+        self.assertTrue(provider_supports_capability("claude", "vision_text"))
+        self.assertFalse(provider_supports_capability("ollama", "vision_text"))
 
     def test_model_signature_changes_when_effective_config_changes(self) -> None:
         settings = AppSettings()
