@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -873,6 +874,300 @@ class PdfEmergencyAspectFallbackTests(unittest.TestCase):
             self.assertEqual(page.status, "success")
             self.assertFalse(page.emergency_ratio_normalized)
             self.assertTrue(runner.get_record_page_reviews(str(src_pdf)))
+
+    def test_diag_force_emergency_ratio_off_by_default_keeps_normal_page_unchanged(self) -> None:
+        size = (1000, 1400)
+        src_png = _draw_page_png(size, (250, 250, 250))
+        normal_png = _draw_page_png(size, (230, 236, 242))
+
+        src_rows = [
+            {"source_text": "Invoice No: 88421009312", "display_box": [100.0, 200.0, 480.0, 235.0]},
+            {"source_text": "Weight: 48520 KG", "display_box": [560.0, 520.0, 860.0, 555.0]},
+        ]
+        dst_rows = [
+            {"source_text": "发票号：88421009312", "display_box": [100.0, 200.0, 480.0, 235.0]},
+            {"source_text": "重量：48520 KG", "display_box": [560.0, 520.0, 860.0, 555.0]},
+        ]
+
+        def fake_ocr(gray, _progress=None, **_kw):
+            sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+            rows = src_rows if gray.getpixel((5, 5)) >= 248 else dst_rows
+            return [
+                {
+                    "source_text": r["source_text"],
+                    "display_box": [
+                        r["display_box"][0] * sx,
+                        r["display_box"][1] * sy,
+                        r["display_box"][2] * sx,
+                        r["display_box"][3] * sy,
+                    ],
+                }
+                for r in rows
+            ]
+
+        for label, env_val in (("unset", None), ("empty", "")):
+            with self.subTest(env_case=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                src_pdf = _make_source_pdf(root / "diag_off.pdf", page_count=2)
+                src_img = root / "src_p2.png"
+                src_img.write_bytes(src_png)
+
+                settings = _make_settings(root, page_retry_attempts=1, image_review_pages=True)
+                client = _SequenceImageClient([normal_png])
+                hooks = InplaceHooks(translate=lambda ts, _p, **_: {}, ocr_reader=fake_ocr)
+                runner = PdfImageTranslationRunner(
+                    [], settings, source_root=root, image_client=client, task_logger_enabled=False, page_text_hooks=hooks
+                )
+                logged: list[tuple[str, str]] = []
+                orig_log = runner._log
+
+                def _capture_log(level: str, message: str, *args, **kwargs):
+                    logged.append((level, message))
+                    return orig_log(level, message, *args, **kwargs)
+
+                runner._log = _capture_log  # type: ignore[method-assign]
+                key = (str(src_pdf), 2)
+                runner._page_text_cache[key] = [("Invoice No: 88421009312", "发票号：88421009312")]
+                runner._page_text_contexts[key] = PageTextCheckContext(
+                    source_texts=[r["source_text"] for r in src_rows],
+                    approved_targets=["发票号：88421009312", "重量：48520 KG"],
+                    source_boxes=src_rows,
+                    source_box_page_size=(float(size[0]), float(size[1])),
+                    has_ocr_source=True,
+                )
+                page2 = PdfPageRecord(
+                    page_number=2,
+                    source_image_path=str(src_img),
+                    file_name="diag_off.pdf",
+                    status="rendered",
+                    source_width_px=size[0],
+                    source_height_px=size[1],
+                    page_width_pt=595.0,
+                    page_height_pt=842.0,
+                )
+
+                env_patch = {} if env_val is None else {"TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO": env_val}
+                with patch.dict(os.environ, env_patch, clear=False):
+                    if env_val is None:
+                        os.environ.pop("TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO", None)
+                    with patch("core.model_roles.get_key", return_value="secret"):
+                        model_cfg = resolve_effective_model_config(settings, ROLE_IMAGE)
+                        runner._generate_page_attempts(
+                            page2,
+                            2,
+                            root / "translated",
+                            root / "candidates",
+                            max_page_generation_attempts(settings.pdf.page_retry_attempts),
+                            WeightedApiScheduler(1),
+                            WeightedApiScheduler(1),
+                            model_cfg,
+                            None,
+                            page_source=str(src_pdf),
+                        )
+
+                self.assertEqual(len(client.calls), 1)
+                self.assertEqual(page2.status, "success")
+                self.assertFalse(page2.emergency_ratio_normalized)
+                self.assertEqual(page2.quality_flags, [])
+                self.assertEqual(Path(page2.translated_image_path).read_bytes(), normal_png)
+                self.assertEqual(runner.get_record_page_reviews(str(src_pdf)), [])
+                self.assertFalse(
+                    any("TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO" in msg for _lvl, msg in logged),
+                    logged,
+                )
+
+    def test_diag_force_emergency_ratio_page_2_triggers_short_edge_pad_warn_and_review_page(self) -> None:
+        size = (1000, 1400)
+        src_bg = (250, 250, 250)
+        dst_bg = (232, 238, 244)
+        src_png = _draw_page_png(size, src_bg)
+        normal_png = _draw_page_png(size, dst_bg)
+
+        src_rows = [
+            {"source_text": "Invoice No: 88421009312", "display_box": [100.0, 200.0, 480.0, 235.0]},
+            {"source_text": "Weight: 48520 KG", "display_box": [560.0, 520.0, 860.0, 555.0]},
+            {"source_text": "Footer Ref: 54819", "display_box": [100.0, 1260.0, 420.0, 1295.0]},
+        ]
+        # 第 1 页正常走完；第 2 页经诊断开关上部正方形裁切并居中补上下白边后，底部页脚 54819 缺失。
+        dst_p1_rows = [
+            {"source_text": "发票号：88421009312", "display_box": [100.0, 200.0, 480.0, 235.0]},
+            {"source_text": "重量：48520 KG", "display_box": [560.0, 520.0, 860.0, 555.0]},
+            {"source_text": "页脚编号：54819", "display_box": [100.0, 1260.0, 420.0, 1295.0]},
+        ]
+        dst_p2_cropped_rows = [
+            {"source_text": "发票号：88421009312", "display_box": [100.0, 400.0, 480.0, 435.0]},
+            {"source_text": "重量：48520 KG", "display_box": [560.0, 720.0, 860.0, 755.0]},
+        ]
+        preread_issue = "有 1 处水印遮挡或识别存疑的数字"
+
+        def fake_ocr(gray, _progress=None, **_kw):
+            sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+            corner = gray.getpixel((5, 5))
+            if corner >= 253:
+                # 顶部有白边（255）的是第 2 页比例兜底补白后的译图
+                rows = dst_p2_cropped_rows
+            elif corner >= 248:
+                rows = src_rows
+            else:
+                rows = dst_p1_rows
+            return [
+                {
+                    "source_text": r["source_text"],
+                    "display_box": [
+                        r["display_box"][0] * sx,
+                        r["display_box"][1] * sy,
+                        r["display_box"][2] * sx,
+                        r["display_box"][3] * sy,
+                    ],
+                }
+                for r in rows
+            ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_pdf = _make_source_pdf(root / "diag_p2.pdf", page_count=2)
+            src_p1 = root / "src_p1.png"
+            src_p2 = root / "src_p2.png"
+            src_p1.write_bytes(src_png)
+            src_p2.write_bytes(src_png)
+
+            settings = _make_settings(root, page_retry_attempts=1, image_review_pages=True)
+            # 模型每次都返回正常 1000×1400 比例译图，验证仅由诊断环境变量驱动第 2 页进入比例兜底。
+            client = _SequenceImageClient([normal_png, normal_png, normal_png, normal_png])
+            hooks = InplaceHooks(translate=lambda ts, _p, **_: {}, ocr_reader=fake_ocr)
+            runner = PdfImageTranslationRunner(
+                [], settings, source_root=root, image_client=client, task_logger_enabled=False, page_text_hooks=hooks
+            )
+            logged: list[tuple[str, str]] = []
+            orig_log = runner._log
+
+            def _capture_log(level: str, message: str, *args, **kwargs):
+                logged.append((level, message))
+                return orig_log(level, message, *args, **kwargs)
+
+            runner._log = _capture_log  # type: ignore[method-assign]
+
+            for page_no in (1, 2):
+                key = (str(src_pdf), page_no)
+                runner._page_text_cache[key] = [("Invoice No: 88421009312", "发票号：88421009312")]
+                runner._page_text_contexts[key] = PageTextCheckContext(
+                    source_texts=[r["source_text"] for r in src_rows],
+                    approved_targets=["出口发票", "发票号：88421009312", "重量：48520 KG", "页脚编号：54819"],
+                    pre_read_issues=[preread_issue] if page_no == 2 else [],
+                    source_boxes=src_rows,
+                    source_box_page_size=(float(size[0]), float(size[1])),
+                    has_ocr_source=True,
+                )
+
+            page1 = PdfPageRecord(
+                page_number=1,
+                source_image_path=str(src_p1),
+                file_name="diag_p2.pdf",
+                status="rendered",
+                source_width_px=size[0],
+                source_height_px=size[1],
+                page_width_pt=595.0,
+                page_height_pt=842.0,
+            )
+            page2 = PdfPageRecord(
+                page_number=2,
+                source_image_path=str(src_p2),
+                file_name="diag_p2.pdf",
+                status="rendered",
+                source_width_px=size[0],
+                source_height_px=size[1],
+                page_width_pt=595.0,
+                page_height_pt=842.0,
+            )
+
+            max_attempts = max_page_generation_attempts(settings.pdf.page_retry_attempts)
+            with patch.dict(os.environ, {"TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO": "2"}, clear=False):
+                with patch("core.model_roles.get_key", return_value="secret"):
+                    model_cfg = resolve_effective_model_config(settings, ROLE_IMAGE)
+                    runner._generate_page_attempts(
+                        page1,
+                        2,
+                        root / "translated",
+                        root / "candidates",
+                        max_attempts,
+                        WeightedApiScheduler(1),
+                        WeightedApiScheduler(1),
+                        model_cfg,
+                        None,
+                        page_source=str(src_pdf),
+                    )
+                    p1_calls = len(client.calls)
+                    p1_diag_warns = [
+                        (lvl, msg)
+                        for lvl, msg in logged
+                        if lvl == "WARN" and "TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO" in msg
+                    ]
+                    runner._generate_page_attempts(
+                        page2,
+                        2,
+                        root / "translated",
+                        root / "candidates",
+                        max_attempts,
+                        WeightedApiScheduler(1),
+                        WeightedApiScheduler(1),
+                        model_cfg,
+                        None,
+                        page_source=str(src_pdf),
+                    )
+
+            # 1. 第 1 页未命中 "2"，完全不受影响且不打诊断 WARN
+            self.assertEqual(p1_calls, 1)
+            self.assertEqual(page1.status, "success")
+            self.assertFalse(page1.emergency_ratio_normalized)
+            self.assertEqual(Path(page1.translated_image_path).read_bytes(), normal_png)
+            self.assertEqual(p1_diag_warns, [])
+
+            # 2. 第 2 页命中 "2"，走满重绘上限，每次生效都写 WARN 日志，并进入 emergency_ratio_normalized
+            self.assertEqual(len(client.calls) - p1_calls, MAX_IMAGE_REDRAW_ATTEMPTS)
+            diag_warns = [
+                msg
+                for lvl, msg in logged
+                if lvl == "WARN" and "TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO" in msg
+            ]
+            self.assertEqual(len(diag_warns), MAX_IMAGE_REDRAW_ATTEMPTS, logged)
+            self.assertEqual(page2.status, "emergency_normalized")
+            self.assertTrue(page2.emergency_ratio_normalized)
+            self.assertIn(PDF_QC_EMERGENCY_RATIO_NORMALIZED, page2.quality_flags)
+            self.assertIn(EMERGENCY_RATIO_REVIEW_TEXT, page2.quality_message)
+
+            # 3. 验证只在短边（上下）补白，左右贴满无白边
+            self.assertEqual((page2.output_width_px, page2.output_height_px), size)
+            with Image.open(page2.translated_image_path) as norm_im:
+                self.assertEqual(norm_im.size, size)
+                self.assertEqual(norm_im.getpixel((0, 700)), dst_bg)
+                self.assertEqual(norm_im.getpixel((size[0] - 1, 700)), dst_bg)
+                self.assertEqual(norm_im.getpixel((size[0] // 2, 0)), (255, 255, 255))
+                self.assertEqual(norm_im.getpixel((size[0] // 2, size[1] - 1)), (255, 255, 255))
+                self.assertEqual(norm_im.getpixel((5, 199)), (255, 255, 255))
+                self.assertEqual(norm_im.getpixel((5, 200)), dst_bg)
+                self.assertEqual(norm_im.getpixel((5, 1199)), dst_bg)
+                self.assertEqual(norm_im.getpixel((5, 1200)), (255, 255, 255))
+
+            # 4. 装订输出 PDF 后，第 2 页后紧跟复核页，且包含比例异常提示、预读存疑项和裁掉的页脚数字
+            record = PdfFileRecord(
+                name="diag_p2.pdf",
+                source_path=str(src_pdf),
+                relative_path="diag_p2.pdf",
+                source_copy_path=str(src_pdf),
+                page_count=2,
+                pages=[page1, page2],
+            )
+            out_pdf = root / "out" / "diag_p2_zh.pdf"
+            runner._assemble_translated_pdf(record, out_pdf)
+            fitz = require_fitz()
+            with fitz.open(out_pdf) as doc:
+                self.assertEqual(len(doc), 3)
+                review_text = normalise_pdf_text(doc[2].get_text())
+                review_text_flat = review_text.replace("\n", "")
+                self.assertIn("复核页 · 原文第 2 页", review_text)
+                self.assertIn(EMERGENCY_RATIO_REVIEW_TEXT, review_text_flat)
+                self.assertIn(preread_issue, review_text_flat)
+                self.assertIn("54819", review_text_flat)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,10 @@ PdfImageTranslationRunner 通过 PdfImageGenerationMixin 用它。
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import dataclasses
+import io
+import os
 from typing import TYPE_CHECKING, Any
 
 from PIL import Image
@@ -35,6 +38,7 @@ from core.raw_error_digest import with_raw_digest
 
 PDF_QC_EMERGENCY_RATIO_NORMALIZED = "emergency_ratio_normalized"
 EMERGENCY_RATIO_REVIEW_TEXT = "模型输出比例异常，已自动修正，请核对整页内容是否完整"
+DIAG_FORCE_EMERGENCY_RATIO_ENV = "TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO"
 
 if TYPE_CHECKING:
     from core.formats.pdf.pdf_image_translation import (  # noqa: F401
@@ -235,6 +239,13 @@ class PdfImageGenerationMixin:
             record_success = getattr(scheduler, "record_success", None)
             if record_success is not None:
                 record_success(lease)
+
+            if source_type != _pit.SOURCE_TYPE_IMAGE:
+                image_bytes = _maybe_force_ratio_error_for_diag(
+                    image_bytes,
+                    page_number=page_record.page_number,
+                    warn_log=lambda msg: self._log("WARN", f"{self._page_log_prefix(page_record)}{msg}"),
+                )
 
             quality = _pit.check_page_quality(
                 image_bytes,
@@ -1440,6 +1451,51 @@ class PdfImageGenerationMixin:
             visible=False,
         )
         return width, height
+
+
+def _maybe_force_ratio_error_for_diag(
+    image_bytes: bytes,
+    *,
+    page_number: int,
+    warn_log: Callable[[str], None],
+) -> bytes:
+    """默认关闭的诊断开关（TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO）：命中页码时转为 1024×1024 比例异常图。"""
+    raw = os.environ.get(DIAG_FORCE_EMERGENCY_RATIO_ENV, "").strip()
+    if not raw:
+        return image_bytes
+    spec = raw.lower()
+    default_mode = "stretch" if spec.endswith(":stretch") else "crop"
+    if default_mode == "stretch":
+        spec = spec[: -len(":stretch")].strip()
+    matched_mode: str | None = None
+    for token in (t.strip() for t in spec.split(",") if t.strip()):
+        part, _, suffix = token.partition(":")
+        part = part.strip()
+        if part in {"*", "all"} or (part.isdigit() and int(part) == int(page_number)):
+            s = suffix.strip()
+            matched_mode = s if s in {"crop", "stretch"} else default_mode
+            break
+    if matched_mode is None:
+        return image_bytes
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as im:
+            rgb = im.convert("RGB")
+            if matched_mode == "stretch":
+                out = rgb.resize((1024, 1024), Image.Resampling.LANCZOS)
+            else:
+                side = min(rgb.size)
+                out = rgb.crop((0, 0, side, side)).resize((1024, 1024), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            out.save(buf, format="PNG")
+            forced_bytes = buf.getvalue()
+    except Exception as exc:  # noqa: BLE001 - 诊断变换失败时回退原图，不掩盖正常解码错误
+        _pit.logger.debug(f"[PDF] 第 {page_number} 页诊断强制比例异常变换失败：{exc!r}")
+        return image_bytes
+    warn_log(
+        f"[诊断] 已按 {DIAG_FORCE_EMERGENCY_RATIO_ENV}={raw} 将本轮译图转为 1024×1024 比例异常图"
+        f"（{matched_mode}）以验证比例修正兜底，测试完请记得关闭。"
+    )
+    return forced_bytes
 
 
 def _is_siliconflow_ratio_reject(
