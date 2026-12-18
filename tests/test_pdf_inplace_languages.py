@@ -707,6 +707,7 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(normalize_dates("2026 年 12 月 06 日"), "2026 年 12 月 6 日")
         # 汉字日期（仅完整 年…月…日 / 年…月 / 月…日 语境）归一为阿拉伯数字日期，非日期语境不变
         self.assertEqual(normalize_dates("二〇二五年七月十六日"), "2025年7月16日")
+        self.assertEqual(normalize_dates("二O二五年七月十六日"), "2025年7月16日")
         self.assertEqual(normalize_dates("二零二六年十二月三十一日"), "2026年12月31日")
         self.assertEqual(normalize_dates("二〇二五年七月"), "2025年7月")
         self.assertEqual(normalize_dates("七月十六日"), "7月16日")

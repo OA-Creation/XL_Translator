@@ -148,11 +148,11 @@ _DATE_AFTER_RE = re.compile(
 )
 _NUMERIC_DATE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})(?!(?:\d|[.,]\d))")
 _CN_DATE_DIGITS: dict[str, int] = {
-    "零": 0, "〇": 0, "○": 0, "0": 0,
+    "零": 0, "〇": 0, "○": 0, "0": 0, "O": 0, "o": 0,
     "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
 }
 _CN_DATE_CHAR_RE = re.compile(r"[零〇○一二三四五六七八九十廿]")
-_CN_DATE_YEAR_PART = r"(?:[零〇○0一二三四五六七八九]{4}|\d{2,4})"
+_CN_DATE_YEAR_PART = r"(?:[零〇○0Oo一二三四五六七八九]{4}|\d{2,4})"
 _CN_DATE_MONTH_PART = r"(?:十[一二]|[零〇○]?[一二三四五六七八九]|十|\d{1,2})"
 _CN_DATE_DAY_PART = r"(?:二十[一二三四五六七八九]?|三十一?|廿[一二三四五六七八九]?|一?十[一二三四五六七八九]?|[零〇○]?[一二三四五六七八九]|\d{1,2})"
 _CN_DATE_RE = re.compile(
@@ -272,6 +272,11 @@ def _replace_cjk_date(m: re.Match[str]) -> str:
     return out
 
 
+def normalize_cn_dates(s: str) -> str:
+    """将中文汉字日期（如「二〇二五年七月十六日」「二O二五年七月十六日」）规整为阿拉伯数字年月日。"""
+    return _CN_DATE_RE.sub(_replace_cn_date, str(s or ""))
+
+
 def normalize_dates(s: str) -> str:
     """把常见日期写法归一成不含前导零的年/月/日数字（不改非日期里的前导零和小数）。
 
@@ -279,7 +284,7 @@ def normalize_dates(s: str) -> str:
     「二〇二五年七月十六日」「2026年12月6日」归一后都含同样的数字，非日期编号（如「SFID 02」）保持原样。"""
     text = _month_numbers(str(s or ""))
     text = _NUMERIC_DATE_RE.sub(_replace_numeric_date, text)
-    text = _CN_DATE_RE.sub(_replace_cn_date, text)
+    text = normalize_cn_dates(text)
     return _CJK_DATE_RE.sub(_replace_cjk_date, text)
 
 

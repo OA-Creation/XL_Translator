@@ -15,12 +15,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
-from core.formats.pdf.pdf_vector.common import _ARABIC_DIGITS, normalize_dates
+from core.formats.pdf.pdf_vector.common import MONTHS, _ARABIC_DIGITS, normalize_cn_dates, normalize_dates
 from core.residual_classifier import missing_number_tokens
 
 PDF_QC_NUMBER_MISMATCH = "number_mismatch"
@@ -1224,3 +1224,361 @@ def verify_redrawn_page(
         pre_read_issues=pre_issues,
         retryable=retryable,
     )
+
+
+# ── 带单位数值频次、指标/结果列频次与日期字段核对 ────────────────────────────
+_Box4 = tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class UnitOrDateMismatch:
+    kind: str  # "missing_unit_value" | "date_mismatch"
+    source_value: str
+    printed_value: str
+    reason: str
+    box_px: _Box4 | None = None
+    src_box_px: _Box4 | None = None
+
+
+@dataclass(frozen=True)
+class ParsedDate:
+    year: int | None
+    month: int | None
+    day: int | None
+    raw: str
+    alt_md: tuple[int, int] | None = None
+    incomplete: bool = False
+    partial_issue: bool = False
+
+    def is_full(self) -> bool:
+        return self.year is not None and self.month is not None and self.day is not None and not self.incomplete
+
+    def canonical_display(self) -> str:
+        return f"{self.year:04d}-{self.month:02d}-{self.day:02d}" if self.is_full() else self.raw.strip()
+
+    def matches(self, other: ParsedDate) -> bool:
+        return self.is_full() and other.is_full() and self.year == other.year and bool(({(self.month, self.day)} | ({self.alt_md} if self.alt_md else set())) & ({(other.month, other.day)} | ({other.alt_md} if other.alt_md else set())))
+
+
+_OCR_ZERO_DEC_SPACE_RE = re.compile(r"(?<!\d)0\.\s+(?=\d)")
+_UNIT_VAL_CI_PAT = r"kg/m[²2]|g/m[²2]|m[²2]|cm[²2]|mm[²2]|mm|millimet(?:er|re)s?|cm|centimet(?:er|re)s?|km|kilomet(?:er|re)s?|μm|µm|um|met(?:er|re)s?|mpa|kpa|pa|kn|newtons?|°\s*[cf]|℃|℉|min(?:s|utes?)?|hrs?|hours?|sec(?:s|onds?)?|mhz|khz|hz|kv|mv|ma|kw|mw|db|mol|ml|mg|kgs?|kilograms?|grams?|percent|%|‰|㎡|毫米|厘米|千米|公里|微米|米|兆帕|千帕|帕|牛顿|摄氏度|华氏度|分钟|小时|秒|毫克|千克|公斤|克|百分比"
+_UNIT_NUM_CI_RE = re.compile(rf"(?<![A-Za-z0-9/.])(?:(?<![\d)])(?P<neg>[-−]))?(?P<num>\d+(?:,\d{{3}})*(?:\.\d+)?)\s*(?P<unit>{_UNIT_VAL_CI_PAT})(?![A-Za-z0-9])", re.IGNORECASE)
+_UNIT_NUM_CS_RE = re.compile(r"(?<![A-Za-z0-9/.])(?:(?<![\d)])(?P<neg>[-−]))?(?P<num>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?P<unit>N(?![A-Za-z0-9/])|m(?![A-Za-z0-9/²³])|g(?![A-Za-z0-9/])|Ω)")
+_UNIT_FAMILY_MAP: dict[str, str] = {k: fam for fam, ks in (("mm", ("mm", "millimeter", "millimeters", "millimetre", "millimetres", "毫米")), ("cm", ("cm", "centimeter", "centimeters", "centimetre", "centimetres", "厘米")), ("km", ("km", "kilometer", "kilometers", "kilometre", "kilometres", "千米", "公里")), ("um", ("μm", "µm", "um", "微米")), ("m", ("m", "meter", "meters", "metre", "metres", "米")), ("kg/m2", ("kg/m2", "kg/m²")), ("g/m2", ("g/m2", "g/m²")), ("m2", ("m2", "m²", "㎡")), ("cm2", ("cm2", "cm²")), ("mm2", ("mm2", "mm²")), ("%", ("%", "percent", "百分比")), ("‰", ("‰",)), ("mpa", ("mpa", "兆帕")), ("kpa", ("kpa", "千帕")), ("pa", ("pa", "帕")), ("kn", ("kn", "千牛")), ("n", ("n", "newton", "newtons", "牛顿")), ("c", ("°c", "℃", "摄氏度")), ("f", ("°f", "℉", "华氏度")), ("min", ("min", "mins", "minute", "minutes", "分钟")), ("h", ("hr", "hrs", "hour", "hours", "小时")), ("s", ("sec", "secs", "second", "seconds", "秒")), ("mg", ("mg", "毫克")), ("kg", ("kg", "kgs", "kilogram", "kilograms", "千克", "公斤")), ("g", ("g", "gram", "grams", "克"))) for k in ks}
+_REQ_COL_HDR_RE = re.compile(r"^(?:标准要求|技术要求|标准指标|技术指标|指标要求|规定值|标准值|指\s*标|要\s*求|requirements?|spec(?:ification)?s?|standards?|limits?|criteria|criterion|index|target)$", re.IGNORECASE)
+_RES_COL_HDR_RE = re.compile(r"^(?:检验结果|检测结果|测试结果|试验结果|测定结果|实测结果|实测值|检\s*验\s*结\s*果|结\s*果|(?:test|inspection)\s*results?|measured(?:\s*values?)?|actual(?:\s*values?)?|results?)$", re.IGNORECASE)
+_CELL_SIGNED_RE = re.compile(r"(?:(?P<base>-?\d+(?:\.\d+)?)?\s*(?P<pm>±|\+/-|\+-)\s*(?P<tol>\d+(?:\.\d+)?)|(?<![-=])(?P<cmp>>=|<=|[≥⩾≧≤⩽≦]|>(?!=)|<(?!-(?!\d))(?!=))\s*(?P<val>-?\d+(?:\.\d+)?))")
+_CELL_SIGN_CANON = {">=": ">=", "≥": ">=", "⩾": ">=", "≧": ">=", "<=": "<=", "≤": "<=", "⩽": "<=", "≦": "<=", ">": ">", "<": "<", "±": "+-", "+/-": "+-", "+-": "+-"}
+_PURE_SHORT_INT_RE = re.compile(r"^\s*\d{1,2}\.?\s*$")
+
+
+def _ov4(a: _Box4, b: _Box4) -> float:
+    ix0, iy0, ix1, iy1 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    return 0.0 if (ix1 <= ix0 or iy1 <= iy0) else ((ix1 - ix0) * (iy1 - iy0)) / min(max(1.0, (a[2] - a[0]) * (a[3] - a[1])), max(1.0, (b[2] - b[0]) * (b[3] - b[1])))
+
+
+def _prop_box(box: _Box4 | None, src_size: tuple[int, int], dst_size: tuple[int, int]) -> _Box4 | None:
+    if box is None or min(*src_size, *dst_size) <= 0:
+        return None
+    sx, sy = dst_size[0] / float(src_size[0]), dst_size[1] / float(src_size[1])
+    return (box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy)
+
+
+def _group_horiz_lines(items: Sequence[Any], img_h: int, max_h_ratio: float = 0.08) -> list[list[Any]]:
+    rows: list[list[Any]] = []
+    for it in sorted(items, key=lambda x: ((x.box[1] + x.box[3]) * 0.5, x.box[0])):
+        h, yc = max(4.0, float(it.box[3]) - float(it.box[1])), (float(it.box[1]) + float(it.box[3])) * 0.5
+        if h <= img_h * max_h_ratio:
+            hit = next((r for r in reversed(rows[-6:]) if abs(yc - (min(x.box[1] for x in r) + max(x.box[3] for x in r)) * 0.5) <= 0.75 * max(h, max(x.box[3] for x in r) - min(x.box[1] for x in r))), None)
+            rows.append([it]) if hit is None else hit.append(it)
+    return rows
+
+
+def extract_unit_number_tokens(text: str) -> list[tuple[str, str, str]]:
+    """提取文本中所有带物理单位的数值 ``(num_key, unit_family, display)``。"""
+    norm = _OCR_ZERO_DEC_SPACE_RE.sub("0.", unicodedata.normalize("NFKC", str(text or "")).translate(_ARABIC_DIGITS))
+    found: list[tuple[int, str, str, str]] = []
+    used: list[tuple[int, int]] = []
+    for pat in (_UNIT_NUM_CI_RE, _UNIT_NUM_CS_RE):
+        for m in pat.finditer(norm):
+            if not any(not (m.end() <= u0 or m.start() >= u1) for u0, u1 in used):
+                nk, uk = strict_num_key(m.group("num")), re.sub(r"\s+", "", m.group("unit")).casefold()
+                if nk and (uf := _UNIT_FAMILY_MAP.get(uk, uk)):
+                    used.append((m.start(), m.end()))
+                    found.append((m.start(), f"-{nk}" if m.group("neg") else nk, uf, m.group(0).strip()))
+    return [(nk, uf, dp) for _, nk, uf, dp in sorted(found)]
+
+
+def _detect_req_res_columns(items: Sequence[Any], img_w: int, img_h: int) -> tuple[float, list[tuple[str, float, float]]]:
+    for row in _group_horiz_lines(items, img_h, 0.08):
+        hdr = [it for it in sorted(row, key=lambda x: float(x.box[0])) if (t := unicodedata.normalize("NFKC", str(it.text or "")).strip()) and len(t) <= 28 and not DIGITS_ONLY_RE.search(t)]
+        if len(hdr) >= 2 and (kinds := [(i, "requirement" if _REQ_COL_HDR_RE.match(t) else "result") for i, it in enumerate(hdr) if (t := unicodedata.normalize("NFKC", str(it.text or "")).strip()) and (_REQ_COL_HDR_RE.match(t) or _RES_COL_HDR_RE.match(t))]):
+            return max(float(it.box[3]) for it in hdr), [(k, (float(hdr[i - 1].box[2]) + float(hdr[i].box[0])) * 0.5 if i > 0 else max(0.0, float(hdr[i].box[0]) - 0.08 * img_w), (float(hdr[i].box[2]) + float(hdr[i + 1].box[0])) * 0.5 if i + 1 < len(hdr) else min(float(img_w), float(hdr[i].box[2]) + 0.08 * img_w)) for i, k in kinds]
+    return 0.0, []
+
+
+def _unmatched_and_rescue(s_list: Sequence[tuple[str, _Box4 | None]], d_list: Sequence[tuple[str, _Box4]], bare_key: str, dst_valid: Sequence[Any], src_size: tuple[int, int], dst_size: tuple[int, int], flagged_boxes: list[_Box4]) -> list[tuple[str, _Box4 | None]]:
+    sw, sh, dw, dh = max(1.0, float(src_size[0])), max(1.0, float(src_size[1])), max(1.0, float(dst_size[0])), max(1.0, float(dst_size[1]))
+    used_s: set[int] = set()
+    used_d: set[int] = set()
+    for _, si, di in sorted(((((2.0 * abs(((sb[1] + sb[3]) * 0.5 / sh) - ((db[1] + db[3]) * 0.5 / dh)) + abs(((sb[0] + sb[2]) * 0.5 / sw) - ((db[0] + db[2]) * 0.5 / dw))) if sb else abs(si - di) * 0.01), si, di) for si, (_, sb) in enumerate(s_list) for di, (_, db) in enumerate(d_list))):
+        if si not in used_s and di not in used_d:
+            used_s.add(si)
+            used_d.add(di)
+    used_boxes = [d_list[i][1] for i in used_d]
+    out: list[tuple[str, _Box4 | None]] = []
+    for si, (disp, sbox) in enumerate(s_list):
+        if si in used_s or (sbox is not None and any(_ov4(sbox, fb) >= 0.45 for fb in flagged_boxes)):
+            continue
+        if sbox is not None and bare_key and min(*src_size, *dst_size) > 0 and (hit := next((dit.box for dit in dst_valid if not any(_ov4(dit.box, ub) >= 0.45 for ub in used_boxes) and abs((sbox[1] + sbox[3]) * 0.5 / sh - (dit.box[1] + dit.box[3]) * 0.5 / dh) <= 0.08 and abs((sbox[0] + sbox[2]) * 0.5 / sw - (dit.box[0] + dit.box[2]) * 0.5 / dw) <= 0.25 and not ((dit.box[0] + dit.box[2]) * 0.5 / dw < 0.18 and _PURE_SHORT_INT_RE.match(normalize_for_numbers(dit.text))) and bare_key in {strict_num_key(m.group(0)) for m in _RAW_NUM_TOKEN_RE.finditer(normalize_for_numbers(dit.text))}), None)) is not None:
+            used_boxes.append(hit)
+            continue
+        out.append((disp, sbox))
+    return out
+
+
+def find_missing_unit_and_cell_numbers(*, source_texts: Sequence[str], source_items: Sequence[Any], redrawn_items: Sequence[Any], source_size: tuple[int, int], redrawn_size: tuple[int, int], is_page_number_fn: Callable[[str, _Box4, int], bool] | None = None) -> list[UnitOrDateMismatch]:
+    """按带单位数值频次与指标/结果列频次补抓全页去重漏掉的重复数值缺失（如漏掉重复的 10mm / 1000mm）。"""
+    sw, sh, dw, dh = *source_size, *redrawn_size
+    dst_valid = [it for it in redrawn_items if not getattr(it, "is_watermark", False) and int(getattr(it, "rotation", 0)) % 180 == 0 and str(getattr(it, "text", "") or "").strip() and not (is_page_number_fn and dh > 0 and is_page_number_fn(it.text, it.box, dh))]
+    if not dst_valid:
+        return []
+    dst_joined_norm = "\n".join(normalize_for_numbers(it.text) for it in dst_valid)
+    src_valid = [it for it in source_items if not getattr(it, "is_watermark", False) and int(getattr(it, "rotation", 0)) % 180 == 0 and str(getattr(it, "text", "") or "").strip() and not (is_page_number_fn and sh > 0 and is_page_number_fn(it.text, it.box, sh))]
+
+    def _add(mp: dict[Any, list[Any]], key: Any, disp: str, box: _Box4 | None) -> None:
+        bkt = mp.setdefault(key, [])
+        if box is None or not any(eb is not None and _ov4(box, eb) >= 0.45 for _, eb in bkt):
+            bkt.append((disp, box))
+
+    def _trusted(it: Any, bare: str) -> bool:
+        return not getattr(it, "unsure_numeric", False) and not getattr(it, "ocr_vision_digit_conflict", False) and (str(getattr(it, "origin", "ocr") or "ocr") in {"native", "model_read"} or _find_adjacent_space_split(bare, dst_joined_norm) is None)
+
+    src_u: dict[tuple[str, str], list[tuple[str, _Box4 | None]]] = {}
+    for it in src_valid:
+        for nk, uf, dp in extract_unit_number_tokens(it.text):
+            if _trusted(it, nk.lstrip("-")):
+                _add(src_u, (nk, uf), dp, it.box)
+    if not src_valid:
+        for stxt in source_texts:
+            for nk, uf, dp in extract_unit_number_tokens(stxt):
+                _add(src_u, (nk, uf), dp, None)
+    dst_u: dict[tuple[str, str], list[tuple[str, _Box4]]] = {}
+    for it in dst_valid:
+        for nk, uf, dp in extract_unit_number_tokens(it.text):
+            _add(dst_u, (nk, uf), dp, it.box)
+    dst_all_keys = {strict_num_key(m.group(0)) for m in _RAW_NUM_TOKEN_RE.finditer(dst_joined_norm)}
+    mismatches: list[UnitOrDateMismatch] = []
+    flagged: list[_Box4] = []
+    for (nk, uf), s_list in src_u.items():
+        bare_nk = nk.lstrip("-")
+        # 仅补抓全页去重会掩盖的缺失：原文重复出现(>=2)的带单位数值，或该数字在译图别处出现过(compare_numbers 会漏掉)
+        if len(d_list := dst_u.get((nk, uf), [])) < len(s_list) and (len(s_list) >= 2 or bare_nk in dst_all_keys):
+            for disp, sbox in _unmatched_and_rescue(s_list, d_list, bare_nk, dst_valid, source_size, redrawn_size, flagged):
+                mismatches.append(UnitOrDateMismatch("missing_unit_value", disp, "（缺失）", f"译图缺失原文带单位数值「{disp}」（原文 {len(s_list)} 处，译图仅 {len(d_list)} 处）" if len(s_list) >= 2 else f"译图缺失原文带单位数值「{disp}」", _prop_box(sbox, source_size, redrawn_size), sbox))
+                if sbox is not None:
+                    flagged.append(sbox)
+    if src_valid and min(sw, sh, dw, dh) > 0:
+        s_hy, s_bands = _detect_req_res_columns(src_valid, sw, sh)
+        d_hy, d_bands = _detect_req_res_columns(dst_valid, dw, dh)
+        if shared := ({k for k, _, _ in s_bands} & {k for k, _, _ in d_bands}):
+            def _col_toks(items: Sequence[Any], hy: float, bands: Sequence[tuple[str, float, float]], is_src: bool) -> dict[tuple[str, str, str], list[tuple[str, _Box4]]]:
+                out: dict[tuple[str, str, str], list[tuple[str, _Box4]]] = {}
+                for it in items:
+                    if (col := next((k for k, lo, hi in bands if (it.box[1] + it.box[3]) * 0.5 > hy and lo <= (it.box[0] + it.box[2]) * 0.5 <= hi), "")) not in shared:
+                        continue
+                    norm = normalize_for_numbers(it.text)
+                    if shits := list(_CELL_SIGNED_RE.finditer(norm)):
+                        if not (is_src and (getattr(it, "unsure_numeric", False) or getattr(it, "ocr_vision_digit_conflict", False))):
+                            for sm in shits:
+                                key = (col, "+-", f"{strict_num_key((sm.group('base') or '').strip())}+-{strict_num_key(sm.group('tol').strip())}" if (sm.group("base") or "").strip() else strict_num_key(sm.group("tol").strip())) if sm.group("pm") else (col, _CELL_SIGN_CANON.get(sm.group("cmp"), sm.group("cmp")), f"-{strict_num_key(sm.group('val').strip()[1:])}" if sm.group("val").strip().startswith("-") else strict_num_key(sm.group("val").strip()))
+                                _add(out, key, sm.group(0).strip(), it.box)
+                    elif not extract_unit_number_tokens(it.text) and 0 < len(rtoks := [m.group(0) for m in _RAW_NUM_TOKEN_RE.finditer(norm)]) <= 2:
+                        for tok in rtoks:
+                            if (tk := strict_num_key(tok)) and (len(_digits_only(tk)) >= 2 or "." in tk) and (not is_src or _trusted(it, tk)):
+                                _add(out, (col, "", tk), tok, it.box)
+                return out
+
+            sc_map, dc_map = _col_toks(src_valid, s_hy, s_bands, True), _col_toks(dst_valid, d_hy, d_bands, False)
+            for (col, sgn, vkey), s_list in sc_map.items():
+                if len(d_list := dc_map.get((col, sgn, vkey), [])) < len(s_list) and (sgn or len(s_list) >= 2):
+                    for disp, sbox in _unmatched_and_rescue(s_list, d_list, vkey.split("+-", 1)[0].lstrip("-"), dst_valid, source_size, redrawn_size, flagged):
+                        mismatches.append(UnitOrDateMismatch("missing_unit_value", disp, "（缺失）", f"译图「{'指标' if col == 'requirement' else '结果'}」列缺失原文数值「{disp}」（原文 {len(s_list)} 处，译图仅 {len(d_list)} 处）", _prop_box(sbox, source_size, redrawn_size), sbox))
+                        if sbox is not None:
+                            flagged.append(sbox)
+    return mismatches
+
+
+# ── 日期字段完整性与组件核对（印章下日期照查，印章环字豁免） ───────────────────
+_MONTH_ALT = "|".join(sorted(map(re.escape, MONTHS), key=len, reverse=True))
+_DATE_LABEL_RE = re.compile(r"签发日期|批准日期|检测日期|检验日期|报告日期|发证日期|出报告日期|到样日期|抽样日期|生产日期|检验开始日期|检验结束日期|签发日|日期|date\s+of\s+issue|issue\s+date|date\s+issued|report\s+date|test\s+date|inspection\s+(?:start|end)?\s*date|sample\s+receipt\s+date|production\s+date|invoice\s+date|\bdate\b|date\s+d['’]?[ée]mission|تاريخ", re.IGNORECASE)
+_ISSUE_DATE_LABEL_RE = re.compile(r"签发日期|批准日期|发证日期|报告日期|签发日|date\s+of\s+issue|issue\s+date|date\s+issued|report\s+date", re.IGNORECASE)
+_SEAL_RING_ONLY_RE = re.compile(r"专用章|公章|检测章|检验章|骑缝章|认证章|备案章|special\s+seal|testing\s+seal|inspection\s+seal", re.IGNORECASE)
+_WM_SKIP_RE = re.compile(r"watermark|confidential|draft|sample|copy\s+only|chamber\s+of\s+commerce", re.IGNORECASE)
+_CJK_FULL_DATE_RE = re.compile(r"(?<!\d)(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日")
+_ISO_YMD_DATE_RE = re.compile(r"(?<!\d)(?<!\d[.,])((?:19|20|21)\d{2})([./-])(\d{1,2})\2(\d{1,2})(?!\d)(?![.,]\d)")
+_DMY_DATE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(\d{1,2})([./-])(\d{1,2})\2((?:19|20|21)\d{2})(?!\d)(?![.,]\d)")
+_MDY_WORD_DATE_RE = re.compile(rf"(?<![A-Za-z])({_MONTH_ALT})\.?\s+(\d{{1,2}})(?:st|nd|rd|th|er)?\s*,?\s*((?:19|20|21)\d{{2}})(?!\d)", re.IGNORECASE)
+_DMY_WORD_DATE_RE = re.compile(rf"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th|er)?\s+({_MONTH_ALT})\.?\s*,?\s*((?:19|20|21)\d{{2}})(?!\d)", re.IGNORECASE)
+_YMD_WORD_DATE_RE = re.compile(rf"(?<!\d)((?:19|20|21)\d{{2}})\s*(?:year|yeal|yr\.?|年)?\s*,?\s*({_MONTH_ALT})\.?\s+(\d{{1,2}})(?:st|nd|rd|th|er)?(?:\s*(?:day|日))?(?!\d)", re.IGNORECASE)
+_INCOMPLETE_EN_DATE_RE = re.compile(rf"(?<!\d)((?:19|20|21)\d{{2}})\s*(?:year|yeal|yr\.?|年)\s*(?:({_MONTH_ALT})\.?)?\s*(?:month|月)?\s*(?:day|日)\b|(?<!\d)((?:19|20|21)\d{{2}})\s*(?:year|yeal|yr\.?)\s+({_MONTH_ALT})\.?(?!\s*,?\s*\d{{1,2}}\b)|(?<![A-Za-z])({_MONTH_ALT})\.?\s*,?\s*(?:day|日)\b", re.IGNORECASE)
+_INCOMPLETE_CJK_DATE_RE = re.compile(r"(?<!\d)((?:19|20|21)\d{2})\s*年\s*(\d{1,2})\s*月\s*日|(?<!\d)((?:19|20|21)\d{2})\s*年\s*月\s*(?:(\d{1,2})\s*)?日")
+_INCOMPLETE_SEP_DATE_RE = re.compile(r"(?<!\d)((?:19|20|21)\d{2})([./-])(\d{1,2})\2(?=\s|$|[^\d])")
+_MD_SHORT_RE = re.compile(rf"(?<!\d)(\d{{1,2}})\s*月\s*(\d{{1,2}})\s*日|(?<![A-Za-z])({_MONTH_ALT})\.?\s+(\d{{1,2}})(?:st|nd|rd|th|er)?(?!\s*,?\s*(?:19|20|21)\d{{2}})(?!\d)|(?<!\d)(\d{{1,2}})(?:st|nd|rd|th|er)?\s+({_MONTH_ALT})\.?(?!\s*,?\s*(?:19|20|21)\d{{2}})", re.IGNORECASE)
+_YEAR_4_RE = re.compile(r"(?<!\d)((?:19|20|21)\d{2})(?!\d)")
+_MONTH_WORD_ALONE_RE = re.compile(rf"(?<![A-Za-z])({_MONTH_ALT})\.?(?![A-Za-z])", re.IGNORECASE)
+
+
+def parse_dates_from_text(text: str) -> list[ParsedDate]:
+    """从文本中解析完整年月日日期及残缺/占位日期（自动归一中文汉字日期含 二〇二五年 / 二O二五年）。"""
+    if not (raw := unicodedata.normalize("NFKC", str(text or "")).translate(_ARABIC_DIGITS)).strip():
+        return []
+    cn = normalize_cn_dates(raw)
+    has_lbl, has_iss = bool(_DATE_LABEL_RE.search(cn)), bool(_ISSUE_DATE_LABEL_RE.search(cn))
+    found: list[ParsedDate] = []
+    used: list[tuple[int, int]] = []
+
+    def _free(m: re.Match[str]) -> bool:
+        return not any(not (m.end() <= u0 or m.start() >= u1) for u0, u1 in used)
+
+    def _take(m: re.Match[str], pd: ParsedDate) -> None:
+        used.append((m.start(), m.end()))
+        found.append(pd)
+
+    for pat, ygi, mgi, dgi, is_word in ((_CJK_FULL_DATE_RE, 1, 2, 3, False), (_ISO_YMD_DATE_RE, 1, 3, 4, False), (_MDY_WORD_DATE_RE, 3, 1, 2, True), (_DMY_WORD_DATE_RE, 3, 2, 1, True), (_YMD_WORD_DATE_RE, 1, 2, 3, True)):
+        for m in pat.finditer(cn):
+            y, mo, d = int(m.group(ygi)), (MONTHS.get(m.group(mgi).lower(), 0) if is_word else int(m.group(mgi))), int(m.group(dgi))
+            if _free(m) and 1900 <= y <= 2199 and 1 <= mo <= 12 and 1 <= d <= 31:
+                _take(m, ParsedDate(y, mo, d, m.group(0).strip()))
+    for m in _DMY_DATE_RE.finditer(cn):
+        if _free(m):
+            a, b, y = int(m.group(1)), int(m.group(3)), int(m.group(4))
+            mo, d, alt = (b, a, None) if a > 12 else ((a, b, None) if b > 12 else (b, a, (a, b) if a != b else None))
+            if 1900 <= y <= 2199 and 1 <= mo <= 12 and 1 <= d <= 31:
+                _take(m, ParsedDate(y, mo, d, m.group(0).strip(), alt_md=alt))
+    for m in _INCOMPLETE_EN_DATE_RE.finditer(cn):
+        if _free(m):
+            y_s, mo_w = m.group(1) or m.group(3), m.group(2) or m.group(4) or m.group(5)
+            if y_s or has_lbl or (ym_n := _YEAR_4_RE.search(cn)):
+                y_s = y_s or (ym_n.group(1) if (ym_n := _YEAR_4_RE.search(cn)) else None)
+                _take(m, ParsedDate(int(y_s) if y_s else None, MONTHS.get(mo_w.lower()) if mo_w else None, None, m.group(0).strip(), incomplete=True))
+    for m in _INCOMPLETE_CJK_DATE_RE.finditer(cn):
+        if _free(m):
+            _take(m, ParsedDate(int(m.group(1) or m.group(3)), int(m.group(2)) if m.group(2) else None, int(m.group(4)) if m.group(4) else None, m.group(0).strip(), incomplete=True))
+    if has_lbl:
+        for m in _INCOMPLETE_SEP_DATE_RE.finditer(cn):
+            if _free(m):
+                _take(m, ParsedDate(int(m.group(1)), int(m.group(3)), None, m.group(0).strip(), incomplete=True))
+    if has_iss and not found and (ym := _YEAR_4_RE.search(cn)) is not None:
+        mm = _MONTH_WORD_ALONE_RE.search(cn)
+        found.append(ParsedDate(int(ym.group(1)), MONTHS.get(mm.group(1).lower()) if mm else None, None, cn.strip()[:48], partial_issue=True))
+    return found
+
+
+def _cluster_date_rows(items: Sequence[Any], img_size: tuple[int, int]) -> list[tuple[str, _Box4]]:
+    img_w, img_h = max(1, img_size[0]), max(1, img_size[1])
+    cands: list[Any] = []
+    out: list[tuple[str, _Box4]] = []
+    for it in items:
+        if not (txt := str(getattr(it, "text", "") or "").strip()) or _WM_SKIP_RE.search(txt):
+            continue
+        has_date = bool(parse_dates_from_text(txt))
+        if int(getattr(it, "rotation", 0)) % 180 != 0 or max(1.0, float(it.box[3]) - float(it.box[1])) > img_h * 0.06:
+            if has_date:
+                out.append((txt, it.box))
+        elif not (_SEAL_RING_ONLY_RE.search(txt) and not _DATE_LABEL_RE.search(txt) and not has_date):
+            cands.append(it)
+    for ln in _group_horiz_lines(cands, img_h, 0.06):
+        ln.sort(key=lambda x: float(x.box[0]))
+        grp = [ln[0]]
+        for it in ln[1:]:
+            if float(it.box[0]) - max(float(x.box[2]) for x in grp) <= max(4.0 * max(max(float(x.box[3]) - float(x.box[1]) for x in grp), max(4.0, float(it.box[3]) - float(it.box[1]))), 0.08 * img_w):
+                grp.append(it)
+            else:
+                out.append((" ".join(str(x.text).strip() for x in grp), (min(float(x.box[0]) for x in grp), min(float(x.box[1]) for x in grp), max(float(x.box[2]) for x in grp), max(float(x.box[3]) for x in grp))))
+                grp = [it]
+        out.append((" ".join(str(x.text).strip() for x in grp), (min(float(x.box[0]) for x in grp), min(float(x.box[1]) for x in grp), max(float(x.box[2]) for x in grp), max(float(x.box[3]) for x in grp))))
+    return out
+
+
+def find_date_field_mismatches(*, source_texts: Sequence[str], source_items: Sequence[Any], redrawn_items: Sequence[Any], source_size: tuple[int, int], redrawn_size: tuple[int, int]) -> list[UnitOrDateMismatch]:
+    """核对源页与译图的所有日期字段（含公章压住的签发日期与汉字日期），标出缺失或被改动的年/月/日；印章环字保持豁免。"""
+    src_rows, dst_rows = _cluster_date_rows(source_items, source_size), _cluster_date_rows(redrawn_items, redrawn_size)
+    if not dst_rows:
+        return []
+    src_item_dates: list[tuple[ParsedDate, _Box4]] = []
+    src_occ_rows: list[tuple[str, _Box4]] = []
+    for rtxt, rbox in src_rows:
+        if pds := [pd for pd in parse_dates_from_text(rtxt) if pd.is_full()]:
+            for pd in pds:
+                if not any(epd.matches(pd) and _ov4(rbox, eb) >= 0.45 for epd, eb in src_item_dates):
+                    src_item_dates.append((pd, rbox))
+        elif _ISSUE_DATE_LABEL_RE.search(rtxt) and ("年" in rtxt or "日" in rtxt):
+            src_occ_rows.append((rtxt, rbox))
+    src_full: list[tuple[ParsedDate, _Box4 | None]] = [(pd, bx) for pd, bx in src_item_dates]
+    used_si: set[int] = set()
+    for tpd in (pd for st in source_texts for pd in parse_dates_from_text(st) if pd.is_full()):
+        if (hit := next((i for i, (ipd, _) in enumerate(src_item_dates) if i not in used_si and ipd.matches(tpd)), None)) is not None:
+            used_si.add(hit)
+        else:
+            src_full.append((tpd, src_occ_rows[0][1] if src_occ_rows else None))
+    dst_full: list[tuple[ParsedDate, _Box4, str]] = []
+    dst_inc: list[tuple[ParsedDate, _Box4, str]] = []
+    dst_part: list[tuple[ParsedDate, _Box4, str]] = []
+    for rtxt, rbox in dst_rows:
+        for pd in parse_dates_from_text(rtxt):
+            (dst_full if pd.is_full() else (dst_inc if pd.incomplete else dst_part)).append((pd, rbox, rtxt))
+    matched_s, matched_d = set(), set()
+    for si, (spd, _) in enumerate(src_full):
+        if (di := next((i for i, (dpd, _, _) in enumerate(dst_full) if i not in matched_d and spd.matches(dpd)), None)) is not None:
+            matched_s.add(si)
+            matched_d.add(di)
+    # 译图同页已有该年份的完整日期且此处缩写为「M月D日 / May 3」（如 05/03/2026 → 5月3日）时放行
+    dst_matched_years = {dst_full[di][0].year for di in matched_d}
+    dst_md_pairs: set[tuple[int, int]] = set()
+    for rtxt, _ in dst_rows:
+        for mm in _MD_SHORT_RE.finditer(normalize_cn_dates(unicodedata.normalize("NFKC", rtxt).translate(_ARABIC_DIGITS))):
+            if mm.group(1) and mm.group(2):
+                dst_md_pairs.add((int(mm.group(1)), int(mm.group(2))))
+            elif mm.group(3) and mm.group(4):
+                dst_md_pairs.add((MONTHS.get(mm.group(3).lower(), 0), int(mm.group(4))))
+            elif mm.group(5) and mm.group(6):
+                dst_md_pairs.add((MONTHS.get(mm.group(6).lower(), 0), int(mm.group(5))))
+    for si, (spd, _) in enumerate(src_full):
+        if si not in matched_s and spd.year in dst_matched_years and (({(spd.month, spd.day)} | ({spd.alt_md} if spd.alt_md else set())) & dst_md_pairs):
+            matched_s.add(si)
+    mismatches: list[UnitOrDateMismatch] = []
+    consumed_s, used_alt_d, used_part = set(), set(), set()
+    sh, dh = max(1.0, float(source_size[1])), max(1.0, float(redrawn_size[1]))
+
+    def _ny(b: _Box4, h: float) -> float:
+        return (b[1] + b[3]) * 0.5 / h
+
+    for dpd, dbox, rtxt in dst_inc:
+        best_si = next((si for si, (spd, _) in enumerate(src_full) if si not in matched_s | consumed_s and (dpd.year is None or spd.year == dpd.year) and (dpd.month is None or spd.month == dpd.month)), None)
+        best_si = best_si if best_si is not None else next((si for si in range(len(src_full)) if si not in matched_s | consumed_s), None)
+        if best_si is not None:
+            consumed_s.add(best_si)
+            spd, sbox = src_full[best_si]
+            src_disp, reason = spd.canonical_display(), f"译图日期不完整或缺失日/月/年（原文 {spd.canonical_display()}，译图 {dpd.raw}）"
+        else:
+            sbox = next((ob for _, ob in src_occ_rows if abs(_ny(ob, sh) - _ny(dbox, dh)) <= 0.18), src_occ_rows[0][1] if src_occ_rows else None)
+            src_disp, reason = "（日期字段）", f"译图日期不完整或缺失日/月/年（译图 {dpd.raw}）"
+        mismatches.append(UnitOrDateMismatch("date_mismatch", src_disp, dpd.raw[:48] or rtxt[:48], reason, dbox, sbox))
+    unmatched_d = [(di, dpd, dbox) for di, (dpd, dbox, _) in enumerate(dst_full) if di not in matched_d]
+    for si, (spd, sbox) in enumerate(src_full):
+        if si in matched_s | consumed_s:
+            continue
+        src_disp, s_ny = spd.canonical_display(), (_ny(sbox, sh) if sbox is not None else -1.0)
+        if (cd := next(((di, dpd, db) for di, dpd, db in unmatched_d if di not in used_alt_d and (s_ny < 0 or abs(_ny(db, dh) - s_ny) <= 0.15)), None)) is not None:
+            used_alt_d.add(cd[0])
+            mismatches.append(UnitOrDateMismatch("date_mismatch", src_disp, cd[1].canonical_display(), f"译图日期与原文不一致（原文 {src_disp}，译图 {cd[1].canonical_display()}）", cd[2], sbox))
+        elif (cp := next(((pi, dpd, db) for pi, (dpd, db, _) in enumerate(dst_part) if pi not in used_part and (s_ny < 0 or abs(_ny(db, dh) - s_ny) <= 0.15)), None)) is not None:
+            used_part.add(cp[0])
+            mismatches.append(UnitOrDateMismatch("date_mismatch", src_disp, cp[1].raw[:48], f"译图日期不完整或缺失日/月/年（原文 {src_disp}，译图 {cp[1].raw[:32]}）", cp[2], sbox))
+        else:
+            mismatches.append(UnitOrDateMismatch("date_mismatch", src_disp, "（缺失或已改动）", f"译图缺失或改动了原文日期「{src_disp}」", _prop_box(sbox, source_size, redrawn_size), sbox))
+    for pi, (dpd, dbox, _) in enumerate(dst_part):
+        if pi not in used_part and (occ := next((ob for _, ob in src_occ_rows if abs(_ny(ob, sh) - _ny(dbox, dh)) <= 0.18), None)) is not None:
+            mismatches.append(UnitOrDateMismatch("date_mismatch", "（签发日期）", dpd.raw[:48], f"译图签发日期不完整，缺少月或日（译图 {dpd.raw[:32]}）", dbox, occ))
+    return mismatches
