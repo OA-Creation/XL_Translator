@@ -1758,5 +1758,450 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
                 self.assertGreater(wide_px[0], 150, f"wide body line must not be patched, got {wide_px}")
 
 
+class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
+    """PR 3: 位置偏移容忍、复核框重锚定、Voronoi 表格归列与 6 列检测报告结构保护回归测试。"""
+
+    def test_whole_page_shift_and_wrapped_row_expansion_zero_false_alarms(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import (
+            _build_coord_mapper,
+            check_layout_completeness,
+        )
+
+        size = (1400, 1800)
+        src_rows = [
+            {"source_text": "Report No: 20250604", "display_box": [140, 160, 440, 188]},
+            {"source_text": "Batch No: 884210", "display_box": [840, 160, 1120, 188]},
+            {"source_text": "Standard: GB 18242", "display_box": [140, 260, 440, 288]},
+            {"source_text": "Sample Ref: 910482", "display_box": [840, 260, 1120, 288]},
+            # 非数字说明段位于 band 1 底部（y=660..712, ny=0.37..0.39）
+            {"source_text": "本报告仅对实验室来样负责，未经许可不得部分复制。", "display_box": [140, 658, 960, 682]},
+            {"source_text": "检测环境符合标准温湿度规范要求。", "display_box": [140, 688, 720, 712]},
+            # 6 列检测表，表头较窄，正文单行
+            {"source_text": "序号", "display_box": [120, 760, 165, 786]},
+            {"source_text": "检验项目", "display_box": [240, 760, 360, 786]},
+            {"source_text": "单位", "display_box": [535, 760, 575, 786]},
+            {"source_text": "指标", "display_box": [665, 760, 745, 786]},
+            {"source_text": "检验结果", "display_box": [865, 760, 965, 786]},
+            {"source_text": "单项评定", "display_box": [1055, 760, 1155, 786]},
+            {"source_text": "1", "display_box": [132, 820, 148, 844]},
+            {"source_text": "最大峰拉力", "display_box": [240, 820, 380, 844]},
+            {"source_text": "N/50mm", "display_box": [520, 820, 590, 844]},
+            {"source_text": "≥800", "display_box": [680, 820, 740, 844]},
+            {"source_text": "48.520", "display_box": [880, 820, 955, 844]},
+            {"source_text": "合格", "display_box": [1080, 820, 1130, 844]},
+            # 表下汇总行（y=1080, ny=0.607）
+            {"source_text": "Gross Weight: 48.520 ton", "display_box": [720, 1080, 1040, 1106]},
+            {"source_text": "Lab Code: 774519", "display_box": [140, 1520, 420, 1548]},
+        ]
+        # 译图：整体上移 2%（-36px），非数字说明段跨过 0.40 边界下移至 ny=0.45（+5.5%，>旧 3% 容差），
+        # 表格因英文换行行高膨胀 14%，把表下汇总行推到 ny=0.747（+14%，>旧 10% 容差），
+        # 同时 Unit 单元格相对窄表头轻度右偏 18px（>旧 0.4% 宽度 5.6px，但仍在 Voronoi 区间内）。
+        red_shifted = [
+            {"source_text": "Report No: 20250604", "display_box": [140, 124, 440, 152]},
+            {"source_text": "Batch No: 884210", "display_box": [840, 124, 1120, 152]},
+            {"source_text": "Standard: GB 18242", "display_box": [140, 224, 440, 252]},
+            {"source_text": "Sample Ref: 910482", "display_box": [840, 224, 1120, 252]},
+            {"source_text": "This report applies solely to the submitted sample.", "display_box": [140, 785, 920, 810]},
+            {"source_text": "Testing environment satisfies standard conditions.", "display_box": [140, 816, 860, 840]},
+            {"source_text": "No.", "display_box": [120, 880, 160, 906]},
+            {"source_text": "Test Item", "display_box": [240, 880, 355, 906]},
+            {"source_text": "Unit", "display_box": [535, 880, 575, 906]},
+            {"source_text": "Requirement", "display_box": [665, 880, 785, 906]},
+            {"source_text": "Test Result", "display_box": [865, 880, 985, 906]},
+            {"source_text": "Assessment", "display_box": [1055, 880, 1175, 906]},
+            {"source_text": "1", "display_box": [132, 955, 148, 979]},
+            {"source_text": "Maximum peak tensile force", "display_box": [220, 950, 440, 992]},
+            {"source_text": "N/50mm", "display_box": [593, 955, 650, 979]},  # 偏出窄表头右沿 18px，仍在 Unit Voronoi 内
+            {"source_text": "≥800", "display_box": [700, 955, 760, 979]},
+            {"source_text": "48.520", "display_box": [890, 955, 965, 979]},
+            {"source_text": "Conforming", "display_box": [1065, 955, 1175, 979]},
+            # 汇总行下移 14%（y=1332, ny=0.747），且 OCR 漏读重复小数，仅靠标签容差识别
+            {"source_text": "Gross Weight", "display_box": [720, 1332, 920, 1358]},
+            {"source_text": "Lab Code: 774519", "display_box": [140, 1484, 420, 1512]},
+        ]
+        src_items = _build_items_from_ocr_rows(src_rows, size)
+        red_items = _build_items_from_ocr_rows(red_shifted, size)
+        self.assertEqual(
+            check_layout_completeness(src_items, red_items, source_size=size, redrawn_size=size),
+            [],
+        )
+
+        # 非补白页锚点校准：5 个唯一数字锚点整体上移 2%（-36px），校准后投影误差应 < 6px
+        mapper = _build_coord_mapper(src_items, red_items, size, size)
+        projected = mapper.src_to_dst((140.0, 260.0, 440.0, 288.0))
+        self.assertIsNotNone(projected)
+        assert projected is not None
+        self.assertLess(abs(projected[1] - 224.0), 6.0, f"expected calibrated y near 224, got {projected}")
+
+        # 反向对照组：真正删掉非数字说明段与汇总行时，仍必须检出 missing_page_region 与 missing_summary_row
+        red_really_missing = [
+            r for r in red_shifted
+            if "solely" not in r["source_text"]
+            and "environment" not in r["source_text"]
+            and "Gross Weight" not in r["source_text"]
+        ]
+        issues_missing = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_really_missing, size), source_size=size, redrawn_size=size
+        )
+        kinds_missing = {li.kind for li in issues_missing}
+        self.assertIn("missing_page_region", kinds_missing, issues_missing)
+        self.assertIn("missing_summary_row", kinds_missing, issues_missing)
+
+    def test_inspection_report_6col_missing_and_extra_split_column_flagged(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import (
+            OcrPatchResult,
+            ReviewSpot,
+            candidate_rank_score,
+            check_layout_completeness,
+        )
+
+        size = (1240, 1755)
+        src_6col = [
+            {"source_text": "报告编号：2025W06018", "display_box": [190, 230, 420, 258]},
+            {"source_text": "序号", "display_box": [200, 295, 242, 320]},
+            {"source_text": "检验项目", "display_box": [335, 295, 445, 320]},
+            {"source_text": "单位", "display_box": [545, 295, 590, 320]},
+            {"source_text": "指 标", "display_box": [648, 295, 745, 320]},
+            {"source_text": "检验结果", "display_box": [830, 295, 945, 320]},
+            {"source_text": "单项", "display_box": [1005, 286, 1048, 310]},
+            {"source_text": "评定", "display_box": [1005, 312, 1048, 336]},
+            {"source_text": "9", "display_box": [212, 370, 228, 394]},
+            {"source_text": "最大峰拉力", "display_box": [340, 370, 445, 394]},
+            {"source_text": "N/50mm", "display_box": [535, 370, 600, 394]},
+            {"source_text": "≥800", "display_box": [670, 370, 730, 394]},
+            {"source_text": "1190", "display_box": [865, 370, 915, 394]},
+            {"source_text": "合格", "display_box": [1005, 370, 1048, 394]},
+        ]
+        src_items = _build_items_from_ocr_rows(src_6col, size)
+
+        # 1) 完整 6 列译表（零误报）
+        red_6col_ok = [
+            {"source_text": "Report No.: 2025W06018", "display_box": [140, 214, 420, 240]},
+            {"source_text": "No.", "display_box": [145, 275, 190, 298]},
+            {"source_text": "Test item", "display_box": [305, 275, 405, 298]},
+            {"source_text": "Unit", "display_box": [535, 275, 582, 298]},
+            {"source_text": "Requirement", "display_box": [640, 275, 765, 298]},
+            {"source_text": "Test result", "display_box": [850, 275, 955, 298]},
+            {"source_text": "Assessment", "display_box": [1015, 275, 1130, 298]},
+            {"source_text": "9", "display_box": [160, 350, 176, 374]},
+            {"source_text": "Maximum peak tensile force", "display_box": [265, 350, 460, 374]},
+            {"source_text": "N/50mm", "display_box": [525, 350, 595, 374]},
+            {"source_text": "≥800", "display_box": [675, 350, 735, 374]},
+            {"source_text": "1190", "display_box": [880, 350, 930, 374]},
+            {"source_text": "Conforming", "display_box": [1020, 350, 1125, 374]},
+        ]
+        self.assertEqual(
+            check_layout_completeness(
+                src_items, _build_items_from_ocr_rows(red_6col_ok, size), source_size=size, redrawn_size=size
+            ),
+            [],
+        )
+
+        # 2) 真缺列：丢掉「指标 / Requirement」列剩 5 列 -> 必报 missing_table_column
+        red_5col_missing = [
+            r for r in red_6col_ok if r["source_text"] not in {"Requirement", "≥800"}
+        ]
+        issues_miss = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_5col_missing, size), source_size=size, redrawn_size=size
+        )
+        self.assertTrue(any(li.kind == "missing_table_column" for li in issues_miss), issues_miss)
+
+        # 3) 多拆列：表头多拆出独立「Item」列变为 7 列（复现第 5 页真问题）-> 必报 extra_table_column 且记为严重结构缺陷
+        red_7col_split = [
+            {"source_text": "Report No.: 2025W06018", "display_box": [140, 214, 420, 240]},
+            {"source_text": "No.", "display_box": [107, 275, 151, 298]},
+            {"source_text": "Test item", "display_box": [248, 275, 344, 298]},
+            {"source_text": "Item", "display_box": [441, 275, 492, 298]},
+            {"source_text": "Unit", "display_box": [526, 275, 577, 298]},
+            {"source_text": "Requirement", "display_box": [633, 275, 771, 298]},
+            {"source_text": "Test result", "display_box": [857, 275, 970, 298]},
+            {"source_text": "Assessment", "display_box": [1021, 275, 1138, 298]},
+            {"source_text": "9", "display_box": [122, 350, 138, 374]},
+            {"source_text": "Tensile", "display_box": [245, 350, 320, 374]},
+            {"source_text": "Maximum", "display_box": [430, 350, 505, 374]},
+            {"source_text": "N/50mm", "display_box": [525, 350, 590, 374]},
+            {"source_text": "≥800", "display_box": [675, 350, 735, 374]},
+            {"source_text": "1190", "display_box": [885, 350, 935, 374]},
+            {"source_text": "Conforming", "display_box": [1025, 350, 1135, 374]},
+        ]
+        issues_split = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_7col_split, size), source_size=size, redrawn_size=size
+        )
+        self.assertTrue(any(li.kind == "extra_table_column" for li in issues_split), issues_split)
+        split_spot = next(li for li in issues_split if li.kind == "extra_table_column")
+        bad_rank = candidate_rank_score(
+            OcrPatchResult(
+                applied=True,
+                review_spots=[
+                    ReviewSpot(split_spot.source_label, split_spot.summary, split_spot.summary, split_spot.dst_box, split_spot.kind)
+                ],
+                review_issues=[{"id": 1, "severity": "error"}],
+            )
+        )
+        self.assertGreaterEqual(bad_rank[1], 1, f"extra_table_column must count as severe: {bad_rank}")
+
+    def test_multiple_date_columns_no_false_duplicate_header_but_real_dup_caught(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import check_layout_completeness
+
+        size = (1400, 1800)
+        # 源表 6 列含多个日期列（模拟其中 1 列被 OCR 漏读「期」字未归入 date 族，令译图 date 列数 > 源图）
+        src_dates = [
+            {"source_text": "序号", "display_box": [100, 420, 145, 446]},
+            {"source_text": "检验项目", "display_box": [200, 420, 320, 446]},
+            {"source_text": "到样日", "display_box": [410, 420, 500, 446]},
+            {"source_text": "检验日期", "display_box": [580, 420, 700, 446]},
+            {"source_text": "签发日", "display_box": [780, 420, 880, 446]},
+            {"source_text": "单项评定", "display_box": [980, 420, 1100, 446]},
+            {"source_text": "1", "display_box": [115, 490, 130, 514]},
+            {"source_text": "耐热性", "display_box": [210, 490, 300, 514]},
+            {"source_text": "2026-06-01", "display_box": [400, 490, 515, 514]},
+            {"source_text": "2026-06-04", "display_box": [580, 490, 700, 514]},
+            {"source_text": "2026-06-10", "display_box": [775, 490, 895, 514]},
+            {"source_text": "合格", "display_box": [1010, 490, 1065, 514]},
+        ]
+        # 译图 3 个语义不同的日期列（Receipt / Inspection / Issue Date），即使缺 1 列也绝不把它们误报成重复表头
+        red_distinct_dates = [
+            {"source_text": "No.", "display_box": [100, 420, 145, 446]},
+            {"source_text": "Test Item", "display_box": [200, 420, 320, 446]},
+            {"source_text": "Receipt Date", "display_box": [395, 420, 535, 446]},
+            {"source_text": "Inspection Date", "display_box": [575, 420, 735, 446]},
+            {"source_text": "Issue Date", "display_box": [785, 420, 905, 446]},
+            {"source_text": "Assessment", "display_box": [980, 420, 1110, 446]},
+            {"source_text": "1", "display_box": [115, 490, 130, 514]},
+            {"source_text": "Heat resistance", "display_box": [195, 490, 345, 514]},
+            {"source_text": "2026-06-01", "display_box": [400, 490, 515, 514]},
+            {"source_text": "2026-06-04", "display_box": [585, 490, 705, 514]},
+            {"source_text": "2026-06-10", "display_box": [785, 490, 905, 514]},
+            {"source_text": "Conforming", "display_box": [985, 490, 1100, 514]},
+        ]
+        src_items = _build_items_from_ocr_rows(src_dates, size)
+        issues_ok = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_distinct_dates, size), source_size=size, redrawn_size=size
+        )
+        self.assertFalse(any(li.kind == "duplicate_table_header" for li in issues_ok), issues_ok)
+
+        # 即使删掉 1 列使 d_cols < s_cols（进入第 2 轮区分词检查），3 个带不同区分词的日期列仍不误报 duplicate_table_header
+        red_distinct_5col = [
+            r for r in red_distinct_dates if r["source_text"] not in {"Assessment", "Conforming"}
+        ]
+        issues_5col = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_distinct_5col, size), source_size=size, redrawn_size=size
+        )
+        self.assertFalse(any(li.kind == "duplicate_table_header" for li in issues_5col), issues_5col)
+        self.assertTrue(any(li.kind == "missing_table_column" for li in issues_5col), issues_5col)
+
+        # 对照：两列同样写「Inspection Date」时必须报 duplicate_table_header
+        red_real_dup = [
+            {**r, "source_text": "Inspection Date"} if r["source_text"] == "Receipt Date" else r
+            for r in red_distinct_dates
+        ]
+        issues_dup = check_layout_completeness(
+            src_items, _build_items_from_ocr_rows(red_real_dup, size), source_size=size, redrawn_size=size
+        )
+        self.assertTrue(any(li.kind == "duplicate_table_header" for li in issues_dup), issues_dup)
+
+    def test_organization_unit_column_not_treated_as_measurement_unit_and_empty_src_col_safe(self) -> None:
+        from core.formats.pdf.pdf_image_ocr_patch import check_layout_completeness
+
+        size = (1400, 1800)
+        # 1) 机构「受检单位 / 委托单位 -> Inspected Unit / Client Unit」列内含长编号/小数，绝不误报计量单位错列
+        src_org = [
+            {"source_text": "序号", "display_box": [100, 420, 145, 446]},
+            {"source_text": "受检单位", "display_box": [220, 420, 340, 446]},
+            {"source_text": "委托单位", "display_box": [460, 420, 580, 446]},
+            {"source_text": "检验结果", "display_box": [720, 420, 840, 446]},
+            {"source_text": "单项评定", "display_box": [980, 420, 1100, 446]},
+            {"source_text": "1", "display_box": [115, 490, 130, 514]},
+            {"source_text": "北星建材 2025.04812 公司", "display_box": [190, 490, 400, 514]},
+            {"source_text": "华东工程 884210 局", "display_box": [440, 490, 640, 514]},
+            {"source_text": "1190", "display_box": [755, 490, 810, 514]},
+            {"source_text": "合格", "display_box": [1015, 490, 1065, 514]},
+        ]
+        red_org = [
+            {"source_text": "No.", "display_box": [100, 420, 145, 446]},
+            {"source_text": "Inspected Unit", "display_box": [210, 420, 365, 446]},
+            {"source_text": "Client Unit", "display_box": [465, 420, 585, 446]},
+            {"source_text": "Test Result", "display_box": [720, 420, 840, 446]},
+            {"source_text": "Assessment", "display_box": [980, 420, 1110, 446]},
+            {"source_text": "1", "display_box": [115, 490, 130, 514]},
+            {"source_text": "Northstar Materials 2025.04812 Co.", "display_box": [180, 490, 425, 514]},
+            {"source_text": "East Bureau 884210", "display_box": [445, 490, 645, 514]},
+            {"source_text": "1190", "display_box": [755, 490, 810, 514]},
+            {"source_text": "Conforming", "display_box": [985, 490, 1100, 514]},
+        ]
+        self.assertEqual(
+            check_layout_completeness(
+                _build_items_from_ocr_rows(src_org, size),
+                _build_items_from_ocr_rows(red_org, size),
+                source_size=size,
+                redrawn_size=size,
+            ),
+            [],
+        )
+
+        # 2) 对照：真正的计量「单位 / Unit」列印出金额/大数 48520.5 USD 仍必须报 misaligned_table_column
+        src_meas = [
+            {"source_text": "序号", "display_box": [100, 420, 145, 446]},
+            {"source_text": "检验项目", "display_box": [220, 420, 340, 446]},
+            {"source_text": "单位", "display_box": [490, 420, 545, 446]},
+            {"source_text": "检验结果", "display_box": [720, 420, 840, 446]},
+            {"source_text": "单项评定", "display_box": [980, 420, 1100, 446]},
+            {"source_text": "1", "display_box": [115, 490, 130, 514]},
+            {"source_text": "拉力", "display_box": [250, 490, 310, 514]},
+            {"source_text": "N/50mm", "display_box": [485, 490, 555, 514]},
+            {"source_text": "1190", "display_box": [755, 490, 810, 514]},
+            {"source_text": "合格", "display_box": [1015, 490, 1065, 514]},
+        ]
+        red_meas_bad = [
+            {"source_text": "No.", "display_box": [100, 420, 145, 446]},
+            {"source_text": "Test Item", "display_box": [220, 420, 340, 446]},
+            {"source_text": "Unit", "display_box": [490, 420, 545, 446]},
+            {"source_text": "Test Result", "display_box": [720, 420, 840, 446]},
+            {"source_text": "Assessment", "display_box": [980, 420, 1110, 446]},
+            {"source_text": "1", "display_box": [115, 490, 130, 514]},
+            {"source_text": "Tensile", "display_box": [245, 490, 320, 514]},
+            {"source_text": "48520.5 USD", "display_box": [465, 490, 585, 514]},
+            {"source_text": "1190", "display_box": [755, 490, 810, 514]},
+            {"source_text": "Conforming", "display_box": [985, 490, 1100, 514]},
+        ]
+        issues_meas = check_layout_completeness(
+            _build_items_from_ocr_rows(src_meas, size),
+            _build_items_from_ocr_rows(red_meas_bad, size),
+            source_size=size,
+            redrawn_size=size,
+        )
+        self.assertTrue(any(li.kind == "misaligned_table_column" for li in issues_meas), issues_meas)
+
+        # 3) 源表某列 OCR 漏读（s_items 为空）时，不借用全表 src_has_digits 把译图正常文字误报成非数字错列
+        src_empty_total = [
+            {"source_text": "No", "display_box": [100, 420, 145, 446]},
+            {"source_text": "Description", "display_box": [220, 420, 350, 446]},
+            {"source_text": "Quantity", "display_box": [460, 420, 560, 446]},
+            {"source_text": "Total", "display_box": [720, 420, 800, 446]},
+            {"source_text": "1", "display_box": [115, 490, 130, 514]},
+            {"source_text": "Polymer Sheet", "display_box": [210, 490, 360, 514]},
+            {"source_text": "250 pcs", "display_box": [470, 490, 550, 514]},
+            # Total 列源图正文被漏读（空）
+        ]
+        red_text_total = [
+            {"source_text": "序号", "display_box": [100, 420, 145, 446]},
+            {"source_text": "品名", "display_box": [220, 420, 310, 446]},
+            {"source_text": "数量", "display_box": [460, 420, 530, 446]},
+            {"source_text": "合计", "display_box": [720, 420, 790, 446]},
+            {"source_text": "1", "display_box": [115, 490, 130, 514]},
+            {"source_text": "高分子卷材", "display_box": [210, 490, 340, 514]},
+            {"source_text": "250 件", "display_box": [470, 490, 540, 514]},
+            {"source_text": "按合同结算", "display_box": [705, 490, 825, 514]},
+        ]
+        self.assertEqual(
+            check_layout_completeness(
+                _build_items_from_ocr_rows(src_empty_total, size),
+                _build_items_from_ocr_rows(red_text_total, size),
+                source_size=size,
+                redrawn_size=size,
+            ),
+            [],
+        )
+
+    def test_missing_number_box_reanchors_to_translated_cell_not_empty_space(self) -> None:
+        size = (1400, 1800)
+        src_im = _make_synthetic_invoice_image(size, with_diagonal_watermark=False)
+        red_im = _make_synthetic_invoice_image(size, with_diagonal_watermark=False)
+
+        # 源图：4 个唯一数字锚点 + 规格单元格（4.0 10）+ 右上角页码（共5页第2页）
+        src_rows = [
+            {"source_text": "报告编号：20250604", "display_box": [160, 180, 440, 208]},
+            {"source_text": "共5页第2页", "display_box": [940, 224, 1060, 252]},
+            {"source_text": "批次号：884210", "display_box": [160, 320, 400, 348]},
+            {"source_text": "规格型号", "display_box": [160, 460, 300, 488]},
+            {"source_text": "SBS II PY PE 4.0 10", "display_box": [360, 460, 620, 488]},
+            {"source_text": "依据标准：GB 18242", "display_box": [160, 720, 460, 748]},
+            {"source_text": "样本编码：910482", "display_box": [160, 1180, 440, 1208]},
+        ]
+        # 译图整体上移 2%（-36px），规格单元格仅印出 SBS II PY PE 10（漏印 4.0）且横向轻移至 [400, 420, 600, 448]（原位 y=460..488 为空白！）
+        target_cell_box = (400.0, 420.0, 600.0, 448.0)
+        red_rows = [
+            {"source_text": "Report No.: 20250604", "display_box": [160, 144, 460, 172]},
+            {"source_text": "Page 2 of 5", "display_box": [975, 188, 1095, 216]},
+            {"source_text": "Batch No.: 884210", "display_box": [160, 284, 420, 312]},
+            {"source_text": "Model / Spec", "display_box": [160, 420, 310, 448]},
+            {"source_text": "SBS II PY PE 10", "display_box": list(target_cell_box)},
+            {"source_text": "Standard: GB 18242", "display_box": [160, 684, 460, 712]},
+            {"source_text": "Sample Code: 910482", "display_box": [160, 1144, 460, 1172]},
+        ]
+        # 绘制表格边框与正文深色笔迹，避免 Step 2d 在空白处硬贴缺失值，走 missing_number 复核框重锚定路径
+        _draw_dark_text_boxes(src_im, src_rows)
+        _draw_dark_text_boxes(red_im, red_rows)
+        ImageDraw.Draw(red_im).rectangle([312, 418, 398, 452], fill=(120, 120, 120))
+        ImageDraw.Draw(red_im).rectangle([155, 452, 340, 510], fill=(120, 120, 120))
+        src_items = _build_items_from_ocr_rows(src_rows, size)
+        red_items = _build_items_from_ocr_rows(red_rows, size)
+
+        verdict = verify_redrawn_page(
+            source_texts=[r["source_text"] for r in src_rows],
+            approved_targets=[r["source_text"] for r in red_rows],
+            output_texts=[r["source_text"] for r in red_rows],
+            has_ocr_source=True,
+        )
+        self.assertIn("4.0", verdict.missing_numbers)
+        _ops, unfixed = plan_ocr_replacements(
+            src_items,
+            red_items,
+            source_image=src_im,
+            redrawn_image=red_im,
+            verdict=verdict,
+            translation_pairs=[("规格型号", "Model / Spec")],
+        )
+        spot_40 = next((sp for sp in unfixed if sp.kind == "missing_number" and sp.source_value == "4.0"), None)
+        self.assertIsNotNone(spot_40, unfixed)
+        assert spot_40 is not None and spot_40.box_px is not None
+        # 红框必须落在译图单元格 [400, 420, 600, 448] 上，而不是旧硬投影的空白处 y=460..488
+        self.assertLessEqual(abs(spot_40.box_px[1] - target_cell_box[1]), 6.0, f"box landed in empty space: {spot_40}")
+        self.assertLessEqual(abs(spot_40.box_px[0] - target_cell_box[0]), 25.0, f"box missed cell horizontally: {spot_40}")
+
+        # 端到端 replace_mismatched_regions_by_ocr 也应把 review_issues[...]['dst_bbox'] 重锚定在译图单元格上
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ImageDraw.Draw(src_im).rectangle([4, 4, 18, 18], fill=(10, 10, 10))
+            _draw_dark_text_boxes(src_im, src_rows)
+            _draw_dark_text_boxes(red_im, red_rows)
+            p_src, p_red, p_out = root / "s.png", root / "r.png", root / "o.png"
+            src_im.save(p_src)
+            red_im.save(p_red)
+
+            def fake_ocr(gray: Image.Image, _progress=None, **_kw):
+                sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
+                rows = src_rows if int(gray.getpixel((10, 10))) < 50 else red_rows
+                return [
+                    {
+                        "source_text": r["source_text"],
+                        "display_box": [
+                            r["display_box"][0] * sx,
+                            r["display_box"][1] * sy,
+                            r["display_box"][2] * sx,
+                            r["display_box"][3] * sy,
+                        ],
+                    }
+                    for r in rows
+                ]
+
+            ctx = PageTextCheckContext(
+                source_texts=[r["source_text"] for r in src_rows],
+                approved_targets=[r["source_text"] for r in red_rows],
+                translation_pairs=[("规格型号", "Model / Spec")],
+                source_boxes=src_rows,
+                source_box_page_size=(float(size[0]), float(size[1])),
+                has_ocr_source=True,
+            )
+            res = replace_mismatched_regions_by_ocr(
+                p_src, p_red, p_out, ocr_reader=fake_ocr, check_ctx=ctx, target_lang="en", page_number=2
+            )
+            issue_40 = next((it for it in res.review_issues if it["src_text"] == "4.0"), None)
+            self.assertIsNotNone(issue_40, res.review_issues)
+            assert issue_40 is not None
+            dst_bbox = issue_40["dst_bbox"]
+            self.assertLessEqual(abs(dst_bbox[1] - target_cell_box[1]), 6.0, f"review dst_bbox missed cell: {issue_40}")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
