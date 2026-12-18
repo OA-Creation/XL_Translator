@@ -12,6 +12,7 @@ from PIL import Image
 
 from api.routes._model_helpers import _image_input_state
 from core.formats.pdf.pdf_review import (
+    PDF_PAGE_REVIEW_PROMPT,
     OpenAICompatiblePdfReviewClient,
     PdfPageReviewResult,
     PdfReviewIssue,
@@ -142,6 +143,82 @@ class PdfReviewTests(unittest.TestCase):
         self.assertFalse(payload["pass"])
         self.assertEqual(payload["blocking_issues"][0]["location"], "表格右上角")
         self.assertEqual(payload["minor_suggestions"], ["字体略细"])
+
+
+class PdfReviewPromptTests(unittest.TestCase):
+    def test_prompt_judges_whole_meaning_and_marks_expected_adaptations_non_blocking(self) -> None:
+        prompt = PDF_PAGE_REVIEW_PROMPT
+        lower = prompt.lower()
+
+        self.assertIn("whole-page", lower)
+        self.assertIn("whole-cell", lower)
+        self.assertIn("not blocking", lower)
+        self.assertIn("blocking issues", lower)
+
+        non_blocking_section = lower.split("not blocking", 1)[1].split("blocking issues", 1)[0]
+        for expected in (
+            "localized date formats",
+            "page-number word order",
+            "natural professional synonyms",
+            "line wraps",
+            "taller rows",
+            "small position shifts",
+        ):
+            self.assertIn(expected, non_blocking_section)
+
+    def test_prompt_forbids_shortening_or_dropping_translated_text(self) -> None:
+        lower = PDF_PAGE_REVIEW_PROMPT.lower()
+
+        self.assertIn("accuracy", lower)
+        self.assertIn("never ask to shorten", lower)
+        self.assertIn("drop translated text", lower)
+
+    def test_prompt_lists_blocking_defects_and_allowed_source_exemptions(self) -> None:
+        lower = PDF_PAGE_REVIEW_PROMPT.lower()
+        blocking_section = lower.split("blocking issues", 1)[1]
+
+        for expected in (
+            "untranslated source-language sentences",
+            "chinese/english",
+            "overprint",
+            "seals",
+            "riding seals",
+            "background watermarks",
+            "standard numbers",
+            "signatures",
+            "numbers",
+            "dates",
+            "units",
+            "lost negation",
+            "reversed meaning",
+            "missing column",
+            "duplicated header",
+            "misaligned column",
+            "missing block",
+        ):
+            self.assertIn(expected, blocking_section)
+
+    def test_prompt_preserves_strict_json_contract_keys(self) -> None:
+        prompt = PDF_PAGE_REVIEW_PROMPT
+
+        self.assertIn("Return strict JSON only", prompt)
+        for key in ("pass", "blocking_issues", "minor_suggestions", "summary"):
+            self.assertIn(key, prompt)
+
+        parsed = parse_pdf_review_result(
+            json.dumps(
+                {
+                    "pass": True,
+                    "blocking_issues": [],
+                    "minor_suggestions": ["Minor line wrap"],
+                    "summary": "Usable",
+                }
+            )
+        )
+        self.assertTrue(parsed.passed)
+        self.assertEqual(parsed.blocking_issues, [])
+        self.assertEqual(parsed.minor_suggestions, ["Minor line wrap"])
+        self.assertEqual(parsed.summary, "Usable")
 
 
 if __name__ == "__main__":
