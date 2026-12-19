@@ -296,13 +296,15 @@ class ReplayEngine:
             for text, entry in hits.items():
                 self._replay.put_back(self._fp, text, entry)
 
-    def _restore_marks(self, hits: Mapping[str, Answer]) -> None:
+    def _accept_replay(self, hits: Mapping[str, Answer]) -> None:
+        # 混合批次请求失败会退回命中项。成功后才按使用顺序续记，避免重试时同一句多出一版。
         table = self._marks()
-        if table is None:
-            return
-        for text, (_value, marked, _lang, _eligible) in hits.items():
-            if marked is not None:
+        for text, (value, marked, lang, eligible) in hits.items():
+            if self._writer is not None:
+                self._writer.answer(self._fp, text, value, marked=marked, lang=lang, eligible=eligible)
+            if table is not None and marked is not None:
                 table[text] = tuple(marked)
+        self.replayed += len(hits)
 
     def _record(self, text: str, value: str, lang: str = "", eligible: bool = False) -> None:
         if self._writer is None or not isinstance(value, str):
@@ -323,8 +325,7 @@ class ReplayEngine:
                 out[text] = value
                 if text in misses and value != text:
                     self._record(text, value)
-        self._restore_marks(hits)
-        self.replayed += len(hits)
+        self._accept_replay(hits)
         for text, (value, _marked, _lang, _eligible) in hits.items():
             out[text] = value
         return out
@@ -348,8 +349,7 @@ class ReplayEngine:
                 if isinstance(text, str) and isinstance(value, str) and value and value != text:
                     lang = str(getattr(item, "source_lang", "") or "")
                     self._record(text, value, lang, bool(getattr(item, "tm_eligible", False)))
-        self._restore_marks(hits)
-        self.replayed += len(hits)
+        self._accept_replay(hits)
         for text, (value, _marked, lang, eligible) in hits.items():
             results.append(
                 TranslationLanguageResult(
