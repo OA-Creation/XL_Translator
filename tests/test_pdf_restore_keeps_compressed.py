@@ -4,11 +4,12 @@
 出来（装配失败，或压缩开关事后被关掉）时，``_discard_superseded_compressed_pdf``
 会把上一版压缩 PDF 真删掉、只留一行 WARN，换回照报成功。
 
-用例全部离线：假图像客户端 + 假 pdfium，零真实 API 调用。
+用例全部离线：假图像客户端，双语版测试用真实 pdfium 装配合成文件。
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import time
@@ -28,6 +29,7 @@ from tests.test_pdf_image_translation import (
     _fake_pdfium_module_by_page_count,
     _page_review_settings,
     _png_bytes,
+    _write_multi_page_pdf,
 )
 
 
@@ -52,10 +54,11 @@ def _await_rerun(runner: PdfImageTranslationRunner) -> None:
 
 
 class RestoreKeepsCompressedPdfTests(unittest.TestCase):
-    def _run_then_rerun(self, root: Path, fail_compressed: dict):
+    def _run_then_rerun(self, root: Path, fail_compressed: dict, *, bilingual=False):
         source_pdf = root / "source.pdf"
-        source_pdf.write_bytes(b"%PDF-1.4\n")
+        _write_multi_page_pdf(source_pdf, [{"media_box": (0, 0, 450, 600)}] * 2)
         settings = _page_review_settings(root)
+        settings.pdf.generate_bilingual_pdf = bilingual
         settings.pdf.page_retry_attempts = 0
         settings.pdf.generate_compressed_pdf = True
         runner = PdfImageTranslationRunner(
@@ -79,10 +82,11 @@ class RestoreKeepsCompressedPdfTests(unittest.TestCase):
             return real_assemble(self, record, output_pdf, compressed=compressed)
 
         patches = [
-            patch.dict(sys.modules, {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": 2})}),
             patch("core.model_roles.get_key", return_value="secret"),
             patch.object(PdfImageTranslationRunner, "_assemble_translated_pdf", assemble),
         ]
+        if not bilingual:
+            patches.append(patch.dict(sys.modules, {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": 2})}))
         for item in patches:
             item.start()
             self.addCleanup(item.stop)
@@ -96,6 +100,35 @@ class RestoreKeepsCompressedPdfTests(unittest.TestCase):
         _await_rerun(runner)
         self.assertEqual(runner.page_rerun_state()["error"], "")
         return runner, record
+
+    def test_locked_compressed_pdf_or_page_image_preserves_all_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runner, record = self._run_then_rerun(Path(tmp), {"on": False}, bilingual=True)
+            page = next(item for item in record.pages if item.page_number == 1)
+            hd = Path(record.translated_pdf_path)
+            compressed = Path(record.compressed_pdf_path)
+            bilingual = Path(record.bilingual_pdf_path)
+            current = Path(page.translated_image_path)
+            previous = Path(page.previous_image_path)
+            before = {path: path.read_bytes() for path in (hd, compressed, bilingual, current, previous)}
+            self.assertNotEqual(before[current], before[previous])
+            real_replace = os.replace
+
+            for locked in (previous, compressed):
+                with self.subTest(locked=locked.name):
+                    def replace(src, dst, locked=locked):
+                        if locked in (Path(src), Path(dst)):
+                            raise PermissionError("文件被占用")
+                        return real_replace(src, dst)
+
+                    with patch("os.replace", side_effect=replace), self.assertRaisesRegex(
+                        PdfPageActionError, "本次换回未生效"
+                    ):
+                        runner.restore_previous_page(relative_path="source.pdf", page_number=1)
+
+                    for path, data in before.items():
+                        self.assertTrue(path.read_bytes() == data, path.name)
+                    self.assertEqual(list(hd.parent.glob(".*before-restore")), [])
 
     def test_restore_whose_compressed_rebuild_fails_rolls_back_and_keeps_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

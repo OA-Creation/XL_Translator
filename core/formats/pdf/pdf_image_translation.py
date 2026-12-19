@@ -4078,7 +4078,6 @@ class PdfImageTranslationRunner(
                         f"[{record.name}] 压缩 PDF 生成失败，已保留高清版："
                         f"{record.compression_error}",
                     )
-            self._write_bilingual_pdf(record, prepared)
             if _record_is_fully_skipped_oversize(record):
                 # 产物只是源文件的原样副本，一个字都没翻。这种情况下报
                 # 「翻译完成」是在骗用户，必须直说。
@@ -4103,6 +4102,8 @@ class PdfImageTranslationRunner(
                 if not record.compression_error:
                     record.compression_error = "压缩版 PDF 未能重新生成。"
                 raise _CompressedRebuildFailed(record.compression_error)
+            # 双语版不在换回的备份中，确定无需回滚后才能覆盖或清除旧版。
+            self._write_bilingual_pdf(record, prepared)
             if not compressed_built:
                 # 清理放在状态落定之后：这样单页重生成失败要回滚时，磁盘上什么
                 # 都还没被删过（那正是 高-5 的病根，不能为清残留把它请回来）。
