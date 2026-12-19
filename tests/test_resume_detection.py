@@ -20,6 +20,7 @@ from openpyxl import Workbook
 from PIL import Image
 
 from core.bilingual_writer import bilingual_output_name, write_bilingual_file
+from core.excel_coverage import build_excel_coverage_plan
 from core.language_registry import get_target_lang_display
 from core.file_scanner import GENERATED_OUTPUT_DIR_MARKER
 from core.formats.pdf.pdf_image_translation import (
@@ -1462,7 +1463,7 @@ def test_baseline_missing_source_texts_word_tolerates_numbering_prefix(tmp_path)
     底稿是上次翻译时生成的，那时源文本已经带着编号前缀（"1.1 概述"）；这次重新
     从源文件提取，python-docx 读到的纯段落文字不含编号（"概述"）。两者其实是
     同一段内容，只是编号前缀有没有被物化的差异——baseline_missing_source_texts
-    对 Word 表面有前缀容差（底稿文本以源文本结尾就算已覆盖），不能因为这个差异
+    对 Word 表面有前缀容差（去掉编号后与源文本一致就算已覆盖），不能因为这个差异
     就误判成"源文件比底稿多了内容"。
 
     直接传 baseline_plan（伪造一个只含一条已覆盖 unit 的假底稿计划），跳过底稿
@@ -1683,3 +1684,55 @@ def test_word_paragraph_deleted_from_source_rejects_baseline(tmp_path):
     )
     assert missing.removed == ["作废条款"]
     assert missing.added == []
+
+
+def test_word_resume_counts_deleted_duplicates_even_with_numbering(tmp_path):
+    source = _make_word_source(tmp_path / "source.docx", ["合计", "日期"])
+    for duplicate in ("合计", "2. 合计"):
+        baseline = _make_word_source(tmp_path / "old.docx", ["合计", duplicate, "日期"])
+        result = baseline_missing_source_texts(
+            source, baseline, surface="word", target_lang="en", source_lang="zh"
+        )
+        assert result == [duplicate]
+        assert result.removed == [duplicate]
+
+
+def test_word_resume_only_tolerates_numbering_not_meaningful_prefixes(tmp_path):
+    source = _make_word_source(tmp_path / "source.docx", ["付款"])
+    for prefix in ("禁止：", "1. 禁止：", "不得 ", "2026 "):
+        baseline = _make_word_source(tmp_path / "old.docx", [prefix + "付款"])
+        result = baseline_missing_source_texts(
+            source, baseline, surface="word", target_lang="en", source_lang="zh"
+        )
+        assert result == ["付款", prefix + "付款"]
+
+
+def test_word_resume_recognises_list_labels(tmp_path):
+    labels = ["1. ", "1)", "(1)", "一、", "第一条", "a) ", "• ", "（四）", "1.1 "]
+    texts = [f"付款条件{i}" for i in range(len(labels))]
+    source = _make_word_source(tmp_path / "source.docx", texts)
+    baseline = _make_word_source(
+        tmp_path / "old.docx", [label + text for label, text in zip(labels, texts)]
+    )
+    assert baseline_missing_source_texts(
+        source, baseline, surface="word", target_lang="en", source_lang="zh"
+    ) == []
+
+
+def test_excel_resume_consumes_whole_cell_and_split_source_only_once(tmp_path):
+    source, baseline = tmp_path / "source.xlsx", tmp_path / "old.xlsx"
+    workbook = Workbook()
+    workbook.active["A1"] = "合计\nTotal"
+    workbook.save(source)
+    workbook.active["A2"] = "合计"
+    workbook.save(baseline)
+    workbook.close()
+
+    plan = build_excel_coverage_plan(baseline, target_lang="en", source_lang="zh")
+    for first in ("合计", "合计\nTotal"):
+        # 模拟底稿首格拆分成功和未拆开两种情况。源文件的一格只能认领其中一处。
+        plan.units[0].source_text = first
+        result = baseline_missing_source_texts(
+            source, baseline, surface="excel", target_lang="en", source_lang="zh", baseline_plan=plan
+        )
+        assert result == ["合计"]
