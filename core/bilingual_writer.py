@@ -19,6 +19,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from zipfile import ZipFile
 
 from loguru import logger
 
@@ -452,12 +453,27 @@ def _autofit_keeping_merged_rows(ws, before: dict[int, float]) -> None:
             logger.warning(f"恢复合并单元格行高失败（{ws.name} 第 {first}～{last} 行）：{exc!r}")
 
 
+def _publish_autofit(staged_path: Path, output: Path) -> None:
+    """Excel 临时副本可能在另一卷，先复制到成品同目录再原子替换。"""
+    with tempfile.NamedTemporaryFile(dir=output.parent, suffix=".partial", delete=False) as tmp:
+        pending = Path(tmp.name)
+    try:
+        shutil.copy2(staged_path, pending)
+        _ensure_owner_writable(pending)
+        with ZipFile(pending) as workbook:
+            workbook.read("xl/workbook.xml")
+        os.replace(pending, output)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 def autofit_files_batch(
     file_paths: list[Path],
     log_callback=None,
     app=None,
     progress_callback=None,
     file_start_callback=None,
+    writeback_error_callback=None,
 ) -> bool:
     """使用一次 Excel 进程对多个文件批量执行 AutoFit 行高调整。
 
@@ -469,7 +485,8 @@ def autofit_files_batch(
     :param app:          如果有现成的 xlwings App，可直接传入复用
     :param progress_callback: 进度回调 progress_callback(done, total, current_file)
     :param file_start_callback: 单文件开始 AutoFit 前调用 file_start_callback(current_file)
-    :return:             True 表示成功，False 表示 xlwings 不可用（已静默降级）
+    :param writeback_error_callback: 回写失败时，在进度回调前报告文件和原因
+    :return:             批处理不可用或有文件回写失败时返回 False
     """
     if not file_paths:
         return True
@@ -483,6 +500,7 @@ def autofit_files_batch(
         return False
 
     staged_paths: list[tuple[Path, Path]] = []
+    writeback_failed = False
     temp_workspace = tempfile.TemporaryDirectory(prefix="xl_translator_autofit_")
     try:
         temp_root = Path(temp_workspace.name)
@@ -493,6 +511,7 @@ def autofit_files_batch(
             staged_paths.append((file_path, staged_path))
 
         def _do_autofit(current_app):
+            nonlocal writeback_failed
             total = len(staged_paths)
             done = 0
             for original_path, staged_path in staged_paths:
@@ -520,8 +539,18 @@ def autofit_files_batch(
                         except Exception as exc:  # noqa: BLE001 - best-effort cleanup only
                             logger.debug(f"关闭 Excel 工作簿失败，已忽略：{exc!r}")
                             pass
-                    shutil.copy2(staged_path, original_path)
-                    _ensure_owner_writable(original_path)
+                    try:
+                        _publish_autofit(staged_path, original_path)
+                    except Exception as exc:
+                        writeback_failed = True
+                        reason = humanize_error(exc, fallback="调整行高后的文件未能写出。")
+                        message = f"调整行高后回写失败，已保留估算行高的文件：{reason}"
+                        logger.warning(f"{original_path.name}：{message}（{exc!r}）")
+                        if writeback_error_callback:
+                            writeback_error_callback(original_path, message)
+                        if log_callback:
+                            log_callback(f"[ERROR] {original_path.name}：{message}")
+                        continue
                     if log_callback:
                         log_callback(f"[INFO] 已调整行高：{original_path.name}")
                     logger.info(f"AutoFit 完成：{original_path.name}")
@@ -544,6 +573,8 @@ def autofit_files_batch(
                 new_app.display_alerts = False
                 _do_autofit(new_app)
 
+        if writeback_failed:
+            return False
         if log_callback:
             log_callback(f"[INFO] 自动调整行高完成，共 {len(file_paths)} 个文件")
         return True
