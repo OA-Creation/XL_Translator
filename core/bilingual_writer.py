@@ -26,6 +26,7 @@ from loguru import logger
 from config import EXCEL_REVIEW_EXISTING_FILL_POLICY_DEFAULT
 from core.output_dir_names import output_dir_marker
 from core.safe_filename import clean_filename_fragment
+from core.staged_output import staged_output
 from core.language_registry import get_target_lang_display
 from core.user_facing_errors import humanize_error
 
@@ -185,15 +186,11 @@ def patch_into_output(
                 staging_root = candidate
         except OSError:
             staging_root = out_path.parent
-    staging = staging_root / f".{out_path.name}.{uuid.uuid4().hex[:8]}.partial"
-    shutil.copy2(source_path, staging)
-    _ensure_owner_writable(staging)
-    try:
+    with staged_output(staging_root, ".partial") as staging:
+        shutil.copy2(source_path, staging)
+        _ensure_owner_writable(staging)
         patch(staging)
-    except BaseException:
-        staging.unlink(missing_ok=True)
-        raise
-    os.replace(staging, out_path)
+        os.replace(staging, out_path)
     return out_path
 
 
