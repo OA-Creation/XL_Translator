@@ -395,6 +395,42 @@ class TaskManagerLifecycleTests(IsolatedAppDataTestCase):
         self.assertEqual(len(record["logs"]), 30)
         self.assertEqual(record["state"], "interrupted")
 
+    def test_sse_visits_only_linear_history_for_single_event_bursts(self) -> None:
+        class CountedEvents(list):
+            visits = 0
+
+            def __iter__(self):
+                for event in super().__iter__():
+                    self.visits += 1
+                    yield event
+
+            def __getitem__(self, index):
+                value = super().__getitem__(index)
+                self.visits += len(value) if isinstance(index, slice) else 1
+                return value
+
+        task = self._register("linear")
+        events = CountedEvents()
+        task.events = events
+        stream = self.manager.iter_sse(task.task_id)
+        for i in range(1, 1001):
+            events.append({"id": i, "type": "log", "data": {"message": "进度", "n": i}})
+            task.next_event_id = i + 1
+            self.assertEqual(next(stream), f'id: {i}\nevent: log\ndata: {{"message":"进度","n":{i}}}\n\n')
+            self.assertEqual(next(stream), task_manager_module.SSE_FLUSH_PADDING)
+        self.assertLessEqual(events.visits, 2000)
+
+    def test_sse_resume_before_inside_and_after_retained_tail(self) -> None:
+        task = self._register("tail")
+        task.events = [{"id": i, "type": "log", "data": {}} for i in range(701, 1001)]
+        task.next_event_id = 1001
+        task.terminal = True
+        for cursor in (0, 699, 700, 701, 995, 1000, 1001):
+            expected = [f"id: {i}\nevent: log\ndata: {{}}\n\n" for i in range(701, 1001) if i > cursor]
+            if expected:
+                expected.append(task_manager_module.SSE_FLUSH_PADDING)
+            self.assertEqual(list(self.manager.iter_sse(task.task_id, after_event_id=cursor)), expected)
+
     def test_open_sse_stream_ends_on_shutdown_instead_of_blocking_it(self) -> None:
         task = self._register("streaming")
         self.manager._append_event(task, "log", {"level": "INFO", "message": "hello"})

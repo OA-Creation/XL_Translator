@@ -1946,14 +1946,22 @@ class TranslationTaskManager:
         *,
         after_event_id: int,
     ) -> Generator[str, None, None]:
+        def pending_after(cursor: int) -> list[dict[str, Any]]:
+            # 持有 condition 时按连续编号定位。终态可能已删去前缀，落后的订阅从保留的首条接上。
+            events = task.events
+            if not events:
+                return []
+            start = max(0, cursor + 1 - events[0]["id"])
+            return events[start:]
+
         last_id = max(0, int(after_event_id or 0))
         while True:
             with task.condition:
-                pending = [event for event in task.events if event["id"] > last_id]
+                pending = pending_after(last_id)
                 terminal = task.terminal
                 if not pending and not terminal:
                     task.condition.wait(timeout=15)
-                    pending = [event for event in task.events if event["id"] > last_id]
+                    pending = pending_after(last_id)
                     terminal = task.terminal
             if not pending:
                 if terminal or self._shutdown.is_set():

@@ -91,6 +91,7 @@ registerHooks({
     if (url.startsWith("file:") && url.endsWith(".ts")) {
       const path = fileURLToPath(url);
       let source = readFileSync(path, "utf8");
+      if (path === resolvePath(UI, "views/workspace.ts")) source += "\nexport { openWorkspaceTask };";
       source = expandGlob(source, path);
       source = source.replace(/import\.meta\.env(\.[A-Za-z_]+)?/g, "({ DEV: false, PROD: true, MODE: 'production' })");
       return { format: "module", shortCircuit: true, source: stripTypeScriptTypes(source, { mode: "strip" }) };
@@ -391,7 +392,6 @@ async function batch_rerun_skips_the_slot_wait_after_a_failure() {
     phaseTotal: 0,
     stageNames: new Map(),
     streamState: "connected",
-    watcherActive: false,
     lastEventAt: 0,
     fileProgress: new Map(),
     pdfPagesSnapshot: snapshot,
@@ -532,7 +532,79 @@ async function running_models_summary() {
   return `${rows.length} 行 / 药丸 ${runningPillSummary(rows).label} +${runningPillSummary(rows).extra}`;
 }
 
+async function reopening_workspace_aborts_previous_stream() {
+  const streams = [];
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/events")) {
+      const signal = init.signal;
+      const body = new ReadableStream({
+        start(controller) {
+          signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        },
+      });
+      streams.push({ signal, body });
+      return { ok: true, body };
+    }
+    const id = path.match(/\/api\/tasks\/([^/]+)$/)?.[1];
+    return okResponse(id ? { task_id: id, surface: "excel", state: "running", terminal: false } : {});
+  };
+  const { openWorkspaceTask } = await import(pathToFileURL(resolvePath(UI, "views/workspace.ts")).href);
+  for (const [index, id] of ["first", "first", "second"].entries()) {
+    await openWorkspaceTask("excel", id, () => true);
+    await sleep(0);
+    assert.equal(streams.length, index + 1);
+    assert.equal(streams[index].body.locked, true);
+    if (index) {
+      assert.equal(streams[index - 1].signal?.aborted, true, "重开或切换任务必须中止旧请求");
+      assert.equal(streams[index - 1].body.locked, false, "旧读取器必须释放");
+      assert.equal(streams[index].signal.aborted, false);
+    }
+  }
+}
+
+async function aborted_stream_never_retries() {
+  const { ApiClient } = await import(pathToFileURL(resolvePath(UI, "api-client.ts")).href);
+  const client = new ApiClient();
+  globalThis.fetch = async () => okResponse({});
+  await client.connect();
+
+  for (const mode of ["reject", "eof", "backoff"]) {
+    const controller = new AbortController();
+    const states = [];
+    const before = timers.length;
+    let calls = 0;
+    globalThis.fetch = async (_, { signal }) => {
+      calls++;
+      if (mode === "reject") {
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+      }
+      if (mode === "backoff") return failedResponse(503, "offline");
+      return new Response(new ReadableStream({
+        start(stream) {
+          signal.addEventListener("abort", () => stream.close());
+        },
+      }));
+    };
+    const result = client.streamTask("abort", noop, {
+      signal: controller.signal,
+      lastEventId: 42,
+      onConnectionState: (state) => states.push(state),
+    });
+    await sleep(0);
+    if (mode === "backoff") assert.equal(timers.length, before + 1);
+    controller.abort();
+    await sleep(0);
+    assert.deepEqual(states, mode === "reject" ? [] : [mode === "eof" ? "connected" : "reconnecting"], mode);
+    assert.equal(timers.length, before, mode);
+    assert.equal(await result, 42);
+    assert.equal(calls, 1, mode);
+  }
+}
+
 const SCENARIOS = {
+  aborted_stream_never_retries,
+  reopening_workspace_aborts_previous_stream,
   running_models_summary,
   save_binary_download_prefers_server_filename,
   batch_rerun_skips_the_slot_wait_after_a_failure,

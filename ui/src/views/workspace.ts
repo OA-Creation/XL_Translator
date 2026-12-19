@@ -486,7 +486,7 @@ export interface LocalTask {
   /** 收到过的阶段名，按 phase_index 记：流水线上已经过去的步要写它们的真名。 */
   stageNames: Map<number, string>;
   streamState: "connected" | "reconnecting";
-  watcherActive: boolean;
+  watcher?: AbortController;
   /** 最后一次收到任何事件的时刻。一批请求发出去到回来之间引擎不说话，界面得自己
    *  报一句「还在等」，否则十几秒没动静看起来和卡死一模一样。 */
   lastEventAt: number;
@@ -708,6 +708,7 @@ function clearWorkspaceInput(surface: Surface, invalidate = true): void {
   scanBusy.delete(surface);
   stopSilenceTicker(surface);
   stopPdfRerunTicker(surface);
+  st.task?.watcher?.abort();
   st.task = null;
   st.files = [];
   st.skipped = [];
@@ -4881,6 +4882,7 @@ function focusTask(surface: Surface, task: TaskStatus): void {
   // 切回页面或重开程序接管一个跑到一半的任务时，进度从任务快照里接上，而不是从 0 重新爬。
   const progress = record(task.progress);
   const phase = splitPhaseName(redactedText(progress.phase_name, ""));
+  st.task?.watcher?.abort();
   st.task = {
     task,
     logs: [],
@@ -4891,7 +4893,6 @@ function focusTask(surface: Surface, task: TaskStatus): void {
     phaseTotal: num(progress.phase_total, 0),
     stageNames: new Map(phase.stage && num(progress.phase_index) > 0 ? [[num(progress.phase_index), phase.stage]] : []),
     streamState: "connected",
-    watcherActive: false,
     lastEventAt: Date.now(),
     fileProgress: reduceFileProgress(new Map(), task.file_progress),
   };
@@ -4948,8 +4949,9 @@ function initFileStages(st: SurfaceState): void {
 function watchTask(surface: Surface): void {
   const st = stateOf(surface);
   const local = st.task;
-  if (!local || local.watcherActive || local.task.terminal) return;
-  local.watcherActive = true;
+  if (!local || local.watcher || local.task.terminal) return;
+  const watcher = new AbortController();
+  local.watcher = watcher;
   const taskId = local.task.task_id;
   void (async () => {
     try {
@@ -4957,6 +4959,7 @@ function watchTask(surface: Surface): void {
       await c.streamTask(taskId, (event) => {
         if (stateOf(surface).task === local) handleTaskEvent(surface, taskId, event);
       }, {
+        signal: watcher.signal,
         onConnectionState: (state) => {
           if (stateOf(surface).task !== local) return;
           const wasReconnecting = stateOf(surface).task!.streamState === "reconnecting";
@@ -4974,7 +4977,7 @@ function watchTask(surface: Surface): void {
         if (stateOf(surface).task === local) markTaskInterrupted(surface, taskId);
       });
     } finally {
-      if (stateOf(surface).task === local) local.watcherActive = false;
+      if (local.watcher === watcher) local.watcher = undefined;
     }
   })();
 }
