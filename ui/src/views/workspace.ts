@@ -473,7 +473,7 @@ export interface LocalTask {
   /** seq 是全局单调递增的行号，只用来在整页重建后认出「重建前顶在视口口沿的是哪一行」
    *  （见 captureLogScroll / restoreLogScroll）。数组索引不行——满 200 条后每来一条
    *  就从头部丢一条，同一条日志的索引会一直变小。 */
-  logs: Array<{ seq: number; time: string; level: string; message: string }>;
+  logs: Array<{ seq: number; eventId: number; time: string; level: string; message: string }>;
   /** 进度卡标题：这一阶段里具体在做什么（状态句，或 CAD 进度事件的后半句）。 */
   phaseName: string;
   /** 当前阶段名（读取文件 / 翻译 / 调整行高 / 生成文件），进度卡标题前的小标签。 */
@@ -801,8 +801,9 @@ async function openWorkspaceTask(surface: Surface, taskId: string, isCurrent: ()
   });
   st.selected = context ? new Set(context.selected) : new Set(st.files.map((file) => file.path));
   focusTask(surface, task);
-  st.task!.logs = (task.logs ?? []).map((log, index) => ({
-    seq: num(log.event_id, index), time: typeof log.timestamp === "number" ? formatTime(log.timestamp) : "",
+  st.task!.logs = (task.logs ?? []).map((log) => ({
+    seq: nextLogSeq++, eventId: num(log.event_id, 0),
+    time: typeof log.timestamp === "number" ? formatTime(log.timestamp) : "",
     level: text(log.level, "INFO"), message: redactedText(log.message),
   }));
   bootstrapAdopted.add(surface);
@@ -5019,7 +5020,13 @@ function handleTaskEvent(surface: Surface, taskId: string, event: SseEvent): voi
   const data = event.data;
   switch (event.type) {
     case "log": {
-      local.logs.push({ seq: nextLogSeq++, time: formatTime(num(data.ts, 0) || undefined), level: text(data.level, "info"), message: redactedText(data.message ?? data.text, "") });
+      // 同一任务的快照和事件流按编号递增。只跳过旧日志，其他事件仍需重放。
+      if (event.id > 0 && event.id <= (local.logs.at(-1)?.eventId ?? 0)) return;
+      local.logs.push({
+        seq: nextLogSeq++, eventId: event.id,
+        time: formatTime(num(data.ts, 0) || undefined),
+        level: text(data.level, "info"), message: redactedText(data.message ?? data.text, ""),
+      });
       // 数组本身也要封顶，不然长任务跑几个小时会攒出一条越来越长的内存记录——界面只展示
       // 最近 LOG_VIEW_LIMIT 条，这里索性同步截断，省得两处上限不一致。
       if (local.logs.length > LOG_VIEW_LIMIT) local.logs.splice(0, local.logs.length - LOG_VIEW_LIMIT);

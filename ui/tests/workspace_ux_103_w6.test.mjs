@@ -74,6 +74,7 @@ registerHooks({
       const path = fileURLToPath(url);
       let source = readFileSync(path, "utf8");
       source = expandGlob(source, path);
+      if (path.endsWith("workspace.ts")) source += "\nexport { openWorkspaceTask };";
       source = source.replaceAll("import.meta.env.DEV", "false");
       return nextLoad(url, { ...context, source });
     }
@@ -650,4 +651,36 @@ test("批量启动响应已完成时逐页显示结果并保留文件状态", (t
     assert.ok(st.fileOutcomes.has(surface));
     assert.equal(st.task.watcherActive, false);
   }
+});
+
+test("重开运行中任务时只显示一次快照和事件流中编号相同的日志", async (t) => {
+  const st = workspace.stateOf("excel");
+  const previous = { ...st };
+  t.after(() => Object.assign(st, previous));
+  const task = {
+    task_id: "replay", surface: "excel", terminal: false, state: "running",
+    logs: [{ event_id: 1, message: "准备中" }],
+  };
+  t.mock.method(workspace.client, "connect", async () => {});
+  t.mock.method(workspace.client, "getTask", async () => task);
+  t.mock.method(workspace.client, "request", async () => ({}));
+  const connected = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  t.after(() => finished.resolve(3));
+  t.mock.method(workspace.client, "streamTask", async (_, emit) => {
+    connected.resolve(emit);
+    return finished.promise;
+  });
+
+  await workspace.openWorkspaceTask("excel", task.task_id, () => true);
+  const emit = await connected.promise;
+  const log = (id) => emit({ id, type: "log", data: { message: "准备中" } });
+  const snapshot = st.task.logs[0];
+  log(1);
+  assert.deepEqual(st.task.logs, [snapshot]);
+  emit({ id: 2, type: "progress", data: { overall_percent: 42 } });
+  assert.equal(st.task.percent, 42);
+  log(3);
+  log(3);
+  assert.deepEqual(st.task.logs.map((line) => line.message), ["准备中", "准备中"]);
 });
