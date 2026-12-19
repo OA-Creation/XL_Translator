@@ -258,7 +258,7 @@ def test_report_lists_unread_text(tmp_path):
     assert "文字在嵌入对象里、程序改不了：OLE 嵌入对象 1 个" in summary
 
 
-def test_publish_retries_through_replace_file(tmp_path, monkeypatch):
+def test_explicit_republish_retries_through_replace_file(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from core.formats.cad import cad_task_runner
@@ -270,7 +270,7 @@ def test_publish_retries_through_replace_file(tmp_path, monkeypatch):
         calls.append(1)
         if len(calls) == 1:
             raise PermissionError("in use")
-        source.rename(target)
+        source.replace(target)
 
     monkeypatch.setattr(component_download, "os", SimpleNamespace(replace=flaky_replace, name="nt"))
     monkeypatch.setattr(component_download.time, "sleep", lambda _delay: None)
@@ -279,7 +279,11 @@ def test_publish_retries_through_replace_file(tmp_path, monkeypatch):
     work.write_text("drawing", encoding="utf-8")
     result = SimpleNamespace(output=work, manifest=tmp_path / "m.json", report=tmp_path / "r.json")
     output = tmp_path / "out" / "plan.dwg"
-    cad_task_runner.CadTaskRunner._publish_result(SimpleNamespace(_run_id="r1"), result, output)
+    output.parent.mkdir()
+    output.write_bytes(b"previous version")
+    cad_task_runner.CadTaskRunner._publish_result(
+        SimpleNamespace(_run_id="r1"), result, output, previous_output=output,
+    )
     assert output.read_text(encoding="utf-8") == "drawing"
     assert len(calls) == 2
 
