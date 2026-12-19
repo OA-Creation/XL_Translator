@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from pathlib import Path
@@ -80,6 +81,45 @@ def test_switch_off_bypasses_everything(tmp_path: Path):
 
 
 # ── get_or_compute ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("replacement", [b"", b"world"])
+def test_changed_source_does_not_poison_other_file(tmp_path: Path, replacement: bytes):
+    root = tmp_path / "cache"
+    cache = SharedParseCache(root=root)
+    source = _source(tmp_path, "a.txt")
+    other = _source(tmp_path, "b.txt")
+
+    def parse_during_save():
+        before = source.stat()
+        source.write_bytes(replacement)
+        os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+        return source.read_text().splitlines()
+
+    assert cache.get_or_compute("t.facts", source, "v1", {}, parse_during_save) == replacement.decode().splitlines()
+    fresh = SharedParseCache(root=root)
+    assert fresh.get_or_compute("t.facts", other, "v1", {}, lambda: other.read_text().splitlines()) == ["hello"]
+    assert cache.get_or_compute("t.facts", other, "v1", {}, lambda: other.read_text().splitlines()) == ["hello"]
+
+
+def test_changed_conversion_source_does_not_poison_other_file(tmp_path: Path):
+    root = tmp_path / "cache"
+    source = _source(tmp_path, "a.txt")
+    other = _source(tmp_path, "b.txt")
+    dest = tmp_path / "converted.bin"
+
+    def convert_during_save(target: Path):
+        source.write_bytes(b"")
+        target.write_bytes(source.read_bytes())
+        return {"size": 0}
+
+    SharedParseCache(root=root).get_or_build_file_copy(
+        "t.conv", source, "v1", {}, dest, convert_during_save, ext="bin"
+    )
+    build, _ = _copy_builder(other.read_bytes())
+    hit, _ = SharedParseCache(root=root).get_or_build_file_copy("t.conv", other, "v1", {}, dest, build, ext="bin")
+    assert not hit
+    assert dest.read_bytes() == b"hello"
 
 
 def test_get_or_compute_hits_memory_then_disk(tmp_path: Path):

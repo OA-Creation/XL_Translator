@@ -311,8 +311,27 @@ def build_cache_key(
 # ── ContentHasher ─────────────────────────────────────────────────────────────
 
 
+def _file_stamp(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+@dataclass(frozen=True)
+class _SourceSnapshot:
+    path: Path
+    stamp: tuple[int, ...]
+    sha: str
+
+    def unchanged(self) -> bool:
+        # Re-read independently of the stat memo: an editor can restore mtime.
+        if _file_stamp(self.path.stat()) != self.stamp:
+            return False
+        with self.path.open("rb") as handle:
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
+        return digest == self.sha and _file_stamp(self.path.stat()) == self.stamp
+
+
 class ContentHasher:
-    """In-memory ``(resolved_path, size, mtime_ns, inode) -> sha256`` lookup table.
+    """In-memory ``(resolved_path, file_stamp) -> sha256`` lookup table.
 
     Never persists paths to disk. Streams files in 1 MiB chunks on miss and
     re-checks stat after reading so concurrent file edits cannot poison the table.
@@ -320,7 +339,7 @@ class ContentHasher:
 
     def __init__(self, *, max_entries: int = _HASHER_MAX_ENTRIES) -> None:
         self._max_entries = max(1, int(max_entries))
-        self._entries: OrderedDict[tuple[str, int, int, int], str] = OrderedDict()
+        self._entries: OrderedDict[tuple[str, tuple[int, ...]], str] = OrderedDict()
         self._lock = threading.Lock()
 
     @staticmethod
@@ -331,7 +350,7 @@ class ContentHasher:
         file_path = Path(path)
         before = file_path.stat()
         resolved = str(file_path.resolve())
-        stat_key = (resolved, before.st_size, before.st_mtime_ns, before.st_ino)
+        stat_key = (resolved, _file_stamp(before))
         with self._lock:
             cached = self._entries.get(stat_key)
             if cached is not None:
@@ -349,11 +368,7 @@ class ContentHasher:
 
         try:
             after = file_path.stat()
-            stable = (
-                after.st_size == before.st_size
-                and after.st_mtime_ns == before.st_mtime_ns
-                and after.st_ino == before.st_ino
-            )
+            stable = _file_stamp(after) == _file_stamp(before)
         except OSError as exc:
             logger.debug(f"[解析缓存] 复查文件状态失败，跳过哈希表缓存：{exc!r}")
             stable = False
@@ -2022,15 +2037,22 @@ class SharedParseCache:
     # ── Unified entry points for format modules ───────────────────────────────
 
     def _source_key(self, namespace: str, path_or_sha: str | Path, parser_ver: str,
-                    opts: Mapping[str, Any] | None, allow_disk_cache: bool | None) -> tuple[str, bool]:
-        """Return ``(cache_key, disk_ok)``; a bare sha needs an explicit ``allow_disk_cache``."""
+                    opts: Mapping[str, Any] | None, allow_disk_cache: bool | None) -> tuple[str, bool, _SourceSnapshot | None]:
+        """Bare hashes have no source to recheck and require an explicit disk policy."""
         is_sha = isinstance(path_or_sha, str) and _KEY_RE.match(path_or_sha) is not None
         if allow_disk_cache is None:
             if is_sha:
                 raise ValueError("allow_disk_cache is required when passing a sha256 instead of a path")
             allow_disk_cache = disk_cache_allowed(path_or_sha)
-        sha = str(path_or_sha) if is_sha else self.hash_file(path_or_sha)
-        return self.make_key(namespace, sha, parser_ver, opts), bool(allow_disk_cache)
+        snapshot = None
+        if is_sha:
+            sha = str(path_or_sha)
+        else:
+            path = Path(path_or_sha)
+            stamp = _file_stamp(path.stat())
+            sha = self.hash_file(path)
+            snapshot = _SourceSnapshot(path, stamp, sha)
+        return self.make_key(namespace, sha, parser_ver, opts), bool(allow_disk_cache), snapshot
 
     def _flight(self, key: str, build: Callable[[], T], should_stop: Callable[[], bool] | None,
                 stop_errors: tuple[type[BaseException], ...]) -> T:
@@ -2064,7 +2086,7 @@ class SharedParseCache:
         if not parse_cache_enabled():
             return compute()
         try:
-            key, disk_ok = self._source_key(namespace, path_or_sha, parser_ver, opts, allow_disk_cache)
+            key, disk_ok, source = self._source_key(namespace, path_or_sha, parser_ver, opts, allow_disk_cache)
         except OSError as exc:
             logger.debug(f"[解析缓存] 计算源文件哈希失败，直接解析：{exc!r}")
             return compute()
@@ -2105,6 +2127,9 @@ class SharedParseCache:
                 return value
             data = encode(value) if encode is not None else value
             try:
+                if source is not None and not source.unchanged():
+                    logger.debug(f"[解析缓存] {namespace} 解析期间源文件变化，跳过写入")
+                    return value
                 if disk_ok:
                     self.put_json(key, data, namespace=namespace)
                 else:
@@ -2142,7 +2167,7 @@ class SharedParseCache:
         if not parse_cache_enabled():
             return False, build(target)
         try:
-            blob_key, disk_ok = self._source_key(namespace, path_or_sha, parser_ver, opts, allow_disk_cache)
+            blob_key, disk_ok, source = self._source_key(namespace, path_or_sha, parser_ver, opts, allow_disk_cache)
         except OSError as exc:
             logger.debug(f"[解析缓存] 计算源文件哈希失败，直接转换：{exc!r}")
             return False, build(target)
@@ -2184,6 +2209,9 @@ class SharedParseCache:
                 logger.debug(f"[解析缓存] {namespace} 是降级结果，不写入缓存")
             elif validate is None or validate(target):
                 try:
+                    if source is not None and not source.unchanged():
+                        logger.debug(f"[解析缓存] {namespace} 转换期间源文件变化，跳过写入")
+                        return False, built_meta
                     if self.put_blob_file(blob_key, target, namespace=namespace, ext=ext) is not None:
                         self.put_json(meta_key, built_meta, namespace=meta_ns)
                 except OSError as exc:
