@@ -89,6 +89,13 @@ def _unresolved_problem(reason: Any) -> str:
     return f"未能翻译：{reason}"
 
 
+def _unresolved_issues(source: Path, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {"file": source.name, **entry, "severity": "needs_review", "problem": _unresolved_problem(entry.get("reason"))}
+        for entry in entries
+    ]
+
+
 def _cad_failure_message(exc: BaseException, *, fallback: str = _CAD_FILE_FAILURE_FALLBACK) -> str:
     """把 CAD 失败换成一句人话：管线自己的中文报错原样用，其它异常走 humanize。"""
     if isinstance(exc, CadPipelineError) and str(exc).strip():
@@ -608,12 +615,28 @@ class CadTaskRunner(BaseTaskRunner):
                                 shutil.copytree(old_evidence, evidence_target)
                             copied_paths["work_evidence_dir"] = str(evidence_target)
                         file_result = dict(prior.get("result") or {})
-                        file_result.update({**_file_identity(source), "source_path": str(source), "output_path": str(output), "status": "succeeded", "resumed": True, **copied_paths})
+                        file_result.update({**_file_identity(source), "source_path": str(source), "output_path": str(output), "resumed": True, **copied_paths})
+                        # 旧断点没有逐图问题清单，且早期续译可能已把未解决项误标为成功。
+                        file_issues = prior.get("issues") or _unresolved_issues(source, file_result.get("unresolved") or [])
+                        if any(issue.get("severity") != "resolved" for issue in file_issues):
+                            file_result["status"] = "needs_review"
+                        elif file_result.get("status") == "needs_review":
+                            file_issues = [*file_issues, {
+                                "file": source.name, "severity": "needs_review",
+                                "problem": "上次翻译有待复核项，请查看图纸翻译报告",
+                            }]
+                        else:
+                            file_result["status"] = "succeeded"
+                        issues.extend(file_issues)
+                        # 成品统计包含复用图纸，接口调用和记忆命中只计本次实际发生的工作。
+                        prior_stats = file_result.get("stats") or {}
+                        translated_count += prior_stats.get("changed", 0)
+                        kept_count += prior_stats.get("kept_units", 0)
                         results.append(file_result)
                         self._file_progress.emit(source, "generated", "verify", completed=1, total=1, result=file_result)
                         self._put_batch_progress(file_index, 1.0)
                         self._log("INFO", f"{source.name}：上次已翻译完成，直接使用上次的结果")
-                        checkpoint_files[source_key] = {**prior, "output_path": str(output), **copied_paths, "result": file_result}
+                        checkpoint_files[source_key] = {**prior, "output_path": str(output), **copied_paths, "result": file_result, "issues": file_issues}
                         self._write_checkpoint(checkpoint_files)
                         continue
                 self._file_progress.emit(source, "active", "scan")
@@ -730,14 +753,11 @@ class CadTaskRunner(BaseTaskRunner):
                 }
                 results.append(file_result)
                 checkpoint_files[source_key] = {"source_sha256": source_hash, "output_path": str(result.output), "manifest_path": str(result.manifest), "report_path": str(result.report), "summary_path": str(result.summary) if result.summary else "", "work_dxf": str(result.work_dxf), "work_evidence_dir": str(getattr(result, "work_evidence_dir", "") or ""), "result": file_result}
-                self._write_checkpoint(checkpoint_files)
+                issue_start = len(issues)
                 # 每一条都让这张图纸的状态变成 needs_review，severity 跟着明说：界面只认
                 # severity 判断是不是待办，不带它时徽章会退回「已完成」，和文件状态对不上。
                 if result.unresolved:
-                    issues.extend(
-                        {"file": source.name, **entry, "severity": "needs_review", "problem": _unresolved_problem(entry.get('reason'))}
-                        for entry in result.unresolved
-                    )
+                    issues.extend(_unresolved_issues(source, result.unresolved))
                 if stats.replacement_characters:
                     issues.append({"file": source.name, "severity": "needs_review", "reason": "replacement_characters", "count": stats.replacement_characters, "problem": f"有 {stats.replacement_characters} 处译文出现乱码（无法显示的字符）"})
                 for entry in getattr(result, "term_review", None) or ():
@@ -829,6 +849,8 @@ class CadTaskRunner(BaseTaskRunner):
                     self._log("WARN", f"{source.name}：存成 AutoCAD {fallback[4:]} 格式会丢字，已改存为 AutoCAD 2018 格式")
                 if stats.unsupported_entities or stats.unknown_entity_count:
                     issues.append({"file": source.name, "severity": "needs_review", "reason": "unsupported_entities", "count": stats.unsupported_entities + stats.unknown_entity_count, "problem": f"有 {stats.unsupported_entities + stats.unknown_entity_count} 处图纸内容的类型暂不支持翻译，已保持原样"})
+                checkpoint_files[source_key]["issues"] = issues[issue_start:]
+                self._write_checkpoint(checkpoint_files)
                 self._file_progress.emit(source, "generated", "verify", completed=1, total=1, result=file_result)
                 self._log("INFO", f"{source.name}：已生成翻译图纸")
             elapsed = round(time.monotonic() - started, 3)
