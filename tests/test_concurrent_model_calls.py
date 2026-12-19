@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import Future
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,7 +25,7 @@ from unittest.mock import patch
 
 from core.formats.cad.cad_task_runner import CadTaskRunner
 from core.formats.cad.cad_translation import CadPipelineOptions
-from core.concurrent_calls import map_concurrently
+from core.concurrent_calls import map_concurrently, run_in_background, wait_result
 from core.file_scanner import FileItem
 from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
 from core.residual_repair import run_repair_ladder
@@ -39,6 +40,34 @@ from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.rate_pins import pinned_surface_rate
 
 _WAIT = 5.0
+
+
+class WaitResultTests(unittest.TestCase):
+    def test_background_timeout_propagates_without_polling_stop(self) -> None:
+        error = TimeoutError("background timeout")
+
+        def fail() -> str:
+            raise error
+
+        future = run_in_background(fail, name="test-timeout")
+        self.assertIs(future.exception(timeout=_WAIT), error)
+        with self.assertRaises(TimeoutError) as caught:
+            wait_result(future, should_stop=lambda: self.fail("任务已结束，不应再检查停止"), default="")
+        self.assertIs(caught.exception, error)
+
+    def test_pending_future_returns_default_on_stop(self) -> None:
+        future: Future[str] = Future()
+        self.assertEqual(wait_result(future, should_stop=lambda: True, default="stopped"), "stopped")
+        self.assertFalse(future.done())
+
+    def test_wait_continues_after_poll_timeout(self) -> None:
+        future: Future[str] = Future()
+
+        def keep_waiting() -> bool:
+            future.set_result("ready")
+            return False
+
+        self.assertEqual(wait_result(future, should_stop=keep_waiting, default=""), "ready")
 
 
 class MapConcurrentlyTests(unittest.TestCase):

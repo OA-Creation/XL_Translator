@@ -7,8 +7,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from typing import TypeVar
 from core.prompt_cache import carry_meter
 
@@ -74,9 +73,8 @@ def run_in_background(fn: Callable[[], R], *, name: str) -> Future[R]:
 
 def wait_result(future: Future[R], *, should_stop: Callable[[], bool], default: R) -> R:
     """等 Future 的结果；中途要求停止就不再等，返回 ``default``。"""
-    while True:
-        try:
-            return future.result(timeout=0.2)
-        except FutureTimeout:
-            if should_stop():
-                return default
+    while not future.done():
+        done, _ = wait([future], timeout=0.2)
+        if not done and should_stop():
+            return default
+    return future.result()
