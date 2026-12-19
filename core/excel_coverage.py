@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +30,8 @@ class ExcelCoveragePlan:
     sheet_count: int
     # 参与计划的分表名（不含上一轮克隆的「_原文」副本），按工作簿顺序。
     sheet_names: tuple[str, ...] = ()
+    # 数值、日期、公式等不一定进入翻译单元，续译仍须核对。只存摘要，避免保留整张数值表。
+    value_digest: bytes | None = None
 
     @property
     def source_units(self) -> list[CoverageUnit]:
@@ -89,6 +92,7 @@ def build_excel_coverage_plan(
         workbook_sheet_names = set(wb.sheetnames)
         clone_parent_names = workbook_sheet_names | set(original_sheet_names)
         planned_sheet_names: list[str] = []
+        values = hashlib.sha256()
         for ws in wb.worksheets:
             if _is_generated_original_sheet(ws.title, clone_parent_names):
                 continue
@@ -101,6 +105,10 @@ def build_excel_coverage_plan(
             )
             for row in ws.iter_rows():
                 for cell in row:
+                    if cell.value is not None and cell.data_type not in ("s", "inlineStr", "str"):
+                        # 按参与计划的表序定位，允许上次翻译过表名、另存了原文副本。
+                        entry = (len(planned_sheet_names), cell.coordinate, cell.data_type, cell.value)
+                        values.update(repr(entry).encode("utf-8"))
                     raw = _resolve_cell_text(
                         cell, values_by_coordinate, formula_display_value_backfill
                     )
@@ -123,6 +131,7 @@ def build_excel_coverage_plan(
             units=units,
             sheet_count=len(wb.worksheets),
             sheet_names=tuple(planned_sheet_names),
+            value_digest=values.digest(),
         )
     finally:
         wb.close()

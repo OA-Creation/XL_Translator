@@ -2234,7 +2234,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             try:
                 from core.resume_detection import (
                     baseline_missing_source_texts,
-                    describe_baseline_divergence,
+                    baseline_rejection_reason,
                     match_source_folder_output,
                     match_previous_output,
                 )
@@ -2285,13 +2285,13 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             excel_output.formula_display_value_backfill
                         ),
                     )
-                ):
+                ) is None or missing:
                     # 补译计划只看底稿——源文件在上次翻译后新增的内容不在
                     # 底稿里，硬换底稿会把它静默丢掉（不翻译也不进产物）；
                     # 源文件删掉的内容则相反，会随底稿原样留在产物里。
                     self._log(
                         "WARN",
-                        f"继续上次翻译：{file_item.name} 的源文件比上次翻译时{describe_baseline_divergence(missing)}，"
+                        f"继续上次翻译：{file_item.name} 的源文件{baseline_rejection_reason(missing)}，"
                         "无法在上次结果的基础上补译，"
                         "本次将完整翻译（已翻译的内容将尽量直接从记忆库调用）。",
                     )
@@ -3756,7 +3756,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         """
         from core.resume_detection import (
             baseline_missing_source_texts,
-            describe_baseline_divergence,
+            baseline_rejection_reason,
         )
 
         failed_sources = {
@@ -3777,10 +3777,10 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 source_lang=(file_source_langs or {}).get(str(file_item.path), source_lang),
                 formula_display_value_backfill=formula_display_value_backfill,
             )
-            if missing:
+            if missing is None or missing:
                 self._log(
                     "WARN",
-                    f"继续上次翻译：{file_item.name} 的源文件比上次翻译时{describe_baseline_divergence(missing)}，"
+                    f"继续上次翻译：{file_item.name} 的源文件{baseline_rejection_reason(missing)}，"
                     "无法在上次结果的基础上补译，"
                     "本次将完整翻译（已翻译的内容将尽量直接从记忆库调用）。",
                 )

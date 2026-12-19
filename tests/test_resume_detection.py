@@ -398,8 +398,8 @@ def test_baseline_qualification_follows_backfill_switch(tmp_path):
     """底稿资格核查的开关口径：回填关闭的任务根本不会碰公式格，不许因为底稿里
     没有公式显示值文本就拒掉一份好底稿；回填开着时这份底稿确实缺待译内容，必须拒。
 
-    场景：源文件在上次翻译之后新长出一个公式格（缓存显示值是中文），底稿完全
-    没见过这串文本。这钉住 baseline_missing_source_texts 内部两次计划构建都吃到
+    场景：源文件与底稿公式相同，只有源文件有中文缓存显示值。
+    这钉住 baseline_missing_source_texts 内部两次计划构建都吃到
     开关——参数在那里被丢掉的话，False 分支会平白报 missing。
     """
     from tests.test_excel_coverage_defects import _inject_cached_value
@@ -418,6 +418,7 @@ def test_baseline_qualification_follows_backfill_switch(tmp_path):
     wb2 = Workbook()
     ws2 = wb2.active
     ws2.cell(row=1, column=1, value="项目名称\nProject name")
+    ws2.cell(row=2, column=1, value="=B2")
     wb2.save(baseline)
 
     missing_on = baseline_missing_source_texts(
@@ -439,6 +440,61 @@ def test_baseline_qualification_follows_backfill_switch(tmp_path):
         formula_display_value_backfill=False,
     )
     assert missing_off == []
+
+
+def test_resume_rejects_moved_cells_and_changed_formulas(tmp_path):
+    source = tmp_path / "quote.xlsx"
+    baseline = tmp_path / "previous.xlsx"
+    wb = Workbook()
+    sheet = wb.active
+    sheet["A1"], sheet["A2"], sheet["B1"] = "付款", "日期", "=100"
+    wb.save(baseline)
+
+    def verify(backfill):
+        wb.save(source)
+        return baseline_missing_source_texts(
+            source, baseline, surface="excel", target_lang="en", source_lang="zh",
+            formula_display_value_backfill=backfill,
+        )
+
+    for backfill in (True, False):
+        assert verify(backfill) == []
+        sheet["A1"], sheet["A2"] = "日期", "付款"
+        assert verify(backfill)
+        sheet["A1"], sheet["A2"] = "付款", "日期"
+        sheet["B1"] = "=900"
+        assert verify(backfill)
+        sheet["B1"] = "=100"
+        sheet["C1"] = "=B1"
+        assert verify(backfill)
+        del sheet["C1"]
+    wb.close()
+
+
+def test_resume_scan_rejects_changed_amount_and_paragraph_order(tmp_path):
+    root = tmp_path / "docs"
+    root.mkdir()
+    history = _history_dir(root, "20260101_010101")
+    excel = root / "quote.xlsx"
+    wb = Workbook()
+    wb.active["A1"], wb.active["A2"], wb.active["B1"] = "付款", "日期", 100
+    wb.save(excel)
+    _write_excel_bilingual(excel, history, {"付款": "Payment"})
+    wb.active["B1"] = 900
+    wb.save(excel)
+    wb.close()
+    word = _make_word_source(root / "quote.docx", ["付款", "日期"])
+    _write_word_bilingual(word, history, {"付款": "Payment"})
+    _make_word_source(word, ["日期", "付款"])
+
+    for surface, path in (("excel", excel), ("word", word)):
+        result = detect_previous_output(
+            surface=surface, items=[{"path": str(path)}], scan_roots=[str(root)],
+            custom_output_root=None, target_lang="en", source_lang="zh",
+        )
+        entry = result["files"][0]
+        assert entry["status"] == "diverged"
+        assert entry["untranslated_count"] is None
 
 
 def test_excel_one_letter_translation_is_not_mistaken_for_divergence(tmp_path):

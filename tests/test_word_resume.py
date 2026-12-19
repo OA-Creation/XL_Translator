@@ -233,6 +233,27 @@ class WordResumeTests(IsolatedAppDataTestCase):
             self.assertTrue(final.is_file())
             self.assertEqual(final.parent, root / "out")
 
+    def test_resume_rebuilds_after_paragraph_swap(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            previous = root / "previous"
+            previous.mkdir()
+            source = root / "report.docx"
+            self._make_docx(source, ["签署日期", "付款方式"])
+            self._make_docx(
+                previous / self._bilingual_name(source.name, "en"),
+                ["付款方式", "Payment method", "签署日期"],
+            )
+            runner = WordTaskRunner(
+                [WordFileItem(path=source, name=source.name, size_kb=1.0)],
+                self._settings(), source_root=root, untranslated_only=True,
+                resume_output_dir=str(previous),
+            )
+            done = self._run_success(runner, root)
+            texts = [p.text for p in Document(done.file_results[0]["output"]).paragraphs]
+            self.assertLess(texts.index("签署日期"), texts.index("付款方式"))
+            self.assertIn("TM translation", texts)
+
     # ------------------------------------------------------------------
     # 1) resume + untranslated_only：换底稿，只补未译段落，输出名无叠加后缀
     # ------------------------------------------------------------------
