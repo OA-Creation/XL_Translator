@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 import time
 from types import SimpleNamespace
@@ -70,6 +71,51 @@ def test_cad_runner_uses_fresh_output_root_and_checkpoint_resume(tmp_path, monke
     evidence = second_done.file_results[0].get("work_evidence_dir") or ""
     assert not evidence or Path(evidence).name.endswith(".cad-work") or ".cad-work_" in Path(evidence).name
     assert not any(path.name == "tests" for path in (tmp_path / "app-data").rglob("tests"))
+
+
+def test_cad_resume_keeps_legacy_checkpoint_review(tmp_path, monkeypatch):
+    monkeypatch.setattr(process_artifacts, "APP_DATA_DIR", tmp_path / "app-data")
+    source = tmp_path / "drawing.dxf"
+    source.write_text("0\nTEXT\n1\nDoor\n", encoding="utf-8")
+    kwargs = dict(
+        files=[SimpleNamespace(path=source, name=source.name, format="dxf")],
+        source_root=tmp_path, output_dir=tmp_path / "results", converter=_Converter(),
+        translator=lambda texts, glossary: {"Door": "门"}, options=CadPipelineOptions(),
+    )
+    first = next(msg for msg in _run(CadTaskRunner(**kwargs)) if hasattr(msg, "file_results"))
+    checkpoint = Path(first.checkpoint_path)
+    data = json.loads(checkpoint.read_text(encoding="utf-8"))
+    record = data["files"][str(source.resolve())]
+    record.pop("issues", None)  # 旧断点只有文件状态、统计和未解决项。
+    record["result"].update(
+        status="needs_review", stats={"changed": 7},
+        unresolved=[{"source": "Window", "reason": "未获得译文"}],
+    )
+    checkpoint.write_text(json.dumps(data), encoding="utf-8")
+
+    runner = CadTaskRunner(**kwargs, resume_output_dir=Path(first.file_results[0]["output_path"]).parent)
+    done = next(msg for msg in _run(runner) if hasattr(msg, "file_results"))
+    assert done.file_results[0]["resumed"] is True
+    assert done.file_results[0]["status"] == "needs_review"
+    assert done.kpi["translated_entities"] == 7
+    assert done.issues == [{
+        "file": source.name, "source": "Window", "reason": "未获得译文",
+        "severity": "needs_review", "problem": "未获得译文，图纸中保留原文",
+    }]
+    report = json.loads(Path(done.report_path).read_text(encoding="utf-8"))
+    assert report["status"] == "completed_with_issues"
+    assert report["issues"] == done.issues
+    process = Path(done.checkpoint_path).with_name(".process-run.json")
+    assert json.loads(process.read_text(encoding="utf-8"))["status"] == "needs_review"
+
+    # 更早的断点可能只留下需复核标记，不能因为缺少明细就让整批显示成功。
+    record["result"]["unresolved"] = []
+    checkpoint.write_text(json.dumps(data), encoding="utf-8")
+    runner = CadTaskRunner(**kwargs, resume_output_dir=Path(first.file_results[0]["output_path"]).parent)
+    resumed = next(msg for msg in _run(runner) if hasattr(msg, "file_results"))
+    assert resumed.file_results[0]["status"] == "needs_review"
+    assert resumed.issues[0]["severity"] == "needs_review"
+    assert Path(resumed.file_results[0]["report_path"]).is_file()
 
 
 def test_cad_runner_preserves_failed_process_evidence(tmp_path, monkeypatch):
@@ -276,7 +322,7 @@ def test_cad_issues_say_needs_review_like_the_file_status(tmp_path, monkeypatch)
     monkeypatch.setattr(cad_task_runner.CadTranslationPipeline, "translate_file", crowded)
     source = tmp_path / "drawing.dxf"
     source.write_text("0\nTEXT\n1\nDoor\n", encoding="utf-8")
-    runner = CadTaskRunner(
+    kwargs = dict(
         files=[SimpleNamespace(path=source, name=source.name, format="dxf")],
         source_root=tmp_path,
         output_dir=tmp_path / "results",
@@ -284,11 +330,19 @@ def test_cad_issues_say_needs_review_like_the_file_status(tmp_path, monkeypatch)
         translator=lambda texts, glossary: {"Door": "门"},
         options=CadPipelineOptions(),
     )
-    done = next(message for message in _run(runner) if hasattr(message, "file_results"))
+    done = next(message for message in _run(CadTaskRunner(**kwargs)) if hasattr(message, "file_results"))
 
     assert done.file_results[0]["status"] == "needs_review"
     overflow = [issue for issue in done.issues if issue.get("reason") == "layout_overflow"]
     assert overflow and all(issue["severity"] == "needs_review" for issue in done.issues)
+    for _ in range(2):
+        runner = CadTaskRunner(**kwargs, resume_output_dir=Path(done.file_results[0]["output_path"]).parent)
+        resumed = next(message for message in _run(runner) if hasattr(message, "file_results"))
+        assert resumed.file_results[0]["resumed"] is True
+        assert resumed.file_results[0]["status"] == "needs_review"
+        assert resumed.issues == done.issues
+        assert resumed.kpi == done.kpi
+        done = resumed
 
 
 def test_cad_runner_reports_kept_texts_next_to_translated(tmp_path, monkeypatch):
