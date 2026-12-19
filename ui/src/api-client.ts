@@ -755,9 +755,11 @@ export class ApiClient {
       if (lastEventId) {
         headers.set("Last-Event-ID", String(lastEventId));
       }
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       try {
         const response = await fetch(`${this.#baseUrl}/api/tasks/${taskId}/events`, {
           headers,
+          signal: options.signal,
         });
         if (!response.ok || !response.body) {
           throw new Error("Could not open the task event stream.");
@@ -765,7 +767,7 @@ export class ApiClient {
 
         options.onConnectionState?.("connected");
 
-        const reader = response.body.getReader();
+        reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
         let eventId = 0;
@@ -834,6 +836,12 @@ export class ApiClient {
         }
         if (attempt >= 7) {
           throw error;
+        }
+      } finally {
+        if (reader) {
+          // 终态事件可能先于 EOF 到达。中止请求后流也可能已报错，此时只需解锁。
+          void reader.cancel().catch(() => undefined);
+          reader.releaseLock();
         }
       }
       options.onConnectionState?.("reconnecting");

@@ -79,6 +79,9 @@ class PdfBatchRerunFailureTests(unittest.TestCase):
 class WatchTaskReconnectTests(unittest.TestCase):
     """② 任务事件流：单轮 7 次封顶之后，catch 里还会再开一轮，整场会话不封顶。"""
 
+    def test_reopening_workspace_aborts_previous_stream(self) -> None:
+        _run_scenario("reopening_workspace_aborts_previous_stream")
+
     def test_stream_failure_reconnects_across_rounds(self) -> None:
         _run_scenario("watch_task_reconnects_across_rounds_without_a_cap")
 
