@@ -51,9 +51,19 @@ class BaseTaskRunner:
 
     # ── lifecycle ────────────────────────────────────────────────────────
 
-    def start(self) -> None:
+    _start_prepared = False
+
+    def prepare_start(self) -> None:
+        """Reset flags before the manager makes this runner visible to stop()."""
         self._before_start()
         self._stop_event.clear()
+        self._start_prepared = True
+
+    def start(self) -> None:
+        # Standalone callers still get the same reset on each start.
+        if not self._start_prepared:
+            self.prepare_start()
+        self._start_prepared = False
         # 嵌在别的任务里跑时（PDF「转成 Word」开一个 Word 任务），调用记进外层任务的账本。
         self._parent_ledger_context = call_ledger.capture()
         self._thread = threading.Thread(
