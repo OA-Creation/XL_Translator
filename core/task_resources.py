@@ -33,6 +33,14 @@ from core.rate_lanes import LANE_TEXT, lane_fits
 _NORMAL_SOFT_RATIO = 0.8
 
 
+@dataclass(frozen=True, eq=False)
+class _WaitingRequest:
+    """Use identity equality so list.remove only removes this waiter."""
+
+    weight: int
+    lane: str
+
+
 @dataclass(frozen=True)
 class TaskResourceReservation:
     """Immutable view of one task's reserved upstream resources."""
@@ -227,11 +235,9 @@ class FairApiGroupScheduler:
         self._active_lane_weight: dict[str, int] = {}
         self._waiting_tasks: deque[str] = deque()
         self._waiting_task_set: set[str] = set()
-        # Weights every waiting thread asked for, per task: lets a later task's
-        # small request go first while the head task's request cannot fit.
-        self._waiting_weights: dict[str, list[int]] = {}
-        # The lane of each waiting weight, same order as ``_waiting_weights``.
-        self._waiting_lanes: dict[str, list[str]] = {}
+        # Keep each waiting request's weight and lane together so equal-weight
+        # requests can be removed by the identity of the completing waiter.
+        self._waiting_requests: dict[str, list[_WaitingRequest]] = {}
         # Requests let past the head task since it last got a slot.  Capped at
         # the capacity so the head cannot be overtaken forever.
         self._bypassed_head = 0
@@ -303,11 +309,9 @@ class FairApiGroupScheduler:
             if normalized_category != API_REQUEST_CATEGORY_NORMAL:
                 self._waiting_recovery_count += 1
             self._add_waiter_locked(owner_key)
-            entry_weight = normalized_weight
-            waiting_weights = self._waiting_weights.setdefault(owner_key, [])
-            waiting_weights.append(entry_weight)
-            waiting_lanes = self._waiting_lanes.setdefault(owner_key, [])
-            waiting_lanes.append(lane)
+            entry = _WaitingRequest(weight=normalized_weight, lane=lane)
+            waiting_requests = self._waiting_requests.setdefault(owner_key, [])
+            waiting_requests.append(entry)
             try:
                 # Capacity can shrink while we wait (429 feedback); re-clamp
                 # the weight on every check or a waiter sized for the old
@@ -355,13 +359,9 @@ class FairApiGroupScheduler:
             finally:
                 if normalized_category != API_REQUEST_CATEGORY_NORMAL:
                     self._waiting_recovery_count = max(0, self._waiting_recovery_count - 1)
-                index = waiting_weights.index(entry_weight)
-                del waiting_weights[index]
-                if index < len(waiting_lanes):
-                    del waiting_lanes[index]
-                if not waiting_weights:
-                    self._waiting_weights.pop(owner_key, None)
-                    self._waiting_lanes.pop(owner_key, None)
+                waiting_requests.remove(entry)
+                if not waiting_requests:
+                    self._waiting_requests.pop(owner_key, None)
                 self._remove_waiter_locked(owner_key)
 
     def release(
@@ -545,18 +545,22 @@ class FairApiGroupScheduler:
         if self._bypassed_head >= max(1, self.capacity):
             return False
         head = self._waiting_tasks[0]
-        weights = self._waiting_weights.get(head)
-        if not weights:
+        requests = self._waiting_requests.get(head)
+        if not requests:
             return True
-        lanes = self._waiting_lanes.get(head, [])
         # A head whose requests all wait on an image sub-limit cannot use the
         # free slots either: let other tasks' requests through meanwhile.
-        if lanes and len(lanes) == len(weights) and not any(
-            lane_fits(lane, min(w, max(1, self.capacity)), self._active_lane_weight, self._lane_caps)
-            for w, lane in zip(weights, lanes)
+        if not any(
+            lane_fits(
+                request.lane,
+                min(request.weight, max(1, self.capacity)),
+                self._active_lane_weight,
+                self._lane_caps,
+            )
+            for request in requests
         ):
             return True
-        need = min(min(weights), max(1, self.capacity))
+        need = min(min(request.weight for request in requests), max(1, self.capacity))
         return self._active_total_weight + need > self.capacity
 
     def _passes_normal_soft_limit_locked(self, weight: int, category: str) -> bool:

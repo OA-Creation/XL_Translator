@@ -24,7 +24,8 @@ from core.api_scheduler import (
     ApiSchedulerAcquireCancelled,
     WeightedApiScheduler,
 )
-from core.task_resources import FairApiGroupScheduler
+from core.rate_lanes import LANE_IMAGE_GEN, LANE_TEXT
+from core.task_resources import FairApiGroupScheduler, _WaitingRequest
 
 
 class WeightedSchedulerReducedCapacityTests(unittest.TestCase):
@@ -246,6 +247,32 @@ class FairSchedulerHeadOfLineTests(unittest.TestCase):
         self.assertFalse(big_thread.is_alive())
         group.release(big[0])
 
+    def test_equal_weight_text_leaves_the_blocked_image_at_the_head(self) -> None:
+        group = FairApiGroupScheduler()
+        group.add_task("pdf", 4, lane_caps={LANE_IMAGE_GEN: 1})
+        group.add_task("other", 4)
+        held = group.acquire_lease("pdf", 1, lane=LANE_IMAGE_GEN)
+
+        def wait_for_image() -> None:
+            lease = group.acquire_lease("pdf", 1, lane=LANE_IMAGE_GEN, should_stop=_deadline(5))
+            group.release(lease)
+
+        image = self._start(wait_for_image)
+        try:
+            self.assertTrue(_wait_until_queued(group, "pdf"))
+            text = group.acquire_lease("pdf", 1, lane=LANE_TEXT, should_stop=_deadline(2))
+            self.addCleanup(group.release, text)
+            # The text request finished waiting first. Let the blocked image
+            # rejoin the task FIFO before another task tries to pass it.
+            self.assertTrue(_wait_until_queued(group, "pdf"))
+            self.assertEqual(group.snapshot().active_total_weight, 2)
+            other = group.acquire_lease("other", 1, should_stop=_deadline(0.5))
+            group.release(other)
+        finally:
+            group.release(held)
+            image.join(timeout=2)
+        self.assertFalse(image.is_alive())
+
     def test_the_head_is_overtaken_at_most_capacity_times(self) -> None:
         group = self._group()
         held = group.acquire_lease("task-a", 1)
@@ -275,12 +302,12 @@ class FairSchedulerHeadOfLineTests(unittest.TestCase):
 
         with group._condition:  # noqa: SLF001 - pin the queue order directly
             group._add_waiter_locked("task-a")  # noqa: SLF001
-            group._waiting_weights["task-a"] = [1]  # noqa: SLF001
+            group._waiting_requests["task-a"] = [_WaitingRequest(1, LANE_TEXT)]  # noqa: SLF001
         # 队首只要 1 份、正好放得下：task-b 不能抢在它前面。
         with self.assertRaises(ApiSchedulerAcquireCancelled):
             group.acquire_lease("task-b", 1, should_stop=_deadline(0.3))
         with group._condition:  # noqa: SLF001
-            group._waiting_weights.pop("task-a", None)  # noqa: SLF001
+            group._waiting_requests.pop("task-a", None)  # noqa: SLF001
             group._remove_waiter_locked("task-a")  # noqa: SLF001
         head_fits.append(group.acquire_lease("task-b", 1, should_stop=_deadline(1.0)))
         group.release(head_fits[0])
