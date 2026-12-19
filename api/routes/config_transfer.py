@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -40,7 +39,9 @@ from core.model_roles import (
     ROLE_TRANSLATION,
 )
 from settings import (
+    api_key_scope,
     carry_settings_baseline,
+    connection_key_scope,
     load_settings,
     save_settings,
 )
@@ -179,7 +180,18 @@ def register(app: FastAPI) -> None:
     @app.post("/api/model-config/import")
     def import_model_config(payload: dict[str, Any]) -> dict[str, Any]:
         throughput_errors: list[str] = []
-        key_writes: list[Callable[[], None]] = []
+        # Collect the final value per scope, including removals. Nothing on disk
+        # changes until all roles and throughput settings have been processed.
+        key_updates: dict[str, str] = {}
+
+        def stage_key(provider: str, value: str, base_url: str = "", *, origin: str) -> None:
+            if scope := api_key_scope(provider, base_url):
+                key_updates[scope] = value
+
+        def stage_removal(connection_id: str) -> None:
+            if scope := connection_key_scope(connection_id):
+                key_updates[scope] = ""
+
         before_settings = load_settings()
         unsealed = _unseal_or_422(payload)
         try:
@@ -188,19 +200,15 @@ def register(app: FastAPI) -> None:
                 before_settings,
                 imported,
                 throughput_errors=throughput_errors,
-                defer_key_writes=key_writes,
+                save_api_key=stage_key,
+                delete_scoped_api_key=stage_removal,
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         # ``apply_model_config_import`` returns a rebuilt model; keep the
         # load-time snapshot so the save stays a merge, not an overwrite.
         carry_settings_baseline(before_settings, settings)
-        save_settings(settings)
-        # 密钥留到设置落盘之后再写：两者是两个文件。先写密钥的话，设置一旦存不下去
-        # （磁盘满、权限不对、被别的进程占着），界面报的是「导入失败」，而密钥文件
-        # 里已经躺着一份没有任何配置指向的凭据——下次谁用到那个作用域就用错账号。
-        for commit_keys in key_writes:
-            commit_keys()
+        save_settings(settings, imported_key_updates=key_updates)
         return {
             "settings": settings.model_dump(mode="json"),
             "imported_key_count": len(imported.api_keys) + len(imported.scoped_api_keys),

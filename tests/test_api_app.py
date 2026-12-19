@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import tempfile
 import threading
 import unittest
@@ -561,6 +562,60 @@ class ApiAppTests(unittest.TestCase):
             settings_module.get_key("custom_openai", "https://import.example/v1"),
             "",
         )
+        # With no previous files, a failure at the last replacement must
+        # remove the newly created settings and origin metadata too.
+        replace = os.replace
+
+        def fail_keys(src, dst):
+            if dst == settings_module.KEYS_PATH:
+                raise OSError("disk full")
+            return replace(src, dst)
+
+        with patch("os.replace", side_effect=fail_keys), self.assertRaises(OSError):
+            self.client.post("/api/model-config/import", json=payload)
+        self.assertFalse(settings_module.SETTINGS_PATH.exists())
+        self.assertFalse(settings_module.KEYS_PATH.exists())
+        self.assertFalse(settings_module.key_origins_path().exists())
+
+    def test_failed_model_import_restores_settings_keys_and_origins(self) -> None:
+        old = AppSettings()
+        settings_module.save_settings(old)
+        old_id = old.engine.connections[0].id
+        settings_module.save_connection_key(old_id, "fake-old", origin="imported")
+        connections = [
+            {
+                "provider": "custom_openai",
+                "model": f"imported-{i}",
+                "base_url": f"https://import-{i}.example/v1",
+                "api_key": f"fake-{i}",
+            }
+            for i in range(2)
+        ]
+        payload = {
+            "type": "translator_model_config",
+            "version": 3,
+            "model_profiles": {"translation": {"cloud": connections[0], "connections": connections}},
+        }
+        paths = (settings_module.SETTINGS_PATH, settings_module.KEYS_PATH, settings_module.key_origins_path())
+        before = {path: path.read_bytes() for path in paths}
+        replace = os.replace
+        for blocked in paths:
+            def fail_replace(src, dst, blocked=blocked):
+                if dst == blocked:
+                    raise PermissionError("file busy")
+                return replace(src, dst)
+
+            with self.subTest(file=blocked.name), patch("os.replace", side_effect=fail_replace):
+                with self.assertRaises(PermissionError):
+                    self.client.post("/api/model-config/import", json=payload)
+                for path in paths:
+                    self.assertTrue(path.read_bytes() == before[path], path.name)
+                self.assertFalse(list(settings_module.APP_DATA_DIR.glob("*.rollback")))
+
+        self.assertEqual(self.client.post("/api/model-config/import", json=payload).status_code, 200)
+        expected = {settings_module.api_key_scope("custom_openai", row["base_url"]) for row in connections}
+        self.assertEqual(set(settings_module.load_keys()), expected)
+        self.assertEqual(settings_module.load_imported_key_scopes(), expected)
 
     def test_token_protects_every_api_route_including_health(self) -> None:
         client = TestClient(create_app(auth_token="sidecar-token"))

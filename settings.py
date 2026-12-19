@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -3368,7 +3368,12 @@ def load_settings() -> AppSettings:
     return _remember_persisted_snapshot(settings)
 
 
-def save_settings(settings: AppSettings, *, replace_incompatible: bool = False) -> None:
+def save_settings(
+    settings: AppSettings,
+    *,
+    replace_incompatible: bool = False,
+    imported_key_updates: dict[str, str] | None = None,
+) -> None:
     """Persist one caller's edits without discarding a concurrent writer's.
 
     Every settings endpoint is a read-modify-write and FastAPI runs the
@@ -3427,10 +3432,11 @@ def save_settings(settings: AppSettings, *, replace_incompatible: bool = False) 
         # 调用方可能刚改过统一与复核：写盘前把审核镜像对齐，旧版软件读这份文件时
         # 审核用的也是同一组连接。
         settings.sync_review_with_cleaner()
-        _write_text_atomic(
-            SETTINGS_PATH,
-            settings.model_dump_json(indent=2),
-        )
+        content = settings.model_dump_json(indent=2)
+        if imported_key_updates:
+            _save_model_import_unlocked(content, imported_key_updates)
+        else:
+            _write_text_atomic(SETTINGS_PATH, content)
         _remember_persisted_snapshot(settings)
     logger.debug(f"配置已保存：{SETTINGS_PATH}")
 
@@ -3594,7 +3600,7 @@ def _keys_lock_path() -> Path:
     return KEYS_PATH.with_name(f".{KEYS_PATH.name}.lock")
 
 
-def _load_imported_key_scopes_unlocked() -> set[str]:
+def _load_imported_key_scopes_unlocked(*, strict_read: bool = False) -> set[str]:
     path = key_origins_path()
     if not path.exists():
         return set()
@@ -3605,6 +3611,8 @@ def _load_imported_key_scopes_unlocked() -> set[str]:
             raise ValueError("imported_scopes 必须是 JSON 数组")
         return {str(scope).strip() for scope in scopes if str(scope).strip()}
     except Exception as exc:
+        if strict_read and isinstance(exc, OSError):
+            raise
         # 标记文件坏了不该让保存密钥失败：最坏结果只是把导入来的密钥当成自己的，
         # 也就是退回到没有这份文件时的老行为，而不是让用户存不进 Key。
         logger.warning(f"{KEY_ORIGINS_FILENAME} 解析失败：{exc}")
@@ -3626,6 +3634,71 @@ def _write_imported_key_scopes_unlocked(scopes: set[str]) -> None:
             ensure_ascii=False,
         ),
     )
+
+
+@contextmanager
+def _import_rollback_copy(path: Path):
+    """Prepare a rename-only undo before changing settings or origin metadata."""
+    backup: Path | None = None
+
+    def restore() -> None:
+        nonlocal backup
+        if backup is None:
+            path.unlink(missing_ok=True)
+        else:
+            # If even a rename fails, keep the original for recovery.
+            original, backup = backup, None
+            try:
+                os.replace(original, path)
+            except OSError:
+                logger.error("导入回滚失败，原文件保留在 {}", original)
+                raise
+
+    try:
+        if path.exists():
+            backup = path.with_name(f".{path.name}.{uuid.uuid4().hex}.rollback")
+            write_private_text_file(backup, "")
+            shutil.copyfile(path, backup)
+        yield restore
+    finally:
+        if backup is not None:
+            try:
+                backup.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("未能清理导入临时文件 {}", backup)
+
+
+def _save_model_import_unlocked(content: str, updates: dict[str, str]) -> None:
+    """Caller holds the settings lock. Keep both locks through any rollback."""
+    with _exclusive_file_lock(_keys_lock_path()):
+        keys = _load_keys_unlocked(strict=True)
+        previous = _load_imported_key_scopes_unlocked(strict_read=True)
+        origins = previous.copy()
+        for scope, value in updates.items():
+            if value:
+                keys[scope] = value
+                origins.add(scope)
+            else:
+                keys.pop(scope, None)
+                origins.discard(scope)
+        key_content = json.dumps(keys, indent=2, ensure_ascii=False)
+
+        # Prepare undo files before the first replacement, so a full disk does
+        # not require another allocation to restore the previous configuration.
+        # The key store is replaced just once, last, and never copied.
+        with ExitStack() as copies, ExitStack() as rollback:
+            restore_settings = copies.enter_context(_import_rollback_copy(SETTINGS_PATH))
+            restore_origins = (
+                copies.enter_context(_import_rollback_copy(key_origins_path()))
+                if origins != previous else None
+            )
+            _write_text_atomic(SETTINGS_PATH, content)
+            rollback.callback(restore_settings)
+            if restore_origins is not None:
+                _write_imported_key_scopes_unlocked(origins)
+                rollback.callback(restore_origins)
+            write_private_text_file(KEYS_PATH, key_content)
+            rollback.pop_all()
 
 
 def _record_key_origin_unlocked(scope: str, origin: str, *, has_key: bool) -> None:
