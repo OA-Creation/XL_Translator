@@ -735,7 +735,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 excel_thread_state = None
 
         def _run_autofit_with_guard(
-            file_paths: list[Path], progress_callback, file_start_callback=None
+            file_paths: list[Path], progress_callback, file_start_callback=None,
+            writeback_error_callback=None,
         ) -> bool:
             """Run AutoFit in a dedicated Excel process so it can be stopped safely."""
             worker_state = {
@@ -770,6 +771,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         log_callback=lambda msg: self._log(*split_log_prefix(msg)),
                         progress_callback=_progress,
                         file_start_callback=_file_start,
+                        writeback_error_callback=writeback_error_callback,
                     )
                 except Exception as e:
                     worker_state["error"] = e
@@ -3387,6 +3389,10 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             result.get("source_path"), "active", "adjust"
                         )
 
+                def autofit_writeback_error_cb(current_file, message):
+                    result = autofit_results_by_path[Path(current_file).resolve()]
+                    result.update(status="failed", success=False, error=message)
+
                 def autofit_progress_cb(done, total, current_file):
                     if current_file is not None:
                         result = autofit_results_by_path.get(
@@ -3395,7 +3401,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         if result is not None:
                             self._file_progress.emit(
                                 result.get("source_path"),
-                                "generated",
+                                "generated" if result.get("success") else "failed",
                                 "adjust",
                                 result={
                                     key: value
@@ -3423,12 +3429,14 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         log_callback=lambda msg: self._log(*split_log_prefix(msg)),
                         progress_callback=autofit_progress_cb,
                         file_start_callback=autofit_file_start_cb,
+                        writeback_error_callback=autofit_writeback_error_cb,
                     )
                 else:
                     autofit_success = _run_autofit_with_guard(
                         out_paths,
                         autofit_progress_cb,
                         autofit_file_start_cb,
+                        autofit_writeback_error_cb,
                     )
 
                 self._queue.put(ProgressMsg(

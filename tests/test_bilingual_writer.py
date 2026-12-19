@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 
-from core.bilingual_writer import bilingual_output_name, build_output_dir, write_bilingual_file
+from core.bilingual_writer import autofit_files_batch, bilingual_output_name, build_output_dir, write_bilingual_file
 from core.mixed_language import (
     MIXED_COLOR_FOREIGN_NOISE,
     MIXED_COLOR_UNRESOLVED,
@@ -20,6 +21,32 @@ from core.mixed_language import (
 
 
 class BilingualWriterTests(unittest.TestCase):
+    def test_autofit_partial_copy_keeps_previous_workbook_and_fails_batch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = self._workbook(root, "output.xlsx", "估算行高")
+            before = output.read_bytes()
+            copy = shutil.copy2
+            logs = []
+            app = MagicMock()
+
+            def disk_full(src, dst):
+                if src == output:
+                    return copy(src, dst)
+                Path(dst).write_bytes(Path(src).read_bytes()[:2])
+                raise OSError(28, "No space left on device")
+
+            with patch.dict("sys.modules", xlwings=MagicMock()), patch(
+                "core.bilingual_writer.shutil.copy2", side_effect=disk_full
+            ):
+                success = autofit_files_batch([output], app=app, log_callback=logs.append)
+
+            app.books.open.return_value.save.assert_called_once()
+            self.assertEqual(output.read_bytes(), before)
+            self.assertFalse(success)
+            self.assertFalse(any("自动调整行高完成" in line for line in logs))
+            self.assertEqual(list(root.iterdir()), [output])
+
     def test_excel_review_mark_fills_unfilled_cell(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             source = self._workbook(Path(tmp), "source.xlsx", "项目")

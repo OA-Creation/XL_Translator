@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -287,6 +288,51 @@ class ExcelSmartModeContractTests(unittest.TestCase):
 
 
 class ExcelTaskRunnerContractTests(unittest.TestCase):
+    def test_autofit_replace_failure_only_marks_affected_file_failed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths = [root / name for name in ("locked.xlsx", "ok.xlsx")]
+            results = []
+            for path in paths:
+                Workbook().save(path)
+                results.append(dict(source_path=str(path), output=str(path), success=True, status="succeeded"))
+            before = paths[0].read_bytes()
+            replace = os.replace
+
+            def replace_unlocked(src, dst):
+                if dst == paths[0]:
+                    raise PermissionError("locked")
+                replace(src, dst)
+
+            def open_book(path):
+                book = MagicMock()
+                workbook = Workbook()
+                workbook.active.row_dimensions[1].height = 42
+                book.save.side_effect = lambda: workbook.save(path)
+                return book
+
+            app = MagicMock()
+            app.books.open.side_effect = open_book
+            runner = MagicMock()
+            with patch.dict("sys.modules", xlwings=MagicMock()), patch(
+                "core.bilingual_writer.os.replace", side_effect=replace_unlocked
+            ):
+                TaskRunner._run_autofit_phase(
+                    runner, need_autofit=True, file_results=results, reuse_excel_for_autofit=True,
+                    phase_total=4, excel_policy="reuse", _get_excel_app=lambda: app,
+                    _run_autofit_with_guard=None,
+                )
+
+            self.assertFalse(results[0]["success"])
+            self.assertEqual(results[0]["status"], "failed")
+            self.assertIn("回写失败", results[0]["error"])
+            self.assertEqual(paths[0].read_bytes(), before)
+            self.assertTrue(results[1]["success"])
+            self.assertEqual(load_workbook(paths[1]).active.row_dimensions[1].height, 42)
+            self.assertCountEqual(root.iterdir(), paths)
+            states = [c.args[1] for c in runner._file_progress.emit.call_args_list if c.args[0] == str(paths[0])]
+            self.assertEqual(states, ["active", "failed"])
+
     def _run_patches(
         self,
         stack: ExitStack,
