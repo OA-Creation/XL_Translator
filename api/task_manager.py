@@ -37,6 +37,7 @@ from core.term_session import (
 )
 from core.user_rules.session import activate as activate_rules, deactivate as deactivate_rules
 from core.rate_lanes import role_lane
+from core.runner_base import BaseTaskRunner
 from core.task_resources import ScheduledTaskLease, TaskResourceRegistry
 from core.task_history import (
     MAX_TASK_LOG_LINES,
@@ -343,6 +344,10 @@ class TranslationTaskManager:
         )
         return spec.saved_scan_defaults(settings, source_lang=source, target_lang=target)
 
+    def _raise_if_shutting_down(self) -> None:
+        if self._shutdown.is_set():
+            raise TaskConflictError("应用正在关闭，请重新打开后再操作。", reason="shutting_down")
+
     def start_task(
         self,
         *,
@@ -352,6 +357,7 @@ class TranslationTaskManager:
         options: TaskOptions | None = None,
         confirmation_token: str | None = None,
     ) -> dict[str, Any]:
+        self._raise_if_shutting_down()
         prepared = self._prepare_task(
             surface=surface,
             source_path=source_path,
@@ -403,6 +409,7 @@ class TranslationTaskManager:
         同一批内部共用连接不再问：同一条连接上的总并发由调度器封顶（见 FairApiGroupScheduler）。
         某一类没能开始不影响其他类，结果里列出原因。
         """
+        self._raise_if_shutting_down()
         if not items:
             raise TaskInputError("没有要开始的翻译。")
         seen: set[str] = set()
@@ -897,7 +904,10 @@ class TranslationTaskManager:
                 entry = file_progress_entry(item, source_root, layout)
                 task.file_progress[entry["file_id"]] = entry
                 task.file_sources[entry["file_id"]] = str(item.path)
+            if isinstance(runner, BaseTaskRunner):
+                runner.prepare_start()
             with self._lock:
+                self._raise_if_shutting_down()
                 self._raise_if_maintenance_active()
                 self._tasks[task_id] = task
             self._append_event(
@@ -909,7 +919,15 @@ class TranslationTaskManager:
                     "task_snapshot": task.task_snapshot,
                 },
             )
-            runner.start()
+            # stop_task 和 begin_shutdown 在同一把锁下记录停止。这里只启动线程，
+            # 不等线程结束；停止抢先时没有消息泵，直接走正常的停止结算。
+            with task.condition:
+                cancelled = task.terminal or task.stop_requested or self._shutdown.is_set()
+                if not cancelled:
+                    runner.start()
+            if cancelled:
+                self._handle_message(task, StoppedMsg(message="任务已停止"))
+                return self.task_status(task_id)
             threading.Thread(
                 target=self._pump_runner,
                 args=(task,),
@@ -1961,8 +1979,8 @@ class TranslationTaskManager:
         loops so a graceful HTTP shutdown is not blocked by an open stream, and
         signals the runners.  The waiting happens in ``shutdown``.
         """
-        self._shutdown.set()
         with self._lock:
+            self._shutdown.set()
             tasks = list(self._tasks.values())
         for task in tasks:
             with task.condition:
