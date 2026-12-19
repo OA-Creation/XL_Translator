@@ -209,6 +209,45 @@ def _ocr_row(text: str, box: tuple[int, int, int, int], **extra) -> dict:
             "display_box": list(box), "display_rotation": 0, **extra}
 
 
+class LogicalRtlNumbersTests(unittest.TestCase):
+    """从右往左的行里看图读字把数字两侧的符号放错边（#43 第 1 页）；样本均为虚构。"""
+
+    def test_rtl_lines_get_numbers_in_logical_order(self) -> None:
+        cases = {
+            "رقم الجوال: 971 501234567+": "رقم الجوال: +971 501234567",
+            "טלפון: 972 541234567+": "טלפון: +972 541234567",
+            "المبلغ 3,412.250 د.ك و 1000/250 فلس فقط": "المبلغ 3,412.250 د.ك و 250/1000 فلس فقط",
+            "و 100/75 هللة": "و 75/100 هللة",
+            "نسبة الخصم %12.5 من الإجمالي": "نسبة الخصم 12.5% من الإجمالي",
+            "الضريبة ٪5 فقط": "الضريبة 5٪ فقط",
+        }
+        for read, expected in cases.items():
+            with self.subTest(read=read):
+                self.assertEqual(ptl.logical_rtl_numbers(read), expected)
+
+    def test_already_logical_and_ambiguous_runs_are_kept(self) -> None:
+        for text in (
+            "رقم الجوال: +971 501234567",          # 已是逻辑顺序：再跑一遍不变
+            "و 250/1000 فلس",
+            "نسبة 12.5% من الإجمالي",
+            "التاريخ : 2026/01/15",                 # 日期、三段斜杠串不动
+            "التاريخ : 15/01/2026 09:30:00",
+            "رقم المرجع : 410/27/12",
+            "المجموع 4,321.075 د.ك",                 # 小数、千分位不动
+            "الشارع 7 - مبنى 14",                    # 连字符不动
+            "البند 1- التوريد",
+            "قياس 1000/1200 مم",                     # 分母不是 100/1000 的分式写法不动
+            "Model GX-200 مع ملحق",                  # 阿文与拉丁混排
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(ptl.logical_rtl_numbers(text), text)
+
+    def test_ltr_lines_are_unchanged(self) -> None:
+        for text in ("Call 44 712345678+", "Ratio 1000/250", "Discount %12", "Tel.: (+965) 2481234/6", ""):
+            with self.subTest(text=text):
+                self.assertEqual(ptl.logical_rtl_numbers(text), text)
+
+
 @unittest.skipUnless(HAVE_FITZ, "需要 PyMuPDF")
 class ReadBoxesTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -257,6 +296,20 @@ class ReadBoxesTests(unittest.TestCase):
         self.assertTrue(rows[2]["model_read_unsure"])
         # 读出空白的行留本地识别的字
         self.assertEqual((rows[3]["source_text"], rows[3]["origin"]), ("Mur", "ocr"))
+
+    def test_rtl_line_reading_is_restored_to_logical_number_order(self) -> None:
+        rows = [_ocr_row("هاتف: 44 712345678", (200, 300, 600, 340), ocr_score=0.95),
+                _ocr_row("و 1000/250 فلس", (200, 400, 600, 440), ocr_score=0.95)]
+        reply = json.dumps({"boxes": [{"id": 1, "text": "هاتف: 44 712345678+"},
+                                      {"id": 2, "text": "و 1000/250 فلس"}]})
+
+        self.assertEqual(ptl.read_boxes_with_model(rows, self.page_pdf, self.root / "read", lambda *_a: reply), 2)
+
+        self.assertEqual(rows[0]["source_text"], "هاتف: +44 712345678")
+        self.assertEqual(rows[1]["source_text"], "و 250/1000 فلس")
+        self.assertEqual(rows[1]["ocr_text"], "و 1000/250 فلس")
+        # 只换了数字的前后位置，不算与本地识别的数字冲突
+        self.assertFalse(any(r.get("ocr_vision_digit_conflict") for r in rows))
 
     def test_page_without_recognised_lines_asks_nothing(self) -> None:
         rows = [{"source_text": "Porte", "origin": "native", "display_box": [0, 0, 10, 10]}]
