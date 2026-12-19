@@ -236,6 +236,33 @@ class ExcelResumeTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._temp.cleanup()
 
+    def test_resume_rebuilds_after_amount_change(self) -> None:
+        root = self.tmp / "proj"
+        source = _make_xlsx(root / "quote.xlsx", {"A1": "付款", "A2": "日期"})
+        wb = load_workbook(source)
+        wb.active["B1"] = 100
+        wb.save(source)
+        previous = self.tmp / "previous"
+        _make_baseline(source, previous, translations={"付款": "Payment"})
+        wb.active["B1"] = 900
+        wb.save(source)
+        wb.close()
+
+        with _pipeline_patches(translate_side_effect=_fake_translate([])):
+            runner = TaskRunner(
+                [FileItem(path=source, name=source.name, size_kb=1.0)],
+                _settings(), source_root=root, untranslated_only=True,
+                resume_output_dir=str(previous),
+            )
+            result = _run_and_get_done(runner).file_results[0]
+        self.assertTrue(result["success"], result)
+        output = load_workbook(result["output_path"])
+        try:
+            self.assertEqual(output["Sheet"]["B1"].value, 900)
+            self.assertEqual(output["Sheet"]["A2"].value, "日期\nT:日期")
+        finally:
+            output.close()
+
     # ── 场景 1：命中底稿，只补未译格子；顺带验证镜像相对路径 + 只读 ──────────
 
     def test_matched_baseline_fills_only_untranslated_cells_and_keeps_naming(self) -> None:

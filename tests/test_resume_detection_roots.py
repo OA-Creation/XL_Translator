@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from openpyxl import Workbook
+
 from core.bilingual_writer import bilingual_output_name
 from core.language_registry import get_target_lang_display
 from core.resume_detection import detect_previous_output
@@ -88,14 +90,7 @@ class ScanRootNormalizationTests(unittest.TestCase):
 
 
 class DeferredResumeBaselineTests(unittest.TestCase):
-    """自动识别源语言时，底稿在语言预检之后、补译清单重算之前换上。
-
-    _apply_deferred_resume_baselines 现在要求 target_lang / source_lang（换底稿前先
-    跑分歧核查 baseline_missing_source_texts）。这里的 source/baseline 都是随手写的
-    占位字节文件，不是真 Excel——build_excel_coverage_plan 打不开，核查跑不起来，
-    baseline_missing_source_texts 按「无法核查」返回 None，换底稿照常进行，不影响
-    这几个用例本来要验证的行为（换底稿 / 失败不换 / 无底稿是空操作）。
-    """
+    """自动识别源语言时，底稿在语言预检之后、补译清单重算之前换上。"""
 
     def _runner_with_files(self, files: list[SimpleNamespace]) -> TaskRunner:
         runner = TaskRunner.__new__(TaskRunner)
@@ -109,9 +104,9 @@ class DeferredResumeBaselineTests(unittest.TestCase):
             source = Path(temp) / "报价.xlsx"
             source.write_bytes(b"src")
             baseline = Path(temp) / "报价_英语_双语.xlsx"
-            baseline.write_bytes(b"baseline")
+            Workbook().save(baseline)
             converted = Path(temp) / "报价_converted.xlsx"
-            converted.write_bytes(b"tmp")
+            Workbook().save(converted)
 
             file_item = SimpleNamespace(path=source, name="报价.xlsx")
             runner = self._runner_with_files([file_item])
@@ -131,6 +126,22 @@ class DeferredResumeBaselineTests(unittest.TestCase):
             # 阶段 1 的 .xls 转换临时件此后用不上，必须清掉；底稿本身只读不动。
             self.assertFalse(converted.exists())
             self.assertTrue(baseline.exists())
+
+    def test_unverifiable_source_keeps_original_process_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "报价.xlsx"
+            source.write_bytes(b"unreadable")
+            baseline = Path(temp) / "baseline.xlsx"
+            Workbook().save(baseline)
+            runner = self._runner_with_files([SimpleNamespace(path=source, name=source.name)])
+            paths, used = [source], [False]
+            runner._apply_deferred_resume_baselines(
+                process_paths=paths, deferred_resume_baselines=[baseline],
+                resume_baseline_used=used, file_results=[], target_lang="en",
+                source_lang="zh", formula_display_value_backfill=True,
+            )
+            self.assertEqual(paths, [source])
+            self.assertEqual(used, [False])
 
     def test_failed_file_keeps_original_process_path(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

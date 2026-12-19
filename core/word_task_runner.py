@@ -116,7 +116,7 @@ from core.residual_repair import (
 from core.review_context import contexts_by_file
 from core.resume_detection import (
     baseline_missing_source_texts,
-    describe_baseline_divergence,
+    baseline_rejection_reason,
     match_source_folder_output,
     match_previous_output,
 )
@@ -2783,7 +2783,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             if resumed_path is not None:
                 # 底稿资格核查：补译计划只看底稿——源文件在上次翻译后新增的
                 # 段落不在底稿里，硬换底稿会把它静默丢掉（不翻译也不进产物）。
-                # 源文件是 .doc 时读不出文本，核查返回 None，维持原行为。
+                # 无法核对（如尚未转换的 .doc）也要从当前源文件开始。
                 missing = baseline_missing_source_texts(
                     file_item.path,
                     resumed_path,
@@ -2792,11 +2792,11 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     source_lang=resume_source_lang,
                     baseline_plan=resumed_coverage_plan,
                 )
-                if missing:
+                if missing is None or missing:
                     self._log(
                         "WARNING",
                         (
-                            f"继续上次翻译：{file_item.name} 的源文件比上次翻译时{describe_baseline_divergence(missing)}，"
+                            f"继续上次翻译：{file_item.name} 的源文件{baseline_rejection_reason(missing)}，"
                             "无法在上次结果的基础上补译，"
                             "本次将完整翻译（已翻译的内容将尽量直接从记忆库调用）。"
                         ),

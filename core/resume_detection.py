@@ -391,17 +391,20 @@ class BaselineDivergence(list):
     """底稿核查结果：仍是「分歧文本」列表（真假值、长度语义不变），另带两半明细。
 
     ``added`` 是源文件新增、底稿里没有的文本；``removed`` 是底稿里还在、源文件里
-    已经删掉的源文（审计 高-9）。两种都意味着底稿不能用，但给用户的说法不同。
+    已经删掉的源文（审计 高-9）。文本增删之外的差异用 change 描述。
     """
 
-    def __init__(self, added: list[str], removed: list[str]) -> None:
-        super().__init__([*added, *removed])
+    def __init__(self, added: list[str], removed: list[str], *, change: str = "") -> None:
+        super().__init__([change] if change else [*added, *removed])
+        self.change = change
         self.added = list(added)
         self.removed = list(removed)
 
 
 def describe_baseline_divergence(missing: list[str]) -> str:
     """「多出 N 处」/「缺少 M 处」/「多出 N 处、缺少 M 处」，给续译核对的提示文案用。"""
+    if isinstance(missing, BaselineDivergence) and missing.change:
+        return missing.change
     added = getattr(missing, "added", missing)
     removed = getattr(missing, "removed", [])
     parts = []
@@ -410,6 +413,13 @@ def describe_baseline_divergence(missing: list[str]) -> str:
     if removed:
         parts.append(f"缺少 {len(removed)} 处")
     return "、".join(parts) + "内容"
+
+
+def baseline_rejection_reason(missing: list[str] | None) -> str:
+    if missing is None:
+        return "无法与上次翻译结果核对"
+    prefix = "中的" if getattr(missing, "change", "") else "比上次翻译时"
+    return prefix + describe_baseline_divergence(missing)
 
 
 def _baseline_removed_source_texts(
@@ -492,13 +502,8 @@ def baseline_missing_source_texts(
     照常续译会把它静默丢掉（既不翻译也不出现在产物里）。所以换底稿之前必须核对：
     源文件覆盖率计划里每一条 source_only 文本，都要能在底稿计划的文本全集里找到。
 
-    返回值三态：
-      - None：核查跑不起来（.doc/.xls 打不开、计划构建失败……），调用方按「无法
-        核查」处理——维持既有行为照常用底稿，不因核查工具失灵而拒用底稿；
-      - []：底稿包含源文件全部待译文本，放心用；
-      - 非空列表（BaselineDivergence）：源文件比上次翻译时多了这些内容（按出现
-        次数逐条计，重复文本会重复出现），或者底稿里还留着源文件已经删掉的内容，
-        这份底稿不能再当底稿。``.added`` / ``.removed`` 分别是两半。
+    仅空列表表示可复用。None 表示核查失败，非空列表表示有分歧，两者都必须用当前源文件。
+    文本增删核查通过后，再按位置核对单元格和数值、按原文顺序核对段落。
 
     比对按多重集做「消耗式」匹配：源文件每一处待译文本消耗底稿里一次同文出现，
     消耗完还有剩就是新增。Excel 额外按分表名分桶——整张新增的工作表即使逐格文字
@@ -537,17 +542,21 @@ def baseline_missing_source_texts(
             return None
         keyed_by_sheet = surface == "excel"
         sheet_alias = _baseline_sheet_alias(source_plan, baseline_plan) if keyed_by_sheet else {}
-        known = _plan_text_occurrences(
-            baseline_plan, keyed_by_sheet=keyed_by_sheet, sheet_alias=sheet_alias
+        return _compare_baseline_plans(
+            source_plan, baseline_plan, keyed_by_sheet=keyed_by_sheet, sheet_alias=sheet_alias
         )
-    except Exception:  # noqa: BLE001 - 核查失败不等于底稿有问题，交还调用方维持原行为。
-        logger.debug(
-            f"[续译核查] 底稿资格核查跑不起来，按无法核查处理：{source_path}",
-            exc_info=True,
-        )
+    except Exception:  # noqa: BLE001 - 无法核实的底稿不能替代当前源文件。
+        logger.debug(f"[续译核查] 无法核对上次结果，保留源文件：{source_path}", exc_info=True)
         return None
 
-    prefix_tolerant = surface == "word"
+
+def _compare_baseline_plans(
+    source_plan: Any, baseline_plan: Any, *, keyed_by_sheet: bool, sheet_alias: dict[str, str]
+) -> list[str]:
+    known = _plan_text_occurrences(
+        baseline_plan, keyed_by_sheet=keyed_by_sheet, sheet_alias=sheet_alias
+    )
+    prefix_tolerant = not keyed_by_sheet
     # 每个物化了编号前缀的底稿段落（「1.1 概述」对「概述」）都要走一次前缀容差
     # 匹配——这是编号文档的常态而不是分歧信号，不能按次数设限。按底稿文本的尾部
     # 1~4 个字符分桶建索引：查询时长文本取末 4 字定位桶，短文本整串定位桶，桶内
@@ -592,7 +601,58 @@ def baseline_missing_source_texts(
         prefix_tolerant=prefix_tolerant,
         sheet_alias=sheet_alias,
     )
-    return BaselineDivergence(missing, removed)
+    if missing or removed:
+        return BaselineDivergence(missing, removed)
+    if keyed_by_sheet:
+        if not _excel_positions_match(source_plan, baseline_plan, sheet_alias):
+            return BaselineDivergence([], [], change="单元格内容或位置有变化")
+    elif not _word_order_matches(source_plan, baseline_plan):
+        return BaselineDivergence([], [], change="段落内容或顺序有变化")
+    return []
+
+
+def _excel_positions_match(source_plan: Any, baseline_plan: Any, sheet_alias: dict[str, str]) -> bool:
+    if (
+        source_plan.value_digest is None
+        or source_plan.value_digest != baseline_plan.value_digest
+        or len(source_plan.sheet_names) != len(baseline_plan.sheet_names)
+    ):
+        return False
+    # 同一位置只对源文半边，不能把上次补上的译文当作源文变化。
+    cells = {}
+    for unit in baseline_plan.units:
+        sheet = unit.data["sheet"]
+        cells[sheet_alias.get(sheet, sheet), unit.data["coordinate"]] = unit
+    for unit in source_plan.units:
+        previous = cells.pop((unit.data["sheet"], unit.data["coordinate"]), None)
+        if previous is None:
+            return False
+        current = unit.data["cell_text"]
+        if current not in (previous.source_text, previous.data["cell_text"]):
+            return False
+    return not any(unit.status == COVERAGE_IGNORED for unit in cells.values())
+
+
+def _word_order_matches(source_plan: Any, baseline_plan: Any) -> bool:
+    # 覆盖计划已经把紧邻的译文并入原文段；不能直接比较 docx 段落下标。
+    # 保留既有编号前缀容差。表格单元格和内容控件分组也要对应。
+    previous = iter(baseline_plan.units)
+    for unit in source_plan.units:
+        old = next(previous, None)
+        if old is None or unit.kind != old.kind:
+            return False
+        if unit.kind == "table_cell" and unit.location != old.location:
+            return False
+        if unit.kind == "content_control" and unit.data["control_index"] != old.data["control_index"]:
+            return False
+        text = (unit.source_text or unit.target_text).strip()
+        original = (old.source_text or old.target_text).strip()
+        if text != original and not (unit.status == COVERAGE_SOURCE_ONLY and original.endswith(text)):
+            return False
+        if unit.target_text and unit.target_text != old.target_text:
+            return False
+    # 原文段增删已由前面的次数核查处理，另核对不参加翻译的数值等。
+    return not any(unit.status == COVERAGE_IGNORED for unit in previous)
 
 
 def _baseline_sheet_alias(source_plan: Any, baseline_plan: Any) -> dict[str, str]:
@@ -770,8 +830,8 @@ def _classify_excel_or_word(
         baseline_plan=plan,
         formula_display_value_backfill=formula_display_value_backfill,
     )
-    if missing:
-        # missing 非空意味着 runner 一定会拒用这份底稿、整份按源文件重翻
+    if missing is None or missing:
+        # 核查失败或发现分歧时 runner 会拒用这份底稿、整份按源文件重翻
         # （已有译文由翻译记忆尽量复用）。必须原样上报「diverged」，不能把
         # 「要整份重翻」折算成一个更小的补译数字——那会让弹窗承诺一次并不
         # 存在的省钱。
