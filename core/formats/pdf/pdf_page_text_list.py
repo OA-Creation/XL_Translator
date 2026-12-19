@@ -31,6 +31,7 @@ import re
 import shutil
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -333,6 +334,7 @@ def read_boxes_with_model(rows: list[dict], page_pdf: Path, work_dir: Path, ask:
             for number, row in enumerate(group, 1):
                 text, unsure = readings.get(number, ("", False))
                 text = _unescape_reading(text, str(row.get("source_text") or ""))
+                text = logical_rtl_numbers(text)
                 if not text.strip():
                     continue
                 ocr_text = str(row.get("source_text") or "")
@@ -375,6 +377,39 @@ def _unescape_reading(text: str, hint: str) -> str:
         return text
     return _HTML_ENTITY.sub(lambda m: m.group(0) if m.group(0) in hint
                             else html.unescape(m.group(0)).replace("\u00a0", " "), text)
+
+
+# 从右往左的行（阿文、希伯来文）里，看图读字把夹在中间的数字照「看上去」的样子写出来，归属不明的符号（中性字符）
+# 落错一边：页面上的「+966 565659839」读成「966 565659839+」，页面印成「1000/810」的辅币分式（阿文排版把
+# 810/1000 显示成这样，同页英文写 810/1000）照抄。这两样会进「原文 => 译文」清单、图像模型照抄（#43 第 1 页）。
+# 只还原逻辑位置无歧义的三种：国际电话的「+」在号码前；百分号在数字后；分母 100/1000 的辅币分式分母在后。
+# 连字符「-」不动（列表编号「1-」、区间、编号里的「-」分不清）；日期等三段斜杠串不动。
+_RTL_TRAILING_PLUS_RE = re.compile(r"(?<![\d+])(\d[\d \-]{5,}\d)\s*\+(?![\s\-]*\d)")
+_RTL_LEADING_PERCENT_RE = re.compile(r"(?<![\d.,%\u066a-\u066c])([%\u066a])\s?(\d+(?:[.,\u066b]\d+)?)(?![\d%\u066a])")
+_RTL_FRACTION_RE = re.compile(r"(?<![\d/.,])(100|1000)(\s*/\s*)(\d{1,3})(?![\d/.,])")
+
+
+def _has_rtl_letters(text: str) -> bool:
+    return any(unicodedata.bidirectional(ch) in ("R", "AL") for ch in text)
+
+
+def _swap_fraction(m: re.Match[str]) -> str:
+    den, num = m.group(1), m.group(3)
+    if len(num) != len(den) - 1 or int(num) >= int(den):
+        return m.group(0)
+    return f"{num}{m.group(2)}{den}"
+
+
+def logical_rtl_numbers(text: str) -> str:
+    """含从右往左字母的一行读字结果：把数字两侧落错边的「+」「%」和倒着的辅币分式还原成逻辑顺序，其余字不动。"""
+    if not text or not _has_rtl_letters(text):
+        return text
+    fixed = _RTL_TRAILING_PLUS_RE.sub(lambda m: f"+{m.group(1)}", text)
+    fixed = _RTL_LEADING_PERCENT_RE.sub(lambda m: f"{m.group(2)}{m.group(1)}", fixed)
+    fixed = _RTL_FRACTION_RE.sub(_swap_fraction, fixed)
+    if fixed != text:
+        logger.debug(f"[PDF] 从右往左的行里数字按逻辑顺序还原：{text!r} → {fixed!r}")
+    return fixed
 
 
 # ── 翻译 ────────────────────────────────────────────────────────────────────
