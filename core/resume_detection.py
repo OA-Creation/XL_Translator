@@ -347,44 +347,77 @@ def match_source_folder_output(
 # ---------------------------------------------------------------------------
 
 
-def _plan_text_occurrences(
-    plan: Any,
+# 与 word_document 的可见编号格式一致，另认「第一条」。只去掉一个完整编号，
+# 不把「禁止：付款」或「1. 禁止：付款」当成「付款」。
+_CN_NUMERALS = "零〇一二两三四五六七八九十百千万"
+_WORD_NUMBERING = re.compile(
+    rf"^(?:第[{_CN_NUMERALS}\d]+[章节篇卷部条]|[{_CN_NUMERALS}]+[、.．]"
+    rf"|[（(][{_CN_NUMERALS}\d]+[）)]|[A-Za-z][.)）]|[•·▪▫●○◆◇■□]"
+    r"|\d{1,3}(?:\.\d{1,3})*(?:[、)）]|[.．](?!\d))"
+    r"|(?:\d{1,2}|\d{1,3}(?:\.\d{1,3})+)\s+)\s*"
+)
+
+
+def _unmatched_texts(
+    source_plan: Any,
+    baseline_plan: Any,
     *,
     keyed_by_sheet: bool,
-    sheet_alias: dict[str, str] | None = None,
-) -> dict[tuple[str | None, str], int]:
-    """一份覆盖率计划里「见过的文本」多重集：键是 (分表名, 文本)，值是出现次数。
-
-    必须按出现次数（而不是文本集合）计数：源文件新增的行/段落若恰好复用了底稿里
-    已有的文字，集合比对会当它「见过」而放行，续译换底稿后这些新增内容既不翻译也
-    不进产物——集合比对正是这个静默丢失的入口。Excel 还要带上分表名做键：整张新增
-    的工作表哪怕逐格文字都在旧表里出现过，也照样是底稿里没有的内容。Word 没有分表
-    概念，键的分表名恒为 None。
-
-    每个 unit 的源文半边和整格原文（data["cell_text"]，两者不同时）各计一次。
-    整格原文也算，是为了容住拆分失败的情况——底稿里某格「原文\\n译文」没被
-    split_existing_bilingual_text 拆开时，unit.source_text 是整格文字，单靠它
-    对不上源文件里的那半句原文。
-    """
-    occurrences: dict[tuple[str | None, str], int] = {}
-    for unit in plan.units:
+    sheet_alias: dict[str, str],
+    reverse: bool,
+) -> list[str]:
+    """正向查新增，反向查删除。每个单元的源文、整格原文和去编号文本共享一次匹配。"""
+    def sheet_for(unit: Any, *, baseline: bool) -> str | None:
         data = getattr(unit, "data", None)
-        sheet: str | None = None
-        if keyed_by_sheet and isinstance(data, dict):
-            sheet = str(data.get("sheet") or "") or None
-            if sheet is not None and sheet_alias:
-                sheet = sheet_alias.get(sheet, sheet)
-        keys: set[str] = set()
-        source = str(unit.source_text or "").strip()
-        if source:
-            keys.add(source)
+        if not keyed_by_sheet or not isinstance(data, dict):
+            return None
+        sheet = str(data.get("sheet") or "") or None
+        return sheet_alias.get(sheet, sheet) if baseline and sheet else sheet
+
+    inventory, requested = (source_plan, baseline_plan) if reverse else (baseline_plan, source_plan)
+    # 同一段文字可能出现多次。按文档顺序取用，其他别名中的已用序号在查询时跳过。
+    available: dict[tuple[str | None, str], list[int]] = {}
+    for index in range(len(inventory.units) - 1, -1, -1):
+        unit = inventory.units[index]
+        sheet = sheet_for(unit, baseline=not reverse)
+        texts = {str(unit.source_text or "").strip()}
+        data = getattr(unit, "data", None)
         if isinstance(data, dict):
-            cell_text = str(data.get("cell_text") or "").strip()
-            if cell_text:
-                keys.add(cell_text)
-        for key in keys:
-            occurrences[(sheet, key)] = occurrences.get((sheet, key), 0) + 1
-    return occurrences
+            texts.add(str(data.get("cell_text") or "").strip())
+        if not keyed_by_sheet and not reverse:
+            texts.update({_WORD_NUMBERING.sub("", text) for text in texts})
+        for text in texts:
+            if text:
+                available.setdefault((sheet, text), []).append(index)
+
+    consumed: set[int] = set()
+    unmatched: list[str] = []
+    for unit in requested.units:
+        if reverse:
+            if unit.status == COVERAGE_IGNORED:
+                continue
+        elif unit.status != COVERAGE_SOURCE_ONLY:
+            continue
+        source = str(unit.source_text or "").strip()
+        if not source:
+            continue
+        sheet = sheet_for(unit, baseline=reverse)
+        candidates = [source]
+        if reverse and not keyed_by_sheet:
+            candidates.append(_WORD_NUMBERING.sub("", source))
+        # 源文件可能既有「合计」也有手写的「1. 合计」，优先匹配文档中靠前的一处。
+        first = None
+        for text in candidates:
+            matches = available.get((sheet, text))
+            while matches and matches[-1] in consumed:
+                matches.pop()
+            if matches and (first is None or matches[-1] < first):
+                first = matches[-1]
+        if first is None:
+            unmatched.append(source)
+        else:
+            consumed.add(first)
+    return unmatched
 
 
 class BaselineDivergence(list):
@@ -422,70 +455,6 @@ def baseline_rejection_reason(missing: list[str] | None) -> str:
     return prefix + describe_baseline_divergence(missing)
 
 
-def _baseline_removed_source_texts(
-    source_plan: Any,
-    baseline_plan: Any,
-    *,
-    keyed_by_sheet: bool,
-    prefix_tolerant: bool,
-    sheet_alias: dict[str, str] | None = None,
-) -> list[str]:
-    """底稿里有源文半边、源文件里却一次都找不到的文本——源文件删掉的内容。
-
-    底稿一旦被采用，新产物就是从底稿文件长出来的：源文件删掉的行/段落仍躺在底稿里，
-    带着上次的译文原样进交付件，覆盖率计划还判它 covered，任何报告都不提。
-
-    只看底稿里有源文半边的 unit（covered / source_only / ambiguous），ignored 的
-    数字、纯译文等不算。源文件这边按任意状态的 unit 计（源文半边与整格原文都认），
-    按出现次数消耗。Word 保留与正向核查相同的编号前缀容差：底稿「1.1 概述」能被
-    源文件「概述」认领。
-    """
-    available: dict[tuple[str | None, str], int] = {}
-    seen_texts: set[tuple[str | None, str]] = set()
-    for unit in source_plan.units:
-        data = getattr(unit, "data", None)
-        sheet = None
-        if keyed_by_sheet and isinstance(data, dict):
-            sheet = str(data.get("sheet") or "") or None
-        source = str(unit.source_text or "").strip()
-        if source:
-            available[(sheet, source)] = available.get((sheet, source), 0) + 1
-            seen_texts.add((sheet, source))
-        if isinstance(data, dict):
-            cell_text = str(data.get("cell_text") or "").strip()
-            if cell_text:
-                seen_texts.add((sheet, cell_text))
-
-    removed: list[str] = []
-    for unit in baseline_plan.units:
-        if unit.status == COVERAGE_IGNORED:
-            continue
-        source = str(unit.source_text or "").strip()
-        if not source:
-            continue
-        data = getattr(unit, "data", None)
-        sheet = None
-        if keyed_by_sheet and isinstance(data, dict):
-            sheet = str(data.get("sheet") or "") or None
-            if sheet is not None and sheet_alias:
-                sheet = sheet_alias.get(sheet, sheet)
-        key = (sheet, source)
-        if available.get(key, 0) > 0:
-            available[key] -= 1
-            continue
-        if key in seen_texts:
-            # 拆分没拆开（整格原文对上了）——不是删除
-            continue
-        if prefix_tolerant and any(
-            (sheet, source[index:].strip()) in seen_texts
-            for index in range(1, len(source))
-            if not source[index - 1].isalnum()
-        ):
-            continue
-        removed.append(source)
-    return removed
-
-
 def baseline_missing_source_texts(
     source_path: str | Path,
     baseline_path: str | Path,
@@ -508,7 +477,7 @@ def baseline_missing_source_texts(
     比对按多重集做「消耗式」匹配：源文件每一处待译文本消耗底稿里一次同文出现，
     消耗完还有剩就是新增。Excel 额外按分表名分桶——整张新增的工作表即使逐格文字
     都在旧表里出现过，也判为新增。Word 的预处理会给段落物化编号前缀（「1.1 概述」
-    对「概述」），允许消耗一条「以源文本结尾」的底稿文本（前缀容差），但同一条
+    对「概述」），允许消耗一条去掉编号后与源文本相同的底稿文本（前缀容差），但同一条
     底稿文本只能被消耗一次——源文件新增的短段落不能靠别的段落带前缀的旧文本蒙混
     过关；Excel 无此机制，严格相等。
     """
@@ -553,53 +522,11 @@ def baseline_missing_source_texts(
 def _compare_baseline_plans(
     source_plan: Any, baseline_plan: Any, *, keyed_by_sheet: bool, sheet_alias: dict[str, str]
 ) -> list[str]:
-    known = _plan_text_occurrences(
-        baseline_plan, keyed_by_sheet=keyed_by_sheet, sheet_alias=sheet_alias
+    missing = _unmatched_texts(
+        source_plan, baseline_plan, keyed_by_sheet=keyed_by_sheet, sheet_alias=sheet_alias, reverse=False
     )
-    prefix_tolerant = not keyed_by_sheet
-    # 每个物化了编号前缀的底稿段落（「1.1 概述」对「概述」）都要走一次前缀容差
-    # 匹配——这是编号文档的常态而不是分歧信号，不能按次数设限。按底稿文本的尾部
-    # 1~4 个字符分桶建索引：查询时长文本取末 4 字定位桶，短文本整串定位桶，桶内
-    # 再核对 endswith，语义与逐条全集扫描完全一致但复杂度降到桶内小范围。
-    rescue_index: dict[str, list[tuple[str | None, str]]] = {}
-    if prefix_tolerant:
-        for candidate_key in known:
-            text = candidate_key[1]
-            for length in (1, 2, 3, 4):
-                if len(text) >= length:
-                    rescue_index.setdefault(text[-length:], []).append(candidate_key)
-    missing: list[str] = []
-    for unit in source_plan.units:
-        if unit.status != COVERAGE_SOURCE_ONLY:
-            continue
-        source = str(unit.source_text or "").strip()
-        if not source:
-            continue
-        data = getattr(unit, "data", None)
-        sheet: str | None = None
-        if keyed_by_sheet and isinstance(data, dict):
-            sheet = str(data.get("sheet") or "") or None
-        key = (sheet, source)
-        if known.get(key, 0) > 0:
-            known[key] -= 1
-            continue
-        if prefix_tolerant:
-            lookup = source[-4:] if len(source) >= 4 else source
-            rescued_key: tuple[str | None, str] | None = None
-            for candidate_key in rescue_index.get(lookup, ()):
-                if known.get(candidate_key, 0) > 0 and candidate_key[1].endswith(source):
-                    rescued_key = candidate_key
-                    break
-            if rescued_key is not None:
-                known[rescued_key] -= 1
-                continue
-        missing.append(source)
-    removed = _baseline_removed_source_texts(
-        source_plan,
-        baseline_plan,
-        keyed_by_sheet=keyed_by_sheet,
-        prefix_tolerant=prefix_tolerant,
-        sheet_alias=sheet_alias,
+    removed = _unmatched_texts(
+        source_plan, baseline_plan, keyed_by_sheet=keyed_by_sheet, sheet_alias=sheet_alias, reverse=True
     )
     if missing or removed:
         return BaselineDivergence(missing, removed)
@@ -647,7 +574,9 @@ def _word_order_matches(source_plan: Any, baseline_plan: Any) -> bool:
             return False
         text = (unit.source_text or unit.target_text).strip()
         original = (old.source_text or old.target_text).strip()
-        if text != original and not (unit.status == COVERAGE_SOURCE_ONLY and original.endswith(text)):
+        if text != original and not (
+            unit.status == COVERAGE_SOURCE_ONLY and _WORD_NUMBERING.sub("", original) == text
+        ):
             return False
         if unit.target_text and unit.target_text != old.target_text:
             return False
