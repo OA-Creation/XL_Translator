@@ -60,7 +60,12 @@ class PdfWordSegmentsMixin:
             return
         target = Path(prepared.translated_pdf_path).with_suffix(".docx")
         try:
-            shutil.copy2(done[0]["docx_path"], target)
+            if record.translated_docx_path == str(target):
+                # 单页重生成可更新本任务已登记的副本。
+                shutil.copy2(done[0]["docx_path"], target)
+            else:
+                with Path(done[0]["docx_path"]).open("rb") as src, target.open("xb") as dst:
+                    shutil.copyfileobj(src, dst)
             write_translation_metadata(
                 target,
                 build_translation_metadata(
@@ -77,7 +82,6 @@ class PdfWordSegmentsMixin:
             self._log("WARN", f"[{record.name}] 另存 Word 失败：" + user_facing_reason(exc, fallback="无法写入输出文件夹。"))
             return
         record.translated_docx_path = str(target)
-        self._log("OK", f"[{record.name}] 另存了一份 Word：{target.name}")
 
     def _wants_word(self, item: Any, key: str) -> bool:
         """这一页要转 Word：设置成转 Word，或设置成段落重排、但段落重排没用上（没装组件、没通过检查）。"""

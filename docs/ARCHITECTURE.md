@@ -65,6 +65,7 @@
 | `core/formats/pdf/`（`pdf_image_translation.py`、`pdf_*.py`、`pdf_vector/`、`pdf2docx_*.py`、`babeldoc_*.py`、`ocr_*.py`、`ppocr_*.py`、`wrapped_lines.py`、`review_edit/pdf_*.py`） | PDF 与图片格式专属包：逐页流水线（按页出图、原位替换、段落重排、转 Word、复核、单页重跑、路由判定、截图/审图、PDF 复核台账与重渲染写回、折行续行及 PDF/OCR/BabelDOC 外部组件） |
 | `core/formats/pdf/pdf_inplace_pages.py` / `core/formats/pdf/pdf_image_generation.py` / `core/formats/pdf/pdf_page_actions.py` | PDF 执行器的三块：原位替换逐页、生图与审图尝试（含默认关闭的诊断环境变量 `TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO`，可设页码如 `2`、`1,2`、`all`/`*` 及可选 `:stretch` 后缀，命中时将本轮译图转为 `1024×1024` 并每次记录 `WARN` 日志以验证比例修正兜底；macOS 复测时先完全退出 `Translator.app`，再运行 `open -n --env TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO=2 /Applications/Translator.app` 或 `TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO=2 /Applications/Translator.app/Contents/MacOS/translator` 经侧车继承，测完退出重开即恢复）、单页重译与换回 |
 | `core/formats/pdf/pdf_page_text_list.py` / `core/formats/pdf/pdf_image_list_prompt.py` | 整页图像翻译前先读准这一页的字（文字层；扫描页本地识别定位、看图模型逐框读）、走统一核心翻好，「原文 => 译文」清单写进图像模型的提示词（#277，固定步骤，没有开关） |
+| `core/formats/pdf/pdf_output_publish.py` | 首次交付 PDF 和附带的 Word 时独占创建文件。遇到重名只撤回本次已创建的文件，由 PDF 执行器给整组重新编号后重试。 |
 | `core/formats/pdf/pdf_bilingual.py` | PDF 双语对照输出：在最终装配后把原文页和译文页并排拼到同一页（左原文、右译文），与翻译方式无关；设置 `pdf.generate_bilingual_pdf`，复核写回后跟着重拼 |
 | `core/formats/pdf/pdf_scan_scene.py` | 扫描件开始时写不出整份文档说明：读出前几页的字后写一份，整份共用（翻译和图像模型） |
 | `core/formats/pdf/pdf_reflow_core.py` | PDF 段落重排（BabelDOC）的页接统一核心：先取段、按文件走核心、再拿定稿排版；调用在 `core/formats/pdf/pdf_babeldoc_pages.py` |
