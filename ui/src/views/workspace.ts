@@ -4866,8 +4866,11 @@ export function adoptStartedTask(surface: Surface, task: TaskStatus): void {
   st.fileOutcomes = new Map();
   st.cadResumeDir = "";
   initFileStages(st);
-  rerender(surface);
-  watchTask(surface);
+  if (task.terminal) finishTask(surface, task);
+  else {
+    rerender(surface);
+    watchTask(surface);
+  }
   if (surface === "pdf") void fetchPdfPagesSnapshot(surface, task.task_id);
 }
 
