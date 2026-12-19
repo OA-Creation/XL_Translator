@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import inspect
 import json
 import math
@@ -1389,6 +1390,47 @@ def _resume_float(value: Any) -> float:
         return float(value)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _source_sha256(path: Path) -> str:
+    try:
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+    except (OSError, ValueError) as exc:
+        logger.debug(f"[PDF] 无法读取源文件摘要：{exc!r}")
+        return ""
+
+
+def pdf_resume_source_matches(
+    entry: dict[str, Any],
+    archive_dir: Path,
+    source_path: Path,
+    *,
+    current_digest: str | None = None,
+) -> bool:
+    """扫描和实际续译共用同一判定。旧清单只信过程目录内的源文件副本。"""
+    previous_size = _resume_int(entry.get("source_pdf_size_bytes"))
+    current_size = _safe_file_size(source_path)
+    if previous_size and current_size and previous_size != current_size:
+        return False
+    if entry.get("source_type") == SOURCE_TYPE_IMAGE:
+        return True
+    previous = entry.get("source_pdf_sha256")
+    if not previous:
+        relative = str(entry.get("relative_path") or "").replace("\\", "/")
+        archived = archive_dir / relative
+        try:
+            if not _path_is_within(archived, archive_dir) or not archived.is_file():
+                return False
+            if archived.samefile(source_path):
+                return False
+            previous = _source_sha256(archived)
+        except (OSError, ValueError, RuntimeError) as exc:
+            logger.debug(f"[PDF] 无法核对存档源文件：{exc!r}")
+            return False
+    if current_digest is None:
+        current_digest = _source_sha256(source_path)
+    return bool(current_digest) and current_digest == previous
 
 
 def read_pdf_resume_manifest(resume_dir: str | Path) -> dict[str, Any] | None:
@@ -3133,10 +3175,12 @@ class PdfImageTranslationRunner(
                 relative_path=str(relative_pdf),
                 source_type=item.source_type,
                 source_copy_path=str(source_copy_path),
-                source_pdf_size_bytes=_safe_file_size(item.path),
             )
             try:
                 shutil.copy2(item.path, source_copy_path)
+                record.source_pdf_size_bytes = _safe_file_size(source_copy_path)
+                if item.source_type == SOURCE_TYPE_PDF:
+                    record.source_pdf_sha256 = _source_sha256(source_copy_path)
                 logger.debug(f"[PDF] [{item.path.name}] 已复制源文件到过程目录")
             except Exception as exc:  # noqa: BLE001 - file-level failure.
                 record.status = PDF_OUTPUT_STATE_FAILED
@@ -3194,7 +3238,7 @@ class PdfImageTranslationRunner(
                 continue
 
             try:
-                doc = _open_pdf_document(item.path)
+                doc = _open_pdf_document(source_copy_path)
                 try:
                     record.page_count = len(doc)
                 finally:
@@ -3395,15 +3439,13 @@ class PdfImageTranslationRunner(
                     "此文件将全部重新翻译。",
                 )
                 continue
-            previous_size = _resume_int(entry.get("source_pdf_size_bytes"))
-            if (
-                previous_size
-                and record.source_pdf_size_bytes
-                and previous_size != record.source_pdf_size_bytes
+            if not pdf_resume_source_matches(
+                entry, resume_archive_path, Path(record.source_copy_path),
+                current_digest=record.source_pdf_sha256,
             ):
                 self._log(
                     "WARN",
-                    f"[{record.name}] 继续上次翻译：源文件在上次翻译后已被修改，此文件将全部重新翻译。",
+                    f"[{record.name}] 继续上次翻译：无法确认源文件与上次一致，此文件将全部重新翻译。",
                 )
                 continue
             reused = self._adopt_resume_pages(prepared, pages)
@@ -3874,7 +3916,7 @@ class PdfImageTranslationRunner(
                     self._log("ERROR", f"[{record.name}] {record.error}")
                 continue
             try:
-                doc = _open_pdf_document(prepared.item.path)
+                doc = _open_pdf_document(Path(record.source_copy_path))
                 try:
                     existing_pages = {page.page_number for page in record.pages}
                     if existing_pages:

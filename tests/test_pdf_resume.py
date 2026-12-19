@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import tempfile
@@ -322,7 +323,8 @@ class PdfResumeRunTests(unittest.TestCase):
         target_lang: str = "en",
     ) -> tuple[PdfImageTranslationRunner, _CountingImageClient]:
         source_pdf = root / _RELATIVE_PDF
-        _write_source_pdf(source_pdf, page_count)
+        if not source_pdf.exists():
+            _write_source_pdf(source_pdf, page_count)
         settings = _pdf_settings(target_lang)
         settings.pdf_output.use_custom_output_dir = True
         settings.pdf_output.custom_output_dir = str(root / "out")
@@ -364,6 +366,9 @@ class PdfResumeRunTests(unittest.TestCase):
                     _history_page(3),
                 ],
             )
+            archived = history / _RELATIVE_PDF
+            archived.parent.mkdir(parents=True, exist_ok=True)
+            archived.write_bytes(source_pdf.read_bytes())
             _place_history_page(history, 1, 3)
             _place_history_page(history, 2, 3, failed=True)
             before = _tree_fingerprint(history)
@@ -386,6 +391,7 @@ class PdfResumeRunTests(unittest.TestCase):
             self.assertNotEqual(manifest_path.parent, output_dir)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             file_entry = manifest["files"][0]
+            self.assertEqual(file_entry["source_pdf_sha256"], hashlib.sha256(source_pdf.read_bytes()).hexdigest())
             self.assertEqual(file_entry["generated_page_count"], 3)
             self.assertEqual(file_entry["placeholder_page_count"], 0)
             self.assertEqual(file_entry["retry_count"], 0)
@@ -399,6 +405,27 @@ class PdfResumeRunTests(unittest.TestCase):
             self.assertTrue(Path(reused_page["translated_image_path"]).is_file())
             self.assertTrue(Path(file_entry["translated_pdf_path"]).is_file())
             self.assertEqual(_tree_fingerprint(history), before)
+
+    def test_same_size_revision_never_reuses_old_page(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / _RELATIVE_PDF
+            _write_source_pdf(source, 2)
+            old = source.read_bytes() + b"% Price=100"
+            new = old.replace(b"Price=100", b"Price=900")
+            self.assertEqual(len(old), len(new))
+            source.write_bytes(new)
+            history = _write_history_package(
+                root / "history", page_count=2, source_size_bytes=len(old), pages=[_history_page(1)]
+            )
+            _place_history_page(history, 1, 2)
+            archived = history / _RELATIVE_PDF
+            archived.parent.mkdir(parents=True, exist_ok=True)
+            archived.write_bytes(old)
+            runner, client = self._run_resume(root, resume_output_dir=str(history), page_count=2)
+            self.assertEqual(client.calls, 2)
+            logs = [m.message for m in _drain_all(runner) if isinstance(m, LogMsg)]
+            self.assertTrue(any("全部重新翻译" in line for line in logs))
 
     def test_unreadable_resume_dir_falls_back_to_a_full_translation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

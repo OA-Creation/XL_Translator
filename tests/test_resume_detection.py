@@ -10,6 +10,7 @@ write_bilingual_docx / write_pdf_manifest_and_report），而不是手搓字节�
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -195,6 +196,7 @@ def _write_pdf_history(
         del data["stopped"]
         manifest_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
+    (history / relative_path).write_bytes((root / relative_path).read_bytes())
     _, translated_dir = resolve_pdf_page_archive_dirs(history, Path(relative_path))
     translated_dir.mkdir(parents=True, exist_ok=True)
     for i, status in enumerate(page_statuses, start=1):
@@ -1053,6 +1055,38 @@ def test_pdf_source_size_change_is_diverged(tmp_path):
     assert result["summary"]["page_done"] is None
 
 
+def test_pdf_same_size_revision_requires_matching_content(tmp_path):
+    root = tmp_path / "docs"
+    root.mkdir()
+    source = root / "a.pdf"
+    old, new = b"Price=100", b"Price=900"
+    source.write_bytes(old)
+    history = _write_pdf_history(
+        root, timestamp="20260101_010101", relative_path=source.name,
+        page_count=2, page_statuses=["success"], source_pdf_size_bytes=len(old),
+    )
+
+    def scan():
+        return detect_previous_output(
+            surface="pdf", items=[{"path": str(source)}], scan_roots=[str(root)],
+            custom_output_root=None, target_lang="en",
+        )["files"][0]
+
+    assert scan()["page_done"] == 1
+    source.write_bytes(new)
+    assert scan()["status"] == "diverged"
+    (history / source.name).unlink()
+    source.write_bytes(old)
+    assert scan()["status"] == "diverged"
+    path = history / PDF_MANIFEST_FILENAME
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["files"][0]["source_pdf_sha256"] = hashlib.sha256(old).hexdigest()
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert scan()["page_done"] == 1
+    source.write_bytes(new)
+    assert scan()["status"] == "diverged"
+
+
 def test_pdf_source_size_match_keeps_page_progress(tmp_path):
     """体积闸不误伤：manifest 记录的体积与磁盘一致时，页进度照常上报。"""
     root = tmp_path / "docs"
@@ -1194,6 +1228,7 @@ def test_pdf_page_done_matches_reusable_pdf_pages_exactly(tmp_path):
     )
     write_pdf_manifest_and_report(summary)
 
+    (history / relative_path).write_bytes((root / relative_path).read_bytes())
     _, translated_dir = resolve_pdf_page_archive_dirs(history, Path(relative_path))
     translated_dir.mkdir(parents=True, exist_ok=True)
     # 页 4（missing image）故意不写；其余"manifest 记成功/应急"的页都给真图，
@@ -1252,6 +1287,7 @@ def test_pdf_page_count_dirty_value_degrades_without_crashing(tmp_path):
     write_pdf_manifest_and_report(summary)
 
     for name in ("a.pdf", "b.pdf"):
+        (history / name).write_bytes((root / name).read_bytes())
         _, translated_dir = resolve_pdf_page_archive_dirs(history, Path(name))
         translated_dir.mkdir(parents=True, exist_ok=True)
         (translated_dir / page_image_name(1, 1)).write_bytes(_tiny_png_bytes())
