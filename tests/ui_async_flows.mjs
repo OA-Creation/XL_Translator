@@ -563,7 +563,47 @@ async function reopening_workspace_aborts_previous_stream() {
   }
 }
 
+async function aborted_stream_never_retries() {
+  const { ApiClient } = await import(pathToFileURL(resolvePath(UI, "api-client.ts")).href);
+  const client = new ApiClient();
+  globalThis.fetch = async () => okResponse({});
+  await client.connect();
+
+  for (const mode of ["reject", "eof", "backoff"]) {
+    const controller = new AbortController();
+    const states = [];
+    const before = timers.length;
+    let calls = 0;
+    globalThis.fetch = async (_, { signal }) => {
+      calls++;
+      if (mode === "reject") {
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+      }
+      if (mode === "backoff") return failedResponse(503, "offline");
+      return new Response(new ReadableStream({
+        start(stream) {
+          signal.addEventListener("abort", () => stream.close());
+        },
+      }));
+    };
+    const result = client.streamTask("abort", noop, {
+      signal: controller.signal,
+      lastEventId: 42,
+      onConnectionState: (state) => states.push(state),
+    });
+    await sleep(0);
+    if (mode === "backoff") assert.equal(timers.length, before + 1);
+    controller.abort();
+    await sleep(0);
+    assert.deepEqual(states, mode === "reject" ? [] : [mode === "eof" ? "connected" : "reconnecting"], mode);
+    assert.equal(timers.length, before, mode);
+    assert.equal(await result, 42);
+    assert.equal(calls, 1, mode);
+  }
+}
+
 const SCENARIOS = {
+  aborted_stream_never_retries,
   reopening_workspace_aborts_previous_stream,
   running_models_summary,
   save_binary_download_prefers_server_filename,

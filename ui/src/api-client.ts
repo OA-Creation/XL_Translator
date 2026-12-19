@@ -844,8 +844,20 @@ export class ApiClient {
           reader.releaseLock();
         }
       }
+      const { signal } = options;
+      if (signal?.aborted) return lastEventId;
       options.onConnectionState?.("reconnecting");
-      await new Promise((resolve) => window.setTimeout(resolve, Math.min(5_000, 300 * (2 ** attempt))));
+      if (signal?.aborted) return lastEventId;
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          window.clearTimeout(timer);
+          signal?.removeEventListener("abort", finish);
+          resolve();
+        };
+        const timer = window.setTimeout(finish, Math.min(5_000, 300 * (2 ** attempt)));
+        signal?.addEventListener("abort", finish, { once: true });
+      });
+      if (signal?.aborted) return lastEventId;
       attempt += 1;
     }
     return lastEventId;
