@@ -11,8 +11,13 @@ from core.formats.pdf.pdf_image_translation import (
     PdfPageRecord,
 )
 from core.formats.pdf.pdf_task_report import _file_record_to_result
+from core.task_runner import LogMsg
 from settings import AppSettings
-from tests.test_pdf_image_translation import _png_bytes, _write_multi_page_pdf
+from tests.test_pdf_image_translation import (
+    _drain_messages,
+    _png_bytes,
+    _write_multi_page_pdf,
+)
 
 
 def _prepare(root, names, *, managed=False):
@@ -95,6 +100,12 @@ def _finish(runner, prepared, revision, index=0):
             ("", "docx"),
         ]
     ]
+    logs = [
+        msg.message
+        for msg in _drain_messages(runner, LogMsg)
+        if "已生成双语对照 PDF" in msg.message
+    ]
+    assert logs == [f"[{record.name}] 已生成双语对照 PDF（1 页）：{paths[2].name}"]
     assert Document(paths[-1]).paragraphs[0].text == f"export {index}"
     return {p: p.read_bytes() for p in paths}
 
