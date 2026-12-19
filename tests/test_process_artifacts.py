@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +85,91 @@ class ProcessArtifactStoreTests(unittest.TestCase):
         with call_ledger.task_ledger():
             ProcessArtifacts.create("cad", self.output)
             self.assertIsNone(process_artifacts.latest_resumable(self.output, "cad"))
+
+    @patch("core.process_artifacts.ERROR_RETENTION", 1)
+    def test_review_only_ledgers_obey_error_limit(self) -> None:
+        for index in range(4):
+            run = ProcessArtifacts.create("word", self.output)
+            writer = resume_ledger.LedgerWriter(run.work_dir / resume_ledger.LEDGER_NAME)
+            writer.task(surface="word", target_lang="en", files=[f"{index}.docx"])
+            writer.file("*", 1)
+            writer.answer("fp", "术语", "Term")
+            run.finish("needs_review")
+        self.assertEqual(find_process_dirs(self.output), [run.work_dir])
+        self.assertEqual(retention_overview()["errors"]["count"], 1)
+        self.assertIsNone(process_artifacts.latest_resumable(self.output, "word"))
+
+    def test_review_manifests_distinguish_incomplete_work(self) -> None:
+        for kind, filename, complete, partial in (
+            ("pdf", "pdf_translation_manifest.json", {"unstarted_page_count": 0}, {"unstarted_page_count": 1}),
+            ("cad", "manifest.json", {"files": [{"status": "needs_review"}]}, {"files": [{"status": "failed"}]}),
+        ):
+            for payload in (complete, partial):
+                run = ProcessArtifacts.create(kind, self.output)
+                if kind == "cad":
+                    (run.work_dir / ".cad-checkpoint.json").write_text("{}", encoding="utf-8")
+                (run.work_dir / filename).write_text(json.dumps(payload), encoding="utf-8")
+                run.finish("needs_review")
+                expected = run.work_dir if payload == partial else None
+                self.assertEqual(process_artifacts.latest_resumable(self.output, kind), expected)
+        self.assertEqual(retention_overview()["errors"]["count"], 2)
+
+    def test_legacy_review_flag_is_rechecked_but_explicit_resume_marker_survives(self) -> None:
+        for interrupted in (False, True):
+            run = ProcessArtifacts.create("word", self.output)
+            (run.work_dir / resume_ledger.LEDGER_NAME).touch()
+            if interrupted:
+                (run.work_dir / ".resumable").touch()
+            run.finish("needs_review")
+            marker = run.work_dir / process_artifacts.METADATA_FILENAME
+            data = json.loads(marker.read_text(encoding="utf-8"))
+            data.pop("review_checked", None)
+            data["resumable"] = True
+            marker.write_text(json.dumps(data), encoding="utf-8")
+            expected = run.work_dir if interrupted else None
+            self.assertEqual(process_artifacts.latest_resumable(self.output, "word"), expected)
+        self.assertEqual(retention_overview()["errors"]["count"], 1)
+
+    def test_new_output_releases_only_the_selected_task_after_success(self) -> None:
+        def start(output: Path, source: str) -> ProcessArtifacts:
+            run = ProcessArtifacts.create("word", output)
+            writer = resume_ledger.LedgerWriter(run.work_dir / resume_ledger.LEDGER_NAME)
+            writer.task(surface="word", target_lang="en", files=[source])
+            return run
+
+        old = start(self.output, "a.docx")
+        old.finish("paused")
+        start(self.output, "b.docx").finish("succeeded")
+        self.assertEqual(retention_overview()["errors"]["count"], 0)
+        previous = start(self.output, "a.docx")
+        previous.finish("interrupted")
+        for status in ("failed", "succeeded"):
+            with call_ledger.task_ledger():
+                self.assertEqual(process_artifacts.latest_resumable(self.output, "word"), previous.work_dir)
+                start(self.other_output, "a.docx").finish(status)
+            if status == "failed":
+                self.assertEqual(retention_overview()["errors"]["count"], 0)
+        self.assertIsNone(process_artifacts.latest_resumable(self.output, "word"))
+        self.assertEqual(retention_overview()["errors"]["count"], 2)
+
+    @patch("core.process_artifacts.NORMAL_RETENTION", 1)
+    def test_success_releases_only_older_matching_checkpoints(self) -> None:
+        old = ProcessArtifacts.create("word", self.output)
+        (old.work_dir / resume_ledger.LEDGER_NAME).touch()
+        old.finish("failed")
+        paused = self._finished("excel", "paused")
+        other = ProcessArtifacts.create("word", self.other_output)
+        other.finish("interrupted")
+        active = ProcessArtifacts.create("word", self.output)
+        self.assertEqual(retention_overview()["errors"]["count"], 0)
+        self._finished("word", "succeeded")
+        self._finished("pdf", "succeeded")  # 成功记录本身已被清理，旧断点也不能重新生效。
+        self.assertEqual(retention_overview()["errors"]["count"], 1)
+        with patch("core.process_artifacts.ERROR_RETENTION", 1):
+            self._finished("pdf", "failed")
+        self.assertFalse(old.work_dir.exists())
+        for path in (paused, other.work_dir, active.work_dir):
+            self.assertTrue(path.is_dir())
 
     def test_default_limits(self) -> None:
         self.assertEqual(process_artifacts._retention_rules(), {
