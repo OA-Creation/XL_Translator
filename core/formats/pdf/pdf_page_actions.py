@@ -415,9 +415,10 @@ class PdfPageActionsMixin:
                 _pit.user_facing_reason(exc, fallback="无法在输出文件夹里留一份当前的高清 PDF。")
             )
             raise _pit.PdfPageActionError(f"{reason}本次换回未进行。") from exc
-        moves = self._swap_page_versions(prepared, page)
+        moves = None
         committed = False
         try:
+            moves = self._swap_page_versions(prepared, page)
             try:
                 self._finalize_file_record(
                     prepared,
@@ -442,7 +443,8 @@ class PdfPageActionsMixin:
             )
             raise _pit.PdfPageActionError(f"{reason}已保留当前版本，本次换回未生效。") from exc
         finally:
-            if not committed:
+            # 互换中途失败会自行撤销改名，高清版尚未动过，只需清掉备份。
+            if not committed and moves is not None:
                 self._put_back_output_file(record.translated_pdf_path, hd_backup)
                 self._undo_page_version_swap(moves)
                 _pit._copy_page_record(page_backup, page)
