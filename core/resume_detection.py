@@ -27,6 +27,7 @@ from core.output_dir_names import (
 from core.language_registry import get_target_lang_display
 from core.output_metadata import read_translation_metadata
 from core.formats.pdf.pdf_image_translation import (
+    pdf_resume_source_matches,
     read_pdf_resume_manifest,
     reusable_pdf_pages,
 )
@@ -814,16 +815,9 @@ def _classify_pdf(
             matched_output = match_previous_output(
                 resume_dir, Path(relative_path_str).parent, source_filename, target_lang, "pdf"
             )
-        # 源文件在上次翻译之后改动过（页数记录对应的是旧版本）：runner 的体积闸
-        # 会整份重新生成（pdf_image_translation 的 source_pdf_size_bytes 比对），
-        # 检测按旧记录报页进度就是在替一份过期产物背书。跟 runner 一样，
-        # 两边体积都拿得到且不相等才判分歧；旧清单没存体积则维持原判。
-        previous_size = _safe_int(record.get("source_pdf_size_bytes"))
-        try:
-            current_size = source_path.stat().st_size
-        except OSError:
-            current_size = 0
-        if previous_size and current_size and previous_size != current_size:
+        archive_dir = Path(str((manifest or {}).get("_resume_process_dir") or resume_dir))
+        if not pdf_resume_source_matches(record, archive_dir, source_path):
+            logger.debug("[续译检测] 无法确认 PDF 与上次一致，忽略旧页进度")
             return {
                 "status": "diverged",
                 "matched_output": str(matched_output) if matched_output else None,

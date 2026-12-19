@@ -357,6 +357,7 @@ class PdfFileRecord:
     # status, message, issue_count}]
     word_segments: list[dict[str, Any]] = field(default_factory=list)
     pages: list[PdfPageRecord] = field(default_factory=list)
+    source_pdf_sha256: str = ""
 
 
 @dataclass
