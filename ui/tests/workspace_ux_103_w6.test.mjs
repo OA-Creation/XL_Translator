@@ -603,3 +603,51 @@ test("ui-103-w6-workspace.json covers zh / en / fr / zh-Hant cleanly with valid 
   const zhHant = createTraditionalConverter((s) => s.replaceAll("术语", "術語").replaceAll("规则", "規則").replaceAll("翻译", "翻譯"));
   assert.equal(zhHant("管理术语与规则 ↗"), "管理術語与規則 ↗");
 });
+
+test("启动响应已失败时显示一次失败横幅并清除旧续译选择", (t) => {
+  const st = workspace.stateOf("excel");
+  const previous = { ...st };
+  t.after(() => Object.assign(st, previous));
+  st.resumeInfo = { output_dir: "/previous" };
+  st.resumeDecision = "resume";
+  const banners = [];
+  st.renderer = () => {
+    if (st.showBanner) banners.push(st.bannerInfo.tone);
+  };
+
+  workspace.adoptStartedTask("excel", {
+    task_id: "instant-error", surface: "excel", terminal: true, state: "error",
+    result: { message: "测试失败" },
+  });
+
+  assert.deepEqual(banners, ["fail"]);
+  assert.equal(st.resumeInfo, null);
+  assert.equal(st.resumeDecision, null);
+  assert.equal(st.task.watcherActive, false);
+});
+
+test("批量启动响应已完成时逐页显示结果并保留文件状态", (t) => {
+  const tasks = ["excel", "word"].map((surface) => {
+    const st = workspace.stateOf(surface);
+    const previous = { ...st };
+    t.after(() => Object.assign(st, previous));
+    const file = { name: surface, file_id: surface, path: "/input/" + surface };
+    st.files = [file];
+    st.selected = new Set([file.path]);
+    return {
+      task_id: "batch-" + surface, surface, terminal: true, state: "done",
+      result: { output_dir: "/batch", file_results: [{ ...file, success: true, output: "/batch/" + surface }] },
+    };
+  });
+
+  workspace.adoptBatchTasks("/batch", tasks);
+
+  for (const { surface } of tasks) {
+    const st = workspace.stateOf(surface);
+    assert.equal(st.showBanner, true);
+    assert.equal(st.bannerInfo.hasOutput, true);
+    assert.ok(st.task.fileProgress.has(surface));
+    assert.ok(st.fileOutcomes.has(surface));
+    assert.equal(st.task.watcherActive, false);
+  }
+});
