@@ -155,6 +155,16 @@ _STAMP = re.compile(rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z?")
 _TASK_ID = re.compile(r"[0-9a-f]{8,}-?[0-9a-f-]*")
 
 
+def _normalize_log(message: str) -> str:
+    return re.sub(r"用时 \d+(?:\.\d+)? 秒", "用时 <t> 秒", message)
+
+
+def test_batch_log_ignores_only_elapsed_time() -> None:
+    slow = _normalize_log("第 3/6 批已返回：4 处，用时 0.3 秒")
+    assert slow == _normalize_log("第 3/6 批已返回：4 处，用时 0.0 秒")
+    assert slow != _normalize_log("第 3/6 批已返回：3 处，用时 0.3 秒")
+
+
 def _zip_members(path: Path) -> dict[str, bytes]:
     with zipfile.ZipFile(path) as package:
         # 写出时间（docProps/core.xml、文件属性）每次不同，比较前抹掉；其余逐字节比。
@@ -236,7 +246,7 @@ class ExcelCoreFlowTests(IsolatedAppDataTestCase):
             memory = sorted(db.execute("SELECT source_text, target_text, lang_pair, word_type, source_engine, pinned, note, usage, scope, use_count FROM tm_entries").fetchall(), key=repr)
         stack_db.stop()
         issues = json.loads(json.dumps(result.issues, ensure_ascii=False, default=str))
-        logs = [(m.level, m.message) for m in messages if isinstance(m, LogMsg)]
+        logs = [(m.level, _normalize_log(m.message)) for m in messages if isinstance(m, LogMsg)]
         return {
             "outputs": outputs,
             "memory": memory,
