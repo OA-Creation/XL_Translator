@@ -13,6 +13,7 @@ import time
 import uuid
 from collections.abc import Callable, Generator, Hashable
 from dataclasses import asdict, dataclass, field, is_dataclass, replace
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -152,6 +153,10 @@ class ApiTask:
     last_persisted_at: float = 0.0
     last_persisted_state: str = ""
     history_dirty: bool = False
+    # Snapshots are numbered under the task condition. Deletion is committed
+    # under the history write lock, even if a writer still holds this task.
+    history_version: int = 0
+    history_deleted: bool = False
     # A finished PDF task regenerating one page.  Deliberately *not* a task
     # state: every active-task query filters on ``terminal``, and flipping this
     # task back to running would put it into the task center's concurrency
@@ -255,6 +260,8 @@ class TranslationTaskManager:
         self._history_warning_tasks: set[str] = set()
         self._pending_history: dict[str, dict[str, Any]] = {}
         self._pending_history_lock = threading.RLock()
+        self._history_versions = count(1)
+        self._history_cleared_at = 0
         # 「复核译文」：运行中任务的译文记录器（任务结束时整理存盘，见 core.review_edit）。
         self._review_recorders: dict[str, tuple[Any, PreparedTask]] = {}
         # One background writer for every running task (see _history_writer_loop).
@@ -1135,20 +1142,30 @@ class TranslationTaskManager:
             payload["result"] = result
         return _sanitize_task_data(payload)
 
-    def _write_task_history(self, task: ApiTask, record: dict[str, Any]) -> None:
+    def _history_snapshot(self, task: ApiTask) -> tuple[int, dict[str, Any]]:
+        """Called under task.condition. Keep ordering metadata out of the public record."""
+        record = self._status_payload(task, include_result=True)
+        task.history_version = next(self._history_versions)
+        task.history_dirty = True
+        return task.history_version, record
+
+    def _history_current(self, task: ApiTask, version: int) -> bool:
+        return not task.history_deleted and version == task.history_version and version > self._history_cleared_at
+
+    def _write_task_history(self, task: ApiTask, version: int, record: dict[str, Any]) -> None:
         """History is optional bookkeeping, never a translation prerequisite."""
         failed = False
         # Serialize only history I/O and its retry cache. Never acquire a task
         # condition while holding this lock: event writers may already own it.
         with self._pending_history_lock:
+            if not self._history_current(task, version):
+                return
+            self._pending_history.pop(task.task_id, None)
             try:
                 self._history.upsert(record)
             except (TaskHistoryError, OSError):
                 failed = True
-                pending = self._pending_history.get(task.task_id)
-                if pending is None or pending.get("updated_at", 0) <= record.get("updated_at", 0):
-                    self._pending_history.pop(task.task_id, None)
-                    self._pending_history[task.task_id] = record
+                self._pending_history[task.task_id] = record
                 while len(self._pending_history) > 200:
                     oldest = next(iter(self._pending_history))
                     self._pending_history.pop(oldest)
@@ -1157,11 +1174,10 @@ class TranslationTaskManager:
                     self._history_warning_tasks.add(task.task_id)
                     logger.warning("任务历史暂时无法保存；任务继续执行，结果保留在本次运行中。")
             else:
-                pending = self._pending_history.get(task.task_id)
-                if pending is not None and pending.get("updated_at", 0) <= record.get("updated_at", 0):
-                    self._pending_history.pop(task.task_id, None)
                 self._history_warning_tasks.discard(task.task_id)
         with task.condition:
+            if not self._history_current(task, version):
+                return
             if failed:
                 task.history_dirty = True
             else:
@@ -1184,9 +1200,8 @@ class TranslationTaskManager:
 
     def _persist_task(self, task: ApiTask) -> None:
         with task.condition:
-            record = self._status_payload(task, include_result=True)
-            task.history_dirty = True
-        self._write_task_history(task, record)
+            snapshot = self._history_snapshot(task)
+        self._write_task_history(task, *snapshot)
 
     def list_tasks(self) -> dict[str, Any]:
         with self._lock:
@@ -1264,6 +1279,7 @@ class TranslationTaskManager:
         try:
             with self._pending_history_lock:
                 removed = self._history.clear()
+                self._history_cleared_at = next(self._history_versions)
                 self._pending_history.clear()
                 self._history_warning_tasks.clear()
             with self._lock:
@@ -1313,6 +1329,8 @@ class TranslationTaskManager:
         try:
             with self._pending_history_lock:
                 removed_from_history = self._history.remove(key)
+                if live is not None:
+                    live.history_deleted = True
                 removed_from_pending = self._pending_history.pop(key, None) is not None
                 self._history_warning_tasks.discard(key)
         except OSError as exc:
@@ -2568,7 +2586,7 @@ class TranslationTaskManager:
                 "stage": "runner",
                 "message": sanitize_task_log_message(raw_message),
             }
-        pending_record: dict[str, Any] | None = None
+        pending_record: tuple[int, dict[str, Any]] | None = None
         with task.condition:
             task.events.append(
                 {
@@ -2614,13 +2632,12 @@ class TranslationTaskManager:
                 # Build the record under the condition so it is a consistent
                 # snapshot, but keep the file read/rewrite outside: that is the
                 # part that blocks this task's SSE stream and status endpoint.
-                pending_record = self._status_payload(task, include_result=True)
-                task.history_dirty = True
+                pending_record = self._history_snapshot(task)
             else:
                 task.history_dirty = True
             task.condition.notify_all()
         if pending_record is not None:
-            self._write_task_history(task, pending_record)
+            self._write_task_history(task, *pending_record)
         elif not task.terminal and history_cache_enabled():
             self._ensure_history_writer()
 
@@ -2677,18 +2694,23 @@ class TranslationTaskManager:
         """Snapshot every running task with unsaved updates, then write once."""
         with self._lock:
             tasks = [task for task in self._tasks.values() if not task.terminal]
-        snapshots: list[tuple[ApiTask, dict[str, Any]]] = []
+        snapshots: list[tuple[ApiTask, int, dict[str, Any]]] = []
         for task in tasks:
             with task.condition:
                 if task.terminal or not task.history_dirty:
                     continue
-                snapshots.append((task, self._status_payload(task, include_result=True)))
+                snapshots.append((task, *self._history_snapshot(task)))
         if not snapshots:
             return
         try:
             with self._pending_history_lock:
-                for _task, record in snapshots:
+                for task, version, record in snapshots:
+                    if not self._history_current(task, version):
+                        continue
                     self._history.upsert(record, write=False)
+                    # A retry of an earlier failed write must not undo this update.
+                    self._pending_history.pop(task.task_id, None)
+                    self._history_warning_tasks.discard(task.task_id)
                 self._history.flush()
         except (TaskHistoryError, OSError):
             if not self._history_writer_warned:
@@ -2697,8 +2719,10 @@ class TranslationTaskManager:
             return
         self._history_writer_warned = False
         now = time.time()
-        for task, record in snapshots:
+        for task, version, record in snapshots:
             with task.condition:
+                if not self._history_current(task, version):
+                    continue
                 task.last_persisted_at = now
                 task.history_dirty = task.updated_at != record["updated_at"]
 

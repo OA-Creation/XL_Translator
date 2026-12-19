@@ -17,6 +17,8 @@ import json
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -253,6 +255,92 @@ class ManagerMergedWriteTests(_HistoryCase):
         with _CountingIO() as io:
             self.manager.flush_running_history()
         self.assertEqual(io.writes, 0)
+
+    @contextmanager
+    def _delayed_batch(self):
+        # Pause after the snapshot, before acquiring the real history lock.
+        barrier = threading.Barrier(2, timeout=5)
+        owner = threading.current_thread()
+        lock = self.manager._pending_history_lock
+
+        class DelayedLock:
+            def __enter__(self):
+                if threading.current_thread() is not owner:
+                    barrier.wait()
+                    barrier.wait()
+                return lock.__enter__()
+
+            def __exit__(self, *exc):
+                return lock.__exit__(*exc)
+
+        with patch.object(self.manager, "_pending_history_lock", DelayedLock()), ThreadPoolExecutor(1) as pool:
+            writer = pool.submit(self.manager.flush_running_history)
+            barrier.wait()
+            try:
+                yield
+            finally:
+                barrier.wait()
+                writer.result(timeout=5)
+
+    def test_delayed_batch_cannot_replace_finished_result(self) -> None:
+        task = self._register("finished")
+        self._progress(task, 1, 0)
+        self._progress(task, 1, 30)
+        with self._delayed_batch():
+            with task.condition:
+                task.state = "done"
+                task.terminal = True
+                task.result = {"api_call_count": 7}
+                self.manager._append_event(task, "done", task.result)
+            self.assertEqual(self.file_records()[0]["state"], "done")
+        for record in (self.file_records()[0], self.manager.list_tasks()["recent"][0]):
+            self.assertEqual(record["state"], "done")
+            self.assertEqual(record["result"]["api_call_count"], 7)
+        self.assertFalse(task.history_dirty)
+
+    def test_delayed_batch_cannot_restore_deleted_task(self) -> None:
+        task = self._register("deleted")
+        self._progress(task, 1, 0)
+        self._progress(task, 1, 30)
+        with self._delayed_batch():
+            with task.condition:
+                task.state = "done"
+                task.terminal = True
+                self.manager._append_event(task, "done", {})
+            self.manager.delete_task_record(task.task_id)
+        self.assertEqual(self.file_records(), [])
+        self.assertEqual(self.manager.list_tasks()["recent"], [])
+
+    def test_late_terminal_write_cannot_undo_removal_or_clear(self) -> None:
+        for action in ("remove", "clear"):
+            with self.subTest(action=action):
+                task = self._register(action)
+                task.state = "done"
+                task.terminal = True
+                self.manager._persist_task(task)
+                with task.condition:
+                    snapshot = self.manager._history_snapshot(task)
+                if action == "remove":
+                    self.manager.delete_task_record(task.task_id)
+                    # Even a holder of the retired task cannot recreate its record.
+                    self.manager._persist_task(task)
+                else:
+                    self.manager.clear_history()
+                self.manager._write_task_history(task, *snapshot)
+                self.assertEqual(self.file_records(), [])
+                self.assertEqual(self.manager.list_tasks()["recent"], [])
+
+    def test_batch_supersedes_failed_progress_write_before_retry(self) -> None:
+        task = self._register("retry")
+        self._progress(task, 1, 0)
+        self._progress(task, 1, 20)
+        with patch.object(self.manager._history, "upsert", side_effect=OSError("disk full")):
+            self.manager._persist_task(task)
+        self._progress(task, 1, 40)
+        self.assertIn(task.task_id, self.manager._pending_history)
+        self.manager.flush_running_history()
+        self.manager.flush_history()
+        self.assertEqual(self.file_records()[0]["progress"]["overall_percent"], 40)
 
     def test_background_writer_flushes_held_back_updates(self) -> None:
         self.manager._history_flush_interval = 0.05
