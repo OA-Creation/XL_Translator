@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-import queue
+import errno
 import hashlib
 import json
+import os
+import queue
 import re
 import shutil
+import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Mapping
@@ -143,6 +147,90 @@ def _target_filename_label(target_lang: str) -> str:
     label = get_target_lang_display(str(target_lang or "").strip()) or str(target_lang or "").strip()
     safe = "".join(char for char in label if char.isalnum() or char in {"_", "-", "."})
     return safe or "中文"
+
+
+def _output_candidates(base: Path, used: set[Path]) -> Iterator[Path]:
+    candidate = base
+    index = 2
+    while True:
+        if candidate not in used and not candidate.exists():
+            used.add(candidate)
+            yield candidate
+        candidate = base.with_name(f"{base.stem}_{index}{base.suffix}")
+        index += 1
+
+
+def _publish_new(staged: Path, target: Path) -> None:
+    # Windows rename refuses existing targets. POSIX rename would replace them.
+    if os.name == "nt":
+        staged.rename(target)
+        return
+    try:
+        os.link(staged, target)
+        return
+    except OSError as exc:
+        if exc.errno not in {errno.ENOTSUP, errno.EPERM, errno.ENOSYS}:
+            raise
+        logger.debug("CAD 交付目录不支持硬链接，改用独占创建：{}", exc)
+    # Some removable volumes and network mounts do not support hard links.
+    with staged.open("rb") as src:
+        dst = target.open("xb")
+        created = os.fstat(dst.fileno())
+        try:
+            with dst:
+                shutil.copyfileobj(src, dst)
+        except OSError:
+            # Only remove our partial copy if it is still at this path.
+            if target.exists() and os.path.samestat(created, target.lstat()):
+                target.unlink(missing_ok=True)
+            raise
+
+
+def _publish_drawing(
+    source: Path, output: Path, alternatives: Iterator[Path] | None = None,
+    *, previous_output: Path | None = None,
+) -> Path:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=output.parent, suffix=".publish", delete=False) as temp:
+        staged = Path(temp.name)
+    try:
+        shutil.copy2(source, staged)
+        if previous_output == output:
+            replace_file(staged, output)
+            return output
+        if alternatives is None:
+            alternatives = _output_candidates(output, {output})
+        while True:
+            try:
+                _publish_new(staged, output)
+                return output
+            except FileExistsError:
+                logger.debug("CAD 交付时文件已存在，继续编号：{}", output)
+                output = next(alternatives)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def _update_output_links(output: Path, reports: list[Path], summary: Path | None) -> None:
+    # Diagnostics stay private, including when copied from a previous run.
+    for path in reports:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict):
+                payload["output"] = str(output)
+                if summary:
+                    payload["summary"] = str(summary)
+                path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        except (OSError, ValueError, TypeError) as exc:
+            logger.debug("CAD 报告输出路径更新失败：{}", exc)
+    if summary:
+        try:
+            text = summary.read_text(encoding="utf-8")
+            updated = re.sub(r"(?m)^- 输出：`.*`$", lambda _: f"- 输出：`{output.name}`", text, count=1)
+            if updated != text:
+                summary.write_text(updated, encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            logger.debug("CAD 摘要输出路径更新失败：{}", exc)
 
 
 class CadTaskRunner(BaseTaskRunner):
@@ -395,32 +483,18 @@ class CadTaskRunner(BaseTaskRunner):
                 continue
         return {}
 
-    def _publish_result(self, result: Any, output: Path) -> Any:
-        """Atomically publish only the final CAD file into the task output."""
+    def _publish_result(
+        self, result: Any, output: Path, alternatives: Iterator[Path] | None = None,
+        *, previous_output: Path | None = None,
+    ) -> Any:
+        """Publish only the final drawing, keeping diagnostics in the process store."""
         work_output = Path(result.output)
         evidence_dir = work_output.parent / f"{work_output.stem}.cad-work"
         # A drawing that passed verification has no evidence folder left (the
         # pipeline removes its DXF copies and the then-empty folder).
         result.work_evidence_dir = evidence_dir if evidence_dir.is_dir() else None
-        output.parent.mkdir(parents=True, exist_ok=True)
-        staged = output.with_name(f".{output.name}.{self._run_id}.publish")
-        if staged.exists():
-            staged.unlink()
-        shutil.copy2(result.output, staged)
-        # Windows 上用户正在看上一版成品（AutoCAD、预览开着）时改名会被拒：等一会儿再试，一共等十几秒。
-        replace_file(staged, output)
-        result.output = output
-        # Companion reports stay in the process store, but their output link
-        # must point at the published user deliverable rather than the private
-        # staging copy used by the pipeline.
-        for report_path in (Path(result.manifest), Path(result.report)):
-            try:
-                payload = json.loads(report_path.read_text(encoding="utf-8"))
-                if isinstance(payload, dict):
-                    payload["output"] = str(output)
-                    report_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-            except (OSError, ValueError, TypeError):
-                pass
+        result.output = _publish_drawing(work_output, output, alternatives, previous_output=previous_output)
+        _update_output_links(result.output, [Path(result.manifest), Path(result.report)], getattr(result, "summary", None))
         return result
 
     def _write_checkpoint(self, entries: Mapping[str, Any]) -> None:
@@ -551,12 +625,8 @@ class CadTaskRunner(BaseTaskRunner):
                 if source_numbers and any(number not in translated_stem for number in source_numbers):
                     translated_stem = source.stem
                 base_output = self._publication_dir / relative.parent / f"{translated_stem}_{target_label}{source.suffix.lower()}"
-                output = base_output
-                collision_index = 2
-                while output in used_outputs or output.exists():
-                    output = base_output.with_name(f"{base_output.stem}_{collision_index}{base_output.suffix}")
-                    collision_index += 1
-                used_outputs.add(output)
+                candidates = _output_candidates(base_output, used_outputs)
+                output = next(candidates)
                 source_key = str(source.resolve())
                 source_hash = self._source_hash(source)
                 prior = previous_files.get(source_key) if isinstance(previous_files, dict) else None
@@ -564,8 +634,7 @@ class CadTaskRunner(BaseTaskRunner):
                     prior_output = Path(str(prior.get("output_path") or ""))
                     prior_manifest = Path(str(prior.get("manifest_path") or ""))
                     if prior_output.is_file() and prior_manifest.is_file():
-                        output.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(prior_output, output)
+                        output = _publish_drawing(prior_output, output, candidates)
                         write_translation_metadata(
                             output,
                             build_translation_metadata(
@@ -600,6 +669,11 @@ class CadTaskRunner(BaseTaskRunner):
                                 if target.resolve() != old.resolve():
                                     shutil.copy2(old, target)
                                 copied_paths[key] = str(target)
+                        _update_output_links(
+                            output,
+                            [Path(copied_paths[k]) for k in ("manifest_path", "report_path") if k in copied_paths],
+                            Path(copied_paths["summary_path"]) if copied_paths.get("summary_path") else None,
+                        )
                         # 空字符串变成 Path("") 就是当前目录：在应用里可能是 /，会把整个磁盘复制过来。
                         recorded_evidence = str(prior.get("work_evidence_dir") or "")
                         old_evidence = Path(recorded_evidence) if recorded_evidence else None
@@ -667,7 +741,7 @@ class CadTaskRunner(BaseTaskRunner):
                     glossary=self._glossary,
                     stop_requested=self._stop_event.is_set,
                 )
-                    result = self._publish_result(result, output)
+                    result = self._publish_result(result, output, candidates)
                     metadata = build_translation_metadata(
                         surface="cad",
                         source_path=source,

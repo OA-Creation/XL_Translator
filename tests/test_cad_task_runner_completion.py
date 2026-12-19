@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import errno
 import json
 import threading
 import time
 from types import SimpleNamespace
 from pathlib import Path
 
+import pytest
+
+from core.formats.cad import cad_task_runner
 from core.formats.cad.cad_task_runner import CAD_PAUSED_IN_FILE_STATUS, CadTaskRunner
 from core.formats.cad.cad_translation import CadPipelineOptions
 import core.process_artifacts as process_artifacts
@@ -361,3 +365,94 @@ def test_cad_runner_reports_kept_texts_next_to_translated(tmp_path, monkeypatch)
     assert done.kpi["translated_entities"] == 1
     assert done.kpi["kept_entities"] == 1
     assert done.file_results[0]["stats"]["kept_units"] == 1
+
+
+def test_cad_publish_preserves_drawings_created_during_translation(tmp_path, monkeypatch):
+    monkeypatch.setattr(process_artifacts, "APP_DATA_DIR", tmp_path / "app-data")
+    source = tmp_path / "A.dxf"
+    source.write_text("0\nTEXT\n1\n门\n", encoding="utf-8")
+    folder = tmp_path / "results"
+    folder.mkdir()
+    existing = folder / "A_英文.dxf"
+    existing.write_bytes(b"existing")
+    late = folder / "A_英文_2.dxf"
+
+    def translate(texts, glossary):
+        late.write_bytes(b"another drawing")
+        return {"门": "Door"}
+
+    runner = CadTaskRunner(
+        files=[SimpleNamespace(path=source, name=source.name, format="dxf")],
+        source_root=tmp_path, output_dir=folder, converter=_Converter(),
+        translator=translate, options=CadPipelineOptions(source_lang="zh", target_lang="en"),
+    )
+    done = next(msg for msg in _run(runner) if hasattr(msg, "file_results"))
+    assert existing.read_bytes() == b"existing"
+    assert late.read_bytes() == b"another drawing"
+    final = folder / "A_英文_3.dxf"
+    assert set(folder.iterdir()) == {existing, late, final}
+    item = done.file_results[0]
+    assert item["output_path"] == str(final)
+    assert final.read_bytes().splitlines() == [b"0", b"TEXT", b"1", b"Door"]
+    for key in ("manifest_path", "report_path"):
+        assert json.loads(Path(item[key]).read_text(encoding="utf-8"))["output"] == str(final)
+    assert f"- 输出：`{final.name}`" in Path(item["summary_path"]).read_text(encoding="utf-8")
+    assert str(final) in Path(done.summary_path).read_text(encoding="utf-8")
+    checkpoint = json.loads(Path(done.checkpoint_path).read_text(encoding="utf-8"))
+    assert checkpoint["files"][str(source.resolve())]["output_path"] == str(final)
+
+    # 续译复制旧成品时，在最后一步才有同名文件出现，旧报告也不能被改写。
+    resumed_folder = tmp_path / "resumed"
+    occupied = resumed_folder / existing.name
+    publish = cad_task_runner._publish_new
+
+    def race(staged, target):
+        if target == occupied:
+            occupied.write_bytes(b"other")
+        publish(staged, target)
+
+    monkeypatch.setattr(cad_task_runner, "_publish_new", race)
+    resumed = CadTaskRunner(
+        files=[SimpleNamespace(path=source, name=source.name, format="dxf")],
+        source_root=tmp_path, output_dir=resumed_folder, resume_output_dir=folder,
+        converter=_Converter(), translator=translate,
+        options=CadPipelineOptions(source_lang="zh", target_lang="en"),
+    )
+    copied = next(msg for msg in _run(resumed) if hasattr(msg, "file_results")).file_results[0]
+    assert copied["resumed"]
+    assert occupied.read_bytes() == b"other"
+    actual = resumed_folder / late.name
+    assert copied["output_path"] == str(actual)
+    assert actual.read_bytes() == final.read_bytes()
+    assert json.loads(Path(copied["report_path"]).read_text(encoding="utf-8"))["output"] == str(actual)
+    assert json.loads(Path(item["report_path"]).read_text(encoding="utf-8"))["output"] == str(final)
+    assert f"- 输出：`{actual.name}`" in Path(copied["summary_path"]).read_text(encoding="utf-8")
+
+
+def test_cad_publish_exclusive_fallback_and_failure_cleanup(tmp_path, monkeypatch):
+    def unsupported(*args):
+        raise OSError(errno.ENOTSUP, "no hard links")
+
+    monkeypatch.setattr(cad_task_runner, "os", SimpleNamespace(name="posix", link=unsupported, fstat=cad_task_runner.os.fstat, path=cad_task_runner.os.path))
+    work = tmp_path / "work.dwg"
+    work.write_bytes(b"translated")
+    target = tmp_path / "out" / "plan.dwg"
+    target.parent.mkdir()
+    target.write_bytes(b"other")
+    published = cad_task_runner._publish_drawing(work, target)
+    assert target.read_bytes() == b"other"
+    assert published.name == "plan_2.dwg"
+    assert published.read_bytes() == work.read_bytes()
+
+    copy = cad_task_runner.shutil.copyfileobj
+
+    def fail(src, dst, *args, **kwargs):
+        if Path(dst.name).suffix == ".publish":
+            return copy(src, dst, *args, **kwargs)
+        dst.write(b"partial")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cad_task_runner.shutil, "copyfileobj", fail)
+    with pytest.raises(OSError, match="disk full"):
+        cad_task_runner._publish_drawing(work, target)
+    assert set(target.parent.iterdir()) == {target, published}
