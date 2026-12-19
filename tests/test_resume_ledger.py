@@ -18,10 +18,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
 from core.api_config_check import ApiConfigCheckResult
+from core.language_preflight import TranslationLanguageResult
 from core.translation_core import resume_ledger
 from core.translation_core.resume_ledger import LedgerWriter, ReplayEngine, fingerprint, load, term_signature
 from tests.app_data_isolation import IsolatedAppDataTestCase
@@ -188,6 +190,50 @@ def test_replay_engine_hands_back_answers_in_order_and_records_new_ones(tmp_path
     assert calls[-1] == ["a"]
 
 
+@pytest.mark.parametrize("auto", [False, True])
+def test_replay_survives_three_interruptions_before_finals(tmp_path: Path, auto: bool) -> None:
+    calls: list[list[str]] = []
+
+    class Inner:
+        def __init__(self):
+            self.marked_translations = {}
+
+        def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+            calls.append(list(texts))
+            self.marked_translations.update({text: (text, len(calls)) for text in texts})
+            return {text: f"{text}-{len(calls)}" for text in texts}
+
+        def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
+            answers = self.translate_batch(texts, target_lang, system_prompt)
+            return [
+                TranslationLanguageResult(text, value, source_lang="fr", target_lang=target_lang, tm_eligible=text == "a")
+                for text, value in answers.items()
+            ]
+
+    previous = None
+    paths = []
+    # 前三轮都在定稿前退出，下一轮只读紧邻的上一份账本。
+    for index, texts in enumerate((["a"], ["a", "b"], ["a", "b", "c"], ["a", "b", "c"])):
+        path = tmp_path / str(index) / resume_ledger.LEDGER_NAME
+        paths.append(path)
+        writer = LedgerWriter(path)
+        writer.file("*", 3)
+        engine = ReplayEngine(Inner(), fp="f", replay=previous, writer=writer)
+        translate = engine.translate_batch_with_sources if auto else engine.translate_batch
+        translate(texts, "en", "p")
+        if index >= 2:
+            translate(["a"], "en", "p")  # 第三轮重翻，第四轮应依次回放两版。
+        previous = load([path])
+
+    assert calls == [["a"], ["b"], ["c"], ["a"]]
+    assert resume_ledger.file_progress(paths[1]) == {"*": (3, 2)}
+    assert previous is not None
+    for version in (1, 4):
+        assert previous.take("f", "a") == (f"a-{version}", ("a", version), "fr" if auto else "", auto)
+    assert previous.take("f", "a") is None
+    assert previous.take("f", "b") == ("b-2", ("b", 2), "fr" if auto else "", False)
+
+
 def test_replay_engine_gives_answers_back_when_the_request_fails(tmp_path: Path) -> None:
     path = tmp_path / resume_ledger.LEDGER_NAME
     LedgerWriter(path).answer("f", "a", "A")
@@ -197,11 +243,11 @@ def test_replay_engine_gives_answers_back_when_the_request_fails(tmp_path: Path)
             raise RuntimeError("断网")
 
     replay = load([path])
-    engine = ReplayEngine(Broken(), fp="f", replay=replay, writer=None)
-    try:
+    next_path = tmp_path / "next" / resume_ledger.LEDGER_NAME
+    engine = ReplayEngine(Broken(), fp="f", replay=replay, writer=LedgerWriter(next_path))
+    with pytest.raises(RuntimeError, match="断网"):
         engine.translate_batch(["a", "b"], "en", "p")
-    except RuntimeError:
-        pass
+    assert not next_path.exists()
     assert replay.take("f", "a") == ("A", None, "", False)
 
 
@@ -290,8 +336,6 @@ def test_resumed_finals_keep_marks_and_follow_terms() -> None:
 
 
 def test_replay_with_sources_keeps_order_and_language(tmp_path: Path) -> None:
-    from core.language_preflight import TranslationLanguageResult
-
     path = tmp_path / resume_ledger.LEDGER_NAME
     LedgerWriter(path).answer("f", "b", "B", lang="fr", eligible=True)
 
