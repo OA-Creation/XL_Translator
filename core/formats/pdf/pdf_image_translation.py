@@ -45,6 +45,7 @@ from config import (
 from core.prompt_cache import carry_meter
 from core import bilingual_writer
 from core.safe_filename import clean_filename_fragment
+from core.staged_output import staged_output
 from core.output_dir_names import is_generated_output_dir_name, is_under_generated_output_dir
 from core.formats.pdf.pdf_page_content_scale import content_scale, is_content_shrunk
 from core.source_layout import SourceLayout
@@ -4296,16 +4297,9 @@ class PdfImageTranslationRunner(
         try:
             # 和 PDF 装配同一条纪律：先写同目录的临时文件，写成功再原子替换。
             # 重新生成失败时，上一版译图必须原样留在磁盘上。
-            temp_path = output_path.with_name(f".{output_path.name}.building")
-            try:
+            with staged_output(output_path.parent, ".building") as temp_path:
                 shutil.copy2(source_path, temp_path)
-            except BaseException:
-                try:
-                    temp_path.unlink(missing_ok=True)
-                except Exception as cleanup_exc:  # noqa: BLE001 - 不改变原始错误。
-                    logger.debug(f"[PDF] 清理未完成的译图临时文件失败：{temp_path}：{cleanup_exc!r}")
-                raise
-            os.replace(temp_path, output_path)
+                os.replace(temp_path, output_path)
             with self._page_status_lock:
                 self._assembled_page_maps[str(record.source_path)] = {
                     "output_page_count": 1,
@@ -5194,149 +5188,142 @@ class PdfImageTranslationRunner(
         # 缺失、磁盘写满、模型不可用导致的重生成半途而废）时，上一次已经交付的
         # 高清/压缩 PDF 必须原样留在磁盘上：单页重新生成不该有机会把整份 PDF 弄丢，
         # 也不该在原地留下一个写了一半的坏文件。
-        temp_pdf = output_pdf.with_name(f".{output_pdf.name}.building")
-        out_doc = pdfium.PdfDocument.new()
-        # 大幅面页矢量直传要从「复制到输出目录的源 PDF」按需打开一次，而不是
-        # 每页都开一次；大多数文件根本没有大幅面页，绝大多数情况下这个文档
-        # 永远不会被打开。
-        source_doc = None
-        # 有页是整页导入的（矢量页）：pdfium 每导入一页都把它用到的字体复制一份，存完要合并。
-        vector_imported = False
-        # 追踪装订后每一页在输出 PDF 中的 0 起页码索引（兼容 ROUTE_WORD 变页数段导致的偏移）。
-        page_output_indices: dict[int, int] = {}
-        # 转 Word 段在输出里占的「起始页（0 起）、页数」：双语对照按段配对原文页和译文页。
-        segment_output_ranges: dict[int, tuple[int, int]] = {}
-        output_page_count = 0
-        try:
-            with tempfile.TemporaryDirectory(prefix="xl-translator-pdf-") as tmp_dir:
-                temp_dir = Path(tmp_dir)
-                done_segments = {int(item["segment"]): item for item in record.word_segments
-                                 if item.get("status") == "done" and item.get("pdf_path")
-                                 and Path(item["pdf_path"]).exists()}
-                imported_segments: set[int] = set()
-                for page in sorted(record.pages, key=lambda item: item.page_number):
-                    if page.word_status == "done" and page.word_segment in done_segments:
-                        # 转 Word 翻译的正文段：整段转回的 PDF 在段首一次拼进来，页数可能和
-                        # 原文不同（中文通常更短）；段内其余页不再单独处理。
-                        if page.word_segment not in imported_segments:
-                            imported_segments.add(page.word_segment)
-                            seg_info = done_segments[page.word_segment]
-                            seg_doc = _open_pdf_document(Path(seg_info["pdf_path"]))
-                            try:
-                                out_doc.import_pages(seg_doc)
-                                try:
-                                    seg_page_count = int(len(seg_doc))
-                                except TypeError:
-                                    seg_page_count = max(
-                                        1,
-                                        int(seg_info.get("last_page", page.page_number))
-                                        - int(seg_info.get("first_page", page.page_number))
-                                        + 1,
-                                    )
-                            finally:
-                                seg_doc.close()
-                            segment_output_ranges[int(page.word_segment)] = (output_page_count, seg_page_count)
-                            output_page_count += seg_page_count
-                            vector_imported = True
-                        continue
-                    if page.babeldoc_status == "done" and page.babeldoc_pdf_path and Path(page.babeldoc_pdf_path).exists():
-                        # 段落重排译好、通过检查的单页：和原位替换一样矢量导入，压缩版也不做有损处理。
-                        babeldoc_doc = _open_pdf_document(Path(page.babeldoc_pdf_path))
-                        try:
-                            out_doc.import_pages(babeldoc_doc, pages=[0])
-                        finally:
-                            babeldoc_doc.close()
-                        page_output_indices[int(page.page_number)] = output_page_count
-                        output_page_count += 1
-                        vector_imported = True
-                        continue
-                    if page.inplace_status == "done" and page.inplace_pdf_path and Path(page.inplace_pdf_path).exists():
-                        # 原位替换或图像重绘数字不一致回退原图覆盖后的单页：矢量、原图数字与水印都在，压缩版不做有损处理。
-                        inplace_doc = _open_pdf_document(Path(page.inplace_pdf_path))
-                        try:
-                            out_doc.import_pages(inplace_doc, pages=[0])
-                        finally:
-                            inplace_doc.close()
-                        page_output_indices[int(page.page_number)] = output_page_count
-                        output_page_count += 1
-                        vector_imported = True
-                        continue
-                    if page.skipped_oversize:
-                        # 装订顺序靠的是这个循环本身按页码顺序、逐页 append——
-                        # 无论这一页是矢量导入还是栅格化图片页，只要在这里按
-                        # 顺序处理，输出页序就和原文档一致，不需要额外记录
-                        # 插入位置。压缩版也走这条分支：大幅面页不能被有损压缩。
-                        if source_doc is None:
-                            source_doc = _open_pdf_document(Path(record.source_copy_path))
-                        out_doc.import_pages(source_doc, pages=[page.page_number - 1])
-                        page_output_indices[int(page.page_number)] = output_page_count
-                        output_page_count += 1
-                        vector_imported = True
-                        continue
-                    if not page.translated_image_path:
-                        raise RuntimeError(f"第 {page.page_number} 页缺少译后页图像")
-                    image_path = Path(page.translated_image_path)
-                    scan_rotation = int(
-                        self._scan_page_rotations.get((str(record.source_path), int(page.page_number)), 0)
-                        or 0
-                    )
-                    if scan_rotation in {90, 180, 270}:
-                        from core.formats.pdf.pdf_vector.classify import restore_scan_image
-
-                        restored_path = temp_dir / f"page_{page.page_number:04d}_restored.png"
-                        with Image.open(image_path) as translated_img:
-                            restore_scan_image(translated_img, scan_rotation).save(restored_path, format="PNG")
-                        image_path = restored_path
-                    if compressed:
-                        try:
-                            image_path = _write_compressed_page_jpeg(
-                                image_path,
-                                temp_dir / f"page_{page.page_number:04d}.jpg",
-                            )
-                        except Exception as exc:  # noqa: BLE001 - fall back per page.
-                            self._log(
-                                "WARN",
-                                f"第 {page.page_number} 页压缩失败，这一页改用高清版："
-                                f"{user_facing_reason(exc, fallback='这一页压缩时出错。')}",
-                            )
-                            image_path = Path(page.translated_image_path)
-                    _append_pdf_image_page(
-                        pdfium,
-                        out_doc,
-                        image_path=image_path,
-                        page_width_pt=page.page_width_pt,
-                        page_height_pt=page.page_height_pt,
-                    )
-                    page_output_indices[int(page.page_number)] = output_page_count
-                    output_page_count += 1
-                out_doc.save(temp_pdf)
-            out_doc.close()
-            out_doc = None
-            if vector_imported:
-                merge_identical_objects(temp_pdf)
-            image_review_info: dict[str, Any] | None = None
-            page_reviews = self._record_page_reviews_for_output(record)
-            if page_reviews:
-                image_review_info, output_page_count = self._apply_image_review_pages(
-                    temp_pdf,
-                    page_reviews,
-                    page_output_indices=page_output_indices,
-                    segment_output_ranges=segment_output_ranges,
-                    output_page_count=output_page_count,
-                )
-        except BaseException:
-            # 半成品不能留在输出目录里：它既不是产物，也会被下一次装配当成旧文件。
+        with staged_output(output_pdf.parent, ".building") as temp_pdf:
+            out_doc = pdfium.PdfDocument.new()
+            # 大幅面页矢量直传要从「复制到输出目录的源 PDF」按需打开一次，而不是
+            # 每页都开一次；大多数文件根本没有大幅面页，绝大多数情况下这个文档
+            # 永远不会被打开。
+            source_doc = None
+            # 有页是整页导入的（矢量页）：pdfium 每导入一页都把它用到的字体复制一份，存完要合并。
+            vector_imported = False
+            # 追踪装订后每一页在输出 PDF 中的 0 起页码索引（兼容 ROUTE_WORD 变页数段导致的偏移）。
+            page_output_indices: dict[int, int] = {}
+            # 转 Word 段在输出里占的「起始页（0 起）、页数」：双语对照按段配对原文页和译文页。
+            segment_output_ranges: dict[int, tuple[int, int]] = {}
+            output_page_count = 0
             try:
-                temp_pdf.unlink(missing_ok=True)
-            except Exception as exc:  # noqa: BLE001 - 清理失败不改变原始错误。
-                logger.debug(f"[PDF] 清理未完成的 PDF 临时文件失败：{temp_pdf}：{exc!r}")
-            raise
-        finally:
-            if source_doc is not None:
-                source_doc.close()
-            if out_doc is not None:
+                with tempfile.TemporaryDirectory(prefix="xl-translator-pdf-") as tmp_dir:
+                    temp_dir = Path(tmp_dir)
+                    done_segments = {int(item["segment"]): item for item in record.word_segments
+                                     if item.get("status") == "done" and item.get("pdf_path")
+                                     and Path(item["pdf_path"]).exists()}
+                    imported_segments: set[int] = set()
+                    for page in sorted(record.pages, key=lambda item: item.page_number):
+                        if page.word_status == "done" and page.word_segment in done_segments:
+                            # 转 Word 翻译的正文段：整段转回的 PDF 在段首一次拼进来，页数可能和
+                            # 原文不同（中文通常更短）；段内其余页不再单独处理。
+                            if page.word_segment not in imported_segments:
+                                imported_segments.add(page.word_segment)
+                                seg_info = done_segments[page.word_segment]
+                                seg_doc = _open_pdf_document(Path(seg_info["pdf_path"]))
+                                try:
+                                    out_doc.import_pages(seg_doc)
+                                    try:
+                                        seg_page_count = int(len(seg_doc))
+                                    except TypeError:
+                                        seg_page_count = max(
+                                            1,
+                                            int(seg_info.get("last_page", page.page_number))
+                                            - int(seg_info.get("first_page", page.page_number))
+                                            + 1,
+                                        )
+                                finally:
+                                    seg_doc.close()
+                                segment_output_ranges[int(page.word_segment)] = (output_page_count, seg_page_count)
+                                output_page_count += seg_page_count
+                                vector_imported = True
+                            continue
+                        if page.babeldoc_status == "done" and page.babeldoc_pdf_path and Path(page.babeldoc_pdf_path).exists():
+                            # 段落重排译好、通过检查的单页：和原位替换一样矢量导入，压缩版也不做有损处理。
+                            babeldoc_doc = _open_pdf_document(Path(page.babeldoc_pdf_path))
+                            try:
+                                out_doc.import_pages(babeldoc_doc, pages=[0])
+                            finally:
+                                babeldoc_doc.close()
+                            page_output_indices[int(page.page_number)] = output_page_count
+                            output_page_count += 1
+                            vector_imported = True
+                            continue
+                        if page.inplace_status == "done" and page.inplace_pdf_path and Path(page.inplace_pdf_path).exists():
+                            # 原位替换或图像重绘数字不一致回退原图覆盖后的单页：矢量、原图数字与水印都在，压缩版不做有损处理。
+                            inplace_doc = _open_pdf_document(Path(page.inplace_pdf_path))
+                            try:
+                                out_doc.import_pages(inplace_doc, pages=[0])
+                            finally:
+                                inplace_doc.close()
+                            page_output_indices[int(page.page_number)] = output_page_count
+                            output_page_count += 1
+                            vector_imported = True
+                            continue
+                        if page.skipped_oversize:
+                            # 装订顺序靠的是这个循环本身按页码顺序、逐页 append——
+                            # 无论这一页是矢量导入还是栅格化图片页，只要在这里按
+                            # 顺序处理，输出页序就和原文档一致，不需要额外记录
+                            # 插入位置。压缩版也走这条分支：大幅面页不能被有损压缩。
+                            if source_doc is None:
+                                source_doc = _open_pdf_document(Path(record.source_copy_path))
+                            out_doc.import_pages(source_doc, pages=[page.page_number - 1])
+                            page_output_indices[int(page.page_number)] = output_page_count
+                            output_page_count += 1
+                            vector_imported = True
+                            continue
+                        if not page.translated_image_path:
+                            raise RuntimeError(f"第 {page.page_number} 页缺少译后页图像")
+                        image_path = Path(page.translated_image_path)
+                        scan_rotation = int(
+                            self._scan_page_rotations.get((str(record.source_path), int(page.page_number)), 0)
+                            or 0
+                        )
+                        if scan_rotation in {90, 180, 270}:
+                            from core.formats.pdf.pdf_vector.classify import restore_scan_image
+
+                            restored_path = temp_dir / f"page_{page.page_number:04d}_restored.png"
+                            with Image.open(image_path) as translated_img:
+                                restore_scan_image(translated_img, scan_rotation).save(restored_path, format="PNG")
+                            image_path = restored_path
+                        if compressed:
+                            try:
+                                image_path = _write_compressed_page_jpeg(
+                                    image_path,
+                                    temp_dir / f"page_{page.page_number:04d}.jpg",
+                                )
+                            except Exception as exc:  # noqa: BLE001 - fall back per page.
+                                self._log(
+                                    "WARN",
+                                    f"第 {page.page_number} 页压缩失败，这一页改用高清版："
+                                    f"{user_facing_reason(exc, fallback='这一页压缩时出错。')}",
+                                )
+                                image_path = Path(page.translated_image_path)
+                        _append_pdf_image_page(
+                            pdfium,
+                            out_doc,
+                            image_path=image_path,
+                            page_width_pt=page.page_width_pt,
+                            page_height_pt=page.page_height_pt,
+                        )
+                        page_output_indices[int(page.page_number)] = output_page_count
+                        output_page_count += 1
+                    out_doc.save(temp_pdf)
                 out_doc.close()
-        os.replace(temp_pdf, output_pdf)
+                out_doc = None
+                if vector_imported:
+                    merge_identical_objects(temp_pdf)
+                image_review_info: dict[str, Any] | None = None
+                page_reviews = self._record_page_reviews_for_output(record)
+                if page_reviews:
+                    image_review_info, output_page_count = self._apply_image_review_pages(
+                        temp_pdf,
+                        page_reviews,
+                        page_output_indices=page_output_indices,
+                        segment_output_ranges=segment_output_ranges,
+                        output_page_count=output_page_count,
+                    )
+            finally:
+                if source_doc is not None:
+                    source_doc.close()
+                if out_doc is not None:
+                    out_doc.close()
+            os.replace(temp_pdf, output_pdf)
         if not compressed:
             if image_review_info is not None:
                 record.__dict__["image_review"] = image_review_info
