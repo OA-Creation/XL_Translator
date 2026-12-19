@@ -4106,7 +4106,7 @@ class PdfImageTranslationRunner(
             if not compressed_built:
                 # 清理放在状态落定之后：这样单页重生成失败要回滚时，磁盘上什么
                 # 都还没被删过（那正是 高-5 的病根，不能为清残留把它请回来）。
-                self._discard_superseded_compressed_pdf(record, prepared)
+                self._discard_superseded_compressed_pdf(record)
             self._log("OK", f"[{record.name}] 已生成高清 PDF：{prepared.translated_pdf_path.name}")
         except _CompressedRebuildFailed:
             raise
@@ -4478,24 +4478,17 @@ class PdfImageTranslationRunner(
                     f"[{record.name}] 双语对照 PDF 未能生成，译文 PDF 不受影响："
                     + user_facing_reason(exc, fallback="拼接原文和译文页面时出错。"),
                 )
-        if built:
+        if built or not record.bilingual_pdf_path:
             return
-        stale_paths = {target} if target is not None else set()
-        if record.bilingual_pdf_path:
-            stale_paths.add(Path(record.bilingual_pdf_path))
+        path = Path(record.bilingual_pdf_path)
         record.bilingual_pdf_path = ""
-        for path in stale_paths:
-            try:
-                if path.is_file():
-                    path.unlink()
-            except Exception as exc:  # noqa: BLE001 - 清理失败不该影响已交付的高清版。
-                logger.debug(f"[PDF] 清除被取代的双语对照 PDF 失败：{path}：{exc!r}")
+        try:
+            if path.is_file():
+                path.unlink()
+        except Exception as exc:  # noqa: BLE001 - 清理失败不该影响已交付的高清版。
+            logger.debug(f"[PDF] 清除被取代的双语对照 PDF 失败：{path}：{exc!r}")
 
-    def _discard_superseded_compressed_pdf(
-        self,
-        record: PdfFileRecord,
-        prepared: _PreparedPdfFile,
-    ) -> None:
+    def _discard_superseded_compressed_pdf(self, record: PdfFileRecord) -> None:
         """本轮没有产出压缩版时，把上一轮留下的那份清掉。
 
         终态任务的单页重生成是事务化的：旧产物不再被预先删除，而是等新产物写成
@@ -4503,22 +4496,21 @@ class PdfImageTranslationRunner(
         者压缩装配失败时，磁盘上那份旧压缩 PDF 内容还停在重生成之前，却仍然挂在
         ``record.compressed_pdf_path`` 上被当成本任务的当前产物给用户下载。
         """
-        stale_paths = {prepared.compressed_pdf_path}
-        if record.compressed_pdf_path:
-            stale_paths.add(Path(record.compressed_pdf_path))
-        record.compressed_pdf_path = ""
         record.compressed_pdf_size_bytes = 0
-        for path in stale_paths:
-            try:
-                if path.is_file():
-                    path.unlink()
-            except Exception as exc:  # noqa: BLE001 - 清理失败不该影响已交付的高清版。
-                logger.debug(f"[PDF] 清除被取代的压缩 PDF 失败：{path}：{exc!r}")
-                self._log(
-                    "WARN",
-                    f"[{record.name}] 清除上一版压缩 PDF 失败：{path.name}："
-                    + user_facing_reason(exc, fallback="文件可能正被其他程序打开。"),
-                )
+        if not record.compressed_pdf_path:
+            return
+        path = Path(record.compressed_pdf_path)
+        record.compressed_pdf_path = ""
+        try:
+            if path.is_file():
+                path.unlink()
+        except Exception as exc:  # noqa: BLE001 - 清理失败不该影响已交付的高清版。
+            logger.debug(f"[PDF] 清除被取代的压缩 PDF 失败：{path}：{exc!r}")
+            self._log(
+                "WARN",
+                f"[{record.name}] 清除上一版压缩 PDF 失败：{path.name}："
+                + user_facing_reason(exc, fallback="文件可能正被其他程序打开。"),
+            )
 
     def _discard_superseded_translated_image(
         self,
@@ -4549,12 +4541,16 @@ class PdfImageTranslationRunner(
     def _clear_generated_pdf_outputs(self, prepared_files: list[_PreparedPdfFile]) -> None:
         for prepared in prepared_files:
             record = prepared.record
-            paths = [prepared.translated_pdf_path, prepared.compressed_pdf_path]
-            if prepared.bilingual_pdf_path is not None:
-                paths.append(prepared.bilingual_pdf_path)
-            if record.translated_image_path:
-                paths.append(Path(record.translated_image_path))
-            for path in paths:
+            # 预定路径可能已被其他文件占用，只清理任务实际写出并登记的产物。
+            for output in (
+                record.translated_pdf_path,
+                record.compressed_pdf_path,
+                record.bilingual_pdf_path,
+                record.translated_image_path,
+            ):
+                if not output:
+                    continue
+                path = Path(output)
                 try:
                     if path.exists():
                         path.unlink()
