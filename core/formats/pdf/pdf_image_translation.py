@@ -135,6 +135,7 @@ from core.task_runner import (
 from core.process_artifacts import ProcessArtifacts, find_process_dirs
 from settings import AppSettings, provider_key_overrides  # noqa: F401
 from core.parse_cache import task_scope
+from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
 from core.formats.pdf.pdf_parse_cache import render_page_png
 from core.formats.pdf.pdf_shared_objects import merge_identical_objects
@@ -945,6 +946,7 @@ def resolve_translated_pdf_output_paths(
     settings: AppSettings,
     *,
     app_managed: bool,
+    assigned: set[Path] | None = None,
 ) -> tuple[Path, Path, Path]:
     """高清、压缩、双语对照三份 PDF 的路径，三份共用一个修订号（``_R2``）。"""
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -968,36 +970,38 @@ def resolve_translated_pdf_output_paths(
         settings,
         variant_label=BILINGUAL_VARIANT_LABEL,
     )
-    bases = (high_base, compressed_base, bilingual_base)
-    stems = tuple(base.stem for base in bases)
-    suffix = high_base.suffix
+    bases: tuple[Path, ...] = (high_base, compressed_base, bilingual_base)
+    if getattr(settings.pdf, "also_save_word", False):
+        bases += (high_base.with_suffix(".docx"),)
 
     if app_managed:
-        # Migrate the former primary name once: keep the old `_高清` artifact as
-        # a revision, then let the new suffix-free primary name be created.
+        # 仅迁移旧版「高清」名称。现有成品保留原名，新文件整组加修订号。
         legacy_high = target_dir / translated_pdf_base_name(
             source_pdf_name, target_lang, settings, variant_label="高清"
         )
-        if legacy_high.exists() and not high_base.exists():
+        if legacy_high.is_file() and not legacy_high.is_symlink() and not high_base.exists():
             legacy_r1 = legacy_high.with_name(f"{legacy_high.stem}_R1{legacy_high.suffix}")
-            if not legacy_r1.exists():
-                legacy_high.rename(legacy_r1)
-        for base_path in bases:
-            if base_path.exists():
-                r1_path = base_path.with_name(f"{base_path.stem}_R1{base_path.suffix}")
-                if not r1_path.exists():
-                    base_path.rename(r1_path)
+            if publish_pdf_set({legacy_high: legacy_r1}):
+                legacy_high.unlink()
 
-    if not any(base.exists() for base in bases):
-        has_revisions = any(_has_revision_files(target_dir, stem, suffix) for stem in stems)
-        if not has_revisions:
-            return high_base, compressed_base, bilingual_base
+    def occupied(path: Path) -> bool:
+        return (assigned is not None and path in assigned) or os.path.lexists(path)
 
-    next_revision = max(_next_revision_number(target_dir, stem, suffix) for stem in stems)
-    high, compressed, bilingual = (
-        base.with_name(f"{base.stem}_R{next_revision}{base.suffix}") for base in bases
-    )
-    return high, compressed, bilingual
+    revision = 0
+    if any(map(occupied, bases)) or any(
+        _has_revision_files(target_dir, base.stem, base.suffix) for base in bases
+    ):
+        revision = max(_next_revision_number(target_dir, base.stem, base.suffix) for base in bases)
+    while True:
+        paths = tuple(
+            base.with_name(f"{base.stem}_R{revision}{base.suffix}") if revision else base
+            for base in bases
+        )
+        if not any(map(occupied, paths)):
+            if assigned is not None:
+                assigned.update(paths)
+            return paths[0], paths[1], paths[2]
+        revision += 1
 
 
 def translated_image_base_name(
@@ -1851,6 +1855,7 @@ class PdfImageTranslationRunner(
         self._result_patch: dict[str, Any] = {}
         self._output_name_engine = None
         self._output_name_engine_failed = False
+        self._assigned_pdf_outputs: set[Path] = set()
         self._translated_pdf_names: dict[str, str] = {}
         # 翻译方式（Beta 分支，见 core.pdf_routes）：每份 PDF 读文件时的判断，以及
         # 「没有设置图像翻译模型」——翻译方式不是整页图像翻译时任务照样能跑，只是
@@ -3304,8 +3309,10 @@ class PdfImageTranslationRunner(
             self._settings.pdf.target_lang,
             self._settings,
             app_managed=app_managed,
+            assigned=self._assigned_pdf_outputs if item.source_type != SOURCE_TYPE_IMAGE else None,
         )
         return _PreparedPdfFile(
+            output_source_name=output_source_name,
             item=item,
             relative_pdf=relative_pdf,
             record=record,
@@ -4016,68 +4023,14 @@ class PdfImageTranslationRunner(
         if self._failed_because_text_requests_all_failed(record):
             return
         try:
-            self._assemble_translated_pdf(record, prepared.translated_pdf_path)
-            metadata = build_translation_metadata(
-                surface="pdf",
-                source_path=record.source_path,
-                target_lang=self._settings.pdf.target_lang,
-                source_lang=getattr(self._settings, "source_lang", "auto"),
-                parameters=metadata_parameters(self._settings, "pdf"),
-                output_mode=getattr(self._settings.pdf_output, "output_mode", DEFAULT_OUTPUT_MODE),
-                fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
-            )
-            if not write_translation_metadata(prepared.translated_pdf_path, metadata):
-                logger.debug("PDF 输出不支持写入 XL_Translator 文件属性：%s", prepared.translated_pdf_path)
-            record.translated_pdf_path = str(prepared.translated_pdf_path)
-            self._save_word_copy(record, prepared)
-            record.high_quality_pdf_size_bytes = _safe_file_size(prepared.translated_pdf_path)
-            # 这一轮重新装配，上一轮的压缩结论（成功路径与失败原因）全部作废：
-            # 单页重生成不再预删旧产物，不在这里显式收口的话，旧压缩版会连同旧的
-            # compression_error 一起被当成本轮的结果继续挂在记录上。
-            compressed_built = False
             had_compressed = bool(record.compressed_pdf_path)
-            record.compression_error = ""
-            want_compressed = self._settings.pdf.generate_compressed_pdf or (
-                keep_compressed_output and had_compressed
-            )
-            # 压缩版只对栅格页图做有损压缩；原位替换、段落重排、转 Word 等矢量导入的页
-            # 原样搬过去。整份没有一张栅格页图时，压缩版和高清版一样大，生成了只是多一份
-            # 重复文件——直接不做（旧的压缩版随后照常清掉）。
-            compression_pointless = want_compressed and not _record_has_raster_pages(record)
-            if compression_pointless:
-                self._log(
-                    "INFO",
-                    f"[{record.name}] 全部页面都是矢量页，压缩不会变小，不另生成压缩 PDF",
-                )
-            elif want_compressed:
-                try:
-                    self._assemble_translated_pdf(
-                        record,
-                        prepared.compressed_pdf_path,
-                        compressed=True,
-                    )
-                    if not write_translation_metadata(prepared.compressed_pdf_path, metadata):
-                        logger.debug("PDF 压缩输出不支持写入 XL_Translator 文件属性：%s", prepared.compressed_pdf_path)
-                    record.compressed_pdf_path = str(prepared.compressed_pdf_path)
-                    record.compressed_pdf_size_bytes = _safe_file_size(
-                        prepared.compressed_pdf_path
-                    )
-                    compressed_built = True
-                    self._log(
-                        "OK",
-                        f"[{record.name}] 已生成压缩 PDF：{prepared.compressed_pdf_path.name}",
-                    )
-                except Exception as exc:  # noqa: BLE001 - compressed output is optional.
-                    logger.debug(f"[PDF] 压缩 PDF 生成失败原始错误：{exc!r}")
-                    record.compression_error = user_facing_reason(
-                        exc,
-                        fallback="压缩版 PDF 未能生成，高清版不受影响。",
-                    )
-                    self._log(
-                        "WARN",
-                        f"[{record.name}] 压缩 PDF 生成失败，已保留高清版："
-                        f"{record.compression_error}",
-                    )
+            existing_set = bool(record.translated_pdf_path or had_compressed or record.bilingual_pdf_path)
+            bilingual_pages = 0
+            if existing_set:
+                # 单页重生成和换回沿用已登记的成品及原有回滚流程。
+                compressed_built, compression_pointless = self._build_pdf_set(prepared, keep_compressed_output)
+            else:
+                compressed_built, compression_pointless, bilingual_pages = self._deliver_new_pdf_set(prepared)
             if _record_is_fully_skipped_oversize(record):
                 # 产物只是源文件的原样副本，一个字都没翻。这种情况下报
                 # 「翻译完成」是在骗用户，必须直说。
@@ -4103,11 +4056,18 @@ class PdfImageTranslationRunner(
                     record.compression_error = "压缩版 PDF 未能重新生成。"
                 raise _CompressedRebuildFailed(record.compression_error)
             # 双语版不在换回的备份中，确定无需回滚后才能覆盖或清除旧版。
-            self._write_bilingual_pdf(record, prepared)
+            if existing_set:
+                bilingual_pages = self._write_bilingual_pdf(record, prepared)
             if not compressed_built:
                 # 清理放在状态落定之后：这样单页重生成失败要回滚时，磁盘上什么
                 # 都还没被删过（那正是 高-5 的病根，不能为清残留把它请回来）。
                 self._discard_superseded_compressed_pdf(record)
+            if record.translated_docx_path:
+                self._log("OK", f"[{record.name}] 另存了一份 Word：{Path(record.translated_docx_path).name}")
+            if compressed_built:
+                self._log("OK", f"[{record.name}] 已生成压缩 PDF：{prepared.compressed_pdf_path.name}")
+            if record.bilingual_pdf_path:
+                self._log("OK", f"[{record.name}] 已生成双语对照 PDF（{bilingual_pages} 页）：{Path(record.bilingual_pdf_path).name}")
             self._log("OK", f"[{record.name}] 已生成高清 PDF：{prepared.translated_pdf_path.name}")
         except _CompressedRebuildFailed:
             raise
@@ -4116,6 +4076,113 @@ class PdfImageTranslationRunner(
             logger.debug(f"[PDF] PDF 合成失败原始错误：{exc!r}")
             record.error = f"生成 PDF 失败：{user_facing_reason(exc, fallback='已翻译的页面未能合成 PDF。')}"
             self._log("ERROR", f"[{record.name}] {record.error}")
+
+    def _deliver_new_pdf_set(self, prepared: _PreparedPdfFile) -> tuple[bool, bool, int]:
+        # 先在私有目录完成装配和元数据写入，避免任何步骤替换用户目录里的同名文件。
+        record = prepared.record
+        parent = prepared.translated_pdf_path.parent
+        with tempfile.TemporaryDirectory(dir=parent, prefix=".pdf-") as directory:
+            stage = Path(directory)
+            staged = copy.copy(prepared)
+            staged.record = copy.copy(record)
+            staged.record.translated_docx_path = ""
+            staged.translated_pdf_path = stage / prepared.translated_pdf_path.name
+            staged.compressed_pdf_path = stage / prepared.compressed_pdf_path.name
+            if prepared.bilingual_pdf_path:
+                staged.bilingual_pdf_path = stage / prepared.bilingual_pdf_path.name
+            compressed_built, compression_pointless = self._build_pdf_set(staged, False)
+            bilingual_pages = self._write_bilingual_pdf(staged.record, staged)
+            while True:
+                targets = {
+                    "translated_pdf_path": prepared.translated_pdf_path,
+                    "compressed_pdf_path": prepared.compressed_pdf_path,
+                    "bilingual_pdf_path": prepared.bilingual_pdf_path,
+                    "translated_docx_path": prepared.translated_pdf_path.with_suffix(".docx"),
+                }
+                outputs = {
+                    Path(getattr(staged.record, key)): target
+                    for key, target in targets.items() if target and getattr(staged.record, key)
+                }
+                if publish_pdf_set(outputs):
+                    for key, target in targets.items():
+                        setattr(record, key, str(target) if getattr(staged.record, key) else "")
+                    record.high_quality_pdf_size_bytes = staged.record.high_quality_pdf_size_bytes
+                    record.compressed_pdf_size_bytes = staged.record.compressed_pdf_size_bytes
+                    record.compression_error = staged.record.compression_error
+                    if "image_review" in vars(staged.record):
+                        vars(record)["image_review"] = vars(staged.record)["image_review"]
+                    else:
+                        vars(record).pop("image_review", None)
+                    return compressed_built, compression_pointless, bilingual_pages
+                prepared.translated_pdf_path, prepared.compressed_pdf_path, prepared.bilingual_pdf_path = (
+                    resolve_translated_pdf_output_paths(
+                        parent, prepared.output_source_name or prepared.item.path.name,
+                        self._settings.pdf.target_lang, self._settings,
+                        app_managed=False, assigned=self._assigned_pdf_outputs,
+                    )
+                )
+
+    def _build_pdf_set(self, prepared: _PreparedPdfFile, keep_compressed_output: bool) -> tuple[bool, bool]:
+        record = prepared.record
+        self._assemble_translated_pdf(record, prepared.translated_pdf_path)
+        metadata = build_translation_metadata(
+            surface="pdf",
+            source_path=record.source_path,
+            target_lang=self._settings.pdf.target_lang,
+            source_lang=getattr(self._settings, "source_lang", "auto"),
+            parameters=metadata_parameters(self._settings, "pdf"),
+            output_mode=getattr(self._settings.pdf_output, "output_mode", DEFAULT_OUTPUT_MODE),
+            fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
+        )
+        if not write_translation_metadata(prepared.translated_pdf_path, metadata):
+            logger.debug("PDF 输出不支持写入 XL_Translator 文件属性：%s", prepared.translated_pdf_path)
+        record.translated_pdf_path = str(prepared.translated_pdf_path)
+        self._save_word_copy(record, prepared)
+        record.high_quality_pdf_size_bytes = _safe_file_size(prepared.translated_pdf_path)
+        # 这一轮重新装配，上一轮的压缩结论（成功路径与失败原因）全部作废：
+        # 单页重生成不再预删旧产物，不在这里显式收口的话，旧压缩版会连同旧的
+        # compression_error 一起被当成本轮的结果继续挂在记录上。
+        compressed_built = False
+        had_compressed = bool(record.compressed_pdf_path)
+        record.compression_error = ""
+        want_compressed = self._settings.pdf.generate_compressed_pdf or (
+            keep_compressed_output and had_compressed
+        )
+        # 压缩版只对栅格页图做有损压缩；原位替换、段落重排、转 Word 等矢量导入的页
+        # 原样搬过去。整份没有一张栅格页图时，压缩版和高清版一样大，生成了只是多一份
+        # 重复文件——直接不做（旧的压缩版随后照常清掉）。
+        compression_pointless = want_compressed and not _record_has_raster_pages(record)
+        if compression_pointless:
+            self._log(
+                "INFO",
+                f"[{record.name}] 全部页面都是矢量页，压缩不会变小，不另生成压缩 PDF",
+            )
+        elif want_compressed:
+            try:
+                self._assemble_translated_pdf(
+                    record,
+                    prepared.compressed_pdf_path,
+                    compressed=True,
+                )
+                if not write_translation_metadata(prepared.compressed_pdf_path, metadata):
+                    logger.debug("PDF 压缩输出不支持写入 XL_Translator 文件属性：%s", prepared.compressed_pdf_path)
+                record.compressed_pdf_path = str(prepared.compressed_pdf_path)
+                record.compressed_pdf_size_bytes = _safe_file_size(
+                    prepared.compressed_pdf_path
+                )
+                compressed_built = True
+            except Exception as exc:  # noqa: BLE001 - compressed output is optional.
+                logger.debug(f"[PDF] 压缩 PDF 生成失败原始错误：{exc!r}")
+                record.compression_error = user_facing_reason(
+                    exc,
+                    fallback="压缩版 PDF 未能生成，高清版不受影响。",
+                )
+                self._log(
+                    "WARN",
+                    f"[{record.name}] 压缩 PDF 生成失败，已保留高清版："
+                    f"{record.compression_error}",
+                )
+        return compressed_built, compression_pointless
 
     def _terms_result(self) -> dict[str, Any]:
         """任务详情里的「记忆库」一节：转 Word 的各段正文 + 原位替换的各页 + 段落重排接统一核心的页，合成一份。"""
@@ -4434,7 +4501,7 @@ class PdfImageTranslationRunner(
         """停止时这份文件能不能装配：每页都跑完了，原位替换的页也都做过了。"""
         return self._record_has_all_pages_finished(record) and not _pending_inplace_page_count(record)
 
-    def _write_bilingual_pdf(self, record: PdfFileRecord, prepared: _PreparedPdfFile) -> None:
+    def _write_bilingual_pdf(self, record: PdfFileRecord, prepared: _PreparedPdfFile) -> int:
         """双语对照：高清版装配好之后，原文页和译文页并排拼成一页另存一份。
 
         只读两份成品（输出目录里的源 PDF 副本、刚写好的高清版），和每页走哪种翻译方式无关。
@@ -4442,7 +4509,6 @@ class PdfImageTranslationRunner(
         免得一份停在旧译文上的文件还挂在任务结果里。"""
         target = prepared.bilingual_pdf_path
         enabled = bool(getattr(self._settings.pdf, "generate_bilingual_pdf", False))
-        built = False
         if enabled and target is not None:
             try:
                 page_map = self._assembled_page_maps.get(str(record.source_path)) or {}
@@ -4467,11 +4533,7 @@ class PdfImageTranslationRunner(
                 if not write_translation_metadata(target, metadata):
                     logger.debug(f"PDF 双语输出不支持写入 XL_Translator 文件属性：{target}")
                 record.bilingual_pdf_path = str(target)
-                built = True
-                self._log(
-                    "OK",
-                    f"[{record.name}] 已生成双语对照 PDF（{page_count} 页）：{target.name}",
-                )
+                return page_count
             except Exception as exc:  # noqa: BLE001 - bilingual output is optional.
                 logger.debug(f"[PDF] 双语对照 PDF 生成失败原始错误：{exc!r}")
                 self._log(
@@ -4479,8 +4541,8 @@ class PdfImageTranslationRunner(
                     f"[{record.name}] 双语对照 PDF 未能生成，译文 PDF 不受影响："
                     + user_facing_reason(exc, fallback="拼接原文和译文页面时出错。"),
                 )
-        if built or not record.bilingual_pdf_path:
-            return
+        if not record.bilingual_pdf_path:
+            return 0
         path = Path(record.bilingual_pdf_path)
         record.bilingual_pdf_path = ""
         try:
@@ -4488,6 +4550,7 @@ class PdfImageTranslationRunner(
                 path.unlink()
         except Exception as exc:  # noqa: BLE001 - 清理失败不该影响已交付的高清版。
             logger.debug(f"[PDF] 清除被取代的双语对照 PDF 失败：{path}：{exc!r}")
+        return 0
 
     def _discard_superseded_compressed_pdf(self, record: PdfFileRecord) -> None:
         """本轮没有产出压缩版时，把上一轮留下的那份清掉。
