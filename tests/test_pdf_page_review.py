@@ -700,10 +700,10 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
                 patch("api.task_manager.logger.warning"):
             for index in range(205):
                 task = SimpleNamespace(task_id=str(index), condition=threading.Condition(),
-                                       history_dirty=False)
+                                       history_dirty=False, history_version=1, history_deleted=False)
                 record = {"task_id": str(index), "terminal": True, "state": "done",
                           "updated_at": index, "result": {"api_call_count": index}}
-                manager._write_task_history(task, record)
+                manager._write_task_history(task, 1, record)
         self.assertEqual(len(manager._pending_history), 200)
         self.assertIsNone(manager._history_record("0"))
         self.assertEqual(manager._history_record("204")["result"]["api_call_count"], 204)
@@ -717,7 +717,7 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
                "updated_at": 1, "result": {"api_call_count": 1}}
         newer = {**old, "updated_at": 2, "result": {"api_call_count": 7}}
         task = SimpleNamespace(task_id="retry-race", condition=threading.Condition(),
-                               history_dirty=True, updated_at=2)
+                               history_dirty=True, updated_at=2, history_version=1, history_deleted=False)
         manager._pending_history[task.task_id] = old
         captured, release = threading.Event(), threading.Event()
         retry = manager._retry_pending_history
@@ -729,7 +729,7 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
             flushing = threading.Thread(target=manager.flush_history)
             flushing.start()
             self.assertTrue(captured.wait(1))
-            manager._write_task_history(task, newer)
+            manager._write_task_history(task, 1, newer)
             self.assertNotIn(task.task_id, manager._pending_history)
             release.set()
             flushing.join(2)
@@ -744,7 +744,7 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
                "updated_at": 1, "result": {"api_call_count": 1}}
         newer = {**old, "updated_at": 2, "result": {"api_call_count": 7}}
         task = SimpleNamespace(task_id="write-race", condition=threading.Condition(),
-                               history_dirty=True, updated_at=2)
+                               history_dirty=True, updated_at=2, history_version=1, history_deleted=False)
         manager._pending_history[task.task_id] = old
         writing_old, release_old, new_started, new_finished = (
             threading.Event() for _ in range(4))
@@ -757,7 +757,7 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
         def write_new():
             with task.condition:
                 new_started.set()
-                manager._write_task_history(task, newer)
+                manager._write_task_history(task, 1, newer)
             new_finished.set()
         with patch.object(manager._history, "upsert", side_effect=delayed_upsert):
             flushing = threading.Thread(target=manager.flush_history)
