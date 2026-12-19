@@ -235,6 +235,32 @@ def test_half_written_line_is_skipped(tmp_path: Path) -> None:
     assert replay.final("f", "a") is not None and replay.final("f", "b") is None
 
 
+def test_truncated_utf8_keeps_complete_ledger_records(tmp_path: Path) -> None:
+    path = tmp_path / resume_ledger.LEDGER_NAME
+    writer = LedgerWriter(path)
+    writer.task(surface="excel", target_lang="en", files=["sample.xlsx"])
+    writer.file("*", 2)
+    writer.answer("f", "甲", "A")
+    with path.open("ab") as handle:
+        handle.write('{"k":"answer","s":"乙'.encode("utf-8")[:-1])
+
+    assert load([path]).take("f", "甲") == ("A", None, "", False)
+    assert resume_ledger.file_progress(path) == {"*": (2, 1)}
+    assert resume_ledger.read_task(path) == {"k": "task", "surface": "excel", "target": "en", "files": ["sample.xlsx"]}
+
+
+def test_unicode_line_separator_stays_in_ledger_answer(tmp_path: Path) -> None:
+    path = tmp_path / resume_ledger.LEDGER_NAME
+    writer = LedgerWriter(path)
+    writer.file("*", 1)
+    writer.answer("f", "甲\u2028乙", "A\u2028B")
+
+    replay = load([path])
+    assert replay.counts() == (0, 1)
+    assert replay.take("f", "甲\u2028乙") == ("A\u2028B", None, "", False)
+    assert resume_ledger.file_progress(path) == {"*": (1, 1)}
+
+
 def test_resumed_finals_keep_marks_and_follow_terms() -> None:
     from core.translation_core.pipeline import CoreFlow
 

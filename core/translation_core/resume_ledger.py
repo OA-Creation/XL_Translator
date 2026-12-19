@@ -23,7 +23,7 @@ import hashlib
 import json
 import threading
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -152,22 +152,35 @@ class Replay:
         return len(finals), len(answered)
 
 
+def _records(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
+    """只按 LF 分行，避免拆开正文中的 U+2028；强退时末行可能截在一个汉字中间。"""
+    try:
+        with Path(path).open("rb") as handle:
+            for number, line in enumerate(handle, 1):
+                try:
+                    record = json.loads(line.decode("utf-8"))
+                except ValueError as exc:
+                    logger.debug(f"[续译记录] 跳过第 {number} 行：{exc}")
+                    continue
+                if not isinstance(record, dict) or "k" not in record:
+                    logger.debug(f"[续译记录] 跳过第 {number} 行：缺少记录类型")
+                    continue
+                yield number, record
+    except OSError as exc:
+        logger.debug(f"[续译记录] 读不了 {path}：{exc!r}")
+
+
 def load(paths: Iterable[Path]) -> Replay:
     """读几份记录（旧的在前），合成一份。坏行跳过；读不了的文件当没有。"""
     replay = Replay()
     for path in paths:
-        try:
-            lines = Path(path).read_text(encoding="utf-8").splitlines()
-        except OSError as exc:
-            logger.debug(f"[续译记录] 读不了 {path}：{exc!r}")
-            continue
-        for line in lines:
+        for number, record in _records(path):
+            if record["k"] in ("task", "file"):
+                continue
             try:
-                record = json.loads(line)
                 kind, fp, source, translation = record["k"], record["p"], record["s"], record["t"]
-            except (ValueError, KeyError, TypeError) as exc:
-                # 强退时最后一行可能只写了一半。
-                logger.debug(f"[续译记录] 跳过读不出的一行：{exc!r}")
+            except KeyError as exc:
+                logger.debug(f"[续译记录] 跳过第 {number} 行：{exc!r}")
                 continue
             marked = tuple(record["m"]) if isinstance(record.get("m"), list) else None
             if kind == "final":
@@ -182,10 +195,10 @@ def load(paths: Iterable[Path]) -> Replay:
 def read_task(path: Path) -> dict[str, Any] | None:
     """只读第一行的任务记录（扫描时用，不读整份）。"""
     try:
-        with Path(path).open(encoding="utf-8") as handle:
-            record = json.loads(handle.readline())
+        with Path(path).open("rb") as handle:
+            record = json.loads(handle.readline().decode("utf-8"))
     except (OSError, ValueError) as exc:
-        logger.debug(f"[续译记录] 读不出 {path} 的任务记录：{exc!r}")
+        logger.debug(f"[续译记录] 读不出 {path} 第 1 行的任务记录：{exc}")
         return None
     return record if isinstance(record, dict) and record.get("k") == "task" else None
 
@@ -198,18 +211,8 @@ def file_progress(path: Path) -> dict[str, tuple[int, int]]:
     totals: dict[str, int] = {}
     done: dict[str, set[str]] = {}
     answered: set[str] = set()
-    try:
-        lines = Path(path).read_text(encoding="utf-8").splitlines()
-    except OSError as exc:
-        logger.debug(f"[续译记录] 读不了 {path}：{exc!r}")
-        return {}
-    for line in lines:
-        try:
-            record = json.loads(line)
-            kind = record["k"]
-        except (ValueError, KeyError, TypeError) as exc:
-            logger.debug(f"[续译记录] 跳过读不出的一行：{exc!r}")
-            continue
+    for _, record in _records(path):
+        kind = record["k"]
         if kind == "file":
             totals[str(record.get("f"))] = int(record.get("n") or 0)
         elif kind == "final" and record.get("f"):
