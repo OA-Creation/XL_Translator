@@ -12,8 +12,9 @@ from pydantic import ValidationError
 import settings as settings_module
 from tests.app_data_isolation import IsolatedAppDataTestCase
 
-from core import process_artifacts
+from core import call_ledger, process_artifacts
 from core.process_artifacts import ProcessArtifacts, find_process_dirs, prune_now, retention_overview
+from core.translation_core import resume_ledger
 
 
 class ProcessArtifactStoreTests(unittest.TestCase):
@@ -52,6 +53,37 @@ class ProcessArtifactStoreTests(unittest.TestCase):
         run.finish("needs_review")
         self.assertEqual(run.work_dir, original)
         self.assertEqual(find_process_dirs(self.output, "pdf"), [original])
+
+    def test_resume_in_source_folder_replays_previous_answer(self) -> None:
+        source = self.output / "sample.docx"
+        previous = ProcessArtifacts.create("word", self.output)
+        writer = resume_ledger.LedgerWriter(previous.work_dir / resume_ledger.LEDGER_NAME)
+        writer.task(surface="word", target_lang="en", files=[str(source)])
+        writer.file("*", 2)
+        writer.answer("fp", "第一段", "First paragraph")
+        previous.finish("interrupted")
+        self.assertEqual(resume_ledger.file_progress(writer.path), {"*": (2, 1)})
+
+        with call_ledger.task_ledger():
+            current = ProcessArtifacts.create("word", self.output)
+            _, replay = resume_ledger.open_for_task(
+                current.work_dir, kind="word", surface="word", target_lang="en",
+                files=[source], resume_output_dir=self.output,
+            )
+        assert replay is not None
+        self.assertEqual(replay.take("fp", "第一段"), ("First paragraph", None, "", False))
+
+    def test_resume_skips_only_current_run_and_stops_at_success(self) -> None:
+        crashed = ProcessArtifacts.create("cad", self.output)
+        current = ProcessArtifacts.create("cad", self.output)
+        # CAD 在线程启动前建目录，进入任务线程后才绑定调用账本。
+        with call_ledger.task_ledger() as ledger:
+            ledger.attach(current.work_dir)
+            self.assertEqual(process_artifacts.latest_resumable(self.output, "cad"), crashed.work_dir)
+        current.finish("succeeded")
+        with call_ledger.task_ledger():
+            ProcessArtifacts.create("cad", self.output)
+            self.assertIsNone(process_artifacts.latest_resumable(self.output, "cad"))
 
     def test_default_limits(self) -> None:
         self.assertEqual(process_artifacts._retention_rules(), {

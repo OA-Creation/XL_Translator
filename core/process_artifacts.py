@@ -402,8 +402,11 @@ def latest_resumable(output_dir: Path, kind: str) -> Path | None:
         if not root.is_dir():
             return None
         key = _output_key(output_dir)
+        # 输出到源目录时，本次任务可能已建好过程目录。按调用账本排除自己，保留崩溃后仍为 active 的旧任务。
+        ledger = call_ledger.current_ledger()
+        current_dir = ledger.path.parent if ledger is not None and ledger.path is not None else None
         for directory, metadata in _indexed_runs(root):
-            if metadata["output_dir"] != key or metadata["kind"] != kind:
+            if directory == current_dir or metadata["output_dir"] != key or metadata["kind"] != kind:
                 continue
             return directory if is_resumable(metadata) else None
     except OSError:
