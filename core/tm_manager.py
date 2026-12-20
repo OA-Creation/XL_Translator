@@ -1611,7 +1611,6 @@ def lookup_batch(
         if locked_only:
             sql += " AND (pinned = 1 OR word_type IN (?, ?))"
             params.extend((MANUAL_WORD_TYPE, CLEANING_LOCKED_WORD_TYPE))
-        sql += " ORDER BY source_hash, lang_pair, note, id"
         with _get_conn() as conn:
             rows = conn.execute(sql, params).fetchall()
         for row in rows:
