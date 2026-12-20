@@ -15,10 +15,12 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from lxml import etree
 from openpyxl import Workbook, load_workbook
 
+from core import xlsx_patcher
 from core.mixed_language import MIXED_MARK_FOREIGN_NOISE, MIXED_MARK_UNRESOLVED
 from core.bilingual_writer import write_bilingual_file
 from core.xlsx_patcher import (
@@ -248,6 +250,33 @@ class XlsxPatcherTests(unittest.TestCase):
         return write_bilingual_file(**kwargs)
 
     # ── 部件保真 ──────────────────────────────────────────────────────────
+    def test_cached_widths_preserve_workbook_parts(self) -> None:
+        def original_widths(token: str) -> tuple[float, float]:
+            units = xlsx_patcher.estimate_text_units
+            return units(token), units(token.rstrip())
+
+        translations = {
+            "施工内容": "ＡＢＣ　设备  Étage\n\n下一行",
+            "很长很长的施工说明文字需要换行才放得下所以行高会被自动调整": (
+                "ventilation  ventilation\tventilation \n" + "x" * 80
+            ),
+            "配电箱": "配电箱　配电箱\nＡ Ｂ Ｃ",
+        }
+        with (
+            patch.object(xlsx_patcher, "_short_token_widths", original_widths),
+            patch.object(xlsx_patcher, "_token_widths", original_widths),
+        ):
+            reference = self._write(translations=translations, output_dir=self.root / "reference")
+        output = self._write(translations=translations)
+        self.assertEqual(_part_hashes(reference), _part_hashes(output))
+
+    def test_repeated_short_token_measured_once_across_line_widths(self) -> None:
+        xlsx_patcher._short_token_widths.cache_clear()
+        with patch.object(xlsx_patcher, "estimate_text_units", wraps=xlsx_patcher.estimate_text_units) as units:
+            self.assertEqual(xlsx_patcher.estimate_required_lines("abc\nabc", 3), 2)
+            self.assertEqual(xlsx_patcher.estimate_required_lines("abc", 2), 2)
+            units.assert_called_once_with("abc")
+
     def test_untouched_parts_are_byte_identical(self) -> None:
         output = self._write()
         after = _part_hashes(output)

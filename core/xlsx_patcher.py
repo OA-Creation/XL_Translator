@@ -29,6 +29,7 @@ import os
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -560,6 +561,17 @@ def estimate_text_units(text: str) -> float:
 _WRAP_TOKEN_RE = re.compile(r"[^\s\u3000]*[\s\u3000]*")
 
 
+def _token_widths(token: str) -> tuple[float, float]:
+    # 行尾的空白不触发换行，但排下一个词时仍要计入宽度。
+    width = estimate_text_units(token)
+    stripped = token.rstrip()
+    return width, width if stripped == token else estimate_text_units(stripped)
+
+
+# 只缓存短词，避免长串文本常驻内存。宽度与列宽和字号无关。
+_short_token_widths = lru_cache(maxsize=1024)(_token_widths)
+
+
 def estimate_required_lines(text: str, chars_per_line: float) -> int:
     """按 Excel 自动换行的规则估算行数：西文在词间断行，汉字可以在任意两字之间断开。
 
@@ -571,9 +583,7 @@ def estimate_required_lines(text: str, chars_per_line: float) -> int:
     for segment in str(text).split("\n"):
         lines, used = 1, 0.0
         for token in _wrap_tokens(segment):
-            # 行尾的空格不占位置：Excel 把它挂在行外，不会因为它换行。
-            width = estimate_text_units(token)
-            visible = estimate_text_units(token.rstrip())
+            width, visible = _short_token_widths(token) if len(token) <= 32 else _token_widths(token)
             if used > 0 and used + visible > capacity:
                 lines, used = lines + 1, 0.0
             if visible > capacity:
