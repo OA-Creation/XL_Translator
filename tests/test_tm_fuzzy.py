@@ -100,3 +100,70 @@ def test_load_reads_sentences_from_memory(monkeypatch, tmp_path):
         (False, MEMORY_ROWS[0].target),
         (True, MEMORY_ROWS[1].target),
     ]
+
+
+def test_same_second_fuzzy_rows_keep_id_order_with_experimental_index(monkeypatch, tmp_path):
+    monkeypatch.setenv("TRANSLATOR_APP_DATA_DIR", str(tmp_path))
+    from core import tm_manager
+
+    monkeypatch.setattr(tm_manager, "DB_PATH", tmp_path / "tm.db")
+    tm_manager.init_db()
+    with tm_manager._get_conn() as conn:
+        conn.executemany(
+            "INSERT INTO tm_entries (source_text, source_hash, target_text, lang_pair, word_type, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                ("模拟车间设备编号1", "a", "设备一", "zh-fr", tm_manager.AUTO_WORD_TYPE, "2026-01-01 00:00:00"),
+                ("模拟车间设备编号2", "b", "设备二", "zh-fr", tm_manager.AUTO_WORD_TYPE, "2026-01-01 00:00:00"),
+            ],
+        )
+    assert [row.target for row in FuzzyMemory.load(["zh-fr"]).rows] == ["设备一", "设备二"]
+    with tm_manager._get_conn() as conn:
+        conn.execute(
+            "CREATE INDEX idx_experimental_tm_updated "
+            "ON tm_entries(lang_pair, updated_at DESC, id DESC)"
+        )
+    assert [row.target for row in FuzzyMemory.load(["zh-fr"]).rows] == ["设备一", "设备二"]
+
+
+def test_same_second_task_terms_keep_id_order_with_experimental_index(monkeypatch, tmp_path):
+    monkeypatch.setenv("TRANSLATOR_APP_DATA_DIR", str(tmp_path))
+    from core import tm_manager
+
+    monkeypatch.setattr(tm_manager, "DB_PATH", tmp_path / "tm.db")
+    tm_manager.init_db()
+    with tm_manager._get_conn() as conn:
+        conn.executemany(
+            "INSERT INTO tm_entries (source_text, source_hash, target_text, lang_pair, word_type, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                ("阀门", "a", "vanne (管道)", "zh-fr", tm_manager.MANUAL_WORD_TYPE, "2026-01-01 00:00:00"),
+                ("阀门", "b", "soupape (发动机)", "zh-fr", tm_manager.MANUAL_WORD_TYPE, "2026-01-01 00:00:00"),
+            ],
+        )
+    expected = ["vanne (管道)", "soupape (发动机)"]
+    assert [row["target_text"] for row in tm_manager.list_entries_for_target("fr", ["zh-fr"])] == expected
+    with tm_manager._get_conn() as conn:
+        conn.execute(
+            "CREATE INDEX idx_experimental_tm_updated "
+            "ON tm_entries(lang_pair, updated_at DESC, id DESC)"
+        )
+    assert [row["target_text"] for row in tm_manager.list_entries_for_target("fr", ["zh-fr"])] == expected
+
+
+def test_old_database_double_hash_hit_keeps_current_unanalyzed_choice(monkeypatch, tmp_path):
+    monkeypatch.setenv("TRANSLATOR_APP_DATA_DIR", str(tmp_path))
+    from core import tm_manager
+
+    monkeypatch.setattr(tm_manager, "DB_PATH", tmp_path / "tm.db")
+    tm_manager.init_db()
+    with tm_manager._get_conn() as conn:
+        conn.executemany(
+            "INSERT INTO tm_entries (source_text, source_hash, target_text, lang_pair, word_type, note) "
+            "VALUES (?, ?, ?, ?, ?, '')",
+            [
+                ("AA BB", tm_manager._make_hash("AA BB", "zh-fr"), "single", "zh-fr", tm_manager.AUTO_WORD_TYPE),
+                ("AA\nBB", tm_manager._make_hash("AA\nBB", "zh-fr"), "multi", "zh-fr", tm_manager.AUTO_WORD_TYPE),
+            ],
+        )
+    assert tm_manager.lookup_batch(["AA\r\nBB"], "zh-fr") == {"AA\r\nBB": "multi"}

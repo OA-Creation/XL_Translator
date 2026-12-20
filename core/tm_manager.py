@@ -1032,6 +1032,7 @@ def _fetch_entry_by_source(
         SELECT {_ENTRY_COLUMNS}
         FROM tm_entries
         WHERE source_text = ? AND lang_pair = ? AND note = ?
+        ORDER BY id
         """,
         [source_text, lang_pair, note],
     ).fetchone()
@@ -1133,7 +1134,9 @@ def get_entries_by_ids(entry_ids: Iterable[int]) -> list[dict[str, object]]:
         return []
     placeholders = ", ".join("?" for _ in ids)
     with _get_conn() as conn:
-        rows = conn.execute(f"SELECT * FROM tm_entries WHERE id IN ({placeholders})", ids).fetchall()
+        rows = conn.execute(
+            f"SELECT * FROM tm_entries WHERE id IN ({placeholders}) ORDER BY id", ids
+        ).fetchall()
     return [entry_public_dict(row) for row in rows]
 
 
@@ -2996,12 +2999,14 @@ def list_entries_for_target(
                 return []
             rows = conn.execute(
                 f"SELECT {_ENTRY_COLUMNS} FROM tm_entries "
-                f"WHERE lang_pair IN ({','.join('?' * len(pairs))})",
+                f"WHERE lang_pair IN ({','.join('?' * len(pairs))}) "
+                "ORDER BY id",
                 pairs,
             ).fetchall()
         else:
             rows = conn.execute(
-                f"SELECT {_ENTRY_COLUMNS} FROM tm_entries WHERE lang_pair LIKE ?",
+                f"SELECT {_ENTRY_COLUMNS} FROM tm_entries WHERE lang_pair LIKE ? "
+                "ORDER BY id",
                 [f"%-{target}"],
             ).fetchall()
     result: list[dict[str, object]] = []
