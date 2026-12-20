@@ -152,6 +152,8 @@ class InplaceResult:
     scene_profile: str = ""
     review_items: list[dict] = field(default_factory=list)
 
+    qa_warning = ""
+
     def to_dict(self) -> dict:
         return asdict(self)
 
@@ -241,7 +243,36 @@ def reason_text(reason: str) -> str:
     return _REASON_TEXT.get(reason, reason)
 
 
-def translate_page_inplace(
+@dataclass
+class PageWrite:
+    """Only page-local values cross the process boundary. No document, font or model handles."""
+
+    work_dir: Path
+    page_index: int
+    info: dict
+    summary: dict
+    target_lang: str
+    font_style: str
+    font_path: Path | None
+    fit: FitSettings
+    overflow_policy: str
+    paint_raster: bool
+    scan_page: bool
+    ocr_used: bool
+    ocr_skipped_cjk: bool
+    ocr_latin_only: bool
+    source_lang: str
+
+    def __call__(self) -> InplaceResult:
+        return write_page(self)
+
+
+def translate_page_inplace(source_pdf: Path, page_index: int, work_dir: Path, **kwargs) -> InplaceResult:
+    job = prepare_page_write(source_pdf, page_index, work_dir, **kwargs)
+    return write_page(job, report=kwargs.get("report"), log=kwargs.get("log"))
+
+
+def prepare_page_write(
     source_pdf: Path,
     page_index: int,
     work_dir: Path,
@@ -270,7 +301,7 @@ def translate_page_inplace(
     resume_replay=None,
     scan_page: bool = False,
     reread: Callable[[list[dict], Path, Path], object] | None = None,
-) -> InplaceResult:
+) -> PageWrite:
     """Translate one page in place; the result PDF holds that single page.
 
     ``font_style`` and ``fit`` are the page's 「译文字体」 and shrink scales (defaults:
@@ -297,7 +328,6 @@ def translate_page_inplace(
             report(step, done, total, **info)
 
     work_dir.mkdir(parents=True, exist_ok=True)
-    fonts = FontSet(target_lang, font_style, forced=font_path)
     fit = fit or default_fit_settings(target_lang)
     page_pdf = work_dir / "page.pdf"
     with fitz.open(source_pdf) as src:
@@ -456,17 +486,33 @@ def translate_page_inplace(
         say("WARN", f"原位替换：{err}")
     if summary.get("review_accepted"):
         say("INFO", f"原位替换：{summary['review_accepted']} 处未通过自动检查，经复查意思一致，已采用")
+    tell("write", 0, 2)
+    return PageWrite(
+        work_dir, page_index, info, summary, target_lang, font_style, font_path, fit,
+        overflow_policy, paint_raster, scan_page, bool(exe) or use_reader,
+        bool(not latin_source and not native_only and not use_reader),
+        bool(auto_source and exe and not use_reader), source_lang,
+    )
+
+
+def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | None = None) -> InplaceResult:
+    work_dir, info, summary = job.work_dir, job.info, job.summary
+    rows = info["rows"]
+    page_pdf = work_dir / "page.pdf"
+    fonts = FontSet(job.target_lang, job.font_style, forced=job.font_path)
+    fit, overflow_policy = job.fit, job.overflow_policy
+    paint_raster, scan_page = job.paint_raster, job.scan_page
     manifest = work_dir / "manifest.json"
     write_json(manifest, {**info, "rows": rows, "summary": summary})
 
     out_pdf = work_dir / "page_inplace.pdf"
     report_path = work_dir / "writeback.json"
-    tell("write", 0, 2)
     rep = writeback.run(
         page_pdf, manifest, out_pdf, work_dir / "preview.png", report_path,
         fonts=fonts, fit=fit, overflow_policy=overflow_policy, paint_raster=paint_raster, keep_busy=scan_page,
     )
-    tell("write", 1, 2)
+    if report:
+        report("write", 1, 2)
     check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv")
     harmful = _rows_that_removed_graphics(page_pdf, rows, rep, check, float(info.get("dpi", 200)))
     if harmful:
@@ -481,7 +527,8 @@ def translate_page_inplace(
             fonts=fonts, fit=fit, overflow_policy=overflow_policy, paint_raster=paint_raster, keep_busy=scan_page,
         )
         check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv")
-    tell("write", 2, 2)
+    if report:
+        report("write", 2, 2)
 
     decided_write = {r["id"] for r in rows if r["decision"] == "write"}
     written_ids = {w["id"] for w in rep["written"]}
@@ -537,17 +584,19 @@ def translate_page_inplace(
         review_draft=sum(
             1 for r in rows if r.get("decision_reason") == "model_review_draft" and r["id"] in written_ids
         ),
-        ocr_used=bool(exe) or use_reader,
-        ocr_skipped_cjk=bool(not latin_source and not native_only and not use_reader),
-        ocr_latin_only=bool(auto_source and exe and not use_reader),
-        source_lang=source_lang,
+        ocr_used=job.ocr_used,
+        ocr_skipped_cjk=job.ocr_skipped_cjk,
+        ocr_latin_only=job.ocr_latin_only,
+        source_lang=job.source_lang,
         unrecognized_regions=int((check.get("unrecognized_text") or {}).get("candidates") or 0),
         scene_profile=summary.get("scene_profile", ""),
         review_items=review_items,
     )
     if not result.ok:
         result.error = "自检没有通过，这一页保留原样"
-        say("WARN", f"原位替换：第 {page_index + 1} 页自检没有通过（{_qa_reason(check)}），保留原页。")
+        result.qa_warning = f"原位替换：第 {job.page_index + 1} 页自检没有通过（{_qa_reason(check)}），保留原页。"
+        if log:
+            log("WARN", result.qa_warning)
     return result
 
 

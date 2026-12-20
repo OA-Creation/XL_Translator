@@ -14,6 +14,8 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any
 
+from core.formats.pdf.pdf_inplace_pool import PageWriters
+from core.formats.pdf.pdf_vector.runner import PageWrite, prepare_page_write
 from core.raw_error_digest import with_raw_digest
 
 PDF_IMAGE_REVIEW_SETTING_HINT = "翻译参数 → PDF → 图像翻译页附复核页"
@@ -54,22 +56,22 @@ class PdfInplacePagesMixin:
             self._log("WARN", f"[{record.name}] {_pit.INPLACE_TARGET_UNSUPPORTED}，相关页面保留原样。")
             return
         work_root = _pit.Path(prepared.translated_pages_dir) / "inplace"
-        for page in sorted(pages, key=lambda item: item.page_number):
-            if self._stop_event.is_set():
-                # 停止后还没轮到的页不动（inplace_status 留空）：它们和图像翻译没轮到的页一样是「未开始」，
-                # 文件因此按「已停止」收尾、不生成（_run 的 _record_complete），续译时接着做。
-                # 以前记成 stopped、写「任务已停止，这一页保留原样」，整份照旧装配、报「完成（需复核）」，
-                # 没翻的页还算进「原位替换没成功」。
-                break
-            self._log("INFO", f"[{record.name}] 第 {page.page_number} 页：原位替换开始。")
-            self._queue.put(_pit.StatusMsg(f"状态：正在原位替换「{record.name}」第 {page.page_number} 页的文字…"))
-            key = (str(prepared.item.path), page.page_number)
-            self._inplace_active_page = key
-            try:
-                self._run_one_inplace_page(record, prepared, page, work_root, total_pages=total_pages)
-            finally:
-                self._inplace_active_page = None
-                self._inplace_page_fraction.pop(key, None)
+        writers = PageWriters(len(pages), self._stop_event)
+        try:
+            for page in sorted(pages, key=lambda item: item.page_number):
+                if self._stop_event.is_set():
+                    # 未交付的页不写状态，续译时按页接着做。
+                    break
+                self._log("INFO", f"[{record.name}] 第 {page.page_number} 页：原位替换开始。")
+                self._queue.put(_pit.StatusMsg(f"状态：正在原位替换「{record.name}」第 {page.page_number} 页的文字…"))
+                self._inplace_active_page = (str(prepared.item.path), page.page_number)
+                self._run_one_inplace_page(record, prepared, page, work_root, total_pages=total_pages, writers=writers)
+            writers.drain()
+        finally:
+            writers.close()
+            self._inplace_active_page = None
+            for page in pages:
+                self._inplace_page_fraction.pop((str(prepared.item.path), page.page_number), None)
 
     def _run_one_inplace_page(
         self: PdfImageTranslationRunner,
@@ -82,6 +84,7 @@ class PdfInplacePagesMixin:
         scan_page_override: bool | None = None,
         native_only_override: bool | None = None,
         hooks_override: Any = None,
+        writers: PageWriters | None = None,
     ) -> None:
         from core.formats.pdf.pdf_vector import translate_page_inplace
 
@@ -113,7 +116,8 @@ class PdfInplacePagesMixin:
         pdf_settings = self._settings.pdf
         target_lang = str(pdf_settings.target_lang or "zh")
         try:
-            result = translate_page_inplace(
+            run = prepare_page_write if writers and writers.enabled else translate_page_inplace
+            result = run(
                 _pit.Path(record.source_copy_path),
                 page.page_number - 1,
                 work,
@@ -150,14 +154,45 @@ class PdfInplacePagesMixin:
                 if scan_page else None,
             )
         except Exception as exc:  # noqa: BLE001 - one page only costs that page
-            _pit.logger.debug(f"[PDF] 原位替换失败：{exc!r}")
-            if self._stop_event.is_set():
-                self._log_inplace_page_stopped(head)
-                return
-            page.inplace_status = "kept_original"
-            page.inplace_message = "原位替换出错，这一页保留原样：" + _pit.user_facing_reason(exc, fallback="处理这一页时出错。")
-            self._log("WARN", f"[{record.name}] 第 {page.page_number} 页{with_raw_digest(page.inplace_message, exc)}")
+            if writers:
+                writers.drain()
+            self._inplace_error(record, page, head, exc)
             return
+
+        failure_reason = getattr(hooks, "last_failure_reason", None)
+        # The next model call can replace this before the writer returns.
+        missing = (isinstance(result, PageWrite) and any(
+            row.get("decision_reason") == "model_missing" for row in result.info["rows"]
+        ))
+        reason = failure_reason() if failure_reason and missing else None
+
+        def finish(value, error):
+            if error is not None:
+                self._inplace_error(record, page, head, error)
+                return
+            if isinstance(result, PageWrite):
+                progress.report("write", 1, 2)
+                progress.report("write", 2, 2)
+                if value.qa_warning:
+                    self._log("WARN", value.qa_warning)
+            self._apply_inplace_result(record, page, work, hooks, native_only, scan_page, head, value, reason)
+
+        if writers and isinstance(result, PageWrite):
+            writers.submit(result, finish)
+        else:
+            finish(result, None)
+
+    def _inplace_error(self: PdfImageTranslationRunner, record, page, head, exc) -> None:
+        _pit.logger.debug(f"[PDF] 原位替换失败：{exc!r}")
+        if self._stop_event.is_set():
+            self._log_inplace_page_stopped(head)
+            return
+        page.inplace_status = "kept_original"
+        page.inplace_message = "原位替换出错，这一页保留原样：" + _pit.user_facing_reason(exc, fallback="处理这一页时出错。")
+        self._log("WARN", f"[{record.name}] 第 {page.page_number} 页{with_raw_digest(page.inplace_message, exc)}")
+
+    def _apply_inplace_result(self: PdfImageTranslationRunner, record, page, work, hooks, native_only,
+                              scan_page, head, result, reason) -> None:
         if self._stop_event.is_set() and int(getattr(result, "untranslated", 0) or 0):
             # 停止打断了这一页的翻译（后面几批没再发，没拿到译文的字保留原文）：这一页没翻完，
             # 不采用，按还没轮到算。
@@ -171,7 +206,7 @@ class PdfInplacePagesMixin:
         page.inplace_answered = int(getattr(result, "answered", 0) or 0)
         failure_reason = getattr(hooks, "last_failure_reason", None)
         if page.inplace_untranslated and failure_reason is not None:
-            self._text_failure_reason = failure_reason() or self._text_failure_reason
+            self._text_failure_reason = (reason if reason is not None else failure_reason()) or self._text_failure_reason
         page.inplace_term_review = int(getattr(result, "term_review", 0) or 0)
         page.inplace_review_items = result.review_items
         if result.ok and result.written > 0:
