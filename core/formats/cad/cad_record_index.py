@@ -113,6 +113,35 @@ class TrackedRecords(list):
         self._invalidate()
 
 
+class DescendingInserts:
+    """收集从后往前的独立插入。调用方在其它编辑改变下标前先调用 flush。"""
+
+    def __init__(self, records: list[Any]) -> None:
+        self.records = records
+        self.pending: list[tuple[int, list[Any]]] = []
+
+    def add(self, position: int, items: list[Any]) -> None:
+        # 同一位置后插的排在前面，与逐次切片一致。
+        assert not self.pending or position <= self.pending[-1][0]
+        self.pending.append((position, items))
+
+    def flush(self) -> None:
+        # 混合编辑中间的短串直接插入，避免为了几条记录复制整图。
+        if len(self.pending) < 64:
+            for position, items in self.pending:
+                self.records[position:position] = items
+        else:
+            merged: list[Any] = []
+            cursor = 0
+            for position, items in reversed(self.pending):
+                merged.extend(self.records[cursor:position])
+                merged.extend(items)
+                cursor = position
+            merged.extend(self.records[cursor:])
+            self.records[:] = merged
+        self.pending.clear()
+
+
 class EntitySpans:
     """「实体开头记录的 id → 现在的 ``(start, end)``」，按需推算，接口和以前那张 dict 一样能用。"""
 

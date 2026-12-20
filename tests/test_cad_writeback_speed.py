@@ -233,6 +233,19 @@ def test_plain_lists_still_get_a_full_table():
     assert entity_spans(records) == {id(records[0]): (0, 2), id(records[2]): (2, 3)}
 
 
+def test_merged_inserts_keep_ties_and_refresh_existing_spans():
+    records = TrackedRecords([_record(0, "TEXT"), _record(0, "LINE")])
+    spans = entity_spans(records)
+    tail = id(records[1])
+    assert spans[tail] == (1, 2)
+    inserts = v3.DescendingInserts(records)
+    for index in range(80):
+        inserts.add(1, [_record(0, "MTEXT"), _record(1, str(index))])
+    inserts.flush()
+    assert [r.value for r in records if r.code == 1] == list(map(str, reversed(range(80))))
+    assert spans[tail] == (161, 162)
+
+
 def test_attrib_insert_point_matches_the_old_full_scan():
     rng = random.Random(5)
     records: list[DxfRecord] = []
@@ -254,6 +267,46 @@ def test_output_is_byte_identical_to_rescanning_every_time(tmp_path, monkeypatch
     monkeypatch.setattr(v3, "_entity_head_to_range", _old_head_to_range)
     monkeypatch.setattr(v3, "_entity_insert_after", _old_insert_after)
     slow, _ = _translate(tmp_path, "slow", drawing, mapping, display_mode=display_mode)
+    assert fast.read_bytes() == slow.read_bytes()
+
+
+@pytest.mark.parametrize("mixed", [False, True], ids=["8000-labels", "layers-cells-attrib"])
+def test_merged_writeback_matches_immediate_inserts(tmp_path, monkeypatch, mixed):
+    if mixed:
+        drawing, mapping = _sample_drawing(sheets=1)
+    else:
+        drawing = _pairs((0, "SECTION"), (2, "HEADER"), (9, "$ACADVER"), (1, "AC1027"),
+                         (0, "ENDSEC"), (0, "SECTION"), (2, "ENTITIES"), (0, "ENDSEC"), (0, "EOF"))
+        mapping = {}
+    labels = []
+    for i in range(100 if mixed else 8000):
+        x, y = i % 50 * 100, i // 50 * 25 + 1200
+        text = f"Salle de controle {i}"
+        mapping[text] = f"控制室 {i}"
+        labels.append(_pairs((0, "TEXT"), (5, f"{65536 + i:X}"), (8, "TEXTS"),
+                             (10, str(x)), (20, str(y)), (30, "0"), (40, "2.5"), (1, text)))
+    end = _pairs((0, "ENDSEC"), (0, "EOF"))
+    drawing = drawing.removesuffix(end) + "".join(labels) + end
+    batches = []
+    flush = v3.DescendingInserts.flush
+
+    def count_flush(self):
+        if self.pending:
+            batches.append(len(self.pending))
+        flush(self)
+
+    def immediate(self, position, items):
+        self.records[position:position] = items
+
+    monkeypatch.setattr(v3.DescendingInserts, "flush", count_flush)
+    fast, _ = _translate(tmp_path, "merged", drawing, mapping)
+    if mixed:
+        assert batches[0] == 100
+        assert len(batches) > 1
+    else:
+        assert batches == [8000]
+    monkeypatch.setattr(v3.DescendingInserts, "add", immediate)
+    slow, _ = _translate(tmp_path, "immediate", drawing, mapping)
     assert fast.read_bytes() == slow.read_bytes()
 
 
