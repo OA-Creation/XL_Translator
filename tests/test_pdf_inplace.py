@@ -1,6 +1,7 @@
 """「原位替换文字（保留矢量，Beta）」接入 PDF 任务的端到端测试。"""
 from __future__ import annotations
 
+import multiprocessing as mp
 import tempfile
 import unittest
 
@@ -118,6 +119,64 @@ class InplaceTaskTests(unittest.TestCase):
             runner._finalize_file_record(prepared, should_assemble=True)
         runner._prepared_files = [prepared]
         return runner, prepared.record, client
+
+    def test_parallel_matches_serial_after_assembly(self):
+        from core.formats.pdf import pdf_inplace_pool
+
+        def render(workers):
+            calls = []
+
+            def translate(texts, _prompt):
+                calls.append(list(texts))
+                return {t: LABELS.get(t, t) for t in texts}
+
+            with patch.object(pdf_inplace_pool, "worker_count", return_value=workers):
+                runner, record, _ = self._run(
+                    route="inplace", sizes=[(400 + i * 10, 300) for i in range(5)],
+                    text=[True] * 5, hooks=_hooks(translate),
+                )
+            self.assertEqual([p.inplace_status for p in record.pages], ["done"] * 5)
+            self.assertFalse(runner._inplace_page_fraction)
+            reviews = [(p.inplace_review, p.inplace_review_items, p.inplace_message) for p in record.pages]
+            with fitz.open(record.translated_pdf_path) as doc:
+                self.assertEqual(len(doc), 5)
+                return calls, reviews, [(p.get_text(), p.get_pixmap().samples) for p in doc]
+
+        self.assertEqual(render(0), render(2))
+
+    def test_worker_failure_retries_write_only_and_reports_one_page(self):
+        from core.formats.pdf import pdf_inplace_pool
+        from core.formats.pdf.pdf_vector import runner as vector
+
+        calls = []
+        retried = []
+        original = vector.write_page
+
+        def translate(texts, _prompt):
+            calls.append(list(texts))
+            return {t: LABELS.get(t, t) for t in texts}
+
+        def prepare(*args, **kwargs):
+            job = original_prepare(*args, **kwargs)
+            if job.page_index == 1:
+                (job.work_dir / "page.pdf").unlink()
+            return job
+
+        def retry(job, **kwargs):
+            retried.append(job.page_index)
+            return original(job, **kwargs)
+
+        original_prepare = vector.prepare_page_write
+        with patch.object(pdf_inplace_pool, "worker_count", return_value=2), \
+                patch("core.formats.pdf.pdf_inplace_pages.prepare_page_write", side_effect=prepare), \
+                patch.object(vector, "write_page", side_effect=retry):
+            runner, record, _ = self._run(route="inplace", sizes=[A4] * 4, text=[True] * 4, hooks=_hooks(translate))
+        self.assertEqual([p.inplace_status for p in record.pages], ["done", "kept_original", "done", "done"])
+        self.assertIn(1, retried)
+        self.assertNotIn(0, retried)
+        self.assertEqual(len(calls), 4)
+        runner._run_inplace_pages(record, runner._prepared_files[0])
+        self.assertEqual(len(calls), 4)
 
     def test_oversized_page_is_translated_in_place_and_keeps_vectors(self):
         runner, record, client = self._run(text=(False, True), scan=(0,))
@@ -1394,6 +1453,22 @@ class InplaceStopTests(unittest.TestCase):
         self.assertFalse([issue for issue in _summary_issues([record]) if issue["status"] == "原位替换没成功"])
         self.assertIn(f"  - 第 {pages} 页：未开始", _inplace_report_lines(record))
 
+    def test_cancel_inflight_writers_leaves_uncommitted_pages_for_resume(self):
+        previous = {p.pid for p in mp.active_children()}
+        workers = set()
+
+        def on_translate(runner, page_number, texts):
+            if page_number == 2:
+                workers.update(p.pid for p in mp.active_children() if p.pid not in previous)
+                runner.stop()
+            return {text: LABELS.get(text, text) for text in texts}
+
+        with patch("core.formats.pdf.pdf_inplace_pool.worker_count", return_value=2):
+            runner, final, progress, recovery, _logs, out = self._run_task(on_translate)
+        self.assertEqual(len(workers), 2)
+        self.assertFalse(workers.intersection(p.pid for p in mp.active_children()))
+        self._assert_stopped_after(0, runner, final, progress, recovery, out)
+
     def test_stop_between_pages_ends_as_stopped_and_counts_the_pages_done(self):
         def on_translate(runner, page_number, texts):
             if page_number == 2:
@@ -1519,3 +1594,48 @@ def test_word_runner_uses_a_given_description_without_asking():
 
     runner = WordTaskRunner([], AppSettings(), document_profile="电气图纸")
     assert runner._preset_profile == "电气图纸"
+
+
+def test_inplace_writer_budget(monkeypatch):
+    from types import SimpleNamespace
+    from core.formats.pdf import pdf_inplace_pool as pool
+
+    monkeypatch.setattr(pool.os, "cpu_count", lambda: 16)
+    monkeypatch.setattr(pool.psutil, "virtual_memory", lambda: SimpleNamespace(available=16 * 1024**3))
+    assert pool.worker_count(5) == 0
+    assert pool.worker_count(240) == 4
+    monkeypatch.setattr(pool.os, "cpu_count", lambda: 3)
+    assert pool.worker_count(240) == 2
+    monkeypatch.setattr(pool.psutil, "virtual_memory", lambda: SimpleNamespace(available=2 * 1024**3))
+    assert pool.worker_count(240) == 0
+
+
+def test_crashed_writer_replays_pending_jobs_in_order(monkeypatch):
+    from threading import Event
+    from core.formats.pdf import pdf_inplace_pool as pool
+
+    monkeypatch.setattr(pool, "worker_count", lambda pages: 2)
+    writers = pool.PageWriters(12, Event())
+    results = []
+    try:
+        process, _ = writers.workers[0]
+        process.kill()
+        process.join(timeout=5)
+        writers.submit(str, lambda value, error: results.append((1, value, error)))
+        if writers.enabled:
+            writers.submit(int, lambda value, error: results.append((2, value, error)))
+        writers.drain()
+        assert not writers.enabled
+        assert results == [(1, "", None)] or results == [(1, "", None), (2, 0, None)]
+    finally:
+        writers.close()
+
+
+def test_pool_start_failure_uses_serial_path():
+    from threading import Event
+    from core.formats.pdf import pdf_inplace_pool as pool
+
+    with patch.object(pool.mp, "get_context", side_effect=OSError("spawn failed")):
+        writers = pool.PageWriters(12, Event())
+    assert not writers.enabled
+    writers.close()
