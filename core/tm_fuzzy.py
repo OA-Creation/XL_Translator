@@ -137,7 +137,7 @@ class FuzzyMemory:
                     for row in conn.execute(
                         "SELECT source_text, target_text, lang_pair, word_type, pinned, usage, note FROM tm_entries "
                         f"WHERE lang_pair IN ({marks}) AND length(source_text) >= ? AND length(source_text) <= ? "
-                        "ORDER BY updated_at DESC LIMIT ?",
+                        "ORDER BY updated_at DESC, id ASC LIMIT ?",
                         (*pairs, MIN_SOURCE_CHARS, MAX_SOURCE_CHARS, MAX_ROWS),
                     )
                 ]
