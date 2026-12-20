@@ -102,7 +102,7 @@ from core.formats.cad.cad_spatial_index import (
     safe_cell_size,
 )
 from core.formats.cad.cad_text_merge import leader_segments
-from core.formats.cad.cad_record_index import TrackedRecords, entity_spans
+from core.formats.cad.cad_record_index import DescendingInserts, TrackedRecords, entity_spans
 from core.formats.cad.cad_segment_directions import SegmentDirections
 from core.internal_switches import CAD_LAYOUT_CORE, is_enabled
 from core.formats.cad.cad_writeback import (
@@ -4111,14 +4111,23 @@ def _apply_layout_core(
     # 倒着按记录位置写，前面的下标不受影响。
     order = _entity_head_to_range(records)
     plans.sort(key=lambda row: order.get(row[0].anchor, (0, 0))[0], reverse=True)
+    inserts = DescendingInserts(records)
+    ready_layers: set[str] = set()
     for written_no, (job, placement) in enumerate(plans, 1):
         tick(V3_STEP_CALLOUT_WRITES, written_no, len(plans))
         hid = job.anchor
+        move = placement.source_move
+        # 移动原文或首次使用图层可能改变记录长度。保留原来的建层和分配句柄顺序。
+        if move is not None or job.layer not in ready_layers:
+            inserts.flush()
         span = _entity_head_to_range(records).get(hid)
         if span is None:
             continue
         start, end = span
-        move = placement.source_move
+        # ATTRIB 要跨过其它属性找 SEQEND，仍在最新的记录表上定位并立即插入。
+        independent = move is None and records[start].value.strip().upper() in {"TEXT", "MTEXT"}
+        if not independent:
+            inserts.flush()
         if move is not None:
             _update_entity_in_place_v3(
                 records, start, end,
@@ -4126,6 +4135,7 @@ def _apply_layout_core(
                 halign=move.halign, valign=move.valign, new_text=None, style=None, can_mark=can_mark,
             )
         layer = ensure_layer(job.layer)
+        ready_layers.add(job.layer)
         span = _entity_head_to_range(records).get(hid)
         if span is None:
             continue
@@ -4149,8 +4159,11 @@ def _apply_layout_core(
             xdata_kind=MARK_ADDED if can_mark else None,
             template=records[start],
         )
-        insert_at = _entity_insert_after(records, start, end)
-        records[insert_at:insert_at] = emitted
+        if independent:
+            inserts.add(end, emitted)
+        else:
+            insert_at = _entity_insert_after(records, start, end)
+            records[insert_at:insert_at] = emitted
         stats.handled_head_ids.update(job.hids)
         stats.bilingual_added += 1
         if placement.kind == "cell":
@@ -4163,6 +4176,7 @@ def _apply_layout_core(
             stats.layout_unresolved.append({
                 "source": job.source, "translation": job.translation, "reason": placement.review,
             })
+    inserts.flush()
 
 
 def _apply_v3_bilingual_writeback(
