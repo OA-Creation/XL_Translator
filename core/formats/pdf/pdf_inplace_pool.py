@@ -13,18 +13,35 @@ from time import monotonic
 import psutil
 from loguru import logger
 
+_GIB = 1024**3
+_RESERVE_BYTES = int(1.5 * _GIB)
+# Packaged 240-page run peaked at 1292 MiB per writer, including fonts and QA renders.
+_WRITER_BUDGET_BYTES = int(1.4 * _GIB)
+
 
 def worker_count(pages: int) -> int:
     if pages < 12 or mp.current_process().daemon:
         return 0
     try:
-        # Reserve 2 GiB for the parent and 2 GiB per writer (fonts and QA renders).
-        available = psutil.virtual_memory().available // (1024 ** 3)
-        count = min(4, (os.cpu_count() or 1) - 1, (available - 2) // 2)
-        return count if count >= 2 else 0
+        memory = psutil.virtual_memory()
+        available = memory.available
+        total = getattr(memory, "total", None)
     except Exception as exc:
         logger.debug(f"PDF 无法估算可用内存，串行写回：{exc!r}")
         return 0
+    # Keep the original 2 GiB reserve and 2 GiB per writer as a hard ceiling.
+    original_limit = (available // _GIB - 2) // 2
+    memory_limit = (available - _RESERVE_BYTES) // _WRITER_BUDGET_BYTES
+    machine_limit = 2 if total is not None and total <= 8 * _GIB else 4
+    count = min(machine_limit, (os.cpu_count() or 1) - 1, original_limit, memory_limit)
+    if count < 2:
+        count = 0
+    logger.info(
+        f"PDF 写回子进程数 {count}，可用内存 {available / _GIB:.2f} GiB，"
+        f"物理内存对应上限 {machine_limit}，原有上限 {max(0, original_limit)}，"
+        f"预留 {_RESERVE_BYTES / _GIB:.1f} GiB，每进程预算 {_WRITER_BUDGET_BYTES / _GIB:.1f} GiB"
+    )
+    return count
 
 
 def _worker(pipe: Connection) -> None:
