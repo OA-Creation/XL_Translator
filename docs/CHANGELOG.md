@@ -1,5 +1,9 @@
 # Translator 版本更新日志
 
+## V11.4.2
+
+加快 PDF 原位写回、Excel 行高估算和 DXF 双语标注写入，修复续译、同名文件保护、任务记录和模型配置导入问题，固定记忆库查询顺序。详见[发布说明](release-notes/v11.4.2.md)。
+
 ## V11.4.1
 
 v11.4.0 已撤回，其全部改动均包含在 11.4.1 中。本版默认开启覆盖 Word、Excel、PPT、PDF、CAD 与格式扩展的共用两级解析缓存（#702–#704、#706、#717、#735–#737、#739–#742，`TRANSLATOR_PARSE_CACHE=0` 可关闭），云端 API 新增国内 7 家 Coding Plan / Token Plan 套餐预设（#691），修复 #43 PDF 图像翻译带水印扫描件漏检、数字错贴与幻觉句漏检（#723），并完成 CAD/PDF 格式模块化拆分与循环依赖/格式隔离棘轮检查。仍默认关、不随本版生效的开关：`tm_fuzzy_examples` 与 `subscription_accounts_enabled`（订阅账号登录 #661，未对用户开放；见 `docs/VERIFICATION_BATCHES.md` 与 `core/internal_switches.py`）。
