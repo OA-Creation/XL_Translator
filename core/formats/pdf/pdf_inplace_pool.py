@@ -23,16 +23,22 @@ def worker_count(pages: int) -> int:
     if pages < 12 or mp.current_process().daemon:
         return 0
     try:
-        available = psutil.virtual_memory().available
+        memory = psutil.virtual_memory()
+        available = memory.available
+        total = getattr(memory, "total", None)
     except Exception as exc:
         logger.debug(f"PDF 无法估算可用内存，串行写回：{exc!r}")
         return 0
+    # Keep the original 2 GiB reserve and 2 GiB per writer as a hard ceiling.
+    original_limit = (available // _GIB - 2) // 2
     memory_limit = (available - _RESERVE_BYTES) // _WRITER_BUDGET_BYTES
-    count = min(4, (os.cpu_count() or 1) - 1, memory_limit)
+    machine_limit = 2 if total is not None and total <= 8 * _GIB else 4
+    count = min(machine_limit, (os.cpu_count() or 1) - 1, original_limit, memory_limit)
     if count < 2:
         count = 0
     logger.info(
         f"PDF 写回子进程数 {count}，可用内存 {available / _GIB:.2f} GiB，"
+        f"物理内存对应上限 {machine_limit}，原有上限 {max(0, original_limit)}，"
         f"预留 {_RESERVE_BYTES / _GIB:.1f} GiB，每进程预算 {_WRITER_BUDGET_BYTES / _GIB:.1f} GiB"
     )
     return count
