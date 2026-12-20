@@ -78,6 +78,8 @@ CREATE TABLE IF NOT EXISTS tm_entries (
 # 旧库的表约束 UNIQUE(source_text, lang_pair) 由 _migrate_entries_layout 备份后重建去掉。
 
 _INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_tm_page "
+    "ON tm_entries(lang_pair, updated_at DESC, id DESC)",
     "CREATE INDEX IF NOT EXISTS idx_source_lang "
     "ON tm_entries(source_text, lang_pair)",
 )
