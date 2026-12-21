@@ -68,10 +68,11 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
   summary.setAttribute("aria-live", "polite");
   const crop = el("div", "scan-crop");
   const layers = new Map<boolean, HTMLElement>();
+  let sourceImage: HTMLImageElement | undefined;
   let modal: HTMLElement;
   let confirm: HTMLButtonElement;
   const focus = () => {
-    if (modal.matches(".overlay:last-of-type .modal") || modal.contains(document.activeElement)) modal.focus();
+    if (document.activeElement === document.body || modal.contains(document.activeElement)) modal.focus();
   };
   function move(next: number) {
     if (busy) return;
@@ -101,7 +102,10 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
       box.dataset.number = String(i + 1);
       layer.append(box);
     });
-    if (source) crop.replaceChildren(img.cloneNode());
+    if (source) {
+      sourceImage = img;
+      crop.replaceChildren(img.cloneNode());
+    }
     locate();
   }
 
@@ -111,9 +115,10 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
       layer.children[index].classList.add("active");
     }
     const img = crop.querySelector("img");
-    if (!img) return;
+    if (!img || !sourceImage) return;
     const [x, y, r, b] = data.items[index].box;
-    img.style.width = zoom + "%";
+    const width = Math.min(sourceImage.clientWidth, sourceImage.clientHeight * sourceImage.naturalWidth / sourceImage.naturalHeight);
+    img.style.width = width * zoom / 100 + "px";
     img.style.transform = `translate(${-50*(x+r)}%, ${-50*(y+b)}%)`;
   }
 
@@ -134,7 +139,7 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
         do index = (index + 1) % data.items.length;
         while (data.items[index].choice);
       }
-      if (modal.isConnected) {
+      if (modal.isConnected && !modal.closest("[data-leaving]")) {
         paint();
         focus();
       }
@@ -193,7 +198,8 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
     const defer = action(t("暂不确定"), () => save("unsure"));
     defer.setAttribute("aria-pressed", String(item.choice?.kind === "unsure"));
     panel.append(line(input, use), defer, line(t("1–9 选读法　← → 切换位置　Esc 关闭")));
-    tabs.children[index].scrollIntoView({ block: "nearest", inline: "nearest" });
+    const active = tabs.children[index] as HTMLElement;
+    tabs.scrollLeft = active.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2;
     locate();
 
     const changes = items.flatMap(({ current, choice }) =>
@@ -224,7 +230,7 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
       if (event.target instanceof HTMLInputElement || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key.startsWith("Arrow")) {
         event.preventDefault();
-        move(["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1);
+        move(index + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1));
       } else if (/^[1-9]$/.test(event.key) && !event.repeat) {
         panel.querySelector<HTMLButtonElement>(`[data-key="${event.key}"]`)?.click();
       }

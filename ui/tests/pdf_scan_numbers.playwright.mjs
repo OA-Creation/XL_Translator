@@ -1,0 +1,161 @@
+// NODE_PATH=<Playwright node_modules> node ui/tests/pdf_scan_numbers.playwright.mjs
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { createServer } from "vite";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const out = resolve(".runtime/self-tests/numbers");
+mkdirSync(out, { recursive: true });
+const server = await createServer({ root: resolve("ui"), server: { host: "127.0.0.1", port: 0, strictPort: false } });
+await server.listen();
+const base = server.resolvedUrls.local[0];
+const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_SHELL });
+const tab = await browser.newPage({ viewport: { width: 1380, height: 900 }, reducedMotion: "reduce" });
+tab.setDefaultTimeout(4000);
+const errors = [];
+tab.on("pageerror", e => { console.error(e); errors.push(e); });
+let enabled = false;
+const file = "阀门检验记录.pdf";
+const values = ["V-028", "1.80", "30"];
+const entry = {
+  page: 2, file, confirmed: false, pending: 3, unsure: 0,
+  items: values.map((current, i) => ({
+    id: i+1, current, choice: null, alternatives: [["V-023"], ["1.60", "1.68"], ["80"]][i],
+    box: [.535, .263+i*.072, .705, .31+i*.072],
+    translated_box: [.545, .263+i*.072, .715, .31+i*.072],
+  })),
+};
+const snapshot = {
+  terminal: true, rerun_actionable: true, review_enabled: true, rerun: { active: false },
+  files: [{ name: file, relative_path: file, status: "completed", output_path: "output.pdf", source_type: "pdf", page_count: 6,
+    pages: Array.from({ length: 6 }, (_, i) => ({
+      page_number: i+1, status: "done", review_status: "passed", has_source_image: true, has_translated_image: true,
+      review_summary: i === 1 ? "试验压力的读法不一致。" : "版式一致，文字完整",
+    })) }],
+};
+function sheet(source) {
+  const tr = (a, b) => source ? a : b;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2262" viewBox="0 0 800 1131">
+    <rect width="800" height="1131" fill="${tr("#faf9f5","#fff")}"/>
+    <g font-family="Arial, sans-serif" font-size="22" fill="#213f50">
+    <text x="55" y="85" font-weight="bold">◩　${tr("NORTH BAY　/　TEST LAB","北湾试验室")}</text>
+    <path stroke="#21485a" stroke-width="3" d="M55 115H745M55 1030H745"/>
+    <text x="55" y="185" font-size="42" font-weight="bold">${tr("Hydrostatic test","水压试验")}</text>
+    <text x="55" y="222">${tr("Valve assembly　/　Final inspection","阀门组件　/　出厂检验")}</text>
+    <rect x="54" y="250" width="692" height="38" fill="#e2eaef"/>
+    <text x="74" y="277" font-size="18">${tr("TEST ITEM","检验项目")}</text>
+    <text x="460" y="277" font-size="18">${tr("READING","读数")}</text>
+    <path stroke="#93a6b2" stroke-width="2" fill="none" d="M54 250H746V530H54ZM54 288H746M54 369H746M54 450H746M354 250V530M645 250V530"/>
+    ${values.map((v,i) => `<g transform="translate(0 ${335+81*i})">
+      <text x="74">${tr(["Valve ID","Test pressure","Hold time"][i],["阀门编号","试验压力","保压时间"][i])}</text>
+      <text x="${tr(496,504)}" font-family="monospace" font-size="31" text-anchor="middle">${source && i===1?"1.60":v}</text>
+      <text x="674">${["—","MPa","min"][i]}</text></g>`).join("")}
+    <text x="54" y="588" font-weight="bold">${tr("Test fixture","试验装置")}</text>
+    <g fill="none" stroke="#53768a" stroke-width="3">
+      <path d="M54 608H746M54 930H746M155 756H645V804H155ZM380 710V650H420V710M304 635H496V650H304Z"/>
+      <circle cx="400" cy="780" r="78"/><circle cx="400" cy="780" r="60"/>
+      <path d="M350 748L450 812V748L350 812ZM225 725H244V835H225ZM556 725H575V835H556Z"/>
+    </g><text x="54" y="980">${tr("Inspected by　　M. Lin","检验员　　M. Lin")}</text>
+    <text x="54" y="1072" font-size="16">NORTH BAY　/　INSPECTION RECORD</text></g></svg>`;
+}
+let confirms = 0;
+try {
+  await tab.route("**/health", route => route.fulfill({ json: {} }));
+  await tab.route(base, route => route.fulfill({ contentType: "text/html", body: '<!DOCTYPE html><meta charset="UTF-8"><main style="width:1100px;margin:120px auto"><h2>PDF 与图片翻译</h2><section style="margin-top:22px"></section></main>' }));
+  await tab.route("**/api/tasks/demo/pdf-pages**", async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/image")) return route.fulfill({ contentType: "image/svg+xml", body: sheet(url.searchParams.get("kind")==="source") });
+    if (url.pathname.endsWith("/pdf-pages")) return route.fulfill({ json: snapshot });
+    if (url.pathname.endsWith("/numbers")) return route.fulfill({ json: { enabled, pages: [entry] } });
+    const body = route.request().postDataJSON();
+    assert.equal(body.file, file);
+    assert.equal(body.page, 2);
+    if (url.pathname.endsWith("/choose")) {
+      const { item_id, kind, value } = body;
+      entry.items[item_id-1].choice = kind==="clear" ? null : { kind, value };
+      entry.pending = entry.items.filter(i => !i.choice).length;
+      entry.unsure = entry.items.filter(i => i.choice?.kind === "unsure").length;
+      entry.confirmed = false;
+    } else {
+      assert.ok(url.pathname.endsWith("/confirm"));
+      assert.equal(entry.pending, 0);
+      confirms++;
+      entry.confirmed = true;
+    }
+    return route.fulfill({ json: entry });
+  });
+  const render = async () => {
+    await tab.goto(base);
+    await tab.evaluate(async () => {
+      window.__TAURI_INTERNALS__ = { invoke: async () => ({ port: Number(location.port), token: "test" }) };
+      for (const name of ["tokens","palettes","app","latin-locale"]) await import("/src/styles/"+name+".css");
+      const { injectIconSprite } = await import("/src/icons.ts");
+      injectIconSprite();
+      const { stateOf } = await import("/src/views/workspace.ts");
+      const { buildPdfReviewCard, fetchPdfPagesSnapshot } = await import("/src/views/workspace-pdf-pages.ts");
+      const st = stateOf("pdf");
+      st.task = { task: { task_id: "demo", state: "done", terminal: true } };
+      st.renderer = () => document.querySelector("section").replaceChildren(buildPdfReviewCard("pdf", st.task));
+      assertLoaded(await fetchPdfPagesSnapshot("pdf", "demo"));
+      function assertLoaded(ok) { if (!ok) throw Error("snapshot unavailable"); }
+    });
+  };
+  const text = s => tab.getByText(s, { exact: !s.startsWith("已选") && !s.startsWith("有 1") });
+  const press = key => tab.keyboard.press(key);
+  const badge = tab.locator(".scan-badge");
+  await render();
+  assert.equal(await badge.count(), 0);
+  await text("查看对比").nth(1).click();
+  assert.equal(await tab.locator(".scan-panel").count(), 0);
+  await press("Escape");
+  enabled = true;
+  await render();
+  assert.match(await badge.innerText(), /数字待确认 3 处/);
+  await tab.screenshot({ path: out+"/review.png" });
+  await tab.locator(".pdf-review-card input").check();
+  assert.equal(await tab.locator(".pdf-review-card tr:visible").count(), 2);
+  await tab.locator(".pdf-review-card input").uncheck();
+  await badge.click();
+  await tab.locator(".scan-layer .active").nth(1).waitFor();
+  assert.ok(await tab.locator(".macts .pri").isDisabled());
+  await press("1");
+  await text("已选 1 / 3 处").waitFor();
+  await press("2");
+  await text("已选 2 / 3 处").waitFor();
+  await press("1");
+  await text("本页有 1 处改动").waitFor();
+  await press("ArrowLeft");
+  assert.deepEqual(await tab.locator(".scan-layer .active").evaluateAll(nodes => nodes.map(n => n.dataset.number)), ["2","2"]);
+  await tab.waitForFunction(() => document.querySelector(".scan-crop img")?.complete);
+  await tab.screenshot({ path: out+"/compare.png" });
+  await text("+").click();
+  await tab.getByText("350%").waitFor();
+  await text("+").click();
+  await tab.getByText("400%").waitFor();
+  assert.ok(await text("+").isDisabled());
+  await text("撤销选择").click();
+  await text("已选 2 / 3 处").waitFor();
+  await text("暂不确定").click();
+  await text("有 1 处暂不确定，仍需复核。").waitFor();
+  await text("确认本页").click();
+  await text("已记录本页选择").waitFor();
+  await render();
+  assert.match(await badge.innerText(), /数字待确认 1 处/);
+  await badge.click();
+  const input = tab.locator(".scan-panel input");
+  await input.fill("1.68");
+  await input.press("Enter");
+  await text("本页有 1 处改动").waitFor();
+  assert.equal(entry.items[1].choice.value, "1.68");
+  await text("确认本页并重新生成").click();
+  await text("已记录本页选择").waitFor();
+  assert.equal(await badge.count(), 0);
+  assert.equal(confirms, 2);
+  assert.deepEqual(errors, []);
+  console.log("PDF number review passed");
+} finally {
+  await browser.close();
+  await server.close();
+}

@@ -8,7 +8,7 @@
   height: auto;
   padding: 3px 8px;
 }
-.modal:has(.scan-panel) { width: min(1280px, 95vw); }
+.modal:has(.pdf-compare .scan-panel) { width: min(1280px, 95vw); }
 .pdf-compare:has(.scan-panel) .pdf-compare-imgwrap { position: relative; }
 .pdf-compare-imgwrap > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .scan-layer { position: relative; height: 100%; }
