@@ -47,23 +47,37 @@ def wrong_target_language(source: str, translation: str, target_lang: str) -> bo
     return other_best >= 2 and other_best > target_score
 
 
+# 只向有判定依据的目标语发请求。未收录的拉丁语种无法核实第二版的语言。
+_SCORED_LANGUAGES = frozenset(latin_language_scores(""))
+
+
 def obvious_wrong_sentence(source: str, translation: str, target_lang: str) -> bool:
     """比图纸判定更保守。跳过短码、品牌、混语及缺乏语言证据的片段。"""
     code = base_lang(target_lang)
     script = target_script_pattern(code)
     if script and re.search(script, translation):
         return False
-    if not script and code not in LATIN_TARGET_LANGS:
+    if not script and code not in _SCORED_LANGUAGES:
         return False
     if not wrong_target_language(source, translation, target_lang):
         return False
     if _CJK_RE.search(translation):
-        return len(_CJK_RE.findall(translation)) >= 8 and not has_latin_words(translation)
-    words = _WORD_RE.findall(translation)
+        # 汉字也可能是机构名。只认带句末标点和常见谓语的完整句。
+        return (
+            len(_CJK_RE.findall(translation)) >= 8
+            and not has_latin_words(translation)
+            and bool(re.search(r"(?:需要|必须|应当|不得|禁止|可以|请|已经|正在|将会).+[。！？!?]$", translation.strip()))
+        )
+    # 不把网址、路径或标识符拆成单词。名称里的 of the 等连接词不算句子证据。
+    if re.search(r"[_/@\\]|[^\W\d_]\.[^\W\d_]", translation):
+        return False
+    # 只按空白分词，避免把 water-supply-and-drainage 等型号当成四个词。
+    words = [word.strip(".,!?;:()") for word in translation.split()]
+    words = [word for word in words if word.isalpha()]
     scores = latin_language_scores(translation)
     return (
         len(words) >= 4
-        and sum(word.islower() for word in words) >= 2
+        and sum(word.islower() and len(word) >= 4 for word in words) >= 2
         and not scores.get(code)
         and max(scores.values(), default=0) >= 4
     )

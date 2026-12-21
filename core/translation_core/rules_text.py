@@ -31,6 +31,7 @@ from core.mixed_language import (
     split_mixed_language_sources,
     translate_mixed_language_texts,
 )
+from core.residual_classifier import NUMBER_TOKEN_RE, NumberGroup, match_number_groups, number_group_readings
 from core.review_context import contexts_by_block, sent_blocks
 from core.target_language_check import obvious_wrong_sentence, retry_target_language
 from core.translation_core.job import FileJob
@@ -49,6 +50,7 @@ from core.translation_core.wording import (
 )
 from core.translation_coverage import looks_like_source_text
 from core.translation_filter import is_standalone_literal
+from core.user_rules.session import RuleEngine, current as current_rules
 from core import typography_step
 from engines.base_engine import engine_supports_chat
 from translator_adapter import MODE_TRANSLATION_ONLY, TextUnit
@@ -289,9 +291,33 @@ def repair_residuals(job: FileJob) -> None:
 _MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
 
 
+def _same_quantities(source: str, value: str) -> bool:
+    """正负数分开按数值双向配对，拒绝增减或改符号，允许小数和千分位本地化。"""
+    def groups(text: str) -> dict[str, list[NumberGroup]]:
+        result: dict[str, list[NumberGroup]] = {"": [], "-": [], "+": [], "±": []}
+        text = _MARK.sub(" ", text).translate(str.maketrans("−－＋", "--+"))
+        for match in NUMBER_TOKEN_RE.finditer(text):
+            start = match.start()
+            while start and text[start - 1].isspace():
+                start -= 1
+            sign = text[start - 1] if start else ""
+            result[sign if sign in result else ""].append(number_group_readings(match.group()))
+        return result
+
+    before, after = groups(source), groups(value)
+    return all(
+        not match_number_groups(before[sign], after[sign]) and not match_number_groups(after[sign], before[sign])
+        for sign in before
+    )
+
+
 def _retry_sentence(job: FileJob, source: str) -> str | None:
     shell = job.shell
     target = shell.target_lang
+    rules = current_rules()
+    protected = rules.protected_fragments(source) if rules else []
+    if rules and (rules.keeps_source(source) or (protected and "⟦R" in source)):
+        return None
     index = getattr(job.session, "index", None)
     # 不带场景候选，只取必须遵守的词条和本文档统一用词。重译不再触发术语引擎的多轮重试。
     hits = index.scan(source, include_scene=False) if index is not None else []
@@ -304,14 +330,22 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
             return None
         trial = type(job.mark_engine)(engine, {source: marked})
 
+    # 与首轮一样，在最外层遮住用户指定的片段。含保护片段的词条也不能放进提示。
+    sender = RuleEngine(trial or engine, rules) if rules else (trial or engine)
+
     def translate(text: str, hint: str) -> str | None:
         prompt = append_profile(job.prompt, job.profile)
-        if hits:
-            terms = "\n".join(f"{hit.source} = {hit.expected}" for hit in hits)
+        terms = "\n".join(
+            f"{hit.source} = {hit.expected}" for hit in hits
+            if not any(fragment in hit.source or fragment in hit.expected for fragment in protected)
+        )
+        if terms:
             prompt += f"\n固定术语（必须遵守）：\n{terms}"
+        for fragment in protected:
+            prompt = prompt.replace(fragment, "…")
         shell.add_api_calls(1)
         try:
-            result = (trial or engine).translate_batch(
+            result = sender.translate_batch(
                 [text], target, f"{prompt}\n{hint}", source_lang=shell.source_lang
             )
             value = (result or {}).get(text)
@@ -323,18 +357,20 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
             return None
 
     def validate(value: str) -> bool:
+        if rules and (rules.verify_protected({source: value}) or rules.check(source, value)):
+            return False
         if trial is not None and source not in trial.marked_translations:
             return False
         if Counter(_MARK.findall(source)) != Counter(_MARK.findall(value)):
             return False
-        if deterministic_qa_issues(source, value, target_lang=target):
+        if not _same_quantities(source, value) or deterministic_qa_issues(source, value, target_lang=target):
             return False
         # 新答案只能在能确认术语原样出现时替换旧答案，词形变化不确定时留给人工复核。
         for hit in hits:
             expected = re.escape(hit.expected)
             if not shell.target_lang.startswith(("ja", "zh", "ko")):
                 expected = rf"(?<!\w){expected}(?!\w)"
-            if not hit.expected or not re.search(expected, value, re.IGNORECASE):
+            if not hit.expected or hit.applied(value, target) is False or not re.search(expected, value, re.IGNORECASE):
                 return False
         return True
 

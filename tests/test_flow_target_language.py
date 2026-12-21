@@ -430,3 +430,123 @@ def test_no_language_call_for_existing_decisions_or_stop(origin, tmp_path):
     shell.service.engine.assert_not_called()
     assert job.translations[ENGLISH] == ANSWERS[ENGLISH]
     assert bool(job.reasons) == (origin == "stop")
+
+
+# PR 816 复核：通过重排的真实文件流程检查请求、写回、复核和两处复用。
+def _review_run(tmp_path, monkeypatch, source, first, second, *, src="de", target="fr"):
+    monkeypatch.setenv(env_name(FILE_TARGET_LANGUAGE_CHECK), "1")
+    engine = reflow.Engine()
+    prompts = []
+
+    def translate(texts, target_lang, system_prompt, source_lang="zh"):
+        prompts.append(system_prompt)
+        engine.sent.extend(texts)
+        return {text: first if len(prompts) == 1 else second for text in texts}
+
+    engine.translate_batch = translate
+    service = TextTranslationService(
+        AppSettings(source_lang=src, target_lang=target), surface_key="pdf",
+        rate_surface="pdf_text", source_lang=src, target_lang=target, smart_mode=False,
+    )
+    ledger = tmp_path / "review.jsonl"
+    with patch("core.engine_dispatcher.build_role_engine", return_value=engine):
+        result = reflow.translate_paragraphs(
+            [source], name="review.pdf", source_path=tmp_path / "review.pdf", work_dir=tmp_path / "core",
+            service=service, term_memory=service.term_memory(), target_lang=target, source_lang=src,
+            extra_rules="", stop_event=threading.Event(), log=lambda *_: None, progress=lambda _: None,
+            wait_if_paused=lambda: True, add_api_calls=lambda _: None, resume_writer=resume_ledger.LedgerWriter(ledger),
+        )
+    saved = tm_manager.lookup_batch([source], f"{src}-{target}").get(source)
+    finals = [rows[source][0] for rows in resume_ledger.load([ledger]).finals.values() if source in rows]
+    return engine.sent, prompts, result.answers[source], source in result.review_by_source, saved, finals
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_review_protected_retry(memory, tmp_path, monkeypatch, restore):
+    source = "ACME Corp Bauplan"
+    first = "⟦R1⟧ " + ANSWERS[ENGLISH]
+    second = "⟦R1⟧ " + FRENCH if restore else FRENCH
+    token = reflow.activate(reflow._rules())
+    try:
+        sent, prompts, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second)
+    finally:
+        reflow.deactivate(token)
+    assert sent == ["⟦R1⟧ Bauplan"] * 2
+    assert all("ACME Corp" not in prompt for prompt in prompts)
+    assert written == "ACME Corp " + (FRENCH if restore else ANSWERS[ENGLISH])
+    assert review != restore
+    if not restore:
+        assert saved is None and not finals
+
+
+@pytest.mark.parametrize("original,retry,valid", [
+    ("12", "-12", False),
+    ("-12", "12", False),
+    ("12", "12 mm et 999", False),
+    ("12", "12 mm et 12", False),
+    ("12", "−12", False),
+    ("12.5", "12,5", True),
+    ("1500", "1 500", True),
+])
+def test_review_quantities(memory, tmp_path, monkeypatch, original, retry, valid):
+    source = f"Druck {original} mm"
+    first = f"{ANSWERS[ENGLISH]} {original} mm"
+    second = f"{FRENCH} {retry} mm"
+    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second)
+    assert sent == [source, source]
+    assert review != valid
+    if valid:
+        assert written.startswith(FRENCH)
+        assert saved == written and finals == [written]
+    else:
+        assert written == first and saved is None and not finals
+
+
+def test_review_term_hit():
+    index = TermIndex([TermEntry(1, "管材", "PVC", "zh-fr", usage=USAGE_ALWAYS, origin="manual")])
+    hit, = index.scan("管材给排水设计说明")
+    assert hit.applied("Le PVC", "fr") is True
+    assert hit.applied("Le pvc", "fr") is False
+
+
+@pytest.mark.parametrize("term", ["pvc", "", "PVC"])
+def test_review_acronym(memory, tmp_path, monkeypatch, term):
+    tm_manager.insert_manual_entry_detailed("管材", "PVC", "zh-fr", usage=USAGE_ALWAYS)
+    source = "管材" + ENGLISH
+    first = "PVC " + ANSWERS[ENGLISH]
+    second = (FRENCH + " " + term).strip()
+    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second, src="zh")
+    assert sent == [source, source]
+    if term == "PVC":
+        assert not review and written == saved == second and finals == [second]
+    else:
+        assert review and written == first and saved is None and not finals
+
+
+@pytest.mark.parametrize("source,answer", [
+    ("西部银行", "Bank of the West"),
+    ("设备型号", "water_supply_and_drainage"),
+    ("公司网址", "http://the.water.supply.com"),
+    ("银行名称", "中国工商银行股份有限公司"),
+    (BRAND, ANSWERS[BRAND]),
+    (MIXED, "Start Button をおしてください"),
+])
+def test_review_ambiguous_no_call(source, answer):
+    assert not obvious_wrong_sentence(source, answer, "fr")
+    assert not obvious_wrong_sentence(source, answer, "ja")
+
+
+@pytest.mark.parametrize("target", ["vi", "pl", "sv", "tr"])
+def test_review_unscored_target(memory, tmp_path, monkeypatch, target):
+    sent, _, written, review, _, _ = _review_run(
+        tmp_path, monkeypatch, ENGLISH, ANSWERS[ENGLISH], "Ghi chú thiết kế cấp thoát nước", src="zh", target=target,
+    )
+    assert sent == [ENGLISH]
+    assert written == ANSWERS[ENGLISH] and not review
+
+
+@pytest.mark.parametrize("source,answer", [("西部银行", "Bank of the West"), ("设备型号", "water_supply_and_drainage")])
+def test_review_brand_writeback(memory, tmp_path, monkeypatch, source, answer):
+    sent, _, written, review, _, _ = _review_run(tmp_path, monkeypatch, source, answer, FRENCH, src="zh")
+    assert sent == [source]
+    assert written == answer and not review
