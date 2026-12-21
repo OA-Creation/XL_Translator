@@ -42,6 +42,7 @@ import httpx
 from loguru import logger
 from PIL import Image, ImageDraw, ImageFont
 
+from core.internal_switches import PAGE_KEY_INFO, is_enabled
 from core.formats.pdf.pdf_image_list_prompt import one_line
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
 
@@ -204,6 +205,31 @@ def _text_layer_is_invisible(page_pdf: Path) -> bool:
     return hidden >= 20 and hidden > visible * 4
 
 
+def _line_box(raw, page, textpage, start: int, length: int) -> list[float] | None:
+    # PDFium indexes the extracted text (including CRLF) separately from page characters.
+    boxes = []
+    for offset in range(start, start + length):
+        index = raw.FPDFText_GetCharIndexFromTextIndex(textpage, offset)
+        if index >= 0:
+            left, bottom, right, top = textpage.get_charbox(index)
+            if right > left and top > bottom:
+                boxes.append((left, bottom, right, top))
+    if not boxes:
+        return None
+    x0, y0, x1, y1 = page.get_bbox()
+    left = min(b[0] for b in boxes)
+    bottom = min(b[1] for b in boxes)
+    right = max(b[2] for b in boxes)
+    top = max(b[3] for b in boxes)
+    bounds = {
+        0: (left - x0, y1 - top, right - x0, y1 - bottom),
+        90: (bottom - y0, left - x0, top - y0, right - x0),
+        180: (x1 - right, bottom - y0, x1 - left, top - y0),
+        270: (y1 - top, x1 - right, y1 - bottom, x1 - left),
+    }
+    return [v * READ_DPI / 72 for v in bounds[page.get_rotation()]]
+
+
 def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
     """没装「PDF 处理组件」时的保底：只取这一页的文字层（PDF 库 pdfium），一行一条。
 
@@ -218,14 +244,27 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
             textpage = page.get_textpage()
             try:
                 text = textpage.get_text_bounded()
+                rows = []
+                start = 0
+                check = is_enabled(PAGE_KEY_INFO)
+                for line in str(text or "").splitlines(keepends=True):
+                    cleaned = line.strip()
+                    if cleaned:
+                        row: dict[str, Any] = {"source_text": cleaned, "origin": "native", "display_rotation": 0}
+                        if check:
+                            first = start + line.index(cleaned)
+                            box = _line_box(pdfium.raw, page, textpage, first, len(cleaned))
+                            if box:
+                                row["display_box"] = box
+                        rows.append(row)
+                    start += len(line)
             finally:
                 textpage.close()
         finally:
             page.close()
     finally:
         doc.close()
-    return [{"source_text": line.strip(), "origin": "native", "display_rotation": 0}
-            for line in str(text or "").splitlines() if line.strip()]
+    return rows
 
 
 # ── 看图模型逐框读 ───────────────────────────────────────────────────────────
@@ -475,6 +514,12 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
             break
         seen.add(source)
         pairs.append((source, target))
+    accepted = {(one_line(source), one_line(target)) for source, target in pairs}
+    for row in rows:
+        if row.get("key_info_review") and (
+            one_line(row.get("source_text", "")), one_line(row.get("translation", ""))
+        ) not in accepted:
+            row.pop("key_info_review", None)
     return pairs
 
 
@@ -680,7 +725,9 @@ class PdfPageTextListMixin:
         key = (page_source, int(page.page_number))
         with self._page_text_lock:
             cached = self._page_text_cache.get(key)
+            cached_reviews = self._page_text_review_cache.get(key, [])
         if cached is not None:
+            page.inplace_review_items = [item for item in page.inplace_review_items if item.get("kind") != "key_info"] + [dict(item) for item in cached_reviews]
             # 单页重新生成、截图原位替换不成改用图像模型时走这里：不再读、不再翻，但运行日志里也要看得到
             self._log("INFO", f"{self._page_log_prefix(page)}沿用之前读好、翻好的 {len(cached)} 处文字，"
                       "交给图像模型照着画")
@@ -700,6 +747,7 @@ class PdfPageTextListMixin:
         if pairs and not self._stop_event.is_set():
             with self._page_text_lock:
                 self._page_text_cache[key] = pairs
+                self._page_text_review_cache[key] = [dict(item) for item in page.inplace_review_items if item.get("kind") == "key_info"]
         return pairs
 
     def _prefetch_page_text_layer(self: PdfImageTranslationRunner, page: PdfPageRecord, page_source: str,
@@ -723,6 +771,8 @@ class PdfPageTextListMixin:
 
     def _build_page_text_pairs(self: PdfImageTranslationRunner, page: PdfPageRecord, source: Path,
                                source_type: str, work_dir: Path) -> list[tuple[str, str]]:
+        from core.formats.pdf.pdf_vector.runner import guess_language, key_info_item
+
         hooks = self._inplace_hooks or self._page_text_hooks
         if hooks is None or hooks.translate is None:
             return []
@@ -779,7 +829,6 @@ class PdfPageTextListMixin:
         elif not image_source:
             with self._page_text_lock:
                 rows = self._page_text_layer_rows.pop((str(source), int(page.page_number)), None) or []
-            from core.formats.pdf.pdf_vector.runner import guess_language
 
             source_lang = guess_language([r["source_text"] for r in rows], fallback="fr")
             read_by = ""
@@ -803,6 +852,15 @@ class PdfPageTextListMixin:
             memory_location=f"第 {page.page_number} 页",
             log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
         )
+        # 只映射到复核清单，不进入生成反馈，避免改变图像请求或触发重绘。
+        key_items = [key_info_item(row) for row in rows
+                     if row.get("key_info_review") and row.get("decision") == "write"
+                     and (one_line(row.get("source_text", "")), one_line(row.get("translation", "")))
+                     in {(one_line(src), one_line(dst)) for src, dst in pairs}]
+        if key_items or page.inplace_review_items:
+            page.inplace_review_items = [
+                item for item in page.inplace_review_items if item.get("kind") != "key_info"
+            ] + key_items
         how = "文字层" if native == len(rows) and not read_by else read_by or "本地文字识别"
         check_ctx = _build_check_context(rows, translation_pairs=pairs, page_box_size=page_box_size,
                                          watermark_fallback=watermark_fallback)

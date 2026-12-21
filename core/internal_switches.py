@@ -149,7 +149,11 @@ SUBSCRIPTION_DISABLED_MESSAGE = "订阅登录未开启。"
 #: （≥ ≤ > < ± 及全角/ASCII 变体）或明确指标/结果列内的数值按行配对核对，补抓同页数字碰撞漏检的
 #: 2–3 位错数（如 ≥40 误印成 ≥10）。11.4.1 默认关；待实测误报率后再决定是否开启。
 PDF_IMAGE_METRIC_LINE_CHECK = "pdf_image_metric_line_check"
+# 每页写回前只标记关键信息差异，待批测。
+PAGE_KEY_INFO = "page_key_info"
+
 _DEFAULTS: dict[str, bool] = {
+    PAGE_KEY_INFO: False,
     JSON_OUTPUT: False,
     SAMPLING_TEMPERATURE: False,
     SKELETON_FIRST: False,

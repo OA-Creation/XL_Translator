@@ -147,6 +147,48 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_adopted_page_snapshot_and_detached_confirmation_with_both_switch_values(self):
+        from core.internal_switches import PAGE_KEY_INFO, env_name
+        from tests.test_page_key_info import ANSWERS, ID, DATE
+
+        for enabled in (False, True):
+            task_id = f"key-check-{int(enabled)}"
+            answers = ANSWERS if enabled else {**ANSWERS, ID: "", DATE: ""}
+
+            def translate(texts, _prompt):
+                return {text: answers[text] for text in texts}
+
+            with (patch.dict("os.environ", {env_name(PAGE_KEY_INFO): str(int(enabled))}),
+                  patch("tests.test_review_edit_pdf_ledger.LABELS", answers)):
+                runner, prepared, _, _ = self._run_mixed_pdf_task(
+                    task_id=task_id, name=f"{task_id}.pdf", translate=translate, compressed=False,
+                )
+                page = next(p for p in prepared.record.pages if p.page_number == 1)
+                assert page.status == "skipped_oversize" and page.inplace_status == "done"
+                snapshot = runner.pdf_page_snapshot()["files"][0]["pages"][0]
+                items = snapshot["inplace_review_items"]
+                assert len(items) == (3 if enabled else 2)
+                assert all(i["box_px"] for i in items)
+                result = runner.result_patch()
+                assert result["file_results"][0]["status"] == "needs_review"
+                assert len(result["issues"]) == (3 if enabled else 1)
+                history = TaskHistoryStore(self.app_data_dir / f"{task_id}.json")
+                history.upsert({"task_id": task_id, "surface": "pdf", "state": "completed_with_issues",
+                                "terminal": True, "result": result, "logs": [], "updated_at": 1.0})
+                key, row = _find_row(store.load_ledger(task_id), ID)
+                store.save_edits(task_id, {key: {row["key"]: store.CONFIRMED}})
+                pdf_rewrite.rewrite(task_id, task_manager=TranslationTaskManager(history_store=history))
+                saved = _history_record(history, task_id)["result"]
+                assert saved["file_results"][0]["status"] == "needs_review"
+                if enabled:
+                    assert len(saved["issues"]) == 2
+                    assert all(i["kind"] == "key_info" and i["box_px"] and i["detail"]
+                               and i["excerpt"] != ID for i in saved["issues"])
+                else:
+                    issue, = saved["issues"]
+                    assert issue["problem"].startswith("1 处未获得译文") and "kind" not in issue
+
     def _run_mixed_pdf_task(
         self,
         *,

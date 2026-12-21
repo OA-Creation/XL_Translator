@@ -1032,9 +1032,20 @@ function deadUnitsLabel(rows: PdfPageRow[]): string {
   return parts.join(t("、"));
 }
 
+function hasVisibleKeyInfoReview(page: PdfPage): boolean {
+  return (page.inplace_status === "done" || (!page.skipped_oversize && !page.inplace_status
+    && (page.status === "success" || page.status === "emergency_normalized")))
+    && !page.placeholder && !page.kept_reason
+    && page.status !== "failed"
+    && Boolean(page.inplace_review_items?.some((item) => item.kind === "key_info"));
+}
+
 function reviewResultChip(page: PdfPage, taskStopped: boolean, reviewEnabled = true): HTMLElement {
   // 按尺寸跳过的页必须排在最前面判断，而且不能落到「待复核」上：它没有译文也没有页图，
   // 但那是按设定不翻，不是翻译失败。混进复核队列会让人挨个点开看一堆没必要看的页。
+  if (hasVisibleKeyInfoReview(page)) {
+    return createChip({ label: t("关键信息需核对"), tone: "warn" });
+  }
   if (page.inplace_status === "done") {
     const review = Number(page.inplace_review ?? 0);
     const overflow = Number(page.inplace_overflow ?? 0);
@@ -1116,7 +1127,7 @@ function inplaceNote(page: PdfPage): string {
   const head = page.inplace_message ? tx(page.inplace_message) : "";
   const all = page.inplace_review_items ?? [];
   const parts: string[] = head ? [head] : [];
-  const keptItems = all.filter((item) => item.kind !== "term" && item.kind !== "untranslated" && item.kind !== "overflow");
+  const keptItems = all.filter((item) => item.kind !== "key_info" && item.kind !== "term" && item.kind !== "untranslated" && item.kind !== "overflow");
   const termItems = all.filter((item) => item.kind === "term");
   const missingItems = all.filter((item) => item.kind === "untranslated");
   const overflowItems = all.filter((item) => item.kind === "overflow");
@@ -1145,7 +1156,15 @@ function inplaceNote(page: PdfPage): string {
 
 /** 首选方式在这一页用不了、改用了整页图像翻译：先说原因，再接这一页本身的结果。 */
 function pageNote(page: PdfPage, taskStopped: boolean, reviewEnabled: boolean): string {
-  const base = reviewNote(page, taskStopped, reviewEnabled);
+  let base = reviewNote(page, taskStopped, reviewEnabled);
+  const keyItems = hasVisibleKeyInfoReview(page)
+    ? page.inplace_review_items?.filter((item) => item.kind === "key_info") ?? []
+    : [];
+  if (keyItems.length) {
+    const list = keyItems.slice(0, 5).map((item) => item.text).join(t("、"));
+    const note = t("关键信息需核对：{0}", list + (keyItems.length > 5 ? t("等") : ""));
+    base = base ? t("{0}。{1}", base.replace(/[。.]+\s*$/, ""), note) : note;
+  }
   if (!page.route_note) return base;
   const reason = tx(page.route_note);
   return base ? t("{0}。{1}", reason, base) : reason;
