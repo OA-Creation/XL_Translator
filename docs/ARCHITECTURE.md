@@ -604,6 +604,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/tm-switches.ts` | 记忆库的三个开关：「翻译参数 · 记忆库」卡片和记忆库页右上角「设置」共用这一份 定义，两处改的都是 settings.tm 里的同一项 |
 | `ui/src/views/word.ts` | Word 工作区视图 —— 薄封装 |
 | `ui/src/views/workspace-output-location.ts` | 工作台：「输出位置」区（输出到哪里、文件名怎么起）和它的设置保存 |
+| `ui/src/views/workspace-pdf-numbers.ts` | PDF 扫描页数字确认面板、原文放大和双栏定位，按页保存逐处选择 |
 | `ui/src/views/workspace-pdf-pages.ts` | 翻译工作区 · PDF 逐页面板：页恢复卡片、逐页审核卡片（失败页批量重跑、分组折叠、 只看有问题的页）、页对比弹窗，以及这些面板共用的逐页快照拉取 |
 | `ui/src/views/workspace-pdf-route.ts` | 工作台：PDF 页的「翻译方式」区（按页自动选择 / 整页图像翻译）和本机条件、所选文件页面类型的查询 |
 | `ui/src/views/workspace-resume-modal.ts` | 工作台：「上次翻到一半」的续译弹窗 |

@@ -1,5 +1,5 @@
 // PDF 扫描页数字确认面板、原文放大和双栏定位，按页保存逐处选择。
-import type { ApiClient, PdfPage, PdfPagesSnapshot } from "../api-client";
+import { ApiError, type ApiClient, type PdfPage, type PdfPagesSnapshot } from "../api-client";
 import { createBusyButton, createButton, showToast } from "../components";
 import { t, tx } from "../i18n";
 import { el, redactedText } from "./workspace-util";
@@ -9,6 +9,7 @@ type Box = [number, number, number, number];
 type Reading = {
   id: number;
   current: string;
+  unresolved?: boolean;
   alternatives: string[];
   box: Box;
   translated_box?: Box;
@@ -23,14 +24,16 @@ type Numbers = {
   confirmed: boolean;
 };
 
+export const numberNotices = new WeakMap<PdfPagesSnapshot, string>();
 const pages = new WeakMap<PdfPage, Numbers>();
 const endpoint = (id: string) => `/api/tasks/${id}/pdf-pages/numbers`;
 
 export async function loadNumbers(client: ApiClient, id: string, snapshot: PdfPagesSnapshot) {
   if (!snapshot.terminal) return;
   try {
-    const data = await client.request<{ enabled: boolean; pages: Numbers[] }>(endpoint(id));
+    const data = await client.request<{ enabled: boolean; pages: Numbers[]; recovery?: string[] }>(endpoint(id));
     if (!data.enabled) return;
+    if (data.recovery?.length) numberNotices.set(snapshot, data.recovery.map(note => tx(note)).join(" "));
     const files = new Map(snapshot.files.map(file => [file.relative_path, new Map(file.pages.map(p => [p.page_number, p]))]));
     for (const entry of data.pages) {
       const page = files.get(entry.file)?.get(entry.page);
@@ -38,7 +41,8 @@ export async function loadNumbers(client: ApiClient, id: string, snapshot: PdfPa
     }
   } catch (error) {
     // Older sidecars can still display the regular comparison.
-    console.warn("PDF number review", redactedText((error as Error).message));
+    if (error instanceof ApiError && error.status === 404) return;
+    numberNotices.set(snapshot, redactedText((error as Error).message, t("数字确认记录暂时无法读写，请稍后重试。")));
   }
 }
 
@@ -177,7 +181,7 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
     panel.replaceChildren(line(title, t("已选 {0} / {1} 处", items.length - pending, items.length)), tabs,
       line(t("原文局部"), line(adjust(-50), zoom + "%", adjust(50))), crop, options);
     choices.forEach((value, i) => {
-      const button = action(value + (i ? "" : "　" + t("当前译文")), () => save("pick", value));
+      const button = action(value + (i ? "" : "　" + (item.unresolved ? t("识别读法") : t("当前译文"))), () => save("pick", value));
       button.classList.add("scan-option");
       button.setAttribute("aria-pressed", String(item.choice?.kind === "pick" && item.choice.value === value));
       if (i < 9) button.dataset.key = String(i + 1);

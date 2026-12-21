@@ -25,7 +25,7 @@ import { t, tx } from "../i18n";
 import { icon } from "../icons";
 import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
 import { el, redactedText } from "./workspace-util";
-import { loadNumbers, numberBadge, numberPanel } from "./workspace-pdf-numbers";
+import { loadNumbers, numberBadge, numberNotices, numberPanel } from "./workspace-pdf-numbers";
 import { FIT_CLIP } from "../text-fit";
 import { openReviewEditor, type ReviewEditHandle } from "./tasks-review-edit";
 import { positionLines } from "./tasks-review-position";
@@ -820,6 +820,13 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
   tools.append(onlyBadLabel);
   head.append(tools);
   card.append(head);
+  const notice = numberNotices.get(snapshot);
+  if (notice) {
+    const warning = el("div");
+    warning.style.cssText = "padding:8px 14px;color:var(--warn);overflow-wrap:anywhere";
+    warning.textContent = notice;
+    card.append(warning);
+  }
 
   if (!snapshot.actionable) {
     const note = el("p", "ws-note");

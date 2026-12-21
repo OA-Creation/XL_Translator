@@ -1,4 +1,6 @@
 {
+  "识别读法": {"en":"Detected reading","fr":"Valeur détectée"},
+  "数字确认记录暂时无法读写，请稍后重试。": {"en":"Number choices are unavailable. Try again later.","fr":"Les choix sont indisponibles. Réessayez plus tard."},
   "数字待确认 {0} 处": {"en":"Numbers to check ({0})","fr":"Nombres à vérifier ({0})"},
   "待确认本页": {"en":"Page awaiting confirmation","fr":"Page à confirmer"},
   "逐处确认数字": {"en":"Check each number","fr":"Vérifier chaque nombre"},

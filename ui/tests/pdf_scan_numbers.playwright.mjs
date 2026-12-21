@@ -68,7 +68,9 @@ try {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/image")) return route.fulfill({ contentType: "image/svg+xml", body: sheet(url.searchParams.get("kind")==="source") });
     if (url.pathname.endsWith("/pdf-pages")) return route.fulfill({ json: snapshot });
-    if (url.pathname.endsWith("/numbers")) return route.fulfill({ json: { enabled, pages: [entry] } });
+    if (url.pathname.endsWith("/numbers")) return enabled
+      ? route.fulfill({ json: { enabled, pages: [entry], recovery: [] } })
+      : route.fulfill({ status: 404, json: { detail: "Not Found" } });
     const body = route.request().postDataJSON();
     assert.equal(body.file, file);
     assert.equal(body.page, 2);
@@ -107,6 +109,7 @@ try {
   const badge = tab.locator(".scan-badge");
   await render();
   assert.equal(await badge.count(), 0);
+  assert.equal(await text("Not Found").count(), 0);
   await text("查看对比").nth(1).click();
   assert.equal(await tab.locator(".scan-panel").count(), 0);
   await press("Escape");
