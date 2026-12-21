@@ -25,6 +25,7 @@ from core.internal_switches import (
     FILE_TARGET_LANGUAGE_CHECK,
     PAGE_DOCUMENT_TERMS,
     PAGE_KEY_INFO,
+    PAGE_TARGET_LANGUAGE_CHECK,
     TASK_TARGET_LANGUAGE_CHECK,
     is_enabled,
 )
@@ -454,6 +455,11 @@ REGISTRY: tuple[Rule, ...] = (
         origin="2026-10-13 #67", tests=("test_term_memory_paths", "test_page_core_pdf"), scope=DedupScope.PAGE,
     ),
     # ── ⑥ 修复 ──
+    Rule(
+        "R6.13", "page_target_language", "可信文字层明显译错语种时重译一次，失败保留译文并列复核",
+        Position.FIX, P.retry_wrong_language, When(switch=PAGE_TARGET_LANGUAGE_CHECK),
+        origin="流程通用化 10", tests=("test_page_target_language",), scope=DedupScope.PAGE,
+    ),
     Rule(
         "Q7", "typography", "按目标语言把标点和空格归一，只动这次模型译的，不调模型",
         Position.FIX, P.typography, When(target=_has_typography_pack),

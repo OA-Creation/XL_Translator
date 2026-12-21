@@ -164,7 +164,8 @@ class PageCoreFlow:
         if writer is None or not job.resume_fp:
             return
         # 同一输入可能既来自可信文字层，也来自低置信 OCR；后者不能把前者的问题重新存成定稿。
-        flagged = set(getattr(job, "key_info_flagged_groups", ()))
+        flagged = {row["model_input"] for row in job.to_model if row.get("key_info_review")}
+        finals = getattr(job, "language_finals", {})
         pairs: dict[str, str] = {}
         for row in job.to_model:
             if (
@@ -174,7 +175,7 @@ class PageCoreFlow:
             ):
                 src = str(row.get("model_input") or "")
                 dst = str(row.get("translation") or "")
-                if src and dst and src not in flagged:
+                if src and dst and src not in flagged and finals.get(src, row) is row:
                     pairs[src] = dst
         if not pairs:
             return
@@ -261,15 +262,25 @@ class PageCoreFlow:
                     extra["extra_check"] = job.fmt.page_rule_problem
                 if job.review_context_map and takes_review_contexts(translate):
                     extra["review_contexts"] = job.review_context_map
+                # 两种重发路径共用这个判据，按输入记录，避免修复阶段对同一句再问第三次。
+                resent: set[str] = set()
+
+                def needs_another_try(text: str, answer: str | None) -> bool:
+                    if not job.fmt.needs_another_try(text, answer):
+                        return False
+                    resent.add(text)
+                    return True
+
                 token = prepare_page_terms.set(job.prepare_terms)
                 try:
                     job.res, job.retried = translate_with_retry(
                         ask, job.prompt, translate, job.errors,
                         accepted=job.review_accepted, rejected=job.review_rejected, drafts=job.review_drafts,
-                        needs_another_try=job.fmt.needs_another_try, error_reason=job.fmt.error_reason, **extra,
+                        needs_another_try=needs_another_try, error_reason=job.fmt.error_reason, **extra,
                     )
                 finally:
                     prepare_page_terms.reset(token)
+                vars(job)["resent_inputs"] = resent
             job.res.update(resumed_finals)
             job.res.update(job.from_memory)
         self._run(sheet, Position.RECEIVE, job)

@@ -11,13 +11,18 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
 from core.key_info_check import FixedNameIndex, find_key_info_issues, review_detail
 from core.internal_switches import is_enabled, PAGE_REVIEW_CONTEXT
 from core.literal_rules import LITERAL_RULES
+from core.target_language_check import obvious_wrong_sentence, retry_quantities_match, retry_target_language
 from core.translation_core.page_job import PageJob
+from core.translation_core.page_send import takes_source_lang
+from core.translation_core.rules_qa import deterministic_qa_issues
+from core.user_rules.session import MAX_SCAN_CHARS, PROTECT_HINT, current as current_rules
 
 # ── ④ 附加要求 ────────────────────────────────────────────────────────────
 
@@ -66,11 +71,7 @@ def document_terms(job: PageJob) -> None:
     """R7.1：仅选可信文字层。等查库和续译都结束，再由发送钩子交回实际待译句。"""
     trusted = {
         row["model_input"] for row in job.to_model
-        if row.get("origin") == "native"
-        and not any(row.get(key) for key in (
-            "invisible_text", "model_read_unsure", "unsure_numeric", "ocr_vision_digit_conflict",
-            "ocr_text_original",
-        ))
+        if _trusted_native(row)
     }
     if not trusted:
         return
@@ -210,6 +211,113 @@ def terms_not_applied(job: PageJob) -> None:
 # ── ⑥ 修复 ───────────────────────────────────────────────────────────────
 
 
+def _trusted_native(row: dict) -> bool:
+    return row.get("origin") == "native" and not any(row.get(key) for key in (
+        "invisible_text", "model_read_unsure", "unsure_numeric", "ocr_vision_digit_conflict",
+        "ocr_text_original",
+    ))
+
+
+_MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
+
+
+# 图纸标注中比较符两侧的数、算式中的操作数不能调换。保留原有符号与相邻数值的对应关系。
+_DRAWING_EXPRESSION = re.compile(r"(?:[+-]?\d+(?:[.,]\d+)?\s*)?(?:[<>≤≥=±×÷/]+)\s*[+-]?\d+(?:[.,]\d+)?")
+
+
+def _expressions(text: str) -> Counter[str]:
+    return Counter(re.sub(r"\s+", "", expr).replace(",", ".") for expr in _DRAWING_EXPRESSION.findall(text))
+
+
+def _retry_sentence(job: PageJob, source: str, rows: list[dict]) -> str | None:
+    sender = job.translate
+    rules = current_rules()
+    if sender is None or (rules and (len(source) > MAX_SCAN_CHARS or rules.keeps_source(source))):
+        return None
+    # 页面回调不一定包过 RuleEngine。先遮片段，提示只用静态要求，不带页面邻文或场景。
+    masked, fragments = rules.mask(source) if rules else (source, [])
+    if rules and ("⟦R" in source or any(part in masked for part in rules.protected_fragments(source))):
+        return None
+    index = getattr(job.session, "index", None)
+    hits = index.scan(source, include_scene=False) if index is not None else []
+    target = job.target_lang
+    fmt = job.fmt
+
+    def translate(_text: str, hint: str) -> str | None:
+        prompt = fmt.prompt + LITERAL_RULES + "\n" + hint
+        if hits:
+            prompt += "\n固定术语（必须遵守）："
+        for hit in hits:
+            prompt += f"\n{hit.source} = {hit.expected}"
+        if rules:
+            for requirement in rules.requirements_for([source]):
+                prompt += "\n" + requirement
+            if fragments:
+                prompt += "\n" + PROTECT_HINT
+            if len(prompt) > MAX_SCAN_CHARS:
+                return None
+            for part in rules.protected_fragments(prompt):
+                prompt = prompt.replace(part, "…")
+            for part in fragments:
+                prompt = prompt.replace(part, "…")
+        extra = {"source_lang": job.source_lang} if fmt.named_source and takes_source_lang(sender) else {}
+        try:
+            result = sender([masked], prompt, **extra)
+            if any(masked in (getattr(result, key, None) or {}) for key in ("drafts", "rejected", "review_accepted")):
+                return None
+            value = (result or {}).get(masked)
+            if not isinstance(value, str):
+                return None
+            clean = fmt.clean_text(value)
+            return rules.unmask(clean, fragments) if rules else clean
+        except Exception as exc:  # noqa: BLE001 - 与页面首轮相同，保留可写的上一版
+            job.errors.append(fmt.error_reason(exc))
+            return None
+
+    def validate(value: str) -> bool:
+        if rules and (rules.verify_protected({source: value}) or rules.check(source, value)):
+            return False
+        if Counter(_MARK.findall(source)) != Counter(_MARK.findall(value)):
+            return False
+        if any(hit.applied(value, target) is not True for hit in hits):
+            return False
+        dst = fmt.norm_text(value)
+        if fmt.translation_problem(source, dst):
+            return False
+        for original in {fmt.norm_text(row["source_text"]) for row in rows} | {source}:
+            if (fmt.page_rule_problem(original, dst)
+                    or not retry_quantities_match(original, dst)
+                    or _expressions(original) != _expressions(dst)
+                    or deterministic_qa_issues(original, dst, target_lang=target)):
+                return False
+        return True
+
+    return retry_target_language(source, target, translate=translate, validate=validate)
+
+
+def retry_wrong_language(job: PageJob) -> None:
+    """R6.13：同一模型输入只问一次，只改可信文字层。已原样重发的错语直接列复核。"""
+    groups: dict[str, list[dict]] = {}
+    for row in job.to_model:
+        if (row["decision_reason"] == "model_translation" and _trusted_native(row)
+                and not row.get("review_note")
+                and not row.get("term_review") and not row.get("key_info_review")
+                and row["model_input"] not in job.review_rejected):
+            groups.setdefault(row["model_input"], []).append(row)
+    for source, rows in groups.items():
+        if not obvious_wrong_sentence(source, rows[0]["translation"], job.target_lang):
+            continue
+        fixed = None if source in getattr(job, "resent_inputs", ()) else _retry_sentence(job, source, rows)
+        # 不可信的同文行保留首版。只允许可信行提供定稿，失败时整组不可复用。
+        vars(job).setdefault("language_finals", {})[source] = rows[0] if fixed else None
+        if fixed:
+            for row in rows:
+                row.update(translation=fixed, model_output=job.fmt.norm_text(fixed))
+        else:
+            for row in rows:
+                row["key_info_review"] = "译文不是目标语言，未获得通过检查的新译文"
+
+
 def typography(job: PageJob) -> None:
     """Q7：写回前按目标语言把标点和空格归一，只动这次模型译的（记忆库、词表里拿来的不碰）。"""
     from core import typography_step
@@ -228,7 +336,6 @@ def key_info(job: PageJob) -> None:
         and not any(row.get(k) for k in ("model_read_unsure", "unsure_numeric", "ocr_vision_digit_conflict"))
         and (row.get("origin") != "ocr" or float(row.get("ocr_score") or 0) >= 0.9)
     ]
-    flagged_groups: set[str] = set()
     fixed = FixedNameIndex(job.session.fixed_names) if job.session is not None else None
     for row in trusted:
         source = str(row.get("ocr_text_original") or row["source_text"])
@@ -239,10 +346,7 @@ def key_info(job: PageJob) -> None:
         else:
             found = find_key_info_issues(pairs, source_lang=job.source_lang, target_lang=job.target_lang)
         if issues := found.get(source):
-            row["key_info_review"] = review_detail(issues)
-            flagged_groups.add(row["model_input"])
-    if flagged_groups:
-        vars(job)["key_info_flagged_groups"] = flagged_groups
+            row["key_info_review"] = "；".join(filter(None, (row.get("key_info_review"), review_detail(issues))))
 
 
 # ── ⑨ 进不进记忆库 ─────────────────────────────────────────────────────────
@@ -254,9 +358,11 @@ def short_words(job: PageJob) -> None:
     session = job.session
     if session is None:
         return
+    finals = getattr(job, "language_finals", {})
     learned = {r["model_input"]: r["translation"] for r in job.to_model
                if r["decision"] == "write" and r["translation_source"] == "model" and r.get("origin") != "ocr"
                and not r.get("key_info_review")
+               and finals.get(r["model_input"], r) is r
                and r["decision_reason"] not in {"model_review_accepted", "model_review_draft"}}
     counts: dict[str, int] = {}
     for r in job.to_model:

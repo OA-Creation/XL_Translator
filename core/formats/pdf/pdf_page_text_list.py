@@ -43,7 +43,7 @@ import httpx
 from loguru import logger
 from PIL import Image, ImageDraw, ImageFont
 
-from core.internal_switches import PAGE_KEY_INFO, SCAN_NUMBER_CONFIRM, is_enabled
+from core.internal_switches import PAGE_KEY_INFO, PAGE_TARGET_LANGUAGE_CHECK, SCAN_NUMBER_CONFIRM, is_enabled
 from core.formats.pdf.pdf_scan_numbers import remember_numbers
 from core.formats.pdf.pdf_image_list_prompt import one_line
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
@@ -249,7 +249,7 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
                 rows = []
                 start = 0
                 numbers = is_enabled(SCAN_NUMBER_CONFIRM)
-                check = numbers or is_enabled(PAGE_KEY_INFO)
+                check = numbers or is_enabled(PAGE_KEY_INFO) or is_enabled(PAGE_TARGET_LANGUAGE_CHECK)
                 for line in str(text or "").splitlines():
                     cleaned = line.strip()
                     if cleaned:
