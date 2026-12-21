@@ -153,11 +153,14 @@ SUBSCRIPTION_DISABLED_MESSAGE = "订阅登录未开启。"
 PDF_IMAGE_METRIC_LINE_CHECK = "pdf_image_metric_line_check"
 # 每页写回前只标记关键信息差异，待批测。
 PAGE_KEY_INFO = "page_key_info"
+# 扫描页逐处确认数字。数据、面板和重绘共用此开关。
+SCAN_NUMBER_CONFIRM = "scan_number_confirm"
 #: 图纸页把几何邻文只附给译文复查，不改变首轮翻译请求。
 PAGE_REVIEW_CONTEXT = "page_review_context"
 
 _DEFAULTS: dict[str, bool] = {
     PAGE_KEY_INFO: False,
+    SCAN_NUMBER_CONFIRM: False,
     PAGE_REVIEW_CONTEXT: False,
     JSON_OUTPUT: False,
     SAMPLING_TEMPERATURE: False,

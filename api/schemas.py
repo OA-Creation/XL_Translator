@@ -194,6 +194,12 @@ class PdfPageActionRequest(BaseModel):
     page: int = Field(ge=1)
 
 
+class PdfNumberChoiceRequest(PdfPageActionRequest):
+    item_id: int = Field(ge=1)
+    kind: Literal["pick", "typed", "unsure", "clear"]
+    value: str = Field(default="", max_length=200)
+
+
 class TaskStartRequest(BaseModel):
     source_path: str = ""
     # Every surface registered in api/surfaces/.

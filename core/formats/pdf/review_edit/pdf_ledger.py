@@ -32,6 +32,9 @@ from core.output_metadata import metadata_parameters
 from core.formats.pdf.pdf_bilingual import bilingual_page_pairs
 from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE, SOURCE_TYPE_IMAGE
 from core.formats.pdf.pdf_review_positions import page_position as bookmark_page_position
+from core.formats.pdf.pdf_scan_numbers import number_page
+from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
+from core.review_edit.number_choices import save_numbers
 from core.review_edit.ledger import _REWRITABLE_STATES, file_key
 from core.review_edit.store import (
     LEDGER_NAME,
@@ -828,6 +831,8 @@ def _save(
     if not isinstance(assembled_maps, Mapping):
         assembled_maps = {}
 
+    number_pages = []
+    collect_numbers = is_enabled(SCAN_NUMBER_CONFIRM)
     total_pages = 0
     editable_pages = 0
     inplace_pages = 0
@@ -887,6 +892,8 @@ def _save(
                     scene_profiles.append(collected.scene_profile)
                 continue
             if _is_image_translation_page(record, page, meta):
+                if collect_numbers and (numbers := number_page(runner, record, page)):
+                    number_pages.append(numbers)
                 image_nums.append(1 if is_image_source else int(getattr(page, "page_number", 1) or 1))
             else:
                 other_uneditable_pages += 1
@@ -983,6 +990,11 @@ def _save(
                     )
                 ]
             replay_files[fkey] = rfile_entry
+
+    try:
+        save_numbers(task_id, number_pages)
+    except (OSError, ValueError) as exc:
+        logger.warning(f"[PDF] 数字确认记录保存失败：{exc!r}")
 
     # 0 页可编辑文字页（例如纯图像 PDF / 全部原位失败）不产出可编辑台账
     if editable_pages <= 0 or not ledger_files:

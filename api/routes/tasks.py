@@ -11,6 +11,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from loguru import logger
 
+from core.review_edit import number_choices
 from api.surfaces import get_surface
 from api.surfaces.base import scan_with_budget
 from api.task_contracts import TaskInputError
@@ -26,6 +27,7 @@ from api.schemas import (
     InspectSourceRequest,
     ScanRequest,
     PdfPageActionRequest,
+    PdfNumberChoiceRequest,
     TaskStartRequest,
 )
 from api.routes._shared import (
@@ -322,6 +324,27 @@ def register(app: FastAPI) -> None:
             # so a cached copy would show the previous run's output.
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.get("/api/tasks/{task_id}/pdf-pages/numbers")
+    def pdf_numbers(task_id: str) -> dict[str, Any]:
+        try:
+            return number_choices.list_numbers(task_id)
+        except ValueError as exc:
+            raise TaskInputError(str(exc)) from exc
+
+    @app.post("/api/tasks/{task_id}/pdf-pages/numbers/choose")
+    def choose_pdf_number(task_id: str, request: PdfNumberChoiceRequest) -> dict[str, Any]:
+        try:
+            return number_choices.choose_number(task_id, **request.model_dump())
+        except ValueError as exc:
+            raise TaskInputError(str(exc)) from exc
+
+    @app.post("/api/tasks/{task_id}/pdf-pages/numbers/confirm")
+    def confirm_pdf_numbers(task_id: str, request: PdfPageActionRequest) -> dict[str, Any]:
+        try:
+            return number_choices.confirm_page(task_id, file=request.file, page=request.page)
+        except ValueError as exc:
+            raise TaskInputError(str(exc)) from exc
 
     @app.post("/api/tasks/{task_id}/pdf-pages/regenerate")
     def regenerate_pdf_page(task_id: str, request: PdfPageActionRequest) -> dict[str, Any]:
