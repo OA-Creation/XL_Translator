@@ -181,7 +181,20 @@ def retry_quantities_match(source: str, translation: str) -> bool:
 # numeric parser to decide whether a span deserves protection.
 _RETRY_MARK = re.compile(r"(⟦R?[0-9]+⟧|</?g\d+>|<x\d+\s*/>)")
 _RETRY_PREFIX = re.compile(r"[A-Za-z]*[A-Z][A-Za-z]*|[a-z]{1,4}|gross|[µμΩ]\w*")
-_QUALIFIER = re.compile(r"(?<![A-Za-z])[A-Z]{2,}(?![A-Za-z])")
+# A written qualifier can be separated from its number by prose or a line
+# break. Preserve the complete tail from the first such word, on both sides.
+_QUALIFIER = re.compile(
+    r"(?<![A-Za-z])[A-Z]{2,}(?![A-Za-z])|"
+    r"(?i:\b(?:minus|moins|plus|negative|négati(?:f|ve)|negativ|menos|meno|"
+    r"minimum|maximum|at least|at most|less than|more than|au moins|au plus|"
+    r"inférieur|supérieur|mindestens|höchstens|"
+    r"(?:milli|micro|kilo|mega|méga|giga)?(?:watts?|volts?|amp[eè]res?|"
+    r"joules?|grams?|grammes?|metres?|mètres?|meters?|litres?|liters?|hertz)|"
+    r"dollars?|euros?|pounds?|livres?|yen|yuan|francs?|pesos?|rupees?)\b)|"
+    r"负|負|正|零下|不超过|不低于|不少于|至多|至少|大于|小于|以上|以下|"
+    r"美元|美金|港元|港币|人民币|欧元|日元|英镑|加元|澳元|元|千瓦|瓦特?|伏特?|安培|千克|公斤|毫米|厘米|米"
+)
+_QUANTITY_MARK = re.compile(r"⟦Q[0-9]+⟧")
 _RETRY_TOKENS = re.compile(rf"⟦Q[0-9]+⟧|{_RETRY_MARK.pattern}")
 _QUANTITY_HINT = "Copy every ⟦Qn⟧ placeholder exactly once, unchanged and in order. Do not add quantities."
 
@@ -196,7 +209,7 @@ def _quantity_start(part: str) -> int | None:
     # A Latin unit can be joined directly to its Chinese label.
     head = _CJK_RE.sub(" ", part[:first])
     # Currency and unit codes can precede intervening prose (USD before tax 50).
-    qualifier = _QUALIFIER.search(head)
+    qualifier = _QUALIFIER.search(part, 0, first)
     if qualifier:
         start = qualifier.start()
         head = head[:start]
@@ -229,7 +242,7 @@ class QuantityRetryEngine:
         self.on_send = on_send
 
     def _protect(self, text: str) -> tuple[str, list[str]]:
-        clauses = re.split(r"([;；\n])", text)
+        clauses = re.split(r"([;；])", text)
         spans: list[str] = []
         for i in range(0, len(clauses), 2):
             # Ignore marker IDs when locating numbers, but leave marker
@@ -276,6 +289,12 @@ class QuantityRetryEngine:
             expected = [m[0] for m in _RETRY_TOKENS.finditer(sent)]
             if [m[0] for m in _RETRY_TOKENS.finditer(value)] != expected:
                 return {}
+            # Never let prose turn a standalone amount into a word or ID.
+            for marker in _QUANTITY_MARK.finditer(value):
+                before = value[max(0, marker.start() - 1):marker.start()]
+                after = value[marker.end():marker.end() + 1]
+                if any(c.isalnum() or c == "_" for c in before + after):
+                    return {}
             # Map both namespaces to the helper's positional tokens in one
             # pass. Existing format markers must reach their own layer intact.
             fragments: list[str] = []
@@ -287,6 +306,10 @@ class QuantityRetryEngine:
             numbered = re.sub(r"⟦Q([0-9]+)⟧|⟦R[0-9]+⟧", positional, value)
             value = RuleSession.unmask(numbered, fragments)
             if value is None:
+                return {}
+            # A copied Chinese sign or currency is not a verified translation
+            # of that qualifier into another script. Keep it for human review.
+            if not is_cjk_lang(target_lang) and any(_CJK_RE.search(span) for span in spans):
                 return {}
             # Reject inserted amounts and qualifiers even next to intact
             # placeholders. Only a final sentence stop may be added.
