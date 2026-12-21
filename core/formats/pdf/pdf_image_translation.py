@@ -1148,7 +1148,14 @@ def _with_stop(translate, should_stop):
     wrapped.resends_unchanged = _supports_resend_unchanged(translate)
     wrapped.takes_source_lang = _takes_source_lang(translate)
     wrapped.takes_extra_check = _takes_extra_check(translate)
+    setattr(wrapped, "takes_review_contexts", _takes_review_contexts(translate))
     return wrapped
+
+
+def _takes_review_contexts(translate) -> bool:
+    from core.translation_core.page_send import takes_review_contexts
+
+    return takes_review_contexts(translate)
 
 
 def _takes_extra_check(translate) -> bool:
@@ -1297,6 +1304,7 @@ class _InplacePageProgress:
         wrapped.resends_unchanged = _supports_resend_unchanged(translate)
         wrapped.takes_source_lang = _takes_source_lang(translate)
         wrapped.takes_extra_check = _takes_extra_check(translate)
+        setattr(wrapped, "takes_review_contexts", _takes_review_contexts(translate))
         return wrapped
 
 

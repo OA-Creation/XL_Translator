@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 
 from core.key_info_check import find_key_info_issues, review_detail
+from core.internal_switches import is_enabled, PAGE_REVIEW_CONTEXT
 from core.literal_rules import LITERAL_RULES
 from core.translation_core.page_job import PageJob
 
@@ -208,3 +209,10 @@ def short_words(job: PageJob) -> None:
         job.memory.close(session, learned, counts=counts)
     except Exception as exc:  # noqa: BLE001
         job.errors.append(job.fmt.error_reason(exc))
+
+
+def review_neighbours(job: PageJob) -> None:
+    """Attach geometry-derived neighbours to review only, independently of the translation prompt."""
+    if not is_enabled(PAGE_REVIEW_CONTEXT) or job.fmt.review_contexts is None:
+        return
+    job.review_context_map = job.fmt.review_contexts(job.rows, job.to_model)

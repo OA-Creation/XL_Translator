@@ -418,6 +418,12 @@ REGISTRY: tuple[Rule, ...] = (
         origin="2026-11「Xtra」被译成「额外」（core/pdf_vector/neighbours.py）", tests=("test_pdf_vector", "test_page_core_pdf"),
         scope=DedupScope.PAGE,
     ),
+    Rule(
+        "R3.2P", "page_review_neighbours", "图纸按几何位置附邻文，仅供复查",
+        Position.CONTEXT, P.review_neighbours, When(switch="page_review_context"),
+        origin="流程通用化 PR 06", tests=("test_page_core_pdf", "test_pdf_vector"),
+        scope=DedupScope.PAGE,
+    ),
     # ── ⑤ 收下、核对 ──
     Rule(
         "R5.8", "page_receive", "逐行收下：没拿到译文、复查没确认的列复核；模型原样还回的保留原文；复查采用、最后一版写回",

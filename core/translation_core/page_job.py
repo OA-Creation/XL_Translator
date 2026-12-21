@@ -40,6 +40,8 @@ class PageFormat:
     neighbour_block: Callable[[list[dict], list[dict]], str]
     #: 请求失败时写进运行日志的那句话。
     error_reason: Callable[[BaseException], str]
+    #: 仅供译文复查的几何邻文，不附到首轮翻译提示词。
+    review_contexts: Callable[[list[dict], list[dict]], dict[str, str]] | None = None
 
 
 @dataclass
@@ -80,6 +82,7 @@ class PageJob:
     #: 请求失败等写进运行日志的话。
     errors: list[str] = field(default_factory=list)
     #: 规则没过、模型复查判意思一致的 → 理由。
+    review_context_map: dict[str, str] = field(default_factory=dict)
     review_accepted: dict[str, str] = field(default_factory=dict)
     #: 规则没过、复查也没确认的 → 原因。
     review_rejected: dict[str, str] = field(default_factory=dict)
