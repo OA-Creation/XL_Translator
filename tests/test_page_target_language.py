@@ -281,6 +281,11 @@ def test_corrected_native_wins_over_untrusted_duplicate_in_resume():
     assert writer.finals.call_args.args[1] == {ENGLISH: FRENCH}
 
 
+# #825 rejects ambiguous grouping, unknown numeric syntax and missing operators
+# even when the retry restores the protected text exactly.
+REVIEW_ONLY = {"634.127", "{v1}", "%%c20", "12 mm 3 cm"}
+
+
 @pytest.mark.parametrize(
     "payload,attack",
     [
@@ -305,6 +310,7 @@ def test_corrected_native_wins_over_untrusted_duplicate_in_resume():
         ("P = U × I", "⟦1⟧ + U"),
         ("ACME Corp AB-123", "⟦1⟧ ZX-123"),
         ("12 mm 3 cm", None),
+        ("12 mm", None),
     ],
 )
 def test_inplace_service_checks_retry_before_reuse(
@@ -364,7 +370,7 @@ def test_inplace_service_checks_retry_before_reuse(
         assert [event[0] for event in events] == ["T", "T"]
         assert not single_attempt.get()
         assert payload not in str(events[1])
-        if attack is None:
+        if attack is None and payload not in REVIEW_ONLY:
             expected = f"{FRENCH} {payload}"
             assert rows[0]["translation"] == expected
             assert next(iter(replay.finals.values()))[source][0] == expected
@@ -376,7 +382,8 @@ def test_inplace_service_checks_retry_before_reuse(
             first, "fr", source_text=source
         )
         assert rows[0]["key_info_review"]
-        assert not replay.finals and bad not in path.read_text()
+        rejected = bad if attack is not None else f"{FRENCH} {payload}"
+        assert not replay.finals and rejected not in path.read_text()
         assert events[1][1] != [source] and "wrong language" in events[1][2]
         assert not tm_manager.lookup_batch([source], "zh-fr").get(source)
         again = [_row(1, source)]
@@ -414,7 +421,7 @@ def test_inplace_service_checks_retry_before_reuse(
         "1/2",
     ],
 )
-def test_masked_payload_can_be_restored(payload, tmp_path):
+def test_restored_payload_requires_quantity_validation(payload, tmp_path):
     source = f"{ENGLISH} {payload}"
     first = f"{ANSWERS[ENGLISH]} {payload}"
     rows = [_row(1, source)]
@@ -428,9 +435,13 @@ def test_masked_payload_can_be_restored(payload, tmp_path):
     path = tmp_path / "page.jsonl"
     run(rows, translate, resume_writer=resume_ledger.LedgerWriter(path))
     assert len(calls) == 2 and payload not in str(calls[1])
+    replay = resume_ledger.load([path])
+    if payload in REVIEW_ONLY:
+        assert rows[0]["translation"] == first
+        assert rows[0]["key_info_review"] and not replay.finals
+        return
     assert rows[0]["translation"] == f"{FRENCH} {payload}"
     assert not rows[0].get("key_info_review")
-    replay = resume_ledger.load([path])
     assert next(iter(replay.finals.values()))[source][0] == rows[0]["translation"]
 
 
@@ -488,6 +499,12 @@ def test_redraw_retries_flagged_page_without_reusing_bad_pair(
         first not in runner._page_text_check_context(page, str(source)).approved_targets
     )
     corrected = pairs()
+    if payload in REVIEW_ONLY:
+        assert corrected == [(safe, "Sortie de secours")]
+        assert len(calls) == 4 and page.inplace_review_items[0]["language_review"]
+        assert not runner._page_text_cache and not runner._page_text_review_cache
+        assert pairs() == corrected and len(calls) == 6
+        return
     assert len(calls) == 4 and not page.inplace_review_items
     assert (text, f"{FRENCH} {payload}") in corrected
     assert pairs() == corrected and len(calls) == 4
