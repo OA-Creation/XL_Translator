@@ -349,10 +349,15 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
             return False
         if Counter(_MARK.findall(source)) != Counter(_MARK.findall(value)):
             return False
-        # Check the exact pair that final QA will see. A normalized copy can pass
-        # here and trigger a separate, unmasked repair after the retry.
-        if not retry_quantities_match(source, value) or deterministic_qa_issues(source, value, target_lang=target):
-            return False
+        # Q7 runs before final QA. Joining a spaced separator or turning a
+        # leading comma into punctuation can change the amount or trigger a
+        # separate unmasked repair. Check both forms before committing marks.
+        formatted = typography_step.normalize_one(value, target, source_text=source)
+        for candidate in dict.fromkeys((value, formatted)):
+            if not retry_quantities_match(source, candidate) or deterministic_qa_issues(
+                source, candidate, target_lang=target
+            ):
+                return False
         # 新答案只能在能确认术语原样出现时替换旧答案，词形变化不确定时留给人工复核。
         for hit in hits:
             expected = re.escape(hit.expected)

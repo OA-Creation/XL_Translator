@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from decimal import Decimal, InvalidOperation
+from collections import Counter
 from collections.abc import Callable
+from decimal import Decimal, InvalidOperation
 
-from core.residual_classifier import NUMBER_TOKEN_PATTERN, NumberGroup, match_number_groups, number_group_readings
+from loguru import logger
+
 from core.language_registry import get_target_lang_display
+from core.residual_classifier import NUMBER_TOKEN_PATTERN
 from core.text_language import (
     FOREIGN,
     LATIN_TARGET_LANGS,
@@ -23,92 +26,79 @@ _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
 
 
-
 _RETRY_NUMBER_RE = re.compile(
     rf"(?<![\d.,])(?:\d+(?:[.,]\d+)?[eE][+-]?\d+|{NUMBER_TOKEN_PATTERN})"
 )
 _RETRY_MARK_RE = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
 
 
+_SYMBOLS = str.maketrans({
+    "−": "-", "٪": "%", "٫": ".", "٬": "'", "⋅": "×", "·": "×", "*": "×",
+    "⁄": "/", "∕": "/", "÷": "/", "∶": ":", "≤": "<=", "≥": ">=",
+})
+_UNIT = re.compile(r"\s*(mm|cm|km|kg|mg|mpa|kpa|gpa|kn|mn|kw|mw|kva|kv|hz|khz|mhz|°c|m)(?![a-z])", re.I)
+_OPERATOR = re.compile(r"[×/^+±∓=<>≠:–—~-][×/^+±∓=<>≠:–—~(\[{-]*")
+_SUFFIX = re.compile(r"(?:\s*[%‰‱])?(?:\s*[)\]}])*")
+_PREFIX = re.compile(r"[([{+±∓%‰‱-]*$")
+
+
+def _retry_value(token: str) -> Decimal:
+    """Resolve explicit grouping before comparing, without rounding exponents."""
+    token = re.sub(r"[\s'’]", "", token)
+    # A repeated separator groups thousands. With both styles the last
+    # separator denotes the decimal part. Never give either a second reading.
+    if token.count(".") + token.count(",") > 1:
+        grouping = re.search(r"[.,]", token)
+        assert grouping is not None
+        separator = grouping[0]
+        decimal = "," if separator == "." else r"\."
+        if not re.fullmatch(rf"\d{{1,3}}(?:{re.escape(separator)}\d{{3}})+(?:{decimal}\d+)?", token):
+            raise InvalidOperation
+        token = token.replace(separator, "")
+    return Decimal(token.replace(",", "."))
+
+
+def _retry_expressions(text: str) -> Counter[tuple[str | Decimal, ...]]:
+    """Count whole expressions so clauses can move, but operands cannot."""
+    text = unicodedata.normalize("NFKC", _RETRY_MARK_RE.sub(" ", text)).translate(_SYMBOLS)
+    text = re.sub(r"(?<!\d)(?=[.,]\d)", "0", text)
+    result: Counter[tuple[str | Decimal, ...]] = Counter()
+    expression: list[str | Decimal] = []
+    end = 0
+    for match in _RETRY_NUMBER_RE.finditer(text):
+        gap = text[end:match.start()]
+        # A sign following prose belongs to the next quantity, not the
+        # preceding clause. Only join adjacent operands across an operator.
+        compact = re.sub(r"\s+", "", gap)
+        link = re.sub(r"^[xX]", "×", compact)
+        if expression and _OPERATOR.fullmatch(link):
+            expression.append(link)
+        else:
+            if expression:
+                result[tuple(expression)] += 1
+            prefix = _PREFIX.search(compact)
+            expression = [prefix[0] if prefix else ""]
+        end = match.end()
+        unit = _UNIT.match(text, end)
+        if unit:
+            end = unit.end()
+        suffix = _SUFFIX.match(text, end)
+        assert suffix is not None  # Both suffix components are optional.
+        end = suffix.end()
+        closing = re.sub(r"\s+", "", suffix[0])
+        expression.extend((_retry_value(match[0]), unit[1].casefold() if unit else "", closing))
+    if expression:
+        result[tuple(expression)] += 1
+    return result
+
+
 def retry_quantities_match(source: str, translation: str) -> bool:
-    """Compare signed, scaled and percentage quantities in either translation flow.
-
-    Locale separators, leading fractions, scientific notation and punctuation around
-    prose numbers are handled together. Chinese numeral characters are not treated as
-    digits, while digits adjacent to Chinese words remain visible.
-    """
-
-    def groups(text: str) -> dict[tuple[str, str, int, str], list[NumberGroup]]:
-        normalized = unicodedata.normalize(
-            "NFKC", _RETRY_MARK_RE.sub(" ", str(text or ""))
-        )
-        normalized = normalized.translate(str.maketrans("−－＋٪٫٬", "--+%.,"))
-        normalized = "".join(
-            str(unicodedata.digit(char))
-            if char.isdecimal() and not char.isascii()
-            else char
-            for char in normalized
-        )
-        normalized = re.sub(r"(?<!\d)(?=[.,]\d)", "0", normalized)
-        # A zero integer part is never a thousands group (0.500 ≠ 500).
-        normalized = re.sub(r"(?<![\d.,])0[.,]\d{3}(?!\d|[.,]\d)", lambda m: m[0] + "0", normalized)
-        result: dict[tuple[str, str, int, str], list[NumberGroup]] = {}
-        matches = list(_RETRY_NUMBER_RE.finditer(normalized))
-        # Keep each operator with its two ordered operands. Standalone quantities
-        # can still move with their clauses during translation.
-        links = [""]
-        for left, right in zip(matches, matches[1:]):
-            gap = normalized[left.end():right.start()]
-            operator = gap.strip()
-            if operator in {"x", "X"}:
-                operator = "×"
-            links.append("".join(re.findall(r"[×÷*/⁄∕^+±=-]", operator)))
-        links.append("")
-        operand = 0
-        for i, match in enumerate(matches):
-            start, end = match.span()
-            left = normalized[:start]
-            right = normalized[end:]
-            left_trimmed = left.rstrip()
-            right_trimmed = right.lstrip()
-            sign = (
-                left_trimmed[-1:] if left_trimmed and left_trimmed[-1] in "+-±" else ""
-            )
-            if sign:
-                left_trimmed = left_trimmed[:-1].rstrip()
-            prefix = (
-                left_trimmed[-1:] if left_trimmed and left_trimmed[-1] in "%‰‱" else ""
-            )
-            suffix = (
-                right_trimmed[:1] if right_trimmed and right_trimmed[0] in "%‰‱" else ""
-            )
-            token = match.group()
-            scientific = re.fullmatch(r"(.+?)[eE]([+-]?\d+)", token)
-            if scientific:
-                mantissa, exponent = scientific.groups()
-                mantissa = mantissa.replace(",", ".")
-                try:
-                    scaled = format(
-                        Decimal(mantissa) * (Decimal(10) ** int(exponent)), "f"
-                    )
-                    number = number_group_readings(scaled)
-                except (InvalidOperation, ValueError, OverflowError):
-                    number = number_group_readings(token)
-            else:
-                number = number_group_readings(token)
-            position = 0
-            if links[i] or links[i + 1]:
-                operand += 1
-                position = operand
-            result.setdefault((sign, prefix or suffix, position, links[i]), []).append(number)
-        return result
-
-    before, after = groups(source), groups(translation)
-    return before.keys() == after.keys() and all(
-        not match_number_groups(before[key], after[key])
-        and not match_number_groups(after[key], before[key])
-        for key in before
-    )
+    """Require equal signed quantities, units, grouping and arithmetic on retries."""
+    try:
+        return _retry_expressions(source) == _retry_expressions(translation)
+    except InvalidOperation:
+        logger.debug("错语重译的数字分组或指数无效，保留初稿复核")
+        return False
 
 
 def is_cjk_lang(lang: str) -> bool:
