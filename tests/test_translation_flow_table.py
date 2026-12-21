@@ -284,3 +284,16 @@ def test_office_language_retry_is_independent_of_file_retry() -> None:
             with switches(task_target_language_check=office, file_target_language_check=files):
                 expected = (["excel", "word"] if office else []) + (["file", "pdf_text"] if files else [])
                 assert [column.key for column in COLUMNS if cell(step, column)] == expected
+
+
+def test_page_language_retry_has_its_own_switch() -> None:
+    step = _step("R6.13")
+    for enabled in (False, True):
+        with switches(page_target_language_check=enabled, task_target_language_check=False, file_target_language_check=False):
+            assert [c.key for c in COLUMNS if cell(step, c)] == (["pdf_page"] if enabled else [])
+            if enabled:
+                label = cell(step, _column("pdf_page"))
+                assert (label.zh, label.en, label.fr) == (
+                    "仅限未经复查的可信文字层译文", "Only unreviewed translations from reliable text layers",
+                    "Traductions non vérifiées issues d’une couche de texte fiable uniquement",
+                )

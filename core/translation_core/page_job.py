@@ -17,6 +17,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+# 仅在单次补译期间关闭服务层复查与重发，保留原有回调的停止信号和计数。
+single_attempt: ContextVar[bool] = ContextVar("single_attempt", default=False)
+
 # 只有真正送出的文字才参与定词。回调在续译过滤之后、翻译分批之前拿到停止信号。
 # 旧翻译钩子的参数保持原样；并发页面各自绑定，在翻译返回时还原。
 PreparePageTerms = Callable[..., None]
@@ -87,6 +90,9 @@ class PageJob:
     res: dict[str, str] = field(default_factory=dict)
     #: 原样还回、再问了一次的条数。
     retried: int = 0
+    resent_inputs: set[str] = field(default_factory=set)
+    # 同一输入也可能有不可信的识别行。只允许选定行提供定稿，None 表示整组不复用。
+    language_finals: dict[str, dict | None] = field(default_factory=dict)
     #: 请求失败等写进运行日志的话。
     errors: list[str] = field(default_factory=list)
     #: 规则没过、模型复查判意思一致的 → 理由。

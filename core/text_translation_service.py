@@ -202,6 +202,7 @@ class TextTranslationService:
         fail_if_nothing_translated: bool = False,
         review_contexts: Mapping[str, str] | None = None,
         layout_context: str = "",
+        single_attempt: bool = False,
     ) -> TranslationResults:
         """分批翻译，返回 ``{原文: 译文}``。
 
@@ -226,6 +227,7 @@ class TextTranslationService:
         文档说明后面，只供理解。
         """
         # ``stats`` 给了就记在调用方的那份里（PDF 任务据此统计批次重试和降速次数）。
+        # single_attempt 用于调用方已处理用户规则的单次补译。限流等待不消耗补译次数。
         stats = stats if stats is not None else engine_dispatcher.TranslationBatchRunStats()
         results = engine_dispatcher.translate_texts(
             texts,
@@ -251,6 +253,7 @@ class TextTranslationService:
             transient_retries=self.rate.request_retry,
             max_chars=self.rate.batch_chars,
             item_retries=self.rate.item_retry,
+            prepared_retry=single_attempt,
             # 原样退回的条目在这一批返回后立刻补问一次（PDF 原位替换）。
             resend_unchanged=resend_unchanged,
             # 限流、降速提示开头写哪个页面（以前一律写成「Excel」）。
@@ -259,7 +262,7 @@ class TextTranslationService:
             # 复查理由用界面语言写（报告里给用户看）。
             reason_lang=str(getattr(self.settings, "ui_language", "zh") or "zh"),
             review_contexts=review_contexts,
-            strong_retry=self.strong_retry(),
+            strong_retry=None if single_attempt else self.strong_retry(),
         )
         if fail_if_nothing_translated:
             raise_if_nothing_translated(texts, stats, should_stop=should_stop)
