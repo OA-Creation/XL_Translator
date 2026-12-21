@@ -15,9 +15,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from core import call_ledger
-from core.formats.pdf.pdf_scan_numbers import number_page
+from core.formats.pdf.pdf_scan_numbers import conflicting_reading, number_page
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
-from core.formats.pdf.pdf_scan_numbers import conflicting_reading
 from core.review_edit import number_choices
 
 if TYPE_CHECKING:
@@ -361,6 +360,7 @@ class PdfPageActionsMixin:
         artifact_backup = _pit._file_artifact_snapshot(record)
         counters_backup = self._page_counters_snapshot()
         committed = False
+        snapshot: dict = {}
         stashed = self._apply_page_regenerate(prepared, page, transactional=True)
         try:
             try:
@@ -394,7 +394,11 @@ class PdfPageActionsMixin:
                 updated = next((p for p in record.pages if p.page_number == page_number), None)
                 if updated is None or updated.status != "success" or updated.placeholder or not updated.translated_image_path:
                     raise _pit.PdfPageActionError("数字未能写入，已保留上一版译文。")
-                ocr = self._read_redrawn_image_ocr(Path(updated.translated_image_path).read_bytes())
+                snapshot = number_page(self, record, updated) or {}
+                context = self._page_text_contexts.get((str(record.source_path), page_number))
+                ocr = getattr(context, "number_readings", {}).get(snapshot.get("image"))
+                if ocr is None:
+                    ocr = self._read_redrawn_image_ocr(Path(updated.translated_image_path).read_bytes())
                 if conflicting_reading(self._number_redraw[1], ocr):
                     raise _pit.PdfPageActionError("译图中的数字与确认的读法不一致，已保留上一版译文。")
             self._finalize_file_record(prepared, should_assemble=True)
@@ -413,8 +417,6 @@ class PdfPageActionsMixin:
                 self._commit_page_image_stash(prepared, stashed, page_backup=page_backup)
                 if self._number_redraw:
                     self._number_task_id = self._number_redraw[0]
-                    current = next(p for p in record.pages if p.page_number == page_number)
-                    snapshot = number_page(self, record, current) or {}
                     number_choices.commit_redraw(*self._number_redraw, snapshot.get("image"))
             else:
                 self._restore_page_image_stash(stashed)

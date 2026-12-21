@@ -77,6 +77,7 @@ def build_numbers(rows: list[dict], size: tuple[float, float], rotation: int = 0
         source = str(row.get("source_text") or "")
         ocr = str(row.get("ocr_text") or "")
         matches = list(_aligned(source, ocr))
+        aligned = len(matches) == len(_TOKEN.findall(source))
         translated = _TOKEN.findall(str(row.get("translation") or "")) if row.get("decision") == "write" else []
         for index, (match, reading, other, unresolved) in enumerate(matches):
             current = translated[index] if not unresolved and len(translated) == len(matches) else reading
@@ -86,7 +87,7 @@ def build_numbers(rows: list[dict], size: tuple[float, float], rotation: int = 0
             pad = min(r - x, b - y) * .5
             crop = [max(0., x-pad), max(0., y-pad), min(1., r+pad), min(1., b+pad)]
             if bindings is not None:
-                bindings.append((row_index, index))
+                bindings.append((row_index, index if aligned else -1))
             items.append({"id": len(items) + 1, "box": list(span), "crop": crop,
                           "current": current, "alternatives": [v for v in dict.fromkeys(values) if v != current],
                           "choice": None, "unresolved": unresolved})
@@ -211,6 +212,12 @@ def corrected_lines(lines: list[dict], bindings: list[tuple[int, int]], snapshot
             indexes = iter(range(count))
             return _TOKEN.sub(lambda match: values.get(next(indexes), match[0]), text)
 
+        if -1 in values:
+            # A missing source token would shift every following choice to the wrong number.
+            # Only the explicit positional instructions are authoritative for this row.
+            replaced.add(source)
+            line.update(source_text="", translation="")
+            continue
         line["source_text"] = substitute(source)
         if line.get("translation"):
             line["translation"] = substitute(one_line(line["translation"]))

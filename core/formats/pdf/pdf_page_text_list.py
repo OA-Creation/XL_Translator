@@ -908,10 +908,12 @@ class PdfPageTextListMixin:
         lines, bindings, size = saved
         rows, corrected = corrected_lines(lines, bindings, snapshot, pairs)
         if context is not None:
+            original = context
             context = _build_check_context(
                 rows, translation_pairs=corrected, page_box_size=size,
                 watermark_fallback=_WATERMARK_FALLBACK_ISSUE in context.pre_read_issues,
             )
+            context.number_readings = original.number_readings
         return corrected, context
 
     def _page_text_check_context(self: PdfImageTranslationRunner, page: PdfPageRecord, page_source: str) -> Any:
