@@ -232,6 +232,6 @@ def conflicting_reading(snapshot: dict, ocr: tuple[list[dict], tuple[int, int]] 
     """A clear contradictory reading on the accepted image must not be marked applied."""
     if not ocr:
         return False
-    items = [dict(item, translated_box=None) for item in snapshot["items"] if item["choice"]["kind"] != "unsure"]
+    items: list[dict] = [dict(item, translated_box=None) for item in snapshot["items"] if item["choice"]["kind"] != "unsure"]
     _apply_output(items, *ocr)
     return any(item["translated_box"] and item["current"] != item["choice"]["value"] for item in items)
