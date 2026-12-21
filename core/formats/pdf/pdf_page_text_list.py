@@ -482,10 +482,18 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
     classify_and_translate(rows, translate=translate, profile=profile, source_lang=source_lang or "fr",
                            memory=memory, memory_file=memory_file, memory_location=memory_location, log=log,
                            target_lang=target_lang)
+    # 错语首稿仅用于原位写回和人工复核。同文的 OCR 行也不能让首稿进入重绘清单。
+    flagged = {row["model_input"] for row in rows if row.get("language_review")}
+    if flagged:
+        for row in rows:
+            if row.get("model_input") in flagged:
+                row["exclude_from_redraw"] = True
     pairs: list[tuple[str, str]] = []
     seen: set[str] = set()
     used = 0
     for row in rows:
+        if row.get("exclude_from_redraw"):
+            continue
         source = one_line(row.get("source_text", ""))
         if row.get("unsure_numeric") or row.get("ocr_vision_digit_conflict"):
             # 水印遮挡/识别存疑或与高置信度 OCR 数字冲突的行不进权威清单，免得图像模型照抄错数。
@@ -530,7 +538,7 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
         pairs.append((source, target))
     accepted = {(one_line(source), one_line(target)) for source, target in pairs}
     for row in rows:
-        if row.get("key_info_review") and (
+        if row.get("key_info_review") and not row.get("language_review") and (
             one_line(row.get("source_text", "")), one_line(row.get("translation", ""))
         ) not in accepted:
             row.pop("key_info_review", None)
@@ -674,6 +682,9 @@ def _build_check_context(
         elif origin == "ocr" and decision in {"write", "keep_source"} and float(row.get("ocr_score") or 0.0) >= 0.75:
             source_texts.append(source)
 
+        if row.get("exclude_from_redraw"):
+            unlisted_prose += 1
+            continue
         if _read_literal(row):
             approved_targets.append(source)
         elif decision == "write":
@@ -758,7 +769,10 @@ class PdfPageTextListMixin:
             shutil.rmtree(work_dir, ignore_errors=True)
             # 没读到字、出错的页也要交上（空的），等着写整份说明的页才不会白等（core/pdf_scan_scene.py）
             self._scan_scene_offer(page_source, page)
-        if pairs and not self._stop_event.is_set():
+        # 不缓存缺少错语行的半页清单，重新生成时仍可重新翻译。
+        if pairs and not self._stop_event.is_set() and not any(
+            item.get("language_review") for item in page.inplace_review_items
+        ):
             with self._page_text_lock:
                 self._page_text_cache[key] = pairs
                 self._page_text_review_cache[key] = [dict(item) for item in page.inplace_review_items if item.get("kind") == "key_info"]
@@ -874,7 +888,8 @@ class PdfPageTextListMixin:
         )
         remember_numbers(self, (str(source), int(page.page_number)), rows, page_box_size)
         # 只映射到复核清单，不进入生成反馈，避免改变图像请求或触发重绘。
-        key_items = [key_info_item(row) for row in rows
+        key_items = [dict(key_info_item(row), language_review=True) for row in rows if row.get("language_review")]
+        key_items += [key_info_item(row) for row in rows
                      if row.get("key_info_review") and row.get("decision") == "write"
                      and (one_line(row.get("source_text", "")), one_line(row.get("translation", "")))
                      in {(one_line(src), one_line(dst)) for src, dst in pairs}]

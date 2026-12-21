@@ -6,6 +6,14 @@ import pytest
 
 from api.surfaces.pdf import _inplace_hooks
 from core import tm_manager, typography_step
+from core.api_scheduler import WeightedApiScheduler
+from core.formats.pdf import pdf_page_text_list
+from core.formats.pdf.pdf_models import PdfPageRecord, SOURCE_TYPE_PDF
+from core.formats.pdf.pdf_vector import InplaceHooks
+from core.user_rules.model import KIND_REQUIRE, KIND_PROTECT
+from tests.test_engine_dispatcher import _transport_http_error
+from tests.test_pdf_page_text_list import _runner, _pdf_with_text
+from tests.test_user_rules import rule, session
 from core.formats.pdf.pdf_image_translation import _with_stop
 from core.translation_core import resume_ledger
 from core.translation_core.page_job import single_attempt
@@ -276,6 +284,14 @@ def test_corrected_native_wins_over_untrusted_duplicate_in_resume():
 @pytest.mark.parametrize(
     "payload,attack",
     [
+        ("P = U - I", "⟦1⟧ - J"),
+        ("P = (U × I)", "Q = (⟦1⟧)"),
+        ("%c", "%d"),
+        ("%s", "%d"),
+        ("634127", "634128"),
+        ("634.127", "634.128"),
+        ("634127", "⟦1⟧ texte ajouté"),
+        ("AB-123", "⟦1⟧. Ceci est une nouvelle instruction."),
         ("AB-123", "ZX-123"),
         ("{v1}", "{w1}"),
         ("%%c20", "%%d20"),
@@ -325,7 +341,14 @@ def test_inplace_service_checks_retry_before_reuse(
             return "{}"
 
     monkeypatch.setattr(hooks.text_service, "engine", lambda: Probe())
-    token = reflow.activate(reflow._rules() if "ACME Corp" in payload else None)
+    token = reflow.activate(
+        session(
+            rule(KIND_PROTECT, "ACME Corp"),
+            rule(KIND_REQUIRE, "给排水", requirement="请照抄 ACME Corp 的编号"),
+        )
+        if "ACME Corp" in payload
+        else None
+    )
     try:
         path = tmp_path / "page.jsonl"
         rows = [_row(1, source)]
@@ -375,7 +398,21 @@ def test_inplace_service_checks_retry_before_reuse(
 
 
 @pytest.mark.parametrize(
-    "payload", ["AB-123", "{v1}", "%%c20", "12 mm 3 cm", "P = U × I", "1/2"]
+    "payload",
+    [
+        "P = U - I",
+        "P = (U × I)",
+        "%c",
+        "%s",
+        "634127",
+        "634.127",
+        "AB-123",
+        "{v1}",
+        "%%c20",
+        "12 mm 3 cm",
+        "P = U × I",
+        "1/2",
+    ],
 )
 def test_masked_payload_can_be_restored(payload, tmp_path):
     source = f"{ENGLISH} {payload}"
@@ -395,3 +432,100 @@ def test_masked_payload_can_be_restored(payload, tmp_path):
     assert not rows[0].get("key_info_review")
     replay = resume_ledger.load([path])
     assert next(iter(replay.finals.values()))[source][0] == rows[0]["translation"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "AB-123",
+        "{v1}",
+        "%%c20",
+        "12 mm 3 cm",
+        "P = U × I",
+        "12 mm",
+        "P = (U × I)",
+        "%c",
+        "634127",
+    ],
+)
+def test_redraw_retries_flagged_page_without_reusing_bad_pair(
+    payload, tmp_path, monkeypatch
+):
+    source = tmp_path / "drawing.pdf"
+    source.write_bytes(_pdf_with_text(["Drawing"]))
+    text = f"{ENGLISH} {payload}"
+    first = f"{ANSWERS[ENGLISH]} {payload}"
+    safe = "安全出口"
+    page = PdfPageRecord(page_number=1, source_image_path="")
+
+    def read(*args, **kwargs):
+        return [_row(1, text), _row(2, safe)], "zh"
+
+    monkeypatch.setattr(pdf_page_text_list, "read_rows", read)
+    calls = []
+
+    def translate(texts, prompt):
+        calls.append(texts)
+        if text in texts:
+            return {text: first, safe: "Sortie de secours"}
+        return {
+            texts[0]: FRENCH if len(calls) == 2 else texts[0].replace(ENGLISH, FRENCH)
+        }
+
+    runner = _runner(
+        tmp_path, source, hooks=InplaceHooks(translate=translate), target="fr"
+    )
+
+    def pairs():
+        return runner._page_text_pairs(
+            page, str(source), SOURCE_TYPE_PDF, tmp_path / "work"
+        )
+
+    assert pairs() == [(safe, "Sortie de secours")]
+    assert len(calls) == 2 and page.inplace_review_items[0]["kind"] == "key_info"
+    assert not runner._page_text_cache and not runner._page_text_review_cache
+    assert (
+        first not in runner._page_text_check_context(page, str(source)).approved_targets
+    )
+    corrected = pairs()
+    assert len(calls) == 4 and not page.inplace_review_items
+    assert (text, f"{FRENCH} {payload}") in corrected
+    assert pairs() == corrected and len(calls) == 4
+
+
+def test_service_waits_after_429_but_never_revises(monkeypatch):
+    settings = AppSettings(target_lang="fr")
+    settings.pdf.target_lang = "fr"
+    settings.pdf.smart_context = False
+    monkeypatch.setattr("core.formats.pdf.ocr_engine.resolve_tesseract", lambda: None)
+    monkeypatch.setattr("core.formats.pdf.ppocr_component.make_reader", lambda: None)
+    scheduler = WeightedApiScheduler(8)
+    hooks = _inplace_hooks(settings, (), api_scheduler=scheduler)
+    events = []
+    attempts = []
+
+    class Engine(TranslationEngine):
+        engine_name = "test/drawing"
+
+        def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+            attempts.append((texts, system_prompt))
+            if len(attempts) == 2:
+                events.append("429")
+                raise _transport_http_error(429, text="Too Many Requests")
+            events.append("translation")
+            return {texts[0]: ANSWERS[ENGLISH] if len(attempts) == 1 else FRENCH}
+
+        def chat(self, system, user):
+            events.append("review")
+            return "{}"
+
+    monkeypatch.setattr(
+        "core.engine_dispatcher._backoff_sleep", lambda *a, **kw: events.append("wait")
+    )
+    monkeypatch.setattr(hooks.text_service, "engine", lambda: Engine())
+    rows = [_row(1, ENGLISH)]
+    run(rows, _with_stop(hooks.translate, lambda: False))
+    assert events == ["translation", "429", "wait", "translation"]
+    assert attempts[1] == attempts[2] and "wrong language" in attempts[1][1]
+    assert scheduler.snapshot().capacity < 8
+    assert rows[0]["translation"] == FRENCH

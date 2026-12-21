@@ -227,7 +227,7 @@ class TextTranslationService:
         文档说明后面，只供理解。
         """
         # ``stats`` 给了就记在调用方的那份里（PDF 任务据此统计批次重试和降速次数）。
-        # single_attempt 用于已有独立校验的单次补译，禁止服务再重发、复查或改稿。
+        # single_attempt 用于调用方已处理用户规则的单次补译。限流等待不消耗补译次数。
         stats = stats if stats is not None else engine_dispatcher.TranslationBatchRunStats()
         results = engine_dispatcher.translate_texts(
             texts,
@@ -250,12 +250,12 @@ class TextTranslationService:
             stats=stats,
             throughput_unlocked=bool(self.settings.engine.concurrency_unlocked),
             # 接口临时故障时同一批的重发次数（翻译参数 → 失败重试次数）。
-            transient_retries=0 if single_attempt else self.rate.request_retry,
+            transient_retries=self.rate.request_retry,
             max_chars=self.rate.batch_chars,
-            item_retries=0 if single_attempt else self.rate.item_retry,
-            review=not single_attempt,
+            item_retries=self.rate.item_retry,
+            prepared_retry=single_attempt,
             # 原样退回的条目在这一批返回后立刻补问一次（PDF 原位替换）。
-            resend_unchanged=None if single_attempt else resend_unchanged,
+            resend_unchanged=resend_unchanged,
             # 限流、降速提示开头写哪个页面（以前一律写成「Excel」）。
             context_label=self.log_label,
             extra_check=extra_check,

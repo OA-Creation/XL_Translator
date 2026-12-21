@@ -229,11 +229,12 @@ _ATOM = rf"(?:[A-Za-zΑ-ω][A-Za-z0-9_]*|{_NUMBER})"
 _LITERAL = re.compile(
     r"`[^`\n]+`|(?:https?://|www\.)\S+|[\w.+-]+@[\w.-]+\.\w+"
     r"|\$?\{[^{}\n]+\}|</?[A-Za-z][^<>\n]*>"
-    r"|%%(?:[A-Za-z]|\d{3})\d*|\\[A-Za-z][^;\s]*;?"
-    rf"|(?<![A-Za-z]){_ATOM}(?:\s*[=<>≥≤±×÷*/+−^]+\s*{_ATOM})+"
+    r"|%[-+#0 ]*\d*(?:\.\d+)?[A-Za-z]|%%(?:[A-Za-z]|\d{3})\d*|\\[A-Za-z][^;\s]*;?"
+    rf"|(?<![A-Za-z])[(\[]*{_ATOM}(?:[)\]]*\s*[=<>≥≤±×÷*/+−^-]+\s*[(\[]*{_ATOM})+[)\]]*"
     r"|(?<![A-Za-z0-9_])(?=[A-Za-z0-9_.-]*\d)(?=[A-Za-z0-9_.-]*[A-Za-z])[A-Za-z0-9_]+(?:[-.][A-Za-z0-9_]+)*"
     rf"|(?:[<>≥≤=±]+\s*)?{_NUMBER}\s*"
     r"(?:[%‰‱]|[°µμΩA-Za-z]+[²³]?(?:/[A-Za-z]+[²³]?)?|毫米|厘米|公斤|千克|米)"
+    rf"|{_NUMBER}"
 )
 
 
@@ -261,7 +262,9 @@ def _retry_sentence(
         masked, fragments = mask_protected(source, literals + protected)
     else:
         masked, fragments = rules.mask(source) if rules else (source, [])
-    if any(part in masked for part in protected + literals):
+    visible = _MARK.sub("", masked)
+    # 仍有未配对的公式、控制符或数字时不能确认遮盖完整。
+    if re.search(r"[=×÷±%{}<>^*/\\]|\d", visible) or any(part in visible for part in protected + literals):
         return None
     index = getattr(job.session, "index", None)
     hits = index.scan(source, include_scene=False) if index is not None else []
@@ -298,9 +301,19 @@ def _retry_sentence(
             if not isinstance(value, str):
                 return None
             clean = fmt.clean_text(value)
-            if literals:
-                if _MARK.findall(clean) != _MARK.findall(masked):
+            if _MARK.findall(clean) != _MARK.findall(masked):
+                return None
+            # 标记之前、之间或之后原本没有正文的位置不能插入解释、操作符或变量。
+            for before, after in zip(_MARK.split(masked), _MARK.split(clean)):
+                if not before.strip() and after.strip():
                     return None
+                if any(after.count(ch) > before.count(ch) for ch in "=×÷±%{}<>^*/+−-"):
+                    return None
+                if re.search(r"[\r\n]", value) and "\n" not in source:
+                    return None
+                if len(re.findall(r"[。！？!?]|[.](?:\s|$)", after)) > len(re.findall(r"[。！？!?]|[.](?:\s|$)", before)):
+                    return None
+            if literals:
                 return unmask_protected(clean, fragments)
             return rules.unmask(clean, fragments) if rules else clean
         except Exception as exc:  # noqa: BLE001 - 与页面首轮相同，保留可写的上一版
@@ -354,6 +367,7 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
                 row.update(translation=fixed, model_output=job.fmt.norm_text(fixed))
         else:
             for row in rows:
+                row["language_review"] = True
                 row["key_info_review"] = "译文不是目标语言，未获得通过检查的新译文"
 
 
