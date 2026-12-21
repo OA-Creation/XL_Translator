@@ -57,6 +57,14 @@ def test_full_review_row_is_enabled_for_office_and_files() -> None:
     assert cell(step, _column("file")) is True
 
 
+def test_drawing_qa_has_its_own_switch() -> None:
+    step = _step("R5.17")
+    for enabled in (False, True):
+        with switches(cad_deterministic_qa=enabled):
+            for column in COLUMNS:
+                assert cell(step, column) is (enabled or column.key != "cad")
+
+
 def test_switched_row_follows_its_active_switch() -> None:
     step = _step("R6.10")
     with switches(**{CAD_TARGET_LANGUAGE_CHECK: True}):
@@ -146,6 +154,7 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + - +",
             "自动识别原文时 自动识别原文时 - + - -",
             "+ + + + - +",
+            "+ + + - + +",
             "+ + + + + +",
         ],
         [
@@ -168,7 +177,7 @@ def test_all_format_cells_in_stage_order() -> None:
         ],
     ]
     table = flow_table()
-    assert sum(map(len, expected)) == 41
+    assert sum(map(len, expected)) == 42
     assert [c["key"] for c in table["columns"]] == ["excel", "word", "file", "cad", "pdf_page", "pdf_text"]
     for stage, rows in zip(table["stages"], expected, strict=True):
         for step, row in zip(stage["steps"], rows, strict=True):

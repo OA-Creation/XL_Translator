@@ -122,6 +122,7 @@ _BATCH_PROGRESS_SCALE = 10000
 _QUALITY_REASONS = {
     "key_info": "key_info", "residual": "residual_foreign_text",
     "wrong_language": "wrong_target_language",
+    "deterministic_qa": "deterministic_qa",
 }
 
 

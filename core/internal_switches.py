@@ -125,6 +125,9 @@ CAD_LAYOUT_UNITS = "cad_layout_units"
 #: 多一次模型请求（只有出问题的那几条）；批测第 7 批 7b 不变差、第六/七/八次全量真图复测通过，
 #: 2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
 CAD_TARGET_LANGUAGE_CHECK = "cad_target_language_check"
+
+#: 图纸写回前核对单位、括号和条款号，只标需复核，不重译。
+CAD_DETERMINISTIC_QA = "cad_deterministic_qa"
 #: CAD 排版第 3 步（maple 2026-12-14 确认的排版方案）：双语时标签、表格格、引线标注改由新排版核心排
 #: （core/cad_layout_core.py）：译文默认在原文下方、字高 0.8 倍、太宽按词换行（2 倍原文宽）、只硬性不压字和不出格，
 #: 一格一段的原文和译文格内上下排，引线标注的译文贴肩线下。第 4 步：大段说明整块放原文块右侧并排或下方，
@@ -165,6 +168,7 @@ _DEFAULTS: dict[str, bool] = {
     CAD_LAYER_CONTEXT: True,
     CAD_LAYOUT_UNITS: True,
     CAD_TARGET_LANGUAGE_CHECK: True,
+    CAD_DETERMINISTIC_QA: False,
     CAD_LAYOUT_CORE: True,
     TM_STANDALONE_CASE: True,
     SUBSCRIPTION_ACCOUNTS_ENABLED: False,
