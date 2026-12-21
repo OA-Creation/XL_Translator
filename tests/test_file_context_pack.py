@@ -246,7 +246,7 @@ def test_parent_change_breaks_the_block() -> None:
 
 
 def test_safe_multilingual_prose_and_memory_remain_in_the_volatile_prompt() -> None:
-    for text in ("Check the anchors.", "Vérifier les ancrages.", "检查锚固。"):
+    for text in ("Check the anchors.", "Vérifier les ancrages.", "检查锚固。", "Ve\u0301rifier les ancrages."):
         assert _safe_context_text(text)
     job = _job([TextUnit("a", "Check the anchors.", block="a"),
                 TextUnit("b", "Check the beams.", block="a")],
@@ -344,3 +344,70 @@ def test_pdf_reflow_keeps_pages_formulas_styles_and_request_count(tmp_path) -> N
     assert "本批的前后文（" not in context[2]
     assert "Sign the document." in context[3]
     assert all("{v1}" not in text and "⟦" not in text and "<style" not in text for text in context)
+
+
+@pytest.mark.parametrize("unsafe", [
+    "请输入PIN码。", "请确认型号A-B。", "保护设备A3B12。", "铭牌代号ABCD。", "请输入ＰＩＮ码。",
+    "型号ＡＢＣＤ。", "代号ＡＢＣ。", "代号ＰIＮ。", "代号ＡＢ１２。", "设备ＸＹＺ。", "代号A.B.C。",
+    "α-β", "sin(x)", "α – β", "tan（θ）", "=SUM(A1:B5)", "x²+y²", "x=y", "Use ΔT = T₂ − T₁.",
+    "f(x) = x+1", "Area πr²", "x + y", "α−β", "A × B", "xⁿ",
+    "www.example.org", "http://example.com", "https://例子.测试/路径", "example.org?name=query",
+    "www。example。org", "www．example．org", "https：//example.org", "example.org.", "https://用户:密码@例子.测试/",
+    "person@example.org", "a+b@sub.example.org", "人名＠例子。中国", "xx@domain", "名@example.cn",
+    "${name}", "{name}", "{{ name }}", "{0}", "{1:02d}", "$1", "%1$s", "%s", ":name", "@name",
+    "⟦R2⟧", "<tag>", "{{0}}", "%USERNAME%", "%(arg)s", "⟦1⟧", "{v1}", "＄｛ｎａｍｅ｝",
+    "00:01:02,000 --> 00:01:03,100", "00:12.301 --> 02:00.000", "<00:02:00.500>",
+    "0:01:02.40,0:01:03.00", "００：０１：０２",
+    "120 kPa", "1.5 m³", "五公里", "٣٫٥ كغ", "全长１５米", "一千毫米", "温度−26°C",
+    "三分之一英寸", "22.5％", "Ⅳ级", "①m²",
+])
+def test_unsafe_source_and_memory_are_absent_from_fake_requests_and_review(unsafe: str) -> None:
+    target = "Check the beams."
+    far = "Read the schedule."
+    near = "Known neighbour"
+    for protected in ([], [unsafe]):
+        job = _job([
+            TextUnit("far", far, block="pg"),
+            TextUnit("barrier", unsafe, block="pg", protected=protected),
+            TextUnit("target", target, block="pg"),
+            TextUnit("near", near, block="pg"),
+        ], hits={near: unsafe})
+        _attach(job)
+        engine = _RecordingEngine()
+        job.context_pack.wrap(engine).translate_batch([target], "zh", job.prompt, source_lang="en")
+        assert len(engine.calls) == 1
+        for context in (split_system(engine.calls[0][1])[1], job.review_contexts[target]):
+            assert near in context
+            assert far not in context
+            assert unsafe not in context
+            assert "已定译文" not in context
+
+
+@pytest.mark.parametrize("value", [
+    "请输入ＰＩＮ码。", "型号ＡＢＣＤ。", "代号ＡＢＣ。", "代号ＰIＮ。", "设备ＸＹＺ。",
+    "已启用xⁿ公式。", "请访问www。example。org。",
+])
+def test_unicode_memory_hits_stay_out_of_both_pdf_reflow_requests(tmp_path: Path, value: str) -> None:
+    engine = _RecordingEngine()
+    service = _service(engine)
+    service.rate = replace(service.rate, batch_items=1, concurrency=1, item_retry=0)
+    source = "Check the access code."
+    with patch.dict("os.environ", {env_name(FILE_CONTEXT_PACK): "1"}), \
+            patch.object(tm_manager, "DB_PATH", tmp_path / "tm.db"), \
+            patch.object(tm_manager, "BACKUPS_DIR", tmp_path / "backups"):
+        tm_manager.init_db()
+        tm_manager.insert_manual_entry_detailed(source, value, "en-zh")
+        result = translate_paragraphs(
+            ["Read the schedule.", source, "Check the beams."], name="test.pdf",
+            source_path=tmp_path / "test.pdf", work_dir=tmp_path / "core",
+            service=service, term_memory=service.term_memory(), target_lang="zh", source_lang="en",
+            extra_rules="", stop_event=threading.Event(), log=lambda *_: None, progress=lambda _: None,
+            wait_if_paused=lambda: True, add_api_calls=lambda _: None,
+            page_numbers=[1, 1, 1], document_profile="",
+        )
+    assert result.tm_hits == 1
+    assert len(engine.calls) == 2
+    for _, prompt in engine.calls:
+        assert source in split_system(prompt)[1]
+        assert value not in prompt
+        assert "已定译文：" not in split_system(prompt)[1]

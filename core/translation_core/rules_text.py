@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
-from unicodedata import category
+from unicodedata import category, normalize
 
 from loguru import logger
 
@@ -243,10 +243,15 @@ _CONTEXT_CODE = re.compile(r"[A-Z]{2}|[-–—():：（）]|\.(?=\S)")
 def _safe_context_text(value: object) -> bool:
     """Return whether a value can safely be exposed as added neighbour context."""
     text = str(value or "").strip()
-    # Allow prose only. Unknown punctuation, numeric characters and code-like words fail closed.
-    return bool(text) and not _CONTEXT_CODE.search(text) and all(
+    # Only the detector sees folded width and IDNA dots. Check the original as well:
+    # NFKC turns superscript/subscript letters (e.g. xⁿ) into ordinary letters.
+    folded = normalize("NFKC", text)
+    if _CONTEXT_CODE.search(folded.replace("。", ".")) or folded != normalize("NFC", text):
+        return False
+    return bool(text) and all(
         not char.isnumeric()
-        and (category(char).startswith(("L", "M")) or char.isspace() or char in _CONTEXT_PUNCTUATION)
+        and (category(char) in {"Lu", "Ll", "Lt", "Lo", "Mn", "Mc"}
+             or char.isspace() or char in _CONTEXT_PUNCTUATION)
         for char in text
     )
 
