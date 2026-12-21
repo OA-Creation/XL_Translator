@@ -176,6 +176,7 @@ _RESIDUAL_PROBLEM = REASON_RESIDUAL  # 与另外几种格式同一句（core.tra
 _QUALITY_PROBLEMS = {
     "residual": _RESIDUAL_PROBLEM, "key_info": KEY_INFO_PROBLEM,
     "wrong_language": REASON_WRONG_LANGUAGE,
+    "deterministic_qa": "单位、括号或条款号与原文对不上",
 }
 
 
@@ -963,7 +964,7 @@ class CadTranslationResult:
     # 复查几轮仍没通过、写入最后一版译文的文字：{source, translation, reason}（reason 是复查意见），需复核。
     review_drafts: list[dict[str, str]] = field(default_factory=list)
     # 译文已写入、但关键信息对不上或补译后仍夹着原文的文字：{source, translation, kind, problem, reason}，需复核。
-    # kind 是 key_info（R5.12）或 residual（R6.2）。
+    # kind 对应 _QUALITY_PROBLEMS 中的报告类别。
     quality_review: list[dict[str, str]] = field(default_factory=list)
     # 写完读回来和写进去对不上的文字：{source, written_chars, found_chars}，需复核。
     content_lost: list[dict[str, Any]] = field(default_factory=list)
@@ -4036,6 +4037,11 @@ class CadTranslationPipeline:
                 *(
                     [f"- {REASON_WRONG_LANGUAGE}：{_count_kind(quality_review, 'wrong_language')} 处"]
                     if _count_kind(quality_review, "wrong_language")
+                    else []
+                ),
+                *(
+                    [f"- {_QUALITY_PROBLEMS['deterministic_qa']}：{_count_kind(quality_review, 'deterministic_qa')} 处"]
+                    if _count_kind(quality_review, "deterministic_qa")
                     else []
                 ),
                 *([f"- 原文缩小了的：{_scaled_parts(source_scaled)}（每处明细在报告里）"] if source_scaled else []),

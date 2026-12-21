@@ -22,6 +22,7 @@ from core.key_info_check import find_key_info_issues, review_detail
 from core.review_context import neighbour_contexts
 from core.translation_core.drawing_job import DrawingJob
 from core.translation_core.pair_check import PairCheckResult, check_pairs
+from core.translation_core.qa_checks import check_text, qa_problem_summary
 from core.translation_core.rules_memory import final_for_session
 from core.translation_core.wording import REASON_RESIDUAL, REASON_WRONG_LANGUAGE
 
@@ -274,6 +275,22 @@ def terms_not_applied(job: DrawingJob) -> None:
     job.stats.term_not_applied = len(job.term_review)
 
 
+def deterministic_qa(job: DrawingJob) -> None:
+    """R5.17：沿用图纸原有的数字判断，只补单位、括号和条款号，不重译。"""
+    if job.shell.trust_translations:
+        return
+    strip = job.shell._strip_controls
+    for text in job.checked_texts:
+        if text in job.quality_review or text in job.review_drafts or text in job.invalid_reasons:
+            continue
+        value = job.translations.get(text)
+        if not value:
+            continue
+        issues = check_text(strip(text), strip(value))
+        if issues:
+            job.quality_review[text] = ("deterministic_qa", qa_problem_summary(issues))
+
+
 # ── ⑨ 进不进记忆库 ──
 
 
@@ -289,6 +306,9 @@ def close_memory(job: DrawingJob) -> None:
         return
     shell._term_stage = "translate"
     finals = final_for_session(job)
+    for text, (kind, _) in job.quality_review.items():
+        if kind == "deterministic_qa":
+            finals.pop(text, None)
     occurrences: dict[str, int] = {}
     for unit in job.candidates:
         for text in [run.text for run in unit.runs] if unit.runs else [unit.plain_text]:

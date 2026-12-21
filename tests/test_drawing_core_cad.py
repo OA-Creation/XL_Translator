@@ -335,7 +335,7 @@ def test_drawing_rules_are_registered_in_drawing_order() -> None:
     assert check_registry() == []
     rules = _drawing_rules()
     assert [rule.id for rule in rules] == [
-        "R1.16", "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R9.3", "R9.1",
+        "R1.16", "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R5.17", "R9.3", "R9.1",
     ]
     assert all(rule.position in DRAWING_POSITION_ORDER for rule in rules)
     # 图纸的规则只按走法挑，不写文件类型（例外清单不因为 CAD 变长）

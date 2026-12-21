@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.internal_switches import (
+    CAD_DETERMINISTIC_QA,
     CAD_LAYOUT_UNITS,
     CAD_TARGET_LANGUAGE_CHECK,
     is_enabled,
@@ -502,6 +503,11 @@ REGISTRY: tuple[Rule, ...] = (
         "R5.11", "terms_not_applied", "「始终采用」的词条重译后仍没采用：照常写进图纸、标需复核",
         Position.FINAL_CHECK, D.terms_not_applied,
         origin="2026-10-13 #67", tests=("test_cad_translation", "test_drawing_core_cad"), scope=DedupScope.DRAWING,
+    ),
+    Rule(
+        "R5.17", "deterministic_qa", "去掉控制码后核对单位、括号和条款号，保留译文并标需复核",
+        Position.FINAL_CHECK, D.deterministic_qa, When(switch=CAD_DETERMINISTIC_QA),
+        origin="翻译流程通用化 2026-12-21 PR 05", tests=("test_cad_deterministic_qa",), scope=DedupScope.DRAWING,
     ),
     # ── ⑨ 进不进记忆库 ──
     Rule(
