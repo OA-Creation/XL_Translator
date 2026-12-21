@@ -267,7 +267,7 @@ def _safe_context_text(value: object) -> bool:
     # Format controls and the four default-ignorable Hangul fillers can also split a code.
     probe = "".join(
         char for char in normalize("NFD", folded)
-        if not category(char).startswith(("M", "C")) and char not in "\u115f\u1160\u3164\uffa0"
+        if not category(char).startswith(("M", "Cf")) and char not in "\u115f\u1160\u3164\uffa0"
     )
     if not probe or _CONTEXT_CODE.search(probe.replace("。", ".")) or folded != normalize("NFC", text):
         return False
