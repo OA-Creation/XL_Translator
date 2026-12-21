@@ -1,7 +1,7 @@
 name: Dependency audit
 
 # 每周查一次装进安装包的 Python 依赖（constraints-release-py311.txt）和界面依赖
-# （ui/package-lock.json）有没有新公开的漏洞。发现了就开 / 更新 issue「依赖有已公开漏洞」，
+# （ui/package-lock.json）有没有新公开的漏洞。发现了就在私有反馈仓库开 / 更新 issue「依赖有已公开漏洞」，
 # 修法：把有漏洞的包升到能修掉的最小版本，跑完整测试，再打一次不签名测试包冒烟
 # （AGENTS.md §2：依赖锁文件单独验，不进批测）。
 # 改了这个工作流或两份锁文件的 PR 也跑一次（pr-checks.yml 调用，路径清单 .github/ci-paths/dependency-audit.txt），
@@ -16,6 +16,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  ISSUE_REPO: KlaraGraff/XL_Translator-feedback
 
 concurrency:
   group: dependency-audit-${{ github.ref }}
@@ -61,23 +64,26 @@ jobs:
     needs: audit
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
+    permissions: {}
     steps:
       - name: Open or update the issue
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.FEEDBACK_GITHUB_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         shell: bash
         run: |
           set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::FEEDBACK_GITHUB_TOKEN is empty. Skipping the private issue report."
+            exit 0
+          fi
           title="依赖有已公开漏洞（每周检查）"
           body="每周依赖检查发现已公开的漏洞：${RUN_URL}（提交 ${GITHUB_SHA::7}）。把列出的包升到能修掉的最小版本，跑 Windows 完整测试并打一次不签名测试包冒烟，修好后关掉这个 issue。"
-          number=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
+          number=$(gh api "repos/${ISSUE_REPO}/issues?state=open&per_page=100" \
             --jq "map(select(.pull_request == null and .title == \"${title}\")) | .[0].number // empty")
           if [ -n "$number" ]; then
-            gh api "repos/${GITHUB_REPOSITORY}/issues/${number}/comments" -f body="$body" >/dev/null
+            gh api "repos/${ISSUE_REPO}/issues/${number}/comments" -f body="$body" >/dev/null
             echo "Commented on #${number}"
           else
-            gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$title" -f body="$body" --jq .html_url
+            gh api "repos/${ISSUE_REPO}/issues" -f title="$title" -f body="$body" --jq .html_url
           fi
