@@ -143,6 +143,51 @@ class GridIndex:
         return found
 
 
+def aligned_places(boxes: Sequence[TextBox]) -> dict[Hashable, GridPlace]:
+    """Index a table of lettered cells in one pass per axis, or defer to GridIndex.
+
+    Require disjoint rows and columns. Then no intervening cell can change
+    the column gap test, and the previous cell in each column is unambiguous.
+    """
+    if not boxes:
+        return {}
+    h = boxes[0].height
+    rows: dict[float, list[TextBox]] = {}
+    columns: dict[tuple[float, float], list[TextBox]] = {}
+    for box in boxes:
+        if (box.group != boxes[0].group or box.height != h or box.bottom - box.top < 1e-6
+                or box.right <= box.left + 0.25 * h or not _has_letters(box.text)):
+            return {}
+        rows.setdefault(box.top, []).append(box)
+        columns.setdefault((box.left, box.right), []).append(box)
+    ordered_rows = sorted(rows)
+    if any(rows[a][0].bottom > b for a, b in zip(ordered_rows, ordered_rows[1:])):
+        return {}
+    spans = sorted(columns)
+    for (left, right), (next_left, next_right) in zip(spans, spans[1:]):
+        if right > next_left or min(next_left - left, next_right - right) <= EDGE_ALIGN * h:
+            return {}
+    places = {box.key: GridPlace() for box in boxes}
+    for row in rows.values():
+        row.sort(key=lambda b: b.left)
+        for a, b in zip(row, row[1:]):
+            if a.right > b.left:
+                return {}  # duplicate cells
+            if b.left - a.right <= ROW_REACH * h:
+                places[a.key].right = b
+                places[b.key].left = a
+    for column in columns.values():
+        column.sort(key=lambda b: b.top)
+        start = 0
+        for i, box in enumerate(column):
+            if not i or box.top - column[i - 1].bottom > COLUMN_GAP * h:
+                start = i
+            else:
+                places[box.key].above = column[i - 1]
+                places[box.key].head = column[max(start, i - COLUMN_STEPS)]
+    return places
+
+
 def _quote(text: str) -> str:
     value = " ".join(str(text or "").split())
     return value if len(value) <= QUOTE_CHARS else value[:QUOTE_CHARS].rstrip() + "…"
