@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from collections import Counter
 from copy import deepcopy
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from typing import Any, Literal
@@ -243,6 +245,21 @@ def confirm_page(task_id: str, *, file: str, page: int) -> dict:
         entry["confirmed"] = True
         write_json(task_dir(task_id) / _NAME, data)
         return _summary(entry)
+
+
+@dataclass(frozen=True)
+class Redraw:
+    task_id: str
+    snapshot: dict
+
+    def release(self) -> None:
+        release_redraw(self.task_id, self.snapshot)
+
+    def commit(self, image: str | None) -> None:
+        commit_redraw(self.task_id, self.snapshot, image)
+
+    def restore_callback(self):
+        return partial(restore_numbers, self.task_id)
 
 
 def claim_redraw(task_id: str, snapshot: dict) -> bool:

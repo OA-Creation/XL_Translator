@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING
 from core import call_ledger
 from core.formats.pdf.pdf_scan_numbers import conflicting_reading, number_page
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
-from core.review_edit import number_choices
 
 if TYPE_CHECKING:
+    from core.review_edit.number_choices import Redraw
     from core.formats.pdf.pdf_image_translation import (  # noqa: F401
         PdfImageTranslationRunner,
         Any,
@@ -31,8 +31,8 @@ if TYPE_CHECKING:
 
 
 class PdfPageActionsMixin:
-    _number_redraw: tuple[str, dict] | None = None
-    _number_task_id: str = ""
+    _number_redraw: Redraw | None = None
+    _restore_numbers: Any = None
 
     def _refresh_numbers(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page_number: int) -> None:
         save = getattr(self, "_save_number_pages", None)
@@ -54,7 +54,7 @@ class PdfPageActionsMixin:
         page_number: int,
         api_scheduler: WeightedApiScheduler | None = None,
         review_api_scheduler: WeightedApiScheduler | None = None,
-        number_redraw: tuple[str, dict] | None = None,
+        number_redraw: Redraw | None = None,
     ) -> dict[str, Any]:
         """Start re-running one page of a finished task; overwrites its output."""
         try:
@@ -247,7 +247,7 @@ class PdfPageActionsMixin:
             )
         finally:
             if self._number_redraw:
-                number_choices.release_redraw(*self._number_redraw)
+                self._number_redraw.release()
                 self._number_redraw = None
         if error:
             self._log(
@@ -399,7 +399,7 @@ class PdfPageActionsMixin:
                 ocr = getattr(context, "number_readings", {}).get(snapshot.get("image"))
                 if ocr is None:
                     ocr = self._read_redrawn_image_ocr(Path(updated.translated_image_path).read_bytes())
-                if conflicting_reading(self._number_redraw[1], ocr):
+                if conflicting_reading(self._number_redraw.snapshot, ocr):
                     raise _pit.PdfPageActionError("译图中的数字与确认的读法不一致，已保留上一版译文。")
             self._finalize_file_record(prepared, should_assemble=True)
             if record.status == _pit.PDF_OUTPUT_STATE_FAILED:
@@ -416,8 +416,8 @@ class PdfPageActionsMixin:
             if committed:
                 self._commit_page_image_stash(prepared, stashed, page_backup=page_backup)
                 if self._number_redraw:
-                    self._number_task_id = self._number_redraw[0]
-                    number_choices.commit_redraw(*self._number_redraw, snapshot.get("image"))
+                    self._restore_numbers = self._number_redraw.restore_callback()
+                    self._number_redraw.commit(snapshot.get("image"))
             else:
                 self._restore_page_image_stash(stashed)
                 self._restore_page_after_failed_rerun(
@@ -499,9 +499,7 @@ class PdfPageActionsMixin:
                 )
             elif hd_backup is not None:
                 hd_backup.unlink(missing_ok=True)
-        if not self._number_task_id or not number_choices.restore_numbers(
-            self._number_task_id, record.relative_path, page_number
-        ):
+        if not self._restore_numbers or not self._restore_numbers(record.relative_path, page_number):
             self._refresh_numbers(prepared, page_number)
         self._rewrite_finished_report(extra_elapsed_sec=_pit.time.monotonic() - started)
         self._log(

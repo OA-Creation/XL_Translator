@@ -357,7 +357,7 @@ def register(app: FastAPI) -> None:
                 try:
                     manager.request_pdf_page_action(
                         task_id, action="regenerate", relative_path=request.file, page_number=request.page,
-                        number_redraw=result,
+                        number_redraw=number_choices.Redraw(task_id, result),
                     )
                 except TaskNotFoundError:
                     # History survives restart, but there is no runner to reserve a model or rebuild the PDF.

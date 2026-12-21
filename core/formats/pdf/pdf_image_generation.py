@@ -109,9 +109,9 @@ class PdfImageGenerationMixin:
         # page_source 是这一页所在的文件；不给（老的调用方）就照旧只给翻译要求。
         instructions = ""
         redraw = getattr(self, "_number_redraw", None)
-        if redraw and redraw[1]["page"] == page_record.page_number:
-            instructions = redraw_instructions(redraw[1])
-            page_translations, check_ctx = self._confirmed_page_text((str(page_source), page_record.page_number), redraw[1])
+        if redraw and redraw.snapshot["page"] == page_record.page_number:
+            instructions = redraw_instructions(redraw.snapshot)
+            page_translations, check_ctx = self._confirmed_page_text((str(page_source), page_record.page_number), redraw.snapshot)
         else:
             page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
             check_ctx = self._page_text_check_context(page_record, page_source)
