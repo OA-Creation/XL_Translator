@@ -38,7 +38,7 @@ def retry_quantities_match(source: str, translation: str) -> bool:
     digits, while digits adjacent to Chinese words remain visible.
     """
 
-    def groups(text: str) -> dict[tuple[str, str], list[NumberGroup]]:
+    def groups(text: str) -> dict[tuple[str, str, int, str], list[NumberGroup]]:
         normalized = unicodedata.normalize(
             "NFKC", _RETRY_MARK_RE.sub(" ", str(text or ""))
         )
@@ -50,8 +50,22 @@ def retry_quantities_match(source: str, translation: str) -> bool:
             for char in normalized
         )
         normalized = re.sub(r"(?<!\d)(?=[.,]\d)", "0", normalized)
-        result: dict[tuple[str, str], list[NumberGroup]] = {}
-        for match in _RETRY_NUMBER_RE.finditer(normalized):
+        # A zero integer part is never a thousands group (0.500 ≠ 500).
+        normalized = re.sub(r"(?<![\d.,])0[.,]\d{3}(?!\d|[.,]\d)", lambda m: m[0] + "0", normalized)
+        result: dict[tuple[str, str, int, str], list[NumberGroup]] = {}
+        matches = list(_RETRY_NUMBER_RE.finditer(normalized))
+        # Keep each operator with its two ordered operands. Standalone quantities
+        # can still move with their clauses during translation.
+        links = [""]
+        for left, right in zip(matches, matches[1:]):
+            gap = normalized[left.end():right.start()]
+            operator = gap.strip()
+            if operator in {"x", "X"}:
+                operator = "×"
+            links.append("".join(re.findall(r"[×÷*/⁄∕^+±=-]", operator)))
+        links.append("")
+        operand = 0
+        for i, match in enumerate(matches):
             start, end = match.span()
             left = normalized[:start]
             right = normalized[end:]
@@ -82,7 +96,11 @@ def retry_quantities_match(source: str, translation: str) -> bool:
                     number = number_group_readings(token)
             else:
                 number = number_group_readings(token)
-            result.setdefault((sign, prefix or suffix), []).append(number)
+            position = 0
+            if links[i] or links[i + 1]:
+                operand += 1
+                position = operand
+            result.setdefault((sign, prefix or suffix, position, links[i]), []).append(number)
         return result
 
     before, after = groups(source), groups(translation)
@@ -91,6 +109,8 @@ def retry_quantities_match(source: str, translation: str) -> bool:
         and not match_number_groups(after[key], before[key])
         for key in before
     )
+
+
 def is_cjk_lang(lang: str) -> bool:
     return str(lang or "").lower().startswith(("zh", "ja", "ko"))
 
