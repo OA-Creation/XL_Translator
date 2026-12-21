@@ -9,14 +9,18 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
+from unicodedata import category
 
 from loguru import logger
 
+from core import typography_step
 from core.aligned_quality_steps import ServiceQualitySteps, residual_reason
 from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
+from core.context_pack import ContextPack, with_context_note
 from core.document_profile import append_profile, is_context_sensitive
+from core.internal_switches import FILE_CONTEXT_PACK, is_enabled
 from core.key_info_check import review_detail
 from core.language_preflight import AUTO_SOURCE_LANG
 from core.mixed_language import (
@@ -40,7 +44,10 @@ from core.target_language_check import (
 )
 from core.translation_core.job import FileJob
 from core.translation_core.rules_memory import final_for_session
-from core.translation_core.rules_qa import deterministic_qa_issues, self_heal_deterministic_qa
+from core.translation_core.rules_qa import (
+    deterministic_qa_issues,
+    self_heal_deterministic_qa,
+)
 from core.translation_core.rules_units import same_text, unit_label
 from core.translation_core.wording import (
     REASON_KEY_INFO,
@@ -54,10 +61,12 @@ from core.translation_core.wording import (
 )
 from core.translation_coverage import looks_like_source_text
 from core.translation_filter import is_standalone_literal
-from core.user_rules.session import RuleEngine, current as current_rules
-from core import typography_step
+from core.unit_order import UnitOrder
+from core.user_rules.session import RuleEngine
+from core.user_rules.session import current as current_rules
 from engines.base_engine import engine_supports_chat
 from translator_adapter import MODE_TRANSLATION_ONLY, TextUnit
+from translator_adapter.labels import normalize_label
 
 
 def lang_base(code: str) -> str:
@@ -224,6 +233,90 @@ def review_neighbours(job: FileJob) -> None:
     别的幻灯片上的字不当前后文。没给块就是整个文件一块，和以前一样。
     """
     job.review_contexts = contexts_by_block(job.texts, sent_blocks(job.units, job.sent))
+
+
+_CONTEXT_PUNCTUATION = frozenset(".,!?;:'\"-()\u3002\uff0c\uff01\uff1f\uff1b\uff1a\u3001\u2018\u2019\u201c\u201d\uff08\uff09\u2026\u2013\u2014")
+_CONTEXT_CODE = re.compile(r"\b[A-Z]{2,}\b|\b[A-Za-z]\s*[-\u2013\u2014]\s*[A-Za-z]\b")
+
+
+def _safe_context_text(value: object) -> bool:
+    """Return whether a value can safely be exposed as added neighbour context."""
+    text = str(value or "").strip()
+    # Allow prose only. Unknown punctuation, numeric characters and code-like words fail closed.
+    return bool(text) and not _CONTEXT_CODE.search(text) and all(
+        not char.isnumeric()
+        and (category(char).startswith(("L", "M")) or char.isspace() or char in _CONTEXT_PUNCTUATION)
+        for char in text
+    )
+
+
+class _FileContextPack(ContextPack):
+    def block(self, texts: Sequence[str]) -> str:
+        # Batch boundaries stay unchanged. A batch spanning multiple blocks has no shared context.
+        places = [self._order.place(text) for text in texts]
+        if not places or any(place is None for place in places):
+            return ""
+        if len({(place.file, place.block) for place in places}) != 1:
+            return ""
+        return super().block(texts)
+
+
+def file_context_pack(job: FileJob) -> None:
+    """R3.6: attach reliable same-block context for the file flow.
+
+    The protocol's explicit ``TextUnit.block`` is the only location signal used here.  If any
+    sent unit lacks that signal, the old file-flow behaviour remains in force.  Unsafe units stay
+    in the order as barriers, but their text and translations never enter the added context.
+    """
+    if not is_enabled(FILE_CONTEXT_PACK) or not job.sent:
+        return
+
+    if any(not unit.block.strip() for unit in job.units if unit.id in job.sent):
+        return
+
+    order = UnitOrder()
+    pack = _FileContextPack(skeleton_first=False)
+    counts = Counter(job.sent.values())
+    safe_by_text: dict[str, bool] = {}
+    previous = None
+    run = 0
+    for unit in job.units:
+        scope = (unit.block, unit.parent)
+        if scope != previous:
+            run += 1
+        previous = scope
+        text = job.sent.get(unit.id)
+        if text is None:
+            run += 1
+            continue
+        safe = counts[text] == 1 and not unit.locked and not unit.protected and _safe_context_text(text)
+        safe_by_text[text] = safe
+        if not safe:
+            run += 1
+        # Split at every skipped, protected or repeated occurrence, including duplicates which
+        # UnitOrder cannot represent. Opaque adapter IDs never enter the prompt.
+        order.add(text, file=job.index, block=(run,), parent=(), kind=normalize_label(unit.kind))
+        pack.note(text, neighbours=safe, cross_blocks=False)
+        if not safe:
+            run += 1
+    pack.attach_order(order)
+
+    hits = getattr(job.session, "hits", {}) if job.session is not None else {}
+    known: dict[str, str] = {}
+    if isinstance(hits, dict):
+        for source, translation in hits.items():
+            source_text, translation_text = str(source or ""), str(translation or "")
+            if (
+                safe_by_text.get(source_text, False)
+                and _safe_context_text(source_text)
+                and _safe_context_text(translation_text)
+            ):
+                known[source_text] = translation_text
+    pack.learn(known)
+    job.context_pack = pack
+    job.review_contexts = pack.review_contexts(job.texts)
+    if job.review_contexts:
+        job.prompt = with_context_note(job.prompt)
 
 
 # ── ⑤ 收下模型译文前 ───────────────────────────────────────────────────────

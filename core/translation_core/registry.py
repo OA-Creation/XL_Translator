@@ -22,6 +22,7 @@ from core.internal_switches import (
     CAD_DETERMINISTIC_QA,
     CAD_LAYOUT_UNITS,
     CAD_TARGET_LANGUAGE_CHECK,
+    FILE_CONTEXT_PACK,
     FILE_TARGET_LANGUAGE_CHECK,
     PAGE_DOCUMENT_TERMS,
     PAGE_KEY_INFO,
@@ -29,12 +30,18 @@ from core.internal_switches import (
     TASK_TARGET_LANGUAGE_CHECK,
     is_enabled,
 )
+from core.translation_core import rules_drawing as D
+from core.translation_core import rules_page as P
+from core.translation_core import rules_task as K
 from core.translation_core import rules_text as T
 from core.translation_core import rules_units as U
-from core.translation_core import rules_task as K
-from core.translation_core import rules_page as P
-from core.translation_core import rules_drawing as D
-from core.translation_core.hooks import POSITION_HOOK, SCOPE_POSITION_ORDER, DedupScope, Hook, Position
+from core.translation_core.hooks import (
+    POSITION_HOOK,
+    SCOPE_POSITION_ORDER,
+    DedupScope,
+    Hook,
+    Position,
+)
 from core.typography_rules import pack_for
 from translator_adapter import MODE_TRANSLATION_ONLY, TextUnit
 from translator_adapter.labels import HEADER_FOOTER, TABLE_CELL, normalize_label
@@ -105,9 +112,7 @@ class When:
             return False
         if self.formats and facts.fmt not in self.formats:
             return False
-        if self.smart is not None and facts.smart is not self.smart:
-            return False
-        return True
+        return self.smart is None or facts.smart is self.smart
 
 
 @dataclass(frozen=True)
@@ -184,6 +189,12 @@ REGISTRY: tuple[Rule, ...] = (
         "R3.2", "review_neighbours", "复查时带前后各 3 条原文",
         Position.CONTEXT, T.review_neighbours,
         origin="反馈 #28；扩展格式 2026-12-02 拉齐（PR #423）", tests=("test_aligned_quality_steps",),
+    ),
+    Rule(
+        "R3.6", "file_context_pack", "文件流程附同一块的可靠邻文和记忆库命中译法",
+        Position.CONTEXT, T.file_context_pack, When(switch=FILE_CONTEXT_PACK),
+        origin="流程通用化 11；复用 ContextPack，保持原有组批（2026-12-21）",
+        tests=("test_file_context_pack",),
     ),
     # ── ④ 提示词 ──
     Rule(
