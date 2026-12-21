@@ -4,7 +4,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from core import typography_step
+from api.surfaces.pdf import _inplace_hooks
+from core import tm_manager, typography_step
+from core.formats.pdf.pdf_image_translation import _with_stop
+from core.translation_core import resume_ledger
+from core.translation_core.page_job import single_attempt
+from engines.base_engine import TranslationEngine
+from settings import AppSettings
+
 from core.formats.pdf.pdf_vector.classify import classify_and_translate
 from core.formats.pdf.pdf_vector.runner import key_info_item
 from core.internal_switches import PAGE_TARGET_LANGUAGE_CHECK, env_name
@@ -215,8 +222,6 @@ def test_no_retry_for_reused_or_flagged(kind):
     if kind == "memory":
         session.whole.hits[ENGLISH] = ANSWERS[ENGLISH]
     elif kind == "resume":
-        from core.translation_core import resume_ledger
-
         replay = Mock()
         replay.final.return_value = (
             ANSWERS[ENGLISH],
@@ -266,3 +271,127 @@ def test_corrected_native_wins_over_untrusted_duplicate_in_resume():
     assert rows[0]["translation"] == FRENCH
     assert rows[1]["translation"] == ANSWERS[ENGLISH]
     assert writer.finals.call_args.args[1] == {ENGLISH: FRENCH}
+
+
+@pytest.mark.parametrize(
+    "payload,attack",
+    [
+        ("AB-123", "ZX-123"),
+        ("{v1}", "{w1}"),
+        ("%%c20", "%%d20"),
+        ("12 mm 3 cm", "12 cm 3 mm"),
+        ("P = U × I", "P = U + I"),
+        ("1/2", "2/1"),
+        ("12 mm", "13 mm"),
+        ("ACME Corp", ""),
+        ("12 mm 3 cm", "⟦2⟧ ⟦1⟧"),
+        ("AB-123", "⟦1⟧ ZX-123"),
+        ("P = U × I", "⟦1⟧ + U"),
+        ("ACME Corp AB-123", "⟦1⟧ ZX-123"),
+        ("12 mm 3 cm", None),
+    ],
+)
+def test_inplace_service_checks_retry_before_reuse(
+    payload, attack, tmp_path, monkeypatch
+):
+
+    monkeypatch.setattr(tm_manager, "DB_PATH", tmp_path / "tm.db")
+    monkeypatch.setattr(tm_manager, "BACKUPS_DIR", tmp_path / "backups")
+    tm_manager.init_db()
+    settings = AppSettings(target_lang="fr")
+    settings.pdf.target_lang = "fr"
+    settings.pdf.smart_context = False
+    monkeypatch.setattr("core.formats.pdf.ocr_engine.resolve_tesseract", lambda: None)
+    monkeypatch.setattr("core.formats.pdf.ppocr_component.make_reader", lambda: None)
+    hooks = _inplace_hooks(settings, ())
+    source = f"{ENGLISH} {payload}"
+    first = f"{ANSWERS[ENGLISH]} {payload}"
+    bad = f"{FRENCH} {attack}".strip()
+    events = []
+
+    class Probe(TranslationEngine):
+        engine_name = "test/drawing"
+
+        def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+            events.append(("T", texts, system_prompt))
+            if len(events) == 1:
+                reply = first.replace("ACME Corp", "⟦R1⟧")
+            else:
+                reply = bad if attack is not None else texts[0].replace(ENGLISH, FRENCH)
+            return {texts[0]: reply}
+
+        def chat(self, system, user):
+            events.append(("C", system, user))
+            return "{}"
+
+    monkeypatch.setattr(hooks.text_service, "engine", lambda: Probe())
+    token = reflow.activate(reflow._rules() if "ACME Corp" in payload else None)
+    try:
+        path = tmp_path / "page.jsonl"
+        rows = [_row(1, source)]
+        sender = _with_stop(hooks.translate, lambda: False)
+        run(
+            rows,
+            sender,
+            memory=hooks.memory,
+            memory_file=tmp_path / "plan.pdf",
+            resume_writer=resume_ledger.LedgerWriter(path),
+        )
+        replay = resume_ledger.load([path])
+        assert [event[0] for event in events] == ["T", "T"]
+        assert not single_attempt.get()
+        assert payload not in str(events[1])
+        if attack is None:
+            expected = f"{FRENCH} {payload}"
+            assert rows[0]["translation"] == expected
+            assert next(iter(replay.finals.values()))[source][0] == expected
+            return
+        for fragment in ("12 mm", "3 cm", "ACME Corp", "AB-123"):
+            if fragment in source:
+                assert fragment not in str(events[1])
+        assert rows[0]["translation"] == typography_step.normalize_one(
+            first, "fr", source_text=source
+        )
+        assert rows[0]["key_info_review"]
+        assert not replay.finals and bad not in path.read_text()
+        assert events[1][1] != [source] and "wrong language" in events[1][2]
+        assert not tm_manager.lookup_batch([source], "zh-fr").get(source)
+        again = [_row(1, source)]
+        run(
+            again,
+            sender,
+            memory=hooks.memory,
+            memory_file=tmp_path / "plan.pdf",
+            resume_replay=replay,
+        )
+        assert [event[0] for event in events] == ["T", "T", "T"]
+        assert (
+            again[0]["key_info_review"]
+            and again[0]["translation"] == rows[0]["translation"]
+        )
+        assert not tm_manager.lookup_batch([source], "zh-fr").get(source)
+    finally:
+        reflow.deactivate(token)
+
+
+@pytest.mark.parametrize(
+    "payload", ["AB-123", "{v1}", "%%c20", "12 mm 3 cm", "P = U × I", "1/2"]
+)
+def test_masked_payload_can_be_restored(payload, tmp_path):
+    source = f"{ENGLISH} {payload}"
+    first = f"{ANSWERS[ENGLISH]} {payload}"
+    rows = [_row(1, source)]
+    calls = []
+
+    def translate(texts, prompt):
+        calls.append((texts, prompt))
+        (text,) = texts
+        return {text: first if len(calls) == 1 else text.replace(ENGLISH, FRENCH)}
+
+    path = tmp_path / "page.jsonl"
+    run(rows, translate, resume_writer=resume_ledger.LedgerWriter(path))
+    assert len(calls) == 2 and payload not in str(calls[1])
+    assert rows[0]["translation"] == f"{FRENCH} {payload}"
+    assert not rows[0].get("key_info_review")
+    replay = resume_ledger.load([path])
+    assert next(iter(replay.finals.values()))[source][0] == rows[0]["translation"]

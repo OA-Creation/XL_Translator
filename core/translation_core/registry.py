@@ -457,7 +457,8 @@ REGISTRY: tuple[Rule, ...] = (
     # ── ⑥ 修复 ──
     Rule(
         "R6.13", "page_target_language", "可信文字层明显译错语种时重译一次，失败保留译文并列复核",
-        Position.FIX, P.retry_wrong_language, When(switch=PAGE_TARGET_LANGUAGE_CHECK),
+        Position.FIX, lambda job: P.retry_wrong_language(job, mask=U.mask_protected, unmask=U.unmask_protected),
+        When(switch=PAGE_TARGET_LANGUAGE_CHECK),
         origin="流程通用化 10", tests=("test_page_target_language",), scope=DedupScope.PAGE,
     ),
     Rule(

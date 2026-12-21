@@ -165,7 +165,7 @@ class PageCoreFlow:
             return
         # 同一输入可能既来自可信文字层，也来自低置信 OCR；后者不能把前者的问题重新存成定稿。
         flagged = {row["model_input"] for row in job.to_model if row.get("key_info_review")}
-        finals = getattr(job, "language_finals", {})
+        finals = job.language_finals
         pairs: dict[str, str] = {}
         for row in job.to_model:
             if (
@@ -263,12 +263,11 @@ class PageCoreFlow:
                 if job.review_context_map and takes_review_contexts(translate):
                     extra["review_contexts"] = job.review_context_map
                 # 两种重发路径共用这个判据，按输入记录，避免修复阶段对同一句再问第三次。
-                resent: set[str] = set()
 
                 def needs_another_try(text: str, answer: str | None) -> bool:
                     if not job.fmt.needs_another_try(text, answer):
                         return False
-                    resent.add(text)
+                    job.resent_inputs.add(text)
                     return True
 
                 token = prepare_page_terms.set(job.prepare_terms)
@@ -280,7 +279,6 @@ class PageCoreFlow:
                     )
                 finally:
                     prepare_page_terms.reset(token)
-                vars(job)["resent_inputs"] = resent
             job.res.update(resumed_finals)
             job.res.update(job.from_memory)
         self._run(sheet, Position.RECEIVE, job)

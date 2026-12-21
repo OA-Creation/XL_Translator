@@ -18,10 +18,12 @@ from typing import Any
 from core.key_info_check import FixedNameIndex, find_key_info_issues, review_detail
 from core.internal_switches import is_enabled, PAGE_REVIEW_CONTEXT
 from core.literal_rules import LITERAL_RULES
+from core.residual_classifier import NUMBER_TOKEN_PATTERN
 from core.target_language_check import obvious_wrong_sentence, retry_quantities_match, retry_target_language
-from core.translation_core.page_job import PageJob
+from core.translation_core.page_job import PageJob, single_attempt
 from core.translation_core.page_send import takes_source_lang
 from core.translation_core.rules_qa import deterministic_qa_issues
+from core.translation_core.wording import PROTECT_HINT as LITERAL_HINT
 from core.user_rules.session import MAX_SCAN_CHARS, PROTECT_HINT, current as current_rules
 
 # ── ④ 附加要求 ────────────────────────────────────────────────────────────
@@ -221,22 +223,45 @@ def _trusted_native(row: dict) -> bool:
 _MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
 
 
-# 图纸标注中比较符两侧的数、算式中的操作数不能调换。保留原有符号与相邻数值的对应关系。
-_DRAWING_EXPRESSION = re.compile(r"(?:[+-]?\d+(?:[.,]\d+)?\s*)?(?:[<>≤≥=±×÷/]+)\s*[+-]?\d+(?:[.,]\d+)?")
+# 仅提取需原样保留的片段，数值核对由 retry_quantities_match 负责。
+_NUMBER = rf"[+−-]?(?:{NUMBER_TOKEN_PATTERN}|[.,]\d+)"
+_ATOM = rf"(?:[A-Za-zΑ-ω][A-Za-z0-9_]*|{_NUMBER})"
+_LITERAL = re.compile(
+    r"`[^`\n]+`|(?:https?://|www\.)\S+|[\w.+-]+@[\w.-]+\.\w+"
+    r"|\$?\{[^{}\n]+\}|</?[A-Za-z][^<>\n]*>"
+    r"|%%(?:[A-Za-z]|\d{3})\d*|\\[A-Za-z][^;\s]*;?"
+    rf"|(?<![A-Za-z]){_ATOM}(?:\s*[=<>≥≤±×÷*/+−^]+\s*{_ATOM})+"
+    r"|(?<![A-Za-z0-9_])(?=[A-Za-z0-9_.-]*\d)(?=[A-Za-z0-9_.-]*[A-Za-z])[A-Za-z0-9_]+(?:[-.][A-Za-z0-9_]+)*"
+    rf"|(?:[<>≥≤=±]+\s*)?{_NUMBER}\s*"
+    r"(?:[%‰‱]|[°µμΩA-Za-z]+[²³]?(?:/[A-Za-z]+[²³]?)?|毫米|厘米|公斤|千克|米)"
+)
 
 
-def _expressions(text: str) -> Counter[str]:
-    return Counter(re.sub(r"\s+", "", expr).replace(",", ".") for expr in _DRAWING_EXPRESSION.findall(text))
+def _literals(text: str) -> list[str]:
+    return [m.group() for m in _LITERAL.finditer(text)]
 
 
-def _retry_sentence(job: PageJob, source: str, rows: list[dict]) -> str | None:
+Mask = Callable[[str, list[str]], tuple[str, list[str]]]
+Unmask = Callable[[str, list[str]], str | None]
+
+
+def _retry_sentence(
+    job: PageJob, source: str, rows: list[dict], mask_protected: Mask, unmask_protected: Unmask,
+) -> str | None:
     sender = job.translate
     rules = current_rules()
-    if sender is None or (rules and (len(source) > MAX_SCAN_CHARS or rules.keeps_source(source))):
+    if sender is None or len(source) > MAX_SCAN_CHARS or (rules and rules.keeps_source(source)):
         return None
     # 页面回调不一定包过 RuleEngine。先遮片段，提示只用静态要求，不带页面邻文或场景。
-    masked, fragments = rules.mask(source) if rules else (source, [])
-    if rules and ("⟦R" in source or any(part in masked for part in rules.protected_fragments(source))):
+    if "⟦" in source or "⟧" in source:
+        return None
+    literals = _literals(source)
+    protected = rules.protected_fragments(source) if rules else []
+    if literals:
+        masked, fragments = mask_protected(source, literals + protected)
+    else:
+        masked, fragments = rules.mask(source) if rules else (source, [])
+    if any(part in masked for part in protected + literals):
         return None
     index = getattr(job.session, "index", None)
     hits = index.scan(source, include_scene=False) if index is not None else []
@@ -252,23 +277,31 @@ def _retry_sentence(job: PageJob, source: str, rows: list[dict]) -> str | None:
         if rules:
             for requirement in rules.requirements_for([source]):
                 prompt += "\n" + requirement
-            if fragments:
-                prompt += "\n" + PROTECT_HINT
             if len(prompt) > MAX_SCAN_CHARS:
                 return None
             for part in rules.protected_fragments(prompt):
                 prompt = prompt.replace(part, "…")
-            for part in fragments:
+        if fragments:
+            prompt += "\n" + (LITERAL_HINT if literals else PROTECT_HINT)
+            for part in protected + literals:
                 prompt = prompt.replace(part, "…")
         extra = {"source_lang": job.source_lang} if fmt.named_source and takes_source_lang(sender) else {}
         try:
-            result = sender([masked], prompt, **extra)
+            token = single_attempt.set(True)
+            try:
+                result = sender([masked], prompt, **extra)
+            finally:
+                single_attempt.reset(token)
             if any(masked in (getattr(result, key, None) or {}) for key in ("drafts", "rejected", "review_accepted")):
                 return None
             value = (result or {}).get(masked)
             if not isinstance(value, str):
                 return None
             clean = fmt.clean_text(value)
+            if literals:
+                if _MARK.findall(clean) != _MARK.findall(masked):
+                    return None
+                return unmask_protected(clean, fragments)
             return rules.unmask(clean, fragments) if rules else clean
         except Exception as exc:  # noqa: BLE001 - 与页面首轮相同，保留可写的上一版
             job.errors.append(fmt.error_reason(exc))
@@ -277,7 +310,7 @@ def _retry_sentence(job: PageJob, source: str, rows: list[dict]) -> str | None:
     def validate(value: str) -> bool:
         if rules and (rules.verify_protected({source: value}) or rules.check(source, value)):
             return False
-        if Counter(_MARK.findall(source)) != Counter(_MARK.findall(value)):
+        if Counter(_MARK.findall(source)) != Counter(_MARK.findall(value)) or "⟦" in value or "⟧" in value:
             return False
         if any(hit.applied(value, target) is not True for hit in hits):
             return False
@@ -287,7 +320,7 @@ def _retry_sentence(job: PageJob, source: str, rows: list[dict]) -> str | None:
         for original in {fmt.norm_text(row["source_text"]) for row in rows} | {source}:
             if (fmt.page_rule_problem(original, dst)
                     or not retry_quantities_match(original, dst)
-                    or _expressions(original) != _expressions(dst)
+                    or _literals(original) != _literals(dst)
                     or deterministic_qa_issues(original, dst, target_lang=target)):
                 return False
         return True
@@ -295,7 +328,7 @@ def _retry_sentence(job: PageJob, source: str, rows: list[dict]) -> str | None:
     return retry_target_language(source, target, translate=translate, validate=validate)
 
 
-def retry_wrong_language(job: PageJob) -> None:
+def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
     """R6.13：同一模型输入只问一次，只改可信文字层。已原样重发的错语直接列复核。"""
     groups: dict[str, list[dict]] = {}
     for row in job.to_model:
@@ -305,11 +338,17 @@ def retry_wrong_language(job: PageJob) -> None:
                 and row["model_input"] not in job.review_rejected):
             groups.setdefault(row["model_input"], []).append(row)
     for source, rows in groups.items():
-        if not obvious_wrong_sentence(source, rows[0]["translation"], job.target_lang):
+        # 分数线不是网址。仅排除原文中已有的数字算式。
+        answer = rows[0]["translation"]
+        if "/" in answer:
+            for part in _literals(source):
+                if "/" in part and part[0].isdigit():
+                    answer = answer.replace(part, " ")
+        if not obvious_wrong_sentence(source, answer, job.target_lang):
             continue
-        fixed = None if source in getattr(job, "resent_inputs", ()) else _retry_sentence(job, source, rows)
+        fixed = None if source in job.resent_inputs else _retry_sentence(job, source, rows, mask, unmask)
         # 不可信的同文行保留首版。只允许可信行提供定稿，失败时整组不可复用。
-        vars(job).setdefault("language_finals", {})[source] = rows[0] if fixed else None
+        job.language_finals[source] = rows[0] if fixed else None
         if fixed:
             for row in rows:
                 row.update(translation=fixed, model_output=job.fmt.norm_text(fixed))
@@ -358,7 +397,7 @@ def short_words(job: PageJob) -> None:
     session = job.session
     if session is None:
         return
-    finals = getattr(job, "language_finals", {})
+    finals = job.language_finals
     learned = {r["model_input"]: r["translation"] for r in job.to_model
                if r["decision"] == "write" and r["translation_source"] == "model" and r.get("origin") != "ocr"
                and not r.get("key_info_review")
