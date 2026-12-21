@@ -154,6 +154,26 @@ def test_protected_and_skipped_units_break_adjacency(protected: bool) -> None:
         assert barrier.text not in context
 
 
+def test_user_rule_protection_filters_neighbours_and_memory_translations() -> None:
+    from core.user_rules.model import KIND_PROTECT
+    from tests.test_user_rules import rule, session
+
+    rules = session(rule(KIND_PROTECT, "Private phrase"))
+    job = _job([TextUnit("a", "Farther neighbour", block="b"),
+                TextUnit("b", "Private phrase inside prose", block="b"),
+                TextUnit("c", "Target paragraph", block="b"),
+                TextUnit("d", "Known neighbour", block="b")],
+               hits={"Known neighbour": "Private phrase in translation"})
+    with patch("core.translation_core.rules_text.current_rules", return_value=rules):
+        _attach(job)
+
+    for context in (job.context_pack.block(["Target paragraph"]), job.review_contexts["Target paragraph"]):
+        assert "Known neighbour" in context
+        assert "Private phrase" not in context
+        assert "Farther neighbour" not in context
+        assert "已定译文" not in context
+
+
 def test_all_repeated_occurrences_break_adjacency_even_in_the_same_block() -> None:
     job = _job([TextUnit("a", "Repeated term", block="a"),
                 TextUnit("b", "First meaning", block="a"),

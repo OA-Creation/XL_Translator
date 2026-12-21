@@ -277,6 +277,7 @@ def file_context_pack(job: FileJob) -> None:
     order = UnitOrder()
     pack = _FileContextPack(skeleton_first=False)
     counts = Counter(job.sent.values())
+    rules = current_rules()
     safe_by_text: dict[str, bool] = {}
     previous = None
     run = 0
@@ -289,7 +290,10 @@ def file_context_pack(job: FileJob) -> None:
         if text is None:
             run += 1
             continue
-        safe = counts[text] == 1 and not unit.locked and not unit.protected and _safe_context_text(text)
+        safe = (
+            counts[text] == 1 and not unit.locked and not unit.protected and _safe_context_text(text)
+            and not (rules and rules.protected_fragments(text))
+        )
         safe_by_text[text] = safe
         if not safe:
             run += 1
@@ -310,6 +314,7 @@ def file_context_pack(job: FileJob) -> None:
                 safe_by_text.get(source_text, False)
                 and _safe_context_text(source_text)
                 and _safe_context_text(translation_text)
+                and not (rules and rules.protected_fragments(translation_text))
             ):
                 known[source_text] = translation_text
     pack.learn(known)
