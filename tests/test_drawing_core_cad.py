@@ -348,17 +348,17 @@ def test_drawing_step_sheet(monkeypatch) -> None:
     monkeypatch.delenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", raising=False)
     monkeypatch.delenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", raising=False)
     assert step_sheet(facts, scope=DedupScope.DRAWING).ids() == [
-        "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
+        "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R5.17", "R9.3", "R9.1"]
     monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", "0")
     assert step_sheet(facts, scope=DedupScope.DRAWING).ids() == [
-        "R3.2", "R5.9", "R5.6", "R6.2", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
+        "R3.2", "R5.9", "R5.6", "R6.2", "Q7", "R5.12", "R5.11", "R5.17", "R9.3", "R9.1"]
     bilingual = TaskFacts(target_lang="fr", source_lang="zh", mode="source_first", smart=False, fmt="cad")
     monkeypatch.delenv("TRANSLATOR_SWITCH_CAD_TARGET_LANGUAGE_CHECK", raising=False)
     assert step_sheet(bilingual, scope=DedupScope.DRAWING).ids() == [
-        "R1.16", "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
+        "R1.16", "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R5.17", "R9.3", "R9.1"]
     monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_LAYOUT_UNITS", "0")
     assert step_sheet(bilingual, scope=DedupScope.DRAWING).ids() == [
-        "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R9.3", "R9.1"]
+        "R3.2", "R5.9", "R5.6", "R6.2", "R6.10", "Q7", "R5.12", "R5.11", "R5.17", "R9.3", "R9.1"]
 
 
 if __name__ == "__main__":
