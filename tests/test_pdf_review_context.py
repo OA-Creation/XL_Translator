@@ -56,14 +56,14 @@ def test_rotated_geometry_still_finds_the_same_annotation() -> None:
     assert "Firebeam" in contexts["Xtra"]
 
 
-def test_page_review_context_switch_is_off_and_is_shown_in_flow_table() -> None:
+def test_page_review_context_switch_is_on_and_is_shown_in_flow_table() -> None:
     assert not os.environ.get(env_name(PAGE_REVIEW_CONTEXT))
     step = next(step for stage in STAGES for step in stage.steps if "R3.2P" in step.ids)
     page_column = next(column for column in COLUMNS if column.key == "pdf_page")
-    assert not cell(step, page_column)
-    with patch.dict(os.environ, {env_name(PAGE_REVIEW_CONTEXT): "1"}):
-        assert cell(step, page_column)
-        table = flow_table()
+    assert cell(step, page_column)
+    table = flow_table()
+    with patch.dict(os.environ, {env_name(PAGE_REVIEW_CONTEXT): "0"}):
+        assert not cell(step, page_column)
     row = next(
         item
         for stage in table["stages"]

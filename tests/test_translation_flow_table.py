@@ -163,11 +163,11 @@ def test_all_format_cells_in_stage_order() -> None:
         ],
         [
             "整批文件 整批文件 按文件 按图纸 按页 按文件或同次提取的段落",
-            "+ + + + - +",
+            "+ + + + 按页，仅可信文字层 +",
             "+ + + + 仅词条 +",
             "+ + - - - -",
             "- - - - + -",
-            "- - - - - -",
+            "- - - - 只在复查时附上 -",
             "- - - - + +",
             "+ + PPT样式、字幕分条 MTEXT格式占位符 - +",
             "- - + 控制码 - 主要是公式",
@@ -178,8 +178,8 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + + +",
             "+ + + + - +",
             "自动识别原文时 自动识别原文时 - + - -",
-            "+ + + + - +",
-            "+ + + - + +",
+            "+ + + + 跳过低置信识别 +",
+            "+ + + + + +",
             "+ + + + + +",
         ],
         [
@@ -202,13 +202,12 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + 复用已保存的译文 +",
         ],
     ]
+    table = flow_table()
     with switches(**{PAGE_KEY_INFO: False}):
-        table = flow_table()
-    with switches(**{PAGE_KEY_INFO: True}):
-        enabled = flow_table()
+        disabled = flow_table()
     changes = [
         (before["name"]["zh"], col["key"])
-        for a, b in zip(table["stages"], enabled["stages"], strict=True)
+        for a, b in zip(disabled["stages"], table["stages"], strict=True)
         for before, after in zip(a["steps"], b["steps"], strict=True)
         for col, v, w in zip(table["columns"], before["cells"], after["cells"], strict=True)
         if v != w

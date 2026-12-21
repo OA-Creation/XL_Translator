@@ -45,7 +45,7 @@ from core.document_terms import (
     find_recurring_term_rounds,
     term_rounds,
 )
-from core.key_info_check import KeyInfoIssue, find_key_info_issues, review_detail
+from core.key_info_check import FixedNameIndex, KeyInfoIssue, find_key_info_issues, review_detail
 from core.term_engine import TermAwareEngine, TermRunStats
 from core.tm_terms import (
     USAGE_ALWAYS,
@@ -713,6 +713,7 @@ class TaskTermSession:
         *,
         source_lang: str = "",
         skip: Iterable[str] = (),
+        fixed_name_index: FixedNameIndex | None = None,
     ) -> dict[str, list[KeyInfoIssue]]:
         """译文定稿后核对证件号、日期、人名，返回对不上的 {原文: 对不上的几处}。
 
@@ -724,7 +725,7 @@ class TaskTermSession:
             translations,
             source_lang=source_lang,
             target_lang=self.target_lang,
-            fixed_names=self.fixed_names(),
+            fixed_names=fixed_name_index or FixedNameIndex(self.fixed_names),
             skip=skip,
         )
         if found:
