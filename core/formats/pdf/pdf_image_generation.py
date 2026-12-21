@@ -165,7 +165,10 @@ class PdfImageGenerationMixin:
         total_call_cap = 1 if instructions else MAX_IMAGE_REDRAW_ATTEMPTS + network_retry_limit
         attempt = 1
         non_content_failures = 0
-        while attempt <= total_call_cap:
+        # A 429 carries no image. Let the scheduler wait and resend, but never
+        # send another paid generation after an image has been returned.
+        received_image = False
+        while attempt <= total_call_cap and not (instructions and received_image):
             if self._image_model_rejected:
                 return self._page_kept_after_image_model_rejected(page_record, source_type)
             try:
@@ -188,6 +191,7 @@ class PdfImageGenerationMixin:
                     review_feedback="\n".join(filter(None, (review_feedback, instructions))) or None,
                     **optional,
                 )
+                received_image = True
             except Exception as exc:  # noqa: BLE001 - page/model classification.
                 if isinstance(exc, _pit.ImageModelUnavailableError) or _pit.is_model_unavailable_error(exc):
                     # 这条消息会直接当成任务的终止提示显示出来，所以在抛出时就

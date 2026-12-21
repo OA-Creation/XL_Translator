@@ -228,10 +228,14 @@ def corrected_lines(lines: list[dict], bindings: list[tuple[int, int]], snapshot
     return updated, corrected + [pair for pair in pairs if pair[0] not in replaced]
 
 
-def conflicting_reading(snapshot: dict, ocr: tuple[list[dict], tuple[int, int]] | None) -> bool:
-    """A clear contradictory reading on the accepted image must not be marked applied."""
-    if not ocr:
-        return False
-    items: list[dict] = [dict(item, translated_box=None) for item in snapshot["items"] if item["choice"]["kind"] != "unsure"]
-    _apply_output(items, *ocr)
-    return any(item["translated_box"] and item["current"] != item["choice"]["value"] for item in items)
+def verify_readings(snapshot: dict, ocr: tuple[list[dict], tuple[int, int]] | None) -> list[dict]:
+    """Associate only uniquely located OCR readings with the accepted image."""
+    items: list[dict] = [dict(item, translated_box=None) for item in snapshot["items"]]
+    if ocr:
+        _apply_output(items, *ocr)
+    for item in items:
+        choice = item["choice"]
+        item["unverified"] = not item["translated_box"] or choice["kind"] == "unsure"
+        if not item["unverified"] and item["current"] != choice["value"]:
+            raise ValueError("译图中的数字与确认的读法不一致，已保留上一版译文。")
+    return items

@@ -37,6 +37,7 @@ class _Item(_Record):
     current: str = Field(min_length=1)
     alternatives: list[str]
     previous: str | None = None
+    unverified: bool = False
     box: list[float]
     crop: list[float]
     translated_box: list[float] | None = None
@@ -59,13 +60,10 @@ class _Item(_Record):
         return self
 
 
-class _Page(_Record):
-    file: str = Field(min_length=1)
-    page: int = Field(gt=0)
+class _Version(_Record):
     items: list[_Item] = Field(min_length=1)
     confirmed: bool
     image: str | None = None
-    previous_image: str | None = None
     applied: bool = False
 
     @model_validator(mode="after")
@@ -73,6 +71,17 @@ class _Page(_Record):
         if len({i.id for i in self.items}) != len(self.items) or (self.confirmed and any(not i.choice for i in self.items)):
             raise ValueError("数字确认记录不完整")
         return self
+
+
+class _Page(_Version):
+    file: str = Field(min_length=1)
+    page: int = Field(gt=0)
+    previous_image: str | None = None
+    previous_version: _Version | None = None
+
+
+def _version(page: dict) -> dict:
+    return {k: page[k] for k in _Version.model_fields if k in page}
 
 
 class _Snapshot(_Record):
@@ -158,6 +167,8 @@ def save_numbers(task_id: str, pages: list[dict], *, replace_page: tuple[str, in
             old = previous.pop((page["file"], page["page"]), None)
             if old:
                 lost |= _reconcile(old, page)
+                if replace_page and (old.get("applied") or old.get("previous_version")):
+                    page["previous_version"] = _version(old)
         for key, removed in previous.items():
             if replace_page and key != replace_page:
                 fresh.append(removed)
@@ -180,8 +191,10 @@ def _changed(page: dict) -> bool:
 def _summary(page: dict) -> dict:
     pending = sum(not item.get("choice") for item in page["items"])
     unsure = sum((item.get("choice") or {}).get("kind") == "unsure" for item in page["items"])
-    return {**page, "applied": bool(page.get("applied")), "pages_to_redraw": int(_changed(page)),
-            "pending": pending, "unsure": unsure, "needs_review": bool(pending or unsure),
+    unverified = sum(bool(i.get("unverified")) for i in page["items"])
+    public = {k: v for k, v in page.items() if k != "previous_version"}
+    return {**public, "unverified": unverified, "applied": bool(page.get("applied")), "pages_to_redraw": int(_changed(page)),
+            "pending": pending, "unsure": unsure, "needs_review": bool(pending or unsure or unverified),
             "changed": _changed(page)}
 
 
@@ -255,8 +268,8 @@ class Redraw:
     def release(self) -> None:
         release_redraw(self.task_id, self.snapshot)
 
-    def commit(self, image: str | None) -> None:
-        commit_redraw(self.task_id, self.snapshot, image)
+    def commit(self, image: str | None, readings: list[dict]) -> None:
+        commit_redraw(self.task_id, self.snapshot, image, readings)
 
     def restore_callback(self):
         return partial(restore_numbers, self.task_id)
@@ -279,18 +292,24 @@ def release_redraw(task_id: str, snapshot: dict) -> None:
         _active.discard((task_id, snapshot["file"], snapshot["page"]))
 
 
-def commit_redraw(task_id: str, snapshot: dict, image: str | None) -> None:
+def commit_redraw(task_id: str, snapshot: dict, image: str | None, readings: list[dict]) -> None:
     with _lock:
         data = _load(task_id)
         entry = _page(data, snapshot["file"], snapshot["page"])
-        for item in entry["items"]:
+        if entry["items"] != snapshot["items"] or entry.get("image") != snapshot.get("image"):
+            raise ValueError("页图或数字记录已经更新，请重新核对。")
+        entry["previous_version"] = deepcopy(_version(entry))
+        for item, reading in zip(entry["items"], readings, strict=True):
             choice = item["choice"]
-            item["previous"] = item["current"]
+            item["translated_box"] = reading["translated_box"]
+            item["unverified"] = reading["unverified"]
             if choice["kind"] != "unsure":
                 _set_current(item, choice["value"])
-        entry["previous_image"] = entry.get("image")
+            elif reading["translated_box"]:
+                _set_current(item, reading["current"])
         entry["image"] = image
         entry["applied"] = True
+        _Snapshot.model_validate(data)
         write_json(task_dir(task_id) / _NAME, data)
 
 
@@ -300,22 +319,23 @@ def _set_current(item: dict, value: str) -> None:
     item["current"] = value
 
 
-def restore_numbers(task_id: str, file: str, page: int) -> bool:
+def restore_numbers(task_id: str, file: str, page: int, image: str | None) -> bool:
     if not is_enabled(SCAN_NUMBER_CONFIRM):
         return False
     with _lock:
         data = _load(task_id)
-        for entry in data.get("pages", []):
+        for entry in data["pages"]:
             if entry["file"] != file or entry["page"] != page:
                 continue
-            if not all(item.get("previous") for item in entry["items"]):
+            previous = entry.get("previous_version")
+            if not previous:
                 return False
-            for item in entry["items"]:
-                old = item["current"]
-                _set_current(item, item["previous"])
-                item["previous"] = old
-            entry["image"], entry["previous_image"] = entry.get("previous_image"), entry.get("image")
-            entry["applied"] = entry["confirmed"] and not _changed(entry)
+            if not image or previous.get("image") != image:
+                raise ValueError("上一版页图与数字记录不一致，请重新核对。")
+            current = _version(entry)
+            entry.clear()
+            entry.update(previous, file=file, page=page, previous_version=current)
+            _Snapshot.model_validate(data)
             write_json(task_dir(task_id) / _NAME, data)
             return True
         return False

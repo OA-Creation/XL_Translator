@@ -4076,8 +4076,12 @@ class PdfImageTranslationRunner(
             self._finalize_image_record(record, prepared)
             return
 
-        self._repair_image_number_mismatch_pages_for_record(record, prepared)
-        self._run_inplace_pages(record, prepared)
+        # A confirmed redraw was checked against the corrected text already.
+        # Do not run another repair pass using the original recognition cache.
+        restoring_scan = self._restore_page_key and self._tracks_numbers(record, self._restore_page_key[1])
+        if not self._number_redraw and not restoring_scan:
+            self._repair_image_number_mismatch_pages_for_record(record, prepared)
+            self._run_inplace_pages(record, prepared)
         self._refresh_file_record_counts(record)
         if self._failed_because_text_requests_all_failed(record):
             return
@@ -5997,16 +6001,21 @@ _PAGE_VERSION_FIELDS = (
     "final_candidate_attempt",
     "page_text_pairs",
 )
+_SCAN_REVIEW_FIELDS = (
+    "inplace_review_items",
+    "ocr_patch_review_items",
+)
 
 
-def _page_version_state(page: PdfPageRecord) -> dict[str, Any]:
+def _page_version_state(page: PdfPageRecord, *, scan: bool = False) -> dict[str, Any]:
     """把一页当前这一版的结论拍成可直接写进 task_history 的纯 JSON 结构。"""
-    return copy.deepcopy({name: getattr(page, name) for name in _PAGE_VERSION_FIELDS})
+    fields = _PAGE_VERSION_FIELDS + _SCAN_REVIEW_FIELDS if scan else _PAGE_VERSION_FIELDS
+    return copy.deepcopy({name: getattr(page, name) for name in fields})
 
 
 def _apply_page_version_state(page: PdfPageRecord, state: dict[str, Any]) -> None:
     """把一份版本结论写回页记录；不认识的键一律忽略（旧数据可能少字段）。"""
-    for name in _PAGE_VERSION_FIELDS:
+    for name in _PAGE_VERSION_FIELDS + _SCAN_REVIEW_FIELDS:
         if name in state:
             setattr(page, name, copy.deepcopy(state[name]))
 
