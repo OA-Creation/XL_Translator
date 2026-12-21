@@ -23,11 +23,8 @@ from core.internal_switches import (
     CAD_LAYOUT_UNITS,
     CAD_TARGET_LANGUAGE_CHECK,
     FILE_TARGET_LANGUAGE_CHECK,
-<<<<<<< HEAD
     PAGE_KEY_INFO,
-=======
     TASK_TARGET_LANGUAGE_CHECK,
->>>>>>> e1843aad (Excel 和 Word 对明显错语的模型译句重试一次（流程通用化 09）)
     is_enabled,
 )
 from core.translation_core import rules_text as T
