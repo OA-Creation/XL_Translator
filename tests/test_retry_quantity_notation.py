@@ -8,6 +8,12 @@ from tests import test_retry_quantities as quantities
 from tests.test_flow_target_language import memory  # noqa: F401 - pytest fixture
 
 
+PRECEDENCE = [
+    ("¾^2", "3/4^2"),
+    ("4^¾", "4^3/4"),
+    ("2/½", "2/1/2"),
+    ("¾!", "3/4!"),
+]
 FACTORIALS = [
     ("5!", "5"),
     ("2 × 4!", "2 × 4"),
@@ -25,6 +31,24 @@ FRACTIONS = [
     ("1 ½", "1"),
     ("1½", "1¼"),
     ("½", "2"),
+]
+UNITS = [
+    ("kVA 5", "VA 5"),
+    ("kVA 5", "5"),
+    ("psi 5–10", "bar 5–10"),
+    ("kcal 5", "cal 5"),
+    ("mmHg 5", "cmHg 5"),
+    ("rpm 50", "rps 50"),
+]
+QUALIFIED_CURRENCIES = [
+    ("US $50", "HK $50"),
+    ("HK $-50", "US $-50"),
+    ("CN ¥50", "JP ¥50"),
+    ("US $50–75", "HK $50–75"),
+    ("US $ 50 × 10%", "HK $ 50 × 10%"),
+    ("USD, 50", "EUR, 50"),
+    ("USD. 50", "EUR. 50"),
+    ("USD net 50", "EUR net 50"),
 ]
 PREFIXES = [
     ("USD 50", "EUR 50"),
@@ -94,15 +118,24 @@ def test_preserve_notation(original, retry):
 
 @pytest.mark.usefixtures("memory")
 @pytest.mark.parametrize("protected", [False, True])
-@pytest.mark.parametrize("original,retry", FACTORIALS + FRACTIONS + PREFIXES)
+@pytest.mark.parametrize(
+    "original,retry",
+    FACTORIALS + FRACTIONS + PREFIXES + UNITS + QUALIFIED_CURRENCIES + PRECEDENCE,
+)
 def test_file_notation(tmp_path, monkeypatch, protected, original, retry):
-    if (original, retry) in FACTORIALS:
+    if (original, retry) in UNITS:
+        label, draft, candidate = (
+            "Rated power",
+            "The rated power of the motor is",
+            "La puissance du moteur est de",
+        )
+    elif (original, retry) in FACTORIALS:
         label, draft, candidate = (
             "Permutations",
             "The number of possible permutations is",
             "Le nombre de permutations est de",
         )
-    elif (original, retry) in FRACTIONS:
+    elif (original, retry) in FRACTIONS + PRECEDENCE:
         label, draft, candidate = (
             "Dimension",
             "The length of the wall is",
@@ -130,7 +163,7 @@ def test_file_notation(tmp_path, monkeypatch, protected, original, retry):
         )
     finally:
         flow.reflow.deactivate(token)
-    assert sent == [mask + text] * 2
+    assert sent == [mask + text, mask + label + " ⟦Q1⟧"]
     assert len(prompts) == 2 and "wrong language" in prompts[1]
     assert all("ACME Corp" not in prompt for prompt in prompts)
     assert review and saved is None and not finals
@@ -138,6 +171,6 @@ def test_file_notation(tmp_path, monkeypatch, protected, original, retry):
 
 
 @pytest.mark.parametrize("module", [flow.excel, flow.word], ids=["excel", "word"])
-@pytest.mark.parametrize("original,retry", FACTORIALS + FRACTIONS)
+@pytest.mark.parametrize("original,retry", FACTORIALS + FRACTIONS + UNITS + PRECEDENCE)
 def test_office_notation(module, original, retry, monkeypatch, tmp_path):
     quantities.test_office_retry(module, original, retry, False, monkeypatch, tmp_path)

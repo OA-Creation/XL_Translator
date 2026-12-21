@@ -30,7 +30,12 @@ from core.residual_repair import (
     REPAIR_METHOD_LABELS,
     run_repair_ladder,
 )
-from core.target_language_check import obvious_wrong_sentence, retry_quantities_match, retry_target_language
+from core.target_language_check import (
+    QuantityRetryEngine,
+    obvious_wrong_sentence,
+    retry_quantities_match,
+    retry_target_language,
+)
 from core.translation_core.rules_qa import deterministic_qa_issues
 from core.translation_core.task_job import TaskJob
 from core.unit_order import with_order_note
@@ -283,9 +288,13 @@ def _retry_sentence(job: TaskJob, source: str) -> str | None:
                 return None
         if shell.stop_event.is_set():
             return None
-        job.api_call_count += 1
+
+        def count_request() -> None:
+            job.api_call_count += 1
+
         try:
-            result = shell.engine.translate_batch([masked], target, prompt, source_lang=shell.source_lang)
+            sender = QuantityRetryEngine(shell.engine, count_request)
+            result = sender.translate_batch([masked], target, prompt, source_lang=shell.source_lang)
             value = (result or {}).get(masked)
             if not isinstance(value, str):
                 return None

@@ -134,17 +134,17 @@ def test_file_retry(tmp_path, monkeypatch, original, retry, valid, protected):
             monkeypatch,
             name + text,
             mask + first,
-            mask + second,
+            mask + (second.removesuffix(retry) + "⟦Q1⟧" if valid else second),
             src="en" if power else "de",
         )
     finally:
         flow.reflow.deactivate(token)
-    assert sent == [mask + text] * 2
+    assert sent == [mask + text, mask + text.removesuffix(original) + "⟦Q1⟧"]
     assert len(prompts) == 2 and "wrong language" in prompts[1]
     assert all("ACME Corp" not in prompt for prompt in prompts)
     assert review is not valid
     if valid:
-        assert written == name + second.replace("５", "5") and finals == [written]
+        assert written == name + second.removesuffix(retry) + original and finals == [written]
         if not protected:
             assert saved == written
     else:
@@ -159,7 +159,11 @@ def test_office_retry(module, original, retry, valid, monkeypatch, tmp_path):
     # Use the fraction slash in the draft so the ASCII path filter does not skip the retry.
     first = f"The thickness of the wall is {original}".replace("/", "⁄")
     second = f"Épaisseur de la paroi {retry}"
-    answers = iter([first, second])
+    reply = "Épaisseur de la paroi ⟦Q1⟧" if valid else second
+    if valid:
+        second = f"Épaisseur de la paroi {original}"
+    answers = iter([first, reply])
+    masked = source.removesuffix(original) + "⟦Q1⟧"
     if module is flow.excel:
         case = module.ExcelCoreFlowTests()
         monkeypatch.setattr(module, "SHEET_A", [[source]])
@@ -172,7 +176,7 @@ def test_office_retry(module, original, retry, valid, monkeypatch, tmp_path):
     def answer(text):
         return (
             next(answers)
-            if text == source
+            if text in (source, masked)
             else "Water supply and drainage design notes"
         )
 
@@ -194,9 +198,10 @@ def test_office_retry(module, original, retry, valid, monkeypatch, tmp_path):
     prompts = [
         prompt
         for kind, (texts, prompt) in result["calls"]
-        if kind.startswith("batch") and source in texts
+        if kind.startswith("batch") and (source in texts or masked in texts)
     ]
     assert len(prompts) == 2 and "wrong language" in prompts[1]
+    assert any(masked in texts for kind, (texts, _) in result["calls"] if kind.startswith("batch"))
     assert any(source in str(issue) for issue in result["issues"]) is not valid
     assert [row[1] for row in result["memory"] if row[0] == source] == (
         [second] if valid else []

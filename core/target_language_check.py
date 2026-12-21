@@ -5,7 +5,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from loguru import logger
 
@@ -20,6 +20,7 @@ from core.text_language import (
     latin_language_scores,
     target_script_pattern,
 )
+from core.user_rules.session import TOKEN_FORMAT, RuleSession
 
 _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
@@ -174,6 +175,125 @@ def retry_quantities_match(source: str, translation: str) -> bool:
     except InvalidOperation:
         logger.debug("错语重译的数字分组或指数无法确认，保留初稿复核")
         return False
+
+
+# Protect complete calculations, including unfamiliar notation. Never use the
+# numeric parser to decide whether a span deserves protection.
+_RETRY_MARK = re.compile(r"(⟦R?[0-9]+⟧|</?g\d+>|<x\d+\s*/>)")
+_RETRY_PREFIX = re.compile(r"[A-Za-z]*[A-Z][A-Za-z]*|[a-z]{1,4}|gross|[µμΩ]\w*")
+_QUALIFIER = re.compile(r"(?<![A-Za-z])[A-Z]{2,}(?![A-Za-z])")
+_RETRY_TOKENS = re.compile(rf"⟦Q[0-9]+⟧|{_RETRY_MARK.pattern}")
+_QUANTITY_HINT = "Copy every ⟦Qn⟧ placeholder exactly once, unchanged and in order. Do not add quantities."
+
+
+def _quantity_start(part: str) -> int | None:
+    first = next((i for i, c in enumerate(part) if c.isnumeric() and not _CJK_RE.match(c)), None)
+    if first is None:
+        return None
+    # Walk back over signs, limits, country codes, currency and scale/unit
+    # words. Keep ordinary introductory prose available for translation.
+    start = first
+    # A Latin unit can be joined directly to its Chinese label.
+    head = _CJK_RE.sub(" ", part[:first])
+    # Currency and unit codes can precede intervening prose (USD before tax 50).
+    qualifier = _QUALIFIER.search(head)
+    if qualifier:
+        start = qualifier.start()
+        head = head[:start]
+    for word in reversed(list(re.finditer(r"[^\W\d_]+|[\W_]+", head))):
+        piece = word[0]
+        if piece.isalpha():
+            if (
+                piece in {"de", "la", "le", "du", "is", "of", "cost", "the"}
+                or not _RETRY_PREFIX.fullmatch(piece)
+                or piece.istitle() and len(piece) > 4
+            ):
+                break
+            start = word.start()
+        else:
+            symbols = piece.lstrip()
+            if symbols:
+                start = word.end() - len(symbols)
+    return start
+
+
+class QuantityRetryEngine:
+    """Innermost one-item retry adapter, after user masks and inline styling.
+
+    Reuse the user-rule mask format and restoration with a separate Q namespace
+    so that neither user-rule nor file-format placeholders can be renumbered.
+    """
+
+    def __init__(self, engine: Any, on_send: Callable[[], None] | None = None):
+        self.engine = engine
+        self.on_send = on_send
+
+    def _protect(self, text: str) -> tuple[str, list[str]]:
+        clauses = re.split(r"([;；\n])", text)
+        spans: list[str] = []
+        for i in range(0, len(clauses), 2):
+            # Ignore marker IDs when locating numbers, but leave marker
+            # positions intact even if styling splits a unit or expression.
+            plain = _RETRY_MARK.sub(lambda m: " " * len(m[0]), clauses[i])
+            start = _quantity_start(plain)
+            if start is None:
+                continue
+            parts = _RETRY_MARK.split(clauses[i][start:])
+            for j in range(0, len(parts), 2):
+                span = parts[j].strip()
+                if not span:
+                    continue
+                if "⟦" in span or "⟧" in span:
+                    return "", []
+                spans.append(span)
+                parts[j] = parts[j].replace(span, f"⟦Q{len(spans)}⟧", 1)
+            clauses[i] = clauses[i][:start] + "".join(parts)
+        return "".join(clauses), spans
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        (source,) = texts
+        if "⟦Q" in source:
+            return {}
+        sent, spans = self._protect(source)
+        if not sent:
+            return {}
+        if spans:
+            prompt_parts = _RETRY_MARK.split(system_prompt)
+            for i in range(0, len(prompt_parts), 2):
+                for span in spans:
+                    prompt_parts[i] = prompt_parts[i].replace(span, "…")
+            system_prompt = "".join(prompt_parts)
+            system_prompt += "\n" + _QUANTITY_HINT
+        if self.on_send:
+            self.on_send()
+        answers = self.engine.translate_batch([sent], target_lang, system_prompt, source_lang=source_lang)
+        value = (answers or {}).get(sent)
+        if not isinstance(value, str):
+            return {}
+        if value.count("⟦Q") != len(spans):
+            return {}
+        if spans:
+            expected = [m[0] for m in _RETRY_TOKENS.finditer(sent)]
+            if [m[0] for m in _RETRY_TOKENS.finditer(value)] != expected:
+                return {}
+            # Map both namespaces to the helper's positional tokens in one
+            # pass. Existing format markers must reach their own layer intact.
+            fragments: list[str] = []
+
+            def positional(match: re.Match[str]) -> str:
+                fragments.append(spans[int(match[1]) - 1] if match[1] else match[0])
+                return TOKEN_FORMAT.format(len(fragments))
+
+            numbered = re.sub(r"⟦Q([0-9]+)⟧|⟦R[0-9]+⟧", positional, value)
+            value = RuleSession.unmask(numbered, fragments)
+            if value is None:
+                return {}
+            # Reject inserted amounts and qualifiers even next to intact
+            # placeholders. Only a final sentence stop may be added.
+            actual = self._protect(value)[1]
+            if actual != spans and not (value.endswith(".") and self._protect(value[:-1])[1] == spans):
+                return {}
+        return {source: value}
 
 
 def is_cjk_lang(lang: str) -> bool:
