@@ -205,18 +205,18 @@ def _text_layer_is_invisible(page_pdf: Path) -> bool:
     return hidden >= 20 and hidden > visible * 4
 
 
-def _line_box(raw, page, textpage, start: int, length: int) -> list[float] | None:
-    # PDFium indexes the extracted text (including CRLF) separately from page characters.
+def _line_box(page, textpage, start: int, length: int) -> list[float] | None:
+    # get_bbox() is the visible intersection of the MediaBox and CropBox.
+    x0, y0, x1, y1 = page.get_bbox()
     boxes = []
-    for offset in range(start, start + length):
-        index = raw.FPDFText_GetCharIndexFromTextIndex(textpage, offset)
-        if index >= 0:
-            left, bottom, right, top = textpage.get_charbox(index)
-            if right > left and top > bottom:
-                boxes.append((left, bottom, right, top))
+    for index in range(start, start + length):
+        left, bottom, right, top = textpage.get_charbox(index)
+        left, bottom = max(left, x0), max(bottom, y0)
+        right, top = min(right, x1), min(top, y1)
+        if right > left and top > bottom:
+            boxes.append((left, bottom, right, top))
     if not boxes:
         return None
-    x0, y0, x1, y1 = page.get_bbox()
     left = min(b[0] for b in boxes)
     bottom = min(b[1] for b in boxes)
     right = max(b[2] for b in boxes)
@@ -247,17 +247,24 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
                 rows = []
                 start = 0
                 check = is_enabled(PAGE_KEY_INFO)
-                for line in str(text or "").splitlines(keepends=True):
+                for line in str(text or "").splitlines():
                     cleaned = line.strip()
                     if cleaned:
                         row: dict[str, Any] = {"source_text": cleaned, "origin": "native", "display_rotation": 0}
                         if check:
-                            first = start + line.index(cleaned)
-                            box = _line_box(pdfium.raw, page, textpage, first, len(cleaned))
-                            if box:
-                                row["display_box"] = box
+                            # Bounded text omits cropped headers. Search in page character
+                            # order so hidden text and repeated lines don't shift the box.
+                            search = textpage.search(cleaned, index=start, match_case=True)
+                            try:
+                                while match := search.get_next():
+                                    box = _line_box(page, textpage, *match)
+                                    if box:
+                                        row["display_box"] = box
+                                        start = match[0] + match[1]
+                                        break
+                            finally:
+                                search.close()
                         rows.append(row)
-                    start += len(line)
             finally:
                 textpage.close()
         finally:
@@ -829,7 +836,11 @@ class PdfPageTextListMixin:
         elif not image_source:
             with self._page_text_lock:
                 rows = self._page_text_layer_rows.pop((str(source), int(page.page_number)), None) or []
-
+            # PDFium boxes are only for review. Layout prompts and image QA must
+            # see the same unpositioned rows as when the check is disabled.
+            for row in rows:
+                if "display_box" in row:
+                    row["review_box"] = row.pop("display_box")
             source_lang = guess_language([r["source_text"] for r in rows], fallback="fr")
             read_by = ""
         else:
