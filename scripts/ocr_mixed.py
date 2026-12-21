@@ -8,6 +8,7 @@ import io
 import math
 import os
 import re
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -97,6 +98,9 @@ def scan(image, truth, seed):
 
 
 def score(truth, rows):
+    """Count exact normalized labels, digit runs (including IDs), complete
+    measurements, and exact transcriptions of vertically printed labels.
+    """
     # A detection can contribute to only one label, even if it spans two cells.
     groups = [[] for _ in truth]
     for row in rows:
@@ -108,7 +112,14 @@ def score(truth, rows):
     totals = {}
     for label, hits in zip(truth, groups):
         want = bench._norm(label["source_text"])
-        got = bench._norm(bench._matched_text(label, hits))
+        if label["display_rotation"]:
+            text = bench._matched_text(label, hits)
+        else:
+            # Each cell is a single line. Scan skew can shift adjacent tops
+            # across the page benchmark's 20-pixel line boundary.
+            hits.sort(key=lambda row: row["display_box"][0])
+            text = "".join(row["source_text"] for row in hits)
+        got = bench._norm(text)
         checks = {"labels": want == got}
         if label["display_rotation"]:
             checks["rotated"] = want == got
@@ -123,14 +134,25 @@ def score(truth, rows):
     return totals
 
 
-def main():
+def check_app_data_dir():
     data = os.environ.get("TRANSLATOR_APP_DATA_DIR")
-    if (
-        not data
-        or Path(data).resolve()
-        == Path.home() / "Library/Application Support/Translator"
+    if not data or not data.strip():
+        raise SystemExit("Set TRANSLATOR_APP_DATA_DIR to a temporary directory")
+    from tests.app_data_isolation import is_inside_real_app_data_dir
+
+    candidate = Path(data).expanduser().resolve()
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    if is_inside_real_app_data_dir(candidate) or candidate.is_relative_to(
+        (base / "Translator").resolve()
     ):
         raise SystemExit("Set TRANSLATOR_APP_DATA_DIR to a temporary directory")
+
+
+def main():
+    check_app_data_dir()
     from core.formats.pdf.ppocr_component import make_reader, shutdown_reader
 
     bench._install(False)
