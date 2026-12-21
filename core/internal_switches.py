@@ -162,7 +162,7 @@ PAGE_REVIEW_CONTEXT = "page_review_context"
 PAGE_DOCUMENT_TERMS = "page_document_terms"
 
 _DEFAULTS: dict[str, bool] = {
-    PAGE_DOCUMENT_TERMS: False,
+    PAGE_DOCUMENT_TERMS: True,
     PAGE_KEY_INFO: True,
     SCAN_NUMBER_CONFIRM: False,
     PAGE_REVIEW_CONTEXT: True,
