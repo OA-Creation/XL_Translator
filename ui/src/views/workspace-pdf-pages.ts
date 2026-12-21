@@ -754,6 +754,8 @@ function confirmPdfBatchRerun(surface: Surface, taskId: string, rows: PdfPageRow
   });
 }
 
+const reviewTables = new WeakMap<LocalTask, HTMLTableElement>();
+
 export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElement | null {
   const snapshot = local.pdfPagesSnapshot;
   if (!snapshot || !snapshot.files.length) return null;
@@ -839,6 +841,7 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
   // 扫过整张表才数得出来，所以构建顺序是表在前；最后再按视觉顺序（头→提示→横幅→表）
   // 把节点拼回卡片，构建顺序和视觉顺序不必是同一件事。
   const table = el("table", "tbl");
+  reviewTables.set(local, table);
   const headRow = el("tr");
   const headLabels = [t("页"), snapshot.review_enabled ? t("审核结果") : t("结果"), t("说明"), ""];
   headLabels.forEach((label, i) => {
@@ -1531,12 +1534,44 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
   const sourceCol = buildCompareCol(t("原文 · 第 {0} 页", page.page_number));
   const translatedCol = buildCompareCol(t("译文 · 第 {0} 页", page.page_number));
   wrap.append(sourceCol.root, translatedCol.root);
+  const key = JSON.stringify([taskId, file.relative_path, page.page_number]);
+  const task = stateOf(surface).task;
+  const findTable = () => task && reviewTables.get(task);
+  const findFilter = () => findTable()?.closest(".pdf-review-card")?.querySelector<HTMLInputElement>(".onlybad input");
+  const findRow = () => findTable()?.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
+  const openerSelector = fromBadge ? ".scan-badge" : ".scan-compare";
+  const opener = findRow()?.querySelector<HTMLElement>(openerSelector);
+  let returnedTo: HTMLElement | undefined;
+  function restoreReviewFocus() {
+    const row = findRow();
+    const table = findTable();
+    if (table) table.tabIndex = -1;
+    const candidates = [opener, row?.querySelector<HTMLElement>(openerSelector),
+      row?.querySelector<HTMLElement>(".scan-compare"), table];
+    for (const target of candidates) {
+      if (!target?.isConnected || !target.getClientRects().length || getComputedStyle(target).visibility !== "visible") continue;
+      target.focus();
+      if (document.activeElement === target) {
+        returnedTo = target;
+        return;
+      }
+    }
+  }
   const numbers = numberPanel(page, taskId, getClient, entry => {
     const local = stateOf(surface).task;
     if (local?.task.task_id !== taskId) return;
     const current = local.pdfPagesSnapshot?.files.find(f => f.relative_path === entry.file)
       ?.pages.find(p => p.page_number === entry.page);
-    queueMicrotask(() => rerender(surface));
+    queueMicrotask(() => {
+      // Esc can precede the save response. Only restore the control that
+      // actually held focus immediately before this render detached it.
+      const active = document.activeElement;
+      const onFilter = active === findFilter();
+      rerender(surface);
+      if (active?.isConnected || document.activeElement !== document.body) return;
+      if (active === returnedTo) restoreReviewFocus();
+      else if (onFilter) findFilter()?.focus();
+    });
     return current;
   });
   if (numbers) wrap.append(numbers.panel);
@@ -1614,14 +1649,7 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
         label: t("关闭"),
         onClick: () => {
           for (const url of objectUrls) URL.revokeObjectURL(url);
-          // Saving rebuilds the review table, detaching openModal's original
-          // opener. If confirmation removed the badge, return to Compare.
-          if (numbers) {
-            const key = JSON.stringify([taskId, file.relative_path, page.page_number]);
-            const row = document.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
-            const badge = fromBadge && row?.querySelector<HTMLElement>(".scan-badge");
-            (badge || row?.querySelector<HTMLElement>(".scan-compare"))?.focus();
-          }
+          if (numbers) restoreReviewFocus();
         },
       },
     ],

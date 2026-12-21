@@ -61,6 +61,7 @@ function sheet(source) {
     <text x="54" y="1072" font-size="16">NORTH BAY　/　INSPECTION RECORD</text></g></svg>`;
 }
 let confirms = 0;
+let delayedChoice;
 let unavailable = false;
 let recovery = [];
 const storageError = "数字确认记录暂时无法读写，请稍后重试。";
@@ -79,6 +80,7 @@ try {
     assert.equal(body.file, file);
     assert.equal(body.page, 2);
     if (url.pathname.endsWith("/choose")) {
+      if (delayedChoice) await delayedChoice;
       const { item_id, kind, value } = body;
       entry.items[item_id-1].choice = kind==="clear" ? null : { kind, value };
       entry.pending = entry.items.filter(i => !i.choice).length;
@@ -203,6 +205,54 @@ try {
   await press("Escape");
   await tab.locator(".modal").waitFor({ state: "detached" });
   assert.ok(await text("查看对比").nth(1).evaluate(node => node === document.activeElement));
+  const resetChoices = () => {
+    entry.pending = entry.items.length;
+    entry.confirmed = false;
+    entry.unsure = 0;
+    for (const item of entry.items) item.choice = null;
+  };
+  const filter = tab.locator(".pdf-review-card .onlybad input");
+  const focused = node => node === document.activeElement && node.getClientRects().length > 0;
+  for (const multi of [false, true]) {
+    resetChoices();
+    if (multi) snapshot.files.push({ ...snapshot.files[0], name: "other.pdf", relative_path: "other.pdf" });
+    await render();
+    if (!multi) await filter.check();
+    await badge.click();
+    for (let i = 1; i <= 3; i++) {
+      await press("1");
+      await text(`已选 ${i} / 3 处`).waitFor();
+    }
+    await text("确认本页").click();
+    await text("已记录本页选择").waitFor();
+    await press("Escape");
+    await tab.locator(".modal").waitFor({ state: "detached" });
+    assert.equal(await filter.isChecked(), !multi);
+    assert.ok(await tab.locator("[data-scan-page]").isHidden());
+    if (multi) assert.equal(await tab.locator(".grp").first().getAttribute("aria-expanded"), "false");
+    assert.ok(await tab.locator(".pdf-review-card table").evaluate(focused), multi ? "collapsed group" : "filtered row");
+    if (multi) snapshot.files.pop();
+  }
+
+  // Release the response after dismissal, without relying on a timing race.
+  for (const moveAway of [false, true]) {
+    resetChoices();
+    await render();
+    let release;
+    delayedChoice = new Promise(resolve => { release = resolve; });
+    await badge.click();
+    const request = tab.waitForRequest("**/numbers/choose");
+    await press("1");
+    await request;
+    await press("Escape");
+    await tab.locator(".modal").waitFor({ state: "detached" });
+    assert.ok(await badge.evaluate(focused));
+    if (moveAway) await filter.focus();
+    release();
+    await tab.getByText(/数字待确认 2 处/).waitFor();
+    assert.ok(await (moveAway ? filter : badge).evaluate(focused), "late choice response");
+    delayedChoice = undefined;
+  }
   assert.deepEqual(errors, []);
   console.log("PDF number review passed");
 } finally {
