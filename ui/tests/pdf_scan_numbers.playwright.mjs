@@ -61,6 +61,9 @@ function sheet(source) {
     <text x="54" y="1072" font-size="16">NORTH BAY　/　INSPECTION RECORD</text></g></svg>`;
 }
 let confirms = 0;
+let unavailable = false;
+let recovery = [];
+const storageError = "数字确认记录暂时无法读写，请稍后重试。";
 try {
   await tab.route("**/health", route => route.fulfill({ json: {} }));
   await tab.route(base, route => route.fulfill({ contentType: "text/html", body: '<!DOCTYPE html><meta charset="UTF-8"><main style="width:1100px;margin:120px auto"><h2>PDF 与图片翻译</h2><section style="margin-top:22px"></section></main>' }));
@@ -68,8 +71,9 @@ try {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/image")) return route.fulfill({ contentType: "image/svg+xml", body: sheet(url.searchParams.get("kind")==="source") });
     if (url.pathname.endsWith("/pdf-pages")) return route.fulfill({ json: snapshot });
+    if (unavailable) return route.fulfill({ status: 503, json: { detail: storageError } });
     if (url.pathname.endsWith("/numbers")) return enabled
-      ? route.fulfill({ json: { enabled, pages: [entry], recovery: [] } })
+      ? route.fulfill({ json: { enabled, pages: [entry], recovery } })
       : route.fulfill({ status: 404, json: { detail: "Not Found" } });
     const body = route.request().postDataJSON();
     assert.equal(body.file, file);
@@ -114,6 +118,36 @@ try {
   assert.equal(await tab.locator(".scan-panel").count(), 0);
   await press("Escape");
   enabled = true;
+  unavailable = true;
+  await render();
+  await text(storageError).waitFor();
+  unavailable = false;
+  recovery = ["无法读取数字确认记录，已重新建立。原记录已备份到 /demo/scan-numbers-test.bak"];
+  entry.image = "a".repeat(64);
+  entry.items[0].unresolved = true;
+  await render();
+  await text(recovery[0]).waitFor();
+  await badge.click();
+  await tab.getByText(/V-028.*识别读法/).waitFor();
+  const checkCycle = async () => {
+    const controls = tab.locator(".modal :is(button,input):enabled:visible:not([tabindex='-1'])");
+    const count = await controls.count();
+    const focused = i => controls.nth(i).evaluate(node => node === document.activeElement);
+    await controls.first().focus();
+    for (const direction of [1, -1]) {
+      for (let step = 1; step <= count; step++) {
+        await press(direction > 0 ? "Tab" : "Shift+Tab");
+        assert.ok(await focused((count + direction * step) % count), `Tab direction ${direction}, step ${step}/${count}`);
+      }
+    }
+  };
+  await checkCycle();
+  await press("Escape");
+  await tab.locator(".modal").waitFor({ state: "detached" });
+  assert.ok(await badge.evaluate(node => node === document.activeElement));
+  recovery = [];
+  delete entry.image;
+  delete entry.items[0].unresolved;
   await render();
   assert.match(await badge.innerText(), /数字待确认 3 处/);
   await tab.screenshot({ path: out+"/review.png" });
@@ -123,8 +157,17 @@ try {
   await badge.click();
   await tab.locator(".scan-layer .active").nth(1).waitFor();
   assert.ok(await tab.locator(".macts .pri").isDisabled());
+  unavailable = true;
+  await press("1");
+  await text(storageError).waitFor();
+  assert.equal(entry.pending, 3);
+  unavailable = false;
   await press("1");
   await text("已选 1 / 3 处").waitFor();
+  await press("Escape");
+  await tab.locator(".modal").waitFor({ state: "detached" });
+  assert.ok(await badge.evaluate(node => node === document.activeElement));
+  await badge.click();
   await press("2");
   await text("已选 2 / 3 处").waitFor();
   await press("1");
@@ -152,10 +195,14 @@ try {
   await input.press("Enter");
   await text("本页有 1 处改动").waitFor();
   assert.equal(entry.items[1].choice.value, "1.68");
+  await checkCycle();
   await text("确认本页并重新生成").click();
   await text("已记录本页选择").waitFor();
   assert.equal(await badge.count(), 0);
   assert.equal(confirms, 2);
+  await press("Escape");
+  await tab.locator(".modal").waitFor({ state: "detached" });
+  assert.ok(await text("查看对比").nth(1).evaluate(node => node === document.activeElement));
   assert.deepEqual(errors, []);
   console.log("PDF number review passed");
 } finally {

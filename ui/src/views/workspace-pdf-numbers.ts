@@ -46,6 +46,10 @@ export async function loadNumbers(client: ApiClient, id: string, snapshot: PdfPa
   }
 }
 
+export function hasNumbers(page: PdfPage) {
+  return pages.has(page);
+}
+
 export function numberBadge(page: PdfPage) {
   const entry = pages.get(page);
   if (!entry) return "";
@@ -232,6 +236,19 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
     confirm = el("button");
     actions.append(confirm);
     modal.addEventListener("keydown", event => {
+      // Choices and the confirm button are rebuilt on every save. Resolve
+      // the current boundaries on Tab, including the text input and footer.
+      if (event.key === "Tab") {
+        const controls = Array.from(modal.querySelectorAll<HTMLElement>("button:enabled, input:enabled"))
+          .filter(node => node.tabIndex >= 0 && node.getClientRects().length && getComputedStyle(node).visibility === "visible");
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.target === modal || event.target === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+        return;
+      }
       if (event.target instanceof HTMLInputElement || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key.startsWith("Arrow")) {
         event.preventDefault();

@@ -25,7 +25,7 @@ import { t, tx } from "../i18n";
 import { icon } from "../icons";
 import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
 import { el, redactedText } from "./workspace-util";
-import { loadNumbers, numberBadge, numberNotices, numberPanel } from "./workspace-pdf-numbers";
+import { hasNumbers, loadNumbers, numberBadge, numberNotices, numberPanel } from "./workspace-pdf-numbers";
 import { FIT_CLIP } from "../text-fit";
 import { openReviewEditor, type ReviewEditHandle } from "./tasks-review-edit";
 import { positionLines } from "./tasks-review-position";
@@ -1247,7 +1247,7 @@ function buildReviewRow(
   const badge = numberBadge(page);
   if (badge) {
     const button = createButton({ label: badge + "  ›", size: "mini", disabled: rerunning,
-      onClick: () => openPdfPageCompareModal(surface, taskId, file, page) });
+      onClick: () => openPdfPageCompareModal(surface, taskId, file, page, true) });
     button.classList.add("scan-badge");
     resultCell.append(button);
   }
@@ -1313,14 +1313,25 @@ function buildReviewRow(
     return row;
   }
 
-  actionsCell.append(
-    buildActionLink(
-      t("查看对比"),
-      oversizeSkipped || rerunning,
-      oversizeSkipped ? oversizeReason : rerunning ? t("该页正在重新生成，请在完成后查看。") : undefined,
-      () => openPdfPageCompareModal(surface, taskId, file, page),
-    ),
+  const compare = buildActionLink(
+    t("查看对比"),
+    oversizeSkipped || rerunning,
+    oversizeSkipped ? oversizeReason : rerunning ? t("该页正在重新生成，请在完成后查看。") : undefined,
+    () => openPdfPageCompareModal(surface, taskId, file, page),
   );
+  if (hasNumbers(page) && !oversizeSkipped && !rerunning) {
+    row.dataset.scanPage = JSON.stringify([taskId, file.relative_path, page.page_number]);
+    compare.tabIndex = 0;
+    compare.setAttribute("role", "button");
+    compare.classList.add("scan-compare");
+    compare.onkeydown = event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        compare.click();
+      }
+    };
+  }
+  actionsCell.append(compare);
   actionsCell.append(document.createTextNode(" · "));
 
   if (snapshot.terminal) {
@@ -1515,7 +1526,7 @@ function buildVersionToggle(onPick: (kind: "translated" | "previous") => void): 
   };
 }
 
-function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage): void {
+function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage, fromBadge = false): void {
   const wrap = el("div", "pdf-compare");
   const sourceCol = buildCompareCol(t("原文 · 第 {0} 页", page.page_number));
   const translatedCol = buildCompareCol(t("译文 · 第 {0} 页", page.page_number));
@@ -1603,6 +1614,14 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
         label: t("关闭"),
         onClick: () => {
           for (const url of objectUrls) URL.revokeObjectURL(url);
+          // Saving rebuilds the review table, detaching openModal's original
+          // opener. If confirmation removed the badge, return to Compare.
+          if (numbers) {
+            const key = JSON.stringify([taskId, file.relative_path, page.page_number]);
+            const row = document.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
+            const badge = fromBadge && row?.querySelector<HTMLElement>(".scan-badge");
+            (badge || row?.querySelector<HTMLElement>(".scan-compare"))?.focus();
+          }
         },
       },
     ],
