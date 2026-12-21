@@ -11,8 +11,6 @@
 from __future__ import annotations
 
 import re
-import unicodedata
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,7 +23,6 @@ from core.context_pack import with_context_note
 from core.document_terms import make_term_picker
 from core.key_info_check import KeyInfoIssue
 from core.mixed_language import MIXED_MARK_UNRESOLVED, split_mixed_language_sources
-from core.residual_classifier import NUMBER_TOKEN_RE
 from core.residual_pipeline import ResidualPassResult, ResidualUnitReport, run_residual_pass
 from core.residual_repair import (
     DEFAULT_REPAIR_BREAKER_THRESHOLD,
@@ -33,7 +30,7 @@ from core.residual_repair import (
     REPAIR_METHOD_LABELS,
     run_repair_ladder,
 )
-from core.target_language_check import obvious_wrong_sentence, retry_target_language
+from core.target_language_check import obvious_wrong_sentence, retry_quantities_match, retry_target_language
 from core.translation_core.rules_qa import deterministic_qa_issues
 from core.translation_core.task_job import TaskJob
 from core.unit_order import with_order_note
@@ -259,51 +256,6 @@ def typography(job: TaskJob) -> None:
 _INLINE_MARK = re.compile(r"⟦|<\s*/?\s*[gx]\s*\d+\s*/?\s*>", re.I)
 
 
-def _quantity_signature(text: str) -> tuple[tuple[str, str], ...]:
-    """Conservatively compare signs, locale separators, percent placement and exponents."""
-    value = unicodedata.normalize("NFKC", text).replace("−", "-").replace("٪", "%")
-    value = value.replace("٫", ".").replace("٬", ",").translate(str.maketrans("０１２３４５６７８９", "0123456789"))
-    value = re.sub(r"(?<!\d)\.(?=\d)", "0.", value)
-    value = re.sub(r"(?<!\d)(?=[.,]\d)", "0", value)
-    value = re.sub(r"(?<=\d)\s+(?=%)", "", value)
-    value = re.sub(r"(?<=\d)%", "%", value)
-    value = re.sub(r"%\s*(?=\d)", "%", value)
-    numeric_re = re.compile(r"(?<![\w.])([+-]?)([%‰‱]?)((?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?)([%‰‱]?)")
-    result: list[tuple[str, str]] = []
-    for match in numeric_re.finditer(value):
-        result.append((match.group(1) + match.group(2) + match.group(4), match.group(3).replace(",", ".")))
-    residue = numeric_re.sub("", value)
-    for char in residue:
-        if char in "%‰‱×÷^/":
-            result.append((char, ""))
-    for char in text:
-        if not char.isascii() and unicodedata.normalize("NFKC", char) == char and (char.isdigit() or char.isnumeric()):
-            try:
-                numeric = unicodedata.numeric(char)
-            except (TypeError, ValueError):
-                numeric = char
-            result.append(("unicode-number", str(numeric)))
-    return tuple(result)
-
-
-def _quantities(text: str) -> Counter[tuple[str, str, str]]:
-    """保守比较每个数的符号、数值和比例单位，先统一全角字符再识别省略的零。"""
-    text = unicodedata.normalize("NFKC", text).replace("−", "-").replace("٪", "%")
-    text = re.sub(r"(?<!\d)(?=[.,]\d)", "0", text)
-    quantities = Counter()
-    for match in NUMBER_TOKEN_RE.finditer(text):
-        start, end = match.span()
-        while start and text[start - 1].isspace():
-            start -= 1
-        while end < len(text) and text[end].isspace():
-            end += 1
-        sign = text[start - 1] if start and text[start - 1] in "+-±" else ""
-        suffix = text[end] if end < len(text) and text[end] in "%‰‱" else ""
-        number = re.sub(r"\s", "", match.group()).replace(",", ".")
-        quantities[sign, number, suffix] += 1
-    return quantities
-
-
 def _retry_sentence(job: TaskJob, source: str) -> str | None:
     shell = job.shell
     target = shell.target_lang
@@ -345,7 +297,7 @@ def _retry_sentence(job: TaskJob, source: str) -> str | None:
             return None
 
     def validate(value: str) -> bool:
-        if _INLINE_MARK.search(value) or _quantity_signature(source) != _quantity_signature(value):
+        if _INLINE_MARK.search(value) or not retry_quantities_match(source, value):
             return False
         # 按定稿核对实际会看到的原文和译文再验一次，避免触发另一轮未遮盖的数字修复。
         if deterministic_qa_issues(source, value, target_lang=target):
@@ -368,24 +320,46 @@ def _reviewed_sources(job: TaskJob) -> set[str]:
 _NAME_CONNECTORS = frozenset(
     {"of", "the", "and", "for", "a", "an", "in", "on", "at", "by"}
 )
+_NAME_VERBS = frozenset(
+    {
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "close",
+        "open",
+        "keep",
+        "hold",
+        "stop",
+        "turn",
+        "use",
+        "must",
+        "should",
+        "shall",
+        "submit",
+        "provide",
+        "install",
+        "check",
+        "ensure",
+        "maintain",
+    }
+)
 
 
 def _office_wrong_sentence(source: str, translation: str, target_lang: str) -> bool:
+    if not obvious_wrong_sentence(source, translation, target_lang):
+        return False
+    cjk_source = len(re.findall(r"[\u3400-\u9fff]", source))
     words = [word.strip(".,!?;:()[]{}'’\"") for word in translation.split()]
     words = [word for word in words if word.isalpha()]
     content = [word for word in words if word.casefold() not in _NAME_CONNECTORS]
-    # A lowercase proper name often looks like a language sample because of function words.
-    # Require lexical sentence evidence beyond "of the" / "the ... journal" name shapes.
-    if len(content) < 2 or not any(len(word) >= 5 for word in content):
-        return False
-    if (
-        len(content) <= 3
-        and all(word.islower() for word in content)
-        and not re.search(r"[.!?;:]$", translation.strip())
-    ):
-        return False
-    return obvious_wrong_sentence(source, translation, target_lang)
-
+    lowercase_name_shape = (
+        0 < cjk_source <= 6
+        and len(content) <= 3
+        and not any(word.casefold() in _NAME_VERBS for word in words)
+    )
+    return not lowercase_name_shape
 
 
 def retry_wrong_language(job: TaskJob) -> None:

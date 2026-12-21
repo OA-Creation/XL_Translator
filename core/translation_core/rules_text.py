@@ -31,9 +31,8 @@ from core.mixed_language import (
     split_mixed_language_sources,
     translate_mixed_language_texts,
 )
-from core.residual_classifier import NUMBER_TOKEN_RE, NumberGroup, match_number_groups, number_group_readings
 from core.review_context import contexts_by_block, sent_blocks
-from core.target_language_check import obvious_wrong_sentence, retry_target_language
+from core.target_language_check import obvious_wrong_sentence, retry_quantities_match, retry_target_language
 from core.translation_core.job import FileJob
 from core.translation_core.rules_memory import final_for_session
 from core.translation_core.rules_qa import deterministic_qa_issues, self_heal_deterministic_qa
@@ -298,26 +297,8 @@ def _normalize_fractions(text: str) -> str:
 
 
 def _same_quantities(source: str, value: str) -> bool:
-    """按正负号和百分号分组，双向配对，拒绝数量增减，允许本地化写法。"""
-    def groups(text: str) -> dict[tuple[str, str], list[NumberGroup]]:
-        result: dict[tuple[str, str], list[NumberGroup]] = {}
-        text = _MARK.sub(" ", text).translate(str.maketrans("−－＋％٪", "--+%%"))
-        for match in NUMBER_TOKEN_RE.finditer(text):
-            start, end = match.span()
-            while start and text[start - 1].isspace():
-                start -= 1
-            while end < len(text) and text[end].isspace():
-                end += 1
-            sign = text[start - 1] if start and text[start - 1] in "+-±" else ""
-            suffix = text[end] if end < len(text) and text[end] in "%‰‱" else ""
-            result.setdefault((sign, suffix), []).append(number_group_readings(match.group()))
-        return result
-
-    before, after = groups(source), groups(value)
-    return before.keys() == after.keys() and all(
-        not match_number_groups(before[key], after[key]) and not match_number_groups(after[key], before[key])
-        for key in before
-    )
+    """Shared numeric validator used by file and task translation flows."""
+    return retry_quantities_match(source, value)
 
 
 def _retry_sentence(job: FileJob, source: str) -> str | None:
