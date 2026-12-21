@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from decimal import Decimal, InvalidOperation
 from collections.abc import Callable
+from decimal import Decimal, InvalidOperation
+from typing import NamedTuple
 
-from core.residual_classifier import NUMBER_TOKEN_PATTERN, NumberGroup, match_number_groups, number_group_readings
+from loguru import logger
+
 from core.language_registry import get_target_lang_display
 from core.text_language import (
     FOREIGN,
@@ -23,74 +25,119 @@ _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
 
 
-
-_RETRY_NUMBER_RE = re.compile(
-    rf"(?<![\d.,])(?:\d+(?:[.,]\d+)?[eE][+-]?\d+|{NUMBER_TOKEN_PATTERN})"
+# Use only unambiguous character substitutions. NFKC would flatten 10⁻³ to
+# subtraction, and case folding would equate megawatts with milliwatts.
+_SYMBOLS = str.maketrans({
+    "−": "-", "٪": "%", "٬": "'", "’": "'", "⋅": "×", "·": "×", "*": "×",
+    "⁄": "/", "∕": "/", "∶": ":", "≤": "<=", "≥": ">=",
+    " ": " ", " ": " ", " ": " ",
+})
+_MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
+_NUMBER = re.compile(r"(?:\d+(?:[.,٫' ]\d+)*|[.,٫]\d+)(?:[eE][+-]?\d+)?")
+_GROUPED = re.compile(r"\d{1,3}(?P<group>[.,' ])\d{3}(?:(?P=group)\d{3})*(?:[.,٫]\d+)?")
+# A small, case-sensitive grammar. Unknown units and any gaps in the
+# expression cause review instead of starting a new independent expression.
+_UNIT = r"(?:[YZEPTGMkhdcmµμunpf]?(?:Wh|Hz|Pa|mol|cd|[mgsAKVWLJNΩFTCH])|ft|in|°C)"
+_OPERAND = re.compile(
+    rf"\s*(?P<scale>[%‰‱]?)\s*(?P<unit>{_UNIT}(?:/{_UNIT})*)?(?P<close>(?:\s*\))*)"
 )
-_RETRY_MARK_RE = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
+_LINK = re.compile(r"\s*(<=|>=|[×xX÷/+±∓=<>≠:–—~^-])\s*")
+_BEFORE = re.compile(r"(?P<limit><=|>=|[=<>≠])?\s*(?P<open>(?:\(\s*)*)(?P<sign>[+±∓-]?)\s*")
+
+
+def _retry_value(raw: str) -> Decimal:
+    """Read a single value only when the separator roles are unambiguous."""
+    mantissa, _, exponent = raw.lower().partition("e")
+    separators = re.findall(r"[^0-9]", mantissa)
+    if len(separators) > 1 or any(c in " '" for c in separators):
+        grouped = _GROUPED.fullmatch(mantissa)
+        if not grouped:
+            raise InvalidOperation
+        group = grouped["group"]
+        if separators[-1] == group and len(mantissa.rsplit(group, 1)[1]) != 3:
+            raise InvalidOperation
+        mantissa = mantissa.replace(group, "")
+    elif re.fullmatch(r"\d{1,3}[.,]\d{3}", mantissa) and int(mantissa[:-4]):
+        # Without locale information 1,500 could be either 1500 or 1.5.
+        raise InvalidOperation
+    mantissa = mantissa.replace(",", ".").replace("٫", ".")
+    return Decimal(mantissa + ("e" + exponent if exponent else ""))
+
+
+class _Quantity(NamedTuple):
+    operator: str
+    limit: str
+    opening: int
+    sign: str
+    value: Decimal  # Exact coefficient and base-ten exponent, without float rounding.
+    scale: str
+    unit: str
+    closing: int
+
+
+def _retry_tokens(text: str) -> list[_Quantity] | None:
+    """Parse the entire numeric tail in order. Never skip an unknown gap."""
+    text = _MARK.sub(" ", text)
+    if any(c.isnumeric() and not c.isdecimal() and not _CJK_RE.fullmatch(c) for c in text):
+        return None
+    text = "".join(
+        str(unicodedata.decimal(c)) if c.isdecimal() else
+        chr(ord(c) - 0xFEE0) if "！" <= c <= "～" else c
+        for c in text
+    ).translate(_SYMBOLS).strip()
+    first = _NUMBER.search(text)
+    if not first:
+        return []
+    # Only discard introductory prose. A symbol before the first value may
+    # be a limit, sign, currency, or other meaningful part of the quantity.
+    prose = re.match(r"[\w\s'’.,。]*", text[:first.start()])
+    pos = prose.end() if prose else 0
+    if pos and text[pos - 1] in ".,_":
+        return None
+    tokens: list[_Quantity] = []
+    depth = 0
+    while pos < len(text):
+        operator = ""
+        if tokens:
+            link = _LINK.match(text, pos)
+            if not link:
+                return None
+            operator = "×" if link[1] in ("x", "X") else link[1]
+            pos = link.end()
+        before = _BEFORE.match(text, pos)
+        if not before:
+            return None
+        number = _NUMBER.match(text, before.end())
+        if not number:
+            return None
+        after = _OPERAND.match(text, number.end())
+        if not after:
+            return None
+        opening = before["open"].count("(")
+        closing = after["close"].count(")")
+        depth += opening - closing
+        if depth < 0:
+            return None
+        tokens.append(_Quantity(
+            operator, before["limit"] or "", opening, before["sign"],
+            _retry_value(number[0]), after["scale"], after["unit"] or "", closing,
+        ))
+        pos = after.end()
+        if text[pos:] in (".", "。", "!", "?"):
+            break
+    return tokens if depth == 0 else None
 
 
 def retry_quantities_match(source: str, translation: str) -> bool:
-    """Compare signed, scaled and percentage quantities in either translation flow.
+    """Only accept complete, equal token lists. Two failed parses never match."""
+    try:
+        original = _retry_tokens(source)
+        return original is not None and original == _retry_tokens(translation)
+    except InvalidOperation:
+        logger.debug("错语重译的数字分组或指数无法确认，保留初稿复核")
+        return False
 
-    Locale separators, leading fractions, scientific notation and punctuation around
-    prose numbers are handled together. Chinese numeral characters are not treated as
-    digits, while digits adjacent to Chinese words remain visible.
-    """
 
-    def groups(text: str) -> dict[tuple[str, str], list[NumberGroup]]:
-        normalized = unicodedata.normalize(
-            "NFKC", _RETRY_MARK_RE.sub(" ", str(text or ""))
-        )
-        normalized = normalized.translate(str.maketrans("−－＋٪٫٬", "--+%.,"))
-        normalized = "".join(
-            str(unicodedata.digit(char))
-            if char.isdecimal() and not char.isascii()
-            else char
-            for char in normalized
-        )
-        normalized = re.sub(r"(?<!\d)(?=[.,]\d)", "0", normalized)
-        result: dict[tuple[str, str], list[NumberGroup]] = {}
-        for match in _RETRY_NUMBER_RE.finditer(normalized):
-            start, end = match.span()
-            left = normalized[:start]
-            right = normalized[end:]
-            left_trimmed = left.rstrip()
-            right_trimmed = right.lstrip()
-            sign = (
-                left_trimmed[-1:] if left_trimmed and left_trimmed[-1] in "+-±" else ""
-            )
-            if sign:
-                left_trimmed = left_trimmed[:-1].rstrip()
-            prefix = (
-                left_trimmed[-1:] if left_trimmed and left_trimmed[-1] in "%‰‱" else ""
-            )
-            suffix = (
-                right_trimmed[:1] if right_trimmed and right_trimmed[0] in "%‰‱" else ""
-            )
-            token = match.group()
-            scientific = re.fullmatch(r"(.+?)[eE]([+-]?\d+)", token)
-            if scientific:
-                mantissa, exponent = scientific.groups()
-                mantissa = mantissa.replace(",", ".")
-                try:
-                    scaled = format(
-                        Decimal(mantissa) * (Decimal(10) ** int(exponent)), "f"
-                    )
-                    number = number_group_readings(scaled)
-                except (InvalidOperation, ValueError, OverflowError):
-                    number = number_group_readings(token)
-            else:
-                number = number_group_readings(token)
-            result.setdefault((sign, prefix or suffix), []).append(number)
-        return result
-
-    before, after = groups(source), groups(translation)
-    return before.keys() == after.keys() and all(
-        not match_number_groups(before[key], after[key])
-        and not match_number_groups(after[key], before[key])
-        for key in before
-    )
 def is_cjk_lang(lang: str) -> bool:
     return str(lang or "").lower().startswith(("zh", "ja", "ko"))
 

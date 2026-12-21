@@ -290,17 +290,6 @@ def repair_residuals(job: FileJob) -> None:
 _MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
 
 
-def _normalize_fractions(text: str) -> str:
-    """补齐 .5、,5 的整数位。0.500 只有小数读法，补零避免被当成千分位。"""
-    text = re.sub(r"(?<!\d)(?=[.,]\d)", "0", text)
-    return re.sub(r"(?<!\d)0[.,]\d{3}(?!\d)", lambda match: match.group() + "0", text)
-
-
-def _same_quantities(source: str, value: str) -> bool:
-    """Shared numeric validator used by file and task translation flows."""
-    return retry_quantities_match(source, value)
-
-
 def _retry_sentence(job: FileJob, source: str) -> str | None:
     shell = job.shell
     target = shell.target_lang
@@ -360,9 +349,15 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
             return False
         if Counter(_MARK.findall(source)) != Counter(_MARK.findall(value)):
             return False
-        original, candidate = _normalize_fractions(source), _normalize_fractions(value)
-        if not _same_quantities(original, candidate) or deterministic_qa_issues(original, candidate, target_lang=target):
-            return False
+        # Q7 runs before final QA. Joining a spaced separator or turning a
+        # leading comma into punctuation can change the amount or trigger a
+        # separate unmasked repair. Check both forms before committing marks.
+        formatted = typography_step.normalize_one(value, target, source_text=source)
+        for candidate in dict.fromkeys((value, formatted)):
+            if not retry_quantities_match(source, candidate) or deterministic_qa_issues(
+                source, candidate, target_lang=target
+            ):
+                return False
         # 新答案只能在能确认术语原样出现时替换旧答案，词形变化不确定时留给人工复核。
         for hit in hits:
             expected = re.escape(hit.expected)
