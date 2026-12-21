@@ -165,7 +165,7 @@ _DEFAULTS: dict[str, bool] = {
     PAGE_DOCUMENT_TERMS: False,
     PAGE_KEY_INFO: True,
     SCAN_NUMBER_CONFIRM: False,
-    PAGE_REVIEW_CONTEXT: False,
+    PAGE_REVIEW_CONTEXT: True,
     JSON_OUTPUT: False,
     SAMPLING_TEMPERATURE: False,
     SKELETON_FIRST: False,
