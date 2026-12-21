@@ -232,8 +232,11 @@ class RuleSession:
 
     # ── ② 保护片段 ──
 
-    def mask(self, text: str) -> tuple[str, list[str]]:
-        """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。"""
+    def mask(self, text: str, *, count_hits: bool = True) -> tuple[str, list[str]]:
+        """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。
+
+        ``count_hits=False`` 用于只给模型看的辅助文本，不记入规则命中数。
+        """
         protect_rules = self._of(KIND_PROTECT)
         if not protect_rules or "⟦R" in text:
             return text, []
@@ -256,7 +259,8 @@ class RuleSession:
             fragments.append(text[start:end])
             out.append(TOKEN_FORMAT.format(len(fragments)))
             cursor = end
-            self._hit(item)
+            if count_hits:
+                self._hit(item)
         out.append(text[cursor:])
         return "".join(out), fragments
 

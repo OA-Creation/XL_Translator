@@ -17,6 +17,7 @@ from typing import Any
 
 from config import SUPPORTED_SOURCE_LANGS
 from core.language_registry import resolve_language_code
+from core.user_rules.session import current as current_rules
 
 AUTO_SOURCE_LANG = "auto"
 UNKNOWN_SOURCE_LANG = "und"
@@ -200,6 +201,9 @@ def build_preflight_prompt(
 ) -> tuple[str, str]:
     """Build a strict detector prompt and bounded JSON user payload."""
     sample_list = list(candidates)
+    rules = current_rules()
+    if rules is not None:
+        sample_list = [rules.mask(sample, count_hits=False)[0] for sample in sample_list]
     system = LANGUAGE_PREFLIGHT_SYSTEM_PROMPT
     user = json.dumps(
         {"target_lang": str(target_lang or "").strip(), "samples": sample_list},

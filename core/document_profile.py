@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterable
 from core.call_ledger import with_purpose
 from core.prompt_cache import append_context_block
 from core.user_facing_errors import humanize_error
+from core.user_rules.session import current as current_rules
 
 # 送去概括的样本：出现次数最多的短标签 + 最长的几段说明，合计不超过这么多字。
 _SAMPLE_CHAR_BUDGET = 6000
@@ -154,10 +155,15 @@ def request_document_profile(
     sample = select_profile_sample(texts)
     if not sample:
         return ""
+    rules = current_rules()
+    if rules is not None:
+        sample = [rules.mask(text, count_hits=False)[0] for text in sample]
     system = _PROFILE_SYSTEM.format(target=target_language or "目标语言")
     user = "\n".join(sample)
     rows = [" ".join(str(row).split())[:_SAMPLE_ITEM_CHARS] for row in neighbor_rows if str(row).strip()]
     if rows:
+        if rules is not None:
+            rows = [rules.mask(row, count_hits=False)[0] for row in rows]
         user += "\n\n短词在原文中和相邻文字连起来的样子（按出现次数）：\n" + "\n".join(rows)
     try:
         profile = _clean_profile(chat(system, user))

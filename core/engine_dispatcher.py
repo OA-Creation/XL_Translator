@@ -2256,17 +2256,23 @@ def _retranslate_one(
         engine = review.strong.engine_for(review.engine) if review.strong is not None else None
         if engine is None:
             return None
-    prompt = review.system_prompt + retranslation_hint(previous, reason, source=source)
-    weight = _estimate_api_request_weight([source], prompt)
+    rules = current_rules()
+    masked_previous = rules.mask(previous, count_hits=False)[0] if rules is not None else previous
+    masked_source = source
+    source_fragments: list[str] = []
+    if rules is not None:
+        masked_source, source_fragments = rules.mask(source, count_hits=False)
+    prompt = review.system_prompt + retranslation_hint(masked_previous, reason, source=masked_source)
+    weight = _estimate_api_request_weight([masked_source], prompt)
     try:
         with ledger_purpose("strong_retry" if strong else "revise"):
             if review.api_scheduler is None:
-                partial = engine.translate_batch([source], target_lang, prompt, source_lang=source_lang)
+                partial = engine.translate_batch([masked_source], target_lang, prompt, source_lang=source_lang)
             else:
                 with review.api_scheduler.slot(
                     weight, category=API_REQUEST_CATEGORY_RECOVERY, should_stop=review.should_stop
                 ):
-                    partial = engine.translate_batch([source], target_lang, prompt, source_lang=source_lang)
+                    partial = engine.translate_batch([masked_source], target_lang, prompt, source_lang=source_lang)
     except ApiKeyTemporarilyUnavailableError:
         if strong:
             # 清洗模型的 key 不能用，不能让整个任务停下：这一轮改回翻译模型。
@@ -2276,8 +2282,11 @@ def _retranslate_one(
     except Exception as exc:  # noqa: BLE001 - this one item keeps the old behaviour
         logger.debug(f"复查后重译失败{'（强模型）' if strong else ''}：{exc!r}")
         return None
-    value = (partial or {}).get(source)
-    return str(value) if value else None
+    value = (partial or {}).get(masked_source) or (partial or {}).get(source)
+    response = str(value) if value else None
+    if response is not None and rules is not None and source_fragments:
+        response = rules.unmask(response, source_fragments)
+    return response
 
 
 def _apply_quality_filter(

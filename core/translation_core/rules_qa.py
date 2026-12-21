@@ -40,6 +40,7 @@ from core.translation_core.qa_checks import (
     check_text,
     qa_problem_summary as qa_problem_summary,
 )
+from core.user_rules.session import current as current_rules
 
 CODE_NUMERIC_DECIMAL = "numeric_decimal_mismatch"
 
@@ -210,6 +211,7 @@ def self_heal_deterministic_qa(
     """对一批译文执行确定性 QA：首次不通过自动触发带纠错提示的自愈（含最后一轮换强模型），
     仍不通过才记入 ``flagged`` 标「需复核」。"""
     result = QaSelfHealResult()
+    rules = current_rules()
     skipped = set(skip)
     failing: list[tuple[str, str, list[QaIssue]]] = []
     for source, translation in pairs.items():
@@ -237,9 +239,41 @@ def self_heal_deterministic_qa(
             for round_no in range(1, rounds + 1):
                 if should_stop is not None and should_stop():
                     break
-                prompt = build_qa_correction_prompt(system_prompt, candidate, remaining)
+                previous = rules.mask(candidate, count_hits=False)[0] if rules is not None else candidate
+                prompt_issues = remaining
+                if rules is not None:
+                    prompt_issues = [
+                        QaIssue(issue.code, issue.message, rules.mask(issue.hint, count_hits=False)[0])
+                        for issue in remaining
+                    ]
+                prompt = build_qa_correction_prompt(system_prompt, previous, prompt_issues)
                 reply: str | None = None
                 tried_strong = False
+
+                def ask_model(
+                    request_engine: Any = None,
+                    *,
+                    source_text: str = source,
+                    correction_prompt: str = prompt,
+                ) -> str | None:
+                    request_source = source_text
+                    fragments: list[str] = []
+                    if rules is not None:
+                        request_source, fragments = rules.mask(source_text, count_hits=False)
+                    if request_engine is not None:
+                        out = request_engine.translate_batch(
+                            [request_source], target_lang, correction_prompt, source_lang=source_lang
+                        )
+                    elif translate_fn is not None:
+                        out = translate_fn([request_source], correction_prompt)
+                    else:
+                        return None
+                    value = (out or {}).get(request_source) or (out or {}).get(source_text)
+                    response = str(value or "").strip()
+                    if rules is not None and fragments:
+                        response = rules.unmask(response, fragments) or ""
+                    return response or None
+
                 # 至少 2 轮时的最后一轮换强模型（core.strong_retry）；只有 1 轮时不换模型
                 # （翻译模型至少要带着意见改过一次，见 core.strong_retry 模块说明）
                 if (
@@ -252,10 +286,7 @@ def self_heal_deterministic_qa(
                     if strong_engine is not None:
                         tried_strong = True
                         try:
-                            out = strong_engine.translate_batch(
-                                [source], target_lang, prompt, source_lang=source_lang
-                            )
-                            reply = str((out or {}).get(source) or "").strip() or None
+                            reply = ask_model(strong_engine)
                             result.strong_retry_used += 1
                             result.retry_calls += 1
                         except Exception as exc:  # noqa: BLE001 - fall back to primary engine
@@ -264,12 +295,10 @@ def self_heal_deterministic_qa(
                 if reply is None:
                     try:
                         if translate_fn is not None:
-                            out = translate_fn([source], prompt)
-                            reply = str((out or {}).get(source) or "").strip() or None
+                            reply = ask_model()
                             result.retry_calls += 1
                         elif engine is not None:
-                            out = engine.translate_batch([source], target_lang, prompt, source_lang=source_lang)
-                            reply = str((out or {}).get(source) or "").strip() or None
+                            reply = ask_model(engine)
                             result.retry_calls += 1
                     except Exception as exc:  # noqa: BLE001 - keep existing translation and flag
                         logger.debug(f"[QA 自愈] 第 {round_no} 轮自愈重译失败：{exc!r}")

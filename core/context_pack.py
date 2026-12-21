@@ -40,6 +40,7 @@ from loguru import logger
 
 from core.call_ledger import folded_length
 from core.internal_switches import SKELETON_FIRST, is_enabled
+from core.user_rules.session import current as current_rules
 from translator_adapter import labels
 
 LEVEL_NONE = 0
@@ -678,6 +679,9 @@ class ContextEngine:
         block = self.pack.block(list(texts))
         if not block:
             return system_prompt, False
+        rules = current_rules()
+        if rules is not None:
+            block, _fragments = rules.mask(block, count_hits=False)
         return append_batch_block(system_prompt, block), True
 
     def _call(self, method: Callable, texts, target_lang, system_prompt, source_lang):
