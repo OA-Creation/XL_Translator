@@ -24,7 +24,11 @@ from core.translation_core.job import FileJob
 from core.translation_core.pipeline import CoreFlow
 from core.translation_core.rules_memory import final_for_session
 from core.translation_core.rules_text import retry_wrong_language
-from core.translation_core.rules_task import deterministic_qa, retry_wrong_language as retry_office_language
+from core.translation_core.rules_task import (
+    _quantity_signature,
+    deterministic_qa,
+    retry_wrong_language as retry_office_language,
+)
 from core.translation_core.task_flow import TaskCoreFlow
 from core.translation_core.task_job import TaskJob
 from core.word_inline_marks import InlineMarkEngine
@@ -730,3 +734,121 @@ def test_office_checks_fixed_term_and_inline_marks(term):
     retry_office_language(job)
     assert (job.translations[source] == FRENCH + " PVC") == (term == "PVC")
     assert (source in job.term_session.key_info_review) == (term != "PVC")
+
+
+@pytest.mark.parametrize(
+    "original,retry",
+    [
+        ("%5", "5"),
+        ("5", "%5"),
+        ("٫5", "5"),
+        ("1.2e3", "1.2 × 3"),
+        ("5％", "5"),
+        ("5", "%5"),
+        ("1.2e3", "1200"),
+        ("5", "5%"),
+    ],
+)
+def test_office_quantity_signature_covers_prefix_and_unicode_forms(original, retry):
+    assert _quantity_signature(original) != _quantity_signature(retry)
+
+
+@pytest.mark.parametrize(
+    "name,answer",
+    [
+        ("西部银行", "bank of the west"),
+        ("华尔街日报", "the wall street journal"),
+    ],
+)
+@pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
+def test_office_lowercase_names_are_not_retried(name, answer, module, monkeypatch):
+    monkeypatch.setenv(env_name("task_target_language_check"), "1")
+    if module is excel:
+        case = excel.ExcelCoreFlowTests()
+        monkeypatch.setattr(excel, "SHEET_A", [[name]])
+        opts = {"rich": True}
+    else:
+        case = word.WordFlowHarness()
+        monkeypatch.setattr(word, "DOC_A", [(name, None)])
+        opts = {}
+    monkeypatch.setattr(
+        module,
+        "_answer",
+        lambda text: (
+            answer if text == name else "water supply and drainage design notes"
+        ),
+    )
+    with _isolated(case):
+        result = case._run(
+            run="lowercase-name",
+            bilingual=False,
+            smart=False,
+            auto=False,
+            target="fr",
+            **opts,
+        )
+    batches = [data for kind, data in result["calls"] if kind.startswith("batch")]
+    assert sum(name in texts for texts, _ in batches) == 1
+    assert not any(
+        "wrong language" in prompt and name in texts for texts, prompt in batches
+    )
+
+
+def test_office_sentence_evidence_still_retries():
+    job = _office_job(ENGLISH, FRENCH)
+    job.translations[ENGLISH] = ANSWERS[ENGLISH]
+    job.api_translations[ENGLISH] = ANSWERS[ENGLISH]
+    retry_office_language(job)
+    job.shell.engine.translate_batch.assert_called_once()
+
+
+@pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
+@pytest.mark.parametrize(
+    "original,retry",
+    [("%5", "5"), ("٫5", "5"), ("1.2e3", "1.2 × 3")],
+)
+def test_office_reviewer_quantity_replays_keep_first_draft(module, original, retry, monkeypatch):
+    monkeypatch.setenv(env_name("task_target_language_check"), "1")
+    source = f"给排水设计说明中规定的壁厚为 {original}"
+    first = f"Water supply and drainage design notes {original}"
+    second = f"Notes de conception de la plomberie {retry}"
+    counts = Counter()
+    if module is excel:
+        case = excel.ExcelCoreFlowTests()
+        monkeypatch.setattr(excel, "SHEET_A", [[source]])
+        options = {"rich": True}
+    else:
+        case = word.WordFlowHarness()
+        monkeypatch.setattr(word, "DOC_A", [(source, None)])
+        options = {}
+
+    def answer(text):
+        if text != source:
+            return "Water supply and drainage design notes"
+        counts[text] += 1
+        return first if counts[text] == 1 else second
+
+    monkeypatch.setattr(module, "_answer", answer)
+    with _isolated(case):
+        result = case._run(
+            run="reviewer-quantity",
+            bilingual=False,
+            smart=False,
+            auto=False,
+            target="fr",
+            **options,
+        )
+    payloads = [
+        (texts, prompt)
+        for kind, (texts, prompt) in result["calls"]
+        if kind.startswith("batch")
+    ]
+    assert sum(source in texts for texts, _ in payloads) == 2
+    assert sum(source in texts and "wrong language" in prompt for texts, prompt in payloads) == 1
+    assert not any(row[0] == source for row in result["memory"])
+    assert any(source in str(issue) for issue in result["issues"])
+    xml_text = b"".join(
+        data for files in result["outputs"].values() for data in files.values()
+    ).decode("utf-8", "ignore")
+    assert first in xml_text
+    assert second not in xml_text
