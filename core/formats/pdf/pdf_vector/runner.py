@@ -24,6 +24,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from core.key_info_check import REVIEW_PROBLEM
 from core.drawing import FitSettings, default_fit_settings
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
 from core.formats.pdf.ppocr_component_install import PACK_FOR_LANG
@@ -159,6 +160,7 @@ class InplaceResult:
 
 
 _REASON_TEXT = {
+    "key_info": REVIEW_PROBLEM,
     "low_ocr_confidence": "识别把握不大",
     "ocr_garbage": "识别结果像乱码",
     "ocr_short_fragment": "只认出零碎几个字母",
@@ -237,6 +239,13 @@ def _box_unread_digits(
     if not sub_text.strip():
         return []
     return list(missing_number_tokens(sub_text, translation))
+
+
+def key_info_item(row: dict) -> dict:
+    return {
+        "text": row["source_text"], "reason": REVIEW_PROBLEM, "detail": row["key_info_review"],
+        "kind": "key_info", "box_px": row.get("display_box"),
+    }
 
 
 def reason_text(reason: str) -> str:
@@ -550,6 +559,9 @@ def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | N
          "kind": "term", "box_px": r["display_box"]}
         for r in rows
         if r.get("term_review") and r["id"] in written_ids
+    ]
+    review_items += [
+        key_info_item(r) for r in rows if r.get("key_info_review") and r["id"] in written_ids
     ]
     # 复查几轮仍没通过、写入了最后一版译文：列给用户复核，带复查意见和修改建议。
     review_items += [

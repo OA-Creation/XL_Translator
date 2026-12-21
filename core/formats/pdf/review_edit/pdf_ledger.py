@@ -69,6 +69,7 @@ _ISSUE_KIND_PRIORITY: dict[str, int] = {
     "term": 4,
     "review_draft": 5,
     "overflow": 6,
+    "key_info": 7,
 }
 
 
@@ -294,9 +295,13 @@ def _build_manifest_rows(
         elif unwritable_code:
             _append_review_flag(reasons, kinds, details, "skipped", _UNWRITABLE_REASONS[unwritable_code])
 
-        # 已写入但仍需复核的三类情形（无 writeback.json 时对 decision=="write" 同样兜底检查）
+        # 已写入但仍需复核的情形（无 writeback.json 时对 decision=="write" 同样兜底检查）
         effectively_written = is_written if has_writeback else (decision == "write")
         if effectively_written:
+            if item.get("key_info_review"):
+                _append_review_flag(
+                    reasons, kinds, details, "key_info", _reason_text("key_info"), item["key_info_review"]
+                )
             if term_review:
                 _append_review_flag(reasons, kinds, details, "term", _reason_text("term_not_applied"), term_review)
             if decision_reason == "model_review_draft":
@@ -339,6 +344,8 @@ def _build_manifest_rows(
                 "problem": reason,
                 "kind": primary_kind,
             }
+            if "key_info" in kinds and item.get("display_box"):
+                issue["position"]["box_px"] = item["display_box"]
             if details:
                 issue["detail"] = "；".join(details)
 

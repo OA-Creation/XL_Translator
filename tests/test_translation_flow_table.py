@@ -15,7 +15,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, FILE_TARGET_LANGUAGE_CHECK, env_name
+from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, FILE_TARGET_LANGUAGE_CHECK, PAGE_KEY_INFO, env_name
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, TaskFacts, registered_rule
 from core.translation_core.user_flow import COLUMN_KEYS, COLUMNS, HIDDEN, STAGES, cell, flow_table, unlisted_rules
@@ -70,6 +70,13 @@ def test_switched_row_follows_its_active_switch() -> None:
     for enabled in (False, True):
         with switches(**{FILE_TARGET_LANGUAGE_CHECK: enabled}):
             assert [c.key for c in COLUMNS if cell(file_step, c)] == (["file", "pdf_text"] if enabled else [])
+    with switches(**{PAGE_KEY_INFO: False}):
+        assert cell(_step("R5.12"), _column("pdf_page")) is False
+    with switches(**{PAGE_KEY_INFO: True}):
+        label = cell(_step("R5.12"), _column("pdf_page"))
+        assert (label.zh, label.en, label.fr) == (
+            "跳过低置信识别", "Skip uncertain readings", "Ignorer les lectures incertaines"
+        )
     step = _step("R6.10")
     with switches(**{CAD_TARGET_LANGUAGE_CHECK: True}):
         assert cell(step, _column("cad")) is True

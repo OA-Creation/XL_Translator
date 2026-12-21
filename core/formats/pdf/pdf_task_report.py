@@ -465,6 +465,7 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
     pages_line([page for page in record.pages
                 if page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}],
                "原位替换没成功，输出里是原页")
+    pages_line([page for page in record.pages if _key_info_items(page)], "关键信息需核对")
     # 接口放弃、没拿到译文的文字（与 CAD「未获得译文」一样要复核）；整份一处都没译成时上面那条已说明
     nothing = _record_translated_nothing(record)
     for page in record.pages:
@@ -588,6 +589,10 @@ def _route_report_lines(record: PdfFileRecord) -> list[str]:
     return lines
 
 
+def _key_info_items(page: PdfPageRecord) -> list[dict[str, Any]]:
+    return [item for item in page.inplace_review_items if item.get("kind") == "key_info"]
+
+
 def _inplace_report_lines(record: PdfFileRecord) -> list[str]:
     """「原位替换文字（Beta）」的逐页结果：替换了多少处、哪些地方保留了原文。"""
     pages = [page for page in record.pages if getattr(page, "inplace_requested", False)]
@@ -607,7 +612,9 @@ def _inplace_report_lines(record: PdfFileRecord) -> list[str]:
         # 停止时还没轮到的页没有结果
         lines.append(f"  - 第 {page.page_number} 页：{page.inplace_message or page.inplace_status or '未开始'}")
         for item in page.inplace_review_items[:30]:
-            if item.get("kind") == "term":
+            if item.get("kind") == "key_info":
+                lines.append(f"    - 关键信息需核对「{item.get('text', '')}」：{item.get('detail', '')}")
+            elif item.get("kind") == "term":
                 lines.append(f"    - 需复核「{item.get('text', '')}」：{item.get('detail') or item.get('reason', '')}")
             elif item.get("kind") == "untranslated":
                 lines.append(f"    - 未获得译文「{item.get('text', '')}」：保留原文，需复核")
@@ -1126,6 +1133,20 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
         # 要复核、以前复核表里却没有一行的几种页：几种方式都没过检查用了问题最少的、原位替换没成功、
         # 空间不足仍写入译文。状态写着「需复核」，表里得找得到是哪一页。
         for page in file_record.pages:
+            for item in _key_info_items(page):
+                issues.append({
+                    "file": file_record.name,
+                    "location_label": f"第 {page.page_number} 页",
+                    "severity": "needs_review",
+                    "problem": item["reason"],
+                    "detail": item["detail"],
+                    "kind": "key_info",
+                    "excerpt": item["text"],
+                    "box_px": item.get("box_px"),
+                    "status": page_route_used(page),
+                    "source_image_path": page.source_image_path,
+                    "translated_image_path": page.translated_image_path,
+                })
             rows: list[tuple[str, str]] = []
             if route_needs_review(page):
                 rows.append((page.route_note, page_route_used(page)))

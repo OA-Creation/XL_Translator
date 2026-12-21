@@ -723,6 +723,8 @@ class PdfPageTextListMixin:
 
     def _build_page_text_pairs(self: PdfImageTranslationRunner, page: PdfPageRecord, source: Path,
                                source_type: str, work_dir: Path) -> list[tuple[str, str]]:
+        from core.formats.pdf.pdf_vector.runner import guess_language, key_info_item
+
         hooks = self._inplace_hooks or self._page_text_hooks
         if hooks is None or hooks.translate is None:
             return []
@@ -779,7 +781,6 @@ class PdfPageTextListMixin:
         elif not image_source:
             with self._page_text_lock:
                 rows = self._page_text_layer_rows.pop((str(source), int(page.page_number)), None) or []
-            from core.formats.pdf.pdf_vector.runner import guess_language
 
             source_lang = guess_language([r["source_text"] for r in rows], fallback="fr")
             read_by = ""
@@ -803,6 +804,13 @@ class PdfPageTextListMixin:
             memory_location=f"第 {page.page_number} 页",
             log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
         )
+        # 只映射到复核清单，不进入生成反馈，避免改变图像请求或触发重绘。
+        key_items = [key_info_item(row) for row in rows
+                     if row.get("key_info_review") and row.get("decision") == "write"]
+        if key_items or page.inplace_review_items:
+            page.inplace_review_items = [
+                item for item in page.inplace_review_items if item.get("kind") != "key_info"
+            ] + key_items
         how = "文字层" if native == len(rows) and not read_by else read_by or "本地文字识别"
         check_ctx = _build_check_context(rows, translation_pairs=pairs, page_box_size=page_box_size,
                                          watermark_fallback=watermark_fallback)

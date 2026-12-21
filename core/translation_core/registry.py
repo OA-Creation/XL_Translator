@@ -23,6 +23,7 @@ from core.internal_switches import (
     CAD_LAYOUT_UNITS,
     CAD_TARGET_LANGUAGE_CHECK,
     FILE_TARGET_LANGUAGE_CHECK,
+    PAGE_KEY_INFO,
     is_enabled,
 )
 from core.translation_core import rules_text as T
@@ -439,6 +440,11 @@ REGISTRY: tuple[Rule, ...] = (
         "Q7", "typography", "按目标语言把标点和空格归一，只动这次模型译的，不调模型",
         Position.FIX, P.typography, When(target=_has_typography_pack),
         origin="细则第十一节 Q7（PR #443）", tests=("test_typography_step", "test_page_core_pdf"), scope=DedupScope.PAGE,
+    ),
+    Rule(
+        "R5.12", "key_info", "核对证件号、日期和人名，保留译文、标记需复核",
+        Position.FIX, P.key_info, When(switch=PAGE_KEY_INFO),
+        origin="流程通用化 04", tests=("test_page_key_info",), scope=DedupScope.PAGE,
     ),
     # ── ⑨ 进不进记忆库 ──
     Rule(

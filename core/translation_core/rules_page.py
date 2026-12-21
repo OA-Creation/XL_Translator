@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 
+from core.key_info_check import find_key_info_issues, review_detail
 from core.literal_rules import LITERAL_RULES
 from core.translation_core.page_job import PageJob
 
@@ -163,6 +164,26 @@ def typography(job: PageJob) -> None:
                 r["translation"], job.target_lang, source_text=r["model_input"])
 
 
+def key_info(job: PageJob) -> None:
+    """只核对最终写回的译文。沿用强 OCR 行的门槛，逐处标记，不改写回决定。"""
+    trusted = [
+        row for row in job.to_model
+        if row["decision"] == "write"
+        and not any(row.get(k) for k in ("model_read_unsure", "unsure_numeric", "ocr_vision_digit_conflict"))
+        and (row.get("origin") != "ocr" or float(row.get("ocr_score") or 0) >= 0.9)
+    ]
+    pairs = {row["model_input"]: row["translation"] for row in trusted}
+    if not pairs:
+        return
+    if job.session is not None:
+        found = job.session.check_key_info(pairs, source_lang=job.source_lang)
+    else:
+        found = find_key_info_issues(pairs, source_lang=job.source_lang, target_lang=job.target_lang)
+    for row in trusted:
+        if issues := found.get(row["model_input"]):
+            row["key_info_review"] = review_detail(issues)
+
+
 # ── ⑨ 进不进记忆库 ─────────────────────────────────────────────────────────
 
 
@@ -174,6 +195,7 @@ def short_words(job: PageJob) -> None:
         return
     learned = {r["model_input"]: r["translation"] for r in job.to_model
                if r["decision"] == "write" and r["translation_source"] == "model" and r.get("origin") != "ocr"
+               and not r.get("key_info_review")
                and r["decision_reason"] not in {"model_review_accepted", "model_review_draft"}}
     counts: dict[str, int] = {}
     for r in job.to_model:

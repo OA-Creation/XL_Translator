@@ -392,6 +392,7 @@ def _apply_edits_to_manifest_rows(
         if row_key not in effective_edits:
             continue
         value = effective_edits[row_key]
+        row.pop("key_info_review", None)
         if value == CONFIRMED:
             dismissed_ids.add(row_id)
             continue
@@ -462,7 +463,7 @@ def _collect_vector_page_feedback(
     dismissed_ids: set[str],
 ) -> tuple[int, int, list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
     """解析单页 ``writeback.json``，汇总溢出/跳过警告、行级刷新状态及页级统计。"""
-    from core.formats.pdf.pdf_vector.runner import reason_text
+    from core.formats.pdf.pdf_vector.runner import key_info_item, reason_text
 
     is_screenshot = route == ROUTE_SCREENSHOT
     written_by_id: dict[str, Mapping[str, Any]] = {
@@ -661,6 +662,8 @@ def _collect_vector_page_feedback(
         rid = str(r["id"])
         if rid not in written_ids or rid in dismissed_ids:
             continue
+        if r.get("key_info_review"):
+            review_items.append(key_info_item(r))
         if r.get("term_review"):
             term_review_count += 1
             review_items.append(
@@ -1138,6 +1141,8 @@ def _compute_confirmed_only_page_stats(
             untranslated += 1
         elif kind == "overflow":
             overflow += 1
+        elif kind == "key_info":
+            item["box_px"] = (issue.get("position") or {}).get("box_px")
         elif kind == "term":
             term_review += 1
         elif kind == "review_draft":

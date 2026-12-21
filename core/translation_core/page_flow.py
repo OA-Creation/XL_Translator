@@ -161,6 +161,8 @@ class PageCoreFlow:
         writer = job.resume_writer
         if writer is None or not job.resume_fp:
             return
+        # 同一输入可能既来自可信文字层，也来自低置信 OCR；后者不能把前者的问题重新存成定稿。
+        flagged = {row["model_input"] for row in job.to_model if row.get("key_info_review")}
         pairs: dict[str, str] = {}
         for row in job.to_model:
             if (
@@ -170,7 +172,7 @@ class PageCoreFlow:
             ):
                 src = str(row.get("model_input") or "")
                 dst = str(row.get("translation") or "")
-                if src and dst:
+                if src and dst and src not in flagged:
                     pairs[src] = dst
         if not pairs:
             return
