@@ -34,6 +34,7 @@ from core.formats.pdf.pdf_models import (
 )
 from core.formats.pdf.pdf_review import PdfPageReviewResult
 from core.formats.pdf.pdf_review_positions import page_position
+from core.internal_switches import PAGE_KEY_INFO, is_enabled
 from core.safe_filename import safe_relative_path
 
 
@@ -1257,7 +1258,13 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                     "translated_image_path": page.translated_image_path,
                 }
             )
-        _attach_page_positions(issues[first_issue:], file_record)
+        file_issues = issues[first_issue:]
+        if file_issues and is_enabled(PAGE_KEY_INFO):
+            # Page image paths cannot distinguish source PDFs with the same name.
+            key = _review_file_key(file_record.source_path)
+            for issue in file_issues:
+                issue["file_key"] = key
+        _attach_page_positions(file_issues, file_record)
     return issues
 
 
