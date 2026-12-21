@@ -214,19 +214,19 @@ def _check_paired_brackets(src: str, dst: str, *, pair_before_list: bool = False
     ]
 
 
+_BRACKET_VARIANTS = str.maketrans("﹙﹚﹛﹜﹝﹞｛｝｢｣", "(){}[]{}「」")
+_LEADING_MARKER = re.compile(r"(?:^|[\r\n])[^\S\r\n]*(?:[0-9]{1,3}|[a-zA-Z])[)）.、]")
+
+
 def _check_bracket_counts(src: str, dst: str) -> list[QaIssue]:
-    """CAD 对每类括号分别比较原文与译文的左右数量，不解释列表或尺寸语义。"""
-    bracket_variants = str.maketrans({
-        "﹙": "(", "﹚": ")", "﹛": "{", "﹜": "}",
-        "﹝": "[", "﹞": "]", "［": "[", "］": "]",
-        "｛": "{", "｝": "}",
-    })
-    src, dst = src.translate(bracket_variants), dst.translate(bracket_variants)
+    """图纸只检查原文左右数量相等的括号类，允许译文成对增删括号。"""
+    src = _LEADING_MARKER.sub("", src.translate(_BRACKET_VARIANTS))
+    dst = _LEADING_MARKER.sub("", dst.translate(_BRACKET_VARIANTS))
     broken: list[str] = []
     for label, opens, closes in _BRACKET_FAMILIES:
-        source_counts = (sum(src.count(ch) for ch in opens), sum(src.count(ch) for ch in closes))
-        target_counts = (sum(dst.count(ch) for ch in opens), sum(dst.count(ch) for ch in closes))
-        if source_counts != target_counts:
+        if sum(src.count(ch) for ch in opens) != sum(src.count(ch) for ch in closes):
+            continue
+        if sum(dst.count(ch) for ch in opens) != sum(dst.count(ch) for ch in closes):
             broken.append(label)
     if not broken:
         return []

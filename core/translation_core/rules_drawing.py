@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from core.document_profile import is_context_sensitive
@@ -275,6 +276,11 @@ def terms_not_applied(job: DrawingJob) -> None:
     job.stats.term_not_applied = len(job.term_review)
 
 
+# 排版开关和换行码之后可以另起编号。其余工程符号用非空白符占位，
+# 避免把行首直径 %%c16）清成列表编号 16）。
+_LIST_BOUNDARY = re.compile(r"%%[UuOoKk]|\\(?:[PLlOoKkNX]|[fFhHwWcCaAtTqQp][^;]*;)")
+
+
 def deterministic_qa(job: DrawingJob) -> None:
     """R5.17：沿用图纸原有的数字判断，只补单位、括号和条款号，不重译。"""
     if job.shell.trust_translations:
@@ -289,6 +295,10 @@ def deterministic_qa(job: DrawingJob) -> None:
         issues = check_text(
             strip(text, replacement=" "), strip(value, replacement=" "),
             bracket_count_mode=True,
+            bracket_texts=(
+                strip(_LIST_BOUNDARY.sub("\n", text), replacement="|"),
+                strip(_LIST_BOUNDARY.sub("\n", value), replacement="|"),
+            ),
         )
         if issues:
             job.quality_review[text] = ("deterministic_qa", qa_problem_summary(issues))

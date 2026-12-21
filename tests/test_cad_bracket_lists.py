@@ -1,8 +1,12 @@
 """图纸括号检查要区分尺寸、样式开关和括号内的编号列表。"""
 
+from types import SimpleNamespace
+
 import pytest
 
 from core.formats.cad.cad_control_codes import strip_cad_controls
+from core.formats.cad.cad_translation import CadTranslationPipeline
+from core.translation_core import rules_drawing
 from core.translation_core.qa_checks import check_text
 from tests.test_cad_deterministic_qa import _translate
 
@@ -17,6 +21,11 @@ def test_dimension_brackets_and_nested_lists_in_drawing(tmp_path, monkeypatch):
         "%%u11) Tube (%%c55)%%u": "%%u11) 管道（%%c55）%%u",
         "Repères ( 1) et ( 2) ailleurs": "标记（ 1） 和（ 2） 另见",
     }
+    # 非行首编号也计入原文差值，圆括号不平衡时不检查这一类。
+    skipped = {
+        "Assemblage ( 1) cuivre 2) acier )": "组件（ 1) 铜 2) 钢",
+        "Assemblage (1) cuivre (tube) 2) acier )": "组件（1) 铜（管） 2) 钢",
+    }
     broken = {
         "Tube (%%c16), acier": "钢管%%c16）",
         "Tube (%%c 20), fonte": "铸铁管%%c 20）",
@@ -27,12 +36,10 @@ def test_dimension_brackets_and_nested_lists_in_drawing(tmp_path, monkeypatch):
         "Gaine (%%c60), acier": "护套%%c60）",
         "%%u10) Tube (%%c40)%%u": "%%u10) 管道%%c40）%%u",
         "%%u12) Tube (%%c56)%%u": "%%u12) 管道（%%c56%%u",
-        "Assemblage ( 1) cuivre 2) acier )": "组件（ 1) 铜 2) 钢",
-        "Assemblage (1) cuivre (tube) 2) acier )": "组件（1) 铜（管） 2) 钢",
         "%%u5) Béton (barre (2%%13318))%%u": "%%u5) 混凝土（钢筋（2%%133 18）%%u",
         "Ouverture [ronde (%%c22)]": "洞口［圆形（%%c 22）",
     }
-    answers = balanced | broken
+    answers = balanced | skipped | broken
     before = _translate(tmp_path, monkeypatch, answers, enabled=False)
     after = _translate(tmp_path, monkeypatch, answers, enabled=True)
     assert before[:2] == after[:2]
@@ -48,7 +55,7 @@ def test_dimension_brackets_and_nested_lists_in_drawing(tmp_path, monkeypatch):
             assert unit["status"] == "translated"
     for original, filtered in zip(before[4:], after[4:], strict=True):
         assert original.keys() == answers.keys()
-        assert filtered == {text: original[text] for text in balanced}
+        assert filtered == {text: original[text] for text in balanced | skipped}
 
 
 @pytest.mark.parametrize("symbol", ["%%C", "%%p", "%%133", "⌀", "±", "Φ", "∅"])
@@ -109,13 +116,27 @@ def _reviewer_96_cases():
     return cases
 
 
+# 保留审查样例的原始标签，单列原文含非行首编号、按新规则跳过的漏报。
+_SKIPPED_ROUND = {
+    "Assemblage ( 1) tube (%%c 18) 2) tôle (%%p 5) )",
+    "Assemblage ( 1) support (1) côté 2) tôle )",
+    "Assemblage ( 1) appui (4) côté 2) plaque )",
+    "Matériaux ( a) cuivre b) acier )",
+    "Matériaux ( i) cuivre ii) acier )",
+    "Matériaux ( 1) cuivre 3) acier )",
+    "Matériaux ( 1) tube (%%c21) 2) acier 3) métal )",
+    "%%u1)%%u Tube (%%c 27) 2) Bride (%%c 28)",
+    "Tubes ( 1) rouge 2) bleu ) et raccords ( 1) jaune 2) noir )",
+}
+
+
 @pytest.mark.parametrize(("expected", "source", "translation"), _reviewer_96_cases())
 def test_reviewer_96_cases_use_bracket_counts(expected, source, translation):
     source_plain = strip_cad_controls(source, replacement=" ")
     translation_plain = strip_cad_controls(translation, replacement=" ")
     issues = check_text(source_plain, translation_plain, bracket_count_mode=True)
     # Reviewer labels include the unchanged unit check as well as brackets.
-    assert bool(issues) == (expected == "review")
+    assert bool(issues) == (expected == "review" and source not in _SKIPPED_ROUND)
 
 
 def test_reviewer_96_cases_keep_reviewed_text_out_of_all_reuse_paths(tmp_path, monkeypatch):
@@ -123,9 +144,60 @@ def test_reviewer_96_cases_keep_reviewed_text_out_of_all_reuse_paths(tmp_path, m
     answers = {source: translation for _, source, translation in cases}
     result = _translate(tmp_path, monkeypatch, answers, enabled=True)
     assert len(result[3]) == 96
-    for expected, source, translation in cases:
+    for expected, source, _ in cases:
         unit = result[3][source]
-        assert unit["status"] == expected
-    for _, source, translation in cases:
-        reviewed = result[3][source]["status"] == "review"
+        assert unit["status"] == ("translated" if source in _SKIPPED_ROUND else expected)
+        reviewed = unit["status"] == "review"
         assert all((source not in saved) == reviewed for saved in result[4:])
+
+
+@pytest.mark.parametrize(("source", "translation", "warning"), [
+    ("Porte (acier)", "钢门", False),
+    ("Tube", "管道（钢制）", False),
+    ("[Attention] Haute tension", "【注意】高压", False),
+    ("Plaque ｢Entrée｣", "标牌「入口」", False),
+    ("Plaque 「Sortie」", "标牌｢出口｣", False),
+    ("Plaque 「Sortie」", "标牌｢出口", True),
+    ("Plaque ｢Entrée」", "标牌入口｣", True),
+    ("3. Vérifier la fixation", "3）检查固定情况", False),
+    ("1) Couper le courant", "1、切断电源", False),
+    ("2) Poser le support", "（2）安装支架", False),
+    ("Note\nA. Tube", "说明\nA）管道", False),
+    ("Note 3. Tube", "说明 3）管道", True),
+    ("Note 1) Tube", "说明（管道", False),
+    ("Note 1) Tube [acier]", "说明 1）管道［钢制", True),
+    ("123. Tube", "123）管道", False),
+    ("1234. Tube", "1234）管道", True),
+])
+def test_cad_source_balance_is_per_family(source, translation, warning):
+    assert bool(check_text(source, translation, bracket_count_mode=True)) == warning
+
+
+def test_leading_controls_preserve_numbering_boundaries(tmp_path, monkeypatch):
+    good = {
+        "3. Vérifier la fixation": "3）检查固定情况",
+        "%%u1) Porte (acier)%%u": "%%u1、钢门%%u",
+        "Note %%u2. Tube%%u": "说明 %%u2）管道%%u",
+    }
+    bad = {
+        "%%u1) Tube (%%c16)%%u": "%%u1）钢管%%c16）%%u",
+        "Note 3. Bride": "说明 3）法兰",
+    }
+    result = _translate(tmp_path, monkeypatch, good | bad, enabled=True)
+    assert {entry["source"] for entry in result[2].quality_review} == set(bad)
+    for saved in result[4:]:
+        assert saved.keys() == good.keys()
+
+
+def test_backslash_control_starts_a_marker_inside_text():
+    source = r"Note \L1) Tube (%%c16)\l"
+    job = SimpleNamespace(
+        shell=CadTranslationPipeline(converter=None), checked_texts=[source],
+        translations={source: r"说明 \L1、钢管（%%c16）\l"},
+        quality_review={}, review_drafts={}, invalid_reasons={},
+    )
+    rules_drawing.deterministic_qa(job)
+    assert not job.quality_review
+    job.translations[source] = r"说明 \L1）钢管%%c16）\l"
+    rules_drawing.deterministic_qa(job)
+    assert "括号" in job.quality_review[source][1]
