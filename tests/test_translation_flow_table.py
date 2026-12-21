@@ -15,7 +15,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, FILE_TARGET_LANGUAGE_CHECK, PAGE_KEY_INFO, env_name
+from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, FILE_TARGET_LANGUAGE_CHECK, PAGE_KEY_INFO, PAGE_REVIEW_CONTEXT, env_name
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, TaskFacts, registered_rule
 from core.translation_core.user_flow import COLUMN_KEYS, COLUMNS, HIDDEN, STAGES, cell, flow_table, unlisted_rules
@@ -154,6 +154,7 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + 仅词条 +",
             "+ + - - - -",
             "- - - - + -",
+            "- - - - - -",
             "- - - - + +",
             "+ + PPT样式、字幕分条 MTEXT格式占位符 - +",
             "- - + 控制码 - 主要是公式",
@@ -200,7 +201,7 @@ def test_all_format_cells_in_stage_order() -> None:
         if v != w
     ]
     assert changes == [(_step("R5.12").name.zh, "pdf_page")]
-    assert sum(map(len, expected)) == 43
+    assert sum(map(len, expected)) == 44
     assert [c["key"] for c in table["columns"]] == ["excel", "word", "file", "cad", "pdf_page", "pdf_text"]
     for stage, rows in zip(table["stages"], expected, strict=True):
         for step, row in zip(stage["steps"], rows, strict=True):
@@ -254,3 +255,11 @@ class TranslationFlowEndpointTests(IsolatedAppDataTestCase):
             response = client.get("/api/translation-flow")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json(), flow_table())
+
+
+def test_page_review_context_is_gated_in_flow_table() -> None:
+    with switches(**{PAGE_REVIEW_CONTEXT: False}):
+        assert cell(_step("R3.2P"), _column("pdf_page")) is False
+    with switches(**{PAGE_REVIEW_CONTEXT: True}):
+        value = cell(_step("R3.2P"), _column("pdf_page"))
+        assert value.zh == "只在复查时附上"

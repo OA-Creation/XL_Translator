@@ -121,3 +121,15 @@ def translate_with_retry(texts: list[str], prompt: str, translate: Callable[...,
         except Exception as exc:  # noqa: BLE001
             errors.append(error_reason(exc))
     return res, len(again)
+
+
+def takes_review_contexts(fn) -> bool:
+    """Whether a page translation hook accepts review-only context."""
+    if fn is None:
+        return False
+    if getattr(fn, "takes_review_contexts", False):
+        return True
+    try:
+        return "review_contexts" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False

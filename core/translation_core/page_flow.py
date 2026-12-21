@@ -25,6 +25,7 @@ from core.translation_core.page_send import (
     supports_resend_unchanged,
     takes_extra_check,
     takes_source_lang,
+    takes_review_contexts,
     translate_with_retry,
 )
 from core.translation_core.registry import StepSheet, TaskFacts, step_sheet
@@ -50,6 +51,7 @@ class _PageReplayTranslate:
         self.takes_source_lang = takes_source_lang(inner)
         self.takes_extra_check = takes_extra_check(inner)
         self.resends_unchanged = supports_resend_unchanged(inner)
+        self.takes_review_contexts = takes_review_contexts(inner)
 
     def __call__(self, texts: list[str], system_prompt: str, **extra: Any) -> Any:
         from core.text_translation_service import TranslationResults
@@ -257,6 +259,8 @@ class PageCoreFlow:
                 if takes_extra_check(translate):
                     # 这一页的数字、比较符号、残留原文（R5.9）：和公共规则一起只放行，没过的交给模型复查。
                     extra["extra_check"] = job.fmt.page_rule_problem
+                if job.review_context_map and takes_review_contexts(translate):
+                    extra["review_contexts"] = job.review_context_map
                 job.res, job.retried = translate_with_retry(
                     ask, job.prompt, translate, job.errors,
                     accepted=job.review_accepted, rejected=job.review_rejected, drafts=job.review_drafts,

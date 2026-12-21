@@ -544,7 +544,7 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
 
     def translate(texts: list[str], prompt: str, should_stop=None, term_session=None,
                   request_callback=None, error_callback=None, resend_unchanged=None, stats=None,
-                  source_lang=None, extra_check=None) -> dict:
+                  source_lang=None, extra_check=None, review_contexts=None) -> dict:
         # 页面自己拼提示词。接口放弃、停止时没发出去的条目不在结果里：页面再试一次，仍
         # 没有就记为「未获得译文」、列进这一页的复核清单，与 CAD 一致；原样返回的才可能是
         # 模型有意保留原文（core/translation_core/page_send.py translate_with_retry）。
@@ -557,7 +557,7 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
         result = service.translate(texts, prompt=prompt, should_stop=should_stop, term_session=term_session,
                                    request_callback=request_callback, error_callback=error_callback,
                                    resend_unchanged=resend_unchanged, stats=stats, source_lang=source_lang,
-                                   extra_check=extra_check)
+                                   extra_check=extra_check, review_contexts=review_contexts)
         failure["reason"] = failed_request_reason(stats) or failure["reason"]
         return result
 

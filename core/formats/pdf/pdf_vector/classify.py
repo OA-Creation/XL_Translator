@@ -50,7 +50,7 @@ from core.text_language import (
 from core.translation_core.page_job import PageFormat, PageJob
 
 from .common import clean_text, norm_text, numbers
-from .neighbours import neighbour_block
+from .neighbours import neighbour_block, review_contexts
 
 
 # ── A-04：PDF 伪乱码文本层探针 & 旋转扫描页扶正/还原 ──────────────────────────
@@ -690,6 +690,7 @@ def page_format(source_lang: str, target_lang: str) -> PageFormat:
         page_rule_problem=lambda src, dst: page_rule_problem(src, dst, target_lang),
         needs_another_try=needs_another_try,
         neighbour_block=neighbour_block,
+        review_contexts=review_contexts,
         error_reason=request_error_reason,
     )
 

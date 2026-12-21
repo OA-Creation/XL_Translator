@@ -129,3 +129,54 @@ def neighbour_block(rows: list[dict], labels: list[dict]) -> str:
         return ""
     heading = HEADING + (GRID_NOTE if any("；同一" in line for line in lines) else "")
     return heading + "\n" + "\n".join(lines)
+
+
+def review_contexts(rows: list[dict], labels: list[dict]) -> dict[str, str]:
+    """Build unambiguous per-input review context from same-annotation and same-column geometry."""
+    units = [u for u in _units(rows) if any(c.isalpha() for c in u[3])]
+    grid = GridIndex(_box(("review-unit", i), rot, box, text)
+                     for i, (_o, rot, box, text) in enumerate(units))
+    unit_key = {id(o): ("review-unit", i) for i, (o, _rot, _box_value, _text) in enumerate(units)
+                if not o.get("line_boxes")}
+    candidates: dict[str, list[str]] = {}
+    occurrence_count: dict[str, int] = {}
+    for row in rows:
+        source = str(row.get("source_text") or "")
+        if row.get("display_box") and not row.get("line_boxes") and is_short(source):
+            key = str(row.get("model_input") or norm_text(source))
+            occurrence_count[key] = occurrence_count.get(key, 0) + 1
+    for index, row in enumerate(labels):
+        if not row.get("display_box") or row.get("line_boxes") or not is_short(str(row.get("source_text") or "")):
+            continue
+        key = str(row.get("model_input") or norm_text(row["source_text"]))
+        rot = row.get("display_rotation", 0)
+        box = row["display_box"]
+        g = geo(box, rot)
+        nearby = []
+        for other, other_rot, other_box, text in units:
+            if other is row or other_rot != rot:
+                continue
+            distance = _near(g, geo(other_box, rot))
+            if distance is not None:
+                nearby.append((distance, text))
+        nearby.sort(key=lambda item: item[0])
+        nearby_text = []
+        for _distance, text in nearby[:MAX_NEIGHBOURS]:
+            cleaned = _clip(text)
+            if cleaned and cleaned not in nearby_text:
+                nearby_text.append(cleaned)
+        own = _box(unit_key.get(id(row), ("review-label", index)), rot, box, row["source_text"])
+        skipped = {norm_text(text) for text in nearby_text}
+        table = describe(grid.place(own), skip=lambda text: norm_text(text) in skipped)
+        parts = []
+        if nearby_text:
+            parts.append("同一标注附近「" + " / ".join(nearby_text) + "」")
+        if table:
+            parts.append(table)
+        if parts:
+            candidates.setdefault(key, []).append("；".join(parts))
+    return {
+        key: values[0]
+        for key, values in candidates.items()
+        if len(values) == occurrence_count.get(key, 0) and len(set(values)) == 1
+    }
