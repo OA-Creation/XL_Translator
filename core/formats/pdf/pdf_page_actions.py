@@ -32,6 +32,16 @@ if TYPE_CHECKING:
     )
 
 
+_SCAN_REVIEW_FIELDS = ("inplace_review_items", "ocr_patch_review_items")
+
+
+def _scan_page_state(page: PdfPageRecord) -> dict[str, Any]:
+    state = _pit._page_version_state(page)
+    for name in _SCAN_REVIEW_FIELDS:
+        state[name] = _pit.copy.deepcopy(getattr(page, name))
+    return state
+
+
 class _ScanFiles:
     """Keep sibling backups until both the output set and the number record have committed."""
 
@@ -79,6 +89,20 @@ class PdfPageActionsMixin:
     def _tracks_numbers(self: PdfImageTranslationRunner, record: Any, page_number: int) -> bool:
         return bool(self._restore_numbers and is_enabled(SCAN_NUMBER_CONFIRM)
                     and (record.relative_path, page_number) in self.__dict__.get("_number_versions", set()))
+
+    def _assemble_scan_version(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile) -> None:
+        # The normal repair pass keys its results by image path. A redraw was already
+        # checked in staging, and a restored version must retain its original pixels.
+        # Do not recheck either against the initial, uncorrected text cache.
+        record = prepared.record
+        checked = self.__dict__.setdefault("_ocr_repaired_images", set())
+        versions = {(str(record.source_path), p.page_number, p.translated_image_path)
+                    for p in record.pages if p.translated_image_path}
+        self.__dict__["_ocr_repaired_images"] = checked | versions
+        try:
+            self._finalize_file_record(prepared, should_assemble=True, keep_compressed_output=True)
+        finally:
+            self.__dict__["_ocr_repaired_images"] = checked
 
     def _refresh_numbers(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page_number: int) -> None:
         save = getattr(self, "_save_number_pages", None)
@@ -490,8 +514,8 @@ class PdfPageActionsMixin:
                     current.unlink()
                 updated.translated_image_path = str(target)
                 updated.previous_image_path = str(previous)
-                updated.previous_page_state = _pit._page_version_state(page_backup, scan=True)
-                self._finalize_file_record(prepared, should_assemble=True, keep_compressed_output=True)
+                updated.previous_page_state = _scan_page_state(page_backup)
+                self._assemble_scan_version(prepared)
             else:
                 self._finalize_file_record(prepared, should_assemble=True)
             if record.status == _pit.PDF_OUTPUT_STATE_FAILED:
@@ -567,11 +591,10 @@ class PdfPageActionsMixin:
                 files.outputs(prepared)
             moves = self._swap_page_versions(prepared, page)
             try:
-                self._finalize_file_record(
-                    prepared,
-                    should_assemble=True,
-                    keep_compressed_output=True,
-                )
+                if tracked:
+                    self._assemble_scan_version(prepared)
+                else:
+                    self._finalize_file_record(prepared, should_assemble=True, keep_compressed_output=True)
             except _pit._CompressedRebuildFailed as exc:
                 reason = _pit._with_sentence_end(str(exc))
                 raise _pit.PdfPageActionError(f"{reason}已保留当前版本，本次换回未生效。") from exc
@@ -652,7 +675,12 @@ class PdfPageActionsMixin:
                 + "已保留当前版本，本次换回未生效。"
             ) from exc
         previous_state = dict(page.previous_page_state or {})
-        current_state = _pit._page_version_state(page, scan=self._tracks_numbers(prepared.record, page.page_number))
+        tracked = self._tracks_numbers(prepared.record, page.page_number)
+        current_state = _scan_page_state(page) if tracked else _pit._page_version_state(page)
+        if tracked:
+            for name in _SCAN_REVIEW_FIELDS:
+                if name in previous_state:
+                    setattr(page, name, _pit.copy.deepcopy(previous_state[name]))
         if previous_state:
             _pit._apply_page_version_state(page, previous_state)
         page.translated_image_path = str(restored_current)
