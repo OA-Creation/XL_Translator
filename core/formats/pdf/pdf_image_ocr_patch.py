@@ -34,6 +34,7 @@ from typing import Any, TypeGuard
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+from core.formats.pdf.pdf_scan_numbers import remember_output
 from core.formats.pdf.pdf_image_metric_check import check_metric_lines
 from core.formats.pdf.pdf_image_number_guard import (
     COMMA_PAIR_RE,
@@ -5676,6 +5677,7 @@ def replace_mismatched_regions_by_ocr(
         for it in recheck_items
         if not it.is_watermark
     ]
+    remember_output(check_ctx, patched_im, recheck_raw_rows)
     recheck_logical = _build_logical_sentence_lines(recheck_items, patched_im.size[0])
     recheck_lines = merge_ocr_rows_to_lines(recheck_raw_rows)
     recheck_verdict = verify_redrawn_page(

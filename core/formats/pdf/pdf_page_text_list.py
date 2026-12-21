@@ -26,6 +26,7 @@ PdfPageTextListMixin 由 PdfImageTranslationRunner 用；用到的 core.pdf_imag
 from __future__ import annotations
 
 import html
+import math
 import json
 import re
 import shutil
@@ -42,7 +43,8 @@ import httpx
 from loguru import logger
 from PIL import Image, ImageDraw, ImageFont
 
-from core.internal_switches import PAGE_KEY_INFO, is_enabled
+from core.internal_switches import PAGE_KEY_INFO, SCAN_NUMBER_CONFIRM, is_enabled
+from core.formats.pdf.pdf_scan_numbers import remember_numbers
 from core.formats.pdf.pdf_image_list_prompt import one_line
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
 
@@ -246,7 +248,8 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
                 text = textpage.get_text_bounded()
                 rows = []
                 start = 0
-                check = is_enabled(PAGE_KEY_INFO)
+                numbers = is_enabled(SCAN_NUMBER_CONFIRM)
+                check = numbers or is_enabled(PAGE_KEY_INFO)
                 for line in str(text or "").splitlines():
                     cleaned = line.strip()
                     if cleaned:
@@ -260,6 +263,10 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
                                     box = _line_box(page, textpage, *match)
                                     if box:
                                         row["display_box"] = box
+                                        if numbers and pdfium.raw.FPDFText_GetTextRenderMode(textpage, match[0]) == 3:
+                                            row["scan_size"] = tuple(v * READ_DPI / 72 for v in page.get_size())
+                                            angle = pdfium.raw.FPDFText_GetCharAngle(textpage, match[0])
+                                            row["display_rotation"] = (round(math.degrees(angle) / 90) * 90 - page.get_rotation()) % 360
                                         start = match[0] + match[1]
                                         break
                             finally:
@@ -841,6 +848,8 @@ class PdfPageTextListMixin:
             for row in rows:
                 if "display_box" in row:
                     row["review_box"] = row.pop("display_box")
+                if "scan_size" in row:
+                    page_box_size = row["scan_size"]
             source_lang = guess_language([r["source_text"] for r in rows], fallback="fr")
             read_by = ""
         else:
@@ -863,6 +872,7 @@ class PdfPageTextListMixin:
             memory_location=f"第 {page.page_number} 页",
             log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
         )
+        remember_numbers(self, (str(source), int(page.page_number)), rows, page_box_size)
         # 只映射到复核清单，不进入生成反馈，避免改变图像请求或触发重绘。
         key_items = [key_info_item(row) for row in rows
                      if row.get("key_info_review") and row.get("decision") == "write"

@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from core import call_ledger
+from core.formats.pdf.pdf_scan_numbers import number_page
+from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
 
 if TYPE_CHECKING:
     from core.formats.pdf.pdf_image_translation import (  # noqa: F401
@@ -28,6 +30,19 @@ if TYPE_CHECKING:
 
 
 class PdfPageActionsMixin:
+    def _refresh_numbers(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page_number: int) -> None:
+        save = getattr(self, "_save_number_pages", None)
+        if not save or not is_enabled(SCAN_NUMBER_CONFIRM):
+            return
+        record = prepared.record
+        page = next((p for p in record.pages if p.page_number == page_number), None)
+        snapshot = number_page(self, record, page) if page else None
+        try:
+            save([snapshot] if snapshot else [], replace_page=(record.relative_path, page_number))
+        except (OSError, ValueError) as exc:
+            _pit.logger.warning(f"[PDF] 更新数字确认记录失败：{exc!r}")
+            self._log("WARN", "数字确认记录暂时无法更新，请重新核对这一页。")
+
     def rerun_page(
         self: PdfImageTranslationRunner,
         *,
@@ -387,6 +402,7 @@ class PdfPageActionsMixin:
                     artifact_backup=artifact_backup,
                     counters_backup=counters_backup,
                 )
+        self._refresh_numbers(prepared, page_number)
         self._rewrite_finished_report(extra_elapsed_sec=_pit.time.monotonic() - rerun_started)
 
     def _execute_restore_previous(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page: PdfPageRecord) -> None:
@@ -457,6 +473,7 @@ class PdfPageActionsMixin:
                 )
             elif hd_backup is not None:
                 hd_backup.unlink(missing_ok=True)
+        self._refresh_numbers(prepared, page_number)
         self._rewrite_finished_report(extra_elapsed_sec=_pit.time.monotonic() - started)
         self._log(
             "OK",
