@@ -54,6 +54,7 @@
 | `core/adapter_install.py`、`core/adapter_subprocess_host.py`、`api/extension_install_job.py`、`api/routes/extensions.py` | 用户添加的扩展：安装前检查、安装登记、子进程宿主、后台安装任务和路由，见下文「安装与子进程宿主」 |
 | `core/adapter_registry.py` | 扩展列表（注册中心）的客户端，见下文「扩展列表」 |
 | `cli/adapter_commands.py`、`cli/adapter_template/` | `adapter new / test / install / uninstall / pack` 和扩展模板（与模板仓库逐字节一致） |
+| `core/literal_rules.py` | 原位替换（P4.1）与段落重排共用的字面值照抄提示词，`core/formats/pdf/babeldoc_component.py` 保留同名导出 `LITERAL_RULES` |
 | `core/translation_core/` | **统一翻译核心**：所有格式共用的中间一段（记忆库、上下文、提示词、送模型、检查、修复、存记忆库）。`registry.py` 是全部工序的登记表，`hooks.py` 是九个接入点，四种走法各一个 `*_flow.py`，工序的实现在 `rules_*.py`。见下文「统一翻译核心」 |
 | `core/internal_switches.py` | 全部内部开关和默认值（每个开关只在一处判断）；清理计划在 `TRANSLATION_UPGRADE_DESIGN_2026-12-02.md` 13.1 |
 | `core/text_translation_service.py` | 共享的文本翻译接线 `TextTranslationService`（速率与重试、引擎、提示词、分批请求、记忆库），CAD、PDF 原位替换和格式适配器在用 |

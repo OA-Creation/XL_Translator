@@ -1,6 +1,6 @@
 {
  "counts": {
-  "core_imports_format": 30,
+  "core_imports_format": 29,
   "cross_format_import": 9,
   "format_boundary": 73
  },
@@ -99,11 +99,6 @@
   {
    "source": "core/translation_core/job.py:14",
    "target": "core.word_inline_marks",
-   "rule": "core_imports_format"
-  },
-  {
-   "source": "core/translation_core/rules_page.py:22",
-   "target": "core.formats.pdf.babeldoc_component",
    "rule": "core_imports_format"
   },
   {

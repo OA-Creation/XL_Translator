@@ -32,6 +32,7 @@ from typing import Any, NoReturn
 from loguru import logger
 
 from core.formats.pdf.pdf_component import _sidecar_command
+from core.literal_rules import LITERAL_RULES as LITERAL_RULES
 
 WORKER_FLAG = "--babeldoc-worker"
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
@@ -44,18 +45,6 @@ _IDLE_LIMIT = 20 * 60.0
 #: 翻译回调：(kind, text) -> 译文，或接受可选第三个参数 ``meta``（批指纹与上下文）。
 #: kind 是 "llm"（BabelDOC 拼好的整段提示词，原样发给模型）或 "plain"（一段要翻的文字）。失败时抛异常。
 TranslateFn = Callable[..., str]
-
-# 模型最容易「顺手改」的字面值：ICAO 9303 实测页脚 14/6/24 被改成「2024年6月14日」，NLD 译成
-# 「荷兰」，示例姓名被译成中文（2026-11-27 Mac 实测）。BabelDOC 提示词是英文的，这条也用英文。
-# 段落重排和原位替换共用（core/pdf_vector/classify.py）。
-LITERAL_RULES = (
-    "Copy every number, date, time, code, identifier, unit, version, reference mark, country or language code, "
-    "e-mail address, URL and quoted sample value exactly as written in the source, character for character. "
-    "Never reformat a date or a date pattern (14/6/24 stays 14/6/24, yyyymmdd stays yyyymmdd), never translate "
-    "a code (NLD stays NLD), and never translate names or values inside sample data, machine-readable lines or "
-    "tables of example values: a sample person's name or place name there stays exactly as written, with no "
-    "translation added beside it. Keep product and brand names as written."
-)
 
 #: 段落重排另加的一句：BabelDOC 从 PDF 读出的字有时词间少了空格，模型照上面
 #: 「原样抄」的规则把「3.2days」「at3.0」当成编号留下；「Fig. 1」当成引用标记不翻。

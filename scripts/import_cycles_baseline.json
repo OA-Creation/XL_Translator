@@ -1,8 +1,8 @@
 {
  "largest_cycle": 130,
  "cycles": 7,
- "cycle_edge_count": 535,
- "local_import_count": 898,
+ "cycle_edge_count": 534,
+ "local_import_count": 897,
  "cycle_edges": [
   "api.babeldoc_plugin -> api.pdf2docx_plugin",
   "api.babeldoc_plugin -> api.pdf_components_plugin",
@@ -369,7 +369,6 @@
   "core.translation_core.rules_drawing -> core.aligned_quality_steps",
   "core.translation_core.rules_drawing -> core.translation_core.rules_memory",
   "core.translation_core.rules_memory -> core.tm_manager",
-  "core.translation_core.rules_page -> core.formats.pdf.babeldoc_component",
   "core.translation_core.rules_page -> core.translation_core.rules_qa",
   "core.translation_core.rules_qa -> core.strong_retry",
   "core.translation_core.rules_qa -> core.translation_filter",
@@ -701,7 +700,7 @@
   "core/translation_core/page_flow.py": 4,
   "core/translation_core/pipeline.py": 2,
   "core/translation_core/resume_ledger.py": 2,
-  "core/translation_core/rules_page.py": 4,
+  "core/translation_core/rules_page.py": 3,
   "core/translation_core/rules_task.py": 3,
   "core/translation_core/rules_text.py": 7,
   "core/translation_core/task_flow.py": 2,

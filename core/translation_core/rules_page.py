@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 
+from core.literal_rules import LITERAL_RULES
 from core.translation_core.page_job import PageJob
 
 # ── ④ 附加要求 ────────────────────────────────────────────────────────────
@@ -19,8 +20,6 @@ from core.translation_core.page_job import PageJob
 
 def literal_rules(job: PageJob) -> None:
     """P4.1：字面值（人名地名、示例数据、日期、代码）不许改，和段落重排是同一条规矩。"""
-    from core.formats.pdf.babeldoc_component import LITERAL_RULES
-
     job.prompt = job.prompt + LITERAL_RULES
 
 
