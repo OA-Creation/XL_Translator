@@ -21,7 +21,7 @@ from core.aligned_quality_steps import ServiceQualitySteps, residual_reason
 from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
 from core.context_pack import ContextPack, with_context_note
 from core.document_profile import append_profile, is_context_sensitive
-from core.internal_switches import FILE_CONTEXT_PACK, is_enabled
+from core.internal_switches import FILE_ADAPTER_BLOCKS, FILE_CONTEXT_PACK, is_enabled
 from core.key_info_check import review_detail
 from core.language_preflight import AUTO_SOURCE_LANG
 from core.mixed_language import (
@@ -227,12 +227,28 @@ def translate_mixed(
 # ── ③ 上下文 ───────────────────────────────────────────────────────────────
 
 
+def _adapter_context_blocks(job: FileJob) -> bool:
+    # Protocol-v1 adapters opt into context-only blocks. Existing v2 block semantics stay intact.
+    manifest = getattr(getattr(job.shell, "host", None), "manifest", None)
+    return bool(
+        is_enabled(FILE_ADAPTER_BLOCKS)
+        and (getattr(job.shell, "options", None) or {}).get("_file_context_blocks")
+        and getattr(manifest, "adapter_api_version", None) == 1
+    )
+
+
 def review_neighbours(job: FileJob) -> None:
     """R3.2：复查时带前后各 3 条原文（与 Word 同一个取法），按文件里的先后取。
 
     格式给了块（协议第 2 版的 ``TextUnit.block``：一页幻灯片、一节）时只在同一块里取，
     别的幻灯片上的字不当前后文。没给块就是整个文件一块，和以前一样。
+    开关启用的第一版适配器块经过安全筛选，只提供可靠同块邻文。
     """
+    if _adapter_context_blocks(job):
+        pack = _same_block_context(job, with_translations=False)
+        if pack is not None:
+            job.review_contexts = pack.review_contexts(job.texts)
+            return
     job.review_contexts = contexts_by_block(job.texts, sent_blocks(job.units, job.sent))
 
 
@@ -282,18 +298,12 @@ class _FileContextPack(ContextPack):
         return super().block(texts)
 
 
-def file_context_pack(job: FileJob) -> None:
-    """R3.6: attach reliable same-block context for the file flow.
-
-    The protocol's explicit ``TextUnit.block`` is the only location signal used here.  If any
-    sent unit lacks that signal, the old file-flow behaviour remains in force.  Unsafe units stay
-    in the order as barriers, but their text and translations never enter the added context.
-    """
-    if not is_enabled(FILE_CONTEXT_PACK) or not job.sent:
-        return
+def _same_block_context(job: FileJob, *, with_translations: bool) -> _FileContextPack | None:
+    if not job.sent:
+        return None
 
     if any(not unit.block.strip() for unit in job.units if unit.id in job.sent):
-        return
+        return None
 
     order = UnitOrder()
     pack = _FileContextPack(skeleton_first=False)
@@ -328,6 +338,8 @@ def file_context_pack(job: FileJob) -> None:
             run += 1
     pack.attach_order(order)
 
+    if not with_translations:
+        return pack
     hits = getattr(job.session, "hits", {}) if job.session is not None else {}
     known: dict[str, str] = {}
     if isinstance(hits, dict):
@@ -339,6 +351,21 @@ def file_context_pack(job: FileJob) -> None:
             ):
                 known[source_text] = translation_text
     pack.learn(known)
+    return pack
+
+
+def file_context_pack(job: FileJob) -> None:
+    """R3.6: attach reliable same-block context for the file flow.
+
+    The protocol's explicit ``TextUnit.block`` is the only location signal used here. If any
+    sent unit lacks that signal, the old file-flow behaviour remains in force. Unsafe units stay
+    in the order as barriers, but their text and translations never enter the added context.
+    """
+    if not is_enabled(FILE_CONTEXT_PACK):
+        return
+    pack = _same_block_context(job, with_translations=True)
+    if pack is None:
+        return
     job.context_pack = pack
     job.review_contexts = pack.review_contexts(job.texts)
     if job.review_contexts:
@@ -566,6 +593,8 @@ def full_review(job: FileJob) -> None:
     if shell.stop_event.is_set() or not job.translations:
         return
     order = UnitOrder()
+    # Newly supplied v1 blocks serve neighbour context without changing review windows.
+    context_only_blocks = _adapter_context_blocks(job)
     counts: Counter[str] = Counter()
     where: dict[str, str] = {}
     for unit in job.units:
@@ -576,8 +605,8 @@ def full_review(job: FileJob) -> None:
         if order.add(
             text,
             file=0,
-            block=(str(getattr(unit, "block", "") or ""),),
-            parent=(str(getattr(unit, "parent", "") or ""),),
+            block=("",) if context_only_blocks else (str(getattr(unit, "block", "") or ""),),
+            parent=("",) if context_only_blocks else (str(getattr(unit, "parent", "") or ""),),
             kind=normalize_label(unit.kind),
         ):
             where[text] = unit_label(unit)

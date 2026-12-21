@@ -24,6 +24,7 @@ stays tight.  A heading or table cell, which must stay on one line, reads
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -194,13 +195,14 @@ class _Slot:
 
 
 class _Document:
-    def __init__(self, source: TextSource, protect: tuple[re.Pattern[str], ...]) -> None:
+    def __init__(self, source: TextSource, protect: tuple[re.Pattern[str], ...], *, context_blocks: bool = False) -> None:
         self.source = source
         self.lines = _split_lines(source.text)
         self.newline = next((line.ending for line in self.lines if line.ending), "\n")
         self.pieces: list[str | _Slot] = []
         self.units: list[TextUnit] = []
         self._protect = protect
+        self._context_blocks = context_blocks
 
     def raw(self, *lines: _Line) -> None:
         for line in lines:
@@ -232,6 +234,7 @@ class _Document:
                 context=_where(first.number),
                 kind=kind,
                 protected=_protected(text, self._protect),
+                block=f"paragraph:{records[0].number}" if self._context_blocks else "",
             )
             self.pieces.append(first.lead)
             self.pieces.append(
@@ -275,6 +278,7 @@ class _Document:
                 context=f"{_where(line.number)} · 表格第 {column} 列",
                 kind=labels.TABLE_CELL,
                 protected=_protected(content, self._protect),
+                block=f"cell:{line.number}:{column}" if self._context_blocks else "",
             )
             self.pieces.append(segment[:start])
             self.pieces.append(_Slot(unit, [""], [""], [], [content], "", inline=True))
@@ -554,19 +558,25 @@ def _parse_markdown(document: _Document, lines: list[_Line], *, top: bool) -> No
 # ── the adapter ─────────────────────────────────────────────────────────────
 
 
-def _parse(path: str | Path) -> _Document:
+def _parse(path: str | Path, *, context_blocks: bool = False) -> _Document:
     source = read_text_file(path)
     if Path(path).suffix.lower() in MARKDOWN_SUFFIXES:
-        document = _Document(source, _MARKDOWN_PATTERNS)
+        document = _Document(source, _MARKDOWN_PATTERNS, context_blocks=context_blocks)
         _parse_markdown(document, document.lines, top=True)
     else:
-        document = _Document(source, _TEXT_PATTERNS)
+        # Without an explicit paragraph separator, plain lines give no reliable grouping.
+        if context_blocks:
+            lines = _split_lines(source.text)
+            runs = sum(bool(line.body.strip()) and (index == 0 or not lines[index - 1].body.strip())
+                       for index, line in enumerate(lines))
+            context_blocks = runs > 1
+        document = _Document(source, _TEXT_PATTERNS, context_blocks=context_blocks)
         _parse_text(document)
     return document
 
 
-def extract(path: str) -> list[TextUnit]:
-    return _parse(path).units
+def extract(path: str, options: Mapping[str, object] | None = None) -> list[TextUnit]:
+    return _parse(path, context_blocks=bool((options or {}).get("_file_context_blocks"))).units
 
 
 def scan(path: str) -> ScanItem:

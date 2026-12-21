@@ -721,6 +721,8 @@ class PptxUnit:
     marked: str = ""
     #: 要原样保留的片段：网址、邮箱、自动字段的文字。
     protected: list[str] = field(default_factory=list)
+    block: str = ""
+    parent: str = ""
 
 
 def _protected(marks: ParagraphMarks) -> list[str]:
@@ -738,6 +740,12 @@ def protected_text(text: str) -> list[str]:
             found.append(value)
     found.extend(match.group(0) for match in _EMAIL_RE.finditer(text))
     return [item for item in dict.fromkeys(found) if item in text]
+
+
+def _text_body_block(scope: _Scope, slot: _Slot) -> str:
+    # XML identity separates text frames and table cells even when shape names repeat.
+    body: Any = slot.body
+    return f"{scope.part}#{body.getroottree().getpath(body)}"
 
 
 def _build_pptx_parse_facts(path: Path) -> dict[str, Any]:
@@ -777,6 +785,8 @@ def _build_pptx_parse_facts(path: Path) -> dict[str, Any]:
                         "kind": slot.kind,
                         "marked": slot.marks.marked,
                         "protected": _protected(slot.marks),
+                        "block": _text_body_block(scope, slot),
+                        "parent": scope.part,
                         "is_notes": is_notes,
                     }
                 )
@@ -846,6 +856,8 @@ def _extract_units_from_facts(
             kind=str(item["kind"]),
             marked=str(item.get("marked") or ""),
             protected=[str(p) for p in (item.get("protected") or ())],
+            block=str(item.get("block") or ""),
+            parent=str(item.get("parent") or ""),
         )
         for item in raw_units
         if isinstance(item, dict) and (translate_notes or not bool(item.get("is_notes")))
@@ -868,6 +880,8 @@ def _extract_units_uncached(file_path: Path, *, translate_notes: bool) -> list[P
                         kind=slot.kind,
                         marked=slot.marks.marked,
                         protected=_protected(slot.marks),
+                        block=_text_body_block(scope, slot),
+                        parent=scope.part,
                     )
                 )
         return units

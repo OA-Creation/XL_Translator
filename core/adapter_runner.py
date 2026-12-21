@@ -57,6 +57,7 @@ from core.file_progress import FileProgressReporter, file_progress_id
 from core.format_adapter import TARGET_LANG_OPTION_KEY, AdapterHost
 from core.language_preflight import AUTO_SOURCE_LANG
 from core.language_registry import get_target_lang_display
+from core.internal_switches import FILE_ADAPTER_BLOCKS, is_enabled
 from core.adapter_parse_cache import wrap_adapter_host
 from core.parse_cache import SingleFlightCancelled, task_scope
 from core.request_progress import BATCH_EVENT_DONE
@@ -148,6 +149,8 @@ class AdapterTaskRunner(BaseTaskRunner):
         self._mode = MODE_BILINGUAL if bilingual else MODE_TRANSLATION_ONLY
         # 交给适配器的开关值，带上目标语言（写回时改语言属性、断行规则用）。
         self._options = {**dict(options or {}), TARGET_LANG_OPTION_KEY: target_lang}
+        if is_enabled(FILE_ADAPTER_BLOCKS) and host.manifest.adapter_api_version == 1:
+            self._options["_file_context_blocks"] = True
         self._key_overrides = dict(key_overrides or {})
         self._label = label
         self._translation_parameters = dict(translation_parameters or {})

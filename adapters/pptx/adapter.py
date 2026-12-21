@@ -139,6 +139,10 @@ def extract(path: str, options: Mapping[str, Any] | None = None) -> list[TextUni
         }
         if unit.marked and "marked" in _TEXT_UNIT_FIELDS:
             values["marked"] = unit.marked
+        if (options or {}).get("_file_context_blocks"):
+            for name in ("block", "parent"):
+                if name in _TEXT_UNIT_FIELDS:
+                    values[name] = getattr(unit, name, "")
         extracted.append(TextUnit(**values))
     return extracted
 

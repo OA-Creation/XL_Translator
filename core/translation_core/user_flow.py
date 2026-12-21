@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from core.internal_switches import is_enabled
+from core.internal_switches import FILE_ADAPTER_BLOCKS, is_enabled
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, Rule
 from translator_adapter import MODE_TRANSLATION_ONLY
@@ -410,6 +410,10 @@ def cell(step: Step, column: Column) -> Cell:
     active = [rule for rule in rules if _switches_hold(rule)]
     if not active:
         return NO
+    if "R3.2" in step.ids and column.key == "file" and is_enabled(FILE_ADAPTER_BLOCKS):
+        return T("PPT 同文本框或文本明确分段时限同块，缺块及字幕不变",
+                 "Limited to slide text frames or explicit text paragraphs when available. Subtitles unchanged",
+                 "Limité au cadre de texte ou au paragraphe explicite, si disponible. Sous-titres inchangés")
     if column.key in step.conditions:
         return step.conditions[column.key]
     if any(rule.when.modes is None or len(rule.when.modes) > 1 for rule in active):
