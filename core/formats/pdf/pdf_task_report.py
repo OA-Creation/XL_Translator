@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from dataclasses import asdict
@@ -590,10 +591,24 @@ def _route_report_lines(record: PdfFileRecord) -> list[str]:
 
 
 def _key_info_items(page: PdfPageRecord) -> list[dict[str, Any]]:
-    if (page.status not in {"success", "emergency_normalized"} or page.placeholder
-            or page.skipped_oversize or page.kept_reason or page.inplace_status == "kept_original"):
+    if page.placeholder or page.kept_reason or page.status == "failed":
+        return []
+    if page.inplace_status != "done" and (
+        page.inplace_status or page.skipped_oversize or page.status not in {"success", "emergency_normalized"}
+    ):
         return []
     return [item for item in page.inplace_review_items if item.get("kind") == "key_info"]
+
+
+def visible_review_items(page: PdfPageRecord) -> list[dict[str, Any]]:
+    return _key_info_items(page) + [
+        item for item in page.inplace_review_items if item.get("kind") != "key_info"
+    ]
+
+
+def _review_file_key(path: str) -> str:
+    """Match the review ledger's path key without importing the higher-level review package."""
+    return hashlib.sha1(str(path).encode("utf-8")).hexdigest()[:12]
 
 
 def _inplace_report_lines(record: PdfFileRecord) -> list[str]:
@@ -614,9 +629,7 @@ def _inplace_report_lines(record: PdfFileRecord) -> list[str]:
     for page in sorted(pages, key=lambda item: item.page_number):
         # 停止时还没轮到的页没有结果
         lines.append(f"  - 第 {page.page_number} 页：{page.inplace_message or page.inplace_status or '未开始'}")
-        ordered_items = [
-            item for item in page.inplace_review_items if item.get("kind") == "key_info"
-        ] + [item for item in page.inplace_review_items if item.get("kind") != "key_info"]
+        ordered_items = visible_review_items(page)
         for item in ordered_items[:30]:
             if item.get("kind") == "key_info":
                 lines.append(f"    - 关键信息需核对「{item.get('text', '')}」：{item.get('detail', '')}")
@@ -1142,13 +1155,18 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
             for item in _key_info_items(page):
                 issues.append({
                     "file": file_record.name,
-                    "location_label": f"第 {page.page_number} 页",
+                    "file_key": _review_file_key(file_record.source_path),
+                    "location_label": (
+                        "图片文件" if file_record.source_type == SOURCE_TYPE_IMAGE else f"第 {page.page_number} 页"
+                    ),
                     "severity": "needs_review",
                     "problem": item["reason"],
                     "detail": item["detail"],
                     "kind": "key_info",
                     "excerpt": item["text"],
                     "box_px": item.get("box_px"),
+                    "page": page.page_number,
+                    "row_id": str(item.get("row_id") or ""),
                     "status": page_route_used(page),
                     "source_image_path": page.source_image_path,
                     "translated_image_path": page.translated_image_path,
@@ -1200,11 +1218,12 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                 }
             )
         for page in file_record.pages:
+            visible_quality_flags = [flag for flag in page.quality_flags if flag != "key_info"]
             if not (
                 page.placeholder
                 or page.emergency_ratio_normalized
                 or page.error
-                or page.quality_flags
+                or visible_quality_flags
                 or page.review_status == "failed"
             ):
                 continue
@@ -1231,7 +1250,7 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                         else "已自动修正页面比例"
                         if page.emergency_ratio_normalized
                         else "自动检查发现问题，待复核"
-                        if page.quality_flags
+                        if visible_quality_flags
                         else _page_status_text(page)
                     ),
                     "source_image_path": page.source_image_path,

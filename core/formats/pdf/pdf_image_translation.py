@@ -227,6 +227,7 @@ from core.formats.pdf.pdf_scan_scene import PdfScanSceneMixin
 from core.formats.pdf.pdf_page_actions import PdfPageActionsMixin
 from core.formats.pdf.pdf_task_report import (  # noqa: F401
     record_review_reasons,
+    visible_review_items,
     _record_is_fully_skipped_oversize,
     _record_translated_nothing,
     fully_skipped_oversize_message,
@@ -1632,7 +1633,7 @@ def reusable_pdf_pages(
                     ratio_letterboxed=bool(page.get("ratio_letterboxed")),
                     review_items=tuple(
                         dict(item) for item in (page.get("inplace_review_items") or ())
-                        if isinstance(item, dict)
+                        if isinstance(item, dict) and item.get("kind") == "key_info"
                     ),
                 )
             )
@@ -1673,12 +1674,7 @@ def pdf_page_snapshot_entry(
         "inplace_overflow": int(page.inplace_overflow) if page is not None else 0,
         "inplace_untranslated": int(page.inplace_untranslated) if page is not None else 0,
         "inplace_term_review": int(page.inplace_term_review) if page is not None else 0,
-        "inplace_review_items": (
-            [item for item in page.inplace_review_items if item.get("kind") == "key_info"]
-            + [item for item in page.inplace_review_items if item.get("kind") != "key_info"]
-        )[:50] if page is not None and page.status in {"success", "emergency_normalized"}
-        and not page.placeholder and not page.skipped_oversize and not page.kept_reason
-        and page.inplace_status != "kept_original" else [],
+        "inplace_review_items": visible_review_items(page)[:50] if page is not None else [],
         "inplace_message": page.inplace_message if page is not None else "",
         "kept_reason": page.kept_reason if page is not None else "",
         "kept_by_setting": page.kept_by_setting if page is not None else "",
@@ -1771,6 +1767,7 @@ class PdfImageTranslationRunner(
         self._page_text_hooks = page_text_hooks
         self._page_text_lock = threading.Lock()
         self._page_text_cache: dict[tuple[str, int], list[tuple[str, str]]] = {}
+        self._page_text_review_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
         self._page_text_contexts: dict[tuple[str, int], Any] = {}
         self._page_reread_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
         self._page_reread_failed: set[tuple[str, int]] = set()
@@ -3534,12 +3531,6 @@ class PdfImageTranslationRunner(
                     page_width_pt=source.page_width_pt,
                     page_height_pt=source.page_height_pt,
                     inplace_review_items=list(source.review_items),
-                    quality_flags=["key_info"] if any(item.get("kind") == "key_info" for item in source.review_items) else [],
-                    inplace_review=sum(1 for item in source.review_items if item.get("kind") != "key_info"),
-                    inplace_message=(
-                        f"{sum(1 for item in source.review_items if item.get('kind') == 'key_info')} 处关键信息需复核"
-                        if any(item.get("kind") == "key_info" for item in source.review_items) else ""
-                    ),
                 )
             )
             existing.add(source.page_number)
@@ -4338,7 +4329,8 @@ class PdfImageTranslationRunner(
             record.high_quality_pdf_size_bytes = _safe_file_size(output_path)
             record.status = (
                 PDF_OUTPUT_STATE_NEEDS_REVIEW
-                if (record.review_failed_page_count or record.quality_flagged_page_count)
+                if (record.review_failed_page_count or record.quality_flagged_page_count
+                    or any(i.get("kind") == "key_info" for i in visible_review_items(source_page)))
                 else PDF_OUTPUT_STATE_COMPLETED
             )
             # 模型换了输出格式时新译图落在另一个后缀下（xxx_en.png → xxx_en.jpg），

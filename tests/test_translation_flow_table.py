@@ -188,7 +188,18 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + 复用已保存的译文 +",
         ],
     ]
-    table = flow_table()
+    with switches(**{PAGE_KEY_INFO: False}):
+        table = flow_table()
+    with switches(**{PAGE_KEY_INFO: True}):
+        enabled = flow_table()
+    changes = [
+        (before["name"]["zh"], col["key"])
+        for a, b in zip(table["stages"], enabled["stages"], strict=True)
+        for before, after in zip(a["steps"], b["steps"], strict=True)
+        for col, v, w in zip(table["columns"], before["cells"], after["cells"], strict=True)
+        if v != w
+    ]
+    assert changes == [(_step("R5.12").name.zh, "pdf_page")]
     assert sum(map(len, expected)) == 43
     assert [c["key"] for c in table["columns"]] == ["excel", "word", "file", "cad", "pdf_page", "pdf_text"]
     for stage, rows in zip(table["stages"], expected, strict=True):

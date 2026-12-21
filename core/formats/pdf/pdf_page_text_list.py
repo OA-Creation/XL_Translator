@@ -42,6 +42,7 @@ import httpx
 from loguru import logger
 from PIL import Image, ImageDraw, ImageFont
 
+from core.internal_switches import PAGE_KEY_INFO, is_enabled
 from core.formats.pdf.pdf_image_list_prompt import one_line
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
 
@@ -204,6 +205,31 @@ def _text_layer_is_invisible(page_pdf: Path) -> bool:
     return hidden >= 20 and hidden > visible * 4
 
 
+def _line_box(raw, page, textpage, start: int, length: int) -> list[float] | None:
+    # PDFium indexes the extracted text (including CRLF) separately from page characters.
+    boxes = []
+    for offset in range(start, start + length):
+        index = raw.FPDFText_GetCharIndexFromTextIndex(textpage, offset)
+        if index >= 0:
+            left, bottom, right, top = textpage.get_charbox(index)
+            if right > left and top > bottom:
+                boxes.append((left, bottom, right, top))
+    if not boxes:
+        return None
+    x0, y0, x1, y1 = page.get_bbox()
+    left = min(b[0] for b in boxes)
+    bottom = min(b[1] for b in boxes)
+    right = max(b[2] for b in boxes)
+    top = max(b[3] for b in boxes)
+    bounds = {
+        0: (left - x0, y1 - top, right - x0, y1 - bottom),
+        90: (bottom - y0, left - x0, top - y0, right - x0),
+        180: (x1 - right, bottom - y0, x1 - left, top - y0),
+        270: (y1 - top, x1 - right, y1 - bottom, x1 - left),
+    }
+    return [v * READ_DPI / 72 for v in bounds[page.get_rotation()]]
+
+
 def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
     """没装「PDF 处理组件」时的保底：只取这一页的文字层（PDF 库 pdfium），一行一条。
 
@@ -218,31 +244,20 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
             textpage = page.get_textpage()
             try:
                 text = textpage.get_text_bounded()
-                page_height = float(page.get_size()[1])
-                scale = READ_DPI / 72.0
                 rows = []
                 start = 0
-                for line in str(text or "").splitlines():
+                check = is_enabled(PAGE_KEY_INFO)
+                for line in str(text or "").splitlines(keepends=True):
                     cleaned = line.strip()
                     if cleaned:
-                        offset = line.find(cleaned)
-                        boxes = []
-                        for idx in range(start + offset, min(start + offset + len(cleaned), textpage.count_chars())):
-                            try:
-                                left, bottom, right, top = textpage.get_charbox(idx)
-                            except (IndexError, ValueError) as exc:
-                                logger.debug(f"[PDF 文字层] 取字符位置失败：{exc!r}")
-                                continue
-                            if right > left and top > bottom:
-                                boxes.append((left * scale, (page_height - top) * scale,
-                                              right * scale, (page_height - bottom) * scale))
-                        if boxes:
-                            rows.append({"source_text": cleaned, "origin": "native", "display_rotation": 0,
-                                         "display_box": [min(b[0] for b in boxes), min(b[1] for b in boxes),
-                                                         max(b[2] for b in boxes), max(b[3] for b in boxes)]})
-                        else:
-                            rows.append({"source_text": cleaned, "origin": "native", "display_rotation": 0})
-                    start += len(line) + 1
+                        row: dict[str, Any] = {"source_text": cleaned, "origin": "native", "display_rotation": 0}
+                        if check:
+                            first = start + line.index(cleaned)
+                            box = _line_box(pdfium.raw, page, textpage, first, len(cleaned))
+                            if box:
+                                row["display_box"] = box
+                        rows.append(row)
+                    start += len(line)
             finally:
                 textpage.close()
         finally:
@@ -710,7 +725,9 @@ class PdfPageTextListMixin:
         key = (page_source, int(page.page_number))
         with self._page_text_lock:
             cached = self._page_text_cache.get(key)
+            cached_reviews = self._page_text_review_cache.get(key, [])
         if cached is not None:
+            page.inplace_review_items = [item for item in page.inplace_review_items if item.get("kind") != "key_info"] + [dict(item) for item in cached_reviews]
             # 单页重新生成、截图原位替换不成改用图像模型时走这里：不再读、不再翻，但运行日志里也要看得到
             self._log("INFO", f"{self._page_log_prefix(page)}沿用之前读好、翻好的 {len(cached)} 处文字，"
                       "交给图像模型照着画")
@@ -730,6 +747,7 @@ class PdfPageTextListMixin:
         if pairs and not self._stop_event.is_set():
             with self._page_text_lock:
                 self._page_text_cache[key] = pairs
+                self._page_text_review_cache[key] = [dict(item) for item in page.inplace_review_items if item.get("kind") == "key_info"]
         return pairs
 
     def _prefetch_page_text_layer(self: PdfImageTranslationRunner, page: PdfPageRecord, page_source: str,

@@ -108,7 +108,6 @@ class PdfImageGenerationMixin:
         # page_source 是这一页所在的文件；不给（老的调用方）就照旧只给翻译要求。
         page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
         page_record.page_text_pairs = len(page_translations)
-        key_info_items = [dict(item) for item in page_record.inplace_review_items if item.get("kind") == "key_info"]
         check_ctx = self._page_text_check_context(page_record, page_source)
         # 扫描件读出前几页的字后才写好整份说明（core/pdf_scan_scene.py）：提交这一页时还没有，这里再取一次
         if not document_context and page_source:
@@ -486,16 +485,11 @@ class PdfImageGenerationMixin:
                             preserve_model_format=preserve_model_format,
                         )
                         page_record.status = "success"
-                        if key_info_items:
-                            page_record.quality_flags = list(dict.fromkeys([*page_record.quality_flags, "key_info"]))
                         page_record.translated_image_path = str(output_path)
                         page_record.output_width_px = width
                         page_record.output_height_px = height
                         page_record.final_candidate_attempt = attempt
                         self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1), check_ctx=check_ctx)
-                        page_record.inplace_review_items = key_info_items + [
-                            item for item in page_record.inplace_review_items if item.get("kind") != "key_info"
-                        ]
                         self._record_page_review_failed()
                         self._mark_image_model_success()
                         self._record_page_recovered(page_record)
@@ -599,15 +593,10 @@ class PdfImageGenerationMixin:
                 )
                 self._mark_image_model_success()
                 page_record.status = "success"
-                if key_info_items:
-                    page_record.quality_flags = list(dict.fromkeys([*page_record.quality_flags, "key_info"]))
                 page_record.translated_image_path = str(output_path)
                 page_record.output_width_px = width
                 page_record.output_height_px = height
                 self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1), check_ctx=check_ctx)
-                page_record.inplace_review_items = key_info_items + [
-                    item for item in page_record.inplace_review_items if item.get("kind") != "key_info"
-                ]
                 log_attempt, log_limit = (
                     (min(content_attempts, MAX_IMAGE_REDRAW_ATTEMPTS), MAX_IMAGE_REDRAW_ATTEMPTS)
                     if content_attempts > 1

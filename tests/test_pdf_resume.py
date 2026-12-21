@@ -373,9 +373,32 @@ class PdfResumeRunTests(unittest.TestCase):
             self.assertEqual(runner._adopt_resume_pages(prepared, [source]), 1)
             adopted = record.pages[0]
             self.assertEqual(adopted.inplace_review_items, [issue])
-            self.assertIn("key_info", adopted.quality_flags)
+            self.assertNotIn("key_info", adopted.quality_flags)
             self.assertEqual(adopted.status, "success")
 
+
+    def test_resume_history_keeps_only_the_three_unresolved_items(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / _RELATIVE_PDF
+            _write_source_pdf(source, 3)
+            paid = _history_page(1)
+            paid.inplace_review_items = [
+                {"kind": "key_info", "reason": "关键信息需核对", "detail": "证号不符",
+                 "row_id": str(i), "box_px": [1, i, 22, i + 1], "text": f"ID {i}"}
+                for i in range(3)
+            ]
+            history = _write_history_package(root / "history", page_count=3, source_size_bytes=source.stat().st_size,
+                                             pages=[paid, _history_page(2, placeholder=True), _history_page(3)])
+            archived = history / _RELATIVE_PDF
+            archived.parent.mkdir(parents=True, exist_ok=True)
+            archived.write_bytes(source.read_bytes())
+            _place_history_page(history, 1, 3)
+            runner, client = self._run_resume(root, resume_output_dir=str(history))
+            result = vars(_drain(runner, DoneMsg)[-1])
+            assert client.calls == 2
+            assert result["file_results"][0]["status"] == "needs_review"
+            assert [issue["kind"] for issue in result["issues"]] == ["key_info"] * 3
 
     def test_finished_pages_are_reused_and_never_billed_again(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

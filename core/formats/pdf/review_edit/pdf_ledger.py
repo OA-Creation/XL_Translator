@@ -346,8 +346,14 @@ def _build_manifest_rows(
             }
             if "key_info" in kinds:
                 issue["kinds"] = list(kinds)
+                detail_by_kind = {"term": term_review, "review_draft": review_note}
+                issue["reasons"] = {
+                    kind: {"reason": title, "detail": detail_by_kind.get(kind, "")}
+                    for kind, title in zip(kinds, reasons)
+                }
                 issue["key_info_detail"] = str(item.get("key_info_review") or "")
                 issue["row_id"] = row_id
+                issue["ocr_text_original"] = str(item.get("ocr_text_original") or source)
                 if item.get("display_box"):
                     issue["position"]["box_px"] = item["display_box"]
             if details:
