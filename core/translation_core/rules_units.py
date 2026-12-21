@@ -195,7 +195,8 @@ def attach_marks(job: FileJob) -> None:
             request_source = job.sent[unit.id]
             request_translation = masked_translation
             if rules is not None:
-                protected = rules.protected_fragments(source.text)
+                # 与翻译请求一致，先遮格式占位符，再匹配可能跨过占位符的用户规则。
+                protected = rules.protected_fragments(request_source)
                 if protected and any("⟦R" in text for text in (request_source, request_marked, request_translation)):
                     logger.info(f"[{shell.label or '扩展'}] 段内格式：用户规则保护片段无法遮住，跳过补标记请求")
                     continue

@@ -21,7 +21,7 @@ from core import tm_manager
 from core.formats.pdf.babeldoc_component import batch_items, single_item
 from core.formats.pdf.pdf_reflow_core import AnswerLookup, ParagraphCollector, babeldoc_answer, paragraph_unit, translate_paragraphs
 from core.text_translation_service import TextTranslationService
-from core.user_rules.model import KIND_KEEP, KIND_PROTECT, MODE_CONTAINS, MODE_EQUALS, Match, Pack, Rule
+from core.user_rules.model import KIND_KEEP, KIND_PROTECT, MODE_CONTAINS, MODE_EQUALS, MODE_REGEX, Match, Pack, Rule
 from core.user_rules.session import RuleSession, activate, deactivate
 from settings import AppSettings
 from translator_adapter import TranslatedUnit
@@ -217,7 +217,17 @@ def test_my_rules_memory_and_storing_work_on_reflow_paragraphs(tm, tmp_path):
     assert not outcome.stopped
 
 
-def test_mark_placement_does_not_disclose_my_rules_protected_name(tm, tmp_path):
+@pytest.mark.parametrize(
+    ("prefix", "match", "masked"),
+    [
+        ("ACME Corp", Match(MODE_CONTAINS, "ACME Corp"), "⟦R1⟧"),
+        ("ACME Corp {v7}", Match(MODE_CONTAINS, "ACME Corp"), "⟦R1⟧ ⟦1⟧"),
+        ("ACME Corp {v7}", Match(MODE_REGEX, r"ACME Corp \S+"), "⟦R1⟧"),
+        ("https://example.org/client42{v7}", Match(MODE_REGEX, r"https?://\S+"), "⟦R1⟧"),
+    ],
+    ids=["name", "separate-masks", "name-spanning-formula", "url-spanning-formula"],
+)
+def test_mark_placement_does_not_disclose_my_rules_protected_name(tm, tmp_path, prefix, match, masked):
     class PlacementEngine(Engine):
         def __init__(self) -> None:
             super().__init__()
@@ -233,14 +243,14 @@ def test_mark_placement_does_not_disclose_my_rules_protected_name(tm, tmp_path):
         def chat(self, system, user):
             if system.startswith("你是文档排版助手"):
                 self.placement_requests.append(user)
-                return json.dumps(["⟦R1⟧ <g1>设计方案</g1>"], ensure_ascii=False)
+                return json.dumps([f"{masked} <g1>设计方案</g1>"], ensure_ascii=False)
             return ""
 
     engine = PlacementEngine()
     service = _service(engine)
-    source = "ACME Corp <style id='1'>Bauplan</style>"
+    source = f"{prefix} <style id='1'>Bauplan</style>"
     rules = RuleSession.build(
-        [Pack(name="test", rules=[Rule(name="company", kind=KIND_PROTECT, match=Match(MODE_CONTAINS, "ACME Corp"))])],
+        [Pack(name="test", rules=[Rule(name="company", kind=KIND_PROTECT, match=match)])],
         target_lang="zh",
         surface="pdf",
     )
@@ -255,15 +265,16 @@ def test_mark_placement_does_not_disclose_my_rules_protected_name(tm, tmp_path):
     finally:
         deactivate(token)
 
-    assert engine.sent and all("ACME Corp" not in text for text in engine.sent)
+    assert engine.sent == [f"{masked} Bauplan"]
     assert len(engine.placement_requests) == 1
     assert "ACME Corp" not in engine.placement_requests[0]
+    assert "example.org" not in engine.placement_requests[0]
     assert json.loads(engine.placement_requests[0]) == [{
-        "原文": "⟦R1⟧ <g1>Bauplan</g1>",
-        "译文": "⟦R1⟧ 设计方案",
+        "原文": f"{masked} <g1>Bauplan</g1>",
+        "译文": f"{masked} 设计方案",
         "插入": "<g1>…</g1>",
     }]
-    assert outcome.answers[source] == "ACME Corp <style id='1'>设计方案</style>"
+    assert outcome.answers[source] == f"{prefix} <style id='1'>设计方案</style>"
     assert rules.report()[0]["hits"] == 1
 
 
