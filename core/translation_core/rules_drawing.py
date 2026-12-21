@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from core.document_profile import is_context_sensitive
@@ -276,13 +275,6 @@ def terms_not_applied(job: DrawingJob) -> None:
     job.stats.term_not_applied = len(job.term_review)
 
 
-# 只给括号检查用。把尺寸前缀换成非空白分隔符，让「2%%132 18）」里的
-# 18 紧跟尺寸符号；样式开关仍交给图纸分词器，%%u10) 仍是列表编号。
-_DIMENSION_PREFIX = re.compile(
-    r"(?:%%(?:[cCpPdD]|\d{3})|\\[Uu]\+(?:00[Bb]1|03[AaCc]6|2205|2300)|[⌀Φφ∅±Øø])\s*(?=\d)"
-)
-
-
 def deterministic_qa(job: DrawingJob) -> None:
     """R5.17：沿用图纸原有的数字判断，只补单位、括号和条款号，不重译。"""
     if job.shell.trust_translations:
@@ -296,11 +288,7 @@ def deterministic_qa(job: DrawingJob) -> None:
             continue
         issues = check_text(
             strip(text, replacement=" "), strip(value, replacement=" "),
-            pair_before_list=True,
-            bracket_texts=(
-                strip(_DIMENSION_PREFIX.sub("|", text), replacement=" "),
-                strip(_DIMENSION_PREFIX.sub("|", value), replacement=" "),
-            ),
+            bracket_count_mode=True,
         )
         if issues:
             job.quality_review[text] = ("deterministic_qa", qa_problem_summary(issues))

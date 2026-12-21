@@ -214,6 +214,32 @@ def _check_paired_brackets(src: str, dst: str, *, pair_before_list: bool = False
     ]
 
 
+def _check_bracket_counts(src: str, dst: str) -> list[QaIssue]:
+    """CAD 对每类括号分别比较原文与译文的左右数量，不解释列表或尺寸语义。"""
+    bracket_variants = str.maketrans({
+        "﹙": "(", "﹚": ")", "﹛": "{", "﹜": "}",
+        "﹝": "[", "﹞": "]", "［": "[", "］": "]",
+        "｛": "{", "｝": "}",
+    })
+    src, dst = src.translate(bracket_variants), dst.translate(bracket_variants)
+    broken: list[str] = []
+    for label, opens, closes in _BRACKET_FAMILIES:
+        source_counts = (sum(src.count(ch) for ch in opens), sum(src.count(ch) for ch in closes))
+        target_counts = (sum(dst.count(ch) for ch in opens), sum(dst.count(ch) for ch in closes))
+        if source_counts != target_counts:
+            broken.append(label)
+    if not broken:
+        return []
+    joined = "、".join(broken)
+    return [
+        QaIssue(
+            code=CODE_UNBALANCED_BRACKETS,
+            message=f"译文成对括号未闭合或数量不匹配：{joined}",
+            hint=f"请检查并修复译文中未成对闭合的括号（{joined}），确保每个左括号都有对应的右括号。",
+        )
+    ]
+
+
 # ── 4. 条款序号守恒 ───────────────────────────────────────────────────────────
 
 # 行首多级条款号（如 `3.2.1 `、`1.2.3.4 `、`A.1.2 `），排除日期（2026.05.12）和版本号/小数。
@@ -302,6 +328,7 @@ def check_text(
     check_numbers: Callable[[str, str], list[QaIssue]] | None = None,
     pair_before_list: bool = False,
     bracket_texts: tuple[str, str] | None = None,
+    bracket_count_mode: bool = False,
 ) -> list[QaIssue]:
     """核对单位、括号和条款号。需要共用数字检查的走法先对同一份净文本查数字。"""
     src = _clean_text(source).strip()
@@ -311,7 +338,10 @@ def check_text(
     issues = check_numbers(src, dst) if check_numbers is not None else []
     issues.extend(_check_physical_units(src, dst))
     bracket_src, bracket_dst = (src, dst) if bracket_texts is None else map(_clean_text, bracket_texts)
-    issues.extend(_check_paired_brackets(bracket_src, bracket_dst, pair_before_list=pair_before_list))
+    if bracket_count_mode:
+        issues.extend(_check_bracket_counts(bracket_src, bracket_dst))
+    else:
+        issues.extend(_check_paired_brackets(bracket_src, bracket_dst, pair_before_list=pair_before_list))
     issues.extend(_check_clause_numbers(src, dst))
     return issues
 
