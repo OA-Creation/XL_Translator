@@ -3032,9 +3032,9 @@ class CadTranslationPipeline:
             lines = short_text_grid(records, _plain_text, lambda text: text in wanted)
         return grid_context_block(lines)
     @staticmethod
-    def _strip_controls(text: str) -> str:
+    def _strip_controls(text: str, *, replacement: str = " | ") -> str:
         # 关键信息核对会把空白挤掉再切数字：用非数字标点分隔，避免控制码两侧数字粘连。
-        return strip_cad_controls(text, replacement=" | ")
+        return strip_cad_controls(text, replacement=replacement)
 
     @staticmethod
     def _apply_typography(own: dict[str, str], target_lang: str) -> list[str]:

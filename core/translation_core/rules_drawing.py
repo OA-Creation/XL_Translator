@@ -286,7 +286,8 @@ def deterministic_qa(job: DrawingJob) -> None:
         value = job.translations.get(text)
         if not value:
             continue
-        issues = check_text(strip(text), strip(value))
+        # 用不带空格的分隔符隔开数字，避免把 (%%c16) 中的 16) 当作列表编号。
+        issues = check_text(strip(text, replacement="|"), strip(value, replacement="|"))
         if issues:
             job.quality_review[text] = ("deterministic_qa", qa_problem_summary(issues))
 
