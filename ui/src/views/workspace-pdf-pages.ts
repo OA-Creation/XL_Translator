@@ -25,6 +25,7 @@ import { t, tx } from "../i18n";
 import { icon } from "../icons";
 import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
 import { el, redactedText } from "./workspace-util";
+import { hasNumbers, loadNumbers, numberBadge, numberNotices, numberPanel } from "./workspace-pdf-numbers";
 import { FIT_CLIP } from "../text-fit";
 import { openReviewEditor, type ReviewEditHandle } from "./tasks-review-edit";
 import { positionLines } from "./tasks-review-position";
@@ -480,6 +481,7 @@ function fileProducedOutput(file: PdfPageFile): boolean {
  *  保证它们说的是同一件事，不会出现「筛选说这页没问题，分组小结却把它算进失败」这种
  *  对不上。taskStopped 只影响 reviewResultChip 对 pending 页给出的颜色，见那边注释。 */
 function pageIsProblem(page: PdfPage, taskStopped: boolean): boolean {
+  if (numberBadge(page)) return true;
   const tones = reviewResultChip(page, taskStopped).className.split(" ");
   return tones.includes("dgr") || tones.includes("warn");
 }
@@ -752,6 +754,8 @@ function confirmPdfBatchRerun(surface: Surface, taskId: string, rows: PdfPageRow
   });
 }
 
+const reviewTables = new WeakMap<LocalTask, HTMLTableElement>();
+
 export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElement | null {
   const snapshot = local.pdfPagesSnapshot;
   if (!snapshot || !snapshot.files.length) return null;
@@ -818,6 +822,13 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
   tools.append(onlyBadLabel);
   head.append(tools);
   card.append(head);
+  const notice = numberNotices.get(snapshot);
+  if (notice) {
+    const warning = el("div");
+    warning.style.cssText = "padding:8px 14px;color:var(--warn);overflow-wrap:anywhere";
+    warning.textContent = notice;
+    card.append(warning);
+  }
 
   if (!snapshot.actionable) {
     const note = el("p", "ws-note");
@@ -830,6 +841,7 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
   // 扫过整张表才数得出来，所以构建顺序是表在前；最后再按视觉顺序（头→提示→横幅→表）
   // 把节点拼回卡片，构建顺序和视觉顺序不必是同一件事。
   const table = el("table", "tbl");
+  reviewTables.set(local, table);
   const headRow = el("tr");
   const headLabels = [t("页"), snapshot.review_enabled ? t("审核结果") : t("结果"), t("说明"), ""];
   headLabels.forEach((label, i) => {
@@ -1235,6 +1247,13 @@ function buildReviewRow(
 
   const resultCell = el("td");
   resultCell.append(rerunning ? createChip({ label: t("重新生成中"), tone: "tint" }) : reviewResultChip(page, taskStopped, snapshot.review_enabled));
+  const badge = numberBadge(page);
+  if (badge) {
+    const button = createButton({ label: badge + "  ›", size: "mini", disabled: rerunning,
+      onClick: () => openPdfPageCompareModal(surface, taskId, file, page, true) });
+    button.classList.add("scan-badge");
+    resultCell.append(button);
+  }
   row.append(resultCell);
 
   const noteCell = el("td");
@@ -1297,14 +1316,25 @@ function buildReviewRow(
     return row;
   }
 
-  actionsCell.append(
-    buildActionLink(
-      t("查看对比"),
-      oversizeSkipped || rerunning,
-      oversizeSkipped ? oversizeReason : rerunning ? t("该页正在重新生成，请在完成后查看。") : undefined,
-      () => openPdfPageCompareModal(surface, taskId, file, page),
-    ),
+  const compare = buildActionLink(
+    t("查看对比"),
+    oversizeSkipped || rerunning,
+    oversizeSkipped ? oversizeReason : rerunning ? t("该页正在重新生成，请在完成后查看。") : undefined,
+    () => openPdfPageCompareModal(surface, taskId, file, page),
   );
+  if (hasNumbers(page) && !oversizeSkipped && !rerunning) {
+    row.dataset.scanPage = JSON.stringify([taskId, file.relative_path, page.page_number]);
+    compare.tabIndex = 0;
+    compare.setAttribute("role", "button");
+    compare.classList.add("scan-compare");
+    compare.onkeydown = event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        compare.click();
+      }
+    };
+  }
+  actionsCell.append(compare);
   actionsCell.append(document.createTextNode(" · "));
 
   if (snapshot.terminal) {
@@ -1409,7 +1439,7 @@ function buildActionLink(label: string, disabled: boolean, title: string | undef
 
 interface CompareColHandle {
   root: HTMLElement;
-  setImage(url: string): void;
+  setImage(url: string, loaded?: (image: HTMLImageElement) => void): void;
   setError(message: string): void;
   setLoading(): void;
   /** 表头右侧的挂载点：译文栏在这里放「当前版／上一版」切换和「换回这一版」。 */
@@ -1445,7 +1475,7 @@ function buildCompareCol(label: string): CompareColHandle {
       ph.textContent = t("加载中…");
       imgWrap.append(ph);
     },
-    setImage: (url: string) => {
+    setImage: (url: string, loaded) => {
       clear();
       const img = document.createElement("img");
       img.alt = label;
@@ -1455,6 +1485,7 @@ function buildCompareCol(label: string): CompareColHandle {
         err.textContent = t("图片加载失败");
         imgWrap.append(err);
       });
+      if (loaded) img.onload = () => { if (img.isConnected) loaded(img); };
       img.src = url;
       imgWrap.append(img);
     },
@@ -1498,11 +1529,52 @@ function buildVersionToggle(onPick: (kind: "translated" | "previous") => void): 
   };
 }
 
-function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage): void {
+function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage, fromBadge = false): void {
   const wrap = el("div", "pdf-compare");
   const sourceCol = buildCompareCol(t("原文 · 第 {0} 页", page.page_number));
   const translatedCol = buildCompareCol(t("译文 · 第 {0} 页", page.page_number));
   wrap.append(sourceCol.root, translatedCol.root);
+  const key = JSON.stringify([taskId, file.relative_path, page.page_number]);
+  const task = stateOf(surface).task;
+  const findTable = () => task && reviewTables.get(task);
+  const findFilter = () => findTable()?.closest(".pdf-review-card")?.querySelector<HTMLInputElement>(".onlybad input");
+  const findRow = () => findTable()?.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
+  const openerSelector = fromBadge ? ".scan-badge" : ".scan-compare";
+  const opener = findRow()?.querySelector<HTMLElement>(openerSelector);
+  let returnedTo: HTMLElement | undefined;
+  function restoreReviewFocus() {
+    const row = findRow();
+    const table = findTable();
+    if (table) table.tabIndex = -1;
+    const candidates = [opener, row?.querySelector<HTMLElement>(openerSelector),
+      row?.querySelector<HTMLElement>(".scan-compare"), table];
+    for (const target of candidates) {
+      if (!target?.isConnected || !target.getClientRects().length || getComputedStyle(target).visibility !== "visible") continue;
+      target.focus();
+      if (document.activeElement === target) {
+        returnedTo = target;
+        return;
+      }
+    }
+  }
+  const numbers = numberPanel(page, taskId, getClient, entry => {
+    const local = stateOf(surface).task;
+    if (local?.task.task_id !== taskId) return;
+    const current = local.pdfPagesSnapshot?.files.find(f => f.relative_path === entry.file)
+      ?.pages.find(p => p.page_number === entry.page);
+    queueMicrotask(() => {
+      // Esc can precede the save response. Only restore the control that
+      // actually held focus immediately before this render detached it.
+      const active = document.activeElement;
+      const onFilter = active === findFilter();
+      rerender(surface);
+      if (active?.isConnected || document.activeElement !== document.body) return;
+      if (active === returnedTo) restoreReviewFocus();
+      else if (onFilter) findFilter()?.focus();
+    });
+    return current;
+  });
+  if (numbers) wrap.append(numbers.panel);
 
   const objectUrls: string[] = [];
   // 换回成功后要用新快照重开这个弹窗；不先关掉旧的，两层对比弹窗会叠在一起，
@@ -1524,7 +1596,7 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
       const blob = await c.getPdfPageImage(taskId, file.relative_path, page.page_number, kind);
       const url = URL.createObjectURL(blob);
       objectUrls.push(url);
-      col.setImage(url);
+      col.setImage(url, numbers ? img => numbers.image(img, kind === "source") : undefined);
     } catch (error) {
       col.setError(redactedText((error as Error)?.message, t("图片加载失败")));
     }
@@ -1577,10 +1649,13 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
         label: t("关闭"),
         onClick: () => {
           for (const url of objectUrls) URL.revokeObjectURL(url);
+          if (numbers) restoreReviewFocus();
         },
       },
     ],
   });
+
+  numbers?.mount(handle.element);
 
   // 任务还在跑时打开的对比：这一页的译图稍后才出来（或被重新生成），弹窗要自己跟上，
   // 而不是一直停在「该页尚无译文页图」，逼用户关掉再开。
@@ -1767,6 +1842,7 @@ async function loadPdfPagesSnapshot(surface: Surface, taskId: string, options?: 
     const c = await getClient();
     const requestedAt = performance.now();
     const snapshot = await c.getPdfPages(taskId);
+    await loadNumbers(c, taskId, snapshot);
     if (st.task !== local) return false;
     local.pdfPagesSnapshot = snapshot;
     notifyPdfSnapshotWatchers(taskId, snapshot);
