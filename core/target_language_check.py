@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections import Counter
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
+from typing import NamedTuple
 
 from loguru import logger
 
 from core.language_registry import get_target_lang_display
-from core.residual_classifier import NUMBER_TOKEN_PATTERN
 from core.text_language import (
     FOREIGN,
     LATIN_TARGET_LANGS,
@@ -26,78 +25,116 @@ _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
 
 
-_RETRY_NUMBER_RE = re.compile(
-    rf"(?<![\d.,])(?:\d+(?:[.,]\d+)?[eE][+-]?\d+|{NUMBER_TOKEN_PATTERN})"
-)
-_RETRY_MARK_RE = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
-
-
+# Use only unambiguous character substitutions. NFKC would flatten 10⁻³ to
+# subtraction, and case folding would equate megawatts with milliwatts.
 _SYMBOLS = str.maketrans({
-    "−": "-", "٪": "%", "٫": ".", "٬": "'", "⋅": "×", "·": "×", "*": "×",
-    "⁄": "/", "∕": "/", "÷": "/", "∶": ":", "≤": "<=", "≥": ">=",
+    "−": "-", "٪": "%", "٬": "'", "’": "'", "⋅": "×", "·": "×", "*": "×",
+    "⁄": "/", "∕": "/", "∶": ":", "≤": "<=", "≥": ">=",
+    " ": " ", " ": " ", " ": " ",
 })
-_UNIT = re.compile(r"\s*(mm|cm|km|kg|mg|mpa|kpa|gpa|kn|mn|kw|mw|kva|kv|hz|khz|mhz|°c|m)(?![a-z])", re.I)
-_OPERATOR = re.compile(r"[×/^+±∓=<>≠:–—~-][×/^+±∓=<>≠:–—~(\[{-]*")
-_SUFFIX = re.compile(r"(?:\s*[%‰‱])?(?:\s*[)\]}])*")
-_PREFIX = re.compile(r"[([{+±∓%‰‱-]*$")
+_MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
+_NUMBER = re.compile(r"(?:\d+(?:[.,٫' ]\d+)*|[.,٫]\d+)(?:[eE][+-]?\d+)?")
+_GROUPED = re.compile(r"\d{1,3}(?P<group>[.,' ])\d{3}(?:(?P=group)\d{3})*(?:[.,٫]\d+)?")
+# A small, case-sensitive grammar. Unknown units and any gaps in the
+# expression cause review instead of starting a new independent expression.
+_UNIT = r"(?:[YZEPTGMkhdcmµμunpf]?(?:Wh|Hz|Pa|mol|cd|[mgsAKVWLJNΩFTCH])|ft|in|°C)"
+_OPERAND = re.compile(
+    rf"\s*(?P<scale>[%‰‱]?)\s*(?P<unit>{_UNIT}(?:/{_UNIT})*)?(?P<close>(?:\s*\))*)"
+)
+_LINK = re.compile(r"\s*(<=|>=|[×xX÷/+±∓=<>≠:–—~^-])\s*")
+_BEFORE = re.compile(r"(?P<limit><=|>=|[=<>≠])?\s*(?P<open>(?:\(\s*)*)(?P<sign>[+±∓-]?)\s*")
 
 
-def _retry_value(token: str) -> Decimal:
-    """Resolve explicit grouping before comparing, without rounding exponents."""
-    token = re.sub(r"[\s'’]", "", token)
-    # A repeated separator groups thousands. With both styles the last
-    # separator denotes the decimal part. Never give either a second reading.
-    if token.count(".") + token.count(",") > 1:
-        grouping = re.search(r"[.,]", token)
-        assert grouping is not None
-        separator = grouping[0]
-        decimal = "," if separator == "." else r"\."
-        if not re.fullmatch(rf"\d{{1,3}}(?:{re.escape(separator)}\d{{3}})+(?:{decimal}\d+)?", token):
+def _retry_value(raw: str) -> Decimal:
+    """Read a single value only when the separator roles are unambiguous."""
+    mantissa, _, exponent = raw.lower().partition("e")
+    separators = re.findall(r"[^0-9]", mantissa)
+    if len(separators) > 1 or any(c in " '" for c in separators):
+        grouped = _GROUPED.fullmatch(mantissa)
+        if not grouped:
             raise InvalidOperation
-        token = token.replace(separator, "")
-    return Decimal(token.replace(",", "."))
+        group = grouped["group"]
+        if separators[-1] == group and len(mantissa.rsplit(group, 1)[1]) != 3:
+            raise InvalidOperation
+        mantissa = mantissa.replace(group, "")
+    elif re.fullmatch(r"\d{1,3}[.,]\d{3}", mantissa) and int(mantissa[:-4]):
+        # Without locale information 1,500 could be either 1500 or 1.5.
+        raise InvalidOperation
+    mantissa = mantissa.replace(",", ".").replace("٫", ".")
+    return Decimal(mantissa + ("e" + exponent if exponent else ""))
 
 
-def _retry_expressions(text: str) -> Counter[tuple[str | Decimal, ...]]:
-    """Count whole expressions so clauses can move, but operands cannot."""
-    text = unicodedata.normalize("NFKC", _RETRY_MARK_RE.sub(" ", text)).translate(_SYMBOLS)
-    text = re.sub(r"(?<!\d)(?=[.,]\d)", "0", text)
-    result: Counter[tuple[str | Decimal, ...]] = Counter()
-    expression: list[str | Decimal] = []
-    end = 0
-    for match in _RETRY_NUMBER_RE.finditer(text):
-        gap = text[end:match.start()]
-        # A sign following prose belongs to the next quantity, not the
-        # preceding clause. Only join adjacent operands across an operator.
-        compact = re.sub(r"\s+", "", gap)
-        link = re.sub(r"^[xX]", "×", compact)
-        if expression and _OPERATOR.fullmatch(link):
-            expression.append(link)
-        else:
-            if expression:
-                result[tuple(expression)] += 1
-            prefix = _PREFIX.search(compact)
-            expression = [prefix[0] if prefix else ""]
-        end = match.end()
-        unit = _UNIT.match(text, end)
-        if unit:
-            end = unit.end()
-        suffix = _SUFFIX.match(text, end)
-        assert suffix is not None  # Both suffix components are optional.
-        end = suffix.end()
-        closing = re.sub(r"\s+", "", suffix[0])
-        expression.extend((_retry_value(match[0]), unit[1].casefold() if unit else "", closing))
-    if expression:
-        result[tuple(expression)] += 1
-    return result
+class _Quantity(NamedTuple):
+    operator: str
+    limit: str
+    opening: int
+    sign: str
+    value: Decimal  # Exact coefficient and base-ten exponent, without float rounding.
+    scale: str
+    unit: str
+    closing: int
+
+
+def _retry_tokens(text: str) -> list[_Quantity] | None:
+    """Parse the entire numeric tail in order. Never skip an unknown gap."""
+    text = _MARK.sub(" ", text)
+    if any(c.isnumeric() and not c.isdecimal() and not _CJK_RE.fullmatch(c) for c in text):
+        return None
+    text = "".join(
+        str(unicodedata.decimal(c)) if c.isdecimal() else
+        chr(ord(c) - 0xFEE0) if "！" <= c <= "～" else c
+        for c in text
+    ).translate(_SYMBOLS).strip()
+    first = _NUMBER.search(text)
+    if not first:
+        return []
+    # Only discard introductory prose. A symbol before the first value may
+    # be a limit, sign, currency, or other meaningful part of the quantity.
+    prose = re.match(r"[\w\s'’.,。]*", text[:first.start()])
+    pos = prose.end() if prose else 0
+    if pos and text[pos - 1] in ".,_":
+        return None
+    tokens: list[_Quantity] = []
+    depth = 0
+    while pos < len(text):
+        operator = ""
+        if tokens:
+            link = _LINK.match(text, pos)
+            if not link:
+                return None
+            operator = "×" if link[1] in ("x", "X") else link[1]
+            pos = link.end()
+        before = _BEFORE.match(text, pos)
+        if not before:
+            return None
+        number = _NUMBER.match(text, before.end())
+        if not number:
+            return None
+        after = _OPERAND.match(text, number.end())
+        if not after:
+            return None
+        opening = before["open"].count("(")
+        closing = after["close"].count(")")
+        depth += opening - closing
+        if depth < 0:
+            return None
+        tokens.append(_Quantity(
+            operator, before["limit"] or "", opening, before["sign"],
+            _retry_value(number[0]), after["scale"], after["unit"] or "", closing,
+        ))
+        pos = after.end()
+        if text[pos:] in (".", "。", "!", "?"):
+            break
+    return tokens if depth == 0 else None
 
 
 def retry_quantities_match(source: str, translation: str) -> bool:
-    """Require equal signed quantities, units, grouping and arithmetic on retries."""
+    """Only accept complete, equal token lists. Two failed parses never match."""
     try:
-        return _retry_expressions(source) == _retry_expressions(translation)
+        original = _retry_tokens(source)
+        return original is not None and original == _retry_tokens(translation)
     except InvalidOperation:
-        logger.debug("错语重译的数字分组或指数无效，保留初稿复核")
+        logger.debug("错语重译的数字分组或指数无法确认，保留初稿复核")
         return False
 
 
