@@ -15,7 +15,8 @@ from typing import Any
 from loguru import logger
 
 from core.aligned_quality_steps import ServiceQualitySteps, residual_reason
-from core.document_profile import is_context_sensitive
+from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
+from core.document_profile import append_profile, is_context_sensitive
 from core.key_info_check import review_detail
 from core.language_preflight import AUTO_SOURCE_LANG
 from core.mixed_language import (
@@ -31,8 +32,10 @@ from core.mixed_language import (
     translate_mixed_language_texts,
 )
 from core.review_context import contexts_by_block, sent_blocks
+from core.target_language_check import obvious_wrong_sentence, retry_target_language
 from core.translation_core.job import FileJob
 from core.translation_core.rules_memory import final_for_session
+from core.translation_core.rules_qa import deterministic_qa_issues, self_heal_deterministic_qa
 from core.translation_core.rules_units import same_text, unit_label
 from core.translation_core.wording import (
     REASON_KEY_INFO,
@@ -283,6 +286,87 @@ def repair_residuals(job: FileJob) -> None:
         reasons.setdefault(report_item.source_text, REASON_RESIDUAL)
 
 
+_MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
+
+
+def _retry_sentence(job: FileJob, source: str) -> str | None:
+    shell = job.shell
+    target = shell.target_lang
+    index = getattr(job.session, "index", None)
+    # 不带场景候选，只取必须遵守的词条和本文档统一用词。重译不再触发术语引擎的多轮重试。
+    hits = index.scan(source, include_scene=False) if index is not None else []
+    # 单独收取格式标记。新译文被退回时，旧译文和它的标记必须一起保留。
+    marked = job.mark_sources.get(source)
+    engine = shell.service.engine()
+    trial = None
+    if marked:
+        if job.mark_engine is None:
+            return None
+        trial = type(job.mark_engine)(engine, {source: marked})
+
+    def translate(text: str, hint: str) -> str | None:
+        prompt = append_profile(job.prompt, job.profile)
+        if hits:
+            terms = "\n".join(f"{hit.source} = {hit.expected}" for hit in hits)
+            prompt += f"\n固定术语（必须遵守）：\n{terms}"
+        shell.add_api_calls(1)
+        try:
+            result = (trial or engine).translate_batch(
+                [text], target, f"{prompt}\n{hint}", source_lang=shell.source_lang
+            )
+            value = (result or {}).get(text)
+            return value if isinstance(value, str) else None
+        except ApiKeyTemporarilyUnavailableError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - keep the first translation for review
+            logger.warning("错语重译请求失败，保留原译文：{}", type(exc).__name__)
+            return None
+
+    def validate(value: str) -> bool:
+        if trial is not None and source not in trial.marked_translations:
+            return False
+        if Counter(_MARK.findall(source)) != Counter(_MARK.findall(value)):
+            return False
+        if deterministic_qa_issues(source, value, target_lang=target):
+            return False
+        # 新答案只能在能确认术语原样出现时替换旧答案，词形变化不确定时留给人工复核。
+        for hit in hits:
+            expected = re.escape(hit.expected)
+            if not shell.target_lang.startswith(("ja", "zh", "ko")):
+                expected = rf"(?<!\w){expected}(?!\w)"
+            if not hit.expected or not re.search(expected, value, re.IGNORECASE):
+                return False
+        return True
+
+    fixed = retry_target_language(source, target, translate=translate, validate=validate)
+    if fixed and trial is not None and job.mark_engine is not None:
+        job.mark_engine.marked_translations.update(trial.marked_translations)
+        job.mark_engine.partial_translations.pop(source, None)
+        job.mark_engine.outcomes[source] = "ok"
+    return fixed
+
+
+def retry_wrong_language(job: FileJob) -> None:
+    """R6.11：只看普通模型回答（含续译重放的未定稿回答），不动已有定稿和复核项。"""
+    shell = job.shell
+    excluded = {*job.reasons, *job.review_accepted, *job.review_drafts, *job.unfinished}
+    if job.session is not None:
+        excluded.update(job.session.not_applied_texts())
+    for source in job.remaining:
+        if source in excluded or job.origins.get(source) != "model":
+            continue
+        if not obvious_wrong_sentence(source, job.translations[source], shell.target_lang):
+            continue
+        fixed = None if shell.stop_event.is_set() else _retry_sentence(job, source)
+        if fixed:
+            job.translations[source] = fixed
+        else:
+            # 沿用草稿排除路径，整句入库、短词学习、跨文件和续译定稿都不能收下。
+            reason = "译文不是目标语言，未获得通过检查的新译文"
+            job.add_reason(source, reason)
+            job.review_drafts[source] = reason
+
+
 def typography(job: FileJob) -> None:
     """Q7 排印规则（按目标语言，``core.typography_step``）：定稿前把标点和空格归一，不调模型。
 
@@ -315,7 +399,6 @@ def full_review(job: FileJob) -> None:
     """
     from core import full_review_step
     from core.unit_order import UnitOrder
-    from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
     from translator_adapter.labels import normalize_label
 
     shell = job.shell
@@ -414,7 +497,6 @@ def key_info(job: FileJob) -> None:
 
 def deterministic_qa(job: FileJob) -> None:
     """R5.17：统一确定性 QA（数字与小数点守恒、物理单位禁换算、成对括号、条款序号）与最后一轮换强模型自愈。"""
-    from core.translation_core.rules_qa import self_heal_deterministic_qa
 
     shell = job.shell
     service = shell.service

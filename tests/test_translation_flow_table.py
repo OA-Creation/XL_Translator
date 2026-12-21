@@ -15,7 +15,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, env_name
+from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, FILE_TARGET_LANGUAGE_CHECK, env_name
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, TaskFacts, registered_rule
 from core.translation_core.user_flow import COLUMN_KEYS, COLUMNS, HIDDEN, STAGES, cell, flow_table, unlisted_rules
@@ -66,6 +66,10 @@ def test_drawing_qa_has_its_own_switch() -> None:
 
 
 def test_switched_row_follows_its_active_switch() -> None:
+    file_step = _step("R6.11")
+    for enabled in (False, True):
+        with switches(**{FILE_TARGET_LANGUAGE_CHECK: enabled}):
+            assert [c.key for c in COLUMNS if cell(file_step, c)] == (["file", "pdf_text"] if enabled else [])
     step = _step("R6.10")
     with switches(**{CAD_TARGET_LANGUAGE_CHECK: True}):
         assert cell(step, _column("cad")) is True
@@ -162,6 +166,7 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + - +",
             "- 仅译文时 - - - -",
             "- - - + - -",
+            "- - - - - -",
             "+ + + + + +",
             "+ + + + + +",
         ],
@@ -177,7 +182,7 @@ def test_all_format_cells_in_stage_order() -> None:
         ],
     ]
     table = flow_table()
-    assert sum(map(len, expected)) == 42
+    assert sum(map(len, expected)) == 43
     assert [c["key"] for c in table["columns"]] == ["excel", "word", "file", "cad", "pdf_page", "pdf_text"]
     for stage, rows in zip(table["stages"], expected, strict=True):
         for step, row in zip(stage["steps"], rows, strict=True):

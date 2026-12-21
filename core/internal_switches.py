@@ -121,6 +121,8 @@ CAD_LAYER_CONTEXT = "cad_layer_context"
 #: 「统一与复核」的模型核对（core.cad_pair_check，一般每张图 1–2 次请求）。会改译文；批测第 7 批 7b 不变差、
 #: 第六/七/八次全量真图复测通过，2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
 CAD_LAYOUT_UNITS = "cad_layout_units"
+#: 文件流程只重试模型明显译错语种的自然句，待批测。
+FILE_TARGET_LANGUAGE_CHECK = "file_target_language_check"
 #: 译文必须是目标语言（R6.10）：中译法译成了英文这类，带着「必须译成目标语言」重译一次，还不是就列需复核。
 #: 多一次模型请求（只有出问题的那几条）；批测第 7 批 7b 不变差、第六/七/八次全量真图复测通过，
 #: 2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
@@ -169,6 +171,7 @@ _DEFAULTS: dict[str, bool] = {
     CAD_LAYOUT_UNITS: True,
     CAD_TARGET_LANGUAGE_CHECK: True,
     CAD_DETERMINISTIC_QA: False,
+    FILE_TARGET_LANGUAGE_CHECK: False,
     CAD_LAYOUT_CORE: True,
     TM_STANDALONE_CASE: True,
     SUBSCRIPTION_ACCOUNTS_ENABLED: False,
