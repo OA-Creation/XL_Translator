@@ -100,7 +100,7 @@ def _four(value: Cell = YES, **override: Cell) -> dict[str, Cell]:
 
 
 T = Text3
-_AUTO_SOURCE = T("自动识别原文时", "Auto-detect source", "Détection automatique")
+_AUTO_SOURCE = T("自动识别原文时", "Auto-detect source", "Détection automatique de la langue source")
 _CHAT_ONLY = T("仅译文且支持对话", "Translation only with chat", "Traduction seule avec dialogue")
 
 STAGES: tuple[Stage, ...] = (
@@ -126,19 +126,22 @@ STAGES: tuple[Stage, ...] = (
                    "On bilingual drawings, skip text that already has a target-language translation beside it; ask the model when unsure",
                    "Sur les plans bilingues, ignorer le texte déjà accompagné de sa traduction dans la langue cible ; demander au modèle en cas de doute"),
                  ids=("R1.16",),
-                 conditions={"cad": T("原文或译文优先", "Source or translation first", "Original ou traduction en premier")}),
+                 conditions={"cad": T("原文在上或译文在上", "Source on top or Translation on top",
+                                      "Original au-dessus ou Traduction au-dessus")}),
             Step(T("复用相同句子的译文",
                    "Reuse translations of identical sentences",
                    "Réutiliser la traduction des phrases identiques"),
                  static=_all(T("整批文件", "Whole batch", "Tout le lot"),
-                             file=T("整批合格定稿", "Approved results across the batch", "Traductions validées du lot"),
+                             file=T("整批通过检查的定稿", "Final translations that passed checks across the batch",
+                                    "Traductions du lot ayant passé les contrôles"),
                              cad=T("单张图纸内", "Within a drawing", "Dans un plan"),
                              pdf_page=T("单页内", "Within a page", "Dans une page"),
-                             pdf_text=T("同次提取的段落", "Same extraction", "Même extraction"))),  # S4
+                             pdf_text=T("同一批提取的段落", "Across paragraphs extracted together",
+                                        "Entre paragraphes extraits ensemble"))),  # S4
             Step(T("记忆库中已有的整句直接采用", "Reuse whole sentences already in the translation memory",
                    "Reprendre les phrases déjà présentes dans la mémoire de traduction"),
-                 static=_all(YES, cad=T("先查库再辨语种", "Lookup before language detection",
-                                        "Recherche avant détection de la langue"))),  # S7
+                 static=_all(YES, cad=T("请模型确认语种前查库", "Look up before asking the model to confirm the language",
+                                        "Recherche avant confirmation de la langue par le modèle"))),  # S7
             Step(T("中文夹杂西文且译成非中文时，符合条件的内容单独翻译，不查记忆库",
                    "For non-Chinese targets, translate eligible Chinese text mixed with Latin script separately, bypassing memory",
                    "Vers une langue autre que le chinois, traduire à part les passages chinois mêlés de texte latin qui remplissent les critères, sans consulter la mémoire"),
@@ -152,16 +155,17 @@ STAGES: tuple[Stage, ...] = (
           "Envoyer avec chaque lot les informations qui aident à bien traduire."),
         (
             Step(T("开启「自动识别场景」时，抽样生成文档说明",
-                   "With “Detect scenario” on, describe the document from a sample",
-                   "Avec « Détecter le contexte », décrire le document à partir d’un échantillon"),
+                   "With “Auto-detect” on, describe the document from a sample",
+                   "Avec « Détection automatique », décrire le document à partir d’un échantillon"),
                  static=_all(T("整批文件", "Whole batch", "Tout le lot"),
                              file=T("按文件", "Per file", "Par fichier"),
                              cad=T("按图纸", "Per drawing", "Par plan"),
-                             pdf_text=T("按文件或取段", "Per file or extraction", "Par fichier ou extraction"),
+                             pdf_text=T("按文件或同次提取的段落", "Per file or group of paragraphs extracted together",
+                                        "Par fichier ou groupe de paragraphes extraits ensemble"),
                              pdf_page=T("按页", "Per page", "Par page"))),  # S6
             Step(T("「自动识别场景」时，反复出现的词先确定统一译法",
-                   "With “Detect scenario” on, settle one translation for recurring terms first",
-                   "Avec « Détecter le contexte » activé, fixer d'abord une traduction unique des termes récurrents"),
+                   "With “Auto-detect” on, settle one translation for recurring terms first",
+                   "Avec « Détection automatique » activé, fixer d'abord une traduction unique des termes récurrents"),
                  ids=("R7.1",), static={"cad": YES}),  # CAD 在图纸执行器里定
             Step(T("附上本批涉及的记忆库词条和您的补充要求", "Attach the memory entries used in the batch and your extra instructions",
                    "Joindre les entrées de mémoire concernées et vos consignes supplémentaires"),
@@ -181,12 +185,16 @@ STAGES: tuple[Stage, ...] = (
             Step(T("有格式标记时，随文字发送并在译后还原",
                    "Send inline formatting marks with the text when present and restore them afterwards",
                    "Envoyer les balises de mise en forme avec le texte et les rétablir après traduction"),
-                 ids=("R2.1", "R4.5", "R2.2"), static={"word": YES},
+                 ids=("R2.1", "R4.5", "R2.2"),
+                 static={"word": YES, "cad": T("MTEXT 格式占位符", "MTEXT formatting placeholders",
+                                               "Marqueurs de mise en forme MTEXT")},
                  conditions={"file": T("PPT 样式、字幕分条", "Slide styles, subtitle breaks", "Styles des diapositives, découpage des sous-titres")}),
             Step(T("核对受保护的代码、网址、字幕标签或公式，标出改动",
                    "Flag changes to protected code, URLs, subtitle tags or formulas",
                    "Signaler les modifications du code, des URL, des balises de sous-titres ou des formules protégés"),
-                 ids=("R2.3", "R4.4", "R2.3/R5.10"), conditions={"pdf_text": T("主要是公式", "Mainly formulas", "Surtout les formules")}),
+                 ids=("R2.3", "R4.4", "R2.3/R5.10"),
+                 static={"cad": T("控制码", "Control codes", "Codes de commande")},
+                 conditions={"pdf_text": T("主要是公式", "Mainly formulas", "Surtout les formules")}),
         ),
     ),
     Stage(
@@ -213,11 +221,11 @@ STAGES: tuple[Stage, ...] = (
                    "Check for issues such as missing translations, copied text, number mismatches or garbled text, depending on the format",
                    "Selon le format, repérer les traductions absentes, le texte recopié, les écarts de chiffres ou les caractères illisibles"),
                  ids=("R5.8", "R5.9"), static=_all(YES),
-                 conditions={"pdf_page": T("残留原文列复核", "Flag leftover source text",
-                                           "Signaler les passages non traduits")}),  # R5.2
-            Step(T("模型支持对话时，复查可疑译文。数字等硬性要求仍须满足",
-                   "If the model supports chat, ask it to review doubtful translations. Strict checks such as number matching still apply",
-                   "Si le modèle prend en charge le dialogue, lui soumettre les traductions douteuses. Les contrôles stricts, notamment sur les nombres, restent obligatoires"),
+                 conditions={"pdf_page": T("未解决的原文残留列复核", "Flag unresolved source text",
+                                           "Signaler les passages non traduits après vérification")}),  # R5.2
+            Step(T("模型支持对话时可复查未通过规则检查的译文。若模型判定意思一致，仍可采用",
+                   "A chat model can review a translation that failed a rule check. The translation may still be used if the model finds the meaning equivalent",
+                   "Un modèle de dialogue peut revoir une traduction qui a échoué à un contrôle. Elle peut être retenue si le modèle juge le sens équivalent"),
                  static=_all(YES)),  # R5.3
             Step(T("复查时附上前后文", "Include nearby text when reviewing", "Joindre le texte voisin lors de la révision"),
                  ids=("R3.2",), static={"excel": YES, "word": YES}),  # Excel：上下文包（3a）；Word：恢复池
@@ -270,9 +278,9 @@ STAGES: tuple[Stage, ...] = (
         T("整份文件译完后，再统一前后不一致的地方。", "After the whole file is translated, fix inconsistencies.",
           "Une fois tout le fichier traduit, corriger les incohérences."),
         (
-            Step(T("全文审校时分段检查连贯的句子，修正漏句和衔接问题",
-                   "During full review, check groups of sentences for omissions and continuity",
-                   "Lors de la relecture complète, vérifier par groupes de phrases les omissions et les enchaînements"),
+            Step(T("全文审校时分段检查连贯的句子，可修正漏句和衔接问题",
+                   "Full review checks groups of sentences and can correct omissions and breaks in continuity",
+                   "La relecture complète vérifie les phrases par groupes et peut corriger les omissions et les ruptures de sens"),
                  ids=("R7.7",)),
             Step(T("章节标题的写法全篇统一", "Use one style for section headings throughout", "Uniformiser l'écriture des titres de section"),
                  ids=("R7.5",)),
@@ -303,6 +311,8 @@ STAGES: tuple[Stage, ...] = (
                    "Après écriture, rechercher les passages non traduits ou manquants"),
                  ids=("R5.15",),
                  static={"excel": YES, "word": YES,
+                         "pdf_page": T("版式页和部分换路页", "Layout pages and eligible fallback pages",
+                                       "Pages à mise en page complexe et certaines pages traitées en repli"),
                          "cad": T("开启扫描且非双语、非分层", "Scan on, monolingual, no separate layers",
                                   "Analyse activée, sans bilingue ni calques séparés")},
                  conditions={"file": T("检查译文缺失", "Missing translations", "Traductions manquantes"),
@@ -310,13 +320,13 @@ STAGES: tuple[Stage, ...] = (
             Step(T("整句译文存入记忆库，供以后复用", "Save whole-sentence translations to the memory for reuse",
                    "Enregistrer les phrases traduites dans la mémoire pour les réutiliser"),
                  ids=("R9.1",)),
-            Step(T("「自动识别场景」下短词的译法存成记忆库词条", "With “Detect scenario” on, save translations of short terms as memory entries",
-                   "Avec « Détecter le contexte », enregistrer la traduction des termes courts dans la mémoire"),
+            Step(T("「自动识别场景」下短词的译法存成记忆库词条", "With “Auto-detect” on, save translations of short terms as memory entries",
+                   "Avec « Détection automatique », enregistrer la traduction des termes courts dans la mémoire"),
                  ids=("R9.3", "R9.5")),
             Step(T("续译时复用有效记录，部分内容可能重新检查",
                    "Resume using valid records. Some content may be checked again",
                    "Reprendre à partir des données encore valides. Certains passages peuvent être revérifiés"),
-                 static=_all(YES, pdf_page=T("可复用已完成页", "Reuse completed pages", "Réutiliser les pages terminées"))),  # S16
+                 static=_all(YES, pdf_page=T("复用已保存的译文", "Reuse saved text translations", "Réutiliser les traductions enregistrées"))),  # S16
         ),
     ),
 )
@@ -337,17 +347,22 @@ INTRO = Text3(
 )
 NOTE = Text3(
     "PDF 按页选择翻译方式。「PDF 图纸页」指原位替换，「PDF 文字页」指段落重排。部分文字页先尝试原位替换，"
-    "检查未通过时可能换用其他方式。转为 Word 后请看 Word 列。扫描页重绘前的文字清单按图纸页翻译，"
-    "再由图像模型重绘。PDF 页内只写译文，可另生成双语对照文件。",
+    "检查未通过时可能换用其他方式。转为 Word 后请看 Word 列。重绘扫描页时，如有文字清单，按原位替换流程翻译清单。"
+    "无法重绘时，自动模式可改用文字识别（OCR）后原位替换，或保留原页。PDF 使用「仅译文」模式，"
+    "部分原文可能保留，可另生成双语对照文件。",
     "The PDF method is chosen per page. “PDF drawing pages” covers in-place replacement and “PDF text pages” covers "
     "paragraph reflow. Some text pages try in-place replacement first. A failed check may lead to another method. "
-    "For pages converted to Word, see the Word column. Scanned pages use the drawing column for the text list before "
-    "an image model redraws the page. PDF pages show the translation only. A separate bilingual file is available.",
+    "For pages converted to Word, see the Word column. When an image model redraws a scan, any text list is translated "
+    "using the in-place process. If redrawing is unavailable, automatic mode may use OCR and in-place replacement "
+    "or keep the original page. PDF output uses translation-only mode. Some source text may remain. "
+    "A separate bilingual file is available.",
     "La méthode est choisie page par page. « PDF : pages de plans » décrit le remplacement sur place et « PDF : pages de texte » "
     "la remise en page des paragraphes. Certaines pages de texte passent d’abord par le remplacement sur place. "
     "En cas d’échec du contrôle, la méthode peut changer. Après conversion en Word, voir la colonne Word. "
-    "Pour les pages numérisées, la liste des textes suit la colonne des plans avant que le modèle d’image ne redessine "
-    "la page. Les pages PDF ne contiennent que la traduction. Un fichier bilingue séparé est disponible.",
+    "Lorsqu’un modèle d’image redessine une page numérisée, la liste des textes, si elle existe, est traduite selon "
+    "le processus de remplacement sur place. Si la page ne peut pas être redessinée, le mode automatique peut recourir à la "
+    "reconnaissance de caractères (OCR) puis au remplacement sur place, ou conserver la page originale. "
+    "Le PDF utilise le mode « Traduction seule ». Certains passages d’origine peuvent subsister. Un fichier bilingue séparé est disponible.",
 )
 
 

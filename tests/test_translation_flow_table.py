@@ -65,14 +65,14 @@ def test_switched_row_follows_its_active_switch() -> None:
         assert cell(step, _column("cad")) is False
     pair_step = _step("R1.16")
     with switches(**{CAD_LAYOUT_UNITS: True}):
-        assert cell(pair_step, _column("cad")).zh == "原文或译文优先"
+        assert cell(pair_step, _column("cad")).zh == "原文在上或译文在上"
     with switches(**{CAD_LAYOUT_UNITS: False}):
         assert cell(pair_step, _column("cad")) is False
 
 
 def test_dedup_cell_for_file_formats_is_whole_batch() -> None:
     step = next(step for stage in STAGES for step in stage.steps if step.name.zh.startswith("复用相同句子"))
-    assert cell(step, _column("file")).zh == "整批合格定稿"
+    assert cell(step, _column("file")).zh == "整批通过检查的定稿"
     assert cell(step, _column("excel")).zh == "整批文件"
 
 
@@ -84,7 +84,7 @@ def test_pdf_text_column_runs_the_file_flow() -> None:
     assert cell(_step("R9.1"), pdf) is True  # 整句存记忆库
     assert cell(_step("R2.1"), pdf) is True  # 段内格式（BabelDOC 的 <style>）
     assert cell(by_name["记忆库中已有的整句直接采用"], pdf) is True
-    assert cell(by_name["复用相同句子的译文"], pdf).zh == "同次提取的段落"
+    assert cell(by_name["复用相同句子的译文"], pdf).zh == "同一批提取的段落"
     # 登记工序相同。只有明确写了格式差异的格子可以有不同说明。
     for step in rows:
         if step.ids and any(rule.id in step.ids and rule.scope is DedupScope.FILE for rule in REGISTRY):
@@ -124,24 +124,24 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + + +",
             "+ + + + + +",
             "+ + + + + +",
-            "- - - 原文或译文优先 - -",
-            "整批文件 整批文件 整批合格定稿 单张图纸内 单页内 同次提取的段落",
-            "+ + + 先查库再辨语种 + +",
+            "- - - 原文在上或译文在上 - -",
+            "整批文件 整批文件 整批通过检查的定稿 单张图纸内 单页内 同一批提取的段落",
+            "+ + + 请模型确认语种前查库 + +",
             "+ + 仅译文且支持对话 - - 仅译文且支持对话",
         ],
         [
-            "整批文件 整批文件 按文件 按图纸 按页 按文件或取段",
+            "整批文件 整批文件 按文件 按图纸 按页 按文件或同次提取的段落",
             "+ + + + - +",
             "+ + + + 仅词条 +",
             "+ + - - - -",
             "- - - - + -",
             "- - - - + +",
-            "+ + PPT样式、字幕分条 - - +",
-            "- - + - - 主要是公式",
+            "+ + PPT样式、字幕分条 MTEXT格式占位符 - +",
+            "- - + 控制码 - 主要是公式",
         ],
         ["+ + + + + +", "- + - - - -"],
         [
-            "+ + + + 残留原文列复核 +",
+            "+ + + + 未解决的原文残留列复核 +",
             "+ + + + + +",
             "+ + + + - +",
             "自动识别原文时 自动识别原文时 - + - -",
@@ -161,10 +161,10 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + 仅译文 仅译文",
             "+ + - - - -",
             "+ + + + + +",
-            "+ + 检查译文缺失 开启扫描且非双语、非分层 - 另查成品页",
+            "+ + 检查译文缺失 开启扫描且非双语、非分层 版式页和部分换路页 另查成品页",
             "+ + + + - +",
             "+ + + + + +",
-            "+ + + + 可复用已完成页 +",
+            "+ + + + 复用已保存的译文 +",
         ],
     ]
     table = flow_table()
@@ -192,11 +192,15 @@ def test_all_help_text_is_localized() -> None:
         assert set(localized) == {"zh", "en", "fr"}
         assert all(text.strip() for text in localized.values())
     for lang, phrases in {
-        "zh": ("按页", "原位替换", "段落重排", "Word", "重绘", "双语对照"),
-        "en": ("per page", "in-place", "reflow", "Word", "redraws", "bilingual"),
-        "fr": ("page par page", "sur place", "remise en page", "Word", "redessine", "bilingue"),
+        "zh": ("按页", "原位替换", "段落重排", "Word", "重绘", "如有文字清单", "OCR", "保留原页", "仅译文", "双语对照"),
+        "en": ("per page", "in-place", "reflow", "Word", "redraws", "any text list", "OCR", "keep the original page", "translation-only", "bilingual"),
+        "fr": ("page par page", "sur place", "remise en page", "Word", "redessine", "si elle existe", "OCR", "conserver la page originale", "Traduction seule", "bilingue"),
     }.items():
         assert all(phrase in table["note"][lang] for phrase in phrases)
+    review = table["stages"][3]["steps"][1]["name"]
+    assert "仍可采用" in review["zh"]
+    assert "may still be used" in review["en"]
+    assert "peut être retenue" in review["fr"]
 
 
 def test_table_shape() -> None:
