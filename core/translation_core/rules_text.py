@@ -229,10 +229,11 @@ def translate_mixed(
 
 def _adapter_context_blocks(job: FileJob) -> bool:
     # Protocol-v1 adapters opt into context-only blocks. Existing v2 block semantics stay intact.
-    manifest = getattr(getattr(job.shell, "host", None), "manifest", None)
+    shell = getattr(job, "shell", None)
+    manifest = getattr(getattr(shell, "host", None), "manifest", None)
     return bool(
         is_enabled(FILE_ADAPTER_BLOCKS)
-        and (getattr(job.shell, "options", None) or {}).get("_file_context_blocks")
+        and (getattr(shell, "options", None) or {}).get("_file_context_blocks")
         and getattr(manifest, "adapter_api_version", None) == 1
     )
 

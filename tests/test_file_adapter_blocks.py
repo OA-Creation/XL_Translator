@@ -270,6 +270,21 @@ def test_external_v2_review_contexts_are_unchanged() -> None:
     assert job.review_contexts == before
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_review_jobs_without_an_adapter_shell_keep_legacy_contexts(enabled: bool) -> None:
+    job = SimpleNamespace(
+        units=[TextUnit("a", "First paragraph", block="same"),
+               TextUnit("b", "Second paragraph", block="same")],
+        sent={"a": "First paragraph", "b": "Second paragraph"},
+        texts=["First paragraph", "Second paragraph"],
+        review_contexts=None,
+    )
+    with patch.dict("os.environ", {env_name(FILE_ADAPTER_BLOCKS): str(int(enabled))}):
+        review_neighbours(job)  # type: ignore[arg-type]
+    assert "Second paragraph" in job.review_contexts["First paragraph"]
+    assert "First paragraph" in job.review_contexts["Second paragraph"]
+
+
 @pytest.mark.parametrize("version,enabled", [(1, False), (1, True), (2, False), (2, True)])
 def test_full_review_ignores_only_opted_in_v1_metadata(version: int, enabled: bool) -> None:
     blocks = ["a", "b"] if version == 2 or enabled else ["", ""]
