@@ -47,6 +47,7 @@ def test_every_registered_step_has_a_user_facing_line() -> None:
             for text in (step.name.zh, step.name.en, step.name.fr):
                 assert text.strip()
             assert set(step.static) <= set(COLUMN_KEYS)
+            assert set(step.conditions) <= set(COLUMN_KEYS)
 
 
 def test_full_review_row_is_enabled_for_office_and_files() -> None:
@@ -64,14 +65,14 @@ def test_switched_row_follows_its_active_switch() -> None:
         assert cell(step, _column("cad")) is False
     pair_step = _step("R1.16")
     with switches(**{CAD_LAYOUT_UNITS: True}):
-        assert cell(pair_step, _column("cad")) is True
+        assert cell(pair_step, _column("cad")).zh == "原文在上或译文在上"
     with switches(**{CAD_LAYOUT_UNITS: False}):
         assert cell(pair_step, _column("cad")) is False
 
 
 def test_dedup_cell_for_file_formats_is_whole_batch() -> None:
-    step = next(step for stage in STAGES for step in stage.steps if step.name.zh.startswith("相同的句子"))
-    assert cell(step, _column("file")).zh == "整批文件"
+    step = next(step for stage in STAGES for step in stage.steps if step.name.zh.startswith("复用相同句子"))
+    assert cell(step, _column("file")).zh == "整批通过检查的定稿"
     assert cell(step, _column("excel")).zh == "整批文件"
 
 
@@ -83,12 +84,15 @@ def test_pdf_text_column_runs_the_file_flow() -> None:
     assert cell(_step("R9.1"), pdf) is True  # 整句存记忆库
     assert cell(_step("R2.1"), pdf) is True  # 段内格式（BabelDOC 的 <style>）
     assert cell(by_name["记忆库中已有的整句直接采用"], pdf) is True
-    assert cell(by_name["相同的句子只翻译一次，各处译法相同"], pdf).zh == "单个文件内"
-    # 走法相同的登记工序，两列一样
+    assert cell(by_name["复用相同句子的译文"], pdf).zh == "同一批提取的段落"
+    # 登记工序相同。只有明确写了格式差异的格子可以有不同说明。
     for step in rows:
         if step.ids and any(rule.id in step.ids and rule.scope is DedupScope.FILE for rule in REGISTRY):
-            assert cell(step, pdf) == cell(step, files), step.name.zh
-    assert flow_table()["note"]["zh"].startswith("PDF 的文字页由「段落重排组件」取出段落")
+            if {"pdf_text", "file"} & step.conditions.keys():
+                assert bool(cell(step, pdf)) == bool(cell(step, files)), step.name.zh
+            else:
+                assert cell(step, pdf) == cell(step, files), step.name.zh
+    assert flow_table()["note"]["zh"].startswith("PDF 按页选择翻译方式")
 
 
 def test_format_exceptions_and_labels_stay_in_their_column() -> None:
@@ -97,9 +101,9 @@ def test_format_exceptions_and_labels_stay_in_their_column() -> None:
     assert cell(_step("R7.2"), _column("excel")) is False
     assert cell(_step("R7.4"), _column("word")) is True
     assert cell(_step("R7.4"), _column("excel")) is False
-    # 只在仅译文时做的写成「仅译文时」。
+    # 文件的混语分流还要求模型支持对话。
     only = cell(_step("R1.4"), _column("file"))
-    assert not isinstance(only, bool) and only.zh == "仅译文时"
+    assert not isinstance(only, bool) and only.zh == "仅译文且支持对话"
 
 
 def test_document_terms_for_files_is_registered_and_drives_the_executor_condition() -> None:
@@ -109,6 +113,94 @@ def test_document_terms_for_files_is_registered_and_drives_the_executor_conditio
     assert rule.when.holds(smart)
     assert not rule.when.holds(plain)
     assert cell(_step("R7.1"), _column("file")) is True
+
+
+def test_all_format_cells_in_stage_order() -> None:
+    # 每行依次为 Excel、Word、PPT/文本/字幕、CAD、PDF 原位、PDF 重排。
+    # + 和 - 对应勾和横线，其他值逐格核对条件。预期独立于登记表和静态配置。
+    expected = [
+        [
+            "+ + 旧版PPT + - -",
+            "+ + + + + +",
+            "+ + + + + +",
+            "+ + + + + +",
+            "- - - 原文在上或译文在上 - -",
+            "整批文件 整批文件 整批通过检查的定稿 单张图纸内 单页内 同一批提取的段落",
+            "+ + + 请模型确认语种前查库 + +",
+            "+ + 仅译文且支持对话 - - 仅译文且支持对话",
+        ],
+        [
+            "整批文件 整批文件 按文件 按图纸 按页 按文件或同次提取的段落",
+            "+ + + + - +",
+            "+ + + + 仅词条 +",
+            "+ + - - - -",
+            "- - - - + -",
+            "- - - - + +",
+            "+ + PPT样式、字幕分条 MTEXT格式占位符 - +",
+            "- - + 控制码 - 主要是公式",
+        ],
+        ["+ + + + + +", "- + - - - -"],
+        [
+            "+ + + + 未解决的原文残留列复核 +",
+            "+ + + + + +",
+            "+ + + + - +",
+            "自动识别原文时 自动识别原文时 - + - -",
+            "+ + + + - +",
+            "+ + + + + +",
+        ],
+        [
+            "+ + + + + +",
+            "+ + + + - +",
+            "- 仅译文时 - - - -",
+            "- - - + - -",
+            "+ + + + + +",
+            "+ + + + + +",
+        ],
+        ["+ + + - - +", "+ + - - - -", "- + - - - -", "- + - - - -"],
+        [
+            "+ + + + 仅译文 仅译文",
+            "+ + - - - -",
+            "+ + + + + +",
+            "+ + 检查译文缺失 开启扫描且非双语、非分层 版式页和部分换路页 另查成品页",
+            "+ + + + - +",
+            "+ + + + + +",
+            "+ + + + 复用已保存的译文 +",
+        ],
+    ]
+    table = flow_table()
+    assert sum(map(len, expected)) == 41
+    assert [c["key"] for c in table["columns"]] == ["excel", "word", "file", "cad", "pdf_page", "pdf_text"]
+    for stage, rows in zip(table["stages"], expected, strict=True):
+        for step, row in zip(stage["steps"], rows, strict=True):
+            for value, wanted in zip(step["cells"], row.split(), strict=True):
+                if wanted in {"+", "-"}:
+                    assert value == {"state": "yes" if wanted == "+" else "no"}, step["name"]
+                else:
+                    assert value["state"] == "part", step["name"]
+                    assert value["text"]["zh"].replace(" ", "") == wanted, step["name"]
+
+
+def test_all_help_text_is_localized() -> None:
+    table = flow_table()
+    texts = [table["intro"], table["note"], *(column["label"] for column in table["columns"])]
+    for stage in table["stages"]:
+        texts.extend([stage["title"], stage["desc"]])
+        for step in stage["steps"]:
+            texts.append(step["name"])
+            texts.extend(value["text"] for value in step["cells"] if value["state"] == "part")
+    for localized in texts:
+        assert set(localized) == {"zh", "en", "fr"}
+        assert all(text.strip() for text in localized.values())
+    for lang, phrases in {
+        "zh": ("按页", "原位替换", "段落重排", "Word", "重绘", "如有文字清单", "OCR", "保留原页", "仅译文", "双语对照"),
+        "en": ("per page", "in-place", "reflow", "Word", "redraws", "any text list", "OCR", "keep the original page", "translation-only", "bilingual"),
+        "fr": ("page par page", "sur place", "remise en page", "Word", "redessine", "si elle existe", "OCR", "conserver la page originale", "Traduction seule", "bilingue"),
+    }.items():
+        assert all(phrase in table["note"][lang] for phrase in phrases)
+    review = table["stages"][3]["steps"][1]["name"]
+    assert "仍可采用" in review["zh"]
+    assert "may still be used" in review["en"]
+    assert "peut être retenue" in review["fr"]
 
 
 def test_table_shape() -> None:
