@@ -291,23 +291,32 @@ def repair_residuals(job: FileJob) -> None:
 _MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
 
 
+def _normalize_fractions(text: str) -> str:
+    """补齐 .5、,5 的整数位。0.500 只有小数读法，补零避免被当成千分位。"""
+    text = re.sub(r"(?<!\d)(?=[.,]\d)", "0", text)
+    return re.sub(r"(?<!\d)0[.,]\d{3}(?!\d)", lambda match: match.group() + "0", text)
+
+
 def _same_quantities(source: str, value: str) -> bool:
-    """正负数分开按数值双向配对，拒绝增减或改符号，允许小数和千分位本地化。"""
-    def groups(text: str) -> dict[str, list[NumberGroup]]:
-        result: dict[str, list[NumberGroup]] = {"": [], "-": [], "+": [], "±": []}
-        text = _MARK.sub(" ", text).translate(str.maketrans("−－＋", "--+"))
+    """按正负号和百分号分组，双向配对，拒绝数量增减，允许本地化写法。"""
+    def groups(text: str) -> dict[tuple[str, str], list[NumberGroup]]:
+        result: dict[tuple[str, str], list[NumberGroup]] = {}
+        text = _MARK.sub(" ", text).translate(str.maketrans("−－＋％٪", "--+%%"))
         for match in NUMBER_TOKEN_RE.finditer(text):
-            start = match.start()
+            start, end = match.span()
             while start and text[start - 1].isspace():
                 start -= 1
-            sign = text[start - 1] if start else ""
-            result[sign if sign in result else ""].append(number_group_readings(match.group()))
+            while end < len(text) and text[end].isspace():
+                end += 1
+            sign = text[start - 1] if start and text[start - 1] in "+-±" else ""
+            suffix = text[end] if end < len(text) and text[end] in "%‰‱" else ""
+            result.setdefault((sign, suffix), []).append(number_group_readings(match.group()))
         return result
 
     before, after = groups(source), groups(value)
-    return all(
-        not match_number_groups(before[sign], after[sign]) and not match_number_groups(after[sign], before[sign])
-        for sign in before
+    return before.keys() == after.keys() and all(
+        not match_number_groups(before[key], after[key]) and not match_number_groups(after[key], before[key])
+        for key in before
     )
 
 
@@ -325,13 +334,20 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
     marked = job.mark_sources.get(source)
     engine = shell.service.engine()
     trial = None
+    sender = RuleEngine(engine, rules) if rules else engine
     if marked:
         if job.mark_engine is None:
             return None
-        trial = type(job.mark_engine)(engine, {source: marked})
-
-    # 与首轮一样，在最外层遮住用户指定的片段。含保护片段的词条也不能放进提示。
-    sender = RuleEngine(trial or engine, rules) if rules else (trial or engine)
+        if rules and protected:
+            # 先加格式再遮片段，收回时先还原片段再验格式，试译表始终用未遮的纯文本作键。
+            # 格式切开了保护片段，或改变了匹配范围，就不发送。
+            if rules.protected_fragments(marked) != protected or "⟦R" in marked:
+                return None
+            trial = type(job.mark_engine)(sender, {source: marked})
+            sender = trial
+        else:
+            trial = type(job.mark_engine)(engine, {source: marked})
+            sender = RuleEngine(trial, rules) if rules else trial
 
     def translate(text: str, hint: str) -> str | None:
         prompt = append_profile(job.prompt, job.profile)
@@ -363,7 +379,8 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
             return False
         if Counter(_MARK.findall(source)) != Counter(_MARK.findall(value)):
             return False
-        if not _same_quantities(source, value) or deterministic_qa_issues(source, value, target_lang=target):
+        original, candidate = _normalize_fractions(source), _normalize_fractions(value)
+        if not _same_quantities(original, candidate) or deterministic_qa_issues(original, candidate, target_lang=target):
             return False
         # 新答案只能在能确认术语原样出现时替换旧答案，词形变化不确定时留给人工复核。
         for hit in hits:

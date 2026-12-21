@@ -550,3 +550,59 @@ def test_review_brand_writeback(memory, tmp_path, monkeypatch, source, answer):
     sent, _, written, review, _, _ = _review_run(tmp_path, monkeypatch, source, answer, FRENCH, src="zh")
     assert sent == [source]
     assert written == answer and not review
+
+
+@pytest.mark.parametrize("original,retry,valid", [
+    ("5 mm", ".5 mm", False),
+    ("5 mm", ",5 mm", False),
+    (".5 mm", "5 mm", False),
+    (",5 mm", "5 mm", False),
+    ("500 mm", ".500 mm", False),
+    ("12 %", "12", False),
+    ("12", "12 %", False),
+    ("5%", "50%", False),
+    ("5 % and 12", "5 et 12 %", False),
+    ("5 mm", "5 mm", True),
+    ("12 %", "12 %", True),
+    (".5 mm", ",5 mm", True),
+])
+def test_r2_retry_preserves_fraction_and_percent(memory, tmp_path, monkeypatch, original, retry, valid):
+    source = f"Wandstärke {original}"
+    first = f"The thickness of the wall is {original}"
+    second = f"Épaisseur de la paroi {retry}"
+    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second)
+    assert sent == [source, source]
+    assert review != valid
+    if valid:
+        assert written.startswith("Épaisseur") and written == saved and finals == [written]
+    else:
+        assert written == first and saved is None and not finals
+
+
+def test_r2_protected_inline_retry(memory, tmp_path, monkeypatch):
+    source = "ACME Corp <style id='1'>Bauplan</style>"
+    first = "⟦R1⟧ " + ANSWERS[ENGLISH]
+    second = f"⟦R1⟧ <g1>{FRENCH}</g1>"
+    token = reflow.activate(reflow._rules())
+    try:
+        sent, prompts, written, review, _, _ = _review_run(tmp_path, monkeypatch, source, first, second)
+    finally:
+        reflow.deactivate(token)
+    assert sent == ["⟦R1⟧ Bauplan", "⟦R1⟧ <g1>Bauplan</g1>"]
+    assert all("ACME Corp" not in prompt for prompt in prompts)
+    assert not review and written == f"ACME Corp <style id='1'>{FRENCH}</style>"
+    ledger = resume_ledger.load([tmp_path / "review.jsonl"])
+    final, = [rows["ACME Corp Bauplan"] for rows in ledger.finals.values()]
+    assert final[0] == f"ACME Corp {FRENCH}"
+    assert tuple(final[1]) == ("ACME Corp <g1>Bauplan</g1>", f"ACME Corp <g1>{FRENCH}</g1>")
+
+
+def test_r2_split_protected_name_skips_retry(memory, tmp_path, monkeypatch):
+    source = "<style id='1'>ACME</style> Corp Bauplan"
+    token = reflow.activate(reflow._rules())
+    try:
+        sent, _, _, review, _, _ = _review_run(tmp_path, monkeypatch, source, "⟦R1⟧ " + ANSWERS[ENGLISH], FRENCH)
+    finally:
+        reflow.deactivate(token)
+    assert sent == ["⟦R1⟧ Bauplan"]
+    assert review and not resume_ledger.load([tmp_path / "review.jsonl"]).finals
