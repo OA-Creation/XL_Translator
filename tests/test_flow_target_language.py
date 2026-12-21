@@ -24,6 +24,9 @@ from core.translation_core.job import FileJob
 from core.translation_core.pipeline import CoreFlow
 from core.translation_core.rules_memory import final_for_session
 from core.translation_core.rules_text import retry_wrong_language
+from core.translation_core.rules_task import deterministic_qa, retry_wrong_language as retry_office_language
+from core.translation_core.task_flow import TaskCoreFlow
+from core.translation_core.task_job import TaskJob
 from core.word_inline_marks import InlineMarkEngine
 from settings import AppSettings
 from tests import test_drawing_core_cad as cad
@@ -606,3 +609,124 @@ def test_r2_split_protected_name_skips_retry(memory, tmp_path, monkeypatch):
         reflow.deactivate(token)
     assert sent == ["⟦R1⟧ Bauplan"]
     assert review and not resume_ledger.load([tmp_path / "review.jsonl"]).finals
+
+
+@pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
+@pytest.mark.parametrize("success", [False, True])
+def test_office_language_retry(module, success, monkeypatch):
+    monkeypatch.setenv(env_name("task_target_language_check"), "1")
+    if module is excel:
+        case = excel.ExcelCoreFlowTests()
+        monkeypatch.setattr(excel, "SHEET_A", [["名称"], *[[s] for s in ANSWERS]])
+        options = {"rich": True}
+    else:
+        case = word.WordFlowHarness()
+        monkeypatch.setattr(word, "DOC_A", [(s, None) for s in ANSWERS])
+        options = {}
+    original = module._answer
+    replies = iter([ANSWERS[ENGLISH], FRENCH if success else ANSWERS[ENGLISH]])
+
+    def answer(text):
+        return next(replies) if text == ENGLISH else ANSWERS.get(text) or original(text)
+
+    monkeypatch.setattr(module, "_answer", answer)
+    with _isolated(case):
+        result = case._run(run="flow", bilingual=False, smart=False, auto=False, target="fr", **options)
+    batches = [data for kind, data in result["calls"] if kind.startswith("batch")]
+    _check_requests((t for texts, _ in batches for t in texts), retry_kana=module is word, retry_english=True)
+    assert [texts for texts, prompt in batches if "wrong language" in prompt] == [(ENGLISH,)]
+    output = b"".join(data for files in result["outputs"].values() for data in files.values())
+    assert (FRENCH if success else ANSWERS[ENGLISH]).encode() in output
+    assert [row[1] for row in result["memory"] if row[0] == ENGLISH] == ([FRENCH] if success else [])
+    reviews = [issue for issue in result["issues"] if "不是目标语言" in str(issue)]
+    assert len(reviews) == int(not success)
+    if reviews:
+        assert ENGLISH in str(reviews[0])
+        if module is word:
+            assert reviews[0]["location"].startswith("body.paragraph")
+
+
+def _office_job(source, reply):
+    engine = Mock()
+    engine.translate_batch.side_effect = lambda texts, *args, **kwargs: {texts[0]: reply}
+    shell = SimpleNamespace(
+        engine=engine, source_lang="zh", target_lang="fr", stop_event=threading.Event(),
+        runner=SimpleNamespace(_marked_sources={}, _review_accepted_sources=set(), _review_draft_sources={}),
+        kept_out_of_memory=frozenset, record_key_info=Mock(), log=Mock(),
+    )
+    job = TaskJob(shell=shell, texts={source}, prompt="ACME Corp", misses=[source])
+    shell.record_key_info.side_effect = lambda task, issues: task.marks.update(dict.fromkeys(issues, "review"))
+    job.term_session = SimpleNamespace(index=None, not_applied_texts=set, key_info_review={})
+    job.api_translations[source] = job.translations[source] = ANSWERS[ENGLISH]
+    return job
+
+
+@pytest.mark.parametrize("state", [
+    "hit", "resumed", "mark", "review", "accepted", "draft", "term", "stop", "limited", "unscored", "identifier",
+])
+def test_office_skips_existing_decisions(state):
+    source = "A3B12" if state == "identifier" else ENGLISH
+    job = _office_job(source, FRENCH)
+    if state == "hit":
+        job.hits[source] = FRENCH
+    elif state == "resumed":
+        job.resumed[source] = FRENCH
+    elif state == "mark":
+        job.shell.runner._marked_sources[source] = f"<g1>{source}</g1>"
+    elif state == "review":
+        job.marks[source] = "review"
+    elif state == "accepted":
+        job.shell.runner._review_accepted_sources.add(source)
+    elif state == "draft":
+        job.shell.runner._review_draft_sources[source] = "review"
+    elif state == "term":
+        job.term_session.not_applied_texts = lambda: {source}
+    elif state == "stop":
+        job.shell.stop_event.set()
+    elif state == "limited":
+        job.rate_limited.append("limited")
+    elif state == "unscored":
+        job.shell.target_lang = "sv"
+    retry_office_language(job)
+    job.shell.engine.translate_batch.assert_not_called()
+    assert (source in job.term_session.key_info_review) == (state in {"stop", "limited"})
+
+
+@pytest.mark.parametrize("original,retry,valid", [
+    ("5", "-5", False), ("−5", "5", False), ("5%", "5", False), ("5％", "5 %", True),
+    (".5", "5", False), ("．5", "5", False), ("，5", "5", False), ("5", "．5", False),
+    ("5", "，5", False), ("5", "５", True), ("12.5", "12,5", True), ("5", "5 et 5", False),
+    (".5", "0,5", False), ("0.5", ",5", False),
+])
+@pytest.mark.parametrize("protected", [False, True])
+def test_office_checks_actual_numeric_pair(original, retry, valid, protected):
+    prefix = "ACME Corp " if protected else ""
+    source = f"{prefix}壁厚 {original} mm"
+    reply = f"{FRENCH} {retry} mm"
+    job = _office_job(source, ("⟦R1⟧ " if protected else "") + reply)
+    token = reflow.activate(reflow._rules() if protected else None)
+    try:
+        retry_office_language(job)
+        deterministic_qa(job)
+        writer = Mock()
+        TaskCoreFlow(job.shell, resume_writer=writer)._record_finals(job)
+        assert writer.finals.called == valid
+    finally:
+        reflow.deactivate(token)
+    send = job.shell.engine.translate_batch
+    send.assert_called_once()
+    if protected:
+        assert "ACME Corp" not in str(send.call_args)
+        assert send.call_args.args[0] == [f"⟦R1⟧ 壁厚 {original} mm"]
+    assert job.translations[source] == (prefix + reply if valid else ANSWERS[ENGLISH])
+    assert (source in job.term_session.key_info_review) != valid
+
+
+@pytest.mark.parametrize("term", ["PVC", "pvc", "", "PVC <g1>"])
+def test_office_checks_fixed_term_and_inline_marks(term):
+    source = "管材" + ENGLISH
+    job = _office_job(source, FRENCH + " " + term)
+    job.term_session.index = TermIndex([TermEntry(1, "管材", "PVC", "zh-fr", usage=USAGE_ALWAYS, origin="manual")])
+    retry_office_language(job)
+    assert (job.translations[source] == FRENCH + " PVC") == (term == "PVC")
+    assert (source in job.term_session.key_info_review) == (term != "PVC")

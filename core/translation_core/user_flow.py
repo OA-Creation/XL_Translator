@@ -277,7 +277,7 @@ STAGES: tuple[Stage, ...] = (
             Step(T("模型明显译错语种的句子重译一次，新译文未通过检查时保留原译文并标为需复核",
                    "Retry sentences clearly translated into the wrong language once. If checks fail, keep the first translation and flag it for review",
                    "Retraduire une fois les phrases manifestement traduites dans la mauvaise langue. En cas d’échec des contrôles, conserver la première traduction et la signaler pour révision"),
-                 ids=("R6.11",)),
+                 ids=("R6.11", "R6.12")),
             Step(T("目标为繁体中文时，把简体字改为繁体", "Convert Simplified characters when the target is Traditional Chinese",
                    "Convertir les caractères simplifiés quand la cible est le chinois traditionnel"),
                  static=_all(YES)),  # R6.5（引擎层共用）

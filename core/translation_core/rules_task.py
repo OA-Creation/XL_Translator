@@ -10,6 +10,9 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -17,9 +20,12 @@ from typing import Any
 from loguru import logger
 
 from config import REVIEW_MARK_TERM_NOT_APPLIED
+from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
 from core.context_pack import with_context_note
 from core.document_terms import make_term_picker
+from core.key_info_check import KeyInfoIssue
 from core.mixed_language import MIXED_MARK_UNRESOLVED, split_mixed_language_sources
+from core.residual_classifier import NUMBER_TOKEN_RE
 from core.residual_pipeline import ResidualPassResult, ResidualUnitReport, run_residual_pass
 from core.residual_repair import (
     DEFAULT_REPAIR_BREAKER_THRESHOLD,
@@ -27,8 +33,11 @@ from core.residual_repair import (
     REPAIR_METHOD_LABELS,
     run_repair_ladder,
 )
+from core.target_language_check import obvious_wrong_sentence, retry_target_language
+from core.translation_core.rules_qa import deterministic_qa_issues
 from core.translation_core.task_job import TaskJob
 from core.unit_order import with_order_note
+from core.user_rules.session import MAX_SCAN_CHARS, PROTECT_HINT, current as current_rules
 from engines.base_engine import engine_supports_chat
 
 # ── ① 去重后的原文：走不走专门通道 ─────────────────────────────────────────
@@ -247,6 +256,127 @@ def typography(job: TaskJob) -> None:
     job.shell.typography(job)
 
 
+_INLINE_MARK = re.compile(r"⟦|<\s*/?\s*[gx]\s*\d+\s*/?\s*>", re.I)
+
+
+def _quantities(text: str) -> Counter[tuple[str, str, str]]:
+    """保守比较每个数的符号、数值和比例单位，先统一全角字符再识别省略的零。"""
+    text = unicodedata.normalize("NFKC", text).replace("−", "-").replace("٪", "%")
+    text = re.sub(r"(?<!\d)(?=[.,]\d)", "0", text)
+    quantities = Counter()
+    for match in NUMBER_TOKEN_RE.finditer(text):
+        start, end = match.span()
+        while start and text[start - 1].isspace():
+            start -= 1
+        while end < len(text) and text[end].isspace():
+            end += 1
+        sign = text[start - 1] if start and text[start - 1] in "+-±" else ""
+        suffix = text[end] if end < len(text) and text[end] in "%‰‱" else ""
+        number = re.sub(r"\s", "", match.group()).replace(",", ".")
+        quantities[sign, number, suffix] += 1
+    return quantities
+
+
+def _retry_sentence(job: TaskJob, source: str) -> str | None:
+    shell = job.shell
+    target = shell.target_lang
+    rules = current_rules()
+    if rules and (len(source) > MAX_SCAN_CHARS or rules.keeps_source(source)):
+        return None
+    index = job.term_session.index
+    hits = index.scan(source, include_scene=False) if index is not None else []
+
+    def translate(text: str, hint: str) -> str | None:
+        # 不重走批量术语重试。提示中也可能有保护片段（文档说明、术语、用户要求）。
+        masked, fragments = rules.mask(text) if rules else (text, [])
+        lines = [job.prompt, *(f"{hit.source} = {hit.expected}" for hit in hits)]
+        if rules:
+            lines.extend(rules.requirements_for([text]))
+            if fragments:
+                lines.append(PROTECT_HINT)
+        prompt = "\n".join([*lines, hint])
+        if rules:
+            if len(prompt) > MAX_SCAN_CHARS:
+                return None
+            for fragment in rules.protected_fragments(prompt):
+                prompt = prompt.replace(fragment, "…")
+            if any(part in masked or part in prompt for part in rules.protected_fragments(text)):
+                return None
+        if shell.stop_event.is_set():
+            return None
+        job.api_call_count += 1
+        try:
+            result = shell.engine.translate_batch([masked], target, prompt, source_lang=shell.source_lang)
+            value = (result or {}).get(masked)
+            if not isinstance(value, str):
+                return None
+            return rules.unmask(value, fragments) if rules else value
+        except ApiKeyTemporarilyUnavailableError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 请求失败保留原稿，交给人工复核
+            logger.warning("错语重译请求失败，保留原译文：{}", type(exc).__name__)
+            return None
+
+    def validate(value: str) -> bool:
+        if _INLINE_MARK.search(value) or _quantities(source) != _quantities(value):
+            return False
+        # 按定稿核对实际会看到的原文和译文再验一次，避免触发另一轮未遮盖的数字修复。
+        if deterministic_qa_issues(source, value, target_lang=target):
+            return False
+        if rules and (rules.verify_protected({source: value}) or rules.check(source, value)):
+            return False
+        return all(hit.applied(value, target) is True for hit in hits)
+
+    return retry_target_language(source, target, translate=translate, validate=validate)
+
+
+def _reviewed_sources(job: TaskJob) -> set[str]:
+    reviewed = set(job.shell.kept_out_of_memory())
+    runner = getattr(job.shell, "runner", None)
+    reviewed.update(getattr(runner, "_review_accepted_sources", ()) or ())
+    reviewed.update(getattr(runner, "_review_draft_sources", ()) or ())
+    return reviewed
+
+
+def retry_wrong_language(job: TaskJob) -> None:
+    """R6.12：全文改写结束后只查本次普通模型回答，段内格式和已有复核结论不动。"""
+    shell = job.shell
+    runner = getattr(shell, "runner", None)
+    skip = _reviewed_sources(job)
+    skip.update(getattr(runner, "_marked_sources", ()))
+    skip.update(getattr(shell, "already_target_sources", ()))
+    skip.update(getattr(shell, "identity_fallback_sources", ()))
+    skip.update(job.term_session.not_applied_texts())
+    skip.update(job.term_session.key_info_review)
+    failed: dict[str, list[KeyInfoIssue]] = {}
+    reason = "译文不是目标语言，未获得通过检查的新译文"
+    for source in job.misses:
+        if source not in job.api_translations or source in job.hits or source in job.resumed:
+            continue
+        value = job.translations.get(source)
+        if not value or source in skip or source in job.marks or _INLINE_MARK.search(source) or _INLINE_MARK.search(value):
+            continue
+        if re.fullmatch(r"[a-zA-Z0-9_.:/@\-]+", source.strip()):
+            continue
+        if not obvious_wrong_sentence(source, value, shell.target_lang):
+            continue
+        fixed = None if job.rate_limited or shell.stop_event.is_set() else _retry_sentence(job, source)
+        if fixed:
+            job.translations[source] = fixed
+        else:
+            failed[source] = [KeyInfoIssue("wrong_language", reason)]
+    if failed:
+        # 同时拦下整句、场景短词和续译定稿。沿用格子汇总和逐段定位，替换默认的证件号提示。
+        job.term_session.key_info_review.update(failed)
+        start = len(job.issues)
+        shell.record_key_info(job, failed)
+        for issue in job.issues[start:]:
+            if "problem" in issue:
+                issue["problem"] = "译文不是目标语言"
+            if "message" in issue:
+                issue["message"] = f"{len(failed)} 条{reason}，请对照原文核对。"
+
+
 def key_info(job: TaskJob) -> None:
     """R5.12：放在所有改写之后、存记忆库之前；先执行统一确定性 QA 自愈，再核对证件号/日期/人名。
 
@@ -261,7 +391,6 @@ def key_info(job: TaskJob) -> None:
 
 def deterministic_qa(job: TaskJob) -> None:
     """R5.17：统一确定性 QA（数字与小数点守恒、物理单位禁换算、成对括号、条款序号）与最后一轮换强模型自愈。"""
-    from core.key_info_check import KeyInfoIssue
     from core.strong_retry import strong_retry_for
     from core.translation_core.rules_qa import self_heal_deterministic_qa
 
@@ -270,11 +399,7 @@ def deterministic_qa(job: TaskJob) -> None:
         max_attempts = 0
     else:
         max_attempts = 2
-    already_reviewed: set[str] = set(shell.kept_out_of_memory())
-    runner = getattr(shell, "runner", None)
-    if runner is not None:
-        already_reviewed.update(getattr(runner, "_review_accepted_sources", ()) or ())
-        already_reviewed.update(getattr(runner, "_review_draft_sources", ()) or ())
+    already_reviewed = _reviewed_sources(job)
     pairs = {
         text: value
         for text, value in job.translations.items()
