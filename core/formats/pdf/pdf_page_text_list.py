@@ -26,6 +26,7 @@ PdfPageTextListMixin 由 PdfImageTranslationRunner 用；用到的 core.pdf_imag
 from __future__ import annotations
 
 import html
+import math
 import json
 import re
 import shutil
@@ -264,6 +265,8 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
                                         row["display_box"] = box
                                         if numbers and pdfium.raw.FPDFText_GetTextRenderMode(textpage, match[0]) == 3:
                                             row["scan_size"] = tuple(v * READ_DPI / 72 for v in page.get_size())
+                                            angle = pdfium.raw.FPDFText_GetCharAngle(textpage, match[0])
+                                            row["display_rotation"] = (round(math.degrees(angle) / 90) * 90 - page.get_rotation()) % 360
                                         start = match[0] + match[1]
                                         break
                             finally:

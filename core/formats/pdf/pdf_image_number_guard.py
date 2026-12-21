@@ -1061,6 +1061,7 @@ class PageTextCheckContext:
     translation_pairs: list[tuple[str, str]] = field(default_factory=list)
     source_boxes: list[dict[str, Any]] = field(default_factory=list)
     source_box_page_size: tuple[float, float] = (0.0, 0.0)
+    number_readings: dict[str, tuple[list[dict], tuple[int, int]]] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True)

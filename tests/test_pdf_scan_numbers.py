@@ -1,5 +1,14 @@
 """The scan-number review is local and independent of page regeneration."""
+import json
+from pathlib import Path
 from types import SimpleNamespace
+from PIL import Image
+from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext
+from core.formats.pdf.pdf_scan_numbers import remember_output
+from core.formats.pdf.pdf_vector.extract import native_rows
+from tests import test_pdf_image_redraw_retries as retries
+from tests import test_pdf_image_ocr_patch as patches
+from tests import test_pdf_image_translation as pipeline
 from unittest.mock import patch
 
 import pymupdf
@@ -52,12 +61,17 @@ def test_distinct_boxes_and_only_recognized_alternatives():
     assert rotated[0]["box"][1] > rotated[2]["box"][1]
 
 
-def test_existing_output_ocr_takes_precedence_over_source_reading():
+def test_existing_output_ocr_takes_precedence_over_source_reading(enabled, tmp_path):
     row = _ocr_row("1.60", (5, 5, 20, 20), decision="write", translation="1.65")
     key = ("a.pdf", 2)
+    image = Image.new("RGB", (100, 100), "white")
+    path = tmp_path / "delivered.png"
+    image.save(path)
+    context = PageTextCheckContext()
+    remember_output(context, image, [dict(row, source_text="1.80")])
     runner = SimpleNamespace(_scan_numbers={key: build_numbers([row], (100, 100))},
-                             _redrawn_ocr_cache={key: ([dict(row, source_text="1.80")], (100, 100))})
-    result = number_page(runner, PdfFileRecord("a", "a.pdf", "a.pdf"), PdfPageRecord(2, "src", translated_image_path="dst"))
+                             _page_text_contexts={key: context})
+    result = number_page(runner, PdfFileRecord("a", "a.pdf", "a.pdf"), PdfPageRecord(2, "src", translated_image_path=str(path)))
     item, = result["items"]
     assert item["current"] == "1.80"
     assert item["alternatives"] == ["1.65", "1.60"]
@@ -159,3 +173,177 @@ def test_pdfium_hidden_layer_uses_line_boxes_without_page_key_info(enabled, tmp_
     rows = text_list.text_layer_rows(source, 0)
     size = rows[0]["scan_size"]
     assert [i["current"] for i in build_numbers(rows, size)] == ["1.60", "30"]
+
+
+def test_disabled_routes_match_missing_route_before_validation(monkeypatch):
+    monkeypatch.delenv(env_name(SCAN_NUMBER_CONFIRM), raising=False)
+    with client() as api:
+        url = f"/api/tasks/{TASK}/pdf-pages/numbers"
+        assert api.get(url).status_code == 404
+        for action in ("choose", "confirm"):
+            for payload in ({}, {**PAGE, "kind": "unsure", "item_id": 1}):
+                assert api.post(f"{url}/{action}", json=payload).status_code == 404
+        assert not any("/pdf-pages/numbers" in url for url in api.get("/openapi.json").json()["paths"])
+
+
+def test_earlier_winner_keeps_its_own_ocr(enabled, request):
+    helper = retries.RunnerGenerationRetryIntegrationTests()
+    request.addfinalizer(helper.doCleanups)
+    size = (1000, 1400)
+    better = [_ocr_row("发票编号：26161008573", (100, 200, 480, 230)),
+              _ocr_row("重量：22735 KG", (100, 320, 380, 350)),
+              _ocr_row("999999", (600, 800, 700, 830))]
+    worse = [_ocr_row("发票编号：88888888", (100, 200, 460, 230)), _ocr_row("重量：99999 KG", (100, 320, 360, 350))]
+    winner = retries._solid_page_png(size, (238, 242, 238))
+    rejected = retries._solid_page_png(size, (244, 244, 244))
+    calls, page, _, runner, source = helper._run_mixed_redraw_sequence(
+        outcomes=[winner, rejected, rejected], rows_by_luma=[(243, worse), (0, better)])
+    assert len(calls) == 3
+    key = (str(source), 2)
+    assert "88888888" in runner._redrawn_ocr_cache[key][0][0]["source_text"]
+    record = PdfFileRecord("invoice", str(source), source.name)
+    runner._scan_numbers = {key: build_numbers(worse, size)}
+    result = number_page(runner, record, page)
+    assert [i["current"] for i in result["items"]] == ["26161008573", "22735"]
+    # Replacement with unknown pixels cannot inherit even the previous winner's reading.
+    Image.new("RGB", size, "red").save(page.translated_image_path)
+    assert all("translated_box" not in i for i in number_page(runner, record, page)["items"])
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_both_extractors_locate_rotated_cropped_hidden_numbers(enabled, tmp_path, rotation):
+    pdf = tmp_path / "crop.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=550, height=760)
+        page.insert_text((105, 160), "11 99", fontsize=21, render_mode=3)
+        page.set_cropbox(pymupdf.Rect(60, 80, 470, 710))
+        page.set_rotation(rotation)
+        doc.save(pdf)
+        boxes = [page.search_for(word)[0] * page.rotation_matrix for word in ("11", "99")]
+        size = (page.rect.width, page.rect.height)
+        rows = [dict(row, invisible_text=True) for row in native_rows(page, 72)]
+    fallback = text_list.text_layer_rows(pdf, 0)
+    for items in [build_numbers(rows, size), build_numbers(fallback, fallback[0]["scan_size"])]:
+        assert [i["current"] for i in items] == ["11", "99"]
+        for item, box in zip(items, boxes):
+            x, y, r, b = item["box"]
+            assert ((x+r)/2, (y+b)/2) == pytest.approx(
+                ((box.x0+box.x1)/2/size[0], (box.y0+box.y1)/2/size[1]), abs=.014)
+
+
+def test_missing_middle_and_engineering_separators():
+    items = build_numbers([dict(ROW, source_text="V-028 30", ocr_text="V-028 1.60 30")], (100, 100))
+    assert [i["current"] for i in items] == ["V-028", "1.60", "30"]
+    assert items[1]["unresolved"] and not items[1]["choice"]
+    assert all(not i["alternatives"] for i in items)
+    text = "10x20 mm 10-20 MPa V-028 -1.6 +2"
+    assert [i["current"] for i in build_numbers([_ocr_row(text, (0, 0, 100, 10))], (100, 100))] == [
+        "10", "20", "10", "20", "V-028", "-1.6", "+2"]
+
+
+def test_refresh_reorders_and_removes_without_losing_work(saved):
+    choose(1, "pick", "V-028")
+    choose(2, "typed", "1.60")
+    choose(3, "unsure")
+    choices.confirm_page(TASK, **PAGE)
+    assert choices.changed_pages(TASK)
+    old = saved[0]["items"]
+    updated = [{**old[2], "id": 1}, {**old[1], "current": "1.60"}, {**old[0], "id": 3}]
+    choices.save_numbers(TASK, [{**saved[0], "items": updated}, {**saved[1], "page": 3}])
+    result = choices.list_numbers(TASK)
+    page, added = result["pages"]
+    assert added["page"] == 3 and not page["confirmed"] and not choices.changed_pages(TASK)
+    assert [i["choice"] and i["choice"]["kind"] for i in page["items"]] == ["unsure", None, "pick"]
+    backup, = task_dir(TASK).glob("*.bak")
+    assert str(backup) in result["recovery"][0]
+    assert json.loads(backup.read_bytes())["pages"][0]["items"][1]["choice"]["value"] == "1.60"
+    choices.save_numbers(TASK, [])
+    assert not choices.list_numbers(TASK)["pages"] and not choices.changed_pages(TASK)
+
+
+@pytest.mark.parametrize("bad", [b'{', b'{"version":1,"pages":[{}]}', b'{"version":12,"pages":[]}'])
+def test_damage_backup_rebuild_and_recovery_notice(saved, bad):
+    path = task_dir(TASK) / "scan-numbers.json"
+    path.write_bytes(bad)
+    with client() as api:
+        result = api.get(f"/api/tasks/{TASK}/pdf-pages/numbers").json()
+    backup, = path.parent.glob("*.bak")
+    assert str(backup) in result["recovery"][0] and backup.read_bytes() == bad
+    choices.save_numbers(TASK, saved)
+    choose(1, "pick", "V-028")
+    assert choices.list_numbers(TASK)["pages"][0]["pending"] == 2
+
+
+def test_old_file_preserves_choices_and_atomic_failure_leaves_bytes(saved):
+    choose(1, "typed", "V-123")
+    path = task_dir(TASK) / "scan-numbers.json"
+    data = json.loads(path.read_bytes())
+    data["version"] = 0
+    path.write_text(json.dumps(data))
+    assert choices.list_numbers(TASK)["pages"][0]["items"][0]["choice"]["value"] == "V-123"
+    before = path.read_bytes()
+    assert json.loads(before)["version"] == 1
+    with patch("os.replace", side_effect=OSError("disk full")), pytest.raises(OSError):
+        choose(1, "clear")
+    assert path.read_bytes() == before
+    with patch.object(Path, "read_bytes", side_effect=PermissionError("temporarily unavailable")):
+        with pytest.raises(PermissionError):
+            choices.save_numbers(TASK, saved)
+        with client() as api:
+            assert api.get(f"/api/tasks/{TASK}/pdf-pages/numbers").status_code == 503
+    assert path.read_bytes() == before
+
+
+def test_finished_rerun_and_restore_refresh_snapshot(enabled, tmp_path):
+    source = tmp_path / "a.pdf"
+    Image.new("RGB", (1224, 1584), "white").save(source, format="PDF", resolution=144)
+    image_client = pipeline._FakeImageClient(pipeline._png_bytes(1224, 1584))
+    runner = _runner(tmp_path, source, image_client=image_client)
+    with patch("core.model_roles.get_key", return_value="secret"):
+        runner._run()
+        prepared, = runner._prepared_files
+        record = prepared.record
+        key = (record.source_path, 1)
+        runner._scan_numbers = {key: build_numbers([ROW], (100, 100))}
+        pdf_ledger.save(runner, task_id=TASK, state="done", result={})
+        initial, = choices.list_numbers(TASK)["pages"]
+        args = {"file": record.relative_path, "page": 1}
+        for i in range(1, 4):
+            choices.choose_number(TASK, **args, item_id=i, kind="unsure")
+        choices.confirm_page(TASK, **args)
+        image_client.image_bytes = pipeline._png_bytes(1224, 1584, "red")
+        runner._execute_page_rerun(prepared, 1, None, None)
+        redrawn, = choices.list_numbers(TASK)["pages"]
+        assert not redrawn["confirmed"] and redrawn["image"] != initial["image"]
+        choices.confirm_page(TASK, **args)
+        runner.restore_previous_page(relative_path=record.relative_path, page_number=1)
+        restored, = choices.list_numbers(TASK)["pages"]
+        assert not restored["confirmed"] and restored["image"] == initial["image"]
+
+
+def test_recheck_after_patch_is_bound_to_patched_pixels(enabled, tmp_path):
+    size = (1200, 1600)
+    good, bad = "Weight: 22735 KG", "Weight: 22738 KG"
+    paths = [tmp_path / name for name in ("src.png", "redrawn.png", "delivered.png")]
+    boxes = []
+    for path, text in zip(paths, (good, bad)):
+        image, text_boxes = patches._draw_text_page(size, [(text, 80, 300, (25, 25, 25), 30)])
+        image.save(path)
+        boxes.append(text_boxes[text])
+    sequence = iter([(good, boxes[0]), (bad, boxes[1]), (good, boxes[1])])
+
+    def fake_ocr(gray, *args, **kwargs):
+        text, box = next(sequence)
+        return [_ocr_row(text, tuple(v * gray.size[i % 2] / size[i % 2] for i, v in enumerate(box)))]
+
+    context = PageTextCheckContext(source_texts=[good], approved_targets=[good], has_ocr_source=True)
+    remember_output(context, paths[1].read_bytes(), [_ocr_row(bad, boxes[1])])
+    result = patches.replace_mismatched_regions_by_ocr(*paths, ocr_reader=fake_ocr, check_ctx=context)
+    assert result.replaced_count == 1 and result.recheck_passed
+    assert len(context.number_readings) == 2
+    key = ("a.pdf", 2)
+    runner = SimpleNamespace(_scan_numbers={key: build_numbers([_ocr_row(bad, boxes[1])], size)},
+                             _page_text_contexts={key: context})
+    page = PdfPageRecord(2, str(paths[0]), translated_image_path=str(paths[2]))
+    item, = number_page(runner, PdfFileRecord("a", "a.pdf", "a.pdf"), page)["items"]
+    assert item["current"] == "22735"

@@ -21,6 +21,7 @@ from config import DEFAULT_OUTPUT_MODE
 import json
 import time
 from collections.abc import Callable, Mapping
+from functools import partial
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -817,6 +818,7 @@ def _save(
 ) -> Path | None:
     prepared_files = list(getattr(runner, "_prepared_files", None) or ())
     if not prepared_files:
+        save_numbers(task_id, [])
         return None
 
     settings = getattr(runner, "_settings", None)
@@ -992,7 +994,9 @@ def _save(
             replay_files[fkey] = rfile_entry
 
     try:
-        save_numbers(task_id, number_pages)
+        if collect_numbers:
+            runner._save_number_pages = partial(save_numbers, task_id)
+            save_numbers(task_id, number_pages)
     except (OSError, ValueError) as exc:
         logger.warning(f"[PDF] 数字确认记录保存失败：{exc!r}")
 

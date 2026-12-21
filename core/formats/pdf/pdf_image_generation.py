@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
+from core.formats.pdf.pdf_scan_numbers import remember_output
 from core.formats.pdf.pdf_image_number_guard import (
     PDF_QC_INVENTED_TEXT,
     PDF_QC_NUMBER_MISMATCH,
@@ -1027,6 +1028,7 @@ class PdfImageGenerationMixin:
             output_texts: list[str] | None = None
         else:
             rows, orig_size = ocr_res
+            remember_output(check_ctx, image_bytes, rows)
             if cache_key is not None:
                 cache_map: dict[tuple[str, int], tuple[list[dict[str, Any]], tuple[int, int]]] = (
                     self.__dict__.setdefault("_redrawn_ocr_cache", {})
