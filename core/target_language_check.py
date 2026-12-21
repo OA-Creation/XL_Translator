@@ -38,8 +38,15 @@ _GROUPED = re.compile(r"\d{1,3}(?P<group>[.,' ])\d{3}(?:(?P=group)\d{3})*(?:[.,�
 # A small, case-sensitive grammar. Unknown units and any gaps in the
 # expression cause review instead of starting a new independent expression.
 _UNIT = r"(?:[YZEPTGMkhdcmµμunpf]?(?:Wh|Hz|Pa|mol|cd|[mgsAKVWLJNΩFTCH])|ft|in|°C)"
+# Preserve ISO-shaped codes literally, including unfamiliar currencies. Other
+# symbols are rejected by the complete-tail check. Do not fold unit case.
+_CURRENCY = r"(?:[A-Z]{3}|[$€£¥₹₩₽₺₫₪₱฿₦₴₡₲₵₸₭₮₨₼₾¢])"
+_PREFIX = re.compile(rf"(?<![a-zA-Z])(?:{_CURRENCY}|{_UNIT}|(?i:max|min)\.?)\s*(?=[+±∓-]?\s*$)")
+_MIXED = re.compile(r"(\d+) +(\d+)\s*/\s*(\d+)")
+_VULGAR = re.compile("[¼½¾⅐-⅞]")
 _OPERAND = re.compile(
-    rf"\s*(?P<scale>[%‰‱]?)\s*(?P<unit>{_UNIT}(?:/{_UNIT})*)?(?P<close>(?:\s*\))*)"
+    rf"(?P<factorial>!?)\s*(?P<scale>[%‰‱]?)\s*"
+    rf"(?P<unit>{_CURRENCY}|{_UNIT}(?:/{_UNIT})*)?(?P<close>(?:\s*\))*)"
 )
 _LINK = re.compile(r"\s*(<=|>=|[×xX÷/+±∓=<>≠:–—~^-])\s*")
 _BEFORE = re.compile(r"(?P<limit><=|>=|[=<>≠])?\s*(?P<open>(?:\(\s*)*)(?P<sign>[+±∓-]?)\s*")
@@ -69,7 +76,10 @@ class _Quantity(NamedTuple):
     limit: str
     opening: int
     sign: str
-    value: Decimal  # Exact coefficient and base-ten exponent, without float rounding.
+    prefix: str
+    value: Decimal
+    fraction: tuple[int, int] | None
+    factorial: str
     scale: str
     unit: str
     closing: int
@@ -78,6 +88,9 @@ class _Quantity(NamedTuple):
 def _retry_tokens(text: str) -> list[_Quantity] | None:
     """Parse the entire numeric tail in order. Never skip an unknown gap."""
     text = _MARK.sub(" ", text)
+    # Expand only vulgar fractions. Separating the whole part first prevents
+    # NFKC from turning 1½ into 11/2. Never normalize superscripts here.
+    text = _VULGAR.sub(lambda m: " " + unicodedata.normalize("NFKC", m[0]), text)
     if any(c.isnumeric() and not c.isdecimal() and not _CJK_RE.fullmatch(c) for c in text):
         return None
     text = "".join(
@@ -90,10 +103,18 @@ def _retry_tokens(text: str) -> list[_Quantity] | None:
         return []
     # Only discard introductory prose. A symbol before the first value may
     # be a limit, sign, currency, or other meaningful part of the quantity.
-    prose = re.match(r"[\w\s'’.,。]*", text[:first.start()])
+    prefix = _PREFIX.search(text[:first.start()])
+    prefix_text = prefix[0].strip() if prefix else ""
+    head = text[:prefix.start() if prefix else first.start()]
+    prose = re.match(r"[\w\s'’.,。]*", head)
     pos = prose.end() if prose else 0
     if pos and text[pos - 1] in ".,_":
         return None
+    # Do not swallow a second qualifier as prose (USD $50, USD ≤50).
+    if _PREFIX.search(head[:pos]) or (prefix and pos != len(head)):
+        return None
+    if prefix:
+        pos = prefix.end()
     tokens: list[_Quantity] = []
     depth = 0
     while pos < len(text):
@@ -107,10 +128,26 @@ def _retry_tokens(text: str) -> list[_Quantity] | None:
         before = _BEFORE.match(text, pos)
         if not before:
             return None
-        number = _NUMBER.match(text, before.end())
-        if not number:
-            return None
-        after = _OPERAND.match(text, number.end())
+        mixed = _MIXED.match(text, before.end())
+        fraction = None
+        if mixed:
+            # A three-digit numerator could instead be a thousands group.
+            if len(mixed[2]) >= 3 or len(mixed[3]) > 9:
+                return None
+            fraction = (int(mixed[2]), int(mixed[3]))
+            if not 0 < fraction[0] < fraction[1]:
+                return None
+            value = Decimal(mixed[1])
+            end = mixed.end()
+        else:
+            number = _NUMBER.match(text, before.end())
+            if not number:
+                return None
+            if " " in number[0] and text[number.end():].lstrip().startswith("/"):
+                return None
+            value = _retry_value(number[0])
+            end = number.end()
+        after = _OPERAND.match(text, end)
         if not after:
             return None
         opening = before["open"].count("(")
@@ -120,10 +157,11 @@ def _retry_tokens(text: str) -> list[_Quantity] | None:
             return None
         tokens.append(_Quantity(
             operator, before["limit"] or "", opening, before["sign"],
-            _retry_value(number[0]), after["scale"], after["unit"] or "", closing,
+            prefix_text if not tokens else "", value, fraction, after["factorial"],
+            after["scale"], after["unit"] or "", closing,
         ))
         pos = after.end()
-        if text[pos:] in (".", "。", "!", "?"):
+        if text[pos:] in (".", "。", "?"):
             break
     return tokens if depth == 0 else None
 
