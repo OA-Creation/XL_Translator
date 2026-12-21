@@ -1486,7 +1486,7 @@ def _build_detached_result_patch(
         for key, pages in page_stats_by_file.items() if key in files_by_key
         for pnum, stats in pages.items() if stats.get("route") != ROUTE_BABELDOC
     }
-    by_path = {f.get("path"): key for key, f in files_by_key.items() if f.get("path")}
+    by_path = {str(f.get("path")): key for key, f in files_by_key.items() if f.get("path")}
     by_name = {}
     for key, entry in files_by_key.items():
         name = entry.get("name")
@@ -1579,8 +1579,8 @@ def _build_detached_result_patch(
             if not isinstance(entry, Mapping):
                 continue
             item = dict(entry)
-            key = item.get("file_key") or progress_keys.get(item.get("file_id")) or by_name.get(item.get("name"))
-            lfile = files_by_key.get(key)
+            key = item.get("file_key") or progress_keys.get(str(item.get("file_id") or "")) or by_name.get(item.get("name"))
+            lfile = files_by_key.get(str(key or ""))
             if lfile is not None:
                 out_path = str(lfile.get("output_path") or "")
                 comp_path = str(lfile.get("compressed_output_path") or "")
