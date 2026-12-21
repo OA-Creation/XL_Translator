@@ -19,10 +19,48 @@ from core.internal_switches import FILE_ADAPTER_BLOCKS, FILE_CONTEXT_PACK, env_n
 from core.translation_core.job import FileJob
 from core.translation_core.rules_text import file_context_pack, full_review, review_neighbours
 from core.translation_core.user_flow import COLUMNS, STAGES, Text3, cell
+from tests.test_file_context_pack import (
+    _RecordingEngine,
+    test_unicode_memory_hits_stay_out_of_both_pdf_reflow_requests as _check_pdf_memory,
+)
 from translator_adapter import MODE_TRANSLATION_ONLY, TextUnit, TranslatedUnit
 
 OPTION = "_file_context_blocks"
 FIXTURES = Path(__file__).parent / "fixtures" / "pptx"
+
+
+@pytest.mark.parametrize("mark", ["\u034f", "\ufe0f", "\u0301", "\u115f", "\U000e0100"])
+def test_invisible_marks_cannot_hide_codes_in_file_or_pdf_context(tmp_path: Path, mark: str) -> None:
+    unsafe = f"请输入P{mark}I{mark}N码。"
+    _check_pdf_memory(tmp_path, unsafe)
+    for version, pack in ((1, False), (1, True), (2, True)):
+        job = _job([TextUnit("a", "Far paragraph", block="b"), TextUnit("b", unsafe, block="b"),
+                    TextUnit("c", "Target paragraph", block="b"), TextUnit("d", "Near paragraph", block="b")],
+                   version=version)
+        job.session = SimpleNamespace(hits={"Near paragraph": unsafe})
+        with patch.dict("os.environ", {env_name(FILE_ADAPTER_BLOCKS): "1", env_name(FILE_CONTEXT_PACK): str(int(pack))}):
+            review_neighbours(job)
+            file_context_pack(job)
+        contexts = [job.review_contexts["Target paragraph"]]
+        if pack:
+            engine = _RecordingEngine()
+            job.context_pack.wrap(engine).translate_batch(["Target paragraph"], "zh", job.prompt, source_lang="en")
+            contexts.append(engine.calls[0][1])
+        for context in contexts:
+            assert "Near paragraph" in context
+            assert unsafe not in context and "Far paragraph" not in context
+
+
+@pytest.mark.parametrize("text", ["Ve\u0301rifier les ancrages.", "Vérifier les ancrages.", "تَحَقَّقْ مِنَ الرَّسْمِ."])
+def test_accented_prose_keeps_original_marks_in_neighbours_and_memory(text: str) -> None:
+    job = _job([TextUnit("a", text, block="b"), TextUnit("b", "Target paragraph", block="b"),
+                TextUnit("c", "Known paragraph", block="b")])
+    job.session = SimpleNamespace(hits={"Known paragraph": text})
+    with patch.dict("os.environ", {env_name(FILE_ADAPTER_BLOCKS): "1", env_name(FILE_CONTEXT_PACK): "1"}):
+        review_neighbours(job)
+        file_context_pack(job)
+    for context in (job.review_contexts["Target paragraph"], job.context_pack.block(["Target paragraph"])):
+        assert context.count(text) == 2
 
 
 def _host(name: str) -> InProcessAdapterHost:

@@ -263,7 +263,13 @@ def _safe_context_text(value: object) -> bool:
     # Only the detector sees folded width and IDNA dots. Check the original as well:
     # NFKC turns superscript/subscript letters (e.g. xⁿ) into ordinary letters.
     folded = normalize("NFKC", text)
-    if _CONTEXT_CODE.search(folded.replace("。", ".")) or folded != normalize("NFC", text):
+    # Decompose accents before stripping marks (including CGJ and variation selectors).
+    # Format controls and the four default-ignorable Hangul fillers can also split a code.
+    probe = "".join(
+        char for char in normalize("NFD", folded)
+        if not category(char).startswith(("M", "C")) and char not in "\u115f\u1160\u3164\uffa0"
+    )
+    if not probe or _CONTEXT_CODE.search(probe.replace("。", ".")) or folded != normalize("NFC", text):
         return False
     return bool(text) and all(
         not char.isnumeric()
