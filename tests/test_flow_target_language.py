@@ -375,7 +375,7 @@ def test_failed_retry_keeps_first_answer_out_of_reuse(answer, tmp_path):
     if isinstance(answer, Exception):
         engine.translate_batch.side_effect = answer
     else:
-        engine.translate_batch.return_value = {source: answer}
+        engine.translate_batch.return_value = {ENGLISH + " ⟦Q1⟧ ⟦1⟧": answer.replace("12", "⟦Q1⟧")}
     shell = Mock(target_lang="fr", source_lang="zh", stop_event=threading.Event())
     shell.service.engine.return_value = engine
     job = FileJob(shell, 0, None, tmp_path / "test.txt", [])
@@ -499,8 +499,10 @@ def test_review_quantities(memory, tmp_path, monkeypatch, original, retry, valid
     source = f"Druck {original} mm"
     first = f"{ANSWERS[ENGLISH]} {original} mm"
     second = f"{FRENCH} {retry} mm"
+    if valid:
+        second = second.removesuffix(retry + " mm") + "⟦Q1⟧"
     sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second)
-    assert sent == [source, source]
+    assert sent == [source, "Druck ⟦Q1⟧"]
     assert review != valid
     if valid:
         assert written.startswith(FRENCH)
@@ -577,8 +579,10 @@ def test_r2_retry_preserves_fraction_and_percent(memory, tmp_path, monkeypatch, 
     source = f"Wandstärke {original}"
     first = f"The thickness of the wall is {original}"
     second = f"Épaisseur de la paroi {retry}"
+    if valid:
+        second = second.removesuffix(retry) + "⟦Q1⟧"
     sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second)
-    assert sent == [source, source]
+    assert sent == [source, "Wandstärke ⟦Q1⟧"]
     assert review != valid
     if valid:
         assert written.startswith("Épaisseur") and written == saved and finals == [written]
@@ -707,7 +711,9 @@ def test_office_checks_actual_numeric_pair(original, retry, valid, protected):
     prefix = "ACME Corp " if protected else ""
     source = f"{prefix}壁厚 {original} mm"
     reply = f"{FRENCH} {retry} mm"
-    job = _office_job(source, ("⟦R1⟧ " if protected else "") + reply)
+    candidate = FRENCH + " ⟦Q1⟧" if valid else reply
+    reply = f"{FRENCH} {original} mm"
+    job = _office_job(source, ("⟦R1⟧ " if protected else "") + candidate)
     token = reflow.activate(reflow._rules() if protected else None)
     try:
         retry_office_language(job)
@@ -721,7 +727,7 @@ def test_office_checks_actual_numeric_pair(original, retry, valid, protected):
     send.assert_called_once()
     if protected:
         assert "ACME Corp" not in str(send.call_args)
-        assert send.call_args.args[0] == [f"⟦R1⟧ 壁厚 {original} mm"]
+        assert send.call_args.args[0] == ["⟦R1⟧ 壁厚 ⟦Q1⟧"]
     assert job.translations[source] == (prefix + reply if valid else ANSWERS[ENGLISH])
     assert (source in job.term_session.key_info_review) != valid
 
@@ -812,6 +818,7 @@ def test_office_reviewer_quantity_replays_keep_first_draft(module, original, ret
     source = f"给排水设计说明中规定的壁厚为 {original}"
     first = f"Water supply and drainage design notes {original}"
     second = f"Notes de conception de la plomberie {retry}"
+    masked = source.removesuffix(original) + "⟦Q1⟧"
     counts = Counter()
     if module is excel:
         case = excel.ExcelCoreFlowTests()
@@ -823,10 +830,10 @@ def test_office_reviewer_quantity_replays_keep_first_draft(module, original, ret
         options = {}
 
     def answer(text):
-        if text != source:
+        if text not in (source, masked):
             return "Water supply and drainage design notes"
-        counts[text] += 1
-        return first if counts[text] == 1 else second
+        counts[source] += 1
+        return first if counts[source] == 1 else second
 
     monkeypatch.setattr(module, "_answer", answer)
     with _isolated(case):
@@ -843,8 +850,8 @@ def test_office_reviewer_quantity_replays_keep_first_draft(module, original, ret
         for kind, (texts, prompt) in result["calls"]
         if kind.startswith("batch")
     ]
-    assert sum(source in texts for texts, _ in payloads) == 2
-    assert sum(source in texts and "wrong language" in prompt for texts, prompt in payloads) == 1
+    assert sum(source in texts or masked in texts for texts, _ in payloads) == 2
+    assert sum(masked in texts and "wrong language" in prompt for texts, prompt in payloads) == 1
     assert not any(row[0] == source for row in result["memory"])
     assert any(source in str(issue) for issue in result["issues"])
     xml_text = b"".join(
@@ -876,20 +883,23 @@ def test_office_shared_quantity_validator(module, source, first, retry, valid, m
         case = word.WordFlowHarness()
         monkeypatch.setattr(word, "DOC_A", [(source, None)])
         options = {}
+    masked = source.replace("− 5", "⟦Q1⟧").replace("±5", "⟦Q1⟧").replace("5", "⟦Q1⟧")
     counts = Counter()
 
     def answer(text):
-        if text != source:
+        if text not in (source, masked):
             return "Water supply and drainage design notes"
-        counts[text] += 1
-        return first if counts[text] == 1 else retry
+        counts[source] += 1
+        if counts[source] == 1:
+            return first
+        return retry.replace("5", "⟦Q1⟧") if valid else retry
 
     monkeypatch.setattr(module, "_answer", answer)
     with _isolated(case):
         result = case._run(run="shared-quantity", bilingual=False, smart=False, auto=False, target="fr", **options)
     batch = [(texts, prompt) for kind, (texts, prompt) in result["calls"] if kind.startswith("batch")]
-    assert sum(source in texts for texts, _ in batch) == 2
-    assert sum(source in texts and "wrong language" in prompt for texts, prompt in batch) == 1
+    assert sum(source in texts or masked in texts for texts, _ in batch) == 2
+    assert sum(masked in texts and "wrong language" in prompt for texts, prompt in batch) == 1
     assert any(source in str(issue) for issue in result["issues"]) is (not valid)
     assert any(row[0] == source for row in result["memory"]) is valid
 
@@ -934,8 +944,10 @@ def test_office_short_chinese_sentences_still_retry(module, monkeypatch):
     ],
 )
 def test_file_shared_quantity_validator(memory, tmp_path, monkeypatch, source, first, retry, valid):
-    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, retry, src="zh")
-    assert sent == [source, source]
+    masked = source.replace("− 5", "⟦Q1⟧").replace("±5", "⟦Q1⟧").replace("5", "⟦Q1⟧")
+    answer = retry.replace("5", "⟦Q1⟧") if valid else retry
+    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, answer, src="zh")
+    assert sent == [source, masked]
     assert review is (not valid)
     if valid:
         assert written == saved == retry and finals == [retry]

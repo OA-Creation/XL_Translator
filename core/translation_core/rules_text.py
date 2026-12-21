@@ -32,7 +32,12 @@ from core.mixed_language import (
     translate_mixed_language_texts,
 )
 from core.review_context import contexts_by_block, sent_blocks
-from core.target_language_check import obvious_wrong_sentence, retry_quantities_match, retry_target_language
+from core.target_language_check import (
+    QuantityRetryEngine,
+    obvious_wrong_sentence,
+    retry_quantities_match,
+    retry_target_language,
+)
 from core.translation_core.job import FileJob
 from core.translation_core.rules_memory import final_for_session
 from core.translation_core.rules_qa import deterministic_qa_issues, self_heal_deterministic_qa
@@ -302,7 +307,7 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
     hits = index.scan(source, include_scene=False) if index is not None else []
     # 单独收取格式标记。新译文被退回时，旧译文和它的标记必须一起保留。
     marked = job.mark_sources.get(source)
-    engine = shell.service.engine()
+    engine = QuantityRetryEngine(shell.service.engine(), lambda: shell.add_api_calls(1))
     trial = None
     sender = RuleEngine(engine, rules) if rules else engine
     if marked:
@@ -329,7 +334,6 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
             prompt += f"\n固定术语（必须遵守）：\n{terms}"
         for fragment in protected:
             prompt = prompt.replace(fragment, "…")
-        shell.add_api_calls(1)
         try:
             result = sender.translate_batch(
                 [text], target, f"{prompt}\n{hint}", source_lang=shell.source_lang
@@ -381,6 +385,7 @@ def retry_wrong_language(job: FileJob) -> None:
     excluded = {*job.reasons, *job.review_accepted, *job.review_drafts, *job.unfinished}
     if job.session is not None:
         excluded.update(job.session.not_applied_texts())
+    rejected: set[str] = set()
     for source in job.remaining:
         if source in excluded or job.origins.get(source) != "model":
             continue
@@ -394,6 +399,14 @@ def retry_wrong_language(job: FileJob) -> None:
             reason = "译文不是目标语言，未获得通过检查的新译文"
             job.add_reason(source, reason)
             job.review_drafts[source] = reason
+            rejected.add(source)
+
+    # Mark placement can send the unmasked original and draft to chat. A
+    # rejected retry is terminal for every unit sharing that source.
+    if rejected:
+        for unit_id in list(job.marked):
+            if job.sent.get(unit_id) in rejected:
+                del job.marked[unit_id]
 
 
 def typography(job: FileJob) -> None:
