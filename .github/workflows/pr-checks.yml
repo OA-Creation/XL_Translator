@@ -409,7 +409,6 @@ jobs:
     if: needs.changes.outputs.dependency-audit == 'true'
     permissions:
       contents: read
-      issues: write
     uses: ./.github/workflows/dependency-audit.yml
 
   oda-focus-probe:
@@ -430,7 +429,6 @@ jobs:
     if: needs.changes.outputs.windows-tests == 'true'
     permissions:
       contents: read
-      issues: write
     uses: ./.github/workflows/windows-tests.yml
 
   # 「已通过」标记：某组真的跑了并且全过，才留下这条检查记录；scripts/ci_scope.py 找它判断能不能跳过。
