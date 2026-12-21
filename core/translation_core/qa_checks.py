@@ -156,27 +156,35 @@ _BRACKET_FAMILIES: tuple[tuple[str, str, str], ...] = (
 )
 
 
-def _brackets_balanced(text: str, opens: str, closes: str) -> bool:
+def _brackets_balanced(text: str, opens: str, closes: str, *, pair_before_list: bool = False) -> bool:
+    list_ends = (
+        {m.end() - 1 for m in _LIST_PAREN_RE.finditer(text)}
+        if pair_before_list and ")" in closes else set()
+    )
     depth = 0
-    for ch in text:
+    for index, ch in enumerate(text):
         if ch in opens:
             depth += 1
         elif ch in closes:
+            # 列表编号只含右圆括号。优先配对时，已有左括号的「16）」是数值的结尾。
+            if depth == 0 and index in list_ends:
+                continue
             depth -= 1
             if depth < 0:
                 return False
     return depth == 0
 
 
-def _check_paired_brackets(src: str, dst: str) -> list[QaIssue]:
-    src_no_list = _LIST_PAREN_RE.sub("", src)
-    dst_no_list = _LIST_PAREN_RE.sub("", dst)
+def _check_paired_brackets(src: str, dst: str, *, pair_before_list: bool = False) -> list[QaIssue]:
+    if not pair_before_list:
+        src = _LIST_PAREN_RE.sub("", src)
+        dst = _LIST_PAREN_RE.sub("", dst)
     broken: list[str] = []
     for label, opens, closes in _BRACKET_FAMILIES:
         # 只在原文该类括号本身平衡时校验译文（原文就是残缺半个括号时不强求）。
-        if not _brackets_balanced(src_no_list, opens, closes):
+        if not _brackets_balanced(src, opens, closes, pair_before_list=pair_before_list):
             continue
-        if not _brackets_balanced(dst_no_list, opens, closes):
+        if not _brackets_balanced(dst, opens, closes, pair_before_list=pair_before_list):
             broken.append(label)
     if not broken:
         return []
@@ -276,6 +284,7 @@ def check_text(
     translation: str,
     *,
     check_numbers: Callable[[str, str], list[QaIssue]] | None = None,
+    pair_before_list: bool = False,
 ) -> list[QaIssue]:
     """核对单位、括号和条款号。需要共用数字检查的走法先对同一份净文本查数字。"""
     src = _clean_text(source).strip()
@@ -284,7 +293,7 @@ def check_text(
         return []
     issues = check_numbers(src, dst) if check_numbers is not None else []
     issues.extend(_check_physical_units(src, dst))
-    issues.extend(_check_paired_brackets(src, dst))
+    issues.extend(_check_paired_brackets(src, dst, pair_before_list=pair_before_list))
     issues.extend(_check_clause_numbers(src, dst))
     return issues
 

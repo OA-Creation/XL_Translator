@@ -128,6 +128,59 @@ def test_missing_bracket_after_symbol_excludes_learning_and_finals(symbol_result
     assert all(text not in pairs for pairs in (short_words, sentences, finals))
 
 
+def test_spaced_dimensions_and_underlined_lists_keep_only_balanced_translations(tmp_path, monkeypatch):
+    balanced = {
+        "Tube (%%c 16), acier": "钢管（%%c 16）",
+        "Armature (2%%13218), acier": "钢筋（2%%132 18）",
+        "Tolérance (%%p 5), hauteur": "高度公差（%%p 5）",
+        "Barre (%%133 16), acier": "钢筋（%%133 16）",
+        "Cuivre (%%c 12), tube": "铜管（%%c12）",
+        "3) %%uPorte (béton)%%u": "%%u3) 门（混凝土）%%u",
+    }
+    unclosed = {
+        "Tuyau (%%c 20)": "管道（%%c 20",
+        "Coude (%%c 24)": "弯管（%%c24",
+        "Conduite (%%c14)": "管道（%%c 14",
+        "%%u1) Porte (acier)%%u": "%%u1) 门（钢制%%u",
+    }
+    answers = balanced | unclosed
+    before = _translate(tmp_path, monkeypatch, answers, enabled=False)
+    after = _translate(tmp_path, monkeypatch, answers, enabled=True)
+    assert before[:2] == after[:2]
+    assert not before[2].quality_review
+    assert {entry["source"] for entry in after[2].quality_review} == set(unclosed)
+    for text, translation in answers.items():
+        unit = after[3][text]
+        assert unit["translation"] == translation
+        if text in unclosed:
+            assert unit["status"] == "review"
+            assert "括号" in unit["reason"]
+        else:
+            assert unit["status"] == "translated"
+    for original, filtered in zip(before[4:], after[4:], strict=True):
+        assert original == answers
+        assert filtered == balanced
+
+
+def test_control_tokens_keep_dimension_boundaries_and_real_list_markers():
+    shell = CadTranslationPipeline(converter=None)
+    source = r"\L1) Armature (2%%132 18)\l"
+    valid = r"\L1) 钢筋（2%%13218）\l"
+    job = SimpleNamespace(
+        shell=shell, checked_texts=[source], translations={source: valid},
+        quality_review={}, review_drafts={}, invalid_reasons={},
+    )
+    with patch.object(rules_drawing, "check_text", wraps=rules_drawing.check_text) as check:
+        rules_drawing.deterministic_qa(job)
+    assert not job.quality_review
+    src, dst = check.call_args.args
+    assert " ".join(src.split()) == "1) Armature (2 18)"
+    assert " ".join(dst.split()) == "1) 钢筋（2 18）"
+    job.translations[source] = valid.replace("）", "")
+    rules_drawing.deterministic_qa(job)
+    assert "括号" in job.quality_review[source][1]
+
+
 def test_batch_report_and_checkpoint_keep_qa_reason(tmp_path, monkeypatch):
     monkeypatch.setenv(env_name(CAD_DETERMINISTIC_QA), "1")
     monkeypatch.setattr(process_artifacts, "APP_DATA_DIR", tmp_path / "app-data")

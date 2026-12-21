@@ -286,8 +286,8 @@ def deterministic_qa(job: DrawingJob) -> None:
         value = job.translations.get(text)
         if not value:
             continue
-        # 用不带空格的分隔符隔开数字，避免把 (%%c16) 中的 16) 当作列表编号。
-        issues = check_text(strip(text, replacement="|"), strip(value, replacement="|"))
+        # CAD 分词器把控制码和符号换成空白，保留两侧数字边界。先配对括号，再认列表编号。
+        issues = check_text(strip(text, replacement=" "), strip(value, replacement=" "), pair_before_list=True)
         if issues:
             job.quality_review[text] = ("deterministic_qa", qa_problem_summary(issues))
 
