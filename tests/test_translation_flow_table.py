@@ -15,7 +15,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, FILE_TARGET_LANGUAGE_CHECK, PAGE_KEY_INFO, PAGE_REVIEW_CONTEXT, env_name
+from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, FILE_TARGET_LANGUAGE_CHECK, PAGE_DOCUMENT_TERMS, PAGE_KEY_INFO, PAGE_REVIEW_CONTEXT, env_name
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, TaskFacts, registered_rule
 from core.translation_core.user_flow import COLUMN_KEYS, COLUMNS, HIDDEN, STAGES, cell, flow_table, unlisted_rules
@@ -132,6 +132,19 @@ def test_document_terms_for_files_is_registered_and_drives_the_executor_conditio
     assert rule.when.holds(smart)
     assert not rule.when.holds(plain)
     assert cell(_step("R7.1"), _column("file")) is True
+
+
+def test_page_terms_only_show_for_enabled_smart_pages() -> None:
+    rule = registered_rule("R7.1", DedupScope.PAGE)
+    with switches(**{PAGE_DOCUMENT_TERMS: False}):
+        assert cell(_step("R7.1"), _column("pdf_page")) is False
+    with switches(**{PAGE_DOCUMENT_TERMS: True}):
+        assert rule.when.holds(TaskFacts("zh", "fr", "", True))
+        assert not rule.when.holds(TaskFacts("zh", "fr", "", False))
+        value = cell(_step("R7.1"), _column("pdf_page"))
+        assert not isinstance(value, bool) and value.zh == "按页，仅可信文字层"
+        assert value.en and value.fr
+        assert cell(_step("R7.1"), _column("pdf_text")) is True
 
 
 def test_all_format_cells_in_stage_order() -> None:

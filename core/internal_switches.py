@@ -154,7 +154,11 @@ PAGE_KEY_INFO = "page_key_info"
 #: 图纸页把几何邻文只附给译文复查，不改变首轮翻译请求。
 PAGE_REVIEW_CONTEXT = "page_review_context"
 
+#: 智能模式下，按图纸页为可信文字层里的重复词定译法。
+PAGE_DOCUMENT_TERMS = "page_document_terms"
+
 _DEFAULTS: dict[str, bool] = {
+    PAGE_DOCUMENT_TERMS: False,
     PAGE_KEY_INFO: False,
     PAGE_REVIEW_CONTEXT: False,
     JSON_OUTPUT: False,

@@ -20,7 +20,7 @@ from loguru import logger
 
 from core.translation_core import resume_ledger
 from core.translation_core.hooks import PAGE_POSITION_ORDER, DedupScope, Position
-from core.translation_core.page_job import PageJob
+from core.translation_core.page_job import PageJob, prepare_page_terms
 from core.translation_core.page_send import (
     supports_resend_unchanged,
     takes_extra_check,
@@ -132,7 +132,7 @@ class PageCoreFlow:
             target_lang=job.target_lang,
             source_lang=job.source_lang,
             mode="",
-            smart=job.profile_fn is not None,
+            smart=bool(getattr(job.memory, "smart_mode", job.profile_fn is not None)),
             fmt="pdf_inplace",
         )
         sheet = step_sheet(facts, scope=DedupScope.PAGE)
@@ -261,11 +261,15 @@ class PageCoreFlow:
                     extra["extra_check"] = job.fmt.page_rule_problem
                 if job.review_context_map and takes_review_contexts(translate):
                     extra["review_contexts"] = job.review_context_map
-                job.res, job.retried = translate_with_retry(
-                    ask, job.prompt, translate, job.errors,
-                    accepted=job.review_accepted, rejected=job.review_rejected, drafts=job.review_drafts,
-                    needs_another_try=job.fmt.needs_another_try, error_reason=job.fmt.error_reason, **extra,
-                )
+                token = prepare_page_terms.set(job.prepare_terms)
+                try:
+                    job.res, job.retried = translate_with_retry(
+                        ask, job.prompt, translate, job.errors,
+                        accepted=job.review_accepted, rejected=job.review_rejected, drafts=job.review_drafts,
+                        needs_another_try=job.fmt.needs_another_try, error_reason=job.fmt.error_reason, **extra,
+                    )
+                finally:
+                    prepare_page_terms.reset(token)
             job.res.update(resumed_finals)
             job.res.update(job.from_memory)
         self._run(sheet, Position.RECEIVE, job)

@@ -284,7 +284,7 @@ def _page_rules():
 def test_page_rules_are_registered_in_page_order() -> None:
     assert check_registry() == []
     rules = _page_rules()
-    assert [rule.id for rule in rules] == ["P4.1", "P3.1", "R3.2P", "R5.8", "R5.9", "R5.11", "Q7", "R5.12", "R9.5"]
+    assert [rule.id for rule in rules] == ["P4.1", "P3.1", "R3.2P", "R7.1", "R5.8", "R5.9", "R5.11", "Q7", "R5.12", "R9.5"]
     assert all(rule.position in PAGE_POSITION_ORDER for rule in rules)
     # 每页的规则只按走法挑，不写文件类型（例外清单不因为 PDF 变长）
     assert not any(rule.when.formats for rule in rules)

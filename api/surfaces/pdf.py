@@ -21,6 +21,8 @@ from api.task_contracts import (
     TaskInputError,
     TaskOptions,
 )
+from core.document_terms import make_term_picker
+from core.translation_core.page_job import prepare_page_terms
 from core.image_input_check import (
     IMAGE_INPUT_NO,
     IMAGE_INPUT_RESULTS,
@@ -541,6 +543,15 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
     from core.nothing_translated import failed_request_reason
 
     failure = {"reason": ""}
+    term_pages: set[tuple[str, str]] = set()
+    term_lock = threading.Lock()
+
+    def claim_page(key: tuple[str, str]) -> bool:
+        with term_lock:
+            if key in term_pages:
+                return False
+            term_pages.add(key)
+            return True
 
     def translate(texts: list[str], prompt: str, should_stop=None, term_session=None,
                   request_callback=None, error_callback=None, resend_unchanged=None, stats=None,
@@ -554,6 +565,10 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
         # source_lang：这一页认出的原文语种，引擎的任务说明里写「从中文译成法文」而不是「从 auto」。
         # failure：最近一次请求失败的原因，送去翻译的全部失败时写进文件的失败提示。
         stats = stats if stats is not None else TranslationBatchRunStats()
+        prepare = prepare_page_terms.get()
+        if smart_mode and prepare is not None and term_session is not None:
+            prepare(texts, term_session, lambda: make_term_picker(settings, service.engine(), target_lang=target_lang),
+                    should_stop or (lambda: False), claim_page)
         result = service.translate(texts, prompt=prompt, should_stop=should_stop, term_session=term_session,
                                    request_callback=request_callback, error_callback=error_callback,
                                    resend_unchanged=resend_unchanged, stats=stats, source_lang=source_lang,

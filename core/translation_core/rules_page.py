@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from typing import Any
 
 from core.key_info_check import find_key_info_issues, review_detail
 from core.internal_switches import is_enabled, PAGE_REVIEW_CONTEXT
@@ -35,6 +37,59 @@ def neighbours(job: PageJob) -> None:
     block = job.fmt.neighbour_block(job.rows, job.to_model)
     if block:
         job.prompt = append_context_block(job.prompt, block)
+
+
+class _SingleRound:
+    """沿用文档的候选排名和筛选，长页也只问第一轮。"""
+
+    def __init__(self, factory, should_stop, claim):
+        self.factory = factory
+        self.should_stop = should_stop
+        self.claim = claim
+        self.engine_name = ""
+
+    def __call__(self, candidates, *, profile, log):
+        if not candidates or self.should_stop() or not self.claim():
+            return []
+        picker = self.factory()
+        if self.should_stop():
+            return []
+        terms = picker(candidates, profile=profile, log=log)
+        self.engine_name = picker.engine_name
+        return terms
+
+    def pick_rounds(self, rounds, *, profile, log, should_stop):
+        return self(rounds[0], profile=profile, log=log) if rounds else []
+
+
+def document_terms(job: PageJob) -> None:
+    """R7.1：仅选可信文字层。等查库和续译都结束，再由发送钩子交回实际待译句。"""
+    trusted = {
+        row["model_input"] for row in job.to_model
+        if row.get("origin") == "native"
+        and not any(row.get(key) for key in (
+            "invisible_text", "model_read_unsure", "unsure_numeric", "ocr_vision_digit_conflict",
+            "ocr_text_original",
+        ))
+    }
+    if not trusted:
+        return
+    # 原位替换的地点含文件名，重绘前读字的地点只有页码。两者可能是同一页。
+    match = re.search(r"第 (\d+) 页$", job.memory_location)
+    key = (str(job.memory_file), match[1] if match else job.memory_location) if job.memory_file and job.memory_location else None
+    used = False
+
+    def prepare(texts: list[str], session: Any, factory: Callable, should_stop: Callable, claim: Callable) -> None:
+        nonlocal used
+        if used or session is None or should_stop():
+            return
+        used = True
+        pending = [text for text in texts if text in trusted]
+        if pending:
+            picker = _SingleRound(factory, should_stop, lambda: key is None or claim(key))
+            session.add_document_terms(pending, picker, should_stop=should_stop)
+
+    job.prepare_terms = prepare
 
 
 # ── ⑤ 收下模型译文 ─────────────────────────────────────────────────────────
