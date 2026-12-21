@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 from core import call_ledger
 from core.formats.pdf.pdf_scan_numbers import number_page
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
+from core.formats.pdf.pdf_scan_numbers import conflicting_reading
+from core.review_edit import number_choices
 
 if TYPE_CHECKING:
     from core.formats.pdf.pdf_image_translation import (  # noqa: F401
@@ -30,6 +32,9 @@ if TYPE_CHECKING:
 
 
 class PdfPageActionsMixin:
+    _number_redraw: tuple[str, dict] | None = None
+    _number_task_id: str = ""
+
     def _refresh_numbers(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page_number: int) -> None:
         save = getattr(self, "_save_number_pages", None)
         if not save or not is_enabled(SCAN_NUMBER_CONFIRM):
@@ -50,6 +55,7 @@ class PdfPageActionsMixin:
         page_number: int,
         api_scheduler: WeightedApiScheduler | None = None,
         review_api_scheduler: WeightedApiScheduler | None = None,
+        number_redraw: tuple[str, dict] | None = None,
     ) -> dict[str, Any]:
         """Start re-running one page of a finished task; overwrites its output."""
         try:
@@ -91,6 +97,7 @@ class PdfPageActionsMixin:
             )
         with self._rerun_lock:
             self._raise_if_rerun_active(locked=True)
+            self._number_redraw = number_redraw
             self._rerun_page_key = (record.relative_path, page_number)
             self._rerun_error = ""
             thread = _pit.threading.Thread(
@@ -239,6 +246,10 @@ class PdfPageActionsMixin:
                 exc,
                 fallback="重新生成这一页时出现了未预期的问题，输出文件未更新。",
             )
+        finally:
+            if self._number_redraw:
+                number_choices.release_redraw(*self._number_redraw)
+                self._number_redraw = None
         if error:
             self._log(
                 "ERROR",
@@ -379,6 +390,13 @@ class PdfPageActionsMixin:
                     f"{_pit._with_sentence_end(self._fatal_model_error)}"
                     "已保留上一版译文页和输出文件，本次改动未生效。"
                 )
+            if self._number_redraw:
+                updated = next((p for p in record.pages if p.page_number == page_number), None)
+                if updated is None or updated.status != "success" or updated.placeholder or not updated.translated_image_path:
+                    raise _pit.PdfPageActionError("数字未能写入，已保留上一版译文。")
+                ocr = self._read_redrawn_image_ocr(Path(updated.translated_image_path).read_bytes())
+                if conflicting_reading(self._number_redraw[1], ocr):
+                    raise _pit.PdfPageActionError("译图中的数字与确认的读法不一致，已保留上一版译文。")
             self._finalize_file_record(prepared, should_assemble=True)
             if record.status == _pit.PDF_OUTPUT_STATE_FAILED:
                 # 装配失败：旧产物还在磁盘上（新产物是先写临时文件再原子替换的），
@@ -393,6 +411,11 @@ class PdfPageActionsMixin:
         finally:
             if committed:
                 self._commit_page_image_stash(prepared, stashed, page_backup=page_backup)
+                if self._number_redraw:
+                    self._number_task_id = self._number_redraw[0]
+                    current = next(p for p in record.pages if p.page_number == page_number)
+                    snapshot = number_page(self, record, current) or {}
+                    number_choices.commit_redraw(*self._number_redraw, snapshot.get("image"))
             else:
                 self._restore_page_image_stash(stashed)
                 self._restore_page_after_failed_rerun(
@@ -402,7 +425,8 @@ class PdfPageActionsMixin:
                     artifact_backup=artifact_backup,
                     counters_backup=counters_backup,
                 )
-        self._refresh_numbers(prepared, page_number)
+        if not self._number_redraw:
+            self._refresh_numbers(prepared, page_number)
         self._rewrite_finished_report(extra_elapsed_sec=_pit.time.monotonic() - rerun_started)
 
     def _execute_restore_previous(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page: PdfPageRecord) -> None:
@@ -473,7 +497,10 @@ class PdfPageActionsMixin:
                 )
             elif hd_backup is not None:
                 hd_backup.unlink(missing_ok=True)
-        self._refresh_numbers(prepared, page_number)
+        if not self._number_task_id or not number_choices.restore_numbers(
+            self._number_task_id, record.relative_path, page_number
+        ):
+            self._refresh_numbers(prepared, page_number)
         self._rewrite_finished_report(extra_elapsed_sec=_pit.time.monotonic() - started)
         self._log(
             "OK",

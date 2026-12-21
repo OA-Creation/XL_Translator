@@ -44,7 +44,7 @@ from loguru import logger
 from PIL import Image, ImageDraw, ImageFont
 
 from core.internal_switches import PAGE_KEY_INFO, SCAN_NUMBER_CONFIRM, is_enabled
-from core.formats.pdf.pdf_scan_numbers import remember_numbers
+from core.formats.pdf.pdf_scan_numbers import corrected_lines, remember_numbers
 from core.formats.pdf.pdf_image_list_prompt import one_line
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
 
@@ -898,6 +898,21 @@ class PdfPageTextListMixin:
             f"{prefix}先读出 {len(rows)} 处文字（{how}），翻好 {len(pairs)} 处，交给图像模型照着画",
         )
         return pairs
+
+    def _confirmed_page_text(self: PdfImageTranslationRunner, key: tuple[str, int], snapshot: dict) -> tuple:
+        pairs = self._page_text_cache.get(key, [])
+        context = self._page_text_contexts.get(key)
+        saved = getattr(self, "_scan_number_lines", {}).get(key)
+        if not saved:
+            return pairs, context
+        lines, bindings, size = saved
+        rows, corrected = corrected_lines(lines, bindings, snapshot, pairs)
+        if context is not None:
+            context = _build_check_context(
+                rows, translation_pairs=corrected, page_box_size=size,
+                watermark_fallback=_WATERMARK_FALLBACK_ISSUE in context.pre_read_issues,
+            )
+        return corrected, context
 
     def _page_text_check_context(self: PdfImageTranslationRunner, page: PdfPageRecord, page_source: str) -> Any:
         """取回这一页预读字阶段留下的数字/单位/定稿句核对基线，没有时返回 None。"""

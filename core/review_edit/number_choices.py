@@ -17,6 +17,8 @@ from core.review_edit.store import task_dir, write_json
 
 _NAME = "scan-numbers.json"
 _lock = Lock()
+# Only a live runner can own a redraw. An interrupted confirmation stays retryable on disk.
+_active: set[tuple[str, str, int]] = set()
 
 
 class _Record(BaseModel):
@@ -32,6 +34,7 @@ class _Item(_Record):
     id: int = Field(gt=0)
     current: str = Field(min_length=1)
     alternatives: list[str]
+    previous: str | None = None
     box: list[float]
     crop: list[float]
     translated_box: list[float] | None = None
@@ -60,6 +63,8 @@ class _Page(_Record):
     items: list[_Item] = Field(min_length=1)
     confirmed: bool
     image: str | None = None
+    previous_image: str | None = None
+    applied: bool = False
 
     @model_validator(mode="after")
     def check_page(self):
@@ -173,7 +178,8 @@ def _changed(page: dict) -> bool:
 def _summary(page: dict) -> dict:
     pending = sum(not item.get("choice") for item in page["items"])
     unsure = sum((item.get("choice") or {}).get("kind") == "unsure" for item in page["items"])
-    return {**page, "pending": pending, "unsure": unsure, "needs_review": bool(pending or unsure),
+    return {**page, "applied": bool(page.get("applied")), "pages_to_redraw": int(_changed(page)),
+            "pending": pending, "unsure": unsure, "needs_review": bool(pending or unsure),
             "changed": _changed(page)}
 
 
@@ -182,8 +188,11 @@ def list_numbers(task_id: str) -> dict:
         return {"enabled": False, "pages": []}
     with _lock:
         data = _load(task_id)
-        return {"enabled": True, "pages": [_summary(page) for page in data["pages"]],
-                "recovery": data.get("recovery", [])}
+        pages = [_summary(page) for page in data["pages"]]
+        for page in pages:
+            if (task_id, page["file"], page["page"]) in _active:
+                page["redrawing"] = True
+    return {"enabled": True, "recovery": data.get("recovery", []), "pages": pages, "pages_to_redraw": sum(p["changed"] for p in pages)}
 
 
 def changed_pages(task_id: str) -> list[tuple[str, int]]:
@@ -202,6 +211,8 @@ def choose_number(task_id: str, *, file: str, page: int, item_id: int, kind: str
     with _lock:
         data = _load(task_id) if is_enabled(SCAN_NUMBER_CONFIRM) else {}
         entry = _page(data, file, page)
+        if (task_id, file, page) in _active:
+            raise ValueError("正在重新生成这一页，请稍后再修改数字。")
         item = next((i for i in entry["items"] if i["id"] == item_id), None)
         if item is None:
             raise ValueError("找不到这个数字。")
@@ -218,6 +229,7 @@ def choose_number(task_id: str, *, file: str, page: int, item_id: int, kind: str
         if item.get("choice") != choice:
             item["choice"] = choice
             entry["confirmed"] = False
+            entry.pop("applied", None)
             write_json(task_dir(task_id) / _NAME, data)
         return _summary(entry)
 
@@ -231,3 +243,62 @@ def confirm_page(task_id: str, *, file: str, page: int) -> dict:
         entry["confirmed"] = True
         write_json(task_dir(task_id) / _NAME, data)
         return _summary(entry)
+
+
+def claim_redraw(task_id: str, snapshot: dict) -> bool:
+    key = (task_id, snapshot["file"], snapshot["page"])
+    with _lock:
+        if key in _active:
+            return False
+        entry = _page(_load(task_id), key[1], key[2])
+        if not entry["confirmed"] or entry["items"] != snapshot["items"] or not _changed(entry):
+            return False
+        _active.add(key)
+        return True
+
+
+def release_redraw(task_id: str, snapshot: dict) -> None:
+    with _lock:
+        _active.discard((task_id, snapshot["file"], snapshot["page"]))
+
+
+def commit_redraw(task_id: str, snapshot: dict, image: str | None) -> None:
+    with _lock:
+        data = _load(task_id)
+        entry = _page(data, snapshot["file"], snapshot["page"])
+        for item in entry["items"]:
+            choice = item["choice"]
+            item["previous"] = item["current"]
+            if choice["kind"] != "unsure":
+                _set_current(item, choice["value"])
+        entry["previous_image"] = entry.get("image")
+        entry["image"] = image
+        entry["applied"] = True
+        write_json(task_dir(task_id) / _NAME, data)
+
+
+def _set_current(item: dict, value: str) -> None:
+    values = dict.fromkeys([item["current"], *item["alternatives"]])
+    item["alternatives"] = [v for v in values if v != value]
+    item["current"] = value
+
+
+def restore_numbers(task_id: str, file: str, page: int) -> bool:
+    if not is_enabled(SCAN_NUMBER_CONFIRM):
+        return False
+    with _lock:
+        data = _load(task_id)
+        for entry in data.get("pages", []):
+            if entry["file"] != file or entry["page"] != page:
+                continue
+            if not all(item.get("previous") for item in entry["items"]):
+                return False
+            for item in entry["items"]:
+                old = item["current"]
+                _set_current(item, item["previous"])
+                item["previous"] = old
+            entry["image"], entry["previous_image"] = entry.get("previous_image"), entry.get("image")
+            entry["applied"] = entry["confirmed"] and not _changed(entry)
+            write_json(task_dir(task_id) / _NAME, data)
+            return True
+        return False

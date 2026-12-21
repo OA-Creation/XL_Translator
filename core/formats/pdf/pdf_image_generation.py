@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
-from core.formats.pdf.pdf_scan_numbers import remember_output
+from core.formats.pdf.pdf_scan_numbers import remember_output, redraw_instructions
 from core.formats.pdf.pdf_image_number_guard import (
     PDF_QC_INVENTED_TEXT,
     PDF_QC_NUMBER_MISMATCH,
@@ -107,9 +107,15 @@ class PdfImageGenerationMixin:
         )
         # 先把这一页的字读准、翻好，清单交给图像模型照着画（core/pdf_page_text_list.py，#277）。
         # page_source 是这一页所在的文件；不给（老的调用方）就照旧只给翻译要求。
-        page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
+        instructions = ""
+        redraw = getattr(self, "_number_redraw", None)
+        if redraw and redraw[1]["page"] == page_record.page_number:
+            instructions = redraw_instructions(redraw[1])
+            page_translations, check_ctx = self._confirmed_page_text((str(page_source), page_record.page_number), redraw[1])
+        else:
+            page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
+            check_ctx = self._page_text_check_context(page_record, page_source)
         page_record.page_text_pairs = len(page_translations)
-        check_ctx = self._page_text_check_context(page_record, page_source)
         # 扫描件读出前几页的字后才写好整份说明（core/pdf_scan_scene.py）：提交这一页时还没有，这里再取一次
         if not document_context and page_source:
             document_context = self._document_contexts.get(str(page_source), "")
@@ -156,7 +162,7 @@ class PdfImageGenerationMixin:
         #   （默认 page_retry_attempts=1 时最多 4 次；未进入内容重绘时仍最多 max_attempts 次）。
         network_failure_limit = max(1, int(max_attempts))
         network_retry_limit = max(0, network_failure_limit - 1)
-        total_call_cap = MAX_IMAGE_REDRAW_ATTEMPTS + network_retry_limit
+        total_call_cap = 1 if instructions else MAX_IMAGE_REDRAW_ATTEMPTS + network_retry_limit
         attempt = 1
         non_content_failures = 0
         while attempt <= total_call_cap:
@@ -179,7 +185,7 @@ class PdfImageGenerationMixin:
                     target_language=target_language,
                     target_lang_code=self._settings.pdf.target_lang,
                     model_config=model_config,
-                    review_feedback=review_feedback or None,
+                    review_feedback="\n".join(filter(None, (review_feedback, instructions))) or None,
                     **optional,
                 )
             except Exception as exc:  # noqa: BLE001 - page/model classification.

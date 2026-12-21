@@ -1553,8 +1553,13 @@ class TranslationTaskManager:
         action: str,
         relative_path: str,
         page_number: int,
+        number_redraw: dict | None = None,
     ) -> dict[str, Any]:
-        """Queue a single-page action; only a paused task may accept one."""
+        """Queue paused actions. Number choices are collected only at task completion."""
+        if number_redraw is not None:
+            return self.rerun_pdf_page(
+                task_id, relative_path=relative_path, page_number=page_number, number_redraw=number_redraw,
+            )
         normalized = str(action or "").strip().lower()
         if normalized not in {"regenerate", "skip", "cancel"}:
             raise TaskInputError("此页只能选择「重新生成」或「跳过」。")
@@ -1601,6 +1606,7 @@ class TranslationTaskManager:
         *,
         relative_path: str,
         page_number: int,
+        number_redraw: dict | None = None,
     ) -> dict[str, Any]:
         """Regenerate one page of a task that already ended, output file included.
 
@@ -1665,6 +1671,7 @@ class TranslationTaskManager:
                     page_number=page_number,
                     api_scheduler=api_schedulers.get("image"),
                     review_api_scheduler=api_schedulers.get("pdf_review"),
+                    **({"number_redraw": (task_id, number_redraw)} if number_redraw is not None else {}),
                 )
             except PdfPageActionError as exc:
                 raise TaskInputError(str(exc)) from exc
