@@ -42,6 +42,43 @@ def _scan_page_state(page: PdfPageRecord) -> dict[str, Any]:
     return state
 
 
+class _ScanReviews:
+    """Keep the comparison page and the output summary with the image they describe."""
+
+    def __init__(self, runner: PdfImageTranslationRunner, prepared: _PreparedPdfFile, number: int) -> None:
+        self.runner = runner
+        self.prepared = prepared
+        record = prepared.record
+        self.key = (str(record.source_path), number)
+        self.cache = runner.__dict__.setdefault("_image_page_reviews", {})
+        for review in runner._record_page_reviews_for_output(record):
+            self.cache.setdefault((self.key[0], int(review["source_page"])), review)
+        self.before = _pit.copy.deepcopy(self.cache.get(self.key))
+        self.summary = record.__dict__.get("image_review")
+
+    def _install(self, review: dict | None) -> None:
+        if review is None:
+            self.cache.pop(self.key, None)
+        else:
+            self.cache[self.key] = review
+        reviews = self.runner.get_record_page_reviews(self.key[0])
+        self.prepared.__dict__["page_reviews"] = reviews
+        self.prepared.record.__dict__["page_reviews"] = reviews
+
+    def promote(self, page: PdfPageRecord, *, restore: dict | None = None) -> None:
+        review = restore.get("page_review") if restore is not None else self.cache.get(self.key)
+        page.previous_page_state["page_review"] = self.before
+        self._install(dict(review, dst_image=page.translated_image_path) if review else None)
+
+    def rollback(self) -> None:
+        self._install(self.before)
+        record = self.prepared.record
+        if self.summary is None:
+            record.__dict__.pop("image_review", None)
+        else:
+            record.__dict__["image_review"] = self.summary
+
+
 class _ScanFiles:
     """Keep sibling backups until both the output set and the number record have committed."""
 
@@ -439,6 +476,7 @@ class PdfPageActionsMixin:
         # original path until the new image exists and has passed the checks.
         tracked = self._number_redraw or self._tracks_numbers(record, page_number)
         stage = TemporaryDirectory(dir=prepared.translated_pages_dir, prefix=".numbers-") if tracked else None
+        reviews = _ScanReviews(self, prepared, page_number) if stage else None
         work = prepared
         if stage:
             work = _pit.copy.copy(prepared)
@@ -515,6 +553,8 @@ class PdfPageActionsMixin:
                 updated.translated_image_path = str(target)
                 updated.previous_image_path = str(previous)
                 updated.previous_page_state = _scan_page_state(page_backup)
+                assert reviews is not None
+                reviews.promote(updated)
                 self._assemble_scan_version(prepared)
             else:
                 self._finalize_file_record(prepared, should_assemble=True)
@@ -536,6 +576,8 @@ class PdfPageActionsMixin:
             committed = True
         finally:
             files.finish(committed)
+            if reviews and not committed:
+                reviews.rollback()
             if stage:
                 try:
                     stage.cleanup()
@@ -586,12 +628,14 @@ class PdfPageActionsMixin:
         committed = False
         files = _ScanFiles()
         tracked = self._tracks_numbers(record, page_number)
+        reviews = _ScanReviews(self, prepared, page_number) if tracked else None
         try:
             if tracked:
                 files.outputs(prepared)
             moves = self._swap_page_versions(prepared, page)
             try:
-                if tracked:
+                if reviews:
+                    reviews.promote(page, restore=page_backup.previous_page_state)
                     self._assemble_scan_version(prepared)
                 else:
                     self._finalize_file_record(prepared, should_assemble=True, keep_compressed_output=True)
@@ -618,6 +662,8 @@ class PdfPageActionsMixin:
             raise _pit.PdfPageActionError(f"{reason}已保留当前版本，本次换回未生效。") from exc
         finally:
             files.finish(committed)
+            if reviews and not committed:
+                reviews.rollback()
             # 互换中途失败会自行撤销改名，高清版尚未动过，只需清掉备份。
             if not committed and moves is not None:
                 self._put_back_output_file(record.translated_pdf_path, hd_backup)
