@@ -7,6 +7,7 @@ name: Component updates
 #   GITHUB_TOKEN 开的 PR 不会自动触发别的工作流，所以要这一步。仓库不允许 Actions 开 PR 时改开 issue。
 #   新版换了版面模型或词表文件时，生成脚本会报错退出，改开 issue 让人处理。
 # - 其他组件有新版：开 / 更新 issue「插件上游有新版本（每周检查）」，列出要升的包；那几份清单是手工挑的。
+# 两类 issue 都只发到私有反馈仓库，升级 PR 和检查仍在本仓库。
 # 故意不跟的包（例如 ONNX Runtime 停在还支持 macOS 12 的版本）写在脚本的 HOLD 里，报告里注明原因。
 # 升级 PR 和普通 PR 一样要全绿、按 AGENTS.md 单独验（依赖改动不进批测），合并后用户在插件页和启动时看到「可更新」。
 
@@ -18,6 +19,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  ISSUE_REPO: KlaraGraff/XL_Translator-feedback
 
 concurrency:
   group: component-updates
@@ -67,7 +71,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      issues: write
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -128,9 +131,15 @@ jobs:
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
           gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/pr-checks.yml/dispatches" -f ref="$branch"
       - name: Open an issue when no PR could be opened
+        env:
+          GH_TOKEN: ${{ secrets.FEEDBACK_GITHUB_TOKEN }}
         if: steps.branch.outputs.exists != 'true' && (steps.bump.outcome != 'success' || steps.pr.outcome != 'success')
         run: |
           set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::FEEDBACK_GITHUB_TOKEN is empty. Skipping the private issue report."
+            exit 0
+          fi
           title="BabelDOC ${VERSION} 出来了，自动升级没成（每周检查）"
           if [ "${{ steps.bump.outcome }}" != "success" ]; then
             reason="重新生成清单失败（常见原因：新版换了版面模型或词表文件，要在装过新版的机器上重新取 ASSET_SHA256）"
@@ -138,12 +147,12 @@ jobs:
             reason="开 PR 失败（仓库可能不允许 GitHub Actions 开 PR），分支 ${{ steps.branch.outputs.name }} 可能已推上去，手动开 PR 即可"
           fi
           body="每周检查发现 BabelDOC ${VERSION}：${RUN_URL}。${reason}。"
-          number=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
+          number=$(gh api "repos/${ISSUE_REPO}/issues?state=open&per_page=100" \
             --jq "map(select(.pull_request == null and .title == \"${title}\")) | .[0].number // empty")
           if [ -n "$number" ]; then
-            gh api "repos/${GITHUB_REPOSITORY}/issues/${number}/comments" -f body="$body" >/dev/null
+            gh api "repos/${ISSUE_REPO}/issues/${number}/comments" -f body="$body" >/dev/null
           else
-            gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$title" -f body="$body" --jq .html_url
+            gh api "repos/${ISSUE_REPO}/issues" -f title="$title" -f body="$body" --jq .html_url
           fi
 
   others:
@@ -151,25 +160,28 @@ jobs:
     needs: check
     if: needs.check.outputs.others == 'true'
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
+    permissions: {}
     steps:
       - uses: actions/download-artifact@v8.0.0
         with:
           name: upstream-report
       - name: Open or update the issue
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.FEEDBACK_GITHUB_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::FEEDBACK_GITHUB_TOKEN is empty. Skipping the private issue report."
+            exit 0
+          fi
           title="插件上游有新版本（每周检查）"
           body="$(printf '每周检查（%s）发现下面标「有新版」的包。PDF 处理组件和文字识别组件的清单是手工挑的：在 core/formats/pdf/pdf_component_install.py、core/formats/pdf/ppocr_component_install.py、core/formats/pdf/ocr_component_install.py 里换成新版的文件、大小和 SHA-256，跑全套测试，依赖改动单独验。不打算跟的写进 scripts/component_upstream_check.py 的 HOLD。\n\n' "$RUN_URL"; cat upstream.md)"
-          number=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
+          number=$(gh api "repos/${ISSUE_REPO}/issues?state=open&per_page=100" \
             --jq "map(select(.pull_request == null and .title == \"${title}\")) | .[0].number // empty")
           if [ -n "$number" ]; then
-            gh api "repos/${GITHUB_REPOSITORY}/issues/${number}/comments" -f body="$body" >/dev/null
+            gh api "repos/${ISSUE_REPO}/issues/${number}/comments" -f body="$body" >/dev/null
             echo "Commented on #${number}"
           else
-            gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$title" -f body="$body" --jq .html_url
+            gh api "repos/${ISSUE_REPO}/issues" -f title="$title" -f body="$body" --jq .html_url
           fi

@@ -2,7 +2,7 @@ name: Windows full tests
 
 # 约八成下载是 Windows 版，但每个 PR 只在 Linux 跑完整 pytest（pr-checks.yml），
 # Windows 上只跑文件名那一个测试。这里在 windows-latest 上跑完整 pytest：
-# - 每晚定时一次（失败自动开 / 更新 issue「Windows 完整测试失败」，见下面 report 任务）；
+# - 每晚定时一次（失败自动在私有反馈仓库开 / 更新 issue「Windows 完整测试失败」，见下面 report 任务）；
 # - 手动测试包和正式发布前各一次（build-distributions.yml 用 workflow_call 调这里，
 #   没过就不打包、不发布）；
 # - 改了这个工作流本身时，pr-checks.yml 在合并队列里调它跑一次（路径清单 .github/ci-paths/windows-tests.txt）。
@@ -18,6 +18,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  ISSUE_REPO: KlaraGraff/XL_Translator-feedback
 
 concurrency:
   group: windows-tests-${{ github.event_name }}-${{ github.ref }}
@@ -62,23 +65,26 @@ jobs:
     needs: pytest
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
+    permissions: {}
     steps:
       - name: Open or update the issue
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.FEEDBACK_GITHUB_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         shell: bash
         run: |
           set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::FEEDBACK_GITHUB_TOKEN is empty. Skipping the private issue report."
+            exit 0
+          fi
           title="Windows 完整测试失败（每晚定时）"
           body="每晚的 Windows 完整测试没过：${RUN_URL}（提交 ${GITHUB_SHA::7}）。修好后关掉这个 issue。"
-          number=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
+          number=$(gh api "repos/${ISSUE_REPO}/issues?state=open&per_page=100" \
             --jq "map(select(.pull_request == null and .title == \"${title}\")) | .[0].number // empty")
           if [ -n "$number" ]; then
-            gh api "repos/${GITHUB_REPOSITORY}/issues/${number}/comments" -f body="$body" >/dev/null
+            gh api "repos/${ISSUE_REPO}/issues/${number}/comments" -f body="$body" >/dev/null
             echo "Commented on #${number}"
           else
-            gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$title" -f body="$body" --jq .html_url
+            gh api "repos/${ISSUE_REPO}/issues" -f title="$title" -f body="$body" --jq .html_url
           fi
