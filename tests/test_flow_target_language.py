@@ -24,6 +24,13 @@ from core.translation_core.job import FileJob
 from core.translation_core.pipeline import CoreFlow
 from core.translation_core.rules_memory import final_for_session
 from core.translation_core.rules_text import retry_wrong_language
+from core.target_language_check import retry_quantities_match
+from core.translation_core.rules_task import (
+    deterministic_qa,
+    retry_wrong_language as retry_office_language,
+)
+from core.translation_core.task_flow import TaskCoreFlow
+from core.translation_core.task_job import TaskJob
 from core.word_inline_marks import InlineMarkEngine
 from settings import AppSettings
 from tests import test_drawing_core_cad as cad
@@ -606,3 +613,331 @@ def test_r2_split_protected_name_skips_retry(memory, tmp_path, monkeypatch):
         reflow.deactivate(token)
     assert sent == ["⟦R1⟧ Bauplan"]
     assert review and not resume_ledger.load([tmp_path / "review.jsonl"]).finals
+
+
+@pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
+@pytest.mark.parametrize("success", [False, True])
+def test_office_language_retry(module, success, monkeypatch):
+    monkeypatch.setenv(env_name("task_target_language_check"), "1")
+    if module is excel:
+        case = excel.ExcelCoreFlowTests()
+        monkeypatch.setattr(excel, "SHEET_A", [["名称"], *[[s] for s in ANSWERS]])
+        options = {"rich": True}
+    else:
+        case = word.WordFlowHarness()
+        monkeypatch.setattr(word, "DOC_A", [(s, None) for s in ANSWERS])
+        options = {}
+    original = module._answer
+    replies = iter([ANSWERS[ENGLISH], FRENCH if success else ANSWERS[ENGLISH]])
+
+    def answer(text):
+        return next(replies) if text == ENGLISH else ANSWERS.get(text) or original(text)
+
+    monkeypatch.setattr(module, "_answer", answer)
+    with _isolated(case):
+        result = case._run(run="flow", bilingual=False, smart=False, auto=False, target="fr", **options)
+    batches = [data for kind, data in result["calls"] if kind.startswith("batch")]
+    _check_requests((t for texts, _ in batches for t in texts), retry_kana=module is word, retry_english=True)
+    assert [texts for texts, prompt in batches if "wrong language" in prompt] == [(ENGLISH,)]
+    output = b"".join(data for files in result["outputs"].values() for data in files.values())
+    assert (FRENCH if success else ANSWERS[ENGLISH]).encode() in output
+    assert [row[1] for row in result["memory"] if row[0] == ENGLISH] == ([FRENCH] if success else [])
+    reviews = [issue for issue in result["issues"] if "不是目标语言" in str(issue)]
+    assert len(reviews) == int(not success)
+    if reviews:
+        assert ENGLISH in str(reviews[0])
+        if module is word:
+            assert reviews[0]["location"].startswith("body.paragraph")
+
+
+def _office_job(source, reply):
+    engine = Mock()
+    engine.translate_batch.side_effect = lambda texts, *args, **kwargs: {texts[0]: reply}
+    shell = SimpleNamespace(
+        engine=engine, source_lang="zh", target_lang="fr", stop_event=threading.Event(),
+        runner=SimpleNamespace(_marked_sources={}, _review_accepted_sources=set(), _review_draft_sources={}),
+        kept_out_of_memory=frozenset, record_key_info=Mock(), log=Mock(),
+    )
+    job = TaskJob(shell=shell, texts={source}, prompt="ACME Corp", misses=[source])
+    shell.record_key_info.side_effect = lambda task, issues: task.marks.update(dict.fromkeys(issues, "review"))
+    job.term_session = SimpleNamespace(index=None, not_applied_texts=set, key_info_review={})
+    job.api_translations[source] = job.translations[source] = ANSWERS[ENGLISH]
+    return job
+
+
+@pytest.mark.parametrize("state", [
+    "hit", "resumed", "mark", "review", "accepted", "draft", "term", "stop", "limited", "unscored", "identifier",
+])
+def test_office_skips_existing_decisions(state):
+    source = "A3B12" if state == "identifier" else ENGLISH
+    job = _office_job(source, FRENCH)
+    if state == "hit":
+        job.hits[source] = FRENCH
+    elif state == "resumed":
+        job.resumed[source] = FRENCH
+    elif state == "mark":
+        job.shell.runner._marked_sources[source] = f"<g1>{source}</g1>"
+    elif state == "review":
+        job.marks[source] = "review"
+    elif state == "accepted":
+        job.shell.runner._review_accepted_sources.add(source)
+    elif state == "draft":
+        job.shell.runner._review_draft_sources[source] = "review"
+    elif state == "term":
+        job.term_session.not_applied_texts = lambda: {source}
+    elif state == "stop":
+        job.shell.stop_event.set()
+    elif state == "limited":
+        job.rate_limited.append("limited")
+    elif state == "unscored":
+        job.shell.target_lang = "sv"
+    retry_office_language(job)
+    job.shell.engine.translate_batch.assert_not_called()
+    assert (source in job.term_session.key_info_review) == (state in {"stop", "limited"})
+
+
+@pytest.mark.parametrize("original,retry,valid", [
+    ("5", "-5", False), ("−5", "5", False), ("5%", "5", False), ("5％", "5 %", True),
+    (".5", "5", False), ("．5", "5", False), ("，5", "5", False), ("5", "．5", False),
+    ("5", "，5", False), ("5", "５", True), ("12.5", "12,5", True), ("5", "5 et 5", False),
+    (".5", "0,5", False), ("0.5", ",5", False),
+])
+@pytest.mark.parametrize("protected", [False, True])
+def test_office_checks_actual_numeric_pair(original, retry, valid, protected):
+    prefix = "ACME Corp " if protected else ""
+    source = f"{prefix}壁厚 {original} mm"
+    reply = f"{FRENCH} {retry} mm"
+    job = _office_job(source, ("⟦R1⟧ " if protected else "") + reply)
+    token = reflow.activate(reflow._rules() if protected else None)
+    try:
+        retry_office_language(job)
+        deterministic_qa(job)
+        writer = Mock()
+        TaskCoreFlow(job.shell, resume_writer=writer)._record_finals(job)
+        assert writer.finals.called == valid
+    finally:
+        reflow.deactivate(token)
+    send = job.shell.engine.translate_batch
+    send.assert_called_once()
+    if protected:
+        assert "ACME Corp" not in str(send.call_args)
+        assert send.call_args.args[0] == [f"⟦R1⟧ 壁厚 {original} mm"]
+    assert job.translations[source] == (prefix + reply if valid else ANSWERS[ENGLISH])
+    assert (source in job.term_session.key_info_review) != valid
+
+
+@pytest.mark.parametrize("term", ["PVC", "pvc", "", "PVC <g1>"])
+def test_office_checks_fixed_term_and_inline_marks(term):
+    source = "管材" + ENGLISH
+    job = _office_job(source, FRENCH + " " + term)
+    job.term_session.index = TermIndex([TermEntry(1, "管材", "PVC", "zh-fr", usage=USAGE_ALWAYS, origin="manual")])
+    retry_office_language(job)
+    assert (job.translations[source] == FRENCH + " PVC") == (term == "PVC")
+    assert (source in job.term_session.key_info_review) == (term != "PVC")
+
+
+@pytest.mark.parametrize(
+    "original,retry,valid",
+    [
+        ("%5", "5", False),
+        ("5", "%5", False),
+        ("٫5", "5", False),
+        ("1.2e3", "1.2 × 3", False),
+        ("5％", "5", False),
+        ("1.2e3", "1200", True),
+        ("5", "5%", False),
+    ],
+)
+def test_office_quantity_signature_covers_prefix_and_unicode_forms(original, retry, valid):
+    assert retry_quantities_match(original, retry) is valid
+
+
+@pytest.mark.parametrize(
+    "name,answer",
+    [
+        ("西部银行", "bank of the west"),
+        ("华尔街日报", "the wall street journal"),
+        ("华尔街日报", "the wall street journal."),
+    ],
+)
+@pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
+def test_office_lowercase_names_are_not_retried(name, answer, module, monkeypatch):
+    monkeypatch.setenv(env_name("task_target_language_check"), "1")
+    if module is excel:
+        case = excel.ExcelCoreFlowTests()
+        monkeypatch.setattr(excel, "SHEET_A", [[name]])
+        opts = {"rich": True}
+    else:
+        case = word.WordFlowHarness()
+        monkeypatch.setattr(word, "DOC_A", [(name, None)])
+        opts = {}
+    monkeypatch.setattr(
+        module,
+        "_answer",
+        lambda text: (
+            answer if text == name else "water supply and drainage design notes"
+        ),
+    )
+    with _isolated(case):
+        result = case._run(
+            run="lowercase-name",
+            bilingual=False,
+            smart=False,
+            auto=False,
+            target="fr",
+            **opts,
+        )
+    batches = [data for kind, data in result["calls"] if kind.startswith("batch")]
+    assert sum(name in texts for texts, _ in batches) == 1
+    assert not any(
+        "wrong language" in prompt and name in texts for texts, prompt in batches
+    )
+
+
+def test_office_sentence_evidence_still_retries():
+    job = _office_job(ENGLISH, FRENCH)
+    job.translations[ENGLISH] = ANSWERS[ENGLISH]
+    job.api_translations[ENGLISH] = ANSWERS[ENGLISH]
+    retry_office_language(job)
+    job.shell.engine.translate_batch.assert_called_once()
+
+
+@pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
+@pytest.mark.parametrize(
+    "original,retry",
+    [("%5", "5"), ("٫5", "5"), ("1.2e3", "1.2 × 3")],
+)
+def test_office_reviewer_quantity_replays_keep_first_draft(module, original, retry, monkeypatch):
+    monkeypatch.setenv(env_name("task_target_language_check"), "1")
+    source = f"给排水设计说明中规定的壁厚为 {original}"
+    first = f"Water supply and drainage design notes {original}"
+    second = f"Notes de conception de la plomberie {retry}"
+    counts = Counter()
+    if module is excel:
+        case = excel.ExcelCoreFlowTests()
+        monkeypatch.setattr(excel, "SHEET_A", [[source]])
+        options = {"rich": True}
+    else:
+        case = word.WordFlowHarness()
+        monkeypatch.setattr(word, "DOC_A", [(source, None)])
+        options = {}
+
+    def answer(text):
+        if text != source:
+            return "Water supply and drainage design notes"
+        counts[text] += 1
+        return first if counts[text] == 1 else second
+
+    monkeypatch.setattr(module, "_answer", answer)
+    with _isolated(case):
+        result = case._run(
+            run="reviewer-quantity",
+            bilingual=False,
+            smart=False,
+            auto=False,
+            target="fr",
+            **options,
+        )
+    payloads = [
+        (texts, prompt)
+        for kind, (texts, prompt) in result["calls"]
+        if kind.startswith("batch")
+    ]
+    assert sum(source in texts for texts, _ in payloads) == 2
+    assert sum(source in texts and "wrong language" in prompt for texts, prompt in payloads) == 1
+    assert not any(row[0] == source for row in result["memory"])
+    assert any(source in str(issue) for issue in result["issues"])
+    xml_text = b"".join(
+        data for files in result["outputs"].values() for data in files.values()
+    ).decode("utf-8", "ignore")
+    assert first in xml_text
+    assert second not in xml_text
+
+
+@pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
+@pytest.mark.parametrize(
+    "source,first,retry,valid",
+    [
+        ("规定的最低水温为 − 5", "The minimum temperature of the water is − 5", "La température minimale de l’eau est de 5", False),
+        ("设计要求的允许偏差为 ±5", "The allowed deviation of the wall is ±5", "La tolérance du mur est de 5", False),
+        ("规定的最低水温为 5", "The minimum temperature of the water is 5", "La température minimale de l’eau est de ±5", False),
+        ("请打开阀门 5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5.", True),
+        ("请打开阀门5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5", True),
+        ("请保持阀门状态一致", "The water valve positions are consistent", "Gardez les vannes dans la même position.", True),
+    ],
+)
+def test_office_shared_quantity_validator(module, source, first, retry, valid, monkeypatch):
+    monkeypatch.setenv(env_name("task_target_language_check"), "1")
+    if module is excel:
+        case = excel.ExcelCoreFlowTests()
+        monkeypatch.setattr(excel, "SHEET_A", [[source]])
+        options = {"rich": True}
+    else:
+        case = word.WordFlowHarness()
+        monkeypatch.setattr(word, "DOC_A", [(source, None)])
+        options = {}
+    counts = Counter()
+
+    def answer(text):
+        if text != source:
+            return "Water supply and drainage design notes"
+        counts[text] += 1
+        return first if counts[text] == 1 else retry
+
+    monkeypatch.setattr(module, "_answer", answer)
+    with _isolated(case):
+        result = case._run(run="shared-quantity", bilingual=False, smart=False, auto=False, target="fr", **options)
+    batch = [(texts, prompt) for kind, (texts, prompt) in result["calls"] if kind.startswith("batch")]
+    assert sum(source in texts for texts, _ in batch) == 2
+    assert sum(source in texts and "wrong language" in prompt for texts, prompt in batch) == 1
+    assert any(source in str(issue) for issue in result["issues"]) is (not valid)
+    assert any(row[0] == source for row in result["memory"]) is valid
+
+
+@pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
+def test_office_short_chinese_sentences_still_retry(module, monkeypatch):
+    monkeypatch.setenv(env_name("task_target_language_check"), "1")
+    source = "设计要求的门是关闭的"
+    if module is excel:
+        case = excel.ExcelCoreFlowTests()
+        monkeypatch.setattr(excel, "SHEET_A", [[source]])
+        options = {"rich": True}
+    else:
+        case = word.WordFlowHarness()
+        monkeypatch.setattr(word, "DOC_A", [(source, None)])
+        options = {}
+    counts = Counter()
+
+    def answer(text):
+        if text != source:
+            return "Water supply and drainage design notes"
+        counts[text] += 1
+        return "This door is shut." if counts[text] == 1 else "Cette porte est fermée."
+
+    monkeypatch.setattr(module, "_answer", answer)
+    with _isolated(case):
+        result = case._run(run="short-sentence", bilingual=False, smart=False, auto=False, target="fr", **options)
+    batch = [(texts, prompt) for kind, (texts, prompt) in result["calls"] if kind.startswith("batch")]
+    assert sum(source in texts for texts, _ in batch) == 2
+    assert sum(source in texts and "wrong language" in prompt for texts, prompt in batch) == 1
+    assert any(row[0] == source and row[1] == "Cette porte est fermée." for row in result["memory"])
+
+
+@pytest.mark.parametrize(
+    "source,first,retry,valid",
+    [
+        ("规定的最低水温为 − 5", "The minimum temperature of the water is − 5", "La température minimale de l’eau est de 5", False),
+        ("设计要求的允许偏差为 ±5", "The allowed deviation of the wall is ±5", "La tolérance du mur est de 5", False),
+        ("请打开阀门 5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5.", True),
+        ("请打开阀门5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5", True),
+        ("请保持阀门状态一致", "The water valve positions are consistent", "Gardez les vannes dans la même position.", True),
+    ],
+)
+def test_file_shared_quantity_validator(memory, tmp_path, monkeypatch, source, first, retry, valid):
+    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, retry, src="zh")
+    assert sent == [source, source]
+    assert review is (not valid)
+    if valid:
+        assert written == saved == retry and finals == [retry]
+    else:
+        assert written == first and saved is None and not finals

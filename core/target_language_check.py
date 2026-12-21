@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from decimal import Decimal, InvalidOperation
 from collections.abc import Callable
 
+from core.residual_classifier import NUMBER_TOKEN_PATTERN, NumberGroup, match_number_groups, number_group_readings
 from core.language_registry import get_target_lang_display
 from core.text_language import (
     FOREIGN,
@@ -20,6 +23,74 @@ _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
 
 
+
+_RETRY_NUMBER_RE = re.compile(
+    rf"(?<![\d.,])(?:\d+(?:[.,]\d+)?[eE][+-]?\d+|{NUMBER_TOKEN_PATTERN})"
+)
+_RETRY_MARK_RE = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
+
+
+def retry_quantities_match(source: str, translation: str) -> bool:
+    """Compare signed, scaled and percentage quantities in either translation flow.
+
+    Locale separators, leading fractions, scientific notation and punctuation around
+    prose numbers are handled together. Chinese numeral characters are not treated as
+    digits, while digits adjacent to Chinese words remain visible.
+    """
+
+    def groups(text: str) -> dict[tuple[str, str], list[NumberGroup]]:
+        normalized = unicodedata.normalize(
+            "NFKC", _RETRY_MARK_RE.sub(" ", str(text or ""))
+        )
+        normalized = normalized.translate(str.maketrans("−－＋٪٫٬", "--+%.,"))
+        normalized = "".join(
+            str(unicodedata.digit(char))
+            if char.isdecimal() and not char.isascii()
+            else char
+            for char in normalized
+        )
+        normalized = re.sub(r"(?<!\d)(?=[.,]\d)", "0", normalized)
+        result: dict[tuple[str, str], list[NumberGroup]] = {}
+        for match in _RETRY_NUMBER_RE.finditer(normalized):
+            start, end = match.span()
+            left = normalized[:start]
+            right = normalized[end:]
+            left_trimmed = left.rstrip()
+            right_trimmed = right.lstrip()
+            sign = (
+                left_trimmed[-1:] if left_trimmed and left_trimmed[-1] in "+-±" else ""
+            )
+            if sign:
+                left_trimmed = left_trimmed[:-1].rstrip()
+            prefix = (
+                left_trimmed[-1:] if left_trimmed and left_trimmed[-1] in "%‰‱" else ""
+            )
+            suffix = (
+                right_trimmed[:1] if right_trimmed and right_trimmed[0] in "%‰‱" else ""
+            )
+            token = match.group()
+            scientific = re.fullmatch(r"(.+?)[eE]([+-]?\d+)", token)
+            if scientific:
+                mantissa, exponent = scientific.groups()
+                mantissa = mantissa.replace(",", ".")
+                try:
+                    scaled = format(
+                        Decimal(mantissa) * (Decimal(10) ** int(exponent)), "f"
+                    )
+                    number = number_group_readings(scaled)
+                except (InvalidOperation, ValueError, OverflowError):
+                    number = number_group_readings(token)
+            else:
+                number = number_group_readings(token)
+            result.setdefault((sign, prefix or suffix), []).append(number)
+        return result
+
+    before, after = groups(source), groups(translation)
+    return before.keys() == after.keys() and all(
+        not match_number_groups(before[key], after[key])
+        and not match_number_groups(after[key], before[key])
+        for key in before
+    )
 def is_cjk_lang(lang: str) -> bool:
     return str(lang or "").lower().startswith(("zh", "ja", "ko"))
 

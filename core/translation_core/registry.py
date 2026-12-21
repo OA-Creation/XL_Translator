@@ -24,6 +24,7 @@ from core.internal_switches import (
     CAD_TARGET_LANGUAGE_CHECK,
     FILE_TARGET_LANGUAGE_CHECK,
     PAGE_KEY_INFO,
+    TASK_TARGET_LANGUAGE_CHECK,
     is_enabled,
 )
 from core.translation_core import rules_text as T
@@ -378,6 +379,11 @@ REGISTRY: tuple[Rule, ...] = (
         scope=DedupScope.TASK,
     ),
     # ── ⑤ 定稿后的检查（必须在所有改写之后） ──
+    Rule(
+        "R6.12", "task_retry_wrong_language", "模型译错语种的自然句重译一次，未通过检查则保留原译文并标复核",
+        Position.FINAL_CHECK, K.retry_wrong_language, When(switch=TASK_TARGET_LANGUAGE_CHECK),
+        origin="流程通用化 09", tests=("test_flow_target_language",), scope=DedupScope.TASK,
+    ),
     Rule(
         "R5.12", "key_info", "证件号、日期、人名与原文对不上：保留译文、需复核",
         Position.FINAL_CHECK, K.key_info,

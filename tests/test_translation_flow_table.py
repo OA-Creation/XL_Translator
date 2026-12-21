@@ -263,3 +263,12 @@ def test_page_review_context_is_gated_in_flow_table() -> None:
     with switches(**{PAGE_REVIEW_CONTEXT: True}):
         value = cell(_step("R3.2P"), _column("pdf_page"))
         assert value.zh == "只在复查时附上"
+
+
+def test_office_language_retry_is_independent_of_file_retry() -> None:
+    step = _step("R6.12")
+    for office in (False, True):
+        for files in (False, True):
+            with switches(task_target_language_check=office, file_target_language_check=files):
+                expected = (["excel", "word"] if office else []) + (["file", "pdf_text"] if files else [])
+                assert [column.key for column in COLUMNS if cell(step, column)] == expected
