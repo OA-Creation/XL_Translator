@@ -22,6 +22,7 @@ from core.internal_switches import (
     CAD_DETERMINISTIC_QA,
     CAD_LAYOUT_UNITS,
     CAD_TARGET_LANGUAGE_CHECK,
+    FILE_TARGET_LANGUAGE_CHECK,
     is_enabled,
 )
 from core.translation_core import rules_text as T
@@ -212,6 +213,11 @@ REGISTRY: tuple[Rule, ...] = (
         Position.FIX, T.repair_residuals,
         origin="2026-08-14；扩展格式 2026-12-02 拉齐（PR #423）",
         tests=("test_aligned_quality_steps", "test_residual_repair"),
+    ),
+    Rule(
+        "R6.11", "retry_wrong_language", "模型译错语种的自然句重译一次，未通过检查则保留原译文并标复核",
+        Position.FIX, T.retry_wrong_language, When(switch=FILE_TARGET_LANGUAGE_CHECK),
+        origin="流程通用化 08", tests=("test_flow_target_language",),
     ),
     Rule(
         "Q7", "typography", "按目标语言把标点和空格归一（法文问号前的空格、中文里的半角标点……），不调模型",

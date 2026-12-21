@@ -5,16 +5,26 @@ from contextlib import contextmanager
 import json
 from pathlib import Path
 import threading
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pytest
 
 from core import tm_manager
 from core.adapter_runner import AdapterTaskRunner
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost
-from core.target_language_check import wrong_target_language
+from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, env_name
+from core.target_language_check import obvious_wrong_sentence, wrong_target_language
 from core.task_runner_messages import DoneMsg
 from core.text_translation_service import TextTranslationService
+from core.tm_terms import USAGE_ALWAYS, TermEntry, TermIndex
+from core.translation_core import resume_ledger
+from core.translation_core.hooks import DedupScope
+from core.translation_core.job import FileJob
+from core.translation_core.pipeline import CoreFlow
+from core.translation_core.rules_memory import final_for_session
+from core.translation_core.rules_text import retry_wrong_language
+from core.word_inline_marks import InlineMarkEngine
 from settings import AppSettings
 from tests import test_drawing_core_cad as cad
 from tests import test_page_core_pdf as page
@@ -25,6 +35,7 @@ from tests.fixtures.cli_engine import EchoEngine
 from tests.test_adapter_runner import _item
 from translator_adapter import MODE_TRANSLATION_ONLY, TranslatedUnit
 
+FRENCH = "Notes de conception de la plomberie"
 ENGLISH = "给排水设计说明"
 BRAND = "北面品牌"
 CODE = "控制柜型号"
@@ -84,8 +95,10 @@ def _isolated(case):
         case.doCleanups()
 
 
-def _check_requests(sent, *, retry_kana=False):
+def _check_requests(sent, *, retry_kana=False, retry_english=False):
     expected = Counter(ANSWERS.keys())
+    if retry_english:
+        expected[ENGLISH] += 1
     if retry_kana:
         expected[KANA] += 1
     assert Counter(text for text in sent if text in ANSWERS) == expected
@@ -209,7 +222,9 @@ def _service(engine, surface):
     return service
 
 
-def test_pdf_reflow(memory, tmp_path, monkeypatch):
+@pytest.mark.parametrize("enabled", [False, True])
+def test_pdf_reflow(memory, tmp_path, monkeypatch, enabled):
+    monkeypatch.setenv(env_name(FILE_TARGET_LANGUAGE_CHECK), str(int(enabled)))
     engine = reflow.Engine()
     monkeypatch.setattr(reflow, "_zh", ANSWERS.__getitem__)
     service = _service(engine, "pdf")
@@ -229,8 +244,10 @@ def test_pdf_reflow(memory, tmp_path, monkeypatch):
         wait_if_paused=lambda: True,
         add_api_calls=lambda _: None,
     )
-    _check_requests(engine.sent)
+    # 固定回答仍是英文。只对自然句多问一次，保留原译文并在重排的原始段落上标复核。
+    _check_requests(engine.sent, retry_english=enabled)
     assert result.answers == ANSWERS
+    assert (ENGLISH in result.review_by_source) == enabled
 
 
 class _Engine(EchoEngine):
@@ -242,6 +259,8 @@ class _Engine(EchoEngine):
         answers = super().translate_batch(
             texts, target_lang, system_prompt, source_lang
         )
+        if "previous answer was in the wrong language" in system_prompt:
+            return {text: FRENCH for text in texts}
         return {text: ANSWERS.get(text, value) for text, value in answers.items()}
 
     def chat(self, system, user):
@@ -249,7 +268,9 @@ class _Engine(EchoEngine):
 
 
 @pytest.mark.parametrize("adapter", ["pptx", "text", "subtitle"])
-def test_file(memory, tmp_path, adapter):
+@pytest.mark.parametrize("enabled", [False, True])
+def test_file(memory, tmp_path, adapter, monkeypatch, enabled):
+    monkeypatch.setenv(env_name(FILE_TARGET_LANGUAGE_CHECK), str(int(enabled)))
     host = InProcessAdapterHost(BUNDLED_ADAPTERS_DIR / adapter)
     if adapter == "pptx":
         source = tmp_path / "flow.pptx"
@@ -287,6 +308,301 @@ def test_file(memory, tmp_path, adapter):
     )
     runner._run()
     done = next(m for m in runner._queue.queue if isinstance(m, DoneMsg))
-    _check_requests(engine.sent)
+    # 文本、字幕和演示文稿采用通过检查的第二版。品牌、短码、假名和混语仍只发一次。
+    _check_requests(engine.sent, retry_english=enabled)
     output = Path(done.file_results[0]["output_path"])
-    assert set(ANSWERS.values()) <= {u.text for u in host.extract(output)}
+    expected = {**ANSWERS, ENGLISH: FRENCH} if enabled else ANSWERS
+    assert set(expected.values()) <= {u.text for u in host.extract(output)}
+
+
+@pytest.mark.parametrize("source", list(ANSWERS))
+def test_sentence_filter(source):
+    assert obvious_wrong_sentence(source, ANSWERS[source], "fr") == (source == ENGLISH)
+    assert not obvious_wrong_sentence(source, "Start Button をおしてください", "ja")
+
+
+def test_replayed_answer_is_retried_but_final_is_reused(memory, tmp_path, monkeypatch):
+    monkeypatch.setenv(env_name(FILE_TARGET_LANGUAGE_CHECK), "1")
+    monkeypatch.setattr(resume_ledger, "fingerprint", lambda **kwargs: "flow")
+    path = tmp_path / "previous.jsonl"
+    writer = resume_ledger.LedgerWriter(path)
+    writer.answer("flow", ENGLISH, ANSWERS[ENGLISH])
+    final = "已定稿的给排水说明"
+    writer.finals("flow", {final: ANSWERS[ENGLISH]}, terms={final: resume_ledger.term_signature([], final)})
+    engine = _Engine()
+    service = _service(engine, "pdf")
+    result = reflow.translate_paragraphs(
+        [ENGLISH, final],
+        name="resume.pdf",
+        source_path=tmp_path / "resume.pdf",
+        work_dir=tmp_path / "core",
+        service=service,
+        term_memory=service.term_memory(),
+        target_lang="fr",
+        source_lang="zh",
+        extra_rules="",
+        stop_event=threading.Event(),
+        log=lambda *_: None,
+        progress=lambda _: None,
+        wait_if_paused=lambda: True,
+        add_api_calls=lambda _: None,
+        resume_replay=resume_ledger.load([path]),
+    )
+    assert engine.sent == [ENGLISH]
+    assert result.answers == {ENGLISH: FRENCH, final: ANSWERS[ENGLISH]}
+
+
+@pytest.mark.parametrize("answer", [
+    "Notes de conception de la plomberie 13 ⟦1⟧",
+    "Notes de conception de la plomberie 12 ⟦2⟧",
+    "Notes de conception de la plomberie 12 ⟦1⟧ ⟦1⟧",
+    "Notes de conception du bâtiment 12 ⟦1⟧",
+    "Water supply and drainage design notes 12 ⟦1⟧",
+    "",
+    RuntimeError("unavailable"),
+])
+def test_failed_retry_keeps_first_answer_out_of_reuse(answer, tmp_path):
+    source = ENGLISH + " 12 ⟦1⟧"
+    first = ANSWERS[ENGLISH] + " 12 ⟦1⟧"
+    engine = Mock()
+    if isinstance(answer, Exception):
+        engine.translate_batch.side_effect = answer
+    else:
+        engine.translate_batch.return_value = {source: answer}
+    shell = Mock(target_lang="fr", source_lang="zh", stop_event=threading.Event())
+    shell.service.engine.return_value = engine
+    job = FileJob(shell, 0, None, tmp_path / "test.txt", [])
+    job.session = SimpleNamespace(
+        index=TermIndex([TermEntry(1, "给排水", "plomberie", "zh-fr", usage=USAGE_ALWAYS, origin="manual")]),
+        not_applied_texts=set,
+    )
+    assert job.session.index.scan(source, include_scene=False)
+    job.remaining = job.texts = [source]
+    job.translations = {source: first}
+    job.origins = {source: "model"}
+    retry_wrong_language(job)
+    assert job.translations[source] == first
+    assert "目标语言" in job.reasons[source]
+    assert engine.translate_batch.call_count == 1
+    assert "给排水 = plomberie" in engine.translate_batch.call_args.args[2]
+    assert not final_for_session(job)
+    flow = CoreFlow(shell, dedup_scope=DedupScope.TASK, resume_writer=Mock())
+    flow._remember_finals(job)
+    flow._record_finals(job)
+    assert not flow.finals
+    flow.resume_writer.finals.assert_not_called()
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_inline_marks_are_committed_only_with_the_new_answer(valid, tmp_path):
+    engine = Mock()
+    shell = Mock(target_lang="fr", source_lang="zh", stop_event=threading.Event())
+    shell.service.engine.return_value = engine
+    job = FileJob(shell, 0, None, tmp_path / "test.pptx", [])
+    marked = "<g1>给排水</g1>设计说明"
+    job.mark_sources = {ENGLISH: marked}
+    job.mark_engine = InlineMarkEngine(engine, job.mark_sources)
+    old = (marked, "<g1>Water supply and drainage</g1> design notes")
+    job.mark_engine.marked_translations[ENGLISH] = old
+    job.remaining = [ENGLISH]
+    job.translations = {ENGLISH: ANSWERS[ENGLISH]}
+    job.origins = {ENGLISH: "model"}
+    new = "Notes de conception de la <g1>plomberie</g1>"
+    engine.translate_batch.return_value = {marked: new if valid else FRENCH}
+    retry_wrong_language(job)
+    assert job.translations[ENGLISH] == (FRENCH if valid else ANSWERS[ENGLISH])
+    assert job.mark_engine.marked_translations[ENGLISH] == ((marked, new) if valid else old)
+    assert bool(job.reasons) != valid
+
+
+@pytest.mark.parametrize("origin", ["memory", "task", "resume", "reviewed", "stop"])
+def test_no_language_call_for_existing_decisions_or_stop(origin, tmp_path):
+    shell = Mock(target_lang="fr", source_lang="zh", stop_event=threading.Event())
+    job = FileJob(shell, 0, None, tmp_path / "test.txt", [])
+    job.remaining = [ENGLISH]
+    job.origins = {ENGLISH: origin if origin in {"memory", "task", "resume"} else "model"}
+    job.translations = {ENGLISH: ANSWERS[ENGLISH]}
+    if origin == "reviewed":
+        job.review_accepted[ENGLISH] = "accepted"
+    if origin == "stop":
+        shell.stop_event.set()
+    retry_wrong_language(job)
+    shell.service.engine.assert_not_called()
+    assert job.translations[ENGLISH] == ANSWERS[ENGLISH]
+    assert bool(job.reasons) == (origin == "stop")
+
+
+# PR 816 复核：通过重排的真实文件流程检查请求、写回、复核和两处复用。
+def _review_run(tmp_path, monkeypatch, source, first, second, *, src="de", target="fr"):
+    monkeypatch.setenv(env_name(FILE_TARGET_LANGUAGE_CHECK), "1")
+    engine = reflow.Engine()
+    prompts = []
+
+    def translate(texts, target_lang, system_prompt, source_lang="zh"):
+        prompts.append(system_prompt)
+        engine.sent.extend(texts)
+        return {text: first if len(prompts) == 1 else second for text in texts}
+
+    engine.translate_batch = translate
+    service = TextTranslationService(
+        AppSettings(source_lang=src, target_lang=target), surface_key="pdf",
+        rate_surface="pdf_text", source_lang=src, target_lang=target, smart_mode=False,
+    )
+    ledger = tmp_path / "review.jsonl"
+    with patch("core.engine_dispatcher.build_role_engine", return_value=engine):
+        result = reflow.translate_paragraphs(
+            [source], name="review.pdf", source_path=tmp_path / "review.pdf", work_dir=tmp_path / "core",
+            service=service, term_memory=service.term_memory(), target_lang=target, source_lang=src,
+            extra_rules="", stop_event=threading.Event(), log=lambda *_: None, progress=lambda _: None,
+            wait_if_paused=lambda: True, add_api_calls=lambda _: None, resume_writer=resume_ledger.LedgerWriter(ledger),
+        )
+    saved = tm_manager.lookup_batch([source], f"{src}-{target}").get(source)
+    finals = [rows[source][0] for rows in resume_ledger.load([ledger]).finals.values() if source in rows]
+    return engine.sent, prompts, result.answers[source], source in result.review_by_source, saved, finals
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_review_protected_retry(memory, tmp_path, monkeypatch, restore):
+    source = "ACME Corp Bauplan"
+    first = "⟦R1⟧ " + ANSWERS[ENGLISH]
+    second = "⟦R1⟧ " + FRENCH if restore else FRENCH
+    token = reflow.activate(reflow._rules())
+    try:
+        sent, prompts, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second)
+    finally:
+        reflow.deactivate(token)
+    assert sent == ["⟦R1⟧ Bauplan"] * 2
+    assert all("ACME Corp" not in prompt for prompt in prompts)
+    assert written == "ACME Corp " + (FRENCH if restore else ANSWERS[ENGLISH])
+    assert review != restore
+    if not restore:
+        assert saved is None and not finals
+
+
+@pytest.mark.parametrize("original,retry,valid", [
+    ("12", "-12", False),
+    ("-12", "12", False),
+    ("12", "12 mm et 999", False),
+    ("12", "12 mm et 12", False),
+    ("12", "−12", False),
+    ("12.5", "12,5", True),
+    ("1500", "1 500", True),
+])
+def test_review_quantities(memory, tmp_path, monkeypatch, original, retry, valid):
+    source = f"Druck {original} mm"
+    first = f"{ANSWERS[ENGLISH]} {original} mm"
+    second = f"{FRENCH} {retry} mm"
+    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second)
+    assert sent == [source, source]
+    assert review != valid
+    if valid:
+        assert written.startswith(FRENCH)
+        assert saved == written and finals == [written]
+    else:
+        assert written == first and saved is None and not finals
+
+
+def test_review_term_hit():
+    index = TermIndex([TermEntry(1, "管材", "PVC", "zh-fr", usage=USAGE_ALWAYS, origin="manual")])
+    hit, = index.scan("管材给排水设计说明")
+    assert hit.applied("Le PVC", "fr") is True
+    assert hit.applied("Le pvc", "fr") is False
+
+
+@pytest.mark.parametrize("term", ["pvc", "", "PVC"])
+def test_review_acronym(memory, tmp_path, monkeypatch, term):
+    tm_manager.insert_manual_entry_detailed("管材", "PVC", "zh-fr", usage=USAGE_ALWAYS)
+    source = "管材" + ENGLISH
+    first = "PVC " + ANSWERS[ENGLISH]
+    second = (FRENCH + " " + term).strip()
+    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second, src="zh")
+    assert sent == [source, source]
+    if term == "PVC":
+        assert not review and written == saved == second and finals == [second]
+    else:
+        assert review and written == first and saved is None and not finals
+
+
+@pytest.mark.parametrize("source,answer", [
+    ("西部银行", "Bank of the West"),
+    ("设备型号", "water_supply_and_drainage"),
+    ("公司网址", "http://the.water.supply.com"),
+    ("银行名称", "中国工商银行股份有限公司"),
+    (BRAND, ANSWERS[BRAND]),
+    (MIXED, "Start Button をおしてください"),
+])
+def test_review_ambiguous_no_call(source, answer):
+    assert not obvious_wrong_sentence(source, answer, "fr")
+    assert not obvious_wrong_sentence(source, answer, "ja")
+
+
+@pytest.mark.parametrize("target", ["vi", "pl", "sv", "tr"])
+def test_review_unscored_target(memory, tmp_path, monkeypatch, target):
+    sent, _, written, review, _, _ = _review_run(
+        tmp_path, monkeypatch, ENGLISH, ANSWERS[ENGLISH], "Ghi chú thiết kế cấp thoát nước", src="zh", target=target,
+    )
+    assert sent == [ENGLISH]
+    assert written == ANSWERS[ENGLISH] and not review
+
+
+@pytest.mark.parametrize("source,answer", [("西部银行", "Bank of the West"), ("设备型号", "water_supply_and_drainage")])
+def test_review_brand_writeback(memory, tmp_path, monkeypatch, source, answer):
+    sent, _, written, review, _, _ = _review_run(tmp_path, monkeypatch, source, answer, FRENCH, src="zh")
+    assert sent == [source]
+    assert written == answer and not review
+
+
+@pytest.mark.parametrize("original,retry,valid", [
+    ("5 mm", ".5 mm", False),
+    ("5 mm", ",5 mm", False),
+    (".5 mm", "5 mm", False),
+    (",5 mm", "5 mm", False),
+    ("500 mm", ".500 mm", False),
+    ("12 %", "12", False),
+    ("12", "12 %", False),
+    ("5%", "50%", False),
+    ("5 % and 12", "5 et 12 %", False),
+    ("5 mm", "5 mm", True),
+    ("12 %", "12 %", True),
+    (".5 mm", ",5 mm", True),
+])
+def test_r2_retry_preserves_fraction_and_percent(memory, tmp_path, monkeypatch, original, retry, valid):
+    source = f"Wandstärke {original}"
+    first = f"The thickness of the wall is {original}"
+    second = f"Épaisseur de la paroi {retry}"
+    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second)
+    assert sent == [source, source]
+    assert review != valid
+    if valid:
+        assert written.startswith("Épaisseur") and written == saved and finals == [written]
+    else:
+        assert written == first and saved is None and not finals
+
+
+def test_r2_protected_inline_retry(memory, tmp_path, monkeypatch):
+    source = "ACME Corp <style id='1'>Bauplan</style>"
+    first = "⟦R1⟧ " + ANSWERS[ENGLISH]
+    second = f"⟦R1⟧ <g1>{FRENCH}</g1>"
+    token = reflow.activate(reflow._rules())
+    try:
+        sent, prompts, written, review, _, _ = _review_run(tmp_path, monkeypatch, source, first, second)
+    finally:
+        reflow.deactivate(token)
+    assert sent == ["⟦R1⟧ Bauplan", "⟦R1⟧ <g1>Bauplan</g1>"]
+    assert all("ACME Corp" not in prompt for prompt in prompts)
+    assert not review and written == f"ACME Corp <style id='1'>{FRENCH}</style>"
+    ledger = resume_ledger.load([tmp_path / "review.jsonl"])
+    final, = [rows["ACME Corp Bauplan"] for rows in ledger.finals.values()]
+    assert final[0] == f"ACME Corp {FRENCH}"
+    assert tuple(final[1]) == ("ACME Corp <g1>Bauplan</g1>", f"ACME Corp <g1>{FRENCH}</g1>")
+
+
+def test_r2_split_protected_name_skips_retry(memory, tmp_path, monkeypatch):
+    source = "<style id='1'>ACME</style> Corp Bauplan"
+    token = reflow.activate(reflow._rules())
+    try:
+        sent, _, _, review, _, _ = _review_run(tmp_path, monkeypatch, source, "⟦R1⟧ " + ANSWERS[ENGLISH], FRENCH)
+    finally:
+        reflow.deactivate(token)
+    assert sent == ["⟦R1⟧ Bauplan"]
+    assert review and not resume_ledger.load([tmp_path / "review.jsonl"]).finals

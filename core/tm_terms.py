@@ -168,6 +168,10 @@ class TermHit:
     def expected(self) -> str:
         return self.candidates[0].target if self.candidates else ""
 
+    def applied(self, translation: str, target_lang: str) -> bool | None:
+        """按记忆库的词形和大小写规则核对本次命中的译法。"""
+        return term_applied(translation, self.expected, source=self.source, target_lang=target_lang, whole=self.whole)
+
     @property
     def entry_ids(self) -> tuple[int, ...]:
         return tuple(entry_id for cand in self.candidates for entry_id in cand.entry_ids)
