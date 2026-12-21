@@ -436,6 +436,8 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
   `open_for_task` 开记录）：模型每批的回答、每个文件的
   定稿记进任务过程文件夹的 `translation_checkpoint.jsonl`；「继续上次翻译」时定稿直接用，回答由 `ReplayEngine` 交回、照常过检查。
   扫描时读这份记录认出「上次没翻完」的在 `core/ledger_resume_detection.py`（弹窗和 Excel、Word 同一个）。
+- **确定性检查**：`qa_checks.py` 只依赖标准库，核对工程单位、成对括号和条款号。`rules_qa.py` 另传入数字和小数检查，
+  负责重译与自愈。图纸走法沿用自己的数字检查，去掉控制码后调用同一份纯文本检查，只标需复核。
 - **新加一道工序**：写进对应的 `rules_*.py`，在 `registry.py` 按主流程先后登记一行，**不要写进执行器**。
   会改译文的放在 `core/internal_switches.py` 的开关后面、默认关，并登记到 `VERIFICATION_BATCHES.md` 等批测。
 
