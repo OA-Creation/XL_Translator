@@ -1032,10 +1032,20 @@ function deadUnitsLabel(rows: PdfPageRow[]): string {
   return parts.join(t("、"));
 }
 
+function hasVisibleKeyInfoReview(page: PdfPage): boolean {
+  return (page.status === "success" || page.status === "emergency_normalized")
+    && !page.placeholder && !page.skipped_oversize && !page.kept_reason
+    && page.inplace_status !== "kept_original"
+    && Boolean(page.inplace_review_items?.some((item) => item.kind === "key_info"));
+}
+
 function reviewResultChip(page: PdfPage, taskStopped: boolean, reviewEnabled = true): HTMLElement {
   // 按尺寸跳过的页必须排在最前面判断，而且不能落到「待复核」上：它没有译文也没有页图，
   // 但那是按设定不翻，不是翻译失败。混进复核队列会让人挨个点开看一堆没必要看的页。
-  if (page.inplace_review_items?.some((item) => item.kind === "key_info")) {
+  if (page.status === "failed" || page.placeholder || page.status === "placeholder_pending") {
+    return createChip({ label: page.user_skipped ? t("已跳过占位") : t("生成失败"), tone: "dgr" });
+  }
+  if (hasVisibleKeyInfoReview(page)) {
     return createChip({ label: t("关键信息需核对"), tone: "warn" });
   }
   if (page.inplace_status === "done") {
@@ -1149,7 +1159,9 @@ function inplaceNote(page: PdfPage): string {
 /** 首选方式在这一页用不了、改用了整页图像翻译：先说原因，再接这一页本身的结果。 */
 function pageNote(page: PdfPage, taskStopped: boolean, reviewEnabled: boolean): string {
   let base = reviewNote(page, taskStopped, reviewEnabled);
-  const keyItems = page.inplace_review_items?.filter((item) => item.kind === "key_info") ?? [];
+  const keyItems = hasVisibleKeyInfoReview(page)
+    ? page.inplace_review_items?.filter((item) => item.kind === "key_info") ?? []
+    : [];
   if (keyItems.length) {
     const list = keyItems.slice(0, 5).map((item) => item.text).join(t("、"));
     const note = t("关键信息需核对：{0}", list + (keyItems.length > 5 ? t("等") : ""));

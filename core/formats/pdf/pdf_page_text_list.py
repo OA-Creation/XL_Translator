@@ -218,14 +218,38 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
             textpage = page.get_textpage()
             try:
                 text = textpage.get_text_bounded()
+                page_height = float(page.get_size()[1])
+                scale = READ_DPI / 72.0
+                rows = []
+                start = 0
+                for line in str(text or "").splitlines():
+                    cleaned = line.strip()
+                    if cleaned:
+                        offset = line.find(cleaned)
+                        boxes = []
+                        for idx in range(start + offset, min(start + offset + len(cleaned), textpage.count_chars())):
+                            try:
+                                left, bottom, right, top = textpage.get_charbox(idx)
+                            except (IndexError, ValueError) as exc:
+                                logger.debug(f"[PDF 文字层] 取字符位置失败：{exc!r}")
+                                continue
+                            if right > left and top > bottom:
+                                boxes.append((left * scale, (page_height - top) * scale,
+                                              right * scale, (page_height - bottom) * scale))
+                        if boxes:
+                            rows.append({"source_text": cleaned, "origin": "native", "display_rotation": 0,
+                                         "display_box": [min(b[0] for b in boxes), min(b[1] for b in boxes),
+                                                         max(b[2] for b in boxes), max(b[3] for b in boxes)]})
+                        else:
+                            rows.append({"source_text": cleaned, "origin": "native", "display_rotation": 0})
+                    start += len(line) + 1
             finally:
                 textpage.close()
         finally:
             page.close()
     finally:
         doc.close()
-    return [{"source_text": line.strip(), "origin": "native", "display_rotation": 0}
-            for line in str(text or "").splitlines() if line.strip()]
+    return rows
 
 
 # ── 看图模型逐框读 ───────────────────────────────────────────────────────────
@@ -475,6 +499,12 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
             break
         seen.add(source)
         pairs.append((source, target))
+    accepted = {(one_line(source), one_line(target)) for source, target in pairs}
+    for row in rows:
+        if row.get("key_info_review") and (
+            one_line(row.get("source_text", "")), one_line(row.get("translation", ""))
+        ) not in accepted:
+            row.pop("key_info_review", None)
     return pairs
 
 
@@ -806,7 +836,9 @@ class PdfPageTextListMixin:
         )
         # 只映射到复核清单，不进入生成反馈，避免改变图像请求或触发重绘。
         key_items = [key_info_item(row) for row in rows
-                     if row.get("key_info_review") and row.get("decision") == "write"]
+                     if row.get("key_info_review") and row.get("decision") == "write"
+                     and (one_line(row.get("source_text", "")), one_line(row.get("translation", "")))
+                     in {(one_line(src), one_line(dst)) for src, dst in pairs}]
         if key_items or page.inplace_review_items:
             page.inplace_review_items = [
                 item for item in page.inplace_review_items if item.get("kind") != "key_info"

@@ -590,6 +590,9 @@ def _route_report_lines(record: PdfFileRecord) -> list[str]:
 
 
 def _key_info_items(page: PdfPageRecord) -> list[dict[str, Any]]:
+    if (page.status not in {"success", "emergency_normalized"} or page.placeholder
+            or page.skipped_oversize or page.kept_reason or page.inplace_status == "kept_original"):
+        return []
     return [item for item in page.inplace_review_items if item.get("kind") == "key_info"]
 
 
@@ -611,7 +614,10 @@ def _inplace_report_lines(record: PdfFileRecord) -> list[str]:
     for page in sorted(pages, key=lambda item: item.page_number):
         # 停止时还没轮到的页没有结果
         lines.append(f"  - 第 {page.page_number} 页：{page.inplace_message or page.inplace_status or '未开始'}")
-        for item in page.inplace_review_items[:30]:
+        ordered_items = [
+            item for item in page.inplace_review_items if item.get("kind") == "key_info"
+        ] + [item for item in page.inplace_review_items if item.get("kind") != "key_info"]
+        for item in ordered_items[:30]:
             if item.get("kind") == "key_info":
                 lines.append(f"    - 关键信息需核对「{item.get('text', '')}」：{item.get('detail', '')}")
             elif item.get("kind") == "term":

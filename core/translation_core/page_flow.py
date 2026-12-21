@@ -162,7 +162,7 @@ class PageCoreFlow:
         if writer is None or not job.resume_fp:
             return
         # 同一输入可能既来自可信文字层，也来自低置信 OCR；后者不能把前者的问题重新存成定稿。
-        flagged = {row["model_input"] for row in job.to_model if row.get("key_info_review")}
+        flagged = set(getattr(job, "key_info_flagged_groups", ()))
         pairs: dict[str, str] = {}
         for row in job.to_model:
             if (

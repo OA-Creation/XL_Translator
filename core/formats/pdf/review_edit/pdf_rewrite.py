@@ -1136,7 +1136,19 @@ def _compute_confirmed_only_page_stats(
             item["kind"] = kind
         if issue.get("detail"):
             item["detail"] = str(issue["detail"])
+        if "key_info" in (issue.get("kinds") or [kind]):
+            item["box_px"] = (issue.get("position") or {}).get("box_px")
+            item["row_id"] = str(issue.get("row_id") or "")
         review_items.append(item)
+        if "key_info" in (issue.get("kinds") or ()) and kind != "key_info":
+            review_items.append({
+                "text": str(row.get("source") or ""),
+                "reason": str(issue.get("problem") or "关键信息需核对"),
+                "detail": str(issue.get("key_info_detail") or ""),
+                "kind": "key_info",
+                "row_id": str(issue.get("row_id") or ""),
+                "box_px": (issue.get("position") or {}).get("box_px"),
+            })
         if kind == "untranslated":
             untranslated += 1
         elif kind == "overflow":
@@ -1381,6 +1393,73 @@ def _sync_detached_manifest(
             logger.warning(f"[复核译文] 更新历史 manifest 失败（{manifest_path}）：{exc!r}")
 
 
+def _drop_confirmed_key_info(
+    result: dict[str, Any], confirmed: set[tuple[str, int, str]], sources: set[str] | None = None
+) -> dict[str, Any]:
+    """Drop only confirmed key-info rows by file, page and row identity."""
+    issues = result.get("issues")
+    has_issue_list = isinstance(issues, list)
+    existing_issues = issues if isinstance(issues, list) else []
+
+    def is_key_info(item: Any) -> bool:
+        if not isinstance(item, Mapping):
+            return False
+        kinds = item.get("kinds") or [item.get("kind")]
+        return "key_info" in kinds
+
+    def keep_key_info(item: Any) -> bool:
+        return not (
+            is_key_info(item)
+            and (str(item.get("file_key") or ""), int(item.get("page") or 0),
+                 str(item.get("row_id") or "")) in confirmed
+        )
+
+    # Generic confirmation matching is source-text based. Temporarily remove key-info
+    # entries so an identical excerpt on a different page remains available for review.
+    key_issues = [item for item in existing_issues if is_key_info(item)]
+    out = dict(result)
+    if has_issue_list:
+        out["issues"] = [item for item in existing_issues if not is_key_info(item)]
+    if sources:
+        out = drop_confirmed(out, sources)
+    if has_issue_list:
+        out["issues"] = [*out["issues"], *(item for item in key_issues if keep_key_info(item))]
+
+    for field_name in ("review_items",):
+        entries = result.get(field_name)
+        if not isinstance(entries, list):
+            continue
+        preserved = [item for item in entries if is_key_info(item)]
+        ordinary = [item for item in entries if not is_key_info(item)]
+        if sources:
+            temp = drop_confirmed({field_name: ordinary}, sources)
+            ordinary = temp[field_name]
+        out[field_name] = [*ordinary, *(item for item in preserved if keep_key_info(item))]
+
+    review = result.get("review")
+    if isinstance(review, Mapping) and isinstance(review.get("items"), list):
+        review_copy = dict(review)
+        preserved = [item for item in review["items"] if is_key_info(item)]
+        ordinary = [item for item in review["items"] if not is_key_info(item)]
+        if sources:
+            temp = drop_confirmed({"review": {"items": ordinary}}, sources)
+            ordinary = temp["review"]["items"]
+        review_copy["items"] = [*ordinary, *(item for item in preserved if keep_key_info(item))]
+        if "total_count" in review_copy:
+            review_copy["total_count"] = len(review_copy["items"])
+        if isinstance(review_copy.get("counts"), dict):
+            counts: dict[str, int] = {}
+            for item in review_copy["items"]:
+                severity = str(item.get("severity") or "") if isinstance(item, Mapping) else ""
+                counts[severity] = counts.get(severity, 0) + 1
+            review_copy["counts"] = counts
+        out["review"] = review_copy
+        kpi = out.get("kpi")
+        if isinstance(kpi, Mapping) and isinstance(kpi.get("review_text_count"), int):
+            out["kpi"] = {**kpi, "review_text_count": len(review_copy["items"])}
+    return out
+
+
 def _build_detached_result_patch(
     existing_result: Mapping[str, Any],
     ledger: Mapping[str, Any],
@@ -1432,6 +1511,28 @@ def _build_detached_result_patch(
             position = None if is_screenshot else bookmark_page_position(source_path, pnum)
             untranslated = int(stats.get("inplace_untranslated") or 0)
             overflow = int(stats.get("inplace_overflow") or 0)
+            for review_item in stats.get("inplace_review_items") or ():
+                if not isinstance(review_item, Mapping):
+                    continue
+                issue = {
+                    "file": fname,
+                    "file_key": str(lfile.get("key") or ""),
+                    "location_label": loc,
+                    "severity": "needs_review",
+                    "problem": str(review_item.get("reason") or "需复核"),
+                    "detail": str(review_item.get("detail") or ""),
+                    "kind": str(review_item.get("kind") or "review"),
+                    "excerpt": str(review_item.get("text") or ""),
+                    "box_px": review_item.get("box_px"),
+                    "row_id": str(review_item.get("row_id") or ""),
+                    "page": pnum,
+                    "status": "原位替换",
+                    "source_image_path": source_path,
+                    "translated_image_path": "",
+                }
+                if position:
+                    issue["position"] = position
+                kept_issues.append(issue)
             if untranslated > 0:
                 issue: dict[str, Any] = {
                     "file": fname,
@@ -1850,6 +1951,16 @@ def _rewrite_locked(
             for entry in ledger.get("files") or []
             for row in entry.get("rows") or []
             if row.get("applied") is not None
+            and "key_info" not in ((row.get("issue") or {}).get("kinds") or
+                                    [str((row.get("issue") or {}).get("kind") or "")])
+        }
+        confirmed_key_info = {
+            (str(entry.get("key") or ""), int(row.get("page") or 0), str((row.get("issue") or {}).get("row_id") or ""))
+            for entry in ledger.get("files") or []
+            for row in entry.get("rows") or []
+            if row.get("applied") is not None
+            and "key_info" in ((row.get("issue") or {}).get("kinds") or
+                                [str((row.get("issue") or {}).get("kind") or "")])
         }
         result_patch: dict[str, Any] = {}
         if live_runner is not None:
@@ -1873,7 +1984,7 @@ def _rewrite_locked(
                 )
 
         if result_patch:
-            result_patch = drop_confirmed(result_patch, confirmed_sources)
+            result_patch = _drop_confirmed_key_info(result_patch, confirmed_key_info, confirmed_sources)
 
         if task_manager is not None and callable(getattr(task_manager, "apply_review_rewrite", None)):
             task_manager.apply_review_rewrite(

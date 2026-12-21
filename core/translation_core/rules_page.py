@@ -172,16 +172,20 @@ def key_info(job: PageJob) -> None:
         and not any(row.get(k) for k in ("model_read_unsure", "unsure_numeric", "ocr_vision_digit_conflict"))
         and (row.get("origin") != "ocr" or float(row.get("ocr_score") or 0) >= 0.9)
     ]
-    pairs = {row["model_input"]: row["translation"] for row in trusted}
-    if not pairs:
-        return
-    if job.session is not None:
-        found = job.session.check_key_info(pairs, source_lang=job.source_lang)
-    else:
-        found = find_key_info_issues(pairs, source_lang=job.source_lang, target_lang=job.target_lang)
+    flagged_groups: set[str] = set()
     for row in trusted:
-        if issues := found.get(row["model_input"]):
+        source = str(row.get("ocr_text_original") or row["source_text"])
+        translated = str(row.get("model_output") or row["translation"])
+        pairs = {source: translated}
+        if job.session is not None:
+            found = job.session.check_key_info(pairs, source_lang=job.source_lang)
+        else:
+            found = find_key_info_issues(pairs, source_lang=job.source_lang, target_lang=job.target_lang)
+        if issues := found.get(source):
             row["key_info_review"] = review_detail(issues)
+            flagged_groups.add(row["model_input"])
+    if flagged_groups:
+        vars(job)["key_info_flagged_groups"] = flagged_groups
 
 
 # ── ⑨ 进不进记忆库 ─────────────────────────────────────────────────────────

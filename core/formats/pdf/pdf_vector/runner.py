@@ -243,8 +243,9 @@ def _box_unread_digits(
 
 def key_info_item(row: dict) -> dict:
     return {
-        "text": row["source_text"], "reason": REVIEW_PROBLEM, "detail": row["key_info_review"],
-        "kind": "key_info", "box_px": row.get("display_box"),
+        "text": row.get("ocr_text_original") or row["source_text"],
+        "reason": REVIEW_PROBLEM, "detail": row["key_info_review"],
+        "kind": "key_info", "box_px": row.get("display_box"), "row_id": str(row.get("id") or ""),
     }
 
 

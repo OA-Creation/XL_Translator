@@ -344,8 +344,12 @@ def _build_manifest_rows(
                 "problem": reason,
                 "kind": primary_kind,
             }
-            if "key_info" in kinds and item.get("display_box"):
-                issue["position"]["box_px"] = item["display_box"]
+            if "key_info" in kinds:
+                issue["kinds"] = list(kinds)
+                issue["key_info_detail"] = str(item.get("key_info_review") or "")
+                issue["row_id"] = row_id
+                if item.get("display_box"):
+                    issue["position"]["box_px"] = item["display_box"]
             if details:
                 issue["detail"] = "；".join(details)
 

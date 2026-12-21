@@ -351,6 +351,32 @@ class PdfResumeRunTests(unittest.TestCase):
             runner._run()
         return runner, client
 
+    def test_adopted_paid_page_keeps_unresolved_key_info_review(self) -> None:
+        from types import SimpleNamespace
+        from core.formats.pdf.pdf_image_translation import ResumePageSource
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            translated = root / "translated.png"
+            translated.write_bytes(_png_bytes(20, 30))
+            issue = {"kind": "key_info", "text": "passeport ED2914389", "reason": "关键信息需核对",
+                     "detail": "证号不一致", "box_px": [10, 20, 90, 40]}
+            record = PdfFileRecord("source.pdf", "", "source.pdf", page_count=1)
+            prepared = SimpleNamespace(
+                record=record,
+                translated_pages_dir=root / "translated-pages",
+                source_pages_dir=root / "source-pages",
+            )
+            runner = object.__new__(PdfImageTranslationRunner)
+            source = ResumePageSource(1, translated, None, 432, 576, 1200, 1600, 1200, 1600, 200, False,
+                                      (issue,))
+            self.assertEqual(runner._adopt_resume_pages(prepared, [source]), 1)
+            adopted = record.pages[0]
+            self.assertEqual(adopted.inplace_review_items, [issue])
+            self.assertIn("key_info", adopted.quality_flags)
+            self.assertEqual(adopted.status, "success")
+
+
     def test_finished_pages_are_reused_and_never_billed_again(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

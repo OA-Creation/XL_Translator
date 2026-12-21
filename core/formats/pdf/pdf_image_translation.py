@@ -1377,6 +1377,7 @@ class ResumePageSource:
     output_height_px: int
     render_dpi: float
     ratio_letterboxed: bool
+    review_items: tuple[dict[str, Any], ...] = ()
 
 
 def _resume_int(value: Any) -> int:
@@ -1496,7 +1497,7 @@ def _resume_page_is_reusable(page: dict[str, Any]) -> bool:
         and not page.get("placeholder")
         and not page.get("skipped_oversize")
         and page.get("review_status") != "failed"
-        and not page.get("quality_flags")
+        and not [flag for flag in (page.get("quality_flags") or ()) if flag != "key_info"]
     )
 
 
@@ -1629,6 +1630,10 @@ def reusable_pdf_pages(
                     output_height_px=_resume_int(page.get("output_height_px")) or image_height,
                     render_dpi=_resume_float(page.get("render_dpi")),
                     ratio_letterboxed=bool(page.get("ratio_letterboxed")),
+                    review_items=tuple(
+                        dict(item) for item in (page.get("inplace_review_items") or ())
+                        if isinstance(item, dict)
+                    ),
                 )
             )
             seen_numbers.add(page_number)
@@ -1668,7 +1673,12 @@ def pdf_page_snapshot_entry(
         "inplace_overflow": int(page.inplace_overflow) if page is not None else 0,
         "inplace_untranslated": int(page.inplace_untranslated) if page is not None else 0,
         "inplace_term_review": int(page.inplace_term_review) if page is not None else 0,
-        "inplace_review_items": list(page.inplace_review_items[:50]) if page is not None else [],
+        "inplace_review_items": (
+            [item for item in page.inplace_review_items if item.get("kind") == "key_info"]
+            + [item for item in page.inplace_review_items if item.get("kind") != "key_info"]
+        )[:50] if page is not None and page.status in {"success", "emergency_normalized"}
+        and not page.placeholder and not page.skipped_oversize and not page.kept_reason
+        and page.inplace_status != "kept_original" else [],
         "inplace_message": page.inplace_message if page is not None else "",
         "kept_reason": page.kept_reason if page is not None else "",
         "kept_by_setting": page.kept_by_setting if page is not None else "",
@@ -3523,6 +3533,13 @@ class PdfImageTranslationRunner(
                     output_height_px=source.output_height_px,
                     page_width_pt=source.page_width_pt,
                     page_height_pt=source.page_height_pt,
+                    inplace_review_items=list(source.review_items),
+                    quality_flags=["key_info"] if any(item.get("kind") == "key_info" for item in source.review_items) else [],
+                    inplace_review=sum(1 for item in source.review_items if item.get("kind") != "key_info"),
+                    inplace_message=(
+                        f"{sum(1 for item in source.review_items if item.get('kind') == 'key_info')} 处关键信息需复核"
+                        if any(item.get("kind") == "key_info" for item in source.review_items) else ""
+                    ),
                 )
             )
             existing.add(source.page_number)
