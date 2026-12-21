@@ -217,6 +217,56 @@ def test_my_rules_memory_and_storing_work_on_reflow_paragraphs(tm, tmp_path):
     assert not outcome.stopped
 
 
+def test_mark_placement_does_not_disclose_my_rules_protected_name(tm, tmp_path):
+    class PlacementEngine(Engine):
+        def __init__(self) -> None:
+            super().__init__()
+            self.placement_requests: list[str] = []
+
+        def translate_batch(self, texts, target_lang, system_prompt, source_lang="en"):
+            self.sent.extend(texts)
+            return {
+                text: text.replace("<g1>", "").replace("</g1>", "").replace("Bauplan", "设计方案")
+                for text in texts
+            }
+
+        def chat(self, system, user):
+            if system.startswith("你是文档排版助手"):
+                self.placement_requests.append(user)
+                return json.dumps(["⟦R1⟧ <g1>设计方案</g1>"], ensure_ascii=False)
+            return ""
+
+    engine = PlacementEngine()
+    service = _service(engine)
+    source = "ACME Corp <style id='1'>Bauplan</style>"
+    rules = RuleSession.build(
+        [Pack(name="test", rules=[Rule(name="company", kind=KIND_PROTECT, match=Match(MODE_CONTAINS, "ACME Corp"))])],
+        target_lang="zh",
+        surface="pdf",
+    )
+    token = activate(rules)
+    try:
+        outcome = translate_paragraphs(
+            [source], name="spec.pdf", source_path=tmp_path / "spec.pdf", work_dir=tmp_path / "core",
+            service=service, term_memory=service.term_memory(), target_lang="zh", source_lang="en",
+            extra_rules="", stop_event=threading.Event(), log=lambda *_a: None, progress=lambda _f: None,
+            wait_if_paused=lambda: True, add_api_calls=lambda _n: None,
+        )
+    finally:
+        deactivate(token)
+
+    assert engine.sent and all("ACME Corp" not in text for text in engine.sent)
+    assert len(engine.placement_requests) == 1
+    assert "ACME Corp" not in engine.placement_requests[0]
+    assert json.loads(engine.placement_requests[0]) == [{
+        "原文": "⟦R1⟧ <g1>Bauplan</g1>",
+        "译文": "⟦R1⟧ 设计方案",
+        "插入": "<g1>…</g1>",
+    }]
+    assert outcome.answers[source] == "ACME Corp <style id='1'>设计方案</style>"
+    assert rules.report()[0]["hits"] == 1
+
+
 # ── 任务里：开关开着 ─────────────────────────────────────────────────────────
 
 _PARAGRAPHS = ["Applicants must show a valid passport.", "Travel insurance is required."]

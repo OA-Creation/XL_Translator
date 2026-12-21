@@ -15,6 +15,7 @@ from core.format_adapter import AdapterError
 from core.post_write_check import PROBLEM_UNIT, STATUS_TEXT, missing_translations, source_pieces
 from core.translation_core.job import FileJob
 from core.translation_core.wording import PROTECT_HINT, REASON_PROTECTED
+from core.user_rules.session import current as current_rules
 from core.word_inline_marks import PLACE_MARKS_BATCH, InlineMarkEngine, place_marks, strip_marks
 from engines.base_engine import engine_supports_chat
 from translator_adapter import READ_BACK_OPTION, STATUS_MEMORY, STATUS_TRANSLATED, TextUnit
@@ -63,6 +64,20 @@ def unmask_protected(translation: str, found: list[str]) -> str | None:
     if sorted(seen) != list(range(1, len(found) + 1)):
         return None
     return _TOKEN_RE.sub(lambda match: found[int(match.group(1)) - 1], translation)
+
+
+def _mask_rule_protected(text: str, fragments: list[str]) -> tuple[str, list[str]]:
+    """为标记补放请求遮住「我的规则」片段，不增加规则命中数。"""
+    if not fragments or "⟦R" in text:
+        return text, []
+    pattern = re.compile("|".join(re.escape(item) for item in sorted(set(fragments), key=len, reverse=True)))
+    found: list[str] = []
+
+    def replace(match: re.Match[str]) -> str:
+        found.append(match.group(0))
+        return f"⟦R{len(found)}⟧"
+
+    return pattern.sub(replace, text), found
 
 
 # ── ① 每条单元：翻不翻 ──────────────────────────────────────────────────────
@@ -147,6 +162,8 @@ def attach_marks(job: FileJob) -> None:
     by_id = {unit.id: unit for unit in job.units}
     known = job.mark_engine.marked_translations if job.mark_engine is not None else {}
     missing: list[tuple[str, str, str]] = []
+    rule_masks: dict[str, list[str]] = {}
+    rules = current_rules()
     for unit in job.written:
         marked_sent = job.marked.get(unit.id)
         if marked_sent is None:
@@ -163,7 +180,33 @@ def attach_marks(job: FileJob) -> None:
         if candidate is not None and strip_marks(candidate).strip() == unit.translation:
             unit.marked_translation = candidate.strip()
         else:
-            missing.append((unit.id, source.marked, unit.translation))
+            masks = job.masks.get(unit.id, [])
+            if source.protected and not masks:
+                logger.info(f"[{shell.label or '扩展'}] 段内格式：受保护片段无法遮住，跳过补标记请求")
+                continue
+            masked_translation, found = mask_protected(unit.translation, source.protected)
+            if found != masks:
+                logger.info(f"[{shell.label or '扩展'}] 段内格式：保护标记无法对齐，跳过补标记请求")
+                continue
+            request_marked, marked_found = mask_protected(source.marked, source.protected)
+            if marked_found != masks or request_marked != marked_sent:
+                logger.info(f"[{shell.label or '扩展'}] 段内格式：原文标记无法对齐，跳过补标记请求")
+                continue
+            request_source = job.sent[unit.id]
+            request_translation = masked_translation
+            if rules is not None:
+                protected = rules.protected_fragments(source.text)
+                if protected and any("⟦R" in text for text in (request_source, request_marked, request_translation)):
+                    logger.info(f"[{shell.label or '扩展'}] 段内格式：用户规则保护片段无法遮住，跳过补标记请求")
+                    continue
+                request_source, source_rule_masks = _mask_rule_protected(request_source, protected)
+                request_marked, marked_rule_masks = _mask_rule_protected(request_marked, protected)
+                request_translation, translation_rule_masks = _mask_rule_protected(request_translation, protected)
+                if not (source_rule_masks == marked_rule_masks == translation_rule_masks):
+                    logger.info(f"[{shell.label or '扩展'}] 段内格式：用户规则保护片段无法对齐，跳过补标记请求")
+                    continue
+                rule_masks[unit.id] = source_rule_masks
+            missing.append((unit.id, request_marked, request_translation))
     if not missing or shell.stop_event.is_set():
         return
     engine = shell.service.engine()
@@ -178,7 +221,18 @@ def attach_marks(job: FileJob) -> None:
     )
     for unit in job.written:
         if unit.id in placed:
-            unit.marked_translation = placed[unit.id][1]
+            result = placed[unit.id][1]
+            if rules is not None and rule_masks.get(unit.id):
+                result = rules.unmask(result, rule_masks[unit.id])
+                if result is None:
+                    logger.info(f"[{label}] 段内格式：补标记后无法还原用户规则保护片段")
+                    continue
+            masks = job.masks.get(unit.id)
+            candidate = unmask_protected(result, masks) if masks else result
+            if candidate is None:
+                logger.info(f"[{label}] 段内格式：补标记后无法还原受保护片段")
+                continue
+            unit.marked_translation = candidate
     logger.info(f"[{label}] 段内格式：补标记 {len(placed)}/{len(missing)} 处")
 
 
