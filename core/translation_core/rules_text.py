@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Any
 from unicodedata import category
 
@@ -48,7 +49,7 @@ from core.translation_core.rules_qa import (
     deterministic_qa_issues,
     self_heal_deterministic_qa,
 )
-from core.translation_core.rules_units import same_text, unit_label
+from core.translation_core.rules_units import mask_protected, same_text, unit_label
 from core.translation_core.wording import (
     REASON_KEY_INFO,
     REASON_MIXED_KEPT,
@@ -62,7 +63,7 @@ from core.translation_core.wording import (
 from core.translation_coverage import looks_like_source_text
 from core.translation_filter import is_standalone_literal
 from core.unit_order import UnitOrder
-from core.user_rules.session import RuleEngine
+from core.user_rules.session import MAX_SCAN_CHARS, RuleEngine, RuleSession
 from core.user_rules.session import current as current_rules
 from engines.base_engine import engine_supports_chat
 from translator_adapter import MODE_TRANSLATION_ONLY, TextUnit
@@ -236,7 +237,7 @@ def review_neighbours(job: FileJob) -> None:
 
 
 _CONTEXT_PUNCTUATION = frozenset(".,!?;:'\"-()\u3002\uff0c\uff01\uff1f\uff1b\uff1a\u3001\u2018\u2019\u201c\u201d\uff08\uff09\u2026\u2013\u2014")
-_CONTEXT_CODE = re.compile(r"\b[A-Z]{2,}\b|\b[A-Za-z]\s*[-\u2013\u2014]\s*[A-Za-z]\b")
+_CONTEXT_CODE = re.compile(r"[A-Z]{2}|[-–—():：（）]|\.(?=\S)")
 
 
 def _safe_context_text(value: object) -> bool:
@@ -248,6 +249,21 @@ def _safe_context_text(value: object) -> bool:
         and (category(char).startswith(("L", "M")) or char.isspace() or char in _CONTEXT_PUNCTUATION)
         for char in text
     )
+
+
+def _context_allowed(text: str, rules: RuleSession | None) -> bool:
+    if rules:
+        if len(text) > MAX_SCAN_CHARS or any(item.disabled for item in rules.rules):
+            return False
+        # Match exactly as the dispatcher does. A private snapshot keeps the task's hit
+        # counters, kept set and timeout budget untouched. Masked units are barriers too.
+        _, kept = rules.split_kept([text])
+        if kept:
+            return False
+        text, fragments = rules.mask(text)
+        if fragments or any(item.disabled for item in rules.rules):
+            return False
+    return _safe_context_text(text)
 
 
 class _FileContextPack(ContextPack):
@@ -277,7 +293,8 @@ def file_context_pack(job: FileJob) -> None:
     order = UnitOrder()
     pack = _FileContextPack(skeleton_first=False)
     counts = Counter(job.sent.values())
-    rules = current_rules()
+    active = current_rules()
+    rules = RuleSession([replace(item, seconds=0.0) for item in active.rules]) if active else None
     safe_by_text: dict[str, bool] = {}
     previous = None
     run = 0
@@ -290,9 +307,10 @@ def file_context_pack(job: FileJob) -> None:
         if text is None:
             run += 1
             continue
+        masked, fragments = mask_protected(unit.text, unit.protected)
         safe = (
-            counts[text] == 1 and not unit.locked and not unit.protected and _safe_context_text(text)
-            and not (rules and rules.protected_fragments(text))
+            counts[text] == 1 and not unit.locked and not fragments and not unit.protected
+            and masked == text and _context_allowed(masked, rules)
         )
         safe_by_text[text] = safe
         if not safe:
@@ -312,9 +330,7 @@ def file_context_pack(job: FileJob) -> None:
             source_text, translation_text = str(source or ""), str(translation or "")
             if (
                 safe_by_text.get(source_text, False)
-                and _safe_context_text(source_text)
-                and _safe_context_text(translation_text)
-                and not (rules and rules.protected_fragments(translation_text))
+                and _context_allowed(translation_text, rules)
             ):
                 known[source_text] = translation_text
     pack.learn(known)

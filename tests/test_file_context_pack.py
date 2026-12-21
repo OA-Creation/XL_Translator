@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import threading
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
+from core import tm_manager
 from core.context_pack import CONTEXT_NOTE
+from core.formats.pdf.pdf_reflow_core import translate_paragraphs
 from core.internal_switches import FILE_CONTEXT_PACK, env_name
 from core.prompt_cache import split_system
 from core.translation_core.job import FileJob
@@ -17,6 +21,10 @@ from core.translation_core.rules_text import (
     file_context_pack,
     review_neighbours,
 )
+from core.user_rules.model import KIND_KEEP, KIND_PROTECT, MODE_EQUALS, MODE_REGEX
+from core.user_rules.session import activate, deactivate
+from tests.test_pdf_reflow_core import _service, _zh
+from tests.test_user_rules import rule, session
 from translator_adapter import TextUnit
 
 
@@ -119,6 +127,8 @@ def test_disabled_switch_does_not_attach_a_context_pack() -> None:
     "{name}", "{{name}}", "${name}", "%s", "⟦secret⟧", "<secret>", "`secret`",
     "=SUM(A:B)", "alpha = beta", "α + β", "00:01:02 --> 00:01:05",
     "https://example.org", "C:\\secret\\file", "/secret/file", "name@example.org",
+    "使用PIN码。", "采用型号A-B。", "sin(x)", "α-β", "www.example.org", ":username",
+    "使用函数sin（x）", "请访问example.org", "参数:username", "α – β",
 ])
 def test_unsafe_neighbours_and_memory_translations_are_not_exposed(unsafe: str) -> None:
     assert not _safe_context_text(unsafe)
@@ -155,9 +165,6 @@ def test_protected_and_skipped_units_break_adjacency(protected: bool) -> None:
 
 
 def test_user_rule_protection_filters_neighbours_and_memory_translations() -> None:
-    from core.user_rules.model import KIND_PROTECT
-    from tests.test_user_rules import rule, session
-
     rules = session(rule(KIND_PROTECT, "Private phrase"))
     job = _job([TextUnit("a", "Farther neighbour", block="b"),
                 TextUnit("b", "Private phrase inside prose", block="b"),
@@ -172,6 +179,33 @@ def test_user_rule_protection_filters_neighbours_and_memory_translations() -> No
         assert "Private phrase" not in context
         assert "Farther neighbour" not in context
         assert "已定译文" not in context
+
+
+@pytest.mark.parametrize("mode", [MODE_EQUALS, MODE_REGEX])
+def test_keep_is_a_barrier_before_dispatch_without_changing_rule_counts(mode: str) -> None:
+    rules = session(rule(KIND_KEEP, "Private phrase", mode), rule(KIND_PROTECT, "Secret"))
+    job = _job([TextUnit(str(i), text, block="page") for i, text in enumerate(
+        ["Left paragraph", "Private phrase", "Right paragraph", "Known neighbour", "Secret text"]
+    )], hits={"Known neighbour": "Private phrase", "Private phrase": "Hidden translation"})
+    token = activate(rules)
+    try:
+        _attach(job)
+        assert not rules.kept
+        assert [row["hits"] for row in rules.report()] == [0, 0]
+        engine = _RecordingEngine()
+        service = _service(engine)
+        service.rate = replace(service.rate, batch_items=1, concurrency=1, item_retry=0)
+        service.translate(job.texts, prompt=job.prompt, context_pack=job.context_pack,
+                          review_contexts=job.review_contexts)
+        assert [row["hits"] for row in rules.report()] == [1, 1]
+    finally:
+        deactivate(token)
+    assert len(engine.calls) == 4
+    assert "Known neighbour" in job.review_contexts["Right paragraph"]
+    assert "Left paragraph" not in job.review_contexts["Right paragraph"]
+    assert "Left paragraph" not in job.review_contexts
+    for value in (str(engine.calls), str(job.review_contexts)):
+        assert all(fragment not in value for fragment in ("Private phrase", "Hidden translation", "Secret"))
 
 
 def test_all_repeated_occurrences_break_adjacency_even_in_the_same_block() -> None:
@@ -242,8 +276,6 @@ class _RecordingEngine:
         self.calls: list[tuple[list[str], str]] = []
 
     def translate_batch(self, texts, target_lang, system_prompt, source_lang="en"):
-        from tests.test_pdf_reflow_core import _zh
-
         self.calls.append((list(texts), system_prompt))
         return {text: _zh(text) for text in texts}
 
@@ -252,10 +284,6 @@ class _RecordingEngine:
 
 
 def test_dispatcher_keeps_batches_and_request_count_with_skeleton_switch_enabled(tmp_path) -> None:
-    from dataclasses import replace
-
-    from tests.test_pdf_reflow_core import _service
-
     job = _job([TextUnit("a", "Check the anchors.", block="a", kind="heading"),
                 TextUnit("b", "Check the beams.", block="a"),
                 TextUnit("c", "Other chapter.", block="b"),
@@ -277,8 +305,6 @@ def test_dispatcher_keeps_batches_and_request_count_with_skeleton_switch_enabled
 
 
 def test_service_omits_optional_dispatcher_argument_for_other_flows() -> None:
-    from tests.test_pdf_reflow_core import _service
-
     service = _service(_RecordingEngine())
     with patch("core.text_translation_service.engine_dispatcher.translate_texts", return_value={}) as translate:
         service.translate(["Source paragraph"])
@@ -287,13 +313,6 @@ def test_service_omits_optional_dispatcher_argument_for_other_flows() -> None:
 
 
 def test_pdf_reflow_keeps_pages_formulas_styles_and_request_count(tmp_path) -> None:
-    import threading
-    from dataclasses import replace
-
-    from core import tm_manager
-    from core.formats.pdf.pdf_reflow_core import translate_paragraphs
-    from tests.test_pdf_reflow_core import _service
-
     paragraphs = ["Check the anchors.", "Check the beams.", "See <style id='2'>Table {v1}</style>.",
                   "Read the document.", "Sign the document."]
     outcomes, calls = [], []
