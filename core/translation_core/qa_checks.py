@@ -156,6 +156,19 @@ _BRACKET_FAMILIES: tuple[tuple[str, str, str], ...] = (
 )
 
 
+def _without_numbered_lists(text: str) -> str:
+    """连续编号即使在外层圆括号里也不参与配对。分开的 ( 1) 和 ( 2) 仍各自配对。"""
+    ends: set[int] = set()
+    previous = None
+    for marker in re.finditer(r"(?<![^\s(（])([0-9]{1,3})[)）](?=\s)", text):
+        if previous is not None and int(marker[1]) == int(previous[1]) + 1:
+            between = text[previous.end():marker.start()]
+            if between.strip() and _brackets_balanced(between, "(（", ")）"):
+                ends.update((previous.end() - 1, marker.end() - 1))
+        previous = marker
+    return "".join(ch for i, ch in enumerate(text) if i not in ends) if ends else text
+
+
 def _brackets_balanced(text: str, opens: str, closes: str, *, pair_before_list: bool = False) -> bool:
     list_ends = (
         {m.end() - 1 for m in _LIST_PAREN_RE.finditer(text)}
@@ -176,7 +189,10 @@ def _brackets_balanced(text: str, opens: str, closes: str, *, pair_before_list: 
 
 
 def _check_paired_brackets(src: str, dst: str, *, pair_before_list: bool = False) -> list[QaIssue]:
-    if not pair_before_list:
+    if pair_before_list:
+        src = _without_numbered_lists(src)
+        dst = _without_numbered_lists(dst)
+    else:
         src = _LIST_PAREN_RE.sub("", src)
         dst = _LIST_PAREN_RE.sub("", dst)
     broken: list[str] = []
@@ -185,6 +201,32 @@ def _check_paired_brackets(src: str, dst: str, *, pair_before_list: bool = False
         if not _brackets_balanced(src, opens, closes, pair_before_list=pair_before_list):
             continue
         if not _brackets_balanced(dst, opens, closes, pair_before_list=pair_before_list):
+            broken.append(label)
+    if not broken:
+        return []
+    joined = "、".join(broken)
+    return [
+        QaIssue(
+            code=CODE_UNBALANCED_BRACKETS,
+            message=f"译文成对括号未闭合或数量不匹配：{joined}",
+            hint=f"请检查并修复译文中未成对闭合的括号（{joined}），确保每个左括号都有对应的右括号。",
+        )
+    ]
+
+
+_BRACKET_VARIANTS = str.maketrans("﹙﹚﹛﹜﹝﹞｛｝｢｣", "(){}[]{}「」")
+_LEADING_MARKER = re.compile(r"(?:^|[\r\n])[^\S\r\n]*(?:[0-9]{1,3}|[a-zA-Z])[)）.、]")
+
+
+def _check_bracket_counts(src: str, dst: str) -> list[QaIssue]:
+    """图纸只检查原文左右数量相等的括号类，允许译文成对增删括号。"""
+    src = _LEADING_MARKER.sub("", src.translate(_BRACKET_VARIANTS))
+    dst = _LEADING_MARKER.sub("", dst.translate(_BRACKET_VARIANTS))
+    broken: list[str] = []
+    for label, opens, closes in _BRACKET_FAMILIES:
+        if sum(src.count(ch) for ch in opens) != sum(src.count(ch) for ch in closes):
+            continue
+        if sum(dst.count(ch) for ch in opens) != sum(dst.count(ch) for ch in closes):
             broken.append(label)
     if not broken:
         return []
@@ -285,6 +327,8 @@ def check_text(
     *,
     check_numbers: Callable[[str, str], list[QaIssue]] | None = None,
     pair_before_list: bool = False,
+    bracket_texts: tuple[str, str] | None = None,
+    bracket_count_mode: bool = False,
 ) -> list[QaIssue]:
     """核对单位、括号和条款号。需要共用数字检查的走法先对同一份净文本查数字。"""
     src = _clean_text(source).strip()
@@ -293,7 +337,11 @@ def check_text(
         return []
     issues = check_numbers(src, dst) if check_numbers is not None else []
     issues.extend(_check_physical_units(src, dst))
-    issues.extend(_check_paired_brackets(src, dst, pair_before_list=pair_before_list))
+    bracket_src, bracket_dst = (src, dst) if bracket_texts is None else map(_clean_text, bracket_texts)
+    if bracket_count_mode:
+        issues.extend(_check_bracket_counts(bracket_src, bracket_dst))
+    else:
+        issues.extend(_check_paired_brackets(bracket_src, bracket_dst, pair_before_list=pair_before_list))
     issues.extend(_check_clause_numbers(src, dst))
     return issues
 
