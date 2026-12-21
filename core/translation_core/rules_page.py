@@ -14,7 +14,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from core.key_info_check import find_key_info_issues, review_detail
+from core.key_info_check import FixedNameIndex, find_key_info_issues, review_detail
 from core.internal_switches import is_enabled, PAGE_REVIEW_CONTEXT
 from core.literal_rules import LITERAL_RULES
 from core.translation_core.page_job import PageJob
@@ -229,12 +229,13 @@ def key_info(job: PageJob) -> None:
         and (row.get("origin") != "ocr" or float(row.get("ocr_score") or 0) >= 0.9)
     ]
     flagged_groups: set[str] = set()
+    fixed = FixedNameIndex(job.session.fixed_names) if job.session is not None else None
     for row in trusted:
         source = str(row.get("ocr_text_original") or row["source_text"])
         translated = str(row.get("model_output") or row["translation"])
         pairs = {source: translated}
         if job.session is not None:
-            found = job.session.check_key_info(pairs, source_lang=job.source_lang)
+            found = job.session.check_key_info(pairs, source_lang=job.source_lang, fixed_name_index=fixed)
         else:
             found = find_key_info_issues(pairs, source_lang=job.source_lang, target_lang=job.target_lang)
         if issues := found.get(source):
