@@ -178,7 +178,7 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + + +",
             "+ + + + - +",
             "自动识别原文时 自动识别原文时 - + - -",
-            "+ + + + - +",
+            "+ + + + 跳过低置信识别 +",
             "+ + + - + +",
             "+ + + + + +",
         ],
@@ -202,13 +202,12 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + 复用已保存的译文 +",
         ],
     ]
+    table = flow_table()
     with switches(**{PAGE_KEY_INFO: False}):
-        table = flow_table()
-    with switches(**{PAGE_KEY_INFO: True}):
-        enabled = flow_table()
+        disabled = flow_table()
     changes = [
         (before["name"]["zh"], col["key"])
-        for a, b in zip(table["stages"], enabled["stages"], strict=True)
+        for a, b in zip(disabled["stages"], table["stages"], strict=True)
         for before, after in zip(a["steps"], b["steps"], strict=True)
         for col, v, w in zip(table["columns"], before["cells"], after["cells"], strict=True)
         if v != w
