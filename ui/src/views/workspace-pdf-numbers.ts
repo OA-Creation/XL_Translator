@@ -1,3 +1,4 @@
+// PDF 扫描页数字确认面板、原文放大和双栏定位，按页保存逐处选择。
 import type { ApiClient, PdfPage, PdfPagesSnapshot } from "../api-client";
 import { createBusyButton, createButton, showToast } from "../components";
 import { t, tx } from "../i18n";
