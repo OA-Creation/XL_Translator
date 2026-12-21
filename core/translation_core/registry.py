@@ -23,6 +23,7 @@ from core.internal_switches import (
     CAD_LAYOUT_UNITS,
     CAD_TARGET_LANGUAGE_CHECK,
     FILE_TARGET_LANGUAGE_CHECK,
+    PAGE_DOCUMENT_TERMS,
     PAGE_KEY_INFO,
     TASK_TARGET_LANGUAGE_CHECK,
     is_enabled,
@@ -429,6 +430,11 @@ REGISTRY: tuple[Rule, ...] = (
         Position.CONTEXT, P.review_neighbours, When(switch="page_review_context"),
         origin="流程通用化 PR 06", tests=("test_page_core_pdf", "test_pdf_vector"),
         scope=DedupScope.PAGE,
+    ),
+    Rule(
+        "R7.1", "document_terms", "智能模式下，查库后为本页可信文字层的重复词定一次译法",
+        Position.CONTEXT, P.document_terms, When(smart=True, switch=PAGE_DOCUMENT_TERMS),
+        origin="流程通用化 PR 07", tests=("test_page_document_terms",), scope=DedupScope.PAGE,
     ),
     # ── ⑤ 收下、核对 ──
     Rule(

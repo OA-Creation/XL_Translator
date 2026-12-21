@@ -166,7 +166,9 @@ STAGES: tuple[Stage, ...] = (
             Step(T("「自动识别场景」时，反复出现的词先确定统一译法",
                    "With “Auto-detect” on, settle one translation for recurring terms first",
                    "Avec « Détection automatique » activé, fixer d'abord une traduction unique des termes récurrents"),
-                 ids=("R7.1",), static={"cad": YES}),  # CAD 在图纸执行器里定
+                 ids=("R7.1",), static={"cad": YES},
+                 conditions={"pdf_page": T("按页，仅可信文字层", "Per page, trusted text layers only",
+                                           "Par page, uniquement pour les calques de texte fiables")}),  # CAD 在图纸执行器里定
             Step(T("附上本批涉及的记忆库词条和您的补充要求", "Attach the memory entries used in the batch and your extra instructions",
                    "Joindre les entrées de mémoire concernées et vos consignes supplémentaires"),
                  static=_all(YES, pdf_page=T("仅词条", "Entries only", "Entrées seules"))),  # R4.1 R4.6

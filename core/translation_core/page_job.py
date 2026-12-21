@@ -12,8 +12,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
+
+
+# 只有真正送出的文字才参与定词。回调在续译过滤之后、翻译分批之前拿到停止信号。
+# 旧翻译钩子的参数保持原样；并发页面各自绑定，在翻译返回时还原。
+PreparePageTerms = Callable[..., None]
+prepare_page_terms: ContextVar[PreparePageTerms | None] = ContextVar("prepare_page_terms", default=None)
 
 
 @dataclass(frozen=True)
@@ -71,6 +78,7 @@ class PageJob:
 
     # ── 记忆库 ──
     session: Any = None
+    prepare_terms: PreparePageTerms | None = None
     #: 记忆库整段命中的：去重后的原文 → 译文。
     from_memory: dict[str, str] = field(default_factory=dict)
 
