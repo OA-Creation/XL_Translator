@@ -20,9 +20,10 @@ from core.formats.pdf.babeldoc_component import reflow_rules
 from core.formats.pdf.pdf_reflow_core import RuledFallback
 from core.translation_core import resume_ledger
 from core.translation_core.pipeline import translate_late_unit
+from core.translation_core.rules_text import _rule_masked
 from core.user_rules import model
 from core.user_rules.active import ACTIVE_RULES
-from core.user_rules.session import RuleSession, activate, deactivate
+from core.user_rules.session import RULE_TIME_BUDGET, RuleSession, activate, deactivate
 from tests import test_pdf_reflow_core as reflow
 from tests.test_pdf_reflow_core import _no_backoff, tm  # noqa: F401 - fixtures
 
@@ -120,6 +121,16 @@ def test_a_lost_name_keeps_the_source_and_never_asks_in_the_clear(tmp_path):
     finally:
         deactivate(token)
     assert len(engine.prompts) == asked + 1 and engine.sent[-1] == "It was signed by ⟦R1⟧." and fallback.notes == {}
+
+
+def test_trial_masking_starts_with_a_fresh_clock(monkeypatch):
+    # 试遮用的副本带着原来的卡住时间时，会误记一条「运行超时，本次任务已停用该规则」
+    disabled: list[str] = []
+    monkeypatch.setattr(RuleSession, "_disable", lambda _self, _item, why: disabled.append(why))
+    rules = _session()
+    for item in rules.rules:
+        item.seconds = item.stuck = RULE_TIME_BUDGET + 1
+    assert _rule_masked(rules, SIGNED) == ("It was signed by ⟦R1⟧.", [NAME]) and disabled == []
 
 
 def test_the_check_rule_is_applied_to_the_answer():
