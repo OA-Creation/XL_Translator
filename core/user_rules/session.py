@@ -65,8 +65,6 @@ MAX_SCAN_CHARS = 20000
 #: 受保护片段的占位写法。和格式自己的 ⟦n⟧ 分开（R2.3），互不干扰。
 TOKEN_FORMAT = "⟦R{0}⟧"
 TOKEN_RE = re.compile(r"⟦R(\d+)⟧")
-#: 文字里已经有遮盖标记（本模块的 ⟦R1⟧ 或格式层的 ⟦1⟧）：不是原文，从它认不全受保护的值
-_PREMASKED_RE = re.compile(r"⟦R?\d+⟧")
 
 #: 官方检查的问题代码 → 免于复核里的哪一项（core.translation_filter.validate_translation）。
 ISSUE_EXEMPT: dict[str, str] = {
@@ -133,8 +131,8 @@ class RuleSession:
     pending: dict[str, tuple[_Live, ...]] = field(default_factory=dict)
     #: 不区分大小写的规则遮过的片段：在相关文字里找同一片段时也不区分大小写。
     _any_case: set[str] = field(default_factory=set, repr=False)
-    #: 调用方先遮过原文再送翻时，登记「遮好的文字 → 真实原文片段」（:meth:`remember_source`）
-    _masked_sources: dict[str, set[str]] = field(default_factory=dict, repr=False)
+    #: 调用方先遮过原文再送翻时，登记「遮好的文字 → 原文」（:meth:`remember_source`）
+    _masked_sources: dict[str, str] = field(default_factory=dict, repr=False)
     #: 只供参考的文字 → (要遮的片段, 遮成「…」的文字)。跟着这一次任务的规则，任务完就没了。
     _aux_cache: OrderedDict[str, tuple[_Spans, str]] = field(default_factory=OrderedDict, repr=False)
     _aux_size: int = field(default=0, repr=False)
@@ -459,50 +457,10 @@ class RuleSession:
         out.append(text[cursor:])
         return "".join(out)
 
-    def remember_source(self, masked: str, fragments: list[str]) -> None:
-        """``masked`` 是调用方自己遮好的原文：之后它经 :class:`RuleEngine` 送出时，按这些片段遮附加要求。"""
+    def remember_source(self, masked: str, source: str) -> None:
+        """``masked`` 是调用方自己遮好的原文：它经 :class:`RuleEngine` 送出时，「附加要求」仍按原文命中（和不遮时一样）。"""
         with self._lock:
-            # 不同原文可能遮成同一段文字：片段取并集，只会多遮。
-            self._masked_sources.setdefault(masked, set()).update(fragments)
-
-    def request_fragments(self, texts: Sequence[str], found: list[str]) -> tuple[list[str] | None, bool]:
-        """这一批附加要求要按哪些原文片段遮：(片段, 里面有没有调用方先遮过的文字)。
-
-        片段为 None 表示拿不到真实原文片段（文字里已经有标记但没登记过，或保护规则停用了）：全部遮住。
-        """
-        real = list(found)
-        premasked = False
-        for text in texts:
-            if not _PREMASKED_RE.search(text):
-                continue
-            premasked = True
-            with self._lock:
-                known = self._masked_sources.get(text)
-            if known is None:
-                return None, True
-            real.extend(known)
-        return (None if self.protection_disabled else real), premasked
-
-    def requirement_line(self, line: str, fragments: list[str] | None, *, markers: bool = True) -> str:
-        """用户写的「附加要求」里要遮的：本批原文里出现过的受保护值，和用户逐字填写的保护名称。
-
-        ``fragments`` 为 None（拿不到真实原文片段）：所有保护规则都在这句话上找，全部换成「…」。
-        正则、格式匹配的规则不在要求这句话上找：宽规则（如 \\d+）会把「不超过8个词」改没。
-        ``markers``：和原文对得上的保留同一个标记；否则（批量请求）一律换成「…」。
-        """
-        literal: _Spans = []
-        for item in self.rules:
-            match = item.rule.match
-            if item.rule.kind != KIND_PROTECT or match.mode not in (MODE_CONTAINS, MODE_EQUALS):
-                continue
-            value = match.value.strip() if match.mode == MODE_EQUALS else match.value
-            if value:
-                found = re.finditer(re.escape(value), line, item.pattern.flags)
-                literal.extend((m.start(), m.end(), item) for m in found)
-        masked = self._mask_known(line, fragments or [], literal)
-        keep = len(fragments) if markers and fragments is not None else 0
-        hidden = TOKEN_RE.sub(lambda m: m.group(0) if 1 <= int(m.group(1)) <= keep else "…", masked)
-        return hidden if fragments is not None else self.redact(hidden)
+            self._masked_sources[masked] = source
 
     def mask_draft(self, draft: str, fragments: list[str]) -> tuple[str | None, list[str]]:
         """遮好的上一稿；有对不上原文的受保护内容时不能送，返回 (None, 上一稿里的受保护片段)，改为不带上一稿重译。"""
@@ -515,7 +473,7 @@ class RuleSession:
         return None, [draft] if found is None else found[1]
 
     def redact(self, text: str, fragments: list[str] | None = None) -> str:
-        """给只供参考的文字（前后文、文档说明、批量里的附加要求）：受保护片段换成「…」。
+        """给只供参考的文字（前后文、文档说明）：受保护片段换成「…」。
 
         这些文字里不能出现 ⟦Rn⟧：模型照抄下来，换回时对不上任何原文。
         规则出错或超时、遮不了时返回空串：宁可不带这段，也不送原文。
@@ -793,18 +751,21 @@ class RuleEngine:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.inner, name)
 
-    def _prompt(self, texts: list[str], system_prompt: str, fragments: list[str]) -> str:
-        """``fragments``：这一批原文里遮掉的片段。"""
+    def _nested(self) -> bool:
+        """里面还套着一层规则引擎（复查重译带前后文时）：「附加要求」由里面那层加，和主翻译一样只加一遍。"""
+        inner = self.inner
+        while getattr(type(inner), "_delegates_capabilities", False) and not isinstance(inner, RuleEngine):
+            inner = inner.inner
+        return isinstance(inner, RuleEngine)
+
+    def _prompt(self, texts: list[str], system_prompt: str, masked: bool) -> str:
         from core.prompt_cache import append_batch_block
 
-        lines = self.session.requirements_for(texts)
-        if lines:
-            # 每一条各自从 ⟦R1⟧ 编号：只有单条请求能在要求里用标记，批量里一律换成「…」。
-            real, premasked = self.session.request_fragments(texts, fragments)
-            markers = len(texts) == 1 and not premasked
-            lines = [self.session.requirement_line(line, real, markers=markers) for line in lines]
-            lines = [line for line in lines if line]
-        if fragments:
+        # 质量自愈送的是遮过的原文：要求按原文命中，内容原样（这一块不遮，和以前一样）。
+        with self.session._lock:
+            originals = [self.session._masked_sources.get(text, text) for text in texts]
+        lines = [] if self._nested() else self.session.requirements_for(originals)
+        if masked:
             lines = [PROTECT_HINT, *lines]
         if not lines:
             return system_prompt
@@ -814,13 +775,16 @@ class RuleEngine:
     def _send(self, texts: list[str], system_prompt: str) -> tuple[list[str], dict[str, tuple[str, list[str]]], str]:
         sent: list[str] = []
         back: dict[str, tuple[str, list[str]]] = {}
-        found: list[str] = []
         for text in texts:
             masked, fragments = self.session.mask(text)
             sent.append(masked)
             back[masked] = (text, fragments)
-            found.extend(fragments)
-        return sent, back, self._prompt(list(texts), system_prompt, found)
+        if self._nested():
+            for masked, text in zip(sent, texts):
+                if masked != text:
+                    self.session.remember_source(masked, text)
+        any_masked = any(fragments for _, fragments in back.values())
+        return sent, back, self._prompt(list(texts), system_prompt, any_masked)
 
     def _restore(
         self,

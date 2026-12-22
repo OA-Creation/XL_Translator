@@ -260,7 +260,7 @@ def self_heal_deterministic_qa(
                 # 遮参考文字的时间用完时，要翻译的原文仍按翻译请求遮。
                 masked_source, source_fragments = rules.mask_aux(source) or rules.mask(source, count_hits=False)
                 if source_fragments:
-                    rules.remember_source(masked_source, source_fragments)
+                    rules.remember_source(masked_source, source)
             rounds = max(1, int(max_attempts))
             for round_no in range(1, rounds + 1):
                 if should_stop is not None and should_stop():
@@ -290,11 +290,6 @@ def self_heal_deterministic_qa(
                 prompt = build_qa_correction_prompt(system_prompt, previous, prompt_issues)
                 if rules is not None and source_fragments:
                     prompt += f"\n- {PROTECT_HINT}"
-                    # 送出去的是遮过的原文，按原文词语命中的「附加要求」在这里补上。
-                    seen = rules.requirements_for([masked_source])
-                    missed = [line for line in rules.requirements_for([source]) if line not in seen]
-                    if missed:
-                        prompt += "".join(f"\n- {rules.requirement_line(line, source_fragments)}" for line in missed)
                 reply: str | None = None
                 tried_strong = False
 

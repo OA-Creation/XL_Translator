@@ -275,7 +275,7 @@ def _retry_sentence(job: TaskJob, source: str) -> str | None:
         masked, fragments = rules.mask(text) if rules else (text, [])
         lines = [job.prompt, *(f"{hit.source} = {hit.expected}" for hit in hits)]
         if rules:
-            lines.extend(filter(None, (rules.requirement_line(r, None) for r in rules.requirements_for([text]))))
+            lines.extend(rules.requirements_for([text]))
             if fragments:
                 lines.append(PROTECT_HINT)
         prompt = "\n".join([*lines, hint])
