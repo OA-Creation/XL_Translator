@@ -49,7 +49,7 @@ class _ReviewingEngine:
                 if text == ACCEPT:
                     out[text] = "Three floors in total"
                 elif text == FIX:
-                    out[text] = "Mortar screed 1:2.5" if "【改稿要求】" not in system_prompt else "Mortar screed 1:2.5 25 mm thick"
+                    out[text] = "Mortar screed 1:2.5" if "【改稿要求】" not in system_prompt else "Mortar screed 1:2.5, 25 mm thick"
                 elif text == UNSURE:
                     out[text] = "Equipment"
                 else:
@@ -133,7 +133,7 @@ class ExcelRuleReviewTests(unittest.TestCase):
         cells = {sheet.cell(row=row, column=1).value.split("\n")[0]: sheet.cell(row=row, column=1) for row in range(1, 5)}
 
         self.assertIn("Three floors in total", cells[ACCEPT].value)
-        self.assertIn("Mortar screed 1:2.5 25 mm thick", cells[FIX].value)
+        self.assertIn("Mortar screed 1:2.5, 25 mm thick", cells[FIX].value)
         # 拿不准的：写入最后一版译文、标需复核（maple 2026-12-01：不再整格写回原文）
         self.assertIn("Equipment", cells[UNSURE].value)
         # 复查采用的不涂底色；拿不准的标需复核
