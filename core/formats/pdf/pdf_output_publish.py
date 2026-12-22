@@ -25,6 +25,15 @@ def _create_output(source: Path, target: Path, created: dict[Path, os.stat_resul
             shutil.copyfileobj(src, dst)
             dst.flush()
             created[target] = os.fstat(dst.fileno())
+        # Windows 关闭文件时才定下修改时间：关闭后写成已知的时间再读，登记的才和磁盘上的一致。
+        try:
+            os.utime(target, ns=(identity.st_atime_ns, identity.st_mtime_ns))
+            info = target.stat()
+        except OSError as exc:
+            logger.debug(f"[PDF] 交付后没能设定修改时间：{exc!r}")
+        else:
+            if info.st_size == identity.st_size:
+                created[target] = info
     else:
         created[target] = identity
 

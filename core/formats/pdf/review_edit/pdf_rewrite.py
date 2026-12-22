@@ -922,8 +922,10 @@ def _assemble_partial_pdf(
     *,
     expected_page_count: int,
     staged_pdf: Path,
-) -> None:
-    """基于现存输出 PDF 按槽位仅替换脏页，其余页 100% 原样保留，再合并重复字体对象。"""
+) -> os.stat_result:
+    """基于现存输出 PDF 按槽位仅替换脏页，其余页 100% 原样保留，再合并重复字体对象。
+
+    返回那份现存输出的状态：用户在其余页上的批注会跟着进来，结果不能当成全是本软件写的。"""
     from core.formats.pdf.pdf_shared_objects import merge_identical_objects
     from core.formats.pdf.pdf_vector.common import fitz
 
@@ -949,6 +951,7 @@ def _assemble_partial_pdf(
         finally:
             out_doc.close()
     merge_identical_objects(staged_pdf)
+    return existing_pdf.stat()  # after reading: changed in between, it no longer passes for ours
 
 
 def _restore_from_backup(outputs: DeliveredOutputs, target: Path, backup: Path | None) -> None:
@@ -975,6 +978,9 @@ class _StagedCommit:
     staged_compressed: Path | None
     source_path: Path
     rendered_pages: dict[int, RenderedPage]
+    # The delivered files these were made from. None: made from scratch.
+    base: os.stat_result | None = None
+    compressed_base: os.stat_result | None = None
 
 
 def _commit_staged_outputs(
@@ -1041,10 +1047,10 @@ def _commit_staged_outputs(
                 output_mode=str(replay.get("output_mode") or "task_folder"),
                 fallback_used=str(replay.get("fallback_used") or ""),
             )
-            replace_output(outputs, hd_publish, item.output_path, metadata)
+            replace_output(outputs, hd_publish, item.output_path, metadata, base=item.base)
             committed_records.append((item.output_path, hd_backup))
             if item.compressed_path is not None and comp_publish is not None:
-                replace_output(outputs, comp_publish, item.compressed_path, metadata)
+                replace_output(outputs, comp_publish, item.compressed_path, metadata, base=item.compressed_base)
                 committed_records.append((item.compressed_path, comp_backup))
     except BaseException as exc:
         for tmp in temp_files:
@@ -1279,14 +1285,21 @@ def _sync_live_runner(
                             or rendered.process_artifact_path
                             or ""
                         )
-                        _atomic_copy_if_parent_exists(rendered.rendered_pdf, target)
+                        synced = _atomic_copy_if_parent_exists(rendered.rendered_pdf, target)
                     elif rendered.rendered_png is not None:
                         target = str(getattr(page_obj, "translated_image_path", "") or "")
-                        if _atomic_copy_if_parent_exists(rendered.rendered_png, target):
+                        synced = _atomic_copy_if_parent_exists(rendered.rendered_png, target)
+                        if synced:
                             if rendered.output_width_px:
                                 page_obj.output_width_px = rendered.output_width_px
                             if rendered.output_height_px:
                                 page_obj.output_height_px = rendered.output_height_px
+                    else:
+                        continue
+                    if not synced and target and Path(target).is_file():
+                        # 过程目录里还是改之前的那一页：再用它重装，会把刚写回的译文退回去。
+                        logger.warning(f"[复核译文] 单页副本没能更新，这份文件不再支持单页重新生成：{record.name}")
+                        runner._busy_files = getattr(runner, "_busy_files", frozenset()) | {record.relative_path}
 
             if getattr(record, "translated_pdf_path", ""):
                 record.high_quality_pdf_size_bytes = _safe_file_size(record.translated_pdf_path)
@@ -1760,7 +1773,7 @@ def _rewrite_locked(
 
                 expected_pages = int(rfile.get("output_page_count") or 0)
                 staged_hd = file_work / "staged_hd.pdf"
-                _assemble_partial_pdf(
+                base = _assemble_partial_pdf(
                     output_path,
                     replacements,
                     expected_page_count=expected_pages,
@@ -1774,9 +1787,10 @@ def _rewrite_locked(
                 )
                 comp_path = Path(comp_text) if comp_text else None
                 staged_comp: Path | None = None
+                compressed_base: os.stat_result | None = None
                 if comp_path is not None and comp_path.is_file():
                     staged_comp = file_work / "staged_compressed.pdf"
-                    _assemble_partial_pdf(
+                    compressed_base = _assemble_partial_pdf(
                         comp_path,
                         replacements,
                         expected_page_count=expected_pages,
@@ -1794,6 +1808,8 @@ def _rewrite_locked(
                         staged_compressed=staged_comp,
                         source_path=source_path,
                         rendered_pages=file_rendered,
+                        base=base,
+                        compressed_base=compressed_base,
                     )
                 )
 

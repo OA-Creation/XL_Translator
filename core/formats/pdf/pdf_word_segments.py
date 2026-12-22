@@ -6,6 +6,8 @@ PdfImageTranslationRunner 继承 PdfWordSegmentsMixin；这里用到的 self 上
 """
 from __future__ import annotations
 
+import errno
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,7 @@ from core.output_metadata import write_translation_metadata
 from core.output_guard import replace_output
 from core.staged_output import staged_output
 from core.formats.pdf.pdf_models import PDF_OUTPUT_STATE_FAILED, SOURCE_TYPE_IMAGE, PdfFileRecord, _PreparedPdfFile
+from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.formats.pdf.pdf_routes import (
     KIND_BLANK,
     ROUTE_BABELDOC,
@@ -63,16 +66,15 @@ class PdfWordSegmentsMixin:
             return
         target = Path(prepared.translated_pdf_path).with_suffix(".docx")
         try:
-            if record.translated_docx_path == str(target):
-                # 单页重生成可更新本任务已登记的副本。
-                with staged_output(target.parent, ".building") as temp_path:
-                    shutil.copy2(done[0]["docx_path"], temp_path)
+            with staged_output(target.parent, ".building") as temp_path:
+                shutil.copyfile(done[0]["docx_path"], temp_path)
+                if record.translated_docx_path == str(target):
+                    # 单页重生成可更新本任务已登记的副本。
                     replace_output(self._outputs, temp_path, target, self._output_metadata(record))
-            else:
-                # 首次交付时还在私有目录里，由 publish_pdf_set 发布并登记。
-                with Path(done[0]["docx_path"]).open("rb") as src, target.open("xb") as dst:
-                    shutil.copyfileobj(src, dst)
-                write_translation_metadata(target, self._output_metadata(record))
+                else:
+                    write_translation_metadata(temp_path, self._output_metadata(record))
+                    if not publish_pdf_set({temp_path: target}, self._outputs.vouch):
+                        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(target))
         except OSError as exc:
             self._log("WARN", f"[{record.name}] 另存 Word 失败：" + user_facing_reason(exc, fallback="无法写入输出文件夹。"))
             return

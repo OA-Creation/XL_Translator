@@ -21,6 +21,7 @@ from core.output_metadata import write_translation_metadata
 from core.staged_output import staged_output
 
 _COPY_ATTEMPTS = 3
+_NAME_BYTES = 255  # the usual limit for one file name
 
 Stamp = tuple[int, int]
 
@@ -35,7 +36,7 @@ class DeliveredOutputs:
     def __init__(self, record: Path | None = None, *, on_kept: Callable[[Path], None] | None = None) -> None:
         self._lock = RLock()
         self._written: set[Stamp] = set()
-        self._kept: dict[Stamp, str] = {}
+        self._kept: dict[Stamp, tuple[str, int]] = {}  # the copy that holds it, and the size of that copy
         self._path = record
         self._on_kept = on_kept
 
@@ -54,8 +55,8 @@ class DeliveredOutputs:
             saved = json.loads(self._path.read_bytes())
             for size, mtime in saved["written"]:
                 self._written.add((size, mtime))
-            for size, mtime, copy in saved["kept"]:
-                self._kept[size, mtime] = copy
+            for size, mtime, copy, copy_size in saved["kept"]:
+                self._kept[size, mtime] = copy, copy_size
         except (OSError, TypeError, ValueError, KeyError) as exc:
             logger.warning(f"[PDF] 成品的写入记录读不出来，按用户改过处理：{exc!r}")
 
@@ -67,7 +68,7 @@ class DeliveredOutputs:
             with staged_output(self._path.parent, ".delivered") as staged:
                 staged.write_text(json.dumps({
                     "written": sorted(self._written),
-                    "kept": [[*stamp, copy] for stamp, copy in sorted(self._kept.items())],
+                    "kept": [[*stamp, *copy] for stamp, copy in sorted(self._kept.items())],
                 }, ensure_ascii=False), encoding="utf-8")
                 os.replace(staged, self._path)
         except OSError as exc:
@@ -80,12 +81,23 @@ class DeliveredOutputs:
             self._written.update(map(_stamp, written))
             self._save()
 
+    def carry_over(self, staged: os.stat_result, base: os.stat_result) -> None:
+        """``staged`` was made from the delivered file ``base`` and still holds what the user added there. It is only as
+        safe as the copy of ``base``; without one it stays unknown."""
+        with self._lock:
+            self._load()
+            if _stamp(base) in self._written:
+                self._written.add(_stamp(staged))
+            elif copy := self._kept.get(_stamp(base)):
+                self._kept[_stamp(staged)] = copy
+            self._save()
+
     def _is_safe(self, stamp: Stamp) -> bool:
         if stamp in self._written:
             return True
         # The user may have deleted the copy since.
-        copy = self._kept.get(stamp)
-        return copy is not None and Path(copy).is_file() and Path(copy).stat().st_size == stamp[0]
+        copy, size = self._kept.get(stamp, ("", 0))
+        return Path(copy).is_file() and Path(copy).stat().st_size == size
 
     def keep(self, path: Path) -> Path | None:
         """Copy ``path`` next to itself unless it is safe. Raises OSError when that fails: it must then stay."""
@@ -107,7 +119,7 @@ class DeliveredOutputs:
                 if not complete:  # still being saved by the other program
                     copy.unlink(missing_ok=True)
                     continue
-                self._kept[stamp] = str(copy)
+                self._kept[stamp] = str(copy), stamp[0]
                 self._save()
                 logger.info(f"[PDF] 输出文件可能在交付后改动过，已原样留了一份：{copy.name}")
                 if self._on_kept:
@@ -127,19 +139,26 @@ class DeliveredOutputs:
 
 def replace_output(
     outputs: DeliveredOutputs, staged: Path, target: Path, metadata: dict[str, Any] | None = None,
+    *, base: os.stat_result | None = None,
 ) -> None:
-    """Publish a finished temporary file over ``target``. The file attributes go on first: on Windows they count as a
+    """Publish a finished temporary file over ``target``; ``base`` says it was made from that delivered file. The file attributes go on first: on Windows they count as a
     write, and nothing may touch the file once the user can open it."""
     if metadata is not None and not write_translation_metadata(staged, metadata):
         logger.debug(f"[PDF] 输出不支持写入 XL_Translator 文件属性：{target}")
-    outputs.vouch(staged.stat())
+    if base is None:
+        outputs.vouch(staged.stat())
+    else:
+        outputs.carry_over(staged.stat(), base)
     outputs.keep(target)
     os.replace(staged, target)
 
 
 def _free_name(path: Path) -> Path:
-    base = f"{path.stem}_重画前_{datetime.now():%Y%m%d_%H%M%S}"
-    copy, number = path.with_name(base + path.suffix), 2
+    stem, mark, number = path.stem, f"_重画前_{datetime.now():%Y%m%d_%H%M%S}", 1
+    while len(f"{stem}{mark}_99{path.suffix}".encode()) > _NAME_BYTES:
+        stem = stem[:-1]
+    copy = path.with_name(f"{stem}{mark}{path.suffix}")
     while os.path.lexists(copy):
-        copy, number = path.with_name(f"{base}_{number}{path.suffix}"), number + 1
+        number += 1
+        copy = path.with_name(f"{stem}{mark}_{number}{path.suffix}")
     return copy

@@ -140,3 +140,36 @@ def test_picture_that_changes_format_does_not_replace_a_file_of_the_same_name(tm
         assert prepared.record.status == pdf.PDF_OUTPUT_STATE_COMPLETED, prepared.record.error
     assert Path(prepared.record.translated_image_path) == foreign
     assert copies(foreign) == [b"holiday"] and copies(first) == [b"edited"] and not first.exists()
+
+
+def test_a_long_name_still_gets_a_copy(tmp_path):
+    target = tmp_path / ("图" * 80 + ".pdf")
+    target.write_bytes(b"one")
+    outputs = DeliveredOutputs()
+    first = outputs.keep(target)
+    target.write_bytes(b"two!")
+    second = outputs.keep(target)
+    assert first is not None and second is not None
+    assert (first.read_bytes(), second.read_bytes(), target.read_bytes()) == (b"one", b"two!", b"two!")
+
+
+def test_word_copy_added_by_a_later_redraw_is_recorded(tmp_path, monkeypatch):
+    runner = runner_for(tmp_path)
+    runner._settings.pdf.also_save_word = True
+    docx = tmp_path / "work.docx"
+    docx.write_bytes(b"word")
+    record = pdf.PdfFileRecord(name="a", source_path="a", relative_path="a", source_type="pdf", source_copy_path="a")
+    record.word_segments = [{"status": "done", "docx_path": str(docx), "first_page": 1, "last_page": 1}]
+    prepared = SimpleNamespace(item=SimpleNamespace(path="a"), translated_pdf_path=tmp_path / "a.pdf")
+    runner._document_kinds["a"] = SimpleNamespace(pages=[])  # type: ignore[assignment]
+    target = tmp_path / "a.docx"
+    for edited in (None, b"my wording"):
+        if edited:
+            target.write_bytes(edited)
+        for _ in range(2):
+            runner._save_word_copy(record, prepared)  # type: ignore[arg-type]
+            assert target.read_bytes() == b"word" and record.translated_docx_path == str(target)
+        assert copies(target) == ([edited] if edited else [])
+    record.translated_docx_path = ""
+    runner._save_word_copy(record, prepared)  # type: ignore[arg-type]
+    assert record.translated_docx_path == "", "a file that is not ours is never replaced"

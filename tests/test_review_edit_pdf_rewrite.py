@@ -24,6 +24,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -51,6 +52,7 @@ from core.formats.pdf.pdf_image_translation import (
 from core.formats.pdf.pdf_vector import InplaceHooks, find_cjk_font
 from core.review_edit import history as review_history
 from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite
+from core.output_guard import DeliveredOutputs
 from core.review_edit import store
 from core.review_edit.rewrite import RewriteError
 from core.review_edit.surfaces import review_edit_supported, uses_generic_review_recorder
@@ -488,7 +490,6 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_annotated_output_is_kept_when_the_text_is_rewritten_before_a_redraw(self) -> None:
         from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
-        from core.output_guard import DeliveredOutputs
 
         def annotate(path: Path) -> bytes:
             with fitz.open(path) as doc:
@@ -526,7 +527,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             rewrite("屋面图甲")
             kept = [path.read_bytes() for path in out_pdf.parent.glob("*_重画前_*")]
             self.assertEqual(sorted(kept), sorted(edited))
-            # What was just written is ours; what is edited afterwards is not.
+            # The notes are carried over, and stay safe for as long as their copy exists.
             outputs = DeliveredOutputs(store.delivered_path(task_id))
             self.assertEqual([outputs.keep(path) for path in (out_pdf, comp_pdf)], [None, None])
             edited.append(annotate(out_pdf))
@@ -534,6 +535,54 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             self.assertIn("屋面图乙", _page_text(out_pdf, 0))
             kept = [path.read_bytes() for path in out_pdf.parent.glob("*_重画前_*")]
             self.assertEqual(sorted(kept), sorted(edited))
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_notes_carried_over_by_a_rewrite_are_copied_again_when_their_copy_is_gone(self) -> None:
+        """The notes are still in the delivered file after a rewrite, so the user deletes the copy. A redraw drops them."""
+        _runner, prepared, _source, out_dir = self._run_mixed_pdf_task(task_id="carried", compressed=True)
+        outputs = [Path(prepared.record.translated_pdf_path), Path(prepared.record.compressed_pdf_path)]
+        for path in outputs:
+            with fitz.open(path) as doc:
+                doc[1].add_text_annot((50, 50), "my note")
+                doc.saveIncr()
+        for text in ("屋面图甲", "屋面图乙"):
+            ledger = store.load_ledger("carried")
+            assert ledger is not None
+            fkey, row = _find_row(ledger, "Plan de toiture")
+            store.save_edits("carried", {fkey: {row["key"]: text}})
+            pdf_rewrite.rewrite("carried")
+            self.assertEqual(len(list(out_dir.rglob("*_重画前_*"))), 2)
+        for copy in out_dir.rglob("*_重画前_*"):
+            copy.unlink()
+        guard = DeliveredOutputs(store.delivered_path("carried"))
+        for path in outputs:
+            copy = guard.keep(path)
+            assert copy is not None
+            with fitz.open(copy) as doc:
+                self.assertEqual([note.info["content"] for note in doc[1].annots()], ["my note"])
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_page_copy_that_was_not_updated_is_not_used_to_rebuild_the_output(self) -> None:
+        from core.formats.pdf import pdf_reopen
+        from core.formats.pdf.pdf_models import PdfPageActionError
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        with patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"}):
+            runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="stale", compressed=False)
+            manager = SimpleNamespace(live_pdf_runner=lambda _task_id: runner)
+            for live in (False, True):
+                ledger = store.load_ledger("stale")
+                assert ledger is not None
+                fkey, row = _find_row(ledger, "Plan de toiture")
+                store.save_edits("stale", {fkey: {row["key"]: f"屋面图{int(live)}"}})
+                with patch.object(pdf_rewrite, "_atomic_copy_if_parent_exists", return_value=False):
+                    pdf_rewrite.rewrite("stale", task_manager=manager if live else None)
+                run = pdf_reopen.saved_run("stale")
+                assert run is not None
+                with self.assertRaisesRegex(PdfPageActionError, "没有做完"):
+                    run.require_files(prepared.record.relative_path)
+            with self.assertRaisesRegex(PdfPageActionError, "没有做完"):
+                runner.rerun_page(relative_path=prepared.record.relative_path, page_number=2)
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_text_rewrite_after_a_restart_keeps_edited_and_unrecorded_outputs(self) -> None:

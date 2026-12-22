@@ -114,7 +114,9 @@ def update(task_id: str, state: dict[str, Any] | None, change: Callable[[Any], A
     if state is None:
         return
     try:
-        change(SimpleNamespace(_prepared_files=state["runner"]["_prepared_files"]))
+        held = SimpleNamespace(**{name: state["runner"][name] for name in ("_prepared_files", "_busy_files")})
+        change(held)
+        state["runner"]["_busy_files"] = held._busy_files
         _write(task_id, state)
     except Exception as exc:  # noqa: BLE001 - the PDF is already written; do not keep records that disagree with it.
         logger.warning(f"[PDF] 改过译文后没能更新重画状态：{exc!r}")
