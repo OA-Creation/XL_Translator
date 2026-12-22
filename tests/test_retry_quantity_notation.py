@@ -2,7 +2,6 @@
 
 import pytest
 
-from core.target_language_check import retry_quantities_match
 from tests import test_flow_target_language as flow
 from tests import test_retry_quantities as quantities
 from tests.test_flow_target_language import memory  # noqa: F401 - pytest fixture
@@ -66,54 +65,6 @@ PREFIXES = [
     ("50 CAD", "50"),
     ("£50", "50"),
 ]
-
-
-@pytest.mark.parametrize(
-    "original,retry",
-    FACTORIALS
-    + FRACTIONS
-    + PREFIXES
-    + [
-        ("5!!", "5!"),
-        ("5!", "5 !"),
-        ("1 127⁄128", "1127⁄128"),
-        ("1 127 / 128", "1127 / 128"),
-        ("1 127∕128", "1127/128"),
-        ("Total USD50", "Total 50"),
-        ("USD 50", "50 USD"),
-        ("成本USD50", "成本EUR50"),
-        ("USD -50", "EUR -50"),
-        ("USD $50", "CAD $50"),
-        ("USD ≤50", "EUR ≤50"),
-        ("max. USD 50", "min. USD 50"),
-        ("Total ₹50", "Total ₽50"),
-        ("50 JPY", "50 CNY"),
-    ],
-)
-def test_reject_changed_notation(original, retry):
-    assert not retry_quantities_match(original, retry)
-
-
-@pytest.mark.parametrize(
-    "original,retry",
-    [
-        ("5!", "5！"),
-        ("3! × 2", "3! * 2"),
-        ("1 500", "1500"),
-        ("1 234 567", "1234567"),
-        ("1 1/2", "1½"),
-        ("1 ½", "1 1⁄2"),
-        ("½", "½"),
-        ("USD50", "USD 50"),
-        ("50 EUR", "50EUR"),
-        ("€ 50", "€50"),
-        ("50¥", "50 ¥"),
-        ("MW 5", "MW 5"),
-        ("mm 5", "mm 5"),
-    ],
-)
-def test_preserve_notation(original, retry):
-    assert retry_quantities_match(original, retry)
 
 
 @pytest.mark.usefixtures("memory")

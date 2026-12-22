@@ -3,7 +3,6 @@
 import pytest
 
 from core.internal_switches import env_name
-from core.target_language_check import retry_quantities_match
 from tests import test_flow_target_language as flow
 from tests.test_flow_target_language import memory  # noqa: F401 - pytest fixture
 
@@ -95,24 +94,6 @@ CASES = (
 )
 
 
-@pytest.mark.parametrize(
-    "source,retry",
-    [
-        ("2 x 3", "2 et 3"),
-        ("2 × 3 et 4", "2 et 3 × 4"),
-        ("1/2 et 3/4", "1/4 et 3/2"),
-        ("2 × 3 ÷ 4", "2 ÷ 3 × 4"),
-        ("．500", "500"),
-        ("5e-3", "5"),
-        ("١٫٥٠٠", "١٬٥٠٠"),
-        ("2×(-3)", "2 et (-3)"),
-        ("1,234,56", "123456"),
-    ],
-)
-def test_changed_relationship(source, retry):
-    assert not retry_quantities_match(source, retry)
-
-
 @pytest.mark.usefixtures("memory")
 @pytest.mark.parametrize("original,retry,valid", CASES + FORMATTING)
 @pytest.mark.parametrize("protected", [False, True])
@@ -200,76 +181,3 @@ def test_office_retry(module, original, retry, valid, monkeypatch, tmp_path):
     )
     xml = xml.replace(b"&lt;", b"<").replace(b"&gt;", b">")
     assert first.encode() in xml and second.encode() not in xml
-
-
-@pytest.mark.parametrize(
-    "source,retry",
-    [
-        ("1.234,567", "1 234,567"),
-        ("1.234.567", "1234567"),
-        ("1,234,567", "1 234 567"),
-        ("١٫٥٠٠", "1.5"),
-        ("١٬٥٠٠", "1500"),
-        ("1.2e3", "1200"),
-        ("2mm x 3mm", "2 mm × 3 mm"),
-    ],
-)
-def test_equivalent_retry_quantities(source, retry):
-    assert retry_quantities_match(source, retry)
-
-
-@pytest.mark.parametrize(
-    "source,retry",
-    UNSAFE
-    + [
-        ("2 × 3 and 4 × 5", "4 × 5 et 2 × 3"),
-        ("2 mm", "2 millimètres"),
-        ("2–3 %", "2 à 3 %"),
-        ("5%", "%5"),
-        ("2 W/m² × 3", "2 W/m² / 3"),
-        ("2 foo × 3", "2 foo / 3"),
-        ("1,000 W", "1000 W"),
-        ("1,500 W", "1 500 W"),
-        ("1,500 W", "1500 W"),
-        ("12,34,567", "1234567"),
-        ("０．５００", "500"),
-        ("٥٪", "5"),
-        ("12‰", "12%"),
-        ("1.2e-3", "1.2e3"),
-        ("١٬٥٠٠", "١٫٥٠٠"),
-        ("−5 and 3 mm", "3 et −5 mm"),
-        ("2 × 3 and 4 × 5 mm", "4 × 5 et 2 × 3 mm"),
-        ("2 foo", "2 foo"),
-        ("1,500", "1,500"),
-        ("2²", "22"),
-        ("5 m²", "5 m2"),
-        ("2 × 3", "2 × 3 <"),
-        ("2×3", "2?3"),
-    ],
-)
-def test_uncertain_or_changed_tokens(source, retry):
-    assert not retry_quantities_match(source, retry)
-
-
-@pytest.mark.parametrize(
-    "source,retry",
-    [
-        ("1.234,50", "1 234,50"),
-        ("1'234", "1234"),
-        ("1 234", "1234"),
-        ("١٢٣", "123"),
-        ("٥٪", "5%"),
-        ("＋５", "+5"),
-        ("0,500", "0.5"),
-        ("2mm", "2 mm"),
-        ("2mm", "2mm"),
-        ("1,234.50", "1 234,50"),
-        ("1’234.50", "1234,50"),
-        ("١٫٥", "1.5"),
-        ("2 W × 3", "2 W * 3"),
-        ("≤5 MW", "<=5 MW"),
-        ("2 m/s", "2m/s"),
-    ],
-)
-def test_unambiguous_tokens(source, retry):
-    assert retry_quantities_match(source, retry)

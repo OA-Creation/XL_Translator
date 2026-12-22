@@ -1,11 +1,10 @@
-"""Intact markers must not allow new qualifiers or a subsequent unmasked chat."""
+"""Quantity drafts stay in review, with no retry and no subsequent unmasked chat."""
 
 import pytest
 
 from core.internal_switches import env_name
 from tests import test_flow_target_language as flow
 from tests.test_flow_target_language import memory  # noqa: F401 - pytest fixture
-from tests.test_retry_quantity_masks import _send
 
 COST = "The total cost of the order is "
 FR_COST = "Le montant de la commande est de "
@@ -193,33 +192,3 @@ def test_styled_retry_never_calls_chat(tmp_path, monkeypatch, candidate):
     assert written == "ACME Corp The length of the wall is 5"
     assert saved is None and not finals and not any(rows.values())
     assert review
-
-
-@pytest.mark.parametrize(
-    "amount", ["US $\r\n 50", "kVA\t\n5", "5\nMW", "−\n5", "50\nUSD", "moins\n5"]
-)
-def test_complete_multiline_span(amount):
-    source = "Dimension " + amount
-    sent = "Dimension " + Q
-    assert _send(source, sent, sent) == source
-    assert _send(source, sent, "Dimension HK $\n" + Q) is None
-
-
-@pytest.mark.parametrize(
-    "word",
-    [
-        "moins",
-        "plus",
-        "au moins",
-        "au plus",
-        "kilowatts",
-        "kilovolts",
-        "dollars",
-        "euros",
-    ],
-)
-def test_cannot_insert_qualifiers_before_intact_marker(word):
-    assert (
-        _send("Dimension 5", "Dimension " + Q, f"La longueur est de {word}\n{Q}")
-        is None
-    )
