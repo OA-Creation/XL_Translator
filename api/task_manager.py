@@ -1333,26 +1333,44 @@ class TranslationTaskManager:
             for task_id in listed:
                 self._settle_review_data(task_id)
             marked = {task_id for task_id in listed if review_cleanup.mark(task_id)}
-            try:
-                with self._pending_history_lock:
-                    removed = self._history.clear()
-                    self._history_cleared_at = next(self._history_versions)
-                    self._pending_history.clear()
-                    self._history_warning_tasks.clear()
-            except OSError as exc:
-                self._unmark_listed()
-                raise TaskHistoryError("任务历史无法写入，暂时无法清空记录。") from exc
-            except TaskHistoryError:
-                self._unmark_listed()
-                raise
-            with self._lock:
-                # 和删单条一样：已结束的任务也从内存里拿掉，晚到的保存和单页操作不会让它又长出来。
-                for task in [task for task in self._tasks.values() if task.terminal]:
-                    task.history_deleted = True
-                    del self._tasks[task.task_id]
+            removed = self._clear_records()
             for task_id in marked.union(review_cleanup.marked()):  # 上次没删完的也再试一次
                 review_cleanup.remove(task_id)
             return removed
+
+    def _clear_records(self) -> int:
+        """Caller holds ``DATA_LOCK`` and ``self._reopen_lock``."""
+        try:
+            with self._pending_history_lock:
+                removed = self._history.clear()
+                self._history_cleared_at = next(self._history_versions)
+                self._pending_history.clear()
+                self._history_warning_tasks.clear()
+        except OSError as exc:
+            self._unmark_listed()
+            raise TaskHistoryError("任务历史无法写入，暂时无法清空记录。") from exc
+        except TaskHistoryError:
+            self._unmark_listed()
+            raise
+        with self._lock:
+            # 和删单条一样：已结束的任务也从内存里拿掉，晚到的保存和单页操作不会让它又长出来。
+            for task in [task for task in self._tasks.values() if task.terminal]:
+                task.history_deleted = True
+                del self._tasks[task.task_id]
+        return removed
+
+    def reset_review_data(self) -> bool:
+        """Full reset: the review data of every task, listed or not, and the shared edit history.
+
+        False: a file is in use, or an unfinished redraw cannot be undone yet. The next start deletes the rest.
+        """
+        with review_cleanup.DATA_LOCK, self._reopen_lock:
+            if self._active_review_rewrites():
+                raise TaskConflictError(
+                    "仍有任务正在进行，请待其结束后再清理。", reason="active_tasks_block_reset_full",
+                )
+            self._clear_records()  # 先清历史：清不掉就停在这里，一个标记都还没放
+            return review_cleanup.remove_all()
 
     def _listed_task_ids(self) -> set[str]:
         with self._lock:
@@ -1398,6 +1416,7 @@ class TranslationTaskManager:
         with review_cleanup.DATA_LOCK:
             for task_id in self._unmark_listed():
                 review_cleanup.remove(task_id)
+            review_cleanup.finish_shared()
 
     def delete_task_record(self, task_id: str) -> dict[str, Any]:
         """删除单条任务记录，连同软件为它存的复核数据（core/review_edit/cleanup.py）。
