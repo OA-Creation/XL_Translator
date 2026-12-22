@@ -31,8 +31,8 @@ Local fast dev & merge mode (maple, 2026-12-10, PR #589; replaces the old self-h
   `mac-ci-turn --alone <command>`). Local tasks must stay headless and **never pop GUI windows or steal foreground focus**.
   (Need to recompile `Assets.car` / refresh icon renders? Run `scripts/app_icon/macos_icon_previews.sh` locally in an
   isolated worktree via `mac-ci-turn`.)
-- **Real-window UI tests**: real-window / foreground-stealing GUI tests never run on the host Mac; they run only inside
-  a Tart VM.
+- **Real-window UI tests**: real-window / foreground-stealing GUI tests run only inside a Tart VM, never on the host Mac,
+  unless maple starts a local UI test session himself (next section).
 - **Formal releases always build in GitHub cloud**: never build formal release packages locally on the Mac. After maple
   confirms, trigger `.github/workflows/release.yml` (or push a stable `vX.Y.Z` tag) to run
   `.github/workflows/build-distributions.yml` on GitHub cloud runners (`macos-15` Developer ID signing & notarization +

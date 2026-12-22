@@ -105,7 +105,8 @@ approved mock-up and the states to screenshot; where similar code lives.
 - No repeated status checks: open the PR, subscribe to its events, turn on auto-merge (ordinary PRs), end the turn.
   Waiting for a Mac result works the same way.
 - Write full logs to files; search first. Test and fix review findings, then push once. Merge `main` in only for a real conflict.
-- Report to the coordinator in four items: result, PR, what was not verified, who must do what.
+- Report to the coordinator in four items: result, PR, what was not verified, who must do what. The coordinator does not
+  relay logs or ask for progress item by item.
 
 ### Review
 
@@ -127,7 +128,8 @@ approved mock-up and the states to screenshot; where similar code lives.
   behind an off switch; finished and tested work is on by default. `TM_FUZZY_EXAMPLES` and
   `SUBSCRIPTION_ACCOUNTS_ENABLED` stay off. A change that may alter translations is tested by the batch
   (`.claude/rules/verification-batches.md`, `docs/VERIFICATION_BATCHES.md`).
-- Changing an existing test needs the reason written in the PR.
+- Never change or delete an existing test, or add a `skip`, just to get green; if a test and the requirement really conflict,
+  stop and report. A legitimate change to an existing test has its reason written in the PR.
 - Leave one line in the PR when it merges: `model/effort | total lines | review rounds | must-fix count | threads | escalated`.
 
 ### How a PR gets into main: the merge queue
@@ -165,10 +167,12 @@ Legacy data compatibility rules (in effect since V9.2.1):
 
 - Every check runs in the cheapest place that can prove it: the cloud Linux container first, then maple's Mac, and GitHub
   runners as listed in `.claude/rules/ci.md`.
-- Compiling uses only cloud Linux and maple's Mac; GitHub's cloud Macs are not used day to day (maple, 2026-12-22).
+- Compiling uses only cloud Linux and maple's Mac; GitHub's cloud Macs are not used day to day (maple, 2026-12-22), the
+  batch's macOS test package and timing included. Formal releases still build in GitHub cloud (§8); Windows uses GitHub runners.
   Never add a `macos-*` or self-hosted Mac job to `pr-checks.yml` or the merge queue.
 - On the Mac: compile, unit tests, simulators and VMs only, through `mac-ci-turn <command>` (3 slots on the whole machine),
-  headless, in an isolated `git worktree`. Real-window GUI tests run only inside a Tart VM, never on the host.
+  headless, in an isolated `git worktree`. Real-window GUI tests run only inside a Tart VM, never on the host, unless maple
+  starts a local UI test session himself.
 - A PR that needs a Mac check gets one, on the final commit after review fixes. Details: `.claude/rules/mac.md`.
 
 §7 CI downloads: anything a workflow downloads on every run is cached (`.claude/rules/ci.md`).

@@ -32,8 +32,9 @@ log are in `docs/VERIFICATION_BATCHES.md`.
   switch off to find the cause, keep that one off and hand it back, turn the rest on.
 - At most one change per batch that cannot sit behind a switch; the batch compares it by `app_ref` (main before vs after),
   and a confirmed regression reverts its PR.
-- Speed numbers, the unsigned test package (`build-distributions.yml`) and the startup bench run once per batch. maple's
-  Mac handover list follows the L3 rules below.
+- Speed numbers, the unsigned test package and the startup bench run once per batch. Their macOS part runs on maple's Mac
+  (`mac-ci-turn`), not on a GitHub cloud Mac; the Windows part runs on GitHub runners. maple's Mac handover list follows the
+  L3 rules in `.claude/rules/ci.md`.
 - Verified on their own, never inside a batch (an error hits every format or user data, cannot be switched off, and
   would be hard to tell apart in a batch):
   - storage formats and old-data migration (`settings.json`, `keys.json`, `tm.db`, task history, `settings_migrations.py`);
@@ -56,7 +57,7 @@ Performance changes (maple, 2026-12-02):
   slowdown, and the code is not harder to maintain (extra cache invalidation points, branches and switches count as cost).
 - Translation quality is unchanged as the red line: a speed-up that does not touch translations proves it with
   byte-identical output under the fake model; a change that may affect translations ships behind a switch that is off
-  by default and is proven not worse by the next batch (see "Per-PR checks and batched verification").
+  by default and is proven not worse by the next batch (see "Batched verification" above).
 - Measuring happens once per batch, not in each PR (maple, 2026-12-03): the PR states the reason it is faster and shows
   byte-identical output; the batch measures before vs after. The measuring rules below apply to that batch run.
 - Measuring: run each scenario at least 5 times before and after (at least 3 when one run takes over a minute), on the same

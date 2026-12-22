@@ -55,10 +55,10 @@ L3 is maple's Mac, driven by the standing local-verification thread (remote cont
    - Routine PR and merge-queue checks (`pr-checks.yml`) run on **Linux (`ubuntu-latest`) and Windows (`windows-latest`)
      only** (0 GitHub Mac CI; manual `shared-oda-install`, `shared-component-install` and `shared-socks-proxy` checks
      also run on `windows-latest` only).
-   - Formal release builds (`release.yml` / version tag push → `build-distributions.yml`) and on-demand manual unsigned
-     test packages / `startup-bench.yml` run on GitHub cloud `macos-15` (Apple silicon, Developer ID signing &
-     notarization for formal releases) and `windows-latest` (x64 NSIS packaging) — never build formal release packages
-     locally.
+   - Formal release builds (`release.yml` / version tag push → `build-distributions.yml`) run on GitHub cloud `macos-15`
+     (Apple silicon, Developer ID signing & notarization) and `windows-latest` (x64 NSIS packaging) — never build formal
+     release packages locally. Day to day no GitHub cloud Mac is used (maple, 2026-12-22): the macOS part of unsigned test
+     packages and startup timing runs on maple's Mac (`mac-ci-turn`), the Windows part on GitHub runners.
    - The full pytest suite also runs on Windows (`.github/workflows/windows-tests.yml`): nightly, and with every test package and formal
      release (a formal release waits for it), and in the merge queue when its own workflow changes. Not on each PR. A failed nightly run opens or comments on the issue
      「Windows 完整测试失败（每晚定时）」; whoever sees it open fixes it first. A test that truly only applies to macOS or
