@@ -79,6 +79,27 @@ class UnreadableSettingsApiTests(IsolatedAppDataTestCase):
             ("DELETE", "/api/languages/custom/xx-mine", None),
         ])
 
+    def test_scans_and_starts_do_not_blame_the_model(self) -> None:
+        """以前按默认设置走，报的是「尚未填写模型名称」；扫描按默认语言找上次的结果。"""
+        source = self.app_data_dir.parent / "a.txt"
+        source.write_text("内容", encoding="utf-8")
+        calls = []
+        for surface in ("excel", "word", "pdf", "cad", "ext:text"):
+            body = {"surface": surface, "source_path": str(source)}
+            calls += [
+                ("POST", "/api/sources/scan", {"surface": surface, "path": str(source)}),
+                ("POST", "/api/tasks/preflight", body),
+                ("POST", "/api/tasks", body),
+            ]
+        batch = {"items": [{"surface": "excel", "source_path": str(source)}, {"surface": "word", "source_path": str(source)}]}
+        self._assert_all_refused([*calls, ("POST", "/api/tasks/batch", batch)])
+        self.assertEqual(self.client.get("/api/tasks").json()["active"], [])
+
+    def test_unknown_update_preference_does_not_go_online(self) -> None:
+        with self._unreadable(), patch("core.repo_stars.cached_star_count") as online:
+            self.assertIsNone(self.client.get("/api/updates/stars").json()["stars"])
+        online.assert_not_called()
+
     def test_a_save_answers_with_what_it_saved(self) -> None:
         """存好以后文件马上又被占用：返回的仍是刚存的内容，不是默认值。"""
         real = save_settings

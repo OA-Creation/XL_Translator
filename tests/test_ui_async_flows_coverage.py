@@ -102,6 +102,12 @@ class UnreadableSettingsTests(unittest.TestCase):
     def test_nothing_is_saved_back(self) -> None:
         _run_scenario("unreadable_settings_are_never_saved_back")
 
+    def test_every_translation_page_waits_for_the_settings(self) -> None:
+        _run_scenario("translation_pages_wait_for_the_settings")
+
+    def test_the_rule_editor_waits_for_its_choices(self) -> None:
+        _run_scenario("rule_editor_waits_for_its_choices")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

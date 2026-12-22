@@ -85,7 +85,7 @@ def register(app: FastAPI) -> None:
         from core.repo_stars import REPO_PAGE_URL, cached_star_count
 
         settings = load_settings()
-        stars = None if settings.update.notifications_paused else cached_star_count()
+        stars = None if settings._settings_unread or settings.update.notifications_paused else cached_star_count()
         return {"stars": stars, "repo_url": REPO_PAGE_URL}
 
     @app.put("/api/updates/preferences")

@@ -1009,7 +1009,15 @@ async function loadAndRenderPage(token: number, opts: { revalidateShared?: boole
         loading.then(() => {
           if (token === mountToken && currentPage === "data") void loadAndRenderPage(token);
         }, () => undefined);
-      } else await loading;
+      } else {
+        // 从「数据与维护」点过来：等的这几秒不能还显示原来那一页。
+        if (bodyHost && renderedPage) {
+          renderedPage = null;
+          clearElement(bodyHost);
+          bodyHost.append(createEmptyState({ title: t("正在加载设置…"), icon: "gear" }));
+        }
+        await loading;
+      }
     } catch (error) {
       // 没读到设置就不画表单：按默认值画出来的表单一保存，会盖掉用户的设置。
       if (token === mountToken && page === currentPage) renderLoadError(error);

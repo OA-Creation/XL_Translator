@@ -97,6 +97,7 @@ let filter: RuleKind | "all" = "all";
 let query = "";
 let targetOptions: LanguageOption[] = [];
 let presetNames: string[] = [];
+let choicesProblem: string | null = ""; // null = 选项读到了
 
 // ---------------------------------------------------------------------------
 // 页面
@@ -145,10 +146,11 @@ async function loadChoices(): Promise<void> {
       for (const name of Object.keys(domain.custom_prompts ?? {})) if (name.trim()) names.add(name.trim());
     }
     presetNames = [...names].sort();
+    choicesProblem = null;
     // 适用范围一列要显示语言名称，读到后重画一次。
     if (mounted && data) render();
-  } catch {
-    // 选项读不出只影响编辑窗口里的下拉，规则照常可编辑（留空即全部）。
+  } catch (error) {
+    choicesProblem = errorText(error);
   }
 }
 
@@ -678,6 +680,15 @@ interface TestResult {
 
 function openEditor(existing: UserRule | null, pack: RulePack | null, prefill?: QuickRulePrefill): void {
   if (!data) return;
+  if (choicesProblem !== null) {
+    // 语言和补充要求还没读到：缺了选项的下拉只剩「全部」，会建出范围不对的规则。先重读，读不到就说明原因。
+    void loadChoices().then(() => {
+      if (!mounted) return;
+      if (choicesProblem === null) openEditor(existing, pack, prefill);
+      else showToast({ message: choicesProblem, error: true });
+    });
+    return;
+  }
   const draft: UserRule = existing
     ? (JSON.parse(JSON.stringify(existing)) as UserRule)
     : prefill

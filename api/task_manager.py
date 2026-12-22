@@ -73,7 +73,7 @@ from api.task_contracts import (  # noqa: F401 - re-exported
     TaskNotFoundError,
     TaskOptions,
 )
-from settings import AppSettings, load_settings
+from settings import AppSettings, load_settings, refuse_unread_settings
 
 if TYPE_CHECKING:
     from core.review_edit.number_choices import Redraw
@@ -327,10 +327,16 @@ class TranslationTaskManager:
             response["confirmation_token"] = token
         return response
 
+    def _task_settings(self) -> AppSettings:
+        """任务用的设置副本。读不了设置文件就拒绝：默认设置里没有模型，会错报「尚未填写模型名称」。"""
+        settings = self._settings_loader()
+        refuse_unread_settings(settings)
+        return settings.model_copy(deep=True)
+
     def saved_request_defaults(self, surface: str, *, target_lang: str | None = None) -> dict[str, Any]:
         """What the page's workspace would fill into a start request (``apply_saved_defaults``)."""
         spec = get_surface(surface)
-        settings = self._settings_loader().model_copy(deep=True)
+        settings = self._task_settings()
         activate_translation_surface(settings, spec.key)
         target = _apply_target_lang(settings, spec, target_lang)
         return spec.saved_request_defaults(settings, target_lang=target)
@@ -344,7 +350,7 @@ class TranslationTaskManager:
     ) -> dict[str, Any]:
         """What the page's workspace would fill into a scan request (``apply_saved_defaults``)."""
         spec = get_surface(surface)
-        settings = self._settings_loader().model_copy(deep=True)
+        settings = self._task_settings()
         activate_translation_surface(settings, spec.key)
         target = _apply_target_lang(settings, spec, target_lang)
         source = (
@@ -439,7 +445,7 @@ class TranslationTaskManager:
         external_owners: list[str] = []
         for surface, _, _, options in items:
             spec = get_surface(surface)
-            settings = self._settings_loader().model_copy(deep=True)
+            settings = self._task_settings()
             activate_translation_surface(settings, spec.key)
             _apply_target_lang(settings, spec, options.target_lang)
             if surface_output_mode(settings, spec.key) != bilingual_writer.OUTPUT_MODE_TASK_FOLDER:
@@ -558,7 +564,7 @@ class TranslationTaskManager:
             if not batch_dir.is_dir() or not is_generated_output_dir_name(batch_dir.name):
                 raise TaskInputError("这一批的输出文件夹不可用，请重新开始。")
             selected_options = replace(selected_options, batch_output_dir=str(batch_dir))
-        settings = self._settings_loader().model_copy(deep=True)
+        settings = self._task_settings()
         activate_translation_surface(settings, normalized_surface)
 
         if not spec.requires_source:
