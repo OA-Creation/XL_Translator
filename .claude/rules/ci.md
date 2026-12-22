@@ -59,8 +59,8 @@ L3 is maple's Mac, driven by the standing local-verification thread (remote cont
      (Apple silicon, Developer ID signing & notarization) and `windows-latest` (x64 NSIS packaging) — never build formal
      release packages locally. Day to day no GitHub cloud Mac is used (maple, 2026-12-22): the macOS part of unsigned test
      packages and startup timing runs on maple's Mac (`mac-ci-turn`), the Windows part on GitHub runners.
-     As the workflows stand, a manual run of `startup-bench.yml` or `build-distributions.yml` also starts its cloud macOS
-     job; neither has a Windows-only option yet (a CI change still to be made).
+     A manual run of `startup-bench.yml` or `build-distributions.yml` is Windows-only by default; its `macos` input adds
+     the cloud macOS job, for the rare case that needs one. Releases always build both and ignore that input.
    - The full pytest suite also runs on Windows (`.github/workflows/windows-tests.yml`): nightly, and with every test package and formal
      release (a formal release waits for it), and in the merge queue when its own workflow changes. Not on each PR. A failed nightly run opens or comments on the issue
      「Windows 完整测试失败（每晚定时）」; whoever sees it open fixes it first. A test that truly only applies to macOS or
