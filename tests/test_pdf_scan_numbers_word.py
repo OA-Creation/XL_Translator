@@ -6,10 +6,14 @@ from unittest.mock import patch
 
 import pytest
 
+from api.surfaces.pdf import _inplace_hooks
+from core import tm_manager
 from core.formats.pdf import pdf_page_actions
+from core.formats.pdf.pdf_vector import InplaceHooks
 from core.review_edit import number_choices as choices
 from core.review_edit import number_redraw
 from core.review_edit.store import task_dir
+from core.text_translation_service import TextTranslationService
 from tests import test_pdf_scan_numbers_redraw as redraw
 from tests import test_pdf_scan_numbers_reopen as reopen
 from tests.test_pdf_scan_numbers_recovery import backups, confirm, leftovers, locked, with_word
@@ -229,6 +233,50 @@ def test_an_unused_page_does_not_stand_in_for_a_different_request(completed, mon
         assert rerun(api, task, images)
     task.runner._settings.pdf.target_lang = "en"
     assert rerun(api, task, images) == "" and len(images.calls) == paid + 2
+
+
+@pytest.mark.parametrize("listed", [True, False])
+@pytest.mark.parametrize("changed", ["glossary", "prompt", "nothing"])
+def test_new_terms_or_prompts_only_count_when_the_page_is_translated_again(
+        completed, tmp_path, monkeypatch, listed, changed):
+    """The image model gets a list of translated texts. A page that kept its list asks for the same image as before."""
+    api, task, images, record = completed
+    word, runner = with_word(task, record), task.runner
+    choose(api)
+    assert confirm(api, task, images)["applied"]
+    monkeypatch.setattr(tm_manager, "DB_PATH", tmp_path / "terms" / "tm.db")
+    tm_manager.init_db()
+    pair = f"en-{runner._settings.pdf.target_lang}"
+    monkeypatch.setattr(type(runner), "_build_page_text_pairs", lambda *args: [])  # nothing readable: never kept
+    runner._page_text_hooks = _inplace_hooks(runner._settings, ())
+    if not listed:
+        runner._page_text_cache.clear()
+    paid = len(images.calls)
+    with monkeypatch.context() as patched:
+        locked(patched, word.name)
+        assert "再试不会重复收取" in rerun(api, task, images)
+    if changed == "glossary":
+        assert tm_manager.insert_manual_entry("Pressure", "压强", pair)
+    elif changed == "prompt":  # as after a restart, which builds these anew from the settings in force
+        monkeypatch.setattr(TextTranslationService, "system_prompt", lambda self: "formal")
+    tm_manager.insert_batch([("Flow rate", "流量")], pair, max_len=50)  # saved by the app itself, not a decision of the user
+    again = not listed and changed != "nothing"
+    assert rerun(api, task, images) == "" and len(images.calls) == paid + 1 + again
+
+
+def test_a_page_whose_list_is_first_made_by_the_paid_rerun_is_still_used(completed, monkeypatch):
+    api, task, images, record = completed
+    word, runner = with_word(task, record), task.runner
+    choose(api)
+    assert confirm(api, task, images)["applied"]
+    runner._page_text_hooks = InplaceHooks(translate=None)
+    runner._page_text_cache.clear()
+    monkeypatch.setattr(type(runner), "_build_page_text_pairs", lambda *args: [("Pressure", "压力")])
+    paid = len(images.calls)
+    with monkeypatch.context() as patched:
+        locked(patched, word.name)
+        assert rerun(api, task, images)
+    assert rerun(api, task, images) == "" and len(images.calls) == paid + 1
 
 
 def test_a_restore_stopped_by_an_open_word_says_the_current_version_stays(completed, monkeypatch):

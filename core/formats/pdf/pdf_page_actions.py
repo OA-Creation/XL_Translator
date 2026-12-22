@@ -256,13 +256,25 @@ class PdfPageActionsMixin:
         finally:
             self.__dict__["_ocr_repaired_images"] = checked
 
-    def _made_for(self: PdfImageTranslationRunner, page: PdfPageRecord, *models: Any) -> str:
-        """An unused page only stands in for a request that would ask for the same thing."""
+    def _made_for(self: PdfImageTranslationRunner, record: Any, page: PdfPageRecord, *models: Any) -> str:
+        """An unused page only stands in for a request that would ask for the same thing. Empty: it cannot be told."""
+        source = str(record.source_path)
         wanted = [self._settings.pdf.model_dump(mode="json"), self._settings.source_lang,
                   [str(item) for item in self._settings.custom_target_langs or []],
                   [[str(model.provider), model.model] for model in models if model],
-                  content_digest(Path(page.translated_image_path))]
-        return sha256(json.dumps(wanted, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
+                  content_digest(Path(page.translated_image_path)), self._document_contexts.get(source, "")]
+        # The image model draws a list translated beforehand. While that list is kept, no glossary, rule or prompt
+        # changes the request; without it the page is translated again, with whatever is set by then.
+        # 「我的规则」 belong to the run itself and are not active in a rerun.
+        texts = self._page_text_cache.get((source, page.page_number))
+        hooks = self._inplace_hooks or self._page_text_hooks
+        try:
+            if texts is None and hooks and hooks.text_requirements:
+                texts = hooks.text_requirements(source)
+        except Exception as exc:  # noqa: BLE001 - then the page is generated anew, as if none had been kept.
+            _pit.logger.warning(f"[PDF] 无法确认翻译要求有没有改过，不沿用已生成的页图：{exc!r}")
+            return ""
+        return sha256(json.dumps([*wanted, texts], ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
 
     def _forget_unused_page(self, key: tuple[str, int]) -> None:
         self._unused_pages = {name: unused for name, unused in self._unused_pages.items() if name != key}
@@ -622,7 +634,8 @@ class PdfPageActionsMixin:
         if not stage:
             self._begin_untracked(record.relative_path)
         page_key = (record.relative_path, page_number)
-        made_for = self._made_for(page, model_config, review_model_config) if stage and not self._number_redraw else ""
+        plain = stage is not None and not self._number_redraw
+        made_for = self._made_for(record, page_backup, model_config, review_model_config) if plain else ""
         unused = self._unused_pages.get(page_key) if made_for else None
         if unused and unused.made_for != made_for:
             unused = None
@@ -700,6 +713,9 @@ class PdfPageActionsMixin:
                 previous = prepared.translated_pages_dir / f"{_pit.PDF_PAGE_IMAGE_PREVIOUS_PREFIX}{current.name}"
                 candidate = Path(updated.translated_image_path)
                 assert reviews is not None
+                # Asked again: the list of texts may have been made, and kept, only now.
+                made_for = self._made_for(record, page_backup, model_config, review_model_config) if plain else ""
+                unused = None
                 if made_for:
                     unused = _UnusedPage(made_for, _pit.copy.deepcopy(updated), candidate.read_bytes(),
                                          _pit.copy.deepcopy(reviews.cache.get(reviews.key)))

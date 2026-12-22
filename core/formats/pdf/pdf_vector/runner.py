@@ -88,6 +88,9 @@ class InplaceHooks:
     chat_supported: Callable[[], bool] | None = None
     chat_system_prompt: str = ""
     fixed_terms: Callable[[str], list[tuple[str, str]]] | None = None
+    #: 译这份文件的文字时照什么要求：模型、提示词、用户定下的词条。有一样改了，结果就不同，
+    #: 单页重新生成据此判断留着的页图还能不能用。
+    text_requirements: Callable[[str], object] | None = None
     chat_concurrency: int = 1
     chat_retries: int = 2
     #: 文本翻译服务（core.text_translation_service.TextTranslationService）：段落重排接统一核心时用
