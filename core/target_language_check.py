@@ -37,7 +37,7 @@ def has_quantity(*texts: str) -> bool:
     「一般」「零件」这类词也算：按词放行会漏掉「由一律师」里的数量，多标一条复核更稳妥。
     """
     return any(
-        char.isnumeric() or char in "两半俩"
+        char.isnumeric() or char in "两半俩倆両"
         for text in texts for char in _MARK_NUMBER.sub(" ", str(text or ""))
     )
 
