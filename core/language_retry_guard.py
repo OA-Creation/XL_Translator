@@ -6,18 +6,24 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Callable
 from typing import Any, TypeVar
 
+import httpx
 from loguru import logger
 
 from core.api_concurrency_control import (
+    MINIMUM_CAPACITY_GRACE_SECONDS,
     ApiKeyTemporarilyUnavailableError,
     _interruptible_sleep,
+    credential_rejection,
+    extract_retry_after,
     handle_api_concurrency_limit,
+    is_api_concurrency_limit_error,
     limit_scheduler_for,
     note_limit_progress,
-    wait_for_upstream_retry_after,
 )
 from core.api_scheduler import API_REQUEST_CATEGORY_RECOVERY, ApiSchedulerAcquireCancelled
 from core.request_stop import cancellable_text_operation
@@ -25,8 +31,51 @@ from core.request_stop import cancellable_text_operation
 _T = TypeVar("_T")
 MAX_RETRIES = 120
 BREAKER_THRESHOLD = 4
-_MAX_LIMIT_RETRIES = 3
-_LIMIT_BACKOFF_SECONDS = 1.0
+# 限流时整份文件最多等这么久，和主翻译流程在最低速度下的宽限相同；间隔也和主流程一样逐次加长。
+LIMIT_WAIT_SECONDS = MINIMUM_CAPACITY_GRACE_SECONDS
+_LIMIT_BACKOFF_MAX_SECONDS = 8.0
+_DOWN_KINDS = frozenset({"unreachable", "connect_timeout", "read_timeout", "total_timeout"})
+
+
+def _service_down(exc: BaseException) -> bool:
+    """服务明确用不了：连不上、超时、5xx、密钥被拒。
+
+    其余都算「答了但不能用」（格式不对、被截断、内容被拦……），只影响这一句。不反过来列
+    「不合格式」的种类：那份名单总有漏的，漏一种就把正常的服务当成断网。
+    """
+    if credential_rejection(exc) is not None:
+        return True
+    # 传输层把断线包成自己的错误，``incomplete`` 又和格式不对共用，所以看它的直接原因。
+    current: BaseException | None = exc
+    while current is not None:
+        status = getattr(getattr(current, "response", None), "status_code", None) or getattr(current, "status_code", None)
+        if isinstance(status, int) and (status >= 500 or status == 408):
+            return True
+        if getattr(current, "kind", "") in _DOWN_KINDS or isinstance(
+            current, (httpx.TransportError, TimeoutError, ConnectionError)
+        ):
+            return True
+        current = current.__cause__
+    return False
+
+
+class LimitBudget:
+    """一份文件的限流等待额度。PDF 各页同时在等时，重叠的时间只算一次。"""
+
+    def __init__(self) -> None:
+        self.left = LIMIT_WAIT_SECONDS
+        self._counted_until = 0.0
+        self._lock = threading.Lock()
+
+    def spend(self, started: float) -> None:
+        """从 ``started`` 到现在都花在限流上。"""
+        now = time.monotonic()
+        with self._lock:
+            self.left -= max(0.0, now - max(started, self._counted_until))
+            self._counted_until = now
+
+    def exhaust(self) -> None:
+        self.left = 0.0
 
 
 @cancellable_text_operation
@@ -43,7 +92,9 @@ class LanguageRetryGuard:
         should_stop: Callable[[], bool] | None = None,
         scheduler: Any = None,
         log: Callable[[str, str], None] | None = None,
+        budget: LimitBudget | None = None,
     ) -> None:
+        self.budget = budget or LimitBudget()
         self._should_stop = should_stop
         self._scheduler = scheduler
         self._log = log
@@ -56,6 +107,7 @@ class LanguageRetryGuard:
         return (
             self._sent < MAX_RETRIES
             and self._failures < BREAKER_THRESHOLD
+            and self.budget.left > 0
             and not self._stopped()
         )
 
@@ -77,6 +129,8 @@ class LanguageRetryGuard:
         result = self._attempt(request)
         if self.last_error is None:
             self._failures = 0
+        elif self.budget.left <= 0:
+            self._say("WARN", "模型服务一直繁忙，不再重译；其余译错语言的句子保留初稿，标为需复核。")
         elif self._failures >= BREAKER_THRESHOLD:
             self._say("WARN", "错语重译请求连续失败，不再重译；其余译错语言的句子保留初稿，标为需复核。")
         if self._sent == MAX_RETRIES:
@@ -84,55 +138,63 @@ class LanguageRetryGuard:
         return result
 
     def _attempt(self, request: Callable[[], _T]) -> _T | None:
-        for attempt in range(_MAX_LIMIT_RETRIES + 1):
-            if self._stopped():
-                return None
+        attempt = 0
+        while not self._stopped():
+            started = time.monotonic()
             generation: int | None = None
             try:
                 if self._scheduler is None:
                     return _call(request, should_stop=self._should_stop)
                 with self._scheduler.slot(
                     1, category=API_REQUEST_CATEGORY_RECOVERY, should_stop=self._should_stop
-                ) as lease:
-                    generation = lease.generation
+                ) as lease:  # 排队等名额的时间不算限流
+                    started, generation = time.monotonic(), lease.generation
                     result = _call(request, should_stop=self._should_stop)
                 note_limit_progress(self._scheduler, self)
                 return result
             except Exception as exc:  # noqa: BLE001 - 可选的一步，失败就保留初稿
                 if isinstance(exc, ApiSchedulerAcquireCancelled) or self._stopped():
                     return None
-                if self._wait_for_limit(exc, generation):
-                    if attempt < _MAX_LIMIT_RETRIES:
-                        self._back_off(exc, attempt)
-                    continue
-                return None
-        # 等过几轮仍在限流：不再为后面的句子一轮轮等下去。
-        self._failures = BREAKER_THRESHOLD
-        self.last_error = self.last_error or RuntimeError("rate limited")
+                if not self._wait_for_limit(exc, generation, started, attempt):
+                    return None
+                attempt += 1
         return None
 
-    def _back_off(self, exc: Exception, attempt: int) -> None:
-        """没降到最低速度时调度器只降档、不等待：立刻重发会连吃几个 429。至少等 1、2、4 秒，服务商要求更久就听它的。"""
-        waited = wait_for_upstream_retry_after(exc, self._should_stop)
-        _interruptible_sleep(max(0.0, _LIMIT_BACKOFF_SECONDS * 2**attempt - waited), self._should_stop)
-
-    def _wait_for_limit(self, exc: Exception, generation: int | None) -> bool:
-        """限流就按调度器的规则等，等到了返回真；别的失败记一次，密钥暂时不能用直接熔断。"""
+    def _wait_for_limit(self, exc: Exception, generation: int | None, started: float, attempt: int) -> bool:
+        """限流就等一等，返回真表示再问同一句；额度等满、密钥暂时不能用就关掉护栏，别的失败看是不是断网。"""
+        self.last_error = exc
         try:
             if isinstance(exc, ApiKeyTemporarilyUnavailableError):
                 raise exc
+            if is_api_concurrency_limit_error(exc):
+                self.budget.spend(started)
+                if self.budget.left <= 0:
+                    return False
+            handled = time.monotonic()
             if handle_api_concurrency_limit(
                 exc,
                 scheduler=limit_scheduler_for(self._scheduler, self),
                 request_generation=generation,
                 context_label="错语重译",
+                error_callback=lambda message: self._say("WARN", message),
                 should_stop=self._should_stop,
             ) is not None:
+                # 没降到最低速度时调度器只降档、不等待；降到最低时已经等过的要扣掉。
+                delay = max(extract_retry_after(exc) or 0.0, min(_LIMIT_BACKOFF_MAX_SECONDS, 2.0**attempt))
+                delay -= time.monotonic() - handled
+                self.budget.spend(started)
+                if delay >= self.budget.left:
+                    self.budget.exhaust()
+                    return False
+                waiting = time.monotonic()
+                _interruptible_sleep(max(0.0, delay), self._should_stop)
+                self.budget.spend(waiting)
+                self.last_error = None
                 return True
-            self._failures += 1
         except ApiKeyTemporarilyUnavailableError as limited:
-            exc = limited
-            self._failures = BREAKER_THRESHOLD
-        self.last_error = exc
+            self.last_error = limited
+            self.budget.exhaust()
+            return False
+        self._failures = self._failures + 1 if _service_down(exc) else 0
         logger.warning("错语重译请求失败，保留原译文：{}", type(exc).__name__)
         return False

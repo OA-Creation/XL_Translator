@@ -238,6 +238,12 @@ class TranslationBatchRunStats:
     adaptive_lowest_concurrency: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
+    def __post_init__(self) -> None:
+        # 最近一次放弃的请求错误、限流时一共等了多久：只重译一句的调用方据此分清断网、限流和答得不能用。
+        # 不写成字段：CAD 用 ``asdict`` 把这份统计写进报告，不能带异常对象。
+        self.request_error: BaseException | None = None
+        self.limit_wait_seconds = 0.0
+
     def record_request_weight(self, request_weight: int) -> None:
         with self._lock:
             self.max_request_weight = max(self.max_request_weight, request_weight)
@@ -1271,6 +1277,7 @@ def _translate_batch_with_fallback(
                     context_label=context_label,
                 )
                 return {**kept, **more}
+        limit_started = time.monotonic()
         decision = handle_api_concurrency_limit(
             exc,
             scheduler=limit_scheduler_for(api_scheduler, engine),
@@ -1303,6 +1310,7 @@ def _translate_batch_with_fallback(
                 should_stop=should_stop,
                 exc=exc,
             )
+            stats.limit_wait_seconds += time.monotonic() - limit_started
             if should_stop and should_stop():
                 stats.record_stopped(batch)
                 return {text: text for text in batch}
@@ -1364,6 +1372,7 @@ def _translate_batch_with_fallback(
             logger.error(f"{context_label} 翻译请求不再重发，已停止拆分批次：{exc}")
             if error_callback:
                 error_callback(_unrecoverable_batch_message(exc, len(batch), transient_round))
+            stats.request_error = exc
             stats.record_untranslated(batch, str(exc))
             return {text: text for text in batch}
 
@@ -1492,6 +1501,7 @@ def _translate_batch_with_fallback(
             batch = failed
         else:
             results = {}
+        stats.request_error = exc
         stats.record_untranslated(batch, str(exc))
         head = str(batch[0] if batch else "")[:40]
         logger.error(

@@ -254,7 +254,8 @@ def _sanitize_error(exc: Exception, api_key: str) -> Exception:
         )
     sanitized = TextTransportError(
         replacement(str(exc)),
-        kind=getattr(exc, "kind", "request_failed"),
+        # 连不上单独标明：2 秒内照收这次失败的请求拿到的副本不带原因，只能看 kind。
+        kind=getattr(exc, "kind", "unreachable" if issubclass(type(exc), httpx.TransportError) else "request_failed"),
         partial_text=getattr(exc, "partial_text", "") or "",
     )
     if hasattr(exc, "status_code"):
