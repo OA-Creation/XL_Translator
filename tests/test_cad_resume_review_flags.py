@@ -11,6 +11,7 @@ import pytest
 from api.task_contracts import TaskOptions
 from api.task_manager import TranslationTaskManager
 from core.formats.cad.cad_translation import CadPipelineOptions, CadStopRequested, CadTranslationPipeline
+from core.process_artifacts import latest_resumable
 from core.text_translation_service import TranslationResults
 from core.translation_core import resume_ledger
 from core.translation_core.drawing_flow import attach_resume_ledger
@@ -181,25 +182,51 @@ def test_clean_repeats_are_not_asked_again(run_task):
     assert resumed == whole and not engine.asked and not engine.reviews
 
 
-@pytest.mark.parametrize("stop_when", ["before_review", "after_translation"])
-@pytest.mark.parametrize("short", [(1,), (0,)])
-def test_finished_drawing_is_skipped(tmp_path, monkeypatch, run_task, short, stop_when):
-    """整个任务续译：第 1 张已做完、整张跳过，第 2 张停在半路。它不能拿到第 1 张那句的回答或定稿。"""
-    drawings = [[SLAB, CLEAN], [SLAB]]
-    original = CadTranslationPipeline.translate_file
+#: 整个任务的走法：每张图纸的文字。重复句两张图纸都有；最后一种冻结控制码后才是同一句。
+TASKS = {
+    "plain_repeated": [[SLAB, CLEAN], [SLAB]],
+    "coded_repeated": [[CODED, CLEAN], [CODED]],
+    "coded_differently": [["%%o" + SLAB, CLEAN], [CODED]],
+    "plain_once": [[CLEAN], [SLAB]],
+    "coded_once": [[CLEAN], [CODED]],
+}
 
-    def translate_file(pipeline, source, *args, **kwargs):
+
+@pytest.mark.parametrize("task", TASKS)
+@pytest.mark.parametrize("short", [(1,), (0,)])
+@pytest.mark.parametrize("change_model", [False, True])
+@pytest.mark.parametrize("cuts", [
+    ("before_review",), ("after_translation",),
+    ("before_review", "before_send"), ("after_translation", "before_send"),
+    ("after_translation", "before_review"), ("before_review", "after_translation"),
+    ("after_translation", "before_send", "before_send"),
+])
+def test_whole_task_resumed(tmp_path, monkeypatch, run_task, task, short, change_model, cuts):
+    """整个任务每次都停在第 2 张。没换模型时第 1 张整张跳过，换了就重做；第 2 张的标记都要和一次跑完一样，
+    不能拿到第 1 张那句的回答或定稿。"""
+    translate_file, route = CadTranslationPipeline.translate_file, CadTranslationPipeline._drawing_route
+
+    def stop_after(pipeline, source, *args, **kwargs):
         engine.drawing = int(Path(source).stem[1:])
-        result = original(pipeline, source, *args, **kwargs)
-        if engine.halt == engine.drawing:  # 译完、写好了，还没登记成做完就停止
+        result = translate_file(pipeline, source, *args, **kwargs)
+        if engine.halt and engine.drawing == 1:  # 写好了，还没登记成做完
+            engine.runner._stop_event.set()
             raise CadStopRequested("已停止")
         return result
 
-    monkeypatch.setattr(CadTranslationPipeline, "translate_file", translate_file)
+    def stop_before(pipeline, job):
+        if engine.halt == "before_send" and engine.drawing == 1:
+            engine.runner._stop_event.set()
+            raise CadStopRequested("已停止")
+        return route(pipeline, job)
 
-    def run(name, previous=None):
+    monkeypatch.setattr(CadTranslationPipeline, "translate_file", stop_after)
+    monkeypatch.setattr(CadTranslationPipeline, "_drawing_route", stop_before)
+
+    def run(name, model, previous=None):
         monkeypatch.setattr("core.engine_dispatcher.build_role_engine", lambda *a, **k: engine)
         settings = AppSettings(target_lang="en")
+        settings.engine.cloud_model = model
         settings.cad_output.output_mode, settings.cad_output.use_custom_output_dir = "task_folder", True
         settings.cad_output.custom_output_dir = str(tmp_path / name)
         runner = TranslationTaskManager(settings_loader=lambda: settings)._build_runner(
@@ -214,16 +241,19 @@ def test_finished_drawing_is_skipped(tmp_path, monkeypatch, run_task, short, sto
         return runner._output_dir, results
 
     sources = [tmp_path / f"d{n}.dxf" for n in range(2)]
-    for source, drawing in zip(sources, drawings, strict=True):
+    for source, drawing in zip(sources, TASKS[task], strict=True):
         source.write_text(_minimal_dxf(*drawing), encoding="utf-8")
     engine = TaskEngine(short)
-    _, whole = run("whole")
-    engine = TaskEngine(short, stop=1 if stop_when == "before_review" else None,
-                        halt=1 if stop_when == "after_translation" else None)
-    output, first = run("first")
-    assert len(first) == 1 and whole[1 if short == (1,) else 0]
+    _, whole = run("whole", "m0")
+    assert len(whole) == 2 and (whole[1] == TASKS[task][1] if short == (1,) else not whole[1])
+    output = None
+    for number, cut in enumerate(cuts):
+        engine = TaskEngine(short, stop=1 if cut == "before_review" else None, halt=cut)
+        output, done = run(f"cut{number}", f"m{number * change_model}", output)
+        assert len(done) == (0 if number and not change_model else 1), "停在第 2 张"
+        assert latest_resumable(output, "cad"), "没记成中断的话，续译读不到记录，这条测试就白跑了"
     engine = TaskEngine(short)
-    _, resumed = run("second", output)
+    _, resumed = run("last", f"m{(len(cuts) - 1) * change_model}", output)
     assert resumed == whole[1:], "只重做第 2 张，标记和一次跑完一样"
 
 

@@ -170,7 +170,7 @@ class DrawingCoreFlow:
             writer.file(str(job.source), len(job.texts))
         if writer is not None and replay is not None:
             # 上次带过复查标记的句子接着记下：这次又中断时，下一次照样知道要重新问。
-            writer.hold(fp, [text for text in job.texts if (fp, text) in replay.held])
+            writer.hold(fp, sorted(text for key, text in replay.held if key == fp))
         if replay is None or not job.remaining:
             return
         terms = self._fixed_terms(job)
