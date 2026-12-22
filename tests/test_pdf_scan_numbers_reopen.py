@@ -1,4 +1,5 @@
 """After a restart: the panel lists what was chosen, and confirming still redraws, delivers and restores."""
+from contextlib import nullcontext
 from pathlib import Path
 import shutil
 from unittest.mock import patch
@@ -12,7 +13,7 @@ from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslat
 from core.formats.pdf.pdf_scan_numbers import remember_numbers
 from core.formats.pdf.review_edit.pdf_ledger import save as save_ledger
 from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
-from core.review_edit import number_choices as choices
+from core.review_edit import number_choices as choices, number_redraw
 from core.review_edit.store import task_dir
 from core.task_history import TaskHistoryStore
 from tests import test_pdf_scan_numbers_redraw as redraw
@@ -269,9 +270,21 @@ def copies(path):
     return [p.read_bytes() for p in Path(path).parent.glob(f"{Path(path).stem}_重画前_*")]
 
 
+def annotate_when_ready(edited):
+    """Someone opens a.pdf as soon as it appears, while the task is still busy with b.pdf."""
+    finalize = PdfImageTranslationRunner._finalize_file_record
+
+    def finalize_and_annotate(self, prepared, **kwargs):
+        finalize(self, prepared, **kwargs)
+        if prepared.record.name.startswith("a") and prepared.record.translated_pdf_path:
+            edited.append(annotate(prepared.record.translated_pdf_path))
+
+    return patch.object(PdfImageTranslationRunner, "_finalize_file_record", finalize_and_annotate)
+
+
 @pytest.fixture
-def two_files(tmp_path, monkeypatch):
-    """One task, two delivered PDFs, each with a number to confirm."""
+def two_files(tmp_path, monkeypatch, request):
+    """One task, two delivered PDFs, each with a number to confirm. A list as parameter: a.pdf is annotated early."""
     monkeypatch.setattr(app_settings, "APP_DATA_DIR", tmp_path)
     monkeypatch.setenv(env_name(SCAN_NUMBER_CONFIRM), "1")
     names, images = ("a.pdf", "b.pdf"), redraw.Images()
@@ -285,7 +298,11 @@ def two_files(tmp_path, monkeypatch):
         source_root=tmp_path, image_client=images, task_logger_enabled=False)
     with patch("core.model_roles.get_key", return_value="fake"), patch(
             "core.formats.pdf.pdf_image_translation.OpenAICompatibleImageGenerationClient", return_value=images):
-        runner._run()
+        early = getattr(request, "param", None)
+        if early is not None:
+            early.clear()
+        with annotate_when_ready(early) if early is not None else nullcontext():
+            runner._run()
         _drain_all_messages(runner)
         for name in names:
             key = (str(tmp_path / name), 1)
@@ -396,3 +413,88 @@ def test_output_edited_while_the_image_is_generated_is_kept(completed, restart):
     assert Path(saved.translated_image_path).is_file()
     confirm(api, manager, images)
     assert copies(record.translated_pdf_path) == [edited]
+
+
+EARLY: list = []
+
+
+@pytest.mark.parametrize("two_files", [EARLY], indirect=True)
+@pytest.mark.parametrize("action", ["redraw", "redraw after restart", "rerun", "restore"])
+def test_annotations_made_before_the_whole_task_ends_are_kept(two_files, action):
+    (api, manager), start, outputs = two_files
+    assert len(EARLY) == 1 and Path(outputs[0]).read_bytes() == EARLY[0]
+    if action == "redraw after restart":
+        api, manager = start()
+    if action.startswith("redraw"):
+        confirm_file(api, manager, "a.pdf")
+        confirm_file(api, manager, "b.pdf")
+    else:
+        page = {"file": "a.pdf", "page": 1}
+        assert api.post(URL + "/rerun", json=page).status_code == 200
+        wait(manager._tasks[TASK])
+        if action == "restore":
+            EARLY.append(annotate(outputs[0]))
+            assert api.post(URL + "/restore-previous", json=page).status_code == 200
+    assert sorted(copies(outputs[0])) == sorted(EARLY) and copies(outputs[1]) == []
+
+
+@pytest.mark.parametrize("two_files", [EARLY], indirect=True)
+def test_annotations_are_kept_with_the_switch_off(two_files, monkeypatch):
+    (api, manager), _, outputs = two_files
+    monkeypatch.setenv(env_name(SCAN_NUMBER_CONFIRM), "0")
+    assert api.post(URL + "/rerun", json={"file": "a.pdf", "page": 1}).status_code == 200
+    wait(manager._tasks[TASK])
+    assert not manager._tasks[TASK].runner.page_rerun_state()["error"]
+    assert copies(outputs[0]) == EARLY
+
+
+def test_annotation_made_while_the_pdf_is_rebuilt_is_kept(completed, restart):
+    _, _, images, record = completed
+    api, manager = restart()
+    choose(api)
+    edited = []
+    build = PdfImageTranslationRunner._build_pdf_set
+
+    def annotate_first(self, *args):
+        edited.append(annotate(record.translated_pdf_path))
+        return build(self, *args)
+
+    with patch.object(PdfImageTranslationRunner, "_build_pdf_set", annotate_first):
+        confirm(api, manager, images)
+    assert copies(record.translated_pdf_path) == edited
+
+
+def test_retry_makes_a_new_copy_when_the_first_one_was_deleted(completed, restart):
+    """A failed redraw leaves the annotated file in place, so its copy looks superfluous to the user."""
+    _, _, images, record = completed
+    output = Path(record.translated_pdf_path)
+    edited = annotate(output)
+    api, manager = restart()
+    choose(api)
+    with patch("core.formats.pdf.pdf_page_actions.PdfPageActionsMixin._assemble_scan_version", side_effect=OSError("full")):
+        confirm(api, manager, images, "failed")
+    assert output.read_bytes() == edited and copies(output) == [edited]
+    for copy in output.parent.glob("*_重画前_*"):
+        copy.unlink()
+    confirm(api, manager, images)
+    assert copies(output) == [edited]
+
+
+@pytest.mark.parametrize("edit", [True, False])
+def test_undo_after_a_kill_keeps_what_was_edited_since(completed, restart, monkeypatch, edit):
+    _, _, images, record = completed
+    output = Path(record.translated_pdf_path)
+    delivered = output.read_bytes()
+    api, manager = restart()
+    choose(api)
+    # Killed after the new PDF is in place, before the change is committed.
+    with patch.object(choices, "commit_redraw", side_effect=OSError("full")), \
+            patch.object(choices.Changes, "settle", lambda self: None):
+        confirm(api, manager, images, "failed")
+    assert output.read_bytes() != delivered
+    edited = [annotate(output)] if edit else []
+    monkeypatch.setattr(number_redraw, "owner_alive", lambda journal: False)
+    choices.recover_interrupted()
+    assert output.read_bytes() == delivered
+    assert copies(output) == edited
+    assert not list(output.parent.glob(".*before-numbers"))

@@ -26,21 +26,20 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 from loguru import logger
 
 from core.file_progress import file_progress_id
 from core.drawing import FitSettings, default_fit_settings
-from core.output_metadata import build_translation_metadata, write_translation_metadata
+from core.output_metadata import build_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
-from core.formats.pdf.pdf_output_guard import keep_edited, remember
 from core.formats.pdf.review_edit import pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import settle_changes
+from core.output_guard import DeliveredOutputs, replace_output
 from core.review_edit.ledger import file_key as make_file_key
 from core.formats.pdf.review_edit.pdf_ledger import (
     PDF_FLOW,
@@ -952,13 +951,13 @@ def _assemble_partial_pdf(
     merge_identical_objects(staged_pdf)
 
 
-def _restore_from_backup(target: Path, backup: Path | None) -> None:
+def _restore_from_backup(outputs: DeliveredOutputs, target: Path, backup: Path | None) -> None:
     if backup is None or not backup.is_file():
         return
     rollback_tmp = target.with_name(f".{target.name}.review-rollback")
     try:
         shutil.copy2(backup, rollback_tmp)
-        os.replace(rollback_tmp, target)
+        outputs.put_back(rollback_tmp, target)
     except OSError as exc:
         logger.error(f"[复核译文] 回滚输出文件失败（{target}）：{exc!r}")
         try:
@@ -982,6 +981,7 @@ def _commit_staged_outputs(
     task_id: str,
     commits: list[_StagedCommit],
     replay: Mapping[str, Any],
+    outputs: DeliveredOutputs,
 ) -> list[str]:
     """对所有目标文件执行占用复核、``previous/`` 备份与高清+压缩双文件原子替换（任一失败整体回滚）。"""
     # 1) 动手前再统一检查一遍占用锁，防止渲染期间用户打开了 PDF
@@ -1032,10 +1032,19 @@ def _commit_staged_outputs(
     committed_records: list[tuple[Path, Path | None]] = []
     try:
         for item, hd_backup, hd_publish, comp_backup, comp_publish in prepared_ops:
-            os.replace(hd_publish, item.output_path)
+            metadata = build_translation_metadata(
+                surface="pdf",
+                source_path=item.source_path,
+                target_lang=str(replay.get("target_lang") or ""),
+                source_lang=str(replay.get("source_lang") or "auto"),
+                parameters=dict(replay.get("metadata_parameters") or {}),
+                output_mode=str(replay.get("output_mode") or "task_folder"),
+                fallback_used=str(replay.get("fallback_used") or ""),
+            )
+            replace_output(outputs, hd_publish, item.output_path, metadata)
             committed_records.append((item.output_path, hd_backup))
             if item.compressed_path is not None and comp_publish is not None:
-                os.replace(comp_publish, item.compressed_path)
+                replace_output(outputs, comp_publish, item.compressed_path, metadata)
                 committed_records.append((item.compressed_path, comp_backup))
     except BaseException as exc:
         for tmp in temp_files:
@@ -1045,40 +1054,25 @@ def _commit_staged_outputs(
                 logger.debug(f"[复核译文] 清理写回临时文件失败：{tmp}：{cleanup_exc!r}")
         for target, backup in reversed(committed_records):
             logger.warning(f"[复核译文] 写回事务中止，正在回滚：{target.name}")
-            _restore_from_backup(target, backup)
+            _restore_from_backup(outputs, target, backup)
         if isinstance(exc, RewriteError):
             raise
         raise RewriteError(f"覆盖输出文件失败（{exc}），已回滚至上一版，输出文件保持一致。") from exc
 
-    # 4) 附带写入 XL_Translator 文件属性（最佳努力，失败不回滚已落定的产物）
-    written_names: list[str] = []
-    for item, _hd_backup, _hd_publish, _comp_backup, _comp_publish in prepared_ops:
-        metadata = build_translation_metadata(
-            surface="pdf",
-            source_path=item.source_path,
-            target_lang=str(replay.get("target_lang") or ""),
-            source_lang=str(replay.get("source_lang") or "auto"),
-            parameters=dict(replay.get("metadata_parameters") or {}),
-            output_mode=str(replay.get("output_mode") or "task_folder"),
-            fallback_used=str(replay.get("fallback_used") or ""),
-        )
-        if not write_translation_metadata(item.output_path, metadata):
-            logger.debug(f"[复核译文] 输出文件不支持写入 XL_Translator 属性：{item.output_path}")
-        if item.compressed_path is not None and not write_translation_metadata(item.compressed_path, metadata):
-            logger.debug(f"[复核译文] 压缩输出不支持写入 XL_Translator 属性：{item.compressed_path}")
-        written_names.append(item.output_path.name)
-    return written_names
+    return [item.output_path.name for item in commits]
 
 
 def _refresh_bilingual_outputs(
     commits: list[_StagedCommit],
     replay_files: Mapping[str, Any],
+    outputs: DeliveredOutputs | None = None,
 ) -> None:
     """写回改了译文 PDF 之后，按任务当时的页配对重拼双语对照版（最佳努力）。
 
     重拼不成时把旧的双语版删掉：留着一份停在改之前译文上的对照稿，比没有更容易误导。"""
     from core.formats.pdf.pdf_bilingual import build_side_by_side_pdf
 
+    outputs = outputs or DeliveredOutputs()
     for item in commits:
         rfile = replay_files.get(item.file_key) or {}
         bilingual_text = str(rfile.get("bilingual_output_path") or "")
@@ -1097,11 +1091,12 @@ def _refresh_bilingual_outputs(
                 )
                 for pair in pairs_raw
             ]
-            build_side_by_side_pdf(source_path, item.output_path, pairs, bilingual_path)
+            build_side_by_side_pdf(
+                source_path, item.output_path, pairs, bilingual_path, replace=partial(replace_output, outputs))
         except Exception as exc:  # noqa: BLE001 - 双语版是附带产物，失败不回滚已写回的译文。
             logger.warning(f"[复核译文] 双语对照 PDF 未能按新译文重拼，已删除旧版：{bilingual_path.name}：{exc!r}")
             try:
-                bilingual_path.unlink(missing_ok=True)
+                outputs.remove(bilingual_path)
             except OSError as cleanup_exc:
                 logger.debug(f"[复核译文] 删除旧双语对照 PDF 失败：{bilingual_path}：{cleanup_exc!r}")
 
@@ -1805,25 +1800,23 @@ def _rewrite_locked(
         _check_stop(stop_requested)
         # Until the page copies match the new output, no saved state may be used to rebuild it.
         run_state = pdf_reopen.take(task_id)
-        known = (live_runner if live_runner is not None else SimpleNamespace(**(run_state or {}).get("runner", {})))
-        known = getattr(known, "_known_outputs", None)
         touched = [path for item in staged_commits for path in (
             item.output_path, item.compressed_path,
             (replay_files.get(item.file_key) or {}).get("bilingual_output_path")) if path]
         kept: list[Path] = []
+        # Also with the task still loaded: its own record is stored in the same place.
+        outputs = DeliveredOutputs(store.delivered_path(task_id), on_kept=kept.append)
         if staged_commits:
             try:
-                if known is not None:
-                    kept = keep_edited(known, map(Path, touched))
-                written_names = _commit_staged_outputs(task_id, staged_commits, replay)
+                for path in touched:
+                    outputs.keep(Path(path))
+                written_names = _commit_staged_outputs(task_id, staged_commits, replay, outputs)
             except BaseException as exc:
                 pdf_reopen.put_back(task_id, run_state)
                 if isinstance(exc, OSError):
-                    raise RewriteError("输出文件在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
+                    raise RewriteError("输出文件可能在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
                 raise
-            _refresh_bilingual_outputs(staged_commits, replay_files)
-            if known is not None:
-                remember(known, map(Path, touched))
+            _refresh_bilingual_outputs(staged_commits, replay_files, outputs)
 
         # ── 更新台账、记忆库、历史与 Runner（必须在临时目录清理前，因需同步单页 PDF 副本）──
         final_applied_by_file: dict[str, dict[str, str]] = {}
@@ -1963,7 +1956,7 @@ def _rewrite_locked(
         if len(changed) > 50:
             log_lines.append(f"· 另有 {len(changed) - 50} 条")
         for path in kept:
-            log_lines.append(f"输出文件在交付后改动过，已原样留了一份：{path.name}")
+            log_lines.append(f"输出文件可能在交付后改动过，已原样留了一份：{path.name}")
         if remembered:
             log_lines.append(
                 f"已存进记忆库 {remembered} 条（短的始终采用，长句只在整句相同时复用）"

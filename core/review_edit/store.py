@@ -6,6 +6,7 @@
 - ``replay.pickle``：写回时重走写文件流程要用的东西（任务设置、核心定稿的状态、核心以外的模型回答）；
 - ``edits.json``：用户改过的译文，改一条存一次，关掉软件也不丢；
 - ``asks.json``：「按要求重译」在等的、回来还没确定的结果；
+- ``delivered-outputs.json``：写出过的成品的大小和修改时间，替换前用来认出用户改过的文件；
 - ``previous/``：每次写回前的上一版输出文件（只留最近一版），写错了能退回。
 
 读不出来的记录不报错卡住：当作「这次任务没有译文记录」，界面提示重新翻译。
@@ -53,6 +54,11 @@ def task_dir(task_id: str) -> Path:
     if not _TASK_ID_RE.match(str(task_id or "")):
         raise ValueError("bad task id")
     return root_dir() / str(task_id)
+
+
+def delivered_path(task_id: str) -> Path:
+    """这次任务写出过哪些成品（core/output_guard.py）：以后替换前用来认出用户改过的文件。"""
+    return task_dir(task_id) / "delivered-outputs.json"
 
 
 def _atomic_write_bytes(path: Path, data: bytes) -> None:

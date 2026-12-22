@@ -17,7 +17,7 @@ from uuid import uuid4
 from typing import TYPE_CHECKING
 
 from core import call_ledger
-from core.formats.pdf import pdf_output_guard
+from core.formats.pdf.pdf_models import INTERRUPTED
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
 
@@ -85,11 +85,12 @@ class _ScanFiles:
 
     def __init__(self) -> None:
         self.backups: dict[Path, Path | None] = {}
+        self.delivered: set[Path] = set()
         self.changes: Any = None
 
     def begin(self, changes: Any, file: str, page: int) -> None:
         """Every file is backed up. From here on, undoing is the journal's work, also after a kill."""
-        changes.begin(file, page, self.backups)
+        changes.begin(file, page, self.backups, self.delivered)
         self.changes = changes
 
     def commit(self) -> None:
@@ -114,6 +115,7 @@ class _ScanFiles:
                      prepared.translated_image_path):
             if path:
                 self.protect(path)
+                self.delivered.add(path)
 
     def finish(self, committed: bool) -> None:
         try:
@@ -134,35 +136,20 @@ class PdfPageActionsMixin:
     _number_changes: Any = None
     _run_state_path: Path | None = None
     _save_run_state: Any = None
-    _known_outputs: pdf_output_guard.Known | None = None
-    _known_before: pdf_output_guard.Known | None = None
     _busy_files: frozenset[str] | set[str] = frozenset()
 
-    def _keep_edited_outputs(
-        self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, *, page_changed: bool = False,
-    ) -> None:
-        """Called before a model is asked, and again right before the files are replaced."""
-        if self._known_outputs is None:
-            return
+    def _keep_edited_outputs(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile) -> None:
+        """Before a model is asked: no request is paid for when no copy can be made. ``replace_output`` checks again."""
+        record = prepared.record
+        paths = (prepared.translated_pdf_path, prepared.compressed_pdf_path, prepared.bilingual_pdf_path,
+                 prepared.translated_image_path, record.translated_pdf_path, record.compressed_pdf_path,
+                 record.bilingual_pdf_path, record.translated_image_path)
         try:
-            kept = pdf_output_guard.keep_edited(self._known_outputs, pdf_output_guard.delivered_files(prepared))
+            for path in filter(None, paths):
+                self._outputs.keep(Path(path))
         except OSError as exc:
             raise _pit.PdfPageActionError(
-                "输出文件在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
-        for path in kept:
-            self._log("WARN", f"输出文件在交付后改动过，已原样留了一份：{path.name}")
-        if kept and self._save_run_state and not page_changed:  # a half-changed page must not be stored
-            self._save_run_state()
-
-    def _outputs_written(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile) -> None:
-        if self._known_outputs is not None:
-            self._known_before = dict(self._known_outputs)
-            pdf_output_guard.remember(self._known_outputs, pdf_output_guard.delivered_files(prepared))
-
-    def _settle_outputs(self, committed: bool) -> None:
-        if self._known_before is not None and not committed:
-            self._known_outputs = self._known_before
-        self._known_before = None
+                "输出文件可能在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
 
     def _begin_untracked(self, relative_path: str) -> None:
         """No journal covers this change. If the process dies meanwhile, only this file can no longer be continued."""
@@ -177,7 +164,7 @@ class PdfPageActionsMixin:
 
     def _raise_if_interrupted(self, relative_path: str) -> None:
         if relative_path in self._busy_files:
-            raise _pit.PdfPageActionError(pdf_output_guard.INTERRUPTED)
+            raise _pit.PdfPageActionError(INTERRUPTED)
 
     def _tracks_numbers(self: PdfImageTranslationRunner, record: Any, page_number: int) -> bool:
         return bool(self._restore_numbers and is_enabled(SCAN_NUMBER_CONFIRM)
@@ -614,7 +601,6 @@ class PdfPageActionsMixin:
                 updated = next(p for p in record.pages if p.page_number == page_number)
                 if not updated.translated_image_path or updated.placeholder:
                     raise _pit.PdfPageActionError("本页未能重新生成，已保留上一版。")
-                self._keep_edited_outputs(prepared, page_changed=True)
                 files.outputs(prepared)
                 current = Path(page_backup.translated_image_path)
                 previous = prepared.translated_pages_dir / f"{_pit.PDF_PAGE_IMAGE_PREVIOUS_PREFIX}{current.name}"
@@ -639,9 +625,7 @@ class PdfPageActionsMixin:
                 reviews.promote(updated)
                 self._assemble_scan_version(prepared)
             else:
-                self._keep_edited_outputs(prepared, page_changed=True)
                 self._finalize_file_record(prepared, should_assemble=True)
-            self._outputs_written(prepared)
             if record.status == _pit.PDF_OUTPUT_STATE_FAILED:
                 # 装配失败：旧产物还在磁盘上（新产物是先写临时文件再原子替换的），
                 # 所以这里同样要整体回滚，而不是把这份文件留在「失败」上——同样要
@@ -664,7 +648,6 @@ class PdfPageActionsMixin:
             committed = True
         finally:
             files.finish(committed)
-            self._settle_outputs(committed)
             if reviews and not committed:
                 reviews.rollback()
             if stage:
@@ -738,7 +721,6 @@ class PdfPageActionsMixin:
                     self._assemble_scan_version(prepared)
                 else:
                     self._finalize_file_record(prepared, should_assemble=True, keep_compressed_output=True)
-                self._outputs_written(prepared)
             except _pit._CompressedRebuildFailed as exc:
                 reason = _pit._with_sentence_end(str(exc))
                 raise _pit.PdfPageActionError(f"{reason}已保留当前版本，本次换回未生效。") from exc
@@ -765,7 +747,6 @@ class PdfPageActionsMixin:
             raise _pit.PdfPageActionError(f"{reason}已保留当前版本，本次换回未生效。") from exc
         finally:
             files.finish(committed)
-            self._settle_outputs(committed)
             if reviews and not committed:
                 reviews.rollback()
             # 互换中途失败会自行撤销改名，高清版尚未动过，只需清掉备份。
@@ -870,7 +851,7 @@ class PdfPageActionsMixin:
         if backup is None or not path_text:
             return
         try:
-            _pit.os.replace(backup, path_text)
+            self._outputs.put_back(backup, Path(path_text))
         except OSError as exc:
             _pit.logger.warning(f"[PDF] 换回失败后放回高清 PDF 失败：{backup} -> {path_text}：{exc!r}")
 

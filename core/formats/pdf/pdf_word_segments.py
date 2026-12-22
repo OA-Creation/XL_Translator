@@ -6,14 +6,15 @@ PdfImageTranslationRunner 继承 PdfWordSegmentsMixin；这里用到的 self 上
 """
 from __future__ import annotations
 
-from config import DEFAULT_OUTPUT_MODE
 import shutil
 from pathlib import Path
 from typing import Any
 
 from loguru import logger
 
-from core.output_metadata import build_translation_metadata, metadata_parameters, write_translation_metadata
+from core.output_metadata import write_translation_metadata
+from core.output_guard import replace_output
+from core.staged_output import staged_output
 from core.formats.pdf.pdf_models import PDF_OUTPUT_STATE_FAILED, SOURCE_TYPE_IMAGE, PdfFileRecord, _PreparedPdfFile
 from core.formats.pdf.pdf_routes import (
     KIND_BLANK,
@@ -43,6 +44,8 @@ class PdfWordSegmentsMixin:
     _word_candidates: dict[tuple[str, int], dict[str, Any]]
     _pretranslated_pages: int
     _babeldoc_done_entry: Any
+    _outputs: Any
+    _output_metadata: Any
     _log: Any
     _send_translation_progress: Any
 
@@ -62,22 +65,14 @@ class PdfWordSegmentsMixin:
         try:
             if record.translated_docx_path == str(target):
                 # 单页重生成可更新本任务已登记的副本。
-                shutil.copy2(done[0]["docx_path"], target)
+                with staged_output(target.parent, ".building") as temp_path:
+                    shutil.copy2(done[0]["docx_path"], temp_path)
+                    replace_output(self._outputs, temp_path, target, self._output_metadata(record))
             else:
+                # 首次交付时还在私有目录里，由 publish_pdf_set 发布并登记。
                 with Path(done[0]["docx_path"]).open("rb") as src, target.open("xb") as dst:
                     shutil.copyfileobj(src, dst)
-            write_translation_metadata(
-                target,
-                build_translation_metadata(
-                    surface="pdf",
-                    source_path=record.source_path,
-                    target_lang=self._settings.pdf.target_lang,
-                    source_lang=getattr(self._settings, "source_lang", "auto"),
-                    parameters=metadata_parameters(self._settings, "pdf"),
-                    output_mode=getattr(self._settings.pdf_output, "output_mode", DEFAULT_OUTPUT_MODE),
-                    fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
-                ),
-            )
+                write_translation_metadata(target, self._output_metadata(record))
         except OSError as exc:
             self._log("WARN", f"[{record.name}] 另存 Word 失败：" + user_facing_reason(exc, fallback="无法写入输出文件夹。"))
             return

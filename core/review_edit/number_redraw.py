@@ -15,13 +15,14 @@ import filecmp
 import json
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
 from hashlib import sha256
 from pathlib import Path
 
 from loguru import logger
 import psutil
 
+from core.output_guard import DeliveredOutputs
 from core.review_edit.store import root_dir, task_dir, write_json
 
 _JOURNAL = "scan-redraw.json"
@@ -102,11 +103,13 @@ class Journal:
         directories = {path.parent for path in root_dir().glob("*/scan-redraw*.json")}
         return (cls(directory) for directory in sorted(directories))
 
-    def write(self, backups: dict[Path, Path | None], key: tuple[str, int], entry: dict | None) -> None:
+    def write(
+        self, backups: dict[Path, Path | None], key: tuple[str, int], entry: dict | None, delivered: Set[Path],
+    ) -> None:
         me = psutil.Process()
         write_json(self.path, {
             "owner": [me.pid, me.create_time()], "file": key[0], "page": key[1], "entry": entry,
-            "files": [[str(path), str(backup) if backup else None] for path, backup in backups.items()],
+            "files": [[str(path), str(backup) if backup else None, path in delivered] for path, backup in backups.items()],
         })
 
     def commit(self) -> None:
@@ -121,7 +124,7 @@ class Journal:
         if state is None:
             return
         try:
-            for _, backup in state["files"]:
+            for _, backup, *_rest in state["files"]:
                 if backup:
                     Path(backup).unlink(missing_ok=True)
             self.done.unlink(missing_ok=True)
@@ -151,13 +154,18 @@ def _replace(source: Path, target: Path) -> None:
             time.sleep(0.05 * (attempt + 1))
 
 
-def undo_files(files: list[list]) -> None:
-    """Put every file back. Raises when one cannot be restored, and can then simply run again."""
+def undo_files(files: list[list], outputs: DeliveredOutputs) -> None:
+    """Put every file back. Raises when one cannot be restored, and can then simply run again.
+
+    A delivered file may have been edited since the process died, so it is checked like before any other change."""
     failed: OSError | None = None
-    for name, backup in reversed(files):
+    for name, backup, *mark in reversed(files):
         path = Path(name)
+        delivered = any(mark)
         try:
             if backup is None:
+                if delivered:
+                    outputs.keep(path)
                 path.unlink(missing_ok=True)
             elif not Path(backup).exists():
                 if not path.parent.exists():
@@ -169,6 +177,8 @@ def undo_files(files: list[list]) -> None:
                 # Never touched, typically because another program has it open.
                 Path(backup).unlink()
             else:
+                if delivered:
+                    outputs.keep(path)
                 _replace(Path(backup), path)
         except OSError as exc:
             failed = exc

@@ -11,10 +11,9 @@ from typing import Any
 
 from loguru import logger
 
-from core.formats.pdf import pdf_output_guard
-from core.formats.pdf.pdf_models import SOURCE_TYPE_IMAGE, PdfPageActionError
+from core.formats.pdf.pdf_models import INTERRUPTED, SOURCE_TYPE_IMAGE, PdfPageActionError
 from core.review_edit import number_choices
-from core.review_edit.store import _atomic_write_bytes, task_dir
+from core.review_edit.store import _atomic_write_bytes, delivered_path, task_dir
 
 STATE_NAME = "scan-runner.pickle"
 _VERSION = 1
@@ -30,7 +29,7 @@ _ATTRIBUTES = (
     "_word_pages", "_word_inplace_pages", "_babeldoc_pages", "_babeldoc_batches", "_babeldoc_page_batch",
     "_babeldoc_verdict_reasons", "_babeldoc_stray_rules_pages", "_assigned_pdf_outputs", "_translated_pdf_names",
     "_api_call_count", "_review_api_call_count", "_text_retry_count", "_rate_limit_reduction_count",
-    "_review_switched_off", "_known_outputs", "_busy_files",
+    "_review_switched_off", "_busy_files",
 )
 # How this task was set up. Models and connections come from the settings in force when it is reopened.
 _SETTINGS = {"pdf", "pdf_output", "source_lang", "target_lang", "custom_target_langs"}
@@ -141,7 +140,7 @@ class SavedRun:
         if prepared is None:
             raise PdfPageActionError("该任务没有这个文件的逐页记录。")
         if relative_path in self._state["runner"]["_busy_files"]:
-            raise PdfPageActionError(pdf_output_guard.INTERRUPTED)
+            raise PdfPageActionError(INTERRUPTED)
         record = prepared.record
         if not Path(prepared.final_output_dir).is_dir():
             raise PdfPageActionError("译文所在的文件夹找不到了，可能已移动或改名。请放回原处后再试，本次没有调用模型。")
@@ -160,6 +159,7 @@ class SavedRun:
             setattr(runner, name, value)
         for prepared in self._prepared:
             runner._refresh_file_record_counts(prepared.record)
+        runner._outputs.bind(delivered_path(self.task_id))
         runner._save_number_pages = partial(number_choices.save_numbers, self.task_id)
         connect(runner, self.task_id)
         versions = number_choices.redrawn_pages(self.task_id)
@@ -176,10 +176,7 @@ def saved_run(task_id: str) -> SavedRun | None:
 
 def track(runner: Any, task_id: str) -> None:
     """The task has just been delivered."""
-    known: pdf_output_guard.Known = {}
-    for prepared in runner._prepared_files:
-        pdf_output_guard.remember(known, pdf_output_guard.delivered_files(prepared))
-    runner._known_outputs, runner._busy_files = known, set()
+    runner._busy_files = set()
     connect(runner, task_id)
     save(runner, task_id)
 

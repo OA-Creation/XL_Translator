@@ -42,6 +42,7 @@ from core.review_edit.store import (
     LEDGER_NAME,
     SCHEMA_VERSION,
     _atomic_write_bytes,
+    delivered_path,
     read_json,
     sha256_of,
     task_dir,
@@ -994,6 +995,10 @@ def _save(
                 ]
             replay_files[fkey] = rfile_entry
 
+    can_edit = editable_pages > 0 and bool(ledger_files)
+    if (collect_numbers or can_edit) and (outputs := getattr(runner, "_outputs", None)):
+        # The files may be changed again after a restart. What was written is known; do not look at the disk now.
+        outputs.bind(delivered_path(task_id))
     try:
         if collect_numbers:
             runner._save_number_pages = partial(save_numbers, task_id)
@@ -1004,7 +1009,7 @@ def _save(
         logger.warning(f"[PDF] 数字确认记录保存失败：{exc!r}")
 
     # 0 页可编辑文字页（例如纯图像 PDF / 全部原位失败）不产出可编辑台账
-    if editable_pages <= 0 or not ledger_files:
+    if not can_edit:
         return None
 
     reason = ""

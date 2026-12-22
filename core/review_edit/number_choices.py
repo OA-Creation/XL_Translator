@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from collections import Counter
+from collections.abc import Set
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import partial
@@ -17,7 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
 from core.review_edit import number_redraw
-from core.review_edit.store import task_dir, write_json
+from core.output_guard import DeliveredOutputs
+from core.review_edit.store import delivered_path, task_dir, write_json
 
 _NAME = "scan-numbers.json"
 _lock = Lock()
@@ -431,7 +433,7 @@ def settle_changes(task_id: str, *, only_dead: bool = False) -> bool:
             _Snapshot.model_validate(data)
             write_json(task_dir(task_id) / _NAME, data)
         # The record goes first: choices made while a file is still locked are newer, and must survive the next try.
-        number_redraw.undo_files(state["files"])
+        number_redraw.undo_files(state["files"], DeliveredOutputs(delivered_path(task_id)))
         journal.path.unlink(missing_ok=True)
         return True
 
@@ -445,10 +447,10 @@ class Changes:
     def settle(self) -> None:
         settle_changes(self.task_id)
 
-    def begin(self, file: str, page: int, backups: dict[Path, Path | None]) -> None:
+    def begin(self, file: str, page: int, backups: dict[Path, Path | None], delivered: Set[Path] = frozenset()) -> None:
         with _lock:
             entry = next((p for p in _load(self.task_id)["pages"] if (p["file"], p["page"]) == (file, page)), None)
-            number_redraw.Journal(task_dir(self.task_id)).write(backups, (file, page), entry)
+            number_redraw.Journal(task_dir(self.task_id)).write(backups, (file, page), entry, delivered)
 
     def commit(self) -> None:
         number_redraw.Journal(task_dir(self.task_id)).commit()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from loguru import logger
@@ -22,18 +23,24 @@ def _create_output(source: Path, target: Path, created: dict[Path, os.stat_resul
         with source.open("rb") as src, target.open("xb") as dst:
             created[target] = os.fstat(dst.fileno())
             shutil.copyfileobj(src, dst)
+            dst.flush()
+            created[target] = os.fstat(dst.fileno())
     else:
         created[target] = identity
 
 
-def publish_pdf_set(outputs: dict[Path, Path]) -> bool:
-    """返回 False 表示名称冲突。只撤回本次创建且仍指向同一文件的路径。"""
+def publish_pdf_set(outputs: dict[Path, Path], vouch: Callable[..., None] | None = None) -> bool:
+    """返回 False 表示名称冲突。只撤回本次创建且仍指向同一文件的路径。
+
+    ``vouch`` 收到的是写入时的文件状态，不是交付后再去看磁盘：用户可能已经打开改过了。"""
     created: dict[Path, os.stat_result] = {}
     complete = False
     try:
         for source, target in outputs.items():
             _create_output(source, target, created)
         complete = True
+        if vouch:
+            vouch(*created.values())
         return True
     except FileExistsError as exc:
         logger.debug(f"[PDF] 输出名称已占用，整组重新编号：{exc!r}")

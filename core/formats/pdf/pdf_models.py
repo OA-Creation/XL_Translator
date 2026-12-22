@@ -432,5 +432,9 @@ class _PreparedPdfFile:
     output_source_name: str = ""
 
 
+INTERRUPTED = ("上次重新生成或换回这份文件的一页时软件中途退出了，不能再单独处理一页，"
+               "本次没有调用模型。请重新翻译这份文件。")
+
+
 class PdfPageActionError(ValueError):
     """Raised when a single-page review action cannot be accepted."""
