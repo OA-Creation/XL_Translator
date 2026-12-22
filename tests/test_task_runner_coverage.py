@@ -167,7 +167,11 @@ class ExcelTaskPhaseTimingTests(IsolatedAppDataTestCase):
             value = call.kwargs["elapsed"] if "elapsed" in call.kwargs else call.args[-1]
             return float(value)
 
-        collect = elapsed_of("file_collected") + elapsed_of("global_collected")
+        # 整个读取阶段的耗时，已经包含每个文件的 file_collected：不能再加一遍，只核对包含关系。
+        collect = elapsed_of("global_collected")
+        file_collect = elapsed_of("file_collected")
+        self.assertGreaterEqual(file_collect, 0.0)
+        self.assertLessEqual(file_collect, collect, "单个文件的读取耗时超过了整个读取阶段")
         model = elapsed_of("global_api_done")
         write_back = elapsed_of("file_write_done")
         total = float(done.elapsed_sec)
