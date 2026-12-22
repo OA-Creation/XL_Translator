@@ -20,7 +20,14 @@ from api.task_contracts import TaskConflictError, TaskInputError
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.review_edit import store, term_diff
-from core.review_edit.rewrite import RewriteError, drop_confirmed, rewrite
+from core.review_edit.rewrite import (
+    RewriteError,
+    RewriteOutcome,
+    WrittenThenFailedError,
+    drop_confirmed,
+    rewrite,
+    written_then_failed,
+)
 from core.review_edit.surfaces import review_edit_supported
 
 #: 界面上「保留原文」那一格。
@@ -468,6 +475,8 @@ class ReviewEditService:
         try:
             state.update(self._rewrite_now(task_id))
         except RewriteError as exc:
+            if isinstance(exc, WrittenThenFailedError):
+                logger.opt(exception=exc).warning(f"[复核译文] 写回中途出错：{exc.__cause__!r}")
             state["message"] = str(exc)
         except Exception as exc:  # noqa: BLE001 - 写回出错不能让界面一直转圈
             logger.opt(exception=exc).warning(f"[复核译文] 写回失败：{exc!r}")
@@ -503,6 +512,26 @@ class ReviewEditService:
             }
         pending = store.load_edits(task_id)
         outcome = rewrite(task_id, build_runner=self._tasks.build_review_runner)
+        # 从这里起成品已经是新的：后面再出错，不能说「输出文件没有改动」。
+        try:
+            changed, manual = self._record_rewrite(task_id, ledger, pending, outcome)
+        except Exception as exc:
+            # 待写回的修改还在，再更新一次会重写同样的内容并补上记录。
+            raise written_then_failed(outcome.written, []) from exc
+        try:
+            remembered = self._finish_rewrite(task_id, ledger, changed, manual, outcome)
+        except Exception as exc:
+            # 待写回已清空，再更新一次补不了，所以不这样建议。
+            raise WrittenThenFailedError(
+                f"译文已写回到：{'、'.join(outcome.written)}，修改也已记下，但记忆库或任务详情没能更新。请导出诊断信息反馈。"
+            ) from exc
+        return {"ok": True, "message": "", "count": len(changed), "files": outcome.written, "remembered": remembered}
+
+    @staticmethod
+    def _record_rewrite(
+        task_id: str, ledger: dict[str, Any], pending: Mapping[str, Mapping[str, str]], outcome: RewriteOutcome
+    ) -> tuple[list[dict[str, Any]], int]:
+        """写台账、清空待写回；返回这次的修改和「手动修改」的条数。"""
         # 记录里写下这次写回：已写回的修改成为新的底稿，待写回的清空。
         changed: list[dict[str, Any]] = []
         for entry in ledger.get("files") or []:
@@ -530,10 +559,16 @@ class ReviewEditService:
             for row in entry.get("rows") or []
             if row.get("applied") is not None and row.get("applied") != CONFIRMED
         )
-        stamp = time.strftime("%H:%M")
         ledger.setdefault("rewrites", []).append({"time": time.time(), "count": len(changed), "files": outcome.written})
         store.update_ledger(task_id, ledger)
         store.save_edits(task_id, {})
+        return changed, manual
+
+    def _finish_rewrite(
+        self, task_id: str, ledger: Mapping[str, Any], changed: list[dict[str, Any]], manual: int, outcome: RewriteOutcome
+    ) -> int:
+        """存记忆库和修改历史，更新任务详情；返回存进记忆库的条数。"""
+        stamp = time.strftime("%H:%M")
         replay = store.load_replay(task_id) or {}
         request = replay.get("request") or {}
         settings = request.get("settings")
@@ -567,7 +602,7 @@ class ReviewEditService:
         }
         result = drop_confirmed(outcome.result, confirmed)
         self._tasks.apply_review_rewrite(task_id, result, lines, manual_count=manual)
-        return {"ok": True, "message": "", "count": len(changed), "files": outcome.written, "remembered": remembered}
+        return remembered
 
     # ── Excel 导出 / 导入 ────────────────────────────────
 
