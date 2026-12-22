@@ -16,7 +16,6 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from functools import wraps
 from typing import Callable
 from urllib.parse import urlsplit, urlunsplit
 
@@ -27,6 +26,7 @@ from loguru import logger
 from core import http_pool
 from core.call_ledger import folded_length
 from core.local_endpoint import is_this_computer_url
+from core.request_stop import _SHOULD_STOP, cancellable_text_operation  # noqa: F401 - 引擎从这里引用
 from core.thinking_capabilities import (
     THINKING_REQUEST_PARAM_NAMES,
     build_openai_compatible_thinking_params,
@@ -158,9 +158,6 @@ def cancel_all_requests() -> None:
 
 
 _BUDGET: ContextVar[RequestBudget | None] = ContextVar("text_request_budget", default=None)
-_SHOULD_STOP: ContextVar[Callable[[], bool] | None] = ContextVar("text_request_should_stop", default=None)
-
-
 @contextmanager
 def request_budget(*, seconds=TOTAL_TIMEOUT, should_stop=None):
     existing = _BUDGET.get()
@@ -177,25 +174,6 @@ def request_budget(*, seconds=TOTAL_TIMEOUT, should_stop=None):
         yield budget
     finally:
         _BUDGET.reset(token)
-
-
-def cancellable_text_operation(fn):
-    """Let every request made inside ``fn`` honour its ``should_stop``.
-
-    Only the stop signal is shared.  Each request still gets its own time and
-    attempt budget: this used to wrap a whole batch, so a resend, a split half
-    or a backup connection inherited whatever the first slow attempt had left
-    (feedback FB-20261013-UVW95F: a 120 s read timeout left the resend 60 s,
-    then nothing, and the batch was kept as source text).
-    """
-    @wraps(fn)
-    def wrapped(*args, **kwargs):
-        token = _SHOULD_STOP.set(kwargs.get("should_stop") or _SHOULD_STOP.get())
-        try:
-            return fn(*args, **kwargs)
-        finally:
-            _SHOULD_STOP.reset(token)
-    return wrapped
 
 
 @dataclass(frozen=True)

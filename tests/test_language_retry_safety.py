@@ -6,9 +6,13 @@ from unittest.mock import Mock
 
 import pytest
 
+from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
+from core.api_scheduler import WeightedApiScheduler
 from core.formats.pdf.pdf_vector.classify import classify_and_translate
 from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, PAGE_TARGET_LANGUAGE_CHECK, env_name
+from core.language_retry_guard import BREAKER_THRESHOLD, MAX_RETRIES
 from core.target_language_check import has_quantity, retry_target_language
+from core.request_stop import _SHOULD_STOP
 from core.translation_core.job import FileJob
 from core.translation_core.rules_task import retry_wrong_language as retry_office
 from core.translation_core.rules_text import retry_wrong_language as retry_file
@@ -114,6 +118,7 @@ def test_repeated_styles_never_expose_the_name(memory, tmp_path, monkeypatch, ac
 def _file_job(tmp_path, source, engine, *, text=None):
     shell = Mock(target_lang="fr", source_lang="zh", stop_event=threading.Event(), label="")
     shell.service.engine.return_value = engine
+    shell.service.api_scheduler = None
     unit = SimpleNamespace(id="u", text=text or source, marked="", protected=[])
     job = FileJob(shell, 0, None, tmp_path / "test.srt", [unit])
     job.sent = {"u": source}
@@ -207,3 +212,94 @@ def test_interrupted_retry_keeps_the_draft(tmp_path, route, event):
     assert engine.translate_batch.call_count == (1 if event == "stop" else 2)
     assert job.translations == {ENGLISH: DRAFT, other: DRAFT}
     assert set(job.review_drafts if route == "file" else job.term_session.key_info_review) == {ENGLISH, other}
+
+
+def _many(tmp_path, route, count):
+    """一份文件里 count 句都译错语言；返回（作业、引擎、跑这一步）。"""
+    sources = ["管道" * (n + 1) + ENGLISH for n in range(count)]
+    if route == "file":
+        job = _file_job(tmp_path, sources[0], Mock())
+        job.shell.service.api_scheduler = WeightedApiScheduler(1)
+        job.remaining, job.origins = sources, dict.fromkeys(sources, "model")
+        engine, step = job.shell.service.engine(), retry_file
+    else:
+        job = flow._office_job(sources[0], FRENCH)
+        job.shell.scheduler = WeightedApiScheduler(1)
+        job.misses, job.api_translations = sources, dict.fromkeys(sources, DRAFT)
+        engine, step = job.shell.engine, retry_office
+    job.translations = dict.fromkeys(sources, DRAFT)
+    return job, engine, lambda: step(job)
+
+
+def _flagged(job, route):
+    return job.review_drafts if route == "file" else job.term_session.key_info_review
+
+
+class _RateLimited(RuntimeError):
+    status_code = 429
+
+
+@pytest.mark.parametrize("route", ["file", "office"])
+@pytest.mark.parametrize("error,calls", [
+    (None, MAX_RETRIES),
+    (ConnectionError("offline"), BREAKER_THRESHOLD),
+    (ApiKeyTemporarilyUnavailableError("limited"), 1),
+])
+def test_retry_requests_are_bounded(tmp_path, route, error, calls):
+    """整份都译错语言时最多重译 120 句；断网连续 4 次、密钥暂时不能用就停。剩下的都标复核，任务照常往下走。"""
+    job, engine, run = _many(tmp_path, route, MAX_RETRIES + 5)
+    engine.translate_batch = Mock(side_effect=error or (lambda texts, *a, **k: {texts[0]: ""}))
+    run()
+    assert engine.translate_batch.call_count == calls
+    assert set(_flagged(job, route)) == set(job.translations)
+    assert set(job.translations.values()) == {DRAFT}
+
+
+@pytest.mark.parametrize("route", ["file", "office"])
+def test_rate_limited_retry_waits_and_asks_again(tmp_path, route, monkeypatch):
+    """429 按调度器的规则等一等再问同一句，不算失败；一直限流就停，不为每句各等一轮。"""
+    waits = Mock(return_value=object())
+    monkeypatch.setattr("core.language_retry_guard.handle_api_concurrency_limit", waits)
+    job, engine, run = _many(tmp_path, route, 1)
+    source, = job.translations
+    engine.translate_batch = Mock(side_effect=[_RateLimited("429"), {source: FRENCH}])
+    run()
+    assert job.translations == {source: FRENCH} and not _flagged(job, route)
+    job, engine, run = _many(tmp_path, route, 9)
+    engine.translate_batch = Mock(side_effect=_RateLimited("429"))
+    run()
+    assert engine.translate_batch.call_count == 4
+    assert len(_flagged(job, route)) == 9
+
+
+@pytest.mark.parametrize("route", ["file", "office"])
+def test_stop_reaches_the_request_in_flight(tmp_path, route):
+    """请求发出后按停止：传输层看得到停止信号，这一句保留初稿，后面的不再发。"""
+    job, engine, run = _many(tmp_path, route, 3)
+
+    def translate(texts, *args, **kwargs):
+        should_stop = _SHOULD_STOP.get()
+        assert should_stop is not None and not should_stop()
+        job.shell.stop_event.set()
+        assert should_stop()
+        raise RuntimeError("cancelled")
+
+    engine.translate_batch = Mock(side_effect=translate)
+    run()
+    assert engine.translate_batch.call_count == 1
+    assert len(_flagged(job, route)) == 3 and set(job.translations.values()) == {DRAFT}
+
+
+def test_page_retry_stops_after_repeated_failures():
+    rows = [_row(i, "管道" * (i + 1) + ENGLISH) for i in range(9)]
+    retries = []
+
+    def translate(texts, prompt, **kwargs):
+        if "wrong language" not in prompt:
+            return dict.fromkeys(texts, DRAFT)
+        retries.append(texts)
+        raise ConnectionError("offline")
+
+    classify_and_translate(rows, translate=translate, profile=None, source_lang="zh", target_lang="fr")
+    assert len(retries) == BREAKER_THRESHOLD
+    assert all(row["language_review"] and row["translation"] == DRAFT for row in rows)
