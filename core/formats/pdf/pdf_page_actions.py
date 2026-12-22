@@ -61,7 +61,7 @@ class _ScanReviews:
             self.cache.setdefault((self.key[0], int(review["source_page"])), review)
         self.before = _pit.copy.deepcopy(self.cache.get(self.key))
         self.summary = record.__dict__.get("image_review")
-        # Goes back with the file itself, which only the journal of a number page covers.
+        # Goes back with the file itself, which only the journal of a number page covers (``word``).
         self.word_path = record.translated_docx_path
 
     def _install(self, review: dict | None) -> None:
@@ -75,13 +75,23 @@ class _ScanReviews:
 
     def promote(self, page: PdfPageRecord, *, restore: dict | None = None) -> None:
         review = restore.get("page_review") if restore is not None else self.cache.get(self.key)
-        page.previous_page_state["page_review"] = self.before
+        self.keep_previous(page)
         self._install(dict(review, dst_image=page.translated_image_path) if review else None)
 
-    def rollback(self) -> None:
+    def keep_previous(self, page: PdfPageRecord) -> None:
+        """Going back to the previous image brings its comparison page back too."""
+        if page.previous_page_state:
+            page.previous_page_state["page_review"] = self.before
+
+    def start_over(self) -> None:
+        """The comparison page belongs to the old image. A new one that has nothing to review must not inherit it."""
+        self.cache.pop(self.key, None)
+
+    def rollback(self, *, word: bool = True) -> None:
         self._install(self.before)
         record = self.prepared.record
-        record.translated_docx_path = self.word_path
+        if word:
+            record.translated_docx_path = self.word_path
         if self.summary is None:
             record.__dict__.pop("image_review", None)
         else:
@@ -626,7 +636,7 @@ class PdfPageActionsMixin:
         readings: list[dict] = []
         files = _ScanFiles()
         stage = TemporaryDirectory(dir=prepared.translated_pages_dir, prefix=".numbers-") if tracked else None
-        reviews = _ScanReviews(self, prepared, page_number) if stage else None
+        reviews = _ScanReviews(self, prepared, page_number)
         work = prepared
         if stage:
             work = _pit.copy.copy(prepared)
@@ -642,7 +652,8 @@ class PdfPageActionsMixin:
         stashed = self._apply_page_regenerate(work, page, transactional=True)
         try:
             try:
-                if unused and reviews:
+                reviews.start_over()
+                if unused:
                     self._log("INFO", f"[{record.name}] 第 {page_number} 页使用上次已经生成的页图，不再调用图像模型。")
                     ready = _pit.copy.deepcopy(unused.record)
                     image = work.translated_pages_dir / Path(ready.translated_image_path).name
@@ -712,7 +723,6 @@ class PdfPageActionsMixin:
                 current = Path(page_backup.translated_image_path)
                 previous = prepared.translated_pages_dir / f"{_pit.PDF_PAGE_IMAGE_PREVIOUS_PREFIX}{current.name}"
                 candidate = Path(updated.translated_image_path)
-                assert reviews is not None
                 # Asked again: the list of texts may have been made, and kept, only now.
                 made_for = self._made_for(record, page_backup, model_config, review_model_config) if plain else ""
                 unused = None
@@ -772,8 +782,8 @@ class PdfPageActionsMixin:
             self._bilingual_settled(record)
         finally:
             files.finish(committed)
-            if reviews and not committed:
-                reviews.rollback()
+            if not committed:
+                reviews.rollback(word=stage is not None)
             if stage:
                 try:
                     stage.cleanup()
@@ -781,6 +791,9 @@ class PdfPageActionsMixin:
                     _pit.logger.warning(f"[PDF] 临时页图清理失败：{exc!r}")
             if committed and not stage:
                 self._commit_page_image_stash(prepared, stashed, page_backup=page_backup)
+                for item in record.pages:
+                    if item.page_number == page_number:
+                        reviews.keep_previous(item)
             elif not committed:
                 self._restore_page_image_stash(stashed)
                 self._restore_page_after_failed_rerun(
@@ -830,7 +843,7 @@ class PdfPageActionsMixin:
         committed = False
         files = _ScanFiles()
         tracked = self._tracks_numbers(record, page_number)
-        reviews = _ScanReviews(self, prepared, page_number) if tracked else None
+        reviews = _ScanReviews(self, prepared, page_number)
         try:
             self._keep_edited_outputs(prepared)
             if tracked:
@@ -843,8 +856,8 @@ class PdfPageActionsMixin:
                 self._begin_untracked(record.relative_path)
             moves = self._swap_page_versions(prepared, page)
             try:
-                if reviews:
-                    reviews.promote(page, restore=page_backup.previous_page_state)
+                reviews.promote(page, restore=page_backup.previous_page_state)
+                if tracked:
                     self._assemble_scan_version(prepared)
                 else:
                     self._finalize_file_record(prepared, should_assemble=True, keep_compressed_output=True)
@@ -879,8 +892,8 @@ class PdfPageActionsMixin:
             raise _pit.PdfPageActionError(f"{reason}已保留当前版本，本次换回未生效。") from exc
         finally:
             files.finish(committed)
-            if reviews and not committed:
-                reviews.rollback()
+            if not committed:
+                reviews.rollback(word=tracked)
             # 互换中途失败会自行撤销改名，高清版尚未动过，只需清掉备份。
             if not committed and moves is not None:
                 if not tracked:
