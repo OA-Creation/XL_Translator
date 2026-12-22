@@ -313,7 +313,7 @@ def test_rule_error_is_isolated(monkeypatch):
 def test_slow_rule_is_disabled(monkeypatch):
     rules = session(rule(KIND_KEEP, "A-101", MODE_EQUALS))
     clock = iter([0.0, RULE_TIME_BUDGET + 1.0] + [100.0] * 20)
-    monkeypatch.setattr("core.user_rules.session.time.perf_counter", lambda: next(clock))
+    monkeypatch.setattr("core.user_rules.session.time.thread_time", lambda: next(clock))
     rules.split_kept(["A-101"])
     assert rules.report()[0]["disabled"] == "运行超时"
     assert rules.split_kept(["A-101"]) == (["A-101"], [])

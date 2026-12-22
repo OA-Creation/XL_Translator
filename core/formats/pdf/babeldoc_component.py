@@ -33,6 +33,7 @@ from loguru import logger
 
 from core.formats.pdf.pdf_component import _sidecar_command
 from core.literal_rules import LITERAL_RULES as LITERAL_RULES
+from core.prompt_cache import carry_meter
 
 WORKER_FLAG = "--babeldoc-worker"
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
@@ -1088,6 +1089,8 @@ def translate_pdf(
             with lock:
                 counts["in_flight"] -= 1
 
+    # 回答在线程池里算：把这次任务的「我的规则」和账本带进去，线程自己拿不到。
+    answer = carry_meter(answer)
     last_activity = time.monotonic()
     try:
         while True:

@@ -486,13 +486,13 @@ class Changes:
 
 
 def recover_interrupted() -> None:
-    """At start-up, undo the changes a killed process left half done. What cannot be undone yet waits for next time."""
-    if not is_enabled(SCAN_NUMBER_CONFIRM):
-        return
+    """At start-up, undo the changes a killed process left half done. What cannot be undone yet waits for next time.
+
+    Rewriting a PDF with edited text uses the same journal, so this does not depend on the number switch."""
     for journal in number_redraw.Journal.all():
         task_id = journal.path.parent.name
         try:
             if settle_changes(task_id, only_dead=True):
-                logger.info(f"[PDF] 任务 {task_id} 上次没做完的数字重画已恢复到之前的样子")
+                logger.info(f"[PDF] 任务 {task_id} 上次没做完的更新已恢复到之前的样子")
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            logger.warning(f"[PDF] 任务 {task_id} 上次没做完的数字重画暂时恢复不了，下次启动再试：{exc!r}")
+            logger.warning(f"[PDF] 任务 {task_id} 上次没做完的更新暂时恢复不了，下次启动再试：{exc!r}")

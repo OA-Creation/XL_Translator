@@ -48,8 +48,14 @@ from core.user_rules.model import (
     compile_match,
 )
 
-#: 一条规则在一次任务里最多用多少秒（累计）。超了就停用这一条。
+#: 一条规则在一次任务里最多超时多少秒（累计）。超了就停用这一条。只算本线程真正在算的处理器时间。
 RULE_TIME_BUDGET = 3.0
+#: 每看一个字允许用的时间，比这多才算超时：几万行的表格加起来也要用好几秒，中途停用「保护片段」会让
+#: 名称原样发出去。普通正则每个字用 0.5 到 5 微秒。
+RULE_SECONDS_PER_CHAR = 20e-6
+#: 一段文字超时超过这么多秒，算卡住：单独累计，别的文字看得快也不抵扣。Windows 的处理器时间约 16 毫秒
+#: 才跳一次，比这小的超时可能只是时钟不准，允许抵扣。
+RULE_STUCK_SECONDS = 0.1
 #: 太长的文字只看前面这么多字（防止一段很长的文字拖慢正则）。
 MAX_SCAN_CHARS = 20000
 
@@ -89,7 +95,10 @@ class _Live:
     pattern: re.Pattern[str]
     expect: re.Pattern[str] | None = None
     hits: int = 0
+    #: 小的超时累计多少秒；后面看得快会抵掉，最低到 0。
     seconds: float = 0.0
+    #: 卡住的文字累计超时多少秒，不抵扣。
+    stuck: float = 0.0
     disabled: str = ""
     #: 最终保留原文、标需复核的条数（保护片段没回来、核对复查后仍不符合）。
     flagged: int = 0
@@ -152,20 +161,26 @@ class RuleSession:
 
     # ── 出错隔离 ──
 
-    def _run(self, item: _Live, work: Callable[[], Any], fallback: Any) -> Any:
+    def _run(self, item: _Live, text: str, work: Callable[[str], Any], fallback: Any) -> Any:
+        """在 ``text``（太长只取前面一段）上跑一次规则。"""
         if item.disabled:
             return fallback
-        start = time.perf_counter()
+        allowed = min(len(str(text or "")), MAX_SCAN_CHARS) * RULE_SECONDS_PER_CHAR
+        # 不用 perf_counter：几十个请求同时跑时，它把等别的线程的时间也算进来。
+        start = time.thread_time()
         try:
-            return work()
+            return work(self._scan(text))
         except Exception as exc:  # noqa: BLE001 - 用户规则出错不能让翻译失败
             self._disable(item, f"运行出错（{type(exc).__name__}）")
             return fallback
         finally:
-            elapsed = time.perf_counter() - start
+            overtime = time.thread_time() - start - allowed
             with self._lock:
-                item.seconds += elapsed
-                over = item.seconds > RULE_TIME_BUDGET and not item.disabled
+                if overtime > RULE_STUCK_SECONDS:
+                    item.stuck += overtime
+                else:
+                    item.seconds = max(0.0, item.seconds + overtime)
+                over = max(item.stuck, item.seconds) > RULE_TIME_BUDGET and not item.disabled
             if over:
                 self._disable(item, "运行超时")
 
@@ -185,7 +200,7 @@ class RuleSession:
         return text if len(text) <= MAX_SCAN_CHARS else text[:MAX_SCAN_CHARS]
 
     def _matches(self, item: _Live, text: str) -> bool:
-        return bool(self._run(item, lambda: item.pattern.search(self._scan(text)) is not None, False))
+        return bool(self._run(item, text, lambda scan: item.pattern.search(scan) is not None, False))
 
     def shapes_translation(self, text: str) -> bool:
         """有没有会影响这段译文的规则命中它（保护片段、附加要求、核对）。不记命中数。
@@ -221,8 +236,7 @@ class RuleSession:
     def _keeps(self, item: _Live, text: str) -> bool:
         if item.rule.match.mode in (MODE_PATTERN, MODE_REGEX):
             # 格式匹配、正则：整段（去掉两头空白）都要符合才算这一段是「这种写法」。
-            stripped = text.strip()
-            return bool(self._run(item, lambda: item.pattern.fullmatch(self._scan(stripped)) is not None, False))
+            return bool(self._run(item, text.strip(), lambda scan: item.pattern.fullmatch(scan) is not None, False))
         return self._matches(item, text)
 
     def keeps_source(self, source: str) -> bool:
@@ -235,9 +249,8 @@ class RuleSession:
     def _protection_spans(self, text: str) -> list[tuple[int, int, _Live]]:
         """翻译和补标记共用：按规则顺序选不重叠的片段，再按原文位置编号。"""
         spans: list[tuple[int, int, _Live]] = []
-        scan = self._scan(text)
         for item in self._of(KIND_PROTECT):
-            found = self._run(item, lambda item=item: [(m.start(), m.end()) for m in item.pattern.finditer(scan) if m.end() > m.start()], [])
+            found = self._run(item, text, lambda scan, item=item: [(m.start(), m.end()) for m in item.pattern.finditer(scan) if m.end() > m.start()], [])
             for start, end in found:
                 if any(start < e and end > s for s, e, _ in spans):
                     continue  # 和更靠前的规则重叠的不重复遮
@@ -284,10 +297,9 @@ class RuleSession:
         protect_rules = self._of(KIND_PROTECT)
         if not protect_rules:
             return []
-        scan = self._scan(source)
         found: list[str] = []
         for item in protect_rules:
-            found.extend(self._run(item, lambda item=item: [m.group(0) for m in item.pattern.finditer(scan) if m.group(0)], []))
+            found.extend(self._run(item, source, lambda scan, item=item: [m.group(0) for m in item.pattern.finditer(scan) if m.group(0)], []))
         return found
 
     def verify_protected(self, results: dict[str, str], *, skip: Iterable[str] = ()) -> dict[str, str]:
@@ -321,9 +333,8 @@ class RuleSession:
             return []
         listed: list[str] = []
         for text in texts:
-            scan = self._scan(text)
             for item in protect_rules:
-                found = self._run(item, lambda item=item: [m.group(0) for m in item.pattern.finditer(scan) if m.group(0)], [])
+                found = self._run(item, text, lambda scan, item=item: [m.group(0) for m in item.pattern.finditer(scan) if m.group(0)], [])
                 if found:
                     self._hit(item, len(found))
                 for frag in found:
@@ -364,7 +375,7 @@ class RuleSession:
             expect = item.expect
             if expect is None:
                 continue
-            present = bool(self._run(item, lambda expect=expect: expect.search(self._scan(translation)) is not None, True))
+            present = bool(self._run(item, translation, lambda scan, expect=expect: expect.search(scan) is not None, True))
             ok = (not present) if item.rule.expect_kind == EXPECT_ABSENT else present
             if ok:
                 continue
@@ -398,7 +409,7 @@ class RuleSession:
             expect = item.expect
             if expect is None:
                 continue
-            present = bool(self._run(item, lambda expect=expect: expect.search(self._scan(text)) is not None, True))
+            present = bool(self._run(item, text, lambda scan, expect=expect: expect.search(scan) is not None, True))
             if present != (item.rule.expect_kind == EXPECT_ABSENT):
                 continue
             failed.append(item)

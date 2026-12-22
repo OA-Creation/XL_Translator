@@ -11,7 +11,7 @@
    （``core.translation_core.pipeline.CoreFlow``）。BabelDOC 的占位符：公式 ``{v1}`` 当受保护片段，
    段内样式 ``<style id='1'>…</style>`` 换成段内格式标记 ``<g1>…</g1>``，翻完再换回去。
 3. **排版**：BabelDOC 再跑一遍，一段一段要译文时直接从定稿表里查（不再问模型），排回原 PDF。
-   两遍取出的段落万一对不上，那一段照旧按以前的写法直接问模型（``fallback``），日志里记数。
+   查不到定稿的段交给 ``fallback``，日志里记数：有「我的规则」时走 ``RuledFallback``，没有时照旧直接问模型。
 
 核心和 BabelDOC 之间只交换文字；页面检查、退到转 Word 都还在 core/pdf_babeldoc_pages.py。
 """
@@ -609,7 +609,7 @@ class AnswerLookup:
 
     def __init__(self, answers: dict[str, str], fallback: Callable[[str, str], str]) -> None:
         self._answers = answers
-        self._fallback = fallback
+        self.fallback = fallback
         self._lock = threading.Lock()
         self.missed = 0
         #: 记录排版阶段经 fallback 获得的真实译文，供复核台账持久化避免写回 miss。
@@ -617,16 +617,77 @@ class AnswerLookup:
 
     def __call__(self, kind: str, text: str) -> str:
         if kind != "plain":
-            return self._fallback(kind, text)  # 取不出段落表的整批提示词：照以前问模型
+            return self.fallback(kind, text)  # 取不出段落表的整批提示词：照以前问模型
         answer = self._answers.get(text)
         if answer is not None:
             return answer
         with self._lock:
             self.missed += 1
-        reply = self._fallback(kind, text)
+        reply = self.fallback(kind, text)
         with self._lock:
             self.resolved[text] = reply
         return reply
+
+
+class RuledFallback:
+    """有「我的规则」时 ``AnswerLookup`` 的 ``fallback``：走统一翻译入口，遮盖、附加要求、核对都有。几条线程同时调用。
+
+    两遍取出的段落平时对得上，会走到这里的是核心没拿到合格译文的段（``untranslated_sources``）：请求失败、检查
+    没过、模型弄丢了保护标记。最后一种正是带受保护名称的段，不能接着就把原文明文发出去。
+    """
+
+    def __init__(self, runner: Any, translate: Callable[..., Any], *, service: Any, rules: Any, extra_rules: str) -> None:
+        self._translate = translate  # core.translation_core.pipeline.translate_late_unit
+        self._runner = runner
+        self._stopped = runner._stop_event.is_set
+        self._options = {
+            "service": service, "rules": rules, "prompt": f"{service.system_prompt()}\n{extra_rules}",
+            "should_stop": self._stopped, "request_callback": self._count,
+            "resume_writer": getattr(runner, "_resume_writer", None),
+            "resume_replay": getattr(runner, "_resume_replay", None),
+        }
+        self._lock = threading.Lock()
+        self._kept: set[str] = set()
+        self.notes: dict[str, str] = {}  # 需复核、还没列出来的段落 → 原因
+        self.listed: dict[str, list[str]] = {}  # 已经列过的：和复核台账用的是同一张表
+
+    def _count(self, event: Any) -> None:
+        if getattr(event, "kind", "") == BATCH_EVENT_DONE:
+            self._runner._record_api_call()
+
+    def __call__(self, kind: str, text: str) -> str:
+        if self._stopped():
+            raise RuntimeError("任务已停止")
+        if kind != "plain":
+            # 取不出段落表的整批提示词：正文混在里面，没法按段遮盖。不发，BabelDOC 会改成一段一段问。
+            raise RuntimeError("整批提示词没有按「我的规则」处理，不发送")
+        with self._lock:
+            if text in self._kept:
+                return text  # BabelDOC 见译文和原文一样会再问一次：不重复付费
+        unit = paragraph_unit(0, text)
+        written, reason = self._translate(unit, **self._options)
+        if written is None and self._stopped():
+            raise RuntimeError("任务已停止")
+        with self._lock:
+            if reason:
+                self.notes[text] = reason
+            if written is None:
+                self._kept.add(text)
+        return text if written is None else babeldoc_answer(unit, written)
+
+    def list_reviews(self, name: str, key: str, source: Path, pages: list[int]) -> None:
+        """排完一遍后：仍需复核的段写进日志、计入那一页、记进复核台账；取段时列过的不重复列。"""
+        with self._lock:
+            notes, self.notes = self.notes, {}
+            self._kept.clear()  # 没过检查的页再排一次时重新请求：断网、丢标记多半是一时的
+        new = [text for text in notes if text not in self.listed]
+        for text, page in zip(new, locate_pages(source, pages, new) if new else [], strict=True):
+            where = f"第 {page} 页一段" if page else "一段"
+            self._runner._log("WARN", f"[{name}] {where}需复核：「{text[:60]}」{notes[text]}")
+            self.listed[text] = [notes[text]]
+            if page:
+                counts = self._runner._reflow_review
+                counts[(key, page)] = counts.get((key, page), 0) + 1
 
 
 class StrictLookupMissError(RuntimeError):

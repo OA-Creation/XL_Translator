@@ -25,6 +25,7 @@ from core.formats.pdf.pdf_models import PDF_OUTPUT_STATE_FAILED, SOURCE_TYPE_IMA
 from core.formats.pdf.pdf_route_pick import joined_list, problem_cost
 from core.formats.pdf.pdf_routes import KIND_TEXT, ROUTE_BABELDOC, inplace_target_supported, page_route
 from core.task_runner import StatusMsg, user_facing_reason
+from core.user_rules.active import ACTIVE_RULES
 
 #: 没通过检查的页写在页面说明里的开头
 BABELDOC_CHECK_FAILED = "段落重排没通过检查"
@@ -114,7 +115,6 @@ class PdfBabelDocPagesMixin:
         from core.formats.pdf.babeldoc_component import reflow_rules
         from core.formats.pdf.pdf_vector.classify import target_language_name
         from core.translation_core import resume_ledger
-        from core.user_rules.active import ACTIVE_RULES
 
         hooks = self._inplace_hooks
         chat = hooks.chat
@@ -203,6 +203,7 @@ class PdfBabelDocPagesMixin:
         pdf_path}。转 Word 只转没 done 的页（PdfWordSegmentsMixin._planned_word_pages）。"""
         from core.formats.pdf.babeldoc_component import reflow_rules, translate_pdf
         from core.formats.pdf.pdf_babeldoc_check import check_pages
+        from core.formats.pdf.pdf_reflow_core import RuledFallback
         from core.formats.pdf.pdf_word_segments import _extract_pdf_pages
 
         plans = [(prepared, self._planned_babeldoc_pages(prepared)) for prepared in prepared_files]
@@ -290,6 +291,9 @@ class PdfBabelDocPagesMixin:
             elif result.requests:
                 logger.info(f"[PDF] [{record.name}] 段落重排共请求模型 {result.requests} 次，"
                             f"失败 {result.failed_requests} 次（BabelDOC {result.version}）")
+            ruled = getattr(file_translate, "fallback", None)
+            if isinstance(ruled, RuledFallback):
+                ruled.list_reviews(record.name, key, source, pages)
             if not result.ok:
                 status = "stopped" if result.stopped else "failed"
                 self._mark_babeldoc_pages(key, pages, status, result.error or "段落重排没有完成")
@@ -327,6 +331,8 @@ class PdfBabelDocPagesMixin:
                 # 再查一次，过了就用，还不过才往下退（多花的只是这几页的模型请求）。
                 again = self._babeldoc_second_try(record.name, source, work / "retry", retried, file_translate,
                                                   workers, target, glossary, plain=plain)
+                if isinstance(ruled, RuledFallback):
+                    ruled.list_reviews(record.name, key, source, retried)
                 if again is not None:
                     output, second = again
                     retry_passed = self._keep_checked_pages(record.name, key, retried, second, output,
@@ -398,11 +404,12 @@ class PdfBabelDocPagesMixin:
             AnswerLookup,
             CollectedParagraph,
             ParagraphCollector,
+            RuledFallback,
             load_collected_paragraphs,
             locate_pages,
             translate_paragraphs,
         )
-        from core.translation_core.pipeline import Failure
+        from core.translation_core.pipeline import Failure, translate_late_unit
 
         record = prepared.record
         key = str(prepared.item.path)
@@ -474,13 +481,18 @@ class PdfBabelDocPagesMixin:
                 per_page_idx[pnum] = pidx + 1
                 synthetic.append(CollectedParagraph(seq=seq, page=pnum, pages=[pnum], para_index=pidx, text=raw_text))
             exact_items = synthetic
-        lookup = AnswerLookup(outcome.answers, fallback)
+        rules = ACTIVE_RULES.get()
+        # 有「我的规则」时查不到定稿的段也要遮盖、带附加要求、译后核对；没有时照旧直接问模型，请求一字不变。
+        ruled = RuledFallback(self, translate_late_unit, service=service, rules=rules, extra_rules=reflow_rules()) if rules else None
+        lookup = AnswerLookup(outcome.answers, ruled or fallback)
         # 在 lookup 上附带只读批次元数据，供 _run_babeldoc_pages 登记到 _babeldoc_batches（不改变返回类型）。
         lookup._collected_items = exact_items  # type: ignore[attr-defined]
         lookup._outcome_answers = dict(outcome.answers)  # type: ignore[attr-defined]
         lookup._review_by_source = {k: list(v) for k, v in outcome.review_by_source.items()}  # type: ignore[attr-defined]
         lookup._untranslated_sources = set(outcome.untranslated_sources)  # type: ignore[attr-defined]
         lookup._babeldoc_version = str(getattr(collected, "version", "") or "")  # type: ignore[attr-defined]
+        if ruled is not None:
+            ruled.listed = lookup._review_by_source  # type: ignore[attr-defined]
         return lookup
 
     def _record_babeldoc_batch(
