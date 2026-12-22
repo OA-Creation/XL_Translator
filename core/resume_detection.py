@@ -9,7 +9,9 @@ PDF 复用 core/pdf_image_translation.py 的分页归档路径与命名规则。
 """
 from __future__ import annotations
 
+import os
 import re
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -223,6 +225,34 @@ def _pdf_base_name(source_filename: str, target_lang: str, variant_label: str | 
     return f"{source_stem}_{label}{suffix}{source_path.suffix}"
 
 
+def _named_for_another_case(path: Path, root: Path) -> bool:
+    """不分大小写的磁盘上，按 plan 的名字打开的其实是 Plan 的译文：不能当 plan 的底稿。
+
+    从 ``root`` 往下逐级和磁盘上的真实名字比：
+    - 文件夹名、文件名（不含扩展名）只差大小写，就是另一份的；
+    - 文件的扩展名不分大小写：Plan.XLSX 的译文写成小写 .xlsx，旧版留下的也有大写的；
+    - Unicode 写法不同（NFC/NFD）算同一个名字；某一级列不出来就不判断那一级。
+    """
+    parts = path.relative_to(root).parts
+    folder = root
+    for depth, part in enumerate(parts, start=1):
+        def spelled(name: str, is_file: bool = depth == len(parts)) -> str:
+            name = unicodedata.normalize("NFC", name)
+            stem, suffix = os.path.splitext(name) if is_file else (name, "")
+            return stem + suffix.lower()
+
+        wanted = spelled(part)
+        try:
+            names = {spelled(name) for name in os.listdir(folder)}
+        except OSError as exc:
+            logger.debug(f"[续译检测] 列不出文件夹，跳过这一级的大小写核对：{folder}：{exc!r}")
+            names = set()
+        if wanted not in names and wanted.casefold() in {name.casefold() for name in names}:
+            return True
+        folder = folder / part
+    return False
+
+
 def match_previous_output(
     resume_dir: str | Path,
     relative_path: str | Path | None,
@@ -251,7 +281,7 @@ def match_previous_output(
                 basename, lang_display, translation_only=translation_only
             )
             try:
-                if candidate.is_file():
+                if candidate.is_file() and not _named_for_another_case(candidate, resume_dir):
                     return candidate
             except OSError:
                 continue
@@ -327,8 +357,10 @@ def match_source_folder_output(
             root / bilingual_output_name(basename, lang_display, translation_only=True),
         ]
         for candidate in candidates:
-            if candidate.is_file() and _metadata_matches_source(
-                candidate, source_path=source, target_lang=target_lang, surface=surface
+            if (
+                candidate.is_file()
+                and not _named_for_another_case(candidate, root)
+                and _metadata_matches_source(candidate, source_path=source, target_lang=target_lang, surface=surface)
             ):
                 return candidate
         return None
