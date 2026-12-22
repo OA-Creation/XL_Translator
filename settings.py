@@ -2986,7 +2986,7 @@ def refuse_unread_settings(settings: AppSettings | None = None) -> None:
     """读不了不等于坏了：不备份、不重建、不写回，原文件不动。传 ``settings`` 时只看它加载那次读到没有。"""
     if settings is None or settings._settings_unread:
         raise SettingsSchemaError(
-            "暂时无法读取设置文件（可能被其他程序占用），为避免设置丢失，未做任何改动，请稍后再试；"
+            "暂时无法读取设置文件（可能被其他程序占用），设置文件没有改动，请稍后再试；"
             "如确定放弃该文件，请在「设置 → 数据与维护」中点击「重置设置」。"
         )
 

@@ -250,7 +250,7 @@ class SettingsPersistenceTests(unittest.TestCase):
             self.assertEqual(status["state"], "unreadable")
             self.assertFalse(status["can_write"])
             # The error says nothing changed and names the way out.
-            self.assertIn("未做任何改动", str(caught.exception))
+            self.assertIn("设置文件没有改动", str(caught.exception))
             self.assertIn("重置设置", str(caught.exception))
             self.assertEqual(after_reset["custom_prompt"], "after-reset")
 
