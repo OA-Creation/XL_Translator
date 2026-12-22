@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
@@ -100,6 +102,35 @@ def _metric_unit_present(unit_key: str, text_lower: str) -> bool:
     return False
 
 
+# 数字 + 单位 + 后缀（²、³、/m、·m）。数字可以紧贴单位；「㎜」这类一个字符的单位先展开成字母。
+_QUANTITY_RE = re.compile(
+    rf"(\d+(?:[.,]\d+)*)\s*({_METRIC_UNIT_ALT})(?![A-Za-z0-9])"
+    r"((?:[²³]|\^\d|[·⋅•*/][A-Za-z\u3380-\u33df][A-Za-z0-9²³]*)*)",
+    re.IGNORECASE,
+)
+_SQUARED_UNIT_RE = re.compile(r"[\u3380-\u33df]")
+# 「300×3 mm」里的 300 共用后面的单位。
+_SHARED_UNIT_RE = re.compile(r"(?:\d+(?:[.,]\d+)*\s*[x×*]\s*)+$", re.IGNORECASE)
+_THOUSANDS_SEP_RE = re.compile(r"[.,](?=\d{3}(?!\d))")
+
+
+def _number_key(number: str) -> str:
+    return _THOUSANDS_SEP_RE.sub("", number).replace(",", ".")
+
+
+def _quantity_key(match: re.Match[str]) -> tuple[str, str, str]:
+    """千分位和小数逗号写法不同算同一个数；毫（m）和兆（M）只差大小写，不算同一个单位。"""
+    number, unit, suffix = match.groups()
+    unit_key = unit.casefold()
+    if unit_key.startswith("m") and unit_key != "mm":
+        unit_key = unit[0] + unit_key[1:]
+    return (
+        _number_key(number),
+        unit_key,
+        unicodedata.normalize("NFKC", suffix).replace("^", "").casefold(),
+    )
+
+
 def _check_physical_units(src: str, dst: str) -> list[QaIssue]:
     metric_hits = list(_METRIC_NUM_UNIT_RE.finditer(src))
     if not metric_hits:
@@ -107,12 +138,23 @@ def _check_physical_units(src: str, dst: str) -> list[QaIssue]:
     src_imperial = {m.group(1).casefold() for m in _IMPERIAL_NUM_UNIT_RE.finditer(src)}
     dst_imperial = [m.group(1) for m in _IMPERIAL_NUM_UNIT_RE.finditer(dst) if m.group(1).casefold() not in src_imperial]
     dst_lower = dst.casefold()
+    # 单位紧贴数字时逐个数量核对：一处 5mm 不能证明另一处 250 mm 的单位也在。
+    src_keys = {match.start(2): _quantity_key(match) for match in _QUANTITY_RE.finditer(src)}
+    src_counts = Counter(src_keys.values())
+    dst_expanded = _SQUARED_UNIT_RE.sub(lambda match: unicodedata.normalize("NFKC", match[0]), dst)
+    dst_counts = Counter(_quantity_key(match) for match in _QUANTITY_RE.finditer(dst_expanded))
 
     missing_strict: list[str] = []
     for match in metric_hits:
         raw_num, raw_unit = match.group(1), match.group(2)
         unit_key = raw_unit.casefold()
-        if unit_key in _STRICT_SI_UNITS and not _metric_unit_present(unit_key, dst_lower):
+        key = src_keys.get(match.start(2))
+        kept = key is not None and dst_counts[key] >= src_counts[key]
+        shared = _SHARED_UNIT_RE.search(src[:match.start()]) if kept else None
+        if key is not None and shared:
+            numbers = {_number_key(number) for number in re.findall(r"\d+(?:[.,]\d+)*", shared[0])}
+            kept = not any(number in numbers and rest != list(key[1:]) for number, *rest in dst_counts)
+        if unit_key in _STRICT_SI_UNITS and not kept and not _metric_unit_present(unit_key, dst_lower):
             label = f"{raw_num} {raw_unit}"
             if label not in missing_strict:
                 missing_strict.append(label)
