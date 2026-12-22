@@ -141,10 +141,14 @@ def owner_alive(journal: dict) -> bool:
         return False
 
 
-def _replace(source: Path, target: Path) -> None:
-    """Windows refuses while someone reads the file. As in store.write_json, wait a moment and try again."""
+def _replace(source: Path, target: Path, *, outputs: DeliveredOutputs | None = None) -> None:
+    """Windows refuses while someone reads the file. As in store.write_json, wait a moment and try again.
+
+    ``outputs``: the target is a delivered file. The user may save it during any wait, so every try checks it anew."""
     for attempt in range(_ATTEMPTS):
         try:
+            if outputs:
+                outputs.keep(target)
             os.replace(source, target)
             return
         except PermissionError:
@@ -177,9 +181,7 @@ def undo_files(files: list[list], outputs: DeliveredOutputs) -> None:
                 # Never touched, typically because another program has it open.
                 Path(backup).unlink()
             else:
-                if delivered:
-                    outputs.keep(path)
-                _replace(Path(backup), path)
+                _replace(Path(backup), path, outputs=outputs if delivered else None)
         except OSError as exc:
             failed = exc
     if failed:

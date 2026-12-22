@@ -9,6 +9,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from core.output_guard import Content, content_digest
 from core.output_metadata import read_translation_metadata, write_translation_metadata
 
 
@@ -47,15 +48,16 @@ def _create_output(source: Path, target: Path, created: dict[Path, os.stat_resul
 def publish_pdf_set(outputs: dict[Path, Path], vouch: Callable[..., None] | None = None) -> bool:
     """返回 False 表示名称冲突。只撤回本次创建且仍指向同一文件的路径。
 
-    ``vouch`` 收到的是写入时的文件状态，不是交付后再去看磁盘：用户可能已经打开改过了。"""
+    ``vouch`` 收到的是写入时的文件状态和创建成品之前算好的内容摘要，不是交付后再去看磁盘：用户可能已经打开改过了。"""
     created: dict[Path, os.stat_result] = {}
     complete = False
+    digests = {target: content_digest(source) for source, target in outputs.items()} if vouch else {}
     try:
         for source, target in outputs.items():
             _create_output(source, target, created)
         complete = True
         if vouch:
-            vouch(*created.values())
+            vouch(*(Content.at(info, digests[target]) for target, info in created.items()))
         return True
     except FileExistsError as exc:
         logger.debug(f"[PDF] 输出名称已占用，整组重新编号：{exc!r}")

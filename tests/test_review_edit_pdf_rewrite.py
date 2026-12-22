@@ -52,7 +52,7 @@ from core.formats.pdf.pdf_image_translation import (
 from core.formats.pdf.pdf_vector import InplaceHooks, find_cjk_font
 from core.review_edit import history as review_history
 from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite
-from core.output_guard import DeliveredOutputs
+from core.output_guard import Content, DeliveredOutputs
 from core.output_metadata import is_translation_output, read_translation_metadata
 from core.review_edit import store
 from core.review_edit.rewrite import RewriteError
@@ -645,6 +645,48 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.assertEqual(marks, [marks[0]] * 3)
         guard = DeliveredOutputs(store.delivered_path("marked"))
         self.assertEqual([guard.keep(path) for path in outputs], [None] * 3)
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_an_edit_that_leaves_size_and_time_alone_is_kept_and_a_stuck_temporary_copy_is_no_failure(self) -> None:
+        """Edited before the rewrite reads the file, then again between reading and replacing it."""
+        _runner, prepared, _source, out_dir = self._run_mixed_pdf_task(task_id="tick", compressed=False)
+        output = Path(prepared.record.translated_pdf_path)
+        assemble, unlink, edited, refused = pdf_rewrite._assemble_partial_pdf, os.unlink, [], []
+
+        def edit() -> None:
+            info, data = output.stat(), output.read_bytes()
+            mark = data.rindex(b"%%") + 2
+            output.write_bytes(data[:mark] + (b"Eof" if edited else b"eof") + data[mark + 3:])
+            os.utime(output, ns=(info.st_atime_ns, info.st_mtime_ns))
+            edited.append(output.read_bytes())
+
+        def assemble_then_edit(*args, **kwargs):
+            read = Content.of(output)
+            base = assemble(*args, **kwargs)
+            self.assertEqual(base, read)
+            edit()
+            return base
+
+        def in_use(path, *args, **kwargs):
+            if str(path).endswith(".base.pdf"):
+                refused.append(path)
+                raise PermissionError(13, "in use")
+            unlink(path, *args, **kwargs)
+
+        ledger = store.load_ledger("tick")
+        assert ledger is not None
+        fkey, row = _find_row(ledger, "Plan de toiture")
+        store.save_edits("tick", {fkey: {row["key"]: "屋面图甲"}})
+        edit()
+        with patch.object(pdf_rewrite, "_assemble_partial_pdf", assemble_then_edit), patch.object(os, "unlink", in_use):
+            outcome = pdf_rewrite.rewrite("tick")
+        self.assertGreaterEqual(len(refused), 2)  # at once, and with the whole temporary folder
+        self.assertEqual(outcome.changed_count, 1)
+        self.assertFalse(any(store.load_edits("tick").values()))
+        self.assertIn("屋面图甲", _page_text(output, 0))
+        self.assertEqual([path.read_bytes() for path in out_dir.rglob("*_重画前_*")], edited[1:])
+        # What it was made from was never copied, so the result does not pass for safe.
+        self.assertIsNotNone(DeliveredOutputs(store.delivered_path("tick")).keep(output))
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_text_rewrite_after_a_restart_keeps_edited_and_unrecorded_outputs(self) -> None:
