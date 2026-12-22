@@ -2,12 +2,13 @@
 import os
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from core.review_edit import number_choices as choices
-from core.review_edit import number_redraw
+from core.review_edit import number_redraw, store
 from core.review_edit.store import task_dir
 from tests import test_pdf_scan_numbers_redraw as redraw
 from tests.test_pdf_scan_numbers_redraw import (
@@ -203,6 +204,12 @@ def test_undo_waits_when_a_file_cannot_be_put_back(completed, tmp_path, monkeypa
     assert not (task_dir(TASK) / "scan-redraw.json").exists()
 
 
+def retry_at_once(monkeypatch):
+    """Only for the file retries. Patching time.sleep itself makes every background poller in the process spin."""
+    for module in (number_redraw, store):
+        monkeypatch.setattr(module, "time", SimpleNamespace(sleep=lambda seconds: None))
+
+
 def locked(monkeypatch, *names):
     """Windows refuses to replace or delete a file another program holds open."""
     real, unlink = os.replace, Path.unlink
@@ -219,7 +226,7 @@ def locked(monkeypatch, *names):
 
     monkeypatch.setattr(os, "replace", replace)
     monkeypatch.setattr(Path, "unlink", remove)
-    monkeypatch.setattr(number_redraw.time, "sleep", lambda seconds: None)
+    retry_at_once(monkeypatch)
 
 
 def delivered(record):
@@ -288,7 +295,7 @@ def test_refused_commit_undoes_everything(completed, tmp_path, monkeypatch):
             return real(source, target, **kwargs)
 
         patched.setattr(os, "replace", replace)
-        patched.setattr(number_redraw.time, "sleep", lambda seconds: None)
+        retry_at_once(patched)
         failed = confirm(api, task, images)
     assert failed["redraw_state"] == "failed" and failed["redraw_saved"]
     assert failed["items"][0]["current"] == "1.80" and delivered(record) == before
