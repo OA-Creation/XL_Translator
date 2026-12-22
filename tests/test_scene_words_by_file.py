@@ -5,8 +5,9 @@ from __future__ import annotations
 import re
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -17,6 +18,7 @@ from core import tm_manager
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost, load_manifest
 from core.language_preflight import LANGUAGE_PREFLIGHT_SYSTEM_PROMPT
 from core.task_runner_messages import DoneMsg, StoppedMsg
+from core.translation_core.rules_task import short_words
 from settings import AppSettings, ExtensionSettings
 from tests import test_task_core_excel as excel
 from tests import test_task_core_word as word
@@ -149,6 +151,15 @@ def test_a_word_fixed_by_the_retry_is_saved(run, fmt):
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
+def test_a_retry_that_brings_the_source_back_is_not_saved(run, fmt):
+    """自愈补齐了括号，却把「乙」又带回译文：质量核对放行，入库前的残留检查要拦下。"""
+    engine = SceneEngine({**ANSWERS, "（图乙）": ["(Fig. B", "(Fig. 乙)"]})
+    run(fmt, engine, [["（图乙）", GOOD, SENTENCE]])
+    assert engine.sent.count("（图乙）") == 2
+    assert set(_memory()) == {GOOD, SENTENCE}
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
 def test_a_word_that_fails_in_one_file_and_passes_in_the_next(run, fmt):
     """首译加两次自愈都错；第二个文件里同一个词译对了，只存对的那个。"""
     engine = SceneEngine({**ANSWERS, BRACKET: ["(A", "(A", "(A", "(A)"]})
@@ -200,3 +211,16 @@ def test_office_does_not_save_flagged_short_words(module, monkeypatch, request):
     stored = {row[0] for row in result["memory"]}
     assert GOOD in stored and not stored & {BRACKET, RESIDUAL}
     assert BRACKET in str(result["issues"]) and RESIDUAL in str(result["issues"])
+
+
+def test_office_skips_words_accepted_or_kept_after_review():
+    """Excel 复查后才采用的、写最后一版的不涂底色，只记在执行器上，同样不能存成场景词条。"""
+    session = Mock(key_info_review={})
+    shell = Mock(runner=SimpleNamespace(_review_accepted_sources={"甲"}, _review_draft_sources={"乙": ""}))
+    shell.kept_out_of_memory.return_value = frozenset()
+    words = ["甲", "乙", "丙", GOOD]
+    job = SimpleNamespace(
+        shell=shell, term_session=session, misses=words, marks={"丙": "review"}, translations=dict.fromkeys(words, "X")
+    )
+    short_words(job)
+    assert session.auto_save_short_words.call_args.args[1] == {GOOD: "X"}

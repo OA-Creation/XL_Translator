@@ -476,11 +476,11 @@ def store_sentences(job: TaskJob) -> None:
 def short_words(job: TaskJob) -> None:
     """R9.5：「自动识别场景」下短词在本文档场景里的译法，存成带备注的新词条。
 
-    Excel、Word 同一份：已标需复核的（``marks``，含仍有残留的）、另有复核记录不进记忆库的不交；语言对怎么定、一段文字在文件里出现几次
+    Excel、Word 同一份：已标需复核的（``marks``，含仍有残留的）、复查后才采用的、写最后一版的不交；语言对怎么定、一段文字在文件里出现几次
     （Excel 数格子，Word 数段落位置）是格式的事。
     """
     shell = job.shell
-    skip = {*shell.kept_out_of_memory(), *job.marks}
+    skip = _reviewed_sources(job) | set(job.marks)
     job.term_session.auto_save_short_words(
         shell.engine,
         {text: job.translations.get(text, "") for text in job.misses if text not in skip},

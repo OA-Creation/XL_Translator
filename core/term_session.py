@@ -47,6 +47,7 @@ from core.document_terms import (
 )
 from core.key_info_check import FixedNameIndex, KeyInfoIssue, find_key_info_issues, review_detail
 from core.term_engine import TermAwareEngine, TermRunStats
+from core.tm_hygiene import sanitize_tm_pairs
 from core.tm_terms import (
     USAGE_ALWAYS,
     USAGE_DOCUMENT,
@@ -807,6 +808,9 @@ class TaskTermSession:
             if not pair:
                 continue
             picked.append((text, translation, pair))
+        # 残留体检排在质量自愈之前，自愈重译可能又带回原文：入库前和整句一样再拦一道（R9.2），只拦不改。
+        rejected = dict(sanitize_tm_pairs([item[:2] for item in picked], target_lang=self.target_lang).rejected)
+        picked = [item for item in picked if item[0] not in rejected]
         if not picked:
             return
         counts = counts or {}
