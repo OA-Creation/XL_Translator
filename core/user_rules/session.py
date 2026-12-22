@@ -113,6 +113,8 @@ class RuleSession:
     flagged: dict[str, str] = field(default_factory=dict)
     #: 自己做复查重译的格式（Word）：最近一稿没过的原文 → 没过的规则；后来过了就删掉。
     pending: dict[str, tuple[_Live, ...]] = field(default_factory=dict)
+    #: 不区分大小写的规则遮过的片段：在相关文字里找同一片段时也不区分大小写。
+    _any_case: set[str] = field(default_factory=set, repr=False)
 
     # ── 建 ──
 
@@ -304,6 +306,9 @@ class RuleSession:
             fragments.append(text[start:end])
             out.append(TOKEN_FORMAT.format(len(fragments)))
             cursor = end
+            if item is not None and item.pattern.flags & re.IGNORECASE:
+                with self._lock:
+                    self._any_case.add(fragments[-1])
             if count_hits and item is not None:
                 self._hit(item)
         out.append(text[cursor:])
@@ -314,16 +319,17 @@ class RuleSession:
 
         Every literal occurrence of a source fragment is masked even when the
         rule that found it depends on surrounding text the related field does
-        not have. Each gets the source marker for the same fragment. An extra
-        value (or a literal marker the source does not have) gets an
-        out-of-range marker: see :meth:`has_extra_markers`.
+        not have, ignoring case only if that rule does. Each gets the source
+        marker for the same fragment. An extra value (or a literal marker the
+        source does not have) gets an out-of-range marker: see :meth:`mask_draft`.
         """
         markers = [(m.start(), m.end()) for m in TOKEN_RE.finditer(text)]
         found: list[tuple[int, int]] = []
         for fragment in set(fragments):
             left = r"(?<![A-Za-z0-9])" if re.match(r"[A-Za-z0-9]", fragment) else ""
             right = r"(?![A-Za-z0-9])" if re.search(r"[A-Za-z0-9]$", fragment) else ""
-            pattern = re.compile(left + re.escape(fragment) + right, re.IGNORECASE)
+            flags = re.IGNORECASE if fragment in self._any_case else 0
+            pattern = re.compile(left + re.escape(fragment) + right, flags)
             found.extend(m.span() for m in pattern.finditer(text))
         found.extend((start, end) for start, end, _ in self._protection_spans(text, markers))
         chosen = list(markers)
@@ -353,10 +359,12 @@ class RuleSession:
         out.append(text[cursor:])
         return "".join(out)
 
-    @staticmethod
-    def has_extra_markers(masked: str, fragments: list[str]) -> bool:
-        """Whether a field masked by :meth:`mask_related` holds a value the source does not."""
-        return any(not 1 <= int(m.group(1)) <= len(fragments) for m in TOKEN_RE.finditer(masked))
+    def mask_draft(self, draft: str, fragments: list[str]) -> tuple[str | None, list[str]]:
+        """遮好的上一稿；有对不上原文的受保护内容时不能送，返回 (None, 上一稿里的受保护片段)，改为不带上一稿重译。"""
+        masked = self.mask_related(draft, fragments)
+        if all(1 <= int(m.group(1)) <= len(fragments) for m in TOKEN_RE.finditer(masked)):
+            return masked, []
+        return None, self.mask(draft, count_hits=False)[1]
 
     def redact(self, text: str, fragments: list[str] | None = None) -> str:
         """给只供参考的文字（前后文、文档说明、批量里的附加要求）：受保护片段换成「…」。
@@ -365,8 +373,10 @@ class RuleSession:
         """
         return TOKEN_RE.sub("…", self.mask_related(text, fragments or self.mask(text, count_hits=False)[1]))
 
-    def scrub(self, text: str, fragments: list[str]) -> str:
-        """和原文对得上的保留同一个标记，对不上的换成「…」。"""
+    def scrub(self, text: str, fragments: list[str], extra: list[str] | None = None) -> str:
+        """和原文对得上的保留同一个标记，对不上的（含 ``extra`` 里的片段）换成「…」。"""
+        if extra:
+            text = self.redact(text, extra)
         masked = self.mask_related(text, fragments)
         return TOKEN_RE.sub(lambda m: m.group(0) if 1 <= int(m.group(1)) <= len(fragments) else "…", masked)
 

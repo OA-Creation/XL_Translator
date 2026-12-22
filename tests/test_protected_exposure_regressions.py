@@ -26,7 +26,7 @@ from core.user_rules.model import (
     Pack,
     Rule,
 )
-from core.user_rules.session import RuleEngine, RuleSession, activate, deactivate
+from core.user_rules.session import PROTECT_HINT, RuleEngine, RuleSession, activate, deactivate
 from settings import AppSettings
 from tests import test_pdf_reflow_core as reflow
 
@@ -650,17 +650,21 @@ def _protect(value: str, *, mode: str = MODE_CONTAINS, extra: list[Rule] | None 
     return RuleSession.build([Pack(name="test", rules=[rule, *(extra or [])])], target_lang="fr", surface="pdf")
 
 
-def test_qa_skips_a_draft_holding_a_protected_value_the_source_lacks() -> None:
+def test_qa_retries_without_a_draft_holding_a_protected_value_the_source_lacks() -> None:
     rules = _protect("ACME France")
-    engine = _RecordingEngine("Livré par ⟦R1⟧ avec 2 mm x 3 mm")
+    engine = _RecordingEngine("Livré par ACME Allemagne avec 2 mm x 3 mm")
     source = "Wird von ACME Frankreich geliefert mit 2 mm x 3 mm"
     result = self_heal_deterministic_qa(
         {source: "Livré par ACME France avec 2 mm x 2 mm"},
         target_lang="fr", source_lang="de", engine=engine, max_attempts=1, user_rules=rules,
     )
-    assert engine.calls == []
-    assert result.fixed == {}
-    assert source in result.flagged
+    # 上一稿不送（里面有原文对不上的受保护内容），但照样从原文重译。
+    [(sent, prompt)] = engine.calls
+    assert sent == [source]
+    assert "ACME France" not in prompt
+    assert "上一版译文：" not in prompt
+    assert "⟦R" not in prompt
+    assert result.fixed == {source: "Livré par ACME Allemagne avec 2 mm x 3 mm"}
 
 
 def test_reply_with_a_marker_the_source_never_had_is_rejected() -> None:
@@ -742,3 +746,134 @@ def test_qa_retry_keeps_a_requirement_that_matches_protected_words() -> None:
         target_lang="fr", source_lang="en", translate_fn=translate_fn, max_attempts=1, user_rules=rules,
     )
     assert "Use formal French." in seen[0]
+
+
+def _review(engine) -> _ReviewContext:
+    return _ReviewContext(
+        engine=engine, system_prompt="SYSTEM", api_scheduler=None, should_stop=None, error_callback=None,
+        rounds=1, concurrency=1, extra_check=None, reason_lang="en", context_label="test",
+    )
+
+
+def _retranslate(rules: RuleSession, engine, source: str, previous: str, reason: str) -> str | None:
+    token = activate(rules)
+    try:
+        return _retranslate_one(
+            source, previous, reason, review=_review(engine), target_lang="en", source_lang="zh"
+        )
+    finally:
+        deactivate(token)
+
+
+def test_quality_retry_does_not_take_the_word_it_for_the_protected_name() -> None:
+    engine = _RecordingEngine("The ⟦R1⟧ system must be earthed and it must be de-energised")
+    result = _retranslate(
+        _protect("IT"), engine,
+        "IT系统必须接地，且它必须断电", "The IT system must be grounded and it must be off", "wrong term",
+    )
+    assert result == "The IT system must be earthed and it must be de-energised"
+    [(sent, prompt)] = engine.calls
+    assert sent == ["⟦R1⟧系统必须接地，且它必须断电"]
+    assert "上一稿译文：The ⟦R1⟧ system must be grounded and it must be off" in prompt
+
+
+def test_qa_does_not_take_the_word_it_for_the_protected_name() -> None:
+    source = "IT系统接地 2 mm，且它必须断电"
+    engine = _RecordingEngine("The ⟦R1⟧ system is grounded 2 mm and it must be off")
+    result = self_heal_deterministic_qa(
+        {source: "The IT system is grounded 3 mm and it must be off"},
+        target_lang="en", source_lang="zh", engine=engine, max_attempts=1, user_rules=_protect("IT"),
+    )
+    assert result.fixed == {source: "The IT system is grounded 2 mm and it must be off"}
+    assert "上一版译文：The ⟦R1⟧ system is grounded 3 mm and it must be off" in engine.calls[0][1]
+
+
+def test_quality_retry_translates_an_echoed_source_with_a_repeated_protected_number() -> None:
+    engine = _RecordingEngine("Model ⟦R1⟧ length 2 mm stainless steel")
+    source = "型号2 长度 2 mm 不锈钢"
+    result = _retranslate(_protect(r"(?<=型号)\d+", mode=MODE_REGEX), engine, source, source, "still Chinese")
+    assert result == "Model 2 length 2 mm stainless steel"
+    [(sent, prompt)] = engine.calls
+    assert sent == ["型号⟦R1⟧ 长度 2 mm 不锈钢"]
+    assert "【重译要求】" in prompt and "译文：" not in prompt
+    assert "still Chinese" in prompt
+
+
+def test_qa_retries_without_the_draft_when_a_protected_number_repeats() -> None:
+    source = "型号2 长度 2 mm"
+    engine = _RecordingEngine("Model ⟦R1⟧ length 2 mm")
+    result = self_heal_deterministic_qa(
+        {source: "Model 2 length 2 inch"},
+        target_lang="en", source_lang="zh", engine=engine, max_attempts=1,
+        user_rules=_protect(r"(?<=型号)\d+", mode=MODE_REGEX),
+    )
+    assert result.fixed == {source: "Model 2 length 2 mm"}
+    assert "上一版译文：" not in engine.calls[0][1]
+
+
+def test_quality_retry_survives_a_protected_name_inside_a_longer_word() -> None:
+    engine = _RecordingEngine("⟦R1⟧ pipe per the standard")
+    result = _retranslate(_protect("PE"), engine, "PE管按规范", "PE pipe per SPEC", "wrong term")
+    assert result == "PE pipe per the standard"
+    assert "SPEC" not in engine.calls[0][1]
+
+
+def test_dropped_draft_values_do_not_come_back_through_the_review_reason() -> None:
+    rules = _protect(r"(?<=Client : )\S+", mode=MODE_REGEX)
+    engine = _RecordingEngine("Client: Zhang San, equipment 2 mm")
+    _retranslate(rules, engine, "客户 设备 2 mm", "Client : Dupont equipment", "Dupont is not in the source")
+    assert len(engine.calls) == 1
+    assert "Dupont" not in engine.calls[0][1]
+
+
+def test_literal_matching_follows_the_case_setting_of_the_rule() -> None:
+    def session(ignore_case: bool) -> RuleSession:
+        # 只在「型号：」后面才命中，正文里别处的同一个词只能靠片段本身去找。
+        rule = Rule(
+            name="model", kind=KIND_PROTECT, match=Match(MODE_REGEX, r"(?<=型号：)[A-Z]+", ignore_case=ignore_case)
+        )
+        return RuleSession.build([Pack(name="test", rules=[rule])], target_lang="en", surface="pdf")
+
+    exact, loose = session(False), session(True)
+    for rules, expected in ((exact, "Model ⟦R1⟧ and cat"), (loose, "Model ⟦R1⟧ and ⟦R2⟧")):
+        fragments = rules.mask("型号：CAT")[1]
+        assert rules.mask_related("Model CAT and cat", fragments) == expected
+
+
+def test_requirement_line_keeps_an_ordinary_word_that_differs_only_in_case() -> None:
+    require = Rule(
+        name="tone", kind=KIND_REQUIRE, match=Match(MODE_CONTAINS, "系统"), requirement="Keep it formal"
+    )
+    rules = _protect("IT", extra=[require])
+    engine = _RecordingEngine("⟦R1⟧ system")
+    RuleEngine(engine, rules).translate_batch(["IT系统"], "en", "SYSTEM")
+    RuleEngine(engine, rules).translate_batch(["IT系统", "IT系统二"], "en", "SYSTEM")
+    assert all("- Keep it formal" in prompt for _sent, prompt in engine.calls)
+
+
+def test_qa_tells_a_raw_engine_to_keep_the_markers() -> None:
+    engine = _RecordingEngine("⟦R1⟧ équipement 2 mm")
+    for source, draft, hinted in (
+        ("ACME Corp equipment 2 mm", "ACME Corp équipement 3 mm", True),
+        ("equipment 2 mm", "équipement 3 mm", False),
+    ):
+        engine.calls.clear()
+        self_heal_deterministic_qa(
+            {source: draft}, target_lang="fr", source_lang="en", engine=engine, max_attempts=1, user_rules=_session()
+        )
+        assert (PROTECT_HINT in engine.calls[0][1]) is hinted
+
+
+def test_known_translation_of_a_header_is_kept_and_masked() -> None:
+    rules = _protect(r"(?<=客户：)\S+", mode=MODE_REGEX)
+    header = "客户：张三丰"
+    token = activate(rules)
+    try:
+        pack = ContextPack()
+        pack.note("待检修", header=header)
+        pack.learn({header: "Client : 张三丰"})
+        block = pack.block(["待检修"])
+    finally:
+        deactivate(token)
+    assert "客户：…（已定译文：Client : …）" in block
+    assert "张三丰" not in block

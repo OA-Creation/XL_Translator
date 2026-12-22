@@ -40,7 +40,7 @@ from core.translation_core.qa_checks import (
     check_text,
     qa_problem_summary as qa_problem_summary,
 )
-from core.user_rules.session import RuleSession
+from core.user_rules.session import PROTECT_HINT, RuleSession
 from core.user_rules.session import current as current_rules
 
 CODE_NUMERIC_DECIMAL = "numeric_decimal_mismatch"
@@ -182,10 +182,16 @@ def deterministic_qa_issues(
     return check_text(source, translation, check_numbers=_check_numbers_and_decimals)
 
 
-def build_qa_correction_prompt(base_prompt: str, previous: str, issues: Iterable[QaIssue]) -> str:
-    """构造带明确确定性纠错要求的自愈重译提示词。"""
+def build_qa_correction_prompt(base_prompt: str, previous: str | None, issues: Iterable[QaIssue]) -> str:
+    """构造带明确确定性纠错要求的自愈重译提示词。``previous`` 为 None：上一版不能送，按原文重新翻译。"""
     items = list(issues)
     hints = "\n".join(f"- {issue.hint}" for issue in items if issue.hint)
+    if previous is None:
+        return (
+            f"{base_prompt}\n\n"
+            "【自动质检纠错要求】上一次的译文未通过确定性质量校验，请按原文重新完整翻译，避免以下具体问题，"
+            f"不要输出任何解释：\n{hints}"
+        )
     return (
         f"{base_prompt}\n\n"
         "【自动质检纠错要求】上一版译文未通过确定性质量校验，请以上一版译文为基础，仅修正以下具体问题并输出完整译文，"
@@ -244,11 +250,13 @@ def self_heal_deterministic_qa(
             for round_no in range(1, rounds + 1):
                 if should_stop is not None and should_stop():
                     break
-                previous = rules.mask_related(candidate, source_fragments) if rules is not None else candidate
-                if rules is not None and rules.has_extra_markers(previous, source_fragments):
-                    # 上一稿里有原文对不上的受保护内容：送出去会外露，遮了又换不回，保留原稿标需复核。
-                    logger.debug("[QA 自愈] 上一稿无法安全遮住受保护内容，不重译")
-                    break
+                previous: str | None = candidate
+                draft_fragments: list[str] = []
+                if rules is not None:
+                    previous, draft_fragments = rules.mask_draft(candidate, source_fragments)
+                    if previous is None:
+                        # 上一稿里有原文对不上的受保护内容：送出去会外露，遮了又换不回，不带上一稿重译。
+                        logger.debug("[QA 自愈] 上一稿无法安全遮住受保护内容，不带上一稿重译")
                 prompt_issues = remaining
                 if rules is not None:
                     safe_hints = {
@@ -259,13 +267,14 @@ def self_heal_deterministic_qa(
                     }
                     prompt_issues = []
                     for issue in remaining:
-                        if rules.contains_protected_piece(issue.hint, source_fragments):
+                        if rules.contains_protected_piece(issue.hint, [*source_fragments, *draft_fragments]):
                             hint = safe_hints.get(issue.code, "请修正这一项质量问题并保留所有受保护片段。")
                         else:
-                            hint = rules.scrub(issue.hint, source_fragments)
+                            hint = rules.scrub(issue.hint, source_fragments, draft_fragments)
                         prompt_issues.append(QaIssue(issue.code, issue.message, hint))
                 prompt = build_qa_correction_prompt(system_prompt, previous, prompt_issues)
                 if rules is not None and source_fragments:
+                    prompt += f"\n- {PROTECT_HINT}"
                     # 送出去的是遮过的原文，按原文词语命中的「附加要求」在这里补上。
                     seen = rules.requirements_for([masked_source])
                     missed = [line for line in rules.requirements_for([source]) if line not in seen]
@@ -281,7 +290,7 @@ def self_heal_deterministic_qa(
                     source_text: str = source,
                     request_source: str = masked_source,
                     source_markers: list[str] = source_fragments,
-                    previous_text: str = previous,
+                    previous_text: str = previous or "",
                 ) -> str | None:
                     if request_engine is not None:
                         out = request_engine.translate_batch(

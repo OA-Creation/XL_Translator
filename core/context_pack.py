@@ -173,6 +173,7 @@ class UnitFacts:
     label: str | None = None  # 表单：左边紧挨的文字
     neighbours: bool = True  # 前后文对它有没有意义（把握高的表格不带前后几格，表头更有用）
     skeleton: bool = False  # 标题、表头、表名
+    header_source: str = ""  # 列表头遮住受保护片段之前的文字，只用来查已定译文，不进请求
     cross_blocks: bool = True  # 前后文能不能取到同一上级下相邻的块（一张表格区的格子不能）
 
     def merge(self, *, place, header, row, near_top, near_left, label, neighbours, skeleton, cross_blocks) -> None:
@@ -301,6 +302,10 @@ class ContextPack:
         safe_label = self._protect(label) if label is not None else None
         clean = tuple(clip_head(part, PART_LIMIT) for part in safe_place if _flat(part))
         facts = self._facts.setdefault(text, UnitFacts())
+        header_source = _flat(header)
+        if facts.count and facts.header_source != header_source:
+            header_source = ""  # 遮住后看着一样、其实不是同一个表头：不附译文
+        facts.header_source = header_source
         facts.merge(
             place=clean or None,
             header=_flat(safe_header) or None,
@@ -409,7 +414,11 @@ class ContextPack:
         known = self._known.get(text)
         if not known:
             return ""
-        return f"（已定译文：{clip_head(self._protect(known), KNOWN_LIMIT)}）"
+        rules = current_rules()
+        if rules is not None:
+            # 靠上下文才命中的片段在译文里规则认不出来：按原文里的片段去遮。
+            known = rules.redact(known, rules.mask(text, count_hits=False)[1])
+        return f"（已定译文：{clip_head(known, KNOWN_LIMIT)}）"
 
     @staticmethod
     def _protect(text: object) -> str:
@@ -490,16 +499,16 @@ class ContextPack:
         lines: list[str] = []
         pairs = [(source, item) for source, item in zip(sources, facts) if item is not None]
         headed = [(source, item) for source, item in pairs if item.header]
-        headers = {item.header for _source, item in headed}
+        headers = {(item.header, item.header_source) for _source, item in headed}
         # 「本批所在的列」只在整批都在这一列时说；有的条没有表头（旁边另一张小表、表外的字）时
         # 逐条说，免得模型把「合」也当成「备注」列里的字（2026-12-03 尺子：合 → Conforme）。
         whole = len(headed) == len(sources)
         if headed and len(headers) == 1 and whole:
-            only = next(iter(headers))
-            lines.append(f"本批所在的列：{clip_head(only, 60)}{self._with_known(only or '')}")
+            only, only_source = next(iter(headers))
+            lines.append(f"本批所在的列：{clip_head(only, 60)}{self._with_known(only_source)}")
         elif headed:
             entries = [
-                f"{self._quote(source)} → {clip_head(item.header, 40)}{self._with_known(item.header or '')}"
+                f"{self._quote(source)} → {clip_head(item.header, 40)}{self._with_known(item.header_source)}"
                 for source, item in headed
             ]
             lines.append("各条所在的列：" + "；".join(entries))
