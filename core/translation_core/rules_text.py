@@ -19,7 +19,7 @@ from loguru import logger
 from core import typography_step
 from core.aligned_quality_steps import ServiceQualitySteps, residual_reason
 from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
-from core.context_pack import ContextPack, with_context_note
+from core.context_pack import CONTEXT_NOTE, ContextPack
 from core.document_profile import append_profile, is_context_sensitive
 from core.internal_switches import FILE_ADAPTER_BLOCKS, FILE_CONTEXT_PACK, is_enabled
 from core.key_info_check import review_detail
@@ -63,6 +63,7 @@ from core.translation_core.wording import (
 from core.translation_coverage import looks_like_source_text
 from core.translation_filter import is_standalone_literal
 from core.unit_order import UnitOrder
+from core.user_rules.model import KIND_KEEP, KIND_PROTECT, MODE_REGEX, RuleError, compile_match
 from core.user_rules.session import MAX_SCAN_CHARS, RuleEngine, RuleSession
 from core.user_rules.session import current as current_rules
 from engines.base_engine import engine_supports_chat
@@ -238,23 +239,101 @@ def _adapter_context_blocks(job: FileJob) -> bool:
     )
 
 
+def _continuous_flow(job: FileJob) -> bool:
+    # Text and Markdown blocks are paragraphs of one document, not separate places.
+    return _adapter_context_blocks(job) and all(
+        unit.parent == "flow" for unit in job.units if unit.id in job.sent
+    )
+
+
 def review_neighbours(job: FileJob) -> None:
     """R3.2：复查时带前后各 3 条原文（与 Word 同一个取法），按文件里的先后取。
 
     格式给了块（协议第 2 版的 ``TextUnit.block``：一页幻灯片、一节）时只在同一块里取，
     别的幻灯片上的字不当前后文。没给块就是整个文件一块，和以前一样。
-    开关启用的第一版适配器块经过安全筛选，只提供可靠同块邻文。
+    开关启用的第一版适配器块经过安全筛选，只提供可靠同块邻文。连续正文（文本、Markdown）
+    的段落不是互相隔开的地方，复查邻文和开关关闭时一样。
     """
-    if _adapter_context_blocks(job):
+    flow = _continuous_flow(job)
+    if _adapter_context_blocks(job) and not flow:
         pack = _same_block_context(job, with_translations=False)
         if pack is not None:
             job.review_contexts = pack.review_contexts(job.texts)
             return
-    job.review_contexts = contexts_by_block(job.texts, sent_blocks(job.units, job.sent))
+    job.review_contexts = contexts_by_block(job.texts, {} if flow else sent_blocks(job.units, job.sent))
 
 
 _CONTEXT_PUNCTUATION = frozenset(".,!?;:'\"-()\u3002\uff0c\uff01\uff1f\uff1b\uff1a\u3001\u2018\u2019\u201c\u201d\uff08\uff09\u2026\u2013\u2014")
 _CONTEXT_CODE = re.compile(r"[A-Z]{2}|[-–—():：（）]|\.(?=\S)")
+
+
+_INVISIBLE_FILLERS = "\u115f\u1160\u3164\uffa0"
+#: Office autocorrect turns a typed apostrophe into one of these.
+_APOSTROPHES = str.maketrans(dict.fromkeys("\u2018\u2019\u02bc", "'"))
+
+
+def _invisible(char: str) -> bool:
+    """Characters that can split a word without showing: format and control characters,
+    Hangul fillers, the blank Braille pattern, CGJ and variation selectors, tags."""
+    if char.isspace():
+        return False  # line breaks, tabs and every space are whitespace: see :func:`_one_line`
+    return (category(char) in {"Cc", "Cf"} or char in _INVISIBLE_FILLERS or char in "\u034f\u2065\u2800\ufffc"
+            or "\u17b4" <= char <= "\u17b5" or "\u180b" <= char <= "\u180f" or "\ufe00" <= char <= "\ufe0f"
+            or "\ufff0" <= char <= "\ufff8" or "\U000e0000" <= char <= "\U000e0fff")
+
+
+def _bare(text: str) -> str:
+    """Compatibility forms folded, accents and invisible characters removed."""
+    # Decompose before stripping marks. This splits Hangul into jamo: see :func:`_composed`.
+    return "".join(
+        char for char in normalize("NFD", normalize("NFKC", text))
+        if not category(char).startswith("M") and not _invisible(char)
+    ).translate(_APOSTROPHES)
+
+
+def _composed(text: str) -> str:
+    """Like :func:`_bare` but keeping accents, composed: one Hangul syllable stays one character."""
+    visible = "".join(char for char in normalize("NFKC", text) if not _invisible(char))
+    return normalize("NFC", visible).translate(_APOSTROPHES)
+
+
+def _one_line(text: str) -> str:
+    # The context pack collapses whitespace before sending, so match the text that way too.
+    return " ".join(text.split())
+
+
+def _no_space(text: str) -> str:
+    # Chinese and Japanese need no spaces, so a line break or space inside a word hides it.
+    return "".join(text.split())
+
+
+#: One spelling each, applied alike to the keep/protect rules and to the text.
+_SPELLINGS: tuple[Callable[[str], str], ...] = tuple(
+    (lambda text, fold=fold, space=space: space(fold(text)))
+    for fold in (_composed, _bare) for space in (_one_line, _no_space)
+)
+
+
+def _respelled_rules(rules: RuleSession, spell: Callable[[str], str]) -> RuleSession:
+    """Copies of the keep and protect rules that match text passed through ``spell``."""
+    copies = []
+    for item in rules.rules:
+        if item.rule.kind not in (KIND_KEEP, KIND_PROTECT):
+            continue
+        match = item.rule.match
+        pattern = item.pattern
+        try:
+            if match.mode == MODE_REGEX:
+                # Only rewrite non-ASCII literals; NFKC on the whole source could create syntax.
+                source = "".join(char if char.isascii() else re.escape(spell(char)) for char in pattern.pattern)
+            else:
+                source = compile_match(replace(match, value=spell(match.value))).pattern
+            pattern = re.compile(source, pattern.flags)
+        except (RuleError, re.error) as exc:
+            # E.g. an accented letter range. The original pattern still runs on the respelled text.
+            logger.debug(f"上下文：一条规则无法改写法匹配，按原写法匹配（{type(exc).__name__}）")
+        copies.append(replace(item, pattern=pattern, seconds=0.0))
+    return RuleSession(copies)
 
 
 def _safe_context_text(value: object) -> bool:
@@ -263,12 +342,7 @@ def _safe_context_text(value: object) -> bool:
     # Only the detector sees folded width and IDNA dots. Check the original as well:
     # NFKC turns superscript/subscript letters (e.g. xⁿ) into ordinary letters.
     folded = normalize("NFKC", text)
-    # Decompose accents before stripping marks (including CGJ and variation selectors).
-    # Format controls and the four default-ignorable Hangul fillers can also split a code.
-    probe = "".join(
-        char for char in normalize("NFD", folded)
-        if not category(char).startswith(("M", "Cf")) and char not in "\u115f\u1160\u3164\uffa0"
-    )
+    probe = _bare(text)
     if not probe or _CONTEXT_CODE.search(probe.replace("。", ".")) or folded != normalize("NFC", text):
         return False
     return bool(text) and all(
@@ -279,7 +353,7 @@ def _safe_context_text(value: object) -> bool:
     )
 
 
-def _context_allowed(text: str, rules: RuleSession | None) -> bool:
+def _context_allowed(text: str, rules: RuleSession | None, respelled: Sequence[RuleSession]) -> bool:
     if rules:
         if len(text) > MAX_SCAN_CHARS or any(item.disabled for item in rules.rules):
             return False
@@ -291,10 +365,19 @@ def _context_allowed(text: str, rules: RuleSession | None) -> bool:
         text, fragments = rules.mask(text)
         if fragments or any(item.disabled for item in rules.rules):
             return False
+    for session, spell in zip(respelled, _SPELLINGS):
+        probe = spell(text)
+        if len(probe) > MAX_SCAN_CHARS or session.split_kept([probe])[1] or session.mask(probe)[1]:
+            return False
+        if any(item.disabled for item in session.rules):
+            return False
     return _safe_context_text(text)
 
 
 class _FileContextPack(ContextPack):
+    # The explanation travels only with requests that really carry context.
+    batch_note = CONTEXT_NOTE
+
     def block(self, texts: Sequence[str]) -> str:
         # Batch boundaries stay unchanged. A batch spanning multiple blocks has no shared context.
         places = [self._order.place(text) for text in texts]
@@ -317,6 +400,7 @@ def _same_block_context(job: FileJob, *, with_translations: bool) -> _FileContex
     counts = Counter(job.sent.values())
     active = current_rules()
     rules = RuleSession([replace(item, seconds=0.0) for item in active.rules]) if active else None
+    respelled = [_respelled_rules(active, spell) for spell in _SPELLINGS] if active else []
     safe_by_text: dict[str, bool] = {}
     previous = None
     run = 0
@@ -332,7 +416,7 @@ def _same_block_context(job: FileJob, *, with_translations: bool) -> _FileContex
         masked, fragments = mask_protected(unit.text, unit.protected)
         safe = (
             counts[text] == 1 and not unit.locked and not fragments and not unit.protected
-            and masked == text and _context_allowed(masked, rules)
+            and masked == text and _context_allowed(masked, rules, respelled)
         )
         safe_by_text[text] = safe
         if not safe:
@@ -354,7 +438,7 @@ def _same_block_context(job: FileJob, *, with_translations: bool) -> _FileContex
             source_text, translation_text = str(source or ""), str(translation or "")
             if (
                 safe_by_text.get(source_text, False)
-                and _context_allowed(translation_text, rules)
+                and _context_allowed(translation_text, rules, respelled)
             ):
                 known[source_text] = translation_text
     pack.learn(known)
@@ -374,9 +458,8 @@ def file_context_pack(job: FileJob) -> None:
     if pack is None:
         return
     job.context_pack = pack
-    job.review_contexts = pack.review_contexts(job.texts)
-    if job.review_contexts:
-        job.prompt = with_context_note(job.prompt)
+    if not _continuous_flow(job):
+        job.review_contexts = pack.review_contexts(job.texts)
 
 
 # ── ⑤ 收下模型译文前 ───────────────────────────────────────────────────────

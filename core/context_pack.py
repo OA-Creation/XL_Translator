@@ -249,6 +249,9 @@ class ContextPack:
     """一个任务的上下文包。先由 ``core.unit_order`` 登记每处文字（:meth:`note`），
     任务里用 :meth:`wrap` 包住引擎，每批请求自动带上「本批的前后文」。"""
 
+    #: 随每批前后文一起发的说明。整个任务都有前后文的格式把它放在固定段（:func:`with_context_note`），这里留空。
+    batch_note = ""
+
     def __init__(self, level: int | None = None, *, skeleton_first: bool | None = None) -> None:
         self.level = LEVEL_FULL if level is None else int(level)
         self.skeleton_first = skeleton_enabled() if skeleton_first is None else bool(skeleton_first)
@@ -671,6 +674,8 @@ class ContextEngine:
         block = self.pack.block(list(texts))
         if not block:
             return system_prompt, False
+        if self.pack.batch_note:
+            block = f"{self.pack.batch_note}\n{block}"
         return append_batch_block(system_prompt, block), True
 
     def _call(self, method: Callable, texts, target_lang, system_prompt, source_lang):

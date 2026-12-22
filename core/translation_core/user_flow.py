@@ -411,9 +411,9 @@ def cell(step: Step, column: Column) -> Cell:
     if not active:
         return NO
     if "R3.2" in step.ids and column.key == "file" and is_enabled(FILE_ADAPTER_BLOCKS):
-        return T("PPT 同文本框或文本明确分段时限同块，缺块及字幕不变",
-                 "Limited to slide text frames or explicit text paragraphs when available. Subtitles unchanged",
-                 "Limité au cadre de texte ou au paragraphe explicite, si disponible. Sous-titres inchangés")
+        return T("PPT 限同一文本框或图表，文本和字幕不变",
+                 "Slides: limited to the same text frame or chart. Text files and subtitles unchanged",
+                 "Diapositives : même cadre de texte ou graphique. Fichiers texte et sous-titres inchangés")
     if column.key in step.conditions:
         return step.conditions[column.key]
     if any(rule.when.modes is None or len(rule.when.modes) > 1 for rule in active):

@@ -256,7 +256,7 @@ def test_safe_multilingual_prose_and_memory_remain_in_the_volatile_prompt() -> N
     engine = SimpleNamespace(translate_batch=lambda texts, target, prompt, source_lang: captured.append(prompt))
     job.context_pack.wrap(engine).translate_batch(["Check the beams."], "zh", job.prompt)
     stable, volatile = split_system(captured[0])
-    assert CONTEXT_NOTE in stable
+    assert CONTEXT_NOTE in volatile and CONTEXT_NOTE not in stable
     assert "Check the anchors." not in stable
     assert "Check the anchors." in volatile and "检查锚固。" in volatile
     assert not job.context_pack.skeleton_first
@@ -380,7 +380,8 @@ def test_unsafe_source_and_memory_are_absent_from_fake_requests_and_review(unsaf
             assert near in context
             assert far not in context
             assert unsafe not in context
-            assert "已定译文" not in context
+            # The note names 「已定译文」; an attached translation is written as below.
+            assert "（已定译文：" not in context
 
 
 @pytest.mark.parametrize("value", [
