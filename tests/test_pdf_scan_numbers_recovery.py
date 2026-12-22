@@ -9,7 +9,7 @@ import pytest
 
 from core.review_edit import number_choices as choices
 from core.review_edit import number_redraw, store
-from core.review_edit.store import task_dir
+from core.review_edit.store import delivered_path, task_dir
 from tests import test_pdf_scan_numbers_redraw as redraw
 from tests.test_pdf_scan_numbers_redraw import (
     FILE, PAGE, TASK, URL, choose, numbers_page, wait,
@@ -24,6 +24,25 @@ def confirm(api, task, images):
     assert response.status_code == 200
     wait(task)
     return numbers_page(api)
+
+
+def with_word(task, record, *, delivered=True):
+    """The whole file went through Word once; the working copy has changed since the delivery."""
+    runner = task.runner
+    runner._outputs.bind(delivered_path(TASK))
+    runner._settings.pdf.also_save_word = True
+    working = runner._process_work_dir / "segment.docx"
+    working.write_bytes(b"old word")
+    # No page points at this segment, so the PDF is still put together from the page images.
+    record.word_segments = [{"segment": 99, "status": "done", "docx_path": str(working), "first_page": 1, "last_page": 2}]
+    runner._document_kinds[str(runner._prepared_files[0].item.path)] = SimpleNamespace(pages=[])
+    if delivered:
+        runner._save_word_copy(record, runner._prepared_files[0])
+        assert record.translated_docx_path
+    working.write_bytes(b"new word")
+    if runner._save_run_state:
+        runner._save_run_state()
+    return Path(record.translated_pdf_path).with_suffix(".docx")
 
 
 def leftovers(*roots):
@@ -89,6 +108,7 @@ def test_failure_and_interruption_outlive_the_process(completed, monkeypatch):
 @pytest.mark.parametrize("restoring", [False, True])
 def test_kill_at_any_file_change_is_all_or_nothing(completed, tmp_path, tmp_path_factory, monkeypatch, restoring):
     api, task, images, record = completed
+    word = with_word(task, record)
     choose(api)
     begin = choices.Changes.begin
     armed = [False]
@@ -142,8 +162,8 @@ def test_kill_at_any_file_change_is_all_or_nothing(completed, tmp_path, tmp_path
     after_files = {p: p.read_bytes() for root in roots for p in root.rglob("*") if p.is_file()}
     entry_after = choices._load(TASK)["pages"][1]
     delivered = [p for p in before_files.keys() | after_files.keys()
-                 if p.suffix in {".pdf", ".png"} and before_files.get(p) != after_files.get(p)]
-    assert len(delivered) >= 3 and len(kills) > 6
+                 if p.suffix in {".pdf", ".png", ".docx"} and before_files.get(p) != after_files.get(p)]
+    assert len(delivered) >= 3 and len(kills) > 6 and (restoring or word in delivered)
 
     outcomes = []
     for kill in kills:

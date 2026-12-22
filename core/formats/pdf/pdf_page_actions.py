@@ -58,6 +58,8 @@ class _ScanReviews:
             self.cache.setdefault((self.key[0], int(review["source_page"])), review)
         self.before = _pit.copy.deepcopy(self.cache.get(self.key))
         self.summary = record.__dict__.get("image_review")
+        # Goes back with the file itself, which only the journal of a number page covers.
+        self.word_path = record.translated_docx_path
 
     def _install(self, review: dict | None) -> None:
         if review is None:
@@ -76,6 +78,7 @@ class _ScanReviews:
     def rollback(self) -> None:
         self._install(self.before)
         record = self.prepared.record
+        record.translated_docx_path = self.word_path
         if self.summary is None:
             record.__dict__.pop("image_review", None)
         else:
@@ -112,9 +115,9 @@ class _ScanFiles:
             raise
         self.backups[path] = backup
 
-    def outputs(self, prepared: _PreparedPdfFile) -> None:
+    def outputs(self, prepared: _PreparedPdfFile, word: Path | None) -> None:
         for path in (prepared.translated_pdf_path, prepared.compressed_pdf_path, prepared.bilingual_pdf_path,
-                     prepared.translated_image_path):
+                     prepared.translated_image_path, word):
             if path:
                 self.protect(path)
                 self.delivered.add(path)
@@ -233,10 +236,16 @@ class PdfPageActionsMixin:
         versions = {(str(record.source_path), p.page_number, p.translated_image_path)
                     for p in record.pages if p.translated_image_path}
         self.__dict__["_ocr_repaired_images"] = checked | versions
+        self._word_copy_error = ""
         try:
             self._finalize_file_record(prepared, should_assemble=True, keep_compressed_output=True)
         finally:
             self.__dict__["_ocr_repaired_images"] = checked
+        if self._word_copy_error and record.status != _pit.PDF_OUTPUT_STATE_FAILED:
+            # The PDF and its Word are delivered together: both new, or both as before.
+            raise _pit.PdfPageActionError(
+                f"附带的 Word 没能一起更新：{_pit._with_sentence_end(self._word_copy_error)}"
+                "PDF 和 Word 都保留上一版，本次改动未生效。")
 
     def _refresh_numbers(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page_number: int) -> None:
         save = getattr(self, "_save_number_pages", None)
@@ -646,7 +655,7 @@ class PdfPageActionsMixin:
                 updated = next(p for p in record.pages if p.page_number == page_number)
                 if not updated.translated_image_path or updated.placeholder:
                     raise _pit.PdfPageActionError("本页未能重新生成，已保留上一版。")
-                files.outputs(prepared)
+                files.outputs(prepared, self._replaceable_word_copy(record, prepared))
                 current = Path(page_backup.translated_image_path)
                 previous = prepared.translated_pages_dir / f"{_pit.PDF_PAGE_IMAGE_PREVIOUS_PREFIX}{current.name}"
                 candidate = Path(updated.translated_image_path)
@@ -754,7 +763,7 @@ class PdfPageActionsMixin:
         try:
             self._keep_edited_outputs(prepared)
             if tracked:
-                files.outputs(prepared)
+                files.outputs(prepared, self._replaceable_word_copy(record, prepared))
                 for path in (*self._version_paths(prepared, page), self._run_state_path):
                     if path:
                         files.protect(path)

@@ -140,6 +140,8 @@ class SavedRun:
         for page in record.pages:
             needed += [page.translated_image_path, page.previous_image_path, page.inplace_pdf_path, page.babeldoc_pdf_path]
         needed += [segment.get("pdf_path") for segment in record.word_segments if segment.get("status") == "done"]
+        if record.translated_docx_path:  # the delivered Word is made again together with the PDF
+            needed += [segment.get("docx_path") for segment in record.word_segments if segment.get("status") == "done"]
         missing = [Path(path).name for path in needed if path and not Path(path).is_file()]
         if missing:
             logger.warning(f"[PDF] 重开后不能重画，缺少过程文件：{missing[:5]}")
