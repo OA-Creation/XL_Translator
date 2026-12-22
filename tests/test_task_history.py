@@ -227,7 +227,7 @@ class TaskHistoryRecoveryTests(unittest.TestCase):
         self.assertEqual(settings_module.read_recovery_record(), {})
         self.assertEqual(TaskHistoryStore(self.path).records(), [])
         self.assertFalse(self.path.exists())
-        self.assertEqual(len(self.backups()), 1)
+        self.assertEqual(self.backups(), [])
 
     def test_data_health_reports_recovery_blocked_reason_and_dismissal(self) -> None:
         from core import maintenance
