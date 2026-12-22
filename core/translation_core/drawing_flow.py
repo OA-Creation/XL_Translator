@@ -28,6 +28,7 @@ from core.translation_core.drawing_job import DrawingJob
 from core.translation_core.hooks import DRAWING_POSITION_ORDER, DedupScope, Position
 from core.translation_core.registry import StepSheet, TaskFacts, step_sheet
 from core.translation_core.rules_text import _rule_masked
+from core.user_rules.active import ACTIVE_RULES
 
 
 def attach_resume_ledger(
@@ -133,8 +134,6 @@ class DrawingCoreFlow:
     @staticmethod
     def _fingerprint(job: DrawingJob) -> str:
         """目标语言、源语言、输出模式、术语表与用户规则；模型与文档说明不入指纹。"""
-        from core.user_rules.active import ACTIVE_RULES
-
         options = job.options
         extra_prompt = str(getattr(job.shell, "_resume_prompt", "") or "")
         glossary_json = json.dumps(sorted(job.glossary.items()), ensure_ascii=False)
@@ -199,8 +198,6 @@ class DrawingCoreFlow:
         if stop_requested is not None and stop_requested():
             held.update(text for text, value in dict(results).items() if length_anomaly(text, value))
         # 定稿按图纸里的原文记；回答按真正发出去的写法记：控制码冻结过，「我的规则」的保护片段也遮过。都记。
-        from core.user_rules.active import ACTIVE_RULES
-
         rules = ACTIVE_RULES.get()
         originals = {text for text, frozen in job.frozen_plain.items() if frozen.masked in held}
         sent = {_rule_masked(rules, text)[0] for text in held} if rules else set()
