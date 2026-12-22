@@ -29,7 +29,7 @@ _ATTRIBUTES = (
     "_word_pages", "_word_inplace_pages", "_babeldoc_pages", "_babeldoc_batches", "_babeldoc_page_batch",
     "_babeldoc_verdict_reasons", "_babeldoc_stray_rules_pages", "_assigned_pdf_outputs", "_translated_pdf_names",
     "_api_call_count", "_review_api_call_count", "_text_retry_count", "_rate_limit_reduction_count",
-    "_review_switched_off", "_busy_files",
+    "_review_switched_off", "_busy_files", "_pages_behind",
 )
 # How this task was set up. Models and connections come from the settings in force when it is reopened.
 _SETTINGS = {"pdf", "pdf_output", "source_lang", "target_lang", "custom_target_langs"}
@@ -114,9 +114,10 @@ def update(task_id: str, state: dict[str, Any] | None, change: Callable[[Any], A
     if state is None:
         return
     try:
-        held = SimpleNamespace(**{name: state["runner"][name] for name in ("_prepared_files", "_busy_files")})
+        runner = state["runner"]
+        held = SimpleNamespace(_prepared_files=runner["_prepared_files"], _pages_behind=runner.get("_pages_behind", {}))
         change(held)
-        state["runner"]["_busy_files"] = held._busy_files
+        runner["_pages_behind"] = held._pages_behind
         _write(task_id, state)
     except Exception as exc:  # noqa: BLE001 - the PDF is already written; do not keep records that disagree with it.
         logger.warning(f"[PDF] 改过译文后没能更新重画状态：{exc!r}")
