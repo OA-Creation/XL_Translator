@@ -22,6 +22,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.text_translation_service import TranslationResults
 from core.translation_core import resume_ledger
 from core.translation_core.drawing_job import DrawingJob
 from core.translation_core.hooks import DRAWING_POSITION_ORDER, DedupScope, Position
@@ -225,8 +226,6 @@ class DrawingCoreFlow:
         replay: resume_ledger.Replay | None,
         writer: resume_ledger.LedgerWriter | None,
     ) -> Any:
-        from core.text_translation_service import TranslationResults
-
         @functools.wraps(inner)
         def wrapped(texts: Sequence[str], glossary: dict[str, str], *args: Any, **kwargs: Any) -> Any:
             items = list(texts)
@@ -299,14 +298,15 @@ class DrawingCoreFlow:
                             replay.put_back(fp, text, entry)
                     raise
                 if writer is not None and isinstance(answered, Mapping):
+                    drafts = getattr(answered, "drafts", {})  # 账本记不下「需复核」，续译时重新翻
                     for text, raw in answered.items():
                         val, lang = _extract_language_pair(raw)
-                        if text in misses and val is not None and (val != text or lang):
+                        if text in misses and text not in drafts and val is not None and (val != text or lang):
                             writer.answer(fp, text, val, lang=lang, eligible=bool(getattr(raw, "tm_eligible", False)))
             merged: dict[str, Any] = {text: (entry[0], entry[2]) for text, entry in hits.items()}
             if isinstance(answered, Mapping):
                 merged.update(answered)
-            return merged
+            return TranslationResults(merged, drafts=getattr(answered, "drafts", {}))
 
         return wrapped
 

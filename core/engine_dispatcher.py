@@ -68,7 +68,7 @@ from core.numbered_batch import PartialBatchError
 from core.batch_tiers import FixedSizer, report_error, report_ok, text_feed
 from core.unit_order import UnitOrder, plan_batches
 from core.context_pack import ContextPack
-from core.user_rules.session import RuleEngine, RuleSession, current as current_rules
+from core.user_rules.session import TOKEN_RE, RuleEngine, RuleSession, current as current_rules
 from core.strong_retry import StrongRetry
 from core.surface_settings import is_extension_key, surface_setting
 from core.translation_protocol import should_apply_quality_filter
@@ -223,6 +223,8 @@ class TranslationBatchRunStats:
     # 重译轮数用完、复查仍没通过，但有一版复查看过的真正译文：原文 → 最后一条意见（含修改建议）。
     # 译文写入（results 里是这一版），调用方标需复核、意见进报告、不存进记忆库（maple 2026-12-01）。
     review_drafts: dict[str, str] = field(default_factory=dict)
+    # 改稿时上一稿或意见含受保护内容、没能完整发给模型的原文；最后采用哪一稿都记着。
+    withheld_sources: set[str] = field(default_factory=set)
     # 送去复查的条数（含后来采用、重译、退回的）。
     review_checked_count: int = 0
     # API 失败回退（译文=原文）的全量源文集合。failed_items 是限量采样，
@@ -284,6 +286,10 @@ class TranslationBatchRunStats:
     def record_review_draft(self, source_text: str, reason: str = "") -> None:
         with self._lock:
             self.review_drafts[source_text] = str(reason or "")
+
+    def record_withheld(self, source_text: str) -> None:
+        with self._lock:
+            self.withheld_sources.add(source_text)
 
     def record_review_fixed(self, source_text: str) -> None:
         with self._lock:
@@ -2246,8 +2252,13 @@ def _retranslate_one(
     target_lang: str,
     source_lang: str,
     strong: bool = False,
+    rules: RuleSession | None = None,
+    withheld: Callable[[str], None] | None = None,
 ) -> str | None:
     """带着复查历轮指出的问题单独改稿／重译一条；失败返回 None（这一条按退回处理）。
+
+    ``rules``：上一稿和意见里受保护的片段遮好再拼进提示词，没能完整带上的报给 ``withheld``。原文照旧原样
+    交给引擎，由外面包的 ``RuleEngine`` 遮和换回，前后文、「附加要求」才找得到它。交回的还带 ⟦Rn⟧ 算失败。
 
     ``strong=True``：最后一轮，换 ``review.strong`` 的模型来改（用不了时返回 None，
     调用方照旧用翻译模型改）。"""
@@ -2256,7 +2267,13 @@ def _retranslate_one(
         engine = review.strong.engine_for(review.engine) if review.strong is not None else None
         if engine is None:
             return None
-    prompt = review.system_prompt + retranslation_hint(previous, reason, source=source)
+    asked, marked = source, False
+    if rules is not None:
+        notes = [reason] if isinstance(reason, str) else reason
+        asked, previous, reason, partly, marked = rules.revision(source, previous, notes)
+        if partly and withheld is not None:
+            withheld(source)
+    prompt = review.system_prompt + retranslation_hint(previous, reason, source=asked)
     weight = _estimate_api_request_weight([source], prompt)
     try:
         with ledger_purpose("strong_retry" if strong else "revise"):
@@ -2277,7 +2294,7 @@ def _retranslate_one(
         logger.debug(f"复查后重译失败{'（强模型）' if strong else ''}：{exc!r}")
         return None
     value = (partial or {}).get(source)
-    return str(value) if value else None
+    return str(value) if value and not (marked and TOKEN_RE.search(str(value))) else None
 
 
 def _apply_quality_filter(
@@ -2359,11 +2376,13 @@ def _apply_quality_filter(
                 ),
                 retranslate=lambda s, prev, why: _retranslate_one(
                     s, prev, why, review=review, target_lang=target_lang, source_lang=source_lang,
+                    rules=rules, withheld=stats.record_withheld,
                 ),
                 max_rounds=review.rounds,
                 final_retranslate=(
                     (lambda s, prev, why: _retranslate_one(
                         s, prev, why, review=review, target_lang=target_lang, source_lang=source_lang, strong=True,
+                        rules=rules, withheld=stats.record_withheld,
                     ))
                     if review.strong is not None
                     else None
@@ -2389,6 +2408,13 @@ def _apply_quality_filter(
                 # 只是长度异常：没答上照用；判了不一致又没改成的，照用并标需复核，不恢复成原文。
                 if outcome is not None:
                     stats.record_review_draft(failure.source, outcome.reason or failure.problem)
+                continue
+            if rules is not None and outcome is not None and outcome.usable and (doubt := rules.revision_doubt(
+                failure.source, failure.translation, outcome.translation, withheld=failure.source in stats.withheld_sources,
+            )):
+                results[failure.source] = outcome.translation
+                stats.record_review_draft(failure.source, doubt)
+                note_rejected([failure.source], REASON_RULE_FAILED)
                 continue
             if outcome is None:
                 reset(failure.source, failure.problem)

@@ -225,6 +225,8 @@ def translate_mixed(
             if value and not same_text(value, text):
                 job.translations[text] = value
                 job.origins[text] = "model"
+                if text in (drafts := getattr(again, "drafts", {})):
+                    job.review_drafts[text] = drafts[text]
             elif value or not stop.is_set():
                 job.reasons[text] = REASON_MIXED_KEPT
     shell.log(

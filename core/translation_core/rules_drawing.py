@@ -178,6 +178,8 @@ def check_target_language(job: DrawingJob) -> None:
             job.translations[text] = value
             job.memory_hits.pop(text, None)
             job.glossary_hits.pop(text, None)
+            if text in fixed.drafts:
+                job.review_drafts[text] = fixed.drafts[text]
         else:
             job.quality_review[text] = (WRONG_LANGUAGE, REASON_WRONG_LANGUAGE)
 

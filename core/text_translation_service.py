@@ -310,8 +310,8 @@ class TextTranslationService:
         should_stop: Callable[[], bool] | None = None,
         error_callback: Callable[[str], None] | None = None,
         fail_if_nothing_translated: bool = False,
-    ) -> dict[str, tuple[str, str]]:
-        """程序判断不了语种的文字：翻译的同时让模型回报原文语种，返回 ``{原文: (译文, 语种)}``。
+    ) -> TranslationResults:
+        """程序判断不了语种的文字：翻译的同时让模型回报原文语种，返回 ``{原文: (译文, 语种)}``，另带 ``drafts``。
 
         接口放弃或停止时没发出去的条目按原文占位交回，那不是译文，也不是语种判断，不返回。
         """
@@ -336,7 +336,8 @@ class TextTranslationService:
         if fail_if_nothing_translated:
             raise_if_nothing_translated(texts, stats, should_stop=should_stop)
         failed = stats.untranslated_sources | stats.stopped_sources
-        return {text: (item.translation, item.source_lang) for text, item in results.items() if text not in failed}
+        kept = {text: (item.translation, item.source_lang) for text, item in results.items() if text not in failed}
+        return TranslationResults(kept, drafts={k: v for k, v in stats.review_drafts.items() if k in kept})
 
     def document_profile(
         self,
