@@ -547,7 +547,8 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
 
         with patch.object(os, "replace", unplug), self.assertRaises(RewriteError) as ctx:
             pdf_rewrite.rewrite("stuck", task_manager=manager)
-        self.assertIn(f"「{hd.name}」没能退回上一版", str(ctx.exception))
+        self.assertIn(f"「{hd.name}」", str(ctx.exception))
+        self.assertIn("没能退回上一版", str(ctx.exception))
         away.rename(folder)
         self.assertEqual(self._redraw(runner), "", "what was replaced goes back first, so pages can be redrawn")
         pdf_rewrite.rewrite("stuck", task_manager=manager)
@@ -585,6 +586,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         ):
             pdf_rewrite.rewrite("killed")
         self.assertNotEqual(outputs[0].read_bytes(), before[0])
+        self.assertIsNone(pdf_reopen.saved_run("killed"))
         with patch.object(number_redraw, "owner_alive", return_value=False):
             recover_interrupted()
         self.assertIsNotNone(pdf_reopen.saved_run("killed"), "pages can still be redrawn")

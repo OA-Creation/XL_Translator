@@ -965,16 +965,16 @@ def _assemble_partial_pdf(
     return base
 
 
-def _undo_replaced(task_id: str, replaced: Mapping[Path, str], cause: BaseException) -> RewriteError:
+def _undo_replaced(task_id: str, before: Mapping[Path, str], cause: BaseException) -> RewriteError:
     """按恢复记录退回，返回给用户看的话。退不回的留在记录里，下次写回、单页重画或启动时先退它。
 
-    ``replaced``：换过的成品和它们上一版的内容摘要。"""
+    ``before``：这次要换的成品和它们上一版的内容摘要。报错的那一份也查：网络盘可能换好了才断开。"""
     try:
         settle_changes(task_id)
     except (OSError, ValueError) as exc:
         logger.error(f"[复核译文] 写回中止后没能全部退回，下次再试：{exc!r}")
     # 看磁盘上的内容：读不出来（例如移动硬盘断开了）也不能说已经退回。
-    left = [path.name for path, before in replaced.items() if not before or content_digest(path) != before]
+    left = [path.name for path, digest in before.items() if not digest or content_digest(path) != digest]
     if left:
         return RewriteError(
             f"写回没有做完：「{'」「'.join(left)}」没能退回上一版，里面可能已经是新译文；其余输出文件仍是上一版。"
@@ -1037,7 +1037,6 @@ def _commit_staged_outputs(
     # 2) 先备齐：previous/ 里的上一版、同目录的隐藏新文件和备份；都齐了才写恢复记录
     steps: list[tuple[_StagedCommit, Path, Path, Content | None]] = []
     backups: dict[Path, Path | None] = {}
-    replaced: dict[Path, str] = {}
     digests: dict[Path, str] = {}
     temp_files: list[Path] = []
     changes = Changes(task_id)
@@ -1077,11 +1076,10 @@ def _commit_staged_outputs(
         pdf_reopen.forget(task_id)
         for item, target, publish, base in steps:
             replace_output(outputs, publish, target, _output_metadata(replay, item), base=base)
-            replaced[target] = digests[target]
         changes.commit()
     except BaseException as exc:
         logger.warning(f"[复核译文] 写回中止，正在退回：{exc!r}")
-        error = _undo_replaced(task_id, replaced, exc)
+        error = _undo_replaced(task_id, digests, exc)
         _discard_temp_files([publish for _item, _target, publish, _base in steps])
         raise error from exc
     try:
@@ -1887,7 +1885,6 @@ def _rewrite_locked(
                 written_names = _commit_staged_outputs(task_id, staged_commits, replay, outputs)
                 progress.written = written_names
             except BaseException as exc:
-                pdf_reopen.put_back(task_id, run_state)
                 if isinstance(exc, OSError):
                     raise RewriteError("输出文件可能在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
                 raise
