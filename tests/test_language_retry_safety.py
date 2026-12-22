@@ -14,6 +14,7 @@ from core.language_retry_guard import BREAKER_THRESHOLD, MAX_RETRIES
 from core.target_language_check import has_quantity, retry_target_language
 from core.request_stop import _SHOULD_STOP
 from core.translation_core.job import FileJob
+from core.translation_core.page_job import single_attempt
 from core.translation_core.rules_task import retry_wrong_language as retry_office
 from core.translation_core.rules_text import retry_wrong_language as retry_file
 from core.translation_core.rules_units import attach_marks
@@ -303,3 +304,53 @@ def test_page_retry_stops_after_repeated_failures():
     classify_and_translate(rows, translate=translate, profile=None, source_lang="zh", target_lang="fr")
     assert len(retries) == BREAKER_THRESHOLD
     assert all(row["language_review"] and row["translation"] == DRAFT for row in rows)
+
+
+def _page_service(monkeypatch, translate_batch):
+    """真实的 TextTranslationService（断网时它吞掉异常、只是少交回几句），接成 PDF 页的发送钩子。"""
+    from core.text_translation_service import TextTranslationService
+    from settings import AppSettings
+
+    engine = Mock(translate_batch=Mock(side_effect=translate_batch))
+    service = TextTranslationService(
+        AppSettings(), surface_key="pdf", rate_surface="pdf_text", target_lang="fr", source_lang="zh")
+    monkeypatch.setattr(service, "engine", lambda: engine)
+    monkeypatch.setattr("core.engine_dispatcher._backoff_sleep", lambda *a, **k: None)
+    monkeypatch.setattr("core.engine_dispatcher._wait_before_transient_retry", lambda *a, **k: True)
+
+    def hook(texts, prompt, source_lang=None):
+        return service.translate(texts, prompt=prompt, source_lang=source_lang, single_attempt=single_attempt.get())
+
+    return hook
+
+
+def test_page_breaker_sees_failures_the_service_swallows(monkeypatch):
+    retries = []
+
+    def translate(texts, target, prompt, source_lang="zh"):
+        if "wrong language" not in prompt:
+            return dict.fromkeys(texts, DRAFT)
+        retries.append(texts)
+        raise ConnectionError("offline")
+
+    rows = [_row(i, "管道" * (i + 1) + ENGLISH) for i in range(9)]
+    classify_and_translate(rows, translate=_page_service(monkeypatch, translate), source_lang="zh", target_lang="fr")
+    assert len(retries) == BREAKER_THRESHOLD
+    assert all(row["language_review"] and row["translation"] == DRAFT for row in rows)
+
+
+def test_page_stop_is_not_reported_as_a_failure():
+    stop, retries = threading.Event(), []
+
+    def translate(texts, prompt, **kwargs):
+        if "wrong language" not in prompt:
+            return dict.fromkeys(texts, DRAFT)
+        retries.append(texts)
+        stop.set()
+        return {}
+
+    translate.should_stop = stop.is_set
+    rows = [_row(i, "管道" * (i + 1) + ENGLISH) for i in range(9)]
+    result = classify_and_translate(rows, translate=translate, source_lang="zh", target_lang="fr")
+    assert len(retries) == 1 and not result["errors"]
+    assert all(row["language_review"] for row in rows)

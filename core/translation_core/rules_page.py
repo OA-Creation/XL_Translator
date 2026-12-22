@@ -247,6 +247,29 @@ Mask = Callable[[str, list[str]], tuple[str, list[str]]]
 Unmask = Callable[[str, list[str]], str | None]
 
 
+def _stop_signal(job: PageJob) -> Callable[[], bool]:
+    """任务的停止信号挂在发送钩子上（``pdf_image_translation._with_stop``）；没挂的当作没停。"""
+    signal = getattr(job.translate, "should_stop", None)
+    return lambda: callable(signal) and signal() is True
+
+
+def _answering(job: PageJob) -> Callable[..., Any]:
+    """逐句重译用的发送：页面的翻译服务断网、报错时不抛异常，只是结果里没有这一句。
+
+    这里换成抛异常，护栏才数得到失败。复查退回的（``rejected``）是有答复，不算。"""
+    sender = job.translate
+    assert sender is not None
+
+    def send(texts: list[str], prompt: str, **extra: Any) -> Any:
+        result = sender(texts, prompt, **extra)
+        rejected = getattr(result, "rejected", None) or {}
+        if any(text not in (result or {}) and text not in rejected for text in texts):
+            raise RuntimeError("重译请求没有拿到译文。")
+        return result
+
+    return send
+
+
 def _retry_sentence(
     job: PageJob, source: str, rows: list[dict], mask_protected: Mask, unmask_protected: Unmask,
     guard: LanguageRetryGuard,
@@ -294,7 +317,7 @@ def _retry_sentence(
         try:
             token = single_attempt.set(True)
             try:
-                result = guard.run(lambda: sender([masked], prompt, **extra))
+                result = guard.run(lambda: _answering(job)([masked], prompt, **extra))
             finally:
                 single_attempt.reset(token)
             if guard.last_error is not None:
@@ -356,7 +379,8 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
                 and not row.get("term_review") and not row.get("key_info_review")
                 and row["model_input"] not in job.review_rejected):
             groups.setdefault(row["model_input"], []).append(row)
-    guard = LanguageRetryGuard()  # 停止信号和限流等待在 job.translate 里
+    # 限流等待在 job.translate 里。
+    guard = LanguageRetryGuard(should_stop=_stop_signal(job))
     for source, rows in groups.items():
         # 分数线不是网址。仅排除原文中已有的数字算式。
         answer = rows[0]["translation"]
