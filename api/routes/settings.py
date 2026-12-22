@@ -40,6 +40,7 @@ from settings import (
     ExtensionSettings,
     carry_settings_baseline,
     load_settings,
+    refuse_unread_settings,
     save_settings,
     set_cloud_provider_config,
 )
@@ -70,6 +71,7 @@ def register(app: FastAPI) -> None:
     def get_languages() -> dict[str, Any]:
         """Return the single language directory used by every selector."""
         settings = load_settings()
+        refuse_unread_settings(settings)
         custom = settings.custom_target_langs
         return {
             "languages": get_language_catalog(custom),
@@ -86,6 +88,7 @@ def register(app: FastAPI) -> None:
     @app.post("/api/languages/custom", status_code=201)
     def create_custom_language(payload: CustomTargetLanguagePayload) -> dict[str, Any]:
         settings = load_settings()
+        refuse_unread_settings(settings)
         try:
             custom, code = append_custom_target_lang(
                 settings.custom_target_langs,
@@ -104,6 +107,7 @@ def register(app: FastAPI) -> None:
         payload: CustomTargetLanguagePayload,
     ) -> dict[str, Any]:
         settings = load_settings()
+        refuse_unread_settings(settings)
         existing = next(
             (entry for entry in settings.custom_target_langs if entry.code == language_code),
             None,
@@ -132,6 +136,7 @@ def register(app: FastAPI) -> None:
     @app.delete("/api/languages/custom/{language_code}", status_code=204)
     def delete_custom_language(language_code: str) -> Response:
         settings = load_settings()
+        refuse_unread_settings(settings)
         existing = next(
             (entry for entry in settings.custom_target_langs if entry.code == language_code),
             None,
@@ -171,6 +176,7 @@ def register(app: FastAPI) -> None:
     @app.get("/api/tm/language-pairs")
     def get_tm_language_pairs_catalog() -> dict[str, Any]:
         settings = load_settings()
+        refuse_unread_settings(settings)
         source_options = [
             option for option in get_source_language_options(settings.custom_target_langs)
             if option.get("code") != "auto"
@@ -189,7 +195,9 @@ def register(app: FastAPI) -> None:
 
     @app.get("/api/settings")
     def get_settings() -> dict[str, Any]:
-        return load_settings().model_dump(mode="json")
+        settings = load_settings()
+        refuse_unread_settings(settings)
+        return settings.model_dump(mode="json")
 
     @app.get("/api/settings/defaults")
     def get_settings_defaults() -> dict[str, Any]:
@@ -210,7 +218,9 @@ def register(app: FastAPI) -> None:
         保存走 PUT /api/settings（rate.<类型>.<项>，null 表示恢复默认值）。默认值和
         范围按文本翻译模型是云端还是本地分档，界面据此显示占位和上限。
         """
-        return rate_overview(load_settings())
+        settings = load_settings()
+        refuse_unread_settings(settings)
+        return rate_overview(settings)
 
     @app.put("/api/settings")
     def put_settings(payload: dict[str, Any]) -> dict[str, Any]:
@@ -220,6 +230,7 @@ def register(app: FastAPI) -> None:
         # 拿合并结果去查的话，磁盘上早就存着的一条不合法跟随会让每一次保存都 422。
         _reject_illegal_follow_payload(payload)
         before_settings = load_settings()
+        refuse_unread_settings(before_settings)
         before_signatures: dict[str, str] = {}
         for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW):
             try:

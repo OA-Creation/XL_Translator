@@ -12,6 +12,7 @@ from core import diagnostics, maintenance, startup_timing
 from settings import (
     AppSettings,
     load_settings,
+    refuse_unread_settings,
     save_settings,
 )
 from api.schemas import (
@@ -38,6 +39,7 @@ def register(app: FastAPI) -> None:
     @app.get("/api/updates/state")
     def update_state() -> dict[str, Any]:
         settings = load_settings()
+        refuse_unread_settings(settings)  # 否则老用户会被当成第一次打开，弹出快速开始
         return _update_state_payload(settings)
 
     @app.get("/api/updates/check")

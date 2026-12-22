@@ -96,5 +96,12 @@ class RunningModelsSummaryTests(unittest.TestCase):
         _run_scenario("running_models_summary")
 
 
+class UnreadableSettingsTests(unittest.TestCase):
+    """⑤ 设置文件被占用时，界面不拿默认值画表单，也不会把没人改过的内容存回去。"""
+
+    def test_nothing_is_saved_back(self) -> None:
+        _run_scenario("unreadable_settings_are_never_saved_back")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
