@@ -30,9 +30,12 @@ def _chat_body(text: str = "OK") -> bytes:
 class _Server:
     """OpenAI 兼容的本地假模型：记下每个请求来自哪条连接（客户端端口）。"""
 
-    def __init__(self, delay: float = 0.0):
+    def __init__(self, delay: float = 0.0, gather: int = 0):
         outer = self
         self.delay = delay
+        # gather > 0：凑齐这么多个在途请求才一起回答；凑不齐就记 gather_failed。
+        self.gather = threading.Barrier(gather) if gather else None
+        self.gather_failed = False
         self.ports: list[int] = []
         self.lock = threading.Lock()
 
@@ -46,6 +49,11 @@ class _Server:
                 self.rfile.read(int(self.headers.get("content-length", 0)))
                 with outer.lock:
                     outer.ports.append(self.client_address[1])
+                if outer.gather is not None:
+                    try:
+                        outer.gather.wait(10)
+                    except threading.BrokenBarrierError:
+                        outer.gather_failed = True
                 time.sleep(outer.delay)
                 data = _chat_body()
                 self.send_response(200)
@@ -261,23 +269,21 @@ class PersistentConnectionTests(unittest.TestCase):
 
     def test_thirty_parallel_first_requests_go_out_together(self) -> None:
         # 评审实测：30 个请求同时发、每个 2 秒，以前 4.23 秒（另外 29 个等第一个回来才出发）。
-        # 这里每个 1 秒：一起出发约 1 秒回来，排队等第一个则至少 2 秒。限 1.9 秒，给满载的
-        # 运行器留余量（Windows 完整测试里多核同跑时实测 1.51 秒）；auto 和 chat 都一样。
+        # 服务端等 30 个请求全部到齐才回答：有任何一个在等别人先回来，就永远到不齐。
+        # 不掐总用时——满载的 Windows 运行器光建 30 条连接就可能多花近 1 秒。auto 和 chat 都一样。
         for mode in ("auto", "chat"):
             transport.clear_protocol_cache()
-            server = _Server(delay=1.0)
+            server = _Server(gather=30)
             try:
-                started = time.monotonic()
                 with ThreadPoolExecutor(30) as pool:
                     answers = list(pool.map(
                         lambda i, m=mode: _ask(server.base, user=f"u{i}", api_mode=m, connection_id=m)[0],
                         range(30),
                     ))
-                wall = time.monotonic() - started
             finally:
                 server.close()
+            self.assertFalse(server.gather_failed, mode)
             self.assertEqual(answers, ["OK"] * 30)
-            self.assertLess(wall, 1.9, mode)
 
 
 class RouteSharingTests(unittest.TestCase):

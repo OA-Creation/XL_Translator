@@ -2092,11 +2092,11 @@ class PdfImageTranslationTests(unittest.TestCase):
                 thread = threading.Thread(target=runner._run)
                 thread.start()
                 try:
-                    self.assertTrue(runner.assembly_started.wait(2))
+                    self.assertTrue(runner.assembly_started.wait(30))
                     self.assertTrue(runner.stop_requested())
                     runner.resume()
                     runner.release_assembly.set()
-                    thread.join(3)
+                    thread.join(30)
                 finally:
                     runner.release_assembly.set()
 
@@ -2155,10 +2155,10 @@ class PdfImageTranslationTests(unittest.TestCase):
                 thread = threading.Thread(target=runner._run)
                 thread.start()
                 try:
-                    self.assertTrue(runner.assembly_started.wait(2))
+                    self.assertTrue(runner.assembly_started.wait(30))
                     runner.resume()
                     runner.release_assembly.set()
-                    thread.join(3)
+                    thread.join(30)
                 finally:
                     runner.release_assembly.set()
 
@@ -3362,7 +3362,7 @@ class _SlowAssemblePdfRunner(PdfImageTranslationRunner):
         self.assemble_calls += 1
         if self.assemble_calls == 1:
             self.assembly_started.set()
-            self.release_assembly.wait(2)
+            self.release_assembly.wait(30)
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_bytes(b"%PDF-1.4\n% fake translated pdf\n")
 
