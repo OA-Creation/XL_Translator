@@ -527,7 +527,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         with patch.object(os, "replace", replace), patch.object(number_redraw.time, "sleep"):
             held.add(hd)
             message = fail()
-            self.assertIn(f"「{hd.name}」已经是新译文", message)
+            self.assertIn(f"「{hd.name}」没能退回上一版", message)
             self.assertNotIn("回滚", message)
             self.assertIn("屋面图甲", _page_text(hd, 0))
             asked = len(runner._image_client.calls)
@@ -538,7 +538,18 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             held.remove(hd)
             self.assertIn("已回滚至上一版，输出文件保持一致", fail())
             self.assertEqual(hd.read_bytes(), before[0])
-        self.assertEqual(self._redraw(runner), "", "nothing was replaced, so pages can be redrawn")
+        folder, away = hd.parent, hd.parent.with_name("unplugged")
+
+        def unplug(src, dst):
+            if Path(dst) == small:
+                folder.rename(away)
+            return real_replace(src, dst)
+
+        with patch.object(os, "replace", unplug), self.assertRaises(RewriteError) as ctx:
+            pdf_rewrite.rewrite("stuck", task_manager=manager)
+        self.assertIn(f"「{hd.name}」没能退回上一版", str(ctx.exception))
+        away.rename(folder)
+        self.assertEqual(self._redraw(runner), "", "what was replaced goes back first, so pages can be redrawn")
         pdf_rewrite.rewrite("stuck", task_manager=manager)
         self.assertEqual(self._redraw(runner), "")
         for path in (hd, small):
@@ -547,7 +558,16 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_killed_between_two_outputs_goes_back_at_the_next_start(self) -> None:
-        _runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="killed", compressed=True)
+        from core.formats.pdf import pdf_reopen
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        switch = patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"})
+        switch.start()
+        self.addCleanup(switch.stop)
+        # The longest name that main could still write back.
+        _runner, prepared, _source, _out = self._run_mixed_pdf_task(
+            task_id="killed", name="图" * 70 + ".pdf", compressed=True)
+        assert pdf_reopen.saved_run("killed") is not None
         outputs = [Path(prepared.record.translated_pdf_path), Path(prepared.record.compressed_pdf_path)]
         before = [path.read_bytes() for path in outputs]
         publish = pdf_rewrite.replace_output
@@ -567,6 +587,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.assertNotEqual(outputs[0].read_bytes(), before[0])
         with patch.object(number_redraw, "owner_alive", return_value=False):
             recover_interrupted()
+        self.assertIsNotNone(pdf_reopen.saved_run("killed"), "pages can still be redrawn")
         self.assertEqual([path.read_bytes() for path in outputs], before)
         pdf_rewrite.rewrite("killed")
         for path in outputs:
@@ -579,6 +600,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             ("copies", (pdf_rewrite, "_atomic_copy_if_parent_exists"), True),
             ("ledger", (store, "update_ledger"), True),
             ("edits", (store, "save_edits"), True),
+            ("prepare", (pdf_rewrite.Changes, "begin"), None),
             ("memory", (pdf_rewrite.review_memory, "remember"), False),
         ):
             with self.subTest(name):
@@ -587,6 +609,13 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
                 manager = SimpleNamespace(live_pdf_runner=lambda _task_id, runner=runner: runner)
                 output = Path(prepared.record.translated_pdf_path)
                 self._edit(name, "屋面图甲")
+                if again is None:  # nothing was replaced yet
+                    before = output.read_bytes()
+                    with patch.object(*target, side_effect=full), self.assertRaisesRegex(RewriteError, "原输出文件未改动"):
+                        pdf_rewrite.rewrite(name, task_manager=manager)
+                    self.assertEqual(output.read_bytes(), before)
+                    self.assertEqual([p.name for p in output.parent.iterdir() if p.name.startswith(".")], [])
+                    continue
                 with patch.object(*target, side_effect=full), self.assertRaises(WrittenThenFailedError) as ctx:
                     pdf_rewrite.rewrite(name, task_manager=manager)
                 self.assertIn(f"译文已写回到：{output.name}", str(ctx.exception))

@@ -98,19 +98,13 @@ def _fill_new_fields(value: Any) -> None:
             _fill_new_fields(child)
 
 
-def take(task_id: str) -> dict[str, Any] | None:
-    state = load(task_id)
-    forget(task_id)
-    return state
-
-
 def put_back(task_id: str, state: dict[str, Any] | None) -> None:
     if state is not None:
         update(task_id, state, lambda _held: None)
 
 
 def update(task_id: str, state: dict[str, Any] | None, change: Callable[[Any], Any]) -> None:
-    """Store a taken state again, with a text rewrite made while the task is not loaded applied to its records."""
+    """Store a loaded state again, with a text rewrite made while the task is not loaded applied to its records."""
     if state is None:
         return
     try:

@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import copy
-import filecmp
 import os
 import shutil
 import tempfile
@@ -966,19 +965,20 @@ def _assemble_partial_pdf(
     return base
 
 
-def _undo_replaced(task_id: str, replaced: Mapping[Path, Path], cause: BaseException) -> RewriteError:
-    """按恢复记录退回，返回给用户看的话。退不回的留在记录里，下次写回、单页重画或启动时先退它。"""
+def _undo_replaced(task_id: str, replaced: Mapping[Path, str], cause: BaseException) -> RewriteError:
+    """按恢复记录退回，返回给用户看的话。退不回的留在记录里，下次写回、单页重画或启动时先退它。
+
+    ``replaced``：换过的成品和它们上一版的内容摘要。"""
     try:
         settle_changes(task_id)
     except (OSError, ValueError) as exc:
         logger.error(f"[复核译文] 写回中止后没能全部退回，下次再试：{exc!r}")
-    # 看磁盘，不看上面有没有报错：退回了的，备份已经用掉或和成品相同。
-    left = [path.name for path, backup in replaced.items()
-            if backup.exists() and not (path.exists() and filecmp.cmp(backup, path, shallow=False))]
+    # 看磁盘上的内容：读不出来（例如移动硬盘断开了）也不能说已经退回。
+    left = [path.name for path, before in replaced.items() if not before or content_digest(path) != before]
     if left:
         return RewriteError(
-            f"写回没有做完：「{'」「'.join(left)}」已经是新译文，没能退回上一版；其余输出文件仍是上一版。"
-            "修改都还在，请关闭打开着这些文件的程序，再更新一次译文。")
+            f"写回没有做完：「{'」「'.join(left)}」没能退回上一版，里面可能已经是新译文；其余输出文件仍是上一版。"
+            "修改都还在，请确认文件夹能打开，并关闭打开着这些文件的程序，再更新一次译文。")
     if isinstance(cause, RewriteError):
         return cause
     return RewriteError(f"覆盖输出文件失败（{cause}），已回滚至上一版，输出文件保持一致。")
@@ -1037,7 +1037,8 @@ def _commit_staged_outputs(
     # 2) 先备齐：previous/ 里的上一版、同目录的隐藏新文件和备份；都齐了才写恢复记录
     steps: list[tuple[_StagedCommit, Path, Path, Content | None]] = []
     backups: dict[Path, Path | None] = {}
-    replaced: dict[Path, Path] = {}
+    replaced: dict[Path, str] = {}
+    digests: dict[Path, str] = {}
     temp_files: list[Path] = []
     changes = Changes(task_id)
     try:
@@ -1051,12 +1052,19 @@ def _commit_staged_outputs(
                 publish = target.with_name(f".{target.name}.review-rewrite")
                 temp_files.append(publish)
                 shutil.copy2(staged, publish)
-                backup = target.with_name(f".{target.name}.{uuid4().hex}.before-rewrite")
+                backup = target.with_name(f".{uuid4().hex}.before-rewrite")  # short: long paths fail on Windows
                 temp_files.append(backup)
                 shutil.copy2(target, backup)
                 backups[target] = backup
+                digests[target] = content_digest(backup)
                 steps.append((item, target, publish, base))
-        changes.begin("", 0, backups, backups.keys())
+        delivered = set(backups)
+        state = pdf_reopen.state_path(task_id)
+        if state.is_file():
+            backups[state] = state.with_name(f".{uuid4().hex}.before-rewrite")
+            temp_files.append(Path(str(backups[state])))
+            shutil.copy2(state, Path(str(backups[state])))
+        changes.begin("", 0, backups, delivered)
     except BaseException as exc:
         _discard_temp_files(temp_files)
         if isinstance(exc, RewriteError):
@@ -1065,9 +1073,11 @@ def _commit_staged_outputs(
 
     # 3) 原子替换（高清先、压缩后）。恢复记录提交之前出任何错、或软件被杀，都按记录退回
     try:
+        # Until the page copies match the new output, no saved state may be used to rebuild it.
+        pdf_reopen.forget(task_id)
         for item, target, publish, base in steps:
             replace_output(outputs, publish, target, _output_metadata(replay, item), base=base)
-            replaced[target] = Path(str(backups[target]))
+            replaced[target] = digests[target]
         changes.commit()
     except BaseException as exc:
         logger.warning(f"[复核译文] 写回中止，正在退回：{exc!r}")
@@ -1863,8 +1873,7 @@ def _rewrite_locked(
         _check_stop(stop_requested)
         if live_runner is not None:
             live_runner._number_changes = Changes(task_id)  # a redraw first undoes whatever this leaves unfinished
-        # Until the page copies match the new output, no saved state may be used to rebuild it.
-        run_state = pdf_reopen.take(task_id)
+        run_state = pdf_reopen.load(task_id)
         touched = [path for item in staged_commits for path in (
             item.output_path, item.compressed_path,
             (replay_files.get(item.file_key) or {}).get("bilingual_output_path")) if path]
