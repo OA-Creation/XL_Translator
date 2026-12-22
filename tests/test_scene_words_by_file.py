@@ -1,0 +1,202 @@
+"""「自动识别场景」下，没过质检的短词不能存成场景词条：PPT、文本、字幕，加上 Excel、Word。"""
+
+from __future__ import annotations
+
+import re
+import zipfile
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+from api.surfaces.adapter import AdapterSurface
+from api.surfaces.base import RunnerRequest
+from api.task_contracts import TaskOptions
+from core import tm_manager
+from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost, load_manifest
+from core.language_preflight import LANGUAGE_PREFLIGHT_SYSTEM_PROMPT
+from core.task_runner_messages import DoneMsg, StoppedMsg
+from settings import AppSettings, ExtensionSettings
+from tests import test_task_core_excel as excel
+from tests import test_task_core_word as word
+from tests.app_data_isolation import IsolatedAppDataTestCase
+from tests.test_adapter_runner import FakeEngine, _drain, _item
+
+FORMATS = ("text", "subtitle", "pptx")
+DECK = Path(__file__).resolve().parent / "fixtures" / "pptx" / "mixed.pptx"
+#: 前两个没过质检（少了括号、夹着原文），第三个是好的。
+BRACKET, RESIDUAL, GOOD = "（甲）", "图乙", "详图"
+NOTE = "建筑施工图说明"
+SENTENCE = "本图所有尺寸以毫米为单位"
+ANSWERS = {
+    BRACKET: "(A",
+    RESIDUAL: "Fig. 乙",
+    GOOD: "Détail",
+    SENTENCE: "Toutes les dimensions de ce plan sont en millimètres",
+}
+
+
+class SceneEngine(FakeEngine):
+    """按表回答；值是列表时一次用一个，用完一直用最后一个。``stop_on`` 出现在请求里时停任务。"""
+
+    def __init__(self, answers: dict[str, Any], stop_on: str = "") -> None:
+        super().__init__()
+        self.answers = {text: list(v) if isinstance(v, list) else [v] for text, v in answers.items()}
+        self.stop_on = stop_on
+        self.stop: Any = None
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        with self.lock:
+            self.calls.append(list(texts))
+            self.prompts.append(system_prompt)
+        if self.stop_on and self.stop_on in system_prompt:
+            self.stop()
+        return {t: self.answers[t].pop(0) if len(self.answers[t]) > 1 else self.answers[t][0] for t in texts}
+
+    def chat(self, system, user):
+        with self.lock:
+            self.chats.append(system)
+        return '{"source_langs": ["zh"]}' if system == LANGUAGE_PREFLIGHT_SYSTEM_PROMPT else NOTE
+
+
+def _write(fmt: str, path: Path, lines: list[str]) -> Path:
+    if fmt == "text":
+        path.write_text("\n\n".join(lines) + "\n", encoding="utf-8")
+    elif fmt == "subtitle":
+        cues = [f"{i + 1}\n00:00:{i * 9:02d},000 --> 00:00:{i * 9 + 5:02d},000\n{t}\n" for i, t in enumerate(lines)]
+        path.write_text("\n".join(cues), encoding="utf-8")
+    else:
+        # 第一张幻灯片换成要测的几段，其余地方的文字清空。
+        ns = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+        body = "".join(f"<a:p {ns}><a:r><a:t>{t}</a:t></a:r></a:p>" for t in lines)
+        slide = (
+            f'<p:sld {ns} xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree>'
+            '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>'
+            '<p:sp><p:nvSpPr><p:cNvPr id="2" name="T"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/>'
+            f"<p:txBody><a:bodyPr/>{body}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+        )
+        with zipfile.ZipFile(DECK) as src, zipfile.ZipFile(path, "w") as out:
+            for name in src.namelist():
+                data = src.read(name)
+                if name == "ppt/slides/slide1.xml":
+                    data = slide.encode()
+                elif name.endswith(".xml"):
+                    data = re.sub(rb"<a:t>[^<]*</a:t>", b"<a:t></a:t>", data)
+                out.writestr(name, data)
+    return path
+
+
+@pytest.fixture
+def run(request, tmp_path):
+    case = IsolatedAppDataTestCase()
+    case.setUp()
+    request.addfinalizer(case.doCleanups)
+    request.addfinalizer(case.tearDown)
+    tm_manager.init_db()
+
+    def _run(fmt: str, engine: SceneEngine, files: list[list[str]], *, source_lang: str = "zh", resume_from: str = ""):
+        folder = BUNDLED_ADAPTERS_DIR / fmt
+        manifest = load_manifest(folder)
+        suffix = {"text": ".txt", "subtitle": ".srt", "pptx": ".pptx"}[fmt]
+        paths = [_write(fmt, tmp_path / f"{i}{suffix}", lines) for i, lines in enumerate(files)]
+        settings = AppSettings(target_lang="fr")
+        settings.extensions[fmt] = ExtensionSettings(smart_context=True)
+        with (
+            patch("core.engine_dispatcher.build_role_engine", return_value=engine),
+            patch("core.engine_dispatcher._backoff_sleep", lambda *a, **k: None),
+        ):
+            runner = AdapterSurface(manifest, InProcessAdapterHost(folder, manifest)).build_runner(
+                RunnerRequest(
+                    files=[_item(path) for path in paths], settings=settings, source_root=tmp_path,
+                    options=TaskOptions(options={}, resume_output_dir=str(resume_from)), source_lang=source_lang,
+                    key_overrides={},
+                )
+            )
+            engine.stop = runner._stop_event.set
+            runner.start()
+            messages = _drain(runner, timeout=60)
+        return runner, next(m for m in reversed(messages) if isinstance(m, (DoneMsg, StoppedMsg)))
+
+    return _run
+
+
+def _memory() -> dict[str, list[tuple[str, str]]]:
+    with tm_manager._get_conn() as conn:
+        rows = conn.execute("SELECT source_text, target_text, note FROM tm_entries ORDER BY id").fetchall()
+    out: dict[str, list[tuple[str, str]]] = {}
+    for source, target, note in rows:
+        out.setdefault(source, []).append((target, note))
+    return out
+
+
+@pytest.mark.parametrize("source_lang", ["zh", "auto"])
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_flagged_short_words_are_not_saved(run, fmt, source_lang):
+    _, end = run(fmt, SceneEngine(ANSWERS), [list(ANSWERS)], source_lang=source_lang)
+    stored = _memory()
+    assert set(stored) == {GOOD, SENTENCE}
+    assert stored[GOOD] == [(ANSWERS[GOOD], NOTE)]
+    # 译文和需复核标记不变：错的照样写出，照样列进清单。
+    review = {item["excerpt"]: item["action"] for item in end.review["items"]}
+    assert review[BRACKET] == review[RESIDUAL] == "已保留译文" and GOOD not in review
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_a_word_fixed_by_the_retry_is_saved(run, fmt):
+    run(fmt, SceneEngine({**ANSWERS, BRACKET: ["(A", "(A)"]}), [[BRACKET, SENTENCE]])
+    assert _memory()[BRACKET] == [("(A)", NOTE)]
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_a_word_that_fails_in_one_file_and_passes_in_the_next(run, fmt):
+    """首译加两次自愈都错；第二个文件里同一个词译对了，只存对的那个。"""
+    engine = SceneEngine({**ANSWERS, BRACKET: ["(A", "(A", "(A", "(A)"]})
+    run(fmt, engine, [[BRACKET, SENTENCE], [BRACKET, GOOD]])
+    assert engine.sent.count(BRACKET) == 4
+    assert _memory()[BRACKET] == [("(A)", NOTE)]
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_cancel_then_resume(run, fmt):
+    """自愈途中取消、再接着翻：一直没过质检就一直不存。"""
+    engine = SceneEngine(ANSWERS, stop_on="自动质检纠错要求")
+    _, end = run(fmt, engine, [[BRACKET, GOOD, SENTENCE]])
+    assert isinstance(end, StoppedMsg)
+    assert BRACKET not in _memory()
+
+    again = SceneEngine(ANSWERS)
+    runner, end = run(fmt, again, [[BRACKET, GOOD, SENTENCE]], resume_from=end.output_dir)
+    assert isinstance(end, DoneMsg)
+    assert runner._resume_replay is not None
+    stored = _memory()
+    assert BRACKET not in stored and stored[GOOD] == [(ANSWERS[GOOD], NOTE)]
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_entries_already_in_the_memory_stay(run, fmt):
+    old = tm_manager.insert_scene_entry(BRACKET, "(Partie A)", "zh-fr", "合同")
+    assert old
+    before = _memory()[BRACKET]
+    run(fmt, SceneEngine(ANSWERS), [[BRACKET, SENTENCE]])
+    assert _memory()[BRACKET] == before
+
+
+@pytest.mark.full_review
+@pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
+def test_office_does_not_save_flagged_short_words(module, monkeypatch, request):
+    case = excel.ExcelCoreFlowTests() if module is excel else word.WordFlowHarness()
+    if module is excel:
+        monkeypatch.setattr(excel, "SHEET_A", [["名称"], *[[text] for text in ANSWERS]])
+    else:
+        monkeypatch.setattr(word, "DOC_A", [(text, None) for text in ANSWERS])
+    original = module._answer
+    monkeypatch.setattr(module, "_answer", lambda text: ANSWERS.get(text) or original(text))
+    case.setUp()
+    request.addfinalizer(case.doCleanups)
+    request.addfinalizer(case.tearDown)
+    options = {"rich": True} if module is excel else {}
+    result = case._run(run="scene", bilingual=False, smart=True, auto=False, target="fr", **options)
+    stored = {row[0] for row in result["memory"]}
+    assert GOOD in stored and not stored & {BRACKET, RESIDUAL}
+    assert BRACKET in str(result["issues"]) and RESIDUAL in str(result["issues"])

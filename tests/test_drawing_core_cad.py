@@ -135,7 +135,8 @@ class DrawingFlowEquivalenceTests(unittest.TestCase):
         tm_manager.insert_manual_entry_detailed("Coupe A-A", "A-A 剖面", "fr-zh")
 
     def _run(self, model_factory, *, drawing: str, options: CadPipelineOptions, memory: str = "term",
-             language=None, steps_reply: str | None = None, profile=None, glossary=None) -> dict:
+             language=None, steps_reply: str | None = None, profile=None, glossary=None,
+             smart: bool = False) -> dict:
         self._fresh_tm()
         model = model_factory()
         lang_model = language() if language is not None else None
@@ -154,7 +155,7 @@ class DrawingFlowEquivalenceTests(unittest.TestCase):
             engine = SimpleNamespace(chat=lambda system, user: "")
             term_memory = DocumentTermMemory(TM_SETTINGS, target_lang=options.target_lang,
                                              lang_pairs=(f"{options.source_lang}-{options.target_lang}",),
-                                             smart_mode=False, engine_provider=lambda: engine, marked_in="cad_review")
+                                             smart_mode=smart, engine_provider=lambda: engine, marked_in="cad_review")
         elif memory == "lookup":
             def memory_lookup(texts):
                 return {"Coupe A-A": "A-A 剖面", "Cote 12.50": "标高 12.80", "Dalle pleine": None}
@@ -325,6 +326,21 @@ class DrawingFlowEquivalenceTests(unittest.TestCase):
                               options=CadPipelineOptions(source_lang="fr", target_lang="zh"))
         self.assertEqual(json.loads(out["calls"]), [])
         self.assertIn("无需调用模型", out["progress"])
+
+    def test_flagged_short_words_are_not_saved_as_scene_entries(self) -> None:
+        """「自动识别场景」下夹着原文、少了括号的短词都标了需复核，不能存成场景词条。"""
+        answers = {"（甲）": "(A", "图乙": "Fig. 乙", "详图": "Détail"}
+        body = "".join(f"0\nTEXT\n1\n{text}\n" for text in answers)
+        out = self._run(
+            lambda: FakeModel(answers), drawing=f"0\nSECTION\n2\nENTITIES\n{body}0\nENDSEC\n0\nEOF\n",
+            options=CadPipelineOptions(source_lang="zh", target_lang="fr"), steps_reply="",
+            profile=lambda texts: "建筑施工图说明", smart=True,
+        )
+        self.assertEqual(out["error"], "")
+        with tm_manager._get_conn() as conn:
+            notes = {row[0] for row in conn.execute("SELECT source_text FROM tm_entries WHERE note != ''")}
+        self.assertEqual(notes, {"详图"})
+        self.assertIn("Fig. 乙", out["manifest"])  # 译文照旧写出
 
 
 def _drawing_rules():
