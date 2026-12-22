@@ -5,9 +5,9 @@
 
 - ``answer``：模型每一批交回的每一条（还没过检查）。软件中途退出、额度用完、被停止时，付过钱的回答都在这里；
 - ``final``：一个文件走完全部检查、不需复核的定稿译文；
-- ``review``：PDF 原位替换某一页上这句带了复查标记（写最后一版、复查后采用），或停止时还没来得及复查。同一句可能
+- ``review``：PDF 原位替换某一页（CAD 某一张图纸）上这句带了复查标记（写最后一版、复查后采用），或停止时还没来得及复查。同一句可能
   在别的页检查通过、已经记过回答或定稿，标记和原因又没有记下来，所以续译时这句记过的都不用，每页重新问。
-  旧文件没有这种行。
+  旧文件没有这种行。带 ``"a":1`` 的（CAD）只作废定稿：回答是模型原话，交回后会重新检查、复查。
 
 下次「继续上次翻译」时（:func:`load`）：
 
@@ -96,12 +96,15 @@ class LedgerWriter:
             record["e"] = bool(eligible)
         self._write(record)
 
-    def hold(self, fp: str, sources: Iterable[str]) -> None:
-        """这几句带复查标记或还没复查：续译时它们记过的回答和定稿都不用（写在前面、后面的都算）。"""
+    def hold(self, fp: str, sources: Iterable[str], *, keep_answers: bool = False) -> None:
+        """这几句带复查标记或还没复查：续译时它们记过的回答和定稿都不用（写在前面、后面的都算）。
+
+        ``keep_answers``：回答是 :class:`ReplayEngine` 记的模型原话，交回后照常重新检查、复查，标记会
+        重新得出，所以只作废定稿，回答不必再付费。"""
         for source in sources:
             if (fp, source) not in self._held:
                 self._held.add((fp, source))
-                self._write({"k": "review", "p": fp, "s": source})
+                self._write({"k": "review", "p": fp, "s": source, **({"a": 1} if keep_answers else {})})
 
     def task(self, *, surface: str, target_lang: str, files: Iterable[str]) -> None:
         """第一行：这次任务是哪一页、译成什么、有哪些文件（扫描时据此认出「这批文件上次没翻完」）。"""
@@ -141,7 +144,7 @@ class Replay:
     answers: dict[str, dict[str, deque[Answer]]] = field(default_factory=dict)
     #: 指纹 → 原文 → (译文, 带标记版本或 None, 定稿时适用的固定术语签名)
     finals: dict[str, dict[str, tuple[str, Any, str]]] = field(default_factory=dict)
-    #: 带过复查标记或没来得及复查的 (指纹, 原文)：上面两样里都没有它们。
+    #: 带过复查标记或没来得及复查的 (指纹, 原文)：定稿里没有它们，回答只在记录写明可用时才有。
     held: set[tuple[str, str]] = field(default_factory=set)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -186,12 +189,16 @@ def _records(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
 def load(paths: Iterable[Path]) -> Replay:
     """读几份记录（旧的在前），合成一份。坏行跳过；读不了的文件当没有。"""
     replay = Replay()
+    unusable: set[tuple[str, str]] = set()
     for path in paths:
         for number, record in _records(path):
             if record["k"] in ("task", "file"):
                 continue
             if record["k"] == "review":
-                replay.held.add((str(record.get("p")), str(record.get("s"))))
+                key = (str(record.get("p")), str(record.get("s")))
+                replay.held.add(key)
+                if not record.get("a"):
+                    unusable.add(key)
                 continue
             try:
                 kind, fp, source, translation = record["k"], record["p"], record["s"], record["t"]
@@ -207,6 +214,7 @@ def load(paths: Iterable[Path]) -> Replay:
                 )
     for fp, source in replay.held:
         replay.finals.get(fp, {}).pop(source, None)
+    for fp, source in unusable:
         replay.answers.get(fp, {}).pop(source, None)
     return replay
 
