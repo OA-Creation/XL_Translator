@@ -156,23 +156,28 @@ def _legacy_page_archive_stem(relative_pdf: Path) -> Path:
 
 
 def same_stem_files(relative_paths: Iterable[Path]) -> frozenset[Path]:
-    """同一批里只差扩展名的文件（``plan.png`` 和 ``plan.jpg``）：默认的页图文件夹会是同一个，得分开放。"""
+    """同一批里默认页图文件夹会是同一个的文件，得分开放：只差扩展名、只差大小写，或洗过的名字相同（``a:b`` 和 ``a_b``）。"""
     groups: dict[str, set[Path]] = {}
     for relative in relative_paths:
         groups.setdefault(_page_archive_stem(relative).as_posix().casefold(), set()).add(relative)
     return frozenset(path for group in groups.values() if len(group) > 1 for path in group)
 
 
+def same_name_dir(root: Path, relative: Path) -> Path:
+    """撞名的一份在 ``root`` 下自己的文件夹。只凭记录里的相对路径就能再算出来，不分大小写的磁盘上也不会重复。"""
+    return root / _SAME_NAME_DIRNAME / hashlib.sha256(relative.as_posix().encode("utf-8", "surrogatepass")).hexdigest()[:12]
+
+
 def page_archive_dir(kind_dir: Path, relative_pdf: Path, *, separate: bool = False) -> Path:
     """``kind_dir``（原页/译页/候选那一层）下这份 PDF 的页图文件夹。
 
-    ``separate``：同批有只差扩展名的文件，这份单独放进 ``_same_name/扩展名/``。读的时候不用说明，有这个文件夹就用它。
+    ``separate``：同批有撞名的文件（``same_stem_files``），这份单独放。读的时候不用说明，有这个文件夹就用它。
 
     旧版在 macOS 上留下的输出里，文件夹名没洗过（比如以点结尾）。续译、单页重译读旧
     输出时，新名字不存在而旧名字在，就继续用旧的。Windows 上旧名字本来就建不对，
     而且系统会把结尾的点当成不存在，判断「旧的在」会误认，所以只在非 Windows 上回退。
     """
-    own = kind_dir / _SAME_NAME_DIRNAME / relative_pdf.suffix.lstrip(".") / _page_archive_stem(relative_pdf)
+    own = same_name_dir(kind_dir, relative_pdf)
     if separate or own.is_dir():
         return own
     current = kind_dir / _page_archive_stem(relative_pdf)

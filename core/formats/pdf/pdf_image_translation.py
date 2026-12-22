@@ -237,6 +237,7 @@ from core.formats.pdf.pdf_task_report import (  # noqa: F401
     translated_nothing_message,
     _page_archive_stem,
     page_archive_dir,
+    same_name_dir,
     same_stem_files,
     _format_file_size,
     _review_failure_summary,
@@ -1504,7 +1505,7 @@ def _resume_manifest_files(manifest: dict[str, Any] | None) -> dict[str, dict[st
 
 
 def _resume_pages_were_shared(files: dict[str, dict[str, Any]], relative: str, archive: Path) -> bool:
-    """旧版任务里，这份有译好的页，但页图和只差扩展名的另一份混在同一个文件夹。"""
+    """旧版任务里，这份有译好的页，但页图和撞名的另一份混在同一个文件夹。"""
     path = Path(relative)
     return (
         path in same_stem_files(map(Path, files))
@@ -1604,7 +1605,7 @@ def reusable_pdf_pages(
             continue
         is_image = str(entry.get("source_type") or SOURCE_TYPE_PDF) == SOURCE_TYPE_IMAGE
         source_dir, translated_dir = resolve_pdf_page_archive_dirs(
-            # 旧版让只差扩展名的几份共用一个文件夹，页图互相覆盖，认不出是谁的：不去那里找，重新翻译。
+            # 旧版让撞名的几份共用一个文件夹，页图互相覆盖，认不出是谁的：不去那里找，重新翻译。
             resume_path, Path(relative), separate=Path(relative) in same_stem,
         )
         pages: list[ResumePageSource] = []
@@ -3207,8 +3208,7 @@ class PdfImageTranslationRunner(
             self._file_progress.emit(item.path, "active", "prepare")
             # 根外同名的 PDF 各放进来源文件夹名的子文件夹，不互相覆盖（#288）。
             relative_pdf = source_layout.relative(item.path)
-            work_output_dir = self._process_work_dir or output_dir
-            source_copy_path = work_output_dir / relative_pdf
+            source_copy_path = self._source_copy_path(relative_pdf, output_dir)
             source_copy_path.parent.mkdir(parents=True, exist_ok=True)
             record = PdfFileRecord(
                 name=item.path.name,
@@ -3335,6 +3335,13 @@ class PdfImageTranslationRunner(
             return ""
         return kind.pages[page_index].kind
 
+    def _source_copy_path(self, relative_pdf: Path, output_dir: Path) -> Path:
+        root = self._process_work_dir or output_dir
+        if relative_pdf in self._same_stem_files:
+            # 只差大小写的两份源文件，在不分大小写的磁盘上会是同一个副本。
+            return same_name_dir(root, relative_pdf) / relative_pdf.name
+        return root / relative_pdf
+
     def _prepared_file_shell(
         self,
         item: PdfFileItem,
@@ -3348,8 +3355,7 @@ class PdfImageTranslationRunner(
         # only assembled PDFs and translated standalone images belong in the
         # user's delivery directory.
         work_output_dir = self._process_work_dir or output_dir
-        source_copy_path = work_output_dir / relative_pdf
-        record.source_copy_path = str(source_copy_path)
+        record.source_copy_path = str(self._source_copy_path(relative_pdf, output_dir))
         separate = relative_pdf in self._same_stem_files
         source_pages_dir, translated_pages_dir = resolve_pdf_page_archive_dirs(
             work_output_dir,
@@ -3476,7 +3482,7 @@ class PdfImageTranslationRunner(
                 if entry is not None and _resume_pages_were_shared(manifest_files, key, resume_archive_path):
                     self._log(
                         "WARN",
-                        f"[{record.name}] 继续上次翻译：上次有只差扩展名的同名文件，页图存在同一处，"
+                        f"[{record.name}] 继续上次翻译：上次有同名文件（只差扩展名、大小写或特殊符号），页图存在同一处，"
                         "无法确认属于哪一份，此文件将重新翻译。",
                     )
                 continue

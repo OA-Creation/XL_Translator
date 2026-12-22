@@ -1,7 +1,9 @@
 """同一批里只差扩展名的图片：每份记录指着自己的译图，过程页图也不互相覆盖。"""
 
 import io
+import os
 import shutil
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -250,13 +252,10 @@ def test_history_after_a_restart_shows_each_file_its_own_pages(tmp_path):
 def _as_older_version(runner: PdfImageTranslationRunner) -> None:
     """Put the pages where versions before this one kept them: one folder for all files with the same stem."""
     pages = Path(runner._process_work_dir) / "_pdf_pages"
-    for own in pages.glob("*/_same_name"):
-        for page in sorted(own.rglob("*")):
-            if page.is_file():
-                target = own.parent / Path(*page.relative_to(own).parts[1:])
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(page, target)
-        shutil.rmtree(own)
+    for kind in ("source_pages", "translated_pages"):
+        for own in sorted((pages / kind / "_same_name").iterdir()):
+            shutil.copytree(own, pages / kind / "plan", dirs_exist_ok=True)
+        shutil.rmtree(pages / kind / "_same_name")
 
 
 @pytest.mark.parametrize("older", [False, True])
@@ -272,7 +271,7 @@ def test_continuing_reuses_only_pages_known_to_be_the_files_own(tmp_path, older)
     second._run()
     assert [_color(path) for path in _outputs(second)] == list(images.values())
     assert second._image_client.calls == (2 if older else 0)
-    told = [message.message for message in _drain_messages(second, LogMsg) if "只差扩展名" in message.message]
+    told = [message.message for message in _drain_messages(second, LogMsg) if "上次有同名文件" in message.message]
     assert [message.split("]")[0] for message in told] == (["[plan.png", "[plan.jpg"] if older else [])
 
 
@@ -281,3 +280,37 @@ def test_ordinary_names_keep_their_page_folder(tmp_path):
     runner._run()
     assert [prepared.translated_pages_dir.relative_to(runner._process_work_dir).as_posix()
             for prepared in runner._prepared_files] == ["_pdf_pages/translated_pages/plan", "_pdf_pages/translated_pages/other"]
+
+
+SAME_EXTENSION = [
+    pytest.param(("a:b.png", "a_b.png"), marks=pytest.mark.skipif(os.name == "nt", reason="no colon in Windows names")),
+    pytest.param(("Plan.png", "plan.png"), marks=pytest.mark.skipif(
+        sys.platform in {"win32", "darwin"}, reason="one file on a disk that ignores case")),
+]
+
+
+@pytest.mark.parametrize("names", SAME_EXTENSION)
+def test_names_that_clash_with_the_same_extension_are_kept_apart(tmp_path, names):
+    images = dict(zip(names, ("red", "blue"), strict=True))
+    first = _runner(tmp_path, images)
+    first._run()
+    assert [_color(path) for path in _outputs(first)] == ["red", "blue"]
+    for name, color in images.items():
+        assert _color(_history_image(first, name, "translated")) == color
+    second = _runner(tmp_path, images, resume_output_dir=str(first._finished_output_dir))
+    second._run()
+    assert [_color(path) for path in _outputs(second)] == ["red", "blue"]
+    assert second._image_client.calls == 0
+
+
+def test_no_two_files_share_a_working_folder_on_a_disk_that_ignores_case(tmp_path):
+    names = [Path(name) for name in ("Plan.png", "plan.png", "plan.jpg", "PLAN.pdf", "a:b.png", "a_b.png", "sub/plan.png")]
+    clashing = pdf_module.same_stem_files(names)
+    assert clashing == set(names[:-1])
+    folders = [str(folder).casefold() for name in names
+               for folder in pdf_module.resolve_pdf_page_archive_dirs(tmp_path, name, separate=name in clashing)]
+    assert len(set(folders)) == len(folders)
+    runner = _runner(tmp_path, {"x.png": "red"})
+    runner._same_stem_files = clashing
+    copies = {str(runner._source_copy_path(name, tmp_path)).casefold() for name in names}
+    assert len(copies) == len(names)
