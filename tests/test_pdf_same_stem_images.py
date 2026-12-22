@@ -303,8 +303,13 @@ def test_names_that_clash_with_the_same_extension_are_kept_apart(tmp_path, names
     assert second._image_client.calls == 0
 
 
-def test_no_two_files_share_a_working_folder_on_a_disk_that_ignores_case(tmp_path):
-    names = [Path(name) for name in ("Plan.png", "plan.png", "plan.jpg", "PLAN.pdf", "a:b.png", "a_b.png", "sub/plan.png")]
+@pytest.mark.parametrize("names", [
+    ("Plan.png", "plan.png", "plan.jpg", "PLAN.pdf", "sub/plan.png"),
+    pytest.param(("a:b.png", "a_b.png", "sub/a_b.png"), marks=pytest.mark.skipif(
+        os.name == "nt", reason="Windows reads a: as a drive letter, so no file there can have this name")),
+])
+def test_no_two_files_share_a_working_folder_on_a_disk_that_ignores_case(tmp_path, names):
+    names = [Path(name) for name in names]
     clashing = pdf_module.same_stem_files(names)
     assert clashing == set(names[:-1])
     folders = [str(folder).casefold() for name in names
