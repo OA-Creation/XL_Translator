@@ -4,15 +4,17 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import httpx
 import pytest
 
 from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
 from core.api_scheduler import WeightedApiScheduler
 from core.formats.pdf.pdf_vector.classify import classify_and_translate
 from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, PAGE_TARGET_LANGUAGE_CHECK, env_name
-from core.language_retry_guard import BREAKER_THRESHOLD, MAX_RETRIES, LanguageRetryGuard
+from core.language_retry_guard import BREAKER_THRESHOLD, LIMIT_WAIT_SECONDS, MAX_RETRIES, LanguageRetryGuard
 from core.target_language_check import has_quantity, retry_target_language
 from core.request_stop import _SHOULD_STOP
+from core.text_transport import TextTransportError, clear_protocol_cache, request_text
 from core.translation_core.job import FileJob
 from core.translation_core.page_job import single_attempt
 from core.translation_core.rules_task import retry_wrong_language as retry_office
@@ -215,17 +217,17 @@ def test_interrupted_retry_keeps_the_draft(tmp_path, route, event):
     assert set(job.review_drafts if route == "file" else job.term_session.key_info_review) == {ENGLISH, other}
 
 
-def _many(tmp_path, route, count):
+def _many(tmp_path, route, count, capacity=1):
     """一份文件里 count 句都译错语言；返回（作业、引擎、跑这一步）。"""
     sources = ["管道" * (n + 1) + ENGLISH for n in range(count)]
     if route == "file":
         job = _file_job(tmp_path, sources[0], Mock())
-        job.shell.service.api_scheduler = WeightedApiScheduler(1)
+        job.shell.service.api_scheduler = WeightedApiScheduler(capacity)
         job.remaining, job.origins = sources, dict.fromkeys(sources, "model")
         engine, step = job.shell.service.engine(), retry_file
     else:
         job = flow._office_job(sources[0], FRENCH)
-        job.shell.scheduler = WeightedApiScheduler(1)
+        job.shell.scheduler = WeightedApiScheduler(capacity)
         job.misses, job.api_translations = sources, dict.fromkeys(sources, DRAFT)
         engine, step = job.shell.engine, retry_office
     job.translations = dict.fromkeys(sources, DRAFT)
@@ -256,22 +258,92 @@ def test_retry_requests_are_bounded(tmp_path, route, error, calls):
     assert set(job.translations.values()) == {DRAFT}
 
 
+@pytest.fixture
+def clock(monkeypatch):
+    """假时钟：等待不真睡，只把时间往前拨；调度器、降档和退避都是真的。"""
+    now = [1000.0]
+    fake = SimpleNamespace(monotonic=lambda: now[0], sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
+    for module in ("core.language_retry_guard", "core.api_concurrency_control", "core.engine_dispatcher",
+                   "core.translation_core.rules_page"):
+        monkeypatch.setattr(f"{module}.time", fake)
+    return now
+
+
 @pytest.mark.parametrize("route", ["file", "office"])
-def test_rate_limited_retry_waits_and_asks_again(tmp_path, route, monkeypatch):
-    """429 按调度器的规则等一等再问同一句，不算失败；一直限流就停，不为每句各等一轮。"""
-    waits = Mock(return_value=object())
-    monkeypatch.setattr("core.language_retry_guard.handle_api_concurrency_limit", waits)
-    monkeypatch.setattr("core.language_retry_guard._interruptible_sleep", Mock())
-    job, engine, run = _many(tmp_path, route, 1)
-    source, = job.translations
-    engine.translate_batch = Mock(side_effect=[_RateLimited("429"), {source: FRENCH}])
+@pytest.mark.parametrize("capacity", [1, 20])
+@pytest.mark.parametrize("limited_for", [15, 30, 60, 10**6])
+def test_rate_limit_is_waited_out_once_per_file(tmp_path, route, capacity, limited_for, clock):
+    """限流不到一分钟、不带 Retry-After：等过去一句不丢。一直限流：整份文件只等一轮，后面的句子不再问。"""
+    job, engine, run = _many(tmp_path, route, 9, capacity)
+    began, sent = clock[0], []
+
+    def translate(texts, *args, **kwargs):
+        sent.append(texts[0])
+        if clock[0] < began + limited_for:
+            raise _RateLimited("429")
+        return {texts[0]: FRENCH}
+
+    engine.translate_batch = translate
     run()
-    assert job.translations == {source: FRENCH} and not _flagged(job, route)
-    job, engine, run = _many(tmp_path, route, 9)
-    engine.translate_batch = Mock(side_effect=_RateLimited("429"))
-    run()
-    assert engine.translate_batch.call_count == 4
-    assert len(_flagged(job, route)) == 9
+    ends = limited_for <= 60
+    assert set(job.translations.values()) == {FRENCH if ends else DRAFT}
+    assert len(_flagged(job, route)) == (0 if ends else 9) and len(set(sent)) == (9 if ends else 1)
+    assert len(sent) - len(set(sent)) <= 15 and clock[0] - began <= LIMIT_WAIT_SECONDS + 40
+
+
+def test_repeated_short_limits_share_one_budget(clock):
+    """每句都先被限流一阵再成功：加起来等满额度也停。"""
+    guard = LanguageRetryGuard(scheduler=WeightedApiScheduler(20))
+    asked = 0
+    while guard.open:
+        asked += 1
+        guard.run(Mock(side_effect=[_RateLimited("429")] * 4 + [FRENCH]))
+    assert 3 < asked < 12
+
+
+def test_stop_ends_the_wait(clock):
+    """等待中按停止：不再问，不算失败。"""
+    began = clock[0]
+    guard = LanguageRetryGuard(scheduler=WeightedApiScheduler(20), should_stop=lambda: clock[0] - began > 10)
+    request = Mock(side_effect=_RateLimited("429"))
+    assert guard.run(request) is None and guard.last_error is None
+    assert clock[0] - began < 11
+
+
+def _http(status):
+    return httpx.HTTPStatusError(str(status), request=Mock(), response=Mock(status_code=status))
+
+
+def _wrapped(kind, cause=None):
+    error = TextTransportError(kind, kind=kind)
+    error.__cause__ = cause
+    return error
+
+
+DOWN = [httpx.ConnectError("refused"), httpx.ReadTimeout("slow"), _wrapped("total_timeout"), _http(502), _http(401),
+        _wrapped("incomplete", httpx.ReadError("reset")), _wrapped("unreachable")]
+UNUSABLE = [_http(400), ValueError("Claude API 返回格式异常"),
+            *map(_wrapped, ("invalid_response", "incomplete", "truncated", "content_filter"))]
+
+
+@pytest.mark.parametrize("error,down", [*((e, True) for e in DOWN), *((e, False) for e in UNUSABLE)])
+def test_only_a_service_that_is_down_trips_the_breaker(error, down):
+    guard = LanguageRetryGuard()
+    request = Mock(side_effect=error)
+    for _ in range(9):
+        assert guard.run(request) is None
+    assert request.call_count == (BREAKER_THRESHOLD if down else 9)
+
+
+def test_refused_connection_trips_the_breaker_through_the_real_transport():
+    """连不上的失败会缓存 2 秒，后面几句拿到的是不带原因的副本，照样要算断网。"""
+    clear_protocol_cache()
+    request = Mock(side_effect=lambda: request_text(
+        base_url="http://127.0.0.1:9/v1", api_key="k", model="m", system="s", user="u"))
+    guard = LanguageRetryGuard()
+    for _ in range(9):
+        guard.run(request)
+    assert request.call_count == BREAKER_THRESHOLD
 
 
 @pytest.mark.parametrize("route", ["file", "office"])
@@ -292,21 +364,6 @@ def test_stop_reaches_the_request_in_flight(tmp_path, route):
     assert len(_flagged(job, route)) == 3 and set(job.translations.values()) == {DRAFT}
 
 
-def test_page_retry_stops_after_repeated_failures():
-    rows = [_row(i, "管道" * (i + 1) + ENGLISH) for i in range(9)]
-    retries = []
-
-    def translate(texts, prompt, **kwargs):
-        if "wrong language" not in prompt:
-            return dict.fromkeys(texts, DRAFT)
-        retries.append(texts)
-        raise ConnectionError("offline")
-
-    classify_and_translate(rows, translate=translate, profile=None, source_lang="zh", target_lang="fr")
-    assert len(retries) == BREAKER_THRESHOLD
-    assert all(row["language_review"] and row["translation"] == DRAFT for row in rows)
-
-
 def _page_service(monkeypatch, translate_batch):
     """真实的 TextTranslationService（断网时它吞掉异常、只是少交回几句），接成 PDF 页的发送钩子。"""
     from core.text_translation_service import TextTranslationService
@@ -316,28 +373,57 @@ def _page_service(monkeypatch, translate_batch):
     service = TextTranslationService(
         AppSettings(), surface_key="pdf", rate_surface="pdf_text", target_lang="fr", source_lang="zh")
     monkeypatch.setattr(service, "engine", lambda: engine)
-    monkeypatch.setattr("core.engine_dispatcher._backoff_sleep", lambda *a, **k: None)
     monkeypatch.setattr("core.engine_dispatcher._wait_before_transient_retry", lambda *a, **k: True)
 
-    def hook(texts, prompt, source_lang=None):
+    def hook(texts, prompt, source_lang=None, term_session=None):
         return service.translate(texts, prompt=prompt, source_lang=source_lang, single_attempt=single_attempt.get())
 
     return hook
 
 
-def test_page_breaker_sees_failures_the_service_swallows(monkeypatch):
+@pytest.mark.parametrize("error,calls", [(ConnectionError("offline"), BREAKER_THRESHOLD), (TextTransportError("bad"), 9)])
+def test_page_breaker_sees_failures_the_service_swallows(monkeypatch, error, calls):
+    """断网 4 次就停；答得不合格式只影响这一句。"""
     retries = []
 
     def translate(texts, target, prompt, source_lang="zh"):
         if "wrong language" not in prompt:
             return dict.fromkeys(texts, DRAFT)
         retries.append(texts)
-        raise ConnectionError("offline")
+        raise error
 
     rows = [_row(i, "管道" * (i + 1) + ENGLISH) for i in range(9)]
     classify_and_translate(rows, translate=_page_service(monkeypatch, translate), source_lang="zh", target_lang="fr")
-    assert len(retries) == BREAKER_THRESHOLD
+    assert len(retries) == calls
     assert all(row["language_review"] and row["translation"] == DRAFT for row in rows)
+
+
+@pytest.mark.parametrize("limited_for", [30, 10**6])
+def test_pages_of_one_file_share_the_limit_budget(monkeypatch, clock, memory, limited_for):  # noqa: F811
+    """真实服务里限流：短的等过去，每页都重译成功；一直限流的，后面几页不再各等一轮。"""
+    recovers = clock[0] + limited_for
+    retries = []
+
+    def translate(texts, target, prompt, source_lang="zh"):
+        if "wrong language" not in prompt:
+            return dict.fromkeys(texts, DRAFT)
+        retries.append(texts)
+        if clock[0] < recovers:
+            raise _RateLimited("429")
+        return dict.fromkeys(texts, FRENCH)
+
+    hook = _page_service(monkeypatch, translate)
+    terms = flow._service(Mock(), "pdf").term_memory(target_lang="fr", lang_pairs=())
+    began, after_first = clock[0], 0
+    for page in range(3):
+        rows = [_row(i, "管道" * (page * 3 + i + 1) + ENGLISH) for i in range(3)]
+        classify_and_translate(rows, translate=hook, source_lang="zh", target_lang="fr",
+                               memory=terms, memory_file="a.pdf")
+        after_first = after_first or len(retries)
+        assert {row["translation"] for row in rows} == {FRENCH if limited_for == 30 else DRAFT}
+    if limited_for != 30:
+        assert len(retries) == after_first <= 30
+        assert clock[0] - began <= 260
 
 
 def test_page_stop_is_not_reported_as_a_failure():
@@ -357,15 +443,13 @@ def test_page_stop_is_not_reported_as_a_failure():
     assert all(row["language_review"] for row in rows)
 
 
-@pytest.mark.parametrize("retry_after,expected", [(None, [1, 2]), ("5", [5, 0, 5, 0])])
-def test_rate_limited_retry_really_waits_above_the_lowest_speed(monkeypatch, retry_after, expected):
-    """并发还没降到最低时，真实的调度器只降档、不等待；护栏自己要等。"""
-    slept = []
-    for module in ("core.language_retry_guard", "core.api_concurrency_control"):
-        monkeypatch.setattr(f"{module}._interruptible_sleep", lambda seconds, stop=None: slept.append(round(seconds)))
+@pytest.mark.parametrize("capacity", [1, 20])
+@pytest.mark.parametrize("retry_after,least", [(None, 3), ("5", 10)])
+def test_each_resend_waits_as_long_as_the_service_asks(clock, capacity, retry_after, least):
+    """并发还没降到最低时，真实的调度器只降档、不等待；护栏自己要等。降到最低时不重复等。"""
     error = _RateLimited("429")
     error.response = SimpleNamespace(status_code=429, headers={"Retry-After": retry_after} if retry_after else {})
-    request = Mock(side_effect=[error, error, FRENCH])
-    guard = LanguageRetryGuard(scheduler=WeightedApiScheduler(20))
-    assert guard.run(request) == FRENCH and guard.open
-    assert slept == expected
+    began = clock[0]
+    guard = LanguageRetryGuard(scheduler=WeightedApiScheduler(capacity))
+    assert guard.run(Mock(side_effect=[error, error, FRENCH])) == FRENCH and guard.open
+    assert least <= clock[0] - began <= least + 5

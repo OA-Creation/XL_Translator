@@ -67,6 +67,9 @@ class TranslationResults(dict):
         self.review_accepted: dict[str, str] = dict(review_accepted or {})
         self.rejected: dict[str, str] = dict(rejected or {})
         self.drafts: dict[str, str] = dict(drafts or {})
+        #: 有条目因请求失败没拿到译文时的错误；限流一共等了几秒。
+        self.request_error: BaseException | None = None
+        self.limit_wait_seconds = 0.0
 
 
 class TextTranslationService:
@@ -292,12 +295,15 @@ class TextTranslationService:
             if text in results:
                 results.pop(text, None)
                 rejected[text] = reason
-        return TranslationResults(
+        answer = TranslationResults(
             results,
             review_accepted={k: v for k, v in stats.review_accepted.items() if k in results},
             rejected=rejected,
             drafts={k: v for k, v in stats.review_drafts.items() if k in results},
         )
+        answer.request_error = stats.request_error
+        answer.limit_wait_seconds = stats.limit_wait_seconds
+        return answer
 
     def translate_with_sources(
         self,

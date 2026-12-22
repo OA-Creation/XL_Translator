@@ -174,6 +174,7 @@ def test_retry_checks_case(term):
         origin="manual",
     )
     memory.open.return_value = _session("fr", [entry])
+    memory.language_limit_budgets = {}
     first = "PVC " + ANSWERS[ENGLISH]
     retry = f"{term} {FRENCH}".strip()
     model = Mock(side_effect=[{source: first}, {source: retry}])
