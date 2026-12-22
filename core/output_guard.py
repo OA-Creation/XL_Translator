@@ -1,11 +1,14 @@
 """替换或删除已交付的成品，只走这里：不是本软件写出的内容，先在旁边原样留一份再动手。
 
-「是不是自己写的」在写之前就记下：认的是临时文件改名前的大小和修改时间，不在写完以后回头看磁盘。
+「是不是自己写的」在写之前就记下：认的是临时文件改名前的大小、修改时间和内容摘要，不在写完以后回头看磁盘。
+只看大小和时间不够：时间刻度粗的系统和磁盘上，两次写入可能完全一样。两样都对上时才去算摘要。
 所以无论用户什么时候改过（整批还没结束、重画途中、软件中途退出之后），内容都对不上，会先留一份。
+留过的备份按文件路径分别记：两份成品内容和时间都相同时，各自旁边都要有一份。
 没有记录的一律当成用户改过。任务有了复核目录后，记录存在那里（``review_edit.store.delivered_path``），重开软件后仍认得。
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -13,7 +16,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from threading import RLock
-from typing import Any
+from typing import Any, NamedTuple
 
 from loguru import logger
 
@@ -23,11 +26,36 @@ from core.staged_output import staged_output
 _COPY_ATTEMPTS = 3
 _NAME_BYTES = 255  # the usual limit for one file name
 
-Stamp = tuple[int, int]
+
+def content_digest(path: Path) -> str:
+    """Empty when it cannot be read: such content is never recognised."""
+    try:
+        with path.open("rb") as handle:
+            return hashlib.file_digest(handle, "sha256").hexdigest()
+    except OSError as exc:
+        logger.debug(f"[PDF] 算不出内容摘要，按用户改过处理：{path.name}：{exc!r}")
+        return ""
 
 
-def _stamp(info: os.stat_result) -> Stamp:
-    return info.st_size, info.st_mtime_ns
+class Content(NamedTuple):
+    size: int
+    mtime_ns: int
+    digest: str
+
+    @classmethod
+    def at(cls, info: os.stat_result, digest: str) -> Content:
+        return cls(info.st_size, info.st_mtime_ns, digest)
+
+    @classmethod
+    def of(cls, path: Path) -> Content:
+        before = path.stat()
+        digest = content_digest(path)
+        after = cls.at(path.stat(), digest)
+        return after if after == cls.at(before, digest) else after._replace(digest="")
+
+
+def _place(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(path))
 
 
 class DeliveredOutputs:
@@ -35,8 +63,9 @@ class DeliveredOutputs:
 
     def __init__(self, record: Path | None = None, *, on_kept: Callable[[Path], None] | None = None) -> None:
         self._lock = RLock()
-        self._written: set[Stamp] = set()
-        self._kept: dict[Stamp, tuple[str, int]] = {}  # the copy that holds it, and the size of that copy
+        self._written: set[Content] = set()
+        # By file and content: the copy that holds it, and the digest of that copy.
+        self._kept: dict[tuple[str, Content], tuple[str, str]] = {}
         self._path = record
         self._on_kept = on_kept
 
@@ -53,10 +82,10 @@ class DeliveredOutputs:
             return
         try:
             saved = json.loads(self._path.read_bytes())
-            for size, mtime in saved["written"]:
-                self._written.add((size, mtime))
-            for size, mtime, copy, copy_size in saved["kept"]:
-                self._kept[size, mtime] = copy, copy_size
+            for size, mtime, digest in saved["written"]:
+                self._written.add(Content(size, mtime, digest))
+            for place, size, mtime, digest, copy, copy_digest in saved["kept"]:
+                self._kept[place, Content(size, mtime, digest)] = copy, copy_digest
         except (OSError, TypeError, ValueError, KeyError) as exc:
             logger.warning(f"[PDF] 成品的写入记录读不出来，按用户改过处理：{exc!r}")
 
@@ -68,58 +97,77 @@ class DeliveredOutputs:
             with staged_output(self._path.parent, ".delivered") as staged:
                 staged.write_text(json.dumps({
                     "written": sorted(self._written),
-                    "kept": [[*stamp, *copy] for stamp, copy in sorted(self._kept.items())],
+                    "kept": [[place, *content, *copy] for (place, content), copy in sorted(self._kept.items())],
                 }, ensure_ascii=False), encoding="utf-8")
                 os.replace(staged, self._path)
         except OSError as exc:
             logger.warning(f"[PDF] 成品的写入记录没存下，以后替换前会多留一份：{exc!r}")
 
-    def vouch(self, *written: os.stat_result) -> None:
-        """This content was written here. Pass the state of the finished temporary file, never of a delivered one."""
+    def vouch(self, *written: Content) -> None:
+        """This content was written here. Pass that of the finished temporary file, never of a delivered one."""
         with self._lock:
             self._load()
-            self._written.update(map(_stamp, written))
+            self._written.update(content for content in written if content.digest)
             self._save()
 
-    def carry_over(self, staged: os.stat_result, base: os.stat_result) -> None:
-        """``staged`` was made from the delivered file ``base`` and still holds what the user added there. It is only as
-        safe as the copy of ``base``; without one it stays unknown."""
+    def carry_over(self, staged: Content, base: Content, target: Path) -> None:
+        """``staged`` was made from ``base``, read from the delivered file ``target``, and still holds what the user added
+        there. It is only as safe as the copy of ``base``; without one it stays unknown."""
         with self._lock:
+            if not staged.digest or not base.digest:
+                return
             self._load()
-            if _stamp(base) in self._written:
-                self._written.add(_stamp(staged))
-            elif copy := self._kept.get(_stamp(base)):
-                self._kept[_stamp(staged)] = copy
+            if base in self._written:
+                self._written.add(staged)
+            elif copy := self._kept.get((_place(target), base)):
+                self._kept[_place(target), staged] = copy
             self._save()
 
-    def _is_safe(self, stamp: Stamp) -> bool:
-        if stamp in self._written:
-            return True
-        # The user may have deleted the copy since.
-        copy, size = self._kept.get(stamp, ("", 0))
-        return Path(copy).is_file() and Path(copy).stat().st_size == size
+    def _is_safe(self, path: Path, info: os.stat_result) -> bool:
+        stamp = info.st_size, info.st_mtime_ns
+        safe = {content for content in self._written if content[:2] == stamp}
+        for (place, content), (copy, digest) in self._kept.items():
+            # The user may have deleted or changed the copy since.
+            if place == _place(path) and content[:2] == stamp and Path(copy).is_file() and content_digest(Path(copy)) == digest:
+                safe.add(content)
+        # The file itself comes last: whatever is saved while the copies are read must still be noticed.
+        return bool(safe) and Content.of(path) in safe
 
     def keep(self, path: Path) -> Path | None:
         """Copy ``path`` next to itself unless it is safe. Raises OSError when that fails: it must then stay."""
         with self._lock:
             self._load()
+            moved = False
             for _ in range(_COPY_ATTEMPTS):
                 if not path.is_file():
+                    if moved:  # it was here a moment ago: the other program's new version may still arrive
+                        continue
                     return None
-                stamp = _stamp(path.stat())
-                if self._is_safe(stamp):
-                    return None
+                try:
+                    info = path.stat()
+                    if self._is_safe(path, info):
+                        return None
+                except FileNotFoundError as exc:  # another program is just putting a new version in place
+                    logger.debug(f"[PDF] 核对时成品被移走，重新核对：{path.name}：{exc!r}")
+                    moved = True
+                    continue
                 copy = _free_name(path)
                 try:
                     shutil.copy2(path, copy)
-                    complete = _stamp(path.stat()) == stamp
+                    held = Content.at(info, content_digest(copy))
+                    complete = bool(held.digest) and Content.of(path) == held
+                except FileNotFoundError as exc:
+                    logger.debug(f"[PDF] 留备份时成品被移走，重新核对：{path.name}：{exc!r}")
+                    copy.unlink(missing_ok=True)
+                    moved = True
+                    continue
                 except OSError:
                     copy.unlink(missing_ok=True)
                     raise
                 if not complete:  # still being saved by the other program
                     copy.unlink(missing_ok=True)
                     continue
-                self._kept[stamp] = str(copy), stamp[0]
+                self._kept[_place(path), held] = str(copy), held.digest
                 self._save()
                 logger.info(f"[PDF] 输出文件可能在交付后改动过，已原样留了一份：{copy.name}")
                 if self._on_kept:
@@ -139,16 +187,17 @@ class DeliveredOutputs:
 
 def replace_output(
     outputs: DeliveredOutputs, staged: Path, target: Path, metadata: dict[str, Any] | None = None,
-    *, base: os.stat_result | None = None,
+    *, base: Content | None = None,
 ) -> None:
-    """Publish a finished temporary file over ``target``; ``base`` says it was made from that delivered file. The file attributes go on first: on Windows they count as a
-    write, and nothing may touch the file once the user can open it."""
+    """Publish a finished temporary file over ``target``; ``base`` says it was made from that content of a delivered file.
+    The file attributes go on first: on Windows they count as a write, and nothing may touch the file once the user can open it."""
     if metadata is not None and not write_translation_metadata(staged, metadata):
         logger.debug(f"[PDF] 输出不支持写入 XL_Translator 文件属性：{target}")
+    content = Content.of(staged)
     if base is None:
-        outputs.vouch(staged.stat())
+        outputs.vouch(content)
     else:
-        outputs.carry_over(staged.stat(), base)
+        outputs.carry_over(content, base, target)
     outputs.keep(target)
     os.replace(staged, target)
 
