@@ -1,7 +1,6 @@
 # Agent Instructions
 
-This project enables "self-test after changes, before delivery" by default.
-Claude Code reads this file only while the repository has no CLAUDE.md; do not add one without moving these rules into it.
+This project enables "self-test after changes, before delivery" by default. Claude Code reads this file only while the repository has no CLAUDE.md; do not add one without moving these rules into it.
 
 ## 0. Read this first
 
@@ -105,8 +104,7 @@ approved mock-up and the states to screenshot; where similar code lives.
 - No repeated status checks: open the PR, subscribe to its events, turn on auto-merge (ordinary PRs), end the turn.
   Waiting for a Mac result works the same way.
 - Write full logs to files; search first. Test and fix review findings, then push once. Merge `main` in only for a real conflict.
-- Report to the coordinator in four items: result, PR, what was not verified, who must do what. The coordinator does not
-  relay logs or ask for progress item by item.
+- Report to the coordinator in four items: result, PR, what was not verified, who must do what (it relays no logs).
 
 ### Review
 
@@ -174,7 +172,6 @@ Legacy data compatibility rules (in effect since V9.2.1):
   headless, in an isolated `git worktree`. Real-window GUI tests run only inside a Tart VM, never on the host, unless maple
   starts a local UI test session himself.
 - A PR that needs a Mac check gets one, on the final commit after review fixes. Details: `.claude/rules/mac.md`.
-
 §7 CI downloads: anything a workflow downloads on every run is cached (`.claude/rules/ci.md`).
 
 ## 8. Releases
@@ -187,7 +184,6 @@ Tagging, publishing, promoting and retracting each need maple's confirmation in 
 9. The workflow makes a draft Release; publish only after hand-written notes replace the 「整理中」 placeholder.
 
 ## 9. GitHub sync
-
 - Remote: `https://github.com/OA-Creation/XL_Translator` (confirm with `git remote -v` before pushing), default branch `main`.
   Work on a branch, open a PR, merge through the queue (§2). Never push to `main`.
 - Don't create new GitHub repositories or initialize one elsewhere; if the directory isn't a Git repository, ask first.
@@ -197,7 +193,6 @@ Tagging, publishing, promoting and retracting each need maple's confirmation in 
 以功能目标为准；有备选方案时列出取舍并附推荐。写最少的能工作的代码，不做没人要求的抽象；校验、错误处理、安全、无障碍、数据丢失防护和真实边界情况不得削减。回复结论优先。全文见 `agent/COLLABORATION.md`。
 
 ## 11. Documents (maple, 2026-12-05)
-
 Current documents live at the top of `docs/`; change `docs/ARCHITECTURE.md` in the same PR that moves, adds or removes a
 module or entry point; finished records move to `docs/archive/` (`git mv`, never delete). `python scripts/check_docs.py
 --base origin/main` enforces it. A new rule comes with the check that enforces it where possible. Details:

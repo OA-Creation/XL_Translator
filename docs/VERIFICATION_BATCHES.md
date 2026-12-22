@@ -96,7 +96,7 @@ gh api -X POST $R -f ref=main -f inputs[command]=e0 -f inputs[label]=batch-<n>-o
 
 - PDF 段落重排（BabelDOC）相关开关，Linux e0 量不到，另加：
   - `command=pdf-routes`，`label=batch-<n>-reflow-off/on`，`switches` 同上（Linux 装段落重排组件，公开样本 49 页，看各路线页数）；
-  - `command=readme`，`docs=paper.pdf`，`switches=TRANSLATOR_SWITCH_<开关大写>=0/1`（macOS，论文样本，看成品 PDF 和结果分支 readme 目录里的任务报告）。
+  - `command=readme`，`docs=paper.pdf`，`switches=TRANSLATOR_SWITCH_<开关大写>=0/1`（macOS，论文样本，看成品 PDF 和结果分支 readme 目录里的任务报告；它跑在 GitHub 云端 Mac 上，日常不用，只在批里有段落重排开关时用）。
     readme 全部共用一个排队组，**一次只能排一个**：连点两个，前一个排队中的会被顶掉（cancelled）。前一个完了再点下一个，开关各跑两遍。
 - e0 一遍约 45–50 分钟；pdf-routes 约 45–65 分钟；readme 约 20 分钟。
 
