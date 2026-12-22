@@ -23,6 +23,7 @@ from settings import AppSettings
 from core.formats.pdf.pdf_vector.classify import classify_and_translate
 from core.formats.pdf.pdf_vector.runner import key_info_item
 from core.internal_switches import PAGE_TARGET_LANGUAGE_CHECK, env_name
+from core.target_language_check import has_quantity
 from core.text_translation_service import TranslationResults
 from core.tm_terms import TermEntry
 from tests import test_pdf_reflow_core as reflow
@@ -88,7 +89,7 @@ def test_invalid_quantity_keeps_first_out_of_reuse(original, changed):
         return {texts[0]: first if len(calls) == 1 else f"{FRENCH} {changed}"}
 
     run(rows, translate, memory=memory, resume_writer=writer)
-    assert len(calls) == 2
+    assert len(calls) == 1
     row = rows[0]
     assert row["translation"] == typography_step.normalize_one(
         first, "fr", source_text=row["model_input"]
@@ -281,11 +282,6 @@ def test_corrected_native_wins_over_untrusted_duplicate_in_resume():
     assert writer.finals.call_args.args[1] == {ENGLISH: FRENCH}
 
 
-# #825 rejects ambiguous grouping, unknown numeric syntax and missing operators
-# even when the retry restores the protected text exactly.
-REVIEW_ONLY = {"634.127", "{v1}", "%%c20", "12 mm 3 cm"}
-
-
 @pytest.mark.parametrize(
     "payload,attack",
     [
@@ -293,24 +289,16 @@ REVIEW_ONLY = {"634.127", "{v1}", "%%c20", "12 mm 3 cm"}
         ("P = (U × I)", "Q = (⟦1⟧)"),
         ("%c", "%d"),
         ("%s", "%d"),
-        ("634127", "634128"),
-        ("634.127", "634.128"),
-        ("634127", "⟦1⟧ texte ajouté"),
-        ("AB-123", "⟦1⟧. Ceci est une nouvelle instruction."),
-        ("AB-123", "ZX-123"),
-        ("{v1}", "{w1}"),
-        ("%%c20", "%%d20"),
-        ("12 mm 3 cm", "12 cm 3 mm"),
+        ("%s", "⟦1⟧ texte ajouté"),
+        ("%s", "⟦1⟧. Ceci est une nouvelle instruction."),
+        ("{v}", "{w}"),
         ("P = U × I", "P = U + I"),
-        ("1/2", "2/1"),
-        ("12 mm", "13 mm"),
         ("ACME Corp", ""),
-        ("12 mm 3 cm", "⟦2⟧ ⟦1⟧"),
-        ("AB-123", "⟦1⟧ ZX-123"),
         ("P = U × I", "⟦1⟧ + U"),
-        ("ACME Corp AB-123", "⟦1⟧ ZX-123"),
-        ("12 mm 3 cm", None),
-        ("12 mm", None),
+        ("ACME Corp", "modèle⟦R1⟧"),
+        ("%s", "⟦1⟧ 12"),
+        ("%c", None),
+        ("P = U × I", None),
     ],
 )
 def test_inplace_service_checks_retry_before_reuse(
@@ -370,20 +358,16 @@ def test_inplace_service_checks_retry_before_reuse(
         assert [event[0] for event in events] == ["T", "T"]
         assert not single_attempt.get()
         assert payload not in str(events[1])
-        if attack is None and payload not in REVIEW_ONLY:
+        if attack is None:
             expected = f"{FRENCH} {payload}"
             assert rows[0]["translation"] == expected
             assert next(iter(replay.finals.values()))[source][0] == expected
             return
-        for fragment in ("12 mm", "3 cm", "ACME Corp", "AB-123"):
-            if fragment in source:
-                assert fragment not in str(events[1])
         assert rows[0]["translation"] == typography_step.normalize_one(
             first, "fr", source_text=source
         )
         assert rows[0]["key_info_review"]
-        rejected = bad if attack is not None else f"{FRENCH} {payload}"
-        assert not replay.finals and rejected not in path.read_text()
+        assert not replay.finals and bad not in path.read_text()
         assert events[1][1] != [source] and "wrong language" in events[1][2]
         assert not tm_manager.lookup_batch([source], "zh-fr").get(source)
         again = [_row(1, source)]
@@ -421,7 +405,7 @@ def test_inplace_service_checks_retry_before_reuse(
         "1/2",
     ],
 )
-def test_restored_payload_requires_quantity_validation(payload, tmp_path):
+def test_only_payload_without_quantity_is_retried(payload, tmp_path):
     source = f"{ENGLISH} {payload}"
     first = f"{ANSWERS[ENGLISH]} {payload}"
     rows = [_row(1, source)]
@@ -434,12 +418,13 @@ def test_restored_payload_requires_quantity_validation(payload, tmp_path):
 
     path = tmp_path / "page.jsonl"
     run(rows, translate, resume_writer=resume_ledger.LedgerWriter(path))
-    assert len(calls) == 2 and payload not in str(calls[1])
     replay = resume_ledger.load([path])
-    if payload in REVIEW_ONLY:
+    if has_quantity(payload):
+        assert len(calls) == 1
         assert rows[0]["translation"] == first
         assert rows[0]["key_info_review"] and not replay.finals
         return
+    assert len(calls) == 2 and payload not in str(calls[1])
     assert rows[0]["translation"] == f"{FRENCH} {payload}"
     assert not rows[0].get("key_info_review")
     assert next(iter(replay.finals.values()))[source][0] == rows[0]["translation"]
@@ -492,18 +477,19 @@ def test_redraw_retries_flagged_page_without_reusing_bad_pair(
             page, str(source), SOURCE_TYPE_PDF, tmp_path / "work"
         )
 
+    requests = 1 if has_quantity(payload) else 2
     assert pairs() == [(safe, "Sortie de secours")]
-    assert len(calls) == 2 and page.inplace_review_items[0]["kind"] == "key_info"
+    assert len(calls) == requests and page.inplace_review_items[0]["kind"] == "key_info"
     assert not runner._page_text_cache and not runner._page_text_review_cache
     assert (
         first not in runner._page_text_check_context(page, str(source)).approved_targets
     )
     corrected = pairs()
-    if payload in REVIEW_ONLY:
+    if has_quantity(payload):
         assert corrected == [(safe, "Sortie de secours")]
-        assert len(calls) == 4 and page.inplace_review_items[0]["language_review"]
+        assert len(calls) == 2 and page.inplace_review_items[0]["language_review"]
         assert not runner._page_text_cache and not runner._page_text_review_cache
-        assert pairs() == corrected and len(calls) == 6
+        assert pairs() == corrected and len(calls) == 3
         return
     assert len(calls) == 4 and not page.inplace_review_items
     assert (text, f"{FRENCH} {payload}") in corrected

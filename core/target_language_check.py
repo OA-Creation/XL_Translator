@@ -26,6 +26,22 @@ from core.user_rules.session import TOKEN_FORMAT, RuleSession
 
 _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
+# 格式标记的编号不是数量，判断前先去掉。
+_MARK_NUMBER = re.compile(r"⟦R?\d+⟧|</?g\d+>|<x\d+\s*/>")
+
+
+def has_quantity(*texts: str) -> bool:
+    """任何一段文字里有数字就算（各种数字写法、分数、上标、汉字数字），格式标记的编号不算。
+
+    程序核对不了数字旁边的上下限、单位和数量级，所以带数字的错语句不自动重译（maple 2026-12-22）。
+    「一般」「零件」这类词也算：按词放行会漏掉「由一律师」里的数量，多标一条复核更稳妥。
+    """
+    return any(
+        char.isnumeric() or char in "两半俩倆両"
+        for text in texts for char in _MARK_NUMBER.sub(" ", str(text or ""))
+    )
+
+
 # 不靠空格分词的文字（泰、老、藏、缅、高棉、中日韩）本来就和名称连写，不算粘连。
 _NO_SPACE_SCRIPT = re.compile(
     "[\u0e00-\u0fff\u1000-\u11ff\u1780-\u17ff\u3005-\u3007\u3040-\u30ff\u3130-\u318f"
@@ -416,10 +432,12 @@ def retry_target_language(
 ) -> str | None:
     """对已判错语的句子只问一次。translate(原文, 追加提示) 由各路负责请求与计数。
 
-    protected 是送出前遮住的片段。整句都被遮住时没有可译的字，不发请求。
+    protected 是送出前遮住的片段。带数字的句子、整句都被遮住的句子不发请求。
     只返回有目标语言证据且通过本路 validate 的新译文。返回 None 时调用方保留原译文、
     标复核并排除复用。停止、额度等异常由调用方按本路约定处理。
     """
+    if has_quantity(source):
+        return None
     fragments = {*protected, *re.findall(r"⟦[^⟧]*⟧", source)}
     prose = source
     for fragment in sorted(fragments, key=len, reverse=True):
@@ -432,7 +450,7 @@ def retry_target_language(
     if not value or value.casefold() == source.strip().casefold():
         return None
     # 只放过原文里同一侧原有的连写（ACMEnet）。
-    if any(_attached(value, part) - _attached(source, part) for part in fragments if part):
+    if has_quantity(value) or any(_attached(value, part) - _attached(source, part) for part in fragments if part):
         return None
     if classify_text_language(value, target_lang) != TARGET or not _WORD_RE.search(value):
         return None

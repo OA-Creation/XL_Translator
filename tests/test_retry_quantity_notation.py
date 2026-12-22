@@ -163,8 +163,7 @@ def test_file_notation(tmp_path, monkeypatch, protected, original, retry):
         )
     finally:
         flow.reflow.deactivate(token)
-    assert sent == [mask + text, mask + label + " ⟦Q1⟧"]
-    assert len(prompts) == 2 and "wrong language" in prompts[1]
+    assert sent == [mask + text] and len(prompts) == 1
     assert all("ACME Corp" not in prompt for prompt in prompts)
     assert review and saved is None and not finals
     assert written == name + first

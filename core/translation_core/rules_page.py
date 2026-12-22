@@ -19,7 +19,7 @@ from core.key_info_check import FixedNameIndex, find_key_info_issues, review_det
 from core.internal_switches import is_enabled, PAGE_REVIEW_CONTEXT
 from core.literal_rules import LITERAL_RULES
 from core.residual_classifier import NUMBER_TOKEN_PATTERN
-from core.target_language_check import obvious_wrong_sentence, retry_quantities_match, retry_target_language
+from core.target_language_check import has_quantity, obvious_wrong_sentence, retry_target_language
 from core.translation_core.page_job import PageJob, single_attempt
 from core.translation_core.page_send import takes_source_lang
 from core.translation_core.rules_qa import deterministic_qa_issues
@@ -223,7 +223,7 @@ def _trusted_native(row: dict) -> bool:
 _MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
 
 
-# 仅提取需原样保留的片段，数值核对由 retry_quantities_match 负责。
+# 仅提取需原样保留的片段。带数字的句子不重译，见 has_quantity。
 _NUMBER = rf"[+−-]?(?:{NUMBER_TOKEN_PATTERN}|[.,]\d+)"
 _ATOM = rf"(?:[A-Za-zΑ-ω][A-Za-z0-9_]*|{_NUMBER})"
 _LITERAL = re.compile(
@@ -332,7 +332,6 @@ def _retry_sentence(
             return False
         for original in {fmt.norm_text(row["source_text"]) for row in rows} | {source}:
             if (fmt.page_rule_problem(original, dst)
-                    or not retry_quantities_match(original, dst)
                     or _literals(original) != _literals(dst)
                     or deterministic_qa_issues(original, dst, target_lang=target)):
                 return False
@@ -361,7 +360,9 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
                     answer = answer.replace(part, " ")
         if not obvious_wrong_sentence(source, answer, job.target_lang):
             continue
-        fixed = None if source in job.resent_inputs else _retry_sentence(job, source, rows, mask, unmask)
+        # 带数字的句子不重译，直接留给人工复核（理由见 has_quantity）。
+        quantity = has_quantity(source, rows[0]["translation"], *(str(row["source_text"]) for row in rows))
+        fixed = None if quantity or source in job.resent_inputs else _retry_sentence(job, source, rows, mask, unmask)
         # 不可信的同文行保留首版。只允许可信行提供定稿，失败时整组不可复用。
         job.language_finals[source] = rows[0] if fixed else None
         if fixed:
