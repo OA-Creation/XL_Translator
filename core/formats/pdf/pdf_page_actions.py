@@ -356,7 +356,7 @@ class PdfPageActionsMixin:
             )
         finally:
             if self._number_redraw:
-                self._number_redraw.release()
+                self._number_redraw.release(error)
                 self._number_redraw = None
         if error:
             self._log(
@@ -513,7 +513,9 @@ class PdfPageActionsMixin:
             if self._number_redraw:
                 updated = next((p for p in record.pages if p.page_number == page_number), None)
                 if updated is None or updated.status != "success" or updated.placeholder or not updated.translated_image_path:
-                    raise _pit.PdfPageActionError("数字未能写入，已保留上一版译文。")
+                    reason = getattr(updated, "error", "")
+                    raise _pit.PdfPageActionError(
+                        f"{_pit._with_sentence_end(reason) if reason else ''}数字未能写入，已保留上一版译文。")
                 snapshot = number_page(self, record, updated) or {}
                 context = self._page_text_contexts.get((str(record.source_path), page_number))
                 ocr = getattr(context, "number_readings", {}).get(snapshot.get("image"))

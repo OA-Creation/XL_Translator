@@ -1558,6 +1558,10 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
   const numbers = numberPanel(page, taskId, getClient, entry => {
     const local = stateOf(surface).task;
     if (local?.task.task_id !== taskId) return;
+    if (entry.redraw_state === "redrawing") {
+      watchedReruns.set(taskId, { relativePath: entry.file, pageNumber: entry.page, since: performance.now() });
+      void fetchPdfPagesSnapshot(surface, taskId, { silent: true });
+    }
     const current = local.pdfPagesSnapshot?.files.find(f => f.relative_path === entry.file)
       ?.pages.find(p => p.page_number === entry.page);
     queueMicrotask(() => {
@@ -1675,8 +1679,9 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
       sourceCol.setLoading();
       void load("source", true, sourceCol);
     }
+    const redrawn = numbers?.refresh(next);
     const translatedChanged = next.has_translated_image
-      && (!seen.has_translated_image || next.attempts !== seen.attempts);
+      && (!seen.has_translated_image || next.attempts !== seen.attempts || redrawn);
     if (translatedChanged && shown === "translated") {
       translatedCol.setLoading();
       void load("translated", true, translatedCol);
@@ -1844,7 +1849,7 @@ async function loadPdfPagesSnapshot(surface: Surface, taskId: string, options?: 
     const c = await getClient();
     const requestedAt = performance.now();
     const snapshot = await c.getPdfPages(taskId);
-    await loadNumbers(c, taskId, snapshot);
+    const numbersLoaded = await loadNumbers(c, taskId, snapshot, local.pdfPagesSnapshot);
     if (st.task !== local) return false;
     local.pdfPagesSnapshot = snapshot;
     notifyPdfSnapshotWatchers(taskId, snapshot);
@@ -1862,6 +1867,8 @@ async function loadPdfPagesSnapshot(surface: Surface, taskId: string, options?: 
     // 单页重生成跑在终态任务上，SSE 那时已经收摊了；接管一个正在重生成的任务
     // （切回页面、重开程序）也要能自己接上进度，所以起点放在这里而不是发起处。
     if (snapshot.rerun?.active) startPdfRerunTicker(surface, taskId);
+    // 重画已经结束，但数字记录没取到：没有别的事件会再触发刷新，这里自己补取。
+    else if (!numbersLoaded && st.renderer) schedulePdfSnapshotRefresh(surface, taskId);
     rerender(surface);
     return true;
   } catch (error) {

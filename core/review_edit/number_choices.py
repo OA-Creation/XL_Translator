@@ -21,6 +21,8 @@ _NAME = "scan-numbers.json"
 _lock = Lock()
 # Only a live runner can own a redraw. An interrupted confirmation stays retryable on disk.
 _active: set[tuple[str, str, int]] = set()
+# Why the last redraw of a page did not reach the translation. Kept until a new choice, or until the page image changes.
+_failures: dict[tuple[str, str, int], str] = {}
 
 
 class _Record(BaseModel):
@@ -179,6 +181,8 @@ def save_numbers(task_id: str, pages: list[dict], *, replace_page: tuple[str, in
         data["pages"] = fresh
         _Snapshot.model_validate(data)
         write_json(path, data)
+        for key in [k for k in _failures if k[0] == task_id and replace_page in (None, k[1:])]:
+            del _failures[key]
 
 
 def _changed(page: dict) -> bool:
@@ -188,14 +192,28 @@ def _changed(page: dict) -> bool:
     )
 
 
-def _summary(page: dict) -> dict:
+def _redraw_state(key: tuple[str, str, int], page: dict) -> str:
+    """Where the confirmed numbers of this page stand. Empty when nothing needs to be said."""
+    if key in _active:
+        return "redrawing"
+    if _changed(page):
+        return "" if not page["confirmed"] else "failed" if key in _failures else "not_applied"
+    # An unsure choice is reported by its own count, never as a failed check.
+    return "unverified" if any(i.get("unverified") and (i.get("choice") or {}).get("kind") != "unsure"
+                               for i in page["items"]) else ""
+
+
+def _summary(task_id: str, page: dict) -> dict:
+    key = (task_id, page["file"], page["page"])
+    state = _redraw_state(key, page)
     pending = sum(not item.get("choice") for item in page["items"])
     unsure = sum((item.get("choice") or {}).get("kind") == "unsure" for item in page["items"])
     unverified = sum(bool(i.get("unverified")) for i in page["items"])
     public = {k: v for k, v in page.items() if k != "previous_version"}
     return {**public, "unverified": unverified, "applied": bool(page.get("applied")), "pages_to_redraw": int(_changed(page)),
             "pending": pending, "unsure": unsure, "needs_review": bool(pending or unsure or unverified),
-            "changed": _changed(page)}
+            "changed": _changed(page), "redraw_state": state, "redrawing": state == "redrawing",
+            "redraw_error": _failures.get(key, "") if state == "failed" else ""}
 
 
 def list_numbers(task_id: str) -> dict:
@@ -203,10 +221,7 @@ def list_numbers(task_id: str) -> dict:
         return {"enabled": False, "pages": []}
     with _lock:
         data = _load(task_id)
-        pages = [_summary(page) for page in data["pages"]]
-        for page in pages:
-            if (task_id, page["file"], page["page"]) in _active:
-                page["redrawing"] = True
+        pages = [_summary(task_id, page) for page in data["pages"]]
     return {"enabled": True, "recovery": data.get("recovery", []), "pages": pages, "pages_to_redraw": sum(p["changed"] for p in pages)}
 
 
@@ -246,7 +261,8 @@ def choose_number(task_id: str, *, file: str, page: int, item_id: int, kind: str
             entry["confirmed"] = False
             entry.pop("applied", None)
             write_json(task_dir(task_id) / _NAME, data)
-        return _summary(entry)
+            _failures.pop((task_id, file, page), None)
+        return _summary(task_id, entry)
 
 
 def confirm_page(task_id: str, *, file: str, page: int) -> dict:
@@ -257,7 +273,7 @@ def confirm_page(task_id: str, *, file: str, page: int) -> dict:
             raise ValueError("请先逐处选择读法。看不清的数字可以选「暂不确定」。")
         entry["confirmed"] = True
         write_json(task_dir(task_id) / _NAME, data)
-        return _summary(entry)
+        return _summary(task_id, entry)
 
 
 @dataclass(frozen=True)
@@ -265,8 +281,8 @@ class Redraw:
     task_id: str
     snapshot: dict
 
-    def release(self) -> None:
-        release_redraw(self.task_id, self.snapshot)
+    def release(self, error: str) -> None:
+        release_redraw(self.task_id, self.snapshot, error)
 
     def commit(self, image: str | None, readings: list[dict]) -> None:
         commit_redraw(self.task_id, self.snapshot, image, readings)
@@ -287,9 +303,15 @@ def claim_redraw(task_id: str, snapshot: dict) -> bool:
         return True
 
 
-def release_redraw(task_id: str, snapshot: dict) -> None:
+def release_redraw(task_id: str, snapshot: dict, error: str | None = None) -> None:
+    """End a claim. ``None`` means the redraw never started, so an earlier failure still stands."""
+    key = (task_id, snapshot["file"], snapshot["page"])
     with _lock:
-        _active.discard((task_id, snapshot["file"], snapshot["page"]))
+        _active.discard(key)
+        if error:
+            _failures[key] = error
+        elif error is not None:
+            _failures.pop(key, None)
 
 
 def commit_redraw(task_id: str, snapshot: dict, image: str | None, readings: list[dict]) -> None:
@@ -337,5 +359,6 @@ def restore_numbers(task_id: str, file: str, page: int, image: str | None) -> bo
             entry.update(previous, file=file, page=page, previous_version=current)
             _Snapshot.model_validate(data)
             write_json(task_dir(task_id) / _NAME, data)
+            _failures.pop((task_id, file, page), None)
             return True
         return False
