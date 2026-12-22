@@ -31,12 +31,20 @@ class RunnerThreadWaitTests(IsolatedAppDataTestCase):
     def test_cleanup_waits_for_runners_started_by_the_case(self) -> None:
         runner = _HeldRunner()
 
-        # 用一个内层用例跑完整的清理流程：它返回时线程必须已经退出。
+        # 线程只在有人 join 它时才放行：内层用例跑完清理后线程已退出，才说明清理确实等过它。
         class Inner(IsolatedAppDataTestCase):
             def runTest(self) -> None:
                 runner.start()
-                self.addCleanup(runner.release.set)
+                thread = runner._thread
+                original_join = thread.join
 
+                def release_then_join(timeout: float | None = None) -> None:
+                    runner.release.set()
+                    original_join(timeout)
+
+                thread.join = release_then_join
+
+        self.addCleanup(runner.release.set)
         result = Inner().run()
         self.assertTrue(result.wasSuccessful(), result.errors)
         self.assertFalse(runner.is_running())
