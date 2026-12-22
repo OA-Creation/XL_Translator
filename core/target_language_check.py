@@ -26,22 +26,19 @@ from core.user_rules.session import TOKEN_FORMAT, RuleSession
 
 _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
-# 格式标记的编号不是数量。汉字数字只放过这几个不表示数量的词，前后可能断成别的词（第一定位销、前进一步）的
-# 不放过，有歧义的（统一、十分）不列。没放过的按数量处理，只会多标一条复核。
-_NOT_A_QUANTITY = re.compile(
-    r"⟦R?\d+⟧|</?g\d+>|<x\d+\s*/>|"
-    r"唯一|(?<![第任每单某同统另逐前后])一(?:般|致(?!动)|定(?=要|会|能|不|的|程度|条件|范围)|旦|律)|零部?件"
-)
+# 格式标记的编号不是数量，判断前先去掉。
+_MARK_NUMBER = re.compile(r"⟦R?\d+⟧|</?g\d+>|<x\d+\s*/>")
 
 
 def has_quantity(*texts: str) -> bool:
     """任何一段文字里有数字就算（各种数字写法、分数、上标、汉字数字），格式标记的编号不算。
 
     程序核对不了数字旁边的上下限、单位和数量级，所以带数字的错语句不自动重译（maple 2026-12-22）。
+    「一般」「零件」这类词也算：按词放行会漏掉「由一律师」里的数量，多标一条复核更稳妥。
     """
     return any(
         char.isnumeric() or char in "两半俩"
-        for text in texts for char in _NOT_A_QUANTITY.sub(" ", str(text or ""))
+        for text in texts for char in _MARK_NUMBER.sub(" ", str(text or ""))
     )
 
 

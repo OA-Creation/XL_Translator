@@ -824,7 +824,7 @@ def test_office_reviewer_quantity_replays_keep_first_draft(module, original, ret
         ("规定的最低水温为 5", "The minimum temperature of the water is 5", "La température minimale de l’eau est de ±5", False),
         ("请打开阀门 5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5.", False),
         ("请打开阀门5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5", False),
-        ("请保持阀门状态一致", "The water valve positions are consistent", "Gardez les vannes dans la même position.", True),
+        ("请让阀门保持同样的位置", "The water valve positions are consistent", "Gardez les vannes dans la même position.", True),
     ],
 )
 def test_office_shared_quantity_validator(module, source, first, retry, valid, monkeypatch):
@@ -891,7 +891,7 @@ def test_office_short_chinese_sentences_still_retry(module, monkeypatch):
         ("设计要求的允许偏差为 ±5", "The allowed deviation of the wall is ±5", "La tolérance du mur est de 5", False),
         ("请打开阀门 5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5.", False),
         ("请打开阀门5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5", False),
-        ("请保持阀门状态一致", "The water valve positions are consistent", "Gardez les vannes dans la même position.", True),
+        ("请让阀门保持同样的位置", "The water valve positions are consistent", "Gardez les vannes dans la même position.", True),
     ],
 )
 def test_file_shared_quantity_validator(memory, tmp_path, monkeypatch, source, first, retry, valid):
