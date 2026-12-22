@@ -1313,12 +1313,18 @@ class TranslationTaskManager:
             return frozenset(task.surface for task in self._tasks.values() if not task.terminal or task.rerun_active)
 
     def clear_history(self) -> int:
-        """Clear persisted task summaries, once the caller enforced its guard."""
+        """Clear persisted task summaries, and the review data stored for them, once the caller enforced its guard."""
         with review_cleanup.DATA_LOCK, self._reopen_lock:
             if self._active_review_rewrites():
                 raise TaskConflictError(
                     "仍有任务正在进行，请待其结束后再清理。", reason="active_tasks_block_task_history",
                 )
+            listed = self._listed_task_ids()
+            if self._history.health_status()["state"] == "unreadable":
+                logger.warning("任务历史读不出来，不知道有哪些任务：清空后它们的复核数据会留下。")
+            for task_id in listed:
+                self._settle_review_data(task_id)
+            marked = {task_id for task_id in listed if review_cleanup.mark(task_id)}
             try:
                 with self._pending_history_lock:
                     removed = self._history.clear()
@@ -1326,16 +1332,58 @@ class TranslationTaskManager:
                     self._pending_history.clear()
                     self._history_warning_tasks.clear()
             except OSError as exc:
+                self._unmark_listed()
                 raise TaskHistoryError("任务历史无法写入，暂时无法清空记录。") from exc
             with self._lock:
                 # 和删单条一样：已结束的任务也从内存里拿掉，晚到的保存和单页操作不会让它又长出来。
                 for task in [task for task in self._tasks.values() if task.terminal]:
                     task.history_deleted = True
                     del self._tasks[task.task_id]
+            for task_id in marked.union(review_cleanup.marked()):  # 上次没删完的也再试一次
+                review_cleanup.remove(task_id)
             return removed
 
+    def _listed_task_ids(self) -> set[str]:
+        with self._lock:
+            listed = set(self._tasks)
+        with self._pending_history_lock:
+            listed.update(str(record.get("task_id") or "") for record in self._history.records())
+            listed.update(self._pending_history)
+        return listed
+
+    @staticmethod
+    def _settle_review_data(task_id: str) -> None:
+        try:
+            review_cleanup.settle(task_id)
+        except OSError as exc:
+            logger.warning(f"任务 {task_id} 上次没做完的数字重画恢复不了，记录和复核数据都不删：{exc!r}")
+            raise TaskConflictError(
+                "上次没写完的文件还没恢复，可能正被其他程序打开。请关闭输出的 PDF 后再试。",
+                reason="page_rerun_active",
+            ) from exc
+
+    def _unmark_listed(self) -> list[str]:
+        """Take the mark off every task whose record is still there. Returns the marked ones whose record is gone."""
+        marked = review_cleanup.marked()
+        if not marked:
+            return []
+        # 前后各查一次：中间那次读取恰好失败时，不能把读出来的空表当成「都删了」。
+        before = self._history.health_status()["state"]
+        listed = {str(record.get("task_id") or "") for record in self._history.records()}
+        if "unreadable" in (before, self._history.health_status()["state"]):
+            return []  # 分不清哪些还在：标记留着，下次启动再看
+        for task_id in listed.intersection(marked):
+            review_cleanup.unmark(task_id)
+        return [task_id for task_id in marked if task_id not in listed]
+
+    def resume_review_cleanup(self) -> None:
+        """At start-up, finish deleting review data that was in use, or whose deletion a killed process left half done."""
+        with review_cleanup.DATA_LOCK:
+            for task_id in self._unmark_listed():
+                review_cleanup.remove(task_id)
+
     def delete_task_record(self, task_id: str) -> dict[str, Any]:
-        """删除单条任务记录本身。
+        """删除单条任务记录，连同软件为它存的复核数据（core/review_edit/cleanup.py）。
 
         已经生成的译文、报告和诊断包都不属于这里，任何情况下都不删。
         运行中的任务不能删——它的记录还在被事件流改写，删掉只会在下一个事件里重新长出来。
@@ -1370,9 +1418,16 @@ class TranslationTaskManager:
                 )
             if live is not None:
                 live.history_deleted = True  # 从这里起不能再开始单页操作
+        marked = False
         try:
+            self._settle_review_data(key)
+            listed = self._listed_task_ids()
+            # 没有这条记录就是 404，同名目录是以前留下的，不碰。
+            marked = key in listed and review_cleanup.mark(key, listed - {key})
             removed_from_history, removed_from_pending = self._remove_history_record(key)
         except BaseException:
+            if marked:
+                self._unmark_listed()
             if live is not None:
                 live.history_deleted = False
             raise
@@ -1385,6 +1440,7 @@ class TranslationTaskManager:
             "removed_count": 1,
             "outputs_affected": False,
             "restart_required": False,
+            "review_data_pending": marked and not review_cleanup.remove(key),
         }
 
     def _remove_history_record(self, key: str) -> tuple[bool, bool]:

@@ -470,6 +470,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 - **记忆库**（`core/review_edit/memory.py`）：短的（≤ 记忆库「短词」长度）存成手动维护、始终采用；长句只整段复用；保留原文的不存。CAD 对照表也按这条存。
 - CAD 仍走 `api/cad_review_service.py` 的对照表和重新写图，只是接到同一套接口上。
 - **和删除记录互斥**（`core/review_edit/cleanup.py` 的 `DATA_LOCK`）：正在按修改更新译文时不能删这条记录；记录删掉以后，晚到的保存一律拒绝。
+- **删记录时清掉复核数据**（同一个文件）：先放标记 `.delete-requested`，再删历史，最后删 `review-edits/<任务>/` 里认得出名字的文件；没删完的下次启动凭标记接着删，没有标记的目录不碰。不认识的文件、符号链接、证明不了是软件写出的 `previous/` 都留下。数字重画恢复不了时整个不删。新增落盘文件要把名字加进 `_NAMES`。
 
 ## 模型接入方式（云端 API / 国内套餐预设 / OAuth 订阅账号）
 
