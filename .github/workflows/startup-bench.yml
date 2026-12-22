@@ -1,7 +1,8 @@
 name: Startup bench
 
 # 启动用时（docs/TRANSLATION_UPGRADE_DESIGN_2026-12-02.md 3.8，工作包 1.9）。
-# 只手动触发：在 macOS（Apple 芯片）和 Windows 运行器上打出和安装包里一样的翻译引擎，
+# 只手动触发：默认只在 Windows 运行器上量，勾了 macos 才再占用一台 GitHub 云端 Mac（Apple 芯片）。
+# 日常不用云端 Mac（maple 2026-12-22）。在运行器上打出和安装包里一样的翻译引擎，
 # 量冷启动、热启动各 N 次（scripts/startup_bench.py），再按模块列出导入用时。
 # 不用任何密钥，不碰 Release。结果作为 artifact 上传。
 
@@ -15,6 +16,11 @@ on:
         description: "可选：再用这个环境变量（NAME=VALUE）把同一个包量一遍，对比开关开和关"
         required: false
         default: ""
+      macos:
+        description: "同时在 GitHub 云端 Mac（macos-15）上量；默认只量 Windows"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -27,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
+        os: ${{ fromJSON(inputs.macos && '["macos-15", "windows-latest"]' || '["windows-latest"]') }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:

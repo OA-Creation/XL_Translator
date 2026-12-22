@@ -12,6 +12,13 @@ on:
         required: false
         default: false
         type: boolean
+      macos:
+        # 日常不占用 GitHub 的云端 Mac（maple 2026-12-22）：手动测试包默认只打 Windows，
+        # 要 macOS 测试包时才勾上。正式发布（tag 推送或 release=true）不看这个开关，总是两个平台都打。
+        description: "Also build the macOS test package on a GitHub cloud Mac (releases always build it)"
+        required: false
+        default: false
+        type: boolean
   push:
     tags:
       - "v*"
@@ -115,25 +122,13 @@ jobs:
             python scripts/verify_release_metadata.py
           fi
 
-  # 测试包在 maple 的 Mac 还是 GitHub 的 Mac 上打：用本仓库的 mac-route.yml（从 Lantern 复制，
-  # 见 AGENTS.md「maple's Mac as a runner」）。每次都跑（不能跳过：被跳过的上游作业会连带跳过正式发布），
-  # 但正式发布不看它的结果。
-  mac-route:
-    permissions:
-      actions: read
-    uses: ./.github/workflows/mac-route.yml
-    with:
-      want: ${{ vars.MAC_RUNNER }}
-      label: xl-translator-mac-build
-
   macos:
     name: macOS ${{ matrix.architecture }} native DMG
-    needs: [validate-release, mac-route]
-    # 只有手动跑的测试包按选路走；tag 推送和 release.yml 触发的正式发布一律用 GitHub 的 Mac，
-    # 产物不依赖那台机器。打包不开窗口，在那台 Mac 上走并行道 xl-translator-mac-build。
-    # 排队时间算进超时，走 maple 的 Mac 时给 120 分钟。
-    runs-on: ${{ needs.validate-release.outputs.formal_release != '1' && needs.validate-release.outputs.temporary_signing != '1' && contains(needs.mac-route.outputs.runs-on, 'self-hosted') && fromJSON(needs.mac-route.outputs.runs-on) || matrix.runner }}
-    timeout-minutes: ${{ needs.validate-release.outputs.formal_release != '1' && needs.validate-release.outputs.temporary_signing != '1' && contains(needs.mac-route.outputs.runs-on, 'self-hosted') && 120 || 60 }}
+    needs: validate-release
+    # 正式发布总是跑；手动测试包只有勾了 macos 才跑，默认不占用云端 Mac。
+    if: github.event_name == 'push' || inputs.release || inputs.macos
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -156,12 +151,7 @@ jobs:
           set -euo pipefail
           test "$(uname -s)" = "Darwin"
           test "$(uname -m)" = "$MACOS_ARCH"
-      # maple 的 Mac（自建运行器）上 setup-python 要 sudo 装 pkg，装不了，改用不要 sudo 的 uv；
-      # GitHub 的机器（包括正式发布）照旧走 setup-python，这一步内容不变。
-      - uses: ./.github/actions/setup-python-311
-        if: runner.environment != 'github-hosted'
       - uses: actions/setup-python@v6.2.0
-        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.11"
           cache: pip
@@ -183,13 +173,10 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
       # 手动跑的测试包才用 cargo 缓存；正式发布（tag）照旧从头编译，发版产物不受缓存影响。
-      # maple 的 Mac 上不用 rust-cache：它会设 CARGO_INCREMENTAL=0，反而关掉本机保留的增量编译。
       - uses: Swatinem/rust-cache@v2
-        if: needs.validate-release.outputs.formal_release != '1' && needs.validate-release.outputs.temporary_signing != '1' && runner.environment == 'github-hosted'
+        if: needs.validate-release.outputs.formal_release != '1' && needs.validate-release.outputs.temporary_signing != '1'
         with:
           workspaces: src-tauri
-          # 自建运行器的工作目录会保留，增量编译靠它；只在 GitHub 的机器上保存（并清理）缓存。
-          save-if: ${{ runner.environment == 'github-hosted' }}
       - name: Configure Developer ID and notarization for an official tag
         if: needs.validate-release.outputs.formal_release == '1'
         env:
@@ -227,23 +214,6 @@ jobs:
             echo "XL_TRANSLATOR_MACOS_CODESIGN_IDENTITY=$identity"
             echo "XL_TRANSLATOR_MACOS_NOTARY_PROFILE=$profile"
           } >> "$GITHUB_ENV"
-      # quality_gate.ps1 要 PowerShell：GitHub 的 Mac 自带；maple 的 Mac（macci 不能 sudo/brew）
-      # 没有时把官方压缩包解到家目录，不要 sudo。
-      - name: PowerShell on the self-hosted Mac
-        if: runner.environment != 'github-hosted'
-        shell: bash
-        run: |
-          set -euo pipefail
-          if command -v pwsh >/dev/null 2>&1; then pwsh --version; exit 0; fi
-          version=7.4.6
-          dir="$HOME/.local/powershell-$version"
-          if [ ! -x "$dir/pwsh" ]; then
-            rm -rf "$dir" && mkdir -p "$dir"
-            curl -fsSL "https://github.com/PowerShell/PowerShell/releases/download/v$version/powershell-$version-osx-arm64.tar.gz" | tar xz -C "$dir"
-            chmod +x "$dir/pwsh"
-          fi
-          echo "$dir" >> "$GITHUB_PATH"
-          "$dir/pwsh" --version
       - name: Install macOS release dependencies
         run: |
           PYTHON_BIN=./.venv/bin/python3 bash ./scripts/install_macos_dependencies.sh
@@ -299,16 +269,6 @@ jobs:
         with:
           name: Translator_macOS_${{ matrix.architecture }}_${{ needs.validate-release.outputs.artifact_channel }}
           path: release-upload
-      # 自建运行器（maple 的 Mac）的工作目录跑完不会清掉：把注入过真实密钥的文件还原，
-      # 删掉带着真钥的引擎和安装包，只留 Rust 增量编译和依赖。
-      - name: Remove the real key and packages from the self-hosted workspace
-        if: always() && runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          set -euo pipefail
-          git checkout -- core/_embedded_key.py
-          rm -rf release-upload dist .runtime/package src-tauri/target/release/bundle src-tauri/target/release/sidecar
-          find src-tauri/resources/sidecar/translator-sidecar -mindepth 1 ! -name .gitkeep -exec rm -rf {} +
 
   windows:
     name: Windows x64 NSIS installer

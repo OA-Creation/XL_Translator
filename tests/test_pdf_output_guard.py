@@ -1,0 +1,199 @@
+"""Every write or delete of a delivered PDF, picture or Word copy first keeps what somebody else put there."""
+from __future__ import annotations
+
+import errno
+import os
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from core.formats.pdf import pdf_image_translation as pdf
+from core.formats.pdf.pdf_output_publish import publish_pdf_set
+from core import output_guard
+from core.output_guard import DeliveredOutputs, replace_output
+from tests.test_pdf_image_translation import _page_review_settings, _png_bytes
+
+
+def copies(path: Path) -> list[bytes]:
+    return [p.read_bytes() for p in path.parent.glob(f"{path.stem}_重画前_*{path.suffix}")]
+
+
+def write(outputs, target: Path, content: bytes) -> None:
+    staged = target.with_name(".staged")
+    staged.write_bytes(content)
+    replace_output(outputs, staged, target, {"application": "XL_Translator"})
+
+
+def test_only_foreign_content_is_copied(tmp_path):
+    outputs, target = DeliveredOutputs(), tmp_path / "a.pdf"
+    write(outputs, target, b"one")
+    write(outputs, target, b"two")
+    assert copies(target) == []
+    target.write_bytes(b"2wo")  # the same length
+    write(outputs, target, b"three")
+    target.write_bytes(b"edited")
+    outputs.remove(target)
+    assert sorted(copies(target)) == [b"2wo", b"edited"] and not target.exists()
+
+
+def test_nothing_is_replaced_or_deleted_when_no_copy_can_be_made(tmp_path, monkeypatch):
+    outputs, target = DeliveredOutputs(), tmp_path / "a.pdf"
+    target.write_bytes(b"notes")
+
+    def full(source, copy):
+        Path(copy).write_bytes(b"no")
+        raise OSError(errno.ENOSPC, "full")
+
+    monkeypatch.setattr(output_guard.shutil, "copy2", full)
+    with pytest.raises(OSError):
+        write(outputs, target, b"new")
+    with pytest.raises(OSError):
+        outputs.remove(target)
+    assert target.read_bytes() == b"notes" and copies(target) == []
+
+
+def test_a_file_that_is_being_saved_is_copied_once_it_is_complete(tmp_path, monkeypatch):
+    outputs, target = DeliveredOutputs(), tmp_path / "a.pdf"
+    target.write_bytes(b"half")
+    copy2, saved = output_guard.shutil.copy2, []
+
+    def copy_during_save(source, copy):
+        copy2(source, copy)
+        if not saved:
+            saved.append(target.write_bytes(b"half and the rest"))
+
+    monkeypatch.setattr(output_guard.shutil, "copy2", copy_during_save)
+    write(outputs, target, b"new")
+    assert copies(target) == [b"half and the rest"]
+
+
+@pytest.mark.parametrize("damage", [None, b"{", b'{"written": [1], "kept": 5}'])
+def test_the_record_survives_a_restart_and_a_damaged_one_means_unknown(tmp_path, damage):
+    record = tmp_path / "task" / "delivered.json"
+    outputs, target = DeliveredOutputs(), tmp_path / "a.pdf"
+    write(outputs, target, b"one")
+    outputs.bind(record)
+    if damage:
+        record.write_bytes(damage)
+    write(DeliveredOutputs(record), target, b"two")
+    assert copies(target) == ([b"one"] if damage else [])
+    write(outputs, target, b"three")  # the instance of the loaded task sees what the other one wrote
+    assert len(copies(target)) == (1 if damage else 0)
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_first_delivery_is_recorded_as_written_not_as_found(tmp_path, monkeypatch, links):
+    if not links:
+        def unsupported(*args):
+            raise OSError(errno.ENOTSUP, "no hard links")
+        monkeypatch.setattr(os, "link", unsupported)
+    outputs = DeliveredOutputs()
+    staged, targets = [tmp_path / ".1", tmp_path / ".2"], [tmp_path / "a.pdf", tmp_path / "a.docx"]
+    for path in staged:
+        path.write_bytes(b"ours")
+    assert publish_pdf_set(dict(zip(staged, targets, strict=True)), outputs.vouch)
+    for path in staged:
+        path.unlink()
+    assert [outputs.keep(path) for path in targets] == [None, None]
+    targets[0].write_bytes(b"ours, with notes")
+    outputs.remove(targets[0])
+    assert copies(targets[0]) == [b"ours, with notes"]
+
+
+def test_a_modification_time_that_settles_on_close_is_still_ours(tmp_path, monkeypatch):
+    """Without hard links the output is copied; Windows sets its modification time when the file is closed."""
+    def unsupported(*args):
+        raise OSError(errno.ENOTSUP, "no hard links")
+
+    opened = Path.open
+
+    @contextmanager
+    def settle_on_close(path):
+        with opened(path, "xb") as handle:
+            yield handle
+        info = path.stat()
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 5_000_000))
+
+    monkeypatch.setattr(os, "link", unsupported)
+    monkeypatch.setattr(Path, "open", lambda path, mode="r", *args, **kwargs: (
+        settle_on_close(path) if mode == "xb" else opened(path, mode, *args, **kwargs)))
+    outputs, staged, target = DeliveredOutputs(), tmp_path / ".1", tmp_path / "a.pdf"
+    staged.write_bytes(b"ours")
+    assert publish_pdf_set({staged: target}, outputs.vouch)
+    assert outputs.keep(target) is None
+
+
+def runner_for(tmp_path):
+    source = tmp_path / "source.png"
+    source.write_bytes(_png_bytes(40, 40))
+    return pdf.PdfImageTranslationRunner(
+        [pdf.PdfFileItem(path=source, name="source", size_kb=1, page_count=1, source_type=pdf.SOURCE_TYPE_IMAGE)],
+        _page_review_settings(tmp_path), source_root=tmp_path, task_logger_enabled=False)
+
+
+def test_clearing_outputs_before_the_task_goes_on_keeps_edits(tmp_path):
+    """Ended while paused, then resumed while the files were being written: finished ones are made again."""
+    runner = runner_for(tmp_path)
+    record = pdf.PdfFileRecord(name="a", source_path="a", relative_path="a", source_type="pdf", source_copy_path="a")
+    paths = [tmp_path / name for name in ("a.pdf", "a_small.pdf", "a_both.pdf")]
+    for path in paths:
+        write(runner._outputs, path, b"ours")
+    paths[0].write_bytes(b"notes")
+    record.translated_pdf_path, record.compressed_pdf_path, record.bilingual_pdf_path = map(str, paths)
+    runner._clear_generated_pdf_outputs([SimpleNamespace(record=record)])  # type: ignore[list-item]
+    assert [copies(path) for path in paths] == [[b"notes"], [], []]
+    assert not any(path.exists() for path in paths)
+
+
+def test_picture_that_changes_format_does_not_replace_a_file_of_the_same_name(tmp_path):
+    runner = runner_for(tmp_path)
+    prepared = runner._prepare_pdf_files(output_dir=tmp_path / "out", app_managed=False)[0]
+    images = [tmp_path / "page.png", tmp_path / "page.jpg"]
+    for image in images:
+        image.write_bytes(_png_bytes(40, 40))
+        prepared.record.pages = [pdf.PdfPageRecord(page_number=1, status="success", source_image_path="",
+                                                   file_name="source", translated_image_path=str(image))]
+        if image.suffix == ".jpg":
+            first = Path(prepared.record.translated_image_path)
+            first.write_bytes(b"edited")
+            foreign = first.with_suffix(".jpg")
+            foreign.write_bytes(b"holiday")
+        runner._finalize_file_record(prepared, should_assemble=True)
+        assert prepared.record.status == pdf.PDF_OUTPUT_STATE_COMPLETED, prepared.record.error
+    assert Path(prepared.record.translated_image_path) == foreign
+    assert copies(foreign) == [b"holiday"] and copies(first) == [b"edited"] and not first.exists()
+
+
+def test_a_long_name_still_gets_a_copy(tmp_path):
+    target = tmp_path / ("图" * 80 + ".pdf")
+    target.write_bytes(b"one")
+    outputs = DeliveredOutputs()
+    first = outputs.keep(target)
+    target.write_bytes(b"two!")
+    second = outputs.keep(target)
+    assert first is not None and second is not None
+    assert (first.read_bytes(), second.read_bytes(), target.read_bytes()) == (b"one", b"two!", b"two!")
+
+
+def test_word_copy_added_by_a_later_redraw_is_recorded(tmp_path, monkeypatch):
+    runner = runner_for(tmp_path)
+    runner._settings.pdf.also_save_word = True
+    docx = tmp_path / "work.docx"
+    docx.write_bytes(b"word")
+    record = pdf.PdfFileRecord(name="a", source_path="a", relative_path="a", source_type="pdf", source_copy_path="a")
+    record.word_segments = [{"status": "done", "docx_path": str(docx), "first_page": 1, "last_page": 1}]
+    prepared = SimpleNamespace(item=SimpleNamespace(path="a"), translated_pdf_path=tmp_path / "a.pdf")
+    runner._document_kinds["a"] = SimpleNamespace(pages=[])  # type: ignore[assignment]
+    target = tmp_path / "a.docx"
+    for edited in (None, b"my wording"):
+        if edited:
+            target.write_bytes(edited)
+        for _ in range(2):
+            runner._save_word_copy(record, prepared)  # type: ignore[arg-type]
+            assert target.read_bytes() == b"word" and record.translated_docx_path == str(target)
+        assert copies(target) == ([edited] if edited else [])
+    record.translated_docx_path = ""
+    runner._save_word_copy(record, prepared)  # type: ignore[arg-type]
+    assert record.translated_docx_path == "", "a file that is not ours is never replaced"

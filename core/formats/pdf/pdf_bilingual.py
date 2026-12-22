@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import zip_longest
 from pathlib import Path
 from typing import Any
@@ -134,10 +134,12 @@ def build_side_by_side_pdf(
     translated_pdf: Path,
     pairs: Sequence[PagePair],
     output_pdf: Path,
+    *,
+    replace: Callable[[Path, Path], None] = os.replace,
 ) -> int:
     """把 ``pairs`` 里的每一对拼成一页写到 ``output_pdf``，返回页数。
 
-    先写同目录的临时文件，整份写成了再原子替换：拼到一半出错时，上一份双语版原样留着。
+    先写同目录的临时文件，整份写成了再用 ``replace`` 原子替换：拼到一半出错时，上一份双语版原样留着。
     """
     import pypdfium2 as pdfium
 
@@ -232,5 +234,9 @@ def build_side_by_side_pdf(
         merge_identical_objects(temp_pdf)
     except Exception as exc:  # noqa: BLE001 - 合并只为省体积，失败不影响结果。
         logger.debug(f"[PDF 双语] 合并相同对象失败，保留未合并版：{exc!r}")
-    os.replace(temp_pdf, output_pdf)
+    try:
+        replace(temp_pdf, output_pdf)
+    except BaseException:
+        temp_pdf.unlink(missing_ok=True)
+        raise
     return page_count

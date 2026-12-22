@@ -472,7 +472,7 @@
 
 **执行记录（工作包 1.9，2026-12-02）**
 
-- 量法：`scripts/startup_bench.py`，由手动触发的 `startup-bench.yml` 在 GitHub 的 macos-15（Apple 芯片）和 windows-latest 上按发版同样的方式打出翻译引擎来量。窗口要等引擎答上 `/health` 才出现（`src-tauri/src/main.rs` 的 `spawn_sidecar`），所以记「引擎就绪」（health）和「首页几个请求都返回」（首屏）。冷启动 = 先把引擎文件夹拷到新位置（macOS 再清一次文件缓存），热启动 = 同一份连开。同一个包、同一台运行器上开关开和关各量冷热 5 次，取中位数。webview 自己加载界面的那一小段不在里面。
+- 量法：`scripts/startup_bench.py`，由手动触发的 `startup-bench.yml` 在 GitHub 的 windows-latest（勾选 `macos` 时再加 Apple 芯片的 macos-15）上按发版同样的方式打出翻译引擎来量。窗口要等引擎答上 `/health` 才出现（`src-tauri/src/main.rs` 的 `spawn_sidecar`），所以记「引擎就绪」（health）和「首页几个请求都返回」（首屏）。冷启动 = 先把引擎文件夹拷到新位置（macOS 再清一次文件缓存），热启动 = 同一份连开。同一个包、同一台运行器上开关开和关各量冷热 5 次，取中位数。webview 自己加载界面的那一小段不在里面。
 - 做法：表格库（openpyxl，连带 numpy）、文档库（python-docx）、图像库（Pillow）和各类翻译流程改成用到时再加载；启动 2 秒后在后台预先加载，第一个任务不用多等。开关 `TRANSLATOR_STARTUP_LAZY_IMPORTS=0` 恢复旧行为。PR #414。
 - 结果（秒，中位数，[运行 46845025720](https://github.com/KlaraGraff/XL_Translator/actions/runs/46845025720)）：
 

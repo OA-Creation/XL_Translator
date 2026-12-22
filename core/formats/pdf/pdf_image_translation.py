@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable  # noqa: F401
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -54,7 +55,6 @@ from core.output_metadata import (
     build_translation_metadata,
     is_translation_output,
     metadata_parameters,
-    write_translation_metadata,
 )
 from core.runner_base import BaseTaskRunner
 from core.output_name_translation import translate_output_stem
@@ -138,6 +138,7 @@ from core.process_artifacts import ProcessArtifacts, find_process_dirs
 from settings import AppSettings, provider_key_overrides  # noqa: F401
 from core.parse_cache import task_scope
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
+from core.output_guard import DeliveredOutputs, replace_output
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
 from core.formats.pdf.pdf_parse_cache import render_page_png
 from core.formats.pdf.pdf_shared_objects import merge_identical_objects
@@ -1893,6 +1894,7 @@ class PdfImageTranslationRunner(
         # ``page_rerun_state`` 会让界面写出「第 N 页正在重新生成」。
         self._restore_page_key: tuple[str, int] | None = None
         self._finished_output_dir: Path | None = None
+        self._outputs = DeliveredOutputs(on_kept=self._log_kept_output)
         self._finished_manifest_path: str = ""
         self._finished_started_at: datetime | None = None
         self._finished_elapsed_sec = 0.0
@@ -2534,6 +2536,9 @@ class PdfImageTranslationRunner(
         }.get(level, self._task_logger.info)
         task_logger_method(message)
         logger.info(f"[PDF][{level}] {message}")
+
+    def _log_kept_output(self, copy: Path) -> None:
+        self._log("WARN", f"输出文件可能在交付后改动过，已原样留了一份：{copy.name}")
 
     def _run(self) -> None:
         with task_scope():
@@ -4162,7 +4167,7 @@ class PdfImageTranslationRunner(
                     Path(getattr(staged.record, key)): target
                     for key, target in targets.items() if target and getattr(staged.record, key)
                 }
-                if publish_pdf_set(outputs):
+                if publish_pdf_set(outputs, self._outputs.vouch):
                     for key, target in targets.items():
                         setattr(record, key, str(target) if getattr(staged.record, key) else "")
                     record.high_quality_pdf_size_bytes = staged.record.high_quality_pdf_size_bytes
@@ -4181,10 +4186,8 @@ class PdfImageTranslationRunner(
                     )
                 )
 
-    def _build_pdf_set(self, prepared: _PreparedPdfFile, keep_compressed_output: bool) -> tuple[bool, bool]:
-        record = prepared.record
-        self._assemble_translated_pdf(record, prepared.translated_pdf_path)
-        metadata = build_translation_metadata(
+    def _output_metadata(self, record: PdfFileRecord) -> dict[str, Any]:
+        return build_translation_metadata(
             surface="pdf",
             source_path=record.source_path,
             target_lang=self._settings.pdf.target_lang,
@@ -4193,8 +4196,10 @@ class PdfImageTranslationRunner(
             output_mode=getattr(self._settings.pdf_output, "output_mode", DEFAULT_OUTPUT_MODE),
             fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
         )
-        if not write_translation_metadata(prepared.translated_pdf_path, metadata):
-            logger.debug("PDF 输出不支持写入 XL_Translator 文件属性：%s", prepared.translated_pdf_path)
+
+    def _build_pdf_set(self, prepared: _PreparedPdfFile, keep_compressed_output: bool) -> tuple[bool, bool]:
+        record = prepared.record
+        self._assemble_translated_pdf(record, prepared.translated_pdf_path)
         record.translated_pdf_path = str(prepared.translated_pdf_path)
         self._save_word_copy(record, prepared)
         record.high_quality_pdf_size_bytes = _safe_file_size(prepared.translated_pdf_path)
@@ -4223,8 +4228,6 @@ class PdfImageTranslationRunner(
                     prepared.compressed_pdf_path,
                     compressed=True,
                 )
-                if not write_translation_metadata(prepared.compressed_pdf_path, metadata):
-                    logger.debug("PDF 压缩输出不支持写入 XL_Translator 文件属性：%s", prepared.compressed_pdf_path)
                 record.compressed_pdf_path = str(prepared.compressed_pdf_path)
                 record.compressed_pdf_size_bytes = _safe_file_size(
                     prepared.compressed_pdf_path
@@ -4315,23 +4318,12 @@ class PdfImageTranslationRunner(
             # 重新生成失败时，上一版译图必须原样留在磁盘上。
             with staged_output(output_path.parent, ".building") as temp_path:
                 shutil.copy2(source_path, temp_path)
-                os.replace(temp_path, output_path)
+                replace_output(self._outputs, temp_path, output_path, self._output_metadata(record))
             with self._page_status_lock:
                 self._assembled_page_maps[str(record.source_path)] = {
                     "output_page_count": 1,
                     "page_output_indices": {1: 0},
                 }
-            metadata = build_translation_metadata(
-                surface="pdf",
-                source_path=record.source_path,
-                target_lang=self._settings.pdf.target_lang,
-                source_lang=getattr(self._settings, "source_lang", "auto"),
-                parameters=metadata_parameters(self._settings, "pdf"),
-                output_mode=getattr(self._settings.pdf_output, "output_mode", DEFAULT_OUTPUT_MODE),
-                fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
-            )
-            if not write_translation_metadata(output_path, metadata):
-                logger.debug("PDF 图片输出不支持写入 XL_Translator 文件属性：%s", output_path)
             record.translated_image_path = str(output_path)
             record.translated_image_format = _image_format_from_path(output_path)
             record.high_quality_pdf_size_bytes = _safe_file_size(output_path)
@@ -4572,19 +4564,9 @@ class PdfImageTranslationRunner(
                 )
                 source_pdf = Path(record.source_copy_path or record.source_path)
                 page_count = build_side_by_side_pdf(
-                    source_pdf, prepared.translated_pdf_path, pairs, target
+                    source_pdf, prepared.translated_pdf_path, pairs, target,
+                    replace=partial(replace_output, self._outputs, metadata=self._output_metadata(record)),
                 )
-                metadata = build_translation_metadata(
-                    surface="pdf",
-                    source_path=record.source_path,
-                    target_lang=self._settings.pdf.target_lang,
-                    source_lang=getattr(self._settings, "source_lang", "auto"),
-                    parameters=metadata_parameters(self._settings, "pdf"),
-                    output_mode=getattr(self._settings.pdf_output, "output_mode", DEFAULT_OUTPUT_MODE),
-                    fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
-                )
-                if not write_translation_metadata(target, metadata):
-                    logger.debug(f"PDF 双语输出不支持写入 XL_Translator 文件属性：{target}")
                 record.bilingual_pdf_path = str(target)
                 return page_count
             except Exception as exc:  # noqa: BLE001 - bilingual output is optional.
@@ -4600,7 +4582,7 @@ class PdfImageTranslationRunner(
         record.bilingual_pdf_path = ""
         try:
             if path.is_file():
-                path.unlink()
+                self._outputs.remove(path)
         except Exception as exc:  # noqa: BLE001 - 清理失败不该影响已交付的高清版。
             logger.debug(f"[PDF] 清除被取代的双语对照 PDF 失败：{path}：{exc!r}")
         return 0
@@ -4620,7 +4602,7 @@ class PdfImageTranslationRunner(
         record.compressed_pdf_path = ""
         try:
             if path.is_file():
-                path.unlink()
+                self._outputs.remove(path)
         except Exception as exc:  # noqa: BLE001 - 清理失败不该影响已交付的高清版。
             logger.debug(f"[PDF] 清除被取代的压缩 PDF 失败：{path}：{exc!r}")
             self._log(
@@ -4644,7 +4626,7 @@ class PdfImageTranslationRunner(
                 return
             if previous_path.samefile(output_path):
                 return
-            previous_path.unlink()
+            self._outputs.remove(previous_path)
         except FileNotFoundError:
             return
         except Exception as exc:  # noqa: BLE001 - 清理失败不该影响已写好的新译图。
@@ -4670,7 +4652,7 @@ class PdfImageTranslationRunner(
                 path = Path(output)
                 try:
                     if path.exists():
-                        path.unlink()
+                        self._outputs.remove(path)
                 except Exception as exc:  # noqa: BLE001 - cleanup should not block resume.
                     logger.debug(f"[PDF] 清除旧 PDF 产物失败原始错误：{path}：{exc!r}")
                     self._log(
@@ -5340,7 +5322,7 @@ class PdfImageTranslationRunner(
                     source_doc.close()
                 if out_doc is not None:
                     out_doc.close()
-            os.replace(temp_pdf, output_pdf)
+            replace_output(self._outputs, temp_pdf, output_pdf, self._output_metadata(record))
         if not compressed:
             if image_review_info is not None:
                 record.__dict__["image_review"] = image_review_info

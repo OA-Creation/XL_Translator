@@ -65,7 +65,7 @@
 | `core/pptx_*.py`、`core/ppt_converter.py`、`core/slide_review_positions.py`、`core/drawingml_marks.py`、`core/office_graphics.py`、`core/ooxml_package_check.py`、`core/legacy_office_converter.py`、`core/xlsx_charts.py`、`core/word_charts.py` | 图表、SmartArt 与 PPT/旧版 Office 支撑：PPT 取字/缩字/图表/SmartArt/幻灯片复核位置（`adapters/pptx/`、Word、Excel 共用，包读法是 `core/opc_package.py` 的 `OpcParts`）；`core/office_graphics.py` 在 Word、Excel 里找到它们，`core/xlsx_charts.py`、`core/word_charts.py` 各自写回；另有 DrawingML 段内标记、写后 OOXML 部件核对与 `.xls`/`.doc` 静默转换 |
 | `core/formats/pdf/`（`pdf_image_translation.py`、`pdf_*.py`、`pdf_vector/`、`pdf2docx_*.py`、`babeldoc_*.py`、`ocr_*.py`、`ppocr_*.py`、`wrapped_lines.py`、`review_edit/pdf_*.py`） | PDF 与图片格式专属包：逐页流水线（按页出图、原位替换、段落重排、转 Word、复核、单页重跑、路由判定、截图/审图、PDF 复核台账与重渲染写回、折行续行及 PDF/OCR/BabelDOC 外部组件） |
 | `core/formats/pdf/pdf_inplace_pool.py` | 原位替换的逐页写回与自检进程池，主进程按页翻译、按序收取结果，失败时串行重试 |
-| `core/formats/pdf/pdf_scan_numbers.py` / `core/review_edit/number_choices.py` / `core/review_edit/number_redraw.py` | 扫描页数字确认（`scan_number_confirm` 默认关闭）。按已有行框估算每个数字的位置和原图裁剪范围（左上角为原点，坐标除以宽高），按最终图像像素匹配已有译图及贴回复检结果。任务结束时写入任务复核目录的 scan-numbers.json，重生成或换回后按位置和读法重新匹配。无法匹配的选择和损坏记录先备份，列表的 recovery 字段给出备份位置。仅当开关开启时注册逐页接口下的 numbers，负责列出、选择和确认，暂不确定仍需复核，改动页按文件和页码区分。每页的 redraw_state 说明确认过的数字到了哪一步：redrawing 正在重画、failed 没重画成（原因在 redraw_error）、not_applied 已确认但还没写进译文、unverified 写进去了但没能自动核对。失败原因存在 failure 字段，开始重画时先记成「中途退出」，结束再改。模型返回的图一到手就存成任务复核目录的 scan-paid-*.img，没交付成时重试直接用它，图被判不合格、换了选择或写成功后不再用。改页图和 PDF 之前先写 scan-redraw.json（各文件的备份和这一页原来的记录），退不回去时留着，下次操作前先退完，改名为 scan-redraw.done.json 才算写成；启动时看到没改名的就全部退回。 |
+| `core/formats/pdf/pdf_scan_numbers.py` / `core/review_edit/number_choices.py` / `core/review_edit/number_redraw.py` | 扫描页数字确认（`scan_number_confirm` 默认关闭）。按已有行框估算每个数字的位置和原图裁剪范围（左上角为原点，坐标除以宽高），按最终图像像素匹配已有译图及贴回复检结果。任务结束时写入任务复核目录的 scan-numbers.json，重生成或换回后按位置和读法重新匹配。无法匹配的选择和损坏记录先备份，列表的 recovery 字段给出备份位置。仅当开关开启时注册逐页接口下的 numbers，负责列出、选择和确认，暂不确定仍需复核，改动页按文件和页码区分。每页的 redraw_state 说明确认过的数字到了哪一步：redrawing 正在重画、failed 没重画成（原因在 redraw_error）、not_applied 已确认但还没写进译文、unverified 写进去了但没能自动核对。失败原因存在 failure 字段，开始重画时先记成「中途退出」，结束再改。模型返回的图一到手就存成任务复核目录的 scan-paid-*.img，没交付成时重试直接用它，图被判不合格、换了选择或写成功后不再用。改页图和 PDF 之前先写 scan-redraw.json（各文件的备份和这一页原来的记录），退不回去时留着，下次操作前先退完，改名为 scan-redraw.done.json 才算写成；启动时看到没改名的就全部退回。软件重开后仍能接着选和重画：任务结束和每次改页后，`core/formats/pdf/pdf_reopen.py` 把重装 PDF 要用的状态存成任务复核目录的 scan-runner.pickle（不含模型连接和密钥），确认时任务不在内存里就由 `api/pdf_reopen.py` 按它和历史记录重建，模型连接用当前设置；替换或删除已交付的 PDF、译图和附带的 Word 都经过 `core/output_guard.py`：写之前先登记临时文件的大小和修改时间，动手前核对，对不上或没登记过的先在旁边留一份「重画前」（不受开关影响，登记存成任务复核目录的 delivered-outputs.json）；普通重生成中途退出，只有那份文件不能再接着重画；没有这份状态或过程文件已清理时不调用模型，直接说明原因。 |
 | `core/formats/pdf/pdf_inplace_pages.py` / `core/formats/pdf/pdf_image_generation.py` / `core/formats/pdf/pdf_page_actions.py` | PDF 执行器的三块：原位替换逐页、生图与审图尝试（含默认关闭的诊断环境变量 `TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO`，可设页码如 `2`、`1,2`、`all`/`*` 及可选 `:stretch` 后缀，命中时将本轮译图转为 `1024×1024` 并每次记录 `WARN` 日志以验证比例修正兜底；macOS 复测时先完全退出 `Translator.app`，再运行 `open -n --env TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO=2 /Applications/Translator.app` 或 `TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO=2 /Applications/Translator.app/Contents/MacOS/translator` 经侧车继承，测完退出重开即恢复）、单页重译与换回 |
 | `core/formats/pdf/pdf_page_text_list.py` / `core/formats/pdf/pdf_image_list_prompt.py` | 整页图像翻译前先读准这一页的字（文字层；扫描页本地识别定位、看图模型逐框读）、走统一核心翻好，「原文 => 译文」清单写进图像模型的提示词（#277，固定步骤，没有开关） |
 | `core/formats/pdf/pdf_output_publish.py` | 首次交付 PDF 和附带的 Word 时独占创建文件。遇到重名只撤回本次已创建的文件，由 PDF 执行器给整组重新编号后重试。 |
@@ -441,7 +441,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 - **确定性检查**：`qa_checks.py` 只依赖标准库，核对工程单位、成对括号和条款号。`rules_qa.py` 另传入数字和小数检查，
   负责重译与自愈。图纸走法沿用自己的数字检查，去掉控制码后调用同一份纯文本检查，只标需复核。
 - **新加一道工序**：写进对应的 `rules_*.py`，在 `registry.py` 按主流程先后登记一行，**不要写进执行器**。
-  会改译文的放在 `core/internal_switches.py` 的开关后面、默认关，并登记到 `VERIFICATION_BATCHES.md` 等批测。
+  会改译文、还没做完测过的放在 `core/internal_switches.py` 的开关后面、默认关，并登记到 `VERIFICATION_BATCHES.md` 等批测；做完测过的默认打开。
 
 ### Excel、Word 执行器还剩什么
 
@@ -512,7 +512,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 
 ## 检查与测试
 
-- 本地（本机极速开发合并模式）：在独立 `git worktree` 中通过 `mac-ci-turn <命令>` 排队执行编译与无头检查（`powershell -ExecutionPolicy Bypass -File .\quality_gate.ps1` 或 ruff、`./.venv/bin/python3 -m pytest tests`、界面 `cd ui && npm run check`），严禁弹窗抢前台焦点；真窗口 / 抢焦点 GUI 测试暂不在宿主机跑，待 Tart 虚拟机就绪后迁入。
+- 本地（本机极速开发合并模式）：在独立 `git worktree` 中通过 `mac-ci-turn <命令>` 排队执行编译与无头检查（`powershell -ExecutionPolicy Bypass -File .\quality_gate.ps1` 或 ruff、`./.venv/bin/python3 -m pytest tests`、界面 `cd ui && npm run check`），严禁弹窗抢前台焦点；真窗口 / 抢焦点 GUI 测试只在 Tart 虚拟机里跑，不在宿主机跑（maple 本人当场发起的本机界面测试除外）。
 - 每个 PR、合并队列和推到 `main` 时，GitHub Actions（`.github/workflows/pr-checks.yml`）仅运行 Linux / Windows 快速检查（Python 3.11 ruff/pytest、Node 24 TypeScript 检查等，汇总为 `CI passed`；日常不跑 GitHub Mac CI，旧 `macci` 自托管运行器已停用），全绿后走 `auto-merge`（squash）合入 `main`。
 - 正式发版统一经确认后通过 `.github/workflows/release.yml` / push 版本 tag 触发 GitHub 云端 `.github/workflows/build-distributions.yml`（云端 `macos-15` 签名公证 + `windows-latest` NSIS 打包），不用本机编正式发版包。
 - Windows 完整 pytest（`.github/workflows/windows-tests.yml`）：每晚一次、打测试包和正式发布时各一次，
@@ -627,6 +627,8 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | 文档 | 管什么 |
 |---|---|
 | 根目录 `AGENTS.md` | 所有改动都要守的规则，开头有「改哪里先读哪份」 |
+| `.claude/rules/` | 按改到的文件自动读入的细则（CI、Mac、发版、界面、代码位置、攒批、文档） |
+| `.claude/agents/` | 只读审查员、截图对样稿、翻译跑批三个子任务定义 |
 | [UI_DESIGN.md](UI_DESIGN.md)、[UI_TEXT_FIT.md](UI_TEXT_FIT.md) | 界面规范、文字放不下时怎么排 |
 | [ADDING_A_TRANSLATION_PAGE.md](ADDING_A_TRANSLATION_PAGE.md)、[EXTENSIONS.md](EXTENSIONS.md) | 新增内置板块、制作扩展 |
 | [VERIFICATION_BATCHES.md](VERIFICATION_BATCHES.md) | 攒批验证和待批测的开关 |

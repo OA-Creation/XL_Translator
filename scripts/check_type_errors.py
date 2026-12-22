@@ -74,7 +74,15 @@ def _errors(root: str, files: list[str]) -> dict[str, list[dict]]:
     try:
         payload = json.loads(result.stdout)
     except json.JSONDecodeError:
-        raise SystemExit(f"pyright 没有输出结果：\n{result.stdout[-2000:]}\n{result.stderr[-2000:]}")
+        print(f"pyright 没有输出结果：\n{result.stdout[-2000:]}\n{result.stderr[-2000:]}")
+        raise SystemExit(2)
+    # 0 是没有错误，1 是有错误；其余是 pyright 自己没跑成，它也会输出一份「0 处错误」。
+    # 有文件没查到同样不算数，否则「没查」会被当成「没有错误」放过去。
+    checked = payload.get("summary", {}).get("filesAnalyzed", 0)
+    if result.returncode not in (0, 1) or checked < len(present):
+        print(f"pyright 没有查完：退出码 {result.returncode}，{len(present)} 个文件里只查了 {checked} 个。\n"
+              f"{result.stdout[-2000:]}\n{result.stderr[-2000:]}")
+        raise SystemExit(2)
     by_file: dict[str, list[dict]] = {path: [] for path in present}
     prefix = os.path.realpath(root) + os.sep
     prefix_norm = os.path.normcase(prefix)

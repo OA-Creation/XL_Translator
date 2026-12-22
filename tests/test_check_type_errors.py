@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("check_type_errors", ROOT / "scripts" / "check_type_errors.py")
@@ -72,3 +75,21 @@ def test_clean_files_pass_without_checking_the_base(tmp_path: Path, monkeypatch)
 
     assert cte.main(["check_type_errors.py", base]) == 0
     assert roots == [str(repo)]
+
+
+def test_files_that_were_not_checked_do_not_pass(tmp_path: Path, monkeypatch, capsys) -> None:
+    repo, base = _init_repo(tmp_path, {"core/legacy.py": _CLEAN})
+    (repo / "core" / "legacy.py").write_text(_TYPE_ERR, encoding="utf-8")
+    monkeypatch.chdir(repo)
+    run = subprocess.run
+    for code, files in ((0, 0), (3, 1)):
+        def stopped(command, *args, _result=(code, files), **kwargs):
+            if "pyright" not in command:
+                return run(command, *args, **kwargs)
+            payload = {"generalDiagnostics": [], "summary": {"filesAnalyzed": _result[1]}}
+            return subprocess.CompletedProcess(command, _result[0], json.dumps(payload), "")
+
+        monkeypatch.setattr(cte.subprocess, "run", stopped)
+        with pytest.raises(SystemExit) as stop:
+            cte.main(["check_type_errors.py", base])
+        assert stop.value.code == 2 and "没有查完" in capsys.readouterr().out
