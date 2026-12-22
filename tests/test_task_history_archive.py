@@ -293,6 +293,50 @@ class ArchiveTests(IsolatedAppDataTestCase):
             manager.task_status("t1")
         self.assertEqual(manager.clear_history(), 7)
 
+    def test_older_tasks_are_listed_page_by_page_without_repeating_recent_ones(self) -> None:
+        store = self.filled()
+        store.upsert({**store.get("t2"), "state": "stopped"})
+        manager = TranslationTaskManager(history_store=self.store())
+        self.addCleanup(manager.begin_shutdown)
+        listed, before, pages = [], None, 0
+        while pages == 0 or before is not None:
+            page = manager.archived_tasks(before=before, limit=2)
+            listed += page["tasks"]
+            before, pages = page["next_before"], pages + 1
+        self.assertEqual({item["task_id"] for item in listed}, {"t0", "t1", "t3", "t4", "t5"})
+        self.assertEqual(len(listed), 5)
+        self.assertNotIn("logs", listed[0])
+        with TestClient(create_app(task_manager=manager)) as client:
+            response = client.get("/api/tasks/archived")
+        self.assertEqual(len(response.json()["tasks"]), 5)
+
+    def test_a_damaged_record_is_skipped_and_paging_goes_on(self) -> None:
+        self.filled()
+        with sqlite3.connect(self.archive) as connection:
+            connection.execute("UPDATE records SET summary = CAST(X'7BFF22' AS TEXT) WHERE task_id = 't3'")
+            connection.execute("UPDATE records SET summary = '[]' WHERE task_id = 't2'")
+            connection.execute("UPDATE records SET summary = '{}' WHERE task_id = 't0'")
+        connection.close()
+        archive = TaskHistoryArchive(self.path, recovery_scope="x")
+        pages, before = [], None
+        while not pages or before is not None:
+            records, before = archive.page(before=before, limit=2)
+            pages.append([record["task_id"] for record in records])
+        self.assertEqual(pages, [["t4"], ["t1"], []])
+        # 整页都坏时也给出下一页的位置；归档没有被当成坏文件换掉。
+        self.assertEqual(archive.page(before=4, limit=1), ([], 3))
+        self.assertEqual(self.archived_ids(), {"t0", "t1", "t2", "t3", "t4"})
+        self.assertFalse((self.app_data_dir / "backups").exists())
+
+    def test_records_the_archive_could_not_take_are_still_listed(self) -> None:
+        with patch.object(TaskHistoryArchive, "add", side_effect=OSError("disk full")):
+            self.filled(205, limit=200)
+        manager = TranslationTaskManager(history_store=TaskHistoryStore(self.path))
+        self.addCleanup(manager.begin_shutdown)
+        listed = manager.list_tasks()["recent"] + manager.archived_tasks()["tasks"]
+        self.assertEqual({item["task_id"] for item in listed}, {f"t{index}" for index in range(205)})
+        self.assertEqual(len(listed), 205)
+
     def test_review_data_of_archived_tasks_goes_with_their_records(self) -> None:
         def review_data(index: int) -> Path:
             directory = review_store.task_dir(f"t{index}")

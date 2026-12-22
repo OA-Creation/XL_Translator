@@ -34,7 +34,6 @@ from settings import (
 
 
 API_HEALTH_STATE_PATH = APP_DATA_DIR / "api_health_state.json"
-_TASK_HISTORY_LIMIT = 200
 _LOG_FILE_LIMIT = 5
 _LOG_FILE_SIZE_LIMIT = 5 * 1024 * 1024
 
@@ -74,7 +73,6 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
     categories[1]["subscription_auth_count"] = count_subscription_auth_files()
     categories[2]["entry_count"] = _tm_entry_count()
     categories[2]["schema"] = tm_manager.get_schema_status()
-    categories[3]["retention_limit"] = _TASK_HISTORY_LIMIT
     categories[4]["retention"] = {
         "max_files": _LOG_FILE_LIMIT,
         "max_file_bytes": _LOG_FILE_SIZE_LIMIT,

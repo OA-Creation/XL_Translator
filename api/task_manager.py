@@ -1261,10 +1261,21 @@ class TranslationTaskManager:
         # 以前每条记录都带整份日志，轮询报文随历史线性膨胀（审计 高-4）。
         recent_records = sorted(
             recent.values(), key=lambda record: record.get("updated_at", 0), reverse=True
-        )[:200]
+        )  # 不截断：平时就是最近 200 条；归档写不进去时会多几条，那几条只有这里能给
         return {"active": [_without_logs(record) for record in active],
                 "recent": [_without_logs(record) for record in recent_records],
                 "active_work_count": self.active_task_count()}
+
+    def archived_tasks(self, *, before: int | None = None, limit: int = 500) -> dict[str, Any]:
+        """Older tasks for the task-center list: what a row shows, nothing only the detail pane needs."""
+        try:
+            records, following = self._history.archived(before=before, limit=limit)
+        except OSError as exc:
+            raise TaskHistoryError(_ARCHIVE_BUSY) from exc
+        return {
+            "tasks": [{key: value for key, value in record.items() if key not in _DETAIL_ONLY_FIELDS} for record in records],
+            "next_before": following,
+        }
 
     @contextmanager
     def maintenance_window(self) -> Generator[int, None, None]:
@@ -3014,6 +3025,8 @@ def _persisted_state_key(record: dict[str, Any]) -> str:
 
 
 _ARCHIVE_BUSY = "较早的任务记录暂时读写不了，请稍后再试。"
+#: 列表行用不到的字段；点开旧任务时界面再单独取整条记录。
+_DETAIL_ONLY_FIELDS = frozenset({"logs", "model_snapshot", "live_connections", "file_progress", "progress"})
 
 
 def _without_logs(record: dict[str, Any]) -> dict[str, Any]:
