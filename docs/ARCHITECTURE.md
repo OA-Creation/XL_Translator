@@ -627,6 +627,8 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | 文档 | 管什么 |
 |---|---|
 | 根目录 `AGENTS.md` | 所有改动都要守的规则，开头有「改哪里先读哪份」 |
+| `.claude/rules/` | 按改到的文件自动读入的细则（CI、Mac、发版、界面、代码位置、攒批、文档） |
+| `.claude/agents/` | 只读审查员、截图对样稿、翻译跑批三个子任务定义 |
 | [UI_DESIGN.md](UI_DESIGN.md)、[UI_TEXT_FIT.md](UI_TEXT_FIT.md) | 界面规范、文字放不下时怎么排 |
 | [ADDING_A_TRANSLATION_PAGE.md](ADDING_A_TRANSLATION_PAGE.md)、[EXTENSIONS.md](EXTENSIONS.md) | 新增内置板块、制作扩展 |
 | [VERIFICATION_BATCHES.md](VERIFICATION_BATCHES.md) | 攒批验证和待批测的开关 |
