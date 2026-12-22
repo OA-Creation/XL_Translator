@@ -1091,17 +1091,20 @@ def _commit_staged_outputs(
 
 
 def _refresh_bilingual_outputs(
+    task_id: str,
     commits: list[_StagedCommit],
     replay_files: Mapping[str, Any],
     outputs: DeliveredOutputs | None = None,
     replay: Mapping[str, Any] | None = None,
-) -> None:
-    """写回改了译文 PDF 之后，按任务当时的页配对重拼双语对照版（最佳努力）。
+) -> list[str]:
+    """写回改了译文 PDF 之后，按任务当时的页配对重拼双语对照版（最佳努力），返回要写进任务日志的话。
 
-    重拼不成时把旧的双语版删掉：留着一份停在改之前译文上的对照稿，比没有更容易误导。"""
+    重拼不成时把旧的双语版删掉：留着一份停在改之前译文上的对照稿，比没有更容易误导。
+    删之前存进任务的 ``previous/``：有这一份，说明是我们删的，下次写回再拼；没有就是用户自己删的，不重新生成。"""
     from core.formats.pdf.pdf_bilingual import build_side_by_side_pdf
 
     outputs = outputs or DeliveredOutputs()
+    notes: list[str] = []
     for item in commits:
         rfile = replay_files.get(item.file_key) or {}
         bilingual_text = str(rfile.get("bilingual_output_path") or "")
@@ -1109,7 +1112,8 @@ def _refresh_bilingual_outputs(
         if not bilingual_text:
             continue
         bilingual_path = Path(bilingual_text)
-        if not bilingual_path.is_file():
+        owed = store.previous_copy(task_id, bilingual_text, bilingual_path) is not None
+        if not bilingual_path.is_file() and not owed:
             continue
         source_path = Path(str(rfile.get("bilingual_source_path") or item.source_path))
         try:
@@ -1123,12 +1127,23 @@ def _refresh_bilingual_outputs(
             metadata = None if replay is None else _output_metadata(replay, item)
             build_side_by_side_pdf(source_path, item.output_path, pairs, bilingual_path,
                                    replace=partial(replace_output, outputs, metadata=metadata))
+            store.rebuilt(task_id, bilingual_path)
+            if owed:
+                notes.append(f"双语对照版已重新生成：{bilingual_path.name}")
         except Exception as exc:  # noqa: BLE001 - 双语版是附带产物，失败不回滚已写回的译文。
-            logger.warning(f"[复核译文] 双语对照 PDF 未能按新译文重拼，已删除旧版：{bilingual_path.name}：{exc!r}")
+            logger.warning(f"[复核译文] 双语对照 PDF 未能按新译文重拼：{bilingual_path.name}：{exc!r}")
+            if not bilingual_path.is_file():
+                notes.append(f"双语对照版这次仍没能生成，下次改译文并更新时会再试：{bilingual_path.name}")
+                continue
             try:
+                store.back_up_previous(task_id, bilingual_text, bilingual_path)
                 outputs.remove(bilingual_path)
+                notes.append(f"双语对照版没能按新译文生成，旧的已删除，下次改译文并更新时会再试：{bilingual_path.name}")
             except OSError as cleanup_exc:
-                logger.debug(f"[复核译文] 删除旧双语对照 PDF 失败：{bilingual_path}：{cleanup_exc!r}")
+                store.forget_previous(task_id, bilingual_text, bilingual_path)  # still there: not removed by us
+                logger.warning(f"[复核译文] 删除旧双语对照 PDF 失败：{bilingual_path}：{cleanup_exc!r}")
+                notes.append(f"双语对照版没能更新，里面还是旧译文，请不要使用；下次改译文并更新时会再试：{bilingual_path.name}")
+    return notes
 
 
 # ── 台账、过程产物、内存 Runner 与历史记录刷新 ───────────────────────
@@ -1871,11 +1886,13 @@ def _rewrite_locked(
         _check_stop(stop_requested)
         if live_runner is not None:
             live_runner._number_changes = Changes(task_id)  # a redraw first undoes whatever this leaves unfinished
+            live_runner._bilingual_written = partial(store.rebuilt, task_id)
         run_state = pdf_reopen.load(task_id)
         touched = [path for item in staged_commits for path in (
             item.output_path, item.compressed_path,
             (replay_files.get(item.file_key) or {}).get("bilingual_output_path")) if path]
         kept: list[Path] = []
+        bilingual_notes: list[str] = []
         # Also with the task still loaded: its own record is stored in the same place.
         outputs = DeliveredOutputs(store.delivered_path(task_id), on_kept=kept.append)
         if staged_commits:
@@ -1888,7 +1905,7 @@ def _rewrite_locked(
                 if isinstance(exc, OSError):
                     raise RewriteError("输出文件可能在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
                 raise
-            _refresh_bilingual_outputs(staged_commits, replay_files, outputs, replay)
+            bilingual_notes = _refresh_bilingual_outputs(task_id, staged_commits, replay_files, outputs, replay)
 
         # ── 更新台账、记忆库、历史与 Runner（必须在临时目录清理前，因需同步单页 PDF 副本）──
         final_applied_by_file: dict[str, dict[str, str]] = {}
@@ -2047,6 +2064,7 @@ def _rewrite_locked(
             log_lines.append(f"· 另有 {len(changed) - 50} 条")
         for path in kept:
             log_lines.append(f"输出文件可能在交付后改动过，已原样留了一份：{path.name}")
+        log_lines.extend(bilingual_notes)
         if remembered:
             log_lines.append(
                 f"已存进记忆库 {remembered} 条（短的始终采用，长句只在整句相同时复用）"

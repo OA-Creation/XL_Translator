@@ -631,6 +631,41 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
                     self.assertIn("屋面图甲", _page_text(output, 0))
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_comparison_copy_deleted_by_us_comes_back_and_one_deleted_by_the_user_does_not(self) -> None:
+        runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="pair", compressed=False, bilingual=True)
+        manager = SimpleNamespace(live_pdf_runner=lambda _task_id: runner)
+        path = Path(prepared.record.bilingual_pdf_path)
+        broken = patch("core.formats.pdf.pdf_bilingual.build_side_by_side_pdf", side_effect=OSError(28, "full"))
+        stuck = patch.object(DeliveredOutputs, "remove", side_effect=PermissionError(13, "in use"))
+
+        def rewrite(text: str) -> str:
+            self._edit("pair", text)
+            return "\n".join(pdf_rewrite.rewrite("pair", task_manager=manager).log_lines)
+
+        with broken, stuck:
+            self.assertIn("里面还是旧译文", rewrite("屋面图甲"))
+        self.assertIn("屋面平面图", _page_text(path, 0))
+        with broken:
+            self.assertIn("旧的已删除", rewrite("屋面图乙"))
+            self.assertFalse(path.exists())
+            self.assertIn("仍没能生成", rewrite("屋面图丙"))
+        self.assertIn("已重新生成", rewrite("屋面图丁"))
+        self.assertIn("屋面图丁", _page_text(path, 0))
+        path.unlink()  # by the user
+        self.assertNotIn("双语", rewrite("屋面图戊"))
+        self.assertFalse(path.exists())
+        # Deleted by us, written again by a redraw, then deleted by the user.
+        self.assertEqual(self._redraw(runner), "")
+        with broken:
+            rewrite("屋面图己")
+        self.assertFalse(path.exists())
+        self.assertEqual(self._redraw(runner), "")
+        self.assertIn("屋面图己", _page_text(path, 0))
+        path.unlink()
+        self.assertNotIn("双语", rewrite("屋面图庚"))
+        self.assertFalse(path.exists())
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_annotated_output_is_kept_when_the_text_is_rewritten_before_a_redraw(self) -> None:
         from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
 
