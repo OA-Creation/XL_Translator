@@ -469,6 +469,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 - **写回是重放**（`core/review_edit/replay.py`、`rewrite.py`）：用原任务的设置和文件再建一个同样的执行器，核心直接给出记下的结果并换上改过的句子，其余模型调用按记录作答；写出来等于「直接用改后译文翻一次」，不调用模型。记录里缺的问答一律拒绝写回，不去问模型。原文件翻译后改过（sha256）、输出文件被占用时不写；覆盖前留一份上一版。
 - **记忆库**（`core/review_edit/memory.py`）：短的（≤ 记忆库「短词」长度）存成手动维护、始终采用；长句只整段复用；保留原文的不存。CAD 对照表也按这条存。
 - CAD 仍走 `api/cad_review_service.py` 的对照表和重新写图，只是接到同一套接口上。
+- **和删除记录互斥**（`core/review_edit/cleanup.py` 的 `DATA_LOCK`）：正在按修改更新译文时不能删这条记录；记录删掉以后，晚到的保存一律拒绝。
 
 ## 模型接入方式（云端 API / 国内套餐预设 / OAuth 订阅账号）
 

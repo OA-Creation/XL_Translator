@@ -20,6 +20,7 @@ from api.task_contracts import TaskConflictError, TaskInputError
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.review_edit import store, term_diff
+from core.review_edit.cleanup import DATA_LOCK
 from core.review_edit.rewrite import (
     RewriteError,
     RewriteOutcome,
@@ -97,6 +98,7 @@ class ReviewEditService:
         self._cad = cad_review
         self._lock = threading.Lock()
         self._rewrites: dict[str, dict[str, Any]] = {}
+        getattr(task_manager, "review_rewrite_sources", []).append(self._active_rewrites)
         from api.review_ask_service import ReviewAskService
 
         #: 「按要求重译」（api/review_ask_service.py）。
@@ -126,6 +128,10 @@ class ReviewEditService:
         with self._lock:
             if (self._rewrites.get(task_id) or {}).get("active"):
                 raise TaskConflictError("正在按修改写回，请等它完成后再改。", reason="review_rewrite_active")
+
+    def _active_rewrites(self) -> set[str]:
+        with self._lock:
+            return {task_id for task_id, state in self._rewrites.items() if state.get("active")}
 
     # ── 译文列表 ─────────────────────────────────────────
 
@@ -310,6 +316,10 @@ class ReviewEditService:
 
     def save(self, task_id: str, file_key: str, key: str, value: str | None) -> dict[str, Any]:
         """改一条（``value``），``None`` 是撤销这条，``KEEP_SOURCE`` 是保留原文。马上存盘。"""
+        with DATA_LOCK:  # 从确认任务还在到写完：中间不能删记录，否则会把目录又建回来
+            return self._save(task_id, file_key, key, value)
+
+    def _save(self, task_id: str, file_key: str, key: str, value: str | None) -> dict[str, Any]:
         status = self._status(task_id)
         self._ensure_idle(task_id)
         if (store.load_asks(task_id).get(f"{file_key}\u0000{key}") or {}).get("state") == "running":
@@ -432,6 +442,10 @@ class ReviewEditService:
         return {"replaced": replaced, "pending": sum(len(item) for item in latest.values())}
 
     def undo_all(self, task_id: str) -> dict[str, Any]:
+        with DATA_LOCK:
+            return self._undo_all(task_id)
+
+    def _undo_all(self, task_id: str) -> dict[str, Any]:
         status = self._status(task_id)
         self._ensure_idle(task_id)
         if self._is_cad(status):
@@ -461,7 +475,8 @@ class ReviewEditService:
             raise TaskInputError(page["reason"])
         if not any(store.load_edits(task_id).values()):
             raise TaskInputError("还没有改过译文。")
-        with self._lock:
+        with DATA_LOCK, self._lock:
+            self._status(task_id)
             if (self._rewrites.get(task_id) or {}).get("active"):
                 raise TaskConflictError("正在按修改写回，请等它完成。", reason="review_rewrite_active")
             self._rewrites[task_id] = {"active": True, "message": ""}
