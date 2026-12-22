@@ -53,7 +53,7 @@ from core.source_layout import SourceLayout
 from core.bilingual_writer import bilingual_output_name
 from core.output_metadata import build_translation_metadata
 from core.document_terms import make_term_picker
-from core.file_progress import FileProgressReporter, file_progress_id
+from core.file_progress import FileProgressReporter
 from core.format_adapter import TARGET_LANG_OPTION_KEY, AdapterHost
 from core.language_preflight import AUTO_SOURCE_LANG
 from core.language_registry import get_target_lang_display
@@ -363,7 +363,7 @@ class AdapterTaskRunner(BaseTaskRunner):
         path = Path(item.path)
         return {
             "name": path.name,
-            "file_id": file_progress_id(path),
+            "file_id": self._file_progress.file_id(path),
             "output_path": "",
             "success": success,
             "status": status,

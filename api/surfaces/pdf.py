@@ -45,6 +45,7 @@ from core.model_roles import (
     resolve_effective_model_config,
     unsupported_capability_message,
 )
+from core.tm_terms import ORIGIN_MANUAL, TermIndex
 from core.formats.pdf.pdf_models import (
     PdfScanResult,
     SOURCE_TYPE_IMAGE,
@@ -597,6 +598,13 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
 
         return fixed_glossary(target_lang, list(service.memory_pairs), source_path)
 
+    def text_requirements(source_path: str) -> object:
+        model = resolve_effective_model_config(settings, ROLE_TRANSLATION)
+        entries = TermIndex.load(target_lang, file_paths=[source_path]).entries
+        # 自动存下的词条每翻一页都会变，不是用户改的要求。
+        terms = sorted([e.lang_pair, e.source, e.target, e.usage, e.note] for e in entries if e.origin == ORIGIN_MANUAL)
+        return [str(model.provider), model.model, service.system_prompt(), terms]
+
     exe = resolve_tesseract()
     return InplaceHooks(
         translate=translate,
@@ -613,6 +621,7 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
         chat_supported=lambda: engine_supports_chat(service.engine()),
         chat_system_prompt=service.system_prompt(),
         fixed_terms=fixed_terms,
+        text_requirements=text_requirements,
         chat_concurrency=max(1, int(service.rate.initial_concurrency)),
         chat_retries=max(0, int(service.rate.request_retry)),
         text_service=service,

@@ -6,7 +6,6 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from api.task_contracts import TaskInputError, TaskNotFoundError, TaskOptions
-from core.file_progress import file_progress_id
 from core.formats.pdf.pdf_reopen import saved_run
 from core.model_api_identity import task_api_context_for_page
 from core.review_edit.number_choices import settle_changes
@@ -27,7 +26,7 @@ def rebuild_task(
         settle_changes(task_id)
     except (OSError, ValueError) as exc:
         raise TaskInputError(
-            "上次没写完的文件还没恢复，可能正被其他程序打开。请关闭输出的 PDF 后再试，本次没有调用模型。") from exc
+            "上次没写完的文件还没恢复，可能正被其他程序打开。请关闭输出的 PDF 和 Word 后再试，本次没有调用模型。") from exc
     run = saved_run(task_id) if record and record.get("terminal") else None
     if record is None or run is None:
         raise TaskNotFoundError(task_id)
@@ -61,7 +60,7 @@ def rebuild_task(
         group_starts=prepared.group_starts, group_lane_caps=prepared.group_lane_caps,
         file_progress={entry["file_id"]: entry for entry in entries},
         next_event_id=max(seen, default=0) + 1,
-        file_sources={file_progress_id(item.path): str(item.path) for item in run.files},
+        file_sources=run.adopt_file_ids(entries),
         stop_requested=bool(record.get("stop_requested")),
         **{name: record[name] for name in _HISTORY_FIELDS if record.get(name)},
     )

@@ -49,25 +49,42 @@ class PdfWordSegmentsMixin:
     _babeldoc_done_entry: Any
     _outputs: Any
     _output_metadata: Any
+    # Why the Word delivered earlier could not be updated in the last rebuild. A number redraw is then undone.
+    _word_copy_error: str = ""
     _log: Any
     _send_translation_progress: Any
 
-    def _save_word_copy(self, record: PdfFileRecord, prepared: _PreparedPdfFile) -> None:
-        """「同时输出 Word」：整份文件（空白页除外）都在同一段里转 Word 翻好时，把那份
-        Word 放到译文 PDF 旁边。混合文件不出 Word：拆成几段的 Word 拼不回一份文件。"""
+    def _word_copy_paths(self, record: PdfFileRecord, prepared: _PreparedPdfFile) -> tuple[str, Path] | None:
+        """「同时输出 Word」从哪份 Word 放到哪里；这份文件不出 Word 时为 None。
+        整份文件（空白页除外）都在同一段里转 Word 翻好时才出：拆成几段的 Word 拼不回一份文件。"""
         if not getattr(self._settings.pdf, "also_save_word", False):
-            return
+            return None
         done = [item for item in record.word_segments if item.get("status") == "done" and item.get("docx_path")]
         kind = self._document_kinds.get(str(prepared.item.path))
         if len(done) != 1 or kind is None:
-            return
+            return None
         first, last = int(done[0]["first_page"]), int(done[0]["last_page"])
         if any(not first <= page.page_number <= last for page in kind.pages if page.kind != KIND_BLANK):
+            return None
+        return done[0]["docx_path"], Path(prepared.translated_pdf_path).with_suffix(".docx")
+
+    def _replaceable_word_copy(self, record: PdfFileRecord, prepared: _PreparedPdfFile) -> Path | None:
+        """重新装配会写的那份 Word。同名但不是本任务交付的文件不会被替换，也就不归恢复记录管。"""
+        paths = self._word_copy_paths(record, prepared)
+        if paths is None or (paths[1].exists() and record.translated_docx_path != str(paths[1])):
+            return None
+        return paths[1]
+
+    def _save_word_copy(self, record: PdfFileRecord, prepared: _PreparedPdfFile) -> None:
+        """「同时输出 Word」：把转 Word 翻好的那份放到译文 PDF 旁边。"""
+        self._word_copy_error = ""
+        paths = self._word_copy_paths(record, prepared)
+        if paths is None:
             return
-        target = Path(prepared.translated_pdf_path).with_suffix(".docx")
+        source, target = paths
         try:
             with staged_output(target.parent, ".building") as temp_path:
-                shutil.copyfile(done[0]["docx_path"], temp_path)
+                shutil.copyfile(source, temp_path)
                 if record.translated_docx_path == str(target):
                     # 单页重生成可更新本任务已登记的副本。
                     replace_output(self._outputs, temp_path, target, self._output_metadata(record))
@@ -76,7 +93,10 @@ class PdfWordSegmentsMixin:
                     if not publish_pdf_set({temp_path: target}, self._outputs.vouch):
                         raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(target))
         except OSError as exc:
-            self._log("WARN", f"[{record.name}] 另存 Word 失败：" + user_facing_reason(exc, fallback="无法写入输出文件夹。"))
+            reason = user_facing_reason(exc, fallback="无法写入输出文件夹。")
+            if record.translated_docx_path == str(target):
+                self._word_copy_error = reason
+            self._log("WARN", f"[{record.name}] 另存 Word 失败：{reason}")
             return
         record.translated_docx_path = str(target)
 

@@ -17,6 +17,8 @@ import shutil
 import sys
 import tempfile
 from tempfile import TemporaryDirectory
+import threading
+import time
 from types import ModuleType
 import unittest
 from unittest.mock import patch
@@ -152,6 +154,22 @@ def assert_not_using_real_app_data(
         )
 
 
+RUNNER_EXIT_TIMEOUT = 30.0
+
+
+def join_runner_threads(threads: list[threading.Thread], *, timeout: float = RUNNER_EXIT_TIMEOUT) -> None:
+    """Wait for runner threads to exit; fail with their names if any is still alive."""
+    deadline = time.monotonic() + timeout
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    alive = [thread.name for thread in threads if thread.is_alive()]
+    if alive:
+        raise AssertionError(
+            f"任务线程 {timeout:g} 秒内没有退出：{', '.join(alive)}。"
+            "这时删临时目录，Windows 上会因为文件还开着而失败；用例应让任务结束（停止或放行假模型）。"
+        )
+
+
 class IsolatedAppDataTestCase(unittest.TestCase):
     """Point one test case's app data at a temporary directory."""
 
@@ -199,3 +217,25 @@ class IsolatedAppDataTestCase(unittest.TestCase):
         )
         api_key_env.start()
         self.addCleanup(api_key_env.stop)
+        self._wait_for_runner_threads_on_cleanup()
+
+    def _wait_for_runner_threads_on_cleanup(self) -> None:
+        """收尾时先等任务线程退出，再撤掉上面的替换、删数据目录。
+
+        任务发出完成消息后线程还要收尾（过程记录占着 ``logs/process/.store.lock``），任务中心
+        一收到消息就报完成；不等线程就删目录，Windows 上偶发删不掉。要放在 ``setUp`` 最后登记：
+        清理按登记的倒序执行，这样它排在子类的清理之后、本类的清理之前。
+        """
+        from core.runner_base import BaseTaskRunner
+
+        threads: list[threading.Thread] = []
+        original_start = BaseTaskRunner.start
+
+        def start(runner: BaseTaskRunner) -> None:
+            original_start(runner)
+            threads.append(runner._thread)
+
+        patcher = patch.object(BaseTaskRunner, "start", start)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(join_runner_threads, threads)
