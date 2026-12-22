@@ -646,6 +646,30 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         guard = DeliveredOutputs(store.delivered_path("marked"))
         self.assertEqual([guard.keep(path) for path in outputs], [None] * 3)
 
+    def test_the_base_of_a_rewrite_is_what_was_read_not_what_is_there_afterwards(self) -> None:
+        existing, page, staged = (self.root / name for name in ("existing.pdf", "page.pdf", "staged.pdf"))
+        for path in (existing, page):
+            with fitz.open() as doc:
+                doc.new_page()
+                doc.save(path)
+        read, copyfile, unlink = Content.of(existing), shutil.copyfile, Path.unlink
+
+        def copy_then_edit(source, target):
+            copyfile(source, target)
+            existing.write_bytes(existing.read_bytes().replace(b"%%EOF", b"%%eof"))
+            os.utime(existing, ns=(read.mtime_ns, read.mtime_ns))
+
+        def in_use(path, *args, **kwargs):
+            if path.name.endswith(".base.pdf"):
+                raise PermissionError(13, "in use")
+            unlink(path, *args, **kwargs)
+
+        with patch.object(pdf_rewrite.shutil, "copyfile", copy_then_edit), patch.object(Path, "unlink", in_use):
+            base = pdf_rewrite._assemble_partial_pdf(existing, {0: page}, expected_page_count=1, staged_pdf=staged)
+        self.assertEqual(base, read)
+        self.assertNotEqual(Content.of(existing), read)
+        self.assertTrue(staged.is_file())
+
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_an_edit_that_leaves_size_and_time_alone_is_kept_with_every_rewrite_that_carries_it(self) -> None:
         """The clock can stand still between two writes, and a note can replace another of the same length."""

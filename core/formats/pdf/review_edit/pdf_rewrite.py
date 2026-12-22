@@ -954,7 +954,10 @@ def _assemble_partial_pdf(
         finally:
             out_doc.close()
     merge_identical_objects(staged_pdf)
-    private.unlink()
+    try:
+        private.unlink()
+    except OSError as exc:  # the task's temporary folder is removed as a whole later
+        logger.debug(f"[复核译文] 装订用的临时副本稍后再清理：{exc!r}")
     return base
 
 

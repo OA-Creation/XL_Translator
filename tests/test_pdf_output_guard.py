@@ -370,3 +370,84 @@ def test_a_record_without_digests_means_unknown(tmp_path):
     record.write_text(json.dumps({"written": [[4, SAME]], "kept": [[4, SAME, str(target), 4]]}), encoding="utf-8")
     assert DeliveredOutputs(record).keep(target) is not None
     assert DeliveredOutputs(record).keep(target) is None
+
+
+def test_a_save_while_the_earlier_copy_is_checked_is_noticed(tmp_path, monkeypatch):
+    outputs, target, digest = DeliveredOutputs(), tmp_path / "a.pdf", output_guard.content_digest
+    put(target, b"edit1")
+    copy = outputs.keep(target)
+    saved = []
+
+    def save_meanwhile(path):
+        result = digest(path)
+        if path == copy and not saved:
+            saved.append(target.write_bytes(b"a later edit"))
+        return result
+
+    monkeypatch.setattr(output_guard, "content_digest", save_meanwhile)
+    outputs.remove(target)
+    assert saved and sorted(copies(target)) == [b"a later edit", b"edit1"]
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_an_edit_before_the_first_delivery_is_recorded_is_copied(tmp_path, monkeypatch, links):
+    outputs, staged, target = DeliveredOutputs(), tmp_path / ".1", tmp_path / "a.pdf"
+    put(staged, b"ours")
+    link, utime = os.link, os.utime
+
+    def edit():
+        target.write_bytes(b"mine")
+        utime(target, ns=(SAME, SAME))
+
+    def link_and_edit(source, path):
+        if not links:
+            raise OSError(errno.ENOTSUP, "no links")
+        link(source, path)
+        edit()
+
+    def settle_and_edit(path, **times):
+        utime(path, **times)
+        edit()
+
+    monkeypatch.setattr(os, "link", link_and_edit)
+    monkeypatch.setattr(os, "utime", settle_and_edit)
+    assert publish_pdf_set({staged: target}, outputs.vouch)
+    monkeypatch.undo()
+    outputs.remove(target)
+    assert copies(target) == [b"mine"]
+
+
+def test_content_that_changes_while_it_is_read_is_not_recognised(tmp_path, monkeypatch):
+    target, digest = tmp_path / "a.pdf", output_guard.content_digest
+    put(target, b"ours")
+
+    def read_then_change(path):
+        result = digest(path)
+        path.write_bytes(b"changed")
+        return result
+
+    monkeypatch.setattr(output_guard, "content_digest", read_then_change)
+    assert Content.of(target).digest == ""
+
+
+def test_a_file_that_is_swapped_while_it_is_checked_is_checked_again(tmp_path, monkeypatch):
+    outputs, target, digest = DeliveredOutputs(), tmp_path / "a.pdf", output_guard.content_digest
+    deliver(outputs, target, b"ours")
+    swapped, is_file = [], Path.is_file
+
+    def move_away(path):
+        result = digest(path)
+        if not swapped:
+            swapped.append(path.rename(tmp_path / "away"))
+        return result
+
+    def put_in_place(path):
+        if path == target and swapped and not is_file(path):
+            target.write_bytes(b"new version")
+        return is_file(path)
+
+    monkeypatch.setattr(output_guard, "content_digest", move_away)
+    monkeypatch.setattr(Path, "is_file", put_in_place)
+    assert outputs.keep(target) is not None
+    monkeypatch.undo()
+    assert copies(target) == [b"new version"]

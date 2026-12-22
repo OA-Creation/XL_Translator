@@ -118,16 +118,14 @@ class DeliveredOutputs:
             self._save()
 
     def _is_safe(self, path: Path, info: os.stat_result) -> bool:
-        if not any(known[:2] == (info.st_size, info.st_mtime_ns) for known in (*self._written, *self._kept)):
-            return False
-        content = Content.of(path)
-        if not content.digest:
-            return False
-        if content in self._written:
-            return True
-        # The user may have deleted or changed the copy since.
-        copy, digest = self._kept.get(content, ("", ""))
-        return bool(digest) and Path(copy).is_file() and content_digest(Path(copy)) == digest
+        stamp = info.st_size, info.st_mtime_ns
+        safe = {content for content in self._written if content[:2] == stamp}
+        for content, (copy, digest) in self._kept.items():
+            # The user may have deleted or changed the copy since.
+            if content[:2] == stamp and Path(copy).is_file() and content_digest(Path(copy)) == digest:
+                safe.add(content)
+        # The file itself comes last: whatever is saved while the copies are read must still be noticed.
+        return bool(safe) and Content.of(path) in safe
 
     def keep(self, path: Path) -> Path | None:
         """Copy ``path`` next to itself unless it is safe. Raises OSError when that fails: it must then stay."""
@@ -136,9 +134,13 @@ class DeliveredOutputs:
             for _ in range(_COPY_ATTEMPTS):
                 if not path.is_file():
                     return None
-                info = path.stat()
-                if self._is_safe(path, info):
-                    return None
+                try:
+                    info = path.stat()
+                    if self._is_safe(path, info):
+                        return None
+                except FileNotFoundError as exc:  # another program is just putting a new version in place
+                    logger.debug(f"[PDF] 核对时成品被移走，重新核对：{path.name}：{exc!r}")
+                    continue
                 copy = _free_name(path)
                 try:
                     shutil.copy2(path, copy)
