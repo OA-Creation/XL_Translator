@@ -21,6 +21,7 @@ FILES = (
     "pdf_pages/0a1b/page_0001/manifest.json", "pdf_pages/0a1b/babeldoc_batches/b1.json",
     f"previous/{'a' * 16}.docx", "scan-numbers.json", f"scan-numbers-{'b' * 32}.bak", "scan-runner.pickle",
     f"scan-paid-{'c' * 24}-{'d' * 24}.img", "scan-redraw.bad", ".ledger.json.tmp", f".{'e' * 32}.delivered",
+    f".{'f' * 32}.before-rewrite",
 )
 
 
