@@ -66,6 +66,7 @@ let unavailable = false;
 let recovery = [];
 let others = [];
 let redraws = false;
+let heldList;
 const storageError = "数字确认记录暂时无法读写，请稍后重试。";
 try {
   await tab.route("**/health", route => route.fulfill({ json: {} }));
@@ -75,6 +76,11 @@ try {
     if (url.pathname.endsWith("/image")) return route.fulfill({ contentType: "image/svg+xml", body: sheet(url.searchParams.get("kind")==="source") });
     if (url.pathname.endsWith("/pdf-pages")) return route.fulfill({ json: snapshot });
     if (unavailable) return route.fulfill({ status: 503, json: { detail: storageError } });
+    if (url.pathname.endsWith("/numbers") && heldList) {
+      const stale = structuredClone({ enabled, pages: [entry], recovery });
+      await heldList;
+      return route.fulfill({ json: stale });
+    }
     if (url.pathname.endsWith("/numbers")) return enabled
       ? route.fulfill({ json: { enabled, pages: [entry, ...others], recovery } })
       : route.fulfill({ status: 404, json: { detail: "Not Found" } });
@@ -346,6 +352,46 @@ try {
   await tab.locator(".scan-tabs .btn").first().click();
   await tab.getByText(/这一处重画后没能自动核对/).waitFor();
   await tab.screenshot({ path: out+"/unverified.png" });
+  await press("Escape");
+  await tab.locator(".modal").waitFor({ state: "detached" });
+  // A list requested before a choice may arrive after it. It must not undo the choice or the typing.
+  const refetch = () => tab.evaluate(async () => {
+    const { fetchPdfPagesSnapshot } = await import("/src/views/workspace-pdf-pages.ts");
+    void fetchPdfPagesSnapshot("pdf", "demo");
+  });
+  resetChoices();
+  Object.assign(entry, { redraw_state: "" });
+  await render();
+  await badge.click();
+  let releaseList;
+  heldList = new Promise(resolve => { releaseList = resolve; });
+  const held = tab.waitForRequest("**/pdf-pages/numbers");
+  await refetch();
+  await held;
+  await press("1");
+  await text("已选 1 / 3 处").waitFor();
+  await tab.locator(".scan-panel input").fill("9.9");
+  const arrived = tab.waitForResponse("**/pdf-pages/numbers");
+  heldList = undefined;
+  releaseList();
+  await arrived;
+  await tab.waitForTimeout(100);
+  await text("已选 1 / 3 处").waitFor();
+  assert.equal(await tab.locator(".scan-panel input").inputValue(), "9.9");
+  assert.equal(await badge.innerText(), "数字待确认 2 处 ›");
+  // The last poll of a redraw fails to read the numbers. The panel must still learn the outcome.
+  await tab.locator(".scan-tabs .btn").nth(1).click();
+  for (const i of [2, 3]) {
+    await press("1");
+    await text(`已选 ${i} / 3 处`).waitFor();
+  }
+  await primary.click();
+  await text("正在重新生成第 2 页").waitFor();
+  unavailable = true;
+  await settle("failed", "数字未能写入，已保留上一版译文。");
+  await text("正在重新生成第 2 页").waitFor();
+  unavailable = false;
+  await text("第 2 页没有重新生成成功").waitFor();
   await press("Escape");
   await tab.locator(".modal").waitFor({ state: "detached" });
   // A recorded change that never reached the page can still be applied after reopening.

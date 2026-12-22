@@ -21,7 +21,7 @@ _NAME = "scan-numbers.json"
 _lock = Lock()
 # Only a live runner can own a redraw. An interrupted confirmation stays retryable on disk.
 _active: set[tuple[str, str, int]] = set()
-# Why the last redraw of a page did not reach the translation. Cleared by a new choice or a new redraw.
+# Why the last redraw of a page did not reach the translation. Kept until a new choice, or until the page image changes.
 _failures: dict[tuple[str, str, int], str] = {}
 
 
@@ -181,6 +181,8 @@ def save_numbers(task_id: str, pages: list[dict], *, replace_page: tuple[str, in
         data["pages"] = fresh
         _Snapshot.model_validate(data)
         write_json(path, data)
+        for key in [k for k in _failures if k[0] == task_id and replace_page in (None, k[1:])]:
+            del _failures[key]
 
 
 def _changed(page: dict) -> bool:
@@ -195,7 +197,7 @@ def _redraw_state(key: tuple[str, str, int], page: dict) -> str:
     if key in _active:
         return "redrawing"
     if _changed(page):
-        return "failed" if key in _failures else "not_applied" if page["confirmed"] else ""
+        return "" if not page["confirmed"] else "failed" if key in _failures else "not_applied"
     # An unsure choice is reported by its own count, never as a failed check.
     return "unverified" if any(i.get("unverified") and (i.get("choice") or {}).get("kind") != "unsure"
                                for i in page["items"]) else ""
@@ -279,7 +281,7 @@ class Redraw:
     task_id: str
     snapshot: dict
 
-    def release(self, error: str = "") -> None:
+    def release(self, error: str) -> None:
         release_redraw(self.task_id, self.snapshot, error)
 
     def commit(self, image: str | None, readings: list[dict]) -> None:
@@ -298,16 +300,18 @@ def claim_redraw(task_id: str, snapshot: dict) -> bool:
         if not entry["confirmed"] or entry["items"] != snapshot["items"] or not _changed(entry):
             return False
         _active.add(key)
-        _failures.pop(key, None)
         return True
 
 
-def release_redraw(task_id: str, snapshot: dict, error: str = "") -> None:
+def release_redraw(task_id: str, snapshot: dict, error: str | None = None) -> None:
+    """End a claim. ``None`` means the redraw never started, so an earlier failure still stands."""
     key = (task_id, snapshot["file"], snapshot["page"])
     with _lock:
         _active.discard(key)
         if error:
             _failures[key] = error
+        elif error is not None:
+            _failures.pop(key, None)
 
 
 def commit_redraw(task_id: str, snapshot: dict, image: str | None, readings: list[dict]) -> None:

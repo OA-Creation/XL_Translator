@@ -33,23 +33,39 @@ type Numbers = {
 
 export const numberNotices = new WeakMap<PdfPagesSnapshot, string>();
 const pages = new WeakMap<PdfPage, Numbers>();
+/** 每份记录是什么时候开始取的：比刚保存的选择还早的，不能拿来覆盖面板。 */
+const requested = new WeakMap<Numbers, number>();
 const endpoint = (id: string) => `/api/tasks/${id}/pdf-pages/numbers`;
 
-export async function loadNumbers(client: ApiClient, id: string, snapshot: PdfPagesSnapshot) {
-  if (!snapshot.terminal) return;
+/** 返回 false：这次没取到，而上一份里有正在重画的页，要过一会儿再取一次才知道结果。 */
+export async function loadNumbers(client: ApiClient, id: string, snapshot: PdfPagesSnapshot, previous?: PdfPagesSnapshot | null) {
+  if (!snapshot.terminal) return true;
+  const since = performance.now();
+  const files = new Map(snapshot.files.map(file => [file.relative_path, new Map(file.pages.map(p => [p.page_number, p]))]));
   try {
     const data = await client.request<{ enabled: boolean; pages: Numbers[]; recovery?: string[] }>(endpoint(id));
-    if (!data.enabled) return;
+    if (!data.enabled) return true;
     if (data.recovery?.length) numberNotices.set(snapshot, data.recovery.map(note => tx(note)).join(" "));
-    const files = new Map(snapshot.files.map(file => [file.relative_path, new Map(file.pages.map(p => [p.page_number, p]))]));
     for (const entry of data.pages) {
       const page = files.get(entry.file)?.get(entry.page);
-      if (page && entry.items.length) pages.set(page, entry);
+      if (!page || !entry.items.length) continue;
+      requested.set(entry, since);
+      pages.set(page, entry);
     }
+    return true;
   } catch (error) {
     // Older sidecars can still display the regular comparison.
-    if (error instanceof ApiError && error.status === 404) return;
+    if (error instanceof ApiError && error.status === 404) return true;
     numberNotices.set(snapshot, redactedText((error as Error).message, t("数字确认记录暂时无法读写，请稍后重试。")));
+    let waiting = false;
+    for (const file of previous?.files ?? []) for (const old of file.pages) {
+      const entry = pages.get(old);
+      const page = files.get(file.relative_path)?.get(old.page_number);
+      if (!entry || !page) continue;
+      pages.set(page, entry);
+      waiting ||= entry.redraw_state === "redrawing";
+    }
+    return !waiting;
   }
 }
 
@@ -93,6 +109,7 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
   let index = first >= 0 ? first : Math.max(0, data.items.findIndex(i => i.choice?.kind === "unsure"));
   let zoom = 300;
   let busy = false;
+  let savedAt = 0;
   const panel = el("aside", "scan-panel");
   const summary = el("div", "scan-summary");
   summary.setAttribute("aria-live", "polite");
@@ -165,7 +182,12 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
     let entry = pages.get(next);
     // 只有点了重新生成才知道这次任务还能不能重画，后台刷新不带这个结论，要留着。
     if (entry?.redraw_state === "not_applied" && data.redraw_unavailable) entry = { ...entry, redraw_unavailable: true };
-    if (!entry || busy || JSON.stringify(entry) === JSON.stringify(data)) return false;
+    // 保存还没返回，或这份记录是在保存之前取的：面板里的才是新的，表格也跟着用它。
+    if (entry && (busy || (requested.get(entry) ?? 0) < savedAt)) {
+      pages.set(next, data);
+      return false;
+    }
+    if (!entry || JSON.stringify(entry) === JSON.stringify(data)) return false;
     const redrawn = entry.image !== data.image;
     data = entry;
     index = Math.min(index, data.items.length - 1);
@@ -188,6 +210,7 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
       data = await api.request<Numbers>(endpoint(id) + (kind ? "/choose" : "/confirm"), {
         method: "POST", body: JSON.stringify(payload),
       });
+      savedAt = performance.now();
       pages.set(page, data);
       const current = updated(data);
       if (current) pages.set(current, data);

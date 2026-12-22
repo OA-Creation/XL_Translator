@@ -1,4 +1,5 @@
 """Confirm through HTTP, spend one image request, rebuild and restore a real two-page PDF."""
+from functools import partial
 from pathlib import Path
 from threading import Event
 import time
@@ -10,7 +11,7 @@ import pytest
 
 import settings
 from api.routes import tasks
-from api.task_manager import ApiTask, TranslationTaskManager
+from api.task_manager import ApiTask, TaskConflictError, TranslationTaskManager
 from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
 from core.formats.pdf.pdf_scan_numbers import remember_numbers, number_page
 from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
@@ -256,3 +257,37 @@ def test_only_unsure_numbers_are_not_reported_as_a_failed_check(completed):
     api, task, images, record = completed
     choose(api, values=("1.80", "1.80", None))
     assert api.post(URL + "/numbers/confirm", json=PAGE).json()["redraw_state"] == ""
+
+
+def fail_once(api, task, images):
+    choose(api)
+    images.fail = True
+    images.finish.set()
+    api.post(URL + "/numbers/confirm", json=PAGE)
+    wait(task)
+    images.fail = False
+    return numbers_page(api)
+
+
+def test_failure_names_the_cause_and_survives_a_rejected_retry(completed):
+    api, task, images, record = completed
+    failed = fail_once(api, task, images)
+    assert "图像翻译模型" in failed["redraw_error"] and "已保留上一版译文" in failed["redraw_error"]
+    task.rerun_active = True
+    try:
+        with pytest.raises(TaskConflictError):
+            api.post(URL + "/numbers/confirm", json=PAGE)
+    finally:
+        task.rerun_active = False
+    assert numbers_page(api) == failed
+    assert len(images.calls) == 3
+
+
+def test_ordinary_regeneration_ends_the_failed_state(completed):
+    api, task, images, record = completed
+    task.runner._save_number_pages = partial(choices.save_numbers, TASK)
+    fail_once(api, task, images)
+    assert api.post(URL + "/rerun", json=PAGE).status_code == 200
+    wait(task)
+    assert not task.runner.page_rerun_state()["error"]
+    assert not any(p["redraw_state"] == "failed" for p in api.get(URL + "/numbers").json()["pages"])

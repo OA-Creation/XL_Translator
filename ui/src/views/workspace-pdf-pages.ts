@@ -1849,7 +1849,7 @@ async function loadPdfPagesSnapshot(surface: Surface, taskId: string, options?: 
     const c = await getClient();
     const requestedAt = performance.now();
     const snapshot = await c.getPdfPages(taskId);
-    await loadNumbers(c, taskId, snapshot);
+    const numbersLoaded = await loadNumbers(c, taskId, snapshot, local.pdfPagesSnapshot);
     if (st.task !== local) return false;
     local.pdfPagesSnapshot = snapshot;
     notifyPdfSnapshotWatchers(taskId, snapshot);
@@ -1867,6 +1867,8 @@ async function loadPdfPagesSnapshot(surface: Surface, taskId: string, options?: 
     // 单页重生成跑在终态任务上，SSE 那时已经收摊了；接管一个正在重生成的任务
     // （切回页面、重开程序）也要能自己接上进度，所以起点放在这里而不是发起处。
     if (snapshot.rerun?.active) startPdfRerunTicker(surface, taskId);
+    // 重画已经结束，但数字记录没取到：没有别的事件会再触发刷新，这里自己补取。
+    else if (!numbersLoaded && st.renderer) schedulePdfSnapshotRefresh(surface, taskId);
     rerender(surface);
     return true;
   } catch (error) {
