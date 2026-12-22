@@ -112,6 +112,8 @@ class FileJob:
     review_accepted: dict[str, str] = field(default_factory=dict)
     #: 复查几轮仍没通过、写入最后一版译文的 → 复查意见（标需复核，不存记忆库）。
     review_drafts: dict[str, str] = field(default_factory=dict)
+    #: 错语重译没通过的：段内格式只用模型带回的标记，不再请模型补。
+    local_marks_only: set[str] = field(default_factory=set)
     #: 包了段内格式标记的引擎（这个文件有带标记的单元时）。
     mark_engine: InlineMarkEngine | None = None
     #: 残留体检投出的序号写法（存记忆库时按它统一）。

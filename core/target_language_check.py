@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from decimal import Decimal, InvalidOperation
+from itertools import takewhile
 from typing import Any, NamedTuple
 
 from loguru import logger
@@ -24,6 +26,28 @@ from core.user_rules.session import TOKEN_FORMAT, RuleSession
 
 _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
+# 不靠空格分词的文字（泰、老、藏、缅、高棉、中日韩）本来就和名称连写，不算粘连。
+_NO_SPACE_SCRIPT = re.compile(
+    "[\u0e00-\u0fff\u1000-\u11ff\u1780-\u17ff\u3005-\u3007\u3040-\u30ff\u3130-\u318f"
+    "\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]"
+)
+
+
+def _joins(char: str) -> bool:
+    return char == "_" or unicodedata.category(char)[0] in "LMN" and not _NO_SPACE_SCRIPT.match(char)
+
+
+def _attached(text: str, fragment: str) -> Counter[tuple[str, str]]:
+    """片段每一处左右两侧直接连着的字母、数字。阿拉伯文的单字母前缀也算，留给人工复核。"""
+    found: Counter[tuple[str, str]] = Counter()
+    for match in re.finditer(re.escape(fragment), text):
+        for side, edge, rest in (
+            ("left", fragment[0], reversed(text[:match.start()])), ("right", fragment[-1], text[match.end():]),
+        ):
+            run = "".join(takewhile(_joins, rest)) if edge in "⟦⟧" or _joins(edge) else ""
+            if run:
+                found[side, run] += 1
+    return found
 
 
 # Use only unambiguous character substitutions. NFKC would flatten 10⁻³ to
@@ -388,16 +412,27 @@ def retry_target_language(
     *,
     translate: Callable[[str, str], str | None],
     validate: Callable[[str], bool],
+    protected: Iterable[str] = (),
 ) -> str | None:
     """对已判错语的句子只问一次。translate(原文, 追加提示) 由各路负责请求与计数。
 
+    protected 是送出前遮住的片段。整句都被遮住时没有可译的字，不发请求。
     只返回有目标语言证据且通过本路 validate 的新译文。返回 None 时调用方保留原译文、
     标复核并排除复用。停止、额度等异常由调用方按本路约定处理。
     """
+    fragments = {*protected, *re.findall(r"⟦[^⟧]*⟧", source)}
+    prose = source
+    for fragment in sorted(fragments, key=len, reverse=True):
+        prose = prose.replace(fragment, " ")
+    if not any(char.isalpha() for char in _MARK.sub(" ", prose)):
+        return None
     language = get_target_lang_display(target_lang)
     hint = f"The previous answer was in the wrong language. Translate only into {language} ({target_lang})."
     value = (translate(source, hint) or "").strip()
     if not value or value.casefold() == source.strip().casefold():
+        return None
+    # 只放过原文里同一侧原有的连写（ACMEnet）。
+    if any(_attached(value, part) - _attached(source, part) for part in fragments if part):
         return None
     if classify_text_language(value, target_lang) != TARGET or not _WORD_RE.search(value):
         return None
