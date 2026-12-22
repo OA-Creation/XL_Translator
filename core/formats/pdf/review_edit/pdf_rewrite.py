@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from loguru import logger
 
@@ -38,7 +39,7 @@ from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
 from core.formats.pdf.review_edit import pdf_ledger
 from core.review_edit import store
-from core.review_edit.number_choices import settle_changes
+from core.review_edit.number_choices import Changes, settle_changes
 from core.output_guard import Content, DeliveredOutputs, content_digest, replace_output
 from core.review_edit.ledger import file_key as make_file_key
 from core.formats.pdf.review_edit.pdf_ledger import (
@@ -53,8 +54,10 @@ from core.formats.pdf.review_edit.pdf_ledger import (
 from core.review_edit.rewrite import (
     RewriteError,
     RewriteOutcome,
+    WrittenThenFailedError,
     _locked,
     drop_confirmed,
+    written_then_failed,
 )
 from core.review_edit.store import CONFIRMED, KEEP_SOURCE
 
@@ -962,19 +965,23 @@ def _assemble_partial_pdf(
     return base
 
 
-def _restore_from_backup(outputs: DeliveredOutputs, target: Path, backup: Path | None) -> None:
-    if backup is None or not backup.is_file():
-        return
-    rollback_tmp = target.with_name(f".{target.name}.review-rollback")
+def _undo_replaced(task_id: str, before: Mapping[Path, str], cause: BaseException) -> RewriteError:
+    """按恢复记录退回，返回给用户看的话。退不回的留在记录里，下次写回、单页重画或启动时先退它。
+
+    ``before``：这次要换的成品和它们上一版的内容摘要。报错的那一份也查：网络盘可能换好了才断开。"""
     try:
-        shutil.copy2(backup, rollback_tmp)
-        outputs.put_back(rollback_tmp, target)
-    except OSError as exc:
-        logger.error(f"[复核译文] 回滚输出文件失败（{target}）：{exc!r}")
-        try:
-            rollback_tmp.unlink(missing_ok=True)
-        except OSError as cleanup_exc:
-            logger.debug(f"[复核译文] 清理回滚临时文件失败：{rollback_tmp}：{cleanup_exc!r}")
+        settle_changes(task_id)
+    except (OSError, ValueError) as exc:
+        logger.error(f"[复核译文] 写回中止后没能全部退回，下次再试：{exc!r}")
+    # 看磁盘上的内容：读不出来（例如移动硬盘断开了）也不能说已经退回。
+    left = [path.name for path, digest in before.items() if not digest or content_digest(path) != digest]
+    if left:
+        return RewriteError(
+            f"写回没有做完：「{'」「'.join(left)}」没能退回上一版，里面可能已经是新译文；其余输出文件仍是上一版。"
+            "修改都还在，请确认文件夹能打开，并关闭打开着这些文件的程序，再更新一次译文。")
+    if isinstance(cause, RewriteError):
+        return cause
+    return RewriteError(f"覆盖输出文件失败（{cause}），已回滚至上一版，输出文件保持一致。")
 
 
 @dataclass
@@ -1003,13 +1010,21 @@ def _output_metadata(replay: Mapping[str, Any], item: _StagedCommit) -> dict[str
     )
 
 
+def _discard_temp_files(paths: list[Path]) -> None:
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug(f"[复核译文] 清理写回临时文件失败：{path}：{exc!r}")
+
+
 def _commit_staged_outputs(
     task_id: str,
     commits: list[_StagedCommit],
     replay: Mapping[str, Any],
     outputs: DeliveredOutputs,
 ) -> list[str]:
-    """对所有目标文件执行占用复核、``previous/`` 备份与高清+压缩双文件原子替换（任一失败整体回滚）。"""
+    """对所有目标文件执行占用复核、``previous/`` 备份与高清+压缩双文件原子替换（任一失败按恢复记录整体退回）。"""
     # 1) 动手前再统一检查一遍占用锁，防止渲染期间用户打开了 PDF
     for item in commits:
         if _locked(item.output_path):
@@ -1019,63 +1034,58 @@ def _commit_staged_outputs(
                 f"「{item.compressed_path.name}」正被 PDF 阅读器或其他程序打开，请先关掉它再写回。"
             )
 
-    # 2) 先落盘上一版备份与同目录隐藏临时文件
-    prepared_ops: list[
-        tuple[_StagedCommit, Path | None, Path, Path | None, Path | None]
-    ] = []
+    # 2) 先备齐：previous/ 里的上一版、同目录的隐藏新文件和备份；都齐了才写恢复记录
+    steps: list[tuple[_StagedCommit, Path, Path, Content | None]] = []
+    backups: dict[Path, Path | None] = {}
+    digests: dict[Path, str] = {}
     temp_files: list[Path] = []
+    changes = Changes(task_id)
     try:
         for item in commits:
-            hd_backup = store.back_up_previous(task_id, item.file_key, item.output_path)
-            hd_publish = item.output_path.with_name(f".{item.output_path.name}.review-rewrite")
-            shutil.copy2(item.staged_primary, hd_publish)
-            temp_files.append(hd_publish)
-
-            comp_backup: Path | None = None
-            comp_publish: Path | None = None
+            pairs = [(item.file_key, item.output_path, item.staged_primary, item.base)]
             if item.compressed_path is not None and item.staged_compressed is not None:
-                comp_backup = store.back_up_previous(
-                    task_id, f"{item.file_key}:compressed", item.compressed_path
-                )
-                comp_publish = item.compressed_path.with_name(
-                    f".{item.compressed_path.name}.review-rewrite"
-                )
-                shutil.copy2(item.staged_compressed, comp_publish)
-                temp_files.append(comp_publish)
-
-            prepared_ops.append((item, hd_backup, hd_publish, comp_backup, comp_publish))
+                pairs.append((f"{item.file_key}:compressed", item.compressed_path,
+                              item.staged_compressed, item.compressed_base))
+            for key, target, staged, base in pairs:
+                store.back_up_previous(task_id, key, target)
+                publish = target.with_name(f".{target.name}.review-rewrite")
+                temp_files.append(publish)
+                shutil.copy2(staged, publish)
+                backup = target.with_name(f".{uuid4().hex}.before-rewrite")  # short: long paths fail on Windows
+                temp_files.append(backup)
+                shutil.copy2(target, backup)
+                backups[target] = backup
+                digests[target] = content_digest(backup)
+                steps.append((item, target, publish, base))
+        delivered = set(backups)
+        state = pdf_reopen.state_path(task_id)
+        if state.is_file():
+            backups[state] = state.with_name(f".{uuid4().hex}.before-rewrite")
+            temp_files.append(Path(str(backups[state])))
+            shutil.copy2(state, Path(str(backups[state])))
+        changes.begin("", 0, backups, delivered)
     except BaseException as exc:
-        for tmp in temp_files:
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError as cleanup_exc:
-                logger.debug(f"[复核译文] 清理写回临时文件失败：{tmp}：{cleanup_exc!r}")
+        _discard_temp_files(temp_files)
         if isinstance(exc, RewriteError):
             raise
         raise RewriteError(f"准备写入输出文件失败（{exc}），原输出文件未改动。") from exc
 
-    # 3) 原子替换（高清先、压缩后；任何一步失败按逆序用 previous/ 备份回滚已替换文件）
-    committed_records: list[tuple[Path, Path | None]] = []
+    # 3) 原子替换（高清先、压缩后）。恢复记录提交之前出任何错、或软件被杀，都按记录退回
     try:
-        for item, hd_backup, hd_publish, comp_backup, comp_publish in prepared_ops:
-            metadata = _output_metadata(replay, item)
-            replace_output(outputs, hd_publish, item.output_path, metadata, base=item.base)
-            committed_records.append((item.output_path, hd_backup))
-            if item.compressed_path is not None and comp_publish is not None:
-                replace_output(outputs, comp_publish, item.compressed_path, metadata, base=item.compressed_base)
-                committed_records.append((item.compressed_path, comp_backup))
+        # Until the page copies match the new output, no saved state may be used to rebuild it.
+        pdf_reopen.forget(task_id)
+        for item, target, publish, base in steps:
+            replace_output(outputs, publish, target, _output_metadata(replay, item), base=base)
+        changes.commit()
     except BaseException as exc:
-        for tmp in temp_files:
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError as cleanup_exc:
-                logger.debug(f"[复核译文] 清理写回临时文件失败：{tmp}：{cleanup_exc!r}")
-        for target, backup in reversed(committed_records):
-            logger.warning(f"[复核译文] 写回事务中止，正在回滚：{target.name}")
-            _restore_from_backup(outputs, target, backup)
-        if isinstance(exc, RewriteError):
-            raise
-        raise RewriteError(f"覆盖输出文件失败（{exc}），已回滚至上一版，输出文件保持一致。") from exc
+        logger.warning(f"[复核译文] 写回中止，正在退回：{exc!r}")
+        error = _undo_replaced(task_id, digests, exc)
+        _discard_temp_files([publish for _item, _target, publish, _base in steps])
+        raise error from exc
+    try:
+        settle_changes(task_id)  # 已提交：只剩删备份
+    except (OSError, ValueError) as exc:
+        logger.warning(f"[复核译文] 写回用的备份稍后再清理：{exc!r}")
 
     return [item.output_path.name for item in commits]
 
@@ -1264,6 +1274,7 @@ def _sync_live_runner(
     *,
     page_stats_by_file: Mapping[str, Mapping[int, dict[str, Any]]],
     rendered_by_file: Mapping[str, Mapping[int, RenderedPage]],
+    output_pages: Mapping[str, int],
 ) -> dict[str, Any]:
     """原地同步驻留内存的 ``PdfImageTranslationRunner``，并刷新 manifest / report。"""
     from core.formats.pdf.pdf_models import (
@@ -1271,6 +1282,16 @@ def _sync_live_runner(
         PDF_OUTPUT_STATE_NEEDS_REVIEW,
     )
     from core.formats.pdf.pdf_task_report import record_review_reasons
+
+    # 先全部记成「副本落后于成品」，同步好一页划掉一页：中途出任何错，都不会拿旧副本重装成品。
+    behind = {name: dict(pages) for name, pages in getattr(runner, "_pages_behind", {}).items()}
+    for prepared in getattr(runner, "_prepared_files", None) or ():
+        fkey = make_file_key(str(getattr(prepared.record, "source_path", "") or getattr(prepared.record, "name", "")))
+        for number, page in (rendered_by_file.get(fkey) or {}).items():
+            place = ("translated_image_path", None, 0) if page.rendered_pdf is None else (
+                page.process_artifact_field, page.output_page_index, output_pages.get(fkey, 0))
+            behind.setdefault(prepared.record.relative_path, {})[number] = place
+    runner._pages_behind = behind
 
     lock = getattr(runner, "_page_action_lock", None)
     ctx = lock if lock is not None else nullcontext()
@@ -1310,10 +1331,11 @@ def _sync_live_runner(
                                 page_obj.output_height_px = rendered.output_height_px
                     else:
                         continue
-                    if not synced and target and Path(target).is_file():
-                        # 过程目录里还是改之前的那一页：再用它重装，会把刚写回的译文退回去。
-                        logger.warning(f"[复核译文] 单页副本没能更新，这份文件不再支持单页重新生成：{record.name}")
-                        runner._busy_files = getattr(runner, "_busy_files", frozenset()) | {record.relative_path}
+                    if synced or not (target and Path(target).is_file()):
+                        behind[record.relative_path].pop(page_num, None)
+                    else:
+                        # 过程目录里还是改之前的那一页：单页重画前会先从成品里取回（_refresh_page_copies）。
+                        logger.warning(f"[复核译文] 第 {page_num} 页的单页副本没能更新，单页重画前再补：{record.name}")
 
             if getattr(record, "translated_pdf_path", ""):
                 record.high_quality_pdf_size_bytes = _safe_file_size(record.translated_pdf_path)
@@ -1653,10 +1675,12 @@ def rewrite(
         elif callable(getattr(task_manager, "live_pdf_runner", None)):
             lock_cm = nullcontext(task_manager.live_pdf_runner(task_id))
 
+    progress = _Progress()
     try:
         with lock_cm as live_runner:
             return _rewrite_locked(
                 task_id,
+                progress=progress,
                 task_manager=task_manager,
                 live_runner=live_runner,
                 stop_requested=stop_requested,
@@ -1667,12 +1691,28 @@ def rewrite(
         # TranslationTaskManager.acquire_pdf_review_rewrite 在锁冲突时抛出 TaskConflictError
         if exc.__class__.__name__ == "TaskConflictError":
             raise RewriteError(str(exc)) from exc
+        if progress.recorded:
+            # 待写回已清空，再更新一次补不了，所以不这样建议。
+            raise WrittenThenFailedError(
+                f"译文已写回到：{'、'.join(progress.written)}，修改也已记下，但记忆库或任务详情没能更新。请导出诊断信息反馈。"
+            ) from exc
+        if progress.written:
+            raise written_then_failed(progress.written, []) from exc
         raise
+
+
+@dataclass
+class _Progress:
+    """写回做到了哪一步：中途出错时照它说明。"""
+
+    written: list[str] = field(default_factory=list)  # 已经换成新译文的成品
+    recorded: bool = False  # 台账已写、待写回已清空
 
 
 def _rewrite_locked(
     task_id: str,
     *,
+    progress: _Progress,
     task_manager: Any | None,
     live_runner: Any | None,
     stop_requested: Callable[[], bool] | None,
@@ -1829,8 +1869,9 @@ def _rewrite_locked(
                 )
 
         _check_stop(stop_requested)
-        # Until the page copies match the new output, no saved state may be used to rebuild it.
-        run_state = pdf_reopen.take(task_id)
+        if live_runner is not None:
+            live_runner._number_changes = Changes(task_id)  # a redraw first undoes whatever this leaves unfinished
+        run_state = pdf_reopen.load(task_id)
         touched = [path for item in staged_commits for path in (
             item.output_path, item.compressed_path,
             (replay_files.get(item.file_key) or {}).get("bilingual_output_path")) if path]
@@ -1842,8 +1883,8 @@ def _rewrite_locked(
                 for path in touched:
                     outputs.keep(Path(path))
                 written_names = _commit_staged_outputs(task_id, staged_commits, replay, outputs)
+                progress.written = written_names
             except BaseException as exc:
-                pdf_reopen.put_back(task_id, run_state)
                 if isinstance(exc, OSError):
                     raise RewriteError("输出文件可能在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
                 raise
@@ -1919,6 +1960,23 @@ def _rewrite_locked(
             if stats_for_file:
                 page_stats_by_file[fkey] = stats_for_file
 
+        # 单页副本先跟上成品，再写台账：之后出错，单页重画也不会把成品退回旧译文。
+        sync = partial(
+            _sync_live_runner,
+            page_stats_by_file=page_stats_by_file,
+            rendered_by_file=rendered_by_file,
+            output_pages={key: int(rfile.get("output_page_count") or 0) for key, rfile in replay_files.items()},
+        )
+        result_patch: dict[str, Any] = {}
+        if live_runner is not None:
+            try:
+                result_patch = sync(live_runner)
+            finally:
+                if getattr(live_runner, "_save_run_state", None):
+                    live_runner._save_run_state()  # also when the report above could not be written
+        else:
+            pdf_reopen.update(task_id, run_state, sync)
+
         manual_count = sum(
             1
             for entry in ledger.get("files") or []
@@ -1937,6 +1995,7 @@ def _rewrite_locked(
         )
         store.update_ledger(task_id, ledger)
         store.save_edits(task_id, {})
+        progress.recorded = bool(written_names)
 
         # 记忆库与修改历史
         target_lang = str(ledger.get("target_lang") or replay.get("target_lang") or "")
@@ -2000,7 +2059,7 @@ def _rewrite_locked(
                 warn_parts.append(f"{skipped_count} 处未能写入而保留原文")
             log_lines.append("提示：" + "，".join(warn_parts) + "，建议打开输出文件检查。")
 
-        # 同步内存 Runner 或离线 manifest / task_history
+        # 刷新离线 manifest / task_history
         confirmed_sources = {
             str(row.get("source") or "")
             for entry in ledger.get("files") or []
@@ -2017,23 +2076,12 @@ def _rewrite_locked(
             and "key_info" in ((row.get("issue") or {}).get("kinds") or
                                 [str((row.get("issue") or {}).get("kind") or "")])
         }
-        result_patch: dict[str, Any] = {}
-        if live_runner is not None:
-            result_patch = _sync_live_runner(
-                live_runner,
-                page_stats_by_file=page_stats_by_file,
-                rendered_by_file=rendered_by_file,
-            )
-            if getattr(live_runner, "_save_run_state", None):
-                live_runner._save_run_state()  # also when the report above could not be written
-        else:
+        if live_runner is None:
             _sync_detached_manifest(
                 replay,
                 page_stats_by_file=page_stats_by_file,
                 rendered_by_file=rendered_by_file,
             )
-            pdf_reopen.update(task_id, run_state, partial(
-                _sync_live_runner, page_stats_by_file=page_stats_by_file, rendered_by_file=rendered_by_file))
             if task_manager is not None and callable(getattr(task_manager, "task_result_snapshot", None)):
                 existing_result = task_manager.task_result_snapshot(task_id)
                 result_patch = _build_detached_result_patch(

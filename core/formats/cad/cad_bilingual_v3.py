@@ -45,6 +45,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace as _dc_replace
 from typing import Any
 
+from core.formats.cad.cad_block_texts import BlockTextBoxes
 from core.formats.cad.cad_columns import is_placeable_column_mtext, mtext_columns
 from core.formats.cad.cad_control_codes import iter_cad_control_spans, should_decode_dxf_unicode
 from core.text_language import (
@@ -2399,6 +2400,7 @@ class _BlockRef:
     rows: int = 1
     col_spacing: float = 0.0
     row_spacing: float = 0.0
+    hidden: bool = False  # 60=1，图上看不见
 
 
 def _compose_affine(m1: _Affine2D, m2: _Affine2D) -> _Affine2D:
@@ -2619,6 +2621,7 @@ class _BlockSegmentIndex:
                     rows=rows,
                     col_spacing=col_sp,
                     row_spacing=row_sp,
+                    hidden=parse_int(fields.get(60)) == 1,
                 ))
                 continue
 
@@ -2633,6 +2636,7 @@ class _BlockSegmentIndex:
                         scale_x=1.0,
                         scale_y=1.0,
                         rotation_deg=0.0,
+                        hidden=parse_int(fields.get(60)) == 1,
                     ))
                 if block:
                     pts: list[tuple[float, float]] = []
@@ -2716,6 +2720,17 @@ class _BlockSegmentIndex:
         for owner_block, dim_block, fb in dim_fallbacks:
             if not self._own.get(dim_block) and not self._refs.get(("BLOCK", dim_block)):
                 self._own.setdefault(owner_block, []).extend(fb)
+
+    def refs(self, container: tuple[str, str]) -> Sequence[_BlockRef]:
+        """``container`` 里直接插入的、看得见的图块。"""
+        return [ref for ref in self._refs.get(container, ()) if not ref.hidden]
+
+    def copies(self, ref: _BlockRef, parent: _Affine2D) -> Iterable[_Affine2D]:
+        """这次插入每一份（阵列有多份）里的坐标换算到外层的变换。"""
+        base = self._bases.get(ref.name, (0.0, 0.0))
+        for copy in range(min(ref.cols * ref.rows, _MAX_BLOCK_ARRAY_COPIES)):
+            col, row = divmod(copy, ref.rows)
+            yield _compose_affine(parent, _block_ref_affine(ref, base, col, row))
 
     def _block_bbox(self, name: str, visiting: frozenset[str] = frozenset()) -> _BBox2D | None:
         if name in self._bbox_cache:
@@ -3730,6 +3745,14 @@ def _cell_like(cell: Any, container: tuple[str, str], height: float, extents: Ma
     return not (area > 0.0 and cell.width * cell.height > 0.5 * area)
 
 
+def _moved_source_box(item: Any, move: Any, rotation: float) -> OrientedBox:
+    """格内排版挪过、缩过的原文现在占的位置（``move`` 是居中或靠左、上下居中的插入点）。"""
+    width = item.source_width * move.height / item.char_height
+    x, y = to_local(move.x, move.y, rotation)
+    cx, cy = from_local(x if move.halign == 1 else x + width / 2, y, rotation)
+    return OrientedBox(cx, cy, width, move.height, rotation)
+
+
 def _apply_layout_core(
     records: list[Any],
     *,
@@ -3765,6 +3788,7 @@ def _apply_layout_core(
 ) -> None:
     """CAD 排版第 3、4 步：标签、表格格、引线标注、大段说明交给 :mod:`core.cad_layout_core` 排，再写回。"""
     from core.formats.cad.cad_layout_core import (
+        OVERLAP_SLIGHT,
         LayoutCore,
         LayoutItem,
         LayoutParams,
@@ -3784,6 +3808,17 @@ def _apply_layout_core(
     shoulder_indices: dict[tuple[str, str], SegmentBoxIndex] = {}
     side_seg_indices: dict[tuple[str, str], SegmentBoxIndex] = {}
     container_core_indices: dict[tuple[str, str], SpatialGridIndex] = {}
+    block_segments = _BlockSegmentIndex(records)
+    # 看不见的文字（60=1）不占地方。
+    block_texts = BlockTextBoxes(block_segments, {
+        container: [
+            geom.obb for hid, geom in items
+            if hid not in head_ranges
+            or not any(r.code == 60 and r.value.strip() == "1" for r in records[slice(*head_ranges[hid])])
+        ]
+        for container, items in obbs_by_container.items() if container[0] == "BLOCK"
+    }, check_stop)
+    block_text_indices: dict[tuple[str, str], SpatialGridIndex] = {}
 
     def container_cell_size(container: tuple[str, str]) -> float:
         geoms = [g for _hid, g in obbs_by_container.get(container, ())]
@@ -3816,7 +3851,7 @@ def _apply_layout_core(
         idx = container_core_indices.get(container)
         if idx is None:
             texts = [geom.obb for _hid, geom in obbs_by_container.get(container, ())]
-            all_texts = [*texts, *placed_obbs.get(container, ())]
+            all_texts = [*texts, *placed_obbs.get(container, ()), *block_texts.of(container)]
             heights = sorted(
                 min(box.width, box.height)
                 for box in all_texts
@@ -3833,6 +3868,14 @@ def _apply_layout_core(
             )
             container_core_indices[container] = idx
         return idx
+
+    def on_block_text(container: tuple[str, str], box: OrientedBox) -> bool:
+        """这块地方有没有插入的图块里的字。"""
+        idx = block_text_indices.get(container)
+        if idx is None:
+            idx = SpatialGridIndex(container_cell_size(container), (), (), block_texts.of(container))
+            block_text_indices[container] = idx
+        return idx.text_overlap(box)[0] > OVERLAP_SLIGHT
 
     def frame_of(container: tuple[str, str], box: OrientedBox, height: float):
         if abs((box.rotation_deg + 180.0) % 360.0 - 180.0) > 1e-3:
@@ -3862,6 +3905,8 @@ def _apply_layout_core(
         find_cell=find_cell, container_extents=container_extents, table_blocks=table_blocks, text_style=text_style,
         params=params, text_index=text_index, check_stop=check_stop,
     )
+    # 排好会压到图块里的字（格子标题画在图块里）的格不这样排，后面当标签在格里避开它。
+    stacks = [job for job in stacks if not any(on_block_text(job.container, box) for box in job.plan.boxes)]
     stack_of = {hid: job for job in stacks for hid in job.hids}
     cell_stacks: list[_CellStackJob] = [job for job in stacks if len(job.members) > 1]
     in_cell_stacks = {hid for job in cell_stacks for hid in job.members}
@@ -3869,7 +3914,6 @@ def _apply_layout_core(
     # 并排译文表（方案第 8 项）：旁边有同样大的空白，整张表在旁边另画一张译文表，格里不再上下排。
     side_tables: list[tuple[_SideTableJob, Any]] = []
     in_side_tables: set[int] = set()
-    block_segments: _BlockSegmentIndex | None = None
     for job in _find_side_tables(
         changed, stats=stats, skip=in_note_blocks | in_cell_stacks, group_tails=group_tails, head_ranges=head_ranges,
         entity_info_by_head=entity_info_by_head, obbs_by_container=obbs_by_container, find_cell=find_cell,
@@ -3885,9 +3929,9 @@ def _apply_layout_core(
                     in_cell_stacks.update(stack_of[hid].members)
             continue
         container = job.container
+        if on_block_text(container, job.box):
+            continue  # 表里有图块画的字，照抄不全，不另画一张
         sides = ("left", "right") if display_mode == "translation_first" else ("right", "left")
-        if block_segments is None:
-            block_segments = _BlockSegmentIndex(records)
         extra_segments = block_segments.segments_in(
             container,
             side_table_candidate_boxes(job.cells, job.height, sides=sides, params=params),
@@ -3952,7 +3996,13 @@ def _apply_layout_core(
         cell = None if note else find_cell(ent.container, geom)
         sole = False
         if cell is not None:
-            sole = hid not in group_obbs and sole_occupant(cell, ent.container, hid, geom)
+            sole = (
+                hid not in group_obbs
+                and sole_occupant(cell, ent.container, hid, geom)
+                and not on_block_text(ent.container, OrientedBox(
+                    *from_local(cell.x_mid, cell.y_mid, cell.rotation_deg), cell.width, cell.height, cell.rotation_deg,
+                ))
+            )
             if not sole and not _cell_like(cell, ent.container, h, container_extents):
                 cell = None
         shoulder = None
@@ -4018,10 +4068,18 @@ def _apply_layout_core(
     if total:
         tick(V3_STEP_CALLOUTS, 0, total)
     plans: list[tuple[_CoreJob, Any]] = []
-    for (container, rotation), jobs in groups.items():
+    # 里层的图块先排：它们的译文、格内挪过位置的原文插到外层以后也占地方，外层的译文要避开。
+    inner_boxes = {container: list(boxes) for container, boxes in placed_obbs.items() if container[0] == "BLOCK"}
+    placed_in_blocks = BlockTextBoxes(block_segments, inner_boxes, check_stop)
+    seen_containers: set[tuple[str, str]] = set()
+    for (container, rotation), jobs in sorted(groups.items(), key=lambda row: placed_in_blocks.depth(row[0][0])):
         if check_stop is not None:
             check_stop()
         shared_index = get_container_core_index(container)
+        if container not in seen_containers:
+            seen_containers.add(container)
+            for box in placed_in_blocks.of(container):
+                shared_index.add_text_box(box)
         core = LayoutCore(
             rotation, (), (), params, check_stop=check_stop, index=shared_index,
         )
@@ -4037,6 +4095,10 @@ def _apply_layout_core(
         for placement in placements:
             plans.append((by_key[placement.key], placement))
             placed_obbs.setdefault(container, []).append(placement.box)
+            if container[0] == "BLOCK":
+                inner_boxes.setdefault(container, []).append(placement.box)
+                if placement.source_move is not None:
+                    inner_boxes[container].append(_moved_source_box(by_key[placement.key].item, placement.source_move, rotation))
 
     for job, plan in side_tables:
         if check_stop is not None:

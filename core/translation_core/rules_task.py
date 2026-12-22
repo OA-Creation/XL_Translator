@@ -463,6 +463,8 @@ def deterministic_qa(job: TaskJob) -> None:
             source: [KeyInfoIssue(issue.code, issue.message) for issue in issues]
             for source, issues in outcome.flagged_issues.items()
         }
+        # 和需复核标记一起记进会话：整句记忆库、场景短词都靠它拦下。
+        job.term_session.key_info_review.update(converted)
         job.shell.record_key_info(job, converted)
 
 
