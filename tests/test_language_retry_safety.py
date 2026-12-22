@@ -23,6 +23,7 @@ DRAFT = ANSWERS[ENGLISH]
 
 @pytest.mark.parametrize("text", [
     "温度上限为5", "５ mm", "½", "10⁻³", "①", "Ⅳ", "٥", "五十米", "至少一台", "两台水泵", "百分之五", "第三层", "⟦12 mm⟧",
+    "第一定位销", "任一定位销", "阀门一定子", "阀一定期检查", "第一致动器", "只能前进一步", "机组统一台", "半小时", "俩水泵",
     "系统一台", "合同一份", "十分钟", "四周内完成", "三分之一",
 ])
 def test_quantity(text):
@@ -30,7 +31,7 @@ def test_quantity(text):
 
 
 @pytest.mark.parametrize("text", [
-    "", ENGLISH, "请保持阀门状态一致", "统一采用一般做法", "一旦停机，进一步检查", "<g1>阀门</g1><x2/> ⟦R1⟧ ⟦2⟧", "The valve",
+    "", ENGLISH, "请保持阀门状态一致", "零部件采用一般做法", "一旦停机，一定要检查", "<g1>阀门</g1><x2/> ⟦R1⟧ ⟦2⟧", "The valve",
 ])
 def test_not_a_quantity(text):
     assert not has_quantity(text)

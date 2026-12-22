@@ -26,11 +26,11 @@ from core.user_rules.session import TOKEN_FORMAT, RuleSession
 
 _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
-# 格式标记的编号不是数量。汉字数字只放过这些不表示数量的常用词。有歧义的（十分钟、四周内、合同一份）不列，
-# 漏列的按数量处理，只会多标一条复核。
+# 格式标记的编号不是数量。汉字数字只放过这几个不表示数量的词，前后可能断成别的词（第一定位销、前进一步）的
+# 不放过，有歧义的（统一、十分）不列。没放过的按数量处理，只会多标一条复核。
 _NOT_A_QUANTITY = re.compile(
     r"⟦R?\d+⟧|</?g\d+>|<x\d+\s*/>|"
-    r"(?<![系传总])统一|唯一|一(?:般|致|定|旦|律)|进一步|零部?件"
+    r"唯一|(?<![第任每单某同统另逐前后])一(?:般|致(?!动)|定(?=要|会|能|不|的|程度|条件|范围)|旦|律)|零部?件"
 )
 
 
@@ -40,7 +40,7 @@ def has_quantity(*texts: str) -> bool:
     程序核对不了数字旁边的上下限、单位和数量级，所以带数字的错语句不自动重译（maple 2026-12-22）。
     """
     return any(
-        char.isnumeric() or char == "两"
+        char.isnumeric() or char in "两半俩"
         for text in texts for char in _NOT_A_QUANTITY.sub(" ", str(text or ""))
     )
 
