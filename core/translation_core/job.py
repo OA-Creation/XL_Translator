@@ -91,6 +91,8 @@ class FileJob:
     prompt: str = ""
     #: 复查时每条原文带的前后文（R3.2）。
     review_contexts: Any = None
+    #: 文件流程的同块上下文包（R3.6），没有可靠块元数据时为空。
+    context_pack: Any = None
     #: 模型这一轮交回、还没收下的：原文 → 译文。
     received: dict[str, str] = field(default_factory=dict)
     #: 复查后采用的（收下时不再看是否原样还回）。

@@ -15,10 +15,27 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, FILE_TARGET_LANGUAGE_CHECK, PAGE_DOCUMENT_TERMS, PAGE_KEY_INFO, PAGE_REVIEW_CONTEXT, env_name
+from core.internal_switches import (
+    CAD_LAYOUT_UNITS,
+    CAD_TARGET_LANGUAGE_CHECK,
+    FILE_CONTEXT_PACK,
+    FILE_TARGET_LANGUAGE_CHECK,
+    PAGE_DOCUMENT_TERMS,
+    PAGE_KEY_INFO,
+    PAGE_REVIEW_CONTEXT,
+    env_name,
+)
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, TaskFacts, registered_rule
-from core.translation_core.user_flow import COLUMN_KEYS, COLUMNS, HIDDEN, STAGES, cell, flow_table, unlisted_rules
+from core.translation_core.user_flow import (
+    COLUMN_KEYS,
+    COLUMNS,
+    HIDDEN,
+    STAGES,
+    cell,
+    flow_table,
+    unlisted_rules,
+)
 from tests.app_data_isolation import IsolatedAppDataTestCase
 
 
@@ -95,6 +112,16 @@ def test_dedup_cell_for_file_formats_is_whole_batch() -> None:
     assert cell(step, _column("excel")).zh == "整批文件"
 
 
+def test_file_context_has_a_separate_conditional_row() -> None:
+    step = _step("R3.6")
+    assert step is not _step("R3.5")
+    for enabled in (False, True):
+        with switches(**{FILE_CONTEXT_PACK: enabled}):
+            assert [c.key for c in COLUMNS if cell(step, c)] == (["file", "pdf_text"] if enabled else [])
+    assert step.conditions["file"].zh == "仅明确分块"
+    assert step.conditions["pdf_text"].zh == "仅已定位页"
+
+
 def test_pdf_text_column_runs_the_file_flow() -> None:
     """PDF 文字页的段落走「按文件」的统一核心：这一列和「PPT、文本、字幕」一样按登记表算。"""
     pdf, files = _column("pdf_text"), _column("file")
@@ -166,6 +193,7 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + 按页，仅可信文字层 +",
             "+ + + + 仅词条 +",
             "+ + - - - -",
+            "- - - - - -",
             "- - - - + -",
             "- - - - 只在复查时附上 -",
             "- - - - + +",
@@ -202,8 +230,9 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + 复用已保存的译文 +",
         ],
     ]
-    table = flow_table()
-    with switches(**{PAGE_KEY_INFO: False}):
+    with switches(**{FILE_CONTEXT_PACK: False}):
+        table = flow_table()
+    with switches(**{PAGE_KEY_INFO: False, FILE_CONTEXT_PACK: False}):
         disabled = flow_table()
     changes = [
         (before["name"]["zh"], col["key"])
@@ -213,7 +242,7 @@ def test_all_format_cells_in_stage_order() -> None:
         if v != w
     ]
     assert changes == [(_step("R5.12").name.zh, "pdf_page")]
-    assert sum(map(len, expected)) == 44
+    assert sum(map(len, expected)) == 45
     assert [c["key"] for c in table["columns"]] == ["excel", "word", "file", "cad", "pdf_page", "pdf_text"]
     for stage, rows in zip(table["stages"], expected, strict=True):
         for step, row in zip(stage["steps"], rows, strict=True):

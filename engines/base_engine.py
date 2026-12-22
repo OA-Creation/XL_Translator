@@ -17,6 +17,7 @@ from abc import ABC, abstractmethod
 
 from loguru import logger
 
+from core.batch_errors import ResponseParseError as ResponseParseError
 from core.language_registry import get_source_lang_display, get_target_lang_prompt_name
 from core.language_preflight import TranslationLanguageResult, normalize_translation_language_result
 from core.call_ledger import REASON_BAD_FORMAT, REASON_COUNT_MISMATCH, ledger_call
@@ -313,14 +314,6 @@ def strip_markdown_json(raw: str) -> str:
     if m:
         return m.group(1).strip()
     return raw
-
-
-class ResponseParseError(ValueError):
-    """回答解析不出来。``ledger_reason`` 给账本（core.call_ledger）分「格式不对」和「条数不对」。"""
-
-    def __init__(self, message: str, *, ledger_reason: str = REASON_BAD_FORMAT) -> None:
-        super().__init__(message)
-        self.ledger_reason = ledger_reason
 
 
 def parse_response(originals: list[str], raw: str, engine_label: str = "") -> dict[str, str]:
