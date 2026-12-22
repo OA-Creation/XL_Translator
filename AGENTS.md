@@ -34,9 +34,9 @@ Everything under `docs/archive/` is a record of the code at that time. Do not ch
   samples such as `fb28_notes.pdf` stay in the thread's container and are never committed.
 - The repository is public: never commit keys, client names, or anyone's private data.
 - While maple uses the Mac: no pop-ups, nothing that takes the foreground, none of maple's real data.
-  `/Users/Shared/MomentsLab` and the `momentsowner` / `momentspartner` accounts belong to Moments; leave them alone.
-- The shared Mac queue scripts (`/usr/local/libexec/maple-mac-ci/`, `/tmp/maple-mac-ci.d`) are shared with Moments and
-  Lantern and maintained only by Lantern: never edit them or install another runner there.
+  Leave other projects' shared folders and accounts on this Mac alone; the list is in project memory (`mac-boundaries`).
+- The shared Mac queue scripts (listed there too) are shared with Moments and Lantern and maintained only by Lantern:
+  never edit them or install another runner there.
 - Releases, spending money, speaking to anyone outside, and deleting maple's files need maple's confirmation. Saved data stays readable (§5).
 
 ## 1. Self-test before delivery

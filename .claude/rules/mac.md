@@ -37,10 +37,10 @@ Local fast dev & merge mode (maple, 2026-12-10, PR #589; replaces the old self-h
   confirms, trigger `.github/workflows/release.yml` (or push a stable `vX.Y.Z` tag) to run
   `.github/workflows/build-distributions.yml` on GitHub cloud runners (`macos-15` Developer ID signing & notarization +
   `windows-latest` NSIS packaging).
-- **Shared Mac guard & host boundaries**: the scripts on the Mac (`/usr/local/libexec/maple-mac-ci/`,
-  `/tmp/maple-mac-ci.d`) are shared with Moments and Lantern and maintained only by Lantern — never edit them or install
-  another runner here. While maple uses the Mac: no pop-ups, nothing that takes the foreground, none of maple's real data.
-  `/Users/Shared/MomentsLab` and the `momentsowner` / `momentspartner` accounts belong to Moments; leave them alone.
+- **Shared Mac guard & host boundaries**: the queue scripts on the Mac are shared with Moments and Lantern and
+  maintained only by Lantern — never edit them or install another runner here. While maple uses the Mac: no pop-ups, nothing that takes the foreground, none of maple's real data.
+  Leave other projects' shared folders and accounts on this Mac alone. The exact folders, accounts and script paths are in
+  project memory (`mac-boundaries`).
   Retina screenshots are 4–7 MB each: shrink them before uploading.
 
 ## Local Tauri UI testing
