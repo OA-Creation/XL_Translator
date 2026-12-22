@@ -1514,5 +1514,17 @@
   "首选输出位置无法写入，已改存到桌面（位置见结果提示）。": {
     "en": "The preferred output location could not be written; saved to the Desktop (see the result notice for the location).",
     "fr": "L’emplacement de sortie préféré n’est pas accessible en écriture ; enregistré sur le Bureau (voir l’emplacement dans le résultat)."
+  },
+  "API 密钥没能改动：保存密钥的文件正被其他程序占用，或没有写入权限。原来的密钥都还在，请稍后再试。": {
+    "en": "The API key could not be changed: the file that stores your keys is in use by another program or is not writable. Your existing keys are intact. Please try again shortly.",
+    "fr": "La clé API n'a pas pu être modifiée : le fichier qui contient vos clés est utilisé par un autre programme ou n'est pas accessible en écriture. Vos clés existantes sont intactes. Réessayez dans un instant."
+  },
+  "设置没能保存：设置文件正被其他程序占用，或没有写入权限。原来的设置没有改动，请稍后再试。": {
+    "en": "Settings could not be saved: the settings file is in use by another program or is not writable. Your existing settings were not changed. Please try again shortly.",
+    "fr": "Les paramètres n'ont pas pu être enregistrés : le fichier de paramètres est utilisé par un autre programme ou n'est pas accessible en écriture. Vos paramètres existants n'ont pas été modifiés. Réessayez dans un instant."
+  },
+  "API 密钥的来源记录没能保存：文件正被其他程序占用，或没有写入权限。请稍后再操作一次。": {
+    "en": "The record of where your API keys came from could not be saved: the file is in use by another program or is not writable. Please repeat the action shortly.",
+    "fr": "L'enregistrement de l'origine de vos clés API n'a pas pu être sauvegardé : le fichier est utilisé par un autre programme ou n'est pas accessible en écriture. Recommencez l'opération dans un instant."
   }
 }

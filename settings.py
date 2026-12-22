@@ -20,6 +20,7 @@ from typing import Any, Literal
 from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
+from core.busy_files import replace_file, retry_while_busy, unlink_file
 from core.drawing import DEFAULT_FIT_SETTINGS, FitSettings, is_chinese_target
 from core.parse_cache import register_app_data_dir_provider
 from config import (
@@ -2428,6 +2429,32 @@ def restrict_windows_file_to_owner(path: Path) -> bool:
     return True
 
 
+class DataFileBusyError(PermissionError):
+    """设置或密钥文件改不动：被别的程序占用，或没有写入权限。那份文件没有动过。
+
+    消息是给用户看的整句话，不带路径和文件内容。仍是 PermissionError，原来接住
+    OSError 的地方照旧有效。
+    """
+
+
+@contextmanager
+def _report_busy_file(path: Path):
+    """把设置、密钥文件上的 PermissionError 换成用户看得懂的一句话。"""
+    try:
+        yield
+    except PermissionError as exc:
+        if path == KEYS_PATH:
+            message = "API 密钥没能改动：保存密钥的文件正被其他程序占用，或没有写入权限。原来的密钥都还在，请稍后再试。"
+        elif path == SETTINGS_PATH:
+            message = "设置没能保存：设置文件正被其他程序占用，或没有写入权限。原来的设置没有改动，请稍后再试。"
+        elif path == key_origins_path():
+            message = "API 密钥的来源记录没能保存：文件正被其他程序占用，或没有写入权限。请稍后再操作一次。"
+        else:
+            raise
+        logger.warning(f"{path.name} 重试后仍改不动，原文件保留：{type(exc).__name__}")
+        raise DataFileBusyError(message) from exc
+
+
 def _write_text_atomic(
     path: Path,
     content: str,
@@ -2455,7 +2482,8 @@ def _write_text_atomic(
                 restrict_windows_file_to_owner(temp_path)
             else:
                 temp_path.chmod(file_mode)
-        os.replace(temp_path, path)
+        with _report_busy_file(path):
+            replace_file(temp_path, path)
         if os.name != "nt":
             try:
                 directory_fd = os.open(path.parent, os.O_RDONLY)
@@ -2468,7 +2496,11 @@ def _write_text_atomic(
     finally:
         if fd >= 0:
             os.close(fd)
-        temp_path.unlink(missing_ok=True)
+        try:
+            unlink_file(temp_path)
+        except OSError as exc:
+            # 不盖过真正的保存错误。
+            logger.warning(f"未能清理临时文件 {temp_path.name}：{type(exc).__name__}")
 
 
 def write_private_text_file(path: Path, content: str) -> None:
@@ -2862,7 +2894,8 @@ def _inspect_settings_file() -> tuple[str, int | None, dict | None]:
         # unusable，重置时才能先把占位目录挪走再写（审计 低-3）。
         return "unusable", None, None
     try:
-        raw_bytes = SETTINGS_PATH.read_bytes()
+        # 另一个线程正在替换这份文件时，Windows 上连读也会被拒一下；不重试就会按默认设置运行。
+        raw_bytes = retry_while_busy(SETTINGS_PATH.read_bytes, SETTINGS_PATH.name)
     except OSError as exc:
         logger.warning(f"settings.json 暂时读不到（不会覆盖，原文件保留）：{exc}")
         return "unreadable", None, None
@@ -3498,7 +3531,8 @@ def _load_keys_unlocked(*, strict: bool, force: bool = False) -> dict[str, str]:
     if not KEYS_PATH.exists():
         return {}
     try:
-        raw_bytes = KEYS_PATH.read_bytes()
+        # 同 settings.json：替换的一瞬间读会被拒，不重试就会当成没有密钥。
+        raw_bytes = retry_while_busy(KEYS_PATH.read_bytes, KEYS_PATH.name)
     except OSError as exc:
         if not strict:
             logger.warning(f"keys.json 暂时读取不到：{exc}")
@@ -3605,7 +3639,7 @@ def _load_imported_key_scopes_unlocked(*, strict_read: bool = False) -> set[str]
     if not path.exists():
         return set()
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(retry_while_busy(lambda: path.read_text(encoding="utf-8"), path.name))
         scopes = payload.get("imported_scopes") if isinstance(payload, dict) else None
         if not isinstance(scopes, list):
             raise ValueError("imported_scopes 必须是 JSON 数组")
@@ -3624,7 +3658,8 @@ def _write_imported_key_scopes_unlocked(scopes: set[str]) -> None:
     if not scopes:
         # 一个都不剩就把文件删掉，回到「老用户没有这份文件」的同一种状态，
         # 免得留下一个空壳还要维护。
-        path.unlink(missing_ok=True)
+        with _report_busy_file(path):
+            unlink_file(path)
         return
     write_private_text_file(
         path,
@@ -3649,7 +3684,7 @@ def _import_rollback_copy(path: Path):
             # If even a rename fails, keep the original for recovery.
             original, backup = backup, None
             try:
-                os.replace(original, path)
+                replace_file(original, path)
             except OSError:
                 logger.error("导入回滚失败，原文件保留在 {}", original)
                 raise
@@ -3663,7 +3698,7 @@ def _import_rollback_copy(path: Path):
     finally:
         if backup is not None:
             try:
-                backup.unlink(missing_ok=True)
+                unlink_file(backup)
             except OSError:
                 logger.warning("未能清理导入临时文件 {}", backup)
 
@@ -3973,7 +4008,8 @@ def delete_all_keys() -> int:
         # 它的那一刻放弃了旧文件——不该因为读取或备份失败就拒绝执行删除。
         keys = _load_keys_unlocked(strict=True, force=True)
         removed = len(keys)
-        KEYS_PATH.unlink(missing_ok=True)
+        with _report_busy_file(KEYS_PATH):
+            unlink_file(KEYS_PATH)
         # 来源标记跟着密钥一起消失，别留下指向不存在密钥的孤儿标记：
         # 留着的话，用户之后在同一个作用域重新填的 Key 会被当成导入来的，导不出去。
         _write_imported_key_scopes_unlocked(set())
