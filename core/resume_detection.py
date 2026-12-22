@@ -244,7 +244,8 @@ def _named_for_another_case(path: Path, root: Path) -> bool:
         wanted = spelled(part)
         try:
             names = {spelled(name) for name in os.listdir(folder)}
-        except OSError:
+        except OSError as exc:
+            logger.debug(f"[续译检测] 列不出文件夹，跳过这一级的大小写核对：{folder}：{exc!r}")
             names = set()
         if wanted not in names and wanted.casefold() in {name.casefold() for name in names}:
             return True
