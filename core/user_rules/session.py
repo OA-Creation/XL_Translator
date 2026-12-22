@@ -21,7 +21,8 @@ import dataclasses
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections import OrderedDict
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -40,6 +41,8 @@ from core.user_rules.model import (
     KIND_PRIORITY,
     KIND_PROTECT,
     KIND_REQUIRE,
+    MODE_CONTAINS,
+    MODE_EQUALS,
     MODE_PATTERN,
     MODE_REGEX,
     Pack,
@@ -50,6 +53,12 @@ from core.user_rules.model import (
 
 #: 一条规则在一次任务里最多用多少秒（累计）。超了就停用这一条。
 RULE_TIME_BUDGET = 3.0
+#: 遮只供参考的文字（前后文、文档说明、预检样本、改稿提示）另有一份同样长的上限，按本线程的
+#: 处理器时间算（多线程互相等的时间不算）。用完只是不再附这些文字，翻译请求的保护不受影响。
+AUX_TIME_BUDGET = 3.0
+#: 上面这些文字遮好的结果记住多少（按字数加每条的固定开销粗算），超了先丢最久没用的。
+AUX_CACHE_SIZE = 32_000_000
+_AUX_ENTRY_OVERHEAD = 200
 #: 太长的文字只看前面这么多字（防止一段很长的文字拖慢正则）。
 MAX_SCAN_CHARS = 20000
 
@@ -69,6 +78,9 @@ ISSUE_EXEMPT: dict[str, str] = {
     "weak_ocr_number": EXEMPT_NUMBERS,
 }
 
+#: 重译时受保护片段换了先后：可能是正常调语序，也可能是两个名字写反，程序分不清，交给人看。
+REASON_REORDERED = "受保护片段的先后顺序和原文不同，请核对有没有互换（例如付款方和收款方）"
+
 PROTECT_HINT = "文本中形如 ⟦R1⟧ 的标记是必须原样保留的片段，请把标记原样留在译文中对应的位置，不要翻译、删除或改动。"
 
 KEEP_LIST_HINT = "下列片段必须原样保留在译文中，不要翻译、删除或改动：{0}"
@@ -80,6 +92,9 @@ REASON_CHECK = "译文不符合规则「{0}」"
 USER_RULE_ISSUE = "user_rule"
 
 _current = ACTIVE_RULES
+
+#: 一段文字里要遮的片段：(起, 止, 命中的规则)。
+_Spans = list[tuple[int, int, "_Live"]]
 
 
 @dataclass
@@ -95,6 +110,9 @@ class _Live:
     flagged: int = 0
     #: 核对：已经计过命中的原文（复查前后会核对好几次，命中只按原文计一次）。
     seen: set[str] = field(default_factory=set)
+    #: 只供参考的文字单独计时；``aux_off`` 之后这类文字不再送出（和 ``disabled`` 互不影响）。
+    aux_seconds: float = 0.0
+    aux_off: bool = False
 
 
 @dataclass
@@ -111,6 +129,13 @@ class RuleSession:
     flagged: dict[str, str] = field(default_factory=dict)
     #: 自己做复查重译的格式（Word）：最近一稿没过的原文 → 没过的规则；后来过了就删掉。
     pending: dict[str, tuple[_Live, ...]] = field(default_factory=dict)
+    #: 不区分大小写的规则遮过的片段：在相关文字里找同一片段时也不区分大小写。
+    _any_case: set[str] = field(default_factory=set, repr=False)
+    #: 调用方先遮过原文再送翻时，登记「遮好的文字 → 原文」（:meth:`remember_source`）
+    _masked_sources: dict[str, str] = field(default_factory=dict, repr=False)
+    #: 只供参考的文字 → (要遮的片段, 遮成「…」的文字)。跟着这一次任务的规则，任务完就没了。
+    _aux_cache: OrderedDict[str, tuple[_Spans, str]] = field(default_factory=OrderedDict, repr=False)
+    _aux_size: int = field(default=0, repr=False)
 
     # ── 建 ──
 
@@ -169,6 +194,28 @@ class RuleSession:
             if over:
                 self._disable(item, "运行超时")
 
+    def _run_aux(self, item: _Live, work: Callable[[], _Spans]) -> _Spans | None:
+        """同 :meth:`_run`，但用只供参考的文字自己的上限；出错、超时返回 None，之后也不再试。"""
+        if item.aux_off:
+            return None
+        why = ""
+        found: _Spans | None = None
+        start = time.thread_time()
+        try:
+            found = work()
+        except Exception as exc:  # noqa: BLE001 - 用户规则出错不能让翻译失败
+            why = f"运行出错（{type(exc).__name__}）"
+        elapsed = time.thread_time() - start
+        with self._lock:
+            item.aux_seconds += elapsed
+            if not why and item.aux_seconds > AUX_TIME_BUDGET:
+                why = "运行超时"
+            first = bool(why) and not item.aux_off
+            item.aux_off = item.aux_off or bool(why)
+        if first:
+            logger.warning(f"我的规则：「{item.rule.display_name()}」处理前后文等参考文字时{why}，本次任务不再附带这些文字")
+        return None if why else found
+
     def _disable(self, item: _Live, why: str) -> None:
         with self._lock:
             if item.disabled:
@@ -186,6 +233,26 @@ class RuleSession:
 
     def _matches(self, item: _Live, text: str) -> bool:
         return bool(self._run(item, lambda: item.pattern.search(self._scan(text)) is not None, False))
+
+    @staticmethod
+    def _protect_patterns(item: _Live) -> tuple[re.Pattern[str], ...]:
+        """Also recognize a literal format placeholder after the format layer has tokenized it."""
+        match = item.rule.match
+        if match.mode not in (MODE_CONTAINS, MODE_EQUALS) or not re.search(r"\{[^{}]+\}", match.value):
+            return (item.pattern,)
+        parts = re.split(r"(\{[^{}]+\})", match.value)
+        expression = "".join(
+            rf"(?:{re.escape(part)}|⟦\d+⟧)" if part.startswith("{") and part.endswith("}") else re.escape(part)
+            for part in parts
+        )
+        if match.mode == MODE_EQUALS:
+            expression = r"\A\s*" + expression + r"\s*\Z"
+        try:
+            variant = re.compile(expression, item.pattern.flags)
+        except re.error:
+            logger.debug("我的规则：含格式占位符的保护匹配式无法扩展，继续使用原匹配式")
+            return (item.pattern,)
+        return item.pattern, variant
 
     def shapes_translation(self, text: str) -> bool:
         """有没有会影响这段译文的规则命中它（保护片段、附加要求、核对）。不记命中数。
@@ -232,31 +299,98 @@ class RuleSession:
 
     # ── ② 保护片段 ──
 
-    def _protection_spans(self, text: str) -> list[tuple[int, int, _Live]]:
-        """翻译和补标记共用：按规则顺序选不重叠的片段，再按原文位置编号。"""
-        spans: list[tuple[int, int, _Live]] = []
-        scan = self._scan(text)
+    def _protection_spans(self, text: str, reserved: Sequence[tuple[int, int]] = ()) -> _Spans:
+        """翻译和补标记共用：按规则顺序选不重叠的片段，再按原文位置编号。
+
+        ``reserved`` 是已经占住的位置（原文里本来就有的 ⟦Rn⟧），规则命中和它重叠的不遮。
+        """
+        spans: _Spans = []
         for item in self._of(KIND_PROTECT):
-            found = self._run(item, lambda item=item: [(m.start(), m.end()) for m in item.pattern.finditer(scan) if m.end() > m.start()], [])
-            for start, end in found:
-                if any(start < e and end > s for s, e, _ in spans):
-                    continue  # 和更靠前的规则重叠的不重复遮
-                spans.append((start, end, item))
-        spans.sort()
+            self._add_spans(spans, self._run(item, self._finder(item, text), []), reserved)
+        spans.sort(key=lambda span: span[:2])
         return spans
+
+    def _finder(self, item: _Live, text: str) -> Callable[[], _Spans]:
+        scan = self._scan(text)
+        patterns = self._protect_patterns(item)
+        return lambda: [
+            (m.start(), m.end(), item) for pattern in patterns for m in pattern.finditer(scan) if m.end() > m.start()
+        ]
+
+    @staticmethod
+    def _add_spans(spans: _Spans, found: _Spans, reserved: Sequence[tuple[int, int]]) -> None:
+        for start, end, item in found:
+            if any(start < e and end > s for s, e in reserved) or any(start < e and end > s for s, e, _ in spans):
+                continue  # 和更靠前的规则或已有标记重叠的不重复遮
+            spans.append((start, end, item))
+
+    @property
+    def protection_disabled(self) -> bool:
+        """有「保护片段」规则在翻译请求上停用了：送出去的原文不一定遮过。"""
+        return any(item.disabled and item.rule.kind == KIND_PROTECT for item in self.rules)
+
+    def _aux(self, text: str) -> tuple[_Spans, str] | None:
+        """只供参考的文字：(要遮的片段, 遮成「…」的文字)。每段不同的文字只算一次。
+
+        遮不了（规则出错、超时）返回 None，这段文字不能送。两个线程同时算同一段，结果一样，不用等。
+        """
+        with self._lock:
+            known = self._aux_cache.get(text)
+            if known is not None:
+                self._aux_cache.move_to_end(text)
+                return known
+        markers = [match.span() for match in TOKEN_RE.finditer(text)]
+        spans: _Spans = []
+        for item in self.rules:
+            if item.rule.kind != KIND_PROTECT:
+                continue
+            found = self._run_aux(item, self._finder(item, text))
+            if found is None:
+                return None
+            self._add_spans(spans, found, markers)
+        spans.sort(key=lambda span: span[:2])
+        fragments = self._replace(text, spans)[1]
+        entry = (spans, TOKEN_RE.sub("…", self._mask_known(text, fragments, spans)))
+        with self._lock:
+            if text not in self._aux_cache:
+                self._aux_cache[text] = entry
+                self._aux_size += self._aux_cost(text, entry)
+                while self._aux_size > AUX_CACHE_SIZE:
+                    self._aux_size -= self._aux_cost(*self._aux_cache.popitem(last=False))
+        return entry
+
+    @staticmethod
+    def _aux_cost(text: str, entry: tuple[_Spans, str]) -> int:
+        return len(text) + len(entry[1]) + _AUX_ENTRY_OVERHEAD * (1 + len(entry[0]))
 
     def placement_spans(self, text: str) -> list[tuple[int, int]] | None:
         """补标记不再计命中。规则中途停用时无法确认翻译时遮了哪些片段。"""
-        spans = self._protection_spans(text)
-        if any(item.disabled and item.rule.kind == KIND_PROTECT for item in self.rules):
+        spans = self._protection_spans(text, [match.span() for match in TOKEN_RE.finditer(text)])
+        if self.protection_disabled:
             return None
         return [(start, end) for start, end, _ in spans]
 
-    def mask(self, text: str) -> tuple[str, list[str]]:
-        """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。"""
-        if "⟦R" in text:
-            return text, []
-        spans = self._protection_spans(text)
+    def mask(self, text: str, *, count_hits: bool = True) -> tuple[str, list[str]]:
+        """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。
+
+        原文里本来就有的 ⟦Rn⟧ 也当作片段换号，换回时原样还原。
+        用的是翻译请求的时间上限；只给模型参考的文字用 :meth:`mask_aux`。``count_hits=False`` 不记命中数。
+        """
+        protected = self._protection_spans(text, [match.span() for match in TOKEN_RE.finditer(text)])
+        if count_hits:
+            for _start, _end, item in protected:
+                self._hit(item)
+        return self._replace(text, protected)
+
+    def mask_aux(self, text: str) -> tuple[str, list[str]] | None:
+        """同 :meth:`mask`，给只供参考的文字用：不计命中、不占翻译请求的时间上限；遮不了返回 None。"""
+        entry = self._aux(text)
+        return None if entry is None else self._replace(text, entry[0])
+
+    def _replace(self, text: str, protected: _Spans) -> tuple[str, list[str]]:
+        spans: list[tuple[int, int, _Live | None]] = [*protected]
+        spans.extend((*match.span(), None) for match in TOKEN_RE.finditer(text))
+        spans.sort(key=lambda span: span[:2])
         if not spans:
             return text, []
         fragments: list[str] = []
@@ -267,9 +401,107 @@ class RuleSession:
             fragments.append(text[start:end])
             out.append(TOKEN_FORMAT.format(len(fragments)))
             cursor = end
-            self._hit(item)
+            if item is not None and item.pattern.flags & re.IGNORECASE:
+                with self._lock:
+                    self._any_case.add(fragments[-1])
         out.append(text[cursor:])
         return "".join(out), fragments
+
+    def mask_related(self, text: str, fragments: list[str]) -> str | None:
+        """Mask a related prompt field with the same identities as its source.
+
+        Every literal occurrence of a source fragment is masked even when the
+        rule that found it depends on surrounding text the related field does
+        not have, ignoring case only if that rule does. Each gets the source
+        marker for the same fragment. An extra value (or a literal marker the
+        source does not have) gets an out-of-range marker: see :meth:`mask_draft`.
+        ``None`` when a rule failed or ran out of time: the text must not be sent.
+        """
+        entry = self._aux(text)
+        return None if entry is None else self._mask_known(text, fragments, entry[0])
+
+    def _mask_known(self, text: str, fragments: list[str], spans: _Spans) -> str:
+        markers = [(m.start(), m.end()) for m in TOKEN_RE.finditer(text)]
+        found: list[tuple[int, int]] = []
+        for fragment in set(fragments):
+            left = r"(?<![A-Za-z0-9])" if re.match(r"[A-Za-z0-9]", fragment) else ""
+            right = r"(?![A-Za-z0-9])" if re.search(r"[A-Za-z0-9]$", fragment) else ""
+            flags = re.IGNORECASE if fragment in self._any_case else 0
+            pattern = re.compile(left + re.escape(fragment) + right, flags)
+            found.extend(m.span() for m in pattern.finditer(text))
+        found.extend((start, end) for start, end, _ in spans)
+        chosen = list(markers)
+        for start, end in sorted(found, key=lambda span: (span[0] - span[1], span[0])):
+            if not any(start < e and end > s for s, e in chosen):
+                chosen.append((start, end))
+        if not chosen:
+            return text
+        chosen.sort()
+        used: set[int] = set()
+        next_extra = len(fragments) + 1
+        out: list[str] = []
+        cursor = 0
+        for start, end in chosen:
+            piece = text[start:end]
+            free = [(number, value) for number, value in enumerate(fragments, 1) if number not in used]
+            marker = next((number for number, value in free if value == piece), None)
+            if marker is None:
+                marker = next((number for number, value in free if value.casefold() == piece.casefold()), None)
+            if marker is None:
+                marker = next_extra
+                next_extra += 1
+            used.add(marker)
+            out.append(text[cursor:start])
+            out.append(TOKEN_FORMAT.format(marker))
+            cursor = end
+        out.append(text[cursor:])
+        return "".join(out)
+
+    def remember_source(self, masked: str, source: str) -> None:
+        """``masked`` 是调用方自己遮好的原文：它经 :class:`RuleEngine` 送出时，「附加要求」仍按原文命中（和不遮时一样）。"""
+        with self._lock:
+            self._masked_sources[masked] = source
+
+    def mask_draft(self, draft: str, fragments: list[str]) -> tuple[str | None, list[str]]:
+        """遮好的上一稿；有对不上原文的受保护内容时不能送，返回 (None, 上一稿里的受保护片段)，改为不带上一稿重译。"""
+        masked = self.mask_related(draft, fragments)
+        if masked is None:
+            return None, [draft]  # 分不清哪些受保护：提示里提到上一稿任何一个词的都不带
+        if all(1 <= int(m.group(1)) <= len(fragments) for m in TOKEN_RE.finditer(masked)):
+            return masked, []
+        found = self.mask_aux(draft)
+        return None, [draft] if found is None else found[1]
+
+    def redact(self, text: str, fragments: list[str] | None = None) -> str:
+        """给只供参考的文字（前后文、文档说明）：受保护片段换成「…」。
+
+        这些文字里不能出现 ⟦Rn⟧：模型照抄下来，换回时对不上任何原文。
+        规则出错或超时、遮不了时返回空串：宁可不带这段，也不送原文。
+        """
+        if not fragments:
+            entry = self._aux(text)
+            return "" if entry is None else entry[1]
+        return TOKEN_RE.sub("…", self.mask_related(text, fragments) or "")
+
+    def scrub(self, text: str, fragments: list[str], extra: list[str] | None = None) -> str:
+        """和原文对得上的保留同一个标记，对不上的（含 ``extra`` 里的片段）换成「…」。遮不了时返回空串。"""
+        if extra:
+            text = self.redact(text, extra)
+        masked = self.mask_related(text, fragments) or ""
+        return TOKEN_RE.sub(lambda m: m.group(0) if 1 <= int(m.group(1)) <= len(fragments) else "…", masked)
+
+    @staticmethod
+    def contains_protected_piece(text: str, fragments: list[str]) -> bool:
+        """Whether generated feedback names a word or number from a protected span."""
+        folded = str(text or "").casefold()
+        for fragment in fragments:
+            pieces = re.findall(r"\d+|[^\W\d_]+", fragment, flags=re.UNICODE)
+            for piece in pieces:
+                if len(piece) < 3 and not piece.isdigit():
+                    continue
+                if re.search(rf"(?<!\w){re.escape(piece.casefold())}(?!\w)", folded):
+                    return True
+        return False
 
     @staticmethod
     def unmask(translation: str, fragments: list[str]) -> str | None:
@@ -323,7 +555,11 @@ class RuleSession:
         for text in texts:
             scan = self._scan(text)
             for item in protect_rules:
-                found = self._run(item, lambda item=item: [m.group(0) for m in item.pattern.finditer(scan) if m.group(0)], [])
+                found = self._run(
+                    item,
+                    lambda item=item, scan=scan: [m.group(0) for m in item.pattern.finditer(scan) if m.group(0)],
+                    [],
+                )
                 if found:
                     self._hit(item, len(found))
                 for frag in found:
@@ -488,6 +724,21 @@ class RuleSession:
         return rows
 
 
+def marker_order(text: str) -> list[int]:
+    """文字里 ⟦Rn⟧ 的编号，按出现先后。"""
+    return [int(match.group(1)) for match in TOKEN_RE.finditer(text)]
+
+
+def keeps_marker_order(reply: str, expected: Sequence[int]) -> bool:
+    """改稿不许换顺序：上一稿里有的标记（``expected``），在回答里先后不变；上一稿丢了的可以补在任何位置。"""
+    return [number for number in marker_order(reply) if number in expected] == list(expected)
+
+
+def markers_moved(reply: str, fragments: Sequence[str]) -> bool:
+    """换回之后片段的先后和原文不同（内容一样的片段互换不算）。``reply`` 的标记须已核对齐全。"""
+    return [fragments[number - 1] for number in marker_order(reply)] != list(fragments)
+
+
 class RuleEngine:
     """包住翻译引擎：每批送出前遮住受保护片段、按命中附加要求，译后换回。放在最外层，看到的是原文。"""
 
@@ -500,10 +751,20 @@ class RuleEngine:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.inner, name)
 
+    def _nested(self) -> bool:
+        """里面还套着一层规则引擎（复查重译带前后文时）：「附加要求」由里面那层加，和主翻译一样只加一遍。"""
+        inner = self.inner
+        while getattr(type(inner), "_delegates_capabilities", False) and not isinstance(inner, RuleEngine):
+            inner = inner.inner
+        return isinstance(inner, RuleEngine)
+
     def _prompt(self, texts: list[str], system_prompt: str, masked: bool) -> str:
         from core.prompt_cache import append_batch_block
 
-        lines = self.session.requirements_for(texts)
+        # 质量自愈送的是遮过的原文：要求按原文命中，内容原样（这一块不遮，和以前一样）。
+        with self.session._lock:
+            originals = [self.session._masked_sources.get(text, text) for text in texts]
+        lines = [] if self._nested() else self.session.requirements_for(originals)
         if masked:
             lines = [PROTECT_HINT, *lines]
         if not lines:
@@ -518,25 +779,55 @@ class RuleEngine:
             masked, fragments = self.session.mask(text)
             sent.append(masked)
             back[masked] = (text, fragments)
+        if self._nested():
+            for masked, text in zip(sent, texts):
+                if masked != text:
+                    self.session.remember_source(masked, text)
         any_masked = any(fragments for _, fragments in back.values())
         return sent, back, self._prompt(list(texts), system_prompt, any_masked)
 
-    def _restore(self, masked: str, value: str, back: dict[str, tuple[str, list[str]]]) -> tuple[str, str | None]:
+    def _restore(
+        self,
+        masked: str,
+        value: str,
+        back: dict[str, tuple[str, list[str]]],
+        expected_marker_order: Sequence[int] | None = None,
+        moved: set[str] | None = None,
+    ) -> tuple[str, str | None]:
         """(原文, 换回后的译文)；受保护片段没原样回来时译文为 None。"""
         original, fragments = back.get(masked, (masked, []))
         if not fragments:
+            if TOKEN_RE.search(str(value or "")):
+                logger.debug("我的规则：译文里出现了原文没有的标记，这一条重发")
+                return original, None
             return original, value
+        if expected_marker_order is not None and not keeps_marker_order(str(value or ""), expected_marker_order):
+            logger.debug("我的规则：复查重译改动了受保护片段的顺序，这一条保留原稿")
+            return original, None
         restored = self.session.unmask(str(value or ""), fragments)
         if restored is None:
             logger.debug("我的规则：受保护片段没有原样回来，这一条重发")
+        elif moved is not None and markers_moved(str(value or ""), fragments):
+            moved.add(original)
         return original, restored
 
-    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+    def translate_batch(
+        self,
+        texts,
+        target_lang,
+        system_prompt,
+        source_lang="zh",
+        *,
+        expected_marker_order: Mapping[str, Sequence[int]] | None = None,
+        moved: set[str] | None = None,
+    ):
+        """``expected_marker_order``：改稿时各条上一稿的标记顺序，换了的不收。``moved``：片段先后和原文不同的原文记进去。"""
         sent, back, prompt = self._send(list(texts), system_prompt)
         partial = self.inner.translate_batch(sent, target_lang, prompt, source_lang=source_lang)
         out: dict[str, str] = {}
         for masked, value in dict(partial or {}).items():
-            original, restored = self._restore(masked, value, back)
+            expected = expected_marker_order.get(masked) if expected_marker_order is not None else None
+            original, restored = self._restore(masked, value, back, expected, moved)
             if restored is not None:
                 # 没原样回来的不交：这一条当作没译出，交给原有的单条重发；最后仍不行的按未译处理。
                 out[original] = restored

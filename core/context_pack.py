@@ -41,6 +41,7 @@ from loguru import logger
 from core.batch_errors import NumberedParseError, PartialBatchError, ResponseParseError
 from core.call_ledger import folded_length
 from core.internal_switches import SKELETON_FIRST, is_enabled
+from core.user_rules.session import current as current_rules
 from translator_adapter import labels
 
 LEVEL_NONE = 0
@@ -172,6 +173,7 @@ class UnitFacts:
     label: str | None = None  # 表单：左边紧挨的文字
     neighbours: bool = True  # 前后文对它有没有意义（把握高的表格不带前后几格，表头更有用）
     skeleton: bool = False  # 标题、表头、表名
+    header_source: str = ""  # 列表头遮住受保护片段之前的文字，只用来查已定译文，不进请求
     cross_blocks: bool = True  # 前后文能不能取到同一上级下相邻的块（一张表格区的格子不能）
 
     def merge(self, *, place, header, row, near_top, near_left, label, neighbours, skeleton, cross_blocks) -> None:
@@ -291,15 +293,26 @@ class ContextPack:
         """
         if not text:
             return
-        clean = tuple(clip_head(part, PART_LIMIT) for part in place if _flat(part))
+        safe_text = self._protect(text)
+        safe_place = [self._protect(part) for part in place]
+        safe_header = self._protect(header) if header is not None else None
+        safe_row = self._protect(row) if row is not None else None
+        safe_near_top = self._protect(near_top) if near_top is not None else None
+        safe_near_left = self._protect(near_left) if near_left is not None else None
+        safe_label = self._protect(label) if label is not None else None
+        clean = tuple(clip_head(part, PART_LIMIT) for part in safe_place if _flat(part))
         facts = self._facts.setdefault(text, UnitFacts())
+        header_source = _flat(header)
+        if facts.count and facts.header_source != header_source:
+            header_source = ""  # 遮住后看着一样、其实不是同一个表头：不附译文
+        facts.header_source = header_source
         facts.merge(
             place=clean or None,
-            header=_flat(header) or None,
-            row=self._other_text(text, row),
-            near_top=self._other_text(text, near_top),
-            near_left=self._other_text(text, near_left),
-            label=self._other_text(text, label),
+            header=_flat(safe_header) or None,
+            row=self._other_text(safe_text, safe_row),
+            near_top=self._other_text(safe_text, safe_near_top),
+            near_left=self._other_text(safe_text, safe_near_left),
+            label=self._other_text(safe_text, safe_label),
             neighbours=neighbours,
             skeleton=skeleton,
             cross_blocks=cross_blocks,
@@ -340,8 +353,8 @@ class ContextPack:
                 continue
             self._aliases[part] = _Alias(
                 source=source,
-                before=parts[index - 1] if index > 0 else "",
-                after=parts[index + 1] if index + 1 < len(parts) else "",
+                before=self._protect(parts[index - 1]) if index > 0 else "",
+                after=self._protect(parts[index + 1]) if index + 1 < len(parts) else "",
             )
 
     def learn(self, translations: Mapping[str, Any]) -> None:
@@ -401,7 +414,24 @@ class ContextPack:
         known = self._known.get(text)
         if not known:
             return ""
+        rules = current_rules()
+        if rules is not None:
+            # 靠上下文才命中的片段在译文里规则认不出来：按原文里的片段去遮。
+            masked = rules.mask_aux(text)
+            known = rules.redact(known, masked[1]) if masked is not None else ""
+            if not known:
+                return ""
         return f"（已定译文：{clip_head(known, KNOWN_LIMIT)}）"
+
+    @staticmethod
+    def _protect(text: object) -> str:
+        """受保护片段换成「…」；遮不了时是空串，这段文字不带。"""
+        value = str(text or "")
+        rules = current_rules()
+        return rules.redact(value) if rules is not None else value
+
+    def _quote(self, text: str) -> str:
+        return _quote(self._protect(text) or "…")
 
     def block(self, texts: Sequence[str]) -> str:
         """这一批的「本批的前后文」；没什么可说的返回空串。
@@ -444,7 +474,7 @@ class ContextPack:
         if repeated:
             lines.append(
                 "以下词条在文档里出现不止一处，上面的前后文只对其中一处成立，按它本身通用的意思翻："
-                + "".join(_quote(text) for text in repeated[:8])
+                + "".join(self._quote(text) for text in repeated[:8])
             )
         return "本批的前后文（只帮助理解，不翻译）：\n" + "\n".join(lines)
 
@@ -473,21 +503,21 @@ class ContextPack:
         lines: list[str] = []
         pairs = [(source, item) for source, item in zip(sources, facts) if item is not None]
         headed = [(source, item) for source, item in pairs if item.header]
-        headers = {item.header for _source, item in headed}
+        headers = {(item.header, item.header_source) for _source, item in headed}
         # 「本批所在的列」只在整批都在这一列时说；有的条没有表头（旁边另一张小表、表外的字）时
         # 逐条说，免得模型把「合」也当成「备注」列里的字（2026-12-03 尺子：合 → Conforme）。
         whole = len(headed) == len(sources)
         if headed and len(headers) == 1 and whole:
-            only = next(iter(headers))
-            lines.append(f"本批所在的列：{clip_head(only, 60)}{self._with_known(only or '')}")
+            only, only_source = next(iter(headers))
+            lines.append(f"本批所在的列：{clip_head(only, 60)}{self._with_known(only_source)}")
         elif headed:
             entries = [
-                f"{_quote(source)} → {clip_head(item.header, 40)}{self._with_known(item.header or '')}"
+                f"{self._quote(source)} → {clip_head(item.header, 40)}{self._with_known(item.header_source)}"
                 for source, item in headed
             ]
             lines.append("各条所在的列：" + "；".join(entries))
         rows = [
-            f"{_quote(source)} → {clip_head(item.row, ROW_TITLE_LIMIT)}"
+            f"{self._quote(source)} → {clip_head(item.row, ROW_TITLE_LIMIT)}"
             for source, item in pairs
             if item.row and item.count == 1
         ]
@@ -503,7 +533,7 @@ class ContextPack:
             if item.label:
                 bits.append(f"左边紧挨的文字：{clip_head(item.label, ROW_TITLE_LIMIT)}")
             if bits:
-                near.append(f"{_quote(source)} → " + "，".join(bits))
+                near.append(f"{self._quote(source)} → " + "，".join(bits))
         if near:
             lines.append("各条附近的格子（仅供参考，可能和这一条无关）：" + "；".join(near))
         # 表头一节合计 HEADER_LIMIT：超了从最后一条起整条去掉（逐条去比截半句好懂）。
@@ -572,13 +602,16 @@ class ContextPack:
             facts = self._facts.get(text)
             if facts is not None and not facts.neighbours:
                 break
-            clipped = clip_tail(text, NEIGHBOUR_ITEM_LIMIT) if step < 0 else clip_head(text, NEIGHBOUR_ITEM_LIMIT)
+            safe_text = self._protect(text)
+            if not safe_text:
+                continue
+            clipped = clip_tail(safe_text, NEIGHBOUR_ITEM_LIMIT) if step < 0 else clip_head(safe_text, NEIGHBOUR_ITEM_LIMIT)
             entry = f"「{clipped}」{self._with_known(text)}"
             size = folded_length(entry)
             if out and used + size > limit_chars:
                 break
             if not out and size > limit_chars:
-                entry = f"「{clip_tail(text, limit_chars - 4) if step < 0 else clip_head(text, limit_chars - 4)}」"
+                entry = f"「{clip_tail(safe_text, limit_chars - 4) if step < 0 else clip_head(safe_text, limit_chars - 4)}」"
                 size = folded_length(entry)
             out.append(entry)
             used += size
@@ -671,6 +704,11 @@ class ContextEngine:
         block = self.pack.block(list(texts))
         if not block:
             return system_prompt, False
+        rules = current_rules()
+        if rules is not None:
+            block = rules.redact(block)
+            if not block:
+                return system_prompt, False
         return append_batch_block(system_prompt, block), True
 
     def _call(self, method: Callable, texts, target_lang, system_prompt, source_lang):

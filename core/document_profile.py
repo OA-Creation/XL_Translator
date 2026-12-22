@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterable
 from core.call_ledger import with_purpose
 from core.prompt_cache import append_context_block
 from core.user_facing_errors import humanize_error
+from core.user_rules.session import current as current_rules
 
 # 送去概括的样本：出现次数最多的短标签 + 最长的几段说明，合计不超过这么多字。
 _SAMPLE_CHAR_BUDGET = 6000
@@ -151,12 +152,19 @@ def request_document_profile(
     ``neighbor_rows`` are short labels read together with the text beside them
     (CAD: 「FM 甲 1021」), appended under their own heading.
     """
-    sample = select_profile_sample(texts)
+    rules = current_rules()
+    raw_texts = list(texts)
+    if rules is not None:
+        raw_texts = [rules.redact(str(text or "")) for text in raw_texts]
+    sample = select_profile_sample(raw_texts)
     if not sample:
         return ""
     system = _PROFILE_SYSTEM.format(target=target_language or "目标语言")
     user = "\n".join(sample)
-    rows = [" ".join(str(row).split())[:_SAMPLE_ITEM_CHARS] for row in neighbor_rows if str(row).strip()]
+    raw_rows = list(neighbor_rows)
+    if rules is not None:
+        raw_rows = [rules.redact(str(row or "")) for row in raw_rows]
+    rows = [" ".join(str(row).split())[:_SAMPLE_ITEM_CHARS] for row in raw_rows if str(row).strip()]
     if rows:
         user += "\n\n短词在原文中和相邻文字连起来的样子（按出现次数）：\n" + "\n".join(rows)
     try:

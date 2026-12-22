@@ -3,6 +3,7 @@
 完整迁移原 GAS 宏的 shouldTranslate() 逻辑。
 """
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -1110,3 +1111,15 @@ def is_same_han_spelling_in_chinese(source: str, translation: str | None, target
         # 译成繁体时原样还回来的简体字是没转成繁体，不是写法相同。
         return False
     return not any(char.isalpha() and not _contains_chinese(char) for char in text)
+
+
+def is_kept_as_is(source: str, translation: str) -> bool:
+    """译文就是原文：只差大小写、空白、标点（「xyz,」还回「xyz，」也算）。"""
+
+    def letters(text: str) -> str:
+        return "".join(ch for ch in unicodedata.normalize("NFKC", str(text or "")).casefold() if ch.isalnum())
+
+    source_letters = letters(source)
+    if source_letters:
+        return source_letters == letters(translation)
+    return str(source or "").strip() == str(translation or "").strip() != ""

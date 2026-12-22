@@ -68,7 +68,7 @@ from core.numbered_batch import PartialBatchError
 from core.batch_tiers import FixedSizer, report_error, report_ok, text_feed
 from core.unit_order import UnitOrder, plan_batches
 from core.context_pack import ContextPack
-from core.user_rules.session import RuleEngine, RuleSession, current as current_rules
+from core.user_rules.session import REASON_REORDERED, RuleEngine, RuleSession, current as current_rules, marker_order
 from core.strong_retry import StrongRetry
 from core.surface_settings import is_extension_key, surface_setting
 from core.translation_protocol import should_apply_quality_filter
@@ -91,6 +91,7 @@ from core.translation_review import (  # 规则没过的交给模型复查
     RuleFailure,
     describe_validation,
     hard_failure,
+    is_kept_as_is,
     retranslation_hint,
     review_and_repair,
     summarize_outcomes,
@@ -2193,6 +2194,8 @@ class _ReviewContext:
     contexts: Mapping[str, str] = field(default_factory=dict)
     #: 最后一轮重译换更强的模型（core.strong_retry，细则 Q4）；``None`` 时每轮都用 ``engine``。
     strong: StrongRetry | None = None
+    #: 从头重译时受保护片段换了先后、这一稿还在用的原文：写入译文，但要标需复核。
+    reordered: set[str] = field(default_factory=set)
 
 
 def _harmless_echo(source: str, result, source_lang: str, target_lang: str) -> bool:
@@ -2237,6 +2240,9 @@ def quality_rule_problem(
     return "；".join(problems)
 
 
+_REASON_OMITTED = "Protected source details are omitted from this review note."
+
+
 def _retranslate_one(
     source: str,
     previous: str,
@@ -2256,17 +2262,63 @@ def _retranslate_one(
         engine = review.strong.engine_for(review.engine) if review.strong is not None else None
         if engine is None:
             return None
-    prompt = review.system_prompt + retranslation_hint(previous, reason, source=source)
-    weight = _estimate_api_request_weight([source], prompt)
+    rules = _RULES.get() or current_rules() or (engine.session if isinstance(engine, RuleEngine) else None)
+    masked_previous = previous
+    masked_source = source
+    source_fragments: list[str] = []
+    # 翻译请求上停用了的规则不遮原文，带标记的上一稿就对不上：和遮不了一样，不带上一稿和意见。
+    aux = rules.mask_aux(source) if rules is not None and not rules.protection_disabled else None
+    if rules is not None and aux is None:
+        masked_previous = ""
+        reason = _REASON_OMITTED
+    elif rules is not None and aux is not None:
+        masked_source, source_fragments = aux
+        safe_previous, draft_fragments = rules.mask_draft(previous, source_fragments)
+        if safe_previous is None:
+            logger.debug("复查重译：上一稿里有原文对不上的受保护内容，不带上一稿重译")
+        masked_previous = safe_previous or ""
+        reasons = [reason] if isinstance(reason, str) else list(reason)
+        safe_reasons = []
+        for detail in reasons:
+            value = str(detail or "")
+            if rules.contains_protected_piece(value, [*source_fragments, *draft_fragments]):
+                safe_reasons.append(_REASON_OMITTED)
+            else:
+                safe_reasons.append(rules.scrub(value, source_fragments, draft_fragments))
+        reason = safe_reasons[0] if isinstance(reason, str) and safe_reasons else safe_reasons
+    prompt = review.system_prompt + retranslation_hint(masked_previous, reason, source=masked_source)
+    weight = _estimate_api_request_weight([masked_source], prompt)
+    request_engine = engine
+    if rules is not None:
+        inner = engine.inner if isinstance(engine, RuleEngine) else engine
+        request_engine = RuleEngine(inner, rules)
+
+    # 和 retranslation_hint 同一个判断：带着真译文改稿时标记不许换顺序；从头重译时可以（译文常要调语序）。
+    revising = bool(masked_previous) and not is_kept_as_is(masked_source, masked_previous)
+    moved: set[str] = set()
+
+    def send_request():
+        if isinstance(request_engine, RuleEngine):
+            expected = {masked_source: marker_order(masked_previous)} if revising else None
+            return request_engine.translate_batch(
+                [source],
+                target_lang,
+                prompt,
+                source_lang=source_lang,
+                expected_marker_order=expected,
+                moved=moved,
+            )
+        return request_engine.translate_batch([source], target_lang, prompt, source_lang=source_lang)
+
     try:
         with ledger_purpose("strong_retry" if strong else "revise"):
             if review.api_scheduler is None:
-                partial = engine.translate_batch([source], target_lang, prompt, source_lang=source_lang)
+                partial = send_request()
             else:
                 with review.api_scheduler.slot(
                     weight, category=API_REQUEST_CATEGORY_RECOVERY, should_stop=review.should_stop
                 ):
-                    partial = engine.translate_batch([source], target_lang, prompt, source_lang=source_lang)
+                    partial = send_request()
     except ApiKeyTemporarilyUnavailableError:
         if strong:
             # 清洗模型的 key 不能用，不能让整个任务停下：这一轮改回翻译模型。
@@ -2276,7 +2328,10 @@ def _retranslate_one(
     except Exception as exc:  # noqa: BLE001 - this one item keeps the old behaviour
         logger.debug(f"复查后重译失败{'（强模型）' if strong else ''}：{exc!r}")
         return None
-    value = (partial or {}).get(source)
+    value = (partial or {}).get(source) or (partial or {}).get(masked_source)
+    if value and not revising:
+        # 改稿顺序不变：上一轮换过的这一轮还是换过的，记录不动。
+        (review.reordered.add if moved else review.reordered.discard)(source)
     return str(value) if value else None
 
 
@@ -2389,6 +2444,16 @@ def _apply_quality_filter(
                 # 只是长度异常：没答上照用；判了不一致又没改成的，照用并标需复核，不恢复成原文。
                 if outcome is not None:
                     stats.record_review_draft(failure.source, outcome.reason or failure.problem)
+                continue
+            if (
+                outcome is not None
+                and outcome.status in {OUTCOME_ACCEPTED, OUTCOME_FIXED}
+                and failure.source in review.reordered
+            ):
+                # 译文照用（多半只是正常调语序），但两个名字写反程序看不出来：标需复核。
+                results[failure.source] = outcome.translation
+                stats.record_review_draft(failure.source, REASON_REORDERED)
+                note_rejected([failure.source], REASON_RULE_FAILED)
                 continue
             if outcome is None:
                 reset(failure.source, failure.problem)
