@@ -3420,7 +3420,8 @@ def save_settings(
     settings: AppSettings,
     *,
     replace_incompatible: bool = False,
-    imported_key_updates: dict[str, str] | None = None,
+    key_updates: dict[str, str] | None = None,
+    key_origin: str = "local",
 ) -> None:
     """Persist one caller's edits without discarding a concurrent writer's.
 
@@ -3442,6 +3443,10 @@ def save_settings(
     exceptions are a file that cannot be read (now, or when ``settings`` was
     loaded) or cannot be copied; ``replace_incompatible`` (the maintenance
     page's reset) overrides that.
+
+    ``key_updates`` (scope → key, empty to remove) is saved in the same step:
+    if either file cannot be written, neither changes.  Saved apart, a new
+    provider address could end up next to the previous provider's key.
     """
     if not replace_incompatible:
         refuse_unread_settings(settings)
@@ -3489,8 +3494,8 @@ def save_settings(
         # 审核用的也是同一组连接。
         settings.sync_review_with_cleaner()
         content = settings.model_dump_json(indent=2)
-        if imported_key_updates:
-            _save_model_import_unlocked(content, imported_key_updates)
+        if key_updates:
+            _save_settings_and_keys_unlocked(content, key_updates, key_origin)
         else:
             _write_text_atomic(SETTINGS_PATH, content)
         _remember_persisted_snapshot(settings)
@@ -3701,7 +3706,7 @@ def _write_imported_key_scopes_unlocked(scopes: set[str]) -> None:
 
 
 @contextmanager
-def _import_rollback_copy(path: Path):
+def _rollback_copy(path: Path):
     """Prepare a rename-only undo before changing settings or origin metadata."""
     backup: Path | None = None
 
@@ -3711,9 +3716,9 @@ def _import_rollback_copy(path: Path):
             try:
                 unlink_file(path)
             except PermissionError as exc:
-                logger.error("导入回滚失败，未能删除 {}", path.name)
+                logger.error("撤回失败，未能删除 {}", path.name)
                 raise DataFileBusyError(
-                    "导入没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。请检查模型设置和密钥后重新导入。"
+                    "这次保存没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。请检查模型设置和密钥后重试。"
                 ) from exc
         else:
             # If even a rename fails, keep the original for recovery.
@@ -3721,12 +3726,12 @@ def _import_rollback_copy(path: Path):
             try:
                 replace_file(original, path)
             except OSError as exc:
-                logger.error("导入回滚失败，原文件保留在 {}", original)
+                logger.error("撤回失败，原文件保留在 {}", original)
                 if not isinstance(exc, PermissionError):
                     raise
                 raise DataFileBusyError(
-                    "导入没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。"
-                    "导入前的文件保留在数据文件夹里，文件名以 .rollback 结尾。请检查模型设置和密钥。"
+                    "这次保存没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。"
+                    "保存前的文件保留在数据文件夹里，文件名以 .rollback 结尾。请检查模型设置和密钥。"
                 ) from exc
 
     try:
@@ -3745,31 +3750,37 @@ def _import_rollback_copy(path: Path):
             try:
                 unlink_file(backup)
             except OSError:
-                logger.warning("未能清理导入临时文件 {}", backup)
+                logger.warning("未能清理撤回用的临时文件 {}", backup)
 
 
-def _save_model_import_unlocked(content: str, updates: dict[str, str]) -> None:
+def _save_settings_and_keys_unlocked(content: str, updates: dict[str, str], origin: str) -> None:
     """Caller holds the settings lock. Keep both locks through any rollback."""
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
+        old_keys = keys.copy()
         previous = _load_imported_key_scopes_unlocked(strict_read=True)
         origins = previous.copy()
         for scope, value in updates.items():
             if value:
                 keys[scope] = value
-                origins.add(scope)
             else:
                 keys.pop(scope, None)
+            if value and origin == KEY_ORIGIN_IMPORTED:
+                origins.add(scope)
+            else:
                 origins.discard(scope)
+        if keys == old_keys and origins == previous:
+            _write_text_atomic(SETTINGS_PATH, content)
+            return
         key_content = json.dumps(keys, indent=2, ensure_ascii=False)
 
         # Prepare undo files before the first replacement, so a full disk does
         # not require another allocation to restore the previous configuration.
         # The key store is replaced just once, last, and never copied.
         with ExitStack() as copies, ExitStack() as rollback:
-            restore_settings = copies.enter_context(_import_rollback_copy(SETTINGS_PATH))
+            restore_settings = copies.enter_context(_rollback_copy(SETTINGS_PATH))
             restore_origins = (
-                copies.enter_context(_import_rollback_copy(key_origins_path()))
+                copies.enter_context(_rollback_copy(key_origins_path()))
                 if origins != previous else None
             )
             _write_text_atomic(SETTINGS_PATH, content)
