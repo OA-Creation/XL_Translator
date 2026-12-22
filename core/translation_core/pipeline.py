@@ -41,7 +41,7 @@ from core.translation_core import resume_ledger
 from core.translation_core.hooks import DedupScope, Position
 from core.translation_core.job import FileJob, TaskShell
 from core.translation_core.registry import StepSheet, TaskFacts, step_sheet
-from core.translation_core.rules_text import translate_mixed
+from core.translation_core.rules_text import translate_mixed, translate_unit
 from core.translation_core.rules_units import unit_label
 from core.translation_core.wording import (
     EXTRACT_SHARE,
@@ -571,3 +571,15 @@ class CoreFlow:
         assert not ledger.unresolved(), "every unit must have a final state"
         job.extra_review_count = review_count
         return ledger
+
+
+def translate_late_unit(unit: Any, *, service: Any, rules: Any, prompt: str, resume_writer: Any, resume_replay: Any,
+                        **options: Any) -> tuple[TranslatedUnit | None, str]:
+    """主流程走完以后才发现还缺译文的一条：守「我的规则」单独补译（``rules_text.translate_unit``），照样续译记账。"""
+    fp = resume_ledger.fingerprint(target_lang=str(service.target_lang or ""), prompt=prompt, rules=rules,
+                                   source_lang=str(service.source_lang or ""))
+
+    def wrap(engine: Any) -> Any:
+        return resume_ledger.ReplayEngine(engine, fp=fp, replay=resume_replay, writer=resume_writer)
+
+    return translate_unit(unit, service=service, rules=rules, prompt=prompt, wrap=wrap, **options)
