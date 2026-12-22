@@ -13,7 +13,7 @@ from loguru import logger
 
 from core.formats.pdf.pdf_models import INTERRUPTED, SOURCE_TYPE_IMAGE, PdfPageActionError
 from core.review_edit import number_choices
-from core.review_edit.store import _atomic_write_bytes, delivered_path, task_dir
+from core.review_edit.store import _atomic_write_bytes, delivered_path, rebuilt, task_dir
 
 STATE_NAME = "scan-runner.pickle"
 _VERSION = 1
@@ -154,6 +154,7 @@ class SavedRun:
         runner._outputs.bind(delivered_path(self.task_id))
         runner._save_number_pages = partial(number_choices.save_numbers, self.task_id)
         connect(runner, self.task_id)
+        runner._bilingual_written = partial(rebuilt, self.task_id)
         versions = number_choices.redrawn_pages(self.task_id)
         if versions:
             runner._number_versions = versions

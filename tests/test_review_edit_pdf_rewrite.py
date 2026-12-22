@@ -631,6 +631,94 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
                     self.assertIn("屋面图甲", _page_text(output, 0))
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_comparison_copy_deleted_by_us_comes_back_and_one_deleted_by_the_user_does_not(self) -> None:
+        from core.formats.pdf import pdf_reopen
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        switch = patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"})
+        switch.start()
+        self.addCleanup(switch.stop)
+        runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="pair", compressed=False, bilingual=True)
+        manager = SimpleNamespace(live_pdf_runner=lambda _task_id: runner)
+        path = Path(prepared.record.bilingual_pdf_path)
+        broken = patch("core.formats.pdf.pdf_bilingual.build_side_by_side_pdf", side_effect=OSError(28, "full"))
+        stuck = patch.object(DeliveredOutputs, "remove", side_effect=PermissionError(13, "in use"))
+
+        def rewrite(text: str) -> str:
+            self._edit("pair", text)
+            return "\n".join(pdf_rewrite.rewrite("pair", task_manager=manager).log_lines)
+
+        with broken, stuck:
+            self.assertIn("里面还是旧译文", rewrite("屋面图甲"))
+        self.assertIn("屋面平面图", _page_text(path, 0))
+        with broken:
+            self.assertIn("旧的已删除", rewrite("屋面图乙"))
+            self.assertFalse(path.exists())
+            self.assertIn("仍没能生成", rewrite("屋面图丙"))
+        self.assertIn("已重新生成", rewrite("屋面图丁"))
+        self.assertIn("屋面图丁", _page_text(path, 0))
+        path.unlink()  # by the user
+        self.assertNotIn("双语", rewrite("屋面图戊"))
+        self.assertFalse(path.exists())
+        # Edited by the user, deleted by us, written again by a redraw, then deleted by the user.
+        # The second time the task was reopened in between.
+        for text, reopened in (("屋面图己", False), ("屋面图庚", True)):
+            self.assertEqual(self._redraw(runner), "")
+            with fitz.open(path) as doc:
+                doc[0].add_text_annot((50, 50), "my note")
+                doc.saveIncr()
+            edited = path.read_bytes()
+            with broken:
+                log = rewrite(text)
+            [copy] = path.parent.glob(f"{path.stem}_重画前_*")
+            self.assertEqual(copy.read_bytes(), edited)
+            self.assertIn(copy.name, log)
+            self.assertIn("旧的已删除", log)
+            self.assertFalse(path.exists())
+            copy.unlink()
+            if reopened:
+                runner._bilingual_written = None
+                run = pdf_reopen.saved_run("pair")
+                assert run is not None
+                run.install(runner)
+            self.assertEqual(self._redraw(runner), "")
+            self.assertIn(text, _page_text(path, 0))
+            path.unlink()
+            self.assertNotIn("双语", rewrite(text + "二"))
+            self.assertFalse(path.exists())
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_redraw_that_is_undone_leaves_the_comparison_copy_still_owed(self) -> None:
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        switch = patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"})
+        switch.start()
+        self.addCleanup(switch.stop)
+        runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="owed", compressed=False, bilingual=True)
+        manager = SimpleNamespace(live_pdf_runner=lambda _task_id: runner)
+        path = Path(prepared.record.bilingual_pdf_path)
+        self._edit("owed", "屋面图甲")
+        with patch("core.formats.pdf.pdf_bilingual.build_side_by_side_pdf", side_effect=OSError(28, "full")):
+            pdf_rewrite.rewrite("owed", task_manager=manager)
+        self.assertFalse(path.exists())
+        # A page whose numbers were redrawn before is changed as one, with everything put back on failure.
+        runner._restore_numbers = lambda *_args: False
+        runner.__dict__["_number_versions"] = {(prepared.record.relative_path, 2)}
+        written = []
+
+        def fail() -> None:
+            written.append(path.exists())
+            raise OSError(28, "full")
+
+        with patch.object(runner, "_save_run_state", fail):
+            self.assertTrue(self._redraw(runner))
+        self.assertEqual((written[:1], path.exists()), ([True], False))
+        self._edit("owed", "屋面图乙")
+        log = "\n".join(pdf_rewrite.rewrite("owed", task_manager=manager).log_lines)
+        self.assertIn("双语对照版已重新生成", log)
+        self.assertIn("屋面图乙", _page_text(path, 0))
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_annotated_output_is_kept_when_the_text_is_rewritten_before_a_redraw(self) -> None:
         from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
 

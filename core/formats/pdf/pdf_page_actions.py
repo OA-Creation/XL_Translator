@@ -11,7 +11,7 @@ PdfImageTranslationRunner 通过 PdfPageActionsMixin 用它。
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -145,6 +145,8 @@ class PdfPageActionsMixin:
     _restore_numbers: Any = None
     _number_changes: Any = None
     _run_state_path: Path | None = None
+    # A text rewrite that had to delete the comparison copy still owes it, unless a redraw writes it first.
+    _bilingual_written: Callable[[Path], None] | None = None
     _save_run_state: Any = None
     _busy_files: frozenset[str] | set[str] = frozenset()
     # Pages whose copy missed a rewrite, per file: the field with the path of the copy, the place of the page
@@ -178,6 +180,10 @@ class PdfPageActionsMixin:
     def _raise_if_interrupted(self, relative_path: str) -> None:
         if relative_path in self._busy_files:
             raise _pit.PdfPageActionError(INTERRUPTED)
+
+    def _bilingual_settled(self, record: Any) -> None:
+        if self._bilingual_written and record.bilingual_pdf_path:
+            self._bilingual_written(Path(record.bilingual_pdf_path))
 
     def _refresh_page_copies(self: PdfImageTranslationRunner, record: Any) -> None:
         """The output is rebuilt from the page copies, so one that missed a rewrite is first taken from the output."""
@@ -685,6 +691,7 @@ class PdfPageActionsMixin:
                 self._refresh_numbers(prepared, page_number)
                 files.commit()
             committed = True
+            self._bilingual_settled(record)
         finally:
             files.finish(committed)
             if reviews and not committed:
@@ -777,6 +784,7 @@ class PdfPageActionsMixin:
                     self._refresh_numbers(prepared, page_number)
                 files.commit()
             committed = True
+            self._bilingual_settled(record)
         except _pit.PdfPageActionError:
             raise
         except Exception as exc:  # noqa: BLE001 - 失败变成一条面板消息。
