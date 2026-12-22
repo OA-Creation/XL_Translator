@@ -43,7 +43,7 @@ import math
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace as _dc_replace
-from typing import Any
+from typing import Any, NamedTuple
 
 from core.formats.cad.cad_block_texts import BlockTextBoxes
 from core.formats.cad.cad_columns import is_placeable_column_mtext, mtext_columns
@@ -57,6 +57,7 @@ from core.text_language import (
     classify_text_language,
     has_latin_words,
 )
+from core.formats.cad.cad_fill_shapes import contains_point, ellipse_chords, hatch_boundary
 from core.formats.cad.cad_geometry import (
     DESCENDER,
     MTEXT_LINE_SPACING,
@@ -2382,6 +2383,8 @@ _BLOCK_GEOM_TYPES = frozenset({
     "LINE", "LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "ELLIPSE",
     "SOLID", "TRACE", "3DFACE", "LEADER", "SPLINE", "DIMENSION",
 })
+# 图纸空间、模型空间里直接画的，另外几类线（LINE、多段线、弧、引线）别处已经算过，这几类没有。
+_LOOSE_GEOM_TYPES = frozenset({"ELLIPSE", "SPLINE", "SOLID", "TRACE", "3DFACE", "HATCH"})
 _BLOCK_REF_TYPES = frozenset({"INSERT", "MINSERT", "ACAD_TABLE"})
 
 
@@ -2460,27 +2463,6 @@ def _bboxes_overlap(a: _BBox2D, b: _BBox2D) -> bool:
     return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
 
 
-def _ellipse_chords(
-    cx: float, cy: float, mx: float, my: float, ratio: float, start: float, end: float, mirror_ocs: bool,
-) -> list[Segment2D]:
-    if math.hypot(mx, my) <= 1e-9 or ratio <= 0.0:
-        return []
-    sign = -1.0 if mirror_ocs else 1.0
-    nx, ny = -my * ratio * sign, mx * ratio * sign
-    sweep = (end - start) % (2.0 * math.pi)
-    if sweep <= 1e-9:
-        sweep = 2.0 * math.pi
-    steps = max(4, math.ceil(abs(sweep) / (math.pi / 8.0)))
-    pts = [
-        (
-            cx + mx * math.cos(start + sweep * i / steps) + nx * math.sin(start + sweep * i / steps),
-            cy + my * math.cos(start + sweep * i / steps) + ny * math.sin(start + sweep * i / steps),
-        )
-        for i in range(steps + 1)
-    ]
-    return [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in itertools.pairwise(pts) if (x1, y1) != (x2, y2)]
-
-
 def _viewport_to_model_bbox(viewport: Viewport, box: _BBox2D) -> _BBox2D:
     x0, y0, x1, y1 = box
     cos_t, sin_t = math.cos(viewport.twist), math.sin(viewport.twist)
@@ -2495,6 +2477,14 @@ def _viewport_to_model_bbox(viewport: Viewport, box: _BBox2D) -> _BBox2D:
     return (min(mx), min(my), max(mx), max(my))
 
 
+class _Shape(NamedTuple):
+    """一个形状的外接框和边线；``filled`` 时整个落在里面的框也算碰到。"""
+
+    bbox: _BBox2D
+    edges: list[Segment2D]
+    filled: bool
+
+
 class _BlockSegmentIndex:
     """按需展开图块（INSERT / MINSERT / ACAD_TABLE / 嵌套图块）内的线段，供并排译文表落位避线。
 
@@ -2505,11 +2495,22 @@ class _BlockSegmentIndex:
 
     def __init__(self, records: Sequence[Any]) -> None:
         self._own: dict[str, list[Segment2D]] = {}
+        # 各容器里直接画的椭圆、样条、实心块、填充（隐藏的不算）。
+        self._shapes: dict[tuple[str, str], list[_Shape]] = {}
         self._refs: dict[tuple[str, str], list[_BlockRef]] = {}
         self._bases: dict[str, tuple[float, float]] = {}
         self._viewports: dict[tuple[str, str], list[Viewport]] = {}
         self._bbox_cache: dict[str, _BBox2D | None] = {}
         dim_fallbacks: list[tuple[str, str, list[Segment2D]]] = []
+
+        def add_shape(segs: list[Segment2D], filled: bool = False) -> None:
+            """``container``、``block``、``fields`` 是正在读的这个实体的。"""
+            if block and etype != "HATCH":
+                self._own.setdefault(block, []).extend(segs)
+            if segs and parse_int(fields.get(60)) != 1:
+                bbox = (min(min(s[0], s[2]) for s in segs), min(min(s[1], s[3]) for s in segs),
+                        max(max(s[0], s[2]) for s in segs), max(max(s[1], s[3]) for s in segs))
+                self._shapes.setdefault(container, []).append(_Shape(bbox, segs, filled))
 
         def add_polyline(block_name: str, points: list[tuple[float, float, float]], closed: bool, mirror: bool) -> None:
             if len(points) < 2:
@@ -2561,7 +2562,7 @@ class _BlockSegmentIndex:
                 block = ""
                 continue
             if etype not in _BLOCK_REF_TYPES and etype != "VIEWPORT" and etype != "DIMENSION":
-                if not block or etype not in _BLOCK_GEOM_TYPES:
+                if etype not in _LOOSE_GEOM_TYPES and not (block and etype in _BLOCK_GEOM_TYPES):
                     continue
 
             fields: dict[int, str] = {}
@@ -2652,10 +2653,9 @@ class _BlockSegmentIndex:
                                 self._own.setdefault(block, []).extend(fb)
                 continue
 
-            if not block:
-                continue
-
-            if etype == "LINE":
+            if etype == "HATCH":
+                add_shape(hatch_boundary(body), filled=True)
+            elif etype == "LINE":
                 x1, y1, x2, y2 = (parse_float(fields.get(c)) for c in (10, 20, 11, 21))
                 if (x1, y1) != (x2, y2):
                     self._own.setdefault(block, []).append((x1, y1, x2, y2))
@@ -2678,15 +2678,14 @@ class _BlockSegmentIndex:
                 if chords:
                     self._own.setdefault(block, []).extend(chords)
             elif etype == "ELLIPSE":
-                chords = _ellipse_chords(
+                chords = ellipse_chords(
                     parse_float(fields.get(10)), parse_float(fields.get(20)),
                     parse_float(fields.get(11)), parse_float(fields.get(21)),
                     parse_float(fields.get(40), 1.0),
                     parse_float(fields.get(41), 0.0), parse_float(fields.get(42), 2.0 * math.pi),
                     parse_float(fields.get(230), 1.0) < 0.0,
                 )
-                if chords:
-                    self._own.setdefault(block, []).extend(chords)
+                add_shape(chords)
             elif etype in {"SOLID", "TRACE", "3DFACE"}:
                 if all(c in fields for c in (10, 20, 11, 21, 12, 22)):
                     p0 = (parse_float(fields[10]), parse_float(fields[20]))
@@ -2703,8 +2702,7 @@ class _BlockSegmentIndex:
                     segs = [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in edges if (x1, y1) != (x2, y2)]
                     if mirror:
                         segs = [(-x1, y1, -x2, y2) for x1, y1, x2, y2 in segs]
-                    if segs:
-                        self._own.setdefault(block, []).extend(segs)
+                    add_shape(segs, filled=True)
             elif etype == "LEADER":
                 segs = [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in itertools.pairwise(pts_10) if (x1, y1) != (x2, y2)]
                 if segs:
@@ -2712,8 +2710,7 @@ class _BlockSegmentIndex:
             elif etype == "SPLINE":
                 pts_use = pts_11 if len(pts_11) >= 2 else pts_10
                 segs = [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in itertools.pairwise(pts_use) if (x1, y1) != (x2, y2)]
-                if segs:
-                    self._own.setdefault(block, []).extend(segs)
+                add_shape(segs)
 
         if polyline is not None:
             add_polyline(polyline[0], polyline[3], polyline[1], polyline[2])
@@ -2745,6 +2742,9 @@ class _BlockSegmentIndex:
             y0 = min(y0, sy1, sy2)
             x1 = max(x1, sx1, sx2)
             y1 = max(y1, sy1, sy2)
+        for shape in self._shapes.get(("BLOCK", name), ()):
+            x0, y0 = min(x0, shape.bbox[0]), min(y0, shape.bbox[1])
+            x1, y1 = max(x1, shape.bbox[2]), max(y1, shape.bbox[3])
         hit_cycle = False
         for ref in self._refs.get(("BLOCK", name), ()):
             if ref.name in next_visiting:
@@ -2765,12 +2765,34 @@ class _BlockSegmentIndex:
         self,
         container: tuple[str, str],
         query_boxes: Sequence[_BBox2D] | None = None,
+        check_stop: Callable[[], None] | None = None,
     ) -> list[Segment2D]:
-        """返回 ``container`` 里图块引用（含嵌套）变换到该容器坐标后的线段。"""
+        """返回 ``container`` 里图块引用（含嵌套）变换到该容器坐标后的线段。
+
+        另加直接画在 ``container`` 里的椭圆、样条、实心块、填充的边线；某个 ``query_boxes`` 的中心落在
+        填实的形状里时，加一条它的对角线，整个框在填充里面也算碰到。
+        """
         out: list[Segment2D] = []
 
         def matches(bbox: _BBox2D) -> bool:
             return query_boxes is None or any(_bboxes_overlap(bbox, qb) for qb in query_boxes)
+
+        def add_shapes(owner: tuple[str, str], m: _Affine2D) -> None:
+            a, b, c, d, tx, ty = m
+            for count, shape in enumerate(self._shapes.get(owner, ())):
+                if check_stop is not None and count % 4096 == 0:
+                    check_stop()
+                bbox = shape.bbox if m == _IDENTITY_AFFINE else _transform_bbox(shape.bbox, m)
+                if not matches(bbox):
+                    continue
+                edges = [
+                    (a * x1 + b * y1 + tx, c * x1 + d * y1 + ty, a * x2 + b * y2 + tx, c * x2 + d * y2 + ty)
+                    for x1, y1, x2, y2 in shape.edges
+                ]
+                out.extend(edges)
+                for box in (query_boxes or ()) if shape.filled else ():
+                    if contains_point(edges, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2):
+                        out.append(box)
 
         def expand_ref(ref: _BlockRef, parent_m: _Affine2D, visiting: frozenset[str]) -> None:
             if ref.name in visiting:
@@ -2806,10 +2828,12 @@ class _BlockSegmentIndex:
                         wy2 = c * x2 + d * y2 + ty
                         if query_boxes is None or matches((min(wx1, wx2), min(wy1, wy2), max(wx1, wx2), max(wy1, wy2))):
                             out.append((wx1, wy1, wx2, wy2))
+                    add_shapes(("BLOCK", ref.name), m)
                     for child_ref in nested:
                         expand_ref(child_ref, m, next_visiting)
 
         initial = frozenset({container[1]}) if container[0] == "BLOCK" else frozenset()
+        add_shapes(container, _IDENTITY_AFFINE)
         for ref in self._refs.get(container, ()):
             expand_ref(ref, _IDENTITY_AFFINE, initial)
 
@@ -2833,7 +2857,7 @@ class _BlockSegmentIndex:
                 if not clipped_boxes:
                     continue
                 model_boxes = [_viewport_to_model_bbox(viewport, cb) for cb in clipped_boxes]
-                model_segs = self.segments_in(("SPACE", "0"), model_boxes)
+                model_segs = self.segments_in(("SPACE", "0"), model_boxes, check_stop)
                 if model_segs:
                     out.extend(viewport_segments(viewport, model_segs))
 
@@ -3935,6 +3959,7 @@ def _apply_layout_core(
         extra_segments = block_segments.segments_in(
             container,
             side_table_candidate_boxes(job.cells, job.height, sides=sides, params=params),
+            check_stop,
         )
         side_seg_idx = get_side_seg_index(container)
         plan = plan_side_table(
