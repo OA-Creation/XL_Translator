@@ -727,6 +727,14 @@
     "en": "The two tasks share one model connection. They may slow down, queue or time out, and both will be billed.",
     "fr": "Les deux tâches partagent une même connexion de modèle : elles peuvent ralentir, attendre leur tour ou expirer, et les deux seront facturées."
   },
+  "较早的任务记录暂时读写不了，请稍后再试。": {
+    "en": "Older task records can't be read or saved right now. Try again later.",
+    "fr": "Les anciennes tâches sont inaccessibles pour le moment. Réessayez plus tard."
+  },
+  "任务历史的旧备份删不掉，记录没有清空。请关闭正在使用它的程序后再试。": {
+    "en": "An old task history backup can't be deleted, so nothing was cleared. Close any app using it and try again.",
+    "fr": "Une ancienne sauvegarde de l'historique est verrouillée : rien n'a été effacé. Fermez l'application qui l'utilise et réessayez."
+  },
   "任务历史无法写入，暂时无法清空记录。": {
     "en": "Task history cannot be written at the moment, so records cannot be cleared.",
     "fr": "L'historique des tâches ne peut pas être écrit pour le moment : impossible de vider l'historique."

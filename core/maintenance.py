@@ -17,6 +17,7 @@ from core.subscription_auth_store import (
     subscription_auth_dir,
 )
 from core.task_history import TASK_HISTORY_RECOVERY_SCOPE, TaskHistoryStore, default_history_path
+from core.task_history_archive import archive_files
 from core.task_logger import clear_log_files
 import settings as settings_module
 from settings import (
@@ -64,7 +65,7 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
         _category("settings", "设置", [SETTINGS_PATH], clearable=True),
         _category("keys", "API 密钥", [KEYS_PATH, subscription_auth_dir()], clearable=True),
         _category("tm", "记忆库", _tm_paths(), clearable=True),
-        _category("task_history", "任务记录", [default_history_path()], clearable=True),
+        _category("task_history", "任务记录", [default_history_path(), *archive_files(default_history_path())], clearable=True),
         _category("logs", "运行日志", _log_paths(), clearable=True),
         _category("diagnostics", "诊断记录", [diagnostics.DIAGNOSTICS_DIR], clearable=True),
     ]
@@ -376,6 +377,7 @@ def _reset_paths() -> list[Path]:
         subscription_auth_dir(),
         *_tm_paths(),
         default_history_path(),
+        *archive_files(default_history_path()),
         *_task_history_temp_paths(),
         *_log_paths(),
         diagnostics.DIAGNOSTICS_DIR,

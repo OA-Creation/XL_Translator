@@ -1136,12 +1136,10 @@ class TranslationTaskManager:
             pending = self._pending_history.get(wanted)
             if pending is not None:
                 return dict(pending)
-        for item in self._history.records():
-            if str(item.get("task_id") or "") == wanted:
-                # The store hands out its shared in-memory copy; callers of this
-                # method may adjust what they get back.
-                return copy.deepcopy(item)
-        return None
+        try:
+            return self._history.get(wanted)
+        except OSError as exc:
+            raise TaskHistoryError(_ARCHIVE_BUSY) from exc
 
     def _status_payload(self, task: ApiTask, *, include_result: bool) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -1322,9 +1320,16 @@ class TranslationTaskManager:
                 raise TaskConflictError(
                     "仍有任务正在进行，请待其结束后再清理。", reason="active_tasks_block_task_history",
                 )
-            listed = self._listed_task_ids()
-            if self._history.health_status()["state"] == "unreadable":
-                logger.warning("任务历史读不出来，不知道有哪些任务：清空后它们的复核数据会留下。")
+            try:
+                listed, complete = self._history.ids_to_clear()
+            except OSError as exc:  # 只是暂时读不了：什么都不动，不然认不出的任务会留下复核数据
+                raise TaskHistoryError(_ARCHIVE_BUSY) from exc
+            if not complete:
+                logger.warning("任务历史有一部分读不出来，认不出的那些任务，清空后复核数据可能会留下。")
+            with self._lock:
+                listed.update(self._tasks)
+            with self._pending_history_lock:
+                listed.update(self._pending_history)
             for task_id in listed:
                 self._settle_review_data(task_id)
             marked = {task_id for task_id in listed if review_cleanup.mark(task_id)}
@@ -1337,6 +1342,9 @@ class TranslationTaskManager:
             except OSError as exc:
                 self._unmark_listed()
                 raise TaskHistoryError("任务历史无法写入，暂时无法清空记录。") from exc
+            except TaskHistoryError:
+                self._unmark_listed()
+                raise
             with self._lock:
                 # 和删单条一样：已结束的任务也从内存里拿掉，晚到的保存和单页操作不会让它又长出来。
                 for task in [task for task in self._tasks.values() if task.terminal]:
@@ -1350,7 +1358,10 @@ class TranslationTaskManager:
         with self._lock:
             listed = set(self._tasks)
         with self._pending_history_lock:
-            listed.update(str(record.get("task_id") or "") for record in self._history.records())
+            try:
+                listed.update(self._history.task_ids())
+            except OSError as exc:
+                raise TaskHistoryError(_ARCHIVE_BUSY) from exc
             listed.update(self._pending_history)
         return listed
 
@@ -1371,9 +1382,12 @@ class TranslationTaskManager:
         if not marked:
             return []
         # 前后各查一次：中间那次读取恰好失败时，不能把读出来的空表当成「都删了」。
-        before = self._history.health_status()["state"]
-        listed = {str(record.get("task_id") or "") for record in self._history.records()}
-        if "unreadable" in (before, self._history.health_status()["state"]):
+        before = self._history.health_status(recover=False)["state"]
+        try:
+            listed = self._history.task_ids(recover=False)
+        except OSError:
+            return []
+        if "unreadable" in (before, self._history.health_status(recover=False)["state"]):
             return []  # 分不清哪些还在：标记留着，下次启动再看
         for task_id in listed.intersection(marked):
             review_cleanup.unmark(task_id)
@@ -1452,7 +1466,7 @@ class TranslationTaskManager:
         # 免得下面的整表重写把它们回退成更旧的版本。
         self.flush_history()
         # 一次加锁内读改写，历史文件不会出现「只剩一半」的中间态：以前是先 clear 再
-        # 逐条 upsert 回填，整表最多 200 条就是 201 次落盘（实测约 0.4 秒），这段时间里
+        # 逐条 upsert 回填，整表 200 条就是 201 次落盘（实测约 0.4 秒），这段时间里
         # 别的任务写进来的记录要么被挤到表尾，要么直接丢失。
         try:
             with self._pending_history_lock:
@@ -2997,6 +3011,9 @@ def _persisted_state_key(record: dict[str, Any]) -> str:
     progress = record.get("progress")
     phase = progress.get("phase_index", "") if isinstance(progress, dict) else ""
     return f"{record.get('state')}|{phase}"
+
+
+_ARCHIVE_BUSY = "较早的任务记录暂时读写不了，请稍后再试。"
 
 
 def _without_logs(record: dict[str, Any]) -> dict[str, Any]:
