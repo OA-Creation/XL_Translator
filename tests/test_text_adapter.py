@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import codecs
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from api.surfaces.base import RunnerRequest
 from api.task_contracts import TaskOptions
 from core import tm_manager
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, AdapterError, InProcessAdapterHost, load_manifest
+from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, env_name
 from core.post_write_check import missing_translations
 from core.task_runner_messages import DoneMsg
 from settings import AppSettings, ExtensionSettings
@@ -451,7 +453,9 @@ class TextTypeRunTests(IsolatedAppDataTestCase):
         return done, engine
 
     def test_samples_translate_with_structure_in_place(self) -> None:
-        done, engine = self._run({})
+        # 假模型把样本里的英文句子原样留着，会被错语检查标复核；这里只看结构。
+        with patch.dict(os.environ, {env_name(FILE_TARGET_LANGUAGE_CHECK): "0"}):
+            done, engine = self._run({})
         assert done.review == {"total_count": 0}
         assert [result["status"] for result in done.file_results] == ["completed"] * len(SAMPLES)
         sent = "\n".join(engine.sent)
