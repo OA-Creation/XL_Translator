@@ -72,7 +72,7 @@ Code is written with Opus low by default, also when in doubt.
 
 - Escalate when must-fix findings remain after review (for Sonnet: after the first one), or the same test still fails after
   two fixes: stop, write what was tried, and hand over to a new Opus low thread (no model switch inside a thread). If Opus
-  low fails once too, use Opus high to find the root cause. Privacy or cross-module work that fails twice changes approach.
+  low fails once too, Opus high finds the root cause. Privacy or cross-module work failing two rounds: new approach, no more patching.
 - The coordinator states model and effort when it opens a thread. For the coordinator itself only the model can be chosen: Opus.
 
 ### One theme, one PR
