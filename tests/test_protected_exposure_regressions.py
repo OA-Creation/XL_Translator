@@ -577,7 +577,7 @@ def test_existing_marker_does_not_skip_masking_in_auxiliary_requests_and_qa() ->
     profile_calls: list[tuple[str, str]] = []
     preflight_calls: list[tuple[str, str]] = []
     context_engine = _RecordingEngine()
-    qa_engine = _RecordingEngine("Inspect ⟦R1⟧ and ⟦R2⟧ device")
+    qa_engine = _RecordingEngine("Inspecter ⟦R1⟧ et l'appareil ⟦R2⟧")
     try:
         request_document_profile(
             lambda system, user: profile_calls.append((system, user)) or "equipment",
@@ -602,7 +602,7 @@ def test_existing_marker_does_not_skip_masking_in_auxiliary_requests_and_qa() ->
     finally:
         deactivate(token)
 
-    assert result.fixed == {source: "Inspect ⟦R1⟧ and ACME Corp device"}
+    assert result.fixed == {source: "Inspecter ⟦R1⟧ et l'appareil ACME Corp"}
     for prompt in (profile_calls[0][1], preflight_calls[0][1], context_engine.calls[0][1]):
         assert "ACME Corp" not in prompt
         assert "⟦R1⟧" in prompt
@@ -623,7 +623,7 @@ def test_format_placeholder_inside_protected_rule_is_masked_as_one_span() -> Non
     assert fragments == ["ACME⟦1⟧Corp"]
 
     source = "ACME⟦1⟧Corp Wandstärke (2 mm x 3 mm)"
-    engine = _RecordingEngine("⟦R1⟧ Wandstärke (2 mm x 3 mm)")
+    engine = _RecordingEngine("⟦R1⟧ épaisseur de paroi (2 mm x 3 mm)")
     token = activate(rules)
     try:
         result = self_heal_deterministic_qa(
@@ -636,7 +636,7 @@ def test_format_placeholder_inside_protected_rule_is_masked_as_one_span() -> Non
     finally:
         deactivate(token)
 
-    assert result.fixed == {source: "ACME⟦1⟧Corp Wandstärke (2 mm x 3 mm)"}
+    assert result.fixed == {source: "ACME⟦1⟧Corp épaisseur de paroi (2 mm x 3 mm)"}
     sent, prompt = engine.calls[0]
     assert sent == ["⟦R1⟧ Wandstärke (2 mm x 3 mm)"]
     assert "ACME" not in prompt
