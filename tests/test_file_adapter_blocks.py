@@ -172,10 +172,12 @@ def test_long_paragraph_chunks_share_only_their_explicit_run(tmp_path: Path, suf
     assert len({unit.block for unit in on[:-1]}) == 1
     assert on[-1].block != on[0].block
     job = _job(on)
-    with patch.dict("os.environ", {env_name(FILE_ADAPTER_BLOCKS): "1"}):
+    with patch.dict("os.environ", {env_name(FILE_ADAPTER_BLOCKS): "1", env_name(FILE_CONTEXT_PACK): "1"}):
         review_neighbours(job)
-    assert second not in job.review_contexts[on[0].text]
-    assert second not in job.review_contexts
+        file_context_pack(job)
+    # Added request context stays in the paragraph. Review still reads the whole document.
+    assert second not in job.context_pack.block([on[0].text])
+    assert second in job.review_contexts[on[-2].text]
 
 
 @pytest.mark.parametrize("padding", ["", "\n\n"])

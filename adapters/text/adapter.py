@@ -40,6 +40,10 @@ INLINE_SEPARATOR = " / "
 #: a blank line inside a list item would turn a tight list into a loose one.
 _SAME_BLOCK_KINDS = frozenset({labels.LIST_ITEM, labels.FOOTNOTE})
 
+#: ``parent`` of every unit: blocks are pieces of one continuous document, so review
+#: keeps its neighbours across them (``core/translation_core/rules_text.py``).
+_FLOW = "flow"
+
 _NEWLINE = re.compile(r"\r\n|\r|\n")
 
 
@@ -235,6 +239,7 @@ class _Document:
                 kind=kind,
                 protected=_protected(text, self._protect),
                 block=f"paragraph:{records[0].number}" if self._context_blocks else "",
+                parent=_FLOW if self._context_blocks else "",
             )
             self.pieces.append(first.lead)
             self.pieces.append(
@@ -279,6 +284,7 @@ class _Document:
                 kind=labels.TABLE_CELL,
                 protected=_protected(content, self._protect),
                 block=f"cell:{line.number}:{column}" if self._context_blocks else "",
+                parent=_FLOW if self._context_blocks else "",
             )
             self.pieces.append(segment[:start])
             self.pieces.append(_Slot(unit, [""], [""], [], [content], "", inline=True))

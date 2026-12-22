@@ -44,7 +44,7 @@ import zipfile
 import zlib
 from collections.abc import Callable, Iterator, Mapping
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -773,6 +773,9 @@ def _build_pptx_parse_facts(path: Path) -> dict[str, Any]:
                             "kind": g_unit.kind,
                             "marked": g_unit.marked,
                             "protected": list(g_unit.protected),
+                            # One chart or diagram is one block: never borrow from other slides.
+                            "block": f"{scope.part}#graphic",
+                            "parent": scope.part,
                             "is_notes": False,
                         }
                     )
@@ -870,7 +873,10 @@ def _extract_units_uncached(file_path: Path, *, translate_notes: bool) -> list[P
         units: list[PptxUnit] = []
         for scope, slots in _Walker(deck, include_notes=translate_notes).parts():
             if scope.graphic is not None:
-                units.extend(scope.graphic.units())
+                units.extend(
+                    replace(unit, block=f"{scope.part}#graphic", parent=scope.part)
+                    for unit in scope.graphic.units()
+                )
             for slot in slots:
                 units.append(
                     PptxUnit(
