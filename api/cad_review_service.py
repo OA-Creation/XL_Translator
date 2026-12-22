@@ -27,6 +27,7 @@ from core.formats.cad.cad_review import (
 )
 from core.formats.cad.cad_translation import SubprocessCadConverter
 from core.review_edit import memory as review_memory
+from core.review_edit.cleanup import DATA_LOCK
 
 # 语言对判断和长短句规则和「复核译文」共用一份（core.review_edit.memory）。
 memory_pair = review_memory.memory_pair
@@ -37,6 +38,7 @@ class CadReviewService:
         self._tasks = task_manager
         self._lock = threading.Lock()
         self._rewrites: dict[str, dict[str, Any]] = {}
+        getattr(task_manager, "review_rewrite_sources", []).append(self._active_rewrites)
 
     # ── 找到这次任务的批次清单 ─────────────────────────────
 
@@ -139,6 +141,10 @@ class CadReviewService:
 
     # ── 重新写回 ─────────────────────────────────────────
 
+    def _active_rewrites(self) -> set[str]:
+        with self._lock:
+            return {task_id for task_id, state in self._rewrites.items() if state.get("active")}
+
     def _ensure_idle(self, task_id: str) -> None:
         with self._lock:
             if (self._rewrites.get(task_id) or {}).get("active"):
@@ -156,7 +162,8 @@ class CadReviewService:
             raise TaskInputError(next((reason for reason in reasons if reason), "没有可以重新写回的图纸。"))
         converter_path = str(probe_status().get("converter") or "").strip()
         converter = SubprocessCadConverter(converter_path) if converter_path else None
-        with self._lock:
+        with DATA_LOCK, self._lock:
+            self._tasks.task_status(task_id)  # 记录刚被删掉的不再开始
             if (self._rewrites.get(task_id) or {}).get("active"):
                 raise TaskConflictError("这批图纸正在重新写回，请等它完成。", reason="cad_rewrite_active")
             state = {"active": True, "done": 0, "total": len(wanted), "current": "", "results": []}
