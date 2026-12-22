@@ -34,7 +34,7 @@ import {
   type ModalHandle,
 } from "../components";
 import { icon, type IconName } from "../icons";
-import { ApiClient, ApiError, apiErrorReason, SETTINGS_UNREADABLE } from "../api-client";
+import { ApiClient, ApiError } from "../api-client";
 import { saveJsonFile } from "../save-file";
 import { motionAllowed, riseIn, withColorFade } from "../motion";
 import { applyModelPillFromRoles, setModelPillSettingsRole } from "../model-pill";
@@ -833,19 +833,17 @@ async function bootstrap(token: number): Promise<void> {
       await prefetchPromise;
       usedPrefetch = sharedDataLoaded();
     }
+    if (!sharedDataLoaded()) await loadSharedData();
     if (token !== mountToken) return;
     await loadAndRenderPage(token, { revalidateShared: usedPrefetch });
+  } catch (error) {
+    if (token !== mountToken) return;
+    if (!bodyHost) return;
+    clearElement(bodyHost);
+    bodyHost.append(createEmptyState({ title: t("无法连接本地翻译引擎"), description: errorMessage(error), icon: "warn" }));
   } finally {
     window.clearTimeout(loadingTimer);
   }
-}
-
-function renderLoadError(error: unknown): void {
-  if (!bodyHost) return;
-  const title = apiErrorReason(error) === SETTINGS_UNREADABLE ? t("有数据暂时无法读取") : t("无法连接本地翻译引擎");
-  renderedPage = null;
-  clearElement(bodyHost);
-  bodyHost.append(createEmptyState({ title, description: errorMessage(error), icon: "warn" }));
 }
 
 // GET /api/data/health / DELETE /api/data/health/notice：另一路改动的接口契约，字段
@@ -984,7 +982,7 @@ async function refreshPageData(page: SettingsPage): Promise<void> {
     // 三份互不依赖，一起读。
     await Promise.all([
       maintenanceLoaded ? undefined : refreshMaintenance(),
-      tmPairCatalogLoaded || !settings ? undefined : refreshTmPairCatalog(), // 语言表也在设置里
+      tmPairCatalogLoaded ? undefined : refreshTmPairCatalog(),
       refreshActiveTaskCount(),
     ]);
   }
@@ -1001,22 +999,6 @@ async function refreshPageData(page: SettingsPage): Promise<void> {
  */
 async function loadAndRenderPage(token: number, opts: { revalidateShared?: boolean } = {}): Promise<void> {
   const page = currentPage;
-  if (!sharedDataLoaded()) {
-    const loading = loadSharedData();
-    try {
-      // 「数据与维护」不用设置就能画，重置按钮在那里：读不了设置时也要能进。读到以后再补画。
-      if (page === "data") {
-        loading.then(() => {
-          if (token === mountToken && currentPage === "data") void loadAndRenderPage(token);
-        }, () => undefined);
-      } else await loading;
-    } catch (error) {
-      // 没读到设置就不画表单：按默认值画出来的表单一保存，会盖掉用户的设置。
-      if (token === mountToken && page === currentPage) renderLoadError(error);
-      return;
-    }
-    if (token !== mountToken || page !== currentPage) return;
-  }
   const cached = pageDataLoaded(page);
   if (!cached) {
     try {
@@ -1238,9 +1220,6 @@ export function snapshotModelFormDraft(): ModelFormDraft | null {
   return { scope, values };
 }
 
-/** 填回草稿时派发的 change 带着它，自动保存据此跳过。 */
-export const DRAFT_RESTORE = "draft-restore";
-
 export function restoreModelFormDraft(draft: ModelFormDraft): void {
   if (modelFormScope() !== draft.scope) return;
   for (const [id, value] of Object.entries(draft.values)) {
@@ -1250,7 +1229,7 @@ export function restoreModelFormDraft(draft: ModelFormDraft): void {
       // Shared dropdowns keep a hidden select as the compatibility value
       // bridge. Dispatching change repaints its visible trigger when a draft
       // is restored by assigning the DOM value directly.
-      if (el instanceof HTMLSelectElement) el.dispatchEvent(new CustomEvent("change", { detail: DRAFT_RESTORE }));
+      if (el instanceof HTMLSelectElement) el.dispatchEvent(new Event("change"));
     }
   }
   // 服务商是草稿的一部分，Base URL 的禁用态和占位符却是重画时按服务端值算的，

@@ -20,11 +20,8 @@ from config import (
     RESERVED_EXTRA_PROMPT_NAMES,
 )
 from settings import (
-    AppSettings,
     load_settings,
-    refuse_unread_settings,
     save_settings,
-    settings_as_saved,
 )
 from api.schemas import (
     DomainSettingsPayload,
@@ -63,10 +60,6 @@ def register(app: FastAPI) -> None:
     def get_domain_settings(surface: str) -> dict[str, Any]:
         normalized = _surface_or_404(surface)
         settings = load_settings()
-        refuse_unread_settings(settings)
-        return _domain_payload(settings, normalized)
-
-    def _domain_payload(settings: AppSettings, normalized: str) -> dict[str, Any]:
         return {
             "surface": normalized,
             "smart_context": bool(surface_setting(settings, normalized, "smart_context")),
@@ -89,7 +82,6 @@ def register(app: FastAPI) -> None:
         if not prompt:
             raise HTTPException(422, "提示词不能为空。")
         settings = load_settings()
-        refuse_unread_settings(settings)
         custom_names = {
             str(name).strip()
             for name in surface_setting(settings, normalized, "domain_custom_prompts", {})
@@ -156,9 +148,8 @@ def register(app: FastAPI) -> None:
         if preset != NO_EXTRA_PROMPT and preset not in normalized_custom:
             raise HTTPException(422, "找不到所选的补充要求，请刷新后重试。")
         settings = load_settings()
-        refuse_unread_settings(settings)
         set_surface_setting(settings, normalized, "smart_context", bool(payload.smart_context))
         set_surface_setting(settings, normalized, "domain_preset", preset)
         set_surface_setting(settings, normalized, "domain_custom_prompts", normalized_custom)
         save_settings(settings)
-        return _domain_payload(settings_as_saved(settings), normalized)
+        return get_domain_settings(normalized)

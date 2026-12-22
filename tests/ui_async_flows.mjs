@@ -138,9 +138,6 @@ class FakeNode {
   replaceChildren(...nodes) {
     this.children = nodes;
   }
-  removeChild(node) {
-    this.children = this.children.filter((child) => child !== node);
-  }
   remove() {}
   addEventListener(type, handler) {
     (this._handlers[type] ??= []).push(handler);
@@ -605,70 +602,7 @@ async function aborted_stream_never_retries() {
   }
 }
 
-// 设置文件被占用：不画表单、不写回；放开以后重画填回草稿也不算用户改动（以前会清空连接）。
-async function unreadable_settings_are_never_saved_back() {
-  const puts = [];
-  let busy = true;
-  const connection = {
-    id: "c1", label: "公司账号", provider: "deepseek", model: "my-model", base_url: "http://127.0.0.1:9/v1",
-    connection_mode: "cloud", api_mode: "auto", thinking: "auto", enabled: true,
-  };
-  const role = { source: "independent", source_options: [], access: "cloud", connections: [connection], ...connection };
-  globalThis.fetch = async (url, init) => {
-    const path = new URL(url).pathname;
-    if (init?.method) puts.push(path);
-    if (busy && /^\/api\/(settings|models\/roles|languages)/.test(path)) {
-      const detail = "暂时无法读取设置文件";
-      return { ...failedResponse(409, detail), json: async () => ({ detail, reason: "settings_file_unreadable" }) };
-    }
-    if (path === "/api/models/roles") return okResponse({ roles: { translation: role, cleaner: role, image: role } });
-    if (path === "/api/tasks") return okResponse({ active: [] });
-    if (path === "/api/languages") return okResponse({ languages: [], source_options: [], target_options: [] });
-    return okResponse({});
-  };
-  const host = new FakeNode("div");
-  document.getElementById = (id) => findAll(host, (node) => node.id === id)[0] ?? null;
-  globalThis.HTMLSelectElement = class {
-    static [Symbol.hasInstance](node) { return node?.tagName === "SELECT"; }
-  };
-  FakeNode.prototype.querySelector = function (selector) {
-    const named = (node) => node.tagName === selector.toUpperCase() || `.${node.className}`.replace(" ", " .").includes(selector);
-    return findAll(this, (node) => node !== this && named(node))[0] ?? null;
-  };
-  FakeNode.prototype.dispatchEvent = function (event) {
-    for (const handler of this._handlers[event.type] ?? []) handler({ type: event.type, detail: event.detail, currentTarget: this, target: this });
-    return true;
-  };
-  Object.assign(globalThis, { requestAnimationFrame: noop, dispatchEvent: noop, Element: FakeNode, HTMLElement: FakeNode });
-  const settle = async () => {
-    for (let i = 0; i < 12; i += 1) { await sleep(0); await runTimers(20); }
-  };
-  const load = (name) => import(pathToFileURL(resolvePath(UI, name)).href);
-  const view = await load("views/settings.ts");
-  view.mount(host, { page: "models" });
-  await settle();
-  const provider = () => document.getElementById("settings-model-provider");
-  assert.equal(provider(), null, "没读到设置就不能画表单");
-  assert.match(textOf(host), /有数据暂时无法读取/);
-  assert.doesNotMatch(textOf(host), /无法连接本地翻译引擎/);
-  view.openSettingsPage("data");
-  await settle();
-  assert.match(textOf(host), /重置/, "读不了时仍要能进「数据与维护」重置");
-
-  busy = false;
-  view.openSettingsPage("models");
-  await settle();
-  assert.equal(provider().value, "deepseek");
-  await view.reRenderAfter(async () => undefined);
-  await settle();
-  assert.deepEqual(puts, [], "重画填回草稿不是用户改的，不能保存");
-  provider().dispatchEvent(new Event("change"));
-  await settle();
-  assert.equal(puts.length, 1, "用户自己改的照样自动保存");
-}
-
 const SCENARIOS = {
-  unreadable_settings_are_never_saved_back,
   aborted_stream_never_retries,
   reopening_workspace_aborts_previous_stream,
   running_models_summary,

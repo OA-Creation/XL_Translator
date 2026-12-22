@@ -41,7 +41,6 @@ import {
   CLOUD_PROVIDERS,
   connRow,
   disabledBaseUrlPlaceholder,
-  DRAFT_RESTORE,
   ensureConnected,
   errorMessage,
   fieldRow,
@@ -1375,8 +1374,7 @@ export function renderModelsPage(host: HTMLElement): void {
   };
   const autoSaveOnBlur = (event: Event) => {
     const field = event.currentTarget as HTMLInputElement | HTMLSelectElement;
-    // 重画后填回草稿也会派发 change（只为刷新下拉框），不是用户改的，不保存。
-    if (field.disabled || (event as CustomEvent).detail === DRAFT_RESTORE) return;
+    if (field.disabled) return;
     // 服务商下拉先派发 change，随后才回调 onProviderChange 重填 Base URL 和推荐模型名。
     // 在这里同步读表单会读到换服务商之前的模型名：换成 DeepSeek 后存下的是空模型名，
     // 刷新后卡片显示「缺少模型名称」。推迟到当前事件处理完再读。

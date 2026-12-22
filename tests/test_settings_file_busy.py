@@ -213,11 +213,10 @@ class BusyFileTests(IsolatedAppDataTestCase):
     def test_a_page_that_reads_a_blocked_file_many_times_waits_once(self) -> None:
         client = TestClient(create_app(), raise_server_exceptions=False)
         full_wait = sum(busy_files._RETRY_DELAYS)
-        # 设置读不了时页面拿到的是 409，不再是默认值；只等一轮这一点不变。
-        for name, status in (("keys.json", 200), ("settings.json", 409)):
+        for name in ("keys.json", "settings.json"):
             with self.subTest(name), self._unreadable(name):
                 self.waits.clear()
-                self.assertEqual(client.get("/api/models/roles").status_code, status)
+                self.assertEqual(client.get("/api/models/roles").status_code, 200)
                 self.assertAlmostEqual(sum(self.waits), full_wait)
         with self._unreadable("keys.json"):
             self.waits.clear()

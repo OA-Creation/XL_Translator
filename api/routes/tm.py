@@ -22,7 +22,6 @@ from core import tm_checkup, tm_conflict_judge
 from core.tm_cleaner import CleanSuggestion, apply_suggestions_detailed
 from settings import (
     load_settings,
-    refuse_unread_settings,
     save_settings,
 )
 from api.schemas import (
@@ -168,7 +167,6 @@ def register(app: FastAPI) -> None:
     def export_full_tm() -> dict[str, Any]:
         tm_manager.init_db()
         settings = load_settings()
-        refuse_unread_settings(settings)
         return tm_manager.get_full_export(settings.custom_target_langs)
 
     @app.post("/api/tm/import")
@@ -203,7 +201,6 @@ def register(app: FastAPI) -> None:
     def import_full_tm(payload: TmFullImportPayload) -> dict[str, int]:
         tm_manager.init_db()
         settings = load_settings()
-        refuse_unread_settings(settings)
         current = normalize_custom_target_langs(settings.custom_target_langs)
         by_code = {entry.code: entry for entry in current}
         code_map = {str(key).strip(): str(value).strip() for key, value in payload.code_map.items()}

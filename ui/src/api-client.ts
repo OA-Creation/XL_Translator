@@ -652,10 +652,6 @@ export function apiErrorReason(error: unknown): string {
   return error instanceof ApiError ? error.reason : "";
 }
 
-/** 后端读不了设置文件时的 reason（多半被杀毒、备份软件短暂占用），这时它不给默认值。 */
-export const SETTINGS_UNREADABLE = "settings_file_unreadable";
-const SETTINGS_RETRY_DELAYS_MS = [1000, 2000];
-
 export class ApiClient {
   #baseUrl = "";
   #token = "";
@@ -675,19 +671,6 @@ export class ApiClient {
     path: string,
     options: RequestInit & { timeoutMs?: number } = {},
   ): Promise<T> {
-    // 只重试读取：启动时占用几秒很常见，等一下就能画出用户真正的设置。保存照样立刻报错。
-    for (const delay of options.method ? [] : SETTINGS_RETRY_DELAYS_MS) {
-      try {
-        return await this.#requestOnce<T>(path, options);
-      } catch (error) {
-        if (apiErrorReason(error) !== SETTINGS_UNREADABLE) throw error;
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
-    }
-    return this.#requestOnce<T>(path, options);
-  }
-
-  async #requestOnce<T>(path: string, options: RequestInit & { timeoutMs?: number }): Promise<T> {
     const { timeoutMs, ...init } = options;
     const headers = new Headers(init.headers);
     headers.set("X-Translator-Token", this.#token);
