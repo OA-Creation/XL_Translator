@@ -11,7 +11,8 @@ PdfImageTranslationRunner 通过 PdfImageGenerationMixin 用它。
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 import dataclasses
 import io
 import os
@@ -59,6 +60,14 @@ if TYPE_CHECKING:
         PdfPageRecord,
         WeightedApiScheduler,
     )
+
+
+@contextmanager
+def _released_after(scheduler: WeightedApiScheduler, lease: Any) -> Iterator[None]:
+    try:
+        yield
+    finally:
+        scheduler.release(lease)
 
 
 class PdfImageGenerationMixin:
@@ -178,83 +187,90 @@ class PdfImageGenerationMixin:
             except _pit.ApiSchedulerAcquireCancelled:
                 break
             self._note_page_request_started(page_record)
-            try:
-                if self._stopping_page_attempts():
-                    break
-                self._record_api_call()
-                image_bytes = self._image_client.generate_page(
-                    source_image_path=_pit.Path(page_record.source_image_path),
-                    target_language=target_language,
-                    target_lang_code=self._settings.pdf.target_lang,
-                    model_config=model_config,
-                    review_feedback="\n".join(filter(None, (review_feedback, instructions))) or None,
-                    **optional,
-                )
-                if instructions:
-                    total_call_cap = 0
-            except Exception as exc:  # noqa: BLE001 - page/model classification.
-                if isinstance(exc, _pit.ImageModelUnavailableError) or _pit.is_model_unavailable_error(exc):
-                    # 这条消息会直接当成任务的终止提示显示出来，所以在抛出时就
-                    # 换成人话；原文留给 debug 日志。
-                    _pit.logger.debug(f"[PDF] 图像模型不可用原始错误：{exc!r}")
-                    raise _pit.ImageModelUnavailableError(
-                        _pit._model_unavailable_reason(
-                            exc,
-                            fallback=(
-                                "图像翻译模型当前不可用，请在设置中检查此连接的 API 密钥、"
-                                "模型名称和账户额度。"
-                            ),
-                        )
-                    ) from exc
-                decision = _pit.handle_api_concurrency_limit(
-                    exc,
-                    scheduler=scheduler,
-                    request_generation=lease.generation,
-                    context_label=f"PDF 第 {page_record.page_number} 页",
-                    error_callback=lambda message: self._record_rate_limit_reduction(message),
-                    # 限流退避里睡的是整整 30 秒。不把停止标志交给它，用户点了停止
-                    # 之后每一页都要先把这一觉睡完才肯回来，停止响应被拖成几十秒。
-                    should_stop=self._stop_event.is_set,
-                )
-                if decision is not None and decision.should_retry:
-                    _pit.time.sleep(0.2)
+            # 用 with 而不用 finally：循环里的 finally 会让 pyright 查这个函数要 10 分钟以上，CI 会超时。
+            with _released_after(scheduler, lease):
+                try:
+                    if self._stopping_page_attempts():
+                        break
+                    # A number redraw brings the image it already paid for.
+                    client: Any = redraw if instructions and redraw and redraw.has_image() else self._image_client
+                    if client is redraw:
+                        self._log("INFO", f"{self._page_log_prefix(page_record)}使用上次已经生成的页图，不再调用图像模型。")
+                    else:
+                        self._record_api_call()
+                    image_bytes = client.generate_page(
+                        source_image_path=_pit.Path(page_record.source_image_path),
+                        target_language=target_language,
+                        target_lang_code=self._settings.pdf.target_lang,
+                        model_config=model_config,
+                        review_feedback="\n".join(filter(None, (review_feedback, instructions))) or None,
+                        **optional,
+                    )
+                    if instructions:
+                        total_call_cap = 0
+                        if redraw and image_bytes and client is not redraw:
+                            redraw.keep_image(image_bytes)
+                except Exception as exc:  # noqa: BLE001 - page/model classification.
+                    if isinstance(exc, _pit.ImageModelUnavailableError) or _pit.is_model_unavailable_error(exc):
+                        # 这条消息会直接当成任务的终止提示显示出来，所以在抛出时就
+                        # 换成人话；原文留给 debug 日志。
+                        _pit.logger.debug(f"[PDF] 图像模型不可用原始错误：{exc!r}")
+                        raise _pit.ImageModelUnavailableError(
+                            _pit._model_unavailable_reason(
+                                exc,
+                                fallback=(
+                                    "图像翻译模型当前不可用，请在设置中检查此连接的 API 密钥、"
+                                    "模型名称和账户额度。"
+                                ),
+                            )
+                        ) from exc
+                    decision = _pit.handle_api_concurrency_limit(
+                        exc,
+                        scheduler=scheduler,
+                        request_generation=lease.generation,
+                        context_label=f"PDF 第 {page_record.page_number} 页",
+                        error_callback=lambda message: self._record_rate_limit_reduction(message),
+                        # 限流退避里睡的是整整 30 秒。不把停止标志交给它，用户点了停止
+                        # 之后每一页都要先把这一觉睡完才肯回来，停止响应被拖成几十秒。
+                        should_stop=self._stop_event.is_set,
+                    )
+                    if decision is not None and decision.should_retry:
+                        _pit.time.sleep(0.2)
+                        continue
+                    non_content_failures += 1
+                    # 原始异常文本（含接口地址、JSON 错误体）只进 debug 日志；
+                    # 用户看到的每一处都用一句中文说明。
+                    _pit.logger.debug(
+                        f"[PDF] 第 {page_record.page_number} 页第 {attempt} 次生成失败原始错误：{exc!r}"
+                    )
+                    last_error = _pit.user_facing_reason(
+                        exc,
+                        fallback="图像翻译模型本次未返回可用结果，请稍后重试，或在设置中更换连接。",
+                    )
+                    self._record_page_retrying(page_record)
+                    # 括号里是接口的原话（状态码 + 正文开头，已脱敏）：只看人话分不清是中转站没
+                    # 渠道、模型选错还是别的（反馈 #39、#40）。
+                    retry_note = _network_retry_note(non_content_failures, network_retry_limit)
+                    self._log(
+                        "WARN",
+                        f"{self._page_log_prefix(page_record)}第 {non_content_failures} 次生成失败{retry_note}："
+                        f"{with_raw_digest(last_error, exc)}",
+                    )
+                    if _pit.image_model_refused_page(exc):
+                        # 接口通了却给不出图，多半是填了文字模型。以前这句只在连续两页都这样时才说，
+                        # 只有一页的文件（反馈 #40）一直说不到；现在这一页的报错和最终的失败原因里
+                        # 都带上，运行日志里说一次。
+                        last_error = f"{last_error}{_pit.IMAGE_MODEL_ADVICE}"
+                        self._note_wrong_image_model_once()
+                    page_record.attempts = attempt
+                    if self._image_output_guard.failed(exc, key=self._page_status_key(page_record)):
+                        # 还没成功过一页，又连续两页都是「这个模型生成不了图」：不再一页页地试。
+                        # 整页图像翻译时整个任务停下；其他翻译方式里，剩下要整页图像翻译的页保留原样。
+                        self._reject_image_model(model_config)
+                    if non_content_failures >= network_failure_limit:
+                        break
+                    attempt += 1
                     continue
-                non_content_failures += 1
-                # 原始异常文本（含接口地址、JSON 错误体）只进 debug 日志；
-                # 用户看到的每一处都用一句中文说明。
-                _pit.logger.debug(
-                    f"[PDF] 第 {page_record.page_number} 页第 {attempt} 次生成失败原始错误：{exc!r}"
-                )
-                last_error = _pit.user_facing_reason(
-                    exc,
-                    fallback="图像翻译模型本次未返回可用结果，请稍后重试，或在设置中更换连接。",
-                )
-                self._record_page_retrying(page_record)
-                # 括号里是接口的原话（状态码 + 正文开头，已脱敏）：只看人话分不清是中转站没
-                # 渠道、模型选错还是别的（反馈 #39、#40）。
-                retry_note = _network_retry_note(non_content_failures, network_retry_limit)
-                self._log(
-                    "WARN",
-                    f"{self._page_log_prefix(page_record)}第 {non_content_failures} 次生成失败{retry_note}："
-                    f"{with_raw_digest(last_error, exc)}",
-                )
-                if _pit.image_model_refused_page(exc):
-                    # 接口通了却给不出图，多半是填了文字模型。以前这句只在连续两页都这样时才说，
-                    # 只有一页的文件（反馈 #40）一直说不到；现在这一页的报错和最终的失败原因里
-                    # 都带上，运行日志里说一次。
-                    last_error = f"{last_error}{_pit.IMAGE_MODEL_ADVICE}"
-                    self._note_wrong_image_model_once()
-                page_record.attempts = attempt
-                if self._image_output_guard.failed(exc, key=self._page_status_key(page_record)):
-                    # 还没成功过一页，又连续两页都是「这个模型生成不了图」：不再一页页地试。
-                    # 整页图像翻译时整个任务停下；其他翻译方式里，剩下要整页图像翻译的页保留原样。
-                    self._reject_image_model(model_config)
-                if non_content_failures >= network_failure_limit:
-                    break
-                attempt += 1
-                continue
-            finally:
-                scheduler.release(lease)
             # 这一页的请求顺利回来了：让限流后降下去的并发有机会升回来。
             record_success = getattr(scheduler, "record_success", None)
             if record_success is not None:
@@ -376,7 +392,7 @@ class PdfImageGenerationMixin:
                 if self._review_switched_off:
                     # 别的页刚确认审核模型不收图：这一页（包括重试中的）不再送审。
                     review_enabled = False
-                if review_enabled and candidate_path is not None and candidate_artifact is not None:
+                if review_enabled and review_model_config is not None and candidate_path is not None and candidate_artifact is not None:
                     # 审核轮次必须自己计数，不能拿 attempt：attempt 是生成、质检、审核
                     # 共用的，生成失败或质检不过导致的重跑也会让它 +1，把它当成审核
                     # 轮次，报告里就出现「审核重试 1 次」而审核模型其实只跑了一次。
@@ -714,6 +730,8 @@ class PdfImageGenerationMixin:
                 # reshaped page.  Stretching that candidate into A4 creates a misleading
                 # "successful" PDF with unreadable content; keep the failure visible and tell
                 # the user which class of model to switch to instead.
+                if instructions and redraw:
+                    redraw.discard_image()
                 page_record.status = "placeholder_pending"
                 page_record.placeholder = True
                 page_record.translated_image_path = str(
@@ -757,6 +775,10 @@ class PdfImageGenerationMixin:
             page_record.translated_image_path = ""
             page_record.error = last_error or "任务已停止，此页尚未生成结果。"
             return page_record
+
+        if instructions and redraw and last_image_bytes:
+            # An image came back and was not acceptable. Offering it again would only fail again.
+            redraw.discard_image()
 
         if source_type == _pit.SOURCE_TYPE_IMAGE:
             page_record.status = _pit.PDF_OUTPUT_STATE_FAILED

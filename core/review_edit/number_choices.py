@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
@@ -15,14 +16,15 @@ from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
+from core.review_edit import number_redraw
 from core.review_edit.store import task_dir, write_json
 
 _NAME = "scan-numbers.json"
 _lock = Lock()
-# Only a live runner can own a redraw. An interrupted confirmation stays retryable on disk.
-_active: set[tuple[str, str, int]] = set()
-# Why the last redraw of a page did not reach the translation. Kept until a new choice, or until the page image changes.
-_failures: dict[tuple[str, str, int], str] = {}
+# Only a live runner can own a redraw. The value is the failure recorded before the claim.
+_active: dict[tuple[str, str, int], str] = {}
+# Recorded when a redraw starts and replaced when it ends, so it is what a killed process leaves behind.
+_INTERRUPTED = "上次重新生成没有做完，软件中途退出了。译文没有改动。"
 
 
 class _Record(BaseModel):
@@ -80,6 +82,8 @@ class _Page(_Version):
     page: int = Field(gt=0)
     previous_image: str | None = None
     previous_version: _Version | None = None
+    # Why the last redraw did not reach the translation. A new choice or a new page image clears it.
+    failure: str | None = None
 
 
 def _version(page: dict) -> dict:
@@ -181,8 +185,6 @@ def save_numbers(task_id: str, pages: list[dict], *, replace_page: tuple[str, in
         data["pages"] = fresh
         _Snapshot.model_validate(data)
         write_json(path, data)
-        for key in [k for k in _failures if k[0] == task_id and replace_page in (None, k[1:])]:
-            del _failures[key]
 
 
 def _changed(page: dict) -> bool:
@@ -197,7 +199,7 @@ def _redraw_state(key: tuple[str, str, int], page: dict) -> str:
     if key in _active:
         return "redrawing"
     if _changed(page):
-        return "" if not page["confirmed"] else "failed" if key in _failures else "not_applied"
+        return "" if not page["confirmed"] else "failed" if page.get("failure") else "not_applied"
     # An unsure choice is reported by its own count, never as a failed check.
     return "unverified" if any(i.get("unverified") and (i.get("choice") or {}).get("kind") != "unsure"
                                for i in page["items"]) else ""
@@ -209,11 +211,12 @@ def _summary(task_id: str, page: dict) -> dict:
     pending = sum(not item.get("choice") for item in page["items"])
     unsure = sum((item.get("choice") or {}).get("kind") == "unsure" for item in page["items"])
     unverified = sum(bool(i.get("unverified")) for i in page["items"])
-    public = {k: v for k, v in page.items() if k != "previous_version"}
+    public = {k: v for k, v in page.items() if k not in {"previous_version", "failure"}}
     return {**public, "unverified": unverified, "applied": bool(page.get("applied")), "pages_to_redraw": int(_changed(page)),
             "pending": pending, "unsure": unsure, "needs_review": bool(pending or unsure or unverified),
             "changed": _changed(page), "redraw_state": state, "redrawing": state == "redrawing",
-            "redraw_error": _failures.get(key, "") if state == "failed" else ""}
+            "redraw_error": page["failure"] if state == "failed" else "",
+            "redraw_saved": _changed(page) and number_redraw.has_image(task_id, page)}
 
 
 def list_numbers(task_id: str) -> dict:
@@ -260,8 +263,8 @@ def choose_number(task_id: str, *, file: str, page: int, item_id: int, kind: str
             item["choice"] = choice
             entry["confirmed"] = False
             entry.pop("applied", None)
+            entry.pop("failure", None)
             write_json(task_dir(task_id) / _NAME, data)
-            _failures.pop((task_id, file, page), None)
         return _summary(task_id, entry)
 
 
@@ -287,8 +290,24 @@ class Redraw:
     def commit(self, image: str | None, readings: list[dict]) -> None:
         commit_redraw(self.task_id, self.snapshot, image, readings)
 
+    def has_image(self) -> bool:
+        return number_redraw.has_image(self.task_id, self.snapshot)
+
+    def generate_page(self, **_request: Any) -> bytes:
+        """Stand in for the image client with the image that was already paid for."""
+        return number_redraw.load_image(self.task_id, self.snapshot)
+
+    def keep_image(self, image: bytes) -> None:
+        number_redraw.keep_image(self.task_id, self.snapshot, image)
+
+    def discard_image(self) -> None:
+        number_redraw.discard_image(self.task_id, self.snapshot)
+
     def restore_callback(self):
         return partial(restore_numbers, self.task_id)
+
+    def changes(self) -> Changes:
+        return Changes(self.task_id)
 
 
 def claim_redraw(task_id: str, snapshot: dict) -> bool:
@@ -296,10 +315,14 @@ def claim_redraw(task_id: str, snapshot: dict) -> bool:
     with _lock:
         if key in _active:
             return False
-        entry = _page(_load(task_id), key[1], key[2])
+        data = _load(task_id)
+        entry = _page(data, key[1], key[2])
         if not entry["confirmed"] or entry["items"] != snapshot["items"] or not _changed(entry):
             return False
-        _active.add(key)
+        before = entry.get("failure") or ""
+        entry["failure"] = _INTERRUPTED
+        write_json(task_dir(task_id) / _NAME, data)
+        _active[key] = before
         return True
 
 
@@ -307,11 +330,23 @@ def release_redraw(task_id: str, snapshot: dict, error: str | None = None) -> No
     """End a claim. ``None`` means the redraw never started, so an earlier failure still stands."""
     key = (task_id, snapshot["file"], snapshot["page"])
     with _lock:
-        _active.discard(key)
-        if error:
-            _failures[key] = error
-        elif error is not None:
-            _failures.pop(key, None)
+        failure = _active.pop(key, "")
+        if error is not None:
+            failure = error
+        try:
+            data = _load(task_id)
+            entry = next((p for p in data["pages"] if (p["file"], p["page"]) == key[1:]), None)
+            if entry is None:
+                return
+            entry.pop("failure", None)
+            if failure and _changed(entry):
+                entry["failure"] = failure
+            write_json(task_dir(task_id) / _NAME, data)
+        except (OSError, ValueError) as exc:
+            # The record then keeps saying the redraw was interrupted, which is retryable too.
+            logger.warning(f"[PDF] 数字重画的结果没能记下：{exc!r}")
+        if error == "":
+            number_redraw.discard_image(task_id, snapshot)
 
 
 def commit_redraw(task_id: str, snapshot: dict, image: str | None, readings: list[dict]) -> None:
@@ -331,6 +366,7 @@ def commit_redraw(task_id: str, snapshot: dict, image: str | None, readings: lis
                 _set_current(item, reading["current"])
         entry["image"] = image
         entry["applied"] = True
+        entry.pop("failure", None)
         _Snapshot.model_validate(data)
         write_json(task_dir(task_id) / _NAME, data)
 
@@ -359,6 +395,67 @@ def restore_numbers(task_id: str, file: str, page: int, image: str | None) -> bo
             entry.update(previous, file=file, page=page, previous_version=current)
             _Snapshot.model_validate(data)
             write_json(task_dir(task_id) / _NAME, data)
-            _failures.pop((task_id, file, page), None)
             return True
         return False
+
+
+def settle_changes(task_id: str, *, only_dead: bool = False) -> bool:
+    """Finish what an earlier change left open: delete the backups of a committed one, undo any other.
+
+    Raises when a file cannot be put back yet; the journal then stays for the next try.
+    """
+    journal = number_redraw.Journal(task_dir(task_id))
+    with _lock:
+        journal.clean()
+        state = journal.read()
+        if state is None:
+            return False
+        if number_redraw.owner_alive(state):
+            if only_dead:
+                return False
+            if state["owner"][0] != os.getpid():
+                raise OSError("另一个软件进程正在修改这次任务的文件")
+        key, before = (state["file"], state["page"]), state["entry"]
+        data = _load(task_id)
+        now = next((p for p in data["pages"] if (p["file"], p["page"]) == key), None)
+        # With the image unchanged the record was never written, and may hold newer choices.
+        if (now or {}).get("image") != (before or {}).get("image"):
+            pages = [p for p in data["pages"] if p is not now] + ([before] if before else [])
+            data["pages"] = sorted(pages, key=lambda p: (p["file"], p["page"]))
+            _Snapshot.model_validate(data)
+            write_json(task_dir(task_id) / _NAME, data)
+        # The record goes first: choices made while a file is still locked are newer, and must survive the next try.
+        number_redraw.undo_files(state["files"])
+        journal.path.unlink(missing_ok=True)
+        return True
+
+
+@dataclass(frozen=True)
+class Changes:
+    """Several files and one page record, changed as one."""
+
+    task_id: str
+
+    def settle(self) -> None:
+        settle_changes(self.task_id)
+
+    def begin(self, file: str, page: int, backups: dict[Path, Path | None]) -> None:
+        with _lock:
+            entry = next((p for p in _load(self.task_id)["pages"] if (p["file"], p["page"]) == (file, page)), None)
+            number_redraw.Journal(task_dir(self.task_id)).write(backups, (file, page), entry)
+
+    def commit(self) -> None:
+        number_redraw.Journal(task_dir(self.task_id)).commit()
+
+
+def recover_interrupted() -> None:
+    """At start-up, undo the changes a killed process left half done. What cannot be undone yet waits for next time."""
+    if not is_enabled(SCAN_NUMBER_CONFIRM):
+        return
+    for journal in number_redraw.Journal.all():
+        task_id = journal.path.parent.name
+        try:
+            if settle_changes(task_id, only_dead=True):
+                logger.info(f"[PDF] 任务 {task_id} 上次没做完的数字重画已恢复到之前的样子")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logger.warning(f"[PDF] 任务 {task_id} 上次没做完的数字重画暂时恢复不了，下次启动再试：{exc!r}")

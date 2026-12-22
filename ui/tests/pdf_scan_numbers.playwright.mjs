@@ -379,6 +379,28 @@ try {
   await text("已选 1 / 3 处").waitFor();
   assert.equal(await tab.locator(".scan-panel input").inputValue(), "9.9");
   assert.equal(await badge.innerText(), "数字待确认 2 处 ›");
+  // The same late list after the dialog was closed must not bring the old count back.
+  await press("Escape");
+  await tab.locator(".modal").waitFor({ state: "detached" });
+  heldList = new Promise(resolve => { releaseList = resolve; });
+  const heldAgain = tab.waitForRequest("**/pdf-pages/numbers");
+  await refetch();
+  await heldAgain;
+  await badge.click();
+  await press("ArrowLeft");
+  await text("撤销选择").click();
+  await text("已选 0 / 3 处").waitFor();
+  await press("Escape");
+  await tab.locator(".modal").waitFor({ state: "detached" });
+  const late = tab.waitForResponse("**/pdf-pages/numbers");
+  heldList = undefined;
+  releaseList();
+  await late;
+  await tab.waitForTimeout(100);
+  assert.equal(await badge.innerText(), "数字待确认 3 处 ›");
+  await badge.click();
+  await press("1");
+  await text("已选 1 / 3 处").waitFor();
   // The last poll of a redraw fails to read the numbers. The panel must still learn the outcome.
   await tab.locator(".scan-tabs .btn").nth(1).click();
   for (const i of [2, 3]) {
@@ -392,6 +414,15 @@ try {
   await text("正在重新生成第 2 页").waitFor();
   unavailable = false;
   await text("第 2 页没有重新生成成功").waitFor();
+  await tab.getByText(/再次重新生成会按页计费/).waitFor();
+  assert.equal(await primary.innerText(), "重新生成");
+  // An image that was paid for but not delivered is offered without a second bill.
+  entry.redraw_saved = true;
+  await refetch();
+  await tab.getByText(/再试不会重复收取生图费用/).waitFor();
+  assert.equal(await primary.innerText(), "写进译文");
+  await tab.screenshot({ path: out+"/saved.png" });
+  delete entry.redraw_saved;
   await press("Escape");
   await tab.locator(".modal").waitFor({ state: "detached" });
   // A recorded change that never reached the page can still be applied after reopening.
