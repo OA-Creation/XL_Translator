@@ -27,14 +27,17 @@ type Numbers = {
   /** 确认过的数字现在到哪一步：正在重画、没重画成、还没写进译文、写进去了但没核对上。 */
   redraw_state?: "" | "redrawing" | "failed" | "not_applied" | "unverified";
   redraw_error?: string;
+  /** 这一页的新图已经生成过并存着，再试不用重新生成。 */
+  redraw_saved?: boolean;
   /** 软件重开过，这次任务已不能单独重画一页。 */
   redraw_unavailable?: boolean;
 };
 
 export const numberNotices = new WeakMap<PdfPagesSnapshot, string>();
 const pages = new WeakMap<PdfPage, Numbers>();
-/** 每份记录是什么时候开始取的：比刚保存的选择还早的，不能拿来覆盖面板。 */
-const requested = new WeakMap<Numbers, number>();
+/** 每一页最后一次保存的结果和时间。比它早发出的列表请求可能晚到，不能拿来盖掉刚选的。 */
+const saves = new Map<string, { at: number; entry: Numbers }>();
+const saveKey = (id: string, entry: Numbers) => JSON.stringify([id, entry.file, entry.page]);
 const endpoint = (id: string) => `/api/tasks/${id}/pdf-pages/numbers`;
 
 /** 返回 false：这次没取到，而上一份里有正在重画的页，要过一会儿再取一次才知道结果。 */
@@ -49,8 +52,8 @@ export async function loadNumbers(client: ApiClient, id: string, snapshot: PdfPa
     for (const entry of data.pages) {
       const page = files.get(entry.file)?.get(entry.page);
       if (!page || !entry.items.length) continue;
-      requested.set(entry, since);
-      pages.set(page, entry);
+      const saved = saves.get(saveKey(id, entry));
+      pages.set(page, saved && since < saved.at ? saved.entry : entry);
     }
     return true;
   } catch (error) {
@@ -109,7 +112,6 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
   let index = first >= 0 ? first : Math.max(0, data.items.findIndex(i => i.choice?.kind === "unsure"));
   let zoom = 300;
   let busy = false;
-  let savedAt = 0;
   const panel = el("aside", "scan-panel");
   const summary = el("div", "scan-summary");
   summary.setAttribute("aria-live", "polite");
@@ -182,12 +184,7 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
     let entry = pages.get(next);
     // 只有点了重新生成才知道这次任务还能不能重画，后台刷新不带这个结论，要留着。
     if (entry?.redraw_state === "not_applied" && data.redraw_unavailable) entry = { ...entry, redraw_unavailable: true };
-    // 保存还没返回，或这份记录是在保存之前取的：面板里的才是新的，表格也跟着用它。
-    if (entry && (busy || (requested.get(entry) ?? 0) < savedAt)) {
-      pages.set(next, data);
-      return false;
-    }
-    if (!entry || JSON.stringify(entry) === JSON.stringify(data)) return false;
+    if (!entry || busy || JSON.stringify(entry) === JSON.stringify(data)) return false;
     const redrawn = entry.image !== data.image;
     data = entry;
     index = Math.min(index, data.items.length - 1);
@@ -210,7 +207,7 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
       data = await api.request<Numbers>(endpoint(id) + (kind ? "/choose" : "/confirm"), {
         method: "POST", body: JSON.stringify(payload),
       });
-      savedAt = performance.now();
+      saves.set(saveKey(id, data), { at: performance.now(), entry: data });
       pages.set(page, data);
       const current = updated(data);
       if (current) pages.set(current, data);
@@ -293,7 +290,9 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
       choice && choice.kind !== "unsure" && current !== choice.value ? [current + " → " + choice.value] : []);
     const headline = el("strong");
     const hint = el("div");
-    const billed = t("只重新生成第 {0} 页，按页计费。当前译文将保留为「上一版」。", data.page);
+    const billed = data.redraw_saved ? t("新页图已经生成并保存，写进译文不再收取生图费用。当前译文将保留为「上一版」。")
+      : t("只重新生成第 {0} 页，按页计费。当前译文将保留为「上一版」。", data.page);
+    const again = data.redraw_saved ? t("写进译文") : t("重新生成");
     let label = changes.length && !pending ? t("确认本页并重新生成") : t("确认本页");
     let ready = !pending && !confirmed;
     if (redrawing) {
@@ -301,15 +300,16 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
       hint.textContent = t("完成后自动更新，可以先关闭窗口。");
     } else if (state === "failed") {
       headline.textContent = t("第 {0} 页没有重新生成成功", data.page);
-      hint.textContent = tx(redactedText(data.redraw_error, t("译文没有改动，你的选择已保留。"))) + " " + t("再次重新生成会按页计费。");
-      label = t("重新生成");
+      hint.textContent = tx(redactedText(data.redraw_error, t("译文没有改动，你的选择已保留。"))) + " "
+        + (data.redraw_saved ? t("新页图已经保存，再试不会重复收取生图费用。") : t("再次重新生成会按页计费。"));
+      label = again;
       ready = !pending;
     } else if (state === "not_applied") {
       headline.textContent = t("已记录 {0} 处改动，还没写进译文", changes.length);
       hint.textContent = data.redraw_unavailable
         ? t("软件重新打开后，这次任务不能单独重新生成一页。你的选择已保留。")
         : billed;
-      label = t("重新生成");
+      label = again;
       ready = !data.redraw_unavailable;
     } else {
       headline.textContent = pending ? t("还有 {0} 处待确认", pending) : changes.length

@@ -181,8 +181,13 @@ class PdfImageGenerationMixin:
             try:
                 if self._stopping_page_attempts():
                     break
-                self._record_api_call()
-                image_bytes = self._image_client.generate_page(
+                # A number redraw brings the image it already paid for.
+                client: Any = redraw if instructions and redraw and redraw.has_image() else self._image_client
+                if client is redraw:
+                    self._log("INFO", f"{self._page_log_prefix(page_record)}使用上次已经生成的页图，不再调用图像模型。")
+                else:
+                    self._record_api_call()
+                image_bytes = client.generate_page(
                     source_image_path=_pit.Path(page_record.source_image_path),
                     target_language=target_language,
                     target_lang_code=self._settings.pdf.target_lang,
@@ -192,6 +197,8 @@ class PdfImageGenerationMixin:
                 )
                 if instructions:
                     total_call_cap = 0
+                    if redraw and image_bytes and client is not redraw:
+                        redraw.keep_image(image_bytes)
             except Exception as exc:  # noqa: BLE001 - page/model classification.
                 if isinstance(exc, _pit.ImageModelUnavailableError) or _pit.is_model_unavailable_error(exc):
                     # 这条消息会直接当成任务的终止提示显示出来，所以在抛出时就
@@ -714,6 +721,8 @@ class PdfImageGenerationMixin:
                 # reshaped page.  Stretching that candidate into A4 creates a misleading
                 # "successful" PDF with unreadable content; keep the failure visible and tell
                 # the user which class of model to switch to instead.
+                if instructions and redraw:
+                    redraw.discard_image()
                 page_record.status = "placeholder_pending"
                 page_record.placeholder = True
                 page_record.translated_image_path = str(
@@ -757,6 +766,10 @@ class PdfImageGenerationMixin:
             page_record.translated_image_path = ""
             page_record.error = last_error or "任务已停止，此页尚未生成结果。"
             return page_record
+
+        if instructions and redraw and last_image_bytes:
+            # An image came back and was not acceptable. Offering it again would only fail again.
+            redraw.discard_image()
 
         if source_type == _pit.SOURCE_TYPE_IMAGE:
             page_record.status = _pit.PDF_OUTPUT_STATE_FAILED

@@ -36,6 +36,7 @@ from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf.review_edit import pdf_ledger
 from core.review_edit import store
+from core.review_edit.number_choices import settle_changes
 from core.review_edit.ledger import file_key as make_file_key
 from core.formats.pdf.review_edit.pdf_ledger import (
     PDF_FLOW,
@@ -1668,6 +1669,11 @@ def _rewrite_locked(
     if not any(plan.pending for plan in plans):
         raise RewriteError("还没有改过译文。")
 
+    try:
+        # An unfinished undo of a number redraw would later overwrite the files written here.
+        settle_changes(task_id)
+    except (OSError, ValueError) as exc:
+        raise RewriteError("上次没写完的文件还没恢复，可能正被其他程序打开。请关闭输出的 PDF 后再试。") from exc
     _validate_dirty_files(task_id, plans, replay)
     _check_stop(stop_requested)
 
