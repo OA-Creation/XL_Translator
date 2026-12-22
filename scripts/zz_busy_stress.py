@@ -35,10 +35,12 @@ actions = {
  "启动自检": S.recover_settings_file_if_needed,
  "健康检查": lambda: http(client.get("/api/data/health")),
  "导入": lambda: http(client.post("/api/model-config/import", json=doc)),
+ "导入含密钥": lambda: S.save_settings(loaded.model_copy(deep=True), imported_key_updates={"openai": "sk-new"}),
  "存密钥": lambda: http(client.put("/api/keys/openai", json={"api_key": "sk-new"})),
 }
 def one(path, share, seconds, name):
     S.SETTINGS_PATH.write_bytes(good); S.KEYS_PATH.write_bytes(good_keys); busy_files._read_gave_up.clear()
+    S.key_origins_path().unlink(missing_ok=True)
     h = grab(path, share); held = threading.Event()
     t = threading.Thread(target=lambda: (held.wait(seconds), release(h))); t.start()
     t0 = time.monotonic()
@@ -46,11 +48,14 @@ def one(path, share, seconds, name):
     except (S.SettingsSchemaError, S.DataFileBusyError) as e: r = type(e).__name__
     took = time.monotonic() - t0; held.set() if seconds > 60 else None; t.join()
     keys = S.load_keys(); left = [p.name for p in S.APP_DATA_DIR.iterdir() if p.suffix in (".tmp", ".rollback")]
-    saved = name == "存密钥" and r == 200
+    # 设置读得到但换不了名：密钥先存、设置后存，密钥已存进去而设置报 409（main 原有）。
+    known = name == "存密钥" and path == S.SETTINGS_PATH and share == 1
+    saved = (name == "存密钥" and (r == 200 or known)) or (name == "导入含密钥" and r is None)
+    ok_origin = S.load_imported_key_scopes() == ({"openai"} if name == "导入含密钥" and saved else set())
     ok = (S.load_settings().custom_prompt == "mine" and keys == {"deepseek": "sk-old", **({"openai": "sk-new"} if saved else {})}
-          and not (S.APP_DATA_DIR / "backups").exists() and not left and r != 500)
+          and not (S.APP_DATA_DIR / "backups").exists() and not left and r != 500 and ok_origin)
     if seconds == 0.5: ok = ok and r in (None, False, 200)
-    check(f"{path.name} share={share} 占用{seconds}秒 {name}", ok, f"结果={r} 用时={took:.2f}s")
+    check(f"{path.name} share={share} 占用{seconds}秒 {name}", ok, f"结果={r} 用时={took:.2f}s" + ("" if ok else f" 密钥={sorted(keys)} 残留={left}"))
 part = sys.argv[1]
 print("== 逐项占用")
 for path in (S.SETTINGS_PATH, S.KEYS_PATH):
