@@ -22,6 +22,7 @@ from api.task_manager import (
 )
 from core import maintenance, startup_imports, subscription_proxy, tm_manager
 from core.task_history import TaskHistoryError
+from core.review_edit.number_choices import recover_interrupted
 from core.model_auto_upgrade import auto_upgrade_models_on_startup
 from core import startup_timing
 from settings import (
@@ -159,6 +160,8 @@ def create_app(
             await run_in_threadpool(recover_settings_file_if_needed)
         except Exception as exc:  # noqa: BLE001 - never block startup on this
             logger.warning(f"启动时的设置文件自检失败：{exc}")
+        # 文件正被占用时要等一会儿再试，不能让窗口跟着等。
+        threading.Thread(target=recover_interrupted, name="number-redraw-recovery", daemon=True).start()
         # 表格库、文档库、图像库和各类翻译流程没在启动时加载（窗口要等引擎就绪才出现），
         # 这里等首屏的几个请求过去后在后台加载，第一个任务不用再等（工作包 1.9）。
         startup_imports.start_background_warm_up()

@@ -15,7 +15,7 @@ from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
 from core.review_edit import number_choices
 from api.surfaces import get_surface
 from api.surfaces.base import scan_with_budget
-from api.task_contracts import TaskInputError
+from api.task_contracts import TaskInputError, TaskNotFoundError
 from api.task_manager import (
     TaskOptions,
 )
@@ -350,7 +350,23 @@ def register(app: FastAPI) -> None:
         @app.post("/api/tasks/{task_id}/pdf-pages/numbers/confirm")
         def confirm_pdf_numbers(task_id: str, request: PdfPageActionRequest) -> dict[str, Any]:
             try:
-                return number_choices.confirm_page(task_id, file=request.file, page=request.page)
+                result = number_choices.confirm_page(task_id, file=request.file, page=request.page)
+                manager = getattr(app.state, "task_manager", None)
+                if manager is None or not result["changed"] or not number_choices.claim_redraw(task_id, result):
+                    return result
+                try:
+                    manager.request_pdf_page_action(
+                        task_id, action="regenerate", relative_path=request.file, page_number=request.page,
+                        number_redraw=number_choices.Redraw(task_id, result),
+                    )
+                except TaskNotFoundError:
+                    # History survives restart, but there is no runner to reserve a model or rebuild the PDF.
+                    number_choices.release_redraw(task_id, result)
+                    return {**result, "redrawing": False, "redraw_unavailable": True}
+                except Exception:
+                    number_choices.release_redraw(task_id, result)
+                    raise
+                return {**result, "redraw_state": "redrawing", "redraw_error": "", "redrawing": True}
             except OSError as exc:
                 logger.warning(f"数字确认记录读写失败：{exc!r}")
                 raise HTTPException(503, "数字确认记录暂时无法读写，请稍后重试。") from exc

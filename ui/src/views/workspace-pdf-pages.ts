@@ -1540,13 +1540,11 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
   const findFilter = () => findTable()?.closest(".pdf-review-card")?.querySelector<HTMLInputElement>(".onlybad input");
   const findRow = () => findTable()?.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
   const openerSelector = fromBadge ? ".scan-badge" : ".scan-compare";
-  const opener = findRow()?.querySelector<HTMLElement>(openerSelector);
   let returnedTo: HTMLElement | undefined;
-  function restoreReviewFocus() {
-    const row = findRow();
+  function restoreReviewFocus(row = findRow(), selector = openerSelector) {
     const table = findTable();
     if (table) table.tabIndex = -1;
-    const candidates = [opener, row?.querySelector<HTMLElement>(openerSelector),
+    const candidates = [row?.querySelector<HTMLElement>(selector),
       row?.querySelector<HTMLElement>(".scan-compare"), table];
     for (const target of candidates) {
       if (!target?.isConnected || !target.getClientRects().length || getComputedStyle(target).visibility !== "visible") continue;
@@ -1560,16 +1558,24 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
   const numbers = numberPanel(page, taskId, getClient, entry => {
     const local = stateOf(surface).task;
     if (local?.task.task_id !== taskId) return;
+    if (entry.redraw_state === "redrawing") {
+      watchedReruns.set(taskId, { relativePath: entry.file, pageNumber: entry.page, since: performance.now() });
+      void fetchPdfPagesSnapshot(surface, taskId, { silent: true });
+    }
     const current = local.pdfPagesSnapshot?.files.find(f => f.relative_path === entry.file)
       ?.pages.find(p => p.page_number === entry.page);
     queueMicrotask(() => {
-      // Esc can precede the save response. Only restore the control that
-      // actually held focus immediately before this render detached it.
+      // Esc can precede the save response, and the user may already have tabbed
+      // on. Restore whatever held focus immediately before this render detached it.
       const active = document.activeElement;
       const onFilter = active === findFilter();
+      // The same snapshot is rendered again, so rows keep their index.
+      const rowIndex = findTable()?.contains(active) ? active?.closest("tr")?.rowIndex : undefined;
+      const selector = [".grp", ".scan-badge", ".scan-compare", "td:last-child .btn"].find(s => active?.matches(s));
       rerender(surface);
       if (active?.isConnected || document.activeElement !== document.body) return;
-      if (active === returnedTo) restoreReviewFocus();
+      if (rowIndex !== undefined && selector) restoreReviewFocus(findTable()?.rows[rowIndex], selector);
+      else if (active === returnedTo) restoreReviewFocus();
       else if (onFilter) findFilter()?.focus();
     });
     return current;
@@ -1673,8 +1679,9 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
       sourceCol.setLoading();
       void load("source", true, sourceCol);
     }
+    const redrawn = numbers?.refresh(next);
     const translatedChanged = next.has_translated_image
-      && (!seen.has_translated_image || next.attempts !== seen.attempts);
+      && (!seen.has_translated_image || next.attempts !== seen.attempts || redrawn);
     if (translatedChanged && shown === "translated") {
       translatedCol.setLoading();
       void load("translated", true, translatedCol);
@@ -1842,7 +1849,7 @@ async function loadPdfPagesSnapshot(surface: Surface, taskId: string, options?: 
     const c = await getClient();
     const requestedAt = performance.now();
     const snapshot = await c.getPdfPages(taskId);
-    await loadNumbers(c, taskId, snapshot);
+    const numbersLoaded = await loadNumbers(c, taskId, snapshot, local.pdfPagesSnapshot);
     if (st.task !== local) return false;
     local.pdfPagesSnapshot = snapshot;
     notifyPdfSnapshotWatchers(taskId, snapshot);
@@ -1860,6 +1867,8 @@ async function loadPdfPagesSnapshot(surface: Surface, taskId: string, options?: 
     // 单页重生成跑在终态任务上，SSE 那时已经收摊了；接管一个正在重生成的任务
     // （切回页面、重开程序）也要能自己接上进度，所以起点放在这里而不是发起处。
     if (snapshot.rerun?.active) startPdfRerunTicker(surface, taskId);
+    // 重画已经结束，但数字记录没取到：没有别的事件会再触发刷新，这里自己补取。
+    else if (!numbersLoaded && st.renderer) schedulePdfSnapshotRefresh(surface, taskId);
     rerender(surface);
     return true;
   } catch (error) {

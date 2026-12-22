@@ -99,6 +99,11 @@ def main(argv: list[str]) -> int:
         print("通过：没有改到业务代码文件。")
         return 0
     now = _errors(os.getcwd(), now_files)
+    total_now = sum(len(now.get(path, [])) for path in now_files)
+    if not total_now:
+        # 0 处不可能比基线多，不用再查一遍基线：基线里很慢的旧文件会让 CI 超时。
+        print(f"通过：改过的 {len(now_files)} 个文件里没有类型错误。")
+        return 0
     with tempfile.TemporaryDirectory() as tmp:
         worktree = os.path.join(tmp, "base")
         _git("worktree", "add", "--detach", worktree, base)
@@ -107,7 +112,6 @@ def main(argv: list[str]) -> int:
         finally:
             _git("worktree", "remove", "--force", worktree)
     # 比的是这批文件的总数：把代码从一个文件搬到新文件（含 git mv 重命名）时，带过去的老错误不算新增。
-    total_now = sum(len(now.get(path, [])) for path in now_files)
     total_before = sum(len(before.get(path, [])) for path in before_files)
     if total_now > total_before:
         print(f"改过的 {len(now_files)} 个文件里，类型错误从 {total_before} 处变成 {total_now} 处：")

@@ -64,6 +64,9 @@ let confirms = 0;
 let delayedChoice;
 let unavailable = false;
 let recovery = [];
+let others = [];
+let redraws = false;
+let heldList;
 const storageError = "数字确认记录暂时无法读写，请稍后重试。";
 try {
   await tab.route("**/health", route => route.fulfill({ json: {} }));
@@ -73,8 +76,13 @@ try {
     if (url.pathname.endsWith("/image")) return route.fulfill({ contentType: "image/svg+xml", body: sheet(url.searchParams.get("kind")==="source") });
     if (url.pathname.endsWith("/pdf-pages")) return route.fulfill({ json: snapshot });
     if (unavailable) return route.fulfill({ status: 503, json: { detail: storageError } });
+    if (url.pathname.endsWith("/numbers") && heldList) {
+      const stale = structuredClone({ enabled, pages: [entry], recovery });
+      await heldList;
+      return route.fulfill({ json: stale });
+    }
     if (url.pathname.endsWith("/numbers")) return enabled
-      ? route.fulfill({ json: { enabled, pages: [entry], recovery } })
+      ? route.fulfill({ json: { enabled, pages: [entry, ...others], recovery } })
       : route.fulfill({ status: 404, json: { detail: "Not Found" } });
     const body = route.request().postDataJSON();
     assert.equal(body.file, file);
@@ -91,6 +99,10 @@ try {
       assert.equal(entry.pending, 0);
       confirms++;
       entry.confirmed = true;
+      if (redraws) {
+        Object.assign(entry, { redraw_state: "redrawing", redrawing: true, redraw_error: "" });
+        snapshot.rerun = { active: true, relative_path: file, page_number: 2, error: "" };
+      }
     }
     return route.fulfill({ json: entry });
   });
@@ -253,6 +265,175 @@ try {
     assert.ok(await (moveAway ? filter : badge).evaluate(focused), "late choice response");
     delayedChoice = undefined;
   }
+  // Keyboard moves made while the response is held must survive the rebuild.
+  const lost = [];
+  const rows = tab.locator("[data-scan-page]");
+  const groups = tab.locator(".grp");
+  const editText = tab.getByRole("button", { name: "改文字" });
+  await tab.route("**/api/tasks/demo/review-edit/summary", route => route.fulfill({ json: { available: true } }));
+  for (const [tabs, target, { key = "Tab", multi, inplace } = {}] of [
+    [1, rows.nth(0).locator(".scan-compare")], [2, rows.nth(1).locator(".scan-badge")],
+    [1, groups.nth(0), { key: "Shift+Tab", multi: true }], [2, groups.nth(1), { multi: true }],
+    [2, editText, { inplace: true }],
+  ]) {
+    resetChoices();
+    others = multi || inplace ? [] : [{ ...structuredClone(entry), page: 4 }];
+    if (multi) snapshot.files.push({ ...snapshot.files[0], name: "other.pdf", relative_path: "other.pdf" });
+    const plain = snapshot.files[0].pages[2];
+    if (inplace) snapshot.files[0].pages[2] = { ...plain, inplace_status: "done", inplace_review: 1 };
+    await render();
+    if (inplace) await editText.waitFor();
+    let release;
+    delayedChoice = new Promise(resolve => { release = resolve; });
+    await badge.first().click();
+    const request = tab.waitForRequest("**/numbers/choose");
+    await press("1");
+    await request;
+    await press("Escape");
+    await tab.locator(".modal").waitFor({ state: "detached" });
+    assert.ok(await badge.first().evaluate(focused));
+    for (let i = 0; i < tabs; i++) await press(key);
+    assert.ok(await target.evaluate(focused), `before the response, ${key} x${tabs}`);
+    release();
+    await tab.getByText(/数字待确认 2 处/).waitFor();
+    if (!await target.evaluate(focused))
+      lost.push(`${key} x${tabs}${multi ? " multi" : ""}${inplace ? " inplace" : ""}: focus on ${await tab.evaluate(() => document.activeElement.tagName)}`);
+    delayedChoice = undefined;
+    if (multi) snapshot.files.pop();
+    snapshot.files[0].pages[2] = plain;
+  }
+  assert.deepEqual(lost, []);
+
+  // Redrawing, failed and unverified must be told apart, without reopening the dialog.
+  others = [];
+  resetChoices();
+  redraws = true;
+  let images = 0;
+  tab.on("request", request => { if (request.url().includes("kind=translated")) images++; });
+  const settle = async (state, error = "") => {
+    Object.assign(entry, { redraw_state: state, redrawing: false, redraw_error: error });
+    snapshot.rerun = { active: false, error };
+    await tab.waitForResponse("**/pdf-pages/numbers");
+  };
+  const primary = tab.locator(".macts .pri");
+  await render();
+  await badge.click();
+  for (const [i, key] of ["2", "1", "1"].entries()) {
+    await press(key);
+    await text(`已选 ${i+1} / 3 处`).waitFor();
+  }
+  await text("本页有 1 处改动").waitFor();
+  await primary.click();
+  await text("正在重新生成第 2 页").waitFor();
+  assert.ok(await primary.isDisabled());
+  assert.equal(await tab.locator(".scan-option:enabled, .scan-panel input:enabled").count(), 0);
+  assert.equal(await badge.count(), 0);
+  await settle("failed", "译图中的数字与确认的读法不一致，已保留上一版译文。");
+  await text("第 2 页没有重新生成成功").waitFor();
+  await tab.getByText(/译图中的数字与确认的读法不一致/).first().waitFor();
+  assert.equal(await badge.innerText(), "数字没写进译文 ›");
+  assert.ok(await primary.isEnabled());
+  assert.equal(await tab.locator(".scan-option:enabled").count(), 2);
+  await tab.screenshot({ path: out+"/failed.png" });
+  const before = images;
+  await primary.click();
+  await text("正在重新生成第 2 页").waitFor();
+  entry.items[0].alternatives = ["V-028"];
+  entry.items[0].current = "V-023";
+  entry.items[0].unverified = true;
+  entry.image = "b".repeat(64);
+  await settle("unverified");
+  await text("有 1 处没能自动核对").waitFor();
+  assert.equal(await badge.innerText(), "数字没核验 1 处 ›");
+  assert.match(await tab.locator(".scan-tabs .btn").first().innerText(), /^!/);
+  assert.ok(await primary.isDisabled());
+  await tab.waitForFunction(() => document.querySelectorAll(".pdf-compare-imgwrap > svg").length === 2);
+  assert.equal(images, before + 1, "the new page image is loaded once");
+  await tab.locator(".scan-tabs .btn").first().click();
+  await tab.getByText(/这一处重画后没能自动核对/).waitFor();
+  await tab.screenshot({ path: out+"/unverified.png" });
+  await press("Escape");
+  await tab.locator(".modal").waitFor({ state: "detached" });
+  // A list requested before a choice may arrive after it. It must not undo the choice or the typing.
+  const refetch = () => tab.evaluate(async () => {
+    const { fetchPdfPagesSnapshot } = await import("/src/views/workspace-pdf-pages.ts");
+    void fetchPdfPagesSnapshot("pdf", "demo");
+  });
+  resetChoices();
+  Object.assign(entry, { redraw_state: "" });
+  await render();
+  await badge.click();
+  let releaseList;
+  heldList = new Promise(resolve => { releaseList = resolve; });
+  const held = tab.waitForRequest("**/pdf-pages/numbers");
+  await refetch();
+  await held;
+  await press("1");
+  await text("已选 1 / 3 处").waitFor();
+  await tab.locator(".scan-panel input").fill("9.9");
+  const arrived = tab.waitForResponse("**/pdf-pages/numbers");
+  heldList = undefined;
+  releaseList();
+  await arrived;
+  await tab.waitForTimeout(100);
+  await text("已选 1 / 3 处").waitFor();
+  assert.equal(await tab.locator(".scan-panel input").inputValue(), "9.9");
+  assert.equal(await badge.innerText(), "数字待确认 2 处 ›");
+  // The same late list after the dialog was closed must not bring the old count back.
+  await press("Escape");
+  await tab.locator(".modal").waitFor({ state: "detached" });
+  heldList = new Promise(resolve => { releaseList = resolve; });
+  const heldAgain = tab.waitForRequest("**/pdf-pages/numbers");
+  await refetch();
+  await heldAgain;
+  await badge.click();
+  await press("ArrowLeft");
+  await text("撤销选择").click();
+  await text("已选 0 / 3 处").waitFor();
+  await press("Escape");
+  await tab.locator(".modal").waitFor({ state: "detached" });
+  const late = tab.waitForResponse("**/pdf-pages/numbers");
+  heldList = undefined;
+  releaseList();
+  await late;
+  await tab.waitForTimeout(100);
+  assert.equal(await badge.innerText(), "数字待确认 3 处 ›");
+  await badge.click();
+  await press("1");
+  await text("已选 1 / 3 处").waitFor();
+  // The last poll of a redraw fails to read the numbers. The panel must still learn the outcome.
+  await tab.locator(".scan-tabs .btn").nth(1).click();
+  for (const i of [2, 3]) {
+    await press("1");
+    await text(`已选 ${i} / 3 处`).waitFor();
+  }
+  await primary.click();
+  await text("正在重新生成第 2 页").waitFor();
+  unavailable = true;
+  await settle("failed", "数字未能写入，已保留上一版译文。");
+  await text("正在重新生成第 2 页").waitFor();
+  unavailable = false;
+  await text("第 2 页没有重新生成成功").waitFor();
+  await tab.getByText(/再次重新生成会按页计费/).waitFor();
+  assert.equal(await primary.innerText(), "重新生成");
+  // An image that was paid for but not delivered is offered without a second bill.
+  entry.redraw_saved = true;
+  await refetch();
+  await tab.getByText(/再试不会重复收取生图费用/).waitFor();
+  assert.equal(await primary.innerText(), "写进译文");
+  await tab.screenshot({ path: out+"/saved.png" });
+  delete entry.redraw_saved;
+  await press("Escape");
+  await tab.locator(".modal").waitFor({ state: "detached" });
+  // A recorded change that never reached the page can still be applied after reopening.
+  Object.assign(entry, { redraw_state: "not_applied" });
+  entry.items[0].choice = { kind: "pick", value: "V-028" };
+  entry.items[0].unverified = false;
+  await render();
+  assert.equal(await badge.innerText(), "数字改动待写入 ›");
+  await badge.click();
+  await text("已记录 1 处改动，还没写进译文").waitFor();
+  assert.ok(await primary.isEnabled());
   assert.deepEqual(errors, []);
   console.log("PDF number review passed");
 } finally {

@@ -60,3 +60,15 @@ def test_deleting_dirty_file_does_not_offset_new_type_error(tmp_path: Path, monk
     out = capsys.readouterr().out
     assert "从 0 处变成 1 处" in out
     assert "core/other.py" in out
+
+
+def test_clean_files_pass_without_checking_the_base(tmp_path: Path, monkeypatch) -> None:
+    repo, base = _init_repo(tmp_path, {"core/legacy.py": _TYPE_ERR})
+    (repo / "core" / "legacy.py").write_text(_CLEAN, encoding="utf-8")
+    monkeypatch.chdir(repo)
+    roots: list[str] = []
+    errors = cte._errors
+    monkeypatch.setattr(cte, "_errors", lambda root, files: roots.append(root) or errors(root, files))
+
+    assert cte.main(["check_type_errors.py", base]) == 0
+    assert roots == [str(repo)]
