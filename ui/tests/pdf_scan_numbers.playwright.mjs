@@ -257,10 +257,21 @@ try {
   // Keyboard moves made while the response is held must survive the rebuild.
   const lost = [];
   const rows = tab.locator("[data-scan-page]");
-  for (const [tabs, target] of [[1, rows.nth(0).locator(".scan-compare")], [2, rows.nth(1).locator(".scan-badge")]]) {
+  const groups = tab.locator(".grp");
+  const editText = tab.getByRole("button", { name: "改文字" });
+  await tab.route("**/api/tasks/demo/review-edit/summary", route => route.fulfill({ json: { available: true } }));
+  for (const [tabs, target, { key = "Tab", multi, inplace } = {}] of [
+    [1, rows.nth(0).locator(".scan-compare")], [2, rows.nth(1).locator(".scan-badge")],
+    [1, groups.nth(0), { key: "Shift+Tab", multi: true }], [2, groups.nth(1), { multi: true }],
+    [2, editText, { inplace: true }],
+  ]) {
     resetChoices();
-    others = [{ ...structuredClone(entry), page: 4 }];
+    others = multi || inplace ? [] : [{ ...structuredClone(entry), page: 4 }];
+    if (multi) snapshot.files.push({ ...snapshot.files[0], name: "other.pdf", relative_path: "other.pdf" });
+    const plain = snapshot.files[0].pages[2];
+    if (inplace) snapshot.files[0].pages[2] = { ...plain, inplace_status: "done", inplace_review: 1 };
     await render();
+    if (inplace) await editText.waitFor();
     let release;
     delayedChoice = new Promise(resolve => { release = resolve; });
     await badge.first().click();
@@ -270,13 +281,15 @@ try {
     await press("Escape");
     await tab.locator(".modal").waitFor({ state: "detached" });
     assert.ok(await badge.first().evaluate(focused));
-    for (let i = 0; i < tabs; i++) await press("Tab");
-    assert.ok(await target.evaluate(focused), `before the response, Tab x${tabs}`);
+    for (let i = 0; i < tabs; i++) await press(key);
+    assert.ok(await target.evaluate(focused), `before the response, ${key} x${tabs}`);
     release();
     await tab.getByText(/数字待确认 2 处/).waitFor();
     if (!await target.evaluate(focused))
-      lost.push(`Tab x${tabs}: focus on ${await tab.evaluate(() => document.activeElement.tagName)}`);
+      lost.push(`${key} x${tabs}${multi ? " multi" : ""}${inplace ? " inplace" : ""}: focus on ${await tab.evaluate(() => document.activeElement.tagName)}`);
     delayedChoice = undefined;
+    if (multi) snapshot.files.pop();
+    snapshot.files[0].pages[2] = plain;
   }
   assert.deepEqual(lost, []);
   assert.deepEqual(errors, []);

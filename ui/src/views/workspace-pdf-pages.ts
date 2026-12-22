@@ -1538,11 +1538,10 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
   const task = stateOf(surface).task;
   const findTable = () => task && reviewTables.get(task);
   const findFilter = () => findTable()?.closest(".pdf-review-card")?.querySelector<HTMLInputElement>(".onlybad input");
-  const findRow = (rowKey = key) => findTable()?.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(rowKey)}"]`);
+  const findRow = () => findTable()?.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
   const openerSelector = fromBadge ? ".scan-badge" : ".scan-compare";
   let returnedTo: HTMLElement | undefined;
-  function restoreReviewFocus(rowKey = key, selector = openerSelector) {
-    const row = findRow(rowKey);
+  function restoreReviewFocus(row = findRow(), selector = openerSelector) {
     const table = findTable();
     if (table) table.tabIndex = -1;
     const candidates = [row?.querySelector<HTMLElement>(selector),
@@ -1566,11 +1565,12 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
       // on. Restore whatever held focus immediately before this render detached it.
       const active = document.activeElement;
       const onFilter = active === findFilter();
-      const rowKey = active?.closest<HTMLElement>("[data-scan-page]")?.dataset.scanPage;
-      const selector = [".scan-badge", ".scan-compare"].find(s => active?.matches(s));
+      // The same snapshot is rendered again, so rows keep their index.
+      const rowIndex = findTable()?.contains(active) ? active?.closest("tr")?.rowIndex : undefined;
+      const selector = [".grp", ".scan-badge", ".scan-compare", "td:last-child .btn"].find(s => active?.matches(s));
       rerender(surface);
       if (active?.isConnected || document.activeElement !== document.body) return;
-      if (rowKey && selector) restoreReviewFocus(rowKey, selector);
+      if (rowIndex !== undefined && selector) restoreReviewFocus(findTable()?.rows[rowIndex], selector);
       else if (active === returnedTo) restoreReviewFocus();
       else if (onFilter) findFilter()?.focus();
     });
