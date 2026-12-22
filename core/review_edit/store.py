@@ -210,6 +210,19 @@ def previous_copy(task_id: str, file_key: str, output: Path) -> Path | None:
     return target if target.is_file() else None
 
 
+def forget_previous(task_id: str, file_key: str, output: Path) -> None:
+    if held := previous_copy(task_id, file_key, output):
+        try:
+            held.unlink()
+        except OSError as exc:
+            logger.warning(f"[复核译文] 旧备份没能删除：{held}：{exc!r}")
+
+
+def rebuilt(task_id: str, output: Path) -> None:
+    """双语对照版重新生成好了：不再欠用户这一份（见 ``pdf_rewrite._refresh_bilingual_outputs``）。"""
+    forget_previous(task_id, str(output), output)
+
+
 def remove_task(task_id: str) -> None:
     try:
         directory = task_dir(task_id)

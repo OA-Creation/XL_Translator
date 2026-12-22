@@ -203,7 +203,7 @@ def attach_marks(job: FileJob) -> None:
             candidate = unmask_protected(entry[1], masks) if masks else entry[1]
         if candidate is not None and strip_marks(candidate).strip() == unit.translation:
             unit.marked_translation = candidate.strip()
-        else:
+        elif job.sent[unit.id] not in job.local_marks_only:
             masks = job.masks.get(unit.id, [])
             if source.protected and not masks:
                 logger.info(f"[{shell.label or '扩展'}] 段内格式：受保护片段无法遮住，跳过补标记请求")

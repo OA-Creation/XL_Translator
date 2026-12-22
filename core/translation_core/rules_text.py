@@ -537,7 +537,7 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
                 return False
         return True
 
-    fixed = retry_target_language(source, target, translate=translate, validate=validate)
+    fixed = retry_target_language(source, target, translate=translate, validate=validate, protected=protected)
     if fixed and trial is not None and job.mark_engine is not None:
         job.mark_engine.marked_translations.update(trial.marked_translations)
         job.mark_engine.partial_translations.pop(source, None)
@@ -551,7 +551,6 @@ def retry_wrong_language(job: FileJob) -> None:
     excluded = {*job.reasons, *job.review_accepted, *job.review_drafts, *job.unfinished}
     if job.session is not None:
         excluded.update(job.session.not_applied_texts())
-    rejected: set[str] = set()
     for source in job.remaining:
         if source in excluded or job.origins.get(source) != "model":
             continue
@@ -565,14 +564,7 @@ def retry_wrong_language(job: FileJob) -> None:
             reason = "译文不是目标语言，未获得通过检查的新译文"
             job.add_reason(source, reason)
             job.review_drafts[source] = reason
-            rejected.add(source)
-
-    # Mark placement can send the unmasked original and draft to chat. A
-    # rejected retry is terminal for every unit sharing that source.
-    if rejected:
-        for unit_id in list(job.marked):
-            if job.sent.get(unit_id) in rejected:
-                del job.marked[unit_id]
+            job.local_marks_only.add(source)
 
 
 def typography(job: FileJob) -> None:

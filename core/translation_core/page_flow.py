@@ -18,6 +18,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.length_anomaly import length_anomaly
 from core.translation_core import resume_ledger
 from core.translation_core.hooks import PAGE_POSITION_ORDER, DedupScope, Position
 from core.translation_core.page_job import PageJob, prepare_page_terms
@@ -52,6 +53,7 @@ class _PageReplayTranslate:
         self.takes_extra_check = takes_extra_check(inner)
         self.resends_unchanged = supports_resend_unchanged(inner)
         self.takes_review_contexts = takes_review_contexts(inner)
+        self._should_stop = getattr(inner, "should_stop", None)
 
     def __call__(self, texts: list[str], system_prompt: str, **extra: Any) -> Any:
         from core.text_translation_service import TranslationResults
@@ -83,6 +85,11 @@ class _PageReplayTranslate:
             review_accepted.update(getattr(raw, "review_accepted", None) or {})
             rejected.update(getattr(raw, "rejected", None) or {})
             drafts.update(getattr(raw, "drafts", None) or {})
+            if self._writer is not None:
+                stopped = self._should_stop is not None and self._should_stop()
+                # 停止后交回的长度异常译文可能还没复查过，也没有标记：续译时一样重新问、照常复查。
+                unreviewed = [t for t, value in dict(raw).items() if stopped and length_anomaly(t, value)]
+                self._writer.hold(self._fp, [*drafts, *review_accepted, *unreviewed])
             for text, value in dict(raw).items():
                 out[text] = value
                 if (
@@ -230,6 +237,10 @@ class PageCoreFlow:
                 file_label = str(job.resume_file or job.memory_file or "")
                 if file_label:
                     job.resume_writer.file(file_label, len(inputs))
+
+            if job.resume_writer is not None and job.resume_replay is not None:
+                # 上次带过复查标记的句子接着记下：这次又中断时，下一次照样知道要重新问。
+                job.resume_writer.hold(fp, [text for text in inputs if (fp, text) in job.resume_replay.held])
 
             # 续译定稿直接命中，跳过模型请求（零重复扣费）
             resumed_finals: dict[str, str] = {}

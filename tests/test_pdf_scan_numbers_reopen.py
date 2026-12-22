@@ -181,7 +181,7 @@ def test_a_text_rewrite_and_a_reopened_redraw_exclude_each_other(completed, rest
             pass
         with pytest.raises(TaskConflictError):
             api.post(URL + "/numbers/confirm", json=PAGE)
-        pdf_reopen.update(TASK, pdf_reopen.take(TASK), lambda held: setattr(held._prepared_files[0].record.pages[0], "inplace_written", 7))
+        pdf_reopen.update(TASK, pdf_reopen.load(TASK), lambda held: setattr(held._prepared_files[0].record.pages[0], "inplace_written", 7))
     confirm(api, manager, images)
     assert manager._tasks[TASK].runner._prepared_files[0].record.pages[0].inplace_written == 7
     assert FILE in [f["relative_path"] for f in api.get(URL).json()["files"]]
@@ -367,7 +367,7 @@ def test_annotations_made_between_two_redraws_are_kept(completed, restart):
 def test_annotations_survive_a_confirm_only_text_rewrite(completed, restart):
     _, _, images, record = completed
     edited = annotate(record.translated_pdf_path)
-    pdf_reopen.update(TASK, pdf_reopen.take(TASK), lambda held: None)
+    pdf_reopen.update(TASK, pdf_reopen.load(TASK), lambda held: None)
     api, manager = restart()
     choose(api)
     confirm(api, manager, images)

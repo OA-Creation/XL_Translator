@@ -315,7 +315,10 @@ def _retry_sentence(job: TaskJob, source: str) -> str | None:
             return False
         return all(hit.applied(value, target) is True for hit in hits)
 
-    return retry_target_language(source, target, translate=translate, validate=validate)
+    return retry_target_language(
+        source, target, translate=translate, validate=validate,
+        protected=rules.protected_fragments(source) if rules else (),
+    )
 
 
 def _reviewed_sources(job: TaskJob) -> set[str]:
@@ -463,6 +466,8 @@ def deterministic_qa(job: TaskJob) -> None:
             source: [KeyInfoIssue(issue.code, issue.message) for issue in issues]
             for source, issues in outcome.flagged_issues.items()
         }
+        # 和需复核标记一起记进会话：整句记忆库、场景短词都靠它拦下。
+        job.term_session.key_info_review.update(converted)
         job.shell.record_key_info(job, converted)
 
 

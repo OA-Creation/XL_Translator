@@ -280,7 +280,7 @@ def _extract_clause_numbers(text: str) -> list[str]:
 
 
 def _clause_number_in_text(clause_num: str, text: str) -> bool:
-    if re.search(rf"(?<![A-Za-z0-9.]){re.escape(clause_num)}(?![A-Za-z0-9.])", text):
+    if re.search(rf"(?<![A-Za-z0-9.]){re.escape(clause_num)}(?!\.?[A-Za-z0-9])", text):
         return True
     # 单个整数条款号（如 Article 12 -> 第十二条）：放行对应的中文数字写法。
     if clause_num.isdigit():
