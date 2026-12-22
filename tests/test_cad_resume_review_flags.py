@@ -15,6 +15,8 @@ from core.process_artifacts import latest_resumable
 from core.text_translation_service import TranslationResults
 from core.translation_core import resume_ledger
 from core.translation_core.drawing_flow import attach_resume_ledger
+from core.user_rules.model import KIND_PROTECT, MODE_REGEX, Match, Pack, Rule
+from core.user_rules.session import RuleSession, activate, deactivate
 from engines.base_engine import TranslationEngine
 from settings import AppSettings
 from tests.test_103_w7_preflight_resume import _minimal_dxf
@@ -182,11 +184,14 @@ def test_clean_repeats_are_not_asked_again(run_task):
     assert resumed == whole and not engine.asked and not engine.reviews
 
 
-#: 整个任务的走法：每张图纸的文字。重复句两张图纸都有；最后一种冻结控制码后才是同一句。
+#: 整个任务的走法：每张图纸的文字。重复句两张图纸都有；
+#: 控制码、「我的规则」的保护片段换成占位符后才是同一句的也算（``C30``、``C40`` 是保护片段）。
 TASKS = {
     "plain_repeated": [[SLAB, CLEAN], [SLAB]],
     "coded_repeated": [[CODED, CLEAN], [CODED]],
     "coded_differently": [["%%o" + SLAB, CLEAN], [CODED]],
+    "protected": [["C30" + SLAB, CLEAN], ["C30" + SLAB]],
+    "protected_and_coded": [["C30" + CODED, CLEAN], ["C40" + CODED]],
     "plain_once": [[CLEAN], [SLAB]],
     "coded_once": [[CLEAN], [CODED]],
 }
@@ -201,9 +206,13 @@ TASKS = {
     ("after_translation", "before_review"), ("before_review", "after_translation"),
     ("after_translation", "before_send", "before_send"),
 ])
-def test_whole_task_resumed(tmp_path, monkeypatch, run_task, task, short, change_model, cuts):
+def test_whole_task_resumed(request, tmp_path, monkeypatch, run_task, task, short, change_model, cuts):
     """整个任务每次都停在第 2 张。没换模型时第 1 张整张跳过，换了就重做；第 2 张的标记都要和一次跑完一样，
     不能拿到第 1 张那句的回答或定稿。"""
+    protect = Rule(kind=KIND_PROTECT, match=Match(MODE_REGEX, "C[34]0"))
+    rules = RuleSession.build([Pack(name="包", rules=[protect])], target_lang="en", surface="cad", preset="")
+    token = activate(rules if task.startswith("protected") else None)
+    request.addfinalizer(lambda: deactivate(token))
     translate_file, route = CadTranslationPipeline.translate_file, CadTranslationPipeline._drawing_route
 
     def stop_after(pipeline, source, *args, **kwargs):
@@ -245,6 +254,7 @@ def test_whole_task_resumed(tmp_path, monkeypatch, run_task, task, short, change
         source.write_text(_minimal_dxf(*drawing), encoding="utf-8")
     engine = TaskEngine(short)
     _, whole = run("whole", "m0")
+    assert task.startswith("protected") == any("⟦R1⟧" in text for _, text in engine.asked)
     assert len(whole) == 2 and (whole[1] == TASKS[task][1] if short == (1,) else not whole[1])
     output = None
     for number, cut in enumerate(cuts):

@@ -27,6 +27,7 @@ from core.translation_core import resume_ledger
 from core.translation_core.drawing_job import DrawingJob
 from core.translation_core.hooks import DRAWING_POSITION_ORDER, DedupScope, Position
 from core.translation_core.registry import StepSheet, TaskFacts, step_sheet
+from core.translation_core.rules_text import _rule_masked
 
 
 def attach_resume_ledger(
@@ -197,9 +198,13 @@ class DrawingCoreFlow:
         stop_requested = getattr(job.shell, "stop_requested", None)
         if stop_requested is not None and stop_requested():
             held.update(text for text, value in dict(results).items() if length_anomaly(text, value))
-        # 送模型的是冻结控制码后的文字，定稿按图纸里的原文记：两种写法都记。
-        originals = [text for text, frozen in job.frozen_plain.items() if frozen.masked in held]
-        writer.hold(job.resume_fp, sorted(held.union(originals)))
+        # 定稿按图纸里的原文记；回答按真正发出去的写法记：控制码冻结过，「我的规则」的保护片段也遮过。都记。
+        from core.user_rules.active import ACTIVE_RULES
+
+        rules = ACTIVE_RULES.get()
+        originals = {text for text, frozen in job.frozen_plain.items() if frozen.masked in held}
+        sent = {_rule_masked(rules, text)[0] for text in held} if rules else set()
+        writer.hold(job.resume_fp, sorted(held | originals | sent))
 
     @contextmanager
     def _wrap_translators(
