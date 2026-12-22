@@ -12,7 +12,7 @@ from core.context_pack import CONTEXT_NOTE
 from core.internal_switches import FILE_ADAPTER_BLOCKS, FILE_CONTEXT_PACK, env_name
 from core.prompt_cache import split_system
 from core.translation_core.rules_text import file_context_pack, review_neighbours
-from core.user_rules.model import KIND_KEEP, KIND_PROTECT, MODE_CONTAINS, MODE_REGEX, Match, Rule
+from core.user_rules.model import KIND_KEEP, KIND_PROTECT, MODE_CONTAINS, MODE_PATTERN, MODE_REGEX, Match, Rule
 from core.user_rules.session import RuleSession, _Live, compile_match
 from tests.test_file_adapter_blocks import OPTION, _host, _job
 from translator_adapter import TextUnit
@@ -69,10 +69,15 @@ def _rules(kind: str, mode: str, value: str) -> RuleSession:
     (MODE_CONTAINS, "Ａｃｍｅ", "Acme"),
     (MODE_REGEX, "Soci[ée]t[ée]", "Socie\u0301te\u0301"),
     (MODE_REGEX, "Ａｃｍｅ", "Acme"),
+    (MODE_REGEX, r"Soci\u00e9t\u00e9", "Socie\u0301te\u0301"),
+    (MODE_REGEX, "[삼사]성전자", "\u1109\u1161\u11b7\u1109\u1165\u11bc\u110c\u1165\u11ab\u110c\u1161"),
+    (MODE_PATTERN, "@@전자", "\u1109\u1161\u11b7\u1109\u1165\u11bc\u110c\u1165\u11ab\u110c\u1161"),
+    (MODE_CONTAINS, "Globex Corp", "Globex\nCorp"),
+    (MODE_CONTAINS, "L'Oréal", "L\u2019Oréal"),
 ])
 def test_protected_words_in_another_unicode_spelling_stay_out_of_context(kind, mode, value, written) -> None:
     # A pattern or regex keep rule only applies to a whole segment.
-    unit = written if (kind, mode) == (KIND_KEEP, MODE_REGEX) else f"Ask {written} today"
+    unit = written if kind == KIND_KEEP and mode != MODE_CONTAINS else f"Ask {written} today"
     job = _job([TextUnit("a", unit, block="b"),
                 TextUnit("b", "Target paragraph", block="b"),
                 TextUnit("c", "Near paragraph", block="b")])
@@ -81,6 +86,22 @@ def test_protected_words_in_another_unicode_spelling_stay_out_of_context(kind, m
     target = job.review_contexts["Target paragraph"] + job.context_pack.block(["Target paragraph"])
     assert "Near paragraph" in target
     assert written not in target
+    assert " ".join(written.split()) not in target
+
+
+@pytest.mark.parametrize("awkward", [
+    (MODE_REGEX, "Projet [A-Za-zÀ-ÖØ-öø-ÿ]+"), (MODE_REGEX, "[가-힣]+사"), (MODE_CONTAINS, "\u200b"),
+])
+def test_a_rule_that_cannot_be_respelled_does_not_switch_filtering_off(awkward) -> None:
+    rules = _rules(KIND_PROTECT, MODE_CONTAINS, "Acme")
+    rules.rules += _rules(KIND_PROTECT, *awkward).rules
+    job = _job([TextUnit("a", "Ask Acme today", block="b"),
+                TextUnit("b", "Target paragraph", block="b"),
+                TextUnit("c", "Near paragraph", block="b")])
+    with patch("core.translation_core.rules_text.current_rules", return_value=rules):
+        _run(job)
+    target = job.review_contexts["Target paragraph"] + job.context_pack.block(["Target paragraph"])
+    assert "Near paragraph" in target and "Acme" not in target
 
 
 def test_context_note_only_travels_with_requests_that_have_context() -> None:

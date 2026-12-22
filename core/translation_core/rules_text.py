@@ -268,16 +268,34 @@ _CONTEXT_CODE = re.compile(r"[A-Z]{2}|[-–—():：（）]|\.(?=\S)")
 
 
 _INVISIBLE_FILLERS = "\u115f\u1160\u3164\uffa0"
+#: Office autocorrect turns a typed apostrophe into one of these.
+_APOSTROPHES = str.maketrans(dict.fromkeys("\u2018\u2019\u02bc", "'"))
+
+
+def _invisible(char: str) -> bool:
+    """Format controls, fillers, CGJ and variation selectors: they split a word without showing."""
+    return (category(char) == "Cf" or char in _INVISIBLE_FILLERS or char == "\u034f"
+            or "\ufe00" <= char <= "\ufe0f" or "\U000e0100" <= char <= "\U000e01ef")
 
 
 def _bare(text: str) -> str:
-    """One spelling for matching: compatibility forms folded, accents and invisible characters removed."""
-    # Decompose before stripping marks (including CGJ and variation selectors). Format
-    # controls and the four default-ignorable Hangul fillers can also split a word.
+    """Compatibility forms folded, accents and invisible characters removed."""
+    # Decompose before stripping marks. This splits Hangul into jamo: see :func:`_composed`.
     return "".join(
         char for char in normalize("NFD", normalize("NFKC", text))
-        if not category(char).startswith(("M", "Cf")) and char not in _INVISIBLE_FILLERS
-    )
+        if not category(char).startswith("M") and not _invisible(char)
+    ).translate(_APOSTROPHES)
+
+
+def _composed(text: str) -> str:
+    """Like :func:`_bare` but keeping accents, composed: one Hangul syllable stays one character."""
+    visible = "".join(char for char in normalize("NFKC", text) if not _invisible(char))
+    return normalize("NFC", visible).translate(_APOSTROPHES)
+
+
+def _one_line(text: str) -> str:
+    # The context pack collapses whitespace before sending, so match the text that way too.
+    return " ".join(text.split())
 
 
 def _bare_rules(rules: RuleSession) -> RuleSession:
@@ -287,12 +305,18 @@ def _bare_rules(rules: RuleSession) -> RuleSession:
         if item.rule.kind not in (KIND_KEEP, KIND_PROTECT):
             continue
         match = item.rule.match
-        if match.mode == MODE_REGEX:
-            # Only rewrite non-ASCII literals; NFKC on the whole source could create syntax.
-            source = "".join(char if char.isascii() else re.escape(_bare(char)) for char in item.pattern.pattern)
-        else:
-            source = compile_match(replace(match, value=_bare(match.value))).pattern
-        copies.append(replace(item, pattern=re.compile(source, item.pattern.flags), seconds=0.0))
+        pattern = item.pattern
+        try:
+            if match.mode == MODE_REGEX:
+                # Only rewrite non-ASCII literals; NFKC on the whole source could create syntax.
+                source = "".join(char if char.isascii() else re.escape(_bare(char)) for char in pattern.pattern)
+            else:
+                source = compile_match(replace(match, value=_one_line(_bare(match.value)))).pattern
+            pattern = re.compile(source, pattern.flags)
+        except (RuleError, re.error) as exc:
+            # E.g. an accented letter range. The original pattern still runs on composed text.
+            logger.debug(f"上下文：一条规则无法去掉重音匹配，按原写法匹配（{type(exc).__name__}）")
+        copies.append(replace(item, pattern=pattern, seconds=0.0))
     return RuleSession(copies)
 
 
@@ -325,10 +349,13 @@ def _context_allowed(text: str, rules: RuleSession | None, bare: RuleSession | N
         text, fragments = rules.mask(text)
         if fragments or any(item.disabled for item in rules.rules):
             return False
-    if bare:
-        probe = _bare(text)
-        if bare.split_kept([probe])[1] or bare.mask(probe)[1] or any(item.disabled for item in bare.rules):
-            return False
+    if rules and bare:
+        # Again in one spelling: the rules as written on composed text, then accent-free.
+        for session, probe in ((rules, _one_line(_composed(text))), (bare, _one_line(_bare(text)))):
+            if len(probe) > MAX_SCAN_CHARS or session.split_kept([probe])[1] or session.mask(probe)[1]:
+                return False
+            if any(item.disabled for item in session.rules):
+                return False
     return _safe_context_text(text)
 
 
@@ -358,12 +385,7 @@ def _same_block_context(job: FileJob, *, with_translations: bool) -> _FileContex
     counts = Counter(job.sent.values())
     active = current_rules()
     rules = RuleSession([replace(item, seconds=0.0) for item in active.rules]) if active else None
-    try:
-        bare = _bare_rules(active) if active else None
-    except (RuleError, re.error) as exc:
-        # A rule we cannot respell may name something private: attach nothing.
-        logger.debug(f"上下文：规则无法统一写法，本文件不附邻文（{type(exc).__name__}）")
-        return None
+    bare = _bare_rules(active) if active else None
     safe_by_text: dict[str, bool] = {}
     previous = None
     run = 0
