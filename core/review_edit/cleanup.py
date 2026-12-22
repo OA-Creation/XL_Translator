@@ -1,8 +1,198 @@
-"""删除任务记录和复核数据的保存互斥。"""
+"""删除任务记录时，清掉软件自己为它存的复核数据（``<应用数据>/review-edits/<任务 id>/``）。
+
+只删认得出名字的文件；不认识的、符号链接、目录以外的一概不动，拿不准就留下。删之前先在目录里放一个标记，
+历史记录删掉以后才动文件：中途退出或文件正被占用时，下次启动凭标记接着删。没有标记的目录（以前删历史留下的）不碰。
+"""
 
 from __future__ import annotations
 
+import json
+import os
+import re
+import stat
 import threading
+import time
+from collections.abc import Iterable, Iterator
+from pathlib import Path
 
-#: 已结束任务的复核数据：保存（先确认任务还在，再写）和删除记录都拿着它，晚到的保存不会把目录又建回来。
+from loguru import logger
+
+from core.review_edit import number_choices, store
+
+MARKER = ".delete-requested"
+#: 已结束任务的复核数据：保存（先确认任务还在，再写）和删除都拿着它，晚到的保存不会把目录又建回来。
 DATA_LOCK = threading.RLock()
+
+_JOURNALS = ("scan-redraw.json", "scan-redraw.done.json")
+_PREVIOUS = re.compile(r"previous/[0-9a-f]{16}(\.[^/]*)?")
+_NAMES = (
+    r"ledger\.json|replay\.pickle|edits\.json|asks\.json|delivered-outputs\.json|pdf_replay\.json"
+    r"|scan-numbers\.json|scan-redraw(\.done)?\.json|scan-runner\.pickle"
+)
+_OWNED = re.compile(
+    rf"{_NAMES}|\.({_NAMES})\.tmp|\.[0-9a-f]{{32}}\.(delivered|before-rewrite)"
+    r"|\.scan-runner\.pickle\.[0-9a-f]{32}\.before-numbers"
+    r"|scan-redraw(\.done)?\.bad|scan-numbers-[0-9a-f]{32}\.bak|scan-paid-[0-9a-f]{24}-[0-9a-f]{24}\.(img|tmp)"
+    r"|pdf_pages/[^/]+/(page_\d+/(manifest\.json|\.manifest\.json\.tmp)|babeldoc_batches/[^/]+\.json(\.tmp)?)"
+)
+_ATTEMPTS = 5
+
+
+def _is_real_directory(path: Path) -> bool:
+    """不是符号链接，也不是 Windows 的目录联接。"""
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return stat.S_ISDIR(info.st_mode) and getattr(info, "st_reparse_tag", 0) != getattr(
+        stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+
+
+def _directory(task_id: str) -> Path | None:
+    try:
+        path = store.task_dir(task_id)
+    except ValueError:
+        return None
+    return path if _is_real_directory(path.parent) and _is_real_directory(path) else None
+
+
+def settle(task_id: str) -> None:
+    """上次数字重画没收尾的，先把输出文件恢复好。恢复不了就抛 OSError：恢复要用的记录不能删。"""
+    directory = _directory(task_id)
+    if directory is None or not any((directory / name).exists() for name in _JOURNALS):
+        return
+    try:
+        number_choices.settle_changes(task_id)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise OSError(f"数字重画的恢复记录用不了：{exc!r}") from exc
+    if any((directory / name).exists() for name in _JOURNALS):
+        raise OSError("数字重画的旧备份还删不掉")
+
+
+def mark(task_id: str, others: Iterable[str] = ()) -> bool:
+    """记下「要删」。``others`` 是还留着的任务：只差大小写的 id 在 Windows、macOS 上是同一个目录，这时不删。"""
+    directory = _directory(task_id)
+    if directory is None or task_id.casefold() in {other.casefold() for other in others}:
+        return False
+    try:
+        (directory / MARKER).touch()
+    except OSError as exc:
+        # 照样往下删；只是中途退出的话，下次启动不会接着删。
+        logger.warning(f"[复核译文] 任务 {task_id} 的删除标记写不进去：{exc!r}")
+    return True
+
+
+def unmark(task_id: str) -> None:
+    directory = _directory(task_id)
+    if directory is not None:
+        _unlink(directory / MARKER)
+
+
+def marked() -> list[str]:
+    root = store.root_dir()
+    if not _is_real_directory(root):
+        return []
+    try:
+        return [path.name for path in root.iterdir() if _directory(path.name) and (path / MARKER).is_file()]
+    except OSError as exc:
+        logger.warning(f"[复核译文] 复核目录读不了，没删完的下次启动再看：{exc!r}")
+        return []
+
+
+def remove(task_id: str) -> bool:
+    """删掉这个任务的复核数据。返回 False 表示有文件暂时删不掉，标记还在，下次启动再删。"""
+    directory = _directory(task_id)
+    if directory is None:
+        return True
+    try:
+        settle(task_id)  # 标记之后又重画过的也要先恢复好
+        with number_choices._lock:  # 数字确认的保存拿的是这把锁
+            done = _remove_files(directory)
+    except OSError as exc:
+        logger.warning(f"[复核译文] 任务 {task_id} 的复核数据现在删不了：{exc!r}")
+        done = False
+    if not done:
+        logger.warning(f"[复核译文] 任务 {task_id} 的复核数据没有删完，下次启动再删")
+    elif directory.exists():
+        logger.info(f"[复核译文] 任务 {task_id} 的复核目录里还有不能确认归属的文件，已留下")
+    return done
+
+
+def _remove_files(directory: Path) -> bool:
+    files = {path.relative_to(directory).as_posix(): path for path in _files(directory)}
+    previous = [path for name, path in files.items() if _PREVIOUS.fullmatch(name)]
+    try:
+        written = _written_digests(directory) if previous else set()
+        ours = [path for path in previous if store.sha256_of(path) in written]
+    except OSError as exc:
+        # 只是暂时读不了，不等于用户改过：登记和标记都留着，下次再认。
+        logger.debug(f"[复核译文] 暂时认不出上一版是不是软件写的：{exc!r}")
+        ours, readable = [], False
+    else:
+        readable = True
+    if readable and len(ours) < len(previous):
+        kept = "、".join(str(path) for path in previous if path not in ours)
+        logger.warning(f"[复核译文] 更新译文前留的上一版可能有用户自己改过的内容，没有删：{kept}")
+    # 上一版先删：认它要靠登记文件，它没删完登记就得留着。
+    proven = done = all([_unlink(path) for path in ours]) and readable
+    for name, path in files.items():
+        if _OWNED.fullmatch(name) and (proven or name != "delivered-outputs.json"):
+            done = _unlink(path, attempts=_ATTEMPTS if done else 1) and done  # 已有删不掉的，别的不再逐个等
+    if done:
+        done = _unlink(directory / MARKER)
+    _remove_empty(directory)
+    return done
+
+
+def _files(directory: Path) -> Iterator[Path]:
+    for path in directory.iterdir():
+        if _is_real_directory(path):
+            yield from _files(path)
+        elif not path.is_symlink() and path.is_file():
+            yield path
+
+
+def _written_digests(directory: Path) -> set[str]:
+    """软件自己写出过的成品（core/output_guard.py 的登记）。没有或坏了就一份都证明不了；读不了抛 OSError。"""
+    try:
+        saved = json.loads((directory / "delivered-outputs.json").read_bytes())
+        return {str(digest) for _size, _mtime, digest in saved["written"] if digest}
+    except (FileNotFoundError, ValueError, KeyError, TypeError) as exc:
+        logger.debug(f"[复核译文] 没有可用的成品登记：{exc!r}")
+        return set()
+
+
+def _unlink(path: Path, *, attempts: int = _ATTEMPTS) -> bool:
+    for attempt in range(attempts):
+        try:
+            os.unlink(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except PermissionError as exc:
+            logger.debug(f"[复核译文] {path.name} 暂时删不掉（第 {attempt + 1} 次）：{exc!r}")
+            if os.name == "nt" and attempt == 0:
+                _clear_read_only(path)  # 复制来的上一版可能带着只读属性
+            time.sleep(0.05 * (attempt + 1))
+        except OSError as exc:
+            logger.debug(f"[复核译文] {path.name} 删不掉：{exc!r}")
+            return False
+    return False
+
+
+def _clear_read_only(path: Path) -> None:
+    try:
+        os.chmod(path, stat.S_IWRITE)
+    except OSError as exc:
+        logger.debug(f"[复核译文] 清不掉只读属性：{exc!r}")
+
+
+def _remove_empty(directory: Path) -> None:
+    try:
+        for path in directory.iterdir():
+            if _is_real_directory(path):
+                _remove_empty(path)
+        if not any(directory.iterdir()):
+            directory.rmdir()
+    except OSError as exc:
+        logger.debug(f"[复核译文] 空目录没删掉：{directory.name}：{exc!r}")

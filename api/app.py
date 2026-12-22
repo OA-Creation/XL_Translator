@@ -142,6 +142,14 @@ def _allowed_origins() -> list[str]:
     return origins
 
 
+def _finish_interrupted_work(manager: TranslationTaskManager) -> None:
+    recover_interrupted()
+    try:
+        manager.resume_review_cleanup()
+    except Exception as exc:  # noqa: BLE001 - tried again at the next start
+        logger.warning(f"上次没删完的复核数据这次也没删成：{exc!r}")
+
+
 def create_app(
     *,
     task_manager: TranslationTaskManager | None = None,
@@ -161,7 +169,9 @@ def create_app(
         except Exception as exc:  # noqa: BLE001 - never block startup on this
             logger.warning(f"启动时的设置文件自检失败：{exc}")
         # 文件正被占用时要等一会儿再试，不能让窗口跟着等。
-        threading.Thread(target=recover_interrupted, name="number-redraw-recovery", daemon=True).start()
+        threading.Thread(
+            target=_finish_interrupted_work, args=(instance.state.task_manager,), name="number-redraw-recovery", daemon=True,
+        ).start()
         # 表格库、文档库、图像库和各类翻译流程没在启动时加载（窗口要等引擎就绪才出现），
         # 这里等首屏的几个请求过去后在后台加载，第一个任务不用再等（工作包 1.9）。
         startup_imports.start_background_warm_up()
