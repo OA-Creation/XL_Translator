@@ -20,6 +20,8 @@ from loguru import logger
 from core.review_edit import number_choices, store
 
 MARKER = ".delete-requested"
+#: 跨任务的修改记录（core/review_edit/history.py），只有完整重置才删。
+SHARED_HISTORY = "history.jsonl"
 #: 已结束任务的复核数据：保存（先确认任务还在，再写）和删除都拿着它，晚到的保存不会把目录又建回来。
 DATA_LOCK = threading.RLock()
 
@@ -74,12 +76,51 @@ def mark(task_id: str, others: Iterable[str] = ()) -> bool:
     directory = _directory(task_id)
     if directory is None or task_id.casefold() in {other.casefold() for other in others}:
         return False
-    try:
-        (directory / MARKER).touch()
-    except OSError as exc:
-        # 照样往下删；只是中途退出的话，下次启动不会接着删。
-        logger.warning(f"[复核译文] 任务 {task_id} 的删除标记写不进去：{exc!r}")
+    _put_marker(directory)
     return True
+
+
+def _put_marker(directory: Path) -> None:
+    """写不进去也照样往下删；只是中途退出的话，下次启动不会接着删。"""
+    marker = directory / MARKER
+    try:
+        if not marker.is_symlink():  # 别人放的链接：不去碰它指向的文件
+            marker.touch()
+    except OSError as exc:
+        logger.warning(f"[复核译文] {directory.name} 的删除标记写不进去：{exc!r}")
+
+
+def _has_marker(directory: Path) -> bool:
+    marker = directory / MARKER
+    return marker.is_file() and not marker.is_symlink()
+
+
+def remove_all() -> bool:
+    """完整重置：每个任务的复核数据，不管历史里有没有它，和跨任务的修改记录。返回 False 表示下次启动还要接着删。"""
+    root = store.root_dir()
+    if not _is_real_directory(root):
+        return True
+    task_ids = _task_ids()
+    for directory in (root, *(store.task_dir(task_id) for task_id in task_ids)):  # 标记先放齐，中途退出才能接着删
+        _put_marker(directory)
+    done = all([remove(task_id) for task_id in task_ids])
+    done = _remove_shared(root) and done
+    _remove_empty(root)
+    return done
+
+
+def finish_shared() -> bool:
+    """``review-edits/`` 自己有标记，说明完整重置要删的修改记录还没删掉，里面全是旧的。返回 False 表示仍删不掉。"""
+    with DATA_LOCK:
+        root = store.root_dir()
+        return not (_is_real_directory(root) and _has_marker(root)) or _remove_shared(root)
+
+
+def _remove_shared(root: Path) -> bool:
+    done = all([_unlink(root / name) for name in (SHARED_HISTORY, f".{SHARED_HISTORY}.tmp")])
+    if not done:
+        logger.warning("[复核译文] 跨任务的修改记录暂时删不掉，下次再删")
+    return done and (not _has_marker(root) or _unlink(root / MARKER))
 
 
 def unmark(task_id: str) -> None:
@@ -89,11 +130,15 @@ def unmark(task_id: str) -> None:
 
 
 def marked() -> list[str]:
+    return [task_id for task_id in _task_ids() if _has_marker(store.task_dir(task_id))]
+
+
+def _task_ids() -> list[str]:
     root = store.root_dir()
     if not _is_real_directory(root):
         return []
     try:
-        return [path.name for path in root.iterdir() if _directory(path.name) and (path / MARKER).is_file()]
+        return [path.name for path in root.iterdir() if _directory(path.name)]
     except OSError as exc:
         logger.warning(f"[复核译文] 复核目录读不了，没删完的下次启动再看：{exc!r}")
         return []
