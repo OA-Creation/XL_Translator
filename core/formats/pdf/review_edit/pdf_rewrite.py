@@ -1637,13 +1637,18 @@ def _build_detached_result_patch(
     if isinstance(existing_result.get("file_results"), list):
         raw_issues = patch.get("issues") if "issues" in patch else existing_result.get("issues")
         issues_by_file = {issue_key(item) for item in (raw_issues or ()) if isinstance(item, Mapping)}
+        by_output = {str(f["output_path"]): key for key, f in files_by_key.items() if f.get("output_path")}
         progress_keys = {file_progress_id(path): key for path, key in by_path.items()}
         updated_results: list[dict[str, Any]] = []
         for entry in existing_result["file_results"]:
             if not isinstance(entry, Mapping):
                 continue
             item = dict(entry)
-            key = item.get("file_key") or progress_keys.get(str(item.get("file_id") or "")) or by_name.get(item.get("name"))
+            # 重算的编号可能和任务当时记下的不同（见 file_progress_id），放在最后。
+            key = (
+                item.get("file_key") or by_output.get(str(item.get("output") or ""))
+                or by_name.get(item.get("name")) or progress_keys.get(str(item.get("file_id") or ""))
+            )
             lfile = files_by_key.get(str(key or ""))
             if lfile is not None:
                 out_path = str(lfile.get("output_path") or "")

@@ -11,6 +11,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.file_progress import file_progress_id
 from core.formats.pdf.pdf_models import INTERRUPTED, SOURCE_TYPE_IMAGE, PdfPageActionError
 from core.review_edit import number_choices
 from core.review_edit.store import _atomic_write_bytes, delivered_path, rebuilt, task_dir
@@ -125,6 +126,16 @@ class SavedRun:
 
     def settings(self, current: Any) -> Any:
         return type(current).model_validate({**current.model_dump(), **self._state["settings"]})
+
+    def adopt_file_ids(self, entries: list[dict[str, Any]]) -> dict[str, str]:
+        """Keep the ids in the history record: looking at the disk again may give others. Returns id -> source path."""
+        recorded = {Path(entry["relative_path"]).as_posix(): entry["file_id"] for entry in entries if entry.get("relative_path")}
+        for prepared in self._prepared:
+            record = prepared.record
+            record.file_id = (
+                recorded.get(Path(record.relative_path).as_posix()) or record.file_id or file_progress_id(record.source_path)
+            )
+        return {prepared.record.file_id: str(prepared.item.path) for prepared in self._prepared}
 
     def require_files(self, relative_path: str) -> None:
         """Rebuilding the output needs every page of the file. Find out before a page is paid for."""

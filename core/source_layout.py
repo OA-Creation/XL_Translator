@@ -33,16 +33,19 @@ class SourceLayout:
     def __init__(self, paths: Iterable[str | Path], source_root: str | Path | None) -> None:
         root = _resolved(source_root) if source_root else None
         self._root = root if root is not None and not root.is_file() else None
-        self._relative: dict[Path, Path] = {}
-        outside: list[Path] = []
+        # 按字符串记：Windows 上 Path 相等不分大小写，区分大小写的文件夹里
+        # Plan.png 和 plan.png 是两个文件。resolve() 给出磁盘上的写法，同一个文件仍只记一次。
+        self._relative: dict[str, Path] = {}
+        outside: list[str] = []
         for raw in paths:
             path = _resolved(raw)
-            if path in self._relative:
+            key = str(path)
+            if key in self._relative:
                 continue
             inside = self._inside(path)
-            self._relative[path] = inside if inside is not None else Path(path.name)
+            self._relative[key] = inside if inside is not None else Path(path.name)
             if inside is None:
-                outside.append(path)
+                outside.append(key)
         self._separate_clashing(outside)
 
     def _inside(self, path: Path) -> Path | None:
@@ -53,7 +56,7 @@ class SourceLayout:
         except ValueError:
             return None
 
-    def _separate_clashing(self, outside: list[Path]) -> None:
+    def _separate_clashing(self, outside: list[str]) -> None:
         counts: dict[str, int] = {}
         for relative in self._relative.values():
             counts[_key(relative)] = counts.get(_key(relative), 0) + 1
@@ -65,7 +68,8 @@ class SourceLayout:
             for path, relative in self._relative.items()
             if path not in clashing
         }
-        for path in clashing:
+        for key in clashing:
+            path = Path(key)
             folder = path.parent.name or _NAMELESS_FOLDER
             candidate = Path(folder) / path.name
             number = 2
@@ -73,12 +77,12 @@ class SourceLayout:
                 candidate = Path(f"{folder} ({number})") / path.name
                 number += 1
             taken.add(_key(candidate))
-            self._relative[path] = candidate
+            self._relative[key] = candidate
 
     def relative(self, path: str | Path) -> Path:
         """The file's path under the output folder, file name included."""
         resolved = _resolved(path)
-        known = self._relative.get(resolved)
+        known = self._relative.get(str(resolved))
         if known is not None:
             return known
         inside = self._inside(resolved)

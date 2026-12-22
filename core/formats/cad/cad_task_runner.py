@@ -34,7 +34,7 @@ from core.formats.cad.cad_translation import (
 from core.formats.cad.cad_review import pipeline_options_snapshot
 from core.component_download import replace_file
 from core.concurrent_calls import wait_result
-from core.file_progress import FileProgressReporter, file_progress_id
+from core.file_progress import FileProgressReporter
 from core.language_registry import get_target_lang_display
 from core.output_name_translation import translate_names, output_stem_from_translation
 from core.task_runner import (
@@ -105,15 +105,6 @@ def _cad_failure_message(exc: BaseException, *, fallback: str = _CAD_FILE_FAILUR
     if isinstance(exc, CadPipelineError) and str(exc).strip():
         return str(exc).strip()
     return user_facing_reason(exc, fallback=fallback)
-
-
-def _file_identity(source: Path) -> dict[str, str]:
-    """Name + file_id that the workspace uses to match a result to its scan row.
-
-    ``source_path`` is blanked by the API privacy filter, so without these the
-    file list cannot show which drawing produced what.
-    """
-    return {"name": source.name, "file_id": file_progress_id(source)}
 
 
 # 整批进度条的分母。step_done/step_total 只当比例用（界面和任务中心都只取比值）。
@@ -352,6 +343,14 @@ class CadTaskRunner(BaseTaskRunner):
         self._file_offsets = [offset / total_weight for offset in offsets]
         self._batch_shown = 0
         self._last_label = ""
+
+    def _file_identity(self, source: Path) -> dict[str, str]:
+        """Name + file_id that the workspace uses to match a result to its scan row.
+
+        ``source_path`` is blanked by the API privacy filter, so without these the
+        file list cannot show which drawing produced what.
+        """
+        return {"name": source.name, "file_id": self._file_progress.file_id(source)}
 
     def _before_start(self) -> None:
         self._pause_event.clear()
@@ -690,7 +689,7 @@ class CadTaskRunner(BaseTaskRunner):
                                 shutil.copytree(old_evidence, evidence_target)
                             copied_paths["work_evidence_dir"] = str(evidence_target)
                         file_result = dict(prior.get("result") or {})
-                        file_result.update({**_file_identity(source), "source_path": str(source), "output_path": str(output), "resumed": True, **copied_paths})
+                        file_result.update({**self._file_identity(source), "source_path": str(source), "output_path": str(output), "resumed": True, **copied_paths})
                         # 旧断点没有逐图问题清单，且早期续译可能已把未解决项误标为成功。
                         file_issues = prior.get("issues") or _unresolved_issues(source, file_result.get("unresolved") or [])
                         if any(issue.get("severity") != "resolved" for issue in file_issues):
@@ -767,14 +766,14 @@ class CadTaskRunner(BaseTaskRunner):
                 except CadStopRequested:
                     # 用户点了停止：当前文件记为"已停止"，不是"失败"，也不进问题清单。
                     self._file_progress.emit(source, "stopped", "stopped", result={"status": "stopped"})
-                    results.append({**_file_identity(source), "source_path": str(source), "status": "stopped", "message": "已停止"})
+                    results.append({**self._file_identity(source), "source_path": str(source), "status": "stopped", "message": "已停止"})
                     continue
                 except Exception as exc:  # one bad drawing must not erase the batch
                     failed_files = True
                     logger.opt(exception=exc).warning(f"[CAD] {source.name} 翻译失败：{exc!r}")
                     message = _cad_failure_message(exc)
                     self._file_progress.emit(source, "failed", "error", result={"status": "failed", "message": message})
-                    results.append({**_file_identity(source), "source_path": str(source), "status": "failed", "message": message})
+                    results.append({**self._file_identity(source), "source_path": str(source), "status": "failed", "message": message})
                     issues.append({"file": source.name, "stage": "cad", "message": message, "problem": message})
                     self._log("ERROR", f"{source.name}：{message}")
                     # 这张图纸已经处理完（失败也是结果）：进度到它的终点，下一张接着走。
@@ -786,7 +785,7 @@ class CadTaskRunner(BaseTaskRunner):
                 memory_hits += stats.memory_hits
                 api_calls += stats.ai_translated
                 file_result = {
-                    **_file_identity(source),
+                    **self._file_identity(source),
                     "source_path": str(result.source),
                     "output_path": str(result.output),
                     "work_dxf": str(result.work_dxf),

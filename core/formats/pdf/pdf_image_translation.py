@@ -1494,6 +1494,7 @@ def read_pdf_resume_manifest(resume_dir: str | Path) -> dict[str, Any] | None:
 def _resume_manifest_files(manifest: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     """Index a manifest's file records by POSIX relative path."""
     files: dict[str, dict[str, Any]] = {}
+    repeated: set[str] = set()
     if not isinstance(manifest, dict):
         return files
     for entry in manifest.get("files") or []:
@@ -1502,7 +1503,13 @@ def _resume_manifest_files(manifest: dict[str, Any] | None) -> dict[str, dict[st
         relative = str(entry.get("relative_path") or "").strip()
         if not relative:
             continue
-        files[Path(relative).as_posix()] = entry
+        key = Path(relative).as_posix()
+        if key in files:
+            repeated.add(key)
+        files[key] = entry
+    # 旧版在 Windows 上把只差大小写的两份记成同一个路径，页图也混在一处：认不出是谁的，都重新翻译。
+    for key in repeated:
+        del files[key]
     return files
 
 
@@ -1510,7 +1517,7 @@ def _resume_pages_were_shared(files: dict[str, dict[str, Any]], relative: str, a
     """旧版任务里，这份有译好的页，但页图和撞名的另一份混在同一个文件夹。"""
     path = Path(relative)
     return (
-        path in same_stem_files(map(Path, files))
+        path.as_posix() in same_stem_files(map(Path, files))
         and not resolve_pdf_page_archive_dirs(archive, path, separate=True)[1].is_dir()
         and any(_resume_page_is_reusable(page) for page in files[relative].get("pages") or [])
     )
@@ -1608,7 +1615,7 @@ def reusable_pdf_pages(
         is_image = str(entry.get("source_type") or SOURCE_TYPE_PDF) == SOURCE_TYPE_IMAGE
         source_dir, translated_dir = resolve_pdf_page_archive_dirs(
             # 旧版让撞名的几份共用一个文件夹，页图互相覆盖，认不出是谁的：不去那里找，重新翻译。
-            resume_path, Path(relative), separate=Path(relative) in same_stem,
+            resume_path, Path(relative), separate=Path(relative).as_posix() in same_stem,
         )
         pages: list[ResumePageSource] = []
         seen_numbers: set[int] = set()
@@ -1937,7 +1944,7 @@ class PdfImageTranslationRunner(
         self._output_name_engine = None
         self._output_name_engine_failed = False
         self._assigned_pdf_outputs: set[Path] = set()
-        self._same_stem_files: frozenset[Path] = frozenset()
+        self._same_stem_files: frozenset[str] = frozenset()
         self._translated_pdf_names: dict[str, str] = {}
         # 翻译方式（Beta 分支，见 core.pdf_routes）：每份 PDF 读文件时的判断，以及
         # 「没有设置图像翻译模型」——翻译方式不是整页图像翻译时任务照样能跑，只是
@@ -3218,6 +3225,7 @@ class PdfImageTranslationRunner(
                 relative_path=str(relative_pdf),
                 source_type=item.source_type,
                 source_copy_path=str(source_copy_path),
+                file_id=self._file_progress.file_id(item.path),
             )
             try:
                 shutil.copy2(item.path, source_copy_path)
@@ -3339,7 +3347,7 @@ class PdfImageTranslationRunner(
 
     def _source_copy_path(self, relative_pdf: Path, output_dir: Path) -> Path:
         root = self._process_work_dir or output_dir
-        if relative_pdf in self._same_stem_files:
+        if relative_pdf.as_posix() in self._same_stem_files:
             # 只差大小写的两份源文件，在不分大小写的磁盘上会是同一个副本。
             return same_name_dir(root, relative_pdf) / relative_pdf.name
         return root / relative_pdf
@@ -3358,7 +3366,7 @@ class PdfImageTranslationRunner(
         # user's delivery directory.
         work_output_dir = self._process_work_dir or output_dir
         record.source_copy_path = str(self._source_copy_path(relative_pdf, output_dir))
-        separate = relative_pdf in self._same_stem_files
+        separate = relative_pdf.as_posix() in self._same_stem_files
         source_pages_dir, translated_pages_dir = resolve_pdf_page_archive_dirs(
             work_output_dir,
             relative_pdf,

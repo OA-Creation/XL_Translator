@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from core import bilingual_writer, diagnostics, tm_manager
 from core.source_layout import SourceLayout
 from core.output_dir_names import is_generated_output_dir_name
-from core.file_progress import FileProgressMsg, file_progress_entry, file_progress_id
+from core.file_progress import FileProgressMsg, FileProgressReporter, file_progress_entry, file_progress_id
 from core.model_api_identity import task_api_context_for_page
 from core.engine_dispatcher import activate_translation_surface, core_prompt_for
 from core.language_registry import normalize_source_selection
@@ -908,10 +908,13 @@ class TranslationTaskManager:
                 [item.path for item in prepared.files if getattr(item, "path", None) is not None],
                 source_root,
             )
+            reporter = getattr(runner, "_file_progress", None)
             for item in prepared.files:
                 if getattr(item, "path", None) is None:
                     continue
-                entry = file_progress_entry(item, source_root, layout)
+                # 和运行器用同一份编号，不各看一次磁盘。
+                file_id = reporter.file_id(item.path) if isinstance(reporter, FileProgressReporter) else ""
+                entry = file_progress_entry(item, source_root, layout, file_id)
                 task.file_progress[entry["file_id"]] = entry
                 task.file_sources[entry["file_id"]] = str(item.path)
             if isinstance(runner, BaseTaskRunner):
@@ -2611,6 +2614,7 @@ class TranslationTaskManager:
         """Reconcile each file against its output, never blanket-mark a task done."""
         result = dict(result)
         matched: dict[str, dict[str, Any]] = {}
+        ids = {path: file_id for file_id, path in task.file_sources.items()}
         for key in ("file_results", "files", "file_records"):
             entries = result.get(key)
             if not isinstance(entries, list):
@@ -2624,7 +2628,7 @@ class TranslationTaskManager:
                 file_id = str(entry.get("file_id") or "")
                 source_path = entry.get("source_path")
                 if not file_id and source_path:
-                    candidate = file_progress_id(source_path)
+                    candidate = ids.get(str(source_path)) or file_progress_id(source_path)
                     if candidate in task.file_progress:
                         file_id = candidate
                 if not file_id:
