@@ -1,6 +1,6 @@
 # CAD 双语排版重构：现状和待办
 
-> **现行文档** · 管：2026-12-14 那轮 CAD 双语排版重构做到哪、定了哪些规则、剩下哪些事 · 对应代码：`core/formats/cad/cad_layout_units.py`、`core/formats/cad/cad_layout_core.py`、`core/formats/cad/cad_bilingual_v3.py`、`core/formats/cad/cad_writeback.py`、`agent/testing/cad_layout_bench.py`。全部做完、开关转正后移到 docs/archive/
+> **现行文档** · 管：2026-12-14 那轮 CAD 双语排版重构做到哪、定了哪些规则、剩下哪些事 · 对应代码：`core/formats/cad/cad_layout_units.py`、`core/formats/cad/cad_layout_core.py`、`core/formats/cad/cad_block_texts.py`、`core/formats/cad/cad_bilingual_v3.py`、`core/formats/cad/cad_writeback.py`、`agent/testing/cad_layout_bench.py`。全部做完、开关转正后移到 docs/archive/
 
 这一轮在 2026-12-14 收尾（用户换到别的工作环境继续，原来的讨论频道删除），没做完的都记在这里和对应的 issue 里。
 
@@ -20,7 +20,8 @@
 | #690 / #692 / #693 | 移除仅译文改短（R6.9，遵守「翻译准确第一」）；修复默认路径多行 MTEXT 字高与 `\P` 换行；修复体检假模型 `zh→fr` 词表撞重 |
 | #697 | 三个 CAD 新排版开关默认打开（v11.4.0 转正，保留环境变量回退） |
 | #701 / #708 | 空间网格查询加 4096 格上限与 NaN/inf 防护（修复 4# 卡死）；补读 MTEXT 实排宽与内联 `\H` 字高、补全缩进双语核对 |
-| #748（待合入） | 修复老编码 GBK 还原晚于 `cad_cjk_spaces` 汉字空格折叠导致的同词重复送翻与译文孤立（A1 唯一真实未落位） |
+| #748 | 修复老编码 GBK 还原晚于 `cad_cjk_spaces` 汉字空格折叠导致的同词重复送翻与译文孤立（A1 唯一真实未落位） |
+| 2026-12-22 | 译文避开图块里的文字（`core/formats/cad/cad_block_texts.py`）：以前排版核心只看同一层的文字，插入的图块（轴号、门窗编号、图签标题、尺寸数字）里的字和它们的译文都看不见，标签、格内译文和并排译文表会压上去。视口里显示的模型文字还没算进去 |
 
 三个开关已在 `core/internal_switches.py` **默认开启**（保留 `TRANSLATOR_SWITCH_*=0` 回退至稳定发版后退役）：
 
