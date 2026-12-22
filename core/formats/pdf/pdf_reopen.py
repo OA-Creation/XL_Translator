@@ -13,6 +13,7 @@ from loguru import logger
 
 from core.file_progress import file_progress_id
 from core.formats.pdf.pdf_models import INTERRUPTED, SOURCE_TYPE_IMAGE, PdfPageActionError
+from core.formats.pdf.review_edit import output_slots
 from core.review_edit import number_choices
 from core.review_edit.store import _atomic_write_bytes, delivered_path, rebuilt, task_dir
 
@@ -167,6 +168,7 @@ class SavedRun:
         runner._outputs.bind(delivered_path(self.task_id))
         runner._save_number_pages = partial(number_choices.save_numbers, self.task_id)
         connect(runner, self.task_id)
+        connect_slots(runner, self.task_id)
         runner._bilingual_written = partial(rebuilt, self.task_id)
         versions = number_choices.redrawn_pages(self.task_id)
         if versions:
@@ -185,6 +187,11 @@ def track(runner: Any, task_id: str) -> None:
     runner._busy_files = set()
     connect(runner, task_id)
     save(runner, task_id)
+
+
+def connect_slots(runner: Any, task_id: str) -> None:
+    runner._output_slots_path = output_slots.replay_path(task_id)
+    runner._save_output_slots = partial(output_slots.update, task_id)
 
 
 def connect(runner: Any, task_id: str) -> None:

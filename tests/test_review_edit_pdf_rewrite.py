@@ -202,10 +202,16 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         overflow_policy: str = "write_translation",
         translate=None,
         bilingual: bool = False,
+        write_source=None,
     ) -> tuple[PdfImageTranslationRunner, _PreparedPdfFile, Path, Path]:
         """构造双页混合 PDF：第 1 页矢量文字走原位替换（A2），第 2 页扫描图走图像翻译（A4）。"""
         source_pdf = self.root / name
-        _write_pdf(source_pdf, [A2, A4], with_text=[True, False], scan=(1,))
+        if write_source:
+            write_source(source_pdf)
+        else:
+            _write_pdf(source_pdf, [A2, A4], with_text=[True, False], scan=(1,))
+        with fitz.open(source_pdf) as doc:
+            page_count = len(doc)
 
         out_dir = self.root / f"out_{task_id}"
         process_dir = self.root / f"proc_{task_id}"
@@ -221,7 +227,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         )
         client = _RecordingImageClient(_clean_page_png_bytes(1200, 1696))
         runner = PdfImageTranslationRunner(
-            [PdfFileItem(path=source_pdf, name=source_pdf.stem, size_kb=1.0, page_count=2)],
+            [PdfFileItem(path=source_pdf, name=source_pdf.stem, size_kb=1.0, page_count=page_count)],
             settings,
             source_root=source_pdf.parent,
             image_client=client,
@@ -238,7 +244,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         ):
             prepared = runner._prepare_pdf_files(output_dir=out_dir, app_managed=True)[0]
             runner._run_word_segments([prepared])
-            runner._total_page_count = 2
+            runner._total_page_count = page_count
             runner._process_prepared_pages(
                 [prepared],
                 max_attempts=max_page_generation_attempts(0),
@@ -247,7 +253,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
                 model_config=resolve_effective_model_config(settings, ROLE_IMAGE),
                 review_model_config=None,
                 concurrency=1,
-                total_pages=2,
+                total_pages=page_count,
             )
             runner._finalize_file_record(prepared, should_assemble=True)
 
@@ -1358,13 +1364,16 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             "batch_id": "main",
         }
         store.write_json(store.task_dir(task_id) / pdf_ledger.PDF_REPLAY_NAME, replay)
+        with fitz.open(out_pdf) as doc:  # a page is only written where its recorded translation is found
+            doc[1].insert_text((60, 120), "Second part", fontsize=14)
+            doc.saveIncr()
         ledger["files"][0]["rows"].append(
             {
                 "key": "p2:B0001",
                 "page": 2,
                 "route": "babeldoc",
                 "source": "Paragraph two",
-                "translation": "第二段",
+                "translation": "Second part",
                 "review": False,
                 "reason": "",
                 "kept": False,

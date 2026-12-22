@@ -37,7 +37,7 @@ from core.output_metadata import build_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
-from core.formats.pdf.review_edit import pdf_ledger
+from core.formats.pdf.review_edit import output_slots, pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import Changes, settle_changes
 from core.output_guard import Content, DeliveredOutputs, content_digest, replace_output
@@ -244,12 +244,20 @@ def _plan_pdf_edits(
     return plans
 
 
+def _pdf_page_texts(document: Any) -> list[str]:
+    return [page.get_text("text") for page in document]
+
+
 def _pdf_page_count(path: Path) -> int:
+    return _read_pdf(path, len)
+
+
+def _read_pdf(path: Path, read: Callable[[Any], Any]) -> Any:
     from core.formats.pdf.pdf_vector.common import fitz
 
     try:
         with fitz.open(path) as doc:
-            return len(doc)
+            return read(doc)
     except Exception as exc:
         raise RewriteError(f"无法读取输出 PDF「{path.name}」，可能已损坏或正被占用，无法写回。") from exc
 
@@ -312,6 +320,14 @@ def _validate_dirty_files(
                             f"压缩版 PDF「{comp_path.name}」页数与翻译记录不一致"
                             f"（当前 {comp_pages} 页，记录 {expected_pages} 页），无法安全写回。请重新翻译。"
                         )
+
+            moved = output_slots.misplaced_page(
+                _read_pdf(output_path, _pdf_page_texts), rfile, plan.rows_by_key, plan.pending, plan.dirty_pages)
+            if moved is not None:
+                raise RewriteError(
+                    f"输出 PDF「{output_path.name}」里第 {moved} 页的译文和翻译记录的位置对不上，"
+                    "为避免写到别的页上，已停止写回，输出文件没有改动。请重新翻译这个文件。"
+                )
 
         replay_pages = rfile.get("pages") or {}
         babeldoc_dirty_pages: list[int] = []
