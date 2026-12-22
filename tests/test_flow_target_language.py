@@ -378,6 +378,7 @@ def test_failed_retry_keeps_first_answer_out_of_reuse(answer, tmp_path):
         engine.translate_batch.return_value = {source: answer}
     shell = Mock(target_lang="fr", source_lang="zh", stop_event=threading.Event())
     shell.service.engine.return_value = engine
+    shell.service.api_scheduler = None
     job = FileJob(shell, 0, None, tmp_path / "test.txt", [])
     job.session = SimpleNamespace(
         index=TermIndex([TermEntry(1, "给排水", "plomberie", "zh-fr", usage=USAGE_ALWAYS, origin="manual")]),
@@ -405,6 +406,7 @@ def test_inline_marks_are_committed_only_with_the_new_answer(valid, tmp_path):
     engine = Mock()
     shell = Mock(target_lang="fr", source_lang="zh", stop_event=threading.Event())
     shell.service.engine.return_value = engine
+    shell.service.api_scheduler = None
     job = FileJob(shell, 0, None, tmp_path / "test.pptx", [])
     marked = "<g1>给排水</g1>设计说明"
     job.mark_sources = {ENGLISH: marked}

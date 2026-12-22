@@ -17,6 +17,7 @@ from typing import Any
 
 from core.key_info_check import FixedNameIndex, find_key_info_issues, review_detail
 from core.internal_switches import is_enabled, PAGE_REVIEW_CONTEXT
+from core.language_retry_guard import LanguageRetryGuard
 from core.literal_rules import LITERAL_RULES
 from core.residual_classifier import NUMBER_TOKEN_PATTERN
 from core.target_language_check import has_quantity, obvious_wrong_sentence, retry_target_language
@@ -248,6 +249,7 @@ Unmask = Callable[[str, list[str]], str | None]
 
 def _retry_sentence(
     job: PageJob, source: str, rows: list[dict], mask_protected: Mask, unmask_protected: Unmask,
+    guard: LanguageRetryGuard,
 ) -> str | None:
     sender = job.translate
     rules = current_rules()
@@ -292,9 +294,12 @@ def _retry_sentence(
         try:
             token = single_attempt.set(True)
             try:
-                result = sender([masked], prompt, **extra)
+                result = guard.run(lambda: sender([masked], prompt, **extra))
             finally:
                 single_attempt.reset(token)
+            if guard.last_error is not None:
+                job.errors.append(fmt.error_reason(guard.last_error))
+                return None
             if any(masked in (getattr(result, key, None) or {}) for key in ("drafts", "rejected", "review_accepted")):
                 return None
             value = (result or {}).get(masked)
@@ -351,6 +356,7 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
                 and not row.get("term_review") and not row.get("key_info_review")
                 and row["model_input"] not in job.review_rejected):
             groups.setdefault(row["model_input"], []).append(row)
+    guard = LanguageRetryGuard()  # 停止信号和限流等待在 job.translate 里
     for source, rows in groups.items():
         # 分数线不是网址。仅排除原文中已有的数字算式。
         answer = rows[0]["translation"]
@@ -362,7 +368,8 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
             continue
         # 带数字的句子不重译，直接留给人工复核（理由见 has_quantity）。
         quantity = has_quantity(source, rows[0]["translation"], *(str(row["source_text"]) for row in rows))
-        fixed = None if quantity or source in job.resent_inputs else _retry_sentence(job, source, rows, mask, unmask)
+        blocked = quantity or source in job.resent_inputs or not guard.open
+        fixed = None if blocked else _retry_sentence(job, source, rows, mask, unmask, guard)
         # 不可信的同文行保留首版。只允许可信行提供定稿，失败时整组不可复用。
         job.language_finals[source] = rows[0] if fixed else None
         if fixed:
