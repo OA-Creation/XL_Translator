@@ -3225,6 +3225,7 @@ class PdfImageTranslationRunner(
                 relative_path=str(relative_pdf),
                 source_type=item.source_type,
                 source_copy_path=str(source_copy_path),
+                file_id=self._file_progress.file_id(item.path),
             )
             try:
                 shutil.copy2(item.path, source_copy_path)

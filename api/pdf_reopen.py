@@ -6,7 +6,6 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from api.task_contracts import TaskInputError, TaskNotFoundError, TaskOptions
-from core.file_progress import file_progress_id
 from core.formats.pdf.pdf_reopen import saved_run
 from core.model_api_identity import task_api_context_for_page
 from core.review_edit.number_choices import settle_changes
@@ -61,7 +60,7 @@ def rebuild_task(
         group_starts=prepared.group_starts, group_lane_caps=prepared.group_lane_caps,
         file_progress={entry["file_id"]: entry for entry in entries},
         next_event_id=max(seen, default=0) + 1,
-        file_sources={file_progress_id(item.path): str(item.path) for item in run.files},
+        file_sources=run.adopt_file_ids(entries),
         stop_requested=bool(record.get("stop_requested")),
         **{name: record[name] for name in _HISTORY_FIELDS if record.get(name)},
     )

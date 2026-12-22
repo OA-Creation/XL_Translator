@@ -1049,7 +1049,7 @@ def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
     if record.compression_error:
         detail_parts.append("压缩版生成失败")
     result: dict[str, Any] = {
-        "file_id": file_progress_id(record.source_path),
+        "file_id": record.file_id or file_progress_id(record.source_path),
         "name": record.name,
         "source_type": record.source_type,
         "success": success,
