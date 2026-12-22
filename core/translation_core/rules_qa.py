@@ -245,6 +245,10 @@ def self_heal_deterministic_qa(
                 if should_stop is not None and should_stop():
                     break
                 previous = rules.mask_related(candidate, source_fragments) if rules is not None else candidate
+                if rules is not None and rules.has_extra_markers(previous, source_fragments):
+                    # 上一稿里有原文对不上的受保护内容：送出去会外露，遮了又换不回，保留原稿标需复核。
+                    logger.debug("[QA 自愈] 上一稿无法安全遮住受保护内容，不重译")
+                    break
                 prompt_issues = remaining
                 if rules is not None:
                     safe_hints = {
@@ -258,9 +262,15 @@ def self_heal_deterministic_qa(
                         if rules.contains_protected_piece(issue.hint, source_fragments):
                             hint = safe_hints.get(issue.code, "请修正这一项质量问题并保留所有受保护片段。")
                         else:
-                            hint = rules.mask_related(issue.hint, source_fragments)
+                            hint = rules.scrub(issue.hint, source_fragments)
                         prompt_issues.append(QaIssue(issue.code, issue.message, hint))
                 prompt = build_qa_correction_prompt(system_prompt, previous, prompt_issues)
+                if rules is not None and source_fragments:
+                    # 送出去的是遮过的原文，按原文词语命中的「附加要求」在这里补上。
+                    seen = rules.requirements_for([masked_source])
+                    missed = [line for line in rules.requirements_for([source]) if line not in seen]
+                    if missed:
+                        prompt += "".join(f"\n- {rules.scrub(line, source_fragments)}" for line in missed)
                 reply: str | None = None
                 tried_strong = False
 
@@ -283,6 +293,8 @@ def self_heal_deterministic_qa(
                         return None
                     value = (out or {}).get(request_source) or (out or {}).get(source_text)
                     response = str(value or "").strip()
+                    if rules is not None and not source_markers and re.search(r"⟦R\d+⟧", response):
+                        return None
                     if rules is not None and source_markers:
                         expected_markers = [
                             int(match.group(1)) for match in re.finditer(r"⟦R(\d+)⟧", previous_text)

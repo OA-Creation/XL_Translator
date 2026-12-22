@@ -155,7 +155,7 @@ def request_document_profile(
     rules = current_rules()
     raw_texts = list(texts)
     if rules is not None:
-        raw_texts = [rules.mask(str(text or ""), count_hits=False)[0] for text in raw_texts]
+        raw_texts = [rules.redact(str(text or "")) for text in raw_texts]
     sample = select_profile_sample(raw_texts)
     if not sample:
         return ""
@@ -163,7 +163,7 @@ def request_document_profile(
     user = "\n".join(sample)
     raw_rows = list(neighbor_rows)
     if rules is not None:
-        raw_rows = [rules.mask(str(row or ""), count_hits=False)[0] for row in raw_rows]
+        raw_rows = [rules.redact(str(row or "")) for row in raw_rows]
     rows = [" ".join(str(row).split())[:_SAMPLE_ITEM_CHARS] for row in raw_rows if str(row).strip()]
     if rows:
         user += "\n\n短词在原文中和相邻文字连起来的样子（按出现次数）：\n" + "\n".join(rows)

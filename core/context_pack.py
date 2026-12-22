@@ -415,7 +415,7 @@ class ContextPack:
     def _protect(text: object) -> str:
         value = str(text or "")
         rules = current_rules()
-        return rules.mask(value, count_hits=False)[0] if rules is not None else value
+        return rules.redact(value) if rules is not None else value
 
     def _quote(self, text: str) -> str:
         return _quote(self._protect(text))
@@ -691,7 +691,7 @@ class ContextEngine:
             return system_prompt, False
         rules = current_rules()
         if rules is not None:
-            block, _fragments = rules.mask(block, count_hits=False)
+            block = rules.redact(block)
         return append_batch_block(system_prompt, block), True
 
     def _call(self, method: Callable, texts, target_lang, system_prompt, source_lang):

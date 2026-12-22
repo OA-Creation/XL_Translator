@@ -2263,6 +2263,9 @@ def _retranslate_one(
     if rules is not None:
         masked_source, source_fragments = rules.mask(source, count_hits=False)
         masked_previous = rules.mask_related(previous, source_fragments)
+        if rules.has_extra_markers(masked_previous, source_fragments):
+            logger.debug("复查重译：上一稿里有原文对不上的受保护内容，保留原稿")
+            return None
         reasons = [reason] if isinstance(reason, str) else list(reason)
         safe_reasons = []
         for detail in reasons:
@@ -2270,7 +2273,7 @@ def _retranslate_one(
             if rules.contains_protected_piece(value, source_fragments):
                 safe_reasons.append("Protected source details are omitted from this review note.")
             else:
-                safe_reasons.append(rules.mask_related(value, source_fragments))
+                safe_reasons.append(rules.scrub(value, source_fragments))
         reason = safe_reasons[0] if isinstance(reason, str) and safe_reasons else safe_reasons
     prompt = review.system_prompt + retranslation_hint(masked_previous, reason, source=masked_source)
     weight = _estimate_api_request_weight([masked_source], prompt)

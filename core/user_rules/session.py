@@ -312,51 +312,63 @@ class RuleSession:
     def mask_related(self, text: str, fragments: list[str]) -> str:
         """Mask a related prompt field with the same identities as its source.
 
-        Protected matches are assigned the source marker for the same literal
-        fragment. An extra or changed match gets an out-of-range marker, which
-        makes :meth:`unmask` reject a model reply instead of assigning it to a
-        different protected value.
+        Every literal occurrence of a source fragment is masked even when the
+        rule that found it depends on surrounding text the related field does
+        not have. Each gets the source marker for the same fragment. An extra
+        value (or a literal marker the source does not have) gets an
+        out-of-range marker: see :meth:`has_extra_markers`.
         """
-        protect_rules = self._of(KIND_PROTECT)
-        spans: list[tuple[int, int, int]] = []
-        marker_spans = [(match.start(), match.end(), int(match.group(1))) for match in TOKEN_RE.finditer(text)]
-        spans.extend(marker_spans)
-        available: dict[str, list[int]] = {}
-        for marker, fragment in enumerate(fragments, 1):
-            available.setdefault(fragment, []).append(marker)
-        used: set[int] = {marker for _start, _end, marker in marker_spans}
-        next_extra = max([len(fragments), *used], default=len(fragments)) + 1
-        scan = self._scan(text)
-        for item in protect_rules:
-            patterns = self._protect_patterns(item)
-            found = self._run(
-                item,
-                lambda patterns=patterns: [
-                    (m.start(), m.end(), m.group(0))
-                    for pattern in patterns for m in pattern.finditer(scan) if m.end() > m.start()
-                ],
-                [],
-            )
-            for start, end, fragment in found:
-                if any(start < existing_end and end > existing_start for existing_start, existing_end, _ in spans):
-                    continue
-                marker = next((candidate for candidate in available.get(fragment, ()) if candidate not in used), None)
-                if marker is None:
-                    marker = next_extra
-                    next_extra += 1
-                used.add(marker)
-                spans.append((start, end, marker))
-        if not spans:
+        markers = [(m.start(), m.end()) for m in TOKEN_RE.finditer(text)]
+        found: list[tuple[int, int]] = []
+        for fragment in set(fragments):
+            left = r"(?<![A-Za-z0-9])" if re.match(r"[A-Za-z0-9]", fragment) else ""
+            right = r"(?![A-Za-z0-9])" if re.search(r"[A-Za-z0-9]$", fragment) else ""
+            pattern = re.compile(left + re.escape(fragment) + right, re.IGNORECASE)
+            found.extend(m.span() for m in pattern.finditer(text))
+        found.extend((start, end) for start, end, _ in self._protection_spans(text, markers))
+        chosen = list(markers)
+        for start, end in sorted(found, key=lambda span: (span[0] - span[1], span[0])):
+            if not any(start < e and end > s for s, e in chosen):
+                chosen.append((start, end))
+        if not chosen:
             return text
-        spans.sort()
+        chosen.sort()
+        used: set[int] = set()
+        next_extra = len(fragments) + 1
         out: list[str] = []
         cursor = 0
-        for start, end, marker in spans:
+        for start, end in chosen:
+            piece = text[start:end]
+            free = [(number, value) for number, value in enumerate(fragments, 1) if number not in used]
+            marker = next((number for number, value in free if value == piece), None)
+            if marker is None:
+                marker = next((number for number, value in free if value.casefold() == piece.casefold()), None)
+            if marker is None:
+                marker = next_extra
+                next_extra += 1
+            used.add(marker)
             out.append(text[cursor:start])
             out.append(TOKEN_FORMAT.format(marker))
             cursor = end
         out.append(text[cursor:])
         return "".join(out)
+
+    @staticmethod
+    def has_extra_markers(masked: str, fragments: list[str]) -> bool:
+        """Whether a field masked by :meth:`mask_related` holds a value the source does not."""
+        return any(not 1 <= int(m.group(1)) <= len(fragments) for m in TOKEN_RE.finditer(masked))
+
+    def redact(self, text: str, fragments: list[str] | None = None) -> str:
+        """给只供参考的文字（前后文、文档说明、批量里的附加要求）：受保护片段换成「…」。
+
+        这些文字里不能出现 ⟦Rn⟧：模型照抄下来，换回时对不上任何原文。
+        """
+        return TOKEN_RE.sub("…", self.mask_related(text, fragments or self.mask(text, count_hits=False)[1]))
+
+    def scrub(self, text: str, fragments: list[str]) -> str:
+        """和原文对得上的保留同一个标记，对不上的换成「…」。"""
+        masked = self.mask_related(text, fragments)
+        return TOKEN_RE.sub(lambda m: m.group(0) if 1 <= int(m.group(1)) <= len(fragments) else "…", masked)
 
     @staticmethod
     def contains_protected_piece(text: str, fragments: list[str]) -> bool:
@@ -614,8 +626,11 @@ class RuleEngine:
                 for text in texts
                 for fragment in self.session.mask(text, count_hits=False)[1]
             ]
-            if fragments:
-                lines = [self.session.mask_related(line, fragments) for line in lines]
+            # 每一条各自从 ⟦R1⟧ 编号：只有单条请求能在要求里用标记，批量里一律换成「…」。
+            if len(texts) == 1:
+                lines = [self.session.scrub(line, fragments) for line in lines]
+            else:
+                lines = [self.session.redact(line, fragments) for line in lines]
         if masked:
             lines = [PROTECT_HINT, *lines]
         if not lines:
@@ -643,6 +658,9 @@ class RuleEngine:
         """(原文, 换回后的译文)；受保护片段没原样回来时译文为 None。"""
         original, fragments = back.get(masked, (masked, []))
         if not fragments:
+            if TOKEN_RE.search(str(value or "")):
+                logger.debug("我的规则：译文里出现了原文没有的标记，这一条重发")
+                return original, None
             return original, value
         if expected_marker_order is not None:
             found = [int(match.group(1)) for match in TOKEN_RE.finditer(str(value or ""))]

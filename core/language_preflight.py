@@ -175,7 +175,7 @@ def extract_preflight_candidates(
     total_chars = 0
     rules = current_rules()
     for raw in texts:
-        candidate = rules.mask(str(raw or ""), count_hits=False)[0] if rules is not None else str(raw or "")
+        candidate = rules.redact(str(raw or "")) if rules is not None else str(raw or "")
         candidate = _normalize_candidate(candidate)
         if not _is_representative_candidate(candidate):
             continue
@@ -205,7 +205,7 @@ def build_preflight_prompt(
     sample_list = list(candidates)
     rules = current_rules()
     if rules is not None:
-        sample_list = [rules.mask(sample, count_hits=False)[0] for sample in sample_list]
+        sample_list = [rules.redact(sample) for sample in sample_list]
     system = LANGUAGE_PREFLIGHT_SYSTEM_PROMPT
     user = json.dumps(
         {"target_lang": str(target_lang or "").strip(), "samples": sample_list},
@@ -373,7 +373,7 @@ def extract_retry_candidates(texts: Iterable[object], first: Iterable[str]) -> l
     seen: set[str] = set()
     rules = current_rules()
     for raw in texts:
-        candidate = rules.mask(str(raw or ""), count_hits=False)[0] if rules is not None else str(raw or "")
+        candidate = rules.redact(str(raw or "")) if rules is not None else str(raw or "")
         candidate = _normalize_candidate(candidate)
         key = candidate.casefold()
         if key in seen or not _is_representative_candidate(candidate):

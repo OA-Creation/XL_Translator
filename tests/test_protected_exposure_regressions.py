@@ -66,7 +66,7 @@ def test_context_request_masks_protected_neighbor_text() -> None:
     sent, prompt = engine.calls[0]
     assert sent == ["待检修"]
     assert "ACME Corp" not in prompt
-    assert "⟦R1⟧" in prompt
+    assert "…" in prompt and "⟦R" not in prompt
     assert rules.report()[0]["hits"] == 0
 
 
@@ -85,7 +85,7 @@ def test_profile_request_masks_protected_sample_text() -> None:
         deactivate(token)
 
     assert "ACME Corp" not in seen[0][1]
-    assert "⟦R1⟧" in seen[0][1]
+    assert "…" in seen[0][1] and "⟦R" not in seen[0][1]
     assert rules.report()[0]["hits"] == 0
 
 
@@ -104,7 +104,7 @@ def test_source_language_preflight_masks_protected_samples() -> None:
 
     payload = json.loads(seen[0][1])
     assert "ACME Corp" not in seen[0][1]
-    assert "⟦R1⟧" in payload["samples"][0]
+    assert payload["samples"][0] == "… pump instructions"
     assert rules.report()[0]["hits"] == 0
 
 
@@ -564,10 +564,12 @@ def test_exact_protection_masks_normalized_office_auxiliary_text() -> None:
     finally:
         deactivate(token)
 
-    for prompt in (profile_calls[0][1], preflight_calls[0][1], context_engine.calls[0][1]):
+    # 样本整段受保护：认语种、写文档说明都没有可看的字，不发请求。
+    assert preflight_calls == [] and profile_calls == []
+    for prompt in (context_engine.calls[0][1],):
         assert "ACME" not in prompt
         assert "Corp" not in prompt
-        assert "⟦R1⟧" in prompt
+        assert "…" in prompt and "⟦R" not in prompt
 
 
 def test_existing_marker_does_not_skip_masking_in_auxiliary_requests_and_qa() -> None:
@@ -605,8 +607,7 @@ def test_existing_marker_does_not_skip_masking_in_auxiliary_requests_and_qa() ->
     assert result.fixed == {source: "Inspecter ⟦R1⟧ et l'appareil ACME Corp"}
     for prompt in (profile_calls[0][1], preflight_calls[0][1], context_engine.calls[0][1]):
         assert "ACME Corp" not in prompt
-        assert "⟦R1⟧" in prompt
-        assert "⟦R2⟧" in prompt
+        assert "…" in prompt and "⟦R" not in prompt
     sent, prompt = qa_engine.calls[0]
     assert sent == ["Inspect ⟦R1⟧ and ⟦R2⟧ device"]
     assert "ACME Corp" not in prompt
@@ -642,3 +643,102 @@ def test_format_placeholder_inside_protected_rule_is_masked_as_one_span() -> Non
     assert "ACME" not in prompt
     assert "Corp" not in prompt
     assert "上一版译文：⟦R1⟧ Wandstärke (2 mm x 3 mm" in prompt
+
+
+def _protect(value: str, *, mode: str = MODE_CONTAINS, extra: list[Rule] | None = None) -> RuleSession:
+    rule = Rule(name="protected", kind=KIND_PROTECT, match=Match(mode, value))
+    return RuleSession.build([Pack(name="test", rules=[rule, *(extra or [])])], target_lang="fr", surface="pdf")
+
+
+def test_qa_skips_a_draft_holding_a_protected_value_the_source_lacks() -> None:
+    rules = _protect("ACME France")
+    engine = _RecordingEngine("Livré par ⟦R1⟧ avec 2 mm x 3 mm")
+    source = "Wird von ACME Frankreich geliefert mit 2 mm x 3 mm"
+    result = self_heal_deterministic_qa(
+        {source: "Livré par ACME France avec 2 mm x 2 mm"},
+        target_lang="fr", source_lang="de", engine=engine, max_attempts=1, user_rules=rules,
+    )
+    assert engine.calls == []
+    assert result.fixed == {}
+    assert source in result.flagged
+
+
+def test_reply_with_a_marker_the_source_never_had_is_rejected() -> None:
+    rules = _protect("ACME France")
+    engine = _RecordingEngine("Pompe livrée par ⟦R1⟧")
+    assert RuleEngine(engine, rules).translate_batch(["Pumpe"], "fr", "SYSTEM") == {}
+    result = self_heal_deterministic_qa(
+        {"Pumpe 2 mm": "Pompe 3 mm"},
+        target_lang="fr", source_lang="de", engine=_RecordingEngine("⟦R1⟧ 2 mm"), max_attempts=1, user_rules=rules,
+    )
+    assert result.fixed == {}
+
+
+def test_batch_requirement_lines_carry_no_marker_and_no_protected_name() -> None:
+    require = Rule(
+        name="article", kind=KIND_REQUIRE, match=Match(MODE_CONTAINS, "公司"), requirement="Beta SA 前加 la société"
+    )
+    rules = RuleSession.build(
+        [Pack(name="test", rules=[
+            Rule(name="names", kind=KIND_PROTECT, match=Match(MODE_REGEX, "ACME Corp|Beta SA")), require,
+        ])],
+        target_lang="fr", surface="excel",
+    )
+    engine = _RecordingEngine("⟦R1⟧ société")
+    RuleEngine(engine, rules).translate_batch(["ACME Corp 公司", "Beta SA 公司"], "fr", "SYSTEM")
+    _sent, prompt = engine.calls[0]
+    assert "… 前加 la société" in prompt
+    assert "Beta SA" not in prompt
+    assert "⟦R2⟧" not in prompt
+
+
+def test_context_dependent_rule_is_masked_in_draft_and_reason() -> None:
+    rules = _protect(r"(?<=客户：)\S+", mode=MODE_REGEX)
+    source = "客户：张三丰 设备 2 mm"
+    draft = "Client : 张三丰 équipement 3 mm"
+    engine = _RecordingEngine("Client : ⟦R1⟧ équipement 2 mm")
+    result = self_heal_deterministic_qa(
+        {source: draft}, target_lang="fr", source_lang="zh", engine=engine, max_attempts=1, user_rules=rules
+    )
+    assert result.fixed == {source: "Client : 张三丰 équipement 2 mm"}
+    review = _ReviewContext(
+        engine=engine, system_prompt="SYSTEM", api_scheduler=None, should_stop=None, error_callback=None,
+        rounds=1, concurrency=1, extra_check=None, reason_lang="zh", context_label="test",
+    )
+    token = activate(rules)
+    try:
+        _retranslate_one(source, draft, "客户张三丰写错了", review=review, target_lang="fr", source_lang="zh")
+    finally:
+        deactivate(token)
+    assert len(engine.calls) == 2
+    for sent, prompt in engine.calls:
+        assert "张三丰" not in " ".join(sent) + prompt
+
+
+def test_literal_marker_in_source_and_draft_keeps_its_identity() -> None:
+    rules = _session()
+    source = "ACME Corp see ⟦R1⟧ 2 mm"
+    engine = _RecordingEngine("⟦R1⟧ voir ⟦R2⟧ 2 mm")
+    result = self_heal_deterministic_qa(
+        {source: "ACME Corp voir ⟦R1⟧ 3 mm"},
+        target_lang="fr", source_lang="en", engine=engine, max_attempts=1, user_rules=rules,
+    )
+    assert result.fixed == {source: "ACME Corp voir ⟦R1⟧ 2 mm"}
+
+
+def test_qa_retry_keeps_a_requirement_that_matches_protected_words() -> None:
+    require = Rule(
+        name="formal", kind=KIND_REQUIRE, match=Match(MODE_CONTAINS, "ACME Corp"), requirement="Use formal French."
+    )
+    rules = _protect("ACME Corp", extra=[require])
+    seen: list[str] = []
+
+    def translate_fn(texts, prompt):
+        seen.append(prompt)
+        return {texts[0]: "⟦R1⟧ appareil 2 mm"}
+
+    self_heal_deterministic_qa(
+        {"ACME Corp device 2 mm": "ACME Corp appareil 3 mm"},
+        target_lang="fr", source_lang="en", translate_fn=translate_fn, max_attempts=1, user_rules=rules,
+    )
+    assert "Use formal French." in seen[0]
