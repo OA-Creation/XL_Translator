@@ -437,6 +437,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 - **续译记账**在 `resume_ledger.py`（接了按文件和整个任务两种走法，Excel、Word 由
   `open_for_task` 开记录）：模型每批的回答、每个文件的
   定稿记进任务过程文件夹的 `translation_checkpoint.jsonl`；「继续上次翻译」时定稿直接用，回答由 `ReplayEngine` 交回、照常过检查。
+  PDF 原位替换里带过复查标记（写最后一版、复查后采用）的句子另记一行 `review`，续译时它们记过的都不用、重新问。
   扫描时读这份记录认出「上次没翻完」的在 `core/ledger_resume_detection.py`（弹窗和 Excel、Word 同一个）。
 - **确定性检查**：`qa_checks.py` 只依赖标准库，核对工程单位、成对括号和条款号。`rules_qa.py` 另传入数字和小数检查，
   负责重译与自愈。图纸走法沿用自己的数字检查，去掉控制码后调用同一份纯文本检查，只标需复核。
