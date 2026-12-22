@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: "run = 跑一遍；e0 = 同一版本连跑三遍并量波动；e0-judge = 只重做已提交 e0 的盲评；compare = 对比两次已提交的结果；stress = 批大小压力测试（E1）；e1 = 批大小的质量对比（E1）；models = 列出中转站每把密钥能用的模型名；e4 = 全文审校的窗口和审校模型（E4）；q4 = 最后一轮重译换强模型的定向实验（Q4）；cache-probe = 中转站提示词缓存探针（命中怎么报、门槛）；gen-long = 让裁判模型写一次 Q3 长样本的正文；gen-fuzzy = 让裁判模型造一次 Q8 相似句记忆库（docs 可填样本）；review-ask = 复核小窗「按要求重译」30 条真模型实测（extra_args 填模型，例如 luna sol ollama:qwen2.5:3b；ollama: 开头的在运行器上装 Ollama 拉模型跑）；readme = 在 macOS 上真翻 README「翻译效果」的合成样本（tests/quality_bench/readme_samples），docs 可填样本文件名只跑这几份，switches 可填 TRANSLATOR_SWITCH_X=1 这类环境变量"
+        description: "run = 跑一遍；e0 = 同一版本连跑三遍并量波动；e0-judge = 只重做已提交 e0 的盲评；compare = 对比两次已提交的结果；stress = 批大小压力测试（E1）；e1 = 批大小的质量对比（E1）；models = 列出中转站每把密钥能用的模型名；e4 = 全文审校的窗口和审校模型（E4）；q4 = 最后一轮重译换强模型的定向实验（Q4）；cache-probe = 中转站提示词缓存探针（命中怎么报、门槛）；gen-long = 让裁判模型写一次 Q3 长样本的正文；gen-fuzzy = 让裁判模型造一次 Q8 相似句记忆库（docs 可填样本）；review-ask = 复核小窗「按要求重译」30 条真模型实测（extra_args 填模型，例如 luna sol ollama:qwen2.5:3b；ollama: 开头的在运行器上装 Ollama 拉模型跑）；readme = 真翻 README「翻译效果」的合成样本（tests/quality_bench/readme_samples），docs 可填样本文件名只跑这几份，switches 可填 TRANSLATOR_SWITCH_X=1 这类环境变量"
         type: choice
         options: [run, e0, e0-judge, compare, stress, e1, models, e4, q4, cache-probe, gen-long, gen-fuzzy, readme, pdf-routes, review-ask]
         default: run
@@ -239,10 +239,11 @@ jobs:
           if-no-files-found: warn
 
   readme:
-    # README「翻译效果」：PDF 的段落重排组件和 PDF 处理组件只有 macOS / Windows 一键安装包，所以在 macOS 上跑。
+    # README「翻译效果」。PDF 处理组件和段落重排组件由 run.py 一键安装（有 Linux 版）。
+    # 不装 LibreOffice：以前在 macOS 上跑时也没有 Word，转 Word 这条路两边都不走，结果才好和以前比。
     name: README samples
     if: inputs.command == 'readme'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6.0.3
@@ -255,6 +256,9 @@ jobs:
             constraints-release-py311.txt
       - name: Install dependencies
         run: python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt
+      # 原位替换写回中文要一款中文字体；macOS 自带，Linux 要装（同上面的 PDF 样本）。
+      - name: Install a Chinese font
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-wqy-zenhei
       - name: Translate the samples
         env:
           RELAY_BASE_URL: ${{ secrets.RELAY_BASE_URL }}
