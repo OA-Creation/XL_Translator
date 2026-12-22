@@ -34,7 +34,7 @@ log are in `docs/VERIFICATION_BATCHES.md`.
   and a confirmed regression reverts its PR.
 - Speed numbers, the unsigned test package and the startup bench run once per batch. Their macOS part runs on maple's Mac
   (`mac-ci-turn`), not on a GitHub cloud Mac; the Windows part runs on GitHub runners (the manual workflows
-  still start a cloud macOS job too; see `.claude/rules/ci.md`). maple's Mac handover list follows the
+  are Windows-only unless `macos` is ticked; see `.claude/rules/ci.md`). maple's Mac handover list follows the
   L3 rules in `.claude/rules/ci.md`.
 - Verified on their own, never inside a batch (an error hits every format or user data, cannot be switched off, and
   would be hard to tell apart in a batch):

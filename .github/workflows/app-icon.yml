@@ -28,4 +28,5 @@ jobs:
           python-version: "3.11"
       - run: python -m pip install numpy Pillow pytest
       - run: python scripts/app_icon/wen_to_a_mark.py --check
-      - run: python -m pytest -q tests/test_app_icon.py
+      # 这里没装应用依赖，tests/conftest.py 会导入 core 而报错；图标测试用不到它。
+      - run: python -m pytest -q --noconftest tests/test_app_icon.py
