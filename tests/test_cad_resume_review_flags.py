@@ -1,0 +1,194 @@
+"""CAD 续译：「写最后一版」「复查后采用」的标记和原因，要和一次跑完时一样（按产品的接线，假模型）。"""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from api.task_contracts import TaskOptions
+from api.task_manager import TranslationTaskManager
+from core.formats.cad.cad_translation import CadPipelineOptions, CadStopRequested, CadTranslationPipeline
+from core.text_translation_service import TranslationResults
+from core.translation_core import resume_ledger
+from core.translation_core.drawing_flow import attach_resume_ledger
+from engines.base_engine import TranslationEngine
+from settings import AppSettings
+from tests.test_103_w7_preflight_resume import _minimal_dxf
+
+CLEAN = "抗震设防烈度七度"
+#: 译得正常时没有标记；译得明显偏短时送复查，复查判意思一致。
+SLAB = "钢筋混凝土楼板厚度和钢筋间距应符合结构施工图纸的全部要求并经监理确认"
+#: 带控制码：送模型的是冻结后的文字。
+CODED = "%%u" + SLAB
+#: 数字总是译错，复查不通过，写最后一版。
+DRAFT = "垫层厚度25毫米"
+FULL = "Slab thickness and bar spacing shall follow the structural drawings and be confirmed"
+
+
+class Engine(TranslationEngine):
+    engine_name = "openai/test"
+
+    def __init__(self, short=(), stop=None):
+        self.short, self.stop = set(short), stop  # 哪几张图纸译得偏短；译到第几张时任务被停止
+        self.drawing, self.stopped = 0, False
+        self.asked, self.reviews = [], 0
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        self.asked += [(self.drawing, text) for text in texts]
+        self.stopped = self.stopped or self.drawing == self.stop
+        return {text: self.answer(text) for text in texts}
+
+    def answer(self, text):
+        if text == CLEAN:
+            return "Seismic intensity seven"
+        if text == DRAFT:
+            return "Bedding thickness 35 mm"
+        return text.replace(SLAB, "slab" if self.drawing in self.short else FULL)
+
+    def chat(self, system, user):
+        self.reviews += 1
+        return json.dumps({"results": [
+            {"id": item["id"], "verdict": "not_equivalent" if item["source"] == DRAFT else "equivalent", "reason": "意见"}
+            for item in json.loads(user)["items"]
+        ]})
+
+
+@pytest.fixture
+def run_task(tmp_path, monkeypatch):
+    monkeypatch.setattr("settings.APP_DATA_DIR", tmp_path / "app")
+    monkeypatch.setattr("api.surfaces.cad.probe_status", lambda: {"converter": ""})
+    monkeypatch.setattr("core.engine_dispatcher.get_system_prompt", lambda *a, **k: "CAD")
+    monkeypatch.setattr("core.strong_retry.strong_retry_for", lambda _settings: None)
+    count = iter(range(100))
+
+    def run(drawings, engine, previous=None, *, upto=None):
+        """``drawings`` 每张是文字列表或整份 DXF；只译前 ``upto`` 张。返回 (记录, 每张的结果)。"""
+        monkeypatch.setattr("core.engine_dispatcher.build_role_engine", lambda *a, **k: engine)
+        name = f"run{next(count)}"
+        path = tmp_path / f"{name}.jsonl"
+        sources = []
+        for number, drawing in enumerate(drawings):
+            source = tmp_path / f"d{number}.dxf"
+            source.write_text(drawing if isinstance(drawing, str) else _minimal_dxf(*drawing), encoding="utf-8")
+            sources.append(source)
+        settings = AppSettings()
+        runner = TranslationTaskManager(settings_loader=lambda: settings)._build_runner(
+            surface="cad", files=[SimpleNamespace(path=s, name=s.name, format="dxf") for s in sources],
+            settings=settings, source_root=tmp_path, options=TaskOptions(), source_lang="zh", key_overrides={},
+        )
+        writer = resume_ledger.LedgerWriter(path)
+        replay = resume_ledger.load([previous]) if previous else None
+        results = []
+        for number, source in enumerate(sources[:upto]):
+            engine.drawing = number
+            pipeline = CadTranslationPipeline(converter=None, translator=runner._translator)
+            attach_resume_ledger(pipeline, writer=writer, replay=replay)
+            output = tmp_path / f"{name}-{number}.dxf"
+            try:
+                result = pipeline.translate_file(
+                    source, output, stop_requested=lambda: engine.stopped,
+                    options=CadPipelineOptions(source_lang="zh", target_lang="en", display_mode="translation"),
+                )
+            except CadStopRequested:
+                break
+            results.append((result.review_accepted, result.review_drafts, result.stats.changed, output.read_bytes()))
+        return path, results
+
+    return run
+
+
+def block_dxf(text):
+    """同一块定义里一句文字，图上引用三次。"""
+    block = f"0\nBLOCK\n8\n0\n2\nNOTE\n70\n0\n10\n0\n20\n0\n0\nTEXT\n8\nA\n10\n0\n20\n0\n40\n2.5\n1\n{text}\n0\nENDBLK\n"
+    inserts = "".join(f"0\nINSERT\n8\nA\n2\nNOTE\n10\n{x}\n20\n0\n" for x in (0, 100, 200))
+    return f"0\nSECTION\n2\nBLOCKS\n{block}0\nENDSEC\n" + _minimal_dxf(CLEAN, extra_entities=inserts)
+
+
+CASES = {
+    "accepted": ([[SLAB, CLEAN]], (0,)),
+    "repeated_in_one_drawing": ([[SLAB, CLEAN, SLAB, SLAB]], (0,)),
+    "block_inserted_three_times": ([block_dxf(SLAB)], (0,)),
+    "draft": ([[DRAFT, CLEAN], [DRAFT]], ()),
+    "clean_then_flagged": ([[SLAB, CLEAN], [SLAB]], (1,)),
+    "flagged_then_clean": ([[SLAB, CLEAN], [SLAB]], (0,)),
+    "control_codes": ([[CODED, CLEAN], [CODED]], (1,)),
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("cuts", [(None,), (None, None), (None, 1), (None, 0)])
+def test_flags_survive_resume(run_task, case, cuts):
+    """上次全部译完后中断，之后又连续中断（只译了前几张）：最后续译到底和一次跑完一样。"""
+    drawings, short = CASES[case]
+    _, whole = run_task(drawings, Engine(short))
+    assert any(accepted or drafts for accepted, drafts, *_ in whole)
+    previous = None
+    for upto in cuts:
+        previous, _ = run_task(drawings, Engine(short), previous, upto=upto)
+    engine = Engine(short)
+    _, resumed = run_task(drawings, engine, previous)
+    assert resumed == whole
+    if len(cuts) == 1:
+        assert not engine.asked, "回答都付过费：只重新检查、复查，不重新翻译"
+
+
+@pytest.mark.parametrize("drawings", [[[SLAB, CLEAN]], [[SLAB, CLEAN], [SLAB]]])
+def test_stopped_before_review(run_task, drawings):
+    """最后一张译得偏短、还没复查就停止：续译时要复查，不能沿用前一张图纸的定稿。"""
+    last = len(drawings) - 1
+    _, whole = run_task(drawings, Engine({last}))
+    engine = Engine({last}, stop=last)
+    first, _ = run_task(drawings, engine)
+    assert engine.reviews == 0
+    engine = Engine({last})
+    _, resumed = run_task(drawings, engine, first)
+    assert resumed == whole and whole[last][0]
+    assert engine.reviews == 1
+
+
+def test_clean_repeats_are_not_asked_again(run_task):
+    drawings = [[SLAB, CLEAN], [SLAB, CLEAN], [CLEAN, SLAB]]
+    first, whole = run_task(drawings, Engine())
+    engine = Engine()
+    _, resumed = run_task(drawings, engine, first)
+    assert resumed == whole and not engine.asked and not engine.reviews
+
+
+@pytest.mark.parametrize("kind", ["drafts", "review_accepted"])
+def test_translator_that_returns_checked_answers(tmp_path, kind):
+    """翻译器交回的已是检查过的结果（没有引擎那一层）：带标记的回答也不能沿用，要重新问。"""
+    source = tmp_path / "d.dxf"
+    source.write_text(_minimal_dxf(SLAB, CLEAN), encoding="utf-8")
+    asked = []
+
+    def translate(texts, glossary, **_):
+        asked.append(sorted(texts))
+        flagged = {SLAB: "意见"} if SLAB in texts else {}
+        return TranslationResults({t: FULL if t == SLAB else "Seismic intensity seven" for t in texts}, **{kind: flagged})
+
+    def run(name, previous=None):
+        path = tmp_path / f"{name}.jsonl"
+        pipeline = CadTranslationPipeline(converter=None, translator=translate)
+        attach_resume_ledger(pipeline, writer=resume_ledger.LedgerWriter(path),
+                             replay=resume_ledger.load([previous]) if previous else None)
+        result = pipeline.translate_file(source, tmp_path / f"{name}.out.dxf", options=CadPipelineOptions(
+            source_lang="zh", target_lang="en", display_mode="translation"))
+        return path, (result.review_accepted, result.review_drafts)
+
+    first, whole = run("first")
+    assert any(whole)
+    assert run("second", first)[1] == whole
+    assert asked == [sorted([SLAB, CLEAN]), [SLAB]]
+
+
+def test_old_ledger_without_review_lines(run_task, tmp_path):
+    """旧进度文件没有 review 行：照旧沿用定稿，不重新问。"""
+    first, _ = run_task([[SLAB, CLEAN]], Engine({0}))
+    old = tmp_path / "old.jsonl"
+    old.write_text("".join(line for line in first.read_text(encoding="utf-8").splitlines(True)
+                           if '"k":"review"' not in line), encoding="utf-8")
+    engine = Engine({0})
+    run_task([[SLAB, CLEAN]], engine, old)
+    assert not engine.asked

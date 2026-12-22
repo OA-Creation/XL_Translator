@@ -22,6 +22,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.length_anomaly import length_anomaly
 from core.translation_core import resume_ledger
 from core.translation_core.drawing_job import DrawingJob
 from core.translation_core.hooks import DRAWING_POSITION_ORDER, DedupScope, Position
@@ -116,6 +117,7 @@ class DrawingCoreFlow:
             shell._drawing_route(job)  # S5
             if job.plain and shell.translator is not None:
                 shell._drawing_send(job)  # S9
+                self._hold_reviewed(job, writer=writer)
             self._run(sheet, Position.RECEIVE, job)
         shell._drawing_translated(job)  # S9 收尾
         shell._drawing_quality_scope(job)
@@ -166,6 +168,10 @@ class DrawingCoreFlow:
         job.resume_fp = fp
         if writer is not None:
             writer.file(str(job.source), len(job.texts))
+        if writer is not None and replay is not None:
+            # 上次带过复查标记的句子接着记下：这次又中断时，下一次照样不沿用定稿。
+            again = [text for text in job.texts if (fp, text) in replay.held]
+            writer.hold(fp, again, keep_answers=self._answers_rechecked(job))
         if replay is None or not job.remaining:
             return
         terms = self._fixed_terms(job)
@@ -179,6 +185,26 @@ class DrawingCoreFlow:
             job.translations.update(reused)
             job.remaining = [text for text in job.remaining if text not in reused]
             logger.info(f"[CAD] {job.source.name}：{len(reused)} 条文字上次已定稿，直接复用（零模型调用）")
+
+    @staticmethod
+    def _answers_rechecked(job: DrawingJob) -> bool:
+        """记过的回答由 ReplayEngine 在引擎那一层交回、会重新过检查和复查（``_wrap_translators`` 第一种接法）。"""
+        return callable(getattr(job.shell.translator, "_set_resume_context", None))
+
+    def _hold_reviewed(self, job: DrawingJob, *, writer: resume_ledger.LedgerWriter | None) -> None:
+        """带复查标记的（写最后一版、复查后采用），和停止时长度异常、可能还没复查的：续译时不沿用定稿，重新检查、复查。
+
+        同一句可能在别的图纸检查通过、记过定稿，标记和原因又没有记下来，所以不能沿用。"""
+        if writer is None or job.raw_results is None:
+            return
+        results = job.raw_results
+        held = {*(getattr(results, "drafts", None) or {}), *(getattr(results, "review_accepted", None) or {})}
+        stop_requested = getattr(job.shell, "stop_requested", None)
+        if stop_requested is not None and stop_requested():
+            held.update(text for text, value in dict(results).items() if length_anomaly(text, value))
+        # 送模型的是冻结控制码后的文字，定稿按图纸里的原文记：两种写法都记。
+        originals = [text for text, frozen in job.frozen_plain.items() if frozen.masked in held]
+        writer.hold(job.resume_fp, sorted(held.union(originals)), keep_answers=self._answers_rechecked(job))
 
     @contextmanager
     def _wrap_translators(
