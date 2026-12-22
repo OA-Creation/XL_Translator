@@ -25,7 +25,7 @@ import threading
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
@@ -152,6 +152,7 @@ from core.text_language import (
 from core.request_log import TICK_SECONDS, WAIT_LOG_SECONDS, BatchRequestLog
 from core.nothing_translated import NothingTranslatedError
 from core.request_progress import InFlightRequestTracker
+from core.formats.cad.cad_dimension_formula import is_dimension_formula
 from core.formats.cad.cad_control_codes import (
     CAD_PROTECT_HINT,
     REASON_CAD_CONTROL_BROKEN,
@@ -878,6 +879,7 @@ class CadTranslationStats:
     skipped_other_language: int = 0
     # 「已是目标语言」里其实没有成词文字的那部分：门窗编号、轴号、型号、尺寸（C1518、1/B、3100X2100mm）。
     skipped_codes: int = 0
+    kept_formulas: int = 0  # 整条是尺寸公式、原样保留的
     # 译文比原文长、会压到同一行相邻文字，写回时缩小了字宽或字高的条数。
     layout_fitted: int = 0
     # 其中缩到最小比例仍放不下、需要人看一眼的条数。
@@ -2883,6 +2885,30 @@ def _select_candidates(
     return candidates, uncertain_units
 
 
+def _standalone_formulas(
+    candidates: Sequence[CadTextUnit], records: Sequence[Any], notes: V3NoteBlockContext, decided: Collection[str],
+) -> set[str]:
+    """整条是尺寸公式、不用翻译的单位。
+
+    合成整句的、属于设计说明块的不算：少了它，那一句、那一块的译文就缺一截。``decided``（术语表、对照表里有的）照那边写。
+    """
+    in_notes = {
+        notes.entity_no_to_head_id.get(entity_no) for block in notes.blocks for entity_no in block.entity_ids
+    }
+    found: set[str] = set()
+    for unit in candidates:
+        if unit.unit_id.startswith(_MERGED_PREFIX) or not is_dimension_formula(unit.plain_text):
+            continue
+        if any(text in decided for text in (unit.plain_text, *(run.text for run in unit.runs))):
+            continue
+        head = unit.record_indices[0]
+        while head > 0 and records[head].code != 0:
+            head -= 1
+        if id(records[head]) not in in_notes:
+            found.add(unit.unit_id)
+    return found
+
+
 def _read_profile_inputs_from_records(
     records: list[DxfRecord],
     options: CadPipelineOptions,
@@ -2966,6 +2992,7 @@ class CadTranslationPipeline:
         profile_requester: Callable[..., str] | None = None,
         term_memory: Any = None,
         trust_translations: bool = False,
+        reviewed_sources: Collection[str] = (),
         quality_steps: Any = None,
     ) -> None:
         self.converter = converter
@@ -2977,6 +3004,8 @@ class CadTranslationPipeline:
         # 译文对照表重新写回时为 True：译文是用户亲手改的（或第一次已核对过的），
         # 照写，不再按「数字和原文一致」检查，否则「两根立柱 → 2 posts」会被丢掉。
         self.trust_translations = trust_translations
+        # 对照表里列着的原文（重新写回时）：照对照表写，是尺寸公式也不跳过。
+        self.reviewed_sources = frozenset(reviewed_sources)
         # 扫描时转换过的 DWG 留在这里，翻译时直接复用，不再转第二遍。
         self.dxf_cache = dxf_cache
         self.memory_lookup = memory_lookup
@@ -3701,6 +3730,14 @@ class CadTranslationPipeline:
             if use_bilingual_v3 and shared_geometry is None:
                 session.remember_geometry((v3_note_ctx.solid_segments, v3_note_ctx.curve_segments))
             self._check_stop()
+            formulas = _standalone_formulas(candidates, records, v3_note_ctx, {*job.glossary, *self.reviewed_sources})
+            formula_texts = {unit.plain_text.strip() for unit in candidates if unit.unit_id in formulas}
+            if formulas:
+                candidates = [unit for unit in candidates if unit.unit_id not in formulas]
+                still_needed = {text for unit in candidates for text in (unit.plain_text, *(run.text for run in unit.runs))}
+                texts = [text for text in texts if text in still_needed]
+                stats.kept_formulas = len(formulas)
+                self._emit("scan", 1, 1, f"{len(formulas)} 处尺寸公式（如 260x10=2600、B/2）原样保留，不翻译")
             if use_bilingual_v3 and v3_note_ctx.extra_texts:
                 # 分图层的「仅译文」那一版还要逐行写，续行碎片也得有译文，不去掉。
                 filtered_texts = (
@@ -3931,6 +3968,7 @@ class CadTranslationPipeline:
                 flagged.update(
                     text.strip() for text in texts if text not in translations and text not in kept_texts
                 )
+                flagged |= formula_texts  # 有意保留的尺寸公式
                 stats.residual_foreign_text_count = sum(
                     1 for unit in output_units
                     if _has_translatable_content(unit.plain_text)
