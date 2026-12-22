@@ -24,6 +24,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -51,6 +52,7 @@ from core.formats.pdf.pdf_image_translation import (
 from core.formats.pdf.pdf_vector import InplaceHooks, find_cjk_font
 from core.review_edit import history as review_history
 from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite
+from core.output_guard import DeliveredOutputs
 from core.review_edit import store
 from core.review_edit.rewrite import RewriteError
 from core.review_edit.surfaces import review_edit_supported, uses_generic_review_recorder
@@ -197,6 +199,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         compressed: bool = True,
         overflow_policy: str = "write_translation",
         translate=None,
+        bilingual: bool = False,
     ) -> tuple[PdfImageTranslationRunner, _PreparedPdfFile, Path, Path]:
         """构造双页混合 PDF：第 1 页矢量文字走原位替换（A2），第 2 页扫描图走图像翻译（A4）。"""
         source_pdf = self.root / name
@@ -210,6 +213,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             target="zh",
             extra={
                 "generate_compressed_pdf": compressed,
+                "generate_bilingual_pdf": bilingual,
                 "inplace_overflow_policy": overflow_policy,
             },
         )
@@ -482,6 +486,132 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.assertEqual(comp_pdf.read_bytes(), comp_before)
         self.assertIn("屋面平面图", _page_text(out_pdf, 0))
         self.assertNotIn("回滚测试屋面", _page_text(out_pdf, 0))
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_annotated_output_is_kept_when_the_text_is_rewritten_before_a_redraw(self) -> None:
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        def annotate(path: Path) -> bytes:
+            with fitz.open(path) as doc:
+                doc[0].add_text_annot((50, 50), "my note")
+                doc.saveIncr()
+            return path.read_bytes()
+
+        def rewrite(text: str) -> None:
+            ledger = store.load_ledger(task_id)
+            assert ledger is not None
+            fkey, row = _find_row(ledger, "Plan de toiture")
+            store.save_edits(task_id, {fkey: {row["key"]: text}})
+            pdf_rewrite.rewrite(task_id)
+
+        task_id = "annotated"
+        with patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"}):
+            _runner, prepared, _source_pdf, _out_dir = self._run_mixed_pdf_task(task_id=task_id, compressed=True)
+            out_pdf = Path(prepared.record.translated_pdf_path)
+            comp_pdf = Path(prepared.record.compressed_pdf_path)
+            edited = [annotate(out_pdf), annotate(comp_pdf)]
+            with (
+                patch("core.formats.pdf.review_edit.pdf_rewrite._commit_staged_outputs", side_effect=RewriteError("x")),
+                self.assertRaises(RewriteError),
+            ):
+                rewrite("第一次")
+            with (
+                patch("core.output_guard.shutil.copy2", side_effect=OSError("full")),
+                patch("core.formats.pdf.review_edit.pdf_rewrite._commit_staged_outputs") as commit,
+                self.assertRaises(RewriteError),
+            ):
+                annotate(out_pdf)
+                rewrite("第二次")
+            commit.assert_not_called()
+            edited.append(out_pdf.read_bytes())
+            rewrite("屋面图甲")
+            kept = [path.read_bytes() for path in out_pdf.parent.glob("*_重画前_*")]
+            self.assertEqual(sorted(kept), sorted(edited))
+            # The notes are carried over, and stay safe for as long as their copy exists.
+            outputs = DeliveredOutputs(store.delivered_path(task_id))
+            self.assertEqual([outputs.keep(path) for path in (out_pdf, comp_pdf)], [None, None])
+            edited.append(annotate(out_pdf))
+            rewrite("屋面图乙")
+            self.assertIn("屋面图乙", _page_text(out_pdf, 0))
+            kept = [path.read_bytes() for path in out_pdf.parent.glob("*_重画前_*")]
+            self.assertEqual(sorted(kept), sorted(edited))
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_notes_carried_over_by_a_rewrite_are_copied_again_when_their_copy_is_gone(self) -> None:
+        """The notes are still in the delivered file after a rewrite, so the user deletes the copy. A redraw drops them."""
+        _runner, prepared, _source, out_dir = self._run_mixed_pdf_task(task_id="carried", compressed=True)
+        outputs = [Path(prepared.record.translated_pdf_path), Path(prepared.record.compressed_pdf_path)]
+        for path in outputs:
+            with fitz.open(path) as doc:
+                doc[1].add_text_annot((50, 50), "my note")
+                doc.saveIncr()
+        for text in ("屋面图甲", "屋面图乙"):
+            ledger = store.load_ledger("carried")
+            assert ledger is not None
+            fkey, row = _find_row(ledger, "Plan de toiture")
+            store.save_edits("carried", {fkey: {row["key"]: text}})
+            pdf_rewrite.rewrite("carried")
+            self.assertEqual(len(list(out_dir.rglob("*_重画前_*"))), 2)
+        for copy in out_dir.rglob("*_重画前_*"):
+            copy.unlink()
+        guard = DeliveredOutputs(store.delivered_path("carried"))
+        for path in outputs:
+            copy = guard.keep(path)
+            assert copy is not None
+            with fitz.open(copy) as doc:
+                self.assertEqual([note.info["content"] for note in doc[1].annots()], ["my note"])
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_page_copy_that_was_not_updated_is_not_used_to_rebuild_the_output(self) -> None:
+        from core.formats.pdf import pdf_reopen
+        from core.formats.pdf.pdf_models import PdfPageActionError
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        with patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"}):
+            runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="stale", compressed=False)
+            manager = SimpleNamespace(live_pdf_runner=lambda _task_id: runner)
+            for live in (False, True):
+                ledger = store.load_ledger("stale")
+                assert ledger is not None
+                fkey, row = _find_row(ledger, "Plan de toiture")
+                store.save_edits("stale", {fkey: {row["key"]: f"屋面图{int(live)}"}})
+                with patch.object(pdf_rewrite, "_atomic_copy_if_parent_exists", return_value=False):
+                    pdf_rewrite.rewrite("stale", task_manager=manager if live else None)
+                run = pdf_reopen.saved_run("stale")
+                assert run is not None
+                with self.assertRaisesRegex(PdfPageActionError, "没有做完"):
+                    run.require_files(prepared.record.relative_path)
+            with self.assertRaisesRegex(PdfPageActionError, "没有做完"):
+                runner.rerun_page(relative_path=prepared.record.relative_path, page_number=2)
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_text_rewrite_after_a_restart_keeps_edited_and_unrecorded_outputs(self) -> None:
+        """All three PDFs, with the number switch off. A task from before this record existed has nothing on file."""
+        for recorded in (True, False):
+            with self.subTest(recorded=recorded):
+                task_id = f"kept-{int(recorded)}"
+                _runner, prepared, _source, out_dir = self._run_mixed_pdf_task(
+                    task_id=task_id, name=f"{task_id}.pdf", compressed=True, bilingual=True)
+                record = prepared.record
+                outputs = [Path(p) for p in (
+                    record.translated_pdf_path, record.compressed_pdf_path, record.bilingual_pdf_path)]
+                before = {path: path.read_bytes() for path in outputs}
+                if recorded:
+                    with fitz.open(outputs[2]) as doc:
+                        doc[0].add_text_annot((50, 50), "my note")
+                        doc.saveIncr()
+                    before = {outputs[2]: outputs[2].read_bytes()}
+                else:
+                    store.delivered_path(task_id).unlink(missing_ok=True)
+                for text in ("屋面图甲", "屋面图乙"):
+                    ledger = store.load_ledger(task_id)
+                    assert ledger is not None
+                    fkey, row = _find_row(ledger, "Plan de toiture")
+                    store.save_edits(task_id, {fkey: {row["key"]: text}})
+                    pdf_rewrite.rewrite(task_id)
+                    self.assertIn(text, _page_text(outputs[0], 0))
+                kept = [path.read_bytes() for path in out_dir.rglob("*_重画前_*")]
+                self.assertEqual(sorted(kept), sorted(before.values()))
 
     # ── 5. 重启后 + 删除 logs/process/ 写回 & task_history 刷新测试 ────
 

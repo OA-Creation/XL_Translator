@@ -30,6 +30,7 @@ from loguru import logger
 
 from core.drawing import FitSettings, default_fit_settings
 from core.output_metadata import metadata_parameters
+from core.formats.pdf import pdf_reopen
 from core.formats.pdf.pdf_bilingual import bilingual_page_pairs
 from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE, SOURCE_TYPE_IMAGE
 from core.formats.pdf.pdf_review_positions import page_position as bookmark_page_position
@@ -41,6 +42,7 @@ from core.review_edit.store import (
     LEDGER_NAME,
     SCHEMA_VERSION,
     _atomic_write_bytes,
+    delivered_path,
     read_json,
     sha256_of,
     task_dir,
@@ -993,15 +995,21 @@ def _save(
                 ]
             replay_files[fkey] = rfile_entry
 
+    can_edit = editable_pages > 0 and bool(ledger_files)
+    if (collect_numbers or can_edit) and (outputs := getattr(runner, "_outputs", None)):
+        # The files may be changed again after a restart. What was written is known; do not look at the disk now.
+        outputs.bind(delivered_path(task_id))
     try:
         if collect_numbers:
             runner._save_number_pages = partial(save_numbers, task_id)
             save_numbers(task_id, number_pages)
+            # Also without numbers so far: a failed page gets its numbers when it is generated again.
+            pdf_reopen.track(runner, task_id)
     except (OSError, ValueError) as exc:
         logger.warning(f"[PDF] 数字确认记录保存失败：{exc!r}")
 
     # 0 页可编辑文字页（例如纯图像 PDF / 全部原位失败）不产出可编辑台账
-    if editable_pages <= 0 or not ledger_files:
+    if not can_edit:
         return None
 
     reason = ""
