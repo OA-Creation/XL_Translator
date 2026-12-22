@@ -11,7 +11,11 @@ from typing import Any, TypeVar
 
 from loguru import logger
 
-from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError, handle_api_concurrency_limit
+from core.api_concurrency_control import (
+    ApiKeyTemporarilyUnavailableError,
+    handle_api_concurrency_limit,
+    note_limit_progress,
+)
 from core.api_scheduler import API_REQUEST_CATEGORY_RECOVERY, ApiSchedulerAcquireCancelled
 from core.request_stop import cancellable_text_operation
 
@@ -87,7 +91,9 @@ class LanguageRetryGuard:
                     1, category=API_REQUEST_CATEGORY_RECOVERY, should_stop=self._should_stop
                 ) as lease:
                     generation = lease.generation
-                    return _call(request, should_stop=self._should_stop)
+                    result = _call(request, should_stop=self._should_stop)
+                note_limit_progress(self._scheduler, self)
+                return result
             except Exception as exc:  # noqa: BLE001 - 可选的一步，失败就保留初稿
                 if isinstance(exc, ApiSchedulerAcquireCancelled) or self._stopped():
                     return None
