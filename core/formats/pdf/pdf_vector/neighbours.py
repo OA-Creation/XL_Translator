@@ -12,7 +12,9 @@ closed / ensemble / minute 之间乱跳。现在再按位置认行和列（core.
 """
 from __future__ import annotations
 
-from core.grid_context import GridIndex, TextBox, describe
+from bisect import bisect_left, bisect_right
+
+from core.grid_context import GridIndex, TextBox, aligned_places, describe
 
 from .common import geo, norm_text
 
@@ -134,8 +136,16 @@ def neighbour_block(rows: list[dict], labels: list[dict]) -> str:
 def review_contexts(rows: list[dict], labels: list[dict]) -> dict[str, str]:
     """Build unambiguous per-input review context from same-annotation and same-column geometry."""
     units = [u for u in _units(rows) if any(c.isalpha() for c in u[3])]
-    grid = GridIndex(_box(("review-unit", i), rot, box, text)
-                     for i, (_o, rot, box, text) in enumerate(units))
+    boxes = [_box(("review-unit", i), rot, box, text)
+             for i, (_o, rot, box, text) in enumerate(units)]
+    places = aligned_places(boxes)
+    grid = GridIndex(boxes)
+    # Index cross-axis centres in reading coordinates. Use the tallest line as
+    # a conservative bound, then keep _near as the exact distance predicate.
+    geometry = [geo(box, rot) for _, rot, box, _ in units]
+    centres = sorted((g[1] + g[2] / 2, i) for i, g in enumerate(geometry))
+    offsets = [y for y, _ in centres]
+    tallest = max((g[2] for g in geometry), default=0.0)
     unit_key = {id(o): ("review-unit", i) for i, (o, _rot, _box_value, _text) in enumerate(units)
                 if not o.get("line_boxes")}
     candidates: dict[str, list[str]] = {}
@@ -153,21 +163,29 @@ def review_contexts(rows: list[dict], labels: list[dict]) -> dict[str, str]:
         box = row["display_box"]
         g = geo(box, rot)
         nearby = []
-        for other, other_rot, other_box, text in units:
+        middle = g[1] + g[2] / 2
+        radius = 1.6 * max(tallest, g[2], 1e-6)
+        lo = bisect_left(offsets, middle - radius)
+        hi = bisect_right(offsets, middle + radius)
+        for _, i in centres[lo:hi]:
+            other, other_rot, _, text = units[i]
             if other is row or other_rot != rot:
                 continue
-            distance = _near(g, geo(other_box, rot))
+            distance = _near(g, geometry[i])
             if distance is not None:
-                nearby.append((distance, text))
-        nearby.sort(key=lambda item: item[0])
+                nearby.append((distance, i, text))
+        nearby.sort()  # Original page order breaks ties, even across different centres.
         nearby_text = []
-        for _distance, text in nearby[:MAX_NEIGHBOURS]:
+        for _distance, _, text in nearby[:MAX_NEIGHBOURS]:
             cleaned = _clip(text)
             if cleaned and cleaned not in nearby_text:
                 nearby_text.append(cleaned)
-        own = _box(unit_key.get(id(row), ("review-label", index)), rot, box, row["source_text"])
+        own_key = unit_key.get(id(row), ("review-label", index))
+        place = places.get(own_key)
+        if place is None:
+            place = grid.place(_box(own_key, rot, box, row["source_text"]))
         skipped = {norm_text(text) for text in nearby_text}
-        table = describe(grid.place(own), skip=lambda text: norm_text(text) in skipped)
+        table = describe(place, skip=lambda text: norm_text(text) in skipped)
         parts = []
         if nearby_text:
             parts.append("同一标注附近「" + " / ".join(nearby_text) + "」")

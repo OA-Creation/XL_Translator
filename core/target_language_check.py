@@ -5,7 +5,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from loguru import logger
 
@@ -20,6 +20,7 @@ from core.text_language import (
     latin_language_scores,
     target_script_pattern,
 )
+from core.user_rules.session import TOKEN_FORMAT, RuleSession
 
 _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
@@ -38,8 +39,15 @@ _GROUPED = re.compile(r"\d{1,3}(?P<group>[.,' ])\d{3}(?:(?P=group)\d{3})*(?:[.,�
 # A small, case-sensitive grammar. Unknown units and any gaps in the
 # expression cause review instead of starting a new independent expression.
 _UNIT = r"(?:[YZEPTGMkhdcmµμunpf]?(?:Wh|Hz|Pa|mol|cd|[mgsAKVWLJNΩFTCH])|ft|in|°C)"
+# Preserve ISO-shaped codes literally, including unfamiliar currencies. Other
+# symbols are rejected by the complete-tail check. Do not fold unit case.
+_CURRENCY = r"(?:[A-Z]{3}|[$€£¥₹₩₽₺₫₪₱฿₦₴₡₲₵₸₭₮₨₼₾¢])"
+_PREFIX = re.compile(rf"(?<![a-zA-Z])(?:{_CURRENCY}|{_UNIT}|(?i:max|min)\.?)\s*(?=[+±∓-]?\s*$)")
+_MIXED = re.compile(r"(\d+) +(\d+)\s*/\s*(\d+)")
+_VULGAR = re.compile("[¼½¾⅐-⅞]")
 _OPERAND = re.compile(
-    rf"\s*(?P<scale>[%‰‱]?)\s*(?P<unit>{_UNIT}(?:/{_UNIT})*)?(?P<close>(?:\s*\))*)"
+    rf"(?P<factorial>!?)\s*(?P<scale>[%‰‱]?)\s*"
+    rf"(?P<unit>{_CURRENCY}|{_UNIT}(?:/{_UNIT})*)?(?P<close>(?:\s*\))*)"
 )
 _LINK = re.compile(r"\s*(<=|>=|[×xX÷/+±∓=<>≠:–—~^-])\s*")
 _BEFORE = re.compile(r"(?P<limit><=|>=|[=<>≠])?\s*(?P<open>(?:\(\s*)*)(?P<sign>[+±∓-]?)\s*")
@@ -69,7 +77,10 @@ class _Quantity(NamedTuple):
     limit: str
     opening: int
     sign: str
-    value: Decimal  # Exact coefficient and base-ten exponent, without float rounding.
+    prefix: str
+    value: Decimal
+    fraction: tuple[int, int] | None
+    factorial: str
     scale: str
     unit: str
     closing: int
@@ -78,6 +89,9 @@ class _Quantity(NamedTuple):
 def _retry_tokens(text: str) -> list[_Quantity] | None:
     """Parse the entire numeric tail in order. Never skip an unknown gap."""
     text = _MARK.sub(" ", text)
+    # Expand only vulgar fractions. Separating the whole part first prevents
+    # NFKC from turning 1½ into 11/2. Never normalize superscripts here.
+    text = _VULGAR.sub(lambda m: " " + unicodedata.normalize("NFKC", m[0]), text)
     if any(c.isnumeric() and not c.isdecimal() and not _CJK_RE.fullmatch(c) for c in text):
         return None
     text = "".join(
@@ -90,10 +104,18 @@ def _retry_tokens(text: str) -> list[_Quantity] | None:
         return []
     # Only discard introductory prose. A symbol before the first value may
     # be a limit, sign, currency, or other meaningful part of the quantity.
-    prose = re.match(r"[\w\s'’.,。]*", text[:first.start()])
+    prefix = _PREFIX.search(text[:first.start()])
+    prefix_text = prefix[0].strip() if prefix else ""
+    head = text[:prefix.start() if prefix else first.start()]
+    prose = re.match(r"[\w\s'’.,。]*", head)
     pos = prose.end() if prose else 0
     if pos and text[pos - 1] in ".,_":
         return None
+    # Do not swallow a second qualifier as prose (USD $50, USD ≤50).
+    if _PREFIX.search(head[:pos]) or (prefix and pos != len(head)):
+        return None
+    if prefix:
+        pos = prefix.end()
     tokens: list[_Quantity] = []
     depth = 0
     while pos < len(text):
@@ -107,10 +129,26 @@ def _retry_tokens(text: str) -> list[_Quantity] | None:
         before = _BEFORE.match(text, pos)
         if not before:
             return None
-        number = _NUMBER.match(text, before.end())
-        if not number:
-            return None
-        after = _OPERAND.match(text, number.end())
+        mixed = _MIXED.match(text, before.end())
+        fraction = None
+        if mixed:
+            # A three-digit numerator could instead be a thousands group.
+            if len(mixed[2]) >= 3 or len(mixed[3]) > 9:
+                return None
+            fraction = (int(mixed[2]), int(mixed[3]))
+            if not 0 < fraction[0] < fraction[1]:
+                return None
+            value = Decimal(mixed[1])
+            end = mixed.end()
+        else:
+            number = _NUMBER.match(text, before.end())
+            if not number:
+                return None
+            if " " in number[0] and text[number.end():].lstrip().startswith("/"):
+                return None
+            value = _retry_value(number[0])
+            end = number.end()
+        after = _OPERAND.match(text, end)
         if not after:
             return None
         opening = before["open"].count("(")
@@ -120,10 +158,11 @@ def _retry_tokens(text: str) -> list[_Quantity] | None:
             return None
         tokens.append(_Quantity(
             operator, before["limit"] or "", opening, before["sign"],
-            _retry_value(number[0]), after["scale"], after["unit"] or "", closing,
+            prefix_text if not tokens else "", value, fraction, after["factorial"],
+            after["scale"], after["unit"] or "", closing,
         ))
         pos = after.end()
-        if text[pos:] in (".", "。", "!", "?"):
+        if text[pos:] in (".", "。", "?"):
             break
     return tokens if depth == 0 else None
 
@@ -136,6 +175,148 @@ def retry_quantities_match(source: str, translation: str) -> bool:
     except InvalidOperation:
         logger.debug("错语重译的数字分组或指数无法确认，保留初稿复核")
         return False
+
+
+# Protect complete calculations, including unfamiliar notation. Never use the
+# numeric parser to decide whether a span deserves protection.
+_RETRY_MARK = re.compile(r"(⟦R?[0-9]+⟧|</?g\d+>|<x\d+\s*/>)")
+_RETRY_PREFIX = re.compile(r"[A-Za-z]*[A-Z][A-Za-z]*|[a-z]{1,4}|gross|[µμΩ]\w*")
+# A written qualifier can be separated from its number by prose or a line
+# break. Preserve the complete tail from the first such word, on both sides.
+_QUALIFIER = re.compile(
+    r"(?<![A-Za-z])[A-Z]{2,}(?![A-Za-z])|"
+    r"(?i:\b(?:minus|moins|plus|negative|négati(?:f|ve)|negativ|menos|meno|"
+    r"minimum|maximum|at least|at most|less than|more than|au moins|au plus|"
+    r"inférieur|supérieur|mindestens|höchstens|"
+    r"(?:milli|micro|kilo|mega|méga|giga)?(?:watts?|volts?|amp[eè]res?|"
+    r"joules?|grams?|grammes?|metres?|mètres?|meters?|litres?|liters?|hertz)|"
+    r"dollars?|euros?|pounds?|livres?|yen|yuan|francs?|pesos?|rupees?)\b)|"
+    r"负|負|正|零下|不超过|不低于|不少于|至多|至少|大于|小于|以上|以下|"
+    r"美元|美金|港元|港币|人民币|欧元|日元|英镑|加元|澳元|元|千瓦|瓦特?|伏特?|安培|千克|公斤|毫米|厘米|米"
+)
+_QUANTITY_MARK = re.compile(r"⟦Q[0-9]+⟧")
+_RETRY_TOKENS = re.compile(rf"⟦Q[0-9]+⟧|{_RETRY_MARK.pattern}")
+_QUANTITY_HINT = "Copy every ⟦Qn⟧ placeholder exactly once, unchanged and in order. Do not add quantities."
+
+
+def _quantity_start(part: str) -> int | None:
+    first = next((i for i, c in enumerate(part) if c.isnumeric() and not _CJK_RE.match(c)), None)
+    if first is None:
+        return None
+    # Walk back over signs, limits, country codes, currency and scale/unit
+    # words. Keep ordinary introductory prose available for translation.
+    start = first
+    # A Latin unit can be joined directly to its Chinese label.
+    head = _CJK_RE.sub(" ", part[:first])
+    # Currency and unit codes can precede intervening prose (USD before tax 50).
+    qualifier = _QUALIFIER.search(part, 0, first)
+    if qualifier:
+        start = qualifier.start()
+        head = head[:start]
+    for word in reversed(list(re.finditer(r"[^\W\d_]+|[\W_]+", head))):
+        piece = word[0]
+        if piece.isalpha():
+            if (
+                piece in {"de", "la", "le", "du", "is", "of", "cost", "the"}
+                or not _RETRY_PREFIX.fullmatch(piece)
+                or piece.istitle() and len(piece) > 4
+            ):
+                break
+            start = word.start()
+        else:
+            symbols = piece.lstrip()
+            if symbols:
+                start = word.end() - len(symbols)
+    return start
+
+
+class QuantityRetryEngine:
+    """Innermost one-item retry adapter, after user masks and inline styling.
+
+    Reuse the user-rule mask format and restoration with a separate Q namespace
+    so that neither user-rule nor file-format placeholders can be renumbered.
+    """
+
+    def __init__(self, engine: Any, on_send: Callable[[], None] | None = None):
+        self.engine = engine
+        self.on_send = on_send
+
+    def _protect(self, text: str) -> tuple[str, list[str]]:
+        clauses = re.split(r"([;；])", text)
+        spans: list[str] = []
+        for i in range(0, len(clauses), 2):
+            # Ignore marker IDs when locating numbers, but leave marker
+            # positions intact even if styling splits a unit or expression.
+            plain = _RETRY_MARK.sub(lambda m: " " * len(m[0]), clauses[i])
+            start = _quantity_start(plain)
+            if start is None:
+                continue
+            parts = _RETRY_MARK.split(clauses[i][start:])
+            for j in range(0, len(parts), 2):
+                span = parts[j].strip()
+                if not span:
+                    continue
+                if "⟦" in span or "⟧" in span:
+                    return "", []
+                spans.append(span)
+                parts[j] = parts[j].replace(span, f"⟦Q{len(spans)}⟧", 1)
+            clauses[i] = clauses[i][:start] + "".join(parts)
+        return "".join(clauses), spans
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        (source,) = texts
+        if "⟦Q" in source:
+            return {}
+        sent, spans = self._protect(source)
+        if not sent:
+            return {}
+        if spans:
+            prompt_parts = _RETRY_MARK.split(system_prompt)
+            for i in range(0, len(prompt_parts), 2):
+                for span in spans:
+                    prompt_parts[i] = prompt_parts[i].replace(span, "…")
+            system_prompt = "".join(prompt_parts)
+            system_prompt += "\n" + _QUANTITY_HINT
+        if self.on_send:
+            self.on_send()
+        answers = self.engine.translate_batch([sent], target_lang, system_prompt, source_lang=source_lang)
+        value = (answers or {}).get(sent)
+        if not isinstance(value, str):
+            return {}
+        if value.count("⟦Q") != len(spans):
+            return {}
+        if spans:
+            expected = [m[0] for m in _RETRY_TOKENS.finditer(sent)]
+            if [m[0] for m in _RETRY_TOKENS.finditer(value)] != expected:
+                return {}
+            # Never let prose turn a standalone amount into a word or ID.
+            for marker in _QUANTITY_MARK.finditer(value):
+                before = value[max(0, marker.start() - 1):marker.start()]
+                after = value[marker.end():marker.end() + 1]
+                if any(c.isalnum() or c == "_" for c in before + after):
+                    return {}
+            # Map both namespaces to the helper's positional tokens in one
+            # pass. Existing format markers must reach their own layer intact.
+            fragments: list[str] = []
+
+            def positional(match: re.Match[str]) -> str:
+                fragments.append(spans[int(match[1]) - 1] if match[1] else match[0])
+                return TOKEN_FORMAT.format(len(fragments))
+
+            numbered = re.sub(r"⟦Q([0-9]+)⟧|⟦R[0-9]+⟧", positional, value)
+            value = RuleSession.unmask(numbered, fragments)
+            if value is None:
+                return {}
+            # A copied Chinese sign or currency is not a verified translation
+            # of that qualifier into another script. Keep it for human review.
+            if not is_cjk_lang(target_lang) and any(_CJK_RE.search(span) for span in spans):
+                return {}
+            # Reject inserted amounts and qualifiers even next to intact
+            # placeholders. Only a final sentence stop may be added.
+            actual = self._protect(value)[1]
+            if actual != spans and not (value.endswith(".") and self._protect(value[:-1])[1] == spans):
+                return {}
+        return {source: value}
 
 
 def is_cjk_lang(lang: str) -> bool:

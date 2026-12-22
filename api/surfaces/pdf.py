@@ -22,7 +22,7 @@ from api.task_contracts import (
     TaskOptions,
 )
 from core.document_terms import make_term_picker
-from core.translation_core.page_job import prepare_page_terms
+from core.translation_core.page_job import prepare_page_terms, single_attempt
 from core.image_input_check import (
     IMAGE_INPUT_NO,
     IMAGE_INPUT_RESULTS,
@@ -572,7 +572,8 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
         result = service.translate(texts, prompt=prompt, should_stop=should_stop, term_session=term_session,
                                    request_callback=request_callback, error_callback=error_callback,
                                    resend_unchanged=resend_unchanged, stats=stats, source_lang=source_lang,
-                                   extra_check=extra_check, review_contexts=review_contexts)
+                                   extra_check=extra_check, review_contexts=review_contexts,
+                                   single_attempt=single_attempt.get())
         failure["reason"] = failed_request_reason(stats) or failure["reason"]
         return result
 

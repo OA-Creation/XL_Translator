@@ -15,10 +15,27 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from core.internal_switches import CAD_LAYOUT_UNITS, CAD_TARGET_LANGUAGE_CHECK, FILE_TARGET_LANGUAGE_CHECK, PAGE_DOCUMENT_TERMS, PAGE_KEY_INFO, PAGE_REVIEW_CONTEXT, env_name
+from core.internal_switches import (
+    CAD_LAYOUT_UNITS,
+    CAD_TARGET_LANGUAGE_CHECK,
+    FILE_CONTEXT_PACK,
+    FILE_TARGET_LANGUAGE_CHECK,
+    PAGE_DOCUMENT_TERMS,
+    PAGE_KEY_INFO,
+    PAGE_REVIEW_CONTEXT,
+    env_name,
+)
 from core.translation_core.hooks import DedupScope
 from core.translation_core.registry import REGISTRY, TaskFacts, registered_rule
-from core.translation_core.user_flow import COLUMN_KEYS, COLUMNS, HIDDEN, STAGES, cell, flow_table, unlisted_rules
+from core.translation_core.user_flow import (
+    COLUMN_KEYS,
+    COLUMNS,
+    HIDDEN,
+    STAGES,
+    cell,
+    flow_table,
+    unlisted_rules,
+)
 from tests.app_data_isolation import IsolatedAppDataTestCase
 
 
@@ -95,6 +112,16 @@ def test_dedup_cell_for_file_formats_is_whole_batch() -> None:
     assert cell(step, _column("excel")).zh == "整批文件"
 
 
+def test_file_context_has_a_separate_conditional_row() -> None:
+    step = _step("R3.6")
+    assert step is not _step("R3.5")
+    for enabled in (False, True):
+        with switches(**{FILE_CONTEXT_PACK: enabled}):
+            assert [c.key for c in COLUMNS if cell(step, c)] == (["file", "pdf_text"] if enabled else [])
+    assert step.conditions["file"].zh == "仅明确分块"
+    assert step.conditions["pdf_text"].zh == "仅已定位页"
+
+
 def test_pdf_text_column_runs_the_file_flow() -> None:
     """PDF 文字页的段落走「按文件」的统一核心：这一列和「PPT、文本、字幕」一样按登记表算。"""
     pdf, files = _column("pdf_text"), _column("file")
@@ -163,11 +190,12 @@ def test_all_format_cells_in_stage_order() -> None:
         ],
         [
             "整批文件 整批文件 按文件 按图纸 按页 按文件或同次提取的段落",
-            "+ + + + - +",
+            "+ + + + 按页，仅可信文字层 +",
             "+ + + + 仅词条 +",
             "+ + - - - -",
-            "- - - - + -",
             "- - - - - -",
+            "- - - - + -",
+            "- - - - 只在复查时附上 -",
             "- - - - + +",
             "+ + PPT样式、字幕分条 MTEXT格式占位符 - +",
             "- - + 控制码 - 主要是公式",
@@ -178,8 +206,8 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + + +",
             "+ + + + - +",
             "自动识别原文时 自动识别原文时 - + - -",
-            "+ + + + - +",
-            "+ + + - + +",
+            "+ + + + 跳过低置信识别 +",
+            "+ + + + + +",
             "+ + + + + +",
         ],
         [
@@ -202,19 +230,19 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + 复用已保存的译文 +",
         ],
     ]
-    with switches(**{PAGE_KEY_INFO: False}):
+    with switches(**{FILE_CONTEXT_PACK: False}):
         table = flow_table()
-    with switches(**{PAGE_KEY_INFO: True}):
-        enabled = flow_table()
+    with switches(**{PAGE_KEY_INFO: False, FILE_CONTEXT_PACK: False}):
+        disabled = flow_table()
     changes = [
         (before["name"]["zh"], col["key"])
-        for a, b in zip(table["stages"], enabled["stages"], strict=True)
+        for a, b in zip(disabled["stages"], table["stages"], strict=True)
         for before, after in zip(a["steps"], b["steps"], strict=True)
         for col, v, w in zip(table["columns"], before["cells"], after["cells"], strict=True)
         if v != w
     ]
     assert changes == [(_step("R5.12").name.zh, "pdf_page")]
-    assert sum(map(len, expected)) == 44
+    assert sum(map(len, expected)) == 45
     assert [c["key"] for c in table["columns"]] == ["excel", "word", "file", "cad", "pdf_page", "pdf_text"]
     for stage, rows in zip(table["stages"], expected, strict=True):
         for step, row in zip(stage["steps"], rows, strict=True):
@@ -285,3 +313,16 @@ def test_office_language_retry_is_independent_of_file_retry() -> None:
             with switches(task_target_language_check=office, file_target_language_check=files):
                 expected = (["excel", "word"] if office else []) + (["file", "pdf_text"] if files else [])
                 assert [column.key for column in COLUMNS if cell(step, column)] == expected
+
+
+def test_page_language_retry_has_its_own_switch() -> None:
+    step = _step("R6.13")
+    for enabled in (False, True):
+        with switches(page_target_language_check=enabled, task_target_language_check=False, file_target_language_check=False):
+            assert [c.key for c in COLUMNS if cell(step, c)] == (["pdf_page"] if enabled else [])
+            if enabled:
+                label = cell(step, _column("pdf_page"))
+                assert (label.zh, label.en, label.fr) == (
+                    "仅限未经复查的可信文字层译文", "Only unreviewed translations from reliable text layers",
+                    "Traductions non vérifiées issues d’une couche de texte fiable uniquement",
+                )

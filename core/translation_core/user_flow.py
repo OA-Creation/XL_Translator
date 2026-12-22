@@ -176,6 +176,12 @@ STAGES: tuple[Stage, ...] = (
                    "Attach nearby text and table headers, with the saved translation of words already in the memory",
                    "Joindre le texte voisin et les en-têtes, avec la traduction enregistrée des mots déjà en mémoire"),
                  ids=("R3.5",)),
+            Step(T("有明确分块时，附上同块安全邻文及记忆库命中译法",
+                   "With explicit blocks, attach safe nearby text and memory translations from the same block",
+                   "Avec des blocs explicites, joindre le texte voisin sûr et ses traductions en mémoire du même bloc"),
+                 ids=("R3.6",),
+                 conditions={"file": T("仅明确分块", "Explicit blocks only", "Blocs explicites uniquement"),
+                             "pdf_text": T("仅已定位页", "Located pages only", "Pages localisées uniquement")}),
             Step(T("短文字附上它在页面上和相邻文字连起来的样子，只供理解",
                    "For short text, attach how it reads with its neighbours on the page, for understanding only",
                    "Pour un texte court, joindre la façon dont il se lit avec ses voisins, pour compréhension seulement"),
@@ -279,7 +285,9 @@ STAGES: tuple[Stage, ...] = (
             Step(T("模型明显译错语种的句子重译一次，新译文未通过检查时保留原译文并标为需复核",
                    "Retry sentences clearly translated into the wrong language once. If checks fail, keep the first translation and flag it for review",
                    "Retraduire une fois les phrases manifestement traduites dans la mauvaise langue. En cas d’échec des contrôles, conserver la première traduction et la signaler pour révision"),
-                 ids=("R6.11", "R6.12")),
+                 ids=("R6.11", "R6.12", "R6.13"), conditions={"pdf_page": T(
+                     "仅限未经复查的可信文字层译文", "Only unreviewed translations from reliable text layers",
+                     "Traductions non vérifiées issues d’une couche de texte fiable uniquement")}),
             Step(T("目标为繁体中文时，把简体字改为繁体", "Convert Simplified characters when the target is Traditional Chinese",
                    "Convertir les caractères simplifiés quand la cible est le chinois traditionnel"),
                  static=_all(YES)),  # R6.5（引擎层共用）

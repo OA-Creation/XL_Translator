@@ -21,17 +21,28 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from core import engine_dispatcher, tm_manager
-from core.review_edit import record as review_record
-from core.review_edit import replay as review_replay
-from core.document_profile import append_profile, is_context_sensitive, request_document_profile
+from core.document_profile import (
+    append_profile,
+    is_context_sensitive,
+    request_document_profile,
+)
 from core.language_registry import get_target_lang_display
 from core.nothing_translated import raise_if_nothing_translated
-from core.surface_rate import SurfaceRate, engine_settings_for_rate, resolve_surface_rate
+from core.review_edit import record as review_record
+from core.review_edit import replay as review_replay
+from core.surface_rate import (
+    SurfaceRate,
+    engine_settings_for_rate,
+    resolve_surface_rate,
+)
 from core.term_session import DocumentTermMemory
 from settings import AppSettings
+
+if TYPE_CHECKING:
+    from core.context_pack import ContextPack
 
 #: 程序判断不了原文语种时，记忆库按这几种原文语言去查。
 _AUTO_MEMORY_SOURCES = ("en", "fr", "zh")
@@ -202,6 +213,8 @@ class TextTranslationService:
         fail_if_nothing_translated: bool = False,
         review_contexts: Mapping[str, str] | None = None,
         layout_context: str = "",
+        single_attempt: bool = False,
+        context_pack: ContextPack | None = None,
     ) -> TranslationResults:
         """分批翻译，返回 ``{原文: 译文}``。
 
@@ -224,9 +237,15 @@ class TextTranslationService:
 
         ``layout_context`` 是图纸表格里短文字的行、列邻居（``core.grid_context``，CAD），接在
         文档说明后面，只供理解。
+
+        ``context_pack`` 是文件流程的可选同块上下文，只附参考文字，不改变组批或写回位置。
         """
         # ``stats`` 给了就记在调用方的那份里（PDF 任务据此统计批次重试和降速次数）。
+        # single_attempt 用于调用方已处理用户规则的单次补译。限流等待不消耗补译次数。
         stats = stats if stats is not None else engine_dispatcher.TranslationBatchRunStats()
+        context_options: dict[str, Any] = {}
+        if context_pack is not None:
+            context_options["context_pack"] = context_pack
         results = engine_dispatcher.translate_texts(
             texts,
             self._engine_for(term_session, engine),
@@ -251,6 +270,7 @@ class TextTranslationService:
             transient_retries=self.rate.request_retry,
             max_chars=self.rate.batch_chars,
             item_retries=self.rate.item_retry,
+            prepared_retry=single_attempt,
             # 原样退回的条目在这一批返回后立刻补问一次（PDF 原位替换）。
             resend_unchanged=resend_unchanged,
             # 限流、降速提示开头写哪个页面（以前一律写成「Excel」）。
@@ -259,7 +279,8 @@ class TextTranslationService:
             # 复查理由用界面语言写（报告里给用户看）。
             reason_lang=str(getattr(self.settings, "ui_language", "zh") or "zh"),
             review_contexts=review_contexts,
-            strong_retry=self.strong_retry(),
+            strong_retry=None if single_attempt else self.strong_retry(),
+            **context_options,
         )
         if fail_if_nothing_translated:
             raise_if_nothing_translated(texts, stats, should_stop=should_stop)

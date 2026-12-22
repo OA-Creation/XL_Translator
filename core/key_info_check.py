@@ -28,9 +28,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 from loguru import logger
 
@@ -409,13 +409,24 @@ def _check_pinyin_name(name: str, translation: str) -> list[KeyInfoIssue]:
 # ── 入口 ───────────────────────────────────────────────────────────────────
 
 
+class FixedNameIndex:
+    """One check pass shares a lookup, built only if a titled name needs it."""
+
+    def __init__(self, names: Callable[[], Iterable[str]]) -> None:
+        self._names = names
+
+    @cached_property
+    def keys(self) -> set[str]:
+        return {_name_key(name) for name in self._names()}
+
+
 def check_key_info(
     source: str,
     translation: str,
     *,
     source_lang: str = "",
     target_lang: str = "",
-    fixed_names: Iterable[str] = (),
+    fixed_names: Iterable[str] | FixedNameIndex = (),
 ) -> list[KeyInfoIssue]:
     """核对一段原文和它的最终译文，返回对不上的关键信息（没有就是空列表）。
 
@@ -426,10 +437,13 @@ def check_key_info(
     if not src.strip() or not tgt.strip() or src.strip() == tgt.strip():
         return []
     issues = _check_ids(src, tgt) + _check_dates(src, tgt, source_lang, target_lang)
-    fixed = {_name_key(name) for name in fixed_names}
-    for name in titled_names(src):
+    names = titled_names(src)
+    if not names:
+        return list(dict.fromkeys(issues))
+    fixed = fixed_names if isinstance(fixed_names, FixedNameIndex) else FixedNameIndex(lambda: fixed_names)
+    for name in names:
         issues += _check_name_spelling(name, tgt, target_lang)
-        if _is_chinese_target(target_lang) and _name_key(name) not in fixed:
+        if _is_chinese_target(target_lang) and _name_key(name) not in fixed.keys:
             issues += _check_pinyin_name(name, tgt)
     return list(dict.fromkeys(issues))
 
@@ -439,7 +453,7 @@ def find_key_info_issues(
     *,
     source_lang: str = "",
     target_lang: str = "",
-    fixed_names: Iterable[str] = (),
+    fixed_names: Iterable[str] | FixedNameIndex = (),
     skip: Iterable[str] = (),
 ) -> dict[str, list[KeyInfoIssue]]:
     """R5.12 的判断，各种格式只此一份：逐条核对最终译文，返回对不上的 {原文: 对不上的几处}。
@@ -448,7 +462,7 @@ def find_key_info_issues(
     有记忆库会话时经 ``TaskTermSession.check_key_info`` 调到这里（带上用户设定过译法的人名）。
     """
     skipped = set(skip)
-    fixed = tuple(fixed_names)
+    fixed = fixed_names if isinstance(fixed_names, FixedNameIndex) else FixedNameIndex(lambda: fixed_names)
     found: dict[str, list[KeyInfoIssue]] = {}
     for source, translation in translations.items():
         if source in skipped:

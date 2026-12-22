@@ -125,6 +125,8 @@ CAD_LAYOUT_UNITS = "cad_layout_units"
 TASK_TARGET_LANGUAGE_CHECK = "task_target_language_check"
 #: 文件流程只重试模型明显译错语种的自然句，待批测。
 FILE_TARGET_LANGUAGE_CHECK = "file_target_language_check"
+#: 文件流程给同一块里的可靠邻文和已定译法，待批测。没有块元数据时不附上下文。
+FILE_CONTEXT_PACK = "file_context_pack"
 #: 译文必须是目标语言（R6.10）：中译法译成了英文这类，带着「必须译成目标语言」重译一次，还不是就列需复核。
 #: 多一次模型请求（只有出问题的那几条）；批测第 7 批 7b 不变差、第六/七/八次全量真图复测通过，
 #: 2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
@@ -151,7 +153,7 @@ SUBSCRIPTION_DISABLED_MESSAGE = "订阅登录未开启。"
 #: （≥ ≤ > < ± 及全角/ASCII 变体）或明确指标/结果列内的数值按行配对核对，补抓同页数字碰撞漏检的
 #: 2–3 位错数（如 ≥40 误印成 ≥10）。11.4.1 默认关；待实测误报率后再决定是否开启。
 PDF_IMAGE_METRIC_LINE_CHECK = "pdf_image_metric_line_check"
-# 每页写回前只标记关键信息差异，待批测。
+# 每页写回前只标记关键信息差异。
 PAGE_KEY_INFO = "page_key_info"
 # 扫描页逐处确认数字。数据、面板和重绘共用此开关。
 SCAN_NUMBER_CONFIRM = "scan_number_confirm"
@@ -161,11 +163,15 @@ PAGE_REVIEW_CONTEXT = "page_review_context"
 #: 智能模式下，按图纸页为可信文字层里的重复词定译法。
 PAGE_DOCUMENT_TERMS = "page_document_terms"
 
+#: PDF 可信文字层的错语句只重译一次，待批测。
+PAGE_TARGET_LANGUAGE_CHECK = "page_target_language_check"
+
 _DEFAULTS: dict[str, bool] = {
-    PAGE_DOCUMENT_TERMS: False,
-    PAGE_KEY_INFO: False,
+    PAGE_TARGET_LANGUAGE_CHECK: False,
+    PAGE_DOCUMENT_TERMS: True,
+    PAGE_KEY_INFO: True,
     SCAN_NUMBER_CONFIRM: False,
-    PAGE_REVIEW_CONTEXT: False,
+    PAGE_REVIEW_CONTEXT: True,
     JSON_OUTPUT: False,
     SAMPLING_TEMPERATURE: False,
     SKELETON_FIRST: False,
@@ -186,8 +192,9 @@ _DEFAULTS: dict[str, bool] = {
     CAD_LAYER_CONTEXT: True,
     CAD_LAYOUT_UNITS: True,
     CAD_TARGET_LANGUAGE_CHECK: True,
-    CAD_DETERMINISTIC_QA: False,
+    CAD_DETERMINISTIC_QA: True,
     FILE_TARGET_LANGUAGE_CHECK: False,
+    FILE_CONTEXT_PACK: False,
     TASK_TARGET_LANGUAGE_CHECK: False,
     CAD_LAYOUT_CORE: True,
     TM_STANDALONE_CASE: True,

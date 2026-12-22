@@ -114,7 +114,7 @@ def test_one_choice_in_both_batches_after_memory_lookup(drawing):
 def test_no_request(drawing, monkeypatch, mode):
     engine, build = drawing
     if mode == "off":
-        monkeypatch.delenv(env_name(PAGE_DOCUMENT_TERMS))
+        monkeypatch.setenv(env_name(PAGE_DOCUMENT_TERMS), "0")
     rows = drawing_rows(origin=mode if mode in ("ocr", "model_read") else "native",
                         invisible_text=mode == "hidden", model_read_unsure=mode == "uncertain", ocr_score=0.99)
     if mode == "ocr":

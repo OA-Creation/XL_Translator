@@ -2443,8 +2443,15 @@ def _planned_concurrency(scheduler: Any, max_workers: int, batch_total: int) -> 
     return planned
 
 
-def translate_texts(*args, user_rules: RuleSession | None = None, **kwargs) -> dict[str, str]:
+def translate_texts(
+    *args, user_rules: RuleSession | None = None, prepared_retry: bool = False, **kwargs,
+) -> dict[str, str]:
     """见 ``_translate_texts_plain``。``user_rules``：这次任务的「我的规则」（不给时看当前线程的）。"""
+    if prepared_retry:
+        # 调用方已遮盖正文、过滤用户要求并负责还原核对。不能再附加未遮盖的规则，
+        # 也不对已返回的答案发起复查、改稿或原样重发。429 没有答案，仍按调度器要求退避后重送。
+        kwargs.update(review=False, resend_unchanged=None, strong_retry=None, item_retries=0, transient_retries=0)
+        return _translate_texts_plain(*args, **kwargs)
     session = user_rules if user_rules is not None else current_rules()
     if not session:
         return _translate_texts_plain(*args, **kwargs)
