@@ -35,10 +35,6 @@ def rebuild_task(
         run.require_files(relative_path)
     except ValueError as exc:
         raise TaskInputError(str(exc)) from exc
-    try:
-        kept = run.keep_edited_outputs(relative_path)
-    except OSError as exc:
-        raise TaskInputError("输出文件改动过，但没能先留一份，请检查磁盘空间和文件夹权限。本次没有调用模型。") from exc
     settings = run.settings(manager._settings_loader())
     prepared = manager._prepared_from_context(
         surface="pdf", source_path=str(run.source_root), source_label=str(record.get("source_label") or ""), files=[],
@@ -50,7 +46,7 @@ def rebuild_task(
         source_lang=prepared.source_lang, key_overrides=prepared.key_overrides,
         connection_chains=prepared.connection_chains,
     )
-    run.install(runner, kept)
+    run.install(runner)
     result = copy.deepcopy(record.get("result") or {})
     result.pop("local_operations", None)
     progress = record.get("file_progress") or {}

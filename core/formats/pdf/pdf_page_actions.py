@@ -17,6 +17,7 @@ from uuid import uuid4
 from typing import TYPE_CHECKING
 
 from core import call_ledger
+from core.formats.pdf import pdf_output_guard
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
 
@@ -133,14 +134,50 @@ class PdfPageActionsMixin:
     _number_changes: Any = None
     _run_state_path: Path | None = None
     _save_run_state: Any = None
+    _known_outputs: pdf_output_guard.Known | None = None
+    _known_before: pdf_output_guard.Known | None = None
+    _busy_files: frozenset[str] | set[str] = frozenset()
 
-    def _drop_run_state(self) -> None:
-        """Without a journal, a kill would leave a state that names files as they were. Saved again when done."""
-        if self._run_state_path:
-            try:
-                self._run_state_path.unlink(missing_ok=True)
-            except OSError as exc:
-                _pit.logger.warning(f"[PDF] 重开用的状态暂时删不掉：{exc!r}")
+    def _keep_edited_outputs(
+        self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, *, page_changed: bool = False,
+    ) -> None:
+        """Called before a model is asked, and again right before the files are replaced."""
+        if self._known_outputs is None:
+            return
+        try:
+            kept = pdf_output_guard.keep_edited(self._known_outputs, pdf_output_guard.delivered_files(prepared))
+        except OSError as exc:
+            raise _pit.PdfPageActionError(
+                "输出文件在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
+        for path in kept:
+            self._log("WARN", f"输出文件在交付后改动过，已原样留了一份：{path.name}")
+        if kept and self._save_run_state and not page_changed:  # a half-changed page must not be stored
+            self._save_run_state()
+
+    def _outputs_written(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile) -> None:
+        if self._known_outputs is not None:
+            self._known_before = dict(self._known_outputs)
+            pdf_output_guard.remember(self._known_outputs, pdf_output_guard.delivered_files(prepared))
+
+    def _settle_outputs(self, committed: bool) -> None:
+        if self._known_before is not None and not committed:
+            self._known_outputs = self._known_before
+        self._known_before = None
+
+    def _begin_untracked(self, relative_path: str) -> None:
+        """No journal covers this change. If the process dies meanwhile, only this file can no longer be continued."""
+        if self._save_run_state:
+            self._busy_files = self._busy_files | {relative_path}
+            self._save_run_state()
+
+    def _end_untracked(self, relative_path: str) -> None:
+        if relative_path in self._busy_files:
+            self._busy_files = self._busy_files - {relative_path}
+            self._save_run_state()
+
+    def _raise_if_interrupted(self, relative_path: str) -> None:
+        if relative_path in self._busy_files:
+            raise _pit.PdfPageActionError(pdf_output_guard.INTERRUPTED)
 
     def _tracks_numbers(self: PdfImageTranslationRunner, record: Any, page_number: int) -> bool:
         return bool(self._restore_numbers and is_enabled(SCAN_NUMBER_CONFIRM)
@@ -232,6 +269,7 @@ class PdfPageActionsMixin:
             raise _pit.PdfPageActionError(
                 f"{record.name} 第 {page_number} 页没有可以重新生成的结果。"
             )
+        self._raise_if_interrupted(record.relative_path)
         with self._rerun_lock:
             self._raise_if_rerun_active(locked=True)
             self._number_redraw = number_redraw
@@ -294,12 +332,14 @@ class PdfPageActionsMixin:
             raise _pit.PdfPageActionError(
                 f"{record.name} 第 {page_number} 页的当前译文页图已丢失，无法互换；请重新生成此页。"
             )
+        self._raise_if_interrupted(record.relative_path)
         with self._rerun_lock:
             self._raise_if_rerun_active(locked=True)
             self._restore_page_key = (record.relative_path, page_number)
         try:
             self._execute_restore_previous(prepared, page)
         finally:
+            self._end_untracked(record.relative_path)
             with self._rerun_lock:
                 self._restore_page_key = None
         return {
@@ -387,6 +427,7 @@ class PdfPageActionsMixin:
             if self._number_redraw:
                 self._number_redraw.release(error)
                 self._number_redraw = None
+            self._end_untracked(record.relative_path)
         if error:
             self._log(
                 "ERROR",
@@ -490,6 +531,7 @@ class PdfPageActionsMixin:
             raise _pit.PdfPageActionError(
                 f"{record.name} 第 {page_number} 页的结果已发生变化，已取消本次重新生成。"
             )
+        self._keep_edited_outputs(prepared)
         self._log(
             "INFO",
             f"[{record.name}] 开始重新生成第 {page_number} 页：仅在成功后替换译文页和输出文件。",
@@ -514,7 +556,7 @@ class PdfPageActionsMixin:
             work = _pit.copy.copy(prepared)
             work.translated_pages_dir = Path(stage.name)
         if not stage:
-            self._drop_run_state()
+            self._begin_untracked(record.relative_path)
         stashed = self._apply_page_regenerate(work, page, transactional=True)
         try:
             try:
@@ -572,6 +614,7 @@ class PdfPageActionsMixin:
                 updated = next(p for p in record.pages if p.page_number == page_number)
                 if not updated.translated_image_path or updated.placeholder:
                     raise _pit.PdfPageActionError("本页未能重新生成，已保留上一版。")
+                self._keep_edited_outputs(prepared, page_changed=True)
                 files.outputs(prepared)
                 current = Path(page_backup.translated_image_path)
                 previous = prepared.translated_pages_dir / f"{_pit.PDF_PAGE_IMAGE_PREVIOUS_PREFIX}{current.name}"
@@ -596,7 +639,9 @@ class PdfPageActionsMixin:
                 reviews.promote(updated)
                 self._assemble_scan_version(prepared)
             else:
+                self._keep_edited_outputs(prepared, page_changed=True)
                 self._finalize_file_record(prepared, should_assemble=True)
+            self._outputs_written(prepared)
             if record.status == _pit.PDF_OUTPUT_STATE_FAILED:
                 # 装配失败：旧产物还在磁盘上（新产物是先写临时文件再原子替换的），
                 # 所以这里同样要整体回滚，而不是把这份文件留在「失败」上——同样要
@@ -619,6 +664,7 @@ class PdfPageActionsMixin:
             committed = True
         finally:
             files.finish(committed)
+            self._settle_outputs(committed)
             if reviews and not committed:
                 reviews.rollback()
             if stage:
@@ -637,8 +683,8 @@ class PdfPageActionsMixin:
                     artifact_backup=artifact_backup,
                     counters_backup=counters_backup,
                 )
-            if not stage and self._save_run_state:
-                self._save_run_state()
+            if not stage:
+                self._end_untracked(record.relative_path)
         if not stage:
             self._refresh_numbers(prepared, page_number)
         self._rewrite_finished_report(extra_elapsed_sec=_pit.time.monotonic() - rerun_started)
@@ -676,6 +722,7 @@ class PdfPageActionsMixin:
         tracked = self._tracks_numbers(record, page_number)
         reviews = _ScanReviews(self, prepared, page_number) if tracked else None
         try:
+            self._keep_edited_outputs(prepared)
             if tracked:
                 files.outputs(prepared)
                 for path in (*self._version_paths(prepared, page), self._run_state_path):
@@ -683,7 +730,7 @@ class PdfPageActionsMixin:
                         files.protect(path)
                 files.begin(self._number_changes, record.relative_path, page_number)
             else:
-                self._drop_run_state()
+                self._begin_untracked(record.relative_path)
             moves = self._swap_page_versions(prepared, page)
             try:
                 if reviews:
@@ -691,6 +738,7 @@ class PdfPageActionsMixin:
                     self._assemble_scan_version(prepared)
                 else:
                     self._finalize_file_record(prepared, should_assemble=True, keep_compressed_output=True)
+                self._outputs_written(prepared)
             except _pit._CompressedRebuildFailed as exc:
                 reason = _pit._with_sentence_end(str(exc))
                 raise _pit.PdfPageActionError(f"{reason}已保留当前版本，本次换回未生效。") from exc
@@ -717,6 +765,7 @@ class PdfPageActionsMixin:
             raise _pit.PdfPageActionError(f"{reason}已保留当前版本，本次换回未生效。") from exc
         finally:
             files.finish(committed)
+            self._settle_outputs(committed)
             if reviews and not committed:
                 reviews.rollback()
             # 互换中途失败会自行撤销改名，高清版尚未动过，只需清掉备份。
@@ -734,8 +783,6 @@ class PdfPageActionsMixin:
                 )
             elif hd_backup is not None:
                 hd_backup.unlink(missing_ok=True)
-            if not tracked and self._save_run_state:
-                self._save_run_state()
         if not tracked:
             self._refresh_numbers(prepared, page_number)
         self._rewrite_finished_report(extra_elapsed_sec=_pit.time.monotonic() - started)

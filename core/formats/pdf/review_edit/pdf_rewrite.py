@@ -26,6 +26,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from loguru import logger
@@ -36,6 +37,7 @@ from core.output_metadata import build_translation_metadata, write_translation_m
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
+from core.formats.pdf.pdf_output_guard import keep_edited, remember
 from core.formats.pdf.review_edit import pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import settle_changes
@@ -1803,13 +1805,25 @@ def _rewrite_locked(
         _check_stop(stop_requested)
         # Until the page copies match the new output, no saved state may be used to rebuild it.
         run_state = pdf_reopen.take(task_id)
+        known = (live_runner if live_runner is not None else SimpleNamespace(**(run_state or {}).get("runner", {})))
+        known = getattr(known, "_known_outputs", None)
+        touched = [path for item in staged_commits for path in (
+            item.output_path, item.compressed_path,
+            (replay_files.get(item.file_key) or {}).get("bilingual_output_path")) if path]
+        kept: list[Path] = []
         if staged_commits:
             try:
+                if known is not None:
+                    kept = keep_edited(known, map(Path, touched))
                 written_names = _commit_staged_outputs(task_id, staged_commits, replay)
-            except BaseException:
+            except BaseException as exc:
                 pdf_reopen.put_back(task_id, run_state)
+                if isinstance(exc, OSError):
+                    raise RewriteError("输出文件在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
                 raise
             _refresh_bilingual_outputs(staged_commits, replay_files)
+            if known is not None:
+                remember(known, map(Path, touched))
 
         # ── 更新台账、记忆库、历史与 Runner（必须在临时目录清理前，因需同步单页 PDF 副本）──
         final_applied_by_file: dict[str, dict[str, str]] = {}
@@ -1948,6 +1962,8 @@ def _rewrite_locked(
             log_lines.append(f"· {_clip(str(item['source'] or ''), 40)} → {after}")
         if len(changed) > 50:
             log_lines.append(f"· 另有 {len(changed) - 50} 条")
+        for path in kept:
+            log_lines.append(f"输出文件在交付后改动过，已原样留了一份：{path.name}")
         if remembered:
             log_lines.append(
                 f"已存进记忆库 {remembered} 条（短的始终采用，长句只在整句相同时复用）"
@@ -1984,6 +2000,8 @@ def _rewrite_locked(
                 page_stats_by_file=page_stats_by_file,
                 rendered_by_file=rendered_by_file,
             )
+            if getattr(live_runner, "_save_run_state", None):
+                live_runner._save_run_state()  # also when the report above could not be written
         else:
             _sync_detached_manifest(
                 replay,

@@ -5,13 +5,18 @@ from unittest.mock import patch
 
 import pytest
 
-from api.task_manager import TaskConflictError, TranslationTaskManager
+import settings as app_settings
+from api.task_manager import ApiTask, TaskConflictError, TranslationTaskManager
 from core.formats.pdf import pdf_reopen
+from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
+from core.formats.pdf.pdf_scan_numbers import remember_numbers
 from core.formats.pdf.review_edit.pdf_ledger import save as save_ledger
+from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
 from core.review_edit import number_choices as choices
 from core.review_edit.store import task_dir
 from core.task_history import TaskHistoryStore
 from tests import test_pdf_scan_numbers_redraw as redraw
+from tests.test_pdf_image_translation import _drain_all_messages, _page_review_settings, _write_multi_page_pdf
 from tests.test_pdf_scan_numbers_recovery import leftovers
 from tests.test_pdf_scan_numbers_redraw import FILE, PAGE, TASK, URL, choose, client, numbers_page, page_bytes, wait
 
@@ -190,17 +195,18 @@ def test_numbers_that_appear_when_a_failed_page_is_generated_again(completed, re
     assert choices.list_numbers(TASK)["pages"] == []
     runner._scan_numbers = held
     images.finish.set()
-    dropped = []
+    busy = []
     process = runner._process_prepared_pages
 
     def spy(*args, **kwargs):
-        dropped.append(not pdf_reopen.state_path(TASK).exists())
+        busy.append(pdf_reopen.load(TASK)["runner"]["_busy_files"])
         return process(*args, **kwargs)
 
     with patch.object(runner, "_process_prepared_pages", spy):
         assert first.post(URL + "/rerun", json=PAGE).status_code == 200
         wait(task)
-    assert dropped == [True] and choices.list_numbers(TASK)["pages"]
+    assert busy == [{FILE}] and not pdf_reopen.load(TASK)["runner"]["_busy_files"]
+    assert choices.list_numbers(TASK)["pages"]
     api, manager = restart()
     choose(api)
     confirm(api, manager, images)
@@ -251,3 +257,142 @@ def test_events_continue_after_the_ones_already_shown(completed, restart, tmp_pa
     choose(api)
     confirm(api, manager, images)
     assert all(log["event_id"] > 300 for log in manager._tasks[TASK].logs[-3:])
+
+
+def annotate(path):
+    path = Path(path)
+    path.write_bytes(path.read_bytes() + b"\n% my notes\n")
+    return path.read_bytes()
+
+
+def copies(path):
+    return [p.read_bytes() for p in Path(path).parent.glob(f"{Path(path).stem}_重画前_*")]
+
+
+@pytest.fixture
+def two_files(tmp_path, monkeypatch):
+    """One task, two delivered PDFs, each with a number to confirm."""
+    monkeypatch.setattr(app_settings, "APP_DATA_DIR", tmp_path)
+    monkeypatch.setenv(env_name(SCAN_NUMBER_CONFIRM), "1")
+    names, images = ("a.pdf", "b.pdf"), redraw.Images()
+    images.finish.set()
+    for name in names:
+        _write_multi_page_pdf(tmp_path / name, [{"media_box": (0, 0, 450, 600)}])
+    config = _page_review_settings(tmp_path)
+    config.pdf.page_retry_attempts = 0
+    runner = PdfImageTranslationRunner(
+        [PdfFileItem(path=tmp_path / name, name=name[0], size_kb=1, page_count=1) for name in names], config,
+        source_root=tmp_path, image_client=images, task_logger_enabled=False)
+    with patch("core.model_roles.get_key", return_value="fake"), patch(
+            "core.formats.pdf.pdf_image_translation.OpenAICompatibleImageGenerationClient", return_value=images):
+        runner._run()
+        _drain_all_messages(runner)
+        for name in names:
+            key = (str(tmp_path / name), 1)
+            row = dict(source_text="Pressure 1.80", translation="压力 1.80", origin="model_read",
+                       display_box=[10, 10, 90, 20], decision="write")
+            remember_numbers(runner, key, [row], (100, 100))
+            runner._page_text_cache[key] = [("Pressure 1.80", "压力 1.80")]
+        save_ledger(runner, task_id=TASK, state="done", result={})
+        runner._rewrite_finished_report(extra_elapsed_sec=0)
+        store = TaskHistoryStore(tmp_path / "history.json")
+        manager = TranslationTaskManager(history_store=store, settings_loader=lambda: config.model_copy(deep=True))
+        task = ApiTask(task_id=TASK, surface="pdf", source_path=str(tmp_path), source_label="2", runner=runner,
+                       lease=None, created_at=1, state="done", terminal=True, result=runner.result_patch())
+        manager._tasks[TASK] = task
+        manager._persist_task(task)
+        managers = [manager]
+
+        def start():
+            managers.append(TranslationTaskManager(
+                history_store=TaskHistoryStore(tmp_path / "history.json"),
+                settings_loader=lambda: config.model_copy(deep=True)))
+            return client(managers[-1]), managers[-1]
+
+        yield (client(manager), manager), start, [p.record.translated_pdf_path for p in runner._prepared_files]
+        for item in managers:
+            item.shutdown()
+
+
+def confirm_file(api, manager, name):
+    page = {"file": name, "page": 1}
+    api.post(URL + "/numbers/choose", json={**page, "item_id": 1, "kind": "typed", "value": "1.600"})
+    assert api.post(URL + "/numbers/confirm", json=page).json()["redrawing"]
+    wait(manager._tasks[TASK])
+    entry = next(p for p in api.get(URL + "/numbers").json()["pages"] if p["file"] == name)
+    assert entry["redraw_state"] == "unverified", entry
+
+
+@pytest.mark.parametrize("reopen", ["never", "once", "between"])
+def test_annotations_in_every_file_of_a_task_are_kept(two_files, reopen):
+    (api, manager), start, outputs = two_files
+    edited = [annotate(path) for path in outputs]
+    if reopen != "never":
+        api, manager = start()
+    confirm_file(api, manager, "a.pdf")
+    if reopen == "between":
+        api, manager = start()
+    confirm_file(api, manager, "b.pdf")
+    assert [copies(path) for path in outputs] == [[content] for content in edited]
+
+
+def test_annotations_made_between_two_redraws_are_kept(completed, restart):
+    _, _, images, record = completed
+    api, manager = restart()
+    choose(api)
+    confirm(api, manager, images)
+    edited = annotate(record.translated_pdf_path)
+    choose(api, values=("1.700", "007", None))
+    confirm(api, manager, images)
+    assert copies(record.translated_pdf_path) == [edited]
+
+
+def test_annotations_survive_a_confirm_only_text_rewrite(completed, restart):
+    _, _, images, record = completed
+    edited = annotate(record.translated_pdf_path)
+    pdf_reopen.update(TASK, pdf_reopen.take(TASK), lambda held: None)
+    api, manager = restart()
+    choose(api)
+    confirm(api, manager, images)
+    assert copies(record.translated_pdf_path) == [edited]
+
+
+def test_interrupted_plain_rerun_only_blocks_its_own_file(two_files):
+    (api, manager), start, outputs = two_files
+    runner = manager._tasks[TASK].runner
+    held = {}
+
+    def killed(*args, **kwargs):
+        held["state"] = pdf_reopen.state_path(TASK).read_bytes()
+        raise RuntimeError("stop")
+
+    with patch.object(runner, "_process_prepared_pages", killed):
+        assert api.post(URL + "/rerun", json={"file": "a.pdf", "page": 1}).status_code == 200
+        wait(manager._tasks[TASK])
+    pdf_reopen.state_path(TASK).write_bytes(held["state"])
+    api, manager = start()
+    api.post(URL + "/numbers/choose", json={"file": "a.pdf", "page": 1, "item_id": 1, "kind": "typed", "value": "1.6"})
+    with pytest.raises(ValueError, match="没有调用模型"):
+        api.post(URL + "/numbers/confirm", json={"file": "a.pdf", "page": 1})
+    confirm_file(api, manager, "b.pdf")
+    api, manager = start()
+    with pytest.raises(ValueError, match="没有调用模型"):
+        api.post(URL + "/numbers/confirm", json={"file": "a.pdf", "page": 1})
+
+
+def test_output_edited_while_the_image_is_generated_is_kept(completed, restart):
+    _, _, images, record = completed
+    api, manager = restart()
+    choose(api)
+    assert api.post(URL + "/numbers/confirm", json=PAGE).json()["redrawing"]
+    assert images.started.wait(5)
+    edited = annotate(record.translated_pdf_path)
+    images.finish.set()
+    with patch.object(choices, "commit_redraw", side_effect=OSError("full")):
+        wait(manager._tasks[TASK])
+    assert numbers_page(api)["redraw_state"] == "failed"
+    assert Path(record.translated_pdf_path).read_bytes() == edited == copies(record.translated_pdf_path)[0]
+    saved = pdf_reopen.load(TASK)["runner"]["_prepared_files"][0].record.pages[1]
+    assert Path(saved.translated_image_path).is_file()
+    confirm(api, manager, images)
+    assert copies(record.translated_pdf_path) == [edited]

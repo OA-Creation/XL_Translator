@@ -483,6 +483,59 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.assertIn("屋面平面图", _page_text(out_pdf, 0))
         self.assertNotIn("回滚测试屋面", _page_text(out_pdf, 0))
 
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_annotated_output_is_kept_when_the_text_is_rewritten_before_a_redraw(self) -> None:
+        from core.formats.pdf import pdf_reopen
+        from core.formats.pdf.pdf_output_guard import delivered_files, keep_edited
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        def annotate(path: Path) -> bytes:
+            with fitz.open(path) as doc:
+                doc[0].add_text_annot((50, 50), "my note")
+                doc.saveIncr()
+            return path.read_bytes()
+
+        def rewrite(text: str) -> None:
+            ledger = store.load_ledger(task_id)
+            assert ledger is not None
+            fkey, row = _find_row(ledger, "Plan de toiture")
+            store.save_edits(task_id, {fkey: {row["key"]: text}})
+            pdf_rewrite.rewrite(task_id)
+
+        task_id = "annotated"
+        with patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"}):
+            _runner, prepared, _source_pdf, _out_dir = self._run_mixed_pdf_task(task_id=task_id, compressed=True)
+            out_pdf = Path(prepared.record.translated_pdf_path)
+            comp_pdf = Path(prepared.record.compressed_pdf_path)
+            edited = [annotate(out_pdf), annotate(comp_pdf)]
+            with (
+                patch("core.formats.pdf.review_edit.pdf_rewrite._commit_staged_outputs", side_effect=RewriteError("x")),
+                self.assertRaises(RewriteError),
+            ):
+                rewrite("第一次")
+            with (
+                patch("core.formats.pdf.pdf_output_guard.shutil.copy2", side_effect=OSError("full")),
+                patch("core.formats.pdf.review_edit.pdf_rewrite._commit_staged_outputs") as commit,
+                self.assertRaises(RewriteError),
+            ):
+                annotate(out_pdf)
+                rewrite("第二次")
+            commit.assert_not_called()
+            edited.append(out_pdf.read_bytes())
+            rewrite("屋面图甲")
+            kept = [path.read_bytes() for path in out_pdf.parent.glob("*_重画前_*")]
+            self.assertEqual(sorted(kept), sorted(edited))
+            # What was just written is ours; what is edited afterwards is not.
+            run = pdf_reopen.load(task_id)
+            assert run is not None
+            files = delivered_files(run["runner"]["_prepared_files"][0])
+            self.assertEqual(keep_edited(run["runner"]["_known_outputs"], files), [])
+            edited.append(annotate(out_pdf))
+            rewrite("屋面图乙")
+            self.assertIn("屋面图乙", _page_text(out_pdf, 0))
+            kept = [path.read_bytes() for path in out_pdf.parent.glob("*_重画前_*")]
+            self.assertEqual(sorted(kept), sorted(edited))
+
     # ── 5. 重启后 + 删除 logs/process/ 写回 & task_history 刷新测试 ────
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
