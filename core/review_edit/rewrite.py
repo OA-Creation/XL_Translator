@@ -34,6 +34,23 @@ class RewriteError(Exception):
     """写不回：消息直接给用户看。"""
 
 
+class WrittenThenFailedError(RewriteError):
+    """已经有成品换成新的之后才出错：消息要说清哪几份更新了，不能说「输出文件没有改动」。"""
+
+
+def written_then_failed(written: list[str], remaining: list[str]) -> WrittenThenFailedError:
+    """不回滚；修改还在待写回里，再更新一次会全部重写并补上记录。"""
+    done = "、".join(written)
+    if remaining:
+        return WrittenThenFailedError(
+            f"更新译文中途出错。已更新：{done}；没有更新：{'、'.join(remaining)}。"
+            "修改都还在，请确认磁盘空间足够、文件没有被打开，然后再更新一次。"
+        )
+    return WrittenThenFailedError(
+        f"译文已写回到：{done}，但修改记录没能更新。请确认磁盘空间足够，然后再更新一次。"
+    )
+
+
 @dataclass
 class RewriteOutcome:
     written: list[str] = field(default_factory=list)
@@ -163,6 +180,31 @@ def rewrite(
     planned = plan_edits(ledger, edits)
     plan = Plan(replay, planned)
     request = dict(replay.get("request") or {})
+    written: list[str] = []
+    try:
+        result = _replay_and_publish(
+            task_id, ledger, replay, plan, request, written, build_runner=build_runner, stop_requested=stop_requested
+        )
+    except Exception as exc:
+        if not written:
+            raise  # 一份都没换：输出文件确实没动
+        names = [Path(str(entry.get("output_path") or "")).name for entry in ledger.get("files") or []]
+        raise written_then_failed(written, names[len(written) :]) from exc
+    return RewriteOutcome(written=written, result=result, applied=planned["by_file"])
+
+
+def _replay_and_publish(
+    task_id: str,
+    ledger: Mapping[str, Any],
+    replay: Mapping[str, Any],
+    plan: Plan,
+    request: Mapping[str, Any],
+    written: list[str],
+    *,
+    build_runner: Callable[..., Any],
+    stop_requested: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    """在临时文件夹里重写一遍，再逐份换掉成品。每换好一份就记进 ``written``，出错时调用方据此说明。"""
     with tempfile.TemporaryDirectory(prefix="xl-review-rewrite-") as temporary:
         staging = Path(temporary) / "out"
         staging.mkdir()
@@ -198,15 +240,14 @@ def rewrite(
         for _staged, output in outputs:
             if _locked(output):
                 raise RewriteError(f"「{output.name}」正在 Word / Excel 里打开着，请先关掉它再写回。")
-        written: list[str] = []
         for (staged, output), entry in zip(outputs, ledger.get("files") or [], strict=False):
             store.back_up_previous(task_id, str(entry.get("key")), output)
             publish = output.with_name(f".{output.name}.review-rewrite")
             shutil.copy2(staged, publish)
             os.replace(publish, output)
             written.append(output.name)
-        result = _replace_paths(payload, str(staging), original_dir)
-    return RewriteOutcome(written=written, result=result, applied=planned["by_file"])
+        result: dict[str, Any] = _replace_paths(payload, str(staging), original_dir)
+    return result
 
 
 def _find_staged(staging: Path, output: Path, payload: Mapping[str, Any]) -> Path | None:

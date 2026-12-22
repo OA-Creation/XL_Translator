@@ -90,7 +90,9 @@ def _make_srt(path: Path) -> None:
     )
 
 
-class ReviewEditEndToEndTests(IsolatedAppDataTestCase):
+class ReviewEditHarness(IsolatedAppDataTestCase):
+    """假模型 + 真接口：翻译、改、写回的公共步骤（别的测试文件也用）。"""
+
     def setUp(self) -> None:
         super().setUp()
         OVERRIDE.clear()
@@ -165,6 +167,8 @@ class ReviewEditEndToEndTests(IsolatedAppDataTestCase):
                     return file["key"], row
         self.fail(f"no row for {source!r}: {[r['source'] for f in page['files'] for r in f['rows']]}")
 
+
+class ReviewEditEndToEndTests(ReviewEditHarness):
     def _check_format(self, surface: str, name: str, make, source: str, edited: str) -> str:
         path = self.root / name
         make(path)
