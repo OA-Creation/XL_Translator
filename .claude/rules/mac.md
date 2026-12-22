@@ -25,10 +25,8 @@ Local fast dev & merge mode (maple, 2026-12-10, PR #589; replaces the old self-h
   or task. Local pass + `CI passed` green is enough to merge. Never add a `macos-*` or self-hosted Mac job to
   `pr-checks.yml` / the merge queue, and never make one a required check; macOS jobs on GitHub run only by hand
   (`workflow_dispatch`) or for a release (`build-distributions.yml`).
-- **Local parallel dev & queued headless checks**: develop in parallel using isolated `git worktree` directories on the
-  Mac, and run heavy builds, checks and headless unit tests through `mac-ci-turn <command>` (1–5 min, zero external
-  downloads; `--wait 600` gives up after 10 minutes with exit code 75; whole-machine timings use
-  `mac-ci-turn --alone <command>`). Local tasks must stay headless and **never pop GUI windows or steal foreground focus**.
+- **Queued headless checks**: `mac-ci-turn <command>` takes 1–5 min with zero external downloads; `--wait 600` gives up
+  after 10 minutes with exit code 75; whole-machine timings use `mac-ci-turn --alone <command>`.
   (Need to recompile `Assets.car` / refresh icon renders? Run `scripts/app_icon/macos_icon_previews.sh` locally in an
   isolated worktree via `mac-ci-turn`.)
 - **Real-window UI tests**: real-window / foreground-stealing GUI tests run only inside a Tart VM, never on the host Mac,

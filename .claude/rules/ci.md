@@ -14,9 +14,7 @@ Loaded when a matching file is read. The always-on rules are in `AGENTS.md`; thi
 The repository lives at `OA-Creation/XL_Translator` and `main` is protected by the ruleset `protect-main` with a merge
 queue. Nobody pushes to `main` directly any more, and nobody merges a PR with the plain merge button or `pulls/{n}/merge`.
 - **Local fast dev & merge mode (2026-12-10, PR #589)**: routine PRs and the merge queue run **0 GitHub Mac runners**
-  (the old `macci` self-hosted runners and daily cloud Mac PR checks are paused; see `.claude/rules/mac.md`). Develop locally in isolated
-  `git worktree` directories and run heavy builds / headless unit tests via `mac-ci-turn <command>` (never popping GUI
-  windows). On GitHub, PRs run Linux / Windows fast checks only (Python, real model, Windows file names, UI TypeScript),
+  (the old `macci` self-hosted runners and daily cloud Mac PR checks are paused; see `.claude/rules/mac.md`). On GitHub, PRs run Linux / Windows fast checks only (Python, real model, Windows file names, UI TypeScript),
   summarized by the single required check `CI passed` (re-actors/alls-green pattern: one required check, so adding or
   removing a check never needs a ruleset change).
 - Checks that only matter when certain files change are groups in `pr-checks.yml`, one path list each in
