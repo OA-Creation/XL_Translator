@@ -1653,6 +1653,34 @@ def test_dead_writer_with_an_open_pipe_is_not_waited_for(monkeypatch):
     assert next(clock) < 10
 
 
+def test_result_left_in_the_pipe_by_an_exited_writer_is_used(monkeypatch):
+    from collections import deque
+    from threading import Event
+    from types import SimpleNamespace
+    from core.formats.pdf import pdf_inplace_pool as pool
+
+    monkeypatch.setattr(pool, "worker_count", lambda pages: 0)
+    writers = pool.PageWriters(12, Event())
+    parent, child = pool.mp.Pipe()
+
+    def is_alive() -> bool:
+        # The writer sends its result and exits right after the first look at the pipe.
+        if not sent:
+            sent.append(True)
+            child.send("from the writer")
+        return False
+
+    sent, redone, results = [], [], []
+    process = SimpleNamespace(is_alive=is_alive, join=lambda timeout=None: None, close=lambda: None)
+    writers.workers, writers.free = [(process, parent)], deque([parent])
+    monkeypatch.setattr(parent, "send", lambda job: None, raising=False)
+    writers.submit(lambda: redone.append(True), lambda value, error: results.append((value, error)))
+    writers.drain()
+    assert (results, redone) == ([("from the writer", None)], [])
+    writers.close()
+    child.close()
+
+
 def test_pool_start_failure_uses_serial_path():
     from threading import Event
     from core.formats.pdf import pdf_inplace_pool as pool
