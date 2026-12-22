@@ -10,7 +10,7 @@ from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
 from core.api_scheduler import WeightedApiScheduler
 from core.formats.pdf.pdf_vector.classify import classify_and_translate
 from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, PAGE_TARGET_LANGUAGE_CHECK, env_name
-from core.language_retry_guard import BREAKER_THRESHOLD, MAX_RETRIES
+from core.language_retry_guard import BREAKER_THRESHOLD, MAX_RETRIES, LanguageRetryGuard
 from core.target_language_check import has_quantity, retry_target_language
 from core.request_stop import _SHOULD_STOP
 from core.translation_core.job import FileJob
@@ -261,6 +261,7 @@ def test_rate_limited_retry_waits_and_asks_again(tmp_path, route, monkeypatch):
     """429 按调度器的规则等一等再问同一句，不算失败；一直限流就停，不为每句各等一轮。"""
     waits = Mock(return_value=object())
     monkeypatch.setattr("core.language_retry_guard.handle_api_concurrency_limit", waits)
+    monkeypatch.setattr("core.language_retry_guard._interruptible_sleep", Mock())
     job, engine, run = _many(tmp_path, route, 1)
     source, = job.translations
     engine.translate_batch = Mock(side_effect=[_RateLimited("429"), {source: FRENCH}])
@@ -354,3 +355,17 @@ def test_page_stop_is_not_reported_as_a_failure():
     result = classify_and_translate(rows, translate=translate, source_lang="zh", target_lang="fr")
     assert len(retries) == 1 and not result["errors"]
     assert all(row["language_review"] for row in rows)
+
+
+@pytest.mark.parametrize("retry_after,expected", [(None, [1, 2]), ("5", [5, 0, 5, 0])])
+def test_rate_limited_retry_really_waits_above_the_lowest_speed(monkeypatch, retry_after, expected):
+    """并发还没降到最低时，真实的调度器只降档、不等待；护栏自己要等。"""
+    slept = []
+    for module in ("core.language_retry_guard", "core.api_concurrency_control"):
+        monkeypatch.setattr(f"{module}._interruptible_sleep", lambda seconds, stop=None: slept.append(round(seconds)))
+    error = _RateLimited("429")
+    error.response = SimpleNamespace(status_code=429, headers={"Retry-After": retry_after} if retry_after else {})
+    request = Mock(side_effect=[error, error, FRENCH])
+    guard = LanguageRetryGuard(scheduler=WeightedApiScheduler(20))
+    assert guard.run(request) == FRENCH and guard.open
+    assert slept == expected

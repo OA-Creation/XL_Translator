@@ -13,8 +13,11 @@ from loguru import logger
 
 from core.api_concurrency_control import (
     ApiKeyTemporarilyUnavailableError,
+    _interruptible_sleep,
     handle_api_concurrency_limit,
+    limit_scheduler_for,
     note_limit_progress,
+    wait_for_upstream_retry_after,
 )
 from core.api_scheduler import API_REQUEST_CATEGORY_RECOVERY, ApiSchedulerAcquireCancelled
 from core.request_stop import cancellable_text_operation
@@ -23,6 +26,7 @@ _T = TypeVar("_T")
 MAX_RETRIES = 120
 BREAKER_THRESHOLD = 4
 _MAX_LIMIT_RETRIES = 3
+_LIMIT_BACKOFF_SECONDS = 1.0
 
 
 @cancellable_text_operation
@@ -80,7 +84,7 @@ class LanguageRetryGuard:
         return result
 
     def _attempt(self, request: Callable[[], _T]) -> _T | None:
-        for _attempt in range(_MAX_LIMIT_RETRIES + 1):
+        for attempt in range(_MAX_LIMIT_RETRIES + 1):
             if self._stopped():
                 return None
             generation: int | None = None
@@ -98,6 +102,8 @@ class LanguageRetryGuard:
                 if isinstance(exc, ApiSchedulerAcquireCancelled) or self._stopped():
                     return None
                 if self._wait_for_limit(exc, generation):
+                    if attempt < _MAX_LIMIT_RETRIES:
+                        self._back_off(exc, attempt)
                     continue
                 return None
         # 等过几轮仍在限流：不再为后面的句子一轮轮等下去。
@@ -105,14 +111,19 @@ class LanguageRetryGuard:
         self.last_error = self.last_error or RuntimeError("rate limited")
         return None
 
+    def _back_off(self, exc: Exception, attempt: int) -> None:
+        """没降到最低速度时调度器只降档、不等待：立刻重发会连吃几个 429。至少等 1、2、4 秒，服务商要求更久就听它的。"""
+        waited = wait_for_upstream_retry_after(exc, self._should_stop)
+        _interruptible_sleep(max(0.0, _LIMIT_BACKOFF_SECONDS * 2**attempt - waited), self._should_stop)
+
     def _wait_for_limit(self, exc: Exception, generation: int | None) -> bool:
         """限流就按调度器的规则等，等到了返回真；别的失败记一次，密钥暂时不能用直接熔断。"""
         try:
             if isinstance(exc, ApiKeyTemporarilyUnavailableError):
                 raise exc
-            if self._scheduler is not None and handle_api_concurrency_limit(
+            if handle_api_concurrency_limit(
                 exc,
-                scheduler=self._scheduler,
+                scheduler=limit_scheduler_for(self._scheduler, self),
                 request_generation=generation,
                 context_label="错语重译",
                 should_stop=self._should_stop,
