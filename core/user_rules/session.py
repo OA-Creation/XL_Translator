@@ -254,19 +254,14 @@ class RuleSession:
 
     # ── ② 保护片段 ──
 
-    def mask(self, text: str, *, count_hits: bool = True) -> tuple[str, list[str]]:
-        """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。
+    def _protection_spans(self, text: str, reserved: Sequence[tuple[int, int]] = ()) -> list[tuple[int, int, _Live]]:
+        """翻译和补标记共用：按规则顺序选不重叠的片段，再按原文位置编号。
 
-        ``count_hits=False`` 用于只给模型看的辅助文本，不记入规则命中数。
+        ``reserved`` 是已经占住的位置（原文里本来就有的 ⟦Rn⟧），规则命中和它重叠的不遮。
         """
-        protect_rules = self._of(KIND_PROTECT)
-        spans: list[tuple[int, int, _Live | None]] = [
-            (match.start(), match.end(), None) for match in TOKEN_RE.finditer(text)
-        ]
-        if not protect_rules and not spans:
-            return text, []
+        spans: list[tuple[int, int, _Live]] = []
         scan = self._scan(text)
-        for item in protect_rules:
+        for item in self._of(KIND_PROTECT):
             patterns = self._protect_patterns(item)
             found = self._run(
                 item,
@@ -276,12 +271,31 @@ class RuleSession:
                 [],
             )
             for start, end in found:
-                if any(start < e and end > s for s, e, _ in spans):
+                if any(start < e and end > s for s, e in reserved) or any(start < e and end > s for s, e, _ in spans):
                     continue  # 和更靠前的规则或已有标记重叠的不重复遮
                 spans.append((start, end, item))
+        spans.sort()
+        return spans
+
+    def placement_spans(self, text: str) -> list[tuple[int, int]] | None:
+        """补标记不再计命中。规则中途停用时无法确认翻译时遮了哪些片段。"""
+        spans = self._protection_spans(text, [match.span() for match in TOKEN_RE.finditer(text)])
+        if any(item.disabled and item.rule.kind == KIND_PROTECT for item in self.rules):
+            return None
+        return [(start, end) for start, end, _ in spans]
+
+    def mask(self, text: str, *, count_hits: bool = True) -> tuple[str, list[str]]:
+        """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。
+
+        原文里本来就有的 ⟦Rn⟧ 也当作片段换号，换回时原样还原。
+        ``count_hits=False`` 用于只给模型看的辅助文本，不记入规则命中数。
+        """
+        markers = [match.span() for match in TOKEN_RE.finditer(text)]
+        spans: list[tuple[int, int, _Live | None]] = [*self._protection_spans(text, markers)]
+        spans.extend((start, end, None) for start, end in markers)
+        spans.sort(key=lambda span: span[:2])
         if not spans:
             return text, []
-        spans.sort()
         fragments: list[str] = []
         out: list[str] = []
         cursor = 0

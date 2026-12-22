@@ -28,8 +28,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from core.batch_errors import NumberedParseError as NumberedParseError
+from core.batch_errors import PartialBatchError as PartialBatchError
 from core.batch_tiers import report_answer, report_error
-from core.call_ledger import REASON_BAD_FORMAT, REASON_COUNT_MISMATCH, ledger_purpose, note_gap
+from core.call_ledger import REASON_COUNT_MISMATCH, ledger_purpose, note_gap
 from core.internal_switches import JSON_OUTPUT, is_enabled
 
 # 再问时并进来的嫌疑：第一次的译文比单独再问的长这么多，就当它吞了相邻那条。【初始值】
@@ -62,31 +64,6 @@ def json_answer(enabled: bool = True) -> Iterator[None]:
 
 def json_answer_requested() -> bool:
     return _JSON_ANSWER.get()
-
-
-class NumberedParseError(ValueError):
-    """回答里一条带编号的译文都认不出来。``ledger_reason`` 给账本分类。"""
-
-    def __init__(self, message: str, *, ledger_reason: str = REASON_BAD_FORMAT) -> None:
-        super().__init__(message)
-        self.ledger_reason = ledger_reason
-
-
-class PartialBatchError(ValueError):
-    """一批里有几条再问之后仍没拿到译文。
-
-    ``partial``：拿到的，原文 → 译文（带语种的那条路是 ``TranslationLanguageResult``）；
-    ``missing``：没拿到的原文，按输入的先后。
-    """
-
-    # 账本：这一批不是整批作废，拿到的那几条用上了。
-    partial_adopted = True
-    ledger_reason = REASON_COUNT_MISMATCH
-
-    def __init__(self, message: str, *, partial: dict[str, Any], missing: Sequence[str]) -> None:
-        super().__init__(message)
-        self.partial = dict(partial)
-        self.missing = list(missing)
 
 
 # ── 请求 ────────────────────────────────────────────────────────────────────

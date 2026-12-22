@@ -12,8 +12,10 @@ import ast
 import json
 import re
 import shutil
+import threading
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -26,6 +28,7 @@ from core import tm_manager
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost, load_manifest
 from core.task_runner_messages import DoneMsg, LogMsg
 from core.translation_core.hooks import POSITION_HOOK, Hook, Position
+from core.translation_core.job import FileJob
 from core.translation_core.pipeline import CoreFlow, DedupScope
 from core.translation_core.registry import (
     FORMAT_EXCEPTIONS,
@@ -34,10 +37,13 @@ from core.translation_core.registry import (
     check_registry,
     step_sheet,
 )
+from core.translation_core.rules_units import attach_marks, mark_unit, mask_unit
+from core.user_rules.model import KIND_PROTECT, Match, Pack, Rule
+from core.user_rules.session import RuleSession, activate, deactivate
 from settings import AppSettings, ExtensionSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.test_adapter_runner import FakeEngine, _drain, _item
-from translator_adapter import MODE_BILINGUAL, MODE_TRANSLATION_ONLY, TextUnit
+from translator_adapter import MODE_BILINGUAL, MODE_TRANSLATION_ONLY, TextUnit, TranslatedUnit
 
 ROOT = Path(__file__).resolve().parents[1]
 _CJK = re.compile(r"[㐀-鿿豈-﫿]")
@@ -78,6 +84,58 @@ class _Engine(FakeEngine):
                 [{"id": item["id"], "action": "translate", "translation": self._answer(item["text"])} for item in payload]
             )
         return super().chat(system, user)
+
+
+def test_mark_placement_fallback_masks_protected_text() -> None:
+    class _ChatEngine:
+        engine_name = "fake"
+
+        def __init__(self) -> None:
+            self.requests: list[tuple[str, str]] = []
+
+        def chat(self, system: str, user: str) -> str:
+            self.requests.append((system, user))
+            return json.dumps(["⟦R1⟧ <g1>Notes de conception</g1>"], ensure_ascii=False)
+
+    engine = _ChatEngine()
+    shell = SimpleNamespace(
+        service=SimpleNamespace(engine=lambda: engine),
+        stop_event=threading.Event(),
+        add_api_calls=lambda _count: None,
+        label="test",
+    )
+    source = TextUnit(
+        "paragraph-1",
+        "ACME Corp Bauplan",
+        marked="ACME Corp <g1>Bauplan</g1>",
+    )
+    job = FileJob(shell, 0, None, Path("sample.pptx"), [source])
+    mask_unit(job, source)
+    mark_unit(job, source)
+    written = TranslatedUnit(source.id, source.text, "ACME Corp Notes de conception")
+    job.written = [written]
+    rules = RuleSession.build(
+        [Pack(name="test", rules=[Rule(name="protected name", kind=KIND_PROTECT, match=Match(value="ACME Corp"))])],
+        target_lang="fr",
+        surface="pptx",
+    )
+    token = activate(rules)
+    try:
+        attach_marks(job)
+    finally:
+        deactivate(token)
+
+    assert len(engine.requests) == 1
+    payload = json.loads(engine.requests[0][1])
+    assert "ACME Corp" not in engine.requests[0][1]
+    assert payload == [{
+        "原文": "⟦R1⟧ <g1>Bauplan</g1>",
+        "译文": "⟦R1⟧ Notes de conception",
+        "插入": "<g1>…</g1>",
+    }]
+    assert written.translation == "ACME Corp Notes de conception"
+    assert written.marked_translation == "ACME Corp <g1>Notes de conception</g1>"
+    assert rules.report()[0]["hits"] == 0
 
 
 _ELAPSED = re.compile(r"用时 [0-9.]+ 秒")

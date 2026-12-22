@@ -125,6 +125,8 @@ CAD_LAYOUT_UNITS = "cad_layout_units"
 TASK_TARGET_LANGUAGE_CHECK = "task_target_language_check"
 #: 文件流程只重试模型明显译错语种的自然句，待批测。
 FILE_TARGET_LANGUAGE_CHECK = "file_target_language_check"
+#: 文件流程给同一块里的可靠邻文和已定译法，待批测。没有块元数据时不附上下文。
+FILE_CONTEXT_PACK = "file_context_pack"
 #: 译文必须是目标语言（R6.10）：中译法译成了英文这类，带着「必须译成目标语言」重译一次，还不是就列需复核。
 #: 多一次模型请求（只有出问题的那几条）；批测第 7 批 7b 不变差、第六/七/八次全量真图复测通过，
 #: 2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
@@ -161,7 +163,11 @@ PAGE_REVIEW_CONTEXT = "page_review_context"
 #: 智能模式下，按图纸页为可信文字层里的重复词定译法。
 PAGE_DOCUMENT_TERMS = "page_document_terms"
 
+#: PDF 可信文字层的错语句只重译一次，待批测。
+PAGE_TARGET_LANGUAGE_CHECK = "page_target_language_check"
+
 _DEFAULTS: dict[str, bool] = {
+    PAGE_TARGET_LANGUAGE_CHECK: False,
     PAGE_DOCUMENT_TERMS: True,
     PAGE_KEY_INFO: True,
     SCAN_NUMBER_CONFIRM: False,
@@ -188,6 +194,7 @@ _DEFAULTS: dict[str, bool] = {
     CAD_TARGET_LANGUAGE_CHECK: True,
     CAD_DETERMINISTIC_QA: True,
     FILE_TARGET_LANGUAGE_CHECK: False,
+    FILE_CONTEXT_PACK: False,
     TASK_TARGET_LANGUAGE_CHECK: False,
     CAD_LAYOUT_CORE: True,
     TM_STANDALONE_CASE: True,

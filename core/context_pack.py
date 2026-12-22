@@ -38,6 +38,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.batch_errors import NumberedParseError, PartialBatchError, ResponseParseError
 from core.call_ledger import folded_length
 from core.internal_switches import SKELETON_FIRST, is_enabled
 from core.user_rules.session import current as current_rules
@@ -666,15 +667,7 @@ def _same_scope(a, b, *, cross: bool = True) -> bool:
 
 
 def _format_failure(exc: BaseException) -> bool:
-    from core.numbered_batch import NumberedParseError, PartialBatchError
-
-    if isinstance(exc, (NumberedParseError, PartialBatchError)):
-        return True
-    try:
-        from engines.base_engine import ResponseParseError
-    except Exception:  # noqa: BLE001 - 只用来分类
-        return False
-    return isinstance(exc, ResponseParseError)
+    return isinstance(exc, (NumberedParseError, PartialBatchError, ResponseParseError))
 
 
 class ContextEngine:

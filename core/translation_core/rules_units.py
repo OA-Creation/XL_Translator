@@ -15,6 +15,7 @@ from core.format_adapter import AdapterError
 from core.post_write_check import PROBLEM_UNIT, STATUS_TEXT, missing_translations, source_pieces
 from core.translation_core.job import FileJob
 from core.translation_core.wording import PROTECT_HINT, REASON_PROTECTED
+from core.user_rules.session import TOKEN_FORMAT, TOKEN_RE as RULE_TOKEN_RE, current as current_rules
 from core.word_inline_marks import PLACE_MARKS_BATCH, InlineMarkEngine, place_marks, strip_marks
 from engines.base_engine import engine_supports_chat
 from translator_adapter import READ_BACK_OPTION, STATUS_MEMORY, STATUS_TRANSLATED, TextUnit
@@ -63,6 +64,44 @@ def unmask_protected(translation: str, found: list[str]) -> str | None:
     if sorted(seen) != list(range(1, len(found) + 1)):
         return None
     return _TOKEN_RE.sub(lambda match: found[int(match.group(1)) - 1], translation)
+
+
+def _mask_placement(
+    source: str, marked: str, translation: str, spans: list[tuple[int, int]] | None,
+) -> tuple[str, str, list[str]] | None:
+    """按翻译时胜出的片段遮住补标记的两栏。不能确认全部遮住时不发请求。"""
+    if spans is None:
+        return None
+    if not spans:
+        return marked, translation, []
+    if any("⟦R" in text for text in (source, marked, translation)):
+        return None
+
+    values = {source[start:end] for start, end in spans}
+    pattern = re.compile("|".join(re.escape(item) for item in sorted(values, key=len, reverse=True)))
+    # 同一个值也可能出现在规则未命中的位置。沿用全部遮住的做法，但必须覆盖每个胜出的原文位置。
+    if not set(spans).issubset(match.span() for match in pattern.finditer(source)):
+        return None
+
+    def mask_field(text: str) -> tuple[str, list[str]]:
+        found: list[str] = []
+
+        def replace(match: re.Match[str]) -> str:
+            found.append(match.group(0))
+            return TOKEN_FORMAT.format(len(found))
+
+        return pattern.sub(replace, text), found
+
+    masked_source, found = mask_field(source)
+    masked_marked, marked_found = mask_field(marked)
+    masked_translation, translation_found = mask_field(translation)
+    if not (found == marked_found == translation_found) or strip_marks(masked_marked) != masked_source:
+        return None
+    # 最后核对两栏正文。split 的奇数项是占位符编号，不能当成外露的数字。
+    for field in (masked_source, masked_translation):
+        if any(pattern.search(part) for part in RULE_TOKEN_RE.split(field)[::2]):
+            return None
+    return masked_marked, masked_translation, found
 
 
 # ── ① 每条单元：翻不翻 ──────────────────────────────────────────────────────
@@ -147,6 +186,8 @@ def attach_marks(job: FileJob) -> None:
     by_id = {unit.id: unit for unit in job.units}
     known = job.mark_engine.marked_translations if job.mark_engine is not None else {}
     missing: list[tuple[str, str, str]] = []
+    rule_masks: dict[str, list[str]] = {}
+    rules = current_rules()
     for unit in job.written:
         marked_sent = job.marked.get(unit.id)
         if marked_sent is None:
@@ -163,7 +204,30 @@ def attach_marks(job: FileJob) -> None:
         if candidate is not None and strip_marks(candidate).strip() == unit.translation:
             unit.marked_translation = candidate.strip()
         else:
-            missing.append((unit.id, source.marked, unit.translation))
+            masks = job.masks.get(unit.id, [])
+            if source.protected and not masks:
+                logger.info(f"[{shell.label or '扩展'}] 段内格式：受保护片段无法遮住，跳过补标记请求")
+                continue
+            masked_translation, found = mask_protected(unit.translation, source.protected)
+            if found != masks:
+                logger.info(f"[{shell.label or '扩展'}] 段内格式：保护标记无法对齐，跳过补标记请求")
+                continue
+            request_marked, marked_found = mask_protected(source.marked, source.protected)
+            if marked_found != masks or request_marked != marked_sent:
+                logger.info(f"[{shell.label or '扩展'}] 段内格式：原文标记无法对齐，跳过补标记请求")
+                continue
+            request_source = job.sent[unit.id]
+            request_translation = masked_translation
+            if rules is not None:
+                # 与翻译请求一致，先遮格式占位符，再匹配可能跨过占位符的用户规则。
+                masked = _mask_placement(
+                    request_source, request_marked, request_translation, rules.placement_spans(request_source),
+                )
+                if masked is None:
+                    logger.info(f"[{shell.label or '扩展'}] 段内格式：用户规则保护片段无法对齐，跳过补标记请求")
+                    continue
+                request_marked, request_translation, rule_masks[unit.id] = masked
+            missing.append((unit.id, request_marked, request_translation))
     if not missing or shell.stop_event.is_set():
         return
     engine = shell.service.engine()
@@ -178,7 +242,18 @@ def attach_marks(job: FileJob) -> None:
     )
     for unit in job.written:
         if unit.id in placed:
-            unit.marked_translation = placed[unit.id][1]
+            result = placed[unit.id][1]
+            if rules is not None and rule_masks.get(unit.id):
+                result = rules.unmask(result, rule_masks[unit.id])
+                if result is None:
+                    logger.info(f"[{label}] 段内格式：补标记后无法还原用户规则保护片段")
+                    continue
+            masks = job.masks.get(unit.id)
+            candidate = unmask_protected(result, masks) if masks else result
+            if candidate is None:
+                logger.info(f"[{label}] 段内格式：补标记后无法还原受保护片段")
+                continue
+            unit.marked_translation = candidate
     logger.info(f"[{label}] 段内格式：补标记 {len(placed)}/{len(missing)} 处")
 
 

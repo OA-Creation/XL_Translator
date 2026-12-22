@@ -27,15 +27,20 @@ from typing import Any
 
 from loguru import logger
 
+from core.adapter_subprocess_host import AdapterStopped, stop_with
+from core.document_profile import append_profile
+from core.format_adapter import AdapterError
+from core.language_preflight import AUTO_SOURCE_LANG, preflight_file_source_languages
+from core.language_registry import get_source_lang_display
 from core.nothing_translated import NothingTranslatedError
 from core.output_metadata import write_translation_metadata
 from core.request_log import BatchRequestLog
 from core.review_edit import record as review_record
 from core.review_edit import replay as review_replay
+from core.translation_core import resume_ledger
 from core.translation_core.hooks import DedupScope, Position
 from core.translation_core.job import FileJob, TaskShell
 from core.translation_core.registry import StepSheet, TaskFacts, step_sheet
-from core.translation_core import resume_ledger
 from core.translation_core.rules_text import translate_mixed
 from core.translation_core.rules_units import unit_label
 from core.translation_core.wording import (
@@ -48,11 +53,6 @@ from core.translation_core.wording import (
     STAGE_WRITE,
     TRANSLATE_SHARE,
 )
-from core.document_profile import append_profile
-from core.adapter_subprocess_host import AdapterStopped, stop_with
-from core.format_adapter import AdapterError
-from core.language_preflight import AUTO_SOURCE_LANG, preflight_file_source_languages
-from core.language_registry import get_source_lang_display
 from core.unit_ledger import STATE_CLEAN, STATE_NEEDS_REVIEW, STATE_SKIPPED, UnitLedger
 from engines.base_engine import engine_supports_chat
 from translator_adapter import (
@@ -292,6 +292,9 @@ class CoreFlow:
             shell.count_request(event)
 
         def model_translate(batch: list[str], offset: int, *, fail_if_nothing_translated: bool = False) -> Any:
+            context_options: dict[str, Any] = {"review_contexts": job.review_contexts}
+            if job.context_pack is not None:
+                context_options["context_pack"] = job.context_pack
             return service.translate(
                 batch,
                 prompt=job.prompt,
@@ -303,7 +306,7 @@ class CoreFlow:
                 request_callback=on_request,
                 engine=engine,
                 fail_if_nothing_translated=fail_if_nothing_translated,
-                review_contexts=job.review_contexts,
+                **context_options,
             )
 
         with request_log:

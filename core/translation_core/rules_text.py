@@ -9,14 +9,19 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Any
+from unicodedata import category, normalize
 
 from loguru import logger
 
+from core import typography_step
 from core.aligned_quality_steps import ServiceQualitySteps, residual_reason
 from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
+from core.context_pack import ContextPack, with_context_note
 from core.document_profile import append_profile, is_context_sensitive
+from core.internal_switches import FILE_CONTEXT_PACK, is_enabled
 from core.key_info_check import review_detail
 from core.language_preflight import AUTO_SOURCE_LANG
 from core.mixed_language import (
@@ -32,11 +37,19 @@ from core.mixed_language import (
     translate_mixed_language_texts,
 )
 from core.review_context import contexts_by_block, sent_blocks
-from core.target_language_check import obvious_wrong_sentence, retry_quantities_match, retry_target_language
+from core.target_language_check import (
+    QuantityRetryEngine,
+    obvious_wrong_sentence,
+    retry_quantities_match,
+    retry_target_language,
+)
 from core.translation_core.job import FileJob
 from core.translation_core.rules_memory import final_for_session
-from core.translation_core.rules_qa import deterministic_qa_issues, self_heal_deterministic_qa
-from core.translation_core.rules_units import same_text, unit_label
+from core.translation_core.rules_qa import (
+    deterministic_qa_issues,
+    self_heal_deterministic_qa,
+)
+from core.translation_core.rules_units import mask_protected, same_text, unit_label
 from core.translation_core.wording import (
     REASON_KEY_INFO,
     REASON_MIXED_KEPT,
@@ -49,10 +62,12 @@ from core.translation_core.wording import (
 )
 from core.translation_coverage import looks_like_source_text
 from core.translation_filter import is_standalone_literal
-from core.user_rules.session import RuleEngine, current as current_rules
-from core import typography_step
+from core.unit_order import UnitOrder
+from core.user_rules.session import MAX_SCAN_CHARS, RuleEngine, RuleSession
+from core.user_rules.session import current as current_rules
 from engines.base_engine import engine_supports_chat
 from translator_adapter import MODE_TRANSLATION_ONLY, TextUnit
+from translator_adapter.labels import normalize_label
 
 
 def lang_base(code: str) -> str:
@@ -221,6 +236,115 @@ def review_neighbours(job: FileJob) -> None:
     job.review_contexts = contexts_by_block(job.texts, sent_blocks(job.units, job.sent))
 
 
+_CONTEXT_PUNCTUATION = frozenset(".,!?;:'\"-()\u3002\uff0c\uff01\uff1f\uff1b\uff1a\u3001\u2018\u2019\u201c\u201d\uff08\uff09\u2026\u2013\u2014")
+_CONTEXT_CODE = re.compile(r"[A-Z]{2}|[-–—():：（）]|\.(?=\S)")
+
+
+def _safe_context_text(value: object) -> bool:
+    """Return whether a value can safely be exposed as added neighbour context."""
+    text = str(value or "").strip()
+    # Only the detector sees folded width and IDNA dots. Check the original as well:
+    # NFKC turns superscript/subscript letters (e.g. xⁿ) into ordinary letters.
+    folded = normalize("NFKC", text)
+    if _CONTEXT_CODE.search(folded.replace("。", ".")) or folded != normalize("NFC", text):
+        return False
+    return bool(text) and all(
+        not char.isnumeric()
+        and (category(char) in {"Lu", "Ll", "Lt", "Lo", "Mn", "Mc"}
+             or char.isspace() or char in _CONTEXT_PUNCTUATION)
+        for char in text
+    )
+
+
+def _context_allowed(text: str, rules: RuleSession | None) -> bool:
+    if rules:
+        if len(text) > MAX_SCAN_CHARS or any(item.disabled for item in rules.rules):
+            return False
+        # Match exactly as the dispatcher does. A private snapshot keeps the task's hit
+        # counters, kept set and timeout budget untouched. Masked units are barriers too.
+        _, kept = rules.split_kept([text])
+        if kept:
+            return False
+        text, fragments = rules.mask(text)
+        if fragments or any(item.disabled for item in rules.rules):
+            return False
+    return _safe_context_text(text)
+
+
+class _FileContextPack(ContextPack):
+    def block(self, texts: Sequence[str]) -> str:
+        # Batch boundaries stay unchanged. A batch spanning multiple blocks has no shared context.
+        places = [self._order.place(text) for text in texts]
+        if not places or any(place is None for place in places):
+            return ""
+        if len({(place.file, place.block) for place in places}) != 1:
+            return ""
+        return super().block(texts)
+
+
+def file_context_pack(job: FileJob) -> None:
+    """R3.6: attach reliable same-block context for the file flow.
+
+    The protocol's explicit ``TextUnit.block`` is the only location signal used here.  If any
+    sent unit lacks that signal, the old file-flow behaviour remains in force.  Unsafe units stay
+    in the order as barriers, but their text and translations never enter the added context.
+    """
+    if not is_enabled(FILE_CONTEXT_PACK) or not job.sent:
+        return
+
+    if any(not unit.block.strip() for unit in job.units if unit.id in job.sent):
+        return
+
+    order = UnitOrder()
+    pack = _FileContextPack(skeleton_first=False)
+    counts = Counter(job.sent.values())
+    active = current_rules()
+    rules = RuleSession([replace(item, seconds=0.0) for item in active.rules]) if active else None
+    safe_by_text: dict[str, bool] = {}
+    previous = None
+    run = 0
+    for unit in job.units:
+        scope = (unit.block, unit.parent)
+        if scope != previous:
+            run += 1
+        previous = scope
+        text = job.sent.get(unit.id)
+        if text is None:
+            run += 1
+            continue
+        masked, fragments = mask_protected(unit.text, unit.protected)
+        safe = (
+            counts[text] == 1 and not unit.locked and not fragments and not unit.protected
+            and masked == text and _context_allowed(masked, rules)
+        )
+        safe_by_text[text] = safe
+        if not safe:
+            run += 1
+        # Split at every skipped, protected or repeated occurrence, including duplicates which
+        # UnitOrder cannot represent. Opaque adapter IDs never enter the prompt.
+        order.add(text, file=job.index, block=(run,), parent=(), kind=normalize_label(unit.kind))
+        pack.note(text, neighbours=safe, cross_blocks=False)
+        if not safe:
+            run += 1
+    pack.attach_order(order)
+
+    hits = getattr(job.session, "hits", {}) if job.session is not None else {}
+    known: dict[str, str] = {}
+    if isinstance(hits, dict):
+        for source, translation in hits.items():
+            source_text, translation_text = str(source or ""), str(translation or "")
+            if (
+                safe_by_text.get(source_text, False)
+                and _context_allowed(translation_text, rules)
+            ):
+                known[source_text] = translation_text
+    pack.learn(known)
+    job.context_pack = pack
+    job.review_contexts = pack.review_contexts(job.texts)
+    if job.review_contexts:
+        job.prompt = with_context_note(job.prompt)
+
+
 # ── ⑤ 收下模型译文前 ───────────────────────────────────────────────────────
 
 
@@ -302,7 +426,7 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
     hits = index.scan(source, include_scene=False) if index is not None else []
     # 单独收取格式标记。新译文被退回时，旧译文和它的标记必须一起保留。
     marked = job.mark_sources.get(source)
-    engine = shell.service.engine()
+    engine = QuantityRetryEngine(shell.service.engine(), lambda: shell.add_api_calls(1))
     trial = None
     sender = RuleEngine(engine, rules) if rules else engine
     if marked:
@@ -329,7 +453,6 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
             prompt += f"\n固定术语（必须遵守）：\n{terms}"
         for fragment in protected:
             prompt = prompt.replace(fragment, "…")
-        shell.add_api_calls(1)
         try:
             result = sender.translate_batch(
                 [text], target, f"{prompt}\n{hint}", source_lang=shell.source_lang
@@ -381,6 +504,7 @@ def retry_wrong_language(job: FileJob) -> None:
     excluded = {*job.reasons, *job.review_accepted, *job.review_drafts, *job.unfinished}
     if job.session is not None:
         excluded.update(job.session.not_applied_texts())
+    rejected: set[str] = set()
     for source in job.remaining:
         if source in excluded or job.origins.get(source) != "model":
             continue
@@ -394,6 +518,14 @@ def retry_wrong_language(job: FileJob) -> None:
             reason = "译文不是目标语言，未获得通过检查的新译文"
             job.add_reason(source, reason)
             job.review_drafts[source] = reason
+            rejected.add(source)
+
+    # Mark placement can send the unmasked original and draft to chat. A
+    # rejected retry is terminal for every unit sharing that source.
+    if rejected:
+        for unit_id in list(job.marked):
+            if job.sent.get(unit_id) in rejected:
+                del job.marked[unit_id]
 
 
 def typography(job: FileJob) -> None:

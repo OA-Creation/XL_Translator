@@ -21,7 +21,7 @@ from core import tm_manager
 from core.formats.pdf.babeldoc_component import batch_items, single_item
 from core.formats.pdf.pdf_reflow_core import AnswerLookup, ParagraphCollector, babeldoc_answer, paragraph_unit, translate_paragraphs
 from core.text_translation_service import TextTranslationService
-from core.user_rules.model import KIND_KEEP, KIND_PROTECT, MODE_CONTAINS, MODE_EQUALS, Match, Pack, Rule
+from core.user_rules.model import KIND_KEEP, KIND_PROTECT, MODE_CONTAINS, MODE_EQUALS, MODE_PATTERN, MODE_REGEX, Match, Pack, Rule
 from core.user_rules.session import RuleSession, activate, deactivate
 from settings import AppSettings
 from translator_adapter import TranslatedUnit
@@ -215,6 +215,82 @@ def test_my_rules_memory_and_storing_work_on_reflow_paragraphs(tm, tmp_path):
     stored = tm_manager.lookup_batch(["Warning: check the anchors."], "en-zh")
     assert stored.get("Warning: check the anchors.")
     assert not outcome.stopped
+
+
+@pytest.mark.parametrize(
+    ("prefix", "matches", "masked", "skip_placement"),
+    [
+        ("ACME Corp", [Match(MODE_CONTAINS, "ACME Corp")], "⟦R1⟧", False),
+        ("ACME Corp {v7}", [Match(MODE_CONTAINS, "ACME Corp")], "⟦R1⟧ ⟦1⟧", False),
+        ("ACME Corp {v7}", [Match(MODE_REGEX, r"ACME Corp \S+")], "⟦R1⟧", False),
+        ("https://example.org/client42{v7}", [Match(MODE_REGEX, r"https?://\S+")], "⟦R1⟧", False),
+        ("REF {v7} ACME Corp", [Match(MODE_REGEX, r"\S+ ACME Corp"), Match(MODE_REGEX, r"REF \S+")],
+         "REF ⟦R1⟧", False),
+        ("REF {v7} https://example.org/client42", [Match(MODE_REGEX, r"\S+ https?://\S+"), Match(MODE_REGEX, r"REF \S+")],
+         "REF ⟦R1⟧", False),
+        ("REF {v7} <style id='2'>ACME Corp</style>", [Match(MODE_REGEX, r"\S+ ACME Corp"), Match(MODE_REGEX, r"REF \S+")],
+         "REF ⟦R1⟧", True),
+        ("Project ID ACME Corp", [Match(MODE_CONTAINS, "ID ACME Corp"), Match(MODE_CONTAINS, "Project ID")],
+         "Project ⟦R1⟧", False),
+        ("Order ID KX-2041", [Match(MODE_PATTERN, "ID KX-####"), Match(MODE_CONTAINS, "Order ID")],
+         "Order ⟦R1⟧", False),
+    ],
+    ids=["name", "separate-masks", "name-spanning-formula", "url-spanning-formula",
+         "overlap-name", "overlap-url", "overlap-split-style", "overlap-literal", "overlap-pattern"],
+)
+def test_mark_placement_does_not_disclose_my_rules_protected_name(tm, tmp_path, prefix, matches, masked, skip_placement):
+    class PlacementEngine(Engine):
+        def __init__(self) -> None:
+            super().__init__()
+            self.placement_requests: list[str] = []
+
+        def translate_batch(self, texts, target_lang, system_prompt, source_lang="en"):
+            self.sent.extend(texts)
+            return {
+                text: text.replace("<g1>", "").replace("</g1>", "").replace("Bauplan", "设计方案")
+                for text in texts
+            }
+
+        def chat(self, system, user):
+            if system.startswith("你是文档排版助手"):
+                self.placement_requests.append(user)
+                return json.dumps([f"{masked} <g1>设计方案</g1>"], ensure_ascii=False)
+            return ""
+
+    engine = PlacementEngine()
+    service = _service(engine)
+    source = f"{prefix} <style id='1'>Bauplan</style>"
+    rules = RuleSession.build(
+        [Pack(name="test", rules=[Rule(name=m.value, kind=KIND_PROTECT, match=m) for m in matches])],
+        target_lang="zh",
+        surface="pdf",
+    )
+    token = activate(rules)
+    try:
+        outcome = translate_paragraphs(
+            [source], name="spec.pdf", source_path=tmp_path / "spec.pdf", work_dir=tmp_path / "core",
+            service=service, term_memory=service.term_memory(), target_lang="zh", source_lang="en",
+            extra_rules="", stop_event=threading.Event(), log=lambda *_a: None, progress=lambda _f: None,
+            wait_if_paused=lambda: True, add_api_calls=lambda _n: None,
+        )
+    finally:
+        deactivate(token)
+
+    assert engine.sent == [f"{masked} Bauplan"]
+    assert [row["hits"] for row in rules.report()] == [1] + [0] * (len(matches) - 1)
+    if skip_placement:
+        assert engine.placement_requests == []
+        assert outcome.answers[source] == f"{paragraph_unit(1, prefix).text} 设计方案"
+        return
+    assert len(engine.placement_requests) == 1
+    assert "ACME Corp" not in engine.placement_requests[0]
+    assert "example.org" not in engine.placement_requests[0]
+    assert json.loads(engine.placement_requests[0]) == [{
+        "原文": f"{masked} <g1>Bauplan</g1>",
+        "译文": f"{masked} 设计方案",
+        "插入": "<g1>…</g1>",
+    }]
+    assert outcome.answers[source] == f"{prefix} <style id='1'>设计方案</style>"
 
 
 # ── 任务里：开关开着 ─────────────────────────────────────────────────────────
