@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import errno
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -99,6 +100,29 @@ def test_first_delivery_is_recorded_as_written_not_as_found(tmp_path, monkeypatc
     targets[0].write_bytes(b"ours, with notes")
     outputs.remove(targets[0])
     assert copies(targets[0]) == [b"ours, with notes"]
+
+
+def test_a_modification_time_that_settles_on_close_is_still_ours(tmp_path, monkeypatch):
+    """Without hard links the output is copied; Windows sets its modification time when the file is closed."""
+    def unsupported(*args):
+        raise OSError(errno.ENOTSUP, "no hard links")
+
+    opened = Path.open
+
+    @contextmanager
+    def settle_on_close(path):
+        with opened(path, "xb") as handle:
+            yield handle
+        info = path.stat()
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 5_000_000))
+
+    monkeypatch.setattr(os, "link", unsupported)
+    monkeypatch.setattr(Path, "open", lambda path, mode="r", *args, **kwargs: (
+        settle_on_close(path) if mode == "xb" else opened(path, mode, *args, **kwargs)))
+    outputs, staged, target = DeliveredOutputs(), tmp_path / ".1", tmp_path / "a.pdf"
+    staged.write_bytes(b"ours")
+    assert publish_pdf_set({staged: target}, outputs.vouch)
+    assert outputs.keep(target) is None
 
 
 def runner_for(tmp_path):
