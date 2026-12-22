@@ -78,7 +78,7 @@ Code is written with Opus low by default, also when in doubt.
 ### One theme, one PR
 
 - A theme is one thing that can be accepted and reverted together: one branch, one PR.
-- A PR opens at 300–500 changed lines and stays within 800 after review fixes (tests included; lock files, generated files
+- A PR opens at 300–400 changed lines and stays within 600 after review fixes (tests included; lock files, generated files
   and string tables not counted). If it will not fit, split first. Pure moves, deletions and docs are exempt.
 - Under 300 lines, merge with others of the same theme (same page, module, cause or review, one kind of test fix); if there
   are none, open it alone. Never wait to fill one, never mix unrelated things.
