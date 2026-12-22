@@ -3704,7 +3704,7 @@ def _import_rollback_copy(path: Path):
         if path.exists():
             backup = path.with_name(f".{path.name}.{uuid.uuid4().hex}.rollback")
             write_private_text_file(backup, "")
-            retry_while_busy(lambda: shutil.copyfile(path, backup), path.name)
+            backup.write_bytes(read_file(path, patient=True))
         yield restore
     finally:
         if backup is not None:
