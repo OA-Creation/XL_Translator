@@ -53,6 +53,7 @@ class _PageReplayTranslate:
         self.takes_extra_check = takes_extra_check(inner)
         self.resends_unchanged = supports_resend_unchanged(inner)
         self.takes_review_contexts = takes_review_contexts(inner)
+        self._should_stop = getattr(inner, "should_stop", None)
 
     def __call__(self, texts: list[str], system_prompt: str, **extra: Any) -> Any:
         from core.text_translation_service import TranslationResults
@@ -85,7 +86,10 @@ class _PageReplayTranslate:
             rejected.update(getattr(raw, "rejected", None) or {})
             drafts.update(getattr(raw, "drafts", None) or {})
             if self._writer is not None:
-                self._writer.hold(self._fp, [*drafts, *review_accepted])
+                stopped = self._should_stop is not None and self._should_stop()
+                # 停止后交回的长度异常译文可能还没复查过，也没有标记：续译时一样重新问、照常复查。
+                unreviewed = [t for t, value in dict(raw).items() if stopped and length_anomaly(t, value)]
+                self._writer.hold(self._fp, [*drafts, *review_accepted, *unreviewed])
             for text, value in dict(raw).items():
                 out[text] = value
                 if (
@@ -95,8 +99,6 @@ class _PageReplayTranslate:
                     and value
                     and value != text
                     and text not in rejected
-                    # 长度异常又没有复查结论：多半是停止时还没来得及复查，不记，续译时重新问、照常复查。
-                    and not length_anomaly(text, value)
                 ):
                     self._writer.answer(self._fp, text, value)
 
@@ -180,10 +182,7 @@ class PageCoreFlow:
             ):
                 src = str(row.get("model_input") or "")
                 dst = str(row.get("translation") or "")
-                if (
-                    src and dst and src not in flagged and finals.get(src, row) is row
-                    and not length_anomaly(src, dst)  # 没有复查结论的长度异常，不算定稿
-                ):
+                if src and dst and src not in flagged and finals.get(src, row) is row:
                     pairs[src] = dst
         if not pairs:
             return

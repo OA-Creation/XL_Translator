@@ -1150,6 +1150,8 @@ def _with_stop(translate, should_stop):
     wrapped.takes_source_lang = _takes_source_lang(translate)
     wrapped.takes_extra_check = _takes_extra_check(translate)
     setattr(wrapped, "takes_review_contexts", _takes_review_contexts(translate))
+    # 续译记账看它：停止后交回的译文可能还没复查过（core.translation_core.page_flow）。
+    setattr(wrapped, "should_stop", should_stop)
     return wrapped
 
 

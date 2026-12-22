@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 
-from core import engine_dispatcher
 from core.formats.pdf.pdf_image_translation import _with_stop
 from core.formats.pdf.pdf_vector.classify import page_format
+from core.length_anomaly import length_anomaly
 from core.text_translation_service import TextTranslationService, TranslationResults
 from core.translation_core import resume_ledger
 from core.translation_core.page_flow import PageCoreFlow
 from core.translation_core.page_job import PageJob
+from core.typography_step import normalize_one
 from engines.base_engine import TranslationEngine
 from settings import AppSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
@@ -26,13 +27,13 @@ class Stop(Exception):
     pass
 
 
-def translate_page(number, texts, translate, writer=None, replay=None):
+def translate_page(number, texts, translate, writer=None, replay=None, target="zh"):
     rows = [{"id": f"{number}-{i}", "source_text": t, "model_input": t, "decision": "translate", "origin": "native"}
             for i, t in enumerate(texts)]
     PageCoreFlow().translate(PageJob(
-        rows=rows, to_model=list(rows), translate=translate, profile_fn=None, source_lang="en", target_lang="zh",
+        rows=rows, to_model=list(rows), translate=translate, profile_fn=None, source_lang="en", target_lang=target,
         resume_writer=writer, resume_replay=replay, resume_file="sample.pdf", memory_location=f"sample 第 {number + 1} 页",
-        fmt=page_format("en", "zh"),
+        fmt=page_format("en", target),
     ))
     # 没标记的行续译后来源记成 resume，和 model_translation 一样都不提示用户。
     return [(r["source_text"], r["decision"], r["decision_reason"].replace("resume", "model_translation"),
@@ -138,20 +139,24 @@ class TestResumeKeepsReviewFlags(IsolatedAppDataTestCase):
 
 
 LONG_SOURCE = "Concrete slab thickness and reinforcement spacing shall follow the structural drawings"
+LONG_ANSWER = "混凝土楼板厚度和钢筋间距应符合结构图纸的要求"
 SHORT_ANSWER = "楼板"
 
 
-class _ShortThenReviewed(TranslationEngine):
-    """译文明显偏短（长度异常）；复查一律判意思一致。``on_translate`` 在交回译文时调用。"""
+class _Scripted(TranslationEngine):
+    """按 ``answers`` 先后交回译文；复查一律判意思一致。剩 ``stop_after`` 个回答时任务被停止。"""
 
-    def __init__(self, on_translate=lambda: None):
-        self.translated = self.reviews = 0
-        self.on_translate = on_translate
+    def __init__(self, answers, stop_after=None):
+        self.answers = list(answers)
+        self.reviews = 0
+        self.stop_after = stop_after
+
+    def stopped(self):
+        return self.stop_after is not None and len(self.answers) <= self.stop_after
 
     def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
-        self.translated += 1
-        self.on_translate()
-        return {t: SHORT_ANSWER for t in texts}
+        answer = self.answers.pop(0)
+        return {t: answer for t in texts}
 
     def chat(self, system, user):
         self.reviews += 1
@@ -160,11 +165,11 @@ class _ShortThenReviewed(TranslationEngine):
 
 
 class TestStoppedBeforeReview(IsolatedAppDataTestCase):
-    def run_once(self, name, previous=None, *, stop=False):
-        stopped = []
-        engine = _ShortThenReviewed(lambda: stopped.append(1) if stop else None)
+    def run_pages(self, name, source, answers, previous=None, *, stop=False, target="zh"):
+        """每页都是同一句 ``source``，``answers`` 是模型先后的回答；``stop``：交回最后一个回答时任务被停止。"""
+        engine = _Scripted(answers, 0 if stop else None)
         service = TextTranslationService(AppSettings(), surface_key="pdf", rate_surface="pdf_text",
-                                         target_lang="zh", source_lang="en")
+                                         target_lang=target, source_lang="en")
         service.engine = lambda: engine
         service.strong_retry = lambda: None
 
@@ -172,20 +177,34 @@ class TestStoppedBeforeReview(IsolatedAppDataTestCase):
             return service.translate(texts, prompt=prompt, should_stop=should_stop, extra_check=extra_check)
 
         path = self.app_data_dir / f"{name}.jsonl"
-        marks = translate_page(0, [LONG_SOURCE], _with_stop(translate, lambda: bool(stopped)),
-                               resume_ledger.LedgerWriter(path),
-                               resume_ledger.load([previous]) if previous else None)
+        writer = resume_ledger.LedgerWriter(path)
+        replay = resume_ledger.load([previous]) if previous else None
+        marks = []
+        for number in range(self.pages):
+            marks += translate_page(number, [source], _with_stop(translate, engine.stopped), writer, replay, target)
         return path, marks, engine
 
-    def test_unreviewed_length_anomaly_is_reviewed_on_resume(self):
-        self.assertTrue(engine_dispatcher.length_anomaly(LONG_SOURCE, SHORT_ANSWER))
-        _, whole, engine = self.run_once("whole")
-        self.assertEqual((whole[0][2], engine.reviews), ("model_review_accepted", 1))
+    def check(self, source, answers, target="zh"):
+        self.pages = len(answers)
+        self.assertTrue(length_anomaly(source, answers[-1]))
+        _, whole, engine = self.run_pages("whole", source, answers, target=target)
+        self.assertEqual((whole[-1][2], engine.reviews), ("model_review_accepted", 1))
 
-        first, stopped, engine = self.run_once("first", stop=True)
+        first, stopped, engine = self.run_pages("first", source, answers, stop=True, target=target)
         # 停止后这句照样带着译文交回，只是没复查过。
-        self.assertEqual((stopped[0][4], stopped[0][2], engine.reviews), (SHORT_ANSWER, "model_translation", 0))
-        self.assertFalse(resume_ledger.load([first]).finals)
+        self.assertEqual((stopped[-1][2], engine.reviews), ("model_translation", 0))
 
-        _, resumed, engine = self.run_once("second", first)
-        self.assertEqual(resumed, whole)
+        _, resumed, engine = self.run_pages("second", source, answers, first, target=target)
+        self.assertEqual((resumed, engine.reviews), (whole, 1))
+
+    def test_unreviewed_length_anomaly_is_reviewed_on_resume(self):
+        self.check(LONG_SOURCE, [SHORT_ANSWER])
+
+    def test_same_sentence_was_clean_on_an_earlier_page(self):
+        self.check(LONG_SOURCE, [LONG_ANSWER, SHORT_ANSWER])
+
+    def test_typography_brings_the_length_back_in_range(self):
+        """法文排印补的空格让译文刚好不算长度异常：仍按模型的原回答判断。"""
+        source, answer = "x" * 73, "abcde ici: d"
+        self.assertFalse(length_anomaly(source, normalize_one(answer, "fr", source_text=source)))
+        self.check(source, [answer], target="fr")
