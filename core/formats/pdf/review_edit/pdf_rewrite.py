@@ -1201,7 +1201,7 @@ def _atomic_copy_if_parent_exists(src: Path, dst_text: str) -> bool:
     tmp = dst.with_name(f".{dst.name}.review-sync")
     try:
         shutil.copy2(src, tmp)
-        os.replace(tmp, dst)
+        store.replace_file(tmp, dst)
         return True
     except OSError as exc:
         logger.debug(f"[复核译文] 同步过程目录产物失败（{dst}）：{exc!r}")

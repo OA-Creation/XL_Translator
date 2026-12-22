@@ -585,6 +585,47 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
                 runner.rerun_page(relative_path=prepared.record.relative_path, page_number=2)
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_page_copy_that_is_read_for_a_moment_does_not_end_redraws(self) -> None:
+        """Windows refuses to replace a file while a preview or a virus scanner reads it."""
+        from core.formats.pdf import pdf_reopen
+        from core.formats.pdf.pdf_models import PdfPageActionError
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        real_replace = os.replace
+        with patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"}):
+            runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="held", compressed=False)
+            page_copy = Path(prepared.record.pages[0].inplace_pdf_path)
+            manager = SimpleNamespace(live_pdf_runner=lambda _task_id: runner)
+            # The last one stays blocked, so only then is the file marked.
+            for text, live, refusals in (("屋面图甲", False, 3), ("屋面图乙", True, 3), ("屋面图丙", True, 10_000)):
+                left = [refusals]
+
+                def replace(src, dst, left=left):
+                    if Path(dst) == page_copy and left[0]:
+                        left[0] -= 1
+                        raise PermissionError(13, "in use")
+                    return real_replace(src, dst)
+
+                ledger = store.load_ledger("held")
+                assert ledger is not None
+                fkey, row = _find_row(ledger, "Plan de toiture")
+                store.save_edits("held", {fkey: {row["key"]: text}})
+                with patch.object(os, "replace", replace), patch.object(store.time, "sleep"):
+                    pdf_rewrite.rewrite("held", task_manager=manager if live else None)
+                self.assertIn(text, _page_text(Path(prepared.record.translated_pdf_path), 0))
+                self.assertEqual(list(page_copy.parent.glob(".*.review-sync")), [])
+                run = pdf_reopen.saved_run("held")
+                assert run is not None
+                if refusals == 3:
+                    self.assertEqual(left, [0])
+                    self.assertIn(text, _page_text(page_copy, 0))
+                    run.require_files(prepared.record.relative_path)
+                else:
+                    self.assertNotIn(text, _page_text(page_copy, 0))
+                    with self.assertRaisesRegex(PdfPageActionError, "没有做完"):
+                        run.require_files(prepared.record.relative_path)
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_text_rewrite_after_a_restart_keeps_edited_and_unrecorded_outputs(self) -> None:
         """All three PDFs, with the number switch off. A task from before this record existed has nothing on file."""
         for recorded in (True, False):

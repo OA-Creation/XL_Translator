@@ -9,6 +9,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from core.output_metadata import read_translation_metadata, write_translation_metadata
+
 
 def _create_output(source: Path, target: Path, created: dict[Path, os.stat_result]) -> None:
     # 临时目录和成品在同一卷，硬链接能一次发布完整内容，且绝不替换目标。
@@ -22,6 +24,10 @@ def _create_output(source: Path, target: Path, created: dict[Path, os.stat_resul
         logger.debug(f"[PDF] 无法硬链接，改用独占复制：{exc!r}")
         with source.open("rb") as src, target.open("xb") as dst:
             created[target] = os.fstat(dst.fileno())
+            # 「本软件输出」标记不随内容复制，要另写：趁文件还是空的就写上，用户打开时不会再有人动它。
+            metadata = read_translation_metadata(source)
+            if metadata is not None and not write_translation_metadata(target, metadata):
+                logger.debug(f"[PDF] 输出不支持写入 XL_Translator 文件属性：{target}")
             shutil.copyfileobj(src, dst)
             dst.flush()
             created[target] = os.fstat(dst.fileno())

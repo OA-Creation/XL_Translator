@@ -10,9 +10,11 @@ from types import SimpleNamespace
 import pytest
 
 from core.formats.pdf import pdf_image_translation as pdf
+from core.formats.pdf import pdf_output_publish
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core import output_guard
 from core.output_guard import DeliveredOutputs, replace_output
+from core.output_metadata import build_translation_metadata, is_translation_output, write_translation_metadata
 from tests.test_pdf_image_translation import _page_review_settings, _png_bytes
 
 
@@ -122,6 +124,57 @@ def test_a_modification_time_that_settles_on_close_is_still_ours(tmp_path, monke
     outputs, staged, target = DeliveredOutputs(), tmp_path / ".1", tmp_path / "a.pdf"
     staged.write_bytes(b"ours")
     assert publish_pdf_set({staged: target}, outputs.vouch)
+    assert outputs.keep(target) is None
+
+
+def deliver_by_copy(tmp_path, monkeypatch):
+    """Publish one marked file where hard links are not available. Returns what is needed to look at the result."""
+    def unsupported(*args):
+        raise OSError(errno.ENOTSUP, "no hard links")
+
+    monkeypatch.setattr(os, "link", unsupported)
+    outputs, staged, target = DeliveredOutputs(), tmp_path / ".1", tmp_path / "a.pdf"
+    staged.write_bytes(b"ours")
+    write_translation_metadata(staged, build_translation_metadata(surface="pdf", source_path="s.pdf", target_lang="en"))
+    return outputs, staged, target
+
+
+def test_a_copied_output_is_marked_before_it_has_any_content(tmp_path, monkeypatch):
+    outputs, staged, target = deliver_by_copy(tmp_path, monkeypatch)
+    copyfileobj, seen = pdf_output_publish.shutil.copyfileobj, []
+
+    def look_first(src, dst, *args):
+        seen.append((target.stat().st_size, is_translation_output(target)))
+        copyfileobj(src, dst, *args)
+
+    monkeypatch.setattr(pdf_output_publish.shutil, "copyfileobj", look_first)
+    assert publish_pdf_set({staged: target}, outputs.vouch)
+    assert seen == [(0, True)]
+    assert target.read_bytes() == b"ours" and is_translation_output(target)
+    assert outputs.keep(target) is None
+
+
+def test_a_mark_that_counts_as_a_write_is_not_taken_for_an_edit(tmp_path, monkeypatch):
+    """Windows sets the modification time when an attribute is written."""
+    outputs, staged, target = deliver_by_copy(tmp_path, monkeypatch)
+    marked = []
+
+    def mark(path, metadata):
+        assert write_translation_metadata(path, metadata)
+        os.utime(path, ns=(1, 1))
+        marked.append(path)
+        return True
+
+    monkeypatch.setattr(pdf_output_publish, "write_translation_metadata", mark)
+    assert publish_pdf_set({staged: target}, outputs.vouch)
+    assert marked == [target] and outputs.keep(target) is None
+
+
+def test_a_disk_without_file_attributes_still_gets_the_output(tmp_path, monkeypatch):
+    outputs, staged, target = deliver_by_copy(tmp_path, monkeypatch)
+    monkeypatch.setattr(pdf_output_publish, "write_translation_metadata", lambda *args: False)
+    assert publish_pdf_set({staged: target}, outputs.vouch)
+    assert target.read_bytes() == b"ours" and not is_translation_output(target)
     assert outputs.keep(target) is None
 
 

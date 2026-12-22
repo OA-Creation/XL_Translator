@@ -65,7 +65,11 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     staged = path.with_name(f".{path.name}.tmp")
     staged.write_bytes(data)
-    # Windows 上界面正好在读这份文件时，换名会被拒（WinError 5「拒绝访问」），读完就好；
+    replace_file(staged, path)
+
+
+def replace_file(staged: Path, path: Path) -> None:
+    # Windows 上界面、预览或杀毒正好在读这份文件时，换名会被拒（WinError 5「拒绝访问」），读完就好；
     # 和 pip 等的做法一样，短暂重试几次。其他系统上换名不受读的影响，第一次就成。
     for attempt in range(_REPLACE_ATTEMPTS):
         try:
