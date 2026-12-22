@@ -37,6 +37,20 @@ def content_digest(path: Path) -> str:
         return ""
 
 
+def is_locked(path: Path) -> bool:
+    """Windows 上 Word / Excel 打开的文件写不进去：试着以读写方式打开一下。"""
+    if not path.exists():
+        return False
+    try:
+        with path.open("r+b"):
+            return False
+    except PermissionError:
+        return True
+    except OSError as exc:
+        logger.debug(f"打不开输出文件，当作被占用：{exc!r}")
+        return True
+
+
 class Content(NamedTuple):
     size: int
     mtime_ns: int

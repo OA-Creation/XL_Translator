@@ -24,6 +24,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.output_guard import is_locked as _locked
 from core.review_edit import core_state, store
 from core.review_edit.replay import Plan
 
@@ -57,20 +58,6 @@ class RewriteOutcome:
     #: 写回后任务结果要换掉的部分（统计、复核清单、文件列表）。
     result: dict[str, Any] = field(default_factory=dict)
     applied: dict[str, dict[str, str]] = field(default_factory=dict)
-
-
-def _locked(path: Path) -> bool:
-    """Windows 上 Word / Excel 打开的文件写不进去：试着以读写方式打开一下。"""
-    if not path.exists():
-        return False
-    try:
-        with path.open("r+b"):
-            return False
-    except PermissionError:
-        return True
-    except OSError as exc:
-        logger.debug(f"[复核译文] 打不开输出文件，当作被占用：{exc!r}")
-        return True
 
 
 def check_files(ledger: Mapping[str, Any]) -> None:
