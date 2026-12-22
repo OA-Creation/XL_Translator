@@ -14,9 +14,32 @@ from core.source_layout import SourceLayout
 FILE_TERMINAL_STATES = frozenset({"generated", "failed", "unstarted", "stopped", "interrupted"})
 
 
+def _has_case_twin(path: Path) -> bool:
+    """路径上是否有哪一级，旁边还放着只差大小写的另一个名字。"""
+    for part in (path, *path.parents):
+        swapped = part.with_name(part.name.swapcase()) if part.name else part
+        if swapped.name == part.name:
+            continue
+        try:
+            # 不分大小写的文件夹：换个写法打开的还是它自己，不用列目录。
+            if swapped.exists() and swapped.samefile(part):
+                continue
+            folded = part.name.lower()
+            if any(n != part.name and n.lower() == folded for n in os.listdir(part.parent)):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def file_progress_id(path: str | Path) -> str:
     """Match scanner and runner identities without sending source paths."""
-    normalized = os.path.normcase(str(Path(path).expanduser().resolve()))
+    resolved = Path(path).expanduser().resolve()
+    normalized = os.path.normcase(str(resolved))
+    # 区分大小写的文件夹里 Plan.png 和 plan.png 是两个文件，不能同一个编号。
+    # 其他文件照旧用不分大小写的写法，旧任务记录里的编号仍然对得上。
+    if normalized != str(resolved) and _has_case_twin(resolved):
+        normalized = str(resolved)
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
