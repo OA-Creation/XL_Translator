@@ -1046,6 +1046,67 @@ def test_pdf_page_writes_a_reordered_qa_translation_and_lists_it_for_review() ->
     assert row["key_info_review"]
 
 
+def _pdf_row_after_qa(reply: str) -> dict:
+    row = {
+        "source_text": _PAY, "model_input": _PAY, "translation": "ALPHA pays BRAVO 2 mm x 2 mm",
+        "translation_source": "model", "decision": "write", "decision_reason": "model_translation",
+    }
+    job = SimpleNamespace(
+        to_model=[row], target_lang="en", source_lang="zh", strong_retry=None, prompt="SYSTEM", log=None,
+        translate=lambda texts, _prompt: {texts[0]: reply},
+        fmt=SimpleNamespace(clean_text=str, norm_text=str),
+    )
+    token = activate(_parties())
+    try:
+        page_deterministic_qa(job)
+    finally:
+        deactivate(token)
+    return row
+
+
+def test_pdf_page_keeps_the_draft_when_a_revision_is_refused_only_for_marker_order() -> None:
+    row = _pdf_row_after_qa("⟦R2⟧ is paid by ⟦R1⟧ 2 mm x 3 mm")
+    assert row["translation"] == "ALPHA pays BRAVO 2 mm x 2 mm"
+    assert row["decision"] == "write"
+    assert row["key_info_review"]
+
+
+def test_pdf_page_still_restores_the_source_when_the_reply_is_otherwise_unusable() -> None:
+    # 缺标记、重复标记，或换了顺序且数字仍错：照旧退回原文。
+    for reply in (
+        "⟦R2⟧ is paid 2 mm x 3 mm",
+        "⟦R2⟧ is paid by ⟦R1⟧ and ⟦R1⟧ 2 mm x 3 mm",
+        "⟦R2⟧ is paid by ⟦R1⟧ 2 mm x 2 mm",
+    ):
+        row = _pdf_row_after_qa(reply)
+        assert row["translation"] == _PAY, reply
+        assert row["decision"] == "review", reply
+
+
+def test_broad_regex_rule_leaves_numbers_in_requirement_lines_alone() -> None:
+    require = Rule(
+        name="short", kind=KIND_REQUIRE, match=Match(MODE_CONTAINS, "设备"), requirement="不超过8个词"
+    )
+    rules = _protect(r"\d+", mode=MODE_REGEX, extra=[require])
+    for texts in (["设备 2 台"], ["设备 2 台", "设备 3 台"]):
+        engine = _RecordingEngine("x")
+        RuleEngine(engine, rules).translate_batch(texts, "en", "SYSTEM")
+        assert "不超过8个词" in engine.calls[0][1]
+
+
+def test_literal_name_only_in_a_requirement_line_is_not_sent() -> None:
+    require = Rule(
+        name="who", kind=KIND_REQUIRE, match=Match(MODE_CONTAINS, "设备"), requirement="Write for ACME Corp."
+    )
+    for mode in (MODE_CONTAINS, MODE_EQUALS):
+        rules = _protect("ACME Corp", mode=mode, extra=[require])
+        for texts in (["设备 甲"], ["设备 甲", "设备 乙"]):
+            engine = _RecordingEngine("x")
+            RuleEngine(engine, rules).translate_batch(texts, "en", "SYSTEM")
+            prompt = engine.calls[0][1]
+            assert "ACME" not in prompt and "Write for …." in prompt
+
+
 # ── 遮参考文字不占翻译请求的时间上限 ──
 
 _COMPANY = r"[\u4e00-\u9fa5（）()A-Za-z0-9]+(?:有限公司|集团|设计院|研究院)"

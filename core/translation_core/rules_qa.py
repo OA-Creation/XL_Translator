@@ -175,6 +175,8 @@ class QaSelfHealResult:
     flagged: dict[str, str] = field(default_factory=dict)
     #: 自愈后仍未通过的原始问题列表 {原文: [QaIssue, ...]}
     flagged_issues: dict[str, list[QaIssue]] = field(default_factory=dict)
+    #: 有一轮回答只因为受保护片段换了顺序被拒（别的检查都过）的原文：原译稿保留、标需复核，不退回原文
+    order_blocked: set[str] = field(default_factory=set)
     #: 触发过强模型最后一轮自愈的条数
     strong_retry_used: int = 0
     #: 总重试调用次数
@@ -290,7 +292,7 @@ def self_heal_deterministic_qa(
                     seen = rules.requirements_for([masked_source])
                     missed = [line for line in rules.requirements_for([source]) if line not in seen]
                     if missed:
-                        prompt += "".join(f"\n- {rules.scrub(line, source_fragments)}" for line in missed)
+                        prompt += "".join(f"\n- {rules.requirement_line(line, source_fragments)}" for line in missed)
                 reply: str | None = None
                 tried_strong = False
 
@@ -321,6 +323,13 @@ def self_heal_deterministic_qa(
                         revising = previous_text is not None and not is_kept_as_is(request_source, previous_text)
                         if revising and not keeps_marker_order(response, marker_order(previous_text or "")):
                             logger.debug("[QA 自愈] 受保护片段的顺序发生变化，保留原稿并标需复核")
+                            reordered = rules.unmask(response, source_markers)
+                            if (
+                                reordered
+                                and reordered.casefold() != source_text.casefold()
+                                and not deterministic_qa_issues(source_text, reordered, target_lang=target_lang)
+                            ):
+                                result.order_blocked.add(source_text)
                             return None
                         restored = rules.unmask(response, source_markers)
                         if restored and not revising:

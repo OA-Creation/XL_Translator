@@ -191,6 +191,8 @@ def deterministic_qa(job: PageJob) -> None:
             row["model_output"] = job.fmt.norm_text(repaired)
             if key in outcome.flagged:
                 row["key_info_review"] = outcome.flagged[key]  # 译文照样写回，只列复核
+        elif key in outcome.order_blocked:
+            row["key_info_review"] = outcome.flagged[key]  # 只是换序被拒：原译稿照写，列复核
         elif key in outcome.flagged:
             row.update(
                 translation=row["source_text"],

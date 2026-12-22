@@ -455,6 +455,25 @@ class RuleSession:
         out.append(text[cursor:])
         return "".join(out)
 
+    def requirement_line(self, line: str, fragments: list[str], *, markers: bool = True) -> str:
+        """用户写的「附加要求」里要遮的：本批原文里出现过的受保护值，和用户逐字填写的保护名称。
+
+        正则、格式匹配的规则不在要求这句话上找：宽规则（如 \\d+）会把「不超过8个词」改没。
+        ``markers``：和原文对得上的保留同一个标记；否则（批量请求）一律换成「…」。
+        """
+        literal: _Spans = []
+        for item in self.rules:
+            match = item.rule.match
+            if item.rule.kind != KIND_PROTECT or match.mode not in (MODE_CONTAINS, MODE_EQUALS):
+                continue
+            value = match.value.strip() if match.mode == MODE_EQUALS else match.value
+            if value:
+                found = re.finditer(re.escape(value), line, item.pattern.flags)
+                literal.extend((m.start(), m.end(), item) for m in found)
+        masked = self._mask_known(line, fragments, literal)
+        keep = len(fragments) if markers else 0
+        return TOKEN_RE.sub(lambda m: m.group(0) if 1 <= int(m.group(1)) <= keep else "…", masked)
+
     def mask_draft(self, draft: str, fragments: list[str]) -> tuple[str | None, list[str]]:
         """遮好的上一稿；有对不上原文的受保护内容时不能送，返回 (None, 上一稿里的受保护片段)，改为不带上一稿重译。"""
         masked = self.mask_related(draft, fragments)
@@ -751,10 +770,7 @@ class RuleEngine:
         lines = self.session.requirements_for(texts)
         if lines:
             # 每一条各自从 ⟦R1⟧ 编号：只有单条请求能在要求里用标记，批量里一律换成「…」。
-            if len(texts) == 1:
-                lines = [self.session.scrub(line, fragments) for line in lines]
-            else:
-                lines = [self.session.redact(line, fragments) for line in lines]
+            lines = [self.session.requirement_line(line, fragments, markers=len(texts) == 1) for line in lines]
             lines = [line for line in lines if line]
         if fragments:
             lines = [PROTECT_HINT, *lines]
