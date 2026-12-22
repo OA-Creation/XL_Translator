@@ -103,13 +103,23 @@ def test_styles_stay_and_a_name_split_by_a_style_is_still_masked():
     assert kept == split     # 「保留原文」：不送模型，样式也留着
 
 
-def test_a_lost_name_keeps_the_source_and_never_asks_in_the_clear():
-    engine = Recorder(lose=True)
-    (first,), fallback = _ask(engine, SIGNED)
+def test_a_lost_name_keeps_the_source_and_never_asks_in_the_clear(tmp_path):
+    engine, rules = Recorder(lose=True), _session()
+    (first,), fallback = _ask(engine, SIGNED, rules=rules)
     asked = len(engine.prompts)
     assert first == fallback("plain", SIGNED) == SIGNED and len(engine.prompts) == asked > 0   # 再问不重复付费
     assert all(NAME not in sent for sent in [*engine.sent, *engine.chats])
     assert list(fallback.notes) == [SIGNED]
+    # 没过检查的页再排一次：模型恢复了就补得回来，照样遮着发；核心列过的不重复列
+    fallback.listed[SIGNED] = ["未获得译文"]
+    fallback.list_reviews("a.pdf", "a.pdf", tmp_path / "a.pdf", [1])
+    engine.lose = False
+    token = activate(rules)
+    try:
+        assert NAME in fallback("plain", SIGNED) != SIGNED
+    finally:
+        deactivate(token)
+    assert len(engine.prompts) == asked + 1 and engine.sent[-1] == "It was signed by ⟦R1⟧." and fallback.notes == {}
 
 
 def test_the_check_rule_is_applied_to_the_answer():

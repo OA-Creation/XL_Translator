@@ -679,6 +679,7 @@ class RuledFallback:
         """排完一遍后：仍需复核的段写进日志、计入那一页、记进复核台账；取段时列过的不重复列。"""
         with self._lock:
             notes, self.notes = self.notes, {}
+            self._kept.clear()  # 没过检查的页再排一次时重新请求：断网、丢标记多半是一时的
         new = [text for text in notes if text not in self.listed]
         for text, page in zip(new, locate_pages(source, pages, new) if new else [], strict=True):
             where = f"第 {page} 页一段" if page else "一段"
