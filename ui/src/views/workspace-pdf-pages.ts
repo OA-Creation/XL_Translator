@@ -1540,13 +1540,11 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
   const findFilter = () => findTable()?.closest(".pdf-review-card")?.querySelector<HTMLInputElement>(".onlybad input");
   const findRow = () => findTable()?.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
   const openerSelector = fromBadge ? ".scan-badge" : ".scan-compare";
-  const opener = findRow()?.querySelector<HTMLElement>(openerSelector);
   let returnedTo: HTMLElement | undefined;
-  function restoreReviewFocus() {
-    const row = findRow();
+  function restoreReviewFocus(row = findRow(), selector = openerSelector) {
     const table = findTable();
     if (table) table.tabIndex = -1;
-    const candidates = [opener, row?.querySelector<HTMLElement>(openerSelector),
+    const candidates = [row?.querySelector<HTMLElement>(selector),
       row?.querySelector<HTMLElement>(".scan-compare"), table];
     for (const target of candidates) {
       if (!target?.isConnected || !target.getClientRects().length || getComputedStyle(target).visibility !== "visible") continue;
@@ -1563,13 +1561,17 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
     const current = local.pdfPagesSnapshot?.files.find(f => f.relative_path === entry.file)
       ?.pages.find(p => p.page_number === entry.page);
     queueMicrotask(() => {
-      // Esc can precede the save response. Only restore the control that
-      // actually held focus immediately before this render detached it.
+      // Esc can precede the save response, and the user may already have tabbed
+      // on. Restore whatever held focus immediately before this render detached it.
       const active = document.activeElement;
       const onFilter = active === findFilter();
+      // The same snapshot is rendered again, so rows keep their index.
+      const rowIndex = findTable()?.contains(active) ? active?.closest("tr")?.rowIndex : undefined;
+      const selector = [".grp", ".scan-badge", ".scan-compare", "td:last-child .btn"].find(s => active?.matches(s));
       rerender(surface);
       if (active?.isConnected || document.activeElement !== document.body) return;
-      if (active === returnedTo) restoreReviewFocus();
+      if (rowIndex !== undefined && selector) restoreReviewFocus(findTable()?.rows[rowIndex], selector);
+      else if (active === returnedTo) restoreReviewFocus();
       else if (onFilter) findFilter()?.focus();
     });
     return current;
