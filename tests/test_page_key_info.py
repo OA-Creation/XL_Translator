@@ -8,7 +8,7 @@ from core.formats.pdf.review_edit.pdf_ledger import _build_manifest_rows
 from core.formats.pdf.review_edit.pdf_rewrite import (
     _apply_edits_to_manifest_rows, _drop_confirmed_key_info,
 )
-from core.internal_switches import PAGE_KEY_INFO, env_name
+from core.internal_switches import PAGE_KEY_INFO, PAGE_TARGET_LANGUAGE_CHECK, env_name
 from core.tm_terms import TermEntry
 from tests.test_key_info_check import _session
 from tests.test_page_core_pdf import FakeModel, _row
@@ -183,7 +183,9 @@ def test_pdfium_multiline_boxes_follow_rendered_glyphs(tmp_path, monkeypatch, ro
     monkeypatch.setenv(env_name(PAGE_KEY_INFO), "1")
     row, = [r for r in text_layer_rows(source, 0) if r["source_text"] == ID]
     assert row["display_box"] == pytest.approx([v * 200 / 72 for v in expected], abs=13)
+    # 错语检查也要行的位置，两个都关才不取。
     monkeypatch.setenv(env_name(PAGE_KEY_INFO), "0")
+    monkeypatch.setenv(env_name(PAGE_TARGET_LANGUAGE_CHECK), "0")
     assert all("display_box" not in r for r in text_layer_rows(source, 0))
 
 

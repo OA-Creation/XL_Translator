@@ -13,7 +13,7 @@ import pytest
 from core import tm_manager
 from core.adapter_runner import AdapterTaskRunner
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost
-from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, env_name
+from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, env_name, is_enabled
 from core.target_language_check import obvious_wrong_sentence, wrong_target_language
 from core.task_runner_messages import DoneMsg
 from core.text_translation_service import TextTranslationService
@@ -92,6 +92,14 @@ def test_wrong_target_language(source, answer, target, wrong):
     assert wrong_target_language(source, answer, target) is wrong
 
 
+@pytest.mark.parametrize("name", [FILE_TARGET_LANGUAGE_CHECK, "task_target_language_check", "page_target_language_check"])
+def test_language_retry_is_on_by_default_and_can_be_turned_off(name, monkeypatch):
+    monkeypatch.delenv(env_name(name), raising=False)
+    assert is_enabled(name)
+    monkeypatch.setenv(env_name(name), "0")
+    assert not is_enabled(name)
+
+
 @contextmanager
 def _isolated(case):
     try:
@@ -136,6 +144,7 @@ def test_office(module, monkeypatch):
             for text in data[0]
         ),
         retry_kana=module is word,
+        retry_english=True,
     )
     output = b"".join(
         data for files in result["outputs"].values() for data in files.values()
@@ -193,7 +202,7 @@ def test_pdf_inplace():
             source_lang="zh",
             target_lang="fr",
         )
-    _check_requests(text for call in json.loads(result["calls"]) for text in call[0])
+    _check_requests((text for call in json.loads(result["calls"]) for text in call[0]), retry_english=True)
     for row in json.loads(result["rows"]):
         if row["source_text"] == KANA:
             assert row["model_output"] == ANSWERS[KANA]
