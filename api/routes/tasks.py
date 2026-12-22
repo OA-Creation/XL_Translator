@@ -28,6 +28,7 @@ from api.schemas import (
     InspectSourceRequest,
     ScanRequest,
     PdfPageActionRequest,
+    PdfNumberCheckRequest,
     PdfNumberChoiceRequest,
     TaskStartRequest,
 )
@@ -341,6 +342,16 @@ def register(app: FastAPI) -> None:
         def choose_pdf_number(task_id: str, request: PdfNumberChoiceRequest) -> dict[str, Any]:
             try:
                 return number_choices.choose_number(task_id, **request.model_dump())
+            except OSError as exc:
+                logger.warning(f"数字确认记录读写失败：{exc!r}")
+                raise HTTPException(503, "数字确认记录暂时无法读写，请稍后重试。") from exc
+            except ValueError as exc:
+                raise TaskInputError(str(exc)) from exc
+
+        @app.post("/api/tasks/{task_id}/pdf-pages/numbers/check")
+        def check_pdf_numbers(task_id: str, request: PdfNumberCheckRequest) -> dict[str, Any]:
+            try:
+                return number_choices.check_page(task_id, **request.model_dump())
             except OSError as exc:
                 logger.warning(f"数字确认记录读写失败：{exc!r}")
                 raise HTTPException(503, "数字确认记录暂时无法读写，请稍后重试。") from exc

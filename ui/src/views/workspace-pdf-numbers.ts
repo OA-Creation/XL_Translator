@@ -23,6 +23,8 @@ type Numbers = {
   pending: number;
   unsure: number;
   confirmed: boolean;
+  /** 用户对照译文图核对过没能自动核对的数字。这一页一变就作废。 */
+  checked?: boolean;
   image?: string;
   /** 确认过的数字现在到哪一步：正在重画、没重画成、还没写进译文、写进去了但没核对上。 */
   redraw_state?: "" | "redrawing" | "failed" | "not_applied" | "unverified";
@@ -76,13 +78,19 @@ export function hasNumbers(page: PdfPage) {
   return pages.has(page);
 }
 
-/** 重画后没能自动核对的处数。「暂不确定」另外计数，不算在内。 */
+/** 重画后没能自动核对的处。「暂不确定」另外计数，不算在内。 */
 function unverified(entry: Numbers) {
-  return entry.items.filter(notVerified).length;
+  return entry.items.filter(notVerified);
 }
 
 function notVerified(item: Reading) {
   return !!item.unverified && item.choice?.kind !== "unsure";
+}
+
+/** 用户核对过没能自动核对的数字。「建议复核」是自动检查的结论，和任务小结的页数对应，仍然保留。 */
+export function numbersChecked(page: PdfPage) {
+  const entry = pages.get(page);
+  return !!entry?.checked && !entry.unsure;
 }
 
 export function numberBadge(page: PdfPage) {
@@ -92,7 +100,7 @@ export function numberBadge(page: PdfPage) {
   if (entry.redraw_state === "redrawing") return "";
   if (entry.redraw_state === "failed") return t("数字没写进译文");
   if (entry.redraw_state === "not_applied") return t("数字改动待写入");
-  const unchecked = unverified(entry);
+  const unchecked = entry.checked ? 0 : unverified(entry).length;
   if (!count && unchecked) return t("数字没核验 {0} 处", unchecked);
   return count ? t("数字待确认 {0} 处", count) : entry.confirmed ? "" : t("待确认本页");
 }
@@ -104,7 +112,7 @@ function line(...children: (Node | string)[]) {
 }
 
 export function numberPanel(page: PdfPage, id: string, client: () => Promise<ApiClient>,
-  updated: (entry: Numbers) => PdfPage | undefined) {
+  updated: (entry: Numbers) => PdfPage | undefined, reload: () => void) {
   const initial = pages.get(page);
   if (!initial) return;
   let data: Numbers = initial;
@@ -197,14 +205,16 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
     return redrawn;
   }
 
-  async function save(kind?: string, value = "") {
+  /** kind 为空时是确认本页；checked 有值时是「已核对」或撤销它，并带上用户眼前看到的是哪一版。 */
+  async function save(kind?: string, value = "", checked?: boolean) {
     if (busy) return;
     busy = true;
     const { file, page: number } = data;
-    const payload = kind ? { file, page: number, item_id: data.items[index].id, kind, value } : { file, page: number };
+    const payload = checked !== undefined
+      ? { file, page: number, checked, image: data.image ?? null, item_ids: unverified(data).map(item => item.id) } : kind ? { file, page: number, item_id: data.items[index].id, kind, value } : { file, page: number };
     try {
       const api = await client();
-      data = await api.request<Numbers>(endpoint(id) + (kind ? "/choose" : "/confirm"), {
+      data = await api.request<Numbers>(endpoint(id) + (checked !== undefined ? "/check" : kind ? "/choose" : "/confirm"), {
         method: "POST", body: JSON.stringify(payload),
       });
       saves.set(saveKey(id, data), { at: performance.now(), entry: data });
@@ -218,6 +228,8 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
       repaint();
     } catch (error) {
       showToast({ message: tx(redactedText((error as Error).message)), error: true });
+      // 被拒绝多半是这一页在别处改过了：换上最新的页图和数字，不然再按多少次都一样。
+      if (checked !== undefined && error instanceof ApiError && error.status < 500) reload();
     } finally {
       busy = false;
     }
@@ -229,7 +241,8 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
   function paint() {
     const { items, pending, unsure, confirmed, redraw_state: state } = data;
     const redrawing = state === "redrawing";
-    const unchecked = unverified(data);
+    const checked = !!data.checked && !state;
+    const unchecked = checked ? 0 : unverified(data).length;
     const item = items[index];
     const choices = [item.current, ...item.alternatives];
     const title = el("strong");
@@ -238,7 +251,7 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
     tabs.classList.add("scan-tabs");
     items.forEach((entry, i) => {
       const { current, choice } = entry;
-      const mark = !choice ? String(i+1) : choice.kind === "unsure" ? "?" : notVerified(entry) ? "!" : "✓";
+      const mark = !choice ? String(i+1) : choice.kind === "unsure" ? "?" : !checked && notVerified(entry) ? "!" : "✓";
       const tab = createButton({ label: mark + "  " + current, size: "mini", onClick: () => move(i) });
       tab.setAttribute("aria-pressed", String(index === i));
       tabs.append(tab);
@@ -277,6 +290,8 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
     if (redrawing) {
       for (const control of panel.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".scan-option, .scan-crop ~ .scan-line .btn, .scan-crop ~ .btn, input"))
         control.disabled = true;
+    } else if (checked) {
+      crop.after(line(t("本页已由你对照译文图核对"), action(t("撤销核对"), () => save("", "", false))));
     } else if (notVerified(item)) {
       const note = line(t("这一处重画后没能自动核对，请对照译文图检查。"));
       note.classList.add("scan-warn");
@@ -295,6 +310,7 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
     const again = data.redraw_saved ? t("写进译文") : t("重新生成");
     let label = changes.length && !pending ? t("确认本页并重新生成") : t("确认本页");
     let ready = !pending && !confirmed;
+    let press = () => save();
     if (redrawing) {
       headline.textContent = t("正在重新生成第 {0} 页", data.page);
       hint.textContent = t("完成后自动更新，可以先关闭窗口。");
@@ -314,17 +330,22 @@ export function numberPanel(page: PdfPage, id: string, client: () => Promise<Api
     } else {
       headline.textContent = pending ? t("还有 {0} 处待确认", pending) : changes.length
         ? t("本页有 {0} 处改动", changes.length) : unchecked ? t("有 {0} 处没能自动核对", unchecked)
-        : unsure ? t("暂不确定") : t("所有读法均与当前译文一致");
-      hint.textContent = unchecked && confirmed ? t("数字已写进译文。请逐处对照原文和译文图，标「!」的是没核对上的。")
+        : checked ? t("数字已核对") : unsure ? t("暂不确定") : t("所有读法均与当前译文一致");
+      hint.textContent = unchecked && confirmed ? t("数字已写进译文。标「!」的没能自动核对，请对照原文和译文图，无误后按「已核对」。")
         : confirmed ? t("已记录本页选择") : pending
         ? t("选完本页所有数字后再确认。仅重新生成数字有改动的页。")
         : changes.length ? billed
         : t("确认后保留这一页，不调用模型。");
+      if (state === "unverified" && confirmed) {
+        label = t("已核对");
+        ready = true;
+        press = () => save("", "", true);
+      }
     }
     summary.classList.toggle("scan-warn", state === "failed" || state === "not_applied" || state === "unverified");
     summary.replaceChildren(headline, "　" + changes.join(t("、")), hint);
     if (unsure) summary.append(t("有 {0} 处暂不确定，仍需复核。", unsure));
-    const next = createBusyButton({ label, busyLabel: label, variant: "primary", disabled: !ready || redrawing, onClick: () => save() });
+    const next = createBusyButton({ label, busyLabel: label, variant: "primary", disabled: !ready || redrawing, onClick: press });
     confirm.replaceWith(next);
     confirm = next;
   }

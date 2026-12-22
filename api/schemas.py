@@ -200,6 +200,13 @@ class PdfNumberChoiceRequest(PdfPageActionRequest):
     value: str = Field(default="", max_length=200)
 
 
+class PdfNumberCheckRequest(PdfPageActionRequest):
+    checked: bool
+    # What the person was looking at. A page that changed since then is refused.
+    image: str | None = Field(default=None, max_length=64)
+    item_ids: list[int] = Field(max_length=10_000)
+
+
 class TaskStartRequest(BaseModel):
     source_path: str = ""
     # Every surface registered in api/surfaces/.

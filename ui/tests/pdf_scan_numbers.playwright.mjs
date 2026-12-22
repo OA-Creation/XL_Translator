@@ -67,6 +67,8 @@ let recovery = [];
 let others = [];
 let redraws = false;
 let heldList;
+const checks = [];
+const staleError = "页图或数字记录已经更新，请重新核对。";
 const storageError = "数字确认记录暂时无法读写，请稍后重试。";
 try {
   await tab.route("**/health", route => route.fulfill({ json: {} }));
@@ -87,6 +89,12 @@ try {
     const body = route.request().postDataJSON();
     assert.equal(body.file, file);
     assert.equal(body.page, 2);
+    if (url.pathname.endsWith("/check")) {
+      checks.push(body);
+      if (body.image !== entry.image) return route.fulfill({ status: 400, json: { detail: staleError } });
+      Object.assign(entry, { checked: body.checked, redraw_state: body.checked ? "" : "unverified" });
+      return route.fulfill({ json: entry });
+    }
     if (url.pathname.endsWith("/choose")) {
       if (delayedChoice) await delayedChoice;
       const { item_id, kind, value } = body;
@@ -342,16 +350,50 @@ try {
   entry.items[0].current = "V-023";
   entry.items[0].unverified = true;
   entry.image = "b".repeat(64);
+  Object.assign(snapshot.files[0].pages[1], { quality_flagged: true, quality_message: "部分数字无法核实，请对照原图复核。" });
   await settle("unverified");
   await text("有 1 处没能自动核对").waitFor();
   assert.equal(await badge.innerText(), "数字没核验 1 处 ›");
   assert.match(await tab.locator(".scan-tabs .btn").first().innerText(), /^!/);
-  assert.ok(await primary.isDisabled());
+  assert.equal(await primary.innerText(), "已核对");
   await tab.waitForFunction(() => document.querySelectorAll(".pdf-compare-imgwrap > svg").length === 2);
   assert.equal(images, before + 1, "the new page image is loaded once");
   await tab.locator(".scan-tabs .btn").first().click();
   await tab.getByText(/这一处重画后没能自动核对/).waitFor();
   await tab.screenshot({ path: out+"/unverified.png" });
+  // A person can settle what the check could not. A failed save changes nothing.
+  const row = tab.locator(".pdf-review-card tr").nth(2);
+  assert.doesNotMatch(await row.innerText(), /你已核对本页数字/);
+  unavailable = true;
+  await primary.click();
+  await text(storageError).waitFor();
+  assert.equal(await badge.innerText(), "数字没核验 1 处 ›");
+  assert.ok(await primary.isEnabled());
+  unavailable = false;
+  await primary.dblclick();
+  await tab.getByText(/本页已由你对照译文图核对/).waitFor();
+  assert.deepEqual(checks, [{ file, page: 2, checked: true, image: entry.image, item_ids: [1] }]);
+  assert.ok(await primary.isDisabled());
+  assert.equal(await badge.count(), 0);
+  // The automatic result stays, so the row still matches the count in the task summary.
+  assert.match(await row.innerText(), /建议复核[^]*你已核对本页数字/);
+  assert.match(await tab.locator(".scan-tabs .btn").first().innerText(), /^✓/);
+  await tab.screenshot({ path: out+"/checked.png" });
+  await text("撤销核对").click();
+  await text("有 1 处没能自动核对").waitFor();
+  assert.equal(await badge.innerText(), "数字没核验 1 处 ›");
+  // The page changed in another window: refused, and the new page is shown at once.
+  entry.image = "c".repeat(64);
+  const shown = images;
+  const answer = tab.waitForResponse("**/numbers/check");
+  await primary.click();
+  assert.equal((await answer).status(), 400);
+  await text(staleError).waitFor();
+  while (images === shown) await tab.waitForTimeout(20);
+  await primary.click();
+  await tab.getByText(/本页已由你对照译文图核对/).waitFor();
+  assert.equal(checks.at(-1).image, entry.image);
+  delete entry.checked;
   await press("Escape");
   await tab.locator(".modal").waitFor({ state: "detached" });
   // A list requested before a choice may arrive after it. It must not undo the choice or the typing.

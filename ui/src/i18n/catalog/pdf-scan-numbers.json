@@ -45,5 +45,11 @@
   "已记录 {0} 处改动，还没写进译文": {"en":"Changes saved but not yet applied ({0})","fr":"Modifications enregistrées, non appliquées ({0})"},
   "软件重新打开后，这次任务不能单独重新生成一页。你的选择已保留。": {"en":"After the app restarts, this task can no longer regenerate a single page. Your choices are kept.","fr":"Après un redémarrage, cette tâche ne permet plus de régénérer une seule page. Vos choix sont conservés."},
   "有 {0} 处没能自动核对": {"en":"Numbers that could not be checked ({0})","fr":"Nombres non contrôlés automatiquement ({0})"},
-  "数字已写进译文。请逐处对照原文和译文图，标「!」的是没核对上的。": {"en":"The numbers are in the translation. Compare those marked “!” with the original.","fr":"Les nombres sont dans la traduction. Comparez ceux marqués « ! » avec l’original."}
+  "数字已写进译文。标「!」的没能自动核对，请对照原文和译文图，无误后按「已核对」。": {"en":"The numbers are in the translation. Compare those marked “!” with the original, then press “Mark as checked”.","fr":"Les nombres sont dans la traduction. Comparez ceux marqués « ! » avec l’original, puis cliquez sur « Marquer vérifié »."},
+  "正在重新生成这一页，请稍后再修改数字。": {"en":"This page is being regenerated. Change its numbers later.","fr":"Cette page est en cours de régénération. Modifiez ses nombres plus tard."},
+  "已核对": {"en":"Mark as checked","fr":"Marquer vérifié"},
+  "数字已核对": {"en":"Numbers checked","fr":"Nombres vérifiés"},
+  "本页已由你对照译文图核对": {"en":"You checked this page","fr":"Page vérifiée par vous"},
+  "你已核对本页数字。": {"en":"You checked its numbers.","fr":"Vous avez vérifié ses nombres."},
+  "撤销核对": {"en":"Undo check","fr":"Annuler"}
 }
