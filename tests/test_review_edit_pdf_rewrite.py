@@ -53,6 +53,7 @@ from core.formats.pdf.pdf_vector import InplaceHooks, find_cjk_font
 from core.review_edit import history as review_history
 from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite
 from core.output_guard import DeliveredOutputs
+from core.output_metadata import is_translation_output, read_translation_metadata
 from core.review_edit import store
 from core.review_edit.rewrite import RewriteError
 from core.review_edit.surfaces import review_edit_supported, uses_generic_review_recorder
@@ -624,6 +625,26 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
                     self.assertNotIn(text, _page_text(page_copy, 0))
                     with self.assertRaisesRegex(PdfPageActionError, "没有做完"):
                         run.require_files(prepared.record.relative_path)
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_rewritten_outputs_keep_the_mark_and_are_still_ours(self) -> None:
+        _runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="marked", compressed=True, bilingual=True)
+        record = prepared.record
+        outputs = [Path(p) for p in (record.translated_pdf_path, record.compressed_pdf_path, record.bilingual_pdf_path)]
+        self.assertEqual([is_translation_output(path) for path in outputs], [True] * 3)
+        ledger = store.load_ledger("marked")
+        assert ledger is not None
+        fkey, row = _find_row(ledger, "Plan de toiture")
+        store.save_edits("marked", {fkey: {row["key"]: "屋面图甲"}})
+        pdf_rewrite.rewrite("marked")
+        self.assertIn("屋面图甲", _page_text(outputs[2], 0))
+        self.assertEqual([is_translation_output(path) for path in outputs], [True] * 3)
+        marks = [read_translation_metadata(path) or {} for path in outputs]
+        for mark in marks:
+            mark.pop("generated_at")
+        self.assertEqual(marks, [marks[0]] * 3)
+        guard = DeliveredOutputs(store.delivered_path("marked"))
+        self.assertEqual([guard.keep(path) for path in outputs], [None] * 3)
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_text_rewrite_after_a_restart_keeps_edited_and_unrecorded_outputs(self) -> None:
