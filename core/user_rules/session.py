@@ -21,7 +21,7 @@ import dataclasses
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -40,6 +40,8 @@ from core.user_rules.model import (
     KIND_PRIORITY,
     KIND_PROTECT,
     KIND_REQUIRE,
+    MODE_CONTAINS,
+    MODE_EQUALS,
     MODE_PATTERN,
     MODE_REGEX,
     Pack,
@@ -187,6 +189,26 @@ class RuleSession:
     def _matches(self, item: _Live, text: str) -> bool:
         return bool(self._run(item, lambda: item.pattern.search(self._scan(text)) is not None, False))
 
+    @staticmethod
+    def _protect_patterns(item: _Live) -> tuple[re.Pattern[str], ...]:
+        """Also recognize a literal format placeholder after the format layer has tokenized it."""
+        match = item.rule.match
+        if match.mode not in (MODE_CONTAINS, MODE_EQUALS) or not re.search(r"\{[^{}]+\}", match.value):
+            return (item.pattern,)
+        parts = re.split(r"(\{[^{}]+\})", match.value)
+        expression = "".join(
+            rf"(?:{re.escape(part)}|⟦\d+⟧)" if part.startswith("{") and part.endswith("}") else re.escape(part)
+            for part in parts
+        )
+        if match.mode == MODE_EQUALS:
+            expression = r"\A\s*" + expression + r"\s*\Z"
+        try:
+            variant = re.compile(expression, item.pattern.flags)
+        except re.error:
+            logger.debug("我的规则：含格式占位符的保护匹配式无法扩展，继续使用原匹配式")
+            return (item.pattern,)
+        return item.pattern, variant
+
     def shapes_translation(self, text: str) -> bool:
         """有没有会影响这段译文的规则命中它（保护片段、附加要求、核对）。不记命中数。
 
@@ -238,15 +260,24 @@ class RuleSession:
         ``count_hits=False`` 用于只给模型看的辅助文本，不记入规则命中数。
         """
         protect_rules = self._of(KIND_PROTECT)
-        if not protect_rules or "⟦R" in text:
+        spans: list[tuple[int, int, _Live | None]] = [
+            (match.start(), match.end(), None) for match in TOKEN_RE.finditer(text)
+        ]
+        if not protect_rules and not spans:
             return text, []
-        spans: list[tuple[int, int, _Live]] = []
         scan = self._scan(text)
         for item in protect_rules:
-            found = self._run(item, lambda item=item: [(m.start(), m.end()) for m in item.pattern.finditer(scan) if m.end() > m.start()], [])
+            patterns = self._protect_patterns(item)
+            found = self._run(
+                item,
+                lambda patterns=patterns: [
+                    (m.start(), m.end()) for pattern in patterns for m in pattern.finditer(scan) if m.end() > m.start()
+                ],
+                [],
+            )
             for start, end in found:
                 if any(start < e and end > s for s, e, _ in spans):
-                    continue  # 和更靠前的规则重叠的不重复遮
+                    continue  # 和更靠前的规则或已有标记重叠的不重复遮
                 spans.append((start, end, item))
         if not spans:
             return text, []
@@ -259,10 +290,72 @@ class RuleSession:
             fragments.append(text[start:end])
             out.append(TOKEN_FORMAT.format(len(fragments)))
             cursor = end
-            if count_hits:
+            if count_hits and item is not None:
                 self._hit(item)
         out.append(text[cursor:])
         return "".join(out), fragments
+
+    def mask_related(self, text: str, fragments: list[str]) -> str:
+        """Mask a related prompt field with the same identities as its source.
+
+        Protected matches are assigned the source marker for the same literal
+        fragment. An extra or changed match gets an out-of-range marker, which
+        makes :meth:`unmask` reject a model reply instead of assigning it to a
+        different protected value.
+        """
+        protect_rules = self._of(KIND_PROTECT)
+        spans: list[tuple[int, int, int]] = []
+        marker_spans = [(match.start(), match.end(), int(match.group(1))) for match in TOKEN_RE.finditer(text)]
+        spans.extend(marker_spans)
+        available: dict[str, list[int]] = {}
+        for marker, fragment in enumerate(fragments, 1):
+            available.setdefault(fragment, []).append(marker)
+        used: set[int] = {marker for _start, _end, marker in marker_spans}
+        next_extra = max([len(fragments), *used], default=len(fragments)) + 1
+        scan = self._scan(text)
+        for item in protect_rules:
+            patterns = self._protect_patterns(item)
+            found = self._run(
+                item,
+                lambda patterns=patterns: [
+                    (m.start(), m.end(), m.group(0))
+                    for pattern in patterns for m in pattern.finditer(scan) if m.end() > m.start()
+                ],
+                [],
+            )
+            for start, end, fragment in found:
+                if any(start < existing_end and end > existing_start for existing_start, existing_end, _ in spans):
+                    continue
+                marker = next((candidate for candidate in available.get(fragment, ()) if candidate not in used), None)
+                if marker is None:
+                    marker = next_extra
+                    next_extra += 1
+                used.add(marker)
+                spans.append((start, end, marker))
+        if not spans:
+            return text
+        spans.sort()
+        out: list[str] = []
+        cursor = 0
+        for start, end, marker in spans:
+            out.append(text[cursor:start])
+            out.append(TOKEN_FORMAT.format(marker))
+            cursor = end
+        out.append(text[cursor:])
+        return "".join(out)
+
+    @staticmethod
+    def contains_protected_piece(text: str, fragments: list[str]) -> bool:
+        """Whether generated feedback names a word or number from a protected span."""
+        folded = str(text or "").casefold()
+        for fragment in fragments:
+            pieces = re.findall(r"\d+|[^\W\d_]+", fragment, flags=re.UNICODE)
+            for piece in pieces:
+                if len(piece) < 3 and not piece.isdigit():
+                    continue
+                if re.search(rf"(?<!\w){re.escape(piece.casefold())}(?!\w)", folded):
+                    return True
+        return False
 
     @staticmethod
     def unmask(translation: str, fragments: list[str]) -> str | None:
@@ -316,7 +409,11 @@ class RuleSession:
         for text in texts:
             scan = self._scan(text)
             for item in protect_rules:
-                found = self._run(item, lambda item=item: [m.group(0) for m in item.pattern.finditer(scan) if m.group(0)], [])
+                found = self._run(
+                    item,
+                    lambda item=item, scan=scan: [m.group(0) for m in item.pattern.finditer(scan) if m.group(0)],
+                    [],
+                )
                 if found:
                     self._hit(item, len(found))
                 for frag in found:
@@ -497,6 +594,14 @@ class RuleEngine:
         from core.prompt_cache import append_batch_block
 
         lines = self.session.requirements_for(texts)
+        if lines:
+            fragments = [
+                fragment
+                for text in texts
+                for fragment in self.session.mask(text, count_hits=False)[1]
+            ]
+            if fragments:
+                lines = [self.session.mask_related(line, fragments) for line in lines]
         if masked:
             lines = [PROTECT_HINT, *lines]
         if not lines:
@@ -514,22 +619,42 @@ class RuleEngine:
         any_masked = any(fragments for _, fragments in back.values())
         return sent, back, self._prompt(list(texts), system_prompt, any_masked)
 
-    def _restore(self, masked: str, value: str, back: dict[str, tuple[str, list[str]]]) -> tuple[str, str | None]:
+    def _restore(
+        self,
+        masked: str,
+        value: str,
+        back: dict[str, tuple[str, list[str]]],
+        expected_marker_order: Sequence[int] | None = None,
+    ) -> tuple[str, str | None]:
         """(原文, 换回后的译文)；受保护片段没原样回来时译文为 None。"""
         original, fragments = back.get(masked, (masked, []))
         if not fragments:
             return original, value
+        if expected_marker_order is not None:
+            found = [int(match.group(1)) for match in TOKEN_RE.finditer(str(value or ""))]
+            if found != list(expected_marker_order):
+                logger.debug("我的规则：复查重译改动了受保护片段的顺序，这一条保留原稿")
+                return original, None
         restored = self.session.unmask(str(value or ""), fragments)
         if restored is None:
             logger.debug("我的规则：受保护片段没有原样回来，这一条重发")
         return original, restored
 
-    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+    def translate_batch(
+        self,
+        texts,
+        target_lang,
+        system_prompt,
+        source_lang="zh",
+        *,
+        expected_marker_order: Mapping[str, Sequence[int]] | None = None,
+    ):
         sent, back, prompt = self._send(list(texts), system_prompt)
         partial = self.inner.translate_batch(sent, target_lang, prompt, source_lang=source_lang)
         out: dict[str, str] = {}
         for masked, value in dict(partial or {}).items():
-            original, restored = self._restore(masked, value, back)
+            expected = expected_marker_order.get(masked) if expected_marker_order is not None else None
+            original, restored = self._restore(masked, value, back, expected)
             if restored is not None:
                 # 没原样回来的不交：这一条当作没译出，交给原有的单条重发；最后仍不行的按未译处理。
                 out[original] = restored

@@ -152,18 +152,20 @@ def request_document_profile(
     ``neighbor_rows`` are short labels read together with the text beside them
     (CAD: 「FM 甲 1021」), appended under their own heading.
     """
-    sample = select_profile_sample(texts)
+    rules = current_rules()
+    raw_texts = list(texts)
+    if rules is not None:
+        raw_texts = [rules.mask(str(text or ""), count_hits=False)[0] for text in raw_texts]
+    sample = select_profile_sample(raw_texts)
     if not sample:
         return ""
-    rules = current_rules()
-    if rules is not None:
-        sample = [rules.mask(text, count_hits=False)[0] for text in sample]
     system = _PROFILE_SYSTEM.format(target=target_language or "目标语言")
     user = "\n".join(sample)
-    rows = [" ".join(str(row).split())[:_SAMPLE_ITEM_CHARS] for row in neighbor_rows if str(row).strip()]
+    raw_rows = list(neighbor_rows)
+    if rules is not None:
+        raw_rows = [rules.mask(str(row or ""), count_hits=False)[0] for row in raw_rows]
+    rows = [" ".join(str(row).split())[:_SAMPLE_ITEM_CHARS] for row in raw_rows if str(row).strip()]
     if rows:
-        if rules is not None:
-            rows = [rules.mask(row, count_hits=False)[0] for row in rows]
         user += "\n\n短词在原文中和相邻文字连起来的样子（按出现次数）：\n" + "\n".join(rows)
     try:
         profile = _clean_profile(chat(system, user))

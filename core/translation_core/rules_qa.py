@@ -28,18 +28,25 @@ from typing import Any
 from loguru import logger
 
 from core.strong_retry import is_final_round
-from core.translation_filter import missing_number_tokens
+from core.translation_core.qa_checks import CODE_CLAUSE_NUMBER as CODE_CLAUSE_NUMBER
 from core.translation_core.qa_checks import (
-    CODE_CLAUSE_NUMBER as CODE_CLAUSE_NUMBER,
     CODE_UNBALANCED_BRACKETS as CODE_UNBALANCED_BRACKETS,
-    CODE_UNIT_CONVERSION as CODE_UNIT_CONVERSION,
-    QaIssue as QaIssue,
-    _check_clause_numbers as _check_clause_numbers,
-    _check_paired_brackets as _check_paired_brackets,
-    _check_physical_units as _check_physical_units,
-    check_text,
-    qa_problem_summary as qa_problem_summary,
 )
+from core.translation_core.qa_checks import CODE_UNIT_CONVERSION as CODE_UNIT_CONVERSION
+from core.translation_core.qa_checks import QaIssue as QaIssue
+from core.translation_core.qa_checks import (
+    _check_clause_numbers as _check_clause_numbers,
+)
+from core.translation_core.qa_checks import (
+    _check_paired_brackets as _check_paired_brackets,
+)
+from core.translation_core.qa_checks import (
+    _check_physical_units as _check_physical_units,
+)
+from core.translation_core.qa_checks import check_text
+from core.translation_core.qa_checks import qa_problem_summary as qa_problem_summary
+from core.translation_filter import missing_number_tokens
+from core.user_rules.session import RuleSession
 from core.user_rules.session import current as current_rules
 
 CODE_NUMERIC_DECIMAL = "numeric_decimal_mismatch"
@@ -207,11 +214,12 @@ def self_heal_deterministic_qa(
     log: Callable[[str, str], None] | None = None,
     max_attempts: int = 2,
     skip: Iterable[str] = (),
+    user_rules: RuleSession | None = None,
 ) -> QaSelfHealResult:
     """对一批译文执行确定性 QA：首次不通过自动触发带纠错提示的自愈（含最后一轮换强模型），
     仍不通过才记入 ``flagged`` 标「需复核」。"""
     result = QaSelfHealResult()
-    rules = current_rules()
+    rules = user_rules if user_rules is not None else current_rules()
     skipped = set(skip)
     failing: list[tuple[str, str, list[QaIssue]]] = []
     for source, translation in pairs.items():
@@ -235,17 +243,29 @@ def self_heal_deterministic_qa(
         remaining = current_issues
 
         if can_retry and not (should_stop is not None and should_stop()):
+            masked_source, source_fragments = (
+                rules.mask(source, count_hits=False) if rules is not None else (source, [])
+            )
             rounds = max(1, int(max_attempts))
             for round_no in range(1, rounds + 1):
                 if should_stop is not None and should_stop():
                     break
-                previous = rules.mask(candidate, count_hits=False)[0] if rules is not None else candidate
+                previous = rules.mask_related(candidate, source_fragments) if rules is not None else candidate
                 prompt_issues = remaining
                 if rules is not None:
-                    prompt_issues = [
-                        QaIssue(issue.code, issue.message, rules.mask(issue.hint, count_hits=False)[0])
-                        for issue in remaining
-                    ]
+                    safe_hints = {
+                        CODE_NUMERIC_DECIMAL: "保持原文中的数字和小数点准确，不要遗漏、改动或换算。",
+                        CODE_UNIT_CONVERSION: "保留原文中的工程单位，不要换算成其他单位。",
+                        CODE_UNBALANCED_BRACKETS: "保持原文括号成对闭合。",
+                        CODE_CLAUSE_NUMBER: "准确保留原文条款编号和引用。",
+                    }
+                    prompt_issues = []
+                    for issue in remaining:
+                        if rules.contains_protected_piece(issue.hint, source_fragments):
+                            hint = safe_hints.get(issue.code, "请修正这一项质量问题并保留所有受保护片段。")
+                        else:
+                            hint = rules.mask_related(issue.hint, source_fragments)
+                        prompt_issues.append(QaIssue(issue.code, issue.message, hint))
                 prompt = build_qa_correction_prompt(system_prompt, previous, prompt_issues)
                 reply: str | None = None
                 tried_strong = False
@@ -253,13 +273,12 @@ def self_heal_deterministic_qa(
                 def ask_model(
                     request_engine: Any = None,
                     *,
-                    source_text: str = source,
                     correction_prompt: str = prompt,
+                    source_text: str = source,
+                    request_source: str = masked_source,
+                    source_markers: list[str] = source_fragments,
+                    previous_text: str = previous,
                 ) -> str | None:
-                    request_source = source_text
-                    fragments: list[str] = []
-                    if rules is not None:
-                        request_source, fragments = rules.mask(source_text, count_hits=False)
                     if request_engine is not None:
                         out = request_engine.translate_batch(
                             [request_source], target_lang, correction_prompt, source_lang=source_lang
@@ -270,8 +289,18 @@ def self_heal_deterministic_qa(
                         return None
                     value = (out or {}).get(request_source) or (out or {}).get(source_text)
                     response = str(value or "").strip()
-                    if rules is not None and fragments:
-                        response = rules.unmask(response, fragments) or ""
+                    if rules is not None and source_markers:
+                        expected_markers = [
+                            int(match.group(1)) for match in re.finditer(r"⟦R(\d+)⟧", previous_text)
+                        ]
+                        if sorted(expected_markers) == list(range(1, len(source_markers) + 1)):
+                            returned_markers = [
+                                int(match.group(1)) for match in re.finditer(r"⟦R(\d+)⟧", response)
+                            ]
+                            if returned_markers != expected_markers:
+                                logger.debug("[QA 自愈] 受保护片段的顺序发生变化，保留原稿并标需复核")
+                                return None
+                        response = rules.unmask(response, source_markers) or ""
                     return response or None
 
                 # 至少 2 轮时的最后一轮换强模型（core.strong_retry）；只有 1 轮时不换模型

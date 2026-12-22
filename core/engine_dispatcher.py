@@ -2256,23 +2256,56 @@ def _retranslate_one(
         engine = review.strong.engine_for(review.engine) if review.strong is not None else None
         if engine is None:
             return None
-    rules = current_rules()
-    masked_previous = rules.mask(previous, count_hits=False)[0] if rules is not None else previous
+    rules = _RULES.get() or current_rules() or (engine.session if isinstance(engine, RuleEngine) else None)
+    masked_previous = previous
     masked_source = source
     source_fragments: list[str] = []
     if rules is not None:
         masked_source, source_fragments = rules.mask(source, count_hits=False)
+        masked_previous = rules.mask_related(previous, source_fragments)
+        reasons = [reason] if isinstance(reason, str) else list(reason)
+        safe_reasons = []
+        for detail in reasons:
+            value = str(detail or "")
+            if rules.contains_protected_piece(value, source_fragments):
+                safe_reasons.append("Protected source details are omitted from this review note.")
+            else:
+                safe_reasons.append(rules.mask_related(value, source_fragments))
+        reason = safe_reasons[0] if isinstance(reason, str) and safe_reasons else safe_reasons
     prompt = review.system_prompt + retranslation_hint(masked_previous, reason, source=masked_source)
     weight = _estimate_api_request_weight([masked_source], prompt)
+    request_engine = engine
+    if rules is not None:
+        inner = engine.inner if isinstance(engine, RuleEngine) else engine
+        request_engine = RuleEngine(inner, rules)
+
+    expected_marker_order = None
+    if source_fragments:
+        candidate_order = [int(marker) for marker in re.findall(r"⟦R(\d+)⟧", masked_previous)]
+        if sorted(candidate_order) == list(range(1, len(source_fragments) + 1)):
+            expected_marker_order = candidate_order
+
+    def send_request():
+        if isinstance(request_engine, RuleEngine):
+            expected = {masked_source: expected_marker_order} if expected_marker_order is not None else None
+            return request_engine.translate_batch(
+                [source],
+                target_lang,
+                prompt,
+                source_lang=source_lang,
+                expected_marker_order=expected,
+            )
+        return request_engine.translate_batch([source], target_lang, prompt, source_lang=source_lang)
+
     try:
         with ledger_purpose("strong_retry" if strong else "revise"):
             if review.api_scheduler is None:
-                partial = engine.translate_batch([masked_source], target_lang, prompt, source_lang=source_lang)
+                partial = send_request()
             else:
                 with review.api_scheduler.slot(
                     weight, category=API_REQUEST_CATEGORY_RECOVERY, should_stop=review.should_stop
                 ):
-                    partial = engine.translate_batch([masked_source], target_lang, prompt, source_lang=source_lang)
+                    partial = send_request()
     except ApiKeyTemporarilyUnavailableError:
         if strong:
             # 清洗模型的 key 不能用，不能让整个任务停下：这一轮改回翻译模型。
@@ -2282,11 +2315,8 @@ def _retranslate_one(
     except Exception as exc:  # noqa: BLE001 - this one item keeps the old behaviour
         logger.debug(f"复查后重译失败{'（强模型）' if strong else ''}：{exc!r}")
         return None
-    value = (partial or {}).get(masked_source) or (partial or {}).get(source)
-    response = str(value) if value else None
-    if response is not None and rules is not None and source_fragments:
-        response = rules.unmask(response, source_fragments)
-    return response
+    value = (partial or {}).get(source) or (partial or {}).get(masked_source)
+    return str(value) if value else None
 
 
 def _apply_quality_filter(

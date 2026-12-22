@@ -173,8 +173,10 @@ def extract_preflight_candidates(
     candidates: list[str] = []
     seen: set[str] = set()
     total_chars = 0
+    rules = current_rules()
     for raw in texts:
-        candidate = _normalize_candidate(raw)
+        candidate = rules.mask(str(raw or ""), count_hits=False)[0] if rules is not None else str(raw or "")
+        candidate = _normalize_candidate(candidate)
         if not _is_representative_candidate(candidate):
             continue
         key = candidate.casefold()
@@ -369,8 +371,10 @@ def extract_retry_candidates(texts: Iterable[object], first: Iterable[str]) -> l
     used = {str(text).casefold() for text in first}
     pool: list[str] = []
     seen: set[str] = set()
+    rules = current_rules()
     for raw in texts:
-        candidate = _normalize_candidate(raw)
+        candidate = rules.mask(str(raw or ""), count_hits=False)[0] if rules is not None else str(raw or "")
+        candidate = _normalize_candidate(candidate)
         key = candidate.casefold()
         if key in seen or not _is_representative_candidate(candidate):
             continue
@@ -430,11 +434,13 @@ def preflight_file_source_languages(
 ) -> LanguagePreflightResult:
     """One file: one request, plus one larger retry only when the first finds no language."""
 
+    candidates = list(texts)
+
     def ask(candidates):
         system, user = build_preflight_prompt(candidates, target_lang=target_lang)
         return request(system, user)
 
-    return _preflight_one(texts, ask)
+    return _preflight_one(candidates, ask)
 
 
 # Names used by the API layer and older Phase 1 fixtures.  Keeping these thin

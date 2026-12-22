@@ -291,15 +291,22 @@ class ContextPack:
         """
         if not text:
             return
-        clean = tuple(clip_head(part, PART_LIMIT) for part in place if _flat(part))
+        safe_text = self._protect(text)
+        safe_place = [self._protect(part) for part in place]
+        safe_header = self._protect(header) if header is not None else None
+        safe_row = self._protect(row) if row is not None else None
+        safe_near_top = self._protect(near_top) if near_top is not None else None
+        safe_near_left = self._protect(near_left) if near_left is not None else None
+        safe_label = self._protect(label) if label is not None else None
+        clean = tuple(clip_head(part, PART_LIMIT) for part in safe_place if _flat(part))
         facts = self._facts.setdefault(text, UnitFacts())
         facts.merge(
             place=clean or None,
-            header=_flat(header) or None,
-            row=self._other_text(text, row),
-            near_top=self._other_text(text, near_top),
-            near_left=self._other_text(text, near_left),
-            label=self._other_text(text, label),
+            header=_flat(safe_header) or None,
+            row=self._other_text(safe_text, safe_row),
+            near_top=self._other_text(safe_text, safe_near_top),
+            near_left=self._other_text(safe_text, safe_near_left),
+            label=self._other_text(safe_text, safe_label),
             neighbours=neighbours,
             skeleton=skeleton,
             cross_blocks=cross_blocks,
@@ -340,8 +347,8 @@ class ContextPack:
                 continue
             self._aliases[part] = _Alias(
                 source=source,
-                before=parts[index - 1] if index > 0 else "",
-                after=parts[index + 1] if index + 1 < len(parts) else "",
+                before=self._protect(parts[index - 1]) if index > 0 else "",
+                after=self._protect(parts[index + 1]) if index + 1 < len(parts) else "",
             )
 
     def learn(self, translations: Mapping[str, Any]) -> None:
@@ -401,7 +408,16 @@ class ContextPack:
         known = self._known.get(text)
         if not known:
             return ""
-        return f"（已定译文：{clip_head(known, KNOWN_LIMIT)}）"
+        return f"（已定译文：{clip_head(self._protect(known), KNOWN_LIMIT)}）"
+
+    @staticmethod
+    def _protect(text: object) -> str:
+        value = str(text or "")
+        rules = current_rules()
+        return rules.mask(value, count_hits=False)[0] if rules is not None else value
+
+    def _quote(self, text: str) -> str:
+        return _quote(self._protect(text))
 
     def block(self, texts: Sequence[str]) -> str:
         """这一批的「本批的前后文」；没什么可说的返回空串。
@@ -482,12 +498,12 @@ class ContextPack:
             lines.append(f"本批所在的列：{clip_head(only, 60)}{self._with_known(only or '')}")
         elif headed:
             entries = [
-                f"{_quote(source)} → {clip_head(item.header, 40)}{self._with_known(item.header or '')}"
+                f"{self._quote(source)} → {clip_head(item.header, 40)}{self._with_known(item.header or '')}"
                 for source, item in headed
             ]
             lines.append("各条所在的列：" + "；".join(entries))
         rows = [
-            f"{_quote(source)} → {clip_head(item.row, ROW_TITLE_LIMIT)}"
+            f"{self._quote(source)} → {clip_head(item.row, ROW_TITLE_LIMIT)}"
             for source, item in pairs
             if item.row and item.count == 1
         ]
@@ -503,7 +519,7 @@ class ContextPack:
             if item.label:
                 bits.append(f"左边紧挨的文字：{clip_head(item.label, ROW_TITLE_LIMIT)}")
             if bits:
-                near.append(f"{_quote(source)} → " + "，".join(bits))
+                near.append(f"{self._quote(source)} → " + "，".join(bits))
         if near:
             lines.append("各条附近的格子（仅供参考，可能和这一条无关）：" + "；".join(near))
         # 表头一节合计 HEADER_LIMIT：超了从最后一条起整条去掉（逐条去比截半句好懂）。
@@ -530,8 +546,8 @@ class ContextPack:
         # 一段长文拆成的几块：块与块互为前后文，不再往外找。
         if len(resolved) == 1 and (resolved[0][1] or resolved[0][2]):
             _source, part_before, part_after = resolved[0]
-            before = [f"「{clip_tail(part_before, NEIGHBOUR_ITEM_LIMIT)}」（同一段的前一部分）"] if part_before else []
-            after = [f"「{clip_head(part_after, NEIGHBOUR_ITEM_LIMIT)}」（同一段的后一部分）"] if part_after else []
+            before = [f"「{clip_tail(self._protect(part_before), NEIGHBOUR_ITEM_LIMIT)}」（同一段的前一部分）"] if part_before else []
+            after = [f"「{clip_head(self._protect(part_after), NEIGHBOUR_ITEM_LIMIT)}」（同一段的后一部分）"] if part_after else []
             if not before:
                 before = self._walk(sources[0], -1, in_batch, BEFORE_ITEMS, BEFORE_LIMIT)
             if not after:
@@ -572,13 +588,14 @@ class ContextPack:
             facts = self._facts.get(text)
             if facts is not None and not facts.neighbours:
                 break
-            clipped = clip_tail(text, NEIGHBOUR_ITEM_LIMIT) if step < 0 else clip_head(text, NEIGHBOUR_ITEM_LIMIT)
+            safe_text = self._protect(text)
+            clipped = clip_tail(safe_text, NEIGHBOUR_ITEM_LIMIT) if step < 0 else clip_head(safe_text, NEIGHBOUR_ITEM_LIMIT)
             entry = f"「{clipped}」{self._with_known(text)}"
             size = folded_length(entry)
             if out and used + size > limit_chars:
                 break
             if not out and size > limit_chars:
-                entry = f"「{clip_tail(text, limit_chars - 4) if step < 0 else clip_head(text, limit_chars - 4)}」"
+                entry = f"「{clip_tail(safe_text, limit_chars - 4) if step < 0 else clip_head(safe_text, limit_chars - 4)}」"
                 size = folded_length(entry)
             out.append(entry)
             used += size
