@@ -87,7 +87,7 @@
 | `core/formats/cad/cad_geometry.py` | CAD 零依赖共用几何与 MTEXT 原语：文字宽估算、实体/线段/视口解析（`collect_entities`、`extract_geometry`、`Segments`、`CellIndex`、`RoomFinder`）、局部坐标换算（`to_local` / `from_local`）与 MTEXT 分段/折行/写回辅助 |
 | `core/formats/cad/cad_spatial_index.py` | CAD 2D 空间索引与有向包围盒（OBB）原语：`OrientedBox`、多层粗网格 `CoarseBoxIndex`、障碍碰撞网格 `SpatialGridIndex` 与线段网格 `SegmentBoxIndex`（供 `cad_bilingual_v3`、`cad_layout_core`、`cad_layout_units`、`cad_text_merge` 共享） |
 | `core/tm_*.py`、`core/term_engine.py`、`core/term_session.py` | 翻译记忆库与词条会话：查询、入库前清洗、AI 清洗、体检、冲突裁决、导入解析、相似句参考（Q8 实验，开关 `tm_fuzzy_examples` 默认关）及单次任务的词条匹配与统计，所有格式共用 |
-| `core/user_rules/` | 「我的规则」规则库、生效筛选、样例检查、混合语言与单次任务命中会话，供界面与统一翻译核心共用 |
+| `core/user_rules/` | 「我的规则」规则库、生效筛选、样例检查、混合语言与单次任务命中会话，供界面与统一翻译核心共用；`core/user_rules/names.py` 是认受保护名称的统一规则（换写法、只写一部分都算），只找位置 |
 | `core/residual_*.py` | 译文残留中文体检、确定性修复、修复阶梯，供统一核心与各执行器共用 |
 | `core/language_preflight.py`、`core/mixed_language.py`、`core/language_registry.py`、`core/zh_hant/` | 自动识别源语言、混合语言段落、目标语言注册排序、繁体中文判定与简转繁，全格式共用 |
 | `core/document_profile.py`、`core/document_terms.py`、`core/context_pack.py`、`core/grid_context.py`、`core/batch_tiers.py`、`core/numbered_batch.py`、`core/unit_ledger.py`、`core/unit_order.py`、`core/header_footer_channel.py`、`core/translation_filter.py`、`core/translation_protocol.py` | 翻译前准备与分批骨架：自动识别场景、全文统一词、上下文包、表格行列上下文、自适应批大小、编号分批、单元台账与顺序、页眉页脚通道、过滤与返回协议，供统一核心与执行器共用 |
