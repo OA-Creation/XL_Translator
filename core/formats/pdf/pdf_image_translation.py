@@ -4568,8 +4568,6 @@ class PdfImageTranslationRunner(
                     replace=partial(replace_output, self._outputs, metadata=self._output_metadata(record)),
                 )
                 record.bilingual_pdf_path = str(target)
-                if self._bilingual_written:
-                    self._bilingual_written(target)
                 return page_count
             except Exception as exc:  # noqa: BLE001 - bilingual output is optional.
                 logger.debug(f"[PDF] 双语对照 PDF 生成失败原始错误：{exc!r}")

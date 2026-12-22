@@ -181,6 +181,10 @@ class PdfPageActionsMixin:
         if relative_path in self._busy_files:
             raise _pit.PdfPageActionError(INTERRUPTED)
 
+    def _bilingual_settled(self, record: Any) -> None:
+        if self._bilingual_written and record.bilingual_pdf_path:
+            self._bilingual_written(Path(record.bilingual_pdf_path))
+
     def _refresh_page_copies(self: PdfImageTranslationRunner, record: Any) -> None:
         """The output is rebuilt from the page copies, so one that missed a rewrite is first taken from the output."""
         behind = self._pages_behind.get(record.relative_path)
@@ -687,6 +691,7 @@ class PdfPageActionsMixin:
                 self._refresh_numbers(prepared, page_number)
                 files.commit()
             committed = True
+            self._bilingual_settled(record)
         finally:
             files.finish(committed)
             if reviews and not committed:
@@ -779,6 +784,7 @@ class PdfPageActionsMixin:
                     self._refresh_numbers(prepared, page_number)
                 files.commit()
             committed = True
+            self._bilingual_settled(record)
         except _pit.PdfPageActionError:
             raise
         except Exception as exc:  # noqa: BLE001 - 失败变成一条面板消息。

@@ -1133,16 +1133,16 @@ def _refresh_bilingual_outputs(
         except Exception as exc:  # noqa: BLE001 - 双语版是附带产物，失败不回滚已写回的译文。
             logger.warning(f"[复核译文] 双语对照 PDF 未能按新译文重拼：{bilingual_path.name}：{exc!r}")
             if not bilingual_path.is_file():
-                notes.append(f"双语对照版这次仍没能生成，下次改译文并更新时会再试：{bilingual_path.name}")
+                notes.append(f"双语对照版这次仍没能生成，下次改这份文件的译文并更新时会再试：{bilingual_path.name}")
                 continue
             try:
                 store.back_up_previous(task_id, bilingual_text, bilingual_path)
                 outputs.remove(bilingual_path)
-                notes.append(f"双语对照版没能按新译文生成，旧的已删除，下次改译文并更新时会再试：{bilingual_path.name}")
+                notes.append(f"双语对照版没能按新译文生成，旧的已删除，下次改这份文件的译文并更新时会再试：{bilingual_path.name}")
             except OSError as cleanup_exc:
                 store.forget_previous(task_id, bilingual_text, bilingual_path)  # still there: not removed by us
                 logger.warning(f"[复核译文] 删除旧双语对照 PDF 失败：{bilingual_path}：{cleanup_exc!r}")
-                notes.append(f"双语对照版没能更新，里面还是旧译文，请不要使用；下次改译文并更新时会再试：{bilingual_path.name}")
+                notes.append(f"双语对照版没能更新，里面还是旧译文，请不要使用；下次改这份文件的译文并更新时会再试：{bilingual_path.name}")
     return notes
 
 

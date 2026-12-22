@@ -632,6 +632,12 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_a_comparison_copy_deleted_by_us_comes_back_and_one_deleted_by_the_user_does_not(self) -> None:
+        from core.formats.pdf import pdf_reopen
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        switch = patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"})
+        switch.start()
+        self.addCleanup(switch.stop)
         runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="pair", compressed=False, bilingual=True)
         manager = SimpleNamespace(live_pdf_runner=lambda _task_id: runner)
         path = Path(prepared.record.bilingual_pdf_path)
@@ -654,16 +660,32 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         path.unlink()  # by the user
         self.assertNotIn("双语", rewrite("屋面图戊"))
         self.assertFalse(path.exists())
-        # Deleted by us, written again by a redraw, then deleted by the user.
-        self.assertEqual(self._redraw(runner), "")
-        with broken:
-            rewrite("屋面图己")
-        self.assertFalse(path.exists())
-        self.assertEqual(self._redraw(runner), "")
-        self.assertIn("屋面图己", _page_text(path, 0))
-        path.unlink()
-        self.assertNotIn("双语", rewrite("屋面图庚"))
-        self.assertFalse(path.exists())
+        # Edited by the user, deleted by us, written again by a redraw, then deleted by the user.
+        # The second time the task was reopened in between.
+        for text, reopened in (("屋面图己", False), ("屋面图庚", True)):
+            self.assertEqual(self._redraw(runner), "")
+            with fitz.open(path) as doc:
+                doc[0].add_text_annot((50, 50), "my note")
+                doc.saveIncr()
+            edited = path.read_bytes()
+            with broken:
+                log = rewrite(text)
+            [copy] = path.parent.glob(f"{path.stem}_重画前_*")
+            self.assertEqual(copy.read_bytes(), edited)
+            self.assertIn(copy.name, log)
+            self.assertIn("旧的已删除", log)
+            self.assertFalse(path.exists())
+            copy.unlink()
+            if reopened:
+                runner._bilingual_written = None
+                run = pdf_reopen.saved_run("pair")
+                assert run is not None
+                run.install(runner)
+            self.assertEqual(self._redraw(runner), "")
+            self.assertIn(text, _page_text(path, 0))
+            path.unlink()
+            self.assertNotIn("双语", rewrite(text + "二"))
+            self.assertFalse(path.exists())
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_annotated_output_is_kept_when_the_text_is_rewritten_before_a_redraw(self) -> None:
