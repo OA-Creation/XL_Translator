@@ -18,12 +18,14 @@ from core import tm_manager
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost, load_manifest
 from core.language_preflight import LANGUAGE_PREFLIGHT_SYSTEM_PROMPT
 from core.task_runner_messages import DoneMsg, StoppedMsg
+from core.term_session import TaskTermSession
 from core.translation_core.rules_task import short_words
 from settings import AppSettings, ExtensionSettings
 from tests import test_task_core_excel as excel
 from tests import test_task_core_word as word
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.test_adapter_runner import FakeEngine, _drain, _item
+from tests.test_term_memory_paths import TM_SETTINGS
 
 FORMATS = ("text", "subtitle", "pptx")
 DECK = Path(__file__).resolve().parent / "fixtures" / "pptx" / "mixed.pptx"
@@ -163,6 +165,29 @@ def test_a_retry_that_brings_the_source_back_is_not_saved(run, fmt, source, answ
     run(fmt, engine, [[source, GOOD, SENTENCE]])
     assert engine.sent.count(source) == 2
     assert set(_memory()) == {GOOD, SENTENCE}
+
+
+@pytest.mark.parametrize(
+    ("target", "source", "answer", "saved"),
+    [
+        ("fr", "（ア棟）", "(Bât. ア)", False),
+        ("fr", "（ア棟）", "(Bât. A)", True),
+        ("fr", "・甲", "・A", True),
+        ("fr", "图", "圖", False),
+        ("ko", "（甲）", "(갑)", True),
+        ("ja", "图甲", "図甲", True),
+        ("zh", "ア棟", "ア栋", True),
+        ("x-custom-yue", "图", "圖", True),
+        ("x-custom-yue", "图甲", "圖甲", True),
+        ("x-custom-frch", "图乙", "Fig. 乙", False),
+    ],
+)
+def test_the_last_gate_by_target_language(run, target, source, answer, saved):
+    """所有格式（含 PDF）共用的最后一道：只拦夹着原文的，目标语言自己用汉字、假名书写的照旧存。"""
+    session = TaskTermSession(TM_SETTINGS, target_lang=target, smart_mode=True)
+    session.resolve({source: {f"xx-{target}"}}, profile=NOTE)
+    session.auto_save_short_words(SceneEngine({}), {source: answer}, pair_for_text=lambda _text: f"xx-{target}")
+    assert [item["target"] for item in session.auto_saved] == ([answer] if saved else [])
 
 
 @pytest.mark.parametrize("fmt", FORMATS)

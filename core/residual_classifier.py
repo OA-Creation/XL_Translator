@@ -89,6 +89,24 @@ def is_residual_exempt_target(target_lang: str, target_text: str | None = None) 
     weight = 1 if _LATIN_SENTENCE_RE.search(target_text) else _CJK_CHAR_WEIGHT
     return cjk * weight >= _non_cjk_letter_count(target_text)
 
+
+# 汉字和假名（不含「・」「ー」这类各种文字都可能照用的符号）。
+_HAN_KANA_RE = re.compile(r"[ぁ-ゖァ-ヺ㐀-鿿]")
+
+
+def carries_source_script(source_text: str, target_text: str, target_lang: str) -> bool:
+    """短词译文里是不是还夹着原文的汉字或假名；比残留分类严，序号「(一)」、数量单位「(万)」也算。
+
+    自定义目标语言不知道用什么字书写（「粵語」把「图」译成「圖」是对的），只认原文里也有的字。
+    """
+    if is_residual_exempt_target(target_lang, target_text):
+        return False
+    found = set(_HAN_KANA_RE.findall(target_text))
+    if str(target_lang or "").strip().lower().startswith(_CUSTOM_TARGET_LANG_PREFIX):
+        found &= set(source_text)
+    return bool(found)
+
+
 _CN_NUM_CHARS = "零一二三四五六七八九十"
 _CN_DIGIT_VALUE = {c: i for i, c in enumerate("零一二三四五六七八九")}
 

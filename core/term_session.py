@@ -46,7 +46,7 @@ from core.document_terms import (
     term_rounds,
 )
 from core.key_info_check import FixedNameIndex, KeyInfoIssue, find_key_info_issues, review_detail
-from core.residual_classifier import classify_residual_spans
+from core.residual_classifier import carries_source_script
 from core.term_engine import TermAwareEngine, TermRunStats
 from core.tm_terms import (
     USAGE_ALWAYS,
@@ -801,9 +801,9 @@ class TaskTermSession:
             translation = str(translation or "").strip()
             if not translation or whole_key(translation) == whole_key(text):
                 continue
-            # 残留体检排在质量自愈之前，自愈重译可能又带回原文。短词里夹着任何原文都不存，
+            # 残留体检排在质量自愈之前，自愈重译可能又带回原文。短词里夹着原文的字就不存，
             # 整句入库口能自动改的序号「(一)」、放行的「(万)」也算。
-            if classify_residual_spans(translation, target_lang=self.target_lang):
+            if carries_source_script(text, translation, self.target_lang):
                 continue
             known = {whole_key(row.target) for row in self.index.whole_rows(text)}
             if whole_key(translation) in known:
