@@ -1415,6 +1415,10 @@
     "en": "The settings file cannot be read and could not be backed up to {0}. The original file has been left untouched. If you are sure you want to discard it, click “Reset settings” in “Settings → Data & maintenance”.",
     "fr": "Le fichier de paramètres est illisible et n'a pas pu être sauvegardé dans {0}. Le fichier d'origine a été laissé intact. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Réinitialiser » dans « Paramètres → Données et maintenance »."
   },
+  "暂时无法读取设置文件（可能被其他程序占用），为避免设置丢失，未做任何改动，请稍后再试；如确定放弃该文件，请在「设置 → 数据与维护」中点击「重置设置」。": {
+    "en": "The settings file cannot be read at the moment (another program may be using it). Nothing was changed to avoid losing your settings. Please try again later. If you are sure you want to discard it, click “Reset settings” in “Settings → Data & maintenance”.",
+    "fr": "Le fichier de paramètres est momentanément illisible (un autre programme l'utilise peut-être). Rien n'a été modifié afin de ne pas perdre vos paramètres. Réessayez plus tard. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Réinitialiser » dans « Paramètres → Données et maintenance »."
+  },
   "暂时无法读取保存 API 密钥的文件（可能被其他程序占用），为避免数据丢失，未做任何改动；如确定放弃该文件，请在「设置 → 数据与维护」中点击「删除全部密钥」。": {
     "en": "The file that stores your API keys cannot be read at the moment (another program may be using it). Nothing was changed to avoid losing it. If you are sure you want to discard it, click “Delete all keys” in “Settings → Data & maintenance”.",
     "fr": "Le fichier qui contient vos clés API est momentanément illisible (un autre programme l'utilise peut-être). Rien n'a été modifié afin de ne pas le perdre. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Supprimer les clés » dans « Paramètres → Données et maintenance »."

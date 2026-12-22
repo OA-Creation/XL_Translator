@@ -370,6 +370,8 @@ def _reset_paths() -> list[Path]:
         # 不然恢复出厂后还留着一份指向不存在密钥的标记。同样读得晚：测试会把
         # settings 模块的密钥路径指到临时目录。
         settings_module.key_origins_path(),
+        # 保存或导入中途被打断时留下的临时文件和留底。
+        *(path for kind in ("tmp", "rollback") for path in KEYS_PATH.parent.glob(f".*.json.*.{kind}")),
         # 订阅账号 OAuth 凭据目录跟着密钥与恢复出厂一起清理。读得晚，理由同上。
         subscription_auth_dir(),
         *_tm_paths(),

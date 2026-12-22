@@ -1,9 +1,12 @@
 """保存设置和密钥时文件被短暂占用（Windows 上的 WinError 5 / 32）。"""
 from __future__ import annotations
 
+import contextlib
 import errno
+import itertools
 import json
 import os
+import shutil
 import threading
 import unittest
 from types import SimpleNamespace
@@ -14,8 +17,8 @@ from loguru import logger
 
 import settings as settings_module
 from api.app import create_app
-from core import busy_files
-from settings import DataFileBusyError, load_keys, load_settings, save_key, save_settings
+from core import busy_files, maintenance
+from settings import DataFileBusyError, SettingsSchemaError, load_keys, load_settings, save_key, save_settings
 from tests.app_data_isolation import IsolatedAppDataTestCase
 
 SECRET = "sk-must-never-be-logged"
@@ -52,13 +55,6 @@ class BusyFileTests(IsolatedAppDataTestCase):
         left = [p.name for p in self.app_data_dir.iterdir() if p.name.endswith((".tmp", ".rollback"))]
         self.assertEqual(left, [])
         self.assertNotIn(SECRET, "".join(self.logs))
-
-    def test_a_short_lock_is_waited_out(self) -> None:
-        with self._busy("keys.json", failures=3):
-            save_key("deepseek", SECRET)
-        self.assertEqual(load_keys()["deepseek"], SECRET)
-        self.assertEqual(len(self.waits), 3)
-        self._assert_no_leftovers()
 
     def test_a_lasting_lock_ends_and_keeps_the_old_keys(self) -> None:
         with self._busy("keys.json"), self.assertRaises(DataFileBusyError) as caught:
@@ -105,24 +101,6 @@ class BusyFileTests(IsolatedAppDataTestCase):
         self.assertEqual(load_keys(), {"deepseek": "sk-old"})
         self._assert_no_leftovers()
 
-    def test_a_read_during_a_replace_is_not_taken_for_an_empty_file(self) -> None:
-        path_type, seen = type(settings_module.KEYS_PATH), []
-        real = path_type.read_bytes
-
-        def read_bytes(path):
-            if path.name not in seen:
-                seen.append(path.name)
-                raise PermissionError(errno.EACCES, "Permission denied")
-            return real(path)
-
-        settings = load_settings()
-        settings.custom_prompt = "mine"
-        save_settings(settings)
-        with patch.object(path_type, "read_bytes", read_bytes):
-            self.assertEqual(load_keys(), {"deepseek": "sk-old"})
-            self.assertEqual(load_settings().custom_prompt, "mine")
-        self.assertEqual(seen, ["keys.json", "settings.json"])
-
     def _unreadable(self, name: str):
         path_type = type(settings_module.KEYS_PATH)
         real = path_type.read_bytes
@@ -133,6 +111,104 @@ class BusyFileTests(IsolatedAppDataTestCase):
             return real(path)
 
         return patch.object(path_type, "read_bytes", read_bytes)
+
+    @contextlib.contextmanager
+    def _hold(self, name: str, seconds: float):
+        """占用 ``seconds`` 秒（按重试的等待计时）：读、复制、换名都被拒。"""
+        clock, path_type = [0.0], type(settings_module.KEYS_PATH)
+
+        def refusing(real, position=0):
+            def call(*args, **kwargs):
+                if os.path.basename(args[position]) == name and clock[0] < seconds:
+                    raise PermissionError(errno.EACCES, "Access is denied")
+                return real(*args, **kwargs)
+
+            return call
+
+        with (
+            patch.object(path_type, "read_bytes", refusing(path_type.read_bytes)),
+            patch.object(shutil, "copy2", refusing(shutil.copy2)),
+            patch.object(os, "replace", refusing(os.replace, 1)),
+            patch.object(busy_files, "time", SimpleNamespace(monotonic=lambda: 1000 + clock[0])),
+            patch.object(busy_files, "_sleep", lambda delay: clock.__setitem__(0, clock[0] + delay)),
+        ):
+            yield
+
+    def test_no_length_of_lock_turns_settings_or_keys_into_defaults(self) -> None:
+        save_settings(settings_module.AppSettings(custom_prompt="mine"))
+        original = settings_module.SETTINGS_PATH.read_bytes()
+        client = TestClient(create_app(), raise_server_exceptions=False)
+        exported = client.get("/api/model-config/export").json()["document"]
+        loaded = load_settings()
+        loaded.last_source_folder = "new"
+        actions = {
+            "save": lambda: save_settings(loaded.model_copy(deep=True)),
+            "patch": lambda: client.put("/api/settings", json={"last_source_folder": "new"}).status_code,
+            "startup": settings_module.recover_settings_file_if_needed,
+            "health": lambda: client.get("/api/data/health").status_code,
+            "import": lambda: client.post("/api/model-config/import", json=exported).status_code,
+            "key": lambda: client.put("/api/keys/openai", json={"api_key": "sk-new"}).status_code,
+        }
+        cases = itertools.product(("settings.json", "keys.json"), (0.5, 1.6, 2, 2.5, 3.5, 4, 1e9), actions)
+        for name, seconds, action in cases:
+            with self.subTest(name, seconds=seconds, action=action):
+                settings_module.SETTINGS_PATH.write_bytes(original)
+                settings_module.KEYS_PATH.write_text('{"deepseek": "sk-old"}', encoding="utf-8")
+                busy_files._read_gave_up.clear()
+                with self._hold(name, seconds):
+                    try:
+                        result = actions[action]()
+                    except SettingsSchemaError:
+                        result = 409
+                self.assertIn(result, (None, False, 200) if seconds == 0.5 else (None, False, 200, 409))
+                if name == "settings.json" and seconds > 1.55 and action != "health":
+                    self.assertEqual(result, 409)
+                    self.assertEqual(settings_module.SETTINGS_PATH.read_bytes(), original)
+                self.assertEqual(load_settings().custom_prompt, "mine")
+                saved = {"openai": "sk-new"} if action == "key" and result == 200 else {}
+                self.assertEqual(load_keys(), {"deepseek": "sk-old", **saved})
+                self.assertFalse((self.app_data_dir / "backups").exists())
+                self._assert_no_leftovers()
+
+    def test_a_save_reads_the_file_once_so_a_later_lock_cannot_merge_into_defaults(self) -> None:
+        save_settings(settings_module.AppSettings(custom_prompt="mine"))
+        settings = load_settings()
+        settings.last_source_folder = "new"
+        reads = [settings_module.SETTINGS_PATH.read_bytes(), *[PermissionError(errno.EACCES, "busy")] * 9]
+        with patch.object(type(settings_module.KEYS_PATH), "read_bytes", side_effect=reads):
+            save_settings(settings)
+        self.assertEqual((load_settings().custom_prompt, load_settings().last_source_folder), ("mine", "new"))
+
+    def test_a_lock_before_an_upgrade_never_skips_the_backup(self) -> None:
+        old = json.loads(settings_module.SETTINGS_PATH.read_text(encoding="utf-8"))
+        old.update(settings_version=37, request_retry={"excel": 9})
+        original = json.dumps(old).encode()
+        settings_module.SETTINGS_PATH.write_bytes(original)
+        settings = load_settings()
+
+        def read_file(path, patient=False):
+            if path.name == "settings.json" and not patient:
+                raise PermissionError(errno.EACCES, "busy")
+            return path.read_bytes()
+
+        with patch.object(settings_module, "read_file", read_file), self.assertRaises(DataFileBusyError):
+            save_settings(settings)
+        self.assertEqual(settings_module.SETTINGS_PATH.read_bytes(), original)
+        save_settings(settings)
+        self.assertEqual([p.read_bytes() for p in self.app_data_dir.glob("backups/settings/*")], [original])
+
+    def test_a_reset_still_works_on_a_file_that_cannot_be_read(self) -> None:
+        save_settings(settings_module.AppSettings(custom_prompt="mine"))
+        with self._unreadable("settings.json"):
+            maintenance.reset_settings()
+        self.assertEqual(load_settings().custom_prompt, "")
+
+    def test_unreadable_origin_marks_are_not_overwritten(self) -> None:
+        save_key("openai", "sk-theirs", origin="imported")
+        with self._unreadable("key_origins.json"), self.assertRaises(DataFileBusyError):
+            save_key("kimi", "sk-theirs-too", origin="imported")
+        self.assertNotIn("kimi", load_keys())
+        self.assertEqual(settings_module.load_imported_key_scopes(), {"openai"})
 
     def test_a_page_that_reads_a_blocked_file_many_times_waits_once(self) -> None:
         client = TestClient(create_app(), raise_server_exceptions=False)
@@ -224,14 +300,6 @@ class BusyFileTests(IsolatedAppDataTestCase):
         self.assertEqual(json.loads(settings_module.KEYS_PATH.read_text(encoding="utf-8")), {"deepseek": "sk-new"})
 
     def test_deleting_every_key_waits_too(self) -> None:
-        real, seen = type(settings_module.KEYS_PATH).unlink, []
-
-        def unlink(path, missing_ok=False):
-            if path.name == "keys.json" and not seen:
-                seen.append(path)
-                raise PermissionError(errno.EACCES, "Access is denied")
-            real(path, missing_ok=missing_ok)
-
-        with patch.object(type(settings_module.KEYS_PATH), "unlink", unlink):
+        with self._refuse_unlink("keys.json", 1):
             self.assertEqual(settings_module.delete_all_keys(), 1)
         self.assertEqual((len(self.waits), load_keys()), (1, {}))
