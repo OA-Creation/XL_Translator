@@ -21,7 +21,7 @@ FILES = (
     "pdf_pages/0a1b/page_0001/manifest.json", "pdf_pages/0a1b/babeldoc_batches/b1.json",
     f"previous/{'a' * 16}.docx", "scan-numbers.json", f"scan-numbers-{'b' * 32}.bak", "scan-runner.pickle",
     f"scan-paid-{'c' * 24}-{'d' * 24}.img", "scan-redraw.bad", ".ledger.json.tmp", f".{'e' * 32}.delivered",
-    f".{'f' * 32}.before-rewrite",
+    f".{'f' * 32}.before-rewrite", f".scan-runner.pickle.{'f' * 32}.before-numbers",
 )
 
 
@@ -32,7 +32,7 @@ class ReviewDataRemovalTests(IsolatedAppDataTestCase):
         self.manager = self._manager()
         self.output = self.app_data_dir.parent / "outputs"
         self.output.mkdir()
-        for name in ("原文.pdf", "译文.pdf", "译文_重画前_20261222_100000.pdf"):
+        for name in ("原文.pdf", "译文.pdf", "译文_重画前_20261222_100000.pdf", f".{'f' * 32}.before-rewrite"):
             (self.output / name).write_bytes(b"user")
 
     def _manager(self) -> TranslationTaskManager:
@@ -60,7 +60,7 @@ class ReviewDataRemovalTests(IsolatedAppDataTestCase):
 
     def _outputs_untouched(self) -> None:
         self.assertEqual({path.read_bytes() for path in self.output.iterdir()}, {b"user"})
-        self.assertEqual(len(list(self.output.iterdir())), 3)
+        self.assertEqual(len(list(self.output.iterdir())), 4)
 
     # ── 删掉的和留下的 ──
 
@@ -96,7 +96,10 @@ class ReviewDataRemovalTests(IsolatedAppDataTestCase):
 
     def test_unknown_files_stay(self) -> None:
         directory = self._task("mine")
-        unknown = [directory / "我的笔记.txt", directory / "previous" / "note.docx", directory / "sub" / "ledger.json"]
+        unknown = [
+            directory / "我的笔记.txt", directory / "previous" / "note.docx", directory / "sub" / "ledger.json",
+            directory / "previous" / f".{'f' * 32}.before-rewrite", directory / f".译文.pdf.{'f' * 32}.before-numbers",
+        ]
         for path in unknown:
             path.parent.mkdir(exist_ok=True)
             path.write_text("?", encoding="utf-8")
