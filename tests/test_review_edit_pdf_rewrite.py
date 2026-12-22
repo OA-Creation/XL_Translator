@@ -668,32 +668,207 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.assertIn("屋面图甲", _page_text(Path(prepared.record.translated_pdf_path), 0))
         self.assertFalse(any(store.load_edits("in-use").values()))
 
-    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
-    def test_a_failure_after_the_output_was_replaced_is_not_reported_as_unchanged(self) -> None:
-        from core.formats.pdf.pdf_models import PdfPageActionError
+    def _start_edit(self, name: str, text: str, **options):
+        """A finished task with one edit waiting. Its state on disk is what a reopened task continues from."""
+        runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id=name, name=f"{name}.pdf", **options)
+        self._edit(name, text)
+        return runner, prepared.record
 
-        failures = {"record": (store, "update_ledger"), "edits": (store, "save_edits"),
-                    "pages": (pdf_rewrite, "_sync_live_runner")}
-        for name, (module, function) in failures.items():
-            with self.subTest(name):
-                runner, prepared, _source, _out = self._run_mixed_pdf_task(
-                    task_id=name, name=f"{name}.pdf", compressed=False)
-                manager = SimpleNamespace(live_pdf_runner=lambda _task_id, runner=runner: runner)
-                output = Path(prepared.record.translated_pdf_path)
-                ledger = store.load_ledger(name)
-                assert ledger is not None
-                fkey, row = _find_row(ledger, "Plan de toiture")
-                store.save_edits(name, {fkey: {row["key"]: "屋面图甲"}})
-                with (patch.object(module, function, side_effect=OSError(28, "full")),
-                      self.assertRaisesRegex(RewriteError, f"译文已写回：{output.name}")):
+    def _edit(self, name: str, text: str, source: str = "Plan de toiture") -> None:
+        ledger = store.load_ledger(name)
+        assert ledger is not None
+        fkey, row = _find_row(ledger, source)
+        store.save_edits(name, {fkey: {row["key"]: text}})
+
+    def _redraw_blocked(self, name: str, record, runner=None) -> bool:
+        """In the running task and, after a restart, in the one built from disk."""
+        from core.formats.pdf import pdf_reopen
+        from core.formats.pdf.pdf_models import PAGES_BEHIND, PdfPageActionError
+
+        run = pdf_reopen.saved_run(name)
+        assert run is not None
+        checks = [run.require_files] + ([runner._raise_if_interrupted] if runner else [])
+        found = set()
+        for check in checks:
+            try:
+                check(record.relative_path)
+                found.add(False)
+            except PdfPageActionError as exc:
+                self.assertEqual(str(exc), PAGES_BEHIND)
+                found.add(True)
+        self.assertEqual(len(found), 1)
+        return found.pop()
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_an_output_that_cannot_be_rolled_back_is_named_and_healed_by_the_next_rewrite(self) -> None:
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        real_replace = os.replace
+        for live in (True, False):
+            with self.subTest(live=live), patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"}):
+                name = f"stuck-{int(live)}"
+                runner, record = self._start_edit(name, "屋面图甲")
+                manager = SimpleNamespace(live_pdf_runner=lambda _id, runner=runner: runner) if live else None
+                full, small = Path(record.translated_pdf_path), Path(record.compressed_pdf_path)
+                with fitz.open(full) as doc:
+                    doc[1].add_text_annot((50, 50), "my note")
+                    doc.saveIncr()
+                replaced = []
+
+                def replace(src, dst, full=full, small=small, replaced=replaced):
+                    if Path(dst) == small or (Path(dst) == full and replaced):
+                        raise PermissionError(13, "in use")
+                    if Path(dst) == full:
+                        replaced.append(dst)
+                    return real_replace(src, dst)
+
+                with patch.object(os, "replace", replace), self.assertRaises(RewriteError) as caught:
                     pdf_rewrite.rewrite(name, task_manager=manager)
-                self.assertIn("屋面图甲", _page_text(output, 0))
-                # The page copy may still hold the old text, so it must not be used to rebuild the output.
-                with self.assertRaisesRegex(PdfPageActionError, "没有做完"):
-                    runner.rerun_page(relative_path=prepared.record.relative_path, page_number=2)
-                if name == "record":  # nothing is lost: the edit is still there and can be written again
-                    self.assertTrue(any(store.load_edits(name).values()))
-                    self.assertEqual(pdf_rewrite.rewrite(name, task_manager=manager).changed_count, 1)
+                message = str(caught.exception)
+                self.assertIn(f"「{full.name}」已经是新译文，没能退回上一版", message)
+                self.assertNotIn("一致", message)
+                self.assertNotIn(f"「{small.name}」", message)
+                [kept] = full.parent.glob("*_重画前_*")
+                self.assertIn(kept.name, message)
+                self.assertIn("屋面图甲", _page_text(full, 0))
+                self.assertNotIn("屋面图甲", _page_text(small, 0))
+                self.assertEqual(list(full.parent.glob(".*")), [])
+                self.assertTrue(any(store.load_edits(name).values()))
+                self.assertTrue(self._redraw_blocked(name, record, runner if live else None))
+
+                pdf_rewrite.rewrite(name, task_manager=manager)
+                for path in (full, small, Path(record.pages[0].inplace_pdf_path)):
+                    self.assertIn("屋面图甲", _page_text(path, 0))
+                self.assertFalse(self._redraw_blocked(name, record, runner if live else None))
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_complete_rollback_leaves_everything_as_it_was(self) -> None:
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        real_replace, real_copy = os.replace, shutil.copy2
+        with patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"}):
+            runner, record = self._start_edit("back", "屋面图甲")
+            manager = SimpleNamespace(live_pdf_runner=lambda _id: runner)
+            small = Path(record.compressed_pdf_path)
+            before = {path: path.read_bytes() for path in (Path(record.translated_pdf_path), small)}
+
+            def replace(src, dst):
+                if Path(dst) == small:
+                    raise PermissionError(13, "in use")
+                return real_replace(src, dst)
+
+            def half_a_copy(src, dst, **kwargs):
+                if str(dst).endswith(".review-rewrite"):
+                    Path(dst).write_bytes(b"half")
+                    raise OSError(28, "full")
+                return real_copy(src, dst, **kwargs)
+
+            for target, function, substitute, text in (
+                (os, "replace", replace, "已回滚至上一版"), (shutil, "copy2", half_a_copy, "原输出文件未改动")):
+                with patch.object(target, function, substitute), self.assertRaisesRegex(RewriteError, text):
+                    pdf_rewrite.rewrite("back", task_manager=manager)
+                self.assertEqual({path: path.read_bytes() for path in before}, before)
+                self.assertEqual(list(small.parent.glob(".*")), [])
+                self.assertTrue(any(store.load_edits("back").values()))
+                self.assertFalse(self._redraw_blocked("back", record, runner))
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_failure_after_the_output_was_replaced_is_told_and_costs_no_redraw(self) -> None:
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        def fail(*_args, **_kwargs):
+            raise OSError(28, "full")
+
+        for live in (True, False):
+            for step in ("pages", "record", "edits", "details"):
+                if step == "pages" and not live:
+                    continue  # nothing outside the page copies can fail there; see the next test
+                with self.subTest(step, live=live), patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"}):
+                    name = f"{step}-{int(live)}"
+                    runner, record = self._start_edit(name, "屋面图甲", compressed=False)
+                    details = []
+                    manager = SimpleNamespace(
+                        live_pdf_runner=lambda _id, runner=runner if live else None: runner,
+                        apply_review_rewrite=lambda *args, details=details, **_kwargs: details.append(args))
+                    output, page_copy = Path(record.translated_pdf_path), Path(record.pages[0].inplace_pdf_path)
+                    with fitz.open(output) as doc:
+                        doc[1].add_text_annot((50, 50), "my note")
+                        doc.saveIncr()
+                    module, function = {
+                        "pages": (pdf_rewrite, "_sync_live_runner"), "record": (store, "update_ledger"),
+                        "edits": (store, "save_edits"), "details": (manager, "apply_review_rewrite")}[step]
+                    with patch.object(module, function, fail), self.assertRaises(RewriteError) as caught:
+                        pdf_rewrite.rewrite(name, task_manager=manager)
+                    [kept] = output.parent.glob("*_重画前_*")
+                    self.assertIn(f"译文已写回：{output.name}", str(caught.exception))
+                    self.assertIn(kept.name, str(caught.exception))
+                    self.assertIn("屋面图甲", _page_text(output, 0))
+                    self.assertEqual("屋面图甲" in _page_text(page_copy, 0), step != "pages")
+                    self.assertEqual(self._redraw_blocked(name, record, runner if live else None), step == "pages")
+
+                    if step == "details":  # everything else is done, and nothing is left to write
+                        self.assertFalse(any(store.load_edits(name).values()))
+                        continue
+                    pdf_rewrite.rewrite(name, task_manager=manager)
+                    self.assertFalse(any(store.load_edits(name).values()))
+                    self.assertEqual(len(details), 1)
+                    self.assertIn("屋面图甲", _page_text(output, 0))
+                    self.assertIn("屋面图甲", _page_text(page_copy, 0))
+                    self.assertFalse(self._redraw_blocked(name, record, runner if live else None))
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_page_left_behind_is_brought_in_line_by_a_later_edit_of_another_line(self) -> None:
+        from core.formats.pdf.pdf_models import INTERRUPTED, PdfPageActionError
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        for live in (True, False):
+            with self.subTest(live=live), patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"}):
+                name = f"behind-{int(live)}"
+                runner, record = self._start_edit(name, "屋面图甲", compressed=False)
+                manager = SimpleNamespace(live_pdf_runner=lambda _id, runner=runner: runner) if live else None
+                page_copy = Path(record.pages[0].inplace_pdf_path)
+                with (patch.object(pdf_rewrite, "_atomic_copy_if_parent_exists", return_value=False),
+                      patch.object(store, "save_edits", side_effect=OSError(28, "full")),
+                      self.assertRaisesRegex(RewriteError, "译文已写回")):
+                    pdf_rewrite.rewrite(name, task_manager=manager)
+                self.assertTrue(self._redraw_blocked(name, record, runner if live else None))
+                # The record already has the new text, so this rewrite alone would find nothing to draw.
+                self._edit(name, store.CONFIRMED, source="Mur coupe feu 1 heure")
+                pdf_rewrite.rewrite(name, task_manager=manager)
+                self.assertIn("屋面图甲", _page_text(page_copy, 0))
+                self.assertFalse(self._redraw_blocked(name, record, runner if live else None))
+                if live:  # a mark left by an interrupted redraw is another matter, and stays
+                    runner._busy_files = {record.relative_path}
+                    self._edit(name, "屋面图乙")
+                    pdf_rewrite.rewrite(name, task_manager=manager)
+                    with self.assertRaises(PdfPageActionError) as caught:
+                        runner._raise_if_interrupted(record.relative_path)
+                    self.assertEqual(str(caught.exception), INTERRUPTED)
+
+    def test_only_the_file_and_pages_left_behind_are_marked(self) -> None:
+        records = [SimpleNamespace(source_path=f"/x/{name}.pdf", relative_path=f"{name}.pdf") for name in "ab"]
+        runner = SimpleNamespace(_prepared_files=[SimpleNamespace(record=record) for record in records])
+        pdf_rewrite._mark_pages_behind(runner, {pdf_rewrite._record_key(records[0]): [1, 3]})
+        self.assertEqual(runner._pages_behind, {"a.pdf": {1, 3}})
+        pdf_rewrite._set_pages_behind(runner, "a.pdf", drop=[1])
+        self.assertEqual(runner._pages_behind, {"a.pdf": {3}}, "page 3 is still behind")
+        pdf_rewrite._set_pages_behind(runner, "a.pdf", drop=[3])
+        self.assertEqual(runner._pages_behind, {})
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_side_by_side_copy_that_could_not_follow_is_mentioned(self) -> None:
+        for in_use in (False, True):
+            with self.subTest(in_use=in_use):
+                name = f"pairs-{int(in_use)}"
+                _runner, record = self._start_edit(name, "屋面图甲", compressed=False, bilingual=True)
+                pairs = Path(record.bilingual_pdf_path)
+                refuse = patch.object(DeliveredOutputs, "remove", side_effect=PermissionError(13, "in use"))
+                with (patch("core.formats.pdf.pdf_bilingual.build_side_by_side_pdf", side_effect=OSError("x")),
+                      refuse if in_use else patch.object(pdf_rewrite, "_clip", pdf_rewrite._clip)):
+                    lines = pdf_rewrite.rewrite(name).log_lines
+                self.assertEqual(pairs.exists(), in_use)
+                told = "里面仍是旧译文" if in_use else "旧的已删除"
+                self.assertEqual([told in line for line in lines if pairs.name in line], [True])
 
     def test_the_base_of_a_rewrite_is_what_was_read_not_what_is_there_afterwards(self) -> None:
         existing, page, staged = (self.root / name for name in ("existing.pdf", "page.pdf", "staged.pdf"))

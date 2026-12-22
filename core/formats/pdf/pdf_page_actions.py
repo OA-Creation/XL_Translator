@@ -11,13 +11,14 @@ PdfImageTranslationRunner 通过 PdfPageActionsMixin 用它。
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from typing import TYPE_CHECKING
 
 from core import call_ledger
-from core.formats.pdf.pdf_models import INTERRUPTED
+from core.formats.pdf.pdf_models import INTERRUPTED, PAGES_BEHIND
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
 
@@ -137,6 +138,8 @@ class PdfPageActionsMixin:
     _run_state_path: Path | None = None
     _save_run_state: Any = None
     _busy_files: frozenset[str] | set[str] = frozenset()
+    # Per file, the pages whose copy still holds the text from before a rewrite of the output.
+    _pages_behind: Mapping[str, frozenset[int]] = {}
 
     def _keep_edited_outputs(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile) -> None:
         """Before a model is asked: no request is paid for when no copy can be made. ``replace_output`` checks again."""
@@ -165,6 +168,8 @@ class PdfPageActionsMixin:
     def _raise_if_interrupted(self, relative_path: str) -> None:
         if relative_path in self._busy_files:
             raise _pit.PdfPageActionError(INTERRUPTED)
+        if self._pages_behind.get(relative_path):
+            raise _pit.PdfPageActionError(PAGES_BEHIND)
 
     def _tracks_numbers(self: PdfImageTranslationRunner, record: Any, page_number: int) -> bool:
         return bool(self._restore_numbers and is_enabled(SCAN_NUMBER_CONFIRM)

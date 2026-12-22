@@ -131,8 +131,11 @@ class DeliveredOutputs:
         """Copy ``path`` next to itself unless it is safe. Raises OSError when that fails: it must then stay."""
         with self._lock:
             self._load()
+            moved = False
             for _ in range(_COPY_ATTEMPTS):
                 if not path.is_file():
+                    if moved:  # it was here a moment ago: the other program's new version may still arrive
+                        continue
                     return None
                 try:
                     info = path.stat()
@@ -140,6 +143,7 @@ class DeliveredOutputs:
                         return None
                 except FileNotFoundError as exc:  # another program is just putting a new version in place
                     logger.debug(f"[PDF] 核对时成品被移走，重新核对：{path.name}：{exc!r}")
+                    moved = True
                     continue
                 copy = _free_name(path)
                 try:
@@ -149,6 +153,7 @@ class DeliveredOutputs:
                 except FileNotFoundError as exc:
                     logger.debug(f"[PDF] 留备份时成品被移走，重新核对：{path.name}：{exc!r}")
                     copy.unlink(missing_ok=True)
+                    moved = True
                     continue
                 except OSError:
                     copy.unlink(missing_ok=True)

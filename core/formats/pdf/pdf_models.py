@@ -434,6 +434,9 @@ class _PreparedPdfFile:
 
 INTERRUPTED = ("上次更新这份文件时没有做完（软件中途退出，或过程文件写不进去），不能再单独处理一页，"
                "本次没有调用模型。请重新翻译这份文件。")
+# The page copies are older than the output. Writing the text back once more brings them in line, at no cost.
+PAGES_BEHIND = ("上次更新这份文件的译文时没有做完，暂时不能单独处理一页，本次没有调用模型。"
+                "请关闭打开着这份文件的程序，在「复核译文」里再更新一次译文（没有待更新的修改时，先改一条）。")
 
 
 class PdfPageActionError(ValueError):

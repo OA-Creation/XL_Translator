@@ -478,3 +478,22 @@ def test_a_file_that_is_swapped_while_it_is_copied_is_copied_again(tmp_path, mon
     assert outputs.keep(target) is not None
     monkeypatch.undo()
     assert copies(target) == [b"new version"]
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_a_file_that_was_taken_away_during_the_check_is_not_taken_for_missing(tmp_path, monkeypatch, known):
+    """The other program's new version may arrive the moment after, and would then be replaced without a copy."""
+    outputs, target, digest = DeliveredOutputs(), tmp_path / "a.pdf", output_guard.content_digest
+    (deliver(outputs, target, b"ours") if known else put(target, b"edit"))
+
+    def move_away(path):
+        result = digest(path)
+        if target.exists():
+            target.rename(tmp_path / "away")
+        return result
+
+    monkeypatch.setattr(output_guard, "content_digest", move_away)
+    with pytest.raises(OSError, match="正在被其他程序写入"):
+        outputs.keep(target)
+    assert copies(target) == []
+    assert outputs.keep(target) is None, "a file that was gone from the start needs no copy"
