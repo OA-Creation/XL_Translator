@@ -59,6 +59,8 @@ L3 is maple's Mac, driven by the standing local-verification thread (remote cont
      (Apple silicon, Developer ID signing & notarization) and `windows-latest` (x64 NSIS packaging) — never build formal
      release packages locally. Day to day no GitHub cloud Mac is used (maple, 2026-12-22): the macOS part of unsigned test
      packages and startup timing runs on maple's Mac (`mac-ci-turn`), the Windows part on GitHub runners.
+     As the workflows stand, a manual run of `startup-bench.yml` or `build-distributions.yml` also starts its cloud macOS
+     job; neither has a Windows-only option yet (a CI change still to be made).
    - The full pytest suite also runs on Windows (`.github/workflows/windows-tests.yml`): nightly, and with every test package and formal
      release (a formal release waits for it), and in the merge queue when its own workflow changes. Not on each PR. A failed nightly run opens or comments on the issue
      「Windows 完整测试失败（每晚定时）」; whoever sees it open fixes it first. A test that truly only applies to macOS or
@@ -71,8 +73,8 @@ L3 is maple's Mac, driven by the standing local-verification thread (remote cont
      `ANTHROPIC_API_KEY` Actions secret, never runs for pull requests from forks, and skips with a notice when the secret is missing.
 3. maple's handover list (only what no runner can do): real Microsoft Word and Excel behaviour (accepting or rejecting revisions,
    updating a table of contents, column alignment and images as Word draws them), maple's own files and drawings, and the upgrade
-   check against the previous version's real data directory. Real-window / foreground-stealing GUI tests never run on the
-   host Mac; they run only inside a Tart VM. Updating from the previous installed version through the app is not
+   check against the previous version's real data directory. Real-window / foreground-stealing GUI tests run only inside a
+   Tart VM, never on the host Mac, unless maple starts a local UI test session himself. Updating from the previous installed version through the app is not
    checked on each release (maple, 2026-11-30): `release.yml` already confirms `releases/latest`, `latest.json` and the updater
    signature key. It goes on the list only when a release changes the updater, signing or packaging code. Before an item goes on the list, try a substitute (synthetic data, a runner, LibreOffice);
    it goes on the list only when none can prove it.

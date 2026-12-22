@@ -96,7 +96,7 @@ gh api -X POST $R -f ref=main -f inputs[command]=e0 -f inputs[label]=batch-<n>-o
 
 - PDF 段落重排（BabelDOC）相关开关，Linux e0 量不到，另加：
   - `command=pdf-routes`，`label=batch-<n>-reflow-off/on`，`switches` 同上（Linux 装段落重排组件，公开样本 49 页，看各路线页数）；
-  - `command=readme`，`docs=paper.pdf`，`switches=TRANSLATOR_SWITCH_<开关大写>=0/1`（macOS，论文样本，看成品 PDF 和结果分支 readme 目录里的任务报告；它跑在 GitHub 云端 Mac 上，日常不用，只在批里有段落重排开关时用）。
+  - `command=readme`，`docs=paper.pdf`，`switches=TRANSLATOR_SWITCH_<开关大写>=0/1`（macOS，论文样本，看成品 PDF 和结果分支 readme 目录里的任务报告；它跑在 GitHub 云端 Mac 上，日常不用；现状是批里有段落重排开关时仍靠它量，待改）。
     readme 全部共用一个排队组，**一次只能排一个**：连点两个，前一个排队中的会被顶掉（cancelled）。前一个完了再点下一个，开关各跑两遍。
 - e0 一遍约 45–50 分钟；pdf-routes 约 45–65 分钟；readme 约 20 分钟。
 
@@ -129,8 +129,8 @@ compare 的 `label` 也要以 `batch-` 开头，否则占尺子主排队位。�
 ## 五、测速、打包、Mac
 
 - **测速**：每个提速 PR 只写清「为什么会快」，加逐字节相同（细则 0.6 的四条照旧）。具体数字每批量一次：启动测速（macOS 在 maple 的 Mac 上经 `mac-ci-turn`，Windows 用 `startup-bench.yml`）加合成大文件计时，这批之前和之后交替跑，各至少 5 次（单次超过 1 分钟的至少 3 次），看中位数、最快、最慢和百分比。确认变慢（两轮中位数都慢于改前最慢一次）→ 按上面第 5 步找出是哪个，关开关或撤回。
-- **打包**（不签名测试包；macOS 的在 maple 的 Mac 上经 `mac-ci-turn` 打，Windows 的手动跑 `build-distributions.yml`，日常不用 GitHub 的云端 Mac，maple 2026-12-22）：每批跑一次；碰到打包、依赖、启动路径的改动单独跑（见「六」）。
-- **Mac（本机开发与 L3 交接）**：日常 GitHub Mac CI 与旧 `macci` 自托管运行器已停用（PR #589），不再经 `mac-route.yml` / `mac-health.yml` 向本机派发日常 CI 作业；日常编译与无头单测在本机独立 `git worktree` 中通过 `mac-ci-turn <命令>` 排队执行（1–5 分钟、零外网下载、严禁弹窗抢前台焦点；`--wait 600` 十分钟轮不到就放弃；整机测速用 `mac-ci-turn --alone <命令>`）。真窗口 / 抢焦点 GUI 测试不在宿主机跑，只在 Tart 虚拟机里跑。正式发版包统一走 `release.yml` 触发 GitHub 云端 `build-distributions.yml`（`macos-15` + `windows-latest`），不用本机编正式发版包。L3 交接单照 `.claude/rules/ci.md` 的 Verification tiers 交，发版前清空。
+- **打包**（不签名测试包；macOS 的在 maple 的 Mac 上经 `mac-ci-turn` 打，Windows 的手动跑 `build-distributions.yml`，日常不用 GitHub 的云端 Mac，maple 2026-12-22；现状：这两个工作流手动运行都会连带启动云端 macOS 作业，还没有只跑 Windows 的选项，待改 CI）：每批跑一次；碰到打包、依赖、启动路径的改动单独跑（见「六」）。
+- **Mac（本机开发与 L3 交接）**：日常 GitHub Mac CI 与旧 `macci` 自托管运行器已停用（PR #589），不再经 `mac-route.yml` / `mac-health.yml` 向本机派发日常 CI 作业；日常编译与无头单测在本机独立 `git worktree` 中通过 `mac-ci-turn <命令>` 排队执行（1–5 分钟、零外网下载、严禁弹窗抢前台焦点；`--wait 600` 十分钟轮不到就放弃；整机测速用 `mac-ci-turn --alone <命令>`）。真窗口 / 抢焦点 GUI 测试只在 Tart 虚拟机里跑，不在宿主机跑（maple 本人当场发起的本机界面测试除外）。正式发版包统一走 `release.yml` 触发 GitHub 云端 `build-distributions.yml`（`macos-15` + `windows-latest`），不用本机编正式发版包。L3 交接单照 `.claude/rules/ci.md` 的 Verification tiers 交，发版前清空。
 - **真机测速注意**（maple 的经验）：接电源（电池会降速、暂停后台任务）；不合盖、不锁屏（合盖会休眠，防休眠挡不住；锁屏打断界面测试）；测的时候机器不跑别的编译；每轮先看有没有明显异常（比如首次加载远超平时），异常那遍作废重跑；前后版本交替跑，多跑几遍看中位数。
 
 ## 六、仍然单独验证、不进批的改动
@@ -140,7 +140,7 @@ compare 的 `label` 也要以 `batch-` 开头，否则占尺子主排队位。�
 | 类别 | 例子 | 为什么 | 单独验什么 |
 |---|---|---|---|
 | 存储格式、旧数据迁移 | `settings.json`、`keys.json`、`tm.db`、任务历史的结构，`settings_migrations.py` | 坏了伤用户数据，发出去收不回 | 旧数据读写测试，按 AGENTS.md 旧数据规则 |
-| 发版、更新、签名、打包、依赖 | `release.yml`、`build-distributions.yml`、更新器、sidecar 打包、锁文件 | 坏了用户装不上或更新不了 | 运行器上打一次不签名测试包 |
+| 发版、更新、签名、打包、依赖 | `release.yml`、`build-distributions.yml`、更新器、sidecar 打包、锁文件 | 坏了用户装不上或更新不了 | 打一次不签名测试包（macOS 在 maple 的 Mac 上，Windows 在 GitHub 运行器上） |
 | 全局调度和请求层 | 并发和限流（`core/api_scheduler.py`）、批量翻译函数（`engines/base_engine.py`）、传输和流式、统一核心主流程 | 所有格式都走它，常常没法放开关后面 | 自己跑一次尺子（同一时段对照） |
 | 提示词缓存统一优化 | 所有提示词的拼装顺序 | 影响所有译文和花费；11.0.0 前必须做完 | 尺子加账本对比（命中率、token） |
 | 尺子本身 | `tests/quality_bench` 的样本、打分、裁判 | 改尺子和用尺子量不能同一批，分不清谁变了 | 改完先在 main 上重跑基线，再开下一批 |

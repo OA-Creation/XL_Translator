@@ -33,12 +33,13 @@ log are in `docs/VERIFICATION_BATCHES.md`.
 - At most one change per batch that cannot sit behind a switch; the batch compares it by `app_ref` (main before vs after),
   and a confirmed regression reverts its PR.
 - Speed numbers, the unsigned test package and the startup bench run once per batch. Their macOS part runs on maple's Mac
-  (`mac-ci-turn`), not on a GitHub cloud Mac; the Windows part runs on GitHub runners. maple's Mac handover list follows the
+  (`mac-ci-turn`), not on a GitHub cloud Mac; the Windows part runs on GitHub runners (the manual workflows
+  still start a cloud macOS job too; see `.claude/rules/ci.md`). maple's Mac handover list follows the
   L3 rules in `.claude/rules/ci.md`.
 - Verified on their own, never inside a batch (an error hits every format or user data, cannot be switched off, and
   would be hard to tell apart in a batch):
   - storage formats and old-data migration (`settings.json`, `keys.json`, `tm.db`, task history, `settings_migrations.py`);
-  - release, updater, signing, packaging and dependency lockfiles (an unsigned test build on the runners);
+  - release, updater, signing, packaging and dependency lockfiles (an unsigned test build: macOS on maple's Mac, Windows on GitHub runners);
   - the global request and scheduling layer: concurrency and rate limits, the batch-translate function, transport and
     streaming, the unified core's main flow (its own quality-bench run, with a same-time control);
   - the prompt-cache optimisation (quality bench plus ledger comparison of hit rate and tokens);
