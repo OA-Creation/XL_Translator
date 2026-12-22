@@ -12,16 +12,19 @@ PdfImageTranslationRunner 通过 PdfPageActionsMixin 用它。
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from hashlib import sha256
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
-from typing import TYPE_CHECKING
+from typing import NamedTuple, TYPE_CHECKING
 
 from core import call_ledger
 from core.formats.pdf.pdf_models import INTERRUPTED, PAGES_BEHIND
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
 from core.formats.pdf.pdf_vector.common import fitz
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
+from core.output_guard import content_digest, is_locked
 
 if TYPE_CHECKING:
     from core.review_edit.number_choices import Redraw
@@ -143,7 +146,18 @@ def _copy_page(source: Path, index: int, count: int, target: Path) -> None:
         single.save(target)
 
 
+class _UnusedPage(NamedTuple):
+    """A page that was paid for and passed the checks, but whose Word could not be written with it."""
+
+    made_for: str
+    record: PdfPageRecord
+    image: bytes
+    review: dict | None
+
+
 class PdfPageActionsMixin:
+    # By file and page. A plain rerun has no number record that could keep its image.
+    _unused_pages: Mapping[tuple[str, int], _UnusedPage] = {}
     _number_redraw: Redraw | None = None
     _restore_numbers: Any = None
     _number_changes: Any = None
@@ -225,7 +239,7 @@ class PdfPageActionsMixin:
         except (OSError, ValueError) as exc:
             _pit.logger.warning(f"[PDF] 上次没退回的文件仍然退不回去：{exc!r}")
             raise _pit.PdfPageActionError(
-                "上次没写完的文件还没恢复，可能正被其他程序打开。请关闭输出的 PDF 后再试，本次没有调用模型。") from exc
+                "上次没写完的文件还没恢复，可能正被其他程序打开。请关闭输出的 PDF 和 Word 后再试，本次没有调用模型。") from exc
 
     def _assemble_scan_version(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile) -> None:
         # The normal repair pass keys its results by image path. A redraw was already
@@ -236,16 +250,22 @@ class PdfPageActionsMixin:
         versions = {(str(record.source_path), p.page_number, p.translated_image_path)
                     for p in record.pages if p.translated_image_path}
         self.__dict__["_ocr_repaired_images"] = checked | versions
-        self._word_copy_error = ""
+        self._word_copy_error = ""  # an earlier plain rerun may have left one, and this rebuild may not get as far as the Word
         try:
             self._finalize_file_record(prepared, should_assemble=True, keep_compressed_output=True)
         finally:
             self.__dict__["_ocr_repaired_images"] = checked
-        if self._word_copy_error and record.status != _pit.PDF_OUTPUT_STATE_FAILED:
-            # The PDF and its Word are delivered together: both new, or both as before.
-            raise _pit.PdfPageActionError(
-                f"附带的 Word 没能一起更新：{_pit._with_sentence_end(self._word_copy_error)}"
-                "PDF 和 Word 都保留上一版，本次改动未生效。")
+
+    def _made_for(self: PdfImageTranslationRunner, page: PdfPageRecord, *models: Any) -> str:
+        """An unused page only stands in for a request that would ask for the same thing."""
+        wanted = [self._settings.pdf.model_dump(mode="json"), self._settings.source_lang,
+                  [str(item) for item in self._settings.custom_target_langs or []],
+                  [[str(model.provider), model.model] for model in models if model],
+                  content_digest(Path(page.translated_image_path))]
+        return sha256(json.dumps(wanted, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
+
+    def _forget_unused_page(self, key: tuple[str, int]) -> None:
+        self._unused_pages = {name: unused for name, unused in self._unused_pages.items() if name != key}
 
     def _refresh_numbers(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page_number: int) -> None:
         save = getattr(self, "_save_number_pages", None)
@@ -572,6 +592,12 @@ class PdfPageActionsMixin:
             raise _pit.PdfPageActionError(
                 f"{record.name} 第 {page_number} 页的结果已发生变化，已取消本次重新生成。"
             )
+        # A model request can outlive the process. Leave the last delivered page at its
+        # original path until the new image exists and has passed the checks.
+        tracked = self._number_redraw or self._tracks_numbers(record, page_number)
+        word = self._replaceable_word_copy(record, prepared) if tracked else None
+        if word and is_locked(word):
+            raise _pit.PdfPageActionError("附带的 Word 正被其他程序打开。请先关闭 Word 再试，本次没有调用模型。")
         self._keep_edited_outputs(prepared)
         self._log(
             "INFO",
@@ -587,9 +613,6 @@ class PdfPageActionsMixin:
         snapshot: dict = {}
         readings: list[dict] = []
         files = _ScanFiles()
-        # A model request can outlive the process. Leave the last delivered page at its
-        # original path until the new image exists and has passed the checks.
-        tracked = self._number_redraw or self._tracks_numbers(record, page_number)
         stage = TemporaryDirectory(dir=prepared.translated_pages_dir, prefix=".numbers-") if tracked else None
         reviews = _ScanReviews(self, prepared, page_number) if stage else None
         work = prepared
@@ -598,19 +621,36 @@ class PdfPageActionsMixin:
             work.translated_pages_dir = Path(stage.name)
         if not stage:
             self._begin_untracked(record.relative_path)
+        page_key = (record.relative_path, page_number)
+        made_for = self._made_for(page, model_config, review_model_config) if stage and not self._number_redraw else ""
+        unused = self._unused_pages.get(page_key) if made_for else None
+        if unused and unused.made_for != made_for:
+            unused = None
         stashed = self._apply_page_regenerate(work, page, transactional=True)
         try:
             try:
-                self._process_prepared_pages(
-                    [work],
-                    max_attempts=max_attempts,
-                    scheduler=scheduler,
-                    review_scheduler=review_scheduler,
-                    model_config=model_config,
-                    review_model_config=review_model_config,
-                    concurrency=1,
-                    total_pages=max(1, int(record.page_count)),
-                )
+                if unused and reviews:
+                    self._log("INFO", f"[{record.name}] 第 {page_number} 页使用上次已经生成的页图，不再调用图像模型。")
+                    ready = _pit.copy.deepcopy(unused.record)
+                    image = work.translated_pages_dir / Path(ready.translated_image_path).name
+                    image.write_bytes(unused.image)
+                    ready.translated_image_path = str(image)
+                    record.pages.append(ready)
+                    record.pages.sort(key=lambda item: item.page_number)
+                    self._restore_page_counters(counters_backup)
+                    if unused.review:
+                        reviews.cache[reviews.key] = _pit.copy.deepcopy(unused.review)
+                else:
+                    self._process_prepared_pages(
+                        [work],
+                        max_attempts=max_attempts,
+                        scheduler=scheduler,
+                        review_scheduler=review_scheduler,
+                        model_config=model_config,
+                        review_model_config=review_model_config,
+                        concurrency=1,
+                        total_pages=max(1, int(record.page_count)),
+                    )
             except (_pit.ImageModelUnavailableError, _pit.PdfReviewModelUnavailableError):
                 # _process_prepared_pages 探测到模型/审核模型致命不可用时是直接把异常
                 # raise 出来的（它自己在 finally 里说了「致命错误直接 raise 出去，收敛
@@ -659,6 +699,10 @@ class PdfPageActionsMixin:
                 current = Path(page_backup.translated_image_path)
                 previous = prepared.translated_pages_dir / f"{_pit.PDF_PAGE_IMAGE_PREVIOUS_PREFIX}{current.name}"
                 candidate = Path(updated.translated_image_path)
+                assert reviews is not None
+                if made_for:
+                    unused = _UnusedPage(made_for, _pit.copy.deepcopy(updated), candidate.read_bytes(),
+                                         _pit.copy.deepcopy(reviews.cache.get(reviews.key)))
                 target = prepared.translated_pages_dir / candidate.name
                 if candidate.parent != work.translated_pages_dir or current.parent != prepared.translated_pages_dir:
                     raise _pit.PdfPageActionError("译文页图不在任务的页面存档中。")
@@ -675,7 +719,6 @@ class PdfPageActionsMixin:
                 updated.translated_image_path = str(target)
                 updated.previous_image_path = str(previous)
                 updated.previous_page_state = _scan_page_state(page_backup)
-                assert reviews is not None
                 reviews.promote(updated)
                 self._assemble_scan_version(prepared)
             else:
@@ -689,6 +732,15 @@ class PdfPageActionsMixin:
                     record.error or "页面重新生成后，未能重新生成输出文件。"
                 )
                 raise _pit.PdfPageActionError(f"{reason}已保留上一版，输出文件未改动。")
+            if stage and self._word_copy_error:
+                # The PDF and its Word are delivered together: both new, or both as before.
+                saved = ""
+                if unused:
+                    self._unused_pages = {**self._unused_pages, page_key: unused}
+                    saved = "新页图已经保存，再试不会重复收取生图费用。"
+                raise _pit.PdfPageActionError(
+                    f"附带的 Word 没能更新：{_pit._with_sentence_end(self._word_copy_error)}"
+                    f"已保留上一版，输出文件未改动。{saved}")
             if stage and self._save_run_state:
                 self._save_run_state()  # belongs to the same undo as the files it describes
             if self._number_redraw:
@@ -700,6 +752,7 @@ class PdfPageActionsMixin:
                 self._refresh_numbers(prepared, page_number)
                 files.commit()
             committed = True
+            self._forget_unused_page(page_key)
             self._bilingual_settled(record)
         finally:
             files.finish(committed)
@@ -721,6 +774,8 @@ class PdfPageActionsMixin:
                     artifact_backup=artifact_backup,
                     counters_backup=counters_backup,
                 )
+                if page_key in self._unused_pages and self._save_run_state:
+                    self._save_run_state()  # the image outlives a restart, next to the page as it was put back
             if not stage:
                 self._end_untracked(record.relative_path)
         if not stage:
@@ -786,6 +841,10 @@ class PdfPageActionsMixin:
                 )
                 raise _pit.PdfPageActionError(f"{reason}已保留当前版本，本次换回未生效。")
             if tracked:
+                if self._word_copy_error:
+                    raise _pit.PdfPageActionError(
+                        f"附带的 Word 没能更新：{_pit._with_sentence_end(self._word_copy_error)}"
+                        "已保留当前版本，本次换回未生效。")
                 if self._save_run_state:
                     self._save_run_state()
                 snapshot = number_page(self, record, page) or {}

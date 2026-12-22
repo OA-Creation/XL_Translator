@@ -6,13 +6,14 @@ from unittest.mock import patch
 
 import pytest
 
+from core.formats.pdf import pdf_page_actions
 from core.review_edit import number_choices as choices
 from core.review_edit import number_redraw
 from core.review_edit.store import task_dir
 from tests import test_pdf_scan_numbers_redraw as redraw
 from tests import test_pdf_scan_numbers_reopen as reopen
 from tests.test_pdf_scan_numbers_recovery import backups, confirm, leftovers, locked, with_word
-from tests.test_pdf_scan_numbers_redraw import PAGE, TASK, URL, choose
+from tests.test_pdf_scan_numbers_redraw import PAGE, TASK, URL, choose, wait
 
 completed = redraw.completed
 restart = reopen.restart
@@ -157,3 +158,86 @@ def test_nothing_is_paid_when_the_word_cannot_be_made_again(completed, restart):
     with pytest.raises(ValueError, match="没有调用模型"):
         api.post(URL + "/numbers/confirm", json=PAGE)
     assert len(images.calls) == 2
+
+
+def rerun(api, task, images):
+    """The plain button, on a page whose numbers were redrawn before."""
+    images.finish.set()
+    assert api.post(URL + "/rerun", json=PAGE).status_code == 200
+    wait(task)
+    return task.runner.page_rerun_state()["error"]
+
+
+def test_a_plain_rerun_asks_for_the_word_to_be_closed_before_it_pays(completed, monkeypatch):
+    api, task, images, record = completed
+    word, pdf = with_word(task, record), Path(record.translated_pdf_path)
+    choose(api)
+    assert confirm(api, task, images)["applied"]
+    before, paid = pdf.read_bytes(), len(images.calls)
+    monkeypatch.setattr(pdf_page_actions, "is_locked", lambda path: path == word)
+    for _ in range(2):
+        assert "请先关闭 Word" in rerun(api, task, images)
+    assert len(images.calls) == paid and pdf.read_bytes() == before
+    monkeypatch.setattr(pdf_page_actions, "is_locked", lambda path: False)
+    assert rerun(api, task, images) == "" and len(images.calls) == paid + 1
+
+
+@pytest.mark.parametrize("reopened", [False, True])
+def test_a_word_opened_while_the_image_is_made_costs_a_plain_rerun_one_image(
+        completed, restart, tmp_path, monkeypatch, reopened):
+    api, task, images, record = completed
+    word, pdf = with_word(task, record), Path(record.translated_pdf_path)
+    choose(api)
+    assert confirm(api, task, images)["applied"]
+    before, paid = pdf.read_bytes(), len(images.calls)
+    counters = task.runner._page_counters_snapshot()
+    images.redraw = images.initial
+    with monkeypatch.context() as patched:
+        locked(patched, word.name)
+        for _ in range(2):
+            error = rerun(api, task, images)
+            assert "Word" in error and "再试不会重复收取" in error
+            assert pdf.read_bytes() == before and len(images.calls) == paid + 1
+    assert backups(task, tmp_path) == []
+    if reopened:
+        # Only a number redraw loads a finished task again; the other page can then be generated as before.
+        api, manager = restart()
+        choose(api, page=1)
+        assert api.post(URL + "/numbers/confirm", json={**PAGE, "page": 1}).json()["redrawing"]
+        task = manager._tasks[TASK]
+        wait(task)
+        assert task.runner.page_rerun_state()["error"] == "" and len(images.calls) == paid + 2
+        paid += 1
+        counters = task.runner._page_counters_snapshot()
+    assert rerun(api, task, images) == ""
+    assert task.runner._page_counters_snapshot() == counters
+    page = next(p for p in task.runner._prepared_files[0].record.pages if p.page_number == 2)
+    assert len(images.calls) == paid + 1 and pdf.read_bytes() != before
+    assert Path(page.translated_image_path).read_bytes() != Path(page.previous_image_path).read_bytes()
+    # It was used once: asking again means a new image.
+    assert rerun(api, task, images) == "" and len(images.calls) == paid + 2
+
+
+def test_an_unused_page_does_not_stand_in_for_a_different_request(completed, monkeypatch):
+    api, task, images, record = completed
+    word = with_word(task, record)
+    choose(api)
+    assert confirm(api, task, images)["applied"]
+    paid = len(images.calls)
+    with monkeypatch.context() as patched:
+        locked(patched, word.name)
+        assert rerun(api, task, images)
+    task.runner._settings.pdf.target_lang = "en"
+    assert rerun(api, task, images) == "" and len(images.calls) == paid + 2
+
+
+def test_a_restore_stopped_by_an_open_word_says_the_current_version_stays(completed, monkeypatch):
+    api, task, images, record = completed
+    word, pdf = with_word(task, record), Path(record.translated_pdf_path)
+    choose(api)
+    assert confirm(api, task, images)["applied"]
+    before = pdf.read_bytes()
+    locked(monkeypatch, word.name)
+    with pytest.raises(ValueError, match="Word 没能更新.*已保留当前版本，本次换回未生效。"):
+        api.post(URL + "/restore-previous", json=PAGE)
+    assert pdf.read_bytes() == before

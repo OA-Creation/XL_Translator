@@ -29,7 +29,7 @@ _ATTRIBUTES = (
     "_word_pages", "_word_inplace_pages", "_babeldoc_pages", "_babeldoc_batches", "_babeldoc_page_batch",
     "_babeldoc_verdict_reasons", "_babeldoc_stray_rules_pages", "_assigned_pdf_outputs", "_translated_pdf_names",
     "_api_call_count", "_review_api_call_count", "_text_retry_count", "_rate_limit_reduction_count",
-    "_review_switched_off", "_busy_files", "_pages_behind",
+    "_review_switched_off", "_busy_files", "_pages_behind", "_unused_pages",
 )
 # How this task was set up. Models and connections come from the settings in force when it is reopened.
 _SETTINGS = {"pdf", "pdf_output", "source_lang", "target_lang", "custom_target_langs"}
