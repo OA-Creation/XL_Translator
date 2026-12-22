@@ -6,7 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, env_name
+from core.formats.pdf.pdf_vector.classify import classify_and_translate
+from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, PAGE_TARGET_LANGUAGE_CHECK, env_name
 from core.target_language_check import has_quantity, retry_target_language
 from core.translation_core.job import FileJob
 from core.translation_core.rules_task import retry_wrong_language as retry_office
@@ -15,6 +16,7 @@ from core.translation_core.rules_units import attach_marks
 from core.word_inline_marks import InlineMarkEngine
 from tests import test_flow_target_language as flow
 from tests.test_flow_target_language import ANSWERS, ENGLISH, FRENCH, memory  # noqa: F401 - pytest fixture
+from tests.test_page_core_pdf import _row
 
 DRAFT = ANSWERS[ENGLISH]
 
@@ -150,6 +152,31 @@ def test_number_inside_a_format_mask_is_not_retried(tmp_path):
     job = _file_job(tmp_path, ENGLISH + " ⟦1⟧", engine, text=ENGLISH + " 5 MPa")
     retry_file(job)
     assert not engine.mock_calls and job.reasons and job.review_drafts
+
+
+@pytest.mark.parametrize("route", ["file", "office", "page"])
+@pytest.mark.parametrize("source", ["2024年给排水设计说明", "5 MPa", "ACME Corp 5", "5 ACME Corp"])
+def test_leading_or_fully_hidden_number_sends_nothing(tmp_path, monkeypatch, route, source):
+    """数字打头，或名称和数字合起来遮满整句：三路都不重译，保留初稿并标复核。"""
+    token = flow.reflow.activate(flow.reflow._rules())
+    try:
+        if route == "page":
+            monkeypatch.setenv(env_name(PAGE_TARGET_LANGUAGE_CHECK), "1")
+            row = _row(1, source)
+            # 初稿要带上原数字，否则页面自己的数字核对会先拦下。
+            first = f"{DRAFT} {source.removesuffix('年给排水设计说明')}"
+            model = Mock(return_value={source: first})
+            classify_and_translate([row], translate=model, source_lang="zh", target_lang="fr")
+            assert model.call_count == 1
+            assert row["translation"] == first and row["language_review"]
+            return
+        job = _file_job(tmp_path, source, Mock()) if route == "file" else flow._office_job(source, FRENCH)
+        engine = job.shell.service.engine() if route == "file" else job.shell.engine
+        (retry_file if route == "file" else retry_office)(job)
+    finally:
+        flow.reflow.deactivate(token)
+    assert not engine.mock_calls and job.translations[source] == DRAFT
+    assert source in (job.review_drafts if route == "file" else job.term_session.key_info_review)
 
 
 @pytest.mark.parametrize("route", ["file", "office"])
