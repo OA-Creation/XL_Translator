@@ -425,8 +425,7 @@ class _PreparedPdfFile:
     # 双语对照版的路径（和高清版同一个修订号）；None 表示这份不出双语版（图片源）。
     bilingual_pdf_path: Path | None = None
     # 图片源的交付路径。PDF 变体在准备阶段就解析定了，图片源要等模型吐回来才知道
-    # 后缀，所以这里留空、由第一次落盘时解析并缓存——之后每一轮重生成都原子覆盖
-    # 同一个文件名，不再重复触发 ``resolve_translated_image_path`` 的改名副作用。
+    # 后缀，所以这里留空、由第一次落盘时解析并缓存，之后每一轮重生成都沿用这个名字。
     translated_image_path: Path | None = None
     # 保留翻译文件名后的原始名称，发布冲突时从它重新编号。
     output_source_name: str = ""

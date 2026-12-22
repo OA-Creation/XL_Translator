@@ -55,6 +55,7 @@ from core.output_metadata import (
     build_translation_metadata,
     is_translation_output,
     metadata_parameters,
+    write_translation_metadata,
 )
 from core.runner_base import BaseTaskRunner
 from core.output_name_translation import translate_output_stem
@@ -236,6 +237,8 @@ from core.formats.pdf.pdf_task_report import (  # noqa: F401
     translated_nothing_message,
     _page_archive_stem,
     page_archive_dir,
+    same_name_dir,
+    same_stem_files,
     _format_file_size,
     _review_failure_summary,
     _review_feedback_text,
@@ -1035,9 +1038,9 @@ def resolve_translated_image_path(
     target_lang: str,
     settings: AppSettings,
     *,
-    app_managed: bool,
     output_suffix: str,
 ) -> Path:
+    """一个没被占用的译图路径。已有文件一律不改名：它可能是同批另一份的成品，记录还指着它。"""
     target_dir.mkdir(parents=True, exist_ok=True)
     base_name = translated_image_base_name(
         source_image_name,
@@ -1048,14 +1051,13 @@ def resolve_translated_image_path(
     base_path = target_dir / base_name
     stem = base_path.stem
     suffix = base_path.suffix
-    if app_managed and base_path.exists():
-        r1_path = target_dir / f"{stem}_R1{suffix}"
-        if not r1_path.exists():
-            base_path.rename(r1_path)
-    if not base_path.exists() and not _has_revision_files(target_dir, stem, suffix):
+    if not os.path.lexists(base_path) and not _has_revision_files(target_dir, stem, suffix):
         return base_path
-    next_revision = _next_revision_number(target_dir, stem, suffix)
-    return target_dir / f"{stem}_R{next_revision}{suffix}"
+    revision = _next_revision_number(target_dir, stem, suffix)
+    # 不分大小写的磁盘上，只差大小写的名字上面数不到，但同样占着位置。
+    while os.path.lexists(path := target_dir / f"{stem}_R{revision}{suffix}"):
+        revision += 1
+    return path
 
 
 def determine_pdf_task_status(
@@ -1335,16 +1337,18 @@ def build_pdf_output_dir(
     return bilingual_writer.build_output_dir(source_root, custom_output_dir)
 
 
-def resolve_pdf_page_archive_dirs(output_dir: Path, relative_pdf: Path) -> tuple[Path, Path]:
+def resolve_pdf_page_archive_dirs(
+    output_dir: Path, relative_pdf: Path, *, separate: bool = False
+) -> tuple[Path, Path]:
     pages_root = output_dir / PDF_PAGES_ROOT
     return (
-        page_archive_dir(pages_root / SOURCE_PAGES_DIRNAME, relative_pdf),
-        page_archive_dir(pages_root / TRANSLATED_PAGES_DIRNAME, relative_pdf),
+        page_archive_dir(pages_root / SOURCE_PAGES_DIRNAME, relative_pdf, separate=separate),
+        page_archive_dir(pages_root / TRANSLATED_PAGES_DIRNAME, relative_pdf, separate=separate),
     )
 
 
-def resolve_pdf_review_candidates_dir(output_dir: Path, relative_pdf: Path) -> Path:
-    return page_archive_dir(output_dir / PDF_PAGES_ROOT / REVIEW_CANDIDATES_DIRNAME, relative_pdf)
+def resolve_pdf_review_candidates_dir(output_dir: Path, relative_pdf: Path, *, separate: bool = False) -> Path:
+    return page_archive_dir(output_dir / PDF_PAGES_ROOT / REVIEW_CANDIDATES_DIRNAME, relative_pdf, separate=separate)
 
 
 def write_pdf_manifest_and_report(
@@ -1502,6 +1506,16 @@ def _resume_manifest_files(manifest: dict[str, Any] | None) -> dict[str, dict[st
     return files
 
 
+def _resume_pages_were_shared(files: dict[str, dict[str, Any]], relative: str, archive: Path) -> bool:
+    """旧版任务里，这份有译好的页，但页图和撞名的另一份混在同一个文件夹。"""
+    path = Path(relative)
+    return (
+        path in same_stem_files(map(Path, files))
+        and not resolve_pdf_page_archive_dirs(archive, path, separate=True)[1].is_dir()
+        and any(_resume_page_is_reusable(page) for page in files[relative].get("pages") or [])
+    )
+
+
 def _resume_page_is_reusable(page: dict[str, Any]) -> bool:
     return bool(
         isinstance(page, dict)
@@ -1585,12 +1599,17 @@ def reusable_pdf_pages(
         else Path(resume_dir)
     )
     reusable: dict[str, list[ResumePageSource]] = {}
-    for relative, entry in _resume_manifest_files(manifest).items():
+    files = _resume_manifest_files(manifest)
+    same_stem = same_stem_files(Path(relative) for relative in files)
+    for relative, entry in files.items():
         page_count = _resume_int(entry.get("page_count"))
         if page_count <= 0:
             continue
         is_image = str(entry.get("source_type") or SOURCE_TYPE_PDF) == SOURCE_TYPE_IMAGE
-        source_dir, translated_dir = resolve_pdf_page_archive_dirs(resume_path, Path(relative))
+        source_dir, translated_dir = resolve_pdf_page_archive_dirs(
+            # 旧版让撞名的几份共用一个文件夹，页图互相覆盖，认不出是谁的：不去那里找，重新翻译。
+            resume_path, Path(relative), separate=Path(relative) in same_stem,
+        )
         pages: list[ResumePageSource] = []
         seen_numbers: set[int] = set()
         for page in entry.get("pages") or []:
@@ -1918,6 +1937,7 @@ class PdfImageTranslationRunner(
         self._output_name_engine = None
         self._output_name_engine_failed = False
         self._assigned_pdf_outputs: set[Path] = set()
+        self._same_stem_files: frozenset[Path] = frozenset()
         self._translated_pdf_names: dict[str, str] = {}
         # 翻译方式（Beta 分支，见 core.pdf_routes）：每份 PDF 读文件时的判断，以及
         # 「没有设置图像翻译模型」——翻译方式不是整页图像翻译时任务照样能跑，只是
@@ -3181,6 +3201,7 @@ class PdfImageTranslationRunner(
         profile_futures: dict[str, Future[str]],
     ) -> None:
         source_layout = SourceLayout([item.path for item in self._files], self._source_root)
+        self._same_stem_files = same_stem_files(source_layout.relative(item.path) for item in self._files)
         for index, item in enumerate(self._files, start=1):
             if self._stop_event.is_set():
                 remaining = [candidate.path for candidate in self._files[index - 1 :]]
@@ -3189,8 +3210,7 @@ class PdfImageTranslationRunner(
             self._file_progress.emit(item.path, "active", "prepare")
             # 根外同名的 PDF 各放进来源文件夹名的子文件夹，不互相覆盖（#288）。
             relative_pdf = source_layout.relative(item.path)
-            work_output_dir = self._process_work_dir or output_dir
-            source_copy_path = work_output_dir / relative_pdf
+            source_copy_path = self._source_copy_path(relative_pdf, output_dir)
             source_copy_path.parent.mkdir(parents=True, exist_ok=True)
             record = PdfFileRecord(
                 name=item.path.name,
@@ -3317,6 +3337,13 @@ class PdfImageTranslationRunner(
             return ""
         return kind.pages[page_index].kind
 
+    def _source_copy_path(self, relative_pdf: Path, output_dir: Path) -> Path:
+        root = self._process_work_dir or output_dir
+        if relative_pdf in self._same_stem_files:
+            # 只差大小写的两份源文件，在不分大小写的磁盘上会是同一个副本。
+            return same_name_dir(root, relative_pdf) / relative_pdf.name
+        return root / relative_pdf
+
     def _prepared_file_shell(
         self,
         item: PdfFileItem,
@@ -3330,13 +3357,14 @@ class PdfImageTranslationRunner(
         # only assembled PDFs and translated standalone images belong in the
         # user's delivery directory.
         work_output_dir = self._process_work_dir or output_dir
-        source_copy_path = work_output_dir / relative_pdf
-        record.source_copy_path = str(source_copy_path)
+        record.source_copy_path = str(self._source_copy_path(relative_pdf, output_dir))
+        separate = relative_pdf in self._same_stem_files
         source_pages_dir, translated_pages_dir = resolve_pdf_page_archive_dirs(
             work_output_dir,
             relative_pdf,
+            separate=separate,
         )
-        review_candidates_dir = resolve_pdf_review_candidates_dir(work_output_dir, relative_pdf)
+        review_candidates_dir = resolve_pdf_review_candidates_dir(work_output_dir, relative_pdf, separate=separate)
         source_pages_dir.mkdir(parents=True, exist_ok=True)
         translated_pages_dir.mkdir(parents=True, exist_ok=True)
         if self._settings.pdf.review_enabled:
@@ -3453,6 +3481,12 @@ class PdfImageTranslationRunner(
             entry = manifest_files.get(key)
             pages = reusable.get(key) or []
             if entry is None or not pages:
+                if entry is not None and _resume_pages_were_shared(manifest_files, key, resume_archive_path):
+                    self._log(
+                        "WARN",
+                        f"[{record.name}] 继续上次翻译：上次有同名文件（只差扩展名、大小写或特殊符号），页图存在同一处，"
+                        "无法确认属于哪一份，此文件将重新翻译。",
+                    )
                 continue
             previous_page_count = _resume_int(entry.get("page_count"))
             if previous_page_count != record.page_count:
@@ -4316,11 +4350,21 @@ class PdfImageTranslationRunner(
             output_suffix=source_path.suffix or ".png",
         )
         try:
-            # 和 PDF 装配同一条纪律：先写同目录的临时文件，写成功再原子替换。
+            # 和 PDF 装配同一条纪律：先写同目录的临时文件，写成功再发布。
             # 重新生成失败时，上一版译图必须原样留在磁盘上。
             with staged_output(output_path.parent, ".building") as temp_path:
                 shutil.copy2(source_path, temp_path)
-                replace_output(self._outputs, temp_path, output_path, self._output_metadata(record))
+                metadata = self._output_metadata(record)
+                if previous_output and Path(previous_output) == output_path:
+                    replace_output(self._outputs, temp_path, output_path, metadata)
+                else:
+                    # 第一次用这个名字：独占创建，名字刚被占用就换一个，绝不覆盖别的文件。
+                    if not write_translation_metadata(temp_path, metadata):
+                        logger.debug(f"[PDF] 输出不支持写入 XL_Translator 文件属性：{output_path}")
+                    while not publish_pdf_set({temp_path: output_path}, self._outputs.vouch):
+                        output_path = self._resolve_image_output_path(
+                            prepared, output_suffix=source_path.suffix or ".png",
+                        )
             with self._page_status_lock:
                 self._assembled_page_maps[str(record.source_path)] = {
                     "output_page_count": 1,
@@ -4352,28 +4396,27 @@ class PdfImageTranslationRunner(
         *,
         output_suffix: str,
     ) -> Path:
-        """图片源的交付路径只解析一次，之后每一轮都原子覆盖同一个文件名。
+        """这份图片自己的成品路径：已交付过就沿用，否则给一个没人占用的名字。
 
-        ``resolve_translated_image_path`` 是有副作用的：app 托管目录下它会先把已
-        经存在的同名文件改名成 ``_R1`` 再返回基名。事务化重生成之后，那一步会成
-        为整条链路上唯一一个「先动磁盘、再写新产物」的动作——重生成失败时回滚只
-        还原记录字段、还不回文件名，用户就会拿到一个指向已消失文件的下载入口；
-        重生成成功时被挪走的旧版又会以 ``_R1`` 的身份永久留在输出目录里，交付文
-        件名还每重生成一次漂一级。所以这里跟 PDF 变体对齐：准备好的那份路径缓存
-        在 ``prepared`` 上，重生成直接复用，只有模型换了输出格式时才换后缀。
+        只有记录里登记的那份才算自己的。模型换了输出格式时名字主干不变，但换后缀后的
+        名字可能是同批另一份的成品（``plan.png`` 和 ``plan.jpg``），被占用就另起一个。
         """
-        cached = prepared.translated_image_path
+        own = prepared.record.translated_image_path
+        if own and Path(own).suffix.lower() == output_suffix.lower():
+            prepared.translated_image_path = Path(own)
+            return Path(own)
+        cached = Path(own) if own else prepared.translated_image_path
         if cached is not None:
             if cached.suffix.lower() != output_suffix.lower():
                 cached = cached.with_name(f"{cached.stem}{output_suffix}")
+            if not os.path.lexists(cached):
                 prepared.translated_image_path = cached
-            return cached
+                return cached
         resolved = resolve_translated_image_path(
             prepared.final_output_dir / Path(prepared.relative_pdf).parent,
             prepared.record.name,
             self._settings.pdf.target_lang,
             self._settings,
-            app_managed=prepared.app_managed,
             output_suffix=output_suffix,
         )
         prepared.translated_image_path = resolved
