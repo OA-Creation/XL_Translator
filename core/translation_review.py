@@ -33,7 +33,6 @@ from __future__ import annotations
 import json
 import math
 import re
-import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -51,6 +50,7 @@ from core.api_scheduler import (
     API_REQUEST_CATEGORY_RECOVERY,
     ApiSchedulerAcquireCancelled,
 )
+from core.translation_filter import is_kept_as_is as is_kept_as_is
 from engines.base_engine import engine_supports_chat, strip_markdown_json
 
 VERDICT_EQUIVALENT = "equivalent"
@@ -159,18 +159,6 @@ def objection_text(reason: str, problems: Sequence[ReviewProblem] = ()) -> str:
         if line and line not in parts:
             parts.append(line)
     return "；".join(parts)
-
-
-def is_kept_as_is(source: str, translation: str) -> bool:
-    """译文就是原文：只差大小写、空白、标点（「xyz,」还回「xyz，」也算）。"""
-
-    def letters(text: str) -> str:
-        return "".join(ch for ch in unicodedata.normalize("NFKC", str(text or "")).casefold() if ch.isalnum())
-
-    source_letters = letters(source)
-    if source_letters:
-        return source_letters == letters(translation)
-    return str(source or "").strip() == str(translation or "").strip() != ""
 
 
 #: 原样还回的一段话，复查判「意思一致」时，重译一次用的意见（反馈 #34：参考文献被拆开的后半条

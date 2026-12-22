@@ -5,16 +5,18 @@ from __future__ import annotations
 import json
 import re
 import threading
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from core import tm_manager
 from core.context_pack import ContextEngine, ContextPack
 from core.document_profile import request_document_profile
-from core.engine_dispatcher import _retranslate_one, _ReviewContext
+from core.engine_dispatcher import TranslationBatchRunStats, _retranslate_one, _ReviewContext, translate_texts
 from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, TASK_TARGET_LANGUAGE_CHECK, is_enabled
 from core.language_preflight import preflight_file_source_languages
 from core.text_translation_service import TextTranslationService
 from core.translation_core import resume_ledger
+from core.translation_core.rules_page import deterministic_qa as page_deterministic_qa
 from core.translation_core.rules_qa import self_heal_deterministic_qa
 from core.user_rules.model import (
     KIND_PROTECT,
@@ -877,3 +879,165 @@ def test_known_translation_of_a_header_is_kept_and_masked() -> None:
         deactivate(token)
     assert "客户：…（已定译文：Client : …）" in block
     assert "张三丰" not in block
+
+
+# ── 受保护标记换顺序：只有上一稿是原文、或没带上一稿时才允许，而且要标需复核 ──
+
+_PAY = "ALPHA向BRAVO付款 2 mm x 3 mm"
+
+
+def _parties() -> RuleSession:
+    rule = Rule(name="parties", kind=KIND_PROTECT, match=Match(MODE_REGEX, "ALPHA|BRAVO"))
+    return RuleSession.build([Pack(name="test", rules=[rule])], target_lang="en", surface="pdf")
+
+
+def _heal(source: str, draft: str, reply: str, rules: RuleSession):
+    engine = _RecordingEngine(reply)
+    result = self_heal_deterministic_qa(
+        {source: draft}, target_lang="en", source_lang="zh", engine=engine, max_attempts=1, user_rules=rules
+    )
+    return result, engine
+
+
+class _ReviewedEngine(_RecordingEngine):
+    """先答 ``replies[0]``，之后依次；复查员按 ``verdicts`` 依次判。"""
+
+    def __init__(self, replies: list[str], verdicts: list[str]) -> None:
+        super().__init__()
+        self.replies = replies
+        self.verdicts = verdicts
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        self.response = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        return super().translate_batch(texts, target_lang, system_prompt, source_lang)
+
+    def chat(self, _system, user):
+        verdict = self.verdicts.pop(0) if len(self.verdicts) > 1 else self.verdicts[0]
+        return json.dumps({"results": [
+            {"id": item["id"], "verdict": verdict, "reason": "wrong"} for item in json.loads(user)["items"]
+        ]})
+
+
+def _translate_reviewed(source: str, replies: list[str], verdicts: list[str], rounds: int = 1):
+    engine = _ReviewedEngine(replies, verdicts)
+    stats = TranslationBatchRunStats()
+    results = translate_texts(
+        [source], engine, "en", "SYSTEM", 10, 1, stats=stats, item_retries=rounds, user_rules=_parties()
+    )
+    return results, stats, engine
+
+
+def test_echoed_source_then_reordered_reply_is_accepted_and_marked_for_review() -> None:
+    results, stats, engine = _translate_reviewed(
+        "ALPHA向BRAVO付款", ["⟦R1⟧向⟦R2⟧付款", "⟦R2⟧ is paid by ⟦R1⟧"], ["not_equivalent"]
+    )
+    # 好译文照样写进文件（不恢复成原文），同时标需复核、不进记忆库。
+    assert results == {"ALPHA向BRAVO付款": "BRAVO is paid by ALPHA"}
+    assert "【重译要求】" in engine.calls[-1][1]
+    assert set(stats.review_drafts) == set(results)
+    assert not stats.quality_reset_reasons
+
+
+def test_same_order_reply_after_an_echo_is_accepted_without_a_mark() -> None:
+    results, stats, _engine = _translate_reviewed(
+        "ALPHA向BRAVO付款", ["⟦R1⟧向⟦R2⟧付款", "⟦R1⟧ pays ⟦R2⟧"], ["not_equivalent"]
+    )
+    assert results == {"ALPHA向BRAVO付款": "ALPHA pays BRAVO"}
+    assert not stats.review_drafts and not stats.quality_reset_reasons
+
+
+def test_two_names_swapped_after_an_echo_are_marked_for_review() -> None:
+    # 程序分不清「正常调语序」和「两个名字写反」：都写入译文并标需复核。
+    results, stats, _engine = _translate_reviewed(
+        "ALPHA向BRAVO付款", ["⟦R1⟧向⟦R2⟧付款", "⟦R2⟧ pays ⟦R1⟧"], ["not_equivalent"]
+    )
+    assert results == {"ALPHA向BRAVO付款": "BRAVO pays ALPHA"}
+    assert set(stats.review_drafts) == set(results)
+
+
+def test_review_mark_survives_a_later_partial_revision() -> None:
+    results, stats, engine = _translate_reviewed(
+        "ALPHA向BRAVO付款共3笔",
+        ["⟦R1⟧向⟦R2⟧付款共3笔", "⟦R2⟧ pays ⟦R1⟧", "⟦R2⟧ pays ⟦R1⟧ in 3 parts"],
+        ["not_equivalent"],
+        rounds=2,
+    )
+    assert "【改稿要求】" in engine.calls[-1][1]
+    assert results == {"ALPHA向BRAVO付款共3笔": "BRAVO pays ALPHA in 3 parts"}
+    assert set(stats.review_drafts) == set(results)
+
+
+def test_reversed_draft_is_not_corrected_by_a_partial_revision_but_is_marked() -> None:
+    # 上一稿把付款方、收款方写反了：改稿不许换顺序，所以改正稿被退回，写入上一稿并标需复核。
+    results, stats, engine = _translate_reviewed(
+        "ALPHA向BRAVO付款共3笔", ["⟦R2⟧ pays ⟦R1⟧", "⟦R1⟧ pays ⟦R2⟧ in 3 parts"], ["not_equivalent"]
+    )
+    assert "【改稿要求】" in engine.calls[-1][1]
+    assert results == {"ALPHA向BRAVO付款共3笔": "BRAVO pays ALPHA"}
+    assert set(stats.review_drafts) == set(results)
+
+
+def test_echo_retry_still_needs_every_marker_exactly_once() -> None:
+    for reply in ("⟦R2⟧ is paid", "⟦R2⟧ is paid by ⟦R1⟧ and ⟦R1⟧", "⟦R2⟧ is paid by ⟦R1⟧ and ⟦R3⟧"):
+        engine = _RecordingEngine(reply)
+        source = "ALPHA向BRAVO付款"
+        assert _retranslate(_parties(), engine, source, source, "still Chinese") is None
+        echo, _ = _heal(_PAY, _PAY.replace("3 mm", "4 mm"), reply + " 2 mm x 3 mm", _parties())
+        fresh, _ = _heal(_PAY, "BRAVO and BRAVO 2 mm x 2 mm", reply + " 2 mm x 3 mm", _parties())
+        assert echo.fixed == {} and fresh.fixed == {}
+        assert _PAY in echo.flagged and _PAY in fresh.flagged
+
+
+def test_partial_revision_keeps_the_order_of_the_markers_the_draft_still_has() -> None:
+    # 上一稿丢了一个名字，也是改稿：剩下的名字不能换顺序。
+    rules = _protect("ALPHA|BRAVO|CARGO", mode=MODE_REGEX)
+    source = "ALPHA向BRAVO付款，CARGO收货 2 mm x 3 mm"
+    draft = "ALPHA pays BRAVO 2 mm x 2 mm"
+    for reply, accepted in (
+        ("⟦R2⟧ pays ⟦R1⟧, ⟦R3⟧ receives 2 mm x 3 mm", False),
+        ("⟦R3⟧ receives, ⟦R1⟧ pays ⟦R2⟧ 2 mm x 3 mm", True),
+    ):
+        healed, _ = _heal(source, draft, reply, rules)
+        assert bool(healed.fixed) is accepted
+        revised = _retranslate(rules, _RecordingEngine(reply), source, draft, "one party is missing")
+        assert (revised is not None) is accepted
+
+
+def test_qa_reordered_full_retranslation_is_fixed_and_marked_for_review() -> None:
+    # 「BRAVO」多出一处，上一稿不能送：没带上一稿，允许换顺序。
+    result, engine = _heal(
+        _PAY, "BRAVO and BRAVO 2 mm x 2 mm", "⟦R2⟧ is paid by ⟦R1⟧ 2 mm x 3 mm", _parties()
+    )
+    assert "上一版译文：" not in engine.calls[0][1]
+    assert result.fixed == {_PAY: "BRAVO is paid by ALPHA 2 mm x 3 mm"}
+    assert _PAY in result.flagged and _PAY in result.flagged_issues
+
+    same, _ = _heal(_PAY, "BRAVO and BRAVO 2 mm x 2 mm", "⟦R1⟧ pays ⟦R2⟧ 2 mm x 3 mm", _parties())
+    assert same.fixed and not same.flagged
+
+
+def test_qa_echoed_source_then_reordered_reply_is_fixed_and_marked_for_review() -> None:
+    source = "ALPHA向BRAVO付款（2 mm）"
+    result, _ = _heal(source, "ALPHA向BRAVO付款（2 mm", "⟦R2⟧ is paid by ⟦R1⟧ (2 mm)", _parties())
+    assert result.fixed == {source: "BRAVO is paid by ALPHA (2 mm)"}
+    assert source in result.flagged
+
+
+def test_pdf_page_writes_a_reordered_qa_translation_and_lists_it_for_review() -> None:
+    row = {
+        "source_text": _PAY, "model_input": _PAY, "translation": "BRAVO and BRAVO 2 mm x 2 mm",
+        "translation_source": "model", "decision": "write", "decision_reason": "model_translation",
+    }
+    job = SimpleNamespace(
+        to_model=[row], target_lang="en", source_lang="zh", strong_retry=None, prompt="SYSTEM", log=None,
+        translate=lambda texts, _prompt: {texts[0]: "⟦R2⟧ is paid by ⟦R1⟧ 2 mm x 3 mm"},
+        fmt=SimpleNamespace(clean_text=str, norm_text=str),
+    )
+    token = activate(_parties())
+    try:
+        page_deterministic_qa(job)
+    finally:
+        deactivate(token)
+    assert row["translation"] == "BRAVO is paid by ALPHA 2 mm x 3 mm"
+    assert row["decision"] == "write"
+    assert row["key_info_review"]

@@ -71,6 +71,9 @@ ISSUE_EXEMPT: dict[str, str] = {
     "weak_ocr_number": EXEMPT_NUMBERS,
 }
 
+#: 重译时受保护片段换了先后：可能是正常调语序，也可能是两个名字写反，程序分不清，交给人看。
+REASON_REORDERED = "受保护片段的先后顺序和原文不同，请核对有没有互换（例如付款方和收款方）"
+
 PROTECT_HINT = "文本中形如 ⟦R1⟧ 的标记是必须原样保留的片段，请把标记原样留在译文中对应的位置，不要翻译、删除或改动。"
 
 KEEP_LIST_HINT = "下列片段必须原样保留在译文中，不要翻译、删除或改动：{0}"
@@ -614,6 +617,21 @@ class RuleSession:
         return rows
 
 
+def marker_order(text: str) -> list[int]:
+    """文字里 ⟦Rn⟧ 的编号，按出现先后。"""
+    return [int(match.group(1)) for match in TOKEN_RE.finditer(text)]
+
+
+def keeps_marker_order(reply: str, expected: Sequence[int]) -> bool:
+    """改稿不许换顺序：上一稿里有的标记（``expected``），在回答里先后不变；上一稿丢了的可以补在任何位置。"""
+    return [number for number in marker_order(reply) if number in expected] == list(expected)
+
+
+def markers_moved(reply: str, fragments: Sequence[str]) -> bool:
+    """换回之后片段的先后和原文不同（内容一样的片段互换不算）。``reply`` 的标记须已核对齐全。"""
+    return [fragments[number - 1] for number in marker_order(reply)] != list(fragments)
+
+
 class RuleEngine:
     """包住翻译引擎：每批送出前遮住受保护片段、按命中附加要求，译后换回。放在最外层，看到的是原文。"""
 
@@ -664,6 +682,7 @@ class RuleEngine:
         value: str,
         back: dict[str, tuple[str, list[str]]],
         expected_marker_order: Sequence[int] | None = None,
+        moved: set[str] | None = None,
     ) -> tuple[str, str | None]:
         """(原文, 换回后的译文)；受保护片段没原样回来时译文为 None。"""
         original, fragments = back.get(masked, (masked, []))
@@ -672,14 +691,14 @@ class RuleEngine:
                 logger.debug("我的规则：译文里出现了原文没有的标记，这一条重发")
                 return original, None
             return original, value
-        if expected_marker_order is not None:
-            found = [int(match.group(1)) for match in TOKEN_RE.finditer(str(value or ""))]
-            if found != list(expected_marker_order):
-                logger.debug("我的规则：复查重译改动了受保护片段的顺序，这一条保留原稿")
-                return original, None
+        if expected_marker_order is not None and not keeps_marker_order(str(value or ""), expected_marker_order):
+            logger.debug("我的规则：复查重译改动了受保护片段的顺序，这一条保留原稿")
+            return original, None
         restored = self.session.unmask(str(value or ""), fragments)
         if restored is None:
             logger.debug("我的规则：受保护片段没有原样回来，这一条重发")
+        elif moved is not None and markers_moved(str(value or ""), fragments):
+            moved.add(original)
         return original, restored
 
     def translate_batch(
@@ -690,13 +709,15 @@ class RuleEngine:
         source_lang="zh",
         *,
         expected_marker_order: Mapping[str, Sequence[int]] | None = None,
+        moved: set[str] | None = None,
     ):
+        """``expected_marker_order``：改稿时各条上一稿的标记顺序，换了的不收。``moved``：片段先后和原文不同的原文记进去。"""
         sent, back, prompt = self._send(list(texts), system_prompt)
         partial = self.inner.translate_batch(sent, target_lang, prompt, source_lang=source_lang)
         out: dict[str, str] = {}
         for masked, value in dict(partial or {}).items():
             expected = expected_marker_order.get(masked) if expected_marker_order is not None else None
-            original, restored = self._restore(masked, value, back, expected)
+            original, restored = self._restore(masked, value, back, expected, moved)
             if restored is not None:
                 # 没原样回来的不交：这一条当作没译出，交给原有的单条重发；最后仍不行的按未译处理。
                 out[original] = restored

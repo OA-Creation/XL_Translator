@@ -28,7 +28,7 @@ from typing import Any
 from loguru import logger
 
 from core.strong_retry import is_final_round
-from core.translation_filter import missing_number_tokens
+from core.translation_filter import is_kept_as_is, missing_number_tokens
 from core.translation_core.qa_checks import (
     CODE_CLAUSE_NUMBER as CODE_CLAUSE_NUMBER,
     CODE_UNBALANCED_BRACKETS as CODE_UNBALANCED_BRACKETS,
@@ -40,10 +40,18 @@ from core.translation_core.qa_checks import (
     check_text,
     qa_problem_summary as qa_problem_summary,
 )
-from core.user_rules.session import PROTECT_HINT, RuleSession
+from core.user_rules.session import (
+    PROTECT_HINT,
+    REASON_REORDERED,
+    RuleSession,
+    keeps_marker_order,
+    marker_order,
+    markers_moved,
+)
 from core.user_rules.session import current as current_rules
 
 CODE_NUMERIC_DECIMAL = "numeric_decimal_mismatch"
+CODE_PROTECTED_REORDERED = "protected_reordered"
 
 # ── 1. 数字与小数点守恒 ────────────────────────────────────────────────────────
 
@@ -162,7 +170,8 @@ class QaSelfHealResult:
 
     #: 自愈成功的 {原文: 修正后的译文}
     fixed: dict[str, str] = field(default_factory=dict)
-    #: 自愈后仍未通过的 {原文: 具体差异说明}（交由调用方标「需复核」）
+    #: 自愈后仍未通过的 {原文: 具体差异说明}（交由调用方标「需复核」）。
+    #: 同时在 ``fixed`` 里的：译文照用，只是受保护片段换了先后，也标「需复核」。
     flagged: dict[str, str] = field(default_factory=dict)
     #: 自愈后仍未通过的原始问题列表 {原文: [QaIssue, ...]}
     flagged_issues: dict[str, list[QaIssue]] = field(default_factory=dict)
@@ -241,6 +250,7 @@ def self_heal_deterministic_qa(
         healed = False
         candidate = current_tr
         remaining = current_issues
+        moved = False  # 手上这一稿的受保护片段先后和原文不同，而且是从头重译时换的
 
         if can_retry and not (should_stop is not None and should_stop()):
             masked_source, source_fragments = (
@@ -290,8 +300,9 @@ def self_heal_deterministic_qa(
                     source_text: str = source,
                     request_source: str = masked_source,
                     source_markers: list[str] = source_fragments,
-                    previous_text: str = previous or "",
+                    previous_text: str | None = previous,
                 ) -> str | None:
+                    nonlocal moved
                     if request_engine is not None:
                         out = request_engine.translate_batch(
                             [request_source], target_lang, correction_prompt, source_lang=source_lang
@@ -305,17 +316,15 @@ def self_heal_deterministic_qa(
                     if rules is not None and not source_markers and re.search(r"⟦R\d+⟧", response):
                         return None
                     if rules is not None and source_markers:
-                        expected_markers = [
-                            int(match.group(1)) for match in re.finditer(r"⟦R(\d+)⟧", previous_text)
-                        ]
-                        if sorted(expected_markers) == list(range(1, len(source_markers) + 1)):
-                            returned_markers = [
-                                int(match.group(1)) for match in re.finditer(r"⟦R(\d+)⟧", response)
-                            ]
-                            if returned_markers != expected_markers:
-                                logger.debug("[QA 自愈] 受保护片段的顺序发生变化，保留原稿并标需复核")
-                                return None
-                        response = rules.unmask(response, source_markers) or ""
+                        # 改稿不许换标记顺序；没带上一稿、或上一稿就是原文时可以（译文常要调语序）。
+                        revising = previous_text is not None and not is_kept_as_is(request_source, previous_text)
+                        if revising and not keeps_marker_order(response, marker_order(previous_text or "")):
+                            logger.debug("[QA 自愈] 受保护片段的顺序发生变化，保留原稿并标需复核")
+                            return None
+                        restored = rules.unmask(response, source_markers)
+                        if restored and not revising:
+                            moved = markers_moved(response, source_markers)
+                        response = restored or ""
                     return response or None
 
                 # 至少 2 轮时的最后一轮换强模型（core.strong_retry）；只有 1 轮时不换模型
@@ -355,6 +364,12 @@ def self_heal_deterministic_qa(
                 if not new_issues:
                     result.fixed[source] = reply
                     healed = True
+                    if moved:
+                        # 译文照用（多半只是正常调语序），但两个名字写反程序看不出来：同时标需复核。
+                        result.flagged[source] = REASON_REORDERED
+                        result.flagged_issues[source] = [
+                            QaIssue(CODE_PROTECTED_REORDERED, REASON_REORDERED, "")
+                        ]
                     break
                 candidate = reply
                 remaining = new_issues
@@ -366,6 +381,6 @@ def self_heal_deterministic_qa(
     if log is not None:
         if result.fixed:
             log("INFO", f"确定性质量校验：自动修正 {len(result.fixed)} 处数字、单位、括号或条款编号异常")
-        if result.flagged:
-            log("WARN", f"确定性质量校验：有 {len(result.flagged)} 处数字、单位、括号或条款编号与原文对不上，已标记需复核")
+        if failed := len(result.flagged.keys() - result.fixed.keys()):
+            log("WARN", f"确定性质量校验：有 {failed} 处数字、单位、括号或条款编号与原文对不上，已标记需复核")
     return result
