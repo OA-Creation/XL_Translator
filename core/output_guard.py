@@ -146,6 +146,10 @@ class DeliveredOutputs:
                     shutil.copy2(path, copy)
                     held = Content.at(info, content_digest(copy))
                     complete = bool(held.digest) and Content.of(path) == held
+                except FileNotFoundError as exc:
+                    logger.debug(f"[PDF] 留备份时成品被移走，重新核对：{path.name}：{exc!r}")
+                    copy.unlink(missing_ok=True)
+                    continue
                 except OSError:
                     copy.unlink(missing_ok=True)
                     raise

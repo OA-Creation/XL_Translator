@@ -646,6 +646,55 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         guard = DeliveredOutputs(store.delivered_path("marked"))
         self.assertEqual([guard.keep(path) for path in outputs], [None] * 3)
 
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_temporary_copy_that_stays_in_use_does_not_fail_a_finished_rewrite(self) -> None:
+        _runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="in-use", compressed=False)
+        ledger = store.load_ledger("in-use")
+        assert ledger is not None
+        fkey, row = _find_row(ledger, "Plan de toiture")
+        store.save_edits("in-use", {fkey: {row["key"]: "屋面图甲"}})
+        unlink, refused = os.unlink, []
+
+        def in_use(path, *args, **kwargs):
+            if str(path).endswith(".base.pdf"):
+                refused.append(path)
+                raise PermissionError(13, "in use")
+            unlink(path, *args, **kwargs)
+
+        with patch.object(os, "unlink", in_use):
+            outcome = pdf_rewrite.rewrite("in-use")
+        self.assertGreaterEqual(len(refused), 2)
+        self.assertEqual(outcome.changed_count, 1)
+        self.assertIn("屋面图甲", _page_text(Path(prepared.record.translated_pdf_path), 0))
+        self.assertFalse(any(store.load_edits("in-use").values()))
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_failure_after_the_output_was_replaced_is_not_reported_as_unchanged(self) -> None:
+        from core.formats.pdf.pdf_models import PdfPageActionError
+
+        failures = {"record": (store, "update_ledger"), "edits": (store, "save_edits"),
+                    "pages": (pdf_rewrite, "_sync_live_runner")}
+        for name, (module, function) in failures.items():
+            with self.subTest(name):
+                runner, prepared, _source, _out = self._run_mixed_pdf_task(
+                    task_id=name, name=f"{name}.pdf", compressed=False)
+                manager = SimpleNamespace(live_pdf_runner=lambda _task_id, runner=runner: runner)
+                output = Path(prepared.record.translated_pdf_path)
+                ledger = store.load_ledger(name)
+                assert ledger is not None
+                fkey, row = _find_row(ledger, "Plan de toiture")
+                store.save_edits(name, {fkey: {row["key"]: "屋面图甲"}})
+                with (patch.object(module, function, side_effect=OSError(28, "full")),
+                      self.assertRaisesRegex(RewriteError, f"译文已写回：{output.name}")):
+                    pdf_rewrite.rewrite(name, task_manager=manager)
+                self.assertIn("屋面图甲", _page_text(output, 0))
+                # The page copy may still hold the old text, so it must not be used to rebuild the output.
+                with self.assertRaisesRegex(PdfPageActionError, "没有做完"):
+                    runner.rerun_page(relative_path=prepared.record.relative_path, page_number=2)
+                if name == "record":  # nothing is lost: the edit is still there and can be written again
+                    self.assertTrue(any(store.load_edits(name).values()))
+                    self.assertEqual(pdf_rewrite.rewrite(name, task_manager=manager).changed_count, 1)
+
     def test_the_base_of_a_rewrite_is_what_was_read_not_what_is_there_afterwards(self) -> None:
         existing, page, staged = (self.root / name for name in ("existing.pdf", "page.pdf", "staged.pdf"))
         for path in (existing, page):

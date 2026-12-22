@@ -451,3 +451,30 @@ def test_a_file_that_is_swapped_while_it_is_checked_is_checked_again(tmp_path, m
     assert outputs.keep(target) is not None
     monkeypatch.undo()
     assert copies(target) == [b"new version"]
+
+
+@pytest.mark.parametrize("moment", ["before copying", "after copying"])
+def test_a_file_that_is_swapped_while_it_is_copied_is_copied_again(tmp_path, monkeypatch, moment):
+    outputs, target, copy2 = DeliveredOutputs(), tmp_path / "a.pdf", output_guard.shutil.copy2
+    put(target, b"edit")
+    swapped, is_file = [], Path.is_file
+
+    def copy_and_move_away(source, copy):
+        if swapped:
+            return copy2(source, copy)
+        if moment == "after copying":
+            copy2(source, copy)
+        swapped.append(target.rename(tmp_path / "away"))
+        if moment == "before copying":
+            copy2(source, copy)
+
+    def put_in_place(path):
+        if path == target and swapped and not is_file(path):
+            target.write_bytes(b"new version")
+        return is_file(path)
+
+    monkeypatch.setattr(output_guard.shutil, "copy2", copy_and_move_away)
+    monkeypatch.setattr(Path, "is_file", put_in_place)
+    assert outputs.keep(target) is not None
+    monkeypatch.undo()
+    assert copies(target) == [b"new version"]

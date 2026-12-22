@@ -1654,12 +1654,24 @@ def rewrite(
 
     try:
         with lock_cm as live_runner:
-            return _rewrite_locked(
-                task_id,
-                task_manager=task_manager,
-                live_runner=live_runner,
-                stop_requested=stop_requested,
-            )
+            committed: list[str] = []
+            try:
+                return _rewrite_locked(
+                    task_id,
+                    task_manager=task_manager,
+                    live_runner=live_runner,
+                    stop_requested=stop_requested,
+                    committed=committed,
+                )
+            except Exception as exc:
+                if not committed:
+                    raise
+                # 成品已经换成新的，不能再说「没有改动」；过程目录里的旧单页也不能再拿来重装。
+                logger.opt(exception=exc).warning(f"[复核译文] 译文已写回，收尾没做完：{exc!r}")
+                _block_page_reruns(live_runner)
+                raise RewriteError(
+                    f"译文已写回：{'、'.join(committed)}，但修改记录或任务详情没能全部更新。"
+                    "请检查磁盘空间和文件夹权限；列表里还有没写回的修改时，可以再写回一次。") from exc
     except RewriteError:
         raise
     except Exception as exc:
@@ -1669,9 +1681,20 @@ def rewrite(
         raise
 
 
+def _block_page_reruns(runner: Any | None) -> None:
+    """重开后的状态在写成品之前已经作废，这里只管还在内存里的任务。"""
+    if runner is None:
+        return
+    names = {prepared.record.relative_path for prepared in getattr(runner, "_prepared_files", None) or ()}
+    runner._busy_files = getattr(runner, "_busy_files", frozenset()) | names
+    if getattr(runner, "_save_run_state", None):
+        runner._save_run_state()
+
+
 def _rewrite_locked(
     task_id: str,
     *,
+    committed: list[str],
     task_manager: Any | None,
     live_runner: Any | None,
     stop_requested: Callable[[], bool] | None,
@@ -1710,7 +1733,7 @@ def _rewrite_locked(
     warnings: list[dict[str, Any]] = []
     written_names: list[str] = []
 
-    with tempfile.TemporaryDirectory(prefix="xl-pdf-review-rewrite-") as tmp_root_str:
+    with tempfile.TemporaryDirectory(prefix="xl-pdf-review-rewrite-", ignore_cleanup_errors=True) as tmp_root_str:
         tmp_root = Path(tmp_root_str)
         staged_commits: list[_StagedCommit] = []
 
@@ -1845,6 +1868,7 @@ def _rewrite_locked(
                 if isinstance(exc, OSError):
                     raise RewriteError("输出文件可能在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
                 raise
+            committed.extend(written_names)
             _refresh_bilingual_outputs(staged_commits, replay_files, outputs, replay)
 
         # ── 更新台账、记忆库、历史与 Runner（必须在临时目录清理前，因需同步单页 PDF 副本）──
