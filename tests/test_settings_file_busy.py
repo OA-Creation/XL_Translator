@@ -6,6 +6,7 @@ import json
 import os
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -29,6 +30,7 @@ class BusyFileTests(IsolatedAppDataTestCase):
         sink = logger.add(self.logs.append, level="DEBUG")
         self.addCleanup(logger.remove, sink)
         self.waits: list[float] = []
+        self.addCleanup(busy_files._read_gave_up.clear)
         for name, value in (("_is_windows", lambda: True), ("_sleep", self.waits.append)):
             patcher = patch.object(busy_files, name, value)
             patcher.start()
@@ -120,6 +122,87 @@ class BusyFileTests(IsolatedAppDataTestCase):
             self.assertEqual(load_keys(), {"deepseek": "sk-old"})
             self.assertEqual(load_settings().custom_prompt, "mine")
         self.assertEqual(seen, ["keys.json", "settings.json"])
+
+    def _unreadable(self, name: str):
+        path_type = type(settings_module.KEYS_PATH)
+        real = path_type.read_bytes
+
+        def read_bytes(path):
+            if path.name == name:
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return real(path)
+
+        return patch.object(path_type, "read_bytes", read_bytes)
+
+    def test_a_page_that_reads_a_blocked_file_many_times_waits_once(self) -> None:
+        client = TestClient(create_app(), raise_server_exceptions=False)
+        full_wait = sum(busy_files._RETRY_DELAYS)
+        for name in ("keys.json", "settings.json"):
+            with self.subTest(name), self._unreadable(name):
+                self.waits.clear()
+                self.assertEqual(client.get("/api/models/roles").status_code, 200)
+                self.assertAlmostEqual(sum(self.waits), full_wait)
+        with self._unreadable("keys.json"):
+            self.waits.clear()
+            response = client.put("/api/keys/deepseek", json={"api_key": SECRET})
+            self.assertEqual(response.status_code, 409)
+            self.assertLessEqual(sum(self.waits), 2 * full_wait + 0.01)
+        # Free again: the very next read sees the keys, not an empty file.
+        self.assertEqual(load_keys(), {"deepseek": "sk-old"})
+
+    def test_after_a_while_a_blocked_file_is_waited_for_again(self) -> None:
+        now = [100.0]
+        with patch.object(busy_files, "time", SimpleNamespace(monotonic=lambda: now[0])), self._unreadable("keys.json"):
+            for moment, waits in ((100.0, 5), (104.0, 0), (105.5, 5)):
+                now[0] = moment
+                self.waits.clear()
+                self.assertEqual(load_keys(), {})
+                self.assertEqual(len(self.waits), waits, moment)
+
+    def _refuse_unlink(self, name: str, times: int):
+        path_type, left = type(settings_module.KEYS_PATH), [times]
+        real = path_type.unlink
+
+        def unlink(path, missing_ok=False):
+            if path.name == name and left[0]:
+                left[0] -= 1
+                raise PermissionError(errno.EACCES, "Access is denied")
+            real(path, missing_ok=missing_ok)
+
+        return patch.object(path_type, "unlink", unlink)
+
+    def test_a_rolled_back_import_leaves_no_wrong_origin_marks(self) -> None:
+        for missing in ("key_origins.json", "settings.json"):
+            with self.subTest(missing):
+                (self.app_data_dir / missing).unlink(missing_ok=True)
+                settings = settings_module.AppSettings(custom_prompt="imported")
+                with self._busy("keys.json"), self._refuse_unlink(missing, 1), self.assertRaises(DataFileBusyError):
+                    save_settings(settings, imported_key_updates={"deepseek": SECRET})
+                self.assertFalse((self.app_data_dir / missing).exists())
+                self.assertEqual(settings_module.load_imported_key_scopes(), set())
+                self._assert_no_leftovers()
+
+    def test_an_import_that_cannot_be_undone_says_so(self) -> None:
+        settings = load_settings()
+        settings.custom_prompt = "imported"
+        real, settings_writes = os.replace, []
+
+        def replace(source, target):
+            name = os.path.basename(target)
+            settings_writes.extend([name] if name == "settings.json" else [])
+            if name == "keys.json" or len(settings_writes) > 1:
+                raise PermissionError(errno.EACCES, "Access is denied")
+            real(source, target)
+
+        before = settings_module.SETTINGS_PATH.read_bytes()
+        with patch("core.busy_files.os.replace", side_effect=replace), self.assertRaises(DataFileBusyError) as caught:
+            save_settings(settings, imported_key_updates={"deepseek": SECRET})
+        self.assertIn("没能完全撤回", str(caught.exception))
+        self.assertEqual([p.read_bytes() for p in self.app_data_dir.glob("*.rollback")], [before])
+        with self._busy("keys.json"), self._refuse_unlink("key_origins.json", 99):
+            with self.assertRaises(DataFileBusyError) as caught:
+                save_settings(load_settings(), imported_key_updates={"deepseek": SECRET})
+        self.assertIn("没能完全撤回", str(caught.exception))
 
     def test_the_page_gets_a_sentence_instead_of_a_500(self) -> None:
         client = TestClient(create_app(), raise_server_exceptions=False)

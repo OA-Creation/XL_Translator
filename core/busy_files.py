@@ -15,6 +15,9 @@ from typing import TypeVar
 from loguru import logger
 
 _RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8)
+# 一次请求会把同一份文件读几十遍。等满一次仍读不了，之后这几秒里的读取只试一次、不再重等。
+_READ_GAVE_UP_SECONDS = 5.0
+_read_gave_up: dict[str, float] = {}
 T = TypeVar("T")
 
 
@@ -35,6 +38,27 @@ def retry_while_busy(action: Callable[[], T], name: str) -> T:
             logger.debug(f"[文件占用] {name} 正被占用，稍后重试：{type(exc).__name__}")
             _sleep(delay)
     return action()
+
+
+def read_file(path: Path, *, patient: bool = False) -> bytes:
+    """读文件，被占用时重试；读不了时照样抛错，绝不当成空文件。
+
+    刚等满过一次还读不了的文件，几秒内只试一次。每次都真的去读，所以一放开就能读到。
+    ``patient``：保存前的读取，总是等满，免得因为别处刚读失败就拒绝保存。
+    """
+    key = str(path)
+    gave_up = _read_gave_up.get(key)
+    try:
+        if not patient and gave_up is not None and time.monotonic() - gave_up < _READ_GAVE_UP_SECONDS:
+            content = path.read_bytes()
+        else:
+            content = retry_while_busy(path.read_bytes, path.name)
+    except PermissionError:
+        if patient or gave_up is None or time.monotonic() - gave_up >= _READ_GAVE_UP_SECONDS:
+            _read_gave_up[key] = time.monotonic()
+        raise
+    _read_gave_up.pop(key, None)
+    return content
 
 
 def replace_file(source: Path, target: Path) -> None:

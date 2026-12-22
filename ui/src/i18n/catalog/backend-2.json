@@ -1526,5 +1526,13 @@
   "API 密钥的来源记录没能保存：文件正被其他程序占用，或没有写入权限。请稍后再操作一次。": {
     "en": "The record of where your API keys came from could not be saved: the file is in use by another program or is not writable. Please repeat the action shortly.",
     "fr": "L'enregistrement de l'origine de vos clés API n'a pas pu être sauvegardé : le fichier est utilisé par un autre programme ou n'est pas accessible en écriture. Recommencez l'opération dans un instant."
+  },
+  "导入没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。请检查模型设置和密钥后重新导入。": {
+    "en": "The import did not finish and could not be fully undone: a file is in use by another program or is not writable. Check your model settings and keys, then import again.",
+    "fr": "L'importation n'a pas abouti et n'a pas pu être entièrement annulée : un fichier est utilisé par un autre programme ou n'est pas accessible en écriture. Vérifiez les paramètres des modèles et les clés, puis importez à nouveau."
+  },
+  "导入没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。导入前的文件保留在数据文件夹里，文件名以 .rollback 结尾。请检查模型设置和密钥。": {
+    "en": "The import did not finish and could not be fully undone: a file is in use by another program or is not writable. The file from before the import is kept in the data folder; its name ends in .rollback. Check your model settings and keys.",
+    "fr": "L'importation n'a pas abouti et n'a pas pu être entièrement annulée : un fichier est utilisé par un autre programme ou n'est pas accessible en écriture. Le fichier d'avant l'importation est conservé dans le dossier de données ; son nom se termine par .rollback. Vérifiez les paramètres des modèles et les clés."
   }
 }
