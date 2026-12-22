@@ -104,6 +104,41 @@ def test_a_rule_that_cannot_be_respelled_does_not_switch_filtering_off(awkward) 
     assert "Near paragraph" in target and "Acme" not in target
 
 
+#: Whitespace and invisible characters that can end up inside a word.
+_SPLITTERS = [
+    " ", "\u3000", "\t", "\n", "\r\n", "\v", "\f", "\u2028", "\u2029", "\u0085", "\u00a0", "\u2009", "\u202f",
+    "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u180e", "\u034f", "\ufe0f", "\U000e0100",
+    "\u115f", "\u3164", "\uffa0", "\u180b", "\u17b4", "\u2800", " \n ",
+]
+
+
+_WORDS = [
+    (KIND_PROTECT, MODE_CONTAINS, "腾讯科技", "腾讯", "科技"),
+    (KIND_PROTECT, MODE_REGEX, "腾讯科技", "腾讯", "科技"),
+    (KIND_KEEP, MODE_CONTAINS, "株式会社東芝", "株式会社", "東芝"),
+    (KIND_PROTECT, MODE_PATTERN, "腾讯##", "腾讯", "42"),
+    (KIND_PROTECT, MODE_CONTAINS, "Globex", "Glo", "bex"),
+    (KIND_PROTECT, MODE_CONTAINS, "ABC公司", "ABC", "公司"),
+]
+#: A rule written with a space only has to match text that has whitespace there.
+_SPACED = (KIND_PROTECT, MODE_REGEX, "腾讯 科技", "腾讯", "科技")
+
+
+@pytest.mark.parametrize("split,kind,mode,value,head,tail", [
+    pytest.param(split, *word, id=f"{ascii(split)}-{word[1]}-{ascii(word[2])}")
+    for split in _SPLITTERS for word in [*_WORDS, *([_SPACED] if split.isspace() else [])]
+])
+def test_a_protected_word_split_by_blank_characters_stays_out(split, kind, mode, value, head, tail) -> None:
+    job = _job([TextUnit("a", f"请联系{head}{split}{tail}处理", block="b"),
+                TextUnit("b", "Target paragraph", block="b"),
+                TextUnit("c", "Near paragraph", block="b")])
+    with patch("core.translation_core.rules_text.current_rules", return_value=_rules(kind, mode, value)):
+        _run(job)
+    target = job.review_contexts["Target paragraph"] + job.context_pack.block(["Target paragraph"])
+    assert "Near paragraph" in target
+    assert "请联系" not in target
+
+
 def test_context_note_only_travels_with_requests_that_have_context() -> None:
     job = _run(_job([TextUnit("a", "Check the anchors.", block="a"),
                      TextUnit("b", "Check the beams.", block="a"),

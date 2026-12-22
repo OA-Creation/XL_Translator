@@ -273,9 +273,13 @@ _APOSTROPHES = str.maketrans(dict.fromkeys("\u2018\u2019\u02bc", "'"))
 
 
 def _invisible(char: str) -> bool:
-    """Format controls, fillers, CGJ and variation selectors: they split a word without showing."""
-    return (category(char) == "Cf" or char in _INVISIBLE_FILLERS or char == "\u034f"
-            or "\ufe00" <= char <= "\ufe0f" or "\U000e0100" <= char <= "\U000e01ef")
+    """Characters that can split a word without showing: format and control characters,
+    Hangul fillers, the blank Braille pattern, CGJ and variation selectors, tags."""
+    if char.isspace():
+        return False  # line breaks, tabs and every space are whitespace: see :func:`_one_line`
+    return (category(char) in {"Cc", "Cf"} or char in _INVISIBLE_FILLERS or char in "\u034f\u2065\u2800\ufffc"
+            or "\u17b4" <= char <= "\u17b5" or "\u180b" <= char <= "\u180f" or "\ufe00" <= char <= "\ufe0f"
+            or "\ufff0" <= char <= "\ufff8" or "\U000e0000" <= char <= "\U000e0fff")
 
 
 def _bare(text: str) -> str:
@@ -298,8 +302,20 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def _bare_rules(rules: RuleSession) -> RuleSession:
-    """Copies of the keep and protect rules that match :func:`_bare` text in any spelling."""
+def _no_space(text: str) -> str:
+    # Chinese and Japanese need no spaces, so a line break or space inside a word hides it.
+    return "".join(text.split())
+
+
+#: One spelling each, applied alike to the keep/protect rules and to the text.
+_SPELLINGS: tuple[Callable[[str], str], ...] = tuple(
+    (lambda text, fold=fold, space=space: space(fold(text)))
+    for fold in (_composed, _bare) for space in (_one_line, _no_space)
+)
+
+
+def _respelled_rules(rules: RuleSession, spell: Callable[[str], str]) -> RuleSession:
+    """Copies of the keep and protect rules that match text passed through ``spell``."""
     copies = []
     for item in rules.rules:
         if item.rule.kind not in (KIND_KEEP, KIND_PROTECT):
@@ -309,13 +325,13 @@ def _bare_rules(rules: RuleSession) -> RuleSession:
         try:
             if match.mode == MODE_REGEX:
                 # Only rewrite non-ASCII literals; NFKC on the whole source could create syntax.
-                source = "".join(char if char.isascii() else re.escape(_bare(char)) for char in pattern.pattern)
+                source = "".join(char if char.isascii() else re.escape(spell(char)) for char in pattern.pattern)
             else:
-                source = compile_match(replace(match, value=_one_line(_bare(match.value)))).pattern
+                source = compile_match(replace(match, value=spell(match.value))).pattern
             pattern = re.compile(source, pattern.flags)
         except (RuleError, re.error) as exc:
-            # E.g. an accented letter range. The original pattern still runs on composed text.
-            logger.debug(f"上下文：一条规则无法去掉重音匹配，按原写法匹配（{type(exc).__name__}）")
+            # E.g. an accented letter range. The original pattern still runs on the respelled text.
+            logger.debug(f"上下文：一条规则无法改写法匹配，按原写法匹配（{type(exc).__name__}）")
         copies.append(replace(item, pattern=pattern, seconds=0.0))
     return RuleSession(copies)
 
@@ -337,7 +353,7 @@ def _safe_context_text(value: object) -> bool:
     )
 
 
-def _context_allowed(text: str, rules: RuleSession | None, bare: RuleSession | None) -> bool:
+def _context_allowed(text: str, rules: RuleSession | None, respelled: Sequence[RuleSession]) -> bool:
     if rules:
         if len(text) > MAX_SCAN_CHARS or any(item.disabled for item in rules.rules):
             return False
@@ -349,13 +365,12 @@ def _context_allowed(text: str, rules: RuleSession | None, bare: RuleSession | N
         text, fragments = rules.mask(text)
         if fragments or any(item.disabled for item in rules.rules):
             return False
-    if rules and bare:
-        # Again in one spelling: the rules as written on composed text, then accent-free.
-        for session, probe in ((rules, _one_line(_composed(text))), (bare, _one_line(_bare(text)))):
-            if len(probe) > MAX_SCAN_CHARS or session.split_kept([probe])[1] or session.mask(probe)[1]:
-                return False
-            if any(item.disabled for item in session.rules):
-                return False
+    for session, spell in zip(respelled, _SPELLINGS):
+        probe = spell(text)
+        if len(probe) > MAX_SCAN_CHARS or session.split_kept([probe])[1] or session.mask(probe)[1]:
+            return False
+        if any(item.disabled for item in session.rules):
+            return False
     return _safe_context_text(text)
 
 
@@ -385,7 +400,7 @@ def _same_block_context(job: FileJob, *, with_translations: bool) -> _FileContex
     counts = Counter(job.sent.values())
     active = current_rules()
     rules = RuleSession([replace(item, seconds=0.0) for item in active.rules]) if active else None
-    bare = _bare_rules(active) if active else None
+    respelled = [_respelled_rules(active, spell) for spell in _SPELLINGS] if active else []
     safe_by_text: dict[str, bool] = {}
     previous = None
     run = 0
@@ -401,7 +416,7 @@ def _same_block_context(job: FileJob, *, with_translations: bool) -> _FileContex
         masked, fragments = mask_protected(unit.text, unit.protected)
         safe = (
             counts[text] == 1 and not unit.locked and not fragments and not unit.protected
-            and masked == text and _context_allowed(masked, rules, bare)
+            and masked == text and _context_allowed(masked, rules, respelled)
         )
         safe_by_text[text] = safe
         if not safe:
@@ -423,7 +438,7 @@ def _same_block_context(job: FileJob, *, with_translations: bool) -> _FileContex
             source_text, translation_text = str(source or ""), str(translation or "")
             if (
                 safe_by_text.get(source_text, False)
-                and _context_allowed(translation_text, rules, bare)
+                and _context_allowed(translation_text, rules, respelled)
             ):
                 known[source_text] = translation_text
     pack.learn(known)
