@@ -191,7 +191,7 @@ def track(runner: Any, task_id: str) -> None:
 
 def connect_slots(runner: Any, task_id: str) -> None:
     runner._output_slots_path = output_slots.replay_path(task_id)
-    runner._save_output_slots = partial(output_slots.update, task_id)
+    runner._save_output_slots = partial(output_slots.update, task_id, runner._outputs)
 
 
 def connect(runner: Any, task_id: str) -> None:

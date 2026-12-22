@@ -22,6 +22,7 @@ FILES = (
     f"previous/{'a' * 16}.docx", "scan-numbers.json", f"scan-numbers-{'b' * 32}.bak", "scan-runner.pickle",
     f"scan-paid-{'c' * 24}-{'d' * 24}.img", "scan-redraw.bad", ".ledger.json.tmp", f".{'e' * 32}.delivered",
     f".{'f' * 32}.before-rewrite", f".scan-runner.pickle.{'f' * 32}.before-numbers",
+    f".pdf_replay.json.{'f' * 32}.before-numbers",
 )
 
 

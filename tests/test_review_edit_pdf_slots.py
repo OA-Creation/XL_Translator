@@ -11,6 +11,7 @@ from core.formats.pdf import pdf_reopen
 from core.formats.pdf.pdf_vector import find_cjk_font
 from core.formats.pdf.review_edit import output_slots, pdf_rewrite
 from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+from core.output_guard import DeliveredOutputs
 from core.review_edit import number_redraw, store
 from core.review_edit.number_choices import Changes, recover_interrupted
 from core.review_edit.rewrite import RewriteError
@@ -137,7 +138,7 @@ def test_an_old_record_that_is_out_of_step_is_refused_and_a_rerun_repairs_it(tas
     output_slots.replay_path(TASK).write_bytes(old)  # same number of pages: only the text can tell
     before = [path.read_bytes() for path in outputs(task)]
     for source in ("Mur coupe feu", "Plan de toiture"):
-        with pytest.raises(RewriteError, match="位置对不上.*没有改动"):
+        with pytest.raises(RewriteError, match="第 3 页的译文不在记录的位置.*旧版软件.*没有改动"):
             edit(task, "改过", source)
     assert [path.read_bytes() for path in outputs(task)] == before
     assert rerun(task, 4, doubts=True) == ""
@@ -186,7 +187,7 @@ def test_killed_around_the_update_of_the_record(task, tracked, after):
         edit(task, "防火墙甲")
         check(task, 4 if tracked else 5, 2 if tracked else 3, "防火墙甲")
     else:
-        with pytest.raises(RewriteError, match="页数与翻译记录不一致"):
+        with pytest.raises(RewriteError, match="现在有 5 页，记录是 4 页.*中断"):
             edit(task, "防火墙甲")
 
 
@@ -198,3 +199,75 @@ def test_a_task_opened_again_keeps_its_record_in_step(task):
     assert rerun(task, 2, doubts=True) == ""
     entry, = json.loads(output_slots.replay_path(TASK).read_text(encoding="utf-8"))["files"].values()
     assert entry["output_page_count"] == 5 and entry["pages"]["3"]["output_page_index"] == 3
+
+
+def places(**slots):
+    return {"pages": {number[1:]: {"output_page_index": slot} for number, slot in slots.items()}}
+
+
+def test_an_untouched_output_is_written_without_comparing_any_text(task):
+    with patch.object(output_slots, "misplaced_page", side_effect=AssertionError):
+        edit(task, "防火墙甲")
+        edit(task, "防火墙乙")  # the update itself renews what is on record
+        assert rerun(task, 2, doubts=True) == ""
+        edit(task, "防火墙丙")
+    check(task, 5, 3, "防火墙丙")
+
+
+def test_words_kept_in_the_picture_are_not_looked_for():
+    rows = {"a": {"page": 1, "translation": "屋面总图"}, "b": {"page": 2, "translation": "总长 3260 毫米，见图 615"}}
+    rows |= {f"n{n}": {"page": 1, "source": n, "translation": n, "kept": True, "origin": "ocr"} for n in ("3260", "615")}
+    output = ["屋面总图", "总长 3260 毫米，见图 615"]
+    assert output_slots.misplaced_page(output, places(p1=0, p2=1), rows, {}, [1]) is None
+    rows["a"]["origin"], rows["a"]["applied"] = "ocr", store.KEEP_SOURCE  # nothing of this page is left to find
+    assert output_slots.misplaced_page(["", output[1]], places(p1=0, p2=1), rows, {}, [1]) == 1
+
+
+def test_a_heading_repeated_on_an_unrecorded_page_is_no_proof():
+    rows, output = {"a": {"page": 2, "translation": "结构设计"}}, ["", "结构设计", "结构设计 防火墙大样", ""]
+    assert output_slots.misplaced_page(output, places(p2=1), rows, {}, [2]) is None
+    assert output_slots.misplaced_page(output, places(p2=2), rows, {}, [2]) == 2
+    assert output_slots.misplaced_page(["结构设计", "结构设计"], places(p2=1), rows, {}, [2]) == 2, "a draw is refused"
+
+
+def test_an_older_compressed_copy_is_left_alone_and_said_to_be_old(task):
+    assert rerun(task, 2, doubts=True) == ""
+    compressed, runner = outputs(task)[1], task.runner
+    build = runner._build_pdf_set
+
+    def without_compressed(prepared, *args):
+        build(prepared, *args)
+        return False, False
+
+    kept = compressed.read_bytes()
+    with patch.object(runner, "_build_pdf_set", without_compressed), \
+         patch.object(DeliveredOutputs, "remove", side_effect=PermissionError("open")):
+        rerun(task, 2, doubts=False)
+        rerun(task, 4, doubts=True)  # as many pages as the old copy
+    compressed.write_bytes(kept)
+    for text in ("防火墙甲", "防火墙乙"):
+        assert any("压缩版" in line and "没有更新" in line for line in edit(task, text).log_lines)
+        assert compressed.read_bytes() == kept
+        assert text in pages(outputs(task)[0])[2]
+
+
+def test_a_page_order_changed_by_hand_is_refused_and_named(task):
+    with fitz.open(outputs(task)[0]) as doc:
+        doc.move_page(2, 0)
+        moved = doc.tobytes()
+    outputs(task)[0].write_bytes(moved)
+    with pytest.raises(RewriteError, match="手动改过.*没有改动"):
+        edit(task, "防火墙甲")
+    assert outputs(task)[0].read_bytes() == moved
+
+
+def test_an_undo_left_over_is_finished_before_the_records_are_read(task):
+    track(task, 2)
+    changes = task.runner._number_changes
+    path = output_slots.replay_path(TASK)
+    backup = path.with_name(f".{path.name}.{'0' * 32}.before-numbers")
+    shutil.copy2(path, backup)
+    changes.begin(task.record.relative_path, 2, {path: backup}, set())
+    path.write_text(path.read_text(encoding="utf-8").replace('"output_page_count": 4', '"output_page_count": 9'), encoding="utf-8")
+    edit(task, "防火墙甲")
+    check(task, 4, 2, "防火墙甲")

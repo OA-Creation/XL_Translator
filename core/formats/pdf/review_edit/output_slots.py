@@ -11,6 +11,7 @@ import unicodedata
 from loguru import logger
 
 from core.formats.pdf.pdf_bilingual import bilingual_page_pairs
+from core.output_guard import DeliveredOutputs
 from core.review_edit.ledger import file_key
 from core.review_edit.store import CONFIRMED, KEEP_SOURCE, task_dir, write_json
 
@@ -21,7 +22,27 @@ def replay_path(task_id: str) -> Path:
     return task_dir(task_id) / PDF_REPLAY_NAME
 
 
-def update(task_id: str, record: Any, page_map: Mapping[str, Any]) -> None:
+def digests(outputs: DeliveredOutputs, record: Any) -> dict[str, str | None]:
+    """What the files with these places hold. Empty: changed by somebody. None: an older copy, or none at all."""
+    compressed = str(record.compressed_pdf_path or "")
+    return {"output_digest": outputs.digest(Path(record.translated_pdf_path)),
+            "compressed_digest": outputs.digest(Path(compressed)) if compressed else None}
+
+
+def rewritten(task_id: str, outputs: DeliveredOutputs, files: Mapping[str, tuple[Path, Path | None]]) -> None:
+    """After a text rewrite. Without this the next one compares the text, so a failure costs nothing."""
+    path = replay_path(task_id)
+    try:
+        replay = json.loads(path.read_text(encoding="utf-8"))
+        for key, (output, compressed) in files.items():
+            replay["files"][key].update(
+                output_digest=outputs.digest(output), compressed_digest=outputs.digest(compressed) if compressed else None)
+        write_json(path, replay)
+    except Exception as exc:  # noqa: BLE001 - see above.
+        logger.warning(f"[复核译文] 成品的摘要没存下，下次写回前改为核对文字：{exc!r}")
+
+
+def update(task_id: str, outputs: DeliveredOutputs, record: Any, page_map: Mapping[str, Any]) -> None:
     """Never fails the caller. A record that cannot follow the output is removed: it would write over other pages."""
     path = replay_path(task_id)
     try:
@@ -31,7 +52,6 @@ def update(task_id: str, record: Any, page_map: Mapping[str, Any]) -> None:
         entry = replay["files"].get(file_key(str(record.source_path)))
         if entry is None or entry["source_type"] != "pdf":
             return
-        before = json.dumps(entry)
         slots = page_map["page_output_indices"]
         entry["output_page_count"] = page_map["output_page_count"]
         for number, page in entry["pages"].items():
@@ -39,8 +59,10 @@ def update(task_id: str, record: Any, page_map: Mapping[str, Any]) -> None:
         if "bilingual_page_pairs" in entry:
             entry["bilingual_page_pairs"] = [
                 list(pair) for pair in bilingual_page_pairs(record.pages, slots, page_map["segment_output_ranges"])]
-        if json.dumps(entry) != before:
-            write_json(path, replay)
+        entry.update(digests(outputs, record))
+        if record.compressed_pdf_path:
+            entry["compressed_output_path"] = str(record.compressed_pdf_path)
+        write_json(path, replay)
     except Exception as exc:  # noqa: BLE001 - the output is already written; only later text rewrites depend on this.
         logger.warning(f"[复核译文] 页序记录没能更新，这次任务的译文只能查看：{exc!r}")
         try:
@@ -56,18 +78,23 @@ def _pairs(text: str) -> set[str]:
 
 
 def _shown(row: Mapping[str, Any], value: str | None) -> str:
-    """What the output has for this row, with ``value`` as the edit applied to it."""
-    if value in (None, CONFIRMED):
-        return str(row.get("source" if row.get("kept") else "translation") or "")
-    return str(row.get("source") or "") if value == KEEP_SOURCE else str(value)
+    """The text in the output for this row, with ``value`` as the edit applied to it."""
+    kept = row.get("kept") if value in (None, CONFIRMED) else value == KEEP_SOURCE
+    if kept:  # words read from a picture stay a picture
+        return "" if row.get("origin") == "ocr" else str(row.get("source") or "")
+    text = str(row.get("translation") or "") if value in (None, CONFIRMED) else str(value)
+    for token in row.get("protected_tokens") or ():  # stands for something the page shows instead
+        text = text.replace(token, " ")
+    return text
 
 
 def misplaced_page(output: Iterable[str], entry: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]],
                    pending: Mapping[str, str], dirty: Iterable[int]) -> int | None:
-    """The first page whose translation is not found where the record places it.
+    """The first page whose translation is not found where the record places it, by the text of the ``output`` pages.
+    Only for a file whose digest is not the recorded one.
 
-    Every page with a record is compared, also those not being rewritten: pages can look alike, and a shift shows on
-    the ones that do not. ``output`` is the text of its pages. ``pending`` counts too: an update that failed half way may have written it already."""
+    Every page with a record is compared, also those not being rewritten: a shift may show only on one of them.
+    ``pending`` counts too: an update that failed half way may have written it already."""
     applied: dict[int, set[str]] = {}
     written: dict[int, set[str]] = {}
     for key, row in rows.items():
@@ -80,9 +107,16 @@ def misplaced_page(output: Iterable[str], entry: Mapping[str, Any], rows: Mappin
     to_write = set(dirty)
 
     def in_place(number: int, slot: Any, text: set[str]) -> bool:
-        found = [len(text & page) for page in shown]
-        here = found[slot] if isinstance(slot, int) and 0 <= slot < len(found) else 0
-        return here == max(found, default=0) and bool(here or number not in to_write)
+        # How alike, not how much is found: a contents page has every heading, and some letters may not be readable.
+        common = [len(text & page) for page in shown]
+        alike = [count / (len(text) + len(page) - count) if count else 0.0 for count, page in zip(common, shown)]
+        if not isinstance(slot, int) or not 0 <= slot < len(shown):
+            return False
+        if number not in to_write:
+            return alike[slot] == max(alike)
+        others = alike[:slot] + alike[slot + 1:]
+        # A paragraph may go on on the next page, so a quarter is enough. A draw is not.
+        return 4 * common[slot] >= len(text) > 0 and alike[slot] > max(others, default=0.0)
 
     for number, page in sorted((int(number), page) for number, page in entry["pages"].items()):
         slot = page.get("output_page_index")

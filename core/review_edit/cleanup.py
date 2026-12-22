@@ -31,7 +31,7 @@ _NAMES = (
 )
 _OWNED = re.compile(
     rf"{_NAMES}|\.({_NAMES})\.tmp|\.[0-9a-f]{{32}}\.(delivered|before-rewrite)"
-    r"|\.scan-runner\.pickle\.[0-9a-f]{32}\.before-numbers"
+    r"|\.(scan-runner\.pickle|pdf_replay\.json)\.[0-9a-f]{32}\.before-numbers"
     r"|scan-redraw(\.done)?\.bad|scan-numbers-[0-9a-f]{32}\.bak|scan-paid-[0-9a-f]{24}-[0-9a-f]{24}\.(img|tmp)"
     r"|pdf_pages/[^/]+/(page_\d+/(manifest\.json|\.manifest\.json\.tmp)|babeldoc_batches/[^/]+\.json(\.tmp)?)"
 )
