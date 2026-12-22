@@ -392,7 +392,7 @@ class PdfImageGenerationMixin:
                 if self._review_switched_off:
                     # 别的页刚确认审核模型不收图：这一页（包括重试中的）不再送审。
                     review_enabled = False
-                if review_enabled and candidate_path is not None and candidate_artifact is not None:
+                if review_enabled and review_model_config is not None and candidate_path is not None and candidate_artifact is not None:
                     # 审核轮次必须自己计数，不能拿 attempt：attempt 是生成、质检、审核
                     # 共用的，生成失败或质检不过导致的重跑也会让它 +1，把它当成审核
                     # 轮次，报告里就出现「审核重试 1 次」而审核模型其实只跑了一次。
