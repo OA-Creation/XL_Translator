@@ -31,9 +31,8 @@ from core.residual_repair import (
     run_repair_ladder,
 )
 from core.target_language_check import (
-    QuantityRetryEngine,
+    has_quantity,
     obvious_wrong_sentence,
-    retry_quantities_match,
     retry_target_language,
 )
 from core.translation_core.rules_qa import deterministic_qa_issues
@@ -288,13 +287,9 @@ def _retry_sentence(job: TaskJob, source: str) -> str | None:
                 return None
         if shell.stop_event.is_set():
             return None
-
-        def count_request() -> None:
-            job.api_call_count += 1
-
+        job.api_call_count += 1
         try:
-            sender = QuantityRetryEngine(shell.engine, count_request)
-            result = sender.translate_batch([masked], target, prompt, source_lang=shell.source_lang)
+            result = shell.engine.translate_batch([masked], target, prompt, source_lang=shell.source_lang)
             value = (result or {}).get(masked)
             if not isinstance(value, str):
                 return None
@@ -306,7 +301,7 @@ def _retry_sentence(job: TaskJob, source: str) -> str | None:
             return None
 
     def validate(value: str) -> bool:
-        if _INLINE_MARK.search(value) or not retry_quantities_match(source, value):
+        if _INLINE_MARK.search(value):
             return False
         # 按定稿核对实际会看到的原文和译文再验一次，避免触发另一轮未遮盖的数字修复。
         if deterministic_qa_issues(source, value, target_lang=target):
@@ -315,7 +310,10 @@ def _retry_sentence(job: TaskJob, source: str) -> str | None:
             return False
         return all(hit.applied(value, target) is True for hit in hits)
 
-    return retry_target_language(source, target, translate=translate, validate=validate)
+    return retry_target_language(
+        source, target, translate=translate, validate=validate,
+        protected=rules.protected_fragments(source) if rules else (),
+    )
 
 
 def _reviewed_sources(job: TaskJob) -> set[str]:
@@ -393,7 +391,9 @@ def retry_wrong_language(job: TaskJob) -> None:
             continue
         if not _office_wrong_sentence(source, value, shell.target_lang):
             continue
-        fixed = None if job.rate_limited or shell.stop_event.is_set() else _retry_sentence(job, source)
+        # 带数字的句子不重译，直接留给人工复核（理由见 has_quantity）。
+        blocked = has_quantity(source, value) or job.rate_limited or shell.stop_event.is_set()
+        fixed = None if blocked else _retry_sentence(job, source)
         if fixed:
             job.translations[source] = fixed
         else:

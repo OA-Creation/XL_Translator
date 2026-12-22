@@ -38,9 +38,8 @@ from core.mixed_language import (
 )
 from core.review_context import contexts_by_block, sent_blocks
 from core.target_language_check import (
-    QuantityRetryEngine,
+    has_quantity,
     obvious_wrong_sentence,
-    retry_quantities_match,
     retry_target_language,
 )
 from core.translation_core.job import FileJob
@@ -473,7 +472,7 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
     hits = index.scan(source, include_scene=False) if index is not None else []
     # 单独收取格式标记。新译文被退回时，旧译文和它的标记必须一起保留。
     marked = job.mark_sources.get(source)
-    engine = QuantityRetryEngine(shell.service.engine(), lambda: shell.add_api_calls(1))
+    engine = shell.service.engine()
     trial = None
     sender = RuleEngine(engine, rules) if rules else engine
     if marked:
@@ -500,6 +499,7 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
             prompt += f"\n固定术语（必须遵守）：\n{terms}"
         for fragment in protected:
             prompt = prompt.replace(fragment, "…")
+        shell.add_api_calls(1)
         try:
             result = sender.translate_batch(
                 [text], target, f"{prompt}\n{hint}", source_lang=shell.source_lang
@@ -524,9 +524,7 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
         # separate unmasked repair. Check both forms before committing marks.
         formatted = typography_step.normalize_one(value, target, source_text=source)
         for candidate in dict.fromkeys((value, formatted)):
-            if not retry_quantities_match(source, candidate) or deterministic_qa_issues(
-                source, candidate, target_lang=target
-            ):
+            if deterministic_qa_issues(source, candidate, target_lang=target):
                 return False
         # 新答案只能在能确认术语原样出现时替换旧答案，词形变化不确定时留给人工复核。
         for hit in hits:
@@ -537,7 +535,7 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
                 return False
         return True
 
-    fixed = retry_target_language(source, target, translate=translate, validate=validate)
+    fixed = retry_target_language(source, target, translate=translate, validate=validate, protected=protected)
     if fixed and trial is not None and job.mark_engine is not None:
         job.mark_engine.marked_translations.update(trial.marked_translations)
         job.mark_engine.partial_translations.pop(source, None)
@@ -551,13 +549,18 @@ def retry_wrong_language(job: FileJob) -> None:
     excluded = {*job.reasons, *job.review_accepted, *job.review_drafts, *job.unfinished}
     if job.session is not None:
         excluded.update(job.session.not_applied_texts())
-    rejected: set[str] = set()
+    # 格式遮住的片段里也可能有数字，按遮住前的原文看。
+    originals: dict[str, list[str]] = {}
+    for unit in job.units:
+        originals.setdefault(job.sent.get(unit.id, unit.text), []).append(unit.text)
     for source in job.remaining:
         if source in excluded or job.origins.get(source) != "model":
             continue
         if not obvious_wrong_sentence(source, job.translations[source], shell.target_lang):
             continue
-        fixed = None if shell.stop_event.is_set() else _retry_sentence(job, source)
+        # 带数字的句子不重译：上下限、单位、数量级变了程序认不出来，直接留给人工复核。
+        quantity = has_quantity(source, job.translations[source], *originals.get(source, ()))
+        fixed = None if quantity or shell.stop_event.is_set() else _retry_sentence(job, source)
         if fixed:
             job.translations[source] = fixed
         else:
@@ -565,14 +568,7 @@ def retry_wrong_language(job: FileJob) -> None:
             reason = "译文不是目标语言，未获得通过检查的新译文"
             job.add_reason(source, reason)
             job.review_drafts[source] = reason
-            rejected.add(source)
-
-    # Mark placement can send the unmasked original and draft to chat. A
-    # rejected retry is terminal for every unit sharing that source.
-    if rejected:
-        for unit_id in list(job.marked):
-            if job.sent.get(unit_id) in rejected:
-                del job.marked[unit_id]
+            job.local_marks_only.add(source)
 
 
 def typography(job: FileJob) -> None:

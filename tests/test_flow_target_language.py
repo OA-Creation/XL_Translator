@@ -361,21 +361,22 @@ def test_replayed_answer_is_retried_but_final_is_reused(memory, tmp_path, monkey
 
 @pytest.mark.parametrize("answer", [
     "Notes de conception de la plomberie 13 ⟦1⟧",
-    "Notes de conception de la plomberie 12 ⟦2⟧",
-    "Notes de conception de la plomberie 12 ⟦1⟧ ⟦1⟧",
-    "Notes de conception du bâtiment 12 ⟦1⟧",
-    "Water supply and drainage design notes 12 ⟦1⟧",
+    "Notes de conception de la plomberie ⟦2⟧",
+    "Notes de conception de la plomberie ⟦1⟧ ⟦1⟧",
+    "Notes de conception de la plomberie modèle⟦1⟧",
+    "Notes de conception du bâtiment ⟦1⟧",
+    "Water supply and drainage design notes ⟦1⟧",
     "",
     RuntimeError("unavailable"),
 ])
 def test_failed_retry_keeps_first_answer_out_of_reuse(answer, tmp_path):
-    source = ENGLISH + " 12 ⟦1⟧"
-    first = ANSWERS[ENGLISH] + " 12 ⟦1⟧"
+    source = ENGLISH + " ⟦1⟧"
+    first = ANSWERS[ENGLISH] + " ⟦1⟧"
     engine = Mock()
     if isinstance(answer, Exception):
         engine.translate_batch.side_effect = answer
     else:
-        engine.translate_batch.return_value = {ENGLISH + " ⟦Q1⟧ ⟦1⟧": answer.replace("12", "⟦Q1⟧")}
+        engine.translate_batch.return_value = {source: answer}
     shell = Mock(target_lang="fr", source_lang="zh", stop_event=threading.Event())
     shell.service.engine.return_value = engine
     job = FileJob(shell, 0, None, tmp_path / "test.txt", [])
@@ -486,29 +487,14 @@ def test_review_protected_retry(memory, tmp_path, monkeypatch, restore):
         assert saved is None and not finals
 
 
-@pytest.mark.parametrize("original,retry,valid", [
-    ("12", "-12", False),
-    ("-12", "12", False),
-    ("12", "12 mm et 999", False),
-    ("12", "12 mm et 12", False),
-    ("12", "−12", False),
-    ("12.5", "12,5", True),
-    ("1500", "1 500", True),
-])
-def test_review_quantities(memory, tmp_path, monkeypatch, original, retry, valid):
+@pytest.mark.parametrize("original", ["12", "-12", "12.5", "1500"])
+def test_review_quantities(memory, tmp_path, monkeypatch, original):
     source = f"Druck {original} mm"
     first = f"{ANSWERS[ENGLISH]} {original} mm"
-    second = f"{FRENCH} {retry} mm"
-    if valid:
-        second = second.removesuffix(retry + " mm") + "⟦Q1⟧"
-    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second)
-    assert sent == [source, "Druck ⟦Q1⟧"]
-    assert review != valid
-    if valid:
-        assert written.startswith(FRENCH)
-        assert saved == written and finals == [written]
-    else:
-        assert written == first and saved is None and not finals
+    sent, _, written, review, saved, finals = _review_run(
+        tmp_path, monkeypatch, source, first, f"{FRENCH} {original} mm")
+    assert sent == [source]
+    assert review and written == first and saved is None and not finals
 
 
 def test_review_term_hit():
@@ -561,33 +547,14 @@ def test_review_brand_writeback(memory, tmp_path, monkeypatch, source, answer):
     assert written == answer and not review
 
 
-@pytest.mark.parametrize("original,retry,valid", [
-    ("5 mm", ".5 mm", False),
-    ("5 mm", ",5 mm", False),
-    (".5 mm", "5 mm", False),
-    (",5 mm", "5 mm", False),
-    ("500 mm", ".500 mm", False),
-    ("12 %", "12", False),
-    ("12", "12 %", False),
-    ("5%", "50%", False),
-    ("5 % and 12", "5 et 12 %", False),
-    ("5 mm", "5 mm", True),
-    ("12 %", "12 %", True),
-    (".5 mm", ",5 mm", True),
-])
-def test_r2_retry_preserves_fraction_and_percent(memory, tmp_path, monkeypatch, original, retry, valid):
+@pytest.mark.parametrize("original", ["5 mm", ".5 mm", ",5 mm", "12 %", "5%", "5 % and 12"])
+def test_r2_fraction_and_percent_stay_in_review(memory, tmp_path, monkeypatch, original):
     source = f"Wandstärke {original}"
     first = f"The thickness of the wall is {original}"
-    second = f"Épaisseur de la paroi {retry}"
-    if valid:
-        second = second.removesuffix(retry) + "⟦Q1⟧"
-    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second)
-    assert sent == [source, "Wandstärke ⟦Q1⟧"]
-    assert review != valid
-    if valid:
-        assert written.startswith("Épaisseur") and written == saved and finals == [written]
-    else:
-        assert written == first and saved is None and not finals
+    sent, _, written, review, saved, finals = _review_run(
+        tmp_path, monkeypatch, source, first, f"Épaisseur de la paroi {original}")
+    assert sent == [source]
+    assert review and written == first and saved is None and not finals
 
 
 def test_r2_protected_inline_retry(memory, tmp_path, monkeypatch):
@@ -700,36 +667,24 @@ def test_office_skips_existing_decisions(state):
     assert (source in job.term_session.key_info_review) == (state in {"stop", "limited"})
 
 
-@pytest.mark.parametrize("original,retry,valid", [
-    ("5", "-5", False), ("−5", "5", False), ("5%", "5", False), ("5％", "5 %", True),
-    (".5", "5", False), ("．5", "5", False), ("，5", "5", False), ("5", "．5", False),
-    ("5", "，5", False), ("5", "５", True), ("12.5", "12,5", True), ("5", "5 et 5", False),
-    (".5", "0,5", False), ("0.5", ",5", False),
-])
+@pytest.mark.parametrize("original", ["5", "−5", "5％", "．5", "，5", "５", "12.5", "½", "五十", "两"])
 @pytest.mark.parametrize("protected", [False, True])
-def test_office_checks_actual_numeric_pair(original, retry, valid, protected):
+def test_office_quantity_is_reviewed_without_request(original, protected):
     prefix = "ACME Corp " if protected else ""
     source = f"{prefix}壁厚 {original} mm"
-    reply = f"{FRENCH} {retry} mm"
-    candidate = FRENCH + " ⟦Q1⟧" if valid else reply
-    reply = f"{FRENCH} {original} mm"
-    job = _office_job(source, ("⟦R1⟧ " if protected else "") + candidate)
+    job = _office_job(source, ("⟦R1⟧ " if protected else "") + f"{FRENCH} {original} mm")
     token = reflow.activate(reflow._rules() if protected else None)
     try:
         retry_office_language(job)
         deterministic_qa(job)
         writer = Mock()
         TaskCoreFlow(job.shell, resume_writer=writer)._record_finals(job)
-        assert writer.finals.called == valid
+        writer.finals.assert_not_called()
     finally:
         reflow.deactivate(token)
-    send = job.shell.engine.translate_batch
-    send.assert_called_once()
-    if protected:
-        assert "ACME Corp" not in str(send.call_args)
-        assert send.call_args.args[0] == ["⟦R1⟧ 壁厚 ⟦Q1⟧"]
-    assert job.translations[source] == (prefix + reply if valid else ANSWERS[ENGLISH])
-    assert (source in job.term_session.key_info_review) != valid
+    assert not job.shell.engine.mock_calls and not job.api_call_count
+    assert job.translations[source] == ANSWERS[ENGLISH]
+    assert source in job.term_session.key_info_review
 
 
 @pytest.mark.parametrize("term", ["PVC", "pvc", "", "PVC <g1>"])
@@ -818,7 +773,6 @@ def test_office_reviewer_quantity_replays_keep_first_draft(module, original, ret
     source = f"给排水设计说明中规定的壁厚为 {original}"
     first = f"Water supply and drainage design notes {original}"
     second = f"Notes de conception de la plomberie {retry}"
-    masked = source.removesuffix(original) + "⟦Q1⟧"
     counts = Counter()
     if module is excel:
         case = excel.ExcelCoreFlowTests()
@@ -830,7 +784,7 @@ def test_office_reviewer_quantity_replays_keep_first_draft(module, original, ret
         options = {}
 
     def answer(text):
-        if text not in (source, masked):
+        if text != source:
             return "Water supply and drainage design notes"
         counts[source] += 1
         return first if counts[source] == 1 else second
@@ -850,8 +804,8 @@ def test_office_reviewer_quantity_replays_keep_first_draft(module, original, ret
         for kind, (texts, prompt) in result["calls"]
         if kind.startswith("batch")
     ]
-    assert sum(source in texts or masked in texts for texts, _ in payloads) == 2
-    assert sum(masked in texts and "wrong language" in prompt for texts, prompt in payloads) == 1
+    assert sum(source in texts for texts, _ in payloads) == 1
+    assert not any("wrong language" in prompt and source in texts for texts, prompt in payloads)
     assert not any(row[0] == source for row in result["memory"])
     assert any(source in str(issue) for issue in result["issues"])
     xml_text = b"".join(
@@ -868,8 +822,8 @@ def test_office_reviewer_quantity_replays_keep_first_draft(module, original, ret
         ("规定的最低水温为 − 5", "The minimum temperature of the water is − 5", "La température minimale de l’eau est de 5", False),
         ("设计要求的允许偏差为 ±5", "The allowed deviation of the wall is ±5", "La tolérance du mur est de 5", False),
         ("规定的最低水温为 5", "The minimum temperature of the water is 5", "La température minimale de l’eau est de ±5", False),
-        ("请打开阀门 5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5.", True),
-        ("请打开阀门5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5", True),
+        ("请打开阀门 5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5.", False),
+        ("请打开阀门5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5", False),
         ("请保持阀门状态一致", "The water valve positions are consistent", "Gardez les vannes dans la même position.", True),
     ],
 )
@@ -883,23 +837,20 @@ def test_office_shared_quantity_validator(module, source, first, retry, valid, m
         case = word.WordFlowHarness()
         monkeypatch.setattr(word, "DOC_A", [(source, None)])
         options = {}
-    masked = source.replace("− 5", "⟦Q1⟧").replace("±5", "⟦Q1⟧").replace("5", "⟦Q1⟧")
     counts = Counter()
 
     def answer(text):
-        if text not in (source, masked):
+        if text != source:
             return "Water supply and drainage design notes"
         counts[source] += 1
-        if counts[source] == 1:
-            return first
-        return retry.replace("5", "⟦Q1⟧") if valid else retry
+        return first if counts[source] == 1 else retry
 
     monkeypatch.setattr(module, "_answer", answer)
     with _isolated(case):
         result = case._run(run="shared-quantity", bilingual=False, smart=False, auto=False, target="fr", **options)
     batch = [(texts, prompt) for kind, (texts, prompt) in result["calls"] if kind.startswith("batch")]
-    assert sum(source in texts or masked in texts for texts, _ in batch) == 2
-    assert sum(masked in texts and "wrong language" in prompt for texts, prompt in batch) == 1
+    assert sum(source in texts for texts, _ in batch) == 1 + valid
+    assert sum("wrong language" in prompt and source in texts for texts, prompt in batch) == valid
     assert any(source in str(issue) for issue in result["issues"]) is (not valid)
     assert any(row[0] == source for row in result["memory"]) is valid
 
@@ -938,16 +889,14 @@ def test_office_short_chinese_sentences_still_retry(module, monkeypatch):
     [
         ("规定的最低水温为 − 5", "The minimum temperature of the water is − 5", "La température minimale de l’eau est de 5", False),
         ("设计要求的允许偏差为 ±5", "The allowed deviation of the wall is ±5", "La tolérance du mur est de 5", False),
-        ("请打开阀门 5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5.", True),
-        ("请打开阀门5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5", True),
+        ("请打开阀门 5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5.", False),
+        ("请打开阀门5", "The number of the water valve is 5", "Veuillez ouvrir la vanne numéro 5", False),
         ("请保持阀门状态一致", "The water valve positions are consistent", "Gardez les vannes dans la même position.", True),
     ],
 )
 def test_file_shared_quantity_validator(memory, tmp_path, monkeypatch, source, first, retry, valid):
-    masked = source.replace("− 5", "⟦Q1⟧").replace("±5", "⟦Q1⟧").replace("5", "⟦Q1⟧")
-    answer = retry.replace("5", "⟦Q1⟧") if valid else retry
-    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, answer, src="zh")
-    assert sent == [source, masked]
+    sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, retry, src="zh")
+    assert sent == [source] * (1 + valid)
     assert review is (not valid)
     if valid:
         assert written == saved == retry and finals == [retry]

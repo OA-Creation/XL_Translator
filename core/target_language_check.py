@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from decimal import Decimal, InvalidOperation
 from typing import Any, NamedTuple
 
@@ -24,6 +24,33 @@ from core.user_rules.session import TOKEN_FORMAT, RuleSession
 
 _CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")
+# 格式标记的编号不是数量。汉字数字只放过这些不表示数量的常用词。有歧义的（十分钟、四周内、合同一份）不列，
+# 漏列的按数量处理，只会多标一条复核。
+_NOT_A_QUANTITY = re.compile(
+    r"⟦R?\d+⟧|</?g\d+>|<x\d+\s*/>|"
+    r"(?<![系传总])统一|唯一|一(?:般|致|定|旦|律)|进一步|零部?件"
+)
+# 贴着保护片段会改变名称的字母。中日韩文字本来就和名称连写，不算。
+_JOINING = r"[0-9A-Za-z_À-ÖØ-öø-ɏͰ-ϿЀ-ӿ]"
+
+
+def has_quantity(*texts: str) -> bool:
+    """任何一段文字里有数字就算（各种数字写法、分数、上标、汉字数字），格式标记的编号不算。
+
+    程序核对不了数字旁边的上下限、单位和数量级，所以带数字的错语句不自动重译（maple 2026-12-22）。
+    """
+    return any(
+        char.isnumeric() or char == "两"
+        for text in texts for char in _NOT_A_QUANTITY.sub(" ", str(text or ""))
+    )
+
+
+def _joined(text: str, fragment: str) -> bool:
+    """片段有一处和旁边的字母、数字连成了一个词。"""
+    left = _JOINING if re.match(_JOINING + "|⟦", fragment) else r"(?!)"
+    right = _JOINING if re.search(_JOINING + "$|⟧$", fragment) else r"(?!)"
+    body = re.escape(fragment)
+    return bool(re.search(rf"(?<={left}){body}|{body}(?={right})", text))
 
 
 # Use only unambiguous character substitutions. NFKC would flatten 10⁻³ to
@@ -388,16 +415,28 @@ def retry_target_language(
     *,
     translate: Callable[[str, str], str | None],
     validate: Callable[[str], bool],
+    protected: Iterable[str] = (),
 ) -> str | None:
     """对已判错语的句子只问一次。translate(原文, 追加提示) 由各路负责请求与计数。
 
+    protected 是送出前遮住的片段。带数字的句子、整句都被遮住的句子不发请求。
     只返回有目标语言证据且通过本路 validate 的新译文。返回 None 时调用方保留原译文、
     标复核并排除复用。停止、额度等异常由调用方按本路约定处理。
     """
+    if has_quantity(source):
+        return None
+    fragments = {*protected, *re.findall(r"⟦[^⟧]*⟧", source)}
+    prose = source
+    for fragment in sorted(fragments, key=len, reverse=True):
+        prose = prose.replace(fragment, " ")
+    if not any(char.isalpha() for char in _MARK.sub(" ", prose)):
+        return None
     language = get_target_lang_display(target_lang)
     hint = f"The previous answer was in the wrong language. Translate only into {language} ({target_lang})."
     value = (translate(source, hint) or "").strip()
     if not value or value.casefold() == source.strip().casefold():
+        return None
+    if has_quantity(value) or any(_joined(value, part) and not _joined(source, part) for part in fragments):
         return None
     if classify_text_language(value, target_lang) != TARGET or not _WORD_RE.search(value):
         return None
