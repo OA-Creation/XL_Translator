@@ -39,6 +39,12 @@ def test_newer_held_and_current(fake_upstream):
     assert rows["tesseract"]["status"] == "current"
 
 
+def test_tesseract_is_held_because_no_user_can_install_it(fake_upstream):
+    fake_upstream["tesseract"] = "9.9.9"
+    row = {row["package"]: row for row in check.check()}["tesseract"]
+    assert row["status"] == "held" and "PP-OCR" in row["note"]
+
+
 def test_a_hold_on_one_version_ends_with_the_next(fake_upstream):
     fake_upstream["rapidocr"] = "3.10.1"
     assert {row["package"]: row for row in check.check()}["rapidocr"]["status"] == "held"

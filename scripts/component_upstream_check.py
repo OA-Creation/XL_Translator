@@ -33,6 +33,7 @@ HOLD = {
     "onnxruntime": "停在还支持 macOS 12 的最后一版（1.19.2）",
     "numpy": "和安装包自带的版本对齐（constraints-release-py311.txt），随安装包一起升",
     "opencv-python-headless": "和安装包、测试依赖对齐（requirements-test.txt），随它们一起升",
+    "tesseract": "软件里已经没有安装它的入口（点「更新」会换成 PP-OCR 并删掉它），升了用户也拿不到",
     "rapidocr==3.10.1": "我们只取的两个识别模型和 3.10.0 逐字节相同，升了没有变化",
 }
 
