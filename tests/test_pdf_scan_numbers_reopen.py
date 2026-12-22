@@ -175,7 +175,79 @@ def test_a_text_rewrite_and_a_reopened_redraw_exclude_each_other(completed, rest
             pass
         with pytest.raises(TaskConflictError):
             api.post(URL + "/numbers/confirm", json=PAGE)
-        pdf_reopen.update(TASK, lambda held: setattr(held._prepared_files[0].record.pages[0], "inplace_written", 7))
+        pdf_reopen.update(TASK, pdf_reopen.take(TASK), lambda held: setattr(held._prepared_files[0].record.pages[0], "inplace_written", 7))
     confirm(api, manager, images)
     assert manager._tasks[TASK].runner._prepared_files[0].record.pages[0].inplace_written == 7
     assert FILE in [f["relative_path"] for f in api.get(URL).json()["files"]]
+
+
+def test_numbers_that_appear_when_a_failed_page_is_generated_again(completed, restart, tmp_path):
+    first, task, images, record = completed
+    runner = task.runner
+    held, runner._scan_numbers = runner._scan_numbers, {}
+    pdf_reopen.forget(TASK)
+    save_ledger(runner, task_id=TASK, state="done", result={})
+    assert choices.list_numbers(TASK)["pages"] == []
+    runner._scan_numbers = held
+    images.finish.set()
+    dropped = []
+    process = runner._process_prepared_pages
+
+    def spy(*args, **kwargs):
+        dropped.append(not pdf_reopen.state_path(TASK).exists())
+        return process(*args, **kwargs)
+
+    with patch.object(runner, "_process_prepared_pages", spy):
+        assert first.post(URL + "/rerun", json=PAGE).status_code == 200
+        wait(task)
+    assert dropped == [True] and choices.list_numbers(TASK)["pages"]
+    api, manager = restart()
+    choose(api)
+    confirm(api, manager, images)
+
+
+def test_output_edited_since_delivery_is_copied_before_it_is_replaced(completed, restart):
+    _, _, images, record = completed
+    output = Path(record.translated_pdf_path)
+    output.write_bytes(output.read_bytes() + b"\n% my notes\n")
+    edited = output.read_bytes()
+    api, manager = restart()
+    choose(api)
+    confirm(api, manager, images)
+    copies = list(output.parent.glob("*重画前*"))
+    assert [copy.read_bytes() for copy in copies] == [edited] and output.read_bytes() != edited
+    task = manager._tasks[TASK]
+    assert any(copies[0].name in log["message"] for log in task.logs)
+    api, manager = restart()
+    choose(api, values=("1.700", "007", None))
+    confirm(api, manager, images)
+    assert len(list(output.parent.glob("*重画前*"))) == 1
+
+
+def test_half_done_redraw_is_undone_before_the_state_is_read(completed, restart):
+    _, _, images, record = completed
+    api, manager = restart()
+    choose(api)
+    seen = record.pages[1].translated_image_path
+    with patch.object(choices, "commit_redraw", side_effect=OSError("full")), \
+            patch.object(choices.Changes, "settle", lambda self: None):
+        confirm(api, manager, images, "failed")
+    assert pdf_reopen.load(TASK)["runner"]["_prepared_files"][0].record.pages[1].previous_image_path
+    journal = task_dir(TASK) / "scan-redraw.json"
+    assert journal.exists()
+    api, manager = restart()
+    confirm(api, manager, images)
+    page = manager._tasks[TASK].runner._prepared_files[0].record.pages[1]
+    assert "scan_numbers_unverified" not in page.previous_page_state["quality_flags"]
+    assert Path(page.translated_image_path).name == Path(seen).name and not journal.exists()
+
+
+def test_events_continue_after_the_ones_already_shown(completed, restart, tmp_path):
+    first, task, images, _ = completed
+    task.next_event_id = 300
+    first.app.state.task_manager._append_event(task, "log", {"level": "INFO", "message": "x"})
+    first.app.state.task_manager._persist_task(task)
+    api, manager = restart()
+    choose(api)
+    confirm(api, manager, images)
+    assert all(log["event_id"] > 300 for log in manager._tasks[TASK].logs[-3:])

@@ -998,9 +998,9 @@ def _save(
         if collect_numbers:
             runner._save_number_pages = partial(save_numbers, task_id)
             save_numbers(task_id, number_pages)
-            if number_pages:
-                pdf_reopen.connect(runner, task_id)
-                pdf_reopen.save(runner, task_id)
+            # Also without numbers so far: a failed page gets its numbers when it is generated again.
+            pdf_reopen.connect(runner, task_id)
+            pdf_reopen.save(runner, task_id)
     except (OSError, ValueError) as exc:
         logger.warning(f"[PDF] 数字确认记录保存失败：{exc!r}")
 

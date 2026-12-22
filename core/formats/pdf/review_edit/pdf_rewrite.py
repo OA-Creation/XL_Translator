@@ -1801,8 +1801,14 @@ def _rewrite_locked(
                 )
 
         _check_stop(stop_requested)
+        # Until the page copies match the new output, no saved state may be used to rebuild it.
+        run_state = pdf_reopen.take(task_id)
         if staged_commits:
-            written_names = _commit_staged_outputs(task_id, staged_commits, replay)
+            try:
+                written_names = _commit_staged_outputs(task_id, staged_commits, replay)
+            except BaseException:
+                pdf_reopen.put_back(task_id, run_state)
+                raise
             _refresh_bilingual_outputs(staged_commits, replay_files)
 
         # ── 更新台账、记忆库、历史与 Runner（必须在临时目录清理前，因需同步单页 PDF 副本）──
@@ -1984,7 +1990,7 @@ def _rewrite_locked(
                 page_stats_by_file=page_stats_by_file,
                 rendered_by_file=rendered_by_file,
             )
-            pdf_reopen.update(task_id, partial(
+            pdf_reopen.update(task_id, run_state, partial(
                 _sync_live_runner, page_stats_by_file=page_stats_by_file, rendered_by_file=rendered_by_file))
             if task_manager is not None and callable(getattr(task_manager, "task_result_snapshot", None)):
                 existing_result = task_manager.task_result_snapshot(task_id)

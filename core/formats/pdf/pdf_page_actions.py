@@ -134,6 +134,14 @@ class PdfPageActionsMixin:
     _run_state_path: Path | None = None
     _save_run_state: Any = None
 
+    def _drop_run_state(self) -> None:
+        """Without a journal, a kill would leave a state that names files as they were. Saved again when done."""
+        if self._run_state_path:
+            try:
+                self._run_state_path.unlink(missing_ok=True)
+            except OSError as exc:
+                _pit.logger.warning(f"[PDF] 重开用的状态暂时删不掉：{exc!r}")
+
     def _tracks_numbers(self: PdfImageTranslationRunner, record: Any, page_number: int) -> bool:
         return bool(self._restore_numbers and is_enabled(SCAN_NUMBER_CONFIRM)
                     and (record.relative_path, page_number) in self.__dict__.get("_number_versions", set()))
@@ -505,6 +513,8 @@ class PdfPageActionsMixin:
         if stage:
             work = _pit.copy.copy(prepared)
             work.translated_pages_dir = Path(stage.name)
+        if not stage:
+            self._drop_run_state()
         stashed = self._apply_page_regenerate(work, page, transactional=True)
         try:
             try:
@@ -627,6 +637,8 @@ class PdfPageActionsMixin:
                     artifact_backup=artifact_backup,
                     counters_backup=counters_backup,
                 )
+            if not stage and self._save_run_state:
+                self._save_run_state()
         if not stage:
             self._refresh_numbers(prepared, page_number)
         self._rewrite_finished_report(extra_elapsed_sec=_pit.time.monotonic() - rerun_started)
@@ -670,6 +682,8 @@ class PdfPageActionsMixin:
                     if path:
                         files.protect(path)
                 files.begin(self._number_changes, record.relative_path, page_number)
+            else:
+                self._drop_run_state()
             moves = self._swap_page_versions(prepared, page)
             try:
                 if reviews:
@@ -720,6 +734,8 @@ class PdfPageActionsMixin:
                 )
             elif hd_backup is not None:
                 hd_backup.unlink(missing_ok=True)
+            if not tracked and self._save_run_state:
+                self._save_run_state()
         if not tracked:
             self._refresh_numbers(prepared, page_number)
         self._rewrite_finished_report(extra_elapsed_sec=_pit.time.monotonic() - started)
@@ -1009,7 +1025,7 @@ class PdfPageActionsMixin:
             "kpi": _pit._done_kpi(summary),
             "image_review": _pit._task_image_review(file_records),
         }
-        if self._save_run_state and is_enabled(SCAN_NUMBER_CONFIRM):
+        if self._save_run_state:
             self._save_run_state()
 
 

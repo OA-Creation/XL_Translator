@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from dataclasses import MISSING, fields, is_dataclass
 from functools import partial
 from pathlib import Path
 import pickle
+import shutil
 from types import SimpleNamespace
 from typing import Any
 
@@ -53,7 +55,20 @@ def save(runner: Any, task_id: str) -> None:
         forget(task_id)
 
 
+def _outputs(prepared: Any) -> list[Path]:
+    paths = (prepared.translated_pdf_path, prepared.compressed_pdf_path, prepared.bilingual_pdf_path,
+             prepared.translated_image_path)
+    return [Path(path) for path in paths if path and Path(path).is_file()]
+
+
+def _stamp(path: Path) -> tuple[int, int]:
+    info = path.stat()
+    return info.st_size, info.st_mtime_ns
+
+
 def _write(task_id: str, state: dict[str, Any]) -> None:
+    state["outputs"] = {str(path): _stamp(path) for prepared in state["runner"]["_prepared_files"]
+                        for path in _outputs(prepared)}
     _atomic_write_bytes(state_path(task_id), pickle.dumps(state, protocol=pickle.HIGHEST_PROTOCOL))
 
 
@@ -98,9 +113,19 @@ def _fill_new_fields(value: Any) -> None:
             _fill_new_fields(child)
 
 
-def update(task_id: str, change: Callable[[Any], Any]) -> None:
-    """Apply a text rewrite made while the task is not loaded to its saved records."""
+def take(task_id: str) -> dict[str, Any] | None:
     state = load(task_id)
+    forget(task_id)
+    return state
+
+
+def put_back(task_id: str, state: dict[str, Any] | None) -> None:
+    if state is not None:
+        update(task_id, state, lambda _held: None)
+
+
+def update(task_id: str, state: dict[str, Any] | None, change: Callable[[Any], Any]) -> None:
+    """Store a taken state again, with a text rewrite made while the task is not loaded applied to its records."""
     if state is None:
         return
     try:
@@ -142,7 +167,20 @@ class SavedRun:
             raise PdfPageActionError(
                 "这次任务的过程文件已清理，不能再单独重新生成一页，本次没有调用模型。请重新翻译这份文件。")
 
-    def install(self, runner: Any) -> None:
+    def keep_edited_outputs(self, relative_path: str) -> list[Path]:
+        """Outputs that something else changed since they were delivered are about to be replaced. Copy them first."""
+        kept = []
+        for prepared in self._prepared:
+            if prepared.record.relative_path != relative_path:
+                continue
+            for path in _outputs(prepared):
+                if self._state["outputs"].get(str(path)) != _stamp(path):
+                    copy = path.with_name(f"{path.stem}_重画前_{datetime.now():%Y%m%d_%H%M%S}{path.suffix}")
+                    shutil.copy2(path, copy)
+                    kept.append(copy)
+        return kept
+
+    def install(self, runner: Any, kept: list[Path]) -> None:
         for name, value in self._state["runner"].items():
             setattr(runner, name, value)
         for prepared in self._prepared:
@@ -154,6 +192,8 @@ class SavedRun:
             runner._number_versions = versions
             runner._restore_numbers = partial(number_choices.restore_numbers, self.task_id)
             runner._number_changes = number_choices.Changes(self.task_id)
+        for path in kept:
+            runner._log("WARN", f"输出文件在交付后改动过，重画前已原样留了一份：{path.name}")
 
 
 def saved_run(task_id: str) -> SavedRun | None:
