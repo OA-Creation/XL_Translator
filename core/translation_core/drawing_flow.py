@@ -22,10 +22,13 @@ from typing import Any
 
 from loguru import logger
 
+from core.length_anomaly import length_anomaly
 from core.translation_core import resume_ledger
 from core.translation_core.drawing_job import DrawingJob
 from core.translation_core.hooks import DRAWING_POSITION_ORDER, DedupScope, Position
 from core.translation_core.registry import StepSheet, TaskFacts, step_sheet
+from core.translation_core.rules_text import _rule_masked
+from core.user_rules.active import ACTIVE_RULES
 
 
 def attach_resume_ledger(
@@ -116,6 +119,7 @@ class DrawingCoreFlow:
             shell._drawing_route(job)  # S5
             if job.plain and shell.translator is not None:
                 shell._drawing_send(job)  # S9
+                self._hold_reviewed(job, writer=writer)
             self._run(sheet, Position.RECEIVE, job)
         shell._drawing_translated(job)  # S9 收尾
         shell._drawing_quality_scope(job)
@@ -130,8 +134,6 @@ class DrawingCoreFlow:
     @staticmethod
     def _fingerprint(job: DrawingJob) -> str:
         """目标语言、源语言、输出模式、术语表与用户规则；模型与文档说明不入指纹。"""
-        from core.user_rules.active import ACTIVE_RULES
-
         options = job.options
         extra_prompt = str(getattr(job.shell, "_resume_prompt", "") or "")
         glossary_json = json.dumps(sorted(job.glossary.items()), ensure_ascii=False)
@@ -166,6 +168,9 @@ class DrawingCoreFlow:
         job.resume_fp = fp
         if writer is not None:
             writer.file(str(job.source), len(job.texts))
+        if writer is not None and replay is not None:
+            # 上次带过复查标记的句子接着记下：这次又中断时，下一次照样知道要重新问。
+            writer.hold(fp, sorted(text for key, text in replay.held if key == fp))
         if replay is None or not job.remaining:
             return
         terms = self._fixed_terms(job)
@@ -179,6 +184,24 @@ class DrawingCoreFlow:
             job.translations.update(reused)
             job.remaining = [text for text in job.remaining if text not in reused]
             logger.info(f"[CAD] {job.source.name}：{len(reused)} 条文字上次已定稿，直接复用（零模型调用）")
+
+    def _hold_reviewed(self, job: DrawingJob, *, writer: resume_ledger.LedgerWriter | None) -> None:
+        """带复查标记的（写最后一版、复查后采用），和停止时长度异常、可能还没复查的：续译时重新问。
+
+        同一句可能在别的图纸检查通过、记过定稿，标记和原因又没有记下来，所以不能沿用；回答不记是哪张图纸的，
+        做完的图纸续译时整张跳过，后一张会取到前一张的，所以回答也不能沿用。"""
+        if writer is None or job.raw_results is None:
+            return
+        results = job.raw_results
+        held = {*(getattr(results, "drafts", None) or {}), *(getattr(results, "review_accepted", None) or {})}
+        stop_requested = getattr(job.shell, "stop_requested", None)
+        if stop_requested is not None and stop_requested():
+            held.update(text for text, value in dict(results).items() if length_anomaly(text, value))
+        # 定稿按图纸里的原文记；回答按真正发出去的写法记：控制码冻结过，「我的规则」的保护片段也遮过。都记。
+        rules = ACTIVE_RULES.get()
+        originals = {text for text, frozen in job.frozen_plain.items() if frozen.masked in held}
+        sent = {_rule_masked(rules, text)[0] for text in held} if rules else set()
+        writer.hold(job.resume_fp, sorted(held | originals | sent))
 
     @contextmanager
     def _wrap_translators(
