@@ -315,7 +315,10 @@ def _retry_sentence(job: TaskJob, source: str) -> str | None:
             return False
         return all(hit.applied(value, target) is True for hit in hits)
 
-    return retry_target_language(source, target, translate=translate, validate=validate)
+    return retry_target_language(
+        source, target, translate=translate, validate=validate,
+        protected=rules.protected_fragments(source) if rules else (),
+    )
 
 
 def _reviewed_sources(job: TaskJob) -> set[str]:

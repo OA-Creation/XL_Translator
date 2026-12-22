@@ -338,7 +338,9 @@ def _retry_sentence(
                 return False
         return True
 
-    return retry_target_language(source, target, translate=translate, validate=validate)
+    return retry_target_language(
+        source, target, translate=translate, validate=validate, protected=protected + literals,
+    )
 
 
 def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
