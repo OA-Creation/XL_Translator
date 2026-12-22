@@ -49,16 +49,29 @@ from core.translation_core.rules_qa import (
     deterministic_qa_issues,
     self_heal_deterministic_qa,
 )
-from core.translation_core.rules_units import mask_protected, same_text, unit_label
+from core.translation_core.rules_units import (
+    InlineMarkEngine,
+    has_text,
+    mask_protected,
+    same_text,
+    strip_marks,
+    unit_label,
+    unmask_protected,
+)
 from core.translation_core.wording import (
+    PROTECT_HINT,
+    REASON_CHECK_FAILED,
     REASON_KEY_INFO,
     REASON_MIXED_KEPT,
     REASON_MIXED_LEFTOVER,
     REASON_MIXED_NOISE,
     REASON_MIXED_UNCERTAIN,
+    REASON_PROTECTED,
     REASON_QA,
     REASON_RESIDUAL,
+    REASON_REVIEW_DRAFT,
     REASON_TERM,
+    REASON_UNTRANSLATED,
 )
 from core.translation_coverage import looks_like_source_text
 from core.translation_filter import is_standalone_literal
@@ -66,7 +79,7 @@ from core.unit_order import UnitOrder
 from core.user_rules.session import MAX_SCAN_CHARS, RuleEngine, RuleSession
 from core.user_rules.session import current as current_rules
 from engines.base_engine import engine_supports_chat
-from translator_adapter import MODE_TRANSLATION_ONLY, TextUnit
+from translator_adapter import MODE_TRANSLATION_ONLY, TextUnit, TranslatedUnit
 from translator_adapter.labels import normalize_label
 
 
@@ -777,3 +790,69 @@ def close_memory_session(job: FileJob) -> None:
     job.shell.term_memory.close(
         session, final_for_session(job), counts=Counter(text for text in job.sent.values() if text not in mixed)
     )
+
+
+# ── 单独补译一条（不在主流程里） ─────────────────────────────────────────────
+
+
+def translate_unit(
+    unit: TextUnit, *, service: Any, rules: RuleSession, prompt: str, should_stop: Callable[[], bool],
+    request_callback: Callable[[Any], None], wrap: Callable[[Any], Any],
+) -> tuple[TranslatedUnit | None, str]:
+    """主流程走完以后单独补译一条，守「我的规则」：(译文, 需复核的原因)，没有合格译文时前一项是 None。
+
+    走统一翻译入口，遮盖、附加要求、核对、复查都有；规则按去掉段内格式标记的整段文字匹配（名称中间换了字体也
+    认得出）。拿不到合格译文时只说原因，绝不改用明文再问。调用的线程里要有这次任务的规则。``wrap`` 是续译那一层。"""
+    if not has_text(unit.text):
+        return TranslatedUnit(unit.id, unit.text, unit.text, marked_translation=unit.marked), ""
+    sent, masks = mask_protected(unit.text, unit.protected)
+    marks = _marks_engine(service.engine(), unit, sent, masks, rules)
+    engine = wrap(service.engine() if marks is None else marks)
+    results = service.translate(
+        [sent], prompt=f"{prompt}\n{PROTECT_HINT}" if masks else prompt, engine=engine,
+        should_stop=should_stop, request_callback=request_callback,
+    )
+    value = str(results.get(sent) or "").strip()
+    if not value:
+        why = results.rejected.get(sent, "")
+        return None, f"{REASON_CHECK_FAILED}：{why}" if why else REASON_UNTRANSLATED
+    if same_text(value, sent) and looks_like_source_text(
+        sent, source_lang=service.source_lang, target_lang=service.target_lang
+    ):
+        return None, REASON_UNTRANSLATED
+    restored = unmask_protected(value, masks)
+    if restored is None or any(fragment not in restored for fragment in unit.protected):
+        return None, REASON_PROTECTED
+    draft = results.drafts.get(sent)
+    reason = "" if draft is None else f"{REASON_REVIEW_DRAFT}：{draft}" if draft else REASON_REVIEW_DRAFT
+    # 「保留原文」的连段内格式一起原样交回。
+    marked = unit.marked if restored == unit.text else _marked(marks, sent, masks, restored, rules)
+    return TranslatedUnit(unit.id, unit.text, restored, marked_translation=marked), reason
+
+
+def _rule_masked(rules: RuleSession, text: str) -> tuple[str, list[str]]:
+    """用一份副本试遮：不动这次任务的命中数和用时。"""
+    return RuleSession([replace(item, seconds=0.0) for item in rules.rules]).mask(text)
+
+
+def _marks_engine(engine: Any, unit: TextUnit, sent: str, masks: list[str], rules: RuleSession) -> Any:
+    """带段内格式标记发出的那一层；它在「我的规则」里面，看到的是遮过的文字，所以按遮过的样子登记。
+
+    名称跨在标记两边时两种写法遮不成一样，这一条就不带标记：宁可少个上标，不让名称漏出去。"""
+    if not unit.marked:
+        return None
+    marked, marked_masks = mask_protected(unit.marked, unit.protected)
+    ruled, fragments = _rule_masked(rules, sent)
+    ruled_marked, marked_fragments = _rule_masked(rules, marked)
+    if marked_masks != masks or marked_fragments != fragments or strip_marks(ruled_marked) != ruled:
+        return None
+    return InlineMarkEngine(engine, {ruled: ruled_marked})
+
+
+def _marked(marks: Any, sent: str, masks: list[str], restored: str, rules: RuleSession) -> str:
+    """带标记的译文；和定稿对不上（复查改过、标记没回全）时为空。"""
+    ruled, fragments = _rule_masked(rules, sent)
+    entry = marks.marked_translations.get(ruled) if marks is not None else None
+    value = RuleSession.unmask(entry[1], fragments) if entry is not None else None
+    value = unmask_protected(value, masks) if value is not None else None
+    return value.strip() if value is not None and strip_marks(value).strip() == restored else ""
