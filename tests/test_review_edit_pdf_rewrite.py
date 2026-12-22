@@ -53,6 +53,7 @@ from core.formats.pdf.pdf_vector import InplaceHooks, find_cjk_font
 from core.review_edit import history as review_history
 from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite
 from core.output_guard import DeliveredOutputs
+from core.output_metadata import is_translation_output, read_translation_metadata
 from core.review_edit import store
 from core.review_edit.rewrite import RewriteError
 from core.review_edit.surfaces import review_edit_supported, uses_generic_review_recorder
@@ -583,6 +584,67 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
                     run.require_files(prepared.record.relative_path)
             with self.assertRaisesRegex(PdfPageActionError, "没有做完"):
                 runner.rerun_page(relative_path=prepared.record.relative_path, page_number=2)
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_page_copy_that_is_read_for_a_moment_does_not_end_redraws(self) -> None:
+        """Windows refuses to replace a file while a preview or a virus scanner reads it."""
+        from core.formats.pdf import pdf_reopen
+        from core.formats.pdf.pdf_models import PdfPageActionError
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        real_replace = os.replace
+        with patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"}):
+            runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="held", compressed=False)
+            page_copy = Path(prepared.record.pages[0].inplace_pdf_path)
+            manager = SimpleNamespace(live_pdf_runner=lambda _task_id: runner)
+            # The last one stays blocked, so only then is the file marked.
+            for text, live, refusals in (("屋面图甲", False, 3), ("屋面图乙", True, 3), ("屋面图丙", True, 10_000)):
+                left = [refusals]
+
+                def replace(src, dst, left=left):
+                    if Path(dst) == page_copy and left[0]:
+                        left[0] -= 1
+                        raise PermissionError(13, "in use")
+                    return real_replace(src, dst)
+
+                ledger = store.load_ledger("held")
+                assert ledger is not None
+                fkey, row = _find_row(ledger, "Plan de toiture")
+                store.save_edits("held", {fkey: {row["key"]: text}})
+                with patch.object(os, "replace", replace), patch.object(store.time, "sleep"):
+                    pdf_rewrite.rewrite("held", task_manager=manager if live else None)
+                self.assertIn(text, _page_text(Path(prepared.record.translated_pdf_path), 0))
+                self.assertEqual(list(page_copy.parent.glob(".*.review-sync")), [])
+                run = pdf_reopen.saved_run("held")
+                assert run is not None
+                if refusals == 3:
+                    self.assertEqual(left, [0])
+                    self.assertIn(text, _page_text(page_copy, 0))
+                    run.require_files(prepared.record.relative_path)
+                else:
+                    self.assertNotIn(text, _page_text(page_copy, 0))
+                    with self.assertRaisesRegex(PdfPageActionError, "没有做完"):
+                        run.require_files(prepared.record.relative_path)
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_rewritten_outputs_keep_the_mark_and_are_still_ours(self) -> None:
+        _runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="marked", compressed=True, bilingual=True)
+        record = prepared.record
+        outputs = [Path(p) for p in (record.translated_pdf_path, record.compressed_pdf_path, record.bilingual_pdf_path)]
+        self.assertEqual([is_translation_output(path) for path in outputs], [True] * 3)
+        ledger = store.load_ledger("marked")
+        assert ledger is not None
+        fkey, row = _find_row(ledger, "Plan de toiture")
+        store.save_edits("marked", {fkey: {row["key"]: "屋面图甲"}})
+        pdf_rewrite.rewrite("marked")
+        self.assertIn("屋面图甲", _page_text(outputs[2], 0))
+        self.assertEqual([is_translation_output(path) for path in outputs], [True] * 3)
+        marks = [read_translation_metadata(path) or {} for path in outputs]
+        for mark in marks:
+            mark.pop("generated_at")
+        self.assertEqual(marks, [marks[0]] * 3)
+        guard = DeliveredOutputs(store.delivered_path("marked"))
+        self.assertEqual([guard.keep(path) for path in outputs], [None] * 3)
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_text_rewrite_after_a_restart_keeps_edited_and_unrecorded_outputs(self) -> None:

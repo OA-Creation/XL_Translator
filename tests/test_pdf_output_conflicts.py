@@ -11,6 +11,7 @@ from core.formats.pdf.pdf_image_translation import (
     PdfPageRecord,
 )
 from core.formats.pdf.pdf_task_report import _file_record_to_result
+from core.output_metadata import is_translation_output
 from core.task_runner import LogMsg
 from settings import AppSettings
 from tests.test_pdf_image_translation import (
@@ -160,3 +161,26 @@ def test_managed_output_keeps_existing_primary_in_place(tmp_path):
     runner, (prepared,) = _prepare(tmp_path, ["报价.pdf"], managed=True)
     _finish(runner, prepared, "_R1")
     assert existing.read_bytes() == b"original"
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_every_output_carries_the_mark_that_keeps_it_out_of_later_scans(tmp_path, monkeypatch, links):
+    if not links:
+        def unsupported(*args):
+            raise OSError("no hard links")
+
+        monkeypatch.setattr("core.formats.pdf.pdf_output_publish.os.link", unsupported)
+    runner, (prepared,) = _prepare(tmp_path, ["报价.pdf"])
+    _finish(runner, prepared, "")
+    record = prepared.record
+    word = Path(record.translated_docx_path)
+    outputs = [Path(record.translated_pdf_path), Path(record.compressed_pdf_path), Path(record.bilingual_pdf_path), word]
+    assert [is_translation_output(path) for path in outputs] == [True] * 4
+    assert [runner._outputs.keep(path) for path in outputs] == [None] * 4
+
+    # A redraw that makes the Word copy only now.
+    word.unlink()
+    record.translated_docx_path = ""
+    runner._save_word_copy(record, prepared)
+    assert record.translated_docx_path == str(word)
+    assert is_translation_output(word) and runner._outputs.keep(word) is None

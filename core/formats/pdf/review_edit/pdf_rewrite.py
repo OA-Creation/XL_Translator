@@ -983,6 +983,18 @@ class _StagedCommit:
     compressed_base: os.stat_result | None = None
 
 
+def _output_metadata(replay: Mapping[str, Any], item: _StagedCommit) -> dict[str, Any]:
+    return build_translation_metadata(
+        surface="pdf",
+        source_path=item.source_path,
+        target_lang=str(replay.get("target_lang") or ""),
+        source_lang=str(replay.get("source_lang") or "auto"),
+        parameters=dict(replay.get("metadata_parameters") or {}),
+        output_mode=str(replay.get("output_mode") or "task_folder"),
+        fallback_used=str(replay.get("fallback_used") or ""),
+    )
+
+
 def _commit_staged_outputs(
     task_id: str,
     commits: list[_StagedCommit],
@@ -1038,15 +1050,7 @@ def _commit_staged_outputs(
     committed_records: list[tuple[Path, Path | None]] = []
     try:
         for item, hd_backup, hd_publish, comp_backup, comp_publish in prepared_ops:
-            metadata = build_translation_metadata(
-                surface="pdf",
-                source_path=item.source_path,
-                target_lang=str(replay.get("target_lang") or ""),
-                source_lang=str(replay.get("source_lang") or "auto"),
-                parameters=dict(replay.get("metadata_parameters") or {}),
-                output_mode=str(replay.get("output_mode") or "task_folder"),
-                fallback_used=str(replay.get("fallback_used") or ""),
-            )
+            metadata = _output_metadata(replay, item)
             replace_output(outputs, hd_publish, item.output_path, metadata, base=item.base)
             committed_records.append((item.output_path, hd_backup))
             if item.compressed_path is not None and comp_publish is not None:
@@ -1072,6 +1076,7 @@ def _refresh_bilingual_outputs(
     commits: list[_StagedCommit],
     replay_files: Mapping[str, Any],
     outputs: DeliveredOutputs | None = None,
+    replay: Mapping[str, Any] | None = None,
 ) -> None:
     """写回改了译文 PDF 之后，按任务当时的页配对重拼双语对照版（最佳努力）。
 
@@ -1097,8 +1102,9 @@ def _refresh_bilingual_outputs(
                 )
                 for pair in pairs_raw
             ]
-            build_side_by_side_pdf(
-                source_path, item.output_path, pairs, bilingual_path, replace=partial(replace_output, outputs))
+            metadata = None if replay is None else _output_metadata(replay, item)
+            build_side_by_side_pdf(source_path, item.output_path, pairs, bilingual_path,
+                                   replace=partial(replace_output, outputs, metadata=metadata))
         except Exception as exc:  # noqa: BLE001 - 双语版是附带产物，失败不回滚已写回的译文。
             logger.warning(f"[复核译文] 双语对照 PDF 未能按新译文重拼，已删除旧版：{bilingual_path.name}：{exc!r}")
             try:
@@ -1201,7 +1207,7 @@ def _atomic_copy_if_parent_exists(src: Path, dst_text: str) -> bool:
     tmp = dst.with_name(f".{dst.name}.review-sync")
     try:
         shutil.copy2(src, tmp)
-        os.replace(tmp, dst)
+        store.replace_file(tmp, dst)
         return True
     except OSError as exc:
         logger.debug(f"[复核译文] 同步过程目录产物失败（{dst}）：{exc!r}")
@@ -1832,7 +1838,7 @@ def _rewrite_locked(
                 if isinstance(exc, OSError):
                     raise RewriteError("输出文件可能在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
                 raise
-            _refresh_bilingual_outputs(staged_commits, replay_files, outputs)
+            _refresh_bilingual_outputs(staged_commits, replay_files, outputs, replay)
 
         # ── 更新台账、记忆库、历史与 Runner（必须在临时目录清理前，因需同步单页 PDF 副本）──
         final_applied_by_file: dict[str, dict[str, str]] = {}
