@@ -34,9 +34,9 @@ Everything under `docs/archive/` is a record of the code at that time. Do not ch
   samples such as `fb28_notes.pdf` stay in the thread's container and are never committed.
 - The repository is public: never commit keys, client names, or anyone's private data.
 - While maple uses the Mac: no pop-ups, nothing that takes the foreground, none of maple's real data.
-  `/Users/Shared/MomentsLab` and the `momentsowner` / `momentspartner` accounts belong to Moments; leave them alone.
-- The shared Mac queue scripts (`/usr/local/libexec/maple-mac-ci/`, `/tmp/maple-mac-ci.d`) are shared with Moments and
-  Lantern and maintained only by Lantern: never edit them or install another runner there.
+  Leave other projects' shared folders and accounts on this Mac alone; the list is in project memory (`mac-boundaries`).
+- The shared Mac queue scripts (listed there too) are shared with Moments and Lantern and maintained only by Lantern:
+  never edit them or install another runner there.
 - Releases, spending money, speaking to anyone outside, and deleting maple's files need maple's confirmation. Saved data stays readable (§5).
 
 ## 1. Self-test before delivery
@@ -60,28 +60,28 @@ Where this section and an older rule disagree, this section wins; what maple say
 ### Models
 
 Three levels only: Sonnet medium → Opus low → Opus high. No Opus medium, no Sonnet high, no advisor, no opusplan.
+Code is written with Opus low by default, also when in doubt.
 
 | Work | Model and effort |
 | --- | --- |
-| Code with a clear goal, provable by tests, expected under 600 lines | Sonnet medium |
-| Sync, migration, backup / restore, deletion, secrets or privacy, concurrency and races, cross-module, unknown-cause bugs | Opus low |
+| Writing code; sync, data, privacy, concurrency, cross-module and unknown-cause bugs | Opus low |
 | New screens, mock-ups, CAD and spatial layout; planning, splitting tasks, coordination | Opus low |
+| Only these: a spelled-out fix (under 200 lines), adding tests, wording and docs, moving code, screenshot comparison, long documents; also repeated checking, operating apps and web pages | Sonnet medium |
 | Ordinary PR review | Opus low |
 | High-risk PR review | Opus high, in a separate thread |
-| Screenshot comparison, edits from comments, long documents and ledgers, repeated checking, operating apps and web pages | Sonnet medium |
 
-- Escalate when must-fix findings remain after review, or the same test still fails after two fixes: stop, write what was
-  tried, and hand over to a new Opus low thread (do not switch model inside a thread). If Opus low fails once too, use
-  Opus high to find the root cause.
+- Escalate when must-fix findings remain after review (for Sonnet: after the first one), or the same test still fails after
+  two fixes: stop, write what was tried, and hand over to a new Opus low thread (no model switch inside a thread). If Opus
+  low fails once too, Opus high finds the root cause. Privacy or cross-module work failing two rounds: new approach, no more patching.
 - The coordinator states model and effort when it opens a thread. For the coordinator itself only the model can be chosen: Opus.
 
 ### One theme, one PR
 
-- A theme is one thing that can be accepted and reverted together: one thread, one branch, one PR.
-- 200–600 changed lines is best (tests included; lock files, generated files and string tables not counted). Over 800 expected:
-  split before starting. This project produces many small PRs, so merge small fixes of one theme first:
-  same page, module or cause, leftovers of one review, one kind of test fix. Stop around 600 lines; do not wait more
-  than half a day to fill one.
+- A theme is one thing that can be accepted and reverted together: one branch, one PR.
+- A PR opens at 300–400 changed lines and stays within 600 after review fixes (tests included; lock files, generated files
+  and string tables not counted). If it will not fit, split first. Pure moves, deletions and docs are exempt.
+- Under 300 lines, merge with others of the same theme (same page, module, cause or review, one kind of test fix); if there
+  are none, open it alone. Never wait to fill one, never mix unrelated things.
 - Keep apart: high-risk and ordinary changes; things maple must decide and things he need not; unrelated themes; pure
   moves and behaviour changes.
 - No stacked PRs (two levels at most). Themes that change the same file queue up. `core/internal_switches.py`, `docs/VERIFICATION_BATCHES.md` and
@@ -97,10 +97,9 @@ approved mock-up and the states to screenshot; where similar code lives.
 
 ### Running a thread
 
-- Choose the model at the start and keep it; rules and task card go first. Write, self-test, review and fix within about
-  an hour; fixes go back to the same thread.
-- Do not wake a thread idle for over an hour with more than about 70K tokens: open a new one with the task card, the PR
-  link and the list to fix. Reuse a thread for the next theme only if it edits the same files and is under about 80K.
+- Choose the model at the start and keep it; rules and task card go first. Write, self-test, review and fix within about an hour.
+- Small changes continue in the same thread, each with its own PR. After over an hour idle, open a new thread instead, with
+  the task card, the PR link and the list to fix.
 - No repeated status checks: open the PR, subscribe to its events, turn on auto-merge (ordinary PRs), end the turn.
   Waiting for a Mac result works the same way.
 - Write full logs to files; search first. Test and fix review findings, then push once. Merge `main` in only for a real conflict.
@@ -108,9 +107,9 @@ approved mock-up and the states to screenshot; where similar code lives.
 
 ### Review
 
-- Every PR is reviewed, and never by its author. For an ordinary PR the writing thread calls the read-only `reviewer`
-  agent (`.claude/agents/reviewer.md`): save the task card and `git diff origin/main...HEAD` to two temporary files, give
-  it the paths with no explanation of your own, and paste its result into the PR unchanged.
+- Every PR is reviewed, and never by its author. For an ordinary PR the writing thread starts a fresh read-only `reviewer`
+  agent (`.claude/agents/reviewer.md`): save the task card and `git diff origin/main...HEAD` to two temporary files, give it
+  only those two paths, and paste its result into the PR unchanged.
 - High-risk PRs (sync and sharing, database or saved-data format and migration, backup / restore, import / export,
   deletion, secrets and privacy, signing and release, changes to test thresholds or CI): the coordinator opens a separate
   Opus high thread to review, and reads the full diff before enqueuing. The author does not turn on auto-merge.
@@ -120,15 +119,17 @@ approved mock-up and the states to screenshot; where similar code lives.
 ### What every PR needs
 
 - PR checks green, at least one dynamic test tied to the change (hard rule 2), the review above, and for changes that
-  should not touch translations, byte-identical output under the fake model. Then merge; only product decisions (new
-  features or product shape, look, colours, wording direction) go to maple first.
+  should not touch translations, byte-identical output under the fake model.
+- Then merge without asking, sync work included. maple still confirms releases, tags, spending, speaking outside, deleting
+  his files and interface design changes (new screens or product shape, look, colours, wording direction). If a permission
+  blocks the merge, do not work around it: tell the coordinator.
 - Switches only let unfinished work merge in pieces (maple, 2026-12-21): work that is not finished and tested stays
   behind an off switch; finished and tested work is on by default. `TM_FUZZY_EXAMPLES` and
   `SUBSCRIPTION_ACCOUNTS_ENABLED` stay off. A change that may alter translations is tested by the batch
   (`.claude/rules/verification-batches.md`, `docs/VERIFICATION_BATCHES.md`).
 - Never change or delete an existing test, or add a `skip`, just to get green; if a test and the requirement really conflict,
   stop and report. A legitimate change to an existing test has its reason written in the PR.
-- Leave one line in the PR when it merges: `model/effort | total lines | review rounds | must-fix count | threads | escalated`.
+- Leave one line in the PR when it merges: `model/effort | lines at open | total lines | must-fix in first review | review rounds | must-fix count | threads | escalated`.
 
 ### How a PR gets into main: the merge queue
 

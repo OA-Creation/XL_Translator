@@ -18,7 +18,7 @@ run once per batch of 3–5 merged changes as "before this batch vs after". Proc
 log are in `docs/VERIFICATION_BATCHES.md`.
 - Every PR: PR checks green, at least one dynamic test tied to the change (hard rule 2), an independent review
   (`AGENTS.md` §2 「Review」), and for changes that should not touch translations, byte-identical output under the
-  fake model. Then merge (only product decisions go to maple first).
+  fake model. Then merge (`AGENTS.md` §2 says what still needs maple).
 - Switches only let unfinished work merge in pieces (maple, 2026-12-21): a change that may alter translations and is
   not yet finished and tested merges behind an internal switch that is **off**, and the same PR adds the switch to the
   pending list in `docs/VERIFICATION_BATCHES.md`. Finished and tested work is on by default.
