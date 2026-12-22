@@ -7,7 +7,8 @@ Next to scan-numbers.json, per task:
 - ``scan-redraw.json``: an undo journal in the style of a database rollback journal. It lists the backup of every
   file about to change and the number record of the page before the change. Renaming it to ``scan-redraw.done.json``
   is the commit point. Found as ``scan-redraw.json`` by the next start, everything goes back; found as
-  ``scan-redraw.done.json``, only the backups are left to delete.
+  ``scan-redraw.done.json``, only the backups are left to delete. Writing edited text back to a PDF uses it too
+  (``pdf_rewrite._commit_staged_outputs``), with no page record.
 """
 from __future__ import annotations
 

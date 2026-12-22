@@ -17,6 +17,7 @@ import sqlite3
 import threading
 import zipfile
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -29,7 +30,7 @@ from openpyxl.cell.text import InlineFont
 from core import tm_manager
 from core.api_config_check import ApiConfigCheckResult
 from core.file_scanner import FileItem
-from core.task_runner import DoneMsg, LogMsg, TaskRunner
+from core.task_runner import DoneMsg, LogMsg, StoppedMsg, TaskRunner
 from core.translation_core.hooks import TASK_POSITION_ORDER, DedupScope, Hook
 from core.translation_core.registry import FORMAT_EXCEPTIONS, REGISTRY, TaskFacts, check_registry, step_sheet
 from settings import AppSettings, EngineSettings
@@ -135,6 +136,37 @@ class _Engine:
         return "工程清单。"
 
 
+_QA_SOURCE = "水泵(备用)"
+
+
+class _NumberEngine(_Engine):
+    """前 ``wrong_answers`` 次把 ``_QA_SOURCE`` 的译文漏掉右括号；第 ``stop_on`` 次回答时按下停止。"""
+
+    def __init__(self, *, wrong_answers: int, stop_on: int = 0) -> None:
+        super().__init__()
+        self.wrong_answers = wrong_answers
+        self.stop_on = stop_on
+        self.asked = 0
+        self.stop: Any = None
+
+    def chat(self, system: str, user: str) -> str:
+        if "source_langs" in system:  # 「自动」原文语言的预检
+            return '{"source_langs": ["zh"]}'
+        return super().chat(system, user)
+
+    def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
+        results = super().translate_batch_with_sources(texts, target_lang, system_prompt, source_lang)
+        return [replace(item, tm_eligible=True) for item in results]
+
+    def _translate(self, text: str) -> str:
+        if text != _QA_SOURCE:
+            return super()._translate(text)
+        self.asked += 1
+        if self.asked == self.stop_on:
+            self.stop()
+        return super()._translate(text.replace(")", "") if self.asked <= self.wrong_answers else text)
+
+
 def _workbook(path: Path, rows: list[list[Any]], *, rich: bool = False) -> Path:
     wb = Workbook()
     ws = wb.active
@@ -176,14 +208,15 @@ class ExcelCoreFlowTests(IsolatedAppDataTestCase):
 
     def _run(
         self, *, run: str, bilingual: bool, smart: bool, auto: bool, rich: bool, review: bool = False,
-        target: str = "en",
+        target: str = "en", sheets: tuple[list[list[Any]], ...] | None = None, engine: _Engine | None = None,
     ) -> dict[str, Any]:
         tag = f"{run}-{int(bilingual)}{int(smart)}{int(auto)}{int(rich)}{int(review)}{target}"
         root = self.app_data_dir.parent / tag / "docs"
         root.mkdir(parents=True)
+        sheet_a, sheet_b = sheets or (SHEET_A, SHEET_B)
         files = [
-            _workbook(root / "清单A.xlsx", SHEET_A, rich=rich),
-            _workbook(root / "清单B.xlsx", SHEET_B),
+            _workbook(root / "清单A.xlsx", sheet_a, rich=rich),
+            _workbook(root / "清单B.xlsx", sheet_b),
         ]
         settings = AppSettings(
             engine=EngineSettings(
@@ -209,7 +242,7 @@ class ExcelCoreFlowTests(IsolatedAppDataTestCase):
         stack_db.start()
         self.addCleanup(stack_db.stop)
         tm_manager.insert_batch([("名称", "Name")], "zh-en", 200, engine_name="seed")
-        engine = _Engine()
+        engine = engine or _Engine()
         runner = TaskRunner(
             [FileItem(path=path, name=path.stem, size_kb=1.0) for path in files], settings, source_root=root
         )
@@ -232,14 +265,17 @@ class ExcelCoreFlowTests(IsolatedAppDataTestCase):
                     side_effect=pinned_surface_rate(batch_items=4, concurrency=1),
                 )
             )
+            if isinstance(engine, _NumberEngine):
+                engine.stop = runner._stop_event.set
             runner._run()
         messages = list(runner._queue.queue)
-        done = [m for m in messages if isinstance(m, DoneMsg)]
+        ending = StoppedMsg if getattr(engine, "stop_on", 0) else DoneMsg
+        done = [m for m in messages if isinstance(m, ending)]
         self.assertEqual(len(done), 1, [m for m in messages if isinstance(m, LogMsg)])
         result = done[0]
         outputs = {
             Path(item["output_path"]).name: _zip_members(Path(item["output_path"]))
-            for item in result.file_results
+            for item in getattr(result, "file_results", [])  # 停止的任务没有
             if item.get("output_path")
         }
         with sqlite3.connect(db_path) as db:
@@ -271,6 +307,45 @@ class ExcelCoreFlowTests(IsolatedAppDataTestCase):
         for key in ("logs", "calls"):
             self.assertEqual(sorted(map(repr, first[key])), sorted(map(repr, second[key])), (scenario, key))
         return first
+
+    # ── 质量自愈没改好的译文不进记忆库 ──
+
+    def _run_qa(self, engine: "_NumberEngine", *, auto: bool = False) -> tuple[dict[str, str], str]:
+        """同一句出现在两个文件的三个格子里；返回（记忆库 {原文: 译文}, 两个输出文件里的文字）。"""
+        sheets = ([[_QA_SOURCE, "钢筋"], [_QA_SOURCE, None]], [[_QA_SOURCE, "钢筋"]])
+        with patch("core.strong_retry.strong_retry_for", return_value=None):
+            result = self._run(
+                run="qa", bilingual=True, smart=False, auto=auto, rich=False, sheets=sheets, engine=engine
+            )
+        stored = {row[0]: row[1] for row in result["memory"]}
+        self.assertIn("钢筋", stored)  # 别的句子照常存
+        text = b"".join(data for files in result["outputs"].values() for data in files.values()).decode("utf-8", "ignore")
+        self.issues = json.dumps(result["issues"], ensure_ascii=False)
+        return stored, text
+
+    def test_qa_healed_translation_is_stored(self) -> None:
+        engine = _NumberEngine(wrong_answers=1)
+        stored, text = self._run_qa(engine)
+        self.assertEqual(engine.asked, 2)
+        self.assertIn(")", stored[_QA_SOURCE])
+        self.assertIn(stored[_QA_SOURCE], text)
+
+    def test_qa_flagged_translation_is_not_stored(self) -> None:
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                engine = _NumberEngine(wrong_answers=99)
+                stored, text = self._run_qa(engine, auto=auto)
+                self.assertEqual(engine.asked, 3)  # 首译 + 两次自愈
+                self.assertNotIn(_QA_SOURCE, stored)
+                # 成品和需复核标记不变：错的那版照样写进格子。
+                self.assertIn(_Engine()._translate(_QA_SOURCE.replace(")", "")), text)
+                self.assertIn(_QA_SOURCE, self.issues)
+
+    def test_qa_flagged_translation_is_not_stored_after_cancel(self) -> None:
+        engine = _NumberEngine(wrong_answers=99, stop_on=2)
+        stored, _text = self._run_qa(engine)
+        self.assertEqual(engine.asked, 2)  # 取消后不再发第二次自愈
+        self.assertNotIn(_QA_SOURCE, stored)
 
     def test_bilingual_plain(self) -> None:
         new = self._compare(bilingual=True, smart=False, auto=False, rich=True)

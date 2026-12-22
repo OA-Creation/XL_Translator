@@ -11,14 +11,16 @@ PdfImageTranslationRunner 通过 PdfPageActionsMixin 用它。
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from typing import TYPE_CHECKING
 
 from core import call_ledger
-from core.formats.pdf.pdf_models import INTERRUPTED
+from core.formats.pdf.pdf_models import INTERRUPTED, PAGES_BEHIND
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
+from core.formats.pdf.pdf_vector.common import fitz
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
 
 if TYPE_CHECKING:
@@ -130,13 +132,26 @@ class _ScanFiles:
             _pit.logger.warning(f"[PDF] 数字重画{'的备份清理' if committed else '没能全部退回'}，下次操作或启动时再试：{exc!r}")
 
 
+def _copy_page(source: Path, index: int, count: int, target: Path) -> None:
+    with fitz.open(source) as document, fitz.open() as single:
+        if len(document) != count:
+            raise ValueError(f"输出文件现在有 {len(document)} 页，原来是 {count} 页")
+        single.insert_pdf(document, from_page=index, to_page=index)
+        single.save(target)
+
+
 class PdfPageActionsMixin:
     _number_redraw: Redraw | None = None
     _restore_numbers: Any = None
     _number_changes: Any = None
     _run_state_path: Path | None = None
+    # A text rewrite that had to delete the comparison copy still owes it, unless a redraw writes it first.
+    _bilingual_written: Callable[[Path], None] | None = None
     _save_run_state: Any = None
     _busy_files: frozenset[str] | set[str] = frozenset()
+    # Pages whose copy missed a rewrite, per file: the field with the path of the copy, the place of the page
+    # in the output (None: the output is a picture) and how many pages the output has.
+    _pages_behind: Mapping[str, dict[int, tuple[str, int | None, int]]] = {}
 
     def _keep_edited_outputs(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile) -> None:
         """Before a model is asked: no request is paid for when no copy can be made. ``replace_output`` checks again."""
@@ -165,6 +180,35 @@ class PdfPageActionsMixin:
     def _raise_if_interrupted(self, relative_path: str) -> None:
         if relative_path in self._busy_files:
             raise _pit.PdfPageActionError(INTERRUPTED)
+
+    def _bilingual_settled(self, record: Any) -> None:
+        if self._bilingual_written and record.bilingual_pdf_path:
+            self._bilingual_written(Path(record.bilingual_pdf_path))
+
+    def _refresh_page_copies(self: PdfImageTranslationRunner, record: Any) -> None:
+        """The output is rebuilt from the page copies, so one that missed a rewrite is first taken from the output."""
+        behind = self._pages_behind.get(record.relative_path)
+        if not behind:
+            return
+        pages = {page.page_number: page for page in record.pages}
+        try:
+            for number, (field, slot, count) in behind.items():
+                target = Path(getattr(pages[number], field))
+                staged = target.with_name(f".{target.name}.review-sync")
+                try:
+                    if slot is None:
+                        _pit.shutil.copy2(record.translated_image_path, staged)
+                    else:
+                        _copy_page(Path(record.translated_pdf_path), slot, count, staged)
+                    _pit.os.replace(staged, target)
+                finally:
+                    staged.unlink(missing_ok=True)
+        except Exception as exc:  # noqa: BLE001 - whatever the reason, the old copies must not be used.
+            _pit.logger.warning(f"[PDF] 没能从输出文件取回落后的单页副本：{exc!r}")
+            raise _pit.PdfPageActionError(PAGES_BEHIND) from exc
+        self._pages_behind = {name: left for name, left in self._pages_behind.items() if name != record.relative_path}
+        if self._save_run_state:
+            self._save_run_state()
 
     def _tracks_numbers(self: PdfImageTranslationRunner, record: Any, page_number: int) -> bool:
         return bool(self._restore_numbers and is_enabled(SCAN_NUMBER_CONFIRM)
@@ -437,6 +481,7 @@ class PdfPageActionsMixin:
         if self._number_redraw:
             self._number_changes = self._number_redraw.changes()
         self._settle_numbers()
+        self._refresh_page_copies(record)
         # A finished run may have left the stop flag set (user stop / end-paused).
         # Leaving it set would make ``_process_prepared_pages`` refuse to submit
         # the very page this rerun exists to produce.
@@ -646,6 +691,7 @@ class PdfPageActionsMixin:
                 self._refresh_numbers(prepared, page_number)
                 files.commit()
             committed = True
+            self._bilingual_settled(record)
         finally:
             files.finish(committed)
             if reviews and not committed:
@@ -677,6 +723,7 @@ class PdfPageActionsMixin:
         page_number = int(page.page_number)
         started = _pit.time.monotonic()
         self._settle_numbers()
+        self._refresh_page_copies(record)
         self._log(
             "INFO",
             f"[{record.name}] 第 {page_number} 页开始换回上一版：重新生成输出文件，不调用模型。",
@@ -737,6 +784,7 @@ class PdfPageActionsMixin:
                     self._refresh_numbers(prepared, page_number)
                 files.commit()
             committed = True
+            self._bilingual_settled(record)
         except _pit.PdfPageActionError:
             raise
         except Exception as exc:  # noqa: BLE001 - 失败变成一条面板消息。
