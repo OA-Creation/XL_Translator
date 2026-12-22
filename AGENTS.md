@@ -4,6 +4,8 @@ This project enables "self-test after changes, before delivery" by default. Clau
 
 ## 0. Read this first
 
+**写代码前先读账号技能 `maple-dev-rules`，读不到就告诉协调。** 模型、PR 大小、任务单、线程、审查、合并和 Mac 的通用用法以它为准；本文件只写本仓库的规矩。
+
 Open only what your change needs. `docs/ARCHITECTURE.md` maps every folder and says which file to edit for each
 kind of change. The files in `.claude/rules/` load by themselves when you read a matching file; other agents open them
 from this table.
@@ -53,83 +55,29 @@ Hard rules:
 6. For Tauri/vanilla TypeScript UI changes, prefer running the `ui/` TypeScript build and the `src-tauri/` Rust check, and verify by launching the dev shell with isolated app data; add screenshots or DOM state assertions when needed.
 7. If testing can't be completed, state explicitly before delivery what wasn't run, why it was blocked, and the scope of the risk.
 
-## 2. How work is done (maple, 2026-12-22)
+## 2. How work is done
 
-Where this section and an older rule disagree, this section wins; what maple says later wins over it.
+### Conflicts and root causes
 
-### Models
-
-Three levels only: Sonnet medium → Opus low → Opus high. No Opus medium, no Sonnet high, no advisor, no opusplan.
-Code is written with Opus low by default, also when in doubt.
-
-| Work | Model and effort |
-| --- | --- |
-| Writing code; sync, data, privacy, concurrency, cross-module and unknown-cause bugs | Opus low |
-| New screens, mock-ups, CAD and spatial layout; planning, splitting tasks, coordination | Opus low |
-| Only these: a spelled-out fix (under 200 lines), adding tests, wording and docs, moving code, screenshot comparison, long documents; also repeated checking, operating apps and web pages | Sonnet medium |
-| Ordinary PR review | Opus low |
-| High-risk PR review | Opus high, in a separate thread |
-
-- Escalate when must-fix findings remain after review (for Sonnet: after the first one), or the same test still fails after
-  two fixes: stop, write what was tried, and hand over to a new Opus low thread (no model switch inside a thread). If Opus
-  low fails once too, Opus high finds the root cause. Privacy or cross-module work failing two rounds: new approach, no more patching.
-- The coordinator states model and effort when it opens a thread. For the coordinator itself only the model can be chosen: Opus.
-
-### One theme, one PR
-
-- A theme is one thing that can be accepted and reverted together: one branch, one PR.
-- A PR opens at 300–400 changed lines and stays within 600 after review fixes (tests included; lock files, generated files
-  and string tables not counted). If it will not fit, split first. Pure moves, deletions and docs are exempt.
-- Under 300 lines, merge with others of the same theme (same page, module, cause or review, one kind of test fix); if there
-  are none, open it alone. Never wait to fill one, never mix unrelated things.
-- Keep apart: high-risk and ordinary changes; things maple must decide and things he need not; unrelated themes; pure
-  moves and behaviour changes.
-- No stacked PRs (two levels at most). Themes that change the same file queue up. `core/internal_switches.py`, `docs/VERIFICATION_BATCHES.md` and
-  `docs/ARCHITECTURE.md` are conflict hotspots: PRs touching them are queued one after another.
-- A third fix of the same problem within 72 hours: stop patching, open an Opus low thread to find the root cause, then fix
-  it once. PDF image-page problems get a root-cause check before any change.
-
-### Task card (written by the coordinator, one screen)
-
-Goal in maple's words; files that may and may not change; done criteria and test commands; edge cases one by one (cancel,
-retry, stale results, simultaneous events, offline, recovery after restart, empty data, old data); for interface work the
-approved mock-up and the states to screenshot; where similar code lives.
-
-### Running a thread
-
-- Choose the model at the start and keep it; rules and task card go first. Write, self-test, review and fix within about an hour.
-- Small changes continue in the same thread, each with its own PR. After over an hour idle, open a new thread instead, with
-  the task card, the PR link and the list to fix.
-- No repeated status checks: open the PR, subscribe to its events, turn on auto-merge (ordinary PRs), end the turn.
-  Waiting for a Mac result works the same way.
-- Write full logs to files; search first. Test and fix review findings, then push once. Merge `main` in only for a real conflict.
-- Report to the coordinator in four items: result, PR, what was not verified, who must do what (it relays no logs).
+- `core/internal_switches.py`, `docs/VERIFICATION_BATCHES.md` and `docs/ARCHITECTURE.md` are conflict hotspots: PRs
+  touching them are queued one after another.
+- PDF image-page problems get a root-cause check before any change.
 
 ### Review
 
-- Every PR is reviewed, and never by its author. For an ordinary PR the writing thread starts a fresh read-only `reviewer`
-  agent (`.claude/agents/reviewer.md`): save the task card and `git diff origin/main...HEAD` to two temporary files, give it
-  only those two paths, and paste its result into the PR unchanged.
-- High-risk PRs (sync and sharing, database or saved-data format and migration, backup / restore, import / export,
-  deletion, secrets and privacy, signing and release, changes to test thresholds or CI): the coordinator opens a separate
-  Opus high thread to review, and reads the full diff before enqueuing. The author does not turn on auto-merge.
-- At most one full review and one re-review of the fixes. More than 5 must-fix findings, or a failed re-review: escalate.
-- A review reports only errors, data loss, leaks and departures from the task card, not style.
+- For an ordinary PR the writing thread starts a fresh read-only `reviewer` agent (`.claude/agents/reviewer.md`): save the
+  task card and `git diff origin/main...HEAD` to two temporary files, give it only those two paths, and paste its result
+  into the PR unchanged.
+- On a high-risk PR the author does not turn on auto-merge.
 
 ### What every PR needs
 
 - PR checks green, at least one dynamic test tied to the change (hard rule 2), the review above, and for changes that
   should not touch translations, byte-identical output under the fake model.
-- Then merge without asking, sync work included. maple still confirms releases, tags, spending, speaking outside, deleting
-  his files and interface design changes (new screens or product shape, look, colours, wording direction). If a permission
-  blocks the merge, do not work around it: tell the coordinator.
 - Switches only let unfinished work merge in pieces (maple, 2026-12-21): work that is not finished and tested stays
   behind an off switch; finished and tested work is on by default. `TM_FUZZY_EXAMPLES` and
   `SUBSCRIPTION_ACCOUNTS_ENABLED` stay off. A change that may alter translations is tested by the batch
   (`.claude/rules/verification-batches.md`, `docs/VERIFICATION_BATCHES.md`).
-- Never change or delete an existing test, or add a `skip`, just to get green; if a test and the requirement really conflict,
-  stop and report. A legitimate change to an existing test has its reason written in the PR.
-- Leave one line in the PR when it merges: `model/effort | lines at open | total lines | must-fix in first review | review rounds | must-fix count | threads | escalated`.
 
 ### How a PR gets into main: the merge queue
 
@@ -166,12 +114,9 @@ Legacy data compatibility rules (in effect since V9.2.1):
 
 - Every check runs in the cheapest place that can prove it: the cloud Linux container first, then maple's Mac, and GitHub
   runners as listed in `.claude/rules/ci.md`.
-- Compiling uses only cloud Linux and maple's Mac; GitHub's cloud Macs are not used day to day (maple, 2026-12-22), the
-  batch's macOS test package and timing included. Formal releases still build in GitHub cloud (§8); Windows uses GitHub runners.
-  Never add a `macos-*` or self-hosted Mac job to `pr-checks.yml` or the merge queue.
-- On the Mac: compile, unit tests, simulators and VMs only, through `mac-ci-turn <command>` (3 slots on the whole machine),
-  headless, in an isolated `git worktree`. Real-window GUI tests run only inside a Tart VM, never on the host, unless maple
-  starts a local UI test session himself.
+- GitHub's cloud Macs are not used day to day (maple, 2026-12-22), the batch's macOS test package and timing included.
+  Formal releases still build in GitHub cloud (§8); Windows uses GitHub runners. Never add a `macos-*` or self-hosted Mac
+  job to `pr-checks.yml` or the merge queue.
 - A PR that needs a Mac check gets one, on the final commit after review fixes. Details: `.claude/rules/mac.md`.
 §7 CI downloads: anything a workflow downloads on every run is cached (`.claude/rules/ci.md`).
 
