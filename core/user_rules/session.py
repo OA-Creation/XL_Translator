@@ -232,22 +232,33 @@ class RuleSession:
 
     # ── ② 保护片段 ──
 
-    def mask(self, text: str) -> tuple[str, list[str]]:
-        """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。"""
-        protect_rules = self._of(KIND_PROTECT)
-        if not protect_rules or "⟦R" in text:
-            return text, []
+    def _protection_spans(self, text: str) -> list[tuple[int, int, _Live]]:
+        """翻译和补标记共用：按规则顺序选不重叠的片段，再按原文位置编号。"""
         spans: list[tuple[int, int, _Live]] = []
         scan = self._scan(text)
-        for item in protect_rules:
+        for item in self._of(KIND_PROTECT):
             found = self._run(item, lambda item=item: [(m.start(), m.end()) for m in item.pattern.finditer(scan) if m.end() > m.start()], [])
             for start, end in found:
                 if any(start < e and end > s for s, e, _ in spans):
                     continue  # 和更靠前的规则重叠的不重复遮
                 spans.append((start, end, item))
+        spans.sort()
+        return spans
+
+    def placement_spans(self, text: str) -> list[tuple[int, int]] | None:
+        """补标记不再计命中。规则中途停用时无法确认翻译时遮了哪些片段。"""
+        spans = self._protection_spans(text)
+        if any(item.disabled and item.rule.kind == KIND_PROTECT for item in self.rules):
+            return None
+        return [(start, end) for start, end, _ in spans]
+
+    def mask(self, text: str) -> tuple[str, list[str]]:
+        """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。"""
+        if "⟦R" in text:
+            return text, []
+        spans = self._protection_spans(text)
         if not spans:
             return text, []
-        spans.sort()
         fragments: list[str] = []
         out: list[str] = []
         cursor = 0
