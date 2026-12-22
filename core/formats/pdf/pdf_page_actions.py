@@ -356,7 +356,7 @@ class PdfPageActionsMixin:
             )
         finally:
             if self._number_redraw:
-                self._number_redraw.release()
+                self._number_redraw.release(error)
                 self._number_redraw = None
         if error:
             self._log(

@@ -366,7 +366,7 @@ def register(app: FastAPI) -> None:
                 except Exception:
                     number_choices.release_redraw(task_id, result)
                     raise
-                return {**result, "redrawing": True}
+                return {**result, "redraw_state": "redrawing", "redraw_error": "", "redrawing": True}
             except OSError as exc:
                 logger.warning(f"数字确认记录读写失败：{exc!r}")
                 raise HTTPException(503, "数字确认记录暂时无法读写，请稍后重试。") from exc

@@ -221,3 +221,38 @@ def test_switch_off_normal_rerun_keeps_unmodified_request(completed, monkeypatch
     assert page_bytes(record) == before
     assert images.calls[-1]["review_feedback"] is None
     assert images.calls[-1]["page_translations"] == [("Pressure 1.80 1.80 30", "压力 1.80 1.80 30")]
+
+
+def numbers_page(api):
+    return next(p for p in api.get(URL + "/numbers").json()["pages"] if p["page"] == 2)
+
+
+def test_page_reports_redrawing_failed_waiting_and_unverified(completed):
+    api, task, images, record = completed
+    choose(api)
+    assert numbers_page(api)["redraw_state"] == ""
+    images.fail = True
+    assert api.post(URL + "/numbers/confirm", json=PAGE).json()["redraw_state"] == "redrawing"
+    assert images.started.wait(5)
+    assert api.post(URL + "/numbers/confirm", json=PAGE).json()["redraw_state"] == "redrawing"
+    images.finish.set()
+    wait(task)
+    failed = numbers_page(api)
+    assert failed["redraw_state"] == "failed" and failed["redraw_error"] and not failed["redrawing"]
+    assert next(p for p in api.get(URL + "/numbers").json()["pages"] if p["page"] == 1)["redraw_state"] == ""
+    # A different choice starts over. The old failure says nothing about it.
+    choose(api, values=("1.700", "007", None))
+    assert numbers_page(api)["redraw_state"] == "" and numbers_page(api)["redraw_error"] == ""
+    images.fail = False
+    api.post(URL + "/numbers/confirm", json=PAGE)
+    wait(task)
+    done = numbers_page(api)
+    assert done["redraw_state"] == "unverified" and done["redraw_error"] == ""
+    assert api.post(URL + "/restore-previous", json=PAGE).status_code == 200
+    assert numbers_page(api)["redraw_state"] == "not_applied"
+
+
+def test_only_unsure_numbers_are_not_reported_as_a_failed_check(completed):
+    api, task, images, record = completed
+    choose(api, values=("1.80", "1.80", None))
+    assert api.post(URL + "/numbers/confirm", json=PAGE).json()["redraw_state"] == ""

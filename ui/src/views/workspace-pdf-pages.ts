@@ -1558,6 +1558,10 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
   const numbers = numberPanel(page, taskId, getClient, entry => {
     const local = stateOf(surface).task;
     if (local?.task.task_id !== taskId) return;
+    if (entry.redraw_state === "redrawing") {
+      watchedReruns.set(taskId, { relativePath: entry.file, pageNumber: entry.page, since: performance.now() });
+      void fetchPdfPagesSnapshot(surface, taskId, { silent: true });
+    }
     const current = local.pdfPagesSnapshot?.files.find(f => f.relative_path === entry.file)
       ?.pages.find(p => p.page_number === entry.page);
     queueMicrotask(() => {
@@ -1675,8 +1679,9 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
       sourceCol.setLoading();
       void load("source", true, sourceCol);
     }
+    const redrawn = numbers?.refresh(next);
     const translatedChanged = next.has_translated_image
-      && (!seen.has_translated_image || next.attempts !== seen.attempts);
+      && (!seen.has_translated_image || next.attempts !== seen.attempts || redrawn);
     if (translatedChanged && shown === "translated") {
       translatedCol.setLoading();
       void load("translated", true, translatedCol);
