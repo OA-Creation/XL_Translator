@@ -6,5 +6,4 @@ scripts/app_icon/**
 scripts/generate_app_icons.py
 ui/src/assets/brand-mark.svg
 .github/workflows/app-icon.yml
-.github/workflows/mac-route.yml
 .github/ci-paths/app-icon.txt
