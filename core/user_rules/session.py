@@ -21,13 +21,13 @@ import dataclasses
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from loguru import logger
 
-from core.user_rules import store
+from core.user_rules import revision, store
 from core.user_rules.active import ACTIVE_RULES, kept_by_user_rules  # noqa: F401 - 对外仍从这里取
 from core.user_rules.model import (
     EXEMPT_NUMBERS,
@@ -60,8 +60,8 @@ RULE_STUCK_SECONDS = 0.1
 MAX_SCAN_CHARS = 20000
 
 #: 受保护片段的占位写法。和格式自己的 ⟦n⟧ 分开（R2.3），互不干扰。
-TOKEN_FORMAT = "⟦R{0}⟧"
-TOKEN_RE = re.compile(r"⟦R(\d+)⟧")
+TOKEN_FORMAT = revision.TOKEN_FORMAT
+TOKEN_RE = revision.TOKEN_RE
 
 #: 官方检查的问题代码 → 免于复核里的哪一项（core.translation_filter.validate_translation）。
 ISSUE_EXEMPT: dict[str, str] = {
@@ -82,6 +82,9 @@ MAX_LISTED_FRAGMENTS = 20
 
 REASON_PROTECT = "受保护片段未原样保留（我的规则「{0}」）"
 REASON_CHECK = "译文不符合规则「{0}」"
+#: 改稿的译文照用，但程序看不出对不对的两种情况。
+REASON_REORDERED = "重译后受保护片段的先后顺序变了，请核对有没有互换（例如付款方和收款方）"
+REASON_WITHHELD = "重译时有一部分复查意见或上一稿因为含受保护内容没有发给模型，请核对这条译文"
 #: 「我的规则」没过时给官方检查结果用的问题代码（Word 的复查重译按它走）。
 USER_RULE_ISSUE = "user_rule"
 
@@ -120,6 +123,8 @@ class RuleSession:
     flagged: dict[str, str] = field(default_factory=dict)
     #: 自己做复查重译的格式（Word）：最近一稿没过的原文 → 没过的规则；后来过了就删掉。
     pending: dict[str, tuple[_Live, ...]] = field(default_factory=dict)
+    #: 改过稿的原文 → 遮了哪里；规则中途停用后这几条照旧遮。
+    _pinned: dict[str, list[tuple[int, int, _Live]]] = field(default_factory=dict, repr=False)
 
     # ── 建 ──
 
@@ -265,11 +270,30 @@ class RuleSession:
             return None
         return [(start, end) for start, end, _ in spans]
 
-    def mask(self, text: str) -> tuple[str, list[str]]:
-        """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。"""
+    def protected_names(self, text: str) -> set[str] | None:
+        """保护规则在这段文字里命中的片段，不计命中；有规则停用了时为 None。长文字分段看，不只看开头。"""
+        found: set[str] = set()
+        for start in range(0, max(len(text) - MAX_SCAN_CHARS // 2, 1), MAX_SCAN_CHARS // 2):
+            part = text[start:start + MAX_SCAN_CHARS]
+            spans = self.placement_spans(part)
+            if spans is None:
+                return None
+            found.update(part[a:b] for a, b in spans)
+        return found
+
+    def mask(self, text: str, *, count: bool = True, pin: bool = False) -> tuple[str, list[str]]:
+        """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。
+
+        ``count=False``：不计命中（改稿、自愈时重发的同一段）。``pin``：记住这一段遮了哪里，以后照旧。上一稿
+        已经写成 ⟦R1⟧，正文还在排队时规则停用了，正文也得是 ⟦R1⟧，否则标记换不回来。"""
         if "⟦R" in text:
             return text, []
-        spans = self._protection_spans(text)
+        spans = self._pinned.get(text)
+        if spans is None:
+            spans = self._protection_spans(text)
+            if pin:
+                with self._lock:
+                    spans = self._pinned.setdefault(text, spans)
         if not spans:
             return text, []
         fragments: list[str] = []
@@ -280,9 +304,32 @@ class RuleSession:
             fragments.append(text[start:end])
             out.append(TOKEN_FORMAT.format(len(fragments)))
             cursor = end
-            self._hit(item)
+            if count:
+                self._hit(item)
         out.append(text[cursor:])
         return "".join(out), fragments
+
+    def revision(self, source: str, draft: str, notes: Sequence[str]) -> revision.Revision:
+        """改稿提示里的 (原文, 上一稿, 意见)，受保护片段遮好（见 :mod:`core.user_rules.revision`）。"""
+        if not any(item.rule.kind == KIND_PROTECT for item in self.rules):
+            return revision.Revision(source, draft, list(notes))
+        shown = revision.mask_revision(
+            source, draft, notes, lambda text: self.protected_names(text) or set(),
+            lambda text: self.mask(text, count=False, pin=True),
+        )
+        unclear = "⟦R" in source + draft and any(self.protected_names(text) for text in (source, draft, *notes))
+        if unclear or self.placement_spans("") is None:
+            # 原文自带标记，或有规则停用了：没法确认遮得对，上一稿和意见都不带。
+            return shown._replace(draft="", notes=[revision.OMITTED_NOTE], withheld=True)
+        return shown
+
+    def revision_doubt(self, source: str, before: str, after: str, *, withheld: bool) -> str:
+        """改稿后的译文照用，但要标「需复核」的原因；不用标时为空串。"""
+        if before == after:
+            return ""
+        if revision.order_changed(self.mask(source, count=False)[1], source, before, after):
+            return REASON_REORDERED
+        return REASON_WITHHELD if withheld else ""
 
     @staticmethod
     def unmask(translation: str, fragments: list[str]) -> str | None:
