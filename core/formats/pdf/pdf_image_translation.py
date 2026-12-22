@@ -4395,6 +4395,7 @@ class PdfImageTranslationRunner(
         """
         own = prepared.record.translated_image_path
         if own and Path(own).suffix.lower() == output_suffix.lower():
+            prepared.translated_image_path = Path(own)
             return Path(own)
         cached = Path(own) if own else prepared.translated_image_path
         if cached is not None:
