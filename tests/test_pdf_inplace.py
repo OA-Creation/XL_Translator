@@ -1631,6 +1631,28 @@ def test_crashed_writer_replays_pending_jobs_in_order(monkeypatch):
         writers.close()
 
 
+def test_dead_writer_with_an_open_pipe_is_not_waited_for(monkeypatch):
+    """Windows can keep the pipe open after the process is gone; it used to wait 300 seconds."""
+    from collections import deque
+    from threading import Event
+    from types import SimpleNamespace
+    from core.formats.pdf import pdf_inplace_pool as pool
+
+    monkeypatch.setattr(pool, "worker_count", lambda pages: 0)
+    writers = pool.PageWriters(12, Event())
+    parent, child = pool.mp.Pipe()  # nobody reads or closes the other end
+    process = SimpleNamespace(is_alive=lambda: False, join=lambda timeout=None: None, close=lambda: None)
+    writers.workers, writers.free = [(process, parent)], deque([parent])
+    clock = iter(range(1000))
+    monkeypatch.setattr(pool, "monotonic", lambda: next(clock))
+    results = []
+    writers.submit(str, lambda value, error: results.append((value, error)))
+    writers.drain()
+    child.close()
+    assert results == [("", None)] and not writers.enabled
+    assert next(clock) < 10
+
+
 def test_pool_start_failure_uses_serial_path():
     from threading import Event
     from core.formats.pdf import pdf_inplace_pool as pool

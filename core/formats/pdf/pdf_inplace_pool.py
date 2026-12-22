@@ -127,11 +127,15 @@ class PageWriters:
             try:
                 # A hung native renderer must not hold the remaining pages indefinitely.
                 deadline = monotonic() + 300
+                process = next(process for process, own in self.workers if own is pipe)
                 while not pipe.poll(0.05):
                     if monotonic() > deadline:
                         raise TimeoutError("PDF 写回进程超时")
                     if self.stop.is_set():
                         return
+                    # Windows may keep the pipe of a killed writer open; look at the process too.
+                    if not process.is_alive() and not pipe.poll():
+                        raise EOFError("PDF 写回进程已退出")
                 result = pipe.recv()
                 if result is None:
                     raise RuntimeError("PDF 子进程未返回写回结果")
