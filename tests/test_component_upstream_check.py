@@ -39,6 +39,13 @@ def test_newer_held_and_current(fake_upstream):
     assert rows["tesseract"]["status"] == "current"
 
 
+def test_a_hold_on_one_version_ends_with_the_next(fake_upstream):
+    fake_upstream["rapidocr"] = "3.10.1"
+    assert {row["package"]: row for row in check.check()}["rapidocr"]["status"] == "held"
+    fake_upstream["rapidocr"] = "3.10.2"
+    assert {row["package"]: row for row in check.check()}["rapidocr"]["status"] == "newer"
+
+
 def test_one_lookup_failing_does_not_stop_the_rest(monkeypatch, fake_upstream):
     def pypi(name):
         if name == "rapidocr":

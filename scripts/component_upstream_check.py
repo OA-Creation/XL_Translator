@@ -28,11 +28,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# 故意不跟上游的包：名字 -> 原因（写进报告，免得每周都当成要升的）。
+# 故意不跟上游的包：名字 -> 原因（写进报告，免得每周都当成要升的）。只跳过某一版的写「名字==版本」。
 HOLD = {
     "onnxruntime": "停在还支持 macOS 12 的最后一版（1.19.2）",
     "numpy": "和安装包自带的版本对齐（constraints-release-py311.txt），随安装包一起升",
     "opencv-python-headless": "和安装包、测试依赖对齐（requirements-test.txt），随它们一起升",
+    "rapidocr==3.10.1": "我们只取的两个识别模型和 3.10.0 逐字节相同，升了没有变化",
 }
 
 
@@ -93,7 +94,8 @@ def check() -> list[dict]:
             row.update(latest="", status="error", note=f"查不到：{exc!r}")
             continue
         row["latest"] = latest
-        hold = HOLD.get(str(canonicalize_name(row["package"])))
+        name = str(canonicalize_name(row["package"]))
+        hold = HOLD.get(name) or HOLD.get(f"{name}=={latest}")
         try:
             newer = bool(latest) and Version(latest) > Version(row["pinned"])
         except InvalidVersion:
