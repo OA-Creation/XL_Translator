@@ -64,6 +64,11 @@ class LedgerWriter:
         self.path = Path(path)
         self._lock = threading.Lock()
         self._failed = False
+        self._held: set[tuple[str, str]] = set()
+
+    def hold(self, fp: str, sources: Iterable[str]) -> None:
+        """这几句带复查标记：它们（含别页的同一句）之后的回答、定稿都不记，续译时重新问。"""
+        self._held.update((fp, source) for source in sources)
 
     def _write(self, record: dict[str, Any]) -> None:
         if self._failed:
@@ -83,6 +88,8 @@ class LedgerWriter:
     def answer(
         self, fp: str, source: str, translation: str, *, marked: Any = None, lang: str = "", eligible: bool = False
     ) -> None:
+        if (fp, source) in self._held:
+            return
         record: dict[str, Any] = {"k": "answer", "p": fp, "s": source, "t": translation}
         if marked is not None:
             record["m"] = list(marked)
@@ -110,6 +117,8 @@ class LedgerWriter:
         file: str = "",
     ) -> None:
         for source, translation in pairs.items():
+            if (fp, source) in self._held:
+                continue
             record: dict[str, Any] = {"k": "final", "p": fp, "s": source, "t": translation}
             if file:
                 record["f"] = file

@@ -83,6 +83,10 @@ class _PageReplayTranslate:
             review_accepted.update(getattr(raw, "review_accepted", None) or {})
             rejected.update(getattr(raw, "rejected", None) or {})
             drafts.update(getattr(raw, "drafts", None) or {})
+            # 带「写最后一版」「复查后采用」标记的回答不记：记录里没有地方放标记和原因，交回时会当成
+            # 检查通过的译文。续译时重新问，由那次的复查重新给出。
+            if self._writer is not None:
+                self._writer.hold(self._fp, [*drafts, *review_accepted])
             for text, value in dict(raw).items():
                 out[text] = value
                 if (
