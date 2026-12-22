@@ -239,7 +239,11 @@ def _configured_retention() -> dict[str, tuple[int | None, int | None]]:
         # 延迟导入：settings 依赖链很长，这个模块被各个 runner 在导入期引用。
         from settings import load_settings
 
-        retention = load_settings().process_retention
+        settings = load_settings()
+        if settings._settings_unread:
+            # 不知道用户定的上限，这次就不清理：按默认上限删掉的找不回来。
+            return {"normal": (None, None), "errors": (None, None)}
+        retention = settings.process_retention
     except Exception:  # noqa: BLE001 - fall back to defaults, never block a task
         return {}
     return {
