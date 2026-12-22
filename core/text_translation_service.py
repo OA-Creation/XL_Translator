@@ -59,14 +59,16 @@ class TranslationResults(dict):
       「译文 = 原文」表示，页面分不清是退回还是模型有意保留），调用方按「未获得译文」处理；
     * ``drafts``：重译轮数用完、复查仍没通过，但有一版复查看过的真正译文的原文 → 最后一条
       复查意见（含修改建议）。这一版**在**字典里：调用方写入它、标需复核、意见进报告、
-      不存进记忆库（maple 2026-12-01：往往只差一个词，写回原文等于让人从零开始译）。
+      不存进记忆库（maple 2026-12-01：往往只差一个词，写回原文等于让人从零开始译）；
+    * ``withheld``：改稿时上一稿或意见因为含「保护片段」没能完整发给模型的原文，最后用没用那一稿都在。
     """
 
-    def __init__(self, *args, review_accepted=None, rejected=None, drafts=None, **kwargs) -> None:
+    def __init__(self, *args, review_accepted=None, rejected=None, drafts=None, withheld=(), **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.review_accepted: dict[str, str] = dict(review_accepted or {})
         self.rejected: dict[str, str] = dict(rejected or {})
         self.drafts: dict[str, str] = dict(drafts or {})
+        self.withheld: set[str] = set(withheld)
 
 
 class TextTranslationService:
@@ -297,6 +299,7 @@ class TextTranslationService:
             review_accepted={k: v for k, v in stats.review_accepted.items() if k in results},
             rejected=rejected,
             drafts={k: v for k, v in stats.review_drafts.items() if k in results},
+            withheld=stats.withheld_sources,
         )
 
     def translate_with_sources(

@@ -40,8 +40,11 @@ from core.translation_core.qa_checks import (
     check_text,
     qa_problem_summary as qa_problem_summary,
 )
+from core.user_rules.revision import has_marker
+from core.user_rules.session import RuleEngine, current as current_rules
 
 CODE_NUMERIC_DECIMAL = "numeric_decimal_mismatch"
+CODE_PROTECTED_REVISION = "protected_revision"
 
 # ── 1. 数字与小数点守恒 ────────────────────────────────────────────────────────
 
@@ -160,7 +163,8 @@ class QaSelfHealResult:
 
     #: 自愈成功的 {原文: 修正后的译文}
     fixed: dict[str, str] = field(default_factory=dict)
-    #: 自愈后仍未通过的 {原文: 具体差异说明}（交由调用方标「需复核」）
+    #: 自愈后仍未通过的 {原文: 具体差异说明}（交由调用方标「需复核」）。同时在 ``fixed`` 里的：译文照用，
+    #: 只因为「保护片段」换了先后、或没能把问题完整告诉模型，也标「需复核」。
     flagged: dict[str, str] = field(default_factory=dict)
     #: 自愈后仍未通过的原始问题列表 {原文: [QaIssue, ...]}
     flagged_issues: dict[str, list[QaIssue]] = field(default_factory=dict)
@@ -180,16 +184,16 @@ def deterministic_qa_issues(
     return check_text(source, translation, check_numbers=_check_numbers_and_decimals)
 
 
-def build_qa_correction_prompt(base_prompt: str, previous: str, issues: Iterable[QaIssue]) -> str:
-    """构造带明确确定性纠错要求的自愈重译提示词。"""
-    items = list(issues)
-    hints = "\n".join(f"- {issue.hint}" for issue in items if issue.hint)
+def build_qa_correction_prompt(base_prompt: str, previous: str, issues: Iterable[QaIssue | str]) -> str:
+    """构造带明确确定性纠错要求的自愈重译提示词。``previous`` 为空：上一版不能发，按原文重新翻译。"""
+    texts = [issue if isinstance(issue, str) else issue.hint for issue in issues]
+    hints = "\n".join(f"- {text}" for text in texts if text)
+    ask = "以上一版译文为基础，仅修正以下具体问题并输出完整译文" if previous else "按原文重新完整翻译，避免以下具体问题"
+    draft = f"上一版译文：{previous}\n" if previous else ""
     return (
         f"{base_prompt}\n\n"
-        "【自动质检纠错要求】上一版译文未通过确定性质量校验，请以上一版译文为基础，仅修正以下具体问题并输出完整译文，"
-        "不要输出任何解释：\n"
-        f"上一版译文：{previous}\n"
-        f"{hints}"
+        f"【自动质检纠错要求】上一版译文未通过确定性质量校验，请{ask}，不要输出任何解释：\n"
+        f"{draft}{hints}"
     )
 
 
@@ -210,6 +214,10 @@ def self_heal_deterministic_qa(
     """对一批译文执行确定性 QA：首次不通过自动触发带纠错提示的自愈（含最后一轮换强模型），
     仍不通过才记入 ``flagged`` 标「需复核」。"""
     result = QaSelfHealResult()
+    rules = current_rules()
+    if rules is not None and callable(getattr(engine, "translate_batch", None)) and not isinstance(engine, RuleEngine):
+        # 这里直接用引擎，没有经过翻译入口：正文在这一层遮。``translate_fn`` 自己会经过翻译入口。
+        engine = RuleEngine(engine, rules, protect_only=True)
     skipped = set(skip)
     failing: list[tuple[str, str, list[QaIssue]]] = []
     for source, translation in pairs.items():
@@ -231,13 +239,20 @@ def self_heal_deterministic_qa(
         healed = False
         candidate = current_tr
         remaining = current_issues
+        withheld = False  # 有哪一轮（含翻译入口里自己又改的）没能把上一版、问题完整告诉模型
 
         if can_retry and not (should_stop is not None and should_stop()):
             rounds = max(1, int(max_attempts))
             for round_no in range(1, rounds + 1):
                 if should_stop is not None and should_stop():
                     break
-                prompt = build_qa_correction_prompt(system_prompt, candidate, remaining)
+                marked = False
+                if rules is None:
+                    prompt = build_qa_correction_prompt(system_prompt, candidate, remaining)
+                else:
+                    shown = rules.revision(source, candidate, [issue.hint for issue in remaining], filled_only=True)
+                    withheld, marked = withheld or shown.withheld, shown.marked
+                    prompt = build_qa_correction_prompt(system_prompt, shown.draft, shown.notes)
                 reply: str | None = None
                 tried_strong = False
                 # 至少 2 轮时的最后一轮换强模型（core.strong_retry）；只有 1 轮时不换模型
@@ -266,6 +281,7 @@ def self_heal_deterministic_qa(
                         if translate_fn is not None:
                             out = translate_fn([source], prompt)
                             reply = str((out or {}).get(source) or "").strip() or None
+                            withheld = withheld or source in getattr(out, "withheld", ())
                             result.retry_calls += 1
                         elif engine is not None:
                             out = engine.translate_batch([source], target_lang, prompt, source_lang=source_lang)
@@ -274,6 +290,8 @@ def self_heal_deterministic_qa(
                     except Exception as exc:  # noqa: BLE001 - keep existing translation and flag
                         logger.debug(f"[QA 自愈] 第 {round_no} 轮自愈重译失败：{exc!r}")
                         reply = None
+                if reply and marked and has_marker(reply):
+                    reply = None  # 标记没换回来（发出前规则停用、长段拆开）：这一轮不算
                 if not reply or reply.casefold() == source.casefold():
                     if tried_strong:
                         break
@@ -282,6 +300,10 @@ def self_heal_deterministic_qa(
                 if not new_issues:
                     result.fixed[source] = reply
                     healed = True
+                    doubt = rules.revision_doubt(source, current_tr, reply, withheld=withheld) if rules else ""
+                    if doubt:
+                        result.flagged[source] = doubt
+                        result.flagged_issues[source] = [QaIssue(CODE_PROTECTED_REVISION, doubt, "")]
                     break
                 candidate = reply
                 remaining = new_issues
@@ -293,6 +315,6 @@ def self_heal_deterministic_qa(
     if log is not None:
         if result.fixed:
             log("INFO", f"确定性质量校验：自动修正 {len(result.fixed)} 处数字、单位、括号或条款编号异常")
-        if result.flagged:
-            log("WARN", f"确定性质量校验：有 {len(result.flagged)} 处数字、单位、括号或条款编号与原文对不上，已标记需复核")
+        if failed := len(result.flagged.keys() - result.fixed.keys()):
+            log("WARN", f"确定性质量校验：有 {failed} 处数字、单位、括号或条款编号与原文对不上，已标记需复核")
     return result

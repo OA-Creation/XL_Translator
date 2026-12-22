@@ -71,6 +71,7 @@ class _PageReplayTranslate:
         review_accepted: dict[str, str] = {}
         rejected: dict[str, str] = {}
         drafts: dict[str, str] = {}
+        withheld: set[str] = set()
 
         if misses:
             try:
@@ -83,6 +84,7 @@ class _PageReplayTranslate:
             review_accepted.update(getattr(raw, "review_accepted", None) or {})
             rejected.update(getattr(raw, "rejected", None) or {})
             drafts.update(getattr(raw, "drafts", None) or {})
+            withheld.update(getattr(raw, "withheld", ()))
             for text, value in dict(raw).items():
                 out[text] = value
                 if (
@@ -104,6 +106,7 @@ class _PageReplayTranslate:
             review_accepted=review_accepted,
             rejected=rejected,
             drafts=drafts,
+            withheld=withheld,
         )
 
 
