@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import errno
+import json
 import os
 from contextlib import contextmanager
 from pathlib import Path
@@ -13,7 +14,7 @@ from core.formats.pdf import pdf_image_translation as pdf
 from core.formats.pdf import pdf_output_publish
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core import output_guard
-from core.output_guard import DeliveredOutputs, replace_output
+from core.output_guard import Content, DeliveredOutputs, replace_output
 from core.output_metadata import build_translation_metadata, is_translation_output, write_translation_metadata
 from tests.test_pdf_image_translation import _page_review_settings, _png_bytes
 
@@ -250,3 +251,122 @@ def test_word_copy_added_by_a_later_redraw_is_recorded(tmp_path, monkeypatch):
     record.translated_docx_path = ""
     runner._save_word_copy(record, prepared)  # type: ignore[arg-type]
     assert record.translated_docx_path == "", "a file that is not ours is never replaced"
+
+
+SAME = 1_700_000_000_000_000_000
+
+
+def put(path: Path, content: bytes) -> None:
+    """Every write in these tests ends in the same tick of the clock."""
+    path.write_bytes(content)
+    os.utime(path, ns=(SAME, SAME))
+
+
+def deliver(outputs, target: Path, content: bytes) -> None:
+    staged = target.with_name(".staged")
+    put(staged, content)
+    replace_output(outputs, staged, target)
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_two_edited_files_of_the_same_size_and_time_are_both_copied(tmp_path, restart):
+    record, paths = tmp_path / "record.json", [tmp_path / "a.pdf", tmp_path / "b.pdf"]
+    outputs = DeliveredOutputs(record)
+    for path, content in zip(paths, (b"edit A", b"edit B"), strict=True):
+        put(path, content)
+        outputs = DeliveredOutputs(record) if restart else outputs
+        outputs.keep(path)
+    assert [copies(path) for path in paths] == [[b"edit A"], [b"edit B"]]
+    assert [DeliveredOutputs(record).keep(path) for path in paths] == [None, None]
+
+
+@pytest.mark.parametrize("first", ["replaced", "linked", "copied"])
+def test_an_edit_of_the_same_size_and_time_as_the_delivery_is_copied(tmp_path, monkeypatch, first):
+    outputs, target = DeliveredOutputs(), tmp_path / "a.pdf"
+    if first == "replaced":
+        deliver(outputs, target, b"ours")
+    else:
+        if first == "copied":
+            monkeypatch.setattr(os, "link", lambda *args: (_ for _ in ()).throw(OSError(errno.ENOTSUP, "no links")))
+        put(tmp_path / ".1", b"ours")
+        assert publish_pdf_set({tmp_path / ".1": target}, outputs.vouch)
+        (tmp_path / ".1").unlink()
+    assert outputs.keep(target) is None
+    put(target, b"mine")
+    deliver(outputs, target, b"next")
+    assert copies(target) == [b"mine"] and target.read_bytes() == b"next"
+
+
+def test_an_edit_right_after_the_replacement_is_never_recorded_as_ours(tmp_path, monkeypatch):
+    outputs, target, replace = DeliveredOutputs(), tmp_path / "a.pdf", os.replace
+
+    def replace_and_edit(source, path):
+        replace(source, path)
+        put(Path(path), b"mine")
+
+    monkeypatch.setattr(os, "replace", replace_and_edit)
+    deliver(outputs, target, b"ours")
+    monkeypatch.undo()
+    outputs.remove(target)
+    assert copies(target) == [b"mine"]
+
+
+def test_a_copy_only_counts_while_it_still_holds_the_same_content(tmp_path):
+    outputs, target = DeliveredOutputs(), tmp_path / "a.pdf"
+    put(target, b"edit")
+    copy = outputs.keep(target)
+    assert copy is not None and outputs.keep(target) is None
+    put(copy, b"else")
+    assert outputs.keep(target) is not None
+    assert sorted(copies(target)) == [b"edit", b"else"]
+
+
+def test_a_result_made_from_an_edited_file_is_only_as_safe_as_the_copy_of_what_was_read(tmp_path):
+    outputs, target, staged = DeliveredOutputs(), tmp_path / "a.pdf", tmp_path / ".staged"
+    deliver(outputs, target, b"ours")
+    ours = Content.of(target)
+    put(target, b"mine")
+    for base, content, known in ((ours, b"new1", True), (Content.of(target), b"new2", False)):
+        put(staged, content)
+        outputs.carry_over(Content.of(staged), base)
+        assert (outputs.keep(staged) is None) is known
+        for copy in tmp_path.glob("*_重画前_*"):
+            copy.unlink()
+
+
+def test_content_is_read_only_when_size_and_time_match(tmp_path, monkeypatch):
+    outputs, target, read = DeliveredOutputs(), tmp_path / "a.pdf", []
+    deliver(outputs, target, b"ours")
+    digest = output_guard.content_digest
+    monkeypatch.setattr(output_guard, "content_digest", lambda path: read.append(path.name) or digest(path))
+    assert outputs.keep(target) is None and read == ["a.pdf"]
+    read.clear()
+    put(target, b"longer than ours")
+    copy2 = output_guard.shutil.copy2
+    monkeypatch.setattr(output_guard.shutil, "copy2", lambda *args: (copy2(*args), read.append("copied")))
+    assert outputs.keep(target) is not None and read[0] == "copied"
+
+
+def test_a_file_whose_content_cannot_be_checked_is_copied_or_left_alone(tmp_path, monkeypatch):
+    outputs, target, digest = DeliveredOutputs(), tmp_path / "a.pdf", output_guard.content_digest
+    deliver(outputs, target, b"ours")
+    calls = []
+
+    def fails_once(path):
+        calls.append(path)
+        return "" if len(calls) == 1 else digest(path)
+
+    monkeypatch.setattr(output_guard, "content_digest", fails_once)
+    assert outputs.keep(target) is not None and copies(target) == [b"ours"]
+    monkeypatch.setattr(output_guard, "content_digest", lambda path: "")
+    with pytest.raises(OSError):
+        outputs.remove(target)
+    assert target.read_bytes() == b"ours" and copies(target) == [b"ours"]
+
+
+def test_a_record_without_digests_means_unknown(tmp_path):
+    record, target = tmp_path / "record.json", tmp_path / "a.pdf"
+    put(target, b"ours")
+    record.write_text(json.dumps({"written": [[4, SAME]], "kept": [[4, SAME, str(target), 4]]}), encoding="utf-8")
+    assert DeliveredOutputs(record).keep(target) is not None
+    assert DeliveredOutputs(record).keep(target) is None

@@ -52,7 +52,7 @@ from core.formats.pdf.pdf_image_translation import (
 from core.formats.pdf.pdf_vector import InplaceHooks, find_cjk_font
 from core.review_edit import history as review_history
 from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite
-from core.output_guard import DeliveredOutputs
+from core.output_guard import Content, DeliveredOutputs
 from core.output_metadata import is_translation_output, read_translation_metadata
 from core.review_edit import store
 from core.review_edit.rewrite import RewriteError
@@ -645,6 +645,51 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.assertEqual(marks, [marks[0]] * 3)
         guard = DeliveredOutputs(store.delivered_path("marked"))
         self.assertEqual([guard.keep(path) for path in outputs], [None] * 3)
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_an_edit_that_leaves_size_and_time_alone_is_kept_with_every_rewrite_that_carries_it(self) -> None:
+        """The clock can stand still between two writes, and a note can replace another of the same length."""
+        _runner, prepared, _source, out_dir = self._run_mixed_pdf_task(task_id="tick", compressed=False)
+        output = Path(prepared.record.translated_pdf_path)
+
+        def edit() -> bytes:
+            info, data = output.stat(), output.read_bytes()
+            mark = data.rindex(b"%%EOF")
+            output.write_bytes(data[:mark] + b"%%eof" + data[mark + 5:])
+            os.utime(output, ns=(info.st_atime_ns, info.st_mtime_ns))
+            return output.read_bytes()
+
+        def rewrite(text: str) -> None:
+            ledger = store.load_ledger("tick")
+            assert ledger is not None
+            fkey, row = _find_row(ledger, "Plan de toiture")
+            store.save_edits("tick", {fkey: {row["key"]: text}})
+            pdf_rewrite.rewrite("tick")
+            self.assertIn(text, _page_text(output, 0))
+
+        def kept() -> list[bytes]:
+            return [path.read_bytes() for path in out_dir.rglob("*_重画前_*")]
+
+        before = edit()
+        rewrite("屋面图甲")
+        self.assertEqual(kept(), [before])
+
+        # Changed again after it was read, before it is replaced: the result holds none of it, so it gets its own copy.
+        for copy in out_dir.rglob("*_重画前_*"):
+            copy.unlink()
+        guard = DeliveredOutputs(store.delivered_path("tick"))
+        guard.vouch(Content.of(output))
+        assemble, late = pdf_rewrite._assemble_partial_pdf, []
+
+        def assemble_then_edit(*args, **kwargs):
+            base = assemble(*args, **kwargs)
+            late.append(edit())
+            return base
+
+        with patch.object(pdf_rewrite, "_assemble_partial_pdf", assemble_then_edit):
+            rewrite("屋面图乙")
+        self.assertEqual(kept(), late)
+        self.assertIsNone(DeliveredOutputs(store.delivered_path("tick")).keep(output))
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_text_rewrite_after_a_restart_keeps_edited_and_unrecorded_outputs(self) -> None:

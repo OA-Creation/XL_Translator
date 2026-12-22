@@ -39,7 +39,7 @@ from core.formats.pdf import pdf_reopen
 from core.formats.pdf.review_edit import pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import settle_changes
-from core.output_guard import DeliveredOutputs, replace_output
+from core.output_guard import Content, DeliveredOutputs, content_digest, replace_output
 from core.review_edit.ledger import file_key as make_file_key
 from core.formats.pdf.review_edit.pdf_ledger import (
     PDF_FLOW,
@@ -922,14 +922,18 @@ def _assemble_partial_pdf(
     *,
     expected_page_count: int,
     staged_pdf: Path,
-) -> os.stat_result:
+) -> Content:
     """基于现存输出 PDF 按槽位仅替换脏页，其余页 100% 原样保留，再合并重复字体对象。
 
-    返回那份现存输出的状态：用户在其余页上的批注会跟着进来，结果不能当成全是本软件写的。"""
+    返回读进来的那份内容（先复制到临时目录，摘要和装订用的是同一份）：用户在其余页上的批注会跟着进来，结果不能当成全是本软件写的。"""
     from core.formats.pdf.pdf_shared_objects import merge_identical_objects
     from core.formats.pdf.pdf_vector.common import fitz
 
-    with fitz.open(existing_pdf) as base_doc:
+    staged_pdf.parent.mkdir(parents=True, exist_ok=True)
+    private = staged_pdf.with_suffix(".base.pdf")
+    shutil.copyfile(existing_pdf, private)
+    base = Content.at(os.stat(existing_pdf), content_digest(private))
+    with fitz.open(private) as base_doc:
         if len(base_doc) != expected_page_count:
             raise RewriteError(
                 f"输出 PDF「{existing_pdf.name}」页数发生变化（当前 {len(base_doc)} 页，"
@@ -946,12 +950,12 @@ def _assemble_partial_pdf(
                         out_doc.insert_pdf(rep_doc, from_page=0, to_page=0)
                 else:
                     out_doc.insert_pdf(base_doc, from_page=slot, to_page=slot)
-            staged_pdf.parent.mkdir(parents=True, exist_ok=True)
             out_doc.save(staged_pdf)
         finally:
             out_doc.close()
     merge_identical_objects(staged_pdf)
-    return existing_pdf.stat()  # after reading: changed in between, it no longer passes for ours
+    private.unlink()
+    return base
 
 
 def _restore_from_backup(outputs: DeliveredOutputs, target: Path, backup: Path | None) -> None:
@@ -979,8 +983,8 @@ class _StagedCommit:
     source_path: Path
     rendered_pages: dict[int, RenderedPage]
     # The delivered files these were made from. None: made from scratch.
-    base: os.stat_result | None = None
-    compressed_base: os.stat_result | None = None
+    base: Content | None = None
+    compressed_base: Content | None = None
 
 
 def _output_metadata(replay: Mapping[str, Any], item: _StagedCommit) -> dict[str, Any]:
@@ -1793,7 +1797,7 @@ def _rewrite_locked(
                 )
                 comp_path = Path(comp_text) if comp_text else None
                 staged_comp: Path | None = None
-                compressed_base: os.stat_result | None = None
+                compressed_base: Content | None = None
                 if comp_path is not None and comp_path.is_file():
                     staged_comp = file_work / "staged_compressed.pdf"
                     compressed_base = _assemble_partial_pdf(
