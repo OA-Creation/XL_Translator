@@ -24,6 +24,7 @@ import time
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,7 @@ from core.drawing import FitSettings, default_fit_settings
 from core.output_metadata import build_translation_metadata, write_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
+from core.formats.pdf import pdf_reopen
 from core.formats.pdf.review_edit import pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import settle_changes
@@ -1982,6 +1984,8 @@ def _rewrite_locked(
                 page_stats_by_file=page_stats_by_file,
                 rendered_by_file=rendered_by_file,
             )
+            pdf_reopen.update(task_id, partial(
+                _sync_live_runner, page_stats_by_file=page_stats_by_file, rendered_by_file=rendered_by_file))
             if task_manager is not None and callable(getattr(task_manager, "task_result_snapshot", None)):
                 existing_result = task_manager.task_result_snapshot(task_id)
                 result_patch = _build_detached_result_patch(

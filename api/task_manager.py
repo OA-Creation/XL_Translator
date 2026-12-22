@@ -60,6 +60,7 @@ from core.task_runner_messages import (
     WordRecoveryStatusMsg,
 )
 from core.task_runner_messages import ConnectionSwitchMsg
+from api.pdf_reopen import rebuild_task
 from api.surfaces import RunnerRequest, get_surface
 from core.review_edit.ledger import save as save_review_ledger
 from core.review_edit.record import Recorder as ReviewRecorder
@@ -255,6 +256,9 @@ class TranslationTaskManager:
         # 维护页的清理正在进行时 >0：检查「没有活动任务」和清理本身之间，新任务和单页操作
         # 一律不让登记，否则清理会在一个刚开始的任务脚下删掉它要写的数据。
         self._maintenance_holds = 0
+        # 重开后重建任务，和「不在内存里的任务按修改写回」互斥：两边都会改同一份输出。
+        self._reopen_lock = threading.Lock()
+        self._detached_rewrites: set[str] = set()
         # Set once the process is on its way out; SSE loops check it so an
         # open stream cannot hold up a graceful shutdown.
         self._shutdown = threading.Event()
@@ -1617,7 +1621,7 @@ class TranslationTaskManager:
         again — it is a bounded piece of extra work on an archived task, and
         every "is anything active?" query in this file keys off ``terminal``.
         """
-        task = self._get_task(task_id)
+        task = self._get_task(task_id) if number_redraw is None else self._reopened_pdf_task(task_id, relative_path)
         runner = self._pdf_review_runner(task)
         if not callable(getattr(runner, "rerun_page", None)):
             raise TaskInputError("此任务的逐页记录已释放，无法再重新生成单页。")
@@ -1701,6 +1705,21 @@ class TranslationTaskManager:
             name=f"api-rerun-{task.task_id[:8]}",
         ).start()
         return {"task_id": task.task_id, "state": task.state, "accepted": accepted}
+
+    def _reopened_pdf_task(self, task_id: str, relative_path: str) -> ApiTask:
+        """The task itself, or one rebuilt from its saved state when it is no longer in memory."""
+        with self._reopen_lock:
+            try:
+                return self._get_task(task_id)
+            except TaskNotFoundError:
+                if task_id in self._detached_rewrites:
+                    raise TaskConflictError(
+                        "此任务正在按修改更新译文，请待其完成后再重新生成单页。", reason="page_rerun_active",
+                    ) from None
+            task = rebuild_task(self, ApiTask, task_id, relative_path)
+            with self._lock:
+                self._tasks[task_id] = task
+            return task
 
     def restore_pdf_page_previous(
         self,
@@ -2314,13 +2333,16 @@ class TranslationTaskManager:
         """为 PDF「复核译文」无模型写回占用 ``task.rerun_active`` 互斥锁。
 
         与单页重新生成（``rerun``）、换回上一版（``restore``）共用同一把锁，防止并发
-        写同一份输出 PDF。若任务已不在内存（如重启后），返回 False（无需占锁）。
+        写同一份输出 PDF。任务已不在内存（如重启后）时只登记一下，写回期间不许重建它。
         """
         key = str(task_id or "").strip()
-        with self._lock:
+        with self._reopen_lock, self._lock:
             task = self._tasks.get(key)
-        if task is None:
-            return False
+            if task is None:
+                if key in self._detached_rewrites:
+                    raise TaskConflictError("此任务正在按修改更新译文，请等它完成。", reason="review_rewrite_active")
+                self._detached_rewrites.add(key)
+                return True
         with task.condition:
             if self._shutdown.is_set():
                 raise TaskConflictError("应用正在关闭，请重新打开后再操作。", reason="shutting_down")
@@ -2348,6 +2370,7 @@ class TranslationTaskManager:
         """释放 PDF「复核译文」写回占用的 ``task.rerun_active`` 互斥锁。"""
         key = str(task_id or "").strip()
         with self._lock:
+            self._detached_rewrites.discard(key)
             task = self._tasks.get(key)
         if task is None:
             return

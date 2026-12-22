@@ -349,6 +349,12 @@ def release_redraw(task_id: str, snapshot: dict, error: str | None = None) -> No
             number_redraw.discard_image(task_id, snapshot)
 
 
+def redrawn_pages(task_id: str) -> set[tuple[str, int]]:
+    """Pages whose delivered image came from a number redraw, or whose previous version did."""
+    with _lock:
+        return {(p["file"], p["page"]) for p in _load(task_id)["pages"] if p.get("applied") or p.get("previous_version")}
+
+
 def commit_redraw(task_id: str, snapshot: dict, image: str | None, readings: list[dict]) -> None:
     with _lock:
         data = _load(task_id)

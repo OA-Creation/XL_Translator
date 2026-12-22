@@ -58,6 +58,7 @@ PUBLIC_ENTRIES: dict[str, tuple[str, ...]] = {
         "core.formats.pdf.pdf_babeldoc_pages",
         "core.formats.pdf.pdf_word_route",
         "core.formats.pdf.pdf_routes",
+        "core.formats.pdf.pdf_reopen",
     ),
     "office": ("core.task_runner", "core.word_task_runner", "adapters.pptx.adapter"),
     "text": ("adapters.text.adapter",),

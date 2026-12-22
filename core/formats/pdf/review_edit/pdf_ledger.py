@@ -30,6 +30,7 @@ from loguru import logger
 
 from core.drawing import FitSettings, default_fit_settings
 from core.output_metadata import metadata_parameters
+from core.formats.pdf import pdf_reopen
 from core.formats.pdf.pdf_bilingual import bilingual_page_pairs
 from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE, SOURCE_TYPE_IMAGE
 from core.formats.pdf.pdf_review_positions import page_position as bookmark_page_position
@@ -997,6 +998,9 @@ def _save(
         if collect_numbers:
             runner._save_number_pages = partial(save_numbers, task_id)
             save_numbers(task_id, number_pages)
+            if number_pages:
+                pdf_reopen.connect(runner, task_id)
+                pdf_reopen.save(runner, task_id)
     except (OSError, ValueError) as exc:
         logger.warning(f"[PDF] 数字确认记录保存失败：{exc!r}")
 

@@ -131,6 +131,8 @@ class PdfPageActionsMixin:
     _number_redraw: Redraw | None = None
     _restore_numbers: Any = None
     _number_changes: Any = None
+    _run_state_path: Path | None = None
+    _save_run_state: Any = None
 
     def _tracks_numbers(self: PdfImageTranslationRunner, record: Any, page_number: int) -> bool:
         return bool(self._restore_numbers and is_enabled(SCAN_NUMBER_CONFIRM)
@@ -567,8 +569,9 @@ class PdfPageActionsMixin:
                 target = prepared.translated_pages_dir / candidate.name
                 if candidate.parent != work.translated_pages_dir or current.parent != prepared.translated_pages_dir:
                     raise _pit.PdfPageActionError("译文页图不在任务的页面存档中。")
-                for path in (current, previous, target):
-                    files.protect(path)
+                for path in (current, previous, target, self._run_state_path):
+                    if path:
+                        files.protect(path)
                 files.begin(self._number_changes, record.relative_path, page_number)
                 keep = work.translated_pages_dir / previous.name
                 _pit.shutil.copy2(current, keep)
@@ -593,6 +596,8 @@ class PdfPageActionsMixin:
                     record.error or "页面重新生成后，未能重新生成输出文件。"
                 )
                 raise _pit.PdfPageActionError(f"{reason}已保留上一版，输出文件未改动。")
+            if stage and self._save_run_state:
+                self._save_run_state()  # belongs to the same undo as the files it describes
             if self._number_redraw:
                 self._number_redraw.commit(snapshot.get("image"), readings)
                 files.commit()
@@ -661,8 +666,9 @@ class PdfPageActionsMixin:
         try:
             if tracked:
                 files.outputs(prepared)
-                for path in self._version_paths(prepared, page):
-                    files.protect(path)
+                for path in (*self._version_paths(prepared, page), self._run_state_path):
+                    if path:
+                        files.protect(path)
                 files.begin(self._number_changes, record.relative_path, page_number)
             moves = self._swap_page_versions(prepared, page)
             try:
@@ -680,6 +686,8 @@ class PdfPageActionsMixin:
                 )
                 raise _pit.PdfPageActionError(f"{reason}已保留当前版本，本次换回未生效。")
             if tracked:
+                if self._save_run_state:
+                    self._save_run_state()
                 snapshot = number_page(self, record, page) or {}
                 if not self._restore_numbers(record.relative_path, page_number, snapshot.get("image")):
                     self._refresh_numbers(prepared, page_number)
@@ -1001,6 +1009,8 @@ class PdfPageActionsMixin:
             "kpi": _pit._done_kpi(summary),
             "image_review": _pit._task_image_review(file_records),
         }
+        if self._save_run_state and is_enabled(SCAN_NUMBER_CONFIRM):
+            self._save_run_state()
 
 
 # 放在文件末尾：先定义好上面的类，再取原模块，两边谁先被导入都不会循环导入失败。
