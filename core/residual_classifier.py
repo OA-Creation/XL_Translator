@@ -91,19 +91,43 @@ def is_residual_exempt_target(target_lang: str, target_text: str | None = None) 
 
 
 # 汉字和假名（不含「・」「ー」这类各种文字都可能照用的符号）。
-_HAN_KANA_RE = re.compile(r"[ぁ-ゖァ-ヺ㐀-鿿]")
+_HAN = "々〆〇㐀-鿿\uf900-\ufaff\U00020000-\U0003ffff"
+_KANA = "ぁ-ゖゝゞァ-ヺヽヾㇰ-ㇿ"
+_KANA_RE = re.compile(f"[{_KANA}]")
+_HAN_KANA_RE = re.compile(f"[{_HAN}{_KANA}]")
+_WIDTH_FORMS_RE = re.compile(r"[\uff01-\uffee]+")
+_BRACKET_CATEGORIES = frozenset({"Ps", "Pe", "Pi", "Pf"})
 
 
-def carries_source_script(source_text: str, target_text: str, target_lang: str) -> bool:
-    """短词译文里是不是还夹着原文的汉字或假名；比残留分类严，序号「(一)」、数量单位「(万)」也算。
+def _without_brackets_and_width(text: str) -> str:
+    """去掉括号、空格和全半角差别。"""
+    folded = _WIDTH_FORMS_RE.sub(lambda match: unicodedata.normalize("NFKC", match.group()), text)
+    return "".join(
+        char for char in folded if not char.isspace() and unicodedata.category(char) not in _BRACKET_CATEGORIES
+    )
 
-    自定义目标语言不知道用什么字书写（「粵語」把「图」译成「圖」是对的），只认原文里也有的字。
+
+def short_word_left_untranslated(source_text: str, target_text: str, target_lang: str) -> bool:
+    """短词译文是不是没译干净、不能自动存成场景词条。
+
+    只管「要不要存」，不是质检：拿不准就不存，少存一条下次重译，存错会一直用错。所以比残留分类严，
+    也不看 :func:`is_residual_exempt_target`（它见到两个连着的汉字或假名就整条放行）。
     """
-    if is_residual_exempt_target(target_lang, target_text):
+    if _without_brackets_and_width(source_text) == _without_brackets_and_width(target_text):
+        return True
+    lang = str(target_lang or "").strip().lower()
+    base = re.split(r"[-_]", lang, maxsplit=1)[0]
+    if base == "ja":
         return False
-    found = set(_HAN_KANA_RE.findall(target_text))
-    if str(target_lang or "").strip().lower().startswith(_CUSTOM_TARGET_LANG_PREFIX):
-        found &= set(source_text)
+    # NFKC 把半角假名和「㈱」「㋐」这类合成字符还原成普通的汉字、假名再比。
+    source = unicodedata.normalize("NFKC", source_text)
+    target = unicodedata.normalize("NFKC", target_text)
+    if base == "zh":
+        return bool(set(_KANA_RE.findall(target)) & set(source))
+    found = set(_HAN_KANA_RE.findall(target))
+    if lang.startswith(_CUSTOM_TARGET_LANG_PREFIX):
+        # 不知道自定义语言用什么字书写（「粵語」把「图」译成「圖」是对的），只认原文里也有的字。
+        found &= set(source)
     return bool(found)
 
 

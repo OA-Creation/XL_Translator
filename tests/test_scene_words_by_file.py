@@ -15,8 +15,10 @@ from api.surfaces.adapter import AdapterSurface
 from api.surfaces.base import RunnerRequest
 from api.task_contracts import TaskOptions
 from core import tm_manager
+from core.document_profile import is_context_sensitive
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost, load_manifest
 from core.language_preflight import LANGUAGE_PREFLIGHT_SYSTEM_PROMPT
+from core.residual_classifier import short_word_left_untranslated
 from core.task_runner_messages import DoneMsg, StoppedMsg
 from core.term_session import TaskTermSession
 from core.translation_core.rules_task import short_words
@@ -167,27 +169,64 @@ def test_a_retry_that_brings_the_source_back_is_not_saved(run, fmt, source, answ
     assert set(_memory()) == {GOOD, SENTENCE}
 
 
-@pytest.mark.parametrize(
-    ("target", "source", "answer", "saved"),
-    [
-        ("fr", "（ア棟）", "(Bât. ア)", False),
-        ("fr", "（ア棟）", "(Bât. A)", True),
-        ("fr", "・甲", "・A", True),
-        ("fr", "图", "圖", False),
-        ("ko", "（甲）", "(갑)", True),
-        ("ja", "图甲", "図甲", True),
-        ("zh", "ア棟", "ア栋", True),
-        ("x-custom-yue", "图", "圖", True),
-        ("x-custom-yue", "图甲", "圖甲", True),
-        ("x-custom-frch", "图乙", "Fig. 乙", False),
-    ],
-)
-def test_the_last_gate_by_target_language(run, target, source, answer, saved):
-    """所有格式（含 PDF）共用的最后一道：只拦夹着原文的，目标语言自己用汉字、假名书写的照旧存。"""
+TARGETS = ("ja", "zh", "zh-TW", "fr", "ko", "x-custom-yue")
+ALL = set(TARGETS)
+CHINESE = {"zh", "zh-TW"}
+#: 原文类型 × 译文类型：每行列出哪些目标语言该存，其余都不该存。
+SAVED_BY_TARGET = [
+    # 去掉括号、空格、全半角后和原文一样：哪种目标语言都不存。
+    ("（一）", "(一)", set()),
+    ("（万）", "(万)", set()),
+    ("（图乙）", "(图乙)", set()),
+    ("（上り）", "(上り)", set()),
+    ("（上り）", "上り", set()),
+    ("ｱ棟", "ア棟", set()),
+    ("ﾊﾞﾙﾌﾞ", "バルブ", set()),
+    ("【甲】", "「 甲 」", set()),
+    ("（Ａ１）", "(A1)", set()),
+    # 原文只有汉字。
+    ("（一）", "(1)", ALL),
+    ("（甲）", "(갑)", ALL),
+    ("・甲", "・A", ALL),
+    ("图", "圖", {"ja", *CHINESE, "x-custom-yue"}),
+    ("图甲", "圖甲", {"ja", *CHINESE}),
+    ("图甲", "図甲", {"ja", *CHINESE}),
+    ("图乙", "Fig. 乙", {"ja", *CHINESE}),
+    ("图乙", "Fig. 图乙", {"ja", *CHINESE}),
+    ("图乙", "Fig. B", ALL),
+    ("上", "うえ", {"ja", *CHINESE, "x-custom-yue"}),
+    # 原文夹着假名：留了假名的只有日文能存，只留汉字的中文也能存。
+    ("ア棟", "ア栋", {"ja"}),
+    ("ｱ棟", "ア栋", {"ja"}),
+    ("（ア棟）", "(Bât. ア)", {"ja"}),
+    ("㋐棟", "ア栋", {"ja"}),
+    ("上り", "上行", {"ja", *CHINESE}),
+    ("（ア棟）", "(Bât. A)", ALL),
+    # 原文只有假名。
+    ("ドア", "ドア扇", {"ja"}),
+    ("ドア", "门", {"ja", *CHINESE, "x-custom-yue"}),
+    ("ドア", "Porte", ALL),
+    # 原文没有汉字、假名。
+    ("DN", "通径", {"ja", *CHINESE, "x-custom-yue"}),
+    ("DN", "バルブ", {"ja", *CHINESE, "x-custom-yue"}),
+    ("DN", "Ø", ALL),
+    ("㈱", "(株)", {"ja", *CHINESE}),
+]
+
+
+@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize(("source", "answer", "saved_by"), SAVED_BY_TARGET)
+def test_the_last_gate_by_target_language(run, target, source, answer, saved_by):
+    """所有格式（含 PDF）共用的最后一道，按「目标语言 × 原文类型 × 译文类型」列全。"""
+    saved = target in saved_by
+    assert short_word_left_untranslated(source, answer, target) is not saved
     session = TaskTermSession(TM_SETTINGS, target_lang=target, smart_mode=True)
     session.resolve({source: {f"xx-{target}"}}, profile=NOTE)
     session.auto_save_short_words(SceneEngine({}), {source: answer}, pair_for_text=lambda _text: f"xx-{target}")
-    assert [item["target"] for item in session.auto_saved] == ([answer] if saved else [])
+    assert [item["target"] for item in session.auto_saved] == (
+        # 全是假名、带数字的不算「离开上下文就可能译错的短词」，本来就不走这条路，只核对上面的判断。
+        [answer] if saved and is_context_sensitive(source) else []
+    )
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
