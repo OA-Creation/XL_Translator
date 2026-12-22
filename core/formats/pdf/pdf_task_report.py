@@ -155,11 +155,14 @@ def _legacy_page_archive_stem(relative_pdf: Path) -> Path:
     return relative_pdf.with_suffix("")
 
 
-def same_stem_files(relative_paths: Iterable[Path]) -> frozenset[Path]:
-    """同一批里默认页图文件夹会是同一个的文件，得分开放：只差扩展名、只差大小写，或洗过的名字相同（``a:b`` 和 ``a_b``）。"""
-    groups: dict[str, set[Path]] = {}
+def same_stem_files(relative_paths: Iterable[Path]) -> frozenset[str]:
+    """同一批里默认页图文件夹会是同一个的文件，得分开放：只差扩展名、只差大小写，或洗过的名字相同（``a:b`` 和 ``a_b``）。
+
+    返回 ``as_posix()`` 字符串：Windows 上 Path 相等不分大小写，装不下只差大小写的两份。
+    """
+    groups: dict[str, set[str]] = {}
     for relative in relative_paths:
-        groups.setdefault(_page_archive_stem(relative).as_posix().casefold(), set()).add(relative)
+        groups.setdefault(_page_archive_stem(relative).as_posix().casefold(), set()).add(relative.as_posix())
     return frozenset(path for group in groups.values() if len(group) > 1 for path in group)
 
 
