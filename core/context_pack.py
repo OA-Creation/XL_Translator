@@ -417,17 +417,21 @@ class ContextPack:
         rules = current_rules()
         if rules is not None:
             # 靠上下文才命中的片段在译文里规则认不出来：按原文里的片段去遮。
-            known = rules.redact(known, rules.mask(text, count_hits=False)[1])
+            masked = rules.mask_aux(text)
+            known = rules.redact(known, masked[1]) if masked is not None else ""
+            if not known:
+                return ""
         return f"（已定译文：{clip_head(known, KNOWN_LIMIT)}）"
 
     @staticmethod
     def _protect(text: object) -> str:
+        """受保护片段换成「…」；遮不了时是空串，这段文字不带。"""
         value = str(text or "")
         rules = current_rules()
         return rules.redact(value) if rules is not None else value
 
     def _quote(self, text: str) -> str:
-        return _quote(self._protect(text))
+        return _quote(self._protect(text) or "…")
 
     def block(self, texts: Sequence[str]) -> str:
         """这一批的「本批的前后文」；没什么可说的返回空串。
@@ -470,7 +474,7 @@ class ContextPack:
         if repeated:
             lines.append(
                 "以下词条在文档里出现不止一处，上面的前后文只对其中一处成立，按它本身通用的意思翻："
-                + "".join(_quote(text) for text in repeated[:8])
+                + "".join(self._quote(text) for text in repeated[:8])
             )
         return "本批的前后文（只帮助理解，不翻译）：\n" + "\n".join(lines)
 
@@ -556,8 +560,8 @@ class ContextPack:
         # 一段长文拆成的几块：块与块互为前后文，不再往外找。
         if len(resolved) == 1 and (resolved[0][1] or resolved[0][2]):
             _source, part_before, part_after = resolved[0]
-            before = [f"「{clip_tail(self._protect(part_before), NEIGHBOUR_ITEM_LIMIT)}」（同一段的前一部分）"] if part_before else []
-            after = [f"「{clip_head(self._protect(part_after), NEIGHBOUR_ITEM_LIMIT)}」（同一段的后一部分）"] if part_after else []
+            before = [f"「{clip_tail(part_before, NEIGHBOUR_ITEM_LIMIT)}」（同一段的前一部分）"] if part_before else []
+            after = [f"「{clip_head(part_after, NEIGHBOUR_ITEM_LIMIT)}」（同一段的后一部分）"] if part_after else []
             if not before:
                 before = self._walk(sources[0], -1, in_batch, BEFORE_ITEMS, BEFORE_LIMIT)
             if not after:
@@ -599,6 +603,8 @@ class ContextPack:
             if facts is not None and not facts.neighbours:
                 break
             safe_text = self._protect(text)
+            if not safe_text:
+                continue
             clipped = clip_tail(safe_text, NEIGHBOUR_ITEM_LIMIT) if step < 0 else clip_head(safe_text, NEIGHBOUR_ITEM_LIMIT)
             entry = f"「{clipped}」{self._with_known(text)}"
             size = folded_length(entry)
@@ -701,6 +707,8 @@ class ContextEngine:
         rules = current_rules()
         if rules is not None:
             block = rules.redact(block)
+            if not block:
+                return system_prompt, False
         return append_batch_block(system_prompt, block), True
 
     def _call(self, method: Callable, texts, target_lang, system_prompt, source_lang):

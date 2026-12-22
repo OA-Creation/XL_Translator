@@ -8,6 +8,8 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from core import tm_manager
 from core.context_pack import ContextEngine, ContextPack
 from core.document_profile import request_document_profile
@@ -18,6 +20,7 @@ from core.text_translation_service import TextTranslationService
 from core.translation_core import resume_ledger
 from core.translation_core.rules_page import deterministic_qa as page_deterministic_qa
 from core.translation_core.rules_qa import self_heal_deterministic_qa
+from core.unit_order import UnitOrder
 from core.user_rules.model import (
     KIND_PROTECT,
     KIND_REQUIRE,
@@ -28,7 +31,7 @@ from core.user_rules.model import (
     Pack,
     Rule,
 )
-from core.user_rules.session import PROTECT_HINT, RuleEngine, RuleSession, activate, deactivate
+from core.user_rules.session import PROTECT_HINT, RULE_TIME_BUDGET, RuleEngine, RuleSession, activate, deactivate
 from settings import AppSettings
 from tests import test_pdf_reflow_core as reflow
 
@@ -1041,3 +1044,200 @@ def test_pdf_page_writes_a_reordered_qa_translation_and_lists_it_for_review() ->
     assert row["translation"] == "BRAVO is paid by ALPHA 2 mm x 3 mm"
     assert row["decision"] == "write"
     assert row["key_info_review"]
+
+
+# ── 遮参考文字不占翻译请求的时间上限 ──
+
+_COMPANY = r"[\u4e00-\u9fa5（）()A-Za-z0-9]+(?:有限公司|集团|设计院|研究院)"
+
+
+class _CountingPattern:
+    """包住编译好的正则：数每段文字被找过几次；``fail_on`` 命中的文字报错。"""
+
+    flags = 0
+
+    def __init__(self, pattern: re.Pattern[str], fail_on=lambda _text: False) -> None:
+        self.pattern = pattern
+        self.fail_on = fail_on
+        self.seen: list[str] = []
+
+    def finditer(self, text: str):
+        self.seen.append(text)
+        if self.fail_on(text):
+            raise RecursionError("boom")
+        return self.pattern.finditer(text)
+
+    def search(self, text: str):
+        return self.pattern.search(text)
+
+
+class _MarkerEngine(_RecordingEngine):
+    """把标记原样留在译文里的假模型。"""
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        self.calls.append((list(texts), system_prompt))
+        return {
+            text: f"Texte {index} " + " ".join(re.findall(r"⟦R\d+⟧", text)) for index, text in enumerate(texts)
+        }
+
+    def sent(self) -> str:
+        return "\n".join([*(text for texts, _ in self.calls for text in texts), *(prompt for _, prompt in self.calls)])
+
+
+def _per_thread_clock(step: float):
+    """每看一次表走一格，各线程各走各的：一次匹配正好算一格，和机器快慢、线程抢占无关。"""
+    local = threading.local()
+
+    def tick() -> float:
+        local.now = getattr(local, "now", 0.0) + step
+        return local.now
+
+    return SimpleNamespace(perf_counter=tick, thread_time=tick)
+
+
+def test_large_table_keeps_the_rule_on_and_leaks_nothing(monkeypatch) -> None:
+    rows = 12000
+    names = ["华东" + "".join("甲乙丙丁戊己庚辛壬癸"[int(d)] for d in f"{row:05d}") + "机电安装工程有限公司" for row in range(rows)]
+    items = [f"第{name[2:7]}项外观检查" for name in names]
+    firms = [f"{item}：{name}" for item, name in zip(items, names)]
+    rules = _protect(_COMPANY, mode=MODE_REGEX)
+    order, pack = UnitOrder(), ContextPack()
+    texts = [*items, *firms]
+    # main 每条原文找两次（送出时、定稿核对时）；上限只留三次的量，参考文字占进来就会超。
+    monkeypatch.setattr("core.user_rules.session.time", _per_thread_clock(RULE_TIME_BUDGET / (3 * len(texts))))
+    engine = _MarkerEngine()
+    token = activate(rules)
+    try:
+        for header, column in (("检查项目", items), ("供应单位", firms)):
+            for item, text in zip(items, column):
+                pack.note(text, place=("工作表「清单」",), header=header, row=item, cross_blocks=False)
+                order.add(text, file=0, block=(0, 1), parent=(0,), kind="table_cell")
+        pack.attach_order(order)
+        result = translate_texts(
+            texts, engine, "fr", "SYSTEM", 40, 16, None, None,
+            source_lang="zh", review=False, unit_order=order, context_pack=pack,
+        )
+    finally:
+        deactivate(token)
+
+    assert rules.report()[0]["disabled"] == "" and not rules.rules[0].aux_off
+    assert "有限公司" not in engine.sent()
+    assert any("前文：" in prompt for _, prompt in engine.calls)
+    assert all(result[firm] != firm and name in result[firm] for firm, name in zip(firms, names))
+
+
+def test_auxiliary_masking_looks_at_each_text_once_and_never_spends_the_request_budget() -> None:
+    rules = _protect(_COMPANY, mode=MODE_REGEX)
+    pattern = rules.rules[0].pattern = _CountingPattern(rules.rules[0].pattern)
+    token = activate(rules)
+    try:
+        pack = ContextPack()
+        for _ in range(3):
+            pack.note("外观检查", place=("华东机电集团",), header="供应单位", row="江南设计院")
+        for _ in range(3):
+            pack.block(["外观检查"])
+            preflight_file_source_languages(["江南设计院图纸"], target_lang="fr", request=lambda *_: {})
+            request_document_profile(lambda *_: "", ["江南设计院图纸"], target_language="fr")
+    finally:
+        deactivate(token)
+
+    assert len(pattern.seen) == len(set(pattern.seen))
+    assert rules.rules[0].seconds == 0.0
+
+
+def test_auxiliary_cache_is_bounded_and_belongs_to_one_session(monkeypatch) -> None:
+    monkeypatch.setattr("core.user_rules.session.AUX_CACHE_SIZE", 2500)
+    first, second = _protect("ACME Corp"), _protect("Globex")
+    for index in range(100):
+        assert first.redact(f"ACME Corp {index}") == f"… {index}"
+    assert 0 < len(first._aux_cache) < 10
+    assert first._aux_size == sum(first._aux_cost(*entry) for entry in first._aux_cache.items()) <= 2500
+    assert second.redact("ACME Corp 99") == "ACME Corp 99"
+
+
+def _broken_auxiliary(monkeypatch, failure: str, source: str, *extra: Rule) -> RuleSession:
+    """遮参考文字超时或报错、遮要翻译的原文正常的一份规则。"""
+    rules = _protect("ACME Corp", extra=list(extra))
+    if failure == "timeout":
+        monkeypatch.setattr("core.user_rules.session.AUX_TIME_BUDGET", -1.0)
+    else:
+        item = next(item for item in rules.rules if item.rule.kind == KIND_PROTECT)
+        item.pattern = _CountingPattern(item.pattern, lambda text: text != source)
+    return rules
+
+
+@pytest.mark.parametrize("failure", ["timeout", "error"])
+def test_failed_auxiliary_masking_drops_the_text_and_keeps_protecting_requests(monkeypatch, failure) -> None:
+    source = "ACME Corp pump"
+    require = Rule(name="r", kind=KIND_REQUIRE, match=Match(MODE_CONTAINS, "pump"), requirement="Write ACME Corp in full")
+    rules = _broken_auxiliary(monkeypatch, failure, source, require)
+    seen: list[str] = []
+
+    def request(system, user):
+        seen.append(system + user)
+        return {"source_langs": ["en"]}
+
+    order, pack = UnitOrder(), ContextPack()
+    neighbours = ["Supplied by ACME Corp", source, "Checked by ACME Corp"]
+    engine = _MarkerEngine()
+    token = activate(rules)
+    try:
+        for text in neighbours:
+            pack.note(text, place=("ACME Corp site",), header="ACME Corp list", row="ACME Corp row")
+            pack.note(text, place=("ACME Corp site",), header="ACME Corp list")
+            order.add(text, file=0, block=(0, 1), parent=(0,), kind="paragraph")
+        pack.attach_order(order)
+        pack.learn({"Supplied by ACME Corp": "Fourni par ACME Corp"})
+        result = translate_texts(
+            [source], engine, "fr", "SYSTEM", 10, 1, None, None,
+            source_lang="en", review=False, unit_order=order, context_pack=pack,
+        )
+        request_document_profile(request, neighbours, target_language="fr", neighbor_rows=neighbours)
+        preflight_file_source_languages(neighbours, target_lang="fr", request=request)
+        contexts = pack.review_contexts(neighbours)
+    finally:
+        deactivate(token)
+
+    assert "ACME" not in engine.sent()
+    assert "ACME" not in "\n".join([*seen, *contexts.values()])
+    assert result == {source: "Texte 0 ACME Corp"}
+    assert not any(row["disabled"] for row in rules.report())
+
+
+@pytest.mark.parametrize("failure", ["timeout", "error"])
+def test_failed_auxiliary_masking_sends_no_draft_or_reason_when_retrying(monkeypatch, failure) -> None:
+    source = "ACME Corp equipment 2 mm"
+    rules = _broken_auxiliary(monkeypatch, failure, source)
+    engine = _RecordingEngine()
+    result = self_heal_deterministic_qa(
+        {source: "ACME Corp équipement 3 mm"}, target_lang="fr", source_lang="en",
+        engine=engine, system_prompt="SYSTEM", max_attempts=1, user_rules=rules,
+    )
+    assert result.fixed == {source: "ACME Corp équipement 2 mm"}
+    assert _retranslate(rules, engine, source, "ACME Corp équipement", "ACME Corp is wrong") == "ACME Corp équipement 2 mm"
+    assert len(engine.calls) == 2
+    assert all("ACME" not in "".join(texts) + prompt for texts, prompt in engine.calls)
+
+
+def test_quality_retry_still_works_after_the_rule_is_disabled_for_requests() -> None:
+    rules = _protect("ACME Corp")
+    rules.rules[0].disabled = "运行超时"
+    engine = _RecordingEngine("Pompe ACME Corp")
+    assert _retranslate(rules, engine, "ACME Corp pump", "ACME Corp x", "wrong") == "Pompe ACME Corp"
+    assert "ACME" not in engine.calls[0][1] and "⟦R" not in engine.calls[0][1]
+
+
+def test_repeated_text_is_masked_before_it_is_clipped() -> None:
+    rules = _protect("华东机电设备安装工程有限公司")
+    token = activate(rules)
+    try:
+        order, pack = UnitOrder(), ContextPack()
+        for text in ("外观检查", "华东机电设备安装工程有限公司"):
+            pack.note(text, place=("清单",))
+            pack.note(text, place=("清单",))
+            order.add(text, file=0, block=(0, 1), parent=(0,), kind="paragraph")
+        pack.attach_order(order)
+        block = pack.block(["华东机电设备安装工程有限公司"])
+    finally:
+        deactivate(token)
+    assert "出现不止一处" in block and "华东" not in block

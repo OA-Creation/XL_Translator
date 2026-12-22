@@ -2240,6 +2240,9 @@ def quality_rule_problem(
     return "；".join(problems)
 
 
+_REASON_OMITTED = "Protected source details are omitted from this review note."
+
+
 def _retranslate_one(
     source: str,
     previous: str,
@@ -2263,8 +2266,13 @@ def _retranslate_one(
     masked_previous = previous
     masked_source = source
     source_fragments: list[str] = []
-    if rules is not None:
-        masked_source, source_fragments = rules.mask(source, count_hits=False)
+    # 翻译请求上停用了的规则不遮原文，带标记的上一稿就对不上：和遮不了一样，不带上一稿和意见。
+    aux = rules.mask_aux(source) if rules is not None and not rules.protection_disabled else None
+    if rules is not None and aux is None:
+        masked_previous = ""
+        reason = _REASON_OMITTED
+    elif rules is not None and aux is not None:
+        masked_source, source_fragments = aux
         safe_previous, draft_fragments = rules.mask_draft(previous, source_fragments)
         if safe_previous is None:
             logger.debug("复查重译：上一稿里有原文对不上的受保护内容，不带上一稿重译")
@@ -2274,7 +2282,7 @@ def _retranslate_one(
         for detail in reasons:
             value = str(detail or "")
             if rules.contains_protected_piece(value, [*source_fragments, *draft_fragments]):
-                safe_reasons.append("Protected source details are omitted from this review note.")
+                safe_reasons.append(_REASON_OMITTED)
             else:
                 safe_reasons.append(rules.scrub(value, source_fragments, draft_fragments))
         reason = safe_reasons[0] if isinstance(reason, str) and safe_reasons else safe_reasons

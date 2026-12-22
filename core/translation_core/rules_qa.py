@@ -253,9 +253,10 @@ def self_heal_deterministic_qa(
         moved = False  # 手上这一稿的受保护片段先后和原文不同，而且是从头重译时换的
 
         if can_retry and not (should_stop is not None and should_stop()):
-            masked_source, source_fragments = (
-                rules.mask(source, count_hits=False) if rules is not None else (source, [])
-            )
+            masked_source, source_fragments = source, []
+            if rules is not None:
+                # 遮参考文字的时间用完时，要翻译的原文仍按翻译请求遮。
+                masked_source, source_fragments = rules.mask_aux(source) or rules.mask(source, count_hits=False)
             rounds = max(1, int(max_attempts))
             for round_no in range(1, rounds + 1):
                 if should_stop is not None and should_stop():
