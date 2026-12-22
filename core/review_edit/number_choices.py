@@ -86,6 +86,9 @@ class _Page(_Version):
     previous_version: _Version | None = None
     # Why the last redraw did not reach the translation. A new choice or a new page image clears it.
     failure: str | None = None
+    # The person compared the numbers that could not be verified with this very page image. It is deliberately
+    # not part of _Version: a redraw, a restored version or a new choice always asks again.
+    checked: bool = False
 
 
 def _version(page: dict) -> dict:
@@ -202,9 +205,13 @@ def _redraw_state(key: tuple[str, str, int], page: dict) -> str:
         return "redrawing"
     if _changed(page):
         return "" if not page["confirmed"] else "failed" if page.get("failure") else "not_applied"
+    return "unverified" if _unverified_ids(page) and not page.get("checked") else ""
+
+
+def _unverified_ids(page: dict) -> list[int]:
     # An unsure choice is reported by its own count, never as a failed check.
-    return "unverified" if any(i.get("unverified") and (i.get("choice") or {}).get("kind") != "unsure"
-                               for i in page["items"]) else ""
+    return [i["id"] for i in page["items"]
+            if i.get("unverified") and (i.get("choice") or {}).get("kind") != "unsure"]
 
 
 def _summary(task_id: str, page: dict) -> dict:
@@ -214,8 +221,9 @@ def _summary(task_id: str, page: dict) -> dict:
     unsure = sum((item.get("choice") or {}).get("kind") == "unsure" for item in page["items"])
     unverified = sum(bool(i.get("unverified")) for i in page["items"])
     public = {k: v for k, v in page.items() if k not in {"previous_version", "failure"}}
-    return {**public, "unverified": unverified, "applied": bool(page.get("applied")), "pages_to_redraw": int(_changed(page)),
-            "pending": pending, "unsure": unsure, "needs_review": bool(pending or unsure or unverified),
+    return {**public, "unverified": unverified, "applied": bool(page.get("applied")),
+            "checked": bool(page.get("checked")), "pages_to_redraw": int(_changed(page)),
+            "pending": pending, "unsure": unsure, "needs_review": bool(pending or unsure or (unverified and not page.get("checked"))),
             "changed": _changed(page), "redraw_state": state, "redrawing": state == "redrawing",
             "redraw_error": page["failure"] if state == "failed" else "",
             "redraw_saved": _changed(page) and number_redraw.has_image(task_id, page)}
@@ -266,6 +274,7 @@ def choose_number(task_id: str, *, file: str, page: int, item_id: int, kind: str
             entry["confirmed"] = False
             entry.pop("applied", None)
             entry.pop("failure", None)
+            entry.pop("checked", None)
             write_json(task_dir(task_id) / _NAME, data)
         return _summary(task_id, entry)
 
@@ -278,6 +287,25 @@ def confirm_page(task_id: str, *, file: str, page: int) -> dict:
             raise ValueError("请先逐处选择读法。看不清的数字可以选「暂不确定」。")
         entry["confirmed"] = True
         write_json(task_dir(task_id) / _NAME, data)
+        return _summary(task_id, entry)
+
+
+def check_page(task_id: str, *, file: str, page: int, checked: bool, image: str | None, item_ids: list[int]) -> dict:
+    """Record, or take back, that a person compared the unverified numbers. ``image`` and ``item_ids`` are what they saw."""
+    with _lock:
+        data = _load(task_id) if is_enabled(SCAN_NUMBER_CONFIRM) else {}
+        entry = _page(data, file, page)
+        if (task_id, file, page) in _active:
+            raise ValueError("正在重新生成这一页，请稍后再修改数字。")
+        if entry.get("image") != image or _unverified_ids(entry) != sorted(item_ids):
+            raise ValueError("页图或数字记录已经更新，请重新核对。")
+        if bool(entry.get("checked")) != checked:
+            if checked and not (entry["confirmed"] and _redraw_state((task_id, file, page), entry) == "unverified"):
+                raise ValueError("页图或数字记录已经更新，请重新核对。")
+            entry.pop("checked", None)
+            if checked:
+                entry["checked"] = True
+            write_json(task_dir(task_id) / _NAME, data)
         return _summary(task_id, entry)
 
 
@@ -375,6 +403,7 @@ def commit_redraw(task_id: str, snapshot: dict, image: str | None, readings: lis
         entry["image"] = image
         entry["applied"] = True
         entry.pop("failure", None)
+        entry.pop("checked", None)
         _Snapshot.model_validate(data)
         write_json(task_dir(task_id) / _NAME, data)
 

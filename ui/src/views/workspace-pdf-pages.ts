@@ -25,7 +25,7 @@ import { t, tx } from "../i18n";
 import { icon } from "../icons";
 import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
 import { el, redactedText } from "./workspace-util";
-import { hasNumbers, loadNumbers, numberBadge, numberNotices, numberPanel } from "./workspace-pdf-numbers";
+import { hasNumbers, loadNumbers, numberBadge, numberNotices, numberPanel, numbersChecked } from "./workspace-pdf-numbers";
 import { FIT_CLIP } from "../text-fit";
 import { openReviewEditor, type ReviewEditHandle } from "./tasks-review-edit";
 import { positionLines } from "./tasks-review-position";
@@ -1259,6 +1259,7 @@ function buildReviewRow(
   const noteCell = el("td");
   noteCell.style.color = "var(--ink-2)";
   noteCell.textContent = rerunning ? t("正在重新生成该页，完成后将更新输出文件") : pageNote(page, taskStopped, snapshot.review_enabled);
+  if (!rerunning && numbersChecked(page)) noteCell.append(" " + t("你已核对本页数字。"));
   row.append(noteCell);
 
   const actionsCell = el("td");
@@ -1579,7 +1580,7 @@ function openPdfPageCompareModal(surface: Surface, taskId: string, file: PdfPage
       else if (onFilter) findFilter()?.focus();
     });
     return current;
-  });
+  }, () => void fetchPdfPagesSnapshot(surface, taskId, { silent: true }));
   if (numbers) wrap.append(numbers.panel);
 
   const objectUrls: string[] = [];
