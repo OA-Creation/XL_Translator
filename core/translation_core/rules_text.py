@@ -329,7 +329,7 @@ def _same_block_context(job: FileJob, *, with_translations: bool) -> _FileContex
     pack = _FileContextPack(skeleton_first=False)
     counts = Counter(job.sent.values())
     active = current_rules()
-    rules = RuleSession([replace(item, seconds=0.0) for item in active.rules]) if active else None
+    rules = RuleSession([replace(item, seconds=0.0, stuck=0.0) for item in active.rules]) if active else None
     safe_by_text: dict[str, bool] = {}
     previous = None
     run = 0
