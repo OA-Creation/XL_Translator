@@ -259,6 +259,8 @@ def self_heal_deterministic_qa(
             if rules is not None:
                 # 遮参考文字的时间用完时，要翻译的原文仍按翻译请求遮。
                 masked_source, source_fragments = rules.mask_aux(source) or rules.mask(source, count_hits=False)
+                if source_fragments:
+                    rules.remember_source(masked_source, source_fragments)
             rounds = max(1, int(max_attempts))
             for round_no in range(1, rounds + 1):
                 if should_stop is not None and should_stop():

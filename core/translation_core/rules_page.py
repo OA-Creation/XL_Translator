@@ -283,7 +283,7 @@ def _retry_sentence(
             prompt += f"\n{hit.source} = {hit.expected}"
         if rules:
             for requirement in rules.requirements_for([source]):
-                prompt += "\n" + requirement
+                prompt += "\n" + rules.requirement_line(requirement, None)
             if len(prompt) > MAX_SCAN_CHARS:
                 return None
             for part in rules.protected_fragments(prompt):

@@ -1302,3 +1302,99 @@ def test_repeated_text_is_masked_before_it_is_clipped() -> None:
     finally:
         deactivate(token)
     assert "出现不止一处" in block and "华东" not in block
+
+
+# ── 附加要求：每个带上它的请求入口 ──
+
+_CODE = r"[A-Z]{3}-\d{4}"
+
+
+def _with_note(extra_requirement: str = "编号写成 No. ABC-1234 的样子") -> RuleSession:
+    require = Rule(
+        name="style", kind=KIND_REQUIRE, match=Match(MODE_CONTAINS, "设备"), requirement=extra_requirement
+    )
+    return _protect(_CODE, mode=MODE_REGEX, extra=[require])
+
+
+def test_page_self_heal_through_translate_texts_hides_the_source_value_in_requirements() -> None:
+    from core.engine_dispatcher import translate_texts
+
+    rules = _with_note()
+    engine = _RecordingEngine("⟦R1⟧ 安装说明（甲区）")
+
+    def translate_fn(texts, prompt):
+        return translate_texts(texts, engine, "en", prompt, 5, 1, user_rules=rules)
+
+    source = "设备ABC-1234安装说明（甲区）"
+    self_heal_deterministic_qa(
+        {source: "ABC-1234 manual (area A"}, target_lang="en", source_lang="zh",
+        translate_fn=translate_fn, max_attempts=1, user_rules=rules,
+    )
+    assert engine.calls
+    for sent, prompt in engine.calls:
+        assert "ABC-1234" not in " ".join(sent) + prompt
+        assert "编号写成 No. … 的样子" in prompt
+
+
+def test_premasked_text_without_source_fragments_hides_every_protected_value() -> None:
+    rules = _with_note()
+    for method in ("translate_batch", "translate_batch_with_sources"):
+        engine = _RecordingEngine("x")
+        engine.translate_batch_with_sources = lambda texts, lang, prompt, source_lang="auto", engine=engine: (
+            engine.calls.append((list(texts), prompt)) or []
+        )
+        for text in ("设备⟦R1⟧说明", "设备⟦1⟧说明"):
+            getattr(RuleEngine(engine, rules), method)([text], "en", "SYSTEM")
+        assert len(engine.calls) == 2
+        for _sent, prompt in engine.calls:
+            assert "ABC-1234" not in prompt and "编号写成" in prompt
+
+
+def test_disabled_protection_rule_still_hides_values_in_requirements() -> None:
+    rules = _with_note()
+    next(item for item in rules.rules if item.rule.kind == KIND_PROTECT).disabled = True
+    engine = _RecordingEngine("x")
+    RuleEngine(engine, rules).translate_batch(["设备说明"], "en", "SYSTEM")
+    assert "ABC-1234" not in engine.calls[0][1]
+
+
+def test_office_language_retry_hides_requirement_values() -> None:
+    from core.translation_core.rules_task import _retry_sentence as office_retry
+    from tests.test_flow_target_language import ENGLISH, FRENCH, _office_job
+
+    require = Rule(name="who", kind=KIND_REQUIRE, match=Match(MODE_REGEX, r"\S"), requirement="Ecrire pour ACME Corp.")
+    job = _office_job(ENGLISH, FRENCH)
+    token = activate(_protect("ACME Corp", mode=MODE_EQUALS, extra=[require]))
+    try:
+        office_retry(job, ENGLISH)
+    finally:
+        deactivate(token)
+    calls = job.shell.engine.translate_batch.call_args_list
+    assert calls
+    for call in calls:
+        assert "Ecrire pour …." in call.args[2]
+        assert "Ecrire pour ACME" not in call.args[2]
+
+
+def test_page_language_retry_hides_requirement_values() -> None:
+    from core.translation_core.rules_page import _retry_sentence as page_retry
+
+    require = Rule(name="who", kind=KIND_REQUIRE, match=Match(MODE_CONTAINS, "设备"), requirement="Ecrire pour ACME Corp.")
+    rules = _protect("ACME Corp", mode=MODE_EQUALS, extra=[require])
+    seen: list[str] = []
+
+    def sender(texts, prompt):
+        seen.append(prompt)
+        return {texts[0]: "Équipement"}
+
+    job = SimpleNamespace(
+        translate=sender, session=None, target_lang="fr", source_lang="zh", errors=[],
+        fmt=SimpleNamespace(prompt="SYSTEM", named_source=False, clean_text=str, error_reason=str),
+    )
+    token = activate(rules)
+    try:
+        page_retry(job, "设备安装说明", [], lambda t, _f: (t, []), lambda t, _f: t)
+    finally:
+        deactivate(token)
+    assert seen
+    assert all("Ecrire pour …." in prompt and "ACME" not in prompt for prompt in seen)
