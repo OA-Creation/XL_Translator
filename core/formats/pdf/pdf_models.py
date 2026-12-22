@@ -425,8 +425,7 @@ class _PreparedPdfFile:
     # 双语对照版的路径（和高清版同一个修订号）；None 表示这份不出双语版（图片源）。
     bilingual_pdf_path: Path | None = None
     # 图片源的交付路径。PDF 变体在准备阶段就解析定了，图片源要等模型吐回来才知道
-    # 后缀，所以这里留空、由第一次落盘时解析并缓存——之后每一轮重生成都原子覆盖
-    # 同一个文件名，不再重复触发 ``resolve_translated_image_path`` 的改名副作用。
+    # 后缀，所以这里留空、由第一次落盘时解析并缓存，之后每一轮重生成都沿用这个名字。
     translated_image_path: Path | None = None
     # 保留翻译文件名后的原始名称，发布冲突时从它重新编号。
     output_source_name: str = ""
@@ -434,6 +433,8 @@ class _PreparedPdfFile:
 
 INTERRUPTED = ("上次更新这份文件时没有做完（软件中途退出，或过程文件写不进去），不能再单独处理一页，"
                "本次没有调用模型。请重新翻译这份文件。")
+PAGES_BEHIND = ("上次更新译文时，这份文件有几页的过程文件没能一起更新；刚才想从输出文件里取回，也没有成功，本次没有调用模型。"
+                "请确认输出文件还在原处、没有被其他程序打开、磁盘空间足够，然后再试；仍然不行，请重新翻译这份文件。")
 
 
 class PdfPageActionError(ValueError):

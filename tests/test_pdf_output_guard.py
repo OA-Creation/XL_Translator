@@ -217,8 +217,9 @@ def test_picture_that_changes_format_does_not_replace_a_file_of_the_same_name(tm
             foreign.write_bytes(b"holiday")
         runner._finalize_file_record(prepared, should_assemble=True)
         assert prepared.record.status == pdf.PDF_OUTPUT_STATE_COMPLETED, prepared.record.error
-    assert Path(prepared.record.translated_image_path) == foreign
-    assert copies(foreign) == [b"holiday"] and copies(first) == [b"edited"] and not first.exists()
+    # The other file is not even moved: the new picture takes a free name instead.
+    assert Path(prepared.record.translated_image_path) == foreign.with_stem(f"{foreign.stem}_R1")
+    assert foreign.read_bytes() == b"holiday" and copies(foreign) == [] and copies(first) == [b"edited"] and not first.exists()
 
 
 def test_a_long_name_still_gets_a_copy(tmp_path):

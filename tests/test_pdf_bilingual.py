@@ -18,6 +18,7 @@ from core.formats.pdf.pdf_image_translation import resolve_translated_pdf_output
 from core.formats.pdf.pdf_vector import find_cjk_font
 from settings import AppSettings
 from tests import test_pdf_inplace as inplace
+from tests.app_data_isolation import IsolatedAppDataTestCase
 
 fitz = pytest.importorskip("fitz")
 pdfium = pytest.importorskip("pypdfium2")
@@ -225,7 +226,7 @@ class BilingualTaskTests(unittest.TestCase):
         self.assertEqual(list(out_dir.glob(f"*_{BILINGUAL_VARIANT_LABEL}*.pdf")), [])
 
 
-class ReviewRewriteRefreshTests(unittest.TestCase):
+class ReviewRewriteRefreshTests(IsolatedAppDataTestCase):
     def test_rewrite_rebuilds_the_bilingual_copy_from_the_new_translation(self):
         from core.formats.pdf.review_edit.pdf_rewrite import _refresh_bilingual_outputs
 
@@ -249,13 +250,13 @@ class ReviewRewriteRefreshTests(unittest.TestCase):
                     "bilingual_page_pairs": [[0, 0]],
                 }
             }
-            _refresh_bilingual_outputs([commit], replay_files)  # type: ignore[list-item]
+            _refresh_bilingual_outputs("t1", [commit], replay_files)  # type: ignore[list-item]
             _left, right, _ = _page_text_halves(bilingual, 0)
             self.assertIn("EDITED", right)
 
             # 重拼不成（配对指到不存在的页）：旧的双语版删掉，不留一份停在旧译文上的文件。
             replay_files["f1"]["bilingual_page_pairs"] = [[0, 9]]
-            _refresh_bilingual_outputs([commit], replay_files)  # type: ignore[list-item]
+            _refresh_bilingual_outputs("t1", [commit], replay_files)  # type: ignore[list-item]
             self.assertFalse(bilingual.exists())
 
 

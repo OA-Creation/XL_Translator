@@ -21,10 +21,11 @@ from typing import Any
 
 from loguru import logger
 
-from api.task_contracts import TaskConflictError, TaskInputError
+from api.task_contracts import TaskConflictError, TaskInputError, TaskNotFoundError
 from core.review_edit import ask as ask_core
 from core.review_edit import ask_terms
 from core.review_edit import store
+from core.review_edit.cleanup import DATA_LOCK
 
 RUNNING = "running"
 READY = "ready"
@@ -51,9 +52,20 @@ def _public(item: Mapping[str, Any]) -> dict[str, Any]:
 class ReviewAskService:
     def __init__(self, edit_service: Any) -> None:
         self._edit = edit_service
-        self._lock = threading.Lock()
+        self._lock = DATA_LOCK
         #: 上一次按卡片存下的词条、规则（存完提示里的「撤销」）：task_id → 撤销步骤。
         self._saved: dict[str, list[dict[str, Any]]] = {}
+
+    def _store(self, task_id: str, asks: Mapping[str, Mapping[str, Any]]) -> None:
+        """拿着 ``_lock`` 调。记录已被删掉的抛 TaskNotFoundError，不再写。"""
+        self._edit._status(task_id)  # noqa: SLF001 - 同一组服务
+        store.save_asks(task_id, asks)
+
+    def _store_answer(self, task_id: str, asks: Mapping[str, Mapping[str, Any]]) -> None:
+        try:
+            self._store(task_id, asks)
+        except TaskNotFoundError:
+            logger.debug("[按要求重译] 等模型时任务记录已删除，结果不再保存")
 
     # ── 给复核页看 ───────────────────────────────────────
 
@@ -124,7 +136,7 @@ class ReviewAskService:
                 "started_at": time.time(),
             }
             asks[ident] = item
-            store.save_asks(task_id, asks)
+            self._store(task_id, asks)
         threading.Thread(
             target=self._run,
             args=(task_id, ident, token, ui_lang),
@@ -152,7 +164,7 @@ class ReviewAskService:
                     }
             else:
                 asks.pop(ident, None)
-            store.save_asks(task_id, asks)
+            self._store(task_id, asks)
             return {"ask": _public(asks[ident]) if ident in asks else None}
 
     @staticmethod
@@ -281,7 +293,7 @@ class ReviewAskService:
             item.update(update)
             item["finished_at"] = time.time()
             asks[ident] = item
-            store.save_asks(task_id, asks)
+            self._store_answer(task_id, asks)
 
     def _ask(self, task_id: str, ident: str, token: str, ui_lang: str) -> dict[str, Any]:
         with self._lock:
@@ -385,7 +397,7 @@ class ReviewAskService:
             if item is not None and item.get("state") == RUNNING:
                 asks[ident] = item
                 raise TaskConflictError("这一条正在重译，请等它回来或先取消。", reason="review_ask_running")
-            store.save_asks(task_id, asks)
+            self._store(task_id, asks)
         if not accept or item is None:
             return {"saved": {"memory": 0, "rules": 0}}
         return {"saved": self._save_picks(task_id, item, picks)}
@@ -531,7 +543,7 @@ class ReviewAskService:
             if (item.get("batch") or {}).get("state") == RUNNING:
                 raise TaskConflictError("正在一起改，请等它回来。", reason="review_ask_batch_running")
             item["batch"] = {"state": RUNNING, "token": token, "total": len(item["similar_keys"])}
-            store.save_asks(task_id, asks)
+            self._store(task_id, asks)
         threading.Thread(
             target=self._run_batch, args=(task_id, ident, token, ui_lang), daemon=True, name=f"review-ask-batch-{task_id[:8]}"
         ).start()
@@ -551,7 +563,7 @@ class ReviewAskService:
             if item is None or (item.get("batch") or {}).get("token") != token:
                 return
             item["batch"] = batch
-            store.save_asks(task_id, asks)
+            self._store_answer(task_id, asks)
 
     def _batch(self, task_id: str, ident: str, ui_lang: str) -> dict[str, Any]:
         with self._lock:
@@ -608,7 +620,7 @@ class ReviewAskService:
                 asks[ident].pop("batch", None)
                 asks[ident]["similar"] = {**(asks[ident].get("similar") or {}), "count": 0, "adopted": count}
                 asks[ident]["similar_keys"] = []
-                store.save_asks(task_id, asks)
+                self._store(task_id, asks)
         return {"adopted": count}
 
     def drop_batch(self, task_id: str, file_key: str, key: str) -> dict[str, Any]:
@@ -617,5 +629,5 @@ class ReviewAskService:
             asks = store.load_asks(task_id)
             if ident in asks:
                 asks[ident].pop("batch", None)
-                store.save_asks(task_id, asks)
+                self._store(task_id, asks)
         return {"ok": True}

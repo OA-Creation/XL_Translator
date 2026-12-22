@@ -37,6 +37,7 @@ from core.term_session import (
 )
 from core.user_rules.session import activate as activate_rules, deactivate as deactivate_rules
 from core.rate_lanes import role_lane
+from core.review_edit import cleanup as review_cleanup
 from core.runner_base import BaseTaskRunner
 from core.task_resources import ScheduledTaskLease, TaskResourceRegistry
 from core.task_history import (
@@ -259,6 +260,8 @@ class TranslationTaskManager:
         # 重开后重建任务，和「不在内存里的任务按修改写回」互斥：两边都会改同一份输出。
         self._reopen_lock = threading.Lock()
         self._detached_rewrites: set[str] = set()
+        # 复核服务（通用的和 CAD 的）各登记一个「正在按修改更新译文的任务」：这时不能删它的记录。
+        self.review_rewrite_sources: list[Callable[[], set[str]]] = []
         # Set once the process is on its way out; SSE loops check it so an
         # open stream cannot hold up a graceful shutdown.
         self._shutdown = threading.Event()
@@ -1289,6 +1292,16 @@ class TranslationTaskManager:
                 reason="maintenance_active",
             )
 
+    def _claim_page_operation(self, task: ApiTask) -> None:
+        """Caller holds ``task.condition`` and ``self._lock``."""
+        self._raise_if_maintenance_active()
+        if task.history_deleted:
+            raise TaskNotFoundError(task.task_id)
+        task.rerun_active = True
+
+    def _active_review_rewrites(self) -> set[str]:
+        return self._detached_rewrites.union(*(source() for source in self.review_rewrite_sources))
+
     def active_task_count(self) -> int:
         """Count all work that can write data, including terminal page operations."""
         with self._lock:
@@ -1300,31 +1313,37 @@ class TranslationTaskManager:
             return frozenset(task.surface for task in self._tasks.values() if not task.terminal or task.rerun_active)
 
     def clear_history(self) -> int:
-        """Clear persisted task summaries only after the caller enforces its guard."""
-        try:
-            with self._pending_history_lock:
-                removed = self._history.clear()
-                self._history_cleared_at = next(self._history_versions)
-                self._pending_history.clear()
-                self._history_warning_tasks.clear()
+        """Clear persisted task summaries, once the caller enforced its guard."""
+        with review_cleanup.DATA_LOCK, self._reopen_lock:
+            if self._active_review_rewrites():
+                raise TaskConflictError(
+                    "仍有任务正在进行，请待其结束后再清理。", reason="active_tasks_block_task_history",
+                )
+            try:
+                with self._pending_history_lock:
+                    removed = self._history.clear()
+                    self._history_cleared_at = next(self._history_versions)
+                    self._pending_history.clear()
+                    self._history_warning_tasks.clear()
+            except OSError as exc:
+                raise TaskHistoryError("任务历史无法写入，暂时无法清空记录。") from exc
             with self._lock:
-                tasks = list(self._tasks.values())
-            for task in tasks:
-                with task.condition:
-                    if task.terminal:
-                        task.history_dirty = False
+                # 和删单条一样：已结束的任务也从内存里拿掉，晚到的保存和单页操作不会让它又长出来。
+                for task in [task for task in self._tasks.values() if task.terminal]:
+                    task.history_deleted = True
+                    del self._tasks[task.task_id]
             return removed
-        except OSError as exc:
-            raise TaskHistoryError("任务历史无法写入，暂时无法清空记录。") from exc
 
     def delete_task_record(self, task_id: str) -> dict[str, Any]:
         """删除单条任务记录本身。
 
-        只动任务中心的记录：已经生成的译文、报告和诊断包都不属于这里，
-        任何情况下都不删。运行中的任务不能删——它的记录还在被事件流改写，
-        删掉只会在下一个事件里重新长出来。
+        已经生成的译文、报告和诊断包都不属于这里，任何情况下都不删。
+        运行中的任务不能删——它的记录还在被事件流改写，删掉只会在下一个事件里重新长出来。
         """
-        key = str(task_id or "").strip()
+        with review_cleanup.DATA_LOCK, self._reopen_lock:
+            return self._delete_task_record(str(task_id or "").strip())
+
+    def _delete_task_record(self, key: str) -> dict[str, Any]:
         with self._lock:
             live = self._tasks.get(key)
             if live is not None and not live.terminal:
@@ -1345,21 +1364,18 @@ class TranslationTaskManager:
                     message,
                     reason="page_rerun_active",
                 )
-        # 其它任务可能仍在运行并写历史，先把内存里挂着的脏记录落盘，
-        # 免得下面的整表重写把它们回退成更旧的版本。
-        self.flush_history()
-        # 一次加锁内读改写，历史文件不会出现「只剩一半」的中间态：以前是先 clear 再
-        # 逐条 upsert 回填，整表最多 200 条就是 201 次落盘（实测约 0.4 秒），这段时间里
-        # 别的任务写进来的记录要么被挤到表尾，要么直接丢失。
+            if key in self._active_review_rewrites():
+                raise TaskConflictError(
+                    "此任务正在按修改更新译文，请待其完成后再删除此记录。", reason="review_rewrite_active",
+                )
+            if live is not None:
+                live.history_deleted = True  # 从这里起不能再开始单页操作
         try:
-            with self._pending_history_lock:
-                removed_from_history = self._history.remove(key)
-                if live is not None:
-                    live.history_deleted = True
-                removed_from_pending = self._pending_history.pop(key, None) is not None
-                self._history_warning_tasks.discard(key)
-        except OSError as exc:
-            raise TaskHistoryError("任务历史无法写入，暂时无法删除记录。") from exc
+            removed_from_history, removed_from_pending = self._remove_history_record(key)
+        except BaseException:
+            if live is not None:
+                live.history_deleted = False
+            raise
         with self._lock:
             removed_from_memory = self._tasks.pop(key, None) is not None or removed_from_pending
         if not removed_from_history and not removed_from_memory:
@@ -1370,6 +1386,23 @@ class TranslationTaskManager:
             "outputs_affected": False,
             "restart_required": False,
         }
+
+    def _remove_history_record(self, key: str) -> tuple[bool, bool]:
+        """Returns: removed from the file, removed from the unsaved ones."""
+        # 其它任务可能仍在运行并写历史，先把内存里挂着的脏记录落盘，
+        # 免得下面的整表重写把它们回退成更旧的版本。
+        self.flush_history()
+        # 一次加锁内读改写，历史文件不会出现「只剩一半」的中间态：以前是先 clear 再
+        # 逐条 upsert 回填，整表最多 200 条就是 201 次落盘（实测约 0.4 秒），这段时间里
+        # 别的任务写进来的记录要么被挤到表尾，要么直接丢失。
+        try:
+            with self._pending_history_lock:
+                removed_from_history = self._history.remove(key)
+                removed_from_pending = self._pending_history.pop(key, None) is not None
+                self._history_warning_tasks.discard(key)
+        except OSError as exc:
+            raise TaskHistoryError("任务历史无法写入，暂时无法删除记录。") from exc
+        return removed_from_history, removed_from_pending
 
     def task_results(self, task_id: str) -> dict[str, Any]:
         try:
@@ -1645,8 +1678,7 @@ class TranslationTaskManager:
                     reason="page_rerun_active",
                 )
             with self._lock:
-                self._raise_if_maintenance_active()
-                task.rerun_active = True
+                self._claim_page_operation(task)
             task.rerun_kind = "rerun"
         lease: ScheduledTaskLease | None = None
         try:
@@ -1759,8 +1791,7 @@ class TranslationTaskManager:
                     reason="page_rerun_active",
                 )
             with self._lock:
-                self._raise_if_maintenance_active()
-                task.rerun_active = True
+                self._claim_page_operation(task)
             task.rerun_kind = "restore"
         try:
             accepted = runner.restore_previous_page(
@@ -2361,8 +2392,7 @@ class TranslationTaskManager:
                     reason="page_rerun_active",
                 )
             with self._lock:
-                self._raise_if_maintenance_active()
-                task.rerun_active = True
+                self._claim_page_operation(task)
             task.rerun_kind = "review_rewrite"
         return True
 
