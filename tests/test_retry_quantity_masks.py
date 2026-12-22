@@ -108,9 +108,7 @@ def test_file_bad_marker(tmp_path, monkeypatch, candidate):
         )
     finally:
         flow.reflow.deactivate(token)
-    assert sent == ["⟦R1⟧ Dimension 5", "⟦R1⟧ Dimension ⟦Q1⟧"]
-    assert len(prompts) == 2 and "wrong language" in prompts[1]
-    assert "ACME Corp" not in prompts[1]
+    assert sent == ["⟦R1⟧ Dimension 5"] and "ACME Corp" not in prompts[0]
     assert written == "ACME Corp The length of the wall is 5"
     assert review and saved is None and not finals
 
@@ -130,7 +128,7 @@ def test_inline_split_keeps_prefix_and_operator_protected():
 
 @pytest.mark.usefixtures("memory")
 @pytest.mark.parametrize("amount", ["¾^2", "US $50", "kVA 5"])
-def test_file_reuses_only_restored_quantity(tmp_path, monkeypatch, amount):
+def test_file_never_reuses_a_quantity_draft(tmp_path, monkeypatch, amount):
     source = f"Dimension {amount}"
     sent, _, written, review, saved, finals = flow._review_run(
         tmp_path,
@@ -140,7 +138,6 @@ def test_file_reuses_only_restored_quantity(tmp_path, monkeypatch, amount):
         "La longueur du mur est de ⟦Q1⟧",
         src="en",
     )
-    assert sent == [source, "Dimension ⟦Q1⟧"]
-    assert not review
-    assert written == saved == f"La longueur du mur est de {amount}"
-    assert finals == [written]
+    assert sent == [source]
+    assert review and written == f"The length of the wall is {amount}"
+    assert saved is None and not finals

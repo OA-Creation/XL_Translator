@@ -106,8 +106,7 @@ def test_file_changed_qualifier(
         )
     finally:
         flow.reflow.deactivate(token)
-    assert sent == [mask + source, mask + label + Q]
-    assert len(prompts) == 2 and "wrong language" in prompts[1]
+    assert sent == [mask + source] and len(prompts) == 1
     assert all("ACME Corp" not in prompt for prompt in prompts)
     assert written == name + draft
     assert review and saved is None and not finals
@@ -154,8 +153,7 @@ def test_office_changed_qualifier(
         for text in texts
         if text in answers
     ]
-    assert [text for text, _ in sent] == [source, label + Q]
-    assert "wrong language" in sent[1][1]
+    assert [text for text, _ in sent] == [source]
     assert any(source in str(issue) for issue in result["issues"])
     assert not any(row[0] == source for row in result["memory"])
     assert not any(
@@ -189,17 +187,12 @@ def test_styled_retry_never_calls_chat(tmp_path, monkeypatch, candidate):
         )
     finally:
         flow.reflow.deactivate(token)
-    assert sent == ["⟦R1⟧ Dimension 5", "⟦R1⟧ Dimension <g1>⟦Q1⟧</g1>"]
-    assert len(prompts) == 2 and all("ACME Corp" not in p for p in prompts)
+    assert sent == ["⟦R1⟧ Dimension 5"] and "ACME Corp" not in prompts[0]
     assert chats == []
     rows = flow.resume_ledger.load([tmp_path / "review.jsonl"]).finals
-    if candidate == Q:
-        assert written == "ACME Corp La longueur du mur est de <style id='1'>5</style>"
-        assert any("ACME Corp Dimension 5" in entries for entries in rows.values())
-    else:
-        assert written == "ACME Corp The length of the wall is 5"
-        assert saved is None and not finals and not any(rows.values())
-        assert review
+    assert written == "ACME Corp The length of the wall is 5"
+    assert saved is None and not finals and not any(rows.values())
+    assert review
 
 
 @pytest.mark.parametrize(

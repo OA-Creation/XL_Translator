@@ -1,4 +1,4 @@
-"""错语重译的安全边界：保护名称、段内格式、字幕断句、取消、断网和过期结果。全部用假模型。"""
+"""错语重译的安全边界：数字、保护名称、段内格式、字幕断句、取消、断网和过期结果。全部用假模型。"""
 
 import threading
 from types import SimpleNamespace
@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, env_name
-from core.target_language_check import retry_target_language
+from core.target_language_check import has_quantity, retry_target_language
 from core.translation_core.job import FileJob
 from core.translation_core.rules_task import retry_wrong_language as retry_office
 from core.translation_core.rules_text import retry_wrong_language as retry_file
@@ -17,6 +17,21 @@ from tests import test_flow_target_language as flow
 from tests.test_flow_target_language import ANSWERS, ENGLISH, FRENCH, memory  # noqa: F401 - pytest fixture
 
 DRAFT = ANSWERS[ENGLISH]
+
+
+@pytest.mark.parametrize("text", [
+    "温度上限为5", "５ mm", "½", "10⁻³", "①", "Ⅳ", "٥", "五十米", "至少一台", "两台水泵", "百分之五", "第三层", "⟦12 mm⟧",
+    "系统一台", "合同一份", "十分钟", "四周内完成", "三分之一",
+])
+def test_quantity(text):
+    assert has_quantity("", text)
+
+
+@pytest.mark.parametrize("text", [
+    "", ENGLISH, "请保持阀门状态一致", "统一采用一般做法", "一旦停机，进一步检查", "<g1>阀门</g1><x2/> ⟦R1⟧ ⟦2⟧", "The valve",
+])
+def test_not_a_quantity(text):
+    assert not has_quantity(text)
 
 
 @pytest.mark.parametrize("source,reply,accepted", [
@@ -30,8 +45,9 @@ DRAFT = ANSWERS[ENGLISH]
     ("ACMEnet的给排水说明", "Notes de conception de la modèleACMEnet", False),
     ("ACMEnet与ACME的给排水说明", "Notes de conception de la modèleACME pour ACMEnet", False),
     ("ACMEnet的给排水说明", "Notes de conception de l’ACMEgaz", False),
+    ("给排水说明", "Notes de conception de la plomberie 5", False),
 ])
-def test_retry_keeps_names_whole(source, reply, accepted):
+def test_retry_keeps_names_whole_and_adds_no_number(source, reply, accepted):
     value = retry_target_language(
         source, "fr", translate=lambda *_: reply, validate=lambda _: True, protected=["ACME"] if "ACME" in source else [])
     assert (value == reply) == accepted
@@ -50,8 +66,8 @@ def test_joined_name_in_other_scripts(target, reply, accepted):
     assert (value == reply) == accepted
 
 
-@pytest.mark.parametrize("source", ["", "ACME。", "⟦1⟧ ACME"])
-def test_nothing_to_translate_sends_nothing(source):
+@pytest.mark.parametrize("source", ["", "ACME。", "⟦1⟧ ACME", "温度上限为5"])
+def test_nothing_to_translate_or_number_sends_nothing(source):
     translate = Mock()
     assert retry_target_language(source, "fr", translate=translate, validate=lambda _: True, protected=["ACME"]) is None
     translate.assert_not_called()
@@ -91,10 +107,10 @@ def test_repeated_styles_never_expose_the_name(memory, tmp_path, monkeypatch, ac
     assert bool(result.review_by_source) != accepted
 
 
-def _file_job(tmp_path, source, engine):
+def _file_job(tmp_path, source, engine, *, text=None):
     shell = Mock(target_lang="fr", source_lang="zh", stop_event=threading.Event(), label="")
     shell.service.engine.return_value = engine
-    unit = SimpleNamespace(id="u", text=source, marked="", protected=[])
+    unit = SimpleNamespace(id="u", text=text or source, marked="", protected=[])
     job = FileJob(shell, 0, None, tmp_path / "test.srt", [unit])
     job.sent = {"u": source}
     job.remaining = [source]
@@ -103,9 +119,9 @@ def _file_job(tmp_path, source, engine):
     return job
 
 
-def test_rejected_retry_keeps_the_draft_marks(tmp_path):
+@pytest.mark.parametrize("source,retried", [("今天给排水说明请看", True), ("今天5号给排水说明", False)])
+def test_rejected_retry_keeps_the_draft_marks(tmp_path, source, retried):
     """字幕靠标记分条：重译没通过时，初稿自己带回的标记照用，不再请模型补。"""
-    source = "今天给排水说明请看"
     engine = Mock()
     job = _file_job(tmp_path, source, engine)
     marked = f"<g1>{source[:4]}</g1><g2>{source[4:]}</g2>"
@@ -120,13 +136,20 @@ def test_rejected_retry_keeps_the_draft_marks(tmp_path):
     job.written = [unit]
     attach_marks(job)
     assert unit.marked_translation == draft
-    assert engine.translate_batch.call_count == 1
+    assert engine.translate_batch.call_count == retried
     # 初稿的标记不能用时留空，仍然不请模型补。
     job.mark_engine.marked_translations.clear()
     unit.marked_translation = ""
     attach_marks(job)
     assert unit.marked_translation == ""
     engine.chat.assert_not_called()
+
+
+def test_number_inside_a_format_mask_is_not_retried(tmp_path):
+    engine = Mock()
+    job = _file_job(tmp_path, ENGLISH + " ⟦1⟧", engine, text=ENGLISH + " 5 MPa")
+    retry_file(job)
+    assert not engine.mock_calls and job.reasons and job.review_drafts
 
 
 @pytest.mark.parametrize("route", ["file", "office"])
