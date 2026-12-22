@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -53,6 +54,30 @@ class Engine(TranslationEngine):
             {"id": item["id"], "verdict": "not_equivalent" if item["source"] == DRAFT else "equivalent", "reason": "意见"}
             for item in json.loads(user)["items"]
         ]})
+
+
+class TaskEngine(Engine):
+    """整个任务用：停止时按任务的停止键。"""
+
+    runner = None
+
+    def __init__(self, short=(), stop=None, halt=None):
+        super().__init__(short, stop)
+        self.halt = halt
+
+    def translate_batch(self, *args, **kwargs):
+        answers = super().translate_batch(*args, **kwargs)
+        if self.stopped:
+            self.runner._stop_event.set()
+        return answers
+
+
+def _collect(publish, results):
+    def wrapped(result, *args):
+        results.append([entry["source"] for entry in (*result.review_accepted, *result.review_drafts)])
+        return publish(result, *args)
+
+    return wrapped
 
 
 @pytest.fixture
@@ -130,8 +155,8 @@ def test_flags_survive_resume(run_task, case, cuts):
     engine = Engine(short)
     _, resumed = run_task(drawings, engine, previous)
     assert resumed == whole
-    if len(cuts) == 1:
-        assert not engine.asked, "回答都付过费：只重新检查、复查，不重新翻译"
+    if cuts != (None, 0):
+        assert CLEAN not in {text for _, text in engine.asked}, "没标记的不重新问"
 
 
 @pytest.mark.parametrize("drawings", [[[SLAB, CLEAN]], [[SLAB, CLEAN], [SLAB]]])
@@ -154,6 +179,52 @@ def test_clean_repeats_are_not_asked_again(run_task):
     engine = Engine()
     _, resumed = run_task(drawings, engine, first)
     assert resumed == whole and not engine.asked and not engine.reviews
+
+
+@pytest.mark.parametrize("stop_when", ["before_review", "after_translation"])
+@pytest.mark.parametrize("short", [(1,), (0,)])
+def test_finished_drawing_is_skipped(tmp_path, monkeypatch, run_task, short, stop_when):
+    """整个任务续译：第 1 张已做完、整张跳过，第 2 张停在半路。它不能拿到第 1 张那句的回答或定稿。"""
+    drawings = [[SLAB, CLEAN], [SLAB]]
+    original = CadTranslationPipeline.translate_file
+
+    def translate_file(pipeline, source, *args, **kwargs):
+        engine.drawing = int(Path(source).stem[1:])
+        result = original(pipeline, source, *args, **kwargs)
+        if engine.halt == engine.drawing:  # 译完、写好了，还没登记成做完就停止
+            raise CadStopRequested("已停止")
+        return result
+
+    monkeypatch.setattr(CadTranslationPipeline, "translate_file", translate_file)
+
+    def run(name, previous=None):
+        monkeypatch.setattr("core.engine_dispatcher.build_role_engine", lambda *a, **k: engine)
+        settings = AppSettings(target_lang="en")
+        settings.cad_output.output_mode, settings.cad_output.use_custom_output_dir = "task_folder", True
+        settings.cad_output.custom_output_dir = str(tmp_path / name)
+        runner = TranslationTaskManager(settings_loader=lambda: settings)._build_runner(
+            surface="cad", files=[SimpleNamespace(path=s, name=s.name, format="dxf") for s in sources],
+            settings=settings, source_root=tmp_path, source_lang="zh", key_overrides={},
+            options=TaskOptions(resume_output_dir=str(previous) if previous else None, cad_use_memory=False),
+        )
+        engine.runner = runner
+        results = []
+        monkeypatch.setattr(runner, "_publish_result", _collect(runner._publish_result, results))
+        runner._run()
+        return runner._output_dir, results
+
+    sources = [tmp_path / f"d{n}.dxf" for n in range(2)]
+    for source, drawing in zip(sources, drawings, strict=True):
+        source.write_text(_minimal_dxf(*drawing), encoding="utf-8")
+    engine = TaskEngine(short)
+    _, whole = run("whole")
+    engine = TaskEngine(short, stop=1 if stop_when == "before_review" else None,
+                        halt=1 if stop_when == "after_translation" else None)
+    output, first = run("first")
+    assert len(first) == 1 and whole[1 if short == (1,) else 0]
+    engine = TaskEngine(short)
+    _, resumed = run("second", output)
+    assert resumed == whole[1:], "只重做第 2 张，标记和一次跑完一样"
 
 
 @pytest.mark.parametrize("kind", ["drafts", "review_accepted"])
