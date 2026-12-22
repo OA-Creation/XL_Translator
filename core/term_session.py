@@ -46,6 +46,7 @@ from core.document_terms import (
     term_rounds,
 )
 from core.key_info_check import FixedNameIndex, KeyInfoIssue, find_key_info_issues, review_detail
+from core.residual_classifier import short_word_left_untranslated
 from core.term_engine import TermAwareEngine, TermRunStats
 from core.tm_terms import (
     USAGE_ALWAYS,
@@ -799,6 +800,9 @@ class TaskTermSession:
                 continue
             translation = str(translation or "").strip()
             if not translation or whole_key(translation) == whole_key(text):
+                continue
+            # 残留体检排在质量自愈之前，自愈重译可能又带回原文，所以入库前再看一次。
+            if short_word_left_untranslated(text, translation, self.target_lang):
                 continue
             known = {whole_key(row.target) for row in self.index.whole_rows(text)}
             if whole_key(translation) in known:
