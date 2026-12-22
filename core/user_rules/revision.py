@@ -4,13 +4,15 @@
 命中数都按原文找。上一稿和意见是另外拼进提示词的，在拼的那一刻由这里遮。
 
 和正文同一个片段用同一个 ⟦Rn⟧，模型才对得上。对不上的：上一稿整个不带，意见里就地换成「…」；这两种情况
-模型看到的比以前少，``withheld`` 为真，调用方把改好的译文标「需复核」。
+模型看到的比以前少，``withheld`` 为真，调用方把改好的译文标「需复核」。正文里本来就原样发出的字（正文没遮
+「公司」，意见里也写「公司」）不遮：遮了不多保护什么，模型却少看一句。
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Sequence
+from functools import partial
 from typing import NamedTuple
 
 from core.user_rules.names import Found
@@ -34,11 +36,12 @@ class Revision(NamedTuple):
 
 def mask_revision(
     source: str, draft: str, notes: Sequence[str], hits: Callable[[str], Collection[str]],
-    mask: Callable[[str], tuple[str, list[str]]],
+    mask: Callable[[str], tuple[str, list[str]]], written: Sequence[str] = (),
 ) -> Revision:
-    """遮好的 (原文, 上一稿, 意见)。``hits`` 找规则在一段文字里命中的片段，``mask`` 和遮正文是同一个。"""
+    """遮好的 (原文, 上一稿, 意见)。``hits`` 找规则在一段文字里命中的片段，``mask`` 和遮正文是同一个，
+    ``written`` 是规则里写明的名称（上一稿、意见可能换了写法或只写一部分，规则命中不了）。"""
     masked, fragments = mask(source)
-    others = {hit for text in (draft, *notes) for hit in hits(text)}
+    others = {*written, *(hit for text in (draft, *notes) for hit in hits(text))}
     if fragments:  # 原文里的片段换了写法的，认成原文那一个
         known = finder(tuple(fragments))
         others = {hit for hit in others if [(f.start, f.end) for f in known.find(hit) if f.name is not None] != [(0, len(hit))]}
@@ -47,29 +50,34 @@ def mask_revision(
     names = (*fragments, *sorted(others))
     find = finder(names).find
     used: set[int] = set()
+    dropped: list[Found] = []
+
+    def hide(found: Found, text: str) -> str:
+        shown = text[found.start:found.end]
+        if shown in masked:
+            return shown
+        dropped.append(found)
+        return HIDDEN
 
     def in_draft(found: Found) -> str:
         """同样的片段有几个时依次用；原文里没有、比原文多、只写了一部分的都对不上。"""
         same = [] if found.name is None else [n for n, name in enumerate(fragments) if name == names[found.name]]
         number = next((n for n in same if n not in used), None)
         if number is None:
-            return HIDDEN
+            return hide(found, draft)
         used.add(number)
         return TOKEN_FORMAT.format(number + 1)
 
-    def in_note(found: Found) -> str:
-        return HIDDEN if found.name is None or found.name >= len(fragments) else TOKEN_FORMAT.format(found.name + 1)
+    def in_note(found: Found, note: str) -> str:
+        if found.name is None or found.name >= len(fragments):
+            return hide(found, note)
+        return TOKEN_FORMAT.format(found.name + 1)
 
     shown = rewrite(draft, find(draft), in_draft)
-    if shown.count(HIDDEN) > draft.count(HIDDEN):
+    if dropped:
         shown = ""
-    withheld = bool(draft) and not shown
-    safe: list[str] = []
-    for note in notes:
-        hidden = rewrite(note, find(note), in_note)
-        withheld = withheld or hidden.count(HIDDEN) > note.count(HIDDEN)
-        safe.append(hidden)
-    return Revision(masked, shown, safe, withheld, bool(fragments))
+    safe = [rewrite(note, find(note), partial(in_note, note=note)) for note in notes]
+    return Revision(masked, shown, safe, bool(dropped), bool(fragments))
 
 
 def order_changed(fragments: Sequence[str], source: str, before: str, after: str) -> bool:

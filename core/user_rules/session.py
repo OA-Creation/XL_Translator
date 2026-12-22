@@ -27,7 +27,7 @@ from typing import Any
 
 from loguru import logger
 
-from core.user_rules import revision, store
+from core.user_rules import reference, revision, store
 from core.user_rules.active import ACTIVE_RULES, kept_by_user_rules  # noqa: F401 - 对外仍从这里取
 from core.user_rules.model import (
     EXEMPT_NUMBERS,
@@ -315,9 +315,9 @@ class RuleSession:
             return revision.Revision(source, draft, list(notes))
         shown = revision.mask_revision(
             source, draft, notes, lambda text: self.protected_names(text) or set(),
-            lambda text: self.mask(text, count=False, pin=True),
+            lambda text: self.mask(text, count=False, pin=True), reference.written_names(self),
         )
-        unclear = "⟦R" in source + draft and any(self.protected_names(text) for text in (source, draft, *notes))
+        unclear = "⟦R" in source + draft and (shown.marked or shown.withheld or self.protected_names(source))
         if unclear or self.placement_spans("") is None:
             # 原文自带标记，或有规则停用了：没法确认遮得对，上一稿和意见都不带。
             return shown._replace(draft="", notes=[revision.OMITTED_NOTE], withheld=True)
@@ -325,8 +325,6 @@ class RuleSession:
 
     def revision_doubt(self, source: str, before: str, after: str, *, withheld: bool) -> str:
         """改稿后的译文照用，但要标「需复核」的原因；不用标时为空串。"""
-        if before == after:
-            return ""
         if revision.order_changed(self.mask(source, count=False)[1], source, before, after):
             return REASON_REORDERED
         return REASON_WITHHELD if withheld else ""

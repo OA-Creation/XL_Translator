@@ -123,6 +123,7 @@ from core.formats.cad.cad_writeback import (
 )
 from core.formats.cad.cad_writeback import _entity_ranges as _record_entity_ranges
 from core.document_profile import is_context_sensitive
+from core.text_translation_service import TranslationResults
 from core.internal_switches import (
     CAD_ALIGNED_TEXT_FIT,
     CAD_CJK_SPACES,
@@ -4833,17 +4834,16 @@ class CadTranslationPipeline:
         self._check_stop()
         stats.language_checked = len(checked)
         masked_checked, frozen_map, extra_context, _ = self._freeze_batch(checked, job)
-        checked_results = dict(
-            self._call_with_some_translated(
-                translations,
-                masked_checked,
-                job.glossary,
-                already=len(translations),
-                total=len(job.texts),
-                translator=self.language_translator,
-                extra_context=extra_context,
-            )
+        checked_results = self._call_with_some_translated(
+            translations,
+            masked_checked,
+            job.glossary,
+            already=len(translations),
+            total=len(job.texts),
+            translator=self.language_translator,
+            extra_context=extra_context,
         )
+        drafts = getattr(checked_results, "drafts", {})
         job.sent += len(checked)
         job.translate_seconds += self.last_translate_seconds
         target_code = _base_lang(job.options.target_lang)
@@ -4868,6 +4868,8 @@ class CadTranslationPipeline:
             valid, _reason = self._check_translation(text, value)
             if valid:
                 translations[text] = value
+                if frozen.masked in drafts:
+                    job.review_drafts[text] = drafts[frozen.masked]
             else:
                 job.invalid_reasons[text] = _reason
         stats.kept_target_language = len(job.kept_texts)
@@ -4878,19 +4880,20 @@ class CadTranslationPipeline:
             f"已请模型确认 {len(checked)} 条文字的语种，其中 {len(job.kept_texts)} 条已是目标语言，保留原文",
         )
 
-    def _drawing_retranslate(self, job: DrawingJob, texts: Sequence[str], *, extra_context: str) -> dict[str, str]:
-        """再请模型翻一遍这几条（带一段额外说明），收下过了图纸检查的：``原文 → 新译文``。"""
+    def _drawing_retranslate(self, job: DrawingJob, texts: Sequence[str], *, extra_context: str) -> TranslationResults:
+        """再请模型翻一遍这几条（带一段额外说明），收下过了图纸检查的：``原文 → 新译文``，另带 ``drafts``。"""
+        fixed = TranslationResults()
         if not texts or self.translator is None:
-            return {}
+            return fixed
         masked, frozen_map, protect, _ = self._freeze_batch(list(texts), job)
         context = "\n".join(part for part in (protect, extra_context) if part)
-        answered = dict(self._call_with_some_translated(
+        answered = self._call_with_some_translated(
             job.translations, masked, job.glossary, already=len(job.translations), total=len(job.texts),
             extra_context=context,
-        ))
+        )
+        drafts = getattr(answered, "drafts", {})
         job.sent += len(texts)
         job.translate_seconds += self.last_translate_seconds
-        fixed: dict[str, str] = {}
         for text in texts:
             frozen = frozen_map.get(text) or FrozenCadText(text, text, ())
             raw_value = str(answered.get(frozen.masked, "") or "").strip()
@@ -4902,6 +4905,8 @@ class CadTranslationPipeline:
             valid, _reason = self._check_translation(text, value)
             if valid:
                 fixed[text] = value
+                if frozen.masked in drafts:
+                    fixed.drafts[text] = drafts[frozen.masked]
         return fixed
 
     def _drawing_translated(self, job: DrawingJob) -> None:

@@ -5,17 +5,26 @@ from __future__ import annotations
 import json
 import re
 from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from core.call_ledger import ACTIVE_RULES
 from core.context_pack import ContextPack
 from core.engine_dispatcher import TranslationBatchRunStats, translate_texts
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
+from core.language_preflight import TranslationLanguageResult
+from core.mixed_language import MIXED_ACTION_EXISTING_BILINGUAL
+from core.text_translation_service import TextTranslationService, TranslationResults
+from core.translation_core import resume_ledger, rules_drawing, rules_text
+from core.translation_core.drawing_flow import attach_resume_ledger
 from core.unit_order import UnitOrder
-from core.user_rules.model import KIND_PROTECT, KIND_REQUIRE, MODE_CONTAINS, MODE_REGEX, Match, Pack, Rule
+from core.user_rules.model import KIND_CHECK, KIND_PROTECT, KIND_REQUIRE, MODE_CONTAINS, MODE_REGEX, Match, Pack, Rule
 from core.user_rules.reference import hide_reference
 from core.user_rules.revision import OMITTED_NOTE
 from core.user_rules.session import PROTECT_HINT, REASON_REORDERED, REASON_WITHHELD, RuleSession
+from settings import AppSettings
 
 _FIRM = "华东机电安装有限公司"
 _PAY = "ALPHA向BRAVO付款共3笔"
@@ -43,8 +52,9 @@ class _Engine:
 
     engine_name = "openai/fake"
 
-    def __init__(self, *replies: str, reason: str = "wrong") -> None:
+    def __init__(self, *replies: str, reason: str = "wrong", then: str = "not_equivalent") -> None:
         self.replies, self.reason, self.calls = list(replies), reason, []
+        self.then = then  # 改过稿以后复查怎么判
 
     def translate_batch(self, texts, _target, prompt, source_lang="zh"):
         self.calls.append((list(texts), prompt))
@@ -52,8 +62,9 @@ class _Engine:
         return {text: reply for text in texts}
 
     def chat(self, _system, user):
+        verdict = self.then if len(self.calls) > 1 else "not_equivalent"
         return json.dumps({"results": [
-            {"id": item["id"], "verdict": "not_equivalent", "reason": self.reason} for item in json.loads(user)["items"]
+            {"id": item["id"], "verdict": verdict, "reason": self.reason} for item in json.loads(user)["items"]
         ]})
 
 
@@ -129,6 +140,82 @@ def test_a_draft_with_a_name_the_source_does_not_have_is_left_out() -> None:
     value = _translate("ACME 的法国公司 2 台", _protect("ACME France"), engine)
     assert value == ("by ACME of France, 2 sets", REASON_WITHHELD)
     assert "【重译要求】" in engine.calls[1][1] and "问题：… 不对，应为 2 台" in engine.calls[1][1]
+
+
+def test_names_of_other_rules_are_hidden_however_the_note_writes_them() -> None:
+    rules = RuleSession.build([Pack(name="test", rules=[
+        Rule(name=name, kind=KIND_PROTECT, match=Match(MODE_CONTAINS, name)) for name in (_FIRM, "北方第四工程集团", "ACME Corp")
+    ])], target_lang="en", surface="pdf")
+    engine = _Engine("⟦R1⟧ pumps", "⟦R1⟧ 3 pumps", reason="漏了3台；供货方是华东机电、ACMECorp、华东机电安装 有限公司")
+    assert _translate("由北方第四工程集团供货3台水泵", rules, engine) == ("北方第四工程集团 3 pumps", REASON_WITHHELD)
+    assert "上一稿译文：⟦R1⟧ pumps\n问题：漏了3台；供货方是…、…、…" in engine.calls[1][1]
+
+
+def test_words_the_source_sends_anyway_stay_and_an_ellipsis_in_a_name_is_not_miscounted() -> None:
+    rules = _protect("上海浦东…银行")
+    shown = rules.revision("由上海浦东…银行（上海浦东）付款", "⟦x⟧上海浦东…银行 (上海浦东)", ["上海浦东漏了"])
+    assert (shown.draft, shown.notes, shown.withheld) == ("⟦x⟧⟦R1⟧ (上海浦东)", ["上海浦东漏了"], False)
+    shown = rules.revision("由上海浦东…银行付款", "ok", ["上海…浦东漏了"])
+    assert (shown.draft, shown.notes, shown.withheld) == ("ok", ["…漏了"], True)
+
+
+def test_the_same_draft_returned_after_a_shortened_note_is_still_marked() -> None:
+    engine = _Engine("⟦R1⟧ pumps", reason="公司没有错，漏的是台数", then="equivalent")
+    assert _translate(f"由{_FIRM}供货3台水泵", _protect(_FIRM), engine) == (f"{_FIRM} pumps", REASON_WITHHELD)
+
+
+def test_a_text_retranslated_after_the_language_was_reported_carries_the_mark() -> None:
+    source = "由ACME Corp供货3台水泵"
+    rules = _protect("ACME Corp")
+    rules.rules.append(RuleSession.build([Pack(name="test", rules=[Rule(
+        name="term", kind=KIND_CHECK, match=Match(MODE_CONTAINS, "水泵"), expect=Match(MODE_CONTAINS, "pump"),
+    )])], target_lang="en", surface="pdf").rules[0])
+    engine = _Engine("⟦R1⟧ 3 sets", "⟦R1⟧ 3 pumps", reason="ACME 的水泵没有译")
+    engine.translate_batch_with_sources = lambda texts, target, _prompt, **_kwargs: [
+        TranslationLanguageResult(text, "⟦R1⟧ 3 sets", source_lang="zh", target_lang=target) for text in texts
+    ]
+    service = TextTranslationService(AppSettings(), surface_key="cad", rate_surface="cad", target_lang="en")
+    with _active(rules), patch.object(service, "engine", lambda: engine), patch.object(service, "strong_retry", lambda: None):
+        result = service.translate_with_sources([source])
+    assert (dict(result), result.drafts) == ({source: ("ACME Corp 3 pumps", "zh")}, {source: REASON_WITHHELD})
+
+
+def test_the_mark_survives_the_paths_that_translate_a_text_again(tmp_path) -> None:
+    """程序拿不准语种的、译错语言重译的（CAD），和「已有双语」整体再翻的（按文件走的格式）。"""
+    def again(texts, *_args, **_kwargs):
+        value = {text: "SECTION" for text in texts}
+        return TranslationResults(value, drafts=dict.fromkeys(texts, REASON_WITHHELD))
+
+    def with_language(texts, *_args, **_kwargs):
+        return TranslationResults({text: ("SECTION", "fr") for text in texts}, drafts=dict.fromkeys(texts, REASON_WITHHELD))
+
+    drawing = tmp_path / "plan.dxf"
+    drawing.write_text("0\nTEXT\n1\nSection B\n0\nEOF\n", encoding="utf-8")
+    pipeline = CadTranslationPipeline(converter=None, translator=again, language_translator=with_language)
+    ledger = tmp_path / "ledger.jsonl"
+    attach_resume_ledger(pipeline, writer=resume_ledger.LedgerWriter(ledger), replay=None)
+    options = CadPipelineOptions(source_lang="auto", target_lang="en")
+    done = pipeline.translate_file(drawing, tmp_path / "plan_en.dxf", options=options)
+    assert [row["reason"] for row in done.review_drafts] == [REASON_WITHHELD]
+    assert "SECTION" not in ledger.read_text(encoding="utf-8")  # 续译时重新翻，不会丢掉标记
+
+    source = "由ACME Corp供货3台水泵 pumps"
+    bilingual = SimpleNamespace(action=MIXED_ACTION_EXISTING_BILINGUAL)
+    file_job = SimpleNamespace(shell=MagicMock(), mixed=[source], translations={}, origins={}, reasons={}, review_drafts={})
+    file_job.shell.stop_event.is_set.return_value = False
+    file_job.shell.service.rate.batch_chars = file_job.shell.service.rate.batch_items = 100
+    with patch("core.translation_core.rules_text.translate_mixed_language_texts", lambda *_a, **_k: {source: bilingual}):
+        rules_text.translate_mixed(file_job, prompt="", progress=None, on_error=None, retranslate=again)
+    assert (file_job.translations, file_job.review_drafts) == ({source: "SECTION"}, {source: REASON_WITHHELD})
+
+    job = SimpleNamespace(
+        shell=pipeline, options=SimpleNamespace(target_lang="en"), texts=["剖面图"], translations={"剖面图": "Vue en coupe"},
+        kept_texts=set(), memory_hits={}, glossary_hits={}, quality_review={}, review_drafts={}, glossary={}, masked_to_originals={}, sent=0,
+        translate_seconds=0.0,
+    )
+    with patch("core.translation_core.rules_drawing.wrong_target_language", lambda _s, value, _t: value != "SECTION"):
+        rules_drawing.check_target_language(job)
+    assert (job.translations, job.review_drafts) == ({"剖面图": "SECTION"}, {"剖面图": REASON_WITHHELD})
 
 
 def test_after_a_rule_is_disabled_the_draft_and_notes_are_left_out() -> None:

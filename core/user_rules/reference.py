@@ -25,6 +25,12 @@ def finder(names: tuple[str, ...]) -> NameFinder:
     return NameFinder(names)
 
 
+def written_names(rules: RuleSession) -> list[str]:
+    """保护规则里直接写明的名称；正则规则没有，只能看它在文字里命中了什么。"""
+    protect = [item.rule.match for item in rules.rules if item.rule.kind == KIND_PROTECT]
+    return [match.value for match in protect if match.mode in (MODE_CONTAINS, MODE_EQUALS)]
+
+
 def rewrite(text: str, found: Iterable[Found], label: Callable[[Found], str]) -> str:
     out, cursor = [], 0
     for item in found:
@@ -38,12 +44,10 @@ def hide_reference(text: str, rules: RuleSession | None, *, also: Iterable[str] 
 
     找的是规则里写明的名称、规则在这段文字里命中的，和 ``also``（调用方知道的，例如这一批原文里遮掉的片段）。
     有保护规则中途停用时没法确认遮得全，返回空串：这段参考文字不要发。"""
-    protect = [item.rule.match for item in rules.rules if item.rule.kind == KIND_PROTECT] if rules is not None else []
-    if rules is None or not protect or not text:
+    if not text or rules is None or not any(item.rule.kind == KIND_PROTECT for item in rules.rules):
         return text
     hits = rules.protected_names(text)
     if hits is None:
         return ""
-    written = [match.value for match in protect if match.mode in (MODE_CONTAINS, MODE_EQUALS)]
-    names = tuple(dict.fromkeys([*written, *also, *sorted(hits)]))
+    names = tuple(dict.fromkeys([*written_names(rules), *also, *sorted(hits)]))
     return rewrite(text, finder(names).find(text), lambda _found: HIDDEN)
