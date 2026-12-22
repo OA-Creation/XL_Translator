@@ -64,6 +64,7 @@ let confirms = 0;
 let delayedChoice;
 let unavailable = false;
 let recovery = [];
+let others = [];
 const storageError = "数字确认记录暂时无法读写，请稍后重试。";
 try {
   await tab.route("**/health", route => route.fulfill({ json: {} }));
@@ -74,7 +75,7 @@ try {
     if (url.pathname.endsWith("/pdf-pages")) return route.fulfill({ json: snapshot });
     if (unavailable) return route.fulfill({ status: 503, json: { detail: storageError } });
     if (url.pathname.endsWith("/numbers")) return enabled
-      ? route.fulfill({ json: { enabled, pages: [entry], recovery } })
+      ? route.fulfill({ json: { enabled, pages: [entry, ...others], recovery } })
       : route.fulfill({ status: 404, json: { detail: "Not Found" } });
     const body = route.request().postDataJSON();
     assert.equal(body.file, file);
@@ -253,6 +254,31 @@ try {
     assert.ok(await (moveAway ? filter : badge).evaluate(focused), "late choice response");
     delayedChoice = undefined;
   }
+  // Keyboard moves made while the response is held must survive the rebuild.
+  const lost = [];
+  const rows = tab.locator("[data-scan-page]");
+  for (const [tabs, target] of [[1, rows.nth(0).locator(".scan-compare")], [2, rows.nth(1).locator(".scan-badge")]]) {
+    resetChoices();
+    others = [{ ...structuredClone(entry), page: 4 }];
+    await render();
+    let release;
+    delayedChoice = new Promise(resolve => { release = resolve; });
+    await badge.first().click();
+    const request = tab.waitForRequest("**/numbers/choose");
+    await press("1");
+    await request;
+    await press("Escape");
+    await tab.locator(".modal").waitFor({ state: "detached" });
+    assert.ok(await badge.first().evaluate(focused));
+    for (let i = 0; i < tabs; i++) await press("Tab");
+    assert.ok(await target.evaluate(focused), `before the response, Tab x${tabs}`);
+    release();
+    await tab.getByText(/数字待确认 2 处/).waitFor();
+    if (!await target.evaluate(focused))
+      lost.push(`Tab x${tabs}: focus on ${await tab.evaluate(() => document.activeElement.tagName)}`);
+    delayedChoice = undefined;
+  }
+  assert.deepEqual(lost, []);
   assert.deepEqual(errors, []);
   console.log("PDF number review passed");
 } finally {
