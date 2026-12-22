@@ -46,8 +46,8 @@ from core.document_terms import (
     term_rounds,
 )
 from core.key_info_check import FixedNameIndex, KeyInfoIssue, find_key_info_issues, review_detail
+from core.residual_classifier import classify_residual_spans
 from core.term_engine import TermAwareEngine, TermRunStats
-from core.tm_hygiene import sanitize_tm_pairs
 from core.tm_terms import (
     USAGE_ALWAYS,
     USAGE_DOCUMENT,
@@ -801,6 +801,10 @@ class TaskTermSession:
             translation = str(translation or "").strip()
             if not translation or whole_key(translation) == whole_key(text):
                 continue
+            # 残留体检排在质量自愈之前，自愈重译可能又带回原文。短词里夹着任何原文都不存，
+            # 整句入库口能自动改的序号「(一)」、放行的「(万)」也算。
+            if classify_residual_spans(translation, target_lang=self.target_lang):
+                continue
             known = {whole_key(row.target) for row in self.index.whole_rows(text)}
             if whole_key(translation) in known:
                 continue
@@ -808,9 +812,6 @@ class TaskTermSession:
             if not pair:
                 continue
             picked.append((text, translation, pair))
-        # 残留体检排在质量自愈之前，自愈重译可能又带回原文：入库前和整句一样再拦一道（R9.2），只拦不改。
-        rejected = dict(sanitize_tm_pairs([item[:2] for item in picked], target_lang=self.target_lang).rejected)
-        picked = [item for item in picked if item[0] not in rejected]
         if not picked:
             return
         counts = counts or {}

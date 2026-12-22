@@ -144,18 +144,24 @@ def test_flagged_short_words_are_not_saved(run, fmt, source_lang):
     assert review[BRACKET] == review[RESIDUAL] == "已保留译文" and GOOD not in review
 
 
+@pytest.mark.parametrize(("source", "wrong", "right"), [(BRACKET, "(A", "(A)"), ("（一）", "(1", "(1)")])
 @pytest.mark.parametrize("fmt", FORMATS)
-def test_a_word_fixed_by_the_retry_is_saved(run, fmt):
-    run(fmt, SceneEngine({**ANSWERS, BRACKET: ["(A", "(A)"]}), [[BRACKET, SENTENCE]])
-    assert _memory()[BRACKET] == [("(A)", NOTE)]
+def test_a_word_fixed_by_the_retry_is_saved(run, fmt, source, wrong, right):
+    run(fmt, SceneEngine({**ANSWERS, source: [wrong, right]}), [[source, SENTENCE]])
+    assert _memory()[source] == [(right, NOTE)]
 
 
+@pytest.mark.parametrize(
+    ("source", "answers"),
+    [("（图乙）", ["(Fig. B", "(Fig. 乙)"]), ("（一）", ["(1", "(一)"]), ("（万）", ["(10 000", "(万)"])],
+    ids=["residual", "numbering", "unit"],
+)
 @pytest.mark.parametrize("fmt", FORMATS)
-def test_a_retry_that_brings_the_source_back_is_not_saved(run, fmt):
-    """自愈补齐了括号，却把「乙」又带回译文：质量核对放行，入库前的残留检查要拦下。"""
-    engine = SceneEngine({**ANSWERS, "（图乙）": ["(Fig. B", "(Fig. 乙)"]})
-    run(fmt, engine, [["（图乙）", GOOD, SENTENCE]])
-    assert engine.sent.count("（图乙）") == 2
+def test_a_retry_that_brings_the_source_back_is_not_saved(run, fmt, source, answers):
+    """自愈补齐了括号，却把原文的字又带回译文：质量核对放行，入库前的残留检查要拦下，能自动改的序号也不例外。"""
+    engine = SceneEngine({**ANSWERS, source: answers})
+    run(fmt, engine, [[source, GOOD, SENTENCE]])
+    assert engine.sent.count(source) == 2
     assert set(_memory()) == {GOOD, SENTENCE}
 
 
