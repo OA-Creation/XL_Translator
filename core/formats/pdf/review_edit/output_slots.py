@@ -10,7 +10,7 @@ import unicodedata
 
 from loguru import logger
 
-from core.formats.pdf.pdf_bilingual import bilingual_page_pairs
+from core.formats.pdf.pdf_bilingual import bilingual_page_pairs, reflowed_output_pages
 from core.output_guard import DeliveredOutputs
 from core.review_edit.ledger import file_key
 from core.review_edit.store import CONFIRMED, KEEP_SOURCE, task_dir, write_json
@@ -66,6 +66,7 @@ def update(task_id: str, outputs: DeliveredOutputs, record: Any, page_map: Mappi
         for number, page in entry["pages"].items():
             page["output_page_index"] = slots[int(number)]
         if "bilingual_page_pairs" in entry:
+            entry["bilingual_reflowed"] = reflowed_output_pages(page_map["segment_output_ranges"])
             entry["bilingual_page_pairs"] = [
                 list(pair) for pair in bilingual_page_pairs(record.pages, slots, page_map["segment_output_ranges"])]
         entry.update(digests(outputs, record))

@@ -23,6 +23,10 @@
     "en": "[{0}] The bilingual PDF could not be generated; the translated PDF is not affected: {1}",
     "fr": "[{0}] Le PDF bilingue n'a pas pu être généré ; le PDF traduit n'est pas concerné : {1}"
   },
+  "[{0}] 双语对照版：第 {1} 页的表单内容和批注只显示在左边原文上，右边译文重新排过版，没法照原位置放。": {
+    "en": "[{0}] Bilingual PDF: the form entries and comments on page(s) {1} appear only on the source (left); the translation on the right was laid out again, so they cannot be placed in the same spot.",
+    "fr": "[{0}] PDF bilingue : les champs remplis et les commentaires des pages {1} n'apparaissent que sur le texte source (à gauche) ; la traduction à droite a été remise en page, ils ne peuvent pas être replacés au même endroit."
+  },
   "拼接原文和译文页面时出错。": {
     "en": "An error occurred while placing source and translated pages side by side.",
     "fr": "Une erreur s'est produite lors de la mise côte à côte des pages source et traduites."

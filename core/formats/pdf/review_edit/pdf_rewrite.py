@@ -1153,7 +1153,8 @@ def _refresh_bilingual_outputs(
             ]
             metadata = None if replay is None else _output_metadata(replay, item)
             build_side_by_side_pdf(source_path, item.output_path, pairs, bilingual_path,
-                                   replace=partial(replace_output, outputs, metadata=metadata))
+                                   replace=partial(replace_output, outputs, metadata=metadata),
+                                   reflowed=rfile.get("bilingual_reflowed") or ())
             store.rebuilt(task_id, bilingual_path)
             if owed:
                 notes.append(f"双语对照版已重新生成：{bilingual_path.name}")

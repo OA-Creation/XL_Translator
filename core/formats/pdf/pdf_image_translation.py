@@ -140,7 +140,9 @@ from settings import AppSettings, provider_key_overrides  # noqa: F401
 from core.parse_cache import task_scope
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.output_guard import DeliveredOutputs, replace_output
-from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
+from core.formats.pdf.pdf_annot_overlay import AnnotationOverlays
+from core.formats.pdf.pdf_bilingual import (
+    BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf, reflowed_output_pages)
 from core.formats.pdf.pdf_parse_cache import render_page_png
 from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 
@@ -4616,10 +4618,18 @@ class PdfImageTranslationRunner(
                     page_map.get("segment_output_ranges") or {},
                 )
                 source_pdf = Path(record.source_copy_path or record.source_path)
+                unplaced: list[int] = []
                 page_count = build_side_by_side_pdf(
                     source_pdf, prepared.translated_pdf_path, pairs, target,
                     replace=partial(replace_output, self._outputs, metadata=self._output_metadata(record)),
+                    reflowed=reflowed_output_pages(page_map.get("segment_output_ranges")), unplaced=unplaced,
                 )
+                if unplaced:
+                    self._log(
+                        "WARN",
+                        f"[{record.name}] 双语对照版：第 {', '.join(map(str, sorted(unplaced)))} 页的表单内容和批注"
+                        "只显示在左边原文上，右边译文重新排过版，没法照原位置放。",
+                    )
                 record.bilingual_pdf_path = str(target)
                 return page_count
             except Exception as exc:  # noqa: BLE001 - bilingual output is optional.
@@ -4827,7 +4837,14 @@ class PdfImageTranslationRunner(
                 None,
             )
 
+            # 填进表单的内容要另外画，页面自己渲染不出来。有表单的页不读页图缓存：里面可能是没画表单的旧图。
+            with_fields = _render_form_fields(source_pdf, source_path_key, page_index, scale)
+            if with_fields is not None:
+                cache_pdf = None
+
             def _render_raw_pil() -> Image.Image:
+                if with_fields is not None:
+                    return with_fields
                 bitmap = page.render(scale=scale, rev_byteorder=True)
                 try:
                     return bitmap.to_pil()
@@ -5682,6 +5699,22 @@ def _load_pdfium():
 
 def _open_pdf_document(path: Path):
     return _load_pdfium().PdfDocument(str(path))
+
+
+def _render_form_fields(source_pdf: str, source_path: str, page_index: int, scale: float) -> Image.Image | None:
+    """这一页连表单内容的渲染图；没有表单，或读不了表单时返回 None（照原来的办法渲染）。"""
+    path = next((Path(c) for c in (source_pdf, source_path) if c and Path(c).is_file()), None)
+    if path is None:
+        return None
+    try:
+        pages = AnnotationOverlays(_load_pdfium(), path)
+        try:
+            return pages.render_with_fields(page_index, scale)
+        finally:
+            pages.close()
+    except Exception as exc:  # noqa: BLE001 - the page itself still renders.
+        logger.warning(f"[PDF] 第 {page_index + 1} 页表单里填的内容没能画进页图：{exc!r}")
+        return None
 
 
 # 「自动识别场景」概括文档时最多读这么多页的文字层；够判断文档类型，又不至于把

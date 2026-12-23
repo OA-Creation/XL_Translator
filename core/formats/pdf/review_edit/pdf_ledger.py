@@ -31,7 +31,7 @@ from loguru import logger
 from core.drawing import FitSettings, default_fit_settings
 from core.output_metadata import metadata_parameters
 from core.formats.pdf import pdf_reopen
-from core.formats.pdf.pdf_bilingual import bilingual_page_pairs
+from core.formats.pdf.pdf_bilingual import bilingual_page_pairs, reflowed_output_pages
 from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE, SOURCE_TYPE_IMAGE
 from core.formats.pdf.pdf_review_positions import page_position as bookmark_page_position
 from core.formats.pdf.pdf_scan_numbers import number_page
@@ -988,6 +988,8 @@ def _save(
                 rfile_entry["bilingual_source_path"] = str(
                     getattr(record, "source_copy_path", "") or source_path
                 )
+                rfile_entry["bilingual_reflowed"] = reflowed_output_pages(
+                    (assembled_map or {}).get("segment_output_ranges"))
                 rfile_entry["bilingual_page_pairs"] = [
                     list(pair)
                     for pair in bilingual_page_pairs(

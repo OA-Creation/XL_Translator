@@ -5,7 +5,8 @@
 无关，也不依赖 BabelDOC 自带的双语功能。
 
 拼法：每页左边是原文、右边是译文，两边各自整页作为矢量表单对象（Form XObject）放进去，
-不栅格化，文字仍可选可搜。pdfium 的 ``FPDF_NewXObjectFromPage`` 已经按页面的旋转和裁切框
+不栅格化，文字仍可选可搜。表单里填的内容和批注不在页面内容里，另画一层盖到两边
+（见 ``pdf_annot_overlay``）。pdfium 的 ``FPDF_NewXObjectFromPage`` 已经按页面的旋转和裁切框
 把内容摆到 ``[0, 宽] x [0, 高]``（宽高是显示尺寸），这里只需缩放和平移。
 
 两边高度对齐到同一个高度（取原文页的显示高度），译文页尺寸不同时（转 Word 回来的 A4 页）
@@ -129,6 +130,23 @@ def _draw_divider(pdfium: Any, out_page: Any, x: float, height: float) -> None:
     raw.FPDFPage_InsertObject(out_page, path)
 
 
+def reflowed_output_pages(segment_output_ranges: Mapping[int, tuple[int, int]] | None) -> list[int]:
+    """译文里哪些页（0 起）是转 Word 重新排版的：版面和原文对不上，原文的批注不能照位置盖上去。"""
+    return [
+        index
+        for start, count in (segment_output_ranges or {}).values()
+        for index in range(int(start), int(start) + int(count))
+    ]
+
+
+def _place_annotations(pdfium: Any, block_doc: Any, out_page: Any, layer: Any,
+                       *, scale: float, left: float) -> None:
+    try:
+        _place_page(pdfium, block_doc, out_page, layer, 0, scale=scale, left=left, bottom=0.0)
+    finally:
+        layer.close()
+
+
 def build_side_by_side_pdf(
     source_pdf: Path,
     translated_pdf: Path,
@@ -136,12 +154,19 @@ def build_side_by_side_pdf(
     output_pdf: Path,
     *,
     replace: Callable[[Path, Path], None] = os.replace,
+    reflowed: Iterable[int] = (),
+    unplaced: list[int] | None = None,
 ) -> int:
     """把 ``pairs`` 里的每一对拼成一页写到 ``output_pdf``，返回页数。
+
+    ``reflowed`` 是译文里重新排版过的页（0 起）。这些页的右边不盖原文的表单和批注，
+    对应的原文页号（1 起）记进 ``unplaced``。
 
     先写同目录的临时文件，整份写成了再用 ``replace`` 原子替换：拼到一半出错时，上一份双语版原样留着。
     """
     import pypdfium2 as pdfium
+
+    from core.formats.pdf.pdf_annot_overlay import AnnotationOverlays, baked_into_image
 
     if not pairs:
         raise ValueError("没有可拼接的页面。")
@@ -150,6 +175,8 @@ def build_side_by_side_pdf(
     source_doc = pdfium.PdfDocument(str(source_pdf))
     translated_doc = pdfium.PdfDocument(str(translated_pdf))
     out_doc = pdfium.PdfDocument.new()
+    overlays: Any = None
+    reflowed = set(reflowed)
     block_doc: Any = None
     block_pages = 0
     page_count = 0
@@ -168,6 +195,7 @@ def build_side_by_side_pdf(
             block_pages = 0
 
     try:
+        overlays = AnnotationOverlays(pdfium, source_pdf)
         source_total = len(source_doc)
         translated_total = len(translated_doc)
         for source_index, translated_index in pairs:
@@ -202,6 +230,25 @@ def build_side_by_side_pdf(
                         pdfium, block_doc, out_page, translated_doc, translated_index,
                         scale=height / translated_size[1], left=left_width + GUTTER_PT, bottom=0.0,
                     )
+                if source_size is not None and source_index is not None:
+                    layer = overlays.layer(source_index)
+                    if layer is not None:
+                        _place_annotations(pdfium, block_doc, out_page, layer,
+                                           scale=height / source_size[1], left=0.0)
+                    if translated_size is not None and translated_index is not None:
+                        # 右边照原文的位置盖：只有版面和原文一致（同一页、同样大小）才盖得准。
+                        same_layout = translated_index not in reflowed and all(
+                            abs(a - b) <= max(a, b) * 0.02 for a, b in zip(source_size, translated_size))
+                        if baked_into_image(pdfium, translated_doc, translated_index):
+                            pass  # 图像翻译的页：填的内容和批注已经在图里（翻过了）。
+                        elif same_layout:
+                            layer = overlays.layer(source_index)
+                            if layer is not None:
+                                _place_annotations(pdfium, block_doc, out_page, layer,
+                                                   scale=height / source_size[1],
+                                                   left=left_width + GUTTER_PT)
+                        elif unplaced is not None and overlays.has_any(source_index):
+                            unplaced.append(source_index + 1)
                 _draw_divider(pdfium, out_page, left_width + GUTTER_PT / 2, height)
                 out_page.gen_content()
             finally:
@@ -224,6 +271,8 @@ def build_side_by_side_pdf(
         # 先关拼到一半的块和两份来源（它们名下挂着指向新文档的表单对象），最后关成品。
         if block_doc is not None:
             block_doc.close()
+        if overlays is not None:
+            overlays.close()
         translated_doc.close()
         source_doc.close()
         out_doc.close()
