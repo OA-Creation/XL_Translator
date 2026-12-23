@@ -3,9 +3,10 @@
 
 const PREFIX = "translator-review-draft:";
 
-/** base：开始打字时框里原来的译文。它在别处变过，草稿就不放回，免得盖掉新译文。 */
+/** shown：开始打字时框里原来的字；saved：那时存着的译文（重译结果待确定时，两者不同）。 */
 export interface ReviewDraft {
-  base: string;
+  shown: string;
+  saved: string;
   value: string;
 }
 
@@ -18,8 +19,8 @@ export class ReviewDrafts {
     try {
       const saved: unknown = JSON.parse(window.localStorage.getItem(this.#key) ?? "{}");
       for (const [id, draft] of Object.entries(saved as Record<string, Partial<ReviewDraft> | null>)) {
-        if (typeof draft?.base === "string" && typeof draft.value === "string") {
-          this.#drafts.set(id, { base: draft.base, value: draft.value });
+        if (typeof draft?.shown === "string" && typeof draft.saved === "string" && typeof draft.value === "string") {
+          this.#drafts.set(id, { shown: draft.shown, saved: draft.saved, value: draft.value });
         }
       }
     } catch {
