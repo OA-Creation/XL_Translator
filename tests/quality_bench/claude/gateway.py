@@ -14,6 +14,7 @@ import argparse
 import hmac
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -181,6 +182,8 @@ class Handler(BaseHTTPRequestHandler):
             max_tokens = int(payload["max_tokens"])
         except (ValueError, KeyError, TypeError):
             return self._refuse(400, "bench gateway: bad request")
+        if tag.startswith("probe-fix-"):
+            raw = with_language_line(payload, raw)
         if payload.get("model") != MODEL or payload.get("stream"):
             return self._refuse(403, "bench gateway: only the test model, no streaming")
         with srv.slots:
@@ -245,6 +248,20 @@ class Handler(BaseHTTPRequestHandler):
             if status not in RETRY_STATUS or time.monotonic() + wait > deadline:
                 return status, data, retry_after, tries
             time.sleep(wait)
+
+
+def with_language_line(payload: dict, raw: bytes) -> bytes:
+    """lang_probe.py fix 用：翻译请求的最后补一句译文语言，等于先试改法甲，不动软件代码。"""
+    system = payload.get("system")
+    blocks = [{"type": "text", "text": system}] if isinstance(system, str) else list(system or [])
+    found = re.search(r"你的任务是将以下 JSON 数组中[^\n]*?翻译为([^，。\n]+)[，。]", "\n".join(b["text"] for b in blocks))
+    if not found:
+        return raw
+    name = found.group(1)
+    other = "别的语言" if name in ("英文", "英语") else "英文或别的语言"
+    blocks.append({"type": "text", "text": f"译文语言：{name}。这一批的每一条译文都必须写成{name}，不要写成{other}。"})
+    payload["system"] = blocks
+    return json.dumps(payload, ensure_ascii=False).encode()
 
 
 class Server(ThreadingHTTPServer):

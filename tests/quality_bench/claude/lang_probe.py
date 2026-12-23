@@ -1,6 +1,7 @@
 """查「中译法整段译成英语」用的小实验，和 bench.py 共用转发站、账本。不合进 main。
 
     python3 lang_probe.py trace  --repo 仓库 [--fake]   # 三个版本真翻三份样本，留下请求和回答
+    python3 lang_probe.py fix    --repo 仓库 [--fake]   # 全部样本翻两遍，请求最后补一句译文语言
     python3 lang_probe.py replay --repo 仓库 [--fake]   # 把留下的翻译请求改一处重发，数译成英语的批
 
 样本都是仓库里的合成样本，所以请求和回答可以留在结果里。这里另有一道 2 美元的上限。
@@ -42,7 +43,7 @@ def prepare_mid(repo: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["trace", "replay"])
+    parser.add_argument("action", choices=["trace", "replay", "fix"])
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--fake", action="store_true")
     parser.add_argument("--times", type=int, default=8)
@@ -82,15 +83,18 @@ def main() -> int:
         if args.action == "replay":
             return subprocess.run([python, str(bench.HERE / "lang_replay.py"), str(out), str(args.times)], env=env, check=False).returncode
 
+        jobs = [("new", "probe-fix-1"), ("new", "probe-fix-2")] if args.action == "fix" else TRACE_RUNS
+        docs = bench.DOCS if args.action == "fix" else DOCS
+
         def one(job):
             kind, label = job
             app = bench.HOME / kind
             runner = str(bench.python_of("old" if kind == "old" else "new"))
             return subprocess.run([runner, str(bench.HERE / "worker.py"), "--app", str(app), "--out", str(out), "run", label,
-                                   "--docs", *DOCS], env=env, cwd=app, stdin=subprocess.DEVNULL, check=False).returncode
+                                   "--docs", *docs], env=env, cwd=app, stdin=subprocess.DEVNULL, check=False).returncode
 
         with ThreadPoolExecutor(3) as pool:
-            codes = list(pool.map(one, TRACE_RUNS))
+            codes = list(pool.map(one, jobs))
         print("退出码", codes)
         return int(any(codes))
     finally:
