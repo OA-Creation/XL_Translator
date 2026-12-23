@@ -241,6 +241,7 @@ class BilingualAnnotationTests(unittest.TestCase):
             ("not ticked", check, False, {"AP": "null", "V": "/Off"}, False, []),
             ("unseen signature", sign, None, {"AP": "null", "V": "<</Type/Sig>>"}, False, []),
             ("signature drawn as an inline picture", sign, None, {}, True, []),
+            ("the same, written without spaces", sign, "tight", {}, True, []),
         ):
             with self.subTest(label), fitz.open() as doc:
                 page, widget = doc.new_page(width=300, height=400), fitz.Widget()
@@ -251,7 +252,8 @@ class BilingualAnnotationTests(unittest.TestCase):
                     doc.xref_set_key(next(page.widgets()).xref, key, new)
                 if not keys:
                     look = int(doc.xref_get_key(next(page.widgets()).xref, "AP/N")[1].split()[0])
-                    doc.update_stream(look, b"q 170 0 0 22 0 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x00 EI Q")
+                    doc.update_stream(look, b"q 170 0 0 22 0 0 cm BI" + b" "[bool(value):]
+                                      + b"/W 1/H 1/CS/G/BPC 8 ID \x00 EI Q")
                 doc.save(source)
                 self.assertEqual(self._build(source, source), ([], missing))
                 self.assertEqual(self._inked(fitz.Rect(30, 58, 200, 84)), [inked] * 2)
