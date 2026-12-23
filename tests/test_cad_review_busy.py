@@ -22,6 +22,7 @@ from core.formats.cad.cad_review import (
     save_edits,
 )
 from core.review_edit import memory as review_memory
+from core.review_edit.store import RecordBusyError
 from tests.test_cad_review import _run_task, _texts, _Tasks
 
 EDITS = {"墙体拆除图": "Démolition", "天花图": "Faux plafond"}
@@ -189,3 +190,19 @@ def test_a_busy_drawing_record_is_not_answered_as_unavailable(batch, monkeypatch
         file_manifest.write_text("{", encoding="utf-8")
         damaged = client.get(url)
     assert damaged.status_code == 200 and not damaged.json()["available"]
+
+
+def test_broken_edits_without_a_copy_are_not_answered_as_unavailable(batch, monkeypatch):
+    def full_disk(_path, _content):
+        raise OSError(28, "No space left on device")
+
+    edits = batch.parent / EDITS_FILENAME
+    edits.write_bytes(b"{not json")
+    tasks = _Tasks(batch)
+    service = ReviewEditService(tasks, CadReviewService(tasks))
+    with monkeypatch.context() as patch:
+        patch.setattr(cad_review, "keep_broken", full_disk)
+        with pytest.raises(RecordBusyError, match="备份"):
+            service.summary("t1")
+    assert edits.read_bytes() == b"{not json"
+    assert service.summary("t1")["available"]

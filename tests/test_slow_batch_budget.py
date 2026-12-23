@@ -2,7 +2,7 @@
 
 A real local HTTP server plays the model, so the whole path runs: dispatcher,
 OpenAI engine, text transport with its protocol negotiation.  Time limits are
-shrunk to fractions of a second; the shapes of the failures are the ones the
+shrunk to a few seconds at most; the shapes of the failures are the ones the
 user's log showed with 120 s / 180 s.
 """
 from __future__ import annotations
@@ -25,9 +25,13 @@ from tests.fixtures.model_answers import reply, texts_of
 
 
 class _FakeModel:
-    """Answers every batch with ``FR:<text>`` after ``delay(items, seen_before)`` seconds."""
+    """Answers every batch with ``FR:<text>`` after ``delay(items, seen_before)`` seconds.
 
-    def __init__(self, delay) -> None:
+    With ``responses_only`` the chat address is refused at once, so the protocol
+    has to be negotiated before any batch is answered.
+    """
+
+    def __init__(self, delay, *, responses_only: bool = False) -> None:
         self.delay = delay
         self.requests: list[list[str]] = []
         self._seen: set[tuple[str, ...]] = set()
@@ -40,7 +44,11 @@ class _FakeModel:
 
             def do_POST(self) -> None:  # noqa: N802 - http.server API
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                payload_items = json.loads(body["messages"][-1]["content"])
+                if responses_only and not self.path.endswith("/responses"):
+                    self._send(404, {"error": {"code": "unsupported_endpoint"}})
+                    return
+                asked = body["input"][0]["content"][0]["text"] if responses_only else body["messages"][-1]["content"]
+                payload_items = json.loads(asked)
                 items = texts_of(payload_items)
                 with model._lock:
                     key = tuple(items)
@@ -49,12 +57,19 @@ class _FakeModel:
                     model.requests.append(items)
                 time.sleep(model.delay(items, seen))
                 answer = reply(payload_items, [f"FR:{text}" for text in items])
-                payload = json.dumps({"choices": [{
+                if responses_only:
+                    content = [{"type": "output_text", "text": answer}]
+                    self._send(200, {"status": "completed", "output": [{"type": "message", "content": content}]})
+                    return
+                self._send(200, {"choices": [{
                     "finish_reason": "stop",
                     "message": {"role": "assistant", "content": answer},
-                }]}).encode()
+                }]})
+
+            def _send(self, status: int, answer: dict) -> None:
+                payload = json.dumps(answer).encode()
                 try:
-                    self.send_response(200)
+                    self.send_response(status)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(payload)))
                     self.end_headers()
@@ -110,13 +125,15 @@ class SlowBatchBudgetTests(unittest.TestCase):
         return results, stats, errors
 
     def test_parallel_batches_do_not_spend_their_time_waiting_for_the_first_one(self) -> None:
-        # Every answer takes 0.6 s and each request may take 1 s.  The first
-        # batch negotiates the protocol while the others wait; they used to
-        # start their own send with 0.4 s left and fail with
+        # Every answer takes 3 s and each request may take 5 s.  The first
+        # batch negotiates the protocol while the others wait (only a refused
+        # first address makes them wait at all); they used to
+        # start their own send with 2 s left and fail with
         # 「请求总时限已用尽；协议仍未确定。」
+        # The 2 s of slack is for busy CI machines: with 0.4 s it failed at random.
         texts = [f"条目{index}" for index in range(4)]
-        total, read = self._limits(total=1.0, read=5.0)
-        with _FakeModel(lambda items, seen: 0.6) as model, total, read:
+        total, read = self._limits(total=5.0, read=20.0)
+        with _FakeModel(lambda items, seen: 3.0, responses_only=True) as model, total, read:
             results, stats, errors = self._translate(
                 model, texts, batch_size=1, concurrency=4, retries=0,
             )
