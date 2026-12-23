@@ -231,8 +231,8 @@ globalThis.localStorage = { getItem: () => null, setItem: noop, removeItem: noop
 // 而且「无限重连」这类缺口本来就是「跑不完」才暴露的，所以改成手动逐个执行。
 const timers = [];
 let timerSeq = 0;
-window.setTimeout = (fn) => {
-  timers.push({ id: ++timerSeq, fn });
+window.setTimeout = (fn, ms) => {
+  timers.push({ id: ++timerSeq, fn, ms });
   return timerSeq;
 };
 window.clearTimeout = (id) => {
@@ -908,11 +908,13 @@ async function review_buttons_come_back_after_a_failed_summary() {
   globalThis.Element = FakeNode;
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   const available = { available: true, kind: "word", rewritable: true, reason: "", totals: { rows: 3, edited: 0 }, rewrite: null };
-  const task = (id) => ({ task_id: id, surface: "word", state: "done", terminal: true, created_at: 1 });
+  const task = (id) => ({ task_id: id, surface: "word", state: "done", terminal: true, created_at: id === "oldengine" ? 2 : 1 });
   const asked = [];
   const answers = {
     busy: [() => failedResponse(409, "占用"), () => { throw new TypeError("network"); }, () => okResponse(available)],
     oldengine: [() => failedResponse(404, "Not Found")],
+    moving: [],
+    stale: [],
     pages: [() => failedResponse(409, "占用"), () => okResponse(available)],
   };
   globalThis.fetch = async (url) => {
@@ -923,8 +925,8 @@ async function review_buttons_come_back_after_a_failed_summary() {
       return (answers[id].shift() ?? (() => okResponse(available)))();
     }
     if (path.startsWith("/api/tasks/archived")) return okResponse({ tasks: [], next_before: null });
-    if (path === "/api/tasks") return okResponse({ active: [], recent: [task("busy"), task("oldengine")] });
-    const one = /^\/api\/tasks\/(busy|oldengine)$/.exec(path)?.[1];
+    if (path === "/api/tasks") return okResponse({ active: [], recent: ["busy", "oldengine", "moving", "stale"].map(task) });
+    const one = /^\/api\/tasks\/(busy|oldengine|moving|stale)$/.exec(path)?.[1];
     return okResponse(one ? task(one) : {});
   };
   const timesAsked = (id) => asked.filter((item) => item === id).length;
@@ -956,6 +958,46 @@ async function review_buttons_come_back_after_a_failed_summary() {
   await runTimers(5);
   await sleep(10);
   assert.equal(timesAsked("oldengine"), 1, "没有这个接口的旧引擎不反复问");
+
+  // 更新译文时一直读不到：越问越慢，不会每秒问个不停。
+  answers.moving.push(
+    () => okResponse({ ...available, rewrite: { active: true } }),
+    ...Array.from({ length: 6 }, () => () => failedResponse(500, "x")),
+  );
+  timers.length = 0;
+  await choose("moving");
+  const waits = [];
+  while (timesAsked("moving") < 7) {
+    const before = timesAsked("moving");
+    const ms = timers[0].ms;
+    await runTimer();
+    await sleep(10);
+    if (timesAsked("moving") > before) waits.push(ms);
+  }
+  assert.deepEqual(waits, [1000, 2000, 4000, 8000, 16000, 30000]);
+
+  // 改了译文后刷新失败，重试前切走了：回来要重读，不能一直显示旧的条数。
+  answers.stale.push(
+    () => okResponse({ ...available, totals: { rows: 3, review: 0, pending: 1, applied: 0 } }),
+    () => failedResponse(409, "占用"),
+    () => okResponse({ ...available, totals: { rows: 3, review: 0, pending: 2, applied: 0 } }),
+  );
+  timers.length = 0;
+  await choose("stale");
+  const { notifyReviewRewriteComplete } = await import(pathToFileURL(resolvePath(UI, "review-edit/pdf-helpers.ts")).href);
+  notifyReviewRewriteComplete("stale");
+  await sleep(10);
+  assert.equal(timesAsked("stale"), 2);
+  assert.ok(button(), "刷新失败时按钮和上次的条数留着");
+  await choose("oldengine");
+  await runTimers(5);
+  assert.equal(timesAsked("stale"), 2, "没在看就先不问");
+  await choose("stale");
+  await sleep(10);
+  assert.equal(timesAsked("stale"), 3, "回来时重读");
+  await choose("oldengine");
+  await choose("stale");
+  assert.equal(timesAsked("stale"), 3, "读到以后不再问");
   unmount();
 
   // PDF 页面卡片上的「改文字」是另一份缓存，同样的规矩。

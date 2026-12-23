@@ -1181,6 +1181,8 @@ let fastPollTimer: number | null = null;
 const reviewEditSummaries = new Map<string, ReviewEditSummary>();
 const reviewEditLoading = new Set<string>();
 const reviewEditRetry = new SummaryRetry();
+/** 该重读时用户在看别的任务：手上的摘要是旧的，下次显示时再读。 */
+const reviewEditStale = new Set<string>();
 const reviewRewritePolling = new Set<string>();
 let reviewEditor: ReviewEditHandle | null = null;
 
@@ -2346,9 +2348,10 @@ onReviewRewriteComplete((taskId) => {
 function reviewEditSummary(task: TaskStatus): ReviewEditSummary | null {
   if (!task.terminal || !(REVIEW_EDIT_SURFACES.has(task.surface) || isExtSurface(task.surface))) return null;
   const cached = reviewEditSummaries.get(task.task_id);
-  if (cached) return cached;
-  if (!reviewEditRetry.waiting(task.task_id)) void refreshReviewEditSummary(task.task_id);
-  return null;
+  if ((!cached || reviewEditStale.has(task.task_id)) && !reviewEditRetry.waiting(task.task_id)) {
+    void refreshReviewEditSummary(task.task_id);
+  }
+  return cached ?? null;
 }
 
 /** 返回这次有没有读到。没读到时留着上次的摘要，不当成「打不开」记下来。 */
@@ -2369,10 +2372,14 @@ async function refreshReviewEditSummary(taskId: string): Promise<boolean> {
   } finally {
     reviewEditLoading.delete(taskId);
   }
-  if (latest) reviewEditRetry.succeeded(taskId);
-  else {
+  if (latest) {
+    reviewEditRetry.succeeded(taskId);
+    reviewEditStale.delete(taskId);
+  } else {
     reviewEditRetry.failed(taskId, () => {
+      if (reviewRewritePolling.has(taskId)) return; // 等写完的那一路自己会问
       if (mounted && selectedId === taskId) void refreshReviewEditSummary(taskId);
+      else reviewEditStale.add(taskId);
     });
   }
   if (latest?.available && latest.rewrite?.active) {
@@ -2400,7 +2407,7 @@ function watchBackgroundRewrite(taskId: string): void {
     const summary = reviewEditSummaries.get(taskId);
     // 没读到就不知道写完没有，手上那份是旧的，接着问。
     if (!read || (summary?.available && summary.rewrite?.active)) {
-      window.setTimeout(() => void poll(), 1000);
+      window.setTimeout(() => void poll(), read ? 1000 : reviewEditRetry.delay(taskId));
       return;
     }
     reviewRewritePolling.delete(taskId);

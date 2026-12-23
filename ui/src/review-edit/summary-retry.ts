@@ -18,13 +18,18 @@ export class SummaryRetry {
   }
 
   failed(taskId: string, again: () => void): void {
-    const failures = this.#failures.get(taskId) ?? 0;
-    this.#failures.set(taskId, failures + 1);
+    this.#failures.set(taskId, (this.#failures.get(taskId) ?? 0) + 1);
     window.clearTimeout(this.#timers.get(taskId));
     this.#timers.set(taskId, window.setTimeout(() => {
       this.#timers.delete(taskId);
       again();
-    }, Math.min(FIRST_DELAY_MS * 2 ** failures, LONGEST_DELAY_MS)));
+    }, this.delay(taskId)));
+  }
+
+  /** 按连着没读到的次数，下一次该隔多久。 */
+  delay(taskId: string): number {
+    const failures = this.#failures.get(taskId) ?? 0;
+    return Math.min(FIRST_DELAY_MS * 2 ** Math.max(failures - 1, 0), LONGEST_DELAY_MS);
   }
 
   succeeded(taskId: string): void {
