@@ -35,6 +35,7 @@ from typing import Any
 
 from lxml import etree
 from loguru import logger
+from openpyxl import load_workbook
 
 from config import (
     BILINGUAL_SEPARATOR,
@@ -56,6 +57,7 @@ from core.opc_package import (
     resolve_part,
 )
 from core.translation_protocol import extract_replace_translation, is_replace_translation
+from core.xls_converter import read_xls_texts
 from core.xlsx_formula_text import FormulaTextCheck, SheetTexts
 from core.xlsx_rich_text import plan_rich_runs, restyle_runs, rich_cell, string_item_runs, write_rich_inline
 
@@ -3108,11 +3110,7 @@ def _original_texts(original_path: Path) -> SheetTexts:
     """原文件里各格显示的文字，分表按文件里的顺序。"""
     if original_path.suffix.lower() == ".xls":
         # 直接读 .xls：转换件在换成上次成品时已经删了，这里也只要文字。
-        from core.xls_converter import read_xls_texts
-
         return read_xls_texts(original_path)
-    from openpyxl import load_workbook
-
     sheets: SheetTexts = {}
     with open(original_path, "rb") as handle:
         book = load_workbook(handle, read_only=True, data_only=True)
