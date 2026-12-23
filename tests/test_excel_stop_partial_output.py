@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from concurrent.futures import FIRST_COMPLETED, wait
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -136,6 +137,15 @@ class ExcelStopWritesTranslatedPart(unittest.TestCase):
             )
             stack.enter_context(patch("core.task_runner.tm_manager.lookup_batch", return_value={}))
             stack.enter_context(patch("core.task_runner.tm_manager.insert_batch", return_value=0))
+            if not fail_after_stop:
+                # 停止后只等在途请求约 0.1 秒，机器慢时第一批会来不及返回。这里要看的是「请求照常返回」，
+                # 所以一直等到它返回，不掐时间。
+                stack.enter_context(
+                    patch(
+                        "core.engine_dispatcher.wait",
+                        lambda futures, timeout=None, return_when=FIRST_COMPLETED: wait(futures, return_when=return_when),
+                    )
+                )
             if translate_names is not None:
                 stack.enter_context(
                     patch(
