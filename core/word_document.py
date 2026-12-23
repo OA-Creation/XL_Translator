@@ -58,7 +58,13 @@ from core.word_inline_marks import (
 )
 from core.word_layout_fixes import apply_east_asian_language, loosen_row_height
 from core.output_metadata import is_translation_output
-from core.markup_wrappers import drop_direction_marks, leading_direction_mark, save_document, unwrap_wrapper_tags
+from core.markup_wrappers import (
+    drop_direction_marks,
+    label_position,
+    leading_direction_mark,
+    save_document,
+    unwrap_wrapper_tags,
+)
 from core import office_parse_cache, word_charts, word_embedded_text, word_revisions
 from core.word_revisions import (
     EMPTY_REVISION_LAYOUT,
@@ -377,14 +383,14 @@ class WordHiddenContentReport:
     - 未接受的修订由用户在开始前选择 ``skip``（保持原文）或 ``translate``（连修订一起
       翻译），两种都不会静默漏掉。
 
-    剩下真正读不到的是**行内**内容控件（日期、勾选框之类，文字挂在 ``w:r`` 上、和
-    正文混在同一段里），它们仍进 total / found，照旧告警。文本框和脚注/尾注自 V10.1
-    起单独翻译，只留计数。
+    行内内容控件（日期、下拉框之类）打开时拆开随正文翻译（core/markup_wrappers.py）。剩下
+    没翻的是还显示着提示文字的控件、整段绑定文档属性的控件和带注音的字，它们进 total / found，照旧告警。文本框
+    和脚注/尾注自 V10.1 起单独翻译，只留计数。
     """
 
     content_control_count: int = 0
     tracked_insertion_count: int = 0
-    # 行内内容控件：本版还当不了独立段落翻译，是真正的漏译。
+    # 没翻的内容控件：还显示着提示文字的，和整段绑定了文档属性的（封面页里的不算）。脚注尾注里的也算。
     inline_control_count: int = 0
     # 文本框（w:txbxContent）挂在 w:r/w:drawing 里，脚注/尾注在单独的 XML 部件里，
     # python-docx 的段落遍历走不到（审计 高-13）。现在由 core/word_embedded_text.py
@@ -394,15 +400,28 @@ class WordHiddenContentReport:
     # 自动目录也住在内容控件里，但它不是漏译：目录是域，内容由 Word 按标题自动生成，
     # 译出来的字一按 F9 就被覆盖。所以它单独一格，不进 total、不进 found，只作提示。
     toc_control_count: int = 0
+    # 注音（拼音指南，w:ruby）下面的基字：和注音绑在一起，还不能当普通文字翻译。
+    ruby_count: int = 0
+    # 页眉页脚里的同两类：只有打开「翻译页眉页脚」才算漏译（with_headers）。
+    header_control_count: int = 0
+    header_ruby_count: int = 0
 
     @property
     def total(self) -> int:
-        # 只有行内控件真的还在漏译；其余几项都已参与翻译或单独提示。
-        return self.inline_control_count
+        # 只有没翻的控件和注音还在漏译；其余几项都已参与翻译或单独提示。
+        return self.inline_control_count + self.ruby_count
 
     @property
     def found(self) -> bool:
         return self.total > 0
+
+    def with_headers(self) -> WordHiddenContentReport:
+        """把页眉页脚里没翻的也算进来。"""
+        return replace(
+            self,
+            inline_control_count=self.inline_control_count + self.header_control_count,
+            ruby_count=self.ruby_count + self.header_ruby_count,
+        )
 
     @property
     def has_toc(self) -> bool:
@@ -411,14 +430,18 @@ class WordHiddenContentReport:
     def describe(self) -> str:
         parts = []
         if self.inline_control_count:
-            parts.append(f"行内内容控件 {self.inline_control_count} 处")
+            parts.append(f"内容控件 {self.inline_control_count} 处")
+        if self.ruby_count:
+            parts.append(f"带注音的文字 {self.ruby_count} 处")
         return "、".join(parts)
 
     def advice(self) -> str:
         """按实际检测到的类型给出对应的处理建议，而不是一句笼统的话。"""
         tips = []
         if self.inline_control_count:
-            tips.append("将行内内容控件转换为普通文本")
+            tips.append("将内容控件转换为普通文本")
+        if self.ruby_count:
+            tips.append("在 Word 的「拼音指南」里清除读音后重新翻译")
         return "；".join(tips)
 
     def as_dict(self) -> dict[str, int]:
@@ -429,6 +452,9 @@ class WordHiddenContentReport:
             "textbox_count": self.textbox_count,
             "footnote_count": self.footnote_count,
             "toc_control_count": self.toc_control_count,
+            "ruby_count": self.ruby_count,
+            "header_control_count": self.header_control_count,
+            "header_ruby_count": self.header_ruby_count,
             "total": self.total,
         }
 
@@ -675,7 +701,11 @@ def _build_word_parse_facts_from_doc(
             is_hf = story.location.startswith(("header[", "footer["))
             for p_idx, paragraph in enumerate(story.paragraphs):
                 source = _paragraph_source_text(paragraph)
-                if not source or _is_toc_or_field_paragraph(paragraph):
+                if (
+                    not source
+                    or _is_toc_or_field_paragraph(paragraph)
+                    or word_embedded_text.in_hint_control(paragraph)
+                ):
                     continue
                 raw_stories.append(
                     {
@@ -727,6 +757,9 @@ def _build_word_parse_facts_from_doc(
             "textbox_count": hidden.textbox_count,
             "footnote_count": hidden.footnote_count,
             "toc_control_count": hidden.toc_control_count,
+            "ruby_count": hidden.ruby_count,
+            "header_control_count": hidden.header_control_count,
+            "header_ruby_count": hidden.header_ruby_count,
         },
         "front_matter": {
             "body_start_index": front_matter.body_start_index if front_matter is not None else None,
@@ -801,6 +834,9 @@ def word_hidden_content_from_facts(facts: dict[str, Any]) -> WordHiddenContentRe
         textbox_count=int(raw.get("textbox_count", 0) or 0),
         footnote_count=int(raw.get("footnote_count", 0) or 0),
         toc_control_count=int(raw.get("toc_control_count", 0) or 0),
+        ruby_count=int(raw.get("ruby_count", 0) or 0),
+        header_control_count=int(raw.get("header_control_count", 0) or 0),
+        header_ruby_count=int(raw.get("header_ruby_count", 0) or 0),
     )
 
 
@@ -1409,6 +1445,15 @@ def _iter_header_footer_paragraphs(
             for table in container.tables:
                 for cell in _iter_unique_table_cells(table):
                     paragraphs.extend(cell.paragraphs)
+            # 内容控件（整段放在控件里的文档标题、公司名之类）里的段落排在最后，前面的编号不变。
+            known = {paragraph._p for paragraph in paragraphs}
+            paragraphs.extend(
+                paragraph
+                for paragraph, _control, _index in word_revisions.content_control_paragraph_entries(
+                    container._element, parent=container, include_bound=True
+                )
+                if paragraph._p not in known
+            )
             stem = Path(part_name).stem or kind
             for index, paragraph in enumerate(paragraphs):
                 items.append((kind, f"{kind}[{stem}].paragraph[{index}]", label, paragraph))
@@ -1478,6 +1523,7 @@ def apply_header_footer_translations(
         resolved = _resolve_translation(source, translations)
         if resolved is None:
             continue
+        before = insertions
         if (resolved.replace_only or output_translation_only) and not _paragraph_has_field(paragraph):
             _replace_paragraph_text(paragraph, resolved.text, target_lang=target_lang)
             insertions += 1
@@ -1498,7 +1544,28 @@ def apply_header_footer_translations(
             target_lang=target_lang,
         ):
             insertions += 1
+        if insertions > before:
+            unbind_content_controls(paragraph)
     return insertions
+
+
+def unbind_content_controls(paragraph: Paragraph) -> None:
+    """译文写进了绑定数据的控件：解除绑定，不然 Word 一打开就用绑定的原文盖掉译文。解除了几个
+    记在文件上，由 report_unbound_controls 写进任务报告。"""
+    for control in paragraph._p.iterancestors(qn("w:sdt")):
+        properties = control.find(qn("w:sdtPr"))
+        if properties is None:
+            continue
+        for binding in [node for node in properties if str(node.tag).endswith("}dataBinding")]:  # 还有 w15 的
+            properties.remove(binding)
+            package = paragraph.part.package
+            setattr(package, "unbound_controls", getattr(package, "unbound_controls", 0) + 1)
+
+
+def report_unbound_controls(doc, issue_callback) -> None:
+    count = getattr(doc.part.package, "unbound_controls", 0)
+    if count and issue_callback:
+        issue_callback({"kind": "unbound_control", "count": count})
 
 
 def _header_translation_needs_own_line(paragraph: Paragraph, text: str) -> bool:
@@ -1590,6 +1657,12 @@ def _detect_hidden_word_content(doc: Document) -> WordHiddenContentReport:
         if _element_has_visible_text(element)
     ]
     toc_controls = [element for element in controls if _is_toc_content_control(element)]
+    left = [_untranslated_content(body, bound=True), *map(_untranslated_content, _note_roots(doc))]
+    header_left = [
+        _untranslated_content(part.element)
+        for part in doc.part.package.iter_parts()
+        if _HEADER_FOOTER_PART_RE.search(str(part.partname)) and hasattr(part, "element")
+    ]
     return WordHiddenContentReport(
         content_control_count=len(controls) - len(toc_controls),
         toc_control_count=len(toc_controls),
@@ -1602,8 +1675,7 @@ def _detect_hidden_word_content(doc: Document) -> WordHiddenContentReport:
             if _element_has_visible_text(element)
             and not _has_ancestor_tag(element, "w:sdt", body)
         ),
-        # 只有行内控件（没有块级段落）还没法当独立段落翻译，仍是真正的漏译。
-        inline_control_count=_count_inline_content_controls(body, toc_controls),
+        inline_control_count=sum(controls_left for controls_left, _ruby in left),
         textbox_count=sum(
             1
             for element in _iter_outermost_elements(body, "w:txbxContent")
@@ -1613,18 +1685,20 @@ def _detect_hidden_word_content(doc: Document) -> WordHiddenContentReport:
             and not _has_ancestor_clark(element, _MC_FALLBACK, body)
         ),
         footnote_count=_count_note_parts(doc),
+        ruby_count=sum(ruby for _controls, ruby in left),
+        header_control_count=sum(controls_left for controls_left, _ruby in header_left),
+        header_ruby_count=sum(ruby for _controls, ruby in header_left),
     )
 
 
-def _count_inline_content_controls(body, toc_controls: list) -> int:
-    """行内内容控件（日期、勾选框之类）：文字挂在 ``w:r`` 上，没有自己的段落。
-
-    块级控件里的段落已经由 ``content_control_paragraphs`` 当正文段落翻译，这里只数
-    没法照那样处理的那些，免得把已经翻掉的内容继续报成漏译。
-    """
-    from core import word_revisions
-
-    return word_revisions.inline_content_control_count(body, excluded=toc_controls)
+def _untranslated_content(root, *, bound: bool = False) -> tuple[int, int]:
+    """root 里没翻的（内容控件, 带注音的文字）各几处。``bound``：整段绑定了文档属性的控件也算。"""
+    ruby = [
+        element
+        for element in root.iter(qn("w:rubyBase"))
+        if _element_has_visible_text(element) and not _has_ancestor_clark(element, _MC_FALLBACK, root)
+    ]
+    return word_revisions.untranslated_control_count(root, include_bound=bound), len(ruby)
 
 
 _MC_FALLBACK = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
@@ -1643,23 +1717,27 @@ def _has_ancestor_clark(element, clark_tag: str, root) -> bool:
     return False
 
 
-def _count_note_parts(doc: Document) -> int:
-    """数脚注/尾注里真有文字的条目。分隔线条目（separator）没有 w:t，自然不计。"""
+def _note_roots(doc) -> list:
     from lxml import etree
 
-    total = 0
+    roots = []
     for part in doc.part.package.iter_parts():
-        note_tag = _NOTE_PARTS.get(str(part.partname))
-        if note_tag is None:
-            continue
-        try:
-            root = etree.fromstring(part.blob)
-        except etree.XMLSyntaxError:
-            continue
-        total += sum(
-            1 for note in root.iter(qn(note_tag)) if _element_has_visible_text(note)
-        )
-    return total
+        if str(part.partname) in _NOTE_PARTS:
+            try:
+                roots.append(etree.fromstring(part.blob))
+            except etree.XMLSyntaxError:
+                continue
+    return roots
+
+
+def _count_note_parts(doc: Document) -> int:
+    """数脚注/尾注里真有文字的条目。分隔线条目（separator）没有 w:t，自然不计。"""
+    return sum(
+        1
+        for root in _note_roots(doc)
+        for note in root.iter(*(qn(tag) for tag in _NOTE_PARTS.values()))
+        if _element_has_visible_text(note)
+    )
 
 
 _TOC_FIELD_INSTRUCTION = re.compile(r"^\s*TOC\b", re.IGNORECASE)
@@ -2292,6 +2370,7 @@ def write_bilingual_docx(
     )
     if revision_callback is not None:
         revision_callback(revision_stats)
+    report_unbound_controls(doc, issue_callback)
     highlight_count += story_stats.highlight_count
     highlight_skip_count += story_stats.highlight_skip_count
 
@@ -4076,10 +4155,15 @@ def _prepend_paragraph_text(paragraph: Paragraph, label: str, *, separator: str 
         paragraph.add_run(prefix + source)
         return True
     first_run = runs[0]
-    direction = leading_direction_mark(first_run._r)
-    if direction is not None:  # 编号不属于原文那截书写方向，写在记号前面
+    part = paragraph.part if paragraph._parent is not None else None
+    position = label_position(paragraph._p, first_run._r, part)
+    # 编号也不属于原文那截书写方向，写在记号前面
+    direction = leading_direction_mark(first_run._r if position is None else position)
+    position = position if direction is None else direction
+    if position is not None:
+        # 段落以行内内容控件开头：编号写在控件外面，控件里的字不变，存盘时才套得回去。
         label_run = deepcopy(first_run._r) if first_run._r.getparent() is paragraph._p else OxmlElement("w:r")
-        direction.addprevious(label_run)
+        position.addprevious(label_run)
         Run(label_run, paragraph).text = prefix
         return True
     if first_run._r.getparent() is paragraph._p:
@@ -4297,6 +4381,7 @@ _EMBEDDED_RUN_CONTENT_TAGS = frozenset(
         qn("w:footnoteRef"),
         qn("w:endnoteRef"),
         qn("w:commentReference"),
+        qn("w:ruby"),
         "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent",
     }
 )
