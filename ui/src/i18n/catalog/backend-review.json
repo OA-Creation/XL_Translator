@@ -86,5 +86,9 @@
   "复查未通过，已写入最后一版": {
     "en": "Last draft written after failed check",
     "fr": "Dernière version écrite après échec de vérification"
+  },
+  "复核记录正被其他程序占用，暂时读不了。已有的修改都还在，请稍后再试。": {
+    "en": "The review records are in use by another program and cannot be read right now. Your edits are safe. Try again later.",
+    "fr": "Les données de révision sont utilisées par un autre programme et ne peuvent pas être lues pour le moment. Vos modifications sont conservées. Réessayez plus tard."
   }
 }

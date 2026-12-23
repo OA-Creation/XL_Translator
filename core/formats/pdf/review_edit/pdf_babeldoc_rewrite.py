@@ -47,7 +47,7 @@ from core.formats.pdf.pdf_reflow_core import (
     validate_babeldoc_edit,
 )
 from core.review_edit.rewrite import RewriteError
-from core.review_edit.store import CONFIRMED, KEEP_SOURCE, read_json, sha256_of, task_dir
+from core.review_edit.store import CONFIRMED, KEEP_SOURCE, read_json, task_dir
 
 if TYPE_CHECKING:
     from core.formats.pdf.review_edit.pdf_rewrite import PageRenderContext, RenderedPage
@@ -252,16 +252,7 @@ def load_babeldoc_batch(
         return None
     if not target.is_file():
         return None
-    if expected_sha256:
-        try:
-            actual = sha256_of(target)
-        except OSError as exc:
-            logger.warning(f"[复核译文] 校验 BabelDOC 批次摘要失败：{exc!r}")
-            return None
-        if actual != expected_sha256:
-            logger.warning(f"[复核译文] BabelDOC 批次摘要不匹配：{batch_relpath}")
-            return None
-    data = read_json(target)
+    data = read_json(target, raise_busy=True, expected_sha256=expected_sha256)
     if data is None or not isinstance(data.get("items"), list):
         return None
     return data
