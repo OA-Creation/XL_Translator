@@ -13,7 +13,14 @@ from docx.oxml.ns import nsdecls, qn
 from lxml import etree
 
 from core.markup_wrappers import save_document, unwrap_wrapper_tags
-from core.word_document import detect_hidden_word_content, extract_word_segments, write_bilingual_docx
+from core.word_document import (
+    detect_hidden_word_content,
+    extract_word_segments,
+    normalize_docx_automatic_numbering,
+    write_bilingual_docx,
+)
+from core.word_layout_fixes import join_wrapped_line_breaks_in_file
+from tests.test_word_embedded_text import build_document
 
 W = nsdecls("w")
 DATED = "签订日期为2008年5月1日，合同生效。"
@@ -66,6 +73,7 @@ def _document(path: Path) -> None:
         _control(f"<w:p>{_run(TITLE)}</w:p>", BINDING),
         f"<w:p>{_run('编号')}{_control(_run('页眉行内控件'))}</w:p>",
         _control('<w:p><w:r><w:t>第 </w:t></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>', "<w:docPartObj/>"),
+        _control(f"<w:p>{_run(HINT)}</w:p>", "<w:showingPlcHdr/>"),
     ):
         root = parse_xml(f"<w:hdr {W}>{block}</w:hdr>")
         header._element.append(root[0])
@@ -106,7 +114,8 @@ class InlineControlTests(unittest.TestCase):
     def test_what_is_still_left_out_is_reported(self) -> None:
         report = detect_hidden_word_content(self.source)
         self.assertEqual((report.inline_control_count, report.ruby_count, report.total), (1, 1, 2))
-        self.assertEqual(report.describe(), "行内内容控件 1 处、带注音的文字 1 处")
+        self.assertEqual((report.with_headers().total, report.header_control_count), (3, 1))
+        self.assertEqual(report.describe(), "内容控件 1 处、带注音的文字 1 处")
 
     def test_bilingual_keeps_the_controls_around_the_source(self) -> None:
         doc = self._write(only=False)
@@ -129,6 +138,7 @@ class InlineControlTests(unittest.TestCase):
         self.assertEqual(texts[0], self._en(DATED))
         self.assertEqual(texts[2:4], [self._en(LINKED), self._en(MIXED)])
         self.assertIn(HINT, texts[1])
+        self.assertIn("注音", texts[5])  # 报告说保持原文，就不能删掉
         header = [_text(p) for p in doc.sections[0].header._element.iter(qn("w:p"))]
         self.assertEqual(header[:3], [self._en(t) for t in ("页眉普通文字", TITLE, "编号页眉行内控件")])
 
@@ -150,6 +160,63 @@ class InlineControlTests(unittest.TestCase):
         saved = self.root / "saved.docx"
         save_document(unwrap_wrapper_tags(Document(str(self.source))), saved)
         self.assertEqual(body(saved), body(self.source))
+
+    def _one_paragraph(self, inner: str) -> Path:
+        doc = Document()
+        doc.element.body.insert(0, parse_xml(f"<w:p {W}>{inner}</w:p>"))
+        path = self.root / "one.docx"
+        doc.save(str(path))
+        return path
+
+    def test_preparing_the_source_keeps_the_controls(self) -> None:
+        """翻译前把自动编号写成文字、合并句中折行，控件都还在。"""
+        numbered = self._one_paragraph(
+            '<w:pPr><w:pStyle w:val="ListNumber"/></w:pPr>' + _control(_run("下拉选项内容"), "<w:dropDownList/>") + _run("后面的字")
+        )
+        result = normalize_docx_automatic_numbering(numbered, output_path=self.root / "numbered.docx")
+        self.assertEqual(result.stats.labels_prepended, 1)
+        paragraph = Document(str(result.path)).element.body[0]
+        self.assertEqual(_text(paragraph.find(qn("w:sdt"))), "下拉选项内容")
+        self.assertRegex(_text(paragraph), r"^1\W+下拉选项内容后面的字$")
+
+        wrapped = self._one_paragraph(
+            _control("<w:r><w:t>The contractor shall submit the</w:t><w:br/><w:t>detailed programme of works.</w:t></w:r>", "<w:text/>")
+        )
+        self.assertEqual(join_wrapped_line_breaks_in_file(wrapped), 1)
+        control = Document(str(wrapped)).element.body[0].find(qn("w:sdt"))
+        self.assertEqual(_text(control), "The contractor shall submit the detailed programme of works.")
+
+    def test_bound_control_in_a_text_box_and_link_field_in_a_footnote(self) -> None:
+        build_document(self.source, cy=3 * 914400)
+        with zipfile.ZipFile(self.source) as package:
+            items = {name: package.read(name) for name in package.namelist()}
+        box = "<w:txbxContent>"
+        items["word/document.xml"] = items["word/document.xml"].replace(
+            box.encode(), (box + _control(f"<w:p>{_run(TITLE)}</w:p>", BINDING)).encode()
+        )
+        items["word/footnotes.xml"] = items["word/footnotes.xml"].replace(
+            '<w:r><w:t xml:space="preserve"> 脚注正文</w:t></w:r>'.encode(), _link_field(LINKED).encode()
+        )
+        with zipfile.ZipFile(self.source, "w") as package:
+            for name, blob in items.items():
+                package.writestr(name, blob)
+        for only in (False, True):
+            output = self._write(only=only)
+            self.assertIn(self._en(TITLE), _text(output.element.body))
+            self.assertIsNone(next(output.element.body.iter(qn("w:dataBinding")), None))
+            notes = next(p for p in output.part.package.iter_parts() if str(p.partname) == "/word/footnotes.xml")
+            self.assertIn(self._en(LINKED), _text(parse_xml(notes.blob)))
+            self.assertEqual(LINKED in _text(parse_xml(notes.blob)), not only)
+            if not only:
+                self.assertEqual([rel.target_ref for rel in notes.rels.values()], ["https://example.com/a"])
+
+    def test_whole_paragraph_controls_left_as_they_are_are_reported(self) -> None:
+        doc = Document()
+        for properties in ("<w:showingPlcHdr/>", BINDING, "<w:text/>"):
+            block = parse_xml(f"<w:body {W}>{_control(f'<w:p>{_run(HINT)}</w:p>', properties)}</w:body>")[0]
+            doc.element.body.insert(0, block)
+        doc.save(str(self.source))
+        self.assertEqual(detect_hidden_word_content(self.source).total, 2)
 
     def test_unusual_fields_are_left_alone(self) -> None:
         nested = _link_field("外面").replace("HYPERLINK", 'HYPERLINK </w:instrText></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>', 1)

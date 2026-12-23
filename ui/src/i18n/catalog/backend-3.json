@@ -727,6 +727,18 @@
     "en": "{0} content {0|control|controls}",
     "fr": "{0} {0|contrôle|contrôles} de contenu"
   },
+  "带注音的文字 {0} 处": {
+    "en": "{0} {0|word or phrase|words or phrases} with a phonetic guide",
+    "fr": "{0} {0|texte|textes} avec guide phonétique"
+  },
+  "在 Word 的「拼音指南」里清除读音后重新翻译": {
+    "en": "Clear the reading in Word's Phonetic Guide, then translate again",
+    "fr": "Effacer la lecture dans le Guide phonétique de Word, puis relancer la traduction"
+  },
+  "这些内容位于内容控件或注音里，未参与翻译，输出文档中保持原文。": {
+    "en": "This content is inside content controls or phonetic guides. It was not translated and stays in the original language in the output document.",
+    "fr": "Ce contenu se trouve dans des contrôles de contenu ou des guides phonétiques. Il n'a pas été traduit et reste dans la langue d'origine dans le document produit."
+  },
   "未接受的修订插入 {0} 处": {
     "en": "{0} unaccepted tracked {0|insertion|insertions}",
     "fr": "{0} {0|insertion suivie non acceptée|insertions suivies non acceptées}"

@@ -1122,30 +1122,29 @@ def apply_content_control_translations(
     return written
 
 
-def _inline_parent_control(control, body) -> bool:
-    parent = control.getparent()
-    while parent is not None and parent is not body:
-        if parent.tag == qn("w:sdt") and next(parent.iter(qn("w:p")), None) is None:
-            return True
-        parent = parent.getparent()
-    return False
+def untranslated_control_count(root, *, include_bound: bool = False) -> int:
+    """没翻的内容控件个数：还显示着「单击此处输入文字」的；``include_bound`` 时，整段绑定了文档
+    属性、照原样留着的也算。自动目录、封面页里的不算，套在里面的不重复数。
 
-
-def inline_content_control_count(body, *, excluded=()) -> int:
-    """行内内容控件（日期、勾选框之类）的个数。
-
-    这类控件挂在 ``w:r`` 上、和正文混在同一段里，本版还没法把它们当成独立段落翻译。
     调用方据此保留「存在无法读取的内容」告警，而不是悄悄漏掉。
     """
-    total = 0
-    for control in body.iter(qn("w:sdt")):
-        if excluded and _inside(control, excluded):
-            continue
-        if next(control.iter(qn("w:p")), None) is not None:
-            continue
-        if _inline_parent_control(control, body):
-            # 行内控件套行内控件：外层那个已经数过了。
-            continue
-        if _visible_text(control, ("w:t",)):
-            total += 1
-    return total
+    counted: set = set()
+    for control in root.iter(qn("w:sdt")):
+        placeholder = control.find(f"{qn('w:sdtPr')}/{qn('w:showingPlcHdr')}") is not None
+        bound = include_bound and is_bound(control) and next(control.iter(qn("w:p")), None) is not None
+        if (
+            (placeholder or bound)
+            and _visible_text(control, ("w:t",))
+            and not any(parent in counted for parent in control.iterancestors(qn("w:sdt")))
+            and not _has_ancestor_clark(control, _MC_FALLBACK, root)
+            and not _in_embedded_bound(control, root, placeholder)
+            and not in_cover_page(control, root)
+            and not any(_is_toc_control(item) for item in (control, *control.iterancestors(qn("w:sdt"))))
+        ):
+            counted.add(control)
+    return len(counted)
+
+
+def _in_embedded_bound(control, root, placeholder: bool) -> bool:
+    """文本框里绑定的控件照常翻译（写回时解除绑定），不算没翻。"""
+    return not placeholder and _in_embedded_story(control, root)

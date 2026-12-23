@@ -75,13 +75,14 @@ def open_inline_controls(root) -> list[OpenedControl]:
     return opened
 
 
-def close_inline_controls(opened: list[OpenedControl]) -> None:
-    """里面的字没动过、节点还连在一起的控件套回去。"""
+def close_inline_controls(opened: list[OpenedControl], *, source_edited: bool = False) -> None:
+    """里面的字没动过、节点还连在一起的控件套回去。``source_edited``：翻译前整理原文（合并折行），字
+    变了也还是原文，照样套回去。"""
     while opened:
         control = opened.pop()  # 后拆的（外层）先套回
         first = control.nodes[0]
         parent = first.getparent()
-        if parent is None or _text_of(control.nodes) != control.text:
+        if parent is None or not (source_edited or _text_of(control.nodes) == control.text):
             continue
         start = parent.index(first)
         if tuple(parent[start : start + len(control.nodes)]) != control.nodes:
@@ -201,8 +202,13 @@ def unwrap_wrapper_tags(doc):
     return doc
 
 
-def save_document(doc, path) -> None:
+def starts_opened_control(part, run) -> bool:
+    """这个 run 是不是拆开的某个行内控件里的第一个。"""
+    return any(control.nodes[0] is run for control in getattr(part, "opened_controls", None) or [])
+
+
+def save_document(doc, path, *, source_edited: bool = False) -> None:
     """存盘；:func:`unwrap_wrapper_tags` 拆开的行内控件先套回去。"""
     for part in doc.part.package.iter_parts():
-        close_inline_controls(getattr(part, "opened_controls", None) or [])
+        close_inline_controls(getattr(part, "opened_controls", None) or [], source_edited=source_edited)
     doc.save(str(path))

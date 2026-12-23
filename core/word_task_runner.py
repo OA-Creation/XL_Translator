@@ -2909,8 +2909,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     if shared_doc is not None
                     else detect_hidden_word_content(process_path)
                 )
+            if self._translate_headers_footers:
+                hidden_content = hidden_content.with_headers()
             if hidden_content.found:
-                # 真正没翻的只剩还显示着提示文字的行内内容控件，和带注音的字。其余内容控件和
+                # 真正没翻的只剩还显示着提示文字的、整段绑定文档属性的内容控件，和带注音的字。其余内容控件和
                 # 未接受的修订已经纳入翻译（见 core/word_revisions.py），不再从这里报警。
                 self._log(
                     "WARN",
@@ -2931,7 +2933,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         "snippet": "",
                         "problem": f"存在无法读取的内容（{hidden_content.describe()}）",
                         "status": (
-                            "这些内容位于行内内容控件或注音里，"
+                            "这些内容位于内容控件或注音里，"
                             "未参与翻译，输出文档中保持原文。"
                         ),
                         "severity": "needs_review",

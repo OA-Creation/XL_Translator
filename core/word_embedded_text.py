@@ -36,7 +36,7 @@ from lxml import etree
 
 from core.text_box_fit import MIN_SCALE, ParagraphMetrics, fitting_scale, paragraphs_height
 from core.translation_coverage import looks_like_source_text, looks_like_target_text
-from core.markup_wrappers import close_inline_controls, open_inline_controls, unwrap_root
+from core.markup_wrappers import close_inline_controls, convert_link_fields, open_inline_controls, unwrap_root
 
 KIND_TEXTBOX = "textbox"
 KIND_FOOTNOTE = "footnote"
@@ -125,6 +125,7 @@ class WordStories:
                 except etree.XMLSyntaxError:
                     continue
                 unwrap_root(note_part.root)
+                convert_link_fields(note_part.root, part)
                 note_part.opened_controls = open_inline_controls(note_part.root)
             result._note_parts.append(note_part)
             result.stories.extend(_note_stories(doc, note_part.root, *spec))
@@ -299,6 +300,7 @@ def apply_story_translations(
         _replace_paragraph_text,
         _replace_paragraph_text_around_fields,
         _resolve_translation,
+        unbind_content_controls,
     )
 
     stats = StoryWriteStats()
@@ -342,6 +344,7 @@ def apply_story_translations(
                 inserted.setdefault(id(story), []).append(
                     (index, paragraph, marked_paragraph, resolved.text, review_mark)
                 )
+            unbind_content_controls(paragraph)
             written.add(id(story))
             if story.kind == KIND_TEXTBOX:
                 stats.textbox_paragraphs += 1
