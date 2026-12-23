@@ -187,7 +187,11 @@ def test_content_hasher_stat_hit_and_move_invariance(tmp_path: Path):
     assert hasher.hash_file(f2) == h1
 
     # Editing content changes hash.
+    # Same length on purpose, so only the timestamp tells them apart.  Windows' clock can hand
+    # two writes this close together the same one, so the later edit is dated a second later.
+    edited_at = f1.stat().st_mtime_ns + 1_000_000_000
     f1.write_bytes(b"modified drawing bytes!!!")
+    os.utime(f1, ns=(edited_at, edited_at))
     assert hasher.hash_file(f1) != h1
 
 
