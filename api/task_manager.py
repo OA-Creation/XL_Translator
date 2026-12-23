@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from core import bilingual_writer, diagnostics, tm_manager
 from core.source_layout import SourceLayout
 from core.output_dir_names import is_generated_output_dir_name
-from core.file_progress import FileProgressMsg, file_progress_entry, file_progress_id
+from core.file_progress import FileProgressMsg, FileProgressReporter, file_progress_entry, file_progress_id
 from core.model_api_identity import task_api_context_for_page
 from core.engine_dispatcher import activate_translation_surface, core_prompt_for
 from core.language_registry import normalize_source_selection
@@ -908,10 +908,13 @@ class TranslationTaskManager:
                 [item.path for item in prepared.files if getattr(item, "path", None) is not None],
                 source_root,
             )
+            reporter = getattr(runner, "_file_progress", None)
             for item in prepared.files:
                 if getattr(item, "path", None) is None:
                     continue
-                entry = file_progress_entry(item, source_root, layout)
+                # 和运行器用同一份编号，不各看一次磁盘。
+                file_id = reporter.file_id(item.path) if isinstance(reporter, FileProgressReporter) else ""
+                entry = file_progress_entry(item, source_root, layout, file_id)
                 task.file_progress[entry["file_id"]] = entry
                 task.file_sources[entry["file_id"]] = str(item.path)
             if isinstance(runner, BaseTaskRunner):
@@ -1133,12 +1136,10 @@ class TranslationTaskManager:
             pending = self._pending_history.get(wanted)
             if pending is not None:
                 return dict(pending)
-        for item in self._history.records():
-            if str(item.get("task_id") or "") == wanted:
-                # The store hands out its shared in-memory copy; callers of this
-                # method may adjust what they get back.
-                return copy.deepcopy(item)
-        return None
+        try:
+            return self._history.get(wanted)
+        except OSError as exc:
+            raise TaskHistoryError(_ARCHIVE_BUSY) from exc
 
     def _status_payload(self, task: ApiTask, *, include_result: bool) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -1319,35 +1320,66 @@ class TranslationTaskManager:
                 raise TaskConflictError(
                     "仍有任务正在进行，请待其结束后再清理。", reason="active_tasks_block_task_history",
                 )
-            listed = self._listed_task_ids()
-            if self._history.health_status()["state"] == "unreadable":
-                logger.warning("任务历史读不出来，不知道有哪些任务：清空后它们的复核数据会留下。")
+            try:
+                listed, complete = self._history.ids_to_clear()
+            except OSError as exc:  # 只是暂时读不了：什么都不动，不然认不出的任务会留下复核数据
+                raise TaskHistoryError(_ARCHIVE_BUSY) from exc
+            if not complete:
+                logger.warning("任务历史有一部分读不出来，认不出的那些任务，清空后复核数据可能会留下。")
+            with self._lock:
+                listed.update(self._tasks)
+            with self._pending_history_lock:
+                listed.update(self._pending_history)
             for task_id in listed:
                 self._settle_review_data(task_id)
             marked = {task_id for task_id in listed if review_cleanup.mark(task_id)}
-            try:
-                with self._pending_history_lock:
-                    removed = self._history.clear()
-                    self._history_cleared_at = next(self._history_versions)
-                    self._pending_history.clear()
-                    self._history_warning_tasks.clear()
-            except OSError as exc:
-                self._unmark_listed()
-                raise TaskHistoryError("任务历史无法写入，暂时无法清空记录。") from exc
-            with self._lock:
-                # 和删单条一样：已结束的任务也从内存里拿掉，晚到的保存和单页操作不会让它又长出来。
-                for task in [task for task in self._tasks.values() if task.terminal]:
-                    task.history_deleted = True
-                    del self._tasks[task.task_id]
+            removed = self._clear_records()
             for task_id in marked.union(review_cleanup.marked()):  # 上次没删完的也再试一次
                 review_cleanup.remove(task_id)
             return removed
+
+    def _clear_records(self) -> int:
+        """Caller holds ``DATA_LOCK`` and ``self._reopen_lock``."""
+        try:
+            with self._pending_history_lock:
+                removed = self._history.clear()
+                self._history_cleared_at = next(self._history_versions)
+                self._pending_history.clear()
+                self._history_warning_tasks.clear()
+        except OSError as exc:
+            self._unmark_listed()
+            raise TaskHistoryError("任务历史无法写入，暂时无法清空记录。") from exc
+        except TaskHistoryError:
+            self._unmark_listed()
+            raise
+        with self._lock:
+            # 和删单条一样：已结束的任务也从内存里拿掉，晚到的保存和单页操作不会让它又长出来。
+            for task in [task for task in self._tasks.values() if task.terminal]:
+                task.history_deleted = True
+                del self._tasks[task.task_id]
+        return removed
+
+    def reset_review_data(self) -> bool:
+        """Full reset: the review data of every task, listed or not, and the shared edit history.
+
+        False: a file is in use, or an unfinished redraw cannot be undone yet. The next start deletes the rest.
+        """
+        with review_cleanup.DATA_LOCK, self._reopen_lock:
+            if self._active_review_rewrites():
+                raise TaskConflictError(
+                    "仍有任务正在进行，请待其结束后再清理。", reason="active_tasks_block_reset_full",
+                )
+            self._clear_records()  # 先清历史：清不掉就停在这里，一个标记都还没放
+            return review_cleanup.remove_all()
 
     def _listed_task_ids(self) -> set[str]:
         with self._lock:
             listed = set(self._tasks)
         with self._pending_history_lock:
-            listed.update(str(record.get("task_id") or "") for record in self._history.records())
+            try:
+                listed.update(self._history.task_ids())
+            except OSError as exc:
+                raise TaskHistoryError(_ARCHIVE_BUSY) from exc
             listed.update(self._pending_history)
         return listed
 
@@ -1368,9 +1400,12 @@ class TranslationTaskManager:
         if not marked:
             return []
         # 前后各查一次：中间那次读取恰好失败时，不能把读出来的空表当成「都删了」。
-        before = self._history.health_status()["state"]
-        listed = {str(record.get("task_id") or "") for record in self._history.records()}
-        if "unreadable" in (before, self._history.health_status()["state"]):
+        before = self._history.health_status(recover=False)["state"]
+        try:
+            listed = self._history.task_ids(recover=False)
+        except OSError:
+            return []
+        if "unreadable" in (before, self._history.health_status(recover=False)["state"]):
             return []  # 分不清哪些还在：标记留着，下次启动再看
         for task_id in listed.intersection(marked):
             review_cleanup.unmark(task_id)
@@ -1381,6 +1416,7 @@ class TranslationTaskManager:
         with review_cleanup.DATA_LOCK:
             for task_id in self._unmark_listed():
                 review_cleanup.remove(task_id)
+            review_cleanup.finish_shared()
 
     def delete_task_record(self, task_id: str) -> dict[str, Any]:
         """删除单条任务记录，连同软件为它存的复核数据（core/review_edit/cleanup.py）。
@@ -1449,7 +1485,7 @@ class TranslationTaskManager:
         # 免得下面的整表重写把它们回退成更旧的版本。
         self.flush_history()
         # 一次加锁内读改写，历史文件不会出现「只剩一半」的中间态：以前是先 clear 再
-        # 逐条 upsert 回填，整表最多 200 条就是 201 次落盘（实测约 0.4 秒），这段时间里
+        # 逐条 upsert 回填，整表 200 条就是 201 次落盘（实测约 0.4 秒），这段时间里
         # 别的任务写进来的记录要么被挤到表尾，要么直接丢失。
         try:
             with self._pending_history_lock:
@@ -2611,6 +2647,7 @@ class TranslationTaskManager:
         """Reconcile each file against its output, never blanket-mark a task done."""
         result = dict(result)
         matched: dict[str, dict[str, Any]] = {}
+        ids = {path: file_id for file_id, path in task.file_sources.items()}
         for key in ("file_results", "files", "file_records"):
             entries = result.get(key)
             if not isinstance(entries, list):
@@ -2624,7 +2661,7 @@ class TranslationTaskManager:
                 file_id = str(entry.get("file_id") or "")
                 source_path = entry.get("source_path")
                 if not file_id and source_path:
-                    candidate = file_progress_id(source_path)
+                    candidate = ids.get(str(source_path)) or file_progress_id(source_path)
                     if candidate in task.file_progress:
                         file_id = candidate
                 if not file_id:
@@ -2993,6 +3030,9 @@ def _persisted_state_key(record: dict[str, Any]) -> str:
     progress = record.get("progress")
     phase = progress.get("phase_index", "") if isinstance(progress, dict) else ""
     return f"{record.get('state')}|{phase}"
+
+
+_ARCHIVE_BUSY = "较早的任务记录暂时读写不了，请稍后再试。"
 
 
 def _without_logs(record: dict[str, Any]) -> dict[str, Any]:

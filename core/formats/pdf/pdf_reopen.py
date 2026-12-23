@@ -11,6 +11,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.file_progress import file_progress_id
 from core.formats.pdf.pdf_models import INTERRUPTED, SOURCE_TYPE_IMAGE, PdfPageActionError
 from core.review_edit import number_choices
 from core.review_edit.store import _atomic_write_bytes, delivered_path, rebuilt, task_dir
@@ -29,7 +30,7 @@ _ATTRIBUTES = (
     "_word_pages", "_word_inplace_pages", "_babeldoc_pages", "_babeldoc_batches", "_babeldoc_page_batch",
     "_babeldoc_verdict_reasons", "_babeldoc_stray_rules_pages", "_assigned_pdf_outputs", "_translated_pdf_names",
     "_api_call_count", "_review_api_call_count", "_text_retry_count", "_rate_limit_reduction_count",
-    "_review_switched_off", "_busy_files", "_pages_behind",
+    "_review_switched_off", "_busy_files", "_pages_behind", "_unused_pages",
 )
 # How this task was set up. Models and connections come from the settings in force when it is reopened.
 _SETTINGS = {"pdf", "pdf_output", "source_lang", "target_lang", "custom_target_langs"}
@@ -126,6 +127,16 @@ class SavedRun:
     def settings(self, current: Any) -> Any:
         return type(current).model_validate({**current.model_dump(), **self._state["settings"]})
 
+    def adopt_file_ids(self, entries: list[dict[str, Any]]) -> dict[str, str]:
+        """Keep the ids in the history record: looking at the disk again may give others. Returns id -> source path."""
+        recorded = {Path(entry["relative_path"]).as_posix(): entry["file_id"] for entry in entries if entry.get("relative_path")}
+        for prepared in self._prepared:
+            record = prepared.record
+            record.file_id = (
+                recorded.get(Path(record.relative_path).as_posix()) or record.file_id or file_progress_id(record.source_path)
+            )
+        return {prepared.record.file_id: str(prepared.item.path) for prepared in self._prepared}
+
     def require_files(self, relative_path: str) -> None:
         """Rebuilding the output needs every page of the file. Find out before a page is paid for."""
         prepared = next((p for p in self._prepared if p.record.relative_path == relative_path), None)
@@ -140,6 +151,8 @@ class SavedRun:
         for page in record.pages:
             needed += [page.translated_image_path, page.previous_image_path, page.inplace_pdf_path, page.babeldoc_pdf_path]
         needed += [segment.get("pdf_path") for segment in record.word_segments if segment.get("status") == "done"]
+        if record.translated_docx_path:  # the delivered Word is made again together with the PDF
+            needed += [segment.get("docx_path") for segment in record.word_segments if segment.get("status") == "done"]
         missing = [Path(path).name for path in needed if path and not Path(path).is_file()]
         if missing:
             logger.warning(f"[PDF] 重开后不能重画，缺少过程文件：{missing[:5]}")

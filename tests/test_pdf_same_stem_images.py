@@ -311,9 +311,9 @@ def test_names_that_clash_with_the_same_extension_are_kept_apart(tmp_path, names
 def test_no_two_files_share_a_working_folder_on_a_disk_that_ignores_case(tmp_path, names):
     names = [Path(name) for name in names]
     clashing = pdf_module.same_stem_files(names)
-    assert clashing == set(names[:-1])
+    assert clashing == {name.as_posix() for name in names[:-1]}
     folders = [str(folder).casefold() for name in names
-               for folder in pdf_module.resolve_pdf_page_archive_dirs(tmp_path, name, separate=name in clashing)]
+               for folder in pdf_module.resolve_pdf_page_archive_dirs(tmp_path, name, separate=name.as_posix() in clashing)]
     assert len(set(folders)) == len(folders)
     runner = _runner(tmp_path, {"x.png": "red"})
     runner._same_stem_files = clashing

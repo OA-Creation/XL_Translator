@@ -777,14 +777,16 @@ def store_sentences(job: FileJob) -> None:
 
 def close_memory_session(job: FileJob) -> None:
     """R9.3、R9.5：收尾记忆库会话。「自动识别场景」下模型新译的短词自动保存成带备注的词条；
-    复查后才采用的、写最后一版的这次可以用，但不当作以后复用的标准译法。夹杂多种语言的不交。
+    复查后才采用的、写最后一版的这次可以用，但不当作以后复用的标准译法。夹杂多种语言的、
+    需复核的（``reasons``：仍有残留、数字单位括号对不上等）也不交，和整句入库同一个口径。
     """
     session = job.session
     if session is None:
         return
     mixed = set(job.mixed)
+    finals = {text: value for text, value in final_for_session(job).items() if text not in job.reasons}
     job.shell.term_memory.close(
-        session, final_for_session(job), counts=Counter(text for text in job.sent.values() if text not in mixed)
+        session, finals, counts=Counter(text for text in job.sent.values() if text not in mixed)
     )
 
 

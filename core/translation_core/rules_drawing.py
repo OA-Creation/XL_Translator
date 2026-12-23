@@ -318,10 +318,11 @@ def close_memory(job: DrawingJob) -> None:
     if session is None:
         return
     shell._term_stage = "translate"
-    finals = final_for_session(job)
-    for text, (kind, _) in job.quality_review.items():
-        if kind == "deterministic_qa":
-            finals.pop(text, None)
+    # 需复核的一律不学，和下面整句入库同一个口径。
+    finals = {
+        text: value for text, value in final_for_session(job).items()
+        if text not in job.quality_review and text not in job.term_review
+    }
     occurrences: dict[str, int] = {}
     for unit in job.candidates:
         for text in [run.text for run in unit.runs] if unit.runs else [unit.plain_text]:

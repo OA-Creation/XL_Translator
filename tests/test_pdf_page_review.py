@@ -28,6 +28,7 @@ from core.task_runner import DoneMsg, StoppedMsg
 from core.task_history import TaskHistoryStore, TaskHistoryError
 from settings import AppSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
+from tests.fixtures.task_pumps import join_task_pumps
 
 
 def _write_png(path: Path) -> None:
@@ -258,14 +259,19 @@ class _ReviewPanelRunner:
 class _PlainPdfRunner:
     """A PDF runner from before the review panel existed."""
 
+    _stopped = False
+
     def start(self) -> None:
         return None
+
+    def stop(self) -> None:
+        self._stopped = True
 
     def pause(self) -> None:
         return None
 
     def needs_poll(self) -> bool:
-        return True
+        return not self._stopped
 
     def get_message(self, timeout: float = 0.05):
         time.sleep(min(timeout, 0.01))
@@ -279,6 +285,8 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
         manager = TranslationTaskManager(settings_loader=AppSettings)
         manager._scan = lambda *_args, **_kwargs: [SimpleNamespace(path=source, source_type="pdf")]
         manager._build_runner = lambda **_kwargs: runner
+        self.addCleanup(join_task_pumps)
+        self.addCleanup(runner.stop)
         return manager, TestClient(create_app(task_manager=manager)), root
 
     def _start(self, client: TestClient, root: Path) -> str:

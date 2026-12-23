@@ -442,6 +442,7 @@ def _rewrite_one(
             language_translator=language_translator,
             dxf_cache=dxf_cache,
             trust_translations=True,
+            reviewed_sources={row["source"] for row in rows},
         ).translate_file(source, staged, options=options, stop_requested=stop_requested)
         _atomic_replace(output, lambda publish: shutil.copy2(result.output, publish), suffix=".rewrite")
         # 新的逐张清单换掉旧的：对照表里的「第一次译文」从此就是这次写进图纸的译文，

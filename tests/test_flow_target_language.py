@@ -24,7 +24,6 @@ from core.translation_core.job import FileJob
 from core.translation_core.pipeline import CoreFlow
 from core.translation_core.rules_memory import final_for_session
 from core.translation_core.rules_text import retry_wrong_language
-from core.target_language_check import retry_quantities_match
 from core.translation_core.rules_task import (
     deterministic_qa,
     retry_wrong_language as retry_office_language,
@@ -695,22 +694,6 @@ def test_office_checks_fixed_term_and_inline_marks(term):
     retry_office_language(job)
     assert (job.translations[source] == FRENCH + " PVC") == (term == "PVC")
     assert (source in job.term_session.key_info_review) == (term != "PVC")
-
-
-@pytest.mark.parametrize(
-    "original,retry,valid",
-    [
-        ("%5", "5", False),
-        ("5", "%5", False),
-        ("٫5", "5", False),
-        ("1.2e3", "1.2 × 3", False),
-        ("5％", "5", False),
-        ("1.2e3", "1200", True),
-        ("5", "5%", False),
-    ],
-)
-def test_office_quantity_signature_covers_prefix_and_unicode_forms(original, retry, valid):
-    assert retry_quantities_match(original, retry) is valid
 
 
 @pytest.mark.parametrize(

@@ -25,7 +25,7 @@ FILES = (
 )
 
 
-class ReviewDataRemovalTests(IsolatedAppDataTestCase):
+class ReviewDataCase(IsolatedAppDataTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.app_data_dir.mkdir(parents=True, exist_ok=True)
@@ -62,6 +62,8 @@ class ReviewDataRemovalTests(IsolatedAppDataTestCase):
         self.assertEqual({path.read_bytes() for path in self.output.iterdir()}, {b"user"})
         self.assertEqual(len(list(self.output.iterdir())), 4)
 
+
+class ReviewDataRemovalTests(ReviewDataCase):
     # ── 删掉的和留下的 ──
 
     def test_deleting_a_record_removes_its_review_data_only(self) -> None:
