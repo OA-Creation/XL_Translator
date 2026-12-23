@@ -14,9 +14,10 @@ from typing import Any
 
 from loguru import logger
 
+from core.review_edit import cleanup
 from core.review_edit.store import CONFIRMED, KEEP_SOURCE, root_dir
 
-HISTORY_NAME = "history.jsonl"
+HISTORY_NAME = cleanup.SHARED_HISTORY
 #: 最多留这么多行，超了从最早的删。
 MAX_LINES = 20000
 
@@ -43,6 +44,9 @@ def append(rows: Iterable[Mapping[str, Any]], *, surface: str, target_lang: str)
             "reason": str(row.get("reason") or ""),
         }, ensure_ascii=False))
     if not lines:
+        return 0
+    if not cleanup.finish_shared():
+        logger.warning("[复核译文] 完整重置要删的旧修改记录还删不掉，这次的先不记")
         return 0
     path = history_path()
     try:

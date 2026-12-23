@@ -20,6 +20,13 @@ from tests.app_data_isolation import (
 # Earliest possible hook in pytest: isolate TRANSLATOR_APP_DATA_DIR before any
 # project module (config.py / settings.py) is imported.
 ensure_isolated_app_data_env()
+# pytest-xdist workers inherit one directory from the controller.  Sharing it lets one worker
+# read keys.json or hold .store.lock while another writes, which Windows refuses (WinError 5)
+# or times out on.  Done here and not in tests/__init__: engines started by a test import that too.
+_WORKER = os.environ.get("PYTEST_XDIST_WORKER")
+if _WORKER and "config" not in sys.modules:
+    os.environ["TRANSLATOR_APP_DATA_DIR"] = os.path.join(os.environ["TRANSLATOR_APP_DATA_DIR"], _WORKER)
+    os.makedirs(os.environ["TRANSLATOR_APP_DATA_DIR"], exist_ok=True)
 
 import pytest  # noqa: E402
 

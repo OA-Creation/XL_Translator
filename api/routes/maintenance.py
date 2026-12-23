@@ -169,7 +169,8 @@ def register(app: FastAPI) -> None:
         if not payload.confirmation or payload.phrase != "RESET":
             raise HTTPException(422, "完整重置需要勾选确认并输入 RESET。")
         with _no_active_tasks_during(app, category="reset_full"):
-            return maintenance.reset_all_local_data().as_dict()
+            review_data_removed = app.state.task_manager.reset_review_data()
+            return {**maintenance.reset_all_local_data().as_dict(), "review_data_pending": not review_data_removed}
 
     @app.get("/api/diagnostics")
     def list_diagnostics() -> dict[str, Any]:
