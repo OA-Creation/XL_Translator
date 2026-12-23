@@ -170,6 +170,7 @@ def rewrite(
     edits = store.load_edits(task_id)
     planned = plan_edits(ledger, edits)
     plan = Plan(replay, planned, task_result)
+    plan.outputs = {str(entry.get("path")): str(entry.get("output_path") or "") for entry in ledger.get("files") or []}
     request = dict(replay.get("request") or {})
     written: list[str] = []
     try:

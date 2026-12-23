@@ -152,10 +152,27 @@ class Plan:
         self.chat_capable = bool(replay.get("chat_capable"))
         self.engine_name = str(replay.get("engine_name") or "")
         self.misses: list[str] = []
+        #: 每个原文件现在的成品（写回时填），以前的任务拿它核对找到的回答。
+        self.outputs: dict[str, str] = {}
+        self._asked: set[str] = set()
         self._lock = threading.Lock()
 
     def engine(self) -> ReplayEngine:
         return ReplayEngine(self)
+
+    def miss(self, step: str) -> None:
+        """记录里没有、或者分不清：这次写回算失败，不覆盖输出文件。"""
+        with self._lock:
+            self.misses.append(step)
+        logger.info(f"[复核译文] 写回时记录里没有这次请求（{step}）")
+
+    def asked_before(self, step: str, *about: Any) -> bool:
+        """这次写回里同样的问题是不是已经问过（以前的任务，同样的请求只记着第一次的回答）。"""
+        key = call_key(step, about, {})
+        with self._lock:
+            seen = key in self._asked
+            self._asked.add(key)
+        return seen
 
     def file_languages(self, file_count: int) -> list[Mapping[str, Any]] | None:
         """每个文件当时认出的语言，和任务的文件一一对应；没记全就是 None（照旧按请求的指纹找）。"""
@@ -172,9 +189,7 @@ class Plan:
         if method == "chat" and entry is not None and entry[0] == "error" and is_api_concurrency_limit_error(pickle.loads(entry[1])):
             entry = None  # 页眉那步限流后会再问，这里只记着第一次的报错：不知道后来答了什么，当作没有
         if entry is None:
-            with self._lock:
-                self.misses.append(method)
-            logger.info(f"[复核译文] 写回时记录里没有这次请求（{method}）")
+            self.miss(method)
             raise ReplayMiss(method)
         kind, data = entry
         value = pickle.loads(data)

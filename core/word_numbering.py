@@ -26,8 +26,10 @@ import re
 from copy import deepcopy
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 
+from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
@@ -393,6 +395,16 @@ def collect_numbering_templates(doc) -> list[str]:
                 if template_needs_translation(text):
                     seen.setdefault(text, None)
     return list(seen)
+
+
+def numbering_level_texts(path: str | Path | None) -> set[str]:
+    """一份 Word 成品里所有自动编号的格式；读不出来就是空的。"""
+    try:
+        root = _numbering_root(Document(str(path)))
+    except Exception as exc:  # noqa: BLE001 - 读不出来由调用方当作对不上
+        logger.debug(f"Word 编号格式读取失败：{exc!r}")
+        return set()
+    return set() if root is None else {_lvl_text(lvl) for lvl in root.iter(qn("w:lvl"))}
 
 
 def template_needs_translation(level_text: str) -> bool:

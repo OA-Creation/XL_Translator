@@ -27,6 +27,7 @@ from core.review_edit.replay import Plan, ReplayMiss
 
 ROOT = Path(__file__).resolve().parents[1]
 CALLS: list[str] = []
+NUMBERING = ["Article %1"]  # 每份 Word 问一次编号格式，依次取一个，最后一个一直用；空的是请求失败
 ROWS = [f"施工安全检查记录表第{a}{b}项" for a in "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳" for b in "零一二三四五六七八九十百千万"]
 JA_ROWS = [text.replace("施工安全检查记录表", "安全な作業手順の") for text in ROWS]
 
@@ -75,13 +76,20 @@ def _translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
 
     CALLS.append("batch")
     if "占位符" in system_prompt:
-        return {text: "Article %1" for text in texts}
+        answer = NUMBERING.pop(0) if len(NUMBERING) > 1 else NUMBERING[0]
+        if not answer:
+            raise RuntimeError("network down")
+        return {text: answer for text in texts}
     return {text: f"{fake(text)} {source_lang}" for text in texts}
 
 
-def _translate(harness, root: Path) -> None:
+def _translate(harness, root: Path, case: str) -> None:
+    from core import tm_manager
     from settings import load_settings, save_settings
 
+    NUMBERING[:] = {"differs": ["Article %1", "Clause %1"], "fails": ["Article %1", ""]}.get(case, NUMBERING)
+    if case == "memory":
+        assert tm_manager.insert_manual_entry_detailed("地面裂缝修复方案", "THEN IN MEMORY", "zh-en")
     settings = load_settings()
     settings.excel_output.translate_output_filename = settings.word_output.translate_output_filename = True
     save_settings(settings)
@@ -103,7 +111,7 @@ def _run(harness, surface: str, path: Path) -> str:
         return harness._run(surface, path)["task_id"]
 
 
-def _write_back(harness, root: Path, mode: str) -> None:
+def _write_back(harness, root: Path, mode: str, case: str) -> None:
     from core import tm_manager
     from core.review_edit import store
     from core.review_edit.rewrite import RewriteError, rewrite
@@ -123,7 +131,8 @@ def _write_back(harness, root: Path, mode: str) -> None:
             store.save_replay(task_id, {**old, "calls": {}} if mode == "lost" else old)
         outputs = [Path(entry["output_path"]) for entry in store.load_ledger(task_id)["files"]]
         before = [_parts(output) for output in outputs]
-        if mode == "lost" and surface != "ext:subtitle":
+        # 以前的任务分不清几份 Word 各自的编号回答，也不知道页眉当时查到了什么：都不能猜。
+        if surface in {"lost": ("word", "excel"), "legacy": ("word",) if case else ()}.get(mode, ()):
             with pytest.raises(RewriteError, match="重新翻译"):
                 rewrite(task_id, build_runner=manager.build_review_runner)
             assert [_parts(output) for output in outputs] == before
@@ -139,7 +148,7 @@ def _write_back(harness, root: Path, mode: str) -> None:
     assert CALLS == [], "写回不能调用模型"
 
 
-def _child(mode: str, root: Path) -> None:
+def _child(mode: str, root: Path, case: str) -> None:
     from tests import test_review_edit as base
 
     harness = base.ReviewEditHarness()
@@ -153,18 +162,21 @@ def _child(mode: str, root: Path) -> None:
         stack.enter_context(patch("core.full_review_step.run_step", return_value=None))  # 审校小测验会等着重问
         harness.setUp()
         if mode == "translate":
-            _translate(harness, root)
+            _translate(harness, root, case)
         else:
-            _write_back(harness, root, mode)
+            _write_back(harness, root, mode, case)
         print("CHILD DONE", flush=True)
         os._exit(0)
 
 
-@pytest.mark.parametrize("mode", ["new", "legacy", "lost"])
-def test_write_back_after_reopening(mode: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize(("mode", "case"), [
+    ("new", ""), ("legacy", ""), ("lost", ""),
+    *((mode, case) for mode in ("new", "legacy") for case in ("differs", "fails", "memory")),
+])
+def test_write_back_after_reopening(mode: str, case: str, tmp_path: Path) -> None:
     for step, seed in (("translate", "1"), (mode, "2")):
         env = {**os.environ, "PYTHONHASHSEED": seed, "TRANSLATOR_APP_DATA_DIR": str(tmp_path / "data"), "PYTHONIOENCODING": "utf-8"}
-        code = f"from tests.test_review_edit_reopen import _child; from pathlib import Path; _child({step!r}, Path({str(tmp_path)!r}))"
+        code = f"from tests.test_review_edit_reopen import _child; from pathlib import Path; _child({step!r}, Path({str(tmp_path)!r}), {case!r})"
         result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=180)
         assert "CHILD DONE" in result.stdout, result.stderr[-3000:]
 
