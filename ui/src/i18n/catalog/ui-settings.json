@@ -871,13 +871,13 @@
     "en": "Settings · Data & maintenance · Full local reset",
     "fr": "Paramètres · Données et maintenance · Réinitialisation complète"
   },
-  "将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除。此操作无法恢复。": {
-    "en": "All settings, API keys, translation memory ({0} {0|entry|entries}) and task history will be permanently deleted, and the app returns to its first-launch state. My rules are kept; delete them on the My rules page. This cannot be undone.",
-    "fr": "Tous les paramètres, clés API, la mémoire de traduction ({0} {0|entrée|entrées}) et l'historique des tâches seront définitivement supprimés ; l'application reviendra à son état initial. « Mes règles » sont conservées ; supprimez-les dans la page Mes règles. Action irréversible."
+  "将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除；更新译文前留的旧版可能有你手改的内容，也会留下。此操作无法恢复。": {
+    "en": "All settings, API keys, translation memory ({0} {0|entry|entries}) and task history will be permanently deleted, and the app returns to its first-launch state. My rules are kept; delete them on the My rules page. Previous versions saved before updating a translation are also kept, as they may contain your own edits. This cannot be undone.",
+    "fr": "Tous les paramètres, clés API, la mémoire de traduction ({0} {0|entrée|entrées}) et l'historique des tâches seront définitivement supprimés ; l'application reviendra à son état initial. « Mes règles » sont conservées ; supprimez-les dans la page Mes règles. Les versions précédentes, gardées avant la mise à jour d'une traduction, sont aussi conservées, car elles peuvent contenir vos modifications. Action irréversible."
   },
-  "将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除。此操作无法恢复。": {
-    "en": "All settings, API keys, translation memory and task history will be permanently deleted, and the app returns to its first-launch state. My rules are kept; delete them on the My rules page. This cannot be undone.",
-    "fr": "Tous les paramètres, clés API, la mémoire de traduction et l'historique des tâches seront définitivement supprimés ; l'application reviendra à son état initial. « Mes règles » sont conservées ; supprimez-les dans la page Mes règles. Action irréversible."
+  "将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除；更新译文前留的旧版可能有你手改的内容，也会留下。此操作无法恢复。": {
+    "en": "All settings, API keys, translation memory and task history will be permanently deleted, and the app returns to its first-launch state. My rules are kept; delete them on the My rules page. Previous versions saved before updating a translation are also kept, as they may contain your own edits. This cannot be undone.",
+    "fr": "Tous les paramètres, clés API, la mémoire de traduction et l'historique des tâches seront définitivement supprimés ; l'application reviendra à son état initial. « Mes règles » sont conservées ; supprimez-les dans la page Mes règles. Les versions précédentes, gardées avant la mise à jour d'une traduction, sont aussi conservées, car elles peuvent contenir vos modifications. Action irréversible."
   },
   "永久删除": {
     "en": "Delete permanently",

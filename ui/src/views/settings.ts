@@ -3337,8 +3337,8 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
       title: t("完整本地重置"),
       body: [
         memoryCount !== undefined
-          ? t("将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除。此操作无法恢复。", fmtNum(memoryCount))
-          : t("将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除。此操作无法恢复。"),
+          ? t("将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除；更新译文前留的旧版可能有你手改的内容，也会留下。此操作无法恢复。", fmtNum(memoryCount))
+          : t("将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除；更新译文前留的旧版可能有你手改的内容，也会留下。此操作无法恢复。"),
       ],
       confirmInput: { placeholder: "RESET", matchValue: "RESET" },
       actions: [
