@@ -159,12 +159,29 @@ def _word_formula_position_issue(*, file_name: str, info: dict) -> dict:
     }
 
 
+def _word_unbound_control_issue(*, file_name: str, info: dict) -> dict:
+    """译文写进了绑定数据的控件：不解除绑定的话，Word 打开时会用绑定的原文盖掉译文。"""
+    return {
+        "file": file_name,
+        "kind": "document",
+        "location": "",
+        "location_label": "",
+        "section_path": "",
+        "snippet": "",
+        "problem": f"已解除 {info.get('count')} 个内容控件的数据绑定",
+        "status": "这些控件原来显示文档属性等数据，译文写入后不再随数据更新；修改文档属性时，请同时修改控件里的文字。",
+        "severity": "info",
+    }
+
+
 def _word_write_issue(*, file_name: str, info: dict) -> dict:
     """写入器回报的问题，按种类分给对应的报告条目。"""
     if info.get("kind") == "textbox_overflow":
         return _word_textbox_overflow_issue(file_name=file_name, info=info)
     if info.get("kind") == "formula_position":
         return _word_formula_position_issue(file_name=file_name, info=info)
+    if info.get("kind") == "unbound_control":
+        return _word_unbound_control_issue(file_name=file_name, info=info)
     return _word_cell_line_mismatch_issue(file_name=file_name, info=info)
 
 

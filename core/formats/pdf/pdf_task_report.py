@@ -468,6 +468,27 @@ def busy_background_count(page: Any) -> int:
     return sum(1 for item in page.inplace_review_items if item.get("kind") == "busy_background")
 
 
+#: 问题清单里原位替换页的几种「N 处……」，按清单里的先后。任务结束时列清单、软件重启后「更新译文」重算这一页
+#: 都用这一份：只有这里写着的才会重算，清单里别的条目（比如没按首选方式翻译的说明）原样留着。
+_INPLACE_COUNT_PROBLEMS = {
+    "untranslated": "处未获得译文，已保留原文，需复核",
+    "overflow": "处空间不足，仍写入了译文，需复核",
+    "busy_background": "处压在图片、印章、手写或色块边上，保留了原文，需复核",
+}
+
+
+def inplace_count_problems(untranslated: int, overflow: int, review_items: Iterable[Any]) -> list[str]:
+    """一页原位替换的结果该列进问题清单的「N 处……」，一种一条，没有的不列。"""
+    busy = sum(1 for item in review_items if item.get("kind") == "busy_background")
+    counts = {"untranslated": untranslated, "overflow": overflow, "busy_background": busy}
+    return [f"{count} {_INPLACE_COUNT_PROBLEMS[kind]}" for kind, count in counts.items() if count > 0]
+
+
+def is_inplace_count_problem(problem: Any) -> bool:
+    count, _, text = str(problem or "").partition(" ")
+    return count.isdecimal() and text in _INPLACE_COUNT_PROBLEMS.values()
+
+
 def record_review_reasons(record: PdfFileRecord) -> list[str]:
     """这份文件为什么要复核，一条一句；空列表就是不用复核。文件、任务的「需复核」状态就看它有没有。"""
     reasons: list[str] = []
@@ -1169,7 +1190,7 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                             "file": file_record.name,
                             "location_label": f"第 {page.page_number} 页",
                             "severity": "needs_review",
-                            "problem": f"{page.inplace_untranslated} 处未获得译文，已保留原文，需复核",
+                            "problem": inplace_count_problems(page.inplace_untranslated, 0, ())[0],
                             "status": "原位替换",
                             "source_image_path": file_record.source_path,
                             "translated_image_path": "",
@@ -1202,11 +1223,9 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                 rows.append((page.route_note, page_route_used(page)))
             if page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}:
                 rows.append((page.inplace_message or "原位替换没成功，输出里是原页", "原位替换没成功"))
-            if page.inplace_overflow:
-                rows.append((f"{page.inplace_overflow} 处空间不足，仍写入了译文，需复核", "原位替换"))
-            if busy_background_count(page):
-                rows.append((f"{busy_background_count(page)} 处压在图片、印章、手写或色块边上，保留了原文，需复核",
-                             "原位替换"))
+            # 未获得译文的上面列过了
+            rows += [(problem, "原位替换") for problem in
+                     inplace_count_problems(0, page.inplace_overflow, page.inplace_review_items)]
             for problem, status in rows:
                 issues.append(
                     {

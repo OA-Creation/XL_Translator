@@ -17,6 +17,7 @@ from loguru import logger
 from core.output_metadata import write_translation_metadata
 from core.output_guard import replace_output
 from core.staged_output import staged_output
+from core.formats.pdf.pdf_layers import restore_file
 from core.formats.pdf.pdf_models import PDF_OUTPUT_STATE_FAILED, SOURCE_TYPE_IMAGE, PdfFileRecord, _PreparedPdfFile
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.formats.pdf.pdf_routes import (
@@ -494,6 +495,7 @@ def _extract_pdf_pages(source: Path, target: Path, first: int, last: int) -> Non
     finally:
         part.close()
         src.close()
+    restore_file(target)
 
 
 def _review_issues(issues: list[dict] | None) -> list[dict]:

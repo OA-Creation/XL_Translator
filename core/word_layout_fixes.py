@@ -110,7 +110,11 @@ def join_wrapped_line_breaks_in_file(path) -> int:
     doc = Document(str(path))
     joined = join_wrapped_line_breaks(doc)
     if joined:
+<<<<<<< origin/main
+        save_document(doc, path, source_edited=True)
+=======
         doc.save(str(path))
+>>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
     return joined
 
 

@@ -16,10 +16,12 @@ from core.mixed_language import (
     MIXED_MARK_UNRESOLVED,
 )
 from core.translation_coverage import (
+    ALREADY_WRITTEN,
     COVERAGE_AMBIGUOUS,
     COVERAGE_COVERED,
     COVERAGE_IGNORED,
     COVERAGE_SOURCE_ONLY,
+    TRANSLATION_LABELS,
     CoverageUnit,
     clean_coverage_text,
     coverage_summary,
@@ -27,6 +29,7 @@ from core.translation_coverage import (
     join_lines,
     looks_like_source_text,
     looks_like_target_text,
+    non_empty_lines,
     residual_cjk_fragments,
     split_existing_bilingual_text,
 )
@@ -69,9 +72,11 @@ from core.word_document import (
     _replace_paragraph_text,
     _replace_paragraph_text_around_fields,
     apply_header_footer_translations,
+    report_unbound_controls,
     log_story_summary,
     _review_mark_highlight_values,
     _sanitize_filename_fragment,
+    existing_translation_labels,
     find_word_front_matter_boundary,
 )
 
@@ -234,7 +239,7 @@ def _classify_content_control_paragraphs(
         if not clean_coverage_text(text):
             continue
         location = f"content_control[{control_index}].paragraph[{paragraph_index}]"
-        data = {"control_index": control_index, "paragraph_index": paragraph_index}
+        data: dict = {"control_index": control_index, "paragraph_index": paragraph_index}
         if paragraph._p in owned:
             data[REVISION_OWNED] = True
         if _is_toc_or_field_paragraph(paragraph):
@@ -256,6 +261,8 @@ def _classify_content_control_paragraphs(
                     location=f"content_control[{control_index}].paragraph[{following[2]}]",
                     index=following[2],
                 )
+                if labels := existing_translation_labels([paragraph]):
+                    data[TRANSLATION_LABELS] = labels
                 units.append(
                     CoverageUnit(
                         source_text=text,
@@ -391,7 +398,11 @@ def write_untranslated_docx(
             if revisions.skips_paragraph(paragraph._p):
                 continue
             translation_paragraph = None
-            if output_translation_only and not _paragraph_has_field(paragraph):
+            already_written = bool(unit.data.get(ALREADY_WRITTEN))
+            if already_written:
+                # 续译底稿里紧挨着的下一段就是这条译文，不再插；复核标记照样涂在它上面。
+                translation_paragraph = body_paragraphs[index + 1]
+            elif output_translation_only and not _paragraph_has_field(paragraph):
                 _replace_paragraph_text(paragraph, translation, target_lang=target_lang)
             elif output_translation_only and _replace_paragraph_text_around_fields(
                 paragraph, translation, target_lang=target_lang
@@ -402,7 +413,7 @@ def write_untranslated_docx(
                     paragraph, translation, target_lang=target_lang
                 )
                 _copy_math_to_translation([paragraph], translation_paragraph)
-            paragraph_insertions += 1
+            paragraph_insertions += not already_written
             if review_mark:
                 # 原文段和刚插进去的译文段都涂上：用户在文档里翻到哪一边都看得见。
                 marked = _apply_paragraph_review_mark(
@@ -437,14 +448,15 @@ def write_untranslated_docx(
                 cell, source_lang=source_lang, target_lang=target_lang
             ) not in {source_text, expected}:
                 continue
+            already_written = bool(unit.data.get(ALREADY_WRITTEN))
             if output_translation_only:
                 _replace_cell_text(cell, translation, target_lang=target_lang)
-            else:
+            elif not already_written:
                 sources = _cell_text_paragraphs(cell)
                 translation_paragraph = _append_translation_to_cell(cell, translation, target_lang=target_lang)
                 _copy_math_to_translation(sources, translation_paragraph)
             loosen_row_height(cell)
-            table_insertions += 1
+            table_insertions += not already_written
             if review_mark:
                 if _apply_cell_review_mark(
                     cell,
@@ -507,6 +519,7 @@ def write_untranslated_docx(
     )
     if revision_callback is not None:
         revision_callback(revision_stats)
+    report_unbound_controls(doc, issue_callback)
 
     apply_east_asian_language(doc, target_lang)
     renumber_duplicate_revision_ids(doc)
@@ -722,6 +735,8 @@ def _classify_body_paragraphs(
                     location=f"body.paragraph[{next_index}]",
                     index=next_index,
                 )
+                if labels := existing_translation_labels([paragraph]):
+                    data[TRANSLATION_LABELS] = labels
                 units.append(
                     CoverageUnit(
                         source_text=text,
@@ -827,9 +842,25 @@ def _classify_table_cells(
                     ),
                 )
             if unit is not None:
+                if unit.status == COVERAGE_COVERED:
+                    sources = _cell_source_paragraphs(cell, unit.source_text)
+                    if labels := existing_translation_labels(sources):
+                        data[TRANSLATION_LABELS] = labels
                 units.append(unit)
             cell_index += 1
     return units
+
+
+def _cell_source_paragraphs(cell, source_text: str) -> list:
+    """单元格里属于原文的那几段（译文可能都在后面，也可能和原文交替）。"""
+    remaining = non_empty_lines(source_text)
+    paragraphs: list = []
+    for paragraph in _cell_text_paragraphs(cell):
+        lines = non_empty_lines(paragraph.text)
+        if remaining[: len(lines)] == lines:
+            paragraphs.append(paragraph)
+            del remaining[: len(lines)]
+    return paragraphs
 
 
 def _is_translation_line(text: str, *, source_lang: str, target_lang: str) -> bool:
