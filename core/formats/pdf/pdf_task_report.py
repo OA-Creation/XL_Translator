@@ -897,6 +897,7 @@ def _summary_to_report(
                 f"- 高清 PDF：{_pdf_artifact_label(file_record.translated_pdf_path, file_record)}",
                 f"- 压缩 PDF：{_pdf_artifact_label(file_record.compressed_pdf_path, file_record)}",
                 f"- 双语对照 PDF：{_pdf_artifact_label(file_record.bilingual_pdf_path, file_record)}",
+                *(f"- {note}" for note in file_record.bilingual_notes),
                 f"- 译图：{_pdf_artifact_label(file_record.translated_image_path, file_record)}",
                 f"- 模型输出格式：{file_record.translated_image_format or '未生成'}",
                 f"- 源文件体积：{_format_file_size(file_record.source_pdf_size_bytes)}",

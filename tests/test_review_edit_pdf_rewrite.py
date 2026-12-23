@@ -38,6 +38,7 @@ from core.model_roles import (
     SOURCE_INDEPENDENT,
     resolve_effective_model_config,
 )
+from core.formats.pdf.pdf_annot_overlay import drawn_pages
 from core.formats.pdf.pdf_image_translation import (
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_NEEDS_REVIEW,
@@ -718,6 +719,46 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             path.unlink()
             self.assertNotIn("双语", rewrite(text + "二"))
             self.assertFalse(path.exists())
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_the_comparison_copy_keeps_form_entries_and_comments_after_a_rewrite(self) -> None:
+        def write(path: Path) -> None:
+            _write_pdf(path, [A2, A4], with_text=[True, False], scan=(1,))
+            with fitz.open(path) as doc:
+                for number, page in enumerate(doc, 1):
+                    widget = fitz.Widget()
+                    widget.field_type, widget.field_name = fitz.PDF_WIDGET_TYPE_TEXT, f"field{number}"
+                    widget.rect, widget.field_value = fitz.Rect(30, 300, 200, 322), f"FILLED{number}"
+                    page.add_widget(widget)
+                    page.add_freetext_annot(fitz.Rect(30, 330, 200, 352), f"NOTE{number}")
+                doc.saveIncr()
+
+        runner, prepared, _source, _out = self._run_mixed_pdf_task(
+            task_id="forms", compressed=False, bilingual=True, write_source=write)
+        path = Path(prepared.record.bilingual_pdf_path)
+        [note] = prepared.record.bilingual_notes   # 第 2 页走图像翻译，填的内容不在图里
+        self.assertIn("第 2 页", note)
+
+        def reported(text: str) -> bool:
+            return any(text in file.read_text(encoding="utf-8") for file in self.root.rglob("*.md"))
+
+        def shown() -> list[int]:
+            with fitz.open(path) as doc:
+                return [doc[page].get_text().count(f"{kind}{page + 1}") for page in (0, 1) for kind in ("FILLED", "NOTE")]
+
+        self.assertEqual((shown(), reported(note)), ([2, 2, 1, 1], True))
+        self._edit("forms", "屋面图甲")
+        self.assertIn(note, "\n".join(pdf_rewrite.rewrite("forms").log_lines))   # 软件重开过，任务不在内存里
+        self.assertIn("屋面图甲", _page_text(path, 0))
+        self.assertEqual(shown(), [2, 2, 1, 1])
+        self._edit("forms", "屋面图乙")   # 任务还在内存里，组件刚断开：报告跟着改
+        manager = SimpleNamespace(live_pdf_runner=lambda _task_id: runner)
+        with patch("core.formats.pdf.pdf_component.is_available", return_value=False):
+            log = "\n".join(pdf_rewrite.rewrite("forms", task_manager=manager).log_lines)
+        self.assertEqual(("可能缺少" in log, reported("可能缺少"), reported(note)), (True, True, False))
+        self.assertEqual((shown(), drawn_pages(prepared.record)), ([0, 0, 0, 0], [2]))
+        prepared.record.pages[1].placeholder = True   # 没翻成的页，图里没有批注
+        self.assertEqual(drawn_pages(prepared.record), [])
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_a_redraw_that_is_undone_leaves_the_comparison_copy_still_owed(self) -> None:
