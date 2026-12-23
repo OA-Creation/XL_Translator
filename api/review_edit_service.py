@@ -240,6 +240,8 @@ class ReviewEditService:
                             if not item["reason"]:
                                 item["reason"] = babeldoc_row_reason
                     item["writable"] = row_writable
+                    if row.get("form_field"):
+                        item["form_field"] = True
                 rows.append(item)
                 totals["review"] += int(review)
                 totals["pending"] += int(key in pending)

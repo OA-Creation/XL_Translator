@@ -50,7 +50,7 @@ from core.formats.pdf.pdf_layers import (
 from core.formats.pdf.review_edit import output_slots, pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import Changes, settle_changes
-from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE
+from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE, form_field_count
 from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 from core.output_guard import Content, DeliveredOutputs, content_digest, replace_output
 from core.review_edit.ledger import file_key as make_file_key
@@ -485,12 +485,15 @@ def _format_inplace_page_message(
             note += f"，{review} 处认不准保留原文"
         return note
     busy = sum(1 for item in review_items if item.get("kind") == "busy_background")
+    form = form_field_count(review_items)
     message = (
         f"已替换 {written} 处，数字和编号等 {kept} 处不需要翻译，"
-        f"{review - busy} 处认不准保留原文"
+        f"{review - busy - form} 处认不准保留原文"
     )
     if busy:
         message += f"；{busy} 处压在图片、印章、手写或色块边上，没有盖住原文，需复核"
+    if form:
+        message += f"；{form} 处表单里填的内容没有翻译"
     if overflow:
         message += f"；{overflow} 处空间不足仍写入译文，需复核"
     if untranslated:
@@ -1225,7 +1228,7 @@ def _compute_confirmed_only_page_stats(
             overflow += row_kinds.count("overflow")
             term_review += row_kinds.count("term")
             review_draft += row_kinds.count("review_draft")
-            review_other += sum(1 for kind in row_kinds if kind in (None, "busy_background"))
+            review_other += sum(1 for kind in row_kinds if kind in (None, "busy_background", "form_field"))
             continue
         # 旧任务的台账没存 listed：从 issue 认
         if not row.get("review") or applied is not None:

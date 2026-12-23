@@ -19,6 +19,7 @@ from config import PDF_RENDER_DPI_DEFAULT
 from core.file_progress import file_progress_id
 from core.formats.pdf.pdf_models import (
     SCREENSHOT_INPLACE_NOTE,
+    form_field_count,
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_FAILED,
     PDF_OUTPUT_STATE_NEEDS_REVIEW,
@@ -474,13 +475,15 @@ _INPLACE_COUNT_PROBLEMS = {
     "untranslated": "处未获得译文，已保留原文，需复核",
     "overflow": "处空间不足，仍写入了译文，需复核",
     "busy_background": "处压在图片、印章、手写或色块边上，保留了原文，需复核",
+    "form_field": "处表单里填的内容没有翻译",
 }
 
 
 def inplace_count_problems(untranslated: int, overflow: int, review_items: Iterable[Any]) -> list[str]:
     """一页原位替换的结果该列进问题清单的「N 处……」，一种一条，没有的不列。"""
-    busy = sum(1 for item in review_items if item.get("kind") == "busy_background")
-    counts = {"untranslated": untranslated, "overflow": overflow, "busy_background": busy}
+    kinds = [item.get("kind") for item in review_items]
+    counts = {"untranslated": untranslated, "overflow": overflow,
+              **{kind: kinds.count(kind) for kind in ("busy_background", "form_field")}}
     return [f"{count} {_INPLACE_COUNT_PROBLEMS[kind]}" for kind, count in counts.items() if count > 0]
 
 
@@ -524,6 +527,9 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
         busy = busy_background_count(page)
         if busy:
             reasons.append(f"第 {page.page_number} 页 {busy} 处压在图片、印章、手写或色块边上，保留了原文")
+        form = form_field_count(page.inplace_review_items)
+        if form and page.inplace_status == "done":
+            reasons.append(f"第 {page.page_number} 页 {form} 处表单里填的内容没有翻译")
     for page in record.pages:
         if page.kept_reason:
             reasons.append(f"第 {page.page_number} 页：{page.kept_reason}")
@@ -1223,9 +1229,11 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                 rows.append((page.route_note, page_route_used(page)))
             if page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}:
                 rows.append((page.inplace_message or "原位替换没成功，输出里是原页", "原位替换没成功"))
-            # 未获得译文的上面列过了
-            rows += [(problem, "原位替换") for problem in
-                     inplace_count_problems(0, page.inplace_overflow, page.inplace_review_items)]
+            # 未获得译文的上面列过了；这一页没替换成时，表单的字和整页一起保留，不单列
+            rows += [(problem, "原位替换") for problem in inplace_count_problems(
+                0, page.inplace_overflow,
+                [item for item in page.inplace_review_items
+                 if page.inplace_status == "done" or item.get("kind") != "form_field"])]
             for problem, status in rows:
                 issues.append(
                     {
