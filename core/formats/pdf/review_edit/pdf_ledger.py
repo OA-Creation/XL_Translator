@@ -1095,9 +1095,9 @@ def _save(
 
 
 def load_pdf_replay(task_id: str) -> dict[str, Any] | None:
-    """读取 ``pdf_replay.json``；不存在或损坏时返回 ``None``。"""
+    """读取 ``pdf_replay.json``；不存在或损坏时返回 ``None``，被占用时抛 ``RecordBusyError``。"""
     try:
-        return read_json(task_dir(task_id) / PDF_REPLAY_NAME)
+        return read_json(task_dir(task_id) / PDF_REPLAY_NAME, raise_busy=True)
     except ValueError:
         return None
 

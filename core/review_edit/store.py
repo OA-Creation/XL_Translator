@@ -9,7 +9,9 @@
 - ``delivered-outputs.json``：写出过的成品的大小、修改时间和内容摘要，替换前用来认出用户改过的文件；
 - ``previous/``：每次写回前的上一版输出文件（只留最近一版），写错了能退回。
 
-读不出来的记录不报错卡住：当作「这次任务没有译文记录」，界面提示重新翻译。
+文件不存在或内容损坏时不报错卡住：当作「这次任务没有译文记录」，界面提示重新翻译。
+文件在、只是暂时读不了（Windows 上正被替换或被杀毒扫描）是另一回事：先短暂重试，还不行就抛 ``RecordBusyError``。
+绝不能当成空的——调用方会在「空」的基础上再存一次，把用户改过的译文全盖掉。
 """
 
 from __future__ import annotations
@@ -21,9 +23,9 @@ import pickle
 import re
 import shutil
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from loguru import logger
 
@@ -39,8 +41,13 @@ KEEP_SOURCE = "\u0000keep-source"
 #: 「没问题」：这条复核是误报，译文不改，只是不再算需复核（输出里的复核底色也去掉）。
 CONFIRMED = "\u0000confirmed"
 
-_REPLACE_ATTEMPTS = 8
+_BUSY_ATTEMPTS = 8
+_T = TypeVar("_T")
 _TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
+class RecordBusyError(OSError):
+    """记录文件在，但现在读不了。不等于没有记录。"""
 
 
 def root_dir() -> Path:
@@ -68,30 +75,49 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
     replace_file(staged, path)
 
 
-def replace_file(staged: Path, path: Path) -> None:
-    # Windows 上界面、预览或杀毒正好在读这份文件时，换名会被拒（WinError 5「拒绝访问」），读完就好；
-    # 和 pip 等的做法一样，短暂重试几次。其他系统上换名不受读的影响，第一次就成。
-    for attempt in range(_REPLACE_ATTEMPTS):
+def _retry_while_busy(action: Callable[[], _T], name: str) -> _T:
+    # Windows 上换名和读会互相挡：正在读时换名被拒，正在换名时读被拒（WinError 5「拒绝访问」），等一下就好；
+    # 和 pip 等的做法一样，短暂重试几次。其他系统上两者互不影响，第一次就成。
+    for attempt in range(_BUSY_ATTEMPTS - 1):
         try:
-            os.replace(staged, path)
-            return
+            return action()
         except PermissionError:
-            if attempt == _REPLACE_ATTEMPTS - 1:
-                raise
-            logger.debug(f"[复核译文] {path.name} 正被读取，稍后重试换名（第 {attempt + 1} 次）")
+            logger.debug(f"[复核译文] {name} 正被占用，稍后重试（第 {attempt + 1} 次）")
             time.sleep(0.05 * (attempt + 1))
+    return action()
+
+
+def replace_file(staged: Path, path: Path) -> None:
+    _retry_while_busy(lambda: os.replace(staged, path), path.name)
+
+
+def _read_bytes(path: Path) -> bytes:
+    """文件不存在抛 ``FileNotFoundError``；在但读不了，重试后抛 ``RecordBusyError``。"""
+    try:
+        return _retry_while_busy(path.read_bytes, path.name)
+    except FileNotFoundError:
+        raise
+    except OSError as exc:
+        logger.warning(f"[复核译文] {path.name} 一直读不了：{exc!r}")
+        raise RecordBusyError("复核记录正被其他程序占用，暂时读不了。已有的修改都还在，请稍后再试。") from exc
 
 
 def write_json(path: Path, value: Any) -> None:
     _atomic_write_bytes(path, json.dumps(value, ensure_ascii=False, indent=1).encode("utf-8"))
 
 
-def read_json(path: Path) -> dict[str, Any] | None:
+def read_json(path: Path, *, raise_busy: bool = False) -> dict[str, Any] | None:
+    """不存在或内容损坏返回 ``None``。用户的数据、读完还要写回去的，一律 ``raise_busy=True``：读不了时抛
+    ``RecordBusyError``；只供参考、没有也行的（PDF 页报告等）才当作没有。"""
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(_read_bytes(path).decode("utf-8"))
     except FileNotFoundError:
         return None
-    except (OSError, ValueError) as exc:
+    except RecordBusyError:
+        if raise_busy:
+            raise
+        return None
+    except ValueError as exc:
         logger.warning(f"[复核译文] 读不出 {path.name}：{exc!r}")
         return None
     return value if isinstance(value, dict) else None
@@ -115,7 +141,7 @@ def save_ledger(task_id: str, ledger: Mapping[str, Any], replay: Mapping[str, An
 
 def load_ledger(task_id: str) -> dict[str, Any] | None:
     try:
-        return read_json(task_dir(task_id) / LEDGER_NAME)
+        return read_json(task_dir(task_id) / LEDGER_NAME, raise_busy=True)
     except ValueError:
         return None
 
@@ -128,9 +154,11 @@ def load_replay(task_id: str) -> dict[str, Any] | None:
     path = task_dir(task_id) / REPLAY_NAME
     try:
         # 这份文件是本软件自己在本机应用数据里写的（和 settings.json、tm.db 同一处）。
-        value = pickle.loads(path.read_bytes())
+        value = pickle.loads(_read_bytes(path))
     except FileNotFoundError:
         return None
+    except RecordBusyError:
+        raise
     except Exception as exc:  # noqa: BLE001 - 旧版本留下、类已改名等：当作不能写回
         logger.warning(f"[复核译文] 读不出写回记录：{exc!r}")
         return None
@@ -147,7 +175,7 @@ def save_replay(task_id: str, replay: Mapping[str, Any]) -> None:
 def load_edits(task_id: str) -> dict[str, dict[str, str]]:
     """``{文件键: {原文键: 改后的译文}}``。"""
     try:
-        value = read_json(task_dir(task_id) / EDITS_NAME)
+        value = read_json(task_dir(task_id) / EDITS_NAME, raise_busy=True)
     except ValueError:
         return {}
     files = (value or {}).get("files")
@@ -171,7 +199,7 @@ def save_edits(task_id: str, edits: Mapping[str, Mapping[str, str]]) -> None:
 def load_asks(task_id: str) -> dict[str, dict[str, Any]]:
     """``{"文件键\\0原文键": 这一条的重译状态}``（api/review_ask_service.py）。"""
     try:
-        value = read_json(task_dir(task_id) / ASKS_NAME)
+        value = read_json(task_dir(task_id) / ASKS_NAME, raise_busy=True)
     except ValueError:
         return {}
     items = (value or {}).get("items")
