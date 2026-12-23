@@ -35,6 +35,7 @@ from .classify import ProfileFn, TranslateFn, classify_and_translate
 from .common import fitz, write_json
 from .fonts import SANS, FontSet
 from .hidden_text import drop_hidden_text
+from .form_fields import has_form_fields, without_form_fields
 from .user_unit import put_user_unit, take_user_unit, working_dpi
 
 LogFn = Callable[[str, str], None]
@@ -385,6 +386,7 @@ def prepare_page_write(
     if tesseract and not native_only and latin_source and not use_reader:
         langs = ocr_languages(source_lang, tesseract_languages)
     exe = tesseract if langs else None
+    form_fields = has_form_fields(page_pdf)
     started = time.monotonic()
     info = get_or_build_pdf_page_extract(
         source_pdf,
@@ -398,6 +400,7 @@ def prepare_page_write(
         ocr_langs=langs or "eng",
         rotations=ocr_rotations,
         scan_page=scan_page,
+        form_fields_apart=form_fields,
         builder=lambda: extract.run(
             page_pdf,
             work_dir / "extract",
@@ -409,6 +412,7 @@ def prepare_page_write(
             progress=lambda done, total: tell("ocr", done, total),
             reader=reader,
             ocr_dpi=extract.OCR_DPI * user_unit,
+            form_fields_apart=form_fields,
         ),
     )
     if user_unit != 1.0:
@@ -417,8 +421,12 @@ def prepare_page_write(
     if reread is not None and rows:
         try:
             seen_pdf = page_pdf
-            if user_unit != 1.0:  # 看图读字按 200 dpi 对框：给它放大到框对得上的那一页
+            if form_fields or user_unit != 1.0:
                 seen_pdf = Path(shutil.copyfile(page_pdf, work_dir / "page_seen.pdf"))
+            if form_fields:  # 表单里填的内容不给看图模型看
+                with without_form_fields(page_pdf) as bare:
+                    bare.save(seen_pdf)
+            if user_unit != 1.0:  # 看图读字按 200 dpi 对框：给它放大到框对得上的那一页
                 put_user_unit(seen_pdf, dpi / 200)
             reread(rows, seen_pdf, work_dir / "reread")
         except Exception as exc:  # noqa: BLE001 - the local reading stays

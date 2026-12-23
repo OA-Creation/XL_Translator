@@ -33,7 +33,7 @@ from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 from core.formats.pdf.wrapped_lines import first_word, full, hanging, wrapped_text
 
 from .common import fitz, geo, is_blank, join_words, norm_text, sha256, write_json
-from .form_fields import has_form_fields, only_form_fields, without_form_fields
+from .form_fields import only_form_fields, without_form_fields
 
 Image.MAX_IMAGE_PIXELS = None
 TILE, STEP = 1800, 1560
@@ -1405,24 +1405,27 @@ def read_outlines(page, dpi: float, reader: Callable[..., list[dict]],
 
 def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers: int,
         tesseract: str | None = "tesseract", progress: Callable[[int, int], None] | None = None,
-        reader: Callable[..., list[dict]] | None = None, ocr_dpi: float = OCR_DPI) -> dict:
+        reader: Callable[..., list[dict]] | None = None, ocr_dpi: float = OCR_DPI,
+        form_fields_apart: bool = False) -> dict:
     """Rows for page 1 of ``source``.  Outline lettering is read by ``reader``
     (``reader(gray, progress) -> rows``: the PP-OCR models of the text recognition
     component, Chinese, Japanese and Latin script; see core.pdf_vector.cjk_ocr) when given,
     else by ``tesseract``; with neither only the native text layer is read (outline
     lettering is then counted, not translated).  ``progress(done, total)``
-    follows the OCR tiles."""
+    follows the OCR tiles.  ``form_fields_apart``: the page is read as if it had no form,
+    and what is filled in the form follows as rows marked ``form_field``."""
     out_dir.mkdir(parents=True, exist_ok=True)
     doc = fitz.open(source)
     if len(doc) != 1:
         raise ValueError(f"single-page drawings only (got {len(doc)} pages)")
     page = doc[0]
     form_rows: list[dict] = []
-    if has_form_fields(page):
-        nat = native_rows(without_form_fields(source)[0], dpi)
-        form_rows = native_rows(only_form_fields(source)[0], dpi)
-    else:
-        nat = native_rows(page, dpi)
+    if form_fields_apart:
+        form = only_form_fields(source)
+        form_rows = native_rows(form[0], dpi)
+        doc = without_form_fields(source)
+        page = doc[0]
+    nat = native_rows(page, dpi)
     garbled_native = False
     if nat and (reader is not None or tesseract):
         from .classify import assess_text_layer_health
@@ -1433,7 +1436,7 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
             nat = []
             garbled_native = True
     # OCR raster without the native text layer, so nothing is read twice
-    tmp = without_form_fields(source) if form_rows else fitz.open(source)
+    tmp = without_form_fields(source) if form_fields_apart else fitz.open(source)
     tp = tmp[0]
     if nat:
         keep_text_when_redacting(tp)

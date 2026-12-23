@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -148,3 +149,74 @@ def test_status_message_and_review_list_say_so(tmp_path):
     assert note in pdf_rewrite._compute_confirmed_only_page_stats({"rows": rows}, 1, {})["inplace_message"]
     assert "表单" not in pdf_rewrite._compute_confirmed_only_page_stats(
         {"rows": rows}, 1, {row["key"]: "confirmed"})["inplace_message"]
+
+
+def test_a_page_redrawn_as_a_picture_still_lists_filled_text(tmp_path, monkeypatch):
+    """整页图像翻译把整页重画：表单里的字照常送翻、进「原文 => 译文」清单，也不和原位替换共用读字结果。"""
+    from core.formats.pdf import pdf_page_text_list
+    from core.formats.pdf.pdf_vector import extract
+
+    marks = []
+    real = extract.run
+    monkeypatch.setattr(extract, "run", lambda *args, **kwargs: marks.append(kwargs.get("form_fields_apart", False)) or real(*args, **kwargs))
+    source = _source(tmp_path / "form.pdf")
+    _translate(source, tmp_path / "inplace")
+    page_pdf = pdf_page_text_list.make_page_pdf(tmp_path / "page.pdf", source_pdf=source, page_index=0)
+    rows, _lang = pdf_page_text_list.read_rows(page_pdf, tmp_path / "read", source_pdf=source, page_index=0)
+    assert marks == [True, False]
+    assert not any(row.get("form_field") for row in rows)
+    pairs = pdf_page_text_list.translate_rows(
+        rows, translate=lambda texts, _prompt, **_extra: {t: {**ZH, "Entreprise de charpente": "木构公司"}[t] for t in texts},
+        profile=None, source_lang="fr", target_lang="zh")
+    assert ("Entreprise de charpente", "木构公司") in pairs
+
+
+@pytest.mark.parametrize("unit", [None, "2"])
+def test_the_model_reading_a_scan_does_not_see_filled_text(tmp_path, unit):
+    path = _source(tmp_path / "form.pdf")
+    if unit:
+        with fitz.open(path) as doc:
+            doc.xref_set_key(doc.page_xref(0), "UserUnit", unit)
+            doc.saveIncr()
+    seen = []
+
+    def reader(_gray, _progress=None, **_packs):
+        return [{"origin": "ocr", "source_text": "Nom du client", "display_box": [250, 370, 520, 420],
+                 "display_rotation": 0, "words": None, "ocr_score": 0.99, "source_passes": ["ppocr"]}]
+
+    def reread(_rows, page_pdf, _work):
+        with fitz.open(page_pdf) as doc:
+            pix = doc[0].get_pixmap(clip=fitz.Rect(140, 90, 390, 103) * (float(unit or 1)), colorspace=fitz.csGRAY)
+            seen.append((min(pix.samples), "Entreprise" in doc[0].get_text(), doc[0].rect.width))
+
+    _translate(path, tmp_path / "work", native_only=False, scan_page=True, ocr_reader=reader, reread=reread)
+    assert seen == [(255, False, 595 * float(unit or 1))]
+
+
+@needs_font
+def test_asking_for_one_retranslation_does_not_send_filled_text(tmp_path, monkeypatch):
+    from api.review_edit_service import ReviewEditService
+    from core.review_edit import store
+
+    _translate(_source(tmp_path / "form.pdf"), tmp_path / "work")
+    manifest, report = (json.loads((tmp_path / "work" / name).read_text(encoding="utf-8"))
+                        for name in ("manifest.json", "writeback.json"))
+    rows = pdf_ledger._build_manifest_rows(manifest, report, page_number=1, route="inplace", location="第 1 页", position={})
+    by_source = {row["source"]: row for row in rows}
+    # 只有数字的框不用复核，但也不能改、不能重译
+    number = by_source["125,5"]
+    assert (number["form_field"], number["writable"], number["review"]) == (True, False, False)
+    assert "form_field" not in by_source["Nom du client"]
+
+    ledger = {"flow": "pdf_pages", "surface": "pdf", "target_lang": "zh", "rewritable": True, "pdf_scope": {"editable_pages": 1},
+              "files": [{"key": "f", "name": "form", "rows": rows}]}
+    monkeypatch.setattr(store, "load_ledger", lambda _task: ledger)
+    monkeypatch.setattr(ReviewEditService, "_status", lambda *_args: {"surface": "pdf"})
+    service = ReviewEditService(SimpleNamespace(), None)
+    page = service.page("task")
+    (file,) = page["files"]
+    row = next(item for item in file["rows"] if item["source"] == "Surface de la toiture")
+    context = service.asks._context("task", page, file, row)
+    neighbours = " ".join(text for pair in [*context["before"], *context["after"]] for text in pair)
+    assert "Nom du client" in neighbours and "Note du bureau" in neighbours
+    assert "Entreprise" not in neighbours and "125,5" not in neighbours

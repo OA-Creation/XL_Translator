@@ -263,7 +263,9 @@ def _build_manifest_rows(
             unwritable_code = skip_reason
         elif decision_reason in _UNWRITABLE_REASONS:
             unwritable_code = decision_reason
-        writable = not bool(unwritable_code)
+        # 只有数字的表单框不用复核，但同样写不回去
+        form_field = bool(item.get("form_field"))
+        writable = not (unwritable_code or form_field)
 
         # 收集复核标记与原因（对齐 core/pdf_vector/runner.py:translate_page_inplace）
         reasons: list[str] = []
@@ -328,7 +330,7 @@ def _build_manifest_rows(
         review = bool(kinds)
         reason = "；".join(reasons)
         if not writable and not reason:
-            reason = _UNWRITABLE_REASONS[unwritable_code]
+            reason = _UNWRITABLE_REASONS[unwritable_code or "form_field"]
 
         # 译文与 kept（输出 PDF 中该条是否保留了原文）
         if decision == "review" and decision_reason == "model_missing":
@@ -383,6 +385,7 @@ def _build_manifest_rows(
             "location": location,
             "writable": writable,
             "issue": issue,
+            **({"form_field": True} if form_field else {}),
         })
 
     return ledger_rows

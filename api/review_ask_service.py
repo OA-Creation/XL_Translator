@@ -206,7 +206,8 @@ class ReviewAskService:
         base = engine_dispatcher.get_system_prompt(
             settings, target_lang=target_lang, source_lang=source_lang, page_key=surface
         )
-        rows = list(file.get("rows") or [])
+        # 表单里填的内容不当前后文发给模型
+        rows = [item for item in file.get("rows") or [] if not item.get("form_field") or item["key"] == row["key"]]
         index = next((i for i, item in enumerate(rows) if item["key"] == row["key"]), 0)
 
         def pair(item: Mapping[str, Any]) -> tuple[str, str]:
