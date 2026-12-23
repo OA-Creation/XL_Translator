@@ -1050,6 +1050,54 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.assertEqual(saved_record["result"]["file_results"][0]["status"], PDF_OUTPUT_STATE_COMPLETED)
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_after_a_restart_what_was_not_changed_stays_listed(self) -> None:
+        """重启后改同一页的另一条：表单、没按首选方式翻译这两种说明都还在；表单标了「没问题」才消失。"""
+        filled = "Entreprise de charpente"
+
+        def with_form(path: Path) -> None:
+            _write_pdf(path, [A2, A4], with_text=[True, False], scan=(1,))
+            with fitz.open(path) as doc:
+                widget = fitz.Widget()
+                widget.field_name, widget.field_type = "client", fitz.PDF_WIDGET_TYPE_TEXT
+                widget.rect, widget.field_value = fitz.Rect(60, 700, 330, 720), filled
+                doc[0].add_widget(widget)
+                doc.saveIncr()
+
+        runner, prepared, _source, _out = self._run_mixed_pdf_task(
+            task_id="listed", compressed=False, write_source=with_form)
+        page = prepared.record.pages[0]
+        page.route_review, page.route_note = True, "几种方式都没通过检查，用了问题最少的原位替换"
+        runner._rewrite_finished_report(extra_elapsed_sec=0.0)
+        form = "1 处表单里填的内容没有翻译"
+
+        history_store = TaskHistoryStore(self.app_data_dir / "task_history.json")
+        history_store.upsert({
+            "task_id": "listed", "surface": "pdf", "state": "completed_with_issues", "terminal": True,
+            "result": runner.result_patch(), "logs": [], "updated_at": 1.0,
+        })
+        manager = TranslationTaskManager(history_store=history_store)
+        self.assertIsNone(manager.live_pdf_runner("listed"))
+
+        def state() -> tuple[list[str], str, str]:
+            record = _history_record(history_store, "listed")
+            assert record is not None
+            return ([item["problem"] for item in record["result"]["issues"]],
+                    record["result"]["file_results"][0]["status"], record["state"])
+
+        before = state()[0]
+        self.assertEqual(before, [page.route_note, form])
+        self._edit("listed", "屋面图甲")
+        pdf_rewrite.rewrite("listed", task_manager=manager)
+        self.assertEqual(state(), (before, PDF_OUTPUT_STATE_NEEDS_REVIEW, "completed_with_issues"))
+
+        # 只标「没问题」、不重画页面
+        for source, left in (("Plan de toiture", before), (filled, [page.route_note])):
+            fkey, row = _find_row(store.load_ledger("listed") or {}, source)
+            store.save_edits("listed", {fkey: {row["key"]: store.CONFIRMED}})
+            pdf_rewrite.rewrite("listed", task_manager=manager)
+            self.assertEqual(state()[0], left)
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_detached_rewrite_updates_manifest_file_when_present(self) -> None:
         task_id = "restart-with-manifest"
         _runner, prepared, _source_pdf, _out_dir = self._run_mixed_pdf_task(

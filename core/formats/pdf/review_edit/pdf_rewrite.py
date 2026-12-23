@@ -460,7 +460,7 @@ def _format_inplace_page_message(
     untranslated: int,
     term_review: int,
     review_draft: int,
-    form: int,
+    review_items: list[dict[str, Any]],
     is_screenshot: bool,
 ) -> str:
     if is_screenshot:
@@ -470,10 +470,14 @@ def _format_inplace_page_message(
         if review:
             note += f"，{review} 处认不准保留原文"
         return note
+    busy = sum(1 for item in review_items if item.get("kind") == "busy_background")
+    form = sum(1 for item in review_items if item.get("kind") == "form_field")
     message = (
         f"已替换 {written} 处，数字和编号等 {kept} 处不需要翻译，"
-        f"{review - form} 处认不准保留原文"
+        f"{review - busy - form} 处认不准保留原文"
     )
+    if busy:
+        message += f"；{busy} 处压在图片、印章、手写或色块边上，没有盖住原文，需复核"
     if form:
         message += f"；{form} 处表单里填的内容没有翻译"
     if overflow:
@@ -695,8 +699,8 @@ def _collect_vector_page_feedback(
             }
             if rid in missing:
                 item["kind"] = "untranslated"
-            elif code == "form_field":
-                item["kind"] = "form_field"
+            elif code in {"form_field", "busy_background"}:
+                item["kind"] = code
             if r.get("decision") == "review" and r.get("review_note"):
                 item["detail"] = r["review_note"]
             review_items.append(item)
@@ -763,7 +767,7 @@ def _collect_vector_page_feedback(
         untranslated=inplace_untranslated,
         term_review=term_review_count,
         review_draft=review_draft_count,
-        form=sum(1 for item in review_items if item.get("kind") == "form_field"),
+        review_items=review_items,
         is_screenshot=is_screenshot,
     )
     page_stats = {
@@ -840,6 +844,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
         user_unit = 1.0 if is_screenshot else take_user_unit(page_pdf)
         modernize_manifest(manifest_data, user_unit)
         paint_raster = bool(page_meta.get("paint_raster", is_screenshot))
+        keep_busy = paint_raster and not is_screenshot  # 扫描页：压在印章、照片上的行和任务里一样不盖
         dpi = float(manifest_data.get("dpi", 200))
 
         write_json(manifest_path, manifest_data)
@@ -853,6 +858,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
             fit=fit,
             overflow_policy=overflow_policy,
             paint_raster=paint_raster,
+            keep_busy=keep_busy,
         )
         check = qa.run(page_pdf, out_pdf, manifest_path, report_path, qa_path, ledger_csv, dpi=dpi)
         harmful = _rows_that_removed_graphics(page_pdf, rows, rep, check, dpi)
@@ -875,6 +881,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
                 fit=fit,
                 overflow_policy=overflow_policy,
                 paint_raster=paint_raster,
+                keep_busy=keep_busy,
             )
             check = qa.run(page_pdf, out_pdf, manifest_path, report_path, qa_path, ledger_csv, dpi=dpi)
 
@@ -1196,6 +1203,7 @@ def _compute_confirmed_only_page_stats(
     if page_rows and all(str(row.get("route") or "") == ROUTE_BABELDOC for row in page_rows):
         return {"route": ROUTE_BABELDOC}
     is_screenshot = any(str(row.get("route") or "") == ROUTE_SCREENSHOT for row in page_rows)
+    busy_reason = pdf_ledger._reason_text("busy_background")
     untranslated = 0
     overflow = 0
     term_review = 0
@@ -1217,6 +1225,8 @@ def _compute_confirmed_only_page_stats(
             continue
         issue = row.get("issue") if isinstance(row.get("issue"), Mapping) else {}
         kind = str(issue.get("kind") or "")
+        if kind == "skipped" and row.get("reason") == busy_reason:
+            kind = "busy_background"
         kinds = issue.get("kinds") or [kind]
         for reason_kind in kinds:
             item: dict[str, Any] = {"text": str(row.get("source") or ""), "reason": str(row.get("reason") or "")}
@@ -1253,7 +1263,7 @@ def _compute_confirmed_only_page_stats(
         untranslated=untranslated,
         term_review=term_review,
         review_draft=review_draft,
-        form=sum(1 for item in review_items if item.get("kind") == "form_field"),
+        review_items=review_items,
         is_screenshot=is_screenshot,
     )
     return {
@@ -1577,6 +1587,7 @@ def _build_detached_result_patch(
         PDF_OUTPUT_STATE_NEEDS_REVIEW,
     )
     from core.formats.pdf.pdf_review_positions import page_position as bookmark_page_position
+    from core.formats.pdf.pdf_task_report import inplace_count_problems, is_inplace_count_problem
 
     files_by_key = {
         str(entry.get("key") or ""): entry
@@ -1607,7 +1618,8 @@ def _build_detached_result_patch(
             label = str(item.get("location_label") or "")
             number = str(item.get("page") or ("1" if label == "图片文件" else label.removeprefix("第 ").removesuffix(" 页")))
             if number.isdecimal() and (key, int(number)) in affected_slots and (
-                item.get("kind") == "key_info" or item.get("status") == "原位替换"
+                item.get("kind") == "key_info"
+                or (item.get("status") == "原位替换" and is_inplace_count_problem(item.get("problem")))
             ):
                 continue
             kept_issues.append(dict(item))
@@ -1644,25 +1656,12 @@ def _build_detached_result_patch(
                 if position:
                     issue["position"] = position
                 kept_issues.append(issue)
-            if untranslated > 0:
+            for problem in inplace_count_problems(untranslated, overflow, stats.get("inplace_review_items") or ()):
                 issue: dict[str, Any] = {
                     "file": fname,
                     "location_label": loc,
                     "severity": "needs_review",
-                    "problem": f"{untranslated} 处未获得译文，已保留原文，需复核",
-                    "status": "原位替换",
-                    "source_image_path": source_path,
-                    "translated_image_path": "",
-                }
-                if position:
-                    issue["position"] = position
-                kept_issues.append(issue)
-            if overflow > 0:
-                issue = {
-                    "file": fname,
-                    "location_label": loc,
-                    "severity": "needs_review",
-                    "problem": f"{overflow} 处空间不足，仍写入了译文，需复核",
+                    "problem": problem,
                     "status": "原位替换",
                     "source_image_path": source_path,
                     "translated_image_path": "",

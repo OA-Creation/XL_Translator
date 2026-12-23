@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -471,6 +471,33 @@ def busy_background_count(page: Any) -> int:
 def form_field_count(page: Any) -> int:
     """表单里填的、没有翻译的内容有几处。"""
     return sum(1 for item in page.inplace_review_items if item.get("kind") == "form_field")
+
+
+#: 问题清单里原位替换页的几种「N 处……」，按清单里的先后。任务结束时列清单、软件重启后「更新译文」重算这一页
+#: 都用这一份：只有这里写着的才会重算，清单里别的条目（比如没按首选方式翻译的说明）原样留着。
+_INPLACE_COUNT_PROBLEMS = {
+    "untranslated": "处未获得译文，已保留原文，需复核",
+    "overflow": "处空间不足，仍写入了译文，需复核",
+    "busy_background": "处压在图片、印章、手写或色块边上，保留了原文，需复核",
+    "form_field": "处表单里填的内容没有翻译",
+}
+
+
+def inplace_count_problem(kind: str, count: int) -> str:
+    return f"{count} {_INPLACE_COUNT_PROBLEMS[kind]}"
+
+
+def inplace_count_problems(untranslated: int, overflow: int, review_items: Iterable[Any]) -> list[str]:
+    """一页原位替换的结果该列进问题清单的「N 处……」，一种一条，没有的不列。"""
+    listed = [item.get("kind") for item in review_items if isinstance(item, Mapping)]
+    counts = {"untranslated": untranslated, "overflow": overflow,
+              "busy_background": listed.count("busy_background"), "form_field": listed.count("form_field")}
+    return [inplace_count_problem(kind, count) for kind, count in counts.items() if count > 0]
+
+
+def is_inplace_count_problem(problem: Any) -> bool:
+    count, _, text = str(problem or "").partition(" ")
+    return count.isdecimal() and text in _INPLACE_COUNT_PROBLEMS.values()
 
 
 def record_review_reasons(record: PdfFileRecord) -> list[str]:
@@ -1177,7 +1204,7 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                             "file": file_record.name,
                             "location_label": f"第 {page.page_number} 页",
                             "severity": "needs_review",
-                            "problem": f"{page.inplace_untranslated} 处未获得译文，已保留原文，需复核",
+                            "problem": inplace_count_problem("untranslated", page.inplace_untranslated),
                             "status": "原位替换",
                             "source_image_path": file_record.source_path,
                             "translated_image_path": "",
@@ -1210,13 +1237,10 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                 rows.append((page.route_note, page_route_used(page)))
             if page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}:
                 rows.append((page.inplace_message or "原位替换没成功，输出里是原页", "原位替换没成功"))
-            if page.inplace_overflow:
-                rows.append((f"{page.inplace_overflow} 处空间不足，仍写入了译文，需复核", "原位替换"))
-            if busy_background_count(page):
-                rows.append((f"{busy_background_count(page)} 处压在图片、印章、手写或色块边上，保留了原文，需复核",
-                             "原位替换"))
-            if form_field_count(page) and page.inplace_status == "done":
-                rows.append((f"{form_field_count(page)} 处表单里填的内容没有翻译", "原位替换"))
+            # 未获得译文的上面列过了；这一页没替换成时表单的字和整页一起保留，不单列
+            listed = [item for item in page.inplace_review_items
+                      if item.get("kind") != "form_field" or page.inplace_status == "done"]
+            rows += [(problem, "原位替换") for problem in inplace_count_problems(0, page.inplace_overflow, listed)]
             for problem, status in rows:
                 issues.append(
                     {
