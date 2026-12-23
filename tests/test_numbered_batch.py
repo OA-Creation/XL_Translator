@@ -113,9 +113,54 @@ def test_parse_reads_the_id_map_object_list_and_equal_length_legacy_array():
         parse_numbered('["a"]', ids)  # 旧数组只在条数一致时认
 
 
-def test_parse_drops_extra_ids_keeps_the_first_duplicate_and_treats_empty_as_missing():
-    raw = '{"1": "first", "1": "second", "2": "", "9": "extra"}'
-    assert parse_numbered(raw, ["1", "2"]) == {"1": "first"}
+def test_parse_treats_empty_as_missing_and_ignores_keys_that_are_not_ids():
+    assert parse_numbered('{"1": "first", "2": "", "note": "done", "note": "x"}', ["1", "2"]) == {"1": "first"}
+
+
+# 编号和问的对不上的各种样子：译文可能整批错位，整份不收。
+WRONG_IDS = {
+    "从 0 起": ["0", "1", "2", "3"],
+    "整体偏移一位": ["2", "3", "4", "5"],
+    "偏移很多": ["11", "12", "13", "14"],
+    "从 0 起还漏了一条": ["0", "1", "2"],
+    "多出一条": ["1", "2", "3", "4", "5"],
+    "重复": ["1", "2", "2", "4"],
+    "重复，条数也多": ["1", "2", "3", "3", "4"],
+    "负数": ["-1", "0", "1", "2"],
+    "跳号跳出范围": ["1", "3", "5", "7"],
+}
+
+
+@pytest.mark.parametrize("answer_ids", WRONG_IDS.values(), ids=WRONG_IDS.keys())
+@pytest.mark.parametrize("shape", ["map", "wrapped", "list", "cut"])
+def test_an_answer_whose_ids_do_not_match_is_rejected_whole(answer_ids, shape):
+    asked = ["1", "2", "3", "4"]
+    body = "{" + ", ".join(f'"{key}": "t{n}"' for n, key in enumerate(answer_ids)) + "}"
+    with pytest.raises(NumberedParseError):
+        if shape == "map":
+            parse_numbered(body, asked)
+        elif shape == "wrapped":
+            parse_numbered('{"translations": ' + body + "}", asked)
+        elif shape == "list":
+            parse_numbered(json.dumps([{"id": int(key), "text": "t"} for key in answer_ids]), asked)
+        else:
+            salvage_numbered(body[:-1] + ', "99": "写到一半', asked)
+
+
+def test_shuffled_and_skipped_ids_are_read_by_id():
+    asked = ["1", "2", "3", "4"]
+    assert parse_numbered('{"3": "c", "1": "a", "4": "d", "2": "b"}', asked) == {"1": "a", "2": "b", "3": "c", "4": "d"}
+    assert parse_numbered('{"1": "a", "2": "b", "4": "d"}', asked) == {"1": "a", "2": "b", "4": "d"}
+
+
+def test_the_only_answer_to_a_single_item_is_used_whatever_its_id():
+    assert parse_numbered('{"0": "a"}', ["1"]) == {"1": "a"}
+    assert parse_numbered('{"translations": {"0": "a"}}', ["1"]) == {"1": "a"}
+    assert parse_numbered('[{"id": 0, "text": "a"}]', ["1"]) == {"1": "a"}
+    assert parse_numbered('{"0": ""}', ["1"]) == {}
+    for raw in ('{"0": "a", "1": "b"}', '{"0": "a", "0": "b"}'):
+        with pytest.raises(NumberedParseError):
+            parse_numbered(raw, ["1"])
 
 
 def test_parse_digs_json_out_of_explanations_and_code_fences():
@@ -161,10 +206,72 @@ def test_one_missing_item_is_asked_again_with_its_neighbours_only():
     assert [i["id"] for i in model.calls[1]] == ["2", "3", "4"]  # 缺的第 3 条和它前后两条，带原来的编号
 
 
-def test_an_extra_id_is_dropped_without_a_second_request():
-    model = ScriptedModel(lambda n, items: _answer(items, extra={"99": "?"}))
+def test_an_extra_id_means_the_batch_is_asked_again():
+    # 第 2 条被拆成两条、后面顺延：编号 1–6 都在，只多出一个 7，照编号收会错位。
+    def script(n, items):
+        if n > 1:
+            return None
+        values = [tr(i["text"]) for i in items]
+        values[1:2] = ["半句", "另半句"]
+        return json.dumps({str(k): v for k, v in enumerate(values, 1)}, ensure_ascii=False)
+
+    model = ScriptedModel(script)
     assert model.translate_batch(TEXTS, "en", "S") == {t: tr(t) for t in TEXTS}
-    assert len(model.calls) == 1
+    assert _sent_texts(model) == [TEXTS, TEXTS]
+
+
+@pytest.mark.parametrize("offset", [-1, 1, 10])
+@pytest.mark.parametrize("always", [False, True])
+def test_a_first_answer_with_shifted_ids_never_misplaces_a_translation(offset, always):
+    def script(n, items):
+        if n > 1 and not always:
+            return None
+        return json.dumps({str(int(i["id"]) + offset): tr(i["text"]) for i in items}, ensure_ascii=False)
+
+    model = ScriptedModel(script)
+    stats = TranslationBatchRunStats()
+    result = translate_texts(TEXTS, model, "en", "S", batch_size=10, concurrency=1, stats=stats, review=False)
+    assert result == {t: tr(t) for t in TEXTS}
+    assert not stats.untranslated_sources
+    # 偶然编错：整批再问一次就好；每次都编错：改成一次只问一条。
+    assert _sent_texts(model) == [TEXTS, TEXTS, *([[t] for t in TEXTS] if always else [])]
+
+
+def test_a_rejected_first_answer_counts_as_a_format_failure_even_if_the_second_is_right():
+    from core import numbered_batch
+
+    model = ScriptedModel(lambda n, items: _renumbered(items, start=0) if n == 1 else None)
+    reported: list[str] = []
+    with patch.object(numbered_batch, "report_answer", side_effect=lambda *a, **k: reported.append("answer")), \
+            patch.object(numbered_batch, "report_error", side_effect=lambda exc: reported.append("error")):
+        model.translate_batch(TEXTS, "en", "S")
+    assert reported[0] == "error"
+
+
+def test_asking_every_item_alone_stops_when_a_request_fails():
+    def script(n, items):
+        if n == 5:
+            raise TextTransportError("请求已取消。", kind="cancelled")
+        return json.dumps({str(k): tr(i["text"]) for k, i in enumerate(items)}, ensure_ascii=False)
+
+    model = ScriptedModel(script)
+    with pytest.raises(PartialBatchError) as caught:
+        model.translate_batch(TEXTS, "en", "S")
+    assert len(model.calls) == 5
+    assert caught.value.partial == {t: tr(t) for t in TEXTS[:2]} and caught.value.missing == TEXTS[2:]
+
+
+def test_a_word_batch_with_ids_from_zero_never_misplaces_a_translation():
+    model = ScriptedModel(
+        lambda n, items: json.dumps({str(k): tr(i["text"]) for k, i in enumerate(items)}, ensure_ascii=False)
+    )
+    settings = WordBatchSettings()
+    settings.max_paragraphs_per_batch = 8
+    settings.max_chars_per_batch = 2000
+    result = translate_word_texts(
+        TEXTS, model, "en", "S", settings, concurrency=1, source_lang="zh", stats=WordBatchRunStats()
+    )
+    assert result == {t: tr(t) for t in TEXTS}
 
 
 def test_a_merged_neighbour_is_replaced_by_its_own_translation():
@@ -308,6 +415,19 @@ def test_asking_alone_stops_at_the_first_failed_request_and_keeps_what_came_back
     assert caught.value.missing == [TEXTS[3]]
     assert caught.value.partial == {t: tr(t) for t in TEXTS if t != TEXTS[3]}
     assert getattr(caught.value.__cause__, "kind", "") == "cancelled"
+
+
+@pytest.mark.parametrize("stop_after", [1, 2, 4])
+def test_stopping_a_word_task_ends_the_repeated_requests(stop_after):
+    model = ScriptedModel(lambda n, items: _renumbered(items, start=0))
+    settings = WordBatchSettings()
+    settings.max_paragraphs_per_batch = 8
+    settings.max_chars_per_batch = 2000
+    translate_word_texts(
+        TEXTS, model, "en", "S", settings, concurrency=1, source_lang="zh", stats=WordBatchRunStats(),
+        should_stop=lambda: len(model.calls) >= stop_after,
+    )
+    assert len(model.calls) == stop_after
 
 
 def test_stopping_a_word_task_ends_the_one_by_one_requests():
