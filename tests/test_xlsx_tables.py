@@ -96,7 +96,7 @@ def test_bilingual_header_renames_column_and_formulas(tmp_path: Path) -> None:
 
 def test_duplicate_translations_get_a_number_in_cell_and_column(tmp_path: Path) -> None:
     path = _workbook(tmp_path / "a.xlsx", ("名称", "品名", "Name2"))
-    book, _parts_, _logs = _write(path, {"名称": "Name", "品名": "name"}, output_translation_only=True)
+    book, _, _logs = _write(path, {"名称": "Name", "品名": "name"}, output_translation_only=True)
     assert _columns(book) == ["Name", "name3", "Name2"]
     assert [cell.value for cell in book["清单"][1]] == ["Name", "name3", "Name2"]
     assert book["汇总"]["A1"].value == "=SUM(T1[name3])"
@@ -104,7 +104,7 @@ def test_duplicate_translations_get_a_number_in_cell_and_column(tmp_path: Path) 
 
 def test_header_too_long_for_excel_keeps_source(tmp_path: Path) -> None:
     path = _workbook(tmp_path / "a.xlsx")
-    book, _parts_, logs = _write(path, {"名称": "N" * 260, "数量": "Quantity"})
+    book, _, logs = _write(path, {"名称": "N" * 260, "数量": "Quantity"})
     assert _columns(book)[:2] == ["名称", "数量\nQuantity"]
     assert book["清单"]["A1"].value == "名称"
     assert any("清单!A1 是表格的列标题" in line for line in logs)

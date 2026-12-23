@@ -14,7 +14,7 @@ import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
-from lxml import etree
+from lxml import etree  # pyright: ignore[reportAttributeAccessIssue]
 from openpyxl.utils.cell import range_boundaries
 
 from core.opc_package import OpcPackage, rels_path, resolve_part
