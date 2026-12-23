@@ -19,15 +19,15 @@ from loguru import logger
 from api.task_contracts import TaskConflictError, TaskInputError
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
-from core.review_edit import store, term_diff
+from core.review_edit import store, term_diff, workbook_changes
 from core.review_edit.cleanup import DATA_LOCK, is_clearing
 from core.review_edit.rewrite import (
     RewriteError,
     RewriteOutcome,
     WrittenThenFailedError,
+    current_values,
     drop_confirmed,
     rewrite,
-    show_shared_applied,
     written_then_failed,
 )
 from core.review_edit.surfaces import review_edit_supported
@@ -123,7 +123,6 @@ class ReviewEditService:
             if status is not None and _is_failed_or_cancelled(status) and not _has_valid_output(status, None):
                 raise TaskInputError(_failed_empty_reason(status))
             raise TaskInputError("这次任务没有留下译文记录（可能是旧版本翻译的，或复核数据已清空），请重新翻译后再复核。")
-        show_shared_applied(ledger)
         return ledger
 
     def _ensure_idle(self, task_id: str) -> None:
@@ -182,17 +181,21 @@ class ReviewEditService:
                     pdf_scope["inplace_pages"] = int(raw_scope.get("inplace_pages") or 0)
                 pdf_scope["babeldoc_component_installed"] = babeldoc_installed
         edits = store.load_edits(task_id)
+        written = current_values(ledger, {})
+        shown = current_values(ledger, edits, store.load_edit_order(task_id))
         asks = self.asks.states(task_id)
         files = []
         totals = {"rows": 0, "review": 0, "pending": 0, "applied": 0}
         for entry in ledger.get("files") or []:
             pending = edits.get(str(entry.get("key"))) or {}
+            in_output = written[str(entry.get("key"))]
+            values = shown[str(entry.get("key"))]
             rows = []
             sources = [str(row.get("source") or "") for row in entry.get("rows") or []]
             for index, row in enumerate(entry.get("rows") or []):
                 key = str(row.get("key"))
-                applied = row.get("applied")
-                value = pending.get(key, applied if applied is not None else None)
+                applied = in_output.get(key)
+                value = values.get(key)
                 confirmed = value == CONFIRMED
                 current = row.get("translation") if value is None or confirmed else value
                 kept = current == KEEP_SOURCE or ((value is None or confirmed) and bool(row.get("kept")))
@@ -205,6 +208,9 @@ class ReviewEditService:
                     "kept": kept,
                     "pending": key in pending,
                     "applied": applied is not None,
+                    # 有改过的译文，不论是在哪个文件里改的；``edited_here`` 是在这一行亲手改的。
+                    "edited": value not in (None, CONFIRMED, row.get("translation")),
+                    "edited_here": key in pending or row.get("applied") is not None,
                     "review": review,
                     # 翻译时被标成需复核（写回以后也保留，复核页列表靠它列出这一条）。
                     "flagged": bool(row.get("review")),
@@ -338,14 +344,18 @@ class ReviewEditService:
             raise TaskInputError("找不到这一条，请刷新后重试。")
         edits = store.load_edits(task_id)
         pending = dict(edits.get(file_key) or {})
-        prev_val = pending.get(key, row.get("applied") if row.get("applied") is not None else None)
+        prev_val = current_values(ledger, edits, store.load_edit_order(task_id))[file_key].get(key)
         previous_text = (
             str(row.get("translation") or "")
             if prev_val is None or prev_val == CONFIRMED
             else ("" if prev_val == KEEP_SOURCE else str(prev_val))
         )
-        baseline = row.get("applied") if row.get("applied") is not None else row.get("translation")
+        baseline = current_values(ledger, {})[file_key].get(key, row.get("translation"))
         cleaned = None if value is None else (value if value in (KEEP_SOURCE, CONFIRMED) else str(value).strip())
+        if cleaned == CONFIRMED and (
+            pending.get(key, CONFIRMED) != CONFIRMED or prev_val not in (None, CONFIRMED, row.get("translation"))
+        ):
+            return {"pending": sum(len(item) for item in edits.values())}  # 「没问题」不动译文：改过的句子照旧
         # Word、Excel 同一句在几个文件里只有一个译文：别的文件里有没写回的修改时，改回现在的译文也算一次修改。
         elsewhere = ledger.get("flow") == "task" and any(key in item for name, item in edits.items() if name != file_key)
         if cleaned is None or cleaned == "" or (cleaned == baseline and not elsewhere):
@@ -387,7 +397,7 @@ class ReviewEditService:
                 source=str(row.get("source") or ""),
                 file_path=str(entry.get("path") or ""),
                 files=ledger.get("files") or [],
-                edits=edits,
+                edits=current_values(ledger, edits, store.load_edit_order(task_id)),
                 exclude_file=file_key,
                 exclude_key=key,
                 source_lang=source_lang,
@@ -434,7 +444,7 @@ class ReviewEditService:
         edits = store.load_edits(task_id)
         matches = term_diff.find_task_matches(
             ledger.get("files") or [],
-            edits,
+            current_values(ledger, edits, store.load_edit_order(task_id)),
             old_frag,
             new_frag,
             exclude_file=exclude_file,
@@ -670,11 +680,12 @@ class ReviewEditService:
             sheet.append(list(headers))
             for cell in sheet[1]:
                 cell.font = Font(bold=True)
+        exported: list[tuple[str, str, str, str]] = []
         for file in page["files"]:
             for row in sorted(file["rows"], key=lambda item: (not item["review"], item["order"])):
                 if is_pdf:
                     writable = row.get("writable", True) is not False
-                    edited = "" if not writable else (row["current"] if (row["pending"] or row["applied"]) else "")
+                    edited = "" if not writable else (row["current"] if row["edited_here"] else "")
                     reason = str(row.get("reason") or "")
                     if not writable:
                         if not reason:
@@ -692,11 +703,12 @@ class ReviewEditService:
                         row["count"] or "",
                     ]
                 else:
-                    edited = row["current"] if (row["pending"] or row["applied"]) else ""
+                    edited = row["current"] if row["edited_here"] else ""
                     values = [file["name"], row["source"], row["model"], edited, row["reason"], row["count"] or ""]
                 if row["review"] or row.get("flagged"):
                     review_sheet.append(values)
                 all_sheet.append(values)
+                exported.append((file["key"], row["key"], edited, row["current"] or ""))
                 if row["review"]:
                     for cell in all_sheet[all_sheet.max_row]:
                         cell.fill = fill
@@ -711,6 +723,7 @@ class ReviewEditService:
                 for cell in row[wrap_slice]:
                     cell.alignment = Alignment(wrap_text=True, vertical="top")
             sheet.freeze_panes = freeze
+        workbook_changes.write_record(workbook, exported)
         buffer = io.BytesIO()
         workbook.save(buffer)
         return buffer.getvalue()
@@ -742,6 +755,7 @@ class ReviewEditService:
                     index_map[normalize_loc(str(file_row["key"]))] = file_row
                 loc_indices[str(file["key"])] = index_map
         changes: dict[tuple[str, str], str] = {}
+        compared = workbook_changes.Changes(workbook, store.load_imported(task_id))
         skipped_unwritable = 0
         matched = False
         # 先读「需复核」再读「全部译文」（老版本导出的只有一张表也能读）；同一句以先读到的修改为准。
@@ -778,7 +792,8 @@ class ReviewEditService:
                 if row.get("writable") is False:
                     skipped_unwritable += 1
                     continue
-                if edited == row["current"]:
+                current = str(row["current"] or "").strip()
+                if not compared.is_change(sheet.title, str(file["key"]), str(row["key"]), edited, current):
                     continue
                 changes.setdefault((str(file["key"]), row["key"]), edited)
         if not matched:
@@ -788,6 +803,10 @@ class ReviewEditService:
         for (file_key, row_key), edited in changes.items():
             self.save(task_id, file_key, row_key, edited)
             count += 1
+        if compared.cells:
+            with DATA_LOCK:
+                self._status(task_id)  # 记录可能刚被删掉：不能把目录又建回来
+                store.save_imported(task_id, compared.export_id, compared.cells)
         workbook.close()
         result: dict[str, Any] = {"rows": count}
         if skipped_unwritable:

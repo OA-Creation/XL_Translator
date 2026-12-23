@@ -1318,7 +1318,10 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     let replaced = 0;
     try {
       const client = await options.client();
-      for (const match of hint.otherMatches) {
+      // 提示出来以后这几条可能又改过：按现在的译文重新算，不用当时算好的。
+      const shown = new Set(hint.otherMatches.map((match) => match.id));
+      const matches = findOtherTaskTermMatches(items, hint.oldFrag, hint.newFrag, hint.originItemId);
+      for (const match of matches.filter((entry) => shown.has(entry.id))) {
         try {
           await client.saveReviewEdit(taskId, match.file, match.key, { value: match.after });
           replaced += 1;

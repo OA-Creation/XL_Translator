@@ -111,7 +111,9 @@ def plan_edits(
 
 
 def _put(current: dict[str, str], row_key: str, value: str, model: Any) -> None:
-    if value == model:
+    if value == store.CONFIRMED:
+        current.setdefault(row_key, value)  # 「没问题」不动译文：改过的照旧
+    elif value == model:
         current.pop(row_key, None)  # 改回了模型译文：撤销以前写回的那次修改
     else:
         current[row_key] = value
@@ -125,14 +127,14 @@ def _plan_shared(
 ) -> dict[str, Any]:
     """Word、Excel：同一句在几个文件里只有一个译文，以最后改的那次为准。
 
-    这次改的都比写回过的新；没有先后的（v11.4.2 存的）算最早，彼此按文件顺序。「没问题」没有动译文，不压过真的修改。
+    这次改的都比写回过的新；没有先后的（v11.4.2 存的）算最早，彼此按文件顺序。「没问题」最后放，只补没改过的。
     """
     flat: dict[str, str] = {}
     for current in merged.values():  # 以前的记录里同一句会有几个不同的值：成品里是排在后面的文件的那个
         flat.update(current)
     rank = {item: index for index, item in enumerate(order)}
     pending = [(key, row_key, value) for key in merged for row_key, value in (edits.get(key) or {}).items()]
-    pending.sort(key=lambda item: (item[2] != store.CONFIRMED, rank.get(item[:2], -1)))
+    pending.sort(key=lambda item: (item[2] == store.CONFIRMED, rank.get(item[:2], -1)))
     for key, row_key, value in pending:
         _put(flat, row_key, value, models.get((key, row_key)))
     touched = {key: {*current, *(edits.get(key) or {})} for key, current in merged.items()}
@@ -140,15 +142,32 @@ def _plan_shared(
     return {"task": flat, "by_file": by_file}
 
 
-def show_shared_applied(ledger: dict[str, Any]) -> None:
-    """Word、Excel 写回一句，每个文件里的这一句都跟着变：让各文件的记录都显示成品里现在的译文（只改内存里的）。"""
-    if ledger.get("flow") != "task":
-        return
-    rows = [row for entry in ledger.get("files") or [] for row in entry.get("rows") or []]
-    applied = {row["key"]: row["applied"] for row in rows if row.get("applied") is not None}  # 和 _plan_shared 一样取后面的
-    for row in rows:
-        if row.get("key") in applied:
-            row["applied"] = applied[row["key"]]
+def current_values(
+    ledger: Mapping[str, Any], edits: Mapping[str, Mapping[str, str]], order: Sequence[tuple[str, str]] = ()
+) -> dict[str, dict[str, str]]:
+    """每个文件里动过的句子现在的值（还没写回的算在内），和下次写回的一样：``{文件键: {原文键: 值}}``。
+
+    Word、Excel 的同一句在一个文件里改了，别的文件里也跟着变。改回模型译文的给模型译文，没动过的不列。
+    """
+    planned = plan_edits(ledger, edits, order)
+    touched = {
+        str(entry.get("key")): {
+            *(str(row["key"]) for row in entry.get("rows") or [] if row.get("applied") is not None),
+            *(edits.get(str(entry.get("key"))) or {}),
+        }
+        for entry in ledger.get("files") or []
+    }
+    everywhere = set().union(*touched.values()) if "task" in planned else set()
+    out: dict[str, dict[str, str]] = {}
+    for entry in ledger.get("files") or []:
+        key = str(entry.get("key"))
+        values = planned.get("task", planned["by_file"].get(key) or {})
+        out[key] = {
+            str(row["key"]): values.get(str(row["key"]), str(row.get("translation") or ""))
+            for row in entry.get("rows") or []
+            if str(row["key"]) in (everywhere or touched[key])
+        }
+    return out
 
 
 def _message_payload(message: Any) -> dict[str, Any]:
