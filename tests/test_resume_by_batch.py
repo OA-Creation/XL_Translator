@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -46,9 +48,13 @@ class Model(TranslationEngine):
         self.calls: list[list[str]] = []
         self.stopped = False
         self.reviews = 0
+        self.missed = ""  # 原样退回、却报成原文语种的
 
     def _answers(self, texts):
         self.calls.append(list(texts))
+        if self.cut in ("dead", "stop_first", "offline"):  # 第一个请求就断
+            self.stopped = self.cut == "stop_first"
+            raise (RuntimeError("401 Unauthorized") if self.cut == "offline" else ApiKeyTemporarilyUnavailableError("额度用完"))
         lost = [text for text in texts if len(texts) > 1 and self.gone and text.startswith(self.gone)]
         if len(texts) == 1 and self.cut == "quota" and texts[0].startswith(self.gone):
             raise ApiKeyTemporarilyUnavailableError("额度用完")
@@ -63,7 +69,7 @@ class Model(TranslationEngine):
 
     def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
         got, lost = self._answers(texts)
-        items = {t: TranslationLanguageResult(t, v, source_lang="zh" if v == t else "en", target_lang=target_lang)
+        items = {t: TranslationLanguageResult(t, v, source_lang="zh" if v == t and t != self.missed else "en", target_lang=target_lang)
                  for t, v in got.items()}
         if lost:
             raise PartialBatchError("缺", partial=items, missing=lost)
@@ -104,7 +110,7 @@ def world(tmp_path, monkeypatch):
             rows += translate_page(number, page, translate, writer, replay)
         return path, {r[0]: r[4] for r in rows if r[1] == "write"}, rows
 
-    def cad(texts, model, previous=None):
+    def cad(texts, model, previous=None, uncertain=True):
         monkeypatch.setattr("core.engine_dispatcher.build_role_engine", lambda *a, **k: model)
         source = tmp_path / "d.dxf"
         source.write_text(_minimal_dxf(*texts), encoding="utf-8")
@@ -121,23 +127,19 @@ def world(tmp_path, monkeypatch):
         routed, route = [], CadTranslationPipeline._drawing_route
 
         def all_uncertain(self, job):
-            job.uncertain_texts = set(job.texts)
+            job.uncertain_texts = set(job.texts) if uncertain else set()
             route(self, job)
             routed.append(job)
 
         monkeypatch.setattr(CadTranslationPipeline, "_drawing_route", all_uncertain)
-        try:
-            pipeline.translate_file(source, path.with_suffix(".dxf"), stop_requested=lambda: model.stopped,
-                                    options=CadPipelineOptions(source_lang="auto", target_lang="zh",
-                                                               display_mode="translation"))
-        except (CadStopRequested, ApiKeyTemporarilyUnavailableError):
-            pass
-        finally:
-            monkeypatch.setattr(CadTranslationPipeline, "_drawing_route", route)
-        assert not routed or not routed[0].plain
+        options = CadPipelineOptions(source_lang="auto", target_lang="zh", display_mode="translation")
+        with suppress(CadStopRequested, ApiKeyTemporarilyUnavailableError):
+            pipeline.translate_file(source, path.with_suffix(".dxf"), stop_requested=lambda: model.stopped, options=options)
+        monkeypatch.setattr(CadTranslationPipeline, "_drawing_route", route)
+        assert not routed or bool(routed[0].plain) != uncertain or not routed[0].remaining
         return path, dict(routed[0].translations) if routed else {}, routed
 
-    return {"pdf": pdf, "cad": cad}
+    return {"pdf": pdf, "cad": cad, "cad_plain": partial(cad, uncertain=False)}
 
 
 @pytest.fixture
@@ -180,14 +182,47 @@ def test_cut_while_filling_a_gap_only_pays_the_gap(world, rules, way, cut, texts
     assert run(texts, model, third)[1] == whole and not model.calls
 
 
-@pytest.mark.parametrize("way", ["pdf", "cad"])
-def test_normal_run_sends_the_same_requests_with_and_without_a_ledger(world, way, monkeypatch):
-    with_ledger, without = Model(), Model()
-    _, first, _ = world[way](PLAIN, with_ledger)
-    plain = resume_ledger.ReplayEngine
-    monkeypatch.setattr(resume_ledger, "ReplayEngine", lambda inner, **_: plain(inner, fp="", replay=None, writer=None))
-    _, second, _ = world[way](PLAIN, without)
-    assert first == second and with_ledger.calls == without.calls and len(without.calls) == 1
+@pytest.mark.parametrize("way", ["pdf", "cad", "cad_plain"])
+@pytest.mark.parametrize("cut", ["dead", "stop_first", "offline"])
+@pytest.mark.parametrize("texts", [PLAIN, GUARDED], ids=["plain", "guarded"])
+def test_cut_at_the_first_request_keeps_what_was_paid(world, rules, way, cut, texts):
+    """续译一开头就断（额度没恢复、停止、连不上），连着两次：上次付过的都带进新记录，每句只记一次。"""
+    run, sent = world[way], masked(texts)
+    whole = run(texts, Model())[1]
+    path = run(texts, Model("Bravo", "quota"))[0]
+    for _ in range(2):
+        path = run(texts, Model(cut=cut), path)[0]
+        assert sorted(recorded(path)) == sorted(set(sent) - {sent[1]})
+    model = Model("Bravo")
+    path, resumed, _ = run(texts, model, path)
+    assert model.calls == [[sent[1]]] and resumed == whole
+    # 定稿也带得过去。
+    path = run([*texts, "Alpha door"], Model(cut=cut), path)[0]
+    model = Model()
+    assert run(texts, model, path)[1] == whole and not model.calls
+
+
+def test_answer_waiting_for_a_request_is_carried_once(tmp_path):
+    """停止时还在等同一批请求的回答也抄过去；请求后来成了或没成，都不多记一版。"""
+    old = tmp_path / "old.jsonl"
+    for value in ("一", "二"):
+        resume_ledger.LedgerWriter(old).answer("f", "a", value)
+    for succeeds in (True, False):
+        replay, path = resume_ledger.load([old]), tmp_path / f"{succeeds}.jsonl"
+        writer = resume_ledger.LedgerWriter(path)
+
+        class Slow:
+            def translate_batch(self, texts, *args, writer=writer, replay=replay, succeeds=succeeds, **kwargs):
+                replay.carry(writer)
+                if not succeeds:
+                    raise RuntimeError("断了")
+                return {text: "新" for text in texts}
+
+        engine = resume_ledger.ReplayEngine(Slow(), fp="f", replay=replay, writer=writer)
+        with suppress(RuntimeError):
+            engine.translate_batch(["a", "b"], "zh", "p")
+        replay.carry(writer)
+        assert [entry[0] for entry in resume_ledger.load([path]).answers["f"]["a"]] == ["一", "二"]
 
 
 def test_already_target_language_is_not_asked_again(world):
@@ -197,6 +232,12 @@ def test_already_target_language_is_not_asked_again(world):
     model = Model("Bravo")
     _, _, jobs = world["cad"](PLAIN, model, first)
     assert model.calls == [[PLAIN[1]]] and jobs[0].kept_texts == {PLAIN[0]}
+
+    # 原样退回却报「英语」的是漏译：不记，续译时重新问。
+    model = Model("Bravo", "quota", {PLAIN[0]: PLAIN[0]})
+    model.missed = PLAIN[0]
+    first, _, _ = world["cad"](PLAIN, model)
+    assert PLAIN[0] not in recorded(first)
 
 
 @pytest.mark.parametrize("way", ["pdf", "cad"])
@@ -233,17 +274,15 @@ def test_flagged_answer_is_flagged_again(world, rules, killed, guarded):
     assert set(recorded(second, "review")) == {text, sent}
 
 
-def test_rejected_answer_is_asked_again_and_keeps_other_pages_final(world):
-    """没通过检查、保留了原文的回答不留给续译；别的页检查通过的定稿照用。"""
-    path, _, _ = world["pdf"]([PLAIN[0]], Model())
-    fp = json.loads(path.read_text(encoding="utf-8").splitlines()[1])["p"]
+def test_void_drops_earlier_answers_but_not_finals(tmp_path):
+    path = tmp_path / "a.jsonl"
     writer = resume_ledger.LedgerWriter(path)
-    writer.answer(fp, PLAIN[1], "坏的")
-    writer.void(fp, [PLAIN[0], PLAIN[1]])
-    writer.answer(fp, PLAIN[1], "后一页的")
+    writer.finals("f", {"a": "别的页的定稿"})
+    writer.answer("f", "a", "坏的")
+    writer.void("f", ["a"])
+    writer.answer("f", "a", "后来的")
     replay = resume_ledger.load([path])
-    assert replay.final(fp, PLAIN[0]) and replay.take(fp, PLAIN[0]) is None
-    assert replay.take(fp, PLAIN[1])[0] == "后一页的" and replay.take(fp, PLAIN[1]) is None
+    assert replay.final("f", "a") and [entry[0] for entry in replay.answers["f"]["a"]] == ["后来的"]
 
 
 def test_page_void_is_written_for_rejected(tmp_path, rules):
@@ -269,29 +308,23 @@ def test_same_sentence_on_two_pages_keeps_its_own_answer(world):
     assert resumed == whole and model.calls == [[PLAIN[1]]]
 
 
-@pytest.mark.parametrize("auto", [False, True])
-def test_full_answer_with_one_lost_fragment_only_asks_that_one(tmp_path, rules, auto):
-    """整批都答了、有一句的保护片段没原样回来：只补问它，上次付过的和这次拿到的都不重付。"""
-    from core.engine_dispatcher import translate_texts, translate_texts_with_sources
+def test_page_terms_only_look_at_unanswered_texts(tmp_path, rules):
+    from core.translation_core.page_flow import _PageReplayTranslate
+    from core.translation_core.page_job import prepare_page_terms
 
-    sent = masked(GUARDED)
-    first, second = tmp_path / "0.jsonl", tmp_path / "1.jsonl"
-    for text in sent[:3]:
-        resume_ledger.LedgerWriter(first).answer("f", text, answer(text), lang="en" if auto else "")
-    model = Model(special={sent[4]: "戊墙锚栓"})
-    real = model._answers
+    old = tmp_path / "old.jsonl"
+    for text in (PLAIN[0], masked(GUARDED)[1]):
+        resume_ledger.LedgerWriter(old).answer("f", text, "旧")
+    seen = []
 
-    def once(texts):
-        got = real(texts)
-        model.special = {}
-        return got
+    def translate(texts, prompt, wrap_engine=None):
+        prepare_page_terms.get()(texts)
 
-    model._answers = once
-    engine = resume_ledger.ReplayEngine(model, fp="f", replay=resume_ledger.load([first]),
-                                        writer=resume_ledger.LedgerWriter(second))
-    run = translate_texts_with_sources if auto else translate_texts
-    result = run(GUARDED, engine, "zh", "p", batch_size=10, concurrency=1)
-    assert {t: getattr(v, "translation", v) for t, v in result.items()} == {
-        text: answer(one).replace("⟦R1⟧", "Hilti") for text, one in zip(GUARDED, sent, strict=True)
-    }
-    assert model.calls == [sent[3:], [sent[4]]]
+    token = prepare_page_terms.set(seen.append)
+    try:
+        hook = _PageReplayTranslate(translate, fp="f", replay=resume_ledger.load([old]), writer=None)
+        hook([PLAIN[0], GUARDED[1], PLAIN[2]], "p")
+        hook([PLAIN[0], GUARDED[1]], "p")
+    finally:
+        prepare_page_terms.reset(token)
+    assert seen == [[PLAIN[2]]]

@@ -79,10 +79,26 @@ class _PageReplayTranslate:
         self._engines.append(wrapped)
         return wrapped
 
+    def _stopped(self) -> bool:
+        return self._should_stop is not None and self._should_stop()
+
+    def _terms_for_unanswered(self, prepare: Any) -> Any:
+        """按页定词只看真正送出的文字：上次已有回答的不算。"""
+        replay = self._replay
+        if prepare is None or replay is None:
+            return prepare
+
+        def unanswered(texts: list[str], *args: Any) -> None:
+            left = [text for text in texts if not any(replay.has_answer(self._fp, form) for form in _sent_forms([text]))]
+            if left:
+                prepare(left, *args)
+
+        return unanswered
+
     def _hold_reviewed(self, raw: Any) -> None:
         if self._writer is None:
             return
-        stopped = self._should_stop is not None and self._should_stop()
+        stopped = self._stopped()
         # 停止后交回的长度异常译文可能还没复查过，也没有标记：续译时一样重新问、照常复查。
         unreviewed = [t for t, value in dict(raw).items() if stopped and length_anomaly(t, value)]
         flagged = [*(getattr(raw, "drafts", None) or {}), *(getattr(raw, "review_accepted", None) or {}), *unreviewed]
@@ -92,11 +108,20 @@ class _PageReplayTranslate:
         from core.text_translation_service import TranslationResults
 
         if self._by_batch:
-            raw = self._inner(texts, system_prompt, wrap_engine=self._wrap_engine, **extra)
+            token = prepare_page_terms.set(self._terms_for_unanswered(prepare_page_terms.get()))
+            try:
+                raw = self._inner(texts, system_prompt, wrap_engine=self._wrap_engine, **extra)
+            except BaseException:
+                if self._replay is not None:
+                    self._replay.cut = True  # 外面会接住这个错，把这一页当没译出
+                raise
+            finally:
+                prepare_page_terms.reset(token)
             if raw is None:  # 整批都没通过检查时是空的，但带着原因，不能用 ``or {}``
                 raw = {}
             self._hold_reviewed(raw)
-            if self._writer is not None:
+            # 停止时可能只是没来得及复查：回答留着，续译时交回并补上复查。
+            if self._writer is not None and not self._stopped():
                 self._writer.void(self._fp, _sent_forms(getattr(raw, "rejected", None) or {}))
             return raw
 
@@ -232,6 +257,12 @@ class PageCoreFlow:
         )
 
     def translate(self, job: PageJob) -> None:
+        with resume_ledger.carry_if_cut(
+            job.resume_writer, job.resume_replay, getattr(job.translate, "should_stop", None)
+        ):
+            self._translate(job)
+
+    def _translate(self, job: PageJob) -> None:
         """记忆库 + 模型翻译 + 收下 + 修复 + 存记忆库，结果写在 ``job.to_model`` 的每一行上。"""
         sheet = self.sheet(job)
         replay_wrapper: _PageReplayTranslate | None = None
@@ -274,7 +305,7 @@ class PageCoreFlow:
                 if file_label:
                     job.resume_writer.file(file_label, len(inputs))
 
-            if job.resume_writer is not None and job.resume_replay is not None:
+            if job.resume_writer is not None and job.resume_replay is not None and job.resume_replay.held:
                 # 上次带过复查标记的句子接着记下：这次又中断时，下一次照样知道要重新问。
                 job.resume_writer.hold(fp, [text for text in _sent_forms(inputs) if (fp, text) in job.resume_replay.held])
 

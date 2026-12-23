@@ -105,9 +105,14 @@ class DrawingCoreFlow:
 
     def translate(self, job: DrawingJob) -> None:
         shell = job.shell
-        sheet = self.sheet(job)
         writer = self.resume_writer or getattr(shell, "_resume_writer", None)
         replay = self.resume_replay or getattr(shell, "_resume_replay", None)
+        with resume_ledger.carry_if_cut(writer, replay, getattr(shell, "stop_requested", None)):
+            self._translate(job, writer, replay)
+
+    def _translate(self, job: DrawingJob, writer: Any, replay: Any) -> None:
+        shell = job.shell
+        sheet = self.sheet(job)
         shell._drawing_profile(job)  # S6
         shell._drawing_memory(job)  # S7
         shell._drawing_glossary(job)  # S8
