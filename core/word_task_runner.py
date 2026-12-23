@@ -49,7 +49,8 @@ from core.output_metadata import (
     metadata_parameters,
     write_translation_metadata,
 )
-from core.coverage_arbitration import RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import ARBITRATION_ISSUE, RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import settle_rewritten_units  # noqa: F401 - text_runner_shared 从这里取
 from core.coverage_review import arbitrate_coverage_units
 from core.translation_coverage import format_ignored_coverage_report  # noqa: F401
 from core.word_coverage import (
@@ -583,11 +584,14 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         file_identity: str,
         quality_issues: list[dict],
         review_marks: dict[str, str],
+        resumed: bool = False,
     ) -> None:
         """复核「这一段中文的下一段真的是它的译文吗」，判错的打回去重新翻译。
 
         判定与模型接线都在 :mod:`core.coverage_review`，Excel 走同一份；这里只负责
         把结论翻译成 Word 报告里的条目和底色。
+
+        ``resumed``：用的是上次的双语底稿、这次也写双语；只有这时才认上次的定稿、不重复写一样的译文。
         """
         # 归修订那一路的位置（「修订一起翻译」）不复核：判错了常规补译也不会去补它。
         outcome = arbitrate_coverage_units(
@@ -602,6 +606,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             log=self._log,
             stop_event=self._stop_event,
             scheduler_label="Word 补译复核",
+            previous_finals=(lambda: self._previous_finals("word", target_lang)) if resumed else None,
         )
         if outcome is None:
             return
@@ -651,6 +656,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     "severity": "needs_review" if judged else "resolved",
                 }
             )
+            if resumed:
+                unit.data[ARBITRATION_ISSUE] = quality_issues[-1]
 
     def _split_header_channel_lines(
         self,
@@ -1323,6 +1330,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
             t_phase3 = datetime.now()
             source_root = self._source_root if self._source_root else self._files[0].path.parent
+            self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
             reserved_output_paths: set[Path] = set()
             for index, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步不发 API、只是把已经算好的
@@ -2811,7 +2819,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 # 外壳里的字以前没翻到，从成品上又看不出来，不能拿来当底稿。
                 self._log(
                     "WARNING",
-                    f"继续上次翻译：{file_item.name} 上次的结果是旧版本翻译的，原文里有智能标记等标签，"
+                    f"继续上次翻译：{file_item.name} 上次的结果是旧版本翻译的，原文里有智能标记、内容控件等标签，"
                     "标签里的字（常见的是日期、尺寸、地名）当时没有翻译，译文可能缺字。"
                     "本次将完整翻译（已翻译的内容将尽量直接从记忆库调用）。",
                 )
@@ -2919,10 +2927,11 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     if shared_doc is not None
                     else detect_hidden_word_content(process_path)
                 )
+            if self._translate_headers_footers:
+                hidden_content = hidden_content.with_headers()
             if hidden_content.found:
-                # 真正还读不到的只剩行内内容控件（日期、勾选框）：文字挂在 w:r 上、和正文
-                # 混在同一段里，本版当不成独立段落翻译。块级内容控件和未接受的修订已经
-                # 纳入翻译（见 core/word_revisions.py），不再从这里报警。
+                # 真正没翻的只剩还显示着提示文字的、整段绑定文档属性的内容控件，和带注音的字。其余内容控件和
+                # 未接受的修订已经纳入翻译（见 core/word_revisions.py），不再从这里报警。
                 self._log(
                     "WARN",
                     (
@@ -2942,7 +2951,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         "snippet": "",
                         "problem": f"存在无法读取的内容（{hidden_content.describe()}）",
                         "status": (
-                            "这些内容位于行内内容控件里，"
+                            "这些内容位于内容控件或注音里，"
                             "未参与翻译，输出文档中保持原文。"
                         ),
                         "severity": "needs_review",
@@ -3034,6 +3043,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                     quality_issues=quality_issues,
                     review_marks=review_marks,
+                    resumed=(
+                        resumed_path is not None
+                        and not self._settings.word_output.output_translation_only
+                    ),
                 )
                 coverage_plans.append(coverage_plan)
                 _remember_coverage_unit_locations(

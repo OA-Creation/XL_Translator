@@ -112,7 +112,7 @@ def join_wrapped_line_breaks_in_file(path) -> int:
     doc = unwrap_wrapper_tags(Document(str(path)))
     joined = join_wrapped_line_breaks(doc)
     if joined:
-        save_document(doc, path)
+        save_document(doc, path, source_edited=True)
     return joined
 
 
