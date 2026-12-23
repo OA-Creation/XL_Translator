@@ -114,7 +114,7 @@ def test_parse_reads_the_id_map_object_list_and_equal_length_legacy_array():
 
 
 def test_parse_treats_empty_as_missing_and_ignores_keys_that_are_not_ids():
-    assert parse_numbered('{"1": "first", "2": "", "note": "done"}', ["1", "2"]) == {"1": "first"}
+    assert parse_numbered('{"1": "first", "2": "", "note": "done", "note": "x"}', ["1", "2"]) == {"1": "first"}
 
 
 # 编号和问的对不上的各种样子：译文可能整批错位，整份不收。
@@ -235,6 +235,17 @@ def test_a_first_answer_with_shifted_ids_never_misplaces_a_translation(offset, a
     assert not stats.untranslated_sources
     # 偶然编错：整批再问一次就好；每次都编错：改成一次只问一条。
     assert _sent_texts(model) == [TEXTS, TEXTS, *([[t] for t in TEXTS] if always else [])]
+
+
+def test_a_rejected_first_answer_counts_as_a_format_failure_even_if_the_second_is_right():
+    from core import numbered_batch
+
+    model = ScriptedModel(lambda n, items: _renumbered(items, start=0) if n == 1 else None)
+    reported: list[str] = []
+    with patch.object(numbered_batch, "report_answer", side_effect=lambda *a, **k: reported.append("answer")), \
+            patch.object(numbered_batch, "report_error", side_effect=lambda exc: reported.append("error")):
+        model.translate_batch(TEXTS, "en", "S")
+    assert reported[0] == "error"
 
 
 def test_asking_every_item_alone_stops_when_a_request_fails():

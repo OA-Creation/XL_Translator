@@ -100,7 +100,7 @@ class _IdMismatch(NumberedParseError):
 
 
 class _Pairs(dict[str, Any]):
-    """读出来的 JSON 对象：同一个键取第一次；``repeated`` 记着有没有重复的键。"""
+    """读出来的 JSON 对象：同一个键取第一次；``repeated`` 记着有没有重复的编号。"""
 
     repeated = False
 
@@ -109,7 +109,7 @@ def _first_wins(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     out = _Pairs()
     for key, value in pairs:
         if key in out:
-            out.repeated = True
+            out.repeated = out.repeated or bool(_numbers([key]))
         else:
             out[key] = value
     return out
@@ -399,13 +399,13 @@ def translate_numbered(
     try:
         try:
             found, cut = request(every)
-        except _IdMismatch:
+        except _IdMismatch as exc:
+            report_error(exc)  # 批大小看的是第一次回答，后面再报的不算
             should_stop = _STOP_BETWEEN.get()
             if should_stop is not None and should_stop():
                 raise
             found, cut = request(every)  # 多半是偶然编错，再问一次比逐条问省
     except _IdMismatch as exc:
-        report_error(exc)
         found, error = one_by_one(every) if len(every) > 1 else ({}, None)
         if not found:
             raise error or exc
