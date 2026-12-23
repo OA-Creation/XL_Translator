@@ -17,7 +17,7 @@ import os
 import shutil
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from pathlib import Path
@@ -87,30 +87,87 @@ def check_files(ledger: Mapping[str, Any]) -> None:
             raise RewriteError(f"「{output.name}」正在 Word / Excel 里打开着，请先关掉它再写回。")
 
 
-def plan_edits(ledger: Mapping[str, Any], edits: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
-    """记录里已写回过的修改 + 这次的修改，按核心的原文键排好（见 ``Plan``）。"""
+def plan_edits(
+    ledger: Mapping[str, Any], edits: Mapping[str, Mapping[str, str]], order: Sequence[tuple[str, str]] = ()
+) -> dict[str, Any]:
+    """记录里已写回过的修改 + 这次的修改，按核心的原文键排好（见 ``Plan``）。
+
+    ``order`` 是这次的修改的先后（``store.load_edit_order``）。
+    """
     merged: dict[str, dict[str, str]] = {}
+    models: dict[tuple[str, str], Any] = {}
     for entry in ledger.get("files") or []:
         key = str(entry.get("key"))
-        current = {
-            str(row["key"]): str(row["applied"])
-            for row in entry.get("rows") or []
-            if row.get("applied") is not None
-        }
-        for row_key, value in (edits.get(key) or {}).items():
-            original = next((row for row in entry.get("rows") or [] if row.get("key") == row_key), None)
-            if original is not None and value == original.get("translation"):
-                current.pop(row_key, None)  # 改回了模型译文：撤销以前写回的那次修改
-            else:
-                current[row_key] = value
-        merged[key] = current
+        rows = entry.get("rows") or []
+        models.update({(key, str(row["key"])): row.get("translation") for row in rows})
+        merged[key] = {str(row["key"]): str(row["applied"]) for row in rows if row.get("applied") is not None}
     if ledger.get("flow") == "task":
-        flat: dict[str, str] = {}
-        for value in merged.values():
-            flat.update(value)
-        return {"task": flat, "by_file": merged}
+        return _plan_shared(merged, models, edits, order)
+    for key, current in merged.items():
+        for row_key, value in (edits.get(key) or {}).items():
+            _put(current, row_key, value, models.get((key, row_key)))
     paths = {str(entry.get("key")): str(entry.get("path")) for entry in ledger.get("files") or []}
     return {"files": {paths[key]: value for key, value in merged.items() if key in paths}, "by_file": merged}
+
+
+def _put(current: dict[str, str], row_key: str, value: str, model: Any) -> None:
+    if value == store.CONFIRMED:
+        current.setdefault(row_key, value)  # 「没问题」不动译文：改过的照旧
+    elif value == model:
+        current.pop(row_key, None)  # 改回了模型译文：撤销以前写回的那次修改
+    else:
+        current[row_key] = value
+
+
+def _plan_shared(
+    merged: Mapping[str, dict[str, str]],
+    models: Mapping[tuple[str, str], Any],
+    edits: Mapping[str, Mapping[str, str]],
+    order: Sequence[tuple[str, str]],
+) -> dict[str, Any]:
+    """Word、Excel：同一句在几个文件里只有一个译文，以最后改的那次为准。
+
+    这次改的都比写回过的新；没有先后的（v11.4.2 存的）算最早，彼此按文件顺序。「没问题」最后放，只补没改过的。
+    """
+    flat: dict[str, str] = {}
+    for current in merged.values():  # 以前的记录里同一句会有几个不同的值：成品里是排在后面的文件的那个
+        flat.update(current)
+    rank = {item: index for index, item in enumerate(order)}
+    pending = [(key, row_key, value) for key in merged for row_key, value in (edits.get(key) or {}).items()]
+    pending.sort(key=lambda item: (item[2] == store.CONFIRMED, rank.get(item[:2], -1)))
+    for key, row_key, value in pending:
+        _put(flat, row_key, value, models.get((key, row_key)))
+    touched = {key: {*current, *(edits.get(key) or {})} for key, current in merged.items()}
+    by_file = {key: {row_key: flat[row_key] for row_key in keys if row_key in flat} for key, keys in touched.items()}
+    return {"task": flat, "by_file": by_file}
+
+
+def current_values(
+    ledger: Mapping[str, Any], edits: Mapping[str, Mapping[str, str]], order: Sequence[tuple[str, str]] = ()
+) -> dict[str, dict[str, str]]:
+    """每个文件里动过的句子现在的值（还没写回的算在内），和下次写回的一样：``{文件键: {原文键: 值}}``。
+
+    Word、Excel 的同一句在一个文件里改了，别的文件里也跟着变。改回模型译文的给模型译文，没动过的不列。
+    """
+    planned = plan_edits(ledger, edits, order)
+    touched = {
+        str(entry.get("key")): {
+            *(str(row["key"]) for row in entry.get("rows") or [] if row.get("applied") is not None),
+            *(edits.get(str(entry.get("key"))) or {}),
+        }
+        for entry in ledger.get("files") or []
+    }
+    everywhere = set().union(*touched.values()) if "task" in planned else set()
+    out: dict[str, dict[str, str]] = {}
+    for entry in ledger.get("files") or []:
+        key = str(entry.get("key"))
+        values = planned.get("task", planned["by_file"].get(key) or {})
+        out[key] = {
+            str(row["key"]): values.get(str(row["key"]), str(row.get("translation") or ""))
+            for row in entry.get("rows") or []
+            if str(row["key"]) in (everywhere or touched[key])
+        }
+    return out
 
 
 def _message_payload(message: Any) -> dict[str, Any]:
@@ -178,7 +235,7 @@ def rewrite(
         raise RewriteError("这次任务没有留下可以写回的译文记录，请重新翻译后再改。")
     check_files(ledger)
     edits = store.load_edits(task_id)
-    planned = plan_edits(ledger, edits)
+    planned = plan_edits(ledger, edits, store.load_edit_order(task_id))
     plan = Plan(replay, planned, task_result)
     written: list[str] = []
     try:
