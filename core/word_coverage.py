@@ -78,6 +78,7 @@ from core.word_document import (
     existing_translation_labels,
     find_word_front_matter_boundary,
 )
+from core.markup_wrappers import save_document, unwrap_wrapper_tags
 
 # "未请求前置内容保护"时的占位边界：found 恒为 False，因此下面的分类逻辑天然
 # 不会保护任何段落或表格——不需要另外一个 if protect_front_matter 分支。
@@ -144,7 +145,7 @@ def build_word_coverage_plan(
     ``source_units``——否则这些位置的原文会被常规补译再送一次，译文却用不上（#285）。
     """
     source_path = Path(path)
-    doc = Document(str(source_path))
+    doc = unwrap_wrapper_tags(Document(str(source_path)))
     front_matter = (
         find_word_front_matter_boundary(doc)
         if protect_front_matter
@@ -365,7 +366,7 @@ def write_untranslated_docx(
     shutil.copy2(source_path, out_path)
     _ensure_owner_writable(out_path)
 
-    doc = Document(str(out_path))
+    doc = unwrap_wrapper_tags(Document(str(out_path)))
     body_paragraphs = list(doc.paragraphs)
     table_cells = [
         cell
@@ -521,7 +522,7 @@ def write_untranslated_docx(
 
     apply_east_asian_language(doc, target_lang)
     renumber_duplicate_revision_ids(doc)
-    doc.save(str(out_path))
+    save_document(doc, out_path)
     from core.word_charts import write_charts_after_save
 
     write_charts_after_save(
@@ -581,7 +582,7 @@ def apply_coverage_review_marks(
     highlight_policy = _normalize_existing_highlight_policy(existing_highlight_policy)
     own_highlights = _review_mark_highlight_values(color_map)
 
-    doc = Document(str(output_path))
+    doc = unwrap_wrapper_tags(Document(str(output_path)))
     body_paragraphs = list(doc.paragraphs)
     table_cells = [
         cell
@@ -633,7 +634,7 @@ def apply_coverage_review_marks(
     if marked:
         with tempfile.TemporaryDirectory(prefix=".word-staging-", dir=output_path.parent) as stage_dir:
             staged_path = Path(stage_dir) / output_path.name
-            doc.save(str(staged_path))
+            save_document(doc, staged_path)
             Document(str(staged_path))
             os.replace(staged_path, output_path)
     return marked

@@ -376,6 +376,8 @@ class ReviewAskService:
             for row in ask_terms.similar_rows(
                 rows, request=request, skip_key="\u0000", translation_of=lambda r: "" if r.get("kept") else r.get("current")
             ):
+                if row.get("edited"):
+                    continue  # 用户改过的，不论改在哪个文件里、有没有写回
                 if str(row["key"]) in (edits.get(str(file["key"])) or {}) and row.get("pending"):
                     continue  # 用户自己改过的不再列
                 found.append([str(file["key"]), str(row["key"])])
@@ -644,9 +646,15 @@ class ReviewAskService:
         if batch.get("state") != READY:
             raise TaskInputError("一起改的结果还没回来，请稍后。")
         wanted = {ask_id(str(c.get("file")), str(c.get("key"))) for c in chosen}
+        # 模型回来以后用户又改过的（Word、Excel 包括在别的文件里改的）以用户的为准，不采用。
+        now = {
+            ask_id(str(f["key"]), str(r["key"])): "" if r.get("kept") else str(r["current"])
+            for f in self._edit.page(task_id)["files"] for r in f.get("rows") or []
+        }
         count = 0
         for result in batch.get("items") or []:
-            if ask_id(result["file"], result["key"]) in wanted:
+            ref = ask_id(result["file"], result["key"])
+            if ref in wanted and now.get(ref) == result.get("current"):
                 self._edit.save(task_id, result["file"], result["key"], result["translation"])
                 count += 1
         with self._lock:
