@@ -142,9 +142,9 @@ from core.parse_cache import task_scope
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.output_guard import DeliveredOutputs, replace_output
 from core.formats.pdf import pdf_component
-from core.formats.pdf.pdf_annot_overlay import AnnotationGaps, drawn_pages
+from core.formats.pdf.pdf_annot_overlay import NAVIGATION_FAILED_NOTE, AnnotationGaps, drawn_pages
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
-from core.formats.pdf.pdf_navigation import FAILED_NOTE, Placement, carry, segment_placements
+from core.formats.pdf.pdf_navigation import Placement, carry, segment_placements
 from core.formats.pdf.pdf_layers import (
     OLD_LAYERS_WARNING,
     has_layers,
@@ -5436,7 +5436,7 @@ class PdfImageTranslationRunner(
                     info = done_segments[segment]
                     placements += segment_placements(int(info["first_page"]), int(info["last_page"]), start, count)
                 if not carry(temp_pdf, [(marked, placements)]) and not compressed:
-                    self._log("WARN", f"[{record.name}] {FAILED_NOTE}")
+                    self._log("WARN", f"[{record.name}] {NAVIGATION_FAILED_NOTE}")
                 image_review_info: dict[str, Any] | None = None
                 page_reviews = self._record_page_reviews_for_output(record)
                 if page_reviews:

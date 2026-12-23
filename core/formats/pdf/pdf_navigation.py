@@ -21,7 +21,6 @@ from loguru import logger
 
 from core.formats.pdf.pdf_component import require_fitz
 
-FAILED_NOTE = "原文的书签和链接没能带过来（没装「PDF 处理组件」时带不了），译文内容不受影响。"
 _WHOLE = (0.0, 0.0, 1.0, 1.0)
 _MAX_DEPTH = 50
 _Point = tuple[float, float]

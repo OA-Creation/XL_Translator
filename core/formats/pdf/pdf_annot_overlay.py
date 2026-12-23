@@ -24,8 +24,8 @@ from typing import Any
 
 from loguru import logger
 
-from core.formats.pdf.pdf_navigation import FAILED_NOTE
-
+# 放在这里不放 pdf_navigation：软件启动时会加载这个文件，不能连带加载 pdfium
+NAVIGATION_FAILED_NOTE = "原文的书签和链接没能带过来（没装「PDF 处理组件」时带不了），译文内容不受影响。"
 # PDF 的批注标志：隐藏（2）、屏幕上不显示（32）。看不见（1）只对不认识的种类有用。
 _UNKNOWN_UNSEEN, _UNSEEN_FLAGS = 1, 2 | 32
 
@@ -53,7 +53,7 @@ class AnnotationGaps:
         if missing:
             notes.append(f"双语对照版第 {missing} 页：有表单内容或批注没能画出来，请查看原文件。")
         if self.navigation_lost:
-            notes.append(f"双语对照版：{FAILED_NOTE}")
+            notes.append(f"双语对照版：{NAVIGATION_FAILED_NOTE}")
         return notes
 
 

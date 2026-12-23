@@ -25,8 +25,8 @@ from typing import Any
 from loguru import logger
 
 from core.formats.pdf import pdf_component
-from core.formats.pdf.pdf_navigation import Placement, carry
 from core.formats.pdf.pdf_annot_overlay import AnnotationGaps, AnnotationOverlays, visible_annotations
+from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 
 # 文件名里的变体后缀，和「压缩」同一个位置：原文名_语言_双语.pdf
 BILINGUAL_VARIANT_LABEL = "双语"  # i18n-ignore 文件名后缀，和「压缩」一致不随界面语言变
@@ -187,6 +187,8 @@ def build_side_by_side_pdf(
     """
     import pypdfium2 as pdfium
 
+    from core.formats.pdf.pdf_navigation import Placement, carry  # 它要用 pdfium，启动时不能加载
+
     if not pairs:
         raise ValueError("没有可拼接的页面。")
     output_pdf.parent.mkdir(parents=True, exist_ok=True)
@@ -290,8 +292,6 @@ def build_side_by_side_pdf(
         out_doc.close()
     # 两边各自带着字体，同一份原文的页反复引用同一套字体：合并相同对象，体积不翻倍。
     try:
-        from core.formats.pdf.pdf_shared_objects import merge_identical_objects
-
         merge_identical_objects(temp_pdf)
     except Exception as exc:  # noqa: BLE001 - 合并只为省体积，失败不影响结果。
         logger.debug(f"[PDF 双语] 合并相同对象失败，保留未合并版：{exc!r}")
