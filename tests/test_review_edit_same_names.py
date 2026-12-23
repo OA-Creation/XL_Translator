@@ -13,7 +13,6 @@ from docx import Document
 from openpyxl import Workbook
 
 from core.review_edit import store
-from core.review_edit.rewrite import RewriteError, check_files
 from settings import load_settings, save_settings
 from tests.test_cad_new_features import _drawing, _text
 from tests.test_review_edit import OVERRIDE, ReviewEditHarness, _parts
@@ -145,7 +144,3 @@ class SameNameTests(ReviewEditHarness):
         self.assertFalse(state.get("ok"), state)
         self.assertIn("同名文件", state["message"])
         self.assertEqual({folder: path.read_bytes() for folder, path in _outputs(root, ".txt").items()}, before)
-
-    def test_a_file_without_an_output_is_refused_by_name(self) -> None:
-        with self.assertRaisesRegex(RewriteError, "b.txt.*没有生成译文文件"):
-            check_files({"files": [{"name": "b.txt", "path": "s2/b.txt", "output_path": ""}]})

@@ -133,6 +133,9 @@ class FakeNode {
   append(...nodes) {
     for (const node of nodes) this.children.push(node);
   }
+  prepend(...nodes) {
+    this.children.unshift(...nodes);
+  }
   appendChild(node) {
     this.children.push(node);
     return node;
@@ -1027,7 +1030,464 @@ async function review_buttons_come_back_after_a_failed_summary() {
   assert.equal(timesAsked("pages"), 2);
 }
 
+// 「复核译文」：「改成」里打了字没按「确定」就点「没问题」，走「确定」那条路存下，不记「没问题」。
+async function review_fine_button_saves_typed_text() {
+  const sent = [];
+  let fail = false;
+  let release = null; // 非 null 时下一次刷新列表卡住，用来在「存完、还没刷新」时连点
+  let hold = false;
+  let holdSave = false;
+  const row = (key, overrides) => ({
+    key, source: `原文${key}`, model: `译${key}`, current: `译${key}`, kept: false, pending: false, applied: false,
+    review: true, flagged: true, confirmed: false, reason: "", count: 1, issue: null, location: "", page: null,
+    writable: true, before: [], after: [], order: 0, ask: null, ...overrides,
+  });
+  let rows = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    if (init?.method) {
+      // 只留这次真正要求做的那一项。
+      const { value, undo, keep_source: keepSource, confirm } = JSON.parse(init.body);
+      sent.push(confirm ? { confirm } : undo ? { undo } : keepSource ? { keepSource } : { value });
+      if (holdSave) await new Promise((resolve) => (release = resolve));
+      return fail ? failedResponse(500, "磁盘满了") : okResponse({ pending: 1, saved: { memory: 0, rules: 0 } });
+    }
+    if (path.endsWith("/review-edit") && hold) await new Promise((resolve) => (release = resolve));
+    return okResponse({
+      available: true, kind: "word", rewritable: true, reason: "", max_len: 25, target_lang: "",
+      totals: { rows: rows.length, review: rows.length, pending: 0, applied: 0 }, rewrite: { active: false },
+      files: [{ key: "a", name: "a.docx", output_name: "a.docx", rows: structuredClone(rows) }],
+    });
+  };
+  Object.assign(globalThis, { requestAnimationFrame: noop, ResizeObserver: undefined });
+  const { openReviewEditor } = await loadUi("views/tasks-review-edit.ts");
+  const { ApiClient } = await loadUi("api-client.ts");
+  const client = new ApiClient();
+  await client.connect();
+
+  const open = async (overrides = {}) => {
+    sent.length = 0;
+    fail = false;
+    hold = false;
+    holdSave = false;
+    rows = [row("1", overrides), row("2"), row("3")];
+    documentStub.body.children = [];
+    openReviewEditor({ client: async () => client, taskId: "t", title: "t", describe: () => null, onChange: noop, onClose: noop });
+    await sleep(10);
+  };
+  const find = (predicate) => findAll(documentStub.body, predicate)[0];
+  const input = () => find((node) => node.tagName === "TEXTAREA" && String(node.className).startsWith("rve-input"));
+  const source = () => textOf(find((node) => String(node.className).startsWith("rve-source")));
+  const type = (value) => {
+    input().value = value;
+    for (const handler of input()._handlers.input) handler();
+  };
+  const fine = () => buttonsIn(documentStub.body).find((node) => textOf(node).includes("没问题"));
+  const click = (button, detail = 1) => {
+    for (const handler of button._handlers.click) handler({ detail, preventDefault: noop, stopPropagation: noop });
+  };
+  const sentAfter = async (action) => {
+    sent.length = 0;
+    action();
+    await sleep(10);
+    return sent;
+  };
+
+  for (const [typed, expected] of [
+    ["改好的", [{ value: "改好的" }]],
+    ["", [{ undo: true }]],
+    ["原文1", [{ keepSource: true }]],
+    [" 译1 ", [{ confirm: true }]], // 和现在的译文一样：等于没打字
+    [null, [{ confirm: true }]],
+  ]) {
+    await open();
+    if (typed !== null) type(typed);
+    assert.deepEqual(await sentAfter(() => click(fine())), expected, `打了 ${JSON.stringify(typed)}`);
+    assert.match(source(), /原文2/, "处理完跳到下一条");
+  }
+
+  const ask = { state: "ready", request: "短一点", translation: "重译的", note: "", saved: null };
+  await open({ ask });
+  assert.deepEqual(await sentAfter(() => click(fine())), [{ confirm: true }], "重译结果没动过");
+  await open({ ask });
+  type("又改过");
+  assert.deepEqual((await sentAfter(() => click(fine())))[0], { value: "又改过" });
+
+  await open();
+  type("改好的");
+  fail = true;
+  assert.deepEqual(await sentAfter(() => click(fine())), [{ value: "改好的" }]);
+  assert.match(source(), /原文1/, "没存上要留在原行");
+  assert.equal(input().value, "改好的");
+  assert.ok(toasts().some((text) => text.includes("磁盘满了")), toasts().join());
+  fail = false;
+  assert.deepEqual(await sentAfter(() => click(fine())), [{ value: "改好的" }], "再点一次存的还是打的字");
+
+  // 连点：存字还没回来时、存完列表还没刷新时、双击的第二下落在下一条上，都不能记「没问题」。
+  await open();
+  type("改好的");
+  hold = true;
+  const button = fine();
+  assert.deepEqual(await sentAfter(() => { click(button); click(button, 2); }), [{ value: "改好的" }]);
+  assert.deepEqual(await sentAfter(() => click(button)), [], "列表还没刷新");
+  hold = false;
+  release();
+  await sleep(10);
+  assert.deepEqual(await sentAfter(() => click(fine(), 2)), [], "双击的第二下");
+  assert.deepEqual(await sentAfter(() => click(fine())), [{ confirm: true }], "再单击一下照常");
+
+  // 存字途中点「确定」（快捷键同一个函数）、点别的条目：不能换条，存失败后字还在原行。
+  await open();
+  type("改好的");
+  fail = true;
+  holdSave = true;
+  const byText = (text) => buttonsIn(documentStub.body).find((node) => textOf(node).includes(text));
+  const other = byText("原文2");
+  await sentAfter(() => click(fine()));
+  assert.deepEqual(await sentAfter(() => { click(byText("确定，下一条")); click(other); }), []);
+  holdSave = false;
+  release();
+  await sleep(10);
+  assert.match(source(), /原文1/);
+  assert.equal(input().value, "改好的");
+  fail = false;
+  assert.deepEqual(await sentAfter(() => click(fine())), [{ value: "改好的" }]);
+
+  // 「确定」存失败后字也还算没存：接着点「没问题」不能把它记成没问题。
+  await open();
+  type("改好的");
+  fail = true;
+  const confirmButton = () => buttonsIn(documentStub.body).find((node) => textOf(node).includes("确定，下一条"));
+  await sentAfter(() => click(confirmButton()));
+  fail = false;
+  assert.deepEqual(await sentAfter(() => click(fine())), [{ value: "改好的" }]);
+}
+
+// 「复核译文」：打了还没存上的字，切筛选、重画、没存上、关掉软件再开，都还在。
+async function review_typed_text_is_never_dropped() {
+  const store = new Map();
+  // 键要能用 Object.keys 列出来（清空数据时按前缀删）。
+  const storage = new Proxy({}, {
+    get: (_, name) => ({
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => void store.set(key, value),
+      removeItem: (key) => void store.delete(key),
+    })[name],
+    ownKeys: () => [...store.keys()],
+    getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+  });
+  globalThis.localStorage = storage;
+  Object.assign(globalThis, { requestAnimationFrame: noop, ResizeObserver: undefined });
+  const keyHandlers = [];
+  documentStub.addEventListener = (name, handler) => void (name === "keydown" && keyHandlers.push(handler));
+
+  let sent = [];
+  let fail = false;
+  let release = null;
+  let pending = 0;
+  let hold = false;
+  let holdList = false; // 存上了，列表还没刷新完
+  let releaseList = null;
+  let saveBeforeAnswer = false; // 引擎已经存上，回音还没到
+  let failList = false; // 存上了，列表没刷新成
+  const rows = ["1", "2", "3"].map((key) => ({
+    key, source: `原文${key}`, model: `译${key}`, current: `译${key}`, kept: false, pending: false, applied: false,
+    review: true, flagged: true, confirmed: false, reason: "", count: 1, issue: null, location: "", page: null,
+    writable: true, before: [], after: [], order: 0, ask: null,
+  }));
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    if (init?.method) {
+      const body = JSON.parse(init.body ?? "{}");
+      sent.push(path.endsWith("/edits") ? body.undo ? "撤销" : body.value : path);
+      const store = () => {
+        const row = rows.find((entry) => entry.key === body.key);
+        Object.assign(row, { current: body.undo ? row.written ?? row.model : body.value, pending: true });
+      };
+      if (saveBeforeAnswer) store();
+      if (hold) await new Promise((resolve) => (release = resolve));
+      if (fail) return failedResponse(500, "磁盘满了");
+      if (init.method === "DELETE") return okResponse({ pending: 0 });
+      if (path.endsWith("/edits")) store();
+      if (path.endsWith("/settle")) return okResponse({ saved: { memory: 0, rules: 0 } });
+      return okResponse({ pending: 1, current: rows.find((row) => row.key === body.key)?.current, kept: false });
+    }
+    if (failList && path.endsWith("/review-edit")) return failedResponse(500, "读不到");
+    if (holdList && path.endsWith("/review-edit")) await new Promise((resolve) => (releaseList = resolve));
+    return okResponse({
+      available: true, kind: "word", rewritable: true, reason: "", max_len: 25, target_lang: "",
+      totals: { rows: 3, review: 3, pending, applied: 0 }, rewrite: { active: false },
+      files: [{ key: "a", name: "a.docx", output_name: "a.docx", rows: structuredClone(rows) }],
+    });
+  };
+  const { openReviewEditor } = await loadUi("views/tasks-review-edit.ts");
+  const { forgetReviewDrafts } = await loadUi("review-edit/drafts.ts");
+  const { ApiClient } = await loadUi("api-client.ts");
+  const client = new ApiClient();
+  await client.connect();
+  const open = async (target = null) => {
+    documentStub.body.children = [];
+    keyHandlers.length = 0;
+    const handle = openReviewEditor({ client: async () => client, taskId: "t", title: "t", target, describe: () => null, onChange: noop, onClose: noop });
+    await sleep(10);
+    return handle;
+  };
+  // 直接关软件：旧窗口什么都没存成（打开新窗口时会顺手关掉旧的，让它这一下存不上）。
+  const quitAndReopen = async (target) => {
+    fail = true;
+    await open(target);
+    fail = false;
+    sent = [];
+  };
+  const find = (predicate) => findAll(documentStub.body, predicate)[0];
+  const input = () => find((node) => node.tagName === "TEXTAREA" && String(node.className).startsWith("rve-input"));
+  const source = () => textOf(find((node) => String(node.className).startsWith("rve-source")));
+  // 和真浏览器一样：锁着的框打不进字。
+  const type = (value) => {
+    if (input().readOnly || input().disabled) return;
+    input().value = value;
+    for (const handler of input()._handlers.input) handler();
+  };
+  const click = async (text) => {
+    const button = buttonsIn(documentStub.body).find((node) => textOf(node).includes(text));
+    for (const handler of button._handlers.click) handler({ detail: 1, preventDefault: noop, stopPropagation: noop });
+    await sleep(10);
+  };
+  const press = async (event) => {
+    for (const handler of keyHandlers) handler({ ctrlKey: false, metaKey: false, preventDefault: noop, stopPropagation: noop, ...event });
+    await sleep(10);
+  };
+  const stays = (value, why) => {
+    assert.match(source(), /原文1/, why);
+    assert.equal(input().value, value, why);
+  };
+
+  await open();
+  type("打到一半");
+  await click("已处理");
+  stays("打到一半", "切到「已处理」");
+  await click("待复核");
+  stays("打到一半", "切回「待复核」");
+  assert.deepEqual(sent, [], "切筛选不用存");
+
+  fail = true;
+  await click("原文2");
+  stays("打到一半", "没存上就不切走");
+  await click("导出 Excel");
+  await click("按修改更新译文");
+  assert.deepEqual(sent, ["打到一半", "打到一半", "打到一半"], "没存上就不更新译文");
+  stays("打到一半", "没存上");
+
+  // 输入法还在组字：Enter 和 Esc 都是给输入法的。
+  sent = [];
+  await press({ key: "Enter", ctrlKey: true, isComposing: true });
+  await press({ key: "Enter", ctrlKey: true, keyCode: 229 });
+  await press({ key: "Escape", isComposing: true });
+  assert.deepEqual(sent, []);
+  stays("打到一半", "组字");
+
+  // 重开后停在那条，字还在；译文变过的旧草稿不放回。
+  await quitAndReopen();
+  stays("打到一半", "重开软件");
+  rows[0].current = "别处改过";
+  await quitAndReopen();
+  assert.equal(input().value, "别处改过");
+  assert.equal(store.size, 0);
+
+  // 没存上：马上放开，还是原来那个框（光标不动），字还在，接着能打。
+  hold = fail = true;
+  type("先打的");
+  const box = input();
+  await click("确定，下一条");
+  assert.equal(box.readOnly, true, "存的途中锁住");
+  release();
+  await sleep(10);
+  assert.equal(input(), box);
+  assert.equal(box.readOnly, false, "没存上就放开");
+  stays("先打的", "没存上");
+  hold = fail = false;
+
+  // 从开始存到列表刷新完都锁着：没有新字，点导出也不会写到下一条。
+  hold = holdList = true;
+  sent = [];
+  await click("确定，下一条");
+  type("先打的，又接着打");
+  release();
+  await sleep(10);
+  type("先打的，又接着打");
+  await click("导出 Excel");
+  assert.equal(input().value, "先打的");
+  assert.deepEqual(sent, ["先打的"]);
+  hold = holdList = false;
+  releaseList();
+  await sleep(10);
+  assert.deepEqual(sent, ["先打的"], "只存了这一条");
+  assert.match(source(), /原文2/, "刷新完换到下一条");
+  assert.equal(input().readOnly, false, "刷新完放开");
+  assert.deepEqual(rows.map((row) => row.current), ["先打的", "译2", "译3"]);
+  assert.equal(store.size, 0, "存上以后不留草稿");
+
+  // 重译结果待确定时点「确定」，同样锁到刷新完。
+  rows[1].ask = { state: "ready", request: "短一点", translation: "重译的", note: "", saved: null };
+  await quitAndReopen();
+  await click("原文2");
+  holdList = true;
+  await click("确定，下一条");
+  type("又打的");
+  await click("导出 Excel");
+  rows[1].ask = null;
+  holdList = false;
+  releaseList();
+  await sleep(10);
+  assert.deepEqual(rows.map((row) => row.current), ["先打的", "重译的", "译3"]);
+  assert.match(source(), /原文3/);
+  assert.equal(input().readOnly, false);
+
+  // 发出去还没等到回音就退出：没存上的放回来，其实已经存上的不留草稿。
+  hold = true;
+  type("甲");
+  await click("确定，下一条");
+  await quitAndReopen();
+  assert.match(source(), /原文3/);
+  assert.equal(input().value, "甲");
+  saveBeforeAnswer = true;
+  await click("确定，下一条");
+  await quitAndReopen();
+  hold = saveBeforeAnswer = false;
+  assert.equal(rows[2].current, "甲");
+  assert.equal(store.size, 0);
+  await click("原文2");
+
+  // 没停在这条上时译文在别处改了：旧草稿不放回，不盖掉新译文。
+  await quitAndReopen({ file: "", location: "", copyText: "原文3", excerpt: "" });
+  assert.match(source(), /原文3/);
+  rows[1].current = "导入表格改的";
+  await click("撤销这条"); // 借它刷新一遍列表
+  type("碰一下");
+  await click("已处理");
+  await click("原文2");
+  assert.equal(input().value, "导入表格改的");
+  assert.equal(rows[1].current, "导入表格改的");
+
+  // 重译结果还没确定：手改的存上再切走，回来还是手改的，「确定」存的也是它。
+  rows[1].ask = { state: "ready", request: "短一点", translation: "重译的", note: "", saved: null };
+  await quitAndReopen({ file: "", location: "", copyText: "原文2", excerpt: "" });
+  assert.equal(input().value, "重译的");
+  type("在重译上手改");
+  await click("原文3");
+  assert.match(source(), /原文3/);
+  assert.deepEqual(sent, ["在重译上手改"]);
+  let picker = null;
+  documentStub.createElement = (tag) => {
+    const node = new FakeNode(tag);
+    if (tag === "input") Object.assign(node, { files: [{}], click: () => (picker = node) });
+    return node;
+  };
+  // 切走以后译文在别处改了，再重开：存过的旧字不再盖回去。
+  rows[1].current = "又导入一次";
+  await quitAndReopen({ file: "", location: "", copyText: "原文2", excerpt: "" });
+  await click("原文3");
+  assert.deepEqual(sent, []);
+  assert.equal(rows[1].current, "又导入一次");
+  // 手改或清空 ×（存完刷新成、没刷新成）× 从导入那一步或切走那一步存上：存过的都不再存第二次，不撤掉导入的译文。
+  const importing = async (text) => {
+    await click("导入 Excel");
+    const change = picker.onchange;
+    failList = false;
+    globalThis.FileReader = class {
+      readAsDataURL() {
+        rows[1].current = text; // 前面该存的已经存完，这时才读表格
+        type("导入途中打的"); // 锁着，打不进
+        this.result = "";
+        this.onload();
+      }
+    };
+    change();
+    await sleep(10);
+    assert.equal(input().readOnly, false, "导入完放开");
+  };
+  for (const [value, saves] of [["", "撤销"], ["再改一次", "再改一次"]]) {
+    for (const lost of [false, true]) {
+      for (const leaveFirst of [false, true]) {
+        const why = JSON.stringify({ value, lost, leaveFirst });
+        Object.assign(rows[1], { current: "上次改的", pending: true, written: "上次写回的" }); // 撤销回到写回的，不是模型译文
+        await quitAndReopen({ file: "", location: "", copyText: "原文2", excerpt: "" });
+        assert.equal(input().value, "重译的", why);
+        type(value);
+        failList = lost;
+        await click(leaveFirst ? "原文3" : "导出 Excel");
+        assert.deepEqual(sent.filter((entry) => !String(entry).startsWith("/")), [saves], why);
+        if (leaveFirst) {
+          failList = false;
+          if (lost) await click("撤销这条"); // 借它刷新一遍列表
+          await click("原文2");
+          assert.equal(input().value, value, `${why} 切回来还是自己改的`);
+        }
+        sent = [];
+        await importing("表格里的");
+        assert.equal(input().value, "重译的", `${why} 导入后旧字不算数`);
+        await click("原文3");
+        assert.deepEqual(sent.filter((entry) => !String(entry).startsWith("/")), [], `${why} 不再存第二次`);
+        assert.equal(rows[1].current, "表格里的", why);
+      }
+    }
+  }
+  // 导入没改到这一条：清空的还是清空，切走也不再撤销一次。
+  await click("原文2");
+  type("");
+  await importing("上次写回的");
+  assert.equal(input().value, "");
+  sent = [];
+  await click("原文3");
+  assert.deepEqual(sent, []);
+  // 「撤销全部」撤成了、列表没刷新成：框里没存的字不再存回去。
+  pending = 1;
+  await click("撤销这条");
+  type("不要了的");
+  await click("撤销全部");
+  failList = true;
+  const confirms = buttonsIn(documentStub.body).filter((node) => textOf(node).includes("撤销全部"));
+  for (const handler of confirms.at(-1)._handlers.click) handler({ preventDefault: noop, stopPropagation: noop });
+  await sleep(10);
+  failList = false;
+  sent = [];
+  await click("原文3");
+  assert.deepEqual(sent, []);
+  pending = 0;
+  // 存过以后又打字：是新的没存的字，照样存。
+  await click("原文2");
+  type("清空后又写");
+  await click("原文3");
+  assert.deepEqual(sent, ["清空后又写"]);
+
+  await click("原文2");
+  assert.equal(input().value, "清空后又写");
+  sent = [];
+  rows[1].ask = null;
+  await click("确定，下一条");
+  assert.equal(sent[0], "清空后又写");
+
+  // 「放弃未写回改动」没撤成：窗口还开着，打的字不能先丢。
+  pending = 1;
+  await quitAndReopen();
+  type("还没存的");
+  fail = true;
+  await press({ key: "Escape" });
+  await click("放弃未写回改动");
+  await click("原文1");
+  fail = false;
+  assert.equal(input().value, "还没存的");
+  assert.ok(store.size > 0);
+
+  type("要清掉的");
+  store.set("theme", "dark");
+  forgetReviewDrafts();
+  assert.deepEqual([...store.keys()], ["theme"], "清空数据只删草稿");
+}
+
 const SCENARIOS = {
+  review_typed_text_is_never_dropped,
+  review_fine_button_saves_typed_text,
   review_buttons_come_back_after_a_failed_summary,
   translation_pages_wait_for_the_settings,
   rule_editor_waits_for_its_choices,
