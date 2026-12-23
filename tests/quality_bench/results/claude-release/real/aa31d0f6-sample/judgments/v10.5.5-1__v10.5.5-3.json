@@ -1,0 +1,856 @@
+{
+ "cache": {
+  "fr-d1-pdf/s0!C6@zh#1957b1aaa4f8a0f6": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "ens 作单位通常译为「套」，简洁准确；「整套」多出「整」字，略显冗余。",
+    "ens 对应清单单位「套」，译文2更标准，译文1多出「整」字。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!A2@zh#adb3ca17695a9f8d": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“Essai”列下的试验名，平板载荷试验是规范术语；承载板指设备而非试验",
+    "Plaque 在试验表中指平板载荷试验，译文1仅译为承载板部件，未体现试验含义。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!A4@zh#b269c4e23b610d85": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“Essai”列下应译为试验，“抗压试验”与原文“écrasement”的试验含义一致；抗压强度是结果",
+    "原文是试验项目名，译为抗压试验更贴合表格语境；译文2写成强度，改变了含义。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p12@en#20a74528ea5bda04": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“verified and set”更贴合“核定后整定”的先后顺序，动作主体也清楚",
+    "“核定”译为 verified 更准确，“整定”译为 set 比 adjusted 更贴近保护定值设定的专业含义。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p12@fr#3d625c044f859c42": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文1同时体现核定和整定，译文2漏掉整定",
+    "“réglage”已准确对应整定，译文2“fixées et réglées”略显重复"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p14@en#94825809b7a90458": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“posted”更符合“挂标志牌”的说法，二者都多译了“warning”，但问题相当",
+    "两者意思一致，仅 installed 与 posted 的差异，均通顺自然。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p14@fr#92aa31625925268d": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "plaquette de signalisation 更贴切标志牌，表达也更自然",
+    "译文1用语准确自然；译文2“panneaux”与“标志牌”不符，句式也生硬"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p16@en#b840ca3db3205d01": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“has passed”更自然，“filled in”对应“填写”更准确",
+    "“合格”译法不同但都可接受，“filled in”与“completed”差别不大。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p16@fr#ec61c33256a58151": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文都忠实通顺，「测试合格」与「essais réussis」表达等效。",
+    "essai concluant 更符合法语工程习惯，译文1的 réussite des essais 略生硬。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p18@en#d0538745716643dc": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“不宜”是建议性用语，“should not”比“shall not”更准确",
+    "“不宜”是建议性用语，应译为 should not；译文2 的 shall not 语气过强，改变了原意。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p21@en#a02df3c067fe149c": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“saw-cut depth”更贴合“切缝”的专业术语，“cutting depth”较笼统",
+    "“切缝”译为 saw-cut 更符合路面工程术语，cutting depth 稍显生硬。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p21@fr#c3674e1c741743a9": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "面层宜用术语 couche de roulement，译文2 的 couche de surface 不够规范。",
+    "couche de roulement 是面层的标准术语，译文1的 couche de surface 不够专业。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p23@en#b543c469cd67749f": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两种译法均准确通顺，仅 counted/calculated 用词差异，无实质区别。",
+    "两种译法都准确通顺，差别很小"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p25@en#93968eef52a21232": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "replant 比 make replanting 更简洁地表达“补植”，符合英文合同习惯。",
+    "shall make replanting 搭配不自然，replant 更地道"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p25@fr#35caacb4e37c0063": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "regarnissage 是补植的专业术语，且 Si ce résultat n'est pas atteint 更贴合「未达到的」。",
+    "regarnissage 是园林补植的专业术语，译文2的 sujets non atteints 表达别扭。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p26@en#13572fc611bd485e": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“详见”对应 for details，译文2漏掉了 details，略有缺失。",
+    "for details 忠实对应“详见”，信息更完整"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p27@en#1806f55ba71a2f70": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文1擅自加入 friendly，原文并无“友好”之意，属于增译。",
+    "译文2 多加 friendly，原文无“友好”之意"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p27@fr#ac31f2b3c94ac448": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文2 的 ci-dessus 添加了原文没有的指代，「其他未尽事宜」并不限于上文。",
+    "译文1的 ci-dessus 凭空增加了原文没有的指代，译文2忠实。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p2@en#12d2ba74c52ede65": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确通顺，仅冠词和介词略有差别，无实质差异。",
+    "两译文意思一致，仅多一个 the，均准确通顺"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p2@fr#e9bbeb1cebeeacf2": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "maître d'ouvrage 是发包人的规范法语术语；译文2的 Partie A 上下文无依据。",
+    "发包人译为 maître d'ouvrage 更准确，译文1 的 Partie A 不规范"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p6@en#c7681808b01d6b42": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“该期限”译为“This period”更忠实，译文1误作“warranty period”，易与质量保修期混淆。",
+    "译文1用 This period 贴合原文，未擅自增加 warranty 术语"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p6@fr#810d5892d3a654db": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1的 réception définitive 指最终验收，与原文竣工验收不符",
+    "译文2擅自加入“définitive”（最终），原文仅为竣工验收，属增译"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p8@en#8ea7bbc9c077e65d": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，指代清楚，表达都自然。",
+    "译文2更简洁自然，意思与原文一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p9@en#3a48bb5e60b90c50": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2保留了“均”对应的“All”，更忠实；译文1漏译“均”。",
+    "All 对应原文「均」，译文1更忠实"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p9@fr#fe8d8a3043788bb1": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "donner lieu à 更符合法语合同习惯，意思一致",
+    "两译文意思准确，表达均通顺自然"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@en#293072318a67b2f3": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“measurement by actual quantities”为名词短语，更适合表格说明栏；译文2“measured on”搭配较生硬。",
+    "measured on actual quantities 更符合合同英语习惯，measurement by 搭配生硬"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@fr#66adccd16aa54f02": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确，au réel 与 selon les quantités réelles 各有简练与明确之别",
+    "“au réel”是工程计量通用术语，简洁契合表格说明列"
+   ],
+   "winner": "tie"
+  }
+ },
+ "errors": 0,
+ "judge": "claude-haiku-5-5",
+ "new": "v10.5.5-3",
+ "old": "v10.5.5-1",
+ "verdicts": {
+  "fr-d1-pdf/s0!B3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C6@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "ens 作单位通常译为「套」，简洁准确；「整套」多出「整」字，略显冗余。",
+    "ens 对应清单单位「套」，译文2更标准，译文1多出「整」字。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s0!F2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A2@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“Essai”列下的试验名，平板载荷试验是规范术语；承载板指设备而非试验",
+    "Plaque 在试验表中指平板载荷试验，译文1仅译为承载板部件，未体现试验含义。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!A3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A4@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“Essai”列下应译为试验，“抗压试验”与原文“écrasement”的试验含义一致；抗压强度是结果",
+    "原文是试验项目名，译为抗压试验更贴合表格语境；译文2写成强度，改变了含义。"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-pdf/s1!D4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p12@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“verified and set”更贴合“核定后整定”的先后顺序，动作主体也清楚",
+    "“核定”译为 verified 更准确，“整定”译为 set 比 adjusted 更贴近保护定值设定的专业含义。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p12@fr": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文1同时体现核定和整定，译文2漏掉整定",
+    "“réglage”已准确对应整定，译文2“fixées et réglées”略显重复"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p14@en": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“posted”更符合“挂标志牌”的说法，二者都多译了“warning”，但问题相当",
+    "两者意思一致，仅 installed 与 posted 的差异，均通顺自然。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p14@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "plaquette de signalisation 更贴切标志牌，表达也更自然",
+    "译文1用语准确自然；译文2“panneaux”与“标志牌”不符，句式也生硬"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p16@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“has passed”更自然，“filled in”对应“填写”更准确",
+    "“合格”译法不同但都可接受，“filled in”与“completed”差别不大。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p16@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文都忠实通顺，「测试合格」与「essais réussis」表达等效。",
+    "essai concluant 更符合法语工程习惯，译文1的 réussite des essais 略生硬。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p18@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“不宜”是建议性用语，“should not”比“shall not”更准确",
+    "“不宜”是建议性用语，应译为 should not；译文2 的 shall not 语气过强，改变了原意。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p18@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p21@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“saw-cut depth”更贴合“切缝”的专业术语，“cutting depth”较笼统",
+    "“切缝”译为 saw-cut 更符合路面工程术语，cutting depth 稍显生硬。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p21@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "面层宜用术语 couche de roulement，译文2 的 couche de surface 不够规范。",
+    "couche de roulement 是面层的标准术语，译文1的 couche de surface 不够专业。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p23@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两种译法均准确通顺，仅 counted/calculated 用词差异，无实质区别。",
+    "两种译法都准确通顺，差别很小"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p23@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p25@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "replant 比 make replanting 更简洁地表达“补植”，符合英文合同习惯。",
+    "shall make replanting 搭配不自然，replant 更地道"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p25@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "regarnissage 是补植的专业术语，且 Si ce résultat n'est pas atteint 更贴合「未达到的」。",
+    "regarnissage 是园林补植的专业术语，译文2的 sujets non atteints 表达别扭。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p26@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“详见”对应 for details，译文2漏掉了 details，略有缺失。",
+    "for details 忠实对应“详见”，信息更完整"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p26@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p27@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文1擅自加入 friendly，原文并无“友好”之意，属于增译。",
+    "译文2 多加 friendly，原文无“友好”之意"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p27@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文2 的 ci-dessus 添加了原文没有的指代，「其他未尽事宜」并不限于上文。",
+    "译文1的 ci-dessus 凭空增加了原文没有的指代，译文2忠实。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p2@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确通顺，仅冠词和介词略有差别，无实质差异。",
+    "两译文意思一致，仅多一个 the，均准确通顺"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p2@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "maître d'ouvrage 是发包人的规范法语术语；译文2的 Partie A 上下文无依据。",
+    "发包人译为 maître d'ouvrage 更准确，译文1 的 Partie A 不规范"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p6@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“该期限”译为“This period”更忠实，译文1误作“warranty period”，易与质量保修期混淆。",
+    "译文1用 This period 贴合原文，未擅自增加 warranty 术语"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p6@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1的 réception définitive 指最终验收，与原文竣工验收不符",
+    "译文2擅自加入“définitive”（最终），原文仅为竣工验收，属增译"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p8@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，指代清楚，表达都自然。",
+    "译文2更简洁自然，意思与原文一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p8@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p9@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2保留了“均”对应的“All”，更忠实；译文1漏译“均”。",
+    "All 对应原文「均」，译文1更忠实"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p9@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "donner lieu à 更符合法语合同习惯，意思一致",
+    "两译文意思准确，表达均通顺自然"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“measurement by actual quantities”为名词短语，更适合表格说明栏；译文2“measured on”搭配较生硬。",
+    "measured on actual quantities 更符合合同英语习惯，measurement by 搭配生硬"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确，au réel 与 selon les quantités réelles 各有简练与明确之别",
+    "“au réel”是工程计量通用术语，简洁契合表格说明列"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r2c1@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  }
+ }
+}
