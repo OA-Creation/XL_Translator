@@ -46,6 +46,7 @@ def worker_count(pages: int) -> int:
 
 def _worker(pipe: Connection) -> None:
     with pipe:
+        pipe.send(True)  # started: the parent no longer holds this end of the pipe
         while True:
             try:
                 job = pipe.recv()
@@ -68,6 +69,7 @@ class PageWriters:
         self.workers = []
         self.free: deque[Connection] = deque()
         self.pending: deque[tuple[Connection, Callable, Callable]] = deque()
+        self.starting: set[Connection] = set()
         try:
             ctx = mp.get_context("spawn")
             for _ in range(worker_count(pages)):
@@ -77,6 +79,7 @@ class PageWriters:
                     process.start()
                 self.workers.append((process, parent))
                 self.free.append(parent)
+                self.starting.add(parent)
         except Exception as exc:
             self._fallback(exc)
 
@@ -97,6 +100,7 @@ class PageWriters:
             process.close()
         self.workers.clear()
         self.free.clear()
+        self.starting.clear()
 
     @property
     def enabled(self) -> bool:
@@ -108,6 +112,13 @@ class PageWriters:
         pipe = self.free.popleft()
         self.pending.append((pipe, job, finish))
         try:
+            # Until the writer has started, Windows keeps its end open here too: sending a
+            # large job to a writer that died during startup would block forever.
+            if pipe in self.starting:
+                if not self._wait(pipe):
+                    return
+                pipe.recv()
+                self.starting.remove(pipe)
             pipe.send(job)
         except Exception as exc:
             self._fallback(exc)
@@ -120,18 +131,28 @@ class PageWriters:
         while self.pending and not self.stop.is_set():
             self._next()
 
+    def _wait(self, pipe: Connection) -> bool:
+        """Wait for a message; False when stopped, an error when the writer is gone or hung."""
+        # A hung native renderer must not hold the remaining pages indefinitely.
+        deadline = monotonic() + 300
+        process = next(process for process, own in self.workers if own is pipe)
+        while not pipe.poll(0.05):
+            if monotonic() > deadline:
+                raise TimeoutError("PDF 写回进程超时")
+            if self.stop.is_set():
+                return False
+            # Windows may keep the pipe of a killed writer open; look at the process too.
+            if not process.is_alive() and not pipe.poll():
+                raise EOFError("PDF 写回进程已退出")
+        return True
+
     def _next(self) -> None:
         pipe, job, finish = self.pending.popleft()
         result = None
         if self.workers:
             try:
-                # A hung native renderer must not hold the remaining pages indefinitely.
-                deadline = monotonic() + 300
-                while not pipe.poll(0.05):
-                    if monotonic() > deadline:
-                        raise TimeoutError("PDF 写回进程超时")
-                    if self.stop.is_set():
-                        return
+                if not self._wait(pipe):
+                    return
                 result = pipe.recv()
                 if result is None:
                     raise RuntimeError("PDF 子进程未返回写回结果")

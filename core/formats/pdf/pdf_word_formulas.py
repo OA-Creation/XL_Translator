@@ -30,6 +30,7 @@ from typing import Any
 from loguru import logger
 
 from core.math_words import _SUBSET_PREFIX, TEX_MATH_FONT, is_word
+from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 from core.formats.pdf.pdf_word_fit import page_groups
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -270,6 +271,7 @@ def _ink_clip(page, block: Block, others, fitz) -> tuple[float, float, float, fl
         copy = fitz.open()
         copy.insert_pdf(page.parent, from_page=page.number, to_page=page.number)
         blank = copy[0]
+        keep_text_when_redacting(blank)
         blank.add_redact_annot(band)
         blank.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE,
                                text=fitz.PDF_REDACT_TEXT_REMOVE)

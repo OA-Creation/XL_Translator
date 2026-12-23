@@ -14,9 +14,10 @@ from typing import Any
 
 from loguru import logger
 
+from core.review_edit import cleanup
 from core.review_edit.store import CONFIRMED, KEEP_SOURCE, root_dir
 
-HISTORY_NAME = "history.jsonl"
+HISTORY_NAME = cleanup.SHARED_HISTORY
 #: 最多留这么多行，超了从最早的删。
 MAX_LINES = 20000
 
@@ -44,11 +45,19 @@ def append(rows: Iterable[Mapping[str, Any]], *, surface: str, target_lang: str)
         }, ensure_ascii=False))
     if not lines:
         return 0
+    if not cleanup.finish_shared():
+        logger.warning("[复核译文] 完整重置要删的旧修改记录还删不掉，这次的先不记")
+        return 0
     path = history_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as stream:
-            stream.write("\n".join(lines) + "\n")
+        with path.open("a+b") as stream:
+            # 上次写到一半断了：另起一行，坏的那行不连累新的。
+            if stream.seek(0, 2):
+                stream.seek(-1, 2)
+                if stream.read(1) != b"\n":
+                    stream.write(b"\n")
+            stream.write(("\n".join(lines) + "\n").encode("utf-8"))
         _trim(path)
     except OSError as exc:
         logger.warning(f"[复核译文] 修改记录没写进去：{exc!r}")
@@ -57,12 +66,12 @@ def append(rows: Iterable[Mapping[str, Any]], *, surface: str, target_lang: str)
 
 
 def _trim(path: Path) -> None:
-    with path.open(encoding="utf-8") as stream:
+    with path.open("rb") as stream:  # 按字节读：半个汉字不算错
         lines = stream.readlines()
     if len(lines) <= MAX_LINES:
         return
     staged = path.with_name(f".{path.name}.tmp")
-    staged.write_text("".join(lines[-MAX_LINES:]), encoding="utf-8")
+    staged.write_bytes(b"".join(lines[-MAX_LINES:]))
     staged.replace(path)
 
 
@@ -71,7 +80,7 @@ def read_all() -> list[dict[str, Any]]:
     if not path.is_file():
         return []
     out = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_bytes().splitlines():
         try:
             value = json.loads(line)
         except ValueError:

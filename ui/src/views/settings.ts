@@ -152,9 +152,11 @@ type MaintenanceCategoryInfo = {
   count?: number;
   clearable?: boolean;
   contains_user_output?: boolean;
+  /** 「复核数据」才有：清空后还会留着的上一版译文，几份。 */
+  kept_versions?: number;
 };
 
-type MaintenanceClearCategory = "task_history" | "logs" | "diagnostics" | "keys" | "settings" | "tm" | "full_reset";
+type MaintenanceClearCategory = "task_history" | "review_data" | "logs" | "diagnostics" | "keys" | "settings" | "tm" | "full_reset";
 
 // core/config_crypto.py 的五种解封状态：unsealed=正常解开；plaintext=旧版明文文件（含「不含
 // Key」导出重新导入的边界情况，此时 sealed_key_count 恒为 0）；expired=密钥已过期；
@@ -444,6 +446,7 @@ export const LOCAL_PROVIDER_BASE_URL_DEFAULTS: Record<string, string> = {
 
 const MAINTENANCE_CONFIRM_COPY: Record<MaintenanceClearCategory, { title: string; message: string; confirm: string }> = localized(() => ({
   task_history: { title: t("清空任务记录？"), message: t("将删除任务中心里的任务记录，不会删除任何翻译结果。"), confirm: t("清空任务记录") },
+  review_data: { title: t("清空复核数据？"), message: t("清空后，除 CAD 图纸外，已有任务都不能再查看和修改译文，没写回的修改会丢，无法恢复。任务记录、源文件和译文文件不受影响。更新译文前留的旧版，如果可能有你手改的内容，会留下。"), confirm: t("清空复核数据") },
   logs: { title: t("清空运行日志？"), message: t("将删除 Translator 的运行日志，不会删除诊断记录、源文件或翻译结果。"), confirm: t("清空日志") },
   diagnostics: { title: t("清空全部诊断？"), message: t("将删除所有本地诊断记录。已导出的 ZIP 文件不会被删除。"), confirm: t("清空诊断") },
   keys: { title: t("删除全部 API 密钥？"), message: t("将删除 Translator 保存的所有服务商密钥。有任务在运行时不能执行此操作。"), confirm: t("删除全部密钥") },
@@ -970,7 +973,7 @@ function pageDataLoaded(page: SettingsPage): boolean {
   return true;
 }
 
-/** 每次进这个子页都要重读的数据（速率概览跟着模型走，任务数随时在变）。 */
+/** 每次进这个子页都要重读的数据（速率概览跟着模型走，任务数和数据占用随时在变）。 */
 function pageHasLiveData(page: SettingsPage): boolean {
   return page === "params" || page === "rate" || page === "data";
 }
@@ -997,7 +1000,7 @@ async function refreshPageData(page: SettingsPage): Promise<void> {
 
 /**
  * 画当前子页。子页要的数据读过了就直接画，再在后台重读（每次进来都要更新的那几份：
- * 速率概览、正在跑的任务数；revalidateShared 时连共用数据一起）；没读过才等它读完再画。
+ * 速率概览、正在跑的任务数、各类数据的占用；revalidateShared 时连共用数据一起）；没读过才等它读完再画。
  */
 async function loadAndRenderPage(token: number, opts: { revalidateShared?: boolean } = {}): Promise<void> {
   const page = currentPage;
@@ -1048,16 +1051,18 @@ type RevalidateSnapshot = {
   languages?: LanguagesPayload;
   rate?: JsonObject | null;
   activeTasks?: number | null;
+  maintenance?: JsonObject | null;
 };
 
 async function fetchRevalidateSnapshot(page: SettingsPage | null, shared: boolean): Promise<RevalidateSnapshot> {
-  const [bundle, languages, rate, activeTasks] = await Promise.all([
+  const [bundle, languages, rate, activeTasks, maintenance] = await Promise.all([
     shared ? fetchSettingsBundle() : undefined,
     shared ? fetchLanguages() : undefined,
     page === "params" || page === "rate" ? fetchRateOverview() : undefined,
     page === "data" ? fetchActiveTaskCount() : undefined,
+    page === "data" ? fetchMaintenanceOverview() : undefined,
   ]);
-  return { bundle, languages, rate, activeTasks };
+  return { bundle, languages, rate, activeTasks, maintenance };
 }
 
 function applyRevalidateSnapshot(snapshot: RevalidateSnapshot): void {
@@ -1065,6 +1070,7 @@ function applyRevalidateSnapshot(snapshot: RevalidateSnapshot): void {
   if (snapshot.languages) applyLanguages(snapshot.languages);
   if (snapshot.rate) applyRateOverview(snapshot.rate);
   if (typeof snapshot.activeTasks === "number") activeTaskCount = snapshot.activeTasks;
+  if (snapshot.maintenance) maintenanceOverview = snapshot.maintenance;
 }
 
 /** 屏幕上的设置页由哪些数据画成。后台重读前后一比，一样就不重画。 */
@@ -1073,7 +1079,7 @@ function viewDataSignature(): string {
     settings, modelRoles, targetOptions, sourceOptions, corePrompt,
     providerBaseUrlDefaults, providerApiKeyPages, apiKeyPagesByHost, providerBaseUrlHintSources,
     providerBaseUrlOptions, [...providerBaseUrlDisabled], disabledBaseUrlPlaceholderSource,
-    rateOverview, activeTaskCount,
+    rateOverview, activeTaskCount, maintenanceOverview,
   ]);
 }
 
@@ -1089,14 +1095,24 @@ function whenNotEditing(): Promise<void> {
   const host = bodyHost;
   if (!host || !editingInBody()) return Promise.resolve();
   return new Promise((resolve) => {
-    const onFocusOut = () => {
-      // focusout 时新的焦点还没落定，下一轮再看；从一个输入框跳到另一个算还在填。
-      window.setTimeout(() => {
-        if (editingInBody() && bodyHost === host) return;
-        host.removeEventListener("focusout", onFocusOut);
-        resolve();
-      }, 0);
+    const settle = () => {
+      if (editingInBody() && bodyHost === host) return;
+      if (host.matches(":active")) {
+        // 焦点是被这次点击带走的：鼠标还按着就重画，被点的按钮会换掉，这一下就白点了。
+        const onRelease = () => {
+          window.removeEventListener("pointerup", onRelease);
+          window.removeEventListener("pointercancel", onRelease);
+          window.setTimeout(settle, 0);
+        };
+        window.addEventListener("pointerup", onRelease);
+        window.addEventListener("pointercancel", onRelease);
+        return;
+      }
+      host.removeEventListener("focusout", onFocusOut);
+      resolve();
     };
+    // focusout 时新的焦点还没落定，下一轮再看；从一个输入框跳到另一个算还在填。
+    const onFocusOut = () => void window.setTimeout(settle, 0);
     host.addEventListener("focusout", onFocusOut);
   });
 }
@@ -1124,8 +1140,11 @@ async function revalidateInBackground(token: number, what: { page: SettingsPage 
     const before = viewDataSignature();
     applyRevalidateSnapshot(snapshot);
     if (viewDataSignature() === before) return;
+    // 只为那个子页读的，人已经切走就不用重画：现在这一页可能有没保存的字。
+    const leftPage = (): boolean => !what.shared && currentPage !== what.page;
+    if (leftPage()) return;
     await whenNotEditing();
-    if (token !== mountToken) return;
+    if (token !== mountToken || leftPage()) return;
     // 和保存后的重画走同一条路：排在失焦自动保存后面，保留滚动位置和模型表单里没提交的字。
     await reRenderAfter(async () => undefined);
     return;
@@ -1466,6 +1485,15 @@ async function refreshMaintenance(): Promise<void> {
     : [];
   diagnosticsOverview = record(diag.overview);
   maintenanceLoaded = true;
+}
+
+async function fetchMaintenanceOverview(): Promise<JsonObject | null> {
+  try {
+    return await client.request<JsonObject>("/api/maintenance/overview");
+  } catch (error) {
+    console.debug("本地数据概览读取失败：", error); // i18n-ignore 控制台日志，不面向用户
+    return null;
+  }
 }
 
 async function refreshTmPairCatalog(): Promise<void> {
@@ -3093,7 +3121,7 @@ function renderDataPage(host: HTMLElement): void {
   if (activeTaskCount > 0) {
     const warn = createBanner({
       title: t("有 {0} 个任务正在运行", activeTaskCount),
-      subtitle: t("任务运行期间，无法清空任务记录、日志和诊断，也无法删除全部密钥或完整重置。请待任务结束后操作。"),
+      subtitle: t("任务运行期间，无法清空任务记录、复核数据、日志和诊断，也无法删除全部密钥或完整重置。请待任务结束后操作。"),
       icon: "warn",
       tone: "warn",
     });
@@ -3106,6 +3134,10 @@ function renderDataPage(host: HTMLElement): void {
     settings: t("恢复默认设置，密钥和记忆库会保留"),
     keys: t("只显示数量，不显示密钥内容"),
   };
+  const keptVersions = num(maintenanceCategory("review_data")?.kept_versions, 0);
+  categoryNotes.review_data = keptVersions > 0
+    ? t("识别文字、译文记录和没写回的修改；另有 {0} 份更新前的旧版会留下", keptVersions)
+    : t("识别文字、译文记录和没写回的修改");
   const categories = maintenanceCategories();
   if (!categories.length) {
     location.body.append(createEmptyState({ title: t("尚未读取本地数据概览"), description: t("点击上方的「刷新」查看本地数据的位置和占用空间。"), icon: "folder" }));
@@ -3118,7 +3150,7 @@ function renderDataPage(host: HTMLElement): void {
         : category.clearable
           ? createButton({
             label: maintenanceVerb(category.id), size: "mini", variant: "danger",
-            disabled: guarded.has(category.id) && activeTaskCount > 0,
+            disabled: (guarded.has(category.id) && activeTaskCount > 0) || (category.id === "review_data" && !category.size_bytes && !category.count),
             onClick: () => requestMaintenanceClear(category.id as MaintenanceClearCategory),
           })
           : createChip({ label: t("自动维护"), tone: "mute" });
@@ -3316,14 +3348,16 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
           label: t("永久删除"), variant: "danger-solid", keepOpen: true,
           onClick: async () => {
             try {
-              await client.request<JsonObject>("/api/maintenance/reset-full", {
+              const outcome = await client.request<JsonObject>("/api/maintenance/reset-full", {
                 method: "POST", body: JSON.stringify({ confirmation: true, phrase: "RESET" }),
               });
               handle.close();
               openModal({
                 tone: "warn", icon: "check",
                 title: t("本地数据已重置"),
-                body: [t("本地数据已删除。请关闭并重新打开 Translator。")],
+                body: outcome.review_data_pending
+                  ? [t("本地数据已删除，但复核数据还没清完。请关闭并重新打开 Translator，再到「数据与维护」清空复核数据。")]
+                  : [t("本地数据已删除。请关闭并重新打开 Translator。")],
                 actions: [{ label: t("知道了"), variant: "primary" }],
               });
             } catch (error) {
@@ -3349,7 +3383,7 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
       {
         label: langPair ? t("清空 {0}", tmPairLabel(langPair)) : copy.confirm, variant: "danger-solid",
         onClick: () => void reRenderAfter(async () => {
-          await client.request<JsonObject>("/api/maintenance/clear", {
+          const outcome = await client.request<JsonObject>("/api/maintenance/clear", {
             method: "POST", body: JSON.stringify({ category, lang_pair: langPair, confirmation: true }),
           });
           if (category === "settings") await refreshSettings();
@@ -3357,7 +3391,13 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
           // 维护清理可能改变数据健康状态（比如清空 Key 后旧横幅不再成立），
           // 拉一次让横幅与后端真相对齐。
           void refreshDataHealth(mountToken);
-          showToast({ message: t("已完成，翻译结果未受影响。") });
+          if (outcome.review_data_pending) {
+            showToast({ message: t("复核数据还没清完：有文件正被占用。重新打开 Translator 后会接着清。"), error: true });
+          } else if (num(outcome.kept_versions, 0) > 0) {
+            showToast({ message: t("复核数据已清空，留下 {0} 份更新前的旧版，里面可能有你手改的内容。", num(outcome.kept_versions, 0)) });
+          } else {
+            showToast({ message: t("已完成，翻译结果未受影响。") });
+          }
         }),
       },
     ],

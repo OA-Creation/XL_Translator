@@ -113,17 +113,21 @@ class RuntimeSurfaceRouteTests(IsolatedAppDataTestCase):
         first_in_flight = threading.Event()
         release_first = threading.Event()
         paused_before_second = threading.Event()
+        release_second = threading.Event()
 
-        def hold_first(item: object) -> None:
+        def hold_files(item: object) -> None:
             if getattr(item, "name", None) == "a.txt":
                 first_in_flight.set()
                 release_first.wait(timeout=10.0)
+            elif getattr(item, "name", None) == "b.txt":
+                # Keep the task running until the reply to 「继续」 has been read.
+                release_second.wait(timeout=30.0)
 
         def note_paused(item: object) -> None:
             if getattr(item, "name", None) == "b.txt":
                 paused_before_second.set()
 
-        register_sample_surface(before_file_done=hold_first, on_pause_wait=note_paused)
+        register_sample_surface(before_file_done=hold_files, on_pause_wait=note_paused)
         with TestClient(create_app()) as client:
             try:
                 started = client.post("/api/tasks", json={"surface": SAMPLE_KEY, "source_path": str(self.source)})
@@ -156,9 +160,11 @@ class RuntimeSurfaceRouteTests(IsolatedAppDataTestCase):
                 resumed = client.post(f"/api/tasks/{task_id}/resume")
                 assert resumed.status_code == 200, resumed.text
                 assert resumed.json()["state"] == "running"
+                release_second.set()
                 status = _wait(client, task_id)
             finally:
                 release_first.set()
+                release_second.set()
         assert status["state"] == "done", status
         assert len(status["result"]["file_results"]) == 2
 

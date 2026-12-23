@@ -70,6 +70,9 @@ class _IdleTaskManager:
     def maintenance_window(self):
         yield 0
 
+    def reset_review_data(self) -> bool:
+        return True
+
 
 class SubscriptionModelSchemaTests(unittest.TestCase):
     def test_model_connection_subscription_defaults_and_clamping(self) -> None:
