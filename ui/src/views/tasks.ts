@@ -41,6 +41,7 @@ import {
   onReviewRewriteComplete,
   parsePageNumberFromLocation,
 } from "../review-edit/pdf-helpers";
+import { forgetReviewDrafts } from "../review-edit/drafts";
 import { isSummaryUnsupported, SummaryRetry } from "../review-edit/summary-retry";
 import { refreshTermsAdvancedMode, renderTermsSection, resetTermsEntryCache } from "./task-terms";
 import { createTaskFeedbackButton } from "../task-feedback";
@@ -1336,6 +1337,7 @@ const ARCHIVE_RETRY_MS = 30_000;
 
 /** 任务记录清空后：登记册里已结束的任务一起拿掉。 */
 export function forgetClearedTasks(): void {
+  forgetReviewDrafts();
   archive = newArchiveCursor();
   for (const [id, entry] of tasks) if (!isTaskActive(entry.task)) tasks.delete(id);
   order = order.filter((id) => tasks.has(id));
@@ -1961,6 +1963,7 @@ async function deleteTaskRecord(taskId: string): Promise<void> {
   // 只有终态任务能删（后端 409 挡住运行中的），所以这里没有事件流要收——
   // watchTask() 对 terminal 任务直接返回，不会有 watcher 把记录 upsert 回来。
   // 但轮询快照可能是 DELETE 之前成的像，所以还要立个墓碑（见 deletedTaskIds）。
+  forgetReviewDrafts(taskId);
   deletedTaskIds.add(taskId);
   tasks.delete(taskId);
   order = order.filter((id) => id !== taskId);
