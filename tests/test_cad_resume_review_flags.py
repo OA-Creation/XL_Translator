@@ -303,3 +303,19 @@ def test_old_ledger_without_review_lines(run_task, tmp_path):
     engine = Engine({0})
     run_task([[SLAB, CLEAN]], engine, old)
     assert not engine.asked
+
+
+def test_unwritable_final_from_an_older_version_is_asked_again(run_task):
+    """旧版本把 ``{}`` 当成译文记了定稿、随后整张失败：续译时重新问，不再沿用。"""
+    first, whole = run_task([[CLEAN]], Engine())
+    records = [json.loads(line) for line in first.read_text(encoding="utf-8").splitlines()]
+    finals = [record for record in records if record["k"] == "final"]
+    assert finals
+    first.write_text(
+        "".join(json.dumps(r, ensure_ascii=False).replace("Seismic intensity seven", "{}") + "\n" for r in finals),
+        encoding="utf-8",
+    )
+    engine = Engine()
+    _, resumed = run_task([[CLEAN]], engine, first)
+    assert resumed == whole
+    assert [text for _, text in engine.asked] == [CLEAN]
