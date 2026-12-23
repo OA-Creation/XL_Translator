@@ -1036,6 +1036,7 @@ async function review_fine_button_saves_typed_text() {
   let fail = false;
   let release = null; // 非 null 时下一次刷新列表卡住，用来在「存完、还没刷新」时连点
   let hold = false;
+  let holdSave = false;
   const row = (key, overrides) => ({
     key, source: `原文${key}`, model: `译${key}`, current: `译${key}`, kept: false, pending: false, applied: false,
     review: true, flagged: true, confirmed: false, reason: "", count: 1, issue: null, location: "", page: null,
@@ -1048,6 +1049,7 @@ async function review_fine_button_saves_typed_text() {
       // 只留这次真正要求做的那一项。
       const { value, undo, keep_source: keepSource, confirm } = JSON.parse(init.body);
       sent.push(confirm ? { confirm } : undo ? { undo } : keepSource ? { keepSource } : { value });
+      if (holdSave) await new Promise((resolve) => (release = resolve));
       return fail ? failedResponse(500, "磁盘满了") : okResponse({ pending: 1, saved: { memory: 0, rules: 0 } });
     }
     if (path.endsWith("/review-edit") && hold) await new Promise((resolve) => (release = resolve));
@@ -1067,6 +1069,7 @@ async function review_fine_button_saves_typed_text() {
     sent.length = 0;
     fail = false;
     hold = false;
+    holdSave = false;
     rows = [row("1", overrides), row("2"), row("3")];
     documentStub.body.children = [];
     openReviewEditor({ client: async () => client, taskId: "t", title: "t", describe: () => null, onChange: noop, onClose: noop });
@@ -1132,6 +1135,23 @@ async function review_fine_button_saves_typed_text() {
   await sleep(10);
   assert.deepEqual(await sentAfter(() => click(fine(), 2)), [], "双击的第二下");
   assert.deepEqual(await sentAfter(() => click(fine())), [{ confirm: true }], "再单击一下照常");
+
+  // 存字途中点「确定」（快捷键同一个函数）、点别的条目：不能换条，存失败后字还在原行。
+  await open();
+  type("改好的");
+  fail = true;
+  holdSave = true;
+  const byText = (text) => buttonsIn(documentStub.body).find((node) => textOf(node).includes(text));
+  const other = byText("原文2");
+  await sentAfter(() => click(fine()));
+  assert.deepEqual(await sentAfter(() => { click(byText("确定，下一条")); click(other); }), []);
+  holdSave = false;
+  release();
+  await sleep(10);
+  assert.match(source(), /原文1/);
+  assert.equal(input().value, "改好的");
+  fail = false;
+  assert.deepEqual(await sentAfter(() => click(fine())), [{ value: "改好的" }]);
 
   // 「确定」存失败后字也还算没存：接着点「没问题」不能把它记成没问题。
   await open();

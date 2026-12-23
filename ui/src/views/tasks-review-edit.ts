@@ -547,8 +547,9 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   let mutated = false;
   let targetPending = options.target ?? null;
   let dirtyValue: string | null = null;
-  // 「没问题」正在存字（连到刷新完）；上一次点它是不是存了字。两个都只为挡连点。
-  let savingTyped = false;
+  // 正在存（一直算到列表刷新完）：这时不换条、不再确认，没存上时字还在原行。
+  let saving = false;
+  // 上一次点「没问题」是不是存了字，只为挡双击的第二下。
   let savedTyped = false;
   let firstLoad = true;
   let activeTermHint: TermHintState | null = null;
@@ -1623,7 +1624,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   // ── 操作 ───────────────────────────────────────────
 
   async function select(id: string): Promise<void> {
-    if (id === selected && !selectedImageId) return;
+    if (saving || (id === selected && !selectedImageId)) return;
     await flushDirty();
     selectedImageId = null;
     selected = id;
@@ -1657,21 +1658,13 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   /** 「没问题」。「改成」里有还没存的字时，改走「确定，下一条」存下这些字，不记「没问题」。 */
   async function markFine(item: Item, clicks: number): Promise<void> {
     // 存字的那一下如果是双击，第二下会落在刚存完的这条或下一条上，不能算数。
-    if (savingTyped || (savedTyped && clicks > 1)) return;
+    if (saving || (savedTyped && clicks > 1)) return;
     // 重译结果回来时框里填的是它，没动过就不算打过字。
     const typed =
       hasDirtyEdit() && !(item.row.ask?.state === "ready" && dirtyValue?.trim() === (item.row.ask.translation ?? "").trim());
     savedTyped = typed;
-    if (!typed) {
-      await save(item, { confirm: true }, true);
-      return;
-    }
-    savingTyped = true;
-    try {
-      await confirmAndNext();
-    } finally {
-      savingTyped = false;
-    }
+    if (typed) await confirmAndNext();
+    else await save(item, { confirm: true }, true);
   }
 
   /** 没存上：把打的字记回「没存」，再点一次还能存，切走时也会照旧存。 */
@@ -1687,6 +1680,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   ): Promise<boolean> {
     if (busy) return false;
     busy = true;
+    saving = true;
     const beforeText = item.row.kept ? item.row.source : item.row.current;
     let response: ({ pending: number; term_hint?: BackendTermHint }) | null = null;
     try {
@@ -1698,6 +1692,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     } catch (error) {
       showToast({ message: errorText(error, t("没有存上，请重试。")), error: true });
       busy = false;
+      saving = false;
       renderHead();
       return false;
     }
@@ -1770,12 +1765,13 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     await load({ quiet: true });
     if (!opts.quietRender) renderAll();
     options.onChange();
+    saving = false;
     return true;
   }
 
   async function confirmAndNext(): Promise<void> {
     const item = current();
-    if (!item) return;
+    if (!item || saving) return;
     if (asking(item.row)) {
       skipToNext();
       return;
@@ -1872,6 +1868,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       .filter(([, state]) => state.checked)
       .map(([id, state]) => ({ id, scope: state.scope }));
     busy = true;
+    saving = true;
     let saved = { memory: 0, rules: 0 };
     try {
       const client = await options.client();
@@ -1881,6 +1878,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     } catch (error) {
       showToast({ message: errorText(error, t("没有存上，请重试。")), error: true });
       busy = false;
+      saving = false;
       renderHead();
       keepUnsaved(item, typed);
       return;
@@ -1914,6 +1912,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     await load({ quiet: true });
     renderAll();
     options.onChange();
+    saving = false;
   }
 
   async function startBatch(item: Item): Promise<void> {
