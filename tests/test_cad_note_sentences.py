@@ -2,16 +2,16 @@
 from __future__ import annotations
 
 import json
-import re
-import shutil
+from functools import partial
 from pathlib import Path
 
 import pytest
 
-from core.formats.cad import cad_note_recall
-from core.formats.cad.cad_note_recall import JOINED_TO_PREVIOUS, LINE_EDITED_REVIEW, split_note
+from api.cad_review_service import CadReviewService
+from core.formats.cad.cad_note_edits import LINE_EDITED_REVIEW
 from core.formats.cad.cad_review import clear_applied_edits, load_review, rewrite_files, save_edits
-from core.formats.cad.cad_translation import CadPipelineError, CadPipelineOptions, _plain_text
+from core.formats.cad.cad_translation import CadPipelineOptions, _plain_text
+from core.review_edit import cleanup, store
 from tests.test_cad_new_features import _drawing, _entities, _field, _text
 from tests.test_cad_review import _run_task
 
@@ -31,6 +31,7 @@ def _notes(lines: list[str]) -> str:
 
 
 def _run(tmp_path, monkeypatch, lines=NUMBERED, english=ENGLISH, mode="source_first") -> tuple[Path, str]:
+    monkeypatch.setattr(store, "root_dir", lambda: tmp_path / "review-edits")
     batch = _run_task(
         tmp_path, monkeypatch, drawing=_notes(lines),
         translator=lambda texts, _glossary, **_: {text: english[text] for text in texts if text in english},
@@ -62,10 +63,10 @@ def _rows(batch: Path) -> dict[str, dict]:
     return {row["source"]: row for row in load_review(batch)["files"][0]["rows"]}
 
 
-def _rewrite(batch: Path, key: str, edits: dict[str, str] | None = None, converter=None) -> dict:
+def _rewrite(batch: Path, key: str, edits: dict[str, str] | None = None) -> dict:
     if edits:
         save_edits(batch, key, edits)
-    [result] = rewrite_files(batch, [key], converter=converter)
+    [result] = rewrite_files(batch, [key], converter=None)
     assert result["ok"], result
     clear_applied_edits(batch, [result])
     return result
@@ -85,41 +86,64 @@ def test_joined_sentence_is_listed_editable_and_survives_a_rewrite(tmp_path, mon
     assert "1. Fire door stays shut 2. Check the data" in _printed(batch)
 
 
-@pytest.mark.parametrize("mode", ["source_first", "layered"])
-def test_old_record_takes_the_sentence_back_from_the_drawing(tmp_path, monkeypatch, mode):
-    batch, key = _run(tmp_path, monkeypatch, mode=mode)
-    before = _printed(batch)
-    _forget_sentences(batch, key)
-    result = _rewrite(batch, key, {"设计说明": "General notes"})
-    assert result["untranslated"] == 0
-    assert _printed(batch) == before.replace("Design notes", "General notes")
-    assert _rows(batch)[STORE + CHECK]["translation"] == ENGLISH[STORE + CHECK]
-    assert _rows(batch)[STORE + CHECK]["status"] == "translated"
+def _unresolved(batch: Path) -> set[str]:
+    return {source for source, row in _rows(batch).items() if row["status"] == "unresolved"}
 
 
-def test_old_record_without_numbers_keeps_every_word(tmp_path, monkeypatch):
-    lines = ["设计说明", "水泵房的防火门应当常闭并且", CLEAR, "资料放在柜子里面施工前", CHECK, "会议室不得堆放任何杂物。"]
-    first, second = lines[1] + lines[2], lines[3] + lines[4]
-    english = {"设计说明": "Design notes", first: "Keep the door closed", second: "Check the data first", lines[5]: "No sundries"}
-    batch, key = _run(tmp_path, monkeypatch, lines, english)
-    before = _output(batch).read_bytes()
-    _forget_sentences(batch, key)
-    for _ in range(2):  # 再写回一次也不丢、不重复
-        _rewrite(batch, key)
-        assert _output(batch).read_bytes() == before
-    rows = _rows(batch)
-    assert rows[first]["translation"].split() == "Keep the door closed Check the data first".split()
-    assert (rows[first]["status"], rows[second]["status"], rows[second]["reason"]) == ("review", "review", JOINED_TO_PREVIOUS)
-    _rewrite(batch, key, {first: "Door closed", second: "Data checked"})
-    assert _printed(batch) == "Design notes Door closed Data checked No sundries"
-
-
-def test_old_record_lists_the_sentence_when_the_drawing_is_gone(tmp_path, monkeypatch):
+def test_old_record_lists_the_sentences_and_keeps_the_last_translated_drawing(tmp_path, monkeypatch):
     batch, key = _run(tmp_path, monkeypatch)
     _forget_sentences(batch, key)
-    _output(batch).unlink()
-    assert _rewrite(batch, key)["untranslated"] == 2
-    assert {source for source, row in _rows(batch).items() if row["status"] == "unresolved"} == {DOOR + CLEAR, STORE + CHECK}
+    before = _output(batch).read_bytes()
+    service = CadReviewService(None)
+    for _ in range(2):  # 再写回一次，留的仍是有译文的那一份
+        service._run_rewrite("t1", batch, [key], None)
+        [result] = service._rewrites["t1"]["results"]
+        assert result["ok"] and result["untranslated"] == 2
+        assert _unresolved(batch) == {DOOR + CLEAR, STORE + CHECK}
+        assert _output(batch).read_bytes() != before
+        assert store.previous_copy("t1", key, _output(batch)).read_bytes() == before
+    assert cleanup.usage().kept_versions == 1  # 和 Word、Excel 的上一版同一套清理规则
+
+    _rewrite(batch, key, {DOOR + CLEAR: "1. Door shut", STORE + CHECK: "2. Data checked"})
+    assert _printed(batch) == "Design notes 1. Door shut 2. Data checked 3. No sundries in the meeting room"
+
+
+def test_nothing_is_written_when_the_last_drawing_cannot_be_kept(tmp_path, monkeypatch):
+    batch, key = _run(tmp_path, monkeypatch)
+    _forget_sentences(batch, key)
+    before, record = _output(batch).read_bytes(), Path(key).read_bytes()
+
+    copy2 = store.shutil.copy2
+
+    def full(source, target):
+        if Path(target).suffix == ".partial":
+            raise OSError(28, "No space left on device")
+        return copy2(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store.shutil, "copy2", full)
+        [result] = rewrite_files(batch, [key], converter=None, keep_previous=partial(store.keep_last_translated, "t1"))
+    assert not result["ok"] and result["message"].startswith("没能先留一份")
+    assert (_output(batch).read_bytes(), Path(key).read_bytes()) == (before, record)
+    assert store.previous_copy("t1", key, _output(batch)) is None
+
+
+def test_no_copy_when_no_translation_goes(tmp_path, monkeypatch):
+    batch, key = _run(tmp_path, monkeypatch)
+    service = CadReviewService(None)
+    service._run_rewrite("t1", batch, [key], None)
+    assert service._rewrites["t1"]["results"][0]["untranslated"] == 0
+    assert store.previous_copy("t1", key, _output(batch)) is None
+
+
+def test_old_layered_record_already_rewritten_keeps_the_line_translations(tmp_path, monkeypatch):
+    """旧版写回过的分图层图纸：图上是各行译文拼起来的，不能当成整句的译文，说成已翻译。"""
+    batch, key = _run(tmp_path, monkeypatch, mode="layered")
+    for _ in range(2):
+        _forget_sentences(batch, key)
+        assert _rewrite(batch, key)["untranslated"] == 2
+    assert _unresolved(batch) == {DOOR + CLEAR, STORE + CHECK}
+    assert "1. Pump room doors Keep clear 2. Data in cabinet Check first" in _printed(batch)
 
 
 def test_editing_one_line_flags_the_whole_sentence(tmp_path, monkeypatch):
@@ -139,31 +163,3 @@ def test_edit_of_a_dotted_line_reaches_the_drawing(tmp_path, monkeypatch):
     assert "2. Concrete cover 5 cm 3." in _printed(batch)
     _rewrite(batch, key)
     assert "2. Concrete cover 5 cm 3." in _printed(batch)
-
-
-class _CopyConverter:
-    def __init__(self, fails: bool) -> None:
-        self.fails = fails
-
-    def dwg_to_dxf(self, source: Path, destination: Path) -> Path:
-        if self.fails:
-            raise CadPipelineError("转换失败")
-        return Path(shutil.copyfile(source, destination))
-
-
-@pytest.mark.parametrize("fails", [False, True])
-def test_translated_dwg_is_converted_to_read_the_sentence(tmp_path, monkeypatch, fails):
-    batch, key = _run(tmp_path, monkeypatch)
-    recall = cad_note_recall.NoteRecall([], {}, units=[], failed=[], output=_output(batch).rename(tmp_path / "a.dwg"),
-                                        converter=_CopyConverter(fails))
-    texts = recall._read_output(lambda method: method)
-    assert [text.after for text in texts] == ([] if fails else [NUMBERED[-1]])
-
-
-def test_split_only_when_there_is_one_way():
-    one, two = re.compile(r"^1\.", re.MULTILINE), re.compile(r"^2\.", re.MULTILINE)
-    parts = [("Notes", None), (None, one), (None, two)]
-    assert split_note("Notes\n1. Door\nshut\n2. Data", parts) == ["Notes", "1. Door\nshut", "2. Data"]
-    assert split_note("Notes\n1. Door\n2. cm wide\n2. Data", parts) is None  # 折行正好折在「2.」前面
-    assert split_note("Notes\n1. Door", parts) is None
-    assert split_note("Other\n1. Door\n2. Data", parts) is None

@@ -297,6 +297,7 @@
   "已更新": {"en": "Updated", "fr": "Mise à jour"},
   "已更新 {0}": {"en": "{0} updated", "fr": "{0} mise(s) à jour"},
   "已更新 {0} 个译文文件。": {"en": "Updated {0} translated {0|file|files}.", "fr": "{0} {0|fichier traduit mis|fichiers traduits mis} à jour."},
+  "已更新 {0} 个译文文件，有 {1} 句没有译文，已标为需复核。": {"en": "Updated {0} translated {0|file|files}. {1} {1|sentence has|sentences have} no translation and {1|is|are} marked for review.", "fr": "{0} {0|fichier traduit mis|fichiers traduits mis} à jour. {1} {1|phrase|phrases} sans traduction, à vérifier."},
   "已把 {0} 条修改更新到译文文件，日志里记下了改了哪些。": {"en": "Applied {0} {0|edit|edits} to the translated files; the task log lists what changed.", "fr": "{0} {0|modification appliquée|modifications appliquées} aux fichiers traduits ; le journal de la tâche indique ce qui a changé."},
   "已改": {"en": "Edited", "fr": "Modifiée"},
   "手动修改": {"en": "Manual edits", "fr": "Modif. manuelles"},

@@ -17,7 +17,6 @@ import os
 import platform
 import functools
 import inspect
-import itertools
 import re
 import shutil
 import subprocess
@@ -29,7 +28,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, NamedTuple, Protocol
+from typing import Any, Protocol
 
 from loguru import logger
 
@@ -2571,40 +2570,6 @@ def apply_table_cells(
     return len(marked)
 
 
-class AddedText(NamedTuple):
-    """译好的图纸里双语加上去的一段多行文字，和它前面那个原有文字（译文插在原文后面，用来认是谁的译文）。"""
-
-    text: str
-    after: str
-
-
-def printed_text(translation: str) -> str:
-    """译文印在图上的样子：标点换成字体里有的写法，折行留着。"""
-    lines = ttf_safe(shx_safe(_plain_text(translation))).split("\n")
-    return "\n".join(line.strip() for line in lines if line.strip())
-
-
-def read_added_texts(path: Path) -> list[AddedText]:
-    """译好的图纸（DXF）里双语加上去的多行文字（对照表重新写回旧任务时用，见 cad_note_recall）。"""
-    records = _read_dxf_records(path, read_only=True)
-    heads = [index for index, record in enumerate(records) if record.code == 0]
-    found: dict[AddedText, None] = {}
-    after = ""
-    for start, end in itertools.pairwise([*heads, len(records)]):
-        kind = records[start].value.strip().upper()
-        if kind not in {"TEXT", "MTEXT"}:
-            continue
-        body = records[start + 1:end]
-        fields = itertools.takewhile(lambda record: record.code not in {101, 1001}, body)
-        value = "".join(record.value for record in fields if record.code in {1, 3})
-        marker = read_marker(body)
-        if marker is None or marker[0] != MARK_ADDED:
-            after = _plain_text(value)
-        elif kind == "MTEXT" and (text := printed_text(value)):
-            found[AddedText(text, after)] = None
-    return list(found)
-
-
 def read_column_parts(path: Path) -> dict[str, list[tuple[float, float, str]]]:
     """2007 格式的 DXF 里每段分栏多行文字：主段句柄（大写）→ 各栏 ``(x, y, 内容)``。
 
@@ -3028,7 +2993,7 @@ class CadTranslationPipeline:
         term_memory: Any = None,
         trust_translations: bool = False,
         reviewed_sources: Collection[str] = (),
-        recall_notes: Callable[..., None] | None = None,
+        note_edits: Callable[[V3NoteBlockContext], None] | None = None,
         quality_steps: Any = None,
     ) -> None:
         self.converter = converter
@@ -3042,8 +3007,8 @@ class CadTranslationPipeline:
         self.trust_translations = trust_translations
         # 对照表里列着的原文（重新写回时）：照对照表写，是尺寸公式也不跳过。
         self.reviewed_sources = frozenset(reviewed_sources)
-        # 重新写回时：旧记录里没有说明块的整句，取译文之前先从上次译好的图纸里找回来（cad_note_recall）。
-        self.recall_notes = recall_notes
+        # 重新写回时：说明块里改了一行的，和整句的译文对一下（cad_note_edits）。
+        self.note_edits = note_edits
         # 扫描时转换过的 DWG 留在这里，翻译时直接复用，不再转第二遍。
         self.dxf_cache = dxf_cache
         self.memory_lookup = memory_lookup
@@ -3785,8 +3750,8 @@ class CadTranslationPipeline:
                     if _has_translatable_content(merged_text) and merged_text not in filtered_texts:
                         filtered_texts.append(merged_text)
                 texts = filtered_texts
-                if self.recall_notes is not None:
-                    self.recall_notes(v3_note_ctx, self._stoppable)
+                if self.note_edits is not None:
+                    self.note_edits(v3_note_ctx)
             # 拿不准语种的整条文字里，各段格式文字自己也拿不准的，翻译时让模型确认语种。
             uncertain_texts = {
                 text

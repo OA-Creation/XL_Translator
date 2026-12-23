@@ -2207,8 +2207,6 @@ class V3NoteBlockContext:
     merged_fragment_texts: set[str] = field(default_factory=set)
     #: 实体序号 → 这一行单独看的原文（待翻译的才有）。
     entity_texts: dict[int, str] = field(default_factory=dict)
-    #: 重新写回旧记录时，译文连在前一句里的条款：自己没有译文，也不拿各行的译文来凑（见 cad_note_recall）。
-    joined_texts: set[str] = field(default_factory=set)
     solid_segments: dict[tuple[str, str], list[Segment2D]] = field(default_factory=dict)
     curve_segments: dict[tuple[str, str], list[Segment2D]] = field(default_factory=dict)
 
@@ -3047,11 +3045,6 @@ def _number_first(marker: str, number: int | None, translation: str) -> str:
     if not cjk:
         label = label.replace("（", "(").replace("）", ")").replace("、", ".").replace("．", ".").replace("：", ":")
     return f"{label}{text}" if cjk else f"{label} {text}"
-
-
-def numbered_clause(clause: Any, translation: str) -> str:
-    """这一条的译文印在图上的样子：编号放在开头。"""
-    return _number_first(clause.marker, clause.clause_number, translation)
 
 
 def _detect_sheet_frame(
@@ -4401,8 +4394,6 @@ def _apply_v3_bilingual_writeback(
         clause_map: dict[int, str] = {}
         for clause in blk.clauses:
             src_key = clause.kv_key if clause.is_kv_dotted and clause.kv_key else clause.source_text
-            if src_key in note_ctx.joined_texts and src_key not in written:
-                continue
             tr_val = written.get(src_key, "")
             if not tr_val and clause.entity_ids:
                 # 兜底：若测试桩或逐行译文仅按原始单行提供，按续行顺序拼接。
