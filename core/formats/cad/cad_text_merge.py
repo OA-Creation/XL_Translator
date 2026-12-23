@@ -840,6 +840,9 @@ def write_text_merges(
                     token, group.height, group.width_factor, group.font_class,
                 ),
             )
+            if any(piece and not plain_text(piece) for piece in pieces):
+                # 某一行只剩格式代码（``{}``、``\\H1x;``）：读回来不算一段字，整句写进第一行。
+                pieces = [translation] + [""] * (len(group.heads) - 1)
         elif group.kind == "column":
             # 竖排写进最下面那个字，转 90 度从下往上顺着这一列写。
             pieces = [""] * (len(group.heads) - 1) + [translation]

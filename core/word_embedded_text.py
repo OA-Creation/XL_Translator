@@ -36,10 +36,7 @@ from lxml import etree
 
 from core.text_box_fit import MIN_SCALE, ParagraphMetrics, fitting_scale, paragraphs_height
 from core.translation_coverage import looks_like_source_text, looks_like_target_text
-<<<<<<< origin/main
 from core.markup_wrappers import close_inline_controls, fill_direction_marks, open_inline_controls, unwrap_root
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
 
 KIND_TEXTBOX = "textbox"
 KIND_FOOTNOTE = "footnote"
@@ -126,13 +123,10 @@ class WordStories:
                     note_part = _NotePart(part, parse_xml(part.blob), live=False)
                 except etree.XMLSyntaxError:
                     continue
-<<<<<<< origin/main
                 unwrap_root(note_part.root)
                 opened = open_inline_controls(note_part.root)
                 if opened:
                     setattr(part, "opened_controls", opened)
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
             result._note_parts.append(note_part)
             result.stories.extend(_note_stories(doc, note_part.root, *spec))
         return result
@@ -141,11 +135,8 @@ class WordStories:
         _sync_fallback_copies(changed_textboxes)
         for note_part in self._note_parts:
             if not note_part.live:
-<<<<<<< origin/main
                 close_inline_controls(getattr(note_part.part, "opened_controls", []))
                 fill_direction_marks(note_part.root)
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
                 note_part.part._blob = etree.tostring(
                     note_part.root, xml_declaration=True, encoding="UTF-8", standalone=True
                 )

@@ -1170,11 +1170,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             ))
             self._queue.put(StatusMsg(phase_desc=self._generating_status(phase_total)))
 
-<<<<<<< origin/main
             self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
-=======
             formula_swaps: dict[str, FormulaSwaps] = {}
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
             reserved_output_paths: set[Path] = set()
             for fi, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步只把已经算好的译文落盘，

@@ -747,8 +747,8 @@ class _SheetGeometry:
     def extent(self) -> tuple[int, int] | None:
         """整表的 ``(最大行号, 最大列号)``（都是 1-based）；拿不到返回 ``None``。
 
-        优先读 ``<dimension ref>``（Excel / WPS / openpyxl 都会写），缺失或写坏了
-        才退回扫描 sheetData。只有 absoluteAnchor 换算需要它，所以延迟计算并缓存，
+        取 ``<dimension ref>`` 和 sheetData 里实际单元格两者的较大值：登记的范围
+        可能写小了（有些软件固定写 ``A1``）。只有 absoluteAnchor 换算需要它，所以延迟计算并缓存，
         避免给没有绝对锚点的分表白白加一趟全表遍历。
         """
         if self._extent_ready:
@@ -773,8 +773,6 @@ def _compute_sheet_extent(root) -> tuple[int, int] | None:
             row_num, col_index = coordinate
             max_row = max(max_row, row_num)
             max_col = max(max_col, col_index)
-    if max_row > 0 and max_col > 0:
-        return max_row, max_col
 
     for row_num, row in _iter_rows(root):
         for _, col_index, _cell in _iter_cells(row, row_num):

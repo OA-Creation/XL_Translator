@@ -212,6 +212,14 @@ class Plan:
         core = self.replay.get("task_core") or {}
         shell = job.shell
         runner = shell_runner(shell)
+        recorded = (core.get("all_job") or {}).get("texts")
+        if recorded is not None:
+            then, now = set(pickle.loads(recorded)), set(job.texts)
+            # 新版本读文件的办法变了（例如 Word 智能标记里的字以前读不到），记录里的原文就和这次读到的
+            # 对不上：对不上的那几段会退回原文，不能覆盖成品。Word 多读出来的也算：以前可能缺了字、
+            # 正好和别处的一段相同。
+            if then - now or ((self.replay.get("request") or {}).get("surface") == "word" and now - then):
+                self.miss("source_text")
         core_state.restore(job, core.get("job") or {})
         core_state.restore(shell, core.get("shell") or {})
         if runner is not None:
@@ -252,6 +260,10 @@ class Plan:
     def apply_file(self, job: Any) -> None:
         path = str(job.path)
         core = (self.replay.get("file_cores") or {}).get(path) or {}
+        written = core.get("written")
+        if written is not None and [tuple(entry[:2]) for entry in written] != [(unit.id, unit.text) for unit in job.units]:
+            # 升级后读文件的分段变了：记录里的译文对不上现在的段，写回会把译好的变回原文。
+            self.miss("units")
         core_state.restore(job, core.get("job") or {})
         runner = shell_runner(job.shell)
         if runner is not None:

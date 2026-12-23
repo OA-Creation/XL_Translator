@@ -309,7 +309,6 @@ def test_still_missing_after_the_second_ask_raises_partial_with_what_was_kept():
     assert TEXTS[2] not in str(caught.value)  # 报错里不带原文
 
 
-<<<<<<< origin/main
 def _renumbered(items, *, start=1) -> str:
     return json.dumps({str(n): tr(i["text"]) for n, i in enumerate(items, start)}, ensure_ascii=False)
 
@@ -459,8 +458,6 @@ def test_with_sources_rejects_a_renumbered_gap_answer():
     assert [item.translation for item in items] == [tr(t) for t in TEXTS]
 
 
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
 def test_nothing_usable_is_still_a_whole_batch_failure():
     model = ScriptedModel(lambda n, items: '{"x": "y"}')
     with pytest.raises(NumberedParseError):

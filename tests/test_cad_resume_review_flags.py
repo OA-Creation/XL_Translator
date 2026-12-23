@@ -14,7 +14,7 @@ from core.formats.cad.cad_translation import CadPipelineOptions, CadStopRequeste
 from core.process_artifacts import latest_resumable
 from core.text_translation_service import TranslationResults
 from core.translation_core import resume_ledger
-from core.translation_core.drawing_flow import attach_resume_ledger
+from core.translation_core.drawing_flow import DrawingCoreFlow, attach_resume_ledger
 from core.user_rules.model import KIND_PROTECT, MODE_REGEX, Match, Pack, Rule
 from core.user_rules.session import RuleSession, activate, deactivate
 from engines.base_engine import TranslationEngine
@@ -303,3 +303,42 @@ def test_old_ledger_without_review_lines(run_task, tmp_path):
     engine = Engine({0})
     run_task([[SLAB, CLEAN]], engine, old)
     assert not engine.asked
+
+
+def test_unwritable_final_from_an_older_version_is_asked_again(run_task):
+    """旧版本把 ``{}`` 当成译文记了定稿、随后整张失败：续译时重新问，不再沿用。"""
+    first, whole = run_task([[CLEAN]], Engine())
+    records = [json.loads(line) for line in first.read_text(encoding="utf-8").splitlines()]
+    finals = [record for record in records if record["k"] == "final"]
+    assert finals
+    first.write_text(
+        "".join(json.dumps(r, ensure_ascii=False).replace("Seismic intensity seven", "{}") + "\n" for r in finals),
+        encoding="utf-8",
+    )
+    engine = Engine()
+    _, resumed = run_task([[CLEAN]], engine, first)
+    assert resumed == whole
+    assert [text for _, text in engine.asked] == [CLEAN]
+
+
+def test_half_a_character_only_costs_that_sentence(run_task):
+    """模型回了半个字符：续译记录照样写得下，图纸照常生成，同批别的句子不重问；续译时也一样。"""
+    class HalfCharacter(Engine):
+        def answer(self, text):
+            return "a\udfffb" if text == SLAB else super().answer(text)
+
+    engine = HalfCharacter()
+    first, whole = run_task([[CLEAN, SLAB]], engine)
+    assert [result[2] for result in whole] == [1]
+    assert [text for _, text in engine.asked].count(CLEAN) == 1
+    _, resumed = run_task([[CLEAN, SLAB]], HalfCharacter(), first)
+    assert resumed == whole
+
+
+def test_half_a_character_from_the_language_check_is_recorded(tmp_path):
+    writer = resume_ledger.LedgerWriter(tmp_path / "ledger.jsonl")
+    answers = {SLAB: ("a\udfffb", "zh"), CLEAN: ("Seismic", "zh")}
+    wrapped = DrawingCoreFlow._wrap_language_translator(lambda *_: answers, fp="p", replay=None, writer=writer)
+    assert wrapped([SLAB, CLEAN], {}) == answers
+    replay = resume_ledger.load([writer.path])
+    assert [replay.take("p", text)[0] for text in (SLAB, CLEAN)] == ["a\udfffb", "Seismic"]

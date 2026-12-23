@@ -69,7 +69,6 @@ def json_answer_requested() -> bool:
     return _JSON_ANSWER.get()
 
 
-<<<<<<< origin/main
 _STOP_BETWEEN: ContextVar[Callable[[], bool] | None] = ContextVar("numbered_stop_between", default=None)
 
 
@@ -86,8 +85,6 @@ def stop_between_items(should_stop: Callable[[], bool] | None) -> Iterator[None]
         _STOP_BETWEEN.reset(token)
 
 
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
 # ── 请求 ────────────────────────────────────────────────────────────────────
 
 
@@ -98,7 +95,6 @@ def numbered_payload(texts: Sequence[str], ids: Sequence[str]) -> str:
 # ── 解析 ────────────────────────────────────────────────────────────────────
 
 
-<<<<<<< origin/main
 class _IdMismatch(NumberedParseError):
     """回答的编号对不上：出现没问过的编号，或同一个编号出现两次。整份不能用。"""
 
@@ -109,12 +105,9 @@ class _Pairs(dict[str, Any]):
     repeated = False
 
 
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
 def _first_wins(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
+    out = _Pairs()
     for key, value in pairs:
-<<<<<<< origin/main
         if key in out:
             out.repeated = out.repeated or bool(_numbers([key]))
         else:
@@ -133,12 +126,6 @@ def _check_ids(keys: Sequence[Any], wanted: set[str], *, repeated: bool = False)
         raise _IdMismatch("响应解析失败：回答的编号和问的对不上", ledger_reason=REASON_COUNT_MISMATCH)
 
 
-=======
-        out.setdefault(key, value)
-    return out
-
-
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
 _DECODER = json.JSONDecoder(object_pairs_hook=_first_wins)
 _FENCE_RE = re.compile(r"```(?:json|JSON)?\s*([\s\S]*?)```")
 
@@ -205,10 +192,7 @@ def parse_numbered(raw: str, ids: Sequence[str], *, with_sources: bool = False) 
     """回答 → {编号: 值}。只收对得上编号、值能用的；一条都认不出来时抛 :class:`NumberedParseError`。
 
     认的顺序：编号对照 → 带编号的对象数组 → 旧的字符串数组（条数完全一致才认）。
-<<<<<<< origin/main
     编号有没问过的或重复的，整份不收，抛 :class:`_IdMismatch`。
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
     """
     wanted = set(ids)
     payload = _load(raw)
@@ -218,7 +202,6 @@ def parse_numbered(raw: str, ids: Sequence[str], *, with_sources: bool = False) 
             if isinstance(payload.get(key), (dict, list)):
                 payload = payload[key]
                 break
-<<<<<<< origin/main
     if isinstance(payload, dict):
         keys, repeated = list(payload), getattr(payload, "repeated", False)
     elif isinstance(payload, list):
@@ -231,8 +214,6 @@ def parse_numbered(raw: str, ids: Sequence[str], *, with_sources: bool = False) 
         only = parse_numbered(raw, numbers, with_sources=with_sources)
         return {ids[0]: value for value in only.values()}
     _check_ids(keys, wanted, repeated=repeated)
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
     if isinstance(payload, dict):
         found: dict[str, Any] = {}
         for key, value in payload.items():
@@ -273,10 +254,7 @@ def salvage_numbered(partial_text: str, ids: Sequence[str], *, with_sources: boo
     """被截断的回答：从头读，读到第一条不完整的为止，前面完整的几条收下。
 
     一条只有在它后面跟着逗号或结束括号时才算完整：值的引号刚好收住就断了的，不收。
-<<<<<<< origin/main
     编号对不上的同 :func:`parse_numbered`，整份不收。
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
     """
     text = str(partial_text or "")
     starts = [m.start() for m in re.finditer(r"[\[{]", text)]
@@ -286,6 +264,7 @@ def salvage_numbered(partial_text: str, ids: Sequence[str], *, with_sources: boo
     pos = starts[0]
     opener = text[pos]
     found: dict[str, Any] = {}
+    seen: list[str] = []
     pos += 1
     try:
         while True:
@@ -310,6 +289,7 @@ def salvage_numbered(partial_text: str, ids: Sequence[str], *, with_sources: boo
             if pos >= len(text) or text[pos] not in ",]}":
                 break
             key = str(key).strip()
+            seen.append(key)
             usable = _value_ok(value, with_sources)
             if key in wanted and key not in found and usable is not None:
                 found[key] = usable
@@ -318,10 +298,7 @@ def salvage_numbered(partial_text: str, ids: Sequence[str], *, with_sources: boo
             pos += 1
     except ValueError:
         pass
-<<<<<<< origin/main
     _check_ids(seen, wanted)
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
     return found
 
 
@@ -370,18 +347,11 @@ def translate_numbered(
     ids = [str(i + 1) for i in range(len(texts))]
     prefix = f"{label} " if label else ""
 
-<<<<<<< origin/main
     def request(indices: list[int], *, renumber: bool = False) -> tuple[dict[int, Any], BaseException | None]:
         """返回 (收下的, 回答被截断或中途断了时的那个错误)。``renumber``：这次从 1 编号，不用原来的编号。"""
         wanted = [ids[n if renumber else i] for n, i in enumerate(indices)]
         index_of = dict(zip(wanted, indices))
         user = numbered_payload([texts[i] for i in indices], wanted)
-=======
-    def request(indices: list[int]) -> tuple[dict[int, Any], BaseException | None]:
-        """返回 (收下的, 回答被截断或中途断了时的那个错误)。"""
-        user = numbered_payload([texts[i] for i in indices], [ids[i] for i in indices])
-        wanted = [ids[i] for i in indices]
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
         try:
             raw = ask(user)
         except Exception as exc:
@@ -391,7 +361,6 @@ def translate_numbered(
             got = salvage_numbered(partial_text, wanted, with_sources=with_sources)
             if not got:
                 raise
-<<<<<<< origin/main
             return {index_of[key]: value for key, value in got.items()}, exc
         got = parse_numbered(raw, wanted, with_sources=with_sources)
         return {index_of[key]: value for key, value in got.items()}, None
@@ -411,11 +380,6 @@ def translate_numbered(
             except Exception as exc:  # noqa: BLE001 - keep what we have; the caller retries the rest
                 return got, exc
         return got, failed
-=======
-            return {int(key) - 1: value for key, value in got.items()}, exc
-        got = parse_numbered(raw, wanted, with_sources=with_sources)
-        return {int(key) - 1: value for key, value in got.items()}, None
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
 
     every = list(range(len(texts)))
 
@@ -477,14 +441,10 @@ def translate_numbered(
     error: BaseException | None = None
     try:
         with ledger_purpose(PURPOSE_GAP_FILL):
-<<<<<<< origin/main
             try:
                 again, _ = request(again_indices)
             except _IdMismatch:
                 again, error = one_by_one(again_indices)
-=======
-            again, _ = request(again_indices)
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
     except Exception as exc:  # noqa: BLE001 - what we already have is kept; the caller retries the rest
         error = exc
     for i in neighbours:

@@ -35,6 +35,7 @@ from docx.oxml.ns import qn
 from loguru import logger
 
 from core.call_ledger import with_purpose
+from core.markup_wrappers import drop_direction_marks
 from core.numbered_batch import PartialBatchError
 from core.prompt_cache import append_batch_block, carry_meter
 
@@ -63,9 +64,10 @@ _MATH_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 MATH_TAGS = frozenset((f"{_MATH_NS}oMath", f"{_MATH_NS}oMathPara"))
 _PARAGRAPH_CHILDREN = frozenset(
     qn(tag) for tag in ("w:pPr", "w:r", "w:hyperlink", "w:bookmarkStart", "w:bookmarkEnd", "w:proofErr",
-                        "w:permStart", "w:permEnd")
+                        "w:permStart", "w:permEnd",
+                        "w:smartTag")  # 拆过外壳后只剩空的方向记号（core/markup_wrappers.py）
 ) | MATH_TAGS
-_HYPERLINK_CHILDREN = frozenset((qn("w:r"), qn("w:proofErr")))
+_HYPERLINK_CHILDREN = frozenset((qn("w:r"), qn("w:proofErr"), qn("w:smartTag")))
 _RUN_CHILDREN = frozenset((qn("w:rPr"), qn("w:t"), qn("w:lastRenderedPageBreak")))
 # run 里排在文字中间、但不是文字的东西，作为占位符随原文发出、写回时照抄原节点。
 # 版式类（制表符、软换行、不断行连字符、符号）在双语版式新插的译文段里照样复制一份；
@@ -912,6 +914,7 @@ def replace_paragraph_content(paragraph, nodes) -> None:
     """删掉段落里原有的文字 run 和超链接，把新节点放在第一个被删节点的位置。新节点里挪用的
     公式也先从原位摘下，免得插回去时位置算错。"""
     element = paragraph._p
+    drop_direction_marks(element)
     old = [
         child for child in element
         if child.tag in (qn("w:r"), qn("w:hyperlink")) or any(node is child for node in nodes)

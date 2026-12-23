@@ -431,6 +431,32 @@ def _starts_block(body: str) -> bool:
     )
 
 
+# ``key: value`` (or ``key:value`` with a plain name) at the start of a front matter line.
+_YAML_KEY = re.compile(r"^(?![-?][ \t]|#)(?:[^:，。！？；]+:(?:[ \t]|$)|[A-Za-z_][\w-]*:(?!//))")
+# Other lines front matter holds at its left edge: comments, lists, brackets, quotes, template tags.
+_YAML_OTHER = re.compile(r"^(?:#|-(?:[ \t]|$)|[{}\[\]\"'%]|<%)")
+
+
+def _is_front_matter(bodies: list[str]) -> bool:
+    """Whether the lines between an opening ``---`` and the next one are front matter, not text between two rules."""
+    filled = [index for index, body in enumerate(bodies) if body.strip()]
+    if not filled:
+        return True
+    if not any(_YAML_KEY.match(body.lstrip()) for body in bodies):
+        return False
+    first = filled[0]
+    if first and _ATX.match(bodies[first]) and not "".join(bodies[first + 1 : first + 2]).strip():
+        return False  # blank line, heading, blank line
+    # A paragraph that starts with words is text; front matter only has keys there.
+    return not any(
+        (index == 0 or not bodies[index - 1].strip())
+        and not bodies[index][0].isspace()
+        and not _YAML_KEY.match(bodies[index])
+        and not _YAML_OTHER.match(bodies[index])
+        for index in filled
+    )
+
+
 def _parse_markdown(document: _Document, lines: list[_Line], *, top: bool) -> None:
     index = 0
     count = len(lines)
@@ -440,8 +466,9 @@ def _parse_markdown(document: _Document, lines: list[_Line], *, top: bool) -> No
     if top and count and lines[0].body.strip() == "---":
         for end in range(1, count):
             if lines[end].body.strip() in {"---", "..."}:
-                document.locked(lines[: end + 1], labels.FRONT_MATTER)
-                index = end + 1
+                if _is_front_matter([line.body for line in lines[1:end]]):
+                    document.locked(lines[: end + 1], labels.FRONT_MATTER)
+                    index = end + 1
                 break
     while index < count:
         line = lines[index]

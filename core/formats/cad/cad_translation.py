@@ -55,6 +55,14 @@ from core.formats.cad.cad_columns import (
     split_columns,
 )
 from core.formats.cad.cad_layout_units import ExistingTranslation, find_existing_translations, restore_legacy_text
+from core.formats.cad.cad_multiline_attribute import (
+    ATTRIBUTE_TYPES,
+    bilingual_stored,
+    set_embedded_style,
+    shown_fields,
+    stored_index,
+    stored_value,
+)
 from core.formats.cad.cad_pair_check import apply_pair_check_result, checks_for
 from core.formats.cad.cad_text_merge import MergeGroup, find_layout_merges, find_text_merges, write_text_merges
 from core.drawing import FitSettings
@@ -95,6 +103,7 @@ from core.formats.cad.cad_writeback import (
     MARK_ADDED,
     MARK_COMBINED,
     MARK_MLEADER_ATTRS,
+    MARK_RESTORE,
     MARK_SCALED,
     MARK_TABLE,
     TRANSLATION_STYLE,
@@ -161,6 +170,7 @@ from core.formats.cad.cad_control_codes import (
     FrozenCadText,
     _find_stack_separator,
     cad_control_problem,
+    draws_nothing,
     freeze_cad_controls,
     has_translatable_cad_content,
     restore_cad_controls,
@@ -1216,7 +1226,10 @@ def _plain_text(value: str) -> str:
     cleaned = _DXF_FORMAT_RE.sub("", cleaned)
     cleaned = cleaned.replace("{", "").replace("}", "")
     if saved:
-        cleaned = _PLAIN_SENTINEL_RE.sub(lambda m: saved[int(m.group(1))], cleaned)
+        cleaned = _PLAIN_SENTINEL_RE.sub(
+            # 文字里自带的 \x00数字\x00 不是这里放进去的，原样留着。
+            lambda m: saved[int(m.group(1))] if int(m.group(1)) < len(saved) else m.group(0), cleaned,
+        )
     return cleaned.strip()
 
 
@@ -1377,12 +1390,28 @@ def _looks_like_metadata(entity_type: str, text: str, codes: Sequence[int]) -> b
     if entity_type == "MINSERT":
         return True
     stripped = text.lstrip()
-    return stripped.startswith("((") or stripped.startswith("(setq")
+    if stripped.startswith("(setq"):
+        return True
+    # 「((3)+(4))合计」这样带汉字的（存成了西文乱码的也算）是图上的字，不是程序代码。
+    return (
+        stripped.startswith("((")
+        and not _NON_LATIN_SCRIPT_RE.search(stripped)
+        and _legacy_chinese(stripped) is None
+    )
 
 
 # 用户写锁定名单时常用的分隔符。图块名、图层名本身不能含这些字符（AutoCAD 的命名规则
 # 不允许 , ; / 等），所以可以放心拆；中文逗号、顿号也照收。
 _LOCK_SPLIT_RE = re.compile(r"[,;/\n\r\t，、；]+")
+
+
+def _in_embedded_text(records: Sequence[DxfRecord], index: int) -> bool:
+    """这条记录是不是在块属性里嵌着的多行文字那一份（``101`` 之后）。"""
+    while index > 0 and records[index].code != 0:
+        if records[index].code == 101:
+            return True
+        index -= 1
+    return False
 
 
 def parse_lock_patterns(value: str | Iterable[str] | None) -> tuple[str, ...]:
@@ -1406,6 +1435,9 @@ class CadLockReport:
     # 每个锁定名命中了几个图块 / 几段文字（图层）。
     block_matches: dict[str, int] = field(default_factory=dict)
     layer_matches: dict[str, int] = field(default_factory=dict)
+    # 图上有、但不当成文字单位的（``((``、``(setq`` 开头的程序代码，只有格式代码的）：各段的纯文字。
+    # 写完核对条数时用：译文碰巧长成这样时，读回来也归在这里，不算少了一段。
+    hidden_texts: list[str] = field(default_factory=list)
 
 
 def _table_block_name(records: Sequence[DxfRecord], start: int, end: int) -> str:
@@ -1627,9 +1659,13 @@ def extract_cad_raw_entities(records: Sequence[DxfRecord]) -> CadParseFacts:
                     break
         else:
             allowed_codes = {1} if entity_type in {"ATTRIB", "ATTDEF"} | _DIMENSION_TYPES else {1, 3}
-            for index in range(start + 1, end):
-                if records[index].code in allowed_codes:
-                    fields.append(index)
+            if entity_type in ATTRIBUTE_TYPES:
+                # 多行块属性存了两份字：只取图上显示的那份，另一份写回时跟着改。
+                fields = shown_fields(records, start, end, _plain_text)
+            if not fields:
+                for index in range(start + 1, end):
+                    if records[index].code in allowed_codes:
+                        fields.append(index)
             if entity_type == "ATTDEF" and section_by_record[start] != "BLOCKS" and not any(
                 _plain_text(records[index].value) for index in fields
             ):
@@ -1650,8 +1686,8 @@ def extract_cad_raw_entities(records: Sequence[DxfRecord]) -> CadParseFacts:
             plain = _plain_text(assembled)
             metadata = _looks_like_metadata(entity_type, plain, [records[index].code for index in fields])
             visible = bool(plain) and not metadata
-            if visible:
-                if is_dimension:
+            if visible or assembled.strip():
+                if is_dimension and visible:
                     dimension_template = plain
                 entity_units.append(
                     CadTextUnit(
@@ -1660,9 +1696,11 @@ def extract_cad_raw_entities(records: Sequence[DxfRecord]) -> CadParseFacts:
                         record_indices=tuple(fields),
                         original=assembled,
                         plain_text=plain,
-                        visible=True,
-                        metadata=False,
-                        runs=_mtext_runs(assembled) if entity_type in {"MTEXT", "MLEADER", "MULTILEADER"} else (CadTextRun(0, len(assembled), plain),),
+                        visible=visible,
+                        metadata=not visible,
+                        runs=() if not visible else _mtext_runs(assembled)
+                        if entity_type in {"MTEXT", "MLEADER", "MULTILEADER"} or _in_embedded_text(records, fields[0])
+                        else (CadTextRun(0, len(assembled), plain),),
                         derived_from=str(dimension_of) if dimension_of else "",
                     )
                 )
@@ -1766,6 +1804,7 @@ def filter_cad_text_units(
     # 产生了文字单位的尺寸标注（起点）：*D 图块里的字只跟着它们改。
     kept_dimensions: set[int] = set()
     dimension_templates: dict[int, str] = {}
+    hidden_dimensions: set[int] = set()
     need_shift = record_delta != 0 or entity_delta != 0
     for ent in facts.raw_entities:
         if ent.requires_block_text and not include_block_text:
@@ -1781,6 +1820,8 @@ def filter_cad_text_units(
         if ent.is_dimension and ent.dimension_template:
             kept_dimensions.add(ent.start)
             dimension_templates[ent.start] = ent.dimension_template
+        elif ent.is_dimension and ent.units:
+            hidden_dimensions.add(ent.start)
         if not need_shift:
             units.extend(ent.units)
         else:
@@ -1794,6 +1835,17 @@ def filter_cad_text_units(
                         record_indices=shifted_indices,
                     )
                 )
+    # 不当成文字单位的（见 CadLockReport.hidden_texts）：只记下来，不交出去。标注的替代文字是这样的，
+    # 它 *D 图块里的那份也跟着算。
+    hidden = [
+        unit for unit in units
+        if unit.metadata or (unit.derived_from and int(unit.derived_from) in hidden_dimensions)
+    ]
+    if hidden:
+        hidden_ids = {id(unit) for unit in hidden}
+        units = [unit for unit in units if id(unit) not in hidden_ids]
+        if lock_report is not None:
+            lock_report.hidden_texts.extend(unit.plain_text for unit in hidden)
     if facts.has_dimension_ranges:
         # *D 图块排在标注实体前面（BLOCKS 段在 ENTITIES 段前）：最后再按标注留没留下来筛，并换成替代文字。
         units = [
@@ -1958,15 +2010,18 @@ def _mleader_attribute_units(records: Sequence[DxfRecord], start: int, end: int,
         index = start + offset
         value = records[index].value
         plain = _plain_text(value)
-        if not plain or _looks_like_metadata(_MLEADER_ATTR, plain, [302]):
+        if not value.strip():
             continue
+        visible = bool(plain) and not _looks_like_metadata(_MLEADER_ATTR, plain, [302])
         units.append(CadTextUnit(
             unit_id=f"{entity_no}:{_MLEADER_ATTR}:{index}",
             entity_type=_MLEADER_ATTR,
             record_indices=(index,),
             original=value,
             plain_text=plain,
-            runs=(CadTextRun(0, len(value), plain),),
+            visible=visible,
+            metadata=not visible,
+            runs=(CadTextRun(0, len(value), plain),) if visible else (),
         ))
     return units
 
@@ -2041,7 +2096,6 @@ def cad_rule_problem(source: str, target: str) -> str:
     return cad_control_problem(source, target)
 
 
-<<<<<<< origin/main
 # 半个字符（落单的代理项）：存不进任何文件，整张图都会写不出来。
 _BROKEN_CHAR_RE = re.compile(r"[\ud800-\udfff]")
 REASON_TEXT_LOST = "译文里的格式代码写进图里会丢字，已保留原文"
@@ -2075,14 +2129,13 @@ def _written_value(records: Sequence[DxfRecord], unit: CadTextUnit) -> str:
     return "".join(values)
 
 
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
 def _valid_translation(source: str, target: str, *, check_rules: bool = True) -> tuple[bool, str]:
     """``check_rules=False``：规则没过、模型复查已判意思一致的译文，只查硬伤（空、乱码）。"""
     value = str(target or "").strip()
-    if not value:
+    if draws_nothing(_plain_text(value)):
+        # 只有格式代码（{}、\\P、%%u）或看不见的字符的，写进图里原文就丢了：当成没译出来。
         return False, "译文为空"
-    if has_garbled_chars(value, source):
+    if has_garbled_chars(value, source) or _BROKEN_CHAR_RE.search(value):
         return False, "译文中有乱码"
     if check_rules:
         problem = cad_rule_problem(source, value)
@@ -2323,6 +2376,41 @@ def _write_mtext_value(records: list[DxfRecord], unit: CadTextUnit, value: str, 
     records[final + len(extra)] = _record_copy(records[final + len(extra)], value=chunks[-1], code=1)
 
 
+def _write_multiline_attribute(
+    records: list[DxfRecord],
+    unit: CadTextUnit,
+    translated: str,
+    *,
+    escape: bool,
+    strip_shx_fonts: bool = False,
+    below: bool | None = None,
+) -> tuple[str, str]:
+    """多行块属性：显示的和存的两份都写。``below`` 不为 None 时写双语（原文在上为真）。
+
+    返回两份原来的内容 ``(显示的, 存的)``。
+    """
+    start = _entity_start(records, unit.record_indices[0])
+    stored = stored_index(records, start, _entity_end(records, start))
+    shown = "".join(records[index].value for index in unit.record_indices)
+    old_stored = records[stored].value if stored is not None else ""
+    if strip_shx_fonts:
+        translated = _MTEXT_SHX_FONT_RE.sub("", translated)
+    if stored is not None:
+        # 存的那份在前面、只换值，不动后面的下标。
+        value = stored_value(
+            old_stored, shown, translated, _plain_text,
+            lambda text: _encode_dxf_text(text, multiline=False, escape=escape),
+        )
+        if below is not None:
+            value = bilingual_stored(old_stored, value, below=below)
+        records[stored] = _record_copy(records[stored], value=value)
+    if below is not None:
+        part = "{\\H%sx;%s}" % (_BILINGUAL_SCALE, translated)
+        translated = f"{shown}\\P{part}" if below else f"{part}\\P{shown}"
+    _write_mtext_value(records, unit, translated, escape=escape)
+    return shown, old_stored
+
+
 def _replace_unit_runs(
     records: list[DxfRecord],
     unit: CadTextUnit,
@@ -2333,6 +2421,12 @@ def _replace_unit_runs(
     run_font: str | None = None,
 ) -> None:
     """Replace MTEXT runs while preserving controls and paragraph topology."""
+    if unit.entity_type in ATTRIBUTE_TYPES and _in_embedded_text(records, unit.record_indices[0]):
+        _write_multiline_attribute(
+            records, unit, _assemble_runs(records, unit, translations, escape=escape, run_font=run_font),
+            escape=escape, strip_shx_fonts=strip_shx_fonts,
+        )
+        return
     if not unit.runs or unit.entity_type not in {"MTEXT", "MLEADER", "MULTILEADER"}:
         value = translations.get(unit.plain_text)
         if value:
@@ -2463,6 +2557,16 @@ def _write_bilingual(
         translated = _assemble_runs(records, unit, translations, escape=escape, run_font=run_font)
         part = "{\\H%sx;%s}" % (_BILINGUAL_SCALE, translated)
         _write_mtext_value(records, unit, f"{original}\\P{part}" if below else f"{part}\\P{original}", escape=escape)
+    elif entity_type in ATTRIBUTE_TYPES and _in_embedded_text(records, unit.record_indices[0]):
+        translated = _assemble_runs(records, unit, translations, escape=escape, run_font=run_font)
+        shown, stored = _write_multiline_attribute(records, unit, translated, escape=escape, below=below)
+        if can_mark:
+            end = _entity_end(records, start)
+            payload = json.dumps({"text": shown, "stored": stored}, ensure_ascii=True, separators=(",", ":"))
+            records[start + 1:end] = append_marker(
+                list(records[start + 1:end]), marker_records(records[start], MARK_RESTORE, payload),
+            )
+        return None
     else:
         translation = translations.get(unit.plain_text)
         if not translation:
@@ -2695,11 +2799,24 @@ def _float_value(value: str | None) -> float:
         return 0.0
 
 
-def _read_output_units(path: Path, options: CadPipelineOptions) -> tuple[list[DxfRecord], list[CadTextUnit]]:
+def _written_hidden(source: Sequence[str], written: Sequence[str]) -> list[str]:
+    """这次写进图里的「不当成文字单位」的字（译文以 ``((`` 开头等），原图自带的不算，空的不算。"""
+    return [text for text in (Counter(written) - Counter(source)).elements() if text]
+
+
+def _hidden_still_there(ours: Sequence[str], source: Sequence[str], output: Sequence[str]) -> int:
+    """``ours`` 里读回来还在图上的段数：核对条数时要补上，不算少了。"""
+    return min(len(ours), max(0, sum(map(bool, output)) - sum(map(bool, source))))
+
+
+def _read_output_units(
+    path: Path, options: CadPipelineOptions, report: CadLockReport,
+) -> tuple[list[DxfRecord], list[CadTextUnit]]:
     """读回写好的图纸，按和写之前同一个取法取出各段文字。"""
     records = _read_dxf_records(path, read_only=True)
     units = extract_cad_text_units(
         records,
+        lock_report=report,
         include_block_text=options.include_block_text,
         locked_blocks=options.locked_blocks,
         locked_layers=options.locked_layers,
@@ -3039,6 +3156,7 @@ class CadTranslationPipeline:
         term_memory: Any = None,
         trust_translations: bool = False,
         reviewed_sources: Collection[str] = (),
+        note_edits: Callable[[V3NoteBlockContext], None] | None = None,
         quality_steps: Any = None,
     ) -> None:
         self.converter = converter
@@ -3052,6 +3170,8 @@ class CadTranslationPipeline:
         self.trust_translations = trust_translations
         # 对照表里列着的原文（重新写回时）：照对照表写，是尺寸公式也不跳过。
         self.reviewed_sources = frozenset(reviewed_sources)
+        # 重新写回时：说明块里改了一行的，和整句的译文对一下（cad_note_edits）。
+        self.note_edits = note_edits
         # 扫描时转换过的 DWG 留在这里，翻译时直接复用，不再转第二遍。
         self.dxf_cache = dxf_cache
         self.memory_lookup = memory_lookup
@@ -3138,7 +3258,10 @@ class CadTranslationPipeline:
 
     def _check_translation(self, source: str, value: str, *, check_rules: bool = True) -> tuple[bool, str]:
         if self.trust_translations:
-            return (True, "") if value else (False, "译文为空")
+            # 对照表里用户改过的译文不查规则，只挡写不进图里的。
+            if draws_nothing(_plain_text(value)):
+                return False, "译文为空"
+            return (False, "译文中有乱码") if _BROKEN_CHAR_RE.search(value) else (True, "")
         return _valid_translation(source, value, check_rules=check_rules)
 
     def _term_log(self, level: str, message: str) -> None:
@@ -3178,7 +3301,7 @@ class CadTranslationPipeline:
             return OutsideLabels(title, _OUTSIDE_REFERENCE_SOURCE)
         foreign = [" ".join(str((translated or {}).get(source) or "").split()) for source in sources]
         if not all(foreign) or any(
-            value == source or has_garbled_chars(value, source) for value, source in zip(foreign, sources, strict=True)
+            value == source or not _valid_translation(source, value, check_rules=False)[0] for value, source in zip(foreign, sources, strict=True)
         ):
             logger.warning("图框外译文块的标注没翻出来，只标中文：{}", foreign)
             return OutsideLabels(title, _OUTSIDE_REFERENCE_SOURCE)
@@ -3793,6 +3916,8 @@ class CadTranslationPipeline:
                     if _has_translatable_content(merged_text) and merged_text not in filtered_texts:
                         filtered_texts.append(merged_text)
                 texts = filtered_texts
+                if self.note_edits is not None:
+                    self.note_edits(v3_note_ctx)
             # 拿不准语种的整条文字里，各段格式文字自己也拿不准的，翻译时让模型确认语种。
             uncertain_texts = {
                 text
@@ -3842,7 +3967,6 @@ class CadTranslationPipeline:
                     translations.setdefault(original, translations[folded])
                 if folded in job.kept_texts:
                     job.kept_texts.add(original)
-<<<<<<< origin/main
             def keep_source(reasons: Mapping[str, str]) -> None:
                 """这几句的译文不写，图上留原文，列进需复核。"""
                 for text, reason in {folded_from.get(key, key): reason for key, reason in reasons.items()}.items():
@@ -3856,21 +3980,6 @@ class CadTranslationPipeline:
                 key: "译文为空" for key, value in _font_safe(translations, font, own_font).items()
                 if key not in job.kept_texts and draws_nothing(_plain_text(value))
             })
-=======
-            # 尺寸标注图上显示的那份（*D 图块）跟着替代文字的译文改；不送翻译、不计入已翻译条数。
-            derived_units, derived_translations = derive_dimension_translations(units, translations)
-            if derived_units:
-                for key, value in derived_translations.items():
-                    translations.setdefault(key, value)
-                candidates = sorted([*candidates, *derived_units], key=lambda unit: unit.record_indices[0])
-            # 合成的整句单独写回（write_text_merges），不走下面逐条写的循环；对照表里照列。
-            # 双语合成的整组（layout_groups）留在待写回里，由 V3 按整组的位置排；仅译文的整句单独写回。
-            merged_units = [
-                unit for unit in candidates if unit.unit_id.startswith(_MERGED_PREFIX) and not layout_groups
-            ]
-            if merged_units:
-                candidates = [unit for unit in candidates if not unit.unit_id.startswith(_MERGED_PREFIX)]
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
             kept_texts = job.kept_texts
             review_accepted = job.review_accepted
             review_drafts = job.review_drafts
@@ -3968,15 +4077,19 @@ class CadTranslationPipeline:
                 shutil.copy2(translated_dxf, persisted_work_dxf)
             staged_output = temp_root / f"{source.stem}_staged{output.suffix.lower()}"
             # 写进去的每段文字（和读回时同一个取法）：写完读回来逐段核对，少了字的列进报告。
+            written_report = CadLockReport()
             written_texts = [
                 unit.plain_text
                 for unit in extract_cad_text_units(
                     records,
+                    lock_report=written_report,
                     include_block_text=options.include_block_text,
                     locked_blocks=options.locked_blocks,
                     locked_layers=options.locked_layers,
                 )
             ] if options.verify_roundtrip else []
+            hidden_written = _written_hidden(lock_report.hidden_texts, written_report.hidden_texts)
+            written_texts += hidden_written
             if is_dwg:
                 if self.converter is None:
                     raise CadPipelineError("翻译 DWG 需要先连接图纸转换工具。")
@@ -4000,8 +4113,12 @@ class CadTranslationPipeline:
                 codepage = _header_value(records, "$DWGCODEPAGE")
                 has_columns = bool(column_mtext_count(records))
                 records.clear()
-                output_records, output_units = _read_output_units(verification_dxf, options)
-                content_lost = lost_texts(written_texts, [unit.plain_text for unit in output_units])
+                output_report = CadLockReport()
+                output_records, output_units = _read_output_units(verification_dxf, options, output_report)
+                content_lost = lost_texts(
+                    written_texts,
+                    [unit.plain_text for unit in output_units] + (output_report.hidden_texts if hidden_written else []),
+                )
                 if content_lost and is_dwg and output_version is not None:
                     # 转换工具从 DXF 往 2018 以前的格式（2007、2010、2013 都试过）存分栏的多行文字时，
                     # 会截掉一大段；2018 格式一字不少。存老格式丢了字，就改存 2018 再核对一遍。
@@ -4020,8 +4137,13 @@ class CadTranslationPipeline:
                     self._save_dwg(translated_dxf, staged_output, None)
                     verification_dxf = temp_root / f"{source.stem}_verify_2018.dxf"
                     self._read_back_dwg(staged_output, verification_dxf)
-                    output_records, output_units = _read_output_units(verification_dxf, options)
-                    content_lost = lost_texts(written_texts, [unit.plain_text for unit in output_units])
+                    output_report = CadLockReport()
+                    output_records, output_units = _read_output_units(verification_dxf, options, output_report)
+                    content_lost = lost_texts(
+                        written_texts,
+                        [unit.plain_text for unit in output_units]
+                        + (output_report.hidden_texts if hidden_written else []),
+                    )
                 stats.content_lost = len(content_lost)
                 if content_lost:
                     self._emit(
@@ -4033,11 +4155,12 @@ class CadTranslationPipeline:
                     len(units) - v3_replaced_source_units + stats.bilingual_added
                     + stats.layout_wrapped + stats.column_pieces_added - stats.merged_removed
                 )
+                hidden = _hidden_still_there(hidden_written, lock_report.hidden_texts, output_report.hidden_texts)
                 if layered:
                     # 分图层：三版里不一样的文字各一份，加的条数随排版走；核对「一处也没少」即可。
-                    if options.check_entity_counts and len(output_units) < len(units) - v3_replaced_source_units:
+                    if options.check_entity_counts and len(output_units) + hidden < len(units) - v3_replaced_source_units:
                         raise CadPipelineError("写入译文后，图纸中的文字数量比原图少，为安全起见，未生成译文图纸。")
-                elif options.check_entity_counts and len(output_units) != expected_units:
+                elif options.check_entity_counts and expected_units not in {len(output_units), len(output_units) + hidden}:
                     raise CadPipelineError("写入译文后，图纸中的文字数量与原图不一致，为安全起见，未生成译文图纸。")
             else:
                 output_records, output_units = records, extract_cad_text_units(
@@ -4099,7 +4222,17 @@ class CadTranslationPipeline:
             ]
             unit_reports: list[dict[str, str]] = []
             sent_texts = set(texts)
-            for unit in [*candidates, *merged_units]:
+            # 说明块里几行合成的整句单独送翻，不属于哪一个实体：各实体之后补上，对照表里才看得到、改得了，
+            # 重新写回才有它的译文。
+            in_units = {
+                folded_from.get(text, text)
+                for unit in [*candidates, *merged_units] for text in ([run.text for run in unit.runs] or [unit.plain_text])
+            }
+            note_units = [
+                replace(units[0], unit_id=f"note:{number}", plain_text=text, runs=())
+                for number, text in enumerate((text for text in texts if text not in in_units), 1)
+            ]
+            for unit in [*candidates, *merged_units, *note_units]:
                 for run in unit.runs or (CadTextRun(0, len(unit.plain_text), unit.plain_text),):
                     source_text = folded_from.get(run.text, run.text)
                     # 一段多行文字里的纯数字、符号小段（「3.0」「Φ4@50」）不翻译、原样保留，
@@ -4388,9 +4521,7 @@ class CadTranslationPipeline:
         """
         # 写进图纸的译文：用兼容的 SHX 字体时，弯引号、长破折号、œ 这类字体里可能没有的
         # 字符换成同义写法（报告里仍是模型给的原样）。
-        written = {key: shx_safe(value) for key, value in translations.items()} if font == compatible_font("en") else translations
-        if own_font:
-            written = {key: ttf_safe(value) for key, value in written.items()}
+        written = _font_safe(translations, font, own_font)
         # 编号、单字母标签这类译前译后一样的（M1、E、AS、300×300×20）：双语时只差大小写、
         # 全半角也不再重复写一行；仅译文时一字不差的照常写回（换字体时跟着换）。两种都记
         # 「保留原文」，不算「已翻译文字」。
@@ -4522,15 +4653,12 @@ class CadTranslationPipeline:
                 continue
             if unit.entity_type == "MTEXT":
                 cell_sources[id(records[start])] = unit.plain_text
-<<<<<<< origin/main
             # 多行块属性在自己的宽度里换行，不按单行文字缩（单行那份不显示）。
             multiline_attribute = (
                 unit.entity_type in ATTRIBUTE_TYPES and _in_embedded_text(records, unit.record_indices[0])
             )
             parts = _written_parts(unit, written)
             multiline = multiline_attribute or unit.entity_type in {"MTEXT", *_MLEADER_TYPES, *_DIMENSION_TYPES}
-=======
->>>>>>> 139bf495678c38b48bde4c0c1f7db51d3c8e4992
             if bilingual:
                 added = _write_bilingual(
                     records, unit, written, start,
@@ -4556,7 +4684,7 @@ class CadTranslationPipeline:
                     stats.bilingual_added += 1
                     fit_sources[id(added)] = unit.plain_text
                     added_lines[id(added)] = id(records[start])
-                elif unit.entity_type == "ATTRIB":
+                elif unit.entity_type == "ATTRIB" and not multiline_attribute:
                     fit_sources[id(records[start])] = unit.plain_text
                 elif _loose_attdef_as_text(records, unit, start):
                     fit_sources[id(records[start])] = unit.plain_text
@@ -4574,7 +4702,11 @@ class CadTranslationPipeline:
             if restyle:
                 end = _entity_end(records, start)
                 records[start + 1:end] = set_style(list(records[start + 1:end]), TRANSLATION_STYLE)
+                if multiline_attribute:
+                    set_embedded_style(records, start, _entity_end(records, start), TRANSLATION_STYLE)
                 stats.restyled += 1
+            if multiline_attribute:
+                continue
             if unit.entity_type in {"TEXT", "ATTRIB"} or _loose_attdef_as_text(records, unit, start):
                 fit_sources[id(records[start])] = unit.plain_text
         self._write_tick(0.92)
@@ -5016,13 +5148,19 @@ class CadTranslationPipeline:
         target_code = _base_lang(job.options.target_lang)
         for text in checked:
             frozen = frozen_map.get(text) or FrozenCadText(text, text, ())
-            raw_value, source_code = _language_result(checked_results.get(frozen.masked))
+            answer = checked_results.get(frozen.masked)
+            raw_value, source_code = _language_result(answer)
             if raw_value is None:
                 job.invalid_reasons[text] = "未获得译文"
                 continue
             if source_code == target_code:
                 # 模型确认原文已是目标语言：保留原文，不算翻译，也不用复核。
                 job.kept_texts.add(text)
+                continue
+            # 「我的规则」的复查结果和普通翻译那一路一样处理（_drawing_receive）。
+            rejected = getattr(answer, "rejected", None)
+            if rejected is not None:
+                job.invalid_reasons[text] = rejected or "译文未通过自动检查"
                 continue
             if frozen.has_tokens:
                 restored = restore_cad_controls(frozen, raw_value)
@@ -5032,9 +5170,16 @@ class CadTranslationPipeline:
                 value = restored
             else:
                 value = raw_value
+            # 和 _drawing_receive 不同：复查过的也照查数字，对不上的保留原文、列进未译出。
             valid, _reason = self._check_translation(text, value)
             if valid:
                 translations[text] = value
+                accepted = getattr(answer, "accepted", None)
+                draft = getattr(answer, "draft", None)
+                if accepted is not None:
+                    job.review_accepted[text] = accepted
+                elif draft is not None:
+                    job.review_drafts[text] = draft
             else:
                 job.invalid_reasons[text] = _reason
         stats.kept_target_language = len(job.kept_texts)

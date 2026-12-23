@@ -49,6 +49,7 @@ from core.safe_filename import clean_filename_fragment
 from core.staged_output import staged_output
 from core.output_dir_names import is_generated_output_dir_name, is_under_generated_output_dir
 from core.formats.pdf.pdf_page_content_scale import content_scale, is_content_shrunk
+from core.formats.pdf.deep_gray import to_8bit_gray
 from core.source_layout import SourceLayout
 from core.local_endpoint import runtime_mode
 from core.output_metadata import (
@@ -5934,7 +5935,7 @@ def _to_white_rgb(image: Image.Image) -> Image.Image:
         canvas = Image.new("RGBA", rgba.size, "white")
         canvas.alpha_composite(rgba)
         return canvas.convert("RGB")
-    return image.convert("RGB")
+    return to_8bit_gray(image).convert("RGB")
 
 
 def _load_placeholder_font(size: int, *, bold: bool = False):

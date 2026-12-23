@@ -88,6 +88,7 @@ from core.formats.cad.cad_geometry import (
     vertical_span,
     viewport_segments,
 )
+from core.formats.cad.cad_multiline_attribute import embedded_range
 from core.formats.cad.cad_spatial_index import (
     COARSE_QUERY_SLACK,
     QUERY_MAX_CELLS,
@@ -2206,6 +2207,8 @@ class V3NoteBlockContext:
     entity_no_to_head_id: dict[int, int] = field(default_factory=dict)
     extra_texts: list[str] = field(default_factory=list)
     merged_fragment_texts: set[str] = field(default_factory=set)
+    #: 实体序号 → 这一行单独看的原文（待翻译的才有）。
+    entity_texts: dict[int, str] = field(default_factory=dict)
     solid_segments: dict[tuple[str, str], list[Segment2D]] = field(default_factory=dict)
     curve_segments: dict[tuple[str, str], list[Segment2D]] = field(default_factory=dict)
 
@@ -3019,6 +3022,9 @@ def detect_v3_note_blocks(
         entity_no_to_head_id=entity_no_to_head_id,
         extra_texts=extra_texts,
         merged_fragment_texts=merged_fragments,
+        entity_texts={
+            entity_no_by_head_id[hid]: text for hid, text in candidate_text_by_head_id.items() if hid in entity_no_by_head_id
+        },
         solid_segments=solid_segments,
         curve_segments=curve_segments,
     )
@@ -4804,6 +4810,8 @@ def _apply_v3_bilingual_writeback(
             continue
         if geom.height <= 1e-6:
             continue
+        if embedded_range(records, *head_ranges[hid]) is not None:
+            continue  # 多行块属性：这一级只改得了不显示的那份，走局部标注另加译文
         tier2_candidates.append((head_ranges[hid][0], hid, unit, tr_plain, ent, geom))
 
     tier2_candidates.sort(key=lambda item: item[0], reverse=True)
