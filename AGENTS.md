@@ -35,6 +35,8 @@ Everything under `docs/archive/` is a record of the code at that time. Do not ch
 - Test data is public or synthetic. maple's own and client files never go to the runners, to a model API or into the repository;
   samples such as `fb28_notes.pdf` stay in the thread's container and are never committed.
 - The repository is public: never commit keys, client names, or anyone's private data.
+- Every sample in code, tests, documents and screenshots is made up, never copied or lightly altered from a real file.
+  PR checks run `scripts/check_sample_data.py` on the added content; look at each hit before writing its `samples-made-up:` line.
 - While maple uses the Mac: no pop-ups, nothing that takes the foreground, none of maple's real data.
   Leave other projects' shared folders and accounts on this Mac alone; the list is in project memory (`mac-boundaries`).
 - The shared Mac queue scripts (listed there too) are shared with Moments and Lantern and maintained only by Lantern:
