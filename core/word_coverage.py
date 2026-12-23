@@ -69,6 +69,7 @@ from core.word_document import (
     _replace_paragraph_text,
     _replace_paragraph_text_around_fields,
     apply_header_footer_translations,
+    report_unbound_controls,
     log_story_summary,
     _review_mark_highlight_values,
     _sanitize_filename_fragment,
@@ -508,6 +509,7 @@ def write_untranslated_docx(
     )
     if revision_callback is not None:
         revision_callback(revision_stats)
+    report_unbound_controls(doc, issue_callback)
 
     apply_east_asian_language(doc, target_lang)
     renumber_duplicate_revision_ids(doc)
