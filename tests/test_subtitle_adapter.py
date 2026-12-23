@@ -521,6 +521,26 @@ def test_numbers_and_labels_before_a_timing_line_are_not_text(tmp_path: Path, be
     assert text == body.replace("甲", "T1").replace("乙", "T2")
 
 
+@pytest.mark.parametrize("timing", ["00:00:05 --> 00:00:09", "00:00:05:000 --> 00:00:09:000", "00:00:5,000 -> 00:00:9,000"])
+def test_a_timing_line_that_cannot_be_read_is_not_text(tmp_path: Path, timing: str) -> None:
+    body = (
+        f"1\n00:00:01,000 --> 00:00:04,000\n甲。\n\n2\n{timing}\n乙。\n\n"
+        "3\n00:00:10,000 --> 00:00:12,000\n丙。\n"
+    )
+    source = _file(tmp_path, "a.srt", body)
+    assert [unit.text for unit in _units(source)] == ["甲。", "丙。"]
+    text, _review = _write(source, _keep_marks)
+    assert text == body.replace("甲。", "T c1").replace("丙。", "T c2")
+
+
+def test_a_number_right_after_the_text_and_a_blank_line_before_the_timing(tmp_path: Path) -> None:
+    body = "1\n00:00:01,000 --> 00:00:04,000\n甲\n\n乙\n2\n\n00:00:05,000 --> 00:00:09,000\n丙\n"
+    source = _file(tmp_path, "a.srt", body)
+    assert [unit.text for unit in _units(source)] == ["甲", "乙", "丙"]
+    text, _review = _write(source, _keep_marks)
+    assert text == body.replace("甲", "T c1.1").replace("乙", "T c1.2").replace("丙", "T c2")
+
+
 def test_a_blank_line_still_ends_a_vtt_subtitle(tmp_path: Path) -> None:
     body = "WEBVTT\n\n00:01.000 --> 00:02.000\n甲。\n\nNOTE 说明\n\n00:03.000 --> 00:04.000\n乙。\n"
     for name in ("a.vtt", "a.srt"):  # a WebVTT file with the wrong extension keeps its notes too

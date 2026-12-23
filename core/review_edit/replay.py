@@ -252,6 +252,10 @@ class Plan:
     def apply_file(self, job: Any) -> None:
         path = str(job.path)
         core = (self.replay.get("file_cores") or {}).get(path) or {}
+        written = core.get("written")
+        if written is not None and [tuple(entry[:2]) for entry in written] != [(unit.id, unit.text) for unit in job.units]:
+            # 升级后读文件的分段变了：记录里的译文对不上现在的段，写回会把译好的变回原文。
+            self.miss("units")
         core_state.restore(job, core.get("job") or {})
         runner = shell_runner(job.shell)
         if runner is not None:

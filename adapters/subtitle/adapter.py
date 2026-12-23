@@ -62,6 +62,8 @@ _CJK_TARGETS = ("zh", "ja", "ko")
 _NEWLINE = re.compile(r"\r\n|\r|\n")
 _TIME = r"(?:\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}"
 _TIMING = re.compile(rf"^\s*({_TIME})\s*-->\s*({_TIME})")
+#: Also a timing line written wrongly (no milliseconds, other separators): never text.
+_TIMING_LIKE = re.compile(r"^\s*\d+\s*:.*->")
 _ASS_SECTION = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 _ASS_BREAK = re.compile(r"\\[Nn]")
 _ASS_DRAWING = re.compile(r"\{[^{}]*\\p[1-9][^{}]*\}")
@@ -223,15 +225,21 @@ def _kind(path: str | Path) -> str:
 def _text_after_blank(lines: list[_Line], last: int) -> int:
     """Where the text of an .srt subtitle ends when it goes on after the blank line ``last``.
 
-    It goes on up to the next timing line, less that subtitle's number (or other label) and
-    blank lines.  A number standing alone has nothing to translate and is left out as well.
+    It goes on up to the next timing line, even one that cannot be read, less that subtitle's
+    number (or other label) and blank lines.  A number standing alone has nothing to translate
+    and is left out as well.
     """
     end = last
-    while end < len(lines) and not _TIMING.match(lines[end].body):
+    while end < len(lines) and not _TIMING_LIKE.match(lines[end].body):
         end += 1
-    if end < len(lines) and end - 1 > last and lines[end - 1].body.strip():
-        if lines[end - 1].body.strip().isdigit() or not lines[end - 2].body.strip():
-            end -= 1
+    if end < len(lines):
+        label = end - 1
+        while label > last and not lines[label].body.strip():
+            label -= 1
+        if label > last and (
+            lines[label].body.strip().isdigit() or (label == end - 1 and not lines[label - 1].body.strip())
+        ):
+            end = label
     while end > last:
         body = lines[end - 1].body.strip()
         if body and not (body.isdigit() and not lines[end - 2].body.strip()):
