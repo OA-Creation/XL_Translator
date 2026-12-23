@@ -1,0 +1,22 @@
+# Throwaway branch only (put next to pid_check.py in the repo root). Never merge.
+name: PID check (throwaway)
+on: {push: {branches: ["claude/project-thread-7zayz6"]}}
+permissions: {contents: read}
+jobs:
+  pid:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6.0.3
+      - uses: actions/setup-python@v6.2.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-test.txt
+            constraints-release-py311.txt
+      - run: python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt --requirement requirements-test.txt
+      - env: {PYTHONIOENCODING: utf-8, PYTHONUTF8: "1"}
+        run: python pid_check.py 200
