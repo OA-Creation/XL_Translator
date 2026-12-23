@@ -34,8 +34,7 @@ def _add_form_and_notes(page) -> None:
         widget.field_type, widget.field_name = fitz.PDF_WIDGET_TYPE_TEXT, name
         widget.rect, widget.field_value = fitz.Rect(30, top, 200, top + 22), value
         page.add_widget(widget)
-        xref = [item.xref for item in page.widgets() if item.field_name == name][0]
-        doc.xref_set_key(xref, "F", str(flags))
+        doc.xref_set_key([item.xref for item in page.widgets() if item.field_name == name][0], "F", str(flags))
     for value, top, flags in (("NOTEVALUE", 190, 4), ("HIDDENNOTE", 220, 6), ("NOPRINTNOTE", 250, 0)):
         annot = page.add_freetext_annot(fitz.Rect(30, top, 200, top + 22), value, fontsize=12)
         annot.set_flags(flags)
@@ -81,16 +80,14 @@ class BilingualAnnotationTests(unittest.TestCase):
         self.gaps = AnnotationGaps()
 
     def _build(self, source: Path, translated: Path, pairs=((0, 0),)) -> tuple[list[int], list[int]]:
-        """拼一份，返回（只在左边的页，没画出来的页）。"""
         self.gaps = AnnotationGaps()
         build_side_by_side_pdf(source, translated, list(pairs), self.out, gaps=self.gaps)
         return self.gaps.left_only, self.gaps.missing
 
     def _inked(self, area, index: int = 0) -> list[bool]:
-        """两边（页宽 300，中间隔 18）的这一块里有没有画东西。"""
         with fitz.open(self.out) as doc:
             return [min(doc[index].get_pixmap(clip=area + (x, 0, x, 0), colorspace=fitz.csGRAY).samples) < 250
-                    for x in (0, 318)]
+                    for x in (0, 318)]   # 页宽 300，中间隔 18
 
     def _image_translation(self, source: Path) -> Path:
         with closing(pdfium.PdfDocument(str(source))) as doc, closing(pdfium.PdfDocument.new()) as result:
@@ -136,18 +133,16 @@ class BilingualAnnotationTests(unittest.TestCase):
         left, right = _halves(self.out)
         self._assert_shown(left)
         self.assertFalse([value for value in SHOWN if value in right])   # 右边只有那张翻译好的图
-
         with fitz.open() as doc:   # 只有批注：图里已经有了，不用提示
             doc.new_page(width=300, height=400).add_freetext_annot(fitz.Rect(30, 60, 200, 82), "NOTEVALUE")
             doc.save(source)
         self.assertEqual(self._build(source, self._image_translation(source)), ([], []))
 
     def test_pages_laid_out_again_get_nothing_at_a_guessed_place_and_are_reported(self):
-        source = _source(self.root / "s.pdf")
+        source, translated = _source(self.root / "s.pdf"), self.root / "t.pdf"
         with fitz.open(source) as doc, fitz.open(source) as again:
             doc.insert_pdf(again)
             doc.saveIncr()
-        translated = self.root / "t.pdf"
         with fitz.open() as doc:
             page = doc.new_page(width=300, height=400)
             page.insert_text((30, 40), "REFLOWED")
@@ -161,7 +156,6 @@ class BilingualAnnotationTests(unittest.TestCase):
         self.assertIn("第 1、2 页", self.gaps.notes()[0])
 
     def test_marks_without_a_stored_appearance(self):
-        """没有表单的文件里，高亮、方框这些常常不存样子：照样两边都画；画不出来的要说。"""
         source, area = self.root / "s.pdf", fitz.Rect(30, 100, 150, 140)
         for kind, arguments, drawable in (
             ("highlight", [area], True), ("underline", [area], True), ("rect", [area], True),
@@ -192,20 +186,18 @@ class BilingualAnnotationTests(unittest.TestCase):
         return source
 
     def _build_as_a_task_does(self, source: Path) -> None:
-        """连同图层的处理：拼之前记号（没装组件时换成图），拼完补开关。"""
         self.gaps = AnnotationGaps()
         with pdf_layers.marked_source(source, _append_page_picture) as (marked, _closed):
             build_side_by_side_pdf(marked, source, [(0, 0), (1, 1)], self.out, gaps=self.gaps, original=source,
                                    replace=pdf_layers.restore_then(os.replace))
 
     def test_marks_on_a_layer_follow_the_layer(self):
-        area = fitz.Rect(20, 50, 210, 90)
         for place in ("annotation", "appearance", "part"):
             for on in (False, True):
                 with self.subTest(place, on=on):
                     self._build_as_a_task_does(self._layered(place, on=on))
                     drawn = on and place != "annotation"   # 批注自己挂在图层上的：开着也不画，要说
-                    self.assertEqual(self._inked(area, 1), [drawn] * 2)
+                    self.assertEqual(self._inked(fitz.Rect(20, 50, 210, 90), 1), [drawn] * 2)
                     self.assertEqual(self.gaps, AnnotationGaps(missing=[2] if place == "annotation" else []))
 
     def test_without_the_component_a_file_with_layers_gets_no_marks_and_one_note(self):
@@ -232,14 +224,18 @@ class BilingualAnnotationTests(unittest.TestCase):
             self.assertEqual(self._build(source, source), ([], [1]))
         self.assertIn("BODY", _halves(self.out)[1])
         self.assertIn("没能画出来", self.gaps.notes()[0])
+        with fitz.open(source) as doc:   # 批注列表里有坏引用：pdfium 拷页会整个丢掉
+            annots = doc.xref_get_key(doc[0].xref, "Annots")[1]
+            doc.xref_set_key(doc[0].xref, "Annots", annots[:-1] + " 999 0 R]")
+            doc.saveIncr()
+        self.assertEqual(self._build(source, source), ([], [1]))
 
     def test_pages_without_forms_or_notes_get_no_extra_layer(self):
         source = self.root / "s.pdf"
         with fitz.open() as doc:
-            link = {"kind": fitz.LINK_URI, "from": fitz.Rect(0, 0, 50, 50), "uri": "https://example.com"}
-            doc.new_page().insert_link(link)
+            doc.new_page().insert_link({"kind": fitz.LINK_URI, "from": fitz.Rect(0, 0, 50, 50), "uri": "https://a.com"})
             doc.save(source)
-        build_side_by_side_pdf(source, source, [(0, 0)], self.out)
+        self._build(source, source)
         with fitz.open(self.out) as result:
             self.assertEqual(len(result[0].get_xobjects()), 2)
 

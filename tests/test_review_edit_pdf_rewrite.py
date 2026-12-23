@@ -732,23 +732,27 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
                     page.add_freetext_annot(fitz.Rect(30, 330, 200, 352), f"NOTE{number}")
                 doc.saveIncr()
 
-        _runner, prepared, _source, _out = self._run_mixed_pdf_task(
+        runner, prepared, _source, _out = self._run_mixed_pdf_task(
             task_id="forms", compressed=False, bilingual=True, write_source=write)
         path = Path(prepared.record.bilingual_pdf_path)
         [note] = prepared.record.bilingual_notes   # 第 2 页走图像翻译，填的内容不在图里
         self.assertIn("第 2 页", note)
-        report = "\n".join(file.read_text(encoding="utf-8") for file in self.root.rglob("*.md"))
-        self.assertIn(f"- {note}", report)
+
+        def reported() -> bool:
+            return any(f"- {note}" in file.read_text(encoding="utf-8") for file in self.root.rglob("*.md"))
 
         def shown() -> list[int]:
             with fitz.open(path) as doc:
                 return [doc[page].get_text().count(f"{kind}{page + 1}") for page in (0, 1) for kind in ("FILLED", "NOTE")]
 
-        self.assertEqual(shown(), [2, 2, 1, 1])
+        self.assertEqual((shown(), reported()), ([2, 2, 1, 1], True))
+        prepared.record.bilingual_notes = []   # 旧版本翻的任务，记录里没有提示
+        runner._rewrite_finished_report(extra_elapsed_sec=0.0)
+        self.assertFalse(reported())
         self._edit("forms", "屋面图甲")
-        log = "\n".join(pdf_rewrite.rewrite("forms").log_lines)
-
-        self.assertIn(note, log)
+        manager = SimpleNamespace(live_pdf_runner=lambda _task_id: runner)
+        self.assertIn(note, "\n".join(pdf_rewrite.rewrite("forms", task_manager=manager).log_lines))
+        self.assertTrue(reported())
         self.assertIn("屋面图甲", _page_text(path, 0))
         self.assertEqual(shown(), [2, 2, 1, 1])
 

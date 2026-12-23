@@ -25,8 +25,7 @@ from typing import Any
 from loguru import logger
 
 from core.formats.pdf.pdf_annot_overlay import (
-    AnnotationGaps, AnnotationOverlays, PageAnnotations, is_translated_image, must_withhold,
-    visible_annotations)
+    AnnotationGaps, AnnotationOverlays, is_translated_image, must_withhold, visible_annotations)
 
 # 文件名里的变体后缀，和「压缩」同一个位置：原文名_语言_双语.pdf
 BILINGUAL_VARIANT_LABEL = "双语"  # i18n-ignore 文件名后缀，和「压缩」一致不随界面语言变
@@ -141,7 +140,6 @@ def _place_annotations(pdfium: Any, overlays: AnnotationOverlays, block_doc: Any
     """原文页的表单和批注盖到两边；放不上去的记进 ``gaps``，不影响页面本身。"""
     layer = None
     left_done = right_done = False
-    found = PageAnnotations()
     try:
         layer, found = overlays.layer(source_index)
         if found.undrawn:

@@ -34,8 +34,6 @@ _UNKNOWN_UNSEEN, _UNSEEN_FLAGS = 1, 2 | 32
 _TEXT = re.compile(r"\bT[jJ]\b|\bDo\b|[)]\s*['\"]")
 _PAINTS = re.compile(_TEXT.pattern + r"|(?<!\S)(?:[fFBbSs]\*?|sh)(?!\S)")
 
-Mark = tuple[int, ...]
-
 
 @dataclass
 class AnnotationGaps:
@@ -46,10 +44,8 @@ class AnnotationGaps:
     withheld: bool = False                               # 看不准图层，整份都没放
 
     def notes(self) -> list[str]:
-        notes = []
-        if self.withheld:
-            notes.append("双语对照版没有放表单里填的内容和批注：原文有图层，没装「PDF 处理组件」时看不准哪些该隐藏。"
-                         "请查看原文件，或装好组件后重新翻译。")
+        notes = ["双语对照版没有放表单里填的内容和批注：原文有图层，没装「PDF 处理组件」时看不准哪些该隐藏。"
+                 "请查看原文件，或装好组件后重新翻译。"] if self.withheld else []
         left_only, missing = ("、".join(map(str, sorted(set(pages)))) for pages in (self.left_only, self.missing))
         if left_only:
             notes.append(f"双语对照版第 {left_only} 页：表单里填的内容或批注只在左边原文上显示，"
@@ -61,10 +57,8 @@ class AnnotationGaps:
 
 @dataclass
 class PageAnnotations:
-    """一页上看得见的表单和批注。"""
-
     keep: list[int] = field(default_factory=list)        # 能画的，按批注序号
-    marks: set[Mark] = field(default_factory=set)        # 种类、位置和页框：用来认译文页上是不是同一批
+    marks: set[tuple[int, ...]] = field(default_factory=set)        # 种类、位置和页框：用来认译文页上是不是同一批
     has_fields: bool = False
     undrawn: bool = False                                # 有看得见但画不出来的
 
@@ -146,8 +140,7 @@ class AnnotationOverlays:
     """一份原文 PDF 的批注层。自己另开一份原文（表单环境会改内存里的页），不碰拼页用的那份。"""
 
     def __init__(self, pdfium: Any, source_pdf: Path) -> None:
-        self._pdfium = pdfium
-        self._doc = pdfium.PdfDocument(str(source_pdf))
+        self._pdfium, self._doc = pdfium, pdfium.PdfDocument(str(source_pdf))
         self.page_count = len(self._doc)
         try:
             # 填了值但没带外观的表单，由表单环境按值补出来。要在打开任何一页之前。
@@ -178,27 +171,27 @@ class AnnotationOverlays:
     def _flatten(self, layer: Any, index: int, found: PageAnnotations) -> None:
         raw = self._pdfium.raw
         layer.import_pages(self._doc, pages=[index])
-        with closing(layer[0]) as page:
-            # 从后往前删，序号不会错位。
-            for annot_index in reversed(range(raw.FPDFPage_GetAnnotCount(page))):
+        with closing(self._doc[index]) as original, closing(layer[0]) as page:
+            total = raw.FPDFPage_GetAnnotCount(original)
+            if raw.FPDFPage_GetAnnotCount(page) != total:   # 批注列表里有坏引用时，pdfium 拷页会整个丢掉
+                raise RuntimeError("批注没能跟着页面拷过来。")
+            for annot_index in reversed(range(total)):   # 从后往前删，序号不会错位
                 if annot_index not in found.keep and not raw.FPDFPage_RemoveAnnot(page, annot_index):
                     raise RuntimeError("不该显示的批注没能分开。")
             for _index, annot in _annots(raw, page):   # 带「看不见」标志的，压平会跳过
                 raw.FPDFAnnot_SetFlags(annot, raw.FPDFAnnot_GetFlags(annot) & ~_UNKNOWN_UNSEEN)
             for item in list(page.get_objects(max_depth=1)):
                 page.remove_obj(item)
-                item.close()
             page.gen_content()
             if self._has_blank(page):
                 # 压平只认存好的样子。高亮、下划线、方框这些没存样子的，pdfium 渲染一次就会补上。
                 page.render(scale=0.05).close()
                 found.undrawn = found.undrawn or self._has_blank(page)
-            if raw.FPDFPage_Flatten(page, raw.FLAT_NORMALDISPLAY) == raw.FLATTEN_FAIL:
+            if raw.FPDFPage_Flatten(page, raw.FLAT_NORMALDISPLAY) != raw.FLATTEN_SUCCESS:
                 raise RuntimeError("表单和批注没能画进页面。")
 
     def _has_blank(self, page: Any) -> bool:
-        raw = self._pdfium.raw
-        return not all([_drawing(raw, annot) for _index, annot in _annots(raw, page)])
+        return not all([_drawing(self._pdfium.raw, annot) for _index, annot in _annots(self._pdfium.raw, page)])
 
 
 def is_translated_image(pdfium: Any, page: Any) -> bool:
