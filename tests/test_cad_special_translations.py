@@ -148,7 +148,7 @@ SENTENCE = "设备用房和会议室以及配电间的防火门应当常闭。"
 
 
 @pytest.mark.parametrize("trusted", [False, True])
-@pytest.mark.parametrize("reply", ["Room {}", "{} Room", "Room \\H1x;", "%%u Room", "Room \\~", "Room {} {} {}", "\\N Room keep closed"])
+@pytest.mark.parametrize("reply", ["Room {}", "{} Room", "Room \\H1x;", "%%u Room", "Room \\~", "Room {} {} {}", "\\N Room keep closed", "\\Hall \\H1x; Room"])
 def test_two_lines_written_from_one_sentence(tmp_path, reply, trusted):
     # 拆回两行后有一行只剩格式代码：整句写进第一行。对照表重新写回（trusted）走同一条路。
     source = tmp_path / "in.dxf"
@@ -163,6 +163,27 @@ def test_two_lines_written_from_one_sentence(tmp_path, reply, trusted):
     assert all(cad_translation._plain_text(value) for value in values)
 
 
+def mtext(value):
+    return [(0, "MTEXT"), (5, "40"), (8, "0"), (10, 0), (20, -20), (40, 2.5), (41, 60), (71, 1), (1, value), (7, "STANDARD")]
+
+
+@pytest.mark.parametrize(("mode", "v3"), MODES)
+@pytest.mark.parametrize("source", ["设备基坑\\H2x;", "设备基坑\\P{\\H2x;会议室}"])
+def test_unfinished_format_code_does_not_swallow_the_rest(tmp_path, source, mode, v3):
+    # 「\Hall」没有分号，会把后面的字一直吞到原文的下一个分号。
+    result, records, _sent = run_translation(
+        tmp_path, drawing(*mtext(source)), {**ENGLISH, "设备基坑": "\\Hall"}, display_mode=mode, bilingual_v3=v3,
+    )
+    assert result.unresolved == [{"source": "设备基坑", "reason": cad_translation.REASON_TEXT_LOST}]
+    assert any("设备基坑" in r.value for r in records)
+
+
+def test_unfinished_format_code_is_fine_when_nothing_follows(tmp_path):
+    result, records, _sent = run_translation(tmp_path, drawing(*text_entity("设备基坑")), {"设备基坑": "D:\\Hall"})
+    assert not result.unresolved
+    assert any(r.value == "D:\\Hall" for r in records)
+
+
 def test_plain_text_keeps_numbers_between_nul_characters():
     assert cad_translation._plain_text("\x005\x00 \\~a") == "\x005\x00 \\~a"
 
@@ -173,3 +194,136 @@ def test_full_width_codes_in_a_language_with_its_own_font(tmp_path, reply):
     result, records, _sent = run_translation(tmp_path, drawing(*text_entity("设备基坑")), {"设备基坑": reply}, target_lang="ru")
     assert result.unresolved == [{"source": "设备基坑", "reason": "译文为空"}]
     assert any(r.code == 1 and r.value == "设备基坑" for r in records)
+
+
+@pytest.mark.parametrize(("mode", "v3"), MODES)
+def test_unfinished_format_code_before_a_font_code(tmp_path, mode, v3):
+    # 原文没有分号，但俄文每段前面都会加上带分号的字体代码。
+    result, records, _sent = run_translation(
+        tmp_path, drawing(*mtext("设备基坑\\P会议室")), {"设备基坑": "\\Hall", "会议室": "Комната"},
+        target_lang="ru", display_mode=mode, bilingual_v3=v3,
+    )
+    assert result.unresolved == [{"source": "设备基坑", "reason": cad_translation.REASON_TEXT_LOST}]
+    assert any("Комната" in r.value for r in records)
+
+
+def test_unfinished_format_code_in_a_note_block(tmp_path):
+    # 双语 V3 把几条单行说明拼成一段多行文字：前一条没写完的代码会吞到后一条的分号。
+    lines = ["设计说明", "1、设备基坑应当按照图纸施工。", "2、会议室的防火门应当常闭。", "3、楼梯间不得堆放任何杂物。"]
+    entities = _notes(lines)
+    replies = {lines[0]: "Design notes", lines[1]: "1. Pit files in D:\\Files", lines[2]: "2. Doors; closed", lines[3]: "3. Clear"}
+    result, records, _sent = run_translation(
+        tmp_path, drawing(*entities), replies, display_mode="source_first", bilingual_v3=True,
+    )
+    assert result.unresolved == [{"source": lines[1], "reason": cad_translation.REASON_TEXT_LOST}]
+    assert any("2. Doors; closed" in r.value for r in records)
+
+
+def _notes(lines):
+    return [pair if pair[0] != 20 else (20, -5 * n) for n, line in enumerate(lines) for pair in text_entity(line, f"4{n}")]
+
+
+def test_unfinished_format_code_in_a_key_value_clause(tmp_path):
+    # 「键……值」条款送翻的是「键」：丢字的是它，后面的条款照写。
+    lines = ["设计说明", "1、消防水池容积......120m3", "2、会议室的防火门应当常闭。", "3、楼梯间不得堆放任何杂物。"]
+    replies = {lines[0]: "Design notes", "1、消防水池容积": "1. Tank D:\\Files", lines[2]: "2. Doors; closed", lines[3]: "3. Clear"}
+    result, records, _sent = run_translation(
+        tmp_path, drawing(*_notes(lines)), replies, display_mode="source_first", bilingual_v3=True,
+    )
+    assert {"source": "1、消防水池容积", "reason": cad_translation.REASON_TEXT_LOST} in result.unresolved
+    assert any("2. Doors; closed" in r.value and "3. Clear" in r.value for r in records)
+
+
+ATTRIBUTE = [
+    (0, "INSERT"), (5, "50"), (8, "0"), (66, 1), (2, "TB"), (10, 0), (20, 0),
+    (0, "ATTRIB"), (5, "51"), (8, "0"), (10, 0), (20, 0), (40, 2.5), (1, "设备{\\H0.7x;基坑}"), (2, "T"), (70, 0),
+    (0, "SEQEND"), (5, "52"), (8, "0"),
+]
+DIMENSION = [(0, "DIMENSION"), (5, "50"), (8, "0"), (2, "*D1"), (10, 0), (20, 0), (1, "设备{\\H0.7x;基坑}")]
+
+
+@pytest.mark.parametrize("mode", ["translation", "source_first", "translation_first"])
+@pytest.mark.parametrize("entity", [text_entity("设备{\\H0.7x;基坑}"), ATTRIBUTE, DIMENSION], ids=["text", "attribute", "dimension"])
+def test_unfinished_format_code_meets_the_codes_of_the_source(tmp_path, monkeypatch, entity, mode):
+    # 原文自带的「\\H0.7x;」接在译文「\\Hall」后面，译文被吞掉：只有这一句保留原文，别的照译。
+    monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_DIMENSION_TEXT", "1")
+    content = drawing(*entity, *[(20, -90) if pair[0] == 20 else pair for pair in text_entity("会议室", "61")])
+    result, records, _sent = run_translation(tmp_path, content, {**ENGLISH, "设备基坑": "\\Hall"}, display_mode=mode)
+    values = [r.value for r in records if r.code == 1]
+    in_text = mode != "translation" and entity[0][1] == "TEXT"
+    # 双语的单行文字另起一行写译文，不和原文的代码拼在一起，译文写得进去。
+    assert result.unresolved == ([] if in_text and "\\Hall" in values else [
+        {"source": "设备基坑", "reason": cad_translation.REASON_TEXT_LOST},
+    ])
+    assert "Meeting room" in values
+    assert "设备{\\H0.7x;基坑}" in values
+
+
+def test_rewriting_starts_again_from_the_untouched_drawing(tmp_path):
+    # 退回重写后的图，和那一句一开始就没译出来的图一字不差（排版、句柄、统计都没留下上一遍的痕迹）。
+    content = drawing(*mtext("设备基坑\\H2x;"), *[(20, -60) if pair[0] == 20 else pair for pair in text_entity("会议室", "61")])
+    for mode, v3 in MODES:
+        lost, _records, _ = run_translation(tmp_path, content, {**ENGLISH, "设备基坑": "\\Hall"}, f"lost-{mode}-{v3}", display_mode=mode, bilingual_v3=v3)
+        without, _records, _ = run_translation(tmp_path, content, {"会议室": "Meeting room"}, f"without-{mode}-{v3}", display_mode=mode, bilingual_v3=v3)
+        assert lost.output.read_bytes() == without.output.read_bytes()
+        assert (lost.stats.changed, lost.stats.bilingual_added) == (without.stats.changed, without.stats.bilingual_added)
+
+
+def test_many_bad_sentences_do_not_rewrite_the_drawing_once_each(tmp_path, monkeypatch):
+    passes = []
+    real = cad_translation.CadTranslationPipeline._write_translations
+    monkeypatch.setattr(
+        cad_translation.CadTranslationPipeline, "_write_translations",
+        lambda self, *args, **kwargs: (passes.append(1), real(self, *args, **kwargs))[1],
+    )
+    words = [f"设备{char}" for char in "甲乙丙丁戊己庚辛壬癸"]
+    result, _records, _sent = run_translation(
+        tmp_path, drawing(*mtext("\\P".join(f"{{{word}\\H2x;}}" for word in words))), {word: "\\Hall" for word in words},
+    )
+    assert len(result.unresolved) == len(words)
+    assert len(passes) <= 4
+
+
+def test_wrong_number_of_texts_only_costs_the_translations_with_codes(tmp_path, monkeypatch):
+    # 逐句核对没查出来、条数却对不上时：退回带格式代码的那几句，不让整张失败。
+    monkeypatch.setattr(cad_translation.WriteCheck, "intact", lambda *_args, **_kwargs: True)
+    result, records, _sent = run_translation(
+        tmp_path, drawing(*text_entity("设备{\\H0.7x;基坑}"), *text_entity("会议室", "41")), {**ENGLISH, "设备基坑": "\\Hall"},
+    )
+    assert [item["source"] for item in result.unresolved] == ["设备基坑"]
+    assert any(r.value == "Meeting room" for r in records)
+
+
+def test_column_note_paragraph_that_would_be_dropped(tmp_path):
+    from tests.test_cad_columns import NOTES, _column_mtext, _frame
+    from tests.test_cad_new_features import _drawing
+
+    replies = {**dict.fromkeys(NOTES, "Notes"), NOTES[0]: "\\P\\Pa"}
+    result, records, _sent = run_translation(
+        tmp_path, _drawing(*_frame(), *_column_mtext("30", NOTES)), replies, target_lang="ru", display_mode="source_first",
+    )
+    assert result.unresolved == [{"source": NOTES[0], "reason": cad_translation.REASON_TEXT_LOST}]
+    assert sum("Notes" in r.value for r in records) == 1
+
+
+@pytest.mark.parametrize("mode", ["translation", "source_first"])
+def test_field_with_codes_inside_is_not_unfinished(tmp_path, mode):
+    # 字段里带着「\\f」，还套着一个字段：是写完整的，译文照写。
+    field = '%<\\AcExpr (%<\\AcObjProp Object(%<\\_ObjId 1>%).Area>% + 1) \\f "%lu2">%'
+    result, records, _sent = run_translation(tmp_path, drawing(*mtext(f"设备基坑{field}")), _AnyReply(f"Pit {field}"), display_mode=mode)
+    assert not result.unresolved
+    assert any(f"Pit {field}" in r.value.replace("⟦1⟧", field) for r in records)
+
+
+class _AnyReply(dict):
+    """不管问哪句都回同一句，占位符（⟦1⟧）照抄。"""
+
+    def __init__(self, reply):
+        super().__init__()
+        self.reply = reply
+
+    def __contains__(self, _key):
+        return True
+
+    def __getitem__(self, key):
+        return "Pit ⟦1⟧" if "⟦1⟧" in key else self.reply
